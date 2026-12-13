@@ -1,8 +1,9 @@
 # Variantes de la suite Smalltalk exigées par AGENTS.md après une modification du GC ou des
 # compilateurs, trop lentes pour chaque push : vérification de la barrière d'écriture et petite
 # jeune génération, marquage incrémental à petits pas, compilateur Smalltalk (84-st*.st) au lieu
-# de celui du runtime. Chaque semaine, à la demande, et sur une PR qui touche au GC, aux
-# compilateurs ou au JIT des méthodes. Aussi : version minimale de Rust (rust-version) et dernière
+# de celui du runtime, optimiseur adaptatif au seuil 1 (avec le JIT des méthodes au seuil 1 : toute
+# méthode chaude traduite puis optimisée, épique du JIT adaptatif). Chaque semaine, à la demande, et
+# sur une PR qui touche au GC, aux compilateurs, au JIT des méthodes ou à l'optimiseur. Aussi : version minimale de Rust (rust-version) et dernière
 # stable (pour voir venir les nouveaux lints avant de monter RUST_TOOLCHAIN).
 name: Variantes
 
@@ -15,6 +16,8 @@ on:
       - st/15-gc.lisp
       - st/47-reflect.lisp
       - st/31-stjit.lisp
+      - st/32-optimized.lisp
+      - st/kernel/85-optimizer.st
       - "st/6*.lisp"
       - "st/7*.lisp"
       - "st/80-*.lisp"
@@ -51,6 +54,8 @@ jobs:
             env: ST_GC_STEP=200 ST_GC_YOUNG=65536
           - name: compilateur Smalltalk
             env: STL_COMPILER=smalltalk
+          - name: optimiseur adaptatif au seuil 1
+            env: ST_OPT_THRESHOLD=1 ST_JIT_THRESHOLD=1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master

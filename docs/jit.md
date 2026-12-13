@@ -25,6 +25,7 @@ l'horloge virtuelle des tests et la livraison des interruptions ne dépendent pa
 | `VM_JIT_SYNC=1` | compilation dans le fil de la VM (sinon un fil à part ; tests déterministes) |
 | `VM_JIT_STATS=1` | statistiques sur stderr à la fin (régions, échecs, appels natifs, temps de compilation…) |
 | `st --st-jit n`, `ST_JIT_THRESHOLD` (tests) | seuil du JIT des méthodes Smalltalk (10 000 ; 0 = coupé) |
+| `st --st-opt n`, `ST_OPT_THRESHOLD` (tests) | optimiseur adaptatif : une activation de méthode traduite échantillonnée sur n (0 = coupé, le défaut ; 1 = tout de suite) |
 
 Mise au point : `VM_JIT_DUMP=1` (IR Cranelift de chaque région), `VM_JIT_VERIFY=1` (vérificateur
 de Cranelift), `VM_JIT_REGION=n` (taille des régions), `VM_JIT_ROOTS=lo-hi` (seules ces racines),
@@ -60,7 +61,32 @@ SmallIntegers et comparaisons en ligne, envois par un cache en ligne avec activa
 appel direct du code compilé de l'appelé. Les **contextes restent ceux de l'interpréteur** :
 débogueur, exceptions, retours non locaux, processus préemptés et pas à pas sont inchangés. Une
 méthode dont le code est trop gros ou inhabituel reste interprétée. Gain ≈ 1,4 à 1,7 fois sur les
-calculs longs.
+calculs longs. Les blocs de la traduction se suivent dans l'ordre du code, chacun gardé par un test
+du pc : passer au bloc suivant ou sauter en avant continue dans le même tour, seuls les sauts arrière
+reviennent au début (fenêtre d'interruption).
+
+## Étage 3 : optimiseur adaptatif (épique du JIT adaptatif)
+
+Coupé par défaut (`--st-opt n`). Le runtime échantillonne les activations des méthodes traduites ; une
+méthode chaude entre dans une file que lit un processus Smalltalk (`Optimizer`,
+`st/kernel/85-optimizer.st`, priorité 7). Il lit le **profil des envois** de la traduction
+(`CompiledMethod>>sendProfile` : classes vues par chaque site) et produit une **version optimisée**,
+une CompiledMethod ordinaire vérifiée, **liée** à l'originale hors des dictionnaires de méthodes
+(`StructureMirror>>linkOptimized:for:dependencies:`) : les envois qui trouvent l'originale par
+recherche exécutent la version, que l'étage 2 traduit à son tour. Optimisations : un site vers une ou
+deux classes dont la méthode est courte et simple (sans bloc, sans primitive sauf retour rapide, sans
+`super` ni `thisContext`) est **inliné** derrière une garde de classe par classe ; si aucune garde ne
+passe, l'envoi normal. Bytecodes réservés aux versions optimisées (refusés ailleurs par le
+vérificateur) : `TEST_CLASS`, `PUSH_IVAR_OF`, `STORE_IVAR_OF`, `PUSH_CONTEXT`.
+
+**Invalidation** : installer ou retirer une méthode d'un sélecteur inliné (ou de celui de
+l'originale), un changement de forme, un `become:` d'une classe ou d'une méthode défont le lien. Les
+activations en cours se **désoptimisent** (`Deoptimizer`) : au retour d'un envoi (le runtime piège la
+version défaite et lit sa carte, `DeoptMap`), au contrôle d'un saut arrière, ou par le parcours de la
+pile (`Deoptimizer class>>deoptimizeChainFrom:`). La désoptimisation reconstruit les activations des
+méthodes d'origine (la méthode et les méthodes inlinées), chaque cadre vérifié par la primitive
+`StructureMirror>>deoptimize:above:frames:`. `Optimizer stats`, `Optimizer optimize: uneMéthode`,
+`Optimizer versionOf:` (sans lier), `Optimizer stop`.
 
 ## Plateformes
 

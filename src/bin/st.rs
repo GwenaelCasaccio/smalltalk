@@ -56,6 +56,8 @@ Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécu
                  fonctions chaudes du runtime, dans un fil à part ; mêmes résultats
   --st-jit N     seuil du JIT des méthodes Smalltalk (entrées d'une méthode avant sa traduction en
                  code de la VM ; défaut 10000, 0 = coupé)
+  --st-opt N     optimiseur adaptatif (st/kernel/85-optimizer.st) : une activation de méthode
+                 traduite échantillonnée sur N (défaut 0 = coupé ; 1 : tout de suite, mise au point)
   --profile      compte les instructions de la VM par fonction Lisp à partir de la fin du
                  chargement du noyau (rapport sur stderr)
   --profile-callgrind FICHIER
@@ -211,6 +213,7 @@ fn run() -> Result<ExitCode, String> {
     let mut lisp_compiler = false;
     let mut no_jit = false;
     let mut st_jit: Option<u64> = None;
+    let mut st_opt: u64 = 0;
     let mut test = false;
     let mut chat_server = false;
     let mut native_gui = false;
@@ -236,6 +239,12 @@ fn run() -> Result<ExitCode, String> {
                         .and_then(|s| s.parse().ok())
                         .ok_or("--st-jit expects an integer (0 = off)")?,
                 )
+            }
+            "--st-opt" => {
+                st_opt = args
+                    .next()
+                    .and_then(|s| s.parse().ok())
+                    .ok_or("--st-opt expects an integer (0 = off)")?
             }
             "--no-extensions" => extensions = false,
             "--no-world-template" => world_template = false,
@@ -445,7 +454,7 @@ fn run() -> Result<ExitCode, String> {
     let warm = !std::env::var("ST_NO_WARMUP").is_ok_and(|v| v == "1");
     let mut boot: Vec<Vec<u8>> = vec![
         format!(
-            "{heap} {} {mode} {} {late} {} {} {} {heap_max} {}",
+            "{heap} {} {mode} {} {late} {} {} {} {heap_max} {} {st_opt}",
             world_template as u8,
             kernel.len(),
             after_smalltalk as u8,

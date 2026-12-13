@@ -8,8 +8,10 @@
 # BENCH_ST_JIT=n : seuil du JIT des méthodes (st --st-jit n) ; 1 = « régime établi » (presque
 # toutes les méthodes traduites dès leur première entrée), pour mesurer le code traduit et non
 # l'interpréteur (épique du JIT adaptatif) ; la référence (check.sh) reste au seuil par défaut.
+# BENCH_ST_OPT=n : optimiseur adaptatif (st --st-opt n), avec BENCH_ST_JIT pour le régime établi ; le
+# travail de l'optimiseur lui-même est compté.
 export ST_NO_WARMUP=1
-jit=${BENCH_ST_JIT:+--st-jit $BENCH_ST_JIT}
+jit="${BENCH_ST_JIT:+--st-jit $BENCH_ST_JIT} ${BENCH_ST_OPT:+--st-opt $BENCH_ST_OPT}"
 cd "$(dirname "$0")/.." || exit 1
 cargo build -q --release --bin st || exit 1
 names=${*:-$(ls bench/*.st | sed 's|bench/||; s|\.st$||')}

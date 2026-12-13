@@ -112,7 +112,7 @@ TypeDeclarations subclass: PrimitiveTypes [
     env class: 'Metaclass' sigs: #('canUnderstand: Symbol -> Boolean' 'soleInstance -> Class' 'superclass -> Behavior | nil').
     env class: 'StructureMirror' sigs: #('allows: any -> Boolean' 'attenuateTo: Array | nil -> StructureMirror' 'revoke -> self'
       'unsafeAt: Integer of: any put: any -> any' 'linkOptimized: any for: any dependencies: Array -> any'
-      'deoptimize: any above: any frames: Array -> any').
+      'deoptimize: any above: any frames: Array -> any' 'optimizerControl: any -> any').
     env classSide: 'StructureMirror' sigs: #('primSystem -> StructureMirror | nil' 'unsafeWriteCount -> Integer').
     env class: 'Capability' sigs: #('primAttenuate: Integer -> Capability' 'revoke -> self' 'primMask -> Integer' 'grant: [any] -> any').
     env classSide: 'Capability' sigs: #('primSystem -> Capability | nil' 'primGranted: Integer -> Boolean').

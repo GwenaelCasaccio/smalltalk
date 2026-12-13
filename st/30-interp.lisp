@@ -34,8 +34,10 @@
   (let ((m (oop-at ip-ctx c-method)))
     (set! ip-code (+ (oop-at m m-code) 24))
     (set! ip-lits (oop-at m m-lits))
-    ; méthode compilée (31-stjit, jitState < -1) : voir stjit-enter! (petite fonction : inlinée)
-    (if (< (oop-at m m-jit) -1) (stjit-enter! m))
+    ; méthode compilée (31-stjit, jitState < -1) : voir stjit-enter! (petite fonction : inlinée) ;
+    ; version optimisée défaite (jitState -1, 32-optimized) : désoptimisation à la reprise
+    (let ((j (oop-at m m-jit)))
+      (if (< j -1) (stjit-enter! m) (if (= j -1) (opt-dead-enter! m))))
     ; processus suivi par le débogueur (59-step) : chaque bytecode passe par le piège du pas à pas
     (if (and step-proc (= ip-proc step-proc)) (set! ip-code step-trap))))
 
@@ -181,7 +183,7 @@
     (let ((j (oop-at m m-jit)))
       (if (and (& j 1) (> j 3))
           (ctx-at-put! m m-jit (- j 2))
-          (if (> j -1) (stjit-count! m j))))
+          (if (> j -1) (stjit-count! m j) (if opt-threshold (opt-sample! m j)))))
     (let ((c (new-context m (if (= closure st-nil) rcv (fwd (oop-at closure 2))) ip-ctx (if (= closure st-nil) st-nil (oop-at closure 0)))) (i 0))
       (while (< i argc)
         (ctx-at-put! c (+ c-fixed i) (oop-at ip-ctx (+ base i)))

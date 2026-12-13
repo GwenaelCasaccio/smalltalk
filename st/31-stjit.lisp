@@ -229,7 +229,9 @@
           (set! stjit-nest (+ stjit-nest 1))
           (call ip-jit)
           (set! stjit-nest (- stjit-nest 1))))
-    (or run-done (!= ip-ctx c) (!= ip-pc pc) (!= gc-moves moves))))
+    ; ip-code : la méthode de c n'est plus compilée (version optimisée défaite, 32-optimized : piège
+    ; de la désoptimisation posé par ctx-cache! au retour)
+    (or run-done (!= ip-ctx c) (!= ip-pc pc) (!= gc-moves moves) (!= ip-code stjit-trap))))
 
 ; SEND_SPECIAL depuis le code compilé : chemin rapide (30-interp : special-fast!), sinon comme
 ; stjit-send! ; après le chemin rapide, ip-pc est au point de reprise et le code continue
@@ -260,7 +262,7 @@
         (let ((j (oop-at m m-jit)))
           (if (and (& j 1) (> j 3))
               (ctx-at-put! m m-jit (- j 2))
-              (if (> j -1) (stjit-count! m j))))
+              (if (> j -1) (stjit-count! m j) (if opt-threshold (opt-sample! m j)))))
         (set! ip-ctx o)
         (ctx-touch! o)
         (set! ip-pc 0)
@@ -628,15 +630,18 @@
            0)
           (else (sj! " (return 1)") 1))))
 
-; clause du bloc [s, e) : entrées = s et les points de reprise du bloc
+; bloc [s, e) : entrées = s et les points de reprise du bloc. Les blocs se suivent dans l'ordre du
+; code, chacun gardé par un test de ip-pc : un bloc qui finit sur le suivant (ou saute en avant)
+; continue dans le même tour, seuls les sauts arrière (et les entrées) repassent par le début de la
+; boucle (fenêtre d'interruption) ; un tour où aucun bloc ne correspond rend la main (q nul)
 (define (sj-block! s e)
   (let ((pc s) (ended 0) (op 0) (n 0))
-    (sj! "((or (= ip-pc ") (sjn! s) (sj! ")")
+    (sj! "(if (or (= ip-pc ") (sjn! s) (sj! ")")
     (set! pc (+ s 1))
     (while (< pc e)
       (if (= (sj-lead pc) 2) (begin (sj! " (= ip-pc ") (sjn! pc) (sj! ")")))
       (set! pc (+ pc 1)))
-    (sj! ") (set! p 1)")
+    (sj! ") (begin (set! p 1) (set! q 1)")
     (sj! " (if (= ip-pc ") (sjn! s) (sj! ") (begin")
     (sj-reset-stack! (sj-depth-at s))
     (set! pc s)
@@ -652,7 +657,7 @@
     ; fin sans saut ni retour : bloc suivant (après un envoi, ip-pc y est déjà)
     (if (not ended)
         (begin (sj-flush! (sj-depth-at e)) (sj-sync! e (sj-depth-at e))))
-    (sj! ")))\n")))
+    (sj! "))))\n")))
 
 ; début d'un segment : toute la pile est dans le contexte
 (define (sj-reset-stack! d)
@@ -689,9 +694,9 @@
     (sb-reset! stjit-buf)
     (sj! "(define (stjit-f") (sjn! stjit-compiled)
     (set! stjit-sites 0)
-    (sj! ")\n  (let ((c0 ip-ctx) (p 0) (c 0) (l 0) (s 0)\n        (ej ip-jit)
+    (sj! ")\n  (let ((c0 ip-ctx) (p 0) (q 0) (c 0) (l 0) (s 0)\n        (ej ip-jit)
         (ib (+ stjit-arena (stjit-zone ip-jit))))\n    (while 1\n     ")
-    (sj-refresh!) (sj! "\n      (cond\n")
+    (sj-refresh!) (sj! "\n      (set! q 0)\n")
     ; blocs atteignables
     (while (< pc len)
       (set! s pc)
@@ -699,7 +704,7 @@
       (while (and (< pc len) (!= (load u8 (+ stjit-lead pc)) 1) (!= (load u8 (+ stjit-lead pc)) 3))
         (set! pc (+ pc (op-length (sj-byte pc)))))
       (if (>= (sj-depth-at s) 0) (sj-block! s pc)))
-    (sj! "        (else (return p)))\n      (sti) (cli)\n      (if (!= ip-ctx c0) (return 1)))\n    0))\nstjit-f")
+    (sj! "        (if (not q) (return p))\n      (sti) (cli)\n      (if (!= ip-ctx c0) (return 1)))\n    0))\nstjit-f")
     (sjn! stjit-compiled)
     (sj! "\n")
     (if stjit-dump (sys 13 stjit-dump (strlen stjit-dump) (sb-str stjit-buf) (sb-len stjit-buf)))

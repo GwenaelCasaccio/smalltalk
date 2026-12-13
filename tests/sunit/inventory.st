@@ -21,10 +21,12 @@ TestCase subclass: InventoryTest [
    adaptatif, étape 1 ; l'épique doit en retirer d'autres, étape 9) ; 311 -> 313 : StructureMirror >>
    linkOptimized:for:dependencies: et CompiledMethod >> optimizedVersion (méthodes optimisées, étape 2) ;
    313 -> 314 : StructureMirror >> deoptimize:above:frames: (désoptimisation, étape 4) ; #serviceMethods
-   768 -> 769 : Deoptimizer class >> deoptimize:above:at:, qui passe le miroir racine à cette primitive"
+   768 -> 769 : Optimizer class >> mirror, qui nomme le miroir racine pour l'optimiseur et la
+   désoptimisation ; 314 -> 315 : StructureMirror >> optimizerControl: (file des méthodes chaudes, étape 5) ;
+   #stateClassVariables 21 -> 22 : Optimizer State, le processus unique de l'optimiseur et ses comptes"
   InventoryTest class >> ceilings [
     ^#(#(#service 16) #(#state 9) #(#serviceMethods 769) #(#stateMethods 18)
-       #(#writtenClassVariables 200) #(#stateClassVariables 21) #(#undeclaredClassVariables 174) #(#primitiveMethods 314))
+       #(#writtenClassVariables 200) #(#stateClassVariables 22) #(#undeclaredClassVariables 174) #(#primitiveMethods 315))
   ]
   testCeilings [
     | s |

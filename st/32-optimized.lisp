@@ -12,7 +12,7 @@
 ; Array de sélecteurs ; installer ou retirer une méthode d'un de ces sélecteurs (dans n'importe quelle
 ; classe), ou de celui de l'originale, défait le lien ; un changement de forme ou un transfert
 ; (become) d'une classe ou d'une méthode les défait tous. Pas de lien dans un conteneur scellé ni
-; dans une réplique (le Smalltalk ne demande pas) ; pas gardé dans l'image (opt-reset! à la reprise).
+; dans une réplique (le Smalltalk ne demande pas) ; pas gardé dans l'image (opt-before-image!).
 
 (define opt-entries 0)
 (define opt-nentries 0)
@@ -35,11 +35,27 @@
         (if (and (!= e st-nil) (= (oop-at e 0) m)) e 0))
       0))
 
+; cellule de validité de la version optimisée opt de m : un littéral Association de clé m (lu par
+; PUSH_GLOBAL aux contrôles d'invalidation du code optimisé, 85-optimizer.st), mise à false quand le
+; lien est défait ; 0 s'il n'y en a pas
+(define (opt-validity opt m)
+  (let ((lits (meth-lits opt)) (r 0) (i 0))
+    (if (!= lits st-nil)
+        (while (and (= r 0) (< i (oop-size lits)))
+          (let ((l (oop-at lits i)))
+            (if (and (vf-assoc? l) (= (oop-at l 0) m)) (set! r l)))
+          (set! i (+ i 1))))
+    r))
+
 ; défait l'entrée de rang i
 (define (opt-unlink-at! i)
   (let ((e (oop-at opt-entries i)))
     (if (!= e st-nil)
         (begin
+          (let ((v (opt-validity (oop-at e 1) (oop-at e 0))))
+            (if v (oop-at-put! v 1 st-false)))
+          ; version défaite : ses activations se désoptimisent quand elles redeviennent actives
+          (ctx-at-put! (oop-at e 1) m-jit opt-dead-jit)
           (hash-remove! opt-index (oop-oid (oop-at e 0)))
           (oop-at-put! opt-entries i st-nil)
           (set! opt-live (- opt-live 1))
@@ -95,12 +111,126 @@
   (if (and opt-live (ptr? old) (or (class-obj? old) (= (oop-class old) cls-method)))
       (opt-unlink-all!)))
 
-; reprise d'une image : aucun lien (les méthodes optimisées ne sont pas gardées)
-(define (opt-reset!)
-  (set! opt-entries 0)
-  (set! opt-nentries 0)
-  (set! opt-index 0)
-  (set! opt-live 0))
+; avant l'écriture d'une image : aucun lien, file vide, échantillons oubliés (les traductions ne
+; sont pas gardées) ; le sémaphore de l'optimiseur reste (son processus est dans l'image)
+(define (opt-before-image!)
+  (opt-unlink-all!)
+  (set! opt-hits 0)
+  (set! opt-queue 0)
+  (set! opt-qn 0))
+
+; --- version défaite (étape 5) : son jitState devient opt-dead-jit (SmallInteger -1, valeur que le JIT
+; des méthodes n'utilise pas ; plus de traduction ni de nouvelle activation : lookup rend l'originale).
+; Quand une de ses activations redevient active (ctx-cache! : retour d'un envoi, reprise d'un
+; processus), le prochain bytecode est opt-dead-op : si la carte de la méthode (DeoptMap, dernier
+; littéral ; ses pc dans un Array, champ 1) a un point à ce pc, l'activation se désoptimise
+; (Context>>deoptimize : ne revient pas) ; sinon elle continue, interprétée, jusqu'au prochain
+; changement de contexte (un corps inliné finit l'ancien code, comme une activation de l'appelée
+; finirait la sienne) ou au contrôle d'un saut arrière.
+(define opt-dead-jit -1)
+(define opt-dead-op 253)
+(define opt-dead-trap (xmalloc 65536))
+(mem-fill! opt-dead-trap 8192 -144680345676153347)
+(define (opt-dead-enter! m) (set! ip-code opt-dead-trap))
+(define (opt-map-has? m pc)
+  (let ((lits (meth-lits m)) (r 0))
+    (if (and (!= lits st-nil) (> (oop-size lits) 0))
+        (let ((mp (oop-at lits (- (oop-size lits) 1))))
+          (if (and (ptr? mp) (= (oop-class mp) (find-class "DeoptMap")) (ptr-array? (oop-at mp 1)))
+              (let ((pcs (oop-at mp 1)) (i 0))
+                (while (and (not r) (< i (oop-size pcs)))
+                  (if (= (oop-at pcs i) (st-int pc)) (set! r 1))
+                  (set! i (+ i 1)))))))
+    r))
+(define (op-h-opt-dead)
+  (set! ip-pc (- ip-pc 1))
+  (let ((m (oop-at ip-ctx c-method)))
+    (set! ip-code (+ (oop-at m m-code) 24))
+    (if (opt-map-has? m ip-pc)
+        (begin
+          (ctx-escape-chain! ip-ctx)
+          (push! ip-ctx)
+          (send! (st-symbol "deoptimize") 0 0)))))
+(aset! op-table opt-dead-op op-h-opt-dead)
+
+; --- déclenchement (étape 5) : les activations des méthodes traduites par le JIT des méthodes
+; (activate!, stjit-activate!) sont échantillonnées une sur opt-threshold (0 : optimiseur coupé, le
+; seul coût est le test de opt-threshold) ; une traduction échantillonnée opt-hits-needed fois (une
+; fois au seuil 1) met sa méthode dans la file opt-queue (Array du tas, racine) et signale opt-sem
+; (le sémaphore de l'optimiseur, racine, sans préemption : il tourne au prochain changement de
+; processus). opt-hits (mémoire Lisp) : entrée de la traduction → échantillons, -1 une fois mise en
+; file (une traduction ne revient jamais : pas de réoptimisation à cette étape). Seulement l'hôte : le
+; code traduit ne sert pas dans un conteneur.
+(define opt-threshold 0)
+(define opt-countdown 0)
+(define opt-hits 0)
+(define opt-queue 0)
+(define opt-qn 0)
+(define opt-sem 0)
+(define opt-queued 0)
+(define opt-queue-max 64)
+
+(define (opt-configure! t)
+  (set! opt-threshold (max t 0))
+  (set! opt-countdown opt-threshold))
+
+(define (opt-hits-needed) (if (= opt-threshold 1) 1 4))
+
+; m (traduite, jitState j) vient d'être activée, opt-threshold non nul
+(define (opt-sample! m j)
+  (set! opt-countdown (- opt-countdown 1))
+  (if (<= opt-countdown 0)
+      (begin
+        (set! opt-countdown opt-threshold)
+        (opt-hit! m (- -2 (int-val j))))))
+
+(define (opt-hit! m e)
+  (if (= opt-hits 0) (set! opt-hits (hash-new 0)))
+  (let ((h (if (hash-has opt-hits e) (hash-get opt-hits e) 0)))
+    (if (>= h 0)
+        (if (>= (+ h 1) (opt-hits-needed))
+            (begin
+              (hash-put! opt-hits e -1)
+              (opt-enqueue! m))
+            (hash-put! opt-hits e (+ h 1))))))
+
+; file pleine (l'optimiseur ne suit pas) : la méthode est oubliée (sa traduction ne revient pas)
+(define (opt-enqueue! m)
+  (if (= opt-queue 0) (set! opt-queue (array-new opt-queue-max)))
+  (if (< opt-qn opt-queue-max)
+      (begin
+        (oop-at-put! opt-queue opt-qn m)
+        (set! opt-qn (+ opt-qn 1))
+        (set! opt-queued (+ opt-queued 1))
+        (if opt-sem (sem-signal! opt-sem)))))
+
+; StructureMirror>>optimizerControl: x (miroir racine) : x Semaphore = le sémaphore de l'optimiseur,
+; SmallInteger = le seuil (0 coupe), nil = rien ; rend la prochaine méthode de la file, ou nil
+(define (opt-control-prim! argc)
+  (let ((rcv (arg! argc 0)) (x (arg! argc 1)))
+    (if (and (= argc 1) (= rcv st-smirror) (!= st-smirror 0)
+             (or (= x st-nil) (and (int? x) (>= (int-val x) 0)) (and (ptr? x) (= (oop-class x) (find-class "Semaphore")))))
+        (begin
+          (cond ((int? x) (opt-configure! (int-val x)))
+                ((!= x st-nil) (set! opt-sem x)))
+          (if (> opt-qn 0)
+              (let ((m (oop-at opt-queue 0)) (i 1))
+                (while (< i opt-qn)
+                  (oop-at-put! opt-queue (- i 1) (oop-at opt-queue i))
+                  (set! i (+ i 1)))
+                (set! opt-qn (- opt-qn 1))
+                (oop-at-put! opt-queue opt-qn st-nil)
+                (prim-return! argc m))
+              (prim-return! argc st-nil)))
+        0)))
+
+; démarrage (pilote des harnais, st --st-opt) : seuil t ; t > 0 lance l'optimiseur (Optimizer start)
+(define (opt-start! t)
+  (opt-configure! t)
+  (if (> t 0)
+      (let ((g (global-find "Optimizer")))
+        (if (and (!= g 0) (!= (oop-at g 1) st-nil))
+            (st-send1 (oop-at g 1) (st-symbol "startFromRuntime:") (st-int t))))))
 
 ; vérification d'une méthode à lier : ses bytecodes réservés sont acceptés
 (define (opt-verify! opt cls)
@@ -118,13 +248,12 @@
        ; optimisée nil défait le lien ; sinon même sélecteur, même classe, même nombre d'arguments,
        ; aucune primitive, vérifiée pour la classe de l'originale (gelée) ; rend l'originale
        (let ((opt (arg! argc 1)) (m (arg! argc 2)) (deps (arg! argc 3)))
-         (cond ((not (and (= rcv st-smirror) (!= st-smirror 0) (= argc 3) (ptr? m) (= (oop-class m) cls-method)
-                          (= (meth-prim m) 0)))
+         (cond ((not (and (= rcv st-smirror) (!= st-smirror 0) (= argc 3) (ptr? m) (= (oop-class m) cls-method)))
                 0)
                ((= opt st-nil)
                 (if (opt-entry-of m) (opt-unlink-at! (- (hash-get opt-index (oop-oid m)) 1)))
                 (prim-return! argc m))
-               ((not (and (ptr? opt) (= (oop-class opt) cls-method) (!= opt m) (= (meth-prim opt) 0)
+               ((not (and (= (meth-prim m) 0) (ptr? opt) (= (oop-class opt) cls-method) (!= opt m) (= (meth-prim opt) 0)
                           (= (meth-sel opt) (meth-sel m)) (= (meth-owner opt) (meth-owner m))
                           (= (meth-nargs opt) (meth-nargs m)) (ptr-array? deps)
                           ; le contexte d'une activation optimisée doit pouvoir devenir celui de
@@ -147,6 +276,7 @@
        (let ((e (if (and (ptr? rcv) (= (oop-class rcv) cls-method)) (opt-entry-of rcv) 0)))
          (prim-return! argc (if e (oop-at e 1) st-nil))))
       ((= n 358) (opt-deopt-prim! argc))
+      ((= n 359) (opt-control-prim! argc))
       (else prim-unknown))))
 
 ; --- désoptimisation (étape 4) : le Smalltalk (Deoptimizer, 85-deopt.st) calcule les cadres des
@@ -266,14 +396,17 @@
 
 ; variable d'instance i de o (PUSH_IVAR_OF), lue après une garde de classe : vérifiée quand même
 ; (objet de pointeurs, champ nommé de sa classe) ; un écart est un défaut de l'optimiseur
+; (lecture : un champ indexé au lieu d'un champ nommé reste dans l'objet ; l'écriture vérifie aussi le
+; champ nommé et les champs du runtime)
 (define (opt-ivar-ok? o i)
-  (and (ptr? o) (= (oop-fmt o) fmt-ptr) (< i (oop-size o)) (< i (class-fixed (oop-class o)))))
+  (and (ptr? o) (= (oop-fmt o) fmt-ptr) (< i (oop-size o))))
 (define (opt-ivar-at o i)
-  (if (opt-ivar-ok? o i) (oop-at o i) (begin (st-fail! "PUSH_IVAR_OF: no such instance variable") 0)))
+  (if (opt-ivar-ok? o i) (oop-at o i) (opt-ivar-bad)))
+(define (opt-ivar-bad) (st-fail! "PUSH_IVAR_OF: no such instance variable") 0)
 ; écriture (STORE_IVAR_OF) : comme STORE_IVAR, plus le champ du runtime qu'aucune méthode ne peut
 ; écrire (le vérificateur ne connaît pas la classe de o)
 (define (opt-ivar-at-put! o i v)
-  (if (and (opt-ivar-ok? o i) (not (runtime-field? o i v)))
+  (if (and (opt-ivar-ok? o i) (< i (class-fixed (oop-class o))) (not (runtime-field? o i v)))
       (begin (barrier! o) (oop-at-put! o i v))
       (st-fail! "STORE_IVAR_OF: no such writable instance variable")))
 

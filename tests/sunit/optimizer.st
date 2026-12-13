@@ -1,0 +1,190 @@
+"Optimiseur adaptatif (épique du JIT adaptatif, étape 5 ; st/kernel/85-optimizer.st). Les méthodes
+ sont chauffées sous le JIT des méthodes au seuil 1 (profil des envois), puis optimisées et liées par
+ Optimizer optimize: ; mêmes résultats que l'originale, gardes qui retombent sur l'envoi normal,
+ invalidation par une redéfinition pendant une boucle (contrôles après les envois et aux sauts
+ arrière), refus, déclenchement par la file du runtime."
+Object subclass: OptzPoint [
+  | x y |
+  x [ ^x ] y [ ^y ]
+  x: ax [ x := ax ]
+  setX: ax y: ay [ x := ax. y := ay ]
+  dot: p [ ^(x * p x) + (y * p y) ]
+  norm1 [ | t | t := x abs. t := t + y abs. ^t ]
+  bump [ x := x + 1 ]
+  size [ ^2 ]
+  poke: aBlock with: i [ aBlock value: i. ^y ]
+]
+OptzPoint subclass: OptzPoint3 [
+  | z |
+  x [ ^x * 10 ]
+  setZ: az [ z := az ]
+]
+Object subclass: OptzOther [
+  x [ ^-1 ]
+  size [ ^7 ]
+]
+Object subclass: OptzBench [
+  | hook stop budget |
+  hook: aBlock [ hook := aBlock ]
+  stop: aBoolean [ stop := aBoolean ]
+  budget: n [ budget := n. stop := false ]
+  loop: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + (p dot: p) + p x]. ^s ]
+  poly: c [ | s | s := 0. 1 to: c size do: [:i | s := s + (c at: i) x]. ^s ]
+  sizes: c [ | s | s := 0. 1 to: c size do: [:i | s := s + (c at: i) size]. ^s ]
+  norms: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + p norm1]. ^s ]
+  bumps: p n: n [ 1 to: n do: [:i | p bump]. ^p x ]
+  chain: p [ ^(p x: 5) x ]
+  hooked: p n: n [ | s | s := 0. 1 to: n do: [:i | hook value: i. s := s + p x]. ^s ]
+  spin: p [ | s | s := 0. [stop] whileFalse: [s := s + p x. budget := budget - 1. budget = 0 ifTrue: [stop := true]]. ^s ]
+  "thisContext : jamais inlinée (une activation arrêtée dans un envoi d'un corps inliné n'a pas encore
+   de point dans la carte)"
+  probe [ ^Deoptimizer deoptimizeChainFrom: thisContext ]
+  body: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + (p poke: hook with: i) + p x]. ^s ]
+  walked: p [ | r | r := p x. r := r + self probe. ^r + p x ]
+]
+
+TestCase subclass: OptimizerTest [
+  | saved |
+  OptimizerTest class >> defaultTimeoutMs [ ^120000 ]
+  setUp [
+    saved := OrderedCollection new.
+    OptzPoint compile: 'x [ ^x ]'.
+    OptzPoint3 compile: 'x [ ^x * 10 ]'
+  ]
+  tearDown [
+    (OptzBench selectors) do: [:s | Optimizer mirror linkOptimized: nil for: OptzBench >> s dependencies: #()].
+    OptzPoint compile: 'x [ ^x ]'.
+    OptzPoint3 compile: 'x [ ^x * 10 ]'
+  ]
+  pt: ax y: ay [ ^OptzPoint new setX: ax y: ay; yourself ]
+  "chauffe jusqu'à la traduction par le JIT des méthodes (saute le test s'il est coupé), remplit le
+   profil, puis optimise et lie ; rend la version optimisée"
+  optimize: sel warm: aBlock [
+    | m n |
+    m := OptzBench >> sel.
+    n := 0.
+    [m sendProfile isNil and: [n < 30000]] whileTrue: [aBlock value. n := n + 1].
+    m sendProfile isNil ifTrue: [^self skip: 'JIT des méthodes coupé'].
+    5 timesRepeat: aBlock.
+    ^Optimizer optimize: m
+  ]
+  testMonomorphicSitesAreInlined [
+    | b p expected opt |
+    b := OptzBench new. p := self pt: 3 y: 4.
+    expected := b loop: p n: 500.
+    opt := self optimize: #loop:n: warm: [b loop: p n: 5].
+    (self expect: opt notNil) to beTrue.
+    (self expect: (OptzBench >> #loop:n:) optimizedVersion) to beIdenticalTo: opt.
+    (self expect: (b loop: p n: 500)) to equal: expected.
+    (self expect: (opt literals includes: OptzPoint)) to beTrue
+  ]
+  "deux classes au site : deux gardes ; une troisième classe après coup : l'envoi normal"
+  testPolymorphicSitesAndGuardFallback [
+    | b c expected opt |
+    b := OptzBench new.
+    c := {self pt: 1 y: 2. OptzPoint3 new setX: 2 y: 3; yourself. self pt: 4 y: 0}.
+    expected := b poly: c.
+    opt := self optimize: #poly: warm: [b poly: c].
+    (self expect: opt notNil) to beTrue.
+    (self expect: (b poly: c)) to equal: expected.
+    (self expect: (b poly: c , {OptzOther new})) to equal: expected - 1
+  ]
+  "SEND_SPECIAL (size) vers des méthodes du programme"
+  testSpecialSendsAreInlined [
+    | b c expected |
+    b := OptzBench new.
+    c := {self pt: 1 y: 2. OptzOther new}.
+    expected := b sizes: c.
+    (self expect: (self optimize: #sizes: warm: [b sizes: c]) notNil) to beTrue.
+    (self expect: (b sizes: c)) to equal: expected
+  ]
+  "temporaires de l'appelée remis à nil à chaque tour, écriture des variables d'instance"
+  testCalleeTempsAndInstanceVariableWrites [
+    | b p q |
+    b := OptzBench new. p := self pt: -3 y: 4. q := self pt: 0 y: 0.
+    (self expect: (self optimize: #norms:n: warm: [b norms: p n: 3]) notNil) to beTrue.
+    (self expect: (b norms: p n: 10)) to equal: 70.
+    (self expect: (self optimize: #bumps:n: warm: [b bumps: (self pt: 0 y: 0) n: 3]) notNil) to beTrue.
+    (self expect: (b bumps: q n: 1000)) to equal: 1000.
+    (self expect: (self optimize: #chain: warm: [b chain: (self pt: 0 y: 0)]) notNil) to beTrue.
+    (self expect: (b chain: q)) to equal: 5
+  ]
+  "un envoi qui reste (hook) redéfinit l'appelée au milieu de la boucle : la suite voit la nouvelle"
+  testRedefinitionDuringALoopIsSeenAfterTheSend [
+    | b p before |
+    b := OptzBench new. p := self pt: 2 y: 0.
+    b hook: [:i | nil].
+    (self expect: (self optimize: #hooked:n: warm: [b hooked: p n: 3]) notNil) to beTrue.
+    before := Lisp evaluate: 'opt-deopts'.
+    b hook: [:i | i = 5 ifTrue: [OptzPoint compile: 'x [ ^x + 100 ]']].
+    (self expect: (b hooked: p n: 10)) to equal: (4 * 2) + (6 * 102).
+    (self expect: (OptzBench >> #hooked:n:) optimizedVersion) to beNil.
+    (self expect: (Lisp evaluate: 'opt-deopts') > before) to beTrue
+  ]
+  "la redéfinition vient d'un envoi du corps inliné (poke:with:) : au retour, la version défaite se
+   désoptimise en deux cadres (l'originale et poke:with:), et la suite voit la nouvelle méthode"
+  testRedefinitionFromAnInlinedBodyIsSeenAfterItsSend [
+    | b p opt |
+    b := OptzBench new. p := self pt: 2 y: 1.
+    b hook: [:i | nil].
+    opt := self optimize: #body:n: warm: [b body: p n: 3].
+    (self expect: opt notNil) to beTrue.
+    "poke:with: inliné : son envoi de value: a un point à deux cadres"
+    (self expect: ((Deoptimizer mapOf: opt) instVarAt: 2) size > 2) to beTrue.
+    b hook: [:i | i = 5 ifTrue: [OptzPoint compile: 'x [ ^x + 100 ]']].
+    (self expect: (b body: p n: 10)) to equal: (4 * 3) + (6 * 103).
+    (self expect: (OptzBench >> #body:n:) optimizedVersion) to beNil
+  ]
+  "une redéfinition par un autre processus pendant une boucle sans envoi restant (sauf l'arithmétique) :
+   la boucle passe au nouveau code"
+  testRedefinitionByAnotherProcessIsSeenInTheLoop [
+    | b p done result n |
+    b := OptzBench new. p := self pt: 1 y: 0.
+    (self expect: (self optimize: #spin: warm: [b budget: 3. b spin: p]) notNil) to beTrue.
+    b budget: -1.
+    done := Semaphore new.
+    [result := b spin: p. done signal] forkAt: Processor activePriority - 1.
+    (Delay forMilliseconds: 2) wait.
+    OptzPoint compile: 'x [ y := #seen. ^0 ]'.
+    "attend que la boucle ait repris (le rythme dépend des variantes)"
+    n := 0.
+    [p y == #seen or: [n > 500]] whileFalse: [(Delay forMilliseconds: 1) wait. n := n + 1].
+    b stop: true.
+    done wait.
+    (self expect: result > 0) to beTrue.
+    (self expect: p y) to equal: #seen.
+    (self expect: (OptzBench >> #spin:) optimizedVersion) to beNil
+  ]
+  "activation optimisée arrêtée dans un envoi : désoptimisée par le parcours de la pile (carte)"
+  testOptimizedActivationIsDeoptimizedByTheStackWalk [
+    | b p opt |
+    b := OptzBench new. p := self pt: 3 y: 0.
+    opt := self optimize: #walked: warm: [b walked: p].
+    (self expect: opt notNil) to beTrue.
+    "probe : une activation désoptimisée (la version de walked:), puis la fin dans l'originale"
+    (self expect: (b walked: p)) to equal: 7
+  ]
+  testRefusals [
+    (self expect: (Optimizer versionOf: SmallInteger >> #+)) to beNil.
+    (self expect: (Optimizer versionOf: Optimizer class >> #optimize:)) to beNil.
+    "aucun site profilé : rien à gagner"
+    (self expect: (Optimizer versionOf: OptzBench >> #probe)) to beNil
+  ]
+  "file du runtime : la méthode chaude est optimisée par le processus de l'optimiseur"
+  testRuntimeQueueTriggersTheOptimizer [
+    | b p wasRunning |
+    wasRunning := Optimizer isRunning.
+    wasRunning ifFalse: [Optimizer startFromRuntime: 1].
+    [b := OptzBench new. p := self pt: 1 y: 1.
+     self optimize: #norms:n: warm: [b norms: p n: 2].
+     Optimizer mirror linkOptimized: nil for: OptzBench >> #norms:n: dependencies: #().
+     "la traduction déjà vue par l'échantillonnage n'y revient pas : une méthode neuve"
+     OptzBench compile: 'norms2: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + p norm1]. ^s ]'.
+     [(OptzBench >> #norms2:n:) sendProfile isNil] whileTrue: [b norms2: p n: 2].
+     30 timesRepeat: [b norms2: p n: 2].
+     (Delay forMilliseconds: 10) wait.
+     (self expect: (OptzBench >> #norms2:n:) optimizedVersion notNil) to beTrue.
+     (self expect: (Optimizer stats at: #optimized) > 0) to beTrue]
+      ensure: [wasRunning ifFalse: [Optimizer stop]. OptzBench removeSelector: #norms2:n:]
+  ]
+]

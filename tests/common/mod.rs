@@ -83,6 +83,7 @@ const DRIVER: &str = "
       ; l'image garde le seuil du chargement du noyau : réglage du test
       (stjit-configure! stjit)
       (gc-configure! (boot-int cfg 4) (boot-int cfg 5) (boot-int cfg 6))
+      (opt-start! (boot-int cfg 7))
       (let ((i 0))
         (while (< i n)
           (let ((s (boot-item (+ 1 (* 2 nk) i))))
@@ -121,6 +122,16 @@ fn st_jit() -> u64 {
         .ok()
         .and_then(|s| s.parse::<u64>().ok())
         .map_or(0, |t| t + 1)
+}
+
+/// ST_OPT_THRESHOLD=n : optimiseur adaptatif (st/kernel/85-optimizer.st ; une activation de méthode
+/// traduite échantillonnée sur n ; 0 ou absent = coupé, le défaut des harnais ; 1 = tout de suite, et
+/// l'optimiseur passe avant les processus des tests).
+fn st_opt() -> u64 {
+    std::env::var("ST_OPT_THRESHOLD")
+        .ok()
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(0)
 }
 
 /// ST_GC_VERIFY=1 : avant chaque collecte mineure, tout ancien objet qui désigne un jeune doit être
@@ -227,7 +238,7 @@ impl StImage {
     /// VM qui repart de l'image du noyau puis fait ces étapes (sans système de fichiers ni horloge
     /// virtuelle : à poser par l'appelant).
     pub fn vm(&self, steps: &[Step]) -> vm::Vm {
-        let mut items = vec![format!("0 {} {} {} {}", compiler_after(), steps.len(), st_jit(), st_gc()).into_bytes()];
+        let mut items = vec![format!("0 {} {} {} {} {}", compiler_after(), steps.len(), st_jit(), st_gc(), st_opt()).into_bytes()];
         for s in steps {
             items.push(match s {
                 Step::Load(t) => [b"L", t.as_bytes()].concat(),

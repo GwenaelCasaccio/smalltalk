@@ -178,3 +178,46 @@ de base ; désoptimisation en Smalltalk. Étapes : issues #59 et #50 à #58.
   profondeur, cases au mauvais nombre, autre méthode, receveur d'une autre classe, méthode non
   vérifiée, contexte mort, miroir atténué) ; sous les variantes du GC, du JIT et du compilateur
   Smalltalk. Bancs inchangés.
+
+- Étape 5 (#54), **optimiseur** (`Optimizer`, `85-optimizer.st`) et son déclenchement.
+  *Déclenchement* : `activate!` et `stjit-activate!` échantillonnent une activation de méthode
+  traduite sur `opt-threshold` (`st --st-opt n`, `ST_OPT_THRESHOLD=n` des harnais ; 0 = coupé, le
+  défaut partout : le seul coût est un test) ; une traduction échantillonnée 4 fois (1 au seuil 1)
+  entre une fois dans la file (`opt-queue`, racine) et le sémaphore de l'optimiseur est signalé ;
+  `StructureMirror>>optimizerControl:` (359) règle le sémaphore ou le seuil et rend la méthode
+  suivante. Le processus de l'optimiseur est à la priorité 7 : à une priorité basse, un calcul qui
+  ne rend jamais la main n'était jamais optimisé (un seul fil, pas de compilation à côté). *Inlining*
+  sur un niveau, guidé par le profil (sites vers 1 ou 2 classes, méthode trouvée courte : 40 octets,
+  sans bloc, sans primitive autre qu'un retour rapide, sans `super` ni `thisContext`) : receveur et
+  arguments dans des temporaires neufs, une garde `TEST_CLASS` par classe, corps recopié (self et
+  variables d'instance par `PUSH_IVAR_OF`/`STORE_IVAR_OF`, temporaires remis à nil, retours = sauts),
+  l'envoi normal si aucune garde ne passe ; la méthode optimisée garde les cases et la pile de
+  l'originale aux positions de l'originale (désoptimisation par cadre identique). *Invalidation*,
+  trois chemins : (1) au retour d'un envoi — la version défaite reçoit le jitState -1 ; `ctx-cache!`
+  piège son activation qui redevient active (`opt-dead-trap`) ; si sa carte (`DeoptMap`, dernier
+  littéral, pc dans un Array lu par le runtime) a un point à ce pc, `Context>>deoptimize` ; un point
+  par envoi de l'originale (cadre identique) et par envoi d'un corps inliné (deux cadres : l'originale
+  arrêtée dans l'envoi du site, et l'appelée) ; (2) aux sauts arrière, un contrôle `PUSH_GLOBAL
+  cellule / JUMP_TRUE` (cellule Association de clé l'originale, mise à false par le runtime quand le
+  lien est défait) pour une boucle sans envoi qui reste ; (3) le parcours de la pile. Les contrôles
+  après chaque envoi de la première version (un par envoi) rendaient la traduction plus lente que
+  l'originale : remplacés par le piège (1), qui ne coûte rien tant que la version vit. *JIT des
+  méthodes* : les blocs de la traduction étaient un `cond` qui repartait du début à chaque passage
+  d'un bloc au suivant (coût proportionnel au rang du bloc) ; ils se suivent maintenant dans l'ordre,
+  chacun gardé par un test du pc, et seuls les sauts arrière repassent par le début : bancs au seuil
+  par défaut −1 à −18 % (icons −18 %, cells −5,7 %, dictionary −5,5 %, decorations −4,2 %, windowmove
+  −4 %), référence mise à jour ; `stjit-send!` rend la main au retour dans une méthode qui n'est plus
+  traduite (version défaite). *Mesures* : une boucle `s + (p dot: p) + p x` (dot: inliné) passe de
+  1 899 à 1 276 instructions par tour (−33 %) ; mais une optimisation coûte ≈ 4 millions
+  d'instructions (lecteur de bytecodes, émission, vérification : le Smalltalk de cette VM coûte des
+  centaines d'instructions par opération ; tableaux plutôt que dictionnaires, cadres identiques sans
+  tableau de sources, borne de la pile sans relecture : 15,6 → 4,1 millions), et sur les bancs (courts,
+  le code chaud est surtout dans des blocs, que l'étape 6 traitera) l'optimiseur au seuil 1000 coûte
+  plus qu'il ne rapporte (cells +3 %, windowmove +4 %, ocollection −3 %) : il reste **coupé par
+  défaut**. Pas de réoptimisation d'une méthode défaite (sa traduction ne revient pas dans la file).
+  Tests : `tests/sunit/optimizer.st` (sites monomorphes, deux classes et garde qui retombe sur
+  l'envoi, `SEND_SPECIAL`, temporaires et écritures de l'appelée, redéfinition par un envoi qui
+  reste, par un envoi d'un corps inliné, par un autre processus pendant une boucle, parcours de la
+  pile, refus, file du runtime) sous les variantes ; variante de la CI `ST_OPT_THRESHOLD=1
+  ST_JIT_THRESHOLD=1` (`variantes.yml`) ; `bench/run.sh` : `BENCH_ST_OPT=n`. Cliquets :
+  `primitiveMethods` 314 → 315, `stateClassVariables` 21 → 22 (`Optimizer State`).

@@ -68,7 +68,7 @@
 
 (define (boot-image-save!)
   ; les méthodes optimisées ne sont pas gardées dans l'image (32-optimized)
-  (opt-unlink-all!)
+  (opt-before-image!)
   (gc-compact!)
   (let ((b (sb-new)))
     (sb-int! b heap-ptr)
@@ -79,7 +79,7 @@
   (let ((cfg (boot-item 0)))
     (let ((heap (boot-int cfg 0)) (tmpl (boot-int cfg 1)) (mode (boot-int cfg 2))
           (nk (boot-int cfg 3)) (nl (boot-int cfg 4)) (after (boot-int cfg 5)) (amorce (boot-int cfg 6))
-          (stjit (boot-int cfg 7)) (heap-max (boot-int cfg 8)) (warm (boot-int cfg 9)))
+          (stjit (boot-int cfg 7)) (heap-max (boot-int cfg 8)) (warm (boot-int cfg 9)) (opt (boot-int cfg 10)))
       (stjit-configure! stjit)
       (if (= (boot-image-load!) 0)
           (begin
@@ -100,6 +100,8 @@
       (stjit-configure! stjit)
       ; compilateur des sources après le démarrage (Compiler useSmalltalk:)
       (set! st-compiler (if (= after 1) 1 0))
+      ; optimiseur adaptatif (32-optimized, 85-optimizer.st) : --st-opt n, 0 = coupé
+      (opt-start! opt)
       (profile-start!)
       (let ((i 0))
         (while (< i nl)
