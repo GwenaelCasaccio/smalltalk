@@ -1,6 +1,8 @@
 "Mémoire Lisp (malloc, jamais rendue) en régime établi : ce qu'un tour de chaque travail fait
  grossir, après les tours de mise en route (plan de la mémoire Lisp). Les fuites connues ont une borne
  (resserrée à mesure qu'elles sont corrigées) : un test échoue si une opération se met à consommer."
+"profils des envois tenus pour les traductions qui suivent (sinon : seulement l'optimiseur actif)"
+Eval [ Optimizer profileSends ]
 Object subclass: LmOptPoint [
   | x | setX: ax [ x := ax ] x [ ^x ]
 ]

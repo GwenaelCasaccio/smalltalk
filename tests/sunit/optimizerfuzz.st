@@ -3,6 +3,8 @@
  bornes de SmallInteger, retours depuis un bloc, variables d'instance d'un autre objet) sont
  appelées sur des entrées aux bornes (collections vides, SmallInteger maxVal et minVal, nil…) ;
  chaque résultat (valeur, ou classe de l'erreur) doit être le même avant et après optimisation."
+"profils des envois tenus pour les traductions qui suivent (sinon : seulement l'optimiseur actif)"
+Eval [ Optimizer profileSends ]
 Object subclass: OptfAcc [
   | total count |
   init [ total := 0. count := 0 ]

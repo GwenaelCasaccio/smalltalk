@@ -1,6 +1,8 @@
 "Profil des envois du JIT des méthodes (épique du JIT adaptatif, étape 1) : classes vues par
  chaque site d'envoi d'une méthode traduite, notées par le chemin lent du cache en ligne ; le profil
  survit aux collectes, une méthode redéfinie en a un neuf."
+"profils des envois tenus pour les traductions qui suivent (sinon : seulement l'optimiseur actif)"
+Eval [ Optimizer profileSends ]
 Object subclass: SendProfileSample [
   | x |
   x [ ^x ]

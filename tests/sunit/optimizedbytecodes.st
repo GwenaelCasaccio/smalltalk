@@ -1,6 +1,8 @@
 "Bytecodes des méthodes optimisées (épique du JIT adaptatif, étape 3 ; st/20-bytecode.lisp) :
  TEST_CLASS, PUSH_IVAR_OF, STORE_IVAR_OF, PUSH_CONTEXT. Refusés hors d'une méthode optimisée ;
  mêmes résultats interprétés et traduits par le JIT des méthodes (boucles de plus de 10 000 tours)."
+"profils des envois tenus pour les traductions qui suivent (sinon : seulement l'optimiseur actif)"
+Eval [ Optimizer profileSends ]
 Object subclass: OptBSample [
   | a b |
   a [ ^a ]

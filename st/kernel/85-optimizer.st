@@ -340,6 +340,9 @@ StBytecodes subclass: Optimizer [
     self count: #optimized.
     ^opt
   ]
+  "les méthodes traduites après cet appel tiennent un profil des envois (sans lui, seulement quand le
+   seuil de l'optimiseur n'est pas nul) : tests, optimisation à la main"
+  Optimizer class >> profileSends [ self control: #profile ]
   Optimizer class >> keyOf: aMethod [ ^aMethod methodClass -> aMethod selector ]
   "oublie les optimisations comptées de aMethod (tests : une même méthode optimisée par plusieurs)"
   Optimizer class >> forget: aMethod [ State counts removeKey: (self keyOf: aMethod) ifAbsent: [nil] ]

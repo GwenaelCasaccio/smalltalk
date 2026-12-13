@@ -204,6 +204,7 @@
 (define opt-queue-max 64)
 
 (define (opt-configure! t)
+  (if (> t 0) (set! stjit-profiling 1))
   (set! opt-threshold (max t 0))
   (set! opt-countdown opt-threshold))
 
@@ -240,9 +241,11 @@
 ; StructureMirror>>optimizerControl: x (miroir racine) : x Semaphore = le sémaphore de l'optimiseur,
 ; SmallInteger = le seuil (0 coupe), nil = rien ; rend la prochaine méthode de la file, ou nil ;
 ; #report : #(liens faits, défaits, vivants, désoptimisations, méthodes mises en file, seuil, originales
-; liées) (étape 8)
+; liées) (étape 8) ; #profile : les traductions suivantes tiennent un profil des envois (rend nil)
 (define (opt-control-prim! argc)
   (let ((rcv (arg! argc 0)) (x (arg! argc 1)))
+    (if (and (= argc 1) (= rcv st-smirror) (!= st-smirror 0) (ptr? x) (= (oop-class x) cls-symbol) (st-str= x "profile"))
+        (begin (set! stjit-profiling 1) (return (prim-return! argc st-nil))))
     (if (and (= argc 1) (= rcv st-smirror) (!= st-smirror 0) (ptr? x) (= (oop-class x) cls-symbol) (st-str= x "report"))
         (return (opt-report! argc)))
     (if (and (= argc 1) (= rcv st-smirror) (!= st-smirror 0)

@@ -3,6 +3,8 @@
  retours non locaux, blocs qui s'échappent (site abandonné), variable partagée de to:do:, et
  désoptimisation au milieu d'un bloc inliné (cadres des itérateurs, des blocs et leurs fermetures
  recréés) : par le retour d'un envoi, par le parcours de la pile."
+"profils des envois tenus pour les traductions qui suivent (sinon : seulement l'optimiseur actif)"
+Eval [ Optimizer profileSends ]
 Object subclass: OptbKeeper [
   | kept |
   do: aBlock [ kept := aBlock. ^aBlock value: 1 ]

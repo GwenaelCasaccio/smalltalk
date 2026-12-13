@@ -330,3 +330,18 @@ de base ; désoptimisation en Smalltalk. Étapes : issues #59 et #50 à #58.
   l'étape 5). Ce qui manquerait pour en retirer : des boucles sur des octets dont les bornes sont
   prouvées une fois (accès sans contrôle par élément, vérifiable par le vérificateur), ce que le
   vérificateur ne sait pas prouver aujourd'hui.
+
+- Correctif de la PR #61 : les **profils des envois** (étape 1) étaient tenus pour chaque traduction,
+  optimiseur coupé ou non. Chaque traduction allouait un Array du tas jamais rendu, ce qui changeait
+  le rythme et la mémoire :
+  - `tests/tui.rs` `code_navigation_from_an_editor_placed_in_a_vat` : la fenêtre des senders arrivait
+    après Ctrl-Q ;
+  - `88-vatquota` sous `ST_JIT_THRESHOLD=1` : la garde mémoire, qui parcourt le tas, n'arrêtait plus
+    le vat à temps ;
+  - `89-replica` : empreintes de deux conteneurs différentes.
+
+  Désormais, les profils ne sont tenus que si l'optimiseur peut s'en servir (`stjit-profiling` :
+  seuil non nul, ou `Optimizer profileSends`, appelé en tête des suites qui lisent
+  `sendProfile`). Un conteneur repart sans optimiseur ni profils (`vmw-child-reset!`) : les versions
+  liées par l'hôte continuent de servir, mais la mémoire d'un conteneur ne dépend plus du rythme du
+  JIT. Trouvé par bisection : les trois échecs viennent de cd947c5.

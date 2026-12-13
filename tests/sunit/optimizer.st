@@ -3,6 +3,8 @@
  Optimizer optimize: ; mêmes résultats que l'originale, gardes qui retombent sur l'envoi normal,
  invalidation par une redéfinition pendant une boucle (piège au retour des envois, contrôles aux sauts
  arrière), refus, déclenchement par la file du runtime. Les blocs inlinés : optimizerblocks.st."
+"profils des envois tenus pour les traductions qui suivent (sinon : seulement l'optimiseur actif)"
+Eval [ Optimizer profileSends ]
 Object subclass: OptzPoint [
   | x y |
   x [ ^x ] y [ ^y ]

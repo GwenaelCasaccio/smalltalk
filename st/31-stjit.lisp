@@ -136,6 +136,10 @@
 ; code produit ne contient pas de rang (il reste le même d'une VM à l'autre, cache natif partagé) :
 ; le chemin lent retrouve le site par la cellule ic et l'entrée ej. Lu par CompiledMethod>>sendProfile
 ; (prim 355).
+; profils tenus seulement quand l'optimiseur peut s'en servir (seuil non nul : opt-configure!, ou
+; StructureMirror>>optimizerControl: #profile, tests) : sinon chaque traduction allouerait un
+; Array jamais rendu (tas plus gros à parcourir, rythme des programmes changé, PR #61)
+(define stjit-profiling 0)
 (define stjit-profiles 0)
 (define stjit-nprofiles 0)
 (define stjit-prof-index 0)
@@ -742,7 +746,7 @@
                 (sys 13 stjit-dump (strlen stjit-dump) msg mlen)))
           (return (stjit-fail! m))))
     (set! e (call e))
-    (stjit-prof-new! e)
+    (if stjit-profiling (stjit-prof-new! e))
     (set! stjit-compiled (+ stjit-compiled 1))
     ; code natif demandé tout de suite (sans attendre le seuil du JIT des instructions)
     (if stjit-hint (sys 71 e 0 0 0))
