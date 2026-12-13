@@ -12,7 +12,7 @@ long calcul (collectes mineures) : résultats égaux, mémoire égale
 un caractère : résultats différents, mémoire différente
 --- écarts connus (horloge des enfants)
 horloge : résultats différents, mémoire différente
-Delay : résultats égaux, mémoire différente
+Delay : résultats égaux
 --- empreinte
 (true true true )
 false

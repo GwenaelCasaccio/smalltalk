@@ -302,3 +302,7 @@ voit ses entrées quand elles arrivent, une réplique seulement à l'`Idle`. Le 
 déterminisme des calculs, envoie donc chaque demande à un enfant au repos (`state == #waiting`), comme
 une réplique la verrait. Les deux variantes du GC, le JIT à seuil 1 et le compilateur Smalltalk passent
 sur les programmes `8*` et sur tous les programmes sous `ST_GC_STEP`.
+
+`Delay` ne compare plus que les résultats : au réveil d'un enfant garé sur une échéance, son horloge saute
+à l'heure de l'arbre, et l'égalité des mémoires dépend du rythme des voisins. « Mémoire différente »
+n'était attendu que par chance : une fois la demande `processus` faite au repos, la CI a obtenu « égale ».
