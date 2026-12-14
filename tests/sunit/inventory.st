@@ -26,9 +26,10 @@ TestCase subclass: InventoryTest [
    #stateClassVariables 21 -> 22 : Optimizer State, le processus unique de l'optimiseur et ses comptes ;
    #serviceMethods 769 -> 771 (2026-12-14) : ImageFile class >> files (le seul accès aux fichiers des
    images préservées) et ImageFile class >> currentHeader (Platform : plateforme notée dans l'en-tête)
-   (migration des images, étape 1 ; journal migration-image.md)"
+   (migration des images, étape 1 ; journal migration-image.md) ; 771 -> 772 : ImageWriter >> processor
+   (l'écriture d'une image se fait à la priorité la plus haute, étape 2)"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 771) #(#stateMethods 18)
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 772) #(#stateMethods 18)
        #(#writtenClassVariables 200) #(#stateClassVariables 22) #(#undeclaredClassVariables 174) #(#primitiveMethods 315))
   ]
   testCeilings [

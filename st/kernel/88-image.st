@@ -36,6 +36,8 @@ Object subclass: ImageContract [
   linesAt: aWord [ ^lines select: [:l | (l at: 1) = aWord] ]
   "noms des racines du GC, dans l'ordre"
   rootNames [ ^(self linesAt: 'root') collect: [:l | l at: 3] ]
+  "racines de l'état d'une exécution (écrites 0, posées par le runtime qui importe)"
+  isTransientRoot: aName [ ^(self linesAt: 'root') anySatisfy: [:l | (l at: 3) = aName and: [l size > 3 and: [(l at: 4) = 'transient']]] ]
   "classe lue à place fixe : #(format champsFixes ivars) ou nil (absente du runtime)"
   layoutOf: aName [
     | l |
@@ -161,6 +163,8 @@ Object subclass: ImageSource [
   size [ ^self subclassResponsibility ]
   "n octets à partir de pos ; moins (jamais au-delà de la fin)"
   bytesAt: pos size: n [ ^self subclassResponsibility ]
+  "mot de 8 octets petit-boutiste à la position pos"
+  wordAt: pos [ ^ImageWords wordIn: (self bytesAt: pos size: 8) at: 1 ]
   "lecteur borné sur [pos, pos + n)"
   readerAt: pos size: n [
     (pos < 0 or: [n < 0 or: [pos + n > self size]]) ifTrue: [^ImageFormatError new signal: 'image: truncated'].
@@ -173,6 +177,7 @@ ImageSource subclass: ImageStringSource [
   ImageStringSource class >> on: aString [ ^self new setBytes: aString ]
   setBytes: aString [ bytes := aString ]
   size [ ^bytes size ]
+  wordAt: pos [ ^ImageWords wordIn: bytes at: pos + 1 ]
   bytesAt: pos size: n [
     | a b |
     a := pos max: 0. b := pos + n min: bytes size.
@@ -193,6 +198,12 @@ ImageSource subclass: ImageFileSource [
     ^pages at: k ifAbsent: [
       pages size >= ImageFileSource maxPages ifTrue: [pages := Dictionary new].
       pages at: k put: (ImageFile files read: path at: k * ImageFileSource pageSize size: ImageFileSource pageSize)]
+  ]
+  wordAt: pos [
+    | off |
+    off := pos \\ ImageFileSource pageSize.
+    off + 8 > ImageFileSource pageSize ifTrue: [^super wordAt: pos].
+    ^ImageWords wordIn: (self page: pos // ImageFileSource pageSize) at: off + 1
   ]
   bytesAt: pos size: n [
     | s p end k off take |
@@ -423,4 +434,4 @@ Object subclass: ImageFile [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association Character Dictionary Error Fs Integer LispEnvironment Object OrderedCollection Platform Sha256 String WriteStream"
+"requires: Array Association Character Dictionary Error Fs ImageWords Integer LispEnvironment Object OrderedCollection Platform Sha256 String WriteStream"

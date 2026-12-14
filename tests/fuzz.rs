@@ -1038,6 +1038,55 @@ Eval [
     budget: 50_000_000,
 };
 
+const IMAGE_HEAP: Target = Target {
+    name: "imageheap",
+    // graphe d'objets d'une image préservée (st/kernel/88-imageheap.st, migration des images, étape 2) :
+    // l'entrée est la section 'objects' (base 4096, toutes les racines à 4096) ; index, classes,
+    // instances, processus et miroirs de chaque objet ne lèvent que ImageFormatError
+    driver: r#"
+Object subclass: FzHeap [
+  Template := nil.
+  Contract := nil.
+  Roots := nil.
+  FzHeap class >> prepare [
+    Template := ImageFile new.
+    Contract := Template header contract.
+    Roots := (1 to: Contract rootNames size) inject: '' into: [:acc :i | acc , (FzHeap bytes: #(0 16 0 0 0 0 0 0))]
+  ]
+  FzHeap class >> bytes: anArray [ | s | s := String new: anArray size. 1 to: anArray size do: [:i | s at: i put: (Character value: (anArray at: i))]. ^s ]
+  FzHeap class >> check: in [
+    | f h |
+    f := ImageFile basicNew setHeader: Template header sections: OrderedCollection new.
+    f header at: 'base' put: '4096'.
+    f section: 'objects' put: in.
+    f section: 'roots' put: Roots.
+    [h := ImageHeap on: f contract: Contract.
+     h objectCount.
+     h classes do: [:c | c name. c selectors. c instVarNames. c superclass].
+     h processes do: [:p | p printString. p contexts].
+     h objectAddressesDo: [:a | (h mirrorAt: a) printString]] on: ImageFormatError do: [:e | ^nil].
+    ^nil
+  ]
+]
+Eval [
+  FzHeap prepare.
+  Fuzz seeds: {FzHeap bytes: #(0 16 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0).
+    FzHeap bytes: #(0 16 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 2 0 0 0 0 0 0 0 16 0 0 0 0 0 0 3 0 0 0 0 0 0 0)}.
+  Fuzz run: [:in | FzHeap check: in]
+]
+"#,
+    lisp: &[],
+    dictionary: &[
+        &[0, 16, 0, 0, 0, 0, 0, 0],
+        &[24, 16, 0, 0, 0, 0, 0, 0],
+        &[0; 8],
+        &[1, 0, 0, 0, 0, 0, 0, 0],
+        &[0, 1, 0, 0, 0, 0, 0, 0],
+    ],
+    max_len: 256,
+    budget: 600_000_000,
+};
+
 fn target_named(n: &str) -> &'static Target {
     match n {
         "wire" => &WIRE,
@@ -1051,7 +1100,8 @@ fn target_named(n: &str) -> &'static Target {
         "font" => &FONT,
         "reflector" => &REFLECTOR,
         "image" => &IMAGE,
-        _ => panic!("cible inconnue : {n} (wire dbcodec dblog parser compiler outline grammar shell font reflector image)"),
+        "imageheap" => &IMAGE_HEAP,
+        _ => panic!("cible inconnue : {n} (wire dbcodec dblog parser compiler outline grammar shell font reflector image imageheap)"),
     }
 }
 
@@ -1133,6 +1183,14 @@ fn reflector_smoke() {
 fn image_smoke() {
     let (e, found) = campaign(&IMAGE, 1, 1500, 600);
     let r = report(&IMAGE, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn imageheap_smoke() {
+    let (e, found) = campaign(&IMAGE_HEAP, 1, 150, 600);
+    let r = report(&IMAGE_HEAP, &e, &found);
     eprintln!("{r}");
     assert!(found.is_empty(), "{r}");
 }
