@@ -350,6 +350,10 @@
 (define run-done 0)
 (define run-result 0)
 (declare (gc-transient run-result))
+; époque des run! : changée par l'import d'une image préservée (image-start!, 88-image) ; un run!
+; pendant lequel elle a changé arrête aussi les run! englobants et leur rend sa valeur (leurs
+; contextes sont ceux du monde d'avant : prim 242 du chargeur Smalltalk, envois depuis le Lisp)
+(define run-epoch 0)
 
 ; arrête run! (1 = erreur récupérable du REPL, 2 = contexte de base terminé par un déroulement) :
 ; la boucle ne teste que run-done
@@ -811,18 +815,19 @@
   (set! run-level (+ run-level 1))
   ; résultat d'un run! englobant gardé en racine (des collectes ont lieu pendant celui-ci)
   (root-add! run-result)
-  (let ((saved-done run-done) (result 0))
+  (let ((saved-done run-done) (result 0) (epoch run-epoch))
     (set! run-done (!= st-abort 0))
     (set! run-result 0)
     (while (not run-done)
       (set! run-break 0)
       (if (or op-hooked prof-on) (run-hooked!) (run-fast!)))
     (set! result run-result)
-    ; un abandon arrête aussi un run! englobant
-    (set! run-done (or saved-done (!= st-abort 0)))
+    ; un abandon, une image importée arrêtent aussi un run! englobant
+    (set! run-done (or saved-done (!= st-abort 0) (!= epoch run-epoch)))
     ; boucle englobante : elle s'arrête aussi si le choix de la boucle a pu changer pendant celui-ci
     (set! run-break (or run-done op-hooked prof-on))
     (set! run-result (root-pop!))
+    (if (!= epoch run-epoch) (set! run-result result))
     (if (= st-abort 2) (begin (set! st-abort 0) (set! result st-nil)))
     (set! run-level (- run-level 1))
     result))

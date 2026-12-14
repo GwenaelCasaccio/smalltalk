@@ -1003,6 +1003,141 @@ Eval [
     budget: 50_000_000,
 };
 
+const IMAGE: Target = Target {
+    name: "image",
+    // images préservées (st/kernel/88-image.st, migration des images, étape 1) : en-tête de champs
+    // et sections, somme non vérifiée (une image forgée peut l'avoir juste) ; ImageFile fromBytes:
+    // refuse par ImageFormatError (aucune autre erreur, aucune allocation démesurée) ou rend une
+    // image qui se réécrit octet pour octet ; l'en-tête seul se lit de même
+    driver: r#"
+Eval [
+  Fuzz seeds: {ImageFile magic , (String new: 40).
+    (ImageFile basicNew setHeader: (ImageHeader new at: 'k' put: 'v'; yourself) sections: (OrderedCollection with: (Association key: 's' value: 'xy')))
+      contentsWithoutDigest , (String new: 32)}.
+  Fuzz run: [:in | | f |
+    f := [ImageFile fromBytes: in checked: false] on: ImageFormatError do: [:x | nil].
+    f isNil
+      ifTrue: [nil]
+      ifFalse: [f contentsWithoutDigest = (in copyFrom: 1 to: in size - 32)
+        ifTrue: [nil]
+        ifFalse: ['réécriture différente : ' , f printString]]]
+]
+"#,
+    lisp: &[],
+    dictionary: &[
+        b"STPRESV1",
+        &[0; 4],
+        &[0xff; 4],
+        &[1, 0, 0, 0],
+        &[0; 8],
+        &[0xff; 8],
+        b"kind",
+        b"preserved",
+    ],
+    max_len: 256,
+    budget: 50_000_000,
+};
+
+const IMAGE_HEAP: Target = Target {
+    name: "imageheap",
+    // graphe d'objets d'une image préservée (st/kernel/88-imageheap.st, migration des images, étape 2) :
+    // l'entrée est la section 'objects' (base 4096, toutes les racines à 4096) ; index, classes,
+    // instances, processus et miroirs de chaque objet ne lèvent que ImageFormatError
+    driver: r#"
+Object subclass: FzHeap [
+  Template := nil.
+  Contract := nil.
+  Roots := nil.
+  FzHeap class >> prepare [
+    Template := ImageFile new.
+    Contract := Template header contract.
+    Roots := (1 to: Contract rootNames size) inject: '' into: [:acc :i | acc , (FzHeap bytes: #(0 16 0 0 0 0 0 0))]
+  ]
+  FzHeap class >> bytes: anArray [ | s | s := String new: anArray size. 1 to: anArray size do: [:i | s at: i put: (Character value: (anArray at: i))]. ^s ]
+  FzHeap class >> check: in [
+    | f h |
+    f := ImageFile basicNew setHeader: Template header sections: OrderedCollection new.
+    f header at: 'base' put: '4096'.
+    f section: 'objects' put: in.
+    f section: 'roots' put: Roots.
+    [h := ImageHeap on: f contract: Contract.
+     h objectCount.
+     h classes do: [:c | c name. c selectors. c instVarNames. c superclass].
+     h processes do: [:p | p printString. p contexts].
+     h objectAddressesDo: [:a | (h mirrorAt: a) printString]] on: ImageFormatError do: [:e | ^nil].
+    ^nil
+  ]
+]
+Eval [
+  FzHeap prepare.
+  Fuzz seeds: {FzHeap bytes: #(0 16 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0).
+    FzHeap bytes: #(0 16 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 2 0 0 0 0 0 0 0 16 0 0 0 0 0 0 3 0 0 0 0 0 0 0)}.
+  Fuzz run: [:in | FzHeap check: in]
+]
+"#,
+    lisp: &[],
+    dictionary: &[
+        &[0, 16, 0, 0, 0, 0, 0, 0],
+        &[24, 16, 0, 0, 0, 0, 0, 0],
+        &[0; 8],
+        &[1, 0, 0, 0, 0, 0, 0, 0],
+        &[0, 1, 0, 0, 0, 0, 0, 0],
+    ],
+    max_len: 256,
+    budget: 600_000_000,
+};
+
+const IMAGE_VERIFY: Target = Target {
+    name: "imageverify",
+    // vérificateur d'intégrité d'une image préservée (st/kernel/88-imageverify.st, migration des images,
+    // étape 3) : l'entrée est la section 'objects', avec les racines de la plus petite image saine
+    // (ImageBuilder minimal, aussi l'entrée de départ) ; le vérificateur ne rend que des problèmes (ou
+    // ImageFormatError), et une image qu'il accepte, les contrôles du runtime (prim 360 sans texte :
+    // rien n'est installé) l'acceptent aussi
+    driver: r#"
+Object subclass: FzVerify [
+  Template := nil.
+  Roots := nil.
+  Seed := nil.
+  FzVerify class >> prepare [
+    | f |
+    f := ImageFile fromBytes: ImageBuilder minimal contents.
+    Template := f.
+    Roots := f section: 'roots'.
+    Seed := f section: 'objects'
+  ]
+  FzVerify class >> seed [ ^Seed ]
+  FzVerify class >> check: in [
+    | f ps |
+    f := ImageFile basicNew setHeader: Template header sections: OrderedCollection new.
+    f section: 'objects' put: in.
+    f section: 'roots' put: Roots.
+    ps := [(ImageVerifier on: (ImageHeap on: f contract: ImageContract current)) verify] on: ImageFormatError do: [:e | ^nil].
+    ps isEmpty ifFalse: [^nil].
+    ^(ImageLoader new primInstall: in roots: Roots weak: '' source: nil) == true
+      ifTrue: [nil]
+      ifFalse: ['acceptée par le vérificateur, refusée par le runtime']
+  ]
+]
+Eval [
+  FzVerify prepare.
+  Fuzz seeds: {FzVerify seed}.
+  Fuzz run: [:in | FzVerify check: in]
+]
+"#,
+    lisp: &[],
+    dictionary: &[
+        &[0, 16, 0, 0, 0, 0, 0, 0],
+        &[1, 0, 0, 0, 0, 0, 0, 0],
+        &[2, 0, 0, 0, 0, 0, 0, 0],
+        &[0; 8],
+        &[0xff; 8],
+        &[0, 1, 0, 0, 0, 0, 0, 0],
+    ],
+    max_len: 32768,
+    budget: 600_000_000,
+};
+
 fn target_named(n: &str) -> &'static Target {
     match n {
         "wire" => &WIRE,
@@ -1015,7 +1150,12 @@ fn target_named(n: &str) -> &'static Target {
         "shell" => &SHELL,
         "font" => &FONT,
         "reflector" => &REFLECTOR,
-        _ => panic!("cible inconnue : {n} (wire dbcodec dblog parser compiler outline grammar shell font reflector)"),
+        "image" => &IMAGE,
+        "imageheap" => &IMAGE_HEAP,
+        "imageverify" => &IMAGE_VERIFY,
+        _ => panic!(
+            "cible inconnue : {n} (wire dbcodec dblog parser compiler outline grammar shell font reflector image imageheap imageverify)"
+        ),
     }
 }
 
@@ -1089,6 +1229,31 @@ fn font_smoke() {
 fn reflector_smoke() {
     let (e, found) = campaign(&REFLECTOR, 1, 1500, 600);
     let r = report(&REFLECTOR, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn image_smoke() {
+    let (e, found) = campaign(&IMAGE, 1, 1500, 600);
+    let r = report(&IMAGE, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn imageheap_smoke() {
+    let (e, found) = campaign(&IMAGE_HEAP, 1, 150, 600);
+    let r = report(&IMAGE_HEAP, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+/// Courte campagne déterministe : aucun constat attendu.
+#[test]
+fn imageverify_smoke() {
+    let (e, found) = campaign(&IMAGE_VERIFY, 1, 60, 600);
+    let r = report(&IMAGE_VERIFY, &e, &found);
     eprintln!("{r}");
     assert!(found.is_empty(), "{r}");
 }

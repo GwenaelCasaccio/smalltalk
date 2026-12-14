@@ -1,0 +1,12 @@
+same objects: true
+same roots: true
+weak cells: true
+journal: ('1' ) ('copy' ) ('1 1' )
+journal file: 64 hex digits
+imported, marker: 42
+weak: OrderedCollection ('kept' )
+new object: OrderedCollection (3 4 )
+compiled: 55
+symbols: true
+tests: 3 run, 3 passed
+after gc: 42 OrderedCollection ('kept' )

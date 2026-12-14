@@ -23,10 +23,19 @@ TestCase subclass: InventoryTest [
    313 -> 314 : StructureMirror >> deoptimize:above:frames: (désoptimisation, étape 4) ; #serviceMethods
    768 -> 769 : Optimizer class >> mirror, qui nomme le miroir racine pour l'optimiseur et la
    désoptimisation ; 314 -> 315 : StructureMirror >> optimizerControl: (file des méthodes chaudes, étape 5) ;
-   #stateClassVariables 21 -> 22 : Optimizer State, le processus unique de l'optimiseur et ses comptes"
+   #stateClassVariables 21 -> 22 : Optimizer State, le processus unique de l'optimiseur et ses comptes ;
+   #serviceMethods 769 -> 771 (2026-12-14) : ImageFile class >> files (le seul accès aux fichiers des
+   images préservées) et ImageFile class >> currentHeader (Platform : plateforme notée dans l'en-tête)
+   (migration des images, étape 1 ; journal migration-image.md) ; 771 -> 772 : ImageWriter >> processor
+   (l'écriture d'une image se fait à la priorité la plus haute, étape 2) ; 772 -> 773 : ImageLoader class
+   >> installed:, qui compile le texte à évaluer dans le monde d'une image importée (étape 3) ;
+   #writtenClassVariables 200 -> 201 : ImageContract Current, la description du runtime analysée une
+   fois (partagée : le texte ne change pas pendant une session ; étape 3) ; #primitiveMethods 315 -> 316 :
+   ImageLoader >> primInstall:roots:weak:source:, l'import d'une image préservée par le runtime (prim 360,
+   genre 10 ; étape 3)"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 769) #(#stateMethods 18)
-       #(#writtenClassVariables 200) #(#stateClassVariables 22) #(#undeclaredClassVariables 174) #(#primitiveMethods 315))
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 773) #(#stateMethods 18)
+       #(#writtenClassVariables 201) #(#stateClassVariables 22) #(#undeclaredClassVariables 174) #(#primitiveMethods 316))
   ]
   testCeilings [
     | s |

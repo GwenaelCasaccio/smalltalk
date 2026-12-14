@@ -1,0 +1,459 @@
+contract 1
+word 8 little-endian
+header class 0 oid 8 meta 16 fields 24
+meta size-shift 8 format-mask 3 used 4 frozen 8 mark 16 replaced 32 watched 64 escaped-or-vatcode 128
+immediate smallinteger mask 1 tag 1 shift 1
+immediate smallfloat mask 7 tag 2 spur64
+format pointers 0
+format bytes 1
+format words 2
+format free 3
+methods open-addressing pairs selector-method hash oid*2654435769>>3 nil-empty
+class-slots 9
+class-field superclass 0
+class-field methods 1
+class-field format 2
+class-field fixed 3
+class-field name 4
+class-field this 5
+class-field ivars 6
+class-field cvars 7
+class-field mcount 8
+method-slots 12
+class Object 0 0
+class Behavior 0 9
+class Class 0 9
+class Metaclass 0 9
+class UndefinedObject 0 0
+class Boolean 0 0
+class True 0 0
+class False 0 0
+class Magnitude 0 0
+class Number 0 0
+class Integer 0 0
+class SmallInteger 0 0
+class Float 0 0
+class SmallFloat64 0 0
+class BoxedFloat64 2 0
+class LargePositiveInteger 1 0
+class LargeNegativeInteger 1 0
+class Collection 0 0
+class SequenceableCollection 0 0
+class ArrayedCollection 0 0
+class Array 0 0
+class String 1 0
+class Symbol 1 0
+class ByteArray 1 0
+class CompiledMethod 0 12 numArgs numTemps stackSize literals bytecodes selector methodClass primitive source lines tempNames jitState
+class Context 0 6 sender pc sp method receiver outer
+class BlockClosure 0 4 outerContext method receiver selector
+class Association 0 2 key value
+class Character 0 1 value
+class Process 0 16 ctx priority state name seq sem main mask env sysResult onTerminated vat allocated allocBudget gcWork port
+class Semaphore 0 1 signals
+class Message 0 2 selector args
+class Screen 0 9 width height cells old cursorX cursorY cursorOn lastCells decorations
+class Rect 0 4 x y width height
+root 0 st-nil required
+root 1 st-true required
+root 2 st-false required
+root 3 cls-object required
+root 4 cls-class required
+root 5 cls-metaclass required
+root 6 cls-undefined required
+root 7 cls-boolean required
+root 8 cls-true required
+root 9 cls-false required
+root 10 cls-smallint required
+root 11 cls-float required
+root 12 cls-smallfloat required
+root 13 cls-boxedfloat required
+root 14 cls-lpi required
+root 15 cls-lni required
+root 16 cls-array required
+root 17 cls-string required
+root 18 cls-symbol required
+root 19 cls-bytearray required
+root 20 cls-method required
+root 21 cls-context required
+root 22 cls-block required
+root 23 cls-assoc required
+root 24 cls-character required
+root 25 cls-process
+root 26 cls-smirror
+root 27 cls-vatsyms
+root 28 cls-vat
+root 29 st-smirror
+root 30 cls-capa
+root 31 cls-pcell
+root 32 st-capa
+root 33 st-chartab required
+root 34 st-globals required
+root 35 ip-ctx transient
+root 36 prim-method transient
+root 37 st-result transient
+root 38 st-procs
+root 39 st-ready
+root 40 weak-sem
+root 41 low-space-sem
+root 42 step-proc transient
+root 43 step-ctx transient
+root 44 step-home transient
+root 45 step-target transient
+root 46 step-last transient
+root 47 step-block transient
+root 48 step-stop-ctx transient
+root 49 ip-proc transient
+root 50 st-irq-rcv
+root 51 st-irq-method
+root 52 st-idle-proc
+root 53 st-inject-method
+root 54 st-input-sem
+root 55 st-sys-early transient
+root 56 st-dirty transient
+root 57 prof-objs transient
+root 58 stjit-profiles transient
+root 59 opt-entries transient
+root 60 opt-queue transient
+root 61 opt-sem
+root 62 opt-map-class transient
+opcode 0 PUSH_SELF 0
+opcode 1 PUSH_NIL 0
+opcode 2 PUSH_TRUE 0
+opcode 3 PUSH_FALSE 0
+opcode 4 PUSH_LIT 1
+opcode 5 PUSH_TEMP 1
+opcode 6 PUSH_IVAR 1
+opcode 7 PUSH_GLOBAL 1
+opcode 8 PUSH_OUTER 2
+opcode 9 STORE_TEMP 1
+opcode 10 STORE_IVAR 1
+opcode 11 STORE_GLOBAL 1
+opcode 12 STORE_OUTER 2
+opcode 13 POP 0
+opcode 14 DUP 0
+opcode 15 SEND 2
+opcode 16 SUPER_SEND 2
+opcode 17 RETURN_TOP 0
+opcode 18 RETURN_SELF 0
+opcode 19 BLOCK_RETURN 0
+opcode 20 JUMP 3
+opcode 21 JUMP_FALSE 3
+opcode 22 JUMP_TRUE 3
+opcode 23 PUSH_BLOCK 1
+opcode 24 IRQ_RETURN 0
+opcode 25 DISCARD_RETURN 0
+opcode 26 SEND_ARITH 2
+opcode 27 RETURN_HOME 0
+opcode 28 SEND_SPECIAL 2
+opcode 29 TEST_CLASS 1
+opcode 30 PUSH_IVAR_OF 2
+opcode 31 STORE_IVAR_OF 2
+opcode 32 PUSH_CONTEXT 0
+opcode 33 INT_ARITH 2
+arith 0 +
+arith 1 -
+arith 2 <
+arith 3 >
+arith 4 <=
+arith 5 >=
+arith 6 =
+arith 7 ~=
+arith 8 *
+arith 9 ==
+special 0 at:
+special 1 at:put:
+special 2 size
+special 3 basicAt:
+special 4 basicAt:put:
+special 5 basicSize
+special 6 class
+special 7 \\
+special 8 //
+special 9 bitAnd:
+special 10 bitOr:
+special 11 bitXor:
+special 12 bitShift:
+primitive 1 smallIntegerAdd 0 fast
+primitive 2 smallIntegerSub 0 fast
+primitive 3 smallIntegerMul 0 fast
+primitive 4 smallIntegerFloorDiv 0
+primitive 5 smallIntegerRem 0
+primitive 6 smallIntegerLt 0 fast
+primitive 7 smallIntegerGt 0 fast
+primitive 8 smallIntegerLe 0 fast
+primitive 9 smallIntegerGe 0 fast
+primitive 10 smallIntegerEq 0 fast
+primitive 11 smallIntegerNe 0 fast
+primitive 12 smallIntegerBitAnd 0
+primitive 13 smallIntegerBitOr 0
+primitive 14 smallIntegerBitXor 0
+primitive 15 smallIntegerBitShift 0
+primitive 16 smallIntegerQuo 0
+primitive 20 objectIdentical 0 fast
+primitive 21 objectClass 0
+primitive 22 objectBasicSize 0
+primitive 23 objectBasicAt 0
+primitive 24 objectBasicAtPut 0
+primitive 27 objectPerform 0
+primitive 28 objectPerformWith 0
+primitive 29 objectPerformWithWith 0
+primitive 30 stringHash 0
+primitive 31 stringEq 0
+primitive 34 stringAsSymbol 0
+primitive 35 symbolAsString 0
+primitive 40 classBasicNew 0
+primitive 41 classBasicNewSized 0
+primitive 50 objectPutChar 1
+primitive 51 objectPrintInt 1
+primitive 52 objectPutString 1
+primitive 60 characterValue 0
+primitive 71 classSuperclass 0
+primitive 72 className 0
+primitive 73 metaclassSoleInstance 0
+primitive 74 behaviorSubclassMirror 3
+primitive 75 classCanUnderstand 0
+primitive 77 behaviorAddInstVarNamesMirror 3
+primitive 80 systemDictionaryAtPut 2
+primitive 81 systemDictionaryAt 2
+primitive 82 systemDictionaryIncludesKey 2
+primitive 90 objectError 0
+primitive 91 objectDnu 0
+primitive 92 objectBacktrace 0
+primitive 93 systemDictionaryGcAtOnce 0
+primitive 95 objectShallowCopy 0
+primitive 96 largePositiveIntegerBytesFromToWith 0
+primitive 97 objectIdentityHash 0
+primitive 100 blockValue0 0
+primitive 101 blockValue1 0
+primitive 102 blockValue2 0
+primitive 103 blockValue3 0
+primitive 104 blockValue4 0
+primitive 110 blockClosureNewProcess 0
+primitive 111 processResume 0
+primitive 112 processSuspend 0
+primitive 113 processTerminate 0
+primitive 115 processPriority 0
+primitive 116 processSchedulerYield 0
+primitive 117 processSchedulerActiveProcess 0
+primitive 118 semaphoreSignal 0
+primitive 119 semaphoreWait 0
+primitive 120 blockClosureOnDoHandler 0
+primitive 122 contextUnwindValue 0
+primitive 123 blockClosureEnsure 0
+primitive 124 blockClosureIfCurtailed 0
+primitive 125 objectContext 0
+primitive 126 contextReturnValue 0
+primitive 130 terminalReadEvent 7
+primitive 131 terminalFlush 7
+primitive 132 terminalSizeCode 7
+primitive 133 systemDictionaryGlobalNames 2
+primitive 134 fsSys 6
+primitive 135 fsFetch 0
+primitive 136 objectFail 0
+primitive 140 compilerCompileFor 0
+primitive 141 compiledMethodValueWithReceiver 0
+primitive 142 behaviorRemoveSelectorMirror 3
+primitive 143 behaviorCompileMirror 3
+primitive 144 objectInstVarAt 0
+primitive 145 objectInstVarAtPut 0
+primitive 146 objectInstSize 0
+primitive 148 systemDictionaryAllClasses 2
+primitive 149 systemDictionaryClassGeneration 2
+primitive 150 arrayFromToPut 0
+primitive 151 screenTextAttrClip 0
+primitive 152 screenRender 0
+primitive 153 screenFillValue 0
+primitive 154 screenLinesFromWidth 0
+primitive 155 stringColumnsUpTo 0
+primitive 156 stringByteIndexOfColumn 0
+primitive 157 stringCompare 0
+primitive 158 systemDictionaryInterruptEnable 7
+primitive 159 objectAtomicMask 0
+primitive 160 systemDictionaryInterruptKey 7
+primitive 161 systemDictionaryRaise 7
+primitive 162 userInterruptInterrupted 7
+primitive 163 systemExitQuit 7
+primitive 164 processSchedulerTimeSlice 7
+primitive 165 processSchedulerIdle 7
+primitive 166 delaySchedule 0
+primitive 167 delayClock 0
+primitive 168 processPrepareTermination 0
+primitive 169 fsSysDir 6
+primitive 170 stringNormalizePath 0
+primitive 171 processInject 4
+primitive 172 terminalInputReady 0
+primitive 173 terminalWaitInput 7
+primitive 174 processSchedulerMainProcess 0
+primitive 175 terminalWakeInput 7
+primitive 176 contextRestart 4
+primitive 177 fsSysDirEnv 6
+primitive 178 stringIndexOfSubstringStartingAt 0
+primitive 179 highlighterScanState 0
+primitive 180 screenRecolorLineAttrs 0
+primitive 181 modelEnvironmentParse 0
+primitive 182 modelEnvironmentParseMethod 0
+primitive 183 modelClassMirrorCheckIvarsClassVars 0
+primitive 184 behaviorOwnMethodAt 0
+primitive 185 behaviorClassVariablesMirror 3
+primitive 186 behaviorReshapeMirror 3
+primitive 187 arrayBecomeForward 5
+primitive 188 systemDictionaryRemoveKeyMirror 3
+primitive 189 heapWalkerWalkLimit 5
+primitive 190 processAllProcesses 4
+primitive 200 changesParseCommands 0
+primitive 205 systemDictionaryLoadSourceMirror 3
+primitive 207 worldKernelSource 0
+primitive 208 worldKernelNames 0
+primitive 209 systemDictionaryIsInContainer 0
+primitive 210 systemDictionaryLispMemory 0
+primitive 211 worldBootTemplateWanted 0
+primitive 212 stringIndexOfSubstringIgnoringCase 0
+primitive 213 objectDbWatch 0
+primitive 214 objectDbIsWatched 0
+primitive 215 objectDBTakeDirty 0
+primitive 216 objectDBDirtyCapacity 0
+primitive 217 objectDBDirtyRaise 0
+primitive 218 stringHexToBytes 0
+primitive 219 dbCodecFillBytesAt 5
+primitive 220 dbCodecRefsOfSlotsFormat 0
+primitive 221 dbCodecEncodeIdSlots 0
+primitive 222 dbCodecRefsInAtFields 0
+primitive 223 integerPrintString 0
+primitive 224 arrayBSearchCountInner 0
+primitive 225 integerReadFromRadix 0
+primitive 226 objectInstVarAtCompareAndSwapWith 0
+primitive 227 objectBasicAtCompareAndSwapWith 0
+primitive 228 objectInstVarAtSwap 0
+primitive 229 objectBasicAtSwap 0
+primitive 230 objectInstVarAtFetchAdd 0
+primitive 231 objectBasicAtFetchAdd 0
+primitive 232 stScannerLispTokens 0
+primitive 233 stringSpanMaskFrom 0
+primitive 234 stringCountFromTo 0
+primitive 235 stringSymbolFromTo 0
+primitive 236 stParserLispDumpKindFlags 0
+primitive 237 stCompilerGlobalAtCreate 0
+primitive 238 behaviorInstallSelectorMirror 3
+primitive 239 stCompilerLispCompileIn 3
+primitive 240 stLoaderLoadErrorMessage 0
+primitive 241 compilerUseSmalltalk 0
+primitive 242 compiledMethodRunWithReceiver 3
+primitive 243 stLoaderQuitting 0
+primitive 244 compilerSourceLimit 0
+primitive 245 lispEnvironmentQueryWith 8
+primitive 246 lispEnvironmentCompileNameLine 8
+primitive 247 lispLocalDebuggeeOpenNameHeap 8
+primitive 248 lispLocalDebuggeeCommandText 8
+primitive 249 lispLocalDebuggeeClose 8
+primitive 250 stringSplitNul 0
+primitive 251 stringStatFieldsAtNamed 0
+primitive 252 stringUtf8Info 0
+primitive 253 stringCodePoints 0
+primitive 254 stringFromCodePoints 0
+primitive 255 stringUtf8Case 0
+primitive 256 characterUnicode 0
+primitive 257 stringUtf8Reverse 0
+primitive 258 stringByteIndexOfCodePoint 0
+primitive 259 stringCodePointAt 0
+primitive 260 characterEq 0
+primitive 261 stringCharStepBy 0
+primitive 262 stringCommonPrefix 0
+primitive 263 stringCommonSuffix 0
+primitive 264 stringNewlinesFromTo 0
+primitive 265 systemDictionaryGcStats 0
+primitive 266 systemDictionaryCompact 0
+primitive 267 profilerStartCounts 8
+primitive 268 profilerStop 8
+primitive 269 profilerData 8
+primitive 270 profilerIsRunning 8
+primitive 271 screenBlitClip 0
+primitive 272 vmWorldSpawn 9
+primitive 273 vmWorldSendBytes 0
+primitive 274 vmWorldReceive 0
+primitive 275 vmWorldState 0
+primitive 276 vmWorldKill 0
+primitive 277 vmWorldFailure 0
+primitive 278 vmWorldBudget 0
+primitive 279 vmWorldSeal 9
+primitive 280 vmWorldCompileRequest 9
+primitive 281 vmWorldLispUsed 0
+primitive 282 vmWorldDie 9
+primitive 283 vmWorldBootSourcesSize 9
+primitive 284 wireEncode 0
+primitive 285 wireDecode 0
+primitive 286 weakRefNew 0
+primitive 287 weakRefGet 0
+primitive 288 weakRefFree 0
+primitive 289 weakRefFinalizer 0
+primitive 290 weakRefClearedCount 0
+primitive 291 vmWorldLinkWith 9
+primitive 292 debugSessionStopBlock 0
+primitive 293 debugSessionStepContextFloor 0
+primitive 294 debugSessionRunToMethodFloor 0
+primitive 295 debugSessionStopContext 0
+primitive 296 debugSessionStepOff 0
+primitive 297 arrayAllStringsMax 0
+primitive 298 arrayBecome 5
+primitive 299 systemOrganizerTakeLoaded 0
+primitive 300 vmWorldVmOpArgs 9
+primitive 301 compiledMethodVerifyIn 0
+primitive 302 objectIsReadOnlyObject 0
+primitive 303 structureMirrorSystem 10
+primitive 304 structureMirrorAttenuateTo 10
+primitive 305 structureMirrorRevoke 10
+primitive 306 structureMirrorAllows 3
+primitive 307 structureMirrorUnsafeAtOfPut 10
+primitive 308 structureMirrorUnsafeWriteCount 10
+primitive 309 processSetVat 0
+primitive 310 vatSymbolsImports 0
+primitive 311 vatSymbolsIntern 0
+primitive 312 vatSetSymbols 0
+primitive 313 symbolGlobalNamed 0
+primitive 314 behaviorPrivateSubclassMirror 0
+primitive 315 processAllocBudget 0
+primitive 316 processAllocatedBytes 0
+primitive 317 vatRetained 10
+primitive 318 vatDenialLog 0
+primitive 319 capabilitySystem 0
+primitive 320 floatAdd 0
+primitive 321 floatSub 0
+primitive 322 floatMul 0
+primitive 323 floatDiv 0
+primitive 324 floatLt 0
+primitive 325 floatGt 0
+primitive 326 floatLe 0
+primitive 327 floatGe 0
+primitive 328 floatEq 0
+primitive 329 floatNe 0
+primitive 330 floatTruncated 0
+primitive 331 integerAsFloat 0
+primitive 332 floatPrintString 0
+primitive 333 floatMath 0
+primitive 334 floatReadFrom 0
+primitive 335 floatBinWith 0
+primitive 336 floatHash 0
+primitive 337 integerDigitAddNegative 0
+primitive 338 integerDigitSubtractNegative 0
+primitive 339 integerDigitMultiplyNegative 0
+primitive 340 integerDigitDivideNegative 0
+primitive 341 integerDigitCompare 0
+primitive 342 capabilityAttenuate 0
+primitive 343 capabilityRevoke 0
+primitive 344 capabilityMask 0
+primitive 345 capabilityGrant 0
+primitive 346 compiledMethodMarkVatCode 0
+primitive 347 compiledMethodIsVatCode 0
+primitive 348 capabilityGranted 0
+primitive 349 systemDictionaryGcStep 0
+primitive 350 primitiveInfo 0
+primitive 351 portCellDispatch 0
+primitive 352 portCellPush 0
+primitive 353 portCellPop 0
+primitive 354 portCellCurrent 0
+primitive 355 compiledMethodSendProfile 8
+primitive 356 structureMirrorLinkOptimized 10
+primitive 357 compiledMethodOptimizedVersion 3
+primitive 358 structureMirrorDeoptimize 10
+primitive 359 structureMirrorOptimizerControl 10
+primitive 360 imageInstall 10

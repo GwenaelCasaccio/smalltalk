@@ -373,6 +373,8 @@
              (cond ((= x st-true) (lc-use!))
                    ((= x st-false) (lc-unuse!)))
              old))
+          ; contrat runtime ↔ image (88-image, migration des images) : texte
+          ((= k 24) (lm-sb-string (image-contract-into! (lm-reset!))))
           (else 0))))
 
 ; prim 246 `LispEnvironment class>>primCompile: source name: nom line: ligne` : compile l'unité
