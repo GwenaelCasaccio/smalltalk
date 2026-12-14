@@ -141,6 +141,7 @@ impl Walker<'_> {
             Expr::Begin(xs) => xs.last().is_some_and(|x| self.oop_value(x, st)),
             Expr::At(_, x) => self.oop_value(x, st),
             Expr::If(_, t, f) => self.oop_value(t, st) || f.as_ref().is_some_and(|f| self.oop_value(f, st)),
+            Expr::Case(_, _, arms, d) => arms.iter().any(|a| self.oop_value(a, st)) || d.as_ref().is_some_and(|d| self.oop_value(d, st)),
             _ => false,
         }
     }
@@ -274,6 +275,30 @@ impl Walker<'_> {
                 };
                 st.join(&other);
                 (ot || of, c0 || ct || cf)
+            }
+            // une seule clause (ou le défaut) s'exécute : chacune part de l'état après la valeur
+            Expr::Case(x, _, arms, d) => {
+                let (_, mut c) = self.walk(x, st);
+                let start = st.clone();
+                let mut o = false;
+                let mut first = true;
+                for a in arms.iter().chain(d.iter().map(|b| &**b)) {
+                    let mut s2 = start.clone();
+                    let (oa, ca) = self.walk(a, &mut s2);
+                    o |= oa;
+                    c |= ca;
+                    if first {
+                        *st = s2;
+                        first = false;
+                    } else {
+                        st.join(&s2);
+                    }
+                }
+                // sans défaut : une valeur hors de la table ne fait rien
+                if d.is_none() {
+                    st.join(&start);
+                }
+                (o, c)
             }
             Expr::While(c, body) => {
                 let mut collects = false;

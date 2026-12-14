@@ -143,6 +143,9 @@ pub struct Loc {
     pub line: u32,
 }
 
+/// Clés de `case` : entiers de `[0, CASE_KEYS)`.
+pub const CASE_KEYS: i64 = 4096;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Expr {
     /// Instruction d'une suite (corps de fonction, `begin`, `let`, `while`, clause de `cond`,
@@ -165,6 +168,10 @@ pub enum Expr {
     Set(VarRef, Box<Expr>),
     If(Box<Expr>, Box<Expr>, Option<Box<Expr>>),
     While(Box<Expr>, Vec<Expr>),
+    /// `(case e ((k…) corps…) … (else corps…))` : table de sauts (`Instr::JumpTable`). `slots[v]` =
+    /// rang dans `arms` de la clause de la clé `v` (clés entières dans `[0, CASE_KEYS)`), `arms.len()`
+    /// pour le défaut (`else`, sinon 0) ; une valeur hors de la table va au défaut.
+    Case(Box<Expr>, Vec<u32>, Vec<Expr>, Option<Box<Expr>>),
     Begin(Vec<Expr>),
     And(Vec<Expr>),
     Or(Vec<Expr>),

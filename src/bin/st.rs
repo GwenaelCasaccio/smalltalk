@@ -61,6 +61,9 @@ Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécu
                  point)
   --profile      compte les instructions de la VM par fonction Lisp à partir de la fin du
                  chargement du noyau (rapport sur stderr)
+  --opstats      mesures de l'interpréteur depuis la fin du chargement du noyau (JIT des
+                 méthodes coupé ; avec --st-opt 0) : opcodes et paires exécutés, classes par site
+                 d'envoi, genres de retours ; rapport sur la sortie standard à la fin des FILE
   --profile-callgrind FICHIER
                  même profil (fonctions Lisp du runtime, lignes de st/*.lisp) au format callgrind
   --st-profile FICHIER
@@ -216,6 +219,7 @@ fn run() -> Result<ExitCode, String> {
     let mut st_jit: Option<u64> = None;
     // seuil par défaut de l'optimiseur : aucun banc ne ralentit de plus de 1,4 % (épique #69, étape 1)
     let mut st_opt: u64 = 10000;
+    let mut opstats = false;
     let mut test = false;
     let mut chat_server = false;
     let mut native_gui = false;
@@ -248,6 +252,7 @@ fn run() -> Result<ExitCode, String> {
                     .and_then(|s| s.parse().ok())
                     .ok_or("--st-opt expects an integer (0 = off)")?
             }
+            "--opstats" => opstats = true,
             "--no-extensions" => extensions = false,
             "--no-world-template" => world_template = false,
             "--no-image" | "--from-sources" => image = false,
@@ -456,14 +461,15 @@ fn run() -> Result<ExitCode, String> {
     let warm = !std::env::var("ST_NO_WARMUP").is_ok_and(|v| v == "1");
     let mut boot: Vec<Vec<u8>> = vec![
         format!(
-            "{heap} {} {mode} {} {late} {} {} {} {heap_max} {} {st_opt}",
+            "{heap} {} {mode} {} {late} {} {} {} {heap_max} {} {st_opt} {}",
             world_template as u8,
             kernel.len(),
             after_smalltalk as u8,
             bootstrap_smalltalk as u8,
             st_jit.map_or(0, |t| t + 1),
             // image à écrire : ses caches de l'écran natif sont préparés avant (st/90-boot.lisp)
-            (image && kernel_dir_given.is_none() && warm) as u8
+            (image && kernel_dir_given.is_none() && warm) as u8,
+            opstats as u8
         )
         .into_bytes(),
     ];

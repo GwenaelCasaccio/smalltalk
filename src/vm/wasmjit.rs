@@ -89,6 +89,12 @@ const _: () = {
 const MAX_RET: u64 = 8;
 /// `Alloc` compilé jusqu'à cette taille (cellules).
 const MAX_ALLOC: u64 = 1 << 20;
+/// `JumpTable` compilée jusqu'à cette taille ; au-delà, par `jit_step` (sortie vers la boucle du
+/// JIT à chaque passage), et ses cibles ne deviennent pas des blocs : une table compilée est faite de
+/// `n + 1` blocs emboîtés, et la boucle d'aiguillage emboîte un bloc par bloc de la région ; V8
+/// (Node 24) manquait de mémoire pour compiler une table de 4096 entrées (`tests/lang/case.lisp`).
+/// La boucle de l'interpréteur Smalltalk (`run-fast!`) en a 34.
+const MAX_TABLE: u64 = 256;
 /// Points de retour comparés en ligne au plus après un `Ret` (au-delà : retour à la boucle).
 const MAX_RETURN_POINTS: usize = 32;
 
@@ -291,6 +297,7 @@ fn compiled(i: Instr) -> bool {
             | FEq
             | IToF
     ) || matches!(i, Ret(n) if n <= MAX_RET)
+        || matches!(i, JumpTable(n) if n <= MAX_TABLE)
         || matches!(i, Alloc(n) if n <= MAX_ALLOC)
 }
 
@@ -302,7 +309,10 @@ fn helper(i: Instr) -> bool {
 
 /// Fin de bloc sans suite dans le texte : saut, appel, retour.
 fn transfers(i: Instr) -> bool {
-    matches!(i, Instr::Jump(_) | Instr::Call { .. } | Instr::CallIndirect { .. } | Instr::Ret(_))
+    matches!(
+        i,
+        Instr::Jump(_) | Instr::JumpTable(_) | Instr::Call { .. } | Instr::CallIndirect { .. } | Instr::Ret(_)
+    )
 }
 
 fn is_jump(i: Instr) -> Option<u64> {
@@ -354,6 +364,15 @@ impl Region {
                     work.push(i + 1);
                     break;
                 }
+                // table de sauts compilée : chaque cible (défaut compris) commence un bloc
+                if let Instr::JumpTable(k) = ins
+                    && k <= MAX_TABLE
+                {
+                    for j in 0..=k {
+                        work.push(i + 1 + j);
+                    }
+                    break;
+                }
                 if let Some(t) = is_jump(ins) {
                     if t < n {
                         work.push(t);
@@ -400,6 +419,14 @@ impl Region {
                 // saut vers une cible hors du code : l'interpréteur lève BadJump
                 if let Some(t) = is_jump(ins)
                     && t >= n
+                {
+                    to_interp = true;
+                    break;
+                }
+                // table dont une cible sort du code : l'interpréteur (BadJump si elle est prise)
+                if let Instr::JumpTable(k) = ins
+                    && k <= MAX_TABLE
+                    && i + 1 + k >= n
                 {
                     to_interp = true;
                     break;
@@ -998,6 +1025,34 @@ fn gen_block(c: &mut Code, code: &[Instr], region: &Region, bl: &Block, to_loop:
                 c.add_sp(-2);
             }
             Jump(t) => goto(c, t),
+            // k + 1 blocs emboîtés (défaut au plus loin) et br_table sur l'indice (hors de
+            // [0, k) : le défaut) ; la clause j est après la fin de son bloc, sous k - j blocs
+            JumpTable(k) => {
+                c.need(1, ip, back);
+                c.load_top(1).set(L_A).add_sp(-1);
+                c.sync();
+                for _ in 0..=k {
+                    c.op(0x02).op(0x40);
+                }
+                c.get(L_A).op(0xa7).i32c(k as i32).get(L_A).i64c(k as i64).op(0x54).op(0x1b);
+                c.op(0x0e);
+                leb_u(&mut c.b, k);
+                for j in 0..=k {
+                    leb_u(&mut c.b, j);
+                }
+                for j in 0..=k {
+                    c.end();
+                    let t = ip + 1 + j;
+                    match region.index.get(&t) {
+                        Some(&b) => {
+                            c.i32c(b as i32).set(L_BLK).br(to_loop + (k - j) as u32);
+                        }
+                        None => {
+                            c.exit(t, 0, EXIT_DISPATCH);
+                        }
+                    }
+                }
+            }
             JmpIfTrue(t) | JmpIfFalse(t) => {
                 c.need(1, ip, back);
                 c.load_top(1).set(L_A).add_sp(-1);
@@ -1163,7 +1218,7 @@ fn stack_effect(i: Instr) -> (i64, i64) {
     use Instr::*;
     match i {
         Push(_) | LoadLocal(_) | Fp => (0, 1),
-        Pop | StoreLocal(_) | JmpIfTrue(_) | JmpIfFalse(_) => (1, -1),
+        Pop | StoreLocal(_) | JmpIfTrue(_) | JmpIfFalse(_) | JumpTable(_) => (1, -1),
         Dup => (1, 1),
         Neg | Not | Load | Load8 | Load16 | Load32 | Load8S | Load16S | Load32S | FNeg | IToF => (1, 0),
         Store | Store8 | Store16 | Store32 => (2, -2),

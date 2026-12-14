@@ -891,7 +891,7 @@ fn effect(i: &Instr) -> (i64, i64, i64) {
     match *i {
         Nop | Jump(_) => (0, 0, 0),
         Push(_) | Fp | LoadLocal(_) => (0, 1, 1),
-        Pop | StoreLocal(_) | JmpIfTrue(_) | JmpIfFalse(_) => (1, -1, 0),
+        Pop | StoreLocal(_) | JmpIfTrue(_) | JmpIfFalse(_) | JumpTable(_) => (1, -1, 0),
         Dup => (1, 1, 1),
         Add | Sub | Mul | Div | Mod | And | Or | Xor | Shl | Shr | Shru | Eq | Neq | Gt | Gte | Lt | Lte => (2, -1, 0),
         AddOvf | SubOvf | MulOvf => (2, 0, 0),
@@ -1002,6 +1002,7 @@ fn compiled(i: &Instr) -> bool {
             | Jump(_)
             | JmpIfTrue(_)
             | JmpIfFalse(_)
+            | JumpTable(_)
             | Alloc(_)
             | Free(_)
             | LoadLocal(_)
@@ -1080,6 +1081,13 @@ impl Region {
                         work.push(ip + 1);
                         break;
                     }
+                    // les n instructions qui suivent (des sauts) et le cas par défaut
+                    Instr::JumpTable(k) => {
+                        for j in 0..=(*k).min(n) {
+                            work.push(ip + 1 + j);
+                        }
+                        break;
+                    }
                     Instr::Call { .. } | Instr::CallIndirect { .. } => {
                         work.push(ip + 1);
                         break;
@@ -1121,6 +1129,7 @@ impl Region {
                     Instr::Jump(_)
                         | Instr::JmpIfTrue(_)
                         | Instr::JmpIfFalse(_)
+                        | Instr::JumpTable(_)
                         | Instr::Call { .. }
                         | Instr::CallIndirect { .. }
                         | Instr::Ret(_)
@@ -1756,6 +1765,34 @@ impl<'a, 'b> Gen<'a, 'b> {
                 } else {
                     self.b.ins().brif(c, fb, &[], tb, &[]);
                 }
+                return true;
+            }
+            JumpTable(k) => {
+                self.need(1, ip);
+                // cibles hors du code : l'interpréteur (erreur au même endroit)
+                if k >= n || ip + 1 + k >= n {
+                    let cd = self.b.use_var(self.countdown);
+                    let undone = self.b.ins().iadd_imm(cd, (self.block_end - ip) as i64);
+                    self.leave(ip, undone, EXIT_INTERP);
+                    return true;
+                }
+                let iv = self.pop();
+                let calls: Vec<_> = (0..k)
+                    .map(|j| {
+                        let tb = self.target_block(ip + 1 + j);
+                        self.b.func.dfg.block_call(tb, &[])
+                    })
+                    .collect();
+                let db = self.target_block(ip + 1 + k);
+                let def = self.b.func.dfg.block_call(db, &[]);
+                self.sync();
+                // index sur 32 bits : hors de [0, k) (négatif compris), le défaut (k)
+                let inside = self.b.ins().icmp_imm(IntCC::UnsignedLessThan, iv, k as i64);
+                let lo = self.b.ins().ireduce(types::I32, iv);
+                let kv = self.b.ins().iconst(types::I32, k as i64);
+                let idx = self.b.ins().select(inside, lo, kv);
+                let jt = self.b.create_jump_table(JumpTableData::new(def, &calls));
+                self.b.ins().br_table(idx, jt);
                 return true;
             }
             Alloc(k) => {

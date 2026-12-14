@@ -311,12 +311,13 @@
 ; la boucle ne teste que run-done
 (define (st-abort! v)
   (set! st-abort v)
-  (set! run-done 1))
+  (set! run-done 1)
+  (set! run-break 1))
 
 ; retour du contexte en cours ; celui du contexte de départ du processus principal finit run! avec v
 ; (do-return! ne rend 1 que dans ce cas, sans collecter : v est encore juste ; gc-guarded)
 (define (finish-return! v)
-  (if (do-return! v) (begin (set! run-result v) (set! run-done 1))))
+  (if (do-return! v) (begin (set! run-result v) (set! run-done 1) (set! run-break 1))))
 
 ; --- gestionnaires d'opcodes, appelés par la table op-table (indexée par l'opcode)
 (define (op-h-push-self) (push! (cur-rcv)))
@@ -461,9 +462,17 @@
 ; sp-cache, valable pour une génération du cache des méthodes (mc-epoch). Pas de chemin rapide
 ; pendant les comptes exacts du profileur, le pas à pas du débogueur et un transfert paresseux
 ; (fwd-live) : l'envoi normal s'en charge.
+; Cache à deux voies : sp-cache-size ensembles de 64 octets, deux entrées [classe sélecteur verdict
+; génération] ; l'ensemble est choisi par (classe ^ sélecteur) ; un verdict nouveau va dans la voie
+; 0, l'ancienne voie 0 passe dans la voie 1. Avec un seul emplacement par ensemble, deux couples
+; chauds de même ensemble s'évinçaient à chaque envoi (bench/gcpause, deux sélecteurs de
+; printString : +7 % d'instructions, selon la disposition du tas). 31-stjit lit les deux voies.
 (define sp-cache-size 256)
-(define sp-cache (xmalloc (* 32 sp-cache-size)))
-(mem-fill! sp-cache (* 4 sp-cache-size) 0)
+(define sp-cache (xmalloc (* 64 sp-cache-size)))
+(mem-fill! sp-cache (* 8 sp-cache-size) 0)
+
+; entrée de la voie e valable pour (cls, sel)
+(define (sp-hit? e cls sel) (and (= (load e) cls) (= (load (+ e 8)) sel) (= (load (+ e 24)) mc-epoch)))
 
 ; sélecteur auquel la méthode `m` (argc arguments) renvoie tel quel (code `^self sel args` : les
 ; arguments dans l'ordre, sans temporaire lu ni autre envoi), ou 0
@@ -501,16 +510,20 @@
 
 ; primitive du chemin rapide pour (cls, sel) : sp-cache, sinon special-prim (gardé)
 (define (special-cached cls sel argc)
-  (let ((e (+ sp-cache (<< (& (>> (^ cls sel) 4) (- sp-cache-size 1)) 5))))
-    (if (and (= (load e) cls) (= (load (+ e 8)) sel) (= (load (+ e 24)) mc-epoch))
-        (load (+ e 16))
+  (let ((e (+ sp-cache (<< (& (>> (^ cls sel) 4) (- sp-cache-size 1)) 6))))
+    (cond
+      ((sp-hit? e cls sel) (load (+ e 16)))
+      ((sp-hit? (+ e 32) cls sel) (load (+ e 48)))
+      (else
         (let ((p (special-prim cls sel argc)))
           (if (or (young? cls) (young? sel)) (set! mc-young 1))
+          ; voie 0 → voie 1, le nouveau verdict en voie 0
+          (mem-copy! (+ e 32) e 32)
           (store e cls)
           (store (+ e 8) sel)
           (store (+ e 16) p)
           (store (+ e 24) mc-epoch)
-          p))))
+          p)))))
 
 ; 1 si le chemin rapide a fait l'envoi (résultat empilé), 0 sinon (pile intacte)
 (define (special-fast! lit argc)
@@ -583,6 +596,131 @@
 
 (op-table-init!)
 
+; --- boucle de run! (épique #105, étape 6). Deux boucles :
+; - run-fast! (par défaut) : les bytecodes courants sont traités dans la boucle même (case : table de
+;   sauts de la VM), avec pc, sp, contexte, code et littéraux dans des variables locales ; les autres
+;   passent par op-table (run-slow : registres rendus aux globales avant, relus après). La fenêtre
+;   d'interruption (sti/cli) n'est ouverte qu'après un gestionnaire de op-table : envois, retours,
+;   sauts arrière… (comme les VM qui ne regardent les interruptions qu'aux envois et aux sauts
+;   arrière) ; une suite de bytecodes en ligne est sans boucle (un saut arrière passe par la fenêtre),
+;   donc l'attente est bornée par la taille d'une méthode. Rien en ligne ne collecte, n'alloue ni ne
+;   change de contexte : les locales restent justes entre deux run-slow.
+; - run-hooked! : chaque bytecode par op-table, fenêtre à chaque bytecode : quand la table est
+;   remplacée (op-hooked : --opstats, couverture du fuzz), pour que tous les bytecodes y passent, et
+;   pendant que le profileur échantillonne (prof-on, 57-profile : un échantillon à n'importe quel
+;   bytecode, sinon les lignes sans envoi n'en auraient jamais).
+; run-break arrête la boucle en cours : posé avec run-done (finish-return!, st-abort!) et par
+; run-retune! (choix de la boucle changé) ; run! reprend alors la boucle qui convient.
+(define run-break 0)
+(define op-hooked 0)
+(define (run-retune!) (set! run-break 1))
+(define (op-hook!)
+  (set! op-hooked 1)
+  (run-retune!))
+
+; gestionnaire hors de la boucle (h), le pc au bytecode à traiter ou à reprendre : registres
+; rendus aux globales, h ; si run! s'arrête, sortie (sans fenêtre : un contexte d'interruption
+; injecté resterait au-dessus) ; sinon fenêtre d'interruption, registres relus
+(define-syntax (run-slow h)
+  (begin
+    (set! ip-pc (- p code))
+    (set! ip-sp (- (>> (- s ctx) 3) 3))
+    h
+    (if run-break (return 0))
+    (sti)
+    (cli)
+    (set! ctx ip-ctx)
+    (set! code ip-code)
+    (set! p (+ code ip-pc))
+    (set! s (+ ctx (* 8 (+ ip-sp 3))))))
+
+; registres en adresses : p = adresse du bytecode (ip-code + ip-pc), s = adresse de la prochaine case
+; libre de la pile (case ip-sp du contexte) ; case i du contexte : (+ ctx (* 8 (+ i 3))). Un
+; bytecode en ligne lit ses opérandes à p + 1… et n'avance p qu'à la fin ; en cas de repli vers
+; op-table, p est encore sur lui (le gestionnaire relit tout).
+(define (run-fast!)
+  (let ((p (+ ip-code ip-pc)) (s (+ ip-ctx (* 8 (+ ip-sp 3)))) (ctx ip-ctx) (code ip-code) (a 0) (b 0) (k 0) (r 0))
+    (while 1
+      (case (load u8 p)
+        ; PUSH_SELF, PUSH_NIL, PUSH_TRUE, PUSH_FALSE
+        ((0) (store s (load (+ ctx (* 8 (+ c-rcv 3))))) (set! s (+ s 8)) (set! p (+ p 1)))
+        ((1) (store s st-nil) (set! s (+ s 8)) (set! p (+ p 1)))
+        ((2) (store s st-true) (set! s (+ s 8)) (set! p (+ p 1)))
+        ((3) (store s st-false) (set! s (+ s 8)) (set! p (+ p 1)))
+        ; PUSH_LIT, PUSH_TEMP, PUSH_IVAR, PUSH_GLOBAL (valeur de l'association : champ 1)
+        ((4) (store s (load (+ ip-lits (* 8 (+ (load u8 (+ p 1)) 3))))) (set! s (+ s 8)) (set! p (+ p 2)))
+        ((5) (store s (load (+ ctx (* 8 (+ (load u8 (+ p 1)) (+ c-fixed 3)))))) (set! s (+ s 8)) (set! p (+ p 2)))
+        ((6)
+         (store s (load (+ (load (+ ctx (* 8 (+ c-rcv 3)))) (* 8 (+ (load u8 (+ p 1)) 3)))))
+         (set! s (+ s 8))
+         (set! p (+ p 2)))
+        ((7) (store s (load (+ (load (+ ip-lits (* 8 (+ (load u8 (+ p 1)) 3)))) 32))) (set! s (+ s 8)) (set! p (+ p 2)))
+        ; STORE_TEMP
+        ((9) (store (+ ctx (* 8 (+ (load u8 (+ p 1)) (+ c-fixed 3)))) (load (- s 8))) (set! p (+ p 2)))
+        ; STORE_IVAR : objet gelé ou surveillé (barrier!) par le gestionnaire
+        ((10)
+         (set! a (load (+ ctx (* 8 (+ c-rcv 3)))))
+         (if (& (load (+ a 16)) 72)
+             (run-slow (call (aref op-table (fetch!))))
+             (begin (oop-at-put! a (load u8 (+ p 1)) (load (- s 8))) (set! p (+ p 2)))))
+        ; POP, DUP
+        ((13) (set! s (- s 8)) (set! p (+ p 1)))
+        ((14) (store s (load (- s 8))) (set! s (+ s 8)) (set! p (+ p 1)))
+        ; JUMP : en arrière, compte du JIT des méthodes (stjit-loop!) et fenêtre
+        ((20)
+         (set! a (+ code (load u16 (+ p 1))))
+         (if (< a (+ p 3))
+             (begin (set! p a) (run-slow (stjit-loop!)))
+             (set! p a)))
+        ; JUMP_FALSE, JUMP_TRUE : valeur qui n'est pas un booléen par must-be-boolean! (saut refait
+        ; avec la valeur rendue) ; en arrière, fenêtre
+        ((21)
+         (set! s (- s 8))
+         (set! a (load s))
+         (cond ((= a st-false)
+                (set! b (+ code (load u16 (+ p 1))))
+                (if (< b (+ p 3)) (begin (set! p b) (run-slow 0)) (set! p b)))
+               ((= a st-true) (set! p (+ p 3)))
+               (else (run-slow (must-be-boolean! a (- p code))))))
+        ((22)
+         (set! s (- s 8))
+         (set! a (load s))
+         (cond ((= a st-true)
+                (set! b (+ code (load u16 (+ p 1))))
+                (if (< b (+ p 3)) (begin (set! p b) (run-slow 0)) (set! p b)))
+               ((= a st-false) (set! p (+ p 3)))
+               (else (run-slow (must-be-boolean! a (- p code))))))
+        ; SEND_ARITH, INT_ARITH : deux SmallIntegers (+ - < > <= >= = ~=, comme arith-fast ; les
+        ; comparaisons directement sur les valeurs étiquetées) ou == (sans transfert paresseux en
+        ; cours) ; sinon le gestionnaire (aussi pour *)
+        ((26 33)
+         (set! a (load (- s 16)))
+         (set! b (load (- s 8)))
+         (set! k (load u8 (+ p 2)))
+         (set! r 0)
+         (if (& (& a b) 1)
+             (case k
+               ((0) (set! r (+ (int-val a) (int-val b))) (set! r (if (fits-int? r) (st-int r) 0)))
+               ((1) (set! r (- (int-val a) (int-val b))) (set! r (if (fits-int? r) (st-int r) 0)))
+               ((2) (set! r (if (< a b) st-true st-false)))
+               ((3) (set! r (if (> a b) st-true st-false)))
+               ((4) (set! r (if (<= a b) st-true st-false)))
+               ((5) (set! r (if (>= a b) st-true st-false)))
+               ((6) (set! r (if (= a b) st-true st-false)))
+               ((7) (set! r (if (!= a b) st-true st-false)))))
+         (if (= k 9) (if (= a b) (set! r st-true) (if (not fwd-live) (set! r st-false))))
+         (if r
+             (begin (set! s (- s 8)) (store (- s 8) r) (set! p (+ p 3)))
+             (run-slow (call (aref op-table (fetch!))))))
+        (else (run-slow (call (aref op-table (fetch!)))))))))
+
+(define (run-hooked!)
+  (while (= run-break 0)
+    ; fenêtre d'interruption : seul endroit où la VM livre une interruption (voir 49-irq)
+    (sti)
+    (cli)
+    (call (aref op-table (fetch!)))))
+
 (define (run!)
   (set! run-level (+ run-level 1))
   ; résultat d'un run! englobant gardé en racine (des collectes ont lieu pendant celui-ci)
@@ -591,13 +729,13 @@
     (set! run-done (!= st-abort 0))
     (set! run-result 0)
     (while (not run-done)
-      ; fenêtre d'interruption : seul endroit où la VM livre une interruption (voir 49-irq)
-      (sti)
-      (cli)
-      (call (aref op-table (fetch!))))
+      (set! run-break 0)
+      (if (or op-hooked prof-on) (run-hooked!) (run-fast!)))
     (set! result run-result)
     ; un abandon arrête aussi un run! englobant
     (set! run-done (or saved-done (!= st-abort 0)))
+    ; boucle englobante : elle s'arrête aussi si le choix de la boucle a pu changer pendant celui-ci
+    (set! run-break (or run-done op-hooked prof-on))
     (set! run-result (root-pop!))
     (if (= st-abort 2) (begin (set! st-abort 0) (set! result st-nil)))
     (set! run-level (- run-level 1))

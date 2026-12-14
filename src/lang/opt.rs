@@ -78,6 +78,7 @@ pub(crate) fn children(e: &Expr) -> Vec<&Expr> {
             v
         }
         While(c, body) => std::iter::once(&**c).chain(body.iter()).collect(),
+        Case(e, _, arms, d) => std::iter::once(&**e).chain(arms.iter()).chain(d.iter().map(|b| &**b)).collect(),
         Begin(xs) | And(xs) | Or(xs) | Sys(xs) | Mem(_, xs) | Call(_, xs) => xs.iter().collect(),
         Bin(_, a, b) | Store(_, a, b) | SetHandler(a, b) => vec![a, b],
         OvfOr(_, a, b, alt) => vec![a, b, alt],
@@ -111,6 +112,10 @@ fn children_mut(e: &mut Expr) -> Vec<&mut Expr> {
             v
         }
         While(c, body) => std::iter::once(&mut **c).chain(body.iter_mut()).collect(),
+        Case(e, _, arms, d) => std::iter::once(&mut **e)
+            .chain(arms.iter_mut())
+            .chain(d.iter_mut().map(|b| &mut **b))
+            .collect(),
         Begin(xs) | And(xs) | Or(xs) | Sys(xs) | Mem(_, xs) | Call(_, xs) => xs.iter_mut().collect(),
         Bin(_, a, b) | Store(_, a, b) | SetHandler(a, b) => vec![&mut **a, &mut **b],
         OvfOr(_, a, b, alt) => vec![&mut **a, &mut **b, &mut **alt],
