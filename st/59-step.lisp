@@ -15,7 +15,7 @@
 ; dans la mécanique qui l'a lancé), le suivi s'arrête sans arrêt. step-wait : attendre de revenir
 ; dans step-ctx avant de compter (le débogueur arme depuis son propre code, au-dessus) ; step-arrive :
 ; s'arrêter dès l'arrivée dans step-ctx (cadre redémarré). Pendant le traitement d'une interruption
-; (st-irq-mask), pas d'arrêt. Les contextes ne sont pas recyclés pendant le suivi (ctx-recycle! :
+; (st-irq-mask), pas d'arrêt. Les contextes ne sont pas recyclés pendant le suivi (do-return! :
 ; les comparaisons de contextes resteraient sinon fausses).
 
 (define step-op 254)

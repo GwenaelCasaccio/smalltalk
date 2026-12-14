@@ -170,6 +170,55 @@ fn the_jit_preserves_state_when_branching_out_of_a_region() {
             "garde avec valeurs en registre",
             vec![Push(1), Push(2), Push(i64::MAX as u64), Push(1), Add, Halt],
         ),
+        // copies et remplissages courts : faits sans l'interpréteur (jit_bulk) ; longs (facturés) ou
+        // invalides : par l'interpréteur, mêmes erreurs
+        (
+            "copie courte",
+            vec![
+                Push(10),
+                Push(20),
+                Push(30),
+                Push(40),
+                Push(24),
+                Push(40),
+                Push(16),
+                MemCopy,
+                Print,
+                Print,
+                Print,
+                Print,
+                Halt,
+            ],
+        ),
+        (
+            "copie courte hors de la pile",
+            vec![Push(10), Push(8), Push(800), Push(8), MemCopy, Halt],
+        ),
+        (
+            "copie longue",
+            [vec![Push(5); 16], vec![Push(24), Push(88), Push(64), MemCopy, Print, Halt]].concat(),
+        ),
+        (
+            "remplissage court",
+            vec![
+                Push(1),
+                Push(2),
+                Push(3),
+                Push(24),
+                Push(2),
+                Push(9),
+                MemFill,
+                Print,
+                Print,
+                Print,
+                Halt,
+            ],
+        ),
+        ("remplissage hors de la pile", vec![Push(24), Push(5), Push(9), MemFill, Halt]),
+        (
+            "remplissage long",
+            [vec![Push(5); 9], vec![Push(32), Push(8), Push(9), MemFill, Print, Print, Halt]].concat(),
+        ),
     ];
     for (name, code) in cases {
         // L'appel rend l'entrée chaude avant sa première exécution.
