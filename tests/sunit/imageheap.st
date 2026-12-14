@@ -46,11 +46,13 @@ TestCase subclass: ImageHeapTest [
     (self expect: ((c methodAt: 'addFirst:') numArgs)) to equal: 1.
     (self expect: (c methodAt: 'addFirst:') printString) to equal: 'OrderedCollection>>addFirst:'
   ]
-  "les processus vivants, sauf celui qui a écrit l'image (terminé dans l'image)"
+  "les processus vivants, sauf celui qui a écrit l'image (terminé dans l'image) et les minuteurs des
+   attentes bornées (waitTimeoutMs:, priorité la plus haute) : ils naissent et meurent autour de chaque
+   test, l'image peut avoir celui d'un test d'avant"
   testSameProcesses [
     | live image |
-    live := (Process allProcesses reject: [:p | p == Processor activeProcess]) collect: [:p | p priority].
-    image := self inspector processes collect: [:p | p priority].
+    live := (Process allProcesses reject: [:p | p == Processor activeProcess or: [p priority = Processor highestPriority]]) collect: [:p | p priority].
+    image := (self inspector processes reject: [:p | p priority = Processor highestPriority]) collect: [:p | p priority].
     (self expect: image asArray sort) to equal: live asArray sort.
     (self expect: (self inspector processes allSatisfy: [:p | p contexts notEmpty])) to equal: true
   ]
