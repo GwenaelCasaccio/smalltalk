@@ -304,7 +304,9 @@
 
 (define (send! sel argc super)
   (let ((rcv (oop-at ip-ctx (- ip-sp (+ argc 1)))))
-    (let ((m (lookup (if super (class-super (meth-owner (cur-method))) (oop-class rcv)) sel)))
+    (let ((m (let ((cls (if super (class-super (meth-owner (cur-method))) (oop-class rcv))))
+               ; cache global sondé ici (succès : pas d'appel à lookup, qui le resonde en cas d'échec)
+               (let ((h (mc-probe cls sel))) (if h h (lookup cls sel))))))
       (cond
         ((= m 0) (send-dnu! sel argc rcv))
         ; receveur transféré : pile suivie, envoi refait
@@ -676,6 +678,27 @@
     (set! p (+ code ip-pc))
     (set! s (+ ctx (* 8 (+ ip-sp 3))))))
 
+; SEND_SPECIAL lit argc depuis run-fast! (s, p, ctx, code : ses registres) : verdict de sp-cache
+; (special-fast!) trouvé et primitive (1 à 24 : ni allocation ni changement de contexte) réussie :
+; la nouvelle adresse de sommet de pile (ip-pc, ip-sp posés) ; verdict 0 (pas de primitive) : 0, envoi
+; normal sans resonder ; sinon -1 (absent, primitive en échec : pile intacte), le gestionnaire
+(define (special-inline! s p ctx code)
+  (let ((k (load u8 (+ p 2))) (a 0) (b 0) (r 0))
+    (set! a (load (- s (* 8 (+ k 1)))))
+    (set! a (if (imm? a) (if (int? a) cls-smallint cls-smallfloat) (load a)))
+    (set! b (load (+ ip-lits (* 8 (+ (load u8 (+ p 1)) 3)))))
+    (set! r (+ sp-cache (<< (& (>> (^ a b) 4) (- sp-cache-size 1)) 6)))
+    (set! r (cond ((sp-hit? r a b) (load (+ r 16)))
+                  ((sp-hit? (+ r 32) a b) (load (+ r 48)))
+                  (else -1)))
+    (if (or prof-counting step-proc fwd-live) (set! r -1))
+    (if (> r 0)
+        (begin
+          (set! ip-pc (- p code))
+          (set! ip-sp (- (>> (- s ctx) 3) 3))
+          (if (run-prim-fast! r k) (+ ctx (* 8 (+ ip-sp 3))) -1))
+        r)))
+
 ; registres en adresses : p = adresse du bytecode (ip-code + ip-pc), s = adresse de la prochaine case
 ; libre de la pile (case ip-sp du contexte) ; case i du contexte : (+ ctx (* 8 (+ i 3))). Un
 ; bytecode en ligne lit ses opérandes à p + 1… et n'avance p qu'à la fin ; en cas de repli vers
@@ -697,6 +720,16 @@
          (set! s (+ s 8))
          (set! p (+ p 2)))
         ((7) (store s (load (+ (load (+ ip-lits (* 8 (+ (load u8 (+ p 1)) 3)))) 32))) (set! s (+ s 8)) (set! p (+ p 2)))
+        ; PUSH_OUTER d i : temporaire i du contexte d niveaux au-dessus (outer-ctx)
+        ((8)
+         (set! a ctx)
+         (set! k (load u8 (+ p 1)))
+         (while k
+           (set! a (load (+ a (* 8 (+ c-outer 3)))))
+           (set! k (- k 1)))
+         (store s (load (+ a (* 8 (+ (load u8 (+ p 2)) (+ c-fixed 3))))))
+         (set! s (+ s 8))
+         (set! p (+ p 3)))
         ; STORE_TEMP
         ((9) (store (+ ctx (* 8 (+ (load u8 (+ p 1)) (+ c-fixed 3)))) (load (- s 8))) (set! p (+ p 2)))
         ; STORE_IVAR : objet gelé ou surveillé (barrier!) par le gestionnaire
@@ -733,8 +766,8 @@
                ((= a st-false) (set! p (+ p 3)))
                (else (run-slow (must-be-boolean! a (- p code))))))
         ; SEND_ARITH, INT_ARITH : deux SmallIntegers (+ - < > <= >= = ~=, comme arith-fast ; les
-        ; comparaisons directement sur les valeurs étiquetées) ou == (sans transfert paresseux en
-        ; cours) ; sinon le gestionnaire (aussi pour *)
+        ; comparaisons directement sur les valeurs étiquetées, *) ou == (sans transfert paresseux en
+        ; cours) ; sinon le gestionnaire
         ((26 33)
          (set! a (load (- s 16)))
          (set! b (load (- s 8)))
@@ -749,11 +782,22 @@
                ((4) (set! r (if (<= a b) st-true st-false)))
                ((5) (set! r (if (>= a b) st-true st-false)))
                ((6) (set! r (if (= a b) st-true st-false)))
-               ((7) (set! r (if (!= a b) st-true st-false)))))
+               ((7) (set! r (if (!= a b) st-true st-false)))
+               ((8) (set! r (int-mul (int-val a) (int-val b))))))
          (if (= k 9) (if (= a b) (set! r st-true) (if (not fwd-live) (set! r st-false))))
          (if r
              (begin (set! s (- s 8)) (store (- s 8) r) (set! p (+ p 3)))
              (run-slow (call (aref op-table (fetch!))))))
+        ; SEND_SPECIAL : special-inline! (hors de la boucle : son code compilé reste petit)
+        ((28)
+         (set! r (special-inline! s p ctx code))
+         (cond ((> r 0) (set! s r) (set! p (+ p 3)))
+               ((= r 0)
+                (set! b (load u8 (+ p 1)))
+                (set! k (load u8 (+ p 2)))
+                (set! p (+ p 3))
+                (run-slow (begin (gc-check!) (send! (cur-lit b) k 0))))
+               (else (run-slow (call (aref op-table (fetch!)))))))
         (else (run-slow (call (aref op-table (fetch!)))))))))
 
 (define (run-hooked!)
