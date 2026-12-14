@@ -1,0 +1,600 @@
+"Graphe d'objets d'une image préservée (épique #70, étape 2 ; docs/journal/migration-image.md).
+
+ ImageWriter écrit le graphe vivant, depuis les racines du runtime nommées par le contrat, dans la
+ section 'objects' : les objets à la suite, chacun dans la disposition du contrat ([classe][oid]
+ [méta][champs], mots de 8 octets petit-boutistes), à partir de l'adresse 'base' de l'en-tête ;
+ un pointeur est l'adresse de l'objet désigné dans l'image, un SmallInteger ou un SmallFloat64 son
+ codage immédiat. Section 'roots' : un mot par racine, dans l'ordre du contrat (0 : racine vide ou
+ transitoire, posée par le runtime qui importe). Le processus qui écrit y est terminé (champ ctx nil,
+ état 5) : il n'emporte pas sa propre pile, qui change pendant l'écriture. Rien du système vivant
+ n'est touché : les objets sont lus par réflexion (instVarAt:, basicAt:, identityHash).
+
+ ImageHeap lit ce graphe hors ligne, sans l'exécuter, guidé par le contrat gardé dans l'image : les
+ objets de l'image ne sont jamais des objets de l'hôte, tout passe par des miroirs (ImageObjectMirror
+ et ses sous-classes) ; seuls les immédiats, nil, true et false sont rendus comme valeurs. Octets non
+ fiables : chaque adresse et chaque taille est vérifiée (ImageFormatError)."
+
+"Codage des mots : immédiats du contrat (SmallInteger : 2n + 1 ; SmallFloat64 : codage Spur 64 bits)"
+Object subclass: ImageWords [
+  ImageWords class >> two64 [ ^18446744073709551616 ]
+  ImageWords class >> two63 [ ^9223372036854775808 ]
+  ImageWords class >> two53 [ ^9007199254740992 ]
+  ImageWords class >> two52 [ ^4503599627370496 ]
+  ImageWords class >> smallInteger: n [ ^n >= 0 ifTrue: [n * 2 + 1] ifFalse: [self two64 + (n * 2) + 1] ]
+  ImageWords class >> isSmallInteger: w [ ^w odd ]
+  ImageWords class >> isFloat: w [ ^(w bitAnd: 7) = 2 ]
+  ImageWords class >> isPointer: w [ ^(w bitAnd: 7) = 0 ]
+  ImageWords class >> smallIntegerValue: w [ ^w < self two63 ifTrue: [w // 2] ifFalse: [(w - self two64) // 2] ]
+  "bits IEEE 754 d'un flottant (sans primitive : par puissances de deux, exactes)"
+  ImageWords class >> bitsOf: x [
+    | sign a e m |
+    x isNaN ifTrue: [^9221120237041090560].
+    sign := (x < 0 or: [x = 0 and: [x printString first = $-]]) ifTrue: [self two63] ifFalse: [0].
+    x isInfinite ifTrue: [^sign + (2047 * self two52)].
+    x = 0 ifTrue: [^sign].
+    a := x abs. e := 0.
+    [a >= 2.0] whileTrue: [a := a / 2.0. e := e + 1].
+    [a < 1.0 and: [e > -1022]] whileTrue: [a := a * 2.0. e := e - 1].
+    a < 1.0 ifTrue: [
+      "sous-normal : mantisse = |x| × 2^1074"
+      m := x abs.
+      1074 timesRepeat: [m := m * 2.0].
+      ^sign + m truncated].
+    ^sign + ((e + 1023) * self two52) + ((a - 1.0) * 4503599627370496.0) truncated
+  ]
+  ImageWords class >> floatFromBits: w [
+    | sign e m v |
+    sign := w >= self two63.
+    e := (w // self two52) \\ 2048.
+    m := w \\ self two52.
+    e = 2047 ifTrue: [m = 0 ifFalse: [^Float nan]. ^sign ifTrue: [Float negativeInfinity] ifFalse: [Float infinity]].
+    e = 0
+      ifTrue: [v := m asFloat. 1074 timesRepeat: [v := v / 2.0]]
+      ifFalse: [
+        v := m asFloat / 4503599627370496.0 + 1.0.
+        e > 1023 ifTrue: [(e - 1023) timesRepeat: [v := v * 2.0]].
+        e < 1023 ifTrue: [(1023 - e) timesRepeat: [v := v / 2.0]]].
+    ^sign ifTrue: [v negated] ifFalse: [v]
+  ]
+  "mot immédiat d'un SmallFloat64 (bits IEEE w ; exposant dans la plage des immédiats)"
+  ImageWords class >> immediateFloat: w [
+    | rot |
+    rot := (w * 2 \\ self two64) + (w // self two63).
+    (w * 2 \\ self two64) = 0 ifTrue: [^(rot * 8 + 2) \\ self two64].
+    ^(((rot // self two53) - 896) * self two53 + (rot \\ self two53)) * 8 + 2 \\ self two64
+  ]
+  ImageWords class >> floatOfImmediate: v [
+    | r rot |
+    r := v // 8.
+    r <= 1 ifTrue: [^self floatFromBits: r * self two63].
+    rot := ((r // self two53) + 896) * self two53 + (r \\ self two53).
+    ^self floatFromBits: (rot // 2) + (rot \\ 2 * self two63)
+  ]
+  ImageWords class >> put: w on: s [ ImageBytes u64: w on: s ]
+  "mot (0 ≤ w < 2^64) lu à la position i (à partir de 1) d'une chaîne d'octets : par les octets d'un
+   grand entier (copie d'octets, prim 96), sans traiter les octets un à un"
+  ImageWords class >> wordIn: aString at: i [
+    | b |
+    b := LargePositiveInteger basicNew: 8.
+    b primBytesFrom: 1 to: 8 with: aString startingAt: i.
+    ^b primDigitAdd: 0 negative: false
+  ]
+]
+
+"Tampon d'écriture de mots : chaque mot est copié d'un coup depuis les octets d'un grand entier
+ (2^64 + w : ses octets 1 à 8 sont ceux de w), un objet d'octets en une copie"
+Object subclass: ImageWordBuffer [
+  | sink buffer pos |
+  ImageWordBuffer class >> on: aSink [ ^self new setSink: aSink ]
+  ImageWordBuffer class >> size [ ^65536 ]
+  setSink: aSink [ sink := aSink. buffer := String new: ImageWordBuffer size. pos := 0 ]
+  putWord: w [
+    pos + 8 > ImageWordBuffer size ifTrue: [self flush].
+    buffer primReplaceFrom: pos + 1 to: pos + 8 with: ImageWords two64 + w startingAt: 1.
+    pos := pos + 8
+  ]
+  "n octets de l'objet d'octets x, puis des zéros jusqu'au mot"
+  putBytesOf: x size: n [
+    | p k |
+    p := 0.
+    [p < n] whileTrue: [
+      pos = ImageWordBuffer size ifTrue: [self flush].
+      k := n - p min: ImageWordBuffer size - pos.
+      buffer primReplaceFrom: pos + 1 to: pos + k with: x startingAt: p + 1.
+      pos := pos + k. p := p + k].
+    k := n \\ 8.
+    k = 0 ifFalse: [8 - k timesRepeat: [pos = ImageWordBuffer size ifTrue: [self flush]. pos := pos + 1. buffer at: pos put: (Character value: 0)]]
+  ]
+  flush [
+    pos = 0 ifTrue: [^self].
+    sink nextPutAll: (buffer copyFrom: 1 to: pos).
+    pos := 0
+  ]
+]
+
+"Table objet → adresse, à adressage ouvert sur l'identityHash (l'oid, unique) : bien moins coûteuse
+ qu'un IdentityDictionary pour des centaines de milliers d'objets ; n'importe quel objet peut être une
+ clé (la marque des cases vides des dictionnaires aussi)"
+Object subclass: ImageAddressTable [
+  | keys values count |
+  ImageAddressTable class >> new [ ^self basicNew setCapacity: 65536 ]
+  setCapacity: n [ keys := Array new: n. values := Array new: n. count := 0 ]
+  size [ ^count ]
+  slotOf: x [
+    | n i k |
+    n := keys size.
+    "oids consécutifs dispersés (sinon de longues grappes pour le sondage linéaire)"
+    i := (x identityHash \\ 1073741824) * 2654435769 // 65536 \\ n + 1.
+    [(k := values at: i) isNil or: [(keys at: i) == x]] whileFalse: [i := i = n ifTrue: [1] ifFalse: [i + 1]].
+    ^i
+  ]
+  at: x [ ^values at: (self slotOf: x) ]
+  at: x put: v [
+    | i |
+    count * 2 >= keys size ifTrue: [self grow].
+    i := self slotOf: x.
+    (values at: i) isNil ifTrue: [count := count + 1].
+    keys at: i put: x.
+    values at: i put: v.
+    ^v
+  ]
+  grow [
+    | ok ov |
+    ok := keys. ov := values.
+    self setCapacity: keys size * 2.
+    1 to: ok size do: [:i | (ov at: i) isNil ifFalse: [self at: (ok at: i) put: (ov at: i)]]
+  ]
+]
+
+Object subclass: ImageWriter [
+  | contract addresses order next roots excluded formats processClass ctxIndex stateIndex formatIndex |
+  "adresse du premier objet dans l'image (un pointeur n'est jamais 0)"
+  ImageWriter class >> base [ ^4096 ]
+  "image préservée du système vivant"
+  ImageWriter class >> snapshot [ ^self new snapshot ]
+  "le parcours se fait à la priorité la plus haute : aucun autre processus ne change le système
+   entre la découverte des objets et leur écriture (les octets sont écrits plus tard, par la section)"
+  snapshot [
+    | old |
+    excluded := self processor activeProcess.
+    old := excluded priority.
+    excluded priority: self processor highestPriority.
+    ^[self primSnapshot] ensure: [excluded priority: old]
+  ]
+  "l'ordonnanceur (seul service nommé ici)"
+  processor [ ^Processor ]
+  primSnapshot [
+    | f objects rootBytes |
+    contract := ImageContract current.
+    self collect.
+    rootBytes := WriteStream on: (String new: roots size * 8).
+    roots do: [:r | ImageWords put: (r == 0 ifTrue: [0] ifFalse: [self wordOf: r value]) on: rootBytes].
+    f := ImageFile new.
+    f header at: 'base' put: ImageWriter base printString.
+    f header at: 'objects' put: order size printString.
+    objects := ImageSectionWriter size: next - ImageWriter base writer: [:sink | self writeObjectsAtTopPriorityOn: sink].
+    f section: 'objects' put: objects.
+    f section: 'roots' put: rootBytes contents.
+    ^f
+  ]
+  "--- parcours : adresses dans l'ordre de la découverte (en largeur)"
+  collect [
+    | lisp i o |
+    lisp := LispEnvironment runtime.
+    addresses := ImageAddressTable new.
+    order := OrderedCollection new: 65536.
+    formats := ImageAddressTable new.
+    formatIndex := (contract classField: 'format') + 1.
+    processClass := Process.
+    ctxIndex := (processClass allInstVarNames indexOf: 'ctx').
+    stateIndex := (processClass allInstVarNames indexOf: 'state').
+    next := ImageWriter base.
+    roots := contract rootNames collect: [:name | | g |
+      (contract isTransientRoot: name)
+        ifTrue: [0]
+        ifFalse: [
+          g := lisp globalNamed: name.
+          (g isNil or: [g value = 0]) ifTrue: [0] ifFalse: [Association key: name value: g object]]].
+    roots do: [:r | r == 0 ifFalse: [self enqueue: r value]].
+    i := 1.
+    "en ligne (un envoi coûte des centaines d'instructions de la VM) : enfants de chaque objet"
+    [i <= order size] whileTrue: [
+      o := order at: i.
+      self enqueue: o class.
+      (self formatOf: o) = 0 ifTrue: [
+        o == excluded
+          ifTrue: [1 to: o instSize do: [:k | self enqueue: (self field: k of: o)]]
+          ifFalse: [1 to: o instSize do: [:k | self enqueue: (o instVarAt: k)]].
+        1 to: o basicSize do: [:k | self enqueue: (o basicAt: k)]].
+      i := i + 1]
+  ]
+  isImmediate: x [ | c | c := x class. ^c == SmallInteger or: [c == SmallFloat64] ]
+  "adresse déjà donnée à x, ou nil"
+  addressOf: x [ ^addresses at: x ]
+  enqueue: x [
+    | c |
+    c := x class.
+    (c == SmallInteger or: [c == SmallFloat64]) ifTrue: [^self].
+    (addresses at: x) isNil ifFalse: [^self].
+    x dbIsStub ifTrue: [^ImageFormatError new signal: 'image: a database stub cannot be written (close the database first)'].
+    c == MembraneRef ifTrue: [^ImageFormatError new signal: 'image: a membrane reference cannot be written'].
+    addresses at: x put: next.
+    order add: x.
+    next := next + 24 + (8 * (self wordsOf: x))
+  ]
+  "format de l'objet (0 pointeurs, 1 octets, 2 mots), d'après sa classe"
+  formatOf: x [ | c f | c := x class. f := formats at: c. f isNil ifTrue: [f := formats at: c put: (c instVarAt: formatIndex)]. ^f ]
+  wordsOf: x [
+    | f |
+    f := self formatOf: x.
+    f = 1 ifTrue: [^x basicSize + 7 // 8].
+    f = 2 ifTrue: [^x basicSize].
+    ^x instSize + x basicSize
+  ]
+  "nombre d'octets (format 1), de mots (2) ou de champs (0) : la taille du méta"
+  sizeOf: x [ | f | f := self formatOf: x. ^f = 0 ifTrue: [x instSize + x basicSize] ifFalse: [x basicSize] ]
+  childrenOf: x do: aBlock [
+    | n |
+    aBlock value: x class.
+    (self formatOf: x) = 0 ifFalse: [^self].
+    n := x instSize.
+    1 to: n do: [:i | aBlock value: (self field: i of: x)].
+    1 to: x basicSize do: [:i | aBlock value: (x basicAt: i)]
+  ]
+  "champ nommé i : le processus qui écrit est terminé, sans pile"
+  field: i of: x [
+    x == excluded ifTrue: [i = ctxIndex ifTrue: [^nil]. i = stateIndex ifTrue: [^5]].
+    ^x instVarAt: i
+  ]
+  "--- mots"
+  wordOf: v [
+    | c |
+    c := v class.
+    c == SmallInteger ifTrue: [^ImageWords smallInteger: v].
+    c == SmallFloat64 ifTrue: [^ImageWords immediateFloat: (ImageWords bitsOf: v)].
+    ^(self addressOf: v) ifNil: [ImageFormatError new signal: 'image: the system changed during the snapshot (a ' , v class name , ' appeared)']
+  ]
+  metaOf: x [
+    | m |
+    m := (self sizeOf: x) * 256 + (self formatOf: x).
+    x isReadOnlyObject ifTrue: [m := m + 8].
+    x isClass ifTrue: [m := m + 4].
+    x class == Context ifTrue: [m := m + 128].
+    (x class == CompiledMethod and: [x isVatCode]) ifTrue: [m := m + 128].
+    ^m
+  ]
+  writeObjectsAtTopPriorityOn: aSink [
+    | p old |
+    p := self processor activeProcess.
+    old := p priority.
+    p priority: self processor highestPriority.
+    [self writeObjectsOn: aSink] ensure: [p priority: old]
+  ]
+  writeObjectsOn: aSink [
+    | b |
+    b := ImageWordBuffer on: aSink.
+    order do: [:x | self write: x on: b].
+    b flush
+  ]
+  write: x on: b [
+    | f |
+    b putWord: (self wordOf: x class).
+    b putWord: x identityHash.
+    b putWord: (self metaOf: x).
+    f := self formatOf: x.
+    f = 0 ifTrue: [
+      1 to: x instSize do: [:i | b putWord: (self wordOf: (self field: i of: x))].
+      1 to: x basicSize do: [:i | b putWord: (self wordOf: (x basicAt: i))].
+      ^self].
+    f = 2 ifTrue: [
+      x class == BoxedFloat64
+        ifTrue: [b putWord: (ImageWords bitsOf: x)]
+        ifFalse: [1 to: x basicSize do: [:i | | w | w := x basicAt: i. b putWord: (w < 0 ifTrue: [ImageWords two64 + w] ifFalse: [w])]].
+      ^self].
+    b putBytesOf: x size: x basicSize
+  ]
+]
+
+"Lecture hors ligne du graphe d'une image (ImageFile lue) : mots par adresse, objets dans l'ordre
+ des adresses, miroirs"
+Object subclass: ImageHeap [
+  | image contract source start size base roots nilAddr trueAddr falseAddr metaclassAddr layouts addrs classAddrs |
+  ImageHeap class >> on: anImageFile [ ^self new setImage: anImageFile contract: anImageFile header contract ]
+  "contrat déjà lu (le même texte que celui de l'en-tête : plusieurs images d'une même version)"
+  ImageHeap class >> on: anImageFile contract: anImageContract [ ^self new setImage: anImageFile contract: anImageContract ]
+  ImageHeap class >> read: aPath [ ^self on: (ImageFile read: aPath) ]
+  setImage: anImageFile contract: anImageContract [
+    | ext r |
+    image := anImageFile.
+    contract := anImageContract.
+    contract isNil ifTrue: [^ImageFormatError new signal: 'image: no contract description'].
+    contract version = 1 ifFalse: [^ImageFormatError new signal: 'image: unknown contract ' , contract version printString].
+    source := image source ifNil: [ImageStringSource on: ''].
+    ext := image extentOf: 'objects'.
+    ext isNil ifTrue: [^ImageFormatError new signal: 'image: no objects section'].
+    ext isString ifTrue: [source := ImageStringSource on: ext. ext := {0. ext size}].
+    start := ext at: 1. size := ext at: 2.
+    base := image header integerAt: 'base'.
+    (base < 8 or: [base \\ 8 ~= 0]) ifTrue: [^ImageFormatError new signal: 'image: bad base address'].
+    r := image section: 'roots'.
+    (r isNil or: [r size ~= (contract rootNames size * 8)]) ifTrue: [^ImageFormatError new signal: 'image: bad roots section'].
+    r := ImageBytes on: r.
+    roots := Dictionary new.
+    contract rootNames do: [:n | roots at: n put: r u64].
+    nilAddr := self rootNamed: 'st-nil'.
+    trueAddr := self rootNamed: 'st-true'.
+    falseAddr := self rootNamed: 'st-false'.
+    metaclassAddr := self rootNamed: 'cls-metaclass'.
+    {nilAddr. trueAddr. falseAddr. metaclassAddr} do: [:a | self checkObject: a].
+    layouts := Dictionary new
+  ]
+  image [ ^image ]
+  contract [ ^contract ]
+  base [ ^base ]
+  limit [ ^base + size ]
+  "mot d'une racine (0 : vide)"
+  rootNamed: aName [ ^roots at: aName ifAbsent: [^ImageFormatError new signal: 'image: no root ' , aName] ]
+  "--- mots et en-têtes"
+  isAddress: w [ ^(w bitAnd: 7) = 0 and: [w >= base and: [w + 24 <= self limit]] ]
+  checkObject: a [
+    (self isAddress: a) ifFalse: [^ImageFormatError new signal: 'image: bad object address ' , a printString].
+    a + 24 + (8 * (self slotWordsAt: a)) > self limit ifTrue: [^ImageFormatError new signal: 'image: object past the end at ' , a printString].
+    ^a
+  ]
+  wordAt: a [
+    ((a bitAnd: 7) = 0 and: [a >= base and: [a + 8 <= self limit]]) ifFalse: [^ImageFormatError new signal: 'image: bad address ' , a printString].
+    ^source wordAt: start + a - base
+  ]
+  classAddressAt: a [ ^self wordAt: a ]
+  oidAt: a [ ^self wordAt: a + 8 ]
+  metaAt: a [ ^self wordAt: a + 16 ]
+  formatAt: a [ ^(self metaAt: a) \\ 4 ]
+  sizeAt: a [ ^(self metaAt: a) // 256 ]
+  "mots des champs (octets arrondis pour le format 1)"
+  slotWordsAt: a [ | m | m := self metaAt: a. ^m \\ 4 = 1 ifTrue: [m // 256 + 7 // 8] ifFalse: [m // 256] ]
+  slotWordAt: a index: i [ ^self wordAt: a + 16 + (8 * i) ]
+  "octets d'un objet de format 1"
+  bytesAt: a [
+    | n |
+    self checkObject: a.
+    n := self sizeAt: a.
+    ^source bytesAt: start + a - base + 24 size: n
+  ]
+  "adresse suivante dans l'ordre du fichier"
+  after: a [ ^a + 24 + (8 * (self slotWordsAt: a)) ]
+  "index des objets, fait une fois : adresses dans l'ordre et adresse de la classe de chacun"
+  index [
+    | a as cs |
+    addrs isNil ifFalse: [^self].
+    as := OrderedCollection new: 65536. cs := OrderedCollection new: 65536.
+    a := base.
+    [a < self limit] whileTrue: [
+      self checkObject: a.
+      as add: a. cs add: (self classAddressAt: a).
+      a := self after: a].
+    addrs := as asArray. classAddrs := cs asArray
+  ]
+  objectAddressesDo: aBlock [ self index. addrs do: aBlock ]
+  objectCount [ self index. ^addrs size ]
+  "rang d'un objet dans l'index (recherche par dichotomie), 0 s'il n'y a pas d'objet à cette adresse"
+  rankOf: a [
+    | lo hi m x |
+    self index.
+    lo := 1. hi := addrs size.
+    [lo <= hi] whileTrue: [
+      m := lo + hi // 2. x := addrs at: m.
+      x = a ifTrue: [^m].
+      x < a ifTrue: [lo := m + 1] ifFalse: [hi := m - 1]].
+    ^0
+  ]
+  "adresse de la classe de l'objet de rang i"
+  classAddressOfRank: i [ ^classAddrs at: i ]
+  "--- valeurs"
+  valueOf: w [
+    (ImageWords isSmallInteger: w) ifTrue: [^ImageWords smallIntegerValue: w].
+    (ImageWords isFloat: w) ifTrue: [^ImageWords floatOfImmediate: w].
+    (w bitAnd: 7) = 0 ifFalse: [^ImageFormatError new signal: 'image: bad word ' , w printString].
+    w = nilAddr ifTrue: [^nil].
+    w = trueAddr ifTrue: [^true].
+    w = falseAddr ifTrue: [^false].
+    ^self mirrorAt: w
+  ]
+  isClassAt: a [ | c | c := self classAddressAt: a. ^(self isAddress: c) and: [c = metaclassAddr or: [(self classAddressAt: c) = metaclassAddr]] ]
+  isMetaclassAt: a [ ^(self classAddressAt: a) = metaclassAddr ]
+  mirrorAt: a [
+    | c |
+    self checkObject: a.
+    (self isClassAt: a) ifTrue: [^ImageClassMirror heap: self address: a].
+    c := self classAddressAt: a.
+    c = (self rootNamed: 'cls-method') ifTrue: [^ImageMethodMirror heap: self address: a].
+    c = (self rootNamed: 'cls-context') ifTrue: [^ImageContextMirror heap: self address: a].
+    c = (self rootNamed: 'cls-process') ifTrue: [^ImageProcessMirror heap: self address: a].
+    ^ImageObjectMirror heap: self address: a
+  ]
+  "rang (1…) du champ nommé dans les instances d'une classe du contrat"
+  indexOf: aField in: aClassName [
+    | l i |
+    l := layouts at: aClassName ifAbsent: [layouts at: aClassName put: (contract layoutOf: aClassName)].
+    l isNil ifTrue: [^ImageFormatError new signal: 'image: no layout for ' , aClassName].
+    i := (l at: 3) indexOf: aField.
+    i = 0 ifTrue: [^ImageFormatError new signal: 'image: no field ' , aField , ' in ' , aClassName].
+    ^i
+  ]
+  "--- classes et instances"
+  "classes (pas les métaclasses) : objets dont la classe est une métaclasse"
+  classes [
+    | r k |
+    self index.
+    r := OrderedCollection new.
+    1 to: addrs size do: [:i |
+      k := self rankOf: (classAddrs at: i).
+      (k > 0 and: [(classAddrs at: k) = metaclassAddr]) ifTrue: [r add: (ImageClassMirror heap: self address: (addrs at: i))]].
+    ^r
+  ]
+  classNamed: aString [ ^self classes detect: [:c | c name = aString] ifNone: [nil] ]
+  instanceCountOf: aClassMirror [
+    | n c |
+    self index.
+    n := 0. c := aClassMirror address.
+    classAddrs do: [:x | x = c ifTrue: [n := n + 1]].
+    ^n
+  ]
+  instancesOf: aClassMirror [
+    | r c |
+    self index.
+    r := OrderedCollection new. c := aClassMirror address.
+    1 to: addrs size do: [:i | (classAddrs at: i) = c ifTrue: [r add: (self mirrorAt: (addrs at: i))]].
+    ^r
+  ]
+  "processus de l'image (le processus qui l'a écrite y est terminé)"
+  processes [ ^self instancesOf: (self mirrorAt: (self rootNamed: 'cls-process')) ]
+  printOn: aStream [ aStream nextPutAll: 'ImageHeap('; print: size; nextPutAll: ' bytes)' ]
+]
+
+"Miroir d'un objet d'une image : rien n'est un objet de l'hôte (sauf immédiats, nil, true, false)"
+Object subclass: ImageObjectMirror [
+  | heap address |
+  ImageObjectMirror class >> heap: aHeap address: a [ ^self new setHeap: aHeap address: a ]
+  setHeap: aHeap address: a [ heap := aHeap. address := a ]
+  heap [ ^heap ]
+  address [ ^address ]
+  classMirror [ ^heap mirrorAt: (heap classAddressAt: address) ]
+  className [ ^self classMirror name ]
+  oid [ ^heap oidAt: address ]
+  format [ ^heap formatAt: address ]
+  "champs (format 0), mots (2) ou octets (1)"
+  size [ ^heap sizeAt: address ]
+  isFrozen [ ^((heap metaAt: address) // 8) odd ]
+  isBytes [ ^self format = 1 ]
+  "champ i (à partir de 1), décodé"
+  at: i [
+    (self format = 1 or: [i < 1 or: [i > self size]]) ifTrue: [^ImageFormatError new signal: 'image: bad field index ' , i printString].
+    ^self format = 2 ifTrue: [heap slotWordAt: address index: i] ifFalse: [heap valueOf: (heap slotWordAt: address index: i)]
+  ]
+  wordAt: i [ ^heap slotWordAt: address index: i ]
+  bytes [ self isBytes ifFalse: [^ImageFormatError new signal: 'image: not a bytes object']. ^heap bytesAt: address ]
+  "texte d'une chaîne ou d'un symbole de l'image"
+  asString [ ^self bytes ]
+  = other [ ^other class == self class and: [other heap == heap and: [other address = address]] ]
+  hash [ ^address hash ]
+  printOn: aStream [ aStream nextPutAll: 'a mirror on a '; nextPutAll: self className; nextPutAll: ' @'; print: address ]
+]
+
+ImageObjectMirror subclass: ImageClassMirror [
+  field: aName [ ^self at: (heap contract classField: aName) + 1 ]
+  isMeta [ ^heap isMetaclassAt: address ]
+  "nom (le nom d'une métaclasse : celui de sa classe suivi de ' class')"
+  name [
+    | n |
+    self isMeta ifTrue: [
+      n := self field: 'this'.
+      "image forgée : la classe d'une métaclasse doit être une classe (pas de récursion sans fin)"
+      ^((n isKindOf: ImageClassMirror) and: [n isMeta not]) ifTrue: [n name , ' class'] ifFalse: ['? class']].
+    n := self field: 'name'.
+    ^n isNil ifTrue: ['?'] ifFalse: [n asString]
+  ]
+  superclass [ ^self field: 'superclass' ]
+  instanceFormat [ ^self field: 'format' ]
+  instanceFixed [ ^self field: 'fixed' ]
+  instVarNames [ | a | a := self field: 'ivars'. ^a isNil ifTrue: [#()] ifFalse: [(1 to: a size) collect: [:i | (a at: i) asString]] ]
+  "classe de la métaclasse (classe désignée par une métaclasse)"
+  metaclass [ ^self classMirror ]
+  "Associations sélecteur (texte) → miroir de méthode"
+  methodPairs [
+    | d r s |
+    d := self field: 'methods'.
+    r := OrderedCollection new.
+    d isNil ifTrue: [^r].
+    1 to: d size by: 2 do: [:i |
+      s := d at: i.
+      s isNil ifFalse: [r add: (Association key: s asString value: (d at: i + 1))]].
+    ^r
+  ]
+  selectors [ ^(self methodPairs collect: [:a | a key]) asArray sort ]
+  methodAt: aSelector [ ^(self methodPairs detect: [:a | a key = aSelector] ifNone: [^nil]) value ]
+  printOn: aStream [ aStream nextPutAll: 'image class '; nextPutAll: self name ]
+]
+
+ImageObjectMirror subclass: ImageMethodMirror [
+  field: aName [ ^self at: (heap indexOf: aName in: 'CompiledMethod') ]
+  selector [ | s | s := self field: 'selector'. ^s isNil ifTrue: [nil] ifFalse: [s asString] ]
+  methodClass [ ^self field: 'methodClass' ]
+  numArgs [ ^self field: 'numArgs' ]
+  numTemps [ ^self field: 'numTemps' ]
+  primitive [ ^self field: 'primitive' ]
+  literals [ | a | a := self field: 'literals'. ^a isNil ifTrue: [#()] ifFalse: [(1 to: a size) collect: [:i | a at: i]] ]
+  bytecodes [ ^(self field: 'bytecodes') bytes ]
+  source [ | s | s := self field: 'source'. ^((s isKindOf: ImageObjectMirror) and: [s isBytes]) ifTrue: [s asString] ifFalse: [nil] ]
+  printOn: aStream [
+    | c |
+    c := self methodClass.
+    aStream nextPutAll: (c isNil ifTrue: ['?'] ifFalse: [c name]); nextPutAll: '>>'; nextPutAll: (self selector ifNil: ['?'])
+  ]
+]
+
+ImageObjectMirror subclass: ImageContextMirror [
+  field: aName [ ^self at: (heap indexOf: aName in: 'Context') ]
+  sender [ ^self field: 'sender' ]
+  method [ ^self field: 'method' ]
+  pc [ ^self field: 'pc' ]
+  printOn: aStream [ aStream nextPutAll: 'image context '; print: self method ]
+]
+
+ImageObjectMirror subclass: ImageProcessMirror [
+  field: aName [ ^self at: (heap indexOf: aName in: 'Process') ]
+  priority [ ^self field: 'priority' ]
+  state [ ^self field: 'state' ]
+  isTerminated [ ^self state = 5 ]
+  name [ | n | n := self field: 'name'. ^(n isKindOf: ImageObjectMirror) ifTrue: [n asString] ifFalse: [n] ]
+  "contexte suspendu, puis ses appelants"
+  contexts [
+    | r c |
+    r := OrderedCollection new.
+    c := self field: 'ctx'.
+    [c isNil or: [r size > 10000]] whileFalse: [r add: c. c := c sender].
+    ^r
+  ]
+  printOn: aStream [ aStream nextPutAll: 'image process '; print: self name; nextPutAll: ' priority '; print: self priority; nextPutAll: ' state '; print: self state ]
+]
+
+"Commandes d'inspection d'une image, sans l'exécuter (textes)"
+Object subclass: ImageInspector [
+  | heap |
+  ImageInspector class >> on: anImageFile [ ^self new setHeap: (ImageHeap on: anImageFile) ]
+  ImageInspector class >> read: aPath [ ^self on: (ImageFile read: aPath) ]
+  setHeap: aHeap [ heap := aHeap ]
+  heap [ ^heap ]
+  classNames [ ^(heap classes collect: [:c | c name]) asArray sort ]
+  instanceCountOf: aClassName [ | c | c := heap classNamed: aClassName. ^c isNil ifTrue: [0] ifFalse: [heap instanceCountOf: c] ]
+  processes [ ^heap processes reject: [:p | p isTerminated] ]
+  "source d'une méthode, 'Classe>>sélecteur' ou 'Classe class>>sélecteur'"
+  methodSource: aString [
+    | i cn sel c m |
+    i := aString indexOfSubstring: '>>'.
+    i = 0 ifTrue: [^nil].
+    cn := aString copyFrom: 1 to: i - 1.
+    sel := aString copyFrom: i + 2 to: aString size.
+    (cn endsWith: ' class')
+      ifTrue: [c := heap classNamed: (cn copyFrom: 1 to: cn size - 6). c isNil ifFalse: [c := c metaclass]]
+      ifFalse: [c := heap classNamed: cn].
+    c isNil ifTrue: [^nil].
+    m := c methodAt: sel.
+    ^m isNil ifTrue: [nil] ifFalse: [m source]
+  ]
+  "résumé : en-tête, objets, classes, processus"
+  report [
+    | s |
+    s := WriteStream on: String new.
+    heap image header fields do: [:a | a key = ImageHeader contractTextKey ifFalse: [s nextPutAll: a key; nextPutAll: ': '; nextPutAll: a value; nl]].
+    s nextPutAll: 'objects: '; print: heap objectCount; nl.
+    s nextPutAll: 'classes: '; print: heap classes size; nl.
+    self processes do: [:p | s nextPutAll: 'process: '; print: p name; nextPutAll: ' priority '; print: p priority; nextPutAll: ' state '; print: p state; nl].
+    ^s contents
+  ]
+]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Association BoxedFloat64 Character CompiledMethod Context Dictionary Float ImageBytes
+  ImageContract ImageFile ImageFormatError ImageHeader ImageSectionWriter ImageStringSource
+  LargePositiveInteger LispEnvironment MembraneRef Object OrderedCollection Process Processor SmallFloat64
+  SmallInteger String WriteStream"
