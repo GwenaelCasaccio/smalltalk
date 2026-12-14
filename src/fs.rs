@@ -2024,7 +2024,7 @@ impl MemFs {
             return err(EISDIR);
         }
         if is_dir {
-            if self.files.contains_key(to) {
+            if self.files.contains_key(to) || self.links.contains_key(to) {
                 return err(ENOTDIR);
             }
             if to.starts_with(&format!("{from}/")) {
@@ -2044,6 +2044,12 @@ impl MemFs {
                 self.dirs.remove(&d);
                 self.dirs.insert(format!("{to}{}", &d[from.len()..]));
             }
+            // les liens du répertoire le suivent (sinon ils resteraient sans parent)
+            let moved_links: Vec<String> = self.links.keys().filter(|l| l.starts_with(&format!("{from}/"))).cloned().collect();
+            for l in moved_links {
+                let t = self.links.remove(&l).unwrap();
+                self.links.insert(format!("{to}{}", &l[from.len()..]), t);
+            }
             for f in moved_files {
                 let c = self.files.remove(&f).unwrap();
                 let dest = format!("{to}{}", &f[from.len()..]);
@@ -2053,6 +2059,8 @@ impl MemFs {
                 self.files.insert(dest, c);
             }
         } else {
+            // un lien à la destination est remplacé, comme par rename(2)
+            self.links.remove(to);
             let c = self.files.remove(from).unwrap();
             self.files.insert(to.to_string(), c);
             match self.ino.remove(from) {
@@ -2336,7 +2344,11 @@ impl Fs for MemFs {
                 | FSYNC
                 | FLOCK
                 | TRUNCATE
+                | WRITE_FILE
+                | APPEND_FILE
         ) {
+            // écrire suit le lien, comme open(2) (et RealFs) : jamais un fichier à côté d'un lien
+            // de même chemin
             p = self.follow(p);
         }
         match op {
@@ -2448,7 +2460,7 @@ impl Fs for MemFs {
                 data(out)
             }
             MKDIR => {
-                if self.dirs.contains(&p) || self.files.contains_key(&p) {
+                if self.exists(&p) {
                     err(EEXIST)
                 } else if !self.parent_is_dir(&p) {
                     err(ENOENT)
@@ -3327,6 +3339,63 @@ mod tests {
             (it.next().unwrap(), it.next().unwrap())
         };
         assert_eq!(total - free, 5);
+    }
+
+    /// Écrire par un lien, créer un répertoire sur un lien, renommer sur un lien ou un répertoire
+    /// qui contient des liens : `MemFs` fait comme le vrai système (`RealFs`), et n'a jamais un
+    /// fichier ou un répertoire à côté d'un lien de même chemin (fuzz, #19 : un tel état ne se
+    /// réécrivait pas à l'identique par `save_files`/`load_files`).
+    #[cfg(all(feature = "native", unix))]
+    #[test]
+    fn memfs_links_behave_like_the_real_system() {
+        let dir = std::env::temp_dir().join(format!("vm-memfs-links-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let d = dir.to_string_lossy().into_owned();
+        let mut mem = MemFs::new();
+        mem.call(MKDIR, b"/t", b"");
+        let mut real = RealFs::default();
+        let mut results = Vec::new();
+        for (fs, root) in [(&mut mem as &mut dyn Fs, "/t".to_string()), (&mut real, d.clone())] {
+            let p = |n: &str| format!("{root}/{n}").into_bytes();
+            let ops: Vec<(u64, Vec<u8>, Vec<u8>)> = vec![
+                (WRITE_FILE, p("t"), b"x".to_vec()),
+                (SYMLINK, b"t".to_vec(), p("l")),
+                (WRITE_FILE, p("l"), b"y".to_vec()),
+                (APPEND_FILE, p("l"), b"!".to_vec()),
+                (READ_FILE, p("t"), Vec::new()),
+                (LSTAT_KIND, p("l"), Vec::new()),
+                (SYMLINK, b"absent".to_vec(), p("l2")),
+                (WRITE_FILE, p("l2"), b"z".to_vec()),
+                (READ_FILE, p("absent"), Vec::new()),
+                (LSTAT_KIND, p("l2"), Vec::new()),
+                (MKDIR, p("l"), Vec::new()),
+                (WRITE_FILE, p("f"), b"f".to_vec()),
+                (RENAME, p("f"), p("l")),
+                (LSTAT_KIND, p("l"), Vec::new()),
+                (READ_FILE, p("l"), Vec::new()),
+                (READ_FILE, p("t"), Vec::new()),
+                (MKDIR, p("d"), Vec::new()),
+                (SYMLINK, b"../t".to_vec(), p("d/ln")),
+                (RENAME, p("d"), p("e")),
+                (LSTAT_KIND, p("e/ln"), Vec::new()),
+                (READ_FILE, p("e/ln"), Vec::new()),
+                (LSTAT_KIND, p("d/ln"), Vec::new()),
+                (MKDIR, p("d2"), Vec::new()),
+                (RENAME, p("d2"), p("l2")),
+                (LSTAT_KIND, p("l2"), Vec::new()),
+            ];
+            let got: Vec<(i64, Vec<u8>)> = ops.iter().map(|(op, a, b)| fs.call(*op, a, b)).collect();
+            results.push(got);
+        }
+        assert_eq!(results[0], results[1]);
+        assert_eq!(s((results[0][4].0, results[0][4].1.clone())).1, "y!");
+        // et l'état obtenu se réécrit à l'identique
+        let saved = mem.save_files();
+        let mut again = MemFs::new();
+        assert!(again.load_files(&saved));
+        assert_eq!(again.save_files(), saved);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[cfg(feature = "native")]

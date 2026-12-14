@@ -28,3 +28,17 @@ fn debug_info_with_an_end_line_before_the_start_does_not_panic() {
     // une seule ligne (sans la correction : débordement, ou tout le reste du fichier en --release)
     assert_eq!(back.source_of(k).as_deref(), Some("(define (f x)"));
 }
+
+/// MemFs (fichiers de la page gardés dans l'OPFS, #19) : écrire sur un lien créait un fichier à
+/// côté du lien de même chemin au lieu d'écrire sa cible ; `save_files` écrivait les deux, et la
+/// relecture (fichiers avant liens) perdait le lien : la réécriture n'était plus identique.
+#[test]
+fn memfs_files_written_through_a_link_save_and_load_identically() {
+    let data = crash("memfs-write-through-link.bin");
+    let mut fs = vm::fs::MemFs::new();
+    assert!(fs.load_files(&data));
+    let saved = fs.save_files();
+    let mut again = vm::fs::MemFs::new();
+    assert!(again.load_files(&saved));
+    assert_eq!(again.save_files(), saved);
+}
