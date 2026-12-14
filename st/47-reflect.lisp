@@ -895,6 +895,8 @@
       ((or (= n 319) (and (>= n 342) (<= n 348))) (capa-prim! n argc))
       ((and (>= n 351) (<= n 354)) (port-prim! n argc))
       ((and (>= n 356) (<= n 359)) (opt-prim! n argc))
+      ; ImageLoader>>primInstall:roots:weak:source: (88-image.lisp)
+      ((= n 360) (if (= argc 4) (image-install-prim! argc) 0))
       ((= n 355)
        ; CompiledMethod>>sendProfile → nil si la méthode n'est pas traduite par le JIT des méthodes,
        ; sinon un Array d'un élément par site d'envoi : #(pcDeReprise classes mégamorphe) (copie)

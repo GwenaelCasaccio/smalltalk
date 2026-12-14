@@ -147,7 +147,7 @@ Object subclass: ImageAddressTable [
 ]
 
 Object subclass: ImageWriter [
-  | contract addresses order next roots excluded formats processClass ctxIndex stateIndex formatIndex |
+  | contract addresses order next roots excluded formats processClass ctxIndex stateIndex formatIndex weakRefs |
   "adresse du premier objet dans l'image (un pointeur n'est jamais 0)"
   ImageWriter class >> base [ ^4096 ]
   "image préservée du système vivant"
@@ -175,6 +175,7 @@ Object subclass: ImageWriter [
     objects := ImageSectionWriter size: next - ImageWriter base writer: [:sink | self writeObjectsAtTopPriorityOn: sink].
     f section: 'objects' put: objects.
     f section: 'roots' put: rootBytes contents.
+    f section: 'weak' put: self weakSection.
     ^f
   ]
   "--- parcours : adresses dans l'ordre de la découverte (en largeur)"
@@ -186,6 +187,7 @@ Object subclass: ImageWriter [
     formats := ImageAddressTable new.
     formatIndex := (contract classField: 'format') + 1.
     processClass := Process.
+    weakRefs := OrderedCollection new.
     ctxIndex := (processClass allInstVarNames indexOf: 'ctx').
     stateIndex := (processClass allInstVarNames indexOf: 'state').
     next := ImageWriter base.
@@ -201,12 +203,28 @@ Object subclass: ImageWriter [
     [i <= order size] whileTrue: [
       o := order at: i.
       self enqueue: o class.
+      o class == WeakRef ifTrue: [weakRefs add: o].
       (self formatOf: o) = 0 ifTrue: [
         o == excluded
           ifTrue: [1 to: o instSize do: [:k | self enqueue: (self field: k of: o)]]
           ifFalse: [1 to: o instSize do: [:k | self enqueue: (o instVarAt: k)]].
         1 to: o basicSize do: [:k | self enqueue: (o basicAt: k)]].
       i := i + 1]
+  ]
+  "cellules des WeakRef écrites : paires (rang de la cellule, cible) ; une cible que l'image ne
+   contient pas (tenue seulement par des WeakRef) est morte (0)"
+  weakSection [
+    | s cell target |
+    s := WriteStream on: (String new: weakRefs size * 16).
+    weakRefs do: [:w |
+      cell := w instVarAt: 1.
+      (cell isKindOf: SmallInteger) ifTrue: [
+        target := WeakRef primGet: cell.
+        ImageWords put: cell on: s.
+        ImageWords put: (target isNil
+          ifTrue: [0]
+          ifFalse: [(self isImmediate: target) ifTrue: [self wordOf: target] ifFalse: [(self addressOf: target) ifNil: [0]]]) on: s]].
+    ^s contents
   ]
   isImmediate: x [ | c | c := x class. ^c == SmallInteger or: [c == SmallFloat64] ]
   "adresse déjà donnée à x, ou nil"
@@ -359,6 +377,22 @@ Object subclass: ImageHeap [
     self checkObject: a.
     n := self sizeAt: a.
     ^source bytesAt: start + a - base + 24 size: n
+  ]
+  "n octets de la section à partir de l'adresse a (en-tête compris)"
+  bytesFrom: a size: n [
+    (a < base or: [n < 0 or: [a + n > self limit]]) ifTrue: [^ImageFormatError new signal: 'image: bad range at ' , a printString].
+    ^source bytesAt: start + a - base size: n
+  ]
+  "taille de la section des objets, en octets"
+  byteSize [ ^size ]
+  "cellules des WeakRef : paires #(rang mot) de la section weak (absente : aucune)"
+  weakPairs [
+    | w r |
+    w := image section: 'weak'.
+    w isNil ifTrue: [^#()].
+    w size \\ 16 = 0 ifFalse: [^ImageFormatError new signal: 'image: bad weak section'].
+    r := ImageBytes on: w.
+    ^(1 to: w size // 16) collect: [:i | {r u64. r u64}]
   ]
   "adresse suivante dans l'ordre du fichier"
   after: a [ ^a + 24 + (8 * (self slotWordsAt: a)) ]
@@ -597,4 +631,4 @@ Object subclass: ImageInspector [
 "requires: Array Association BoxedFloat64 Character CompiledMethod Context Dictionary Float ImageBytes
   ImageContract ImageFile ImageFormatError ImageHeader ImageSectionWriter ImageStringSource
   LargePositiveInteger LispEnvironment MembraneRef Object OrderedCollection Process Processor SmallFloat64
-  SmallInteger String WriteStream"
+  SmallInteger String WeakRef WriteStream"

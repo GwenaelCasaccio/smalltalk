@@ -18,26 +18,49 @@
 Error subclass: ImageFormatError [ ]
 
 Object subclass: ImageContract [
-  | text version lines |
+  | text version lines byWord |
+  "dernière description lue du runtime (le texte ne change pas pendant une session ; relu et
+   comparé à chaque appel : l'analyse coûte bien plus que la comparaison)"
+  Current := nil.
+  ImageContract class >> sharedVariables [ ^#(#Current) ]
   "description du runtime courant (miroir du Lisp, requête 24)"
-  ImageContract class >> current [ ^self fromText: (LispEnvironment primQuery: 24 with: nil) ]
-  ImageContract class >> fromText: aString [ ^self new setText: aString ]
+  ImageContract class >> current [
+    | t c |
+    t := LispEnvironment primQuery: 24 with: nil.
+    c := Current.
+    (c notNil and: [c text = t]) ifTrue: [^c].
+    c := self fromText: t.
+    Current := c.
+    ^c
+  ]
+  "description lue (d'une image) : celle du runtime si c'est le même texte"
+  ImageContract class >> fromText: aString [
+    | c |
+    c := Current.
+    (c notNil and: [c text = aString]) ifTrue: [^c].
+    ^self new setText: aString
+  ]
   setText: aString [
     text := aString.
     lines := (aString splitLines reject: [:l | l isEmpty]) collect: [:l | l substrings asArray].
     (lines isEmpty or: [(lines first at: 1) ~= 'contract' or: [lines first size < 2]])
       ifTrue: [^ImageFormatError new signal: 'image: not a contract description'].
     version := Integer readFrom: (lines first at: 2) radix: 10.
-    version isNil ifTrue: [^ImageFormatError new signal: 'image: bad contract version']
+    version isNil ifTrue: [^ImageFormatError new signal: 'image: bad contract version'].
+    byWord := Dictionary new.
+    lines do: [:l | (byWord at: (l at: 1) ifAbsentPut: [OrderedCollection new]) add: l].
+    byWord keys do: [:k | byWord at: k put: (byWord at: k) asArray]
   ]
   text [ ^text ]
   version [ ^version ]
   "lignes dont le premier mot est aWord (tableaux de mots)"
-  linesAt: aWord [ ^lines select: [:l | (l at: 1) = aWord] ]
+  linesAt: aWord [ ^byWord at: aWord ifAbsent: [#()] ]
   "noms des racines du GC, dans l'ordre"
   rootNames [ ^(self linesAt: 'root') collect: [:l | l at: 3] ]
   "racines de l'état d'une exécution (écrites 0, posées par le runtime qui importe)"
   isTransientRoot: aName [ ^(self linesAt: 'root') anySatisfy: [:l | (l at: 3) = aName and: [l size > 3 and: [(l at: 4) = 'transient']]] ]
+  "racine sans laquelle le runtime ne marche pas : une image qui ne l'a pas est refusée"
+  isRequiredRoot: aName [ ^(self linesAt: 'root') anySatisfy: [:l | (l at: 3) = aName and: [l size > 3 and: [(l at: 4) = 'required']]] ]
   "classe lue à place fixe : #(format champsFixes ivars) ou nil (absente du runtime)"
   layoutOf: aName [
     | l |

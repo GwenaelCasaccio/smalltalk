@@ -335,6 +335,7 @@
 (prim-def! 357 "compiledMethodOptimizedVersion" 3)
 (prim-def! 358 "structureMirrorDeoptimize" 10)
 (prim-def! 359 "structureMirrorOptimizerControl" 10)  ; CompiledMethod>>optimizedVersion
+(prim-def! 360 "imageInstall" 10)  ; ImageLoader>>primInstall:roots:weak:source:
 
 ; chemins rapides de SEND_ARITH : SmallInteger + - * < > <= >= = ~=, Object ==
 (prim-fast! 1)

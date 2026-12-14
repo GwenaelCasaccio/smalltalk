@@ -54,31 +54,31 @@ class Semaphore 0 1 signals
 class Message 0 2 selector args
 class Screen 0 9 width height cells old cursorX cursorY cursorOn lastCells decorations
 class Rect 0 4 x y width height
-root 0 st-nil
-root 1 st-true
-root 2 st-false
-root 3 cls-object
-root 4 cls-class
-root 5 cls-metaclass
-root 6 cls-undefined
-root 7 cls-boolean
-root 8 cls-true
-root 9 cls-false
-root 10 cls-smallint
-root 11 cls-float
-root 12 cls-smallfloat
-root 13 cls-boxedfloat
-root 14 cls-lpi
-root 15 cls-lni
-root 16 cls-array
-root 17 cls-string
-root 18 cls-symbol
-root 19 cls-bytearray
-root 20 cls-method
-root 21 cls-context
-root 22 cls-block
-root 23 cls-assoc
-root 24 cls-character
+root 0 st-nil required
+root 1 st-true required
+root 2 st-false required
+root 3 cls-object required
+root 4 cls-class required
+root 5 cls-metaclass required
+root 6 cls-undefined required
+root 7 cls-boolean required
+root 8 cls-true required
+root 9 cls-false required
+root 10 cls-smallint required
+root 11 cls-float required
+root 12 cls-smallfloat required
+root 13 cls-boxedfloat required
+root 14 cls-lpi required
+root 15 cls-lni required
+root 16 cls-array required
+root 17 cls-string required
+root 18 cls-symbol required
+root 19 cls-bytearray required
+root 20 cls-method required
+root 21 cls-context required
+root 22 cls-block required
+root 23 cls-assoc required
+root 24 cls-character required
 root 25 cls-process
 root 26 cls-smirror
 root 27 cls-vatsyms
@@ -87,8 +87,8 @@ root 29 st-smirror
 root 30 cls-capa
 root 31 cls-pcell
 root 32 st-capa
-root 33 st-chartab
-root 34 st-globals
+root 33 st-chartab required
+root 34 st-globals required
 root 35 ip-ctx transient
 root 36 prim-method transient
 root 37 st-result transient
@@ -456,3 +456,4 @@ primitive 356 structureMirrorLinkOptimized 10
 primitive 357 compiledMethodOptimizedVersion 3
 primitive 358 structureMirrorDeoptimize 10
 primitive 359 structureMirrorOptimizerControl 10
+primitive 360 imageInstall 10
