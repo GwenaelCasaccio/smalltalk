@@ -152,14 +152,25 @@ Object subclass: ImageWriter [
   ImageWriter class >> base [ ^4096 ]
   "image préservée du système vivant"
   ImageWriter class >> snapshot [ ^self new snapshot ]
+  "image du système vivant écrite dans un fichier : parcours et écriture sans que d'autres processus
+   tournent entre eux (l'optimiseur, un minuteur, une application changeraient des objets déjà
+   parcourus, ou en ajouteraient : la commande `st image save`)"
+  ImageWriter class >> snapshotTo: aPath [ ^self new snapshotDuring: [:f | f writeTo: aPath] ]
   "le parcours se fait à la priorité la plus haute : aucun autre processus ne change le système
-   entre la découverte des objets et leur écriture (les octets sont écrits plus tard, par la section)"
-  snapshot [
+   entre la découverte des objets et leur écriture (les octets sont écrits plus tard, par la section,
+   elle aussi à la priorité la plus haute ; les processus qui tournent entre les deux ne doivent
+   changer aucun objet : sinon snapshotTo:)"
+  snapshot [ ^self snapshotDuring: [:f | f] ]
+  "aBlock reçoit l'image et s'exécute à la priorité la plus haute"
+  snapshotDuring: aBlock [
     | old |
     excluded := self processor activeProcess.
+    "son environnement et son répertoire courant sont notés à la première demande (Fs, un chemin
+     relatif) : avant le parcours, sinon ils apparaîtraient pendant l'écriture"
+    ImageFile files cwdOrNil.
     old := excluded priority.
     excluded priority: self processor highestPriority.
-    ^[self primSnapshot] ensure: [excluded priority: old]
+    ^[aBlock value: self primSnapshot] ensure: [excluded priority: old]
   ]
   "l'ordonnanceur (seul service nommé ici)"
   processor [ ^Processor ]
@@ -326,7 +337,8 @@ Object subclass: ImageHeap [
     image := anImageFile.
     contract := anImageContract.
     contract isNil ifTrue: [^ImageFormatError new signal: 'image: no contract description'].
-    contract version = 1 ifFalse: [^ImageFormatError new signal: 'image: unknown contract ' , contract version printString].
+    "la disposition est décrite par le contrat de l'image : toute version jusqu'à celle du runtime se lit"
+    (contract version between: 0 and: ImageContract current version) ifFalse: [^ImageFormatError new signal: 'image: unknown contract ' , contract version printString].
     source := image source ifNil: [ImageStringSource on: ''].
     ext := image extentOf: 'objects'.
     ext isNil ifTrue: [^ImageFormatError new signal: 'image: no objects section'].
@@ -619,7 +631,7 @@ Object subclass: ImageInspector [
   report [
     | s |
     s := WriteStream on: String new.
-    heap image header fields do: [:a | a key = ImageHeader contractTextKey ifFalse: [s nextPutAll: a key; nextPutAll: ': '; nextPutAll: a value; nl]].
+    heap image header fields do: [:a | (a key = ImageHeader contractTextKey or: [a key = 'objects']) ifFalse: [s nextPutAll: a key; nextPutAll: ': '; nextPutAll: a value; nl]].
     s nextPutAll: 'objects: '; print: heap objectCount; nl.
     s nextPutAll: 'classes: '; print: heap classes size; nl.
     self processes do: [:p | s nextPutAll: 'process: '; print: p name; nextPutAll: ' priority '; print: p priority; nextPutAll: ' state '; print: p state; nl].

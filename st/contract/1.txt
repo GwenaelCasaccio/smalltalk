@@ -10,6 +10,7 @@ format words 2
 format free 3
 methods open-addressing pairs selector-method hash oid*2654435769>>3 nil-empty
 quick self -1 getter -2 setter -1000 const -1000000
+hash string djb2 30
 class-slots 9
 class-field superclass 0
 class-field methods 1

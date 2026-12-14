@@ -225,3 +225,65 @@ En Smalltalk (`st/kernel/88-imagezsemantic.st`). Trois mécanismes, du plus pur 
 - **Pas encore** :
   - les collections persistantes (`PMap`, `PSet` : arbres rangés par le hachage) se migrent par une action différée ;
   - la simulation n'a pas `perform:`, les exceptions ni les processus.
+
+## Étape 8 (#79) : commande, politique de compatibilité, corpus en CI, guide (2026-12-15)
+
+- **Commande** `st [FICHIERS.st] image info|verify|migrate|start|save …`. Le binaire ne fait que passer
+  les arguments qui suivent `image` à `ImageCommand cliRun:`, après les fichiers. Le code de sortie
+  passe par l'op `Sys` 75, comme `--test`. `ImageCommand capture:` rend le rapport au lieu de l'écrire
+  (tests). Guide : `docs/migration-image.md`.
+- **Chaîne complète** (`ImageMigrationChain`, `st/kernel/88-imagezcommand.st`) :
+  - vérification de la source ;
+  - si le contrat diffère : code traduit par les noms, et tables rangées à nouveau quand la ligne
+    `hash` diffère. Cette ligne est nouvelle dans le contrat (`hash string djb2 30`, version 1 pas
+    encore publiée) : un changement de la fonction de hachage des chaînes se voit dans l'image ;
+  - étapes du changelog ;
+  - vérification de chaque écriture.
+
+  Le rapport tient en lignes : provenance, code traduit, tables, `objects n moved m`, étapes,
+  avertissements (activations gardées sur une ancienne version, actions différées). La disposition des
+  objets (toutes les autres lignes du contrat) ne se traduit pas : une différence demande un changelog
+  du noyau pour la version (`kernelChangelogFor:`, aucun pour l'instant), sinon refus.
+- **Politique** (`ImageMigrationChain class >> policyFor:current:`) :
+  - contrat N : direct ;
+  - N-1 : migrée à la volée par `ImageLoader class >> install:thenEvaluate:`, vers `IMAGE.contractN` à
+    côté ; un fichier plutôt qu'une seconde copie en mémoire, car le système entier fait 14,8 Mo ;
+  - plus ancien : refus, avec la commande à lancer.
+
+  Le lecteur (`ImageHeap`) accepte tout contrat jusqu'à celui du runtime, puisque la disposition est
+  décrite par le contrat de l'image.
+- **Corpus en CI** (job `image-corpus`, `tests/image-corpus/run.sh REF`).
+  - Le `st` de REF est construit dans un worktree, à part ; il charge `make.st` de REF (application,
+    tables de hachage, tests, processus suspendu sous `ensure:`) et écrit l'image (`image save`).
+  - Le `st` de la révision testée l'inspecte, la vérifie, la démarre telle quelle (N, ou N-1 migrée à
+    la volée), la migre par la chaîne, puis démarre l'image migrée. `check.st` réveille le processus,
+    attend le résultat (42, `ensure:` fait) et passe les tests de l'application.
+  - REF : la révision elle-même, la base (`git merge-base HEAD origin/master`), la dernière version
+    publiée (`v*`). Une REF qui n'a pas encore la commande est sautée.
+  - Pas de binaires dans le dépôt : une image du système entier fait 14,8 Mo, et le corpus vient
+    toujours des révisions d'avant.
+- **Ce que le corpus a trouvé au premier lancement avec le vrai binaire** (les harnais ne le voyaient
+  pas) :
+  - `ImageWriter snapshot` parcourait à la priorité la plus haute, mais l'image s'écrivait plus tard.
+    Entre les deux, l'optimiseur adaptatif (qui ne tourne pas dans les harnais) créait sa table
+    `stats`, et un chemin relatif notait `#cwd` dans l'environnement du processus : « the system
+    changed during the snapshot ». Correction : `ImageWriter class >> snapshotTo:` (`snapshotDuring:`)
+    fait parcours et écriture sous la même priorité, et le répertoire courant est noté avant le
+    parcours.
+  - `READ_AT` lit au plus 16 Mo par appel. Le système entier sous le binaire (18,4 Mo, plus d'objets
+    que dans les harnais) était tronqué à la lecture : `verify` passait (lecture par pages), le
+    runtime refusait l'import. Correction : `ImageFileSource>>bigBytesAt:size:` lit par morceaux de
+    16 Mo, et ne change rien en dessous (le tas des harnais n'a pas la place d'une copie de plus).
+- **Fuzz de bout en bout** : cible `migrate`.
+  - Image avec du code, section des objets forgée. Ce que le vérificateur accepte est traduit vers un
+    contrat plus ancien, écrit, relu, ramené au contrat du runtime, puis `Point` est recompilée.
+  - Seules `ImageFormatError` et `ImageMigrationError` sont permises, et l'image écrite doit être saine.
+  - 598 exécutions en 3 minutes, aucun constat ; `migrate_smoke` : 30 exécutions dans la CI.
+- **Tests** : `tests/stl/88-imagecommand.st` (≈ 3 min réelles), sur le système entier.
+  - `save`, `verify`, commande inconnue, politique.
+  - Une image de contrat N-1 fabriquée (code sans `SEND_SPECIAL` ni méthodes rapides, tables rangées
+    pour FNV) migrée avec un changelog d'application : rapport, méthode ajoutée.
+  - Refus d'une sortie existante, et d'une commande sans sortie.
+  - La même image N-1 démarrée directement, migrée à la volée : elle passe ses tests.
+- **Pas fait** : l'outil du bureau (inspecter une image, lancer une migration), qui reste facultatif.
+  La commande `st image …` et l'inspecteur (`ImageInspector`) en sont la base.

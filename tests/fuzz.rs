@@ -1138,6 +1138,88 @@ Eval [
     budget: 600_000_000,
 };
 
+const MIGRATE: Target = Target {
+    name: "migrate",
+    // migration de bout en bout (st/kernel/88-imagezrecompile.st, 88-imagezcommand.st, migration des
+    // images, étape 8) : la section 'objects' d'une petite image avec du code (ImageBuilder minimal et
+    // Point, méthodes compilées dans l'image) ; si le vérificateur l'accepte, l'éditeur traduit le code
+    // vers un contrat plus ancien, l'écrit, le relit, le ramène au contrat du runtime et recompile Point
+    // depuis ses sources : seules ImageFormatError et ImageMigrationError sont permises, et l'image
+    // écrite doit être saine
+    driver: r#"
+Object subclass: FzMigrate [
+  Template := nil.
+  Roots := nil.
+  Seed := nil.
+  Old := nil.
+  FzMigrate class >> prepare [
+    | b e f out |
+    b := ImageBuilder minimal.
+    b defineClass: 'Point' superclass: (b rootNamed: 'cls-object') ivars: #('x' 'y').
+    e := ImageEditor on: (ImageHeap on: (ImageFile fromBytes: b contents)).
+    #('x ^x' 'sum ^x + y' 'sel ^#(1 $a ''s'' #(2)) collect: [:v | v]' 'size2 ^x size' 'cond: a ^a > 0 ifTrue: [x] ifFalse: [y]')
+      do: [:s | e compile: s in: 'Point'].
+    f := ImageFile fromBytes: e imageFile contents.
+    Template := f.
+    Roots := f section: 'roots'.
+    Seed := f section: 'objects'.
+    out := WriteStream on: (String new: 20000).
+    ImageContract current text splitLines do: [:l | | w |
+      w := l lines.
+      ((w size >= 3 and: [(w at: 1) = 'opcode' and: [(w at: 3) = 'SEND_SPECIAL']]) or: [w notEmpty and: [(w at: 1) = 'quick']])
+        ifFalse: [
+          (w size >= 3 and: [(w at: 1) = 'opcode' and: [(w at: 2) asInteger > 28]])
+            ifTrue: [out nextPutAll: 'opcode '; print: (w at: 2) asInteger - 1; nextPutAll: (l copyFrom: 8 + (w at: 2) size to: l size)]
+            ifFalse: [out nextPutAll: l].
+          out nl]].
+    Old := ImageContract fromText: out contents
+  ]
+  FzMigrate class >> seed [ ^Seed ]
+  FzMigrate class >> allowed: x [ ^(x isKindOf: ImageFormatError) or: [x isKindOf: ImageMigrationError] ]
+  FzMigrate class >> check: in [
+    | f h ps bytes |
+    f := ImageFile basicNew setHeader: Template header sections: OrderedCollection new.
+    f section: 'objects' put: in.
+    f section: 'roots' put: Roots.
+    ^[h := ImageHeap on: f contract: ImageContract current.
+      ps := (ImageVerifier on: h) verify.
+      ps isEmpty
+        ifFalse: [nil]
+        ifTrue: [| e |
+          e := ImageEditor on: h.
+          e translateCodeTo: Old.
+          bytes := e imageFile contents.
+          e := ImageEditor on: (ImageHeap on: (ImageFile fromBytes: bytes)).
+          e translateCode.
+          e recompileClass: 'Point' translator: nil.
+          bytes := e imageFile contents.
+          ps := (ImageVerifier on: (ImageHeap on: (ImageFile fromBytes: bytes))) verify.
+          ps isEmpty ifTrue: [nil] ifFalse: ['image migrée invalide : ' , ps first]]]
+      on: Error do: [:x | (self allowed: x) ifTrue: [x return: nil] ifFalse: [x pass]]
+  ]
+]
+Eval [
+  FzMigrate prepare.
+  Fuzz seeds: {FzMigrate seed}.
+  Fuzz run: [:in | FzMigrate check: in]
+]
+"#,
+    lisp: &[],
+    dictionary: &[
+        &[0, 16, 0, 0, 0, 0, 0, 0],
+        &[1, 0, 0, 0, 0, 0, 0, 0],
+        &[2, 0, 0, 0, 0, 0, 0, 0],
+        &[0; 8],
+        &[0xff; 8],
+        &[15, 0, 1],
+        &[28, 0, 1],
+        &[23, 0],
+        &[20, 0, 0],
+    ],
+    max_len: 65536,
+    budget: 2_000_000_000,
+};
+
 const CHANGELOG: Target = Target {
     name: "changelog",
     // texte d'un changelog de migration d'image (st/kernel/88-imagezmigrate.st, migration des images,
@@ -1224,8 +1306,9 @@ fn target_named(n: &str) -> &'static Target {
         "imageheap" => &IMAGE_HEAP,
         "imageverify" => &IMAGE_VERIFY,
         "changelog" => &CHANGELOG,
+        "migrate" => &MIGRATE,
         _ => panic!(
-            "cible inconnue : {n} (wire dbcodec dblog parser compiler outline grammar shell font reflector image imageheap imageverify changelog)"
+            "cible inconnue : {n} (wire dbcodec dblog parser compiler outline grammar shell font reflector image imageheap imageverify changelog migrate)"
         ),
     }
 }
@@ -1330,6 +1413,14 @@ fn changelog_smoke() {
 }
 
 /// Courte campagne déterministe : aucun constat attendu.
+#[test]
+fn migrate_smoke() {
+    let (e, found) = campaign(&MIGRATE, 1, 30, 600);
+    let r = report(&MIGRATE, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
 #[test]
 fn imageverify_smoke() {
     let (e, found) = campaign(&IMAGE_VERIFY, 1, 60, 600);

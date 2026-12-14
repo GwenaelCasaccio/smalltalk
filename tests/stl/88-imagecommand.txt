@@ -1,0 +1,18 @@
+save: (0 OrderedCollection ('saved /cmd/a.stimage' ) )
+verify: (0 OrderedCollection ('ok' ) )
+unknown: 1 OrderedCollection ('usage: st [FICHIERS.st] image COMMANDE' )
+policy: (#direct #migrate #refuse )
+old contract: 0
+migrate: 0
+  from contract 0 schema 0 to contract 1
+  translated code
+  rehashed tables
+  objects
+  step 0 -> 1 bonus
+  objects
+  verified /cmd/new.stimage
+bonus source: bonus ^(self scoreOf: 'ada') * 2
+again: (1 OrderedCollection ('image: /cmd/new.stimage exists' ) )
+no output: 1
+started: 2 passed, 0 not
+contract: true

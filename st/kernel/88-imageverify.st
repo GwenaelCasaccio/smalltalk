@@ -794,7 +794,8 @@ Object subclass: ImageBuilder [
  processus qui importe ne revient pas : un processus principal neuf du monde importé évalue le texte
  donné (installed:), dont la valeur finit l'évaluation en cours."
 Object subclass: ImageLoader [
-  ImageLoader class >> install: aPath thenEvaluate: aString [ ^self new install: (ImageFile read: aPath) thenEvaluate: aString ]
+  "une image d'un contrat plus ancien d'une version est d'abord migrée (compatiblePath:, 88-imagezcommand.st)"
+  ImageLoader class >> install: aPath thenEvaluate: aString [ ^self new install: (ImageFile read: (self compatiblePath: aPath)) thenEvaluate: aString ]
   "vérifiée seulement : nil si le runtime accepterait l'image, sinon la raison"
   ImageLoader class >> checkFile: aPath [ ^self new check: (ImageFile read: aPath) ]
   "dans le monde importé : évalue le texte donné à l'import"

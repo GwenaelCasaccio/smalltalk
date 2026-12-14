@@ -94,6 +94,9 @@
     ; getter - i, écrivain : setter - i, constante k : const - k
     (sb-puts! b "quick self ") (sb-int! b quick-self) (sb-puts! b " getter ") (sb-int! b quick-getter)
     (sb-puts! b " setter ") (sb-int! b quick-setter) (sb-puts! b " const ") (sb-int! b quick-const) (sb-putc! b 10)
+    ; hachage des chaînes (prim stringHash, bytes-hash de 45-prims2 : mem-hash de la VM, djb2 sur 32
+    ; bits, masqué sur 30) : une autre fonction demande de ranger à nouveau les tables de l'image
+    (sb-puts! b "hash string djb2 30\n")
     (sb-puts! b "class-slots ") (sb-int! b cls-slots) (sb-putc! b 10)
     ; champs des classes (Behavior n'a pas de noms déclarés) : rang dans la classe
     (sb-puts! b "class-field superclass ") (sb-int! b cls-super) (sb-putc! b 10)
