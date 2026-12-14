@@ -436,11 +436,10 @@ Object subclass: ImageRewriter [
     self layout.
     src := heap image.
     f := ImageFile new.
-    f header at: 'base' put: ImageWriter base printString.
-    f header at: 'objects' put: self objectCount printString.
-    f section: 'objects' put: (ImageSectionWriter size: heap byteSize writer: [:sink | self writeObjectsOn: sink]).
+    self writeHeaderOf: f.
+    f section: 'objects' put: (ImageSectionWriter size: self objectsSize writer: [:sink | self writeObjectsOn: sink]).
     roots := WriteStream on: (String new: heap contract rootNames size * 8).
-    heap contract rootNames do: [:n | ImageWords put: (self relocate: (heap rootNamed: n)) on: roots].
+    heap contract rootNames do: [:n | ImageWords put: (self rootWordNamed: n) on: roots].
     f section: 'roots' put: roots contents.
     weak := WriteStream on: (String new: 64).
     heap weakPairs do: [:p | ImageWords put: (p at: 1) on: weak. ImageWords put: (self relocate: (p at: 2)) on: weak].
@@ -452,6 +451,14 @@ Object subclass: ImageRewriter [
     f section: 'journal' put: journal text.
     ^f
   ]
+  "en-tête de l'image écrite : adresse de base, nombre d'objets, version du schéma (changelog) gardée"
+  writeHeaderOf: f [
+    f header at: 'base' put: ImageWriter base printString.
+    f header at: 'objects' put: self objectCount printString.
+    (heap image header includesKey: 'schema') ifTrue: [f header at: 'schema' put: (heap image header at: 'schema')]
+  ]
+  objectsSize [ ^heap byteSize ]
+  rootWordNamed: aName [ ^self relocate: (heap rootNamed: aName) ]
   journalFor: src [
     | j |
     j := ImageJournal of: src.
@@ -572,7 +579,7 @@ Object subclass: ImageComparison [
  pour le contrat courant (classes des racines indispensables avec leurs métaclasses et leurs noms,
  nil, true, false, table des caractères, globales) ; on y ajoute des objets, puis imageFile"
 Object subclass: ImageBuilder [
-  | contract next records byAddress roots oid |
+  | contract next records byAddress roots oid symbols |
   ImageBuilder class >> new [ ^self basicNew setContract: ImageContract current ]
   ImageBuilder class >> minimal [ ^self new buildMinimal ]
   setContract: aContract [
@@ -641,7 +648,7 @@ Object subclass: ImageBuilder [
     chars := (0 to: 255) collect: [:i | self allocate: 1 format: 0].
     tab := self allocate: 256 format: 0.
     assocs := names collect: [:a | self allocate: 2 format: 0].
-    glob := self allocate: names size + 4 format: 0.
+    glob := self allocate: names size + 16 format: 0.
     roots at: 'st-chartab' put: tab.
     roots at: 'st-globals' put: glob.
     "classes : instances de leur métaclasse ; métaclasses : instances de Metaclass"
@@ -676,7 +683,78 @@ Object subclass: ImageBuilder [
       self at: x field: 2 put: (cls at: a value).
       self at: glob field: i put: x].
     self classOf: glob put: (roots at: 'cls-array').
-    names size + 1 to: names size + 4 do: [:i | self at: glob field: i put: nilA]
+    names size + 1 to: names size + 16 do: [:i | self at: glob field: i put: nilA].
+    symbols := Dictionary new.
+    names do: [:a | symbols at: a value put: (sym at: a value)]
+  ]
+  "--- classes, méthodes et instances (images de test des migrations, après buildMinimal)"
+  nilWord [ ^roots at: 'st-nil' ]
+  classOf: a [ ^(byAddress at: a) at: 2 ]
+  classField: aName [ ^(contract classField: aName) + 1 ]
+  symbol: aString [
+    ^symbols at: aString ifAbsent: [| a |
+      a := self bytes: (roots at: 'cls-symbol') string: aString.
+      symbols at: aString put: a.
+      a]
+  ]
+  array: words [ ^self object: (roots at: 'cls-array') fields: words ]
+  string: aString [ ^self bytes: (roots at: 'cls-string') string: aString ]
+  "classe nouvelle (variables : toutes, héritées comprises), sa métaclasse et sa globale ; son adresse"
+  defineClass: aName superclass: superclass ivars: names [
+    | slots c m g i |
+    slots := contract integerAt: 'class-slots'.
+    c := self allocate: slots format: 0.
+    m := self allocate: slots format: 0.
+    self classOf: c put: m.
+    self classOf: m put: (roots at: 'cls-metaclass').
+    1 to: slots do: [:k | self at: c field: k put: self nilWord. self at: m field: k put: self nilWord].
+    {c -> names size. m -> slots} do: [:x |
+      self at: x key field: (self classField: 'format') put: (self int: 0).
+      self at: x key field: (self classField: 'fixed') put: (self int: x value).
+      self at: x key field: (self classField: 'mcount') put: (self int: 0)].
+    self at: c field: (self classField: 'superclass') put: superclass.
+    self at: c field: (self classField: 'name') put: (self symbol: aName).
+    self at: c field: (self classField: 'ivars') put: (self array: (names collect: [:n | self symbol: n])).
+    self at: m field: (self classField: 'superclass') put: (self classOf: superclass).
+    self at: m field: (self classField: 'this') put: c.
+    g := roots at: 'st-globals'.
+    i := (1 to: (self sizeOf: g)) detect: [:k | (self field: k of: g) = self nilWord].
+    self at: g field: i put: (self object: (roots at: 'cls-assoc') fields: {self symbol: aName. c}).
+    ^c
+  ]
+  opcode: aName [ ^(((contract linesAt: 'opcode') detect: [:l | (l at: 3) = aName]) at: 2) asInteger ]
+  methodField: aName [ ^((contract layoutOf: 'CompiledMethod') at: 3) indexOf: aName ]
+  "méthode sans argument de la classe c : code (noms d'opcodes et octets d'opérandes), littéraux
+   (mots) ; rangée dans la table de la classe (refaite) ; son adresse"
+  method: aSelector in: c code: ops literals: words [
+    | bytes m n pairs d cap |
+    bytes := WriteStream on: (String new: 16).
+    ops do: [:x | bytes nextPut: (Character value: (x isString ifTrue: [self opcode: x] ifFalse: [x]))].
+    n := contract integerAt: 'method-slots'.
+    m := self object: (roots at: 'cls-method') size: n.
+    1 to: n do: [:k | self at: m field: k put: self nilWord].
+    #('numArgs' 'numTemps' 'primitive') do: [:f | self at: m field: (self methodField: f) put: (self int: 0)].
+    self at: m field: (self methodField: 'stackSize') put: (self int: 8).
+    self at: m field: (self methodField: 'literals') put: (self array: words).
+    self at: m field: (self methodField: 'bytecodes') put: (self bytes: (roots at: 'cls-bytearray') string: bytes contents).
+    self at: m field: (self methodField: 'selector') put: (self symbol: aSelector).
+    self at: m field: (self methodField: 'methodClass') put: c.
+    pairs := OrderedCollection new.
+    d := self field: (self classField: 'methods') of: c.
+    d = self nilWord ifFalse: [
+      1 to: (self sizeOf: d) by: 2 do: [:k | (self field: k of: d) = self nilWord ifFalse: [pairs add: {self field: k of: d. self field: k + 1 of: d}]]].
+    pairs add: {self symbol: aSelector. m}.
+    cap := 8.
+    [pairs size * 2 > cap] whileTrue: [cap := cap * 2].
+    d := self array: (Array new: cap * 2 withAll: self nilWord).
+    pairs do: [:p | | i |
+      i := (self oidOf: (p at: 1)) * 2654435769 // 8 \\ cap.
+      [(self field: i * 2 + 1 of: d) = self nilWord] whileFalse: [i := i + 1 \\ cap].
+      self at: d field: i * 2 + 1 put: (p at: 1).
+      self at: d field: i * 2 + 2 put: (p at: 2)].
+    self at: c field: (self classField: 'methods') put: d.
+    self at: c field: (self classField: 'mcount') put: (self int: pairs size).
+    ^m
   ]
   "--- image"
   objectsSize [ ^next - ImageWriter base ]
