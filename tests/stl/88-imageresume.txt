@@ -1,0 +1,20 @@
+kept: ('kept ImgWork>>versionWaiting: for 1 activations' )
+moved 1 activations of BlockClosure>>ensure:
+moved 1 activations of ImgWork>>versionWaiting:
+moved 10 activations of ImgWork class>>fork:on:ready:
+moved 2 activations of BlockClosure>>on:do:
+moved 2 activations of BlockClosure>>onDo:handler:
+moved 2 activations of SequenceableCollection>>do:
+moved 3 activations of Collection>>inject:into:
+moved 3 activations of ImgWork>>findWaiting:
+moved 3 activations of ImgWork>>sumWaiting:
+moved 4 activations of ImgWork>>ensureWaiting:
+moved 4 activations of ImgWork>>handlerWaiting:
+verified: 0
+sumWaiting: 94
+findWaiting: 200
+ensureWaiting: 7
+handlerWaiting: 42
+versionWaiting: #old
+log: (#body #ensured )
+new code: #new

@@ -384,6 +384,8 @@ Object subclass: ImageRewriter [
   order: aCollection [ order := aCollection asArray. runs := nil ]
   "étape appliquée, notée au journal"
   noteStep: aString [ steps add: aString ]
+  "étapes notées (dans l'ordre)"
+  steps [ ^steps ]
   "table des emplacements : plages triées par ancienne adresse (nil : aucun objet ne bouge)"
   runs [ self layout. ^runs ]
   layout [
