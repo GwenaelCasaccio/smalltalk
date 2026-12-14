@@ -10,6 +10,15 @@ format words 2
 format free 3
 methods open-addressing pairs selector-method hash oid*2654435769>>3 nil-empty
 class-slots 9
+class-field superclass 0
+class-field methods 1
+class-field format 2
+class-field fixed 3
+class-field name 4
+class-field this 5
+class-field ivars 6
+class-field cvars 7
+class-field mcount 8
 method-slots 12
 class Object 0 0
 class Behavior 0 9

@@ -102,6 +102,8 @@ TestCase subclass: ImageFileTest [
     (self expect: ((c layoutOf: 'CompiledMethod') first: 2) asArray) to equal: #(0 12).
     (self expect: ((c layoutOf: 'Context') at: 3) asArray) to equal: #('sender' 'pc' 'sp' 'method' 'receiver' 'outer').
     (self expect: (c opcodeNames at: 1)) to equal: 'PUSH_SELF'.
+    (self expect: (c classField: 'name')) to equal: 4.
+    (self expect: (c integerAt: 'method-slots')) to equal: 12.
     (self expect: (c primitiveNamed: 'lispEnvironmentQueryWith')) to equal: 245.
     (self expect: [ImageContract fromText: 'nonsense']) to raise: ImageFormatError
   ]
