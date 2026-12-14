@@ -128,6 +128,8 @@ Fait (`st/30-interp.lisp`) :
 
 Instructions de la VM (`bench/check.sh`, configuration par défaut, déterministe) : −0,8 % (`gc`) à −6,7 % (`composite`), la plupart entre −3 et −5 % (`fib` −5,2 %, `windowmove` −4,5 %, `stcompile` −4,8 %, `desktop` −4,8 %) ; `loop` inchangé. Cycles (interpréteur seul, médianes de 7, machine chargée : bruit ≈ ±1,5 %) : `composite` −3,3 %, `windowmove` −1,8 %, `grammar` ≈ 0. Le chemin court de `MemCopy`/`MemFill` seul est dans le bruit.
 
+Suite (même PR) : allocation du contexte en ligne dans les deux activations (macro `ctx-alloc-into!`, aussi `stjit-activate!` du code traduit ; `ctx-alloc` reste pour `new-context`), et dans `do-return!` `ctx-load!` en ligne avec le cache d'un sender jeune en ligne (macro `ctx-cache-young!`, partagée avec `activate!` ; à garder d'accord avec `ctx-cache!`). Encore −0,8 à −2,4 % d'instructions de la VM sur tous les bancs sauf `loop` (`fib` −2,4 %, `ocollection` −2,0 %, `composite` −1,9 %) ; en tout depuis master, `fib` −7,5 %, `composite` −8,4 %, `windowmove` −5,6 %, `stcompile` −6,4 %.
+
 Pas fait : le bit « recyclable » dans la méta (#106 : un test au lieu de cinq ; demande de l'effacer à la promotion), le retour vers la même méthode sans `ctx-cache!` (récursion seulement, et l'état du JIT des méthodes peut changer pendant l'appel), le parcours des contextes seulement jusqu'à `sp` (#110 : touche le GC, les instantanés, l'image).
 
 Tests : oracle `tests/jit.rs` (copies et remplissages courts, longs et invalides), `lint`, `lc`, `executor`, `vmchildren`, job `jit` de la CI en local, `runtime_programs` et `smalltalk_programs`, aussi sous `ST_GC_VERIFY=1 ST_GC_YOUNG=65536` et `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`.

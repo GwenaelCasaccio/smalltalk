@@ -41,6 +41,16 @@
     ; processus suivi par le débogueur (59-step) : chaque bytecode passe par le piège du pas à pas
     (if (and step-proc (= ip-proc step-proc)) (set! ip-code step-trap))))
 
+; ctx-cache! pour un contexte jeune déjà dans ip-ctx, de méthode `m` (une variable : lue plusieurs
+; fois) : chemin chaud des activations et des retours ; à garder d'accord avec ctx-cache!
+(define-syntax (ctx-cache-young! m)
+  (begin
+    (set! ip-code (+ (oop-at m m-code) 24))
+    (set! ip-lits (oop-at m m-lits))
+    (let ((j (oop-at m m-jit)))
+      (if (< j -1) (stjit-enter! m) (if (= j -1) (opt-dead-enter! m))))
+    (if (and step-proc (= ip-proc step-proc)) (set! ip-code step-trap))))
+
 (define (ctx-save!)
   (ctx-at-put! ip-ctx c-pc (st-int ip-pc))
   (ctx-at-put! ip-ctx c-sp (st-int ip-sp)))
@@ -142,21 +152,26 @@
   (while (and c (!= c st-nil))
     (ctx-escape! c)
     (set! c (oop-at c c-sender))))
-; contexte de n champs (nt temporaires et arguments à nil ; les champs fixes sont posés par
-; l'appelant)
-(define (ctx-alloc n nt)
-  (let ((c (if (< n ctx-free-max) (aref ctx-free n) 0)))
+; en ligne (activations : 30-interp, 31-stjit) : `c` (variable à 0) reçoit le contexte de `n` champs
+; (`n` : une variable)
+(define-syntax (ctx-alloc-into! c n)
+  (begin
+    (if (< n ctx-free-max) (set! c (aref ctx-free n)))
     (if c
-        (begin
-          (let ((next (oop-at c c-sender)))
-            (aset! ctx-free n (if (= next st-nil) 0 next)))
+        (let ((ca-next (oop-at c c-sender)))
+          (aset! ctx-free n (if (= ca-next st-nil) 0 ca-next))
           (store (+ c 16) (<< n 8))
           ; temporaires et pile remis à nil : une ancienne valeur au-dessus de sp n'est jamais lue,
           ; mais le GC parcourt le contexte en entier (elle retiendrait un objet mort, tant que vit le
           ; contexte : celui d'un processus qui attend longtemps, par exemple) ; une seule instruction
-          (fill-words! (+ c (* 8 (+ 3 c-fixed))) (+ c (* 8 (+ 3 n))) st-nil)
-          c)
-        (oop-alloc cls-context fmt-ptr n))))
+          (mem-fill! (+ c (* 8 (+ 3 c-fixed))) (- n c-fixed) st-nil))
+        (set! c (oop-alloc cls-context fmt-ptr n)))))
+; contexte de n champs (nt temporaires et arguments à nil ; les champs fixes sont posés par
+; l'appelant)
+(define (ctx-alloc n nt)
+  (let ((c 0))
+    (ctx-alloc-into! c n)
+    c))
 (define (ctx-free-clear!) (mem-fill! ctx-free ctx-free-max 0))
 
 ; active `m` avec `argc` arguments et le receveur au sommet de la pile courante ;
@@ -175,7 +190,8 @@
           (ctx-at-put! m m-jit (- j 2))
           (if (> j -1) (stjit-count! m j) (if opt-threshold (opt-sample! m j)))))
     (let ((nt (+ (meth-nargs m) (meth-ntemps m))))
-      (let ((c (ctx-alloc (+ c-fixed nt (meth-stack m)) nt)))
+      (let ((n (+ c-fixed nt (meth-stack m))) (c 0))
+        (ctx-alloc-into! c n)
         (ctx-at-put! c c-sender ip-ctx)
         (ctx-at-put! c c-pc (st-int 0))
         (ctx-at-put! c c-sp (st-int (+ c-fixed nt)))
@@ -191,16 +207,8 @@
         (set! ip-ctx c)
         (set! ip-pc 0)
         (set! ip-sp (+ c-fixed nt))
-        ; ctx-cache! en ligne pour un contexte jeune (un contexte de l'ancien tas, eden débordé, passe
-        ; par ctx-cache! : il est mémorisé) ; à garder d'accord avec ctx-cache!
-        (if (< c nur-lo)
-            (ctx-cache!)
-            (begin
-              (set! ip-code (+ (oop-at m m-code) 24))
-              (set! ip-lits (oop-at m m-lits))
-              (let ((j (oop-at m m-jit)))
-                (if (< j -1) (stjit-enter! m) (if (= j -1) (opt-dead-enter! m))))
-              (if (and step-proc (= ip-proc step-proc)) (set! ip-code step-trap))))))))
+        ; un contexte de l'ancien tas (eden débordé) passe par ctx-cache! : il est mémorisé
+        (if (< c nur-lo) (ctx-cache!) (ctx-cache-young! m))))))
 
 ; retour : rend `v` à l'appelant ; renvoie 1 si le contexte de base vient de finir. Le contexte qui
 ; revient est recyclé (ici même, chemin chaud) : son sender devient le suivant de sa liste libre, ou
@@ -218,7 +226,17 @@
               (ctx-at-put! old c-sender (if h h st-nil))
               (aset! ctx-free n old)))
           (ctx-at-put! old c-sender st-nil)))
-    (cond ((!= sender st-nil) (ctx-load! sender) (push! v) 0)
+    (cond ((!= sender st-nil)
+           ; ctx-load! en ligne, cache en ligne pour un sender jeune
+           (set! ip-ctx sender)
+           (set! ip-pc (int-val (oop-at sender c-pc)))
+           (set! ip-sp (int-val (oop-at sender c-sp)))
+           (if (< sender nur-lo)
+               (ctx-cache!)
+               (let ((m (oop-at sender c-method)))
+                 (ctx-cache-young! m)))
+           (push! v)
+           0)
           ((proc-main?) 1)
           (else (proc-finish-current!) 0))))
 
