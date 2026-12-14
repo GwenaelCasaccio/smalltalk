@@ -89,34 +89,34 @@ root 31 cls-pcell
 root 32 st-capa
 root 33 st-chartab
 root 34 st-globals
-root 35 ip-ctx
-root 36 prim-method
-root 37 st-result
+root 35 ip-ctx transient
+root 36 prim-method transient
+root 37 st-result transient
 root 38 st-procs
 root 39 st-ready
 root 40 weak-sem
 root 41 low-space-sem
-root 42 step-proc
-root 43 step-ctx
-root 44 step-home
-root 45 step-target
-root 46 step-last
-root 47 step-block
-root 48 step-stop-ctx
-root 49 ip-proc
+root 42 step-proc transient
+root 43 step-ctx transient
+root 44 step-home transient
+root 45 step-target transient
+root 46 step-last transient
+root 47 step-block transient
+root 48 step-stop-ctx transient
+root 49 ip-proc transient
 root 50 st-irq-rcv
 root 51 st-irq-method
 root 52 st-idle-proc
 root 53 st-inject-method
 root 54 st-input-sem
-root 55 st-sys-early
-root 56 st-dirty
-root 57 prof-objs
-root 58 stjit-profiles
-root 59 opt-entries
-root 60 opt-queue
+root 55 st-sys-early transient
+root 56 st-dirty transient
+root 57 prof-objs transient
+root 58 stjit-profiles transient
+root 59 opt-entries transient
+root 60 opt-queue transient
 root 61 opt-sem
-root 62 opt-map-class
+root 62 opt-map-class transient
 opcode 0 PUSH_SELF 0
 opcode 1 PUSH_NIL 0
 opcode 2 PUSH_TRUE 0

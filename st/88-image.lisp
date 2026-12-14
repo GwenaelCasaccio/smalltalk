@@ -16,6 +16,25 @@
 (define image-root-names
   "st-nil st-true st-false cls-object cls-class cls-metaclass cls-undefined cls-boolean cls-true cls-false cls-smallint cls-float cls-smallfloat cls-boxedfloat cls-lpi cls-lni cls-array cls-string cls-symbol cls-bytearray cls-method cls-context cls-block cls-assoc cls-character cls-process cls-smirror cls-vatsyms cls-vat st-smirror cls-capa cls-pcell st-capa st-chartab st-globals ip-ctx prim-method st-result st-procs st-ready weak-sem low-space-sem step-proc step-ctx step-home step-target step-last step-block step-stop-ctx ip-proc st-irq-rcv st-irq-method st-idle-proc st-inject-method st-input-sem st-sys-early st-dirty prof-objs stjit-profiles opt-entries opt-queue opt-sem opt-map-class")
 
+; racines de l'état d'une exécution en cours (contexte et processus actifs, pas à pas du débogueur,
+; profileur, JIT, optimiseur, liste des objets surveillés modifiés…) : écrites 0 dans une image
+; préservée, posées par le runtime qui l'importe
+(define image-transient-roots
+  "ip-ctx prim-method st-result step-proc step-ctx step-home step-target step-last step-block step-stop-ctx ip-proc st-sys-early st-dirty prof-objs stjit-profiles opt-entries opt-queue opt-map-class")
+
+; 1 si le mot w (chaîne C) est l'un des mots de s (séparés par une espace)
+(define (image-word-in? s w)
+  (let ((i 0) (r 0) (at-start 1))
+    (while (and (= r 0) (load u8 (+ s i)))
+      (if (and at-start (image-word-at? (+ s i) w)) (set! r 1))
+      (set! at-start (= (load u8 (+ s i)) 32))
+      (set! i (+ i 1)))
+    r))
+(define (image-word-at? p w)
+  (let ((j 0))
+    (while (and (load u8 (+ w j)) (= (load u8 (+ p j)) (load u8 (+ w j)))) (set! j (+ j 1)))
+    (and (= (load u8 (+ w j)) 0) (or (= (load u8 (+ p j)) 0) (= (load u8 (+ p j)) 32)))))
+
 ; classes dont le runtime lit les instances à place fixe (et leurs ancêtres : shape-fixed?), par nom
 (define image-contract-classes
   "Object Behavior Class Metaclass UndefinedObject Boolean True False Magnitude Number Integer SmallInteger Float SmallFloat64 BoxedFloat64 LargePositiveInteger LargeNegativeInteger Collection SequenceableCollection ArrayedCollection Array String Symbol ByteArray CompiledMethod Context BlockClosure Association Character Process Semaphore Message Screen Rect")
@@ -91,7 +110,9 @@
     (set! i 0)
     (while (< i (image-words image-root-names))
       (image-word! w image-root-names i)
-      (sb-puts! b "root ") (sb-int! b i) (sb-putc! b 32) (sb-puts! b (sb-str w)) (sb-putc! b 10)
+      (sb-puts! b "root ") (sb-int! b i) (sb-putc! b 32) (sb-puts! b (sb-str w))
+      (if (image-word-in? image-transient-roots (sb-str w)) (sb-puts! b " transient"))
+      (sb-putc! b 10)
       (set! i (+ i 1)))
     (set! i 0)
     (while (< i op-count)
