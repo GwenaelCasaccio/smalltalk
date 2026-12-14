@@ -545,8 +545,10 @@
                 ((= p 21) (sj! "(if (& r 3) (if (& r 1) cls-smallint cls-smallfloat) (load r))"))
                 (else (sj! "cls-smallint")))
           (sj! ")")
+          ; ensemble de sp-cache (30-interp, deux voies) : la voie 1 si la voie 0 est pour un autre couple
           (sj! " (s1 ") (sj-lit! x) (sj! ")) (let ((e (+ sp-cache (<< (& (>> (^ k s1) 4) ") (sjn! (- sp-cache-size 1))
-          (sj! ") 5)))) (if (and (= (load e) k) (= (load (+ e 8)) s1) (= (load (+ e 24)) mc-epoch) (= (load (+ e 16)) ")
+          (sj! ") 6)))) (if (or (!= (load e) k) (!= (load (+ e 8)) s1)) (set! e (+ e 32)))")
+          (sj! " (if (and (= (load e) k) (= (load (+ e 8)) s1) (= (load (+ e 24)) mc-epoch) (= (load (+ e 16)) ")
           (sjn! p) (sj! ")) (set! v ") (sj-special-value! p) (sj! "))))))")
           ; receveur et arguments écrits dans le contexte dans les deux cas : la pile reste celle de
           ; l'interpréteur (au-dessus de sp, une case garde la valeur de l'envoi, pas une plus ancienne

@@ -299,12 +299,14 @@
   (set! prof-on 1)
   (set! prof-counting counts)
   (st-retune!)
+  (run-retune!)
   (set! prof-last-alloc (alloc-total))
   (set! prof-last (instr-count)))
 (define (prof-stop!)
   (set! prof-on 0)
   (set! prof-counting 0)
-  (st-retune!))
+  (st-retune!)
+  (run-retune!))
 
 ; prim 269 : #(objets nœuds échantillons total période arcs instructions-du-profileur maxima),
 ; nœuds = 6 entiers par nœud [clé ligne parent instructions octets 0], arcs = 6 entiers par arc

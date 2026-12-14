@@ -29,6 +29,8 @@
         (while (< i 256)
           (aset! op-table i fuzz-op-h)
           (set! i (+ i 1)))
+        ; tous les bytecodes par la table : boucle run-hooked! (30-interp)
+        (op-hook!)
         (stjit-configure! 1)
         (set! o (heap-first))
         (while (!= o 0)

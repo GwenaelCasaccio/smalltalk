@@ -102,6 +102,11 @@ impl Asm {
         self.emit(Instr::Ret(nret))
     }
 
+    /// Table de sauts : suivie de `n` instructions (d'habitude des `jump`), puis du cas par défaut.
+    pub fn jump_table(self, n: u64) -> Self {
+        self.emit(Instr::JumpTable(n))
+    }
+
     pub fn call_indirect(self, nargs: u64) -> Self {
         self.emit(Instr::CallIndirect { nargs })
     }

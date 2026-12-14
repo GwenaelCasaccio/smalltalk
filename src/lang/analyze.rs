@@ -10,6 +10,7 @@ const RESERVED: &[&str] = &[
     "set!",
     "if",
     "cond",
+    "case",
     "else",
     "while",
     "begin",
@@ -696,6 +697,7 @@ impl Analyzer {
                 Ok(Expr::If(c, t, e))
             }
             "cond" => self.cond(args, span),
+            "case" => self.case(args, span),
             "while" => {
                 if args.is_empty() {
                     return Err(LangError::new("`while` needs a condition", span));
@@ -1110,6 +1112,54 @@ impl Analyzer {
             });
         }
         acc.ok_or_else(|| LangError::new("`cond` needs at least one clause", span))
+    }
+}
+
+impl Analyzer {
+    /// `(case e ((k…) corps…) … (else corps…))` : clés entières de `[0, CASE_KEYS)`, chacune une fois.
+    fn case(&mut self, args: &[Sexp], span: Span) -> Result<Expr, LangError> {
+        if args.len() < 2 {
+            return Err(LangError::new("`case` needs a value and at least one clause", span));
+        }
+        let e = self.boxed(&args[0])?;
+        let clauses = &args[1..];
+        let mut keys: Vec<(i64, u32)> = Vec::new();
+        let mut arms = Vec::new();
+        let mut default = None;
+        for (i, c) in clauses.iter().enumerate() {
+            let l = c
+                .list()
+                .filter(|l| l.len() >= 2)
+                .ok_or_else(|| LangError::new("clause must be `((key...) expr...)`", c.span))?;
+            if l[0].sym() == Some("else") {
+                if i != clauses.len() - 1 {
+                    return Err(LangError::new("`else` must be the last clause", c.span));
+                }
+                default = Some(Box::new(Expr::Begin(self.stmts(&l[1..])?)));
+                continue;
+            }
+            let ks = l[0]
+                .list()
+                .filter(|k| !k.is_empty())
+                .ok_or_else(|| LangError::new("clause must be `((key...) expr...)`", l[0].span))?;
+            for k in ks {
+                let v = match k.kind {
+                    Kind::Int(v) | Kind::Char(v) if (0..CASE_KEYS).contains(&v) => v,
+                    _ => return Err(LangError::new(format!("`case` key must be an integer in [0, {CASE_KEYS})"), k.span)),
+                };
+                if keys.iter().any(|(w, _)| *w == v) {
+                    return Err(LangError::new("duplicate `case` key", k.span));
+                }
+                keys.push((v, arms.len() as u32));
+            }
+            arms.push(Expr::Begin(self.stmts(&l[1..])?));
+        }
+        let len = keys.iter().map(|(v, _)| v + 1).max().unwrap_or(0) as usize;
+        let mut slots = vec![arms.len() as u32; len];
+        for (v, a) in keys {
+            slots[v as usize] = a;
+        }
+        Ok(Expr::Case(e, slots, arms, default))
     }
 }
 
