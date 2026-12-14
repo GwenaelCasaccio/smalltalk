@@ -43,6 +43,11 @@ Object subclass: ImageContract [
     ^{(l at: 3) asInteger. (l at: 4) asInteger. (l copyFrom: 5 to: l size)}
   ]
   opcodeNames [ ^(self linesAt: 'opcode') collect: [:l | l at: 3] ]
+  "rang (à partir de 0) du champ aName d'une classe (superclass methods format fixed name this ivars
+   cvars mcount)"
+  classField: aName [ ^((self linesAt: 'class-field') detect: [:l | (l at: 2) = aName] ifNone: [^nil]) last asInteger ]
+  "valeur entière d'une ligne « mot valeur » (class-slots, method-slots…)"
+  integerAt: aWord [ | l | l := self linesAt: aWord. ^l isEmpty ifTrue: [nil] ifFalse: [l first last asInteger] ]
   primitiveNamed: aName [
     | l |
     l := (self linesAt: 'primitive') detect: [:x | (x at: 3) = aName] ifNone: [^nil].
