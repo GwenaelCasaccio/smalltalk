@@ -104,8 +104,12 @@ Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécu
 
 Image : le noyau chargé est gardé dans une image sur disque ($ST_IMAGE_DIR, sinon
 $HOME/.st/images ; une par version du programme et de ses réglages) et relu aux démarrages
-suivants au lieu d'être recompilé (pas pour un noyau --kernel). ST_IMAGE_VERBOSE=1 : dit sur
-stderr si l'image a été lue, écrite ou ignorée. L'image emporte les caches de l'écran natif
+suivants au lieu d'être recompilé (pas pour un noyau --kernel). Le runtime Lisp compilé y est
+gardé aussi (<empreinte>.code, une par programme st : ≈ 0,13 s de moins par démarrage ; pas avec
+--no-image), ainsi que le code machine des régions du JIT de la VM (<empreinte>.native : une région
+déjà compilée par un lancement précédent sert sans compilation ; ST_NO_NATIVE_CACHE=1 : sans ; ce
+fichier est du code exécuté tel quel : le répertoire des images ne doit être modifiable que par
+vous). ST_IMAGE_VERBOSE=1 : dit sur stderr si l'image et le code ont été lus, écrits ou ignorés. L'image emporte les caches de l'écran natif
 (glyphes, icônes, décorations) ; ST_NO_WARMUP=1 : une image sans eux, à part (bancs : leurs
 méthodes ne sont pas déjà traduites par le JIT).
 
@@ -191,6 +195,97 @@ fn image_file(
         }
     }
     Some((path, fp))
+}
+
+/// Runtime compilé : repris du cache (`<répertoire des images>/<empreinte>.code`) s'il y est, sinon
+/// compilé puis écrit (fichier temporaire renommé : un lancement concurrent ne lit jamais un fichier à
+/// moitié écrit ; au-delà des 3 plus récents, les autres sont retirés). L'empreinte couvre le
+/// programme `st` lui-même (il contient les sources du runtime et le compilateur : toute nouvelle
+/// compilation du programme change la clé) et les options de compilation. Fichier : somme SHA-256 du
+/// reste, puis `Compiled::encode` ; un fichier illisible, abîmé ou invalide est ignoré (compilation).
+/// Ouvre aussi le cache du code machine des régions du JIT de la VM (`<empreinte>.native`, même
+/// programme : voir `vm::vm::jit::native_cache_open` ; `ST_NO_NATIVE_CACHE=1` : sans), écrit à la fin
+/// du lancement. Sans répertoire des images, ou `cache` faux : compilation, sans cache natif.
+fn compile_cached(
+    srcs: &[(&str, &str)],
+    opts: &CompileOptions,
+    cache: bool,
+    notes: &mut Vec<String>,
+) -> Result<vm::lang::Compiled, String> {
+    let compile = || {
+        compile_named(srcs, opts).map_err(|e| match e.span {
+            Some(s) => format!("{}:{e}", vm::lang::source_name(srcs, opts, s.file)),
+            None => e.to_string(),
+        })
+    };
+    let dir = match std::env::var_os("ST_IMAGE_DIR") {
+        Some(d) => Some(PathBuf::from(d)),
+        None => std::env::var_os("HOME").map(|h| Path::new(&h).join(".st/images")),
+    };
+    let exe = std::env::current_exe().ok().and_then(|p| fs::read(p).ok());
+    let (Some(dir), Some(exe), true) = (dir, exe, cache) else {
+        return compile();
+    };
+    if std::env::var_os("ST_NO_NATIVE_CACHE").is_none()
+        && let Some(note) = vm::vm::jit::native_cache_open(&dir, &vm::image::fingerprint(&[&exe]))
+    {
+        notes.push(note);
+        prune(&dir, "native", 3);
+    }
+    let cfg = format!("{} {} {}", opts.heap_cells, opts.prelude, opts.spare_globals);
+    let names: Vec<&[u8]> = srcs.iter().map(|(n, _)| n.as_bytes()).collect();
+    let mut parts: Vec<&[u8]> = vec![b"st-code 1", &exe, cfg.as_bytes()];
+    parts.extend(names);
+    let fp = vm::image::fingerprint(&parts);
+    let path = dir.join(format!("{}.code", &vm::image::hex(&fp)[..24]));
+    if let Ok(data) = fs::read(&path) {
+        // somme SHA-256 en tête : un fichier abîmé est refusé (un octet changé pourrait encore se
+        // décoder en un autre programme)
+        let body = data.get(32..).unwrap_or_default();
+        let decoded = if data.len() >= 32 && vm::image::fingerprint(&[body])[..] == data[..32] {
+            vm::lang::Compiled::decode(body)
+        } else {
+            Err("checksum".to_string())
+        };
+        match decoded {
+            Ok(c) => {
+                notes.push(format!("code loaded: {}", path.display()));
+                return Ok(c);
+            }
+            Err(e) => notes.push(format!("code ignored ({}): {e}", path.display())),
+        }
+    }
+    let compiled = compile()?;
+    if fs::create_dir_all(&dir).is_ok() {
+        prune(&dir, "code", 2);
+        let tmp = dir.join(format!("{}.code.{}.tmp", &vm::image::hex(&fp)[..24], std::process::id()));
+        let body = compiled.encode();
+        let mut data = vm::image::fingerprint(&[&body]).to_vec();
+        data.extend_from_slice(&body);
+        if fs::write(&tmp, data).is_ok() && fs::rename(&tmp, &path).is_ok() {
+            notes.push(format!("code saved: {}", path.display()));
+        } else {
+            let _ = fs::remove_file(&tmp);
+        }
+    }
+    Ok(compiled)
+}
+
+/// Fichiers `*.ext` de `dir` au-delà des `keep` plus récents : retirés.
+fn prune(dir: &Path, ext: &str, keep: usize) {
+    let mut old: Vec<(std::time::SystemTime, PathBuf)> = fs::read_dir(dir)
+        .map(|d| {
+            d.filter_map(|e| e.ok())
+                .map(|e| e.path())
+                .filter(|p| p.extension().is_some_and(|e| e == ext))
+                .filter_map(|p| Some((fs::metadata(&p).ok()?.modified().ok()?, p)))
+                .collect()
+        })
+        .unwrap_or_default();
+    old.sort_by_key(|a| std::cmp::Reverse(a.0));
+    for (_, p) in old.iter().skip(keep) {
+        let _ = fs::remove_file(p);
+    }
 }
 
 fn read(p: &Path) -> Result<String, String> {
@@ -499,10 +594,8 @@ fn run() -> Result<ExitCode, String> {
         // réserve de globales du runtime (code ajouté à l'exécution), comme la CLI st
         spare_globals: 1024,
     };
-    let compiled = compile_named(&srcs, &opts).map_err(|e| match e.span {
-        Some(s) => format!("{}:{e}", vm::lang::source_name(&srcs, &opts, s.file)),
-        None => e.to_string(),
-    })?;
+    let mut cache_notes = Vec::new();
+    let compiled = compile_cached(&srcs, &opts, image, &mut cache_notes)?;
     let mut vm = compiled.vm(1 << 16).map_err(|e| e.to_string())?;
     if no_jit {
         vm.set_jit(false);
@@ -561,8 +654,12 @@ fn run() -> Result<ExitCode, String> {
         // exécuteur green du fil principal (une seule VM pour l'instant : comme `run`)
         vm::executor::run_green(&mut [&mut vm], vm::executor::DEFAULT_SLICE).remove(0)
     };
+    // code machine des régions compilées pendant ce lancement : gardé pour les suivants
+    if let Some(note) = vm::vm::jit::native_cache_save() {
+        cache_notes.push(note);
+    }
     if std::env::var("ST_IMAGE_VERBOSE").is_ok_and(|v| v == "1") {
-        for note in vm.image_notes() {
+        for note in cache_notes.iter().chain(vm.image_notes()) {
             eprintln!("st: {note}");
         }
     }

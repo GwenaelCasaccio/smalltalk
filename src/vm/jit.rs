@@ -530,6 +530,22 @@ fn compile_region(
             return done;
         }
     }
+    // code machine gardé sur disque par un lancement précédent (même région, instructions comparées) :
+    // installé sans compiler, aussi pour une sonde (la région sert dès PROBE_AT entrées)
+    if let Some((bytes, align)) = disk_lookup(key, &sig)
+        && let Some(mut module) = new_module()
+    {
+        if let Some(f) = emit_bytes(&mut module, region.root, &bytes, align) {
+            let id = install(module, sig, key, f);
+            done.id = Some(id);
+            done.f = Some(f);
+            done.cached = true;
+            done.compile_us = t0.elapsed().as_micros() as u64;
+            return done;
+        }
+        // SAFETY: module neuf, aucune fonction exécutée
+        unsafe { module.free_memory() };
+    }
     if probe {
         done.probe_miss = true;
         return done;
@@ -540,21 +556,11 @@ fn compile_region(
         }
     }
     if let Some(mut module) = new_module() {
-        if let Some(f) = emit(&mut module, fctx, &code, &region, unit) {
-            let mut st = shared().lock().unwrap_or_else(|e| e.into_inner());
-            st.next_id += 1;
-            let id = st.next_id;
-            st.modules.insert(
-                id,
-                Compiled {
-                    module,
-                    sig: Arc::new(sig),
-                    key,
-                    f,
-                    refs: 1,
-                },
-            );
-            st.cache.entry(key).or_default().push(id);
+        if let Some((f, machine)) = emit(&mut module, fctx, &code, &region, unit) {
+            if let Some((bytes, align)) = machine {
+                disk_add(key, &sig, bytes, align);
+            }
+            let id = install(module, sig, key, f);
             done.id = Some(id);
             done.f = Some(f);
         } else {
@@ -564,6 +570,26 @@ fn compile_region(
     }
     done.compile_us = t0.elapsed().as_micros() as u64;
     done
+}
+
+/// Module d'une région (compilée ou reprise du disque) mis dans le cache du processus, une
+/// utilisation ; rend son numéro.
+fn install(module: JITModule, sig: Vec<u64>, key: (u64, u64), f: usize) -> u64 {
+    let mut st = shared().lock().unwrap_or_else(|e| e.into_inner());
+    st.next_id += 1;
+    let id = st.next_id;
+    st.modules.insert(
+        id,
+        Compiled {
+            module,
+            sig: Arc::new(sig),
+            key,
+            f,
+            refs: 1,
+        },
+    );
+    st.cache.entry(key).or_default().push(id);
+    id
 }
 
 fn release(ids: &[u64]) {
@@ -589,13 +615,41 @@ fn release(ids: &[u64]) {
     }
 }
 
-fn emit(module: &mut JITModule, fctx: &mut FunctionBuilderContext, code: &CodeView, region: &Region, unit: (u64, u64)) -> Option<usize> {
+/// Code machine d'une région à garder sur disque : octets et alignement.
+type Machine = Option<(Vec<u8>, u64)>;
+
+/// Signature d'une région : (contexte, numéro du bloc d'entrée, base) -> code de sortie.
+fn region_signature(module: &JITModule, sig: &mut cranelift_codegen::ir::Signature) {
+    let ptr = module.target_config().pointer_type();
+    sig.params.push(AbiParam::new(ptr));
+    sig.params.push(AbiParam::new(types::I64));
+    sig.params.push(AbiParam::new(types::I64));
+    sig.returns.push(AbiParam::new(types::I64));
+}
+
+/// Région reprise du disque : son code machine installé tel quel (sans relocation : le code des
+/// régions n'en a pas, il n'appelle les aides que par des adresses lues dans `JitCtx` et les autres
+/// régions que par la table des entrées) ; le module se charge de la mémoire exécutable et de la
+/// cohérence du cache d'instructions.
+fn emit_bytes(module: &mut JITModule, root: u64, bytes: &[u8], align: u64) -> Option<usize> {
+    let mut sig = module.make_signature();
+    region_signature(module, &mut sig);
+    let id = module.declare_function(&format!("r{root}"), Linkage::Local, &sig).ok()?;
+    module.define_function_bytes(id, align, bytes, &[]).ok()?;
+    module.finalize_definitions().ok()?;
+    Some(module.get_finalized_function(id) as usize)
+}
+
+fn emit(
+    module: &mut JITModule,
+    fctx: &mut FunctionBuilderContext,
+    code: &CodeView,
+    region: &Region,
+    unit: (u64, u64),
+) -> Option<(usize, Machine)> {
     let ptr = module.target_config().pointer_type();
     let mut ctx = module.make_context();
-    ctx.func.signature.params.push(AbiParam::new(ptr));
-    ctx.func.signature.params.push(AbiParam::new(types::I64));
-    ctx.func.signature.params.push(AbiParam::new(types::I64));
-    ctx.func.signature.returns.push(AbiParam::new(types::I64));
+    region_signature(module, &mut ctx.func.signature);
     let id = module
         .declare_function(&format!("r{}", region.root), Linkage::Local, &ctx.func.signature)
         .ok()?;
@@ -610,9 +664,215 @@ fn emit(module: &mut JITModule, fctx: &mut FunctionBuilderContext, code: &CodeVi
         module.clear_context(&mut ctx);
         return None;
     }
+    // gardé seulement sans relocation (toujours le cas : voir emit_bytes) et si le cache est ouvert
+    let machine = if disk_open() {
+        ctx.compiled_code()
+            .filter(|cc| cc.buffer.relocs().is_empty())
+            .map(|cc| (cc.code_buffer().to_vec(), cc.buffer.alignment as u64))
+    } else {
+        None
+    };
     module.clear_context(&mut ctx);
     module.finalize_definitions().ok()?;
-    Some(module.get_finalized_function(id) as usize)
+    Some((module.get_finalized_function(id) as usize, machine))
+}
+
+// --- code machine des régions gardé sur disque d'un lancement à l'autre (CLI `st` : cache ouvert par
+// `native_cache_open`, écrit par `native_cache_save`). Une région déjà compilée par un lancement
+// précédent sert dès sa sonde (PROBE_AT entrées) sans compilation. Clé du fichier : ce que le
+// programme donne (le programme lui-même), l'ISA et ses options (dont les extensions du processeur
+// détectées : du code pour un autre processeur n'est jamais repris), les variables VM_JIT_* (certaines
+// changent le code produit sans changer la région). Entrée : clé de la région, ses instructions
+// (comparées en entier, comme le cache du processus), alignement et octets du code. Fichier : somme
+// SHA-256 du reste en tête (un fichier abîmé est ignoré en entier), écrit sous un nom temporaire puis
+// renommé.
+
+struct DiskEntry {
+    key: (u64, u64),
+    sig: Vec<u64>,
+    align: u64,
+    code: Vec<u8>,
+    /// reprise ou compilée pendant ce lancement (gardée en premier à l'écriture)
+    used: bool,
+}
+
+struct Disk {
+    path: std::path::PathBuf,
+    entries: Vec<DiskEntry>,
+    index: HashMap<(u64, u64), Vec<usize>>,
+}
+
+/// Taille du fichier au plus (octets de code) : les régions de ce lancement d'abord.
+const DISK_MAX: usize = 32 << 20;
+const DISK_MAGIC: &[u8] = b"VMNAT1\n";
+
+fn disk() -> &'static Mutex<Option<Disk>> {
+    static D: OnceLock<Mutex<Option<Disk>>> = OnceLock::new();
+    D.get_or_init(|| Mutex::new(None))
+}
+
+fn disk_open() -> bool {
+    disk().lock().map(|d| d.is_some()).unwrap_or(false)
+}
+
+fn disk_lookup(key: (u64, u64), sig: &[u64]) -> Option<(Vec<u8>, u64)> {
+    let mut d = disk().lock().ok()?;
+    let d = d.as_mut()?;
+    let i = *d.index.get(&key)?.iter().find(|&&i| d.entries[i].sig == sig)?;
+    let e = &mut d.entries[i];
+    e.used = true;
+    Some((e.code.clone(), e.align))
+}
+
+fn disk_add(key: (u64, u64), sig: &[u64], code: Vec<u8>, align: u64) {
+    let Ok(mut d) = disk().lock() else { return };
+    let Some(d) = d.as_mut() else { return };
+    if d.index.get(&key).is_some_and(|v| v.iter().any(|&i| d.entries[i].sig == sig)) {
+        return;
+    }
+    d.index.entry(key).or_default().push(d.entries.len());
+    d.entries.push(DiskEntry {
+        key,
+        sig: sig.to_vec(),
+        align,
+        code,
+        used: true,
+    });
+}
+
+/// Lecteur des octets d'un fichier du cache : chaque taille est bornée par ce qui reste.
+struct DiskReader<'a> {
+    data: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> DiskReader<'a> {
+    fn take(&mut self, n: usize) -> Option<&'a [u8]> {
+        let b = self.data.get(self.pos..self.pos.checked_add(n)?)?;
+        self.pos += n;
+        Some(b)
+    }
+    fn word(&mut self) -> Option<u64> {
+        Some(u64::from_le_bytes(self.take(8)?.try_into().ok()?))
+    }
+    fn len(&mut self) -> Option<usize> {
+        usize::try_from(self.word()?).ok()
+    }
+}
+
+fn disk_decode(data: &[u8]) -> Option<Vec<DiskEntry>> {
+    let body = data.get(32..)?;
+    if crate::image::fingerprint(&[body])[..] != data[..32] {
+        return None;
+    }
+    let mut r = DiskReader { data: body, pos: 0 };
+    if r.take(DISK_MAGIC.len())? != DISK_MAGIC {
+        return None;
+    }
+    let n = r.word()?;
+    let mut v = Vec::new();
+    for _ in 0..n {
+        let key = (r.word()?, r.word()?);
+        let align = r.word()?;
+        let ns = r.len()?;
+        let sig = r
+            .take(ns.checked_mul(8)?)?
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|c| u64::from_le_bytes(*c))
+            .collect();
+        let nc = r.len()?;
+        let code = r.take(nc)?.to_vec();
+        if !align.is_power_of_two() || align > 4096 {
+            return None;
+        }
+        v.push(DiskEntry {
+            key,
+            sig,
+            align,
+            code,
+            used: false,
+        });
+    }
+    if r.pos != body.len() {
+        return None;
+    }
+    Some(v)
+}
+
+/// Ouvre le cache du code machine des régions dans `dir`, pour un programme d'empreinte `salt` ;
+/// rend une note (fichier lu, ignoré, absent). Sans effet si le JIT n'est pas disponible.
+pub fn native_cache_open(dir: &std::path::Path, salt: &[u8]) -> Option<String> {
+    let mut flags = settings::builder();
+    flags.set("use_colocated_libcalls", "false").ok()?;
+    let isa = cranelift_native::builder().ok()?.finish(settings::Flags::new(flags)).ok()?;
+    let mut env: Vec<String> = std::env::vars()
+        .filter(|(k, _)| k.starts_with("VM_JIT"))
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect();
+    env.sort();
+    let isa_flags: Vec<String> = isa.isa_flags().iter().map(|f| f.to_string()).collect();
+    let desc = format!("{} | {} | {} | {}", isa.triple(), isa.flags(), isa_flags.join(" "), env.join(" "));
+    let fp = crate::image::fingerprint(&[b"vm-native 1", salt, desc.as_bytes()]);
+    let path = dir.join(format!("{}.native", &crate::image::hex(&fp)[..24]));
+    let (entries, note) = match std::fs::read(&path) {
+        Ok(data) => match disk_decode(&data) {
+            Some(v) => {
+                let note = format!("native code loaded: {} ({} regions)", path.display(), v.len());
+                (v, note)
+            }
+            None => (Vec::new(), format!("native code ignored ({}): invalid", path.display())),
+        },
+        Err(_) => (Vec::new(), format!("native code absent: {}", path.display())),
+    };
+    let mut index: HashMap<(u64, u64), Vec<usize>> = HashMap::new();
+    for (i, e) in entries.iter().enumerate() {
+        index.entry(e.key).or_default().push(i);
+    }
+    *disk().lock().ok()? = Some(Disk { path, entries, index });
+    Some(note)
+}
+
+/// Écrit le cache ouvert par `native_cache_open` (les régions de ce lancement d'abord, puis les
+/// autres tant que le total reste sous `DISK_MAX`) ; rend une note. Les compilations encore en cours
+/// ne sont pas attendues.
+pub fn native_cache_save() -> Option<String> {
+    let d = disk().lock().ok()?;
+    let d = d.as_ref()?;
+    if !d.entries.iter().any(|e| e.used) {
+        return None;
+    }
+    let mut order: Vec<&DiskEntry> = d.entries.iter().filter(|e| e.used).collect();
+    order.extend(d.entries.iter().filter(|e| !e.used));
+    let mut body = DISK_MAGIC.to_vec();
+    let mut kept = Vec::new();
+    let mut size = 0;
+    for e in order {
+        if size + e.code.len() > DISK_MAX {
+            break;
+        }
+        size += e.code.len();
+        kept.push(e);
+    }
+    body.extend((kept.len() as u64).to_le_bytes());
+    for e in &kept {
+        for w in [e.key.0, e.key.1, e.align, e.sig.len() as u64] {
+            body.extend(w.to_le_bytes());
+        }
+        e.sig.iter().for_each(|w| body.extend(w.to_le_bytes()));
+        body.extend((e.code.len() as u64).to_le_bytes());
+        body.extend(&e.code);
+    }
+    let mut data = crate::image::fingerprint(&[&body]).to_vec();
+    data.extend(body);
+    let tmp = d.path.with_extension(format!("native.{}.tmp", std::process::id()));
+    if std::fs::write(&tmp, data).is_ok() && std::fs::rename(&tmp, &d.path).is_ok() {
+        Some(format!("native code saved: {} ({} regions)", d.path.display(), kept.len()))
+    } else {
+        let _ = std::fs::remove_file(&tmp);
+        None
+    }
 }
 
 /// IR Cranelift d'une région dans `func` (signature déjà posée) : indépendant du module et de l'ISA.

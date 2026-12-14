@@ -117,6 +117,68 @@ impl Compiled {
         Ok(vm)
     }
 
+    /// Programme compilé en octets (cache du runtime compilé de la CLI `st` : voir `decode`) :
+    /// code (encodage stable des instructions), disposition, symboles, métadonnées de débogage.
+    pub fn encode(&self) -> Vec<u8> {
+        let mut w = debug::Writer(b"LCMP1\n".to_vec());
+        for v in [self.memory_cells, self.spare_base, self.globals_end, self.heap_base, self.heap_end] {
+            w.uint(v);
+        }
+        w.uint(self.code.len() as u64);
+        for i in &self.code {
+            i.encode().iter().for_each(|&v| w.uint(v));
+        }
+        w.uint(self.symbols.len() as u64);
+        for (name, addr) in &self.symbols {
+            w.str(name);
+            w.uint(*addr);
+        }
+        let dbg = self.debug.encode();
+        w.uint(dbg.len() as u64);
+        w.0.extend_from_slice(&dbg);
+        w.0
+    }
+
+    /// Inverse d'`encode` ; une erreur pour des octets qui n'en viennent pas (tailles bornées par ce
+    /// qui reste à lire, instructions inconnues refusées).
+    pub fn decode(data: &[u8]) -> Result<Compiled, String> {
+        let mut r = debug::Reader { data, pos: 0 };
+        if r.bytes(6)? != b"LCMP1\n" {
+            return Err("not a compiled program".into());
+        }
+        let memory_cells = r.uint()?;
+        let spare_base = r.uint()?;
+        let globals_end = r.uint()?;
+        let heap_base = r.uint()?;
+        let heap_end = r.uint()?;
+        let n = r.count()?;
+        let mut code = Vec::with_capacity(n);
+        for _ in 0..n {
+            let w = [r.uint()?, r.uint()?, r.uint()?];
+            code.push(Instr::decode(w).ok_or("bad instruction")?);
+        }
+        let mut symbols = Vec::new();
+        for _ in 0..r.count()? {
+            let name = r.str()?;
+            symbols.push((name, r.uint()?));
+        }
+        let n = r.count()?;
+        let debug = debug::DebugInfo::decode(r.bytes(n)?)?;
+        if r.pos != data.len() {
+            return Err("trailing bytes".into());
+        }
+        Ok(Compiled {
+            code,
+            memory_cells,
+            symbols,
+            debug,
+            spare_base,
+            globals_end,
+            heap_base,
+            heap_end,
+        })
+    }
+
     /// Listing du code avec les noms de fonctions.
     pub fn disasm(&self) -> String {
         crate::disasm::disasm(&self.code, &self.symbols)
@@ -302,5 +364,34 @@ fn debug_info(p: &ast::Program, g: &codegen::Generated, files: Vec<debug::Source
         lines: g.lines.clone(),
         globals,
         structs: p.structs.clone(),
+    }
+}
+
+#[cfg(test)]
+mod compiled_tests {
+    use super::*;
+
+    #[test]
+    fn a_compiled_program_survives_its_encoding() {
+        let src = "(define (sq x) (* x x))\n(define msg \"bonjour\")\n(print (sq 7))\n(print-str msg)\n";
+        let c = compile_named(&[("essai.lisp", src)], &CompileOptions::default()).unwrap();
+        let bytes = c.encode();
+        let d = Compiled::decode(&bytes).unwrap();
+        assert_eq!(d.code, c.code);
+        assert_eq!(d.symbols, c.symbols);
+        assert_eq!(d.encode(), bytes);
+        let out = |c: &Compiled| {
+            let mut vm = c.vm(1024).unwrap();
+            vm.run().unwrap();
+            vm.text()
+        };
+        assert_eq!(out(&d), out(&c));
+        // octets tronqués ou altérés : une erreur, jamais une panique
+        for n in [0, 3, 6, bytes.len() / 2, bytes.len() - 1] {
+            assert!(Compiled::decode(&bytes[..n]).is_err(), "tronqué à {n}");
+        }
+        let mut bad = bytes.clone();
+        bad.push(0);
+        assert!(Compiled::decode(&bad).is_err());
     }
 }
