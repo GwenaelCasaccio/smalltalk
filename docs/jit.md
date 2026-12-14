@@ -46,7 +46,13 @@ de Cranelift), `VM_JIT_REGION=n` (taille des régions), `VM_JIT_ROOTS=lo-hi` (se
 - **Instructions rares** (appels système, terminal, interruptions) : exécutées par l'interpréteur
   sans quitter le code natif (`jit_step`).
 - **Appels** natifs directs entre régions (au plus 200 niveaux, sinon trampoline) ; pile de la VM
-  écrite à des décalages connus dans un bloc.
+  à des décalages connus dans un bloc.
+- **Écritures de pile différées** : une valeur empilée reste dans un registre ; elle n'est écrite
+  dans la mémoire de la VM qu'avant une sortie (chemin froid de la garde), un saut, une aide ou un
+  appel, jamais si elle est dépilée avant (la mémoire au-dessus de `sp` n'est pas observable). Un
+  `Load`/`Store` qui viserait une cellule gardée en registre, un `LoadLocal`/`StoreLocal` qui
+  désignerait une cellule empilée dans le bloc (jamais pour le code du compilateur Lisp : locaux
+  réservés à l'entrée, sous les opérandes) : l'interpréteur fait l'instruction ou le bloc.
 - **Compilation en arrière-plan**, par un groupe de fils partagé par toutes les VM du processus ; la
   VM interprète en attendant. Le code compilé est **partagé entre VM** (cache par contenu de la
   région) et **relogeable** quand il vient de code ajouté à l'exécution (une même traduction de

@@ -533,6 +533,19 @@ fn run() -> Result<ExitCode, String> {
     } else if chat_server {
         vm.set_io(Box::new(LineOut(Vec::new())));
     }
+    // ST_FUNCTIONS=FICHIER : « début fin nom » de chaque fonction Lisp (indices d'instructions), pour
+    // nommer les régions du JIT dans un profil perf (`r<racine>` de /tmp/perf-<pid>.map : bench/native.sh)
+    if let Some(path) = std::env::var_os("ST_FUNCTIONS") {
+        let text: String = compiled
+            .debug
+            .functions
+            .iter()
+            .map(|f| format!("{} {} {}\n", f.entry, f.end, f.name))
+            .collect();
+        if let Err(e) = fs::write(&path, text) {
+            eprintln!("st: {}: {e}", path.to_string_lossy());
+        }
+    }
     let result = if let Some(path) = &callgrind {
         let start = compiled.symbols.iter().find(|s| s.0 == "profile-start!").map(|s| s.1);
         let (r, text) = vm::profile::run_callgrind(&mut vm, &compiled.debug, start, "st");
