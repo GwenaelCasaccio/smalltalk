@@ -5,6 +5,7 @@
 # (l'interpréteur seul), et bytecodes interprétés (st --opstats). Déterministe.
 # ./bench/interp.sh [nom...] (défaut : fib accessors blocks collection compile)
 # INTERP_DETAIL=1 : en plus, les fonctions de chaque catégorie (instructions propres).
+# Depuis l'étape 6 (#112), « aiguill » compte la boucle run-fast! et ses bytecodes en ligne.
 export ST_NO_WARMUP=1
 cd "$(dirname "$0")/.." || exit 1
 cargo build -q --release --bin st || exit 1
@@ -31,7 +32,8 @@ for n in $names; do
     /^calls=/ { skip = 1; next }
     /^[0-9]+ [0-9]+$/ { if (skip) skip = 0; else own[cur] += $2; next }
     function cat(f) {
-      if (f == "run!") return "aiguill"
+      # boucle de run! : depuis le pas 6, run-fast! contient aussi des gestionnaires en ligne
+      if (f ~ /^(run!|run-fast!|run-hooked!)$/) return "aiguill"
       if (f ~ /^op-h-/ || f ~ /^(arith-fast|special-fast!|special-cached|outer-ctx|opt-ivar-at|opt-ivar-at-put!)$/) return "gestion"
       if (f ~ /^(send!|lookup|mc-probe|class-own-method|hash-slot|send-dnu!|quick!|super-lookup|method-lookup)$/) return "envoi"
       if (f ~ /^(activate!|new-context|ctx-alloc)$/) return "activ"

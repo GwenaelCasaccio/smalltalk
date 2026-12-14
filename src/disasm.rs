@@ -101,6 +101,7 @@ impl fmt::Display for Instr {
             FBin => write!(f, "fbin"),
             FToText => write!(f, "ftotext"),
             TextToF => write!(f, "texttof"),
+            JumpTable(n) => write!(f, "jump_table {n}"),
         }
     }
 }

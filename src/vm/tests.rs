@@ -282,6 +282,53 @@ fn bad_jump_targets() {
     assert_eq!(run_err(vec![Push(0), JmpIfFalse(u64::MAX), Halt]), VmError::BadJump(u64::MAX));
 }
 
+/// Table de sauts : `[Push(i), JumpTable(3), Jump(7), Jump(9), Jump(11), défaut…]`.
+fn jump_table_with(i: u64) -> Vm {
+    run(vec![
+        Push(i),
+        JumpTable(3),
+        Jump(7),
+        Jump(9),
+        Jump(11),
+        Push(99),
+        Halt,
+        Push(10),
+        Halt,
+        Push(11),
+        Halt,
+        Push(12),
+        Halt,
+    ])
+}
+
+#[test]
+fn jump_table_selects_by_index_and_defaults_outside() {
+    for (i, want, n) in [
+        (0, 10, 5),
+        (1, 11, 5),
+        (2, 12, 5),
+        (3, 99, 4),
+        (u64::MAX, 99, 4),
+        (i64::MAX as u64, 99, 4),
+        (i64::MIN as u64, 99, 4),
+    ] {
+        let v = jump_table_with(i);
+        assert_eq!(v.stack(), vec![want], "index {i}");
+        assert_eq!(v.instructions(), n, "index {i}");
+    }
+    // table vide : toujours le défaut, l'instruction qui suit
+    assert_eq!(run(vec![Push(0), JumpTable(0), Push(7), Halt]).stack(), vec![7]);
+}
+
+#[test]
+fn jump_table_errors() {
+    assert_eq!(run_err(vec![JumpTable(1), Halt]), VmError::StackUnderflow);
+    // cible hors du code, au-delà de la fin, ou adresse qui dépasse 64 bits
+    assert_eq!(run_err(vec![Push(0), JumpTable(1)]), VmError::BadJump(2));
+    assert_eq!(run_err(vec![Push(5), JumpTable(u64::MAX), Halt]), VmError::BadJump(7));
+    assert_eq!(run_err(vec![Push(u64::MAX), JumpTable(u64::MAX), Halt]), VmError::BadJump(u64::MAX));
+}
+
 #[test]
 fn untaken_jump_with_bad_target_is_not_an_error() {
     run(vec![Push(0), JmpIfTrue(99), Halt]);

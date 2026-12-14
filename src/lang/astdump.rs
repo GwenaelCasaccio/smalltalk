@@ -83,6 +83,27 @@ pub fn expr(e: &Expr, out: &mut String) {
             }
             out.push(')');
         }
+        Case(x, slots, arms, d) => {
+            out.push_str("(case ");
+            expr(x, out);
+            out.push_str(" (slots");
+            for v in slots {
+                out.push_str(&format!(" {v}"));
+            }
+            out.push(')');
+            for a in arms {
+                out.push(' ');
+                expr(a, out);
+            }
+            match d {
+                Some(d) => {
+                    out.push(' ');
+                    expr(d, out);
+                }
+                None => out.push_str(" -"),
+            }
+            out.push(')');
+        }
         Begin(xs) => list("begin", xs, out),
         And(xs) => list("and", xs, out),
         Or(xs) => list("or", xs, out),

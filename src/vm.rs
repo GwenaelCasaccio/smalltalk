@@ -1148,6 +1148,13 @@ impl Vm {
                     self.jump(t)?;
                 }
             }
+            Instr::JumpTable(n) => {
+                // ip vaut déjà celle-ci + 1
+                let i = self.pop()?;
+                let k = if (i as i64) >= 0 && i < n { i } else { n };
+                let t = self.ip.checked_add(k).ok_or(VmError::BadJump(u64::MAX))?;
+                self.jump(t)?;
+            }
 
             Instr::Alloc(n) => {
                 let end = self

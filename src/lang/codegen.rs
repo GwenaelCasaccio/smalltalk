@@ -202,6 +202,37 @@ impl Gen<'_> {
         self.expr(last);
     }
 
+    /// `case` : la valeur, une table de sauts (`JumpTable`, un `jump` par clé), le défaut (hors de la
+    /// table : l'instruction qui suit), puis les clauses ; `value` : laisse la valeur de la clause.
+    fn case(&mut self, x: &Expr, slots: &[u32], arms: &[Expr], d: Option<&Expr>, value: bool) {
+        let end_l = self.fresh();
+        let def_l = self.fresh();
+        let arm_l: Vec<String> = arms.iter().map(|_| self.fresh()).collect();
+        self.expr(x);
+        let n = slots.len() as u64;
+        self.emit(|a| a.jump_table(n));
+        for &s in slots {
+            let l = arm_l.get(s as usize).unwrap_or(&def_l).clone();
+            self.emit(|a| a.jump(&l));
+        }
+        self.emit(|a| a.label(&def_l));
+        match (d, value) {
+            (Some(d), true) => self.expr(d),
+            (Some(d), false) => self.effect(d),
+            (None, true) => self.emit(|a| a.push(0)),
+            (None, false) => {}
+        }
+        for (k, arm) in arms.iter().enumerate() {
+            self.emit(|a| a.jump(&end_l).label(&arm_l[k]));
+            if value {
+                self.expr(arm);
+            } else {
+                self.effect(arm);
+            }
+        }
+        self.emit(|a| a.label(&end_l));
+    }
+
     /// Évalue `e` pour son seul effet : rien ne reste sur la pile (évite les `push 0 ; pop` des
     /// `set!`, `store`, `print`… dont la valeur est ignorée).
     fn effect(&mut self, e: &Expr) {
@@ -237,6 +268,7 @@ impl Gen<'_> {
                 }
                 self.emit(|a| a.label(&end_l));
             }
+            Expr::Case(x, slots, arms, d) => self.case(x, slots, arms, d.as_deref(), false),
             Expr::Begin(xs) => xs.iter().for_each(|x| self.effect(x)),
             Expr::While(c, body) => {
                 let (start, end) = (self.fresh(), self.fresh());
@@ -359,6 +391,7 @@ impl Gen<'_> {
                 }
                 self.emit(|a| a.label(&end_l));
             }
+            Expr::Case(x, slots, arms, d) => self.case(x, slots, arms, d.as_deref(), true),
             Expr::Begin(xs) => self.seq(xs),
             Expr::And(xs) => self.short_circuit(xs, true),
             Expr::Or(xs) => self.short_circuit(xs, false),
