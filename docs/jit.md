@@ -45,6 +45,12 @@ de Cranelift), `VM_JIT_REGION=n` (taille des régions), `VM_JIT_ROOTS=lo-hi` (se
   la main à l'interpréteur **avant** l'instruction, état exact : c'est lui qui signale l'erreur.
 - **Instructions rares** (appels système, terminal, interruptions) : exécutées par l'interpréteur
   sans quitter le code natif (`jit_step`).
+- **Fenêtre d'interruption `Sti; Cli`** (après chaque gestionnaire lent de l'interpréteur Smalltalk,
+  et dans les méthodes traduites) : une petite fonction Rust (`jit_sti_cli`) dit si la paire n'aurait
+  aucun effet que son compte (rien de livrable, ni signal ni notification, pas de touche
+  d'interruption, pas de couverture, ni fin de tranche ni de quantum sur elle : `Vm::sti_cli_quiet`) ;
+  le code natif ôte alors 2 au compte à rebours et continue, sinon chemin ordinaire. Mêmes points de
+  livraison qu'avant.
 - **Appels** natifs directs entre régions (au plus 200 niveaux, sinon trampoline) ; pile de la VM
   à des décalages connus dans un bloc.
 - **Écritures de pile différées** : une valeur empilée reste dans un registre ; elle n'est écrite

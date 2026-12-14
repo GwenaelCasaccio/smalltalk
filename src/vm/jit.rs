@@ -66,6 +66,8 @@ pub struct JitCtx {
     /// Taille du code (borne de `CallIndirect` : le code natif ne dépend pas de la taille du code,
     /// une région se partage entre programmes qui ne diffèrent qu'ailleurs).
     pub code_len: u64,
+    /// `jit_sti_cli` : la paire `Sti; Cli` sans effet (rien à livrer) faite sans l'interpréteur.
+    pub sti_cli_fn: usize,
 }
 
 /// Entrée native d'une adresse : fonction (0 = aucune), numéro de bloc, et base de son unité de
@@ -93,6 +95,7 @@ const OFF_TABLE_LEN: i32 = 64;
 const OFF_DEPTH: i32 = 72;
 const OFF_STEP: i32 = 88;
 const OFF_CODE_LEN: i32 = 96;
+const OFF_STI_CLI: i32 = 104;
 // disposition de `JitCtx` vue par le code produit
 const _: () = {
     use std::mem::offset_of;
@@ -128,6 +131,20 @@ pub const EXIT_YIELD: u64 = 3;
 ///
 /// # Safety
 /// `ctx.vm` désigne la VM qui exécute ce code natif (`run_jit` ne s'en sert pas pendant l'appel).
+/// Fenêtre d'interruption `Sti; Cli` (la boucle de l'interpréteur Smalltalk en ouvre une après
+/// chaque gestionnaire lent) : 1 si elle n'aurait aucun effet que le compte des deux instructions
+/// (rien à livrer, voir `Vm::sti_cli_quiet`), le code natif ôte alors 2 au compte à rebours et
+/// continue après ; 0 sinon (chemin ordinaire, `jit_step`). `countdown` : celui du code natif.
+///
+/// # Safety
+/// Comme `jit_step`.
+unsafe extern "C" fn jit_sti_cli(ctx: *mut JitCtx, countdown: u64) -> u64 {
+    // SAFETY: voir `jit_step`.
+    let ctx = unsafe { &*ctx };
+    let vm = unsafe { &*ctx.vm };
+    u64::from(vm.sti_cli_quiet(countdown))
+}
+
 unsafe extern "C" fn jit_step(ctx: *mut JitCtx) -> u64 {
     // SAFETY: voir ci-dessus ; `ctx` vient de `run_jit`.
     let ctx = unsafe { &mut *ctx };
@@ -1588,6 +1605,30 @@ impl<'a, 'b> Gen<'a, 'b> {
         let f = self.flags;
         self.flush();
         self.sync();
+        if self.code[ip as usize] == Instr::Sti
+            && (ip as usize + 1) < self.code.len()
+            && self.code[ip as usize + 1] == Instr::Cli
+            && std::env::var_os("VM_JIT_NOSTICLI").is_none()
+        {
+            // fenêtre sans effet : deux instructions comptées, suite après `Cli`
+            let fptr = self.b.ins().load(self.ptr, f, self.ctxp, OFF_STI_CLI);
+            let mut sig = cranelift_codegen::ir::Signature::new(self.b.func.signature.call_conv);
+            sig.params.push(AbiParam::new(self.ptr));
+            sig.params.push(AbiParam::new(types::I64));
+            sig.returns.push(AbiParam::new(types::I64));
+            let sigref = self.b.import_signature(sig);
+            let inst = self.b.ins().call_indirect(sigref, fptr, &[self.ctxp, cd]);
+            let quiet = self.b.inst_results(inst)[0];
+            let yes = self.b.create_block();
+            let no = self.b.create_block();
+            self.b.ins().brif(quiet, yes, &[], no, &[]);
+            self.b.switch_to_block(yes);
+            let ncd = self.b.ins().iadd_imm(cd, -2);
+            self.b.def_var(self.countdown, ncd);
+            let next = self.target_block(ip + 2);
+            self.b.ins().jump(next, &[]);
+            self.b.switch_to_block(no);
+        }
         let sp = self.sp();
         let fp = self.fp();
         self.b.ins().store(f, sp, self.ctxp, OFF_SP);
@@ -2275,6 +2316,7 @@ impl Vm {
             depth: 0,
             vm: std::ptr::null_mut(),
             step_fn: jit_step as *const () as usize,
+            sti_cli_fn: jit_sti_cli as *const () as usize,
             code_len: 0,
         };
         loop {
