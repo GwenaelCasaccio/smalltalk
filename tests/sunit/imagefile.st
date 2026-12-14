@@ -14,6 +14,8 @@ TestCase subclass: ImageFileTest [
     ^f
   ]
   u32: n [ | s | s := WriteStream on: String new. ImageBytes u32: n on: s. ^s contents ]
+  "octets suivis de leur somme"
+  sealed: body [ ^body , (ImageFile digestOf: (ImageStringSource on: body) size: body size) ]
 
   testHeaderOfTheCurrentRuntime [
     | h |
@@ -77,11 +79,34 @@ TestCase subclass: ImageFileTest [
   testForgedLengths [
     | body |
     body := ImageFile magic , (self u32: 16r7FFFFFFF).
-    (self expect: [ImageFile fromBytes: body , (ImageFile digest: body)]) to raise: ImageFormatError withMessage: 'image: truncated'.
+    (self expect: [ImageFile fromBytes: (self sealed: body)]) to raise: ImageFormatError withMessage: 'image: truncated'.
     body := ImageFile magic , (self u32: 1) , (String with: (Character value: 255) with: (Character value: 255)) , 'k'.
-    (self expect: [ImageFile fromBytes: body , (ImageFile digest: body)]) to raise: ImageFormatError withMessage: 'image: truncated'.
+    (self expect: [ImageFile fromBytes: (self sealed: body)]) to raise: ImageFormatError withMessage: 'image: truncated'.
     body := ImageFile magic , (self u32: 0) , (self u32: 1) , (String new: 2) , (String new: 8 withAll: (Character value: 255)).
-    (self expect: [ImageFile fromBytes: body , (ImageFile digest: body)]) to raise: ImageFormatError withMessage: 'image: truncated'
+    (self expect: [ImageFile fromBytes: (self sealed: body)]) to raise: ImageFormatError withMessage: 'image: truncated'
+  ]
+  "image de plusieurs blocs de 1 Mio : écrite par blocs, relue depuis le fichier sans charger ses
+   sections, somme vérifiée bloc par bloc ; un octet changé dans le deuxième bloc est vu"
+  testSeveralBlocks [
+    | f p g big bytes |
+    big := String new: 2621440.
+    1 to: big size by: 4093 do: [:i | big at: i put: (Character value: i \\ 251)].
+    f := self sample.
+    f section: 'big' put: big.
+    f section: 'after' put: 'end'.
+    p := self path: 'blocks.stimage'.
+    f writeTo: p.
+    g := ImageFile read: p.
+    (self expect: (g extentOf: 'big') last) to equal: big size.
+    (self expect: (g section: 'after')) to equal: 'end'.
+    (self expect: ((g source bytesAt: (g extentOf: 'big') first + 4093 size: 3))) to equal: (big copyFrom: 4094 to: 4096).
+    (self expect: (g section: 'big') = big) to equal: true.
+    (self expect: (ImageFile files read: p) = f contents) to equal: true.
+    bytes := (ImageFile files read: p) copy.
+    bytes at: 1500000 put: (Character value: (bytes at: 1500000) value + 1 \\ 256).
+    ImageFile files write: p with: bytes.
+    (self expect: [ImageFile read: p]) to raise: ImageFormatError withMessage: 'image: bad checksum (truncated or corrupt image)'.
+    (self expect: (ImageFile headerOf: p) isPreserved) to equal: true
   ]
   "une image préservée n'est jamais remplacée en silence"
   testNeverReplacedSilently [
