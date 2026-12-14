@@ -51,6 +51,10 @@ de Cranelift), `VM_JIT_REGION=n` (taille des régions), `VM_JIT_ROOTS=lo-hi` (se
   d'interruption, pas de couverture, ni fin de tranche ni de quantum sur elle : `Vm::sti_cli_quiet`) ;
   le code natif ôte alors 2 au compte à rebours et continue, sinon chemin ordinaire. Mêmes points de
   livraison qu'avant.
+- **Copies et remplissages courts** (`MemCopy` de moins de 64 octets, `MemFill` de moins de 8 mots :
+  rien à facturer ; activations de l'interpréteur Smalltalk) : une petite fonction Rust (`jit_bulk`,
+  `Vm::bulk_quiet`) les fait si les opérandes sont valides et que le compte à rebours ne finit pas sur
+  elles ; sinon chemin ordinaire (mêmes erreurs). `VM_JIT_NOBULK=1` coupe ce chemin (mesure).
 - **Appels** natifs directs entre régions (au plus 200 niveaux, sinon trampoline) ; pile de la VM
   à des décalages connus dans un bloc.
 - **Écritures de pile différées** : une valeur empilée reste dans un registre ; elle n'est écrite

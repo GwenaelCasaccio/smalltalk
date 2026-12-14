@@ -68,6 +68,8 @@ pub struct JitCtx {
     pub code_len: u64,
     /// `jit_sti_cli` : la paire `Sti; Cli` sans effet (rien à livrer) faite sans l'interpréteur.
     pub sti_cli_fn: usize,
+    /// `jit_bulk` : `MemCopy` ou `MemFill` courte faite sans l'interpréteur.
+    pub bulk_fn: usize,
 }
 
 /// Entrée native d'une adresse : fonction (0 = aucune), numéro de bloc, et base de son unité de
@@ -96,6 +98,7 @@ const OFF_DEPTH: i32 = 72;
 const OFF_STEP: i32 = 88;
 const OFF_CODE_LEN: i32 = 96;
 const OFF_STI_CLI: i32 = 104;
+const OFF_BULK: i32 = 112;
 // disposition de `JitCtx` vue par le code produit
 const _: () = {
     use std::mem::offset_of;
@@ -143,6 +146,27 @@ unsafe extern "C" fn jit_sti_cli(ctx: *mut JitCtx, countdown: u64) -> u64 {
     let ctx = unsafe { &*ctx };
     let vm = unsafe { &*ctx.vm };
     u64::from(vm.sti_cli_quiet(countdown))
+}
+
+/// `MemCopy` (`fill` = 0) ou `MemFill` (1) depuis le code natif : 1 si elle est faite sans
+/// l'interpréteur (`Vm::bulk_quiet` : courte, valide, pas de chemin lent sur elle ; `ctx.sp` à jour),
+/// 0 sinon (rien de changé : chemin ordinaire, `jit_step`, mêmes erreurs). `countdown` : celui du
+/// code natif.
+///
+/// # Safety
+/// Comme `jit_step`.
+unsafe extern "C" fn jit_bulk(ctx: *mut JitCtx, fill: u64, countdown: u64) -> u64 {
+    // SAFETY: voir `jit_step`.
+    let ctx = unsafe { &mut *ctx };
+    let vm = unsafe { &mut *ctx.vm };
+    vm.sp = ctx.sp;
+    vm.fp = ctx.fp;
+    if vm.bulk_quiet(fill != 0, countdown) {
+        ctx.sp = vm.sp;
+        1
+    } else {
+        0
+    }
 }
 
 unsafe extern "C" fn jit_step(ctx: *mut JitCtx) -> u64 {
@@ -1636,6 +1660,37 @@ impl<'a, 'b> Gen<'a, 'b> {
         self.b.ins().store(f, cd, self.ctxp, OFF_COUNTDOWN);
         let ipv = self.ipv(ip);
         self.b.ins().store(f, ipv, self.ctxp, OFF_IP);
+        let bulk = match self.code[ip as usize] {
+            Instr::MemCopy => Some(0),
+            Instr::MemFill => Some(1),
+            _ => None,
+        };
+        if let Some(fill) = bulk
+            && std::env::var_os("VM_JIT_NOBULK").is_none()
+        {
+            // copie ou remplissage court : sans l'interpréteur (trois opérandes ôtés, une instruction)
+            let fptr = self.b.ins().load(self.ptr, f, self.ctxp, OFF_BULK);
+            let mut sig = cranelift_codegen::ir::Signature::new(self.b.func.signature.call_conv);
+            sig.params.push(AbiParam::new(self.ptr));
+            sig.params.push(AbiParam::new(types::I64));
+            sig.params.push(AbiParam::new(types::I64));
+            sig.returns.push(AbiParam::new(types::I64));
+            let sigref = self.b.import_signature(sig);
+            let kind = self.b.ins().iconst(types::I64, fill);
+            let inst = self.b.ins().call_indirect(sigref, fptr, &[self.ctxp, kind, cd]);
+            let done = self.b.inst_results(inst)[0];
+            let yes = self.b.create_block();
+            let no = self.b.create_block();
+            self.b.ins().brif(done, yes, &[], no, &[]);
+            self.b.switch_to_block(yes);
+            let nsp = self.b.ins().iadd_imm(sp, -3);
+            self.b.def_var(self.sp, nsp);
+            let ncd = self.b.ins().iadd_imm(cd, -1);
+            self.b.def_var(self.countdown, ncd);
+            let next = self.target_block(ip + 1);
+            self.b.ins().jump(next, &[]);
+            self.b.switch_to_block(no);
+        }
         let fptr = self.b.ins().load(self.ptr, f, self.ctxp, OFF_STEP);
         let mut sig = cranelift_codegen::ir::Signature::new(self.b.func.signature.call_conv);
         sig.params.push(AbiParam::new(self.ptr));
@@ -2317,6 +2372,7 @@ impl Vm {
             vm: std::ptr::null_mut(),
             step_fn: jit_step as *const () as usize,
             sti_cli_fn: jit_sti_cli as *const () as usize,
+            bulk_fn: jit_bulk as *const () as usize,
             code_len: 0,
         };
         loop {

@@ -1328,6 +1328,47 @@ impl Vm {
             && (self.handled == 0 || (self.pending & self.handled == 0 && !(self.signals && signal::any()) && !self.notifier.any()))
     }
 
+    /// `MemCopy` (`fill` faux) ou `MemFill` exécutée depuis le code natif (`jit::jit_bulk`) quand
+    /// rien d'autre ne se passerait que dans `step` : `countdown > 1` (le chemin lent ne tombe pas
+    /// sur elle : ni tranche, ni interruption, ni couverture), moins de `BULK_BYTES_PER_INSTR` octets
+    /// (rien à facturer), opérandes valides. Rend vrai si elle est faite ; sinon rien n'est changé et
+    /// le code natif passe par `step` (mêmes erreurs).
+    pub(crate) fn bulk_quiet(&mut self, fill: bool, countdown: u64) -> bool {
+        if countdown <= 1 || cfg!(feature = "fuzz") {
+            return false;
+        }
+        let sp = self.sp;
+        if matches!(self.bulk_short(fill), Ok(true)) {
+            return true;
+        }
+        self.sp = sp;
+        false
+    }
+
+    fn bulk_short(&mut self, fill: bool) -> Result<bool, VmError> {
+        if fill {
+            let w = self.pop()?;
+            let n = self.pop()?;
+            let dst = self.pop()?;
+            if n >= BULK_BYTES_PER_INSTR / 8 {
+                return Ok(false);
+            }
+            self.check_below_sp(dst, n * 8)?;
+            self.mem.fill_words(dst, n, w)?;
+        } else {
+            let n = self.pop()?;
+            let src = self.pop()?;
+            let dst = self.pop()?;
+            if n >= BULK_BYTES_PER_INSTR {
+                return Ok(false);
+            }
+            self.check_below_sp(src, n)?;
+            self.check_below_sp(dst, n)?;
+            self.mem.copy_within(src, dst, n)?;
+        }
+        Ok(true)
+    }
+
     fn set_if(&mut self, on: bool) {
         self.if_flag = on;
         self.watch = on && self.handled != 0;

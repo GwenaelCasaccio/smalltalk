@@ -157,24 +157,14 @@
           (fill-words! (+ c (* 8 (+ 3 c-fixed))) (+ c (* 8 (+ 3 n))) st-nil)
           c)
         (oop-alloc cls-context fmt-ptr n))))
-(define (ctx-recycle! c)
-  (let ((meta (load (+ c 16))))
-    ; seulement un contexte jeune : un contexte de l'ancien tas (eden débordé) a sa marque du GC
-    ; incrémental et reste mémorisé ; ctx-alloc réécrit la méta
-    ; pas pendant le pas à pas (59-step : il compare des contextes)
-    (if (and (= (& meta meta-escaped) 0) (= step-proc 0) (= (load c) cls-context) (>= c nur-lo) (< c nur-hi))
-        (let ((n (>> meta 8)))
-          (if (< n ctx-free-max)
-              (let ((h (aref ctx-free n)))
-                (ctx-at-put! c c-sender (if h h st-nil))
-                (aset! ctx-free n c)))))))
 (define (ctx-free-clear!) (mem-fill! ctx-free ctx-free-max 0))
 
 ; active `m` avec `argc` arguments et le receveur au sommet de la pile courante ;
 ; `closure` est le BlockClosure activé (nil pour une méthode)
+; (new-context en ligne : contexte posé et chargé sans relire ses champs, arguments copiés d'un bloc)
 (define (activate! m argc closure)
   (if prof-counting (prof-call! m))
-  (let ((rcv (oop-at ip-ctx (- ip-sp (+ argc 1)))) (base (- ip-sp argc)))
+  (let ((base (- ip-sp argc)))
     (set! ip-sp (- base 1))
     (ctx-save!)
     ; activations comptées pour le JIT des méthodes (31-stjit) : compte à rebours tagué, décrémenté
@@ -184,17 +174,51 @@
       (if (and (& j 1) (> j 3))
           (ctx-at-put! m m-jit (- j 2))
           (if (> j -1) (stjit-count! m j) (if opt-threshold (opt-sample! m j)))))
-    (let ((c (new-context m (if (= closure st-nil) rcv (fwd (oop-at closure 2))) ip-ctx (if (= closure st-nil) st-nil (oop-at closure 0)))) (i 0))
-      (while (< i argc)
-        (ctx-at-put! c (+ c-fixed i) (oop-at ip-ctx (+ base i)))
-        (set! i (+ i 1)))
-      (ctx-load! c))))
+    (let ((nt (+ (meth-nargs m) (meth-ntemps m))))
+      (let ((c (ctx-alloc (+ c-fixed nt (meth-stack m)) nt)))
+        (ctx-at-put! c c-sender ip-ctx)
+        (ctx-at-put! c c-pc (st-int 0))
+        (ctx-at-put! c c-sp (st-int (+ c-fixed nt)))
+        (ctx-at-put! c c-method m)
+        (if (= closure st-nil)
+            (begin
+              (ctx-at-put! c c-rcv (oop-at ip-ctx ip-sp))
+              (ctx-at-put! c c-outer st-nil))
+            (begin
+              (ctx-at-put! c c-rcv (fwd (oop-at closure 2)))
+              (ctx-at-put! c c-outer (oop-at closure 0))))
+        (if argc (mem-copy! (+ c (* 8 (+ 3 c-fixed))) (+ ip-ctx (* 8 (+ 3 base))) (* 8 argc)))
+        (set! ip-ctx c)
+        (set! ip-pc 0)
+        (set! ip-sp (+ c-fixed nt))
+        ; ctx-cache! en ligne pour un contexte jeune (un contexte de l'ancien tas, eden débordé, passe
+        ; par ctx-cache! : il est mémorisé) ; à garder d'accord avec ctx-cache!
+        (if (< c nur-lo)
+            (ctx-cache!)
+            (begin
+              (set! ip-code (+ (oop-at m m-code) 24))
+              (set! ip-lits (oop-at m m-lits))
+              (let ((j (oop-at m m-jit)))
+                (if (< j -1) (stjit-enter! m) (if (= j -1) (opt-dead-enter! m))))
+              (if (and step-proc (= ip-proc step-proc)) (set! ip-code step-trap))))))))
 
-; retour : rend `v` à l'appelant ; renvoie 1 si le contexte de base vient de finir
+; retour : rend `v` à l'appelant ; renvoie 1 si le contexte de base vient de finir. Le contexte qui
+; revient est recyclé (ici même, chemin chaud) : son sender devient le suivant de sa liste libre, ou
+; nil s'il n'est pas recyclé (contexte mort : retour non local, reprise)
 (define (do-return! v)
   (let ((sender (oop-at ip-ctx c-sender)) (old ip-ctx))
-    (ctx-at-put! ip-ctx c-sender st-nil)
-    (cond ((!= sender st-nil) (ctx-load! sender) (push! v) (ctx-recycle! old) 0)
+    (let ((meta (load (+ old 16))))
+      ; seulement un contexte jeune : un contexte de l'ancien tas (eden débordé) a sa marque du GC
+      ; incrémental et reste mémorisé ; ctx-alloc réécrit la méta
+      ; pas pendant le pas à pas (59-step : il compare des contextes)
+      (if (and (= (& meta meta-escaped) 0) (= step-proc 0) (= (load old) cls-context) (>= old nur-lo) (< old nur-hi)
+               (< meta (<< ctx-free-max 8)))
+          (let ((n (>> meta 8)))
+            (let ((h (aref ctx-free n)))
+              (ctx-at-put! old c-sender (if h h st-nil))
+              (aset! ctx-free n old)))
+          (ctx-at-put! old c-sender st-nil)))
+    (cond ((!= sender st-nil) (ctx-load! sender) (push! v) 0)
           ((proc-main?) 1)
           (else (proc-finish-current!) 0))))
 
