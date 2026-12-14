@@ -133,3 +133,14 @@ Suite (même PR) : allocation du contexte en ligne dans les deux activations (ma
 Pas fait : le bit « recyclable » dans la méta (#106 : un test au lieu de cinq ; demande de l'effacer à la promotion), le retour vers la même méthode sans `ctx-cache!` (récursion seulement, et l'état du JIT des méthodes peut changer pendant l'appel), le parcours des contextes seulement jusqu'à `sp` (#110 : touche le GC, les instantanés, l'image).
 
 Tests : oracle `tests/jit.rs` (copies et remplissages courts, longs et invalides), `lint`, `lc`, `executor`, `vmchildren`, job `jit` de la CI en local, `runtime_programs` et `smalltalk_programs`, aussi sous `ST_GC_VERIFY=1 ST_GC_YOUNG=65536` et `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`.
+
+## Démarrage de `st` : runtime compilé gardé sur disque (épique #105, 2026-12-14)
+Les bancs courts (`fib`, `grammar`) mesuraient surtout le démarrage. `st` sur un programme vide : ≈ 800 millions de cycles, ≈ 230 ms, dont **128 ms à recompiler le runtime Lisp depuis ses sources** (`compile_named` : lecteur, inlining, générateur ; le runtime est pourtant embarqué dans le programme et ne change pas), 25 ms pour lire l'image (25 Mo, somme SHA-256 comprise), ≈ 65 ms de démarrage dans la VM. Sur `fib`, le démarrage fait ≈ 64 % des cycles.
+
+Fait : `Compiled::encode`/`decode` (`src/lang/mod.rs` : code par l'encodage stable des instructions, disposition, symboles, métadonnées de débogage par `DebugInfo::encode`) ; la CLI garde le runtime compilé à côté des images (`<répertoire des images>/<empreinte>.code`, ≈ 2,3 Mo). Empreinte : le programme `st` lui-même (il contient les sources du runtime et le compilateur : toute nouvelle compilation du programme change la clé) et les options de compilation. Somme SHA-256 en tête (un octet changé pourrait encore se décoder en un autre programme) ; fichier temporaire renommé ; un fichier abîmé, tronqué ou étranger est ignoré et refait ; 3 gardés ; rien avec `--no-image`. `ST_IMAGE_VERBOSE=1` dit `code loaded` / `saved` / `ignored`.
+
+Mesure (programme vide, médiane de 5, temps réel) : 0,33 s → 0,20 s. Ne change ni le code produit ni les harnais (qui compilent leur runtime eux-mêmes) ni la page web.
+
+Aussi mesuré : garder l'IR de Cranelift ne gagnerait presque rien ; dans les fils de compilation du JIT de la VM (`grammar`), l'allocation de registres fait ≈ 46 % du temps, l'optimiseur de Cranelift ≈ 25 %, la sélection et l'émission ≈ 15 %, la construction de l'IR (`jit.rs` et frontend) ≈ 2 %. Abaisser le seuil du JIT de la VM (`VM_JIT_THRESHOLD`, 1 000 par défaut) coûte plus qu'il ne rend (300 : +2 à +17 % de cycles ; 100 : +10 à +63 %) : plus de régions compilées, dont des froides.
+
+Tests : `tests/image.rs` (écrit puis relu, même sortie ; fichier tronqué, étranger ou un octet changé : ignoré et refait ; rien avec `--no-image`), test de `src/lang/mod.rs` (aller-retour : même code, mêmes symboles, même sortie ; octets tronqués ou en trop refusés).

@@ -155,3 +155,47 @@ fn image_options() {
     let (_, err) = run(&dir, &["--heap", "16777216"]);
     assert!(err.contains("image loaded"), "{err}");
 }
+
+fn code_files(dir: &Path) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = std::fs::read_dir(dir.join("images"))
+        .map(|d| {
+            d.map(|e| e.unwrap().path())
+                .filter(|p| p.extension().is_some_and(|e| e == "code"))
+                .collect()
+        })
+        .unwrap_or_default();
+    v.sort();
+    v
+}
+
+/// Runtime Lisp compilé gardé à côté des images (`<empreinte>.code`) : écrit au premier lancement,
+/// relu aux suivants (même sortie) ; un fichier corrompu, tronqué ou étranger est ignoré et refait ;
+/// rien avec --no-image.
+#[test]
+fn the_compiled_runtime_is_cached_and_bad_files_are_ignored() {
+    let dir = temp_dir("code");
+    let (out, err) = run(&dir, &[]);
+    assert_eq!(out, EXPECTED);
+    assert!(err.contains("code saved"), "{err}");
+    let files = code_files(&dir);
+    assert_eq!(files.len(), 1);
+    let good = std::fs::read(&files[0]).unwrap();
+    let (out, err) = run(&dir, &[]);
+    assert_eq!(out, EXPECTED);
+    assert!(err.contains("code loaded"), "{err}");
+    let mid = good.len() / 2;
+    let mut flipped = good.clone();
+    flipped[mid] ^= 0x55;
+    for bad in [good[..good.len() / 3].to_vec(), b"hello".to_vec(), flipped] {
+        std::fs::write(&files[0], &bad).unwrap();
+        let (out, err) = run(&dir, &[]);
+        assert_eq!(out, EXPECTED);
+        assert!(err.contains("code ignored") && err.contains("code saved"), "{err}");
+        assert_eq!(std::fs::read(&files[0]).unwrap(), good);
+    }
+    let other = temp_dir("code-noimage");
+    let (out, err) = run(&other, &["--no-image"]);
+    assert_eq!(out, EXPECTED);
+    assert!(!err.contains("code"), "{err}");
+    assert!(code_files(&other).is_empty());
+}
