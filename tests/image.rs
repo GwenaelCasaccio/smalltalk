@@ -3,7 +3,8 @@
 //! compilé (classes, processus, tranches de temps, Delay, conteneurs, interruptions) ; une image
 //! corrompue, tronquée ou d'un autre programme est ignorée et refaite ; --no-image,
 //! --rebuild-image ; une image par réglage (--heap, --no-world-template). Vrai binaire,
-//! répertoire d'images temporaire (ST_IMAGE_DIR).
+//! répertoire d'images temporaire (ST_IMAGE_DIR). Aussi le runtime compilé (`.code`) et le code
+//! machine des régions du JIT de la VM (`.native`), gardés à côté des images.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -198,4 +199,60 @@ fn the_compiled_runtime_is_cached_and_bad_files_are_ignored() {
     assert_eq!(out, EXPECTED);
     assert!(!err.contains("code"), "{err}");
     assert!(code_files(&other).is_empty());
+}
+
+fn native_files(dir: &Path) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = std::fs::read_dir(dir.join("images"))
+        .map(|d| {
+            d.map(|e| e.unwrap().path())
+                .filter(|p| p.extension().is_some_and(|e| e == "native"))
+                .collect()
+        })
+        .unwrap_or_default();
+    v.sort();
+    v
+}
+
+/// Code machine des régions du JIT de la VM gardé d'un lancement à l'autre (`<empreinte>.native`) :
+/// écrit au premier, repris par les suivants (autre processus, autres adresses : même sortie) ; un
+/// fichier abîmé ou étranger est ignoré (les régions sont recompilées) puis réécrit ;
+/// ST_NO_NATIVE_CACHE=1 : ni lu ni écrit.
+#[test]
+fn the_native_code_of_regions_is_cached_across_launches() {
+    let dir = temp_dir("native");
+    let (out, err) = run(&dir, &[]);
+    assert_eq!(out, EXPECTED);
+    assert!(err.contains("native code saved"), "{err}");
+    let files = native_files(&dir);
+    assert_eq!(files.len(), 1);
+    for _ in 0..2 {
+        let (out, err) = run(&dir, &[]);
+        assert_eq!(out, EXPECTED);
+        assert!(err.contains("native code loaded"), "{err}");
+    }
+    let good = std::fs::read(&files[0]).unwrap();
+    let mid = good.len() / 2;
+    let mut flipped = good.clone();
+    flipped[mid] ^= 0x55;
+    for bad in [good[..good.len() / 3].to_vec(), b"hello".to_vec(), flipped] {
+        std::fs::write(&files[0], &bad).unwrap();
+        let (out, err) = run(&dir, &[]);
+        assert_eq!(out, EXPECTED);
+        assert!(err.contains("native code ignored") && err.contains("native code saved"), "{err}");
+        let (out, err) = run(&dir, &[]);
+        assert_eq!(out, EXPECTED);
+        assert!(err.contains("native code loaded"), "{err}");
+    }
+    let before = std::fs::read(&files[0]).unwrap();
+    let prog = dir.join("prog.st");
+    let out = Command::new(env!("CARGO_BIN_EXE_st"))
+        .arg(&prog)
+        .env("ST_IMAGE_DIR", dir.join("images"))
+        .env("ST_IMAGE_VERBOSE", "1")
+        .env("ST_NO_NATIVE_CACHE", "1")
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout), EXPECTED);
+    assert!(!String::from_utf8_lossy(&out.stderr).contains("native code"));
+    assert_eq!(std::fs::read(&files[0]).unwrap(), before);
 }

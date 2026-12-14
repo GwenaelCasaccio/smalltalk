@@ -67,6 +67,16 @@ de Cranelift), `VM_JIT_REGION=n` (taille des régions), `VM_JIT_ROOTS=lo-hi` (se
   VM interprète en attendant. Le code compilé est **partagé entre VM** (cache par contenu de la
   région) et **relogeable** quand il vient de code ajouté à l'exécution (une même traduction de
   méthode sert à toutes les VM, à des adresses différentes).
+- **Code machine gardé d'un lancement à l'autre** (CLI `st` seulement : `native_cache_open`,
+  `native_cache_save`) : `<répertoire des images>/<empreinte>.native`. Le code d'une région n'a
+  aucune relocation (les aides sont appelées par des adresses lues dans `JitCtx`, les autres régions
+  par la table des entrées) : ses octets sont repris tels quels par `define_function_bytes`, sans
+  Cranelift. Une région déjà compilée par un lancement précédent (même clé, instructions comparées en
+  entier, comme le cache du processus) sert dès sa sonde. Empreinte : le programme `st`, l'ISA et ses
+  options (dont les extensions détectées du processeur), les variables `VM_JIT_*`. Somme SHA-256 en
+  tête, fichier ignoré en entier s'il est abîmé ; 32 Mo de code au plus (les régions du lancement
+  d'abord) ; `ST_NO_NATIVE_CACHE=1` : sans. Ce fichier est du code exécuté : le répertoire des
+  images ne doit être modifiable que par son propriétaire. Les harnais ne l'ouvrent jamais.
 - Le code natif est jeté quand le code de la VM change (redéfinition à chaud, image).
 
 ## Étage 2 : méthodes Smalltalk

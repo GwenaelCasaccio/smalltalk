@@ -106,8 +106,10 @@ Image : le noyau chargé est gardé dans une image sur disque ($ST_IMAGE_DIR, si
 $HOME/.st/images ; une par version du programme et de ses réglages) et relu aux démarrages
 suivants au lieu d'être recompilé (pas pour un noyau --kernel). Le runtime Lisp compilé y est
 gardé aussi (<empreinte>.code, une par programme st : ≈ 0,13 s de moins par démarrage ; pas avec
---no-image). ST_IMAGE_VERBOSE=1 : dit sur stderr si l'image et le code ont été lus, écrits ou
-ignorés. L'image emporte les caches de l'écran natif
+--no-image), ainsi que le code machine des régions du JIT de la VM (<empreinte>.native : une région
+déjà compilée par un lancement précédent sert sans compilation ; ST_NO_NATIVE_CACHE=1 : sans ; ce
+fichier est du code exécuté tel quel : le répertoire des images ne doit être modifiable que par
+vous). ST_IMAGE_VERBOSE=1 : dit sur stderr si l'image et le code ont été lus, écrits ou ignorés. L'image emporte les caches de l'écran natif
 (glyphes, icônes, décorations) ; ST_NO_WARMUP=1 : une image sans eux, à part (bancs : leurs
 méthodes ne sont pas déjà traduites par le JIT).
 
@@ -200,7 +202,10 @@ fn image_file(
 /// moitié écrit ; au-delà des 3 plus récents, les autres sont retirés). L'empreinte couvre le
 /// programme `st` lui-même (il contient les sources du runtime et le compilateur : toute nouvelle
 /// compilation du programme change la clé) et les options de compilation. Fichier : somme SHA-256 du
-/// reste, puis `Compiled::encode` ; un fichier illisible, abîmé ou invalide est ignoré (compilation). Sans répertoire des images, ou `cache` faux : compilation.
+/// reste, puis `Compiled::encode` ; un fichier illisible, abîmé ou invalide est ignoré (compilation).
+/// Ouvre aussi le cache du code machine des régions du JIT de la VM (`<empreinte>.native`, même
+/// programme : voir `vm::vm::jit::native_cache_open` ; `ST_NO_NATIVE_CACHE=1` : sans), écrit à la fin
+/// du lancement. Sans répertoire des images, ou `cache` faux : compilation, sans cache natif.
 fn compile_cached(
     srcs: &[(&str, &str)],
     opts: &CompileOptions,
@@ -221,6 +226,12 @@ fn compile_cached(
     let (Some(dir), Some(exe), true) = (dir, exe, cache) else {
         return compile();
     };
+    if std::env::var_os("ST_NO_NATIVE_CACHE").is_none()
+        && let Some(note) = vm::vm::jit::native_cache_open(&dir, &vm::image::fingerprint(&[&exe]))
+    {
+        notes.push(note);
+        prune(&dir, "native", 3);
+    }
     let cfg = format!("{} {} {}", opts.heap_cells, opts.prelude, opts.spare_globals);
     let names: Vec<&[u8]> = srcs.iter().map(|(n, _)| n.as_bytes()).collect();
     let mut parts: Vec<&[u8]> = vec![b"st-code 1", &exe, cfg.as_bytes()];
@@ -246,19 +257,7 @@ fn compile_cached(
     }
     let compiled = compile()?;
     if fs::create_dir_all(&dir).is_ok() {
-        let mut old: Vec<(std::time::SystemTime, PathBuf)> = fs::read_dir(&dir)
-            .map(|d| {
-                d.filter_map(|e| e.ok())
-                    .map(|e| e.path())
-                    .filter(|p| p.extension().is_some_and(|e| e == "code"))
-                    .filter_map(|p| Some((fs::metadata(&p).ok()?.modified().ok()?, p)))
-                    .collect()
-            })
-            .unwrap_or_default();
-        old.sort_by_key(|a| std::cmp::Reverse(a.0));
-        for (_, p) in old.iter().skip(2) {
-            let _ = fs::remove_file(p);
-        }
+        prune(&dir, "code", 2);
         let tmp = dir.join(format!("{}.code.{}.tmp", &vm::image::hex(&fp)[..24], std::process::id()));
         let body = compiled.encode();
         let mut data = vm::image::fingerprint(&[&body]).to_vec();
@@ -270,6 +269,23 @@ fn compile_cached(
         }
     }
     Ok(compiled)
+}
+
+/// Fichiers `*.ext` de `dir` au-delà des `keep` plus récents : retirés.
+fn prune(dir: &Path, ext: &str, keep: usize) {
+    let mut old: Vec<(std::time::SystemTime, PathBuf)> = fs::read_dir(dir)
+        .map(|d| {
+            d.filter_map(|e| e.ok())
+                .map(|e| e.path())
+                .filter(|p| p.extension().is_some_and(|e| e == ext))
+                .filter_map(|p| Some((fs::metadata(&p).ok()?.modified().ok()?, p)))
+                .collect()
+        })
+        .unwrap_or_default();
+    old.sort_by_key(|a| std::cmp::Reverse(a.0));
+    for (_, p) in old.iter().skip(keep) {
+        let _ = fs::remove_file(p);
+    }
 }
 
 fn read(p: &Path) -> Result<String, String> {
@@ -638,6 +654,10 @@ fn run() -> Result<ExitCode, String> {
         // exécuteur green du fil principal (une seule VM pour l'instant : comme `run`)
         vm::executor::run_green(&mut [&mut vm], vm::executor::DEFAULT_SLICE).remove(0)
     };
+    // code machine des régions compilées pendant ce lancement : gardé pour les suivants
+    if let Some(note) = vm::vm::jit::native_cache_save() {
+        cache_notes.push(note);
+    }
     if std::env::var("ST_IMAGE_VERBOSE").is_ok_and(|v| v == "1") {
         for note in cache_notes.iter().chain(vm.image_notes()) {
             eprintln!("st: {note}");
