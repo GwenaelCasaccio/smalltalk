@@ -4,7 +4,10 @@
 # seul, sous le JIT Cranelift de la VM), moins un lancement vide (démarrage, image). Pas déterministe :
 # médiane de CYCLES_RUNS lancements (5), sur deux cœurs rapides fixés (CYCLES_CPUS, « 2,4 » : le JIT
 # de la VM compile dans un fil à part). ./bench/cycles.sh [nom...] ; CYCLES_ST="--no-jit" : la VM
-# interprétée (sans le JIT Cranelift).
+# interprétée (sans le JIT Cranelift). Un lancement non compté avant chaque mesure : il remplit le
+# cache du code machine des régions (`<empreinte>.native`, un par programme st), repris par les
+# lancements comptés ; ST_NO_NATIVE_CACHE=1 : chaque lancement compile ses régions (mise en route
+# comprise).
 export ST_NO_WARMUP=1
 cd "$(dirname "$0")/.." || exit 1
 cargo build -q --release --bin st || exit 1
@@ -21,8 +24,9 @@ one() {
     ./target/release/st --st-jit 0 --st-opt 0 --compiler lisp $CYCLES_ST "$1" 2>"$tmp/perf" >/dev/null
   awk -F, '{v[NR]=$1} END {printf "%s %s %s %s\n", v[1], v[2], v[3], v[4]}' "$tmp/perf"
 }
-# médiane, colonne par colonne
+# médiane, colonne par colonne (après un lancement non compté)
 median() {
+  one "$1" >/dev/null
   i=0
   while [ $i -lt "$runs" ]; do one "$1"; i=$((i + 1)); done |
     awk '{for (k = 1; k <= 4; k++) c[k, NR] = $k; n = NR}

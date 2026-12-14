@@ -567,3 +567,25 @@ Suite de l'épique #60. Étapes : issues #62 à #68.
   Smalltalk et `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`. *Cliquets du coût de l'optimiseur*
   (`optimizer.st`) : une collecte finie avant la mesure (sous `ST_GC_STEP=200`, un marquage laissé par
   les tests d'avant faisait compter ses pas).
+
+## Code machine des régions gardé sur disque (épique #105, mise en route, 2026-12-14)
+Suite du cache du runtime compilé (#129). Après lui, la mise en route des bancs courts reste la compilation des régions par Cranelift (fils `vm-jit-N` : allocation de registres ≈ 46 %, optimiseur ≈ 25 %, sélection et émission ≈ 15 %, construction de l'IR ≈ 2 % : garder l'IR ne servirait à rien). Garder le code machine évite tout ce travail.
+
+Faisabilité vérifiée avant : recensement des relocations du code de chaque région que le JIT formerait depuis les fonctions du runtime Smalltalk (1 489 régions, 11 Mo) : **aucune**. Les aides (`jit_step`, `jit_sti_cli`, `jit_bulk`) sont appelées par des adresses lues dans `JitCtx`, les autres régions par la table des entrées, la mémoire de la VM par le contexte : le code ne dépend pas des adresses du processus (ASLR). `emit` ne garde de toute façon qu'un code sans relocation.
+
+Fait (`src/vm/jit.rs`) : après le cache du processus, `compile_region` cherche la région dans le cache disque (même clé `(sig_hash, canon)`, instructions comparées en entier) et l'installe par `define_function_bytes` (le module gère la mémoire exécutable et la cohérence du cache d'instructions) ; une sonde (`PROBE_AT`) la prend aussi : la région sert dès ses premières entrées. Une région compilée est ajoutée au cache disque. `native_cache_open(dir, sel)` (empreinte : programme `st`, triple, options de Cranelift et de l'ISA, dont les extensions détectées du processeur, variables `VM_JIT_*`) et `native_cache_save()` (régions du lancement d'abord, 32 Mo de code au plus ; somme SHA-256 en tête ; fichier temporaire renommé ; compilations en cours non attendues : elles servent au lancement suivant). La CLI `st` l'ouvre avec le cache du runtime (pas avec `--no-image`, `ST_NO_NATIVE_CACHE=1` : sans), l'écrit en fin de lancement, garde les 3 fichiers les plus récents. Les harnais ne l'ouvrent pas (rien ne change pour eux ni pour la page web).
+
+Mesures (même programme `st`, `perf stat`, cœurs fixés, médiane de 3, avec le cache rempli contre `ST_NO_NATIVE_CACHE=1`, JIT des méthodes coupé) :
+
+| banc | cycles | instructions du processeur |
+|---|---|---|
+| fib | 774 M → 455 M (−41,2 %) | −62,5 % |
+| grammar | 2 686 M → 1 101 M (−59,0 %) | −61,7 % |
+| composite | 4 402 M → 2 233 M (−49,3 %) | −47,0 % |
+| windowmove | 9 736 M → 6 312 M (−35,2 %) | −31,8 % |
+
+Fichier pour `grammar` : 62 régions, 1,1 Mo. Sorties identiques avec et sans le cache (bancs ci-dessus, aussi avec le JIT des méthodes).
+
+`bench/cycles.sh` fait un lancement non compté avant chaque mesure (cache rempli : il mesure le régime établi, sans la compilation des régions) ; `ST_NO_NATIVE_CACHE=1` pour la mesurer.
+
+Tests : `tests/image.rs` (`the_native_code_of_regions_is_cached_across_launches` : écrit puis repris par d'autres processus, même sortie ; fichier tronqué, étranger ou un octet changé : ignoré, régions recompilées, réécrit ; `ST_NO_NATIVE_CACHE=1` : ni lu ni écrit), `tests/jit.rs`.
