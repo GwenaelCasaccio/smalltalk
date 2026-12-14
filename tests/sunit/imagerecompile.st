@@ -1,0 +1,201 @@
+"Méthodes d'une image converties sans l'exécuter (épique #70, étape 5 ; st/kernel/88-imagezrecompile.st) :
+ compilation croisée contre les noms de l'image, recompilation qui redonne les mêmes méthodes,
+ traduction des bytecodes d'un contrat plus ancien (sans SEND_SPECIAL ni méthodes rapides, opcodes
+ renumérotés) et retour. Le système entier : tests/stl/88-imagerecompile.st."
+Object subclass: ImgRecPoint [
+  | x y |
+]
+
+TestCase subclass: ImageRecompileTest [
+  | b |
+  ImageRecompileTest class >> defaultTimeoutMs [ ^60000 ]
+  sources [
+    ^#('x ^x' 'y: a y := a' 'sum ^x + y' 'size2 ^x size' 'blocky ^#(1 2) collect: [:e | e + x]'
+       'glob ^Point' 'texts ^{''hi''. #sym. $a. 2.5. 100 factorial. #[1 2 3]. #(1 #(2 $b) ''c'')}'
+       'nested ^[:a | [:c | a + c + y]] value: 3' 'sup ^super printString' 'nothing ^nil' 'cond: a ^a > 0 ifTrue: [x] ifFalse: [y]')
+  ]
+  "image minimale + Point (x y) et ses méthodes, compilées dans l'image depuis leur source"
+  setUp [
+    | e |
+    b := ImageBuilder minimal.
+    b defineClass: 'Point' superclass: (b rootNamed: 'cls-object') ivars: #('x' 'y').
+    e := ImageEditor on: (self heapOf: b contents).
+    self sources do: [:s | e compile: s in: 'Point'].
+    e compile: 'origin ^self new' in: 'Point class'.
+    b := e imageFile contents
+  ]
+  stringOf: aByteArray [ | s | s := String new: aByteArray size. s primReplaceFrom: 1 to: s size with: aByteArray startingAt: 1. ^s ]
+  "texte du contrat courant, a remplacé par b (une fois)"
+  contractReplacing: a with: b [
+    | t i |
+    t := ImageContract current text.
+    i := t indexOfSubstring: a.
+    ^(t copyFrom: 1 to: i - 1) , b , (t copyFrom: i + a size to: t size)
+  ]
+  heapOf: bytes [ ^ImageHeap on: (ImageFile fromBytes: bytes) ]
+  editor [ ^ImageEditor on: (self heapOf: b) ]
+  result: e [
+    | h |
+    h := self heapOf: e imageFile contents.
+    (self expect: (ImageVerifier on: h) verify) to equal: OrderedCollection new.
+    ^h
+  ]
+  "contrat plus ancien : sans SEND_SPECIAL (les opcodes suivants renumérotés) ni méthodes rapides"
+  oldContract [
+    | out |
+    out := WriteStream on: (String new: 20000).
+    ImageContract current text splitLines do: [:l | | w |
+      w := l lines.
+      ((w size >= 3 and: [(w at: 1) = 'opcode' and: [(w at: 3) = 'SEND_SPECIAL']]) or: [(w notEmpty and: [(w at: 1) = 'quick'])])
+        ifFalse: [
+          (w size >= 3 and: [(w at: 1) = 'opcode' and: [(w at: 2) asInteger > 28]])
+            ifTrue: [out nextPutAll: 'opcode '; print: (w at: 2) asInteger - 1; nextPutAll: (l copyFrom: 8 + (w at: 2) size to: l size)]
+            ifFalse: [out nextPutAll: l].
+          out nl]].
+    ^ImageContract fromText: out contents
+  ]
+
+  testBuiltMethodsAreValid [
+    | h c |
+    h := self heapOf: b.
+    (self expect: (ImageVerifier on: h) verify) to equal: OrderedCollection new.
+    c := h classNamed: 'Point'.
+    (self expect: c selectors size) to equal: self sources size.
+    (self expect: (c methodAt: 'sum') source) to equal: 'sum ^x + y'.
+    (self expect: ((c methodAt: 'x') field: 'primitive')) to equal: -2.
+    (self expect: ((c methodAt: 'glob') literals first) className) to equal: 'Association'
+  ]
+  "même code que le compilateur de l'hôte dans une classe de mêmes variables"
+  testCrossCompiledCodeIsTheHostCode [
+    | h c |
+    h := self heapOf: b.
+    c := h classNamed: 'Point'.
+    #('x ^x' 'y: a y := a' 'sum ^x + y' 'size2 ^x size' 'blocky ^#(1 2) collect: [:e | e + x]' 'cond: a ^a > 0 ifTrue: [x] ifFalse: [y]') do: [:s | | m host |
+      host := StCompiler compile: s in: ImgRecPoint install: false.
+      m := c methodAt: host selector asString.
+      (self expect: m bytecodes) to equal: (self stringOf: host bytecodes).
+      (self expect: (m field: 'primitive')) to equal: (host instVarAt: 8)]
+  ]
+  testUnknownNamesOfTheImage [
+    | msg |
+    msg := [self editor compile: 'f ^OrderedCollection new' in: 'Point'] on: ImageMigrationError do: [:x | x return: x messageText].
+    (self expect: msg) to equal: 'image: Point: undeclared variable OrderedCollection in the image'.
+    (self expect: [self editor compile: 'f ^zork' in: 'Point']) to raise: ImageMigrationError.
+    (self expect: [self editor compile: 'f ^(' in: 'Point']) to raise: ImageMigrationError
+  ]
+  "les deux compilateurs : la recompilation par le compilateur de l'hôte redonne les mêmes méthodes"
+  testRecompiledMethodsAreTheSame [
+    | e c olds h |
+    e := self editor.
+    c := e classNamed: 'Point'.
+    olds := (e methodPairsOf: c) collect: [:p | (e selectorNameOf: (p at: 1)) -> (p at: 2)].
+    (self expect: (e recompileClass: 'Point' translator: nil)) to equal: self sources size + 1.
+    olds do: [:a | | new |
+      new := e methodOf: c named: a key.
+      (self expect: new = a value) to equal: false.
+      (self expect: (e differenceBetween: a value and: new)) to equal: nil].
+    h := self result: e.
+    (self expect: ((h classNamed: 'Point') methodAt: 'texts') source) to equal: (self sources at: 7)
+  ]
+  testDifferencesAreFound [
+    | e c a n |
+    e := self editor.
+    c := e classNamed: 'Point'.
+    a := e methodOf: c named: 'sum'.
+    e compile: 'sum ^y + x' in: 'Point'.
+    n := e methodOf: c named: 'sum'.
+    (self expect: (e differenceBetween: a and: n)) to equal: 'bytecodes: bytes of a ByteArray'.
+    a := e methodOf: c named: 'texts'.
+    e compile: 'texts ^{''hi''. #sym. $a. 2.5. 100 factorial. #[1 2 3]. #(1 #(2 $c) ''c'')}' in: 'Point'.
+    (self expect: ((e differenceBetween: a and: (e methodOf: c named: 'texts')) startsWith: 'literals: element ')) to equal: true.
+    (self expect: (e differenceBetween: a and: a)) to equal: nil
+  ]
+  "contrat d'avant et retour : la traduction redonne les mêmes bytecodes et primitives"
+  testTranslationToAnOlderContractAndBack [
+    | old e h1 h2 sizeOp |
+    old := self oldContract.
+    e := self editor.
+    (self expect: (e translateCodeTo: old)) to beAtLeast: 12.
+    h1 := self heapOf: e imageFile contents.
+    (self expect: h1 contract version) to equal: 1.
+    (self expect: h1 contract text = ImageContract current text) to equal: false.
+    "send ordinaire (15) au lieu de SEND_SPECIAL ; plus de méthode rapide"
+    sizeOp := ((h1 classNamed: 'Point') methodAt: 'size2') bytecodes.
+    (self expect: (sizeOp at: 3) value) to equal: 15.
+    (self expect: (((h1 classNamed: 'Point') methodAt: 'x') field: 'primitive')) to equal: 0.
+    "une image d'un autre contrat ne s'écrit pas sans traduire son code"
+    (self expect: [(ImageEditor on: h1) imageFile]) to raise: ImageMigrationError.
+    e := ImageEditor on: h1.
+    e translateCode.
+    h2 := self result: e.
+    (self expect: h2 contract text = ImageContract current text) to equal: true.
+    (self heapOf: b) classes do: [:c0 | | c2 |
+      c2 := h2 classNamed: c0 name.
+      c0 selectors do: [:s | | m0 m2 |
+        m0 := c0 methodAt: s. m2 := c2 methodAt: s.
+        "SEND_SPECIAL (28) revenu en SEND (15), au même endroit"
+        (self expect: m2 bytecodes) to equal: (self plainSends: m0 bytecodes).
+        (self expect: (m2 field: 'primitive')) to equal: (m0 field: 'primitive')]].
+    "la recompilation depuis les sources redonne le code du compilateur"
+    e := ImageEditor on: h2.
+    e recompileClass: 'Point' translator: nil.
+    h2 := self result: e.
+    ((self heapOf: b) classNamed: 'Point') selectors do: [:s |
+      (self expect: ((h2 classNamed: 'Point') methodAt: s) bytecodes) to equal: (((self heapOf: b) classNamed: 'Point') methodAt: s) bytecodes]
+  ]
+  plainSends: aString [
+    | r k |
+    r := aString copy.
+    k := 1.
+    [k <= r size] whileTrue: [| op |
+      op := (r at: k) value.
+      op = 28 ifTrue: [r at: k put: (Character value: 15)].
+      k := k + 1 + (self operandBytes: op)].
+    ^r
+  ]
+  operandBytes: op [
+    | l |
+    l := (ImageContract current linesAt: 'opcode') detect: [:x | (x at: 2) asInteger = op].
+    ^(l at: 4) asInteger = 3 ifTrue: [2] ifFalse: [(l at: 4) asInteger]
+  ]
+  "contrat où objectBasicSize porte un autre numéro (500) : renuméroté par son nom ; un opcode qui
+   disparaît est refusé"
+  testPrimitivesByNameAndMissingOpcodes [
+    | e old h text |
+    e := self editor.
+    e compile: 'bs <primitive: #objectBasicSize> ^0' in: 'Point'.
+    h := self heapOf: e imageFile contents.
+    (self expect: (((h classNamed: 'Point') methodAt: 'bs') field: 'primitive')) to equal: 22.
+    text := self contractReplacing: 'primitive 22 objectBasicSize' with: 'primitive 500 objectBasicSize'.
+    old := ImageContract fromText: text.
+    e := ImageEditor on: h.
+    e translateCodeTo: old.
+    h := self heapOf: e imageFile contents.
+    (self expect: (((h classNamed: 'Point') methodAt: 'bs') field: 'primitive')) to equal: 500.
+    e := ImageEditor on: h.
+    e translateCode.
+    h := self result: e.
+    (self expect: (((h classNamed: 'Point') methodAt: 'bs') field: 'primitive')) to equal: 22.
+    "RETURN_TOP absent du contrat d'arrivée"
+    old := ImageContract fromText: (self contractReplacing: ' RETURN_TOP ' with: ' RETURN_GONE ').
+    (self expect: [self editor translateCodeTo: old]) to raise: ImageMigrationError.
+    "primitive inconnue du contrat d'arrivée"
+    e := ImageEditor on: (self heapOf: (ImageEditor on: (self heapOf: b)) imageFile contents).
+    e compile: 'bs <primitive: #objectBasicSize> ^0' in: 'Point'.
+    old := ImageContract fromText: (self contractReplacing: 'primitive 22 objectBasicSize' with: 'primitive 22 objectBasicSizeGone').
+    (self expect: [e translateCodeTo: old]) to raise: ImageMigrationError
+  ]
+  testChangelogInstructions [
+    | log e h |
+    log := ImageChangelog fromText: 'step 0 1 code
+add method Point ''norm ^(x * x) + (y * y)''
+recompile method Point>>sum
+recompile class Point
+translate code'.
+    e := self editor.
+    log steps first applyTo: e.
+    h := self result: e.
+    (self expect: ((h classNamed: 'Point') methodAt: 'norm') source) to equal: 'norm ^(x * x) + (y * y)'.
+    (self expect: (h image header at: 'schema')) to equal: '1'
+  ]
+]

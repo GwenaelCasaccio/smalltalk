@@ -1,0 +1,10 @@
+recompiled: true differences: ()
+SEND_SPECIAL in OrderedCollection>>removeFirst before: true
+translated: true
+pick: in the old form (6 0 5 0 15 0 1 17 18 )
+verified: 0
+label: calc 45
+pick: (6 0 5 0 28 0 1 17 18 )
+SEND_SPECIAL in OrderedCollection>>removeFirst: false
+tests: 4 passed, 0 not
+quick: -2
