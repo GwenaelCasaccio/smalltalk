@@ -462,9 +462,17 @@
 ; sp-cache, valable pour une génération du cache des méthodes (mc-epoch). Pas de chemin rapide
 ; pendant les comptes exacts du profileur, le pas à pas du débogueur et un transfert paresseux
 ; (fwd-live) : l'envoi normal s'en charge.
+; Cache à deux voies : sp-cache-size ensembles de 64 octets, deux entrées [classe sélecteur verdict
+; génération] ; l'ensemble est choisi par (classe ^ sélecteur) ; un verdict nouveau va dans la voie
+; 0, l'ancienne voie 0 passe dans la voie 1. Avec un seul emplacement par ensemble, deux couples
+; chauds de même ensemble s'évinçaient à chaque envoi (bench/gcpause, deux sélecteurs de
+; printString : +7 % d'instructions, selon la disposition du tas). 31-stjit lit les deux voies.
 (define sp-cache-size 256)
-(define sp-cache (xmalloc (* 32 sp-cache-size)))
-(mem-fill! sp-cache (* 4 sp-cache-size) 0)
+(define sp-cache (xmalloc (* 64 sp-cache-size)))
+(mem-fill! sp-cache (* 8 sp-cache-size) 0)
+
+; entrée de la voie e valable pour (cls, sel)
+(define (sp-hit? e cls sel) (and (= (load e) cls) (= (load (+ e 8)) sel) (= (load (+ e 24)) mc-epoch)))
 
 ; sélecteur auquel la méthode `m` (argc arguments) renvoie tel quel (code `^self sel args` : les
 ; arguments dans l'ordre, sans temporaire lu ni autre envoi), ou 0
@@ -502,16 +510,20 @@
 
 ; primitive du chemin rapide pour (cls, sel) : sp-cache, sinon special-prim (gardé)
 (define (special-cached cls sel argc)
-  (let ((e (+ sp-cache (<< (& (>> (^ cls sel) 4) (- sp-cache-size 1)) 5))))
-    (if (and (= (load e) cls) (= (load (+ e 8)) sel) (= (load (+ e 24)) mc-epoch))
-        (load (+ e 16))
+  (let ((e (+ sp-cache (<< (& (>> (^ cls sel) 4) (- sp-cache-size 1)) 6))))
+    (cond
+      ((sp-hit? e cls sel) (load (+ e 16)))
+      ((sp-hit? (+ e 32) cls sel) (load (+ e 48)))
+      (else
         (let ((p (special-prim cls sel argc)))
           (if (or (young? cls) (young? sel)) (set! mc-young 1))
+          ; voie 0 → voie 1, le nouveau verdict en voie 0
+          (mem-copy! (+ e 32) e 32)
           (store e cls)
           (store (+ e 8) sel)
           (store (+ e 16) p)
           (store (+ e 24) mc-epoch)
-          p))))
+          p)))))
 
 ; 1 si le chemin rapide a fait l'envoi (résultat empilé), 0 sinon (pile intacte)
 (define (special-fast! lit argc)
