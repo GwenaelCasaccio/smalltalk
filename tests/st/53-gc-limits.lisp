@@ -185,3 +185,26 @@
   (expect-eq (gc-ensure-bounded! 64) 1)
   (expect-eq gc-alloc-retries 0)
   (set! ip-proc 0))
+
+; --- la réserve de secours ne donne qu'un essai de plus : la collecte du repli la réarme (occupé
+; redescendu sous 60 %), et un gros objet sans bloc d'un seul tenant (ancien tas morcelé à son
+; maximum) la reprenait à chaque essai, sans fin. Essais épuisés : -1 (erreur du repli) ; échec
+; pour une autre raison : 0
+(define (test-repli-allocation-reserve-une-seule-fois)
+  ; tas qui grandit (un tas fixe n'a pas de réserve) ; chaque test tourne dans une copie de la VM
+  (set! gc-heap-initial 16777216)
+  (expect (> (low-space-spare-size) 0))
+  (set! ip-proc 0)
+  (set! gc-alloc-retries 0)
+  (set! low-space-spare-on 1)
+  (dotimes (_i 3)
+    (set! gc-alloc-failed 1)
+    (expect-eq (gc-alloc-retry!) 1))
+  (expect-eq low-space-spare-on 0)
+  ; réserve réarmée par la collecte : pas d'essai de plus
+  (set! low-space-spare-on 1)
+  (set! gc-alloc-failed 1)
+  (expect-eq (gc-alloc-retry!) -1)
+  (expect-eq gc-alloc-retries 0)
+  (expect-eq gc-alloc-failed 0)
+  (expect-eq (gc-alloc-retry!) 0))

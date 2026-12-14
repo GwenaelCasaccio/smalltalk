@@ -1686,6 +1686,22 @@
   (if gc-ensure-ok
       (begin (if (and gc-alloc-retries (or (= ip-proc 0) (= (int-val (oop-at ip-proc 4)) gc-alloc-seq))) (set! gc-alloc-retries 0)) 1)
       (begin (set! gc-ensure-ok 1) (set! gc-alloc-failed 1) 0)))
+; repli d'une allocation refusée (prim 349 avec -3) : 1, le repli collecte et refait l'essai (deux
+; fois de suite au plus) ; -1 : toujours pas de place, essais épuisés (erreur) ; 0 : la dernière
+; primitive d'allocation a échoué pour une autre raison. Essais épuisés : la réserve de secours est
+; entamée (alerte de niveau 4, étape 6) et un dernier essai est fait, le tas pouvant grandir jusqu'au
+; bout. Une seule fois : la collecte du repli réarme la réserve (occupé redescendu sous 60 %), et un
+; gros objet sans bloc d'un seul tenant (ancien tas morcelé à son maximum, que la collecte ne compacte
+; pas) la reprenait sans fin
+(define (gc-alloc-retry!)
+  (let ((f gc-alloc-failed))
+    (set! gc-alloc-failed 0)
+    (cond ((and f (or (< gc-alloc-retries 2) (and (= gc-alloc-retries 2) (low-space-spare-take!))))
+           (if (= gc-alloc-retries 2) (low-space-notify!))
+           (set! gc-alloc-seq (if ip-proc (int-val (oop-at ip-proc 4)) 0))
+           (set! gc-alloc-retries (+ gc-alloc-retries 1))
+           1)
+          (else (set! gc-alloc-retries 0) (if f -1 0)))))
 ; place pour promouvoir la nursery : l'ancien tas grandit s'il manque de quoi garder sa réserve, ou
 ; d'un bloc d'un seul tenant s'il est trop morcelé ; 1 si une collecte mineure est sûre
 (define (gc-promote-room!)
