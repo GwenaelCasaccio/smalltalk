@@ -4,8 +4,9 @@
 
  Fichier : marque 'STPRESV1' ; en-tête : nombre de champs (u32), puis chaque champ : clé (u16 de
  longueur, octets), valeur (u32 de longueur, octets) ; sections : nombre (u32), puis chacune : nom
- (u16, octets), contenu (u64 de longueur, octets) ; enfin la somme SHA-256 (32 octets) de tout ce qui
- précède. Entiers petit-boutistes. Un lecteur ignore les clés et les sections qu'il ne connaît pas :
+ (u16, octets), contenu (u64 de longueur, octets) ; enfin la somme (32 octets) : SHA-256 des
+ SHA-256 de chaque bloc de 1 Mio de ce qui précède (écrite et vérifiée bloc par bloc : une image
+ n'est jamais tenue entière en mémoire). Entiers petit-boutistes. Un lecteur ignore les clés et les sections qu'il ne connaît pas :
  on en ajoute sans changer de format. L'en-tête se lit sans lire le reste (ImageFile headerOf:,
  comme qemu-img info). Octets non fiables : toute taille est bornée par ce qui reste à lire, toute
  erreur est une ImageFormatError.
@@ -154,8 +155,115 @@ Object subclass: ImageBytes [
   ]
 ]
 
+"Octets d'une image, lus à la demande (positions à partir de 0) : en mémoire, ou dans un fichier par
+ pages gardées (READ_AT) ; une image n'est jamais chargée en entier pour être lue"
+Object subclass: ImageSource [
+  size [ ^self subclassResponsibility ]
+  "n octets à partir de pos ; moins (jamais au-delà de la fin)"
+  bytesAt: pos size: n [ ^self subclassResponsibility ]
+  "lecteur borné sur [pos, pos + n)"
+  readerAt: pos size: n [
+    (pos < 0 or: [n < 0 or: [pos + n > self size]]) ifTrue: [^ImageFormatError new signal: 'image: truncated'].
+    ^ImageBytes on: (self bytesAt: pos size: n)
+  ]
+]
+
+ImageSource subclass: ImageStringSource [
+  | bytes |
+  ImageStringSource class >> on: aString [ ^self new setBytes: aString ]
+  setBytes: aString [ bytes := aString ]
+  size [ ^bytes size ]
+  bytesAt: pos size: n [
+    | a b |
+    a := pos max: 0. b := pos + n min: bytes size.
+    b <= a ifTrue: [^''].
+    ^bytes copyFrom: a + 1 to: b
+  ]
+]
+
+ImageSource subclass: ImageFileSource [
+  | path size pages |
+  ImageFileSource class >> pageSize [ ^65536 ]
+  ImageFileSource class >> maxPages [ ^64 ]
+  ImageFileSource class >> on: aPath [ ^self new setPath: aPath ]
+  setPath: aPath [ path := aPath. size := ImageFile files size: aPath. pages := Dictionary new ]
+  path [ ^path ]
+  size [ ^size ]
+  page: k [
+    ^pages at: k ifAbsent: [
+      pages size >= ImageFileSource maxPages ifTrue: [pages := Dictionary new].
+      pages at: k put: (ImageFile files read: path at: k * ImageFileSource pageSize size: ImageFileSource pageSize)]
+  ]
+  bytesAt: pos size: n [
+    | s p end k off take |
+    (n >= ImageFileSource pageSize) ifTrue: [^ImageFile files read: path at: pos size: (n min: size - pos)].
+    s := WriteStream on: (String new: n).
+    p := pos. end := pos + n min: size.
+    [p < end] whileTrue: [
+      k := p // ImageFileSource pageSize.
+      off := p \\ ImageFileSource pageSize.
+      take := (ImageFileSource pageSize - off) min: end - p.
+      s nextPutAll: ((self page: k) copyFrom: off + 1 to: off + take).
+      p := p + take].
+    ^s contents
+  ]
+]
+
+"Écriture d'une image par blocs de 1 Mio (fichier temporaire, ou chaîne) : chaque bloc est écrit puis
+ haché ; la somme finale est le SHA-256 des sommes des blocs (une image n'est jamais tenue entière
+ en mémoire pour être écrite ni vérifiée)"
+Object subclass: ImageSink [
+  | path out buffer digests |
+  ImageSink class >> blockSize [ ^1048576 ]
+  ImageSink class >> toFile: aPath [ ^self new setPath: aPath ]
+  ImageSink class >> toString [ ^self new setPath: nil ]
+  setPath: aPath [
+    path := aPath.
+    path isNil ifTrue: [out := WriteStream on: (String new: 4096)] ifFalse: [ImageFile files write: path with: ''].
+    buffer := WriteStream on: (String new: 4096).
+    digests := WriteStream on: (String new: 64)
+  ]
+  nextPutAll: aString [
+    | room |
+    room := ImageSink blockSize - buffer size.
+    aString size < room ifTrue: [^buffer nextPutAll: aString].
+    buffer nextPutAll: (aString copyFrom: 1 to: room).
+    self flushBlock.
+    room + 1 to: aString size by: ImageSink blockSize do: [:i |
+      buffer nextPutAll: (aString copyFrom: i to: (i + ImageSink blockSize - 1 min: aString size)).
+      buffer size = ImageSink blockSize ifTrue: [self flushBlock]]
+  ]
+  flushBlock [
+    | b |
+    b := buffer contents.
+    b isEmpty ifTrue: [^self].
+    digests nextPutAll: (ImageFile digest: b).
+    path isNil ifTrue: [out nextPutAll: b] ifFalse: [ImageFile files append: path with: b].
+    buffer := WriteStream on: (String new: 4096)
+  ]
+  "écrit la somme ; rend la chaîne écrite (en mémoire) ou le chemin"
+  close [
+    | d |
+    self flushBlock.
+    d := ImageFile digest: digests contents.
+    path isNil ifTrue: [out nextPutAll: d. ^out contents].
+    ImageFile files append: path with: d.
+    ^path
+  ]
+]
+
+"Section produite à l'écriture sans être tenue en mémoire : taille connue d'avance, puis un bloc qui
+ écrit exactement autant d'octets dans le puits (ImageSink)"
+Object subclass: ImageSectionWriter [
+  | size block |
+  ImageSectionWriter class >> size: n writer: aBlock [ ^self new setSize: n writer: aBlock ]
+  setSize: n writer: aBlock [ size := n. block := aBlock ]
+  size [ ^size ]
+  writeOn: aSink [ block value: aSink ]
+]
+
 Object subclass: ImageFile [
-  | header sections |
+  | header sections source |
   ImageFile class >> magic [ ^'STPRESV1' ]
   ImageFile class >> formatVersion [ ^1 ]
   "extension des images préservées (les images caches de la VM sont des .img)"
@@ -173,34 +281,55 @@ Object subclass: ImageFile [
     h at: ImageHeader contractTextKey put: c text.
     ^h
   ]
+  "--- fichiers : seulement par le service des fichiers du processus (Fs)"
+  ImageFile class >> files [ ^Fs ]
   setHeader: aHeader sections: aCollection [ header := aHeader. sections := aCollection ]
+  setSource: anImageSource [ source := anImageSource ]
   header [ ^header ]
-  "sections : Associations nom → octets, dans l'ordre du fichier"
+  "octets de l'image lue (ImageSource), nil pour une image construite en mémoire"
+  source [ ^source ]
+  "sections : Associations nom → contenu (chaîne, ImageSectionWriter à l'écriture, ou position et
+   taille #(pos n) dans la source d'une image lue), dans l'ordre du fichier"
   sections [ ^sections ]
   sectionNames [ ^sections collect: [:a | a key] ]
-  section: aName [ ^(sections detect: [:a | a key = aName] ifNone: [^nil]) value ]
-  section: aName put: aString [
+  includesSection: aName [ ^(sections detect: [:a | a key = aName] ifNone: [nil]) notNil ]
+  "contenu entier d'une section (nil si absente)"
+  section: aName [
+    | v |
+    v := (sections detect: [:a | a key = aName] ifNone: [^nil]) value.
+    v isString ifTrue: [^v].
+    source isNil ifTrue: [^ImageFormatError new signal: 'image: section ' , aName , ' is not in memory'].
+    ^source bytesAt: (v at: 1) size: (v at: 2)
+  ]
+  "#(position taille) d'une section dans la source d'une image lue"
+  extentOf: aName [ ^(sections detect: [:a | a key = aName] ifNone: [^nil]) value ]
+  section: aName put: aStringOrWriter [
     | a |
     a := sections detect: [:x | x key = aName] ifNone: [nil].
-    a isNil ifTrue: [sections add: (Association key: aName value: aString)] ifFalse: [a value: aString].
-    ^aString
+    a isNil ifTrue: [sections add: (Association key: aName value: aStringOrWriter)] ifFalse: [a value: aStringOrWriter].
+    ^aStringOrWriter
   ]
-  "--- octets du fichier"
-  contents [
-    | s body |
+  "--- écriture"
+  writeOn: aSink [
+    | s |
     s := WriteStream on: (String new: 4096).
     s nextPutAll: ImageFile magic.
     header putOn: s.
     ImageBytes u32: sections size on: s.
+    aSink nextPutAll: s contents.
     sections do: [:a |
+      s := WriteStream on: (String new: 64).
       ImageBytes u16: a key size on: s. s nextPutAll: a key.
-      ImageBytes u64: a value size on: s. s nextPutAll: a value].
-    body := s contents.
-    ^body , (ImageFile digest: body)
+      ImageBytes u64: a value size on: s.
+      aSink nextPutAll: s contents.
+      a value isString ifTrue: [aSink nextPutAll: a value] ifFalse: [a value writeOn: aSink]].
+    ^aSink close
   ]
+  "octets du fichier (image en mémoire)"
+  contents [ ^self writeOn: ImageSink toString ]
   "octets sans la somme (les 32 derniers octets de contents)"
   contentsWithoutDigest [ | c | c := self contents. ^c copyFrom: 1 to: c size - 32 ]
-  "somme SHA-256 (32 octets)"
+  "SHA-256 (32 octets)"
   ImageFile class >> digest: aString [
     | hex r |
     hex := Sha256 hexDigestOf: aString.
@@ -208,44 +337,75 @@ Object subclass: ImageFile [
     1 to: 32 do: [:i | r at: i put: (Character value: (Integer readFrom: (hex copyFrom: i * 2 - 1 to: i * 2) radix: 16))].
     ^r
   ]
+  "somme d'une image : SHA-256 des sommes de ses blocs de 1 Mio (lus un à un)"
+  ImageFile class >> digestOf: anImageSource size: n [
+    | d p |
+    d := WriteStream on: (String new: 64).
+    p := 0.
+    [p < n] whileTrue: [
+      d nextPutAll: (self digest: (anImageSource bytesAt: p size: (ImageSink blockSize min: n - p))).
+      p := p + ImageSink blockSize].
+    ^self digest: d contents
+  ]
+  "--- lecture"
   ImageFile class >> fromBytes: aString [ ^self fromBytes: aString checked: true ]
-  "checked false : somme non vérifiée (fuzz : une image forgée peut avoir une somme juste)"
+  "checked false : somme non vérifiée (fuzz : une image forgée peut avoir une somme juste) ; les
+   sections sont lues"
   ImageFile class >> fromBytes: aString checked: aBoolean [
-    | r h n secs name body |
-    (aString size < (8 + 32) or: [(aString copyFrom: 1 to: 8) ~= self magic])
+    | f |
+    f := self fromSource: (ImageStringSource on: aString) checked: aBoolean.
+    f sections do: [:a | a value: (f section: a key)].
+    ^f
+  ]
+  "image lue depuis une source (sections laissées dans la source : #(position taille))"
+  ImageFile class >> fromSource: aSource checked: aBoolean [
+    | r h n secs name size pos body |
+    (aSource size < (8 + 32) or: [(aSource bytesAt: 0 size: 8) ~= self magic])
       ifTrue: [^ImageFormatError new signal: 'image: not a preserved image'].
-    aBoolean ifTrue: [
-      body := aString copyFrom: 1 to: aString size - 32.
-      (self digest: body) = (aString copyFrom: aString size - 31 to: aString size)
-        ifFalse: [^ImageFormatError new signal: 'image: bad checksum (truncated or corrupt image)']].
-    r := ImageBytes new setBytes: aString from: 9 to: aString size - 32.
-    h := r header.
-    n := r u32.
-    n > (r remaining // 10) ifTrue: [^r truncated].
+    body := aSource size - 32.
+    (aBoolean and: [(self digestOf: aSource size: body) ~= (aSource bytesAt: body size: 32)])
+      ifTrue: [^ImageFormatError new signal: 'image: bad checksum (truncated or corrupt image)'].
+    h := self headerIn: aSource limit: body.
+    pos := h key.
+    r := aSource readerAt: pos size: (4 min: body - pos).
+    n := r u32. pos := pos + 4.
+    n > (body - pos // 10) ifTrue: [^r truncated].
     secs := OrderedCollection new.
     n timesRepeat: [
-      name := r next: r u16.
-      secs add: (Association key: name value: (r next: r u64))].
-    r atEnd ifFalse: [^ImageFormatError new signal: 'image: trailing bytes'].
-    ^self basicNew setHeader: h sections: secs
+      r := aSource readerAt: pos size: (2 min: body - pos).
+      size := r u16. pos := pos + 2.
+      name := (aSource readerAt: pos size: (size min: body - pos)) next: size. pos := pos + size.
+      r := aSource readerAt: pos size: (8 min: body - pos).
+      size := r u64. pos := pos + 8.
+      size > (body - pos) ifTrue: [^r truncated].
+      secs add: (Association key: name value: {pos. size}).
+      pos := pos + size].
+    pos = body ifFalse: [^ImageFormatError new signal: 'image: trailing bytes'].
+    ^(self basicNew setHeader: h value sections: secs) setSource: aSource; yourself
   ]
-  "--- fichiers : seulement par le service des fichiers du processus (Fs)"
-  ImageFile class >> files [ ^Fs ]
-  ImageFile class >> read: aPath [ ^self fromBytes: (self files read: aPath) ]
-  "en-tête seul, sans lire le reste du fichier (seulement les octets de l'en-tête, par morceaux)"
+  "en-tête au début de la source (limite : fin du corps) : position qui le suit → en-tête ; lu par
+   morceaux (4 Kio, puis × 4)"
+  ImageFile class >> headerIn: aSource limit: limit [
+    | want r h b |
+    want := 4096 min: limit.
+    [b := aSource bytesAt: 0 size: want.
+     r := ImageBytes new setBytes: b from: 9 to: b size.
+     [h := r header. ^Association key: r position - 1 value: h]
+       on: ImageFormatError do: [:e | want >= limit ifTrue: [e pass]. e return: nil].
+     want := want * 4 min: limit] repeat
+  ]
+  "image sur disque, somme vérifiée bloc par bloc ; les sections restent dans le fichier"
+  ImageFile class >> read: aPath [ ^self fromSource: (ImageFileSource on: aPath) checked: true ]
+  "en-tête seul, sans lire le reste du fichier ni vérifier la somme"
   ImageFile class >> headerOf: aPath [
-    | size want bytes |
-    size := self files size: aPath.
-    want := 4096 min: size.
-    [bytes := self files read: aPath at: 0 size: want.
-     (bytes size < 8 or: [(bytes copyFrom: 1 to: 8) ~= self magic])
-       ifTrue: [^ImageFormatError new signal: 'image: not a preserved image'].
-     [^(ImageBytes new setBytes: bytes from: 9 to: bytes size) header]
-       on: ImageFormatError do: [:e | want >= size ifTrue: [e pass]. e return: nil].
-     want := want * 4 min: size] repeat
+    | src |
+    src := ImageFileSource on: aPath.
+    (src size < 8 or: [(src bytesAt: 0 size: 8) ~= self magic])
+      ifTrue: [^ImageFormatError new signal: 'image: not a preserved image'].
+    ^(self headerIn: src limit: src size) value
   ]
   "écrit l'image ; une image préservée déjà à cette place n'est jamais remplacée (ImageFormatError) ;
-   écriture dans un fichier temporaire puis renommage : jamais d'image à moitié écrite"
+   écriture dans un fichier temporaire, par blocs, puis renommage : jamais d'image à moitié écrite"
   writeTo: aPath [
     (ImageFile files exists: aPath) ifTrue: [^ImageFormatError new signal: 'image: ' , aPath , ' exists (a preserved image is never replaced)'].
     ^self writeTo: aPath replacing: false
@@ -255,11 +415,12 @@ Object subclass: ImageFile [
     | tmp |
     (aBoolean not and: [ImageFile files exists: aPath]) ifTrue: [^ImageFormatError new signal: 'image: ' , aPath , ' exists'].
     tmp := aPath , '.tmp'.
-    ImageFile files write: tmp with: self contents; rename: tmp to: aPath.
+    self writeOn: (ImageSink toFile: tmp).
+    ImageFile files rename: tmp to: aPath.
     ^aPath
   ]
   printOn: aStream [ aStream nextPutAll: 'ImageFile'; print: self sectionNames asArray ]
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association Character Error Fs Integer LispEnvironment Object OrderedCollection Platform Sha256 String WriteStream"
+"requires: Array Association Character Dictionary Error Fs Integer LispEnvironment Object OrderedCollection Platform Sha256 String WriteStream"
