@@ -82,7 +82,10 @@
 ; résultat d'un groupe de primitives pour un numéro qui n'est pas le sien (voir run-prim-dispatch!)
 (define prim-unknown -7777)
 
-(define (run-prim! n argc)
+; primitives 1 à 24 (arithmétique, ==, class, size, at:, at:put:) : ni allocation ni point sûr,
+; ni changement de contexte (chemin rapide de SEND_SPECIAL dans la boucle : 30-interp,
+; special-inline!) ; 0 en échec ou pour un autre numéro
+(define (run-prim-fast! n argc)
   (let ((rcv (arg! argc 0)))
     (cond
       ((< n 20)
@@ -113,6 +116,12 @@
                ((= (oop-fmt rcv) fmt-words)
                 (if (int? v) (begin (oop-at-put! rcv s (int-val v)) (prim-return! argc v)) 0))
                (else (oop-at-put! rcv s v) (prim-return! argc v)))))
+      (else 0))))
+
+(define (run-prim! n argc)
+  (let ((rcv (arg! argc 0)))
+    (cond
+      ((<= n 24) (run-prim-fast! n argc))
       ((and (>= n 27) (<= n 29))
        ; supprime le sélecteur de la pile et envoie
        (let ((sel (arg! argc 1)) (j 2))

@@ -133,3 +133,16 @@ Suite (même PR) : allocation du contexte en ligne dans les deux activations (ma
 Pas fait : le bit « recyclable » dans la méta (#106 : un test au lieu de cinq ; demande de l'effacer à la promotion), le retour vers la même méthode sans `ctx-cache!` (récursion seulement, et l'état du JIT des méthodes peut changer pendant l'appel), le parcours des contextes seulement jusqu'à `sp` (#110 : touche le GC, les instantanés, l'image).
 
 Tests : oracle `tests/jit.rs` (copies et remplissages courts, longs et invalides), `lint`, `lc`, `executor`, `vmchildren`, job `jit` de la CI en local, `runtime_programs` et `smalltalk_programs`, aussi sous `ST_GC_VERIFY=1 ST_GC_YOUNG=65536` et `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`.
+
+## Boucle principale : plus de bytecodes sans run-slow (épique #105, #111 en partie, 2026-12-14)
+Mesure de départ (`--opstats`, interpréteur seul) : sur `windowmove`, `PUSH_OUTER` fait 4,6 % des bytecodes et `SEND_SPECIAL` 3,5 % (8,3 % sur `collection`, 7,1 % sur `compile`) ; tous deux passaient par `run-slow` (registres rendus aux globales, appel par `op-table`, fenêtre d'interruption, registres relus : ≈ 40 instructions de la VM) bien qu'ils n'allouent ni ne changent de contexte. `*` de `SEND_ARITH` aussi.
+
+Fait (`st/30-interp.lisp`, `st/40-prims.lisp`) :
+- `PUSH_OUTER` dans la boucle (remontée des `outer`, lecture du temporaire).
+- `SEND_SPECIAL` : `special-inline!`, appelée depuis la boucle, sonde `sp-cache` ; verdict trouvé et primitive réussie : seuls `ip-pc`/`ip-sp` sont posés, la boucle continue ; verdict 0 (pas de primitive : `Dictionary>>at:`…) : envoi normal sans resonder ; absent ou primitive en échec (pile intacte) : le gestionnaire, qui refait tout. Les primitives 1 à 24 sont à part (`run-prim-fast!`, appelée par `run-prim!`) : sans point sûr (vérifié par le lint), ce qui permet de garder les registres de la boucle à travers l'appel. Hors de la boucle plutôt qu'en ligne : la boucle compilée reste plus petite, même gain en régime établi.
+- `SEND_ARITH` `*` de deux SmallIntegers dans la boucle (`int-mul`).
+- `send!` sonde le cache global elle-même (sans appel à `lookup` en cas de succès : −0,3 à −0,7 %). Un cache en ligne par site n'aurait pas d'endroit où ranger ses cellules sans un champ nouveau de `CompiledMethod` (une cellule trouvée par hachage coûte la sonde du cache global) ; borne haute du gain : `lookup` fait 2,7 % (`windowmove`) à 6,4 % des instructions. Laissé (#109).
+
+Instructions de la VM (`bench/check.sh`, configuration par défaut) contre #127 : −0,1 à −11,8 % : `pixels` −11,8 %, `identity` −10,2 %, `raster` −9,9 %, `fonts` −8,5 %, `collection` −8,2 %, `decorations` −7,8 %, `blocks` −6,4 %, `composite` −5,2 %, `windowmove` −4,7 % ; `loop` +0,5 % (2 instructions par unité : coût fixe, compilation de l'`Eval` à cache froid). Cycles (interpréteur seul) : `windowmove` −6,7 % ; `grammar` +6 % et `composite` +3,6 % sur ces bancs courts, où les deux fils de compilation du JIT de la VM travaillent 24 % de plus (boucle et fonctions nouvelles à compiler) et où le fil principal interprète plus longtemps en attendant ; `grammar` dix fois plus long : −1,0 % de cycles, −2,6 % d'instructions x86. Coût de mise en route, gain en régime établi.
+
+Tests : `lint`, `lc`, suite Smalltalk entière (configuration par défaut) ; variantes laissées à la CI.
