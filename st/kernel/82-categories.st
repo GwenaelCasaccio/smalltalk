@@ -66,7 +66,7 @@ Object subclass: SystemOrganizer [
       #('82-datareg' 'Données-Registre') #('82-inventory' 'Noyau-Réflexion') #('82-units' 'Noyau-Réflexion') #('82-domainlocal' 'Noyau-Réflexion') #('82-reflect' 'Noyau-Réflexion') #('83-changes' 'Code-Changements') #('83-composite' 'Code-Composition')
       #('83-delay' 'Noyau-Processus') #('83-grammar' 'Langages-Grammaires') #('84-regex' 'Texte-Regex') #('84-types' 'Types') #('84-st' 'Compilateur')
       #('85-files' 'Système-Fichiers') #('85-optimizer' 'Compilateur-Optimiseur') #('86-files2' 'Système-Fichiers') #('86-trash' 'Système-Fichiers') #('86-date' 'Noyau-Dates')
-      #('87-alias' 'Shell') #('87-profile' 'Outils-Profileur') #('88-clipboard' 'Bureau-Presse-papiers') #('88-platform' 'Système-Plateforme')
+      #('87-alias' 'Shell') #('87-profile' 'Outils-Profileur') #('88-clipboard' 'Bureau-Presse-papiers') #('88-platform' 'Système-Plateforme') #('88-image' 'Système-Images')
       #('88-i18n' 'Bureau-Traductions') #('88-jobs' 'Système-Programmes') #('88-open' 'Système-Programmes') #('88-net' 'Réseau')
       #('88-vmworld' 'Conteneurs') #('88-vat' 'Vats') #('88-wire' 'Données-Wire') #('89-db' 'Base objet')
       #('89-classhistory' 'Code-Changements') #('89-classmigrate' 'Code-Changements') #('89-evalhistory' 'Outils-Workspace')

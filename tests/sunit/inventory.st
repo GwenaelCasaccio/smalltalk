@@ -23,9 +23,12 @@ TestCase subclass: InventoryTest [
    313 -> 314 : StructureMirror >> deoptimize:above:frames: (désoptimisation, étape 4) ; #serviceMethods
    768 -> 769 : Optimizer class >> mirror, qui nomme le miroir racine pour l'optimiseur et la
    désoptimisation ; 314 -> 315 : StructureMirror >> optimizerControl: (file des méthodes chaudes, étape 5) ;
-   #stateClassVariables 21 -> 22 : Optimizer State, le processus unique de l'optimiseur et ses comptes"
+   #stateClassVariables 21 -> 22 : Optimizer State, le processus unique de l'optimiseur et ses comptes ;
+   #serviceMethods 769 -> 771 (2026-12-14) : ImageFile class >> files (le seul accès aux fichiers des
+   images préservées) et ImageFile class >> currentHeader (Platform : plateforme notée dans l'en-tête)
+   (migration des images, étape 1 ; journal migration-image.md)"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 769) #(#stateMethods 18)
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 771) #(#stateMethods 18)
        #(#writtenClassVariables 200) #(#stateClassVariables 22) #(#undeclaredClassVariables 174) #(#primitiveMethods 315))
   ]
   testCeilings [

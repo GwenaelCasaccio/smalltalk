@@ -367,3 +367,46 @@ fn run_stl(t: &Path, mut vm: vm::vm::Vm, compiled: &vm::lang::Compiled) -> Resul
     }
     Ok(())
 }
+
+/// Contrat runtime ↔ image (migration des images, épique #70 ; st/88-image.lisp,
+/// st/kernel/88-image.st) : la description que donne le runtime doit être celle de sa version,
+/// gardée dans le dépôt (`st/contract/N.txt`). Un changement de la disposition des objets, des
+/// champs lus à place fixe, des racines, des opcodes ou des primitives sans nouvelle version du
+/// contrat échoue ici ; le texte obtenu est écrit à côté (`N.txt.new`) pour la version suivante.
+#[test]
+fn image_contract_matches_its_version() {
+    let img = common::st_image(1 << 25, || Some(Box::new(stl_fs())));
+    let mut vm = img.vm(&[Step::Load("Eval [ Transcript show: ImageContract current text ]".into())]);
+    vm.set_fs(Box::new(stl_fs()));
+    vm.set_virtual_clock();
+    vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
+    let text = String::from_utf8_lossy(&vm.text()).into_owned();
+    let version: u32 = text
+        .lines()
+        .next()
+        .and_then(|l| l.strip_prefix("contract "))
+        .and_then(|v| v.parse().ok())
+        .unwrap_or_else(|| panic!("pas une description du contrat : {text:?}"));
+    let file = root().join(format!("st/contract/{version}.txt"));
+    let expected = fs::read_to_string(&file).unwrap_or_default();
+    if text != expected {
+        let new = file.with_extension("txt.new");
+        fs::write(&new, &text).unwrap();
+        panic!(
+            "le contrat du runtime ne correspond plus à {} : incrémenter image-contract-version (st/88-image.lisp) \
+             et ajouter la description suivante (texte obtenu : {})",
+            file.display(),
+            new.display()
+        );
+    }
+    // les racines décrites sont celles du GC, dans l'ordre de roots-map! (st/15-gc.lisp)
+    let gc = fs::read_to_string(root().join("st/15-gc.lisp")).unwrap();
+    let body = gc.split("(define (roots-map! f)").nth(1).unwrap().split("\n\n").next().unwrap();
+    let roots: Vec<&str> = body.split("(call f ").skip(1).map(|r| r.split(')').next().unwrap()).collect();
+    let described: Vec<&str> = text
+        .lines()
+        .filter_map(|l| l.strip_prefix("root "))
+        .map(|l| l.split(' ').nth(1).unwrap())
+        .collect();
+    assert_eq!(roots, described, "racines de roots-map! et image-root-names (st/88-image.lisp)");
+}
