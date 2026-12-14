@@ -89,9 +89,12 @@ const _: () = {
 const MAX_RET: u64 = 8;
 /// `Alloc` compilé jusqu'à cette taille (cellules).
 const MAX_ALLOC: u64 = 1 << 20;
-/// `JumpTable` compilée jusqu'à cette taille (`case` du Lisp : clés de [0, 4096)) ; au-delà, par
-/// `jit_step`.
-const MAX_TABLE: u64 = 4096;
+/// `JumpTable` compilée jusqu'à cette taille ; au-delà, par `jit_step` (sortie vers la boucle du
+/// JIT à chaque passage), et ses cibles ne deviennent pas des blocs : une table compilée est faite de
+/// `n + 1` blocs emboîtés, et la boucle d'aiguillage emboîte un bloc par bloc de la région ; V8
+/// (Node 24) manquait de mémoire pour compiler une table de 4096 entrées (`tests/lang/case.lisp`).
+/// La boucle de l'interpréteur Smalltalk (`run-fast!`) en a 34.
+const MAX_TABLE: u64 = 256;
 /// Points de retour comparés en ligne au plus après un `Ret` (au-delà : retour à la boucle).
 const MAX_RETURN_POINTS: usize = 32;
 
@@ -362,7 +365,9 @@ impl Region {
                     break;
                 }
                 // table de sauts compilée : chaque cible (défaut compris) commence un bloc
-                if let Instr::JumpTable(k) = ins {
+                if let Instr::JumpTable(k) = ins
+                    && k <= MAX_TABLE
+                {
                     for j in 0..=k {
                         work.push(i + 1 + j);
                     }
@@ -420,6 +425,7 @@ impl Region {
                 }
                 // table dont une cible sort du code : l'interpréteur (BadJump si elle est prise)
                 if let Instr::JumpTable(k) = ins
+                    && k <= MAX_TABLE
                     && i + 1 + k >= n
                 {
                     to_interp = true;

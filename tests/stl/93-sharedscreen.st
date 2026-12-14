@@ -42,7 +42,8 @@ Eval [
   (waitFor value: [a1 appState = #quit]) printNl.
   '!' do: [:c | d3 handleKey: c value].
   (has value: a2 value: 'bonjour le monde!') printNl.
-  ((text value: a2) = (text value: a3)) printNl.
+  "a3 reçoit la même entrée à son rythme : attendre qu'il l'ait, pas le comparer tout de suite"
+  (waitFor value: [(text value: a2) = (text value: a3)]) printNl.
   {a2 session divergences. a3 session divergences. a2 session lastError. a3 session lastError} printNl.
   a2 forceQuit. a3 forceQuit.
   r close.

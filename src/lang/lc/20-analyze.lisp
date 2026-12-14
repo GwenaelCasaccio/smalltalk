@@ -836,7 +836,8 @@
       (begin (lc-err-at! (lc-arity-msg "`" name n (- (vec-len items) 1)) span) 0)))
 
 ; arguments typés : n arguments = mot ; n + 1 = type puis arguments. Rend le type et pose
-; lc-targs = rang du premier argument dans items ; -1 si erreur
+; lc-targs = rang du premier argument dans items ; -1 si erreur. À recopier tout de suite dans une
+; locale : l'analyse d'un argument peut le changer (`(store (+ s (load u8 p)) v)`)
 (define lc-targs 0)
 (define (lc-typed items n name span)
   (let ((nargs (- (vec-len items) 1)) (t 0) (ty 0) (s 0))
@@ -874,7 +875,7 @@
 (define (lc-arg items i) (vec-get items i))
 
 (define (lc-form items span)
-  (let ((head 0) (name 0) (n 0) (ty 0) (op 0) (xs 0) (r 0) (p 0) (a 0) (c 0) (t 0) (e 0) (info 0) (f 0) (j 0))
+  (let ((head 0) (name 0) (n 0) (ty 0) (op 0) (xs 0) (r 0) (p 0) (a 0) (c 0) (t 0) (e 0) (info 0) (f 0) (j 0) (ta 0))
     (if lc-err (return 0))
     (if (= (vec-len items) 0) (return (lc-err-at! "empty list" span)))
     (set! head (vec-get items 0))
@@ -917,24 +918,28 @@
             (else (lc-err-at! "`return` expects 0 or 1 argument" span))))
      ((= (strcmp name "load") 0)
       (set! ty (lc-typed items 1 name span))
-      (if (< ty 0) 0 (lc-node lc-x-load ty (lc-expr (lc-arg items lc-targs)) 0 0 0)))
+      (set! ta lc-targs)
+      (if (< ty 0) 0 (lc-node lc-x-load ty (lc-expr (lc-arg items ta)) 0 0 0)))
      ((= (strcmp name "store") 0)
       (set! ty (lc-typed items 2 name span))
+      (set! ta lc-targs)
       (if (< ty 0)
           0
           (begin
-            (set! a (lc-expr (lc-arg items lc-targs)))
-            (lc-node lc-x-store ty a (lc-expr (lc-arg items (+ lc-targs 1))) 0 0))))
+            (set! a (lc-expr (lc-arg items ta)))
+            (lc-node lc-x-store ty a (lc-expr (lc-arg items (+ ta 1))) 0 0))))
      ((= (strcmp name "aref") 0)
       (set! ty (lc-typed items 2 name span))
-      (if (< ty 0) 0 (lc-node lc-x-load ty (lc-element-addr (lc-arg items lc-targs) (lc-arg items (+ lc-targs 1)) ty) 0 0 0)))
+      (set! ta lc-targs)
+      (if (< ty 0) 0 (lc-node lc-x-load ty (lc-element-addr (lc-arg items ta) (lc-arg items (+ ta 1)) ty) 0 0 0)))
      ((= (strcmp name "aset!") 0)
       (set! ty (lc-typed items 3 name span))
+      (set! ta lc-targs)
       (if (< ty 0)
           0
           (begin
-            (set! a (lc-element-addr (lc-arg items lc-targs) (lc-arg items (+ lc-targs 1)) ty))
-            (lc-node lc-x-store ty a (lc-expr (lc-arg items (+ lc-targs 2))) 0 0))))
+            (set! a (lc-element-addr (lc-arg items ta) (lc-arg items (+ ta 1)) ty))
+            (lc-node lc-x-store ty a (lc-expr (lc-arg items (+ ta 2))) 0 0))))
      ((= (strcmp name "assert") 0)
       (if (lc-expect items 1 name span)
           (lc-node lc-x-if (lc-expr (lc-arg items 1)) (lc-int 0) (lc-n1 lc-x-trap (lc-sx-line span)) 0 0)

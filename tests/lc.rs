@@ -246,6 +246,8 @@ fn programs() -> Vec<(String, Vec<(String, String)>)> {
         // imbriqués, modèle qui se développe en macro, introduit un local, position de l'appel
         "(define (f x) (my-when (> x 1) (print x) (* x 2)) (my-when x))\n(define-syntax (my-when c body ...) (if c (begin body ...) 0))\n(define-syntax (rep-times (i n) body ...) (let ((i 0)) (while (< i n) body ... (set! i (+ i 1)))))\n(define-syntax (twice (a) b) (begin (my-when a b) (my-when a b)))\n(define-syntax (swap! a b) (let ((tmp a)) (set! a b) (set! b tmp)))\n(define (g) (let ((s 0) (p 1) (q 2)) (rep-times (k 4) (set! s (+ s k))) (twice (s) (print \"x\")) (swap! p q) (+ s p)))\n(rep-times (j 2) (print j))",
         "(define (inner x) (* x 3)) (define (mid x) (inner (+ x 1))) (define (outer x) (mid (mid x))) (define k 4) (define (uses-k) (+ k (mid k))) (define (wr) (set! k 5))",
+        // argument d'adresse qui contient une lecture typée : (store (+ s (load u8 p)) v) ; aref, aset!
+        "(define (f p s) (store (+ s (* 8 (load u8 (+ p 1)))) 1) (store u16 (+ s (load u8 p)) (load u16 s)) (aset! u8 (+ s (load u8 p)) (load u8 p) 7) (aref u32 (+ s (load u8 p)) (load u8 (+ p 1))))",
         // case : valeur et effet, sans défaut, clés caractères, clauses qui inlinent (locaux), clé 4095
         "(define (sq x) (let ((t (* x x))) t)) (define (f c) (case c ((0) (sq c)) ((1 #\\a) (sq (+ c 1)) 2) ((7) (let ((u 3)) (+ u c))) (else (sq 9)))) (define (g c) (case (+ c 1) ((2) 1)) (case c ((0) (print 1)) ((4095) (print 2))) 0) (define (h c) (case c ((3) 1) (else (case c ((4) 2) (else 3)))))",
     ];
