@@ -345,3 +345,225 @@ de base ; désoptimisation en Smalltalk. Étapes : issues #59 et #50 à #58.
   `sendProfile`). Un conteneur repart sans optimiseur ni profils (`vmw-child-reset!`) : les versions
   liées par l'hôte continuent de servir, mais la mémoire d'un conteneur ne dépend plus du rythme du
   JIT. Trouvé par bisection : les trois échecs viennent de cd947c5.
+
+## Optimiseur rentable (épique #69 : actif par défaut, puis moins de primitives)
+
+Suite de l'épique #60. Étapes : issues #62 à #68.
+
+- Étape 0 (#62), **mesure** (2026-12-13). Instructions de la VM, binaire `st`, image sans les caches
+  de l'écran natif (`ST_NO_WARMUP=1`), compteur `(instr-count)` hors profileur (le profileur en mode
+  comptage triple le coût de l'optimiseur et remplit la file avec ses propres méthodes).
+
+  *Bancs selon le seuil de l'optimiseur* (`BENCH_ST_OPT=n ./bench/run.sh`, JIT des méthodes au seuil
+  par défaut ; écart par unité au seuil 0, identique à la référence) :
+
+  | banc | seuil 1 | 100 | 1000 |
+  |---|---|---|---|
+  | compile | +23,0 % | +19,2 % | +16,1 % |
+  | windowmove | +27,9 % | +13,2 % | +2,7 % |
+  | ocollection | +13,8 % | +3,3 % | +3,4 % |
+  | dbtree | +3,2 % | +2,8 % | +2,1 % |
+  | numbers | +31,2 % | +25,1 % | 0 |
+  | cells | +17,8 % | +15,4 % | +0,4 % |
+  | pixels | +92,6 % | +0,6 % | +0,2 % |
+  | composite | +0,6 % | −6,8 % | −6,5 % |
+  | edge | +23,1 % | −0,2 % | −2,2 % |
+
+  Les autres bancs restent sous +1 % au seuil 1000 (jusqu'à +50 % au seuil 1). Le seuil 10000 n'a pas
+  été mesuré (balayage de tous les bancs trop long : ≈ 10 minutes par seuil ; les balayages suivants
+  se feront sur un sous-ensemble).
+
+  *Coût de l'optimiseur* (méthodes de la file après un banc, phase par phase) : au seuil 1000 la file
+  est courte (windowmove 23 méthodes, decorations et cells 7, ocollection 4, compile 3) et presque
+  toutes sont **refusées faute de site inlinable** (`chooseSites` vide) après une analyse de 0,3 à
+  0,7 million d'instructions ; windowmove : 21 sur 23, une seule optimisée (`Rect>>intersect:`). Une
+  méthode optimisée coûte, au JIT des méthodes de seuil 1, de 1,6 à 36 millions d'instructions
+  (`Form>>bounds`, 15 octets : 2,3 M ; `Rect>>intersect:`, 166 octets : 15 M ;
+  `Rasterizer class>>row:base:w:xa:xb:d:`, 399 octets : 36 M), soit ≈ 25 000 instructions par octet de
+  bytecode pour le choix des sites et ≈ 60 000 pour l'émission ; le lien (vérification comprise) est
+  négligeable. Au seuil par défaut du JIT des méthodes, le double : le code de l'optimiseur, rarement
+  chaud, est surtout interprété (13 à 27 M). Profil échantillonné de `Rect>>intersect:` : émission
+  68 % (portées 43 %, analyse des entiers `intSlotsOf:` 23 % dont `removeOuterStoresOf:` 12 %), choix
+  des sites 30 % (`blockArgumentsAt:count:` 14 % : parcourt toutes les instructions pour chaque site) ;
+  `StBytecodeReader on:` refait pour la même méthode par plusieurs analyses : ≈ 25 % en tout ; les
+  dictionnaires indexés par pc (`Dictionary>>at:put:` d'un entier ≈ 9 000 instructions, `at:` ≈ 3 400)
+  et `OrderedCollection>>add:` (≈ 1 100, surtout l'envoi) pèsent dans tout.
+
+  *Code traduit* (instructions par tour de boucle, JIT des méthodes au seuil 1 ; histogramme des
+  opcodes de la VM, essai non gardé) : boucle `to:do:` vide 150 ; une affectation de temporaire ou de
+  variable d'instance +8 ; `s := s + i` +49 ; `at:` +157 ; envoi vers un retour rapide +249 ; envoi
+  vers une méthode courte (activation et retour) +845 ; `value:` d'un bloc +1 000. Dans la boucle vide,
+  ≈ la moitié est la machine à états : chaque saut arrière repasse par le début de la fonction, relit
+  `c`/`l`/`s`, compare `ip-pc` à chaque bloc qui précède (8 comparaisons et sauts, ≈ 40 instructions),
+  ouvre la fenêtre d'interruption et teste `prof-on` deux fois ; le reste est le travail (comparaison,
+  incrément, écritures du contexte). Les accès au contexte (temporaires, pile) ne coûtent que ≈ 8
+  instructions chacun.
+
+  *Décision* : ordre revu.
+  1. **Étape 1 (#63) d'abord** : la cause principale. Refuser tôt et pour pas cher (pas de site à
+     1-2 classes dans le profil : refus avant tout lecteur de bytecodes), un lecteur par méthode gardé,
+     `blockArgumentsAt:count:` linéaire, tableaux indexés par pc au lieu de dictionnaires, puis le
+     choix des méthodes (gain estimé) et un seuil par défaut.
+  2. **Étape 2 (#64) réorientée** : garder les temporaires dans des locaux ne rapporterait que
+     quelques instructions par accès ; ce qui coûte dans le code traduit, c'est le retour au début de
+     la machine à états à chaque saut arrière (≈ 70 des 150 instructions d'un tour de boucle) et le
+     coût d'un envoi avec activation (≈ 850). L'étape devient : sauts arrière directs vers leur bloc,
+     écritures d'`ip-pc`/`ip-sp` seulement aux points où le runtime les lit, puis le chemin
+     d'activation des méthodes traduites.
+  3. Étape 5 (#67, inlining plus large) avant l'étape 4 (#66) : les envois restants dominent.
+  4. Étape 3 (#65) pour les primitives, inchangée.
+
+- Étape 1 (#63), **coût de l'optimiseur, actif par défaut** (2026-12-13).
+  *Coût* (banc de mise au point : les 35 méthodes d'une file de windowmove, versions construites sans
+  lien au JIT des méthodes de seuil 1, sorties comparées par empreinte : identiques à chaque étape) :
+  120 → 80 millions d'instructions (−33 %) : un lecteur de bytecodes par méthode et par optimisation
+  (`readerFor:`, gardé pour les essais repris après `OptimizerBail`, les appelées, les blocs et les
+  analyses), cases entières mémorisées par méthode (`intSlotsFor:`), cibles de sauts et rang par pc
+  dans le lecteur (`isTarget:`, `indexAt:` : `blockArgumentsAt:count:` devient linéaire), effet sur la
+  pile et valeurs lues calculés une fois par instruction (cases 5 et 6 des instructions du lecteur ;
+  `consumes:y:` passe à `StBytecodes`), sites et blocs passés en tableaux indexés par pc, jonctions
+  d'une portée en tableau, table des origines du profileur sans trois `add:` par instruction. **Refus
+  pour pas cher** : sans site à une ou deux classes dans le profil, refus avant tout lecteur (0,7 →
+  0,2 million d'instructions au seuil par défaut du JIT, 0,01 au seuil 1) ; c'est le cas de la plupart
+  des méthodes de la file.
+  *Version traduite tout de suite* : une version liée était une méthode neuve, interprétée jusqu'au
+  seuil du JIT (10 000 entrées) alors que l'originale, chaude, était traduite : ocollection perdait
+  3,8 % au lien (`OrderedCollection>>removeFirst` optimisée : 2 678 instructions par appel contre 3 276,
+  mais interprétée). `opt-link!` met le compte du JIT de la version à 1 : traduite à sa première
+  entrée. ocollection : +4,7 % → +1,4 % au seuil 10000, +1,2 % → −1,3 % au seuil 1000.
+  *Essai non gardé* : traduire d'avance le code de l'optimiseur (compte du JIT à 1 pour ses méthodes,
+  par la primitive de contrôle) : ocollection −1,4 point mais dbtree +4 et compile +1, les traductions
+  coûtent plus que quelques passages interprétés sur des bancs courts.
+  *Seuil par défaut* : 10000 (bancs sauf gc et gcpause, écart par unité à l'optimiseur coupé) : tous
+  sous +1,4 % (ocollection), composite −9,2 %, edge −2,3 % ; au seuil 1000, compile +5,2 % (+16 %
+  avant l'étape) et windowmove +3,5 %. **Actif par défaut dans le binaire `st`** (`--st-opt 10000`) ;
+  coupé dans les harnais (rythme des tests inchangé ; la variante de la CI reste au seuil 1) et dans la
+  page (pas de JIT des méthodes) ; référence des bancs refaite avec l'optimiseur (`BENCH_ST_OPT=0` le
+  coupe). Ce qui reste cher : une optimisation coûte encore ≈ 130 000 instructions par octet de bytecode
+  au seuil par défaut du JIT (`removeFirst`, 77 octets : 8,5 M ; lecture des bytecodes ≈ 25 %, émission
+  ≈ 50 %) : le coût par opération du Smalltalk, plus des pertes algorithmiques. Le choix par gain estimé
+  n'a pas été fait : le seuil suffit sur les bancs, à revoir avec l'inlining plus large (étape 5).
+  Tests : `optimizer.st`, cliquets `testOptimizationCostRatchet` (version de `loop:n:` ≤ 15 M ; 11,2 M
+  mesurés, 17 avant) et `testRefusalWithoutSiteIsCheap` (≤ 0,4 M) ; suites de l'optimiseur, de la
+  désoptimisation et `lispmemory.st` sous `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1` et `ST_GC_STEP` ;
+  tests qui lancent le binaire (`bootstrap`, `chat`, `extensions`, `image`, `lispdebug`, `odb`,
+  `profiler`).
+
+- Étape 2 (#64), **boucles et envois moins chers dans le code traduit** (2026-12-13). Mesures au JIT
+  de seuil 1 (`ops.st` de l'étape 0, instructions par tour) : boucle vide 150 → 127, accès à une
+  temporaire 158 → 135, envoi vers un accesseur 399 → 231, envoi avec activation 1 003 → 1 001 (le
+  gain du pc local et de `m-jit`, −37, est repris par la garde de l'accesseur, voir plus bas). Bancs au seuil par
+  défaut, contre la référence de l'étape 1 : tous plus rapides, de −0,7 % (dbcodec) à −6,9 %
+  (ocollection), windowmove −6,7 %, composite −6,3 %, pixels −6,1 %, icons −6,1 %, cells −3,7 %.
+  *Régions des boucles* : un saut arrière qui finit un bloc devient une boucle Lisp autour des blocs de
+  sa cible à lui (régions disjointes ou emboîtées, sinon le saut repasse par le début comme avant) ;
+  il y revient directement, après la fenêtre d'interruption. Seul : −3 instructions par tour (le retour
+  au début coûtait peu) ; le gain vient du reste.
+  *pc local* : les blocs testent un local `pc` au lieu de la globale `ip-pc` (lecture d'un local :
+  une instruction de moins) ; `ip-pc` est écrit aux fenêtres (fin de tour, fin de région, profil), aux
+  sorties, aux envois (passé en argument, comme avant) et sur les chemins d'échec fatals ; `ip-sp`
+  seulement par les sauts arrière (un saut en avant reste dans le tour : le bloc visé suit ; les deux
+  cibles d'un saut conditionnel ont la même profondeur) ; `p` (un bloc a tourné) posé une fois par tour
+  au lieu d'à chaque bloc ; pas de second test du pc pour un bloc sans point de reprise ; à la fin
+  d'une région, les caches `c`, `l`, `s` ne sont plus relus : une collecte pendant la fenêtre fait
+  rendre la main (`gc-moves` comparé à celui du début du tour, `g`).
+  *`m-jit` plié* : défini dans `31-stjit.lisp`, il était lu comme une variable (du code exécuté au
+  niveau principal plus tôt pouvait le lire avant son `define`) : chaque `(oop-at m m-jit)` faisait
+  lecture, addition et multiplication, à chaque activation et dans `ctx-cache!`. Défini avec les
+  autres champs dans `20-bytecode.lisp` : −20 instructions par envoi avec activation.
+  *Accesseurs sur place* : un envoi sans argument dont le cache en ligne (cellule valable, même classe,
+  même entrée) désigne une méthode rapide `^ivar` lit le champ dans le code traduit, sans `stjit-send!`
+  ni `quick!` ; gardes de SEND_SPECIAL (`prof-counting`, `step-proc`, `fwd-live`). Les gardes sont
+  dans l'ordre qui fait échouer vite un envoi ordinaire (époque, puis genre de la méthode) : il paie
+  encore ≈ 35 instructions, contre ≈ 145 gagnées par accesseur ; les bancs tranchent (tous plus
+  rapides).
+  *Pas fait* : l'activation et le retour restent ceux du runtime (`stjit-activate!` ≈ 230 instructions,
+  `stjit-send!` ≈ 185, `ctx-alloc`, `ctx-recycle!`, `do-return!`, `ctx-cache!` ≈ 70 chacun) : chaque
+  part est petite et nécessaire tant que les contextes sont ceux de l'interpréteur ; moins cher
+  demanderait des cadres non matérialisés, hors de cette étape. La boucle vide reste au-dessus de 90 :
+  les gardes de blocs (tests du pc) coûtent tant que les blocs sont enchaînés par une machine à états.
+  Tests : `43-stjit.st` (accesseur sur un site polymorphe avec méthode ordinaire et SmallInteger,
+  accesseur redéfini, objet transféré ; aussi sous `ST_GC_VERIFY`, `ST_GC_STEP`,
+  `STL_COMPILER=smalltalk`), programmes Smalltalk et du runtime au JIT de seuil 1 (avant les
+  accesseurs), suites de l'optimiseur, de la désoptimisation et `lispmemory.st` sous
+  `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`.
+  *Aussi* : `rpc.st` dépassait parfois son délai sous `ST_GC_VERIFY=1 ST_GC_YOUNG=65536` (variantes de
+  la PR #92) : le sémaphore du gestionnaire de test était créé paresseusement par deux processus ;
+  préempté entre le test de nil et l'affectation, le traitement de `'slow'` installait un second
+  sémaphore et l'attendait sans fin (reproduit en forçant un `Processor yield` à cet endroit). Créé
+  dans `new`.
+
+- Étape 5 (#67), première partie : **sites à quatre classes, inlining sur plusieurs niveaux**
+  (2026-12-13). *Quatre classes* : un site du profil est inliné jusqu'à `MaxSiteClasses` (4, ce que
+  le profil garde ; au-delà, mégamorphe) au lieu de deux. *Plusieurs niveaux* : dans une appelée ou un
+  bloc inlinés, un envoi sans bloc inliné en argument est inliné (`emitNested:in:depth:`) : à `self`
+  (classe exacte), l'appelée sans garde ; sinon d'après le profil de la traduction de la méthode de la
+  portée (`profiledClassesOf:at:`, lu une fois par méthode), une garde par classe comme à la racine
+  (`emitNestedSite:in:depth:callees:`). Bornes : profondeur des portées (`MaxScopeDepth`, envoi
+  ordinaire au-delà, plus d'abandon du site), octets des appelées ainsi inlinées
+  (`MaxNestedBytes`, 300 par optimisation) ; un site de la racine dont le code dépasse
+  `MaxCodeBytes` est retiré (essai repris sans lui) au lieu de faire échouer toute l'optimisation.
+  Une appelée qui n'est pas encore traduite n'a pas de profil : ses envois (sauf à `self`) restent
+  ordinaires.
+  *Mesures déterministes* (version construite à la main, JIT de seuil 1, instructions pour 1 000 tours,
+  avant → après) : site d'une appelée (`dists:to:n:`, `q x` dans `dist:`) 3 295 → 1 134 (−66 %), envois
+  à `self` d'une appelée (`norm2` : `self x abs + self y abs`) 3 147 → 812 (−74 %), site à quatre
+  classes 5 239 → 3 086 (−41 %). Coût de l'optimiseur : cliquet `testOptimizationCostRatchet` tenu.
+  *Bancs* : au seuil par défaut, aucun effet (±0,15 % ; référence inchangée) : sur ces bancs courts,
+  l'optimiseur au seuil 10000 optimise presque rien. **Mesure trompeuse** : au régime établi
+  (`--st-jit 1 --st-opt 1000`), les écarts semblaient mêlés (edge −8,7 %, composite +4,4 %, desktop
+  +3,5 %) ; un témoin, l'optimiseur de l'étape 2 avec une méthode inutilisée en plus, donne composite
+  +4,1 %, dbtree +2,4 %, edge −6,9 % : les méthodes optimisées dépendent de l'échantillonnage (une
+  activation sur n), qui dépend du compte exact d'instructions ; tout changement du noyau les déplace.
+  Ces bancs ne jugent donc pas un changement de l'optimiseur : mesurer des versions construites à la
+  main (méthodes fixes).
+  Tests (`optimizer.st`) : quatre classes et cinquième qui retombe sur l'envoi ; envois à `self` et
+  site guidé par le profil d'une appelée (profondeur ≥ 3), redéfinition, garde de l'appelée qui
+  retombe ; désoptimisation à travers quatre niveaux (`deep:` → `deeper:` → `tick` → `value:`, une
+  méthode inlinée active redéfinie : son activation finit l'ancien code) ; sous les variantes du GC, du
+  compilateur Smalltalk et `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`. Restent pour l'étape 5 :
+  `ensure:` et `ifCurtailed:` inlinés, `^` dans un bloc inliné à plus d'un niveau.
+- Étape 4 (#66) : **objets temporaires remplacés par des cases** (2026-12-13). Un `basicNew` inliné
+  (appelée `Class>>basicNew` d'un receveur dont la métaclasse est exacte : `self` d'une appelée de
+  classe, ou garde) d'une classe que `basicNew` instancie sans erreur (essayé une fois par classe)
+  devient des cases remises à nil et une marque `OptObject` sur la pile de l'émetteur (classe, cases,
+  site de la racine, numéro). La marque suit l'objet : `DUP` (cascades), arguments d'une appelée, `self`
+  d'une appelée inlinée (`PUSH_IVAR`/`STORE_IVAR` deviennent `PUSH_TEMP`/`STORE_TEMP` de ses cases,
+  `^self` rend la marque), retour d'une portée (`returnTo:depth:` descend la marque ; tous les retours
+  d'une portée doivent rendre le même objet, `returnedMarkOf:`). Un envoi à l'objet inline l'appelée
+  de sa classe sans garde (`emitObjectSend:in:depth:`), sinon il s'échappe. Tout autre usage (gardé dans
+  une variable, passé à un envoi qui reste, rendu par la racine, jointure de flots) lève un abandon
+  `escape:` qui porte le site : `build:` recommence sans remplacement pour ce site (`noVirtual`) avant
+  d'en venir à retirer le site. *Gardes* : la suite d'un site gardé ne peut pas rejoindre l'envoi
+  ordinaire avec un objet remplacé (`emitTrapIfVirtual:…`) : à une seule classe, la garde qui échoue
+  est un piège (`Context>>deoptimizeUncommon` : désoptimisation à l'envoi, arguments relus dans leurs
+  cases, version déliée ; la méthode d'origine voit l'autre classe, le profil la retient et la
+  réoptimisation ne refait pas le même choix) ; à plusieurs, l'objet s'échappe. *Désoptimisation* :
+  source `#(#object id classe sources)` dans `DeoptFrame`, recréée en Smalltalk (`basicNew`,
+  `instVarAt:put:` ; pas de primitive nouvelle, le cadre reste vérifié par la primitive de
+  désoptimisation), mémorisée par numéro pour la désoptimisation entière (même objet dans plusieurs
+  cadres). *Interval* : `Number>>to:` est traduit avant que les profils ne soient tenus (noyau), donc
+  sans profil ; une classe lue dans une globale (`Interval`) marque la pile et sert de profil à
+  l'envoi qui la reçoit, sous une garde de sa métaclasse (une globale peut changer).
+  *Mesures* (version construite à la main, JIT de seuil 1, instructions par tour) : constructeur
+  `(P x: i y: 1) x` 2 476 → 429 (à l'étape 5 l'optimisation le ralentissait : 3 473), cascade
+  `(P new x: i; y: 2; yourself) y` 2 657 → 467, `(i to: i + 2) do: [...]` 8 034 → 1 445 (4 058 sans
+  remplacement). *Bancs* au seuil par défaut : inchangés à ±0,2 % sauf composite +3,2 %, dbcodec
+  +1,5 %, ocollection +0,6 %. Cause cherchée : composite optimise une méthode de plus
+  (`Rows>>removeFirst`, refusée faute d'avoir été échantillonnée avec l'étape 5) ; la version est
+  la même et plus rapide (2 308 → 1 656 par appel), mais elle vient tard dans un banc court et son
+  optimisation coûte plus qu'elle ne rend. L'échantillonnage s'est déplacé parce que le coût mesuré
+  d'une construction a changé (4,57 → 4,72 M d'instructions) : ce n'est pas le code de l'étape 4 (mêmes
+  appels à 30 près ; recompiler n'importe quelle méthode de l'optimiseur, ce qui jette leurs
+  traductions, ramène 4,57 M), mais l'état des traductions venu de l'image. Même phénomène que le
+  témoin de l'étape 5. En local, le banc isolé et les bancs en parallèle diffèrent pour une même
+  version (composite 2 335 contre 2 250) : l'horloge réelle du binaire déplace aussi l'échantillonnage.
+  Tests (`optimizerobjects.st`, 8) : constructeur, cascade et `Interval` remplacés (résultats égaux) ;
+  objets qui s'échappent (gardé, passé à un bloc) : allocation gardée ; désoptimisation par
+  redéfinition dans une appelée dont `self` est l'objet (objet recréé, suite exacte, version déliée) ;
+  objet recréé une fois pour deux cadres (cascade de `bump:`) ; garde qui échoue (piège, version
+  déliée, résultat juste) ; désoptimisation par le parcours de la pile pendant que l'`Interval` est des
+  cases (le cadre de `do:` reprend avec `1 to: 3`) ; sous les variantes du GC, du compilateur
+  Smalltalk et `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`. *Cliquets du coût de l'optimiseur*
+  (`optimizer.st`) : une collecte finie avant la mesure (sous `ST_GC_STEP=200`, un marquage laissé par
+  les tests d'avant faisait compter ses pas).

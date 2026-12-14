@@ -57,7 +57,8 @@ Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécu
   --st-jit N     seuil du JIT des méthodes Smalltalk (entrées d'une méthode avant sa traduction en
                  code de la VM ; défaut 10000, 0 = coupé)
   --st-opt N     optimiseur adaptatif (st/kernel/85-optimizer.st) : une activation de méthode
-                 traduite échantillonnée sur N (défaut 0 = coupé ; 1 : tout de suite, mise au point)
+                 traduite échantillonnée sur N (défaut 10000 ; 0 = coupé ; 1 : tout de suite, mise au
+                 point)
   --profile      compte les instructions de la VM par fonction Lisp à partir de la fin du
                  chargement du noyau (rapport sur stderr)
   --profile-callgrind FICHIER
@@ -213,7 +214,8 @@ fn run() -> Result<ExitCode, String> {
     let mut lisp_compiler = false;
     let mut no_jit = false;
     let mut st_jit: Option<u64> = None;
-    let mut st_opt: u64 = 0;
+    // seuil par défaut de l'optimiseur : aucun banc ne ralentit de plus de 1,4 % (épique #69, étape 1)
+    let mut st_opt: u64 = 10000;
     let mut test = false;
     let mut chat_server = false;
     let mut native_gui = false;

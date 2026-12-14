@@ -162,3 +162,49 @@
   (while (< k3 (vec-len pieces))
     (expect-eq (oop-size (root-get (vec-get pieces k3))) 200)
     (set! k3 (+ k3 1))))
+
+; --- repli d'une allocation refusée (Smalltalk primGcStep: -3) : le compte des essais n'est remis à
+; 0 que par la réussite du processus qui refait l'essai. Une allocation réussie d'un autre processus
+; pendant la collecte du repli (préemptible) le remettait à 0 : collecte et essai sans fin
+; (89-replica-persist.st sous ST_JIT_THRESHOLD=1)
+(define pa 0)
+(define pb 0)
+(define (test-repli-allocation-compte-du-processus-qui-refait-l-essai)
+  (set! pa (root-add! (array-new 6)))
+  (set! pb (root-add! (array-new 6)))
+  (oop-at-put! (root-get pa) 4 (st-int 1))
+  (oop-at-put! (root-get pb) 4 (st-int 2))
+  (set! gc-alloc-retries 1)
+  (set! gc-alloc-seq 1)
+  ; un autre processus alloue : le compte reste
+  (set! ip-proc (root-get pb))
+  (expect-eq (gc-ensure-bounded! 64) 1)
+  (expect-eq gc-alloc-retries 1)
+  ; le processus du repli réussit : remis à 0
+  (set! ip-proc (root-get pa))
+  (expect-eq (gc-ensure-bounded! 64) 1)
+  (expect-eq gc-alloc-retries 0)
+  (set! ip-proc 0))
+
+; --- la réserve de secours ne donne qu'un essai de plus : la collecte du repli la réarme (occupé
+; redescendu sous 60 %), et un gros objet sans bloc d'un seul tenant (ancien tas morcelé à son
+; maximum) la reprenait à chaque essai, sans fin. Essais épuisés : -1 (erreur du repli) ; échec
+; pour une autre raison : 0
+(define (test-repli-allocation-reserve-une-seule-fois)
+  ; tas qui grandit (un tas fixe n'a pas de réserve) ; chaque test tourne dans une copie de la VM
+  (set! gc-heap-initial 16777216)
+  (expect (> (low-space-spare-size) 0))
+  (set! ip-proc 0)
+  (set! gc-alloc-retries 0)
+  (set! low-space-spare-on 1)
+  (dotimes (_i 3)
+    (set! gc-alloc-failed 1)
+    (expect-eq (gc-alloc-retry!) 1))
+  (expect-eq low-space-spare-on 0)
+  ; réserve réarmée par la collecte : pas d'essai de plus
+  (set! low-space-spare-on 1)
+  (set! gc-alloc-failed 1)
+  (expect-eq (gc-alloc-retry!) -1)
+  (expect-eq gc-alloc-retries 0)
+  (expect-eq gc-alloc-failed 0)
+  (expect-eq (gc-alloc-retry!) 0))

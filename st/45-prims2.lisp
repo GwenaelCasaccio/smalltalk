@@ -171,7 +171,6 @@
           (let ((bytes (+ 24 (* 8 (data-words (oop-fmt rcv) (oop-size rcv))))))
             (cond ((> bytes (- sth-max sth-base)) 0)
                   ((= (gc-ensure-bounded! bytes) 0) 0)
-                  ((and (> bytes young-max) (< (- ol-limit ol-free) bytes)) (set! gc-alloc-failed 1) 0)
                   (else
                    (let ((o (arg! argc 0)))
                      (let ((c (oop-alloc (oop-class o) (oop-fmt o) (oop-size o))))
@@ -213,17 +212,11 @@
                       (prim-return! argc (st-int -1)))
                     (begin (gc-full-step!) (prim-return! argc st-nil))))
                ; -3 : la dernière primitive d'allocation a-t-elle échoué faute de place ? true : le
-               ; repli collecte et refait l'essai (deux fois de suite au plus ; ensuite false : erreur)
+               ; repli collecte et refait l'essai (deux fois de suite au plus) ; nil : toujours pas de
+               ; place, essais épuisés (erreur) ; false : échec pour une autre raison
                ((= t (st-int -3))
-                (let ((f gc-alloc-failed))
-                  (set! gc-alloc-failed 0)
-                  ; essais épuisés : la réserve de secours est entamée (alerte de niveau 4, étape 6)
-                  ; et un dernier essai est fait, le tas pouvant grandir jusqu'au bout
-                  (cond ((and f (< gc-alloc-retries 2))
-                         (set! gc-alloc-retries (+ gc-alloc-retries 1)) (prim-return! argc st-true))
-                        ((and f (low-space-spare-take!))
-                         (low-space-notify!) (set! gc-alloc-retries (+ gc-alloc-retries 1)) (prim-return! argc st-true))
-                        (else (set! gc-alloc-retries 0) (prim-return! argc st-false)))))
+                (let ((r (gc-alloc-retry!)))
+                  (prim-return! argc (cond ((= r 1) st-true) ((= r 0) st-false) (else st-nil)))))
                ; un Semaphore : signalé quand l'occupé franchit un seuil (alerte de mémoire basse,
                ; LowSpaceWatcher) ; -4 : plus aucun ; rend l'ancien (ou nil)
                ((or (= t (st-int -4)) (and (ptr? t) (= (oop-class t) (find-class "Semaphore"))))

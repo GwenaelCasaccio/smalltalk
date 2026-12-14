@@ -61,8 +61,9 @@ Faute de place, elles échouent, et leur repli procède ainsi :
 
 1. Il collecte par tranches préemptibles (`Smalltalk gc`), puis refait l'essai, deux fois au plus.
 2. Il entame ensuite la réserve de secours, ce qui lève l'alerte de niveau 4, et fait un dernier essai.
-3. Si l'essai échoue encore, il lève une erreur ordinaire (`cannot instantiate with this size`), que le
-   programme peut rattraper.
+3. Si l'essai échoue encore, il lève une erreur ordinaire (`cannot instantiate with this size`, ou
+   `cannot copy: out of memory` pour `shallowCopy`), que le programme peut rattraper. `shallowCopy` ne
+   rend lui-même que pour un objet que le runtime ne copie pas (classe, contexte…).
 
 Le tas plein fatal (trap 2) ne survient plus que lorsqu'une collecte n'a plus du tout de place pour
 promouvoir les objets jeunes.

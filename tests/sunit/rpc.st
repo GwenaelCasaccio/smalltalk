@@ -4,9 +4,15 @@
  (octets non fiables)."
 Object subclass: RpcTestHandler [
   | channel notes gate |
+  "le sémaphore est créé avant qu'aucun processus ne s'en serve : paresseux, le processus qui traite
+   'slow' pouvait être préempté entre le test de nil et l'affectation (collecte dans Semaphore new) ; le
+   test signalait alors un premier sémaphore et le traitement en installait un second, qu'il attendait
+   sans fin (délai dépassé sous ST_GC_VERIFY=1 ST_GC_YOUNG=65536)"
+  RpcTestHandler class >> new [ ^super new init ]
+  init [ gate := Semaphore new. notes := OrderedCollection new ]
   channel: aChannel [ channel := aChannel ]
-  notes [ ^notes ifNil: [notes := OrderedCollection new] ]
-  gate [ ^gate ifNil: [gate := Semaphore new] ]
+  notes [ ^notes ]
+  gate [ ^gate ]
   rpcRequest: aMethod arguments: args [
     aMethod = 'add' ifTrue: [^(args at: 1) + (args at: 2)].
     aMethod = 'fail' ifTrue: [^self error: 'boom'].

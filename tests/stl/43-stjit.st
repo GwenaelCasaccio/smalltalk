@@ -38,8 +38,21 @@ JitCell subclass: JitSub [
   answer [ ^super answer + 41 ]
   mix: x [ ^(super mix: x) + 1000 ]
 ]
+Object subclass: JitGet [
+  | v |
+  v [ ^v ]
+  setV: x [ v := x ]
+]
+Object subclass: JitNotGet [
+  v [ ^#calcul ]
+]
+SmallInteger extend [ v [ ^self negated ] ]
+JitCell extend [
+  readAll: arr [ | out | out := OrderedCollection new. arr do: [:o | out add: o v]. ^out asArray ]
+]
+
 Eval [
-  | c log before f p n e frames |
+  | c log before f p n e frames g g2 |
   Lisp evaluate: '(set! stjit-threshold 1)'.
   before := (Lisp globalNamed: 'stjit-compiled') value.
   c := JitCell new.
@@ -81,6 +94,17 @@ Eval [
   2 timesRepeat: [c answer printNl].
   JitCell compile: 'answer [ ^2 ]'.
   2 timesRepeat: [c answer printNl].
+  "accesseurs lus sur place par le code traduit (cache en ligne sur une méthode ^ivar) : site
+   polymorphe (accesseur, méthode ordinaire, SmallInteger), accesseur redéfini, objet transféré"
+  g := JitGet new setV: 7.
+  3 timesRepeat: [(c readAll: {g. g. JitNotGet new. 5. g. g}) printNl].
+  JitGet compile: 'v [ ^v * 10 ]'.
+  2 timesRepeat: [(c readAll: {g. g}) printNl].
+  JitGet compile: 'v [ ^v ]'.
+  2 timesRepeat: [(c readAll: {g. g}) printNl].
+  g2 := JitGet new setV: 8.
+  g becomeForward: g2.
+  2 timesRepeat: [(c readAll: {g. g}) printNl].
   (((Lisp globalNamed: 'stjit-compiled') value - before) > 15) printNl.
   ((Lisp globalNamed: 'stjit-failures') value) printNl.
   Lisp evaluate: '(set! stjit-threshold stjit-default-threshold)'

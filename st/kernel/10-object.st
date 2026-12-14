@@ -40,9 +40,18 @@ Object extend [
   -> anObject [ ^Association key: self value: anObject ]
   "les primitives d'allocation (basicNew, basicNew:, shallowCopy) ne font que du travail borné du
    GC : sans place, elles échouent et leur repli collecte par tranches préemptibles, puis refait
-   l'essai (une seule méthode qui nomme le service Smalltalk)"
-  collectAfterFailedAllocation [ ^Smalltalk collectAfterFailedAllocation ]
-  shallowCopy [ <primitive: #objectShallowCopy> ^self collectAfterFailedAllocation ifTrue: [self shallowCopy] ifFalse: [self] ]
+   l'essai (une seule méthode qui nomme le service Smalltalk) : #retry, #exhausted ou nil"
+  allocationFallback [ ^Smalltalk allocationFallback ]
+  "repli : plus de place après les essais, erreur (rendre self ferait partager l'objet à qui croit
+   avoir une copie) ; objet que le runtime ne copie pas (classe, contexte…), lui-même"
+  shallowCopy [
+    <primitive: #objectShallowCopy>
+    | r |
+    r := self allocationFallback.
+    r == #retry ifTrue: [^self shallowCopy].
+    r == #exhausted ifTrue: [^self error: 'cannot copy: out of memory'].
+    ^self
+  ]
   postCopy [ ^self ]
   copy [ ^self shallowCopy postCopy ]
   basicSize [ <primitive: #objectBasicSize> ^0 ]
@@ -157,11 +166,11 @@ Class extend [
   new: size [ ^self basicNew: size ]
   basicNew [
     <primitive: #classBasicNew>
-    ^self collectAfterFailedAllocation ifTrue: [self basicNew] ifFalse: [self error: 'cannot instantiate']
+    ^self allocationFallback == #retry ifTrue: [self basicNew] ifFalse: [self error: 'cannot instantiate']
   ]
   basicNew: size [
     <primitive: #classBasicNewSized>
-    ^self collectAfterFailedAllocation
+    ^self allocationFallback == #retry
       ifTrue: [self basicNew: size]
       ifFalse: [self error: 'cannot instantiate with this size']
   ]

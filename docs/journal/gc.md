@@ -306,3 +306,39 @@ sur les programmes `8*` et sur tous les programmes sous `ST_GC_STEP`.
 `Delay` ne compare plus que les résultats : au réveil d'un enfant garé sur une échéance, son horloge saute
 à l'heure de l'arbre, et l'égalité des mémoires dépend du rythme des voisins. « Mémoire différente »
 n'était attendu que par chance : une fois la demande `processus` faite au repos, la CI a obtenu « égale ».
+
+## Repli d'une allocation refusée qui ne finissait pas (2026-12-14)
+
+Sous `ST_JIT_THRESHOLD=1`, `89-replica-persist.st` ne finissait plus dans la CI (jobs du JIT tués à
+60 minutes) après l'étape 4 de l'optimiseur, qui ne touche pas au GC : le noyau un peu différent
+déplaçait le rythme. Localement aussi : sans fin, déterministe, mais une ligne de plus dans le programme
+(un `displayNl`) suffisait à faire apparaître ou disparaître la boucle. Trouvé par une boucle de
+tranches dans le harnais (`run_slice`, même exécution) qui montrait la pile Lisp détaillée tous les
+milliards d'instructions : `basicNew:` refusé, son repli `collectAfterFailedAllocation` →
+`Smalltalk gc` (cycles qui finissent, ≈ 8 G d'instructions chacun) → nouvel essai refusé, sans fin.
+Le repli devait renoncer après deux essais (`primGcStep: -3`, compte `gc-alloc-retries`), mais le
+compte repartait de 0 de deux façons :
+- un gros objet : `gc-ensure-bounded!` réussissait (compte remis à 0), puis la primitive échouait faute
+  de bloc d'un seul tenant dans l'ancien tas (`ol-limit - ol-free`). Ce contrôle est maintenant dans
+  `gc-ensure-bounded!`, avant la remise à 0 (retiré de `basicNew:` et de `shallowCopy`) ;
+- pendant la collecte du repli, préemptible, les autres processus (lecteurs des sessions, réflecteur)
+  allouaient avec succès, et chaque réussite remettait le compte à 0. Le compte appartient maintenant au
+  processus qui refait l'essai (`gc-alloc-seq`, son numéro) : seule sa réussite le remet à 0.
+Test : `tests/st/53-gc-limits.lisp` (réussite d'un autre processus : compte gardé ; du processus du
+repli : remis à 0). Le programme repasse en 20 s sous `ST_JIT_THRESHOLD=1`.
+
+Suite : une fois le compte borné, le repli de `shallowCopy` pouvait renoncer, et il rendait alors
+l'objet lui-même (`ifFalse: [self]`, prévu pour les objets que le runtime ne copie pas) : l'appelant
+croyait avoir une copie et modifiait l'original (piste pour l'échec isolé de `99-vmworld-nested.st`
+sous le compilateur Smalltalk, indice hors bornes dans une VM enfant). `primGcStep: -3` rend maintenant
+nil quand la place manque encore, essais épuisés (false : autre échec) ; le repli passe par
+`Object>>allocationFallback` (`#retry`, `#exhausted` ou nil ; seule méthode qui nomme le service, à la
+place de `collectAfterFailedAllocation`) et `shallowCopy` lève `cannot copy: out of memory`. Test :
+`tests/stl/15-gcfallbackcopy.st` (un tableau de 32 Mo dont la copie ne tient pas : erreur ;
+`Object shallowCopy == Object` ; à part de `15-gcfallback.st`, dont il dérangeait la disposition).
+En écrivant ce test, une autre boucle sans fin du repli : un gros objet refusé dans un ancien tas
+morcelé à son maximum (pas de bloc d'un seul tenant, et la collecte ne compacte pas). Après les deux
+essais, le repli entame la réserve de secours pour un dernier essai ; mais chaque `Smalltalk gc`
+faisait redescendre l'occupé sous 60 % et réarmait la réserve, reprise alors à chaque essai. Elle ne
+donne plus qu'un essai, le troisième (`gc-alloc-retry!`, `15-gc.lisp`, sorti de la prim 349 pour être
+testé). Test : `tests/st/53-gc-limits.lisp` (réserve réarmée après le troisième essai : -1, l'erreur).
