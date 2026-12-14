@@ -1315,6 +1315,19 @@ impl Vm {
         Ok(Status::Running)
     }
 
+    /// `Sti` puis `Cli` exécutées maintenant (IF fermé, `countdown` : compte à rebours) n'auraient
+    /// aucun effet que leur compte : `arm` ne forcerait pas la livraison (rien de livrable, ni signal
+    /// ni notification, voir `arm`), pas de sondage de la touche d'interruption, pas de couverture,
+    /// et ni la tranche ni la fin de quantum ne tombent sur elles. Le JIT fait alors la paire sans
+    /// l'interpréteur (`jit::jit_sti_cli`) ; le compte à rebours, réarmé à IF fermé, est le même.
+    pub(crate) fn sti_cli_quiet(&self, countdown: u64) -> bool {
+        !self.if_flag
+            && countdown > 2
+            && self.irq_key == 0
+            && self.coverage.is_none()
+            && (self.handled == 0 || (self.pending & self.handled == 0 && !(self.signals && signal::any()) && !self.notifier.any()))
+    }
+
     fn set_if(&mut self, on: bool) {
         self.if_flag = on;
         self.watch = on && self.handled != 0;
