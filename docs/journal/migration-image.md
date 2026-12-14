@@ -170,3 +170,58 @@ En Smalltalk, dans l'éditeur (`st/kernel/88-imagezrecompile.st`) ; le runtime r
 
     Le système entier est écrit, puis migré : leurs classes et `Collection`, `SequenceableCollection`, `BlockClosure`, `Semaphore` recompilées, tout le code traduit vers le contrat ancien et revenu. L'image est importée et chaque processus reprend avec le résultat attendu ; celui dont la méthode a changé finit l'ancien code, les nouveaux appels prennent le nouveau. Durée ≈ 60 s réelles, de même sous `STL_COMPILER=smalltalk`.
 - **Pas encore** : les images du corpus prises au milieu de calculs, avec la commande (étape 8).
+
+## Étape 7 (#78) : migrations qui demandent la sémantique (2026-12-14)
+
+En Smalltalk (`st/kernel/88-imagezsemantic.st`). Trois mécanismes, du plus pur au plus pragmatique, enchaînés par `ImageEditor >> rehashCollections:` et par les instructions du changelog.
+
+**Règle** :
+- une structure du noyau connue de l'outil → **réimplémentation** ;
+- du code de l'image sans effet hors de ses objets (hachage d'une clé, recalcul d'un cache) → **simulation** ;
+- ce qui demande le runtime entier (fichiers, réseau, processus, primitives non simulées) → **différé**.
+
+- **Réimplémentation** (`ImageRehasher`). Les tables `Dictionary` et `IdentityDictionary` du noyau, et `Set` par son dictionnaire, sont rangées à nouveau comme `Dictionary>>at:put:` le ferait : case d'origine `(h & (2^30 − 1)) × 40503 \\ n + 1`, sondage linéaire, marque `Empty` lue dans la variable de classe de l'image, même capacité, cases retouchées en place.
+  - La fonction de hachage des chaînes est un bloc. Par défaut c'est celle du runtime (`djb2`, `mem-hash` de la VM sur 32 bits, masquée sur 30 bits ; le test la compare à `String>>hash`).
+  - L'outil connaît les hachages suivants :
+    - identité : oid, valeur d'un entier, mot >> 3 d'un flottant immédiat ;
+    - entiers ;
+    - chaînes et symboles (méthode `hash` à primitive `stringHash`) ;
+    - grands entiers ;
+    - `Object>>hash`.
+  - Restent à part : une sous-classe qui redéfinit `hashOf:`, `key:matches:`, `slotFor:` ou `homeOf:`, et une clé dont la classe a son propre `hash`. `lookup:in:` cherche une clé comme `slotFor:` (vérification hors ligne).
+- **Exécution isolée** (`ImageSimulator`) : un interpréteur en Smalltalk des bytecodes de l'image, sur son tas en cours de migration, sans la démarrer.
+  - Recherche dans les tables de méthodes de l'image, `super` compris.
+  - Opcodes courants. Les blocs sont des fermetures de la simulation, et une fermeture qui irait dans un objet de l'image est refusée. Le retour non local passe par une exception de l'hôte arrêtée à la trame maison.
+  - Primitives simulées par leur nom : arithmétique des petits entiers (débordement → échec), `==`, `class`, `basicSize`/`basicAt:`/`basicAt:put:` (objets gelés refusés), `instVarAt:`, `identityHash`, `stringHash` (la fonction choisie), `stringEq`, `basicNew`/`basicNew:`, `value…` des blocs. Une primitive qui échoue exécute son code de repli, comme le runtime.
+  - Tout le reste est un refus (`ImageMigrationError`) : une autre primitive (aucune entrée ni sortie), un opcode d'une version optimisée, un message non compris, une condition non booléenne, le budget de bytecodes épuisé.
+  - Le code de l'image doit être au contrat du runtime (traduit d'abord).
+- **Choix pour une table** : simuler tout `rehash` laisserait une table à moitié refaite si la simulation échoue en route. La simulation ne sert donc qu'au `hash` des clés qui ont le leur (en lecture seule) ; l'outil fait le rangement. Une table que ni l'outil ni la simulation ne savent faire passe en différé, par sa méthode `rehash` (ajoutée à `Dictionary` dans le noyau).
+- **Migrations différées** (`ImageDeferred`, variable de classe partagée `Actions`). L'éditeur ajoute des entrées `#(nom receveurs sélecteur état tentatives erreur)` :
+  - `defer: sel onInstancesOf:` : chaque instance de la classe et de ses sous-classes ;
+  - `defer: sel onClass:` : la classe elle-même.
+
+  `ImageLoader class >> installed:` les fait au premier démarrage de l'image importée (`runPending`), avant le texte, chacune dans son processus :
+  - `#running` pendant l'exécution ; il reste tel quand l'action est interrompue (processus terminé, image écrite pendant) ;
+  - `#done` ;
+  - `#failed`, avec le message de l'erreur.
+
+  Tout ce qui n'est pas `#done` est refait au démarrage suivant, et les tentatives sont comptées. Une action doit donc pouvoir être refaite.
+- **Changelog** : instructions `rehash collections`, `simulate instances C sel`, `simulate class C sel`, `defer instances C sel nom`, `defer class C sel nom`.
+- **Tests**
+  - `tests/sunit/imagesemantic.st` : 8 tests sur l'image minimale.
+    - Simulation : arithmétique, boucles, blocs, retour non local, allocation, écriture, refus (message non compris, budget, primitive en échec dont le repli échoue).
+    - Hachage des chaînes égal à celui du runtime.
+    - Table rangée par FNV, introuvable avec la fonction du runtime, puis recalculée.
+    - Clés par identité et entiers.
+    - Clés à hachage propre simulé, clé dont le hachage échoue différée.
+    - Actions différées ajoutées.
+  - `tests/stl/88-imagesemantic.st` : le système entier.
+    - Il est rangé pour FNV : une table de 300 chaînes n'est plus trouvée avec la fonction du runtime.
+    - Le changelog de l'étape suit : tables recalculées, clés `ImgKey` par leur `hash` simulé, cache recalculé par le code de l'image simulé, deux actions différées.
+    - Après l'import, toutes les `Dictionary` et `IdentityDictionary` du système retrouvent toutes leurs clés. Au premier démarrage, l'action interrompue est `#running` et l'action en échec `#failed`. L'image est écrite à nouveau puis importée : les deux sont `#done`, à la deuxième tentative.
+    - ≈ 100 s réelles, de même sous `STL_COMPILER=smalltalk`.
+  - Cible de fuzz `changelog` étendue.
+- **Inventaire** : `#writtenClassVariables` 201 → 202 (`ImageDeferred Actions`).
+- **Pas encore** :
+  - les collections persistantes (`PMap`, `PSet` : arbres rangés par le hachage) se migrent par une action différée ;
+  - la simulation n'a pas `perform:`, les exceptions ni les processus.

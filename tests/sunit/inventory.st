@@ -32,10 +32,11 @@ TestCase subclass: InventoryTest [
    #writtenClassVariables 200 -> 201 : ImageContract Current, la description du runtime analysée une
    fois (partagée : le texte ne change pas pendant une session ; étape 3) ; #primitiveMethods 315 -> 316 :
    ImageLoader >> primInstall:roots:weak:source:, l'import d'une image préservée par le runtime (prim 360,
-   genre 10 ; étape 3)"
+   genre 10 ; étape 3) ; #writtenClassVariables 201 -> 202 : ImageDeferred Actions, les migrations
+   différées d'une image, faites au premier démarrage avec leur suivi (étape 7)"
   InventoryTest class >> ceilings [
     ^#(#(#service 16) #(#state 9) #(#serviceMethods 773) #(#stateMethods 18)
-       #(#writtenClassVariables 201) #(#stateClassVariables 22) #(#undeclaredClassVariables 174) #(#primitiveMethods 316))
+       #(#writtenClassVariables 202) #(#stateClassVariables 22) #(#undeclaredClassVariables 174) #(#primitiveMethods 316))
   ]
   testCeilings [
     | s |
