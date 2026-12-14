@@ -2,7 +2,13 @@
 //! entrée chaude (cible d'appel, tête de boucle) sans suivre les appels ; elle est compilée en une
 //! fonction native à plusieurs entrées (une par début de bloc : `block` en argument, table de
 //! sauts). Le code natif fait exactement ce que ferait l'interpréteur :
-//! - la pile est écrite au fil de l'eau dans la mémoire de la VM (`sp`, `fp` dans des variables) ;
+//! - une valeur empilée reste dans un registre tant que le bloc ne sort pas : elle n'est écrite dans
+//!   la mémoire de la VM qu'avant une sortie (chemin froid de chaque garde), un saut, une aide, un
+//!   appel (`sp`, `fp` dans des variables) ; une valeur dépilée avant n'y est jamais écrite (la
+//!   mémoire au-dessus de `sp` n'est pas observable). Un `Load`/`Store` qui atteindrait une cellule
+//!   gardée en registre rend la main à l'interpréteur, et la garde de profondeur de chaque bloc
+//!   assure qu'un `LoadLocal`/`StoreLocal` n'en atteint aucune (les locaux Lisp sont réservés sous
+//!   la pile des opérandes, à l'entrée des fonctions) ;
 //! - le compte des instructions reste exact : à l'entrée d'un bloc de `n` instructions, si
 //!   `countdown <= n` la main revient à l'interpréteur (fin de tranche, interruption à livrer à
 //!   l'intérieur du bloc), sinon `countdown -= n` ;
@@ -26,6 +32,7 @@ use cranelift_jit::{JITBuilder, JITModule};
 use cranelift_module::{Linkage, Module, default_libcall_names};
 use std::collections::{BTreeMap, BTreeSet};
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
 
 /// Taille d'une région (instructions parcourues) : au-delà, les cibles non encore vues sont des
@@ -242,6 +249,8 @@ enum Req {
         limit: usize,
         probe: bool,
         reply: mpsc::Sender<Done>,
+        /// résultats envoyés et pas encore reçus (augmenté après l'envoi) : voir `Jit::poll`
+        ready: Arc<AtomicU64>,
     },
     Release(Vec<u64>),
 }
@@ -286,8 +295,14 @@ fn service() -> Option<&'static Mutex<mpsc::Sender<Req>>> {
                                 limit,
                                 probe,
                                 reply,
+                                ready,
                             }) => {
-                                let _ = reply.send(compile_region(&mut fctx, gen_id, code, root, unit, limit, probe));
+                                if reply
+                                    .send(compile_region(&mut fctx, gen_id, code, root, unit, limit, probe))
+                                    .is_ok()
+                                {
+                                    ready.fetch_add(1, Ordering::Release);
+                                }
                             }
                             Ok(Req::Release(ids)) => release(&ids),
                             Err(_) => break,
@@ -621,6 +636,10 @@ pub struct Jit {
     background: bool,
     reply_tx: mpsc::Sender<Done>,
     rx: mpsc::Receiver<Done>,
+    /// Résultats envoyés par le service et pas encore reçus : `poll` ne touche au canal que s'il y
+    /// en a (sonder le canal coûtait ≈ 155 cycles à chaque sortie du code natif pendant les
+    /// compilations : sa ligne de cache passe d'un cœur à l'autre).
+    ready: Arc<AtomicU64>,
     /// Génération du code (changée à chaque changement du code de la VM), son instantané et son
     /// hachage ; modules de la génération à rendre au service.
     gen_id: u64,
@@ -658,6 +677,7 @@ impl Jit {
             background,
             reply_tx,
             rx,
+            ready: Arc::new(AtomicU64::new(0)),
             gen_id: 0,
             snapshot: None,
             stale: false,
@@ -794,6 +814,7 @@ impl Jit {
             limit: self.region_limit,
             probe,
             reply: self.reply_tx.clone(),
+            ready: self.ready.clone(),
         };
         if !send(req) {
             return;
@@ -801,6 +822,7 @@ impl Jit {
         if self.background {
             self.pending += 1;
         } else if let Ok(d) = self.rx.recv() {
+            self.ready.fetch_sub(1, Ordering::Acquire);
             self.install(d, code.len());
         }
     }
@@ -808,11 +830,13 @@ impl Jit {
     /// Installe les compilations terminées.
     #[inline]
     pub fn poll(&mut self, code_len: usize) {
-        if self.pending == 0 {
+        if self.pending == 0 || self.ready.load(Ordering::Relaxed) == 0 {
             return;
         }
-
         while let Ok(d) = self.rx.try_recv() {
+            // augmenté après l'envoi : il peut passer un instant sous zéro (arithmétique enveloppée des
+            // atomiques), ce qui ne coûte qu'un sondage de plus ; il revient au compte juste
+            self.ready.fetch_sub(1, Ordering::Acquire);
             self.pending = self.pending.saturating_sub(1);
             self.install(d, code_len);
         }
@@ -912,19 +936,27 @@ fn effect(i: &Instr) -> (i64, i64, i64) {
 /// (`sp + place <= taille`), pour que chaque instruction ait ce qu'il lui faut.
 /// Aussi : les variables locales lues ou écrites (`fp + k < sp`) et le plus grand rang d'argument
 /// lu (`LoadLocal`/`StoreLocal` négatifs : il faut un cadre et assez d'arguments).
+/// Un local lu ou écrit est aussi sous toute cellule empilée plus tôt dans le bloc (`low`) : ces
+/// valeurs restent en registre (voir `Gen::push`) ; toujours vrai pour le code du compilateur Lisp
+/// (locaux réservés à l'entrée, sous les opérandes), sinon l'interpréteur fait le bloc.
 fn stack_needs(block: &[Instr]) -> (u64, u64, u64) {
     let (mut d, mut need, mut peak, mut neg) = (0i64, 0i64, 0i64, 0u64);
+    let mut low: Option<i64> = None;
     for i in block {
         if matches!(i, Instr::Alloc(k) | Instr::Free(k) if *k > (1 << 40)) {
             return (u64::MAX / 4, u64::MAX / 4, 0);
         }
         match *i {
-            Instr::LoadLocal(k) if k >= 0 => need = need.max(k + 1 - d),
-            Instr::StoreLocal(k) if k >= 0 => need = need.max(k + 2 - d),
+            Instr::LoadLocal(k) if k >= 0 => need = need.max(k + 1 - d.min(low.unwrap_or(d))),
+            Instr::StoreLocal(k) if k >= 0 => need = need.max((k + 2 - d).max(low.map_or(0, |l| k + 1 - l))),
             Instr::LoadLocal(k) | Instr::StoreLocal(k) => neg = neg.max(k.unsigned_abs()),
             _ => {}
         }
         let (n, delta, p) = effect(i);
+        // cellules empilées par l'instruction : [d - n, d + delta) (Alloc : écrites en mémoire)
+        if n + delta > 0 && !matches!(i, Instr::Alloc(_)) {
+            low = Some(low.map_or(d - n, |l| l.min(d - n)));
+        }
         need = need.max(n - d);
         peak = peak.max(d + p);
         d += delta;
@@ -1186,8 +1218,9 @@ struct Gen<'a, 'b> {
     sp0x8: Value,
     /// Accès aux octets (adresses quelconques, sans alignement).
     byte_flags: MemFlags,
-    /// Valeurs connues au sommet de la pile dans le bloc en cours (aussi écrites en mémoire).
-    cache: Vec<Value>,
+    /// Valeurs connues au sommet de la pile dans le bloc en cours ; vrai : pas encore écrite en
+    /// mémoire (les cellules sous le cache sont à jour en mémoire).
+    cache: Vec<(Value, bool)>,
     /// Fin (compilée) du bloc en cours : pour rendre au compte à rebours les instructions non faites.
     block_end: u64,
     flags: MemFlags,
@@ -1365,6 +1398,26 @@ impl<'a, 'b> Gen<'a, 'b> {
     /// `cond` est vrai.
     fn guard_exit(&mut self, cond: Value, ip: u64) {
         let cont = self.b.create_block();
+        if !self.cache.iter().any(|e| e.1) {
+            // rien en registre : sortie directe (moins d'IR à compiler)
+            let undone = (self.block_end - ip) as i64;
+            let cd = self.b.use_var(self.countdown);
+            let cd = self.b.ins().iadd_imm(cd, undone);
+            let ipv = self.ipv(ip);
+            let r = self.b.ins().iconst(types::I64, EXIT_INTERP as i64);
+            let exit = self.exit;
+            self.sync();
+            self.b.ins().brif(cond, exit, &[ipv.into(), cd.into(), r.into()], cont, &[]);
+            self.b.switch_to_block(cont);
+            return;
+        }
+        let cold = self.b.create_block();
+        self.b.set_cold_block(cold);
+        self.sync();
+        self.b.ins().brif(cond, cold, &[], cont, &[]);
+        // chemin froid : valeurs gardées en registre écrites, puis sortie
+        self.b.switch_to_block(cold);
+        self.store_dirty();
         // instructions du bloc pas encore faites : rendues au compte à rebours
         let undone = (self.block_end - ip) as i64;
         let cd = self.b.use_var(self.countdown);
@@ -1372,8 +1425,7 @@ impl<'a, 'b> Gen<'a, 'b> {
         let ipv = self.ipv(ip);
         let r = self.b.ins().iconst(types::I64, EXIT_INTERP as i64);
         let exit = self.exit;
-        self.sync();
-        self.b.ins().brif(cond, exit, &[ipv.into(), cd.into(), r.into()], cont, &[]);
+        self.b.ins().jump(exit, &[ipv.into(), cd.into(), r.into()]);
         self.b.switch_to_block(cont);
     }
 
@@ -1383,6 +1435,7 @@ impl<'a, 'b> Gen<'a, 'b> {
         self.leave_to(ipv, countdown, code);
     }
     fn leave_to(&mut self, ip: Value, countdown: Value, code: u64) {
+        self.flush();
         self.sync();
         let r = self.b.ins().iconst(types::I64, code as i64);
         let exit = self.exit;
@@ -1421,20 +1474,37 @@ impl<'a, 'b> Gen<'a, 'b> {
     fn pop(&mut self) -> Value {
         self.d -= 1;
         match self.cache.pop() {
-            Some(v) => v,
+            Some((v, _)) => v,
             None => self.stack_load(0),
         }
     }
-    /// Empile (après `room`).
+    /// Empile (après `room`) : la valeur reste en registre (écrite plus tard par `flush`).
     fn push(&mut self, v: Value) {
-        self.stack_store(0, v);
         self.d += 1;
-        self.cache.push(v);
+        self.cache.push((v, true));
+    }
+    /// Écrit en mémoire les valeurs du cache qui n'y sont pas encore (sans changer le cache : chemins
+    /// froids des sorties).
+    fn store_dirty(&mut self) {
+        let n = self.cache.len() as i64;
+        for i in 0..self.cache.len() {
+            let (v, dirty) = self.cache[i];
+            if dirty {
+                self.stack_store(i as i64 - n, v);
+            }
+        }
+    }
+    /// Écrit les valeurs gardées en registre : la mémoire de la pile est à jour.
+    fn flush(&mut self) {
+        self.store_dirty();
+        for e in &mut self.cache {
+            e.1 = false;
+        }
     }
     /// Valeur à `depth` sous le sommet (0 = sommet), sans dépiler (après `need`).
     fn peek(&mut self, depth: usize) -> Value {
         if depth < self.cache.len() {
-            return self.cache[self.cache.len() - 1 - depth];
+            return self.cache[self.cache.len() - 1 - depth].0;
         }
         self.stack_load(-(depth as i64) - 1)
     }
@@ -1495,6 +1565,7 @@ impl<'a, 'b> Gen<'a, 'b> {
         match bl.fallthrough {
             Some(next) => {
                 let t = self.target_block(next);
+                self.flush();
                 self.sync();
                 self.b.ins().jump(t, &[]);
             }
@@ -1515,6 +1586,7 @@ impl<'a, 'b> Gen<'a, 'b> {
             return;
         }
         let f = self.flags;
+        self.flush();
         self.sync();
         let sp = self.sp();
         let fp = self.fp();
@@ -1744,6 +1816,7 @@ impl<'a, 'b> Gen<'a, 'b> {
                     return true;
                 }
                 let tb = self.target_block(t);
+                self.flush();
                 self.sync();
                 self.b.ins().jump(tb, &[]);
                 return true;
@@ -1759,6 +1832,7 @@ impl<'a, 'b> Gen<'a, 'b> {
                 let c = self.pop();
                 let tb = self.target_block(t);
                 let fb = self.target_block(ip + 1);
+                self.flush();
                 self.sync();
                 if matches!(i, JmpIfTrue(_)) {
                     self.b.ins().brif(c, tb, &[], fb, &[]);
@@ -1785,6 +1859,7 @@ impl<'a, 'b> Gen<'a, 'b> {
                     .collect();
                 let db = self.target_block(ip + 1 + k);
                 let def = self.b.func.dfg.block_call(db, &[]);
+                self.flush();
                 self.sync();
                 // index sur 32 bits : hors de [0, k) (négatif compris), le défaut (k)
                 let inside = self.b.ins().icmp_imm(IntCC::UnsignedLessThan, iv, k as i64);
@@ -1804,6 +1879,7 @@ impl<'a, 'b> Gen<'a, 'b> {
                     return true;
                 }
                 self.room(k, ip);
+                self.flush();
                 let sp = self.sp();
                 let z = self.b.ins().iconst(types::I64, 0);
                 for j in 0..k.min(16) {
@@ -1844,9 +1920,8 @@ impl<'a, 'b> Gen<'a, 'b> {
             }
             StoreLocal(k) => {
                 let v = self.pop();
+                // jamais une cellule du cache : garde de profondeur du bloc (`stack_needs`)
                 self.b.ins().store(self.flags, v, self.fpbase, (local_offset(k) * 8) as i32);
-                // une valeur du cache peut désigner cette cellule : on l'oublie
-                self.cache.clear();
             }
             Load | Load8 | Load16 | Load32 | Load8S | Load16S | Load32S => {
                 self.need(1, ip);
@@ -1905,8 +1980,7 @@ impl<'a, 'b> Gen<'a, 'b> {
                 }
                 self.pop();
                 self.pop();
-                // la mémoire écrite peut être une cellule de pile connue du cache
-                self.cache.clear();
+                // jamais une cellule du cache : `check_below_sp_minus` borne l'adresse sous lui
             }
             Call { addr, nargs } => {
                 if addr >= n {
@@ -1952,6 +2026,8 @@ impl<'a, 'b> Gen<'a, 'b> {
         self.push(ret);
         self.push(fp);
         self.push(nv);
+        // l'appelé lit sa pile en mémoire
+        self.flush();
         let sp = self.sp();
         self.b.def_var(self.fp, sp);
     }
@@ -2061,7 +2137,7 @@ impl<'a, 'b> Gen<'a, 'b> {
         for j in 0..k {
             let off = k - j;
             let v = if (off as usize) <= self.cache.len() {
-                self.cache[self.cache.len() - off as usize]
+                self.cache[self.cache.len() - off as usize].0
             } else {
                 self.stack_load(-(off as i64))
             };
@@ -2081,12 +2157,16 @@ impl<'a, 'b> Gen<'a, 'b> {
         self.leave_dyn(ret_ip, EXIT_DISPATCH);
     }
 
-    /// `addr + w <= sp * 8` (sp d'avant l'instruction, moins `pops` valeurs dépilées d'abord).
+    /// `addr + w <= sp * 8` (sp d'avant l'instruction, moins `pops` valeurs dépilées d'abord), et
+    /// sous les cellules du cache (gardées en registre, ou que le cache croit à jour) : sinon
+    /// l'interpréteur fait l'accès (après écriture des registres : état exact).
     fn check_below_sp(&mut self, a: Value, w: u64, ip: u64) {
         self.check_below_sp_minus(a, w, 1, ip)
     }
     fn check_below_sp_minus(&mut self, a: Value, w: u64, pops: i64, ip: u64) {
-        let limit = self.b.ins().iadd_imm(self.sp0x8, (self.d - pops) * 8);
+        let n = self.cache.len() as i64;
+        let below = if n > pops { self.d - n } else { self.d - pops };
+        let limit = self.b.ins().iadd_imm(self.sp0x8, below * 8);
         let wv = self.b_iconst(w as i64);
         let (end, of) = self.b.ins().uadd_overflow(a, wv);
         let above = self.b.ins().icmp(IntCC::UnsignedGreaterThan, end, limit);

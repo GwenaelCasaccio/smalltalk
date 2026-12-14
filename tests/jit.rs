@@ -153,6 +153,23 @@ fn the_jit_preserves_state_when_branching_out_of_a_region() {
         ),
         ("branche en fin de code", vec![Push(42), Push(0), JmpIfTrue(0)]),
         ("aide en fin de code", vec![Push(42), Print]),
+        // valeurs empilées gardées en registre (écritures de pile différées, #114) : accès mémoire
+        // à une cellule pas encore écrite, locaux qui désignent une cellule empilée dans le bloc,
+        // sortie par une garde avec des valeurs en registre
+        (
+            "lecture d'une cellule en registre",
+            vec![Push(7), Fp, Push(8), Mul, Load, Print, Print, Halt],
+        ),
+        (
+            "écriture dans une cellule en registre",
+            vec![Push(7), Fp, Push(8), Mul, Push(9), Store, Print, Halt],
+        ),
+        ("local empilé dans le bloc", vec![Push(5), LoadLocal(0), Add, Print, Halt]),
+        ("local écrit dans le bloc", vec![Push(5), Push(6), StoreLocal(0), Print, Halt]),
+        (
+            "garde avec valeurs en registre",
+            vec![Push(1), Push(2), Push(i64::MAX as u64), Push(1), Add, Halt],
+        ),
     ];
     for (name, code) in cases {
         // L'appel rend l'entrée chaude avant sa première exécution.
