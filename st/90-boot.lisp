@@ -79,7 +79,8 @@
   (let ((cfg (boot-item 0)))
     (let ((heap (boot-int cfg 0)) (tmpl (boot-int cfg 1)) (mode (boot-int cfg 2))
           (nk (boot-int cfg 3)) (nl (boot-int cfg 4)) (after (boot-int cfg 5)) (amorce (boot-int cfg 6))
-          (stjit (boot-int cfg 7)) (heap-max (boot-int cfg 8)) (warm (boot-int cfg 9)) (opt (boot-int cfg 10)))
+          (stjit (boot-int cfg 7)) (heap-max (boot-int cfg 8)) (warm (boot-int cfg 9)) (opt (boot-int cfg 10))
+          (opstats (boot-int cfg 11)))
       (stjit-configure! stjit)
       (if (= (boot-image-load!) 0)
           (begin
@@ -103,9 +104,12 @@
       ; optimiseur adaptatif (32-optimized, 85-optimizer.st) : --st-opt n, 0 = coupé
       (opt-start! opt)
       (profile-start!)
+      ; mesures de l'interpréteur (57-opstats) : --opstats
+      (if (= opstats 1) (opst-start!))
       (let ((i 0))
         (while (< i nl)
           (if (= (st-load! (boot-item (+ 1 (* 2 nk) i))) 0) (trap 9))
           (set! i (+ i 1))))
+      (opst-report!)
       (cond ((= mode 2) (st-gui!))
             ((= mode 1) (st-repl!))))))
