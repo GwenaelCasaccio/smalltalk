@@ -1688,20 +1688,26 @@
       (begin (if (and gc-alloc-retries (or (= ip-proc 0) (= (int-val (oop-at ip-proc 4)) gc-alloc-seq))) (set! gc-alloc-retries 0)) 1)
       (begin (set! gc-ensure-ok 1) (set! gc-alloc-failed 1) 0)))
 ; repli d'une allocation refusée (prim 349 avec -3) : 1, le repli collecte et refait l'essai (deux
-; fois de suite au plus) ; -1 : toujours pas de place, essais épuisés (erreur) ; 0 : la dernière
-; primitive d'allocation a échoué pour une autre raison. Essais épuisés : la réserve de secours est
-; entamée (alerte de niveau 4, étape 6) et un dernier essai est fait, le tas pouvant grandir jusqu'au
-; bout. Une seule fois : la collecte du repli réarme la réserve (occupé redescendu sous 60 %), et un
-; gros objet sans bloc d'un seul tenant (ancien tas morcelé à son maximum, que la collecte ne compacte
-; pas) la reprenait sans fin
+; fois de suite au plus) ; 2, le repli compacte l'ancien tas et refait l'essai ; -1 : toujours pas
+; de place, essais épuisés (erreur) ; 0 : la dernière primitive d'allocation a échoué pour une autre
+; raison. Après deux collectes, la réserve de secours est entamée (alerte de niveau 4, étape 6) et un
+; essai est fait, le tas pouvant grandir jusqu'au bout. Une seule fois : la collecte du repli réarme
+; la réserve (occupé redescendu sous 60 %), et un gros objet sans bloc d'un seul tenant la reprenait
+; sans fin. Dernier essai : un compactage (Smalltalk compact), une fois. Un gros objet dans un ancien
+; tas morcelé à son maximum (assez de place au total, aucun bloc assez grand : la collecte ne compacte
+; pas) échouait sinon (88-imagerecompile, 88-imagecommand, 89-replica-persist : fenêtres de 1 Mio,
+; selon le rythme, sous les variantes du GC et du compilateur)
 (define (gc-alloc-retry!)
   (let ((f gc-alloc-failed))
     (set! gc-alloc-failed 0)
+    (set! gc-alloc-seq (if ip-proc (int-val (oop-at ip-proc 4)) 0))
     (cond ((and f (or (< gc-alloc-retries 2) (and (= gc-alloc-retries 2) (low-space-spare-take!))))
            (if (= gc-alloc-retries 2) (low-space-notify!))
-           (set! gc-alloc-seq (if ip-proc (int-val (oop-at ip-proc 4)) 0))
            (set! gc-alloc-retries (+ gc-alloc-retries 1))
            1)
+          ((and f (< gc-alloc-retries 4))
+           (set! gc-alloc-retries 4)
+           2)
           (else (set! gc-alloc-retries 0) (if f -1 0)))))
 ; place pour promouvoir la nursery : l'ancien tas grandit s'il manque de quoi garder sa réserve, ou
 ; d'un bloc d'un seul tenant s'il est trop morcelé ; 1 si une collecte mineure est sûre
