@@ -289,3 +289,87 @@ TestCase subclass: DeckToolTest [
     (self expect: (DeckCommand new helpText indexOfSubstring: 'deck on: aDeck')) to beGreaterThan: 0
   ]
 ]
+
+TestCase subclass: DeckOutlineTest [
+  plan [
+    ^Outline title: 'Projet' do: [:p |
+      p section: 'Objectifs' do: [:s | s task: 'écrire'. s task: 'tester'. s note: 'Pourquoi
+parce que'].
+      p section: 'Détails' do: [:s |
+        s section: 'Partie A' do: [:a | a task: 'x'].
+        s code: '3 + 4' language: #smalltalk.
+        s table: #(#(1 2) #('=A1 + B1'))].
+      p note: 'Conclusion
+fin du plan']
+  ]
+  testOutlineBecomesADeck [
+    | d |
+    d := self plan asDeck.
+    (self expect: (d slides collect: [:s | s title]) asArray) to equal: #('Projet' 'Objectifs' 'Détails' 'Partie A' 'Code' 'Tableau' 'Conclusion').
+    (self expect: (d slides collect: [:s | s layout]) asArray) to equal: #(#title #content #section #content #content #content #content).
+    (self expect: (d at: 2) elements first items) to equal: #('écrire' 'tester').
+    (self expect: (d at: 2) elements last text) to equal: 'Pourquoi
+parce que'.
+    (self expect: (d at: 5) elements first live) to beTrue.
+    (self expect: ((d at: 6) elements first object at: 'A2')) to equal: 3.
+    (self expect: (d at: 7) elements first text) to equal: 'fin du plan'.
+    (self expect: (Deck fromString: d dslString) dslString) to equal: d dslString
+  ]
+  testUntrustedOutlineGivesUntrustedDeck [
+    | o |
+    o := self plan.
+    o trusted: false.
+    (self expect: o asDeck isTrusted) to beFalse.
+    (self expect: ((o asDeck at: 6) elements first object) trusted) to beFalse
+  ]
+  testOutlineOnASlideIsItsTree [
+    | scr v d |
+    d := Deck title: 'x' do: [:k | k slide: 'Le plan' do: [:s | s object: self plan]].
+    scr := Screen width: 80 height: 24.
+    v := SlideView new deck: d; yourself.
+    v bounds: scr bounds.
+    v drawOn: (Canvas on: scr).
+    (self expect: ((scr lines inject: '' into: [:a :l | a , l]) indexOfSubstring: 'Objectifs')) to beGreaterThan: 0
+  ]
+  testPresentThisOutline [
+    | scr desktop tool before |
+    scr := Screen width: 100 height: 30.
+    desktop := Desktop on: scr.
+    tool := desktop launch: OutlineTool.
+    [tool setOutline: self plan.
+     before := desktop applications size.
+     tool presentOutline.
+     (self expect: desktop applications size) to equal: before + 1.
+     (self expect: (desktop applications detect: [:a | a class == DeckTool]) deck size) to equal: 7]
+      ensure: [desktop applications copy do: [:a | a quit]]
+  ]
+]
+
+TestCase subclass: DeckExportTest [
+  testMarkdown [
+    | m |
+    m := DeckModelTest new sample asMarkdown.
+    (self expect: (m indexOfSubstring: '# Le tableur objet')) to equal: 1.
+    (self expect: (m indexOfSubstring: '- cellules objets')) to beGreaterThan: 0.
+    (self expect: (m indexOfSubstring: '> insister')) to beGreaterThan: 0.
+    (self expect: (m indexOfSubstring: '| A | B |')) to beGreaterThan: 0.
+    (self expect: (m indexOfSubstring: '| 3 |')) to beGreaterThan: 0.
+    (self expect: (m indexOfSubstring: '```smalltalk')) to beGreaterThan: 0.
+    "le code n'est pas évalué"
+    (self expect: (m indexOfSubstring: '→ 7')) to equal: 0
+  ]
+  testHtmlIsEscapedAndSelfContained [
+    | d h |
+    d := Deck title: '<script>' do: [:k | k slide: 'a & b' do: [:s | s text: '<b>"x"</b>'. s object: #(1 2) lineChart]].
+    h := d asHtml.
+    (self expect: (h indexOfSubstring: '<script>')) to equal: 0.
+    (self expect: (h indexOfSubstring: '&lt;script&gt;')) to beGreaterThan: 0.
+    (self expect: (h indexOfSubstring: 'a &amp; b')) to beGreaterThan: 0.
+    (self expect: (h indexOfSubstring: '&quot;x&quot;')) to beGreaterThan: 0.
+    (self expect: (h indexOfSubstring: '<polyline')) to beGreaterThan: 0.
+    (self expect: (h indexOfSubstring: 'http')) to equal: 0
+  ]
+  testMarkdownCellsEscapeBars [
+    (self expect: (DeckExport cellText: 'a|b')) to equal: 'a\|b'
+  ]
+]

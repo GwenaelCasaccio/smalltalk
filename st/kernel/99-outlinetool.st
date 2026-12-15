@@ -401,7 +401,8 @@ Application subclass: OutlineTool [
     act value: #agenda value: 'Agenda du plan' value: 'Affichage' value: [:t | t agenda].
     act value: #showSource value: 'Voir le source' value: 'Affichage' value: [:t | t showSource].
     act value: #renameOutline value: 'Titre du plan…' value: 'Plan' value: [:t | t renameOutline].
-    act value: #evaluateAll value: 'Évaluer tout le code du plan' value: 'Plan' value: [:t | t evaluateAll]
+    act value: #evaluateAll value: 'Évaluer tout le code du plan' value: 'Plan' value: [:t | t evaluateAll].
+    act value: #presentOutline value: 'Présenter ce plan' value: 'Plan' value: [:t | t presentOutline]
   ]
   OutlineTool class >> defineKeys: k [
     super defineKeys: k.

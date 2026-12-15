@@ -405,8 +405,21 @@ Object subclass: DeckReader [
     args := (1 to: aMessage arguments size) collect: [:i |
       i = blockAt ifTrue: [nil] ifFalse: [self valueOf: (aMessage arguments at: i) depth: 0]].
     args := args asArray.
+    args doWithIndex: [:v :i | i = blockAt ifFalse: [(self arg: v fits: sel at: i) ifFalse: [^self fail: 'bad argument for ' , sel printString at: aMessage]]].
     blockAt = 0 ifTrue: [^[r perform: sel withArguments: args] on: DeckError do: [:e | self fail: e messageText at: aMessage]].
     ^self run: (aMessage arguments at: blockAt) on: ([r perform: sel withArguments: args] on: DeckError do: [:e | self fail: e messageText at: aMessage])
+  ]
+  "forme attendue de chaque argument : texte (titres, textes, code, notes), symbole (mise en page),
+   booléen (révélation, live), tableau de textes (points) ; object: prend toute valeur lue"
+  arg: v fits: sel at: i [
+    (sel == #object: or: [sel == #left: or: [sel == #right:]]) ifTrue: [^true].
+    (sel == #layout: or: [sel == #slide:layout: or: [sel == #slide:layout:do:]]) ifTrue: [
+      (i = 2 or: [sel == #layout:]) ifTrue: [^v isSymbol]].
+    (sel == #bullets: or: [sel == #bullets:reveal:]) ifTrue: [
+      i = 1 ifTrue: [^v isArray and: [v allSatisfy: [:x | x isString]]].
+      ^v == true or: [v == false]].
+    sel == #code:live: ifTrue: [i = 2 ifTrue: [^v == true or: [v == false]]].
+    ^v isString
   ]
   stringOf: aNode [
     | v |

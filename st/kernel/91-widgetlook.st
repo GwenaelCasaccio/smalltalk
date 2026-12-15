@@ -420,4 +420,4 @@ Object subclass: PixelLook [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Color Form IconPalette Icons Object OrderedCollection Path PixelCanvas Rasterizer Rect"
+"requires: Array Color Fonts Form IconPalette Icons Object OrderedCollection Path PixelCanvas Rasterizer Rect"

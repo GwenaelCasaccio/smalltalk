@@ -18,6 +18,8 @@ Application subclass: DeckTool [
     act value: #openFile value: 'Ouvrir…' value: 'Fichier' value: [:t | t openFile].
     act value: #save value: 'Enregistrer' value: 'Fichier' value: [:t | t save].
     act value: #saveAs value: 'Sous un autre nom…' value: 'Fichier' value: [:t | t saveAs].
+    act value: #exportMarkdown value: 'Markdown : exporter…' value: 'Fichier' value: [:t | t export: #markdown].
+    act value: #exportHtml value: 'HTML : exporter…' value: 'Fichier' value: [:t | t export: #html].
     act value: #undoDeck value: 'Annuler' value: 'Édition' value: [:t | t undo].
     act value: #redoDeck value: 'Rétablir' value: 'Édition' value: [:t | t redo].
     act value: #applyText value: 'Valider le texte' value: 'Diapositive' value: [:t | t applyText].
@@ -171,6 +173,15 @@ Application subclass: DeckTool [
   writeTo: aPath [
     [self fs write: aPath with: deck dslString] on: Error do: [:e | ^desktop message: 'Écriture impossible : ' , e messageText].
     desktop message: 'Enregistrée : ' , aPath
+  ]
+  "Markdown ou page HTML autonome (99-deckexport.st)"
+  export: aFormat [
+    | ext |
+    ext := aFormat == #html ifTrue: ['.html'] ifFalse: ['.md'].
+    desktop chooseNewFile: 'Exporter la présentation' initial: deck title , ext then: [:p |
+      [self fs write: p with: (aFormat == #html ifTrue: [deck asHtml] ifFalse: [deck asMarkdown])]
+        on: Error do: [:e | ^desktop message: 'Écriture impossible : ' , e messageText].
+      desktop message: 'Exportée : ' , p]
   ]
   "--- mode présentation : une fenêtre de la diapositive en plein écran"
   presentFrom: i [
