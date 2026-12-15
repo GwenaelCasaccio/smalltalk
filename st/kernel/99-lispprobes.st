@@ -218,7 +218,7 @@ Object subclass: RuntimeProbeEvent [
   | probe words |
   RuntimeProbeEvent class >> probe: aProbe words: anArray [ ^self new setProbe: aProbe words: anArray ]
   setProbe: p words: a [ probe := p. words := a ]
-  probe [ ^probe ]
+  runtimeProbe [ ^probe ]
   words [ ^words ]
   at: aSymbol [
     | i kind w |
