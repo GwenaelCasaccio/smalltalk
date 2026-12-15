@@ -1138,6 +1138,141 @@ Eval [
     budget: 600_000_000,
 };
 
+const SNAPSHOT: Target = Target {
+    name: "snapshot",
+    // manifestes et index des snapshots d'images (st/kernel/88-imagezsnapshot.st, migration des images,
+    // étape 9) : textes lus dans le magasin (non fiables) ; la lecture ne lève que ImageFormatError, un
+    // manifeste accepté se réécrit en lui-même (même texte, même ID), un index accepté a autant de pages
+    // que sa longueur en demande
+    driver: r#"
+Object subclass: FzSnapshot [
+  "un manifeste, un index"
+  FzSnapshot class >> seeds [
+    | s h |
+    s := ImageSnapshot new.
+    h := String new: 64 withAll: $a.
+    s parent: '0123456789abcdef'; name: 'n\o
+m'; description: 'd'; date: 12; session: 'x'; digest: h; index: h; classes: h; size: 4128.
+    s metaAt: 'image.contract' put: '1'.
+    ^{s text. 'stindex 1
+piece 5000 ' , h , ' ' , h , '
+piece 0
+'}
+  ]
+  FzSnapshot class >> check: in [
+    | m r |
+    m := [ImageSnapshot fromText: in id: nil] on: ImageFormatError do: [:e | e return: nil].
+    m isNil ifFalse: [
+      r := ImageSnapshot fromText: m text id: m id.
+      r text = m text ifFalse: [^'manifeste qui ne se relit pas en lui-même']].
+    r := [ImageSnapshotStore indexFromText: in] on: ImageFormatError do: [:e | e return: nil].
+    r isNil ifFalse: [
+      (r allSatisfy: [:pc | (pc at: 2) size = ((pc at: 1) + 4095 // 4096)]) ifFalse: [^'index incohérent']].
+    ^nil
+  ]
+]
+Eval [
+  Fuzz seeds: FzSnapshot seeds.
+  Fuzz run: [:in | FzSnapshot check: in]
+]
+"#,
+    lisp: &[],
+    dictionary: &[
+        b"stsnapshot 1\n",
+        b"stindex 1\n",
+        b"piece ",
+        b"meta ",
+        b"parent ",
+        b"\\n",
+        b"\\\\",
+        b"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    ],
+    max_len: 4096,
+    budget: 200_000_000,
+};
+
+const MIGRATE: Target = Target {
+    name: "migrate",
+    // migration de bout en bout (st/kernel/88-imagezrecompile.st, 88-imagezcommand.st, migration des
+    // images, étape 8) : la section 'objects' d'une petite image avec du code (ImageBuilder minimal et
+    // Point, méthodes compilées dans l'image) ; si le vérificateur l'accepte, l'éditeur traduit le code
+    // vers un contrat plus ancien, l'écrit, le relit, le ramène au contrat du runtime et recompile Point
+    // depuis ses sources : seules ImageFormatError et ImageMigrationError sont permises, et l'image
+    // écrite doit être saine
+    driver: r#"
+Object subclass: FzMigrate [
+  Template := nil.
+  Roots := nil.
+  Seed := nil.
+  Old := nil.
+  FzMigrate class >> prepare [
+    | b e f out |
+    b := ImageBuilder minimal.
+    b defineClass: 'Point' superclass: (b rootNamed: 'cls-object') ivars: #('x' 'y').
+    e := ImageEditor on: (ImageHeap on: (ImageFile fromBytes: b contents)).
+    #('x ^x' 'sum ^x + y' 'sel ^#(1 $a ''s'' #(2)) collect: [:v | v]' 'size2 ^x size' 'cond: a ^a > 0 ifTrue: [x] ifFalse: [y]')
+      do: [:s | e compile: s in: 'Point'].
+    f := ImageFile fromBytes: e imageFile contents.
+    Template := f.
+    Roots := f section: 'roots'.
+    Seed := f section: 'objects'.
+    out := WriteStream on: (String new: 20000).
+    ImageContract current text splitLines do: [:l | | w |
+      w := l lines.
+      ((w size >= 3 and: [(w at: 1) = 'opcode' and: [(w at: 3) = 'SEND_SPECIAL']]) or: [w notEmpty and: [(w at: 1) = 'quick']])
+        ifFalse: [
+          (w size >= 3 and: [(w at: 1) = 'opcode' and: [(w at: 2) asInteger > 28]])
+            ifTrue: [out nextPutAll: 'opcode '; print: (w at: 2) asInteger - 1; nextPutAll: (l copyFrom: 8 + (w at: 2) size to: l size)]
+            ifFalse: [out nextPutAll: l].
+          out nl]].
+    Old := ImageContract fromText: out contents
+  ]
+  FzMigrate class >> seed [ ^Seed ]
+  FzMigrate class >> allowed: x [ ^(x isKindOf: ImageFormatError) or: [x isKindOf: ImageMigrationError] ]
+  FzMigrate class >> check: in [
+    | f h ps bytes |
+    f := ImageFile basicNew setHeader: Template header sections: OrderedCollection new.
+    f section: 'objects' put: in.
+    f section: 'roots' put: Roots.
+    ^[h := ImageHeap on: f contract: ImageContract current.
+      ps := (ImageVerifier on: h) verify.
+      ps isEmpty
+        ifFalse: [nil]
+        ifTrue: [| e |
+          e := ImageEditor on: h.
+          e translateCodeTo: Old.
+          bytes := e imageFile contents.
+          e := ImageEditor on: (ImageHeap on: (ImageFile fromBytes: bytes)).
+          e translateCode.
+          e recompileClass: 'Point' translator: nil.
+          bytes := e imageFile contents.
+          ps := (ImageVerifier on: (ImageHeap on: (ImageFile fromBytes: bytes))) verify.
+          ps isEmpty ifTrue: [nil] ifFalse: ['image migrée invalide : ' , ps first]]]
+      on: Error do: [:x | (self allowed: x) ifTrue: [x return: nil] ifFalse: [x pass]]
+  ]
+]
+Eval [
+  FzMigrate prepare.
+  Fuzz seeds: {FzMigrate seed}.
+  Fuzz run: [:in | FzMigrate check: in]
+]
+"#,
+    lisp: &[],
+    dictionary: &[
+        &[0, 16, 0, 0, 0, 0, 0, 0],
+        &[1, 0, 0, 0, 0, 0, 0, 0],
+        &[2, 0, 0, 0, 0, 0, 0, 0],
+        &[0; 8],
+        &[0xff; 8],
+        &[15, 0, 1],
+        &[28, 0, 1],
+        &[23, 0],
+        &[20, 0, 0],
+    ],
+    max_len: 65536,
+    budget: 2_000_000_000,
+};
+
 const CHANGELOG: Target = Target {
     name: "changelog",
     // texte d'un changelog de migration d'image (st/kernel/88-imagezmigrate.st, migration des images,
@@ -1224,8 +1359,10 @@ fn target_named(n: &str) -> &'static Target {
         "imageheap" => &IMAGE_HEAP,
         "imageverify" => &IMAGE_VERIFY,
         "changelog" => &CHANGELOG,
+        "migrate" => &MIGRATE,
+        "snapshot" => &SNAPSHOT,
         _ => panic!(
-            "cible inconnue : {n} (wire dbcodec dblog parser compiler outline grammar shell font reflector image imageheap imageverify changelog)"
+            "cible inconnue : {n} (wire dbcodec dblog parser compiler outline grammar shell font reflector image imageheap imageverify changelog migrate snapshot)"
         ),
     }
 }
@@ -1330,6 +1467,22 @@ fn changelog_smoke() {
 }
 
 /// Courte campagne déterministe : aucun constat attendu.
+#[test]
+fn snapshot_smoke() {
+    let (e, found) = campaign(&SNAPSHOT, 1, 300, 600);
+    let r = report(&SNAPSHOT, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn migrate_smoke() {
+    let (e, found) = campaign(&MIGRATE, 1, 30, 600);
+    let r = report(&MIGRATE, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
 #[test]
 fn imageverify_smoke() {
     let (e, found) = campaign(&IMAGE_VERIFY, 1, 60, 600);

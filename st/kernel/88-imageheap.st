@@ -147,19 +147,34 @@ Object subclass: ImageAddressTable [
 ]
 
 Object subclass: ImageWriter [
-  | contract addresses order next roots excluded formats processClass ctxIndex stateIndex formatIndex weakRefs |
+  | contract addresses order next roots excluded formats processClass ctxIndex stateIndex formatIndex weakRefs layout placed extra fresh |
   "adresse du premier objet dans l'image (un pointeur n'est jamais 0)"
   ImageWriter class >> base [ ^4096 ]
   "image préservée du système vivant"
   ImageWriter class >> snapshot [ ^self new snapshot ]
+  "image du système vivant écrite dans un fichier : parcours et écriture sans que d'autres processus
+   tournent entre eux (l'optimiseur, un minuteur, une application changeraient des objets déjà
+   parcourus, ou en ajouteraient : la commande `st image save`)"
+  ImageWriter class >> snapshotTo: aPath [ ^self new snapshotDuring: [:f | f writeTo: aPath] ]
+  "même chose, les objets placés comme dans une image parente (ImageLayout, nil : dans l'ordre du
+   parcours) : deux images proches ont alors presque toutes leurs pages en commun (snapshots)"
+  ImageWriter class >> snapshotTo: aPath like: aLayoutOrNil [ ^self new layout: aLayoutOrNil; snapshotDuring: [:f | f writeTo: aPath] ]
+  layout: anImageLayoutOrNil [ layout := anImageLayoutOrNil ]
   "le parcours se fait à la priorité la plus haute : aucun autre processus ne change le système
-   entre la découverte des objets et leur écriture (les octets sont écrits plus tard, par la section)"
-  snapshot [
+   entre la découverte des objets et leur écriture (les octets sont écrits plus tard, par la section,
+   elle aussi à la priorité la plus haute ; les processus qui tournent entre les deux ne doivent
+   changer aucun objet : sinon snapshotTo:)"
+  snapshot [ ^self snapshotDuring: [:f | f] ]
+  "aBlock reçoit l'image et s'exécute à la priorité la plus haute"
+  snapshotDuring: aBlock [
     | old |
     excluded := self processor activeProcess.
+    "son environnement et son répertoire courant sont notés à la première demande (Fs, un chemin
+     relatif) : avant le parcours, sinon ils apparaîtraient pendant l'écriture"
+    ImageFile files cwdOrNil.
     old := excluded priority.
     excluded priority: self processor highestPriority.
-    ^[self primSnapshot] ensure: [excluded priority: old]
+    ^[aBlock value: self primSnapshot] ensure: [excluded priority: old]
   ]
   "l'ordonnanceur (seul service nommé ici)"
   processor [ ^Processor ]
@@ -171,7 +186,8 @@ Object subclass: ImageWriter [
     roots do: [:r | ImageWords put: (r == 0 ifTrue: [0] ifFalse: [self wordOf: r value]) on: rootBytes].
     f := ImageFile new.
     f header at: 'base' put: ImageWriter base printString.
-    f header at: 'objects' put: order size printString.
+    layout isNil ifFalse: [self relayout].
+    f header at: 'objects' put: (placed isNil ifTrue: [order size] ifFalse: [placed size + extra size]) printString.
     objects := ImageSectionWriter size: next - ImageWriter base writer: [:sink | self writeObjectsAtTopPriorityOn: sink].
     f section: 'objects' put: objects.
     f section: 'roots' put: rootBytes contents.
@@ -289,10 +305,46 @@ Object subclass: ImageWriter [
     [self writeObjectsOn: aSink] ensure: [p priority: old]
   ]
   writeObjectsOn: aSink [
-    | b |
+    | b x |
     b := ImageWordBuffer on: aSink.
-    order do: [:x | self write: x on: b].
+    placed isNil ifTrue: [order do: [:o | self write: o on: b]. ^b flush].
+    1 to: placed size do: [:r |
+      x := placed at: r.
+      x isNil ifTrue: [self writeFiller: r on: b] ifFalse: [self write: x on: b]].
+    extra do: [:o | self write: o on: b].
     b flush
+  ]
+  "--- placement comme dans une image parente : un objet de même oid et de même taille garde
+   l'adresse qu'il avait, les autres vont à la fin ; la place d'un objet disparu devient un ByteArray
+   de même taille (son oid s'il est mort, un oid neuf si l'objet a changé de taille), que plus rien
+   ne désigne (rendu par la première collecte après l'import)"
+  relayout [
+    | r top resized |
+    placed := Array new: layout size.
+    resized := OrderedCollection new.
+    extra := OrderedCollection new.
+    top := 0.
+    order do: [:o |
+      top := top max: o identityHash.
+      r := layout rankOfOid: o identityHash.
+      (r notNil and: [(placed at: r) isNil and: [(layout bytesAt: r) = (24 + (8 * (self wordsOf: o)))]])
+        ifTrue: [placed at: r put: o. addresses at: o put: (layout addressAt: r)]
+        ifFalse: [
+          r isNil ifFalse: [resized add: r].
+          extra add: o]].
+    next := layout end.
+    extra do: [:o | addresses at: o put: next. next := next + 24 + (8 * (self wordsOf: o))].
+    top := top max: layout maxOid.
+    fresh := Dictionary new.
+    resized do: [:i | top := top + 1. fresh at: i put: top]
+  ]
+  writeFiller: r on: b [
+    | n |
+    n := (layout bytesAt: r) - 24.
+    b putWord: (self wordOf: ByteArray).
+    b putWord: (fresh at: r ifAbsent: [layout oidAt: r]).
+    b putWord: n * 256 + 1.
+    1 to: n // 8 do: [:i | b putWord: 0]
   ]
   write: x on: b [
     | f |
@@ -326,7 +378,8 @@ Object subclass: ImageHeap [
     image := anImageFile.
     contract := anImageContract.
     contract isNil ifTrue: [^ImageFormatError new signal: 'image: no contract description'].
-    contract version = 1 ifFalse: [^ImageFormatError new signal: 'image: unknown contract ' , contract version printString].
+    "la disposition est décrite par le contrat de l'image : toute version jusqu'à celle du runtime se lit"
+    (contract version between: 0 and: ImageContract current version) ifFalse: [^ImageFormatError new signal: 'image: unknown contract ' , contract version printString].
     source := image source ifNil: [ImageStringSource on: ''].
     ext := image extentOf: 'objects'.
     ext isNil ifTrue: [^ImageFormatError new signal: 'image: no objects section'].
@@ -619,7 +672,7 @@ Object subclass: ImageInspector [
   report [
     | s |
     s := WriteStream on: String new.
-    heap image header fields do: [:a | a key = ImageHeader contractTextKey ifFalse: [s nextPutAll: a key; nextPutAll: ': '; nextPutAll: a value; nl]].
+    heap image header fields do: [:a | (a key = ImageHeader contractTextKey or: [a key = 'objects']) ifFalse: [s nextPutAll: a key; nextPutAll: ': '; nextPutAll: a value; nl]].
     s nextPutAll: 'objects: '; print: heap objectCount; nl.
     s nextPutAll: 'classes: '; print: heap classes size; nl.
     self processes do: [:p | s nextPutAll: 'process: '; print: p name; nextPutAll: ' priority '; print: p priority; nextPutAll: ' state '; print: p state; nl].
@@ -628,7 +681,7 @@ Object subclass: ImageInspector [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association BoxedFloat64 Character CompiledMethod Context Dictionary Float ImageBytes
+"requires: Array Association BoxedFloat64 ByteArray Character CompiledMethod Context Dictionary Float ImageBytes
   ImageContract ImageFile ImageFormatError ImageHeader ImageSectionWriter ImageStringSource
   LargePositiveInteger LispEnvironment MembraneRef Object OrderedCollection Process Processor SmallFloat64
   SmallInteger String WeakRef WriteStream"

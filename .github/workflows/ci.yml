@@ -261,6 +261,29 @@ jobs:
       - name: fenêtre Cocoa (session graphique de l'exécuteur)
         run: ST_DISPLAY=ffi/st-display ./target/release/st --test ffi/tests/display-window.st
 
+  image-corpus:
+    name: Corpus d'images (écrites par une révision plus ancienne, migrées, démarrées)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: st de la révision testée
+        run: cargo build --release --bin st
+      - name: image écrite par cette révision (contrat N)
+        run: tests/image-corpus/run.sh HEAD
+      - name: image écrite par la base (master)
+        run: tests/image-corpus/run.sh "$(git merge-base HEAD origin/master)"
+      - name: image écrite par la dernière version publiée
+        run: |
+          tag=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
+          if [ -n "$tag" ]; then tests/image-corpus/run.sh "$tag"; else echo "aucune version publiée"; fi
+
   fuzz:
     name: Fuzz (courtes campagnes, déterministes)
     runs-on: ubuntu-latest

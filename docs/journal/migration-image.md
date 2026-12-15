@@ -225,3 +225,150 @@ En Smalltalk (`st/kernel/88-imagezsemantic.st`). Trois mécanismes, du plus pur 
 - **Pas encore** :
   - les collections persistantes (`PMap`, `PSet` : arbres rangés par le hachage) se migrent par une action différée ;
   - la simulation n'a pas `perform:`, les exceptions ni les processus.
+
+## Étape 8 (#79) : commande, politique de compatibilité, corpus en CI, guide (2026-12-15)
+
+- **Commande** `st [FICHIERS.st] image info|verify|migrate|start|save …`. Le binaire ne fait que passer
+  les arguments qui suivent `image` à `ImageCommand cliRun:`, après les fichiers. Le code de sortie
+  passe par l'op `Sys` 75, comme `--test`. `ImageCommand capture:` rend le rapport au lieu de l'écrire
+  (tests). Guide : `docs/migration-image.md`.
+- **Chaîne complète** (`ImageMigrationChain`, `st/kernel/88-imagezcommand.st`) :
+  - vérification de la source ;
+  - si le contrat diffère : code traduit par les noms, et tables rangées à nouveau quand la ligne
+    `hash` diffère. Cette ligne est nouvelle dans le contrat (`hash string djb2 30`, version 1 pas
+    encore publiée) : un changement de la fonction de hachage des chaînes se voit dans l'image ;
+  - étapes du changelog ;
+  - vérification de chaque écriture.
+
+  Le rapport tient en lignes : provenance, code traduit, tables, `objects n moved m`, étapes,
+  avertissements (activations gardées sur une ancienne version, actions différées). La disposition des
+  objets (toutes les autres lignes du contrat) ne se traduit pas : une différence demande un changelog
+  du noyau pour la version (`kernelChangelogFor:`, aucun pour l'instant), sinon refus.
+- **Politique** (`ImageMigrationChain class >> policyFor:current:`) :
+  - contrat N : direct ;
+  - N-1 : migrée à la volée par `ImageLoader class >> install:thenEvaluate:`, vers `IMAGE.contractN` à
+    côté ; un fichier plutôt qu'une seconde copie en mémoire, car le système entier fait 14,8 Mo ;
+  - plus ancien : refus, avec la commande à lancer.
+
+  Le lecteur (`ImageHeap`) accepte tout contrat jusqu'à celui du runtime, puisque la disposition est
+  décrite par le contrat de l'image.
+- **Corpus en CI** (job `image-corpus`, `tests/image-corpus/run.sh REF`).
+  - Le `st` de REF est construit dans un worktree, à part ; il charge `make.st` de REF (application,
+    tables de hachage, tests, processus suspendu sous `ensure:`) et écrit l'image (`image save`).
+  - Le `st` de la révision testée l'inspecte, la vérifie, la démarre telle quelle (N, ou N-1 migrée à
+    la volée), la migre par la chaîne, puis démarre l'image migrée. `check.st` réveille le processus,
+    attend le résultat (42, `ensure:` fait) et passe les tests de l'application.
+  - REF : la révision elle-même, la base (`git merge-base HEAD origin/master`), la dernière version
+    publiée (`v*`). Une REF qui n'a pas encore la commande est sautée.
+  - Pas de binaires dans le dépôt : une image du système entier fait 14,8 Mo, et le corpus vient
+    toujours des révisions d'avant.
+- **Ce que le corpus a trouvé au premier lancement avec le vrai binaire** (les harnais ne le voyaient
+  pas) :
+  - `ImageWriter snapshot` parcourait à la priorité la plus haute, mais l'image s'écrivait plus tard.
+    Entre les deux, l'optimiseur adaptatif (qui ne tourne pas dans les harnais) créait sa table
+    `stats`, et un chemin relatif notait `#cwd` dans l'environnement du processus : « the system
+    changed during the snapshot ». Correction : `ImageWriter class >> snapshotTo:` (`snapshotDuring:`)
+    fait parcours et écriture sous la même priorité, et le répertoire courant est noté avant le
+    parcours.
+  - `READ_AT` lit au plus 16 Mo par appel. Le système entier sous le binaire (18,4 Mo, plus d'objets
+    que dans les harnais) était tronqué à la lecture : `verify` passait (lecture par pages), le
+    runtime refusait l'import. Correction : `ImageFileSource>>bigBytesAt:size:` lit par morceaux de
+    16 Mo, et ne change rien en dessous (le tas des harnais n'a pas la place d'une copie de plus).
+- **Fuzz de bout en bout** : cible `migrate`.
+  - Image avec du code, section des objets forgée. Ce que le vérificateur accepte est traduit vers un
+    contrat plus ancien, écrit, relu, ramené au contrat du runtime, puis `Point` est recompilée.
+  - Seules `ImageFormatError` et `ImageMigrationError` sont permises, et l'image écrite doit être saine.
+  - 598 exécutions en 3 minutes, aucun constat ; `migrate_smoke` : 30 exécutions dans la CI.
+- **Tests** : `tests/stl/88-imagecommand.st` (≈ 3 min réelles), sur le système entier.
+  - `save`, `verify`, commande inconnue, politique.
+  - Une image de contrat N-1 fabriquée (code sans `SEND_SPECIAL` ni méthodes rapides, tables rangées
+    pour FNV) migrée avec un changelog d'application : rapport, méthode ajoutée.
+  - Refus d'une sortie existante, et d'une commande sans sortie.
+  - La même image N-1 démarrée directement, migrée à la volée : elle passe ses tests.
+- **Pas fait** : l'outil du bureau (inspecter une image, lancer une migration), qui reste facultatif.
+  La commande `st image …` et l'inspecteur (`ImageInspector`) en sont la base.
+
+## Étape 9 (#80) : snapshots, arbre, stockage adressé par contenu (2026-12-15)
+
+Tout est en Smalltalk, dans `st/kernel/88-imagezsnapshot.st` (guide : `docs/migration-image.md`,
+« Snapshots »).
+
+- **Magasin** (`ImageSnapshotStore`, un répertoire) :
+  - `pages/xx/HASH` : pages de 4 Kio et blobs, rangés une fois sous leur SHA-256 (natif par `Crypto`) ;
+  - `snapshots/ID` : manifestes ;
+  - `tags/NOM`, `work/` (passage).
+- **Découpage**. L'image est coupée aux limites de ses sections, et chaque morceau commence une page :
+  la section des objets reste alignée quel que soit l'en-tête.
+- **Index**. Un blob texte `stindex 1` liste les morceaux (longueur, hashes des pages). Les empreintes
+  des classes sont un autre blob (`stclasses 1`).
+- **Manifeste** (`ImageSnapshot`) : texte canonique, valeurs échappées. On y trouve la filiation, le
+  nom, la description, la date, la session, la somme de l'image, l'index, les classes, la taille et
+  les méta-informations. L'ID est le début de son SHA-256, vérifié à chaque lecture.
+- **Méta-informations** lues sans démarrer l'image : champs de l'en-tête, `heap-bytes`, classes,
+  processus, migrations. `list` et `info` ne lisent que les manifestes (test : 300 snapshots, toutes
+  les pages retirées).
+- **Partage des pages**. L'écrivain place les objets dans l'ordre de leur découverte : un objet ajouté
+  tôt décalerait toutes les adresses suivantes, donc tous les pointeurs vers elles, et il n'y aurait
+  plus de partage. `ImageWriter snapshotTo:like:` place donc chaque objet comme dans le snapshot
+  parent (`ImageLayout`, lue dans les pages du parent) :
+  - même oid et même taille : même adresse ;
+  - sinon à la fin ;
+  - la place d'un objet disparu devient un ByteArray que rien ne désigne. Il garde l'oid de l'objet
+    mort, pour des pages stables, ou prend un oid neuf si l'objet vit encore ailleurs, pour qu'il n'y
+    ait jamais deux fois le même oid.
+
+  Le compactage du GC est sans effet sur le partage, puisque la place vient des oid et non des
+  adresses en mémoire.
+
+  Mesures sur le système entier, avec le binaire (≈ 4 550 pages) :
+
+  | Cas | Pages neuves |
+  |---|---|
+  | 1er snapshot | 4 538 sur 4 547 |
+  | après une méthode et des globales ajoutées | 242 sur 4 554 (94,7 % partagées) |
+  | migration par la chaîne | 3 sur 4 549 |
+  | branche faite après `open` (import, changement) | 434 sur 4 548 |
+
+  Trois snapshots d'une image de 18,6 Mo tiennent en 21 Mo.
+
+  Cliquet : `tests/stl/88-imagesnapshot.st` exige au moins 85 % de pages partagées.
+- **Mémoire**. Le parent du système entier a 217 000 objets. Une table `oid → rang` en `Dictionary`
+  ne tenait pas dans le tas des harnais (64 Mo) : deux tableaux bien plus grands que demandé. Elle est
+  remplacée par un seul tableau à adressage ouvert (2^19 cases), et les tableaux des oid et des
+  adresses sont alloués une fois, d'après le nombre d'objets de l'en-tête.
+- **Ouvrir** (`open`). L'image est rendue dans `work/`, puis importée. Le texte évalué dans le monde
+  importé (`ImageSnapshotStore opened:in:file:then:`) note le snapshot ouvert comme parent du suivant
+  (`Current`, partagée : cliquet `#writtenClassVariables` 202 → 203), retire le fichier, puis évalue
+  le texte de l'utilisateur.
+- **Export et import**. L'export est l'image avec, à la fin de son en-tête, `snapshot-manifest` et
+  `snapshot-classes`. L'import retire ces deux champs, et l'image retrouve ses octets (copie section
+  par section, pas `ImageRewriter`, qui réécrit l'en-tête et le journal) : même somme, même manifeste,
+  même ID. Le parent peut manquer, et le snapshot paraît alors comme une racine.
+- **Intégrité**. Chaque page est vérifiée par son hash à la lecture, et une image rendue doit
+  retrouver sa somme ; sinon le fichier n'est pas laissé.
+- **Suppression** : une feuille seulement, ses étiquettes avec elle ; `prune` retire les pages
+  orphelines et vide `work/`. Aucune suppression automatique.
+- **Commandes** : `st image list|info|snapshot|open|diff|tag|migrate|export|import|delete|prune`. Un
+  argument qui nomme un fichier est une image (`info`, `migrate` gardent leur sens de l'étape 8). Une
+  référence est une étiquette, un ID ou un début d'ID, ou un nom, sans ambiguïté.
+- **Tests**
+  - `tests/sunit/imagesnapshot.st` (13 tests, petites images) :
+    - manifestes et refus, index ;
+    - image rendue octet pour octet, pages partagées, page abîmée refusée ;
+    - résolution ;
+    - 300 snapshots sans pages ;
+    - export puis import identiques, différences, enfant migré ;
+    - propriété du ramasse-miettes : tirages, suppressions de feuilles, `prune`, puis chaque snapshot
+      restant rend son image.
+  - `tests/stl/88-imagesnapshot.st` (système entier, ≈ 2 min 20) : deux snapshots et le cliquet de
+    partage, différences, arbre, puis `open` du premier, changement et branche ; le premier rend
+    toujours son image (somme recalculée sur tout le fichier).
+- **Fuzz** : cible `snapshot` (manifestes et index), 8 893 exécutions en 2 min, aucun constat.
+- **Pas fait** :
+  - snapshot à chaud (clonage du monde, écriture en arrière-plan) : le snapshot se prend à un point
+    fixe, sous la priorité la plus haute ;
+  - signature des images partagées ;
+  - position dans `~/.st_changes` ;
+  - outil du bureau qui montre l'arbre.
+
+  Le format laisse la place de tout cela (méta-informations libres du manifeste).

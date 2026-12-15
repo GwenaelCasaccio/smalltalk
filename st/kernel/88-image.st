@@ -222,6 +222,21 @@ ImageSource subclass: ImageFileSource [
       pages size >= ImageFileSource maxPages ifTrue: [pages := Dictionary new].
       pages at: k put: (ImageFile files read: path at: k * ImageFileSource pageSize size: ImageFileSource pageSize)]
   ]
+  "un appel système lit au plus 16 Mo (READ_AT) : une grande section (le système entier) se lit par
+   morceaux"
+  ImageFileSource class >> chunkSize [ ^16777216 ]
+  bigBytesAt: pos size: n [
+    | s p c |
+    n <= ImageFileSource chunkSize ifTrue: [^ImageFile files read: path at: pos size: n].
+    s := WriteStream on: (String new: n).
+    p := pos.
+    [p < (pos + n)] whileTrue: [
+      c := ImageFile files read: path at: p size: (ImageFileSource chunkSize min: pos + n - p).
+      c isEmpty ifTrue: [^s contents].
+      s nextPutAll: c.
+      p := p + c size].
+    ^s contents
+  ]
   wordAt: pos [
     | off |
     off := pos \\ ImageFileSource pageSize.
@@ -230,7 +245,7 @@ ImageSource subclass: ImageFileSource [
   ]
   bytesAt: pos size: n [
     | s p end k off take |
-    (n >= ImageFileSource pageSize) ifTrue: [^ImageFile files read: path at: pos size: (n min: size - pos)].
+    (n >= ImageFileSource pageSize) ifTrue: [^self bigBytesAt: pos size: (n min: size - pos)].
     s := WriteStream on: (String new: n).
     p := pos. end := pos + n min: size.
     [p < end] whileTrue: [

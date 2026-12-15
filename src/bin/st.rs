@@ -70,6 +70,10 @@ Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécu
                  profil du code Smalltalk (Profiler) pendant le chargement des FILE, écrit au
                  format callgrind (KCachegrind, callgrind_annotate) avec les sources des méthodes
                  dans FICHIER.sources/ ; ST_PROFILE_PERIOD = période (instructions, 10000)
+  image COMMANDE  après les FILE, commande des images préservées (en Smalltalk : ImageCommand) :
+                 info IMAGE, verify IMAGE, migrate IMAGE -o SORTIE [--changelog F], start IMAGE
+                 [--eval TEXTE], save SORTIE ; tous les arguments qui suivent sont les siens
+                 (docs/migration-image.md)
   --chat-server  après les FILE, serveur de discussion sans interface (ne rend pas la main) ;
                  réglages par les variables ST_CHAT_DIR, ST_CHAT_HOST, ST_CHAT_PORT, ST_CHAT_OPEN,
                  ST_CHAT_ACCOUNTS, ST_CHAT_PLAIN, ST_CHAT_DB, ST_CHAT_RATE, ST_CHAT_ITER,
@@ -317,6 +321,8 @@ fn run() -> Result<ExitCode, String> {
     let mut opstats = false;
     let mut test = false;
     let mut chat_server = false;
+    // `st [FICHIERS] image COMMANDE …` : arguments de la commande des images (ImageCommand)
+    let mut image_command: Option<Vec<String>> = None;
     let mut native_gui = false;
     let mut test_filter: Option<String> = None;
     let mut junit: Option<String> = None;
@@ -396,10 +402,13 @@ fn run() -> Result<ExitCode, String> {
                 );
             }
             f if f.starts_with('-') => return Err(format!("unknown option {f}\n{USAGE}")),
+            "image" => {
+                image_command = Some(args.by_ref().collect());
+            }
             f => files.push(f.to_string()),
         }
     }
-    if files.is_empty() && !interactive && !test && !chat_server && !native_gui {
+    if files.is_empty() && !interactive && !test && !chat_server && !native_gui && image_command.is_none() {
         return Err(USAGE.to_string());
     }
     let runtime: Vec<(String, String)> = RUNTIME.iter().map(|(n, s)| (format!("st/{n}"), s.to_string())).collect();
@@ -541,6 +550,11 @@ fn run() -> Result<ExitCode, String> {
     }
     if native_gui {
         file_texts.push("Eval [ Desktop openNative ]\n".to_string());
+    }
+    // commande des images préservées : après les fichiers (`save` écrit le système qu'ils ont préparé)
+    if let Some(a) = &image_command {
+        let list: Vec<String> = a.iter().map(|x| st_string(x)).collect();
+        file_texts.push(format!("Eval [ ImageCommand cliRun: {{{}}} ]\n", list.join(". ")));
     }
     let late = sources.len() - kernel.len() + file_texts.len();
     // taille maximale de l'ancien tas : quatre fois sa taille de départ, au moins celle-ci
