@@ -125,6 +125,7 @@ View subclass: SheetView [
       ifTrue: [a := sel]
       ifFalse: [(self hasRange and: [self isSelectedRow: r column: k]) ifTrue: [a := t selected]].
     c fill: (Rect x: x y: y width: w height: 1) attr: a.
+    (c isDecorating and: [v isSheetChart]) ifTrue: [^c decorate: #chart rect: (Rect x: x y: y width: w height: 1) data: (v decorationData: w * 2)].
     n := Utf8 columnsOf: txt.
     n > w
       ifTrue: [
@@ -249,7 +250,7 @@ Input subclass: SheetInput [
 ]
 
 Application subclass: SheetTool [
-  | window grid input addressLabel status sheet editing computeScheduled clip listener sendBack |
+  | window grid input addressLabel status sheet editing computeScheduled clip listener sendBack charts |
   SheetTool class >> appName [ ^'Tableur' ]
   SheetTool class >> appInitial [ ^$U ]
   SheetTool class >> appDescription [ ^'tableur objet : cellules d''objets, formules en Smalltalk' ]
@@ -279,6 +280,8 @@ Application subclass: SheetTool [
     act value: #freeze value: 'Figer les volets' value: 'Feuille' value: [:t | t freeze].
     act value: #nameCell value: 'Nommer la case…' value: 'Feuille' value: [:t | t nameCell].
     act value: #recalc value: 'Calculer tout' value: 'Feuille' value: [:t | t recalc].
+    act value: #chart value: 'Graphique de la sélection' value: 'Feuille' value: [:t | t openChart: #bars].
+    act value: #lineChart value: 'Ligne (graphique)' value: 'Feuille' value: [:t | t openChart: #line].
     act value: #decimals value: 'Décimales…' value: 'Format' value: [:t | t askDecimals].
     act value: #bold value: 'Gras' value: 'Format' value: [:t | t toggleBold].
     act value: #alignRight value: 'Alignement à droite' value: 'Format' value: [:t | t align: #right].
@@ -361,6 +364,7 @@ Application subclass: SheetTool [
   refreshViews [
     grid isNil ifTrue: [^self].
     grid invalidate.
+    charts isNil ifFalse: [charts do: [:v | v invalidate]].
     editing == true ifFalse: [self showCell].
     self updateStatus
   ]
@@ -543,6 +547,32 @@ Application subclass: SheetTool [
       [sheet name: s trimSeparators at: grid address] on: Error do: [:e | desktop message: e messageText]]
   ]
   recalc [ sheet autoCompute: false. sheet recalc. self scheduleCompute ]
+  "--- graphiques : une fenêtre par graphique, refaite quand la feuille change ; la sélection d'une
+   seule colonne ou rangée de nombres, la première rangée (ou colonne) en libellés si elle est du texte"
+  openChart: aKind [
+    | t l b r sheetRef view win name |
+    t := grid selTop. l := grid selLeft. b := grid selBottom. r := grid selRight.
+    sheetRef := sheet.
+    name := grid selectionName.
+    view := ChartView new source: [SheetTool chartOf: sheetRef top: t left: l bottom: b right: r kind: aKind title: name].
+    win := self open: view title: 'Graphique ' , name.
+    charts isNil ifTrue: [charts := OrderedCollection new].
+    charts add: view.
+    ^win
+  ]
+  SheetTool class >> chartOf: aSheet top: t left: l bottom: b right: r kind: aKind title: aString [
+    | vals labs ch byRows |
+    byRows := (r - l) > (b - t).
+    vals := OrderedCollection new. labs := OrderedCollection new.
+    byRows
+      ifTrue: [l to: r do: [:c | vals add: (aSheet valueAtRow: b column: c). b > t ifTrue: [labs add: (aSheet valueAtRow: t column: c)]]]
+      ifFalse: [t to: b do: [:row | vals add: (aSheet valueAtRow: row column: r). r > l ifTrue: [labs add: (aSheet valueAtRow: row column: l)]]].
+    "un en-tête en texte n'est pas une valeur"
+    ch := SheetChart values: vals kind: aKind.
+    vals size = ch values size ifFalse: [labs isEmpty ifFalse: [ch labels: (labs asArray copyFrom: vals size - ch values size + 1 to: labs size)]].
+    ch title: aString.
+    ^ch
+  ]
   "--- recherche : prochaine case dont le texte affiché ou la formule contient le motif"
   find [ window ask: 'Trouver :' initial: '' then: [:s | self findNext: s] ]
   findNext: aString [
@@ -633,6 +663,6 @@ Eval [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Application Array Attr Character Command Constraint Debugger Desktop Error Horizontal Input
-  Inspector Key Label OrderedCollection Rect RunError Sheet SheetCell SheetCellEdit SheetFormat SheetRange
-  Smalltalk StatusBar String TextView ToolJob Utf8 Vertical View WriteStream"
+"requires: Application Array Attr Character ChartView Command Constraint Debugger Desktop Error Horizontal
+  Input Inspector Key Label OrderedCollection Rect RunError Sheet SheetCell SheetCellEdit SheetChart
+  SheetFormat SheetRange Smalltalk StatusBar String TextView ToolJob Utf8 Vertical View WriteStream"

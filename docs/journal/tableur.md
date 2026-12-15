@@ -94,3 +94,19 @@ base des plans, plans partagés inchangés). Un plan non sûr calcule sans autor
 (`trusted: false`), avec une limite de 500 ms par formule. « Ouvrir dans le tableur » (menu du
 tableau) ouvre une feuille faite du tableau ; « Renvoyer au plan » (Ctrl-S dans le Tableur) remplace
 ses cellules par une seule modification annulable du plan (colonnes, rangées, cellules).
+
+## Étape 7 : IHM native et graphiques
+
+Un graphique est une valeur (`SheetChart`, `st/kernel/99-sheetchart.st`) : `(B from: 2 to: 9)
+chart`, `A lineChart`, ou « Graphique de la sélection » / « Ligne (graphique) » dans l'outil (une
+fenêtre `ChartView` par graphique, refaite quand la feuille change ; la première rangée ou colonne
+de texte donne les libellés). Échelle de min(0, minimum) au maximum, ramenée à 0-1000, au plus une
+valeur par colonne de pixels (moyennes par paquets).
+
+- Console : dans une case, une courbe en huitièmes de cellule (`▁▂▃▄▅▆▇█`) ; dans la fenêtre, des
+  barres en huitièmes.
+- IHM native : décoration nouvelle `#chart` (`PixelLook`) — données `{#bars|#line. valeurs}`,
+  au plus 1000 entiers de 0 à 1000, vérifiées par `isValid:data:` (elles peuvent venir d'une VM
+  enfant) ; peinte en barres (couleur de la sélection, cernées d'encre) ou en ligne, sur une ligne
+  de base. La grille la note sur une case dont la valeur est un graphique, la fenêtre sur sa zone ;
+  seulement sous `c isDecorating` (rien au terminal).

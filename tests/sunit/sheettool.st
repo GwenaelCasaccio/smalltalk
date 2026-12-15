@@ -217,3 +217,80 @@ TestCase subclass: SheetOutlineTest [
       ensure: [tool quit]
   ]
 ]
+
+"graphiques (99-sheetchart.st) : valeur, courbe en caractères, décoration #chart, fenêtre"
+TestCase subclass: SheetChartTest [
+  SheetChartTest class >> defaultTimeoutMs [ ^120000 ]
+  testChartValue [
+    | ch |
+    ch := #(0 5 'x' 10 nil) chart.
+    (self expect: ch values) to equal: #(0 5 10).
+    (self expect: (ch scaled: 10)) to equal: #(0 500 1000).
+    (self expect: (ch sparkline: 3)) to equal: '▁▄█'.
+    (self expect: ((1 to: 100) asArray chart scaled: 4) size) to equal: 4.
+    (self expect: (#(3 3) chart scaled: 5)) to equal: #(1000 1000).
+    (self expect: (#(0 0) chart scaled: 5)) to equal: #(0 0).
+    (self expect: (#(-10 10) lineChart decorationData: 8)) to equal: #(#line #(0 1000)).
+    (self expect: #() chart sheetCellText) to equal: ''
+  ]
+  testFormulaMakesAChart [
+    | s |
+    s := Sheet new.
+    1 to: 4 do: [:i | s at: {i. 1} put: i].
+    s at: 'B1' formula: 'A chart'.
+    (self expect: (s at: 'B1') isSheetChart) to beTrue.
+    (self expect: (s textAtRow: 1 column: 2)) to equal: '▂▄▆█'
+  ]
+  testChartDataIsChecked [
+    (self expect: (PixelLook isValid: #chart data: #(#bars #(0 500 1000)))) to beTrue.
+    (self expect: (PixelLook isValid: #chart data: #(#pie #(0)))) to beFalse.
+    (self expect: (PixelLook isValid: #chart data: #(#bars #(1001)))) to beFalse.
+    (self expect: (PixelLook isValid: #chart data: {#bars. Array new: 1001 withAll: 0})) to beFalse.
+    (self expect: (PixelLook isValid: #chart data: #(#bars 'abc'))) to beFalse.
+    (self expect: (PixelLook isValid: #chart data: #(#line))) to beFalse
+  ]
+  testGridDecoratesChartCells [
+    | scr d app decos |
+    scr := Screen width: 100 height: 30.
+    scr collectDecorations.
+    d := Desktop on: scr.
+    app := d launch: SheetTool.
+    [1 to: 4 do: [:i | app sheet at: {i. 1} put: i * i].
+     app sheet at: 'B1' formula: 'A lineChart'.
+     d draw.
+     decos := scr decorations select: [:e | e first == #chart].
+     (self expect: decos size) to equal: 1.
+     (self expect: (decos first at: 4) first) to equal: #line.
+     (self expect: (decos first at: 4) last) to equal: #(63 250 563 1000)]
+      ensure: [app quit]
+  ]
+  testChartsArePaintedInPixels [
+    | paint a b |
+    paint := [:data | | s p |
+      s := Screen width: 20 height: 6. s collectDecorations.
+      (Canvas on: s) fill: s bounds attr: Attr plain.
+      (Canvas on: s) decorate: #chart rect: (Rect x: 1 y: 1 width: 16 height: 4) data: data.
+      p := CellPainter theme: MonolitheTheme default.
+      p paint: s.
+      (p form copyRect: (p pixelsOf: (Rect x: 1 y: 1 width: 16 height: 4))) bits].
+    a := paint value: #(#bars #(100 500 1000)).
+    b := paint value: #(#bars #(1000 500 100)).
+    (self expect: a = b) to beFalse.
+    (self expect: (paint value: #(#line #(100 500 1000))) = a) to beFalse
+  ]
+  testChartWindowFollowsTheSheet [
+    | scr d app text |
+    scr := Screen width: 100 height: 30.
+    d := Desktop on: scr.
+    app := d launch: SheetTool.
+    [app sheet at: 'A1' put: 'ventes'.
+     app sheet at: 'A2' put: 4. app sheet at: 'A3' put: 8.
+     app grid selectTop: 1 left: 1 bottom: 3 right: 1.
+     app openChart: #bars.
+     text := [d draw. scr lines inject: '' into: [:x :l | x , l]].
+     (self expect: (text value indexOfSubstring: 'max 8') > 0) to beTrue.
+     app sheet at: 'A3' put: 20.
+     (self expect: (text value indexOfSubstring: 'max 20') > 0) to beTrue]
+      ensure: [app quit]
+  ]
+]

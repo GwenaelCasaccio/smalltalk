@@ -6,7 +6,7 @@
 Object subclass: PixelLook [
   | theme form cellW cellH |
   PixelLook class >> theme: t cellWidth: w height: h [ ^self basicNew setTheme: t cellWidth: w height: h ]
-  PixelLook class >> kinds [ ^#(#button #check #switch #radio #progress #scroll #menu #wtitle #wframe #menubar #dock #deskicon) ]
+  PixelLook class >> kinds [ ^#(#button #check #switch #radio #progress #scroll #menu #wtitle #wframe #menubar #dock #deskicon #chart) ]
   setTheme: t cellWidth: w height: h [ theme := t. cellW := w. cellH := h ]
 
   "--- décorations d'une autre VM (fenêtre distante) : rectangles en tableaux pour le Wire, puis
@@ -46,6 +46,10 @@ Object subclass: PixelLook [
     (#(#check #switch #radio) includes: kind) ifTrue: [^d size = 2 and: [(bool value: d first) and: [sym value: (d at: 2)]]].
     kind == #progress ifTrue: [^d size = 2 and: [(d first isNil or: [(int value: d first) and: [d first between: 0 and: 1000]]) and: [int value: (d at: 2)]]].
     kind == #scroll ifTrue: [^d size = 2 and: [(int value: d first) and: [int value: (d at: 2)]]].
+    "graphique (tableur) : #bars ou #line, au plus 1000 valeurs de 0 à 1000"
+    kind == #chart ifTrue: [
+      ^d size = 2 and: [(#(#bars #line) includes: d first) and: [(d at: 2) isArray and: [(d at: 2) size <= 1000 and: [
+        (d at: 2) allSatisfy: [:v | v isInteger and: [v between: 0 and: 1000]]]]]]].
     kind == #wtitle ifTrue: [^d size = 3 and: [(str value: d first) and: [(bool value: (d at: 2)) and: [bool value: (d at: 3)]]]].
     kind == #wframe ifTrue: [^d size = 2 and: [(#(#left #right #bottom) includes: d first) and: [bool value: (d at: 2)]]].
     kind == #menu ifTrue: [
@@ -86,7 +90,37 @@ Object subclass: PixelLook [
     kind == #check ifTrue: [^self check: c width: w height: h on: d first state: (d at: 2) paper: paper].
     kind == #switch ifTrue: [^self switch: c width: w height: h on: d first state: (d at: 2) paper: paper].
     kind == #radio ifTrue: [^self radio: c width: w height: h on: d first state: (d at: 2) paper: paper].
-    kind == #progress ifTrue: [^self progress: c width: w height: h fraction: d first phase: (d at: 2)]
+    kind == #progress ifTrue: [^self progress: c width: w height: h fraction: d first phase: (d at: 2)].
+    kind == #chart ifTrue: [^self chart: c width: w height: h kind: d first values: (d at: 2)]
+  ]
+  "graphique : barres (couleur de la sélection, cernées d'encre) ou ligne, sur une ligne de base ;
+   valeurs de 0 à 1000 (hauteur pleine)"
+  chart: c width: w height: h kind: kind values: vs [
+    | n bw gap base top ink bar prev |
+    n := vs size.
+    ink := theme color: #ink.
+    bar := theme color: #sel.
+    base := h - 1.
+    top := 1.
+    c hline: 0 y: base width: w color: ink.
+    n = 0 ifTrue: [^self].
+    bw := w // n max: 1.
+    gap := bw > 3 ifTrue: [1] ifFalse: [0].
+    vs doWithIndex: [:v :i | | x y hh |
+      x := (i - 1) * w // n.
+      hh := v * (base - top) // 1000.
+      y := base - hh.
+      kind == #bars
+        ifTrue: [
+          hh > 0 ifTrue: [
+            c fill: (Rect x: x y: y width: bw - gap height: hh) color: bar.
+            bw - gap > 2 ifTrue: [c frame: (Rect x: x y: y width: bw - gap height: hh + 1) color: ink]]]
+        ifFalse: [| cx |
+          cx := x + (bw // 2).
+          prev isNil ifFalse: [c fill: (Rect x: (prev at: 1) y: ((prev at: 2) min: y) width: (cx - (prev at: 1) max: 1) height: 2) color: ink.
+            c fill: (Rect x: cx y: ((prev at: 2) min: y) width: 2 height: ((prev at: 2) - y) abs + 2) color: ink].
+          c fill: (Rect x: cx - 1 y: y - 1 width: 3 height: 3) color: bar.
+          prev := {cx. y}]]
   ]
   ink: state [ ^state == #disabled ifTrue: [theme color: #textOff] ifFalse: [theme color: #text] ]
   "côté de la marque d'une case (cellule de code : un peu moins que sa hauteur)"
