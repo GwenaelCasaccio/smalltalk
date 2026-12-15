@@ -1,0 +1,12 @@
+steps: ('0->1' '1->2' '2->3' )
+migrations: 3
+schema: 3
+changelog: 3
+old name: false
+classes: ImgRect ImgSquare ImgRect
+ivars: ('width' 'h' 'd' ) ('tag' )
+area: 6 16
+tag: #sq
+label: rect false
+depth: 7 nil nil
+after gc: 6 #sq

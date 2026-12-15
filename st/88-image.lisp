@@ -90,6 +90,10 @@
     (sb-puts! b "format words ") (sb-int! b fmt-words) (sb-putc! b 10)
     (sb-puts! b "format free 3\n")
     (sb-puts! b "methods open-addressing pairs selector-method hash oid*2654435769>>3 nil-empty\n")
+    ; méthodes rapides (quick-kind, 70-codegen) : champ primitive négatif ; lecteur de la variable i :
+    ; getter - i, écrivain : setter - i, constante k : const - k
+    (sb-puts! b "quick self ") (sb-int! b quick-self) (sb-puts! b " getter ") (sb-int! b quick-getter)
+    (sb-puts! b " setter ") (sb-int! b quick-setter) (sb-puts! b " const ") (sb-int! b quick-const) (sb-putc! b 10)
     (sb-puts! b "class-slots ") (sb-int! b cls-slots) (sb-putc! b 10)
     ; champs des classes (Behavior n'a pas de noms déclarés) : rang dans la classe
     (sb-puts! b "class-field superclass ") (sb-int! b cls-super) (sb-putc! b 10)

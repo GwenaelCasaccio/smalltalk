@@ -1138,6 +1138,60 @@ Eval [
     budget: 600_000_000,
 };
 
+const CHANGELOG: Target = Target {
+    name: "changelog",
+    // texte d'un changelog de migration d'image (st/kernel/88-imagezmigrate.st, migration des images,
+    // étape 4) : la lecture ne lève que ImageMigrationError, et le texte canonique de chaque étape se
+    // relit en lui-même (même texte, même empreinte)
+    driver: r#"
+Eval [
+  Fuzz seeds: {'step 0 1 nom
+require class Point ivars x y
+rename class Point Pt
+add ivar Pt z at 2
+replace literal Pt>>x 42 ''it''''s''
+set root low-space-sem @Pt'. 'step 1 2
+move method A>>b C -- commentaire
+replace literal ''A class>>b'' #sym nil'}.
+  Fuzz run: [:in | | log |
+    log := [ImageChangelog fromText: in] on: ImageMigrationError do: [:e | nil].
+    log isNil
+      ifTrue: [nil]
+      ifFalse: [(log steps detect: [:s | | again |
+          again := ImageMigrationStep fromText: s text.
+          again text ~= s text or: [again digest ~= s digest]] ifNone: [nil])
+        ifNil: [nil]
+        ifNotNil: [:s | 'texte canonique qui ne se relit pas : ' , s text]]]
+]
+"#,
+    lisp: &[],
+    dictionary: &[
+        b"step ",
+        b"require ",
+        b"class ",
+        b"ivar ",
+        b"method ",
+        b"literal ",
+        b"rename ",
+        b"add ",
+        b"remove ",
+        b"replace ",
+        b"move ",
+        b"set root ",
+        b"absent ",
+        b"migrate ",
+        b"'",
+        b"#",
+        b"@",
+        b"--",
+        b" at ",
+        b">>",
+        b"\n",
+    ],
+    max_len: 256,
+    budget: 50_000_000,
+};
+
 fn target_named(n: &str) -> &'static Target {
     match n {
         "wire" => &WIRE,
@@ -1153,8 +1207,9 @@ fn target_named(n: &str) -> &'static Target {
         "image" => &IMAGE,
         "imageheap" => &IMAGE_HEAP,
         "imageverify" => &IMAGE_VERIFY,
+        "changelog" => &CHANGELOG,
         _ => panic!(
-            "cible inconnue : {n} (wire dbcodec dblog parser compiler outline grammar shell font reflector image imageheap imageverify)"
+            "cible inconnue : {n} (wire dbcodec dblog parser compiler outline grammar shell font reflector image imageheap imageverify changelog)"
         ),
     }
 }
@@ -1245,6 +1300,15 @@ fn image_smoke() {
 fn imageheap_smoke() {
     let (e, found) = campaign(&IMAGE_HEAP, 1, 150, 600);
     let r = report(&IMAGE_HEAP, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+/// Courte campagne déterministe : aucun constat attendu.
+#[test]
+fn changelog_smoke() {
+    let (e, found) = campaign(&CHANGELOG, 1, 300, 600);
+    let r = report(&CHANGELOG, &e, &found);
     eprintln!("{r}");
     assert!(found.is_empty(), "{r}");
 }
