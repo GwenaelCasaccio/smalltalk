@@ -135,6 +135,102 @@
     (set-lc-sdef-line! sd (dbg-struct-line s))
     sd))
 
+; --- qualité du code du démarrage dans une unité (comme incremental.rs : inline_bodies, constants)
+(define lc-u-body-depth 6)
+(define lc-u-body-atoms 120)
+
+; nom de la fonction qu'une forme définit (`(define (nom …) …)`), ou 0
+(define (lc-u-define-name form)
+  (let ((l (lc-list form)) (sig 0))
+    (if (and l (> (vec-len l) 1) (lc-is (vec-get l 0) "define"))
+        (begin
+          (set! sig (lc-list (vec-get l 1)))
+          (if (and sig (> (vec-len sig) 0)) (return (lc-sym (vec-get sig 0))))))
+    (return 0)))
+
+; noms en tête de liste (appels possibles), dans l'ordre du texte
+(define (lc-u-called-names form out)
+  (let ((l (lc-list form)) (i 0))
+    (if l
+        (begin
+          (if (and (> (vec-len l) 0) (lc-sym (vec-get l 0))) (vec-push! out (lc-sym (vec-get l 0))))
+          (while (< i (vec-len l)) (lc-u-called-names (vec-get l i) out) (set! i (+ i 1)))))
+    0))
+
+(define (lc-u-atoms form)
+  (let ((l (lc-list form)) (i 0) (n 0))
+    (if (= l 0) (return 1))
+    (while (< i (vec-len l)) (set! n (+ n (lc-u-atoms (vec-get l i)))) (set! i (+ i 1)))
+    (return n)))
+
+(define (lc-u-has-kind form kind)
+  (let ((l (lc-list form)) (i 0) (r 0))
+    (if (= (lc-sx-kind form) kind) (return 1))
+    (if l (while (and (not r) (< i (vec-len l))) (set! r (lc-u-has-kind (vec-get l i) kind)) (set! i (+ i 1))))
+    (return r)))
+
+; la forme define de `name` parmi les formes fs, ou 0
+(define (lc-u-find-define fs name)
+  (let ((j 0) (e 0) (own 0))
+    (while (< j (vec-len fs))
+      (set! e (vec-get fs j))
+      (if (and (= own 0) (lc-list e) (> (vec-len (lc-list e)) 1) (lc-is (vec-get (lc-list e) 0) "define")
+               (lc-list (vec-get (lc-list e) 1)) (> (vec-len (lc-list (vec-get (lc-list e) 1))) 0)
+               (lc-is (vec-get (lc-list (vec-get (lc-list e) 1)) 0) name))
+          (set! own e))
+      (set! j (+ j 1)))
+    own))
+
+; la forme define de la fonction f (métadonnées) lue dans sa source, ou 0
+(define (lc-u-own-define f)
+  (let ((src 0) (fs 0))
+    (if (= (dbg-fn-line f) 0) (return 0))
+    (set! src (strdup (sb-str (dbg-source-into! (sb-new) f))))
+    (set! lc-err 0)
+    (set! fs (lc-read src (strlen src) (dbg-fn-file f) (dbg-fn-line f)))
+    (if (= fs 0) (begin (set! lc-err 0) (return 0)))
+    (return (lc-u-find-define fs (dbg-fn-name f)))))
+
+; corps des fonctions déjà présentes appelées par les formes, puis par ces corps (vecteur nom,
+; forme…) : petites, sans chaîne littérale, ni définies ni recompilées par l'unité
+(define (lc-u-bodies forms latest)
+  (let ((defined (hash-new 1)) (seen (hash-new 1)) (out (vec-new)) (level (vec-new)) (next 0) (i 0) (k 0) (name 0)
+        (form 0) (d 0))
+    (while (< i (vec-len forms))
+      (set! d (lc-u-define-name (vec-get forms i)))
+      (if d (hash-put! defined d 1))
+      (lc-u-called-names (vec-get forms i) level)
+      (set! i (+ i 1)))
+    (while (< k lc-u-body-depth)
+      (set! next (vec-new))
+      (set! i 0)
+      (while (< i (vec-len level))
+        (set! name (vec-get level i))
+        (if (and (not (hash-has defined name)) (not (hash-has seen name)))
+            (begin
+              (hash-put! seen name 1)
+              (if (hash-has latest name)
+                  (begin
+                    (set! form (lc-u-own-define (vec-get dbg-fns (hash-get latest name))))
+                    (if (and form (<= (lc-u-atoms form) lc-u-body-atoms) (not (lc-u-has-kind form lc-k-str)))
+                        (begin
+                          (lc-u-called-names form next)
+                          (vec-push! out name)
+                          (vec-push! out form)))))))
+        (set! i (+ i 1)))
+      (set! level next)
+      (set! k (+ k 1)))
+    out))
+
+; globales pliées (drapeau 2) jamais écrites depuis, ni par l'unité (keep) : cellule, valeur…
+(define (lc-u-constants keep)
+  (let ((out (vec-new)) (i 0))
+    (while (< i (vec-len dbg-globals))
+      (if (and (& (dbg-global-flags (vec-get dbg-globals i)) 2) (not (hash-has keep (+ i 1))))
+          (begin (vec-push! out i) (vec-push! out (load (* i 8)))))
+      (set! i (+ i 1)))
+    out))
+
 ; génération d'une unité à l'adresse origin : initialisation (niveau principal) puis fonctions
 ; de l'unité ; les fonctions déjà présentes sont appelées à leur entrée
 (define (lc-generate-unit p origin)
@@ -168,7 +264,7 @@
     0))
 
 ; métadonnées ajoutées (même encodage que le delta du service Rust)
-(define (lc-u-delta! b p unit text unit-fns origin end first index-of file)
+(define (lc-u-delta! b p unit text unit-fns origin end first index-of file latest)
   (let ((fns (lc-prog-functions p)) (i 0) (k 0) (f 0) (ix 0) (n (vec-len unit-fns)) (inl 0) (gn (lc-prog-gnames p))
         (sd 0) (fl 0) (j 0) (g 0))
     (sb-puts! b "LDBG1\n")
@@ -202,15 +298,19 @@
       (lc-uint! b (lc-fn-file f))
       (lc-uint! b (lc-fn-line f))
       (lc-uint! b (lc-fn-end-line f))
-      ; fonctions inlinées : celles de l'unité, rangs absolus
+      ; fonctions inlinées : celles de l'unité ou déjà présentes (version actuelle), rangs absolus
+      ; triés ; globales pliées
       (set! inl (vec-new))
       (set! j 0)
       (while (< j (vec-len (lc-fn-inlined f)))
-        (if (hash-has index-of (+ (vec-get (lc-fn-inlined f) j) 1))
-            (vec-push! inl (hash-get index-of (+ (vec-get (lc-fn-inlined f) j) 1))))
+        (set! ix (vec-get (lc-fn-inlined f) j))
+        (cond ((lc-fn-ext (vec-get fns ix))
+               (if (hash-has latest (lc-fn-name (vec-get fns ix)))
+                   (lc-add-sorted! inl (hash-get latest (lc-fn-name (vec-get fns ix))))))
+              ((hash-has index-of (+ ix 1)) (lc-add-sorted! inl (hash-get index-of (+ ix 1)))))
         (set! j (+ j 1)))
       (lc-uints! b inl 0)
-      (lc-uint! b 0)
+      (lc-uints! b (lc-fn-folded f) 0)
       (set! k (+ k 1)))
     (lc-uint! b (/ (vec-len lc-g-lines) 3))
     (set! i 0)
@@ -255,7 +355,8 @@
         (written (vec-new)) (deps (vec-new)) (f 0) (name 0) (src2 0) (fs 0) (own 0) (j 0) (env 0) (p 0) (at 0) (s 0)
         (origin 0) (end 0) (unit-fns (vec-new)) (index-of (hash-new 0)) (first 0) (ch 0) (delta (sb-new)) (pa (vec-new))
         (pt (vec-new)) (writes (vec-new)) (new-fns (vec-new)) (hist 0) (e 0) (keep 0) (fnames (vec-new))
-        (farity (vec-new)) (fentry (vec-new)) (gnames (vec-new)) (gcells (vec-new)) (structs (vec-new)) (dep 0) (macs (vec-new)))
+        (farity (vec-new)) (fentry (vec-new)) (gnames (vec-new)) (gcells (vec-new)) (structs (vec-new)) (dep 0) (macs (vec-new))
+        (constants 0) (once 0))
     (lc-unit-init!)
     (lc-u-state!)
     (set! lc-err 0)
@@ -280,6 +381,17 @@
                   (set! j 0)
                   (while (< j (vec-len hist)) (hash-put! changed (+ (vec-get hist j) 1) 1) (set! j (+ j 1)))))))
       (set! i (+ i 1)))
+    ; noms des fonctions dont une version, actuelle ou ancienne, a inliné une fonction redéfinie
+    ; (une sonde posée puis retirée : la version actuelle appelle le point redevenu vide)
+    (set! once (hash-new 1))
+    (set! i 1)
+    (while (< i (vec-len dbg-fns))
+      (set! f (vec-get dbg-fns i))
+      (set! j 0)
+      (while (< j (vec-len (dbg-fn-inlined f)))
+        (if (hash-has redefined (dbg-fn-name (vec-get dbg-fns (vec-get (dbg-fn-inlined f) j)))) (hash-put! once (dbg-fn-name f) 1))
+        (set! j (+ j 1)))
+      (set! i (+ i 1)))
     ; cellules des globales (la dernière d'un nom), écrites par l'unité
     (set! i 0)
     (while (< i (vec-len dbg-globals))
@@ -299,11 +411,7 @@
       (set! name (dbg-fn-name f))
       (if (and (hash-has latest name) (= (hash-get latest name) i) (not (hash-has redefined name)))
           (begin
-            (set! dep 0)
-            (set! j 0)
-            (while (< j (vec-len (dbg-fn-inlined f)))
-              (if (hash-has redefined (dbg-fn-name (vec-get dbg-fns (vec-get (dbg-fn-inlined f) j)))) (set! dep 1))
-              (set! j (+ j 1)))
+            (set! dep (hash-has once name))
             (set! j 0)
             (while (< j (vec-len (dbg-fn-folded f)))
               (if (hash-has keep (+ (vec-get (dbg-fn-folded f) j) 1)) (set! dep 1))
@@ -369,11 +477,14 @@
       (lc-macro-definitions! macs (dbg-file-text (vec-get dbg-files i)) (dbg-file-len (vec-get dbg-files i)) i)
       (set! i (+ i 1)))
     (set-lc-env-macros! env macs)
+    ; qualité du code du démarrage (unité gardée : ligne > 0) : corps à inliner, globales constantes
+    (set-lc-env-bodies! env (if (> line 0) (lc-u-bodies forms latest) 0))
+    (set! constants (if (> line 0) (lc-u-constants keep) (vec-new)))
     ; noms des sources pour les messages : métadonnées + l'unité
     (set! lc-err 0)
     (set! p (lc-analyze-unit forms env))
     (if (= p 0) (return (lc-u-fail! (lc-u-error-message unit))))
-    (lc-optimize-unit p)
+    (lc-optimize-unit p constants)
     ; chaînes dans le tampon, chacune sur un nombre entier de cellules
     (set! lc-string-addrs (vec-new))
     (set! at buf)
@@ -409,7 +520,7 @@
             (hash-put! index-of (+ i 1) (+ first 1 (vec-len unit-fns)))
             (vec-push! unit-fns i)))
       (set! i (+ i 1)))
-    (lc-u-delta! delta p unit text unit-fns origin end first index-of file)
+    (lc-u-delta! delta p unit text unit-fns origin end first index-of file latest)
     ; anciennes entrées → saut au nouveau code
     (set! i 0)
     (while (< i (vec-len unit-fns))

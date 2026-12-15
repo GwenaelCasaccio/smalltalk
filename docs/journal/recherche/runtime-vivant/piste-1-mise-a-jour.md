@@ -62,3 +62,85 @@ Un changement d'un service du runtime, appliqué pendant l'exécution avec trans
 - Miranda, *The Cog Smalltalk VM*, VMIL 2011. https://lab-design.github.io/vmil/2011/papers/p03-miranda.pdf
 - Verwaest, Bruni, Gurtner, Lienhard, Nierstrasz, *Pinocchio*, OOPSLA 2010, doi:10.1145/1869459.1869522
 - Pimás, Marr, Garbervetsky, *Live Objects All The Way Down*, *Programming* 8(2), 2024. https://arxiv.org/abs/2312.16973
+
+## Réalisation (2026-12-15)
+
+### Préalable : des unités compilées comme au démarrage
+
+La piste 5 avait mesuré +3,2 % d'instructions après des sondes posées puis retirées. La cause : une unité compilée à chaud n'inlinait pas les fonctions déjà présentes et ne pliait pas les globales. Un runtime mis à jour à chaud devenait donc plus lent. Les deux compilateurs d'unités font maintenant comme celui du démarrage, octet pour octet : le service Rust (`src/lang/incremental.rs`, `analyze.rs`, `opt.rs`) et `lc` (`src/lang/lc/20-analyze.lisp`, `30-opt.lisp`, `50-unit.lisp`). Ils notent les dépendances pour qu'une redéfinition suivante recompile ce qu'il faut.
+
+- **Inlining des fonctions présentes.** L'unité reçoit le corps des petites fonctions qu'elle appelle, sur six niveaux, sans chaîne littérale, relu dans leur source (`UnitEnv::bodies`, `lc-u-bodies`). Ces corps sont analysés comme fonctions `ext` avec corps, et inlinés comme au démarrage. Les métadonnées de la fonction (`inlined`) gardent le rang de la version actuelle.
+- **Pliage des globales constantes.** Une globale pliée au démarrage et jamais écrite depuis, ni par l'unité, est pliée à sa valeur en mémoire (`CodeService::compile` reçoit un lecteur de la mémoire ; `lc` lit la cellule). La dépendance est notée dans `folded` : quand la globale est écrite, les fonctions qui l'ont pliée sont recompilées et la lisent.
+- **Réinlining.** Une fonction dont **une version**, actuelle ou ancienne, a inliné une fonction redéfinie est recompilée. Cela couvre le point de sonde retiré, redevenu vide : la version de `mn-copy` faite pendant la pose l'appelait. Une première règle, « recompiler tous les appelants d'une fonction redevenue petite », recompilait aussi le test en cours, que le lanceur des tests Lisp relançait sans fin. Elle est abandonnée.
+- **Unité sans métadonnées** (ligne 0 : méthodes Smalltalk traduites par le JIT) : rien n'y est noté, donc rien n'y est inliné ni plié.
+- **Piège trouvé.** `dbg-never` (traces) servait à rendre une fonction non inlinable par `(if dbg-never (return 0))`. Pliée, la globale faisait disparaître ce `return`. Elle est maintenant écrite deux fois, pour n'être jamais pliée.
+
+Mesuré sur la charge de la piste 5 :
+
+| Mesure | Instructions |
+|---|---|
+| Deux mesures sans sonde | 251 295 427 et 251 363 076 (écart 0,03 %) |
+| Après pose et retrait d'une sonde aux trois points | 251 419 241 (+0,05 % ; avant : +3,2 %) |
+
+Le désassemblage de `mn-copy` après pose et retrait est celui du démarrage, aux adresses près.
+
+Tests :
+- `tests/lc.rs` : sept unités de plus (fonction présente inlinée, globale pliée puis écrite, fonction grossie puis redevenue petite, fonction jamais inlinée, corps avec chaîne). Les deux compilateurs y donnent le même code, les mêmes patchs et les mêmes métadonnées.
+- Trois tests du service dans `src/lang/incremental.rs`.
+- Suites `lisptest`, `lispdebug`, `lint`, golden Lisp, et les programmes `44-lisp-*`.
+
+### Mise à jour validée avant la bascule (`st/kernel/99-runtimeupdate.st`)
+
+`RuntimeUpdate` décrit un changement du runtime : du Lisp, avec des définitions puis, au niveau principal, le transfert de l'état du service. `validate` procède en trois temps :
+
+1. Il fait une VM enfant copie de l'hôte (la référence), puis une copie de celle-ci (le candidat) : même instantané.
+2. Il applique le changement dans le candidat.
+3. Il rejoue dans les deux la même charge déterministe : dictionnaire, tri, 60 closures, retour non local, exceptions, `ensure:`, objets de quinze classes, une collecte complète.
+
+Le critère est strict, sans écart annoté : mêmes résultats, et `heap-verify` à 0 dans le candidat après une collecte complète. `apply` refuse un changement non validé ou refusé. Sinon il l'applique chez l'hôte et mesure la pause.
+
+L'hôte ne s'arrête jamais. La validation tourne sur l'ancien runtime ; un changement fatal ne tue que l'enfant (`WorldError`, raison rapportée).
+
+**Ancien code encore actif.** Une activation déjà commencée garde son code : c'est la question de la quiescence de Ksplice ou de Kitsune. Ici, c'est la boucle `run-fast!` (qui ne revient pas) et un `run!` englobant. Le changement se termine par `(run-retune!)` : la boucle revient au prochain gestionnaire et repart sur son nouveau code. Un transfert d'état doit rester correct pour l'ancien code qui tourne encore. Un cache plus grand l'est : l'ancien masque n'atteint qu'une partie de la table, et chaque entrée vérifie sa clé.
+
+Deux services, chacun avec transfert d'état :
+
+| Changement | Transfert | Validation |
+|---|---|---|
+| Cache des méthodes 2048 → 4096 ou 8192 entrées | nouvelle table, entrées valides rangées de nouveau ; `mc-size` écrite, ses lecteurs pliés recompilés | acceptée, appliquée chez l'hôte |
+| Listes libres des contextes 64 → 128 tailles | nouveau vecteur, listes recopiées ; `ctx-free-max` écrite | acceptée, appliquée chez l'hôte |
+| Mutation : le transfert range dans chaque entrée la méthode de l'entrée suivante | | refusée : l'enfant meurt (message non compris, ou dépassement) |
+| Mutation : le retour recycle aussi un contexte échappé (capturé par une closure) | | refusée : résultats différents (somme des closures 6595 au lieu de 4347) |
+| Fatal (piste 4) : `(define (lookup c sel) 0)` | | refusée : l'enfant meurt, l'hôte continue |
+| Lisp qui ne compile pas | | refusée |
+
+**Pause de bascule** (`st`, temps réel ; instructions de la VM entre parenthèses) :
+
+| Bascule | µs | Instructions |
+|---|---|---|
+| Cache → 4096 (premier changement : les lecteurs pliés de `mc-size` sont recompilés) | 15 400 à 18 400 | 203 000 |
+| Cache 4096 → 8192 | 9 200 à 10 600 | 187 000 |
+| Cache → 65 536 | 9 800 à 12 200 | 306 000 |
+| Cache → 1 048 576 | 21 700 à 24 300 | 2 117 000 |
+| Cache 1 048 576 → 2048 (transfert d'un million d'entrées) | 14 800 à 17 000 | 24 204 000 |
+| Contextes → 128 (premier changement) | 15 000 à 15 500 | 163 000 |
+| Contextes → 64 | 8 800 à 8 900 | 62 000 |
+| Avec 150 000 tableaux de plus vivants (~27 Mo) : cache → 8192, cache → 2048, contextes → 128 | 8 600 à 9 100 | 130 000, 259 000, 62 000 |
+
+**Validation** (`st`, tas de 64 Mo) : 1,1 à 1,55 s en tout. Copie de l'hôte : 0,16 s. Copie d'un enfant (`cloneOf:`) : 0,5 à 0,7 s. Rejeu : 0,25 à 0,4 s par VM. Bascule dans le candidat : 20 à 39 ms. La première version faisait trois copies (un instantané, puis deux copies) : 2,1 à 2,7 s. Rejouer les deux VM en même temps ne gagne rien ici, car les deux enfants partagent les mêmes fils.
+
+### Bilan des hypothèses
+
+- **H1, confirmée sur ce corpus.** Les deux mutations et le changement fatal sont détectés avant la bascule. La détection dépend de la charge : une mutation que la charge n'exerce pas passe. Une barrière d'écriture omise ne se voit que si une collecte suit l'écriture ; la charge en fait une complète, et le candidat repasse `heap-verify`.
+- **H2, confirmée sur les deux changements**, sans écart annoté. Une grandeur doit pourtant être déclarée : un changement qui modifie l'ordre ou le nombre des allocations (recyclage des contextes) change les oid des objets suivants, donc `identityHash` et l'ordre des tables par identité. La charge par défaut n'en dépend pas. Une charge qui en dépend donnerait un faux positif sur un changement correct. Les instructions, les collectes et les oid sont des grandeurs qu'un changement du runtime a le droit de modifier.
+- **H3, confirmée.** En instructions, la pause suit la taille de l'état transféré (24 millions pour un million d'entrées, sinon 60 000 à 300 000), pas celle du tas (mêmes chiffres avec 27 Mo vivants de plus). En temps réel, la compilation de l'unité domine (environ 9 ms). Le premier changement d'un service coûte plus cher (15 à 18 ms), car il recompile les fonctions qui avaient plié sa constante. Ensuite, elles lisent la globale.
+
+### Limites
+
+- **Coût caché après la bascule.** Le code natif du JIT est jeté à tout `CODE_PATCH` et se refait ensuite.
+- **Mémoire Lisp.** Une unité consomme de la mémoire jamais rendue, tout comme l'ancienne table ou l'ancien vecteur après un transfert.
+- **Activations englobantes.** Un `run!` englobant reprend sur son ancien code jusqu'à ce qu'il revienne ; un transfert doit le supporter.
+- **Ce qui est vérifié.** La charge est un texte Smalltalk (`workload:`), et le rejeu ne vérifie que ce qu'elle exerce. Rejouer le flot réel d'une session (entrées enregistrées des répliques, `docs/croquet.md`) reste à faire.
+- **Coût des copies.** Il domine la validation. Copier un enfant coûte trois à quatre fois plus que copier l'hôte (`clone_vm`) : piste d'amélioration.
+
+Tests : `tests/sunit/runtimeupdate.st` (8 tests, aussi avec `STL_COMPILER=smalltalk`, `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1` et les deux variantes du GC).

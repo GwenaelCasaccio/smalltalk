@@ -289,8 +289,9 @@ pub const DEBUGGEE_MAX_CELLS: u64 = 1 << 23;
 pub const DEBUGGEE_TEST_BUDGET: u64 = 200_000_000;
 
 pub trait CodeService: Send {
-    /// `args` : texte des arguments de l'op (voir `fs::LISP_COMPILE`), `code` : code actuel.
-    fn compile(&mut self, src: &str, args: &str, code: &[Instr]) -> Result<CodeChange, String>;
+    /// `args` : texte des arguments de l'op (voir `fs::LISP_COMPILE`), `code` : code actuel,
+    /// `mem` : lecture d'un mot de la mémoire (adresse en octets ; valeur des globales constantes).
+    fn compile(&mut self, src: &str, args: &str, code: &[Instr], mem: &dyn Fn(u64) -> Option<i64>) -> Result<CodeChange, String>;
     fn accept(&mut self);
     /// Le changement rendu par la dernière `compile` n'est pas appliqué : le service revient à son
     /// état d'avant.
@@ -1908,7 +1909,8 @@ impl Vm {
         let Some(mut service) = self.code_service.take() else {
             return -fs::ENOSYS;
         };
-        let r = match service.compile(src, args, &self.code) {
+        let mem = &self.mem;
+        let r = match service.compile(src, args, &self.code, &|a| mem.load(a, 8).ok().map(|v| v as i64)) {
             Err(msg) => Err(msg),
             Ok(ch) => {
                 let len = self.code.len() as u64 + ch.appended.len() as u64;
