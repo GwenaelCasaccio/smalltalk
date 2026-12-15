@@ -39,6 +39,7 @@ Historique des plans, détails de mise en œuvre et mesures, rangés par thème.
 | [applications-vm.md](applications-vm.md) | Applications du bureau dans leur propre VM (fenêtre distante, facette du bureau, pannes isolées) |
 | [migration-image.md](migration-image.md) | Migration hors ligne des images (épique #70) : inventaire, contrat runtime ↔ image, image préservée |
 | [bords.md](bords.md) | Bords et vues : un seul bord (membrane), vues déclarées par pragma, valeurs, mandataires compilés |
+| [tableur.md](tableur.md) | Tableur objet (épique #168) : formules en Smalltalk, recalcul incrémental, application console et native |
 
 Guides : [jit.md](../jit.md), [grammars.md](../grammars.md), [vats.md](../vats.md), [types.md](../types.md), [tests.md](../tests.md), [numbers.md](../numbers.md), [applications.md](../applications.md), [bureau.md](../bureau.md), [web.md](../web.md), [composites.md](../composites.md).
 | [recherche/runtime-vivant/](recherche/runtime-vivant/README.md) | Recherche : le runtime vivant (épique #115) : état de l'art, verdicts et ordre des pistes |

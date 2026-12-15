@@ -30,6 +30,7 @@ Préférences — ok
 Recette (tests) — ok
     prim 148 ×1  SystemDictionary>>primAllClasses
 Shell — ok
+Tableur — ok
 Transcript — ok
 Vats légers — ok
     prim 189 ×2  HeapWalker>>primWalk:limit:
