@@ -104,6 +104,56 @@ Instructions :
 Une action différée doit pouvoir être refaite : celle qui a été interrompue (`#running`) ou qui a
 échoué (`#failed`) est refaite au démarrage suivant.
 
+## Snapshots
+
+Un **magasin** de snapshots garde des images préservées immuables, rangées en arbre, avec des
+méta-informations lisibles sans démarrer l'image (`st/kernel/88-imagezsnapshot.st`). Il se choisit par
+`--store DIR`, sinon `$ST_IMAGE_STORE`, sinon `~/.st/images`.
+
+```
+st image list                               arbre (sans lire aucune image)
+st image info SNAP                          filiation, étiquettes, méta-informations
+st app.st image snapshot -m "texte"         le système, après les fichiers
+st image snapshot fichier.stimage [--parent SNAP] [--name N]
+st image open SNAP [--eval TEXTE]           importe le snapshot
+st image diff A B                           classes et méta-informations qui diffèrent
+st image tag SNAP NOM
+st image migrate SNAP [--changelog F]       enfant migré par la chaîne complète
+st image export SNAP -o f.stexport          fichier autonome (manifeste compris)
+st image import f.stexport                  le même snapshot (même ID)
+st image delete SNAP                        une feuille seulement, avec ses étiquettes
+st image prune                              pages que plus rien ne désigne
+```
+
+Un **SNAP** se désigne par une étiquette, par son ID (ou un début d'ID d'au moins 4 chiffres), ou par
+son nom ; la référence doit être sans ambiguïté. Un argument qui nomme un fichier existant est une
+image : `info` et `migrate` servent ainsi aux deux.
+
+- **Filiation**. Le système en cours retient le snapshot dont il vient : celui qu'on a ouvert, ou le
+  dernier qu'on a pris. Le snapshot suivant en est un enfant. Revenir à un snapshot ne le change
+  jamais : le travail qui suit fait une nouvelle branche. `migrate` donne un enfant noté
+  `migrated-from`, accompagné du rapport de la chaîne.
+- **Méta-informations** :
+  - les champs de l'en-tête de l'image (format, contrat, programme, VM, noyau, plateforme) ;
+  - la taille de la section des objets (`heap-bytes`) ;
+  - le nombre de classes, de processus et de migrations ;
+  - la date, la session (`ImageSession`), le nom, la description ;
+  - la somme de l'image ;
+  - une empreinte par classe (nom, superclasse, variables, sources des méthodes), qui sert à `diff`.
+- **Stockage adressé par contenu**. L'image est coupée aux limites de ses sections, puis en pages de
+  4 Kio rangées une fois sous leur SHA-256. Un snapshot est un manifeste texte dont l'ID est le début
+  de son propre SHA-256.
+  - Le système est écrit en plaçant chaque objet à l'adresse qu'il avait dans le snapshot parent
+    (même oid, même taille) ; les nouveaux vont à la fin, et la place d'un objet disparu devient un
+    ByteArray que rien ne désigne. Deux snapshots proches partagent donc presque toutes leurs pages :
+    94,7 % mesurés sur le système entier après un petit changement.
+  - Une migration garde ses objets en place : 3 pages neuves sur 4 549.
+- **Conservation**. Aucun snapshot n'est jamais retiré automatiquement. `delete` n'accepte qu'une
+  feuille et emporte ses étiquettes ; `prune` retire les pages orphelines.
+- **Intégrité**. Chaque page est vérifiée par son hash à la lecture, et une image rendue par le magasin
+  doit retrouver sa somme. Un magasin abîmé fait donc échouer la sortie, sans jamais rendre une image
+  fausse.
+
 ## En CI
 
 - Le job `image-corpus` lance `tests/image-corpus/run.sh REF` pour la révision testée, pour la base
@@ -112,3 +162,4 @@ Une action différée doit pouvoir être refaite : celle qui a été interrompue
   la démarre telle quelle, la migre, puis démarre l'image migrée et y fait passer `check.st`.
 - La cible de fuzz `migrate` (`docs/fuzz.md`) prend une image forgée et la fait passer par le
   vérificateur, la traduction, l'écriture et la recompilation.
+- La cible `snapshot` lit des manifestes et des index de pages forgés.

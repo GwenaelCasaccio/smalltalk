@@ -109,7 +109,18 @@ Object subclass: ImageCommand [
   verify IMAGE                                 vérification complète
   migrate IMAGE -o SORTIE [--changelog F]      chaîne complète (contrat, puis étapes du changelog)
   start IMAGE [--eval TEXTE]                   importe l''image et évalue le texte
-  save SORTIE                                  écrit le système (après les FICHIERS)'
+  save SORTIE                                  écrit le système (après les FICHIERS)
+snapshots (magasin : --store DIR, sinon $ST_IMAGE_STORE, sinon ~/.st/images) :
+  list                                         arbre des snapshots (sans lire aucune image)
+  info SNAP                                    méta-informations, filiation, étiquettes
+  snapshot [-m TEXTE] [--name N] [IMAGE [--parent SNAP]]
+                                               le système (après les FICHIERS) ou un fichier
+  open SNAP [--eval TEXTE]                     importe le snapshot (le suivant en sera un enfant)
+  diff A B                                     classes et méta-informations qui diffèrent
+  tag SNAP NOM                                 étiquette (déplacée si elle existe)
+  migrate SNAP [--changelog F] [-m TEXTE]      enfant migré par la chaîne complète
+  export SNAP -o FICHIER, import FICHIER       fichier à partager (manifeste compris)
+  delete SNAP, prune                           retrait explicite d''une feuille ; pages orphelines'
   ]
   ImageCommand class >> cliRun: args [
     | c |
@@ -136,7 +147,7 @@ Object subclass: ImageCommand [
     | cmd |
     args isEmpty ifTrue: [^self fail: self class usage].
     cmd := args first.
-    ^[(#('info' 'verify' 'migrate' 'start' 'save') includes: cmd)
+    ^[(#('info' 'verify' 'migrate' 'start' 'save' 'list' 'snapshot' 'open' 'diff' 'tag' 'export' 'import' 'delete' 'prune') includes: cmd)
         ifTrue: [self perform: (cmd , ':') asSymbol with: (args copyFrom: 2 to: args size)]
         ifFalse: [self fail: self class usage]]
       on: Error do: [:x | self fail: x messageText. x return: nil]
@@ -157,6 +168,8 @@ Object subclass: ImageCommand [
   ]
   info: args [
     | j |
+    (self positional: args) size = 1 ifFalse: [^self fail: self class usage].
+    (self isFile: (self positional: args) first) ifFalse: [^self snapInfo: args].
     args size = 1 ifFalse: [^self fail: self class usage].
     self say: (ImageInspector read: args first) report.
     j := ImageJournal of: (ImageFile read: args first).
@@ -175,6 +188,7 @@ Object subclass: ImageCommand [
     | src dst cl chain |
     src := (self positional: args) isEmpty ifTrue: [nil] ifFalse: [(self positional: args) first].
     dst := self option: '-o' in: args.
+    (src notNil and: [dst isNil and: [(self isFile: src) not]]) ifTrue: [^self snapMigrate: args].
     (src isNil or: [dst isNil]) ifTrue: [^self fail: self class usage].
     chain := ImageMigrationChain new.
     cl := self option: '--changelog' in: args.
