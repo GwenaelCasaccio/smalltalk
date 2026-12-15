@@ -371,9 +371,19 @@
         ok)))
 
 ; processus principal neuf : ImageLoader installed: texte
+; L'ancien monde est oublié (contexte actif, processus, méthode de la primitive d'installation :
+; prim-method retenait par ses littéraux ses classes, son SystemDictionary, ses processus) puis
+; rendu par une collecte complète. Sinon il restait vivant jusqu'à l'appel de primitive suivant,
+; assez pour qu'un cycle en cours le garde comme déchet flottant ; ses contextes, d'une classe
+; Context qui n'est plus cls-context, échappés (bit 128), passaient alors pour des gros objets
+; jeunes (by?) et ce qui les désignait pour des anciens non mémorisés (ST_GC_VERIFY : 275
+; « barrières manquantes » après un snapshot, 88-imagesnapshot)
 (define (image-start! src)
-  (gc-ensure! (+ 65536 (* 2 (strlen src))))
   (set! ip-proc 0)
+  (set! ip-ctx 0)
+  (set! prim-method 0)
+  (gc!)
+  (gc-ensure! (+ 65536 (* 2 (strlen src))))
   (set! run-epoch (+ run-epoch 1))
   (sched-ensure-main!)
   (let ((asm (asm-new 0 0)) (cls (global-find "ImageLoader")))

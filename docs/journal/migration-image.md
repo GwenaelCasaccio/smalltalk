@@ -372,3 +372,24 @@ Tout est en Smalltalk, dans `st/kernel/88-imagezsnapshot.st` (guide : `docs/migr
   - outil du bureau qui montre l'arbre.
 
   Le format laisse la place de tout cela (méta-informations libres du manifeste).
+
+## Ancien monde rendu au démarrage d'une image importée (2026-12-15)
+
+- **Constat** : `88-imagesnapshot` échouait sous `ST_GC_VERIFY=1 ST_GC_YOUNG=65536` (variantes, sur
+  master depuis l'épique) avec 275 « barrières manquantes » (`BlockClosure`, `Context`, `Process`),
+  quelques collectes mineures après l'import.
+- **Cause** :
+  - Après `image-install-prim!`, `prim-method` désignait encore la méthode de la primitive
+    d'installation. Par ses littéraux, elle gardait vivant tout l'ancien monde : ses classes, son
+    `SystemDictionary`, ses processus et leurs piles (404 692 objets atteints au lieu de 202 552).
+    C'était vrai jusqu'à l'appel de primitive suivant, assez pour qu'un cycle en cours le garde
+    comme déchet flottant.
+  - Les contextes de cet ancien monde ont une classe `Context` qui n'est plus `cls-context`. Ceux
+    qui étaient échappés (bit 128) passaient donc pour des gros objets jeunes (`by?`), et les
+    anciens objets qui les désignaient pour des objets non mémorisés.
+  - Aucun objet vivant n'était en cause : c'était le vérificateur qui se trompait. En revanche,
+    l'ancien monde occupait le tas jusqu'à la fin du cycle suivant.
+- **Correction** : `image-start!` oublie le contexte actif, le processus et `prim-method`, puis fait
+  une collecte complète avant de démarrer l'image. Plus aucun contexte étranger n'est atteint.
+- **Tests** : `88-image*` et les suites `image*` passent ; `88-imagesnapshot` sous
+  `ST_GC_VERIFY=1 ST_GC_YOUNG=65536` : job « GC vérifié » des variantes.
