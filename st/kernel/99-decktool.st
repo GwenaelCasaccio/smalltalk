@@ -5,7 +5,7 @@
  qu'on ne lui donne pas confiance."
 
 Application subclass: DeckTool [
-  | window list preview editor status deck listener path dirty showing |
+  | window list preview editor status deck listener path dirty showing presenting broadcast |
   DeckTool class >> appName [ ^'Présentation' ]
   DeckTool class >> appInitial [ ^$K ]
   DeckTool class >> appDescription [ ^'présentations d''objets vivants : diapositives en Smalltalk, feuilles et graphiques' ]
@@ -30,7 +30,8 @@ Application subclass: DeckTool [
     act value: #slideDown value: 'Plus bas' value: 'Diapositive' value: [:t | t moveSlide: 1].
     act value: #presentStart value: 'Depuis le début' value: 'Présenter' value: [:t | t presentFrom: 1].
     act value: #presentHere value: 'Ici (diapositive choisie)' value: 'Présenter' value: [:t | t presentFrom: t selection].
-    act value: #trust value: 'Confiance (code live)…' value: 'Présenter' value: [:t | t toggleTrust]
+    act value: #trust value: 'Confiance (code live)…' value: 'Présenter' value: [:t | t toggleTrust].
+    act value: #broadcast value: 'Session partagée : diffuser…' value: 'Présenter' value: [:t | t askBroadcast]
   ]
   DeckTool class >> defineKeys: k [
     super defineKeys: k.
@@ -94,7 +95,10 @@ Application subclass: DeckTool [
     self showSelected.
     window focusView: list
   ]
-  stopped [ (deck notNil and: [listener notNil]) ifTrue: [deck removeListener: listener] ]
+  stopped [
+    self stopBroadcast.
+    (deck notNil and: [listener notNil]) ifTrue: [deck removeListener: listener]
+  ]
   refreshList [ list items: (1 to: deck size) asArray ]
   labelOf: i [
     | s |
@@ -105,7 +109,8 @@ Application subclass: DeckTool [
   deckChanged [
     self refreshList.
     list selectSilently: (showing ifNil: [1]).
-    self showSelected
+    self showSelected.
+    self sendDeck
   ]
   "la diapositive choisie dans l'aperçu et son texte dans l'éditeur"
   showSelected [
@@ -193,10 +198,54 @@ Application subclass: DeckTool [
     v goTo: i.
     w := self open: v title: deck title.
     w focusView: v.
-    v onMove: [:k | list selectSilently: k. showing := k. preview goTo: k].
-    v onExit: [desktop exitFullScreen. desktop close: w. self showSelected].
+    v onMove: [:k | list selectSilently: k. showing := k. preview goTo: k. self sendPosition: v].
+    v onExit: [presenting := nil. desktop exitFullScreen. desktop close: w. self showSelected].
+    presenting := v.
+    self sendDeck.
     desktop fullScreen: w.
     ^v
+  ]
+  "--- diffusion (99-deckshared.st) : la présentation suivie par une session répliquée"
+  broadcastLink [ ^broadcast ]
+  presenting [ ^presenting ]
+  "rejoint (ou crée) la salle aRoom du réflecteur anAddress et y présente ; les déplacements du
+   mode présentation et les éditions suivent"
+  broadcast: aRoom at: anAddress [
+    | l |
+    self stopBroadcast.
+    l := SharedModelView join: aRoom at: anAddress model: #SharedDeckModel onEvent: [:e |
+      e = #(#joined) ifTrue: [self post: [self sendDeck]].
+      e = #(#failed) ifTrue: [self post: [desktop message: 'Diffusion impossible : ' , (SharedModelView labelOf: aRoom)]]].
+    broadcast := l.
+    ^l
+  ]
+  "position diffusée : celle du mode présentation, sinon la diapositive choisie"
+  sendDeck [
+    | l v |
+    l := self broadcastLink.
+    l isNil ifTrue: [^self].
+    v := presenting.
+    l do: #present:at:step: with: {deck dslString. v isNil ifTrue: [self selection] ifFalse: [v index]. v isNil ifTrue: [0] ifFalse: [v step]}
+  ]
+  sendPosition: aView [
+    | l |
+    l := self broadcastLink.
+    l isNil ifFalse: [l do: #go:step: with: {aView index. aView step}]
+  ]
+  stopBroadcast [
+    | l |
+    l := self broadcastLink.
+    l isNil ifTrue: [^self].
+    l do: #stop with: #().
+    l close.
+    broadcast := nil
+  ]
+  askBroadcast [
+    self broadcastLink isNil ifFalse: [self stopBroadcast. ^desktop message: 'Diffusion arrêtée'].
+    desktop prompt: 'Salle (salle ou salle#secret) :' initial: '' then: [:room |
+      room isEmpty ifFalse: [
+        desktop prompt: 'Réflecteur :' initial: Platform current reflectorAddress then: [:addr |
+          self broadcast: room at: addr]]]
   ]
 ]
 
@@ -214,5 +263,5 @@ Eval [
   Application register: DeckTool
 ]
 
-"requires: Application Command Constraint Deck DeckError Desktop Error Fs Horizontal ListView RunError Slide
-  SlideView Smalltalk StatusBar TextArea Vertical"
+"requires: Application Array Command Constraint Deck DeckError Desktop Error Fs Horizontal ListView Platform
+  RunError SharedModelView Slide SlideView Smalltalk StatusBar TextArea Vertical"

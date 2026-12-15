@@ -8,6 +8,7 @@
  Mode présentation : Espace, →, ↓, Page bas, Entrée : étape suivante ; ←, ↑, Page haut, Retour
  arrière : précédente ; Début / Fin ; un numéro puis Entrée : aller à la diapositive ; b : écran
  noir ; n : notes ; t : minuteur (remis à zéro) ; Échap : sortir.
+ Mode #follow (spectateur d'une diffusion, 99-deckshared.st) : la position vient d'ailleurs.
  Le code « live » d'une diapositive est évalué la première fois qu'elle est montrée (une
  présentation sans confiance ne l'évalue pas) ; son résultat s'affiche sous le code."
 
@@ -226,7 +227,7 @@ View subclass: SlideView [
   step [ ^step ]
   mode: aSymbol [ mode := aSymbol. timerStart := Delay millisecondClock ]
   isPresenting [ ^mode == #present ]
-  canFocus [ ^mode == #present ]
+  canFocus [ ^mode ~~ #preview ]
   wantsTab [ ^true ]
   onExit: aBlock [ onExit := aBlock ]
   onMove: aBlock [ onMove := aBlock ]
@@ -260,13 +261,27 @@ View subclass: SlideView [
     m := seconds // 60. s := seconds \\ 60.
     ^m printString , ':' , (s < 10 ifTrue: ['0'] ifFalse: ['']) , s printString
   ]
+  "cadre 16:9 centré dans r (cellules deux fois plus hautes que larges : 32 colonnes pour 9 rangées),
+   r entier quand l'écart est faible"
+  SlideView class >> frameIn: r [
+    | w h |
+    w := r width. h := r height.
+    (w * 9 > (h * 32 * 11 // 10)) ifTrue: [| nw | nw := h * 32 // 9. ^Rect x: r x + (w - nw // 2) y: r y width: nw height: h].
+    (h * 32 > (w * 9 * 11 // 10)) ifTrue: [| nh | nh := w * 9 // 32. ^Rect x: r x y: r y + (h - nh // 2) width: w height: nh].
+    ^r
+  ]
   "--- dessin"
   drawOn: c [
     | t |
     t := self theme.
     black ifTrue: [^c fill: c bounds attr: (Attr fg: 0 bg: 0)].
     renderer isNil ifTrue: [^c fill: c bounds attr: t normal].
-    renderer draw: self slide step: (mode == #present ifTrue: [step] ifFalse: [self slide isNil ifTrue: [0] ifFalse: [self slide stepCount]]) on: c.
+    mode == #preview
+      ifTrue: [renderer draw: self slide step: (self slide isNil ifTrue: [0] ifFalse: [self slide stepCount]) on: c]
+      ifFalse: [| r |
+        r := SlideView frameIn: c bounds.
+        r = c bounds ifFalse: [c fill: c bounds attr: (Attr fg: 0 bg: 0)].
+        renderer draw: self slide step: step on: (c sub: r)].
     mode == #present ifTrue: [
       typed isEmpty ifFalse: [c text: ' aller à ' , typed , ' ' x: 0 y: c height - 1 attr: t selected].
       showNotes ifTrue: [self drawNotesOn: c]]
@@ -286,8 +301,10 @@ View subclass: SlideView [
   "--- touches (mode présentation)"
   handleKey: ev [
     | k |
-    mode == #present ifFalse: [^false].
     k := Key code: ev.
+    "spectateur (#follow) : la position vient du présentateur ; Échap seulement"
+    mode == #follow ifTrue: [(k = Key escape and: [onExit notNil]) ifTrue: [onExit value. ^true]. ^false].
+    mode == #present ifFalse: [^false].
     (k between: 48 and: 57) ifTrue: [typed := typed , (String with: (Character value: k)). self invalidate. ^true].
     k = Key enter ifTrue: [
       typed isEmpty ifTrue: [self next] ifFalse: [self goTo: typed asInteger. typed := '']. ^true].

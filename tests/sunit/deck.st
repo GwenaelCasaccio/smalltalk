@@ -198,6 +198,11 @@ TestCase subclass: DeckRenderTest [
     (self expect: (paint value: #('Titre' #sansBold #center)) = a) to beFalse.
     (self expect: (a anySatisfy: [:px | px ~= (a at: 1)])) to beTrue
   ]
+  testPresentationIsFramedInSixteenByNine [
+    (self expect: (SlideView frameIn: (Rect x: 0 y: 0 width: 100 height: 30))) to equal: (Rect x: 0 y: 0 width: 100 height: 30).
+    (self expect: (SlideView frameIn: (Rect x: 0 y: 0 width: 200 height: 30))) to equal: (Rect x: 47 y: 0 width: 106 height: 30).
+    (self expect: (SlideView frameIn: (Rect x: 0 y: 0 width: 64 height: 40))) to equal: (Rect x: 0 y: 11 width: 64 height: 18)
+  ]
   testSmallScreensStillRender [
     | d |
     d := DeckModelTest new sample.
