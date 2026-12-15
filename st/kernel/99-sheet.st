@@ -1101,7 +1101,7 @@ SheetEdit subclass: SheetStructEdit [
 Collection extend [
   "somme (0 pour une collection vide) et moyenne des éléments"
   sum [ ^self inject: 0 into: [:a :b | a + b] ]
-  average [ ^self isEmpty ifTrue: [0] ifFalse: [self sum / self size] ]
+  average [ ^self isEmpty ifTrue: [0] ifFalse: [(self inject: 0 into: [:a :b | a + b]) / self size] ]
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
