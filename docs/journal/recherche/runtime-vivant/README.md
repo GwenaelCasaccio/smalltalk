@@ -41,3 +41,16 @@ Les tickets #119 et #120 sont menés avec la piste dans laquelle ils sont fusion
 - Épique #70 (migration hors ligne des images) : transfert d'état, base de la piste 1.
 - Épiques #105 et #114 (dispatch guidé par le profil) : base de la piste 2.
 - Épique #93 (#96 exécution spéculative dans des mondes jetables, #98 optimiseur avec preuve).
+
+## Résultats (2026-12-15)
+
+- **Piste 5** ([fiche](piste-5-sondes.md#réalisation-2026-12-15)) : sondes posées depuis l'image. Les points vides ne coûtent rien (comptes identiques à l'instruction près).
+- **Pistes 1 et 4** ([fiche](piste-1-mise-a-jour.md#réalisation-2026-12-15)) :
+  - les unités sont compilées comme au démarrage ;
+  - `RuntimeUpdate` valide un changement du runtime par rejeu dans deux VM enfants avant la bascule ;
+  - deux services basculent à chaud avec transfert d'état ; deux mutations et un changement fatal sont refusés sans arrêter l'hôte ;
+  - la pause suit l'état transféré, pas le tas.
+- **Pistes 2 et 3** ([fiche](piste-2-specialisation.md#réalisation-2026-12-15)) :
+  - registre interrogeable des invariants du runtime, et désoptimisation correcte ;
+  - le gain est de 1 à 1,6 % (H2 réfutée), moins que le bruit de disposition du cache des méthodes ;
+  - politiques des vats dites en invariants, conflits détectés, aucun coût sur les chemins chauds.
