@@ -28,7 +28,7 @@ Error subclass: ImageMigrationError [
 ]
 
 ImageRewriter subclass: ImageEditor [
-  | contract base limit next nextOid patches bytePatches records forward fwdLo fwdHi roots schema nilAddr trueAddr falseAddr metaclassAddr symbolClass arrayClass stringClass methodClass byteArrayClass assocClass symbols metaclasses window wstart wend opLengths ivarOps targetContract |
+  | contract base limit next nextOid patches bytePatches records forward fwdLo fwdHi roots schema nilAddr trueAddr falseAddr metaclassAddr symbolClass arrayClass stringClass methodClass byteArrayClass assocClass symbols metaclasses window wstart wend opLengths ivarOps targetContract activations |
   setHeap: anImageHeap [
     super setHeap: anImageHeap.
     contract := heap contract.

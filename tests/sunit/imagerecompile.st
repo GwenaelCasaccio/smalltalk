@@ -12,7 +12,8 @@ TestCase subclass: ImageRecompileTest [
   sources [
     ^#('x ^x' 'y: a y := a' 'sum ^x + y' 'size2 ^x size' 'blocky ^#(1 2) collect: [:e | e + x]'
        'glob ^Point' 'texts ^{''hi''. #sym. $a. 2.5. 100 factorial. #[1 2 3]. #(1 #(2 $b) ''c'')}'
-       'nested ^[:a | [:c | a + c + y]] value: 3' 'sup ^super printString' 'nothing ^nil' 'cond: a ^a > 0 ifTrue: [x] ifFalse: [y]')
+       'nested ^[:a | [:c | a + c + y]] value: 3' 'sup ^super printString' 'nothing ^nil' 'cond: a ^a > 0 ifTrue: [x] ifFalse: [y]'
+       'swap | p q | p := 1. q := 2. ^p - q')
   ]
   "image minimale + Point (x y) et ses méthodes, compilées dans l'image depuis leur source"
   setUp [
@@ -197,5 +198,84 @@ translate code'.
     h := self result: e.
     (self expect: ((h classNamed: 'Point') methodAt: 'norm') source) to equal: 'norm ^(x * x) + (y * y)'.
     (self expect: (h image header at: 'schema')) to equal: '1'
+  ]
+
+  "--- activations suspendues (étape 6)"
+  "contexte de la méthode sel de Point, arrêté au pc donné, temporaires et pile donnés (mots)"
+  context: e method: sel pc: pc temps: temps stack: stack [
+    | m n words |
+    m := e methodOf: (e classNamed: 'Point') named: sel.
+    n := (e temporariesOf: m) + (e methodValue: 'stackSize' of: m).
+    words := {e nilAddress. e int: pc. e int: 6 + temps size + stack size. m. e nilAddress. e nilAddress} , temps , stack.
+    words := words , ((1 to: 6 + n - words size) collect: [:i | e nilAddress]).
+    ^e newObject: (e rootNamed: 'cls-context') format: 0 contents: words frozen: false
+  ]
+  field: aName of: a in: e [ ^e field: (e slot: aName in: 'Context') of: a ]
+  testSuspendedContextFollowsTheSameCode [
+    | e ctx old new |
+    e := self editor.
+    ctx := self context: e method: 'cond:' pc: 4 temps: {e int: 5} stack: {e int: 5. e int: 0}.
+    old := e methodOf: (e classNamed: 'Point') named: 'cond:'.
+    e recompile: 'Point>>cond:'.
+    new := e methodOf: (e classNamed: 'Point') named: 'cond:'.
+    (self expect: new = old) to equal: false.
+    (self expect: (self field: 'method' of: ctx in: e)) to equal: new.
+    (self expect: (self field: 'pc' of: ctx in: e)) to equal: (e int: 4).
+    (self expect: (e activationsOf: new) size) to equal: 1.
+    (self expect: (e activationsOf: old) size) to equal: 0.
+    self result: e
+  ]
+  "code changé : le contexte garde l'ancienne version (hors de la table de la classe), notée au journal"
+  testChangedCodeKeepsTheOldVersion [
+    | e ctx old h |
+    e := self editor.
+    ctx := self context: e method: 'cond:' pc: 4 temps: {e int: 5} stack: {e int: 5. e int: 0}.
+    old := e methodOf: (e classNamed: 'Point') named: 'cond:'.
+    e compile: 'cond: a ^a > 1 ifTrue: [y] ifFalse: [x]' in: 'Point'.
+    (self expect: (self field: 'method' of: ctx in: e)) to equal: old.
+    (self expect: ((e methodOf: (e classNamed: 'Point') named: 'cond:') = old)) to equal: false.
+    h := self result: e.
+    (self expect: (((ImageJournal of: h image) linesAt: 'step') includes: 'kept Point>>cond: for 1 activations')) to equal: true
+  ]
+  "temporaires déclarés dans un autre ordre, puis un de plus : replacés par leur nom, pile décalée"
+  testTemporariesFollowTheirNames [
+    | e ctx h pc |
+    e := self editor.
+    "après les deux affectations, avant ^p - q"
+    pc := ((e instructionsOf: (e methodOf: (e classNamed: 'Point') named: 'swap')) at: 7) first.
+    ctx := self context: e method: 'swap' pc: pc temps: {e int: 1. e int: 2} stack: #().
+    e compile: 'swap | q p | p := 1. q := 2. ^p - q' in: 'Point'.
+    (self expect: (self field: 'method' of: ctx in: e)) to equal: (e methodOf: (e classNamed: 'Point') named: 'swap').
+    (self expect: ((7 to: 8) collect: [:i | e field: i of: ctx])) to equal: {e int: 2. e int: 1}.
+    e compile: 'swap | q r p | p := 1. q := 2. ^p - q' in: 'Point'.
+    (self expect: ((7 to: 9) collect: [:i | e field: i of: ctx])) to equal: {e int: 2. e nilAddress. e int: 1}.
+    (self expect: (self field: 'sp' of: ctx in: e)) to equal: (e int: 9).
+    (self expect: (self field: 'pc' of: ctx in: e)) to equal: (e int: pc).
+    h := self result: e.
+    (self expect: (((ImageJournal of: h image) linesAt: 'step') includes: 'moved 1 activations of Point>>swap')) to equal: true
+  ]
+  "fermeture d'un bloc et contexte d'un bloc imbriqué : passés aux blocs de la méthode recompilée"
+  testClosuresAndBlockContextsFollow [
+    | e m blk inner clo ctx new |
+    e := self editor.
+    m := e methodOf: (e classNamed: 'Point') named: 'nested'.
+    blk := (e codeOf: m) at: 2.
+    inner := (e codeOf: m) at: 3.
+    clo := e newObject: (e rootNamed: 'cls-block') format: 0 contents: {e nilAddress. blk. e nilAddress. e nilAddress} frozen: false.
+    ctx := e newObject: (e rootNamed: 'cls-context') format: 0
+      contents: ({e nilAddress. e int: 0. e int: 7. inner. e nilAddress. e nilAddress} , ((1 to: 1 + (e methodValue: 'stackSize' of: inner)) collect: [:i | e nilAddress]))
+      frozen: false.
+    e recompile: 'Point>>nested'.
+    new := e codeOf: (e methodOf: (e classNamed: 'Point') named: 'nested').
+    (self expect: (e field: 2 of: clo)) to equal: (new at: 2).
+    (self expect: (self field: 'method' of: ctx in: e)) to equal: (new at: 3).
+    self result: e
+  ]
+  "un contexte arrêté au milieu d'une instruction : refus"
+  testContextInsideAnInstruction [
+    | e |
+    e := self editor.
+    self context: e method: 'cond:' pc: 1 temps: {e int: 5} stack: #().
+    (self expect: [e recompile: 'Point>>cond:']) to raise: ImageMigrationError
   ]
 ]

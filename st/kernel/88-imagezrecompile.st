@@ -162,9 +162,165 @@ ImageEditor extend [
   replaceMethod: m by: new in: c [
     | d |
     d := self classField: 'methods' of: c.
-    2 to: (self sizeOf: d) by: 2 do: [:i | (self field: i of: d) = m ifTrue: [^self at: i of: d put: new]].
+    2 to: (self sizeOf: d) by: 2 do: [:i | (self field: i of: d) = m ifTrue: [
+      self at: i of: d put: new.
+      ^self moveActivationsFrom: m to: new]].
     ^self fail: 'the method ' , (self describeMethod: m) , ' is not in its class'
   ]
+
+  "--- activations suspendues (étape 6) : contextes et fermetures d'une méthode remplacée. Si l'ancien
+   code et le nouveau sont équivalents instruction par instruction (mêmes opérations, littéraux de même
+   valeur, temporaires de même nom, sauts vers les mêmes instructions, blocs équivalents), chaque
+   contexte passe au nouveau code : table ancien pc → nouveau pc (débuts d'instructions), table des
+   emplacements (temporaires par leur nom ; la pile au-dessus suit) ; sinon les activations gardent
+   l'ancienne version, qui vit jusqu'à leur fin (hors de la table de la classe). Rend le nombre
+   d'activations passées au nouveau code."
+  moveActivationsFrom: old to: new [
+    | pairs n kept |
+    (self codeOf: old) detect: [:x | (self activationsOf: x) notEmpty] ifNone: [^0].
+    pairs := self codeIsCurrent ifTrue: [self align: old with: new into: OrderedCollection new] ifFalse: [nil].
+    pairs isNil ifTrue: [
+      kept := ((self codeOf: old) inject: 0 into: [:k :x | k + (self activationsOf: x) size]).
+      self noteStep: 'kept ' , (self describeMethod: old) , ' for ' , kept printString , ' activations'.
+      ^0].
+    n := 0.
+    pairs do: [:p | | acts |
+      acts := self activationsOf: (p at: 1).
+      acts do: [:a | self moveActivation: a pair: p. n := n + 1].
+      activations removeKey: (p at: 1) ifAbsent: [nil].
+      acts isEmpty ifFalse: [activations at: (p at: 2) put: acts]].
+    n > 0 ifTrue: [self noteStep: 'moved ' , n printString , ' activations of ' , (self describeMethod: new)].
+    ^n
+  ]
+  "contextes et fermetures, rangés par méthode (un parcours du tas, au premier besoin)"
+  activationsOf: m [
+    activations isNil ifTrue: [self collectActivations].
+    ^activations at: m ifAbsent: [#()]
+  ]
+  collectActivations [
+    | ctx mi bi |
+    ctx := self rootNamed: 'cls-context'.
+    mi := self slot: 'method' in: 'Context'. bi := self slot: 'method' in: 'BlockClosure'.
+    activations := Dictionary new.
+    (self instancesOf: (Set with: ctx with: (self rootNamed: 'cls-block'))) do: [:a | | m l |
+      m := self field: ((self classOf: a) = ctx ifTrue: [mi] ifFalse: [bi]) of: a.
+      l := activations at: m ifAbsent: [activations at: m put: OrderedCollection new].
+      l add: a]
+  ]
+  slot: aName in: aClassName [ ^((contract layoutOf: aClassName) at: 3) indexOf: aName ]
+  "le code de l'image est-il celui du contrat du runtime (celui que produit le compilateur) ?"
+  codeIsCurrent [ ^(targetContract ifNil: [contract]) text = ImageContract current text ]
+  "un contexte ou une fermeture de p (#(ancienne nouvelle pcs emplacements)) passe au nouveau code"
+  moveActivation: a pair: p [
+    | ctx nt0 nt1 words sp pc fixed |
+    ctx := self rootNamed: 'cls-context'.
+    (self classOf: a) = ctx ifFalse: [^self at: (self slot: 'method' in: 'BlockClosure') of: a put: (p at: 2)].
+    fixed := ((contract layoutOf: 'Context') at: 3) size.
+    pc := ImageWords smallIntegerValue: (self field: (self slot: 'pc' in: 'Context') of: a).
+    pc := (p at: 3) at: pc ifAbsent: [^self fail: 'the context of ' , (self describeMethod: (p at: 1)) , ' is not at the start of an instruction'].
+    nt0 := self temporariesOf: (p at: 1). nt1 := self temporariesOf: (p at: 2).
+    sp := ImageWords smallIntegerValue: (self field: (self slot: 'sp' in: 'Context') of: a).
+    (p at: 4) = (0 to: nt0 - 1) asArray
+      ifTrue: [
+        self at: (self slot: 'method' in: 'Context') of: a put: (p at: 2).
+        self at: (self slot: 'pc' in: 'Context') of: a put: (self int: pc)]
+      ifFalse: [
+        "temporaires replacés par leur nom, pile décalée"
+        words := (self fieldsOf: a) asArray copy.
+        words at: (self slot: 'method' in: 'Context') put: (p at: 2).
+        words at: (self slot: 'pc' in: 'Context') put: (self int: pc).
+        words at: (self slot: 'sp' in: 'Context') put: (self int: sp - nt0 + nt1).
+        words := (words copyFrom: 1 to: fixed) , ((1 to: nt1) collect: [:j | | i |
+            i := (p at: 4) indexOf: j - 1.
+            i = 0 ifTrue: [nilAddr] ifFalse: [words at: fixed + i]]) ,
+          (words copyFrom: fixed + nt0 + 1 to: words size).
+        words size < (fixed + nt1 + (self methodValue: 'stackSize' of: (p at: 2)))
+          ifTrue: [words := words , ((1 to: fixed + nt1 + (self methodValue: 'stackSize' of: (p at: 2)) - words size) collect: [:j | nilAddr])].
+        (self sizeOf: a) = words size
+          ifTrue: [words doWithIndex: [:w :i | (self field: i of: a) = w ifFalse: [self at: i of: a put: w]]]
+          ifFalse: [self move: a fields: words asArray]]
+  ]
+  methodValue: aName of: m [ ^ImageWords smallIntegerValue: (self methodField: aName of: m) ]
+  temporariesOf: m [ ^(self methodValue: 'numArgs' of: m) + (self methodValue: 'numTemps' of: m) ]
+  "instructions de m : #(pc nom opérandes)"
+  instructionsOf: m [
+    | bytes out k names |
+    self opLengths.
+    bytes := self bytesOf: (self methodField: 'bytecodes' of: m).
+    out := OrderedCollection new.
+    k := 1.
+    [k <= bytes size] whileTrue: [| op len name |
+      op := (bytes at: k) value.
+      len := opLengths at: op ifAbsent: [^self fail: 'unknown opcode ' , op printString , ' in ' , (self describeMethod: m)].
+      k + len - 1 > bytes size ifTrue: [^self fail: 'truncated code in ' , (self describeMethod: m)].
+      name := ivarOps at: op.
+      "adresse de saut sur deux octets (fetch16 : poids faible d'abord)"
+      out add: {k - 1. name. (#('JUMP' 'JUMP_FALSE' 'JUMP_TRUE') includes: name)
+        ifTrue: [{(bytes at: k + 1) value + ((bytes at: k + 2) value * 256)}]
+        ifFalse: [(k + 1 to: k + len - 1) collect: [:j | (bytes at: j) value]]}.
+      k := k + len].
+    ^out
+  ]
+  "table des emplacements : indice (0…) du temporaire de a → indice dans b (par le nom ; sans noms,
+   les mêmes places) ; nil si un nom manque"
+  slotMapFrom: a to: b [
+    | na nb ta tb |
+    na := self temporariesOf: a. nb := self temporariesOf: b.
+    (self methodValue: 'numArgs' of: a) = (self methodValue: 'numArgs' of: b) ifFalse: [^nil].
+    ta := self tempNamesOf: a. tb := self tempNamesOf: b.
+    (ta size = na and: [tb size = nb and: [ta asSet size = na and: [tb asSet size = nb]]])
+      ifFalse: [^na = nb ifTrue: [(0 to: na - 1) asArray] ifFalse: [nil]].
+    "les arguments ne bougent pas"
+    1 to: (self methodValue: 'numArgs' of: a) do: [:i | (ta at: i) = (tb at: i) ifFalse: [^nil]].
+    ^ta collect: [:n | (tb indexOf: n) - 1]
+  ]
+  tempNamesOf: m [
+    | t |
+    t := self methodField: 'tempNames' of: m.
+    t = nilAddr ifTrue: [^#()].
+    ^(self fieldsOf: t) collect: [:w | self stringOf: w]
+  ]
+  "pairs de méthodes (et blocs) équivalentes, avec leurs tables, ou nil"
+  align: a with: b into: pairs [
+    | ia ib slots pcs ixa ixb |
+    ia := self instructionsOf: a. ib := self instructionsOf: b.
+    ia size = ib size ifFalse: [^nil].
+    slots := self slotMapFrom: a to: b.
+    slots isNil ifTrue: [^nil].
+    (slots includes: -1) ifTrue: [^nil].
+    "temporaires replacés : seulement sans blocs (leurs PUSH_OUTER désignent les places d'avant)"
+    (slots = (0 to: slots size - 1) asArray or: [(ia anySatisfy: [:x | (x at: 2) = 'PUSH_BLOCK']) not]) ifFalse: [^nil].
+    ixa := Dictionary new. ixb := Dictionary new.
+    ia doWithIndex: [:x :i | ixa at: (x at: 1) put: i].
+    ib doWithIndex: [:x :i | ixb at: (x at: 1) put: i].
+    ixa at: (self bytesOf: (self methodField: 'bytecodes' of: a)) size put: ia size + 1.
+    ixb at: (self bytesOf: (self methodField: 'bytecodes' of: b)) size put: ib size + 1.
+    pcs := Dictionary new.
+    1 to: ia size do: [:i |
+      (self instruction: (ia at: i) of: a matches: (ib at: i) of: b slots: slots jumps: ixa and: ixb into: pairs) ifFalse: [^nil].
+      pcs at: ((ia at: i) at: 1) put: ((ib at: i) at: 1)].
+    pcs at: (self bytesOf: (self methodField: 'bytecodes' of: a)) size put: (self bytesOf: (self methodField: 'bytecodes' of: b)) size.
+    pairs add: {a. b. pcs. slots}.
+    ^pairs
+  ]
+  instruction: x of: a matches: y of: b slots: slots jumps: ixa and: ixb into: pairs [
+    | na oa ob sends |
+    na := x at: 2. oa := x at: 3. ob := y at: 3.
+    sends := #('SEND' 'SEND_SPECIAL').
+    (na = (y at: 2) or: [(sends includes: na) and: [sends includes: (y at: 2)]]) ifFalse: [^false].
+    (#('PUSH_LIT' 'PUSH_GLOBAL' 'STORE_GLOBAL') includes: na) ifTrue: [^self literal: oa first of: a equals: ob first of: b].
+    (#('SEND' 'SEND_SPECIAL' 'SUPER_SEND' 'SEND_ARITH') includes: na) ifTrue: [
+      ^(oa at: 2) = (ob at: 2) and: [self literal: oa first of: a equals: ob first of: b]].
+    na = 'PUSH_BLOCK' ifTrue: [
+      ^(self align: (self literalAt: oa first of: a) with: (self literalAt: ob first of: b) into: pairs) notNil].
+    (#('PUSH_TEMP' 'STORE_TEMP') includes: na) ifTrue: [^oa first < slots size and: [(slots at: oa first + 1) = ob first]].
+    (#('JUMP' 'JUMP_FALSE' 'JUMP_TRUE') includes: na) ifTrue: [
+      ^(ixa at: oa first ifAbsent: [0]) = (ixb at: ob first ifAbsent: [-1])].
+    ^oa = ob
+  ]
+  literalAt: i of: m [ ^self field: i + 1 of: (self methodField: 'literals' of: m) ]
+  literal: i of: a equals: j of: b [ ^(self differenceOfValue: (self literalAt: i of: a) and: (self literalAt: j of: b) depth: 0) isNil ]
+
   "toutes les méthodes d'une classe et de sa métaclasse : recompilées (source) ou traduites (sans
    source, si un traducteur est donné) ; rend le nombre de méthodes recompilées"
   recompileClass: aName translator: aTranslatorOrNil [
@@ -318,4 +474,4 @@ Object subclass: ImageBytecodeTranslator [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association Set BoxedFloat64 ByteArray Character CompiledMethod Dictionary IdentityDictionary ImageContract ImageEditor ImageMigrationError ImageWords LargeNegativeInteger LargePositiveInteger Object SmallFloat64 SmallInteger StCompiler StParseError StParser String Symbol"
+"requires: Array Association Set OrderedCollection BoxedFloat64 ByteArray Character CompiledMethod Dictionary IdentityDictionary ImageContract ImageEditor ImageMigrationError ImageWords LargeNegativeInteger LargePositiveInteger Object SmallFloat64 SmallInteger StCompiler StParseError StParser String Symbol"

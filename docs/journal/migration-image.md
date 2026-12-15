@@ -136,3 +136,37 @@ En Smalltalk (`st/kernel/88-imagezrecompile.st`, après `88-imagezmigrate.st` do
 - **Instructions du changelog** : `add method Classe 'source'`, `recompile method Classe>>sel`, `recompile class Classe`, `translate code`.
 - Tests : `tests/sunit/imagerecompile.st` (8 tests sur l'image minimale plus `Point`, méthodes compilées dans l'image depuis leurs sources : même code que le compilateur de l'hôte, noms inconnus de l'image, recompilation qui redonne les mêmes méthodes, différences trouvées, aller-retour par un contrat plus ancien — sans `SEND_SPECIAL`, opcodes suivants renumérotés, sans méthodes rapides —, primitive renumérotée par son nom, opcode et primitive disparus refusés, instructions du changelog) ; `tests/stl/88-imagerecompile.st` (système entier : six classes, dont `OrderedCollection`, `Dictionary`, `Interval`, `Fraction`, recompilées sans aucune différence ; tout le code traduit vers le contrat ancien puis revenu, plus aucun `SEND_SPECIAL` hors de la classe recompilée, une méthode ajoutée ; l'image vérifiée, importée, passe la suite de tests écrite avant elle ; ≈ 60 s réelles, de même sous `STL_COMPILER=smalltalk`) ; cible de fuzz `changelog` étendue aux instructions nouvelles.
 - Pas encore : un contrat ancien réel (la version 1 est la première : le test fabrique son prédécesseur) ; les versions optimisées (`PUSH_IVAR_OF`) sont traduites comme les autres opcodes, jamais recompilées (l'import défait leurs liens, l'optimiseur les refait).
+
+## Étape 6 (#77) : contextes et processus suspendus (2026-12-14)
+
+En Smalltalk, dans l'éditeur (`st/kernel/88-imagezrecompile.st`) ; le runtime reprend déjà les processus d'une image importée (étape 3 : processus prêts refaits, ceux qui attendent restent dans leurs sémaphores).
+
+- **Traduction** (étape 5) : elle ne change ni la longueur des instructions ni la place des temporaires, et retouche les méthodes sur place ; un contexte arrêté dans du code traduit reprend tel quel.
+- **Méthode remplacée** (`recompile:`, `recompileClass:translator:`, `compile:in:`, instruction du changelog) : ses activations, contextes et fermetures de la méthode et de ses blocs, sont recensées par un parcours du tas au premier besoin (`activationsOf:`). L'ancien code et le nouveau sont **alignés** instruction par instruction (`align:with:into:`). Ils sont équivalents quand :
+  - les opérations sont les mêmes (`SEND` et `SEND_SPECIAL` comptent pour une seule) ;
+  - les littéraux, sélecteurs et liaisons ont la même valeur ;
+  - les temporaires correspondent par leur nom ;
+  - les sauts vont vers la même instruction ;
+  - les blocs sont équivalents, alignés de même.
+
+  L'alignement donne, par méthode et par bloc, la **table des pc** (début de chaque instruction et fin) et la **table des emplacements** (temporaire par son nom ; une méthode qui a des blocs garde ses places, car leurs `PUSH_OUTER` les désignent). Chaque contexte passe alors au nouveau code : méthode, pc par la table, temporaires replacés, pile décalée. Un contexte qui change de taille est recopié à la fin, comme une instance (étape 4). Chaque fermeture passe au nouveau bloc.
+
+  Sans équivalence, les activations **gardent l'ancienne version**, hors de la table de la classe : elle vit jusqu'à la fin de la dernière activation et la collecte la rend. Un contexte arrêté entre deux débuts d'instruction est refusé. Le journal note `moved n activations of X>>m` ou `kept X>>m for n activations`.
+- La table des pc est l'identité tant que deux instructions équivalentes ont la même longueur, ce qui est le cas de toutes celles du contrat 1. Elle est générale pour un contrat futur qui changerait une longueur ; le traducteur, lui, refuse aujourd'hui un changement d'opérandes.
+- **Écriture**, piège trouvé : les blocs forkés depuis le `Eval` qui écrit l'image ont pour contexte extérieur ce contexte, dont la pile change pendant l'écriture (« the system changed during the snapshot »). Les processus à préserver se lancent depuis une méthode. L'écrivain n'exclut que le processus qui écrit, pas ce qu'il partage avec les autres.
+- **Tests**
+  - `tests/sunit/imagerecompile.st` : 13 tests, dont 5 sur les activations, sur des contextes et fermetures construits dans l'image minimale :
+    - contexte qui suit le même code ;
+    - code changé qui garde l'ancienne version ;
+    - temporaires déclarés dans un autre ordre, puis un de plus (contexte agrandi, pile décalée) ;
+    - fermeture et contexte d'un bloc imbriqué ;
+    - contexte au milieu d'une instruction refusé.
+  - `tests/stl/88-imageresume.st` : cinq processus suspendus au milieu de calculs connus :
+    - au milieu d'une expression, dans un bloc d'`inject:into:` ;
+    - dans un bloc de `do:` à retour non local ;
+    - sous `ensure:` ;
+    - sous `on:do:` (l'erreur levée après la reprise est prise par le gestionnaire d'avant) ;
+    - dans une méthode remplacée par un autre code.
+
+    Le système entier est écrit, puis migré : leurs classes et `Collection`, `SequenceableCollection`, `BlockClosure`, `Semaphore` recompilées, tout le code traduit vers le contrat ancien et revenu. L'image est importée et chaque processus reprend avec le résultat attendu ; celui dont la méthode a changé finit l'ancien code, les nouveaux appels prennent le nouveau. Durée ≈ 60 s réelles, de même sous `STL_COMPILER=smalltalk`.
+- **Pas encore** : les images du corpus prises au milieu de calculs, avec la commande (étape 8).
