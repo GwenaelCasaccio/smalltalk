@@ -201,8 +201,11 @@
     (set! gc-alloc-failed 1)
     (expect-eq (gc-alloc-retry!) 1))
   (expect-eq low-space-spare-on 0)
-  ; réserve réarmée par la collecte : pas d'essai de plus
+  ; réserve réarmée par la collecte : pas d'essai de plus avec elle, mais un après compactage
   (set! low-space-spare-on 1)
+  (set! gc-alloc-failed 1)
+  (expect-eq (gc-alloc-retry!) 2)
+  ; puis essais épuisés
   (set! gc-alloc-failed 1)
   (expect-eq (gc-alloc-retry!) -1)
   (expect-eq gc-alloc-retries 0)
