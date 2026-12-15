@@ -470,6 +470,7 @@
             (set! c (class-super c)))
           ; version optimisée liée (32-optimized), gardée dans les caches
           (if found (begin (set! found (opt-redirect found)) (mc-store! start sel found)))
+          (probe-lookup-miss! start sel found)
           found)))))
 
 ; --- cache global de méthodes : direct-mapped, (classe, sélecteur) → méthode. Entrée de 32

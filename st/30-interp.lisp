@@ -225,7 +225,7 @@
             (let ((h (aref ctx-free n)))
               (ctx-at-put! old c-sender (if h h st-nil))
               (aset! ctx-free n old)))
-          (ctx-at-put! old c-sender st-nil)))
+          (begin (probe-context-refused! old meta) (ctx-at-put! old c-sender st-nil))))
     (cond ((!= sender st-nil)
            ; ctx-load! en ligne, cache en ligne pour un sender jeune
            (set! ip-ctx sender)
