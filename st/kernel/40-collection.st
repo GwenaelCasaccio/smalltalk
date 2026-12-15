@@ -480,6 +480,13 @@ Collection subclass: Dictionary [
     self init: ok size * 2.
     1 to: ok size do: [:i | (ok at: i) == Empty ifFalse: [self at: (ok at: i) put: (ov at: i)]]
   ]
+  "table refaite à la même capacité (hachage des clés changé : migration des images, étape 7)"
+  rehash [
+    | ok ov |
+    ok := keys. ov := values.
+    self init: ok size.
+    1 to: ok size do: [:i | (ok at: i) == Empty ifFalse: [self at: (ok at: i) put: (ov at: i)]]
+  ]
   "anAssociation : sa clé et sa valeur"
   add: anAssociation [ self at: anAssociation key put: anAssociation value. ^anAssociation ]
   at: k put: v [

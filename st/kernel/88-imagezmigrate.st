@@ -707,7 +707,12 @@ Object subclass: ImageLiteral [
    translate code                  (bytecodes du contrat de l'image à celui du runtime)
    recompile class Point2          (depuis les sources, par le compilateur de l'hôte)
    recompile method Point2>>x
-   add method Point2 'norm ^x * x'  (compilée par le compilateur de l'hôte, ajoutée ou remplacée)"
+   add method Point2 'norm ^x * x'  (compilée par le compilateur de l'hôte, ajoutée ou remplacée)
+   rehash collections              (tables de hachage pour la fonction du runtime ; étape 7)
+   simulate instances Cache rebuild (code de l'image simulé sur chaque instance)
+   simulate class Cache reset
+   defer instances Cache rebuild caches (au premier démarrage, avec suivi)
+   defer class Cache reset reset"
 Object subclass: ImageMigrationStep [
   | from to name requires operations |
   ImageMigrationStep class >> from: a to: b name: aString [ ^self new setFrom: a to: b name: aString ]
@@ -731,7 +736,7 @@ Object subclass: ImageMigrationStep [
   ]
   checkLine: t [
     | shapes ok |
-    shapes := #(#('require' 'class' 3) #('require' 'absent' 4) #('require' 'method' 3) #('require' 'root' 3) #('rename' 'class' 4) #('add' 'ivar' 4) #('remove' 'ivar' 4) #('rename' 'ivar' 5) #('migrate' 'class' 3) #('replace' 'literal' 5) #('move' 'method' 4) #('remove' 'method' 3) #('set' 'root' 4) #('add' 'method' 4) #('recompile' 'class' 3) #('recompile' 'method' 3) #('translate' 'code' 2)).
+    shapes := #(#('require' 'class' 3) #('require' 'absent' 4) #('require' 'method' 3) #('require' 'root' 3) #('rename' 'class' 4) #('add' 'ivar' 4) #('remove' 'ivar' 4) #('rename' 'ivar' 5) #('migrate' 'class' 3) #('replace' 'literal' 5) #('move' 'method' 4) #('remove' 'method' 3) #('set' 'root' 4) #('add' 'method' 4) #('recompile' 'class' 3) #('recompile' 'method' 3) #('translate' 'code' 2) #('rehash' 'collections' 2) #('simulate' 'instances' 4) #('simulate' 'class' 4) #('defer' 'instances' 5) #('defer' 'class' 5)).
     ok := shapes anySatisfy: [:s | t size >= (s at: 3) and: [(t at: 1) = (s at: 1) and: [(t at: 2) = (s at: 2)]]].
     ok ifFalse: [^ImageMigrationError new signal: 'image: unknown step line: ' , (ImageChangelog lineText: t)]
   ]
@@ -798,6 +803,11 @@ Object subclass: ImageMigrationStep [
     op = 'recompile class' ifTrue: [^e recompileClass: (t at: 3) translator: nil].
     op = 'recompile method' ifTrue: [^e recompile: (t at: 3)].
     op = 'translate code' ifTrue: [^e translateCode].
+    op = 'rehash collections' ifTrue: [^e rehashCollections: nil].
+    op = 'simulate instances' ifTrue: [^e simulate: (t at: 4) asSymbol onInstancesOf: (t at: 3)].
+    op = 'simulate class' ifTrue: [^e simulate: (t at: 4) asSymbol onClass: (t at: 3)].
+    op = 'defer instances' ifTrue: [^e defer: (t at: 4) asSymbol onInstancesOf: (t at: 3) named: (t at: 5)].
+    op = 'defer class' ifTrue: [^e defer: (t at: 4) asSymbol onClass: (t at: 3) named: (t at: 5)].
     ^ImageMigrationError new signal: 'image: unknown operation ' , op
   ]
 ]

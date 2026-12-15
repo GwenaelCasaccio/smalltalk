@@ -798,7 +798,8 @@ Object subclass: ImageLoader [
   "vérifiée seulement : nil si le runtime accepterait l'image, sinon la raison"
   ImageLoader class >> checkFile: aPath [ ^self new check: (ImageFile read: aPath) ]
   "dans le monde importé : évalue le texte donné à l'import"
-  ImageLoader class >> installed: aString [ ^Compiler evaluate: aString ]
+  "premier démarrage de l'image importée : ses migrations différées (88-imagezsemantic.st), puis le texte"
+  ImageLoader class >> installed: aString [ ImageDeferred runPending. ^Compiler evaluate: aString ]
   check: anImageFile [
     | heap |
     heap := self heapOf: anImageFile.
@@ -827,4 +828,4 @@ Object subclass: ImageLoader [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array ByteArray Character Compiler Dictionary Error ImageAddressTable ImageContract ImageFile ImageFileSource ImageFormatError ImageHeap ImageSectionWriter LargePositiveInteger ImageSink ImageWordBuffer ImageWords ImageWriter LispEnvironment Object OrderedCollection Set SmallInteger String WriteStream"
+"requires: Array ByteArray Character Compiler Dictionary Error ImageAddressTable ImageContract ImageDeferred ImageFile ImageFileSource ImageFormatError ImageHeap ImageSectionWriter LargePositiveInteger ImageSink ImageWordBuffer ImageWords ImageWriter LispEnvironment Object OrderedCollection Set SmallInteger String WriteStream"
