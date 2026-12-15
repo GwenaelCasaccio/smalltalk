@@ -110,3 +110,28 @@ valeur par colonne de pixels (moyennes par paquets).
   enfant) ; peinte en barres (couleur de la sélection, cernées d'encre) ou en ligne, sur une ligne
   de base. La grille la note sur une case dont la valeur est un graphique, la fenêtre sur sa zone ;
   seulement sous `c isDecorating` (rien au terminal).
+
+## Étape 8 : fichiers et sécurité
+
+`st/kernel/99-sheetfile.st`. Deux formats lus depuis des octets non fiables, bornés (au plus un
+million de cases, les limites de rangées et colonnes de la feuille) et qui ne lèvent que
+`SheetFileError` :
+
+- CSV / TSV (`SheetCsv`, RFC 4180 : guillemets doublés, CRLF ou LF, champs sur plusieurs lignes ;
+  séparateur deviné sur la première ligne). Lu en **valeurs seulement** : un champ `=…` reste du
+  texte (pas de formule venue d'un fichier d'ailleurs) ; écrit les textes affichés.
+- Format du tableur (`.sheet`) : Wire de `Sheet>>asData` (version, nom, cases {rangée colonne
+  valeur formule}, largeurs, formats, noms, volets figés). Une valeur qui n'est pas une donnée simple
+  est écrite par son texte affiché. `Sheet class>>fromData:` vérifie chaque champ (adresses, version,
+  formats, noms, case double, valeur et formule à la fois…). Une feuille lue est **sans autorité**
+  (`trusted: false` : ses formules ne voient que les noms sans autorité d'un vat) et ses formules
+  ont une limite de temps dans l'outil ; « Pleine confiance (formules)… » la lui donne après
+  confirmation.
+
+Outil : Ouvrir (Ctrl-O), Enregistrer (Ctrl-S : renvoie au plan si la feuille en vient), Sous un
+autre nom, Importer un CSV (à la case du curseur, annulable), CSV : exporter (`.tsv` : tabulations).
+Tous les accès aux fichiers passent par `SheetTool>>fs` (cliquet `#serviceMethods` 778 → 779).
+
+Fuzz : cible `sheet` (`tests/fuzz.rs`) : un CSV lu se réécrit et se relit en les mêmes rangées ;
+une feuille lue n'a pas d'autorité, sa réécriture se relit octet pour octet. Campagne de 60 s :
+1 152 exécutions, 136 entrées, aucun constat.

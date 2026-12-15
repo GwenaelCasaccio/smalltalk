@@ -425,6 +425,45 @@ Eval [
     budget: 400_000_000,
 };
 
+const SHEET: Target = Target {
+    name: "sheet",
+    // fichiers du tableur (st/kernel/99-sheetfile.st) : CSV lu par SheetCsv (seule SheetFileError,
+    // un texte lu se réécrit et se relit en les mêmes rangées) ; format du tableur (Wire de
+    // Sheet>>asData) lu par Sheet class>>fromBytes: (seule SheetFileError ; une feuille lue n'a pas
+    // d'autorité ; réécrite puis relue, elle se réécrit octet pour octet)
+    driver: r#"
+Eval [
+  | nl tab |
+  nl := String with: (Character value: 10).
+  tab := String with: (Character value: 9).
+  Fuzz seeds: {'a,b,c', nl, '1,"x,y",3', nl. '"q""q",,"multi', nl, 'ligne"', nl. 'nom', tab, 'prix', nl, 'pomme', tab, '3.5'.
+    (Sheet rows: #(#('a' 'b') #(1 '=A2 + 1'))) asBytes.
+    ((Sheet rows: #(#(1.5 'x' #sym) #(nil true '=A sum'))) freezeRows: 1 columns: 0; name: 'taux' at: 'A2'; column: 2 width: 14;
+      setFormat: (SheetFormat new decimals: 2; bold: true; fill: #red; yourself) row: 1 column: 1; asBytes)}.
+  Fuzz run: [:in | | bad rows s t |
+    bad := nil.
+    rows := [SheetCsv parse: in separator: $,] on: SheetFileError do: [:e | #refused].
+    rows == #refused ifFalse: [
+      (SheetCsv parse: (SheetCsv write: rows separator: $,) separator: $,) = rows ifFalse: [bad := 'CSV relu autrement']].
+    bad isNil ifTrue: [
+      s := [Sheet fromBytes: in] on: SheetFileError do: [:e | #refused].
+      s == #refused ifFalse: [
+        s trusted ifTrue: [bad := 'feuille lue avec autorité'].
+        bad isNil ifTrue: [
+          t := [Sheet fromBytes: s asBytes] on: SheetFileError do: [:e | bad := 'réécriture refusée : ' , e messageText. nil].
+          (t notNil and: [t asBytes ~= s asBytes]) ifTrue: [bad := 'réécriture relue autrement']]]].
+    bad]
+]
+"#,
+    lisp: &["wd-"],
+    dictionary: &[
+        b",", b"\"", b"\"\"", b"\n", b"\r\n", b"\t", b";", b"=", b"sheet", b"1.5", b"-0", b"e9",
+        &[0], &[1], &[2], &[3], &[4], &[5], &[6], &[7], &[8], &[9],
+    ],
+    max_len: 1024,
+    budget: 400_000_000,
+};
+
 const FONT: Target = Target {
     name: "font",
     // polices (st/kernel/91-fonts.st) : une police forgée (TrueType glyf, OpenType CFF) est lue,
@@ -1352,6 +1391,7 @@ fn target_named(n: &str) -> &'static Target {
         "compiler" => &COMPILER,
         "outline" => &OUTLINE,
         "grammar" => &GRAMMAR,
+        "sheet" => &SHEET,
         "shell" => &SHELL,
         "font" => &FONT,
         "reflector" => &REFLECTOR,
@@ -1362,7 +1402,7 @@ fn target_named(n: &str) -> &'static Target {
         "migrate" => &MIGRATE,
         "snapshot" => &SNAPSHOT,
         _ => panic!(
-            "cible inconnue : {n} (wire dbcodec dblog parser compiler outline grammar shell font reflector image imageheap imageverify changelog migrate snapshot)"
+            "cible inconnue : {n} (wire dbcodec dblog parser compiler outline grammar sheet shell font reflector image imageheap imageverify changelog migrate snapshot)"
         ),
     }
 }
@@ -1421,6 +1461,14 @@ fn outline_smoke() {
 fn grammar_smoke() {
     let (e, found) = campaign(&GRAMMAR, 1, 150, 900);
     let r = report(&GRAMMAR, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn sheet_smoke() {
+    let (e, found) = campaign(&SHEET, 1, 200, 900);
+    let r = report(&SHEET, &e, &found);
     eprintln!("{r}");
     assert!(found.is_empty(), "{r}");
 }

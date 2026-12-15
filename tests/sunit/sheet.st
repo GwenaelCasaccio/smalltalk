@@ -311,3 +311,88 @@ TestCase subclass: SheetFormulaTest [
     (self expect: n >= 3) to beTrue
   ]
 ]
+
+"fichiers (99-sheetfile.st) : CSV / TSV et format du tableur"
+TestCase subclass: SheetFileTest [
+  nl [ ^String with: (Character value: 10) ]
+  testCsvParsing [
+    | nl |
+    nl := self nl.
+    (self expect: (SheetCsv parse: 'a,b,c' , nl , '1,"x,y",3' , nl separator: $,)) to equal: #(#('a' 'b' 'c') #('1' 'x,y' '3')).
+    (self expect: (SheetCsv parse: '"q""q",,"m' , nl , 'l"' separator: $,)) to equal: {{'q"q'. ''. 'm' , nl , 'l'}}.
+    (self expect: (SheetCsv parse: 'a;b' , (String with: (Character value: 13) with: (Character value: 10)) , 'c;d' separator: $;)) to equal: #(#('a' 'b') #('c' 'd')).
+    (self expect: (SheetCsv parse: '' separator: $,)) to equal: #().
+    (self expect: [SheetCsv parse: '"abc' separator: $,]) to raise: SheetFileError.
+    (self expect: [SheetCsv parse: 'a"b' separator: $,]) to raise: SheetFileError.
+    (self expect: [SheetCsv parse: 42 separator: $,]) to raise: SheetFileError
+  ]
+  testCsvWritingRoundTrips [
+    | rows |
+    rows := {{'a'. 'b,c'}. {'"x"'. ''. ' sp'}. {'l1' , self nl , 'l2'}}.
+    (self expect: (SheetCsv parse: (SheetCsv write: rows separator: $,) separator: $,)) to equal: rows.
+    (self expect: (SheetCsv write: #(#('a' nil)) separator: $;)) to equal: 'a;' , self nl
+  ]
+  testSeparatorIsGuessed [
+    (self expect: (SheetCsv guessSeparator: 'a;b;c,d')) to equal: $;.
+    (self expect: (SheetCsv guessSeparator: 'a' , (String with: (Character value: 9)) , 'b')) to equal: (Character value: 9).
+    (self expect: (SheetCsv guessSeparator: 'abc')) to equal: $,
+  ]
+  testCsvGivesValuesNeverFormulas [
+    | s |
+    s := Sheet fromCsv: 'nom,prix' , self nl , 'pomme,3.5' , self nl , 'poire,=1+1' , self nl.
+    (self expect: s asValues) to equal: #(#('nom' 'prix') #('pomme' 3.5) #('poire' '=1+1')).
+    (self expect: (s cellAt: 'B3') formula) to beNil.
+    (self expect: (s asCsv: $;)) to equal: 'nom;prix' , self nl , 'pomme;3.5' , self nl , 'poire;=1+1' , self nl
+  ]
+  testSheetFormatRoundTrips [
+    | s t b |
+    s := Sheet rows: #(#('x' 'double') #(2 '=A2 * 2')).
+    s name: 'k' at: 'A2'.
+    s setFormat: (SheetFormat new decimals: 1; bold: true; fill: #red; yourself) row: 2 column: 2.
+    s column: 2 width: 14.
+    s freezeRows: 1 columns: 0.
+    s at: 'C1' put: (3 -> 4).
+    b := s asBytes.
+    t := Sheet fromBytes: b.
+    (self expect: t trusted) to beFalse.
+    (self expect: t asValues) to equal: #(#('x' 'double' '3->4') #(2 4 nil)).
+    (self expect: (t textAtRow: 2 column: 2)) to equal: '4.0'.
+    (self expect: (t widthOfColumn: 2)) to equal: 14.
+    (self expect: (t names at: 'k')) to equal: #(2 1).
+    (self expect: t frozenRows) to equal: 1.
+    (self expect: t asBytes) to equal: b
+  ]
+  testBadSheetDataIsRefused [
+    | ok |
+    ok := #(#sheet 1 'x' #() #() #() #() #(0 0)).
+    (self expect: (Sheet fromData: ok) rowCount) to equal: 0.
+    {#(#sheet 2 'x' #() #() #() #() #(0 0)).
+     #(#sheet 1 'x' #(#(0 1 2 nil)) #() #() #() #(0 0)).
+     #(#sheet 1 'x' #(#(1 1 2 'A1')) #() #() #() #(0 0)).
+     #(#sheet 1 'x' #(#(1 1 2 nil) #(1 1 3 nil)) #() #() #() #(0 0)).
+     #(#sheet 1 'x' #() #(#(1 0)) #() #() #(0 0)).
+     #(#sheet 1 'x' #() #() #(#(1 1 nil #center false nil)) #() #(0 0)).
+     #(#sheet 1 'x' #() #() #() #(#('Grand' 1 1)) #(0 0)).
+     #(#sheet 1 'x' #() #() #() #() #(-1 0)).
+     #(#sheet 1 'x' #() #() #() #())} do: [:d |
+      (self expect: [Sheet fromData: d]) to raise: SheetFileError].
+    (self expect: [Sheet fromBytes: 'zz']) to raise: SheetFileError
+  ]
+  testFilesThroughTheTool [
+    | d app fs |
+    d := Desktop on: (Screen width: 100 height: 30).
+    app := d launch: SheetTool.
+    [app sheet at: 'A1' put: 6. app sheet at: 'A2' formula: 'A1 * 7'.
+     app writeTo: '/feuille.sheet'.
+     app newSheet.
+     app loadFile: '/feuille.sheet'.
+     (self expect: (app sheet at: 'A2')) to equal: 42.
+     (self expect: app sheet trusted) to beFalse.
+     (self expect: app sheet name) to equal: 'feuille.sheet'.
+     Fs write: '/v.csv' with: 'a;b' , self nl , '1;2' , self nl.
+     app grid moveTo: 5 column: 3.
+     app importCsv: '/v.csv'.
+     (self expect: {app sheet at: 'C5'. app sheet at: 'D6'}) to equal: #('a' 2)]
+      ensure: [app quit]
+  ]
+]

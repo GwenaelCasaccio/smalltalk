@@ -559,6 +559,8 @@ Object subclass: Sheet [
   ]
   "confiance : faux, les formules ne voient que les globales sans autorité (fichier non fiable)"
   isTrusted [ ^trusted ]
+  "vrai : les formules voient les globales du système ; faux : seulement les noms sans autorité"
+  trusted [ ^trusted ]
   trusted: aBoolean [
     trusted = aBoolean ifTrue: [^self].
     trusted := aBoolean.

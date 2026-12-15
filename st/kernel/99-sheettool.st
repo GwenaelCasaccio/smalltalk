@@ -250,7 +250,7 @@ Input subclass: SheetInput [
 ]
 
 Application subclass: SheetTool [
-  | window grid input addressLabel status sheet editing computeScheduled clip listener sendBack charts |
+  | window grid input addressLabel status sheet editing computeScheduled clip listener sendBack charts path |
   SheetTool class >> appName [ ^'Tableur' ]
   SheetTool class >> appInitial [ ^$U ]
   SheetTool class >> appDescription [ ^'tableur objet : cellules d''objets, formules en Smalltalk' ]
@@ -262,6 +262,11 @@ Application subclass: SheetTool [
     super defineActions: a.
     act := [:name :label :cat :blk | (a name: name label: label do: blk) category: cat; yourself].
     act value: #newSheet value: 'Nouvelle feuille' value: 'Fichier' value: [:t | t newSheet].
+    act value: #openFile value: 'Ouvrir…' value: 'Fichier' value: [:t | t openFile].
+    act value: #save value: 'Enregistrer' value: 'Fichier' value: [:t | t save].
+    act value: #saveAs value: 'Sous un autre nom…' value: 'Fichier' value: [:t | t saveAs].
+    act value: #importCsv value: 'Importer un CSV…' value: 'Fichier' value: [:t | t importCsv].
+    act value: #exportCsv value: 'CSV : exporter…' value: 'Fichier' value: [:t | t exportCsv].
     act value: #sendBack value: 'Renvoyer au plan' value: 'Fichier' value: [:t | t sendBack].
     act value: #undoSheet value: 'Annuler' value: 'Édition' value: [:t | t undo].
     act value: #redoSheet value: 'Rétablir' value: 'Édition' value: [:t | t redo].
@@ -281,7 +286,8 @@ Application subclass: SheetTool [
     act value: #nameCell value: 'Nommer la case…' value: 'Feuille' value: [:t | t nameCell].
     act value: #recalc value: 'Calculer tout' value: 'Feuille' value: [:t | t recalc].
     act value: #chart value: 'Graphique de la sélection' value: 'Feuille' value: [:t | t openChart: #bars].
-    act value: #lineChart value: 'Ligne (graphique)' value: 'Feuille' value: [:t | t openChart: #line].
+    act value: #lineChart value: 'Évolution (graphique en ligne)' value: 'Feuille' value: [:t | t openChart: #line].
+    act value: #trust value: 'Pleine confiance (formules)…' value: 'Feuille' value: [:t | t toggleTrust].
     act value: #decimals value: 'Décimales…' value: 'Format' value: [:t | t askDecimals].
     act value: #bold value: 'Gras' value: 'Format' value: [:t | t toggleBold].
     act value: #alignRight value: 'Alignement à droite' value: 'Format' value: [:t | t align: #right].
@@ -295,7 +301,8 @@ Application subclass: SheetTool [
   SheetTool class >> defineKeys: k [
     super defineKeys: k.
     k bind: 'Ctrl-N' to: #newSheet.
-    k bind: 'Ctrl-S' to: #sendBack.
+    k bind: 'Ctrl-S' to: #save.
+    k bind: 'Ctrl-O' to: #openFile.
     k bind: 'Ctrl-Z' to: #undoSheet.
     k bind: 'Ctrl-Y' to: #redoSheet.
     k bind: 'Ctrl-D' to: #fillDown.
@@ -346,7 +353,59 @@ Application subclass: SheetTool [
     grid moveTo: 1 column: 1.
     self scheduleCompute
   ]
-  newSheet [ sendBack := nil. self setSheet: (Sheet named: 'Feuille') ]
+  newSheet [ sendBack := nil. path := nil. self setSheet: (Sheet named: 'Feuille') ]
+  path [ ^path ]
+  "le seul nom du service des fichiers de l'outil"
+  fs [ ^Fs ]
+  "--- fichiers : format du tableur (.sheet, 99-sheetfile.st) ; une feuille lue est sans autorité"
+  openFile [ desktop chooseFile: 'Ouvrir une feuille' in: (path ifNotNil: [:p | self fs dirname: p]) filter: '*.sheet' then: [:p | self loadFile: p] ]
+  loadFile: aPath [
+    | s |
+    s := [Sheet fromBytes: (self fs read: aPath)] on: Error do: [:e | ^desktop message: 'Lecture impossible : ' , e messageText].
+    sendBack := nil.
+    path := aPath.
+    s name: (self fs basename: aPath).
+    self setSheet: s
+  ]
+  "Ctrl-S : renvoie au plan d'où vient la feuille, sinon l'écrit dans son fichier"
+  save [
+    sendBack isNil ifFalse: [^self sendBack].
+    path isNil ifTrue: [^self saveAs].
+    self writeTo: path
+  ]
+  saveAs [
+    desktop chooseNewFile: 'Enregistrer la feuille' initial: (path ifNil: [sheet name , '.sheet']) then: [:p |
+      path := p. sendBack := nil. self writeTo: p]
+  ]
+  writeTo: aPath [
+    [self fs write: aPath with: sheet asBytes] on: Error do: [:e | ^desktop message: 'Écriture impossible : ' , e messageText].
+    sheet name: (self fs basename: aPath).
+    window title: 'Tableur : ' , sheet name.
+    desktop message: 'Enregistrée : ' , aPath
+  ]
+  "CSV et TSV : valeurs seulement (un champ =… reste du texte) ; collés à la case du curseur"
+  importCsv [ desktop chooseFile: 'Importer un CSV ou un TSV' in: nil filter: nil then: [:p | self importCsv: p] ]
+  importCsv: aPath [
+    | text rows r0 c0 |
+    text := [self fs read: aPath] on: Error do: [:e | ^desktop message: 'Lecture impossible : ' , e messageText].
+    rows := [SheetCsv parse: text separator: (SheetCsv guessSeparator: text)] on: SheetFileError do: [:e | ^desktop message: e messageText].
+    r0 := grid row. c0 := grid col.
+    sheet group: [:g | g label: 'importer'.
+      rows doWithIndex: [:row :i | row doWithIndex: [:f :j | | v |
+        v := Sheet valueOfField: f.
+        v isNil ifFalse: [g add: (SheetCellEdit row: r0 + i - 1 column: c0 + j - 1 contents: v formula: nil)]]]]
+  ]
+  exportCsv [
+    desktop chooseNewFile: 'Exporter les valeurs (.csv : virgules, .tsv : tabulations)' initial: sheet name , '.csv' then: [:p |
+      [self fs write: p with: (sheet asCsv: ((p endsWith: '.tsv') ifTrue: [Character value: 9] ifFalse: [$,]))]
+        on: Error do: [:e | desktop message: 'Écriture impossible : ' , e messageText]]
+  ]
+  "une feuille sans autorité (lue d'un fichier) : ses formules ne voient pas les globales du système"
+  toggleTrust [
+    sheet trusted ifTrue: [sheet trusted: false. ^desktop message: 'Formules sans autorité'].
+    desktop confirm: 'Donner aux formules de cette feuille l''accès à tout le système ?' then: [:ok |
+      ok == true ifTrue: [sheet trusted: true. self updateStatus]]
+  ]
   "feuille ouverte depuis un tableau d'un plan : aBlock reçoit ses rangées (Sheet>>asRows)"
   sendBack: aBlock [ sendBack := aBlock ]
   sendBack [
@@ -412,7 +471,7 @@ Application subclass: SheetTool [
           x := sheet valueAtRow: r column: c.
           x isNil ifFalse: [n := n + 1. x isNumber ifTrue: [sum := sum + x]]]].
         status right: 'n=' , n printString , ' Σ=' , sum printString]
-      ifFalse: [status right: '? aide · ' , sheet name].
+      ifFalse: [status right: (sheet trusted ifTrue: [''] ifFalse: ['sans autorité · ']) , sheet name].
     status invalidate
   ]
   "--- édition"
@@ -663,6 +722,7 @@ Eval [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Application Array Attr Character ChartView Command Constraint Debugger Desktop Error Horizontal
-  Input Inspector Key Label OrderedCollection Rect RunError Sheet SheetCell SheetCellEdit SheetChart
-  SheetFormat SheetRange Smalltalk StatusBar String TextView ToolJob Utf8 Vertical View WriteStream"
+"requires: Application Array Attr Character ChartView Command Constraint Debugger Desktop Error Fs Horizontal
+  Input Inspector Key Label OrderedCollection Rect RunError Sheet SheetCell SheetCellEdit SheetChart SheetCsv
+  SheetFileError SheetFormat SheetRange Smalltalk StatusBar String TextView ToolJob Utf8 Vertical View
+  WriteStream"
