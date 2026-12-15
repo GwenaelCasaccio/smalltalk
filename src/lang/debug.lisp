@@ -643,9 +643,11 @@
 (struct dbg-trace name source count verbose entry file line)
 (define dbg-traces 0)
 (define dbg-in-trace 0)
-; toujours 0 : `(if dbg-never (return 0))` rend la version tracée non inlinable (une unité ne
-; plie pas les globales), son cadre est donc le sien
+; toujours 0 : `(if dbg-never (return 0))` rend la version tracée non inlinable, son cadre est
+; donc le sien ; écrite une seconde fois pour n'être jamais pliée (ni au démarrage ni par une
+; unité, qui plie les globales constantes : le `return` disparaîtrait)
 (define dbg-never 0)
+(set! dbg-never 0)
 
 (define (dbg-trace-of name)
   (if (= dbg-traces 0) (set! dbg-traces (hash-new 1)))

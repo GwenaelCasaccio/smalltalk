@@ -181,6 +181,60 @@ impl State {
         }
     }
 
+    /// La forme `define` de la fonction `i`, lue dans sa source (ses lignes peuvent contenir
+    /// d'autres formes).
+    fn own_define(&self, i: usize) -> Result<Sexp, String> {
+        let f = &self.info.functions[i];
+        let text = self
+            .info
+            .source_of(i)
+            .ok_or_else(|| format!("cannot recompile `{}`: no source", f.name))?;
+        let fs = read_at(&text, f.loc.file, f.loc.line as usize).map_err(|e| format!("recompiling `{}`: {}", f.name, self.message(&e)))?;
+        let own = fs.into_iter().find(|form| define_of(form) == Some(f.name.as_str()));
+        own.ok_or_else(|| format!("cannot recompile `{}`: definition not found in its source", f.name))
+    }
+
+    /// Corps des fonctions déjà présentes appelées par `forms`, puis par ces corps (jusqu'à
+    /// `BODY_DEPTH` niveaux) : (nom, forme `define`). Seulement les petites (`BODY_ATOMS` atomes au
+    /// plus, l'inlining n'en prend pas de plus grandes), sans chaîne littérale (elle prendrait de
+    /// la place dans le tampon de l'unité sans servir si la fonction n'est pas inlinée), et pas
+    /// celles que l'unité définit ou recompile. Dans l'ordre de leur première rencontre.
+    fn inline_bodies(&self, forms: &[Sexp], now: &HashMap<String, usize>) -> Vec<(String, Sexp)> {
+        let defined: HashSet<&str> = forms.iter().filter_map(define_of).collect();
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut out: Vec<(String, Sexp)> = Vec::new();
+        let mut level: Vec<String> = Vec::new();
+        forms.iter().for_each(|f| called_names(f, &mut level));
+        for _ in 0..BODY_DEPTH {
+            let mut next = Vec::new();
+            for name in level {
+                if defined.contains(name.as_str()) || !seen.insert(name.clone()) {
+                    continue;
+                }
+                let Some(&i) = now.get(&name) else { continue };
+                let Ok(form) = self.own_define(i) else { continue };
+                if atoms(&form) > BODY_ATOMS || has_string(&form) {
+                    continue;
+                }
+                called_names(&form, &mut next);
+                out.push((name, form));
+            }
+            level = next;
+        }
+        out
+    }
+
+    /// Globales pliées au démarrage et jamais écrites depuis (ni par l'unité) : (cellule, valeur).
+    fn constants(&self, written: &HashSet<u64>, mem: &dyn Fn(u64) -> Option<i64>) -> Vec<(u64, i64)> {
+        self.info
+            .globals
+            .iter()
+            .enumerate()
+            .filter(|(c, g)| g.folded && !written.contains(&(*c as u64)))
+            .filter_map(|(c, _)| mem(c as u64 * 8).map(|v| (c as u64, v)))
+            .collect()
+    }
+
     /// Compile l'unité `src` (nom `unit`, texte commençant à la ligne `line` de cette source)
     /// placée à la fin du code, chaînes dans `[buf, buf + cap)`.
     #[allow(clippy::too_many_arguments)]
@@ -193,6 +247,7 @@ impl State {
         buf: u64,
         cap: u64,
         code: &[Instr],
+        mem: &dyn Fn(u64) -> Option<i64>,
         undo: &mut Undo,
         keep: bool,
     ) -> Result<CodeChange, String> {
@@ -224,6 +279,16 @@ impl State {
         let written_cells: HashSet<u64> = written.iter().filter_map(|n| cells.get(n.as_str()).copied()).collect();
         // entrées des fonctions dont l'arité change : leurs appelants sont recompilés
         let changed_entries: HashSet<u64> = arity_changed.iter().flat_map(|n| self.entries[*n].iter().copied()).collect();
+        // fonctions dont une version, actuelle ou ancienne, a inliné une fonction redéfinie : la
+        // version actuelle peut l'appeler sans l'inliner (une sonde posée puis retirée : le point
+        // redevient vide), elle est recompilée et l'inline de nouveau
+        let once_inlined: HashSet<&str> = self
+            .info
+            .functions
+            .iter()
+            .filter(|f| f.inlined.iter().any(|&j| redefined.contains(self.info.functions[j].name.as_str())))
+            .map(|f| f.name.as_str())
+            .collect();
         // (rien à chercher si l'unité ne redéfinit rien et n'écrit aucune globale existante)
         let none = redefined.is_empty() && written_cells.is_empty();
         let mut dependents: Vec<usize> = now
@@ -232,7 +297,7 @@ impl State {
             .filter(|(name, _)| !redefined.contains(name.as_str()))
             .filter(|&(_, &i)| {
                 let f = &self.info.functions[i];
-                f.inlined.iter().any(|&j| redefined.contains(self.info.functions[j].name.as_str()))
+                once_inlined.contains(f.name.as_str())
                     || f.folded.iter().any(|c| written_cells.contains(c))
                     || (!changed_entries.is_empty()
                         && code
@@ -246,21 +311,16 @@ impl State {
         dependents.sort_unstable();
         let mut forms = forms_u;
         for &i in &dependents {
-            let f = &self.info.functions[i];
-            let text = self
-                .info
-                .source_of(i)
-                .ok_or_else(|| format!("cannot recompile `{}`: no source", f.name))?;
-            let fs =
-                read_at(&text, f.loc.file, f.loc.line as usize).map_err(|e| format!("recompiling `{}`: {}", f.name, self.message(&e)))?;
-            // les lignes de la fonction peuvent contenir d'autres formes : seulement son define
-            let own = fs.into_iter().find(|form| {
-                let l = form.list().unwrap_or(&[]);
-                l.first().and_then(|h| h.sym()) == Some("define")
-                    && l.get(1).and_then(|t| t.list()).and_then(|sig| sig.first()).and_then(|n| n.sym()) == Some(f.name.as_str())
-            });
-            forms.push(own.ok_or_else(|| format!("cannot recompile `{}`: definition not found in its source", f.name))?);
+            forms.push(self.own_define(i)?);
         }
+        // qualité du code du démarrage (unité gardée seulement : ses dépendances sont notées) :
+        // corps des fonctions déjà présentes qu'elle appelle, pour l'inlining, et globales
+        // constantes (pliées au démarrage, jamais écrites depuis), pliées à leur valeur
+        let (bodies, constants) = if keep {
+            (self.inline_bodies(&forms, &now), self.constants(&written_cells, mem))
+        } else {
+            (Vec::new(), Vec::new())
+        };
         let env = UnitEnv {
             functions: now
                 .iter()
@@ -277,6 +337,7 @@ impl State {
                 .map(|(i, g)| (g.name.clone(), i as u64))
                 .collect(),
             structs: self.info.structs.clone(),
+            bodies,
             first_cell: self.next_cell,
             cell_limit: self.cell_limit,
             // macros des sources déjà là (pas l'unité elle-même)
@@ -287,7 +348,7 @@ impl State {
                 .collect(),
         };
         let mut program = analyze_unit(&forms, &env).map_err(|e| self.message(&e))?;
-        opt::optimize_unit(&mut program);
+        opt::optimize_unit(&mut program, &constants);
         // chaînes de l'unité : dans le tampon, chacune sur un nombre entier de cellules
         let mut writes = Vec::new();
         let mut string_addrs = Vec::new();
@@ -349,8 +410,21 @@ impl State {
                 locals: f.local_names.clone(),
                 loc: f.loc,
                 end_line: f.end_line,
-                inlined: f.inlined.iter().filter_map(|j| index_of.get(j).copied()).collect(),
-                folded: Vec::new(),
+                inlined: {
+                    // fonctions de l'unité, ou déjà présentes (version actuelle) ; triées
+                    let mut v: Vec<usize> = f
+                        .inlined
+                        .iter()
+                        .filter_map(|j| match program.functions[*j].ext {
+                            None => index_of.get(j).copied(),
+                            Some(_) => now.get(&program.functions[*j].name).copied(),
+                        })
+                        .collect();
+                    v.sort_unstable();
+                    v.dedup();
+                    v
+                },
+                folded: f.folded.clone(),
             });
         }
         delta.lines = g.lines.clone();
@@ -413,6 +487,44 @@ impl State {
     }
 }
 
+/// Profondeur et taille des corps recopiés pour l'inlining dans une unité.
+const BODY_DEPTH: usize = 6;
+const BODY_ATOMS: usize = 120;
+
+/// Nom de la fonction que `form` définit (`(define (nom …) …)`).
+fn define_of(form: &Sexp) -> Option<&str> {
+    let l = form.list()?;
+    if l.first()?.sym()? != "define" {
+        return None;
+    }
+    l.get(1)?.list()?.first()?.sym()
+}
+
+/// Noms en tête de liste dans `form` (appels possibles), dans l'ordre du texte.
+fn called_names(form: &Sexp, out: &mut Vec<String>) {
+    if let Some(l) = form.list() {
+        if let Some(h) = l.first().and_then(|h| h.sym()) {
+            out.push(h.to_string());
+        }
+        l.iter().for_each(|x| called_names(x, out));
+    }
+}
+
+fn atoms(form: &Sexp) -> usize {
+    match form.list() {
+        Some(l) => l.iter().map(atoms).sum(),
+        None => 1,
+    }
+}
+
+fn has_string(form: &Sexp) -> bool {
+    match &form.kind {
+        Kind::Str(_) => true,
+        Kind::List(l) => l.iter().any(has_string),
+        _ => false,
+    }
+}
+
 impl Service {
     /// État sans la compilation qui attend son `accept` (clone seulement dans ce cas).
     fn settled(&self) -> std::borrow::Cow<'_, State> {
@@ -447,7 +559,7 @@ impl State {
 
 impl CodeService for Service {
     /// `args` = `tampon capacité ligne nom`.
-    fn compile(&mut self, src: &str, args: &str, code: &[Instr]) -> Result<CodeChange, String> {
+    fn compile(&mut self, src: &str, args: &str, code: &[Instr], mem: &dyn Fn(u64) -> Option<i64>) -> Result<CodeChange, String> {
         let mut it = args.splitn(4, ' ');
         let num = |x: Option<&str>| x.and_then(|v| v.parse::<u64>().ok());
         let (Some(buf), Some(cap), Some(line)) = (num(it.next()), num(it.next()), num(it.next())) else {
@@ -460,7 +572,7 @@ impl CodeService for Service {
         // ligne 0 : unité produite par un programme (méthode Smalltalk traduite, st/31-stjit.lisp) :
         // seulement du code, rien dans les métadonnées (ni source, ni fonctions, ni lignes)
         let keep = line > 0;
-        let r = st.compile(self, &unit, line.max(1) as usize, src, buf, cap, code, &mut undo, keep);
+        let r = st.compile(self, &unit, line.max(1) as usize, src, buf, cap, code, mem, &mut undo, keep);
         self.st = st;
         match r {
             Ok(ch) => {
@@ -608,7 +720,7 @@ mod tests {
         let before = s.debug_info();
         let mut code = c.code.clone();
         let ch = s
-            .compile("(define (f x) (+ x 1)) (define n 4) (f n)", "1000 64 1 u", &code)
+            .compile("(define (f x) (+ x 1)) (define n 4) (f n)", "1000 64 1 u", &code, &|_| None)
             .unwrap();
         assert_eq!(s.debug_info(), before);
         // f (déjà présente) redéfinie : un saut à son ancienne entrée ; g l'avait inlinée : recompilée
@@ -624,10 +736,14 @@ mod tests {
         assert_eq!(info.globals.last().unwrap().addr, c.spare_base);
         // l'erreur ne change rien
         let after = s.debug_info();
-        assert!(s.compile("(+ 1 nope)", "1000 64 1 v", &code).unwrap_err().starts_with("v:1:6:"));
+        assert!(
+            s.compile("(+ 1 nope)", "1000 64 1 v", &code, &|_| None)
+                .unwrap_err()
+                .starts_with("v:1:6:")
+        );
         s.accept();
         assert_eq!(s.debug_info(), after);
-        assert!(s.compile("1", "x", &code).is_err());
+        assert!(s.compile("1", "x", &code, &|_| None).is_err());
     }
 
     #[test]
@@ -635,7 +751,9 @@ mod tests {
         let c = compiled();
         let mut s = Service::new(&c);
         let mut code = c.code.clone();
-        let ch = s.compile("(define (h z) (+ z k)) (define m 1)", "1000 64 1 u", &code).unwrap();
+        let ch = s
+            .compile("(define (h z) (+ z k)) (define m 1)", "1000 64 1 u", &code, &|_| None)
+            .unwrap();
         code.extend(ch.appended);
         s.accept();
         let saved = s.save();
@@ -643,13 +761,105 @@ mod tests {
         t.load(&saved).unwrap();
         assert_eq!(t.debug_info(), s.debug_info());
         // la suite continue au même point (cellules, entrées)
-        let a = s.compile("(define (h z) z) (define q 2)", "1000 64 1 w", &code).unwrap();
-        let b = t.compile("(define (h z) z) (define q 2)", "1000 64 1 w", &code).unwrap();
+        let a = s.compile("(define (h z) z) (define q 2)", "1000 64 1 w", &code, &|_| None).unwrap();
+        let b = t.compile("(define (h z) z) (define q 2)", "1000 64 1 w", &code, &|_| None).unwrap();
         assert_eq!(a.appended, b.appended);
         assert_eq!(a.patches, b.patches);
         assert!(t.load(b"nope").is_err());
         let mut cut = saved.clone();
         cut.truncate(saved.len() - 1);
         assert!(t.load(&cut).is_err());
+    }
+
+    /// Code d'une fonction de l'unité (dans `appended`, depuis `origin`).
+    fn unit_fn(ch: &CodeChange, origin: u64, name: &str) -> (FunctionInfo, Vec<Instr>) {
+        let d = DebugInfo::decode(&ch.result).unwrap();
+        let f = d.functions.iter().find(|f| f.name == name).unwrap().clone();
+        let code = ch.appended[(f.entry - origin) as usize..(f.end - origin) as usize].to_vec();
+        (f, code)
+    }
+
+    fn base() -> Compiled {
+        let opts = CompileOptions {
+            heap_cells: 1 << 12,
+            prelude: false,
+            spare_globals: 8,
+        };
+        let src = "(define k 3) (define (f x) (* x k)) (define (g y) (f y))\n(define (big x) (return x)) (define (user y) (big y))";
+        compile_named(&[("p.lisp", src)], &opts).unwrap()
+    }
+
+    #[test]
+    fn a_unit_inlines_existing_functions_and_folds_constants_like_the_boot() {
+        let c = base();
+        let mut s = Service::new(&c);
+        let mut code = c.code.clone();
+        let k = c.debug.globals.iter().find(|g| g.name == "k").unwrap().addr;
+        assert!(c.debug.globals.iter().find(|g| g.name == "k").unwrap().folded);
+        let mem = move |a: u64| (a == k).then_some(3);
+        let origin = code.len() as u64;
+        let ch = s.compile("(define (h z) (+ (f z) k))", "1000 64 1 u", &code, &mem).unwrap();
+        let (h, body) = unit_fn(&ch, origin, "h");
+        // f inlinée (aucun appel), k pliée (aucune lecture de sa cellule)
+        assert!(!body.iter().any(|i| matches!(i, Instr::Call { .. })), "{body:?}");
+        assert!(!body.iter().any(|i| matches!(i, Instr::Push(a) if *a == k)), "{body:?}");
+        let f_ix = c.debug.functions.iter().position(|f| f.name == "f").unwrap();
+        assert_eq!(h.inlined, vec![f_ix]);
+        assert_eq!(h.folded, vec![k / 8]);
+        code.extend(ch.appended);
+        s.accept();
+        // f redéfinie : h, qui l'avait inlinée, est recompilée (comme g)
+        let h_entry = h.entry;
+        let ch = s.compile("(define (f x) (+ x k))", "1000 64 1 v", &code, &mem).unwrap();
+        assert!(ch.patches.iter().any(|(a, _)| *a == h_entry), "{:?}", ch.patches);
+        code.extend(ch.appended);
+        s.accept();
+        // k écrite : h (et ce qui l'a pliée) recompilée, k plus pliée ensuite
+        let info = DebugInfo::decode(&s.debug_info()).unwrap();
+        let h_now = info.functions.iter().rfind(|f| f.name == "h").unwrap().entry;
+        let origin = code.len() as u64;
+        let ch = s.compile("(set! k 4)", "1000 64 1 w", &code, &mem).unwrap();
+        assert!(ch.patches.iter().any(|(a, _)| *a == h_now), "{:?}", ch.patches);
+        let (h, _) = unit_fn(&ch, origin, "h");
+        assert!(h.folded.is_empty(), "{:?}", h.folded);
+    }
+
+    #[test]
+    fn a_caller_that_once_inlined_a_function_inlines_it_again_when_it_shrinks() {
+        let c = base();
+        let mut s = Service::new(&c);
+        let mut code = c.code.clone();
+        // f grossit (un `return` : plus inlinable) : g, qui l'avait inlinée, l'appelle
+        let origin = code.len() as u64;
+        let ch = s
+            .compile("(define (f x) (return (* x k)))", "1000 64 1 u", &code, &|_| None)
+            .unwrap();
+        let (_, body) = unit_fn(&ch, origin, "g");
+        assert!(body.iter().any(|i| matches!(i, Instr::Call { .. })), "{body:?}");
+        code.extend(ch.appended);
+        s.accept();
+        // f redevient petite : g est recompilée et l'inline de nouveau
+        let origin = code.len() as u64;
+        let ch = s.compile("(define (f x) (* x 2))", "1000 64 1 v", &code, &|_| None).unwrap();
+        let (_, body) = unit_fn(&ch, origin, "g");
+        assert!(!body.iter().any(|i| matches!(i, Instr::Call { .. })), "{body:?}");
+        code.extend(ch.appended);
+        s.accept();
+        // user n'a jamais inliné big (un `return`) : pas recompilée
+        let user = c.debug.functions.iter().find(|f| f.name == "user").unwrap().entry;
+        let ch = s.compile("(define (big x) x)", "1000 64 1 w", &code, &|_| None).unwrap();
+        assert!(!ch.patches.iter().any(|(a, _)| *a == user), "{:?}", ch.patches);
+    }
+
+    #[test]
+    fn a_unit_without_metadata_neither_inlines_existing_functions_nor_folds() {
+        // ligne 0 (méthode Smalltalk traduite) : rien n'est noté, donc rien n'est inliné ni plié
+        let c = base();
+        let mut s = Service::new(&c);
+        let code = c.code.clone();
+        let ch = s
+            .compile("(define (h0 z) (+ (f z) k))", "1000 64 0 u", &code, &|_| Some(3))
+            .unwrap();
+        assert!(ch.appended.iter().any(|i| matches!(i, Instr::Call { .. })));
     }
 }

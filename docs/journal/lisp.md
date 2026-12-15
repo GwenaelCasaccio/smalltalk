@@ -147,3 +147,17 @@ Suite de l'étape 5 du plan précédent et du framework de tests Smalltalk : iso
   - Écart au plan : la couverture vaut pour tout le lancement, pas test par test (il faudrait une table par copie et la rapporter au parent) ; à faire si le besoin se montre.
   - Test : `coverage_counts_the_lines_run_by_the_isolated_tests` (lignes des tests isolés comptées, fonction jamais appelée, prélude présent, lanceur absent, LCOV).
 - **Défaut du compilateur Lisp écrit en Lisp** (`src/lang/lc/20-analyze.lisp`, trouvé par l'épique #105, étape 6, 2026-12-14) : `store`, `aref` et `aset!` relisaient la globale `lc-targs` (rang du premier argument après le type) après avoir analysé un argument ; une lecture typée dans l'adresse (`(store (+ s (* 8 (load u8 p))) v)`) la remettait à 2 : adresse prise à la mauvaise place, adresse invalide pendant l'analyse. Le compilateur Rust n'avait pas le défaut. La valeur est recopiée dans une locale (`ta`) juste après `lc-typed`. Test : une forme de `tests/lc.rs` (les quatre formes avec une lecture typée dans l'adresse).
+
+## Unités compilées comme au démarrage (runtime vivant, #117, 2026-12-15)
+
+- **Avant** : une unité compilée à chaud (`Lisp evaluate:`, traces, doublures, sondes) n'inlinait pas les fonctions déjà présentes et ne pliait pas les globales. Un runtime redéfini à chaud perdait donc ce que le compilateur du démarrage lui avait donné : +3,2 % d'instructions après des sondes posées puis retirées.
+- **Maintenant**, dans les deux compilateurs d'unités (service Rust : `incremental.rs`, `analyze.rs`, `opt.rs` ; `lc` : `20-analyze.lisp`, `30-opt.lisp`, `50-unit.lisp`), avec le même code octet pour octet :
+  - Les corps des petites fonctions présentes appelées sont relus dans leur source (six niveaux, 120 atomes au plus, sans chaîne littérale) et inlinés. La dépendance est notée dans `inlined`, au rang de la version actuelle.
+  - Les globales pliées au démarrage et jamais écrites depuis sont pliées à leur valeur en mémoire (`CodeService::compile` reçoit un lecteur de la mémoire). La dépendance est notée dans `folded`.
+  - Une fonction dont une version, actuelle ou ancienne, avait inliné une fonction redéfinie est recompilée : elle inline de nouveau une fonction redevenue petite.
+  - Les unités de ligne 0 (JIT des méthodes Smalltalk) ne notent rien, donc n'inlinent ni ne plient.
+- **Piège** : `dbg-never` (`(if dbg-never (return 0))`, fonction tracée non inlinable) est écrite deux fois, pour n'être jamais pliée.
+- **Écarté** : recompiler tous les appelants d'une fonction redevenue petite. Le test Lisp en cours, appelant de la doublure, était recompilé, et le lanceur le relançait sans fin.
+- **Mesure** : après pose et retrait des sondes, +0,05 %, contre 0,03 % de bruit entre deux mesures.
+- **Tests** : sept unités de plus dans `tests/lc.rs`, trois tests du service (`a_unit_inlines_existing_functions_and_folds_constants_like_the_boot`, `a_caller_that_once_inlined_a_function_inlines_it_again_when_it_shrinks`, `a_unit_without_metadata_neither_inlines_existing_functions_nor_folds`).
+- **Détails** : `recherche/runtime-vivant/piste-1-mise-a-jour.md`.

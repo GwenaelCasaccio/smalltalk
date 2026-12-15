@@ -259,8 +259,10 @@
 
 ; environnement d'une unité (comme UnitEnv) : fonctions déjà présentes (noms, arités, entrées),
 ; globales (noms, cellules ; dans l'ordre : la dernière d'un nom l'emporte), structures (lc-sdef),
-; première cellule des nouvelles globales et limite (exclue)
-(struct lc-env fn-names fn-arity fn-entry g-names g-cells structs first-cell cell-limit macros)
+; première cellule des nouvelles globales et limite (exclue) ; bodies : formes define de fonctions
+; déjà présentes (vecteur nom, forme, nom, forme…), analysées pour l'inlining seulement (une
+; forme qui ne s'analyse pas est ignorée ; 0 : aucune)
+(struct lc-env fn-names fn-arity fn-entry g-names g-cells structs first-cell cell-limit macros bodies)
 
 (define (lc-install-struct! sd)
   (let ((i 0) (fl 0) (get 0) (set 0) (acc 0))
@@ -1247,6 +1249,26 @@
     (set-lc-fn-ext! f (vec-get lc-fn-exts ix))
     f))
 
+; corps des fonctions déjà présentes (comme analyze_in) : fonction ext avec corps
+(define (lc-analyze-bodies! functions bodies)
+  (let ((i 0) (name 0) (form 0) (ix 0) (sig 0) (f 0))
+    (while (< i (vec-len bodies))
+      (set! name (vec-get bodies i))
+      (set! form (vec-get bodies (+ i 1)))
+      (if (hash-has lc-fn-ix name)
+          (begin
+            (set! ix (hash-get lc-fn-ix name))
+            (set! sig (lc-list (vec-get (lc-list form) 1)))
+            (if (and (vec-get lc-fn-exts ix) (= (- (vec-len sig) 1) (vec-get lc-fn-arity ix)))
+                (begin
+                  (set! f (lc-function ix form))
+                  (if lc-err
+                      (begin (set! lc-err 0) (set! lc-nlocals -1))
+                      (begin
+                        (set-lc-fn-ext! f (vec-get lc-fn-exts ix))
+                        (vec-set! functions ix f)))))))
+      (set! i (+ i 2)))))
+
 (define (lc-analyze-in forms env)
   (let ((items 0) (functions (vec-new)) (main (vec-new)) (i 0) (it 0) (form 0) (l 0) (init 0) (p 0) (s 0))
     (lc-analyzer-init!)
@@ -1271,6 +1293,7 @@
             (else (vec-push! main (lc-at form (lc-expr form)))))
       (set! i (+ i 1)))
     (if lc-err (return 0))
+    (if (and env (lc-env-bodies env)) (lc-analyze-bodies! functions (lc-env-bodies env)))
     (if (and (>= lc-cell-limit 0) (> lc-next-global lc-cell-limit))
         (begin
           (set! s (sb-new))

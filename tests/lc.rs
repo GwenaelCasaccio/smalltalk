@@ -433,6 +433,9 @@ const UNIT_DRIVER: &str = r#"
 (define (uses-k) (+ k 1))
 (define (two-a x) (sq x)) (define (two-b x) (* 2 x))
 (struct pt x (y i16))
+(define lim 7) (define (use-lim0 y) (+ y lim))
+(define (bigp x) (return x)) (define (bigp-user y) (bigp y))
+(define (hello) (put-str "salut"))
 
 (define (say s) (put-str s) (putchar 10))
 (define (num n) (let ((b (sb-new))) (dbg-sb-int! b n) (sb-str b)))
@@ -582,6 +585,17 @@ fn units_compile_like_the_rust_service() {
         ("m2", 1, "(define (m-use2 x) (add3 x x x)) (m-use2 4)"),
         ("m3", 1, "(define-syntax (add3 a b c) (* a (* b c)))\n(add3 2 3 4)"),
         ("m4", 1, "(define-syntax (fact n) n)"),
+        // qualité du code du démarrage : fonction déjà présente inlinée (sq, redéfinie par r6),
+        // globale pliée (lim), puis sq redéfinie et lim écrite (use-lim recompilée) ; fonction
+        // grossie (un `return`) puis redevenue petite : use-lim l'inline de nouveau ; fonction
+        // jamais inlinée redéfinie petite (appelants gardés) ; corps avec chaîne
+        ("x1", 1, "(define (use-lim y) (+ (sq y) lim)) (use-lim 2)"),
+        ("x2", 1, "(define (sq x) (- x 1))"),
+        ("x3", 1, "(set! lim 9)"),
+        ("x4", 1, "(define (sq x) (return (* x 4)))"),
+        ("x6", 1, "(define (sq x) (+ x 3))"),
+        ("x7", 1, "(define (bigp x) x)"),
+        ("x5", 1, "(define (greet) (hello)) (define (greet2) (use-lim0 (bigp 1)))"),
         // réserve de globales épuisée
         (
             "g1",

@@ -171,6 +171,9 @@ pub struct UnitEnv {
     /// (nom, cellule)
     pub globals: Vec<(String, u64)>,
     pub structs: Vec<StructDef>,
+    /// Formes `define` de fonctions déjà présentes, analysées pour l'inlining seulement (corps
+    /// d'une fonction `ext` ; une forme qui ne s'analyse pas est ignorée).
+    pub bodies: Vec<(String, Sexp)>,
     pub first_cell: u64,
     pub cell_limit: u64,
     /// Formes `define-syntax` du programme (`macros::definitions_in` sur ses sources).
@@ -275,6 +278,27 @@ fn analyze_in(forms: &[Sexp], env: Option<&UnitEnv>) -> Result<Program, LangErro
                 main.push(Expr::At(loc(form.span), Box::new(Expr::Set(VarRef::Global(addr), Box::new(init)))));
             }
             Item::Expr(form) => main.push(Expr::At(loc(form.span), Box::new(a.expr(form)?))),
+        }
+    }
+    if let Some(env) = env {
+        for (name, form) in &env.bodies {
+            let Some(&ix) = a.func_ix.get(name) else { continue };
+            let Some(entry) = a.func_ext[ix] else { continue };
+            // même arité que la version présente (sinon : ignorée)
+            let params = form
+                .list()
+                .and_then(|l| l.get(1))
+                .and_then(|s| s.list())
+                .map(|s| s.len().saturating_sub(1));
+            if params != Some(a.func_arity[ix]) {
+                continue;
+            }
+            let warnings = a.warnings.len();
+            if let Ok(mut f) = a.function(ix, form) {
+                f.ext = Some(entry);
+                functions[ix] = Some(f);
+            }
+            a.warnings.truncate(warnings);
         }
     }
     if a.next_global > a.cell_limit {

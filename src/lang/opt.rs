@@ -24,10 +24,20 @@ pub fn optimize(p: &mut Program) {
     fold_and_inline(p);
 }
 
-/// Unité compilée à l'exécution : ni globales constantes (une autre unité peut les modifier),
-/// ni inlining des fonctions déjà présentes (`ext`) ; l'inlining entre fonctions de l'unité
-/// reste (dépendances notées dans `inlined`).
-pub fn optimize_unit(p: &mut Program) {
+/// Unité compilée à l'exécution : les globales `constants` (cellule, valeur : pliées au
+/// démarrage, jamais écrites depuis) sont pliées et les fonctions déjà présentes dont le corps
+/// est fourni (`ext` avec un corps) s'inlinent comme au démarrage ; dépendances notées dans
+/// `folded` et `inlined` (une redéfinition ou une écriture suivante recompile la fonction).
+pub fn optimize_unit(p: &mut Program, constants: &[(u64, i64)]) {
+    if !constants.is_empty() {
+        let mut consts: Vec<Option<i64>> = vec![None; p.globals as usize];
+        for &(c, v) in constants {
+            if let Some(x) = consts.get_mut(c as usize) {
+                *x = Some(v);
+            }
+        }
+        subst_constants(p, &consts);
+    }
     fold_and_inline(p);
 }
 
@@ -227,6 +237,11 @@ fn constant_globals(p: &mut Program) {
     if consts.iter().all(Option::is_none) {
         return;
     }
+    subst_constants(p, &consts);
+}
+
+/// Remplace la lecture de chaque globale constante par sa valeur ; notée dans `folded`.
+fn subst_constants(p: &mut Program, consts: &[Option<i64>]) {
     fn subst(e: &mut Expr, consts: &[Option<i64>], used: &mut Vec<u64>) {
         if let Expr::Var(VarRef::Global(g)) = e
             && let Some(n) = consts[*g as usize]
@@ -241,11 +256,11 @@ fn constant_globals(p: &mut Program) {
     }
     for f in &mut p.functions {
         let mut used = Vec::new();
-        f.body.iter_mut().for_each(|e| subst(e, &consts, &mut used));
+        f.body.iter_mut().for_each(|e| subst(e, consts, &mut used));
         add_sorted(&mut f.folded, used);
     }
     let mut used = Vec::new();
-    p.main.iter_mut().for_each(|e| subst(e, &consts, &mut used));
+    p.main.iter_mut().for_each(|e| subst(e, consts, &mut used));
     add_sorted(&mut p.main_folded, used);
 }
 
@@ -433,7 +448,7 @@ fn inline_functions(p: &mut Program) {
 }
 
 fn inlinable(f: &Function) -> bool {
-    f.ext.is_none()
+    (f.ext.is_none() || !f.body.is_empty())
         && f.nparams <= INLINE_PARAMS
         && size(&f.body) <= INLINE_LIMIT
         && !f.body.iter().any(|e| any(e, &|x| matches!(x, Expr::Return(_))))

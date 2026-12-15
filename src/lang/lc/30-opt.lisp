@@ -284,7 +284,7 @@
 (define (lc-constant-globals p)
   (let ((ng (lc-prog-globals p)) (fns (lc-prog-functions p)) (main (lc-prog-main p)) (sets 0) (i 0) (j 0) (f 0)
         (reads 0) (frefs 0) (per-reads (vec-new)) (per-fns (vec-new)) (maybe 0) (visited 0) (consts 0) (has 0) (any 0)
-        (item 0) (stmt 0) (v 0) (g 0) (stack 0) (ix 0) (used 0) (fs 0))
+        (item 0) (stmt 0) (v 0) (g 0) (stack 0) (ix 0) (fs 0))
     (set! sets (lc-zeros ng))
     (while (< i (vec-len fns))
       (set! f (vec-get fns i))
@@ -339,22 +339,25 @@
               (set! j 0)
               (while (< j (vec-len fs)) (vec-push! stack (vec-get fs j)) (set! j (+ j 1))))))
       (set! i (+ i 1)))
-    (if any
-        (begin
-          (set! i 0)
-          (while (< i (vec-len fns))
-            (set! f (vec-get fns i))
-            (set! used (vec-new))
-            (set! j 0)
-            (while (< j (vec-len (lc-fn-body f)))
-              (lc-subst (vec-get (lc-fn-body f) j) consts has used)
-              (set! j (+ j 1)))
-            (lc-add-all-sorted! (lc-fn-folded f) used)
-            (set! i (+ i 1)))
-          (set! used (vec-new))
-          (set! i 0)
-          (while (< i (vec-len main)) (lc-subst (vec-get main i) consts has used) (set! i (+ i 1)))
-          (lc-add-all-sorted! (lc-prog-main-folded p) used)))
+    (if any (lc-subst-constants! p consts has))
+    0))
+
+; remplace la lecture de chaque globale constante (has) par sa valeur (consts) ; notée dans folded
+(define (lc-subst-constants! p consts has)
+  (let ((fns (lc-prog-functions p)) (main (lc-prog-main p)) (i 0) (j 0) (f 0) (used 0))
+    (while (< i (vec-len fns))
+      (set! f (vec-get fns i))
+      (set! used (vec-new))
+      (set! j 0)
+      (while (< j (vec-len (lc-fn-body f)))
+        (lc-subst (vec-get (lc-fn-body f) j) consts has used)
+        (set! j (+ j 1)))
+      (lc-add-all-sorted! (lc-fn-folded f) used)
+      (set! i (+ i 1)))
+    (set! used (vec-new))
+    (set! i 0)
+    (while (< i (vec-len main)) (lc-subst (vec-get main i) consts has used) (set! i (+ i 1)))
+    (lc-add-all-sorted! (lc-prog-main-folded p) used)
     0))
 
 ; ajoute à l'ensemble a les clés de l'ensemble b (tables à clés entières)
@@ -367,7 +370,7 @@
 ; --- inlining
 (define (lc-inlinable f)
   (let ((body (lc-fn-body f)) (i 0) (n 0) (ret 0))
-    (if (or (lc-fn-ext f) (> (lc-fn-nparams f) lc-inline-params)) (return 0))
+    (if (or (and (lc-fn-ext f) (= (vec-len body) 0)) (> (lc-fn-nparams f) lc-inline-params)) (return 0))
     (while (< i (vec-len body))
       (set! n (+ n (lc-size (vec-get body i))))
       (if (lc-has-kind (vec-get body i) lc-x-return) (set! ret 1))
@@ -570,15 +573,29 @@
   (lc-inline-functions p)
   (lc-fold-functions p))
 
-; programme entier ; unité compilée à l'exécution : sans globales constantes (lc-optimize-unit)
+; programme entier
 (define (lc-optimize p)
   (lc-constant-globals p)
   (lc-fold-and-inline p)
   p)
 
-(define (lc-optimize-unit p)
-  (lc-fold-and-inline p)
-  p)
+; unité compilée à l'exécution (comme opt::optimize_unit) : globales constantes données (vecteur
+; cellule, valeur… : pliées au démarrage, jamais écrites depuis), fonctions déjà présentes
+; inlinées quand leur corps est fourni
+(define (lc-optimize-unit p constants)
+  (let ((ng (lc-prog-globals p)) (consts 0) (has 0) (i 0) (c 0))
+    (if (> (vec-len constants) 0)
+        (begin
+          (set! consts (lc-zeros ng))
+          (set! has (lc-zeros ng))
+          (while (< i (vec-len constants))
+            (set! c (vec-get constants i))
+            (if (< c ng)
+                (begin (vec-set! consts c (vec-get constants (+ i 1))) (vec-set! has c 1)))
+            (set! i (+ i 2)))
+          (lc-subst-constants! p consts has)))
+    (lc-fold-and-inline p)
+    p))
 
 ; programme débogué : globales constantes et pliage, sans inlining
 (define (lc-optimize-without-inlining p)
