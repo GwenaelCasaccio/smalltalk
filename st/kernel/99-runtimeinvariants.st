@@ -46,9 +46,7 @@ Object subclass: RuntimeInvariant [
   env [ ^LispEnvironment runtime ]
   holds [ ^(self env globalNamed: global) value = 1 ]
   "fonctions actuelles spécialisées sur ce fait (elles ont plié sa globale)"
-  dependents [
-    ^(self env functions select: [:f | (f foldedNames includes: global) and: [f isCurrent]]) collect: [:f | f name]
-  ]
+  dependents [ ^(self env query: 25 with: global) asOrderedCollection ]
   "ruptures de cet invariant (au plus une : une globale écrite n'est plus pliée)"
   breaks [ ^self class breaks select: [:b | b invariant == name] ]
 
