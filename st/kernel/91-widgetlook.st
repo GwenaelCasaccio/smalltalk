@@ -6,7 +6,7 @@
 Object subclass: PixelLook [
   | theme form cellW cellH |
   PixelLook class >> theme: t cellWidth: w height: h [ ^self basicNew setTheme: t cellWidth: w height: h ]
-  PixelLook class >> kinds [ ^#(#button #check #switch #radio #progress #scroll #menu #wtitle #wframe #menubar #dock #deskicon #chart) ]
+  PixelLook class >> kinds [ ^#(#button #check #switch #radio #progress #scroll #menu #wtitle #wframe #menubar #dock #deskicon #chart #slidetext) ]
   setTheme: t cellWidth: w height: h [ theme := t. cellW := w. cellH := h ]
 
   "--- décorations d'une autre VM (fenêtre distante) : rectangles en tableaux pour le Wire, puis
@@ -50,6 +50,9 @@ Object subclass: PixelLook [
     kind == #chart ifTrue: [
       ^d size = 2 and: [(#(#bars #line) includes: d first) and: [(d at: 2) isArray and: [(d at: 2) size <= 1000 and: [
         (d at: 2) allSatisfy: [:v | v isInteger and: [v between: 0 and: 1000]]]]]]].
+    "gros texte (présentations) : texte, rôle de police, alignement"
+    kind == #slidetext ifTrue: [
+      ^d size = 3 and: [(str value: d first) and: [(#(#sans #sansBold #code #codeBold) includes: (d at: 2)) and: [#(#left #center) includes: (d at: 3)]]]].
     kind == #wtitle ifTrue: [^d size = 3 and: [(str value: d first) and: [(bool value: (d at: 2)) and: [bool value: (d at: 3)]]]].
     kind == #wframe ifTrue: [^d size = 2 and: [(#(#left #right #bottom) includes: d first) and: [bool value: (d at: 2)]]].
     kind == #menu ifTrue: [
@@ -91,7 +94,23 @@ Object subclass: PixelLook [
     kind == #switch ifTrue: [^self switch: c width: w height: h on: d first state: (d at: 2) paper: paper].
     kind == #radio ifTrue: [^self radio: c width: w height: h on: d first state: (d at: 2) paper: paper].
     kind == #progress ifTrue: [^self progress: c width: w height: h fraction: d first phase: (d at: 2)].
-    kind == #chart ifTrue: [^self chart: c width: w height: h kind: d first values: (d at: 2)]
+    kind == #chart ifTrue: [^self chart: c width: w height: h kind: d first values: (d at: 2)].
+    kind == #slidetext ifTrue: [^self slideText: c width: w height: h text: d first role: (d at: 2) align: (d at: 3) paper: paper]
+  ]
+  "gros texte d'une présentation : la police du rôle à la hauteur du rectangle (un peu moins), puis
+   réduite si le texte est trop large ; encre du texte, sur le fond de la cellule"
+  slideText: c width: w height: h text: aString role: role align: align paper: paper [
+    | px f tw x |
+    (w < 4 or: [h < 4]) ifTrue: [^self].
+    px := (h * 3 // 4) max: 6.
+    f := Fonts named: role size: px.
+    tw := f widthOf: aString.
+    tw > w ifTrue: [
+      px := (px * w // (tw max: 1)) max: 6.
+      f := Fonts named: role size: px.
+      tw := f widthOf: aString].
+    x := align == #center ifTrue: [(w - tw) // 2 max: 0] ifFalse: [0].
+    f draw: aString on: c atX: x y: (h - f height) // 2 ink: (theme color: #text) paper: paper
   ]
   "graphique : barres (couleur de la sélection, cernées d'encre) ou ligne, sur une ligne de base ;
    valeurs de 0 à 1000 (hauteur pleine)"
