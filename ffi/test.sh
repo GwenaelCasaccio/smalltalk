@@ -11,6 +11,10 @@
 # GI_CFLAGS / GI_LIBS : sans pkg-config pour GLib (voir ffi/Makefile).
 set -e
 cd "$(dirname "$0")/.."
+# GTK 4 sans son accessibilité : sans bus de session (xvfb-run en CI), elle cherchait le bus AT-SPI
+# par D-Bus (autolancement par X11) et un Gtk.init sur une vingtaine restait bloqué ; un test GTK
+# dépassait alors son délai de 60 s (environ 5 % des lancements du job ffi, jamais le même test)
+export GTK_A11Y=none
 if [ "${FFI_DISPLAY_ONLY:-0}" = 1 ]; then
   make -C ffi st-display
 else
