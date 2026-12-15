@@ -287,3 +287,88 @@ En Smalltalk (`st/kernel/88-imagezsemantic.st`). Trois mécanismes, du plus pur 
   - La même image N-1 démarrée directement, migrée à la volée : elle passe ses tests.
 - **Pas fait** : l'outil du bureau (inspecter une image, lancer une migration), qui reste facultatif.
   La commande `st image …` et l'inspecteur (`ImageInspector`) en sont la base.
+
+## Étape 9 (#80) : snapshots, arbre, stockage adressé par contenu (2026-12-15)
+
+Tout est en Smalltalk, dans `st/kernel/88-imagezsnapshot.st` (guide : `docs/migration-image.md`,
+« Snapshots »).
+
+- **Magasin** (`ImageSnapshotStore`, un répertoire) :
+  - `pages/xx/HASH` : pages de 4 Kio et blobs, rangés une fois sous leur SHA-256 (natif par `Crypto`) ;
+  - `snapshots/ID` : manifestes ;
+  - `tags/NOM`, `work/` (passage).
+- **Découpage**. L'image est coupée aux limites de ses sections, et chaque morceau commence une page :
+  la section des objets reste alignée quel que soit l'en-tête.
+- **Index**. Un blob texte `stindex 1` liste les morceaux (longueur, hashes des pages). Les empreintes
+  des classes sont un autre blob (`stclasses 1`).
+- **Manifeste** (`ImageSnapshot`) : texte canonique, valeurs échappées. On y trouve la filiation, le
+  nom, la description, la date, la session, la somme de l'image, l'index, les classes, la taille et
+  les méta-informations. L'ID est le début de son SHA-256, vérifié à chaque lecture.
+- **Méta-informations** lues sans démarrer l'image : champs de l'en-tête, `heap-bytes`, classes,
+  processus, migrations. `list` et `info` ne lisent que les manifestes (test : 300 snapshots, toutes
+  les pages retirées).
+- **Partage des pages**. L'écrivain place les objets dans l'ordre de leur découverte : un objet ajouté
+  tôt décalerait toutes les adresses suivantes, donc tous les pointeurs vers elles, et il n'y aurait
+  plus de partage. `ImageWriter snapshotTo:like:` place donc chaque objet comme dans le snapshot
+  parent (`ImageLayout`, lue dans les pages du parent) :
+  - même oid et même taille : même adresse ;
+  - sinon à la fin ;
+  - la place d'un objet disparu devient un ByteArray que rien ne désigne. Il garde l'oid de l'objet
+    mort, pour des pages stables, ou prend un oid neuf si l'objet vit encore ailleurs, pour qu'il n'y
+    ait jamais deux fois le même oid.
+
+  Le compactage du GC est sans effet sur le partage, puisque la place vient des oid et non des
+  adresses en mémoire.
+
+  Mesures sur le système entier, avec le binaire (≈ 4 550 pages) :
+
+  | Cas | Pages neuves |
+  |---|---|
+  | 1er snapshot | 4 538 sur 4 547 |
+  | après une méthode et des globales ajoutées | 242 sur 4 554 (94,7 % partagées) |
+  | migration par la chaîne | 3 sur 4 549 |
+  | branche faite après `open` (import, changement) | 434 sur 4 548 |
+
+  Trois snapshots d'une image de 18,6 Mo tiennent en 21 Mo.
+
+  Cliquet : `tests/stl/88-imagesnapshot.st` exige au moins 85 % de pages partagées.
+- **Mémoire**. Le parent du système entier a 217 000 objets. Une table `oid → rang` en `Dictionary`
+  ne tenait pas dans le tas des harnais (64 Mo) : deux tableaux bien plus grands que demandé. Elle est
+  remplacée par un seul tableau à adressage ouvert (2^19 cases), et les tableaux des oid et des
+  adresses sont alloués une fois, d'après le nombre d'objets de l'en-tête.
+- **Ouvrir** (`open`). L'image est rendue dans `work/`, puis importée. Le texte évalué dans le monde
+  importé (`ImageSnapshotStore opened:in:file:then:`) note le snapshot ouvert comme parent du suivant
+  (`Current`, partagée : cliquet `#writtenClassVariables` 202 → 203), retire le fichier, puis évalue
+  le texte de l'utilisateur.
+- **Export et import**. L'export est l'image avec, à la fin de son en-tête, `snapshot-manifest` et
+  `snapshot-classes`. L'import retire ces deux champs, et l'image retrouve ses octets (copie section
+  par section, pas `ImageRewriter`, qui réécrit l'en-tête et le journal) : même somme, même manifeste,
+  même ID. Le parent peut manquer, et le snapshot paraît alors comme une racine.
+- **Intégrité**. Chaque page est vérifiée par son hash à la lecture, et une image rendue doit
+  retrouver sa somme ; sinon le fichier n'est pas laissé.
+- **Suppression** : une feuille seulement, ses étiquettes avec elle ; `prune` retire les pages
+  orphelines et vide `work/`. Aucune suppression automatique.
+- **Commandes** : `st image list|info|snapshot|open|diff|tag|migrate|export|import|delete|prune`. Un
+  argument qui nomme un fichier est une image (`info`, `migrate` gardent leur sens de l'étape 8). Une
+  référence est une étiquette, un ID ou un début d'ID, ou un nom, sans ambiguïté.
+- **Tests**
+  - `tests/sunit/imagesnapshot.st` (13 tests, petites images) :
+    - manifestes et refus, index ;
+    - image rendue octet pour octet, pages partagées, page abîmée refusée ;
+    - résolution ;
+    - 300 snapshots sans pages ;
+    - export puis import identiques, différences, enfant migré ;
+    - propriété du ramasse-miettes : tirages, suppressions de feuilles, `prune`, puis chaque snapshot
+      restant rend son image.
+  - `tests/stl/88-imagesnapshot.st` (système entier, ≈ 2 min 20) : deux snapshots et le cliquet de
+    partage, différences, arbre, puis `open` du premier, changement et branche ; le premier rend
+    toujours son image (somme recalculée sur tout le fichier).
+- **Fuzz** : cible `snapshot` (manifestes et index), 8 893 exécutions en 2 min, aucun constat.
+- **Pas fait** :
+  - snapshot à chaud (clonage du monde, écriture en arrière-plan) : le snapshot se prend à un point
+    fixe, sous la priorité la plus haute ;
+  - signature des images partagées ;
+  - position dans `~/.st_changes` ;
+  - outil du bureau qui montre l'arbre.
+
+  Le format laisse la place de tout cela (méta-informations libres du manifeste).

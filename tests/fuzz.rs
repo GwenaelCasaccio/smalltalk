@@ -1138,6 +1138,59 @@ Eval [
     budget: 600_000_000,
 };
 
+const SNAPSHOT: Target = Target {
+    name: "snapshot",
+    // manifestes et index des snapshots d'images (st/kernel/88-imagezsnapshot.st, migration des images,
+    // étape 9) : textes lus dans le magasin (non fiables) ; la lecture ne lève que ImageFormatError, un
+    // manifeste accepté se réécrit en lui-même (même texte, même ID), un index accepté a autant de pages
+    // que sa longueur en demande
+    driver: r#"
+Object subclass: FzSnapshot [
+  "un manifeste, un index"
+  FzSnapshot class >> seeds [
+    | s h |
+    s := ImageSnapshot new.
+    h := String new: 64 withAll: $a.
+    s parent: '0123456789abcdef'; name: 'n\o
+m'; description: 'd'; date: 12; session: 'x'; digest: h; index: h; classes: h; size: 4128.
+    s metaAt: 'image.contract' put: '1'.
+    ^{s text. 'stindex 1
+piece 5000 ' , h , ' ' , h , '
+piece 0
+'}
+  ]
+  FzSnapshot class >> check: in [
+    | m r |
+    m := [ImageSnapshot fromText: in id: nil] on: ImageFormatError do: [:e | e return: nil].
+    m isNil ifFalse: [
+      r := ImageSnapshot fromText: m text id: m id.
+      r text = m text ifFalse: [^'manifeste qui ne se relit pas en lui-même']].
+    r := [ImageSnapshotStore indexFromText: in] on: ImageFormatError do: [:e | e return: nil].
+    r isNil ifFalse: [
+      (r allSatisfy: [:pc | (pc at: 2) size = ((pc at: 1) + 4095 // 4096)]) ifFalse: [^'index incohérent']].
+    ^nil
+  ]
+]
+Eval [
+  Fuzz seeds: FzSnapshot seeds.
+  Fuzz run: [:in | FzSnapshot check: in]
+]
+"#,
+    lisp: &[],
+    dictionary: &[
+        b"stsnapshot 1\n",
+        b"stindex 1\n",
+        b"piece ",
+        b"meta ",
+        b"parent ",
+        b"\\n",
+        b"\\\\",
+        b"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    ],
+    max_len: 4096,
+    budget: 200_000_000,
+};
+
 const MIGRATE: Target = Target {
     name: "migrate",
     // migration de bout en bout (st/kernel/88-imagezrecompile.st, 88-imagezcommand.st, migration des
@@ -1307,8 +1360,9 @@ fn target_named(n: &str) -> &'static Target {
         "imageverify" => &IMAGE_VERIFY,
         "changelog" => &CHANGELOG,
         "migrate" => &MIGRATE,
+        "snapshot" => &SNAPSHOT,
         _ => panic!(
-            "cible inconnue : {n} (wire dbcodec dblog parser compiler outline grammar shell font reflector image imageheap imageverify changelog migrate)"
+            "cible inconnue : {n} (wire dbcodec dblog parser compiler outline grammar shell font reflector image imageheap imageverify changelog migrate snapshot)"
         ),
     }
 }
@@ -1413,6 +1467,14 @@ fn changelog_smoke() {
 }
 
 /// Courte campagne déterministe : aucun constat attendu.
+#[test]
+fn snapshot_smoke() {
+    let (e, found) = campaign(&SNAPSHOT, 1, 300, 600);
+    let r = report(&SNAPSHOT, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
 #[test]
 fn migrate_smoke() {
     let (e, found) = campaign(&MIGRATE, 1, 30, 600);

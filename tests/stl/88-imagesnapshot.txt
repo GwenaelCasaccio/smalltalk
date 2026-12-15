@@ -1,0 +1,9 @@
+a: parent nil new = total true
+b: parent is a true, shared pages >= 85% true
+diff: ('~ SnapApp' )
+tree: ('root' '  child' )
+current is b true
+opened: v 1 double understood false
+c: parent is a true
+a unchanged: true
+snapshots: 3 work files: 0

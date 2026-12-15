@@ -35,10 +35,11 @@ TestCase subclass: InventoryTest [
    genre 10 ; étape 3) ; #writtenClassVariables 201 -> 202 : ImageDeferred Actions, les migrations
    différées d'une image, faites au premier démarrage avec leur suivi (étape 7) ; #serviceMethods
    773 -> 774 : ImageCommand class >> cliRun:, le rapport de la commande `st image …` sur le Transcript
-   (étape 8)"
+   (étape 8) ; #writtenClassVariables 202 -> 203 : ImageSnapshotStore Current, le snapshot dont vient
+   le système en cours (parent du snapshot suivant, partagée ; étape 9)"
   InventoryTest class >> ceilings [
     ^#(#(#service 16) #(#state 9) #(#serviceMethods 774) #(#stateMethods 18)
-       #(#writtenClassVariables 202) #(#stateClassVariables 22) #(#undeclaredClassVariables 174) #(#primitiveMethods 316))
+       #(#writtenClassVariables 203) #(#stateClassVariables 22) #(#undeclaredClassVariables 174) #(#primitiveMethods 316))
   ]
   testCeilings [
     | s |
