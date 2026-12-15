@@ -23,8 +23,16 @@ impl Memory {
             return Err(VmError::Memory("size must be > 0".into()));
         }
         let bytes = cells.checked_mul(8).ok_or_else(|| VmError::Memory("size overflow".into()))?;
+        // réservée sans compter dans la mémoire engagée (MAP_NORESERVE) : la CLI réserve la taille
+        // maximale du tas (1 Gio de tas Smalltalk = 8 Gio de cellules), que l'overcommit
+        // heuristique de Linux refusait d'un bloc sur une machine sans assez de RAM + swap ; seules
+        // les pages touchées sont prises
         #[cfg(feature = "native")]
-        let map = MmapMut::map_anon(bytes).map_err(|e| VmError::Memory(e.to_string()))?;
+        let map = memmap2::MmapOptions::new()
+            .len(bytes)
+            .no_reserve_swap()
+            .map_anon()
+            .map_err(|e| VmError::Memory(e.to_string()))?;
         #[cfg(not(feature = "native"))]
         let map = vec![0u8; bytes];
         Ok(Memory { map, cells })

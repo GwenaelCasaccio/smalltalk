@@ -116,9 +116,16 @@ Object subclass: NativeCellDevice [
     px isNil ifTrue: [^self].
     session scroll: px dx: dx * painter cellWidth dy: dy * painter cellHeight
   ]
+  "sans place pour l'image d'une grille plus grande (plein écran, tas plein et morcelé), le bureau
+   revient à la grille d'avant au lieu de s'arrêter : le reste de la fenêtre reste vide jusqu'au
+   prochain changement de taille"
   present: aScreen [
     | rects |
     rects := painter paint: aScreen.
+    rects isNil ifTrue: [
+      columns := painter columns max: 1. rows := painter rows max: 1.
+      queue nextPut: Key signal.
+      ^self].
     rects isEmpty ifTrue: [^self].
     session show: painter form rects: rects.
     session present
