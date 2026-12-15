@@ -132,18 +132,37 @@ OutlineTable extend [
   outlineLabel [ ^'▦ ' , (self title isEmpty ifTrue: ['tableau'] ifFalse: [self title]) , ' (' , self width printString , '×' , self height printString , ')' ]
   "grille alignée"
   outlineDetail [
-    | widths s cell |
-    widths := (1 to: self width) collect: [:c | (self column: c) inject: 0 into: [:m :v | m max: (Utf8 columnsOf: (self cellText: v))]].
+    | widths s cell texts |
+    texts := self displayTexts.
+    widths := (1 to: self width) collect: [:c | texts inject: 0 into: [:m :r | m max: (Utf8 columnsOf: (r at: c))]].
     s := WriteStream on: (String new: 128).
-    self rows doWithIndex: [:r :i |
+    texts doWithIndex: [:r :i |
       s nextPutAll: '| '.
       r doWithIndex: [:v :c |
-        cell := self cellText: v.
+        cell := v.
         s nextPutAll: cell; nextPutAll: (String new: (widths at: c) - (Utf8 columnsOf: cell) withAll: $ ); nextPutAll: (c < r size ifTrue: [' | '] ifFalse: [' |'])].
       i < self height ifTrue: [s nl]].
     ^s contents
   ]
   cellText: v [ ^v isNil ifTrue: [''] ifFalse: [v displayString] ]
+  "formules : une cellule dont le texte commence par = est une formule du tableur (99-sheet.st),
+   A1 étant la cellule en haut à gauche (l'en-tête) ; le tableau est calculé par une feuille, avec
+   la confiance du plan (plan non sûr : formules sans autorité) et une limite de temps"
+  hasFormulas [ ^self rows anySatisfy: [:r | r anySatisfy: [:v | (Sheet formulaOf: v) notNil]] ]
+  computedSheet [
+    | s |
+    s := Sheet new.
+    s timeLimitMs: 500.
+    s trusted: (self outline isNil or: [self outline isTrusted]).
+    ^s loadRows: self rows
+  ]
+  "texte affiché de chaque cellule (formules calculées)"
+  displayTexts [
+    | s |
+    self hasFormulas ifFalse: [^self rows collect: [:r | r collect: [:v | self cellText: v]]].
+    s := self computedSheet.
+    ^(1 to: self height) collect: [:r | (1 to: self width) collect: [:c | s textAtRow: r column: c]]
+  ]
 ]
 CodeBlock extend [
   outlineLabel [
@@ -1121,4 +1140,4 @@ Eval [
 "requires: Action Agenda Application Array Character CheckItem Checklist CodeBlock Collection Command
   CommitConflict Date Desktop Dictionary EditorView Error Fs IdentitySet Key KeyChord Link ListView Note
   OrderedCollection Outline OutlineHistory OutlineNode OutlineTable PlanBase PlanBaseError PlanBases Processor
-  RunError Section Smalltalk SplitView String TableView Task TextEditor TextView Utf8 View WriteStream"
+  RunError Section Sheet Smalltalk SplitView String TableView Task TextEditor TextView Utf8 View WriteStream"

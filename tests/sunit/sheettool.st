@@ -152,4 +152,68 @@ TestCase subclass: SheetToolTest [
     (self expect: (Application descriptorNamed: 'Tableur')) to beKindOf: AppDescriptor.
     (self expect: (Smalltalk at: 'sheet') class) to equal: SheetCommand
   ]
+  testSheetOfObjects [
+    | s |
+    s := Sheet on: #('un' 'deux') columns: {#size. #double -> '_ size * 2'}.
+    (self expect: s asValues) to equal: #(#('objet' 'size' 'double') #('un' 2 4) #('deux' 4 8)).
+    (self expect: (s cellAt: 'C3') formula) to equal: 'A3 size * 2'.
+    (self expect: s frozenRows) to equal: 1.
+    (self expect: (Sheet substitute: 'A2' in: 'a_b + _ + (_)')) to equal: 'a_b + A2 + (A2)'
+  ]
+  testDebugFormulaReplaysTheBlock [
+    self sheet at: 'A1' put: 20.
+    self sheet at: 'A2' formula: 'A1 + 1'.
+    "un débogueur de test : debug: aBlock rend la valeur du bloc"
+    (self expect: ((self sheet cellAt: 'A2') debugIn: (SheetFakeDebugger new))) to equal: 21
+  ]
+]
+
+Object subclass: SheetFakeDebugger [
+  debug: aBlock [ ^aBlock value ]
+]
+
+TestCase subclass: SheetOutlineTest [
+  testRowsRoundTrip [
+    | rows s |
+    rows := #(#('a' 'b' 'somme') #(1 2 '=A2 + B2') #(nil nil '=C sum')).
+    s := Sheet rows: rows.
+    (self expect: s asValues) to equal: #(#('a' 'b' 'somme') #(1 2 3) #(nil nil 3)).
+    (self expect: s asRows) to equal: rows.
+    (self expect: (Sheet formulaOf: #'=x')) to beNil.
+    (self expect: (Sheet formulaOf: '  = 1 + 1')) to equal: '1 + 1'
+  ]
+  testPlanTablesComputeFormulas [
+    | t |
+    t := OutlineTable rows: #(#('x' 'carré') #(3 '=A2 * A2') #(4 '=A3 * A3') #('total' '=(B from: 2 to: 3) sum')).
+    (self expect: t hasFormulas) to beTrue.
+    (self expect: (t displayTexts collect: [:r | r at: 2])) to equal: #('carré' '9' '16' '25').
+    (self expect: (t outlineDetail indexOfSubstring: '| 25') > 0) to beTrue.
+    (self expect: (t at: 2 at: 2)) to equal: '=A2 * A2'
+  ]
+  testUntrustedPlanFormulasHaveNoAuthority [
+    | o t |
+    o := Outline title: 'p' do: [:n | n table: #(#('=Smalltalk class name') #('=3 + 4'))].
+    o trusted: false.
+    t := o children first.
+    (self expect: (t displayTexts collect: [:r | r first])) to equal: #('#NOM?' '7')
+  ]
+  testOpenInSheetAndSendBack [
+    | d o tool app t |
+    d := Desktop on: (Screen width: 100 height: 30).
+    o := Outline title: 'Mesures' do: [:n | n table: #(#('a' 'b') #(1 2))].
+    t := o children first.
+    tool := OutlineTool openIn: d outline: o.
+    [tool openInSheet: t.
+     app := d applications detect: [:a | a isKindOf: SheetTool].
+     (self expect: app sheet asValues) to equal: #(#('a' 'b') #(1 2)).
+     app sheet at: 'C2' formula: 'A2 + B2'.
+     app sheet at: 'A3' put: 'fin'.
+     app sendBack.
+     (self expect: t rows asArray) to equal: #(#('a' 'b' nil) #(1 2 '=A2 + B2') #('fin' nil nil)).
+     (self expect: (t displayTexts at: 2) last) to equal: '3'.
+     tool undo.
+     (self expect: t rows asArray) to equal: #(#('a' 'b') #(1 2)).
+     app quit]
+      ensure: [tool quit]
+  ]
 ]

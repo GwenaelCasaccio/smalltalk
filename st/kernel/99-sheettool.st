@@ -249,7 +249,7 @@ Input subclass: SheetInput [
 ]
 
 Application subclass: SheetTool [
-  | window grid input addressLabel status sheet path editing computeScheduled clip listener |
+  | window grid input addressLabel status sheet editing computeScheduled clip listener sendBack |
   SheetTool class >> appName [ ^'Tableur' ]
   SheetTool class >> appInitial [ ^$U ]
   SheetTool class >> appDescription [ ^'tableur objet : cellules d''objets, formules en Smalltalk' ]
@@ -261,6 +261,7 @@ Application subclass: SheetTool [
     super defineActions: a.
     act := [:name :label :cat :blk | (a name: name label: label do: blk) category: cat; yourself].
     act value: #newSheet value: 'Nouvelle feuille' value: 'Fichier' value: [:t | t newSheet].
+    act value: #sendBack value: 'Renvoyer au plan' value: 'Fichier' value: [:t | t sendBack].
     act value: #undoSheet value: 'Annuler' value: 'Édition' value: [:t | t undo].
     act value: #redoSheet value: 'Rétablir' value: 'Édition' value: [:t | t redo].
     act value: #clearCells value: 'Effacer' value: 'Édition' value: [:t | t clearSelection].
@@ -291,6 +292,7 @@ Application subclass: SheetTool [
   SheetTool class >> defineKeys: k [
     super defineKeys: k.
     k bind: 'Ctrl-N' to: #newSheet.
+    k bind: 'Ctrl-S' to: #sendBack.
     k bind: 'Ctrl-Z' to: #undoSheet.
     k bind: 'Ctrl-Y' to: #redoSheet.
     k bind: 'Ctrl-D' to: #fillDown.
@@ -341,7 +343,14 @@ Application subclass: SheetTool [
     grid moveTo: 1 column: 1.
     self scheduleCompute
   ]
-  newSheet [ self setSheet: (Sheet named: 'Feuille') ]
+  newSheet [ sendBack := nil. self setSheet: (Sheet named: 'Feuille') ]
+  "feuille ouverte depuis un tableau d'un plan : aBlock reçoit ses rangées (Sheet>>asRows)"
+  sendBack: aBlock [ sendBack := aBlock ]
+  sendBack [
+    sendBack isNil ifTrue: [^desktop message: 'Cette feuille ne vient pas d''un plan'].
+    sendBack value: sheet asRows.
+    desktop message: 'Renvoyé au plan'
+  ]
   stopped [ (sheet notNil and: [listener notNil]) ifTrue: [sheet removeListener: listener] ]
   "la feuille a changé (édition, script d'un autre processus, tranche de calcul)"
   sheetChanged [

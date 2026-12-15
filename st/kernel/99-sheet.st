@@ -289,6 +289,71 @@ Object subclass: Sheet [
   DefaultWidth := 10.
   Sheet class >> new [ ^self basicNew initSheet ]
   Sheet class >> named: aString [ ^self new name: aString; yourself ]
+  "feuille faite de rangées (Arrays) : un texte qui commence par = est une formule, le reste une valeur"
+  Sheet class >> rows: aCollection [ ^self rows: aCollection trusted: true ]
+  Sheet class >> rows: aCollection trusted: aBoolean [ ^self new trusted: aBoolean; loadRows: aCollection ]
+  "remplit une feuille vide"
+  loadRows: aCollection [
+    | s |
+    s := self.
+    aCollection doWithIndex: [:r :i | r asArray doWithIndex: [:v :j | | f |
+      f := Sheet formulaOf: v.
+      (f notNil or: [v notNil]) ifTrue: [
+        s rawSetRow: i column: j contents: (f isNil ifTrue: [v] ifFalse: [nil]) formula: f]]].
+    s recalc.
+    ^s
+  ]
+  "texte de formule d'une valeur (=… ), sinon nil"
+  Sheet class >> formulaOf: anObject [
+    | t |
+    (anObject isString and: [anObject isSymbol not]) ifFalse: [^nil].
+    t := anObject trimSeparators.
+    (t notEmpty and: [t first = $=]) ifFalse: [^nil].
+    ^(t copyFrom: 2 to: t size) trimSeparators
+  ]
+  "une rangée par élément de aCollection : la colonne A tient l'élément lui-même, chaque colonne
+   suivante est une formule sur lui ; une spécification est un sélecteur unaire (#name : A2 name)
+   ou une Association titre -> texte de formule où _ désigne l'élément (#taille -> '_ size * 2') ;
+   la rangée 1 donne les titres"
+  Sheet class >> on: aCollection columns: specs [
+    | s titles |
+    s := self new.
+    titles := OrderedCollection with: 'objet'.
+    specs do: [:sp | titles add: (sp isSymbol ifTrue: [sp asString] ifFalse: [sp key asString])].
+    s batch: [
+      titles doWithIndex: [:t :j | s at: {1. j} put: t. s setFormat: (SheetFormat new bold: true; yourself) row: 1 column: j].
+      aCollection asArray doWithIndex: [:x :i | | r ref |
+        r := i + 1.
+        ref := 'A' , r printString.
+        s at: {r. 1} put: x.
+        specs doWithIndex: [:sp :j |
+          s at: {r. j + 1} formula: (sp isSymbol
+            ifTrue: [ref , ' ' , sp]
+            ifFalse: [self substitute: ref in: sp value])]]].
+    s freezeRows: 1 columns: 0.
+    ^s
+  ]
+  "remplace chaque _ isolé (pas dans un nom comme a_b) par aString"
+  Sheet class >> substitute: aString in: aFormula [
+    | w n |
+    w := WriteStream on: String new.
+    n := aFormula size.
+    1 to: n do: [:i | | ch |
+      ch := aFormula at: i.
+      (ch = $_ and: [(i = 1 or: [((aFormula at: i - 1) isLetter or: [(aFormula at: i - 1) isDigit]) not])
+          and: [i = n or: [((aFormula at: i + 1) isLetter or: [(aFormula at: i + 1) isDigit]) not and: [(aFormula at: i + 1) ~= $_]]]])
+        ifTrue: [w nextPutAll: aString]
+        ifFalse: [w nextPut: ch]].
+    ^w contents
+  ]
+  "rangées des cases (de A1 au coin des données) : formules en texte =…, valeurs telles quelles"
+  asRows [
+    ^(1 to: self rowCount) collect: [:r | (1 to: self columnCount) collect: [:c | | cell |
+      cell := cells at: (self keyOfRow: r column: c) ifAbsent: [nil].
+      cell isNil ifTrue: [nil] ifFalse: [cell formula isNil ifTrue: [cell contents] ifFalse: ['=' , cell formula]]]]
+  ]
+  "rangées des valeurs calculées"
+  asValues [ ^(1 to: self rowCount) collect: [:r | (1 to: self columnCount) collect: [:c | self valueAtRow: r column: c]] ]
   Sheet class >> maxColumns [ ^MaxColumns ]
   Sheet class >> maxRows [ ^MaxRows ]
   Sheet class >> defaultWidth [ ^DefaultWidth ]

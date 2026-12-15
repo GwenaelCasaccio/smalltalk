@@ -44,7 +44,10 @@ OutlineTable extend [
   ]
   hasEditableDetail [ ^true ]
   detailPaneIn: aTool [ | v | v := TableView new table: self tool: aTool. ^Array with: v with: v ]
-  menuEntriesIn: aTool [ ^{'Modifier le tableau (Entrée)' -> [aTool editNode: self]. 'Titre du tableau… (Ctrl-R)' -> [aTool rename]} ]
+  menuEntriesIn: aTool [
+    ^{'Modifier le tableau (Entrée)' -> [aTool editNode: self]. 'Titre du tableau… (Ctrl-R)' -> [aTool rename].
+      'Ouvrir dans le tableur' -> [aTool openInSheet: self]}
+  ]
   editCell: r col: c to: aValue [ ^OutlineTableCell new table: self row: r col: c value: aValue ]
   editInsertRow: anArray at: index [ ^OutlineTableRows new table: self index: index row: anArray insert: true ]
   editRemoveRow: index [ ^self height <= 1 ifTrue: [nil] ifFalse: [OutlineTableRows new table: self index: index row: nil insert: false] ]
@@ -83,7 +86,7 @@ OutlineEdit subclass: OutlineTableColumns [
 
 "grille d'un tableau : ligne 1 = en-tête (gras, suivie d'un trait) ; curseur (ligne, colonne)"
 View subclass: TableView [
-  | table tool row col top |
+  | table tool row col top texts |
   MaxWidth := 24.
   table: aTable tool: aTool [ table := aTable. tool := aTool. row := 1. col := 1. top := 0 ]
   table [ ^table ]
@@ -99,8 +102,11 @@ View subclass: TableView [
   restoreFrom: aTableView [ top := aTableView topRow. self row: aTableView row col: aTableView col ]
   topRow [ ^top ]
   cellText: v [ ^table cellText: v ]
+  "textes affichés (formules calculées : OutlineTable>>displayTexts), refaits à chaque dessin"
+  texts [ ^texts ifNil: [texts := table displayTexts] ]
+  textAt: r at: c [ ^(self texts at: r) at: c ]
   "largeur de chaque colonne (au moins 1, au plus MaxWidth)"
-  widths [ ^(1 to: table width) collect: [:c | (((table column: c) inject: 1 into: [:m :v | m max: (Utf8 columnsOf: (self cellText: v))]) min: MaxWidth)] ]
+  widths [ ^(1 to: table width) collect: [:c | ((self texts inject: 1 into: [:m :r | m max: (Utf8 columnsOf: (r at: c))]) min: MaxWidth)] ]
   "n = lignes de données visibles (hors en-tête et trait)"
   scrollToCursorIn: n [
     top := (top min: (table height - 1 - n max: 0)) max: 0.
@@ -113,6 +119,7 @@ View subclass: TableView [
     t := self theme.
     c fill: c bounds attr: t normal.
     self scrollToCursorIn: (c height - 2 max: 1).
+    texts := nil.
     ws := self widths.
     self drawRow: 1 widths: ws y: 0 on: c header: true.
     c text: (String new: ((ws inject: 1 into: [:s :w | s + w + 3]) min: c width) withAll: $-) x: 0 y: 1 attr: t dim.
@@ -127,7 +134,7 @@ View subclass: TableView [
     x := 0.
     c text: '|' x: x y: y attr: t dim.
     ws doWithIndex: [:w :k |
-      cell := self cellText: (table at: r at: k).
+      cell := self textAt: r at: k.
       attr := (r = row and: [k = col])
         ifTrue: [focused ifTrue: [t selectedFocus] ifFalse: [t selected]]
         ifFalse: [isHeader ifTrue: [t normal + Attr bold] ifFalse: [t normal]].
@@ -254,6 +261,33 @@ OutlineTool extend [
     desktop prompt: 'Cellule (' , r printString , ', ' , c printString , ') :' initial: (t cellText: (t at: r at: c)) then: [:s |
       self tableEdit: (t editCell: r col: c to: (OutlineTable parseCell: s)) row: r col: c]
   ]
+  "le tableau dans le Tableur (99-sheettool.st) ; « Renvoyer au plan » y remplace les cellules du
+   tableau par celles de la feuille (une modification annulable du plan)"
+  openInSheet: aTable [
+    | s |
+    s := Sheet rows: aTable rows trusted: (aTable outline isNil or: [aTable outline isTrusted]).
+    s name: (aTable title isEmpty ifTrue: ['tableau'] ifFalse: [aTable title]).
+    s timeLimitMs: 2000.
+    (SheetTool openIn: desktop on: s) sendBack: [:rows | self post: [self replaceTable: aTable rows: rows]]
+  ]
+  "remplace les cellules de aTable (lignes et colonnes ajoutées ou retirées) : une modification"
+  replaceTable: aTable rows: newRows [
+    | edits h w |
+    edits := OrderedCollection new.
+    h := newRows size max: 1.
+    w := (newRows inject: 1 into: [:m :r | m max: r size]).
+    "colonnes d'abord : une rangée insérée complète les autres à sa largeur"
+    aTable width + 1 to: w do: [:j | edits add: (OutlineTableColumns new table: aTable index: j insert: true)].
+    aTable height + 1 to: h do: [:i | edits add: (aTable editInsertRow: (Array new: w) at: i)].
+    h + 1 to: aTable height do: [:i | edits add: (OutlineTableRows new table: aTable index: h + 1 row: nil insert: false)].
+    w + 1 to: aTable width do: [:j | edits add: (OutlineTableColumns new table: aTable index: w + 1 insert: false)].
+    1 to: h do: [:i | 1 to: w do: [:j | | v old |
+      v := (i <= newRows size and: [j <= (newRows at: i) size]) ifTrue: [(newRows at: i) at: j] ifFalse: [nil].
+      old := (i <= aTable height and: [j <= aTable width]) ifTrue: [aTable at: i at: j] ifFalse: [nil].
+      v = old ifFalse: [edits add: (aTable editCell: i col: j to: v)]]].
+    edits isEmpty ifTrue: [^desktop message: 'Tableau inchangé'].
+    self run: (OutlineGroup new edits: edits)
+  ]
   "actions de la grille (menu, quand elle a le focus)"
   tableEntriesFor: v [
     | t |
@@ -311,5 +345,5 @@ OutlineTool extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Attr Character CodeBlock Dictionary EditorView Error Fs Key OutlineEdit OutlineSandbox
-  OutlineTable OutlineTool SplitView String TextView ToolEval ToolJob Utf8 View"
+"requires: Array Attr Character CodeBlock Dictionary EditorView Error Fs Key OrderedCollection OutlineEdit
+  OutlineSandbox OutlineTable OutlineTool Sheet SheetTool SplitView String TextView ToolEval ToolJob Utf8 View"

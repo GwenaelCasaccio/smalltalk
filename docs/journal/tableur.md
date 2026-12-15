@@ -74,3 +74,23 @@ recopiées en relatif. Touches : Ctrl-Z/Y, Ctrl-D/R (recopie), Ctrl-F, Ctrl-B, C
 Ctrl-N, F5 ; les touches du bureau (F9, Alt-…) restent libres.
 
 Cliquets : `#serviceMethods` 775 → 778 (`Compiler`, `StCompiler`, `Processor` nommés par la feuille).
+
+## Étape 5 : cellules objets
+
+Une case garde n'importe quel objet ; son texte vient de `sheetCellText` (par défaut
+`displayString`, `nil` vide) et son alignement de `sheetAlign` (nombres à droite) : une classe
+change son rendu dans la grille en les redéfinissant. `Sheet on: aCollection columns: specs` fait
+une feuille d'objets : la colonne A tient l'élément, chaque spécification est un sélecteur unaire
+(`#size` donne `A2 size`) ou `titre -> 'formule'` où `_` désigne l'élément. Dans l'outil : Ctrl-I
+inspecte la valeur ; « Déboguer la formule » rejoue le bloc de la formule, avec les valeurs
+actuelles de ses cases, dans le débogueur (`SheetCell>>debugIn:`).
+
+## Étape 6 : tableaux du plan
+
+Une cellule d'un tableau de plan (`OutlineTable`) dont le texte commence par `=` est une formule :
+le détail et la grille (`TableView`) affichent sa valeur (`OutlineTable>>displayTexts`, une feuille
+refaite à chaque dessin, A1 = la cellule en haut à gauche), le plan garde le texte (exports, DSL,
+base des plans, plans partagés inchangés). Un plan non sûr calcule sans autorité
+(`trusted: false`), avec une limite de 500 ms par formule. « Ouvrir dans le tableur » (menu du
+tableau) ouvre une feuille faite du tableau ; « Renvoyer au plan » (Ctrl-S dans le Tableur) remplace
+ses cellules par une seule modification annulable du plan (colonnes, rangées, cellules).
