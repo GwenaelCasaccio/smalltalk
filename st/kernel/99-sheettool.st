@@ -296,7 +296,8 @@ Application subclass: SheetTool [
     act value: #noFormat value: 'Pas de format' value: 'Format' value: [:t | t clearFormat].
     act value: #inspectValue value: 'Inspecter la valeur' value: 'Case' value: [:t | t inspectValue].
     act value: #debugFormula value: 'Déboguer la formule' value: 'Case' value: [:t | t debugFormula].
-    act value: #explain value: 'Expliquer l''erreur' value: 'Case' value: [:t | t explain]
+    act value: #explain value: 'Expliquer l''erreur' value: 'Case' value: [:t | t explain].
+    act value: #macro value: 'Macro…' value: 'Case' value: [:t | t chooseMacro]
   ]
   SheetTool class >> defineKeys: k [
     super defineKeys: k.
@@ -310,7 +311,8 @@ Application subclass: SheetTool [
     k bind: 'Ctrl-F' to: #find.
     k bind: 'Ctrl-B' to: #bold.
     k bind: 'Ctrl-I' to: #inspectValue.
-    k bind: 'F5' to: #recalc
+    k bind: 'F5' to: #recalc.
+    k bind: 'F6' to: #macro
   ]
   start [ self openOn: (Sheet named: 'Feuille') ]
   SheetTool class >> openIn: aDesktop [ ^self openIn: aDesktop on: (Sheet named: 'Feuille') ]
@@ -688,6 +690,22 @@ Application subclass: SheetTool [
     cell := sheet cellAtRow: grid row column: grid col.
     (cell isNil or: [cell hasFormula not]) ifTrue: [^desktop message: 'Pas de formule dans ' , grid address].
     ToolJob run: [cell debugIn: Debugger] in: desktop then: [:r | ]
+  ]
+  "--- macros (99-sheetscript.st) : au plus neuf, choisies par leur chiffre, sur la sélection"
+  selectionRange [ ^SheetRange sheet: sheet left: grid selLeft right: grid selRight top: grid selTop bottom: grid selBottom owner: nil ]
+  chooseMacro [
+    | ms w |
+    ms := sheet allMacros.
+    ms isEmpty ifTrue: [^desktop message: 'Pas de macro (aSheet macro: ''nom'' do: [:sheet :range | …] ou <macro: ''nom''>)'].
+    ms := ms copyFrom: 1 to: (ms size min: 9).
+    w := WriteStream on: String new.
+    ms doWithIndex: [:m :i | w print: i; nextPutAll: ' '; nextPutAll: m key; nextPutAll: '  '].
+    desktop choose: w contents keys: ('123456789' copyFrom: 1 to: ms size) then: [:k | | i |
+      i := (k isString ifTrue: [k first] ifFalse: [k]) value - 48.
+      (i between: 1 and: ms size) ifTrue: [self runMacro: (ms at: i) value]]
+  ]
+  runMacro: aBlock [
+    [sheet runMacro: aBlock on: self selectionRange] on: Error do: [:e | desktop message: 'Macro : ' , e messageText]
   ]
   "menu du clic droit"
   contextMenuEntries [ ^super contextMenuEntries ]

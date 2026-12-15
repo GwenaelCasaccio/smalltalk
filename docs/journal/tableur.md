@@ -135,3 +135,12 @@ Tous les accès aux fichiers passent par `SheetTool>>fs` (cliquet `#serviceMetho
 Fuzz : cible `sheet` (`tests/fuzz.rs`) : un CSV lu se réécrit et se relit en les mêmes rangées ;
 une feuille lue n'a pas d'autorité, sa réécriture se relit octet pour octet. Campagne de 60 s :
 1 152 exécutions, 136 entrées, aucun constat.
+
+## Étape 9 : script, macros, documentation
+
+`st/kernel/99-sheetscript.st` : `formula:at:`, `rangeFrom:to:`, `open` (Tableur du bureau des
+commandes). Macros : blocs `[:sheet :range | …]` nommés par `macro:do:`, ou méthodes `<macro:
+'nom'>` d'une sous-classe de `Sheet` (sans argument ou avec la sélection), lues dans le source par
+`StParser` comme les pragmas des tests ; F6 dans l'outil les propose (au plus neuf, par leur
+chiffre). `runMacro:on:` exécute sous `batch:` et regroupe les éditions de la macro en une seule
+(`SheetGroupEdit`) : une annulation la défait entière. Guide : `docs/tableur.md`.

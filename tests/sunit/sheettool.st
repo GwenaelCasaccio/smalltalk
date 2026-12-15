@@ -294,3 +294,59 @@ TestCase subclass: SheetChartTest [
       ensure: [app quit]
   ]
 ]
+
+"script et macros (99-sheetscript.st)"
+Sheet subclass: SheetMacroSample [
+  doubler: range [
+    <macro: 'Doubler'>
+    range top to: range bottom do: [:r | range left to: range right do: [:c | | v |
+      v := self valueAtRow: r column: c.
+      v isNumber ifTrue: [self at: {r. c} put: v * 2]]]
+  ]
+  total [ <macro: 'Total'> self formula: 'A sum' at: 'B1' ]
+  notAMacro [ ^1 ]
+]
+
+TestCase subclass: SheetScriptTest [
+  testScriptApi [
+    | s seen |
+    s := Sheet named: 'script'.
+    seen := 0.
+    s onChange: [:x | seen := seen + 1].
+    s at: 'A1' put: 2.
+    s formula: 'A1 raisedTo: 10' at: 'A2'.
+    (self expect: (s at: 'A2')) to equal: 1024.
+    (self expect: ((s rangeFrom: 'B3' to: 'A1') name)) to equal: 'A1:B3'.
+    (self expect: seen > 0) to beTrue
+  ]
+  testMacrosOfASubclassAndOfTheSheet [
+    | s ms |
+    s := SheetMacroSample new.
+    1 to: 3 do: [:i | s at: {i. 1} put: i].
+    s macro: 'Vider A1' do: [:sh :range | sh clear: 'A1'].
+    ms := s allMacros.
+    (self expect: (ms collect: [:m | m key])) to equal: #('Vider A1' 'Doubler' 'Total').
+    s runMacro: (ms at: 2) value on: (s rangeFrom: 'A1' to: 'A3').
+    (self expect: (s rangeFrom: 'A1' to: 'A3') values) to equal: #(2 4 6).
+    s undo.
+    (self expect: (s rangeFrom: 'A1' to: 'A3') values) to equal: #(1 2 3).
+    s runMacro: (ms at: 3) value on: nil.
+    (self expect: (s at: 'B1')) to equal: 6.
+    s runMacro: (ms at: 1) value on: nil.
+    (self expect: (s at: 'B1')) to equal: 5.
+    s removeMacro: 'Vider A1'.
+    (self expect: s allMacros size) to equal: 2
+  ]
+  testMacroFromTheTool [
+    | d app |
+    d := Desktop on: (Screen width: 100 height: 30).
+    app := SheetTool openIn: d on: SheetMacroSample new.
+    [app sheet at: 'A1' put: 5. app sheet at: 'A2' put: 'x'.
+     app grid selectTop: 1 left: 1 bottom: 2 right: 1.
+     app runMacro: (app sheet allMacros detect: [:m | m key = 'Doubler']) value.
+     (self expect: {app sheet at: 'A1'. app sheet at: 'A2'}) to equal: #(10 'x').
+     app runMacro: [:range | 1 / 0].
+     (self expect: (app sheet at: 'A1')) to equal: 10]
+      ensure: [app quit]
+  ]
+]

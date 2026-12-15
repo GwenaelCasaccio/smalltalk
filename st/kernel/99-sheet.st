@@ -281,7 +281,7 @@ SheetCellBase subclass: SheetCell [
 "une feuille : cellules creuses par clé (ligne - 1) * Stride + colonne (Stride premier : des clés
  multiples d'une puissance de deux tomberaient dans les mêmes alvéoles des Dictionary)"
 Object subclass: Sheet [
-  | name cells names spills dependents extentDependents stale evaluating listeners widths formats trusted history redoList timeLimitMs formulaStart watchdog autoCompute frozenRows frozenColumns codeCache |
+  | name cells names spills dependents extentDependents stale evaluating listeners widths formats trusted history redoList timeLimitMs formulaStart watchdog autoCompute frozenRows frozenColumns codeCache macros |
   MaxColumns := 16384.
   MaxRows := 1048576.
   MaxHistory := 500.
