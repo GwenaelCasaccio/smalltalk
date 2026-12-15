@@ -15,10 +15,10 @@
        s code: 'A sum' live: true]]
 
  Mises en page : #title (titre et sous-titre centrés), #content (titre puis éléments), #twoColumns
- (titre, éléments des colonnes 1 et 2 côte à côte), #section (intercalaire), #object (le premier
- objet en plein cadre). Étapes : chaque point d'une liste révélée est une étape (étape 0 : la
+ (titre, éléments des colonnes 1 et 2 côte à côte), #section (intercalaire), #object (titre sur une
+ ligne, les objets prennent la place). Étapes : chaque point d'une liste révélée est une étape (étape 0 : la
  diapositive sans les points révélés). Écriture canonique (dslString) : le texte du DSL, relu par
- Deck fromString:. Éditions annulables : par instantanés (copie des diapositives ; les éléments
+ Deck fromString: sans rien exécuter (DeckReader). Éditions annulables : par instantanés (copie des diapositives ; les éléments
  ne changent pas, une modification les remplace)."
 
 Error subclass: DeckError [ ]

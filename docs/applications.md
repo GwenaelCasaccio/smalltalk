@@ -135,6 +135,8 @@ h add: (Block on: detail title: 'Détail') size: ((Constraint fr: 2) min: 20; yo
 
 `Constraint fixed: n`, `percent: p`, `fr: f` (une part du reste), `auto` (taille préférée), bornes `min:` / `max:`. Conteneurs : `Vertical`, `Horizontal`, `Grid` (`columns:`, `rows:`, `span:`), `Stack` (couches), `ScrollView on:` (défilement), `Block on:title:` (cadre, titre, `padding:`). `SplitView` (frontière déplaçable à la souris) reste disponible.
 
+Plein écran : `desktop fullScreen: aWindow` montre une seule fenêtre sur tout l'écran, sans cadre, barre des menus ni ligne d'état (les dialogues ouverts ensuite passent par-dessus) ; `desktop exitFullScreen` en sort, la fermeture de la fenêtre aussi (`isFullScreen`). Le mode présentation des Présentations s'en sert (`docs/presentation.md`).
+
 ## Composants
 
 `st/kernel/92-wparts.st` et `92-wxdata.st` :
