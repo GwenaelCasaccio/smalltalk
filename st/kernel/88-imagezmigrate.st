@@ -28,7 +28,7 @@ Error subclass: ImageMigrationError [
 ]
 
 ImageRewriter subclass: ImageEditor [
-  | contract base limit next nextOid patches bytePatches records forward fwdLo fwdHi roots schema nilAddr trueAddr falseAddr metaclassAddr symbolClass arrayClass stringClass methodClass byteArrayClass assocClass symbols metaclasses window wstart wend opLengths ivarOps |
+  | contract base limit next nextOid patches bytePatches records forward fwdLo fwdHi roots schema nilAddr trueAddr falseAddr metaclassAddr symbolClass arrayClass stringClass methodClass byteArrayClass assocClass symbols metaclasses window wstart wend opLengths ivarOps targetContract |
   setHeap: anImageHeap [
     super setHeap: anImageHeap.
     contract := heap contract.
@@ -545,7 +545,15 @@ ImageRewriter subclass: ImageEditor [
     ^forward at: w ifAbsent: [w]
   ]
   rootWordNamed: aName [ ^self relocate: (self rootNamed: aName) ]
+  "contrat de l'image écrite : celui du runtime, sauf traduction vers un autre (translateCodeTo:) ; une
+   image d'un autre contrat ne s'écrit qu'après la traduction de son code"
   writeHeaderOf: f [
+    | c |
+    c := targetContract ifNil: [contract].
+    c text = ImageContract current text ifFalse: [
+      targetContract isNil ifTrue: [^self fail: 'the image is compiled for another contract: translate its code first (translate code)'].
+      f header at: 'contract' put: c version printString.
+      f header at: 'contract-description' put: c text].
     super writeHeaderOf: f.
     f header at: 'schema' put: schema printString
   ]
@@ -613,9 +621,10 @@ ImageRewriter subclass: ImageEditor [
     b putWord: (r at: 2).
     b putWord: (r at: 3).
     f := (r at: 3) \\ 4.
-    f = 1
-      ifTrue: [b putBytesOf: (r at: 4) size: (r at: 4) size]
-      ifFalse: [(r at: 4) do: [:w | b putWord: (self relocate: w)]]
+    f = 1 ifTrue: [^b putBytesOf: (r at: 4) size: (r at: 4) size].
+    "mots bruts (format 2) : jamais des pointeurs"
+    f = 2 ifTrue: [^(r at: 4) do: [:w | b putWord: w]].
+    (r at: 4) do: [:w | b putWord: (self relocate: w)]
   ]
 ]
 
@@ -694,7 +703,11 @@ Object subclass: ImageLiteral [
    replace literal Point2>>x 3 4   (valeurs : 42 #sym 'texte' nil true false @Global)
    move method Point2>>x Object
    remove method Point2>>x
-   set root low-space-sem @Foo"
+   set root low-space-sem @Foo
+   translate code                  (bytecodes du contrat de l'image à celui du runtime)
+   recompile class Point2          (depuis les sources, par le compilateur de l'hôte)
+   recompile method Point2>>x
+   add method Point2 'norm ^x * x'  (compilée par le compilateur de l'hôte, ajoutée ou remplacée)"
 Object subclass: ImageMigrationStep [
   | from to name requires operations |
   ImageMigrationStep class >> from: a to: b name: aString [ ^self new setFrom: a to: b name: aString ]
@@ -718,7 +731,7 @@ Object subclass: ImageMigrationStep [
   ]
   checkLine: t [
     | shapes ok |
-    shapes := #(#('require' 'class' 3) #('require' 'absent' 4) #('require' 'method' 3) #('require' 'root' 3) #('rename' 'class' 4) #('add' 'ivar' 4) #('remove' 'ivar' 4) #('rename' 'ivar' 5) #('migrate' 'class' 3) #('replace' 'literal' 5) #('move' 'method' 4) #('remove' 'method' 3) #('set' 'root' 4)).
+    shapes := #(#('require' 'class' 3) #('require' 'absent' 4) #('require' 'method' 3) #('require' 'root' 3) #('rename' 'class' 4) #('add' 'ivar' 4) #('remove' 'ivar' 4) #('rename' 'ivar' 5) #('migrate' 'class' 3) #('replace' 'literal' 5) #('move' 'method' 4) #('remove' 'method' 3) #('set' 'root' 4) #('add' 'method' 4) #('recompile' 'class' 3) #('recompile' 'method' 3) #('translate' 'code' 2)).
     ok := shapes anySatisfy: [:s | t size >= (s at: 3) and: [(t at: 1) = (s at: 1) and: [(t at: 2) = (s at: 2)]]].
     ok ifFalse: [^ImageMigrationError new signal: 'image: unknown step line: ' , (ImageChangelog lineText: t)]
   ]
@@ -781,6 +794,10 @@ Object subclass: ImageMigrationStep [
     op = 'move method' ifTrue: [^e moveMethod: (t at: 3) to: (t at: 4)].
     op = 'remove method' ifTrue: [^e removeMethod: (t at: 3)].
     op = 'set root' ifTrue: [^e root: (t at: 3) put: ((ImageLiteral from: (t at: 4)) valueWordIn: e)].
+    op = 'add method' ifTrue: [^e compile: (t at: 4) in: (t at: 3)].
+    op = 'recompile class' ifTrue: [^e recompileClass: (t at: 3) translator: nil].
+    op = 'recompile method' ifTrue: [^e recompile: (t at: 3)].
+    op = 'translate code' ifTrue: [^e translateCode].
     ^ImageMigrationError new signal: 'image: unknown operation ' , op
   ]
 ]
@@ -901,4 +918,4 @@ Object subclass: ImageChangelog [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array ByteArray Character Dictionary Error ImageFile ImageFormatError ImageHeap ImageRewriter ImageSink ImageVerifier ImageWordBuffer ImageWords Integer Object OrderedCollection Set Sha256 ShapeMigrator SmallInteger String Symbol WriteStream"
+"requires: Array ByteArray Character Dictionary Error ImageContract ImageFile ImageFormatError ImageHeap ImageRewriter ImageSink ImageVerifier ImageWordBuffer ImageWords Integer Object OrderedCollection Set Sha256 ShapeMigrator SmallInteger String Symbol WriteStream"

@@ -1141,7 +1141,7 @@ Eval [
 const CHANGELOG: Target = Target {
     name: "changelog",
     // texte d'un changelog de migration d'image (st/kernel/88-imagezmigrate.st, migration des images,
-    // étape 4) : la lecture ne lève que ImageMigrationError, et le texte canonique de chaque étape se
+    // étapes 4 et 5) : la lecture ne lève que ImageMigrationError, et le texte canonique de chaque étape se
     // relit en lui-même (même texte, même empreinte)
     driver: r#"
 Eval [
@@ -1152,7 +1152,11 @@ add ivar Pt z at 2
 replace literal Pt>>x 42 ''it''''s''
 set root low-space-sem @Pt'. 'step 1 2
 move method A>>b C -- commentaire
-replace literal ''A class>>b'' #sym nil'}.
+replace literal ''A class>>b'' #sym nil'. 'step 2 3 code
+translate code
+recompile class Pt
+recompile method ''Pt class>>new''
+add method Pt ''norm ^x * x + (''''a'''' size)'''}.
   Fuzz run: [:in | | log |
     log := [ImageChangelog fromText: in] on: ImageMigrationError do: [:e | nil].
     log isNil
@@ -1180,6 +1184,9 @@ replace literal ''A class>>b'' #sym nil'}.
         b"set root ",
         b"absent ",
         b"migrate ",
+        b"recompile ",
+        b"translate code",
+        b"add method ",
         b"'",
         b"#",
         b"@",
