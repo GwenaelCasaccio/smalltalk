@@ -342,3 +342,19 @@ essais, le repli entame la réserve de secours pour un dernier essai ; mais chaq
 faisait redescendre l'occupé sous 60 % et réarmait la réserve, reprise alors à chaque essai. Elle ne
 donne plus qu'un essai, le troisième (`gc-alloc-retry!`, `15-gc.lisp`, sorti de la prim 349 pour être
 testé). Test : `tests/st/53-gc-limits.lisp` (réserve réarmée après le troisième essai : -1, l'erreur).
+
+## Repli des allocations : compactage en dernier essai (2026-12-15)
+
+**Le problème.** Sur master, trois programmes échouaient par « cannot instantiate with this size », selon le rythme et seulement dans la suite entière :
+- `88-imagerecompile` (variante à petits pas) ;
+- `88-imagecommand` (petits pas) ;
+- `89-replica-persist` (compilateur Smalltalk).
+
+Ils allouent des fenêtres d'environ 1 Mio, des `ByteArray` et des `String` plus grands que `young-max`, qui vont donc directement dans l'ancien tas. Arrivé à sa taille maximale (64 Mo dans les harnais), l'ancien tas est morcelé : la place libre totale suffit, mais aucun bloc n'est assez grand. Le repli de `basicNew:` collecte deux fois, entame la réserve de secours, puis lève l'erreur. La collecte ne compacte jamais.
+
+**Le correctif.** `gc-alloc-retry!` (prim 349 avec -3) rend 2 en dernier essai, une seule fois. `SystemDictionary>>allocationFallback` fait alors `Smalltalk compact`, puis rend `#retry`. Le compactage reste réservé à la fragmentation, comme le veut la règle. Il n'est fait que lorsque tout le reste a échoué, dans le repli : jamais dans une primitive d'allocation.
+
+**Tests.**
+- `53-gc-limits.lisp` : la séquence des essais (1, 1, 1, 2, puis -1).
+- Les programmes de manque de mémoire (`15-gcfallback*`, `81-lowspace*`, `23-bigstring`, `99-vmworld-heap`…).
+- Tous les programmes sous `ST_GC_STEP=200 ST_GC_YOUNG=65536`. Ce lancement reproduisait l'échec de `88-imagecommand` avant le correctif.
