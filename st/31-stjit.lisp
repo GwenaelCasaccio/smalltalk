@@ -226,8 +226,8 @@
             (else
               (let ((p (meth-prim m)))
                 (cond ((= p 0) (stjit-activate! m argc))
-                      ((< p 0) (if prof-counting (prof-call! m)) (quick! p argc rcv m))
-                      ((begin (set! prim-method m) (if prof-counting (prof-prim! m p argc) (do-prim! p argc))) 0)
+                      ((< p 0) (if (prof-counting?) (prof-call! m)) (quick! p argc rcv m))
+                      ((begin (set! prim-method m) (if (prof-counting?) (prof-prim! m p argc) (do-prim! p argc))) 0)
                       ; primitive en échec : elle a pu collecter, la méthode est relue dans sa racine
                       (else (activate! prim-method argc st-nil)))))))
         (send! sel argc super))
@@ -255,7 +255,7 @@
 ; par ctx-alloc (recyclé ou alloué), arguments copiés d'un bloc, compte du JIT, contexte chargé ;
 ; mêmes effets qu'activate!
 (define (stjit-activate! m argc)
-  (if prof-counting (prof-call! m))
+  (if (prof-counting?) (prof-call! m))
   (let ((base (- ip-sp argc))
         (nt (+ (int-val (oop-at m m-nargs)) (int-val (oop-at m m-ntemps)))))
     (let ((n (+ c-fixed (+ nt (int-val (oop-at m m-stack)))))

@@ -45,3 +45,16 @@ Le ticket #119 est mené avec la piste 2. Son travail est le suivant :
 - Schärli, Ducasse, Nierstrasz, Black, *Traits: Composable Units of Behaviour*, ECOOP 2003, doi:10.1007/978-3-540-45070-2_12
 - TruffleMATE : voir la [piste 2](piste-2-specialisation.md).
 - Non vérifiées : isolats (JSR 121), mémoire à portée de RTSJ, GC des serveurs à requêtes.
+
+## Réalisation (2026-12-15, avec la piste 2)
+
+`RuntimePolicy` (`st/kernel/99-runtimeinvariants.st`) est une politique de VM dite en invariants. Chaque invariant y est soit exigé (`require:` : il doit tenir), soit laissé libre de tomber (`allow:` : un vat de mise au point peut le rompre). Elle se pose sur un vat (`RuntimePolicy for: aVat put:`, propriété du vat) ; `RuntimePolicy current` est celle du vat du processus actif.
+
+- **Composition.** C'est l'union des exigences. `conflictsWith:` donne les invariants sur lesquels deux politiques se contredisent (exigé d'un côté, libre de l'autre), et `compose:` lève `RuntimePolicyConflict`. `unsatisfiable` donne les invariants exigés mais déjà rompus.
+- **H3 de la piste 2, confirmée par construction.** Deux politiques en conflit sont deux exigences contradictoires sur le même invariant du registre, et c'est ainsi qu'elles sont détectées.
+- **Isolation.** Un processus d'un vat dont la politique exige un invariant ne peut pas le rompre : `break:`, et donc l'écrivain (le profileur avec comptes), lève `RuntimePolicyViolation`, et le code reste spécialisé. Un invariant laissé libre se rompt.
+- **Coût nul ailleurs.** La politique n'est lue qu'à la rupture, jamais sur un chemin chaud. Le code d'`activate!` est le même, octet pour octet, avec ou sans politique posée (test).
+
+Le registre ne connaît pour l'instant que deux invariants, globaux au runtime. Une politique peut donc exiger ou refuser, mais pas donner à un vat **son propre** code spécialisé. Il faudrait pour cela des copies du code par vat ; c'est le cas d'une politique de GC par vat, comme l'arène libérée en bloc du prototype 3. Le cloisonnement qu'on a est celui des droits : qui peut faire tomber quoi.
+
+Tests : `testPoliciesComposeOrConflict`, `testAPolicyRefusesABreakInItsVat`, `testAPolicyCostsNothingOnHotPaths` (`tests/sunit/runtimeinvariants.st`).

@@ -605,7 +605,15 @@ CompiledMethod extend [ profileLines [ ^lines ] ]
 
 "Profileur par échantillonnage : Profiler spyOn: [ … ] → ProfileResult"
 Object subclass: Profiler [
-  Profiler class >> primStart: n counts: aBoolean [ <primitive: #profilerStartCounts> ^self error: 'profiler unavailable here' ]
+  "comptes exacts : la primitive échoue tant que l'invariant #noProfiler tient (chemins chauds
+   spécialisés sans compte, 17-invariants.lisp) ; il est rompu, puis la primitive rappelée"
+  Profiler class >> primStart: n counts: aBoolean [
+    <primitive: #profilerStartCounts>
+    (aBoolean == true and: [RuntimeInvariant holds: #noProfiler]) ifTrue: [
+      (RuntimeInvariant named: #noProfiler) break: 'profileur : comptes exacts'.
+      ^self primStart: n counts: aBoolean].
+    ^self error: 'profiler unavailable here'
+  ]
   Profiler class >> primStop [ <primitive: #profilerStop> ^self ]
   Profiler class >> primData [ <primitive: #profilerData> ^nil ]
   Profiler class >> isRunning [ <primitive: #profilerIsRunning> ^false ]
@@ -639,4 +647,4 @@ Object subclass: Profiler [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array BlockClosure Character CompiledMethod Dictionary Fs IdentityDictionary IdentitySet Object
-  OrderedCollection Processor String UndefinedObject WriteStream"
+  OrderedCollection Processor RuntimeInvariant String UndefinedObject WriteStream"

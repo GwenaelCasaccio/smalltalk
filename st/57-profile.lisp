@@ -41,6 +41,8 @@
 ; celles des échantillons pris dedans (run! imbriqué) et du profileur). Le coût des crochets est
 ; retiré de l'échantillon suivant (prof-excl) ; prof-ovh = instructions du profileur au total.
 (define prof-counting 0)
+; lu par les chemins chauds : 0 tant que l'invariant inv-no-profiler tient (17-invariants.lisp)
+(define (prof-counting?) (if inv-no-profiler 0 prof-counting))
 (define prof-edges 0)
 (define prof-ev 0)
 (define prof-nedges 0)
@@ -348,9 +350,10 @@
   (cond
     ((= n 267)
      ; Profiler class>>primStart: période (instructions de la VM) counts: comptes exacts ;
-     ; refusé dans un monde
+     ; refusé dans un monde ; comptes exacts : échoue tant que l'invariant inv-no-profiler tient
+     ; (le repli le rompt, puis rappelle la primitive)
      (let ((p (arg! argc 1)) (c (arg! argc 2)))
-       (if (or (not (int? p)) (< (int-val p) 1) (and (!= c st-true) (!= c st-false)))
+       (if (or (not (int? p)) (< (int-val p) 1) (and (!= c st-true) (!= c st-false)) (and inv-no-profiler (= c st-true)))
            0
            (begin (prof-start! (int-val p) (= c st-true)) (prim-return! argc (arg! argc 0))))))
     ((= n 268) (prof-stop!) (prim-return! argc (arg! argc 0)))

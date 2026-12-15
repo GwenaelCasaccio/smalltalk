@@ -121,8 +121,22 @@ Object extend [ halt [ ^Halt new signal ] ]
 "pas à pas : primitives de 59-step.lisp ; évaluation dans un cadre"
 Object subclass: DebugSession [
   DebugSession class >> primStopBlock: aBlock [ <primitive: #debugSessionStopBlock> ^nil ]
-  DebugSession class >> primStep: mode context: ctx floor: floorCtx flags: f [ <primitive: #debugSessionStepContextFloor> ^false ]
-  DebugSession class >> primRunTo: line method: aMethod floor: floorCtx [ <primitive: #debugSessionRunToMethodFloor> ^false ]
+  "les deux échouent tant que l'invariant #noStepping tient (chemins chauds spécialisés sans pas à
+   pas, 17-invariants.lisp) : il est rompu, puis la primitive rappelée"
+  DebugSession class >> primStep: mode context: ctx floor: floorCtx flags: f [
+    <primitive: #debugSessionStepContextFloor>
+    (RuntimeInvariant holds: #noStepping) ifTrue: [
+      (RuntimeInvariant named: #noStepping) break: 'débogueur : pas à pas'.
+      ^self primStep: mode context: ctx floor: floorCtx flags: f].
+    ^false
+  ]
+  DebugSession class >> primRunTo: line method: aMethod floor: floorCtx [
+    <primitive: #debugSessionRunToMethodFloor>
+    (RuntimeInvariant holds: #noStepping) ifTrue: [
+      (RuntimeInvariant named: #noStepping) break: 'débogueur : exécuter jusqu''à une ligne'.
+      ^self primRunTo: line method: aMethod floor: floorCtx].
+    ^false
+  ]
   DebugSession class >> primStopContext [ <primitive: #debugSessionStopContext> ^nil ]
   DebugSession class >> primStepOff [ <primitive: #debugSessionStepOff> ^0 ]
   "bloc injecté dans le processus arrêté (son débogueur attend la commande suivante)"
@@ -576,6 +590,6 @@ Application subclass: Debugger [
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Application Array Association Capability Character CompiledMethod Compiler Context ContextMirror Deoptimizer
   Desktop Dictionary Error Exception IdentityDictionary Inspector Label LineInput ListView
-  MessageNotUnderstood Object OrderedCollection Processor Semaphore Set SplitView String StructureMirror
+  MessageNotUnderstood Object OrderedCollection Processor RuntimeInvariant Semaphore Set SplitView String StructureMirror
   TextView Theme ToolEval ToolJob Transcript TyContext TyRef TyType TypeChecker TypeEnvironment VatError
   WriteStream"

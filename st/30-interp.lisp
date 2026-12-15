@@ -39,7 +39,7 @@
     (let ((j (oop-at m m-jit)))
       (if (< j -1) (stjit-enter! m) (if (= j -1) (opt-dead-enter! m))))
     ; processus suivi par le débogueur (59-step) : chaque bytecode passe par le piège du pas à pas
-    (if (and step-proc (= ip-proc step-proc)) (set! ip-code step-trap))))
+    (if (and (stepping?) (= ip-proc step-proc)) (set! ip-code step-trap))))
 
 ; ctx-cache! pour un contexte jeune déjà dans ip-ctx, de méthode `m` (une variable : lue plusieurs
 ; fois) : chemin chaud des activations et des retours ; à garder d'accord avec ctx-cache!
@@ -49,7 +49,7 @@
     (set! ip-lits (oop-at m m-lits))
     (let ((j (oop-at m m-jit)))
       (if (< j -1) (stjit-enter! m) (if (= j -1) (opt-dead-enter! m))))
-    (if (and step-proc (= ip-proc step-proc)) (set! ip-code step-trap))))
+    (if (and (stepping?) (= ip-proc step-proc)) (set! ip-code step-trap))))
 
 (define (ctx-save!)
   (ctx-at-put! ip-ctx c-pc (st-int ip-pc))
@@ -178,7 +178,7 @@
 ; `closure` est le BlockClosure activé (nil pour une méthode)
 ; (new-context en ligne : contexte posé et chargé sans relire ses champs, arguments copiés d'un bloc)
 (define (activate! m argc closure)
-  (if prof-counting (prof-call! m))
+  (if (prof-counting?) (prof-call! m))
   (let ((base (- ip-sp argc)))
     (set! ip-sp (- base 1))
     (ctx-save!)
@@ -219,7 +219,7 @@
       ; seulement un contexte jeune : un contexte de l'ancien tas (eden débordé) a sa marque du GC
       ; incrémental et reste mémorisé ; ctx-alloc réécrit la méta
       ; pas pendant le pas à pas (59-step : il compare des contextes)
-      (if (and (= (& meta meta-escaped) 0) (= step-proc 0) (= (load old) cls-context) (>= old nur-lo) (< old nur-hi)
+      (if (and (= (& meta meta-escaped) 0) (not (stepping?)) (= (load old) cls-context) (>= old nur-lo) (< old nur-hi)
                (< meta (<< ctx-free-max 8)))
           (let ((n (>> meta 8)))
             (let ((h (aref ctx-free n)))
@@ -314,8 +314,8 @@
         (else
           (let ((p (meth-prim m)))
             (cond ((= p 0) (activate! m argc st-nil))
-                  ((< p 0) (if prof-counting (prof-call! m)) (quick! p argc rcv m))
-                  ((begin (set! prim-method m) (if prof-counting (prof-prim! m p argc) (do-prim! p argc))) 0)
+                  ((< p 0) (if (prof-counting?) (prof-call! m)) (quick! p argc rcv m))
+                  ((begin (set! prim-method m) (if (prof-counting?) (prof-prim! m p argc) (do-prim! p argc))) 0)
                   ; primitive en échec : elle a pu collecter, la méthode est relue dans sa racine
                   (else (activate! prim-method argc st-nil)))))))))
 
@@ -575,7 +575,7 @@
 
 ; 1 si le chemin rapide a fait l'envoi (résultat empilé), 0 sinon (pile intacte)
 (define (special-fast! lit argc)
-  (if (or prof-counting step-proc fwd-live)
+  (if (or (prof-counting?) (stepping?) fwd-live)
       0
       (let ((p (special-cached (oop-class (oop-at ip-ctx (- ip-sp (+ argc 1)))) (cur-lit lit) argc)))
         (if p (run-prim! p argc) 0))))
@@ -695,7 +695,7 @@
     (set! r (cond ((sp-hit? r a b) (load (+ r 16)))
                   ((sp-hit? (+ r 32) a b) (load (+ r 48)))
                   (else -1)))
-    (if (or prof-counting step-proc fwd-live) (set! r -1))
+    (if (or (prof-counting?) (stepping?) fwd-live) (set! r -1))
     (if (> r 0)
         (begin
           (set! ip-pc (- p code))

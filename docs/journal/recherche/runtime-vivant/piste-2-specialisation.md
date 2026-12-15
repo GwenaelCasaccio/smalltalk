@@ -55,3 +55,57 @@ Un registre unique d'invariants du runtime, chacun avec le code qui en dépend e
 - Chari, Garbervetsky, Marr, Ducasse, *Fully Reflective Execution Environments*, TSE 2018, doi:10.1109/TSE.2018.2812715
 - Marr, Seaton, Ducasse, *Zero-Overhead Metaprogramming*, PLDI 2015, doi:10.1145/2737924.2737963
 - Non vérifiées : journal de spéculation de Graal, dépendances de représentation des champs de V8.
+
+## Réalisation (2026-12-15)
+
+### Registre des invariants
+
+- **Runtime** (`st/17-invariants.lisp`). Un invariant est une globale Lisp à 1, définie une fois et jamais écrite par le runtime, donc pliée en constante au démarrage. Les chemins chauds lisent le fait par un prédicat qui vaut 0 tant que l'invariant tient (`(prof-counting?)` = `(if inv-no-profiler 0 prof-counting)`, `(stepping?)`). La branche disparaît donc du code.
+- **Les deux invariants** :
+  - `#noProfiler` : pas de comptes exacts du profileur, dans `activate!`, `send!`, les primitives rapides et le JIT des méthodes (8 fonctions) ;
+  - `#noStepping` : pas de pas à pas, dans le chargement des contextes, le retour qui recycle, et les chemins rapides des envois (7 fonctions).
+- **Registre** (`st/kernel/99-runtimeinvariants.st`). `RuntimeInvariant` est un objet du système qu'on interroge :
+  - `holds` : l'invariant tient-il ;
+  - `dependents` : les fonctions actuelles qui ont plié sa globale ;
+  - `breaks` : chaque rupture avec sa raison, son coût et les fonctions recompilées ;
+  - `RuntimeInvariant whyDeoptimized: 'activate!'` : pourquoi ce code a-t-il été désoptimisé.
+- **Rupture.** `break:` écrit la globale à 0 par une unité. La piste 1 a appris aux unités à noter les globales pliées : les fonctions qui l'avaient pliée sont recompilées et lisent de nouveau le drapeau. La boucle de l'interpréteur est relancée (`run-retune!`).
+- **Écrivains.** Ce sont les primitives `profilerStartCounts` et les deux primitives du pas à pas. Elles échouent tant que l'invariant tient. Leur repli en Smalltalk le rompt, puis les rappelle : l'outil qui a besoin du fait le rompt lui-même, et aucun écrivain ne peut l'oublier.
+- **Pas de rétablissement.** Une globale écrite n'est plus pliée. Rétablir la spécialisation demanderait au service de replier une globale à sa nouvelle valeur. C'est faisable : la dépendance est déjà notée.
+
+### Mesures
+
+- **Code.** Il rétrécit : `send!` 525 → 481 mots, `stjit-send!` 886 → 842, `activate!` 1066 → 1043, `do-return!` 624 → 606, `special-fast!` 185 → 168.
+- **Instructions par banc.** Comparées à la piste 1, sans le fichier ajouté au noyau :
+
+  | Banc | Écart |
+  |---|---|
+  | fib | −1,6 % |
+  | blocks | −0,7 % |
+  | accessors | −0,8 % |
+  | strings | −0,9 % |
+  | collection | −0,8 % |
+  | numbers | +0,2 % |
+
+  Avec le fichier du registre dans le noyau, les mêmes bancs vont de −0,9 % à +1,8 %. Ajouter un fichier déplace les adresses des objets et donc les collisions du cache des méthodes (2048 entrées, adresse ^ sélecteur), et ce bruit de disposition dépasse le gain. Les bancs restent sous leur référence (`bench/check.sh`).
+- **Coût d'une rupture.** 9 à 20 ms en temps réel (piste 1 : une unité, ses dépendants recompilés).
+
+### Bilan des hypothèses
+
+- **H1, confirmée pour ces services.** Les branches lentes de l'activation, de l'envoi et du retour testent quelques drapeaux globaux, presque toujours à 0 : comptes du profileur, pas à pas, transfert paresseux (`fwd-live`, non retenu : il change à chaque `become:`).
+- **H2, réfutée.** On gagne au plus 1,6 %, pas 5 %. C'est ce que prédisait l'article d'ISMM 2012 pour des tests déjà bon marché : un chargement et un saut sur 60 à 100 instructions par envoi. Une observation en sort : la disposition du tas, par les collisions du cache des méthodes, pèse plus (±2 %). La piste 1 l'a aussi vu : avec 8192 entrées, le rejeu de la charge est 20 % plus rapide. Agrandir le cache par défaut est une piste de performance à part.
+- **H3** : voir la [piste 3](piste-3-politiques.md#réalisation-2026-12-15).
+
+### Désoptimisation correcte
+
+Elle est prouvée de deux façons :
+- des tests qui rompent chaque invariant en cours d'exécution, dans une VM enfant : le profileur compte ensuite exactement, le pas à pas marche, le code désoptimisé lit le drapeau ;
+- le différentiel de la piste 1 : `RuntimeUpdate` qui rompt les deux invariants est accepté, avec les mêmes résultats que le runtime spécialisé.
+
+Tests : `tests/sunit/runtimeinvariants.st` (9 tests, aussi avec `STL_COMPILER=smalltalk`, `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1` et `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`). Les programmes du débogueur et du profileur passent par la rupture. Le lint du runtime est sans avertissement.
+
+### Limites
+
+- Un `run!` englobant reprend sur son ancien code spécialisé jusqu'à ce qu'il revienne.
+- Les traductions du JIT des méthodes (unités de ligne 0) lisent toujours les drapeaux : elles ne notent pas leurs dépendances.
+- La barrière d'écriture (« pas d'objets anciens ») n'a pas été spécialisée : le fait n'est presque jamais vrai dans une image réelle.

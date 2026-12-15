@@ -23,6 +23,8 @@
 ; mots dont chaque octet vaut 254
 (mem-fill! step-trap 8192 -72340172838076674)
 (define step-proc 0)
+; lu par les chemins chauds : 0 tant que l'invariant inv-no-stepping tient (17-invariants.lisp)
+(define (stepping?) (if inv-no-stepping 0 step-proc))
 (define step-mode 0)
 (define step-ctx 0)
 (define step-home 0)
@@ -150,7 +152,8 @@
      ; DebugSession class>>primStep: mode context: ctx floor: floorCtx flags: f (1 attendre le
      ; retour dans ctx, 2 s'arrêter à l'arrivée) : suivi du processus actif
      (let ((m (arg! argc 1)) (c (arg! argc 2)) (fl (arg! argc 3)) (f (arg! argc 4)))
-       (if (or (= ip-proc 0) (not (int? m)) (< (int-val m) 1) (> (int-val m) 3) (int? c) (!= (oop-class c) cls-context)
+       ; échoue tant que l'invariant inv-no-stepping tient (le repli le rompt, puis rappelle)
+       (if (or inv-no-stepping (= ip-proc 0) (not (int? m)) (< (int-val m) 1) (> (int-val m) 3) (int? c) (!= (oop-class c) cls-context)
                (int? fl) (!= (oop-class fl) cls-context) (not (int? f)))
            0
            (begin
@@ -170,7 +173,7 @@
     ((= n 294)
      ; DebugSession class>>primRunTo: line method: homeMethod floor: floorCtx
      (let ((l (arg! argc 1)) (m (arg! argc 2)) (fl (arg! argc 3)))
-       (if (or (= ip-proc 0) (not (int? l)) (int? m) (!= (oop-class m) cls-method) (int? fl) (!= (oop-class fl) cls-context))
+       (if (or inv-no-stepping (= ip-proc 0) (not (int? l)) (int? m) (!= (oop-class m) cls-method) (int? fl) (!= (oop-class fl) cls-context))
            0
            (begin
              (set! step-proc ip-proc)

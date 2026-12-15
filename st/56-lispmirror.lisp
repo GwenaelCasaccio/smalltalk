@@ -375,7 +375,26 @@
              old))
           ; contrat runtime ↔ image (88-image, migration des images) : texte
           ((= k 24) (lm-sb-string (image-contract-into! (lm-reset!))))
+          ; fonctions actuelles (dernière définition de leur nom) qui ont plié la globale nommée x
+          ; (invariants du runtime, 99-runtimeinvariants.st) : leurs noms, sans miroir par fonction
+          ((= k 25) (if (bytes-obj? x) (lm-folding (strdup (oop-cstr x))) 0))
           (else 0))))
+
+(define (lm-folds? f g)
+  (let ((v (dbg-fn-folded f)) (i 0) (r 0))
+    (while (and (not r) (< i (vec-len v)))
+      (if (= (strcmp (lm-global-name (vec-get v i)) g) 0) (set! r 1))
+      (set! i (+ i 1)))
+    r))
+(define (lm-folding g)
+  (let ((v (vec-new)) (i 0) (nf (vec-len dbg-fns)))
+    (while (< i nf)
+      (let ((f (dbg-function i)))
+        (if (and (lm-folds? f g) (= (lm-index-named (dbg-fn-name f)) i)) (vec-push! v i)))
+      (set! i (+ i 1)))
+    (free g)
+    (gc-ensure! (lm-names-bytes v 0))
+    (lm-names v 0)))
 
 ; prim 246 `LispEnvironment class>>primCompile: source name: nom line: ligne` : compile l'unité
 ; par le service de la VM (dbg-compile-at!, plan du Lisp vivant étapes 5-6 ; texte commençant à
