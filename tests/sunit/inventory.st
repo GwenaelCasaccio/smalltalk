@@ -38,10 +38,12 @@ TestCase subclass: InventoryTest [
    (étape 8) ; #writtenClassVariables 202 -> 203 : ImageSnapshotStore Current, le snapshot dont vient
    le système en cours (parent du snapshot suivant, partagée ; étape 9) ; #serviceMethods 774 -> 775
    (2026-12-15) : CellPainter >> formColumns:rows:, un compactage du tas quand l'image de l'écran
-   plein écran n'a pas de bloc d'un seul tenant (le bureau natif s'arrêtait)"
+   plein écran n'a pas de bloc d'un seul tenant (le bureau natif s'arrêtait) ; #writtenClassVariables
+   203 -> 204 (2026-12-15) : RuntimeProbe State, les sondes posées dans le runtime et ce qui a été lu de
+   leur tampon (partagée : un seul runtime ; runtime vivant, piste 5)"
   InventoryTest class >> ceilings [
     ^#(#(#service 16) #(#state 9) #(#serviceMethods 775) #(#stateMethods 18)
-       #(#writtenClassVariables 203) #(#stateClassVariables 22) #(#undeclaredClassVariables 174) #(#primitiveMethods 316))
+       #(#writtenClassVariables 204) #(#stateClassVariables 22) #(#undeclaredClassVariables 174) #(#primitiveMethods 316))
   ]
   testCeilings [
     | s |

@@ -623,6 +623,7 @@
          ; plus de place (monde mort) : l'objet reste où il est, la collecte n'ira pas plus loin
          (if (= new 0) (return o))
          (mem-copy! new o size)
+         (probe-gc-move! new o)
          (store (+ o 16) (| meta meta-mark))
          (store o new)
          (if (< new nur-lo) (gc-color-new! new))
