@@ -765,3 +765,20 @@ Une partie de ce qui reste se trouve dans les copies de lignes de `Form>>copy:re
 Référence des bancs mise à jour (`bench/baseline.txt`, valeurs de `./bench/check.sh` sur cette branche). Le banc `gc` y était à +3,00 %, au seuil, mais il donne la même valeur sur le code de `master` : c'est un écart plus ancien, sans lien avec ce changement.
 
 **Tests** : `tests/sunit/monolithe.st` (dont `testWindowMoveByBitBltEqualsFullRepaint` : même empreinte qu'un repeint complet à chaque pas), `theme.st`, `widgetlook.st`, `display.st`, `remoteapp.st`, `kernelunits.st`, `inventory.st`.
+
+## Plein écran sans place pour l'image de l'écran (2026-12-15)
+
+**Défaut** : en agrandissant le bureau natif en plein écran, il s'arrêtait sur `Error: cannot instantiate with this size` (`CellPainter>>paint:` → `Form width:height:color:` → `Class>>basicNew:`, puis trap 9). L'image de l'écran est un seul `ByteArray` de largeur × hauteur × 4 octets (≈ 8 Mo pour 1920 × 1080, ≈ 59 Mo pour 5120 × 2880). Un si gros objet demande un bloc d'un seul tenant dans l'ancien tas. Quand ce tas est à sa taille maximale et morcelé, les collectes du repli de l'allocation (`Smalltalk gc`, deux essais, puis la réserve de secours) ne rendent pas de bloc assez grand, car elles ne compactent pas. L'erreur arrivait dans la boucle du bureau et l'arrêtait. Il n'y a pas de fuite : 12 passages de 700 × 507 à 1920 × 1080 laissent le même vivant (≈ 23 Mo), mais le plus grand bloc libre descend de 120 à 53 Mo.
+
+**Correction** (sans primitive nouvelle) :
+- `CellPainter>>formColumns:rows:` lâche d'abord l'ancienne image, pour que son bloc serve à nouveau.
+- Si l'allocation échoue, il fait un compactage (`Smalltalk compact`) puis un second essai.
+- Si cela ne suffit pas, `paint:` rend nil. `NativeCellDevice>>present:` remet alors la grille d'avant et réveille le bureau (`Key signal`) : le bureau revient à sa taille, et le reste de la fenêtre reste vide jusqu'au prochain changement de taille. Avant, le bureau s'arrêtait.
+- `CellPainter` répond à `columns` et `rows`.
+- Cliquet `#serviceMethods` 774 → 775 (`formColumns:rows:` nomme `Smalltalk`).
+
+**Test** : `NativeDesktopTest>>testResizeWithoutRoomKeepsTheGrid` (`tests/sunit/monolithe.st`). Le bureau passe à 9000 × 7000 pixels, soit une image d'≈ 250 Mo, au-delà du tas des harnais. Il revient à 70 × 24, puis suit un changement de taille qui tient. Sans la correction, le test retrouve la même erreur.
+
+**Tas par défaut du binaire `st`** : le maximum de l'ancien tas passe de 4 × `--heap` (256 Mo) à 1 Gio, ou 4 × `--heap` si c'est plus (`DEFAULT_HEAP_MAX`, `src/bin/st.rs`). Il n'est que réservé : le tas grandit toujours vers quatre fois son vivant, et sans programme la mémoire résidente est la même (313 Mo dans les deux cas). Le plein écran a ainsi de la marge pour son bloc d'un seul tenant. Le compactage et le retour à l'ancienne grille restent le recours.
+
+La mémoire de la VM est réservée à `heap_max` cellules, soit ≈ 8,6 Gio pour 1 Gio de tas. Elle est désormais projetée avec `MAP_NORESERVE` (`MmapOptions::no_reserve_swap`, `src/memory.rs`) : l'overcommit heuristique de Linux refuse d'un bloc une réservation plus grande que la RAM et le swap réunis. Seules les pages touchées comptent.

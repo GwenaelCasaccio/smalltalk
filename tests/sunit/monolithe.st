@@ -69,6 +69,25 @@ TestCase subclass: NativeDesktopTest [
     self click: w bounds x + w bounds width - 5 y: w bounds y.
     (self expect: desktop isZoomed) to beTrue
   ]
+  "plein écran sans place pour l'image de l'écran (≈ 250 Mo, au-delà du tas) : le bureau ne s'arrête
+   pas, il revient à sa grille, puis suit un changement de taille qui tient"
+  testResizeWithoutRoomKeepsTheGrid [
+    | p |
+    p := device painter.
+    desktop invalidate. desktop refresh.
+    device resize: {#size. 9000. 7000. 1}.
+    (self expect: device columns > 70) to beTrue.
+    desktop checkResize. desktop refresh.
+    (self expect: {device columns. device rows}) to equal: #(70 24).
+    (self expect: {p columns. p rows}) to equal: #(70 24).
+    desktop checkResize. desktop refresh.
+    (self expect: desktop screen width) to equal: 70.
+    (self expect: p form width) to equal: 70 * p cellWidth.
+    device resize: {#size. 80 * p cellWidth. 30 * p cellHeight. 1}.
+    desktop checkResize. desktop refresh.
+    (self expect: {p columns. p rows}) to equal: #(80 30).
+    (self expect: p form height) to equal: 30 * p cellHeight
+  ]
   mouse: action x: x y: y [ desktop handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: action x: x y: y mods: 0)) ]
   "image complète repeinte (toutes les cellules, puis les décorations dessus) : son empreinte"
   fullRepaintChecksum [

@@ -313,8 +313,25 @@ Object subclass: CellPainter [
   form [ ^form ]
   cellWidth [ ^cellW ]
   cellHeight [ ^cellH ]
+  "grille de l'image peinte (0 avant la première)"
+  columns [ ^columns ]
+  rows [ ^rows ]
   columnsFor: pixels [ ^pixels // cellW max: 1 ]
   rowsFor: pixels [ ^pixels // cellH max: 1 ]
+  "l'image de c × r cellules, d'un seul tenant (≈ 8 Mo pour un écran de 1920 × 1080) : l'ancienne est
+   lâchée d'abord ; sans place (ancien tas à son maximum, morcelé : les collectes du repli de
+   l'allocation ne rendent pas de bloc assez grand), un compactage puis un second essai ; faux si
+   cela ne suffit pas (grille et image d'avant gardées, l'image refaite au prochain rendu)"
+  formColumns: c rows: r [
+    | f |
+    form := nil. look form: nil.
+    f := self newFormWidth: c * cellW height: r * cellH.
+    f isNil ifTrue: [Smalltalk compact. f := self newFormWidth: c * cellW height: r * cellH].
+    f isNil ifTrue: [^false].
+    columns := c. rows := r. form := f. look form: f.
+    ^true
+  ]
+  newFormWidth: w height: h [ ^[Form width: w height: h color: (theme color: #paper)] on: Error do: [:e | e return: nil] ]
   "rectangle en pixels des cellules (x, y) sur n colonnes"
   "les décorations de aList qui ne sont (égales à aucune) dans others, dans un IdentitySet : others
    rangées par rectangle, au lieu d'une recherche linéaire par décoration"
@@ -383,14 +400,13 @@ Object subclass: CellPainter [
   look [ ^look ]
 
   "peint ce qui a changé dans aScreen depuis le rendu précédent (tout, la première fois ou après un
-   changement de taille) ; rend les rectangles changés (pixels)"
+   changement de taille) ; rend les rectangles changés (pixels), nil quand l'image de la nouvelle
+   taille n'a pas de place (rien n'est peint : l'appareil revient à columns × rows)"
   paint: aScreen [
     | out spans damage decos fresh changed extra |
     (form isNil or: [aScreen width ~= columns or: [aScreen height ~= rows]]) ifTrue: [
-      columns := aScreen width. rows := aScreen height.
-      form := Form width: columns * cellW height: rows * cellH color: (theme color: #paper).
+      (self formColumns: aScreen width rows: aScreen height) ifFalse: [^nil].
       cursor := nil. lastDecorations := #().
-      look form: form.
       aScreen invalidate].
     out := aScreen render.
     spans := self spansIn: out.
@@ -553,4 +569,4 @@ Object subclass: CellPainter [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Attr Character Color Dictionary Error Fonts Form IdentityDictionary IdentitySet Object OrderedCollection PixelCanvas PixelLook Platform Rect String Utf8 WriteStream"
+"requires: Array Attr Character Color Dictionary Error Fonts Form IdentityDictionary IdentitySet Object OrderedCollection PixelCanvas PixelLook Platform Rect Smalltalk String Utf8 WriteStream"

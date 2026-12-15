@@ -10,7 +10,7 @@ rien déplacer. Après chaque cycle du GC, il vise 4 fois ce qui est occupé (ob
 
 ```
 st --heap 33554432 --heap-max 268435456 programme.st   # départ 32 Mo, jusqu'à 256 Mo
-st programme.st                                        # départ 64 Mo, maximum par défaut 4 × --heap
+st programme.st                                        # départ 64 Mo, maximum par défaut 1 Gio (ou 4 × --heap si plus)
 ```
 
 Les tailles sont en octets.

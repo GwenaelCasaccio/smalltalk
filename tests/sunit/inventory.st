@@ -36,9 +36,11 @@ TestCase subclass: InventoryTest [
    différées d'une image, faites au premier démarrage avec leur suivi (étape 7) ; #serviceMethods
    773 -> 774 : ImageCommand class >> cliRun:, le rapport de la commande `st image …` sur le Transcript
    (étape 8) ; #writtenClassVariables 202 -> 203 : ImageSnapshotStore Current, le snapshot dont vient
-   le système en cours (parent du snapshot suivant, partagée ; étape 9)"
+   le système en cours (parent du snapshot suivant, partagée ; étape 9) ; #serviceMethods 774 -> 775
+   (2026-12-15) : CellPainter >> formColumns:rows:, un compactage du tas quand l'image de l'écran
+   plein écran n'a pas de bloc d'un seul tenant (le bureau natif s'arrêtait)"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 774) #(#stateMethods 18)
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 775) #(#stateMethods 18)
        #(#writtenClassVariables 203) #(#stateClassVariables 22) #(#undeclaredClassVariables 174) #(#primitiveMethods 316))
   ]
   testCeilings [

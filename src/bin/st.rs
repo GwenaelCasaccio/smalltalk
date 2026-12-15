@@ -38,6 +38,9 @@ impl Io for LineOut {
 // runtime (st/*.lisp) et noyau (st/kernel/*.st) embarqués à la compilation (build.rs)
 include!(concat!(env!("OUT_DIR"), "/embedded.rs"));
 
+/// taille maximale par défaut de l'ancien tas Smalltalk (réservée, prise à l'usage)
+const DEFAULT_HEAP_MAX: u64 = 1 << 30;
+
 const USAGE: &str = "usage: st [OPTIONS] FILE.st...
 
 Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécute leurs instructions.
@@ -45,8 +48,8 @@ Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécu
                  noyau vivant occupe environ 1,4 Mo ; un tas plus petit multiplie les GC) ; il
                  grandit ensuite vers quatre fois ce qui y vit, jusqu'à --heap-max
   --heap-max BYTES
-                 taille maximale de l'ancien tas (défaut : 4 × --heap ; réservée, la mémoire
-                 n'est prise qu'à l'usage)
+                 taille maximale de l'ancien tas (défaut : 1 Gio, ou 4 × --heap si c'est plus ;
+                 réservée, la mémoire n'est prise qu'à l'usage)
   -i             shell interactif (touches spéciales, couleurs) après le chargement des FILE
   --gui          bureau plein écran (fenêtres, souris) après le chargement des FILE
   --gui=native   le bureau dans une fenêtre native (IHM native : GTK 4 par l'assistant ffi/st-display, ou
@@ -557,8 +560,11 @@ fn run() -> Result<ExitCode, String> {
         file_texts.push(format!("Eval [ ImageCommand cliRun: {{{}}} ]\n", list.join(". ")));
     }
     let late = sources.len() - kernel.len() + file_texts.len();
-    // taille maximale de l'ancien tas : quatre fois sa taille de départ, au moins celle-ci
-    let heap_max = heap_max.unwrap_or(heap.saturating_mul(4)).max(heap);
+    // taille maximale de l'ancien tas : 1 Gio ou quatre fois sa taille de départ, au moins celle-ci.
+    // Seulement réservée (le tas grandit vers quatre fois son vivant) : de la marge pour les gros objets
+    // d'un seul tenant, comme l'image de l'écran natif en plein écran (≈ 8 Mo en 1920 × 1080, ≈ 59 Mo
+    // en 5120 × 2880), qu'un tas de 256 Mo à son maximum et morcelé ne pouvait plus loger
+    let heap_max = heap_max.unwrap_or(heap.saturating_mul(4).max(DEFAULT_HEAP_MAX)).max(heap);
     let mode = if gui {
         2
     } else if interactive {
