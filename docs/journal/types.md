@@ -734,3 +734,28 @@ sauf ceux corrigés) ; les autres candidats ne retiraient rien de mesuré :
   observés à l'exécution : étape 2).
 - Test : `tests/stl/38-typesanyorigins.st` (propositions sur un petit ensemble, refus par
   l'environnement, base avec les appelants).
+
+### Étape 2 : types observés à l'exécution (#274)
+
+- `TypeObserver` (`94-typescontracts.st`, à côté des contrats dont il reprend la recompilation) :
+  le temps d'un bloc, les méthodes à arguments des classes données sont recompilées avec un
+  prologue `TypeObserver note: id args: {…}` (source et lignes de l'originale gardées), puis les
+  originales reviennent (sauf une méthode recompilée entre-temps) ; à la fin, les variables des
+  objets vivants (`allInstances`, 1000 au plus par classe). Huit classes au plus par argument ou
+  variable (au-delà : `any`) ; pas de note pendant une note. Coupé : aucune méthode ne change.
+- `TypeFacts>>observed:` : en mode proposition seulement, le type observé est réuni au type vu
+  (arguments par `argType:of:`, variables par `writtenTypeOfIvar:`, sans le nil observé d'une
+  variable) ; ce qui ne vient que de l'exécution (rien de vu, ou `any`) est compté à part dans le
+  rapport, recalculé au moment du rapport (le point fixe marquait des types encore incomplets).
+- Banc `bench/observe.sh PAQUET SUITE` : la suite tourne dans le harnais (MemFs : les suites
+  écrivent des fichiers, jamais la CLI), par un programme temporaire de `tests/stl` retiré ensuite.
+
+  | Paquet (suite) | Arguments typés : normal → proposition → avec l'observation | Variables typées | Arguments non vus |
+  |---|---|---|---|
+  | Agenda (calendar) | 7 → 41 → 202 | 19 → 41 → 55 | 141 → 27 |
+  | Tableur (sheet) | 30 → 172 → 244 | 33 → 81 → 85 | 73 → 41 |
+
+  Arguments typés par l'exécution seule : 119 (Agenda), 59 (Tableur). Discussion et
+  Bureau-Composants n'ont pas de suite à eux : pas mesurés.
+- Test : `tests/stl/38-typesobserved.st` (classes notées, originales remises, plafond, variables des
+  objets vivants, union en mode proposition seulement).

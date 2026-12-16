@@ -227,6 +227,20 @@ Au shell : `typecheck facts` (tout le système), `typecheck factsOf: 'Agenda'`, 
 
 Les déclarations proposées s'écrivent aussi : `(TypeDeclarer facts: f) declareClass: Account` (ou `declareMethod:`, `declareIvarsOf:`) ajoute les pragmas des arguments et du résultat qui manquent et les `<ivar:type:>` de `classTypes`, puis recompile ; au Browser, « Déclarer depuis les faits » (menu Types) le fait pour la méthode choisie, ou pour toute la classe sans méthode choisie. Ce sont des faits du monde clos : à relire.
 
+## Extraire des types (propositions)
+
+Pour remplacer des `any` par des déclarations écrites, la base de faits sert de source de propositions, jamais de faits :
+
+```smalltalk
+f := TypeFacts package: 'Agenda'. f run. f anyOriginReport.   "pourquoi chaque argument ou variable vaut any"
+f := TypeFacts package: 'Agenda'. f beOptimistic; run.        "mode proposition : ce qui n'est pas vu ne compte pas"
+obs := TypeObserver observeClasses: (TypecheckCommand classesOfPackage: 'Agenda') during: [CalendarTest suite run].
+f := TypeFacts package: 'Agenda'. f beOptimistic; observed: obs; run.   "avec les types vus à l'exécution"
+TypeFacts proposalsFor: classes                                  "base étendue aux classes appelantes (long)"
+```
+
+`anyOriginReport` classe les `any` par cause : envoyé hors de l'ensemble, nommé comme donnée (`perform:`, menus), envoyé à un receveur inconnu, appelant qui passe `any` (remonté jusqu'à sa cause), setter, valeur calculée. En mode proposition, ces causes ne rendent plus `any` : il ne reste que ce qui est vu, et un argument dont aucun appel n'est vu reste « non vu » plutôt que faux. `TypeObserver` recompile les méthodes le temps d'un bloc pour noter les classes des arguments, relève les variables des objets vivants, puis remet les originales (rien ne coûte quand c'est coupé). Le vérificateur refuse une base en mode proposition (`TypeEnvironment>>typeFacts:`). Bancs : `bench/realtime/anyorigins.st` (`OPTIMISTIC=1`, `CALLERS=1`), `./bench/observe.sh Agenda calendar` (une suite de tests dans le harnais, sous observation).
+
 ## Mode strict et couverture
 
 Une classe se passe en **mode strict** par `<typeStrict>` dans sa méthode `classTypes` (avec ses `<ivar:type:>`), un paquet entier par une déclaration (`env strictPackage: 'Noyau-Dates'` dans le `declareIn:` d'une sous-classe de `TypeDeclarations`, ou `env strict: 'Foo'`). Le code strict n'a pas de `any` implicite : chaque argument a un type déclaré, chaque variable d'instance lue ou écrite aussi, et le résultat est déclaré ou inféré autre que `any`. `any` écrit reste permis. Les manques sont des problèmes du genre `#strict` :

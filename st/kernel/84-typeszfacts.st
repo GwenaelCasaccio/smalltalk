@@ -594,7 +594,7 @@ TypeEnvironment extend [
 "La base de faits"
 Object subclass: TypeFacts [
   | env classes methods ivars openSels work queued maxVisits maxMembers maxDepth maxTargets timeLimitMs
-    complete analyses elapsed openMs fields implMemo defMemo factMemo selfSigMemo sigMemo classMemo anySent progress knownMemo valueSels readSels aliasSels runtimeNames closedMemo argsOpen conformance stamps wholeSystem specs dataSels optimistic reported |
+    complete analyses elapsed openMs fields implMemo defMemo factMemo selfSigMemo sigMemo classMemo anySent progress knownMemo valueSels readSels aliasSels runtimeNames closedMemo argsOpen conformance stamps wholeSystem specs dataSels optimistic reported observed observedOnly |
   TypeFacts class >> on: aCollection [ ^self on: aCollection env: TypeEnvironment standard ]
   TypeFacts class >> on: aCollection env: anEnv [ ^self new setEnv: anEnv classes: aCollection ]
   "tout le système"
@@ -632,6 +632,17 @@ Object subclass: TypeFacts [
     aCollection do: [:c | reported add: c instanceClass; add: c instanceClass class]
   ]
   callerCount [ ^reported isNil ifTrue: [0] ifFalse: [(classes reject: [:k | reported includes: k]) size // 2] ]
+  "types observés à l'exécution (TypeObserver, étape 2) : en mode proposition seulement, réunis aux
+   types vus ; ce qui n'a été vu qu'à l'exécution est noté (observedOnly)"
+  observed: aTypeObserver [ observed := aTypeObserver. observedOnly := Set new ]
+  observedOnly [ ^observedOnly ifNil: [#()] ]
+  "type vu (statique) réuni au type observé"
+  withObserved: t type: o key: k [
+    o isNil ifTrue: [^t].
+    "rien de vu, ou seulement any : le type vient de l'exécution seule"
+    (t isNever or: [t isAny]) ifTrue: [observedOnly add: k. ^o].
+    ^self unionSeen: {t. o}
+  ]
   beOptimistic [
     optimistic := true.
     "les sélecteurs ouverts sont relevés à la création : drapeaux reposés"
@@ -941,6 +952,8 @@ Object subclass: TypeFacts [
     "une sous-classe hors de l'ensemble peut écrire la variable : toute la hiérarchie doit y être"
     (f stored and: [(classes includes: f definer) and: [optimistic == true or: [self isClosedHierarchy: f definer]]]) ifFalse: [^TyType any].
     t := self unionSeen: (f writesBy values asArray collect: [:w | w at: 1]).
+    (optimistic == true and: [observed notNil]) ifTrue: [
+      t := self withObserved: t type: (observed typeOfIvar: f name in: f definer) key: {f definer. f name}].
     c := f freshClass.
     (c notNil and: [c ~= #nil]) ifTrue: [
       contents := f contents.
@@ -978,6 +991,8 @@ Object subclass: TypeFacts [
     (optimistic ~~ true and: [f isBlock not and: [anySent includes: f selector]]) ifTrue: [^TyType any].
     (f isBlock and: [(self isTrackedBlock: f) not]) ifTrue: [^TyType any].
     t := self unionSeen: (f argsBy values asArray collect: [:a | a at: i ifAbsent: [TyType any]]).
+    (optimistic == true and: [observed notNil and: [f isBlock not]]) ifTrue: [
+      t := self withObserved: t type: (observed typeOfArg: i of: f method) key: {f method. i}].
     ^self widen: t
   ]
   "bloc dont tous les appels sont vus : écrit seulement dans des variables d'instance qui ne
@@ -1341,6 +1356,9 @@ Object subclass: TypeFacts [
     | totals r add |
     totals := Dictionary new.
     #(#arguments #argumentsAny #argumentsNonVus #variables #variablesAny #variablesNonVues) do: [:k | totals at: k put: 0].
+    "marques des types vus seulement à l'exécution : celles des types finaux, relus ici (le point
+     fixe en a posé pour des types encore incomplets)"
+    observed isNil ifFalse: [observedOnly := Set new].
     r := Dictionary new.
     add := [:k :d | (r at: k asString ifAbsentPut: [OrderedCollection new]) add: d].
     ((reported ifNil: [classes]) asArray sort: [:a :b | a printString <= b printString]) do: [:side |
@@ -1382,6 +1400,9 @@ Object subclass: TypeFacts [
       nextPutAll: ' ('; nextPutAll: (pct value: (totals at: #variablesAny) value: (totals at: #variables)); nextPutAll: ')'; nl.
     s nextPutAll: 'non vus (aucun appel ni écriture vus) : arguments '; print: (totals at: #argumentsNonVus);
       nextPutAll: ', variables '; print: (totals at: #variablesNonVues); nl.
+    observed isNil ifFalse: [
+      s nextPutAll: 'vus seulement à l''exécution : arguments '; print: (self observedOnly count: [:k | (k at: 1) isKindOf: CompiledMethod]);
+        nextPutAll: ', variables '; print: (self observedOnly count: [:k | ((k at: 1) isKindOf: CompiledMethod) not]); nl].
     s nextPutAll: 'typés : arguments '; print: (totals at: #arguments) - (totals at: #argumentsAny) - (totals at: #argumentsNonVus);
       nextPutAll: ', variables '; print: (totals at: #variables) - (totals at: #variablesAny) - (totals at: #variablesNonVues); nl.
     s nextPutAll: 'par cause racine :'; nl.
