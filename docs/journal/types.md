@@ -504,3 +504,41 @@ sauf ceux corrigés) ; les autres candidats ne retiraient rien de mesuré :
     (2) : il faudrait une union de types de blocs ;
   - `Object>>applyTo:` (étage d'un tube : tout ce qui comprend `value:`) : protocole implicite voulu.
 - Tests : `tests/stl/38-typesrules.st` (chaque règle et les défauts corrigés).
+
+### Étape 3 : base de faits tenue à jour (#252)
+
+- Mesure d'abord (tout le système, 17 958 méthodes) : **20 à 22 min à froid** (45 000 analyses,
+  2,5 par méthode : les arguments descendent des appelants, les résultats montent des appelées),
+  8 à 13 s de préparation (index, sélecteurs ouverts). Le coût est réparti dans tout l'interpréteur
+  de l'analyse (`pass:`, `step:x:y:`, envois, fusions) : aucun point chaud à retirer. Banc court
+  pour profiler : `bench/realtime/typefacts.st` (un paquet de 200 méthodes, 20 s, préparation hors
+  mesure ; `FACTS_PROFILE=1` : profil).
+- Ce qui a payé, mêmes faits (lignes de `summary` identiques, vérifié sur deux paquets) :
+  - spécialisations gardées par la base d'une analyse à l'autre (avant : par analyse, refaites à
+    chaque visite de l'appelant ; elles faisaient 25 % du calcul) ; une entrée garde les faits
+    qu'elle a lus (résultats, variables d'instance) et reste bonne tant qu'aucun n'a changé depuis
+    (date de changement en analyses sur chaque fait) : −20 à −27 % de temps ;
+  - longueur des bytecodes par table littérale (une suite de comparaisons à chaque bytecode) : −3 %
+    d'instructions ;
+  - ordre des analyses ascendant (appelées avant appelants, d'après les envois du code) : 876 → 867
+    analyses seulement (les arguments redescendent de toute façon) ; gardé, il ne coûte rien ;
+  - chemins rapides de `TyType union:` (un type, deux dont never, deux égaux).
+- Tenue à jour : la base garde une copie de la table des méthodes de chaque classe (une compilation
+  écrit dans la table en place tant qu'il y a de la place : comparer l'identité de la table ne
+  suffit pas ; une table absente vaut un tableau vide, car un dictionnaire ne garde pas nil) ;
+  `isStale` les compare case à case (0,36 s sur tout le système), `refresh` ne relit que les
+  classes changées (et les classes nouvelles pour `TypeFacts system`), fait oublier à
+  l'environnement de la base ses implémentations et résultats gardés (une méthode retirée y restait
+  sinon) et vide les spécialisations gardées. `TypeEnvironment>>typeFacts` refait la base à la
+  lecture si elle est périmée (garde contre la réentrance : pendant le calcul, la base telle
+  qu'elle est). Tout le système : 2,6 à 5,4 s après une méthode ajoutée ou changée, 0,15 s sans
+  changement.
+- Pas fait, et pourquoi : la répartition dans des VM enfants (le point fixe est global : des bases
+  par paquet fusionnées ne donnent pas les faits d'un calcul complet, et le dernier passage sur tout
+  le système coûte autant qu'un calcul) ; la mise à jour en tâche de fond à chaque compilation (la
+  lecture paresseuse suffit, et un processus de plus rendrait les tests moins déterministes) ; le
+  critère « 3 min à froid » n'est pas atteint : il demande de réduire le nombre d'analyses ou le
+  coût d'une analyse (des millions d'instructions), un autre chantier. L'image sauvée garde la base
+  de l'environnement : le calcul à froid se fait une fois.
+- Tests : `tests/stl/94-typesfacts.st` (base pas périmée sans changement ; méthode changée, ajoutée,
+  retirée : périmée ; refaite à la lecture par l'environnement ; mêmes faits qu'un calcul complet).

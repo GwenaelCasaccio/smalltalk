@@ -68,6 +68,15 @@ Object subclass: TyType [
    un seul membre = lui-même ; ordre : écriture canonique, nil à la fin"
   TyType class >> union: types [
     | flat seen hasAny hasUnknown hasNil sorted |
+    "chemins rapides (les plus fréquents dans l'analyse de flot) : deux types dont un never, ou le
+     même deux fois ; un type est toujours normalisé (une union n'est construite qu'ici) : il se
+     rend tel quel"
+    types size = 1 ifTrue: [^types first].
+    types size = 2 ifTrue: [| a b |
+      a := types first. b := types last.
+      a isNever ifTrue: [^b].
+      b isNever ifTrue: [^a].
+      (a == b or: [a printString = b printString]) ifTrue: [^a]].
     flat := OrderedCollection new.
     seen := Set new.
     hasAny := false. hasUnknown := false. hasNil := false.

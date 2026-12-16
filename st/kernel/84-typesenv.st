@@ -84,7 +84,7 @@ Object subclass: TyContext [
 ]
 
 Object subclass: TypeEnvironment [
-  | classes protocols live assuming annotated annotationSigs inferred inferring inferOff implementors selectorIndex subclassIndex indexStamps indexGeneration subtreeSizes stats checks depFrames changeLog changeSerial loadingAnnotations cacheOff keyMemo declaredOnly typeFacts strictPackages undeclaredSig |
+  | classes protocols live assuming annotated annotationSigs inferred inferring inferOff implementors selectorIndex subclassIndex indexStamps indexGeneration subtreeSizes stats checks depFrames changeLog changeSerial loadingAnnotations cacheOff keyMemo declaredOnly typeFacts strictPackages undeclaredSig refreshingFacts |
   Standard := nil.
   TypeEnvironment class >> new [ ^super new init ]
   "environnement sur le système qui tourne (hiérarchie, messages compris) ; sans déclarations"

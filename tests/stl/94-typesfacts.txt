@@ -59,4 +59,10 @@ Symbol
 String
 0
 false
+true
+true
+false
+String
+true
+false
 nil

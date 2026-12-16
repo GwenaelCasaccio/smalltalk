@@ -217,7 +217,11 @@ f deadMethods. f possibleDnus. f possibleNils. f callersOf: (Account >> #deposit
 f verifyLive.                                "faits comparés aux objets vivants et aux profils du JIT"
 TypeEnvironment standard typeFacts: f.       "le vérificateur, le Browser, la complétion s'en servent"
 f refresh.                                   "après des changements : seulement ce qui en dépend"
+f isStale.                                   "une méthode compilée, ajoutée ou retirée depuis le calcul ?"
+f summary.                                   "faits en lignes triées, pour comparer deux calculs"
 ```
+
+La base donnée à l'environnement se tient à jour : à la lecture, s'il y a eu un changement (une copie de la table des méthodes de chaque classe, comparée case à case, le dit en quelques millisecondes), elle refait les faits des méthodes changées et de ce qui en dépend avant de répondre (quelques secondes pour une méthode sur tout le système) ; une base de tout le système (`TypeFacts system`) prend aussi les classes nouvelles. Le calcul à froid reste long (plus de vingt minutes sur tout le système) : on le fait une fois, et l'image sauvée garde la base.
 
 Au shell : `typecheck facts` (tout le système), `typecheck factsOf: 'Agenda'`, `typecheck suggest: Account`, `typecheck noFacts` ; à la ligne de commande : `st typecheck --all --facts`. Avec la base, le vérificateur ne prend pas le nil initial des variables d'instance ni celui des arguments (`possibleNils` les donne à part). Une classe abstraite (une de ses méthodes envoie `subclassResponsibility`) comprend un message que toutes ses sous-classes comprennent.
 

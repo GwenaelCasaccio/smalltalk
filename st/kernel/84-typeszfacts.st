@@ -20,7 +20,7 @@
 
 "fait d'une méthode ou d'un bloc (home : la méthode qui le contient, analysée avec lui)"
 Object subclass: TyMethodFact [
-  | method methodClass home argsBy open result resultReaders sites callees visits frozen tracked touched ivarSites |
+  | method methodClass home argsBy open result resultReaders sites callees visits frozen tracked touched ivarSites changedAt |
   TyMethodFact class >> method: m class: k [ ^self new setMethod: m class: k ]
   setMethod: m class: k [
     method := m. methodClass := k.
@@ -48,6 +48,8 @@ Object subclass: TyMethodFact [
   touched: aCollection [ touched := aCollection ]
   result [ ^result ]
   result: aType [ result := aType ]
+  changedAt [ ^changedAt ifNil: [0] ]
+  changedAt: n [ changedAt := n ]
   resultReaders [ ^resultReaders ]
   sites [ ^sites ]
   sites: aDictionary [ sites := aDictionary. ivarSites := Set new ]
@@ -64,7 +66,9 @@ Object subclass: TyMethodFact [
  méthode qui l'écrit (type, classe de collection neuve ou nil, blocs ou nil), ajouts (types des
  clés et des éléments), méthodes qui la laissent s'échapper, lecteurs"
 Object subclass: TyIvarFact [
-  | definer index name writesBy addsBy escapedBy readers stored |
+  | definer index name writesBy addsBy escapedBy readers stored changedAt |
+  changedAt [ ^changedAt ifNil: [0] ]
+  changedAt: n [ changedAt := n ]
   TyIvarFact class >> definer: aClass index: i [ ^self new setDefiner: aClass index: i ]
   setDefiner: aClass index: i [
     definer := aClass. index := i.
@@ -120,7 +124,7 @@ Object subclass: TyIvarFact [
  suivre une variable d'instance (échappée ou non, ajouts), une collection neuve, un bloc."
 TyBytecodeInferrer subclass: TyFlowInferrer [
   | facts fact unit topMode tags tagStates assigned assignedStates outerStored calls writes adds escapes resultReads
-    blockFacts storedBlocks escapedBlocks curPc numArgs changedTemps isChild specArgs specializing specMemo readTemps |
+    blockFacts storedBlocks escapedBlocks curPc numArgs changedTemps isChild specArgs specializing readTemps ivarReads |
   TyFlowInferrer class >> facts: aFacts unit: aFact top: aBoolean [ ^self new setFacts: aFacts unit: aFact top: aBoolean ]
   setFacts: aFacts unit: aFact top: aBoolean [
     facts := aFacts. unit := aFact. topMode := aBoolean.
@@ -134,6 +138,7 @@ TyBytecodeInferrer subclass: TyFlowInferrer [
   adds [ ^adds ]
   escapes [ ^escapes ]
   resultReads [ ^resultReads ]
+  ivarReads [ ^ivarReads ]
   blockFacts [ ^blockFacts ]
   storedBlocks [ ^storedBlocks ]
   escapedBlocks [ ^escapedBlocks ]
@@ -149,6 +154,7 @@ TyBytecodeInferrer subclass: TyFlowInferrer [
     calls := parent calls. writes := parent writes. adds := parent adds. escapes := parent escapes.
     resultReads := parent resultReads. blockFacts := parent blockFacts. storedBlocks := parent storedBlocks.
     escapedBlocks := parent escapedBlocks. isChild := true. specializing := parent specializing.
+    ivarReads := parent ivarReads.
     env := parent env. ctx := parent ctx. selfType := parent selfTypeRef. ivarClass := parent ivarClass
   ]
   facts [ ^facts ]
@@ -209,6 +215,7 @@ TyBytecodeInferrer subclass: TyFlowInferrer [
     f := self ivarFact: x.
     f isNil ifTrue: [^self push: TyType any].
     f readers add: unit.
+    ivarReads isNil ifFalse: [ivarReads add: f].
     "type écrit (classTypes) : il vaut, quoi qu'on y écrive"
     (self declaredIvar: x) ifNotNil: [:t | ^self push: t tag: {#ivar. f}].
     self push: (topMode ifTrue: [TyType any] ifFalse: [facts typeOfIvar: f]) tag: {#ivar. f}
@@ -374,22 +381,28 @@ TyBytecodeInferrer subclass: TyFlowInferrer [
    plus 4 implémentations atteintes, au plus 200 octets de bytecodes chacune ; ses lectures comptent pour l'appelant ; nil
    sinon (résultat de la base)"
   specializedResultOf: f args: args [
-    | key r inf |
+    | key r inf cargs |
     (specializing == true or: [topMode or: [f frozen or: [args isEmpty]]]) ifTrue: [^nil].
     ((f method instVarAt: 5) size > 200 or: [f method primitive > 0]) ifTrue: [^nil].
     (args allSatisfy: [:a | a isAny]) ifTrue: [^nil].
     ((1 to: args size) allSatisfy: [:i | (args at: i) printString = (facts argType: i of: f) printString]) ifTrue: [^nil].
-    key := (args collect: [:a | a printString]) inject: f method printString into: [:acc :x | acc , ' ' , x].
-    specMemo isNil ifTrue: [specMemo := Dictionary new].
-    ^specMemo at: key ifAbsentPut: [
-      inf := TyFlowInferrer new setSpecializingFor: self args: (args collect: [:a | self concrete: a]).
-      r := inf inferFact: f.
-      facts widen: (r isSelfType ifTrue: [r] ifFalse: [r])]
+    cargs := args collect: [:a | self concrete: a].
+    key := cargs inject: '' into: [:acc :x | acc , ' ' , x printString].
+    "gardée par la base pour toutes les analyses tant que rien de ce qu'elle a lu n'a changé"
+    (facts specializationOf: f key: key) ifNotNil: [:e |
+      resultReads addAll: (e at: 2).
+      (e at: 3) do: [:v | v readers add: unit].
+      ^e at: 1].
+    inf := TyFlowInferrer new setSpecializingFor: self args: cargs.
+    r := facts widen: (inf inferFact: f).
+    resultReads addAll: inf resultReads.
+    facts specialization: f key: key result: r reads: inf resultReads asArray ivars: inf ivarReads asArray.
+    ^r
   ]
   setSpecializingFor: parent args: someArgs [
     facts := parent facts. unit := parent unit. topMode := false. specializing := true. specArgs := someArgs.
     calls := IdentityDictionary new. writes := IdentityDictionary new. adds := IdentityDictionary new.
-    escapes := IdentitySet new. resultReads := parent resultReads. blockFacts := IdentitySet new.
+    escapes := IdentitySet new. resultReads := IdentitySet new. ivarReads := IdentitySet new. blockFacts := IdentitySet new.
     storedBlocks := IdentityDictionary new. escapedBlocks := IdentitySet new.
     env := facts env
   ]
@@ -581,11 +594,12 @@ TypeEnvironment extend [
 "La base de faits"
 Object subclass: TypeFacts [
   | env classes methods ivars openSels work queued maxVisits maxMembers maxDepth maxTargets timeLimitMs
-    complete analyses elapsed openMs fields implMemo defMemo factMemo selfSigMemo sigMemo classMemo anySent progress knownMemo valueSels readSels aliasSels runtimeNames closedMemo argsOpen conformance |
+    complete analyses elapsed openMs fields implMemo defMemo factMemo selfSigMemo sigMemo classMemo anySent progress knownMemo valueSels readSels aliasSels runtimeNames closedMemo argsOpen conformance stamps wholeSystem specs |
   TypeFacts class >> on: aCollection [ ^self on: aCollection env: TypeEnvironment standard ]
   TypeFacts class >> on: aCollection env: anEnv [ ^self new setEnv: anEnv classes: aCollection ]
   "tout le système"
-  TypeFacts class >> system [ ^self on: TypeStats allClasses ]
+  TypeFacts class >> system [ ^(self on: TypeStats allClasses) setWholeSystem ]
+  setWholeSystem [ wholeSystem := true ]
   "classes d'une catégorie (paquet P : P et P-…)"
   TypeFacts class >> package: aString [ ^self on: (TypecheckCommand classesOfPackage: aString) ]
   "sélecteurs envoyés par le runtime (st/*.lisp) ou par ses primitives"
@@ -622,7 +636,50 @@ Object subclass: TypeFacts [
       f := TyMethodFact method: m class: k.
       methods at: m put: f.
       self addBlocksOf: m home: f]].
+    self takeStamps.
     self computeOpen
+  ]
+  "--- tenue à jour (épique #258, étape 3). Une copie de la table des méthodes de chaque classe
+   (sélecteurs et méthodes compilées) prise au dernier calcul dit, par une comparaison d'identité
+   case à case, si la classe a changé (une compilation écrit dans la table tant qu'il y a de la
+   place) ; refresh ne relit que celles-là (et, pour tout le système, les classes nouvelles)"
+  takeStamps [
+    stamps := IdentityDictionary new.
+    classes do: [:k | self stamp: k]
+  ]
+  stamp: k [ stamps at: k put: ((k instVarAt: 2) ifNil: [#()] ifNotNil: [:t | t copy]) ]
+  isUnchanged: k [
+    | old cur |
+    old := stamps at: k ifAbsent: [^false].
+    cur := (k instVarAt: 2) ifNil: [#()].
+    old size = cur size ifFalse: [^false].
+    1 to: old size do: [:i | (old at: i) == (cur at: i) ifFalse: [^false]].
+    ^true
+  ]
+  changedClasses [
+    | r |
+    r := OrderedCollection new.
+    classes do: [:k | (self isUnchanged: k) ifFalse: [r add: k]].
+    ^r
+  ]
+  newClasses [
+    | r |
+    wholeSystem == true ifFalse: [^#()].
+    r := OrderedCollection new.
+    TypeStats allClasses do: [:c | (classes includes: c instanceClass) ifFalse: [r add: c instanceClass; add: c instanceClass class]].
+    ^r
+  ]
+  isStale [ ^self changedClasses notEmpty or: [self newClasses notEmpty] ]
+  "faits lisibles, une ligne par méthode (arguments, résultat) et par variable d'instance, triées :
+   pour comparer deux calculs"
+  summary [
+    | lines sorted |
+    lines := OrderedCollection new.
+    self methodFacts do: [:f |
+      lines add: f methodClass name , '>>' , f selector , ' ' , (((1 to: f method numArgs) collect: [:i | self argType: i of: f]) inject: '' into: [:a :t | a , t printString , ' ']) , '-> ' , f result printString].
+    self ivarFacts do: [:v | lines add: v definer name , '.' , v name , ' : ' , (self typeOfIvar: v) printString].
+    sorted := (lines asArray sort; yourself).
+    ^sorted inject: '' into: [:a :l | a , l , (String with: Character lf)]
   ]
   addBlocksOf: m home: f [
     m literals do: [:b | (b class == CompiledMethod) ifTrue: [| bf |
@@ -730,9 +787,9 @@ Object subclass: TypeFacts [
   isOpen: aSymbol [ ^openSels includes: aSymbol ]
   "longueur d'un bytecode (comme TyBytecodeInferrer>>lengthOf:)"
   TypeFacts class >> lengthOf: op [
-    (op <= 3 or: [op = 13 or: [op = 14 or: [(op between: 17 and: 19) or: [(op between: 24 and: 25) or: [op = 27]]]]]) ifTrue: [^1].
-    (op = 8 or: [op = 12 or: [op = 15 or: [op = 16 or: [(op between: 20 and: 22) or: [op >= 26]]]]]) ifTrue: [^3].
-    ^2
+    "table littérale (un accès au lieu d'une suite de comparaisons) ; au-delà : 3 octets"
+    op < 36 ifTrue: [^#(1 1 1 1 2 2 2 2 3 2 2 2 3 1 1 3 3 1 1 1 3 3 3 2 1 1 3 1 3 3 3 3 3 3 3 3) at: op + 1].
+    ^3
   ]
 
   "--- types"
@@ -880,9 +937,26 @@ Object subclass: TypeFacts [
   setResult: r of: f [
     r printString = f result printString ifTrue: [^self].
     f result: r.
+    f changedAt: analyses.
     f resultReaders do: [:u | self enqueue: u]
   ]
   sitesReset: f [ f sites: Dictionary new ]
+  "--- spécialisations gardées d'une analyse à l'autre (épique #258, étape 3) : méthode -> clé (types
+   des arguments) -> {résultat. faits de méthodes lus. variables d'instance lues. date} ; bonne tant
+   qu'aucun fait lu n'a changé depuis (date en analyses ; un changement pendant l'analyse qui l'a
+   faite la rend caduque)"
+  specializationOf: f key: key [
+    | e |
+    specs isNil ifTrue: [^nil].
+    e := (specs at: f ifAbsent: [^nil]) at: key ifAbsent: [^nil].
+    ((e at: 2) anySatisfy: [:g | g changedAt >= (e at: 4)]) ifTrue: [^nil].
+    ((e at: 3) anySatisfy: [:v | v changedAt >= (e at: 4)]) ifTrue: [^nil].
+    ^e
+  ]
+  specialization: f key: key result: r reads: facts1 ivars: ivars1 [
+    specs isNil ifTrue: [specs := IdentityDictionary new].
+    (specs at: f ifAbsentPut: [Dictionary new]) at: key put: {r. facts1. ivars1. analyses}
+  ]
   noteSite: r at: pc in: f [
     | old |
     old := f sites at: pc ifAbsent: [nil].
@@ -898,24 +972,75 @@ Object subclass: TypeFacts [
   ]
   run [
     work := OrderedCollection new. queued := IdentitySet new.
-    (methods values select: [:f | f isBlock not]) do: [:f | self enqueue: f].
+    self bottomUpOrder do: [:f | self enqueue: f].
     self runWork
+  ]
+  "méthodes dans l'ordre où les appelées viennent avant leurs appelants (parcours en profondeur,
+   ordre de sortie, sur les appels vus dans le code : sélecteurs envoyés et leurs implémentations de
+   l'ensemble, au plus maxTargets) : une appelante est analysée quand les résultats de ses appelées
+   sont déjà là, ce qui évite de la refaire. L'ordre ne change que le nombre d'analyses."
+  bottomUpOrder [
+    | roots order seen |
+    roots := (methods values select: [:f | f isBlock not]) asArray.
+    roots sort: [:a :b | a methodClass name < b methodClass name or: [a methodClass name = b methodClass name and: [a selector <= b selector]]].
+    order := OrderedCollection new. seen := IdentitySet new.
+    roots do: [:r | (seen includes: r) ifFalse: [| stack |
+      seen add: r.
+      stack := OrderedCollection with: r -> (ReadStream on: (self staticCalleesOf: r) asArray).
+      [stack isEmpty] whileFalse: [| top |
+        top := stack last.
+        top value atEnd
+          ifTrue: [order add: top key. stack removeLast]
+          ifFalse: [| g |
+            g := top value next.
+            (seen includes: g) ifFalse: [seen add: g. stack addLast: g -> (ReadStream on: (self staticCalleesOf: g) asArray)]]]]].
+    ^order
+  ]
+  staticCalleesOf: f [
+    | r |
+    r := OrderedCollection new.
+    self sentSelectorsOf: f method into: (IdentitySet new) do: [:sel | | ks |
+      ks := self definersOf: sel.
+      ks size <= maxTargets ifTrue: [ks do: [:k | (self factOf: sel in: k) ifNotNil: [:g | g isBlock ifFalse: [r add: g]]]]].
+    ^r
+  ]
+  sentSelectorsOf: m into: seen do: aBlock [
+    | code n pc op lits |
+    lits := m literals. code := m instVarAt: 5. n := code size.
+    pc := 1.
+    [pc <= n] whileTrue: [
+      op := code at: pc.
+      pc < n ifTrue: [
+        ((op = 15 or: [op = 16 or: [op = 26 or: [op = 28]]]) and: [(seen includes: (lits at: (code at: pc + 1) + 1)) not]) ifTrue: [
+          seen add: (lits at: (code at: pc + 1) + 1). aBlock value: (lits at: (code at: pc + 1) + 1)].
+        op = 23 ifTrue: [| b | b := lits at: (code at: pc + 1) + 1.
+          (b class == CompiledMethod) ifTrue: [self sentSelectorsOf: b into: seen do: aBlock]]].
+      pc := pc + (self class lengthOf: op)]
   ]
   "--- incrémental : méthodes remplacées, ajoutées ou retirées depuis le calcul (classes de
    l'ensemble). Les faits d'une méthode qui n'est plus là sont retirés avec ses contributions ;
    les méthodes nouvelles sont lues (symboles, écritures) et analysées ; ceux qui lisaient les faits
    retirés ou changés sont refaits. Rend le nombre d'analyses faites."
   refresh [
-    | before gone fresh |
+    | before gone fresh changed added |
     before := analyses.
     work := OrderedCollection new. queued := IdentitySet new.
     gone := OrderedCollection new. fresh := OrderedCollection new.
+    changed := IdentitySet withAll: self changedClasses.
+    added := self newClasses.
+    added do: [:k | classes add: k. changed add: k].
+    changed isEmpty ifTrue: [^0].
+    "implémentations et résultats gardés par l'environnement : d'avant le changement"
+    env forgetDerived.
+    specs := nil.
     self methodFacts do: [:f | | m |
-      m := f methodClass compiledMethodAt: f selector ifAbsent: [nil].
-      m == f method ifFalse: [gone add: f]].
-    classes do: [:k | k selectors do: [:s | | m |
+      (changed includes: f methodClass) ifTrue: [
+        m := f methodClass compiledMethodAt: f selector ifAbsent: [nil].
+        m == f method ifFalse: [gone add: f]]].
+    changed do: [:k | k selectors do: [:s | | m |
       m := k compiledMethodAt: s.
       (methods includesKey: m) ifFalse: [fresh add: {k. m}]]].
+    changed do: [:k | self stamp: k].
     (gone isEmpty and: [fresh isEmpty]) ifTrue: [^0].
     "mémos de structure : refaits"
     implMemo := IdentityDictionary new. defMemo := IdentityDictionary new. factMemo := IdentityDictionary new.
@@ -1014,7 +1139,7 @@ Object subclass: TypeFacts [
       (inf escapes includes: v)
         ifTrue: [(v escapedBy includes: f) ifFalse: [v escapedBy add: f. touched add: v]]
         ifFalse: [(v escapedBy includes: f) ifTrue: [v escapedBy remove: f. touched add: v]]].
-    touched do: [:v | v readers do: [:u | self enqueue: u].
+    touched do: [:v | v changedAt: analyses. v readers do: [:u | self enqueue: u].
       "blocs gardés : suivis ou non"
       v writesBy do: [:w | (w at: 3) isNil ifFalse: [(w at: 3) do: [:b | | bf | bf := self blockFactOf: b. bf isNil ifFalse: [self enqueue: bf]]]]]
   ]
@@ -1277,7 +1402,7 @@ Object subclass: TypeFacts [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array BlockClosure CompiledMethod Delay Dictionary Error HeapWalkError HeapWalker
-  IdentityDictionary IdentitySet Object OrderedCollection Set Smalltalk String TyBytecodeInferrer TyContext
-  TyRef TySig TyType TypeConformance TypeEnvironment TypeParser TypeStats TypecheckCommand UndefinedObject
-  WriteStream"
+"requires: Array BlockClosure Character CompiledMethod Delay Dictionary Error HeapWalkError HeapWalker
+  IdentityDictionary IdentitySet Object OrderedCollection ReadStream Set Smalltalk String TyBytecodeInferrer
+  TyContext TyRef TySig TyType TypeConformance TypeEnvironment TypeParser TypeStats TypecheckCommand
+  UndefinedObject WriteStream"

@@ -164,9 +164,9 @@ Object subclass: TyBytecodeInferrer [
   ]
   "longueur d'un bytecode (opcode et opérandes : aucun, un octet, deux octets)"
   lengthOf: op [
-    (op <= 3 or: [op = 13 or: [op = 14 or: [(op between: 17 and: 19) or: [(op between: 24 and: 25) or: [op = 27]]]]]) ifTrue: [^1].
-    (op = 8 or: [op = 12 or: [op = 15 or: [op = 16 or: [(op between: 20 and: 22) or: [op >= 26]]]]]) ifTrue: [^3].
-    ^2
+    "table littérale (un accès au lieu d'une suite de comparaisons) ; au-delà : 3 octets"
+    op < 36 ifTrue: [^#(1 1 1 1 2 2 2 2 3 2 2 2 3 1 1 3 3 1 1 1 3 3 3 2 1 1 3 1 3 3 3 3 3 3 3 3) at: op + 1].
+    ^3
   ]
   infer: m [
     | pc op x y n live t home |
@@ -291,7 +291,17 @@ TypeEnvironment extend [
    oubliée avec les annotations (une méthode a changé)"
   "base de faits (84-typeszfacts.st) : arguments, variables d'instance et résultats inférés entre
    les méthodes ; nil : aucune (par défaut). Seulement une base complète."
-  typeFacts [ ^typeFacts ]
+  typeFacts [
+    "tenue à jour à la lecture (épique #258, étape 3) : une méthode compilée depuis le calcul fait
+     refaire ses faits et ceux qui en dépendent (TypeFacts>>refresh) ; pendant ce calcul, la base
+     telle qu'elle est"
+    (typeFacts isNil or: [refreshingFacts == true]) ifTrue: [^typeFacts].
+    typeFacts isStale ifTrue: [| n |
+      refreshingFacts := true.
+      n := [typeFacts refresh] ensure: [refreshingFacts := false].
+      n > 0 ifTrue: [inferred := nil. self noteChange: #all]].
+    ^typeFacts
+  ]
   typeFacts: aTypeFacts [
     typeFacts := (aTypeFacts notNil and: [aTypeFacts isComplete]) ifTrue: [aTypeFacts] ifFalse: [nil].
     self noteChange: #all
@@ -332,6 +342,8 @@ TypeEnvironment extend [
           impls isEmpty ifTrue: [nil] ifFalse: [impls asArray]]]
   ]
   implementors [ ^implementors ifNil: [implementors := Dictionary new] ]
+  "le code a changé : implémentations et résultats gardés oubliés (index relu)"
+  forgetDerived [ self syncIndex. implementors := nil. inferred := nil ]
   "classes (et métaclasses) qui comprennent tous les sélecteurs sels ; nil si trop (plus de 64 :
    le receveur reste inconnu) ; gardé"
   classesUnderstandingAll: sels [
@@ -509,7 +521,7 @@ TypeEnvironment extend [
             ifTrue: [stats time: #inference during: [[TyBytecodeInferrer resultOf: m in: k env: self] ensure: [self inferring removeLast]]]
             ifFalse: [[TyBytecodeInferrer resultOf: m in: k env: self] ensure: [self inferring removeLast]]]].
     r := rec at: 1.
-    typeFacts isNil ifFalse: [r := self factResultOf: m base: r].
+    self typeFacts isNil ifFalse: [r := self factResultOf: m base: r].
     e := {m. r. (rec at: 2) asArray}.
     (self inferred at: k ifAbsentPut: [IdentityDictionary new]) at: sel put: e.
     self noteInferred: e.
@@ -521,7 +533,7 @@ TypeEnvironment extend [
    possibleNils) ; any ou rien : celui de l'inférence par méthode"
   factResultOf: m base: r [
     | t |
-    t := typeFacts resultOf: m.
+    t := self typeFacts resultOf: m.
     (t isNil or: [t isAny or: [t isNever or: [t isSelfType]]]) ifTrue: [^r].
     t := t withoutNil.
     t isNever ifTrue: [^r].
@@ -530,7 +542,7 @@ TypeEnvironment extend [
   "type inféré d'un argument (i) d'une méthode vérifiée, sans nil ; nil sans base ou s'il n'y en a pas"
   factArgType: i selector: sel class: c [
     | m t |
-    typeFacts isNil ifTrue: [^nil].
+    self typeFacts isNil ifTrue: [^nil].
     m := c compiledMethodAt: sel ifAbsent: [nil].
     m isNil ifTrue: [^nil].
     t := (typeFacts argTypesOf: m) ifNil: [^nil] ifNotNil: [:a | a at: i ifAbsent: [^nil]].
@@ -541,7 +553,7 @@ TypeEnvironment extend [
   "type inféré d'une variable d'instance (nom) de la classe c, sans nil"
   factIvarType: aString class: c [
     | t |
-    typeFacts isNil ifTrue: [^nil].
+    self typeFacts isNil ifTrue: [^nil].
     t := typeFacts ivarTypeNamed: aString in: c.
     t isNil ifTrue: [^nil].
     t := t withoutNil.
