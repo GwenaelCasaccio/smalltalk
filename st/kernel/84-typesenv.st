@@ -205,6 +205,7 @@ Object subclass: TypeEnvironment [
   subst: t with: bindings selfType: selfType [
     t isSelfType ifTrue: [^selfType ifNil: [t]].
     t isInstanceType ifTrue: [^selfType isNil ifTrue: [t] ifFalse: [selfType isMeta ifTrue: [selfType instanceType] ifFalse: [selfType]]].
+    t isTuple ifTrue: [^TyTuple elements: (t elements collect: [:e | self subst: e with: bindings selfType: selfType])].
     t isRef ifTrue: [
       (t args isEmpty and: [bindings includesKey: t name]) ifTrue: [^bindings at: t name].
       ^TyRef name: t name args: (t args collect: [:a | self subst: a with: bindings selfType: selfType])].
@@ -235,12 +236,14 @@ Object subclass: TypeEnvironment [
       bindings at: f name put: (TyType union: {bindings at: f name ifAbsent: [TyType never]. a}).
       ^self].
     f isUnion ifTrue: [
-      ps := f members select: [:m | m isRef and: [m args isEmpty and: [names includes: m name]]].
+      ps := f members select: [:m | (self isParam: m in: names) or: [m isMeta and: [self isParam: m instanceType in: names]]].
       ps size = 1 ifTrue: [| others rest |
         others := f members reject: [:m | m == ps first].
         rest := a members reject: [:m | others anySatisfy: [:o | self isAssignable: m to: o]].
         rest isEmpty ifFalse: [self infer: (TyType union: rest) against: ps first params: names into: bindings]].
       ^self].
+    "E class (étape 5 de #214) : le paramètre pris de la classe passée (on: ZeroDivide do: [:e | …])"
+    (f isMeta and: [a isMeta]) ifTrue: [^self infer: a instanceType against: f instanceType params: names into: bindings].
     (f isBlockType and: [a isBlockType and: [f numArgs = a numArgs]]) ifTrue: [
       1 to: f numArgs do: [:i | self infer: (a args at: i) against: (f args at: i) params: names into: bindings].
       self infer: a result against: f result params: names into: bindings.
@@ -255,6 +258,7 @@ Object subclass: TypeEnvironment [
       (cur notNil and: [cur name = f name]) ifTrue: [
         1 to: (f args size min: cur args size) do: [:i | self infer: (cur args at: i) against: (f args at: i) params: names into: bindings]]]
   ]
+  isParam: t in: names [ ^t isRef and: [t args isEmpty and: [names includes: t name]] ]
   "signature d'une méthode générique pour ces liaisons (paramètres non liés : any)"
   instantiate: aSig with: bindings [
     | b |
@@ -439,7 +443,9 @@ Object subclass: TypeEnvironment [
     b isProtocol ifTrue: [^self provides: a protocol: b in: ctx].
     (a isRef and: [self isProtocolName: a name]) ifTrue: [^self assign: (self expandProtocol: a) to: b in: ctx].
     a isMeta ifTrue: [
-      b isMeta ifTrue: [^self isSubclass: a instanceType of: b instanceType in: ctx].
+      b isMeta ifTrue: [
+        (a instanceType isRef and: [b instanceType isRef]) ifFalse: [^self isAssignable: a instanceType to: b instanceType in: ctx].
+        ^self isSubclass: a instanceType of: b instanceType in: ctx].
       (#('Object' 'Behavior' 'ClassDescription' 'Class') includes: b name) ifTrue: [^true].
       ^self structural: a to: b in: ctx].
     b isMeta ifTrue: [^false].
@@ -514,4 +520,4 @@ Object subclass: TypeEnvironment [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Behavior Dictionary Object OrderedCollection Set Smalltalk TyBlock TyMeta TyParam TyProtocol
-  TyRef TySig TyType TypeParser TypeSyntaxError"
+  TyRef TySig TyTuple TyType TypeParser TypeSyntaxError"

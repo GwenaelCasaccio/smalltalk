@@ -197,7 +197,7 @@ TypeDeclarations subclass: KernelTypes [
     env class: 'BlockClosure' sigs: #('numArgs -> Integer' 'value -> any' 'value: any -> any' 'value: any value: any -> any'
       'value: any value: any value: any -> any' 'valueWithArguments: Array<any> -> any' 'whileTrue: [any] -> nil'
       'whileFalse: [any] -> nil' 'whileTrue -> nil' 'whileFalse -> nil' 'repeat -> any' 'ensure: [any] -> any'
-      'ifCurtailed: [any] -> any' 'on: any do: [:Exception | any] -> any' 'fork -> any' 'newProcess -> any')
+      'ifCurtailed: [any] -> any' '<E: Exception> on: E class | ExceptionSet do: [:E | any] -> any' 'fork -> any' 'newProcess -> any')
   ]
   streams: env [
     env class: 'Stream' sigs: #('nextPut: any -> any' 'nextPutAll: any -> any' 'print: any -> self' 'display: any -> self'

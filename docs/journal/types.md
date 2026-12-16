@@ -367,3 +367,24 @@ Avant d'ajouter de l'analyse, savoir où le typage est aveugle, ce qu'il coûte 
 - Tests : `tests/stl/94-typescontracts.st` (arguments, retours dans un bloc et en fin de méthode,
   self, primitive laissée, responsables, mode #log, remise, méthode recompilée entre-temps,
   forClasses:during:), `94-typescontractskernel.st` (paquets de base, aucune violation, 15 s).
+
+### Épique #214, étape 5 : langage des types (#220)
+Ajouts choisis d'après la ligne de base (216 problèmes après l'étape 4, tous des faux positifs
+sauf ceux corrigés) ; les autres candidats ne retiraient rien de mesuré :
+- **Paramètre de type tiré d'une classe passée en argument** : `E class` dans une signature
+  générique lie `E` à la classe passée (`infer:against:` sur les métatypes, et dans une union).
+  `on:do:` déclarée `<E: Exception> on: E class | ExceptionSet do: [:E | any] -> any` : dans
+  `[…] on: StParseError do: [:e | e line]`, `e` est un `StParseError` ; un `ExceptionSet` ou une
+  classe inconnue laissent `any`. **23 faux positifs retirés** (« Exception ne comprend pas #line »,
+  `#position`, `#code`…), aucun nouveau ; `on: Error do: [:e | e line]` reste signalé (vrai).
+- **Tuples** : un tableau littéral aux éléments de types différents est un tuple,
+  `#('Left' -1 0)` : `(String, Integer, Integer)` (syntaxe nouvelle, relue à l'identique :
+  `(A, B)` ; `(A)` reste un groupement) ; pour tout le reste un `Array` de l'union ; `at:` d'un
+  indice littéral, `first`, `last` rendent le type de l'élément ; une variable qui le reçoit garde
+  l'`Array` (`widen:` : une autre affectation pourrait changer la taille, jamais de faux type).
+  **8 faux positifs retirés** (`Desktop class>>defaultActions`).
+- Ligne de base : 216 → 185 problèmes. Non retenus : types littéraux de symboles, alias,
+  intersections, surcharge, variance, utilisation avant affectation (aucun problème ni `any` de la
+  mesure ne s'en va ; la plus grosse part restante, `pegR` des grammaires générées, 60 lignes, vient
+  de la règle « type fixé par la première affectation », pas du langage).
+- Test : `tests/stl/38-typeslanguage.st`.

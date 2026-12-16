@@ -1,0 +1,14 @@
+TlE : 1 problème(s) de types
+  TlE>>d ligne 1 : Error ne comprend pas #line
+TlT : 1 problème(s) de types
+  TlT>>d ligne 1 : Integer ne comprend pas #,
+('(String, Integer)' '(String, Integer)' true )
+('Array<(String, Integer | nil)>' 'Array<(String, Integer | nil)>' true )
+('(String, (Integer, Symbol))' '(String, (Integer, Symbol))' true )
+('Array<String>' 'Array<String>' true )
+('(String)' 'String' true )
+('Exception class' 'Exception class' true )
+true
+true
+false
+true

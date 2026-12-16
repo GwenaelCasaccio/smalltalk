@@ -1038,6 +1038,7 @@ Object subclass: TypeChecker [
   assignable: a to: b [ ^env isAssignable: a to: b in: ctx ]
   "type d'une valeur rangée dans une variable sans type écrit"
   widen: t [
+    t isTuple ifTrue: [^t asArrayType].
     t isRef ifTrue: [
       t name = 'SmallInteger' ifTrue: [^TyType named: 'Integer'].
       (t name = 'True' or: [t name = 'False']) ifTrue: [^TyType named: 'Boolean']].
@@ -1110,10 +1111,15 @@ Object subclass: TypeChecker [
     ^TyType named: v class name asString
   ]
   typeOfLiteralArray: node [
+    | ts u |
     node isByteArray ifTrue: [^TyType named: 'ByteArray'].
     node contents isEmpty ifTrue: [^TyType named: 'Array' args: {TyType any}].
-    ^TyType named: 'Array' args: {self widen: (TyType union: (node contents collect: [:e |
-      e isLiteralArray ifTrue: [self typeOfLiteralArray: e] ifFalse: [self typeOfLiteral: e value]]))}
+    ts := node contents collect: [:e |
+      e isLiteralArray ifTrue: [self typeOfLiteralArray: e] ifFalse: [self typeOfLiteral: e value]].
+    u := TyType union: ts.
+    "éléments de types différents (16 au plus) : un tuple"
+    (u isUnion and: [ts size <= 16]) ifTrue: [^TyTuple elements: (ts collect: [:t | t isTuple ifTrue: [t] ifFalse: [self widen: t]])].
+    ^TyType named: 'Array' args: {u isTuple ifTrue: [u] ifFalse: [self widen: u]}
   ]
   typeOfVariable: node [
     | n b g |
@@ -1349,12 +1355,23 @@ Object subclass: TypeChecker [
     node isSuperSend ifTrue: [^self typeOfSuperSend: node].
     r := self typeOf: node receiver.
     t := self typeOfSend: sel receiverType: r args: node arguments at: node.
+    r isTuple ifTrue: [t := self tupleElementOf: r send: sel args: node arguments ifNone: [t]].
     "receveur any : borné par les messages qu'il reçoit dans la méthode"
     (r isAny and: [t isAny and: [node receiver isVariable]]) ifTrue: [
       b := self receivedResultOf: sel for: node receiver name.
       b isNil ifFalse: [t := b]].
     env stats isNil ifFalse: [env stats note: #receiver type: r. env stats note: #send type: t].
     ^t
+  ]
+  "élément d'un tuple : at: d'un indice littéral, first, last"
+  tupleElementOf: r send: sel args: args ifNone: aBlock [
+    | i |
+    sel == #first ifTrue: [^r elements first].
+    sel == #last ifTrue: [^r elements last].
+    (sel == #at: and: [args first isLiteral and: [args first isLiteralArray not]]) ifTrue: [
+      i := args first value.
+      (i isInteger and: [i between: 1 and: r elements size]) ifTrue: [^r elements at: i]].
+    ^aBlock value
   ]
   "sélecteurs envoyés à chaque variable de la méthode (cascades comprises)"
   noteReceived: m [
@@ -1854,5 +1871,5 @@ SequenceableCollection extend [
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Behavior BlockClosure Character CompiledMethod Dictionary Error IdentityDictionary
   IdentitySet Object OrderedCollection SequenceableCollection Set Smalltalk StClassNode StEvalNode
-  StParseError StParser TyBlock TyClassInfo TyContext TyMeta TyNil TyRef TySig TyType TypeDeclarations
+  StParseError StParser TyBlock TyClassInfo TyContext TyMeta TyNil TyRef TySig TyTuple TyType TypeDeclarations
   TypeEnvironment TypeParser TypeSyntaxError UndefinedObject"

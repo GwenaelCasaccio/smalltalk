@@ -232,6 +232,12 @@ La **couverture** est la part des méthodes dont la signature est déclarée (pr
 
 Pour annoter un paquet à partir de la base de faits : `typecheck declarationsOf: 'Noyau-Nombres'` écrit des déclarations à relire (`env class: 'Float' sigs: #('cos -> Float' …)`, `env class: 'Dictionary' ivars: #('keys' 'Array | nil' …)`). Seules les méthodes sans signature (en remontant) et sans primitive y sont ; le résultat vient d'une base où tous les arguments sont `any` (il vaut pour tout appelant), les arguments du monde clos (à relire) ; une méthode dont une redéfinition a un résultat qui ne s'y range pas est laissée (la signature cacherait la redéfinition) ; une variable d'instance n'a un type que si toute sa hiérarchie est dans le paquet. Les déclarations des paquets de base ainsi obtenues sont dans `st/kernel/84-typeskernelfacts.st`.
 
+## Tuples et classes en argument
+
+Un tableau littéral aux éléments de types différents est un tuple : `#('Left' -1 0)` a le type `(String, Integer, Integer)`, et `t at: 1` est une `String` (indice littéral ; aussi `first`, `last`). Pour le reste, c'est un `Array<String | Integer>` ; une variable qui reçoit un tuple est un `Array`.
+
+Une signature générique peut lier un paramètre à une classe passée en argument : `<E: Exception> on: E class | ExceptionSet do: [:E | any] -> any` donne au bloc de `on: ZeroDivide do: [:e | …]` un argument `ZeroDivide`.
+
 ## Types aux frontières
 
 Le typage n'est pas sûr : là où des valeurs arrivent d'ailleurs, on peut les comparer aux types déclarés (seulement aux signatures déclarées, jamais aux inférées). Coupé par défaut ; une violation est une `BoundaryTypeError` qui dit la frontière, le type attendu, la valeur reçue et le responsable (l'envoyeur pour un argument, le receveur pour un résultat).

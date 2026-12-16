@@ -10,14 +10,12 @@ BoxGlyphs class>>draw:on:width:height:ink:paper:	maybeNil	#size envoyé à une v
 Browser>>canRunTests	notUnderstood	Behavior ne comprend pas #isAbstract
 BrowserLocation class>>parse:in:	maybeNil	#asSymbol envoyé à une valeur peut-être nil (String | nil)
 CalendarEvent>>lastDayFrom:	notUnderstood	Duration ne comprend pas #date
-CalendarReader>>parse:	notUnderstood	Exception ne comprend pas #line
 ChatServer>>directsOf:	assignment	r := Array<any> : OrderedCollection attendu (type fixé par la première affectation, ligne 3)
 ClassCode class>>methodsOf:	assignment	pairs := Array<any> : OrderedCollection attendu (type fixé par la première affectation, ligne 3)
 ClassVersion>>changesToRestore	maybeNil	#classSide envoyé à une valeur peut-être nil (ModelClassMirror | nil)
 CommandWords>>r_quoted	assignment	pegR := Array<any> | CommandPart : OrderedCollection attendu (type fixé par la première affectation, ligne 4)
 CommandWords>>r_word	assignment	pegR := CommandWord : OrderedCollection attendu (type fixé par la première affectation, ligne 4)
 CommandWords>>r_words	assignment	pegR := Array<any> : OrderedCollection attendu (type fixé par la première affectation, ligne 4)
-Component class>>primCompile:	notUnderstood	Exception ne comprend pas #problems
 Composite class>>variantNamed:	notUnderstood	Behavior ne comprend pas #isComponentClass
 Composite class>>variantNamed:	notUnderstood	Behavior ne comprend pas #isComposite
 Composite class>>variantNamed:	notUnderstood	Behavior ne comprend pas #isVariant
@@ -25,15 +23,6 @@ Composite class>>variantNamed:	notUnderstood	Behavior ne comprend pas #layout
 CompositeLayout>>mount	notUnderstood	Behavior ne comprend pas #layout
 Constraint class>>split:among:gap:	assignment	frs := Array<any> : OrderedCollection<Integer> attendu (type fixé par la première affectation, ligne 12)
 DataColumn>>valueIn:at:	notUnderstood	SequenceableCollection ne comprend pas #at:ifAbsent:
-DeckReader>>parse:	notUnderstood	Exception ne comprend pas #line
-Desktop class>>defaultActions	argument	argument 1 de #, : Integer | String au lieu de String
-Desktop class>>defaultActions	argument	argument 1 de #, : Integer | String au lieu de String
-Desktop class>>defaultActions	argument	argument 1 de #, : Integer | String au lieu de String
-Desktop class>>defaultActions	argument	argument 1 de #, : Integer | String au lieu de String
-Desktop class>>defaultActions	argument	argument 1 de #, : Integer | String au lieu de String
-Desktop class>>defaultActions	argument	argument 1 de #, : Integer | String au lieu de String
-Desktop class>>defaultActions	notUnderstood	String ne comprend pas #*
-Desktop class>>defaultActions	notUnderstood	String ne comprend pas #*
 Desktop>>launch:	notUnderstood	Behavior ne comprend pas #launchIn:
 DesktopSteps>>press:	maybeNil	#chords envoyé à une valeur peut-être nil (KeySequence | nil)
 Duration class>>fromString:	assignment	n := Integer | nil : String attendu (type fixé par la première affectation, ligne 11)
@@ -52,7 +41,6 @@ GherkinGrammar>>r_docString	assignment	pegR := OrderedCollection : String attend
 GherkinGrammar>>r_document	assignment	pegR := GhDocument : OrderedCollection attendu (type fixé par la première affectation, ligne 4)
 GherkinGrammar>>r_document	assignment	pegR := GhDocument : OrderedCollection attendu (type fixé par la première affectation, ligne 4)
 GherkinGrammar>>r_items:with:with:	assignment	pegR := OrderedCollection : Array<any> attendu (type fixé par la première affectation, ligne 4)
-Grammar class>>parseGrammarText:	notUnderstood	Exception ne comprend pas #position
 Grammar>>r_foreign:with:	notUnderstood	Class ne comprend pas #ensureCompiled
 Grammar>>r_foreign:with:	notUnderstood	Class ne comprend pas #ruleSelector:
 Grammar>>signalFailure	assignment	exp := Array<any> : OrderedCollection attendu (type fixé par la première affectation, ligne 4)
@@ -62,12 +50,9 @@ ICalendar class>>timeFrom:params:	maybeNil	#<= envoyé à une valeur peut-être 
 ICalendar class>>timeFrom:params:	maybeNil	#min: envoyé à une valeur peut-être nil (Integer | nil)
 ICalendar class>>timeFrom:params:	maybeNil	#min: envoyé à une valeur peut-être nil (Integer | nil)
 ImageChangelog>>migrate:to:	notUnderstood	ImageRewriter ne comprend pas #schema
-ImageEditor>>crossCompile:in:	notUnderstood	Exception ne comprend pas #line
 ImageFile class>>digest:	argument	argument 1 de #value: : Integer | nil au lieu de Integer
 ImageMigrationChain>>migrate:to:	notUnderstood	ImageRewriter ne comprend pas #rehashCollections:
 ImageMigrationChain>>migrate:to:	notUnderstood	ImageRewriter ne comprend pas #translateCode
-ImageSimulator>>invoke:receiver:args:	notUnderstood	Exception ne comprend pas #home
-ImageSimulator>>invoke:receiver:args:	notUnderstood	Exception ne comprend pas #value
 ImageSnapshotStore>>bytesOfHex:	argument	argument 1 de #value: : Integer | nil au lieu de Integer
 ImageVerifier>>checkObjectAt:	assignment	x := Integer : LargePositiveInteger attendu (type fixé par la première affectation, ligne 22)
 Integer>>asFloat	maybeNil	#negated envoyé à une valeur peut-être nil (Float | nil)
@@ -168,19 +153,9 @@ SheetRange>>to:	notUnderstood	SequenceableCollection ne comprend pas #to:
 SheetTool>>updateStatus	assignment	sum := Number : Integer attendu (type fixé par la première affectation, ligne 14)
 ShellLineGrammar>>r_command	assignment	pegR := OrderedCollection : String attendu (type fixé par la première affectation, ligne 4)
 ShellLineGrammar>>r_cpart_ShellLineGrammar_1	assignment	pegR := Array : String attendu (type fixé par la première affectation, ligne 4)
-StCompiler class>>compile:in:install:view:symbols:	notUnderstood	Exception ne comprend pas #line
-StCompiler class>>compile:in:scope:	notUnderstood	Exception ne comprend pas #line
-StCompiler class>>compileDoIt:in:view:symbols:	notUnderstood	Exception ne comprend pas #line
-StLoader>>load:interactive:	notUnderstood	Exception ne comprend pas #line
-StLoader>>load:interactive:	notUnderstood	Exception ne comprend pas #line
-StParser class>>dump:kind:flags:	notUnderstood	Exception ne comprend pas #line
 StScanner class>>buildTables	notUnderstood	Symbol ne comprend pas #+
 StScanner class>>buildTables	notUnderstood	Symbol ne comprend pas #+
 StScanner class>>buildTables	notUnderstood	Symbol ne comprend pas #+
-StSourceItems class>>check:ivars:classVars:globals:	notUnderstood	Exception ne comprend pas #line
-StSourceItems class>>commandsOf:	notUnderstood	Exception ne comprend pas #line
-StSourceItems class>>methodOf:	notUnderstood	Exception ne comprend pas #line
-StSourceItems class>>modelItemsOf:	notUnderstood	Exception ne comprend pas #line
 TagExpressionGrammar>>r_and	assignment	pegR := Array<any> : OrderedCollection attendu (type fixé par la première affectation, ligne 4)
 TagExpressionGrammar>>r_or	assignment	pegR := Array<any> : OrderedCollection attendu (type fixé par la première affectation, ligne 4)
 TagExpressionGrammar>>r_sp	assignment	pegR := OrderedCollection : String attendu (type fixé par la première affectation, ligne 4)
@@ -190,15 +165,9 @@ TextUndoBatch class>>parts:before:after:versions:and:	notUnderstood	TextUndo ne 
 Time class>>fromString:	maybeNil	#<= envoyé à une valeur peut-être nil (Integer | nil)
 Time class>>fromString:	maybeNil	#<= envoyé à une valeur peut-être nil (Integer | nil)
 Time class>>fromString:	maybeNil	#<= envoyé à une valeur peut-être nil (Integer | nil)
-Trash class>>move:to:	notUnderstood	Exception ne comprend pas #code
-TypeChecker class>>checkMethod:in:env:	notUnderstood	Exception ne comprend pas #line
-TypeChecker class>>checkSource:env:	notUnderstood	Exception ne comprend pas #line
-TypeChecker class>>typeMapOf:in:env:	notUnderstood	Exception ne comprend pas #line
-TypeChecker class>>typeMapOfDoIt:receiver:values:	notUnderstood	Exception ne comprend pas #line
 TypeChecker>>componentRefType:	notUnderstood	Behavior ne comprend pas #isComponentClass
 TypeChecker>>componentRefType:	notUnderstood	Behavior ne comprend pas #isComposite
 TypeChecker>>componentRefType:	notUnderstood	Behavior ne comprend pas #layout
-TypeGrammar class>>read:rule:	notUnderstood	Exception ne comprend pas #position
 TypeGrammar>>r_block	assignment	pegR := TyBlock : OrderedCollection attendu (type fixé par la première affectation, ligne 4)
 TypeGrammar>>r_head	assignment	pegR := Array : String attendu (type fixé par la première affectation, ligne 4)
 TypeGrammar>>r_head	assignment	pegR := Array<OrderedCollection | String> : String attendu (type fixé par la première affectation, ligne 4)
