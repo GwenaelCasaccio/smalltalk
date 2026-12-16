@@ -18,6 +18,39 @@ CompileError subclass: UndeclaredNameError [ description [ ^'undeclared variable
 
 "Une classe : [super][méthodes][format][champs fixes][nom][classe désignée][ivars][cvars][nb méthodes] ;
  la table des méthodes est un Array de paires (sélecteur méthode), nil = case libre."
+"index des sous-classes directes (superclasse -> sous-classes) des classes du système vu par le
+ domaine (Smalltalk primAllClasses) ; refait quand la structure des classes a changé (Smalltalk
+ classGeneration : classe créée, retirée, superclasse changée, globale de classe posée), une case
+ par domaine (un vat léger ne voit que ses classes). Avant, chaque Behavior>>subclasses balayait
+ toutes les classes (≈ 3,3 millions d'instructions, dont la primitive) : l'optimiseur le payait à
+ chaque version (OptProof : self d'une classe sans sous-classe)."
+Object subclass: SubclassIndex [
+  Cache := DomainLocal new.
+  "{génération. classes. superclasses} du domaine (deux tableaux parallèles : un dictionnaire coûtait
+   plus cher à remplir que les balayages qu'il évitait)"
+  SubclassIndex class >> current [
+    | g e cs ss |
+    g := Smalltalk classGeneration.
+    e := Cache value.
+    (g notNil and: [e notNil and: [(e at: 1) = g]]) ifTrue: [^e].
+    cs := Smalltalk primAllClasses.
+    ss := Array new: cs size.
+    1 to: cs size do: [:i | ss at: i put: (cs at: i) superclass].
+    e := {g. cs. ss}.
+    g isNil ifFalse: [Cache value: e].
+    ^e
+  ]
+  "sous-classes directes de aClass (tableau neuf, non trié)"
+  SubclassIndex class >> subclassesOf: aClass [
+    | e cs ss r |
+    e := self current.
+    cs := e at: 2. ss := e at: 3.
+    r := OrderedCollection new.
+    1 to: ss size do: [:i | (ss at: i) == aClass ifTrue: [r add: (cs at: i)]].
+    ^r asArray
+  ]
+]
+
 Behavior extend [
   methodTable [ ^self instVarAt: 2 ]
   selectorsAndMethodsDo: aBlock [
@@ -144,7 +177,7 @@ Behavior extend [
    classes à chaque appel coûtait ≈ 450 log 450 comparaisons de noms)"
   subclasses [
     | r |
-    r := (Smalltalk primAllClasses select: [:c | c superclass == self]) asArray.
+    r := SubclassIndex subclassesOf: self.
     ^r sort: [:a :b | a name <= b name]; yourself
   ]
   allSubclasses [
@@ -385,6 +418,6 @@ Object subclass: TranscriptCapture [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association Behavior CompiledMethod Error InvalidMethod Metaclass Object OrderedCollection
-  Processor Smalltalk StCompiler String StructureMirror Symbol SystemDictionary TextCollector Transcript
-  VatSymbols WriteStream"
+"requires: Array Association Behavior CompiledMethod DomainLocal Error InvalidMethod Metaclass Object
+  OrderedCollection Processor Smalltalk StCompiler String StructureMirror Symbol SystemDictionary
+  TextCollector Transcript VatSymbols WriteStream"

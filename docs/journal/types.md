@@ -645,3 +645,18 @@ sauf ceux corrigés) ; les autres candidats ne retiraient rien de mesuré :
 - Test : `tests/stl/38-typestools.st` (déclarations écrites et relues, rien de plus au second
   passage, vérification sans problème, couverture après déclaration, paquets des tests, cible des
   contrats, initiales, bureau : Browser méthode puis classe, Recette).
+
+### Étape 5, suite : coût de la preuve (CI de la PR #271)
+
+- La variante « marquage incrémental à petits pas » dépassait le cliquet de coût de l'optimiseur
+  (`testOptimizationCostRatchet` : 15,9 millions d'instructions pour 15 au plus ; 14,1 en normal,
+  8,0 sans `OptProof`). La preuve coûtait 6 millions, dont 3,3 pour `Behavior>>subclasses` (la classe
+  de self est-elle une feuille ?), qui balayait toutes les classes par `Smalltalk primAllClasses` à
+  chaque appel.
+- `SubclassIndex` (`82-reflect.st`) : classes et superclasses en deux tableaux parallèles, refaits
+  quand `Smalltalk classGeneration` change, une case par domaine (`DomainLocal` : un vat ne voit que
+  ses classes). Construction 2,3 millions une fois par génération ; une requête 0,4 à 1 million
+  (avant : 3,2). Un dictionnaire coûtait plus cher à remplir (12,7 millions) que les balayages qu'il
+  évitait. Tous les appelants de `subclasses` et `allSubclasses` en profitent.
+- Cliquet : 11,0 millions en normal, 12,8 dans la variante. Plafond `#stateClassVariables` 22 → 23
+  (le cache), justifié dans `tests/sunit/inventory.st`.
