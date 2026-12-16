@@ -121,3 +121,54 @@ Avant d'ajouter de l'analyse, savoir où le typage est aveugle, ce qu'il coûte 
   déclaré par l'agenda). C'est la ligne de base gardée.
 - Commande reproductible : `./bench/types.sh` (≈ 6 min). Classement à la main refait par un script
   de règles (une règle par cause, appliquée à la ligne de base), relu ligne à ligne.
+
+### Épique #214, étape 1 : vérification incrémentale et répartie (#216)
+- **Cache des vérifications** (`84-typesverify.st`, `TypeEnvironment`) : `TypeChecker
+  checkCompiled:selector:in:env:` (utilisé par `checkClass:`) garde les problèmes de chaque méthode
+  compilée (classe → sélecteur → `{problèmes. dépendances. numéro. méthode}`). Une entrée vaut tant
+  que sa méthode est la même, que chaque **dépendance** est toujours en place (méthodes dont un
+  résultat inféré a servi, transitives : chaque résultat inféré garde les siennes, relevées par
+  `recordDuring:` ; une dépendance remplacée oublie aussi les résultats inférés) et qu'aucun
+  **changement noté** depuis son numéro ne touche ses **clés** ou celles de ses dépendances
+  (sélecteurs et symboles des littéraux, blocs compris ; noms de la classe et des superclasses ;
+  calculées à la demande et gardées par méthode, seulement quand il y a eu un changement). Changements
+  notés (`noteChange:`, journal de 256 entrées, au-delà tout est refait) : structure (`updateIndex` :
+  sélecteurs ajoutés, absents de l'index pour ce côté, et retirés, table remplacée ; classe créée,
+  retirée ou déplacée : tout), annotations oubliées (`forgetAnnotationsOf:` : sélecteurs et nom de la
+  classe ; tout si elle a `classTypes`), déclaration écrite hors de la lecture des annotations, et
+  `inferEnabled:` (tout). La lecture des annotations à la première rencontre d'une classe ne note
+  rien : son résultat ne dépend pas de l'ordre. Le remplacement d'une méthode ne change pas
+  `classGeneration` : c'est la vérification des dépendances par identité qui le voit, d'où qu'il
+  vienne (Browser, fichier chargé, grammaire, Lisp). `cacheEnabled:` coupe le cache ; `TypeStats`
+  (mesures) ne s'en sert pas.
+- Coût du relevé : 1,7 % d'instructions de la VM en plus sur 42 classes (9,13 G au lieu de 8,97 G ;
+  une première version qui gardait aussi les clés de chaque dépendance coûtait 15 %). Résultats
+  inférés rangés par classe puis sélecteur (plus de chaîne `Classe>>sélecteur` construite à chaque
+  appel) ; résultat des messages reçus par une variable `any` gardé par variable et sélecteur dans la
+  méthode (`receivedMemo`) ; sélecteurs en ligne testés seulement pour une initiale `i a o w t`.
+- Mesures (CLI, temps réel, machine chargée : à ±20 %) sur 42 classes : 10 à 13 s la première
+  fois, 6,5 s avec les résultats inférés déjà calculés, **0,15 s** avec le cache plein (rien n'a
+  changé). Une méthode remplacée ne fait revérifier que ses appelants (dépendance) ; une méthode
+  ajoutée, que les méthodes qui envoient son sélecteur.
+- **Répartition** (`94-typestoolstats.st`, `TypeCheckRun`) : les classes en parts de travail voisin
+  (nombre de méthodes, la plus grosse dans la part la moins chargée), chaque part vérifiée dans une
+  VM enfant (`VmWorld new` : copie du système, index compris ; toutes les copies faites avant de
+  lancer les évaluations), lignes fusionnées et triées : **mêmes problèmes** quel que soit le nombre
+  de VM (test). `TypeStats classes:jobs:` fusionne les mesures (`exportData`, `merge:` : comptes,
+  problèmes, temps additionnés, `wall` = temps écoulé). Tout le système (1 033 classes) : 110 s avec
+  4 VM, 90 s avec 8 sur la machine de développement (16 fils, chargée) ; parts équilibrées (83 à
+  92 s chacune). L'objectif d'une minute n'est pas atteint à froid : chaque VM refait l'inférence des
+  résultats dont elle a besoin (172 s additionnées au lieu de 83 s dans une seule VM) ; la suite est
+  le cache plein (une revérification de tout le système sans changement prend quelques secondes) et
+  les faits partagés de l'étape 2.
+- **Commande `st typecheck`** (`src/bin/st.rs`, `TypecheckCommand class>>cliRun:`, après les FILE) :
+  `--all`, `--class C`, `--package P` (catégorie `P` ou `P-…`), `--jobs N` (4 par défaut), `--stats`,
+  `--baseline F` (lignes `+` nouvelles, `-` corrigées, en comptant les répétitions ; code de sortie 1
+  s'il y a des nouvelles), `--update` (réécrit `F`) ; erreur d'usage : code 2. `bench/types.sh` passe
+  par elle (`TYPES_JOBS`). Shell : `typecheck stats` et `typecheck baseline` répartis aussi.
+- Test `tests/stl/94-typescache.st` : entrée gardée, méthode appelée remplacée (revérifiée), méthode
+  sans rapport gardée, sélecteur ajouté (seules ses envoyeuses), annotations oubliées, méthode
+  elle-même remplacée, mêmes problèmes sans cache (avec `Date` et `Interval`), une, deux ou trois VM,
+  mesures réparties, commande (ligne de base écrite puis comparée, nouveau et corrigé, erreurs
+  d'usage). Cliquet `#serviceMethods` 786 → 789 (`cliRun:` : Transcript, `fs` : Fs,
+  `evaluateParts:with:` : VmWorld).

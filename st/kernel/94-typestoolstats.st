@@ -13,7 +13,7 @@
  typecheck baseline ; script : bench/types.sh."
 
 Object subclass: TypeStats [
-  | env counts package problems times stack classTimes methodTimes classCount methodCount |
+  | env counts package problems times stack classTimes methodTimes classCount methodCount wall |
   TypeStats class >> kinds [ ^#(#receiver #send #argument #ivar #temp #result #element) ]
   TypeStats class >> problemKinds [ ^#(#notUnderstood #maybeNil #argument #assignment #result #condition #annotation #syntax #other) ]
   TypeStats class >> timeKinds [ ^#(#parse #check #inference #annotations #index) ]
@@ -22,6 +22,25 @@ Object subclass: TypeStats [
   "mesures sur toutes les classes du système"
   TypeStats class >> system [ ^self new run: self allClasses ]
   TypeStats class >> classes: aCollection [ ^self new run: aCollection ]
+  "réparties dans n VM enfants (TypeCheckRun) : mêmes comptes et mêmes problèmes ; les temps sont
+   ceux des enfants additionnés, wall le temps écoulé"
+  TypeStats class >> system: n [ ^self classes: self allClasses jobs: n ]
+  TypeStats class >> classes: aCollection jobs: n [
+    | r t0 |
+    n <= 1 ifTrue: [^self classes: aCollection].
+    t0 := Delay clock.
+    r := self new.
+    (TypeCheckRun evaluateParts: (TypeCheckRun names: aCollection parts: n) with: 'TypeStats exportOfNames: ')
+      do: [:d | r merge: d].
+    ^r wall: Delay clock - t0
+  ]
+  "dans un enfant : mesures des classes nommées, en données (exportData)"
+  TypeStats class >> exportOfNames: names [ ^(self classes: (TypeCheckRun classesNamed: names)) exportData ]
+  "ligne d'un problème : « Classe>>sélecteur<TAB>genre<TAB>message » (sans la ligne : elle bouge à
+   chaque modification)"
+  TypeStats class >> lineOf: aProblem [
+    ^aProblem method , (String with: Character tab) , aProblem kind , (String with: Character tab) , aProblem message
+  ]
   TypeStats class >> new [ ^super new init ]
   init [
     counts := Dictionary new. problems := OrderedCollection new. times := Dictionary new.
@@ -33,6 +52,8 @@ Object subclass: TypeStats [
   times [ ^times ]
   classCount [ ^classCount ]
   methodCount [ ^methodCount ]
+  wall [ ^wall ]
+  wall: us [ wall := us ]
 
   "--- relevés (appelés par le vérificateur)"
   "un type vu pour le genre kind dans le paquet en cours ; les arguments des types paramétrés
@@ -66,11 +87,13 @@ Object subclass: TypeStats [
 
   "--- passe"
   run: classes [
+    | t0 |
+    t0 := Delay clock.
     env := TypeEnvironment standard.
     env stats: self.
     [self time: #index during: [env syncIndex].
      classes do: [:c | self runClass: c]] ensure: [env stats: nil].
-    ^self
+    wall := Delay clock - t0
   ]
   runClass: aClass [
     | t0 |
@@ -122,11 +145,44 @@ Object subclass: TypeStats [
    bougent à chaque modification)"
   baseline [
     | lines s |
-    lines := (problems collect: [:a | a key method , (String with: Character tab) , a key kind , (String with: Character tab) , a key message]) asArray.
+    lines := (problems collect: [:a | self class lineOf: a key]) asArray.
     lines sort.
     s := WriteStream on: String new.
     lines do: [:l | s nextPutAll: l; nl].
     ^s contents
+  ]
+  "--- données (copiées entre VM par Wire) et fusion"
+  exportData [
+    | c ps ts ms |
+    c := OrderedCollection new.
+    counts keysAndValuesDo: [:p :d | d keysAndValuesDo: [:k :v | c add: p; add: k; add: (v at: 1); add: (v at: 2)]].
+    ps := OrderedCollection new.
+    problems do: [:a | ps add: a key method; add: a key line; add: a key message; add: a value].
+    ts := OrderedCollection new.
+    times keysAndValuesDo: [:k :v | ts add: k; add: v].
+    "les méthodes les plus lentes seulement"
+    ms := OrderedCollection new.
+    ((methodTimes asArray sort: [:a :b | a key >= b key]; yourself) first: (20 min: methodTimes size)) do: [:a | ms add: a key; add: a value].
+    ^{classCount. methodCount. c asArray. ps asArray. ts asArray. (classTimes inject: OrderedCollection new into: [:o :a | o add: a key; add: a value; yourself]) asArray. ms asArray}
+  ]
+  merge: data [
+    | c ps ts xs |
+    classCount := classCount + (data at: 1).
+    methodCount := methodCount + (data at: 2).
+    c := data at: 3.
+    1 to: c size by: 4 do: [:i | | v |
+      v := (counts at: (c at: i) ifAbsentPut: [Dictionary new]) at: (c at: i + 1) ifAbsentPut: [Array with: 0 with: 0].
+      v at: 1 put: (v at: 1) + (c at: i + 2).
+      v at: 2 put: (v at: 2) + (c at: i + 3)].
+    ps := data at: 4.
+    1 to: ps size by: 4 do: [:i |
+      problems add: ((TypeProblem line: (ps at: i + 1) message: (ps at: i + 2)) method: (ps at: i); yourself) -> (ps at: i + 3)].
+    ts := data at: 5.
+    1 to: ts size by: 2 do: [:i | times at: (ts at: i) put: (times at: (ts at: i) ifAbsent: [0]) + (ts at: i + 1)].
+    xs := data at: 6.
+    1 to: xs size by: 2 do: [:i | classTimes add: (xs at: i) -> (xs at: i + 1)].
+    xs := data at: 7.
+    1 to: xs size by: 2 do: [:i | methodTimes add: (xs at: i) -> (xs at: i + 1)]
   ]
   report [
     | s pad |
@@ -144,6 +200,7 @@ Object subclass: TypeStats [
     s nextPutAll: 'temps (ms) :'; nl.
     self class timeKinds do: [:k | s nextPutAll: '  '; nextPutAll: k; nextPutAll: ' '; print: (self ms: (times at: k ifAbsent: [0])); nl].
     s nextPutAll: '  total '; print: (self ms: (times inject: 0 into: [:a :b | a + b])); nl.
+    wall isNil ifFalse: [s nextPutAll: '  écoulé '; print: (self ms: wall); nl].
     s nextPutAll: 'par paquet (envois à any %, temporaires any %, arguments any %, ivars any %, problèmes) :'; nl.
     self packages do: [:p |
       s nextPutAll: '  '; nextPutAll: p; nextPutAll: ' :'.
@@ -159,12 +216,150 @@ Object subclass: TypeStats [
   ]
 ]
 
-TypecheckCommand extend [
-  "mesures du typage sur tout le système (épique #214) : part de any, problèmes, temps"
-  stats [ ^TypeStats system report ]
-  "ligne de base des problèmes de tout le système"
-  baseline [ ^TypeStats system baseline ]
+Object subclass: TypeCheckRun [
+  "vérification de classes, éventuellement répartie dans des VM enfants (VmWorld new : copies du
+   système, index et cache compris) ; les résultats sont fusionnés dans l'ordre (lignes triées) :
+   mêmes problèmes avec ou sans répartition. Commande : st typecheck (cliRun:)."
+  TypeCheckRun class >> defaultJobs [ ^4 ]
+  "lignes des problèmes des classes (TypeStats lineOf:), triées ; n VM enfants si n > 1"
+  TypeCheckRun class >> lines: classes jobs: n [
+    | r |
+    n <= 1 ifTrue: [^self linesOf: classes].
+    r := OrderedCollection new.
+    (self evaluateParts: (self names: classes parts: n) with: 'TypeCheckRun linesOfNames: ') do: [:ls | r addAll: ls].
+    ^r asArray sort; yourself
+  ]
+  TypeCheckRun class >> linesOf: classes [
+    | r |
+    r := OrderedCollection new.
+    classes do: [:c | (TypeChecker checkClass: c) do: [:p | r add: (TypeStats lineOf: p)]].
+    ^r asArray sort; yourself
+  ]
+  TypeCheckRun class >> linesOfNames: names [ ^self linesOf: (self classesNamed: names) ]
+  TypeCheckRun class >> classesNamed: names [ ^names collect: [:n | TypecheckCommand new classNamed: n] ]
+  "noms des classes en n parts de travail voisin (nombre de méthodes, la plus grosse d'abord dans la
+   part la moins chargée) ; les parts vides sont omises"
+  TypeCheckRun class >> names: classes parts: n [
+    | loads parts sized |
+    loads := Array new: n withAll: 0.
+    parts := (1 to: n) collect: [:i | OrderedCollection new].
+    sized := (classes asArray collect: [:c | (c selectors size + c class selectors size) -> c name asSymbol])
+      sort: [:a :b | a key > b key or: [a key = b key and: [a value <= b value]]]; yourself.
+    sized do: [:a | | best |
+      best := 1.
+      2 to: n do: [:j | (loads at: j) < (loads at: best) ifTrue: [best := j]].
+      loads at: best put: (loads at: best) + a key + 1.
+      (parts at: best) add: a value].
+    ^(parts reject: [:p | p isEmpty]) collect: [:p | p asArray]
+  ]
+  "chaque part évaluée dans sa VM enfant (prefix suivi du tableau littéral des noms) ; valeurs dans
+   l'ordre des parts"
+  TypeCheckRun class >> evaluateParts: parts with: prefix [
+    | worlds results sem |
+    "toutes les copies d'abord, depuis ce processus : une copie reprend là où elle est faite"
+    worlds := parts collect: [:p | VmWorld new].
+    results := Array new: parts size.
+    sem := Semaphore new.
+    [(1 to: parts size) do: [:i |
+       [results at: i put: ([(worlds at: i) evaluate: prefix , (self literalOf: (parts at: i))] on: Error do: [:e | e]).
+        sem signal] fork].
+     parts size timesRepeat: [sem wait]]
+      ensure: [worlds do: [:w | w kill]].
+    results do: [:r | (r isKindOf: Exception) ifTrue: [^WorldError signal: 'typecheck : ' , (r messageText ifNil: [r class name])]].
+    ^results
+  ]
+  TypeCheckRun class >> literalOf: names [
+    | s |
+    s := WriteStream on: String new.
+    s nextPutAll: '#('.
+    names do: [:n | s nextPutAll: n printString; space].
+    s nextPut: $).
+    ^s contents
+  ]
 ]
 
-"requires: Array Character Delay Dictionary Error Object OrderedCollection Smalltalk StParseError StParser String
-  TyType TypeChecker TypeEnvironment TypeProblem TypecheckCommand WriteStream"
+TypecheckCommand extend [
+  "mesures du typage sur tout le système (épique #214) : part de any, problèmes, temps"
+  stats [ ^(TypeStats system: TypeCheckRun defaultJobs) report ]
+  "ligne de base des problèmes de tout le système"
+  baseline [
+    | s |
+    s := WriteStream on: String new.
+    (TypeCheckRun lines: TypeStats allClasses jobs: TypeCheckRun defaultJobs) do: [:l | s nextPutAll: l; nl].
+    ^s contents
+  ]
+]
+
+TypecheckCommand class extend [
+  "st typecheck … (src/bin/st.rs) : --all (tout le système), --class C, --package P (catégorie P ou
+   P-…), --jobs N (VM enfants, 4 par défaut), --stats (mesures), --baseline F (comparaison : les
+   problèmes nouveaux font échouer, code de sortie 1), --update (réécrit F)"
+  cliRun: args [
+    | out code |
+    out := WriteStream on: String new.
+    code := [self run: args asArray on: out] on: Error do: [:e | out nextPutAll: 'typecheck : '; nextPutAll: (e messageText ifNil: [e class name]); nl. 2].
+    Transcript show: out contents.
+    ImageCommand exit: code.
+    ^code
+  ]
+  "la commande, son texte écrit sur out ; rend le code de sortie"
+  run: args on: out [
+    | classes jobs stats base update i a lines old added removed |
+    classes := OrderedCollection new. jobs := TypeCheckRun defaultJobs. stats := false. update := false.
+    i := 1.
+    [i <= args size] whileTrue: [
+      a := args at: i.
+      a = '--all' ifTrue: [classes addAll: TypeStats allClasses].
+      a = '--class' ifTrue: [i := i + 1. classes add: (self new classNamed: (args at: i)) instanceClass].
+      a = '--package' ifTrue: [i := i + 1. classes addAll: (self classesOfPackage: (args at: i))].
+      a = '--jobs' ifTrue: [i := i + 1. jobs := (args at: i) asNumber].
+      a = '--stats' ifTrue: [stats := true].
+      a = '--baseline' ifTrue: [i := i + 1. base := args at: i].
+      a = '--update' ifTrue: [update := true].
+      (#('--all' '--class' '--package' '--jobs' '--stats' '--baseline' '--update') includes: a)
+        ifFalse: [^self error: 'option inconnue ' , a].
+      i := i + 1].
+    classes isEmpty ifTrue: [^self error: '--all, --class C ou --package P attendu'].
+    (jobs isInteger and: [jobs >= 1]) ifFalse: [^self error: '--jobs : entier positif attendu'].
+    stats
+      ifTrue: [| s | s := TypeStats classes: classes asArray jobs: jobs. out nextPutAll: s report. lines := (s baseline splitLines reject: [:l | l isEmpty]) asArray]
+      ifFalse: [lines := TypeCheckRun lines: classes asArray jobs: jobs].
+    base isNil ifTrue: [
+      stats ifFalse: [lines do: [:l | out nextPutAll: l; nl]].
+      out nextPutAll: lines size printString , ' problèmes'; nl.
+      ^0].
+    update ifTrue: [
+      self fs write: base with: (lines inject: '' into: [:t :l | t , l , (String with: Character lf)]).
+      out nextPutAll: 'ligne de base : ' , lines size printString , ' problèmes'; nl.
+      ^0].
+    old := ((self fs read: base) splitLines reject: [:l | l isEmpty]) asArray.
+    added := self linesOf: lines notIn: old.
+    removed := self linesOf: old notIn: lines.
+    added do: [:l | out nextPutAll: '+ '; nextPutAll: l; nl].
+    removed do: [:l | out nextPutAll: '- '; nextPutAll: l; nl].
+    out nextPutAll: lines size printString , ' problèmes ; nouveaux : ' , added size printString , ', corrigés : ' , removed size printString; nl.
+    ^added isEmpty ifTrue: [0] ifFalse: [1]
+  ]
+  "lignes de a absentes de b, en comptant les répétitions (deux problèmes identiques d'une méthode)"
+  linesOf: a notIn: b [
+    | left r |
+    left := Dictionary new.
+    b do: [:l | left at: l put: (left at: l ifAbsent: [0]) + 1].
+    r := OrderedCollection new.
+    a do: [:l | | n |
+      n := left at: l ifAbsent: [0].
+      n > 0 ifTrue: [left at: l put: n - 1] ifFalse: [r add: l]].
+    ^r asArray
+  ]
+  classesOfPackage: aName [
+    ^(TypeStats allClasses select: [:c | | cat |
+      cat := c category ifNil: [''].
+      cat = aName or: [cat startsWith: aName , '-']]) asArray
+  ]
+  "fichiers de la commande (la ligne de base)"
+  fs [ ^Fs ]
+]
+
+"requires: Array Character Delay Dictionary Error Exception Fs ImageCommand Object OrderedCollection Semaphore
+  Smalltalk StParseError StParser String Transcript TyType TypeChecker TypeEnvironment TypeProblem
+  TypecheckCommand VmWorld WorldError WriteStream"

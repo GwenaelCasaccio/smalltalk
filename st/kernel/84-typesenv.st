@@ -81,7 +81,7 @@ Object subclass: TyContext [
 ]
 
 Object subclass: TypeEnvironment [
-  | classes protocols live assuming annotated annotationSigs inferred inferring inferOff implementors selectorIndex subclassIndex indexStamps indexGeneration subtreeSizes stats |
+  | classes protocols live assuming annotated annotationSigs inferred inferring inferOff implementors selectorIndex subclassIndex indexStamps indexGeneration subtreeSizes stats checks depFrames changeLog changeSerial loadingAnnotations cacheOff keyMemo |
   Standard := nil.
   TypeEnvironment class >> new [ ^super new init ]
   "environnement sur le système qui tourne (hiérarchie, messages compris) ; sans déclarations"
@@ -101,9 +101,10 @@ Object subclass: TypeEnvironment [
     info := self ensureClass: aName.
     info superRef: (superString isNil ifTrue: [nil] ifFalse: [TypeParser parse: superString]).
     info params: names.
+    self declarationsChanged.
     ^info
   ]
-  declareClass: aName params: names [ (self ensureClass: aName) params: names. ^self classInfo: aName ]
+  declareClass: aName params: names [ (self ensureClass: aName) params: names. self declarationsChanged. ^self classInfo: aName ]
   "signature écrite d'un message du côté instance (meta : côté classe)"
   declare: sigString in: aName [ ^self declare: sigString in: aName meta: false ]
   "déclaration à part : un pragma du code (annotation) l'emporte"
@@ -117,14 +118,21 @@ Object subclass: TypeEnvironment [
     annotationSigs isNil ifTrue: [^false].
     ^(annotationSigs at: aName asString ifAbsent: [#()]) anySatisfy: [:p | (p at: 1) = meta and: [(p at: 2) == aSymbol]]
   ]
-  declareSig: aSig in: aName meta: meta [ ((self ensureClass: aName) sigs: meta) at: aSig selector put: aSig. ^aSig ]
-  declareIvar: ivarName type: typeString in: aName [ ^(self ensureClass: aName) ivars at: ivarName asString put: (TypeParser parse: typeString) ]
+  declareSig: aSig in: aName meta: meta [ ((self ensureClass: aName) sigs: meta) at: aSig selector put: aSig. self declarationsChanged. ^aSig ]
+  declareIvar: ivarName type: typeString in: aName [
+    | t |
+    t := (self ensureClass: aName) ivars at: ivarName asString put: (TypeParser parse: typeString).
+    self declarationsChanged.
+    ^t
+  ]
   "protocole nommé : `{ … }` écrit, paramètres"
   declareProtocol: aName params: names type: aString [
     | t |
     t := TypeParser parse: aString.
     t isProtocol ifFalse: [^TypeSyntaxError new signal: 'protocol expected: ' , aString].
-    ^protocols at: aName asString put: (TyProtocolInfo named: aName params: names protocol: t)
+    protocols at: aName asString put: (TyProtocolInfo named: aName params: names protocol: t).
+    self declarationsChanged.
+    ^protocols at: aName asString
   ]
   ensureClass: aName [
     | n |
@@ -154,9 +162,10 @@ Object subclass: TypeEnvironment [
 
   "--- noms"
   classInfo: aName [
-    | n |
+    | n i |
     n := aName asString.
-    (classes includesKey: n) ifTrue: [^classes at: n].
+    i := classes at: n ifAbsent: [nil].
+    i isNil ifFalse: [^i].
     (self liveClassNamed: n) isNil ifTrue: [^nil].
     ^self ensureClass: n
   ]

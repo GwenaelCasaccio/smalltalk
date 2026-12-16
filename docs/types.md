@@ -182,6 +182,8 @@ Toutes les sous-classes de `TypeDeclarations` sont appliquées à `TypeEnvironme
   typecheck baseline                    "problèmes de tout le système, une ligne chacun"
   ```
 
+- **Depuis la ligne de commande** : `st typecheck --all` vérifie tout le système, réparti dans des VM enfants (`--jobs N`, 4 par défaut ; mêmes problèmes quel que soit leur nombre). `--class C` et `--package P` (catégorie `P` ou `P-…`) restreignent ; `--baseline F` compare à une ligne de base (lignes `+` nouvelles, `-` corrigées ; code de sortie 1 s'il y a des problèmes nouveaux) et `--update` la réécrit ; `--stats` ajoute les mesures.
+- **Cache** : `checkClass:` garde les problèmes de chaque méthode tant qu'elle, les méthodes dont elle a utilisé le résultat inféré et la structure qui la concerne (sélecteurs qu'elle envoie, sa classe) ne changent pas. Revérifier un système inchangé est alors presque immédiat ; une méthode remplacée ne fait revérifier que ses appelants. `TypeEnvironment standard cacheEnabled: false` le coupe.
 - **Mesures** : `./bench/types.sh` vérifie tout le système et donne la part de `any` par genre (receveurs, envois, arguments, variables d'instance, temporaires, résultats, éléments) et par paquet, les problèmes par genre, le temps de chaque phase (analyse, vérification, inférence des résultats, annotations, index), les classes et méthodes les plus lentes. Il compare ensuite les problèmes à la ligne de base `tests/types/baseline.txt` (une ligne `Classe>>sélecteur⇥genre⇥message` par problème, triées) ; `--update` la réécrit. Par le code : `TypeStats system`, `TypeStats classes: #(…)`, puis `report`, `baseline`, `percent: #argument`, `problemsOfKind: #maybeNil`.
 
 - **Par le code** : `TypeChecker checkClass: Account`, `checkMethod: source in: Account`, `checkSource: texte` et `checkClasses: miroirs in: environnement` rendent des `TypeProblem` (`line`, `message`, `method`).
@@ -198,5 +200,5 @@ Toutes les sous-classes de `TypeDeclarations` sont appliquées à `TypeEnvironme
 - Il n'y a pas de surcharge : une signature par sélecteur et par classe.
 - Il n'y a pas non plus de types littéraux (`#foo`), ni d'intersections, ni d'alias de types.
 - Un pragma `<ivar:…>` écrit dans le corps d'une classe n'est vu que quand on vérifie le texte source (`typecheck file:`). Pour une classe chargée, il faut passer par `classTypes`.
-- La vérification passe par le parser écrit en Smalltalk : compter environ 0,8 s par classe du noyau. Elle reste rapide pour une méthode au Ctrl-S.
+- La vérification passe par le parser écrit en Smalltalk : compter environ 0,3 s par classe du noyau la première fois (tout le système : environ 2 minutes avec 4 VM enfants), presque rien ensuite grâce au cache. Elle reste rapide pour une méthode au Ctrl-S.
 - Les pragmas de typage sont ignorés par les deux compilateurs : le code produit est identique, octet pour octet.
