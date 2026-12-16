@@ -351,13 +351,14 @@ Object subclass: DataRegistry [
   "déclarations <ivar: #nom type: 'T'> du texte de classTypes de la classe elle-même"
   DataRegistry class >> ivarTypesIn: aClass into: aDictionary [
     | m src i t |
-    "table des méthodes de la métaclasse (paires sélecteur, méthode ; 82-reflect.st, absent du noyau
-     réduit des conteneurs, la lit de même)"
+    "par des miroirs en lecture seule (81-objectmirror.st, dans le noyau réduit des conteneurs) :
+     table des méthodes de la métaclasse (champ 2 du runtime, paires sélecteur, méthode), texte de la
+     méthode trouvée"
     m := nil.
-    t := aClass class instVarAt: 2.
+    t := (LiveObjectMirror readOnlyOn: aClass class) fieldAt: 2.
     t isNil ifFalse: [1 to: t size - 1 by: 2 do: [:x | (t at: x) == #classTypes ifTrue: [m := t at: x + 1]]].
     m isNil ifTrue: [^self].
-    src := m instVarAt: 9.
+    src := (LiveObjectMirror readOnlyOn: m) fieldNamed: 'source'.
     src isString ifFalse: [^self].
     i := 1.
     [(i := src indexOfSubstring: '<ivar: #' startingAt: i) > 0] whileTrue: [| j name q e |
@@ -653,5 +654,5 @@ Object subclass: DataDecoder [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array ClassShape Collection Dictionary Error IdentityDictionary MigrationError Object ObjectMirror
-  OrderedCollection Set ShapeMigrator SmallInteger String Symbol WriteStream"
+"requires: Array ClassShape Collection Dictionary Error IdentityDictionary LiveObjectMirror MigrationError
+  Object ObjectMirror OrderedCollection Set ShapeMigrator SmallInteger String Symbol WriteStream"
