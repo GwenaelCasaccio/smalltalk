@@ -232,6 +232,12 @@ La **couverture** est la part des méthodes dont la signature est déclarée (pr
 
 Pour annoter un paquet à partir de la base de faits : `typecheck declarationsOf: 'Noyau-Nombres'` écrit des déclarations à relire (`env class: 'Float' sigs: #('cos -> Float' …)`, `env class: 'Dictionary' ivars: #('keys' 'Array | nil' …)`). Seules les méthodes sans signature (en remontant) et sans primitive y sont ; le résultat vient d'une base où tous les arguments sont `any` (il vaut pour tout appelant), les arguments du monde clos (à relire) ; une méthode dont une redéfinition a un résultat qui ne s'y range pas est laissée (la signature cacherait la redéfinition) ; une variable d'instance n'a un type que si toute sa hiérarchie est dans le paquet. Les déclarations des paquets de base ainsi obtenues sont dans `st/kernel/84-typeskernelfacts.st`.
 
+## Refactorings guidés par les types et CI
+
+`TypeRefactoring new usesOf: #deposit: for: Account` classe les envois de `deposit:` d'après le type de leur receveur : sûrs (le receveur ne peut être qu'un `Account` ou une sous-classe), à revoir (receveur `any`, union avec une autre classe, superclasse) ; les envois à un homonyme d'une autre classe ne sont pas rendus, les symboles littéraux (`perform:`, actions) sont à revoir. `renameSelector: #deposit: to: #credit: in: Account` renomme les définitions de `Account` et de ses sous-classes et les envois sûrs, et rend le reste. Au Browser (menu Types) : « Usages par type », « Renommer le sélecteur (types)… », « Faits de la méthode », « Problèmes de la catégorie… » (filtre par genre).
+
+En CI, le job `types` vérifie tout le système contre `tests/types/baseline.txt` : un problème nouveau le fait échouer. Corriger le problème, ou, s'il est voulu (faux positif accepté), réécrire la ligne de base (`./bench/types.sh --update`) ; sur une PR, la ligne de base ne peut pas grandir. Pour un paquet : `st typecheck --package P --baseline tests/types/baseline.txt` (seulement les lignes de ses classes).
+
 ## Limites
 
 - Le typage n'est **pas sûr**, comme celui de TypeScript : `any`, la covariance des génériques, la bivariance des arguments de messages, le rétrécissement des variables d'instance et l'absence de contrôle d'« utilisation avant affectation » laissent passer des erreurs. Le but est d'attraper les erreurs courantes, pas de prouver un programme.

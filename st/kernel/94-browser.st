@@ -320,6 +320,11 @@ Application subclass: Browser [
     (act value: #typeCheckModel value: 'Vérifier les types du modèle' value: 'Types' value: [:b | b typeCheckModel])
       visible: [:b | b environment isLive not].
     act value: #acceptInferredTypes value: 'Accepter les types inférés' value: 'Types' value: [:b | b acceptInferredTypes].
+    ((act value: #typeCheckCategory value: 'Problèmes de la catégorie…' value: 'Types' value: [:b | b typeCheckCategory])
+      visible: live) enabled: [:b | b selectedCategory notNil].
+    (act value: #usesByType value: 'Usages par type' value: 'Types' value: [:b | b usesByType]) visible: live.
+    (act value: #renameByType value: 'Renommer le sélecteur (types)…' value: 'Types' value: [:b | b renameByType]) visible: live.
+    (act value: #factsOfMethod value: 'Faits de la méthode' value: 'Types' value: [:b | b factsOfMethod]) visible: live.
     (act value: #typePragmas value: 'Montrer les pragmas de types' value: 'Types' value: [:b | b toggleTypePragmas])
       checked: [:b | Browser showTypePragmas].
     (act value: #newCategory value: 'Nouvelle catégorie…' value: 'Catégories' value: [:b | b newCategory])

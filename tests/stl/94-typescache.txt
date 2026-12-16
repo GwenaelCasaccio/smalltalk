@@ -32,6 +32,10 @@ ligne de base : 1 problèmes
 + TcThird>>ask:	notUnderstood	Integer ne comprend pas #,
 - TcCaller>>use	argument	argument 1 de #, : Integer au lieu de String
 1 problèmes ; nouveaux : 1, corrigés : 1
+1
++ TcThird>>ask:	notUnderstood	Integer ne comprend pas #,
+1 problèmes ; nouveaux : 1, corrigés : 0
+'Foo'
 '--jobs : entier positif attendu'
 'option inconnue --bogus'
 '--all, --class C ou --package P attendu'

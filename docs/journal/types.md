@@ -290,3 +290,29 @@ Avant d'ajouter de l'analyse, savoir où le typage est aveugle, ce qu'il coûte 
   l'environnement, classe stricte entièrement typée sans problème, couverture, déclarations tirées
   des faits) ; `tests/sunit/typecoverage.st` ; le survol du Browser (`tests/tui.rs`) montre
   maintenant le type déclaré de `Set>>dict`.
+
+### Épique #214, étape 4 : porte en CI et outils (#219)
+- **Porte en CI** : job `types` de `ci.yml` : `./bench/types.sh` (tout le système, comparé à
+  `tests/types/baseline.txt` : un problème nouveau fait échouer, code 1) ; sur une PR, la ligne de
+  base ne peut pas avoir plus de lignes que celle de la branche visée. `--class` / `--package` avec
+  `--baseline` ne comparent que les lignes des classes vérifiées (`classNameOfLine:`) : un paquet se
+  compare à la ligne de base de tout le système sans que les autres paquets comptent comme corrigés.
+- **Refactorings guidés par les types** (`st/kernel/94-typesrefactor.st`, `TypeRefactoring`) : les
+  sites d'envoi d'un sélecteur sont classés par le type du receveur que donne la carte des types du
+  vérificateur (`TypeChecker>>spanTypes`) : `#yes` (toutes les classes possibles sont la classe visée
+  ou une sous-classe), `#maybe` (any, inconnu, protocole, union mêlée, superclasse de la classe
+  visée), `#no` (homonyme d'une autre classe). `usesOf:for:` (usages par type, plus les symboles
+  littéraux à revoir) ; `renameSelector:to:in:` renomme la famille (la classe et ses sous-classes qui
+  le définissent) et les sites `#yes`, rend les sites `#maybe` et les littéraux ; le source est
+  réécrit mot-clé par mot-clé (chaque mot-clé cherché entre la fin de la partie qui le précède et le
+  début de son argument, hors commentaires et chaînes, comme mot entier ; cascades : après le
+  message précédent). Renommer une variable d'instance n'a pas besoin des types (pas d'homonyme
+  hors de la hiérarchie) et change une forme (migration des données) : pas fait ici.
+- **Browser**, menu Types (système vivant) : « Problèmes de la catégorie… » (genre demandé : tous ou
+  un genre, liste de méthodes avec leurs notes `ligne N [genre] : message`), « Usages par type »,
+  « Renommer le sélecteur (types)… », « Faits de la méthode » (base installée, sinon celle de la
+  catégorie de la classe : arguments, résultat, receveur de chaque envoi, appelants, appelées).
+- Tests : `tests/stl/94-typesrefactor.st` (usages pour deux classes homonymes, renommage d'un
+  sélecteur à un et à deux mots-clés, cascade, commentaire, homonyme et receveurs incertains
+  laissés, erreurs ; menu du Browser par un bureau sans écran) ; `94-typescache.st` (comparaison
+  d'une classe à la ligne de base d'un paquet).

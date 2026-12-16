@@ -370,12 +370,25 @@ TypecheckCommand class extend [
       out nextPutAll: 'ligne de base : ' , lines size printString , ' problèmes'; nl.
       ^0].
     old := ((self fs read: base) splitLines reject: [:l | l isEmpty]) asArray.
+    "une partie du système (--class, --package) : seulement les lignes de ses classes"
+    (classes size < TypeStats allClasses size) ifTrue: [| names |
+      names := (classes collect: [:c | c instanceClass name asString]) asSet.
+      old := old select: [:l | names includes: (self classNameOfLine: l)]].
     added := self linesOf: lines notIn: old.
     removed := self linesOf: old notIn: lines.
     added do: [:l | out nextPutAll: '+ '; nextPutAll: l; nl].
     removed do: [:l | out nextPutAll: '- '; nextPutAll: l; nl].
     out nextPutAll: lines size printString , ' problèmes ; nouveaux : ' , added size printString , ', corrigés : ' , removed size printString; nl.
     ^added isEmpty ifTrue: [0] ifFalse: [1]
+  ]
+  "nom de la classe d'une ligne de problème (« Foo class>>bar\t… » : Foo)"
+  classNameOfLine: l [
+    | i n |
+    i := l indexOfSubstring: '>>'.
+    i = 0 ifTrue: [^''].
+    n := l copyFrom: 1 to: i - 1.
+    (n endsWith: ' class') ifTrue: [n := n copyFrom: 1 to: n size - 6].
+    ^n
   ]
   "lignes de a absentes de b, en comptant les répétitions (deux problèmes identiques d'une méthode)"
   linesOf: a notIn: b [

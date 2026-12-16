@@ -84,6 +84,11 @@ Eval [
   out := WriteStream on: String new.
   code := TypecheckCommand run: #('--package' 'Essais-Cache' '--baseline' '/tc-base.txt' '--jobs' '1') on: out.
   code printNl. Transcript show: out contents.
+  "une seule classe comparée à la ligne de base du paquet : seulement ses lignes (étape 4)"
+  out := WriteStream on: String new.
+  code := TypecheckCommand run: #('--class' 'TcThird' '--baseline' '/tc-base.txt' '--jobs' '1') on: out.
+  code printNl. Transcript show: out contents.
+  (TypecheckCommand classNameOfLine: 'Foo class>>bar	result	x') printNl.
   "erreurs de la commande"
   ([TypecheckCommand run: #('--jobs' '0' '--all') on: (WriteStream on: String new)] on: Error do: [:e | e messageText]) printNl.
   ([TypecheckCommand run: #('--bogus') on: (WriteStream on: String new)] on: Error do: [:e | e messageText]) printNl.
