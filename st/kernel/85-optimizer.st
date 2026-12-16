@@ -310,13 +310,13 @@ Object subclass: OptimizerState [
   counts [ ^counts ifNil: [counts := Dictionary new] ]
   proc [ ^proc ] proc: p [ proc := p ]
   sem [ ^sem ] sem: s [ sem := s ]
-  stats [ ^stats ifNil: [stats := Dictionary new. #(#optimized #refused #failed #exhausted #typedSites) do: [:k | stats at: k put: 0]. stats] ]
+  stats [ ^stats ifNil: [stats := Dictionary new. #(#optimized #refused #failed #exhausted #typedSites #provenSites) do: [:k | stats at: k put: 0]. stats] ]
 ]
 
 StBytecodes subclass: Optimizer [
   | method reader code n lits fixups map validity nextSlot deps inlined profileSites maxDepth marks placeholders
     scratch root currentSite origins nOrigins scopes readerCache intCache siteFlags profileCache inlinedBytes
-    noVirtual nObjects virtualCache |
+    noVirtual nObjects virtualCache proof |
   MaxMethodBytes := 600.
   MaxCalleeBytes := 40.
   "itérateur qui reçoit des blocs inlinés, bloc inliné ; portées imbriquées au plus (racine comprise)"
@@ -534,6 +534,11 @@ StBytecodes subclass: Optimizer [
     | ins |
     ins := (self readerFor: m) instructions.
     ^ins size >= 2 and: [((ins at: 1) at: 2) <= 8 and: [((ins at: 2) at: 2) between: 17 and: 19]]
+  ]
+  "classe exacte du receveur de l'envoi à pc, prouvée (OptProof), ou nil"
+  provenClassAt: pc [
+    proof isNil ifTrue: [proof := OptProof sitesOf: method].
+    ^proof at: pc ifAbsent: [nil]
   ]
   "pcs des PUSH_BLOCK qui poussent les derniers arguments de l'envoi à pc, juste avant lui (blocs
    littéraux acceptés) ; vide sinon"
@@ -1017,6 +1022,17 @@ StBytecodes subclass: Optimizer [
         ifTrue: [argSlots at: k put: mk. self emitOp: Pop]
         ifFalse: [argSlots at: k put: base + k. self emitOp: StoreTemp x: base + k. self emitOp: Pop]].
     self emitOp: StoreTemp x: base.
+    "site prouvé (OptProof) : la classe du receveur est sûre, l'appelée aussi ; ni garde ni envoi de
+     repli"
+    (callees size = 1 and: [(self provenClassAt: pc) == ((callees at: 1) at: 1)]) ifTrue: [
+      self emitOp: Pop.
+      self emitCallee: ((callees at: 1) at: 2) class: ((callees at: 1) at: 1) selfTemp: base args: argSlots parent: root site: pc base: d0.
+      n > MaxCodeBytes ifTrue: [self bail].
+      self addDep: (method literals at: x + 1).
+      self class stats at: #provenSites put: (self class stats at: #provenSites) + 1.
+      inlined := inlined + 1.
+      currentSite := nil.
+      ^self].
     done := self newLabel.
     results := OrderedCollection new.
     callees do: [:c | | next |
@@ -1276,6 +1292,103 @@ Error subclass: OptimizerBail [
 "objet alloué par un basicNew inliné (classe exacte) que rien ne garde : ses variables d'instance sont
  des cases de la méthode optimisée (slots) ; site : le site de la racine qui l'a créé (abandon du
  remplacement pour ce site s'il s'échappe)"
+"preuve de la classe des receveurs (épique #258, étape 5). Interprétation abstraite des bytecodes
+ d'une méthode sur un seul fait : la classe exacte d'une valeur, ou rien. Sources sûres quels que
+ soient les appelants : self dans une classe sans sous-classe, les littéraux (et nil, true, false,
+ un bloc), les temporaires qui ne tiennent qu'elles (suivies le long du flot, avec la valeur nil du
+ début ; une temporaire écrite par un bloc ne compte pas) ; les arguments, les variables d'instance
+ et les globales jamais (rien ne garantit leur classe : ni les déclarations, ni les contrats à
+ l'exécution, qui laissent passer en mode #log et ne se vérifient pas pendant une autre garde).
+ Un site prouvé est inliné sans garde ni envoi de repli (Optimizer>>emitSite:depth:). Ce qui peut
+ rompre la preuve défait déjà la version liée : une sous-classe nouvelle qui redéfinit un sélecteur
+ inliné installe une méthode d'un sélecteur des dépendances, un changement de forme ou un become de
+ classe défait tous les liens ; une sous-classe qui ne redéfinit rien d'inliné se comporte comme
+ sa superclasse (mêmes variables d'instance en tête) ; une activation en cours garde son self.
+ Méthode qui pousse son contexte (PUSH_CONTEXT), bytecode inattendu : rien de prouvé."
+Object subclass: OptProof [
+  | method code lits states stack temps sites changed outer selfClass |
+  "pc d'un envoi -> classe exacte de son receveur (seulement les sites prouvés)"
+  OptProof class >> sitesOf: aMethod [ ^[self new setMethod: aMethod; run] on: Error do: [:e | Dictionary new] ]
+  setMethod: aMethod [
+    | k |
+    method := aMethod. code := aMethod instVarAt: 5. lits := aMethod literals.
+    outer := TyFlowInferrer outerStoredIn: aMethod.
+    k := aMethod methodClass.
+    selfClass := (k notNil and: [k instanceClass subclasses isEmpty]) ifTrue: [k] ifFalse: [nil]
+  ]
+  run [
+    | passes r |
+    states := Dictionary new.
+    passes := 0.
+    [changed := false. sites := Dictionary new. self pass. passes := passes + 1. changed and: [passes < 20]] whileTrue.
+    changed ifTrue: [^Dictionary new].
+    r := Dictionary new.
+    sites keysAndValuesDo: [:pc :c | c == #none ifFalse: [r at: pc put: c]].
+    ^r
+  ]
+  join: a with: b [ ^a == b ifTrue: [a] ifFalse: [nil] ]
+  "état à pc : la pile et les temporaires de l'état gardé réunies à l'état courant"
+  mergeInto: target [
+    | old |
+    old := states at: target ifAbsent: [nil].
+    old isNil ifTrue: [changed := true. ^states at: target put: {stack copy. temps copy}].
+    ((old at: 1) size = stack size and: [(old at: 2) size = temps size]) ifFalse: [^self giveUp].
+    1 to: stack size do: [:i | | v | v := self join: ((old at: 1) at: i) with: (stack at: i).
+      v == ((old at: 1) at: i) ifFalse: [(old at: 1) at: i put: v. changed := true]].
+    1 to: temps size do: [:i | | v | v := self join: ((old at: 2) at: i) with: (temps at: i).
+      v == ((old at: 2) at: i) ifFalse: [(old at: 2) at: i put: v. changed := true]]
+  ]
+  giveUp [ ^self error: 'OptProof : rien de prouvé' ]
+  push: v [ stack addLast: v ]
+  pop [ ^stack isEmpty ifTrue: [self giveUp] ifFalse: [stack removeLast] ]
+  litClass: v [ ^((v isKindOf: CompiledMethod) or: [v isKindOf: Association]) ifTrue: [nil] ifFalse: [v class] ]
+  tempAt: x [ ^(x < method numArgs or: [outer includes: x]) ifTrue: [nil] ifFalse: [temps at: x + 1 ifAbsent: [nil]] ]
+  note: v at: pc [
+    | old |
+    old := sites at: pc ifAbsent: [#first].
+    sites at: pc put: (old == #first ifTrue: [v ifNil: [#none]] ifFalse: [old == v ifTrue: [v] ifFalse: [#none]])
+  ]
+  pass [
+    | pc n live op x y |
+    stack := OrderedCollection new.
+    temps := Array new: (method numTemps max: method numArgs) withAll: UndefinedObject.
+    pc := 1. n := code size. live := true.
+    [pc <= n] whileTrue: [
+      (states includesKey: pc - 1) ifTrue: [
+        live ifTrue: [self mergeInto: pc - 1].
+        stack := ((states at: pc - 1) at: 1) copy. temps := ((states at: pc - 1) at: 2) copy.
+        live := true].
+      op := code at: pc.
+      x := pc < n ifTrue: [code at: pc + 1] ifFalse: [0].
+      y := pc + 1 < n ifTrue: [code at: pc + 2] ifFalse: [0].
+      live ifTrue: [live := self step: op x: x y: y pc: pc - 1].
+      pc := pc + (TypeFacts lengthOf: op)]
+  ]
+  step: op x: x y: y pc: pc [
+    op = 0 ifTrue: [self push: selfClass. ^true].
+    op = 1 ifTrue: [self push: UndefinedObject. ^true].
+    op = 2 ifTrue: [self push: True. ^true].
+    op = 3 ifTrue: [self push: False. ^true].
+    op = 4 ifTrue: [self push: (self litClass: (lits at: x + 1)). ^true].
+    op = 5 ifTrue: [self push: (self tempAt: x). ^true].
+    (op = 6 or: [op = 7]) ifTrue: [self push: nil. ^true].
+    op = 9 ifTrue: [x + 1 <= temps size ifTrue: [temps at: x + 1 put: stack last]. ^true].
+    (op = 10 or: [op = 11]) ifTrue: [^true].
+    op = 13 ifTrue: [self pop. ^true].
+    op = 14 ifTrue: [self push: stack last. ^true].
+    (op = 15 or: [op = 28]) ifTrue: [y timesRepeat: [self pop]. self note: self pop at: pc. self push: nil. ^true].
+    op = 26 ifTrue: [self pop. self note: self pop at: pc. self push: nil. ^true].
+    op = 16 ifTrue: [y timesRepeat: [self pop]. self pop. self push: nil. ^true].
+    (op between: 17 and: 19) ifTrue: [^false].
+    op = 20 ifTrue: [self mergeInto: x + (y * 256). ^false].
+    (op = 21 or: [op = 22]) ifTrue: [self pop. self mergeInto: x + (y * 256). ^true].
+    op = 23 ifTrue: [self push: BlockClosure. ^true].
+    op = 27 ifTrue: [^false].
+    "autre (PUSH_CONTEXT, écriture d'une temporaire extérieure, retours de bloc…) : rien de prouvé"
+    ^self giveUp
+  ]
+]
+
 Object subclass: OptObject [
   | cls slots site id |
   OptObject class >> class: aClass slots: anArray site: pc id: n [ ^self new setClass: aClass slots: anArray site: pc id: n ]
@@ -1397,5 +1510,6 @@ CompiledMethod extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association ByteArray Class CompiledMethod Context Dictionary Error IdentityDictionary Object
-  OrderedCollection Semaphore Set SmallInteger StBytecodes StructureMirror SystemDictionary"
+"requires: Array Association BlockClosure ByteArray Class CompiledMethod Context Dictionary Error False
+  IdentityDictionary Object OrderedCollection Semaphore Set SmallInteger StBytecodes StructureMirror
+  SystemDictionary True TyFlowInferrer TypeFacts UndefinedObject"

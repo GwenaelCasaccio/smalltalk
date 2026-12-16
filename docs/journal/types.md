@@ -562,3 +562,33 @@ sauf ceux corrigés) ; les autres candidats ne retiraient rien de mesuré :
 - Décision : **pas activée par défaut**. Elle ne gagne rien sur les bancs, et l'activer demanderait
   la base de faits de tout le système (20 min à froid, étape 3). Elle reste utile, à la main, pour
   du code dont des branches chauffent après l'optimisation (−55 % dans `optimizertypes.st`).
+
+### Étape 5 : gardes retirées là où la classe du receveur est prouvée (#254)
+
+- Ce qui est **prouvé**, et pourquoi pas plus : `OptProof` (`85-optimizer.st`) interprète les
+  bytecodes d'une méthode sur un seul fait, la classe exacte d'une valeur. Sources sûres quels que
+  soient les appelants : `self` dans une classe sans sous-classe, les littéraux (`nil`, `true`,
+  `false`, un bloc compris), les temporaires qui ne tiennent qu'eux (suivis le long du flot, avec le
+  nil du début, point fixe sur les sauts ; une temporaire écrite par un bloc ne compte pas ;
+  `PUSH_CONTEXT` : rien). Les arguments, variables d'instance et globales ne le sont jamais : les
+  types déclarés ne sont pas des garanties à l'exécution (les contrats de l'étape 7 de #214 laissent
+  passer en mode `#log` et ne se vérifient pas pendant une autre garde ; une variable d'instance
+  s'écrit aussi par `instVarAt:put:` ou du code non strict). La preuve ne dépend donc ni du mode
+  strict ni de la base de faits : elle est faite pour chaque méthode optimisée, et active par
+  défaut.
+- `Optimizer>>emitSite:depth:` : un site du profil dont la classe vue est la classe prouvée est
+  inliné sans `TEST_CLASS`, sans saut ni envoi de repli (compte `#provenSites`). Les sites des
+  appelées inlinées gardent leurs gardes (la preuve est relative à la méthode qu'on optimise).
+- Hypothèses et ce qui les rompt : une sous-classe nouvelle qui redéfinit un sélecteur inliné
+  installe une méthode d'un sélecteur des dépendances (le lien est défait) ; un changement de forme
+  ou un become de classe défait tous les liens ; une sous-classe qui ne redéfinit rien d'inliné se
+  comporte comme sa superclasse (mêmes variables d'instance en tête) ; une activation en cours garde
+  son `self`, donc la preuve tient pour elle jusqu'à la fin.
+- Tests : `tests/sunit/optimizerproof.st` (sites prouvés : self d'une feuille, self rangé dans une
+  temporaire, littéral ; pas prouvés : argument, classe qui a une sous-classe, temporaire écrite par
+  un bloc ; inliné sans garde : mêmes résultats, moins d'instructions que la même méthode gardée ;
+  sous-classe qui redéfinit l'appelée créée pendant une boucle : l'activation en cours finit avec
+  la méthode de la feuille, le lien est défait, la sous-classe voit sa méthode). Suites de
+  l'optimiseur aussi sous `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`.
+- Bancs (`bench/check.sh`, preuve active par défaut) : aucune régression ; dictionary −12 %,
+  collection −10 %, identity −10 %, loop −3 %, les autres entre −3 % et +1 % ; référence mise à jour.
