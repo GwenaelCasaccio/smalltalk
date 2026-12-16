@@ -247,6 +247,10 @@ jobs:
         shell: bash
         run: |
           git fetch --depth=1 origin "${{ github.base_ref }}"
+          # la base n'a pas encore de ligne de base (la PR qui la crée) : rien à comparer
+          if ! git cat-file -e FETCH_HEAD:tests/types/baseline.txt 2>/dev/null; then
+            echo "ligne de base : absente de ${{ github.base_ref }}, créée par cette PR"; exit 0
+          fi
           old=$(git show FETCH_HEAD:tests/types/baseline.txt | wc -l)
           new=$(wc -l < tests/types/baseline.txt)
           echo "ligne de base : $old -> $new problèmes"
