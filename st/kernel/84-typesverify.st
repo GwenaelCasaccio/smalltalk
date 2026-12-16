@@ -1506,6 +1506,7 @@ Object subclass: TypeChecker [
     sel == #== ifTrue: [argNodes do: [:x | self typeOf: x]. ^TyRef name: 'Boolean' args: #()].
     (r isBlockType and: [#(#value #value: #value:value: #value:value:value: #value:value:value:value:) includes: sel]) ifTrue: [
       ^self typeOfBlockValue: r args: argNodes at: node].
+    (self farTargetOf: r selector: sel) ifNotNil: [:t | ^self typeOfFarSend: sel target: t args: argNodes at: node].
     sigs := OrderedCollection new.
     ok := true.
     r isAny ifFalse: [
@@ -1535,6 +1536,32 @@ Object subclass: TypeChecker [
     (r isAny or: [sigs isEmpty]) ifTrue: [^TyType any].
     results := sigs collect: [:s | s result].
     ^TyType union: results
+  ]
+  "--- envois lointains (épique #258, étape 6). Un mandataire typé par ce qu'il désigne
+   (EventualRef<T>, FarRef<T>, LightRef<T>, Promise<T>) transmet ce qu'il ne comprend pas : un tel
+   envoi est vérifié contre la signature de T (sélecteur inconnu, argument contraire) et rend une
+   promesse du résultat, Promise<R> (une promesse de promesse est une promesse : chaînage). Les
+   messages du mandataire lui-même (then:, wait, printString…) gardent les leurs ; sans type désigné
+   (T absent ou any) : rien de vérifié, Promise<any>."
+  farTargetOf: r selector: sel [
+    | c |
+    (r isRef and: [r args size <= 1 and: [#('EventualRef' 'FarRef' 'LightRef' 'Promise') includes: r name]]) ifFalse: [^nil].
+    c := TypeEnvironment classNamed: r.
+    (c canUnderstand: sel) ifTrue: [^nil].
+    ^r args isEmpty ifTrue: [TyType any] ifFalse: [r args first]
+  ]
+  typeOfFarSend: sel target: t args: argNodes at: node [
+    | rt |
+    (t isAny or: [t isUnknown]) ifTrue: [
+      argNodes do: [:a | self typeOf: a].
+      ^TyRef name: 'Promise' args: {TyType any}].
+    rt := self typeOfSend: sel receiverType: t args: argNodes at: node.
+    ^TyRef name: 'Promise' args: {self promisedTypeOf: rt}
+  ]
+  "type promis par une valeur (celui de la promesse qu'elle est, ou elle-même)"
+  promisedTypeOf: t [
+    (t isRef and: [t name = 'Promise']) ifTrue: [^t args isEmpty ifTrue: [TyType any] ifFalse: [self promisedTypeOf: t args first]].
+    ^t
   ]
   "arguments d'un envoi générique : les autres d'abord (liaisons), puis les blocs littéraux avec les
    types attendus en partie liés (leur résultat lie le reste)"

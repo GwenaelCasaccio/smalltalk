@@ -592,3 +592,19 @@ sauf ceux corrigés) ; les autres candidats ne retiraient rien de mesuré :
   l'optimiseur aussi sous `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`.
 - Bancs (`bench/check.sh`, preuve active par défaut) : aucune régression ; dictionary −12 %,
   collection −10 %, identity −10 %, loop −3 %, les autres entre −3 % et +1 % ; référence mise à jour.
+
+### Étape 6 : envois lointains vérifiés (#255)
+
+- `EventualRef`, `FarRef`, `LightRef`, `Promise` deviennent génériques (`84-typesprims.st` :
+  `Promise<T> wait -> T`, `Object eventual -> EventualRef<self>`). `TypeChecker>>farTargetOf:selector:`
+  : un envoi à l'un d'eux, d'un sélecteur que sa classe ne comprend pas (il le transmet), est vérifié
+  comme s'il était envoyé à `T` (sélecteur inconnu, argument contraire, mêmes messages que pour un
+  envoi proche) ; le résultat est `Promise<R>` (`promisedTypeOf:` : une promesse de promesse est
+  une promesse, ce qui type le chaînage). Sans type désigné (`FarRef` seul, `any`) : rien de
+  vérifié, `Promise<any>`. Les signatures sont celles de l'environnement, les mêmes que celles de
+  `TypedBoundary` (étape 6 de #214), connues des deux côtés.
+- Ligne de base : 11 problèmes, aucun nouveau (aucune déclaration du noyau ne donne encore un type
+  désigné à ses références lointaines : les vats du noyau restent `any`).
+- Test : `tests/stl/38-typesfar.st` (sélecteur inconnu et argument contraire par `eventual`,
+  `FarRef<T>`, `LightRef<T>` ; protocole du mandataire ; `FarRef` sans type ; types rendus :
+  `Promise<Integer>`, chaînage, `wait`).

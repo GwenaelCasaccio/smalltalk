@@ -273,6 +273,22 @@ Au shell : `typecheck contracts: Account`, `typecheck contractsOff`. Les primiti
 
 `TypeSpeculation install: (TypeFacts package: 'Banque') run; yourself` donne à l'optimiseur adaptatif les types des receveurs des sites que son profil n'a pas vus (branches froides pendant la chauffe) : ils sont inlinés derrière des gardes de classe, comme ceux du profil. `TypeSpeculation uninstall` revient au profil seul (par défaut).
 
+Les sites vers un retour rapide ou un accesseur ne sont pas proposés (l'envoi coûte moins que l'appelée derrière ses gardes). Mesurée sur les bancs, la spéculation n'ajoute aucun site (le profil voit tous les sites chauds) : elle n'est pas active par défaut. Indépendamment des types, l'optimiseur retire la garde d'un site dont la classe du receveur est **prouvée** (`OptProof` : `self` d'une classe sans sous-classe, littéraux, temporaires qui ne tiennent qu'eux ; jamais un argument ni une variable d'instance, qu'aucune déclaration ne garantit à l'exécution).
+
+## Envois lointains
+
+Un mandataire se type par ce qu'il désigne : `eventual` rend `EventualRef<self>`, et `FarRef<T>`, `LightRef<T>`, `Promise<T>` s'écrivent dans les déclarations. Un message hors du protocole du mandataire (celui-ci le transmet) est vérifié contre `T` et rend une promesse de son résultat ; une promesse de promesse est une promesse :
+
+```smalltalk
+transfer: acct [
+  <arg: #acct type: 'FarRef<Account>'>
+  ^acct deposit: 10                       "Promise<Integer> ; #depositt: ou deposit: 'dix' : signalés"
+]
+(anAccount eventual balance) wait           "Integer"
+```
+
+Les messages du mandataire lui-même (`then:`, `wait`, `printString`…) gardent leurs signatures (`Promise<T> wait -> T`) ; un mandataire sans type désigné (`FarRef`) n'est pas vérifié.
+
 ## Refactorings guidés par les types et CI
 
 `TypeRefactoring new usesOf: #deposit: for: Account` classe les envois de `deposit:` d'après le type de leur receveur : sûrs (le receveur ne peut être qu'un `Account` ou une sous-classe), à revoir (receveur `any`, union avec une autre classe, superclasse) ; les envois à un homonyme d'une autre classe ne sont pas rendus, les symboles littéraux (`perform:`, actions) sont à revoir. `renameSelector: #deposit: to: #credit: in: Account` renomme les définitions de `Account` et de ses sous-classes et les envois sûrs, et rend le reste. Au Browser (menu Types) : « Usages par type », « Renommer le sélecteur (types)… », « Faits de la méthode », « Problèmes de la catégorie… » (filtre par genre).

@@ -1,0 +1,8 @@
+FarUse>>bad: ligne 1 : FarAcct ne comprend pas #depositt:
+FarUse>>badArg: ligne 1 : argument 1 de #deposit: : String au lieu de Integer
+FarUse>>farBad: ligne 1 : FarAcct ne comprend pas #nope
+FarUse>>light: ligne 1 : argument 1 de #deposit: : nil au lieu de Integer
+Promise<Integer>
+Promise<Integer>
+FarAcct
+Promise<Integer>
