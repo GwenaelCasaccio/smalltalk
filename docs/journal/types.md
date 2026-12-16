@@ -663,3 +663,42 @@ sauf ceux corrigés) ; les autres candidats ne retiraient rien de mesuré :
   évitait. Tous les appelants de `subclasses` et `allSubclasses` en profitent.
 - Cliquet : 11,0 millions en normal, 12,8 dans la variante. Plafond `#writtenClassVariables` 205 → 206
   (le cache, déclaré partagé), justifié dans `tests/sunit/inventory.st`.
+
+## Épique #279 : types extraits par inférence
+
+### Étape 0 : mesure de départ des any par origine (#272)
+
+- `TypeFacts>>anyOrigins` / `anyOriginReport` (`84-typeszfacts.st`) : pour chaque argument (méthode
+  sans primitive réelle ni signature déclarée ; les setters et retours rapides, à primitive négative,
+  comptent) et chaque variable d'instance sans type écrit, pourquoi la base de faits donne `any`.
+  Arguments : `analyseFigee`, `envoyeParLeRuntime`, `nommeCommeDonnee` (symbole poussé ou dans un
+  tableau littéral, calculé à part : `computeOpen` met tous les littéraux des méthodes hors de
+  l'ensemble, sélecteurs envoyés compris), `envoyeHorsEnsemble`, `argumentsOuverts`,
+  `receveurInconnu`, `appelantPasseAny`, `elargi`. Variables : `nonEcriteDansEnsemble`,
+  `sousClasseHorsEnsemble`, `valeurCalculee` (résultat d'un envoi), ou le genre de l'écrivain
+  (`setter`, `initialisation` : appelée par une méthode de classe, `autre méthode`) suivi de
+  l'origine de l'argument écrit (`argStoredBy:index:` : PUSH_TEMP suivi de STORE_IVAR).
+  `appelantPasseAny` remonte la chaîne des appelants sur quatre niveaux jusqu'à une cause racine
+  (approximation : les sites ne disent pas quelle expression est passée).
+- Banc `bench/realtime/anyorigins.st` (12 à 35 s par paquet ; `PKGS`, `ANY_DETAIL`). Référence sur
+  Agenda, Discussion, Tableur, Bureau-Composants : 1381 arguments `any` sur 1559 (89 %), 410
+  variables sur 583 (70 %). Par cause racine, sur les 1791 :
+
+  | Cause | Nombre | Part |
+  |---|---|---|
+  | envoyé hors du paquet | 990 | 55 % |
+  | receveur inconnu | 311 | 17 % |
+  | nommé comme donnée | 213 | 12 % |
+  | valeur calculée (résultat d'un envoi) | 110 | 6 % |
+  | appelant qui passe any, cause non trouvée | 109 | 6 % |
+  | sous-classe hors de l'ensemble | 45 | 3 % |
+  | runtime, non écrite | 13 | 1 % |
+
+- Lecture : plus de la moitié vient du monde clos limité au paquet (l'API d'un paquet est appelée
+  par les autres) ; les variables à setter héritent de la même cause. Pour l'inférence optimiste
+  (#273) : un site hors de l'ensemble doit apporter ses types (base plus large, ou types statiques
+  du site) au lieu de rendre l'argument `any` ; un receveur inconnu ne doit plus ouvrir son
+  sélecteur pour toutes les classes. « Nommé comme donnée » mêle de vrais `perform:` et des
+  homonymes (`#count:` nommé ailleurs) : à restreindre aux classes qui peuvent recevoir le symbole.
+- Test : `tests/stl/38-typesanyorigins.st` (chaque origine sur un petit ensemble, cause racine
+  d'une chaîne, rapport).

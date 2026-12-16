@@ -1,0 +1,28 @@
+(#arguments->8 #argumentsAny->6 #variables->4 #variablesAny->3 )
+argument : appelantPasseAny ← envoyeHorsEnsemble : ('AoBox>>aoKeep: 1' )
+argument : envoyeHorsEnsemble : ('AoUse>>aoBlind: 1' 'AoUse>>aoFwd: 1' 'AoUse>>aoOut: 1' )
+argument : nommeCommeDonnee : ('AoBox>>aoW: 1' )
+argument : receveurInconnu : ('AoBox>>aoTake: 1' )
+variable : autre méthode ← appelantPasseAny ← envoyeHorsEnsemble : ('AoBox.keep' )
+variable : autre méthode ← nommeCommeDonnee : ('AoBox.w' )
+variable : valeurCalculee : ('AoBox.calc' )
+nil
+'appelantPasseAny ← envoyeHorsEnsemble'
+1
+nil
+arguments any : 6/8 (75 %)
+variables any : 3/4 (75 %)
+par cause racine :
+  5  envoyeHorsEnsemble
+  2  nommeCommeDonnee
+  1  receveurInconnu
+  1  valeurCalculee
+détail :
+  3  argument : envoyeHorsEnsemble
+  1  argument : appelantPasseAny ← envoyeHorsEnsemble
+  1  argument : nommeCommeDonnee
+  1  argument : receveurInconnu
+  1  variable : autre méthode ← appelantPasseAny ← envoyeHorsEnsemble
+  1  variable : autre méthode ← nommeCommeDonnee
+  1  variable : valeurCalculee
+

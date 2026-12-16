@@ -594,7 +594,7 @@ TypeEnvironment extend [
 "La base de faits"
 Object subclass: TypeFacts [
   | env classes methods ivars openSels work queued maxVisits maxMembers maxDepth maxTargets timeLimitMs
-    complete analyses elapsed openMs fields implMemo defMemo factMemo selfSigMemo sigMemo classMemo anySent progress knownMemo valueSels readSels aliasSels runtimeNames closedMemo argsOpen conformance stamps wholeSystem specs |
+    complete analyses elapsed openMs fields implMemo defMemo factMemo selfSigMemo sigMemo classMemo anySent progress knownMemo valueSels readSels aliasSels runtimeNames closedMemo argsOpen conformance stamps wholeSystem specs dataSels |
   TypeFacts class >> on: aCollection [ ^self on: aCollection env: TypeEnvironment standard ]
   TypeFacts class >> on: aCollection env: anEnv [ ^self new setEnv: anEnv classes: aCollection ]
   "tout le système"
@@ -1194,6 +1194,153 @@ Object subclass: TypeFacts [
     f isNil ifTrue: [^'champ écrit par le runtime'].
     f writesBy isEmpty ifTrue: [^'jamais écrite dans l''ensemble'].
     ^'écrite par ' , (f writesBy keys asArray collect: [:g | g method printString]) asSortedCollection asArray printString
+  ]
+  "--- origines des any (épique #279, étape 0) : pourquoi un argument ou une variable d'instance sans
+   déclaration vaut any. Argument : #analyseFigee, #envoyeParLeRuntime, #nommeCommeDonnee (symbole
+   poussé ou dans un tableau littéral : perform:, menus, actions), #envoyeHorsEnsemble,
+   #argumentsOuverts, #receveurInconnu (le sélecteur est envoyé à un receveur any ou de trop de
+   classes), #appelantPasseAny (un appel vu passe any), #elargi (union trop grande). Variable :
+   #nonEcriteDansEnsemble (runtime, réflexion), #sousClasseHorsEnsemble, #valeurCalculee (résultat
+   d'un envoi ou d'une primitive), #elargi, ou 'setter', 'initialisation', 'autre méthode' suivi de
+   l'origine de l'argument écrit."
+  anyOriginOfArg: i of: aMethod [
+    | f |
+    f := self factOf: aMethod.
+    f isNil ifTrue: [^#horsBase].
+    (self argType: i of: f) isAny ifFalse: [^nil].
+    f frozen ifTrue: [^#analyseFigee].
+    f open ifTrue: [
+      (self class runtimeSelectors includes: f selector) ifTrue: [^#envoyeParLeRuntime].
+      (self dataSymbols includes: f selector) ifTrue: [^#nommeCommeDonnee].
+      ^#envoyeHorsEnsemble].
+    (argsOpen == true and: [f isBlock not]) ifTrue: [^#argumentsOuverts].
+    (f isBlock not and: [anySent includes: f selector]) ifTrue: [^#receveurInconnu].
+    (f argsBy anySatisfy: [:a | (a at: i ifAbsent: [TyType any]) isAny]) ifTrue: [^#appelantPasseAny].
+    ^#elargi
+  ]
+  "origine racine : pour #appelantPasseAny, celle d'un argument any d'un appelant qui passe any
+   (approximation : les sites ne disent pas quelle expression est passée), sur quatre niveaux au
+   plus ; 'appelantPasseAny ← …' si elle est trouvée"
+  anyRootOfArg: i of: aMethod [
+    | o r |
+    o := self anyOriginOfArg: i of: aMethod.
+    o == #appelantPasseAny ifFalse: [^o].
+    r := self rootThroughCallersOf: (self factOf: aMethod) arg: i depth: 4 seen: IdentitySet new.
+    ^r isNil ifTrue: [o] ifFalse: ['appelantPasseAny ← ' , r]
+  ]
+  rootThroughCallersOf: f arg: i depth: d seen: seen [
+    d = 0 ifTrue: [^nil].
+    (seen includes: f) ifTrue: [^nil].
+    seen add: f.
+    f argsBy keysAndValuesDo: [:g :a | ((a at: i ifAbsent: [TyType any]) isAny and: [g isBlock not]) ifTrue: [
+      1 to: g method numArgs do: [:k | | o |
+        o := self anyOriginOfArg: k of: g method.
+        o isNil ifFalse: [
+          o == #appelantPasseAny
+            ifTrue: [(self rootThroughCallersOf: g arg: k depth: d - 1 seen: seen) ifNotNil: [:r | ^r]]
+            ifFalse: [^o]]]]].
+    ^nil
+  ]
+  anyOriginOfIvar: f [
+    (self typeOfIvar: f) isAny ifFalse: [^nil].
+    f stored ifFalse: [^#nonEcriteDansEnsemble].
+    ((classes includes: f definer) and: [self isClosedHierarchy: f definer]) ifFalse: [^#sousClasseHorsEnsemble].
+    f writesBy keysAndValuesDo: [:g :w | (w at: 1) isAny ifTrue: [| k o kind |
+      k := self argStoredBy: g method index: f index.
+      k isNil ifTrue: [^#valeurCalculee].
+      o := self anyRootOfArg: k of: g method.
+      kind := g method selector = (f name , ':') asSymbol
+        ifTrue: ['setter']
+        ifFalse: [(g argsBy keys anySatisfy: [:c | c method methodClass notNil and: [c method methodClass isMeta]])
+          ifTrue: ['initialisation'] ifFalse: ['autre méthode']].
+      ^kind , ' ← ' , (o ifNil: ['?'])]].
+    ^#elargi
+  ]
+  "symboles nommés comme donnée dans tout le système (poussés par PUSH_LIT ou dans un tableau
+   littéral ; pas les sélecteurs envoyés), calculés à la première demande"
+  dataSymbols [
+    dataSels isNil ifFalse: [^dataSels].
+    dataSels := IdentitySet new.
+    TypeStats allClasses do: [:c | {c. c class} do: [:k | k selectorsAndMethodsDo: [:s :m | self addPushedSymbolsOf: m]]].
+    ^dataSels
+  ]
+  addPushedSymbolsOf: m [
+    | code n pc op lits |
+    lits := m literals. code := m instVarAt: 5. n := code size. pc := 1.
+    lits do: [:l | l class == Array ifTrue: [self addArraySymbols: l]].
+    [pc < n] whileTrue: [
+      op := code at: pc.
+      op = 4 ifTrue: [| l | l := lits at: (code at: pc + 1) + 1. l isSymbol ifTrue: [dataSels add: l]].
+      op = 23 ifTrue: [| b | b := lits at: (code at: pc + 1) + 1. b class == CompiledMethod ifTrue: [self addPushedSymbolsOf: b]].
+      pc := pc + (self class lengthOf: op)]
+  ]
+  addArraySymbols: a [ a do: [:e | e isSymbol ifTrue: [dataSels add: e]. e class == Array ifTrue: [self addArraySymbols: e]] ]
+  "numéro (à partir de 1) de l'argument de aMethod rangé tel quel dans la variable d'indice x
+   (PUSH_TEMP k suivi de STORE_IVAR x), nil sinon"
+  argStoredBy: aMethod index: x [
+    | code n pc op |
+    code := aMethod instVarAt: 5. n := code size. pc := 1.
+    [pc + 3 <= n] whileTrue: [
+      op := code at: pc.
+      (op = 5 and: [(code at: pc + 1) < aMethod numArgs and: [(code at: pc + 2) = 10 and: [(code at: pc + 3) = x]]]) ifTrue: [^(code at: pc + 1) + 1].
+      pc := pc + (self class lengthOf: op)].
+    ^nil
+  ]
+  "{totaux. origine -> descriptions} des arguments et variables sans déclaration de l'ensemble
+   (méthodes sans primitive ni signature déclarée, variables sans type écrit)"
+  anyOrigins [
+    | totals r add |
+    totals := Dictionary new.
+    #(#arguments #argumentsAny #variables #variablesAny) do: [:k | totals at: k put: 0].
+    r := Dictionary new.
+    add := [:k :d | (r at: k asString ifAbsentPut: [OrderedCollection new]) add: d].
+    (classes asArray sort: [:a :b | a printString <= b printString]) do: [:side |
+      (side selectors asArray sort; yourself) do: [:sel | | m |
+        m := side compiledMethodAt: sel.
+        "primitive négative : retour rapide ou setter, sans primitive réelle"
+        ((side compositeProvenanceOf: sel) isNil and: [m primitive <= 0 and: [(self isDeclared: sel in: side) not]]) ifTrue: [
+          1 to: m numArgs do: [:i | | o |
+            totals at: #arguments put: (totals at: #arguments) + 1.
+            o := self anyRootOfArg: i of: m.
+            o isNil ifFalse: [
+              totals at: #argumentsAny put: (totals at: #argumentsAny) + 1.
+              add value: 'argument : ' , o value: side printString , '>>' , sel , ' ' , i printString]]]].
+      side instVarNames do: [:n | | f o |
+        (env declaredIvarType: n asString in: side) isNil ifTrue: [
+          f := self ivarFactNamed: n asString in: side.
+          f isNil ifFalse: [
+            totals at: #variables put: (totals at: #variables) + 1.
+            o := self anyOriginOfIvar: f.
+            o isNil ifFalse: [
+              totals at: #variablesAny put: (totals at: #variablesAny) + 1.
+              add value: 'variable : ' , o value: side printString , '.' , n]]]]].
+    ^{totals. r}
+  ]
+  "rapport : parts de any, puis origines par nombre décroissant"
+  anyOriginReport [
+    | o totals r s pct roots |
+    o := self anyOrigins. totals := o at: 1. r := o at: 2.
+    pct := [:a :b | b = 0 ifTrue: ['-'] ifFalse: [(a * 100 // b) printString , ' %']].
+    s := WriteStream on: String new.
+    s nextPutAll: 'arguments any : '; print: (totals at: #argumentsAny); nextPut: $/; print: (totals at: #arguments);
+      nextPutAll: ' ('; nextPutAll: (pct value: (totals at: #argumentsAny) value: (totals at: #arguments)); nextPutAll: ')'; nl.
+    s nextPutAll: 'variables any : '; print: (totals at: #variablesAny); nextPut: $/; print: (totals at: #variables);
+      nextPutAll: ' ('; nextPutAll: (pct value: (totals at: #variablesAny) value: (totals at: #variables)); nextPutAll: ')'; nl.
+    s nextPutAll: 'par cause racine :'; nl.
+    roots := Dictionary new.
+    r keys do: [:k | | i root |
+      i := k size. [i > 0 and: [(k at: i) ~= $ ]] whileTrue: [i := i - 1].
+      root := k copyFrom: i + 1 to: k size.
+      roots at: root put: (roots at: root ifAbsent: [0]) + (r at: k) size].
+    (self sortedCounts: roots) do: [:a | s nextPutAll: '  '; print: a value; nextPutAll: '  '; nextPutAll: a key; nl].
+    s nextPutAll: 'détail :'; nl.
+    (self sortedCounts: (r keys asArray inject: Dictionary new into: [:d :k | d at: k put: (r at: k) size. d]))
+      do: [:a | s nextPutAll: '  '; print: a value; nextPutAll: '  '; nextPutAll: a key; nl].
+    ^s contents
+  ]
+  sortedCounts: aDictionary [
+    ^((aDictionary keys asArray collect: [:k | k -> (aDictionary at: k)])
+      asSortedCollection: [:a :b | a value > b value or: [a value = b value and: [a key <= b key]]]) asArray
   ]
   "graphe d'appels : appelées vues d'une méthode, appelants"
   calleesOf: aMethod [ ^(self factOf: aMethod) ifNil: [#()] ifNotNil: [:f | (f callees collect: [:g | g method]) asArray] ]
