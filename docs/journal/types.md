@@ -388,3 +388,26 @@ sauf ceux corrigés) ; les autres candidats ne retiraient rien de mesuré :
   mesure ne s'en va ; la plus grosse part restante, `pegR` des grammaires générées, 60 lignes, vient
   de la règle « type fixé par la première affectation », pas du langage).
 - Test : `tests/stl/38-typeslanguage.st`.
+
+### Épique #214, étape 8 : types et optimiseur adaptatif (#223)
+- Le profil des envois ne voit que les sites déjà exécutés : un site d'une branche froide pendant
+  la chauffe reste un envoi dans la version optimisée, qui n'est pas refaite quand la branche
+  chauffe (une garde qui ne passe pas retombe sur l'envoi, sans désoptimisation). `Optimizer
+  typeHints:` (variable partagée `TypeHints`, nil par défaut : rien ne change) donne à
+  `chooseSites` les sites que le profil n'a pas vus (absents, ou vus sans classe : jamais
+  exécutés) avec les classes de leur receveur ; ils sont inlinés comme ceux du profil, derrière
+  leurs gardes de classe (le typage n'est pas sûr). Compte `#typedSites` dans `Optimizer stats`.
+- `st/kernel/94-typesspeculation.st` : `TypeSpeculation` (`install:` une base de faits,
+  `uninstall`) : les sites de la base de faits (mêmes pc que le profil), un type en classes
+  concrètes (une classe sans sous-classe, ou la classe et ses feuilles, 4 au plus ; `Boolean` :
+  `True`, `False` ; nil ignoré ; any, protocole, nom inconnu : rien).
+- Mesure (`tests/sunit/optimizertypes.st`) : une méthode chauffée branche froide, puis la branche
+  chauffe : sans types la méthode est refusée (rien à inliner), avec la base de faits le site est
+  inliné (deux classes, gardes) : 1 095 038 → 494 075 instructions pour 1 000 tours (−55 %), mêmes
+  résultats, garde qui ne passe pas correcte. Mais pour un retour rapide (`x [ ^x ]`) l'inlining
+  derrière deux gardes coûte plus que l'envoi (380 851 → 441 944) : l'optimiseur fait déjà ce choix
+  pour les sites du profil ; les types ne changent pas ses critères.
+- Non fait : la chauffe des bancs longs n'est pas mesurée avec les types (base de faits de tout le
+  système : 19 min ; les bancs tournent sans `TypeHints`, inchangés) ; aucune garde retirée (la
+  base de faits n'est pas prouvée sûre : #98). Désoptimisations : aucune de plus par construction
+  (sites typés derrière des gardes qui retombent sur l'envoi).

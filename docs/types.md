@@ -263,6 +263,10 @@ TypeContracts disableAll.
 
 Au shell : `typecheck contracts: Account`, `typecheck contractsOff`. Les primitives ne sont pas gardées ; une méthode gardée garde sa source et ses lignes.
 
+## Types et optimiseur
+
+`TypeSpeculation install: (TypeFacts package: 'Banque') run; yourself` donne à l'optimiseur adaptatif les types des receveurs des sites que son profil n'a pas vus (branches froides pendant la chauffe) : ils sont inlinés derrière des gardes de classe, comme ceux du profil. `TypeSpeculation uninstall` revient au profil seul (par défaut).
+
 ## Refactorings guidés par les types et CI
 
 `TypeRefactoring new usesOf: #deposit: for: Account` classe les envois de `deposit:` d'après le type de leur receveur : sûrs (le receveur ne peut être qu'un `Account` ou une sous-classe), à revoir (receveur `any`, union avec une autre classe, superclasse) ; les envois à un homonyme d'une autre classe ne sont pas rendus, les symboles littéraux (`perform:`, actions) sont à revoir. `renameSelector: #deposit: to: #credit: in: Account` renomme les définitions de `Account` et de ses sous-classes et les envois sûrs, et rend le reste. Au Browser (menu Types) : « Usages par type », « Renommer le sélecteur (types)… », « Faits de la méthode », « Problèmes de la catégorie… » (filtre par genre).

@@ -310,7 +310,7 @@ Object subclass: OptimizerState [
   counts [ ^counts ifNil: [counts := Dictionary new] ]
   proc [ ^proc ] proc: p [ proc := p ]
   sem [ ^sem ] sem: s [ sem := s ]
-  stats [ ^stats ifNil: [stats := Dictionary new. #(#optimized #refused #failed #exhausted) do: [:k | stats at: k put: 0]. stats] ]
+  stats [ ^stats ifNil: [stats := Dictionary new. #(#optimized #refused #failed #exhausted #typedSites) do: [:k | stats at: k put: 0]. stats] ]
 ]
 
 StBytecodes subclass: Optimizer [
@@ -333,7 +333,13 @@ StBytecodes subclass: Optimizer [
    rendu"
   MaxOptimizations := 4.
   State := OptimizerState new.
-  Optimizer class >> sharedVariables [ ^#(#State) ]
+  "sites tirés des types (épique #214, étape 8) : objet qui répond à sitesOf: (pc -> classes), ou nil"
+  TypeHints := nil.
+  Optimizer class >> sharedVariables [ ^#(#State #TypeHints) ]
+  "les types comme points de départ : un site que le profil n'a pas vu (branche encore froide) est
+   inliné d'après le type de son receveur, toujours derrière ses gardes de classe"
+  Optimizer class >> typeHints: anObject [ TypeHints := anObject ]
+  Optimizer class >> typeHints [ ^TypeHints ]
   "le miroir racine : seul endroit qui le nomme (optimiseur et désoptimisation)"
   Optimizer class >> mirror [ ^StructureMirror system ]
   "x : Semaphore de l'optimiseur, SmallInteger seuil (0 coupe), nil ; rend la prochaine méthode chaude"
@@ -466,15 +472,17 @@ StBytecodes subclass: Optimizer [
   "sites inlinés : pc de l'envoi -> #(#(#(classe appelée) …) pcs des blocs littéraux passés en
    arguments, à inliner avec l'appelée)"
   chooseSites [
-    | profile r |
+    | profile r hinted |
     r := Dictionary new.
     profile := method sendProfile.
-    profile isNil ifTrue: [^r].
+    hinted := self typedSites: profile.
+    (profile isNil and: [hinted isEmpty]) ifTrue: [^r].
+    profile isNil ifTrue: [profile := #()].
     "refus pour pas cher : aucun site vers une ou deux classes, rien à inliner (le cas de la plupart
      des méthodes de la file)"
-    (profile anySatisfy: [:site | (site at: 3) not and: [(site at: 2) size between: 1 and: MaxSiteClasses]]) ifFalse: [^r].
+    (hinted isEmpty and: [(profile anySatisfy: [:site | (site at: 3) not and: [(site at: 2) size between: 1 and: MaxSiteClasses]]) not]) ifTrue: [^r].
     reader := self readerFor: method.
-    profile do: [:site | | pc classes i |
+    profile , hinted do: [:site | | pc classes i |
       pc := (site at: 1) - 3.
       classes := site at: 2.
       i := reader instructionAt: pc.
@@ -489,6 +497,23 @@ StBytecodes subclass: Optimizer [
             ifTrue: [callees add: (Array with: c with: m)]].
         callees isEmpty ifFalse: [r at: pc put: (Array with: callees asArray with: blocks)]]].
     ^r
+  ]
+  "sites que le profil n'a pas vus (absents ou sans classe), d'après les types (TypeHints), à la forme d'un site du profil
+   (pc + 3, classes, false) ; vide sans TypeHints"
+  typedSites: profile [
+    | seen r d |
+    TypeHints isNil ifTrue: [^#()].
+    d := [TypeHints sitesOf: method] on: Error do: [:e | nil].
+    (d isNil or: [d isEmpty]) ifTrue: [^#()].
+    seen := Set new.
+    profile isNil ifFalse: [profile do: [:site |
+      "un site jamais exécuté a un profil vide"
+      ((site at: 3) or: [(site at: 2) notEmpty]) ifTrue: [seen add: (site at: 1) - 3]]].
+    r := OrderedCollection new.
+    d keysAndValuesDo: [:pc :classes |
+      ((seen includes: pc) not and: [classes size between: 1 and: MaxSiteClasses]) ifTrue: [r add: {pc + 3. classes. false}]].
+    r isEmpty ifFalse: [self class stats at: #typedSites put: (self class stats at: #typedSites) + r size].
+    ^r asArray
   ]
   "pcs des PUSH_BLOCK qui poussent les derniers arguments de l'envoi à pc, juste avant lui (blocs
    littéraux acceptés) ; vide sinon"
@@ -1352,5 +1377,5 @@ CompiledMethod extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association ByteArray Class CompiledMethod Context Dictionary Error IdentityDictionary Object OrderedCollection Semaphore Set
-  SmallInteger StBytecodes StructureMirror SystemDictionary"
+"requires: Array Association ByteArray Class CompiledMethod Context Dictionary Error IdentityDictionary Object
+  OrderedCollection Semaphore Set SmallInteger StBytecodes StructureMirror SystemDictionary"

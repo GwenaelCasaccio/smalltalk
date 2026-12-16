@@ -55,10 +55,11 @@ TestCase subclass: InventoryTest [
    class >> cliRun: (Transcript : la sortie de st typecheck), fs (Fs : la ligne de base) et TypeCheckRun
    class >> evaluateParts:with: (VmWorld : vérification répartie dans des VM enfants), épique #214 ;
    789 -> 790 : TypeFacts>>verifyLive (Smalltalk gc : faits vérifiés contre les objets vivants, épique
-   #214, étape 2)"
+   #214, étape 2). #writtenClassVariables 204 -> 205 : Optimizer TypeHints (déclarée partagée : les
+   types comme points de départ de l'optimiseur, épique #214, étape 8)"
   InventoryTest class >> ceilings [
     ^#(#(#service 16) #(#state 9) #(#serviceMethods 790) #(#stateMethods 18)
-       #(#writtenClassVariables 204) #(#stateClassVariables 22) #(#undeclaredClassVariables 174) #(#primitiveMethods 316))
+       #(#writtenClassVariables 205) #(#stateClassVariables 22) #(#undeclaredClassVariables 174) #(#primitiveMethods 316))
   ]
   testCeilings [
     | s |
