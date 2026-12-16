@@ -1,55 +1,11 @@
-Assembly>>computeOrder	notUnderstood	nil ne comprend pas #value:value:
-BigText class>>render:rows:maxWidth:	condition	to:do: : Integer | nil au lieu de Integer
-Browser>>canRunTests	notUnderstood	Behavior ne comprend pas #isAbstract
-CalendarEvent>>lastDayFrom:	notUnderstood	Duration ne comprend pas #date
-Composite class>>variantNamed:	notUnderstood	Behavior ne comprend pas #isComponentClass
-Composite class>>variantNamed:	notUnderstood	Behavior ne comprend pas #isComposite
-Composite class>>variantNamed:	notUnderstood	Behavior ne comprend pas #isVariant
-Composite class>>variantNamed:	notUnderstood	Behavior ne comprend pas #layout
-CompositeLayout>>mount	notUnderstood	Behavior ne comprend pas #layout
-DataColumn>>valueIn:at:	notUnderstood	SequenceableCollection ne comprend pas #at:ifAbsent:
-Desktop>>launch:	notUnderstood	Behavior ne comprend pas #launchIn:
-FarRef>>=	notUnderstood	self (FarRef) ne comprend pas #==
-FarRef>>~~	notUnderstood	self (FarRef) ne comprend pas #==
-Grammar>>r_foreign:with:	notUnderstood	Class ne comprend pas #ensureCompiled
-Grammar>>r_foreign:with:	notUnderstood	Class ne comprend pas #ruleSelector:
 ImageChangelog>>migrate:to:	notUnderstood	ImageRewriter ne comprend pas #schema
-ImageFile class>>digest:	argument	argument 1 de #value: : Integer | nil au lieu de Integer
 ImageMigrationChain>>migrate:to:	notUnderstood	ImageRewriter ne comprend pas #rehashCollections:
 ImageMigrationChain>>migrate:to:	notUnderstood	ImageRewriter ne comprend pas #translateCode
-ImageSnapshotStore>>bytesOfHex:	argument	argument 1 de #value: : Integer | nil au lieu de Integer
-Integer>>raisedTo:	result	résultat Float : Integer attendu
-Integer>>raisedTo:	result	résultat Number : Integer attendu
-LightRef>>=	notUnderstood	self (LightRef) ne comprend pas #==
-LightRef>>~~	notUnderstood	self (LightRef) ne comprend pas #==
-MembraneRef>>=	notUnderstood	self (MembraneRef) ne comprend pas #==
-MembraneRef>>~~	notUnderstood	self (MembraneRef) ne comprend pas #==
-Mock>>mockDefault:	notUnderstood	self (Mock) ne comprend pas #==
-Mock>>~~	notUnderstood	self (Mock) ne comprend pas #==
-Number>>to:	argument	argument 1 de #from:to:by: : self au lieu de Integer
-Number>>to:	argument	argument 2 de #from:to:by: : Number au lieu de Integer
-Number>>to:by:	argument	argument 1 de #from:to:by: : self au lieu de Integer
-Number>>to:by:	argument	argument 2 de #from:to:by: : Number au lieu de Integer
-Number>>to:by:	argument	argument 3 de #from:to:by: : Number au lieu de Integer
 Object>>applyTo:	notUnderstood	self (Object) ne comprend pas #value:
 Object>>ifNil:ifNotNil:	argument	bloc [:self | any] appelé avec 0 argument(s)
 Object>>ifNotNil:	argument	bloc [:self | any] appelé avec 0 argument(s)
-ObjectDB class>>distributeDirty	notUnderstood	Integer ne comprend pas #at:
-ObjectDB class>>distributeDirty	notUnderstood	Integer ne comprend pas #at:
 OutlineNode>>detailPaneIn:	notUnderstood	self (OutlineNode) ne comprend pas #detailText
 OutlineNode>>detailPaneIn:	notUnderstood	self (OutlineNode) ne comprend pas #detailText:
 OutlineNode>>rename:	notUnderstood	self (OutlineNode) ne comprend pas #title:
-PlannerHtml class>>month:of:	notUnderstood	Date ne comprend pas #//
-Promise>>=	notUnderstood	self (Promise) ne comprend pas #==
-Promise>>~~	notUnderstood	self (Promise) ne comprend pas #==
-Recurrence>>firstPeriodOf:for:	notUnderstood	Date ne comprend pas #//
 RemoteWindow class>>id:remote:title:	notUnderstood	Window ne comprend pas #setId:remote:
-SheetRange>>to:	notUnderstood	SequenceableCollection ne comprend pas #to:
-StScanner class>>buildTables	notUnderstood	Symbol ne comprend pas #+
-StScanner class>>buildTables	notUnderstood	Symbol ne comprend pas #+
-StScanner class>>buildTables	notUnderstood	Symbol ne comprend pas #+
-TestCommand>>class:	notUnderstood	Behavior ne comprend pas #suite
 TextUndoBatch class>>parts:before:after:versions:and:	notUnderstood	TextUndo ne comprend pas #setParts:
-TypeChecker>>componentRefType:	notUnderstood	Behavior ne comprend pas #isComponentClass
-TypeChecker>>componentRefType:	notUnderstood	Behavior ne comprend pas #isComposite
-TypeChecker>>componentRefType:	notUnderstood	Behavior ne comprend pas #layout

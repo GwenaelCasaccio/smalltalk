@@ -1216,6 +1216,9 @@ Object subclass: TypeChecker [
     | name b t |
     name := node variable name asString.
     b := bindings at: name ifAbsent: [nil].
+    "v := [… v …] : dans le bloc (exécuté plus tard), v est le bloc lui-même (bloc récursif), pas sa
+     valeur d'avant"
+    (node value isBlock and: [b notNil and: [b kind == #inferred]]) ifTrue: [facts at: name put: TyType any].
     t := (b notNil and: [b declared notNil]) ifTrue: [self typeOf: node value expected: b declared] ifFalse: [self typeOf: node value].
     assigned add: name.
     spans isNil ifFalse: [self note: node variable type: t].
@@ -1486,6 +1489,9 @@ Object subclass: TypeChecker [
   "envoi de sel à une valeur de type r : compris par chaque membre, arguments, résultat"
   typeOfSend: sel receiverType: r args: argNodes at: node [
     | sigs results ok argTypes |
+    "== : envoi spécial jamais cherché (comparaison d'identité), compris de tout objet, même d'un
+     mandataire sans superclasse ; son argument est vu pour ses propres problèmes"
+    sel == #== ifTrue: [argNodes do: [:x | self typeOf: x]. ^TyRef name: 'Boolean' args: #()].
     (r isBlockType and: [#(#value #value: #value:value: #value:value:value: #value:value:value:value:) includes: sel]) ifTrue: [
       ^self typeOfBlockValue: r args: argNodes at: node].
     sigs := OrderedCollection new.
@@ -1688,6 +1694,13 @@ Object subclass: TypeChecker [
       (a at: 2) keysAndValuesDo: [:k :x | r at: k put: x].
       (b at: 2) keysAndValuesDo: [:k :x | r at: k put: x].
       ^{Dictionary new. r}].
+    "v superclass == C (C classe nommée) : v hérite de C, sa métaclasse (vrai seulement)"
+    ((sel == #== and: [node receiver isMessage and: [node receiver selector == #superclass and: [node receiver receiver isVariable]]])
+        and: [node arguments first isVariable]) ifTrue: [| g w |
+      w := node receiver receiver name asString.
+      g := Smalltalk at: node arguments first name ifAbsent: [nil].
+      ((g notNil and: [g isKindOf: Behavior]) and: [(#('self' 'super' 'thisContext') includes: w) not]) ifTrue: [
+        ^{Dictionary new at: w put: (TyMeta of: (TyRef name: g name asString args: #())); yourself. Dictionary new}]].
     "(v := expression) notNil : le test porte sur v (déjà affectée quand la condition est vue)"
     v := node receiver isVariable
       ifTrue: [node receiver name asString]
@@ -1707,13 +1720,30 @@ Object subclass: TypeChecker [
         rest := t members reject: [:m | (m isAny or: [m isUnknown]) not and: [self assignable: m to: c]].
         ^{Dictionary new at: v put: c; yourself.
           (t isUnion and: [rest size < t members size]) ifTrue: [Dictionary new at: v put: (TyType union: rest); yourself] ifFalse: [Dictionary new]}]].
+    "une classe qui hérite d'une classe nommée : sa métaclasse (vrai seulement : faux n'exclut rien)"
+    ((sel == #inheritsFrom: or: [sel == #includesBehavior:]) and: [node arguments first isVariable]) ifTrue: [| g |
+      g := Smalltalk at: node arguments first name ifAbsent: [nil].
+      (g notNil and: [g isKindOf: Behavior]) ifTrue: [
+        ^{Dictionary new at: v put: (TyMeta of: (TyRef name: g name asString args: #())); yourself. Dictionary new}]].
+    "comprend le message : any (le type ne dit pas « comprend sel »)"
+    (sel == #respondsTo: and: [node arguments first isLiteral and: [node arguments first value isSymbol]]) ifTrue: [
+      ^{Dictionary new at: v put: TyType any; yourself. Dictionary new}].
     (#(#isString #isSymbol #isInteger #isNumber #isCharacter #isArray) includes: sel) ifTrue: [| n |
       n := (Dictionary new at: #isString put: 'String'; at: #isSymbol put: 'Symbol'; at: #isInteger put: 'Integer';
         at: #isNumber put: 'Number'; at: #isCharacter put: 'Character'; at: #isArray put: 'Array'; yourself) at: sel.
-      ^{Dictionary new at: v put: (TyRef name: n args: #()); yourself. Dictionary new}].
+      "faux : les membres de l'union qui sont de ce genre sont exclus (comme isKindOf:)"
+      ^{Dictionary new at: v put: (TyRef name: n args: #()); yourself. self facts: v type: t without: n}].
     ^none
   ]
   isNilNode: n [ ^n isVariable and: [n name == #nil] ]
+  "faits de v quand elle n'est pas de la classe nommée : l'union sans ses membres de cette classe"
+  facts: v type: t without: aName [
+    | c rest |
+    t isUnion ifFalse: [^Dictionary new].
+    c := TyRef name: aName args: #().
+    rest := t members reject: [:m | (m isAny or: [m isUnknown]) not and: [self assignable: m to: c]].
+    ^(rest isEmpty or: [rest size = t members size]) ifTrue: [Dictionary new] ifFalse: [Dictionary new at: v put: (TyType union: rest); yourself]
+  ]
   typeOfVariableNamed: aString [
     | b |
     (facts includesKey: aString) ifTrue: [^facts at: aString].

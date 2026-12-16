@@ -357,7 +357,7 @@ Object subclass: PlannerHtml [
     s nextPutAll: '<h1>'; nextPutAll: (self esc: title); nextPutAll: '</h1>'; nl; nextPutAll: '<table><tr>'.
     1 to: 7 do: [:i | s nextPutAll: '<th>'; nextPutAll: (Date dayNames at: i); nextPutAll: '</th>'].
     s nextPutAll: '</tr>'; nl.
-    0 to: (last - first) // 7 do: [:w |
+    0 to: (last days - first days) // 7 do: [:w |
       s nextPutAll: '<tr>'.
       0 to: 6 do: [:d | | day |
         day := first + (w * 7) + d.

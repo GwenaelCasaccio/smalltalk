@@ -119,7 +119,7 @@ TypeDeclarations subclass: KernelTypes [
       '< Number -> Boolean' '<= Number -> Boolean' '> Number -> Boolean' '>= Number -> Boolean'
       'max: Integer -> Integer' 'min: Integer -> Integer' 'between: Integer and: Integer -> Boolean'
       'abs -> Integer' 'negated -> Integer' 'squared -> Integer' 'gcd: Integer -> Integer' 'lcm: Integer -> Integer'
-      'factorial -> Integer' 'raisedTo: Integer -> Integer' 'even -> Boolean' 'odd -> Boolean' 'isPrime -> Boolean'
+      'factorial -> Integer' '<N: Number> raisedTo: N -> N' 'even -> Boolean' 'odd -> Boolean' 'isPrime -> Boolean'
       'bitAnd: Integer -> Integer' 'bitOr: Integer -> Integer' 'bitXor: Integer -> Integer' 'bitShift: Integer -> Integer'
       'asCharacter -> Character' 'asInteger -> Integer' 'timesRepeat: [any] -> self' 'printString: Integer -> String'
       'printString -> String' 'printPaddedWith: Character to: Integer -> String' 'radix: Integer -> String').
@@ -162,7 +162,7 @@ TypeDeclarations subclass: KernelTypes [
       'asArray -> Array<T>' 'asOrderedCollection -> OrderedCollection<T>' 'do: [:T | any] separatedBy: [any] -> self'
       'max -> T' 'min -> T' 'asSet -> Set<T>' 'asSortedCollection -> SortedCollection<T>'
       'asSortedCollection: [:T :T | Boolean] -> SortedCollection<T>').
-    env class: 'SequenceableCollection<T>' super: 'Collection<T>' sigs: #('first -> T' 'last -> T' ', SequenceableCollection<T> -> SequenceableCollection<T>'
+    env class: 'SequenceableCollection<T>' super: 'Collection<T>' sigs: #('first -> T' 'last -> T' '<R> at: Integer ifAbsent: [R] -> T | R' ', SequenceableCollection<T> -> SequenceableCollection<T>'
       'at: Integer -> T' 'at: Integer put: T -> T' 'indexOf: any -> Integer' 'copyFrom: Integer to: Integer -> SequenceableCollection<T>'
       'reversed -> SequenceableCollection<T>' 'reverse -> SequenceableCollection<T>'
       'doWithIndex: [:T :Integer | any] -> self' 'keysAndValuesDo: [:Integer :T | any] -> self' 'reverseDo: [:T | any] -> self'
@@ -183,7 +183,7 @@ TypeDeclarations subclass: KernelTypes [
       'sortBlock: [:T :T | Boolean] -> self' 'median -> T' 'copy -> self').
     env classSide: 'SortedCollection' sigs: #('sortBlock: [:any :any | Boolean] -> instance').
     env class: 'Interval' super: 'SequenceableCollection<Integer>' sigs: #('at: Integer -> Integer' 'size -> Integer').
-    env classSide: 'Interval' sigs: #('from: Integer to: Integer by: Integer -> Interval').
+    env classSide: 'Interval' sigs: #('from: Number to: Number by: Number -> Interval').
     env class: 'Dictionary<K, V>' super: 'Collection<V>' sigs: #('at: K -> V' 'at: K put: V -> V' '<R> at: K ifAbsent: [R] -> V | R'
       'at: K ifAbsentPut: [V] -> V' 'includesKey: K -> Boolean' 'removeKey: K -> V' '<R> removeKey: K ifAbsent: [R] -> V | R'
       'keys -> OrderedCollection<K>' 'values -> OrderedCollection<V>' 'keysAndValuesDo: [:K :V | any] -> self' 'keysDo: [:K | any] -> self'

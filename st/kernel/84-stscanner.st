@@ -30,7 +30,7 @@ Object subclass: StScanner [
   StScanner class >> classes [ ^Classes ifNil: [self buildTables. Classes] ]
   StScanner class >> dispatch [ ^Dispatch ifNil: [self buildTables. Dispatch] ]
   StScanner class >> buildTables [
-    | t d p a |
+    | t d p |
     t := ByteArray new: 256.
     d := Array new: 256 withAll: #scanBad.
     p := Array new: 256.
@@ -41,10 +41,11 @@ Object subclass: StScanner [
       (self isBinaryChar: c) ifTrue: [d at: c + 1 put: #scanBinary].
       (self isLetter: c) ifTrue: [d at: c + 1 put: #scanIdentifier].
       (self isDigit: c) ifTrue: [d at: c + 1 put: #scanNumber]].
-    a := #(39 #scanString 36 #scanCharacter 35 #scanHash 58 #scanColon 45 #scanMinus 124 #scanBar).
-    1 to: a size by: 2 do: [:i | d at: (a at: i) + 1 put: (a at: i + 1)].
-    a := #(94 #caret 46 #dot 59 #semi 40 #lpar 41 #rpar 91 #lbrack 93 #rbrack 123 #lbrace 125 #rbrace 33 #bang).
-    1 to: a size by: 2 do: [:i | d at: (a at: i) + 1 put: #scanPunct. p at: (a at: i) + 1 put: (a at: i + 1)].
+    "paires (code, sélecteur) : chaque position garde son type"
+    #(#(39 #scanString) #(36 #scanCharacter) #(35 #scanHash) #(58 #scanColon) #(45 #scanMinus) #(124 #scanBar))
+      do: [:e | d at: e first + 1 put: e last].
+    #(#(94 #caret) #(46 #dot) #(59 #semi) #(40 #lpar) #(41 #rpar) #(91 #lbrack) #(93 #rbrack) #(123 #lbrace) #(125 #rbrace) #(33 #bang))
+      do: [:e | d at: e first + 1 put: #scanPunct. p at: e first + 1 put: e last].
     Punct := p.
     Dispatch := d.
     Classes := t

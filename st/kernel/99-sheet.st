@@ -145,7 +145,7 @@ SequenceableCollection subclass: SheetRange [
   from: a to: b [ ^SheetRange sheet: sheet left: left right: right top: a bottom: b owner: owner ]
   "colonnes de celle-ci jusqu'à une autre (A to: C)"
   to: aRange [
-    (aRange isKindOf: SheetRange) ifFalse: [^super to: aRange].
+    (aRange isKindOf: SheetRange) ifFalse: [^self error: 'to: : une colonne attendue (A to: C)'].
     ^SheetRange sheet: sheet left: (left min: aRange left) right: (right max: aRange right) top: top bottom: bottom owner: owner
   ]
   rows [ ^(top to: self bottom) asArray collect: [:r | (left to: right) asArray collect: [:c | sheet valueAtRow: r column: c]] ]

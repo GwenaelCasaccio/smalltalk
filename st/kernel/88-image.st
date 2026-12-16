@@ -385,7 +385,8 @@ Object subclass: ImageFile [
     | hex r |
     hex := Sha256 hexDigestOf: aString.
     r := String new: 32.
-    1 to: 32 do: [:i | r at: i put: (Character value: (Integer readFrom: (hex copyFrom: i * 2 - 1 to: i * 2) radix: 16))].
+    1 to: 32 do: [:i |
+      r at: i put: (Character value: ((Integer readFrom: (hex copyFrom: i * 2 - 1 to: i * 2) radix: 16) ifNil: [^ImageFormatError new signal: 'image: bad hex digest']))].
     ^r
   ]
   "somme d'une image : SHA-256 des sommes de ses blocs de 1 Mio (lus un à un)"

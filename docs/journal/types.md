@@ -466,3 +466,41 @@ sauf ceux corrigés) ; les autres candidats ne retiraient rien de mesuré :
 - Tests : `tests/stl/38-typesflow.st` (branches séparées, union des fins, branche qui sort,
   rétrécissement gardé, tour précédent, un seul passage relevé), `tests/sunit/calendar.st`
   (événement d'un jour neuf créé par le formulaire).
+
+### Étape 2 : ligne de base sous 50 (#251)
+- Les 55 lignes restantes classées à la main ; causes communes devenues des règles
+  (`84-typesverify.st`) :
+  - `==` est un envoi spécial jamais cherché : compris de tout objet, même d'un mandataire sans
+    superclasse (`FarRef`, `LightRef`, `MembraneRef`, `Promise`, `Mock` : 10 lignes) ;
+  - rétrécissements dans la branche vraie : `x inheritsFrom: C` / `includesBehavior:` et
+    `x superclass == C` (C classe nommée) donnent `C class` ; `x respondsTo: #sel` donne `any` ;
+    dans la branche fausse de `isInteger`, `isString`… la classe est retirée de l'union (comme
+    `isKindOf:`) ;
+  - bloc récursif : dans `v := [… v …]`, le bloc voit `v` comme `any` (il sera le bloc), pas son nil
+    d'avant.
+- Déclarations : `Interval class >> from:to:by:` prend des `Number` (`1.5 to: 3`) ;
+  `Integer>>raisedTo:` est `<N: Number> raisedTo: N -> N` (entier pour un exposant entier, flottant
+  pour un flottant ; seul un exposant entier négatif donne une fraction).
+- **Vrais défauts corrigés** : `SheetRange>>to:` d'autre chose qu'une colonne envoyait `super to:`,
+  que `SequenceableCollection` ne comprend pas (`doesNotUnderstand:`) : erreur nommée de la formule ;
+  `DataColumn>>valueIn:at:` envoyait `at:ifAbsent:` à toute `SequenceableCollection` (seuls `Array`
+  et `OrderedCollection` le comprenaient : une rangée `Interval` ou chaîne échouait) :
+  `SequenceableCollection>>at:ifAbsent:` ; `Desktop>>launch:` d'une classe qui n'est pas une
+  application : message au lieu d'un `doesNotUnderstand:`.
+- Code écrit sans ambiguïté de type : différences de dates par `days` (`Date - Date` et
+  `Date - Integer` partagent un sélecteur), `aDateTime + (duration - 1 second)`, tables du scanner
+  en paires `#(#(39 #scanString) …)` (un tableau plat alterné mêle entiers et symboles), test du
+  débordement de `distributeDirty` par `isInteger`, chiffres hexadécimaux invalides d'une empreinte :
+  `ImageFormatError`, bords de `BigText` vérifiés ensemble.
+- Ligne de base : 55 → **11**. Restent, par cause :
+  - constructeur de classe hérité (`X class >> c [ ^self new … ]` appelé sur une sous-classe) typé
+    par la classe qui le définit (5 : `TextUndoBatch`, `RemoteWindow`, `ImageEditor on:` ×3) :
+    l'inférence par bytecodes résout `self new` dans la classe qui définit ; garder `instance`
+    symbolique jusqu'à l'appelant demande de reprendre la résolution des envois de
+    `TyBytecodeInferrer` ;
+  - message des seules sous-classes, gardé par `respondsTo:` ou `isTextual` sur `self`
+    (`OutlineNode>>rename:`, `detailPaneIn:` : 3) : le rétrécissement ne porte que sur une variable ;
+  - `ifNotNil:` d'`Object` accepte un bloc sans argument, que sa déclaration `[:self | any]` exclut
+    (2) : il faudrait une union de types de blocs ;
+  - `Object>>applyTo:` (étage d'un tube : tout ce qui comprend `value:`) : protocole implicite voulu.
+- Tests : `tests/stl/38-typesrules.st` (chaque règle et les défauts corrigés).

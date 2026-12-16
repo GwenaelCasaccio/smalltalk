@@ -74,8 +74,8 @@ Object subclass: Recurrence [
   firstPeriodOf: start for: d1 [
     | n |
     (count notNil or: [d1 <= start]) ifTrue: [^0].
-    frequency == #day ifTrue: [n := d1 - start].
-    frequency == #week ifTrue: [n := (d1 startOfWeek - start startOfWeek) // 7].
+    frequency == #day ifTrue: [n := d1 days - start days].
+    frequency == #week ifTrue: [n := (d1 startOfWeek days - start startOfWeek days) // 7].
     frequency == #month ifTrue: [n := (d1 year * 12 + d1 month) - (start year * 12 + start month)].
     frequency == #year ifTrue: [n := d1 year - start year].
     ^(n // interval - 1) max: 0
@@ -203,7 +203,7 @@ Object subclass: CalendarEvent [
   except: aDate [ self needsRecurrence. recurrence except: aDate ]
   "--- occurrences"
   "dernier jour touché (fin exclue ; une durée nulle touche le jour du début)"
-  lastDayFrom: aDateTime [ ^duration isZero ifTrue: [aDateTime date] ifFalse: [(aDateTime + duration - 1 second) date] ]
+  lastDayFrom: aDateTime [ ^duration isZero ifTrue: [aDateTime date] ifFalse: [(aDateTime + (duration - 1 second)) date] ]
   spanDays [ ^(self lastDayFrom: start) - start date ]
   occurrencesFrom: d1 to: d2 [
     | dates |
