@@ -472,12 +472,12 @@ StBytecodes subclass: Optimizer [
   "sites inlinés : pc de l'envoi -> #(#(#(classe appelée) …) pcs des blocs littéraux passés en
    arguments, à inliner avec l'appelée)"
   chooseSites [
-    | profile r hinted |
+    | prof profile r hinted |
     r := Dictionary new.
-    profile := method sendProfile.
-    hinted := self typedSites: profile.
-    (profile isNil and: [hinted isEmpty]) ifTrue: [^r].
-    profile isNil ifTrue: [profile := #()].
+    prof := method sendProfile.
+    hinted := self typedSites: prof.
+    (prof isNil and: [hinted isEmpty]) ifTrue: [^r].
+    profile := prof isNil ifTrue: [#()] ifFalse: [prof].
     "refus pour pas cher : aucun site vers une ou deux classes, rien à inliner (le cas de la plupart
      des méthodes de la file)"
     (hinted isEmpty and: [(profile anySatisfy: [:site | (site at: 3) not and: [(site at: 2) size between: 1 and: MaxSiteClasses]]) not]) ifTrue: [^r].

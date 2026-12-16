@@ -46,7 +46,7 @@ Object subclass: TypeSpeculation [
     c := TypeEnvironment standard liveClassNamed: m name.
     c isNil ifTrue: [^nil].
     m name = 'Boolean' ifTrue: [^{True. False}].
-    leaves := ({c} , c allSubclasses asArray) select: [:k | k subclasses isEmpty].
+    leaves := (({c} , c allSubclasses asArray) select: [:k | k subclasses isEmpty]) asArray.
     "la classe elle-même peut avoir des instances (sauf une classe abstraite, qu'on ne sait pas dire) :
      gardée avec ses feuilles"
     (leaves includes: c) ifFalse: [leaves := {c} , leaves].
