@@ -47,9 +47,12 @@ TestCase subclass: InventoryTest [
    le seul accès aux fichiers du Tableur (ouvrir, enregistrer, CSV) ; épique #168 ; 779 -> 781 :
    DeckTool >> fs (fichiers .deck) et SlideRenderer >> resultOf: (Compiler : le code « live » d'une
    présentation de confiance) ; 781 -> 782 : DeckTool >> askBroadcast (Platform : l'adresse du
-   réflecteur proposée pour diffuser) ; épique #190"
+   réflecteur proposée pour diffuser) ; épique #190 ; 782 -> 784 (2026-12-16) : DateTime class >>
+   wallClock (seul accès à l'heure murale des heures et instants) et EventCalendar class >> fs (seul
+   accès aux fichiers des calendriers) ; 784 -> 785 : AgendaTool >> askShare: (Platform : l'adresse
+   du réflecteur proposée pour partager un calendrier) ; agenda, épique #202"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 782) #(#stateMethods 18)
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 785) #(#stateMethods 18)
        #(#writtenClassVariables 204) #(#stateClassVariables 22) #(#undeclaredClassVariables 174) #(#primitiveMethods 316))
   ]
   testCeilings [

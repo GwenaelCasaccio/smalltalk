@@ -306,7 +306,11 @@ Command subclass: AgendaCommand [
   agenda overdue       overdue tasks       agenda today    due today
   agenda week          overdue or due within 7 days
   agenda tagged: #x    tasks tagged x      agenda all      every task (an Agenda)
-  agenda ==> where: [:e | e priority = 1] ==> sortBy: [:e | e dueKey]' ]
+  agenda ==> where: [:e | e priority = 1] ==> sortBy: [:e | e dueKey]
+  agenda calendars     the calendars of ~/.st/agenda (EventCalendar)
+  agenda events        events and due tasks of the next 7 days (occurrences)
+  agenda on: ''2026-12-17''  events and due tasks of one day
+  agenda add: ''Dentist'' at: ''2026-12-17 10:00'' for: 30 minutes   new event (first calendar, saved)' ]
   "toutes les bases de plans du registre (PlanBases), sinon les plans du répertoire courant"
   all [ ^PlanBases current names isEmpty ifTrue: [Agenda directory: '.'] ifFalse: [Agenda bases: nil] ]
   base: aName [ ^(Agenda bases: (Array with: aName)) open ]
@@ -375,15 +379,14 @@ View subclass: AgendaStatus [
     t := self theme.
     c fill: c bounds attr: t status.
     "(l'agenda n'est pas encore lu au premier dessin d'un agenda ouvert depuis un autre processus)"
-    right := tool entryCount printString , ' tâches' , tool basesText , ' · ' ,
-      (tool agenda isNil ifTrue: [Date today] ifFalse: [tool agenda today]) isoString.
+    right := tool statusRight.
     c text: ' ' , tool viewLabels x: 0 y: 0 width: (c width - (Utf8 columnsOf: right) - 1 max: 0) attr: t status.
     c text: right x: (c width - (Utf8 columnsOf: right) max: 0) y: 0 attr: t status
   ]
 ]
 
 Application subclass: AgendaTool [
-  | window list status agenda source viewIndex baseFilter basesMode subscriptions reloadPending |
+  | window list status agenda source viewIndex baseFilter basesMode subscriptions reloadPending pane planner plannerView calendarPaths editLog reminders shares |
   "bases montrées (nil : toutes), gardées d'une ouverture à l'autre"
   FilterPath := nil.
   AgendaTool class >> filterPath [ ^FilterPath ifNil: [Fs expand: '~/.st/plans/agenda'] ]
@@ -416,32 +419,12 @@ Application subclass: AgendaTool [
     | bases |
     bases := ([PlanBases current entries collect: [:a | a value]] on: Error do: [:e | #()]) asArray.
     "sans base : les plans du répertoire courant (lus seulement)"
-    ^({Fs dirname: PlanBases current path. Fs dirname: self filterPath} , bases) asSet asArray
+    ^({Fs dirname: PlanBases current path. Fs dirname: self filterPath. self calendarDirectory} , bases) asSet asArray
       , (bases isEmpty ifTrue: [{{Fs absolute: Fs cwd. false}}] ifFalse: [#()])
   ]
-  AgendaTool class >> appDescription [ ^'tâches des plans du répertoire : semaine, à faire, fait, étiquettes' ]
+  AgendaTool class >> appDescription [ ^'calendriers et tâches des plans : mois, semaine, jour, à venir ; tâches à faire, faites, par étiquette' ]
   AgendaTool class >> appCategory [ ^'Organisation' ]
-  AgendaTool class >> defineActions: a [
-    super defineActions: a.
-    "(1 to: 9) do: et non to:do: (inliné : sa variable serait partagée par les blocs)"
-    (1 to: 9) do: [:i |
-      ((a name: ('view' , i printString) asSymbol label: 'Vue ' , i printString do: [:t | t showView: i])
-        category: 'Vues'; yourself) visible: [:t | i <= t class views size]].
-    (a name: #reload label: 'Recharger' do: [:t | t reload]) category: 'Tâches'.
-    (a name: #advance label: 'État suivant' do: [:t | t advance]) category: 'Tâches'.
-    (a name: #openEntry label: 'Ouvrir la tâche' do: [:t | t openEntry: t selectedEntry]) category: 'Tâches'; shortcutText: 'Entrée'.
-    ((a name: #chooseBases label: 'Bases montrées…' do: [:t | t chooseBases]) category: 'Bases'; yourself)
-      visible: [:t | t isBasesMode].
-    ((a name: #allBases label: 'Toutes les bases' do: [:t | t showBases: nil]) category: 'Bases'; yourself)
-      visible: [:t | t isBasesMode]
-  ]
-  AgendaTool class >> defineKeys: k [
-    super defineKeys: k.
-    1 to: 9 do: [:i | k bind: i printString to: ('view' , i printString) asSymbol].
-    k bind: 'r' to: #reload.
-    k bind: 'b' to: #chooseBases.
-    k bind: 'Space' to: #advance
-  ]
+  "actions et touches : 99-plannertool.st (vues du calendrier comprises)"
   "bases de plans s'il y en a (filtre enregistré), sinon les plans du répertoire courant"
   start [
     | d |
@@ -458,7 +441,7 @@ Application subclass: AgendaTool [
     baseFilter := anArrayOrNil.
     self openIn: aDesktop source: [Agenda bases: self visibleBaseNames] title: 'Agenda des plans'.
     self subscribeBases.
-    window onClose: [:w | self unsubscribeBases].
+    window onClose: [:w | self unsubscribeBases. self closeShares].
     ^self
   ]
   "avis des modifications de chaque base du registre (étape 6) : l'agenda se relit (une fois
@@ -523,7 +506,10 @@ Application subclass: AgendaTool [
     ^s contents
   ]
   Views := nil.
-  AgendaTool class >> views [ ^Views ifNil: [Views := OrderedCollection new add: AgendaWeekView new; add: AgendaTodoView new; add: AgendaDoneView new; add: AgendaTagView new; yourself] ]
+  AgendaTool class >> views [ ^Views ifNil: [Views := OrderedCollection new add: AgendaWeekView new; add: AgendaTodoView new; add: AgendaDoneView new; add: AgendaTagView new;
+    "vues du calendrier (99-plannertool.st)"
+    add: (PlannerModeView name: 'Mois' mode: #month); add: (PlannerModeView name: 'Heures' mode: #week);
+    add: (PlannerModeView name: 'Jour' mode: #day); add: (PlannerModeView name: 'À venir' mode: #list); yourself] ]
   AgendaTool class >> addView: anAgendaView [ self views add: anAgendaView ]
   "source : bloc qui (re)construit l'agenda"
   AgendaTool class >> openIn: aDesktop source: aBlock title: aString [ ^self runNew: [:app | app openIn: aDesktop source: aBlock title: aString] in: aDesktop ]
@@ -539,16 +525,29 @@ Application subclass: AgendaTool [
   openIn: aDesktop source: aBlock title: aString [
     self attachTo: aDesktop.
     source := aBlock.
-    viewIndex := 1.
     list := ListView new.
     list displayBlock: [:row | row isString ifTrue: [row] ifFalse: [self labelOf: row]].
     list onOpen: [:row | self openEntry: row].
     status := AgendaStatus new tool: self.
-    window := self open: ((SplitView vertical: (Array with: list with: status)) weights: #(1 -1); yourself) title: aString.
+    "calendriers et vues du calendrier (99-plannertool.st)"
+    self setUpPlanner.
+    viewIndex := self defaultViewIndex.
+    pane := AgendaPane new.
+    pane show: self contentView.
+    window := self open: ((SplitView vertical: (Array with: pane with: status)) weights: #(1 -1); yourself) title: aString.
     window menuBlock: [self menuEntries].
-    window focusView: list.
+    window focusView: self contentView.
     self reload.
+    self startReminders.
     ^self
+  ]
+  "vue montrée : la liste des tâches, ou le calendrier (vues du calendrier)"
+  contentView [ ^self view isPlannerMode ifTrue: [plannerView] ifFalse: [list] ]
+  "texte de droite de la ligne d'état"
+  statusRight [
+    self view isPlannerMode ifTrue: [^self plannerStatus].
+    ^self entryCount printString , ' tâches' , self basesText , ' · ' ,
+      (agenda isNil ifTrue: [Date today] ifFalse: [agenda today]) isoString
   ]
   window [ ^window ]
   list [ ^list ]
@@ -570,10 +569,12 @@ Application subclass: AgendaTool [
   ]
   reload [
     agenda := source value.
+    planner isNil ifFalse: [planner tasks: agenda].
     self refresh
   ]
   refresh [
     | sel |
+    self view isPlannerMode ifTrue: [plannerView refresh. ^desktop invalidate].
     sel := list selectedItem.
     list items: (self view rowsFor: agenda).
     (sel notNil and: [sel isString not]) ifTrue: [list selectItem: sel].
@@ -589,6 +590,10 @@ Application subclass: AgendaTool [
   showView: i [
     (i between: 1 and: self class views size) ifFalse: [^self].
     viewIndex := i.
+    self view isPlannerMode ifTrue: [plannerView mode: self view mode].
+    pane current == self contentView ifFalse: [
+      pane show: self contentView.
+      window focusView: self contentView].
     self refresh
   ]
   selectedEntry [ | r | r := list selectedItem. ^(r isNil or: [r isString]) ifTrue: [nil] ifFalse: [r] ]
@@ -596,7 +601,8 @@ Application subclass: AgendaTool [
     | r |
     r := OrderedCollection new.
     self class views doWithIndex: [:v :i | r add: (i printString , ' ' , v name) -> [self showView: i]].
-    r add: 'Recharger (r)' -> [self reload].
+    r add: 'Recharger (r)' -> [self reloadAll].
+    self view isPlannerMode ifTrue: [r addAll: self plannerMenuEntries].
     self isBasesMode ifTrue: [
       r add: 'Bases' -> (({'Toutes' -> [self showBases: nil]. 'Choisir… (b)' -> [self chooseBases]} ,
         (PlanBases current names collect: [:n | ((self visibleBaseNames includes: n) ifTrue: ['✓ '] ifFalse: ['  ']) , n -> [self toggleBase: n]])) asArray)].
@@ -698,6 +704,6 @@ Eval [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Application Array Character Checkbox Collection Command Date Error FileError FormDialog Fs ListView
-  Object OrderedCollection Outline OutlineNode OutlineTool PlanBase PlanBaseError PlanBases Smalltalk
+"requires: AgendaPane Application Array Character Checkbox Collection Command Date Error FileError FormDialog Fs ListView
+  Object OrderedCollection Outline OutlineNode OutlineTool PlanBase PlanBaseError PlanBases PlannerModeView Smalltalk
   SplitView String Task Utf8 View WriteStream"

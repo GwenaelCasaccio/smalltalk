@@ -494,6 +494,7 @@ Au premier lancement de l'outil, sans aucune base et avec des plans dans le rép
 - Entrée ouvre le plan sur la tâche ; Espace passe la tâche à l'état suivant (par l'outil du plan s'il est ouvert : annulable avec Ctrl-Z) ; `r` recharge (rarement utile : l'agenda suit les modifications).
 - Dans un shell : `agenda` (toutes les bases), `agenda base: 'perso'`, `agenda bases`, et les pipes `agenda ==> where: [:e | e baseName = 'perso']`.
 - Sans base de plans, l'agenda montre les plans `.st` du répertoire courant, comme avant.
+- Calendriers d'événements (vues 5 à 8 : Mois, Heures, Jour, À venir), rappels, iCalendar, partage : [agenda.md](agenda.md).
 
 **Limites** :
 

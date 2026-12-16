@@ -41,6 +41,9 @@ Eval [
   e rehashCollections: fnv.
   e translateCodeTo: old.
   e writeTo: '/cmd/old.stimage'.
+  "l'éditeur tient tout le graphe de l'image : rendu avant la migration (qui en relit un autre)"
+  e := nil.
+  Smalltalk gcAtOnce.
   Transcript showCr: 'old contract: ' , (ImageFile read: '/cmd/old.stimage') header contract version printString.
   Fs write: '/cmd/app.changelog' with: 'step 0 1 bonus
 require class ImgApp ivars names
