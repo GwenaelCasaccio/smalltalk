@@ -185,6 +185,8 @@ TestCase subclass: SheetFormulaTest [
     <timeout: 20000>
     s timeLimitMs: 30.
     s at: 'A1' formula: '[true] whileTrue'.
+    "limite relevée : sous un GC à petits pas, un cycle peut tomber dans le calcul de A2"
+    s timeLimitMs: 2000.
     s at: 'A2' formula: '3 + 4'.
     (self expect: (s at: 'A1') kind) to equal: #timeout.
     (self expect: (s at: 'A2')) to equal: 7

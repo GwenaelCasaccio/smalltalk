@@ -1,0 +1,14 @@
+true
+'Démo'
+false
+true
+true
+false
+true
+true
+true
+('Démo' 3 3 )
+true
+false
+true
+fin

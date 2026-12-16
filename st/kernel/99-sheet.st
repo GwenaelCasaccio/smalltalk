@@ -726,9 +726,11 @@ Object subclass: Sheet [
     timeLimitMs isNil ifTrue: [
       ^[aBlock value] on: UserInterrupt do: [:e | e return: (SheetFault kind: #interrupted message: 'interrupted')]].
     prev := formulaStart.
-    formulaStart := Delay clock.
-    self startWatchdog.
-    r := [aBlock value] on: SheetTimeout, UserInterrupt do: [:e |
+    "le chien de garde part et s'arrête sous le gestionnaire : un signal ne peut pas arriver hors de
+     lui (sous un GC lent, il arrivait pendant startWatchdog)"
+    r := [formulaStart := Delay clock.
+      self startWatchdog.
+      [aBlock value] ensure: [formulaStart := prev]] on: SheetTimeout, UserInterrupt do: [:e |
       e return: ((e isKindOf: SheetTimeout)
         ifTrue: [SheetFault kind: #timeout message: 'longer than ' , timeLimitMs printString , ' ms']
         ifFalse: [SheetFault kind: #interrupted message: 'interrupted'])].

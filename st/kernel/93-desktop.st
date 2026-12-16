@@ -523,7 +523,7 @@ Object subclass: DesktopStats [
 ]
 
 View subclass: Desktop [
-  | screen windows opened tiles mode zoomed overlay quit drag message transcript damage seen deferred uiProcess tipView hoverPending hoverArmed hoverSem hoverProc keys applications foreground stats pendingEvent held lastTarget inputEnded watchdog pasting watchdogSem watchdogSleeping device |
+  | screen windows opened tiles mode zoomed overlay quit drag message transcript damage seen deferred uiProcess tipView hoverPending hoverArmed hoverSem hoverProc keys applications foreground stats pendingEvent held lastTarget inputEnded watchdog pasting watchdogSem watchdogSleeping device fullWindow |
   Current := nil.
   LastStats := nil.
   "durée maximale (µs) d'une suite d'événements traités sans redessiner"
@@ -814,6 +814,28 @@ View subclass: Desktop [
   transcript [ ^transcript ]
   "zone des fenêtres : sous la barre du haut, au-dessus de la barre d'état"
   area [ ^Rect x: 0 y: 1 width: screen width height: (screen height - 2 max: 1) ]
+  "--- plein écran : une seule fenêtre sur tout l'écran, son cadre au-delà des bords (ni barre des
+   menus ni ligne d'état) ; les touches du bureau restent actives ; Desktop>>exitFullScreen, ou la
+   fermeture de la fenêtre, en sort"
+  fullScreenWindow [ ^fullWindow ]
+  isFullScreen [ ^fullWindow notNil ]
+  fullScreen: aWindow [
+    self isCompositor ifFalse: [^self syncUI: [self fullScreen: aWindow]].
+    (windows includes: aWindow) ifFalse: [^self].
+    fullWindow := aWindow.
+    self activate: aWindow.
+    damage := #all.
+    self relayout
+  ]
+  exitFullScreen [
+    self isCompositor ifFalse: [^self syncUI: [self exitFullScreen]].
+    fullWindow isNil ifTrue: [^self].
+    fullWindow := nil.
+    damage := #all.
+    self relayout
+  ]
+  "zone où les fenêtres sont composées"
+  windowsArea [ ^fullWindow isNil ifTrue: [self area] ifFalse: [screen bounds] ]
   active [ ^windows isEmpty ifTrue: [nil] ifFalse: [windows last] ]
   "fenêtres dans l'ordre d'ouverture (barre du haut)"
   opened [ ^opened ]
@@ -854,6 +876,7 @@ View subclass: Desktop [
     app := w application.
     w inApp: [w closed. app isNil ifFalse: [app appWindowClosed: w]].
     windows isEmpty ifTrue: [zoomed := false].
+    fullWindow == w ifTrue: [fullWindow := nil].
     self activate: self active.
     self relayout.
     self noteForeground
@@ -901,6 +924,7 @@ View subclass: Desktop [
     self isCompositor ifFalse: [^self syncUI: [self relayout]].
     damage := #all.
     a := self area.
+    fullWindow isNil ifFalse: [^fullWindow bounds: (Rect x: -1 y: -1 width: screen width + 2 height: screen height + 2)].
     (zoomed and: [self active notNil]) ifTrue: [^self active bounds: a].
     mode == #tiling
       ifTrue: [tiles isNil ifFalse: [tiles layoutIn: a]]
@@ -1132,6 +1156,11 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     t := self theme.
     screen hideCursor.
     c := Canvas on: screen.
+    fullWindow isNil ifFalse: [
+      "et les fenêtres ouvertes par-dessus (dialogues…)"
+      (windows copyFrom: (windows indexOf: fullWindow) to: windows size) do: [:w | self composite: w in: screen bounds].
+      overlay isNil ifFalse: [overlay drawOn: (c sub: overlay bounds)].
+      ^self].
     "fond : inutile si les fenêtres couvrent toute la zone"
     ((mode == #tiling and: [windows notEmpty]) or: [zoomed and: [windows notEmpty]])
       ifFalse: [c fill: screen bounds code: 32 attr: self deskAttr. self drawDeskIconsOn: c].
@@ -1190,7 +1219,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
       ifTrue: [
         screen hideCursor.
         w renderDirty.
-        w compositeOn: screen clip: self area]
+        w compositeOn: screen clip: self windowsArea]
       ifFalse: [self draw. w isNil ifFalse: [w takeDirty]].
     damage := nil
   ]
@@ -1271,6 +1300,9 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
   arrowDy: c [ c = Key up ifTrue: [^-1]. c = Key down ifTrue: [^1]. ^0 ]
   "fenêtre affichée sous le point (la plus haute)"
   windowAtX: x y: y [
+    fullWindow isNil ifFalse: [
+      windows size to: (windows indexOf: fullWindow) + 1 by: -1 do: [:i | ((windows at: i) bounds containsX: x y: y) ifTrue: [^windows at: i]].
+      ^fullWindow].
     (zoomed and: [self active notNil]) ifTrue: [^(self active bounds containsX: x y: y) ifTrue: [self active] ifFalse: [nil]].
     windows size to: 1 by: -1 do: [:i | ((windows at: i) bounds containsX: x y: y) ifTrue: [^windows at: i]].
     ^nil

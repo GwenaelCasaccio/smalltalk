@@ -484,6 +484,56 @@ Eval [
     budget: 400_000_000,
 };
 
+const DECK: Target = Target {
+    name: "deck",
+    // présentations (st/kernel/99-deck.st) : un texte du DSL lu par Deck class>>fromString: (DeckReader,
+    // rien n'est exécuté ; seule DeckError) ; une présentation lue n'a pas confiance, ses exports ne
+    // lèvent rien, et son écriture se relit en la même écriture
+    driver: r#"
+Eval [
+  Fuzz seeds: {'Deck title: ''x'' do: [:d | d slide: ''y'' do: [:s | s text: ''**z**''. s notes: ''n'']]'.
+    (Deck title: 'Démo' do: [:d |
+      d titleSlide: 'Démo' subtitle: 'sous-titre'.
+      d slide: 'Points' do: [:s | s bullets: #('un' 'deux') reveal: true. s code: '3 + 4' live: true].
+      d section: 'Partie'.
+      d slide: 'Objets' layout: #twoColumns do: [:s |
+        s left: (Sheet rows: #(#(1 2) #('=A1 + B1'))).
+        s right: [:c | c object: #(1 2 3) lineChart. c object: {1/3. -2. 1.5. #a. nil. true}]]]) dslString}.
+  Fuzz run: [:in | | bad d t e |
+    bad := nil.
+    d := [Deck fromString: in] on: DeckError do: [:x | #refused].
+    d == #refused ifFalse: [
+      d isTrusted ifTrue: [bad := 'présentation lue avec confiance'].
+      bad isNil ifTrue: [d asMarkdown. d asHtml.
+        t := d dslString.
+        e := [Deck fromString: t] on: DeckError do: [:x | bad := 'réécriture refusée : ' , x messageText. nil].
+        (e notNil and: [e dslString ~= t]) ifTrue: [bad := 'réécriture relue autrement']]].
+    bad]
+]
+"#,
+    lisp: &["wd-"],
+    dictionary: &[
+        b"Deck title: ",
+        b" do: [:d | ",
+        b"d slide: ",
+        b"d section: ",
+        b"d titleSlide: 'a' subtitle: 'b'",
+        b" layout: #twoColumns",
+        b"s bullets: #('a' 'b') reveal: true",
+        b"s code: '1' live: true",
+        b"s left: [:c | c text: 'x']",
+        b"s object: ",
+        b"(Sheet rows: #(#(1)))",
+        b"(SheetChart values: #(1 2) kind: #line)",
+        b"{1/3. nil}",
+        b"'",
+        b"]",
+        b".",
+    ],
+    max_len: 1024,
+    budget: 400_000_000,
+};
+
 const FONT: Target = Target {
     name: "font",
     // polices (st/kernel/91-fonts.st) : une police forgée (TrueType glyf, OpenType CFF) est lue,
@@ -1412,6 +1462,7 @@ fn target_named(n: &str) -> &'static Target {
         "outline" => &OUTLINE,
         "grammar" => &GRAMMAR,
         "sheet" => &SHEET,
+        "deck" => &DECK,
         "shell" => &SHELL,
         "font" => &FONT,
         "reflector" => &REFLECTOR,
@@ -1422,7 +1473,7 @@ fn target_named(n: &str) -> &'static Target {
         "migrate" => &MIGRATE,
         "snapshot" => &SNAPSHOT,
         _ => panic!(
-            "cible inconnue : {n} (wire dbcodec dblog parser compiler outline grammar sheet shell font reflector image imageheap imageverify changelog migrate snapshot)"
+            "cible inconnue : {n} (wire dbcodec dblog parser compiler outline grammar sheet deck shell font reflector image imageheap imageverify changelog migrate snapshot)"
         ),
     }
 }
@@ -1489,6 +1540,14 @@ fn grammar_smoke() {
 fn sheet_smoke() {
     let (e, found) = campaign(&SHEET, 1, 200, 900);
     let r = report(&SHEET, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn deck_smoke() {
+    let (e, found) = campaign(&DECK, 1, 200, 900);
+    let r = report(&DECK, &e, &found);
     eprintln!("{r}");
     assert!(found.is_empty(), "{r}");
 }

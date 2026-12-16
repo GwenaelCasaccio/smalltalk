@@ -44,9 +44,12 @@ TestCase subclass: InventoryTest [
    (2026-12-15) : Sheet class >> compileFormula:view: (Compiler : la compilation des formules du
    tableur), Sheet >> globalBinding: (StCompiler : la liaison d'une globale nommée par une formule) et
    Sheet >> startWatchdog (Processor : la limite de temps d'une formule) ; 778 -> 779 : SheetTool >> fs,
-   le seul accès aux fichiers du Tableur (ouvrir, enregistrer, CSV) ; épique #168"
+   le seul accès aux fichiers du Tableur (ouvrir, enregistrer, CSV) ; épique #168 ; 779 -> 781 :
+   DeckTool >> fs (fichiers .deck) et SlideRenderer >> resultOf: (Compiler : le code « live » d'une
+   présentation de confiance) ; 781 -> 782 : DeckTool >> askBroadcast (Platform : l'adresse du
+   réflecteur proposée pour diffuser) ; épique #190"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 779) #(#stateMethods 18)
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 782) #(#stateMethods 18)
        #(#writtenClassVariables 204) #(#stateClassVariables 22) #(#undeclaredClassVariables 174) #(#primitiveMethods 316))
   ]
   testCeilings [
