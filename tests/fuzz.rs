@@ -534,6 +534,110 @@ Eval [
     budget: 400_000_000,
 };
 
+const CALENDAR: Target = Target {
+    name: "calendar",
+    // agenda (st/kernel/99-calendar.st) : un texte du DSL lu par EventCalendar class>>fromString:
+    // (CalendarReader, rien n'est exécuté ; seule CalendarError) ; les occurrences d'une année se
+    // calculent sans lever, et l'écriture d'un calendrier lu se relit en la même écriture
+    driver: r#"
+Eval [
+  Fuzz seeds: {'EventCalendar named: ''x'' do: [:c | c event: ''a'' on: ''2026-01-01'']'.
+    (EventCalendar named: 'Démo' color: #green do: [:c |
+      c event: 'Réunion' at: '2026-12-17 10:00' for: 90 minutes.
+      c event: 'Congés' from: '2026-12-28' to: '2027-01-01'.
+      c event: 'Appel' at: '2026-03-01T08:00-05:00' for: 1 hour do: [:e | e every: #month. e count: 5].
+      c event: 'Stand-up' at: '2026-01-05 09:30' for: 15 minutes do: [:e |
+        e every: #week. e interval: 2. e onDays: #(1 3 5). e until: '2026-12-31'. e except: '2026-02-02'.
+        e location: 'Salle'. e notes: 'n'. e tags: #(#a). e remind: 10 minutes. e object: {1/3. nil}. e uid: 'u']]) dslString}.
+  Fuzz run: [:in | | bad c t e |
+    bad := nil.
+    c := [EventCalendar fromString: in] on: CalendarError do: [:x | #refused].
+    c == #refused ifFalse: [
+      c occurrencesFrom: (Date fromString: '2026-01-01') to: (Date fromString: '2026-12-31').
+      t := c dslString.
+      e := [EventCalendar fromString: t] on: CalendarError do: [:x | bad := 'réécriture refusée : ' , x messageText. nil].
+      (e notNil and: [e dslString ~= t]) ifTrue: [bad := 'réécriture relue autrement']].
+    bad]
+]
+"#,
+    lisp: &["wd-"],
+    dictionary: &[
+        b"EventCalendar named: ",
+        b" do: [:c | ",
+        b"c event: 'a' at: '2026-01-01 10:00' for: 1 hour",
+        b"c event: 'a' on: '2026-02-29'",
+        b"c event: 'a' from: '2026-01-01' to: '2026-01-03'",
+        b" do: [:e | ",
+        b"e every: #week. ",
+        b"e every: #month. ",
+        b"e every: #year. ",
+        b"e interval: 3. ",
+        b"e onDays: #(1 7). ",
+        b"e count: 100000. ",
+        b"e until: '9999-12-31'. ",
+        b"e except: '2026-01-01'. ",
+        b"90 minutes",
+        b"-1 day",
+        b"T00:00+18:00",
+        b"'0001-01-01'",
+        b"'",
+        b"]",
+        b".",
+    ],
+    max_len: 1024,
+    budget: 400_000_000,
+};
+
+const ICS: Target = Target {
+    name: "ics",
+    // iCalendar (st/kernel/99-calendarics.st) : un texte lu par EventCalendar class>>fromICalendar:
+    // ne lève que CalendarError ; un calendrier lu s'écrit, se relit, et la réécriture est la même
+    driver: r#"
+Eval [
+  | cr |
+  cr := String with: (Character value: 13) with: (Character value: 10).
+  Fuzz seeds: {'BEGIN:VCALENDAR' , cr , 'BEGIN:VEVENT' , cr , 'DTSTART:20261217T100000Z' , cr , 'DURATION:PT1H' , cr , 'END:VEVENT' , cr , 'END:VCALENDAR' , cr.
+    (EventCalendar named: 'Démo' do: [:c |
+      (c event: 'Réunion; a, b' at: '2026-12-17 10:00' for: 90 minutes) location: 'Salle'; notes: 'n
+2'; tags: #(#a #b); remind: 10 minutes.
+      c event: 'Congés' from: '2026-12-28' to: '2027-01-01'.
+      c event: 'Stand-up' at: '2026-01-05 09:30' for: 15 minutes do: [:e |
+        e every: #week. e interval: 2. e onDays: #(1 3 5). e until: '2026-12-31'. e except: '2026-02-02'. e uid: 'u@x'].
+      (c event: 'Mois' on: '2026-01-31') every: #month; count: 4]) asICalendar}.
+  Fuzz run: [:in | | bad c t e |
+    bad := nil.
+    c := [EventCalendar fromICalendar: in] on: CalendarError do: [:x | #refused].
+    c == #refused ifFalse: [
+      c occurrencesFrom: (Date fromString: '2026-01-01') to: (Date fromString: '2026-12-31').
+      t := c asICalendar.
+      e := [EventCalendar fromICalendar: t] on: CalendarError do: [:x | bad := 'réécriture refusée : ' , x messageText. nil].
+      (e notNil and: [e asICalendar ~= t]) ifTrue: [bad := 'réécriture relue autrement']].
+    bad]
+]
+"#,
+    lisp: &["wd-"],
+    dictionary: &[
+        b"BEGIN:VEVENT\r\n",
+        b"END:VEVENT\r\n",
+        b"BEGIN:VALARM\r\nTRIGGER:-PT15M\r\nEND:VALARM\r\n",
+        b"DTSTART;VALUE=DATE:20260229\r\n",
+        b"DTSTART:20261217T100000\r\n",
+        b"DTEND:20261217T110000Z\r\n",
+        b"DURATION:P1W2DT3H4M5S\r\n",
+        b"RRULE:FREQ=WEEKLY;INTERVAL=3;BYDAY=MO,SU;COUNT=5\r\n",
+        b"RRULE:FREQ=YEARLY;UNTIL=99991231\r\n",
+        b"EXDATE:20261224T100000Z,20261231T100000Z\r\n",
+        b"SUMMARY:a\\,b\\;c\\n\r\n",
+        b"CATEGORIES:x,y\r\n",
+        b"X-WR-CALNAME:n\r\n",
+        b"\r\n ",
+        b";TZID=\"a:b\"",
+        b":",
+    ],
+    max_len: 2048,
+    budget: 400_000_000,
+};
+
 const FONT: Target = Target {
     name: "font",
     // polices (st/kernel/91-fonts.st) : une police forgée (TrueType glyf, OpenType CFF) est lue,
@@ -1463,6 +1567,8 @@ fn target_named(n: &str) -> &'static Target {
         "grammar" => &GRAMMAR,
         "sheet" => &SHEET,
         "deck" => &DECK,
+        "calendar" => &CALENDAR,
+        "ics" => &ICS,
         "shell" => &SHELL,
         "font" => &FONT,
         "reflector" => &REFLECTOR,
@@ -1473,7 +1579,7 @@ fn target_named(n: &str) -> &'static Target {
         "migrate" => &MIGRATE,
         "snapshot" => &SNAPSHOT,
         _ => panic!(
-            "cible inconnue : {n} (wire dbcodec dblog parser compiler outline grammar sheet deck shell font reflector image imageheap imageverify changelog migrate snapshot)"
+            "cible inconnue : {n} (wire dbcodec dblog parser compiler outline grammar sheet deck calendar ics shell font reflector image imageheap imageverify changelog migrate snapshot)"
         ),
     }
 }
@@ -1548,6 +1654,22 @@ fn sheet_smoke() {
 fn deck_smoke() {
     let (e, found) = campaign(&DECK, 1, 200, 900);
     let r = report(&DECK, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn calendar_smoke() {
+    let (e, found) = campaign(&CALENDAR, 1, 200, 900);
+    let r = report(&CALENDAR, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn ics_smoke() {
+    let (e, found) = campaign(&ICS, 1, 200, 900);
+    let r = report(&ICS, &e, &found);
     eprintln!("{r}");
     assert!(found.is_empty(), "{r}");
 }

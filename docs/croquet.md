@@ -25,7 +25,8 @@ VmWorld makeTemplate.
 Au bureau : menu ≡ → **Joindre une session partagée** (`J`). Le lanceur demande la salle,
 l'adresse du réflecteur (celle de la plateforme est proposée, `Platform current reflectorAddress` :
 `localhost:7400` en natif, le relais dans la page), puis ce qu'on partage : `w` Workspace, `p`
-plan, `d` discussion, `e` écran d'un éditeur de texte.
+plan, `d` discussion, `e` écran d'un éditeur de texte, `v` voir une présentation, `a` agenda (un
+calendrier au nom de la salle).
 
 Une salle s'écrit `'salle'` ou **`'salle#secret'`** : avec un secret, tout ce qui passe par le
 réflecteur est chiffré (voir plus bas). Les titres des fenêtres ne montrent que le nom de la salle.
@@ -38,6 +39,7 @@ réflecteur est chiffré (voir plus bas). Les titres des fenêtres ne montrent q
 | Workspace | `SharedWorkspace join: 'salle' at: adr in: bureau` | texte, évaluations, variables des do-it | curseur, sélection, défilement |
 | Plan | `SharedOutlineTool join: 'salle' at: adr in: bureau outline: unPlanOuNil` | le plan (le premier arrivé apporte le sien) | sélection, plis |
 | Discussion | `SharedChat join: 'salle' at: adr in: bureau as: 'nom'` | les 500 derniers messages | |
+| Calendrier | `AgendaTool joinShared: 'salle' at: adr in: bureau`, ou `outilAgenda share: unCalendrier room: 'salle' at: adr` | le texte DSL du calendrier, versionné (une écriture sur une version dépassée est refusée) | vue, sélection, autres calendriers ([agenda.md](agenda.md)) |
 
 - **Workspace** : une frappe s'affiche tout de suite ; si quelqu'un a modifié le texte entre-temps,
   la modification est décalée (deux personnes qui tapent à deux endroits gardent leurs deux

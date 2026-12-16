@@ -6,7 +6,7 @@
 
 Application subclass: SharedSessionLauncher [
   SharedSessionLauncher class >> appName [ ^'Joindre une session partagée' ]
-  SharedSessionLauncher class >> appDescription [ ^'Workspace, plan, discussion, écran ou présentation à plusieurs, par un réflecteur (sans serveur d''état)' ]
+  SharedSessionLauncher class >> appDescription [ ^'Workspace, plan, discussion, écran, présentation ou calendrier à plusieurs, par un réflecteur (sans serveur d''état)' ]
   SharedSessionLauncher class >> appCategory [ ^'Réseau' ]
   "genres : touche, libellé, ouverture (salle, adresse, bureau)"
   SharedSessionLauncher class >> kinds [
@@ -14,7 +14,8 @@ Application subclass: SharedSessionLauncher [
       {$p. 'plan'. [:room :addr :d | SharedOutlineTool join: room at: addr in: d]}.
       {$d. 'discussion'. [:room :addr :d | d prompt: 'Nom :' initial: '' then: [:n | n isEmpty ifFalse: [SharedChat join: room at: addr in: d as: n]]]}.
       {$e. 'écran (éditeur de texte)'. [:room :addr :d | SharedApplication join: room at: addr app: #TextEditor in: d]}.
-      {$v. 'voir une présentation'. [:room :addr :d | SharedDeckView join: room at: addr in: d]}}
+      {$v. 'voir une présentation'. [:room :addr :d | SharedDeckView join: room at: addr in: d]}.
+      {$a. 'agenda (calendrier partagé)'. [:room :addr :d | AgendaTool joinShared: room at: addr in: d]}}
   ]
   start [
     desktop prompt: 'Salle (salle ou salle#secret) :' initial: '' then: [:room |
@@ -35,5 +36,5 @@ Application subclass: SharedSessionLauncher [
 Eval [ Application register: SharedSessionLauncher ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Application Array Platform SharedApplication SharedChat SharedDeckView SharedOutlineTool SharedWorkspace
-  String"
+"requires: AgendaTool Application Array Platform SharedApplication SharedChat SharedDeckView SharedOutlineTool
+  SharedWorkspace String"

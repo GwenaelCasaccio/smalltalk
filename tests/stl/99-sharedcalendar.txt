@@ -1,0 +1,19 @@
+true
+true
+('Local' ('Match' ) 1 )
+true
+(('Match' 'Entraînement' ) 2 1 )
+true
+true
+true
+true
+false
+3
+($w $p $d $e $v $a )
+true
+'équipe'
+true
+'Revue'
+true
+true
+fin

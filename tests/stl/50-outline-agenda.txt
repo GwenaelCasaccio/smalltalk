@@ -54,6 +54,10 @@ OrderedCollection ('Corriger le bug' 'Idées' )
   agenda week          overdue or due within 7 days
   agenda tagged: #x    tasks tagged x      agenda all      every task (an Agenda)
   agenda ==> where: [:e | e priority = 1] ==> sortBy: [:e | e dueKey]
+  agenda calendars     the calendars of ~/.st/agenda (EventCalendar)
+  agenda events        events and due tasks of the next 7 days (occurrences)
+  agenda on: '2026-12-17'  events and due tasks of one day
+  agenda add: 'Dentist' at: '2026-12-17 10:00' for: 30 minutes   new event (first calendar, saved)
 'Agenda : /notes'
 ── En retard ──
 [todo] #1 Corriger le bug <2026-11-08> :vm: — projet.st
@@ -68,8 +72,8 @@ OrderedCollection ('Corriger le bug' 'Idées' )
 ── lundi 16 novembre 2026 ──
 ── mardi 17 novembre 2026 ──
 'Corriger le bug'
-'[1:Semaine] 2:À faire 3:Fait 4:Étiquettes'
-'1:Semaine [2:À faire] 3:Fait 4:Étiquettes'
+'[1:Semaine] 2:À faire 3:Fait 4:Étiquettes 5:Mois 6:Heures 7:Jour 8:À venir'
+'1:Semaine [2:À faire] 3:Fait 4:Étiquettes 5:Mois 6:Heures 7:Jour 8:À venir'
 ── dimanche 8 novembre 2026 ──
 [todo] #1 Corriger le bug <2026-11-08> :vm: — projet.st
 ── mercredi 11 novembre 2026 ──
@@ -83,7 +87,7 @@ OrderedCollection ('Corriger le bug' 'Idées' )
 [todo] #2 Idées — projet.st
 ('[done] Ancien <2026-11-10> :vm: — projet.st' )
 ('── test ──' '[todo] Écrire les tests <2026-11-11> :vm:test: — projet.st' '── vm ──' '[todo] #1 Corriger le bug <2026-11-08> :vm: — projet.st' '[todo] Écrire les tests <2026-11-11> :vm:test: — projet.st' )
-'1:Semaine 2:À faire 3:Fait [4:Étiquettes]'
+'1:Semaine 2:À faire 3:Fait [4:Étiquettes] 5:Mois 6:Heures 7:Jour 8:À venir'
 #doing
 '/notes/projet.st'
 'Relire'

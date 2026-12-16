@@ -6,7 +6,7 @@
 Object subclass: PixelLook [
   | theme form cellW cellH |
   PixelLook class >> theme: t cellWidth: w height: h [ ^self basicNew setTheme: t cellWidth: w height: h ]
-  PixelLook class >> kinds [ ^#(#button #check #switch #radio #progress #scroll #menu #wtitle #wframe #menubar #dock #deskicon #chart #slidetext) ]
+  PixelLook class >> kinds [ ^#(#button #check #switch #radio #progress #scroll #menu #wtitle #wframe #menubar #dock #deskicon #chart #slidetext #eventblock) ]
   setTheme: t cellWidth: w height: h [ theme := t. cellW := w. cellH := h ]
 
   "--- décorations d'une autre VM (fenêtre distante) : rectangles en tableaux pour le Wire, puis
@@ -53,6 +53,9 @@ Object subclass: PixelLook [
     "gros texte (présentations) : texte, rôle de police, alignement"
     kind == #slidetext ifTrue: [
       ^d size = 3 and: [(str value: d first) and: [(#(#sans #sansBold #code #codeBold) includes: (d at: 2)) and: [#(#left #center) includes: (d at: 3)]]]].
+    "bloc d'un événement (agenda) : titre, heure, couleur du calendrier, choisi ?"
+    kind == #eventblock ifTrue: [
+      ^d size = 4 and: [(str value: d first) and: [(str value: (d at: 2)) and: [(#(#red #green #yellow #blue #magenta #cyan) includes: (d at: 3)) and: [bool value: (d at: 4)]]]]].
     kind == #wtitle ifTrue: [^d size = 3 and: [(str value: d first) and: [(bool value: (d at: 2)) and: [bool value: (d at: 3)]]]].
     kind == #wframe ifTrue: [^d size = 2 and: [(#(#left #right #bottom) includes: d first) and: [bool value: (d at: 2)]]].
     kind == #menu ifTrue: [
@@ -95,7 +98,25 @@ Object subclass: PixelLook [
     kind == #radio ifTrue: [^self radio: c width: w height: h on: d first state: (d at: 2) paper: paper].
     kind == #progress ifTrue: [^self progress: c width: w height: h fraction: d first phase: (d at: 2)].
     kind == #chart ifTrue: [^self chart: c width: w height: h kind: d first values: (d at: 2)].
-    kind == #slidetext ifTrue: [^self slideText: c width: w height: h text: d first role: (d at: 2) align: (d at: 3) paper: paper]
+    kind == #slidetext ifTrue: [^self slideText: c width: w height: h text: d first role: (d at: 2) align: (d at: 3) paper: paper].
+    kind == #eventblock ifTrue: [^self eventBlock: c width: w height: h title: d first time: (d at: 2) color: (d at: 3) selected: (d at: 4) paper: paper]
+  ]
+  "bloc d'un événement : teinte claire de la couleur du calendrier, barre pleine à gauche, cadre
+   d'encre quand il est choisi ; titre en gras, heure dessous si la place le permet"
+  eventBlock: c width: w height: h title: title time: time color: sym selected: sel paper: paper [
+    | col tint f fb y r |
+    col := (theme cellColors: (Attr fg: -1 bg: (#(#red #green #yellow #blue #magenta #cyan) indexOf: sym))) at: 2.
+    tint := Color mix: paper with: col alpha: 70.
+    r := Rect x: 1 y: 1 width: (w - 2 max: 1) height: (h - 2 max: 1).
+    c fill: r color: tint.
+    c fill: (Rect x: r x y: r y width: 3 height: r height) color: col.
+    sel ifTrue: [c frame: r color: (theme color: #ink) width: 2].
+    fb := theme font: #sansBold.
+    f := theme font: #sans.
+    y := r y + 2.
+    fb draw: (fb fit: title width: r width - 8) on: c atX: r x + 6 y: y ink: (theme color: #text) paper: tint.
+    y := y + fb height + 1.
+    y + f height <= r bottom ifTrue: [f draw: (f fit: time width: r width - 8) on: c atX: r x + 6 y: y ink: (theme color: #textDim) paper: tint]
   ]
   "gros texte d'une présentation : la police du rôle à la hauteur du rectangle (un peu moins), puis
    réduite si le texte est trop large ; encre du texte, sur le fond de la cellule"
@@ -420,4 +441,5 @@ Object subclass: PixelLook [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Color Fonts Form IconPalette Icons Object OrderedCollection Path PixelCanvas Rasterizer Rect"
+"requires: Array Attr Color Fonts Form IconPalette Icons Object OrderedCollection Path PixelCanvas Rasterizer
+  Rect"
