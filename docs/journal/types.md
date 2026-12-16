@@ -172,3 +172,73 @@ Avant d'ajouter de l'analyse, savoir où le typage est aveugle, ce qu'il coûte 
   mesures réparties, commande (ligne de base écrite puis comparée, nouveau et corrigé, erreurs
   d'usage). Cliquet `#serviceMethods` 786 → 789 (`cliRun:` : Transcript, `fs` : Fs,
   `evaluateParts:with:` : VmWorld).
+
+### Épique #214, étape 2 : faits de type entre les méthodes (#217)
+- **Base de faits** (`st/kernel/84-typeszfacts.st`, `TypeFacts`) : interprétation abstraite des
+  bytecodes de chaque méthode et de ses blocs (`TyFlowInferrer`, sous-classe de `TyBytecodeInferrer`)
+  sur un ensemble de classes (`TypeFacts on:`, `package:`, `system`). Faits : arguments de chaque
+  méthode (union des types aux sites d'appel), résultat (avec ces arguments), variables d'instance
+  (union des écritures et nil ; contenu d'une collection neuve d'après `add:`, `addFirst:`,
+  `addLast:`, `at:put:`, `addAll:` ; blocs gardés), receveur possible à chaque site, appelées ; et
+  l'origine de chaque fait (`originOfArg:of:`, `originOfIvar:in:`).
+- **Monde clos, prudent** : un sélecteur est ouvert (arguments any) s'il est poussé comme donnée
+  (`PUSH_LIT` d'un symbole, tableau littéral : `perform:`, actions, menus), envoyé par une méthode hors
+  de l'ensemble (tous ses symboles littéraux, sans lire son code) ou par le runtime (liste prise dans
+  `st/*.lisp`) ; un envoi à un receveur inconnu ou à plus de 8 classes met any aux arguments de
+  toutes les implémentations du sélecteur (`sentToAny:`, sans contributions une à une : c'était le
+  coût principal). Variables d'instance : any si aucune méthode de l'ensemble ne l'écrit (relevé
+  des `STORE_IVAR` au départ) ou si sa classe a une forme fixée par le runtime. Une collection n'a un
+  contenu que si toutes les écritures de la variable sont des `X new`/`new:` d'une même classe
+  générique et que la variable ne s'échappe pas : étiquettes sur la pile abstraite ; une lecture
+  consommée autrement que comme receveur d'une lecture ou d'un ajout connus (affectée, passée,
+  rendue, à travers une jonction) s'échappe ; un message qui peut rendre la collection elle-même
+  (`do:`, `yourself`, `copy`…) garde l'étiquette. Un bloc gardé dans une variable qui ne s'échappe
+  pas a pour arguments ceux des `value…` envoyés à cette variable.
+- **Dans une méthode** : temporaires suivies jusqu'à stabilité (passes, au plus 4, puis any : une
+  écriture dans une boucle revient à la lecture d'avant), affectation sûre (ensemble des
+  temporaires affectées sur tous les chemins, intersection aux jonctions ; sinon `| nil`),
+  temporaire écrite par un bloc (`STORE_OUTER`) any, `self` remplacé par la classe aux frontières
+  (écrit, passé) et par le receveur dans le résultat d'un envoi. Message non compris : never (l'envoi
+  lève), sauf si la classe redéfinit `doesNotUnderstand:`. Primitive : son résultat déclaré en plus
+  du code de repli. Deux défauts de l'inférence par méthode existante (affectation dans une boucle,
+  écriture par un bloc) ne sont pas repris ici.
+- **Spécialisation** (à la CPA d'Agesen, bornée) : à un site dont les types d'arguments sont plus
+  étroits que l'union des appels (ou dont le sélecteur est ouvert), le résultat est celui de
+  l'implémentation analysée avec eux ; un niveau, au plus 4 implémentations de 200 octets ; ses
+  lectures comptent pour l'appelant.
+- **Point fixe** sur une liste de travail : chaque analyse remplace les contributions de sa
+  méthode (arguments de ses appelées, écritures, ajouts, échappées), un fait changé remet en file
+  ses lecteurs. Budgets : unions de plus de 6 membres et types de plus de 3 niveaux élargis,
+  12 analyses par méthode (au-delà : une analyse en lisant any partout, puis figée), temps
+  (`timeLimitMs:` : base incomplète, refusée par l'environnement).
+- **Incrémental** (`refresh`) : méthodes remplacées, ajoutées ou retirées depuis le calcul ; leurs
+  faits et contributions retirés, les nouvelles lues et analysées, ceux qui lisaient les faits
+  changés refaits (test : une méthode remplacée, moins de 8 analyses).
+- **Usages** : `env typeFacts: f` (le vérificateur prend les arguments non déclarés, les variables
+  d'instance non déclarées et les résultats dans la base ; sans nil pour les deux premiers : le nil
+  initial d'une variable est partout et reste dans la base, `possibleNils` ; le nil d'un résultat
+  seulement si l'inférence par méthode en voit un) ; `suggestionsFor:` (annotations), `callersOf:`,
+  `calleesOf:`, `deadMethods`, `possibleDnus`, `possibleNils`, `anyShares` ; commandes du shell
+  `typecheck facts`, `factsOf: 'P'`, `noFacts`, `suggest: Foo` ; `st typecheck … --facts`. La
+  complétion et les bulles de type du Browser passent par le vérificateur : elles profitent de la
+  base installée.
+- **Contre l'exécution** (`verifyLive`) : valeurs des variables d'instance des objets vivants de
+  l'ensemble (un parcours du tas par classe, `HeapWalker`), contenu des collections (200 éléments),
+  classes vues à chaque site d'envoi (`CompiledMethod>>sendProfile` des méthodes traduites) ; les
+  mandataires passent partout. Le test écrit une variable par réflexion depuis un do-it (hors du
+  monde clos) : l'écart est signalé.
+- **Classes abstraites** (vérificateur) : un message non compris par une classe abstraite (une de
+  ses méthodes envoie `subclassResponsibility`) l'est si toutes ses sous-classes le comprennent ;
+  `Number + …` n'est plus signalé (les faits en produisent souvent).
+- **Performance** : `TyType>>printString` gardé (un type ne change plus : `=`, `hash`, `union:`
+  s'en servent), mémos par passe (implémentations par classe et sélecteur, faits par sélecteur,
+  signatures déclarées pour self, une classe, sa métaclasse, nil ; noms connus), `Set>>copy`
+  remplacé (il partage son stockage, comme `Dictionary>>copy` : l'état des jonctions changeait).
+- **Mesures** : paquet Agenda (16 classes, 320 méthodes) : 630 analyses, environ 10 s (de 20 s
+  avant les mémos ; les passes ne se répètent plus que pour une temporaire lue avant d'être
+  réécrite) ; `st typecheck --package Agenda --facts` : les mêmes 9 problèmes que sans la base (un
+  nil copié, `nil copy` de type `UndefinedObject`, en donnait 4 de plus : normalisé en nil).
+- Tests : `tests/stl/94-typesfacts.st` (arguments, variables, contenu, blocs gardés, résultats,
+  spécialisation, ouverts, receveur inconnu, mortes, DNU, nil possibles, origines, suggestions,
+  vérificateur avec la base, `verifyLive` avec un écart provoqué, `refresh`, budget de temps) ; aussi
+  sous `ST_JIT_THRESHOLD=1`. Cliquet `#serviceMethods` 789 → 790 (`verifyLive` : `Smalltalk gc`).

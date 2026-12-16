@@ -193,10 +193,36 @@ Toutes les sous-classes de `TypeDeclarations` sont appliquées à `TypeEnvironme
   - `typeMapOfDoIt: texte receiver: objet values: dictionnaire` traite un do-it : les variables de la session ont le type de leur valeur, et une variable affectée sans déclaration est suivie comme un temporaire.
   - `TyType ofValue: v` donne le type d'une valeur.
 
+## Faits entre les méthodes
+
+Le vérificateur ne voit qu'une méthode à la fois. La **base de faits** (`TypeFacts`) suit les valeurs d'une méthode à l'autre, sur un ensemble de classes, en interprétant les bytecodes :
+
+- les **arguments** d'une méthode sans déclaration ont l'union des types passés à ses sites d'appel ;
+- les **variables d'instance** sans déclaration ont l'union de leurs écritures (et nil). Une collection créée par `X new` dans la variable a pour contenu ce qu'on y ajoute (`add:`, `at:put:`, `addAll:`…), tant que la variable ne s'échappe pas de ses méthodes ; un bloc qu'on y garde reçoit les arguments des `value…` qu'on lui envoie ;
+- le **résultat** de chaque méthode est calculé avec ces arguments, et même pour les types d'arguments d'un site d'appel (spécialisation bornée) ;
+- à chaque **site d'envoi**, les classes possibles du receveur ; d'où le graphe d'appels.
+
+Le monde est clos : les appelants d'une méthode sont les envois du code installé. Un sélecteur qui peut venir d'ailleurs (nommé comme donnée pour `perform:` ou un menu, envoyé hors de l'ensemble, par le runtime, ou à un receveur inconnu) a des arguments `any`. Ne sont pas vus : les sélecteurs construits (`asSymbol`), les do-its, les écritures réflexives (`instVarAt:put:`, base objet). Dans le doute, le fait vaut `any`, jamais un faux type.
+
+```smalltalk
+f := TypeFacts system.               "ou TypeFacts on: {Account. Bank}, TypeFacts package: 'Agenda'"
+f run.
+f argTypesOf: (Account >> #deposit:).        "#(Integer)"
+f ivarTypeNamed: 'history' in: Account.      "OrderedCollection<Transaction> | nil"
+f originOfArg: 1 of: (Account >> #deposit:). "'appels de (…)'"
+f suggestionsFor: Account.                   "pragmas à écrire"
+f deadMethods. f possibleDnus. f possibleNils. f callersOf: (Account >> #deposit:).
+f verifyLive.                                "faits comparés aux objets vivants et aux profils du JIT"
+TypeEnvironment standard typeFacts: f.       "le vérificateur, le Browser, la complétion s'en servent"
+f refresh.                                   "après des changements : seulement ce qui en dépend"
+```
+
+Au shell : `typecheck facts` (tout le système), `typecheck factsOf: 'Agenda'`, `typecheck suggest: Account`, `typecheck noFacts` ; à la ligne de commande : `st typecheck --all --facts`. Avec la base, le vérificateur ne prend pas le nil initial des variables d'instance ni celui des arguments (`possibleNils` les donne à part). Une classe abstraite (une de ses méthodes envoie `subclassResponsibility`) comprend un message que toutes ses sous-classes comprennent.
+
 ## Limites
 
 - Le typage n'est **pas sûr**, comme celui de TypeScript : `any`, la covariance des génériques, la bivariance des arguments de messages, le rétrécissement des variables d'instance et l'absence de contrôle d'« utilisation avant affectation » laissent passer des erreurs. Le but est d'attraper les erreurs courantes, pas de prouver un programme.
-- L'inférence du vérificateur ne porte que sur les résultats des méthodes : les variables d'instance non annotées y restent `any`. Seul l'inspecteur montre, à la demande, le type de leurs écritures pour une classe donnée. Sur tout le système, la part de `any` parmi les affectations de temporaires sans type passe de 65 % à 57 % environ.
+- Sans base de faits, l'inférence du vérificateur ne porte que sur les résultats des méthodes : les arguments et les variables d'instance non annotés y restent `any`. La base les infère, sous l'hypothèse du monde clos (voir plus haut) ; son calcul sur tout le système prend plusieurs minutes.
 - Il n'y a pas de surcharge : une signature par sélecteur et par classe.
 - Il n'y a pas non plus de types littéraux (`#foo`), ni d'intersections, ni d'alias de types.
 - Un pragma `<ivar:…>` écrit dans le corps d'une classe n'est vu que quand on vérifie le texte source (`typecheck file:`). Pour une classe chargée, il faut passer par `classTypes`.

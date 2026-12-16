@@ -281,6 +281,25 @@ Object subclass: TypeCheckRun [
 TypecheckCommand extend [
   "mesures du typage sur tout le système (épique #214) : part de any, problèmes, temps"
   stats [ ^(TypeStats system: TypeCheckRun defaultJobs) report ]
+  "base de faits (étape 2) : calculée sur tout le système ou un paquet, donnée au vérificateur (Browser,
+   complétion, survol) ; rendue pour être interrogée (deadMethods, possibleDnus, suggestionsFor:…)"
+  facts [ ^self installFacts: TypeFacts system ]
+  factsOf: aPackage [ ^self installFacts: (TypeFacts package: aPackage) ]
+  installFacts: f [
+    f run.
+    TypeEnvironment standard typeFacts: f.
+    ^f
+  ]
+  noFacts [ TypeEnvironment standard typeFacts: nil. ^'type facts off' ]
+  "annotations proposées par la base installée"
+  suggest: x [
+    | f s |
+    f := TypeEnvironment standard typeFacts.
+    f isNil ifTrue: [^RunError signal: 'typecheck: no facts (typecheck facts)'].
+    s := WriteStream on: String new.
+    (f suggestionsFor: (self classNamed: x) instanceClass) do: [:l | s nextPutAll: l; nl].
+    ^s contents
+  ]
   "ligne de base des problèmes de tout le système"
   baseline [
     | s |
@@ -293,7 +312,9 @@ TypecheckCommand extend [
 TypecheckCommand class extend [
   "st typecheck … (src/bin/st.rs) : --all (tout le système), --class C, --package P (catégorie P ou
    P-…), --jobs N (VM enfants, 4 par défaut), --stats (mesures), --baseline F (comparaison : les
-   problèmes nouveaux font échouer, code de sortie 1), --update (réécrit F)"
+   problèmes nouveaux font échouer, code de sortie 1), --update (réécrit F), --facts (base de faits
+   calculée d'abord sur les mêmes classes, 84-typeszfacts.st, et donnée au vérificateur : les VM
+   enfants en héritent)"
   cliRun: args [
     | out code |
     out := WriteStream on: String new.
@@ -304,8 +325,8 @@ TypecheckCommand class extend [
   ]
   "la commande, son texte écrit sur out ; rend le code de sortie"
   run: args on: out [
-    | classes jobs stats base update i a lines old added removed |
-    classes := OrderedCollection new. jobs := TypeCheckRun defaultJobs. stats := false. update := false.
+    | classes jobs stats base update i a lines old added removed facts |
+    classes := OrderedCollection new. jobs := TypeCheckRun defaultJobs. stats := false. update := false. facts := false.
     i := 1.
     [i <= args size] whileTrue: [
       a := args at: i.
@@ -316,14 +337,22 @@ TypecheckCommand class extend [
       a = '--stats' ifTrue: [stats := true].
       a = '--baseline' ifTrue: [i := i + 1. base := args at: i].
       a = '--update' ifTrue: [update := true].
-      (#('--all' '--class' '--package' '--jobs' '--stats' '--baseline' '--update') includes: a)
+      a = '--facts' ifTrue: [facts := true].
+      (#('--all' '--class' '--package' '--jobs' '--stats' '--baseline' '--update' '--facts') includes: a)
         ifFalse: [^self error: 'option inconnue ' , a].
       i := i + 1].
     classes isEmpty ifTrue: [^self error: '--all, --class C ou --package P attendu'].
     (jobs isInteger and: [jobs >= 1]) ifFalse: [^self error: '--jobs : entier positif attendu'].
-    stats
+    facts ifTrue: [| f |
+      f := TypeFacts on: classes asArray.
+      f run.
+      f isComplete ifFalse: [^self error: 'base de faits incomplète'].
+      out nextPutAll: 'faits : ' , f analyses printString , ' analyses, ' , (f openMs + f elapsedMs) printString , ' ms'; nl.
+      TypeEnvironment standard typeFacts: f].
+    [stats
       ifTrue: [| s | s := TypeStats classes: classes asArray jobs: jobs. out nextPutAll: s report. lines := (s baseline splitLines reject: [:l | l isEmpty]) asArray]
       ifFalse: [lines := TypeCheckRun lines: classes asArray jobs: jobs].
+    ] ensure: [facts ifTrue: [TypeEnvironment standard typeFacts: nil]].
     base isNil ifTrue: [
       stats ifFalse: [lines do: [:l | out nextPutAll: l; nl]].
       out nextPutAll: lines size printString , ' problèmes'; nl.
@@ -360,6 +389,6 @@ TypecheckCommand class extend [
   fs [ ^Fs ]
 ]
 
-"requires: Array Character Delay Dictionary Error Exception Fs ImageCommand Object OrderedCollection Semaphore
-  Smalltalk StParseError StParser String Transcript TyType TypeChecker TypeEnvironment TypeProblem
-  TypecheckCommand VmWorld WorldError WriteStream"
+"requires: Array Character Delay Dictionary Error Exception Fs ImageCommand Object OrderedCollection RunError
+  Semaphore Smalltalk StParseError StParser String Transcript TyType TypeChecker TypeEnvironment TypeFacts
+  TypeProblem TypecheckCommand VmWorld WorldError WriteStream"

@@ -1,0 +1,62 @@
+true
+items : OrderedCollection<String> | nil — écrite par ('FxBox>>fxInit' )
+count : Integer | nil — écrite par ('FxBox>>fxInit' 'FxBox>>fxPut:' )
+label : String | nil — écrite par ('FxBox>>fxInit' )
+handler : BlockClosure | nil — écrite par ('FxBox>>fxOnChange:' )
+total : any — écrite par ('FxBox>>fxInit' 'FxBox>>fxSum' )
+fxPut: (String ) -> String — appels de ('FxDriver class>>fxGo' )
+fxTwice: (Float | Integer ) -> Float | Integer — appels de ('FxDriver class>>fxGo' 'FxSubBox>>fxTwice:' )
+fxDouble: (Float | Integer ) -> Float | Integer — appels de ('FxBox>>fxSpec' 'FxBox>>fxUnion' )
+fxOnChange: (Integer ) -> self — appels de ('FxDriver class>>fxGo' )
+fxMaybe: (Boolean ) -> Integer | nil — appels de ('FxBox>>fxNil' 'FxDriver class>>fxGo' )
+fxNeverCalled: (never ) -> never — aucun appel vu
+fxByName: (any ) -> any — sélecteur ouvert (envoyé hors de l'ensemble, nommé comme donnée ou par le runtime)
+fxThing: (any ) -> any — envoyé à un receveur inconnu (any) ou de trop de classes
+fxBad: (Integer ) -> never — appels de ('FxDriver class>>fxBoom' )
+fxCount -> Integer | nil
+fxLabel -> String | nil
+fxFirst -> String
+fxFire -> any
+fxLoop -> Float | Integer
+fxOuter -> any
+fxSum -> any
+fxSpec -> String
+FxSubBox>>fxTwice: (Float | Integer ) -> Float | Integer
+fxGo -> Array
+('FxDriver class>>fxGo' 'FxSubBox>>fxTwice:' )
+('FxBox>>fxTwice:' )
+('FxBox>>fxNeverCalled:' 'FxBox>>fxNil' 'FxDriver class>>fxBoom' 'FxDriver class>>fxGo' )
+('FxBox>>fxBad: #fxNope Integer' )
+('FxBox>>fxNil #printString:' )
+<ivar: #items type: 'OrderedCollection<String> | nil'>
+<ivar: #count type: 'Integer | nil'>
+<ivar: #label type: 'String | nil'>
+<ivar: #handler type: 'BlockClosure | nil'>
+fxBad: <args: ('Integer' ) returns: 'never'>
+fxCount <args: () returns: 'Integer | nil'>
+fxData <args: () returns: 'Symbol'>
+fxDouble: <args: ('Float | Integer' ) returns: 'Float | Integer'>
+fxFirst <args: () returns: 'String'>
+fxInit <args: () returns: 'self'>
+fxLabel <args: () returns: 'String | nil'>
+fxLoop <args: () returns: 'Float | Integer'>
+fxMaybe: <args: ('Boolean' ) returns: 'Integer | nil'>
+fxNil <args: () returns: 'String'>
+fxOnChange: <args: ('Integer' ) returns: 'self'>
+fxPut: <args: ('String' ) returns: 'String'>
+fxSpec <args: () returns: 'String'>
+fxTwice: <args: ('Float | Integer' ) returns: 'Float | Integer'>
+fxUnion <args: () returns: 'Float'>
+('FxBox>>fxLoop : t := SmallFloat64 : Integer attendu (type fixé par la première affectation, ligne 1)' 'FxBox>>fxOuter : t := String : Integer attendu (type fixé par la première affectation, ligne 1)' )
+true
+('FxBox>>fxBad: : Integer ne comprend pas #fxNope' 'FxBox>>fxLoop : t := SmallFloat64 : Integer attendu (type fixé par la première affectation, ligne 1)' 'FxBox>>fxOuter : t := String : Integer attendu (type fixé par la première affectation, ligne 1)' )
+()
+true
+()
+('label SmallInteger String | nil' )
+true
+Symbol
+String
+0
+false
+nil

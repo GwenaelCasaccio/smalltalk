@@ -53,9 +53,11 @@ TestCase subclass: InventoryTest [
    du réflecteur proposée pour partager un calendrier) ; agenda, épique #202 ; 785 -> 786 : TypeStats class >> allClasses
    (Smalltalk : les classes mesurées par le typage, épique #214) ; 786 -> 789 : TypecheckCommand
    class >> cliRun: (Transcript : la sortie de st typecheck), fs (Fs : la ligne de base) et TypeCheckRun
-   class >> evaluateParts:with: (VmWorld : vérification répartie dans des VM enfants), épique #214"
+   class >> evaluateParts:with: (VmWorld : vérification répartie dans des VM enfants), épique #214 ;
+   789 -> 790 : TypeFacts>>verifyLive (Smalltalk gc : faits vérifiés contre les objets vivants, épique
+   #214, étape 2)"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 789) #(#stateMethods 18)
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 790) #(#stateMethods 18)
        #(#writtenClassVariables 204) #(#stateClassVariables 22) #(#undeclaredClassVariables 174) #(#primitiveMethods 316))
   ]
   testCeilings [

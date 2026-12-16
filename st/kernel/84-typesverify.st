@@ -273,6 +273,13 @@ TypeEnvironment extend [
   annotated [ ^annotated ifNil: [annotated := Set new] ]
   "--- inférence du résultat des méthodes sans signature (méthode -> {méthode compilée. type}) ;
    oubliée avec les annotations (une méthode a changé)"
+  "base de faits (84-typeszfacts.st) : arguments, variables d'instance et résultats inférés entre
+   les méthodes ; nil : aucune (par défaut). Seulement une base complète."
+  typeFacts [ ^typeFacts ]
+  typeFacts: aTypeFacts [
+    typeFacts := (aTypeFacts notNil and: [aTypeFacts isComplete]) ifTrue: [aTypeFacts] ifFalse: [nil].
+    self noteChange: #all
+  ]
   inferred [ ^inferred ifNil: [inferred := IdentityDictionary new] ]
   inferring [ ^inferring ifNil: [inferring := OrderedCollection new] ]
   inferEnabled [ ^inferOff ~~ true ]
@@ -486,10 +493,44 @@ TypeEnvironment extend [
             ifTrue: [stats time: #inference during: [[TyBytecodeInferrer resultOf: m in: k env: self] ensure: [self inferring removeLast]]]
             ifFalse: [[TyBytecodeInferrer resultOf: m in: k env: self] ensure: [self inferring removeLast]]]].
     r := rec at: 1.
+    typeFacts isNil ifFalse: [r := self factResultOf: m base: r].
     e := {m. r. (rec at: 2) asArray}.
     (self inferred at: k ifAbsentPut: [IdentityDictionary new]) at: sel put: e.
     self noteInferred: e.
     ^r
+  ]
+
+  "résultat de la base de faits (arguments vus aux sites d'appel) ; nil seulement si l'inférence par
+   méthode en voit un (le nil des variables d'instance et des temporaires reste dans la base :
+   possibleNils) ; any ou rien : celui de l'inférence par méthode"
+  factResultOf: m base: r [
+    | t |
+    t := typeFacts resultOf: m.
+    (t isNil or: [t isAny or: [t isNever or: [t isSelfType]]]) ifTrue: [^r].
+    t := t withoutNil.
+    t isNever ifTrue: [^r].
+    ^r includesNil ifTrue: [TyType union: {t. TyType nilType}] ifFalse: [t]
+  ]
+  "type inféré d'un argument (i) d'une méthode vérifiée, sans nil ; nil sans base ou s'il n'y en a pas"
+  factArgType: i selector: sel class: c [
+    | m t |
+    typeFacts isNil ifTrue: [^nil].
+    m := c compiledMethodAt: sel ifAbsent: [nil].
+    m isNil ifTrue: [^nil].
+    t := (typeFacts argTypesOf: m) ifNil: [^nil] ifNotNil: [:a | a at: i ifAbsent: [^nil]].
+    t := t withoutNil.
+    (t isNever or: [t isAny]) ifTrue: [^nil].
+    ^t
+  ]
+  "type inféré d'une variable d'instance (nom) de la classe c, sans nil"
+  factIvarType: aString class: c [
+    | t |
+    typeFacts isNil ifTrue: [^nil].
+    t := typeFacts ivarTypeNamed: aString in: c.
+    t isNil ifTrue: [^nil].
+    t := t withoutNil.
+    (t isNever or: [t isAny]) ifTrue: [^nil].
+    ^t
   ]
 
   "--- cache des vérifications (épique #214, étape 1). Une vérification gardée (classe -> sélecteur
@@ -926,7 +967,7 @@ Object subclass: TypeChecker [
     "noms des types écrits"
     sig isNil ifFalse: [(sig args , {sig result}) do: [:t | (env unknownNamesIn: t in: ctx) do: [:n | self problem: 'type inconnu : ' , n at: m]]].
     m argumentNames doWithIndex: [:a :i |
-      bindings at: a asString put: (TyBinding name: a asString type: (sig isNil ifTrue: [TyType any] ifFalse: [sig args at: i]) kind: #arg).
+      bindings at: a asString put: (TyBinding name: a asString type: (sig isNil ifTrue: [(self factArgType: i of: m) ifNil: [TyType any]] ifFalse: [sig args at: i]) kind: #arg).
       env stats isNil ifFalse: [env stats note: #argument type: (bindings at: a asString) type]].
     self noteDeclarations: m arguments kind: #arg.
     returnType := (sig isNil or: [sig result isAny]) ifTrue: [nil] ifFalse: [sig result].
@@ -1063,6 +1104,8 @@ Object subclass: TypeChecker [
     n == #thisContext ifTrue: [^TyType any].
     (facts includesKey: n asString) ifTrue: [^facts at: n asString].
     b := bindings at: n asString ifAbsent: [nil].
+    (b isNil and: [env typeFacts notNil and: [self isUntypedIvar: n]]) ifTrue: [
+      (self factIvarType: n) ifNotNil: [:t | env stats isNil ifFalse: [env stats note: #ivar type: t]. ^t]].
     env stats isNil ifFalse: [
       (b notNil and: [b kind == #ivar]) ifTrue: [env stats note: #ivar type: b type].
       (b isNil and: [self isUntypedIvar: n]) ifTrue: [env stats note: #ivar type: TyType any]].
@@ -1079,6 +1122,29 @@ Object subclass: TypeChecker [
   "variable d'instance (côté instance) de la classe vérifiée, vivante, sans type déclaré (mesures
    seulement)"
   isUntypedIvar: n [ ^self instVarNames includes: n asString ]
+  "classe vivante vérifiée (nil sinon)"
+  liveClass [
+    | c |
+    className isNil ifTrue: [^nil].
+    c := env liveClassNamed: className.
+    c isNil ifTrue: [^nil].
+    ^meta == true ifTrue: [c class] ifFalse: [c]
+  ]
+  "base de faits : argument i de la méthode vérifiée, variable d'instance non déclarée"
+  factArgType: i of: m [
+    | c |
+    env typeFacts isNil ifTrue: [^nil].
+    c := self liveClass.
+    c isNil ifTrue: [^nil].
+    ^env factArgType: i selector: m selector class: c
+  ]
+  factIvarType: n [
+    | c |
+    env typeFacts isNil ifTrue: [^nil].
+    c := self liveClass.
+    c isNil ifTrue: [^nil].
+    ^env factIvarType: n asString class: c
+  ]
   "composites (83-composite.st) : dans un composant, local est le composant ; dans un composite, un
    nom d'emplacement est son composant (receveur seulement : ses envois vont aux méthodes du
    composant) ; nil sinon"

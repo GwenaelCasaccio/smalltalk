@@ -119,6 +119,10 @@ Command subclass: TypecheckCommand [
   typecheck on / off              type problems shown when compiling in the Browser
   typecheck stats                 whole system : share of any, problems by kind, time (slow)
   typecheck baseline              whole system : one line per problem (Class>>sel, kind, message)
+  typecheck facts                 whole system : type facts across methods (arguments from the call
+                                  sites, instance variables, results), used by the checker (slow)
+  typecheck factsOf: ''Agenda''     the same for one package ; typecheck noFacts : back to without
+  typecheck suggest: Foo          annotations proposed by the facts for a class
 types are written in pragmas: <args: #(''Integer'') returns: ''String | nil''>, <arg: #x type: ''T''>,
 <var: #t type: ''Array<T>''>, <typeParams: ''T''> ; instance variables in a class method
 classTypes [ <ivar: #a type: ''Integer''> ] ; untyped code is any (see docs/types.md)' ]

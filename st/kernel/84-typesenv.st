@@ -81,7 +81,7 @@ Object subclass: TyContext [
 ]
 
 Object subclass: TypeEnvironment [
-  | classes protocols live assuming annotated annotationSigs inferred inferring inferOff implementors selectorIndex subclassIndex indexStamps indexGeneration subtreeSizes stats checks depFrames changeLog changeSerial loadingAnnotations cacheOff keyMemo |
+  | classes protocols live assuming annotated annotationSigs inferred inferring inferOff implementors selectorIndex subclassIndex indexStamps indexGeneration subtreeSizes stats checks depFrames changeLog changeSerial loadingAnnotations cacheOff keyMemo declaredOnly typeFacts |
   Standard := nil.
   TypeEnvironment class >> new [ ^super new init ]
   "environnement sur le système qui tourne (hiérarchie, messages compris) ; sans déclarations"
@@ -299,6 +299,8 @@ Object subclass: TypeEnvironment [
    union des implémentations possibles), sinon any"
   inferredSigFor: aSymbol onClass: ref subclasses: allowSubclasses selfAs: selfRef [
     | info c r |
+    "base de faits (84-typeszfacts.st) : seulement les déclarations"
+    declaredOnly == true ifTrue: [^#undeclared].
     (live and: [self inferEnabled]) ifFalse: [^self anySigFor: aSymbol].
     info := self classInfo: (ref isMeta ifTrue: [ref instanceType name] ifFalse: [ref name]).
     (info isNil or: [info liveClass isNil]) ifTrue: [^self anySigFor: aSymbol].
@@ -317,7 +319,16 @@ Object subclass: TypeEnvironment [
     (info isNil or: [info liveClass isNil]) ifTrue: [^live not or: [info isNil]].
     c := info liveClass.
     ref isMeta ifTrue: [c := c class].
-    ^allowSubclasses ifTrue: [self class: c understands: aSymbol] ifFalse: [c canUnderstand: aSymbol]
+    allowSubclasses ifTrue: [^self class: c understands: aSymbol].
+    (c canUnderstand: aSymbol) ifTrue: [^true].
+    "classe abstraite (Number, Collection…) : ses valeurs sont des instances de ses sous-classes"
+    ^(self isAbstract: c) and: [self class: c understands: aSymbol]
+  ]
+  "classe abstraite : une de ses méthodes envoie subclassResponsibility (gardé avec l'index)"
+  isAbstract: c [
+    c isMeta ifTrue: [^false].
+    ^self implementors at: 'abstract ' , c printString ifAbsentPut: [
+      c selectors anySatisfy: [:s | (c compiledMethodAt: s) sendsSelector: #subclassResponsibility]]
   ]
   "compris par la classe, ou (classe abstraite) par chacune de ses sous-classes"
   class: c understands: aSymbol [

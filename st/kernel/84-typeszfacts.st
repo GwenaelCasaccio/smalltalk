@@ -1,0 +1,1207 @@
+"Faits de type (épique #214, étape 2) : analyse du flot entre les méthodes, par interprétation
+ abstraite des bytecodes, sur un ensemble de classes (un paquet, tout le système). Une base de faits
+ interrogeable (TypeFacts) : arguments de chaque méthode (union des types aux sites d'appel), résultat
+ (avec ces arguments), variables d'instance (union des écritures, contenu des collections d'après les
+ ajouts, blocs gardés), classes possibles du receveur à chaque site d'envoi, graphe d'appels ; avec
+ l'origine de chaque fait.
+
+ Le monde est clos : les appelants d'une méthode sont les envois du code installé. Un sélecteur est
+ ouvert (arguments any) quand il peut venir d'ailleurs : envoyé par une méthode hors de l'ensemble,
+ nommé comme donnée (symbole littéral : perform:, actions, menus), envoyé par le runtime. Un envoi à
+ un receveur inconnu (any) atteint toutes les implémentations du sélecteur. Ne sont pas vus : les
+ sélecteurs construits (asSymbol), les do-its, les écritures réflexives (instVarAt:put:, base objet,
+ Wire), les champs que le runtime écrit (classes à forme fixée : any).
+
+ Point fixe sur une liste de travail : chaque méthode analysée remplace ses contributions (arguments
+ de ses appelées, écritures, ajouts) ; un fait changé remet en file ceux qui le lisent. Budgets :
+ membres d'une union (au-delà : any), profondeur des types, analyses par méthode (au-delà, la méthode
+ est analysée une dernière fois en lisant any partout, et n'est plus refaite), temps (au-delà, la base
+ est incomplète et ne sert pas). Jamais un faux type : dans le doute, any."
+
+"fait d'une méthode ou d'un bloc (home : la méthode qui le contient, analysée avec lui)"
+Object subclass: TyMethodFact [
+  | method methodClass home argsBy open result resultReaders sites callees visits frozen tracked touched ivarSites |
+  TyMethodFact class >> method: m class: k [ ^self new setMethod: m class: k ]
+  setMethod: m class: k [
+    method := m. methodClass := k.
+    argsBy := IdentityDictionary new. result := TyType never. resultReaders := IdentitySet new.
+    sites := Dictionary new. callees := IdentitySet new. visits := 0. open := false. frozen := false. tracked := false
+  ]
+  method [ ^method ]
+  methodClass [ ^methodClass ]
+  selector [ ^method selector ]
+  isBlock [ ^home notNil ]
+  home [ ^home ]
+  home: aFact [ home := aFact ]
+  "fait à analyser pour celui-ci (le bloc l'est avec sa méthode)"
+  unit [ ^home isNil ifTrue: [self] ifFalse: [home unit] ]
+  argsBy [ ^argsBy ]
+  open [ ^open ]
+  open: aBoolean [ open := aBoolean ]
+  frozen [ ^frozen ]
+  frozen: aBoolean [ frozen := aBoolean ]
+  "bloc dont tous les appels sont vus (gardé dans une variable d'instance qui ne s'échappe pas)"
+  tracked [ ^tracked ]
+  tracked: aBoolean [ tracked := aBoolean ]
+  "variables d'instance touchées à la dernière analyse (écrites, ajouts, échappée)"
+  touched [ ^touched ifNil: [#()] ]
+  touched: aCollection [ touched := aCollection ]
+  result [ ^result ]
+  result: aType [ result := aType ]
+  resultReaders [ ^resultReaders ]
+  sites [ ^sites ]
+  sites: aDictionary [ sites := aDictionary. ivarSites := Set new ]
+  "sites dont le receveur est lu dans une variable d'instance (son nil initial n'est pas signalé)"
+  ivarSites [ ^ivarSites ifNil: [ivarSites := Set new] ]
+  callees [ ^callees ]
+  callees: aSet [ callees := aSet ]
+  visits [ ^visits ]
+  visits: n [ visits := n ]
+  printOn: aStream [ aStream nextPutAll: 'TyMethodFact('; print: method; nextPutAll: ')' ]
+]
+
+"fait d'une variable d'instance (classe qui la définit, indice à partir de 0) : contributions par
+ méthode qui l'écrit (type, classe de collection neuve ou nil, blocs ou nil), ajouts (types des
+ clés et des éléments), méthodes qui la laissent s'échapper, lecteurs"
+Object subclass: TyIvarFact [
+  | definer index name writesBy addsBy escapedBy readers stored |
+  TyIvarFact class >> definer: aClass index: i [ ^self new setDefiner: aClass index: i ]
+  setDefiner: aClass index: i [
+    definer := aClass. index := i.
+    name := (aClass allInstVarNames at: i + 1 ifAbsent: ['?']) asString.
+    writesBy := IdentityDictionary new. addsBy := IdentityDictionary new. escapedBy := IdentitySet new. readers := IdentitySet new
+  ]
+  definer [ ^definer ]
+  index [ ^index ]
+  name [ ^name ]
+  writesBy [ ^writesBy ]
+  addsBy [ ^addsBy ]
+  escapedBy [ ^escapedBy ]
+  readers [ ^readers ]
+  escapes [ ^escapedBy notEmpty ]
+  "écrite par une méthode de l'ensemble (STORE_IVAR vu au départ) : sinon le runtime, la réflexion
+   ou du code d'ailleurs l'écrivent (any)"
+  stored [ ^stored == true ]
+  stored: aBoolean [ stored := aBoolean ]
+  "union des écritures (sans le nil initial)"
+  written [ ^TyType union: (writesBy values collect: [:w | w at: 1]) asArray ]
+  "classe de collection commune à toutes les écritures (neuves), sinon nil"
+  freshClass [
+    | c |
+    writesBy isEmpty ifTrue: [^nil].
+    writesBy do: [:w | | k |
+      k := w at: 2.
+      k isNil ifTrue: [^nil].
+      k = #nil ifFalse: [c isNil ifTrue: [c := k]. k = c ifFalse: [^nil]]].
+    ^c ifNil: [#nil]
+  ]
+  "blocs écrits (tous connus), sinon nil"
+  blocks [
+    | r |
+    r := IdentitySet new.
+    writesBy do: [:w | (w at: 3) isNil ifTrue: [^nil]. r addAll: (w at: 3)].
+    ^r
+  ]
+  "contenu : {clés. éléments}, ou nil (ajout inconnu, échappée)"
+  contents [
+    | k v |
+    self escapes ifTrue: [^nil].
+    k := OrderedCollection new. v := OrderedCollection new.
+    addsBy do: [:a | a isNil ifTrue: [^nil]. k add: (a at: 1). v add: (a at: 2)].
+    ^{TyType union: k asArray. TyType union: v asArray}
+  ]
+  printOn: aStream [ aStream nextPutAll: 'TyIvarFact('; print: definer; nextPutAll: '.'; nextPutAll: name; nextPutAll: ')' ]
+]
+
+"Interprétation d'une méthode et de ses blocs pour la base de faits : types des arguments et des
+ variables d'instance lus dans la base, envois résolus vers leurs implémentations (contributions
+ aux arguments, résultats lus dans la base), sites relevés, temporaires suivies jusqu'à stabilité
+ (boucles) et nil tant qu'une temporaire n'est pas sûrement affectée, étiquettes sur la pile pour
+ suivre une variable d'instance (échappée ou non, ajouts), une collection neuve, un bloc."
+TyBytecodeInferrer subclass: TyFlowInferrer [
+  | facts fact unit topMode tags tagStates assigned assignedStates outerStored calls writes adds escapes resultReads
+    blockFacts storedBlocks escapedBlocks curPc numArgs changedTemps isChild specArgs specializing specMemo readTemps |
+  TyFlowInferrer class >> facts: aFacts unit: aFact top: aBoolean [ ^self new setFacts: aFacts unit: aFact top: aBoolean ]
+  setFacts: aFacts unit: aFact top: aBoolean [
+    facts := aFacts. unit := aFact. topMode := aBoolean.
+    calls := IdentityDictionary new. writes := IdentityDictionary new. adds := IdentityDictionary new.
+    escapes := IdentitySet new. resultReads := IdentitySet new. blockFacts := IdentitySet new.
+    storedBlocks := IdentityDictionary new. escapedBlocks := IdentitySet new.
+    self setEnv: facts env class: aFact methodClass
+  ]
+  calls [ ^calls ]
+  writes [ ^writes ]
+  adds [ ^adds ]
+  escapes [ ^escapes ]
+  resultReads [ ^resultReads ]
+  blockFacts [ ^blockFacts ]
+  storedBlocks [ ^storedBlocks ]
+  escapedBlocks [ ^escapedBlocks ]
+  "fils pour un bloc (mêmes relevés)"
+  child [
+    | c |
+    c := TyFlowInferrer new.
+    c setChildOf: self.
+    ^c
+  ]
+  setChildOf: parent [
+    facts := parent facts. unit := parent unit. topMode := parent topMode.
+    calls := parent calls. writes := parent writes. adds := parent adds. escapes := parent escapes.
+    resultReads := parent resultReads. blockFacts := parent blockFacts. storedBlocks := parent storedBlocks.
+    escapedBlocks := parent escapedBlocks. isChild := true. specializing := parent specializing.
+    env := parent env. ctx := parent ctx. selfType := parent selfTypeRef
+  ]
+  facts [ ^facts ]
+  unit [ ^unit ]
+  topMode [ ^topMode ]
+  env [ ^env ]
+  ctx [ ^ctx ]
+  selfTypeRef [ ^selfType ]
+
+  "--- pile étiquetée"
+  push: t [ stack addLast: t. tags addLast: nil ]
+  push: t tag: aTag [ stack addLast: t. tags addLast: aTag ]
+  pop [ stack isEmpty ifTrue: [^TyType any]. tags removeLast. ^stack removeLast ]
+  topTag [ ^tags isEmpty ifTrue: [nil] ifFalse: [tags last] ]
+  "une valeur étiquetée consommée autrement que comme receveur d'un message suivi : la variable
+   d'instance s'échappe, le bloc aussi"
+  escapeTag: aTag [
+    aTag isNil ifTrue: [^self].
+    (aTag at: 1) == #ivar ifTrue: [escapes add: (aTag at: 2)].
+    (aTag at: 1) == #block ifTrue: [escapedBlocks add: (aTag at: 2)]
+  ]
+  mergeAt: target [
+    | old oldA |
+    tags do: [:t | self escapeTag: t].
+    old := states at: target ifAbsent: [nil].
+    old isNil ifTrue: [states at: target put: stack copy. assignedStates at: target put: (Set withAll: assigned). ^self].
+    oldA := assignedStates at: target.
+    assignedStates at: target put: (oldA select: [:x | assigned includes: x]).
+    old size = stack size ifFalse: [^states at: target put: ((1 to: stack size) collect: [:i | TyType any]) asOrderedCollection].
+    1 to: old size do: [:i | old at: i put: (facts join: (old at: i) with: (stack at: i))]
+  ]
+
+  "--- types lus"
+  litType: v [
+    v isFloat ifTrue: [^TyType named: 'Float'].
+    ^super litType: v
+  ]
+  tempType: x [
+    | t |
+    readTemps add: x.
+    (outerStored includes: x) ifTrue: [^TyType any].
+    t := temps at: x ifAbsent: [TyType never].
+    (assigned includes: x) ifFalse: [t := TyType union: {t. TyType nilType}].
+    ^t
+  ]
+  storeTemp: x [
+    | old new |
+    old := temps at: x ifAbsent: [TyType never].
+    new := facts join: old with: self top.
+    "une autre passe seulement si la temporaire a été lue avant (boucle : la valeur revient)"
+    new printString = old printString ifFalse: [(readTemps includes: x) ifTrue: [changedTemps := true]. temps at: x put: new].
+    assigned add: x
+  ]
+  ivarFact: x [ ^facts ivarFactOf: self methodClassForIvars index: x ]
+  methodClassForIvars [ ^TypeEnvironment classNamed: selfType ]
+  pushIvar: x [
+    | f |
+    f := self ivarFact: x.
+    f isNil ifTrue: [^self push: TyType any].
+    f readers add: unit.
+    self push: (topMode ifTrue: [TyType any] ifFalse: [facts typeOfIvar: f]) tag: {#ivar. f}
+  ]
+  storeIvar: x [
+    | f tag w fresh blocks |
+    tag := self topTag.
+    f := self ivarFact: x.
+    f isNil ifTrue: [^self escapeTag: tag].
+    fresh := nil. blocks := #().
+    tag isNil
+      ifTrue: [self top isNilType ifFalse: [blocks := nil]]
+      ifFalse: [
+        (tag at: 1) == #fresh ifTrue: [fresh := tag at: 2. blocks := nil].
+        (tag at: 1) == #block ifTrue: [blocks := {tag at: 2}. (storedBlocks at: (tag at: 2) ifAbsentPut: [IdentitySet new]) add: f].
+        (tag at: 1) == #ivar ifTrue: [escapes add: (tag at: 2). blocks := nil]].
+    self top isNilType ifTrue: [fresh := #nil].
+    w := writes at: f ifAbsent: [nil].
+    w isNil
+      ifTrue: [writes at: f put: {self concrete: self top. fresh. blocks}]
+      ifFalse: [
+        writes at: f put: {facts join: (w at: 1) with: (self concrete: self top).
+          ((w at: 2) = #nil ifTrue: [fresh] ifFalse: [(fresh = #nil or: [fresh = (w at: 2)]) ifTrue: [w at: 2] ifFalse: [nil]]).
+          (((w at: 3) isNil or: [blocks isNil]) ifTrue: [nil] ifFalse: [(w at: 3) , blocks])}]
+  ]
+
+  "--- envois"
+  "classes des implémentations atteintes (nil : toutes celles du sélecteur)"
+  targetClassesOf: sel receiver: r [
+    | out |
+    out := IdentitySet new.
+    r members do: [:t | (self addTargetsOf: sel for: t into: out) ifFalse: [^nil]].
+    ^out
+  ]
+  addTargetsOf: sel for: t into: out [
+    | c |
+    (t isAny or: [t isUnknown or: [t isProtocol]]) ifTrue: [^false].
+    t isNever ifTrue: [^true].
+    c := facts liveClassOf: t self: selfType.
+    c isNil ifTrue: [^false].
+    out addAll: (facts implementorsOf: sel class: c).
+    ^true
+  ]
+  "valeurs étiquetées des arguments consommées ; receveur suivi"
+  send: sel argc: n super: isSuper [
+    | args argTags r rtag classes res |
+    args := Array new: n. argTags := Array new: n.
+    n to: 1 by: -1 do: [:i | argTags at: i put: self topTag. args at: i put: self pop].
+    rtag := self topTag. r := self pop.
+    argTags do: [:t | self escapeTag: t].
+    isSuper ifTrue: [r := TyType selfType].
+    self noteSite: r.
+    (rtag notNil and: [(rtag at: 1) == #ivar and: [specializing ~~ true]]) ifTrue: [fact ivarSites add: curPc].
+    "bloc ou variable d'instance qui garde des blocs : value…"
+    res := self trackedSend: sel args: args receiver: r tag: rtag.
+    res isNil ifFalse: [^self push: res].
+    classes := isSuper
+      ifTrue: [| k d | k := (TypeEnvironment classNamed: selfType) superclass.
+        d := k isNil ifTrue: [nil] ifFalse: [k whichClassIncludesSelector: sel].
+        d isNil ifTrue: [#()] ifFalse: [{d}]]
+      ifFalse: [self targetClassesOf: sel receiver: r].
+    self contribute: args to: sel classes: classes.
+    res := self resultOf: sel args: args receiver: r classes: classes super: isSuper.
+    (rtag notNil and: [(rtag at: 1) == #ivar]) ifTrue: [
+      self ivar: (rtag at: 2) receives: sel args: args.
+      "résultat qui peut être la collection elle-même : même étiquette"
+      (facts aliasSels includes: sel) ifTrue: [^self push: res tag: rtag]].
+    (rtag notNil and: [(rtag at: 1) == #block]) ifTrue: [self escapeTag: rtag].
+    ^self push: res tag: (self freshTagOf: sel receiver: r)
+  ]
+  noteSite: r [ specializing == true ifFalse: [facts noteSite: r at: curPc in: self siteOwner] ]
+  siteOwner [ ^fact ]
+  fact [ ^fact ]
+  fact: aFact [ fact := aFact ]
+  "receveur inconnu ou trop de classes : toutes les implémentations du sélecteur ont des arguments
+   any (TypeFacts>>sentToAny:) ; sinon les arguments vont à chacune"
+  contribute: args to: sel classes: classes [
+    (classes isNil or: [classes size > facts maxTargets]) ifTrue: [^facts sentToAny: sel].
+    classes do: [:k | | f |
+      f := facts factOf: sel in: k.
+      f isNil ifFalse: [self addCall: f args: args]]
+  ]
+  addCall: f args: someArgs [
+    | old args |
+    args := someArgs collect: [:a | self concrete: a].
+    old := calls at: f ifAbsent: [nil].
+    calls at: f put: (old isNil
+      ifTrue: [args]
+      ifFalse: [(1 to: args size) collect: [:i | facts join: (old at: i) with: (args at: i)]])
+  ]
+  "résultat : signature déclarée (receveur par receveur), sinon les résultats de la base, sinon
+   l'inférence par méthode de l'environnement"
+  resultOf: sel args: args receiver: r classes: classes super: isSuper [
+    | t |
+    topMode ifTrue: [^TyType any].
+    isSuper ifTrue: [^self resultOf: sel args: args classes: classes].
+    t := TyType never.
+    r members do: [:m | | s rm |
+      s := facts declaredSigFor: sel on: m in: ctx self: selfType.
+      rm := s == #undeclared
+        ifTrue: [self subst: (self resultOf: sel args: args classes: (self targetClassesOf: sel receiver: m)) receiver: m]
+        ifFalse: [s isNil ifTrue: [self notUnderstood: sel by: m] ifFalse: [self instantiate: s args: args]].
+      rm isAny ifTrue: [^rm].
+      t := TyType union: {t. rm}].
+    ^facts widen: t
+  ]
+  "résultat self d'une méthode de la base : le receveur"
+  subst: t receiver: m [
+    t isSelfType ifTrue: [^m].
+    (t isUnion and: [t members anySatisfy: [:x | x isSelfType]]) ifTrue: [
+      ^TyType union: (t members collect: [:x | x isSelfType ifTrue: [m] ifFalse: [x]])].
+    ^t
+  ]
+  "message non compris : l'envoi lève (never), sauf si la classe redéfinit doesNotUnderstand: (any)"
+  notUnderstood: sel by: m [
+    | c |
+    c := facts liveClassOf: m self: selfType.
+    c isNil ifTrue: [^TyType any].
+    ^(c whichClassIncludesSelector: #doesNotUnderstand:) == Object ifTrue: [TyType never] ifFalse: [TyType any]
+  ]
+  "type à la frontière (écrit, passé en argument) : self devient la classe de la méthode"
+  concrete: t [
+    t isSelfType ifTrue: [^selfType].
+    (t isUnion and: [t members anySatisfy: [:x | x isSelfType]]) ifTrue: [
+      ^TyType union: (t members collect: [:x | x isSelfType ifTrue: [selfType] ifFalse: [x]])].
+    ^t
+  ]
+  instantiate: s args: args [
+    | sig b |
+    sig := s.
+    sig isGeneric ifTrue: [
+      b := Dictionary new.
+      1 to: (args size min: sig args size) do: [:i | env infer: (args at: i) against: (sig args at: i) params: sig paramNames into: b].
+      sig := env instantiate: sig with: b].
+    ^sig result
+  ]
+  resultOf: sel args: args classes: classes [
+    | t |
+    (classes isNil or: [classes size > facts maxTargets]) ifTrue: [^TyType any].
+    t := TyType never.
+    classes do: [:k | | f r |
+      f := facts factOf: sel in: k.
+      r := f isNil
+        ifTrue: [env inferredResultOf: sel in: k]
+        ifFalse: [
+          resultReads add: f.
+          f frozen
+            ifTrue: [TyType any]
+            ifFalse: [(classes size <= 4 ifTrue: [self specializedResultOf: f args: args] ifFalse: [nil]) ifNil: [f result]]].
+      r isAny ifTrue: [^r].
+      t := TyType union: {t. r}].
+    ^t
+  ]
+  "spécialisation (à la CPA d'Agesen, bornée) : le résultat de f pour les types d'arguments de ce
+   site, quand ils sont plus étroits que l'union des appels (ou que f est ouverte) ; un niveau, au
+   plus 4 implémentations atteintes, au plus 200 octets de bytecodes chacune ; ses lectures comptent pour l'appelant ; nil
+   sinon (résultat de la base)"
+  specializedResultOf: f args: args [
+    | key r inf |
+    (specializing == true or: [topMode or: [f frozen or: [args isEmpty]]]) ifTrue: [^nil].
+    ((f method instVarAt: 5) size > 200 or: [f method primitive > 0]) ifTrue: [^nil].
+    (args allSatisfy: [:a | a isAny]) ifTrue: [^nil].
+    ((1 to: args size) allSatisfy: [:i | (args at: i) printString = (facts argType: i of: f) printString]) ifTrue: [^nil].
+    key := (args collect: [:a | a printString]) inject: f method printString into: [:acc :x | acc , ' ' , x].
+    specMemo isNil ifTrue: [specMemo := Dictionary new].
+    ^specMemo at: key ifAbsentPut: [
+      inf := TyFlowInferrer new setSpecializingFor: self args: (args collect: [:a | self concrete: a]).
+      r := inf inferFact: f.
+      facts widen: (r isSelfType ifTrue: [r] ifFalse: [r])]
+  ]
+  setSpecializingFor: parent args: someArgs [
+    facts := parent facts. unit := parent unit. topMode := false. specializing := true. specArgs := someArgs.
+    calls := IdentityDictionary new. writes := IdentityDictionary new. adds := IdentityDictionary new.
+    escapes := IdentitySet new. resultReads := parent resultReads. blockFacts := IdentitySet new.
+    storedBlocks := IdentityDictionary new. escapedBlocks := IdentitySet new.
+    env := facts env
+  ]
+  specializing [ ^specializing == true ]
+  freshTagOf: sel receiver: r [
+    | name |
+    (sel == #new or: [sel == #new:]) ifFalse: [^nil].
+    r isMeta ifFalse: [^nil].
+    name := r instanceType name.
+    ^(facts isTrackedCollection: name) ifTrue: [{#fresh. name}] ifFalse: [nil]
+  ]
+  "bloc gardé : value… vers les blocs connus (arguments contribués, résultats lus) ; nil sinon"
+  trackedSend: sel args: args receiver: r tag: rtag [
+    | blocks t |
+    rtag isNil ifTrue: [^nil].
+    (facts valueSels includes: sel) ifFalse: [^nil].
+    (rtag at: 1) == #ivar ifFalse: [^nil].
+    blocks := (rtag at: 2) blocks.
+    (blocks isNil or: [blocks isEmpty]) ifTrue: [^nil].
+    t := TyType never.
+    blocks do: [:b | | f |
+      f := facts blockFactOf: b.
+      f isNil ifTrue: [^TyType any].
+      sel == #valueWithArguments: ifFalse: [self addCall: f args: args].
+      resultReads add: f.
+      t := TyType union: {t. topMode ifTrue: [TyType any] ifFalse: [f result]}].
+    ^t
+  ]
+  TyFlowInferrer class >> valueSelectors [ ^#(#value #value: #value:value: #value:value:value: #value:value:value:value: #valueWithArguments: #numArgs) ]
+  "message à une variable d'instance suivie : ajouts notés, autre message (sauf lecture) : échappée"
+  ivar: f receives: sel args: args [
+    | a k v |
+    (facts valueSels includes: sel) ifTrue: [^self].
+    (facts readSels includes: sel) ifTrue: [^self].
+    k := TyType never. v := TyType never.
+    (sel == #add: or: [sel == #addLast: or: [sel == #addFirst:]]) ifTrue: [v := args at: 1]
+      ifFalse: [
+        sel == #at:put: ifTrue: [k := args at: 1. v := args at: 2]
+          ifFalse: [
+            sel == #addAll: ifTrue: [v := facts elementTypeOf: (args at: 1). v isNil ifTrue: [^self poison: f]]
+              ifFalse: [^escapes add: f]]].
+    a := adds at: f ifAbsent: [{TyType never. TyType never}].
+    a isNil ifTrue: [^self].
+    adds at: f put: {facts join: (a at: 1) with: (self concrete: k). facts join: (a at: 2) with: (self concrete: v)}
+  ]
+  poison: f [ adds at: f put: nil ]
+  TyFlowInferrer class >> readSelectors [
+    ^#(#size #isEmpty #notEmpty #isEmptyOrNil #includes: #includesKey: #detect: #detect:ifNone: #inject:into: #anySatisfy:
+      #allSatisfy: #count: #at: #at:ifAbsent: #first #last #indexOf: #isNil #notNil #isString #isSymbol
+      #remove: #remove:ifAbsent: #removeKey: #removeKey:ifAbsent: #removeFirst #removeLast #keyAtValue:
+      #printString #displayString #hash #occurrencesOf: #max #min #sum #isCollection #class #anyOne #includesAll:
+      #at:ifPresent: #keyAtValue:ifAbsent: #isArray) , self aliasingSelectors
+  ]
+  "lectures dont le résultat peut être la collection elle-même (ou la garder : flot)"
+  TyFlowInferrer class >> aliasingSelectors [
+    ^#(#do: #reverseDo: #doWithIndex: #keysAndValuesDo: #keysDo: #valuesDo: #associationsDo: #collect: #select: #reject:
+      #keys #values #removeAll #asArray #asOrderedCollection #asSortedCollection #asSortedCollection: #copy #with:do:
+      #printOn: #displayNl #printNl #from:to:do: #copyFrom:to: #reversed #reverse #readStream #associations #sorted:
+      #asSet #asBag)
+  ]
+
+  "--- passes"
+  "analyse d'une méthode ou d'un bloc (fait f) ; résultat"
+  inferFact: f [
+    | m r stable passes before |
+    fact := f.
+    m := f method.
+    numArgs := m numArgs.
+    (specializing == true and: [isChild ~~ true]) ifTrue: [self setEnv: env class: f methodClass].
+    outerStored := TyFlowInferrer outerStoredIn: m.
+    temps := Dictionary new.
+    1 to: numArgs do: [:i | temps at: i - 1 put: (topMode
+      ifTrue: [TyType any]
+      ifFalse: [(specArgs notNil and: [isChild ~~ true]) ifTrue: [specArgs at: i] ifFalse: [facts argType: i of: f]])].
+    passes := 0.
+    [passes := passes + 1.
+     changedTemps := false.
+     specializing == true ifFalse: [facts sitesReset: f].
+     r := self pass: m.
+     changedTemps not or: [passes >= 4]] whileFalse.
+    changedTemps ifTrue: [
+      "temporaires qui ne se stabilisent pas : any"
+      temps keysDo: [:k | k >= numArgs ifTrue: [temps at: k put: TyType any]].
+      specializing == true ifFalse: [facts sitesReset: f].
+      r := self pass: m].
+    ^r
+  ]
+  pass: m [
+    | pc op x y n live t home |
+    home := isChild ~~ true.
+    home ifTrue: [homeReturns := OrderedCollection new].
+    code := m instVarAt: 5. lits := m literals.
+    stack := OrderedCollection new. tags := OrderedCollection new.
+    states := Dictionary new. assignedStates := Dictionary new. returns := OrderedCollection new.
+    readTemps := Set new.
+    assigned := Set new.
+    0 to: numArgs - 1 do: [:i | assigned add: i].
+    pc := 1. live := true. n := code size.
+    [pc <= n] whileTrue: [
+      (states includesKey: pc - 1) ifTrue: [
+        live ifTrue: [self mergeAt: pc - 1].
+        stack := (states at: pc - 1) copy. tags := (stack collect: [:e | nil]) asOrderedCollection.
+        assigned := Set withAll: (assignedStates at: pc - 1).
+        live := true].
+      op := code at: pc.
+      x := pc < n ifTrue: [code at: pc + 1] ifFalse: [0].
+      y := pc + 1 < n ifTrue: [code at: pc + 2] ifFalse: [0].
+      curPc := pc - 1.
+      live ifTrue: [self step: op x: x y: y].
+      (live and: [op = 17 or: [op = 18 or: [op = 19 or: [op = 20 or: [op = 24 or: [op = 25]]]]]]) ifTrue: [live := false].
+      pc := pc + (self lengthOf: op)].
+    live ifTrue: [returns add: TyType selfType].
+    home ifTrue: [returns addAll: homeReturns].
+    returns isEmpty ifTrue: [^TyType never].
+    t := TyType union: returns asArray.
+    ^facts widen: t
+  ]
+  step: op x: x y: y [
+    op = 0 ifTrue: [^self push: TyType selfType].
+    op = 1 ifTrue: [^self push: TyType nilType].
+    (op = 2 or: [op = 3]) ifTrue: [^self push: (TyType named: 'Boolean')].
+    op = 4 ifTrue: [^self push: (self litType: (lits at: x + 1))].
+    op = 5 ifTrue: [^self push: (self tempType: x)].
+    op = 6 ifTrue: [^self pushIvar: x].
+    op = 7 ifTrue: [^self push: (self globalType: (lits at: x + 1))].
+    op = 8 ifTrue: [^self push: TyType any].
+    op = 9 ifTrue: [self escapeTag: self topTag. tags removeLast; addLast: nil. ^self storeTemp: x].
+    op = 10 ifTrue: [self storeIvar: x. tags removeLast; addLast: nil. ^self].
+    (op = 11 or: [op = 12]) ifTrue: [self escapeTag: self topTag. tags removeLast; addLast: nil. ^self].
+    op = 13 ifTrue: [^self pop].
+    op = 14 ifTrue: [| tg | tg := self topTag. ^self push: self top tag: tg].
+    (op = 15 or: [op = 28]) ifTrue: [^self send: (lits at: x + 1) argc: y super: false].
+    op = 26 ifTrue: [^self send: (lits at: x + 1) argc: 1 super: false].
+    op = 16 ifTrue: [^self send: (lits at: x + 1) argc: y super: true].
+    (op = 17 or: [op = 19]) ifTrue: [self escapeTag: self topTag. ^returns add: self pop].
+    op = 18 ifTrue: [^returns add: TyType selfType].
+    op = 20 ifTrue: [^self mergeAt: x + (y * 256)].
+    (op = 21 or: [op = 22]) ifTrue: [self pop. ^self mergeAt: x + (y * 256)].
+    op = 23 ifTrue: [^self pushBlock: (lits at: x + 1)].
+    op = 27 ifTrue: [self escapeTag: self topTag. ^homeReturns add: self top].
+    "codes de l'optimiseur, retours d'interruption : jamais dans une méthode installée"
+    op >= 24 ifTrue: [^self push: TyType any]
+  ]
+  pushBlock: b [
+    | f c r |
+    (b class == CompiledMethod) ifFalse: [^self push: (TyType named: 'BlockClosure')].
+    f := facts blockFactOf: b home: fact.
+    blockFacts add: f.
+    c := self child.
+    c homeReturns: homeReturns.
+    r := c inferFact: f.
+    specializing == true ifFalse: [facts setResult: r of: f].
+    self push: (TyType named: 'BlockClosure') tag: {#block. b}
+  ]
+  homeReturns: aCollection [ homeReturns := aCollection ]
+
+  "indices des temporaires écrits par un bloc imbriqué (STORE_OUTER) : any dans tous les cadres
+   (sans suivre la profondeur : prudent)"
+  TyFlowInferrer class >> outerStoredIn: m [
+    | r |
+    r := Set new.
+    self addOuterStoredIn: m into: r.
+    ^r
+  ]
+  TyFlowInferrer class >> addOuterStoredIn: m into: r [
+    | code pc n op |
+    code := m instVarAt: 5. n := code size. pc := 1.
+    [pc <= n] whileTrue: [
+      op := code at: pc.
+      (op = 12 and: [pc + 2 <= n]) ifTrue: [r add: (code at: pc + 2)].
+      (op = 23 and: [pc + 1 <= n]) ifTrue: [| b | b := m literals at: (code at: pc + 1) + 1.
+        (b class == CompiledMethod) ifTrue: [self addOuterStoredIn: b into: r]].
+      pc := pc + (TypeFacts lengthOf: op)]
+  ]
+]
+
+TypeEnvironment extend [
+  "signature déclarée de sel pour une valeur de type t : la signature, nil (pas compris, ou pas de
+   classe connue), ou #undeclared (compris mais sans déclaration : à chercher dans le code)"
+  declaredSigFor: sel on: t in: ctx [
+    | s |
+    declaredOnly := true.
+    s := [self sigFor: sel on: t in: ctx] ensure: [declaredOnly := false].
+    ^s
+  ]
+]
+
+"La base de faits"
+Object subclass: TypeFacts [
+  | env classes methods ivars openSels work queued maxVisits maxMembers maxDepth maxTargets timeLimitMs
+    complete analyses elapsed openMs fields implMemo defMemo factMemo selfSigMemo sigMemo classMemo anySent progress knownMemo valueSels readSels aliasSels runtimeNames |
+  TypeFacts class >> on: aCollection [ ^self on: aCollection env: TypeEnvironment standard ]
+  TypeFacts class >> on: aCollection env: anEnv [ ^self new setEnv: anEnv classes: aCollection ]
+  "tout le système"
+  TypeFacts class >> system [ ^self on: TypeStats allClasses ]
+  "classes d'une catégorie (paquet P : P et P-…)"
+  TypeFacts class >> package: aString [ ^self on: (TypecheckCommand classesOfPackage: aString) ]
+  "sélecteurs envoyés par le runtime (st/*.lisp) ou par ses primitives"
+  TypeFacts class >> runtimeSelectors [
+    ^#(#doesNotUnderstand: #mustBeBoolean #cannotReturn: #value #value: #value:value: #value:value:value:
+      #value:value:value:value: #handleInterrupt: #dispatch: #evaluate: #load: #installed: #absorbLoaded
+      #defineFromSource: #logDefinition: #logSource:in: #startFromRuntime: #deoptimize #interrupt #primIdle #idle
+      #terminateActive #recompileKernel #warmUpBinaryImage #error #basicAt:put: #basicNew: #class #process #error:
+      #signal #signal: #run #main #initialize #new #new: #printOn: #printString #displayString #= #hash #finalize
+      #lowSpace #startUp #shutDown)
+  ]
+  "classes dont le runtime écrit les champs (forme fixée, st/22-verify.lisp) : variables any"
+  TypeFacts class >> runtimeClassNames [
+    ^#(#Behavior #ClassDescription #Class #Metaclass #CompiledMethod #Context #BlockClosure #Process #Semaphore
+      #Message #Association #Character #Screen #Rect #StructureMirror #VatSymbols #Vat #Capability #Symbol #String
+      #Array #ByteArray #Float #LargePositiveInteger #LargeNegativeInteger #SmallInteger #UndefinedObject #True #False)
+  ]
+  setEnv: anEnv classes: aCollection [
+    env := anEnv.
+    classes := IdentitySet new.
+    aCollection do: [:c | classes add: c instanceClass; add: c instanceClass class].
+    methods := IdentityDictionary new. ivars := IdentityDictionary new.
+    implMemo := IdentityDictionary new. defMemo := IdentityDictionary new. factMemo := IdentityDictionary new.
+    selfSigMemo := IdentityDictionary new. sigMemo := IdentityDictionary new. classMemo := Dictionary new.
+    anySent := IdentitySet new. knownMemo := Dictionary new.
+    valueSels := IdentitySet withAll: TyFlowInferrer valueSelectors.
+    readSels := IdentitySet withAll: TyFlowInferrer readSelectors.
+    aliasSels := IdentitySet withAll: TyFlowInferrer aliasingSelectors.
+    runtimeNames := IdentitySet withAll: self class runtimeClassNames.
+    maxVisits := 12. maxMembers := 6. maxDepth := 3. maxTargets := 8. timeLimitMs := nil.
+    analyses := 0. complete := false.
+    classes do: [:k | k selectors do: [:s | | m f |
+      m := k compiledMethodAt: s.
+      f := TyMethodFact method: m class: k.
+      methods at: m put: f.
+      self addBlocksOf: m home: f]].
+    self computeOpen
+  ]
+  addBlocksOf: m home: f [
+    m literals do: [:b | (b class == CompiledMethod) ifTrue: [| bf |
+      bf := self blockFactOf: b home: f.
+      self addBlocksOf: b home: bf]]
+  ]
+  env [ ^env ]
+  valueSels [ ^valueSels ]
+  readSels [ ^readSels ]
+  aliasSels [ ^aliasSels ]
+  classes [ ^classes ]
+  maxTargets [ ^maxTargets ]
+  maxVisits: n [ maxVisits := n ]
+  maxMembers: n [ maxMembers := n ]
+  timeLimitMs: n [ timeLimitMs := n ]
+  "bloc [:analyses :enFile | …] appelé toutes les 1000 analyses"
+  progress: aBlock [ progress := aBlock ]
+  isComplete [ ^complete ]
+  analyses [ ^analyses ]
+  elapsedMs [ ^elapsed ]
+  methodFacts [ ^methods values select: [:f | f isBlock not] ]
+  factOf: aMethod [ ^methods at: aMethod ifAbsent: [nil] ]
+  "fait d'un bloc (créé à sa première rencontre)"
+  blockFactOf: b [ ^methods at: b ifAbsent: [nil] ]
+  blockFactOf: b home: aFact [
+    ^methods at: b ifAbsentPut: [(TyMethodFact method: b class: aFact methodClass) home: aFact; yourself]
+  ]
+  includesClass: aClass [ ^classes includes: aClass ]
+
+  "--- mémos de la passe (la structure ne change pas pendant run)"
+  "implémentations atteintes pour un receveur de la classe c ou d'une sous-classe"
+  implementorsOf: sel class: c [
+    | per |
+    per := implMemo at: c ifAbsentPut: [IdentityDictionary new].
+    ^per at: sel ifAbsentPut: [(env implementationsOf: sel class: c subclasses: true) ifNil: [#()]]
+  ]
+  definersOf: sel [ ^defMemo at: sel ifAbsentPut: [(env definersOf: sel) asArray] ]
+  "sélecteur envoyé à un receveur inconnu : arguments any pour toutes ses implémentations (remises
+   en file la première fois)"
+  sentToAny: sel [
+    (anySent includes: sel) ifTrue: [^self].
+    anySent add: sel.
+    (self definersOf: sel) do: [:k | (self factOf: sel in: k) ifNotNil: [:f | f open ifFalse: [self enqueue: f]]]
+  ]
+  "fait de la méthode sel définie par k (nil : hors de la base)"
+  factOf: sel in: k [
+    | per r |
+    per := factMemo at: k ifAbsentPut: [IdentityDictionary new].
+    r := per at: sel ifAbsentPut: [| m | m := k compiledMethodAt: sel ifAbsent: [nil]. m isNil ifTrue: [#none] ifFalse: [(self factOf: m) ifNil: [#none]]].
+    ^r == #none ifTrue: [nil] ifFalse: [r]
+  ]
+  "signature déclarée (TypeEnvironment>>declaredSigFor:on:in:), gardée par classe et sélecteur pour
+   self, une classe sans arguments, sa métaclasse et nil"
+  declaredSigFor: sel on: t in: ctx self: selfRef [
+    | key memo per r |
+    key := nil.
+    t isSelfType ifTrue: [key := self liveClassOf: t self: selfRef. memo := selfSigMemo].
+    (t isNilType or: [(t isRef and: [t args isEmpty]) or: [t isMeta and: [t instanceType args isEmpty]]]) ifTrue: [
+      key := self liveClassOf: t self: selfRef. memo := sigMemo].
+    key isNil ifTrue: [^env declaredSigFor: sel on: t in: ctx].
+    per := memo at: key ifAbsentPut: [IdentityDictionary new].
+    r := per at: sel ifAbsentPut: [(env declaredSigFor: sel on: t in: ctx) ifNil: [#none]].
+    ^r == #none ifTrue: [nil] ifFalse: [r]
+  ]
+
+  "--- sélecteurs ouverts : envoyés hors de l'ensemble, nommés comme donnée, ou par le runtime"
+  openMs [ ^openMs ]
+  computeOpen [
+    | all t0 |
+    t0 := Delay clock.
+    openSels := IdentitySet new.
+    openSels addAll: self class runtimeSelectors.
+    all := IdentitySet new.
+    TypeStats allClasses do: [:c | all add: c; add: c class].
+    all do: [:k | | inside |
+      inside := classes includes: k.
+      k selectors do: [:s | self scan: (k compiledMethodAt: s) class: k inside: inside]].
+    methods do: [:f | f open: (openSels includes: f selector)].
+    openMs := (Delay clock - t0) // 1000
+  ]
+  "un sélecteur est ouvert s'il est poussé comme donnée (PUSH_LIT d'un symbole, ou dans un tableau
+   littéral) ou envoyé par une méthode hors de l'ensemble ; une variable d'instance est écrite dans
+   l'ensemble si une de ses méthodes a un STORE_IVAR"
+  scan: m class: k inside: inside [
+    | code n pc op lits lens |
+    lits := m literals.
+    inside ifFalse: [^lits do: [:l | (l class == CompiledMethod) ifTrue: [self scan: l class: k inside: false] ifFalse: [self addDataSymbols: l]]].
+    code := m instVarAt: 5. n := code size.
+    lens := #(1 1 1 1 2 2 2 2 3 2 2 2 3 1 1 3 3 1 1 1 3 3 3 2 1 1 3 1 3 3 3 3 3 3 3 3).
+    pc := 1.
+    [pc <= n] whileTrue: [
+      op := code at: pc.
+      pc < n ifTrue: [
+        op = 4 ifTrue: [self addDataSymbols: (lits at: (code at: pc + 1) + 1)].
+        (inside not and: [op = 15 or: [op = 16 or: [op = 26 or: [op = 28]]]]) ifTrue: [openSels add: (lits at: (code at: pc + 1) + 1)].
+        (inside and: [op = 10]) ifTrue: [(self ivarFactOf: k index: (code at: pc + 1)) ifNotNil: [:v | v stored: true]].
+        op = 23 ifTrue: [| b | b := lits at: (code at: pc + 1) + 1.
+          (b class == CompiledMethod) ifTrue: [self scan: b class: k inside: inside]]].
+      pc := pc + (lens at: op + 1)]
+  ]
+  addDataSymbols: l [
+    l isSymbol ifTrue: [^openSels add: l].
+    (l class == Array) ifTrue: [l do: [:e | self addDataSymbols: e]]
+  ]
+  isOpen: aSymbol [ ^openSels includes: aSymbol ]
+  "longueur d'un bytecode (comme TyBytecodeInferrer>>lengthOf:)"
+  TypeFacts class >> lengthOf: op [
+    (op <= 3 or: [op = 13 or: [op = 14 or: [(op between: 17 and: 19) or: [(op between: 24 and: 25) or: [op = 27]]]]]) ifTrue: [^1].
+    (op = 8 or: [op = 12 or: [op = 15 or: [op = 16 or: [(op between: 20 and: 22) or: [op >= 26]]]]]) ifTrue: [^3].
+    ^2
+  ]
+
+  "--- types"
+  "union de deux types, élargie (cas courants sans normaliser : même type, never)"
+  join: a with: b [
+    a == b ifTrue: [^a].
+    a isNever ifTrue: [^self widen: b].
+    b isNever ifTrue: [^self widen: a].
+    (a isAny or: [b isAny]) ifTrue: [^TyType any].
+    a printString = b printString ifTrue: [^self widen: a].
+    ^self widen: (TyType union: {a. b})
+  ]
+  "union bornée, profondeur bornée, SmallInteger -> Integer"
+  widen: t [
+    | w |
+    w := self cut: t depth: 0.
+    (w isUnion and: [w members size > maxMembers]) ifTrue: [^TyType any].
+    ^w
+  ]
+  "SmallInteger -> Integer, True/False -> Boolean, UndefinedObject -> nil ; un nom qui n'est ni une classe ni un protocole
+   connus (paramètre non lié) : any"
+  cut: t depth: d [
+    t isRef ifTrue: [
+      t name = 'SmallInteger' ifTrue: [^TyType named: 'Integer'].
+      (t name = 'True' or: [t name = 'False']) ifTrue: [^TyType named: 'Boolean'].
+      "nil sous son nom de classe (résultat self d'un envoi à nil) : nil, que le vérificateur sait retirer"
+      t name = 'UndefinedObject' ifTrue: [^TyType nilType].
+      (self isKnownName: t name) ifFalse: [^TyType any].
+      t args isEmpty ifTrue: [^t].
+      d >= maxDepth ifTrue: [^TyRef name: t name args: #()].
+      ^TyRef name: t name args: (t args collect: [:a | self cut: a depth: d + 1])].
+    t isUnion ifTrue: [^TyType union: (t members collect: [:m | self cut: m depth: d])].
+    t isBlockType ifTrue: [^TyType named: 'BlockClosure'].
+    ^t
+  ]
+  isKnownName: aString [
+    ^knownMemo at: aString ifAbsentPut: [
+      (env classInfo: aString) notNil or: [(env isProtocolName: aString) or: [(self classNamed: aString) notNil]]]
+  ]
+  "classe vivante d'un type (nil : inconnue)"
+  liveClassOf: t self: selfRef [
+    | c |
+    t isNilType ifTrue: [^UndefinedObject].
+    t isBlockType ifTrue: [^BlockClosure].
+    t isSelfType ifTrue: [^TypeEnvironment classNamed: selfRef].
+    t isMeta ifTrue: [c := self classNamed: t instanceType name. ^c isNil ifTrue: [nil] ifFalse: [c class]].
+    t isRef ifTrue: [^self classNamed: t name].
+    ^nil
+  ]
+  classNamed: aString [
+    ^classMemo at: aString ifAbsentPut: [env liveClassNamed: aString]
+  ]
+  "collections dont le contenu est suivi d'après les ajouts (classe générique déclarée)"
+  isTrackedCollection: aName [
+    | info |
+    (#('OrderedCollection' 'Set' 'IdentitySet' 'Dictionary' 'IdentityDictionary' 'Array') includes: aName) ifFalse: [^false].
+    info := env classInfo: aName.
+    ^info notNil and: [info params notEmpty]
+  ]
+  "type des éléments d'une collection (argument de addAll:), nil si inconnu"
+  elementTypeOf: t [
+    (t isRef and: [t args size = 1]) ifTrue: [^t args first].
+    (t isRef and: [t args size = 2]) ifTrue: [^t args last].
+    ^nil
+  ]
+
+  "--- faits des variables d'instance"
+  "fait de la variable d'indice x pour une méthode de la classe k (nil : non suivie)"
+  ivarFactOf: k index: x [
+    | d per |
+    d := k.
+    [d notNil and: [d superclass notNil and: [(self fieldsOf: d superclass) > x]]] whileTrue: [d := d superclass].
+    (d isNil or: [(self fieldsOf: d) <= x]) ifTrue: [^nil].
+    (self isRuntimeShaped: d) ifTrue: [^nil].
+    per := ivars at: d ifAbsentPut: [Dictionary new].
+    ^per at: x ifAbsentPut: [TyIvarFact definer: d index: x]
+  ]
+  "nombre de variables d'instance des instances de c"
+  fieldsOf: c [ ^(fields ifNil: [fields := IdentityDictionary new]) at: c ifAbsentPut: [c allInstVarNames size] ]
+  isRuntimeShaped: d [
+    | c |
+    "une métaclasse définit les variables d'instance de sa classe (au-delà des champs de Class)"
+    d isMeta ifTrue: [^false].
+    c := d.
+    [c notNil] whileTrue: [(runtimeNames includes: c name asSymbol) ifTrue: [^true]. c := c superclass].
+    ^false
+  ]
+  "type lu : union des écritures et nil ; collection neuve suivie : avec son contenu ; any si
+   personne ne l'écrit dans l'ensemble (runtime, réflexion, autre code)"
+  typeOfIvar: f [
+    | t c contents |
+    (f stored and: [classes includes: f definer]) ifFalse: [^TyType any].
+    t := f written.
+    c := f freshClass.
+    (c notNil and: [c ~= #nil]) ifTrue: [
+      contents := f contents.
+      contents isNil ifFalse: [| info |
+        info := env classInfo: c.
+        t := info params size = 2
+          ifTrue: [TyType named: c args: {self orAny: (contents at: 1). self orAny: (contents at: 2)}]
+          ifFalse: [TyType named: c args: {self orAny: (contents at: 2)}]]].
+    ^self join: t with: TyType nilType
+  ]
+  orAny: t [ ^t isNever ifTrue: [TyType any] ifFalse: [t] ]
+  ivarFacts [
+    | r |
+    r := OrderedCollection new.
+    ivars do: [:per | r addAll: per values].
+    ^r
+  ]
+  ivarFactNamed: aString in: aClass [
+    | i |
+    i := aClass allInstVarNames indexOf: aString.
+    i = 0 ifTrue: [^nil].
+    ^self ivarFactOf: aClass index: i - 1
+  ]
+
+  "--- arguments, résultats, sites"
+  "type de l'argument i : union des appels vus ; any pour un sélecteur ouvert ou une méthode figée ;
+   un bloc : seulement s'il est suivi"
+  argType: i of: f [
+    | t |
+    (f open or: [f frozen]) ifTrue: [^TyType any].
+    (f isBlock not and: [anySent includes: f selector]) ifTrue: [^TyType any].
+    (f isBlock and: [(self isTrackedBlock: f) not]) ifTrue: [^TyType any].
+    t := TyType never.
+    f argsBy do: [:a | t := TyType union: {t. a at: i ifAbsent: [TyType any]}].
+    ^self widen: t
+  ]
+  "bloc dont tous les appels sont vus : écrit seulement dans des variables d'instance qui ne
+   s'échappent pas, jamais consommé autrement"
+  isTrackedBlock: f [ ^f tracked ]
+  setResult: r of: f [
+    r printString = f result printString ifTrue: [^self].
+    f result: r.
+    f resultReaders do: [:u | self enqueue: u]
+  ]
+  sitesReset: f [ f sites: Dictionary new ]
+  noteSite: r at: pc in: f [
+    | old |
+    old := f sites at: pc ifAbsent: [nil].
+    f sites at: pc put: (old isNil ifTrue: [r] ifFalse: [self join: old with: r])
+  ]
+
+  "--- point fixe"
+  enqueue: aFact [
+    | u |
+    u := aFact unit.
+    (queued includes: u) ifTrue: [^self].
+    queued add: u. work addLast: u
+  ]
+  run [
+    work := OrderedCollection new. queued := IdentitySet new.
+    (methods values select: [:f | f isBlock not]) do: [:f | self enqueue: f].
+    self runWork
+  ]
+  "--- incrémental : méthodes remplacées, ajoutées ou retirées depuis le calcul (classes de
+   l'ensemble). Les faits d'une méthode qui n'est plus là sont retirés avec ses contributions ;
+   les méthodes nouvelles sont lues (symboles, écritures) et analysées ; ceux qui lisaient les faits
+   retirés ou changés sont refaits. Rend le nombre d'analyses faites."
+  refresh [
+    | before gone fresh |
+    before := analyses.
+    work := OrderedCollection new. queued := IdentitySet new.
+    gone := OrderedCollection new. fresh := OrderedCollection new.
+    self methodFacts do: [:f | | m |
+      m := f methodClass compiledMethodAt: f selector ifAbsent: [nil].
+      m == f method ifFalse: [gone add: f]].
+    classes do: [:k | k selectors do: [:s | | m |
+      m := k compiledMethodAt: s.
+      (methods includesKey: m) ifFalse: [fresh add: {k. m}]]].
+    (gone isEmpty and: [fresh isEmpty]) ifTrue: [^0].
+    "mémos de structure : refaits"
+    implMemo := IdentityDictionary new. defMemo := IdentityDictionary new. factMemo := IdentityDictionary new.
+    selfSigMemo := IdentityDictionary new. sigMemo := IdentityDictionary new.
+    gone do: [:f | self forget: f].
+    fresh do: [:km | | f |
+      f := TyMethodFact method: (km at: 2) class: (km at: 1).
+      methods at: (km at: 2) put: f.
+      self addBlocksOf: (km at: 2) home: f.
+      self scan: (km at: 2) class: (km at: 1) inside: true.
+      f open: (openSels includes: f selector).
+      self enqueue: f.
+      "appelants d'une méthode de même sélecteur (redéfinie ou remplacée) : leurs sites changent"
+      self methodFacts do: [:g | (g callees anySatisfy: [:c | c selector == f selector]) ifTrue: [self enqueue: g]].
+      (self callersBySelector: f selector) do: [:g | self enqueue: g]].
+    self runWork.
+    ^analyses - before
+  ]
+  "méthodes dont un site envoie aSymbol (relevé par les sites : sélecteur au pc)"
+  callersBySelector: aSymbol [
+    ^self methodFacts select: [:g | g sites keys anySatisfy: [:pc | (self selectorAt: pc in: g method) == aSymbol]]
+  ]
+  "retire le fait f (et ses blocs) et ses contributions"
+  forget: f [
+    | own |
+    own := (methods values select: [:g | g unit == f]) asArray.
+    own do: [:g |
+      methods removeKey: g method ifAbsent: [nil].
+      g callees do: [:c | (c argsBy removeKey: g ifAbsent: [nil]) isNil ifFalse: [self enqueue: c]].
+      g resultReaders do: [:r | (methods includesKey: r method) ifTrue: [self enqueue: r]].
+      g argsBy keysDo: [:c | (methods includesKey: c method) ifTrue: [self enqueue: c]]].
+    f touched do: [:v |
+      v writesBy removeKey: f ifAbsent: [nil]. v addsBy removeKey: f ifAbsent: [nil].
+      (v escapedBy includes: f) ifTrue: [v escapedBy remove: f].
+      v readers do: [:r | (methods includesKey: r method) ifTrue: [self enqueue: r]]].
+    self ivarFacts do: [:v | v readers remove: f ifAbsent: [nil]]
+  ]
+  runWork [
+    | start |
+    start := Delay clock.
+    complete := false.
+    [work isEmpty] whileFalse: [| f |
+      (timeLimitMs notNil and: [(Delay clock - start) // 1000 > timeLimitMs]) ifTrue: [
+        elapsed := (Delay clock - start) // 1000. ^self].
+      f := work removeFirst. queued remove: f.
+      (methods includesKey: f method) ifTrue: [self analyze: f].
+      (progress notNil and: [analyses \\ 1000 = 0]) ifTrue: [progress value: analyses value: work size]].
+    complete := true.
+    elapsed := (Delay clock - start) // 1000
+  ]
+  analyze: f [
+    | inf top r oldCallees |
+    f visits: f visits + 1.
+    analyses := analyses + 1.
+    f frozen ifTrue: [^self].
+    top := f visits > maxVisits.
+    top ifTrue: [f frozen: true].
+    inf := TyFlowInferrer facts: self unit: f top: top.
+    r := inf inferFact: f.
+    "primitive : son résultat quand elle réussit (déclaré, sinon any), en plus du code de repli"
+    f method primitive > 0 ifTrue: [r := self join: r with: (env declaredResultOf: f selector in: f methodClass)].
+    oldCallees := f callees.
+    "arguments des appelées : contributions remplacées"
+    oldCallees do: [:g | (inf calls includesKey: g) ifFalse: [
+      (g argsBy removeKey: f ifAbsent: [nil]) isNil ifFalse: [self enqueue: g]]].
+    inf calls keysAndValuesDo: [:g :args | | old |
+      old := g argsBy at: f ifAbsent: [nil].
+      (old isNil or: [(self sameTypes: old as: args) not]) ifTrue: [g argsBy at: f put: args. self enqueue: g]].
+    f callees: (IdentitySet withAll: inf calls keys).
+    inf resultReads do: [:g | g resultReaders add: f].
+    self applyIvars: inf for: f.
+    self applyBlocks: inf for: f.
+    self setResult: (top ifTrue: [TyType any] ifFalse: [r]) of: f
+  ]
+  sameTypes: a as: b [
+    a size = b size ifFalse: [^false].
+    1 to: a size do: [:i | (a at: i) printString = (b at: i) printString ifFalse: [^false]].
+    ^true
+  ]
+  applyIvars: inf for: f [
+    | touched cands |
+    touched := IdentitySet new.
+    cands := IdentitySet new.
+    cands addAll: f touched; addAll: inf writes keys; addAll: inf adds keys; addAll: inf escapes.
+    f touched: (IdentitySet new addAll: inf writes keys; addAll: inf adds keys; addAll: inf escapes; yourself) asArray.
+    cands do: [:v |
+      (inf writes includesKey: v)
+        ifTrue: [| old new | old := v writesBy at: f ifAbsent: [nil]. new := inf writes at: v.
+          (old isNil or: [(self sameWrite: old as: new) not]) ifTrue: [v writesBy at: f put: new. touched add: v]]
+        ifFalse: [(v writesBy removeKey: f ifAbsent: [nil]) isNil ifFalse: [touched add: v]].
+      (inf adds includesKey: v)
+        ifTrue: [| old new | old := v addsBy at: f ifAbsent: [#none]. new := inf adds at: v.
+          (old == #none or: [(old isNil) ~= (new isNil) or: [new notNil and: [(self sameTypes: old as: new) not]]]) ifTrue: [
+            v addsBy at: f put: new. touched add: v]]
+        ifFalse: [(v addsBy includesKey: f) ifTrue: [v addsBy removeKey: f. touched add: v]].
+      (inf escapes includes: v)
+        ifTrue: [(v escapedBy includes: f) ifFalse: [v escapedBy add: f. touched add: v]]
+        ifFalse: [(v escapedBy includes: f) ifTrue: [v escapedBy remove: f. touched add: v]]].
+    touched do: [:v | v readers do: [:u | self enqueue: u].
+      "blocs gardés : suivis ou non"
+      v writesBy do: [:w | (w at: 3) isNil ifFalse: [(w at: 3) do: [:b | | bf | bf := self blockFactOf: b. bf isNil ifFalse: [self enqueue: bf]]]]]
+  ]
+  sameWrite: a as: b [
+    ^(a at: 1) printString = (b at: 1) printString and: [(a at: 2) = (b at: 2) and: [
+      ((a at: 3) isNil and: [(b at: 3) isNil]) or: [(a at: 3) notNil and: [(b at: 3) notNil and: [(a at: 3) size = (b at: 3) size]]]]]
+  ]
+  "un bloc est suivi s'il n'est consommé que par des écritures dans des variables qui ne s'échappent pas"
+  applyBlocks: inf for: f [
+    inf blockFacts do: [:bf | | stores tracked |
+      stores := inf storedBlocks at: bf method ifAbsent: [nil].
+      tracked := stores notNil and: [(inf escapedBlocks includes: bf method) not and: [stores allSatisfy: [:v | v escapes not]]].
+      tracked = bf tracked ifFalse: [bf tracked: tracked. self enqueue: f]]
+  ]
+
+  "--- requêtes"
+  "arguments inférés de la méthode (tableau de types ; never : jamais appelée dans l'ensemble)"
+  argTypesOf: aMethod [
+    | f |
+    f := self factOf: aMethod.
+    f isNil ifTrue: [^nil].
+    ^(1 to: aMethod numArgs) collect: [:i | self argType: i of: f]
+  ]
+  resultOf: aMethod [
+    | f |
+    f := self factOf: aMethod.
+    (f isNil or: [complete not]) ifTrue: [^nil].
+    ^f frozen ifTrue: [TyType any] ifFalse: [f result]
+  ]
+  "receveur possible à chaque site : pc -> type"
+  sitesOf: aMethod [ ^(self factOf: aMethod) ifNil: [Dictionary new] ifNotNil: [:f | f sites] ]
+  "type d'une variable d'instance (nom) d'une classe ; nil si non suivie"
+  ivarTypeNamed: aString in: aClass [
+    | f |
+    f := self ivarFactNamed: aString in: aClass.
+    ^f isNil ifTrue: [nil] ifFalse: [self typeOfIvar: f]
+  ]
+  "origine d'un fait"
+  originOfArg: i of: aMethod [
+    | f |
+    f := self factOf: aMethod.
+    f isNil ifTrue: [^'hors de la base'].
+    f open ifTrue: [^'sélecteur ouvert (envoyé hors de l''ensemble, nommé comme donnée ou par le runtime)'].
+    f frozen ifTrue: [^'analyse figée (budget)'].
+    (anySent includes: f selector) ifTrue: [^'envoyé à un receveur inconnu (any) ou de trop de classes'].
+    f argsBy isEmpty ifTrue: [^'aucun appel vu'].
+    ^'appels de ' , (f argsBy keys asArray collect: [:g | g method printString]) asSortedCollection asArray printString
+  ]
+  originOfIvar: aString in: aClass [
+    | f |
+    f := self ivarFactNamed: aString in: aClass.
+    f isNil ifTrue: [^'champ écrit par le runtime'].
+    f writesBy isEmpty ifTrue: [^'jamais écrite dans l''ensemble'].
+    ^'écrite par ' , (f writesBy keys asArray collect: [:g | g method printString]) asSortedCollection asArray printString
+  ]
+  "graphe d'appels : appelées vues d'une méthode, appelants"
+  calleesOf: aMethod [ ^(self factOf: aMethod) ifNil: [#()] ifNotNil: [:f | (f callees collect: [:g | g method]) asArray] ]
+  callersOf: aMethod [ ^(self factOf: aMethod) ifNil: [#()] ifNotNil: [:f | (f argsBy keys collect: [:g | g method]) asArray] ]
+  "méthodes que rien n'appelle (sélecteur fermé, aucun site de l'ensemble ne les atteint)"
+  deadMethods [
+    ^((self methodFacts select: [:f | f open not and: [f argsBy isEmpty and: [f selector notNil and: [(anySent includes: f selector) not]]]])
+      collect: [:f | f method]) asArray
+  ]
+  "sites où le receveur peut ne pas comprendre le message : {méthode. pc. sélecteur. classe}"
+  possibleDnus [
+    | r |
+    r := OrderedCollection new.
+    self methodFacts do: [:f | f sites keysAndValuesDo: [:pc :t | | sel |
+      sel := self selectorAt: pc in: f method.
+      sel isNil ifFalse: [t members do: [:m | | c |
+        (m isRef or: [m isMeta]) ifTrue: [
+          c := self liveClassOf: m self: nil.
+          (c notNil and: [(env class: c understands: sel) not]) ifTrue: [r add: {f method. pc. sel. c}]]]]]].
+    ^r asArray
+  ]
+  "sites où le receveur peut être nil (hors variables d'instance : leur nil initial est partout)"
+  possibleNils [
+    | r |
+    r := OrderedCollection new.
+    self methodFacts do: [:f | f sites keysAndValuesDo: [:pc :t | | sel |
+      (t isUnion and: [t includesNil and: [(f ivarSites includes: pc) not]]) ifTrue: [
+        sel := self selectorAt: pc in: f method.
+        (sel notNil and: [(UndefinedObject canUnderstand: sel) not]) ifTrue: [r add: {f method. pc. sel}]]]].
+    ^r asArray
+  ]
+  selectorAt: pc in: m [
+    | code op |
+    code := m instVarAt: 5.
+    pc + 2 > code size ifTrue: [^nil].
+    op := code at: pc + 1.
+    (op = 15 or: [op = 16 or: [op = 26 or: [op = 28]]]) ifFalse: [^nil].
+    ^m literals at: (code at: pc + 2) + 1
+  ]
+  "annotations proposées pour une classe (pragmas à écrire)"
+  suggestionsFor: aClass [
+    | r |
+    r := OrderedCollection new.
+    aClass instVarNames do: [:n | | t |
+      t := self ivarTypeNamed: n in: aClass.
+      (t notNil and: [t isAny not]) ifTrue: [r add: '<ivar: #' , n , ' type: ''' , t printString , '''>']].
+    aClass selectors asSortedCollection do: [:s | | m args res |
+      m := aClass compiledMethodAt: s.
+      args := self argTypesOf: m.
+      res := self resultOf: m.
+      (args notNil and: [res notNil and: [(args anySatisfy: [:a | a isAny not and: [a isNever not]]) or: [res isAny not and: [res isNever not]]]]) ifTrue: [
+        r add: s , ' <args: ' , (args collect: [:a | (a isNever ifTrue: [TyType any] ifFalse: [a]) printString]) asArray printString ,
+          ' returns: ''' , (res isSelfType ifTrue: ['self'] ifFalse: [res printString]) , '''>']].
+    ^r asArray
+  ]
+  "parts de any dans la base : {arguments any. arguments. variables any. variables}"
+  anyShares [
+    | aa an ia in |
+    aa := 0. an := 0. ia := 0. in := 0.
+    self methodFacts do: [:f | 1 to: f method numArgs do: [:i | | t |
+      t := self argType: i of: f.
+      an := an + 1. (t isAny or: [t isNever]) ifTrue: [aa := aa + 1]]].
+    classes do: [:k | k isMeta ifFalse: [k instVarNames doWithIndex: [:n :i | | t |
+      t := self ivarTypeNamed: n in: k.
+      in := in + 1.
+      (t isNil or: [t isAny or: [t withoutNil isNever]]) ifTrue: [ia := ia + 1]]]].
+    ^{aa. an. ia. in}
+  ]
+  "--- vérification contre l'exécution : valeurs des variables d'instance des objets vivants (un
+   parcours du tas) et classes vues à chaque site d'envoi (profil des méthodes traduites par le JIT,
+   CompiledMethod>>sendProfile) ; les mandataires (DbStub, MembraneRef, FarRef, Promise, LightRef)
+   passent partout. Rend {valeurs vues. écarts} ; un écart : {classe. variable ou méthode. classe
+   vue. type}"
+  verifyLive [
+    | seen bad |
+    seen := 0. bad := OrderedCollection new.
+    "un parcours par classe (filtre de la primitive : aucun message aux objets parcourus)"
+    Smalltalk gc.
+    classes do: [:k | | checked |
+      checked := (0 to: (self fieldsOf: k) - 1) select: [:i | (self ivarFactOf: k index: i) ifNil: [false] ifNotNil: [:f | f stored]].
+      (checked isEmpty or: [(k inheritsFrom: Object) not]) ifFalse: [
+        [(HeapWalker on: k) do: [:o | checked do: [:i | | f t v |
+          f := self ivarFactOf: k index: i.
+          t := self typeOfIvar: f.
+          v := o instVarAt: i + 1.
+          seen := seen + 1.
+          (self value: v conforms: t) ifFalse: [bad add: {k. f name. self classOfValue: v. t}]]]]
+          on: HeapWalkError do: [:e | e return: nil]]].
+    self methodFacts , (methods values select: [:f | f isBlock]) do: [:f | | prof |
+      prof := f method sendProfile.
+      prof isNil ifFalse: [prof do: [:site | | t |
+        t := f sites at: (site at: 1) - 3 ifAbsent: [nil].
+        t isNil ifFalse: [(site at: 2) do: [:c |
+          seen := seen + 1.
+          (self class: c conforms: t self: f methodClass) ifFalse: [bad add: {f methodClass. f method. c. t}]]]]]].
+    ^{seen. bad asArray}
+  ]
+  isProxyClassName: aName [ ^#(#DbStub #MembraneRef #FarRef #Promise #LightRef #RemoteRef) includes: aName asSymbol ]
+  classOfValue: v [ v dbIsStub ifTrue: [^nil]. ^v class ]
+  value: v conforms: t [
+    | c |
+    (t isAny or: [t isUnknown or: [t isProtocol or: [t isSelfType]]]) ifTrue: [^true].
+    t isUnion ifTrue: [^t members anySatisfy: [:m | self value: v conforms: m]].
+    v dbIsStub ifTrue: [^true].
+    c := v class.
+    (self isProxyClassName: c name) ifTrue: [^true].
+    t isNever ifTrue: [^false].
+    t isNilType ifTrue: [^v isNil].
+    (t isRef and: [t args notEmpty]) ifTrue: [
+      (self class: c conforms: (TyRef name: t name args: #()) self: nil) ifFalse: [^false].
+      ^self elementsOf: v conform: t].
+    ^self class: c conforms: t self: nil
+  ]
+  "contenu (au plus 200 éléments regardés) d'une collection suivie"
+  elementsOf: v conform: t [
+    | n |
+    n := 0.
+    t args size = 1 ifTrue: [
+      (v isKindOf: Collection) ifFalse: [^true].
+      v do: [:e | n := n + 1. n > 200 ifTrue: [^true]. (self value: e conforms: t args first) ifFalse: [^false]].
+      ^true].
+    (t args size = 2 and: [v isKindOf: Dictionary]) ifTrue: [
+      v keysAndValuesDo: [:k :e | n := n + 1. n > 200 ifTrue: [^true].
+        ((self value: k conforms: t args first) and: [self value: e conforms: t args last]) ifFalse: [^false]]].
+    ^true
+  ]
+  class: c conforms: t self: k [
+    | n d |
+    (t isAny or: [t isUnknown or: [t isProtocol]]) ifTrue: [^true].
+    t isUnion ifTrue: [^t members anySatisfy: [:m | self class: c conforms: m self: k]].
+    (self isProxyClassName: c name) ifTrue: [^true].
+    t isNever ifTrue: [^false].
+    t isNilType ifTrue: [^c == UndefinedObject].
+    t isSelfType ifTrue: [^k isNil or: [c == k or: [c inheritsFrom: k]]].
+    t isBlockType ifTrue: [^c == BlockClosure or: [c inheritsFrom: BlockClosure]].
+    t isMeta ifTrue: [
+      c isMeta ifFalse: [^false].
+      d := self classNamed: t instanceType name.
+      ^d isNil or: [c instanceClass == d or: [c instanceClass inheritsFrom: d]]].
+    t isRef ifFalse: [^true].
+    n := t name.
+    n = 'Boolean' ifTrue: [^c == True or: [c == False]].
+    d := self classNamed: n.
+    d isNil ifTrue: [^true].
+    ^c == d or: [c inheritsFrom: d]
+  ]
+  printOn: aStream [
+    aStream nextPutAll: 'TypeFacts('; print: (classes size // 2); nextPutAll: ' classes, '; print: self methodFacts size;
+      nextPutAll: ' méthodes, '; print: analyses; nextPutAll: ' analyses'.
+    complete ifFalse: [aStream nextPutAll: ', incomplète'].
+    aStream nextPutAll: ')'
+  ]
+]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array BlockClosure Collection CompiledMethod Delay Dictionary False HeapWalkError HeapWalker
+  IdentityDictionary IdentitySet Object OrderedCollection Set Smalltalk True TyBytecodeInferrer TyRef TyType
+  TypeEnvironment TypeStats TypecheckCommand UndefinedObject"

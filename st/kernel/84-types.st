@@ -22,6 +22,9 @@ Error subclass: TypeSyntaxError [
 ]
 
 Object subclass: TyType [
+  | printed |
+  "écriture gardée (un type ne change plus une fois construit) : =, hash et union: s'en servent"
+  printString [ ^printed ifNil: [printed := super printString] ]
   isAny [ ^false ]
   isUnknown [ ^false ]
   isNever [ ^false ]
