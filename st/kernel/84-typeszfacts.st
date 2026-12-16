@@ -594,7 +594,7 @@ TypeEnvironment extend [
 "La base de faits"
 Object subclass: TypeFacts [
   | env classes methods ivars openSels work queued maxVisits maxMembers maxDepth maxTargets timeLimitMs
-    complete analyses elapsed openMs fields implMemo defMemo factMemo selfSigMemo sigMemo classMemo anySent progress knownMemo valueSels readSels aliasSels runtimeNames closedMemo argsOpen conformance stamps wholeSystem specs dataSels optimistic reported observed observedOnly |
+    complete analyses elapsed openMs fields implMemo defMemo factMemo selfSigMemo sigMemo classMemo anySent progress knownMemo valueSels readSels aliasSels runtimeNames closedMemo argsOpen conformance stamps wholeSystem specs dataSels optimistic reported observed observedOnly usage usageMarks noUsage |
   TypeFacts class >> on: aCollection [ ^self on: aCollection env: TypeEnvironment standard ]
   TypeFacts class >> on: aCollection env: anEnv [ ^self new setEnv: anEnv classes: aCollection ]
   "tout le système"
@@ -642,6 +642,113 @@ Object subclass: TypeFacts [
     "rien de vu, ou seulement any : le type vient de l'exécution seule"
     (t isNever or: [t isAny]) ifTrue: [observedOnly add: k. ^o].
     ^self unionSeen: {t. o}
+  ]
+  "--- usages (épique #279, étape 3) : en mode proposition, les messages envoyés à un argument ou à
+   une variable d'instance (directement, dans le source) sont le protocole requis. Une classe
+   proposée qui n'en comprend pas un est retirée (réduite) ; s'il n'en reste aucune, la
+   proposition est abandonnée (any) ; plusieurs classes qui restent sont remplacées par leur
+   superclasse commune si elle comprend tout (sauf Object) : Integer plutôt que SmallInteger |
+   LargePositiveInteger. Les marques (usageMarks : clé -> #reduite, #abandonnee, #generalisee) sont
+   celles des types finaux, recalculées par anyOrigins"
+  "sans les usages (mesure : ce qu'ils retirent et généralisent)"
+  withoutUsage [ noUsage := true ]
+  usageMarks [ ^usageMarks ifNil: [usageMarks := Dictionary new] ]
+  "sélecteurs envoyés à chaque nom de variable dans une méthode : nom -> Set (mémo par méthode).
+   Une variable dont la classe est testée dans la méthode (isString, isKindOf:, class…) n'a pas
+   de protocole requis : ce qu'on lui envoie dépend du test (aNode isCascade ifTrue: [aNode messages])"
+  sentByName: aMethod [
+    usage isNil ifTrue: [usage := IdentityDictionary new].
+    ^usage at: aMethod ifAbsentPut: [| d src node tested |
+      d := Dictionary new.
+      tested := Set new.
+      src := aMethod source.
+      node := src isNil ifTrue: [nil] ifFalse: [[StParser parseMethod: src] on: Error do: [:e | nil]].
+      node isNil ifFalse: [
+        node nodesDo: [:n | (n isMessage and: [n receiver notNil and: [n receiver isVariable and: [n receiver isPseudo not]]]) ifTrue: [
+          (self class isTypeTest: n selector) ifTrue: [tested add: n receiver name asString].
+          (d at: n receiver name asString ifAbsentPut: [Set new]) add: n selector]]].
+      tested do: [:v | d removeKey: v ifAbsent: [nil]].
+      d]
+  ]
+  "la classe comprend sel, elle-même ou par toutes ses sous-classes (classe abstraite : Boolean
+   n'a pas ifTrue:, True et False l'ont)"
+  TypeFacts class >> does: aClass understand: sel [
+    | subs |
+    (aClass canUnderstand: sel) ifTrue: [^true].
+    subs := aClass subclasses.
+    ^subs notEmpty and: [subs allSatisfy: [:k | self does: k understand: sel]]
+  ]
+  TypeFacts class >> isTypeTest: sel [
+    (#(#isKindOf: #isMemberOf: #respondsTo: #class #isNil #notNil) includes: sel) ifTrue: [^sel ~~ #isNil & (sel ~~ #notNil)].
+    ^sel size > 2 and: [(sel startsWith: 'is') and: [(sel at: 3) isUppercase and: [sel last ~= $: and: [(#(#isEmpty #isEmptyOrNil) includes: sel) not]]]]
+  ]
+  requiredOfArg: i of: aMethod [
+    | names r k |
+    names := aMethod numArgs >= i ifTrue: [self argNamesOf: aMethod] ifFalse: [#()].
+    names size < i ifTrue: [^#()].
+    r := ((self sentByName: aMethod) at: (names at: i) ifAbsent: [#()]) asSet.
+    "rangé tel quel dans une variable d'instance (setter, initialisation) : ce qu'on lui envoie"
+    k := aMethod methodClass.
+    (k notNil and: [classes includes: k]) ifTrue: [
+      1 to: k instSize do: [:x | | f |
+        (self argStoredBy: aMethod index: x - 1) = i ifTrue: [
+          f := self ivarFactNamed: (k allInstVarNames at: x) in: k.
+          f isNil ifFalse: [r addAll: (self requiredOfIvar: f)]]]].
+    ^r
+  ]
+  argNamesOf: aMethod [
+    | src node |
+    src := aMethod source.
+    src isNil ifTrue: [^#()].
+    node := [StParser parseMethod: src] on: Error do: [:e | nil].
+    ^node isNil ifTrue: [#()] ifFalse: [node argumentNames collect: [:a | a asString]]
+  ]
+  "les méthodes de la classe qui définit la variable et de ses sous-classes de l'ensemble"
+  requiredOfIvar: f [
+    | r |
+    r := Set new.
+    ({f definer} , (f definer allSubclasses select: [:k | classes includes: k])) do: [:k |
+      k selectors do: [:s | | m |
+        m := k compiledMethodAt: s.
+        (m primitive <= 0 and: [(m instVarAt: 9) notNil]) ifTrue: [
+          ((self sentByName: m) at: f name asString ifAbsent: [nil]) ifNotNil: [:set | r addAll: set]]]].
+    ^r
+  ]
+  "t réduit à ce qui comprend les sélecteurs requis, puis généralisé ; key : la marque"
+  byUsage: t required: sels key: key [
+    | ms kept named dropped hasNil sup |
+    (noUsage == true or: [sels isEmpty or: [t isAny or: [t isNever]]]) ifTrue: [^t].
+    ms := t members.
+    kept := OrderedCollection new. named := OrderedCollection new.
+    dropped := false. hasNil := false.
+    ms do: [:m | | c |
+      m isNilType ifTrue: [hasNil := true] ifFalse: [
+        c := m isRef ifTrue: [self classNamed: m name] ifFalse: [nil].
+        c isNil
+          ifTrue: [kept add: m]
+          ifFalse: [(sels allSatisfy: [:s | self class does: c understand: s])
+            ifTrue: [kept add: m. m args isEmpty ifTrue: [named add: c]]
+            ifFalse: [dropped := true]]]].
+    kept isEmpty ifTrue: [
+      dropped ifFalse: [^t].
+      self usageMarks at: key put: #abandonnee.
+      ^TyType any].
+    named size >= 2 & (named size = kept size) ifTrue: [
+      sup := self commonSuperclassOf: named.
+      (sup notNil and: [sup ~~ Object and: [sels allSatisfy: [:s | self class does: sup understand: s]]]) ifTrue: [| g |
+        g := TyType named: sup name asString.
+        (self widen: g) printString = (self widen: (TyType union: kept asArray)) printString
+          ifFalse: [self usageMarks at: key put: #generalisee].
+        kept := OrderedCollection with: g]].
+    dropped ifTrue: [self usageMarks at: key put: #reduite].
+    hasNil ifTrue: [kept add: TyType nilType].
+    ^TyType union: kept asArray
+  ]
+  commonSuperclassOf: someClasses [
+    | s |
+    s := someClasses first.
+    [s notNil and: [(someClasses allSatisfy: [:c | c == s or: [c inheritsFrom: s]]) not]] whileTrue: [s := s superclass].
+    ^s
   ]
   beOptimistic [
     optimistic := true.
@@ -752,6 +859,8 @@ Object subclass: TypeFacts [
   readSels [ ^readSels ]
   aliasSels [ ^aliasSels ]
   classes [ ^classes ]
+  "classes dont on rend compte (proposalsFor: : sans les appelantes ajoutées)"
+  reportedClasses [ ^reported ifNil: [classes] ]
   maxTargets [ ^maxTargets ]
   maxVisits: n [ maxVisits := n ]
   maxMembers: n [ maxMembers := n ]
@@ -954,6 +1063,7 @@ Object subclass: TypeFacts [
     t := self unionSeen: (f writesBy values asArray collect: [:w | w at: 1]).
     (optimistic == true and: [observed notNil]) ifTrue: [
       t := self withObserved: t type: (observed typeOfIvar: f name in: f definer) key: {f definer. f name}].
+    optimistic == true ifTrue: [t := self byUsage: t required: (self requiredOfIvar: f) key: {f definer. f name}].
     c := f freshClass.
     (c notNil and: [c ~= #nil]) ifTrue: [
       contents := f contents.
@@ -993,6 +1103,8 @@ Object subclass: TypeFacts [
     t := self unionSeen: (f argsBy values asArray collect: [:a | a at: i ifAbsent: [TyType any]]).
     (optimistic == true and: [observed notNil and: [f isBlock not]]) ifTrue: [
       t := self withObserved: t type: (observed typeOfArg: i of: f method) key: {f method. i}].
+    (optimistic == true and: [f isBlock not]) ifTrue: [
+      t := self byUsage: t required: (self requiredOfArg: i of: f method) key: {f method. i}].
     ^self widen: t
   ]
   "bloc dont tous les appels sont vus : écrit seulement dans des variables d'instance qui ne
@@ -1273,6 +1385,7 @@ Object subclass: TypeFacts [
     f isNil ifTrue: [^#horsBase].
     (self argType: i of: f) isAny ifFalse: [^nil].
     f frozen ifTrue: [^#analyseFigee].
+    (self usageMarks at: {aMethod. i} ifAbsent: [nil]) == #abandonnee ifTrue: [^#incompatibleAvecUsage].
     f open ifTrue: [
       (self class runtimeSelectors includes: f selector) ifTrue: [^#envoyeParLeRuntime].
       (self dataSymbols includes: f selector) ifTrue: [^#nommeCommeDonnee].
@@ -1308,6 +1421,7 @@ Object subclass: TypeFacts [
   anyOriginOfIvar: f [
     (self typeOfIvar: f) isAny ifFalse: [^nil].
     f stored ifFalse: [^#nonEcriteDansEnsemble].
+    (self usageMarks at: {f definer. f name} ifAbsent: [nil]) == #abandonnee ifTrue: [^#incompatibleAvecUsage].
     ((classes includes: f definer) and: [self isClosedHierarchy: f definer]) ifFalse: [^#sousClasseHorsEnsemble].
     f writesBy keysAndValuesDo: [:g :w | (w at: 1) isAny ifTrue: [| k o kind |
       k := self argStoredBy: g method index: f index.
@@ -1350,15 +1464,17 @@ Object subclass: TypeFacts [
       pc := pc + (self class lengthOf: op)].
     ^nil
   ]
-  "{totaux. origine -> descriptions} des arguments et variables sans déclaration de l'ensemble
+  "{totaux. origine -> descriptions. types proposés} des arguments et variables sans déclaration de l'ensemble
    (méthodes sans primitive ni signature déclarée, variables sans type écrit)"
   anyOrigins [
-    | totals r add |
+    | totals r add typed |
     totals := Dictionary new.
+    typed := OrderedCollection new.
     #(#arguments #argumentsAny #argumentsNonVus #variables #variablesAny #variablesNonVues) do: [:k | totals at: k put: 0].
     "marques des types vus seulement à l'exécution : celles des types finaux, relus ici (le point
      fixe en a posé pour des types encore incomplets)"
     observed isNil ifFalse: [observedOnly := Set new].
+    usageMarks := Dictionary new.
     r := Dictionary new.
     add := [:k :d | (r at: k asString ifAbsentPut: [OrderedCollection new]) add: d].
     ((reported ifNil: [classes]) asArray sort: [:a :b | a printString <= b printString]) do: [:side |
@@ -1372,6 +1488,7 @@ Object subclass: TypeFacts [
             ts := self argTypesOf: m.
             (o isNil and: [ts notNil and: [(ts at: i) isNever]]) ifTrue: [
               totals at: #argumentsNonVus put: (totals at: #argumentsNonVus) + 1].
+            (o isNil and: [ts notNil and: [(ts at: i) isNever not]]) ifTrue: [typed add: (ts at: i)].
             o isNil ifFalse: [
               totals at: #argumentsAny put: (totals at: #argumentsAny) + 1.
               add value: 'argument : ' , o value: side printString , '>>' , sel , ' ' , i printString]]]].
@@ -1383,10 +1500,11 @@ Object subclass: TypeFacts [
             o := self anyOriginOfIvar: f.
             (o isNil and: [(self writtenTypeOfIvar: f) isNever]) ifTrue: [
               totals at: #variablesNonVues put: (totals at: #variablesNonVues) + 1].
+            (o isNil and: [(self writtenTypeOfIvar: f) isNever not]) ifTrue: [typed add: (self widen: (self writtenTypeOfIvar: f))].
             o isNil ifFalse: [
               totals at: #variablesAny put: (totals at: #variablesAny) + 1.
               add value: 'variable : ' , o value: side printString , '.' , n]]]]].
-    ^{totals. r}
+    ^{totals. r. typed}
   ]
   "rapport : parts de any, puis origines par nombre décroissant"
   anyOriginReport [
@@ -1400,6 +1518,13 @@ Object subclass: TypeFacts [
       nextPutAll: ' ('; nextPutAll: (pct value: (totals at: #variablesAny) value: (totals at: #variables)); nextPutAll: ')'; nl.
     s nextPutAll: 'non vus (aucun appel ni écriture vus) : arguments '; print: (totals at: #argumentsNonVus);
       nextPutAll: ', variables '; print: (totals at: #variablesNonVues); nl.
+    optimistic == true ifTrue: [| unions mem |
+      s nextPutAll: 'par l''usage : réduites '; print: (self usageMarks count: [:v | v == #reduite]);
+        nextPutAll: ', abandonnées '; print: (self usageMarks count: [:v | v == #abandonnee]);
+        nextPutAll: ', généralisées '; print: (self usageMarks count: [:v | v == #generalisee]); nl.
+      unions := 0. mem := 0.
+      (o at: 3) do: [:t | | k | k := (t members reject: [:m | m isNilType]) size. k >= 2 ifTrue: [unions := unions + 1. mem := mem + k]].
+      s nextPutAll: 'unions (deux membres ou plus, sans nil) : '; print: unions; nextPutAll: ', membres '; print: mem; nl].
     observed isNil ifFalse: [
       s nextPutAll: 'vus seulement à l''exécution : arguments '; print: (self observedOnly count: [:k | (k at: 1) isKindOf: CompiledMethod]);
         nextPutAll: ', variables '; print: (self observedOnly count: [:k | ((k at: 1) isKindOf: CompiledMethod) not]); nl].
@@ -1629,6 +1754,6 @@ Object subclass: TypeFacts [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array BlockClosure Character CompiledMethod Delay Dictionary Error HeapWalkError HeapWalker
-  IdentityDictionary IdentitySet Object OrderedCollection ReadStream Set Smalltalk String TyBytecodeInferrer
-  TyContext TyRef TySig TyType TypeConformance TypeEnvironment TypeParser TypeStats TypecheckCommand
-  UndefinedObject WriteStream"
+  IdentityDictionary IdentitySet Object OrderedCollection ReadStream Set Smalltalk StParser String
+  TyBytecodeInferrer TyContext TyRef TySig TyType TypeConformance TypeEnvironment TypeParser TypeStats
+  TypecheckCommand UndefinedObject WriteStream"

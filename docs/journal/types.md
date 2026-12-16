@@ -759,3 +759,32 @@ sauf ceux corrigés) ; les autres candidats ne retiraient rien de mesuré :
   Bureau-Composants n'ont pas de suite à eux : pas mesurés.
 - Test : `tests/stl/38-typesobserved.st` (classes notées, originales remises, plafond, variables des
   objets vivants, union en mode proposition seulement).
+
+### Étape 3 : usages (#275)
+
+- En mode proposition, `TypeFacts>>byUsage:required:key:` réduit chaque type proposé au protocole
+  requis : les sélecteurs envoyés directement à l'argument ou à la variable dans le source
+  (`sentByName:`, par l'AST, mémo par méthode) ; pour une variable, dans les méthodes de sa classe
+  et de ses sous-classes de l'ensemble ; un argument rangé tel quel dans une variable (setter,
+  initialisation) prend aussi le protocole de la variable. Une classe qui ne comprend pas un
+  sélecteur requis est retirée (« réduite ») ; plus rien : `any` (« abandonnée », origine
+  `incompatibleAvecUsage`) ; plusieurs classes : leur superclasse commune si elle comprend tout,
+  sauf `Object` (« généralisée », marquée seulement si le type final change).
+- Deux pièges trouvés sur Agenda et Tableur, qui abandonnaient des propositions justes :
+  - un envoi gardé par un test de type (`aNode isCascade ifTrue: [aNode messages …]`,
+    `x isString ifTrue: […]`) : une variable testée dans la méthode (`isX`, `isKindOf:`,
+    `isMemberOf:`, `respondsTo:`, `class`) n'impose aucun protocole dans cette méthode ;
+  - une classe abstraite (`Boolean` n'a pas `ifTrue:`) : comprendre, c'est le comprendre soi-même
+    ou par toutes ses sous-classes (`TypeFacts class >> does:understand:`).
+- Mesures (`bench/observe.sh`, mode proposition avec l'observation, avant → après les usages) :
+
+  | Paquet | Unions de deux classes ou plus | Membres | Réduites | Généralisées | Abandonnées | Arguments typés |
+  |---|---|---|---|---|---|---|
+  | Agenda | 22 → 14 | 47 → 31 | 2 | 3 | 0 | 202 → 203 |
+  | Tableur | 19 → 13 | 44 → 30 | 0 | 6 | 0 | 244 → 245 |
+
+  Exemples : `ListView | PlannerView` → `View`, `SheetCellEdit | SheetGroupEdit | SheetStructEdit`
+  → `SheetEdit`, `Fraction | Integer | SmallFloat64` → `Number`, `Integer | String` → `String`
+  (l'entier ne venait que d'un test d'erreur). Le banc affiche chaque changement.
+- Test : `tests/stl/38-typesusage.st` (réduction, abandon, généralisation, classe abstraite, classe
+  testée, setter, mode normal inchangé).
