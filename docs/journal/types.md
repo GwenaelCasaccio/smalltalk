@@ -339,3 +339,31 @@ Avant d'ajouter de l'analyse, savoir où le typage est aveugle, ce qu'il coûte 
   paquets et recettes (#205, #208) et code proposé (#99), qui n'existent pas encore : ils se
   brancheront sur `TypedBoundary`.
 - Test : `tests/stl/94-typesboundary.st` (chaque frontière, coupée puis active ; responsables).
+
+### Épique #214, étape 7 : contrats à l'exécution (#222)
+- `st/kernel/94-typescontracts.st` : `TypeContracts` (activé par classe, `enableClass:`, par
+  paquet, `enablePackage:`, pour plusieurs à la fois, `enableClasses:`, le temps d'un bloc,
+  `forClasses:during:`, puis `disableClass:`, `disableAll` ; shell : `typecheck contracts: Foo`,
+  `typecheck contractsOff`). **Activation par recompilation**, comme les sondes : coupés, les
+  méthodes sont les mêmes objets (coût nul, comptes d'instructions identiques). Activés, les
+  méthodes qui ont une signature déclarée (en remontant ; jamais une inférée ; pas les primitives)
+  sont recompilées par `StCompiler` depuis leur source réécrite : garde des arguments avant la
+  première instruction, chaque `^` (dans les blocs aussi : la valeur prise avec ses parenthèses,
+  les retours imbriqués réécrits dedans) et la fin de méthode (self rendu) ; installées par
+  `primInstall:selector:` sans historique ni journal, avec la source de l'originale (les gardes
+  sont sur les lignes existantes : lignes et débogueur inchangés). Toutes les versions sont
+  compilées avant d'en installer une (le compilateur ne passe pas par les gardes : 171 s → 10 s
+  pour les collections du noyau). La désactivation remet l'originale, sauf une méthode recompilée
+  entre-temps.
+- **Désignation du responsable** : `TypeContractError` (une `BoundaryTypeError`) avec `blame` :
+  « l'appelant TcClient>>pay: » pour un argument (méthode du contexte appelant, celle qui contient
+  le bloc pour un bloc), « la méthode TcAccount>>liar » pour un résultat. Mode `#log` : les
+  violations notées (`violations`) au lieu d'être signalées. Une garde ne se vérifie pas pendant
+  une autre (drapeau posé avant tout envoi) : les classes du noyau peuvent être gardées ; le
+  contenu d'une collection : 8 éléments regardés par garde.
+- Les sept paquets de base gardés d'un coup (1 000 méthodes environ) pendant un travail ordinaire :
+  une violation, une vraie : `Behavior>>primInstall:selector:` déclarée `-> self` (déclaration de
+  la primitive et de la base de faits) alors qu'elle rend la méthode, corrigée ; ensuite aucune.
+- Tests : `tests/stl/94-typescontracts.st` (arguments, retours dans un bloc et en fin de méthode,
+  self, primitive laissée, responsables, mode #log, remise, méthode recompilée entre-temps,
+  forClasses:during:), `94-typescontractskernel.st` (paquets de base, aucune violation, 15 s).

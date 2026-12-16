@@ -245,6 +245,18 @@ db checkTypes: true.                               "variables d'instance déclar
 (TypedBoundary named: 'essai') check: #deposit: arguments: {x} receiver: anAccount.
 ```
 
+## Contrats à l'exécution
+
+En test ou en débogage, `TypeContracts` recompile les méthodes typées d'une classe ou d'un paquet avec des gardes ; coupés (par défaut), rien ne change. Une violation est une `TypeContractError` qui désigne le responsable : l'appelant (sa méthode) pour un argument, la méthode elle-même pour un résultat.
+
+```smalltalk
+TypeContracts forClasses: {Account} during: [AccountTest suite run].
+TypeContracts enablePackage: 'Banque'.   TypeContracts mode: #log.   TypeContracts violations.
+TypeContracts disableAll.
+```
+
+Au shell : `typecheck contracts: Account`, `typecheck contractsOff`. Les primitives ne sont pas gardées ; une méthode gardée garde sa source et ses lignes.
+
 ## Refactorings guidés par les types et CI
 
 `TypeRefactoring new usesOf: #deposit: for: Account` classe les envois de `deposit:` d'après le type de leur receveur : sûrs (le receveur ne peut être qu'un `Account` ou une sous-classe), à revoir (receveur `any`, union avec une autre classe, superclasse) ; les envois à un homonyme d'une autre classe ne sont pas rendus, les symboles littéraux (`perform:`, actions) sont à revoir. `renameSelector: #deposit: to: #credit: in: Account` renomme les définitions de `Account` et de ses sous-classes et les envois sûrs, et rend le reste. Au Browser (menu Types) : « Usages par type », « Renommer le sélecteur (types)… », « Faits de la méthode », « Problèmes de la catégorie… » (filtre par genre).

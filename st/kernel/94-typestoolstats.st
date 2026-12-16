@@ -312,6 +312,18 @@ TypecheckCommand extend [
   coverageOf: aPackage [ ^(TypeCoverage classes: (TypecheckCommand classesOfPackage: aPackage)) report ]
   "déclarations tirées des faits pour un paquet, à relire (texte d'une méthode declareIn:)"
   declarationsOf: aPackage [ ^TypeCoverage sourceOf: (TypeFacts declarationsFor: (TypecheckCommand classesOfPackage: aPackage)) ]
+  "contrats à l'exécution (étape 7, 94-typescontracts.st) : une classe ou un nom de paquet"
+  contracts: x [
+    | n |
+    n := (x isKindOf: Behavior) ifTrue: [TypeContracts enableClass: x] ifFalse: [TypeContracts enablePackage: x asString].
+    ^n printString , ' méthode(s) gardée(s)'
+  ]
+  contractsOff [
+    | n |
+    n := TypeContracts guardedMethods size.
+    TypeContracts disableAll.
+    ^n printString , ' méthode(s) remise(s)'
+  ]
 ]
 
 TypecheckCommand class extend [
@@ -373,7 +385,7 @@ TypecheckCommand class extend [
     "une partie du système (--class, --package) : seulement les lignes de ses classes"
     (classes size < TypeStats allClasses size) ifTrue: [| names |
       names := (classes collect: [:c | c instanceClass name asString]) asSet.
-      old := old select: [:l | names includes: (self classNameOfLine: l)]].
+      old := (old select: [:l | names includes: (self classNameOfLine: l)]) asArray].
     added := self linesOf: lines notIn: old.
     removed := self linesOf: old notIn: lines.
     added do: [:l | out nextPutAll: '+ '; nextPutAll: l; nl].
@@ -484,6 +496,6 @@ Object subclass: TypeCoverage [
   ]
 ]
 
-"requires: Array Character Delay Dictionary Error Exception Fs ImageCommand Object OrderedCollection RunError
-  Semaphore Smalltalk StParseError StParser String Transcript TyType TypeChecker TypeEnvironment TypeFacts
-  TypeProblem TypecheckCommand VmWorld WorldError WriteStream"
+"requires: Array Behavior Character Delay Dictionary Error Exception Fs ImageCommand Object OrderedCollection
+  RunError Semaphore Smalltalk StParseError StParser String Transcript TyType TypeChecker TypeContracts
+  TypeEnvironment TypeFacts TypeProblem TypecheckCommand VmWorld WorldError WriteStream"

@@ -403,7 +403,7 @@ TypeDeclarations subclass: KernelFactTypes [
       'journalCompiled: any previous: any -> self'
       'primAddInstVarNames: any -> self'
       'primClassVariables: any -> self'
-      'primInstall: any selector: any -> self'
+      'primInstall: CompiledMethod selector: Symbol -> CompiledMethod'
       'primRemoveSelector: any -> Boolean'
       'primSubclass: any -> Class'
       'selectorsAndMethodsDo: any -> self'

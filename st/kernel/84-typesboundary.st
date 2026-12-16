@@ -48,7 +48,7 @@ Error subclass: BoundaryTypeError [
 "une valeur vivante comparée à un type, sans lui envoyer de message (sauf dbIsStub) ; les noms
  de classes se résolvent par un bloc (environnement vivant par défaut)"
 Object subclass: TypeConformance [
-  | resolver memo |
+  | resolver memo limit |
   TypeConformance class >> new [ ^self resolver: [:n | TypeEnvironment standard liveClassNamed: n] ]
   TypeConformance class >> resolver: aBlock [ ^self basicNew setResolver: aBlock ]
   "la classe d'une valeur, sans message pour un mandataire"
@@ -56,7 +56,9 @@ Object subclass: TypeConformance [
     v dbIsStub ifTrue: [^'DbStub'].
     ^v class name asString
   ]
-  setResolver: aBlock [ resolver := aBlock. memo := Dictionary new ]
+  setResolver: aBlock [ resolver := aBlock. memo := Dictionary new. limit := 200 ]
+  "éléments regardés au plus dans une collection (200 par défaut)"
+  limit: n [ limit := n ]
   classNamed: aString [
     ^memo at: aString ifAbsentPut: [| c | c := resolver value: aString. (c isKindOf: Behavior) ifTrue: [c] ifFalse: [nil]]
   ]
@@ -76,16 +78,16 @@ Object subclass: TypeConformance [
       ^self elementsOf: v conform: t].
     ^self class: c conforms: t self: nil
   ]
-  "contenu (au plus 200 éléments regardés) d'une collection suivie"
+  "contenu (au plus limit éléments regardés) d'une collection suivie"
   elementsOf: v conform: t [
     | n |
     n := 0.
     t args size = 1 ifTrue: [
       (v isKindOf: Collection) ifFalse: [^true].
-      v do: [:e | n := n + 1. n > 200 ifTrue: [^true]. (self value: e conforms: t args first) ifFalse: [^false]].
+      v do: [:e | n := n + 1. n > limit ifTrue: [^true]. (self value: e conforms: t args first) ifFalse: [^false]].
       ^true].
     (t args size = 2 and: [v isKindOf: Dictionary]) ifTrue: [
-      v keysAndValuesDo: [:k :e | n := n + 1. n > 200 ifTrue: [^true].
+      v keysAndValuesDo: [:k :e | n := n + 1. n > limit ifTrue: [^true].
         ((self value: k conforms: t args first) and: [self value: e conforms: t args last]) ifFalse: [^false]]].
     ^true
   ]

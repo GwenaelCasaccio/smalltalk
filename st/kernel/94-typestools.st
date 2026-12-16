@@ -126,6 +126,9 @@ Command subclass: TypecheckCommand [
   typecheck coverage              share of declared methods and instance variables, by package
   typecheck coverageOf: ''Agenda''  the same for one package
   typecheck declarationsOf: ''P''   declarations drawn from the facts for a package, to review
+  typecheck contracts: Foo        run-time contracts for a class (or a package name) : guards on
+                                  declared arguments and results, blame on the caller or the method
+  typecheck contractsOff          every guarded method back to its original
 types are written in pragmas: <args: #(''Integer'') returns: ''String | nil''>, <arg: #x type: ''T''>,
 <var: #t type: ''Array<T>''>, <typeParams: ''T''> ; instance variables in a class method
 classTypes [ <ivar: #a type: ''Integer''> ] ; <typeStrict> there : no implicit any in the class ;
