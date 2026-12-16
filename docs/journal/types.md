@@ -608,3 +608,18 @@ sauf ceux corrigés) ; les autres candidats ne retiraient rien de mesuré :
 - Test : `tests/stl/38-typesfar.st` (sélecteur inconnu et argument contraire par `eventual`,
   `FarRef<T>`, `LightRef<T>` ; protocole du mandataire ; `FarRef` sans type ; types rendus :
   `Promise<Integer>`, chaînage, `wait`).
+
+### Étape 7 : champs du registre tirés des types (#256)
+
+- `DataRegistry>>registerTyped:` (`82-datareg.st`) : les champs viennent des déclarations
+  `<ivar:type:>` de `classTypes` (classe et superclasses), lues dans le texte de la méthode et la
+  table des méthodes de la métaclasse, sans le compilateur ni `82-reflect.st` : le noyau réduit des
+  conteneurs des plans (`OutlineSandbox kernelFiles`) s'en sert. Les noms de classes se résolvent
+  par la classe, ses superclasses ou les classes déjà enregistrées (pas de `Smalltalk at:` : cliquet
+  `#serviceMethods`).
+- `OutlineSandbox defaultRegistry` : `Date` et `TaskWorkflow` (déclarations ajoutées :
+  `Array<Symbol>`) passent par `registerTyped:` ; les nœuds gardent leurs champs à la main (types
+  `String | nil` en commun, déclarés par le registre, pas par leurs classes).
+- La base objet n'a pas de schéma déclaré (elle range les variables d'instance) : rien à tirer.
+- Test : `tests/stl/38-typesdata.st` (même empreinte de forme que la déclaration à la main pour
+  `Date` et `TaskWorkflow`, types représentables, superclasse, aller-retour, refus).

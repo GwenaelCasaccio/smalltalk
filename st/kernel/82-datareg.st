@@ -224,6 +224,7 @@ DataType subclass: DataUnion [
 DataType subclass: DataObject [
   | classes subclasses |
   setClasses: anArray subclasses: aBoolean [ classes := anArray. subclasses := aBoolean ]
+  classes [ ^classes ]
   "classes acceptées par leur nom (triées : un ensemble)"
   signature [
     | s names |
@@ -313,6 +314,106 @@ Object subclass: DataRegistry [
   ]
   register: aClass fields: anArray validate: aBlock [ ^(self register: aClass fields: anArray) validate: aBlock; yourself ]
   unregister: aClass [ (self entryFor: aClass) ifNotNil: [:e | entries removeKey: e key] ]
+  "--- champs tirés des types écrits (épique #258, étape 7) : une classe dont les variables
+   d'instance sont déclarées (<ivar: #x type: 'T'> dans la méthode classTypes de la classe ou d'une
+   superclasse) se déclare une fois : les champs (toutes ses variables d'instance, dans leur ordre)
+   viennent des types. Les mêmes types et le même ordre que register:fields: écrit à la main donnent
+   la même empreinte de forme. Types représentables : String, Symbol, Integer (SmallInteger),
+   Boolean, Float, Number, T | nil, Array<T>, OrderedCollection<T>, une classe (object:), une union
+   de classes (oneOf:) ou de types (union:) ; une classe nommée est la classe elle-même, une de ses
+   superclasses ou une classe déjà enregistrée ; une variable sans type ou d'un autre type : DataError.
+   Lu dans le texte de classTypes, sans le compilateur : marche aussi dans le noyau réduit des
+   conteneurs."
+  registerTyped: aClass [
+    ^self register: aClass fields: (DataRegistry fieldsFromTypesOf: aClass resolver: [:n |
+      (DataRegistry class: aClass named: n) ifNil: [(self entryNamed: n) ifNotNil: [:e | e dataClass]]])
+  ]
+  registerTyped: aClass validate: aBlock [ ^(self registerTyped: aClass) validate: aBlock; yourself ]
+  DataRegistry class >> fieldsFromTypesOf: aClass [ ^self fieldsFromTypesOf: aClass resolver: [:n | self class: aClass named: n] ]
+  "aClass ou sa superclasse de ce nom, nil sinon"
+  DataRegistry class >> class: aClass named: aString [
+    | k |
+    k := aClass.
+    [k notNil] whileTrue: [k name asString = aString ifTrue: [^k]. k := k superclass].
+    ^nil
+  ]
+  DataRegistry class >> fieldsFromTypesOf: aClass resolver: aBlock [
+    | decl chain k |
+    decl := Dictionary new.
+    chain := OrderedCollection new.
+    k := aClass.
+    [k notNil] whileTrue: [chain addFirst: k. k := k superclass].
+    chain do: [:c | self ivarTypesIn: c into: decl].
+    ^aClass allInstVarNames asArray collect: [:n | | t |
+      t := decl at: n asString ifAbsent: [DataError signal: 'field ' , n asString , ' of ' , aClass name , ' has no declared type'].
+      n asSymbol -> (self dataTypeOf: t field: n asString resolver: aBlock)]
+  ]
+  "déclarations <ivar: #nom type: 'T'> du texte de classTypes de la classe elle-même"
+  DataRegistry class >> ivarTypesIn: aClass into: aDictionary [
+    | m src i t |
+    "table des méthodes de la métaclasse (paires sélecteur, méthode ; 82-reflect.st, absent du noyau
+     réduit des conteneurs, la lit de même)"
+    m := nil.
+    t := aClass class instVarAt: 2.
+    t isNil ifFalse: [1 to: t size - 1 by: 2 do: [:x | (t at: x) == #classTypes ifTrue: [m := t at: x + 1]]].
+    m isNil ifTrue: [^self].
+    src := m instVarAt: 9.
+    src isString ifFalse: [^self].
+    i := 1.
+    [(i := src indexOfSubstring: '<ivar: #' startingAt: i) > 0] whileTrue: [| j name q e |
+      j := i + 8.
+      e := j.
+      [e <= src size and: [(src at: e) isLetter or: [(src at: e) isDigit or: [(src at: e) = $_]]]] whileTrue: [e := e + 1].
+      name := src copyFrom: j to: e - 1.
+      q := src indexOfSubstring: 'type: ''' startingAt: e.
+      q = 0 ifTrue: [^DataError signal: 'classTypes of ' , aClass name , ' : bad <ivar:type:>'].
+      j := q + 7.
+      e := src indexOfSubstring: '''' startingAt: j.
+      e = 0 ifTrue: [^DataError signal: 'classTypes of ' , aClass name , ' : bad <ivar:type:>'].
+      aDictionary at: name put: (src copyFrom: j to: e - 1).
+      i := e]
+  ]
+  "type de donnée d'un type écrit"
+  DataRegistry class >> dataTypeOf: aString field: aName resolver: aBlock [
+    | parts hasNil rest |
+    parts := ((aString splitOn: $|) collect: [:p | p trimSeparators]) asArray.
+    hasNil := parts includes: 'nil'.
+    rest := parts reject: [:p | p = 'nil'].
+    rest isEmpty ifTrue: [^DataError signal: 'field ' , aName , ' : type ' , aString , ' is not representable'].
+    ^hasNil
+      ifTrue: [DataType optional: (self dataTypeOfMembers: rest field: aName whole: aString resolver: aBlock)]
+      ifFalse: [self dataTypeOfMembers: rest field: aName whole: aString resolver: aBlock]
+  ]
+  DataRegistry class >> dataTypeOfMembers: names field: aName whole: aString resolver: aBlock [
+    | types classes |
+    names size = 1 ifTrue: [^self dataTypeOfName: names first field: aName whole: aString resolver: aBlock].
+    types := names collect: [:n | self dataTypeOfName: n field: aName whole: aString resolver: aBlock].
+    (types allSatisfy: [:t | t isKindOf: DataObject]) ifTrue: [
+      classes := OrderedCollection new.
+      types do: [:t | classes addAll: t classes].
+      ^DataType oneOf: classes].
+    ^DataType union: types
+  ]
+  DataRegistry class >> dataTypeOfName: n field: aName whole: aString resolver: aBlock [
+    | i base arg c |
+    n = 'String' ifTrue: [^DataType string].
+    n = 'Symbol' ifTrue: [^DataType symbol].
+    (n = 'Integer' or: [n = 'SmallInteger']) ifTrue: [^DataType integer].
+    n = 'Boolean' ifTrue: [^DataType boolean].
+    n = 'Float' ifTrue: [^DataType float].
+    n = 'Number' ifTrue: [^DataType number].
+    i := n indexOf: $<.
+    i > 0 ifTrue: [
+      (n last = $>) ifFalse: [^DataError signal: 'field ' , aName , ' : type ' , aString , ' is not representable'].
+      base := n copyFrom: 1 to: i - 1.
+      arg := self dataTypeOf: (n copyFrom: i + 1 to: n size - 1) field: aName resolver: aBlock.
+      base = 'Array' ifTrue: [^DataType arrayOf: arg].
+      base = 'OrderedCollection' ifTrue: [^DataType orderedOf: arg].
+      ^DataError signal: 'field ' , aName , ' : type ' , aString , ' is not representable'].
+    c := aBlock value: n.
+    c isNil ifTrue: [^DataError signal: 'field ' , aName , ' : type ' , aString , ' is not representable (a class must be registered first)'].
+    ^DataType object: c
+  ]
   "entrée par nom de classe (le format ne nomme que des classes du registre), nil sinon"
   entryNamed: aString [ ^aString isString ifTrue: [entries at: aString ifAbsent: [nil]] ifFalse: [nil] ]
   "par le nom d'abord (le cas courant), puis par le nom persistant (classe privée d'un module,

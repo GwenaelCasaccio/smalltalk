@@ -257,6 +257,10 @@ db checkTypes: true.                               "variables d'instance déclar
 (TypedBoundary named: 'essai') check: #deposit: arguments: {x} receiver: anAccount.
 ```
 
+## Champs du registre tirés des types
+
+Une classe dont toutes les variables d'instance sont déclarées (`classTypes`, `<ivar: #x type: 'T'>`, superclasses comprises) s'enregistre sans redéclarer ses champs : `aRegistry registerTyped: TaskWorkflow` (ou `registerTyped:validate:`). Les champs viennent des types, dans l'ordre des variables : `String`, `Symbol`, `Integer`, `Boolean`, `Float`, `Number`, `T | nil` (optionnel), `Array<T>`, `OrderedCollection<T>`, une classe (la classe elle-même, une superclasse ou une classe déjà enregistrée), une union. Mêmes types et même ordre que `register:fields:` écrit à la main : même empreinte de forme, donc les deux bouts d'un registre peuvent l'un s'en servir, l'autre pas. Une variable sans type ou d'un type qui ne se représente pas (bloc…) : `DataError`. La base objet n'a pas de schéma déclaré (elle range les variables d'instance) : rien à changer pour elle.
+
 ## Contrats à l'exécution
 
 En test ou en débogage, `TypeContracts` recompile les méthodes typées d'une classe ou d'un paquet avec des gardes ; coupés (par défaut), rien ne change. Une violation est une `TypeContractError` qui désigne le responsable : l'appelant (sa méthode) pour un argument, la méthode elle-même pour un résultat.
