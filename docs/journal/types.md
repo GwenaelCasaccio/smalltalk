@@ -623,3 +623,25 @@ sauf ceux corrigés) ; les autres candidats ne retiraient rien de mesuré :
 - La base objet n'a pas de schéma déclaré (elle range les variables d'instance) : rien à tirer.
 - Test : `tests/stl/38-typesdata.st` (même empreinte de forme que la déclaration à la main pour
   `Date` et `TaskWorkflow`, types représentables, superclasse, aller-retour, refus).
+
+### Étape 8 : outils (#257)
+
+- `TypeDeclarer` (`94-typestools.st`) : déclarations tirées de la base de faits, écrites dans le
+  code (pragmas des arguments et du résultat manquants, `<ivar:type:>` ajoutés à `classTypes`),
+  seulement les types utiles (ni `any` ni `never`) et seulement ce qui n'est pas déjà écrit ; après
+  la compilation, les environnements oublient les annotations lues de la classe
+  (`forgetAnnotationsOf:`), sinon la couverture et le vérificateur restaient sur l'ancien texte.
+  Browser : « Déclarer depuis les faits » (menu Types, système vivant) pour la méthode choisie ou
+  toute la classe ; base de l'environnement, ou calculée sur la catégorie de la classe.
+- Recette : « Couverture des types » (menu Affichage) : `TypeCoverage` des paquets des tests choisis
+  (ou de tous), un paquet « X-Tests » couvrant aussi « X » (`TestRunnerTool class >> packagesOfTests:`),
+  dans un Workspace.
+- Débogueur : « Vérifier les contrats et redémarrer » : `TypeContracts enableClass:` sur la classe de
+  la méthode du cadre choisi, puis redémarrage de son appelant (`Debugger class >>
+  contractsTargetOf:`), pour que l'appel refait passe par la méthode gardée ; le cadre lui-même si
+  l'appelant est un do-it.
+- Les initiales des nouvelles entrées sont uniques dans leur menu (D dans Types, C dans Affichage,
+  V dans Exécution), vérifié par le test.
+- Test : `tests/stl/38-typestools.st` (déclarations écrites et relues, rien de plus au second
+  passage, vérification sans problème, couverture après déclaration, paquets des tests, cible des
+  contrats, initiales, bureau : Browser méthode puis classe, Recette).

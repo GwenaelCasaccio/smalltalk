@@ -268,6 +268,84 @@ Object subclass: TypeAnnotations [
   ]
 ]
 
+"déclarations tirées de la base de faits (épique #258, étape 8) : pragmas des arguments et du
+ résultat d'une méthode, <ivar:type:> de classTypes ; seulement ce qui n'est pas déjà écrit, et
+ seulement un type utile (ni any ni never). La méthode est recompilée avec ses pragmas ; les faits
+ sont ceux du monde clos (à relire : un appelant hors de l'ensemble peut passer autre chose)."
+Object subclass: TypeDeclarer [
+  | facts |
+  TypeDeclarer class >> facts: aTypeFacts [ ^self new setFacts: aTypeFacts ]
+  setFacts: f [ facts := f ]
+  isUseful: t [ ^t notNil and: [t isAny not and: [t isNever not]] ]
+  "texte de la méthode avec les types ajoutés, nil s'il n'y a rien à ajouter"
+  declaredSourceOf: aMethod [
+    | r a args res n |
+    aMethod primitive = 0 ifFalse: [^nil].
+    r := TypeAnnotations strip: aMethod sourceString.
+    r isNil ifTrue: [^nil].
+    a := r at: 1.
+    n := 0.
+    args := facts argTypesOf: aMethod.
+    res := facts resultOf: aMethod.
+    (args notNil and: [args size = a argNames size]) ifTrue: [
+      a argNames doWithIndex: [:nm :i |
+        ((a typeOfArg: nm) isNil and: [self isUseful: (args at: i)]) ifTrue: [
+          a set: #arg name: nm type: (args at: i) printString.
+          n := n + 1]]].
+    (a result isNil and: [self isUseful: res]) ifTrue: [
+      a result: (res isSelfType ifTrue: ['self'] ifFalse: [res printString]).
+      n := n + 1].
+    n = 0 ifTrue: [^nil].
+    ^(a insertInto: (r at: 2)) at: 1
+  ]
+  "recompile la méthode avec ses types ; rend le nombre de méthodes changées (0 ou 1)"
+  declareMethod: aMethod [
+    | src |
+    src := self declaredSourceOf: aMethod.
+    src isNil ifTrue: [^0].
+    aMethod methodClass compile: src.
+    self forget: aMethod methodClass.
+    ^1
+  ]
+  "les environnements relisent les pragmas de la classe (vérificateur, couverture, base de faits)"
+  forget: aBehavior [
+    TypeEnvironment standard forgetAnnotationsOf: aBehavior instanceClass.
+    facts env == TypeEnvironment standard ifFalse: [facts env forgetAnnotationsOf: aBehavior instanceClass]
+  ]
+  "texte de classTypes de la classe avec les variables d'instance tirées des faits, nil sinon"
+  classTypesSourceOf: aClass [
+    | iv old body k |
+    iv := facts ivarDeclarationsOf: aClass.
+    old := aClass class compiledMethodAt: #classTypes ifAbsent: [nil].
+    "une déclaration déjà écrite (même après le calcul de la base) reste seule"
+    body := WriteStream on: String new.
+    1 to: iv size by: 2 do: [:i | (old notNil and: [(old sourceString indexOfSubstring: '<ivar: #' , (iv at: i) , ' ') > 0]) ifFalse: [body nextPutAll: ' <ivar: #'; nextPutAll: (iv at: i); nextPutAll: ' type: '; nextPutAll: (iv at: i + 1) quotedLiteral; nextPut: $>]].
+    body contents isEmpty ifTrue: [^nil].
+    old isNil ifTrue: [^'classTypes [' , body contents , ' ]'].
+    k := old sourceString size.
+    [k > 0 and: [(old sourceString at: k) ~= $]]] whileTrue: [k := k - 1].
+    body := (old sourceString copyFrom: 1 to: k - 1) , body contents.
+    [body notEmpty and: [body last isSeparator]] whileTrue: [body := body copyFrom: 1 to: body size - 1].
+    ^body , ' ]'
+  ]
+  declareIvarsOf: aClass [
+    | src |
+    src := self classTypesSourceOf: aClass.
+    src isNil ifTrue: [^0].
+    aClass class compile: src.
+    self forget: aClass.
+    ^1
+  ]
+  "méthodes (des deux côtés) et variables d'instance de la classe : nombre de déclarations écrites"
+  declareClass: aClass [
+    | n |
+    n := self declareIvarsOf: aClass.
+    {aClass. aClass class} do: [:side |
+      side selectors asArray do: [:sel | n := n + (self declareMethod: (side compiledMethodAt: sel))]].
+    ^n
+  ]
+]
+
 "correspondance entre le texte affiché et le texte compilé (pragmas insérés) : #none, #lines (k lignes
  après la ligne h), #inline (size octets à l'octet col de la ligne h) ; lignes à partir de 1"
 Object subclass: TypeTextShift [
@@ -435,6 +513,28 @@ Browser extend [
     n = 0 ifTrue: [^desktop message: 'Aucun type inféré à ajouter'].
     typeEdit changed.
     ^self applyTypeEdit
+  ]
+  "déclarations tirées de la base de faits (TypeDeclarer) : la méthode choisie, sinon la classe
+   (variables d'instance et méthodes) ; base de l'environnement, ou de la catégorie de la classe"
+  declareFromFacts [
+    | p c |
+    env isLive ifFalse: [^desktop message: 'Système vivant seulement'].
+    current isNil ifTrue: [^desktop message: 'Choisir une classe'].
+    p := self selectedLiveMethod.
+    c := current instanceSide reflectee.
+    desktop message: 'Faits…'.
+    ToolJob run: [[| f |
+        f := TypeEnvironment standard typeFacts.
+        f isNil ifTrue: [f := TypeFacts on: (TypeStats allClasses select: [:k | k category = c category]). f run].
+        f isComplete
+          ifTrue: [| d | d := TypeDeclarer facts: f.
+            p isNil ifTrue: [d declareClass: c] ifFalse: [d declareMethod: ((p at: 2) compiledMethodAt: (p at: 1))]]
+          ifFalse: ['Faits : base incomplète']] on: Error do: [:e | 'Erreur : ' , e messageText]]
+      in: desktop then: [:n |
+        n isString ifTrue: [^desktop message: n].
+        n = 0 ifTrue: [^desktop message: 'Aucune déclaration à ajouter'].
+        p isNil ifFalse: [self refreshSelectors].
+        desktop message: n printString , ' déclaration(s) écrite(s) depuis les faits']
   ]
   "texte ajouté au message « Compilé : … » : problèmes de types de la méthode (système vivant)"
   typeText: aMethodMirror [

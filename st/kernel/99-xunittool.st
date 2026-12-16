@@ -45,6 +45,7 @@ Application subclass: TestRunnerTool [
     act value: #addLispTests value: 'Lisp : fichier de tests…' value: 'Fichiers' value: [:t | t addLispTests].
     act value: #exportJunit value: 'Exporter en JUnit…' value: 'Fichiers' value: [:t | t exportJunit].
     act value: #reload value: 'Recharger la liste' value: 'Affichage' value: [:t | t reload].
+    act value: #typeCoverage value: 'Couverture des types' value: 'Affichage' value: [:t | t showTypeCoverage].
     act value: #focusFilter value: 'Filtrer' value: 'Affichage' value: [:t | t focusFilter].
     (act value: #expandAll value: 'Tout déplier' value: 'Affichage' value: [:t | t expandAll]) enabled: tree
   ]
@@ -234,6 +235,35 @@ Application subclass: TestRunnerTool [
   ]
 
   "--- lancements (en arrière-plan : l'interface reste libre)"
+  "--- couverture des types (épique #258, étape 8) : paquets des tests choisis (ou de tous), à côté
+   des résultats ; un paquet de tests « X-Tests » ou « X Tests » couvre aussi X"
+  TestRunnerTool class >> packagesOfTests: tests [
+    | names |
+    names := OrderedCollection new.
+    tests do: [:t | | cat |
+      cat := t class category.
+      cat isNil ifFalse: [
+        (names includes: cat) ifFalse: [names add: cat].
+        #('-Tests' ' Tests' '-Test' ' Test') do: [:suffix |
+          ((cat endsWith: suffix) and: [cat size > suffix size]) ifTrue: [| base |
+            base := cat copyFrom: 1 to: cat size - suffix size.
+            (names includes: base) ifFalse: [names add: base]]]]].
+    ^names asArray
+  ]
+  TestRunnerTool class >> typeCoverageOf: tests [
+    | pkgs |
+    pkgs := self packagesOfTests: tests.
+    pkgs isEmpty ifTrue: [^'aucun paquet'].
+    ^(TypeCoverage packages: pkgs) report
+  ]
+  showTypeCoverage [
+    | tests |
+    tests := self selectedTests.
+    tests isEmpty ifTrue: [tests := TestSuite all tests].
+    desktop message: 'Couverture des types…'.
+    ToolJob run: [[self class typeCoverageOf: tests] on: Error do: [:e | 'Erreur : ' , e messageText]]
+      in: desktop then: [:r | Workspace openIn: desktop text: '"Couverture des types des paquets testés"' , (String with: (Character value: 10)) , r]
+  ]
   selectedTests [ | n | n := tree selectedNode. ^n isNil ifTrue: [#()] ifFalse: [n tests] ]
   runSelected [ self runTests: self selectedTests named: 'sélection' ]
   runAll [
@@ -402,6 +432,7 @@ Eval [ Application register: TestRunnerTool ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Application Array Behavior Block Browser BrowserLocation Character CodeChanges Constraint Debugger
-  Desktop Dictionary Error FeatureRunner Fs Horizontal Input Label LispError LispSession LispSessionsTool LispTest
-  LispTestRunner Object OrderedCollection ProgressBar ScenarioTest String TestCase TestResult TestRunner TestSuite
-  TextEditor TextView ToolJob Tree UserInterrupt Vertical WriteStream"
+  Desktop Dictionary Error FeatureRunner Fs Horizontal Input Label LispError LispSession LispSessionsTool
+  LispTest LispTestRunner Object OrderedCollection ProgressBar ScenarioTest String TestCase TestResult
+  TestRunner TestSuite TextEditor TextView ToolJob Tree TypeCoverage UserInterrupt Vertical Workspace
+  WriteStream"

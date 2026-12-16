@@ -1,0 +1,26 @@
+dcDeposit: n [ <arg: #n type: 'Integer'> <returns: 'Integer | nil'> total := n + 1. ^total ]
+dcPartial: n [ <arg: #n type: 'Integer'> <returns: 'Integer'> ^n ]
+classTypes [ <ivar: #total type: 'Integer'> ]
+4
+dcDeposit: n [ <arg: #n type: 'Integer'> <returns: 'Integer | nil'> total := n + 1. ^total ]
+classTypes [ <ivar: #total type: 'Integer'> ]
+0
+0
+('Tests' )
+('Dc-Tests' 'Dc' )
+Dc : méthodes 75 % (3/4), variables 100 % (1/1)
+Dc-Tests : méthodes 0 % (0/2), variables 100 % (0/0)
+total : méthodes 50 % (3/6), variables 100 % (1/1)
+
+DcAcct
+false
+nil
+true
+true
+true
+true
+1 déclaration(s) écrite(s) depuis les faits
+dbkPut: n [ <arg: #n type: 'Integer'> <returns: 'Integer'> sum := n. ^n ]
+1 déclaration(s) écrite(s) depuis les faits
+classTypes [ <ivar: #sum type: 'Integer'> ]
+Workspace

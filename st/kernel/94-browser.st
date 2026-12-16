@@ -320,6 +320,7 @@ Application subclass: Browser [
     (act value: #typeCheckModel value: 'Vérifier les types du modèle' value: 'Types' value: [:b | b typeCheckModel])
       visible: [:b | b environment isLive not].
     act value: #acceptInferredTypes value: 'Accepter les types inférés' value: 'Types' value: [:b | b acceptInferredTypes].
+    (act value: #declareFromFacts value: 'Déclarer depuis les faits' value: 'Types' value: [:b | b declareFromFacts]) visible: live.
     ((act value: #typeCheckCategory value: 'Problèmes de la catégorie…' value: 'Types' value: [:b | b typeCheckCategory])
       visible: live) enabled: [:b | b selectedCategory notNil].
     (act value: #usesByType value: 'Usages par type' value: 'Types' value: [:b | b usesByType]) visible: live.
@@ -635,6 +636,7 @@ Application subclass: Browser [
   typeRowOpened: aRow [ ]
   typeEdit [ ^typeEdit ]
   acceptInferredTypes [ desktop message: 'Pas de types ici' ]
+  declareFromFacts [ desktop message: 'Pas de types ici' ]
   toggleTypePragmas [
     Browser showTypePragmas: Browser showTypePragmas not.
     selList selectedItem isNil ifFalse: [self selectorSelected: selList selectedItem]

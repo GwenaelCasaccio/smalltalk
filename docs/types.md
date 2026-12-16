@@ -225,6 +225,8 @@ La base donnée à l'environnement se tient à jour : à la lecture, s'il y a eu
 
 Au shell : `typecheck facts` (tout le système), `typecheck factsOf: 'Agenda'`, `typecheck suggest: Account`, `typecheck noFacts` ; à la ligne de commande : `st typecheck --all --facts`. Avec la base, le vérificateur ne prend pas le nil initial des variables d'instance ni celui des arguments (`possibleNils` les donne à part). Une classe abstraite (une de ses méthodes envoie `subclassResponsibility`) comprend un message que toutes ses sous-classes comprennent.
 
+Les déclarations proposées s'écrivent aussi : `(TypeDeclarer facts: f) declareClass: Account` (ou `declareMethod:`, `declareIvarsOf:`) ajoute les pragmas des arguments et du résultat qui manquent et les `<ivar:type:>` de `classTypes`, puis recompile ; au Browser, « Déclarer depuis les faits » (menu Types) le fait pour la méthode choisie, ou pour toute la classe sans méthode choisie. Ce sont des faits du monde clos : à relire.
+
 ## Mode strict et couverture
 
 Une classe se passe en **mode strict** par `<typeStrict>` dans sa méthode `classTypes` (avec ses `<ivar:type:>`), un paquet entier par une déclaration (`env strictPackage: 'Noyau-Dates'` dans le `declareIn:` d'une sous-classe de `TypeDeclarations`, ou `env strict: 'Foo'`). Le code strict n'a pas de `any` implicite : chaque argument a un type déclaré, chaque variable d'instance lue ou écrite aussi, et le résultat est déclaré ou inféré autre que `any`. `any` écrit reste permis. Les manques sont des problèmes du genre `#strict` :
@@ -270,6 +272,8 @@ TypeContracts forClasses: {Account} during: [AccountTest suite run].
 TypeContracts enablePackage: 'Banque'.   TypeContracts mode: #log.   TypeContracts violations.
 TypeContracts disableAll.
 ```
+
+Au débogueur, « Vérifier les contrats et redémarrer » active les contrats de la classe de la méthode du cadre choisi et redémarre son appelant : l'appel refait passe par la méthode gardée, et une violation désigne le responsable. Dans Recette, « Couverture des types » (menu Affichage) montre la couverture des paquets des tests choisis (ou de tous) ; un paquet de tests « X-Tests » couvre aussi « X ».
 
 Au shell : `typecheck contracts: Account`, `typecheck contractsOff`. Les primitives ne sont pas gardées ; une méthode gardée garde sa source et ses lignes.
 
