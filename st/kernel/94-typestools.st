@@ -123,9 +123,13 @@ Command subclass: TypecheckCommand [
                                   sites, instance variables, results), used by the checker (slow)
   typecheck factsOf: ''Agenda''     the same for one package ; typecheck noFacts : back to without
   typecheck suggest: Foo          annotations proposed by the facts for a class
+  typecheck coverage              share of declared methods and instance variables, by package
+  typecheck coverageOf: ''Agenda''  the same for one package
+  typecheck declarationsOf: ''P''   declarations drawn from the facts for a package, to review
 types are written in pragmas: <args: #(''Integer'') returns: ''String | nil''>, <arg: #x type: ''T''>,
 <var: #t type: ''Array<T>''>, <typeParams: ''T''> ; instance variables in a class method
-classTypes [ <ivar: #a type: ''Integer''> ] ; untyped code is any (see docs/types.md)' ]
+classTypes [ <ivar: #a type: ''Integer''> ] ; <typeStrict> there : no implicit any in the class ;
+untyped code is any (see docs/types.md)' ]
   value [ ^self help ]
   classNamed: x [
     | c |

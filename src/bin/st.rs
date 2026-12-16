@@ -80,7 +80,8 @@ Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécu
   typecheck OPTIONS  après les FILE, vérification des types (en Smalltalk : TypecheckCommand) :
                  --all | --class C | --package P, --jobs N (VM enfants, 4 par défaut), --stats,
                  --baseline F (code 1 si des problèmes nouveaux), --update (réécrit F),
-                 --facts (base de faits entre les méthodes calculée d'abord) (docs/types.md)
+                 --facts (base de faits entre les méthodes calculée d'abord), --coverage (part
+                 des signatures déclarées par paquet, sans vérifier) (docs/types.md)
   --chat-server  après les FILE, serveur de discussion sans interface (ne rend pas la main) ;
                  réglages par les variables ST_CHAT_DIR, ST_CHAT_HOST, ST_CHAT_PORT, ST_CHAT_OPEN,
                  ST_CHAT_ACCOUNTS, ST_CHAT_PLAIN, ST_CHAT_DB, ST_CHAT_RATE, ST_CHAT_ITER,

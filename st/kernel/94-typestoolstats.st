@@ -15,7 +15,7 @@
 Object subclass: TypeStats [
   | env counts package problems times stack classTimes methodTimes classCount methodCount wall |
   TypeStats class >> kinds [ ^#(#receiver #send #argument #ivar #temp #result #element) ]
-  TypeStats class >> problemKinds [ ^#(#notUnderstood #maybeNil #argument #assignment #result #condition #annotation #syntax #other) ]
+  TypeStats class >> problemKinds [ ^#(#notUnderstood #maybeNil #argument #assignment #result #condition #annotation #strict #syntax #other) ]
   TypeStats class >> timeKinds [ ^#(#parse #check #inference #annotations #index) ]
   "les classes du système (côté instance), par nom"
   TypeStats class >> allClasses [ ^(Smalltalk allClasses reject: [:c | c isMeta]) asArray ]
@@ -307,6 +307,11 @@ TypecheckCommand extend [
     (TypeCheckRun lines: TypeStats allClasses jobs: TypeCheckRun defaultJobs) do: [:l | s nextPutAll: l; nl].
     ^s contents
   ]
+  "couverture des types par paquet (étape 3)"
+  coverage [ ^(TypeCoverage classes: TypeStats allClasses) report ]
+  coverageOf: aPackage [ ^(TypeCoverage classes: (TypecheckCommand classesOfPackage: aPackage)) report ]
+  "déclarations tirées des faits pour un paquet, à relire (texte d'une méthode declareIn:)"
+  declarationsOf: aPackage [ ^TypeCoverage sourceOf: (TypeFacts declarationsFor: (TypecheckCommand classesOfPackage: aPackage)) ]
 ]
 
 TypecheckCommand class extend [
@@ -325,8 +330,8 @@ TypecheckCommand class extend [
   ]
   "la commande, son texte écrit sur out ; rend le code de sortie"
   run: args on: out [
-    | classes jobs stats base update i a lines old added removed facts |
-    classes := OrderedCollection new. jobs := TypeCheckRun defaultJobs. stats := false. update := false. facts := false.
+    | classes jobs stats base update i a lines old added removed facts coverage |
+    classes := OrderedCollection new. jobs := TypeCheckRun defaultJobs. stats := false. update := false. facts := false. coverage := false.
     i := 1.
     [i <= args size] whileTrue: [
       a := args at: i.
@@ -338,11 +343,14 @@ TypecheckCommand class extend [
       a = '--baseline' ifTrue: [i := i + 1. base := args at: i].
       a = '--update' ifTrue: [update := true].
       a = '--facts' ifTrue: [facts := true].
-      (#('--all' '--class' '--package' '--jobs' '--stats' '--baseline' '--update' '--facts') includes: a)
+      a = '--coverage' ifTrue: [coverage := true].
+      (#('--all' '--class' '--package' '--jobs' '--stats' '--baseline' '--update' '--facts' '--coverage') includes: a)
         ifFalse: [^self error: 'option inconnue ' , a].
       i := i + 1].
     classes isEmpty ifTrue: [^self error: '--all, --class C ou --package P attendu'].
     (jobs isInteger and: [jobs >= 1]) ifFalse: [^self error: '--jobs : entier positif attendu'].
+    "couverture par les signatures seulement (sans vérifier)"
+    coverage ifTrue: [out nextPutAll: (TypeCoverage classes: classes asArray) report. ^0].
     facts ifTrue: [| f |
       f := TypeFacts on: classes asArray.
       f run.
@@ -387,6 +395,80 @@ TypecheckCommand class extend [
   ]
   "fichiers de la commande (la ligne de base)"
   fs [ ^Fs ]
+]
+
+"couverture des types (épique #214, étape 3), par paquet : méthodes dont la signature est déclarée
+ (pragmas, déclarations à part ; une signature héritée compte : c'est celle que voient les
+ appelants), variables d'instance déclarées (<ivar:type:>). Sans vérifier : rapide."
+Object subclass: TypeCoverage [
+  | env counts |
+  TypeCoverage class >> classes: aCollection [ ^self new run: aCollection ]
+  TypeCoverage class >> packages: names [ ^self classes: (TypeStats allClasses select: [:c | names includes: (c category ifNil: [''])]) ]
+  run: classes [
+    env := TypeEnvironment standard.
+    counts := Dictionary new.
+    classes do: [:c | self runClass: c instanceClass]
+  ]
+  runClass: c [
+    | cnt |
+    cnt := counts at: (c category ifNil: ['(sans catégorie)']) ifAbsentPut: [Array new: 4 withAll: 0].
+    {c. c class} do: [:side |
+      side selectors do: [:sel |
+        (side compositeProvenanceOf: sel) isNil ifTrue: [
+          cnt at: 1 put: (cnt at: 1) + 1.
+          (self isDeclared: sel in: side) ifTrue: [cnt at: 2 put: (cnt at: 2) + 1]]]].
+    c instVarNames do: [:n | | info |
+      cnt at: 3 put: (cnt at: 3) + 1.
+      env loadAnnotationsOf: c.
+      info := env classInfo: c name asString.
+      (info notNil and: [info ivars includesKey: n asString]) ifTrue: [cnt at: 4 put: (cnt at: 4) + 1]]
+  ]
+  "signature déclarée pour sel, dans side ou en remontant"
+  isDeclared: sel in: side [
+    | k |
+    k := side.
+    [k notNil] whileTrue: [| info |
+      env loadAnnotationsOf: k instanceClass.
+      info := env classInfo: k instanceClass name asString.
+      (info notNil and: [(info declaredSigFor: sel meta: k isMeta) notNil]) ifTrue: [^true].
+      k := k superclass].
+    ^false
+  ]
+  "texte des déclarations (TypeFacts class>>declarationsFor:) : env class: 'C' sigs: #(…)"
+  TypeCoverage class >> sourceOf: declarations [
+    | s |
+    s := WriteStream on: String new.
+    declarations do: [:d |
+      s nextPutAll: '    env '; nextPutAll: ((d at: 2) == #ivars ifTrue: ['class: '] ifFalse: [(d at: 2) ifTrue: ['classSide: '] ifFalse: ['class: ']]);
+        nextPutAll: (d at: 1) printString; nextPutAll: ((d at: 2) == #ivars ifTrue: [' ivars: #('] ifFalse: [' sigs: #(']).
+      (d at: 3) do: [:sig | s nl; nextPutAll: '      '; nextPutAll: sig printString].
+      s nextPutAll: ').'; nl].
+    ^s contents
+  ]
+  packages [ ^counts keys asArray sort; yourself ]
+  "{méthodes. déclarées. variables. déclarées}"
+  countsOf: aPackage [ ^counts at: aPackage ifAbsent: [#(0 0 0 0)] ]
+  "pourcentages entiers (arrondis) : méthodes, variables"
+  methodPercentOf: aPackage [ ^self percent: (self countsOf: aPackage) at: 1 ]
+  ivarPercentOf: aPackage [ ^self percent: (self countsOf: aPackage) at: 3 ]
+  percent: c at: i [ ^(c at: i) = 0 ifTrue: [100] ifFalse: [((c at: i + 1) * 100 + ((c at: i) // 2)) // (c at: i)] ]
+  total [
+    | t |
+    t := Array new: 4 withAll: 0.
+    counts do: [:c | 1 to: 4 do: [:i | t at: i put: (t at: i) + (c at: i)]].
+    ^t
+  ]
+  report [
+    | s line |
+    s := WriteStream on: String new.
+    line := [:name :c |
+      s nextPutAll: name; nextPutAll: ' : méthodes '; print: (self percent: c at: 1); nextPutAll: ' % ('; print: (c at: 2);
+        nextPut: $/; print: (c at: 1); nextPutAll: '), variables '; print: (self percent: c at: 3); nextPutAll: ' % (';
+        print: (c at: 4); nextPut: $/; print: (c at: 3); nextPut: $); nl].
+    self packages do: [:p | line value: p value: (counts at: p)].
+    line value: 'total' value: self total.
+    ^s contents
+  ]
 ]
 
 "requires: Array Character Delay Dictionary Error Exception Fs ImageCommand Object OrderedCollection RunError

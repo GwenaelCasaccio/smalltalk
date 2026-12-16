@@ -234,6 +234,12 @@ Avant d'ajouter de l'analyse, savoir où le typage est aveugle, ce qu'il coûte 
   s'en servent), mémos par passe (implémentations par classe et sélecteur, faits par sélecteur,
   signatures déclarées pour self, une classe, sa métaclasse, nil ; noms connus), `Set>>copy`
   remplacé (il partage son stockage, comme `Dictionary>>copy` : l'état des jonctions changeait).
+- **Mesures sur tout le système** (`TypeFacts system`, 1037 classes, 17 762 méthodes) : 41 725
+  analyses (2,3 par méthode), 19 min sur une machine chargée (≈ 27 ms par analyse, ouverture 6 s),
+  aucune méthode figée ; arguments any 89,5 % (12 933 / 14 447 ; 97 % à l'étape 0), variables
+  d'instance any 57 % (2 051 / 3 618 ; 100 %) ; 1 423 méthodes jamais appelées en monde clos (des
+  points d'entrée : actions, tests, commandes), 244 DNU possibles, 543 nil possibles (à trier :
+  étape 3). Trop long pour la CI ; par paquet, la base se calcule en secondes.
 - **Mesures** : paquet Agenda (16 classes, 320 méthodes) : 630 analyses, environ 10 s (de 20 s
   avant les mémos ; les passes ne se répètent plus que pour une temporaire lue avant d'être
   réécrite) ; `st typecheck --package Agenda --facts` : les mêmes 9 problèmes que sans la base (un
@@ -242,3 +248,45 @@ Avant d'ajouter de l'analyse, savoir où le typage est aveugle, ce qu'il coûte 
   spécialisation, ouverts, receveur inconnu, mortes, DNU, nil possibles, origines, suggestions,
   vérificateur avec la base, `verifyLive` avec un écart provoqué, `refresh`, budget de temps) ; aussi
   sous `ST_JIT_THRESHOLD=1`. Cliquet `#serviceMethods` 789 → 790 (`verifyLive` : `Smalltalk gc`).
+
+### Épique #214, étape 3 : couverture du noyau, mode strict (#218)
+- **Mode strict** : `<typeStrict>` dans `classTypes` (`TyClassInfo>>strict`), ou un paquet par une
+  déclaration (`env strictPackage: 'P'`, `env strict: 'Foo'`, copiés par `fork`). Le vérificateur y
+  signale tout `any` implicite : argument sans type, variable d'instance lue ou écrite sans type
+  (une fois par méthode), résultat ni déclaré ni inféré (autre que any). Genre de problème `#strict`
+  (`TypeProblem>>kind`, `TypeStats problemKinds`). Pas pendant l'inférence d'un résultat.
+- **Couverture** (`TypeCoverage`, `94-typestoolstats.st`) : par paquet, part des méthodes dont la
+  signature est déclarée (pragmas ou déclarations à part, en remontant : celle que voient les
+  appelants) et des variables d'instance déclarées ; sans vérifier (10 s pour tout le système).
+  `typecheck coverage`, `coverageOf:`, `st typecheck --all --coverage`. Suivie en CI par le cliquet
+  `tests/sunit/typecoverage.st` (planchers des paquets de base).
+- **Déclarations tirées des faits** (`TypeFacts class>>declarationsFor:`, `typecheck declarationsOf:`) :
+  deux bases sur le paquet, l'une en monde clos (arguments), l'autre aux arguments ouverts
+  (`argsOpen` : résultats valables pour tout appelant) ; méthodes sans signature (en remontant), sans
+  primitive ; une signature posée sur une classe vaut pour ses sous-classes (la recherche remonte) :
+  laissée si une redéfinition non déclarée a un résultat qui ne s'y range pas (`Collection>>sum`,
+  `Object>>size`, `Collection class>>with:` l'étaient) ; un argument qui peut être nil est déclaré
+  any (le nil vu est souvent le nil initial d'une variable lue puis passée) ; variables d'instance :
+  type des écritures, sans le nil initial (convention des déclarations écrites à la main), nil
+  seulement s'il est écrit tel quel, et seulement si toute la hiérarchie est dans le paquet.
+  Relues : 371 signatures et 19 variables d'instance (13 classes) pour les sept paquets de base
+  (`st/kernel/84-typeskernelfacts.st`, `KernelFactTypes`) ; retiré : `String>>copyReplacing:with:`.
+  Générer un paquet prend de 12 s (Nombres) à 68 s (Collections).
+- Corrections trouvées en chemin : `inject: 0 into: [...]` liait `A` à Integer par la valeur
+  initiale seule (le bloc passé n'a pas de type dans la base) : un paramètre qui est aussi le
+  résultat d'un bloc attendu vaut any quand l'argument n'est pas un bloc typé ; l'inférence par les
+  bytecodes (`TyBytecodeInferrer`) prend maintenant le type déclaré des variables d'instance
+  (`classTypes`) ; une sous-classe hors de l'ensemble peut écrire une variable héritée (base de
+  faits : hiérarchie fermée exigée) ; `self` rangé dans une temporaire fixe le type de la classe
+  (`l := self. … l := l rest` n'est plus signalé) ; `inferredSigFor:` en mode « déclaré seulement »
+  rend une `TySig` sentinelle au lieu d'un symbole (l'inférence voyait `Symbol` parmi les résultats).
+- **Mesures** : couverture des méthodes des paquets de base, avant → après : Collections 41 → 69 %,
+  Dates 43 → 75 %, Exceptions 36 → 53 %, Flux 47 → 82 %, Nombres 57 → 81 %, Objets 44 → 55 %,
+  Texte 66 → 88 % ; variables : Collections 0 → 52 %, Exceptions 0 → 13 %, Nombres 0 → 17 % ; tout le
+  système 8 → 10 %. Problèmes de tout le système : 238 → 216 (24 corrigés : les faux positifs de
+  `Number` abstrait et de `self` dans une temporaire ; 2 renommés : `self` → `Number` dans
+  `Number>>to:do:`), aucun nouveau ; ligne de base mise à jour.
+- Tests : `tests/stl/94-typesstrict.st` (strict par la classe et par le paquet dans une copie de
+  l'environnement, classe stricte entièrement typée sans problème, couverture, déclarations tirées
+  des faits) ; `tests/sunit/typecoverage.st` ; le survol du Browser (`tests/tui.rs`) montre
+  maintenant le type déclaré de `Set>>dict`.

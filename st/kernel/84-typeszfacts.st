@@ -149,7 +149,7 @@ TyBytecodeInferrer subclass: TyFlowInferrer [
     calls := parent calls. writes := parent writes. adds := parent adds. escapes := parent escapes.
     resultReads := parent resultReads. blockFacts := parent blockFacts. storedBlocks := parent storedBlocks.
     escapedBlocks := parent escapedBlocks. isChild := true. specializing := parent specializing.
-    env := parent env. ctx := parent ctx. selfType := parent selfTypeRef
+    env := parent env. ctx := parent ctx. selfType := parent selfTypeRef. ivarClass := parent ivarClass
   ]
   facts [ ^facts ]
   unit [ ^unit ]
@@ -209,6 +209,8 @@ TyBytecodeInferrer subclass: TyFlowInferrer [
     f := self ivarFact: x.
     f isNil ifTrue: [^self push: TyType any].
     f readers add: unit.
+    "type écrit (classTypes) : il vaut, quoi qu'on y écrive"
+    (self declaredIvar: x) ifNotNil: [:t | ^self push: t tag: {#ivar. f}].
     self push: (topMode ifTrue: [TyType any] ifFalse: [facts typeOfIvar: f]) tag: {#ivar. f}
   ]
   storeIvar: x [
@@ -306,7 +308,7 @@ TyBytecodeInferrer subclass: TyFlowInferrer [
     t := TyType never.
     r members do: [:m | | s rm |
       s := facts declaredSigFor: sel on: m in: ctx self: selfType.
-      rm := s == #undeclared
+      rm := s == env undeclaredSig
         ifTrue: [self subst: (self resultOf: sel args: args classes: (self targetClassesOf: sel receiver: m)) receiver: m]
         ifFalse: [s isNil ifTrue: [self notUnderstood: sel by: m] ifFalse: [self instantiate: s args: args]].
       rm isAny ifTrue: [^rm].
@@ -340,6 +342,13 @@ TyBytecodeInferrer subclass: TyFlowInferrer [
     sig isGeneric ifTrue: [
       b := Dictionary new.
       1 to: (args size min: sig args size) do: [:i | env infer: (args at: i) against: (sig args at: i) params: sig paramNames into: b].
+      "paramètre qui est aussi le résultat d'un bloc attendu : le bloc passé n'a pas de type ici
+       (BlockClosure), son résultat n'est pas vu (inject: 0 into: [:a :b | a + b] avec des Float) :
+       any"
+      1 to: (args size min: sig args size) do: [:i | | e |
+        e := sig args at: i.
+        (e isBlockType and: [(args at: i) isBlockType not]) ifTrue: [
+          e result members do: [:m | (m isRef and: [sig paramNames includes: m name]) ifTrue: [b at: m name put: TyType any]]]].
       sig := env instantiate: sig with: b].
     ^sig result
   ]
@@ -559,7 +568,8 @@ TyBytecodeInferrer subclass: TyFlowInferrer [
 
 TypeEnvironment extend [
   "signature déclarée de sel pour une valeur de type t : la signature, nil (pas compris, ou pas de
-   classe connue), ou #undeclared (compris mais sans déclaration : à chercher dans le code)"
+   classe connue), ou undeclaredSig (compris mais sans déclaration : à chercher dans le code)"
+  undeclaredSig [ ^undeclaredSig ifNil: [undeclaredSig := TySig selector: #undeclared args: #() result: TyType any] ]
   declaredSigFor: sel on: t in: ctx [
     | s |
     declaredOnly := true.
@@ -571,7 +581,7 @@ TypeEnvironment extend [
 "La base de faits"
 Object subclass: TypeFacts [
   | env classes methods ivars openSels work queued maxVisits maxMembers maxDepth maxTargets timeLimitMs
-    complete analyses elapsed openMs fields implMemo defMemo factMemo selfSigMemo sigMemo classMemo anySent progress knownMemo valueSels readSels aliasSels runtimeNames |
+    complete analyses elapsed openMs fields implMemo defMemo factMemo selfSigMemo sigMemo classMemo anySent progress knownMemo valueSels readSels aliasSels runtimeNames closedMemo argsOpen |
   TypeFacts class >> on: aCollection [ ^self on: aCollection env: TypeEnvironment standard ]
   TypeFacts class >> on: aCollection env: anEnv [ ^self new setEnv: anEnv classes: aCollection ]
   "tout le système"
@@ -813,8 +823,16 @@ Object subclass: TypeFacts [
   "type lu : union des écritures et nil ; collection neuve suivie : avec son contenu ; any si
    personne ne l'écrit dans l'ensemble (runtime, réflexion, autre code)"
   typeOfIvar: f [
+    | t |
+    t := self writtenTypeOfIvar: f.
+    t isAny ifTrue: [^t].
+    ^self join: t with: TyType nilType
+  ]
+  "type des écritures (et du contenu), sans le nil initial"
+  writtenTypeOfIvar: f [
     | t c contents |
-    (f stored and: [classes includes: f definer]) ifFalse: [^TyType any].
+    "une sous-classe hors de l'ensemble peut écrire la variable : toute la hiérarchie doit y être"
+    (f stored and: [(classes includes: f definer) and: [self isClosedHierarchy: f definer]]) ifFalse: [^TyType any].
     t := f written.
     c := f freshClass.
     (c notNil and: [c ~= #nil]) ifTrue: [
@@ -824,9 +842,12 @@ Object subclass: TypeFacts [
         t := info params size = 2
           ifTrue: [TyType named: c args: {self orAny: (contents at: 1). self orAny: (contents at: 2)}]
           ifFalse: [TyType named: c args: {self orAny: (contents at: 2)}]]].
-    ^self join: t with: TyType nilType
+    ^t
   ]
   orAny: t [ ^t isNever ifTrue: [TyType any] ifFalse: [t] ]
+  isClosedHierarchy: d [
+    ^(closedMemo ifNil: [closedMemo := IdentityDictionary new]) at: d ifAbsentPut: [d allSubclasses allSatisfy: [:k | classes includes: k]]
+  ]
   ivarFacts [
     | r |
     r := OrderedCollection new.
@@ -846,6 +867,7 @@ Object subclass: TypeFacts [
   argType: i of: f [
     | t |
     (f open or: [f frozen]) ifTrue: [^TyType any].
+    (argsOpen == true and: [f isBlock not]) ifTrue: [^TyType any].
     (f isBlock not and: [anySent includes: f selector]) ifTrue: [^TyType any].
     (f isBlock and: [(self isTrackedBlock: f) not]) ifTrue: [^TyType any].
     t := TyType never.
@@ -1102,6 +1124,102 @@ Object subclass: TypeFacts [
           ' returns: ''' , (res isSelfType ifTrue: ['self'] ifFalse: [res printString]) , '''>']].
     ^r asArray
   ]
+  "arguments de toutes les méthodes any (pas ceux des blocs suivis) : les résultats valent pour
+   tout appelant, même hors du monde clos (déclarations tirées de la base)"
+  argsOpen [ argsOpen := true ]
+  "--- déclarations tirées des faits (épique #214, étape 3) : pour chaque méthode de l'ensemble
+   sans signature déclarée (en remontant), sans primitive, dont le résultat est connu : arguments
+   de la base (monde clos : à relire), résultat d'une base aux arguments ouverts (vaut pour tout
+   appelant). Rend {classe. côté (true : classe). signatures} ; chaque signature est relue."
+  TypeFacts class >> declarationsFor: aCollection [
+    | closed open r |
+    closed := self on: aCollection. closed run.
+    open := self on: aCollection. open argsOpen. open run.
+    (closed isComplete and: [open isComplete]) ifFalse: [^self error: 'base de faits incomplète'].
+    r := OrderedCollection new.
+    (aCollection asArray collect: [:c | c instanceClass]) asSet asArray
+      sort: [:a :b | a name <= b name];
+      do: [:c | | iv |
+        iv := closed ivarDeclarationsOf: c.
+        iv isEmpty ifFalse: [r add: {c name asString. #ivars. iv}].
+        {c. c class} do: [:side | | sigs |
+          sigs := closed declarationsOf: side results: open.
+          sigs isEmpty ifFalse: [r add: {c name asString. side isMeta. sigs}]]].
+    ^r asArray
+  ]
+  "variables d'instance définies par c, sans type écrit, dont la base connaît le type : nom, type des
+   écritures (sans le nil initial, comme les déclarations écrites à la main : le vérificateur ne le
+   compte pas ; nil y est s'il est écrit tel quel)"
+  ivarDeclarationsOf: c [
+    | out |
+    out := OrderedCollection new.
+    c instVarNames doWithIndex: [:n :i | | f t |
+      f := self ivarFactOf: c index: (self fieldsOf: c) - c instVarNames size + i - 1.
+      (f notNil and: [(env declaredIvarType: n asString in: c) isNil]) ifTrue: [
+        t := self writtenTypeOfIvar: f.
+        "nil seulement s'il est écrit tel quel : celui qui revient d'une lecture est le nil initial"
+        (f writesBy anySatisfy: [:w | (w at: 2) = #nil]) ifFalse: [t := t withoutNil].
+        (t isAny not and: [t withoutNil isNever not and: [self isValidSig: 'x -> ' , t printString]]) ifTrue: [
+          out add: n asString; add: t printString]]].
+    ^out asArray
+  ]
+  declarationsOf: side results: open [
+    | out |
+    out := OrderedCollection new.
+    (side selectors asArray sort; yourself) do: [:sel | | m res args sig |
+      m := side compiledMethodAt: sel.
+      ((side compositeProvenanceOf: sel) isNil and: [m primitive = 0 and: [(self isDeclared: sel in: side) not]]) ifTrue: [
+        res := open resultOf: m.
+        args := self argTypesOf: m.
+        (res notNil and: [args notNil and: [res isAny not and: [res isNever not and: [self overridesOf: sel in: side fit: res open: open]]]]) ifTrue: [
+          "argument qui peut être nil : any (le nil vu peut être le nil initial d'une variable lue)"
+          sig := self sigString: sel args: (args collect: [:a | (a isNever or: [a includesNil]) ifTrue: [TyType any] ifFalse: [a]]) result: res.
+          (self isValidSig: sig) ifTrue: [out add: sig]]]].
+    ^out asArray
+  ]
+  "une signature déclarée sur side vaut aussi pour ses sous-classes (la recherche remonte) : chaque
+   redéfinition non déclarée doit avoir un résultat qui s'y range"
+  overridesOf: sel in: side fit: res open: open [
+    side allSubclasses do: [:k | (k includesSelector: sel) ifTrue: [| m r |
+      m := k compiledMethodAt: sel.
+      r := (open factOf: sel in: k) isNil ifTrue: [env inferredResultOf: sel in: k] ifFalse: [open resultOf: m].
+      r isNil ifTrue: [^false].
+      res isSelfType
+        ifTrue: [r isSelfType ifFalse: [^false]]
+        ifFalse: [
+          r isSelfType ifTrue: [r := TyRef name: k instanceClass name asString args: #()].
+          (r isAny or: [(env isAssignable: r to: res) not]) ifTrue: [^false]]]].
+    ^true
+  ]
+  isDeclared: sel in: side [
+    | k |
+    k := side.
+    [k notNil] whileTrue: [| info |
+      env loadAnnotationsOf: k instanceClass.
+      info := env classInfo: k instanceClass name asString.
+      (info notNil and: [(info declaredSigFor: sel meta: k isMeta) notNil]) ifTrue: [^true].
+      k := k superclass].
+    ^false
+  ]
+  sigString: sel args: args result: res [
+    | s kws |
+    s := WriteStream on: String new.
+    args isEmpty
+      ifTrue: [s nextPutAll: sel]
+      ifFalse: [
+        kws := (sel numArgs = 1 and: [sel first isLetter not])
+          ifTrue: [{sel asString}]
+          ifFalse: [((sel asString splitOn: $:) reject: [:k | k isEmpty]) collect: [:k | k , ':']].
+        kws doWithIndex: [:k :i | i > 1 ifTrue: [s space]. s nextPutAll: k; space; nextPutAll: (args at: i) printString]].
+    s nextPutAll: ' -> '; nextPutAll: (res isSelfType ifTrue: ['self'] ifFalse: [res printString]).
+    ^s contents
+  ]
+  "la signature se relit (types écrits valides et connus)"
+  isValidSig: aString [
+    ^[| s |
+      s := TypeParser parseSignature: aString.
+      (s args , {s result}) allSatisfy: [:t | (env unknownNamesIn: t in: TyContext new) isEmpty]] on: Error do: [:e | false]
+  ]
   "parts de any dans la base : {arguments any. arguments. variables any. variables}"
   anyShares [
     | aa an ia in |
@@ -1202,6 +1320,7 @@ Object subclass: TypeFacts [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array BlockClosure Collection CompiledMethod Delay Dictionary False HeapWalkError HeapWalker
-  IdentityDictionary IdentitySet Object OrderedCollection Set Smalltalk True TyBytecodeInferrer TyRef TyType
-  TypeEnvironment TypeStats TypecheckCommand UndefinedObject"
+"requires: Array BlockClosure Collection CompiledMethod Delay Dictionary Error False HeapWalkError HeapWalker
+  IdentityDictionary IdentitySet Object OrderedCollection Set Smalltalk String True TyBytecodeInferrer
+  TyContext TyRef TySig TyType TypeEnvironment TypeParser TypeStats TypecheckCommand UndefinedObject
+  WriteStream"

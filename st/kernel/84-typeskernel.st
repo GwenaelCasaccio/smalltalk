@@ -51,6 +51,8 @@ TypeEnvironment extend [
     (p at: 2) isEmpty ifFalse: [info params: (p at: 2)].
     sigStrings do: [:s | self declare: s in: (p at: 1)]
   ]
+  "types des variables d'instance : #('nom' 'type' …)"
+  class: aName ivars: pairs [ 1 to: pairs size by: 2 do: [:i | self declareIvar: (pairs at: i) type: (pairs at: i + 1) in: aName] ]
   classSide: aName sigs: sigStrings [ sigStrings do: [:s | self declare: s in: aName meta: true] ]
   protocol: aName sigs: sigStrings [
     | p |

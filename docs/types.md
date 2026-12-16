@@ -219,6 +219,19 @@ f refresh.                                   "après des changements : seulement
 
 Au shell : `typecheck facts` (tout le système), `typecheck factsOf: 'Agenda'`, `typecheck suggest: Account`, `typecheck noFacts` ; à la ligne de commande : `st typecheck --all --facts`. Avec la base, le vérificateur ne prend pas le nil initial des variables d'instance ni celui des arguments (`possibleNils` les donne à part). Une classe abstraite (une de ses méthodes envoie `subclassResponsibility`) comprend un message que toutes ses sous-classes comprennent.
 
+## Mode strict et couverture
+
+Une classe se passe en **mode strict** par `<typeStrict>` dans sa méthode `classTypes` (avec ses `<ivar:type:>`), un paquet entier par une déclaration (`env strictPackage: 'Noyau-Dates'` dans le `declareIn:` d'une sous-classe de `TypeDeclarations`, ou `env strict: 'Foo'`). Le code strict n'a pas de `any` implicite : chaque argument a un type déclaré, chaque variable d'instance lue ou écrite aussi, et le résultat est déclaré ou inféré autre que `any`. `any` écrit reste permis. Les manques sont des problèmes du genre `#strict` :
+
+```
+Foo>>bump: : strict : argument n sans type (any implicite)
+Foo>>label : strict : variable d'instance name sans type (any implicite)
+```
+
+La **couverture** est la part des méthodes dont la signature est déclarée (pragmas ou déclarations à part ; une signature héritée compte, c'est celle que voient les appelants) et des variables d'instance déclarées, par paquet : `typecheck coverage`, `typecheck coverageOf: 'Agenda'`, `st typecheck --all --coverage`, `TypeCoverage classes: …`. Elle se calcule sans vérifier (quelques secondes). Les paquets de base ont un plancher (`tests/sunit/typecoverage.st`) : une couverture ne fait que monter.
+
+Pour annoter un paquet à partir de la base de faits : `typecheck declarationsOf: 'Noyau-Nombres'` écrit des déclarations à relire (`env class: 'Float' sigs: #('cos -> Float' …)`, `env class: 'Dictionary' ivars: #('keys' 'Array | nil' …)`). Seules les méthodes sans signature (en remontant) et sans primitive y sont ; le résultat vient d'une base où tous les arguments sont `any` (il vaut pour tout appelant), les arguments du monde clos (à relire) ; une méthode dont une redéfinition a un résultat qui ne s'y range pas est laissée (la signature cacherait la redéfinition) ; une variable d'instance n'a un type que si toute sa hiérarchie est dans le paquet. Les déclarations des paquets de base ainsi obtenues sont dans `st/kernel/84-typeskernelfacts.st`.
+
 ## Limites
 
 - Le typage n'est **pas sûr**, comme celui de TypeScript : `any`, la covariance des génériques, la bivariance des arguments de messages, le rétrécissement des variables d'instance et l'absence de contrôle d'« utilisation avant affectation » laissent passer des erreurs. Le but est d'attraper les erreurs courantes, pas de prouver un programme.

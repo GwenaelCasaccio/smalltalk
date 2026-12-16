@@ -17,7 +17,7 @@
 
 "une classe connue de l'environnement"
 Object subclass: TyClassInfo [
-  | name superRef params ivars instSigs classSigs liveClass bounds |
+  | name superRef params ivars instSigs classSigs liveClass bounds strict |
   TyClassInfo class >> named: aString [ ^self new setName: aString ]
   setName: aString [
     name := aString asString. params := #(). ivars := Dictionary new.
@@ -40,6 +40,9 @@ Object subclass: TyClassInfo [
   sigs: meta [ ^meta ifTrue: [classSigs] ifFalse: [instSigs] ]
   liveClass [ ^liveClass ]
   liveClass: aClass [ liveClass := aClass ]
+  "mode strict (<typeStrict> dans classTypes, ou env strict:) : pas de any implicite"
+  strict [ ^strict == true ]
+  strict: aBoolean [ strict := aBoolean ]
   declaredSigFor: aSymbol meta: meta [ ^(self sigs: meta) at: aSymbol asSymbol ifAbsent: [nil] ]
   printOn: aStream [ aStream nextPutAll: 'TyClassInfo('; nextPutAll: name; nextPutAll: ')' ]
 ]
@@ -81,7 +84,7 @@ Object subclass: TyContext [
 ]
 
 Object subclass: TypeEnvironment [
-  | classes protocols live assuming annotated annotationSigs inferred inferring inferOff implementors selectorIndex subclassIndex indexStamps indexGeneration subtreeSizes stats checks depFrames changeLog changeSerial loadingAnnotations cacheOff keyMemo declaredOnly typeFacts |
+  | classes protocols live assuming annotated annotationSigs inferred inferring inferOff implementors selectorIndex subclassIndex indexStamps indexGeneration subtreeSizes stats checks depFrames changeLog changeSerial loadingAnnotations cacheOff keyMemo declaredOnly typeFacts strictPackages undeclaredSig |
   Standard := nil.
   TypeEnvironment class >> new [ ^super new init ]
   "environnement sur le système qui tourne (hiérarchie, messages compris) ; sans déclarations"
@@ -117,6 +120,18 @@ Object subclass: TypeEnvironment [
   isAnnotated: aSymbol in: aName meta: meta [
     annotationSigs isNil ifTrue: [^false].
     ^(annotationSigs at: aName asString ifAbsent: [#()]) anySatisfy: [:p | (p at: 1) = meta and: [(p at: 2) == aSymbol]]
+  ]
+  "mode strict (épique #214, étape 3) : une classe, ou toutes celles d'un paquet (catégorie)"
+  strict: aName [ (self ensureClass: aName asString) strict: true. self declarationsChanged ]
+  strictPackage: aString [ self strictPackages add: aString asString. self declarationsChanged ]
+  strictPackages [ ^strictPackages ifNil: [strictPackages := Set new] ]
+  isStrict: aName [
+    | info c |
+    info := self classInfo: aName asString.
+    (info notNil and: [info strict]) ifTrue: [^true].
+    (strictPackages isNil or: [strictPackages isEmpty]) ifTrue: [^false].
+    c := self liveClassNamed: aName asString.
+    ^c notNil and: [strictPackages includes: (c category ifNil: [''])]
   ]
   declareSig: aSig in: aName meta: meta [ ((self ensureClass: aName) sigs: meta) at: aSig selector put: aSig. self declarationsChanged. ^aSig ]
   declareIvar: ivarName type: typeString in: aName [
@@ -300,7 +315,7 @@ Object subclass: TypeEnvironment [
   inferredSigFor: aSymbol onClass: ref subclasses: allowSubclasses selfAs: selfRef [
     | info c r |
     "base de faits (84-typeszfacts.st) : seulement les déclarations"
-    declaredOnly == true ifTrue: [^#undeclared].
+    declaredOnly == true ifTrue: [^self undeclaredSig].
     (live and: [self inferEnabled]) ifFalse: [^self anySigFor: aSymbol].
     info := self classInfo: (ref isMeta ifTrue: [ref instanceType name] ifFalse: [ref name]).
     (info isNil or: [info liveClass isNil]) ifTrue: [^self anySigFor: aSymbol].

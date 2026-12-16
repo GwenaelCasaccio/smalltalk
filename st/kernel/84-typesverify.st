@@ -53,6 +53,7 @@ Object subclass: TypeProblem [
     ((m startsWith: 'argument ') or: [(m startsWith: 'bloc à ') or: [(m includesSubstring: ' appelé avec ')]]) ifTrue: [^#argument].
     ((m startsWith: 'résultat ') or: [(m startsWith: 'bloc : résultat') or: [m startsWith: 'la méthode rend self']]) ifTrue: [^#result].
     ((m startsWith: 'condition ') or: [m startsWith: 'to:do:']) ifTrue: [^#condition].
+    (m startsWith: 'strict : ') ifTrue: [^#strict].
     ((m startsWith: 'type ') or: [(m startsWith: 'pas de temporaire') or: [m startsWith: 'pas d''argument']]) ifTrue: [^#annotation].
     (m includesSubstring: ' := ') ifTrue: [^#assignment].
     ^#other
@@ -81,7 +82,7 @@ Object subclass: TyBinding [
  piles réunies aux sauts, types des retours relevés ; any dès qu'on ne sait pas. Opcodes de
  st/20-bytecode.lisp (StBytecodes)."
 Object subclass: TyBytecodeInferrer [
-  | env ctx selfType code lits stack temps states returns ivarWrites homeReturns |
+  | env ctx selfType code lits stack temps states returns ivarWrites homeReturns ivarClass ivarDecls |
   TyBytecodeInferrer class >> resultOf: aMethod in: aClass env: anEnv [ ^self new setEnv: anEnv class: aClass; infer: aMethod ]
   "écritures des variables d'instance par la méthode et ses blocs : rang (à partir de 0) → union des
    types écrits, ajoutés à aDictionary"
@@ -102,7 +103,21 @@ Object subclass: TyBytecodeInferrer [
     env := anEnv.
     selfType := TyRef name: aClass instanceClass name asString args: #().
     aClass isMeta ifTrue: [selfType := TyMeta of: selfType].
-    ctx := TyContext selfType: selfType params: #()
+    ctx := TyContext selfType: selfType params: #().
+    ivarClass := aClass isMeta ifTrue: [nil] ifFalse: [aClass]
+  ]
+  ivarClass [ ^ivarClass ]
+  "type écrit (classTypes) de la variable d'instance de rang x (à partir de 0), nil sinon ; un type
+   qui nomme un paramètre de la classe vaut any ici (non lié)"
+  declaredIvar: x [
+    | names t |
+    ivarClass isNil ifTrue: [^nil].
+    ivarDecls isNil ifTrue: [ivarDecls := Dictionary new].
+    ^ivarDecls at: x ifAbsentPut: [
+      names := ivarClass allInstVarNames.
+      t := x < names size ifTrue: [env declaredIvarType: (names at: x + 1) asString in: ivarClass] ifFalse: [nil].
+      (t notNil and: [(env unknownNamesIn: t in: ctx) notEmpty]) ifTrue: [t := nil].
+      t]
   ]
   push: t [ stack addLast: t ]
   pop [ ^stack isEmpty ifTrue: [TyType any] ifFalse: [stack removeLast] ]
@@ -176,7 +191,7 @@ Object subclass: TyBytecodeInferrer [
         (op = 2 or: [op = 3]) ifTrue: [self push: (TyType named: 'Boolean')].
         op = 4 ifTrue: [self push: (self litType: (lits at: x + 1))].
         op = 5 ifTrue: [self push: (temps at: x ifAbsent: [TyType any])].
-        op = 6 ifTrue: [self push: TyType any].
+        op = 6 ifTrue: [self push: ((self declaredIvar: x) ifNil: [TyType any])].
         op = 7 ifTrue: [self push: (self globalType: (lits at: x + 1))].
         op = 8 ifTrue: [self push: TyType any].
         op = 9 ifTrue: [| old |
@@ -217,6 +232,7 @@ TypeEnvironment extend [
     | e |
     e := TypeEnvironment new useLiveClasses: live; yourself.
     classes keysAndValuesDo: [:k :info | e installInfo: info copyInfo].
+    self strictPackages do: [:p | e strictPackages add: p].
     protocols keysAndValuesDo: [:k :p | e installProtocol: p].
     ^e
   ]
@@ -763,7 +779,7 @@ TyClassInfo extend [
   copyInfo [
     | c |
     c := TyClassInfo named: name.
-    c superRef: superRef; params: self paramParams; liveClass: liveClass.
+    c superRef: superRef; params: self paramParams; liveClass: liveClass; strict: strict.
     ivars keysAndValuesDo: [:k :v | c ivars at: k put: v].
     #(false true) do: [:m | (self sigs: m) keysAndValuesDo: [:k :v | (c sigs: m) at: k put: v]].
     ^c
@@ -771,7 +787,7 @@ TyClassInfo extend [
 ]
 
 Object subclass: TypeChecker [
-  | env ctx selfType className meta returnType problems bindings facts assigned methodName returns received receivedMemo spans decls liveValues liveGlobals |
+  | env ctx selfType className meta returnType problems bindings facts assigned methodName returns received receivedMemo spans decls liveValues liveGlobals strict strictIvars |
   "vérification au Ctrl-S du Browser (TypeChecker enabled:, 94-typestools.st)"
   Enabled := true.
   "--- entrées"
@@ -888,6 +904,7 @@ Object subclass: TypeChecker [
     pragmas do: [:p | | d |
       d := self partsOf: p.
       ((d includesKey: 'ivar:') and: [d includesKey: 'type:']) ifTrue: [anEnv declareIvar: (d at: 'ivar:') asString type: (d at: 'type:') in: aName].
+      p selector == #typeStrict ifTrue: [(anEnv ensureClass: aName) strict: true. anEnv declarationsChanged].
       (d includesKey: 'typeParams:') ifTrue: [(anEnv ensureClass: aName) params: (TypeParser parseParams: (d at: 'typeParams:'))].
       (d includesKey: 'superclass:') ifTrue: [(anEnv ensureClass: aName) superRef: (TypeParser parse: (d at: 'superclass:'))]]
   ]
@@ -970,6 +987,10 @@ Object subclass: TypeChecker [
       bindings at: a asString put: (TyBinding name: a asString type: (sig isNil ifTrue: [(self factArgType: i of: m) ifNil: [TyType any]] ifFalse: [sig args at: i]) kind: #arg).
       env stats isNil ifFalse: [env stats note: #argument type: (bindings at: a asString) type]].
     self noteDeclarations: m arguments kind: #arg.
+    "mode strict : arguments déclarés, résultat déclaré ou inféré autre que any (pas pendant
+     l'inférence d'un résultat)"
+    strict := returns isNil and: [env isStrict: aName].
+    strict ifTrue: [self checkStrict: m sig: sig meta: aBoolean].
     returnType := (sig isNil or: [sig result isAny]) ifTrue: [nil] ifFalse: [sig result].
     "méthode à primitive : le type déclaré est celui de la primitive ; son code de repli (primitive
      refusée : mauvais receveur ou arguments) n'est pas vérifié contre lui"
@@ -1104,6 +1125,7 @@ Object subclass: TypeChecker [
     n == #thisContext ifTrue: [^TyType any].
     (facts includesKey: n asString) ifTrue: [^facts at: n asString].
     b := bindings at: n asString ifAbsent: [nil].
+    (b isNil and: [strict == true and: [self isUntypedIvar: n]]) ifTrue: [self strictIvar: n at: node].
     (b isNil and: [env typeFacts notNil and: [self isUntypedIvar: n]]) ifTrue: [
       (self factIvarType: n) ifNotNil: [:t | env stats isNil ifFalse: [env stats note: #ivar type: t]. ^t]].
     env stats isNil ifFalse: [
@@ -1118,6 +1140,23 @@ Object subclass: TypeChecker [
     (n first isUppercase and: [(env classInfo: n asString) notNil]) ifTrue: [^TyMeta of: (TyRef name: n asString args: #())].
     (self componentRefType: n) ifNotNil: [:t | ^t].
     ^TyType any
+  ]
+  "mode strict (<typeStrict>, env strict: / strictPackage:) : pas de any implicite dans les
+   arguments, le résultat et les variables d'instance ; any écrit reste permis"
+  checkStrict: m sig: sig meta: aBoolean [
+    | c r |
+    sig isNil ifTrue: [
+      m argumentNames do: [:a | self problem: 'strict : argument ' , a asString , ' sans type (any implicite)' at: m].
+      c := self liveClass.
+      r := c isNil ifTrue: [nil] ifFalse: [env inferredResultOf: m selector in: c].
+      (r isNil or: [r isAny]) ifTrue: [self problem: 'strict : résultat sans type (any implicite)' at: m]]
+  ]
+  strictIvar: n at: node [
+    strict == true ifFalse: [^self].
+    strictIvars isNil ifTrue: [strictIvars := Set new].
+    (strictIvars includes: n asString) ifTrue: [^self].
+    strictIvars add: n asString.
+    self problem: 'strict : variable d''instance ' , n asString , ' sans type (any implicite)' at: node
   ]
   "variable d'instance (côté instance) de la classe vérifiée, vivante, sans type déclaré (mesures
    seulement)"
@@ -1175,7 +1214,9 @@ Object subclass: TypeChecker [
     assigned add: name.
     spans isNil ifFalse: [self note: node variable type: t].
     "variable sans type connu (variable d'instance non annotée) : l'affectation efface son rétrécissement"
-    b isNil ifTrue: [facts removeKey: name ifAbsent: [nil]. ^t].
+    b isNil ifTrue: [
+      (strict == true and: [self isUntypedIvar: name]) ifTrue: [self strictIvar: name at: node].
+      facts removeKey: name ifAbsent: [nil]. ^t].
     b kind == #inferred
       ifTrue: [
         "temporaire sans type écrit : la première affectation non nil fixe son type (élargi) ; une
@@ -1183,6 +1224,9 @@ Object subclass: TypeChecker [
          dernière affectation vaut jusqu'à la suivante"
         env stats isNil ifFalse: [env stats note: #temp type: t].
         t isNever ifFalse: [
+          "self rangé dans une variable : la classe (la variable peut ensuite recevoir une autre
+           instance de la classe)"
+          t isSelfType ifTrue: [t := selfType].
           self checkFixed: b with: t at: node.
           b declared: (b declared isNil ifTrue: [self widen: t] ifFalse: [TyType union: {b declared. self widen: t}]).
           facts at: name put: (self widen: t)]]
