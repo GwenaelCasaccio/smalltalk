@@ -316,3 +316,26 @@ Avant d'ajouter de l'analyse, savoir où le typage est aveugle, ce qu'il coûte 
   sélecteur à un et à deux mots-clés, cascade, commentaire, homonyme et receveurs incertains
   laissés, erreurs ; menu du Browser par un bureau sans écran) ; `94-typescache.st` (comparaison
   d'une classe à la ligne de base d'un paquet).
+
+### Épique #214, étape 6 : types aux frontières (#221)
+- `st/kernel/84-typesboundary.st` : `TypeConformance` (une valeur vivante comparée à un type sans
+  lui envoyer de message, contenu des collections suivies jusqu'à 200 éléments, mandataires
+  acceptés ; tirée de `TypeFacts`, qui s'en sert), `TypedBoundary` (frontière nommée : arguments et
+  résultats comparés aux **signatures déclarées** de la classe du receveur, jamais aux inférées ;
+  variables d'instance déclarées ; appels par nom à des signatures données ; types C de GObject
+  Introspection en types Smalltalk, `typeForC:`), `BoundaryTypeError` (frontière, sélecteur, quoi,
+  type attendu, valeur, **responsable** : `#sender` pour un argument, `#receiver` pour un résultat).
+- Frontières, coupées par défaut (aucun coût mesurable : `edge`, `dbtree`, `dbcodec` inchangés) :
+  vat (`aVat checkTypes` : message du vat local et d'un lien CapTP vérifié dans le tour qui le
+  traite, promesse cassée ; vat léger : vérifié à l'entrée **du côté de l'envoyeur**, parce que les
+  noms de classes ne se résolvent pas dans un vat qui a sa table de symboles, résultat vérifié à son
+  retour dans le vat appelant), bord (`anEdge checkTypes` : le mandataire compilé passe alors par le
+  chemin générique, `isPlain`), RPC (`aChannel signature:args:result:` : avant l'envoi, à
+  l'arrivée — l'erreur revient en `RpcError` à l'appelant — et au retour), FFI
+  (`aSession signature: 'Gtk.Window.set_title' args: #('utf8') result: 'none'`), base objet
+  (`aDb checkTypes: true` : un objet mal typé fait échouer le commit, rien n'est écrit).
+- Pas fait : vérification statique des envois lointains (`x eventual sel: …` : le receveur est une
+  promesse pour le vérificateur), schémas et migrations tirés des types des variables d'instance,
+  paquets et recettes (#205, #208) et code proposé (#99), qui n'existent pas encore : ils se
+  brancheront sur `TypedBoundary`.
+- Test : `tests/stl/94-typesboundary.st` (chaque frontière, coupée puis active ; responsables).

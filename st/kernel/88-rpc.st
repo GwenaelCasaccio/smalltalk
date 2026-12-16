@@ -48,7 +48,7 @@ Object subclass: RpcPending [
 ]
 
 Object subclass: RpcChannel [
-  | transport handler pending nextId lock reader closed notes |
+  | transport handler pending nextId lock reader closed notes signatures typed |
   RpcChannel class >> on: aTransport handler: anObject [ ^self basicNew setTransport: aTransport handler: anObject ]
   setTransport: aTransport handler: anObject [
     transport := aTransport.
@@ -66,7 +66,9 @@ Object subclass: RpcChannel [
   "--- appels"
   call: aMethod arguments: anArray [ ^self call: aMethod arguments: anArray timeoutMs: nil ]
   call: aMethod arguments: anArray timeoutMs: ms [
-    | id p |
+    | id p sig |
+    sig := self signatureOf: aMethod.
+    sig isNil ifFalse: [typed checkCall: aMethod asString arguments: anArray signature: sig].
     p := RpcPending new.
     lock critical: [
       closed ifTrue: [^RpcDied new signal: 'rpc: channel closed'].
@@ -80,8 +82,18 @@ Object subclass: RpcChannel [
       ^RpcTimeout new signal: 'rpc: no answer to ' , aMethod asString , ' after ' , ms printString , ' ms'].
     p isDied ifTrue: [^RpcDied new signal: 'rpc: the other end is gone (' , aMethod asString , ')'].
     p error isNil ifFalse: [^RpcError new signal: p error].
+    sig isNil ifFalse: [^typed checkCall: aMethod asString result: p value signature: sig].
     ^p value
   ]
+  "types aux frontières (épique #214, étape 6) : une méthode typée a ses arguments vérifiés avant
+   l'envoi et à l'arrivée (requête servie : l'erreur revient à l'appelant), son résultat au retour ;
+   types en texte ('Integer', 'Array<String>')"
+  signature: aMethod args: types result: aType [
+    signatures isNil ifTrue: [signatures := Dictionary new. typed := TypedBoundary named: 'rpc'].
+    signatures at: aMethod asString put: {(types collect: [:t | TypedBoundary typeOf: t]) asArray. TypedBoundary typeOf: aType}
+  ]
+  signatureOf: aMethod [ ^signatures isNil ifTrue: [nil] ifFalse: [signatures at: aMethod asString ifAbsent: [nil]] ]
+  typedBoundary [ ^typed ]
   notify: aMethod arguments: anArray [
     closed ifTrue: [^RpcDied new signal: 'rpc: channel closed'].
     self send: {2. aMethod asString. anArray asArray}
@@ -156,7 +168,13 @@ Object subclass: RpcChannel [
   serve: msg [
     | result err reply |
     err := nil.
-    result := [handler rpcRequest: (msg at: 3) arguments: (msg at: 4)]
+    result := [| sig |
+        sig := self signatureOf: (msg at: 3).
+        sig isNil
+          ifTrue: [handler rpcRequest: (msg at: 3) arguments: (msg at: 4)]
+          ifFalse: [
+            typed checkCall: (msg at: 3) arguments: (msg at: 4) signature: sig.
+            typed checkCall: (msg at: 3) result: (handler rpcRequest: (msg at: 3) arguments: (msg at: 4)) signature: sig]]
       on: Error do: [:e | err := e messageText ifNil: [e class name]. nil].
     reply := [Wire encode: {1. msg at: 2. err. result}]
       on: Error do: [:e | Wire encode: {1. msg at: 2. 'rpc: result cannot be sent: ' , e messageText. nil}].
@@ -260,4 +278,5 @@ Object subclass: RpcVmTransport [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Dictionary Error Framing Job Object Semaphore SharedQueue Socket VmChannel Wire WireError"
+"requires: Array Dictionary Error Framing Job Object Semaphore SharedQueue Socket TypedBoundary VmChannel Wire
+  WireError"

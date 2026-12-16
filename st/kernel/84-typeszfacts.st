@@ -581,7 +581,7 @@ TypeEnvironment extend [
 "La base de faits"
 Object subclass: TypeFacts [
   | env classes methods ivars openSels work queued maxVisits maxMembers maxDepth maxTargets timeLimitMs
-    complete analyses elapsed openMs fields implMemo defMemo factMemo selfSigMemo sigMemo classMemo anySent progress knownMemo valueSels readSels aliasSels runtimeNames closedMemo argsOpen |
+    complete analyses elapsed openMs fields implMemo defMemo factMemo selfSigMemo sigMemo classMemo anySent progress knownMemo valueSels readSels aliasSels runtimeNames closedMemo argsOpen conformance |
   TypeFacts class >> on: aCollection [ ^self on: aCollection env: TypeEnvironment standard ]
   TypeFacts class >> on: aCollection env: anEnv [ ^self new setEnv: anEnv classes: aCollection ]
   "tout le système"
@@ -1262,55 +1262,12 @@ Object subclass: TypeFacts [
           (self class: c conforms: t self: f methodClass) ifFalse: [bad add: {f methodClass. f method. c. t}]]]]]].
     ^{seen. bad asArray}
   ]
-  isProxyClassName: aName [ ^#(#DbStub #MembraneRef #FarRef #Promise #LightRef #RemoteRef) includes: aName asSymbol ]
-  classOfValue: v [ v dbIsStub ifTrue: [^nil]. ^v class ]
-  value: v conforms: t [
-    | c |
-    (t isAny or: [t isUnknown or: [t isProtocol or: [t isSelfType]]]) ifTrue: [^true].
-    t isUnion ifTrue: [^t members anySatisfy: [:m | self value: v conforms: m]].
-    v dbIsStub ifTrue: [^true].
-    c := v class.
-    (self isProxyClassName: c name) ifTrue: [^true].
-    t isNever ifTrue: [^false].
-    t isNilType ifTrue: [^v isNil].
-    (t isRef and: [t args notEmpty]) ifTrue: [
-      (self class: c conforms: (TyRef name: t name args: #()) self: nil) ifFalse: [^false].
-      ^self elementsOf: v conform: t].
-    ^self class: c conforms: t self: nil
-  ]
-  "contenu (au plus 200 éléments regardés) d'une collection suivie"
-  elementsOf: v conform: t [
-    | n |
-    n := 0.
-    t args size = 1 ifTrue: [
-      (v isKindOf: Collection) ifFalse: [^true].
-      v do: [:e | n := n + 1. n > 200 ifTrue: [^true]. (self value: e conforms: t args first) ifFalse: [^false]].
-      ^true].
-    (t args size = 2 and: [v isKindOf: Dictionary]) ifTrue: [
-      v keysAndValuesDo: [:k :e | n := n + 1. n > 200 ifTrue: [^true].
-        ((self value: k conforms: t args first) and: [self value: e conforms: t args last]) ifFalse: [^false]]].
-    ^true
-  ]
-  class: c conforms: t self: k [
-    | n d |
-    (t isAny or: [t isUnknown or: [t isProtocol]]) ifTrue: [^true].
-    t isUnion ifTrue: [^t members anySatisfy: [:m | self class: c conforms: m self: k]].
-    (self isProxyClassName: c name) ifTrue: [^true].
-    t isNever ifTrue: [^false].
-    t isNilType ifTrue: [^c == UndefinedObject].
-    t isSelfType ifTrue: [^k isNil or: [c == k or: [c inheritsFrom: k]]].
-    t isBlockType ifTrue: [^c == BlockClosure or: [c inheritsFrom: BlockClosure]].
-    t isMeta ifTrue: [
-      c isMeta ifFalse: [^false].
-      d := self classNamed: t instanceType name.
-      ^d isNil or: [c instanceClass == d or: [c instanceClass inheritsFrom: d]]].
-    t isRef ifFalse: [^true].
-    n := t name.
-    n = 'Boolean' ifTrue: [^c == True or: [c == False]].
-    d := self classNamed: n.
-    d isNil ifTrue: [^true].
-    ^c == d or: [c inheritsFrom: d]
-  ]
+  "valeurs vivantes comparées aux types : TypeConformance (84-typesboundary.st), classes de l'environnement"
+  conformance [ ^conformance ifNil: [conformance := TypeConformance resolver: [:n | self classNamed: n]] ]
+  isProxyClassName: aName [ ^self conformance isProxyClassName: aName ]
+  classOfValue: v [ ^self conformance classOfValue: v ]
+  value: v conforms: t [ ^self conformance value: v conforms: t ]
+  class: c conforms: t self: k [ ^self conformance class: c conforms: t self: k ]
   printOn: aStream [
     aStream nextPutAll: 'TypeFacts('; print: (classes size // 2); nextPutAll: ' classes, '; print: self methodFacts size;
       nextPutAll: ' méthodes, '; print: analyses; nextPutAll: ' analyses'.
@@ -1320,7 +1277,7 @@ Object subclass: TypeFacts [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array BlockClosure Collection CompiledMethod Delay Dictionary Error False HeapWalkError HeapWalker
-  IdentityDictionary IdentitySet Object OrderedCollection Set Smalltalk String True TyBytecodeInferrer
-  TyContext TyRef TySig TyType TypeEnvironment TypeParser TypeStats TypecheckCommand UndefinedObject
+"requires: Array BlockClosure CompiledMethod Delay Dictionary Error HeapWalkError HeapWalker
+  IdentityDictionary IdentitySet Object OrderedCollection Set Smalltalk String TyBytecodeInferrer TyContext
+  TyRef TySig TyType TypeConformance TypeEnvironment TypeParser TypeStats TypecheckCommand UndefinedObject
   WriteStream"

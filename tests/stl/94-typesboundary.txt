@@ -1,0 +1,49 @@
+--- valeurs
+(3 )
+essai : argument 1 de #deposit: : String au lieu de Integer (responsable : l'envoyeur)
+essai : argument 1 de #deposit: : Fraction au lieu de Integer (responsable : l'envoyeur)
+((#a #b ) )
+essai : argument 1 de #tags: : Array au lieu de Array<Symbol> (responsable : l'envoyeur)
+('tout' )
+()
+essai : résultat de #liar : String au lieu de Integer (responsable : le receveur)
+a TbAccount
+essai : résultat de #rename: : SmallInteger au lieu de self (responsable : le receveur)
+TbAccount
+essai : variable d'instance owner de TbAccount : SmallInteger au lieu de String (responsable : l'envoyeur)
+6
+(#sender 'argument 1' 'Integer' nil #deposit: )
+#receiver
+'Integer'
+String
+--- vat local
+argument is not a number
+vat sans nom : argument 1 de #deposit: : String au lieu de Integer (responsable : l'envoyeur)
+5
+vat sans nom : résultat de #liar : String au lieu de Integer (responsable : le receveur)
+nil
+--- vat léger
+#Error
+vat tb : argument 1 de #deposit: : String au lieu de Integer (responsable : l'envoyeur)
+7
+--- bord
+'argument is not a number'
+bord TbAccount : argument 1 de #deposit: : String au lieu de Integer (responsable : l'envoyeur)
+2
+bord TbAccount : résultat de #liar : String au lieu de Integer (responsable : le receveur)
+--- RPC
+'libre'
+4
+rpc : argument 1 de echo : String au lieu de Integer (responsable : l'envoyeur)
+rpc : nombre d'arguments de echo : 2 au lieu de 1 (responsable : l'envoyeur)
+rpc : résultat de bad : String au lieu de Integer (responsable : le receveur)
+rpc : argument 1 de other : SmallInteger au lieu de String (responsable : l'envoyeur)
+--- FFI (types C)
+7
+ffi : argument 1 de Sim.Window.set_size : String au lieu de Integer (responsable : l'envoyeur)
+a TypedBoundary(ffi)
+--- base objet
+1
+base objet : variable d'instance owner de TbAccount : SmallInteger au lieu de String (responsable : l'envoyeur)
+2
+false

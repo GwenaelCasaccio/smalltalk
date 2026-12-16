@@ -36,7 +36,7 @@
 Error subclass: FfiError [ ]
 
 Object subclass: FfiSession [
-  | channel proxies handlers lock types |
+  | channel proxies handlers lock types signatures typed |
   FfiSession class >> protocolVersion [ ^1 ]
   FfiSession class >> on: aTransport [ ^self basicNew setTransport: aTransport ]
   "nom de méthode d'un sélecteur : premier mot-clé, camelCase → snake_case (setTitle: → set_title)"
@@ -77,7 +77,23 @@ Object subclass: FfiSession [
     aCollection do: [:p | (p isKindOf: Association) ifTrue: [flat add: p key; add: p value] ifFalse: [flat add: p]].
     ^self request: 'new' arguments: {aTypeName. flat asArray}
   ]
-  call: aTarget method: aName arguments: anArray [ ^self request: 'call' arguments: {aTarget. aName asString. anArray asArray} ]
+  call: aTarget method: aName arguments: anArray [
+    | sig key |
+    signatures isNil ifTrue: [^self request: 'call' arguments: {aTarget. aName asString. anArray asArray}].
+    key := (aTarget class == FfiType ifTrue: [aTarget name] ifFalse: [aTarget ffiType]) , '.' , aName asString.
+    sig := signatures at: key ifAbsent: [nil].
+    sig isNil ifTrue: [^self request: 'call' arguments: {aTarget. aName asString. anArray asArray}].
+    typed checkCall: key arguments: anArray signature: sig.
+    ^typed checkCall: key result: (self request: 'call' arguments: {aTarget. aName asString. anArray asArray}) signature: sig
+  ]
+  "types aux frontières (épique #214, étape 6) : une fonction ou méthode de l'assistant
+   ('Gtk.Window.set_title') typée par des types C (gint, utf8, gboolean… : TypedBoundary typeForC:)
+   ou Smalltalk ; arguments vérifiés avant l'appel, résultat au retour"
+  signature: aName args: types result: aType [
+    signatures isNil ifTrue: [signatures := Dictionary new. typed := TypedBoundary named: 'ffi'].
+    signatures at: aName asString put: {(types collect: [:t | TypedBoundary typeOf: t]) asArray. TypedBoundary typeOf: aType}
+  ]
+  typedBoundary [ ^typed ]
   get: anObject property: aName [ ^self request: 'get' arguments: {anObject. aName asString} ]
   set: anObject property: aName to: aValue [ ^self request: 'set' arguments: {anObject. aName asString. aValue} ]
   describe: aTypeName [ ^self request: 'describe' arguments: {aTypeName} ]
@@ -204,4 +220,5 @@ Object subclass: FfiObject [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association Dictionary Error OrderedCollection Object RpcChannel RpcDied RpcError Semaphore String WeakRef WeakRegistry WriteStream"
+"requires: Array Association Dictionary Error Object OrderedCollection RpcChannel RpcDied RpcError Semaphore
+  String TypedBoundary WeakRef WeakRegistry WriteStream"

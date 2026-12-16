@@ -30,7 +30,7 @@ Error subclass: NotAllowed [ ]
 Error subclass: MembraneError [ ]
 
 Object subclass: Edge [
-  | root rootClass outward inward revoked check views otherwise explicit perClass |
+  | root rootClass outward inward revoked check views otherwise explicit perClass typed |
   "tout permis"
   Edge class >> on: anObject [ ^self new setRoot: anObject views: #() explicit: nil otherwise: #all ]
   "bord par vues (plan des bords et des vues, étape 2) : chaque objet qui sort est enveloppé avec
@@ -113,7 +113,12 @@ Object subclass: Edge [
   proxyCount [ ^outward size + inward size ]
   isRevoked [ ^revoked ]
   "ni révoqué ni vérification : un mandataire compilé transmet lui-même"
-  isPlain [ ^revoked not and: [check isNil] ]
+  isPlain [ ^revoked not and: [check isNil and: [typed isNil]] ]
+  "types aux frontières (épique #214, étape 6) : les messages vers l'objet sont vérifiés d'après
+   les signatures déclarées de sa classe (arguments : responsable celui qui tient le mandataire ;
+   résultat : l'objet), BoundaryTypeError"
+  checkTypes [ typed := TypedBoundary named: 'bord ' , rootClass name ]
+  typedBoundary [ ^typed ]
   edgeKind [ ^#wrapped ]
   "texte de Edge describe: pour un de ses mandataires"
   describeProxy [
@@ -198,9 +203,11 @@ Object subclass: Edge [
     (side == #out and: [(self permits: selector to: target) not]) ifTrue: [
       ^NotAllowed new messageText: 'not allowed: ' , selector printString; signal].
     a := (side == #out and: [check notNil]) ifTrue: [check value: selector value: args] ifFalse: [args].
+    (side == #out and: [typed notNil]) ifTrue: [typed check: selector arguments: a receiver: target].
     inner := side == #out ifTrue: [#in] ifFalse: [#out].
     r := [target perform: selector withArguments: (a collect: [:x | self wrap: x side: inner]) asArray]
       on: Error do: [:e | ^self failed: e].
+    (side == #out and: [typed notNil]) ifTrue: [typed checkResult: r of: selector receiver: target].
     ^self wrap: r side: side
   ]
 ]
@@ -418,5 +425,5 @@ Object subclass: DirectoryCapability [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Association BlockClosure Dictionary Error EventualRef FarRef Fs IdentityDictionary LightRef
-  NonBooleanReceiver Object OrderedCollection Promise String Transcript TyProtocol UnitLinker View
-  ViewError WeakRef WriteStream"
+  NonBooleanReceiver Object OrderedCollection Promise String Transcript TyProtocol TypedBoundary UnitLinker
+  View ViewError WeakRef WriteStream"
