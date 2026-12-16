@@ -702,3 +702,35 @@ sauf ceux corrigés) ; les autres candidats ne retiraient rien de mesuré :
   homonymes (`#count:` nommé ailleurs) : à restreindre aux classes qui peuvent recevoir le symbole.
 - Test : `tests/stl/38-typesanyorigins.st` (chaque origine sur un petit ensemble, cause racine
   d'une chaîne, rapport).
+
+### Étape 1 : inférence optimiste pour proposer (#273)
+
+- `TypeFacts>>beOptimistic` (mode proposition) : ce qui n'est pas vu ne compte pas. Un sélecteur
+  envoyé hors de l'ensemble ou nommé comme donnée n'est plus ouvert (`opensSelector:` : seul le
+  runtime ouvre encore), un envoi à un receveur inconnu n'élargit plus les arguments, une
+  contribution `any` (appel, écriture) est laissée de côté s'il y en a d'autres (`unionSeen:`), une
+  sous-classe hors de l'ensemble n'empêche plus de typer une variable. Un argument sans appel vu reste
+  `never` (« non vu ») : pas de proposition plutôt qu'un faux type. Les drapeaux des sélecteurs
+  ouverts, relevés à la création de la base, sont reposés par `beOptimistic`.
+- Une base en mode proposition n'est jamais un fait : `TypeEnvironment>>typeFacts:` la refuse ; le
+  mode normal est inchangé (mêmes chiffres qu'à l'étape 0, test).
+- `TypeFacts class >> proposalsFor:` : la même base étendue aux classes qui appellent l'ensemble
+  (méthodes qui envoient un de ses sélecteurs défini par au plus trois classes du système),
+  rapport limité aux classes données (`reportOn:`). Agenda : 59 classes appelantes, arguments
+  typés 41 → 72, variables 41 → 50, mais 238 s au lieu de 10 : outil hors ligne, pas le banc par
+  défaut (`CALLERS=1`).
+- Banc (`OPTIMISTIC=1`), quatre paquets, normal → proposition :
+
+  | | Normal | Proposition |
+  |---|---|---|
+  | arguments typés | 104 | 436 |
+  | arguments any | 1381 | 497 |
+  | arguments non vus | 74 | 626 |
+  | variables typées | 168 | 365 |
+  | variables any | 410 | 117 |
+
+  Les `any` restants viennent surtout d'appelants qui passent `any` sans cause trouvée et de
+  receveurs inconnus des appelants ; les non vus, d'appels hors du paquet (base étendue, ou types
+  observés à l'exécution : étape 2).
+- Test : `tests/stl/38-typesanyorigins.st` (propositions sur un petit ensemble, refus par
+  l'environnement, base avec les appelants).

@@ -16,6 +16,7 @@ Object subclass: AoUse [
   aoOut: x [ ^x ]
   aoFwd: x [ ^AoBox new aoKeep: x ]
   aoBlind: o [ ^o aoTake: 1 ]
+  aoLocal [ ^AoBox new aoW: 'x' ]
 ]
 Object subclass: AoOutside [
   go [ AoUse new aoOut: 1; aoFwd: 2; aoBlind: 3 ]
@@ -32,4 +33,22 @@ Eval [
   (f argStoredBy: AoBox >> #aoV: index: 0) printNl.
   (f argStoredBy: AoBox >> #aoCalc index: 3) printNl.
   f anyOriginReport displayNl.
+
+  "mode proposition : ce qui n'est pas vu ne compte pas"
+  f := TypeFacts on: {AoBox. AoUse}.
+  f beOptimistic; run.
+  (f argTypesOf: AoBox >> #aoW:) printNl.
+  (f ivarTypeNamed: 'w' in: AoBox) printNl.
+  (f argTypesOf: AoBox >> #aoTake:) printNl.
+  (f argTypesOf: AoUse >> #aoOut:) printNl.
+  (f ivarTypeNamed: 'calc' in: AoBox) printNl.
+  ((f anyOrigins at: 1) keys asArray sort collect: [:k | k -> ((f anyOrigins at: 1) at: k)]) printNl.
+  [TypeEnvironment standard copy typeFacts: f] on: Error do: [:e | e messageText displayNl].
+  "avec les appelants : AoOutside appelle AoUse"
+  f := TypeFacts proposalsFor: {AoUse}.
+  f run.
+  f callerCount printNl.
+  (f argTypesOf: AoUse >> #aoOut:) printNl.
+  (f argTypesOf: AoUse >> #aoFwd:) printNl.
+  ((f anyOrigins at: 1) at: #arguments) printNl.
 ]
