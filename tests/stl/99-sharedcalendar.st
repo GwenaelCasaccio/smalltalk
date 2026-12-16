@@ -21,7 +21,8 @@ Eval [
   "une modification de b arrive chez a"
   b event: 'Entraînement' at: '2026-11-17 18:00' for: 90 minutes.
   lb send.
-  (waitFor value: [a events size = 2]) printNl.
+  "chez b, l'accusé de la salle (version 2) arrive à son rythme : l'attendre aussi"
+  (waitFor value: [a events size = 2 and: [lb version = 2]]) printNl.
   {(a events collect: [:e | e title]) asArray. la version. lb version} printNl.
   "écriture sur une version dépassée : refusée, la version de la salle est reprise"
   a event: 'Conflit' at: '2026-11-18 18:00' for: 1 hour.
