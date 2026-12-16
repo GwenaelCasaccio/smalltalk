@@ -1,0 +1,6 @@
+5
+('PvBox.label : String' 'PvBox.count : Integer' 'PvBox>>pvTwice: : pvTwice: Integer -> Integer' 'PvUse>>run : run -> Integer' )
+('PvBox>>pvShout: : pvShout: String -> String' )
+('PvOther>>other : argument 1 de #pvShout: : Integer au lieu de String' )
+false
+nil

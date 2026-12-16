@@ -788,3 +788,32 @@ sauf ceux corrigés) ; les autres candidats ne retiraient rien de mesuré :
   (l'entier ne venait que d'un test d'erreur). Le banc affiche chaque changement.
 - Test : `tests/stl/38-typesusage.st` (réduction, abandon, généralisation, classe abstraite, classe
   testée, setter, mode normal inchangé).
+
+### Étape 4 : validation des propositions (#276)
+
+- `TypeProposals` (`94-typestools.st`) : les propositions d'une base en mode proposition (variables
+  par `ivarDeclarationsOf:`, méthodes par `TypeDeclarer>>declaredSourceOf:`, c'est-à-dire la
+  signature que donnera le code écrit, lue par `TypeChecker sigOf:`) sont posées une à une dans une
+  copie de l'environnement (`TypeEnvironment standard fork`), en écrivant la signature ou le type de
+  la variable et en notant seulement les clés touchées (`noteChange:` : le cache des vérifications
+  ne refait que ce qui en dépend). Une proposition est retenue si les classes qu'elle touche n'ont
+  aucun problème nouveau (clés sans les lignes, comptées) : la classe de la méthode (la méthode
+  elle-même vérifiée avec ses pragmas) et les classes qui envoient son sélecteur ; pour une
+  variable, sa classe, ses sous-classes et les expéditeurs de son accesseur. Retenue, elle reste
+  posée (la suivante est validée avec elle) ; rejetée, l'environnement revient comme avant et le
+  rapport donne le premier problème nouveau, avec son site.
+- Coût : un premier essai revérifiait tous les expéditeurs (98 s pour cinq propositions : `run`,
+  `count` sont envoyés par des centaines de classes) ; un sélecteur défini par plus de trois classes
+  n'est revérifié que chez les expéditeurs de la base. Parcours du système une seule fois (index des
+  expéditeurs des sélecteurs en jeu).
+- Agenda (`bench/observe.sh Agenda calendar`, propositions avec l'observation et les usages) :
+  223 retenues, 21 rejetées, ≈ 5 min dans un seul processus. Les rejets : surtout un nil possible
+  (variable initialisée paresseusement, argument nil d'un test, `title -> String | nil` :
+  l'épique #280), des classes de nœuds testées (`statement:` : `StMessageNode ne comprend pas
+  #messages`, que les usages laissaient passer), `OrderedCollection<Character>` au lieu de `String`
+  (résultat d'un `WriteStream` mal inféré), une durée prise pour une date (`alarmsFrom:to:`).
+- Pas fait : la répartition dans des VM enfants (`st typecheck --jobs`) ; la validation dépend des
+  déclarations retenues avant elle (ordre), ce qui la rend séquentielle par paquet. À reprendre si
+  elle devient trop longue sur un gros paquet.
+- Test : `tests/stl/38-typesproposals.st` (proposition contredite par un site hors de la base,
+  rejetée avec ce site ; rien d'écrit dans le code ni dans l'environnement standard).

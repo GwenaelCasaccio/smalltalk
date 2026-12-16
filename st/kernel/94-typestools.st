@@ -346,6 +346,142 @@ Object subclass: TypeDeclarer [
   ]
 ]
 
+"validation des propositions (épique #279, étape 4) : chaque déclaration proposée par une base de
+ faits (mode proposition : TypeFacts>>beOptimistic, observed:) est posée dans une copie de
+ l'environnement de types (TypeEnvironment standard fork) et retenue seulement si le vérificateur ne
+ signale rien de nouveau dans les classes qu'elle touche : la classe de la méthode et celles qui
+ envoient son sélecteur (pour une variable : sa classe, ses sous-classes et les classes qui envoient
+ un sélecteur de son nom) ; la méthode elle-même est vérifiée avec ses pragmas
+ (TypeDeclarer>>declaredSourceOf:, la signature que donnera le code écrit). Les déclarations
+ retenues restent posées : la suivante est validée avec elles. Rien n'est écrit dans le code.
+
+   v := TypeProposals facts: f.  v validate.  v accepted.  v rejected.  v report"
+Object subclass: TypeProposals [
+  | facts env declarer accepted rejected senders time |
+  TypeProposals class >> facts: aTypeFacts [ ^self new setFacts: aTypeFacts ]
+  setFacts: f [
+    facts := f.
+    declarer := TypeDeclarer facts: f.
+    accepted := OrderedCollection new.
+    rejected := OrderedCollection new
+  ]
+  env [ ^env ifNil: [env := TypeEnvironment standard fork] ]
+  "{description. raison (premier problème nouveau)}"
+  accepted [ ^accepted ]
+  rejected [ ^rejected ]
+  "propositions : {#ivar. classe. nom. type} puis {#method. méthode. source avec pragmas}"
+  proposals [
+    | r cs |
+    r := OrderedCollection new.
+    cs := facts reportedClasses asArray sort: [:a :b | a printString <= b printString]; yourself.
+    cs do: [:k | k isMeta ifFalse: [| iv |
+      iv := facts ivarDeclarationsOf: k.
+      1 to: iv size by: 2 do: [:i | r add: {#ivar. k. iv at: i. iv at: i + 1}]]].
+    cs do: [:side | (side selectors asArray sort; yourself) do: [:sel | | m src |
+      m := side compiledMethodAt: sel.
+      ((side compositeProvenanceOf: sel) isNil and: [(facts isDeclared: sel in: side) not]) ifTrue: [
+        src := [declarer declaredSourceOf: m] on: Error do: [:e | nil].
+        src isNil ifFalse: [r add: {#method. m. src}]]]].
+    ^r
+  ]
+  describe: p [
+    ^(p at: 1) == #ivar
+      ifTrue: [(p at: 2) name , '.' , (p at: 3) , ' : ' , (p at: 4)]
+      ifFalse: [(p at: 2) methodClass name , '>>' , (p at: 2) selector , ' : ' , (self sigTextOf: p)]
+  ]
+  sigTextOf: p [ ^((TypeChecker sigOf: (StParser new parseMethod: (p at: 3))) ifNil: ['?']) printString ]
+  validate [
+    | ps t0 |
+    t0 := Delay clock.
+    ps := self proposals.
+    self indexSendersOf: ps.
+    ps do: [:p | | why |
+      why := [self try: p] on: Error do: [:e | 'erreur : ' , e messageText printString].
+      why isNil
+        ifTrue: [accepted add: {self describe: p. nil}]
+        ifFalse: [rejected add: {self describe: p. why}]].
+    time := Delay clock - t0 // 1000
+  ]
+  "classes qui envoient chacun des sélecteurs en jeu : un seul parcours du système"
+  indexSendersOf: ps [
+    | want |
+    want := IdentitySet new.
+    ps do: [:p | want add: ((p at: 1) == #ivar ifTrue: [(p at: 3) asSymbol] ifFalse: [(p at: 2) selector])].
+    senders := IdentityDictionary new.
+    TypeStats allClasses do: [:c | {c. c class} do: [:side |
+      side selectorsAndMethodsDo: [:s :m | m allLiteralsDo: [:l |
+        (l isSymbol and: [want includes: l]) ifTrue: [(senders at: l ifAbsentPut: [IdentitySet new]) add: c]]]]]
+  ]
+  "classes à revérifier. Les expéditeurs d'un sélecteur défini par plus de trois classes ne sont
+   revérifiés que dans la base (#run, #count : des centaines de classes l'envoient, presque toujours
+   à autre chose) ; pour une variable, ceux de son accesseur s'il existe"
+  touchedBy: p [
+    | r k sel |
+    r := IdentitySet new.
+    (p at: 1) == #ivar
+      ifTrue: [k := p at: 2. r add: k. r addAll: k allSubclasses.
+        sel := (k includesSelector: (p at: 3) asSymbol) ifTrue: [(p at: 3) asSymbol] ifFalse: [nil]]
+      ifFalse: [r add: (p at: 2) methodClass instanceClass. sel := (p at: 2) selector].
+    sel isNil ifFalse: [| ss few |
+      ss := senders at: sel ifAbsent: [#()].
+      few := (TypeEnvironment standard definersOf: sel) size <= 3.
+      ss do: [:c | (few or: [(facts reportedClasses includes: c) or: [facts reportedClasses includes: c class]]) ifTrue: [r add: c]]].
+    ^r asArray
+  ]
+  "problèmes des classes, sans ceux de la méthode exclue ; clés sans les lignes"
+  keysOf: classes except: aMethod [
+    | r |
+    r := Dictionary new.
+    classes do: [:c | (TypeChecker checkClass: c env: self env) do: [:q |
+      (aMethod notNil and: [q methodClass == aMethod methodClass and: [q selector == aMethod selector]]) ifFalse: [self count: (self keyOf: q) in: r]]].
+    ^r
+  ]
+  count: k in: d [ d at: k put: (d at: k ifAbsent: [0]) + 1 ]
+  keyOf: q [ ^(q method ifNil: ['']) , ' : ' , q message ]
+  "nil si la proposition est retenue (elle reste posée), sinon le premier problème nouveau"
+  try: p [
+    | cs before after m old info news side |
+    cs := self touchedBy: p.
+    m := (p at: 1) == #method ifTrue: [p at: 2] ifFalse: [nil].
+    cs do: [:c | self env loadAnnotationsOf: c].
+    before := self keysOf: cs except: nil.
+    (p at: 1) == #ivar
+      ifTrue: [
+        info := self env ensureClass: (p at: 2) name.
+        old := info ivars at: (p at: 3) ifAbsent: [nil].
+        info ivars at: (p at: 3) put: (TypeParser parse: (p at: 4)).
+        self env noteChange: {(p at: 2) name asSymbol}]
+      ifFalse: [
+        side := m methodClass.
+        info := self env ensureClass: side instanceClass name.
+        old := (info sigs: side isMeta) at: m selector ifAbsent: [nil].
+        (info sigs: side isMeta) at: m selector put: (TypeChecker sigOf: (StParser new parseMethod: (p at: 3))).
+        self env noteChange: {m selector}].
+    after := self keysOf: cs except: m.
+    m isNil ifFalse: [
+      (TypeChecker checkMethod: (p at: 3) in: side env: self env) do: [:q |
+        q method: side name , '>>' , m selector. self count: (self keyOf: q) in: after]].
+    news := after keys select: [:k | (after at: k) > (before at: k ifAbsent: [0])].
+    news isEmpty ifTrue: [^nil].
+    "retirée : l'environnement comme avant"
+    (p at: 1) == #ivar
+      ifTrue: [old isNil ifTrue: [info ivars removeKey: (p at: 3)] ifFalse: [info ivars at: (p at: 3) put: old].
+        self env noteChange: {(p at: 2) name asSymbol}]
+      ifFalse: [old isNil ifTrue: [(info sigs: side isMeta) removeKey: m selector] ifFalse: [(info sigs: side isMeta) at: m selector put: old].
+        self env noteChange: {m selector}].
+    ^(news asSortedCollection: [:a :b | a <= b]) first
+  ]
+  report [
+    | s |
+    s := WriteStream on: String new.
+    s nextPutAll: 'propositions retenues : '; print: accepted size; nextPutAll: ', rejetées : '; print: rejected size.
+    time isNil ifFalse: [s nextPutAll: ' ('; print: time // 1000; nextPutAll: ' s d''horloge du processus)'].
+    s nl.
+    rejected do: [:r | s nextPutAll: '  rejetée '; nextPutAll: (r at: 1); nextPutAll: ' ; '; nextPutAll: (r at: 2); nl].
+    ^s contents
+  ]
+]
+
 "correspondance entre le texte affiché et le texte compilé (pragmas insérés) : #none, #lines (k lignes
  après la ligne h), #inline (size octets à l'octet col de la ligne h) ; lignes à partir de 1"
 Object subclass: TypeTextShift [
@@ -804,7 +940,8 @@ Inspector extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Behavior Browser Change ChangesTool Character Command Dictionary Error Fs Inspector
-  LiveEnvironment MethodList Object OrderedCollection RunError Smalltalk StParseError StParser String ToolEval
-  ToolJob TyContext TyRef TySig TyType TypeChecker TypeEnvironment TypeFacts TypeParser TypeProblem
-  TypeRefactoring TypeStats TypeSyntaxError Workspace WriteStream"
+"requires: Array Behavior Browser Change ChangesTool Character Command Delay Dictionary Error Fs
+  IdentityDictionary IdentitySet Inspector LiveEnvironment MethodList Object OrderedCollection RunError
+  Smalltalk StParseError StParser String ToolEval ToolJob TyContext TyRef TySig TyType TypeChecker
+  TypeEnvironment TypeFacts TypeParser TypeProblem TypeRefactoring TypeStats TypeSyntaxError Workspace
+  WriteStream"
