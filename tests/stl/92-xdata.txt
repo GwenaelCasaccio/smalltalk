@@ -44,4 +44,4 @@ nil
 3
 5
 10
-(#Character #Date #Number )
+(#Character #Date #DateTime #Duration #Number #Time )

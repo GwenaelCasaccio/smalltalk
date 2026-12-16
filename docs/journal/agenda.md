@@ -93,6 +93,17 @@ bureau tourne, et l'Agenda ouvert suffit ; documenté dans le guide).
   période, et aujourd'hui lu une fois par dessin (−63 %). Bancs `desktop` et `decorations`
   inchangés.
 
+## CI
+
+- Le modèle des conteneurs (`World class>>template`, noyau refait depuis ses sources) passe de 16 à
+  24 Mo : le noyau seul en occupait déjà 15,4 Mo sur master (91 %, alerte de mémoire basse au niveau
+  2), l'agenda ajoute 0,33 Mo ; `99-world-lispmem` mourait alors de « tas plein » au lieu du quota
+  de mémoire Lisp. Avec 24 Mo, un conteneur démarré est au niveau 0 et son démarrage fait trois fois
+  moins de travail de GC (205 M d'instructions au lieu de 600 M).
+- `88-imagecommand` : l'éditeur d'image (tout le graphe de l'image en objets) est rendu avant la
+  migration, qui en relit un autre ; sinon le harnais (64 Mo) est plein.
+- `92-xdata` : les sous-classes de `Magnitude` comptent `DateTime`, `Duration` et `Time`.
+
 ## Cliquets
 
 `#serviceMethods` 782 → 785 : `DateTime class>>wallClock` (heure murale), `EventCalendar class>>fs`
