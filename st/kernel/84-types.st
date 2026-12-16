@@ -22,6 +22,9 @@ Error subclass: TypeSyntaxError [
 ]
 
 Object subclass: TyType [
+  | printed |
+  "écriture gardée (un type ne change plus une fois construit) : =, hash et union: s'en servent"
+  printString [ ^printed ifNil: [printed := super printString] ]
   isAny [ ^false ]
   isUnknown [ ^false ]
   isNever [ ^false ]
@@ -33,6 +36,8 @@ Object subclass: TyType [
   isBlockType [ ^false ]
   isProtocol [ ^false ]
   isMeta [ ^false ]
+  "tableau de taille et de types d'éléments connus (étape 5 de #214)"
+  isTuple [ ^false ]
   isType [ ^true ]
   "membres d'une union (soi-même pour un autre type)"
   members [ ^{self} ]
@@ -144,6 +149,28 @@ TyType subclass: TyRef [
       aStream nextPut: $<.
       args doWithIndex: [:t :i | i > 1 ifTrue: [aStream nextPutAll: ', ']. t printTypeOn: aStream].
       aStream nextPut: $>]
+  ]
+]
+
+"tuple (épique #214, étape 5) : un tableau littéral aux éléments de types différents,
+ #('Left' -1 0) : (String, Integer, Integer). Pour tout le reste, un Array de l'union de ses
+ éléments ; at: d'un indice littéral (et first, last) rend le type de l'élément. Une variable qui
+ le reçoit garde l'Array (une autre affectation pourrait changer la taille)"
+TyRef subclass: TyTuple [
+  | elements |
+  TyTuple class >> elements: types [ ^self new setElements: types ]
+  setElements: types [
+    elements := types asArray.
+    self setName: 'Array' args: {TyType union: elements}
+  ]
+  elements [ ^elements ]
+  isTuple [ ^true ]
+  "l'Array qu'il est aussi"
+  asArrayType [ ^TyRef name: 'Array' args: args ]
+  printTypeOn: aStream [
+    aStream nextPut: $(.
+    elements doWithIndex: [:t :i | i > 1 ifTrue: [aStream nextPutAll: ', ']. t printTypeOn: aStream].
+    aStream nextPut: $)
   ]
 ]
 
@@ -282,7 +309,7 @@ ident       = <[a-zA-Z_] [a-zA-Z0-9_]*>:s ~":" -> [s]
 -- union
 type        = prim:t (token($|) prim)*:ts -> [self union: t rest: ts]
 prim        = named
-            | token($() type:t close($)) -> [t]
+            | token($() type:t (token($,) type)*:ts close($)) -> [self tuple: t rest: ts]
             | token($[) block
             | token(${) protocol
             | err("type expected")
@@ -344,6 +371,7 @@ param       = spaces ![pos]:p <[a-zA-Z_] [a-zA-Z0-9_]*>:n (":" -> [true] | -> [f
     aString = 'self' ifTrue: [^TyType selfType].
     ^TyType instanceType
   ]
+  tuple: aType rest: types [ types isEmpty ifTrue: [^aType]. ^TyTuple elements: ((OrderedCollection with: aType) addAll: types; yourself) ]
   union: aType rest: types [ types isEmpty ifTrue: [^aType]. ^TyType union: ((OrderedCollection with: aType) addAll: types; yourself) ]
   keyword: aString arg: aType rest: parts [
     | sel args |

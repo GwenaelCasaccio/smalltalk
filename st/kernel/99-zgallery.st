@@ -95,7 +95,7 @@ Application subclass: WidgetGallery [
     radio := RadioSet options: #('petit' 'moyen' 'grand').
     radio on: #changed do: [:m | self note: 'Choix : ' , radio selectedOption].
     sel := Select options: #('rouge' 'vert' 'bleu').
-    sel on: #changed do: [:m | self note: 'Liste : ' , sel selectedOption printString].
+    sel on: #changed do: [:m | self note: 'Liste : ' , sel value printString].
     input := Input new.
     input placeholder: 'un nombre (Entrée)'.
     input filter: [:c | c isDigit].

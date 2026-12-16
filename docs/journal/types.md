@@ -48,3 +48,366 @@ Deployer ou le Lisp (index faux jusqu'à la compilation suivante dans le Browser
   `classesUnderstandingAll:`, remplacement sans changement de génération, retrait de sélecteur,
   source chargé (`Smalltalk loadSource:`), classe retirée, et même résultat (ordre compris) qu'un
   index reconstruit de zéro.
+
+### Épique #214, étape 0 : mesures (#215)
+Avant d'ajouter de l'analyse, savoir où le typage est aveugle, ce qu'il coûte et combien il se trompe.
+- Points de mesure dans le vérificateur (`84-typesverify.st`) : `TypeEnvironment>>stats` (nil hors
+  d'une mesure : un test de nil seulement) reçoit chaque type rencontré, par genre : receveur et
+  résultat de chaque envoi (`typeOfMessage:`), arguments de la méthode, lectures de variables
+  d'instance (seulement celles de la classe vérifiée, sans type déclaré : `isUntypedIvar:`),
+  affectations de temporaires sans type, résultats des méthodes, éléments des collections. Chaque
+  `TypeProblem` a un genre (`kind`, d'après son message) : `syntax maybeNil notUnderstood argument
+  result condition annotation assignment other`. Temps : `TypeStats>>time:during:` (les temps
+  emboîtés sont retirés de celui qui les contient : l'inférence des résultats n'est pas comptée deux
+  fois).
+- `TypeStats` (`94-typestoolstats.st`, chargé après `94-typestools.st`) : `system`, `classes:`,
+  `report`, `baseline` ; commandes `typecheck stats` et `typecheck baseline` ; `bench/types.sh`
+  (rapport, puis comparaison à `tests/types/baseline.txt`, `--update`). Test :
+  `tests/stl/94-typestats.st`.
+- Mesures sur tout le système (1 013 classes, 17 016 méthodes, CLI, temps réel, une passe de
+  6 min) :
+
+  | genre | part de `any` |
+  |---|---|
+  | receveurs des envois | 56 % (58 575 / 104 414) |
+  | résultats des envois | 68 % |
+  | arguments des méthodes | 97 % (13 371 / 13 833) |
+  | lectures de variables d'instance | 100 % (22 274 / 22 288) |
+  | temporaires sans type | 62 % (7 752 / 12 542) |
+  | résultats des méthodes | 53 % |
+  | éléments des collections | 60 % |
+
+  Temps : analyse (parser en Smalltalk) 60 s, vérification 211 s, inférence des résultats 83 s,
+  annotations et index moins d'une seconde ; 354 s en tout (≈ 0,35 s par classe). Les plus lentes :
+  `TextView` 12 s, `Sheet` 11,5 s, `Desktop` 11 s ; méthodes : `ObjectDB class>>compactLocked:`
+  2,7 s, `Optimizer>>emit:in:depth:` 2,3 s. Une méthode revérifiée aussitôt prend 20 ms au lieu de
+  170 ms la première fois (caches de l'inférence et des signatures). Profil d'une passe : le temps
+  va aux tables (`Dictionary>>slotFor:`, `at:put:`, `grow`), à `classesUnderstandingAll:` (un parcours
+  par receveur `any` qui reçoit plusieurs messages), à `inferredResultOf:in:` et au parser.
+- Ligne de base : 229 problèmes (affectation 104, message non compris 80, nil possible 24, argument
+  17, résultat 3, condition 1). **Tous classés à la main** (contexte de chaque ligne relu) :
+
+  | cause | nombre |
+  |---|---|
+  | variable `pegR` du code généré des grammaires (une valeur de chaque genre dans la même variable) | 82 |
+  | `nil` exclu par un invariant ou un test que l'analyse ne suit pas | 27 |
+  | argument d'un gestionnaire `on:do:` typé `Exception`, pas la classe attrapée (`e line`, `e position`) | 22 |
+  | `Number` sans ses opérations (abstraites, définies dans les sous-classes) | 16 |
+  | `self`, `self new` d'une méthode héritée : la classe qui définit au lieu de la classe effective | 15 |
+  | pas de rétrécissement par `isKindOf:`, `inheritsFrom:`, `respondsTo:` | 13 |
+  | règle « type fixé par la première affectation » contre une conversion voulue (`asArray`, `abs`) | 11 |
+  | tableau littéral hétérogène (`#('Left' -1 0)`) : un type par position manque | 11 |
+  | `==` envoyé par une classe sans superclasse (mandataires : `FarRef`, `Promise`, `Mock`…) | 10 |
+  | déclaration simplifiée que seule la surcharge rendrait juste (`Interval` d'entiers, `raisedTo:`) | 9 |
+  | code réflexif (`numArgs`, `value:` sur `Object`, `super to:`) | 5 |
+  | flot : test (`= -1`), bloc récursif non suivis | 3 |
+  | méthode définie dans les sous-classes seulement (abstraite non déclarée) | 3 |
+  | **vrais problèmes** | **2** |
+
+  Les deux vrais : `WidgetGallery>>controlsPage` envoyait `selectedOption` à un `Select` (qui ne le
+  comprend pas : `doesNotUnderstand:` au changement de la liste de la galerie ; corrigé en `value`),
+  et `String>>substrings` déclaré `Array<String>` alors qu'il rend une `OrderedCollection` (déclaration
+  corrigée). Ligne de base après correction : 227. Le vérificateur est donc **bruyant** (99 % de
+  faux positifs sur le système entier) mais **aveugle** surtout : presque tous les arguments et toutes
+  les variables d'instance sont `any`, d'où si peu de problèmes signalés. Ce qui en découle pour les
+  étapes suivantes : le code généré des grammaires et les gestionnaires d'exception sont à traiter
+  d'abord (près de la moitié du bruit) ; `self` côté classe, `Number`, les mandataires, le
+  rétrécissement par `isKindOf:` sont des corrections locales ; les tableaux littéraux et la
+  surcharge relèvent du langage des types (étape 5) ; les invariants de nil restent.
+- Sur master avec l'agenda (b4ed852 : 1 032 classes, 17 507 méthodes ; mêmes parts de `any`) : 238
+  problèmes. Les 12 nouveaux, tous de l'agenda, sont des faux positifs (8 nils exclus par un test des
+  chiffres avant `asInteger`, 2 surcharges : `Date - Date` rend un entier, 1 `self new` d'une méthode
+  de classe héritée, 1 gestionnaire `on:do:`, 1 première affectation) ; 3 ont disparu (`Number` mieux
+  déclaré par l'agenda). C'est la ligne de base gardée.
+- Commande reproductible : `./bench/types.sh` (≈ 6 min). Classement à la main refait par un script
+  de règles (une règle par cause, appliquée à la ligne de base), relu ligne à ligne.
+
+### Épique #214, étape 1 : vérification incrémentale et répartie (#216)
+- **Cache des vérifications** (`84-typesverify.st`, `TypeEnvironment`) : `TypeChecker
+  checkCompiled:selector:in:env:` (utilisé par `checkClass:`) garde les problèmes de chaque méthode
+  compilée (classe → sélecteur → `{problèmes. dépendances. numéro. méthode}`). Une entrée vaut tant
+  que sa méthode est la même, que chaque **dépendance** est toujours en place (méthodes dont un
+  résultat inféré a servi, transitives : chaque résultat inféré garde les siennes, relevées par
+  `recordDuring:` ; une dépendance remplacée oublie aussi les résultats inférés) et qu'aucun
+  **changement noté** depuis son numéro ne touche ses **clés** ou celles de ses dépendances
+  (sélecteurs et symboles des littéraux, blocs compris ; noms de la classe et des superclasses ;
+  calculées à la demande et gardées par méthode, seulement quand il y a eu un changement). Changements
+  notés (`noteChange:`, journal de 256 entrées, au-delà tout est refait) : structure (`updateIndex` :
+  sélecteurs ajoutés, absents de l'index pour ce côté, et retirés, table remplacée ; classe créée,
+  retirée ou déplacée : tout), annotations oubliées (`forgetAnnotationsOf:` : sélecteurs et nom de la
+  classe ; tout si elle a `classTypes`), déclaration écrite hors de la lecture des annotations, et
+  `inferEnabled:` (tout). La lecture des annotations à la première rencontre d'une classe ne note
+  rien : son résultat ne dépend pas de l'ordre. Le remplacement d'une méthode ne change pas
+  `classGeneration` : c'est la vérification des dépendances par identité qui le voit, d'où qu'il
+  vienne (Browser, fichier chargé, grammaire, Lisp). `cacheEnabled:` coupe le cache ; `TypeStats`
+  (mesures) ne s'en sert pas.
+- Coût du relevé : 1,7 % d'instructions de la VM en plus sur 42 classes (9,13 G au lieu de 8,97 G ;
+  une première version qui gardait aussi les clés de chaque dépendance coûtait 15 %). Résultats
+  inférés rangés par classe puis sélecteur (plus de chaîne `Classe>>sélecteur` construite à chaque
+  appel) ; résultat des messages reçus par une variable `any` gardé par variable et sélecteur dans la
+  méthode (`receivedMemo`) ; sélecteurs en ligne testés seulement pour une initiale `i a o w t`.
+- Mesures (CLI, temps réel, machine chargée : à ±20 %) sur 42 classes : 10 à 13 s la première
+  fois, 6,5 s avec les résultats inférés déjà calculés, **0,15 s** avec le cache plein (rien n'a
+  changé). Une méthode remplacée ne fait revérifier que ses appelants (dépendance) ; une méthode
+  ajoutée, que les méthodes qui envoient son sélecteur.
+- **Répartition** (`94-typestoolstats.st`, `TypeCheckRun`) : les classes en parts de travail voisin
+  (nombre de méthodes, la plus grosse dans la part la moins chargée), chaque part vérifiée dans une
+  VM enfant (`VmWorld new` : copie du système, index compris ; toutes les copies faites avant de
+  lancer les évaluations), lignes fusionnées et triées : **mêmes problèmes** quel que soit le nombre
+  de VM (test). `TypeStats classes:jobs:` fusionne les mesures (`exportData`, `merge:` : comptes,
+  problèmes, temps additionnés, `wall` = temps écoulé). Tout le système (1 033 classes) : 110 s avec
+  4 VM, 90 s avec 8 sur la machine de développement (16 fils, chargée) ; parts équilibrées (83 à
+  92 s chacune). L'objectif d'une minute n'est pas atteint à froid : chaque VM refait l'inférence des
+  résultats dont elle a besoin (172 s additionnées au lieu de 83 s dans une seule VM) ; la suite est
+  le cache plein (une revérification de tout le système sans changement prend quelques secondes) et
+  les faits partagés de l'étape 2.
+- **Commande `st typecheck`** (`src/bin/st.rs`, `TypecheckCommand class>>cliRun:`, après les FILE) :
+  `--all`, `--class C`, `--package P` (catégorie `P` ou `P-…`), `--jobs N` (4 par défaut), `--stats`,
+  `--baseline F` (lignes `+` nouvelles, `-` corrigées, en comptant les répétitions ; code de sortie 1
+  s'il y a des nouvelles), `--update` (réécrit `F`) ; erreur d'usage : code 2. `bench/types.sh` passe
+  par elle (`TYPES_JOBS`). Shell : `typecheck stats` et `typecheck baseline` répartis aussi.
+- Test `tests/stl/94-typescache.st` : entrée gardée, méthode appelée remplacée (revérifiée), méthode
+  sans rapport gardée, sélecteur ajouté (seules ses envoyeuses), annotations oubliées, méthode
+  elle-même remplacée, mêmes problèmes sans cache (avec `Date` et `Interval`), une, deux ou trois VM,
+  mesures réparties, commande (ligne de base écrite puis comparée, nouveau et corrigé, erreurs
+  d'usage). Cliquet `#serviceMethods` 786 → 789 (`cliRun:` : Transcript, `fs` : Fs,
+  `evaluateParts:with:` : VmWorld).
+
+### Épique #214, étape 2 : faits de type entre les méthodes (#217)
+- **Base de faits** (`st/kernel/84-typeszfacts.st`, `TypeFacts`) : interprétation abstraite des
+  bytecodes de chaque méthode et de ses blocs (`TyFlowInferrer`, sous-classe de `TyBytecodeInferrer`)
+  sur un ensemble de classes (`TypeFacts on:`, `package:`, `system`). Faits : arguments de chaque
+  méthode (union des types aux sites d'appel), résultat (avec ces arguments), variables d'instance
+  (union des écritures et nil ; contenu d'une collection neuve d'après `add:`, `addFirst:`,
+  `addLast:`, `at:put:`, `addAll:` ; blocs gardés), receveur possible à chaque site, appelées ; et
+  l'origine de chaque fait (`originOfArg:of:`, `originOfIvar:in:`).
+- **Monde clos, prudent** : un sélecteur est ouvert (arguments any) s'il est poussé comme donnée
+  (`PUSH_LIT` d'un symbole, tableau littéral : `perform:`, actions, menus), envoyé par une méthode hors
+  de l'ensemble (tous ses symboles littéraux, sans lire son code) ou par le runtime (liste prise dans
+  `st/*.lisp`) ; un envoi à un receveur inconnu ou à plus de 8 classes met any aux arguments de
+  toutes les implémentations du sélecteur (`sentToAny:`, sans contributions une à une : c'était le
+  coût principal). Variables d'instance : any si aucune méthode de l'ensemble ne l'écrit (relevé
+  des `STORE_IVAR` au départ) ou si sa classe a une forme fixée par le runtime. Une collection n'a un
+  contenu que si toutes les écritures de la variable sont des `X new`/`new:` d'une même classe
+  générique et que la variable ne s'échappe pas : étiquettes sur la pile abstraite ; une lecture
+  consommée autrement que comme receveur d'une lecture ou d'un ajout connus (affectée, passée,
+  rendue, à travers une jonction) s'échappe ; un message qui peut rendre la collection elle-même
+  (`do:`, `yourself`, `copy`…) garde l'étiquette. Un bloc gardé dans une variable qui ne s'échappe
+  pas a pour arguments ceux des `value…` envoyés à cette variable.
+- **Dans une méthode** : temporaires suivies jusqu'à stabilité (passes, au plus 4, puis any : une
+  écriture dans une boucle revient à la lecture d'avant), affectation sûre (ensemble des
+  temporaires affectées sur tous les chemins, intersection aux jonctions ; sinon `| nil`),
+  temporaire écrite par un bloc (`STORE_OUTER`) any, `self` remplacé par la classe aux frontières
+  (écrit, passé) et par le receveur dans le résultat d'un envoi. Message non compris : never (l'envoi
+  lève), sauf si la classe redéfinit `doesNotUnderstand:`. Primitive : son résultat déclaré en plus
+  du code de repli. Deux défauts de l'inférence par méthode existante (affectation dans une boucle,
+  écriture par un bloc) ne sont pas repris ici.
+- **Spécialisation** (à la CPA d'Agesen, bornée) : à un site dont les types d'arguments sont plus
+  étroits que l'union des appels (ou dont le sélecteur est ouvert), le résultat est celui de
+  l'implémentation analysée avec eux ; un niveau, au plus 4 implémentations de 200 octets ; ses
+  lectures comptent pour l'appelant.
+- **Point fixe** sur une liste de travail : chaque analyse remplace les contributions de sa
+  méthode (arguments de ses appelées, écritures, ajouts, échappées), un fait changé remet en file
+  ses lecteurs. Budgets : unions de plus de 6 membres et types de plus de 3 niveaux élargis,
+  12 analyses par méthode (au-delà : une analyse en lisant any partout, puis figée), temps
+  (`timeLimitMs:` : base incomplète, refusée par l'environnement).
+- **Incrémental** (`refresh`) : méthodes remplacées, ajoutées ou retirées depuis le calcul ; leurs
+  faits et contributions retirés, les nouvelles lues et analysées, ceux qui lisaient les faits
+  changés refaits (test : une méthode remplacée, moins de 8 analyses).
+- **Usages** : `env typeFacts: f` (le vérificateur prend les arguments non déclarés, les variables
+  d'instance non déclarées et les résultats dans la base ; sans nil pour les deux premiers : le nil
+  initial d'une variable est partout et reste dans la base, `possibleNils` ; le nil d'un résultat
+  seulement si l'inférence par méthode en voit un) ; `suggestionsFor:` (annotations), `callersOf:`,
+  `calleesOf:`, `deadMethods`, `possibleDnus`, `possibleNils`, `anyShares` ; commandes du shell
+  `typecheck facts`, `factsOf: 'P'`, `noFacts`, `suggest: Foo` ; `st typecheck … --facts`. La
+  complétion et les bulles de type du Browser passent par le vérificateur : elles profitent de la
+  base installée.
+- **Contre l'exécution** (`verifyLive`) : valeurs des variables d'instance des objets vivants de
+  l'ensemble (un parcours du tas par classe, `HeapWalker`), contenu des collections (200 éléments),
+  classes vues à chaque site d'envoi (`CompiledMethod>>sendProfile` des méthodes traduites) ; les
+  mandataires passent partout. Le test écrit une variable par réflexion depuis un do-it (hors du
+  monde clos) : l'écart est signalé.
+- **Classes abstraites** (vérificateur) : un message non compris par une classe abstraite (une de
+  ses méthodes envoie `subclassResponsibility`) l'est si toutes ses sous-classes le comprennent ;
+  `Number + …` n'est plus signalé (les faits en produisent souvent).
+- **Performance** : `TyType>>printString` gardé (un type ne change plus : `=`, `hash`, `union:`
+  s'en servent), mémos par passe (implémentations par classe et sélecteur, faits par sélecteur,
+  signatures déclarées pour self, une classe, sa métaclasse, nil ; noms connus), `Set>>copy`
+  remplacé (il partage son stockage, comme `Dictionary>>copy` : l'état des jonctions changeait).
+- **Mesures sur tout le système** (`TypeFacts system`, 1037 classes, 17 762 méthodes) : 41 725
+  analyses (2,3 par méthode), 19 min sur une machine chargée (≈ 27 ms par analyse, ouverture 6 s),
+  aucune méthode figée ; arguments any 89,5 % (12 933 / 14 447 ; 97 % à l'étape 0), variables
+  d'instance any 57 % (2 051 / 3 618 ; 100 %) ; 1 423 méthodes jamais appelées en monde clos (des
+  points d'entrée : actions, tests, commandes), 244 DNU possibles, 543 nil possibles (à trier :
+  étape 3). Trop long pour la CI ; par paquet, la base se calcule en secondes.
+- **Mesures** : paquet Agenda (16 classes, 320 méthodes) : 630 analyses, environ 10 s (de 20 s
+  avant les mémos ; les passes ne se répètent plus que pour une temporaire lue avant d'être
+  réécrite) ; `st typecheck --package Agenda --facts` : les mêmes 9 problèmes que sans la base (un
+  nil copié, `nil copy` de type `UndefinedObject`, en donnait 4 de plus : normalisé en nil).
+- Tests : `tests/stl/94-typesfacts.st` (arguments, variables, contenu, blocs gardés, résultats,
+  spécialisation, ouverts, receveur inconnu, mortes, DNU, nil possibles, origines, suggestions,
+  vérificateur avec la base, `verifyLive` avec un écart provoqué, `refresh`, budget de temps) ; aussi
+  sous `ST_JIT_THRESHOLD=1`. Cliquet `#serviceMethods` 789 → 790 (`verifyLive` : `Smalltalk gc`).
+
+### Épique #214, étape 3 : couverture du noyau, mode strict (#218)
+- **Mode strict** : `<typeStrict>` dans `classTypes` (`TyClassInfo>>strict`), ou un paquet par une
+  déclaration (`env strictPackage: 'P'`, `env strict: 'Foo'`, copiés par `fork`). Le vérificateur y
+  signale tout `any` implicite : argument sans type, variable d'instance lue ou écrite sans type
+  (une fois par méthode), résultat ni déclaré ni inféré (autre que any). Genre de problème `#strict`
+  (`TypeProblem>>kind`, `TypeStats problemKinds`). Pas pendant l'inférence d'un résultat.
+- **Couverture** (`TypeCoverage`, `94-typestoolstats.st`) : par paquet, part des méthodes dont la
+  signature est déclarée (pragmas ou déclarations à part, en remontant : celle que voient les
+  appelants) et des variables d'instance déclarées ; sans vérifier (10 s pour tout le système).
+  `typecheck coverage`, `coverageOf:`, `st typecheck --all --coverage`. Suivie en CI par le cliquet
+  `tests/sunit/typecoverage.st` (planchers des paquets de base).
+- **Déclarations tirées des faits** (`TypeFacts class>>declarationsFor:`, `typecheck declarationsOf:`) :
+  deux bases sur le paquet, l'une en monde clos (arguments), l'autre aux arguments ouverts
+  (`argsOpen` : résultats valables pour tout appelant) ; méthodes sans signature (en remontant), sans
+  primitive ; une signature posée sur une classe vaut pour ses sous-classes (la recherche remonte) :
+  laissée si une redéfinition non déclarée a un résultat qui ne s'y range pas (`Collection>>sum`,
+  `Object>>size`, `Collection class>>with:` l'étaient) ; un argument qui peut être nil est déclaré
+  any (le nil vu est souvent le nil initial d'une variable lue puis passée) ; variables d'instance :
+  type des écritures, sans le nil initial (convention des déclarations écrites à la main), nil
+  seulement s'il est écrit tel quel, et seulement si toute la hiérarchie est dans le paquet.
+  Relues : 371 signatures et 19 variables d'instance (13 classes) pour les sept paquets de base
+  (`st/kernel/84-typeskernelfacts.st`, `KernelFactTypes`) ; retiré : `String>>copyReplacing:with:`.
+  Générer un paquet prend de 12 s (Nombres) à 68 s (Collections).
+- Corrections trouvées en chemin : `inject: 0 into: [...]` liait `A` à Integer par la valeur
+  initiale seule (le bloc passé n'a pas de type dans la base) : un paramètre qui est aussi le
+  résultat d'un bloc attendu vaut any quand l'argument n'est pas un bloc typé ; l'inférence par les
+  bytecodes (`TyBytecodeInferrer`) prend maintenant le type déclaré des variables d'instance
+  (`classTypes`) ; une sous-classe hors de l'ensemble peut écrire une variable héritée (base de
+  faits : hiérarchie fermée exigée) ; `self` rangé dans une temporaire fixe le type de la classe
+  (`l := self. … l := l rest` n'est plus signalé) ; `inferredSigFor:` en mode « déclaré seulement »
+  rend une `TySig` sentinelle au lieu d'un symbole (l'inférence voyait `Symbol` parmi les résultats).
+- **Mesures** : couverture des méthodes des paquets de base, avant → après : Collections 41 → 69 %,
+  Dates 43 → 75 %, Exceptions 36 → 53 %, Flux 47 → 82 %, Nombres 57 → 81 %, Objets 44 → 55 %,
+  Texte 66 → 88 % ; variables : Collections 0 → 52 %, Exceptions 0 → 13 %, Nombres 0 → 17 % ; tout le
+  système 8 → 10 %. Problèmes de tout le système : 238 → 216 (24 corrigés : les faux positifs de
+  `Number` abstrait et de `self` dans une temporaire ; 2 renommés : `self` → `Number` dans
+  `Number>>to:do:`), aucun nouveau ; ligne de base mise à jour.
+- Tests : `tests/stl/94-typesstrict.st` (strict par la classe et par le paquet dans une copie de
+  l'environnement, classe stricte entièrement typée sans problème, couverture, déclarations tirées
+  des faits) ; `tests/sunit/typecoverage.st` ; le survol du Browser (`tests/tui.rs`) montre
+  maintenant le type déclaré de `Set>>dict`.
+
+### Épique #214, étape 4 : porte en CI et outils (#219)
+- **Porte en CI** : job `types` de `ci.yml` : `./bench/types.sh` (tout le système, comparé à
+  `tests/types/baseline.txt` : un problème nouveau fait échouer, code 1) ; sur une PR, la ligne de
+  base ne peut pas avoir plus de lignes que celle de la branche visée. `--class` / `--package` avec
+  `--baseline` ne comparent que les lignes des classes vérifiées (`classNameOfLine:`) : un paquet se
+  compare à la ligne de base de tout le système sans que les autres paquets comptent comme corrigés.
+- **Refactorings guidés par les types** (`st/kernel/94-typesrefactor.st`, `TypeRefactoring`) : les
+  sites d'envoi d'un sélecteur sont classés par le type du receveur que donne la carte des types du
+  vérificateur (`TypeChecker>>spanTypes`) : `#yes` (toutes les classes possibles sont la classe visée
+  ou une sous-classe), `#maybe` (any, inconnu, protocole, union mêlée, superclasse de la classe
+  visée), `#no` (homonyme d'une autre classe). `usesOf:for:` (usages par type, plus les symboles
+  littéraux à revoir) ; `renameSelector:to:in:` renomme la famille (la classe et ses sous-classes qui
+  le définissent) et les sites `#yes`, rend les sites `#maybe` et les littéraux ; le source est
+  réécrit mot-clé par mot-clé (chaque mot-clé cherché entre la fin de la partie qui le précède et le
+  début de son argument, hors commentaires et chaînes, comme mot entier ; cascades : après le
+  message précédent). Renommer une variable d'instance n'a pas besoin des types (pas d'homonyme
+  hors de la hiérarchie) et change une forme (migration des données) : pas fait ici.
+- **Browser**, menu Types (système vivant) : « Problèmes de la catégorie… » (genre demandé : tous ou
+  un genre, liste de méthodes avec leurs notes `ligne N [genre] : message`), « Usages par type »,
+  « Renommer le sélecteur (types)… », « Faits de la méthode » (base installée, sinon celle de la
+  catégorie de la classe : arguments, résultat, receveur de chaque envoi, appelants, appelées).
+- Tests : `tests/stl/94-typesrefactor.st` (usages pour deux classes homonymes, renommage d'un
+  sélecteur à un et à deux mots-clés, cascade, commentaire, homonyme et receveurs incertains
+  laissés, erreurs ; menu du Browser par un bureau sans écran) ; `94-typescache.st` (comparaison
+  d'une classe à la ligne de base d'un paquet).
+
+### Épique #214, étape 6 : types aux frontières (#221)
+- `st/kernel/84-typesboundary.st` : `TypeConformance` (une valeur vivante comparée à un type sans
+  lui envoyer de message, contenu des collections suivies jusqu'à 200 éléments, mandataires
+  acceptés ; tirée de `TypeFacts`, qui s'en sert), `TypedBoundary` (frontière nommée : arguments et
+  résultats comparés aux **signatures déclarées** de la classe du receveur, jamais aux inférées ;
+  variables d'instance déclarées ; appels par nom à des signatures données ; types C de GObject
+  Introspection en types Smalltalk, `typeForC:`), `BoundaryTypeError` (frontière, sélecteur, quoi,
+  type attendu, valeur, **responsable** : `#sender` pour un argument, `#receiver` pour un résultat).
+- Frontières, coupées par défaut (aucun coût mesurable : `edge`, `dbtree`, `dbcodec` inchangés) :
+  vat (`aVat checkTypes` : message du vat local et d'un lien CapTP vérifié dans le tour qui le
+  traite, promesse cassée ; vat léger : vérifié à l'entrée **du côté de l'envoyeur**, parce que les
+  noms de classes ne se résolvent pas dans un vat qui a sa table de symboles, résultat vérifié à son
+  retour dans le vat appelant), bord (`anEdge checkTypes` : le mandataire compilé passe alors par le
+  chemin générique, `isPlain`), RPC (`aChannel signature:args:result:` : avant l'envoi, à
+  l'arrivée — l'erreur revient en `RpcError` à l'appelant — et au retour), FFI
+  (`aSession signature: 'Gtk.Window.set_title' args: #('utf8') result: 'none'`), base objet
+  (`aDb checkTypes: true` : un objet mal typé fait échouer le commit, rien n'est écrit).
+- Pas fait : vérification statique des envois lointains (`x eventual sel: …` : le receveur est une
+  promesse pour le vérificateur), schémas et migrations tirés des types des variables d'instance,
+  paquets et recettes (#205, #208) et code proposé (#99), qui n'existent pas encore : ils se
+  brancheront sur `TypedBoundary`.
+- Test : `tests/stl/94-typesboundary.st` (chaque frontière, coupée puis active ; responsables).
+
+### Épique #214, étape 7 : contrats à l'exécution (#222)
+- `st/kernel/94-typescontracts.st` : `TypeContracts` (activé par classe, `enableClass:`, par
+  paquet, `enablePackage:`, pour plusieurs à la fois, `enableClasses:`, le temps d'un bloc,
+  `forClasses:during:`, puis `disableClass:`, `disableAll` ; shell : `typecheck contracts: Foo`,
+  `typecheck contractsOff`). **Activation par recompilation**, comme les sondes : coupés, les
+  méthodes sont les mêmes objets (coût nul, comptes d'instructions identiques). Activés, les
+  méthodes qui ont une signature déclarée (en remontant ; jamais une inférée ; pas les primitives)
+  sont recompilées par `StCompiler` depuis leur source réécrite : garde des arguments avant la
+  première instruction, chaque `^` (dans les blocs aussi : la valeur prise avec ses parenthèses,
+  les retours imbriqués réécrits dedans) et la fin de méthode (self rendu) ; installées par
+  `primInstall:selector:` sans historique ni journal, avec la source de l'originale (les gardes
+  sont sur les lignes existantes : lignes et débogueur inchangés). Toutes les versions sont
+  compilées avant d'en installer une (le compilateur ne passe pas par les gardes : 171 s → 10 s
+  pour les collections du noyau). La désactivation remet l'originale, sauf une méthode recompilée
+  entre-temps.
+- **Désignation du responsable** : `TypeContractError` (une `BoundaryTypeError`) avec `blame` :
+  « l'appelant TcClient>>pay: » pour un argument (méthode du contexte appelant, celle qui contient
+  le bloc pour un bloc), « la méthode TcAccount>>liar » pour un résultat. Mode `#log` : les
+  violations notées (`violations`) au lieu d'être signalées. Une garde ne se vérifie pas pendant
+  une autre (drapeau posé avant tout envoi) : les classes du noyau peuvent être gardées ; le
+  contenu d'une collection : 8 éléments regardés par garde.
+- Les sept paquets de base gardés d'un coup (1 000 méthodes environ) pendant un travail ordinaire :
+  une violation, une vraie : `Behavior>>primInstall:selector:` déclarée `-> self` (déclaration de
+  la primitive et de la base de faits) alors qu'elle rend la méthode, corrigée ; ensuite aucune.
+- Tests : `tests/stl/94-typescontracts.st` (arguments, retours dans un bloc et en fin de méthode,
+  self, primitive laissée, responsables, mode #log, remise, méthode recompilée entre-temps,
+  forClasses:during:), `94-typescontractskernel.st` (paquets de base, aucune violation, 15 s).
+
+### Épique #214, étape 5 : langage des types (#220)
+Ajouts choisis d'après la ligne de base (216 problèmes après l'étape 4, tous des faux positifs
+sauf ceux corrigés) ; les autres candidats ne retiraient rien de mesuré :
+- **Paramètre de type tiré d'une classe passée en argument** : `E class` dans une signature
+  générique lie `E` à la classe passée (`infer:against:` sur les métatypes, et dans une union).
+  `on:do:` déclarée `<E: Exception> on: E class | ExceptionSet do: [:E | any] -> any` : dans
+  `[…] on: StParseError do: [:e | e line]`, `e` est un `StParseError` ; un `ExceptionSet` ou une
+  classe inconnue laissent `any`. **23 faux positifs retirés** (« Exception ne comprend pas #line »,
+  `#position`, `#code`…), aucun nouveau ; `on: Error do: [:e | e line]` reste signalé (vrai).
+- **Tuples** : un tableau littéral aux éléments de types différents est un tuple,
+  `#('Left' -1 0)` : `(String, Integer, Integer)` (syntaxe nouvelle, relue à l'identique :
+  `(A, B)` ; `(A)` reste un groupement) ; pour tout le reste un `Array` de l'union ; `at:` d'un
+  indice littéral, `first`, `last` rendent le type de l'élément ; une variable qui le reçoit garde
+  l'`Array` (`widen:` : une autre affectation pourrait changer la taille, jamais de faux type).
+  **8 faux positifs retirés** (`Desktop class>>defaultActions`).
+- Ligne de base : 216 → 185 problèmes. Non retenus : types littéraux de symboles, alias,
+  intersections, surcharge, variance, utilisation avant affectation (aucun problème ni `any` de la
+  mesure ne s'en va ; la plus grosse part restante, `pegR` des grammaires générées, 60 lignes, vient
+  de la règle « type fixé par la première affectation », pas du langage).
+- Test : `tests/stl/38-typeslanguage.st`.
+
+### Épique #214, étape 8 : types et optimiseur adaptatif (#223)
+- Le profil des envois ne voit que les sites déjà exécutés : un site d'une branche froide pendant
+  la chauffe reste un envoi dans la version optimisée, qui n'est pas refaite quand la branche
+  chauffe (une garde qui ne passe pas retombe sur l'envoi, sans désoptimisation). `Optimizer
+  typeHints:` (variable partagée `TypeHints`, nil par défaut : rien ne change) donne à
+  `chooseSites` les sites que le profil n'a pas vus (absents, ou vus sans classe : jamais
+  exécutés) avec les classes de leur receveur ; ils sont inlinés comme ceux du profil, derrière
+  leurs gardes de classe (le typage n'est pas sûr). Compte `#typedSites` dans `Optimizer stats`.
+- `st/kernel/94-typesspeculation.st` : `TypeSpeculation` (`install:` une base de faits,
+  `uninstall`) : les sites de la base de faits (mêmes pc que le profil), un type en classes
+  concrètes (une classe sans sous-classe, ou la classe et ses feuilles, 4 au plus ; `Boolean` :
+  `True`, `False` ; nil ignoré ; any, protocole, nom inconnu : rien).
+- Mesure (`tests/sunit/optimizertypes.st`) : une méthode chauffée branche froide, puis la branche
+  chauffe : sans types la méthode est refusée (rien à inliner), avec la base de faits le site est
+  inliné (deux classes, gardes) : 1 095 038 → 494 075 instructions pour 1 000 tours (−55 %), mêmes
+  résultats, garde qui ne passe pas correcte. Mais pour un retour rapide (`x [ ^x ]`) l'inlining
+  derrière deux gardes coûte plus que l'envoi (380 851 → 441 944) : l'optimiseur fait déjà ce choix
+  pour les sites du profil ; les types ne changent pas ses critères.
+- Non fait : la chauffe des bancs longs n'est pas mesurée avec les types (base de faits de tout le
+  système : 19 min ; les bancs tournent sans `TypeHints`, inchangés) ; aucune garde retirée (la
+  base de faits n'est pas prouvée sûre : #98). Désoptimisations : aucune de plus par construction
+  (sites typés derrière des gardes qui retombent sur l'envoi).

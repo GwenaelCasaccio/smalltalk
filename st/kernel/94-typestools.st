@@ -117,9 +117,22 @@ Command subclass: TypecheckCommand [
   typecheck file: ''x.st''          a source file, checked without loading it
   typecheck source: ''…''           a source text (GNU class syntax, Eval)
   typecheck on / off              type problems shown when compiling in the Browser
+  typecheck stats                 whole system : share of any, problems by kind, time (slow)
+  typecheck baseline              whole system : one line per problem (Class>>sel, kind, message)
+  typecheck facts                 whole system : type facts across methods (arguments from the call
+                                  sites, instance variables, results), used by the checker (slow)
+  typecheck factsOf: ''Agenda''     the same for one package ; typecheck noFacts : back to without
+  typecheck suggest: Foo          annotations proposed by the facts for a class
+  typecheck coverage              share of declared methods and instance variables, by package
+  typecheck coverageOf: ''Agenda''  the same for one package
+  typecheck declarationsOf: ''P''   declarations drawn from the facts for a package, to review
+  typecheck contracts: Foo        run-time contracts for a class (or a package name) : guards on
+                                  declared arguments and results, blame on the caller or the method
+  typecheck contractsOff          every guarded method back to its original
 types are written in pragmas: <args: #(''Integer'') returns: ''String | nil''>, <arg: #x type: ''T''>,
 <var: #t type: ''Array<T>''>, <typeParams: ''T''> ; instance variables in a class method
-classTypes [ <ivar: #a type: ''Integer''> ] ; untyped code is any (see docs/types.md)' ]
+classTypes [ <ivar: #a type: ''Integer''> ] ; <typeStrict> there : no implicit any in the class ;
+untyped code is any (see docs/types.md)' ]
   value [ ^self help ]
   classNamed: x [
     | c |
@@ -447,6 +460,97 @@ Browser extend [
     ToolJob run: [[TypeChecker checkClasses: env classes in: env] on: Error do: [:e | 'Erreur : ' , e messageText]]
       in: desktop then: [:ps | self showTypeProblems: ps title: 'Types : ' , env name]
   ]
+  "--- épique #214, étape 4 : problèmes d'une catégorie (filtre par genre), usages par type,
+   renommage guidé par les types, faits de la méthode (système vivant)"
+  typeCheckCategory [
+    | cat |
+    cat := self selectedCategory.
+    cat isNil ifTrue: [^desktop message: 'Choisir une catégorie'].
+    desktop prompt: 'Genre des problèmes (tous, ' , (TypeStats problemKinds inject: '' into: [:a :k | a isEmpty ifTrue: [k] ifFalse: [a , ', ' , k]]) , ') :'
+      initial: 'tous' then: [:k | | kind classes |
+        kind := (k isNil or: [k trimSeparators isEmpty or: [k trimSeparators = 'tous']]) ifTrue: [nil] ifFalse: [k trimSeparators asSymbol].
+        (kind isNil or: [TypeStats problemKinds includes: kind]) ifFalse: [^desktop message: 'Genre inconnu : ' , k].
+        classes := TypeStats allClasses select: [:c | c category = cat name].
+        desktop message: 'Vérification des types de ' , cat name , '…'.
+        ToolJob run: [[| ps |
+            ps := TypeChecker checkClasses: (classes collect: [:c | env mirrorOn: c]) in: env.
+            kind isNil ifTrue: [ps] ifFalse: [ps select: [:p | p kind == kind]]] on: Error do: [:e | 'Erreur : ' , e messageText]]
+          in: desktop then: [:ps | self showTypeProblems: ps title: 'Types : ' , cat name , (kind isNil ifTrue: [''] ifFalse: [' (' , kind , ')'])]]
+  ]
+  "sélecteur et classe choisis (système vivant), nil sinon"
+  selectedLiveMethod [
+    | sel c |
+    env isLive ifFalse: [^nil].
+    sel := selList selectedItem.
+    (sel isNil or: [self target isNil]) ifTrue: [^nil].
+    c := self target reflectee.
+    (c isKindOf: Behavior) ifFalse: [^nil].
+    ^{sel asSymbol. c}
+  ]
+  usesByType [
+    | p |
+    p := self selectedLiveMethod.
+    p isNil ifTrue: [^desktop message: 'Choisir une méthode'].
+    desktop message: 'Usages de ' , (p at: 1) , ' par type…'.
+    ToolJob run: [[TypeRefactoring new usesOf: (p at: 1) for: (p at: 2)] on: Error do: [:e | 'Erreur : ' , e messageText]]
+      in: desktop then: [:d | self showUses: d title: 'Usages de ' , (p at: 2) name , '>>' , (p at: 1)]
+  ]
+  renameByType [
+    | p |
+    p := self selectedLiveMethod.
+    p isNil ifTrue: [^desktop message: 'Choisir une méthode'].
+    desktop prompt: 'Renommer ' , (p at: 1) , ' (' , (p at: 2) name , ' et ses sous-classes, envois sûrs) en :' initial: (p at: 1) then: [:n |
+      (n isNil or: [n trimSeparators isEmpty or: [n trimSeparators = (p at: 1)]]) ifFalse: [| d |
+        d := [TypeRefactoring new renameSelector: (p at: 1) to: n trimSeparators asSymbol in: (p at: 2)] on: Error do: [:e | e messageText].
+        d isString ifTrue: [^desktop message: d].
+        self refreshSelectors.
+        self showUses: d title: 'Renommé : ' , (p at: 1) , ' → ' , n trimSeparators]]
+  ]
+  "usages ou résultat d'un renommage : une fenêtre de méthodes, une note par site"
+  showUses: d title: aString [
+    | notes ms add |
+    d isString ifTrue: [^desktop message: d].
+    notes := Dictionary new. ms := OrderedCollection new.
+    add := [:m :note | | mm |
+      mm := env mirrorOnMethod: m.
+      (notes includesKey: mm) ifFalse: [ms add: mm].
+      (notes at: mm ifAbsentPut: [OrderedCollection new]) add: note].
+    (d at: #changed ifAbsent: [#()]) do: [:m | add value: m value: 'renommé'].
+    (d at: #yes ifAbsent: [#()]) do: [:e | add value: (e at: 1) value: 'sûr : receveur ' , (e at: 3)].
+    (d at: #maybe ifAbsent: [#()]) do: [:e | add value: (e at: 1) value: 'à revoir : receveur ' , (e at: 3)].
+    (d at: #literal ifAbsent: [#()]) do: [:m | add value: m value: 'à revoir : symbole littéral'].
+    ms isEmpty ifTrue: [^desktop message: aString , ' : rien'].
+    MethodList openIn: desktop title: aString , ' (' , ms size printString , ')' methods: ms notes: notes
+  ]
+  "faits de la méthode choisie : base installée, sinon celle de la catégorie de sa classe"
+  factsOfMethod [
+    | p |
+    p := self selectedLiveMethod.
+    p isNil ifTrue: [^desktop message: 'Choisir une méthode'].
+    desktop message: 'Faits de ' , (p at: 1) , '…'.
+    ToolJob run: [[| f |
+        f := TypeEnvironment standard typeFacts.
+        f isNil ifTrue: [f := TypeFacts on: (TypeStats allClasses select: [:c | c category = (p at: 2) instanceClass category]). f run].
+        f isComplete ifTrue: [f] ifFalse: ['Faits : base incomplète']] on: Error do: [:e | 'Erreur : ' , e messageText]]
+      in: desktop then: [:f | self showFacts: f of: ((p at: 2) compiledMethodAt: (p at: 1))]
+  ]
+  showFacts: f of: m [
+    | notes ms add args res |
+    f isString ifTrue: [^desktop message: f].
+    notes := Dictionary new. ms := OrderedCollection new.
+    add := [:x :note | | mm |
+      mm := env mirrorOnMethod: x.
+      (notes includesKey: mm) ifFalse: [ms add: mm].
+      (notes at: mm ifAbsentPut: [OrderedCollection new]) add: note].
+    args := f argTypesOf: m.
+    res := f resultOf: m.
+    add value: m value: 'arguments ' , (args isNil ifTrue: ['?'] ifFalse: [(args collect: [:t | t printString]) asArray printString]) ,
+      ', résultat ' , (res isNil ifTrue: ['?'] ifFalse: [res printString]).
+    (f sitesOf: m) keysAndValuesDo: [:pc :t | add value: m value: 'envoi #' , ((f selectorAt: pc in: m) ifNil: ['?']) , ' à ' , t printString].
+    (f callersOf: m) do: [:x | add value: x value: 'appelle ' , m selector].
+    (f calleesOf: m) do: [:x | add value: x value: 'appelée par ' , m selector].
+    MethodList openIn: desktop title: 'Faits de ' , m methodClass name , '>>' , m selector methods: ms notes: notes
+  ]
   showTypeProblems: ps title: aString [
     | notes ms |
     ps isString ifTrue: [^desktop message: ps].
@@ -457,7 +561,7 @@ Browser extend [
       m := p methodMirror.
       m isNil ifFalse: [
         (notes includesKey: m) ifFalse: [ms add: m].
-        (notes at: m ifAbsentPut: [OrderedCollection new]) add: 'ligne ' , p line printString , ' : ' , p message]].
+        (notes at: m ifAbsentPut: [OrderedCollection new]) add: 'ligne ' , p line printString , ' [' , p kind , '] : ' , p message]].
     MethodList openIn: desktop title: aString , ' (' , ps size printString , ')' methods: ms notes: notes.
     desktop message: ps size printString , ' problème(s) de types dans ' , ms size printString , ' méthode(s)'
   ]
@@ -602,5 +706,5 @@ Inspector extend [
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Behavior Browser Change ChangesTool Character Command Dictionary Error Fs Inspector
   LiveEnvironment MethodList Object OrderedCollection RunError Smalltalk StParseError StParser String ToolEval
-  ToolJob TyContext TyRef TySig TyType TypeChecker TypeEnvironment TypeParser TypeProblem TypeSyntaxError
-  Workspace WriteStream"
+  ToolJob TyContext TyRef TySig TyType TypeChecker TypeEnvironment TypeFacts TypeParser TypeProblem
+  TypeRefactoring TypeStats TypeSyntaxError Workspace WriteStream"

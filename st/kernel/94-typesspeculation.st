@@ -1,0 +1,59 @@
+"Typage, épique #214, étape 8 : les types comme points de départ de l'optimiseur adaptatif. Le
+ profil des envois ne connaît que les sites déjà exécutés : un site d'une branche encore froide au
+ moment de l'optimisation reste un envoi, et la version optimisée n'est pas refaite quand la
+ branche chauffe. TypeSpeculation donne à l'optimiseur (Optimizer typeHints:) les classes des
+ receveurs de ces sites d'après la base de faits (TypeFacts, étape 2 : interprétation des
+ bytecodes, mêmes numéros de pc que le profil) : une classe sans sous-classe, ou les classes
+ concrètes d'une petite hiérarchie (4 au plus, comme un site du profil). Le typage n'étant pas sûr,
+ ces sites sont inlinés comme ceux du profil, derrière leurs gardes de classe : une garde qui ne
+ passe pas retombe sur l'envoi normal, jamais de désoptimisation de plus. Les sites vus par le
+ profil gardent les classes du profil.
+
+   TypeSpeculation install: (TypeFacts package: 'Banque') run; yourself.
+   TypeSpeculation uninstall."
+Object subclass: TypeSpeculation [
+  | facts memo maxClasses |
+  TypeSpeculation class >> on: aTypeFacts [ ^self basicNew setFacts: aTypeFacts ]
+  TypeSpeculation class >> install: aTypeFacts [ ^Optimizer typeHints: (self on: aTypeFacts) ]
+  TypeSpeculation class >> uninstall [ Optimizer typeHints: nil ]
+  setFacts: aTypeFacts [ facts := aTypeFacts. memo := IdentityDictionary new. maxClasses := 4 ]
+  facts [ ^facts ]
+  "pc d'un envoi de aMethod -> classes possibles de son receveur (les sites sans type utile absents)"
+  sitesOf: aMethod [
+    ^memo at: aMethod ifAbsent: [| d |
+      d := Dictionary new.
+      (facts sitesOf: aMethod) keysAndValuesDo: [:pc :t | | cs |
+        cs := self classesOf: t.
+        cs isNil ifFalse: [d at: pc put: cs]].
+      memo at: aMethod put: d]
+  ]
+  "classes concrètes d'un type (nil : any, protocole, nil, trop de classes, nom inconnu)"
+  classesOf: t [
+    | r |
+    (t isAny or: [t isUnknown or: [t isNever]]) ifTrue: [^nil].
+    r := OrderedCollection new.
+    t members do: [:m | | cs |
+      m isNilType ifFalse: [
+        cs := self classesOfMember: m.
+        cs isNil ifTrue: [^nil].
+        cs do: [:c | (r includes: c) ifFalse: [r add: c]]]].
+    (r isEmpty or: [r size > maxClasses]) ifTrue: [^nil].
+    ^r asArray
+  ]
+  classesOfMember: m [
+    | c leaves |
+    (m isRef and: [m isProtocol not]) ifFalse: [^nil].
+    c := TypeEnvironment standard liveClassNamed: m name.
+    c isNil ifTrue: [^nil].
+    m name = 'Boolean' ifTrue: [^{True. False}].
+    leaves := (({c} , c allSubclasses asArray) select: [:k | k subclasses isEmpty]) asArray.
+    "la classe elle-même peut avoir des instances (sauf une classe abstraite, qu'on ne sait pas dire) :
+     gardée avec ses feuilles"
+    (leaves includes: c) ifFalse: [leaves := {c} , leaves].
+    leaves size > maxClasses ifTrue: [^nil].
+    ^leaves
+  ]
+]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Dictionary False IdentityDictionary Object Optimizer OrderedCollection True TypeEnvironment"

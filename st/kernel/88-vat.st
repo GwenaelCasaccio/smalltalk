@@ -348,10 +348,28 @@ Object subclass: Vat [
       target promiseState pipe: selector arguments: args resolver: r.
       ^r promise].
     (self admitMessage: r) ifFalse: [^r promise].
-    self enqueue: [r resolveBy: [target perform: selector withArguments: args]].
+    self enqueue: [r resolveBy: [props == nil
+      ifTrue: [target perform: selector withArguments: args]
+      ifFalse: [self typedPerform: selector arguments: args to: target]]].
     ^r promise
   ]
   propertyAt: k [ ^props isNil ifTrue: [nil] ifFalse: [props at: k ifAbsent: [nil]] ]
+  "types aux frontières (épique #214, étape 6, 84-typesboundary.st) : les messages reçus par ce
+   vat sont vérifiés à l'arrivée d'après les signatures déclarées de la classe du receveur ;
+   arguments mal typés : BoundaryTypeError (responsable : l'envoyeur), qui casse la promesse ;
+   résultat mal typé : responsable le receveur"
+  checkTypes [ self propertyAt: #typedBoundary put: (TypedBoundary named: 'vat ' , (name ifNil: ['sans nom'])) ]
+  checkTypes: aBoolean [ aBoolean ifTrue: [self checkTypes] ifFalse: [props isNil ifFalse: [props removeKey: #typedBoundary ifAbsent: [nil]]] ]
+  typedBoundary [ ^self propertyAt: #typedBoundary ]
+  "un message reçu : vérifié si le vat vérifie les types, sinon envoyé tel quel"
+  typedPerform: selector arguments: args to: target [
+    | b |
+    props == nil ifTrue: [^target perform: selector withArguments: args].
+    b := props at: #typedBoundary ifAbsent: [nil].
+    b isNil ifTrue: [^target perform: selector withArguments: args].
+    b check: selector arguments: args receiver: target.
+    ^b checkResult: (target perform: selector withArguments: args) of: selector receiver: target
+  ]
   propertyAt: k put: v [ props isNil ifTrue: [props := IdentityDictionary new]. ^props at: k put: v ]
   printOn: aStream [
     aStream nextPutAll: 'a Vat ('.
@@ -556,17 +574,22 @@ Object subclass: LightRef [
    valeur passe la frontière dans son tour ; les rappels inscrits sur la promesse tournent dans
    le vat qui les a inscrits, l'appelant)"
   lightDeliver: selector arguments: args [
-    | src dst r wrapped |
+    | src dst r wrapped b |
     src := Vat current.
     dst := owner.
     r := PromiseResolver new.
     dst isDead ifTrue: [r break: VatGone new. ^r promise].
     (dst admitMessage: r) ifFalse: [^r promise].
+    "types aux frontières : vérifiés à l'entrée dans le vat, du côté de l'envoyeur (les noms des
+     classes ne se résolvent pas dans un vat qui a sa table de symboles), le résultat à son retour"
+    b := dst typedBoundary.
+    b isNil ifFalse: [[b check: selector arguments: args receiver: target] on: Error do: [:e | r break: e. ^r promise]].
     wrapped := args isEmpty ifTrue: [args] ifFalse: [args collect: [:a | Vat wrap: a from: src to: dst]].
     dst enqueue: [| ok v |
       ok := true.
       v := [target perform: selector withArguments: wrapped] on: Error do: [:e | ok := false. e return: e].
       ok ifTrue: [r resolve: (Vat wrap: v from: dst to: src)] ifFalse: [r break: v]].
+    b isNil ifFalse: [^r promise then: [:x | b checkResult: x of: selector receiver: target]].
     ^r promise
   ]
   doesNotUnderstand: aMessage [ ^Vat current send: aMessage selector arguments: aMessage arguments to: self ]
@@ -956,6 +979,6 @@ BindingTable subclass: VatView [
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Association Behavior BindingTable BoxedFloat64 ByteArray Character Compiler Delay Dictionary
   DomainError Error Exception False Fraction IdentityDictionary IdentitySet LargeNegativeInteger
-  LargePositiveInteger LinkError NonBooleanReceiver Object OrderedCollection Primitive Process Processor Semaphore
-  SharedQueue SmallFloat64 SmallInteger Smalltalk StCompiler String Symbol Transcript True UndefinedObject
-  VatSymbols WriteStream"
+  LargePositiveInteger LinkError NonBooleanReceiver Object OrderedCollection Primitive Process Processor
+  Semaphore SharedQueue SmallFloat64 SmallInteger Smalltalk StCompiler String Symbol Transcript True
+  TypedBoundary UndefinedObject VatSymbols WriteStream"

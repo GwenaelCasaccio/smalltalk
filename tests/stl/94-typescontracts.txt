@@ -1,0 +1,37 @@
+--- coupés
+'menteur'
+false
+--- activés
+6
+true
+false
+true
+5
+contrat de TcAccount>>deposit: : argument 1 : String au lieu de Integer (responsable : l'appelant UndefinedObject>>doit)
+contrat de TcAccount>>deposit: : argument 1 : String au lieu de Integer (responsable : l'appelant TcClient>>pay:)
+contrat de TcAccount>>liar : résultat : String au lieu de Integer (responsable : la méthode TcAccount>>liar)
+7
+contrat de TcAccount>>pick: : résultat : String au lieu de Integer (responsable : la méthode TcAccount>>pick:)
+contrat de TcAccount>>touch : résultat : TcAccount au lieu de Integer (responsable : la méthode TcAccount>>touch)
+a TcAccount
+contrat de TcAccount>>empty: : argument 1 : SmallInteger au lieu de String (responsable : l'appelant UndefinedObject>>doit)
+3
+SmallInteger
+(#sender 'l'appelant UndefinedObject>>doit' 'argument 1' )
+(#receiver 'la méthode TcAccount>>liar' )
+--- mode #log
+(3/2)
+'menteur'
+contrat de TcAccount>>deposit: : argument 1 : Fraction au lieu de Integer (responsable : l'appelant UndefinedObject>>doit)
+contrat de TcAccount>>deposit: : résultat : Fraction au lieu de Integer (responsable : la méthode TcAccount>>deposit:)
+contrat de TcAccount>>liar : résultat : String au lieu de Integer (responsable : la méthode TcAccount>>liar)
+--- désactivés
+true
+false
+'menteur'
+--- recompilée entre-temps : laissée
+42
+--- pendant un bloc
+contrat de TcAccount>>deposit: : argument 1 : String au lieu de Integer (responsable : l'appelant UndefinedObject>>doit)
+false
+0

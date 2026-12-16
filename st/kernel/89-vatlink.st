@@ -449,7 +449,7 @@ Object subclass: VatConnection [
       ifFalse: [r isDone ifFalse: [
       Vat local enqueue: [| v |
         "la pile se relève dans le gestionnaire : ses contextes seront recyclés ensuite"
-        v := [target perform: sel withArguments: args] on: Error do: [:e |
+        v := [Vat local typedPerform: sel arguments: args to: target] on: Error do: [:e |
           r break: (RemoteError new setClass: ((e isKindOf: RemoteError) ifTrue: [e remoteClass] ifFalse: [e class name asString])
             text: e messageText asString frames: (self framesTextOf: e)).
           nil].

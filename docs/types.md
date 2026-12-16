@@ -178,7 +178,13 @@ Toutes les sous-classes de `TypeDeclarations` sont appliquées à `TypeEnvironme
   typecheck file: 'account.st'          "vérifié sans être chargé"
   typecheck source: 'Object subclass: Q [ f [ ^3 foo ] ]'
   typecheck                             "aide"
+  typecheck stats                       "mesures sur tout le système (≈ 6 min)"
+  typecheck baseline                    "problèmes de tout le système, une ligne chacun"
   ```
+
+- **Depuis la ligne de commande** : `st typecheck --all` vérifie tout le système, réparti dans des VM enfants (`--jobs N`, 4 par défaut ; mêmes problèmes quel que soit leur nombre). `--class C` et `--package P` (catégorie `P` ou `P-…`) restreignent ; `--baseline F` compare à une ligne de base (lignes `+` nouvelles, `-` corrigées ; code de sortie 1 s'il y a des problèmes nouveaux) et `--update` la réécrit ; `--stats` ajoute les mesures.
+- **Cache** : `checkClass:` garde les problèmes de chaque méthode tant qu'elle, les méthodes dont elle a utilisé le résultat inféré et la structure qui la concerne (sélecteurs qu'elle envoie, sa classe) ne changent pas. Revérifier un système inchangé est alors presque immédiat ; une méthode remplacée ne fait revérifier que ses appelants. `TypeEnvironment standard cacheEnabled: false` le coupe.
+- **Mesures** : `./bench/types.sh` vérifie tout le système et donne la part de `any` par genre (receveurs, envois, arguments, variables d'instance, temporaires, résultats, éléments) et par paquet, les problèmes par genre, le temps de chaque phase (analyse, vérification, inférence des résultats, annotations, index), les classes et méthodes les plus lentes. Il compare ensuite les problèmes à la ligne de base `tests/types/baseline.txt` (une ligne `Classe>>sélecteur⇥genre⇥message` par problème, triées) ; `--update` la réécrit. Par le code : `TypeStats system`, `TypeStats classes: #(…)`, puis `report`, `baseline`, `percent: #argument`, `problemsOfKind: #maybeNil`.
 
 - **Par le code** : `TypeChecker checkClass: Account`, `checkMethod: source in: Account`, `checkSource: texte` et `checkClasses: miroirs in: environnement` rendent des `TypeProblem` (`line`, `message`, `method`).
 - **Carte des types** : `TypeChecker typeMapOf: source in: Account` rend une `TypeMap`, base des outils du bureau. Elle contient les plages du source (`TypeSpan` : début, fin, nom, genre, type, origine) et les problèmes.
@@ -187,12 +193,92 @@ Toutes les sous-classes de `TypeDeclarations` sont appliquées à `TypeEnvironme
   - `typeMapOfDoIt: texte receiver: objet values: dictionnaire` traite un do-it : les variables de la session ont le type de leur valeur, et une variable affectée sans déclaration est suivie comme un temporaire.
   - `TyType ofValue: v` donne le type d'une valeur.
 
+## Faits entre les méthodes
+
+Le vérificateur ne voit qu'une méthode à la fois. La **base de faits** (`TypeFacts`) suit les valeurs d'une méthode à l'autre, sur un ensemble de classes, en interprétant les bytecodes :
+
+- les **arguments** d'une méthode sans déclaration ont l'union des types passés à ses sites d'appel ;
+- les **variables d'instance** sans déclaration ont l'union de leurs écritures (et nil). Une collection créée par `X new` dans la variable a pour contenu ce qu'on y ajoute (`add:`, `at:put:`, `addAll:`…), tant que la variable ne s'échappe pas de ses méthodes ; un bloc qu'on y garde reçoit les arguments des `value…` qu'on lui envoie ;
+- le **résultat** de chaque méthode est calculé avec ces arguments, et même pour les types d'arguments d'un site d'appel (spécialisation bornée) ;
+- à chaque **site d'envoi**, les classes possibles du receveur ; d'où le graphe d'appels.
+
+Le monde est clos : les appelants d'une méthode sont les envois du code installé. Un sélecteur qui peut venir d'ailleurs (nommé comme donnée pour `perform:` ou un menu, envoyé hors de l'ensemble, par le runtime, ou à un receveur inconnu) a des arguments `any`. Ne sont pas vus : les sélecteurs construits (`asSymbol`), les do-its, les écritures réflexives (`instVarAt:put:`, base objet). Dans le doute, le fait vaut `any`, jamais un faux type.
+
+```smalltalk
+f := TypeFacts system.               "ou TypeFacts on: {Account. Bank}, TypeFacts package: 'Agenda'"
+f run.
+f argTypesOf: (Account >> #deposit:).        "#(Integer)"
+f ivarTypeNamed: 'history' in: Account.      "OrderedCollection<Transaction> | nil"
+f originOfArg: 1 of: (Account >> #deposit:). "'appels de (…)'"
+f suggestionsFor: Account.                   "pragmas à écrire"
+f deadMethods. f possibleDnus. f possibleNils. f callersOf: (Account >> #deposit:).
+f verifyLive.                                "faits comparés aux objets vivants et aux profils du JIT"
+TypeEnvironment standard typeFacts: f.       "le vérificateur, le Browser, la complétion s'en servent"
+f refresh.                                   "après des changements : seulement ce qui en dépend"
+```
+
+Au shell : `typecheck facts` (tout le système), `typecheck factsOf: 'Agenda'`, `typecheck suggest: Account`, `typecheck noFacts` ; à la ligne de commande : `st typecheck --all --facts`. Avec la base, le vérificateur ne prend pas le nil initial des variables d'instance ni celui des arguments (`possibleNils` les donne à part). Une classe abstraite (une de ses méthodes envoie `subclassResponsibility`) comprend un message que toutes ses sous-classes comprennent.
+
+## Mode strict et couverture
+
+Une classe se passe en **mode strict** par `<typeStrict>` dans sa méthode `classTypes` (avec ses `<ivar:type:>`), un paquet entier par une déclaration (`env strictPackage: 'Noyau-Dates'` dans le `declareIn:` d'une sous-classe de `TypeDeclarations`, ou `env strict: 'Foo'`). Le code strict n'a pas de `any` implicite : chaque argument a un type déclaré, chaque variable d'instance lue ou écrite aussi, et le résultat est déclaré ou inféré autre que `any`. `any` écrit reste permis. Les manques sont des problèmes du genre `#strict` :
+
+```
+Foo>>bump: : strict : argument n sans type (any implicite)
+Foo>>label : strict : variable d'instance name sans type (any implicite)
+```
+
+La **couverture** est la part des méthodes dont la signature est déclarée (pragmas ou déclarations à part ; une signature héritée compte, c'est celle que voient les appelants) et des variables d'instance déclarées, par paquet : `typecheck coverage`, `typecheck coverageOf: 'Agenda'`, `st typecheck --all --coverage`, `TypeCoverage classes: …`. Elle se calcule sans vérifier (quelques secondes). Les paquets de base ont un plancher (`tests/sunit/typecoverage.st`) : une couverture ne fait que monter.
+
+Pour annoter un paquet à partir de la base de faits : `typecheck declarationsOf: 'Noyau-Nombres'` écrit des déclarations à relire (`env class: 'Float' sigs: #('cos -> Float' …)`, `env class: 'Dictionary' ivars: #('keys' 'Array | nil' …)`). Seules les méthodes sans signature (en remontant) et sans primitive y sont ; le résultat vient d'une base où tous les arguments sont `any` (il vaut pour tout appelant), les arguments du monde clos (à relire) ; une méthode dont une redéfinition a un résultat qui ne s'y range pas est laissée (la signature cacherait la redéfinition) ; une variable d'instance n'a un type que si toute sa hiérarchie est dans le paquet. Les déclarations des paquets de base ainsi obtenues sont dans `st/kernel/84-typeskernelfacts.st`.
+
+## Tuples et classes en argument
+
+Un tableau littéral aux éléments de types différents est un tuple : `#('Left' -1 0)` a le type `(String, Integer, Integer)`, et `t at: 1` est une `String` (indice littéral ; aussi `first`, `last`). Pour le reste, c'est un `Array<String | Integer>` ; une variable qui reçoit un tuple est un `Array`.
+
+Une signature générique peut lier un paramètre à une classe passée en argument : `<E: Exception> on: E class | ExceptionSet do: [:E | any] -> any` donne au bloc de `on: ZeroDivide do: [:e | …]` un argument `ZeroDivide`.
+
+## Types aux frontières
+
+Le typage n'est pas sûr : là où des valeurs arrivent d'ailleurs, on peut les comparer aux types déclarés (seulement aux signatures déclarées, jamais aux inférées). Coupé par défaut ; une violation est une `BoundaryTypeError` qui dit la frontière, le type attendu, la valeur reçue et le responsable (l'envoyeur pour un argument, le receveur pour un résultat).
+
+```smalltalk
+aVat checkTypes.                                   "messages reçus par le vat : promesse cassée"
+anEdge checkTypes.                                 "messages qui traversent un bord"
+channel signature: 'add' args: #('Integer' 'Integer') result: 'Integer'.     "RPC"
+ffi signature: 'Gtk.Window.set_default_size' args: #('gint' 'gint') result: 'none'.
+db checkTypes: true.                               "variables d'instance déclarées, au commit"
+(TypedBoundary named: 'essai') check: #deposit: arguments: {x} receiver: anAccount.
+```
+
+## Contrats à l'exécution
+
+En test ou en débogage, `TypeContracts` recompile les méthodes typées d'une classe ou d'un paquet avec des gardes ; coupés (par défaut), rien ne change. Une violation est une `TypeContractError` qui désigne le responsable : l'appelant (sa méthode) pour un argument, la méthode elle-même pour un résultat.
+
+```smalltalk
+TypeContracts forClasses: {Account} during: [AccountTest suite run].
+TypeContracts enablePackage: 'Banque'.   TypeContracts mode: #log.   TypeContracts violations.
+TypeContracts disableAll.
+```
+
+Au shell : `typecheck contracts: Account`, `typecheck contractsOff`. Les primitives ne sont pas gardées ; une méthode gardée garde sa source et ses lignes.
+
+## Types et optimiseur
+
+`TypeSpeculation install: (TypeFacts package: 'Banque') run; yourself` donne à l'optimiseur adaptatif les types des receveurs des sites que son profil n'a pas vus (branches froides pendant la chauffe) : ils sont inlinés derrière des gardes de classe, comme ceux du profil. `TypeSpeculation uninstall` revient au profil seul (par défaut).
+
+## Refactorings guidés par les types et CI
+
+`TypeRefactoring new usesOf: #deposit: for: Account` classe les envois de `deposit:` d'après le type de leur receveur : sûrs (le receveur ne peut être qu'un `Account` ou une sous-classe), à revoir (receveur `any`, union avec une autre classe, superclasse) ; les envois à un homonyme d'une autre classe ne sont pas rendus, les symboles littéraux (`perform:`, actions) sont à revoir. `renameSelector: #deposit: to: #credit: in: Account` renomme les définitions de `Account` et de ses sous-classes et les envois sûrs, et rend le reste. Au Browser (menu Types) : « Usages par type », « Renommer le sélecteur (types)… », « Faits de la méthode », « Problèmes de la catégorie… » (filtre par genre).
+
+En CI, le job `types` vérifie tout le système contre `tests/types/baseline.txt` : un problème nouveau le fait échouer. Corriger le problème, ou, s'il est voulu (faux positif accepté), réécrire la ligne de base (`./bench/types.sh --update`) ; sur une PR, la ligne de base ne peut pas grandir. Pour un paquet : `st typecheck --package P --baseline tests/types/baseline.txt` (seulement les lignes de ses classes).
+
 ## Limites
 
 - Le typage n'est **pas sûr**, comme celui de TypeScript : `any`, la covariance des génériques, la bivariance des arguments de messages, le rétrécissement des variables d'instance et l'absence de contrôle d'« utilisation avant affectation » laissent passer des erreurs. Le but est d'attraper les erreurs courantes, pas de prouver un programme.
-- L'inférence du vérificateur ne porte que sur les résultats des méthodes : les variables d'instance non annotées y restent `any`. Seul l'inspecteur montre, à la demande, le type de leurs écritures pour une classe donnée. Sur tout le système, la part de `any` parmi les affectations de temporaires sans type passe de 65 % à 57 % environ.
+- Sans base de faits, l'inférence du vérificateur ne porte que sur les résultats des méthodes : les arguments et les variables d'instance non annotés y restent `any`. La base les infère, sous l'hypothèse du monde clos (voir plus haut) ; son calcul sur tout le système prend plusieurs minutes.
 - Il n'y a pas de surcharge : une signature par sélecteur et par classe.
 - Il n'y a pas non plus de types littéraux (`#foo`), ni d'intersections, ni d'alias de types.
 - Un pragma `<ivar:…>` écrit dans le corps d'une classe n'est vu que quand on vérifie le texte source (`typecheck file:`). Pour une classe chargée, il faut passer par `classTypes`.
-- La vérification passe par le parser écrit en Smalltalk : compter environ 0,8 s par classe du noyau. Elle reste rapide pour une méthode au Ctrl-S.
+- La vérification passe par le parser écrit en Smalltalk : compter environ 0,3 s par classe du noyau la première fois (tout le système : environ 2 minutes avec 4 VM enfants), presque rien ensuite grâce au cache. Elle reste rapide pour une méthode au Ctrl-S.
 - Les pragmas de typage sont ignorés par les deux compilateurs : le code produit est identique, octet pour octet.

@@ -17,7 +17,7 @@
 
 "une classe connue de l'environnement"
 Object subclass: TyClassInfo [
-  | name superRef params ivars instSigs classSigs liveClass bounds |
+  | name superRef params ivars instSigs classSigs liveClass bounds strict |
   TyClassInfo class >> named: aString [ ^self new setName: aString ]
   setName: aString [
     name := aString asString. params := #(). ivars := Dictionary new.
@@ -40,6 +40,9 @@ Object subclass: TyClassInfo [
   sigs: meta [ ^meta ifTrue: [classSigs] ifFalse: [instSigs] ]
   liveClass [ ^liveClass ]
   liveClass: aClass [ liveClass := aClass ]
+  "mode strict (<typeStrict> dans classTypes, ou env strict:) : pas de any implicite"
+  strict [ ^strict == true ]
+  strict: aBoolean [ strict := aBoolean ]
   declaredSigFor: aSymbol meta: meta [ ^(self sigs: meta) at: aSymbol asSymbol ifAbsent: [nil] ]
   printOn: aStream [ aStream nextPutAll: 'TyClassInfo('; nextPutAll: name; nextPutAll: ')' ]
 ]
@@ -81,13 +84,17 @@ Object subclass: TyContext [
 ]
 
 Object subclass: TypeEnvironment [
-  | classes protocols live assuming annotated annotationSigs inferred inferring inferOff implementors selectorIndex subclassIndex indexStamps indexGeneration subtreeSizes |
+  | classes protocols live assuming annotated annotationSigs inferred inferring inferOff implementors selectorIndex subclassIndex indexStamps indexGeneration subtreeSizes stats checks depFrames changeLog changeSerial loadingAnnotations cacheOff keyMemo declaredOnly typeFacts strictPackages undeclaredSig |
   Standard := nil.
   TypeEnvironment class >> new [ ^super new init ]
   "environnement sur le système qui tourne (hiérarchie, messages compris) ; sans déclarations"
   TypeEnvironment class >> live [ ^self new useLiveClasses: true; yourself ]
   init [ classes := Dictionary new. protocols := Dictionary new. live := false. assuming := Set new ]
   useLiveClasses: aBoolean [ live := aBoolean ]
+  "mesures (TypeStats, 94-typestats.st) : nil hors d'une mesure, les relevés du vérificateur ne
+   coûtent alors qu'un test"
+  stats [ ^stats ]
+  stats: aTypeStats [ stats := aTypeStats ]
   usesLiveClasses [ ^live ]
 
   "--- déclarations"
@@ -97,9 +104,10 @@ Object subclass: TypeEnvironment [
     info := self ensureClass: aName.
     info superRef: (superString isNil ifTrue: [nil] ifFalse: [TypeParser parse: superString]).
     info params: names.
+    self declarationsChanged.
     ^info
   ]
-  declareClass: aName params: names [ (self ensureClass: aName) params: names. ^self classInfo: aName ]
+  declareClass: aName params: names [ (self ensureClass: aName) params: names. self declarationsChanged. ^self classInfo: aName ]
   "signature écrite d'un message du côté instance (meta : côté classe)"
   declare: sigString in: aName [ ^self declare: sigString in: aName meta: false ]
   "déclaration à part : un pragma du code (annotation) l'emporte"
@@ -113,14 +121,33 @@ Object subclass: TypeEnvironment [
     annotationSigs isNil ifTrue: [^false].
     ^(annotationSigs at: aName asString ifAbsent: [#()]) anySatisfy: [:p | (p at: 1) = meta and: [(p at: 2) == aSymbol]]
   ]
-  declareSig: aSig in: aName meta: meta [ ((self ensureClass: aName) sigs: meta) at: aSig selector put: aSig. ^aSig ]
-  declareIvar: ivarName type: typeString in: aName [ ^(self ensureClass: aName) ivars at: ivarName asString put: (TypeParser parse: typeString) ]
+  "mode strict (épique #214, étape 3) : une classe, ou toutes celles d'un paquet (catégorie)"
+  strict: aName [ (self ensureClass: aName asString) strict: true. self declarationsChanged ]
+  strictPackage: aString [ self strictPackages add: aString asString. self declarationsChanged ]
+  strictPackages [ ^strictPackages ifNil: [strictPackages := Set new] ]
+  isStrict: aName [
+    | info c |
+    info := self classInfo: aName asString.
+    (info notNil and: [info strict]) ifTrue: [^true].
+    (strictPackages isNil or: [strictPackages isEmpty]) ifTrue: [^false].
+    c := self liveClassNamed: aName asString.
+    ^c notNil and: [strictPackages includes: (c category ifNil: [''])]
+  ]
+  declareSig: aSig in: aName meta: meta [ ((self ensureClass: aName) sigs: meta) at: aSig selector put: aSig. self declarationsChanged. ^aSig ]
+  declareIvar: ivarName type: typeString in: aName [
+    | t |
+    t := (self ensureClass: aName) ivars at: ivarName asString put: (TypeParser parse: typeString).
+    self declarationsChanged.
+    ^t
+  ]
   "protocole nommé : `{ … }` écrit, paramètres"
   declareProtocol: aName params: names type: aString [
     | t |
     t := TypeParser parse: aString.
     t isProtocol ifFalse: [^TypeSyntaxError new signal: 'protocol expected: ' , aString].
-    ^protocols at: aName asString put: (TyProtocolInfo named: aName params: names protocol: t)
+    protocols at: aName asString put: (TyProtocolInfo named: aName params: names protocol: t).
+    self declarationsChanged.
+    ^protocols at: aName asString
   ]
   ensureClass: aName [
     | n |
@@ -150,9 +177,10 @@ Object subclass: TypeEnvironment [
 
   "--- noms"
   classInfo: aName [
-    | n |
+    | n i |
     n := aName asString.
-    (classes includesKey: n) ifTrue: [^classes at: n].
+    i := classes at: n ifAbsent: [nil].
+    i isNil ifFalse: [^i].
     (self liveClassNamed: n) isNil ifTrue: [^nil].
     ^self ensureClass: n
   ]
@@ -177,6 +205,7 @@ Object subclass: TypeEnvironment [
   subst: t with: bindings selfType: selfType [
     t isSelfType ifTrue: [^selfType ifNil: [t]].
     t isInstanceType ifTrue: [^selfType isNil ifTrue: [t] ifFalse: [selfType isMeta ifTrue: [selfType instanceType] ifFalse: [selfType]]].
+    t isTuple ifTrue: [^TyTuple elements: (t elements collect: [:e | self subst: e with: bindings selfType: selfType])].
     t isRef ifTrue: [
       (t args isEmpty and: [bindings includesKey: t name]) ifTrue: [^bindings at: t name].
       ^TyRef name: t name args: (t args collect: [:a | self subst: a with: bindings selfType: selfType])].
@@ -207,12 +236,14 @@ Object subclass: TypeEnvironment [
       bindings at: f name put: (TyType union: {bindings at: f name ifAbsent: [TyType never]. a}).
       ^self].
     f isUnion ifTrue: [
-      ps := f members select: [:m | m isRef and: [m args isEmpty and: [names includes: m name]]].
+      ps := f members select: [:m | (self isParam: m in: names) or: [m isMeta and: [self isParam: m instanceType in: names]]].
       ps size = 1 ifTrue: [| others rest |
         others := f members reject: [:m | m == ps first].
         rest := a members reject: [:m | others anySatisfy: [:o | self isAssignable: m to: o]].
         rest isEmpty ifFalse: [self infer: (TyType union: rest) against: ps first params: names into: bindings]].
       ^self].
+    "E class (étape 5 de #214) : le paramètre pris de la classe passée (on: ZeroDivide do: [:e | …])"
+    (f isMeta and: [a isMeta]) ifTrue: [^self infer: a instanceType against: f instanceType params: names into: bindings].
     (f isBlockType and: [a isBlockType and: [f numArgs = a numArgs]]) ifTrue: [
       1 to: f numArgs do: [:i | self infer: (a args at: i) against: (f args at: i) params: names into: bindings].
       self infer: a result against: f result params: names into: bindings.
@@ -227,6 +258,7 @@ Object subclass: TypeEnvironment [
       (cur notNil and: [cur name = f name]) ifTrue: [
         1 to: (f args size min: cur args size) do: [:i | self infer: (cur args at: i) against: (f args at: i) params: names into: bindings]]]
   ]
+  isParam: t in: names [ ^t isRef and: [t args isEmpty and: [names includes: t name]] ]
   "signature d'une méthode générique pour ces liaisons (paramètres non liés : any)"
   instantiate: aSig with: bindings [
     | b |
@@ -286,6 +318,8 @@ Object subclass: TypeEnvironment [
    union des implémentations possibles), sinon any"
   inferredSigFor: aSymbol onClass: ref subclasses: allowSubclasses selfAs: selfRef [
     | info c r |
+    "base de faits (84-typeszfacts.st) : seulement les déclarations"
+    declaredOnly == true ifTrue: [^self undeclaredSig].
     (live and: [self inferEnabled]) ifFalse: [^self anySigFor: aSymbol].
     info := self classInfo: (ref isMeta ifTrue: [ref instanceType name] ifFalse: [ref name]).
     (info isNil or: [info liveClass isNil]) ifTrue: [^self anySigFor: aSymbol].
@@ -304,7 +338,16 @@ Object subclass: TypeEnvironment [
     (info isNil or: [info liveClass isNil]) ifTrue: [^live not or: [info isNil]].
     c := info liveClass.
     ref isMeta ifTrue: [c := c class].
-    ^allowSubclasses ifTrue: [self class: c understands: aSymbol] ifFalse: [c canUnderstand: aSymbol]
+    allowSubclasses ifTrue: [^self class: c understands: aSymbol].
+    (c canUnderstand: aSymbol) ifTrue: [^true].
+    "classe abstraite (Number, Collection…) : ses valeurs sont des instances de ses sous-classes"
+    ^(self isAbstract: c) and: [self class: c understands: aSymbol]
+  ]
+  "classe abstraite : une de ses méthodes envoie subclassResponsibility (gardé avec l'index)"
+  isAbstract: c [
+    c isMeta ifTrue: [^false].
+    ^self implementors at: 'abstract ' , c printString ifAbsentPut: [
+      c selectors anySatisfy: [:s | (c compiledMethodAt: s) sendsSelector: #subclassResponsibility]]
   ]
   "compris par la classe, ou (classe abstraite) par chacune de ses sous-classes"
   class: c understands: aSymbol [
@@ -400,7 +443,9 @@ Object subclass: TypeEnvironment [
     b isProtocol ifTrue: [^self provides: a protocol: b in: ctx].
     (a isRef and: [self isProtocolName: a name]) ifTrue: [^self assign: (self expandProtocol: a) to: b in: ctx].
     a isMeta ifTrue: [
-      b isMeta ifTrue: [^self isSubclass: a instanceType of: b instanceType in: ctx].
+      b isMeta ifTrue: [
+        (a instanceType isRef and: [b instanceType isRef]) ifFalse: [^self isAssignable: a instanceType to: b instanceType in: ctx].
+        ^self isSubclass: a instanceType of: b instanceType in: ctx].
       (#('Object' 'Behavior' 'ClassDescription' 'Class') includes: b name) ifTrue: [^true].
       ^self structural: a to: b in: ctx].
     b isMeta ifTrue: [^false].
@@ -475,4 +520,4 @@ Object subclass: TypeEnvironment [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Behavior Dictionary Object OrderedCollection Set Smalltalk TyBlock TyMeta TyParam TyProtocol
-  TyRef TySig TyType TypeParser TypeSyntaxError"
+  TyRef TySig TyTuple TyType TypeParser TypeSyntaxError"

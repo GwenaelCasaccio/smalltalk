@@ -228,14 +228,16 @@ ImageSource subclass: ImageFileSource [
   bigBytesAt: pos size: n [
     | s p c |
     n <= ImageFileSource chunkSize ifTrue: [^ImageFile files read: path at: pos size: n].
-    s := WriteStream on: (String new: n).
+    "lus par morceaux de 1 Mo directement dans la chaîne finale (pas de copie : une section de
+     plus de 16 Mo en demanderait le double, plus un morceau de 16 Mo)"
+    s := String new: n.
     p := pos.
     [p < (pos + n)] whileTrue: [
-      c := ImageFile files read: path at: p size: (ImageFileSource chunkSize min: pos + n - p).
-      c isEmpty ifTrue: [^s contents].
-      s nextPutAll: c.
+      c := ImageFile files read: path at: p size: (1048576 min: pos + n - p).
+      c isEmpty ifTrue: [^s copyFrom: 1 to: p - pos].
+      s primReplaceFrom: p - pos + 1 to: p - pos + c size with: c startingAt: 1.
       p := p + c size].
-    ^s contents
+    ^s
   ]
   wordAt: pos [
     | off |
@@ -472,4 +474,5 @@ Object subclass: ImageFile [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association Character Dictionary Error Fs ImageWords Integer LispEnvironment Object OrderedCollection Platform Sha256 String WriteStream"
+"requires: Array Association Character Dictionary Error Fs ImageWords Integer LispEnvironment Object
+  OrderedCollection Platform Sha256 String WriteStream"

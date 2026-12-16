@@ -40,6 +40,24 @@ Object subclass: TypeProblem [
     method isNil ifFalse: [aStream nextPutAll: method; nextPutAll: ' '].
     aStream nextPutAll: 'ligne '; print: (line ifNil: [0]); nextPutAll: ' : '; nextPutAll: message
   ]
+  "genre du problème, d'après son message : #notUnderstood (message non compris), #maybeNil
+   (envoi à une valeur peut-être nil), #argument (argument d'un envoi ou d'un bloc), #assignment,
+   #result (résultat d'une méthode ou d'un bloc), #condition (condition, to:do:), #annotation
+   (type écrit invalide ou inconnu, pragma mal placé), #syntax"
+  kind [
+    | m |
+    m := message ifNil: [''].
+    (m startsWith: 'syntaxe') ifTrue: [^#syntax].
+    (m includesSubstring: 'peut-être nil') ifTrue: [^#maybeNil].
+    (m includesSubstring: ' ne comprend pas #') ifTrue: [^#notUnderstood].
+    ((m startsWith: 'argument ') or: [(m startsWith: 'bloc à ') or: [(m includesSubstring: ' appelé avec ')]]) ifTrue: [^#argument].
+    ((m startsWith: 'résultat ') or: [(m startsWith: 'bloc : résultat') or: [m startsWith: 'la méthode rend self']]) ifTrue: [^#result].
+    ((m startsWith: 'condition ') or: [m startsWith: 'to:do:']) ifTrue: [^#condition].
+    (m startsWith: 'strict : ') ifTrue: [^#strict].
+    ((m startsWith: 'type ') or: [(m startsWith: 'pas de temporaire') or: [m startsWith: 'pas d''argument']]) ifTrue: [^#annotation].
+    (m includesSubstring: ' := ') ifTrue: [^#assignment].
+    ^#other
+  ]
 ]
 
 "variable visible : nom, type déclaré (nil : à inférer), genre (#arg #temp #ivar)"
@@ -64,7 +82,7 @@ Object subclass: TyBinding [
  piles réunies aux sauts, types des retours relevés ; any dès qu'on ne sait pas. Opcodes de
  st/20-bytecode.lisp (StBytecodes)."
 Object subclass: TyBytecodeInferrer [
-  | env ctx selfType code lits stack temps states returns ivarWrites homeReturns |
+  | env ctx selfType code lits stack temps states returns ivarWrites homeReturns ivarClass ivarDecls |
   TyBytecodeInferrer class >> resultOf: aMethod in: aClass env: anEnv [ ^self new setEnv: anEnv class: aClass; infer: aMethod ]
   "écritures des variables d'instance par la méthode et ses blocs : rang (à partir de 0) → union des
    types écrits, ajoutés à aDictionary"
@@ -85,7 +103,21 @@ Object subclass: TyBytecodeInferrer [
     env := anEnv.
     selfType := TyRef name: aClass instanceClass name asString args: #().
     aClass isMeta ifTrue: [selfType := TyMeta of: selfType].
-    ctx := TyContext selfType: selfType params: #()
+    ctx := TyContext selfType: selfType params: #().
+    ivarClass := aClass isMeta ifTrue: [nil] ifFalse: [aClass]
+  ]
+  ivarClass [ ^ivarClass ]
+  "type écrit (classTypes) de la variable d'instance de rang x (à partir de 0), nil sinon ; un type
+   qui nomme un paramètre de la classe vaut any ici (non lié)"
+  declaredIvar: x [
+    | names t |
+    ivarClass isNil ifTrue: [^nil].
+    ivarDecls isNil ifTrue: [ivarDecls := Dictionary new].
+    ^ivarDecls at: x ifAbsentPut: [
+      names := ivarClass allInstVarNames.
+      t := x < names size ifTrue: [env declaredIvarType: (names at: x + 1) asString in: ivarClass] ifFalse: [nil].
+      (t notNil and: [(env unknownNamesIn: t in: ctx) notEmpty]) ifTrue: [t := nil].
+      t]
   ]
   push: t [ stack addLast: t ]
   pop [ ^stack isEmpty ifTrue: [TyType any] ifFalse: [stack removeLast] ]
@@ -159,7 +191,7 @@ Object subclass: TyBytecodeInferrer [
         (op = 2 or: [op = 3]) ifTrue: [self push: (TyType named: 'Boolean')].
         op = 4 ifTrue: [self push: (self litType: (lits at: x + 1))].
         op = 5 ifTrue: [self push: (temps at: x ifAbsent: [TyType any])].
-        op = 6 ifTrue: [self push: TyType any].
+        op = 6 ifTrue: [self push: ((self declaredIvar: x) ifNil: [TyType any])].
         op = 7 ifTrue: [self push: (self globalType: (lits at: x + 1))].
         op = 8 ifTrue: [self push: TyType any].
         op = 9 ifTrue: [| old |
@@ -200,6 +232,7 @@ TypeEnvironment extend [
     | e |
     e := TypeEnvironment new useLiveClasses: live; yourself.
     classes keysAndValuesDo: [:k :info | e installInfo: info copyInfo].
+    self strictPackages do: [:p | e strictPackages add: p].
     protocols keysAndValuesDo: [:k :p | e installProtocol: p].
     ^e
   ]
@@ -213,7 +246,10 @@ TypeEnvironment extend [
     done := self annotated.
     (done includes: aClass name) ifTrue: [^self].
     done add: aClass name.
-    {aClass. aClass class} do: [:side |
+    "lu à la première rencontre de la classe, quel que soit l'ordre : le cache des vérifications
+     n'a rien à oublier"
+    loadingAnnotations := (loadingAnnotations ifNil: [0]) + 1.
+    [{aClass. aClass class} do: [:side |
       side selectorsAndMethodsDo: [:sel :m | | src |
         src := m source.
         (src notNil and: [TypeChecker mayHaveTypes: src]) ifTrue: [
@@ -223,9 +259,10 @@ TypeEnvironment extend [
               self declareSig: s in: aClass name meta: side isMeta.
               (self annotationSigs at: aClass name asString ifAbsentPut: [OrderedCollection new]) add: {side isMeta. s selector}]]
             on: Error do: [:e | nil]]]].
-    (aClass class includesSelector: #classTypes) ifTrue: [
-      [TypeChecker declareClassPragmas: (StParser new parseMethod: (aClass class sourceCodeAt: #classTypes)) pragmas in: aClass name env: self]
-        on: Error do: [:e | nil]]
+     (aClass class includesSelector: #classTypes) ifTrue: [
+       [TypeChecker declareClassPragmas: (StParser new parseMethod: (aClass class sourceCodeAt: #classTypes)) pragmas in: aClass name env: self]
+         on: Error do: [:e | nil]]]
+      ensure: [loadingAnnotations := loadingAnnotations - 1]
   ]
   "oublie ce qui a été lu des pragmas de la classe (relu au prochain loadAnnotationsOf:) : les
    signatures relevées sont retirées (une déclaration à part reste)"
@@ -235,7 +272,15 @@ TypeEnvironment extend [
     info := classes at: aClass name asString ifAbsent: [nil].
     (self annotationSigs removeKey: aClass name asString ifAbsent: [#()]) do: [:p |
       info isNil ifFalse: [(info sigs: (p at: 1)) removeKey: (p at: 2) ifAbsent: [nil]]].
-    Standard == self ifTrue: [TypeDeclarations all do: [:d | d redeclare: aClass name asString in: self]].
+    loadingAnnotations := (loadingAnnotations ifNil: [0]) + 1.
+    [Standard == self ifTrue: [TypeDeclarations all do: [:d | d redeclare: aClass name asString in: self]]]
+      ensure: [loadingAnnotations := loadingAnnotations - 1].
+    "vérifications gardées qui ont pu lire ses signatures (sélecteurs de la classe) ou ses variables
+     d'instance (méthodes de la classe et de ses sous-classes : son nom) ; classTypes (paramètres de
+     type, superclasse écrite) peut toucher tout appelant"
+    (aClass class includesSelector: #classTypes)
+      ifTrue: [self noteChange: #all]
+      ifFalse: [self noteChange: (aClass selectors asArray , aClass class selectors asArray , {aClass name asSymbol})].
     "l'index des sélecteurs se tient à jour seul (syncIndex) ; les résultats gardés dépendent des
      méthodes"
     inferred := nil.
@@ -244,10 +289,17 @@ TypeEnvironment extend [
   annotated [ ^annotated ifNil: [annotated := Set new] ]
   "--- inférence du résultat des méthodes sans signature (méthode -> {méthode compilée. type}) ;
    oubliée avec les annotations (une méthode a changé)"
-  inferred [ ^inferred ifNil: [inferred := Dictionary new] ]
+  "base de faits (84-typeszfacts.st) : arguments, variables d'instance et résultats inférés entre
+   les méthodes ; nil : aucune (par défaut). Seulement une base complète."
+  typeFacts [ ^typeFacts ]
+  typeFacts: aTypeFacts [
+    typeFacts := (aTypeFacts notNil and: [aTypeFacts isComplete]) ifTrue: [aTypeFacts] ifFalse: [nil].
+    self noteChange: #all
+  ]
+  inferred [ ^inferred ifNil: [inferred := IdentityDictionary new] ]
   inferring [ ^inferring ifNil: [inferring := OrderedCollection new] ]
   inferEnabled [ ^inferOff ~~ true ]
-  inferEnabled: aBoolean [ inferOff := aBoolean not. inferred := nil. implementors := nil ]
+  inferEnabled: aBoolean [ inferOff := aBoolean not. inferred := nil. implementors := nil. self noteChange: #all ]
   "résultat de sel pour un receveur de la classe vivante c (classe ou métaclasse) : union de la
    méthode trouvée en remontant et de ses redéfinitions dans les sous-classes (subclasses : self
    d'une classe abstraite, compris par ses sous-classes) ; nil si rien n'est trouvé"
@@ -286,7 +338,7 @@ TypeEnvironment extend [
     | key r |
     key := ((sels asArray collect: [:s | s asString]) sortedCopyBy: [:a :b | a <= b]) inject: '' into: [:a :s | a , s , ' '].
     ^self implementors at: 'all: ' , key ifAbsentPut: [
-      | best cost seen |
+      | best cost seen all |
       "seules les classes qui définissent un des sélecteurs, et leurs sous-classes, peuvent le
        comprendre : on part du sélecteur dont les définisseurs couvrent le moins de classes et on
        ne demande canUnderstand: qu'à elles, en profondeur, jusqu'à 65 trouvées (avant : à toutes
@@ -298,8 +350,10 @@ TypeEnvironment extend [
         (best isNil or: [k < cost]) ifTrue: [best := d. cost := k]].
       r := OrderedCollection new.
       seen := IdentitySet new.
+      "un tableau : chaque classe parcourue les teste tous"
+      all := sels asArray.
       best isNil ifFalse: [
-        best do: [:k | r size <= 64 ifTrue: [self collect: k understanding: sels into: r seen: seen]]].
+        best do: [:k | r size <= 64 ifTrue: [self collect: k understanding: all into: r seen: seen]]].
       r size > 64
         ifTrue: [nil]
         ifFalse: [(r asArray sort: [:a :b | self rankOf: a before: b]) yourself]]
@@ -380,6 +434,7 @@ TypeEnvironment extend [
       seen := IdentitySet new.
       Smalltalk primAllClasses do: [:c | seen add: c; add: c class].
       (indexStamps keys reject: [:k | seen includes: k]) do: [:k | self unindexSide: k].
+      self noteChange: #all.
       changed := true].
     changed ifTrue: [implementors := nil. inferred := nil. subtreeSizes := nil]
   ]
@@ -388,6 +443,7 @@ TypeEnvironment extend [
     stamp := indexStamps at: side ifAbsent: [nil].
     stamp isNil ifFalse: [knownBlock value].
     (self stampOf: side matches: stamp) ifTrue: [^self].
+    self noteStructureOf: side stamp: stamp.
     self unindexSide: side.
     self indexSide: side.
     changedBlock value
@@ -434,20 +490,181 @@ TypeEnvironment extend [
    la même ; pour une primitive, le résultat déclaré sur k (PrimitiveTypes), sinon any ; any sans
    source ou dans un cycle (inférence en cours, profondeur)"
   inferredResultOf: sel in: k [
-    | key m e r src |
+    | m e r rec perClass |
     m := k compiledMethodAt: sel.
-    key := k printString , '>>' , sel.
-    e := self inferred at: key ifAbsent: [nil].
-    (e notNil and: [(e at: 1) == m]) ifTrue: [^e at: 2].
-    ((self inferring includes: key) or: [self inferring size >= 8]) ifTrue: [^TyType any].
-    src := m source.
-    m primitive > 0 ifTrue: [r := self declaredResultOf: sel in: k] ifFalse: [
-      self inferring addLast: key.
-      "par les bytecodes (rapide) ; TypeChecker inferResultOf:in:env: relirait la source"
-      r := [TyBytecodeInferrer resultOf: m in: k env: self] ensure: [self inferring removeLast]].
-    self inferred at: key put: {m. r}.
+    "méthode -> {méthode compilée. type. dépendances. clés} (classe -> sélecteur -> entrée : sans
+     chaîne construite à chaque appel)"
+    perClass := self inferred at: k ifAbsent: [nil].
+    e := perClass isNil ifTrue: [nil] ifFalse: [perClass at: sel ifAbsent: [nil]].
+    (e notNil and: [(e at: 1) == m]) ifTrue: [self noteInferred: e. ^e at: 2].
+    ((self inferring anySatisfy: [:x | x == m]) or: [self inferring size >= 8]) ifTrue: [self noteDep: m. ^TyType any].
+    m primitive > 0
+      ifTrue: [rec := {self declaredResultOf: sel in: k. #()}]
+      ifFalse: [
+        self inferring addLast: m.
+        "par les bytecodes (rapide) ; TypeChecker inferResultOf:in:env: relirait la source ; dépendances
+         relevées pour le cache des vérifications"
+        rec := self recordDuring: [
+          (stats notNil and: [self inferring size = 1])
+            ifTrue: [stats time: #inference during: [[TyBytecodeInferrer resultOf: m in: k env: self] ensure: [self inferring removeLast]]]
+            ifFalse: [[TyBytecodeInferrer resultOf: m in: k env: self] ensure: [self inferring removeLast]]]].
+    r := rec at: 1.
+    typeFacts isNil ifFalse: [r := self factResultOf: m base: r].
+    e := {m. r. (rec at: 2) asArray}.
+    (self inferred at: k ifAbsentPut: [IdentityDictionary new]) at: sel put: e.
+    self noteInferred: e.
     ^r
   ]
+
+  "résultat de la base de faits (arguments vus aux sites d'appel) ; nil seulement si l'inférence par
+   méthode en voit un (le nil des variables d'instance et des temporaires reste dans la base :
+   possibleNils) ; any ou rien : celui de l'inférence par méthode"
+  factResultOf: m base: r [
+    | t |
+    t := typeFacts resultOf: m.
+    (t isNil or: [t isAny or: [t isNever or: [t isSelfType]]]) ifTrue: [^r].
+    t := t withoutNil.
+    t isNever ifTrue: [^r].
+    ^r includesNil ifTrue: [TyType union: {t. TyType nilType}] ifFalse: [t]
+  ]
+  "type inféré d'un argument (i) d'une méthode vérifiée, sans nil ; nil sans base ou s'il n'y en a pas"
+  factArgType: i selector: sel class: c [
+    | m t |
+    typeFacts isNil ifTrue: [^nil].
+    m := c compiledMethodAt: sel ifAbsent: [nil].
+    m isNil ifTrue: [^nil].
+    t := (typeFacts argTypesOf: m) ifNil: [^nil] ifNotNil: [:a | a at: i ifAbsent: [^nil]].
+    t := t withoutNil.
+    (t isNever or: [t isAny]) ifTrue: [^nil].
+    ^t
+  ]
+  "type inféré d'une variable d'instance (nom) de la classe c, sans nil"
+  factIvarType: aString class: c [
+    | t |
+    typeFacts isNil ifTrue: [^nil].
+    t := typeFacts ivarTypeNamed: aString in: c.
+    t isNil ifTrue: [^nil].
+    t := t withoutNil.
+    (t isNever or: [t isAny]) ifTrue: [^nil].
+    ^t
+  ]
+
+  "--- cache des vérifications (épique #214, étape 1). Une vérification gardée (classe -> sélecteur
+   -> {problèmes. dépendances. numéro. méthode compilée}) reste bonne tant que : sa méthode est la
+   même ; chaque méthode dont un résultat inféré a servi (dépendances, transitives) est toujours en
+   place ; aucun changement noté depuis son numéro ne touche les clés de sa méthode ou de ses
+   dépendances (sélecteurs et symboles de leurs littéraux, noms de leur classe et des superclasses ;
+   calculées à la demande, seulement s'il y a eu des changements). Changements
+   notés : structure du code (index : sélecteurs ajoutés ou retirés d'un côté ; classe créée,
+   retirée ou déplacée : tout), annotations oubliées (sélecteurs et nom de la classe), déclarations
+   écrites hors de la lecture des annotations (tout)."
+  cacheEnabled [ ^cacheOff ~~ true ]
+  cacheEnabled: aBoolean [ cacheOff := aBoolean not. checks := nil ]
+  checks [ ^checks ifNil: [checks := IdentityDictionary new] ]
+  changeSerial [ ^changeSerial ifNil: [0] ]
+  changeLog [ ^changeLog ifNil: [changeLog := OrderedCollection new] ]
+  "keys : sélecteurs et noms de classes (symboles), ou #all"
+  noteChange: keys [
+    checks isNil ifTrue: [^self].
+    changeSerial := self changeSerial + 1.
+    self changeLog addLast: changeSerial -> keys.
+    "journal borné : une vérification plus ancienne que lui est refaite"
+    changeLog size > 256 ifTrue: [changeLog removeFirst]
+  ]
+  "déclaration écrite (hors lecture des annotations, qui ne change rien selon l'ordre) : tout"
+  declarationsChanged [ (loadingAnnotations isNil or: [loadingAnnotations = 0]) ifTrue: [self noteChange: #all] ]
+  "un changement noté depuis serial touche-t-il les clés d'une des méthodes ?"
+  changedSince: serial methods: methods [
+    | first |
+    serial = self changeSerial ifTrue: [^false].
+    first := changeLog isEmpty ifTrue: [nil] ifFalse: [changeLog first key].
+    (first isNil or: [first > (serial + 1)]) ifTrue: [^true].
+    changeLog reverseDo: [:a |
+      a key <= serial ifTrue: [^false].
+      a value == #all ifTrue: [^true].
+      (methods anySatisfy: [:m | | keys | keys := self keysOf: m. a value anySatisfy: [:x | keys includes: x]]) ifTrue: [^true]].
+    ^false
+  ]
+  "côté dont la structure a changé (refreshSide:) : sélecteurs ajoutés (pas encore dans l'index) et
+   retirés (table remplacée : l'ancienne est intacte) ; classe nouvelle ou superclasse changée : tout"
+  noteStructureOf: side stamp: stamp [
+    | keys old |
+    checks isNil ifTrue: [^self].
+    (stamp isNil or: [(stamp at: 3) ~~ side superclass]) ifTrue: [^self noteChange: #all].
+    keys := OrderedCollection new.
+    side selectorsAndMethodsDo: [:x :m | ((selectorIndex at: x ifAbsent: [#()]) includes: side) ifFalse: [keys add: x]].
+    old := stamp at: 1.
+    (old notNil and: [old ~~ (side instVarAt: 2)]) ifTrue: [
+      1 to: old size by: 2 do: [:i | | x | x := old at: i. (x notNil and: [(side includesSelector: x) not]) ifTrue: [keys add: x]]].
+    keys isEmpty ifFalse: [self noteChange: keys asArray]
+  ]
+  "--- relevé des dépendances d'un calcul : rend {valeur. méthodes (IdentitySet)}"
+  recordDuring: aBlock [
+    | f v |
+    "méthodes, entrées déjà relevées (une entrée n'est versée qu'une fois)"
+    f := Array with: IdentitySet new with: IdentitySet new.
+    depFrames isNil ifTrue: [depFrames := OrderedCollection new].
+    depFrames addLast: f.
+    v := aBlock ensure: [depFrames removeLast].
+    ^Array with: v with: (f at: 1)
+  ]
+  noteDep: aMethod [
+    (depFrames isNil or: [depFrames isEmpty]) ifTrue: [^self].
+    (depFrames last at: 1) add: aMethod
+  ]
+  noteInferred: e [
+    | f |
+    (depFrames isNil or: [depFrames isEmpty]) ifTrue: [^self].
+    f := depFrames last.
+    ((f at: 2) includes: e) ifTrue: [^self].
+    (f at: 2) add: e.
+    (f at: 1) add: (e at: 1); addAll: (e at: 3)
+  ]
+  "clés d'une méthode (gardées : une méthode compilée ne change pas) : sélecteurs et symboles de
+   ses littéraux (et de ses blocs), noms de sa classe et des superclasses"
+  keysOf: aMethod [
+    | r c |
+    (keyMemo isNil or: [keyMemo size > 20000]) ifTrue: [keyMemo := IdentityDictionary new].
+    ^keyMemo at: aMethod ifAbsent: [
+      r := IdentitySet new.
+      self addLiteralKeysOf: aMethod to: r.
+      c := aMethod methodClass.
+      c isNil ifFalse: [c := c instanceClass].
+      [c notNil] whileTrue: [r add: c name asSymbol. c := c superclass].
+      keyMemo at: aMethod put: r]
+  ]
+  addLiteralKeysOf: aMethod to: r [
+    r add: aMethod selector.
+    aMethod literals do: [:l |
+      (l isSymbol) ifTrue: [r add: l].
+      (l isKindOf: CompiledMethod) ifTrue: [self addLiteralKeysOf: l to: r]]
+  ]
+  isInstalled: aMethod [
+    | c |
+    c := aMethod methodClass.
+    ^c notNil and: [(c compiledMethodAt: aMethod selector ifAbsent: [nil]) == aMethod]
+  ]
+  "problèmes gardés de la méthode compilée aMethod (sélecteur sel du côté side), nil s'il faut la
+   vérifier ; une dépendance qui n'est plus en place oublie aussi les résultats inférés (ils
+   peuvent en dépendre)"
+  cachedProblemsOf: sel in: side method: aMethod [
+    | perSide e |
+    checks isNil ifTrue: [^nil].
+    "changements de structure faits depuis (classGeneration) notés d'abord"
+    self syncIndex.
+    perSide := checks at: side ifAbsent: [^nil].
+    e := perSide at: sel ifAbsent: [^nil].
+    ((e at: 4) == aMethod and: [(self changedSince: (e at: 3) methods: ((e at: 2) , {aMethod})) not]) ifTrue: [
+      ((e at: 2) allSatisfy: [:m | self isInstalled: m]) ifTrue: [^e at: 1].
+      inferred := nil. implementors := nil].
+    perSide removeKey: sel.
+    ^nil
+  ]
+  cacheProblems: problems of: sel in: side method: aMethod deps: deps serial: serial [
+    (self checks at: side ifAbsentPut: [IdentityDictionary new]) at: sel put: {problems. deps asArray. serial. aMethod}
+  ]
+  "nombre de vérifications gardées"
+  cachedCheckCount [ ^checks isNil ifTrue: [0] ifFalse: [checks inject: 0 into: [:a :d | a + d size]] ]
   "résultat déclaré de sel sur la classe k elle-même (primitives : PrimitiveTypes), self remplacé ;
    any sans déclaration"
   declaredResultOf: sel in: k [
@@ -562,7 +779,7 @@ TyClassInfo extend [
   copyInfo [
     | c |
     c := TyClassInfo named: name.
-    c superRef: superRef; params: self paramParams; liveClass: liveClass.
+    c superRef: superRef; params: self paramParams; liveClass: liveClass; strict: strict.
     ivars keysAndValuesDo: [:k :v | c ivars at: k put: v].
     #(false true) do: [:m | (self sigs: m) keysAndValuesDo: [:k :v | (c sigs: m) at: k put: v]].
     ^c
@@ -570,7 +787,7 @@ TyClassInfo extend [
 ]
 
 Object subclass: TypeChecker [
-  | env ctx selfType className meta returnType problems bindings facts assigned methodName returns received spans decls liveValues liveGlobals |
+  | env ctx selfType className meta returnType problems bindings facts assigned methodName returns received receivedMemo spans decls liveValues liveGlobals strict strictIvars |
   "vérification au Ctrl-S du Browser (TypeChecker enabled:, 94-typestools.st)"
   Enabled := true.
   "--- entrées"
@@ -603,8 +820,24 @@ Object subclass: TypeChecker [
         "méthode aplatie d'un composite : vérifiée dans son composant"
         src := (side compositeProvenanceOf: sel) isNil ifTrue: [side sourceCodeAt: sel] ifFalse: [nil].
         src isNil ifFalse: [
-          (self checkMethod: src in: side env: anEnv) do: [:p | p method: side name , '>>' , sel; methodClass: side selector: sel. r add: p]]]].
+          (self checkCompiled: (side compiledMethodAt: sel) selector: sel in: side env: anEnv)
+            do: [:p | p method: side name , '>>' , sel; methodClass: side selector: sel. r add: p]]]].
     ^r asArray
+  ]
+  "problèmes de la méthode compilée aMethod (sélecteur sel du côté side), gardés par l'environnement
+   (cache des vérifications : TypeEnvironment>>cachedProblemsOf:in:method:) tant qu'elle et ce dont
+   elle dépend ne changent pas"
+  TypeChecker class >> checkCompiled: aMethod selector: sel in: side env: anEnv [
+    | r serial rec |
+    anEnv cacheEnabled ifFalse: [^self checkMethod: aMethod source in: side env: anEnv].
+    r := anEnv cachedProblemsOf: sel in: side method: aMethod.
+    r isNil ifFalse: [^r].
+    "numéro pris avant : un changement pendant la vérification la fera refaire"
+    anEnv checks.
+    serial := anEnv changeSerial.
+    rec := anEnv recordDuring: [self checkMethod: aMethod source in: side env: anEnv].
+    anEnv cacheProblems: (rec at: 1) of: sel in: side method: aMethod deps: (rec at: 2) serial: serial.
+    ^rec at: 1
   ]
   "problèmes d'un texte source (classes GNU, Eval) vérifié sans être chargé : ses classes et leurs
    annotations sont déclarées dans une copie de l'environnement"
@@ -671,6 +904,7 @@ Object subclass: TypeChecker [
     pragmas do: [:p | | d |
       d := self partsOf: p.
       ((d includesKey: 'ivar:') and: [d includesKey: 'type:']) ifTrue: [anEnv declareIvar: (d at: 'ivar:') asString type: (d at: 'type:') in: aName].
+      p selector == #typeStrict ifTrue: [(anEnv ensureClass: aName) strict: true. anEnv declarationsChanged].
       (d includesKey: 'typeParams:') ifTrue: [(anEnv ensureClass: aName) params: (TypeParser parseParams: (d at: 'typeParams:'))].
       (d includesKey: 'superclass:') ifTrue: [(anEnv ensureClass: aName) superRef: (TypeParser parse: (d at: 'superclass:'))]]
   ]
@@ -750,8 +984,13 @@ Object subclass: TypeChecker [
     "noms des types écrits"
     sig isNil ifFalse: [(sig args , {sig result}) do: [:t | (env unknownNamesIn: t in: ctx) do: [:n | self problem: 'type inconnu : ' , n at: m]]].
     m argumentNames doWithIndex: [:a :i |
-      bindings at: a asString put: (TyBinding name: a asString type: (sig isNil ifTrue: [TyType any] ifFalse: [sig args at: i]) kind: #arg)].
+      bindings at: a asString put: (TyBinding name: a asString type: (sig isNil ifTrue: [(self factArgType: i of: m) ifNil: [TyType any]] ifFalse: [sig args at: i]) kind: #arg).
+      env stats isNil ifFalse: [env stats note: #argument type: (bindings at: a asString) type]].
     self noteDeclarations: m arguments kind: #arg.
+    "mode strict : arguments déclarés, résultat déclaré ou inféré autre que any (pas pendant
+     l'inférence d'un résultat)"
+    strict := returns isNil and: [env isStrict: aName].
+    strict ifTrue: [self checkStrict: m sig: sig meta: aBoolean].
     returnType := (sig isNil or: [sig result isAny]) ifTrue: [nil] ifFalse: [sig result].
     "méthode à primitive : le type déclaré est celui de la primitive ; son code de repli (primitive
      refusée : mauvais receveur ou arguments) n'est pas vérifié contre lui"
@@ -799,6 +1038,7 @@ Object subclass: TypeChecker [
   assignable: a to: b [ ^env isAssignable: a to: b in: ctx ]
   "type d'une valeur rangée dans une variable sans type écrit"
   widen: t [
+    t isTuple ifTrue: [^t asArrayType].
     t isRef ifTrue: [
       t name = 'SmallInteger' ifTrue: [^TyType named: 'Integer'].
       (t name = 'True' or: [t name = 'False']) ifTrue: [^TyType named: 'Boolean']].
@@ -871,10 +1111,15 @@ Object subclass: TypeChecker [
     ^TyType named: v class name asString
   ]
   typeOfLiteralArray: node [
+    | ts u |
     node isByteArray ifTrue: [^TyType named: 'ByteArray'].
     node contents isEmpty ifTrue: [^TyType named: 'Array' args: {TyType any}].
-    ^TyType named: 'Array' args: {self widen: (TyType union: (node contents collect: [:e |
-      e isLiteralArray ifTrue: [self typeOfLiteralArray: e] ifFalse: [self typeOfLiteral: e value]]))}
+    ts := node contents collect: [:e |
+      e isLiteralArray ifTrue: [self typeOfLiteralArray: e] ifFalse: [self typeOfLiteral: e value]].
+    u := TyType union: ts.
+    "éléments de types différents (16 au plus) : un tuple"
+    (u isUnion and: [ts size <= 16]) ifTrue: [^TyTuple elements: (ts collect: [:t | t isTuple ifTrue: [t] ifFalse: [self widen: t]])].
+    ^TyType named: 'Array' args: {u isTuple ifTrue: [u] ifFalse: [self widen: u]}
   ]
   typeOfVariable: node [
     | n b g |
@@ -886,6 +1131,12 @@ Object subclass: TypeChecker [
     n == #thisContext ifTrue: [^TyType any].
     (facts includesKey: n asString) ifTrue: [^facts at: n asString].
     b := bindings at: n asString ifAbsent: [nil].
+    (b isNil and: [strict == true and: [self isUntypedIvar: n]]) ifTrue: [self strictIvar: n at: node].
+    (b isNil and: [env typeFacts notNil and: [self isUntypedIvar: n]]) ifTrue: [
+      (self factIvarType: n) ifNotNil: [:t | env stats isNil ifFalse: [env stats note: #ivar type: t]. ^t]].
+    env stats isNil ifFalse: [
+      (b notNil and: [b kind == #ivar]) ifTrue: [env stats note: #ivar type: b type].
+      (b isNil and: [self isUntypedIvar: n]) ifTrue: [env stats note: #ivar type: TyType any]].
     b isNil ifFalse: [^(b kind == #inferred and: [b declared isNil]) ifTrue: [TyType any] ifFalse: [b type]].
     n == #Transcript ifTrue: [^TyType named: 'TextCollector'].
     "do-it du Workspace : variables de la session, type de leur valeur"
@@ -895,6 +1146,49 @@ Object subclass: TypeChecker [
     (n first isUppercase and: [(env classInfo: n asString) notNil]) ifTrue: [^TyMeta of: (TyRef name: n asString args: #())].
     (self componentRefType: n) ifNotNil: [:t | ^t].
     ^TyType any
+  ]
+  "mode strict (<typeStrict>, env strict: / strictPackage:) : pas de any implicite dans les
+   arguments, le résultat et les variables d'instance ; any écrit reste permis"
+  checkStrict: m sig: sig meta: aBoolean [
+    | c r |
+    sig isNil ifTrue: [
+      m argumentNames do: [:a | self problem: 'strict : argument ' , a asString , ' sans type (any implicite)' at: m].
+      c := self liveClass.
+      r := c isNil ifTrue: [nil] ifFalse: [env inferredResultOf: m selector in: c].
+      (r isNil or: [r isAny]) ifTrue: [self problem: 'strict : résultat sans type (any implicite)' at: m]]
+  ]
+  strictIvar: n at: node [
+    strict == true ifFalse: [^self].
+    strictIvars isNil ifTrue: [strictIvars := Set new].
+    (strictIvars includes: n asString) ifTrue: [^self].
+    strictIvars add: n asString.
+    self problem: 'strict : variable d''instance ' , n asString , ' sans type (any implicite)' at: node
+  ]
+  "variable d'instance (côté instance) de la classe vérifiée, vivante, sans type déclaré (mesures
+   seulement)"
+  isUntypedIvar: n [ ^self instVarNames includes: n asString ]
+  "classe vivante vérifiée (nil sinon)"
+  liveClass [
+    | c |
+    className isNil ifTrue: [^nil].
+    c := env liveClassNamed: className.
+    c isNil ifTrue: [^nil].
+    ^meta == true ifTrue: [c class] ifFalse: [c]
+  ]
+  "base de faits : argument i de la méthode vérifiée, variable d'instance non déclarée"
+  factArgType: i of: m [
+    | c |
+    env typeFacts isNil ifTrue: [^nil].
+    c := self liveClass.
+    c isNil ifTrue: [^nil].
+    ^env factArgType: i selector: m selector class: c
+  ]
+  factIvarType: n [
+    | c |
+    env typeFacts isNil ifTrue: [^nil].
+    c := self liveClass.
+    c isNil ifTrue: [^nil].
+    ^env factIvarType: n asString class: c
   ]
   "composites (83-composite.st) : dans un composant, local est le composant ; dans un composite, un
    nom d'emplacement est son composant (receveur seulement : ses envois vont aux méthodes du
@@ -926,13 +1220,19 @@ Object subclass: TypeChecker [
     assigned add: name.
     spans isNil ifFalse: [self note: node variable type: t].
     "variable sans type connu (variable d'instance non annotée) : l'affectation efface son rétrécissement"
-    b isNil ifTrue: [facts removeKey: name ifAbsent: [nil]. ^t].
+    b isNil ifTrue: [
+      (strict == true and: [self isUntypedIvar: name]) ifTrue: [self strictIvar: name at: node].
+      facts removeKey: name ifAbsent: [nil]. ^t].
     b kind == #inferred
       ifTrue: [
         "temporaire sans type écrit : la première affectation non nil fixe son type (élargi) ; une
          affectation d'un autre type est signalée ; nil reste permis (le type admet alors nil) ; la
          dernière affectation vaut jusqu'à la suivante"
+        env stats isNil ifFalse: [env stats note: #temp type: t].
         t isNever ifFalse: [
+          "self rangé dans une variable : la classe (la variable peut ensuite recevoir une autre
+           instance de la classe)"
+          t isSelfType ifTrue: [t := selfType].
           self checkFixed: b with: t at: node.
           b declared: (b declared isNil ifTrue: [self widen: t] ifFalse: [TyType union: {b declared. self widen: t}]).
           facts at: name put: (self widen: t)]]
@@ -1004,7 +1304,7 @@ Object subclass: TypeChecker [
   "portée sauvée / rétablie autour d'un bloc ; les variables affectées dedans perdent leur
    rétrécissement"
   "(Dictionary>>copy partage le stockage : vraie copie)"
-  copyOf: aDictionary [ | d | d := Dictionary new. aDictionary keysAndValuesDo: [:k :v | d at: k put: v]. ^d ]
+  copyOf: aDictionary [ | d | d := Dictionary new: aDictionary size * 2 + 4. aDictionary keysAndValuesDo: [:k :v | d at: k put: v]. ^d ]
   saveScope [ ^{self copyOf: bindings. self copyOf: facts. assigned size} ]
   "après le bloc, une variable affectée dedans vaut l'union de son type d'avant et de sa dernière
    valeur dans le bloc (la branche a pu ne pas s'exécuter)"
@@ -1044,23 +1344,39 @@ Object subclass: TypeChecker [
   typeOfMessage: node [
     | sel r t b |
     sel := node selector.
-    (#(#ifTrue: #ifFalse: #ifTrue:ifFalse: #ifFalse:ifTrue:) includes: sel) ifTrue: [^self typeOfIf: node].
-    (#(#and: #or:) includes: sel) ifTrue: [^self typeOfAndOr: node].
-    (#(#whileTrue: #whileFalse: #whileTrue #whileFalse) includes: sel) ifTrue: [(node receiver isBlock) ifTrue: [^self typeOfWhile: node]].
-    (#(#to:do: #to:by:do:) includes: sel) ifTrue: [node arguments last isBlock ifTrue: [^self typeOfToDo: node]].
-    (#(#ifNil: #ifNotNil: #ifNil:ifNotNil: #ifNotNil:ifNil:) includes: sel) ifTrue: [^self typeOfIfNil: node].
+    "sélecteurs en ligne (ifTrue:, and:, whileTrue:, to:do:, ifNil:…) : tous commencent par i, a, o,
+     w ou t ; les autres envois ne passent pas par les tests"
+    ('iaowt' includes: sel first) ifTrue: [
+      (#(#ifTrue: #ifFalse: #ifTrue:ifFalse: #ifFalse:ifTrue:) includes: sel) ifTrue: [^self typeOfIf: node].
+      (#(#and: #or:) includes: sel) ifTrue: [^self typeOfAndOr: node].
+      (#(#whileTrue: #whileFalse: #whileTrue #whileFalse) includes: sel) ifTrue: [(node receiver isBlock) ifTrue: [^self typeOfWhile: node]].
+      (#(#to:do: #to:by:do:) includes: sel) ifTrue: [node arguments last isBlock ifTrue: [^self typeOfToDo: node]].
+      (#(#ifNil: #ifNotNil: #ifNil:ifNotNil: #ifNotNil:ifNil:) includes: sel) ifTrue: [^self typeOfIfNil: node]].
     node isSuperSend ifTrue: [^self typeOfSuperSend: node].
     r := self typeOf: node receiver.
     t := self typeOfSend: sel receiverType: r args: node arguments at: node.
+    r isTuple ifTrue: [t := self tupleElementOf: r send: sel args: node arguments ifNone: [t]].
     "receveur any : borné par les messages qu'il reçoit dans la méthode"
     (r isAny and: [t isAny and: [node receiver isVariable]]) ifTrue: [
       b := self receivedResultOf: sel for: node receiver name.
-      b isNil ifFalse: [^b]].
+      b isNil ifFalse: [t := b]].
+    env stats isNil ifFalse: [env stats note: #receiver type: r. env stats note: #send type: t].
     ^t
+  ]
+  "élément d'un tuple : at: d'un indice littéral, first, last"
+  tupleElementOf: r send: sel args: args ifNone: aBlock [
+    | i |
+    sel == #first ifTrue: [^r elements first].
+    sel == #last ifTrue: [^r elements last].
+    (sel == #at: and: [args first isLiteral and: [args first isLiteralArray not]]) ifTrue: [
+      i := args first value.
+      (i isInteger and: [i between: 1 and: r elements size]) ifTrue: [^r elements at: i]].
+    ^aBlock value
   ]
   "sélecteurs envoyés à chaque variable de la méthode (cascades comprises)"
   noteReceived: m [
     received := Dictionary new.
+    receivedMemo := nil.
     m allNodes do: [:n |
       (n isMessage and: [n receiver notNil and: [n receiver isVariable]]) ifTrue: [| v |
         v := n receiver name.
@@ -1070,8 +1386,17 @@ Object subclass: TypeChecker [
   "résultat de sel pour un receveur de type inconnu, d'après les classes qui comprennent tous les
    messages qu'il reçoit (au plus 4 implémentations de sel ; self = ces classes) ; nil sinon"
   receivedResultOf: sel for: aName [
-    | sels cands defs t roots |
+    | memo r |
     received isNil ifTrue: [^nil].
+    "les messages reçus par une variable sont fixes dans la méthode : un résultat par variable et
+     par sélecteur"
+    receivedMemo isNil ifTrue: [receivedMemo := Dictionary new].
+    memo := receivedMemo at: aName asString ifAbsentPut: [IdentityDictionary new].
+    r := memo at: sel ifAbsent: [memo at: sel put: ((self computeReceivedResultOf: sel for: aName) ifNil: [#none])].
+    ^r == #none ifTrue: [nil] ifFalse: [r]
+  ]
+  computeReceivedResultOf: sel for: aName [
+    | sels cands defs t roots |
     sels := received at: aName asString ifAbsent: [nil].
     sels isNil ifTrue: [^nil].
     cands := env classesUnderstandingAll: sels.
@@ -1546,5 +1871,5 @@ SequenceableCollection extend [
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Behavior BlockClosure Character CompiledMethod Dictionary Error IdentityDictionary
   IdentitySet Object OrderedCollection SequenceableCollection Set Smalltalk StClassNode StEvalNode
-  StParseError StParser TyBlock TyClassInfo TyContext TyMeta TyNil TyRef TySig TyType TypeDeclarations
+  StParseError StParser TyBlock TyClassInfo TyContext TyMeta TyNil TyRef TySig TyTuple TyType TypeDeclarations
   TypeEnvironment TypeParser TypeSyntaxError UndefinedObject"

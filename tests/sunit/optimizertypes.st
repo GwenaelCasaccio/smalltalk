@@ -1,0 +1,94 @@
+"Typage, épique #214, étape 8 : les types comme points de départ de l'optimiseur adaptatif
+ (TypeSpeculation, Optimizer typeHints:). Un site d'une branche froide pendant la chauffe n'est pas
+ dans le profil : sans types il reste un envoi (ici la méthode n'a même rien à inliner : refusée) ;
+ avec la base de faits, il est inliné derrière ses gardes de classe. Mêmes résultats que
+ l'originale, une garde qui ne passe pas retombe sur l'envoi, 55 % d'instructions en moins quand
+ la branche chauffe (une appelée qui a un cadre ; un retour rapide inliné derrière deux gardes
+ coûte plus que son envoi : 380 851 -> 441 944)"
+Eval [ Optimizer profileSends ]
+Object subclass: OtPoint [
+  | x |
+  "pas un retour rapide : un envoi qui coûte un cadre"
+  x [ | t | t := x. ^t + 0 ]
+  setX: a [ x := a ]
+]
+Object subclass: OtOther [
+  x [ | t | t := 100. ^t + 0 ]
+]
+Object subclass: OtBench [
+  cold: p flag: f n: n [ | s | s := 0. 1 to: n do: [:i | s := s + i. f ifTrue: [s := s + p x]]. ^s ]
+]
+"seul envoyeur de cold:flag:n: (monde clos des faits) : la suite passe par lui"
+Object subclass: OtDriver [
+  | bench point |
+  setUp [ bench := OtBench new. point := OtPoint new. point setX: 2 ]
+  hot: f n: n [ ^bench cold: point flag: f n: n ]
+  other: n [ ^bench cold: OtOther new flag: true n: n ]
+]
+
+TestCase subclass: OptimizerTypesTest [
+  | d |
+  OptimizerTypesTest class >> defaultTimeoutMs [ ^120000 ]
+  setUp [ d := OtDriver new. d setUp ]
+  "la méthode, sans son sélecteur en littéral (un symbole littéral ouvre le sélecteur pour les faits :
+   perform: possible)"
+  cold [ ^OtBench >> 'cold:flag:n:' asSymbol ]
+  tearDown [
+    TypeSpeculation uninstall.
+    Optimizer mirror linkOptimized: nil for: self cold dependencies: #()
+  ]
+  instructionsOf: aBlock [
+    | e c0 c1 |
+    e := Lisp evaluate: '(instr-count)'. e := (Lisp evaluate: '(instr-count)') - e.
+    Smalltalk gcAtOnce.
+    c0 := Lisp evaluate: '(instr-count)'. aBlock value. c1 := Lisp evaluate: '(instr-count)'.
+    ^c1 - c0 - e
+  ]
+  warmed [
+    | m n |
+    m := self cold.
+    n := 0.
+    [m sendProfile isNil and: [n < 30000]] whileTrue: [d hot: false n: 3. n := n + 1].
+    m sendProfile isNil ifTrue: [^self skip: 'JIT des méthodes coupé'].
+    5 timesRepeat: [d hot: false n: 3].
+    ^m
+  ]
+  facts [
+    | f |
+    f := TypeFacts on: {OtPoint. OtOther. OtBench. OtDriver}.
+    f run.
+    ^f
+  ]
+  testClassesOfTypes [
+    | s |
+    s := TypeSpeculation on: self facts.
+    (self expect: (s classesOf: (TypeParser parse: 'OtPoint'))) to equal: {OtPoint}.
+    (self expect: (s classesOf: (TypeParser parse: 'OtPoint | nil'))) to equal: {OtPoint}.
+    (self expect: (s classesOf: (TypeParser parse: 'Boolean'))) to equal: {True. False}.
+    (self expect: (s classesOf: TyType any) isNil) to beTrue.
+    (self expect: (s classesOf: (TypeParser parse: 'Object')) isNil) to beTrue.
+    (self expect: ((s sitesOf: self cold) values includes: {OtOther. OtPoint})) to beTrue
+  ]
+  testColdSiteInlinedFromTypes [
+    | m v before after |
+    m := self warmed.
+    Optimizer forget: m.
+    (self expect: (Optimizer versionOf: m) isNil) to beTrue.
+    TypeSpeculation install: self facts.
+    v := Optimizer versionOf: m.
+    (self expect: v isNil) to beFalse.
+    (self expect: (((Deoptimizer mapOf: v) instVarAt: 4) collect: [:sc | sc at: 1]) asArray) to equal: {m. OtOther >> #x. OtPoint >> #x}.
+    "la branche chauffe : l'originale (traduite), puis la version optimisée, chacune après 20 tours"
+    20 timesRepeat: [d hot: true n: 1000].
+    before := self instructionsOf: [d hot: true n: 1000].
+    Optimizer forget: m.
+    (self expect: (Optimizer optimize: m) isNil) to beFalse.
+    (self expect: (d hot: true n: 1000)) to equal: 502500.
+    (self expect: (d hot: false n: 1000)) to equal: 500500.
+    (self expect: (d other: 10)) to equal: 1055.
+    20 timesRepeat: [d hot: true n: 1000].
+    after := self instructionsOf: [d hot: true n: 1000].
+    "mesuré : 1 095 038 -> 494 075 instructions (le site froid inliné d'après les types)"
+    (self expect: after * 3 < (before * 2)) to beTrue
+  ]
+]

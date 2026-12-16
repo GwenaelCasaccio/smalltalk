@@ -86,7 +86,7 @@ DbError subclass: CommitConflict [
 ]
 
 Object subclass: ObjectDB [
-  | dir log schema versions commitOids nextOid lock sessions readOnly closed users gen lastCheckpoint skipCheckpoint listeners |
+  | dir log schema versions commitOids nextOid lock sessions readOnly closed users gen lastCheckpoint skipCheckpoint listeners typed |
   Open := nil.
   Registry := nil.
   Capacity := 65536.
@@ -486,6 +486,11 @@ Object subclass: ObjectDB [
   "--- raccourcis vers la session du processus actif"
   begin [ ^self session begin ]
   commit [ ^self session commit ]
+  "types aux frontières (épique #214, étape 6) : les objets écrits par un commit sont comparés aux
+   types déclarés de leurs variables d'instance ; un objet mal typé fait échouer le commit
+   (BoundaryTypeError, rien n'est écrit)"
+  checkTypes: aBoolean [ typed := aBoolean ifTrue: [TypedBoundary named: 'base objet'] ifFalse: [nil] ]
+  typedBoundary [ ^typed ]
   abort [ ^self session abort ]
   refresh [ ^self session refresh ]
   touch: anObject [ ^self session touch: anObject ]
@@ -931,6 +936,7 @@ Object subclass: DbSession [
      [i <= work size] whileTrue: [| oid o b |
        oid := work at: i.
        o := oid < first ifTrue: [objects at: oid] ifFalse: [assigned at: oid - first + 1].
+       db typedBoundary isNil ifFalse: [db typedBoundary checkObject: o].
        b := codec encode: o refs: [:y | self oidForCommit: y assigned: assigned work: work].
        "une racine vide jamais enregistrée n'est pas une modification"
        ((b = (saved at: oid ifAbsent: [nil]) and: [(touched includes: oid) not])
@@ -1011,4 +1017,4 @@ Eval [ DbSession initCapability ]
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Capability Character DbClassInfo DbCodec DbError DbFrame DbLog DbLogRecord DbOidTable
   DbReader DbSchema DbWriter Dictionary Error FileError Fs IdentityDictionary IdentitySet MembraneRef Object
-  OrderedCollection Process Processor Semaphore Set Smalltalk String"
+  OrderedCollection Process Processor Semaphore Set Smalltalk String TypedBoundary"

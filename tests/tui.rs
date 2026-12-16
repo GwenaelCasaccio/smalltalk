@@ -1268,7 +1268,8 @@ fn hovering_a_variable_shows_its_type() {
     keys.push(vec![mouse_event(MOUSE_NONE, MOUSE_DRAG, col as u64 + 1, row as u64, 0)]);
     let (screen, _) = desktop(keys, 110, 26);
     let s = show(&screen);
-    assert!(s.contains("dict : any — variable d'instance non typée"), "{s}");
+    // (type déclaré par les déclarations tirées des faits, st/kernel/84-typeskernelfacts.st)
+    assert!(s.contains("dict : Dictionary | IdentityDictionary — variable d'instance"), "{s}");
 }
 
 #[test]

@@ -51,6 +51,8 @@ TypeEnvironment extend [
     (p at: 2) isEmpty ifFalse: [info params: (p at: 2)].
     sigStrings do: [:s | self declare: s in: (p at: 1)]
   ]
+  "types des variables d'instance : #('nom' 'type' …)"
+  class: aName ivars: pairs [ 1 to: pairs size by: 2 do: [:i | self declareIvar: (pairs at: i) type: (pairs at: i + 1) in: aName] ]
   classSide: aName sigs: sigStrings [ sigStrings do: [:s | self declare: s in: aName meta: true] ]
   protocol: aName sigs: sigStrings [
     | p |
@@ -145,7 +147,7 @@ TypeDeclarations subclass: KernelTypes [
       'endsWith: String -> Boolean' 'indexOfSubstring: String -> Integer' 'indexOfSubstring: String startingAt: Integer -> Integer'
       'occurrencesOfString: String -> Integer' 'asSymbol -> Symbol' 'asString -> String' 'asNumber -> Integer | nil'
       'asInteger -> Integer | nil' 'asUppercase -> String' 'asLowercase -> String' 'trimSeparators -> String'
-      'splitOn: Character -> OrderedCollection<String>' 'splitLines -> OrderedCollection<String>' 'substrings -> Array<String>'
+      'splitOn: Character -> OrderedCollection<String>' 'splitLines -> OrderedCollection<String>' 'substrings -> OrderedCollection<String>'
       'padLeft: Integer -> String' 'padRight: Integer -> String' 'quotedLiteral -> String' 'withoutAnsi -> String'
       'copyFrom: Integer to: Integer -> String' 'reversed -> String' 'displayString -> String' 'printString -> String').
     env classSide: 'String' sigs: #('new: Integer withAll: Character -> instance').
@@ -195,7 +197,7 @@ TypeDeclarations subclass: KernelTypes [
     env class: 'BlockClosure' sigs: #('numArgs -> Integer' 'value -> any' 'value: any -> any' 'value: any value: any -> any'
       'value: any value: any value: any -> any' 'valueWithArguments: Array<any> -> any' 'whileTrue: [any] -> nil'
       'whileFalse: [any] -> nil' 'whileTrue -> nil' 'whileFalse -> nil' 'repeat -> any' 'ensure: [any] -> any'
-      'ifCurtailed: [any] -> any' 'on: any do: [:Exception | any] -> any' 'fork -> any' 'newProcess -> any')
+      'ifCurtailed: [any] -> any' '<E: Exception> on: E class | ExceptionSet do: [:E | any] -> any' 'fork -> any' 'newProcess -> any')
   ]
   streams: env [
     env class: 'Stream' sigs: #('nextPut: any -> any' 'nextPutAll: any -> any' 'print: any -> self' 'display: any -> self'

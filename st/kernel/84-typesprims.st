@@ -103,7 +103,7 @@ TypeDeclarations subclass: PrimitiveTypes [
       'primCompile: String mirror: StructureMirror -> CompiledMethod | Array'
       'primCompile: String view: Array symbols: VatSymbols mirror: StructureMirror -> CompiledMethod | Array'
       'primCompile: String scope: Array mirror: StructureMirror -> CompiledMethod | Array'
-      'primInstall: CompiledMethod selector: Symbol mirror: StructureMirror -> self'
+      'primInstall: CompiledMethod selector: Symbol mirror: StructureMirror -> CompiledMethod'
       'primPrivateSubclass: Symbol mirror: StructureMirror -> Class' 'primSubclass: Symbol mirror: StructureMirror -> Class'
       'primRemoveSelector: Symbol mirror: StructureMirror -> Boolean').
     env classSide: 'Behavior' sigs: #('primReshape: Array mirror: StructureMirror -> Integer').

@@ -1,0 +1,28 @@
+SxLoose>>bump: : strict : argument n sans type (any implicite) (strict)
+SxLoose>>init : strict : variable d'instance name sans type (any implicite) (strict)
+SxLoose>>label : strict : résultat sans type (any implicite) (strict)
+SxLoose>>label : strict : variable d'instance name sans type (any implicite) (strict)
+tight
+()
+0
+true
+false
+SxPlain>>v : strict : résultat sans type (any implicite) (strict)
+SxPlain>>v : strict : variable d'instance v sans type (any implicite) (strict)
+SxPlain>>v: : strict : argument x sans type (any implicite) (strict)
+SxPlain>>v: : strict : variable d'instance v sans type (any implicite) (strict)
+false
+Sx-Loose : méthodes 29 % (2/7), variables 50 % (1/2)
+Sx-Strict : méthodes 17 % (1/6), variables 50 % (1/2)
+total : méthodes 23 % (3/13), variables 50 % (2/4)
+
+25
+    env class: 'SxGen' ivars: #(
+      'items'
+      'OrderedCollection').
+    env class: 'SxGen' sigs: #(
+      'init -> self'
+      'sizes -> OrderedCollection<any>').
+    env classSide: 'SxGen' sigs: #(
+      'make -> SxGen').
+

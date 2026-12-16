@@ -1,0 +1,40 @@
+#yes ('RfUser>>useA:1 RfA' 'RfUser>>useB:1 RfB' 'RfUser>>useCascade:1 RfA' 'RfUser>>useCascade:1 RfA' 'RfUser>>useComment:1 RfA' 'RfUser>>useStore:1 RfA' )
+#maybe ('RfUser>>useAny::1 any' 'RfUser>>useMixed::1 RfA | RfOther' )
+#literal ('RfUser>>useSymbol' )
+autre
+#yes ('RfUser>>useOther:1 RfOther' )
+#maybe ('RfUser>>useAny::1 any' 'RfUser>>useMixed::1 RfA | RfOther' )
+#literal ('RfUser>>useSymbol' )
+('RfA>>rfGo:' 'RfB>>rfGo:' 'RfUser>>useA' 'RfUser>>useB' 'RfUser>>useCascade' 'RfUser>>useComment' 'RfUser>>useStore' )
+(#useAny: #useMixed: )
+(#useSymbol )
+(false true true true false )
+useA [ | a | a := RfA new. ^a rfGo: 1 ]
+useOther [ ^RfOther new rfRun: 3 ]
+useCascade [ ^RfA new rfGo: 6; rfGo: 7; yourself ]
+useComment [ ^RfA new "rfRun: dans un commentaire" rfGo: 9 ]
+useAny: x [ ^x rfRun: 4 ]
+(2 4 103 10 )
+rfStore: k in: v [ ^k -> v ]
+useStore [ ^RfA new rfStore: #k in: (RfA new rfGo: 10) ]
+#k->11
+true
+true
+true
+true
+Usages de RfA>>rfGo: (5)
+│— ║RfUser>>useA — sûr : receveur RfA                                                             ║
+│Ag║RfUser>>useB — sûr : receveur RfB                                                             ║
+│Ba║RfUser>>useCascade — sûr : receveur RfA — sûr : receveur RfA                                  ║
+│Bu║RfUser>>useComment — sûr : receveur RfA                                                       ║
+│Bu║RfUser>>useStore — sûr : receveur RfA                                                         ║
+false
+Renommé : rfGo: → rfDo: (7)
+true
+useA [ | a | a := RfA new. ^a rfDo: 1 ]
+Faits de RfA>>rfDo:
+│Ba│Rf│Rf║RfA>>rfDo: — arguments ('Integer' ), résultat Integer — envoi #+ à Integer                    ║
+1 problème(s) de types dans 1 méthode(s)
+renommage : rfGo: et rfGo n'ont pas le même nombre d'arguments
+renommage : RfA ne définit pas nope:
+renommage : rfGo: et rfStore:in: n'ont pas le même nombre d'arguments
