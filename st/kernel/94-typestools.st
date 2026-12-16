@@ -126,6 +126,8 @@ Command subclass: TypecheckCommand [
   typecheck coverage              share of declared methods and instance variables, by package
   typecheck coverageOf: ''Agenda''  the same for one package
   typecheck declarationsOf: ''P''   declarations drawn from the facts for a package, to review
+  typecheck extract: ''P''          types extracted by inference for a package, validated by the
+                                  checker, as a separate declaration (nothing is written)
   typecheck contracts: Foo        run-time contracts for a class (or a package name) : guards on
                                   declared arguments and results, blame on the caller or the method
   typecheck contractsOff          every guarded method back to its original
@@ -313,9 +315,10 @@ Object subclass: TypeDeclarer [
     facts env == TypeEnvironment standard ifFalse: [facts env forgetAnnotationsOf: aBehavior instanceClass]
   ]
   "texte de classTypes de la classe avec les variables d'instance tirées des faits, nil sinon"
-  classTypesSourceOf: aClass [
-    | iv old body k |
-    iv := facts ivarDeclarationsOf: aClass.
+  classTypesSourceOf: aClass [ ^self classTypesSourceOf: aClass ivars: (facts ivarDeclarationsOf: aClass) ]
+  "iv : nom, type, nom, type…"
+  classTypesSourceOf: aClass ivars: iv [
+    | old body k |
     old := aClass class compiledMethodAt: #classTypes ifAbsent: [nil].
     "une déclaration déjà écrite (même après le calcul de la base) reste seule"
     body := WriteStream on: String new.
@@ -366,7 +369,7 @@ Object subclass: TypeProposals [
     rejected := OrderedCollection new
   ]
   env [ ^env ifNil: [env := TypeEnvironment standard fork] ]
-  "{description. raison (premier problème nouveau)}"
+  "{description. raison (premier problème nouveau, nil si retenue). proposition}"
   accepted [ ^accepted ]
   rejected [ ^rejected ]
   "propositions : {#ivar. classe. nom. type} puis {#method. méthode. source avec pragmas}"
@@ -398,8 +401,8 @@ Object subclass: TypeProposals [
     ps do: [:p | | why |
       why := [self try: p] on: Error do: [:e | 'erreur : ' , e messageText printString].
       why isNil
-        ifTrue: [accepted add: {self describe: p. nil}]
-        ifFalse: [rejected add: {self describe: p. why}]].
+        ifTrue: [accepted add: {self describe: p. nil. p}]
+        ifFalse: [rejected add: {self describe: p. why. p}]].
     time := Delay clock - t0 // 1000
   ]
   "classes qui envoient chacun des sélecteurs en jeu : un seul parcours du système"
@@ -478,6 +481,91 @@ Object subclass: TypeProposals [
     time isNil ifFalse: [s nextPutAll: ' ('; print: time // 1000; nextPutAll: ' s d''horloge du processus)'].
     s nl.
     rejected do: [:r | s nextPutAll: '  rejetée '; nextPutAll: (r at: 1); nextPutAll: ' ; '; nextPutAll: (r at: 2); nl].
+    ^s contents
+  ]
+]
+
+"extraction des types (épique #279, étape 5) : base de faits en mode proposition sur des classes
+ (avec les types observés si un TypeObserver est donné), propositions validées (TypeProposals),
+ puis les déclarations retenues écrites, au choix, dans le code (pragmas des méthodes, classTypes)
+ ou dans une déclaration à part (texte d'une sous-classe de TypeDeclarations, à relire et charger).
+
+   x := TypeExtraction package: 'Agenda'.  x run.  x report.
+   x declarationsSourceNamed: 'AgendaTypes'.   x writeToCode.
+ Outils : st typecheck --extract --package P [--output F], le Browser (« Extraire les types… »,
+ catégorie choisie, aperçu puis confirmation), le shell (typecheck extract: 'P')."
+Object subclass: TypeExtraction [
+  | classes observer facts proposals |
+  TypeExtraction class >> classes: aCollection [ ^self new setClasses: aCollection ]
+  TypeExtraction class >> package: aName [ ^self classes: (TypecheckCommand classesOfPackage: aName) ]
+  setClasses: aCollection [ classes := aCollection asArray ]
+  classes [ ^classes ]
+  observer: aTypeObserver [ observer := aTypeObserver ]
+  facts [ ^facts ]
+  proposals [ ^proposals ]
+  run [
+    facts := TypeFacts on: classes.
+    facts beOptimistic.
+    observer isNil ifFalse: [facts observed: observer].
+    facts run.
+    proposals := TypeProposals facts: facts.
+    proposals validate
+  ]
+  "propositions retenues : {#ivar. classe. nom. type} et {#method. méthode. source avec pragmas}"
+  accepted [ ^proposals accepted collect: [:a | a at: 3] ]
+  acceptedIvarsOf: aClass [
+    | r |
+    r := OrderedCollection new.
+    self accepted do: [:p | ((p at: 1) == #ivar and: [(p at: 2) == aClass]) ifTrue: [r add: (p at: 3); add: (p at: 4)]].
+    ^r asArray
+  ]
+  acceptedMethods [ ^self accepted select: [:p | (p at: 1) == #method] ]
+  acceptedIvarClasses [
+    | r |
+    r := OrderedCollection new.
+    self accepted do: [:p | ((p at: 1) == #ivar and: [(r includes: (p at: 2)) not]) ifTrue: [r add: (p at: 2)]].
+    ^r
+  ]
+  report [ ^proposals report ]
+  "écrit les déclarations retenues dans le code : rend le nombre de méthodes recompilées
+   (classTypes compris)"
+  writeToCode [
+    | d n |
+    d := TypeDeclarer facts: facts.
+    n := 0.
+    self acceptedIvarClasses do: [:k | | src |
+      src := d classTypesSourceOf: k ivars: (self acceptedIvarsOf: k).
+      src isNil ifFalse: [k class compile: src. d forget: k. n := n + 1]].
+    self acceptedMethods do: [:p | | m |
+      m := p at: 2.
+      "une méthode changée depuis le calcul n'est pas écrasée"
+      (m methodClass compiledMethodAt: m selector ifAbsent: [nil]) == m ifTrue: [
+        m methodClass compile: (p at: 3). d forget: m methodClass. n := n + 1]].
+    ^n
+  ]
+  "texte d'une déclaration à part (sous-classe de TypeDeclarations nommée aName), par classe"
+  declarationsSourceNamed: aName [
+    | s byClass names |
+    byClass := Dictionary new.
+    self accepted do: [:p | | k e |
+      k := (p at: 1) == #ivar ifTrue: [p at: 2] ifFalse: [(p at: 2) methodClass].
+      e := byClass at: k instanceClass name asString ifAbsentPut: [Array with: OrderedCollection new with: OrderedCollection new with: OrderedCollection new].
+      (p at: 1) == #ivar
+        ifTrue: [(e at: 1) add: (p at: 3); add: (p at: 4)]
+        ifFalse: [(e at: (k isMeta ifTrue: [3] ifFalse: [2])) add: (TypeChecker sigOf: (StParser new parseMethod: (p at: 3))) printString]].
+    names := byClass keys asArray sort; yourself.
+    s := WriteStream on: String new.
+    s nextPutAll: '"types extraits par inférence (TypeExtraction), validés par le vérificateur"'; nl.
+    s nextPutAll: 'TypeDeclarations subclass: '; nextPutAll: aName; nextPutAll: ' ['; nl.
+    s nextPutAll: '  declareIn: env ['.
+    names doWithIndex: [:n :i | | e |
+      e := byClass at: n.
+      #(1 2 3) do: [:j | (e at: j) isEmpty ifFalse: [
+        s nl; nextPutAll: '    env '; nextPutAll: (#('class: ' 'class: ' 'classSide: ') at: j); print: n;
+          nextPutAll: (j = 1 ifTrue: [' ivars: #('] ifFalse: [' sigs: #(']).
+        (e at: j) doWithIndex: [:x :k | k > 1 ifTrue: [s space]. s print: x].
+        s nextPutAll: ').']]].
+    s nl; nextPutAll: '  ]'; nl; nextPutAll: ']'; nl.
     ^s contents
   ]
 ]
@@ -671,6 +759,29 @@ Browser extend [
         n = 0 ifTrue: [^desktop message: 'Aucune déclaration à ajouter'].
         p isNil ifFalse: [self refreshSelectors].
         desktop message: n printString , ' déclaration(s) écrite(s) depuis les faits']
+  ]
+  "types extraits de la catégorie choisie (épique #279, étape 5) : calcul par ToolJob, aperçu
+   (propositions validées, rejets avec leur site, déclaration à part), puis écrits dans le code
+   après confirmation"
+  extractTypes [
+    | cat x |
+    env isLive ifFalse: [^desktop message: 'Système vivant seulement'].
+    cat := self selectedCategory.
+    cat isNil ifTrue: [^desktop message: 'Choisir une catégorie'].
+    x := TypeExtraction classes: (TypeStats allClasses select: [:c | c category = cat name]).
+    desktop message: 'Extraction des types de ' , cat name , '…'.
+    ToolJob run: [[x run. x] on: Error do: [:e | 'Erreur : ' , e messageText]]
+      in: desktop then: [:r | | n |
+        r isString ifTrue: [^desktop message: r].
+        n := x accepted size.
+        ResultViewer openText: x report , (String with: Character lf) , (x declarationsSourceNamed: (TypecheckCommand declarationsNameOf: cat name))
+          title: 'Types extraits : ' , cat name in: desktop.
+        n = 0 ifTrue: [^desktop message: 'Aucune déclaration retenue'].
+        desktop confirm: 'Écrire ' , n printString , ' déclaration(s) dans le code ?' then: [:ok |
+          ok ifTrue: [| k |
+            k := x writeToCode.
+            self refreshSelectors.
+            desktop message: k printString , ' méthode(s) recompilée(s) avec leurs types']]]
   ]
   "texte ajouté au message « Compilé : … » : problèmes de types de la méthode (système vivant)"
   typeText: aMethodMirror [
@@ -941,7 +1052,7 @@ Inspector extend [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Behavior Browser Change ChangesTool Character Command Delay Dictionary Error Fs
-  IdentityDictionary IdentitySet Inspector LiveEnvironment MethodList Object OrderedCollection RunError
-  Smalltalk StParseError StParser String ToolEval ToolJob TyContext TyRef TySig TyType TypeChecker
+  IdentityDictionary IdentitySet Inspector LiveEnvironment MethodList Object OrderedCollection ResultViewer
+  RunError Smalltalk StParseError StParser String ToolEval ToolJob TyContext TyRef TySig TyType TypeChecker
   TypeEnvironment TypeFacts TypeParser TypeProblem TypeRefactoring TypeStats TypeSyntaxError Workspace
   WriteStream"

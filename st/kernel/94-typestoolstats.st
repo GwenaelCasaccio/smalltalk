@@ -310,6 +310,21 @@ TypecheckCommand extend [
   "couverture des types par paquet (étape 3)"
   coverage [ ^(TypeCoverage classes: TypeStats allClasses) report ]
   coverageOf: aPackage [ ^(TypeCoverage classes: (TypecheckCommand classesOfPackage: aPackage)) report ]
+  "types extraits d'un paquet (épique #279) : propositions validées et texte d'une déclaration à
+   part, sans rien écrire"
+  extract: aPackage [ ^self class extractionTextOf: (TypeExtraction package: aPackage) named: (self class declarationsNameOf: aPackage) ]
+  TypecheckCommand class >> declarationsNameOf: aPackage [
+    | s up |
+    s := WriteStream on: String new.
+    up := true.
+    aPackage do: [:c | c isLetter ifTrue: [s nextPut: (up ifTrue: [c asUppercase] ifFalse: [c]). up := false] ifFalse: [up := true]].
+    s nextPutAll: 'Types'.
+    ^s contents
+  ]
+  TypecheckCommand class >> extractionTextOf: anExtraction named: aName [
+    anExtraction run.
+    ^anExtraction report , (String with: Character lf) , (anExtraction declarationsSourceNamed: aName)
+  ]
   "déclarations tirées des faits pour un paquet, à relire (texte d'une méthode declareIn:)"
   declarationsOf: aPackage [ ^TypeCoverage sourceOf: (TypeFacts declarationsFor: (TypecheckCommand classesOfPackage: aPackage)) ]
   "contrats à l'exécution (étape 7, 94-typescontracts.st) : une classe ou un nom de paquet"
@@ -331,7 +346,8 @@ TypecheckCommand class extend [
    P-…), --jobs N (VM enfants, 4 par défaut), --stats (mesures), --baseline F (comparaison : les
    problèmes nouveaux font échouer, code de sortie 1), --update (réécrit F), --facts (base de faits
    calculée d'abord sur les mêmes classes, 84-typeszfacts.st, et donnée au vérificateur : les VM
-   enfants en héritent)"
+   enfants en héritent), --extract (types extraits des classes, validés, écrits comme une déclaration
+   à part : sur la sortie, ou dans le fichier --output F ; rien n'est changé dans le code)"
   cliRun: args [
     | out code |
     out := WriteStream on: String new.
@@ -342,27 +358,38 @@ TypecheckCommand class extend [
   ]
   "la commande, son texte écrit sur out ; rend le code de sortie"
   run: args on: out [
-    | classes jobs stats base update i a lines old added removed facts coverage |
-    classes := OrderedCollection new. jobs := TypeCheckRun defaultJobs. stats := false. update := false. facts := false. coverage := false.
+    | classes jobs stats base update i a lines old added removed facts coverage extract output pkg |
+    classes := OrderedCollection new. jobs := TypeCheckRun defaultJobs. stats := false. update := false. facts := false. coverage := false. extract := false.
     i := 1.
     [i <= args size] whileTrue: [
       a := args at: i.
       a = '--all' ifTrue: [classes addAll: TypeStats allClasses].
       a = '--class' ifTrue: [i := i + 1. classes add: (self new classNamed: (args at: i)) instanceClass].
-      a = '--package' ifTrue: [i := i + 1. classes addAll: (self classesOfPackage: (args at: i))].
+      a = '--package' ifTrue: [i := i + 1. pkg := args at: i. classes addAll: (self classesOfPackage: pkg)].
+      a = '--extract' ifTrue: [extract := true].
+      a = '--output' ifTrue: [i := i + 1. output := args at: i].
       a = '--jobs' ifTrue: [i := i + 1. jobs := (args at: i) asNumber].
       a = '--stats' ifTrue: [stats := true].
       a = '--baseline' ifTrue: [i := i + 1. base := args at: i].
       a = '--update' ifTrue: [update := true].
       a = '--facts' ifTrue: [facts := true].
       a = '--coverage' ifTrue: [coverage := true].
-      (#('--all' '--class' '--package' '--jobs' '--stats' '--baseline' '--update' '--facts' '--coverage') includes: a)
+      (#('--all' '--class' '--package' '--jobs' '--stats' '--baseline' '--update' '--facts' '--coverage' '--extract' '--output') includes: a)
         ifFalse: [^self error: 'option inconnue ' , a].
       i := i + 1].
     classes isEmpty ifTrue: [^self error: '--all, --class C ou --package P attendu'].
     (jobs isInteger and: [jobs >= 1]) ifFalse: [^self error: '--jobs : entier positif attendu'].
     "couverture par les signatures seulement (sans vérifier)"
     coverage ifTrue: [out nextPutAll: (TypeCoverage classes: classes asArray) report. ^0].
+    extract ifTrue: [| x name |
+      x := TypeExtraction classes: classes asArray.
+      name := self declarationsNameOf: (pkg ifNil: ['Extracted']).
+      x run.
+      out nextPutAll: x report.
+      output isNil
+        ifTrue: [out nextPutAll: (x declarationsSourceNamed: name)]
+        ifFalse: [self fs write: output with: (x declarationsSourceNamed: name). out nextPutAll: 'déclarations écrites dans ' , output; nl].
+      ^0].
     facts ifTrue: [| f |
       f := TypeFacts on: classes asArray.
       f run.
@@ -498,4 +525,4 @@ Object subclass: TypeCoverage [
 
 "requires: Array Behavior Character Delay Dictionary Error Exception Fs ImageCommand Object OrderedCollection
   RunError Semaphore Smalltalk StParseError StParser String Transcript TyType TypeChecker TypeContracts
-  TypeEnvironment TypeFacts TypeProblem TypecheckCommand VmWorld WorldError WriteStream"
+  TypeEnvironment TypeExtraction TypeFacts TypeProblem TypecheckCommand VmWorld WorldError WriteStream"

@@ -817,3 +817,24 @@ sauf ceux corrigés) ; les autres candidats ne retiraient rien de mesuré :
   elle devient trop longue sur un gros paquet.
 - Test : `tests/stl/38-typesproposals.st` (proposition contredite par un site hors de la base,
   rejetée avec ce site ; rien d'écrit dans le code ni dans l'environnement standard).
+
+### Étape 5 : écrire les déclarations (#277)
+
+- `TypeExtraction` (`94-typestools.st`) : base en mode proposition (avec un `TypeObserver` si on le
+  donne), `TypeProposals` pour valider, puis les déclarations retenues écrites au choix :
+  - dans le code (`writeToCode`) : chaque méthode recompilée avec ses pragmas (le texte que
+    `TypeDeclarer>>declaredSourceOf:` a validé ; une méthode changée depuis n'est pas écrasée),
+    `classTypes` avec les variables retenues seulement (`TypeDeclarer>>classTypesSourceOf:ivars:`) ;
+  - dans une déclaration à part (`declarationsSourceNamed:`) : texte d'une sous-classe de
+    `TypeDeclarations` (`env class: 'C' ivars: #(…)`, `sigs:`, `classSide:`), la signature
+    imprimée relue par `TypeParser`.
+- Outils : `st typecheck --extract (--package P | --class C) [--output F]` (aperçu et déclaration,
+  rien de changé dans le code ; nom de la déclaration tiré du paquet : `Bureau-Composants` →
+  `BureauComposantsTypes`), `typecheck extract: 'P'` au shell, « Extraire les types… » dans le
+  menu Types du Browser (catégorie choisie ; calcul par `ToolJob`, aperçu dans un éditeur en
+  lecture seule, puis l'invite du bureau « Écrire n déclaration(s) dans le code ? (o/n) ») ;
+  initiale E unique dans le menu.
+- Test : `tests/stl/38-typesextract.st` (déclaration à part relue, chargée et appliquée à un
+  environnement neuf ; écriture dans le code et mêmes octets par `StCompiler` et par le compilateur
+  actif ; commande de la CLI vers la sortie et vers un fichier ; shell ; Browser jusqu'à la
+  confirmation).
