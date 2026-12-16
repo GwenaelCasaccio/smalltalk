@@ -56,7 +56,7 @@ Choix :
   arrière, Début, Fin, numéro + Entrée, `b` écran noir, `n` notes et minuteur, `t` minuteur à zéro,
   Échap), `#follow` (spectateur : Échap seulement). En présentation, cadre 16:9 centré
   (`SlideView class>>frameIn:`, 32 colonnes pour 9 rangées, bandes noires au-delà de 10 %).
-- `DeckTool` (Présentation, initiale K, catégorie Organisation) : liste, aperçu, texte DSL de la
+- `DeckTool` (Présentation, initiale X, catégorie Organisation) : liste, aperçu, texte DSL de la
   diapositive choisie (Ctrl-E le valide : relu par `DeckReader` ; une erreur s'affiche, rien ne
   change), Ctrl-N, Ctrl-Z / Ctrl-Y, F5 (depuis le début), F6 (depuis la diapositive choisie),
   fichiers `.deck`, exports, confiance, diffusion. Commande `deck` / `deck on: aDeck`.

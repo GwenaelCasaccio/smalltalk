@@ -2,7 +2,7 @@
 
 Des diapositives écrites en Smalltalk, qui peuvent montrer des objets vivants (une feuille du
 tableur calculée, un graphique, un plan, le résultat d'un bout de code), au bureau en console comme
-dans l'IHM native (`st --gui=native`). Application **Présentation** (initiale K, catégorie
+dans l'IHM native (`st --gui=native`). Application **Présentation** (initiale X, catégorie
 Organisation), commande `deck` des shells.
 
 ## Écrire une présentation

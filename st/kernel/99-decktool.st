@@ -7,7 +7,7 @@
 Application subclass: DeckTool [
   | window list preview editor status deck listener path dirty showing presenting broadcast |
   DeckTool class >> appName [ ^'Présentation' ]
-  DeckTool class >> appInitial [ ^$K ]
+  DeckTool class >> appInitial [ ^$X ]
   DeckTool class >> appDescription [ ^'présentations d''objets vivants : diapositives en Smalltalk, feuilles et graphiques' ]
   DeckTool class >> appCategory [ ^'Organisation' ]
   DeckTool class >> defineActions: a [
