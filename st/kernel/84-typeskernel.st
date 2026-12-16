@@ -111,7 +111,7 @@ TypeDeclarations subclass: KernelTypes [
       'max: Number -> Number' 'min: Number -> Number' 'between: Number and: Number -> Boolean'
       'abs -> Number' 'negated -> Number' 'squared -> Number' 'sign -> Integer' 'isZero -> Boolean' 'negative -> Boolean'
       'positive -> Boolean' 'strictlyPositive -> Boolean' 'to: Number -> Interval' 'to: Number by: Number -> Interval'
-      'to: Number do: [:Integer | any] -> self' 'to: Number by: Number do: [:Integer | any] -> self').
+      'to: Number do: [:Number | any] -> self' 'to: Number by: Number do: [:Number | any] -> self').
     "arguments : tout nombre (le résultat est du genre le plus général ; Integer comprend les grands
      entiers)"
     env class: 'Integer' sigs: #('<N: Number> + N -> N' '<N: Number> - N -> N' '<N: Number> * N -> N' '/ Number -> Number'
@@ -126,7 +126,7 @@ TypeDeclarations subclass: KernelTypes [
     env classSide: 'SmallInteger' sigs: #('maxVal -> Integer' 'minVal -> Integer').
     env class: 'LargePositiveInteger' sigs: #('negative -> Boolean' 'digitLength -> Integer' 'digitAt: Integer -> Integer').
     env class: 'Integer' sigs: #('quoRem: Integer -> Array<Integer>' 'digitLength -> Integer' 'digitAt: Integer -> Integer'
-      'isLarge -> Boolean').
+      'isLarge -> Boolean' 'to: Number do: [:Integer | any] -> self' 'to: Number by: Integer do: [:Integer | any] -> self').
     env classSide: 'Integer' sigs: #('fromBytes: ByteArray negative: Boolean -> Integer').
     env class: 'Fraction' sigs: #('numerator -> Integer' 'denominator -> Integer' '+ Number -> Number' '- Number -> Number'
       '* Number -> Number' '/ Number -> Number' '// Number -> Integer' 'truncated -> Integer' 'floor -> Integer'

@@ -34,6 +34,7 @@ ClassVersion extend [
       model := env classNamed: className.
       #(false true) do: [:side | | lm mm |
         lm := live classNamed: className.
+        (lm isNil or: [model isNil]) ifTrue: [^cl].
         side ifTrue: [lm := lm classSide. mm := model classSide] ifFalse: [mm := model].
         lm methodSourcesDo: [:sel :src |
           (mm includesSelector: sel) ifFalse: [

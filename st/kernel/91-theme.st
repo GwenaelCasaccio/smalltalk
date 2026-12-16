@@ -266,7 +266,7 @@ Object subclass: BoxGlyphs [
   BoxGlyphs class >> draw: cp on: c width: w height: h ink: ink paper: paper [
     | e t cx cy |
     cp >= 16r2580 ifTrue: [
-      e := self blockOf: cp.
+      e := (self blockOf: cp) ifNil: [^self].
       e size = 1 ifTrue: [^c fill: c bounds color: (Color mix: paper with: ink alpha: e first)].
       ^c fill: (Rect left: (e at: 1) * w // 8 top: (e at: 2) * h // 8 right: (e at: 3) * w // 8 bottom: (e at: 4) * h // 8) color: ink].
     e := self arms at: cp - 16r24FF.

@@ -357,6 +357,8 @@ AgendaTool extend [
         date := Date fromString: (r at: #start).
         date isNil ifTrue: [start := DateTime fromString: (r at: #start). start isNil ifFalse: [date := start date]].
         date isNil ifTrue: [^desktop message: 'Date invalide : ' , (r at: #start)].
+        "début de la journée : le même dans les deux branches"
+        start := date asDateTime.
         dur := ((dur asSeconds + 86399) // 86400 max: 1) days]
       ifFalse: [
         start := DateTime fromString: (r at: #start).
@@ -370,7 +372,9 @@ AgendaTool extend [
     rep := AgendaTool repeatLabels indexOf: (r at: #repeat).
     freq := rep <= 1 ifTrue: [nil] ifFalse: [Recurrence frequencies at: rep - 1].
     e := anEvent isNil
-      ifTrue: [allDay ifTrue: [CalendarEvent title: title on: date days: dur asDays] ifFalse: [CalendarEvent title: title at: start for: dur]]
+      ifTrue: [allDay
+        ifTrue: [CalendarEvent title: title on: start date days: dur asDays]
+        ifFalse: [CalendarEvent title: title at: start for: dur]]
       ifFalse: [anEvent].
     "un événement qui change de calendrier en est retiré (une modification de chacun)"
     (anEvent notNil and: [anEvent calendar ~~ cal]) ifTrue: [| old |
@@ -381,7 +385,7 @@ AgendaTool extend [
     cal edit: [
       e title: title.
       allDay
-        ifTrue: [e allDay: true. e start: date asDateTime. e duration: dur]
+        ifTrue: [e allDay: true. e start: start. e duration: dur]
         ifFalse: [e allDay: false. e start: start. e duration: dur].
       e location: (loc isEmpty ifTrue: [nil] ifFalse: [loc]).
       e remind: alarm.

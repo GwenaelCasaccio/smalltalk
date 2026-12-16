@@ -607,7 +607,7 @@ Integer extend [
     | s e f |
     s := self abs printString.
     e := s size - 40 max: 0.
-    f := Float readFrom: (s copyFrom: 1 to: s size - e) , 'e' , e printString.
+    f := (Float readFrom: (s copyFrom: 1 to: s size - e) , 'e' , e printString) ifNil: [^self error: 'cannot convert to a float'].
     ^self negative ifTrue: [f negated] ifFalse: [f]
   ]
 ]

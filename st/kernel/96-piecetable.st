@@ -255,7 +255,8 @@ TextBuffer subclass: PieceTable [
     nl := aString primCount: 10 from: 1 to: n.
     "à la suite de la frappe précédente : la même pièce s'allonge"
     off > 0 ifTrue: [
-      loc := self locate: off - 1.
+      "off - 1 < size : l'octet existe"
+      loc := (self locate: off - 1) ifNil: [^self error: 'position hors du texte'].
       prev := (blocks at: (loc at: 1)) pieces at: (loc at: 2).
       ((loc at: 3) = (prev size - 1) and: [prev text == adds and: [prev start + prev size = adds used and: [adds room >= n]]]) ifTrue: [
         adds append: aString.

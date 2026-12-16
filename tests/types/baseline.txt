@@ -1,16 +1,7 @@
-AgendaTool>>applyForm:to:	maybeNil	#asDateTime envoyé à une valeur peut-être nil (Date | nil)
 Assembly>>computeOrder	notUnderstood	nil ne comprend pas #value:value:
 BigText class>>render:rows:maxWidth:	condition	to:do: : Integer | nil au lieu de Integer
-BoxGlyphs class>>draw:on:width:height:ink:paper:	maybeNil	#at: envoyé à une valeur peut-être nil (Array | nil)
-BoxGlyphs class>>draw:on:width:height:ink:paper:	maybeNil	#at: envoyé à une valeur peut-être nil (Array | nil)
-BoxGlyphs class>>draw:on:width:height:ink:paper:	maybeNil	#at: envoyé à une valeur peut-être nil (Array | nil)
-BoxGlyphs class>>draw:on:width:height:ink:paper:	maybeNil	#at: envoyé à une valeur peut-être nil (Array | nil)
-BoxGlyphs class>>draw:on:width:height:ink:paper:	maybeNil	#first envoyé à une valeur peut-être nil (Array | nil)
-BoxGlyphs class>>draw:on:width:height:ink:paper:	maybeNil	#size envoyé à une valeur peut-être nil (Array | nil)
 Browser>>canRunTests	notUnderstood	Behavior ne comprend pas #isAbstract
-BrowserLocation class>>parse:in:	maybeNil	#asSymbol envoyé à une valeur peut-être nil (String | nil)
 CalendarEvent>>lastDayFrom:	notUnderstood	Duration ne comprend pas #date
-ClassVersion>>changesToRestore	maybeNil	#classSide envoyé à une valeur peut-être nil (ModelClassMirror | nil)
 Composite class>>variantNamed:	notUnderstood	Behavior ne comprend pas #isComponentClass
 Composite class>>variantNamed:	notUnderstood	Behavior ne comprend pas #isComposite
 Composite class>>variantNamed:	notUnderstood	Behavior ne comprend pas #isVariant
@@ -18,35 +9,19 @@ Composite class>>variantNamed:	notUnderstood	Behavior ne comprend pas #layout
 CompositeLayout>>mount	notUnderstood	Behavior ne comprend pas #layout
 DataColumn>>valueIn:at:	notUnderstood	SequenceableCollection ne comprend pas #at:ifAbsent:
 Desktop>>launch:	notUnderstood	Behavior ne comprend pas #launchIn:
-DesktopSteps>>press:	maybeNil	#chords envoyé à une valeur peut-être nil (KeySequence | nil)
-Duration class>>fromString:	maybeNil	#* envoyé à une valeur peut-être nil (Integer | nil)
-Duration class>>fromString:	maybeNil	#* envoyé à une valeur peut-être nil (Integer | nil)
 FarRef>>=	notUnderstood	self (FarRef) ne comprend pas #==
 FarRef>>~~	notUnderstood	self (FarRef) ne comprend pas #==
-FontFace>>quadContour:into:	maybeNil	#+ envoyé à une valeur peut-être nil (Integer | nil)
-GherkinGrammar>>cellsOf:at:	maybeNil	#nextPut: envoyé à une valeur peut-être nil (WriteStream | nil)
-GherkinGrammar>>cellsOf:at:	maybeNil	#nextPut: envoyé à une valeur peut-être nil (WriteStream | nil)
-GherkinGrammar>>cellsOf:at:	maybeNil	#nextPut: envoyé à une valeur peut-être nil (WriteStream | nil)
-GherkinGrammar>>cellsOf:at:	maybeNil	#nextPut: envoyé à une valeur peut-être nil (WriteStream | nil)
-GherkinGrammar>>cellsOf:at:	maybeNil	#nextPut: envoyé à une valeur peut-être nil (WriteStream | nil)
 Grammar>>r_foreign:with:	notUnderstood	Class ne comprend pas #ensureCompiled
 Grammar>>r_foreign:with:	notUnderstood	Class ne comprend pas #ruleSelector:
-ICalendar class>>timeFrom:params:	maybeNil	#<= envoyé à une valeur peut-être nil (Integer | nil)
-ICalendar class>>timeFrom:params:	maybeNil	#<= envoyé à une valeur peut-être nil (Integer | nil)
-ICalendar class>>timeFrom:params:	maybeNil	#<= envoyé à une valeur peut-être nil (Integer | nil)
-ICalendar class>>timeFrom:params:	maybeNil	#min: envoyé à une valeur peut-être nil (Integer | nil)
-ICalendar class>>timeFrom:params:	maybeNil	#min: envoyé à une valeur peut-être nil (Integer | nil)
 ImageChangelog>>migrate:to:	notUnderstood	ImageRewriter ne comprend pas #schema
 ImageFile class>>digest:	argument	argument 1 de #value: : Integer | nil au lieu de Integer
 ImageMigrationChain>>migrate:to:	notUnderstood	ImageRewriter ne comprend pas #rehashCollections:
 ImageMigrationChain>>migrate:to:	notUnderstood	ImageRewriter ne comprend pas #translateCode
 ImageSnapshotStore>>bytesOfHex:	argument	argument 1 de #value: : Integer | nil au lieu de Integer
-Integer>>asFloat	maybeNil	#negated envoyé à une valeur peut-être nil (Float | nil)
 Integer>>raisedTo:	result	résultat Float : Integer attendu
 Integer>>raisedTo:	result	résultat Number : Integer attendu
 LightRef>>=	notUnderstood	self (LightRef) ne comprend pas #==
 LightRef>>~~	notUnderstood	self (LightRef) ne comprend pas #==
-Link>>planTargetLabel	maybeNil	#at: envoyé à une valeur peut-être nil (Array | nil)
 MembraneRef>>=	notUnderstood	self (MembraneRef) ne comprend pas #==
 MembraneRef>>~~	notUnderstood	self (MembraneRef) ne comprend pas #==
 Mock>>mockDefault:	notUnderstood	self (Mock) ne comprend pas #==
@@ -56,8 +31,6 @@ Number>>to:	argument	argument 2 de #from:to:by: : Number au lieu de Integer
 Number>>to:by:	argument	argument 1 de #from:to:by: : self au lieu de Integer
 Number>>to:by:	argument	argument 2 de #from:to:by: : Number au lieu de Integer
 Number>>to:by:	argument	argument 3 de #from:to:by: : Number au lieu de Integer
-Number>>to:by:do:	argument	argument 1 du bloc : Number au lieu de Integer
-Number>>to:do:	argument	argument 1 du bloc : Number au lieu de Integer
 Object>>applyTo:	notUnderstood	self (Object) ne comprend pas #value:
 Object>>ifNil:ifNotNil:	argument	bloc [:self | any] appelé avec 0 argument(s)
 Object>>ifNotNil:	argument	bloc [:self | any] appelé avec 0 argument(s)
@@ -66,13 +39,6 @@ ObjectDB class>>distributeDirty	notUnderstood	Integer ne comprend pas #at:
 OutlineNode>>detailPaneIn:	notUnderstood	self (OutlineNode) ne comprend pas #detailText
 OutlineNode>>detailPaneIn:	notUnderstood	self (OutlineNode) ne comprend pas #detailText:
 OutlineNode>>rename:	notUnderstood	self (OutlineNode) ne comprend pas #title:
-OutlineTool>>followPlanLink:	maybeNil	#at: envoyé à une valeur peut-être nil (Array | nil)
-OutlineTool>>followPlanLink:	maybeNil	#at: envoyé à une valeur peut-être nil (Array | nil)
-OutlineTool>>followPlanLink:	maybeNil	#at: envoyé à une valeur peut-être nil (Array | nil)
-PieceTable>>insert:at:	maybeNil	#at: envoyé à une valeur peut-être nil (Array | nil)
-PieceTable>>insert:at:	maybeNil	#at: envoyé à une valeur peut-être nil (Array | nil)
-PieceTable>>insert:at:	maybeNil	#at: envoyé à une valeur peut-être nil (Array | nil)
-PieceTable>>insert:at:	maybeNil	#at: envoyé à une valeur peut-être nil (Array | nil)
 PlannerHtml class>>month:of:	notUnderstood	Date ne comprend pas #//
 Promise>>=	notUnderstood	self (Promise) ne comprend pas #==
 Promise>>~~	notUnderstood	self (Promise) ne comprend pas #==
@@ -84,9 +50,6 @@ StScanner class>>buildTables	notUnderstood	Symbol ne comprend pas #+
 StScanner class>>buildTables	notUnderstood	Symbol ne comprend pas #+
 TestCommand>>class:	notUnderstood	Behavior ne comprend pas #suite
 TextUndoBatch class>>parts:before:after:versions:and:	notUnderstood	TextUndo ne comprend pas #setParts:
-Time class>>fromString:	maybeNil	#<= envoyé à une valeur peut-être nil (Integer | nil)
-Time class>>fromString:	maybeNil	#<= envoyé à une valeur peut-être nil (Integer | nil)
-Time class>>fromString:	maybeNil	#<= envoyé à une valeur peut-être nil (Integer | nil)
 TypeChecker>>componentRefType:	notUnderstood	Behavior ne comprend pas #isComponentClass
 TypeChecker>>componentRefType:	notUnderstood	Behavior ne comprend pas #isComposite
 TypeChecker>>componentRefType:	notUnderstood	Behavior ne comprend pas #layout

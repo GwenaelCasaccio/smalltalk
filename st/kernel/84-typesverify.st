@@ -787,7 +787,7 @@ TyClassInfo extend [
 ]
 
 Object subclass: TypeChecker [
-  | env ctx selfType className meta returnType problems bindings facts assigned methodName returns received receivedMemo spans decls liveValues liveGlobals strict strictIvars |
+  | env ctx selfType className meta returnType problems bindings facts assigned methodName returns received receivedMemo spans decls liveValues liveGlobals strict strictIvars exactNext quiet |
   "vérification au Ctrl-S du Browser (TypeChecker enabled:, 94-typestools.st)"
   Enabled := true.
   "--- entrées"
@@ -1309,29 +1309,68 @@ Object subclass: TypeChecker [
   saveScope [ ^{self copyOf: bindings. self copyOf: facts. assigned size} ]
   "après le bloc, une variable affectée dedans vaut l'union de son type d'avant et de sa dernière
    valeur dans le bloc (la branche a pu ne pas s'exécuter)"
-  restoreScope: saved [
-    | inner innerFacts before |
+  restoreScope: saved [ ^self restoreScope: saved exact: false ]
+  "exact : le bloc a été exécuté en entier (une des deux branches d'un ifTrue:ifFalse:) : une
+   variable affectée dedans vaut sa dernière valeur, sans l'union avec son type d'avant"
+  restoreScope: saved exact: exact [
+    | inner innerFacts innerBindings before |
     inner := (assigned copyFrom: (saved at: 3) + 1 to: assigned size) asArray.
     innerFacts := facts.
+    innerBindings := bindings.
     bindings := saved at: 1.
     facts := saved at: 2.
+    "branche exécutée en entier : son état de fin vaut (rétrécissements compris), sauf ses propres
+     variables (temporaires et argument du bloc)"
+    exact ifTrue: [
+      facts := Dictionary new.
+      innerFacts keysAndValuesDo: [:k :v |
+        ((innerBindings includesKey: k) and: [(bindings includesKey: k) not]) ifFalse: [facts at: k put: v]].
+      ^self].
     inner do: [:n | | b |
       b := bindings at: n ifAbsent: [nil].
       before := facts at: n ifAbsent: [b isNil ifTrue: [nil] ifFalse: [b declared]].
-      ((innerFacts includesKey: n) and: [before notNil])
-        ifTrue: [facts at: n put: (TyType union: {before. innerFacts at: n})]
+      ((innerFacts includesKey: n) and: [exact or: [before notNil]])
+        ifTrue: [facts at: n put: (exact ifTrue: [innerFacts at: n] ifFalse: [TyType union: {before. innerFacts at: n}])]
         ifFalse: [facts removeKey: n ifAbsent: [nil]]]
   ]
   "bloc inliné (branche, corps de boucle) : rétrécissement donné, mêmes variables"
   typeOfInlined: node facts: someFacts [
-    | saved r |
+    | saved r exact |
+    exact := exactNext == true.
+    exactNext := false.
     node isBlock ifFalse: [^self typeOfSend: #value receiverType: (self typeOf: node) args: #() at: node].
     saved := self saveScope.
     someFacts keysAndValuesDo: [:k :v | facts at: k put: v].
     self declareTemps: node temporaries pragmas: node body pragmas.
     r := self typeOfStatements: node statements.
-    self restoreScope: saved.
+    self restoreScope: saved exact: exact.
     ^r
+  ]
+  "les deux branches d'un ifTrue:ifFalse: ou d'un ifNil:ifNotNil: : chacune part de l'état d'avant
+   (pas de la fin de l'autre) et garde sa fin exacte ; après, l'union des fins des branches qui ne
+   sortent pas toujours (une variable sans fait dans l'une n'en a plus). aBlock rend le type d'une
+   branche, son argument et son indice"
+  branches: args do: aBlock [
+    | start ends ts |
+    start := self copyOf: facts.
+    ends := OrderedCollection new.
+    ts := OrderedCollection new.
+    args doWithIndex: [:a :i |
+      facts := self copyOf: start.
+      exactNext := true.
+      ts add: (aBlock value: a value: i).
+      exactNext := false.
+      (a isBlock and: [self alwaysExits: a]) ifFalse: [ends add: facts]].
+    ends isEmpty
+      ifTrue: [facts := start]
+      ifFalse: [
+        facts := ends first.
+        (ends copyFrom: 2 to: ends size) do: [:e |
+          facts keys do: [:k |
+            (e includesKey: k)
+              ifTrue: [facts at: k put: (TyType union: {facts at: k. e at: k})]
+              ifFalse: [facts removeKey: k]]]].
+    ^ts
   ]
   typeOfCascade: node [
     | r t |
@@ -1535,6 +1574,8 @@ Object subclass: TypeChecker [
     cond := self conditionFacts: node receiver.
     ts := OrderedCollection new.
     f := (sel == #ifTrue: or: [sel == #ifTrue:ifFalse:]) ifTrue: [#(1 2)] ifFalse: [#(2 1)].
+    node arguments size = 2 ifTrue: [
+      ^TyType union: (self branches: node arguments do: [:a :i | self typeOfInlined: a facts: (cond at: (f at: i))])].
     node arguments doWithIndex: [:a :i | ts add: (self typeOfInlined: a facts: (cond at: (f at: i)))].
     node arguments size = 1 ifTrue: [ts add: TyType nilType].
     ^TyType union: ts
@@ -1547,7 +1588,25 @@ Object subclass: TypeChecker [
     self checkCondition: (self typeOfInlined: node arguments first facts: (cond at: (node selector == #and: ifTrue: [1] ifFalse: [2]))) at: node arguments first.
     ^TyType named: 'Boolean'
   ]
-  typeOfWhile: node [
+  "boucle en ligne (aNode) : un tour voit ce que le tour précédent a affecté. Si la boucle affecte une
+   variable d'avant elle : un passage silencieux (problèmes, déclarations relevées et statistiques
+   remis), dont la fin (l'entrée unie à la fin d'un tour) est l'entrée du vrai passage ; dans un
+   passage silencieux, une boucle imbriquée n'est vue qu'une fois (coût linéaire)"
+  loop: aBlock over: aNode [
+    | np nd st outer |
+    quiet == true ifTrue: [^aBlock value].
+    outer := false.
+    aNode nodesDo: [:n | (outer not and: [n isAssignment and: [bindings includesKey: n variable name asString]]) ifTrue: [outer := true]].
+    outer ifFalse: [^aBlock value].
+    np := problems size. nd := decls isNil ifTrue: [0] ifFalse: [decls size]. st := env stats.
+    quiet := true. env stats: nil.
+    [aBlock value] ensure: [quiet := false. env stats: st].
+    [problems size > np] whileTrue: [problems removeLast].
+    decls isNil ifFalse: [[decls size > nd] whileTrue: [decls removeLast]].
+    ^aBlock value
+  ]
+  typeOfWhile: node [ ^self loop: [self typeOfWhileOnce: node] over: node ]
+  typeOfWhileOnce: node [
     | cond rt c |
     rt := self typeOfInlined: node receiver facts: Dictionary new.
     (#(#whileTrue: #whileFalse:) includes: node selector) ifTrue: [
@@ -1565,11 +1624,12 @@ Object subclass: TypeChecker [
       t := self typeOf: a.
       (self assignable: t to: (TyType named: 'Integer')) ifFalse: [self problem: 'to:do: : ' , t printString , ' au lieu de Integer' at: a]].
     blk := node arguments last.
-    saved := self saveScope.
-    blk argumentNames do: [:a | bindings at: a asString put: (TyBinding name: a asString type: (TyType named: 'Integer') kind: #arg)].
-    d := Dictionary new.
-    self typeOfInlined: blk facts: d.
-    self restoreScope: saved.
+    self loop: [
+      saved := self saveScope.
+      blk argumentNames do: [:a | bindings at: a asString put: (TyBinding name: a asString type: (TyType named: 'Integer') kind: #arg)].
+      d := Dictionary new.
+      self typeOfInlined: blk facts: d.
+      self restoreScope: saved] over: blk.
     ^rt
   ]
   typeOfIfNil: node [
@@ -1578,6 +1638,11 @@ Object subclass: TypeChecker [
     rt := self typeOf: node receiver.
     nonNil := rt withoutNil.
     ts := OrderedCollection new.
+    node arguments size = 2 ifTrue: [
+      ^TyType union: (self branches: node arguments do: [:a :i |
+        ((TySig selector: sel args: #() result: nil) keywords at: i) = 'ifNil:'
+          ifTrue: [self typeOfInlined: a facts: Dictionary new]
+          ifFalse: [self typeOfNotNilBlock: a value: nonNil]])].
     node arguments doWithIndex: [:a :i | | kw |
       kw := (TySig selector: sel args: #() result: nil) keywords at: i.
       kw = 'ifNil:'
@@ -1587,12 +1652,14 @@ Object subclass: TypeChecker [
     ^TyType union: ts
   ]
   typeOfNotNilBlock: a value: aType [
-    | saved r |
+    | saved r exact |
     (a isBlock and: [a numArgs = 1]) ifFalse: [^self typeOfInlined: a facts: Dictionary new].
+    exact := exactNext == true.
     saved := self saveScope.
     bindings at: a argumentNames first asString put: (TyBinding name: a argumentNames first asString type: aType kind: #arg).
+    exactNext := exact.
     r := self typeOfInlined: a facts: Dictionary new.
-    self restoreScope: saved.
+    self restoreScope: saved exact: exact.
     ^r
   ]
 

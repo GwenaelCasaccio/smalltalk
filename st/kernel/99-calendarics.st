@@ -180,7 +180,9 @@ Object subclass: ICalendar [
     date := self dateFrom: (v copyFrom: 1 to: 8).
     t := v copyFrom: 10 to: 15.
     (self digits: t) ifFalse: [^self fail: 'bad time ' , aString].
-    h := (t copyFrom: 1 to: 2) asInteger. mi := (t copyFrom: 3 to: 4) asInteger. se := (t copyFrom: 5 to: 6) asInteger.
+    h := (t copyFrom: 1 to: 2) asInteger ifNil: [^self fail: 'bad time ' , aString].
+    mi := (t copyFrom: 3 to: 4) asInteger ifNil: [^self fail: 'bad time ' , aString].
+    se := (t copyFrom: 5 to: 6) asInteger ifNil: [^self fail: 'bad time ' , aString].
     (h <= 23 and: [mi <= 59 and: [se <= 60]]) ifFalse: [^self fail: 'bad time ' , aString].
     "(une seconde intercalaire devient 59)"
     utc ifTrue: [^(DateTime date: date time: (Time hour: h minute: mi second: (se min: 59)) offset: 0) asLocal].

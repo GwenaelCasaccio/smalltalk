@@ -38,7 +38,7 @@ StepDefinitions subclass: DesktopSteps [
   press: aString [
     <when: 'I press {string}'>
     self ensureDesktop.
-    (KeySequence parse: aString) chords do: [:k | desktop handleEvent: k asEvent].
+    ((KeySequence parse: aString) ifNil: [^self error: 'touches inconnues : ' , aString]) chords do: [:k | desktop handleEvent: k asEvent].
     self redraw
   ]
   pressTimes: aString count: n [

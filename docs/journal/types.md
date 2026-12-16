@@ -429,3 +429,40 @@ sauf ceux corrigés) ; les autres candidats ne retiraient rien de mesuré :
   compris, 35 nil possibles, 11 arguments, 2 résultats, 1 condition.
 - Tests : `tests/stl/38-typesfixed.st` (hors mode strict : rien ; classe `<typeStrict>` : la règle,
   avec nil, any et `<var:>`), sorties de la carte des types, des bulles, du débogueur et des faits.
+
+### Étape 1 : flot des branches et des boucles, invariants écrits (#250)
+- Mesure d'abord : les 35 `maybeNil` de la ligne de base ne venaient **pas** d'un « nil initial puis
+  affecté sur tous les chemins » (l'analyse prévue dans #250 n'en aurait retiré aucun) ; un venait
+  d'un défaut du flot, les autres d'un nil exclu par un invariant que rien d'automatique ne voit
+  (`asInteger` d'une chaîne déjà vérifiée chiffre par chiffre, `locate:` dans les bornes, adresse de
+  plan déjà résolue, glyphe de la plage tracée).
+- **Défaut du flot** (`84-typesverify.st`) : les deux branches d'un `ifTrue:ifFalse:` étaient
+  vérifiées l'une après l'autre, et la seconde partait de la fin de la première (fusionnée avec
+  l'état d'avant) : dans `s isEmpty ifTrue: [s := nil] ifFalse: [s asSymbol]`, la branche fausse
+  voyait le nil de la vraie. `branches:do:` : chaque branche (aussi `ifNil:ifNotNil:`) part de
+  l'état d'avant et garde sa fin **exacte** (`restoreScope:exact:` : affectations et
+  rétrécissements, sans ses propres variables) ; après, l'union des fins des branches qui ne sortent
+  pas toujours.
+- Ce défaut cachait le suivant : le corps d'une boucle en ligne (`whileTrue:`, `to:do:`) n'était vu
+  qu'une fois, avec les faits de l'entrée, donc sans ce que le tour précédent avait affecté
+  (`cur := nil. [… c = $| ifTrue: [cur := WriteStream …] ifFalse: [cur nextPut: c]]` : seul le nil
+  était vu). `loop:over:` : si la boucle affecte une variable d'avant elle, un passage silencieux
+  (problèmes, déclarations relevées et statistiques remis) donne l'entrée du vrai passage (l'entrée
+  unie à la fin d'un tour) ; une boucle imbriquée dans un passage silencieux n'est vue qu'une fois.
+- Déclaration : `Number>>to:do:`, `to:by:do:` donnent un `Number` au bloc (`1.5 to: 3 by: 0.5 do:`),
+  `Integer` (pas entier) un `Integer`.
+- Invariants écrits dans le code, sans changer le résultat d'une entrée valide : `ifNil:` avec l'erreur
+  ou le retour que la méthode a déjà (`Time`, `Duration`, `ICalendar` : `^nil` ou `fail:` ;
+  `PieceTable>>insert:at:`, `Integer>>asFloat`, `DesktopSteps>>press:` : erreur nommée au lieu d'un
+  `doesNotUnderstand:` sur nil ; `BoxGlyphs` : rien de tracé), `OutlineTool>>followPlanLink:` (lien
+  invalide : message), `GherkinGrammar>>cellsOf:at:` (une rangée commence par `|` : vérifié, la
+  première cellule s'ouvre après lui), `AgendaTool>>applyForm:to:` (`start` posé dans les deux
+  branches), `FontFace>>quadContour:into:` (point en attente à 0 tant qu'il n'est pas lu).
+- Ligne de base : 92 → **55** (aucun problème nouveau) : 43 messages non compris, 9 arguments,
+  2 résultats, 1 condition ; plus aucun nil possible.
+- Coût : tout le système, 4 VM : 125 s → 171 s écoulées (vérification 221 → 322 s additionnées ;
+  sans les passages des boucles : 263 s). Gardé : sans eux un corps de boucle lit les valeurs du
+  premier tour seulement (faux positifs comme omissions).
+- Tests : `tests/stl/38-typesflow.st` (branches séparées, union des fins, branche qui sort,
+  rétrécissement gardé, tour précédent, un seul passage relevé), `tests/sunit/calendar.st`
+  (événement d'un jour neuf créé par le formulaire).

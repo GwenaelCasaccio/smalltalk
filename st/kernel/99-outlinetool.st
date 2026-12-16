@@ -197,11 +197,12 @@ Link extend [
   canRename [ ^true ]
   "cible d'un lien entre plans : le nœud et son plan, ou ce qui manque"
   planTargetLabel [
-    | n |
+    | n a |
     n := self resolvePlan.
-    ^n isNil
+    a := self planAddress.
+    ^(n isNil or: [a isNil])
       ifTrue: [target , ' (absent ou base indisponible)']
-      ifFalse: [n outlineLabel , ' — ' , (self planAddress at: 1) , ' : ' , n outline title]
+      ifFalse: [n outlineLabel , ' — ' , (a at: 1) , ' : ' , n outline title]
   ]
 ]
 Collection extend [
@@ -852,6 +853,7 @@ Application subclass: OutlineTool [
   followPlanLink: aLink [
     | a b k tool node |
     a := aLink planAddress.
+    a isNil ifTrue: [^desktop message: 'Lien de plan invalide : ' , aLink target].
     b := [PlanBases named: (a at: 1)] on: PlanBaseError do: [:e | ^desktop message: e messageText].
     k := a at: 2.
     (b outlineAt: k) isNil ifTrue: [^desktop message: 'Plan absent : ' , aLink target].
