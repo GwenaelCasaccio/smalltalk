@@ -542,3 +542,23 @@ sauf ceux corrigés) ; les autres candidats ne retiraient rien de mesuré :
   de l'environnement : le calcul à froid se fait une fois.
 - Tests : `tests/stl/94-typesfacts.st` (base pas périmée sans changement ; méthode changée, ajoutée,
   retirée : périmée ; refaite à la lecture par l'environnement ; mêmes faits qu'un calcul complet).
+
+### Étape 4 : spéculation par les types mesurée sur les bancs (#253)
+
+- `Optimizer>>quickSite:classes:` : un site typé dont chaque appelée est un retour rapide
+  (primitive négative) ou une valeur poussée puis rendue (`isPushReturn:`) n'est plus proposé :
+  derrière ses gardes, il coûte plus que l'envoi (mesuré à l'étape 8 de #214). Les sites du profil
+  ne changent pas. Test : `tests/sunit/optimizertypes.st` (`testQuickSiteNotProposed`).
+- Mesure : dix bancs (collection, ocollection, dictionary, blocks, strings, numbers, sheet,
+  grammar, stcompile, dbcodec), chacun dans son processus, deux fois : base de faits des paquets
+  du banc calculée puis installée (`TypeSpeculation install:`), ou calculée seulement (même code
+  chauffé) ; instructions du seul travail du banc (`instr-count`), sites typés, désoptimisations.
+  **Aucun site typé sur aucun banc** (`#typedSites` = 0), aucune désoptimisation, instructions
+  identiques à l'unité près (collection 2 870, strings 6 754 par unité, dans les deux cas) : un
+  banc exécute toutes ses branches pendant la chauffe, le profil voit donc tous les sites chauds,
+  et les types ne servent qu'aux sites jamais exécutés. (Lancés quatre à la fois, les comptes
+  variaient d'un facteur jusqu'à 15 entre deux lancements pareils : le processus de l'optimiseur
+  suit le temps réel ; mesurer un banc à la fois.)
+- Décision : **pas activée par défaut**. Elle ne gagne rien sur les bancs, et l'activer demanderait
+  la base de faits de tout le système (20 min à froid, étape 3). Elle reste utile, à la main, pour
+  du code dont des branches chauffent après l'optimisation (−55 % dans `optimizertypes.st`).

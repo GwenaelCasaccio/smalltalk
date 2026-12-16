@@ -511,9 +511,29 @@ StBytecodes subclass: Optimizer [
       ((site at: 3) or: [(site at: 2) notEmpty]) ifTrue: [seen add: (site at: 1) - 3]]].
     r := OrderedCollection new.
     d keysAndValuesDo: [:pc :classes |
-      ((seen includes: pc) not and: [classes size between: 1 and: MaxSiteClasses]) ifTrue: [r add: {pc + 3. classes. false}]].
+      ((seen includes: pc) not and: [(classes size between: 1 and: MaxSiteClasses) and: [(self quickSite: pc classes: classes) not]])
+        ifTrue: [r add: {pc + 3. classes. false}]].
     r isEmpty ifFalse: [self class stats at: #typedSites put: (self class stats at: #typedSites) + r size].
     ^r asArray
+  ]
+  "site dont chaque appelée est un retour rapide ou un accesseur (une valeur poussée puis rendue) :
+   l'inliner derrière ses gardes coûte plus que l'envoi (épique #214, étape 8 : 380 851 → 441 944
+   instructions pour un retour rapide) ; un site typé de ce genre n'est pas proposé"
+  quickSite: pc classes: classes [
+    | i sel |
+    i := (self readerFor: method) instructionAt: pc.
+    (i isNil or: [((i at: 2) = Send or: [(i at: 2) = SendSpecial]) not]) ifTrue: [^false].
+    sel := method literals at: (i at: 3) + 1.
+    ^classes allSatisfy: [:c | | m |
+      m := self calleeFor: c selector: sel.
+      m notNil and: [(m isKindOf: CompiledMethod) and: [m primitive < 0 or: [m primitive = 0 and: [self isPushReturn: m]]]]]
+  ]
+  "une valeur poussée (self, variable, littéral, nil, booléen) puis rendue (retour rapide marqué par
+   une primitive négative, ou écrit sans)"
+  isPushReturn: m [
+    | ins |
+    ins := (self readerFor: m) instructions.
+    ^ins size >= 2 and: [((ins at: 1) at: 2) <= 8 and: [((ins at: 2) at: 2) between: 17 and: 19]]
   ]
   "pcs des PUSH_BLOCK qui poussent les derniers arguments de l'envoi à pc, juste avant lui (blocs
    littéraux acceptés) ; vide sinon"
