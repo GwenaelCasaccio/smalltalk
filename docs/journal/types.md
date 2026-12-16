@@ -411,3 +411,21 @@ sauf ceux corrigés) ; les autres candidats ne retiraient rien de mesuré :
   système : 19 min ; les bancs tournent sans `TypeHints`, inchangés) ; aucune garde retirée (la
   base de faits n'est pas prouvée sûre : #98). Désoptimisations : aucune de plus par construction
   (sites typés derrière des gardes qui retombent sur l'envoi).
+
+## Épique #258 : typage précis et rentable
+
+### Étape 0 : temporaires typés par l'union de leurs affectations (#249)
+- La règle « type fixé par la première affectation » (un temporaire sans type prend le type de sa
+  première affectation non nil, une affectation d'un autre type est signalée) ne s'applique plus
+  qu'en mode strict. Hors mode strict, le temporaire vaut l'union de ses affectations (élargies),
+  comme un `let` TypeScript **sans valeur initiale** : un temporaire Smalltalk n'en a jamais.
+- Pourquoi : les 104 signalements de la règle classés à la main à l'étape 0 de #214 étaient tous des
+  faux positifs (variable `pegR` du code généré des grammaires, conversions voulues `asArray`,
+  `abs`) ; la ligne de base en gardait 93.
+- Le type inféré ne change pas (c'était déjà l'union, `TyBinding declared`) : seul le signalement est
+  conditionné (`strict == true`), et la bulle dit « inféré : union des affectations ». Part de `any`
+  des temporaires inchangée (61 %).
+- Ligne de base : 185 → **92** (93 affectations retirées, aucun problème nouveau) : 43 messages non
+  compris, 35 nil possibles, 11 arguments, 2 résultats, 1 condition.
+- Tests : `tests/stl/38-typesfixed.st` (hors mode strict : rien ; classe `<typeStrict>` : la règle,
+  avec nil, any et `<var:>`), sorties de la carte des types, des bulles, du débogueur et des faits.

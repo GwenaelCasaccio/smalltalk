@@ -2,7 +2,7 @@ Types : prévu par le vérificateur — Integer ne comprend pas #foo
 self = a DtP
 t = 3  : Integer
 n = nil
-t : Integer — inféré : fixé par la première affectation (ligne 1)
+t : Integer — inféré : union des affectations
 ⚠ Integer ne comprend pas #foo
 Types : non prévu — receveur x : any — argument non typé
 Types : prévu par le vérificateur — Integer ne comprend pas #zork

@@ -10,22 +10,15 @@ BoxGlyphs class>>draw:on:width:height:ink:paper:	maybeNil	#size envoyé à une v
 Browser>>canRunTests	notUnderstood	Behavior ne comprend pas #isAbstract
 BrowserLocation class>>parse:in:	maybeNil	#asSymbol envoyé à une valeur peut-être nil (String | nil)
 CalendarEvent>>lastDayFrom:	notUnderstood	Duration ne comprend pas #date
-ChatServer>>directsOf:	assignment	r := Array<any> : OrderedCollection attendu (type fixé par la première affectation, ligne 3)
-ClassCode class>>methodsOf:	assignment	pairs := Array<any> : OrderedCollection attendu (type fixé par la première affectation, ligne 3)
 ClassVersion>>changesToRestore	maybeNil	#classSide envoyé à une valeur peut-être nil (ModelClassMirror | nil)
-CommandWords>>r_quoted	assignment	pegR := Array<any> | CommandPart : OrderedCollection attendu (type fixé par la première affectation, ligne 4)
-CommandWords>>r_word	assignment	pegR := CommandWord : OrderedCollection attendu (type fixé par la première affectation, ligne 4)
-CommandWords>>r_words	assignment	pegR := Array<any> : OrderedCollection attendu (type fixé par la première affectation, ligne 4)
 Composite class>>variantNamed:	notUnderstood	Behavior ne comprend pas #isComponentClass
 Composite class>>variantNamed:	notUnderstood	Behavior ne comprend pas #isComposite
 Composite class>>variantNamed:	notUnderstood	Behavior ne comprend pas #isVariant
 Composite class>>variantNamed:	notUnderstood	Behavior ne comprend pas #layout
 CompositeLayout>>mount	notUnderstood	Behavior ne comprend pas #layout
-Constraint class>>split:among:gap:	assignment	frs := Array<any> : OrderedCollection<Integer> attendu (type fixé par la première affectation, ligne 12)
 DataColumn>>valueIn:at:	notUnderstood	SequenceableCollection ne comprend pas #at:ifAbsent:
 Desktop>>launch:	notUnderstood	Behavior ne comprend pas #launchIn:
 DesktopSteps>>press:	maybeNil	#chords envoyé à une valeur peut-être nil (KeySequence | nil)
-Duration class>>fromString:	assignment	n := Integer | nil : String attendu (type fixé par la première affectation, ligne 11)
 Duration class>>fromString:	maybeNil	#* envoyé à une valeur peut-être nil (Integer | nil)
 Duration class>>fromString:	maybeNil	#* envoyé à une valeur peut-être nil (Integer | nil)
 FarRef>>=	notUnderstood	self (FarRef) ne comprend pas #==
@@ -36,14 +29,8 @@ GherkinGrammar>>cellsOf:at:	maybeNil	#nextPut: envoyé à une valeur peut-être 
 GherkinGrammar>>cellsOf:at:	maybeNil	#nextPut: envoyé à une valeur peut-être nil (WriteStream | nil)
 GherkinGrammar>>cellsOf:at:	maybeNil	#nextPut: envoyé à une valeur peut-être nil (WriteStream | nil)
 GherkinGrammar>>cellsOf:at:	maybeNil	#nextPut: envoyé à une valeur peut-être nil (WriteStream | nil)
-GherkinGrammar>>r_docString	assignment	pegR := GhDocString : String attendu (type fixé par la première affectation, ligne 4)
-GherkinGrammar>>r_docString	assignment	pegR := OrderedCollection : String attendu (type fixé par la première affectation, ligne 4)
-GherkinGrammar>>r_document	assignment	pegR := GhDocument : OrderedCollection attendu (type fixé par la première affectation, ligne 4)
-GherkinGrammar>>r_document	assignment	pegR := GhDocument : OrderedCollection attendu (type fixé par la première affectation, ligne 4)
-GherkinGrammar>>r_items:with:with:	assignment	pegR := OrderedCollection : Array<any> attendu (type fixé par la première affectation, ligne 4)
 Grammar>>r_foreign:with:	notUnderstood	Class ne comprend pas #ensureCompiled
 Grammar>>r_foreign:with:	notUnderstood	Class ne comprend pas #ruleSelector:
-Grammar>>signalFailure	assignment	exp := Array<any> : OrderedCollection attendu (type fixé par la première affectation, ligne 4)
 ICalendar class>>timeFrom:params:	maybeNil	#<= envoyé à une valeur peut-être nil (Integer | nil)
 ICalendar class>>timeFrom:params:	maybeNil	#<= envoyé à une valeur peut-être nil (Integer | nil)
 ICalendar class>>timeFrom:params:	maybeNil	#<= envoyé à une valeur peut-être nil (Integer | nil)
@@ -54,7 +41,6 @@ ImageFile class>>digest:	argument	argument 1 de #value: : Integer | nil au lieu 
 ImageMigrationChain>>migrate:to:	notUnderstood	ImageRewriter ne comprend pas #rehashCollections:
 ImageMigrationChain>>migrate:to:	notUnderstood	ImageRewriter ne comprend pas #translateCode
 ImageSnapshotStore>>bytesOfHex:	argument	argument 1 de #value: : Integer | nil au lieu de Integer
-ImageVerifier>>checkObjectAt:	assignment	x := Integer : LargePositiveInteger attendu (type fixé par la première affectation, ligne 22)
 Integer>>asFloat	maybeNil	#negated envoyé à une valeur peut-être nil (Float | nil)
 Integer>>raisedTo:	result	résultat Float : Integer attendu
 Integer>>raisedTo:	result	résultat Number : Integer attendu
@@ -63,49 +49,6 @@ LightRef>>~~	notUnderstood	self (LightRef) ne comprend pas #==
 Link>>planTargetLabel	maybeNil	#at: envoyé à une valeur peut-être nil (Array | nil)
 MembraneRef>>=	notUnderstood	self (MembraneRef) ne comprend pas #==
 MembraneRef>>~~	notUnderstood	self (MembraneRef) ne comprend pas #==
-MetaGrammar>>r_arg	assignment	pegR := String : GrammarArg attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_arg	assignment	pegR := String : GrammarArg attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_arg	assignment	pegR := String : GrammarArg attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_args	assignment	pegR := Array<any> : String attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_args	assignment	pegR := OrderedCollection : String attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_args	assignment	pegR := OrderedCollection : String attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_charClass	assignment	pegR := GrammarClass : String attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_charClass	assignment	pegR := OrderedCollection : String attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_choice	assignment	pegR := OrderedCollection : String attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_classRange	assignment	pegR := Array<any> : String attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_escChar	assignment	pegR := Character : String attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_escChar	assignment	pegR := Character : String attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_escChar	assignment	pegR := Character : String attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_grammar	assignment	pegR := GrammarDef : OrderedCollection attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_item	assignment	pegR := GrammarBind : String attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_item	assignment	pegR := GrammarBind : String attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_item	assignment	pegR := GrammarUnary : String attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_item	assignment	pegR := GrammarUnary : String attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_number	assignment	pegR := OrderedCollection : String attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_params	assignment	pegR := Array<any> : String attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_params	assignment	pegR := OrderedCollection : String attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_params	assignment	pegR := OrderedCollection : String attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_primary_MetaGrammar_1	assignment	pegR := GrammarPredicate : String attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_primary_MetaGrammar_1	assignment	pegR := GrammarUnary : String attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_primary_MetaGrammar_1	assignment	pegR := GrammarUnary : String attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_primary_MetaGrammar_2	assignment	pegR := GrammarAction : String attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_primary_MetaGrammar_2	assignment	pegR := GrammarAny : String attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_primary_MetaGrammar_2	assignment	pegR := GrammarEqual : String attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_primary_MetaGrammar_2	assignment	pegR := GrammarEqual : String attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_primary_MetaGrammar_2	assignment	pegR := GrammarEqual : String attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_primary_MetaGrammar_2	assignment	pegR := GrammarLiteral : String attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_primary_MetaGrammar_2	assignment	pegR := GrammarLiteral : String attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_primary_MetaGrammar_3	assignment	pegR := GrammarCall : String attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_primary_MetaGrammar_3	assignment	pegR := GrammarCall : String attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_rule	assignment	pegR := GrammarRule : String attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_seq	assignment	pegR := GrammarSeq : OrderedCollection attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_seq	assignment	pegR := String : OrderedCollection attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_sp	assignment	pegR := OrderedCollection : String attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_sp	assignment	pegR := OrderedCollection : String attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_string	assignment	pegR := OrderedCollection : String attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_suffixed	assignment	pegR := GrammarRepeat : String attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_suffixed	assignment	pegR := GrammarRepeat : String attendu (type fixé par la première affectation, ligne 4)
-MetaGrammar>>r_suffixed	assignment	pegR := GrammarUnary : String attendu (type fixé par la première affectation, ligne 4)
 Mock>>mockDefault:	notUnderstood	self (Mock) ne comprend pas #==
 Mock>>~~	notUnderstood	self (Mock) ne comprend pas #==
 Number>>to:	argument	argument 1 de #from:to:by: : self au lieu de Integer
@@ -134,32 +77,11 @@ PlannerHtml class>>month:of:	notUnderstood	Date ne comprend pas #//
 Promise>>=	notUnderstood	self (Promise) ne comprend pas #==
 Promise>>~~	notUnderstood	self (Promise) ne comprend pas #==
 Recurrence>>firstPeriodOf:for:	notUnderstood	Date ne comprend pas #//
-RegexGrammar>>r_atom	assignment	pegR := String : RxNode attendu (type fixé par la première affectation, ligne 4)
-RegexGrammar>>r_atom	assignment	pegR := String : RxNode attendu (type fixé par la première affectation, ligne 4)
-RegexGrammar>>r_elem_RegexGrammar_1:	assignment	pegR := Array : String attendu (type fixé par la première affectation, ligne 4)
-RegexGrammar>>r_elem_RegexGrammar_2:	assignment	pegR := Array<any> : String attendu (type fixé par la première affectation, ligne 4)
-RegexGrammar>>r_elem_RegexGrammar_3:	assignment	pegR := Array<any> : String attendu (type fixé par la première affectation, ligne 4)
-RegexGrammar>>r_item	assignment	pegR := RxNode : String attendu (type fixé par la première affectation, ligne 4)
-RegexGrammar>>r_item	assignment	pegR := RxNode : String attendu (type fixé par la première affectation, ligne 4)
-RegexGrammar>>r_pattern	assignment	pegR := OrderedCollection : String attendu (type fixé par la première affectation, ligne 4)
-RegexGrammar>>r_pattern	assignment	pegR := OrderedCollection : String attendu (type fixé par la première affectation, ligne 4)
-RegexGrammar>>r_set	assignment	pegR := Array<any> : String attendu (type fixé par la première affectation, ligne 6)
-RegexGrammar>>r_set	assignment	pegR := OrderedCollection : String attendu (type fixé par la première affectation, ligne 6)
-RegexGrammar>>r_set	assignment	pegR := OrderedCollection : String attendu (type fixé par la première affectation, ligne 6)
-RegexGrammar>>r_set	assignment	pegR := RxNode : String attendu (type fixé par la première affectation, ligne 6)
 RemoteWindow class>>id:remote:title:	notUnderstood	Window ne comprend pas #setId:remote:
-RichLabel>>markup:	assignment	ls := Array<String> : OrderedCollection attendu (type fixé par la première affectation, ligne 1)
 SheetRange>>to:	notUnderstood	SequenceableCollection ne comprend pas #to:
-SheetTool>>updateStatus	assignment	sum := Number : Integer attendu (type fixé par la première affectation, ligne 14)
-ShellLineGrammar>>r_command	assignment	pegR := OrderedCollection : String attendu (type fixé par la première affectation, ligne 4)
-ShellLineGrammar>>r_cpart_ShellLineGrammar_1	assignment	pegR := Array : String attendu (type fixé par la première affectation, ligne 4)
 StScanner class>>buildTables	notUnderstood	Symbol ne comprend pas #+
 StScanner class>>buildTables	notUnderstood	Symbol ne comprend pas #+
 StScanner class>>buildTables	notUnderstood	Symbol ne comprend pas #+
-TagExpressionGrammar>>r_and	assignment	pegR := Array<any> : OrderedCollection attendu (type fixé par la première affectation, ligne 4)
-TagExpressionGrammar>>r_or	assignment	pegR := Array<any> : OrderedCollection attendu (type fixé par la première affectation, ligne 4)
-TagExpressionGrammar>>r_sp	assignment	pegR := OrderedCollection : String attendu (type fixé par la première affectation, ligne 4)
-TestCase>>verifyInOrder:	assignment	all := Array<any> : OrderedCollection attendu (type fixé par la première affectation, ligne 5)
 TestCommand>>class:	notUnderstood	Behavior ne comprend pas #suite
 TextUndoBatch class>>parts:before:after:versions:and:	notUnderstood	TextUndo ne comprend pas #setParts:
 Time class>>fromString:	maybeNil	#<= envoyé à une valeur peut-être nil (Integer | nil)
@@ -168,18 +90,3 @@ Time class>>fromString:	maybeNil	#<= envoyé à une valeur peut-être nil (Integ
 TypeChecker>>componentRefType:	notUnderstood	Behavior ne comprend pas #isComponentClass
 TypeChecker>>componentRefType:	notUnderstood	Behavior ne comprend pas #isComposite
 TypeChecker>>componentRefType:	notUnderstood	Behavior ne comprend pas #layout
-TypeGrammar>>r_block	assignment	pegR := TyBlock : OrderedCollection attendu (type fixé par la première affectation, ligne 4)
-TypeGrammar>>r_head	assignment	pegR := Array : String attendu (type fixé par la première affectation, ligne 4)
-TypeGrammar>>r_head	assignment	pegR := Array<OrderedCollection | String> : String attendu (type fixé par la première affectation, ligne 4)
-TypeGrammar>>r_head	assignment	pegR := Array<any> : String attendu (type fixé par la première affectation, ligne 4)
-TypeGrammar>>r_head	assignment	pegR := Array<any> : String attendu (type fixé par la première affectation, ligne 4)
-TypeGrammar>>r_head	assignment	pegR := OrderedCollection : String attendu (type fixé par la première affectation, ligne 4)
-TypeGrammar>>r_kwpart	assignment	pegR := Array<any> : String attendu (type fixé par la première affectation, ligne 4)
-TypeGrammar>>r_meta:with:	assignment	pegR := TyMeta : String attendu (type fixé par la première affectation, ligne 4)
-TypeGrammar>>r_meta:with:	assignment	pegR := TyRef : String attendu (type fixé par la première affectation, ligne 4)
-TypeGrammar>>r_param	assignment	pegR := Boolean : String attendu (type fixé par la première affectation, ligne 4)
-TypeGrammar>>r_param	assignment	pegR := Boolean : String attendu (type fixé par la première affectation, ligne 4)
-TypeGrammar>>r_param	assignment	pegR := TyParam : String attendu (type fixé par la première affectation, ligne 4)
-TypeGrammar>>r_params:	assignment	pegR := Array<any> : OrderedCollection attendu (type fixé par la première affectation, ligne 4)
-WireReader>>next:	assignment	a := Array : ByteArray attendu (type fixé par la première affectation, ligne 25)
-WorldSession>>applyLimits:	assignment	v := Symbol : Boolean attendu (type fixé par la première affectation, ligne 18)

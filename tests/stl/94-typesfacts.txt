@@ -47,9 +47,9 @@ fxPut: <args: ('String' ) returns: 'String'>
 fxSpec <args: () returns: 'String'>
 fxTwice: <args: ('Float | Integer' ) returns: 'Float | Integer'>
 fxUnion <args: () returns: 'Float'>
-('FxBox>>fxLoop : t := SmallFloat64 : Integer attendu (type fixé par la première affectation, ligne 1)' 'FxBox>>fxOuter : t := String : Integer attendu (type fixé par la première affectation, ligne 1)' )
+()
 true
-('FxBox>>fxBad: : Integer ne comprend pas #fxNope' 'FxBox>>fxLoop : t := SmallFloat64 : Integer attendu (type fixé par la première affectation, ligne 1)' 'FxBox>>fxOuter : t := String : Integer attendu (type fixé par la première affectation, ligne 1)' )
+('FxBox>>fxBad: : Integer ne comprend pas #fxNope' )
 ()
 true
 ()

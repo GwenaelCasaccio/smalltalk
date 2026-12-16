@@ -1225,15 +1225,16 @@ Object subclass: TypeChecker [
       facts removeKey: name ifAbsent: [nil]. ^t].
     b kind == #inferred
       ifTrue: [
-        "temporaire sans type écrit : la première affectation non nil fixe son type (élargi) ; une
-         affectation d'un autre type est signalée ; nil reste permis (le type admet alors nil) ; la
-         dernière affectation vaut jusqu'à la suivante"
+        "temporaire sans type écrit : son type est l'union (élargie) de ses affectations, comme un let
+         TypeScript sans valeur initiale ; la dernière affectation vaut jusqu'à la suivante. En mode
+         strict seulement, la première affectation non nil fixe le type et une affectation d'un autre
+         type est signalée (hors mode strict : 104 signalements classés à la main, aucun vrai problème)"
         env stats isNil ifFalse: [env stats note: #temp type: t].
         t isNever ifFalse: [
           "self rangé dans une variable : la classe (la variable peut ensuite recevoir une autre
            instance de la classe)"
           t isSelfType ifTrue: [t := selfType].
-          self checkFixed: b with: t at: node.
+          strict == true ifTrue: [self checkFixed: b with: t at: node].
           b declared: (b declared isNil ifTrue: [self widen: t] ifFalse: [TyType union: {b declared. self widen: t}]).
           facts at: name put: (self widen: t)]]
       ifFalse: [
