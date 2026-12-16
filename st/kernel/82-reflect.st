@@ -20,24 +20,27 @@ CompileError subclass: UndeclaredNameError [ description [ ^'undeclared variable
  la table des méthodes est un Array de paires (sélecteur méthode), nil = case libre."
 "index des sous-classes directes (superclasse -> sous-classes) des classes du système vu par le
  domaine (Smalltalk primAllClasses) ; refait quand la structure des classes a changé (Smalltalk
- classGeneration : classe créée, retirée, superclasse changée, globale de classe posée), une case
- par domaine (un vat léger ne voit que ses classes). Avant, chaque Behavior>>subclasses balayait
+ classGeneration : classe créée, retirée, superclasse changée, globale de classe posée), gardé pour
+ l'hôte seulement : un vat léger (qui ne voit que ses classes) recalcule à chaque appel, sans rien
+ garder (pas de DomainLocal : 82-reflect.st est aussi dans le noyau réduit des sessions de
+ conteneur, WorldSession class >> sandboxFiles, qui n'a pas 82-domainlocal.st). Avant, chaque Behavior>>subclasses balayait
  toutes les classes (≈ 3,3 millions d'instructions, dont la primitive) : l'optimiseur le payait à
  chaque version (OptProof : self d'une classe sans sous-classe)."
 Object subclass: SubclassIndex [
-  Cache := DomainLocal new.
+  Cache := nil.
+  SubclassIndex class >> sharedVariables [ ^#(#Cache) ]
   "{génération. classes. superclasses} du domaine (deux tableaux parallèles : un dictionnaire coûtait
    plus cher à remplir que les balayages qu'il évitait)"
   SubclassIndex class >> current [
     | g e cs ss |
-    g := Smalltalk classGeneration.
-    e := Cache value.
+    g := Processor activeProcess vat isNil ifTrue: [Smalltalk classGeneration] ifFalse: [nil].
+    e := Cache.
     (g notNil and: [e notNil and: [(e at: 1) = g]]) ifTrue: [^e].
     cs := Smalltalk primAllClasses.
     ss := Array new: cs size.
     1 to: cs size do: [:i | ss at: i put: (cs at: i) superclass].
     e := {g. cs. ss}.
-    g isNil ifFalse: [Cache value: e].
+    g isNil ifFalse: [Cache := e].
     ^e
   ]
   "sous-classes directes de aClass (tableau neuf, non trié)"
@@ -418,6 +421,6 @@ Object subclass: TranscriptCapture [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association Behavior CompiledMethod DomainLocal Error InvalidMethod Metaclass Object
-  OrderedCollection Processor Smalltalk StCompiler String StructureMirror Symbol SystemDictionary
-  TextCollector Transcript VatSymbols WriteStream"
+"requires: Array Association Behavior CompiledMethod Error InvalidMethod Metaclass Object OrderedCollection
+  Processor Smalltalk StCompiler String StructureMirror Symbol SystemDictionary TextCollector Transcript
+  VatSymbols WriteStream"
