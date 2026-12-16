@@ -50,9 +50,10 @@ TestCase subclass: InventoryTest [
    réflecteur proposée pour diffuser) ; épique #190 ; 782 -> 784 (2026-12-16) : DateTime class >>
    wallClock (seul accès à l'heure murale des heures et instants) et EventCalendar class >> fs (seul
    accès aux fichiers des calendriers) ; 784 -> 785 : AgendaTool >> askShare: (Platform : l'adresse
-   du réflecteur proposée pour partager un calendrier) ; agenda, épique #202"
+   du réflecteur proposée pour partager un calendrier) ; agenda, épique #202 ; 785 -> 786 : TypeStats class >> allClasses
+   (Smalltalk : les classes mesurées par le typage, épique #214)"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 785) #(#stateMethods 18)
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 786) #(#stateMethods 18)
        #(#writtenClassVariables 204) #(#stateClassVariables 22) #(#undeclaredClassVariables 174) #(#primitiveMethods 316))
   ]
   testCeilings [

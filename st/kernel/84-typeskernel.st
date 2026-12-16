@@ -145,7 +145,7 @@ TypeDeclarations subclass: KernelTypes [
       'endsWith: String -> Boolean' 'indexOfSubstring: String -> Integer' 'indexOfSubstring: String startingAt: Integer -> Integer'
       'occurrencesOfString: String -> Integer' 'asSymbol -> Symbol' 'asString -> String' 'asNumber -> Integer | nil'
       'asInteger -> Integer | nil' 'asUppercase -> String' 'asLowercase -> String' 'trimSeparators -> String'
-      'splitOn: Character -> OrderedCollection<String>' 'splitLines -> OrderedCollection<String>' 'substrings -> Array<String>'
+      'splitOn: Character -> OrderedCollection<String>' 'splitLines -> OrderedCollection<String>' 'substrings -> OrderedCollection<String>'
       'padLeft: Integer -> String' 'padRight: Integer -> String' 'quotedLiteral -> String' 'withoutAnsi -> String'
       'copyFrom: Integer to: Integer -> String' 'reversed -> String' 'displayString -> String' 'printString -> String').
     env classSide: 'String' sigs: #('new: Integer withAll: Character -> instance').

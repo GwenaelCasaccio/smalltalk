@@ -117,6 +117,8 @@ Command subclass: TypecheckCommand [
   typecheck file: ''x.st''          a source file, checked without loading it
   typecheck source: ''…''           a source text (GNU class syntax, Eval)
   typecheck on / off              type problems shown when compiling in the Browser
+  typecheck stats                 whole system : share of any, problems by kind, time (slow)
+  typecheck baseline              whole system : one line per problem (Class>>sel, kind, message)
 types are written in pragmas: <args: #(''Integer'') returns: ''String | nil''>, <arg: #x type: ''T''>,
 <var: #t type: ''Array<T>''>, <typeParams: ''T''> ; instance variables in a class method
 classTypes [ <ivar: #a type: ''Integer''> ] ; untyped code is any (see docs/types.md)' ]

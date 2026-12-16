@@ -48,3 +48,76 @@ Deployer ou le Lisp (index faux jusqu'à la compilation suivante dans le Browser
   `classesUnderstandingAll:`, remplacement sans changement de génération, retrait de sélecteur,
   source chargé (`Smalltalk loadSource:`), classe retirée, et même résultat (ordre compris) qu'un
   index reconstruit de zéro.
+
+### Épique #214, étape 0 : mesures (#215)
+Avant d'ajouter de l'analyse, savoir où le typage est aveugle, ce qu'il coûte et combien il se trompe.
+- Points de mesure dans le vérificateur (`84-typesverify.st`) : `TypeEnvironment>>stats` (nil hors
+  d'une mesure : un test de nil seulement) reçoit chaque type rencontré, par genre : receveur et
+  résultat de chaque envoi (`typeOfMessage:`), arguments de la méthode, lectures de variables
+  d'instance (seulement celles de la classe vérifiée, sans type déclaré : `isUntypedIvar:`),
+  affectations de temporaires sans type, résultats des méthodes, éléments des collections. Chaque
+  `TypeProblem` a un genre (`kind`, d'après son message) : `syntax maybeNil notUnderstood argument
+  result condition annotation assignment other`. Temps : `TypeStats>>time:during:` (les temps
+  emboîtés sont retirés de celui qui les contient : l'inférence des résultats n'est pas comptée deux
+  fois).
+- `TypeStats` (`94-typestoolstats.st`, chargé après `94-typestools.st`) : `system`, `classes:`,
+  `report`, `baseline` ; commandes `typecheck stats` et `typecheck baseline` ; `bench/types.sh`
+  (rapport, puis comparaison à `tests/types/baseline.txt`, `--update`). Test :
+  `tests/stl/94-typestats.st`.
+- Mesures sur tout le système (1 013 classes, 17 016 méthodes, CLI, temps réel, une passe de
+  6 min) :
+
+  | genre | part de `any` |
+  |---|---|
+  | receveurs des envois | 56 % (58 575 / 104 414) |
+  | résultats des envois | 68 % |
+  | arguments des méthodes | 97 % (13 371 / 13 833) |
+  | lectures de variables d'instance | 100 % (22 274 / 22 288) |
+  | temporaires sans type | 62 % (7 752 / 12 542) |
+  | résultats des méthodes | 53 % |
+  | éléments des collections | 60 % |
+
+  Temps : analyse (parser en Smalltalk) 60 s, vérification 211 s, inférence des résultats 83 s,
+  annotations et index moins d'une seconde ; 354 s en tout (≈ 0,35 s par classe). Les plus lentes :
+  `TextView` 12 s, `Sheet` 11,5 s, `Desktop` 11 s ; méthodes : `ObjectDB class>>compactLocked:`
+  2,7 s, `Optimizer>>emit:in:depth:` 2,3 s. Une méthode revérifiée aussitôt prend 20 ms au lieu de
+  170 ms la première fois (caches de l'inférence et des signatures). Profil d'une passe : le temps
+  va aux tables (`Dictionary>>slotFor:`, `at:put:`, `grow`), à `classesUnderstandingAll:` (un parcours
+  par receveur `any` qui reçoit plusieurs messages), à `inferredResultOf:in:` et au parser.
+- Ligne de base : 229 problèmes (affectation 104, message non compris 80, nil possible 24, argument
+  17, résultat 3, condition 1). **Tous classés à la main** (contexte de chaque ligne relu) :
+
+  | cause | nombre |
+  |---|---|
+  | variable `pegR` du code généré des grammaires (une valeur de chaque genre dans la même variable) | 82 |
+  | `nil` exclu par un invariant ou un test que l'analyse ne suit pas | 27 |
+  | argument d'un gestionnaire `on:do:` typé `Exception`, pas la classe attrapée (`e line`, `e position`) | 22 |
+  | `Number` sans ses opérations (abstraites, définies dans les sous-classes) | 16 |
+  | `self`, `self new` d'une méthode héritée : la classe qui définit au lieu de la classe effective | 15 |
+  | pas de rétrécissement par `isKindOf:`, `inheritsFrom:`, `respondsTo:` | 13 |
+  | règle « type fixé par la première affectation » contre une conversion voulue (`asArray`, `abs`) | 11 |
+  | tableau littéral hétérogène (`#('Left' -1 0)`) : un type par position manque | 11 |
+  | `==` envoyé par une classe sans superclasse (mandataires : `FarRef`, `Promise`, `Mock`…) | 10 |
+  | déclaration simplifiée que seule la surcharge rendrait juste (`Interval` d'entiers, `raisedTo:`) | 9 |
+  | code réflexif (`numArgs`, `value:` sur `Object`, `super to:`) | 5 |
+  | flot : test (`= -1`), bloc récursif non suivis | 3 |
+  | méthode définie dans les sous-classes seulement (abstraite non déclarée) | 3 |
+  | **vrais problèmes** | **2** |
+
+  Les deux vrais : `WidgetGallery>>controlsPage` envoyait `selectedOption` à un `Select` (qui ne le
+  comprend pas : `doesNotUnderstand:` au changement de la liste de la galerie ; corrigé en `value`),
+  et `String>>substrings` déclaré `Array<String>` alors qu'il rend une `OrderedCollection` (déclaration
+  corrigée). Ligne de base après correction : 227. Le vérificateur est donc **bruyant** (99 % de
+  faux positifs sur le système entier) mais **aveugle** surtout : presque tous les arguments et toutes
+  les variables d'instance sont `any`, d'où si peu de problèmes signalés. Ce qui en découle pour les
+  étapes suivantes : le code généré des grammaires et les gestionnaires d'exception sont à traiter
+  d'abord (près de la moitié du bruit) ; `self` côté classe, `Number`, les mandataires, le
+  rétrécissement par `isKindOf:` sont des corrections locales ; les tableaux littéraux et la
+  surcharge relèvent du langage des types (étape 5) ; les invariants de nil restent.
+- Sur master avec l'agenda (b4ed852 : 1 032 classes, 17 507 méthodes ; mêmes parts de `any`) : 238
+  problèmes. Les 12 nouveaux, tous de l'agenda, sont des faux positifs (8 nils exclus par un test des
+  chiffres avant `asInteger`, 2 surcharges : `Date - Date` rend un entier, 1 `self new` d'une méthode
+  de classe héritée, 1 gestionnaire `on:do:`, 1 première affectation) ; 3 ont disparu (`Number` mieux
+  déclaré par l'agenda). C'est la ligne de base gardée.
+- Commande reproductible : `./bench/types.sh` (≈ 6 min). Classement à la main refait par un script
+  de règles (une règle par cause, appliquée à la ligne de base), relu ligne à ligne.

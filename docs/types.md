@@ -178,7 +178,11 @@ Toutes les sous-classes de `TypeDeclarations` sont appliquées à `TypeEnvironme
   typecheck file: 'account.st'          "vérifié sans être chargé"
   typecheck source: 'Object subclass: Q [ f [ ^3 foo ] ]'
   typecheck                             "aide"
+  typecheck stats                       "mesures sur tout le système (≈ 6 min)"
+  typecheck baseline                    "problèmes de tout le système, une ligne chacun"
   ```
+
+- **Mesures** : `./bench/types.sh` vérifie tout le système et donne la part de `any` par genre (receveurs, envois, arguments, variables d'instance, temporaires, résultats, éléments) et par paquet, les problèmes par genre, le temps de chaque phase (analyse, vérification, inférence des résultats, annotations, index), les classes et méthodes les plus lentes. Il compare ensuite les problèmes à la ligne de base `tests/types/baseline.txt` (une ligne `Classe>>sélecteur⇥genre⇥message` par problème, triées) ; `--update` la réécrit. Par le code : `TypeStats system`, `TypeStats classes: #(…)`, puis `report`, `baseline`, `percent: #argument`, `problemsOfKind: #maybeNil`.
 
 - **Par le code** : `TypeChecker checkClass: Account`, `checkMethod: source in: Account`, `checkSource: texte` et `checkClasses: miroirs in: environnement` rendent des `TypeProblem` (`line`, `message`, `method`).
 - **Carte des types** : `TypeChecker typeMapOf: source in: Account` rend une `TypeMap`, base des outils du bureau. Elle contient les plages du source (`TypeSpan` : début, fin, nom, genre, type, origine) et les problèmes.

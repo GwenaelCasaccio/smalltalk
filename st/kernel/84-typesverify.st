@@ -40,6 +40,23 @@ Object subclass: TypeProblem [
     method isNil ifFalse: [aStream nextPutAll: method; nextPutAll: ' '].
     aStream nextPutAll: 'ligne '; print: (line ifNil: [0]); nextPutAll: ' : '; nextPutAll: message
   ]
+  "genre du problème, d'après son message : #notUnderstood (message non compris), #maybeNil
+   (envoi à une valeur peut-être nil), #argument (argument d'un envoi ou d'un bloc), #assignment,
+   #result (résultat d'une méthode ou d'un bloc), #condition (condition, to:do:), #annotation
+   (type écrit invalide ou inconnu, pragma mal placé), #syntax"
+  kind [
+    | m |
+    m := message ifNil: [''].
+    (m startsWith: 'syntaxe') ifTrue: [^#syntax].
+    (m includesSubstring: 'peut-être nil') ifTrue: [^#maybeNil].
+    (m includesSubstring: ' ne comprend pas #') ifTrue: [^#notUnderstood].
+    ((m startsWith: 'argument ') or: [(m startsWith: 'bloc à ') or: [(m includesSubstring: ' appelé avec ')]]) ifTrue: [^#argument].
+    ((m startsWith: 'résultat ') or: [(m startsWith: 'bloc : résultat') or: [m startsWith: 'la méthode rend self']]) ifTrue: [^#result].
+    ((m startsWith: 'condition ') or: [m startsWith: 'to:do:']) ifTrue: [^#condition].
+    ((m startsWith: 'type ') or: [(m startsWith: 'pas de temporaire') or: [m startsWith: 'pas d''argument']]) ifTrue: [^#annotation].
+    (m includesSubstring: ' := ') ifTrue: [^#assignment].
+    ^#other
+  ]
 ]
 
 "variable visible : nom, type déclaré (nil : à inférer), genre (#arg #temp #ivar)"
@@ -444,7 +461,9 @@ TypeEnvironment extend [
     m primitive > 0 ifTrue: [r := self declaredResultOf: sel in: k] ifFalse: [
       self inferring addLast: key.
       "par les bytecodes (rapide) ; TypeChecker inferResultOf:in:env: relirait la source"
-      r := [TyBytecodeInferrer resultOf: m in: k env: self] ensure: [self inferring removeLast]].
+      r := (stats notNil and: [self inferring size = 1])
+        ifTrue: [stats time: #inference during: [[TyBytecodeInferrer resultOf: m in: k env: self] ensure: [self inferring removeLast]]]
+        ifFalse: [[TyBytecodeInferrer resultOf: m in: k env: self] ensure: [self inferring removeLast]]].
     self inferred at: key put: {m. r}.
     ^r
   ]
@@ -750,7 +769,8 @@ Object subclass: TypeChecker [
     "noms des types écrits"
     sig isNil ifFalse: [(sig args , {sig result}) do: [:t | (env unknownNamesIn: t in: ctx) do: [:n | self problem: 'type inconnu : ' , n at: m]]].
     m argumentNames doWithIndex: [:a :i |
-      bindings at: a asString put: (TyBinding name: a asString type: (sig isNil ifTrue: [TyType any] ifFalse: [sig args at: i]) kind: #arg)].
+      bindings at: a asString put: (TyBinding name: a asString type: (sig isNil ifTrue: [TyType any] ifFalse: [sig args at: i]) kind: #arg).
+      env stats isNil ifFalse: [env stats note: #argument type: (bindings at: a asString) type]].
     self noteDeclarations: m arguments kind: #arg.
     returnType := (sig isNil or: [sig result isAny]) ifTrue: [nil] ifFalse: [sig result].
     "méthode à primitive : le type déclaré est celui de la primitive ; son code de repli (primitive
@@ -886,6 +906,9 @@ Object subclass: TypeChecker [
     n == #thisContext ifTrue: [^TyType any].
     (facts includesKey: n asString) ifTrue: [^facts at: n asString].
     b := bindings at: n asString ifAbsent: [nil].
+    env stats isNil ifFalse: [
+      (b notNil and: [b kind == #ivar]) ifTrue: [env stats note: #ivar type: b type].
+      (b isNil and: [self isUntypedIvar: n]) ifTrue: [env stats note: #ivar type: TyType any]].
     b isNil ifFalse: [^(b kind == #inferred and: [b declared isNil]) ifTrue: [TyType any] ifFalse: [b type]].
     n == #Transcript ifTrue: [^TyType named: 'TextCollector'].
     "do-it du Workspace : variables de la session, type de leur valeur"
@@ -896,6 +919,9 @@ Object subclass: TypeChecker [
     (self componentRefType: n) ifNotNil: [:t | ^t].
     ^TyType any
   ]
+  "variable d'instance (côté instance) de la classe vérifiée, vivante, sans type déclaré (mesures
+   seulement)"
+  isUntypedIvar: n [ ^self instVarNames includes: n asString ]
   "composites (83-composite.st) : dans un composant, local est le composant ; dans un composite, un
    nom d'emplacement est son composant (receveur seulement : ses envois vont aux méthodes du
    composant) ; nil sinon"
@@ -932,6 +958,7 @@ Object subclass: TypeChecker [
         "temporaire sans type écrit : la première affectation non nil fixe son type (élargi) ; une
          affectation d'un autre type est signalée ; nil reste permis (le type admet alors nil) ; la
          dernière affectation vaut jusqu'à la suivante"
+        env stats isNil ifFalse: [env stats note: #temp type: t].
         t isNever ifFalse: [
           self checkFixed: b with: t at: node.
           b declared: (b declared isNil ifTrue: [self widen: t] ifFalse: [TyType union: {b declared. self widen: t}]).
@@ -1055,7 +1082,8 @@ Object subclass: TypeChecker [
     "receveur any : borné par les messages qu'il reçoit dans la méthode"
     (r isAny and: [t isAny and: [node receiver isVariable]]) ifTrue: [
       b := self receivedResultOf: sel for: node receiver name.
-      b isNil ifFalse: [^b]].
+      b isNil ifFalse: [t := b]].
+    env stats isNil ifFalse: [env stats note: #receiver type: r. env stats note: #send type: t].
     ^t
   ]
   "sélecteurs envoyés à chaque variable de la méthode (cascades comprises)"

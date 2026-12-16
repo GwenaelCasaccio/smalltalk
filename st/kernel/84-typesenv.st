@@ -81,13 +81,17 @@ Object subclass: TyContext [
 ]
 
 Object subclass: TypeEnvironment [
-  | classes protocols live assuming annotated annotationSigs inferred inferring inferOff implementors selectorIndex subclassIndex indexStamps indexGeneration subtreeSizes |
+  | classes protocols live assuming annotated annotationSigs inferred inferring inferOff implementors selectorIndex subclassIndex indexStamps indexGeneration subtreeSizes stats |
   Standard := nil.
   TypeEnvironment class >> new [ ^super new init ]
   "environnement sur le système qui tourne (hiérarchie, messages compris) ; sans déclarations"
   TypeEnvironment class >> live [ ^self new useLiveClasses: true; yourself ]
   init [ classes := Dictionary new. protocols := Dictionary new. live := false. assuming := Set new ]
   useLiveClasses: aBoolean [ live := aBoolean ]
+  "mesures (TypeStats, 94-typestats.st) : nil hors d'une mesure, les relevés du vérificateur ne
+   coûtent alors qu'un test"
+  stats [ ^stats ]
+  stats: aTypeStats [ stats := aTypeStats ]
   usesLiveClasses [ ^live ]
 
   "--- déclarations"
