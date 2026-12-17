@@ -26,6 +26,20 @@ Object subclass: Wire [
     self put: anObject on: s depth: 0.
     ^s contents
   ]
+  "octets de anObject si la primitive les fait (que des valeurs copiées telles quelles : nil,
+   booléens, entiers, flottants, caractères, chaînes, octets, symboles globaux, tableaux de ces
+   valeurs), sinon nil (rien n'est fait en Smalltalk) ; VatConnection>>encode:depth: (#227)"
+  Wire class >> encodeValues: anObject [
+    <primitive: #wireEncode>
+    ^nil
+  ]
+  "aCharacter (code < 128) puis les octets de anObject, en une chaîne (le caractère de tête d'un
+   message du canal, 88-vmworld.st, sans concaténation)"
+  Wire class >> encode: anObject tag: aCharacter [
+    <primitive: #wireEncode>
+    (aCharacter isCharacter and: [aCharacter value < 128]) ifFalse: [^WireError signal: 'wire: bad tag'].
+    ^(String with: aCharacter) , (self encode: anObject)
+  ]
   "code Smalltalk seul (référence des primitives, tests)"
   Wire class >> slowEncode: anObject [
     | s |
@@ -103,12 +117,24 @@ Object subclass: Wire [
     r := WireReader on: aString.
     ^r finish: (r next: 0)
   ]
+  "les octets de aString à partir de l'indice start (1 ≤ start ≤ taille + 1), sans copie : un
+   message du canal après son caractère de tête"
+  Wire class >> decode: aString from: start [
+    <primitive: #wireDecode>
+    | r |
+    (aString isString and: [start isInteger and: [start between: 1 and: aString size + 1]])
+      ifFalse: [^WireError signal: 'wire: bad start'].
+    r := WireReader on: aString from: start.
+    ^r finish: (r next: 0)
+  ]
 ]
 
 Object subclass: WireReader [
   | data pos count |
   WireReader class >> on: aString [ ^self new setData: aString ]
+  WireReader class >> on: aString from: start [ ^self new setData: aString; setPosition: start ]
   setData: aString [ data := aString. pos := 1. count := 0 ]
+  setPosition: start [ pos := start ]
   fail: msg [ ^WireError signal: 'wire: ' , msg ]
   byte [
     | b |

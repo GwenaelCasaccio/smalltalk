@@ -63,5 +63,32 @@ Eval [
   "gros message (le noyau ne laisse qu'environ 6 Mo libres dans le tas du harnais : garder de la marge)"
   w := (1 to: 10000) collect: [:i | {i. 'élément'. #k}].
   ((Wire decode: (Wire encode: w)) = w) printNl.
-  ((Wire encode: w) = (Wire slowEncode: w)) printNl
+  ((Wire encode: w) = (Wire slowEncode: w)) printNl.
+  "caractère de tête et décalage (canal des vats, #227) : mêmes octets qu'une concaténation, même
+   valeur ou même erreur qu'un texte copié, primitive ou repli"
+  w := {1. 'deux'. #trois. {4.5. $c. nil}. true. (2 raisedTo: 80). #[1 2 3]}.
+  ((Wire encode: w tag: $V) = ('V' , (Wire encode: w))) printNl.
+  ((Wire encode: (WireArr new: 1) tag: $V) = ('V' , (Wire slowEncode: (WireArr new: 1)))) printNl.
+  ((Wire decode: (Wire encode: w tag: $V) from: 2) = w) printNl.
+  ((Wire decode: 'xyz' , (Wire encode: 7) from: 4) = 7) printNl.
+  ([Wire encode: 1 tag: (Character value: 200)] on: WireError do: [:e | e messageText]) printNl.
+  ([Wire encode: 1 tag: 86] on: WireError do: [:e | e messageText]) printNl.
+  (outcome value: 'V' value: [:s | Wire decode: s from: 2]) printNl.
+  (outcome value: 'V' value: [:s | Wire decode: s from: 3]) printNl.
+  (outcome value: 'V' value: [:s | Wire decode: s from: 0]) printNl.
+  (outcome value: 'V' value: [:s | Wire decode: s from: nil]) printNl.
+  ok := true.
+  1 to: 2000 do: [:i |
+    n := 1 + (rnd value: 12).
+    w := WriteStream on: String new.
+    n timesRepeat: [w nextPut: (Character value: ((rnd value: 3) = 0 ifTrue: [rnd value: 9] ifFalse: [rnd value: 256]))].
+    bytes := w contents.
+    (outcome value: 'V' , bytes value: [:s | Wire decode: s from: 2]) = (outcome value: bytes value: [:s | Wire slowDecode: s])
+      ifFalse: [ok := false. bytes asByteArray printNl]].
+  ok printNl.
+  "valeurs seules : octets ou nil (jamais d'erreur)"
+  ((Wire encodeValues: {1. 'a'. {#b. 2.5}}) = (Wire encode: {1. 'a'. {#b. 2.5}})) printNl.
+  (Wire encodeValues: {1. Object new}) printNl.
+  (Wire encodeValues: (WireArr new: 1)) printNl.
+  (Wire encodeValues: (1/2)) printNl
 ]

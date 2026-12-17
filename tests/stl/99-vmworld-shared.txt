@@ -1,0 +1,13 @@
+true
+true
+42
+false
+3000
+(false false )
+(42 4501500 '3000' 0 )
+((1 2 3 4 ) 'x' 0 )
+0
+('zzzzz' 1000 'un' (7 8 9 ) true 0 )
+(('un' 'deux' 'trois' ) (1 2 3 ) )
+(0 false 0 )
+7

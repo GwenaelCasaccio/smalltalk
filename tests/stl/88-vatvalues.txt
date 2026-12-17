@@ -1,0 +1,17 @@
+true
+false
+(#SmallInteger #SmallInteger #String #Symbol #Character #SmallFloat64 #UndefinedObject #True #False #LargePositiveInteger #ByteArray #Array #Array )
+true
+()
+true
+true
+#FarRef
+'bonjour'
+'VatError: bad value from a vat: #w'
+'VatError: bad value from a vat: #w'
+'VatError: bad value from a vat: #w'
+'VatError: bad value from a vat: #w'
+'WireError: wire: unknown type 120'
+(1 'a' )
+#w
+#a

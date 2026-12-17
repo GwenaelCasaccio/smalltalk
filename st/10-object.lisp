@@ -135,10 +135,12 @@
 (define (wb! o v)
   (if (>= v nur-lo) (if (< v nur-hi) (if (< o sth-end) (if (>= o sth-base) (rs-add! o)))))
   (if by-n (if (by? v) (if (< o sth-end) (if (>= o sth-base) (rs-add! o)))))
+  (if (< o perm-hi) (perm-note! o v))
   (if gc-marking (gc-shade! v)))
 (define (wb-at! o p v)
   (if (>= v nur-lo) (if (< v nur-hi) (if (< o sth-end) (if (>= o sth-base) (remember-at! o p)))))
   (if by-n (if (by? v) (if (< o sth-end) (if (>= o sth-base) (remember-at! o p)))))
+  (if (< o perm-hi) (perm-note! o v))
   (if gc-marking (gc-shade-at! o p v)))
 (define (oop-at-put! o i v) (let ((p (+ o 24 (* 8 i)))) (store p v) (wb-at! o p v)))
 ; écriture sans barrière : seulement dans un contexte (un contexte ancien reste mémorisé), dans un

@@ -162,7 +162,7 @@ Object subclass: VatConnection [
   "--- envoi"
   send: anArray [
     gone ifTrue: [^VatGone signal].
-    ^[channel send: 'V' , (Wire encode: anArray)] on: WorldError do: [:e | self breakAll. VatGone signal]
+    ^[channel send: (Wire encode: anArray tag: $V)] on: WorldError do: [:e | self breakAll. VatGone signal]
   ]
   "envoi d'un message à l'objet lointain n (FarRef), ou à la réponse {#q n} d'une question :
    promesse de la réponse (elle-même pipelinable)"
@@ -204,7 +204,7 @@ Object subclass: VatConnection [
   "ne rien envoyer d'autre que class à une valeur inconnue : une FarRef ou une Promise
    transmettraient le message"
   encode: v depth: d [
-    | cls reg |
+    | cls reg w |
     cls := v class.
     cls == FarRef ifTrue: [
       v isReleased ifTrue: [^VatError signal: 'released reference'].
@@ -217,7 +217,12 @@ Object subclass: VatConnection [
     "nombres : des valeurs, copiées par Wire (flottants, grands entiers, fractions)"
     (cls == SmallFloat64 or: [cls == BoxedFloat64 or: [cls == LargePositiveInteger
       or: [cls == LargeNegativeInteger or: [cls == Fraction]]]]) ifTrue: [^v].
-    (cls == Array and: [d < 50]) ifTrue: [^({#a} , (v collect: [:x | self encode: x depth: d + 1])) asArray].
+    (cls == Array and: [d < 50]) ifTrue: [
+      "que des valeurs (multicœur, étape 2 : #227) : les octets Wire du tableau, faits par la
+       primitive, sans descripteur par élément ni reconstruction chez l'autre"
+      w := Wire encodeValues: v.
+      w isNil ifFalse: [^{#w. w}].
+      ^({#a} , (v collect: [:x | self encode: x depth: d + 1])) asArray].
     reg := Vat local copyRegistry.
     (reg notNil and: [reg includes: cls]) ifTrue: [^{#g. (reg entryFor: cls) key. reg encode: v as: (DataType object: cls)}].
     ^self exportRef: v
@@ -303,6 +308,13 @@ Object subclass: VatConnection [
     (x isKindOf: Array) ifFalse: [^x].
     t := x first.
     t == #a ifTrue: [^(x copyFrom: 2 to: x size) collect: [:e | self decode: e]].
+    "tableau de valeurs (encodeValues:) : Wire ne rend que des valeurs (octets d'un autre : décodage
+     borné, WireError)"
+    t == #w ifTrue: [| v |
+      (x size = 2 and: [(x at: 2) class == String]) ifFalse: [^VatError signal: 'bad value from a vat: #w'].
+      v := Wire decode: (x at: 2).
+      v class == Array ifFalse: [^VatError signal: 'bad value from a vat: #w'].
+      ^v].
     t == #e ifTrue: [^self importRef: (x at: 2)].
     t == #h ifTrue: [^self importHandoff: x].
     t == #i ifTrue: [^self exportAt: (x at: 2)].
@@ -424,7 +436,7 @@ Object subclass: VatConnection [
   ]
   handleRawInner: aString [
     | m |
-    m := [Wire decode: (aString copyFrom: 2 to: aString size)] on: Error do: [:e | ^self].
+    m := [Wire decode: aString from: 2] on: Error do: [:e | ^self].
     ((m isKindOf: Array) and: [m notEmpty]) ifFalse: [^self].
     m first == #d ifTrue: [^self handleDeliver: m].
     m first == #r ifTrue: [^self handleResolve: m].

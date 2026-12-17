@@ -82,6 +82,17 @@ pub struct NativeEntry {
     pub base: u64,
 }
 
+// SAFETY : trois entiers ; tout à zéro = `NativeEntry::default()` (pas d'entrée).
+unsafe impl crate::codebuf::Zeroable for NativeEntry {}
+
+/// Entrée native d'une adresse (`Jit::entries`) : `(f + 1) << 32 | bloc`, 0 = aucune.
+fn pack_entry(f: u32, i: u32) -> u64 {
+    ((f as u64 + 1) << 32) | i as u64
+}
+fn unpack_entry(e: u64) -> Option<(u32, u32)> {
+    (e != 0).then(|| (((e >> 32) - 1) as u32, e as u32))
+}
+
 /// Appels natifs imbriqués au plus (la pile Rust) ; au-delà, l'appel passe par le trampoline.
 const MAX_DEPTH: i64 = 200;
 
@@ -949,11 +960,11 @@ pub struct Jit {
     stale: bool,
     held: Vec<u64>,
     /// Entrée native de chaque début de bloc compilé : (fonction, numéro de bloc).
-    entries: Vec<Option<(u32, u32)>>,
+    entries: crate::codebuf::ZeroVec<u64>,
     /// Même chose pour le code natif (appels directs).
-    table: Vec<NativeEntry>,
+    table: crate::codebuf::ZeroVec<NativeEntry>,
     funcs: Vec<usize>,
-    hot: Vec<u32>,
+    hot: crate::codebuf::ZeroVec<u32>,
     tried: BTreeSet<u64>,
     /// Compilations demandées dont le résultat n'est pas encore installé.
     pending: u64,
@@ -983,10 +994,10 @@ impl Jit {
             snapshot: None,
             stale: false,
             held: Vec::new(),
-            entries: Vec::new(),
-            table: Vec::new(),
+            entries: Default::default(),
+            table: Default::default(),
             funcs: Vec::new(),
-            hot: Vec::new(),
+            hot: Default::default(),
             tried: BTreeSet::new(),
             pending: 0,
             units: Vec::new(),
@@ -1045,7 +1056,7 @@ impl Jit {
 
     #[inline]
     pub fn entry(&self, ip: u64) -> Option<(u32, u32)> {
-        self.entries.get(ip as usize).copied().flatten()
+        self.entries.get(ip as usize).copied().and_then(unpack_entry)
     }
 
     pub fn native(&self, f: u32) -> NativeFn {
@@ -1064,7 +1075,7 @@ impl Jit {
     #[inline]
     pub fn note_entry(&mut self, addr: u64, code_len: usize) -> bool {
         if self.hot.len() < code_len {
-            self.hot.resize(code_len, 0);
+            self.hot.grow_to(code_len);
         }
         let Some(h) = self.hot.get_mut(addr as usize) else { return false };
         *h = h.saturating_add(1);
@@ -1158,7 +1169,7 @@ impl Jit {
             }
             return;
         };
-        if self.entries.get(d.root as usize).copied().flatten().is_some() {
+        if self.entry(d.root).is_some() {
             // déjà installée (sonde puis compilation) : le module est rendu
             send(Req::Release(vec![id]));
             return;
@@ -1174,15 +1185,15 @@ impl Jit {
         self.funcs.push(fptr);
         let f = self.funcs.len() as u32 - 1;
         if self.entries.len() < code_len {
-            self.entries.resize(code_len, None);
-            self.table.resize(code_len, NativeEntry::default());
+            self.entries.grow_to(code_len);
+            self.table.grow_to(code_len);
         }
         let mut size = 0;
         for (start, i, len) in d.blocks {
             size += len;
             // un bloc vide (instruction rendue à l'interpréteur) n'a pas d'entrée native
-            if len > 0 && (start as usize) < code_len && self.entries[start as usize].is_none() {
-                self.entries[start as usize] = Some((f, i));
+            if len > 0 && (start as usize) < code_len && self.entries[start as usize] == 0 {
+                self.entries[start as usize] = pack_entry(f, i);
                 self.table[start as usize] = NativeEntry {
                     f: fptr,
                     block: i as u64,

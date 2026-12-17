@@ -53,7 +53,9 @@ struct Undo {
 }
 
 pub struct Service {
-    st: State,
+    /// Partagé avec les services des VM copiées (`fork`) jusqu'à la première compilation de l'un
+    /// d'eux (multicœur, étape 1 : #226 ; ≈ 3 Mo de métadonnées du runtime par VM sinon).
+    st: std::sync::Arc<State>,
     /// Dernière compilation, pas encore acceptée (refusée par la VM si une autre arrive avant).
     pending: Option<Undo>,
     spare_base: u64,
@@ -74,12 +76,12 @@ impl Service {
             entries.entry(f.name.clone()).or_default().push(f.entry);
         }
         Service {
-            st: State {
+            st: std::sync::Arc::new(State {
                 info: c.debug.clone(),
                 next_cell: c.spare_base / 8,
                 cell_limit: c.globals_end / 8,
                 entries,
-            },
+            }),
             pending: None,
             spare_base: c.spare_base,
             globals_end: c.globals_end,
@@ -529,9 +531,9 @@ impl Service {
     /// État sans la compilation qui attend son `accept` (clone seulement dans ce cas).
     fn settled(&self) -> std::borrow::Cow<'_, State> {
         match &self.pending {
-            None => std::borrow::Cow::Borrowed(&self.st),
+            None => std::borrow::Cow::Borrowed(&*self.st),
             Some(u) => {
-                let mut st = self.st.clone();
+                let mut st = (*self.st).clone();
                 st.rollback(u.clone());
                 std::borrow::Cow::Owned(st)
             }
@@ -541,7 +543,7 @@ impl Service {
     /// Une compilation non acceptée (refusée par la VM) est défaite.
     fn settle(&mut self) {
         if let Some(u) = self.pending.take() {
-            self.st.rollback(u);
+            std::sync::Arc::make_mut(&mut self.st).rollback(u);
         }
     }
 }
@@ -568,22 +570,23 @@ impl CodeService for Service {
         let unit = it.next().unwrap_or("unit").to_string();
         self.settle();
         let mut undo = self.st.mark();
-        let mut st = std::mem::replace(&mut self.st, State::empty());
+        let mut st = std::sync::Arc::unwrap_or_clone(std::mem::replace(&mut self.st, std::sync::Arc::new(State::empty())));
         // ligne 0 : unité produite par un programme (méthode Smalltalk traduite, st/31-stjit.lisp) :
         // seulement du code, rien dans les métadonnées (ni source, ni fonctions, ni lignes)
         let keep = line > 0;
         let r = st.compile(self, &unit, line.max(1) as usize, src, buf, cap, code, mem, &mut undo, keep);
-        self.st = st;
-        match r {
+        let r = match r {
             Ok(ch) => {
                 self.pending = Some(undo);
                 Ok(ch)
             }
             Err(e) => {
-                self.st.rollback(undo);
+                st.rollback(undo);
                 Err(e)
             }
-        }
+        };
+        self.st = std::sync::Arc::new(st);
+        r
     }
 
     fn accept(&mut self) {
@@ -622,7 +625,7 @@ impl CodeService for Service {
     fn merge(&mut self, delta: &[u8], written: &[u64]) -> Result<(), String> {
         self.settle();
         let d = DebugInfo::decode(delta)?;
-        let st = &mut self.st;
+        let st = std::sync::Arc::make_mut(&mut self.st);
         if written.iter().any(|&c| c as usize >= st.info.globals.len()) {
             return Err("bad written cell".into());
         }
@@ -688,12 +691,12 @@ impl CodeService for Service {
         if r.pos != data.len() || cell_limit != self.st.cell_limit {
             return Err("bad code service state".into());
         }
-        self.st = State {
+        self.st = std::sync::Arc::new(State {
             info,
             next_cell,
             cell_limit,
             entries,
-        };
+        });
         self.pending = None;
         Ok(())
     }

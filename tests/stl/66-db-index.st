@@ -142,9 +142,10 @@ Eval [
   body := swap value: body value: 'IdxBox' value: 'IdxBoZ'.
   Fs write: cp with: body , (DbLog sha256: body).
   v := ObjectDB read: '/forge'.
-  i0 := Fs primSys: 74 a: '' b: ''.
+  "temps virtuel (l1 = 2) : sans les contrôles de ST_GC_VERIFY (CLOCK_HIDE)"
+  i0 := Fs primSys: 74 a: 'tv' b: ''.
   r := (v at: #l) collect: [:x | x class name].
-  {r size. r first. (Fs primSys: 74 a: '' b: '') - i0 < 300000000} printNl.
+  {r size. r first. (Fs primSys: 74 a: 'tv' b: '') - i0 < 300000000} printNl.
   v close.
   body := swap value: body value: 'DbRoot' value: 'DbRooZ'.
   Fs write: cp with: body , (DbLog sha256: body).

@@ -42,7 +42,9 @@ TestCase subclass: TutorialTest [
   publishedPages [ ^TutorialLibrary pages asArray ]
   testPublishedExamples: page [
     <data: #publishedPages>
-    <timeout: 30000>
+    "(la page des types vérifie ses exemples par le vérificateur des types, plus lourd depuis les
+     types extraits : plus de 30 s virtuelles sous les variantes du GC)"
+    <timeout: 90000>
     page prerequisites do: [:id | TutorialLibrary page: id].
     page examples do: [:example | | session vat path |
       session := TutorialSession for: example.

@@ -15,6 +15,22 @@ pub const DEFAULT_CELLS: usize = (1 << 30) / 8;
 pub struct Memory {
     map: MmapMut,
     cells: usize,
+    /// Base partagée projetée en copie à l'écriture sur le début de la mémoire (`cow_copy`).
+    #[cfg(all(feature = "native", target_os = "linux"))]
+    cow: Option<std::sync::Arc<cow::Base>>,
+    /// Pages écrites depuis la base, relevées à la dernière copie, et l'état de la VM d'alors.
+    #[cfg(all(feature = "native", target_os = "linux"))]
+    cow_dirty: Option<cow::Dirty>,
+}
+
+#[cfg(all(feature = "native", target_os = "linux"))]
+impl Drop for Memory {
+    fn drop(&mut self) {
+        // VM_COW_DEBUG=1 : pages écrites depuis la base, par tranche de 16 Mo (mise au point)
+        if self.cow.is_some() && std::env::var_os("VM_COW_DEBUG").is_some() {
+            eprintln!("mémoire : pages écrites depuis la base {:?}", cow::dirty_histogram(&self.map, 24));
+        }
+    }
 }
 
 impl Memory {
@@ -35,7 +51,54 @@ impl Memory {
             .map_err(|e| VmError::Memory(e.to_string()))?;
         #[cfg(not(feature = "native"))]
         let map = vec![0u8; bytes];
-        Ok(Memory { map, cells })
+        Ok(Memory {
+            map,
+            cells,
+            #[cfg(all(feature = "native", target_os = "linux"))]
+            cow: None,
+            #[cfg(all(feature = "native", target_os = "linux"))]
+            cow_dirty: None,
+        })
+    }
+
+    /// Copie de cette mémoire dont seuls les octets `[0, len)` comptent (le reste est à zéro),
+    /// en copie à l'écriture (multicœur, étape 1 : #226) : la mémoire écrite est placée une fois
+    /// dans une base partagée (fichier en mémoire), que cette mémoire et ses copies projettent en
+    /// privé ; une copie ne reçoit en propre que les pages que cette mémoire a écrites depuis la
+    /// base. Le coût ne dépend plus de la réservation (pages jamais écrites : ni lues, ni copiées),
+    /// et les pages que personne n'écrit restent communes. None : pas de base possible (autre
+    /// système, `memfd` refusé), l'appelant copie lui-même. `stamp` : état de la VM (instructions,
+    /// pile, instruction) ; inchangé depuis la copie précédente, la mémoire n'a pas été écrite et
+    /// les pages écrites relevées alors resservent (sans relire `/proc/self/pagemap`, dont la
+    /// lecture est proportionnelle à la plage, réservation comprise).
+    pub fn cow_copy(&mut self, len: usize, stamp: [u64; 3]) -> Option<Memory> {
+        #[cfg(all(feature = "native", target_os = "linux"))]
+        {
+            let (map, base) = cow::copy(&mut self.map, &mut self.cow, &mut self.cow_dirty, stamp, len, self.cells * 8, true)?;
+            Some(Memory {
+                map,
+                cells: self.cells,
+                cow: Some(base),
+                cow_dirty: None,
+            })
+        }
+        #[cfg(not(all(feature = "native", target_os = "linux")))]
+        {
+            let _ = (len, stamp);
+            None
+        }
+    }
+
+    /// Octets de la base partagée projetée par cette mémoire (0 : aucune).
+    pub fn cow_shared_bytes(&self) -> usize {
+        #[cfg(all(feature = "native", target_os = "linux"))]
+        {
+            self.cow.as_ref().map_or(0, |b| b.len)
+        }
+        #[cfg(not(all(feature = "native", target_os = "linux")))]
+        {
+            0
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -200,6 +263,240 @@ impl Memory {
     }
 }
 
+/// Base en copie à l'écriture (Linux) : un `memfd` qui garde une région (mémoire d'une VM, son
+/// code : `crate::codebuf`) à un instant, projeté `MAP_PRIVATE | MAP_FIXED` au début de la région
+/// et de celle de ses copies (même adresse de base : le code natif du JIT n'est pas touché). Les
+/// pages qu'une région écrit ensuite deviennent privées (anonymes) : `/proc/self/pagemap` les
+/// distingue des pages de la base (bit 61, page d'un fichier) sans privilège. Un fichier déjà
+/// projeté n'est jamais réécrit (les pages qu'une copie n'a pas écrites y verraient le changement) :
+/// une base périmée est remplacée.
+#[cfg(all(feature = "native", target_os = "linux"))]
+pub(crate) mod cow {
+    use memmap2::MmapMut;
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::sync::Arc;
+
+    pub(crate) struct Base {
+        fd: OwnedFd,
+        /// octets projetés (multiple de la page)
+        pub(crate) len: usize,
+    }
+
+    /// Pages écrites depuis la base (rangs), relevées pour une copie de `len` octets quand l'état de
+    /// la VM était `stamp`.
+    pub(crate) struct Dirty {
+        stamp: [u64; 3],
+        len: usize,
+        pages: Vec<usize>,
+    }
+
+    const PRESENT: u64 = 1 << 63;
+    const SWAPPED: u64 = 1 << 62;
+    const FILE: u64 = 1 << 61;
+
+    fn page_size() -> Option<usize> {
+        // SAFETY : sysconf n'a pas d'effet de bord.
+        usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) })
+            .ok()
+            .filter(|&p| p > 0)
+    }
+
+    /// Région anonyme de `bytes` octets, réservée sans engager la mémoire (`Memory::new`).
+    pub(crate) fn anon(bytes: usize) -> Option<MmapMut> {
+        memmap2::MmapOptions::new().len(bytes).no_reserve_swap().map_anon().ok()
+    }
+
+    /// Entrées de `/proc/self/pagemap` des `n` pages qui commencent à `addr`.
+    fn pagemap(addr: usize, page: usize, n: usize) -> Option<Vec<u64>> {
+        use std::os::unix::fs::FileExt;
+        let f = std::fs::File::open("/proc/self/pagemap").ok()?;
+        let mut buf = vec![0u8; n * 8];
+        let mut off = 0;
+        while off < buf.len() {
+            let k = f.read_at(&mut buf[off..], ((addr / page) * 8 + off) as u64).ok()?;
+            if k == 0 {
+                return None;
+            }
+            off += k;
+        }
+        Some(buf.as_chunks::<8>().0.iter().map(|c| u64::from_le_bytes(*c)).collect())
+    }
+
+    /// Page écrite depuis la base (anonyme : présente hors du fichier, ou dans le swap).
+    fn dirty(f: u64) -> bool {
+        (f & PRESENT != 0 && f & FILE == 0) || f & SWAPPED != 0
+    }
+
+    /// Projette `[0, len)` du fichier en privé au début de `map`.
+    fn map_private(map: &mut MmapMut, fd: &OwnedFd, len: usize) -> bool {
+        if len > map.len() {
+            return false;
+        }
+        // SAFETY : [0, len) est dans le mmap (len <= sa taille), remplacé au même endroit avec les
+        // mêmes droits ; le fichier fait au moins len octets.
+        let r = unsafe {
+            libc::mmap(
+                map.as_mut_ptr().cast(),
+                len,
+                libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_PRIVATE | libc::MAP_FIXED,
+                fd.as_raw_fd(),
+                0,
+            )
+        };
+        r != libc::MAP_FAILED
+    }
+
+    /// Plages de données (pas des trous) du fichier dans `[0, len)`.
+    fn data_ranges(fd: &OwnedFd, len: usize) -> Vec<(usize, usize)> {
+        let mut out = Vec::new();
+        let mut p = 0usize;
+        while p < len {
+            // SAFETY : lseek sur notre propre descripteur.
+            let d = unsafe { libc::lseek(fd.as_raw_fd(), p as libc::off_t, libc::SEEK_DATA) };
+            if d < 0 || d as usize >= len {
+                break;
+            }
+            // SAFETY : idem.
+            let h = unsafe { libc::lseek(fd.as_raw_fd(), d, libc::SEEK_HOLE) };
+            let h = if h < 0 { len } else { (h as usize).min(len) };
+            out.push((d as usize, h));
+            p = h;
+        }
+        out
+    }
+
+    /// Nouvelle base : les pages de `map` qui peuvent ne pas être nulles (écrites, ou tenues par sa
+    /// base actuelle), écrites dans un nouveau fichier, puis projetées sur `map` (contenu inchangé).
+    /// `words` : les octets sont des mots entiers (mémoire d'une VM) et une page nulle est sautée
+    /// sans être écrite ; sinon (code : octets de remplissage des instructions) rien n'est lu en Rust,
+    /// le noyau copie les pages.
+    fn rebuild(map: &mut MmapMut, cur: &mut Option<Arc<Base>>, len: usize, page: usize, flags: &[u64], words: bool) -> Option<Arc<Base>> {
+        // SAFETY : nom constant terminé par 0.
+        let raw = unsafe { libc::memfd_create(c"vm-cow".as_ptr(), libc::MFD_CLOEXEC) };
+        if raw < 0 {
+            return None;
+        }
+        // SAFETY : descripteur neuf, à nous seuls.
+        let fd = unsafe { OwnedFd::from_raw_fd(raw) };
+        // SAFETY : notre descripteur.
+        if unsafe { libc::ftruncate(fd.as_raw_fd(), len as libc::off_t) } != 0 {
+            return None;
+        }
+        let mut keep: Vec<bool> = flags.iter().map(|f| f & (PRESENT | SWAPPED) != 0).collect();
+        if let Some(old) = cur.as_ref() {
+            for (a, b) in data_ranges(&old.fd, old.len.min(len)) {
+                keep[a / page..b.div_ceil(page)].fill(true);
+            }
+        }
+        let zero = |i: usize| words && map[i * page..(i + 1) * page].iter().all(|&x| x == 0);
+        let mut i = 0;
+        while i < keep.len() {
+            if !keep[i] || zero(i) {
+                i += 1;
+                continue;
+            }
+            // suite de pages écrites d'un coup
+            let mut j = i + 1;
+            while j < keep.len() && keep[j] && !zero(j) {
+                j += 1;
+            }
+            let (a, b) = (i * page, j * page);
+            let mut off = a;
+            while off < b {
+                // SAFETY : octets de notre mmap (le noyau les lit), notre descripteur.
+                let k = unsafe { libc::pwrite(fd.as_raw_fd(), map.as_ptr().add(off).cast(), b - off, off as libc::off_t) };
+                if k <= 0 {
+                    return None;
+                }
+                off += k as usize;
+            }
+            i = j;
+        }
+        if !map_private(map, &fd, len) {
+            return None;
+        }
+        let base = Arc::new(Base { fd, len });
+        *cur = Some(base.clone());
+        Some(base)
+    }
+
+    /// Copie de `[0, len)` de `map` (base `cur`) dans une région neuve de `size` octets (le reste à
+    /// zéro) : la base, posée ou refaite au besoin, et les pages que `map` a écrites depuis
+    /// (relevées, ou reprises de `known` si l'état `stamp` n'a pas changé).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn copy(
+        map: &mut MmapMut,
+        cur: &mut Option<Arc<Base>>,
+        known: &mut Option<Dirty>,
+        stamp: [u64; 3],
+        len: usize,
+        size: usize,
+        words: bool,
+    ) -> Option<(MmapMut, Arc<Base>)> {
+        let page = page_size()?;
+        let len = len
+            .div_ceil(page)
+            .checked_mul(page)?
+            .min(map.len() / page * page)
+            .min(size / page * page);
+        if len == 0 {
+            return None;
+        }
+        let reuse = match (cur.as_ref(), known.as_ref()) {
+            (Some(b), Some(k)) if b.len >= len && k.stamp == stamp && k.len == len => Some((b.clone(), k.pages.clone())),
+            _ => None,
+        };
+        let (base, dirty_pages): (Arc<Base>, Vec<usize>) = match reuse {
+            Some(x) => x,
+            None => {
+                let flags = pagemap(map.as_ptr() as usize, page, len / page)?;
+                match cur.as_ref() {
+                    Some(b) if b.len >= len => {
+                        let d: Vec<usize> = flags.iter().enumerate().filter(|(_, f)| dirty(**f)).map(|(i, _)| i).collect();
+                        // trop d'écrit depuis : une base neuve (sinon chaque copie le recopie)
+                        if d.len() * page > (b.len / 8).clamp(1 << 20, 4 << 20) {
+                            (rebuild(map, cur, len, page, &flags, words)?, Vec::new())
+                        } else {
+                            (b.clone(), d)
+                        }
+                    }
+                    _ => (rebuild(map, cur, len, page, &flags, words)?, Vec::new()),
+                }
+            }
+        };
+        *known = Some(Dirty {
+            stamp,
+            len,
+            pages: dirty_pages.clone(),
+        });
+        let mut c = anon(size)?;
+        if !map_private(&mut c, &base.fd, base.len) {
+            return None;
+        }
+        for i in dirty_pages {
+            // SAFETY : la page i est dans les deux régions (i * page < len <= tailles) ; copie
+            // d'octets sans type (octets de remplissage du code compris)
+            unsafe { std::ptr::copy_nonoverlapping(map.as_ptr().add(i * page), c.as_mut_ptr().add(i * page), page) };
+        }
+        Some((c, base))
+    }
+
+    /// Pages écrites depuis la base, par tranche de `1 << shift` octets (mise au point).
+    pub(crate) fn dirty_histogram(map: &MmapMut, shift: u32) -> std::collections::BTreeMap<usize, usize> {
+        let mut h = std::collections::BTreeMap::new();
+        let Some(page) = page_size() else { return h };
+        if let Some(flags) = pagemap(map.as_ptr() as usize, page, map.len() / page) {
+            for (i, f) in flags.iter().enumerate() {
+                if dirty(*f) {
+                    *h.entry((i * page) >> shift).or_insert(0usize) += 1;
+                }
+            }
+        }
+        h
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -238,6 +535,52 @@ mod tests {
         // la mémoire reste utilisable après
         m.write(300_000, 7).unwrap();
         assert_eq!(m.read(300_000).unwrap(), 7);
+    }
+
+    #[cfg(all(feature = "native", target_os = "linux"))]
+    #[test]
+    fn cow_copy_shares_and_isolates() {
+        // 64 Mo réservés, quelques pages écrites
+        let cells = (64 << 20) / 8;
+        let mut m = Memory::new(cells).unwrap();
+        for a in [0u64, 7, 70_000, 1_000_000] {
+            m.write(a, a + 1).unwrap();
+        }
+        let mut c1 = m.cow_copy(8 << 20, [0; 3]).expect("memfd");
+        assert!(m.cow_shared_bytes() >= 8 << 20);
+        for a in [0u64, 7, 70_000, 1_000_000] {
+            assert_eq!(c1.read(a).unwrap(), a + 1);
+        }
+        // hors de [0, len) : à zéro dans la copie
+        m.write(2_000_000, 5).unwrap();
+        let c2 = m.cow_copy(8 << 20, [1, 0, 0]).unwrap();
+        assert_eq!(c1.read(2_000_000).unwrap(), 0);
+        assert_eq!(c2.read(2_000_000).unwrap(), 0);
+        // une écriture ne se voit que là où elle est faite
+        c1.write(7, 99).unwrap();
+        m.write(70_000, 42).unwrap();
+        assert_eq!(c1.read(7).unwrap(), 99);
+        assert_eq!(c2.read(7).unwrap(), 8);
+        assert_eq!(m.read(7).unwrap(), 8);
+        assert_eq!(c1.read(70_000).unwrap(), 70_001);
+        assert_eq!(c2.read(70_000).unwrap(), 70_001);
+        // copie suivante : la base reste, les pages écrites depuis par m sont recopiées
+        let c3 = m.cow_copy(8 << 20, [2, 0, 0]).unwrap();
+        assert_eq!(c3.read(70_000).unwrap(), 42);
+        assert_eq!(c3.read(7).unwrap(), 8);
+        // copie d'une copie
+        let c4 = c1.cow_copy(8 << 20, [0; 3]).unwrap();
+        assert_eq!(c4.read(7).unwrap(), 99);
+        assert_eq!(c4.read(1_000_000).unwrap(), 1_000_001);
+        // base refaite (plus grande) : contenu gardé
+        // même état que pour c3 (rien d'écrit depuis) : les pages écrites relevées resservent
+        let c3b = m.cow_copy(8 << 20, [2, 0, 0]).unwrap();
+        assert_eq!((c3b.read(70_000).unwrap(), c3b.read(7).unwrap()), (42, 8));
+        let c5 = m.cow_copy(16 << 20, [2, 0, 0]).unwrap();
+        assert_eq!(c5.read(70_000).unwrap(), 42);
+        assert_eq!(c5.read(1_000_000).unwrap(), 1_000_001);
+        assert_eq!(m.read(1_000_000).unwrap(), 1_000_001);
+        assert_eq!(c3.read(70_000).unwrap(), 42);
     }
 
     #[test]

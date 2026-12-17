@@ -1,0 +1,173 @@
+# Multicœur (épique #224)
+
+Tirer parti des machines multicœurs sans perdre le déterminisme : isolats (VM) bon marché, messages
+sans copie, parallélisme en Smalltalk, parallélisme interne de la VM. Étapes #225 à #234.
+
+## Étape 0 : mesures de référence (#225, 2026-12-17)
+- **Bancs** : `./bench/multicore.sh [1 2 4 8 16]` (`bench/realtime/multicore.st`, temps réel, scénario
+  par `$MC`) : coût d'une VM, Wire, GC, puis pour chaque taille du groupe de fils (`VM_POOL_THREADS`,
+  une VM par fil) calcul parfaitement parallèle, pipeline, acteurs bavards, gros transfert. Compteurs
+  du groupe de fils (`src/vm/pool.rs`, `pool::counters`) : prises du verrou de la file et temps passé à
+  l'attendre, tranches, réveils ; écrits par `st` en sortant avec `VM_POOL_STATS=1`. Le job `bench` de
+  la CI lance `multicore.sh 1 2 4` (réduit) sans seuil et met le rapport dans son résumé.
+- **Mesures** (16 cœurs, tas de l'hôte 64 Mo, `--heap-max` 1 Go par défaut) :
+
+  | Frein | Mesure |
+  |---|---|
+  | Création d'une VM depuis le modèle (`VmWorld fromTemplate`) | **0,6 / 1,9 / 12,7 s** avec `--heap-max` 256 Mo / 1 Go / 4 Go |
+  | Copie de l'hôte (`VmWorld new`) | 97 / 260 / 1 980 ms (même dépendance) |
+  | Mémoire résidente d'une VM | ≈ 55 Mo, 77 Mo après un peu de travail ; vivants du modèle 22 Mo (tas 64 Mo) |
+  | Premier message à une VM neuve | 3 à 14 ms |
+  | Aller-retour Wire (hôte ↔ enfant) | entier 1,5 ms ; chaîne 1 Mo 5 à 10 ms ; 10 000 entiers 125 à 220 ms (≈ 15 µs par élément) ; graphe de 10 000 objets 0,65 à 1,1 s |
+  | Gros transfert (16 × 1 Mo vers une VM) | 115 à 190 Mo/s |
+  | GC (allocation de 2 millions de petits objets, 0 à 10⁶ vivants) | 2 % du temps |
+
+  Le coût de création ne dépend pas du tas utilisé mais du **tas réservé** : la copie d'un enfant
+  (`VM_SPAWN from=`, `clone_vm` de `src/vm/children.rs`) lit toute la mémoire `[0, 8 sp)` (réservation
+  du tas comprise, pages nulles lues une à une) ; la copie de l'hôte saute les zones libres que le
+  Smalltalk lui donne, mais lit encore la réservation de l'ancien tas. Premier levier de l'étape 1
+  (#226) : ne copier que ce qui est écrit, et partager le noyau.
+
+  | Fils (une VM chacun) | 1 | 2 | 4 | 8 | 16 |
+  |---|---|---|---|---|---|
+  | Accélération du calcul parallèle | 1,05 | 1,60 | 2,78 | 4,13 | 4,43 |
+  | Temps d'attente du verrou de la file | 2 ms | 6 ms | 18 ms | 92 ms | **2,8 s** |
+  | Pipeline (µs par message et par VM traversée) | 2 020 | 2 040 | 3 630 | 3 780 | 4 490 |
+  | Acteurs bavards (messages/s, tous) | 1 812 | 2 500 | 1 898 | 1 769 | 1 744 |
+
+  À 16 fils, ≈ 545 000 prises du verrou pour 182 000 tranches (trois par tranche) et 2,8 s d'attente
+  cumulée pour un calcul de 1,5 s : la file unique du groupe est le mur de l'ordonnanceur (étape 4,
+  #229 : files par fil, vol de travail). Les acteurs bavards ne passent pas l'échelle parce que l'hôte
+  envoie tous les messages (et les copie par Wire, étape 2, #227) ; le pipeline paie un réveil de fil
+  par VM traversée.
+
+## Étape 1 : noyau partagé entre VM (#226, 2026-12-17)
+- **Mémoire en copie à l'écriture** (`Memory::cow_copy`, module `memory::cow`, Linux) : la copie
+  d'un enfant qui attend (`VM_SPAWN from=`, `VmWorld fromTemplate`, `cloneOf:`) ne lit plus
+  `[0, 8 sp)`. La mémoire écrite de la source est placée une fois dans un fichier en mémoire
+  (`memfd`, pages nulles en trous). La source et ses copies le projettent `MAP_PRIVATE | MAP_FIXED`
+  au début de leur mémoire, à la même adresse, donc sans toucher au code natif du JIT. Une copie ne
+  reçoit en propre que les pages que la source a écrites depuis la base : `/proc/self/pagemap`
+  distingue les pages anonymes (bit 61), sans privilège. Au-delà de 4 Mo écrits, la base est
+  refaite : un fichier projeté n'est jamais réécrit. La liste des pages écrites resert tant que la
+  source n'a exécuté aucune instruction (empreinte : instructions, `sp`, `ip`), sinon la lecture de
+  `pagemap`, proportionnelle à la réservation, coûtait 60 ms avec 4 Go. Hors de Linux, la copie par
+  zones reste.
+- **Code partagé** (`codebuf::CodeBuf`) : le code de la VM (333 000 instructions, 7,8 Mo) vit dans
+  une région réservée (16 M instructions) au lieu d'un `Vec`, et se partage de la même façon (`fork`).
+  Un `CODE_PATCH` ou un ajout ne rend privées que ses pages. L'interpréteur lit toujours une tranche
+  (`Deref`), le chemin chaud est inchangé.
+- **Partagés jusqu'à la première écriture** : les infos de débogage (`Arc<Vec<u8>>`, remplacées
+  d'un bloc) et l'état du service de compilation Lisp (`Arc<State>`, ≈ 3 Mo : `make_mut` à la
+  première compilation de la VM).
+- **Tables du JIT** (`entries`, `table`, `hot`, indexées par adresse d'instruction) dans des
+  régions anonymes à zéro (`codebuf::ZeroVec`) : `Vec::resize` les écrivait en entier (13 Mo par VM à
+  la première région compilée).
+- **Segment commun du GC** (`st/15-gc.lisp`, option `shared` de `VM_SPAWN` passée par
+  `makeTemplate`, `gc-share!`) : le modèle compacte son ancien tas, qui devient le segment
+  `[sth-base, perm-hi)`. Le GC n'y écrit rien : ses objets sont vivants sans marque, jamais marqués
+  ni balayés (`gc-mark-val`, `gc-shade!`, curseur du balayage à `perm-hi`, `gc-marked?` pour
+  l'ensemble mémorisé, les contextes et les faibles). La barrière (`wb!`, `wb-at!` :
+  `(if (< o perm-hi) (perm-note! o v))`) note la carte de 512 octets de l'en-tête d'un objet du
+  segment qui reçoit un pointeur hors du segment. Les réécritures sans barrière de la collecte
+  mineure (jeune promu, transféré suivi : `mn-scan!`, `mn-scan-cards!`) et les copies en bloc
+  (`gc-regray!`) notent aussi. Le marquage parcourt les objets des cartes notées, par tranches
+  (`gc-perm-step!`, table des premiers objets par carte), et la remarque finit le parcours. Les
+  contextes du segment (piles des processus du modèle, que ses copies reprennent et écrivent sans
+  barrière) ont leur carte notée dès `gc-share!`. Le compactage, qui déplace tout, défait le segment
+  (`perm-off!`), comme `heap-setup!` (import d'une image). `heap-verify` et `ST_GC_VERIFY`
+  vérifient qu'un objet du segment à carte non notée ne désigne que le segment.
+- **Écart avec le ticket** : les pointeurs du segment vers le tas privé ne sont pas interdits mais
+  notés. Une copie qui modifie une classe du noyau (méthode ajoutée, variable de classe) écrit dans
+  sa page privée, et les autres VM ne voient rien. Le hachage d'identité est dans l'en-tête de
+  l'objet. `become:` passe par la barrière (`mark-replaced!` → `wb!`). Le changement de forme est un
+  `become:`, et la migration d'image passe par le compactage, qui défait le segment.
+- **Coût de la barrière** (`bench/check.sh`) : au plus +1,1 % d'instructions (`deck`, `desktop`),
+  sous le seuil de 3 %.
+- **Mesures** (16 cœurs, tas de l'hôte 64 Mo, 8 VM depuis le modèle) :
+
+  | | Étape 0 | Étape 1 |
+  |---|---|---|
+  | Création depuis le modèle, `--heap-max` 256 Mo / 1 Go / 4 Go | 0,6 / 1,9 / 12,7 s | **0,65 / 0,49 / 0,67 ms** |
+  | Mémoire privée à la création | 12,4 Mo (dont code 7,8, service 3, débogage 1,3) | **1 à 2,7 Mo** |
+  | Après le premier message | ≈ 28 Mo | 4 à 7 Mo |
+  | Après un peu de travail | 42 Mo | 12 Mo |
+  | Après un cycle complet du GC dans chaque VM | 66 Mo | **14 Mo** |
+  | Premier message | 10 à 14 ms | 10 ms |
+
+  La mémoire privée est mesurée par `Anonymous` de `/proc/self/smaps_rollup` : `RssAnon` de
+  `/proc/self/status` est tenu par fil et en retard. La mémoire résidente compte chaque projection
+  des pages communes. Le premier message (10 ms) est surtout la compilation à la demande du JIT
+  natif pour la nouvelle VM, et le travail fait ensuite écrit dans le tas privé. L'accélération du
+  calcul parallèle ne change pas (3,6 à 16 fils) : c'est l'ordonnanceur (étape 4, #229).
+- **Tests** : `tests/stl/99-vmworld-shared.st`, sous les variantes GC, JIT et compilateur. Une
+  méthode ajoutée à `Integer` et un global dans une copie n'existent ni dans une autre copie ni
+  dans une copie suivante. Des objets privés désignés seulement depuis le segment survivent aux
+  cycles complets et à un cycle par étapes. `become:` et `becomeForward:` d'objets du segment sont
+  testés, avec le hachage d'identité stable. Le compactage défait le segment, et `heap-verify`
+  rend 0 partout. Tests unitaires `memory::cow_copy_shares_and_isolates`,
+  `codebuf::push_extend_patch_and_fork`, `zerovec_grows_keeps_and_clears`.
+
+## Étape 2 : messages entre VM (#227, 2026-12-17)
+- **Ce qui coûte** (mesuré d'abord) : copier 1 Mo coûte ≈ 0,1 ms (`memcpy`), allouer la chaîne
+  ≈ 0,4 ms ; un message coûte 1 à 3 ms fixes, presque tout en Smalltalk dans CapTP
+  (`89-vatlink.st`, ≈ 300 000 instructions de la VM par aller-retour côté hôte : `ensure:`,
+  `on:do:`, `critical:`, `withoutInterrupts:` à 400 à 700 instructions chacun, tables des
+  questions, pompe, gestionnaire du vecteur 19). Le gros coût de Wire n'était pas la copie mais
+  les descripteurs : un tableau partait élément par élément (`{#a …}`, `encode:depth:` puis
+  `decode:` en Smalltalk), ≈ 15 µs par élément.
+- **Tableaux de valeurs en octets Wire** : un `Array` dont tout est valeur (nil, booléens, entiers,
+  flottants, caractères, chaînes, octets, symboles globaux, tableaux de ces valeurs) part en
+  `{#w octets}`, faits par la primitive `wireEncode` (`Wire class >> encodeValues:`, nil si la
+  primitive échoue : objet, classe dérivée, fraction, symbole d'un vat → chemin `#a` comme avant).
+  À l'arrivée, `Wire decode:` (borné : texte non fiable) et le résultat doit être un `Array`, sinon
+  `VatError`.
+- **Moins de copies par message** : les primitives Wire existantes prennent un caractère de tête
+  et un décalage (`Wire class >> encode:tag:`, `decode:from:`) : le message `$V` du canal n'est plus
+  concaténé à l'envoi ni recopié (`copyFrom: 2 to:`) à la réception (vats et nœuds). Aucune
+  primitive nouvelle ; le cliquet `#primitiveMethods` passe de 316 à 319 (trois méthodes qui les
+  appellent). `Job class >> handleEvents` ne refait plus ses tables quand elles sont vides.
+- **Écart avec le ticket** : ni zone commune d'objets gelés passés par référence, ni transfert de
+  propriété. Les tas des VM sont des mémoires séparées : passer un objet demande au moins une copie
+  des octets, qui n'est pas le frein (0,1 ms par Mo contre 1 à 3 ms fixes par message). Seules les
+  copies d'un même modèle partagent des adresses (segment commun de l'étape 1), et leurs messages
+  passent presque tous par l'hôte. Le coût fixe de CapTP (exceptions, verrous, interruptions
+  masquées) reste à alléger : c'est le travail de l'interpréteur (`ensure:` et `on:do:`), pas
+  celui des messages.
+- **Mesures** (`MC=wire`, `MC=transfer` de `bench/realtime/multicore.st`, 16 cœurs) :
+
+  | Aller-retour hôte ↔ enfant | Étape 0 | Étape 2 |
+  |---|---|---|
+  | Tableau de 10 000 entiers | 125 à 220 ms | **8,7 à 9,5 ms** |
+  | Graphe de 10 000 petits tableaux | 0,65 à 1,1 s | **46 à 48 ms** |
+  | Chaîne de 1 Mo | 5 à 10 ms | 5,4 à 6,8 ms |
+  | Entier | 1,5 ms | 2 à 3 ms (bruit : latence du réveil) |
+  | Gros transfert (16 × 1 Mo) | 115 à 190 Mo/s | **555 Mo/s** |
+
+- **Tests** : `tests/stl/88-vatvalues.st` (valeurs de chaque classe, copies, bornes, 20 000
+  éléments, objet mêlé aux valeurs → `FarRef`, descripteurs `#w` forgés, chemin pris) ;
+  `tests/stl/81-wire-prims.st` (caractère de tête et décalage : mêmes octets, mêmes valeurs ou
+  erreurs que la primitive et le code Smalltalk, 2 000 textes forgés, `encodeValues:`).
+- **Test de la page instable** (`wasm/session-smoke.mjs`, vu en échec sur la CI de l'étape 1) : le
+  tas de 32 Mo de la page envoie un instantané de ≈ 10 Mo par morceaux de 200 Ko (trois chaînes par
+  morceau, dans l'ancien tas) avec 70 % de vivants ; sous charge, l'emballement du GC se déclenche.
+  Avant et après l'étape 1, en lancements alternés sur une machine au repos : même temps
+  d'arrivée (6,5 à 8,1 s), 12 succès sur 12. Instabilité de charge, pas une régression.
+
+### become: d'un objet du segment commun (correction, 2026-12-17)
+
+La variante « compilateur Smalltalk » de la PR #296 dépassait 2 h : `99-vmworld-shared.st` ne
+finissait pas (dans la file déterministe), la copie mourait sur « bad address » après
+`p become: r` (p dans le segment, formes différentes) puis une collecte complète. Cause : le
+remplacé p était encore désigné par un objet du segment à carte non notée (il ne désignait que le
+segment), que le marquage ne parcourt pas, donc ne réécrit pas ; `fwd-live` revenait à 0 à la fin
+du marquage et plus rien ne suivait le transfert. Le compilateur ne faisait que changer la
+disposition du tas (le programme passait avec le compilateur Lisp et dans la CLI).
+- `become-forward!` (`47-reflect.lisp`) : quand un remplacé est dans le segment, le segment est
+  parcouru une fois (`perm-fix-replaced!`, `15-gc.lisp`) et ses références vers des remplacés
+  réécrites par la barrière (carte notée, remplaçant jeune mémorisé). Coût : la taille du segment,
+  seulement pour un become d'un de ses objets.
+- `heap-verify` : quand `fwd-live` vaut 0, une référence vers un remplacé est une erreur (-8) ; il
+  ne la voyait pas avant (le défaut ressortait plus tard en adresse invalide).
+Vérifié : `99-vmworld-shared`, les programmes `become`, `15-gc`, `41-identity`, `81-weak`,
+`66-db-lazy`, `99-world` sous les cinq variantes.

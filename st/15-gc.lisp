@@ -269,17 +269,111 @@
 
 ; barrière du marquage (wb!) : une valeur ancienne écrite pendant le marquage est grisée
 (define (gc-shade! v)
-  (if (and (ptr? v) (>= v sth-base) (< v sth-end))
+  (if (and (ptr? v) (>= v perm-hi) (>= v sth-base) (< v sth-end))
       (let ((m (load (+ v 16))))
         (if (not (& m meta-mark))
             (begin (store (+ v 16) (| m meta-mark)) (vec-push! gc-stack v))))))
 ; objet dont des champs ont été recopiés en bloc (prim 96) : reparcouru
 (define (gc-regray! o)
-  (if (and gc-marking (>= o sth-base) (< o sth-end))
-      (begin (store (+ o 16) (| (load (+ o 16)) meta-mark)) (vec-push! gc-stack o))))
+  (if (and (< o perm-hi) (>= o sth-base))
+      ; du segment commun : noté (champs désormais privés), reparcouru sans marque pendant le marquage
+      (begin (perm-dirty! o) (if gc-marking (vec-push! gc-stack o)))
+      (if (and gc-marking (>= o sth-base) (< o sth-end))
+          (begin (store (+ o 16) (| (load (+ o 16)) meta-mark)) (vec-push! gc-stack o)))))
 ; allocation directe par le programme (gros objet, eden plein) : oop-alloc mémorise l'objet une fois
 ; son en-tête écrit, toutes ses cartes marquées (son initialisation ne passe pas par la barrière)
 (define (old-alloc n) (old-alloc-raw n))
+
+; --- segment commun (multicœur, étape 1 : #226). Le modèle des conteneurs (VmWorld makeTemplate,
+; option « shared » de VM_SPAWN : gc-share!) compacte son ancien tas ; [sth-base, perm-hi) devient le
+; segment commun, que ses copies partagent en copie à l'écriture (pages communes tant qu'elles ne
+; sont pas écrites : Memory::cow_copy). Le GC n'y écrit rien : ses objets sont vivants sans marque
+; (jamais marqués ni balayés, jamais libérés), et seuls ceux qui ont reçu un pointeur hors du segment
+; (barrière : perm-note!, carte de 512 octets de leur en-tête) sont parcourus par le marquage
+; (gc-perm-step!). Une écriture dans un objet du segment (méthode ajoutée, variable de classe) ne
+; rend privée que sa page, dans la seule VM qui écrit. Le compactage, qui déplace tout, défait le
+; segment (perm-off!). perm-hi = 0 : pas de segment (hôte, conteneur copié de l'hôte)
+(define perm-hi 0)
+; cartes notées (un octet par carte, mémoire Lisp à zéro) et premier objet qui commence dans chaque
+; carte (0 : aucun), faits par gc-share!
+(define perm-cards 0)
+(define perm-first 0)
+(define perm-ncards 0)
+; prochaine carte parcourue par le marquage en cours (-1 : parcourues)
+(define gc-perm-pos -1)
+(define (perm-dirty! o) (store u8 (+ perm-cards (>> (- o sth-base) 9)) 1))
+; barrière (wb!, wb-at!, o < perm-hi) : un pointeur hors du segment écrit dans un objet du segment
+(define (perm-note! o v)
+  (if (>= o sth-base) (if (>= v perm-hi) (if (ptr? v) (perm-dirty! o)))))
+(define (perm-off!) (set! perm-hi 0) (set! gc-perm-pos -1))
+; objet du segment à carte non notée qui désigne un objet hors du segment (barrière manquante :
+; heap-verify, ST_GC_VERIFY)
+(define (perm-escapes? o)
+  (and (= (load u8 (+ perm-cards (>> (- o sth-base) 9))) 0)
+       (let ((i 0) (n (if (= (oop-fmt o) fmt-ptr) (oop-size o) 0)) (c (load o)) (r 0))
+         (if (and (ptr? c) (>= c perm-hi)) (set! r 1))
+         (while (and (not r) (< i n))
+           (let ((v (oop-at o i)))
+             (if (and (ptr? v) (>= v perm-hi)) (set! r 1)))
+           (set! i (+ i 1)))
+         r)))
+; objet vivant pour la fin du marquage : marqué, ou du segment
+(define (gc-marked? o) (or (< o perm-hi) (& (load (+ o 16)) meta-mark)))
+; au plus n cartes : les objets des cartes notées parcourus ; rend le travail fait, en objets
+(define (gc-perm-step! n)
+  (if (< gc-perm-pos 0)
+      0
+      (let ((c gc-perm-pos) (e (min perm-ncards (+ gc-perm-pos n))) (k 0))
+        (while (< c e)
+          (if (!= (load u8 (+ perm-cards c)) 0)
+              (let ((o (load (+ perm-first (* 8 c)))) (ce (+ sth-base (<< (+ c 1) 9))))
+                (while (and (!= o 0) (< o ce) (< o perm-hi))
+                  (set! k (+ k (gc-mark-fields! o)))
+                  (set! o (heap-next o)))))
+          (set! c (+ c 1)))
+        (set! k (+ k 1 (/ (- e gc-perm-pos) 64)))
+        (set! gc-perm-pos (if (>= e perm-ncards) -1 e))
+        k)))
+; objets du segment commun remplacés (become:, 47-reflect) : un objet du segment à carte non notée
+; ne désigne que le segment, le marquage ne le parcourt pas, donc ne réécrirait pas ses références
+; vers un remplacé ; et fwd-live revient à 0 à la fin du marquage suivant, après quoi plus rien ne
+; suit le remplacé. Tout le segment est parcouru une fois : références réécrites (vers le dernier
+; remplaçant) par la barrière (carte du segment notée, remplaçant jeune mémorisé). Les remplacés
+; eux-mêmes gardent leur mot de transfert (noté par la barrière de mark-replaced!)
+(define (perm-fix-replaced!)
+  (let ((c 0))
+    (while (< c perm-ncards)
+      (let ((o (load (+ perm-first (* 8 c)))) (ce (+ sth-base (<< (+ c 1) 9))))
+        (while (and (!= o 0) (< o ce) (< o perm-hi))
+          (if (not (& (load (+ o 16)) meta-replaced)) (perm-fix-object! o))
+          (set! o (heap-next o))))
+      (set! c (+ c 1)))))
+(define (perm-fix-object! o)
+  (let ((k (load o)))
+    (let ((k2 (fwd-chase k)))
+      (if (!= k2 k) (begin (store o k2) (wb! o k2)))))
+  (if (= (oop-fmt o) fmt-ptr)
+      (let ((i 0) (n (oop-size o)))
+        (while (< i n)
+          (let ((v (oop-at o i)))
+            (if (fwd-replaced? v) (oop-at-put! o i (fwd-chase v))))
+          (set! i (+ i 1))))))
+; le segment commun posé : ancien tas compacté (nursery vidée), cartes et premiers objets faits
+(define (gc-share!)
+  (gc-compact!)
+  (let ((n (+ 1 (>> (- ol-free sth-base) 9))))
+    (set! perm-cards (xmalloc n))
+    (set! perm-first (xmalloc (* 8 n)))
+    (let ((o sth-base))
+      (while (< o ol-free)
+        (let ((a (+ perm-first (* 8 (>> (- o sth-base) 9)))))
+          (if (= (load a) 0) (store a o)))
+        ; contextes (piles des processus du modèle, que ses copies reprennent) : écrits sans barrière
+        ; (ctx-at-put!), toujours parcourus
+        (if (gc-ctx? o) (store u8 (+ perm-cards (>> (- o sth-base) 9)) 1))
+        (set! o (heap-next o))))
+    (set! perm-ncards n)
+    (set! perm-hi ol-free)))
 
 ; --- barrière et ensemble mémorisé
 ; o mémorisé, et toutes ses cartes marquées si c'est un gros objet (allocation, promotion, copie)
@@ -429,7 +523,7 @@
       (let ((i 0) (j 0) (n (vec-len ctx-old)))
         (while (< i n)
           (let ((c (vec-get ctx-old i)))
-            (if (& (load (+ c 16)) meta-mark) (begin (vec-set! ctx-old j c) (set! j (+ j 1)))))
+            (if (gc-marked? c) (begin (vec-set! ctx-old j c) (set! j (+ j 1)))))
           (set! i (+ i 1)))
         (set-vec-len! ctx-old j))))
 (define (ctx-old-remember!)
@@ -439,6 +533,7 @@
 
 ; --- tas [base, base + size) dont les objets occupent [base, top) sans trou ; nursery vide
 (define (heap-setup! base size top)
+  (perm-off!)
   (set! sth-base base)
   (set! sth-max (+ base size))
   (set! sth-end (if (and (> gc-heap-initial 0) (< gc-heap-initial size))
@@ -648,12 +743,13 @@
   (putchar 10)
   (trap 2))
 
-; classe et champs de o après la collecte ; mn-young = o désigne encore un jeune
+; classe et champs de o après la collecte ; mn-young = o désigne encore un jeune. Une référence
+; réécrite (jeune promu, transféré suivi : mn-fix) dans un objet du segment commun le note
 (define (mn-scan! o)
   (set! mn-young 0)
   (let ((c (load o)))
     (let ((c2 (mn-fwd c)))
-      (if (!= c2 c) (store o c2))
+      (if (!= c2 c) (begin (store o c2) (if (< o perm-hi) (perm-dirty! o))))
       (if (young? c2) (set! mn-young 1))))
   (if (= (oop-fmt o) fmt-ptr)
       (let ((i 0) (n (oop-size o)))
@@ -661,7 +757,7 @@
           (let ((v (oop-at o i)))
             (if (ptr? v)
                 (let ((v2 (mn-fwd v)))
-                  (if (!= v2 v) (aset! o (+ i 3) v2))
+                  (if (!= v2 v) (begin (aset! o (+ i 3) v2) (if (< o perm-hi) (perm-dirty! o))))
                   (if (and (>= v2 nur-lo) (< v2 nur-hi)) (set! mn-young 1)))))
           (set! i (+ i 1))))))
 
@@ -671,7 +767,7 @@
   (set! mn-young 0)
   (let ((c (load o)))
     (let ((c2 (mn-fwd c)))
-      (if (!= c2 c) (store o c2))
+      (if (!= c2 c) (begin (store o c2) (if (< o perm-hi) (perm-dirty! o))))
       (if (young? c2) (set! mn-young 1))))
   (let ((lo (+ o 24)) (hi (+ o 24 (* 8 (oop-size o)))))
     (let ((c (>> (- lo sth-base) 9)) (ce (>> (- (- hi 1) sth-base) 9)))
@@ -686,7 +782,7 @@
                         (let ((v (load a)))
                           (if (ptr? v)
                               (let ((v2 (mn-fwd v)))
-                                (if (!= v2 v) (store a v2))
+                                (if (!= v2 v) (begin (store a v2) (if (< o perm-hi) (perm-dirty! o))))
                                 (if (and (>= v2 nur-lo) (< v2 nur-hi)) (set! y 1)))))
                         (set! a (+ a 8))))
                     (if y
@@ -860,8 +956,8 @@
       v
       (let ((x v))
         (while (& (load (+ x 16)) meta-replaced) (set! x (load x)))
-        ; remplaçant jeune : vivant (dans la nursery), pas marqué
-        (if (and (>= x nur-lo) (< x nur-hi))
+        ; remplaçant jeune : vivant (dans la nursery), pas marqué ; du segment commun : vivant, pas marqué
+        (if (or (and (>= x nur-lo) (< x nur-hi)) (< x perm-hi))
             x
             (let ((m (load (+ x 16))))
               (if (not (& m meta-mark))
@@ -915,7 +1011,7 @@
   (let ((i 0) (j 0))
     (while (< i rs-len)
       (let ((e (rs-at i)))
-        (if (and (& (load (+ e 16)) meta-mark) (or (gc-ctx-keep? e) (gc-has-young-any? e)))
+        (if (and (gc-marked? e) (or (gc-ctx-keep? e) (gc-has-young-any? e)))
             (begin (store (+ rs-data (* 8 j)) e) (set! j (+ j 1)))
             (forget! e)))
       (set! i (+ i 1)))
@@ -963,6 +1059,7 @@
   (set! fwd-cycle-base fwd-count)
   (gc-map-roots-but-symbols! gc-mark-val)
   (set! gc-sym-pos (if sym-table 0 -1))
+  (set! gc-perm-pos (if (> perm-hi 0) 0 -1))
   (let ((o (surv-first)))
     (while o
       (gc-mark-fields! o)
@@ -970,11 +1067,11 @@
 
 ; tranche de marquage : au plus budget objets gris parcourus ; plus rien de gris : remarque
 (define (gc-mark-step! budget)
-  (let ((k (gc-sym-step! (* 8 budget))))
+  (let ((k (+ (gc-sym-step! (* 8 budget)) (gc-perm-step! (* 64 budget)))))
     (while (and (< k budget) (> (vec-len gc-stack) 0))
       (set! k (+ k (gc-mark-pop!))))
     (set! gc-marked-cycle (+ gc-marked-cycle k)))
-  (if (and (= (vec-len gc-stack) 0) (< gc-sym-pos 0)) (gc-remark!)))
+  (if (and (= (vec-len gc-stack) 0) (< gc-sym-pos 0) (< gc-perm-pos 0)) (gc-remark!)))
 
 ; fin du marquage, à l'arrêt : nursery vidée dans les survivants, puis ce qui ne passe pas par la
 ; barrière (racines, contextes et autres objets mémorisés, survivants) reparcouru, jusqu'à ce que
@@ -985,6 +1082,8 @@
   (let ((t (gc-clock)))
     (gc-minor-inner! 0)
     (gc-map-roots! gc-mark-val)
+    ; cartes du segment commun pas encore parcourues (fin de cycle forcée : gc-finish-cycle!)
+    (if (>= gc-perm-pos 0) (gc-perm-step! perm-ncards))
     ; objets mémorisés déjà marqués (noirs) reparcourus : contextes (empilements sans barrière ; un
     ; contexte mort de l'ensemble ne doit rien retenir) et objets qui désignent encore un jeune. La
     ; collecte mineure ci-dessus a oublié les autres : un objet initialisé sans barrière (ctx-at-put!)
@@ -995,12 +1094,12 @@
     (let ((i 0))
       (while (< i rs-len)
         (let ((e (rs-at i)))
-          (if (and (& (load (+ e 16)) meta-mark) (not (ct-big? e))) (gc-mark-fields! e)))
+          (if (and (gc-marked? e) (not (ct-big? e))) (gc-mark-fields! e)))
         (set! i (+ i 1))))
     (if rs-overflow
         (let ((o (old-skip sth-base)))
           (while o
-            (if (and (gc-ctx? o) (& (load (+ o 16)) meta-mark)) (gc-mark-fields! o))
+            (if (and (gc-ctx? o) (gc-marked? o)) (gc-mark-fields! o))
             (set! o (old-skip (heap-next o))))))
     (let ((o (surv-first)))
       (while o
@@ -1018,7 +1117,8 @@
     (set! gc-marking 0)
     (set! gc-phase 2)
     (fl-clear!)
-    (set! sw-pos sth-base)
+    ; le segment commun n'est pas balayé
+    (set! sw-pos (max sth-base perm-hi))
     (set! sw-run 0)
     (let ((d (- (gc-clock) t))) (if (> d gc-remark-max) (set! gc-remark-max d))))
   (gc-pause! 2 gc-pt-remark))
@@ -1285,7 +1385,7 @@
                   (while (and (>= x sth-base) (< x sth-end) (& (load (+ x 16)) meta-replaced)) (set! x (load x)))
                   (cond
                     ((and (>= x nur-lo) (< x nur-hi)) (vec-set! weak-cells i x))
-                    ((& (load (+ x 16)) meta-mark) (vec-set! weak-cells i x))
+                    ((gc-marked? x) (vec-set! weak-cells i x))
                     (else (weak-dead! i))))))
           (set! i (+ i 1))))))
 (define (weak-reloc!)
@@ -1332,6 +1432,8 @@
   (set! gc-pt-compact (instr-count))
   (set! gc-t0 (gc-clock))
   (gc-finish-cycle!)
+  ; tout va bouger : plus de segment commun (ses objets marqués et déplacés comme les autres)
+  (perm-off!)
   (gc-minor-inner! tenure)
   (gc-mark-all!)
   (weak-old!)
@@ -1761,6 +1863,12 @@
         (if (and (!= kind 0) (& (load (+ o 16)) meta-mark)) (begin (print -3) (print o) (set! bad (+ bad 1))))
         (set! o hp-next)))
     (if (!= o sth-end) (begin (print -2) (print (- o sth-end)) (set! bad (+ bad 1))))
+    ; segment commun : un objet dont la carte n'est pas notée ne désigne que le segment (sinon le
+    ; marquage ne verrait pas ce qu'il désigne)
+    (set! o sth-base)
+    (while (< o perm-hi)
+      (if (perm-escapes? o) (begin (print -4) (print o) (set! bad (+ bad 1))))
+      (set! o (heap-next o)))
     (set! o (eden-first))
     (while (and o (>= o nur-lo))
       (hash-put! starts o 1)
@@ -1773,7 +1881,10 @@
         (while (< i n)
           (let ((v (oop-at o i)))
             (if (and (ptr? v) (not (hash-has starts v)))
-                (begin (print o) (print i) (print v) (set! bad (+ bad 1)))))
+                (begin (print o) (print i) (print v) (set! bad (+ bad 1)))
+                ; plus de suivi des transférés (fwd-live à 0) : aucun ne doit rester désigné
+                (if (and (not fwd-live) (not (& (load (+ o 16)) meta-replaced)) (fwd-replaced? v))
+                    (begin (print -8) (print o) (print i) (set! bad (+ bad 1))))))
           (set! i (+ i 1)))
         (if (and (< o nur-lo) (not rs-overflow) (or (gc-has-young? o) (and (= o ip-ctx) (gc-ctx? o))) (not (remembered? o)))
             (begin (print -6) (print o) (set! bad (+ bad 1))))
@@ -1826,7 +1937,10 @@
                     (begin (set! bad (+ bad 1)) (st-puts "GC : carte non marquée, objet de classe ")
                            (gc-verify-name! (load o)) (st-putc 10)))
                 (if (and (= o ip-ctx) (gc-ctx? o) (not (remembered? o)))
-                    (begin (set! bad (+ bad 1)) (st-puts "GC : contexte actif non mémorisé") (st-putc 10)))))
+                    (begin (set! bad (+ bad 1)) (st-puts "GC : contexte actif non mémorisé") (st-putc 10)))
+                (if (and (< o perm-hi) (perm-escapes? o))
+                    (begin (set! bad (+ bad 1)) (st-puts "GC : objet du segment commun non noté, de classe ")
+                           (gc-verify-name! (load o)) (st-putc 10)))))
           (set! o (old-skip (heap-next o))))
         (if (> bad 0) (trap 9)))))
 (define (gc-verify-name! c)

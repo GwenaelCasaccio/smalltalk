@@ -121,7 +121,7 @@ struct FuzzState {
 }
 
 pub struct Vm {
-    code: Vec<Instr>,
+    code: crate::codebuf::CodeBuf,
     mem: Memory,
     /// Prochaine cellule libre de la pile.
     sp: u64,
@@ -199,7 +199,8 @@ pub struct Vm {
     /// Éléments de démarrage (`fs::BOOT_ITEM`) et image sur disque (`fs::IMAGE_LOAD`/`IMAGE_SAVE`).
     boot: Vec<Vec<u8>>,
     /// Métadonnées de débogage encodées (`fs::DEBUG_INFO`, `Vm::set_debug_info`).
-    debug_info: Vec<u8>,
+    /// partagées avec les VM copiées (remplacées d'un bloc, jamais modifiées sur place)
+    debug_info: std::sync::Arc<Vec<u8>>,
     /// Longueur du code d'origine et adresses du code d'origine remplacées (`fs::CODE_PATCH`) :
     /// avec les instructions ajoutées (`fs::CODE_APPEND`), ce qu'une image garde du code.
     code_base: u64,
@@ -347,7 +348,8 @@ impl Vm {
         Self::with_memory(code, DEFAULT_CELLS)
     }
 
-    pub fn with_memory(code: Vec<Instr>, cells: usize) -> Result<Self, VmError> {
+    pub fn with_memory(code: impl Into<crate::codebuf::CodeBuf>, cells: usize) -> Result<Self, VmError> {
+        let code: crate::codebuf::CodeBuf = code.into();
         Ok(Vm {
             code_base: code.len() as u64,
             patched: BTreeSet::new(),
@@ -399,7 +401,7 @@ impl Vm {
             hide_from: None,
             billed: 0,
             boot: Vec::new(),
-            debug_info: Vec::new(),
+            debug_info: Default::default(),
             image: None,
             image_mem: None,
             image_saved: None,
@@ -1822,7 +1824,7 @@ impl Vm {
 
     /// Métadonnées de débogage lues par le programme (`fs::DEBUG_INFO` ; `Compiled::vm` les pose).
     pub fn set_debug_info(&mut self, bytes: Vec<u8>) {
-        self.debug_info = bytes;
+        self.debug_info = std::sync::Arc::new(bytes);
     }
 
     /// Service de compilation à l'exécution (`fs::LISP_COMPILE`).
@@ -1834,7 +1836,7 @@ impl Vm {
     pub fn current_debug_info(&self) -> Vec<u8> {
         match &self.code_service {
             Some(s) => s.debug_info(),
-            None => self.debug_info.clone(),
+            None => self.debug_info.to_vec(),
         }
     }
 

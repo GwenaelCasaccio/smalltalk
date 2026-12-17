@@ -92,7 +92,8 @@ Object subclass: VmWorld [
    gardé en pause"
   VmWorld class >> makeTemplate [
     | t |
-    t := self spawn: Platform current templatePlacement.
+    "shared : son ancien tas devient le segment commun de ses copies (multicœur, étape 1 : #226)"
+    t := self spawn: Platform current templatePlacement , ' shared'.
     t evaluate: 'nil'.
     t pause.
     Template := t.

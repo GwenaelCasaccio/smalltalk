@@ -14,3 +14,18 @@ true
 'wire: too deep'
 true
 true
+true
+true
+true
+true
+'wire: bad tag'
+'wire: bad tag'
+'WireError: wire: truncated'
+'WireError: wire: bad start'
+'WireError: wire: bad start'
+'WireError: wire: bad start'
+true
+true
+nil
+nil
+nil

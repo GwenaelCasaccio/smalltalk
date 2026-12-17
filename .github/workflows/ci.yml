@@ -224,10 +224,15 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: comparaison à bench/baseline.txt (seuil 3 %)
         run: ./bench/check.sh 2>&1 | tee bench-check.txt
+      # multicœur (épique #224, étape 0 : #225) : temps réel, rapport sans seuil (référence des étapes suivantes)
+      - name: bancs multicœurs (temps réel, sans seuil)
+        if: always()
+        run: MC_WORK=1000000 MC_MSGS=500 ./bench/multicore.sh 1 2 4 2>&1 | tee multicore.txt
       - name: résumé des bancs
         if: always()
         run: |
           { echo '### Bancs (instructions de la VM par unité)'; echo '```'; cat bench-check.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '### Multicœur (temps réel, sans seuil)'; echo '```'; cat multicore.txt 2>/dev/null; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
   types:
     name: Typage (ligne de base des problèmes)
