@@ -315,3 +315,25 @@ La première campagne a trouvé une divergence : `$a = (Proxy on: $a)` est faux.
 Avec cela, une campagne de 2 minutes (548 exécutions) n'a aucun constat. `proxy_smoke` tourne dans la CI avec les autres courtes campagnes.
 
 **Reste à faire.** Les tentatives d'évasion d'une membrane par le fuzz, et le test différentiel sur les suites existantes (objets enveloppés).
+
+## Étape 8 : performance (#268, 2026-12-17)
+
+**Le chemin des cœurs dans le runtime.** Quand le gestionnaire d'un mandataire est un `CoreHandler` et que le sélecteur n'est pas l'un de ceux qu'il traite lui-même (`identityHash`, `~~`, la famille de `perform:`), `proxy-send!` met le cœur à la place du mandataire sur la pile et refait l'envoi (`send!`). Le message va donc droit à la méthode du cœur, ou à son `doesNotUnderstand:` qui le passe à `forward:arguments:`.
+- Il n'y a ni cadre du gestionnaire, ni `perform:`, ni comparaison de la réponse.
+- La classe `CoreHandler` et les sélecteurs spéciaux sont rangés dans `proxy-sels`, une racine passagère qui existait déjà. Pas de racine nouvelle, donc pas de changement du contrat image.
+
+**La règle qui le permet.** Sans gestionnaire, la réponse `self` n'est plus remplacée par le mandataire. Les méthodes des cœurs ne rendent donc jamais `self` : la vingtaine de méthodes qui le faisaient implicitement (impression, setters, `release`, `whenBroken:`…) rendent `proxy`. Les constructeurs posent les champs puis créent le mandataire (`proxyFor:`). `testCoresNeverAnswerSelf` vérifie la règle, et il a été vu en échec sur une méthode remise exprès.
+
+**Le coût.** Le banc `edge` (membranes) est passé par ces étapes :
+
+| Version | Instructions par unité |
+|---|---|
+| mandataires écrits à la main | 23 437 |
+| premier passage aux cœurs | 41 830 |
+| cœur sans superclasse | 27 638 |
+| gestionnaire sans intermédiaire | 26 706 |
+| chemin du runtime | 25 147 |
+
+Le reste, environ +7 %, est l'échec de la recherche sur la classe `Proxy`. Il n'est payé que sur le chemin lent : un objet ordinaire ne fait aucun test de plus. La référence de `edge` est relevée à 25 147.
+
+**Ce qui n'est pas fait.** Les caches en ligne du JIT et les profils de l'optimiseur adaptatif ne reconnaissent pas encore les mandataires : un envoi à un mandataire y passe par le chemin lent ci-dessus.

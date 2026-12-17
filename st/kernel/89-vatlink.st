@@ -533,9 +533,9 @@ VmWorld extend [
 "référence lointaine (sans superclasse : voir le commentaire du fichier)"
 ProxyCore subclass: FarRef [
   | farConnection farId farReleased farRoute farInflight farRouting |
-  FarRef class >> connection: c id: n [ ^self proxyFor: (self basicNew setConnection: c id: n) ]
+  FarRef class >> connection: c id: n [ | core | core := self basicNew. core setConnection: c id: n. ^self proxyFor: core ]
   FarRef class >> isFarRef: x [ ^x class == FarRef ]
-  setConnection: c id: n [ farConnection := c. farId := n ]
+  setConnection: c id: n [ farConnection := c. farId := n. ^proxy ]
   farConnection [ ^farConnection ]
   farId [ ^farId ]
   edgeKind [ ^#eventual ]
@@ -571,15 +571,15 @@ ProxyCore subclass: FarRef [
       Association key: 'rompue' value: farConnection isGone}
   ]
   isReleased [ ^farReleased == true ]
-  farSetReleased [ farReleased := true ]
+  farSetReleased [ farReleased := true. ^proxy ]
   "route directe (étape 9) : une FarRef par un lien direct vers le même objet ; prise seulement
    quand aucun message relayé n'attend sa réponse (l'ordre des messages est gardé)"
   farRoute [ ^farRoute ]
-  farSetRoute: aFarRef [ farRoute := aFarRef ]
+  farSetRoute: aFarRef [ farRoute := aFarRef. ^proxy ]
   farNeedsRoute [ ^farRoute isNil and: [farRouting ~~ true] ]
   "messages relayés qui attendent encore leur réponse (la route directe ne sert qu'à 0)"
   farInflightCount [ ^farInflight ifNil: [0] ]
-  farRouting [ farRouting := true ]
+  farRouting [ farRouting := true. ^proxy ]
   "envoi : par la route directe si elle est prête, sinon par ce lien (compté jusqu'à la réponse)"
   farDeliver: selector arguments: args [
     | p |
@@ -593,17 +593,18 @@ ProxyCore subclass: FarRef [
     ^p
   ]
   "plus besoin de l'objet lointain : l'autre vat pourra l'oublier"
-  release [ farConnection release: proxy ]
-  whenBroken: aBlock [ farConnection whenBroken: proxy do: aBlock ]
+  release [ farConnection release: proxy. ^proxy ]
+  whenBroken: aBlock [ farConnection whenBroken: proxy do: aBlock. ^proxy ]
   printOn: aStream [
     aStream nextPutAll: 'a FarRef '; print: farId; nextPutAll: ' (vat '; print: farConnection channel id; nextPut: $).
     farConnection isGone ifTrue: [aStream nextPutAll: ' broken'].
-    farReleased == true ifTrue: [aStream nextPutAll: ' released']
+    farReleased == true ifTrue: [aStream nextPutAll: ' released'].
+    ^proxy
   ]
   printString [ | s | s := WriteStream on: (String new: 32). self printOn: s. ^s contents ]
   displayString [ ^self printString ]
-  printNl [ Transcript showCr: self printString ]
-  displayNl [ Transcript showCr: self printString ]
+  printNl [ Transcript showCr: self printString. ^proxy ]
+  displayNl [ Transcript showCr: self printString. ^proxy ]
   forward: aSelector arguments: args [ ^self farDeliver: aSelector arguments: args ]
 ]
 Eval [ Vat remoteRefClass: FarRef ]

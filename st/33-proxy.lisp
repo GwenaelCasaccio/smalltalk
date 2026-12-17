@@ -51,18 +51,47 @@
 (define proxy-sels 0)
 (define (proxy-intercept-selector argc)
   (if (= proxy-sels 0)
-      (let ((a (array-new 5)))
+      (let ((a (array-new 13)) (ch (find-class "CoreHandler")))
         (set! proxy-sels a)
         (oop-at-put! a 0 (st-symbol "proxy:target:send:"))
         (oop-at-put! a 1 (st-symbol "proxy:target:send:with:"))
         (oop-at-put! a 2 (st-symbol "proxy:target:send:with:with:"))
         (oop-at-put! a 3 (st-symbol "proxy:target:send:with:with:with:"))
-        (oop-at-put! a 4 (st-symbol "proxy:target:send:withArguments:"))))
+        (oop-at-put! a 4 (st-symbol "proxy:target:send:withArguments:"))
+        ; 5 : la classe CoreHandler (mandataires à cœur, 81-proxy.st) ; 6-12 : les sélecteurs que
+        ; son gestionnaire traite lui-même (proxy-core-direct?)
+        (oop-at-put! a 5 (if (= ch 0) st-nil ch))
+        (oop-at-put! a 6 (st-symbol "identityHash"))
+        (oop-at-put! a 7 (st-symbol "~~"))
+        (oop-at-put! a 8 (st-symbol "perform:"))
+        (oop-at-put! a 9 (st-symbol "perform:with:"))
+        (oop-at-put! a 10 (st-symbol "perform:with:with:"))
+        (oop-at-put! a 11 (st-symbol "perform:with:with:with:"))
+        (oop-at-put! a 12 (st-symbol "perform:withArguments:"))))
   (oop-at proxy-sels (min argc 4)))
+
+; mandataire à cœur (gestionnaire CoreHandler, 81-proxy.st) et sélecteur ordinaire : le message va
+; droit au cœur, comme CoreHandler le ferait par perform: (le cœur ne rend jamais self : ses
+; méthodes rendent proxy, vérifié par tests/sunit/proxytransparency.st)
+(define (proxy-core-direct? h sel)
+  (and (= (oop-class h) (oop-at proxy-sels 5))
+       (let ((k 6) (ok 1))
+         (while (and ok (<= k 12))
+           (if (= sel (oop-at proxy-sels k)) (set! ok 0))
+           (set! k (+ k 1)))
+         ok)))
 
 ; rcv : le mandataire, sous ses argc arguments au sommet de la pile
 (define (proxy-send! sel argc rcv)
   (let ((h (oop-at rcv proxy-handler)) (isel (proxy-intercept-selector argc)))
+    (if (proxy-core-direct? (fwd h) sel)
+        (begin
+          (ctx-at-put! ip-ctx (- ip-sp (+ argc 1)) (fwd (oop-at rcv proxy-target)))
+          (send! sel argc 0))
+        (proxy-send-handler! h isel sel argc rcv))))
+
+(define (proxy-send-handler! h isel sel argc rcv)
+  (begin
     (let ((m (lookup (oop-class (fwd h)) isel)))
       (if (or (= m 0) (= m -1) (!= (meth-nargs m) (+ 3 (if (> argc 3) 1 argc))))
           ; gestionnaire qui ne répond pas au protocole (Proxy class>>target:handler: exige un

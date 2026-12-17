@@ -527,9 +527,9 @@ Object subclass: Vat [
  résultat passent la frontière par Vat class>>wrap:from:to:"
 ProxyCore subclass: LightRef [
   | target owner |
-  LightRef class >> target: anObject owner: aVat [ ^self proxyFor: (self basicNew setTarget: anObject owner: aVat) ]
+  LightRef class >> target: anObject owner: aVat [ | core | core := self basicNew. core setTarget: anObject owner: aVat. ^self proxyFor: core ]
   LightRef class >> isLightRef: x [ ^x class == LightRef ]
-  setTarget: anObject owner: aVat [ target := anObject. owner := aVat ]
+  setTarget: anObject owner: aVat [ target := anObject. owner := aVat. ^proxy ]
   lightTarget [ ^target ]
   lightOwner [ ^owner ]
   edgeKind [ ^#eventual ]
@@ -554,17 +554,18 @@ ProxyCore subclass: LightRef [
   respondsTo: aSymbol [ ^self class canUnderstand: aSymbol ]
   isBroken [ ^owner isDead ]
   "aBlock value: la référence, dans un tour du vat appelant, quand son vat s'arrête"
-  whenBroken: aBlock [ owner whenStopped: [aBlock value: proxy] ]
+  whenBroken: aBlock [ owner whenStopped: [aBlock value: proxy]. ^proxy ]
   inspectorFields [ ^{Association key: 'vat' value: owner. Association key: 'objet' value: target} ]
   printOn: aStream [
     aStream nextPutAll: 'a LightRef ('.
     owner isDead ifTrue: [aStream nextPutAll: 'broken, '].
-    aStream print: owner; nextPut: $)
+    aStream print: owner; nextPut: $).
+    ^proxy
   ]
   printString [ | s | s := WriteStream on: (String new: 32). self printOn: s. ^s contents ]
   displayString [ ^self printString ]
-  printNl [ Transcript showCr: self printString ]
-  displayNl [ Transcript showCr: self printString ]
+  printNl [ Transcript showCr: self printString. ^proxy ]
+  displayNl [ Transcript showCr: self printString. ^proxy ]
   "envoi depuis le vat appelant : dans un tour du vat propriétaire, qui résout aussi la réponse (la
    valeur passe la frontière dans son tour ; les rappels inscrits sur la promesse tournent dans
    le vat qui les a inscrits, l'appelant)"
@@ -676,7 +677,7 @@ ProxyCore subclass: Promise [
         ifFalse: [results at: i put: p. left := left - 1. left = 0 ifTrue: [r resolve: results]]].
     ^r promise
   ]
-  setPromiseState [ promiseState := PromiseState for: proxy ]
+  setPromiseState [ promiseState := PromiseState for: proxy. ^proxy ]
   promiseState [ ^promiseState ]
   mustBeBoolean [ ^NonBooleanReceiver signalOn: proxy named: 'a Promise (use then:, or wait outside a turn)' ]
   = x [ ^proxy == x ]
@@ -720,12 +721,13 @@ ProxyCore subclass: Promise [
       (promiseState value isKindOf: Exception)
         ifTrue: [aStream print: promiseState value messageText]
         ifFalse: [promiseState value printOn: aStream]].
-    aStream nextPut: $)
+    aStream nextPut: $).
+    ^proxy
   ]
   printString [ | s | s := WriteStream on: (String new: 32). self printOn: s. ^s contents ]
   displayString [ ^self printString ]
-  printNl [ Transcript showCr: self printString ]
-  displayNl [ Transcript showCr: self printString ]
+  printNl [ Transcript showCr: self printString. ^proxy ]
+  displayNl [ Transcript showCr: self printString. ^proxy ]
   "rappels (chacun dans un nouveau tour) : promesse de leur résultat"
   then: okBlock catch: errBlock [
     | r |

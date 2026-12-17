@@ -239,6 +239,21 @@ TestCase subclass: ProxyTransparencyTest [
     (self expect: (ObjectMirror on: (self proxy: #(1 2))) objectClass) to equal: Proxy
   ]
 
+  "un cœur (ProxyCore) ne sort jamais : le runtime lui envoie le message directement (33-proxy.lisp,
+   proxy-core-direct?), sans substituer self ; ses méthodes rendent donc proxy, jamais self"
+  testCoresNeverAnswerSelf [
+    | bad |
+    bad := OrderedCollection new.
+    ProxyCore allSubclasses do: [:c |
+      (c name asString includes: $[) ifFalse: [
+        c selectors do: [:s | | m src |
+          m := c >> s.
+          src := m sourceString ifNil: [''].
+          (m primitive <= 0 and: [(src includesSubstring: '^') not or: [(src includesSubstring: '^self ]') or: [src includesSubstring: '^self.']]])
+            ifTrue: [bad add: c name , '>>' , s]]]].
+    (self expect: bad asArray) to equal: #()
+  ]
+
   "outils : afficher et inspecter ne déclenchent pas le mandataire ; la cible à la demande"
   testToolsDoNotTrigger [
     | h p f |

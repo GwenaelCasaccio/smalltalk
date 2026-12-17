@@ -291,7 +291,7 @@ Object subclass: EdgeTable [
  des messages qui ne rendent que du texte ou un symbole."
 ProxyCore subclass: MembraneRef [
   | membraneOf membraneTarget membraneSide |
-  MembraneRef class >> membrane: m target: t side: s [ ^self proxyFor: (self basicNew setMembrane: m target: t side: s) ]
+  MembraneRef class >> membrane: m target: t side: s [ | core | core := self basicNew. core setMembrane: m target: t side: s. ^self proxyFor: core ]
   "mandataire compilé (plan des bords et des vues, étape 3) : sous-classe privée de MembraneRef
    dont chaque sélecteur permis est une vraie méthode qui transmet à l'objet (révocation vérifiée,
    arguments enveloppés vers l'objet, erreur traduite, résultat enveloppé vers le détenteur) ; un
@@ -353,7 +353,7 @@ ProxyCore subclass: MembraneRef [
     ^w contents
   ]
   MembraneRef class >> isMembraneRef: x [ ^x class == MembraneRef ]
-  setMembrane: m target: t side: s [ membraneOf := m. membraneTarget := t. membraneSide := s ]
+  setMembrane: m target: t side: s [ membraneOf := m. membraneTarget := t. membraneSide := s. ^proxy ]
   "champs pour l'inspecteur (l'objet enveloppé n'est pas montré : il est de l'autre côté)"
   inspectorFields [
     ^{Association key: 'côté' value: membraneSide.
@@ -375,11 +375,11 @@ ProxyCore subclass: MembraneRef [
   isNil [ ^false ]
   notNil [ ^true ]
   yourself [ ^proxy ]
-  printOn: aStream [ aStream nextPutAll: 'a MembraneRef'. membraneOf isRevoked ifTrue: [aStream nextPutAll: ' (revoked)'] ]
+  printOn: aStream [ aStream nextPutAll: 'a MembraneRef'. membraneOf isRevoked ifTrue: [aStream nextPutAll: ' (revoked)']. ^proxy ]
   printString [ | s | s := WriteStream on: (String new: 32). self printOn: s. ^s contents ]
   displayString [ ^self printString ]
-  printNl [ Transcript showCr: self printString ]
-  displayNl [ Transcript showCr: self printString ]
+  printNl [ Transcript showCr: self printString. ^proxy ]
+  displayNl [ Transcript showCr: self printString. ^proxy ]
   eventual [ ^EventualRef on: proxy ]
   "prédicats de type : une promesse (une référence) n'est ni un nombre ni une chaîne (réponse
    locale : sinon le repli de 3 + p recevrait une promesse au lieu d'un booléen)"
