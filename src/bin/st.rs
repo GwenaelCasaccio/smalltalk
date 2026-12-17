@@ -724,11 +724,25 @@ fn run() -> Result<ExitCode, String> {
 }
 
 fn main() -> ExitCode {
-    match run() {
+    let code = match run() {
         Ok(c) => c,
         Err(m) => {
             eprintln!("{m}");
             ExitCode::from(1)
         }
+    };
+    // multicœur, étape 0 (#225) : compteurs du groupe de fils (bench/multicore.sh)
+    if std::env::var("VM_POOL_STATS").is_ok_and(|v| v == "1") {
+        let st = vm::vm::pool::stats();
+        let (locks, wait_ns, slices, wakeups) = vm::vm::pool::counters();
+        eprintln!(
+            "groupe de fils : {} fils, {} tranches, {} réveils, {} prises du verrou, {} µs à l'attendre",
+            st.threads,
+            slices,
+            wakeups,
+            locks,
+            wait_ns / 1000
+        );
     }
+    code
 }

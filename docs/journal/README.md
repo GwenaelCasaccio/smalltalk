@@ -25,6 +25,7 @@ Historique des plans, détails de mise en œuvre et mesures, rangés par thème.
 | [ihm-native.md](ihm-native.md) | IHM native « Monolithe » : bureau en pixels, rendu en Smalltalk, polices et icônes vectorielles |
 | [code.md](code.md) | Outils du code : miroirs, modèles, différences, bootstrap, déploiement, catégories, changesets |
 | [conteneurs.md](conteneurs.md) | Conteneurs : mondes, VM enfants, ordonnancement, priorités, modèles, outil |
+| [multicoeur.md](multicoeur.md) | Multicœur : isolats bon marché, messages sans copie, parallélisme (épique #224) |
 | [vats.md](vats.md) | Vats et vats légers |
 | [distribution.md](distribution.md) | Distribution : nœuds à la Erlang (CapTP par le réseau, VM lancées à distance, liens, superviseurs) |
 | [croquet.md](croquet.md) | VM répliquées à la Croquet : déterminisme, conteneur répliqué, réflecteur, arrivée tardive |

@@ -249,6 +249,24 @@ pub struct PoolStats {
     pub relief: u64,
 }
 
+/// Compteurs du groupe (multicœur, étape 0 : #225) : prises du verrou de la file et temps passé à
+/// l'attendre, tranches faites, réveils d'un fil inactif ; relevés par `counters` (`st` les écrit
+/// en sortant avec `VM_POOL_STATS=1`). Deux lectures de l'horloge par prise du verrou.
+static LOCKS: AtomicU64 = AtomicU64::new(0);
+static LOCK_WAIT_NS: AtomicU64 = AtomicU64::new(0);
+static SLICES: AtomicU64 = AtomicU64::new(0);
+static WAKEUPS: AtomicU64 = AtomicU64::new(0);
+
+/// `(prises du verrou, ns passées à l'attendre, tranches, réveils)` depuis le démarrage.
+pub fn counters() -> (u64, u64, u64, u64) {
+    (
+        LOCKS.load(Ordering::Relaxed),
+        LOCK_WAIT_NS.load(Ordering::Relaxed),
+        SLICES.load(Ordering::Relaxed),
+        WAKEUPS.load(Ordering::Relaxed),
+    )
+}
+
 thread_local! {
     /// Fil du groupe qui exécute ce code (pour `blocking`).
     static SLOT: RefCell<Option<Arc<Slot>>> = const { RefCell::new(None) };
@@ -325,7 +343,11 @@ pub(crate) fn new_det(driver: fs::Notifier) -> Arc<Pool> {
 
 impl Pool {
     fn lock(&self) -> MutexGuard<'_, Inner> {
-        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+        let t = Instant::now();
+        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        LOCKS.fetch_add(1, Ordering::Relaxed);
+        LOCK_WAIT_NS.fetch_add(t.elapsed().as_nanos() as u64, Ordering::Relaxed);
+        g
     }
     fn now_us(&self) -> u64 {
         self.t0.elapsed().as_micros() as u64 + 1
@@ -719,6 +741,7 @@ fn worker(p: &'static Pool, slot: Arc<Slot>) {
         let Some(t) = pick(&mut g) else {
             g.idle += 1;
             g = p.work.wait_timeout(g, IDLE_CHECK).unwrap_or_else(|e| e.into_inner()).0;
+            WAKEUPS.fetch_add(1, Ordering::Relaxed);
             g.idle -= 1;
             continue;
         };
@@ -729,6 +752,7 @@ fn worker(p: &'static Pool, slot: Arc<Slot>) {
         }
         slot.since.store(p.now_us(), Ordering::SeqCst);
         drop(g);
+        SLICES.fetch_add(1, Ordering::Relaxed);
         run(p, &t);
         slot.since.store(0, Ordering::SeqCst);
         g = p.lock();
