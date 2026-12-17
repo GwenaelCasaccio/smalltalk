@@ -90,10 +90,12 @@ impl Task {
         }
     }
 
-    /// `f` sur sa VM disponible ; si une pause attend la fin de tranche, réessayer après le réveil.
-    pub(crate) fn with_vm<R>(&self, f: impl FnOnce(&Vm) -> Result<R, i64>) -> Result<R, i64> {
-        let slot = self.vm.lock().unwrap_or_else(|e| e.into_inner());
-        match slot.as_ref() {
+    /// `f` sur sa VM disponible (garée ou en pause : rien ne la fait tourner pendant `f` ; une
+    /// copie peut y poser sa base en copie à l'écriture, sans changer son contenu) ; si une pause
+    /// attend la fin de tranche, réessayer après le réveil.
+    pub(crate) fn with_vm<R>(&self, f: impl FnOnce(&mut Vm) -> Result<R, i64>) -> Result<R, i64> {
+        let mut slot = self.vm.lock().unwrap_or_else(|e| e.into_inner());
+        match slot.as_mut() {
             Some(vm) => f(vm),
             None => {
                 let mut mb = self.link.lock();

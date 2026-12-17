@@ -4,12 +4,16 @@
  $MC_MSGS : messages (chatty ; 2000). Lit /proc/self/status pour la mémoire résidente ; n'écrit
  aucun fichier. Chaque ligne : « clé valeur unité » (relue par le script)."
 Object subclass: McBench [
-  McBench class >> rssKb [
+  McBench class >> rssKb [ ^self statusKb: 'VmRSS:' ]
+  "mémoire privée (pages anonymes) : sans les pages communes des bases en copie à l'écriture"
+  McBench class >> anonKb [ ^self statusKb: 'Anonymous:' in: '/proc/self/smaps_rollup' ]
+  McBench class >> statusKb: key [ ^self statusKb: key in: '/proc/self/status' ]
+  McBench class >> statusKb: key in: path [
     | s i |
-    s := [Fs read: '/proc/self/status'] on: Error do: [:e | ^0].
+    s := [Fs read: path] on: Error do: [:e | ^0].
     s splitLines do: [:l |
-      (l startsWith: 'VmRSS:') ifTrue: [
-        i := (l copyFrom: 7 to: l size) trimSeparators.
+      (l startsWith: key) ifTrue: [
+        i := (l copyFrom: key size + 1 to: l size) trimSeparators.
         ^(i copyFrom: 1 to: (i indexOf: $ ) - 1) asNumber]].
     ^0
   ]
@@ -20,7 +24,7 @@ Object subclass: McBench [
 
   "--- coût d'une VM : création, mémoire résidente, part du modèle (noyau)"
   McBench class >> vm [
-    | ws t r0 r1 n st |
+    | ws t r0 r1 a0 n st |
     n := self env: 'MC_VMS' default: 8.
     st := Smalltalk gcStats.
     self line: 'hôte : tas' value: (st at: #heapBytes) // 1024 unit: 'Ko'.
@@ -40,6 +44,7 @@ Object subclass: McBench [
     t := self us: [(VmWorld new) kill].
     self line: 'copie de l''hôte (VmWorld new)' value: t // 1000 unit: 'ms'.
     r0 := self rssKb.
+    a0 := self anonKb.
     ws := OrderedCollection new.
     t := self us: [n timesRepeat: [ws add: VmWorld fromTemplate]].
     self line: 'création depuis le modèle' value: t // n unit: 'µs/VM'.
@@ -48,9 +53,14 @@ Object subclass: McBench [
     self line: 'premier message' value: t // n unit: 'µs/VM'.
     r1 := self rssKb.
     self line: 'mémoire résidente' value: (r1 - r0) // n unit: 'Ko/VM'.
+    self line: 'mémoire privée' value: (self anonKb - a0) // n unit: 'Ko/VM'.
     "après un peu de travail (tas, JIT) dans chaque VM"
     t := self us: [ws do: [:w | (w root evaluate: '(1 to: 20000) inject: 0 into: [:a :b | a + b]') wait]].
     self line: 'mémoire résidente après travail' value: (self rssKb - r0) // n unit: 'Ko/VM'.
+    self line: 'mémoire privée après travail' value: (self anonKb - a0) // n unit: 'Ko/VM'.
+    "après un cycle complet du GC dans chaque VM (marques dans les en-têtes de l'ancien tas)"
+    ws do: [:w | (w root evaluate: 'Smalltalk gcAtOnce. 1') wait].
+    self line: 'mémoire privée après un cycle du GC' value: (self anonKb - a0) // n unit: 'Ko/VM'.
     ws do: [:w | w kill]
   ]
 

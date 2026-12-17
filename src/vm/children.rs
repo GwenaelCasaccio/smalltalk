@@ -409,10 +409,23 @@ pub(crate) fn set_state(link: &Link, state: ChildState) {
 
 /// Copie de `src` dans une nouvelle VM : zones de mémoire, registres, interruptions, horloge,
 /// code ; `at_sys` : la copie revient du `Sys` en cours avec 0 (fork), sinon elle reprend
-/// exactement là où `src` attend (copie d'un enfant garé).
-fn clone_vm(src: &Vm, zones: &[(u64, u64)], at_sys: bool) -> Option<Box<Vm>> {
-    let mut child = Box::new(Vm::with_memory(src.code.clone(), src.mem.len()).ok()?);
-    for &(s, e) in zones {
+/// exactement là où `src` attend (copie d'un enfant garé) ; `mem` : sa mémoire déjà faite (copie à
+/// l'écriture, `Memory::cow_copy`), sinon les zones sont copiées.
+/// `code` : celui de `src`, déjà copié (`CodeBuf::fork`, en copie à l'écriture).
+fn clone_vm(
+    src: &Vm,
+    code: crate::codebuf::CodeBuf,
+    zones: &[(u64, u64)],
+    at_sys: bool,
+    mem: Option<crate::memory::Memory>,
+) -> Option<Box<Vm>> {
+    let mut child = Box::new(Vm::with_memory(code, 1).ok()?);
+    let copied = mem.is_some();
+    child.mem = match mem {
+        Some(m) => m,
+        None => crate::memory::Memory::new(src.mem.len()).ok()?,
+    };
+    for &(s, e) in zones.iter().filter(|_| !copied) {
         let mut p = s;
         while p < e {
             // jusqu'à la fin de la page (une zone ne commence pas forcément au début d'une page)
@@ -521,7 +534,8 @@ impl Vm {
         let Some(zones) = self.parse_zones(args) else {
             return -fs::EINVAL;
         };
-        let Some(child) = clone_vm(self, &zones, true) else {
+        let code = self.code.fork();
+        let Some(child) = clone_vm(self, code, &zones, true, None) else {
             return -fs::EINVAL;
         };
         self.adopt(child, &words, kind, budget, priority)
@@ -544,15 +558,22 @@ impl Vm {
             None => None,
         };
         // une copie garde la priorité de sa source, sauf `priority=N` ; toute la mémoire écrite
-        // jusqu'au sommet de sa pile (pages nulles sautées) ; la source doit attendre (garée, ou
-        // en pause) : sa copie reprend là où elle attend
-        let copy = |vm: &Vm, link: &Link| -> Result<(Box<Vm>, u8), i64> {
+        // jusqu'au sommet de sa pile, en copie à l'écriture (multicœur, étape 1 : la source et ses
+        // copies partagent les pages que personne n'écrit ; sinon pages nulles sautées) ; la source
+        // doit attendre (garée, ou en pause) : sa copie reprend là où elle attend
+        let copy = |vm: &mut Vm, link: &Link| -> Result<(Box<Vm>, u8), i64> {
             let waiting = vm.park.is_some() || link.lock().allow == Some(0);
             if !waiting {
                 return Err(-fs::EINVAL);
             }
             let priority = asked.unwrap_or(link.lock().priority);
-            clone_vm(vm, &[(0, vm.sp * 8)], false).map(|c| (c, priority)).ok_or(-fs::EINVAL)
+            let top = vm.sp * 8;
+            let stamp = [vm.instructions(), vm.sp, vm.ip];
+            let mem = usize::try_from(top).ok().and_then(|n| vm.mem.cow_copy(n, stamp));
+            let code = vm.code.fork();
+            clone_vm(vm, code, &[(0, top)], false, mem)
+                .map(|c| (c, priority))
+                .ok_or(-fs::EINVAL)
         };
         let r = match self.children.get(&src) {
             // sa VM, si elle n'est pas en pleine tranche
@@ -717,7 +738,7 @@ impl Vm {
             Ok(p) => p.unwrap_or(DEFAULT_PRIORITY),
             Err(e) => return e,
         };
-        let Ok(mut child) = Vm::with_memory(self.code.clone(), self.mem.len()) else {
+        let Ok(mut child) = Vm::with_memory(self.code.fork(), self.mem.len()) else {
             return -fs::EINVAL;
         };
         let mut child = Box::new({

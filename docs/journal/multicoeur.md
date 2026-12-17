@@ -40,3 +40,70 @@ sans copie, parallélisme en Smalltalk, parallélisme interne de la VM. Étapes 
   #229 : files par fil, vol de travail). Les acteurs bavards ne passent pas l'échelle parce que l'hôte
   envoie tous les messages (et les copie par Wire, étape 2, #227) ; le pipeline paie un réveil de fil
   par VM traversée.
+
+## Étape 1 : noyau partagé entre VM (#226, 2026-12-17)
+- **Mémoire en copie à l'écriture** (`Memory::cow_copy`, module `memory::cow`, Linux) : la copie
+  d'un enfant qui attend (`VM_SPAWN from=`, `VmWorld fromTemplate`, `cloneOf:`) ne lit plus
+  `[0, 8 sp)`. La mémoire écrite de la source est placée une fois dans un fichier en mémoire
+  (`memfd`, pages nulles en trous). La source et ses copies le projettent `MAP_PRIVATE | MAP_FIXED`
+  au début de leur mémoire, à la même adresse, donc sans toucher au code natif du JIT. Une copie ne
+  reçoit en propre que les pages que la source a écrites depuis la base : `/proc/self/pagemap`
+  distingue les pages anonymes (bit 61), sans privilège. Au-delà de 4 Mo écrits, la base est
+  refaite : un fichier projeté n'est jamais réécrit. La liste des pages écrites resert tant que la
+  source n'a exécuté aucune instruction (empreinte : instructions, `sp`, `ip`), sinon la lecture de
+  `pagemap`, proportionnelle à la réservation, coûtait 60 ms avec 4 Go. Hors de Linux, la copie par
+  zones reste.
+- **Code partagé** (`codebuf::CodeBuf`) : le code de la VM (333 000 instructions, 7,8 Mo) vit dans
+  une région réservée (16 M instructions) au lieu d'un `Vec`, et se partage de la même façon (`fork`).
+  Un `CODE_PATCH` ou un ajout ne rend privées que ses pages. L'interpréteur lit toujours une tranche
+  (`Deref`), le chemin chaud est inchangé.
+- **Partagés jusqu'à la première écriture** : les infos de débogage (`Arc<Vec<u8>>`, remplacées
+  d'un bloc) et l'état du service de compilation Lisp (`Arc<State>`, ≈ 3 Mo : `make_mut` à la
+  première compilation de la VM).
+- **Tables du JIT** (`entries`, `table`, `hot`, indexées par adresse d'instruction) dans des
+  régions anonymes à zéro (`codebuf::ZeroVec`) : `Vec::resize` les écrivait en entier (13 Mo par VM à
+  la première région compilée).
+- **Segment commun du GC** (`st/15-gc.lisp`, option `shared` de `VM_SPAWN` passée par
+  `makeTemplate`, `gc-share!`) : le modèle compacte son ancien tas, qui devient le segment
+  `[sth-base, perm-hi)`. Le GC n'y écrit rien : ses objets sont vivants sans marque, jamais marqués
+  ni balayés (`gc-mark-val`, `gc-shade!`, curseur du balayage à `perm-hi`, `gc-marked?` pour
+  l'ensemble mémorisé, les contextes et les faibles). La barrière (`wb!`, `wb-at!` :
+  `(if (< o perm-hi) (perm-note! o v))`) note la carte de 512 octets de l'en-tête d'un objet du
+  segment qui reçoit un pointeur hors du segment. Les réécritures sans barrière de la collecte
+  mineure (jeune promu, transféré suivi : `mn-scan!`, `mn-scan-cards!`) et les copies en bloc
+  (`gc-regray!`) notent aussi. Le marquage parcourt les objets des cartes notées, par tranches
+  (`gc-perm-step!`, table des premiers objets par carte), et la remarque finit le parcours. Les
+  contextes du segment (piles des processus du modèle, que ses copies reprennent et écrivent sans
+  barrière) ont leur carte notée dès `gc-share!`. Le compactage, qui déplace tout, défait le segment
+  (`perm-off!`), comme `heap-setup!` (import d'une image). `heap-verify` et `ST_GC_VERIFY`
+  vérifient qu'un objet du segment à carte non notée ne désigne que le segment.
+- **Écart avec le ticket** : les pointeurs du segment vers le tas privé ne sont pas interdits mais
+  notés. Une copie qui modifie une classe du noyau (méthode ajoutée, variable de classe) écrit dans
+  sa page privée, et les autres VM ne voient rien. Le hachage d'identité est dans l'en-tête de
+  l'objet. `become:` passe par la barrière (`mark-replaced!` → `wb!`). Le changement de forme est un
+  `become:`, et la migration d'image passe par le compactage, qui défait le segment.
+- **Coût de la barrière** (`bench/check.sh`) : au plus +1,1 % d'instructions (`deck`, `desktop`),
+  sous le seuil de 3 %.
+- **Mesures** (16 cœurs, tas de l'hôte 64 Mo, 8 VM depuis le modèle) :
+
+  | | Étape 0 | Étape 1 |
+  |---|---|---|
+  | Création depuis le modèle, `--heap-max` 256 Mo / 1 Go / 4 Go | 0,6 / 1,9 / 12,7 s | **0,65 / 0,49 / 0,67 ms** |
+  | Mémoire privée à la création | 12,4 Mo (dont code 7,8, service 3, débogage 1,3) | **1 à 2,7 Mo** |
+  | Après le premier message | ≈ 28 Mo | 4 à 7 Mo |
+  | Après un peu de travail | 42 Mo | 12 Mo |
+  | Après un cycle complet du GC dans chaque VM | 66 Mo | **14 Mo** |
+  | Premier message | 10 à 14 ms | 10 ms |
+
+  La mémoire privée est mesurée par `Anonymous` de `/proc/self/smaps_rollup` : `RssAnon` de
+  `/proc/self/status` est tenu par fil et en retard. La mémoire résidente compte chaque projection
+  des pages communes. Le premier message (10 ms) est surtout la compilation à la demande du JIT
+  natif pour la nouvelle VM, et le travail fait ensuite écrit dans le tas privé. L'accélération du
+  calcul parallèle ne change pas (3,6 à 16 fils) : c'est l'ordonnanceur (étape 4, #229).
+- **Tests** : `tests/stl/99-vmworld-shared.st`, sous les variantes GC, JIT et compilateur. Une
+  méthode ajoutée à `Integer` et un global dans une copie n'existent ni dans une autre copie ni
+  dans une copie suivante. Des objets privés désignés seulement depuis le segment survivent aux
+  cycles complets et à un cycle par étapes. `become:` et `becomeForward:` d'objets du segment sont
+  testés, avec le hachage d'identité stable. Le compactage défait le segment, et `heap-verify`
+  rend 0 partout. Tests unitaires `memory::cow_copy_shares_and_isolates`,
+  `codebuf::push_extend_patch_and_fork`, `zerovec_grows_keeps_and_clears`.

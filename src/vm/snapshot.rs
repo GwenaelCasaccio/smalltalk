@@ -199,7 +199,7 @@ impl Vm {
                 .unwrap_or_else(Instant::now);
         }
         if !debug.is_empty() {
-            self.debug_info = debug.to_vec();
+            self.debug_info = std::sync::Arc::new(debug.to_vec());
             self.jit_flush();
         }
         self.fresh = flags & 1 != 0;

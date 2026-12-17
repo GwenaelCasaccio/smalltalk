@@ -4,6 +4,7 @@
 
 pub mod aead;
 pub mod asm;
+pub mod codebuf;
 pub mod disasm;
 pub mod error;
 pub mod executor;

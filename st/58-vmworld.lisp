@@ -113,8 +113,20 @@
 
 ; copie : options du Smalltalk, puis la mémoire Lisp utilisée [0, heap-ptr) sans les places libres
 ; de l'eden et de l'ancien tas, et la pile de la VM (depuis la fin du tas Lisp)
+; mot w (chaîne Lisp) dans les options (chaîne Smalltalk), séparé par des espaces
+(define (vmw-opt? opts w)
+  (let ((n (oop-size opts)) (k (strlen w)) (i 0) (found 0))
+    (while (and (not found) (<= (+ i k) n))
+      (if (and (or (= i 0) (= (oop-byte-at opts (- i 1)) 32))
+               (or (= (+ i k) n) (= (oop-byte-at opts (+ i k)) 32)))
+          (let ((j 0))
+            (while (and (< j k) (= (oop-byte-at opts (+ i j)) (load u8 (+ w j)))) (set! j (+ j 1)))
+            (if (= j k) (set! found 1))))
+      (set! i (+ i 1)))
+    found))
+
 (define (vmw-spawn! opts)
-  (let ((b (sb-new)))
+  (let ((b (sb-new)) (shared (vmw-opt? opts "shared")))
     (sb-putn! b (+ opts 24) (oop-size opts))
     (sb-putc! b 32) (sb-int! b heap-ptr)
     (sb-putc! b 32) (sb-int! b (heap-end))
@@ -124,7 +136,8 @@
     (heap-reserved-skip! b)
     (let ((r (sys vmw-op-spawn (sb-str b) (sb-len b) 0 0)))
       (sb-free! b)
-      (if (= r 0) (vmw-child-reset!))
+      ; option « shared » (modèle des conteneurs) : segment commun posé dans la copie (gc-share!)
+      (if (= r 0) (begin (vmw-child-reset!) (if shared (gc-share!))))
       r)))
 
 ; empreinte de la mémoire de cette VM (op MEM_DIGEST, 91) : les zones d'une copie (vmw-spawn!)
