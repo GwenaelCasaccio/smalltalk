@@ -34,3 +34,208 @@ Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.m
   [code.md](code.md)) : au chargement d'une forme dépassée, `Foo class >> shapeMigrations`
   (`ShapeMigration`) est appliqué avant `dbMigrateFrom:` (`dbMigrateLoaded:migrators:`) ; test
   `tests/stl/89-classmigrate-db.st`.
+
+## Base objet serveur, étape 0 : mesures des limites (#284, épique #283, 2026-12-17)
+- **Bancs** (temps réel, hors de la CI, vrais fichiers ; machine de 16 cœurs) :
+  - `./bench/odbscale.sh 10000 100000 1000000` (`bench/realtime/odbscale.st`, une taille par
+    processus : une base refermée reste retenue en mémoire) : écriture par transactions de 10 000
+    objets (`ODB_BATCH`), journal, ouverture, mémoire de la base ouverte, table des oids,
+    chargement à froid, après éviction, sauvegarde, compactage. **`--heap-max` est en octets** (le
+    script passe 8 Gio ; `4096` bloquait le tas à sa taille de départ : « tas plein » à 64 Mo).
+  - `./bench/odbwriters.sh 1 2 4 8` (`bench/realtime/odbwriter.st`) : plusieurs processus `st`
+    écrivent la même base, 200 transactions de 10 objets chacun ; `ODB_MODE=disjoint` (chaque
+    écrivain change sa boîte) ou `shared` (tous rangent dans la racine : conflits, transaction
+    recommencée).
+  - `./bench/odblatency.sh 0 10` (`bench/realtime/odblatency.st`) : un écrivain range l'heure
+    murale toutes les 20 ms, un lecteur rattrape le journal (`catchUp`) en boucle ou toutes les
+    10 ms ; écart entre les heures murales.
+- **Taille** (objets de 2 champs, une chaîne par transaction) :
+
+  | Objets | Écriture | Journal | Ouverture (sans / avec point de reprise) | Mémoire ouverte | Sauvegarde | Compactage |
+  |---|---|---|---|---|---|---|
+  | 10⁴ | 5 900 obj/s | 120 Ko | 0,4 s / 0,4 s | 3,4 Mo (353 o/objet) | 0,4 s | 3,3 s |
+  | 10⁵ | 7 000 obj/s | 1,4 Mo | 2,6 s / 2,8 s | 24 Mo (245 o/objet) | 4,0 s | 28 s |
+  | 10⁶ | 8 000 obj/s | 25 Mo | 24 s / 23 s | 228 Mo (233 o/objet) | 43 s | 273 s |
+
+  Chargement à froid 400 à 460 µs par objet quelle que soit la taille (≈ 590 000 instructions :
+  tables de la session, une lecture de fichier par objet, encodage de l'état de référence,
+  `becomeForward:`) ; après éviction 380 à 620 µs ; à chaud 1 µs.
+- **Ce qui borne la base** :
+  - **Mémoire** : ≈ 230 octets par objet pour la seule base ouverte (index des versions :
+    `DbOidTable` de listes de `DbLogRecord`, oids des commits), sans rien charger : 10⁷ objets
+    demanderaient ≈ 2,3 Go, 10⁸ ≈ 23 Go. 10⁷ et le passage de 2^24 oids (`DbOidTable` →
+    `Dictionary`, ≈ 3,9 Go à ce compte) ne sont pas mesurés : à ce rythme, plus d'une heure
+    d'écriture et des points de reprise de plusieurs minutes (ci-dessous). C'est l'étape 1 (#285).
+  - **Point de reprise dans le commit** : `afterCommit` écrit tous les `checkpointEvery` (100)
+    commits un point de reprise **complet** (une entrée par oid, plus le SHA-256) sous le verrou
+    d'écriture : à 10⁶ objets la 100ᵉ transaction prend 22,7 s au lieu de 1 s (le tas passe de
+    541 Mo à 1,8 Go pendant l'écriture), et tous les écrivains attendent. L'ouverture avec point de
+    reprise n'est **pas** plus rapide qu'en relisant le journal (23 contre 24 s) : relire le point
+    de reprise est aussi linéaire, en Smalltalk. (Mesure de 2026-11 : 35,8 s → 35 ms, mais pour
+    1001 commits de peu d'objets : le gain vient du nombre de trames, pas du nombre d'objets.)
+  - **Sauvegarde** : verrou d'écriture tenu pendant toute la copie (43 s à 25 Mo de journal) ;
+    **compactage** : accès exclusif (aucun processus ne peut ouvrir la base, 4,5 min à 10⁶).
+- **Plusieurs écrivains** (débit total ; plus longue transaction d'un écrivain) :
+
+  | Écrivains | Disjoints | Racine partagée |
+  |---|---|---|
+  | 1 | 247 tx/s (37 ms) | 165 tx/s (73 ms) |
+  | 2 | 238 tx/s (131 ms) | 146 tx/s (0,9 s ; 3 conflits) |
+  | 4 | 138 tx/s (2,4 s) | 55 tx/s (9,7 s ; 16 conflits) |
+  | 8 | 62 tx/s (5,9 s) | 25 tx/s (40 s ; 261 conflits) |
+
+  Le débit **baisse** dès 4 écrivains, sur 16 cœurs : `Fs withLock:` attend le `flock` par essais
+  espacés (pause doublée jusqu'à 50 ms, sans ordre d'arrivée), donc un écrivain peut attendre des
+  secondes pendant que d'autres reprennent le verrou ; chaque commit rattrape aussi sous le verrou
+  les trames des autres. En mode partagé chaque conflit refait la transaction. Les quelques
+  conflits du mode disjoint viennent de la mise en place (chaque écrivain range sa boîte dans la
+  racine). C'est ce que remplace le coordinateur (#286 : file des commits, ordre d'arrivée).
+- **Latence de visibilité** : médiane 3 à 7 ms, 90 % sous 13 ms, maximum 42 ms quand le lecteur
+  rattrape en boucle ; + la période d'attente sinon (médiane 11 ms à 10 ms d'attente). Pas de
+  notification : un lecteur ne voit un commit qu'au prochain `begin`/`catchUp` (#288).
+- **Coût d'une transaction de 10 000 objets neufs** (profil, hors point de reprise, ≈ 1 s, 3,2
+  milliards d'instructions) : `DbOidTable>>at:put:` et `at:ifAbsent:` 23 %, `DbWriter>>room:` 9 %,
+  `OrderedCollection>>add:` 9 %, encodage 3 %.
+- Pistes notées pour les étapes suivantes : index des versions sur disque et points de reprise
+  incrémentaux (#285) ; point de reprise hors du commit et du verrou ; sauvegarde par copie des
+  segments scellés sans verrou (seul le dernier sous le verrou) ; lecture d'objets par lots de
+  trames ; coordinateur à file (#286).
+
+## Base objet serveur, étape 1 : index des versions sur disque (#285, 2026-12-17)
+- **Pourquoi** (étape 0) : l'index des versions (oid → versions) et les oids de chaque commit
+  étaient en mémoire dans chaque processus (≈ 230 octets par objet, 228 Mo à 10⁶ objets) ; ouvrir
+  relisait le journal ou un point de reprise complet (24 s à 10⁶) ; un point de reprise réécrivait
+  tout l'index pendant un commit (22 s).
+- **Fait** (`st/kernel/89-dbindex.st`, `DbPageStore`, en Smalltalk) : arbre de pages à **copie sur
+  écriture** dans les fichiers `pages-NNNNNN` de la génération, écrits seulement à la fin (jamais
+  réécrits : le point de reprise précédent et les processus qui lisent encore une ancienne racine
+  restent valides). Feuille : 256 entrées de 26 octets (commit, commit précédent, segment,
+  position, taille ; commit 0 = pas d'objet) ; nœud intérieur : 256 références de 16 octets
+  (fichier, position, 8 octets du SHA-256 du nœud, **vérifiés à chaque lecture** : une page abîmée
+  est une `DbError`, jamais une version fausse). La hauteur grandit quand un oid dépasse (ancienne
+  racine = premier enfant de la nouvelle) : oids sur 64 bits (jusqu'à 256^8 - 1). Cache borné
+  (`cacheLimit`, 512 nœuds et autant de feuilles décodées).
+- **`ObjectDB`** : `delta` (versions écrites depuis le point de reprise, avec en tête la version du
+  point de reprise quand l'oid y était : une session plus ancienne la lit encore), `unfolded` (oids
+  à ranger), `pagesNextOid` ; `latestRecord:`, `recordFor:at:`, `includesOid:` passent par le delta
+  puis les pages. **Point de reprise incrémental** `ODBIDX2` (en-tête, formes, puis la racine :
+  nombre d'oids, hauteur, référence) : seuls les oids changés sont rangés (une feuille et le chemin
+  par feuille touchée), puis `prune` oublie du delta ce qu'aucune session vivante ne peut plus lire
+  (`oldestSnapshot`) et les oids des commits déjà vus par toutes. Écrit tous les `checkpointEvery`
+  (100) commits **ou** dès que `FoldLimit` (100 000) oids ont changé. L'ancien format `ODBIDX1` est
+  encore lu (ses versions vont dans le delta, le point de reprise suivant les range : migration
+  sans `upgrade`). Une session qui garde un vieil instantané retient en mémoire les versions
+  écrites depuis (comme le « commit record backlog » de GemStone).
+- Protocole des outils : `oidCount`, `latestRecordsDo:`, `pageStore`, `deltaSize`,
+  `commitsInMemory` (remplacent `versionsIndex`) ; `verify:` lit chaque page de l'index (sommes,
+  nombre d'oids annoncé) et signale une page abîmée ; `stats:` donne les octets de l'index ;
+  sauvegarde et compactage emportent ou retirent les `pages-*`.
+- **`DbOidTable` sans falaise à 2^24** : au-delà, pages rangées dans un `Dictionary` par numéro de
+  page (même coût par clé), plus un `Dictionary` par clé.
+- **Coût d'une recherche dans l'index** (instructions de la VM) : 39 000 au premier essai (deux
+  nœuds, leurs clés, la feuille redécodée), dont la moitié dans `Dictionary>>slotFor:` : les clés
+  (fichier × 2^48 + position, positions multiples de 64) collisionnaient en masse dans une table en
+  puissance de deux. Cache des nœuds dans une `DbOidTable` (clé = position / 64) et table des
+  feuilles décodées par numéro de feuille : **7 000** (≈ un `DbOidTable at:ifAbsent:`, 5 000).
+  Encodage des entrées par `basicAt:put:` d'entiers, nœuds vides par `String new:`, pas de tri des
+  oids déjà en ordre.
+- **Défauts trouvés par la nouvelle cible de fuzz `dbindex`** (corps d'un point de reprise, somme
+  recalculée), anciens mais inatteignables sans point de reprise valide : tenue de la racine d'une
+  forme forgée → `doesNotUnderstand: #value` (`DbSession>>holder` exige un `DbRoot`) ; objets d'une
+  classe disparue : chaque objet relançait `classFormerlyNamed:`, qui triait toutes les classes du
+  système (≈ 75 millions d'instructions par objet ; l'échec est gardé tant que le nombre de classes
+  ne change pas, recherche sans tri) ; numéro de forme démesuré → tableau démesuré
+  (`DbSchema>>add:` refuse un numéro bien au-delà des formes connues) ; `allOids` préallouait
+  d'après le nombre d'oids lu sur disque. Tests de non-régression dans `tests/stl/66-db-index.st`.
+- **Mesures** (`./bench/odbscale.sh`, une base écrite par un processus, mesurée par un autre) :
+
+  | Objets | Mémoire de la base ouverte (avant → après) | Ouverture | Index sur disque |
+  |---|---|---|---|
+  | 10⁵ | 24 Mo → 1 Mo | 2,6 s → 2 ms | 2,5 Mo |
+  | 10⁶ | 228 Mo → 1 Mo | 24 s → 2 ms | 25 Mo (26 octets par oid) |
+  | 10⁷ | (≈ 2,3 Go) → 1 Mo | 3 ms | 252 Mo |
+
+  À 10⁷ (`ODB_NO_COMPACT=1`) : 27 min d'écriture à 6 100 objets/s, sans dérive (première
+  transaction 4,1 s, dernière 5,5 s), journal 422 Mo, sauvegarde 0,6 s, chargement à froid
+  ≈ 800 µs par objet. 10⁸ n'est pas mesuré (≈ 4,5 h d'écriture à ce débit, 4,3 Go de disque) :
+  rien en mémoire ne dépend plus du nombre d'objets.
+
+  Sauvegarde 43 s → 48 ms à 10⁶ (elle ouvrait la base : relecture complète). Chargement à froid
+  inchangé (300 à 450 µs par objet). Écriture de 10 000 objets neufs par transaction : 8 000 →
+  ≈ 6 000 objets/s (rangement de 100 000 oids tous les 10 commits, ≈ 5 s, au lieu d'un point de
+  reprise complet tous les 100). Compactage plus lent (10⁶ : 273 → 350 s : la nouvelle génération
+  range tout l'index) ; il redevient un sujet à l'étape 6 (GC en ligne).
+- Test : `tests/stl/66-db-index.st` (pages seules : bornes 0, 255, 256, 2^24 ± 1, 2^40, 2^62 - 1,
+  oid démesuré ou négatif et valeur trop large refusés sans rien changer, parcours, vérification,
+  cache borné, page abîmée ; base : point de reprise incrémental (une feuille et le chemin), ouverture
+  sans relire l'index, session d'avant un point de reprise qui lit encore son instantané puis
+  oubli, ancien format lu et réécrit, `verify` d'un index abîmé ; défauts du fuzz).
+
+## Base objet serveur, étape 2 : coordinateur des commits (#286, 2026-12-17)
+- **Fait** (`st/kernel/89-dbstone.st`) : `DbStone`, la « stone » de GemStone. C'est un `ObjectDB`
+  du répertoire, seul à écrire le journal et les points de reprise, qui sert ses clients par un
+  protocole de données simples (entiers, chaînes, tableaux : copiés tels quels par les vats et
+  CapTP). Côté client, `ObjectDB connect: facette` : journal `DbStoneLog` et index `DbStonePages`
+  par le coordinateur, sans aucun fichier ; sessions, transactions, stubs et conflits restent ceux
+  de toujours. Un client n'a qu'une facette (`DbStoneAccess`, le protocole à son numéro), jamais le
+  coordinateur : `stone access` dans la VM, `stone serviceFor: pair` comme service d'un `Node`
+  (la facette est rendue quand le lien du pair tombe).
+- **Commit** : le client encode sa trame sur ce qu'il connaît et l'envoie sans bail
+  (`append:after:`). Le coordinateur l'écrit si personne ne tient le bail et si rien n'a été validé
+  depuis, sous son verrou de fichier. Sinon il répond `#stale` ; la tentative est alors défaite
+  (`ifCurtailed:` de `commitLocked`) et refaite sous un **bail**. Les baux sont accordés dans
+  l'ordre des demandes (le verrou `flock` était attendu sans ordre : étape 0) et portent les
+  commits que le client n'a pas vus. Le déroulement est celui du mode fichiers (rattrapage puis
+  encodage sous exclusion), donc mêmes oids, mêmes formes, mêmes conflits. Le coordinateur revérifie
+  quand même chaque trame (pair non fiable) :
+  - décodage par `DbFrame` (déjà fuzzé) ;
+  - version précédente de chaque oid (sinon `#conflict`) ;
+  - formes connues identiques, formes nouvelles numérotées à la suite ;
+  - oid unique et borné.
+
+  Pendant un bail, il tient le verrou du journal : des processus en mode fichiers peuvent écrire la
+  même base en même temps. Un bail non rendu expire (`leaseMs`, 30 s).
+- **Lectures** : le coordinateur garde les résumés des commits récents (sans les octets ; avec, pour
+  chaque version, celle qu'elle remplace : un client n'a pas à la redemander), ceux d'après son
+  point de reprise relus à l'ouverture. Les versions d'avant, l'index et les octets se demandent à
+  la volée. Il garde les versions dont un client a encore besoin (`snapshotFloor:` : plus ancien
+  instantané des sessions de chaque client, envoyé à chaque rattrapage) ; un client oublie, tous
+  les `checkpointEvery` commits, ce qu'aucune de ses sessions ne lit plus.
+- **Panne** : chaque commit est durable (`fsync`) avant sa réponse. Un coordinateur tué rompt les
+  demandes en attente (`DbError`, la transaction est défaite) ; le suivant, ouvert sur le même
+  répertoire, coupe une fin déchirée, et les clients s'y rattachent par `reconnect:` (refusé s'il a
+  perdu des commits vus). Abonnement aux commits validés : `subscribe:` (`dbCommitted: n`).
+- **Défauts trouvés en route** : sur un client, l'oubli retirait du delta des oids que l'index du
+  coordinateur ne servait pas encore (`pagesNextOid` relevé avant l'oubli) ; sans point de reprise,
+  un coordinateur relancé ne gardait aucun résumé (tout le journal est relu) ; formes renumérotées
+  par un client en rattrapant, envoyées dans le désordre ; **`TCP_NODELAY`** jamais posé sur les
+  sockets (`src/net_real.rs`) : l'algorithme de Nagle et l'acquittement retardé ajoutaient ≈ 40 ms
+  à chaque aller-retour de CapTP (43 → 9 ms entre deux nœuds en local, pour toute la distribution).
+- **Mesures** (TCP local, `ODB_SERVER=1 ./bench/odbwriters.sh`, `odblatency.sh`, 10 objets par
+  transaction) :
+
+  | | Fichiers (étape 0) | Coordinateur |
+  |---|---|---|
+  | 1 écrivain | 125 tx/s | 18 tx/s |
+  | 4 écrivains | 105 tx/s | 13 tx/s |
+  | latence de visibilité, médiane / max | 12 / 77 ms | 23 / 36 ms |
+
+  Le coordinateur est plus lent en local : un commit coûte deux allers-retours de CapTP (rattrapage
+  au `begin`, écriture), quatre en cas de concurrence, et un message CapTP coûte ≈ 2 ms
+  d'interprétation de chaque côté (mesuré par `strace` : 2,2 à 2,5 ms entre réception et réponse
+  dans le serveur). Il rend la base joignable par le réseau, et ses délais sont plus réguliers
+  (ordre des baux). Pistes pour l'étape 3 (#287) : encodage de CapTP, lectures groupées
+  (`bytesAt:` par lot pour les défauts de stubs), rattrapage poussé par l'abonnement plutôt que
+  demandé au `begin`.
+- Test : `tests/stl/66-db-stone.st` :
+  - le scénario de `66-db-multi` avec deux clients, même sortie ligne pour ligne ;
+  - un processus en mode fichiers sur la même base ;
+  - les avis de commit ;
+  - l'ordre et l'expiration des baux ;
+  - des requêtes forgées (trame illisible, version précédente fausse, oid démesuré, forme
+    contraire, bail faux, octets hors du journal, client en avance ou inconnu) ;
+  - le coordinateur tué en plein commit (transaction en attente défaite, fin déchirée coupée,
+    sessions rattachées, commits acquittés tous là, coordinateur qui a perdu des commits refusé) ;
+  - un client par le réseau (nœuds sur MemNet), dont le bail revient au suivant quand son lien
+    tombe ;
+  - quatre clients avec points de reprise et oubli fréquents.

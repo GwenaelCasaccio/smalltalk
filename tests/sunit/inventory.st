@@ -59,9 +59,12 @@ TestCase subclass: InventoryTest [
    types comme points de départ de l'optimiseur, épique #214, étape 8) ; 205 -> 206 (2026-12-16) :
    SubclassIndex Cache (déclarée partagée, gardée pour l'hôte seulement), index des sous-classes refait
    quand Smalltalk classGeneration change : Behavior>>subclasses balayait toutes les classes à chaque
-   appel (3,2 millions d'instructions par version de l'optimiseur : OptProof, épique #258)"
+   appel (3,2 millions d'instructions par version de l'optimiseur : OptProof, épique #258) ;
+   #serviceMethods 790 -> 791 (2026-12-17) : DbPageStore >> fs, le seul accès aux fichiers de l'index
+   des versions sur disque (base objet serveur, épique #283, étape 1) ; 791 -> 792 (2026-12-17) :
+   DbLog >> holdLock, le verrou du journal tenu pendant un bail du coordinateur des commits (étape 2)"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 790) #(#stateMethods 18)
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 792) #(#stateMethods 18)
        #(#writtenClassVariables 206) #(#stateClassVariables 22) #(#undeclaredClassVariables 174) #(#primitiveMethods 316))
   ]
   testCeilings [

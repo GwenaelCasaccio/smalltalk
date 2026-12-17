@@ -208,7 +208,12 @@ trait Accept: AsRawFd + Send + 'static {
 impl Accept for TcpListener {
     type C = TcpStream;
     fn accept_conn(&self) -> std::io::Result<(TcpStream, String)> {
-        self.accept().map(|(s, a)| (s, a.to_string()))
+        // sans Nagle : un petit message (requête, réponse de CapTP) part tout de suite, sinon
+        // l'acquittement retardé de l'autre bout ajoute ≈ 40 ms à chaque aller-retour
+        self.accept().map(|(s, a)| {
+            let _ = s.set_nodelay(true);
+            (s, a.to_string())
+        })
     }
     fn local(&self) -> String {
         self.local_addr().map(|a| a.to_string()).unwrap_or_default()
@@ -582,6 +587,8 @@ impl Net {
             for a in addrs {
                 match TcpStream::connect_timeout(&a, Duration::from_secs(10)) {
                     Ok(s) => {
+                        // sans Nagle (voir accept_conn)
+                        let _ = s.set_nodelay(true);
                         stream = Some(s);
                         break;
                     }

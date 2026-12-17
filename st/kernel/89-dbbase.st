@@ -3,7 +3,9 @@
  Une base = un répertoire. ObjectDB open: chemin rend la base ouverte de ce répertoire (une seule
  par session Smalltalk : tous les processus la partagent) ; ObjectDB read: chemin ouvre une vue
  privée en lecture seule (relit le journal ; tests, inspection). La base garde le journal, le
- schéma, l'index des versions (oid -> versions, par commit croissant) et les oids de chaque commit.
+ schéma, l'index des versions (oid -> versions, par commit croissant : sur disque jusqu'au dernier
+ point de reprise, DbPageStore (89-dbindex.st), en mémoire depuis : delta) et les oids de chaque
+ commit encore utile à une session.
 
  Sessions (étape 7) : chaque processus Smalltalk a sa session (DbSession, créée au premier usage,
  non héritée par les processus qu'il crée) : ses propres copies des objets, un instantané (n° de
@@ -86,7 +88,8 @@ DbError subclass: CommitConflict [
 ]
 
 Object subclass: ObjectDB [
-  | dir log schema versions commitOids nextOid lock sessions readOnly closed users gen lastCheckpoint skipCheckpoint listeners typed |
+  | dir log schema delta pages unfolded newOids pagesNextOid commitOids nextOid lock sessions readOnly closed users gen
+    lastCheckpoint skipCheckpoint listeners typed stone frameHook snapshotFloor |
   Open := nil.
   Registry := nil.
   Capacity := 65536.
@@ -94,9 +97,12 @@ Object subclass: ObjectDB [
   Retries := 10.
   "relire une trame coûte ≈ 36 ms : au plus 100 trames à relire à l'ouverture"
   CheckpointEvery := 100.
+  "point de reprise aussi dès que tant d'oids ont changé depuis le précédent (mémoire du delta)"
+  FoldLimit := 100000.
   "un point de reprise est écrit tous les n commits (nil = jamais automatiquement)"
   ObjectDB class >> checkpointEvery [ ^CheckpointEvery ]
   ObjectDB class >> checkpointEvery: n [ CheckpointEvery := n ]
+  ObjectDB class >> foldLimit [ ^FoldLimit ]
   "objets chargés au plus par un défaut de stub (lui et ceux qu'il atteint, en largeur)"
   ObjectDB class >> faultBatch [ ^FaultBatch ]
   ObjectDB class >> faultBatch: n [ FaultBatch := n max: 1 ]
@@ -118,6 +124,15 @@ Object subclass: ObjectDB [
   "instance privée en écriture (hors du registre) : comme un autre processus st sur le même
    répertoire (tests)"
   ObjectDB class >> openUnshared: aDirectory [ ^self newOn: (Fs absolute: aDirectory) readOnly: false ]
+  "base cliente d'un coordinateur (89-dbstone.st) : anAccess est sa facette (DbStoneAccess ici,
+   ou FarRef vers celle d'un autre nœud) ; pas de fichier, pas de registre"
+  ObjectDB class >> connect: anAccess [
+    | db |
+    self prepareBarrier.
+    db := self new setStone: anAccess.
+    self openDatabases add: db.
+    ^db
+  ]
   ObjectDB class >> newOn: aPath readOnly: aBoolean [ ^self newOn: aPath readOnly: aBoolean shared: true ]
   "shared : prend le verrou partagé users (toute instance ouverte ; le compactage le prend exclusif)"
   ObjectDB class >> newOn: aPath readOnly: aBoolean shared: aFlag [
@@ -160,6 +175,9 @@ Object subclass: ObjectDB [
   ObjectDB class >> compactLocked: p [
     | reader oldGen codec seen queue order n newName newDir newLog frame sz before after w |
     reader := self new setDir: p readOnly: true shared: false.
+    "le parcours lit l'index dans le désordre : tout l'index en cache (≈ 26 octets par oid ; le
+     compactage garde déjà un ensemble des oids atteints)"
+    reader pageStore cacheLimit: reader oidCount // 256 + 64.
     oldGen := reader generationDirectory.
     before := self logBytesIn: oldGen.
     "objets atteignables depuis la racine, en largeur"
@@ -197,7 +215,7 @@ Object subclass: ObjectDB [
     Fs fsync: p.
     "ancienne génération"
     oldGen = p
-      ifTrue: [(Fs names: p) do: [:x | ((x startsWith: 'log-') or: [x startsWith: 'index-']) ifTrue: [Fs unlink: p , '/' , x]]]
+      ifTrue: [(Fs names: p) do: [:x | ((x startsWith: 'log-') or: [(x startsWith: 'index-') or: [x startsWith: 'pages-']]) ifTrue: [Fs unlink: p , '/' , x]]]
       ifFalse: [self removeFlatDirectory: oldGen].
     Fs fsync: p.
     "point de reprise de la nouvelle génération"
@@ -266,7 +284,11 @@ Object subclass: ObjectDB [
     users := aFlag ifTrue: [Fs lock: dir , '/users' exclusive: false timeoutMs: 10000] ifFalse: [nil].
     gen := ObjectDB generationDirOf: dir.
     schema := DbSchema new.
-    versions := DbOidTable new.
+    delta := DbOidTable new.
+    unfolded := DbOidTable new.
+    newOids := 0.
+    pagesNextOid := 0.
+    pages := DbPageStore on: gen.
     commitOids := Dictionary new.
     nextOid := 2.
     lock := Semaphore forMutualExclusion.
@@ -282,6 +304,50 @@ Object subclass: ObjectDB [
     (cp notNil and: [log usedStart isNil]) ifTrue: [^DbError signal: 'db: checkpoint rejected by the log'].
     schema clearPending
   ]
+  setStone: anAccess [
+    | st |
+    log := DbStoneLog on: anAccess db: self.
+    readOnly := false.
+    closed := false.
+    lock := Semaphore forMutualExclusion.
+    sessions := IdentityDictionary new.
+    st := log call: [:a | a state].
+    (st isArray and: [st size = 5]) ifFalse: [^DbError signal: 'db: bad answer from the coordinator'].
+    (st at: 1) isString ifFalse: [^DbError signal: 'db: bad answer from the coordinator'].
+    dir := 'coordinator:' , (st at: 1).
+    schema := DbSchema new.
+    (st at: 4) do: [:d | schema merge: (DbClassInfo fromData: d)].
+    schema clearPending.
+    delta := DbOidTable new.
+    unfolded := DbOidTable new.
+    commitOids := Dictionary new.
+    nextOid := st at: 3.
+    pagesNextOid := nextOid.
+    newOids := 0.
+    pages := DbStonePages on: log size: (st at: 5).
+    log lastCommit: (st at: 2).
+    lastCheckpoint := st at: 2.
+    stone := log
+  ]
+  "base cliente d'un coordinateur ?"
+  isRemote [ ^stone notNil ]
+  "nouvelle facette (coordinateur relancé sur le même répertoire) : les sessions continuent"
+  reconnect: anAccess [
+    stone isNil ifTrue: [^DbError signal: 'db: not a client of a coordinator'].
+    self critical: [log access: anAccess].
+    ^self
+  ]
+  "objet dbCommitted: n après chaque commit validé par le coordinateur (base cliente)"
+  subscribe: anObject [
+    stone isNil ifTrue: [^DbError signal: 'db: not a client of a coordinator'].
+    ^log subscribe: anObject
+  ]
+  "bloc appelé avec chaque trame notée (coordinateur : commits servis aux clients)"
+  frameHook: aBlock [ frameHook := aBlock ]
+  "bloc qui rend le plus ancien instantané dont d'autres ont besoin (clients d'un coordinateur), ou nil"
+  snapshotFloor: aBlock [ snapshotFloor := aBlock ]
+  "versions en mémoire de l'oid (delta), ou nil"
+  versionsOf: oid [ ^delta at: oid ifAbsent: [nil] ]
   "le point de reprise désigne-t-il un segment présent et assez long ? (même règle que DbLog)"
   checkpointFits: start [
     | p |
@@ -299,6 +365,7 @@ Object subclass: ObjectDB [
     closed ifTrue: [^self].
     ObjectDB distributeDirty.
     closed := true.
+    stone isNil ifFalse: [stone detach].
     users isNil ifFalse: [users release].
     ObjectDB openDatabases remove: self ifAbsent: [nil].
     (ObjectDB registry at: dir ifAbsent: [nil]) == self ifTrue: [ObjectDB registry removeKey: dir]
@@ -306,20 +373,44 @@ Object subclass: ObjectDB [
   generationDirectory [ ^gen ]
   "avant setDir: : ne pas utiliser de point de reprise (tout le journal est relu ; db verify)"
   skipCheckpoint: aBoolean [ skipCheckpoint := aBoolean ]
-  versionsIndex [ ^versions ]
-  "--- points de reprise (étape 11) : fichier index-NNNNNNNNNN de la génération : 'ODBIDX1' + saut
-   de ligne, varint commit, segment, position (fin du journal à ce commit), prochain oid, formes
-   écrites, dernière version de chaque oid (oid commit prev segment position taille), puis SHA-256
-   de tout ce qui précède. À l'ouverture, le plus récent valide est chargé et seule la suite du
-   journal est relue (les sessions ouvertes ensuite ont un instantané plus récent : les anciennes
-   versions ne leur servent plus). Écrit sous le verrou d'écriture : temporaire, fsync, renommage,
-   fsync du répertoire ; seuls les deux plus récents sont gardés."
-  checkpoint [ ^self critical: [log writeLocked: [self writeCheckpoint]] ]
+  "--- index des versions : nombre d'oids, parcours (outils), magasin de pages, taille du delta"
+  oidCount [ ^pages size + newOids ]
+  "chaque oid et sa dernière version (oids des pages par ordre croissant, puis les nouveaux)"
+  latestRecordsDo: aBlock [
+    pages keysAndValuesDo: [:oid :r | | l | l := delta at: oid ifAbsent: [nil]. aBlock value: oid value: (l isNil ifTrue: [r] ifFalse: [l last])].
+    delta keysAndValuesDo: [:oid :l | (oid >= pagesNextOid or: [(pages includes: oid) not]) ifTrue: [aBlock value: oid value: l last]]
+  ]
+  pageStore [ ^pages ]
+  "oids dont des versions sont en mémoire (écrites depuis le point de reprise, ou gardées pour une session)"
+  deltaSize [ ^delta size ]
+  commitsInMemory [ ^commitOids size ]
+  "--- points de reprise (étape 11 ; incrémentaux depuis l'étape 1 du serveur, #285) : fichier
+   index-NNNNNNNNNN de la génération : 'ODBIDX2' + saut de ligne, varint commit, segment, position
+   (fin du journal à ce commit), prochain oid, formes écrites, puis la racine de l'index sur disque
+   (varint nombre d'oids, hauteur, fichier (0 = vide), position, 8 octets de somme), puis SHA-256 de
+   tout ce qui précède. Écrire un point de reprise range dans les pages les oids changés depuis le
+   précédent (nœuds nouveaux seulement) puis oublie du delta ce qu'aucune session n'utilise plus.
+   L'ancien format 'ODBIDX1' (dernière version de chaque oid à la suite) est encore lu : ses
+   versions vont dans le delta, le point de reprise suivant les range dans les pages. À l'ouverture,
+   le plus récent valide est pris et seule la suite du journal est relue. Écrit sous le verrou
+   d'écriture : temporaire, fsync, renommage, fsync du répertoire ; seuls les deux plus récents sont
+   gardés (les pages ne sont jamais réécrites : le précédent reste valide)."
+  checkpoint [
+    stone isNil ifFalse: [^DbError signal: 'db: checkpoints are written by the coordinator'].
+    ^self critical: [log writeLocked: [self writeCheckpoint]]
+  ]
   lastCheckpoint [ ^lastCheckpoint ]
   writeCheckpoint [
-    | w body name tmp infos olds |
+    | w body name tmp infos olds recs root |
+    "les oids changés depuis le point de reprise précédent vont dans les pages"
+    recs := OrderedCollection new: unfolded size.
+    unfolded keysDo: [:oid | recs add: (delta at: oid) last].
+    pages write: recs.
+    unfolded := DbOidTable new.
+    newOids := 0.
+    pagesNextOid := nextOid.
     w := DbWriter new.
-    w raw: 'ODBIDX1' , (String with: (Character value: 10)).
+    w raw: 'ODBIDX2' , (String with: (Character value: 10)).
     w varint: log lastCommit; varint: log segments last; varint: log endSize; varint: nextOid.
     infos := schema infos reject: [:i | schema pending includes: i].
     w varint: infos size.
@@ -327,10 +418,11 @@ Object subclass: ObjectDB [
       w varint: i id; string: i className; varint: i fieldNames size.
       i fieldNames do: [:f | w string: f].
       w varint: i format].
-    w varint: versions size.
-    versions keysAndValuesDo: [:oid :list | | r |
-      r := list last.
-      w varint: oid; varint: r commit; varint: r prev; varint: r segment; varint: r offset; varint: r size].
+    w varint: pages size; varint: pages height.
+    root := pages root.
+    root isNil
+      ifTrue: [w varint: 0]
+      ifFalse: [w varint: (root at: 1); varint: (root at: 2); raw: (root at: 3)].
     body := w contents.
     name := gen , '/index-' , (ObjectDB pad: log lastCommit width: 10).
     tmp := name , '.tmp'.
@@ -341,7 +433,33 @@ Object subclass: ObjectDB [
     lastCheckpoint := log lastCommit.
     olds := self checkpointNames.
     olds size > 2 ifTrue: [(olds copyFrom: 3 to: olds size) do: [:n | Fs unlink: gen , '/' , n]].
+    self prune.
     ^lastCheckpoint
+  ]
+  "plus ancien instantané d'une session vivante (le dernier commit s'il n'y en a pas)"
+  oldestSnapshot [
+    | m f |
+    m := log lastCommit.
+    sessions keysAndValuesDo: [:p :s | (p isTerminated or: [s snapshot isNil]) ifFalse: [m := m min: s snapshot]].
+    snapshotFloor isNil ifFalse: [f := snapshotFloor value. f isNil ifFalse: [m := m min: f]].
+    ^m
+  ]
+  "oublie du delta les versions qu'aucune session ne peut plus lire (les pages ont la dernière) et
+   les oids des commits que toutes les sessions ont déjà vus ; jamais un oid pas encore rangé"
+  prune [
+    | min drop |
+    min := self oldestSnapshot.
+    drop := OrderedCollection new.
+    delta keysAndValuesDo: [:oid :list | | k |
+      (unfolded includesKey: oid) ifFalse: [
+        "version visible à min : la dernière de commit <= min"
+        k := list size.
+        [k > 1 and: [(list at: k) commit > min]] whileTrue: [k := k - 1].
+        k = list size
+          ifTrue: [drop add: oid]
+          ifFalse: [(list at: k) commit <= min ifTrue: [(k - 1) timesRepeat: [list removeFirst]]]]].
+    drop do: [:oid | delta removeKey: oid. pages forget: oid].
+    (commitOids keys select: [:c | c <= min]) do: [:c | commitOids removeKey: c]
   ]
   "noms des points de reprise, le plus récent d'abord"
   checkpointNames [
@@ -369,10 +487,13 @@ Object subclass: ObjectDB [
     (DbLog sha256: body) = (raw copyFrom: raw size - 31 to: raw size) ifFalse: [^nil].
     ^[self parseCheckpoint: body] on: DbError do: [:e | nil]
   ]
+  "données : {prochain oid. formes. versions (ODBIDX1) ou {nombre. hauteur. racine} (ODBIDX2)}"
   parseCheckpoint: body [
-    | rd commit seg pos data k infos recs |
+    | rd magic commit seg pos data k infos recs |
     rd := DbReader on: body.
-    (rd raw: 8) = ('ODBIDX1' , (String with: (Character value: 10))) ifFalse: [^nil].
+    magic := rd raw: 8.
+    (magic = ('ODBIDX1' , (String with: (Character value: 10))) or: [magic = ('ODBIDX2' , (String with: (Character value: 10)))])
+      ifFalse: [^nil].
     commit := rd varint. seg := rd varint. pos := rd varint.
     data := OrderedCollection new.
     data add: rd varint.
@@ -384,25 +505,54 @@ Object subclass: ObjectDB [
       n timesRepeat: [fields add: rd string].
       infos add: (DbClassInfo id: id className: name fieldNames: fields asArray format: rd varint)].
     data add: infos.
-    k := rd varint.
-    recs := OrderedCollection new.
-    k timesRepeat: [| oid c prev sg off size |
-      oid := rd varint. c := rd varint. prev := rd varint. sg := rd varint. off := rd varint. size := rd varint.
-      recs add: (DbLogRecord oid: oid prev: prev segment: sg offset: off size: size commit: c)].
-    data add: recs.
+    (magic at: 7) = $1
+      ifTrue: [
+        k := rd varint.
+        recs := OrderedCollection new.
+        k timesRepeat: [| oid c prev sg off size |
+          oid := rd varint. c := rd varint. prev := rd varint. sg := rd varint. off := rd varint. size := rd varint.
+          recs add: (DbLogRecord oid: oid prev: prev segment: sg offset: off size: size commit: c)].
+        data add: recs]
+      ifFalse: [| n h f root |
+        n := rd varint. h := rd varint. f := rd varint.
+        h > DbPageStore maxHeight ifTrue: [^nil].
+        f > DbPageStore maxFile ifTrue: [^nil].
+        root := f = 0 ifTrue: [nil] ifFalse: [{f. rd varint. rd raw: 8}].
+        (root isNil and: [n > 0]) ifTrue: [^nil].
+        data add: {n. h. root}].
     rd atEnd ifFalse: [^nil].
     ^{{seg. pos. commit}. data}
   ]
   "état du point de reprise (les commits qui le suivent arrivent par la reprise du journal)"
   installCheckpointData: data start: start [
+    | idx |
     nextOid := data at: 1.
     (data at: 2) do: [:i | schema merge: i].
-    (data at: 3) do: [:r | versions at: r oid put: (OrderedCollection with: r)].
+    idx := data at: 3.
+    (idx isArray and: [idx size = 3 and: [(idx at: 1) isInteger]])
+      ifTrue: [pages root: (idx at: 3) height: (idx at: 2) count: (idx at: 1). pagesNextOid := nextOid]
+      ifFalse: [
+        "ancien format : tout dans le delta, rangé dans les pages au point de reprise suivant"
+        idx do: [:r | delta at: r oid put: (OrderedCollection with: r). unfolded at: r oid put: true].
+        newOids := idx size].
     lastCheckpoint := start at: 3
   ]
   "point de reprise automatique (sous le verrou d'écriture, après un commit)"
   afterCommit [
-    (CheckpointEvery notNil and: [log lastCommit - lastCheckpoint >= CheckpointEvery]) ifTrue: [self writeCheckpoint]
+    CheckpointEvery isNil ifTrue: [^self].
+    "base cliente : pas de point de reprise (le coordinateur les écrit), seulement l'oubli"
+    stone isNil ifFalse: [^self pruneRemote].
+    (log lastCommit - lastCheckpoint >= CheckpointEvery or: [unfolded size >= FoldLimit]) ifTrue: [self writeCheckpoint]
+  ]
+  "base cliente : tous les CheckpointEvery commits, oubli de ce qu'aucune session ne lit plus ; tout
+   ce que la base connaît est validé chez le coordinateur, qui le redonne (DbStonePages) : les
+   oids jusqu'au prochain sont désormais lus de lui"
+  pruneRemote [
+    (CheckpointEvery isNil or: [log lastCommit - lastCheckpoint < CheckpointEvery]) ifTrue: [^self].
+    unfolded := DbOidTable new.
+    pagesNextOid := nextOid.
+    lastCheckpoint := log lastCommit.
+    self prune
   ]
   "--- avis de commit (dans ce processus Unix) : aBlock value: n° du commit value: session qui l'a
    fait, après chaque commit, dans le processus qui a validé, hors des verrous de la base ; une
@@ -415,36 +565,53 @@ Object subclass: ObjectDB [
   ]
   "exclusion des commits (et de l'attribution des oids)"
   critical: aBlock [ ^lock critical: aBlock ]
-  allOids [ ^versions keys ]
+  "(pas de taille d'avance : le nombre d'oids vient du point de reprise, non vérifié)"
+  allOids [ | r | r := OrderedCollection new. self latestRecordsDo: [:oid :x | r add: oid]. ^r ]
   "n° de forme d'une version (lu au début de ses octets)"
   classIdOf: aRecord [
+    stone isNil ifFalse: [^(DbReader on: (self bytesOf: aRecord)) varint].
     ^(DbReader on: (Fs read: (log pathOf: aRecord segment) at: aRecord offset size: (10 min: aRecord size))) varint
   ]
   "réécrit dans la forme actuelle les objets enregistrés sous une forme dépassée : {réécrits. laissés (classe disparue)}"
   upgrade [ ^self session upgrade: 200 ]
   "commits des autres processus st lus (sans verrou de fichier) ; rend leur nombre"
-  catchUp [ ^readOnly ifTrue: [0] ifFalse: [self critical: [log catchUp]] ]
+  catchUp [ ^readOnly ifTrue: [0] ifFalse: [self critical: [| n | n := log catchUp. stone isNil ifFalse: [self pruneRemote]. n]] ]
 
   "--- journal et versions"
   noteFrame: aFrame [
     aFrame infos do: [:i | schema merge: i].
-    aFrame records do: [:r |
+    aFrame records do: [:r | | list |
       r forgetBytes.
-      (versions at: r oid ifAbsent: [versions at: r oid put: OrderedCollection new]) add: r.
+      list := delta at: r oid ifAbsent: [nil].
+      list isNil ifTrue: [| base |
+        list := delta at: r oid put: OrderedCollection new.
+        "la version du point de reprise d'abord (une session d'avant ce commit la lit encore)"
+        base := r oid < pagesNextOid ifTrue: [pages recordAt: r oid] ifFalse: [nil].
+        base isNil ifTrue: [newOids := newOids + 1] ifFalse: [list add: base]].
+      list add: r.
+      unfolded at: r oid put: true.
       nextOid := nextOid max: r oid + 1].
-    commitOids at: aFrame commit put: (aFrame records collect: [:r | r oid]) asArray
+    commitOids at: aFrame commit put: (aFrame records collect: [:r | r oid]) asArray.
+    frameHook isNil ifFalse: [frameHook value: aFrame]
   ]
   "dernière version de l'oid (nil s'il n'existe pas)"
-  latestRecord: oid [ | v | v := versions at: oid ifAbsent: [nil]. ^v isNil ifTrue: [nil] ifFalse: [v last] ]
+  latestRecord: oid [
+    | v |
+    v := delta at: oid ifAbsent: [nil].
+    v isNil ifFalse: [^v last].
+    ^(oid isInteger and: [oid < pagesNextOid]) ifTrue: [pages recordAt: oid] ifFalse: [nil]
+  ]
   "version visible à l'instantané s (la plus récente de commit ≤ s), ou nil"
   recordFor: oid at: s [
     | v |
-    v := versions at: oid ifAbsent: [nil].
-    v isNil ifTrue: [^nil].
+    v := delta at: oid ifAbsent: [nil].
+    v isNil ifTrue: [
+      v := (oid isInteger and: [oid < pagesNextOid]) ifTrue: [pages recordAt: oid] ifFalse: [nil].
+      ^(v notNil and: [v commit <= s]) ifTrue: [v] ifFalse: [nil]].
     v size to: 1 by: -1 do: [:i | (v at: i) commit <= s ifTrue: [^v at: i]].
     ^nil
   ]
-  includesOid: oid [ ^versions includesKey: oid ]
+  includesOid: oid [ ^(delta includesKey: oid) or: [(oid isInteger and: [oid < pagesNextOid]) and: [pages includes: oid]]]
   bytesOf: aRecord [ ^log bytesOf: aRecord ]
   "oids écrits par les commits de a à b"
   oidsChangedFrom: a to: b [
@@ -767,7 +934,14 @@ Object subclass: DbSession [
   ]
 
   "--- racine"
-  holder [ ^objects at: 1 ]
+  "tenue de la racine (oid 1) : un DbRoot, sinon la base est abîmée (forme forgée : DbUnknown)"
+  holder [
+    | h |
+    h := objects at: 1.
+    h dbIsStub ifTrue: [h := self fault: h].
+    h class == DbRoot ifFalse: [^DbError signal: 'db: bad root holder'].
+    ^h
+  ]
   root [ ^self holder value ]
   root: anObject [ self holder value: anObject. ^anObject ]
   rootDictionary [
@@ -1017,5 +1191,5 @@ Eval [ DbSession initCapability ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Capability Character DbClassInfo DbCodec DbError DbFrame DbLog DbLogRecord DbOidTable
-  DbReader DbSchema DbWriter Dictionary Error FileError Fs IdentityDictionary IdentitySet MembraneRef Object
+  DbPageStore DbReader DbSchema DbStoneLog DbStonePages DbWriter Dictionary Error FileError Fs IdentityDictionary IdentitySet MembraneRef Object
   OrderedCollection Process Processor Semaphore Set Smalltalk String TypedBoundary"

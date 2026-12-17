@@ -88,7 +88,7 @@ Application subclass: DbTool [
   valueOf: k [ ^(db root isKindOf: Dictionary) ifTrue: [db at: k] ifFalse: [db root] ]
   labelOf: k [ ^k printString , ' : ' , (ToolEval print: (self valueOf: k) max: 80) ]
   inspectKey: k [ Inspector inspect: (self valueOf: k) in: desktop ]
-  statusText [ ^db isNil ifTrue: [''] ifFalse: [db lastCommit printString , ' commits · ' , db versionsIndex size printString , ' objets · ' , keys size printString , ' clés'] ]
+  statusText [ ^db isNil ifTrue: [''] ifFalse: [db lastCommit printString , ' commits · ' , db oidCount printString , ' objets · ' , keys size printString , ' clés'] ]
   show: aReport [ ResultViewer open: aReport shellString title: aReport title in: desktop ]
   verify [ self show: (ObjectDB verify: dir) ]
   stats [ self show: (ObjectDB stats: dir) ]

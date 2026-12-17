@@ -121,58 +121,64 @@ LargePositiveInteger extend [
 Dictionary class extend [ emptyMarker [ ^Empty ] ]
 
 "Table oid → valeur des tables de la base et des sessions (versions, objets, états enregistrés…) :
- les oids sont des petits entiers attribués à la suite, la table est un tableau de pages de 256
- cases, créées au premier oid de la page — pas de hachage ni de comparaison, mémoire en proportion
- des pages touchées. Une clé qui n'est pas un SmallInteger de 0 à MaxPaged (oid forgé, démesuré)
- va dans un Dictionary à part : jamais de tableau démesuré. Protocole des dictionnaires utilisé par
- la base ; parcours par oid croissant (puis les clés à part)."
+ les oids sont des petits entiers attribués à la suite, la table est faite de pages de 256 cases,
+ créées au premier oid de la page — pas de hachage ni de comparaison par clé, mémoire en proportion
+ des pages touchées. Pages des oids de 0 à MaxPaged - 1 dans un tableau ; au-delà (oids sur 64 bits
+ d'une grande base, ou forgés), pages rangées par numéro dans un Dictionary (far) : même coût par
+ clé, sans falaise, et jamais de tableau démesuré. Une clé qui n'est pas un SmallInteger positif
+ va dans un Dictionary à part (other). Protocole des dictionnaires utilisé par la base ; parcours
+ par oid croissant (puis les clés à part)."
 Collection subclass: DbOidTable [
-  | pages count other |
+  | pages count other far |
   Absent := Object new.
   MaxPaged := 16777216.
   DbOidTable class >> new [ ^self basicNew init ]
   init [ pages := Array new: 4. count := 0 ]
   size [ ^count ]
-  at: k ifAbsent: aBlock [
-    | p v |
-    (k class == SmallInteger and: [k >= 0 and: [k < MaxPaged]])
-      ifFalse: [^other isNil ifTrue: [aBlock value] ifFalse: [other at: k ifAbsent: aBlock]].
-    (p := k bitShift: -8) < pages size ifFalse: [^aBlock value].
-    (p := pages at: p + 1) isNil ifTrue: [^aBlock value].
-    (v := p at: (k bitAnd: 255) + 1) == Absent ifTrue: [^aBlock value].
-    ^v
-  ]
-  at: k [
-    | p v |
-    (k class == SmallInteger and: [k >= 0 and: [k < MaxPaged]]) ifFalse: [
-      other isNil ifTrue: [^self error: 'key not found'].
-      ^other at: k].
-    (p := k bitShift: -8) < pages size ifFalse: [^self error: 'key not found'].
-    ((p := pages at: p + 1) isNil or: [(v := p at: (k bitAnd: 255) + 1) == Absent]) ifTrue: [^self error: 'key not found'].
-    ^v
-  ]
-  includesKey: k [
-    | p |
-    (k class == SmallInteger and: [k >= 0 and: [k < MaxPaged]]) ifFalse: [^other notNil and: [other includesKey: k]].
-    (p := k bitShift: -8) < pages size ifFalse: [^false].
-    (p := pages at: p + 1) isNil ifTrue: [^false].
-    ^(p at: (k bitAnd: 255) + 1) == Absent ifTrue: [false] ifFalse: [true]
-  ]
-  at: k ifAbsentPut: aBlock [ ^self at: k ifAbsent: [self at: k put: aBlock value] ]
-  at: k put: v [
-    | i p n |
-    (k class == SmallInteger and: [k >= 0 and: [k < MaxPaged]]) ifFalse: [
-      other isNil ifTrue: [other := Dictionary new].
-      (other includesKey: k) ifFalse: [count := count + 1].
-      ^other at: k put: v].
+  "page de la clé k (SmallInteger >= 0), ou nil ; create : créée au besoin"
+  pageOf: k create: aBoolean [
+    | i p |
+    k < MaxPaged ifFalse: [
+      far isNil ifTrue: [aBoolean ifFalse: [^nil]. far := Dictionary new].
+      i := k bitShift: -8.
+      ^aBoolean
+        ifTrue: [far at: i ifAbsent: [far at: i put: (Array new: 256 withAll: Absent)]]
+        ifFalse: [far at: i ifAbsent: [nil]]].
     i := (k bitShift: -8) + 1.
-    i > pages size ifTrue: [| a |
+    i > pages size ifTrue: [| a n |
+      aBoolean ifFalse: [^nil].
       n := pages size.
       [n < i] whileTrue: [n := n * 2].
       a := Array new: n.
       1 to: pages size do: [:j | a at: j put: (pages at: j)].
       pages := a].
-    (p := pages at: i) isNil ifTrue: [pages at: i put: (p := Array new: 256 withAll: Absent)].
+    p := pages at: i.
+    (p isNil and: [aBoolean]) ifTrue: [pages at: i put: (p := Array new: 256 withAll: Absent)].
+    ^p
+  ]
+  at: k ifAbsent: aBlock [
+    | p v |
+    (k class == SmallInteger and: [k >= 0])
+      ifFalse: [^other isNil ifTrue: [aBlock value] ifFalse: [other at: k ifAbsent: aBlock]].
+    (p := self pageOf: k create: false) isNil ifTrue: [^aBlock value].
+    (v := p at: (k bitAnd: 255) + 1) == Absent ifTrue: [^aBlock value].
+    ^v
+  ]
+  at: k [ ^self at: k ifAbsent: [self error: 'key not found'] ]
+  includesKey: k [
+    | p |
+    (k class == SmallInteger and: [k >= 0]) ifFalse: [^other notNil and: [other includesKey: k]].
+    (p := self pageOf: k create: false) isNil ifTrue: [^false].
+    ^(p at: (k bitAnd: 255) + 1) == Absent ifTrue: [false] ifFalse: [true]
+  ]
+  at: k ifAbsentPut: aBlock [ ^self at: k ifAbsent: [self at: k put: aBlock value] ]
+  at: k put: v [
+    | i p |
+    (k class == SmallInteger and: [k >= 0]) ifFalse: [
+      other isNil ifTrue: [other := Dictionary new].
+      (other includesKey: k) ifFalse: [count := count + 1].
+      ^other at: k put: v].
+    p := self pageOf: k create: true.
     i := (k bitAnd: 255) + 1.
     (p at: i) == Absent ifTrue: [count := count + 1].
     p at: i put: v.
@@ -180,12 +186,11 @@ Collection subclass: DbOidTable [
   ]
   removeKey: k ifAbsent: aBlock [
     | p v i |
-    (k class == SmallInteger and: [k >= 0 and: [k < MaxPaged]]) ifFalse: [
+    (k class == SmallInteger and: [k >= 0]) ifFalse: [
       (other notNil and: [other includesKey: k]) ifFalse: [^aBlock value].
       count := count - 1.
       ^other removeKey: k].
-    (p := k bitShift: -8) < pages size ifFalse: [^aBlock value].
-    (p := pages at: p + 1) isNil ifTrue: [^aBlock value].
+    (p := self pageOf: k create: false) isNil ifTrue: [^aBlock value].
     i := (k bitAnd: 255) + 1.
     (v := p at: i) == Absent ifTrue: [^aBlock value].
     p at: i put: Absent.
@@ -198,6 +203,10 @@ Collection subclass: DbOidTable [
     1 to: pages size do: [:i |
       (p := pages at: i) isNil ifFalse: [
         1 to: 256 do: [:j | (v := p at: j) == Absent ifFalse: [aBlock value: i - 1 * 256 + j - 1 value: v]]]].
+    far isNil ifFalse: [
+      far keys asSortedCollection do: [:i |
+        p := far at: i.
+        1 to: 256 do: [:j | (v := p at: j) == Absent ifFalse: [aBlock value: i * 256 + j - 1 value: v]]]].
     other isNil ifFalse: [other keysAndValuesDo: aBlock]
   ]
   do: aBlock [ self keysAndValuesDo: [:k :v | aBlock value: v] ]
@@ -286,7 +295,7 @@ Dictionary extend [
 
 "forme d'une classe dans une base"
 Object subclass: DbClassInfo [
-  | id className fieldNames format liveClass liveIvars slots map outdated digest |
+  | id className fieldNames format liveClass liveIvars slots map outdated digest missingStamp |
   DbClassInfo class >> id: n className: aString fieldNames: names format: f [
     ^self new setId: n className: aString fieldNames: names format: f
   ]
@@ -301,8 +310,15 @@ Object subclass: DbClassInfo [
     ^i
   ]
   "classe qui déclare ce nom parmi ses anciens noms, ou nil"
+  "classes du système, sans ordre (leur nombre date aussi un échec de résolution)"
+  DbClassInfo class >> liveClasses [ ^Smalltalk primAllClasses ]
+  "la classe qui a aName parmi ses anciens noms (la première par nom s'il y en a plusieurs), ou nil"
   DbClassInfo class >> classFormerlyNamed: aName [
-    ^Smalltalk allClasses detect: [:c | c dbFormerNames anySatisfy: [:x | x asString = aName]] ifNone: [nil]
+    | best |
+    best := nil.
+    self liveClasses do: [:c |
+      ((c dbFormerNames anySatisfy: [:x | x asString = aName]) and: [best isNil or: [c name < best name]]) ifTrue: [best := c]].
+    ^best
   ]
   "forme actuelle d'une classe vivante : champs enregistrés = variables moins les transitoires"
   DbClassInfo class >> fieldNamesOf: aClass [
@@ -356,10 +372,15 @@ Object subclass: DbClassInfo [
     | c |
     (liveClass notNil and: [liveIvars == (liveClass instVarAt: 7)]) ifTrue: [^liveClass].
     c := ClassRegistry classNamed: className.
-    c isNil ifTrue: [c := DbClassInfo classFormerlyNamed: className].
-    "variante cachée d'un composite (Nom[emplacement=Composant,…]) : recréée au besoin"
-    c isNil ifTrue: [c := (Smalltalk at: #Composite ifAbsent: [nil]) ifNotNil: [:k | k variantNamed: className]].
-    c isNil ifTrue: [^nil].
+    c isNil ifTrue: [| n |
+      "classe disparue : l'échec est gardé tant qu'aucune classe n'est ajoutée ou retirée (chaque
+       objet d'une forme inconnue relancerait sinon la recherche dans toutes les classes)"
+      n := DbClassInfo liveClasses size.
+      missingStamp = n ifTrue: [^nil].
+      c := DbClassInfo classFormerlyNamed: className.
+      "variante cachée d'un composite (Nom[emplacement=Composant,…]) : recréée au besoin"
+      c isNil ifTrue: [c := (Smalltalk at: #Composite ifAbsent: [nil]) ifNotNil: [:k | k variantNamed: className]].
+      c isNil ifTrue: [missingStamp := n. ^nil]].
     c dbFormat = format ifFalse: [^DbError signal: 'db: format of ' , className , ' changed'].
     self bindTo: c.
     ^c
@@ -402,6 +423,9 @@ Object subclass: DbSchema [
     | i a |
     i := anInfo id.
     (i isInteger and: [i >= 1]) ifFalse: [^DbError signal: 'db: bad class id ' , i printString].
+    "numéros attribués à la suite : un numéro bien au-delà des formes connues vient d'octets
+     forgés (point de reprise, trame) ; jamais de tableau démesuré"
+    i > (byId size * 2 + 4096) ifTrue: [^DbError signal: 'db: bad class id ' , i printString].
     (self includesId: i) ifTrue: [^DbError signal: 'db: duplicate class id ' , i printString].
     i > byId size ifTrue: [
       a := Array new: (byId size * 2 max: i).
@@ -453,6 +477,8 @@ Object subclass: DbSchema [
   includesId: id [ ^id >= 1 and: [id <= byId size and: [(byId at: id) notNil]] ]
   size [ ^count ]
   infos [ ^(byId select: [:i | i notNil]) asArray ]
+  "numéro de la prochaine forme nouvelle"
+  nextId [ ^nextId ]
   "forme d'empreinte aHash, ou nil"
   infoWithHash: aHash [ ^self infos detect: [:i | i shapeHash = aHash] ifNone: [nil] ]
   pending [ ^pending asArray ]
