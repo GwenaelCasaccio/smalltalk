@@ -206,6 +206,8 @@ Application subclass: Debugger [
       #(#runToCursor 'Jusqu''au curseur') #(#proceed 'Continuer') #(#restart 'Redémarrer le cadre'))
       do: [:p | ((a name: (p at: 1) label: (p at: 2) do: [:d | d perform: (p at: 1)]) category: 'Exécution'; yourself) enabled: when].
     (a name: #abandon label: 'Abandonner' do: [:d | d abandon]) category: 'Exécution'.
+    ((a name: #contractsRestart label: 'Vérifier les contrats et redémarrer' do: [:d | d contractsRestart]) category: 'Exécution'; yourself)
+      enabled: when.
     (a name: #evaluateFocus label: 'Évaluer dans le cadre…' do: [:d | d window focusView: d input]) category: 'Exécution'.
     ((a name: #inspectResult label: 'Inspecter le résultat' do: [:d | d inspectResult]) category: 'Exécution'; yourself)
       enabled: [:d | d lastValue notNil].
@@ -455,6 +457,26 @@ Application subclass: Debugger [
     f isNil ifTrue: [^self].
     self finish: {#restart. 1. f}
   ]
+  "--- contrats depuis le débogueur (épique #258, étape 8) : les contrats des types (TypeContracts)
+   de la classe de la méthode du cadre choisi sont activés, puis l'appelant de ce cadre redémarre :
+   l'appel refait passe par la méthode gardée (un argument contraire désigne l'appelant, un résultat
+   contraire la méthode). Rend {classe. cadre à redémarrer}, nil pour un do-it."
+  Debugger class >> contractsTargetOf: aFrame [
+    | c s |
+    aFrame isNil ifTrue: [^nil].
+    c := aFrame homeContext method methodClass.
+    (c isNil or: [c instanceClass == UndefinedObject]) ifTrue: [^nil].
+    s := aFrame sender.
+    ^{c instanceClass. (s isNil or: [s homeContext method methodClass isNil]) ifTrue: [aFrame] ifFalse: [s]}
+  ]
+  contractsRestart [
+    | t |
+    t := self class contractsTargetOf: self selectedFrame.
+    t isNil ifTrue: [^desktop message: 'Pas de classe pour ce cadre'].
+    TypeContracts enableClass: (t at: 1).
+    desktop message: 'Contrats de ' , (t at: 1) name , ' activés'.
+    self finish: {#restart. 1. t at: 2}
+  ]
   abandon [
     waiting ifTrue: [^self finish: #abandon].
     "rien n'attend (calcul en cours) : la fenêtre se ferme, le calcul continue sans débogueur"
@@ -588,8 +610,8 @@ Application subclass: Debugger [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Application Array Association Capability Character CompiledMethod Compiler Context ContextMirror Deoptimizer
-  Desktop Dictionary Error Exception IdentityDictionary Inspector Label LineInput ListView
-  MessageNotUnderstood Object OrderedCollection Processor RuntimeInvariant Semaphore Set SplitView String StructureMirror
-  TextView Theme ToolEval ToolJob Transcript TyContext TyRef TyType TypeChecker TypeEnvironment VatError
-  WriteStream"
+"requires: Application Array Association Capability Character CompiledMethod Compiler Context ContextMirror
+  Deoptimizer Desktop Dictionary Error Exception IdentityDictionary Inspector Label LineInput ListView
+  MessageNotUnderstood Object OrderedCollection Processor RuntimeInvariant Semaphore Set SplitView String
+  StructureMirror TextView Theme ToolEval ToolJob Transcript TyContext TyRef TyType TypeChecker TypeContracts
+  TypeEnvironment UndefinedObject VatError WriteStream"

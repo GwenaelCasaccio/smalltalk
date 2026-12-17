@@ -240,7 +240,8 @@ Object subclass: ObjectDB [
   ObjectDB class >> distributeDirty [
     | d refusals mine |
     d := self primTakeDirty.
-    d = -1 ifTrue: [^self openDatabases do: [:db | db noteOverflow]].
+    "-1 : débordement (sinon un tableau de paires)"
+    d isInteger ifTrue: [^self openDatabases do: [:db | db noteOverflow]].
     refusals := OrderedCollection new.
     1 to: d size by: 2 do: [:i | | o p |
       o := d at: i. p := d at: i + 1.

@@ -46,7 +46,7 @@ Object subclass: FxDriver [
   FxDriver class >> fxBoom [ ^FxBox new fxBad: 3 ]
 ]
 Eval [
-  | f env show m keep r n |
+  | g f env show m keep r n |
   show := [:t | t isNil ifTrue: ['-'] ifFalse: [t printString]].
   keep := OrderedCollection new.
   Smalltalk at: #FxTarget put: FxBox new.
@@ -100,6 +100,22 @@ Eval [
   f refresh.
   (show value: (f resultOf: (FxBox compiledMethodAt: #fxCount))) displayNl.
   f refresh printNl.
+  "tenue à jour (épique #258, étape 3) : rien de changé, rien à refaire ; une méthode compilée,
+   ajoutée ou retirée rend la base périmée ; l'environnement la refait à la lecture ; mêmes faits
+   qu'un calcul complet"
+  f isStale printNl.
+  env typeFacts: f.
+  FxBox compile: 'fxTwice: x [ ^x , x ]'.
+  FxBox compile: 'fxNew [ ^self fxTwice: ''ab'' ]'.
+  FxSubBox removeSelector: #fxTwice:.
+  f isStale printNl.
+  (env typeFacts == f) printNl.
+  f isStale printNl.
+  (show value: (f resultOf: (FxBox compiledMethodAt: #fxNew))) displayNl.
+  g := TypeFacts on: {FxBox. FxSubBox. FxDriver}.
+  g run.
+  (f summary = g summary) printNl.
+  env typeFacts: nil.
   "budget de temps dépassé : base incomplète, refusée par l'environnement"
   f := TypeFacts on: {FxBox. FxSubBox. FxDriver}.
   f timeLimitMs: -1.

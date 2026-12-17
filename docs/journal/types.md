@@ -411,3 +411,255 @@ sauf ceux corrigés) ; les autres candidats ne retiraient rien de mesuré :
   système : 19 min ; les bancs tournent sans `TypeHints`, inchangés) ; aucune garde retirée (la
   base de faits n'est pas prouvée sûre : #98). Désoptimisations : aucune de plus par construction
   (sites typés derrière des gardes qui retombent sur l'envoi).
+
+## Épique #258 : typage précis et rentable
+
+### Étape 0 : temporaires typés par l'union de leurs affectations (#249)
+- La règle « type fixé par la première affectation » (un temporaire sans type prend le type de sa
+  première affectation non nil, une affectation d'un autre type est signalée) ne s'applique plus
+  qu'en mode strict. Hors mode strict, le temporaire vaut l'union de ses affectations (élargies),
+  comme un `let` TypeScript **sans valeur initiale** : un temporaire Smalltalk n'en a jamais.
+- Pourquoi : les 104 signalements de la règle classés à la main à l'étape 0 de #214 étaient tous des
+  faux positifs (variable `pegR` du code généré des grammaires, conversions voulues `asArray`,
+  `abs`) ; la ligne de base en gardait 93.
+- Le type inféré ne change pas (c'était déjà l'union, `TyBinding declared`) : seul le signalement est
+  conditionné (`strict == true`), et la bulle dit « inféré : union des affectations ». Part de `any`
+  des temporaires inchangée (61 %).
+- Ligne de base : 185 → **92** (93 affectations retirées, aucun problème nouveau) : 43 messages non
+  compris, 35 nil possibles, 11 arguments, 2 résultats, 1 condition.
+- Tests : `tests/stl/38-typesfixed.st` (hors mode strict : rien ; classe `<typeStrict>` : la règle,
+  avec nil, any et `<var:>`), sorties de la carte des types, des bulles, du débogueur et des faits.
+
+### Étape 1 : flot des branches et des boucles, invariants écrits (#250)
+- Mesure d'abord : les 35 `maybeNil` de la ligne de base ne venaient **pas** d'un « nil initial puis
+  affecté sur tous les chemins » (l'analyse prévue dans #250 n'en aurait retiré aucun) ; un venait
+  d'un défaut du flot, les autres d'un nil exclu par un invariant que rien d'automatique ne voit
+  (`asInteger` d'une chaîne déjà vérifiée chiffre par chiffre, `locate:` dans les bornes, adresse de
+  plan déjà résolue, glyphe de la plage tracée).
+- **Défaut du flot** (`84-typesverify.st`) : les deux branches d'un `ifTrue:ifFalse:` étaient
+  vérifiées l'une après l'autre, et la seconde partait de la fin de la première (fusionnée avec
+  l'état d'avant) : dans `s isEmpty ifTrue: [s := nil] ifFalse: [s asSymbol]`, la branche fausse
+  voyait le nil de la vraie. `branches:do:` : chaque branche (aussi `ifNil:ifNotNil:`) part de
+  l'état d'avant et garde sa fin **exacte** (`restoreScope:exact:` : affectations et
+  rétrécissements, sans ses propres variables) ; après, l'union des fins des branches qui ne sortent
+  pas toujours.
+- Ce défaut cachait le suivant : le corps d'une boucle en ligne (`whileTrue:`, `to:do:`) n'était vu
+  qu'une fois, avec les faits de l'entrée, donc sans ce que le tour précédent avait affecté
+  (`cur := nil. [… c = $| ifTrue: [cur := WriteStream …] ifFalse: [cur nextPut: c]]` : seul le nil
+  était vu). `loop:over:` : si la boucle affecte une variable d'avant elle, un passage silencieux
+  (problèmes, déclarations relevées et statistiques remis) donne l'entrée du vrai passage (l'entrée
+  unie à la fin d'un tour) ; une boucle imbriquée dans un passage silencieux n'est vue qu'une fois.
+- Déclaration : `Number>>to:do:`, `to:by:do:` donnent un `Number` au bloc (`1.5 to: 3 by: 0.5 do:`),
+  `Integer` (pas entier) un `Integer`.
+- Invariants écrits dans le code, sans changer le résultat d'une entrée valide : `ifNil:` avec l'erreur
+  ou le retour que la méthode a déjà (`Time`, `Duration`, `ICalendar` : `^nil` ou `fail:` ;
+  `PieceTable>>insert:at:`, `Integer>>asFloat`, `DesktopSteps>>press:` : erreur nommée au lieu d'un
+  `doesNotUnderstand:` sur nil ; `BoxGlyphs` : rien de tracé), `OutlineTool>>followPlanLink:` (lien
+  invalide : message), `GherkinGrammar>>cellsOf:at:` (une rangée commence par `|` : vérifié, la
+  première cellule s'ouvre après lui), `AgendaTool>>applyForm:to:` (`start` posé dans les deux
+  branches), `FontFace>>quadContour:into:` (point en attente à 0 tant qu'il n'est pas lu).
+- Ligne de base : 92 → **55** (aucun problème nouveau) : 43 messages non compris, 9 arguments,
+  2 résultats, 1 condition ; plus aucun nil possible.
+- Coût : tout le système, 4 VM : 125 s → 171 s écoulées (vérification 221 → 322 s additionnées ;
+  sans les passages des boucles : 263 s). Gardé : sans eux un corps de boucle lit les valeurs du
+  premier tour seulement (faux positifs comme omissions).
+- Tests : `tests/stl/38-typesflow.st` (branches séparées, union des fins, branche qui sort,
+  rétrécissement gardé, tour précédent, un seul passage relevé), `tests/sunit/calendar.st`
+  (événement d'un jour neuf créé par le formulaire).
+
+### Étape 2 : ligne de base sous 50 (#251)
+- Les 55 lignes restantes classées à la main ; causes communes devenues des règles
+  (`84-typesverify.st`) :
+  - `==` est un envoi spécial jamais cherché : compris de tout objet, même d'un mandataire sans
+    superclasse (`FarRef`, `LightRef`, `MembraneRef`, `Promise`, `Mock` : 10 lignes) ;
+  - rétrécissements dans la branche vraie : `x inheritsFrom: C` / `includesBehavior:` et
+    `x superclass == C` (C classe nommée) donnent `C class` ; `x respondsTo: #sel` donne `any` ;
+    dans la branche fausse de `isInteger`, `isString`… la classe est retirée de l'union (comme
+    `isKindOf:`) ;
+  - bloc récursif : dans `v := [… v …]`, le bloc voit `v` comme `any` (il sera le bloc), pas son nil
+    d'avant.
+- Déclarations : `Interval class >> from:to:by:` prend des `Number` (`1.5 to: 3`) ;
+  `Integer>>raisedTo:` est `<N: Number> raisedTo: N -> N` (entier pour un exposant entier, flottant
+  pour un flottant ; seul un exposant entier négatif donne une fraction).
+- **Vrais défauts corrigés** : `SheetRange>>to:` d'autre chose qu'une colonne envoyait `super to:`,
+  que `SequenceableCollection` ne comprend pas (`doesNotUnderstand:`) : erreur nommée de la formule ;
+  `DataColumn>>valueIn:at:` envoyait `at:ifAbsent:` à toute `SequenceableCollection` (seuls `Array`
+  et `OrderedCollection` le comprenaient : une rangée `Interval` ou chaîne échouait) :
+  `SequenceableCollection>>at:ifAbsent:` ; `Desktop>>launch:` d'une classe qui n'est pas une
+  application : message au lieu d'un `doesNotUnderstand:`.
+- Code écrit sans ambiguïté de type : différences de dates par `days` (`Date - Date` et
+  `Date - Integer` partagent un sélecteur), `aDateTime + (duration - 1 second)`, tables du scanner
+  en paires `#(#(39 #scanString) …)` (un tableau plat alterné mêle entiers et symboles), test du
+  débordement de `distributeDirty` par `isInteger`, chiffres hexadécimaux invalides d'une empreinte :
+  `ImageFormatError`, bords de `BigText` vérifiés ensemble.
+- Ligne de base : 55 → **11**. Restent, par cause :
+  - constructeur de classe hérité (`X class >> c [ ^self new … ]` appelé sur une sous-classe) typé
+    par la classe qui le définit (5 : `TextUndoBatch`, `RemoteWindow`, `ImageEditor on:` ×3) :
+    l'inférence par bytecodes résout `self new` dans la classe qui définit ; garder `instance`
+    symbolique jusqu'à l'appelant demande de reprendre la résolution des envois de
+    `TyBytecodeInferrer` ;
+  - message des seules sous-classes, gardé par `respondsTo:` ou `isTextual` sur `self`
+    (`OutlineNode>>rename:`, `detailPaneIn:` : 3) : le rétrécissement ne porte que sur une variable ;
+  - `ifNotNil:` d'`Object` accepte un bloc sans argument, que sa déclaration `[:self | any]` exclut
+    (2) : il faudrait une union de types de blocs ;
+  - `Object>>applyTo:` (étage d'un tube : tout ce qui comprend `value:`) : protocole implicite voulu.
+- Tests : `tests/stl/38-typesrules.st` (chaque règle et les défauts corrigés).
+
+### Étape 3 : base de faits tenue à jour (#252)
+
+- Mesure d'abord (tout le système, 17 958 méthodes) : **20 à 22 min à froid** (45 000 analyses,
+  2,5 par méthode : les arguments descendent des appelants, les résultats montent des appelées),
+  8 à 13 s de préparation (index, sélecteurs ouverts). Le coût est réparti dans tout l'interpréteur
+  de l'analyse (`pass:`, `step:x:y:`, envois, fusions) : aucun point chaud à retirer. Banc court
+  pour profiler : `bench/realtime/typefacts.st` (un paquet de 200 méthodes, 20 s, préparation hors
+  mesure ; `FACTS_PROFILE=1` : profil).
+- Ce qui a payé, mêmes faits (lignes de `summary` identiques, vérifié sur deux paquets) :
+  - spécialisations gardées par la base d'une analyse à l'autre (avant : par analyse, refaites à
+    chaque visite de l'appelant ; elles faisaient 25 % du calcul) ; une entrée garde les faits
+    qu'elle a lus (résultats, variables d'instance) et reste bonne tant qu'aucun n'a changé depuis
+    (date de changement en analyses sur chaque fait) : −20 à −27 % de temps ;
+  - longueur des bytecodes par table littérale (une suite de comparaisons à chaque bytecode) : −3 %
+    d'instructions ;
+  - ordre des analyses ascendant (appelées avant appelants, d'après les envois du code) : 876 → 867
+    analyses seulement (les arguments redescendent de toute façon) ; gardé, il ne coûte rien ;
+  - chemins rapides de `TyType union:` (un type, deux dont never, deux égaux).
+- Tenue à jour : la base garde une copie de la table des méthodes de chaque classe (une compilation
+  écrit dans la table en place tant qu'il y a de la place : comparer l'identité de la table ne
+  suffit pas ; une table absente vaut un tableau vide, car un dictionnaire ne garde pas nil) ;
+  `isStale` les compare case à case (0,36 s sur tout le système), `refresh` ne relit que les
+  classes changées (et les classes nouvelles pour `TypeFacts system`), fait oublier à
+  l'environnement de la base ses implémentations et résultats gardés (une méthode retirée y restait
+  sinon) et vide les spécialisations gardées. `TypeEnvironment>>typeFacts` refait la base à la
+  lecture si elle est périmée (garde contre la réentrance : pendant le calcul, la base telle
+  qu'elle est). Tout le système : 2,6 à 5,4 s après une méthode ajoutée ou changée, 0,15 s sans
+  changement.
+- Pas fait, et pourquoi : la répartition dans des VM enfants (le point fixe est global : des bases
+  par paquet fusionnées ne donnent pas les faits d'un calcul complet, et le dernier passage sur tout
+  le système coûte autant qu'un calcul) ; la mise à jour en tâche de fond à chaque compilation (la
+  lecture paresseuse suffit, et un processus de plus rendrait les tests moins déterministes) ; le
+  critère « 3 min à froid » n'est pas atteint : il demande de réduire le nombre d'analyses ou le
+  coût d'une analyse (des millions d'instructions), un autre chantier. L'image sauvée garde la base
+  de l'environnement : le calcul à froid se fait une fois.
+- Tests : `tests/stl/94-typesfacts.st` (base pas périmée sans changement ; méthode changée, ajoutée,
+  retirée : périmée ; refaite à la lecture par l'environnement ; mêmes faits qu'un calcul complet).
+
+### Étape 4 : spéculation par les types mesurée sur les bancs (#253)
+
+- `Optimizer>>quickSite:classes:` : un site typé dont chaque appelée est un retour rapide
+  (primitive négative) ou une valeur poussée puis rendue (`isPushReturn:`) n'est plus proposé :
+  derrière ses gardes, il coûte plus que l'envoi (mesuré à l'étape 8 de #214). Les sites du profil
+  ne changent pas. Test : `tests/sunit/optimizertypes.st` (`testQuickSiteNotProposed`).
+- Mesure : dix bancs (collection, ocollection, dictionary, blocks, strings, numbers, sheet,
+  grammar, stcompile, dbcodec), chacun dans son processus, deux fois : base de faits des paquets
+  du banc calculée puis installée (`TypeSpeculation install:`), ou calculée seulement (même code
+  chauffé) ; instructions du seul travail du banc (`instr-count`), sites typés, désoptimisations.
+  **Aucun site typé sur aucun banc** (`#typedSites` = 0), aucune désoptimisation, instructions
+  identiques à l'unité près (collection 2 870, strings 6 754 par unité, dans les deux cas) : un
+  banc exécute toutes ses branches pendant la chauffe, le profil voit donc tous les sites chauds,
+  et les types ne servent qu'aux sites jamais exécutés. (Lancés quatre à la fois, les comptes
+  variaient d'un facteur jusqu'à 15 entre deux lancements pareils : le processus de l'optimiseur
+  suit le temps réel ; mesurer un banc à la fois.)
+- Décision : **pas activée par défaut**. Elle ne gagne rien sur les bancs, et l'activer demanderait
+  la base de faits de tout le système (20 min à froid, étape 3). Elle reste utile, à la main, pour
+  du code dont des branches chauffent après l'optimisation (−55 % dans `optimizertypes.st`).
+
+### Étape 5 : gardes retirées là où la classe du receveur est prouvée (#254)
+
+- Ce qui est **prouvé**, et pourquoi pas plus : `OptProof` (`85-optimizer.st`) interprète les
+  bytecodes d'une méthode sur un seul fait, la classe exacte d'une valeur. Sources sûres quels que
+  soient les appelants : `self` dans une classe sans sous-classe, les littéraux (`nil`, `true`,
+  `false`, un bloc compris), les temporaires qui ne tiennent qu'eux (suivis le long du flot, avec le
+  nil du début, point fixe sur les sauts ; une temporaire écrite par un bloc ne compte pas ;
+  `PUSH_CONTEXT` : rien). Les arguments, variables d'instance et globales ne le sont jamais : les
+  types déclarés ne sont pas des garanties à l'exécution (les contrats de l'étape 7 de #214 laissent
+  passer en mode `#log` et ne se vérifient pas pendant une autre garde ; une variable d'instance
+  s'écrit aussi par `instVarAt:put:` ou du code non strict). La preuve ne dépend donc ni du mode
+  strict ni de la base de faits : elle est faite pour chaque méthode optimisée, et active par
+  défaut.
+- `Optimizer>>emitSite:depth:` : un site du profil dont la classe vue est la classe prouvée est
+  inliné sans `TEST_CLASS`, sans saut ni envoi de repli (compte `#provenSites`). Les sites des
+  appelées inlinées gardent leurs gardes (la preuve est relative à la méthode qu'on optimise).
+- Hypothèses et ce qui les rompt : une sous-classe nouvelle qui redéfinit un sélecteur inliné
+  installe une méthode d'un sélecteur des dépendances (le lien est défait) ; un changement de forme
+  ou un become de classe défait tous les liens ; une sous-classe qui ne redéfinit rien d'inliné se
+  comporte comme sa superclasse (mêmes variables d'instance en tête) ; une activation en cours garde
+  son `self`, donc la preuve tient pour elle jusqu'à la fin.
+- Tests : `tests/sunit/optimizerproof.st` (sites prouvés : self d'une feuille, self rangé dans une
+  temporaire, littéral ; pas prouvés : argument, classe qui a une sous-classe, temporaire écrite par
+  un bloc ; inliné sans garde : mêmes résultats, moins d'instructions que la même méthode gardée ;
+  sous-classe qui redéfinit l'appelée créée pendant une boucle : l'activation en cours finit avec
+  la méthode de la feuille, le lien est défait, la sous-classe voit sa méthode). Suites de
+  l'optimiseur aussi sous `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`.
+- Bancs (`bench/check.sh`, preuve active par défaut) : aucune régression ; dictionary −12 %,
+  collection −10 %, identity −10 %, loop −3 %, les autres entre −3 % et +1 % ; référence mise à jour.
+
+### Étape 6 : envois lointains vérifiés (#255)
+
+- `EventualRef`, `FarRef`, `LightRef`, `Promise` deviennent génériques (`84-typesprims.st` :
+  `Promise<T> wait -> T`, `Object eventual -> EventualRef<self>`). `TypeChecker>>farTargetOf:selector:`
+  : un envoi à l'un d'eux, d'un sélecteur que sa classe ne comprend pas (il le transmet), est vérifié
+  comme s'il était envoyé à `T` (sélecteur inconnu, argument contraire, mêmes messages que pour un
+  envoi proche) ; le résultat est `Promise<R>` (`promisedTypeOf:` : une promesse de promesse est
+  une promesse, ce qui type le chaînage). Sans type désigné (`FarRef` seul, `any`) : rien de
+  vérifié, `Promise<any>`. Les signatures sont celles de l'environnement, les mêmes que celles de
+  `TypedBoundary` (étape 6 de #214), connues des deux côtés.
+- Ligne de base : 11 problèmes, aucun nouveau (aucune déclaration du noyau ne donne encore un type
+  désigné à ses références lointaines : les vats du noyau restent `any`).
+- Test : `tests/stl/38-typesfar.st` (sélecteur inconnu et argument contraire par `eventual`,
+  `FarRef<T>`, `LightRef<T>` ; protocole du mandataire ; `FarRef` sans type ; types rendus :
+  `Promise<Integer>`, chaînage, `wait`).
+
+### Étape 7 : champs du registre tirés des types (#256)
+
+- `DataRegistry>>registerTyped:` (`82-datareg.st`) : les champs viennent des déclarations
+  `<ivar:type:>` de `classTypes` (classe et superclasses), lues par des miroirs en lecture seule
+  (`LiveObjectMirror` : table des méthodes de la métaclasse, texte de la méthode), sans le compilateur ni `82-reflect.st` : le noyau réduit des
+  conteneurs des plans (`OutlineSandbox kernelFiles`) s'en sert. Les noms de classes se résolvent
+  par la classe, ses superclasses ou les classes déjà enregistrées (pas de `Smalltalk at:` : cliquet
+  `#serviceMethods`).
+- `OutlineSandbox defaultRegistry` : `Date` et `TaskWorkflow` (déclarations ajoutées :
+  `Array<Symbol>`) passent par `registerTyped:` ; les nœuds gardent leurs champs à la main (types
+  `String | nil` en commun, déclarés par le registre, pas par leurs classes).
+- La base objet n'a pas de schéma déclaré (elle range les variables d'instance) : rien à tirer.
+- Test : `tests/stl/38-typesdata.st` (même empreinte de forme que la déclaration à la main pour
+  `Date` et `TaskWorkflow`, types représentables, superclasse, aller-retour, refus).
+
+### Étape 8 : outils (#257)
+
+- `TypeDeclarer` (`94-typestools.st`) : déclarations tirées de la base de faits, écrites dans le
+  code (pragmas des arguments et du résultat manquants, `<ivar:type:>` ajoutés à `classTypes`),
+  seulement les types utiles (ni `any` ni `never`) et seulement ce qui n'est pas déjà écrit ; après
+  la compilation, les environnements oublient les annotations lues de la classe
+  (`forgetAnnotationsOf:`), sinon la couverture et le vérificateur restaient sur l'ancien texte.
+  Browser : « Déclarer depuis les faits » (menu Types, système vivant) pour la méthode choisie ou
+  toute la classe ; base de l'environnement, ou calculée sur la catégorie de la classe.
+- Recette : « Couverture des types » (menu Affichage) : `TypeCoverage` des paquets des tests choisis
+  (ou de tous), un paquet « X-Tests » couvrant aussi « X » (`TestRunnerTool class >> packagesOfTests:`),
+  dans un Workspace.
+- Débogueur : « Vérifier les contrats et redémarrer » : `TypeContracts enableClass:` sur la classe de
+  la méthode du cadre choisi, puis redémarrage de son appelant (`Debugger class >>
+  contractsTargetOf:`), pour que l'appel refait passe par la méthode gardée ; le cadre lui-même si
+  l'appelant est un do-it.
+- Les initiales des nouvelles entrées sont uniques dans leur menu (D dans Types, C dans Affichage,
+  V dans Exécution), vérifié par le test.
+- Test : `tests/stl/38-typestools.st` (déclarations écrites et relues, rien de plus au second
+  passage, vérification sans problème, couverture après déclaration, paquets des tests, cible des
+  contrats, initiales, bureau : Browser méthode puis classe, Recette).
+
+### Étape 5, suite : coût de la preuve (CI de la PR #271)
+
+- La variante « marquage incrémental à petits pas » dépassait le cliquet de coût de l'optimiseur
+  (`testOptimizationCostRatchet` : 15,9 millions d'instructions pour 15 au plus ; 14,1 en normal,
+  8,0 sans `OptProof`). La preuve coûtait 6 millions, dont 3,3 pour `Behavior>>subclasses` (la classe
+  de self est-elle une feuille ?), qui balayait toutes les classes par `Smalltalk primAllClasses` à
+  chaque appel.
+- `SubclassIndex` (`82-reflect.st`) : classes et superclasses en deux tableaux parallèles, refaits
+  quand `Smalltalk classGeneration` change, gardés pour l'hôte seulement (un vat léger, qui ne voit
+  que ses classes, recalcule sans rien garder). Un premier essai avec un `DomainLocal` cassait les
+  sessions de conteneur : leur noyau réduit (`WorldSession class >> sandboxFiles`) a `82-reflect.st`
+  sans `82-domainlocal.st` (CI : `99-worldtool.st`, conteneur mort sur un message non compris).
+  Construction 2,3 millions une fois par génération ; une requête 0,4 à 1 million
+  (avant : 3,2). Un dictionnaire coûtait plus cher à remplir (12,7 millions) que les balayages qu'il
+  évitait. Tous les appelants de `subclasses` et `allSubclasses` en profitent.
+- Cliquet : 11,0 millions en normal, 12,8 dans la variante. Plafond `#writtenClassVariables` 205 → 206
+  (le cache, déclaré partagé), justifié dans `tests/sunit/inventory.st`.

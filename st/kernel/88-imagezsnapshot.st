@@ -401,7 +401,8 @@ Object subclass: ImageSnapshotStore [
   bytesOfHex: aHex [
     | r |
     r := String new: aHex size // 2.
-    1 to: r size do: [:i | r at: i put: (Character value: (Integer readFrom: (aHex copyFrom: i * 2 - 1 to: i * 2) radix: 16))].
+    1 to: r size do: [:i |
+      r at: i put: (Character value: ((Integer readFrom: (aHex copyFrom: i * 2 - 1 to: i * 2) radix: 16) ifNil: [^ImageFormatError new signal: 'image: bad hex digest']))].
     ^r
   ]
   classesOf: aSnapshot [

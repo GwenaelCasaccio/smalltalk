@@ -99,9 +99,11 @@ Une signature de message s'écrit `size -> Integer`, `+ Number -> Number` ou `at
   ```
 
   Dans la branche fausse de `isKindOf:`, la classe est retirée de l'union : avec `x : Date | Integer`, `(x isKindOf: Date) ifFalse: [x + 1]` voit `x : Integer`.
-- **Code non annoté** : un temporaire sans type prend le type de sa **première affectation non nil**, élargi (`SmallInteger` → `Integer`, `True`/`False` → `Boolean`), comme une déclaration TypeScript avec valeur initiale. Une affectation suivante d'un autre type est signalée : « t := String : Integer attendu (type fixé par la première affectation, ligne N) ». Affecter `nil` reste permis (remise à zéro) : la valeur suivante est alors peut-être nil. Une valeur `any` (envoi non déclaré, argument non typé) ne fixe ni ne contredit rien. Entre deux affectations, le temporaire vaut la dernière, et l'union après une branche. Un argument non typé est `any`. Du vieux code ne donne ainsi que les erreurs sûres, comme un message non compris par un littéral ou par un `self` connu. Pour un temporaire qui doit vraiment changer de type, `<var: #t type: 'Integer | String'>`.
+- **Code non annoté** : un temporaire sans type prend l'**union de ses affectations**, élargies (`SmallInteger` → `Integer`, `True`/`False` → `Boolean`), comme un `let` TypeScript sans valeur initiale : changer de type n'est pas signalé. Entre deux affectations, le temporaire vaut la dernière, et l'union après une branche. **En mode strict** (plus bas), la première affectation non nil fixe le type, comme une déclaration avec valeur initiale : une affectation suivante d'un autre type est signalée, « t := String : Integer attendu (type fixé par la première affectation, ligne N) » ; affecter `nil` reste permis (remise à zéro), une valeur `any` (envoi non déclaré, argument non typé) ne fixe ni ne contredit rien. Un argument non typé est `any`. Du vieux code ne donne ainsi que les erreurs sûres, comme un message non compris par un littéral ou par un `self` connu. En mode strict, pour un temporaire qui doit vraiment changer de type, `<var: #t type: 'Integer | String'>`.
 - **Résultats inférés** : un message compris mais sans signature déclarée n'est plus forcément `any`. Le vérificateur lit les bytecodes de la méthode trouvée (pile de types, union des affectations de chaque temporaire, union des `^`). Sur un receveur dont la classe a des sous-classes, il fait l'union des redéfinitions, par exemple `Integer | String` si une sous-classe rend une chaîne. Au-delà de 4 implémentations, le résultat est `any` (message mégamorphe), ainsi que pour une récursion de plus de 8 niveaux. Une primitive n'est pas lue : son résultat est celui de sa déclaration (`PrimitiveTypes`, voir plus bas). Les résultats sont gardés tant que la méthode compilée ne change pas. `TypeEnvironment standard inferEnabled: false` coupe l'inférence.
 - **Messages reçus** : quand un argument ou une variable `any` reçoit un message, le vérificateur cherche les classes qui comprennent **tous** les messages que cette variable reçoit dans la méthode (au plus 64). Si le message n'a pas plus de 4 définisseurs parmi elles et que leurs résultats inférés concordent, ce résultat est retenu. Par exemple, si la seule classe qui définit `foo` le fait rendre une chaîne, `^x foo + 1` est signalé. Si les résultats diffèrent, la valeur reste `any` et rien n'est signalé.
+- **Branches et boucles** : les deux branches d'un `ifTrue:ifFalse:` ou d'un `ifNil:ifNotNil:` partent de l'état d'avant ; après, une variable vaut l'union de ses valeurs à la fin des branches qui ne sortent pas (`^`, `error:`). Le corps d'une boucle en ligne (`whileTrue:`, `to:do:`) voit aussi ce que le tour précédent a affecté. Un nil exclu par un invariant que le vérificateur ne voit pas s'écrit dans le code : `x := (self locate: i) ifNil: [^self error: '…']`.
+- **Rétrécissements** : `isKindOf:` (vrai : la classe ; faux : elle est retirée de l'union), `isInteger`, `isString`… (de même), `inheritsFrom:` / `includesBehavior:` / `superclass ==` d'une classe nommée (vrai : sa métaclasse), `respondsTo: #sel` (vrai : `any`). `==` est compris de tout objet (envoi jamais cherché). Dans `v := [… v …]`, le bloc voit `v` comme `any` (bloc récursif).
 - **Affectation en condition** : `[(v := stream next) notNil] whileTrue: [v …]` rétrécit `v` comme `v notNil`.
 - **Noms de types** : un nom inconnu ou une syntaxe invalide dans un pragma est signalé.
 
@@ -188,7 +190,7 @@ Toutes les sous-classes de `TypeDeclarations` sont appliquées à `TypeEnvironme
 
 - **Par le code** : `TypeChecker checkClass: Account`, `checkMethod: source in: Account`, `checkSource: texte` et `checkClasses: miroirs in: environnement` rendent des `TypeProblem` (`line`, `message`, `method`).
 - **Carte des types** : `TypeChecker typeMapOf: source in: Account` rend une `TypeMap`, base des outils du bureau. Elle contient les plages du source (`TypeSpan` : début, fin, nom, genre, type, origine) et les problèmes.
-  - `describeAt: position` rend par exemple « t : Integer — inféré : fixé par la première affectation (ligne 1) ». La position est celle d'un octet à partir de 0 ; un curseur juste après un nom compte aussi.
+  - `describeAt: position` rend par exemple « t : Integer — inféré : union des affectations » (en mode strict : « inféré : fixé par la première affectation (ligne 1) »). La position est celle d'un octet à partir de 0 ; un curseur juste après un nom compte aussi.
   - `typeAt:` rend le type seul, `declarations` les arguments et temporaires.
   - `typeMapOfDoIt: texte receiver: objet values: dictionnaire` traite un do-it : les variables de la session ont le type de leur valeur, et une variable affectée sans déclaration est suivie comme un temporaire.
   - `TyType ofValue: v` donne le type d'une valeur.
@@ -215,9 +217,15 @@ f deadMethods. f possibleDnus. f possibleNils. f callersOf: (Account >> #deposit
 f verifyLive.                                "faits comparés aux objets vivants et aux profils du JIT"
 TypeEnvironment standard typeFacts: f.       "le vérificateur, le Browser, la complétion s'en servent"
 f refresh.                                   "après des changements : seulement ce qui en dépend"
+f isStale.                                   "une méthode compilée, ajoutée ou retirée depuis le calcul ?"
+f summary.                                   "faits en lignes triées, pour comparer deux calculs"
 ```
 
+La base donnée à l'environnement se tient à jour : à la lecture, s'il y a eu un changement (une copie de la table des méthodes de chaque classe, comparée case à case, le dit en quelques millisecondes), elle refait les faits des méthodes changées et de ce qui en dépend avant de répondre (quelques secondes pour une méthode sur tout le système) ; une base de tout le système (`TypeFacts system`) prend aussi les classes nouvelles. Le calcul à froid reste long (plus de vingt minutes sur tout le système) : on le fait une fois, et l'image sauvée garde la base.
+
 Au shell : `typecheck facts` (tout le système), `typecheck factsOf: 'Agenda'`, `typecheck suggest: Account`, `typecheck noFacts` ; à la ligne de commande : `st typecheck --all --facts`. Avec la base, le vérificateur ne prend pas le nil initial des variables d'instance ni celui des arguments (`possibleNils` les donne à part). Une classe abstraite (une de ses méthodes envoie `subclassResponsibility`) comprend un message que toutes ses sous-classes comprennent.
+
+Les déclarations proposées s'écrivent aussi : `(TypeDeclarer facts: f) declareClass: Account` (ou `declareMethod:`, `declareIvarsOf:`) ajoute les pragmas des arguments et du résultat qui manquent et les `<ivar:type:>` de `classTypes`, puis recompile ; au Browser, « Déclarer depuis les faits » (menu Types) le fait pour la méthode choisie, ou pour toute la classe sans méthode choisie. Ce sont des faits du monde clos : à relire.
 
 ## Mode strict et couverture
 
@@ -251,6 +259,10 @@ db checkTypes: true.                               "variables d'instance déclar
 (TypedBoundary named: 'essai') check: #deposit: arguments: {x} receiver: anAccount.
 ```
 
+## Champs du registre tirés des types
+
+Une classe dont toutes les variables d'instance sont déclarées (`classTypes`, `<ivar: #x type: 'T'>`, superclasses comprises) s'enregistre sans redéclarer ses champs : `aRegistry registerTyped: TaskWorkflow` (ou `registerTyped:validate:`). Les champs viennent des types, dans l'ordre des variables : `String`, `Symbol`, `Integer`, `Boolean`, `Float`, `Number`, `T | nil` (optionnel), `Array<T>`, `OrderedCollection<T>`, une classe (la classe elle-même, une superclasse ou une classe déjà enregistrée), une union. Mêmes types et même ordre que `register:fields:` écrit à la main : même empreinte de forme, donc les deux bouts d'un registre peuvent l'un s'en servir, l'autre pas. Une variable sans type ou d'un type qui ne se représente pas (bloc…) : `DataError`. La base objet n'a pas de schéma déclaré (elle range les variables d'instance) : rien à changer pour elle.
+
 ## Contrats à l'exécution
 
 En test ou en débogage, `TypeContracts` recompile les méthodes typées d'une classe ou d'un paquet avec des gardes ; coupés (par défaut), rien ne change. Une violation est une `TypeContractError` qui désigne le responsable : l'appelant (sa méthode) pour un argument, la méthode elle-même pour un résultat.
@@ -261,11 +273,29 @@ TypeContracts enablePackage: 'Banque'.   TypeContracts mode: #log.   TypeContrac
 TypeContracts disableAll.
 ```
 
+Au débogueur, « Vérifier les contrats et redémarrer » active les contrats de la classe de la méthode du cadre choisi et redémarre son appelant : l'appel refait passe par la méthode gardée, et une violation désigne le responsable. Dans Recette, « Couverture des types » (menu Affichage) montre la couverture des paquets des tests choisis (ou de tous) ; un paquet de tests « X-Tests » couvre aussi « X ».
+
 Au shell : `typecheck contracts: Account`, `typecheck contractsOff`. Les primitives ne sont pas gardées ; une méthode gardée garde sa source et ses lignes.
 
 ## Types et optimiseur
 
 `TypeSpeculation install: (TypeFacts package: 'Banque') run; yourself` donne à l'optimiseur adaptatif les types des receveurs des sites que son profil n'a pas vus (branches froides pendant la chauffe) : ils sont inlinés derrière des gardes de classe, comme ceux du profil. `TypeSpeculation uninstall` revient au profil seul (par défaut).
+
+Les sites vers un retour rapide ou un accesseur ne sont pas proposés (l'envoi coûte moins que l'appelée derrière ses gardes). Mesurée sur les bancs, la spéculation n'ajoute aucun site (le profil voit tous les sites chauds) : elle n'est pas active par défaut. Indépendamment des types, l'optimiseur retire la garde d'un site dont la classe du receveur est **prouvée** (`OptProof` : `self` d'une classe sans sous-classe, littéraux, temporaires qui ne tiennent qu'eux ; jamais un argument ni une variable d'instance, qu'aucune déclaration ne garantit à l'exécution).
+
+## Envois lointains
+
+Un mandataire se type par ce qu'il désigne : `eventual` rend `EventualRef<self>`, et `FarRef<T>`, `LightRef<T>`, `Promise<T>` s'écrivent dans les déclarations. Un message hors du protocole du mandataire (celui-ci le transmet) est vérifié contre `T` et rend une promesse de son résultat ; une promesse de promesse est une promesse :
+
+```smalltalk
+transfer: acct [
+  <arg: #acct type: 'FarRef<Account>'>
+  ^acct deposit: 10                       "Promise<Integer> ; #depositt: ou deposit: 'dix' : signalés"
+]
+(anAccount eventual balance) wait           "Integer"
+```
+
+Les messages du mandataire lui-même (`then:`, `wait`, `printString`…) gardent leurs signatures (`Promise<T> wait -> T`) ; un mandataire sans type désigné (`FarRef`) n'est pas vérifié.
 
 ## Refactorings guidés par les types et CI
 

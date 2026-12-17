@@ -6,7 +6,7 @@ sum [
 t : Integer — valeur affectée
 true
 (pas de bulle)
-t : Integer — inféré : fixé par la première affectation (ligne 3)
+t : Integer — inféré : union des affectations
 ⚠ Integer ne comprend pas #,
 (pas de bulle)
 x : Integer — variable d'instance déclarée
@@ -20,6 +20,6 @@ nil
 (pas de bulle)
 (pas de type ici)
 t : Integer — valeur affectée
-w : Integer — inféré : fixé par la première affectation (ligne 1)
+w : Integer — inféré : union des affectations
 ⚠ Integer ne comprend pas #,
 false

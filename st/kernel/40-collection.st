@@ -69,6 +69,12 @@ Collection extend [
 ]
 
 SequenceableCollection extend [
+  "élément de rang i, ou la valeur de aBlock si i n'est pas un rang (entier de 1 à size)"
+  at: i ifAbsent: aBlock [
+    ^(i isInteger and: [i >= 1 and: [i <= self size]])
+      ifTrue: [self at: i]
+      ifFalse: [aBlock value]
+  ]
   first [ ^self at: 1 ]
   last [ ^self at: self size ]
   do: aBlock [

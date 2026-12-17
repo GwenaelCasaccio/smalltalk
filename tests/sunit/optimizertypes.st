@@ -26,6 +26,19 @@ Object subclass: OtDriver [
   other: n [ ^bench cold: OtOther new flag: true n: n ]
 ]
 
+"retours rapides (épique #258, étape 4) : un site typé vers eux n'est pas proposé"
+Object subclass: OtQuickA [ | x | qx [ ^x ] setX: a [ x := a ] ]
+Object subclass: OtQuickB [ qx [ ^7 ] ]
+Object subclass: OtQuickBench [
+  qcold: p flag: f n: n [ | s | s := 0. 1 to: n do: [:i | s := s + i. f ifTrue: [s := s + p qx]]. ^s ]
+]
+Object subclass: OtQuickDriver [
+  | bench point |
+  setUp [ bench := OtQuickBench new. point := OtQuickA new. point setX: 2 ]
+  hot: f n: n [ ^bench qcold: point flag: f n: n ]
+  other: n [ ^bench qcold: OtQuickB new flag: true n: n ]
+]
+
 TestCase subclass: OptimizerTypesTest [
   | d |
   OptimizerTypesTest class >> defaultTimeoutMs [ ^120000 ]
@@ -68,6 +81,23 @@ TestCase subclass: OptimizerTypesTest [
     (self expect: (s classesOf: TyType any) isNil) to beTrue.
     (self expect: (s classesOf: (TypeParser parse: 'Object')) isNil) to beTrue.
     (self expect: ((s sitesOf: self cold) values includes: {OtOther. OtPoint})) to beTrue
+  ]
+  testQuickSiteNotProposed [
+    | q m n f |
+    q := OtQuickDriver new. q setUp.
+    m := OtQuickBench >> 'qcold:flag:n:' asSymbol.
+    n := 0.
+    [m sendProfile isNil and: [n < 30000]] whileTrue: [q hot: false n: 3. n := n + 1].
+    m sendProfile isNil ifTrue: [^self skip: 'JIT des méthodes coupé'].
+    5 timesRepeat: [q hot: false n: 3].
+    Optimizer forget: m.
+    f := TypeFacts on: {OtQuickA. OtQuickB. OtQuickBench. OtQuickDriver}.
+    f run.
+    "les faits voient bien les deux classes au site"
+    (self expect: ((TypeSpeculation on: f) sitesOf: m) values notEmpty) to beTrue.
+    TypeSpeculation install: f.
+    (self expect: (Optimizer versionOf: m) isNil) to beTrue.
+    (self expect: (q hot: true n: 10)) to equal: 75
   ]
   testColdSiteInlinedFromTypes [
     | m v before after |

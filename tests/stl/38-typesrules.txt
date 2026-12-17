@@ -1,0 +1,15 @@
+== d'un mandataire : (aucun)
+inheritsFrom: : (aucun)
+sans inheritsFrom: : ('Behavior ne comprend pas #suite' )
+respondsTo: : (aucun)
+superclass == : (aucun)
+isInteger faux : (aucun)
+isInteger vrai : ('Integer ne comprend pas #at:' )
+bloc récursif : (aucun)
+raisedTo: entier : (aucun)
+raisedTo: flottant : ('SmallFloat64 ne comprend pas #even' )
+intervalle de flottants : (aucun)
+#absent
+2
+#absent
+(#error 'to: : une colonne attendue (A to: C)' )

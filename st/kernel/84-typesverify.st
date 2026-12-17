@@ -164,9 +164,9 @@ Object subclass: TyBytecodeInferrer [
   ]
   "longueur d'un bytecode (opcode et opérandes : aucun, un octet, deux octets)"
   lengthOf: op [
-    (op <= 3 or: [op = 13 or: [op = 14 or: [(op between: 17 and: 19) or: [(op between: 24 and: 25) or: [op = 27]]]]]) ifTrue: [^1].
-    (op = 8 or: [op = 12 or: [op = 15 or: [op = 16 or: [(op between: 20 and: 22) or: [op >= 26]]]]]) ifTrue: [^3].
-    ^2
+    "table littérale (un accès au lieu d'une suite de comparaisons) ; au-delà : 3 octets"
+    op < 36 ifTrue: [^#(1 1 1 1 2 2 2 2 3 2 2 2 3 1 1 3 3 1 1 1 3 3 3 2 1 1 3 1 3 3 3 3 3 3 3 3) at: op + 1].
+    ^3
   ]
   infer: m [
     | pc op x y n live t home |
@@ -291,7 +291,17 @@ TypeEnvironment extend [
    oubliée avec les annotations (une méthode a changé)"
   "base de faits (84-typeszfacts.st) : arguments, variables d'instance et résultats inférés entre
    les méthodes ; nil : aucune (par défaut). Seulement une base complète."
-  typeFacts [ ^typeFacts ]
+  typeFacts [
+    "tenue à jour à la lecture (épique #258, étape 3) : une méthode compilée depuis le calcul fait
+     refaire ses faits et ceux qui en dépendent (TypeFacts>>refresh) ; pendant ce calcul, la base
+     telle qu'elle est"
+    (typeFacts isNil or: [refreshingFacts == true]) ifTrue: [^typeFacts].
+    typeFacts isStale ifTrue: [| n |
+      refreshingFacts := true.
+      n := [typeFacts refresh] ensure: [refreshingFacts := false].
+      n > 0 ifTrue: [inferred := nil. self noteChange: #all]].
+    ^typeFacts
+  ]
   typeFacts: aTypeFacts [
     typeFacts := (aTypeFacts notNil and: [aTypeFacts isComplete]) ifTrue: [aTypeFacts] ifFalse: [nil].
     self noteChange: #all
@@ -332,6 +342,8 @@ TypeEnvironment extend [
           impls isEmpty ifTrue: [nil] ifFalse: [impls asArray]]]
   ]
   implementors [ ^implementors ifNil: [implementors := Dictionary new] ]
+  "le code a changé : implémentations et résultats gardés oubliés (index relu)"
+  forgetDerived [ self syncIndex. implementors := nil. inferred := nil ]
   "classes (et métaclasses) qui comprennent tous les sélecteurs sels ; nil si trop (plus de 64 :
    le receveur reste inconnu) ; gardé"
   classesUnderstandingAll: sels [
@@ -509,7 +521,7 @@ TypeEnvironment extend [
             ifTrue: [stats time: #inference during: [[TyBytecodeInferrer resultOf: m in: k env: self] ensure: [self inferring removeLast]]]
             ifFalse: [[TyBytecodeInferrer resultOf: m in: k env: self] ensure: [self inferring removeLast]]]].
     r := rec at: 1.
-    typeFacts isNil ifFalse: [r := self factResultOf: m base: r].
+    self typeFacts isNil ifFalse: [r := self factResultOf: m base: r].
     e := {m. r. (rec at: 2) asArray}.
     (self inferred at: k ifAbsentPut: [IdentityDictionary new]) at: sel put: e.
     self noteInferred: e.
@@ -521,7 +533,7 @@ TypeEnvironment extend [
    possibleNils) ; any ou rien : celui de l'inférence par méthode"
   factResultOf: m base: r [
     | t |
-    t := typeFacts resultOf: m.
+    t := self typeFacts resultOf: m.
     (t isNil or: [t isAny or: [t isNever or: [t isSelfType]]]) ifTrue: [^r].
     t := t withoutNil.
     t isNever ifTrue: [^r].
@@ -530,7 +542,7 @@ TypeEnvironment extend [
   "type inféré d'un argument (i) d'une méthode vérifiée, sans nil ; nil sans base ou s'il n'y en a pas"
   factArgType: i selector: sel class: c [
     | m t |
-    typeFacts isNil ifTrue: [^nil].
+    self typeFacts isNil ifTrue: [^nil].
     m := c compiledMethodAt: sel ifAbsent: [nil].
     m isNil ifTrue: [^nil].
     t := (typeFacts argTypesOf: m) ifNil: [^nil] ifNotNil: [:a | a at: i ifAbsent: [^nil]].
@@ -541,7 +553,7 @@ TypeEnvironment extend [
   "type inféré d'une variable d'instance (nom) de la classe c, sans nil"
   factIvarType: aString class: c [
     | t |
-    typeFacts isNil ifTrue: [^nil].
+    self typeFacts isNil ifTrue: [^nil].
     t := typeFacts ivarTypeNamed: aString in: c.
     t isNil ifTrue: [^nil].
     t := t withoutNil.
@@ -787,7 +799,7 @@ TyClassInfo extend [
 ]
 
 Object subclass: TypeChecker [
-  | env ctx selfType className meta returnType problems bindings facts assigned methodName returns received receivedMemo spans decls liveValues liveGlobals strict strictIvars |
+  | env ctx selfType className meta returnType problems bindings facts assigned methodName returns received receivedMemo spans decls liveValues liveGlobals strict strictIvars exactNext quiet |
   "vérification au Ctrl-S du Browser (TypeChecker enabled:, 94-typestools.st)"
   Enabled := true.
   "--- entrées"
@@ -1216,6 +1228,9 @@ Object subclass: TypeChecker [
     | name b t |
     name := node variable name asString.
     b := bindings at: name ifAbsent: [nil].
+    "v := [… v …] : dans le bloc (exécuté plus tard), v est le bloc lui-même (bloc récursif), pas sa
+     valeur d'avant"
+    (node value isBlock and: [b notNil and: [b kind == #inferred]]) ifTrue: [facts at: name put: TyType any].
     t := (b notNil and: [b declared notNil]) ifTrue: [self typeOf: node value expected: b declared] ifFalse: [self typeOf: node value].
     assigned add: name.
     spans isNil ifFalse: [self note: node variable type: t].
@@ -1225,15 +1240,16 @@ Object subclass: TypeChecker [
       facts removeKey: name ifAbsent: [nil]. ^t].
     b kind == #inferred
       ifTrue: [
-        "temporaire sans type écrit : la première affectation non nil fixe son type (élargi) ; une
-         affectation d'un autre type est signalée ; nil reste permis (le type admet alors nil) ; la
-         dernière affectation vaut jusqu'à la suivante"
+        "temporaire sans type écrit : son type est l'union (élargie) de ses affectations, comme un let
+         TypeScript sans valeur initiale ; la dernière affectation vaut jusqu'à la suivante. En mode
+         strict seulement, la première affectation non nil fixe le type et une affectation d'un autre
+         type est signalée (hors mode strict : 104 signalements classés à la main, aucun vrai problème)"
         env stats isNil ifFalse: [env stats note: #temp type: t].
         t isNever ifFalse: [
           "self rangé dans une variable : la classe (la variable peut ensuite recevoir une autre
            instance de la classe)"
           t isSelfType ifTrue: [t := selfType].
-          self checkFixed: b with: t at: node.
+          strict == true ifTrue: [self checkFixed: b with: t at: node].
           b declared: (b declared isNil ifTrue: [self widen: t] ifFalse: [TyType union: {b declared. self widen: t}]).
           facts at: name put: (self widen: t)]]
       ifFalse: [
@@ -1308,29 +1324,68 @@ Object subclass: TypeChecker [
   saveScope [ ^{self copyOf: bindings. self copyOf: facts. assigned size} ]
   "après le bloc, une variable affectée dedans vaut l'union de son type d'avant et de sa dernière
    valeur dans le bloc (la branche a pu ne pas s'exécuter)"
-  restoreScope: saved [
-    | inner innerFacts before |
+  restoreScope: saved [ ^self restoreScope: saved exact: false ]
+  "exact : le bloc a été exécuté en entier (une des deux branches d'un ifTrue:ifFalse:) : une
+   variable affectée dedans vaut sa dernière valeur, sans l'union avec son type d'avant"
+  restoreScope: saved exact: exact [
+    | inner innerFacts innerBindings before |
     inner := (assigned copyFrom: (saved at: 3) + 1 to: assigned size) asArray.
     innerFacts := facts.
+    innerBindings := bindings.
     bindings := saved at: 1.
     facts := saved at: 2.
+    "branche exécutée en entier : son état de fin vaut (rétrécissements compris), sauf ses propres
+     variables (temporaires et argument du bloc)"
+    exact ifTrue: [
+      facts := Dictionary new.
+      innerFacts keysAndValuesDo: [:k :v |
+        ((innerBindings includesKey: k) and: [(bindings includesKey: k) not]) ifFalse: [facts at: k put: v]].
+      ^self].
     inner do: [:n | | b |
       b := bindings at: n ifAbsent: [nil].
       before := facts at: n ifAbsent: [b isNil ifTrue: [nil] ifFalse: [b declared]].
-      ((innerFacts includesKey: n) and: [before notNil])
-        ifTrue: [facts at: n put: (TyType union: {before. innerFacts at: n})]
+      ((innerFacts includesKey: n) and: [exact or: [before notNil]])
+        ifTrue: [facts at: n put: (exact ifTrue: [innerFacts at: n] ifFalse: [TyType union: {before. innerFacts at: n}])]
         ifFalse: [facts removeKey: n ifAbsent: [nil]]]
   ]
   "bloc inliné (branche, corps de boucle) : rétrécissement donné, mêmes variables"
   typeOfInlined: node facts: someFacts [
-    | saved r |
+    | saved r exact |
+    exact := exactNext == true.
+    exactNext := false.
     node isBlock ifFalse: [^self typeOfSend: #value receiverType: (self typeOf: node) args: #() at: node].
     saved := self saveScope.
     someFacts keysAndValuesDo: [:k :v | facts at: k put: v].
     self declareTemps: node temporaries pragmas: node body pragmas.
     r := self typeOfStatements: node statements.
-    self restoreScope: saved.
+    self restoreScope: saved exact: exact.
     ^r
+  ]
+  "les deux branches d'un ifTrue:ifFalse: ou d'un ifNil:ifNotNil: : chacune part de l'état d'avant
+   (pas de la fin de l'autre) et garde sa fin exacte ; après, l'union des fins des branches qui ne
+   sortent pas toujours (une variable sans fait dans l'une n'en a plus). aBlock rend le type d'une
+   branche, son argument et son indice"
+  branches: args do: aBlock [
+    | start ends ts |
+    start := self copyOf: facts.
+    ends := OrderedCollection new.
+    ts := OrderedCollection new.
+    args doWithIndex: [:a :i |
+      facts := self copyOf: start.
+      exactNext := true.
+      ts add: (aBlock value: a value: i).
+      exactNext := false.
+      (a isBlock and: [self alwaysExits: a]) ifFalse: [ends add: facts]].
+    ends isEmpty
+      ifTrue: [facts := start]
+      ifFalse: [
+        facts := ends first.
+        (ends copyFrom: 2 to: ends size) do: [:e |
+          facts keys do: [:k |
+            (e includesKey: k)
+              ifTrue: [facts at: k put: (TyType union: {facts at: k. e at: k})]
+              ifFalse: [facts removeKey: k]]]].
+    ^ts
   ]
   typeOfCascade: node [
     | r t |
@@ -1446,8 +1501,12 @@ Object subclass: TypeChecker [
   "envoi de sel à une valeur de type r : compris par chaque membre, arguments, résultat"
   typeOfSend: sel receiverType: r args: argNodes at: node [
     | sigs results ok argTypes |
+    "== : envoi spécial jamais cherché (comparaison d'identité), compris de tout objet, même d'un
+     mandataire sans superclasse ; son argument est vu pour ses propres problèmes"
+    sel == #== ifTrue: [argNodes do: [:x | self typeOf: x]. ^TyRef name: 'Boolean' args: #()].
     (r isBlockType and: [#(#value #value: #value:value: #value:value:value: #value:value:value:value:) includes: sel]) ifTrue: [
       ^self typeOfBlockValue: r args: argNodes at: node].
+    (self farTargetOf: r selector: sel) ifNotNil: [:t | ^self typeOfFarSend: sel target: t args: argNodes at: node].
     sigs := OrderedCollection new.
     ok := true.
     r isAny ifFalse: [
@@ -1477,6 +1536,32 @@ Object subclass: TypeChecker [
     (r isAny or: [sigs isEmpty]) ifTrue: [^TyType any].
     results := sigs collect: [:s | s result].
     ^TyType union: results
+  ]
+  "--- envois lointains (épique #258, étape 6). Un mandataire typé par ce qu'il désigne
+   (EventualRef<T>, FarRef<T>, LightRef<T>, Promise<T>) transmet ce qu'il ne comprend pas : un tel
+   envoi est vérifié contre la signature de T (sélecteur inconnu, argument contraire) et rend une
+   promesse du résultat, Promise<R> (une promesse de promesse est une promesse : chaînage). Les
+   messages du mandataire lui-même (then:, wait, printString…) gardent les leurs ; sans type désigné
+   (T absent ou any) : rien de vérifié, Promise<any>."
+  farTargetOf: r selector: sel [
+    | c |
+    (r isRef and: [r args size <= 1 and: [#('EventualRef' 'FarRef' 'LightRef' 'Promise') includes: r name]]) ifFalse: [^nil].
+    c := TypeEnvironment classNamed: r.
+    (c canUnderstand: sel) ifTrue: [^nil].
+    ^r args isEmpty ifTrue: [TyType any] ifFalse: [r args first]
+  ]
+  typeOfFarSend: sel target: t args: argNodes at: node [
+    | rt |
+    (t isAny or: [t isUnknown]) ifTrue: [
+      argNodes do: [:a | self typeOf: a].
+      ^TyRef name: 'Promise' args: {TyType any}].
+    rt := self typeOfSend: sel receiverType: t args: argNodes at: node.
+    ^TyRef name: 'Promise' args: {self promisedTypeOf: rt}
+  ]
+  "type promis par une valeur (celui de la promesse qu'elle est, ou elle-même)"
+  promisedTypeOf: t [
+    (t isRef and: [t name = 'Promise']) ifTrue: [^t args isEmpty ifTrue: [TyType any] ifFalse: [self promisedTypeOf: t args first]].
+    ^t
   ]
   "arguments d'un envoi générique : les autres d'abord (liaisons), puis les blocs littéraux avec les
    types attendus en partie liés (leur résultat lie le reste)"
@@ -1534,6 +1619,8 @@ Object subclass: TypeChecker [
     cond := self conditionFacts: node receiver.
     ts := OrderedCollection new.
     f := (sel == #ifTrue: or: [sel == #ifTrue:ifFalse:]) ifTrue: [#(1 2)] ifFalse: [#(2 1)].
+    node arguments size = 2 ifTrue: [
+      ^TyType union: (self branches: node arguments do: [:a :i | self typeOfInlined: a facts: (cond at: (f at: i))])].
     node arguments doWithIndex: [:a :i | ts add: (self typeOfInlined: a facts: (cond at: (f at: i)))].
     node arguments size = 1 ifTrue: [ts add: TyType nilType].
     ^TyType union: ts
@@ -1546,7 +1633,25 @@ Object subclass: TypeChecker [
     self checkCondition: (self typeOfInlined: node arguments first facts: (cond at: (node selector == #and: ifTrue: [1] ifFalse: [2]))) at: node arguments first.
     ^TyType named: 'Boolean'
   ]
-  typeOfWhile: node [
+  "boucle en ligne (aNode) : un tour voit ce que le tour précédent a affecté. Si la boucle affecte une
+   variable d'avant elle : un passage silencieux (problèmes, déclarations relevées et statistiques
+   remis), dont la fin (l'entrée unie à la fin d'un tour) est l'entrée du vrai passage ; dans un
+   passage silencieux, une boucle imbriquée n'est vue qu'une fois (coût linéaire)"
+  loop: aBlock over: aNode [
+    | np nd st outer |
+    quiet == true ifTrue: [^aBlock value].
+    outer := false.
+    aNode nodesDo: [:n | (outer not and: [n isAssignment and: [bindings includesKey: n variable name asString]]) ifTrue: [outer := true]].
+    outer ifFalse: [^aBlock value].
+    np := problems size. nd := decls isNil ifTrue: [0] ifFalse: [decls size]. st := env stats.
+    quiet := true. env stats: nil.
+    [aBlock value] ensure: [quiet := false. env stats: st].
+    [problems size > np] whileTrue: [problems removeLast].
+    decls isNil ifFalse: [[decls size > nd] whileTrue: [decls removeLast]].
+    ^aBlock value
+  ]
+  typeOfWhile: node [ ^self loop: [self typeOfWhileOnce: node] over: node ]
+  typeOfWhileOnce: node [
     | cond rt c |
     rt := self typeOfInlined: node receiver facts: Dictionary new.
     (#(#whileTrue: #whileFalse:) includes: node selector) ifTrue: [
@@ -1564,11 +1669,12 @@ Object subclass: TypeChecker [
       t := self typeOf: a.
       (self assignable: t to: (TyType named: 'Integer')) ifFalse: [self problem: 'to:do: : ' , t printString , ' au lieu de Integer' at: a]].
     blk := node arguments last.
-    saved := self saveScope.
-    blk argumentNames do: [:a | bindings at: a asString put: (TyBinding name: a asString type: (TyType named: 'Integer') kind: #arg)].
-    d := Dictionary new.
-    self typeOfInlined: blk facts: d.
-    self restoreScope: saved.
+    self loop: [
+      saved := self saveScope.
+      blk argumentNames do: [:a | bindings at: a asString put: (TyBinding name: a asString type: (TyType named: 'Integer') kind: #arg)].
+      d := Dictionary new.
+      self typeOfInlined: blk facts: d.
+      self restoreScope: saved] over: blk.
     ^rt
   ]
   typeOfIfNil: node [
@@ -1577,6 +1683,11 @@ Object subclass: TypeChecker [
     rt := self typeOf: node receiver.
     nonNil := rt withoutNil.
     ts := OrderedCollection new.
+    node arguments size = 2 ifTrue: [
+      ^TyType union: (self branches: node arguments do: [:a :i |
+        ((TySig selector: sel args: #() result: nil) keywords at: i) = 'ifNil:'
+          ifTrue: [self typeOfInlined: a facts: Dictionary new]
+          ifFalse: [self typeOfNotNilBlock: a value: nonNil]])].
     node arguments doWithIndex: [:a :i | | kw |
       kw := (TySig selector: sel args: #() result: nil) keywords at: i.
       kw = 'ifNil:'
@@ -1586,12 +1697,14 @@ Object subclass: TypeChecker [
     ^TyType union: ts
   ]
   typeOfNotNilBlock: a value: aType [
-    | saved r |
+    | saved r exact |
     (a isBlock and: [a numArgs = 1]) ifFalse: [^self typeOfInlined: a facts: Dictionary new].
+    exact := exactNext == true.
     saved := self saveScope.
     bindings at: a argumentNames first asString put: (TyBinding name: a argumentNames first asString type: aType kind: #arg).
+    exactNext := exact.
     r := self typeOfInlined: a facts: Dictionary new.
-    self restoreScope: saved.
+    self restoreScope: saved exact: exact.
     ^r
   ]
 
@@ -1620,6 +1733,13 @@ Object subclass: TypeChecker [
       (a at: 2) keysAndValuesDo: [:k :x | r at: k put: x].
       (b at: 2) keysAndValuesDo: [:k :x | r at: k put: x].
       ^{Dictionary new. r}].
+    "v superclass == C (C classe nommée) : v hérite de C, sa métaclasse (vrai seulement)"
+    ((sel == #== and: [node receiver isMessage and: [node receiver selector == #superclass and: [node receiver receiver isVariable]]])
+        and: [node arguments first isVariable]) ifTrue: [| g w |
+      w := node receiver receiver name asString.
+      g := Smalltalk at: node arguments first name ifAbsent: [nil].
+      ((g notNil and: [g isKindOf: Behavior]) and: [(#('self' 'super' 'thisContext') includes: w) not]) ifTrue: [
+        ^{Dictionary new at: w put: (TyMeta of: (TyRef name: g name asString args: #())); yourself. Dictionary new}]].
     "(v := expression) notNil : le test porte sur v (déjà affectée quand la condition est vue)"
     v := node receiver isVariable
       ifTrue: [node receiver name asString]
@@ -1639,13 +1759,30 @@ Object subclass: TypeChecker [
         rest := t members reject: [:m | (m isAny or: [m isUnknown]) not and: [self assignable: m to: c]].
         ^{Dictionary new at: v put: c; yourself.
           (t isUnion and: [rest size < t members size]) ifTrue: [Dictionary new at: v put: (TyType union: rest); yourself] ifFalse: [Dictionary new]}]].
+    "une classe qui hérite d'une classe nommée : sa métaclasse (vrai seulement : faux n'exclut rien)"
+    ((sel == #inheritsFrom: or: [sel == #includesBehavior:]) and: [node arguments first isVariable]) ifTrue: [| g |
+      g := Smalltalk at: node arguments first name ifAbsent: [nil].
+      (g notNil and: [g isKindOf: Behavior]) ifTrue: [
+        ^{Dictionary new at: v put: (TyMeta of: (TyRef name: g name asString args: #())); yourself. Dictionary new}]].
+    "comprend le message : any (le type ne dit pas « comprend sel »)"
+    (sel == #respondsTo: and: [node arguments first isLiteral and: [node arguments first value isSymbol]]) ifTrue: [
+      ^{Dictionary new at: v put: TyType any; yourself. Dictionary new}].
     (#(#isString #isSymbol #isInteger #isNumber #isCharacter #isArray) includes: sel) ifTrue: [| n |
       n := (Dictionary new at: #isString put: 'String'; at: #isSymbol put: 'Symbol'; at: #isInteger put: 'Integer';
         at: #isNumber put: 'Number'; at: #isCharacter put: 'Character'; at: #isArray put: 'Array'; yourself) at: sel.
-      ^{Dictionary new at: v put: (TyRef name: n args: #()); yourself. Dictionary new}].
+      "faux : les membres de l'union qui sont de ce genre sont exclus (comme isKindOf:)"
+      ^{Dictionary new at: v put: (TyRef name: n args: #()); yourself. self facts: v type: t without: n}].
     ^none
   ]
   isNilNode: n [ ^n isVariable and: [n name == #nil] ]
+  "faits de v quand elle n'est pas de la classe nommée : l'union sans ses membres de cette classe"
+  facts: v type: t without: aName [
+    | c rest |
+    t isUnion ifFalse: [^Dictionary new].
+    c := TyRef name: aName args: #().
+    rest := t members reject: [:m | (m isAny or: [m isUnknown]) not and: [self assignable: m to: c]].
+    ^(rest isEmpty or: [rest size = t members size]) ifTrue: [Dictionary new] ifFalse: [Dictionary new at: v put: (TyType union: rest); yourself]
+  ]
   typeOfVariableNamed: aString [
     | b |
     (facts includesKey: aString) ifTrue: [^facts at: aString].

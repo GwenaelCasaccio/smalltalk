@@ -105,8 +105,9 @@ Object subclass: OutlineSandbox [
     r := DataRegistry new.
     ostr := DataType optional: DataType string.
     osym := DataType optional: DataType symbol.
-    r register: Date fields: {#days -> DataType integer}.
-    r register: TaskWorkflow fields: {#states -> (DataType arrayOf: DataType symbol). #doneStates -> (DataType arrayOf: DataType symbol)}
+    "champs tirés des types écrits (classTypes) : days Integer ; states et doneStates Array<Symbol>"
+    r registerTyped: Date.
+    r registerTyped: TaskWorkflow
       validate: [:w |
         w states isEmpty ifTrue: [DataError signal: 'empty workflow'].
         (w doneStates allSatisfy: [:x | w states includes: x]) ifFalse: [DataError signal: 'unknown done state']].

@@ -56,10 +56,13 @@ TestCase subclass: InventoryTest [
    class >> evaluateParts:with: (VmWorld : vérification répartie dans des VM enfants), épique #214 ;
    789 -> 790 : TypeFacts>>verifyLive (Smalltalk gc : faits vérifiés contre les objets vivants, épique
    #214, étape 2). #writtenClassVariables 204 -> 205 : Optimizer TypeHints (déclarée partagée : les
-   types comme points de départ de l'optimiseur, épique #214, étape 8)"
+   types comme points de départ de l'optimiseur, épique #214, étape 8) ; 205 -> 206 (2026-12-16) :
+   SubclassIndex Cache (déclarée partagée, gardée pour l'hôte seulement), index des sous-classes refait
+   quand Smalltalk classGeneration change : Behavior>>subclasses balayait toutes les classes à chaque
+   appel (3,2 millions d'instructions par version de l'optimiseur : OptProof, épique #258)"
   InventoryTest class >> ceilings [
     ^#(#(#service 16) #(#state 9) #(#serviceMethods 790) #(#stateMethods 18)
-       #(#writtenClassVariables 205) #(#stateClassVariables 22) #(#undeclaredClassVariables 174) #(#primitiveMethods 316))
+       #(#writtenClassVariables 206) #(#stateClassVariables 22) #(#undeclaredClassVariables 174) #(#primitiveMethods 316))
   ]
   testCeilings [
     | s |

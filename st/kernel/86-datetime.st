@@ -35,12 +35,12 @@ Magnitude subclass: Duration [
       h := (s copyFrom: 1 to: k - 1) trimSeparators.
       n := (s copyFrom: k + 1 to: s size) trimSeparators.
       (h isEmpty or: [h size > 6 or: [n size > 2]]) ifTrue: [^nil].
-      ^self seconds: h asInteger * 3600 + ((n isEmpty ifTrue: [0] ifFalse: [n asInteger]) * 60)].
+      ^self seconds: (h asInteger ifNil: [^nil]) * 3600 + ((n isEmpty ifTrue: [0] ifFalse: [n asInteger ifNil: [^nil]]) * 60)].
     parts := s substrings.
     parts size = 2 ifFalse: [^nil].
     n := parts first.
     ((n allSatisfy: [:c | c isDigit]) and: [n size between: 1 and: 9]) ifFalse: [^nil].
-    n := n asInteger.
+    n := n asInteger ifNil: [^nil].
     unit := parts last.
     (#('min' 'minute' 'minutes' 'mn') includes: unit) ifTrue: [^self minutes: n].
     (#('h' 'hour' 'hours' 'heure' 'heures') includes: unit) ifTrue: [^self hours: n].
@@ -136,8 +136,7 @@ Magnitude subclass: Time [
     | parts n |
     parts := aString trimSeparators splitOn: $:.
     (parts size between: 2 and: 3) ifFalse: [^nil].
-    n := parts collect: [:p | (p notEmpty and: [p size <= 2 and: [p allSatisfy: [:c | c isDigit]]]) ifTrue: [p asInteger] ifFalse: [nil]].
-    (n includes: nil) ifTrue: [^nil].
+    n := parts collect: [:p | (p notEmpty and: [p size <= 2 and: [p allSatisfy: [:c | c isDigit]]]) ifTrue: [p asInteger ifNil: [^nil]] ifFalse: [^nil]].
     ((parts at: 2) size = 2 and: [parts size = 2 or: [(parts at: 3) size = 2]]) ifFalse: [^nil].
     ((n at: 1) <= 23 and: [(n at: 2) <= 59 and: [n size = 2 or: [(n at: 3) <= 59]]]) ifFalse: [^nil].
     ^self hour: (n at: 1) minute: (n at: 2) second: (n size = 3 ifTrue: [n at: 3] ifFalse: [0])

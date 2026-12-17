@@ -111,7 +111,7 @@ TypeDeclarations subclass: KernelTypes [
       'max: Number -> Number' 'min: Number -> Number' 'between: Number and: Number -> Boolean'
       'abs -> Number' 'negated -> Number' 'squared -> Number' 'sign -> Integer' 'isZero -> Boolean' 'negative -> Boolean'
       'positive -> Boolean' 'strictlyPositive -> Boolean' 'to: Number -> Interval' 'to: Number by: Number -> Interval'
-      'to: Number do: [:Integer | any] -> self' 'to: Number by: Number do: [:Integer | any] -> self').
+      'to: Number do: [:Number | any] -> self' 'to: Number by: Number do: [:Number | any] -> self').
     "arguments : tout nombre (le résultat est du genre le plus général ; Integer comprend les grands
      entiers)"
     env class: 'Integer' sigs: #('<N: Number> + N -> N' '<N: Number> - N -> N' '<N: Number> * N -> N' '/ Number -> Number'
@@ -119,14 +119,14 @@ TypeDeclarations subclass: KernelTypes [
       '< Number -> Boolean' '<= Number -> Boolean' '> Number -> Boolean' '>= Number -> Boolean'
       'max: Integer -> Integer' 'min: Integer -> Integer' 'between: Integer and: Integer -> Boolean'
       'abs -> Integer' 'negated -> Integer' 'squared -> Integer' 'gcd: Integer -> Integer' 'lcm: Integer -> Integer'
-      'factorial -> Integer' 'raisedTo: Integer -> Integer' 'even -> Boolean' 'odd -> Boolean' 'isPrime -> Boolean'
+      'factorial -> Integer' '<N: Number> raisedTo: N -> N' 'even -> Boolean' 'odd -> Boolean' 'isPrime -> Boolean'
       'bitAnd: Integer -> Integer' 'bitOr: Integer -> Integer' 'bitXor: Integer -> Integer' 'bitShift: Integer -> Integer'
       'asCharacter -> Character' 'asInteger -> Integer' 'timesRepeat: [any] -> self' 'printString: Integer -> String'
       'printString -> String' 'printPaddedWith: Character to: Integer -> String' 'radix: Integer -> String').
     env classSide: 'SmallInteger' sigs: #('maxVal -> Integer' 'minVal -> Integer').
     env class: 'LargePositiveInteger' sigs: #('negative -> Boolean' 'digitLength -> Integer' 'digitAt: Integer -> Integer').
     env class: 'Integer' sigs: #('quoRem: Integer -> Array<Integer>' 'digitLength -> Integer' 'digitAt: Integer -> Integer'
-      'isLarge -> Boolean').
+      'isLarge -> Boolean' 'to: Number do: [:Integer | any] -> self' 'to: Number by: Integer do: [:Integer | any] -> self').
     env classSide: 'Integer' sigs: #('fromBytes: ByteArray negative: Boolean -> Integer').
     env class: 'Fraction' sigs: #('numerator -> Integer' 'denominator -> Integer' '+ Number -> Number' '- Number -> Number'
       '* Number -> Number' '/ Number -> Number' '// Number -> Integer' 'truncated -> Integer' 'floor -> Integer'
@@ -162,7 +162,7 @@ TypeDeclarations subclass: KernelTypes [
       'asArray -> Array<T>' 'asOrderedCollection -> OrderedCollection<T>' 'do: [:T | any] separatedBy: [any] -> self'
       'max -> T' 'min -> T' 'asSet -> Set<T>' 'asSortedCollection -> SortedCollection<T>'
       'asSortedCollection: [:T :T | Boolean] -> SortedCollection<T>').
-    env class: 'SequenceableCollection<T>' super: 'Collection<T>' sigs: #('first -> T' 'last -> T' ', SequenceableCollection<T> -> SequenceableCollection<T>'
+    env class: 'SequenceableCollection<T>' super: 'Collection<T>' sigs: #('first -> T' 'last -> T' '<R> at: Integer ifAbsent: [R] -> T | R' ', SequenceableCollection<T> -> SequenceableCollection<T>'
       'at: Integer -> T' 'at: Integer put: T -> T' 'indexOf: any -> Integer' 'copyFrom: Integer to: Integer -> SequenceableCollection<T>'
       'reversed -> SequenceableCollection<T>' 'reverse -> SequenceableCollection<T>'
       'doWithIndex: [:T :Integer | any] -> self' 'keysAndValuesDo: [:Integer :T | any] -> self' 'reverseDo: [:T | any] -> self'
@@ -183,7 +183,7 @@ TypeDeclarations subclass: KernelTypes [
       'sortBlock: [:T :T | Boolean] -> self' 'median -> T' 'copy -> self').
     env classSide: 'SortedCollection' sigs: #('sortBlock: [:any :any | Boolean] -> instance').
     env class: 'Interval' super: 'SequenceableCollection<Integer>' sigs: #('at: Integer -> Integer' 'size -> Integer').
-    env classSide: 'Interval' sigs: #('from: Integer to: Integer by: Integer -> Interval').
+    env classSide: 'Interval' sigs: #('from: Number to: Number by: Number -> Interval').
     env class: 'Dictionary<K, V>' super: 'Collection<V>' sigs: #('at: K -> V' 'at: K put: V -> V' '<R> at: K ifAbsent: [R] -> V | R'
       'at: K ifAbsentPut: [V] -> V' 'includesKey: K -> Boolean' 'removeKey: K -> V' '<R> removeKey: K ifAbsent: [R] -> V | R'
       'keys -> OrderedCollection<K>' 'values -> OrderedCollection<V>' 'keysAndValuesDo: [:K :V | any] -> self' 'keysDo: [:K | any] -> self'

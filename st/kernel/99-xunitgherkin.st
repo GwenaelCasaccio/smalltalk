@@ -284,10 +284,12 @@ docString   = ![pos]:p :open ?[self isDocOpen: open] ![self delimiterOf: open]:d
   cellsOf: aLine at: n [
     | cells cur i c |
     (aLine last = $|) ifFalse: [^self failAt: n message: 'une rangée de table finit par |'].
-    cells := OrderedCollection new. cur := nil. i := 1.
+    "une rangée commence par | (isRow:) : la première cellule s'ouvre après lui"
+    (aLine first = $|) ifFalse: [^self failAt: n message: 'une rangée de table commence par |'].
+    cells := OrderedCollection new. cur := WriteStream on: (String new: 16). i := 2.
     [i <= aLine size] whileTrue: [
       c := aLine at: i.
-      c = $| ifTrue: [cur isNil ifFalse: [cells add: cur contents trimSeparators]. cur := WriteStream on: (String new: 16)] ifFalse: [
+      c = $| ifTrue: [cells add: cur contents trimSeparators. cur := WriteStream on: (String new: 16)] ifFalse: [
       (c = $\ and: [i < aLine size]) ifTrue: [
         i := i + 1. c := aLine at: i.
         c = $n ifTrue: [cur nextPut: (Character value: 10)] ifFalse: [(c = $| or: [c = $\]) ifTrue: [cur nextPut: c] ifFalse: [cur nextPut: $\; nextPut: c]]]

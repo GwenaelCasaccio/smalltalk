@@ -34,7 +34,8 @@ Object subclass: BigText [
         top isNil ifTrue: [top := y]. bottom := y.
         left := left isNil ifTrue: [x] ifFalse: [left min: x].
         right := right isNil ifTrue: [x] ifFalse: [right max: x]]]].
-    top isNil ifTrue: [^#()].
+    "un pixel sombre a posé les quatre bords à la fois"
+    (top isNil or: [bottom isNil or: [left isNil or: [right isNil]]]) ifTrue: [^#()].
     out := OrderedCollection new.
     top to: bottom by: 2 do: [:y | | s |
       s := WriteStream on: String new.

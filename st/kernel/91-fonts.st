@@ -305,7 +305,8 @@ Object subclass: FontFace [
       ifTrue: [sx := ((pts at: 1) first + (pts at: n) first) / 2. sy := ((pts at: 1) at: 2) + ((pts at: n) at: 2) / 2. startIdx := 0]
       ifFalse: [sx := (pts at: startIdx) first. sy := (pts at: startIdx) at: 2].
     cmds add: {#m. sx. sy}.
-    pending := false.
+    "point de contrôle en attente : lu seulement quand pending est vrai"
+    pending := false. cx := 0. cy := 0.
     1 to: n do: [:k | | pt px py |
       pt := pts at: (startIdx + k - 1) \\ n + 1.
       px := pt first. py := pt at: 2.

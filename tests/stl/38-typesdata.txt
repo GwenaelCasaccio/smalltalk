@@ -1,0 +1,8 @@
+true
+true
+(#name->'string' #tag->'optional(symbol)' #nums->'array(integer)' #items->'ordered(string)' #other->'optional(object(DtRec))' #either->'union(integer,string)' )
+(#name #tag #nums #items #other #either #extra )
+a #t (1 2 ) ('u' ) b nil () () - 'z' 3
+false
+field b of DtHalf has no declared type
+field f : type [:Integer | Integer] is not representable (a class must be registered first)

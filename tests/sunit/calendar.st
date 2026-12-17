@@ -540,6 +540,16 @@ TestCase subclass: AgendaToolTest [
     app applyForm: v to: e.
     (self expect: e duration) to equal: 2 days
   ]
+  testFormCreatesAllDayEvent [
+    | v e |
+    self onFriday.
+    v := (app formFor: nil title: 'x') values.
+    "une date et heure donne son jour"
+    v at: #title put: 'Congé'; at: #allDay put: true; at: #start put: '2026-11-23 14:00'; at: #duration put: '1 j'.
+    app applyForm: v to: nil.
+    e := self work events last.
+    (self expect: {e title. e isAllDay. e start date isoString. e start time asSeconds}) to equal: {'Congé'. true. '2026-11-23'. 0}
+  ]
   testMoveToAnotherCalendar [
     | v sport |
     sport := app addCalendarNamed: 'Sport'.

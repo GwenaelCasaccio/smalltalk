@@ -536,7 +536,9 @@ Desktop extend [
   ]
   launch: anAppNameOrClass [
     | d |
-    (anAppNameOrClass isKindOf: Behavior) ifTrue: [^anAppNameOrClass launchIn: self].
+    (anAppNameOrClass isKindOf: Behavior) ifTrue: [
+      (anAppNameOrClass inheritsFrom: Application) ifFalse: [^self message: 'Pas une application : ' , anAppNameOrClass name].
+      ^anAppNameOrClass launchIn: self].
     d := Application descriptorNamed: anAppNameOrClass.
     d isNil ifTrue: [^self message: 'Application inconnue : ' , anAppNameOrClass displayString].
     ^d launchIn: self

@@ -43,13 +43,16 @@ jobs:
   smalltalk:
     name: Smalltalk (${{ matrix.name }})
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    # GC vérifié : chaque collecte parcourt le tas (« barrière manquante ») ; la suite y prend près
+    # de deux heures (119 min le 2026-12-16), d'où une limite à part
+    timeout-minutes: ${{ matrix.timeout || 120 }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - name: GC vérifié, jeune génération de 64 Ko
             env: ST_GC_VERIFY=1 ST_GC_YOUNG=65536
+            timeout: 180
           - name: marquage incrémental à petits pas
             env: ST_GC_STEP=200 ST_GC_YOUNG=65536
           - name: compilateur Smalltalk

@@ -8,6 +8,7 @@
 "--- états des tâches : suite cyclique d'états (symboles), dont certains sont « finis »"
 Object subclass: TaskWorkflow [
   | states doneStates |
+  TaskWorkflow class >> classTypes [ <ivar: #states type: 'Array<Symbol>'> <ivar: #doneStates type: 'Array<Symbol>'> ]
   TaskWorkflow class >> states: anArray done: doneArray [ ^self new setStates: anArray done: doneArray ]
   "#todo → #doing → #done"
   TaskWorkflow class >> default [ ^self states: #(#todo #doing #done) done: #(#done) ]

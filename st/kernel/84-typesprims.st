@@ -38,8 +38,13 @@ TypeDeclarations subclass: PrimitiveTypes [
     env class: 'SequenceableCollection' sigs: #('primReplaceFrom: Integer to: Integer with: any startingAt: Integer -> self').
     env class: 'LargePositiveInteger' sigs: #('primBytesFrom: Integer to: Integer with: Integer startingAt: Integer -> self').
     "mandataires sans superclasse : seuls ces deux messages ne sont pas transmis"
-    #('EventualRef' 'FarRef' 'LightRef' 'MembraneRef' 'Mock' 'Promise') do: [:n |
+    #('MembraneRef' 'Mock') do: [:n |
       env class: n sigs: #('class -> any' 'basicClass -> any' 'identityHash -> Integer')].
+    "mandataires typés par ce qu'ils désignent (envois lointains : TypeChecker>>farTargetOf:selector:)"
+    #('EventualRef' 'FarRef' 'LightRef' 'Promise') do: [:n |
+      env class: n , '<T>' sigs: #('class -> any' 'basicClass -> any' 'identityHash -> Integer')].
+    env class: 'Promise<T>' sigs: #('wait -> T').
+    env class: 'Object' sigs: #('eventual -> EventualRef<self>').
     env class: 'DbStub' sigs: #('identityHash -> Integer').
     env class: 'BlockClosure' sigs: #('onDo: any handler: [:Exception | any] -> any' 'primNewProcess -> Process'
       'value: any value: any value: any value: any -> any').
