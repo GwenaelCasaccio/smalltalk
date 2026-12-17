@@ -170,3 +170,72 @@ Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.m
   cache borné, page abîmée ; base : point de reprise incrémental (une feuille et le chemin), ouverture
   sans relire l'index, session d'avant un point de reprise qui lit encore son instantané puis
   oubli, ancien format lu et réécrit, `verify` d'un index abîmé ; défauts du fuzz).
+
+## Base objet serveur, étape 2 : coordinateur des commits (#286, 2026-12-17)
+- **Fait** (`st/kernel/89-dbstone.st`) : `DbStone`, la « stone » de GemStone. C'est un `ObjectDB`
+  du répertoire, seul à écrire le journal et les points de reprise, qui sert ses clients par un
+  protocole de données simples (entiers, chaînes, tableaux : copiés tels quels par les vats et
+  CapTP). Côté client, `ObjectDB connect: facette` : journal `DbStoneLog` et index `DbStonePages`
+  par le coordinateur, sans aucun fichier ; sessions, transactions, stubs et conflits restent ceux
+  de toujours. Un client n'a qu'une facette (`DbStoneAccess`, le protocole à son numéro), jamais le
+  coordinateur : `stone access` dans la VM, `stone serviceFor: pair` comme service d'un `Node`
+  (la facette est rendue quand le lien du pair tombe).
+- **Commit** : le client encode sa trame sur ce qu'il connaît et l'envoie sans bail
+  (`append:after:`). Le coordinateur l'écrit si personne ne tient le bail et si rien n'a été validé
+  depuis, sous son verrou de fichier. Sinon il répond `#stale` ; la tentative est alors défaite
+  (`ifCurtailed:` de `commitLocked`) et refaite sous un **bail**. Les baux sont accordés dans
+  l'ordre des demandes (le verrou `flock` était attendu sans ordre : étape 0) et portent les
+  commits que le client n'a pas vus. Le déroulement est celui du mode fichiers (rattrapage puis
+  encodage sous exclusion), donc mêmes oids, mêmes formes, mêmes conflits. Le coordinateur revérifie
+  quand même chaque trame (pair non fiable) :
+  - décodage par `DbFrame` (déjà fuzzé) ;
+  - version précédente de chaque oid (sinon `#conflict`) ;
+  - formes connues identiques, formes nouvelles numérotées à la suite ;
+  - oid unique et borné.
+
+  Pendant un bail, il tient le verrou du journal : des processus en mode fichiers peuvent écrire la
+  même base en même temps. Un bail non rendu expire (`leaseMs`, 30 s).
+- **Lectures** : le coordinateur garde les résumés des commits récents (sans les octets ; avec, pour
+  chaque version, celle qu'elle remplace : un client n'a pas à la redemander), ceux d'après son
+  point de reprise relus à l'ouverture. Les versions d'avant, l'index et les octets se demandent à
+  la volée. Il garde les versions dont un client a encore besoin (`snapshotFloor:` : plus ancien
+  instantané des sessions de chaque client, envoyé à chaque rattrapage) ; un client oublie, tous
+  les `checkpointEvery` commits, ce qu'aucune de ses sessions ne lit plus.
+- **Panne** : chaque commit est durable (`fsync`) avant sa réponse. Un coordinateur tué rompt les
+  demandes en attente (`DbError`, la transaction est défaite) ; le suivant, ouvert sur le même
+  répertoire, coupe une fin déchirée, et les clients s'y rattachent par `reconnect:` (refusé s'il a
+  perdu des commits vus). Abonnement aux commits validés : `subscribe:` (`dbCommitted: n`).
+- **Défauts trouvés en route** : sur un client, l'oubli retirait du delta des oids que l'index du
+  coordinateur ne servait pas encore (`pagesNextOid` relevé avant l'oubli) ; sans point de reprise,
+  un coordinateur relancé ne gardait aucun résumé (tout le journal est relu) ; formes renumérotées
+  par un client en rattrapant, envoyées dans le désordre ; **`TCP_NODELAY`** jamais posé sur les
+  sockets (`src/net_real.rs`) : l'algorithme de Nagle et l'acquittement retardé ajoutaient ≈ 40 ms
+  à chaque aller-retour de CapTP (43 → 9 ms entre deux nœuds en local, pour toute la distribution).
+- **Mesures** (TCP local, `ODB_SERVER=1 ./bench/odbwriters.sh`, `odblatency.sh`, 10 objets par
+  transaction) :
+
+  | | Fichiers (étape 0) | Coordinateur |
+  |---|---|---|
+  | 1 écrivain | 125 tx/s | 18 tx/s |
+  | 4 écrivains | 105 tx/s | 13 tx/s |
+  | latence de visibilité, médiane / max | 12 / 77 ms | 23 / 36 ms |
+
+  Le coordinateur est plus lent en local : un commit coûte deux allers-retours de CapTP (rattrapage
+  au `begin`, écriture), quatre en cas de concurrence, et un message CapTP coûte ≈ 2 ms
+  d'interprétation de chaque côté (mesuré par `strace` : 2,2 à 2,5 ms entre réception et réponse
+  dans le serveur). Il rend la base joignable par le réseau, et ses délais sont plus réguliers
+  (ordre des baux). Pistes pour l'étape 3 (#287) : encodage de CapTP, lectures groupées
+  (`bytesAt:` par lot pour les défauts de stubs), rattrapage poussé par l'abonnement plutôt que
+  demandé au `begin`.
+- Test : `tests/stl/66-db-stone.st` :
+  - le scénario de `66-db-multi` avec deux clients, même sortie ligne pour ligne ;
+  - un processus en mode fichiers sur la même base ;
+  - les avis de commit ;
+  - l'ordre et l'expiration des baux ;
+  - des requêtes forgées (trame illisible, version précédente fausse, oid démesuré, forme
+    contraire, bail faux, octets hors du journal, client en avance ou inconnu) ;
+  - le coordinateur tué en plein commit (transaction en attente défaite, fin déchirée coupée,
+    sessions rattachées, commits acquittés tous là, coordinateur qui a perdu des commits refusé) ;
+  - un client par le réseau (nœuds sur MemNet), dont le bail revient au suivant quand son lien
+    tombe ;
+  - quatre clients avec points de reprise et oubli fréquents.

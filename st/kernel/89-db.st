@@ -477,6 +477,8 @@ Object subclass: DbSchema [
   includesId: id [ ^id >= 1 and: [id <= byId size and: [(byId at: id) notNil]] ]
   size [ ^count ]
   infos [ ^(byId select: [:i | i notNil]) asArray ]
+  "numéro de la prochaine forme nouvelle"
+  nextId [ ^nextId ]
   "forme d'empreinte aHash, ou nil"
   infoWithHash: aHash [ ^self infos detect: [:i | i shapeHash = aHash] ifNone: [nil] ]
   pending [ ^pending asArray ]

@@ -50,6 +50,8 @@ Object subclass: DbPageStore [
     root := aRef. height := h. count := n. capacity := 256 raisedTo: h + 1.
     leaves := DbOidTable new. leafOrder := OrderedCollection new
   ]
+  "(index d'une base cliente : DbStonePages) ; ici les pages ont déjà la version"
+  forget: oid [ ]
   isEmpty [ ^root isNil ]
   "oids couverts par l'arbre : de 0 à capacity - 1"
   capacity [ ^capacity ]

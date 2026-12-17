@@ -89,7 +89,7 @@ DbError subclass: CommitConflict [
 
 Object subclass: ObjectDB [
   | dir log schema delta pages unfolded newOids pagesNextOid commitOids nextOid lock sessions readOnly closed users gen
-    lastCheckpoint skipCheckpoint listeners typed |
+    lastCheckpoint skipCheckpoint listeners typed stone frameHook snapshotFloor |
   Open := nil.
   Registry := nil.
   Capacity := 65536.
@@ -124,6 +124,15 @@ Object subclass: ObjectDB [
   "instance privée en écriture (hors du registre) : comme un autre processus st sur le même
    répertoire (tests)"
   ObjectDB class >> openUnshared: aDirectory [ ^self newOn: (Fs absolute: aDirectory) readOnly: false ]
+  "base cliente d'un coordinateur (89-dbstone.st) : anAccess est sa facette (DbStoneAccess ici,
+   ou FarRef vers celle d'un autre nœud) ; pas de fichier, pas de registre"
+  ObjectDB class >> connect: anAccess [
+    | db |
+    self prepareBarrier.
+    db := self new setStone: anAccess.
+    self openDatabases add: db.
+    ^db
+  ]
   ObjectDB class >> newOn: aPath readOnly: aBoolean [ ^self newOn: aPath readOnly: aBoolean shared: true ]
   "shared : prend le verrou partagé users (toute instance ouverte ; le compactage le prend exclusif)"
   ObjectDB class >> newOn: aPath readOnly: aBoolean shared: aFlag [
@@ -295,6 +304,50 @@ Object subclass: ObjectDB [
     (cp notNil and: [log usedStart isNil]) ifTrue: [^DbError signal: 'db: checkpoint rejected by the log'].
     schema clearPending
   ]
+  setStone: anAccess [
+    | st |
+    log := DbStoneLog on: anAccess db: self.
+    readOnly := false.
+    closed := false.
+    lock := Semaphore forMutualExclusion.
+    sessions := IdentityDictionary new.
+    st := log call: [:a | a state].
+    (st isArray and: [st size = 5]) ifFalse: [^DbError signal: 'db: bad answer from the coordinator'].
+    (st at: 1) isString ifFalse: [^DbError signal: 'db: bad answer from the coordinator'].
+    dir := 'coordinator:' , (st at: 1).
+    schema := DbSchema new.
+    (st at: 4) do: [:d | schema merge: (DbClassInfo fromData: d)].
+    schema clearPending.
+    delta := DbOidTable new.
+    unfolded := DbOidTable new.
+    commitOids := Dictionary new.
+    nextOid := st at: 3.
+    pagesNextOid := nextOid.
+    newOids := 0.
+    pages := DbStonePages on: log size: (st at: 5).
+    log lastCommit: (st at: 2).
+    lastCheckpoint := st at: 2.
+    stone := log
+  ]
+  "base cliente d'un coordinateur ?"
+  isRemote [ ^stone notNil ]
+  "nouvelle facette (coordinateur relancé sur le même répertoire) : les sessions continuent"
+  reconnect: anAccess [
+    stone isNil ifTrue: [^DbError signal: 'db: not a client of a coordinator'].
+    self critical: [log access: anAccess].
+    ^self
+  ]
+  "objet dbCommitted: n après chaque commit validé par le coordinateur (base cliente)"
+  subscribe: anObject [
+    stone isNil ifTrue: [^DbError signal: 'db: not a client of a coordinator'].
+    ^log subscribe: anObject
+  ]
+  "bloc appelé avec chaque trame notée (coordinateur : commits servis aux clients)"
+  frameHook: aBlock [ frameHook := aBlock ]
+  "bloc qui rend le plus ancien instantané dont d'autres ont besoin (clients d'un coordinateur), ou nil"
+  snapshotFloor: aBlock [ snapshotFloor := aBlock ]
+  "versions en mémoire de l'oid (delta), ou nil"
+  versionsOf: oid [ ^delta at: oid ifAbsent: [nil] ]
   "le point de reprise désigne-t-il un segment présent et assez long ? (même règle que DbLog)"
   checkpointFits: start [
     | p |
@@ -312,6 +365,7 @@ Object subclass: ObjectDB [
     closed ifTrue: [^self].
     ObjectDB distributeDirty.
     closed := true.
+    stone isNil ifFalse: [stone detach].
     users isNil ifFalse: [users release].
     ObjectDB openDatabases remove: self ifAbsent: [nil].
     (ObjectDB registry at: dir ifAbsent: [nil]) == self ifTrue: [ObjectDB registry removeKey: dir]
@@ -341,7 +395,10 @@ Object subclass: ObjectDB [
    le plus récent valide est pris et seule la suite du journal est relue. Écrit sous le verrou
    d'écriture : temporaire, fsync, renommage, fsync du répertoire ; seuls les deux plus récents sont
    gardés (les pages ne sont jamais réécrites : le précédent reste valide)."
-  checkpoint [ ^self critical: [log writeLocked: [self writeCheckpoint]] ]
+  checkpoint [
+    stone isNil ifFalse: [^DbError signal: 'db: checkpoints are written by the coordinator'].
+    ^self critical: [log writeLocked: [self writeCheckpoint]]
+  ]
   lastCheckpoint [ ^lastCheckpoint ]
   writeCheckpoint [
     | w body name tmp infos olds recs root |
@@ -381,9 +438,10 @@ Object subclass: ObjectDB [
   ]
   "plus ancien instantané d'une session vivante (le dernier commit s'il n'y en a pas)"
   oldestSnapshot [
-    | m |
+    | m f |
     m := log lastCommit.
     sessions keysAndValuesDo: [:p :s | (p isTerminated or: [s snapshot isNil]) ifFalse: [m := m min: s snapshot]].
+    snapshotFloor isNil ifFalse: [f := snapshotFloor value. f isNil ifFalse: [m := m min: f]].
     ^m
   ]
   "oublie du delta les versions qu'aucune session ne peut plus lire (les pages ont la dernière) et
@@ -400,7 +458,7 @@ Object subclass: ObjectDB [
         k = list size
           ifTrue: [drop add: oid]
           ifFalse: [(list at: k) commit <= min ifTrue: [(k - 1) timesRepeat: [list removeFirst]]]]].
-    drop do: [:oid | delta removeKey: oid].
+    drop do: [:oid | delta removeKey: oid. pages forget: oid].
     (commitOids keys select: [:c | c <= min]) do: [:c | commitOids removeKey: c]
   ]
   "noms des points de reprise, le plus récent d'abord"
@@ -482,7 +540,19 @@ Object subclass: ObjectDB [
   "point de reprise automatique (sous le verrou d'écriture, après un commit)"
   afterCommit [
     CheckpointEvery isNil ifTrue: [^self].
+    "base cliente : pas de point de reprise (le coordinateur les écrit), seulement l'oubli"
+    stone isNil ifFalse: [^self pruneRemote].
     (log lastCommit - lastCheckpoint >= CheckpointEvery or: [unfolded size >= FoldLimit]) ifTrue: [self writeCheckpoint]
+  ]
+  "base cliente : tous les CheckpointEvery commits, oubli de ce qu'aucune session ne lit plus ; tout
+   ce que la base connaît est validé chez le coordinateur, qui le redonne (DbStonePages) : les
+   oids jusqu'au prochain sont désormais lus de lui"
+  pruneRemote [
+    (CheckpointEvery isNil or: [log lastCommit - lastCheckpoint < CheckpointEvery]) ifTrue: [^self].
+    unfolded := DbOidTable new.
+    pagesNextOid := nextOid.
+    lastCheckpoint := log lastCommit.
+    self prune
   ]
   "--- avis de commit (dans ce processus Unix) : aBlock value: n° du commit value: session qui l'a
    fait, après chaque commit, dans le processus qui a validé, hors des verrous de la base ; une
@@ -499,12 +569,13 @@ Object subclass: ObjectDB [
   allOids [ | r | r := OrderedCollection new. self latestRecordsDo: [:oid :x | r add: oid]. ^r ]
   "n° de forme d'une version (lu au début de ses octets)"
   classIdOf: aRecord [
+    stone isNil ifFalse: [^(DbReader on: (self bytesOf: aRecord)) varint].
     ^(DbReader on: (Fs read: (log pathOf: aRecord segment) at: aRecord offset size: (10 min: aRecord size))) varint
   ]
   "réécrit dans la forme actuelle les objets enregistrés sous une forme dépassée : {réécrits. laissés (classe disparue)}"
   upgrade [ ^self session upgrade: 200 ]
   "commits des autres processus st lus (sans verrou de fichier) ; rend leur nombre"
-  catchUp [ ^readOnly ifTrue: [0] ifFalse: [self critical: [log catchUp]] ]
+  catchUp [ ^readOnly ifTrue: [0] ifFalse: [self critical: [| n | n := log catchUp. stone isNil ifFalse: [self pruneRemote]. n]] ]
 
   "--- journal et versions"
   noteFrame: aFrame [
@@ -520,7 +591,8 @@ Object subclass: ObjectDB [
       list add: r.
       unfolded at: r oid put: true.
       nextOid := nextOid max: r oid + 1].
-    commitOids at: aFrame commit put: (aFrame records collect: [:r | r oid]) asArray
+    commitOids at: aFrame commit put: (aFrame records collect: [:r | r oid]) asArray.
+    frameHook isNil ifFalse: [frameHook value: aFrame]
   ]
   "dernière version de l'oid (nil s'il n'existe pas)"
   latestRecord: oid [
@@ -1119,5 +1191,5 @@ Eval [ DbSession initCapability ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Capability Character DbClassInfo DbCodec DbError DbFrame DbLog DbLogRecord DbOidTable
-  DbPageStore DbReader DbSchema DbWriter Dictionary Error FileError Fs IdentityDictionary IdentitySet MembraneRef Object
+  DbPageStore DbReader DbSchema DbStoneLog DbStonePages DbWriter Dictionary Error FileError Fs IdentityDictionary IdentitySet MembraneRef Object
   OrderedCollection Process Processor Semaphore Set Smalltalk String TypedBoundary"

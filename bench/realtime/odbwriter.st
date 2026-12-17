@@ -23,7 +23,10 @@ Eval [
   tx := ((Fs getenv: 'ODB_TX') ifNil: ['10']) asNumber.
   count := ((Fs getenv: 'ODB_COUNT') ifNil: ['200']) asNumber.
   shared := (Fs getenv: 'ODB_MODE') = 'shared'.
-  db := ObjectDB open: dir.
+  "$ODB_STONE=hôte:port : par le coordinateur (bench/realtime/odbstone.st), sinon le répertoire"
+  db := (Fs getenv: 'ODB_STONE') isNil
+    ifTrue: [ObjectDB open: dir]
+    ifFalse: [ObjectDB connect: ((Node named: 'client') connect: (Fs getenv: 'ODB_STONE')) root].
   conflicts := 0.
   "une transaction recommencée tant qu'elle est en conflit"
   retry := [:block | | done |

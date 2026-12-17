@@ -1,0 +1,56 @@
+true
+false
+(1 0 )
+(0 1 )
+(5 2 )
+3
+'db: commit conflict on 1 object(s)'
+16
+16
+(5 6 )
+false
+(1 2 true true )
+true
+7
+8
+(false 'DbOther' true )
+('de a' 99 'de b' 'aussi' )
+true
+(1 'aussi' 8 )
+50
+50
+51
+OrderedCollection (11 )
+true
+OrderedCollection ()
+true
+(#a #b )
+true
+'db: no write lease (expired?)'
+'db: bad frame'
+(#conflict (1 ) )
+'db: bad frame'
+'db: schema conflict on class id 1'
+'db: no write lease (expired?)'
+'db: bad request'
+'db: bad request'
+'db: client ahead of the coordinator'
+'db: unknown client of the coordinator'
+(14 14 )
+true
+'db: coordinator closed'
+false
+true
+70
+true
+72
+72
+'db: coordinator lost commits (0 < 16)'
+true
+(72 1 'aussi' )
+(80 3 )
+true
+true
+'db: coordinator: vat gone (link closed)'
+((30 30 30 30 ) 120 )
+(150 150 150 150 )

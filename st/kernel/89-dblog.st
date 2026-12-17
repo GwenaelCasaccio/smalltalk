@@ -433,6 +433,9 @@ Object subclass: DbLog [
       self cutTornTail.
       aBlock value]
   ]
+  "verrou exclusif du journal tenu au-delà d'un bloc (bail du coordinateur, 89-dbstone.st) : rendu
+   par release"
+  holdLock [ ^Fs lock: self lockPath exclusive: true timeoutMs: 10000 ]
   cutTornTail [
     | p s size |
     s := segments last.

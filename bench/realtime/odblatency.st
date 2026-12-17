@@ -12,7 +12,10 @@ Eval [
   period := ((Fs getenv: 'ODB_PERIOD') ifNil: ['20']) asNumber.
   poll := ((Fs getenv: 'ODB_POLL') ifNil: ['0']) asNumber.
   now := [| w | w := Fs wallClock. (w at: 1) * 1000000 + (w at: 2)].
-  db := ObjectDB open: dir.
+  "$ODB_STONE=hôte:port : par le coordinateur (bench/realtime/odbstone.st), sinon le répertoire"
+  db := (Fs getenv: 'ODB_STONE') isNil
+    ifTrue: [ObjectDB open: dir]
+    ifFalse: [ObjectDB connect: ((Node named: 'client') connect: (Fs getenv: 'ODB_STONE')) root].
   role = 'init' ifTrue: [db transaction: [db at: #seq put: 0]. ^db close].
   role = 'writer'
     ifTrue: [
