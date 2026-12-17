@@ -55,7 +55,8 @@ ObjectDB class extend [
     r stat: 'segments' put: v log segments size.
     r stat: 'octets du journal' put: (self logBytesIn: gen).
     r stat: 'commits' put: v lastCommit.
-    r stat: 'objets (oids)' put: v versionsIndex size.
+    r stat: 'objets (oids)' put: v oidCount.
+    r stat: 'octets de l''index' put: v pageStore bytesOnDisk.
     r stat: 'formes' put: v schema size.
     cps := v checkpointNames.
     r stat: 'point de reprise' put: (cps isEmpty ifTrue: ['aucun'] ifFalse: [(cps first copyFrom: 7 to: 16) asInteger printString])
@@ -97,7 +98,9 @@ ObjectDB class extend [
      v checkpointNames isEmpty ifFalse: [
        full := [self newOn: p readOnly: true shared: false] on: DbError do: [:e | r problem: 'point de reprise : ' , e messageText. nil].
        full isNil ifFalse: [
-         [self compareVersionsOf: full with: v into: r] ensure: [full close]]].
+         [[self compareVersionsOf: full with: v into: r] on: DbError do: [:e | r problem: 'point de reprise : ' , e messageText]]
+           ensure: [full close]]].
+     self checkIndexOf: v into: r.
      self checkObjectsOf: v into: r]
       ensure: [v close].
     ^r
@@ -106,11 +109,23 @@ ObjectDB class extend [
   compareVersionsOf: cp with: v into: r [
     | bad |
     bad := 0.
-    v versionsIndex keysAndValuesDo: [:oid :list | | a |
+    v latestRecordsDo: [:oid :last | | a |
       a := cp latestRecord: oid.
-      (a isNil or: [a commit ~= list last commit or: [a offset ~= list last offset]]) ifTrue: [bad := bad + 1]].
-    cp versionsIndex size = v versionsIndex size ifFalse: [bad := bad + 1].
+      (a isNil or: [a commit ~= last commit or: [a offset ~= last offset or: [a segment ~= last segment]]]) ifTrue: [bad := bad + 1]].
+    cp oidCount = v oidCount ifFalse: [bad := bad + 1].
     bad > 0 ifTrue: [r problem: 'le point de reprise ne correspond pas au journal (' , bad printString , ' écart(s))']
+  ]
+  "index sur disque du point de reprise le plus récent : chaque page lue (sommes vérifiées), nombre d'oids"
+  checkIndexOf: v into: r [
+    | cp k |
+    v checkpointNames isEmpty ifTrue: [^self].
+    cp := [self newOn: v directory readOnly: true shared: false] on: DbError do: [:e | r problem: 'index : ' , e messageText. ^self].
+    [k := [cp pageStore verify] on: DbError do: [:e | r problem: 'index : ' , e messageText. nil].
+     k isNil ifFalse: [
+       r stat: 'pages de l''index' put: (k at: 1).
+       (k at: 2) = cp pageStore size ifFalse: [r problem: 'index : ' , (k at: 2) printString , ' oid(s) dans les pages, '
+         , cp pageStore size printString , ' annoncé(s)']]]
+      ensure: [cp close]
   ]
   checkObjectsOf: v into: r [
     | codec seen queue missing outdated |
@@ -135,8 +150,8 @@ ObjectDB class extend [
             ifTrue: [(seen includes: x) ifFalse: [queue add: x]]
             ifFalse: [r problem: 'oid ' , oid printString , ' désigne l''oid ' , x printString , ' qui n''existe pas']]]].
     r stat: 'objets atteignables' put: seen size.
-    r stat: 'objets inatteignables' put: v versionsIndex size - seen size.
-    v versionsIndex size > seen size ifTrue: [r note: 'objets inatteignables : place rendue par compact:'].
+    r stat: 'objets inatteignables' put: v oidCount - seen size.
+    v oidCount > seen size ifTrue: [r note: 'objets inatteignables : place rendue par compact:'].
     missing > 0 ifTrue: [r note: missing printString , ' objet(s) de classe disparue (DbUnknown)'].
     outdated > 0 ifTrue: [r note: outdated printString , ' objet(s) de forme dépassée (upgrade)']
   ]
@@ -163,7 +178,7 @@ ObjectDB class extend [
       Fs mkdir: dgen.
       Fs fsync: d].
     files := 0. bytes := 0.
-    ((Fs names: gen) select: [:n | (n startsWith: 'log-') or: [n startsWith: 'index-']]) do: [:n |
+    ((Fs names: gen) select: [:n | (n startsWith: 'log-') or: [(n startsWith: 'index-') or: [n startsWith: 'pages-']]]) do: [:n |
       bytes := bytes + (self copyFile: gen , '/' , n to: dgen , '/' , n).
       files := files + 1].
     Fs fsync: dgen.

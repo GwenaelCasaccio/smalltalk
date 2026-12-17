@@ -217,6 +217,52 @@ Eval [
     budget: 200_000_000,
 };
 
+const DBINDEX: Target = Target {
+    name: "dbindex",
+    // index des versions sur disque de la base objet (point de reprise ODBIDX2 et pages, sur
+    // MemFs) : le corps du point de reprise vient de l'entrée (sa somme est recalculée, pour que le
+    // fuzzer atteigne l'analyse) ; l'ouverture, la lecture des versions et le parcours des pages ne
+    // rendent que des données validées ou une DbError
+    driver: r#"
+Eval [
+  | db seed |
+  ObjectDB checkpointEvery: nil.
+  db := ObjectDB openUnshared: '/seed'.
+  db transaction: [1 to: 40 do: [:i | db at: i put: (Array with: i with: 'x')]].
+  db transaction: [db at: 7 put: 'sept'].
+  db checkpoint.
+  db close.
+  seed := Fs read: '/seed/' , db checkpointNames first.
+  Fuzz seeds: {seed copyFrom: 1 to: seed size - 32. 'ODBIDX2' , (String with: Character lf). 'ODBIDX1' , (String with: Character lf)}.
+  Fuzz run: [:in |
+    (Fs exists: '/fz') ifTrue: [rm forever: '/fz'].
+    Fs mkdir: '/fz'.
+    Fs write: '/fz/log-000001' with: (Fs read: '/seed/log-000001').
+    Fs write: '/fz/pages-000001' with: (Fs read: '/seed/pages-000001').
+    Fs write: '/fz/index-0000000002' with: in , (DbLog sha256: in).
+    [| r |
+     r := ObjectDB read: '/fz'.
+     [r root. r latestRecordsDo: [:o :x | r bytesOf: x]. r pageStore verify. (r at: 7) size] on: DbError do: [:e | nil].
+     r close] on: DbError do: [:e | nil].
+    nil]
+]
+"#,
+    lisp: &["db-"],
+    dictionary: &[
+        b"ODBIDX2\n",
+        b"ODBIDX1\n",
+        &[0],
+        &[1],
+        &[2],
+        &[7],
+        &[8],
+        &[0x80, 0x80, 0x80],
+        &[0xff; 9],
+    ],
+    max_len: 1024,
+    budget: 200_000_000,
+};
+
 const PARSER: Target = Target {
     name: "parser",
     // parser Smalltalk : celui du runtime (Lisp, oracle) et StParser (Smalltalk) donnent le même
@@ -1561,6 +1607,7 @@ fn target_named(n: &str) -> &'static Target {
         "wire" => &WIRE,
         "dbcodec" => &DBCODEC,
         "dblog" => &DBLOG,
+        "dbindex" => &DBINDEX,
         "parser" => &PARSER,
         "compiler" => &COMPILER,
         "outline" => &OUTLINE,
@@ -1579,7 +1626,7 @@ fn target_named(n: &str) -> &'static Target {
         "migrate" => &MIGRATE,
         "snapshot" => &SNAPSHOT,
         _ => panic!(
-            "cible inconnue : {n} (wire dbcodec dblog parser compiler outline grammar sheet deck calendar ics shell font reflector image imageheap imageverify changelog migrate snapshot)"
+            "cible inconnue : {n} (wire dbcodec dblog dbindex parser compiler outline grammar sheet deck calendar ics shell font reflector image imageheap imageverify changelog migrate snapshot)"
         ),
     }
 }
@@ -1606,6 +1653,14 @@ fn dbcodec_smoke() {
 fn dblog_smoke() {
     let (e, found) = campaign(&DBLOG, 1, 300, 600);
     let r = report(&DBLOG, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn dbindex_smoke() {
+    let (e, found) = campaign(&DBINDEX, 1, 300, 600);
+    let r = report(&DBINDEX, &e, &found);
     eprintln!("{r}");
     assert!(found.is_empty(), "{r}");
 }

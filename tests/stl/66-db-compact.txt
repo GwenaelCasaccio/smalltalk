@@ -7,7 +7,7 @@
 (6 true )
 ('CURRENT' 'gen-000001' 'lock' 'users' )
 'gen-000001'
-('index-0000000001' 'log-000001' )
+('index-0000000001' 'log-000001' 'pages-000001' )
 'db: closed'
 (1 'x30' false true )
 42

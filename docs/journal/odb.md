@@ -100,3 +100,73 @@ Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.m
   incrémentaux (#285) ; point de reprise hors du commit et du verrou ; sauvegarde par copie des
   segments scellés sans verrou (seul le dernier sous le verrou) ; lecture d'objets par lots de
   trames ; coordinateur à file (#286).
+
+## Base objet serveur, étape 1 : index des versions sur disque (#285, 2026-12-17)
+- **Pourquoi** (étape 0) : l'index des versions (oid → versions) et les oids de chaque commit
+  étaient en mémoire dans chaque processus (≈ 230 octets par objet, 228 Mo à 10⁶ objets) ; ouvrir
+  relisait le journal ou un point de reprise complet (24 s à 10⁶) ; un point de reprise réécrivait
+  tout l'index pendant un commit (22 s).
+- **Fait** (`st/kernel/89-dbindex.st`, `DbPageStore`, en Smalltalk) : arbre de pages à **copie sur
+  écriture** dans les fichiers `pages-NNNNNN` de la génération, écrits seulement à la fin (jamais
+  réécrits : le point de reprise précédent et les processus qui lisent encore une ancienne racine
+  restent valides). Feuille : 256 entrées de 26 octets (commit, commit précédent, segment,
+  position, taille ; commit 0 = pas d'objet) ; nœud intérieur : 256 références de 16 octets
+  (fichier, position, 8 octets du SHA-256 du nœud, **vérifiés à chaque lecture** : une page abîmée
+  est une `DbError`, jamais une version fausse). La hauteur grandit quand un oid dépasse (ancienne
+  racine = premier enfant de la nouvelle) : oids sur 64 bits (jusqu'à 256^8 - 1). Cache borné
+  (`cacheLimit`, 512 nœuds et autant de feuilles décodées).
+- **`ObjectDB`** : `delta` (versions écrites depuis le point de reprise, avec en tête la version du
+  point de reprise quand l'oid y était : une session plus ancienne la lit encore), `unfolded` (oids
+  à ranger), `pagesNextOid` ; `latestRecord:`, `recordFor:at:`, `includesOid:` passent par le delta
+  puis les pages. **Point de reprise incrémental** `ODBIDX2` (en-tête, formes, puis la racine :
+  nombre d'oids, hauteur, référence) : seuls les oids changés sont rangés (une feuille et le chemin
+  par feuille touchée), puis `prune` oublie du delta ce qu'aucune session vivante ne peut plus lire
+  (`oldestSnapshot`) et les oids des commits déjà vus par toutes. Écrit tous les `checkpointEvery`
+  (100) commits **ou** dès que `FoldLimit` (100 000) oids ont changé. L'ancien format `ODBIDX1` est
+  encore lu (ses versions vont dans le delta, le point de reprise suivant les range : migration
+  sans `upgrade`). Une session qui garde un vieil instantané retient en mémoire les versions
+  écrites depuis (comme le « commit record backlog » de GemStone).
+- Protocole des outils : `oidCount`, `latestRecordsDo:`, `pageStore`, `deltaSize`,
+  `commitsInMemory` (remplacent `versionsIndex`) ; `verify:` lit chaque page de l'index (sommes,
+  nombre d'oids annoncé) et signale une page abîmée ; `stats:` donne les octets de l'index ;
+  sauvegarde et compactage emportent ou retirent les `pages-*`.
+- **`DbOidTable` sans falaise à 2^24** : au-delà, pages rangées dans un `Dictionary` par numéro de
+  page (même coût par clé), plus un `Dictionary` par clé.
+- **Coût d'une recherche dans l'index** (instructions de la VM) : 39 000 au premier essai (deux
+  nœuds, leurs clés, la feuille redécodée), dont la moitié dans `Dictionary>>slotFor:` : les clés
+  (fichier × 2^48 + position, positions multiples de 64) collisionnaient en masse dans une table en
+  puissance de deux. Cache des nœuds dans une `DbOidTable` (clé = position / 64) et table des
+  feuilles décodées par numéro de feuille : **7 000** (≈ un `DbOidTable at:ifAbsent:`, 5 000).
+  Encodage des entrées par `basicAt:put:` d'entiers, nœuds vides par `String new:`, pas de tri des
+  oids déjà en ordre.
+- **Défauts trouvés par la nouvelle cible de fuzz `dbindex`** (corps d'un point de reprise, somme
+  recalculée), anciens mais inatteignables sans point de reprise valide : tenue de la racine d'une
+  forme forgée → `doesNotUnderstand: #value` (`DbSession>>holder` exige un `DbRoot`) ; objets d'une
+  classe disparue : chaque objet relançait `classFormerlyNamed:`, qui triait toutes les classes du
+  système (≈ 75 millions d'instructions par objet ; l'échec est gardé tant que le nombre de classes
+  ne change pas, recherche sans tri) ; numéro de forme démesuré → tableau démesuré
+  (`DbSchema>>add:` refuse un numéro bien au-delà des formes connues) ; `allOids` préallouait
+  d'après le nombre d'oids lu sur disque. Tests de non-régression dans `tests/stl/66-db-index.st`.
+- **Mesures** (`./bench/odbscale.sh`, une base écrite par un processus, mesurée par un autre) :
+
+  | Objets | Mémoire de la base ouverte (avant → après) | Ouverture | Index sur disque |
+  |---|---|---|---|
+  | 10⁵ | 24 Mo → 1 Mo | 2,6 s → 2 ms | 2,5 Mo |
+  | 10⁶ | 228 Mo → 1 Mo | 24 s → 2 ms | 25 Mo (26 octets par oid) |
+  | 10⁷ | (≈ 2,3 Go) → 1 Mo | 3 ms | 252 Mo |
+
+  À 10⁷ (`ODB_NO_COMPACT=1`) : 27 min d'écriture à 6 100 objets/s, sans dérive (première
+  transaction 4,1 s, dernière 5,5 s), journal 422 Mo, sauvegarde 0,6 s, chargement à froid
+  ≈ 800 µs par objet. 10⁸ n'est pas mesuré (≈ 4,5 h d'écriture à ce débit, 4,3 Go de disque) :
+  rien en mémoire ne dépend plus du nombre d'objets.
+
+  Sauvegarde 43 s → 48 ms à 10⁶ (elle ouvrait la base : relecture complète). Chargement à froid
+  inchangé (300 à 450 µs par objet). Écriture de 10 000 objets neufs par transaction : 8 000 →
+  ≈ 6 000 objets/s (rangement de 100 000 oids tous les 10 commits, ≈ 5 s, au lieu d'un point de
+  reprise complet tous les 100). Compactage plus lent (10⁶ : 273 → 350 s : la nouvelle génération
+  range tout l'index) ; il redevient un sujet à l'étape 6 (GC en ligne).
+- Test : `tests/stl/66-db-index.st` (pages seules : bornes 0, 255, 256, 2^24 ± 1, 2^40, 2^62 - 1,
+  oid démesuré ou négatif et valeur trop large refusés sans rien changer, parcours, vérification,
+  cache borné, page abîmée ; base : point de reprise incrémental (une feuille et le chemin), ouverture
+  sans relire l'index, session d'avant un point de reprise qui lit encore son instantané puis
+  oubli, ancien format lu et réécrit, `verify` d'un index abîmé ; défauts du fuzz).
