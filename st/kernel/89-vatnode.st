@@ -334,7 +334,7 @@ Object subclass: NodePeer [
   ]
   handleControl: aString [
     | m |
-    m := [Wire decode: (aString copyFrom: 2 to: aString size)] on: Error do: [:e | ^self].
+    m := [Wire decode: aString from: 2] on: Error do: [:e | ^self].
     ((m isKindOf: Array) and: [m notEmpty]) ifFalse: [^self].
     m first == #bye ifTrue: [^self down: #closed]
   ]
@@ -752,7 +752,7 @@ Object subclass: SimTransport [
   kindOf: aString [
     | m |
     aString isEmpty ifTrue: [^#vide].
-    m := [Wire decode: (aString copyFrom: 2 to: aString size)] on: Error do: [:e | ^#illisible].
+    m := [Wire decode: aString from: 2] on: Error do: [:e | ^#illisible].
     ^((m isKindOf: Array) and: [m notEmpty and: [m first isSymbol]]) ifTrue: [m first] ifFalse: [m]
   ]
   "le facteur de ce sens : à l'heure, et pas tant que la liaison est coupée"

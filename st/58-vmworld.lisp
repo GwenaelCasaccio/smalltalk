@@ -505,26 +505,40 @@
        (let ((a (oop-alloc cls-array fmt-ptr n)))
          (while (< i n) (oop-at-put! a i (wd-build)) (set! i (+ i 1)))
          a)))))
+; caractère c (code < 128) écrit en tête de b ; 0 si ce n'en est pas un
+(define (wire-tag! b c)
+  (if (or (int? c) (!= (oop-class c) cls-character) (not (int? (oop-at c 0))))
+      0
+      (let ((k (int-val (oop-at c 0))))
+        (if (or (< k 0) (> k 127))
+            0
+            (begin (sb-putc! b k) 1)))))
 (define (wire-prim! n argc)
   (cond
     ((= n 284)
-     ; Wire class>>encode: (vmw-wire! : classes exactes seulement)
+     ; Wire class>>encode: (vmw-wire! : classes exactes seulement) ; encode:tag: aCharacter : ce
+     ; caractère (< 128) en tête de la même chaîne (canal des vats : pas de concaténation)
      (if (= wire-buf 0) (set! wire-buf (sb-new)))
      (set-sbuf-len! wire-buf 0)
+     (if (and (= argc 2) (= (wire-tag! wire-buf (arg! argc 2)) 0))
+         0
      (if (= (vmw-wire! wire-buf (arg! argc 1) 0) 0)
          0
          (let ((k (sb-len wire-buf)))
            (gc-ensure! (+ k 64))
            (let ((s (oop-alloc cls-string fmt-bytes k)))
              (memcpy (+ s 24) (sb-str wire-buf) k)
-             (prim-return! argc s)))))
+             (prim-return! argc s))))))
     ((= n 285)
-     ; Wire class>>decode: aString
-     (let ((s (arg! argc 1)))
-       (if (or (int? s) (!= (oop-class s) cls-string))
+     ; Wire class>>decode: aString ; decode: aString from: i (texte à partir de l'indice i, 1 ≤ i ≤
+     ; taille + 1 : le message d'un canal sans son caractère de tête, sans copie)
+     (let ((s (arg! argc 1))
+           (from (if (= argc 2) (arg! argc 2) (st-int 1))))
+       (if (or (int? s) (!= (oop-class s) cls-string) (not (int? from))
+               (< (int-val from) 1) (> (int-val from) (+ (oop-size s) 1)))
            0
            (begin
-             (set! wd-base (+ s 24)) (set! wd-pos 0) (set! wd-end (oop-size s))
+             (set! wd-base (+ s 23 (int-val from))) (set! wd-pos 0) (set! wd-end (- (oop-size s) (- (int-val from) 1)))
              (set! wd-count 0) (set! wd-bytes 0) (set! wd-ok 1)
              (if (or (= (wd-scan 0) 0) (< wd-pos wd-end))
                  0
@@ -532,7 +546,7 @@
                    (gc-ensure! (+ wd-bytes 64))
                    ; une collecte a pu déplacer le texte
                    (set! s (arg! argc 1))
-                   (set! wd-base (+ s 24)) (set! wd-pos 0) (set! wd-ok 1)
+                   (set! wd-base (+ s 23 (int-val from))) (set! wd-pos 0) (set! wd-ok 1)
                    (prim-return! argc (wd-build))))))))
     (else prim-unknown)))
 

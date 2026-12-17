@@ -107,3 +107,49 @@ sans copie, parallélisme en Smalltalk, parallélisme interne de la VM. Étapes 
   testés, avec le hachage d'identité stable. Le compactage défait le segment, et `heap-verify`
   rend 0 partout. Tests unitaires `memory::cow_copy_shares_and_isolates`,
   `codebuf::push_extend_patch_and_fork`, `zerovec_grows_keeps_and_clears`.
+
+## Étape 2 : messages entre VM (#227, 2026-12-17)
+- **Ce qui coûte** (mesuré d'abord) : copier 1 Mo coûte ≈ 0,1 ms (`memcpy`), allouer la chaîne
+  ≈ 0,4 ms ; un message coûte 1 à 3 ms fixes, presque tout en Smalltalk dans CapTP
+  (`89-vatlink.st`, ≈ 300 000 instructions de la VM par aller-retour côté hôte : `ensure:`,
+  `on:do:`, `critical:`, `withoutInterrupts:` à 400 à 700 instructions chacun, tables des
+  questions, pompe, gestionnaire du vecteur 19). Le gros coût de Wire n'était pas la copie mais
+  les descripteurs : un tableau partait élément par élément (`{#a …}`, `encode:depth:` puis
+  `decode:` en Smalltalk), ≈ 15 µs par élément.
+- **Tableaux de valeurs en octets Wire** : un `Array` dont tout est valeur (nil, booléens, entiers,
+  flottants, caractères, chaînes, octets, symboles globaux, tableaux de ces valeurs) part en
+  `{#w octets}`, faits par la primitive `wireEncode` (`Wire class >> encodeValues:`, nil si la
+  primitive échoue : objet, classe dérivée, fraction, symbole d'un vat → chemin `#a` comme avant).
+  À l'arrivée, `Wire decode:` (borné : texte non fiable) et le résultat doit être un `Array`, sinon
+  `VatError`.
+- **Moins de copies par message** : les primitives Wire existantes prennent un caractère de tête
+  et un décalage (`Wire class >> encode:tag:`, `decode:from:`) : le message `$V` du canal n'est plus
+  concaténé à l'envoi ni recopié (`copyFrom: 2 to:`) à la réception (vats et nœuds). Aucune
+  primitive nouvelle ; le cliquet `#primitiveMethods` passe de 316 à 319 (trois méthodes qui les
+  appellent). `Job class >> handleEvents` ne refait plus ses tables quand elles sont vides.
+- **Écart avec le ticket** : ni zone commune d'objets gelés passés par référence, ni transfert de
+  propriété. Les tas des VM sont des mémoires séparées : passer un objet demande au moins une copie
+  des octets, qui n'est pas le frein (0,1 ms par Mo contre 1 à 3 ms fixes par message). Seules les
+  copies d'un même modèle partagent des adresses (segment commun de l'étape 1), et leurs messages
+  passent presque tous par l'hôte. Le coût fixe de CapTP (exceptions, verrous, interruptions
+  masquées) reste à alléger : c'est le travail de l'interpréteur (`ensure:` et `on:do:`), pas
+  celui des messages.
+- **Mesures** (`MC=wire`, `MC=transfer` de `bench/realtime/multicore.st`, 16 cœurs) :
+
+  | Aller-retour hôte ↔ enfant | Étape 0 | Étape 2 |
+  |---|---|---|
+  | Tableau de 10 000 entiers | 125 à 220 ms | **8,7 à 9,5 ms** |
+  | Graphe de 10 000 petits tableaux | 0,65 à 1,1 s | **46 à 48 ms** |
+  | Chaîne de 1 Mo | 5 à 10 ms | 5,4 à 6,8 ms |
+  | Entier | 1,5 ms | 2 à 3 ms (bruit : latence du réveil) |
+  | Gros transfert (16 × 1 Mo) | 115 à 190 Mo/s | **555 Mo/s** |
+
+- **Tests** : `tests/stl/88-vatvalues.st` (valeurs de chaque classe, copies, bornes, 20 000
+  éléments, objet mêlé aux valeurs → `FarRef`, descripteurs `#w` forgés, chemin pris) ;
+  `tests/stl/81-wire-prims.st` (caractère de tête et décalage : mêmes octets, mêmes valeurs ou
+  erreurs que la primitive et le code Smalltalk, 2 000 textes forgés, `encodeValues:`).
+- **Test de la page instable** (`wasm/session-smoke.mjs`, vu en échec sur la CI de l'étape 1) : le
+  tas de 32 Mo de la page envoie un instantané de ≈ 10 Mo par morceaux de 200 Ko (trois chaînes par
+  morceau, dans l'ancien tas) avec 70 % de vivants ; sous charge, l'emballement du GC se déclenche.
+  Avant et après l'étape 1, en lancements alternés sur une machine au repos : même temps
+  d'arrivée (6,5 à 8,1 s), 12 succès sur 12. Instabilité de charge, pas une régression.

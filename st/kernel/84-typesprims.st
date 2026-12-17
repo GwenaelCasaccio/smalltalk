@@ -53,7 +53,7 @@ TypeDeclarations subclass: PrimitiveTypes [
       'valueWithReceiver: any -> any' 'isVatCode -> Boolean' 'primMarkVatCode -> self'
       'sendProfile -> Array | nil' 'optimizedVersion -> any').
     env class: 'Semaphore' sigs: #('signal -> self' 'wait -> self').
-    env classSide: 'Wire' sigs: #('encode: any -> String' 'decode: String -> any').
+    env classSide: 'Wire' sigs: #('encode: any -> String' 'encodeValues: any -> String | nil' 'encode: any tag: Character -> String' 'decode: String -> any' 'decode: String from: Integer -> any').
     env classSide: 'WeakRef' sigs: #('clearedCount -> Integer' 'primNew: any -> Integer' 'primGet: Integer -> any'
       'primFree: Integer -> any' 'primFinalizer: Semaphore | nil -> any')
   ]

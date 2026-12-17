@@ -103,9 +103,12 @@ Object subclass: Job [
     r := self readyEvents.
     all := r includes: '*'.
     all ifTrue: [
-      w := Waiters.
-      Waiters := OrderedCollection new.
-      w do: [:j | j wake].
+      "tables vides (le cas courant d'un réveil sans socket) : rien à refaire (#227)"
+      Waiters isEmpty ifFalse: [
+        w := Waiters.
+        Waiters := OrderedCollection new.
+        w do: [:j | j wake]].
+      Keyed isEmpty ifTrue: [^self].
       w := Keyed.
       Keyed := Dictionary new.
       ^w do: [:l | self wakeKeyed: l]].
