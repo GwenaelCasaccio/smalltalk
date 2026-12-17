@@ -133,6 +133,34 @@ Object subclass: DbStone [
       v := db recordFor: oid at: c.
       v isNil ifTrue: [nil] ifFalse: [{v commit. v prev. v segment. v offset. v size}]]
   ]
+  "lecture groupée (#287) : versions au commit c des oids demandés (au plus 64) et des objets
+   qu'ils désignent directement, avec leurs octets ; au plus 256 entrées et 1 Mo d'octets :
+   {{oid. commit. prev. segment. position. taille. octets} ou {oid} (aucune version)}"
+  fetch: oids at: c [
+    | r seen n codec add |
+    ^mutex critical: [
+      self checkOpen.
+      ((oids isArray and: [oids size between: 1 and: 64]) and: [c isInteger and: [oids allSatisfy: [:o | o isInteger and: [o >= 0]]]])
+        ifFalse: [^DbError signal: 'db: bad request'].
+      r := OrderedCollection new. seen := Set new. n := 0.
+      codec := DbCodec on: db schema.
+      add := [:oid | | v b |
+        (r size < 256 and: [n < 1048576 and: [(seen includes: oid) not]])
+          ifTrue: [
+            seen add: oid.
+            v := db recordFor: oid at: c.
+            v isNil
+              ifTrue: [r add: {oid}. nil]
+              ifFalse: [
+                b := [db bytesOf: v] on: FileError do: [:e | ^DbError signal: 'db: bad request'].
+                n := n + b size.
+                r add: {oid. v commit. v prev. v segment. v offset. v size. b}.
+                b]]
+          ifFalse: [nil]].
+      (oids collect: [:o | add value: o]) do: [:b |
+        b isNil ifFalse: [([codec refsIn: b] on: Error do: [:e | #()]) do: [:o | add value: o]]].
+      r asArray]
+  ]
   bytesAt: anArray [
     | s o n |
     ^mutex critical: [
@@ -342,6 +370,7 @@ Object subclass: DbStoneAccess [
   framesAfter: c floor: s [ ^stone framesAfter: c floor: s for: client ]
   record: oid at: c [ ^stone record: oid at: c ]
   bytesAt: anArray [ ^stone bytesAt: anArray ]
+  fetch: oids at: c [ ^stone fetch: oids at: c ]
   acquire [ ^stone acquireFor: client after: nil floor: nil ]
   acquireAfter: c floor: s [ ^stone acquireFor: client after: c floor: s ]
   release: lease [ ^stone release: lease for: client ]
@@ -355,10 +384,11 @@ Object subclass: DbStoneAccess [
 "journal d'une base cliente (ObjectDB connect:) : le protocole de DbLog dont la base se sert, par
  le coordinateur"
 Object subclass: DbStoneLog [
-  | access db lastCommit horizon lease bases optimistic |
+  | access db lastCommit horizon lease bases optimistic fetched fetchedBytes |
   DbStoneLog class >> on: anAccess db: aDb [ ^self new setAccess: anAccess db: aDb ]
   setAccess: anAccess db: aDb [ access := anAccess. db := aDb. lastCommit := 0. horizon := 0 ]
   access [ ^access ]
+  db [ ^db ]
   "nouvelle facette (coordinateur relancé) : il doit avoir tous les commits déjà vus"
   access: anAccess [
     | st |
@@ -451,8 +481,33 @@ Object subclass: DbStoneLog [
     horizon := lastCommit.
     ^aFrame
   ]
+  "lecture groupée (DbStonePages) : {oid → version ou nil} ; les octets reçus sont gardés pour
+   bytesOf: (une version est immuable : rangés par segment et position, au plus 8 Mo)"
+  fetch: oids [
+    | es r |
+    es := self call: [:a | a fetch: oids asArray at: horizon].
+    es isArray ifFalse: [^DbError signal: 'db: bad answer from the coordinator'].
+    (fetched isNil or: [fetchedBytes > 8388608]) ifTrue: [fetched := Dictionary new. fetchedBytes := 0].
+    r := OrderedCollection new.
+    es do: [:e |
+      (e isArray and: [(e size = 1 or: [e size = 7]) and: [(e at: 1) isInteger]]) ifFalse: [^DbError signal: 'db: bad answer from the coordinator'].
+      e size = 1
+        ifTrue: [r add: (e at: 1) -> nil]
+        ifFalse: [| v |
+          ((e allSatisfy: [:x | x == e last or: [x isInteger and: [x >= 0]]]) and: [(e at: 7) isString and: [(e at: 7) size = (e at: 6)]])
+            ifFalse: [^DbError signal: 'db: bad answer from the coordinator'].
+          v := DbLogRecord oid: (e at: 1) prev: (e at: 3) segment: (e at: 4) offset: (e at: 5) size: (e at: 6) commit: (e at: 2).
+          fetched at: (self keyOf: v) put: (e at: 7).
+          fetchedBytes := fetchedBytes + (e at: 6).
+          r add: (e at: 1) -> v]].
+    ^r
+  ]
+  keyOf: aRecord [ ^aRecord segment * 1099511627776 + aRecord offset ]
   bytesOf: aRecord [
     | b |
+    fetched isNil ifFalse: [
+      b := fetched at: (self keyOf: aRecord) ifAbsent: [nil].
+      (b notNil and: [b size = aRecord size]) ifTrue: [^b]].
     b := self call: [:a | a bytesAt: {aRecord segment. aRecord offset. aRecord size}].
     (b isString and: [b size = aRecord size]) ifFalse: [^DbError signal: 'db: bad answer from the coordinator'].
     ^b
@@ -465,9 +520,9 @@ Object subclass: DbStoneLog [
 "index d'une base cliente : les versions d'avant ses commits connus, demandées au coordinateur
  (gardées en cache : le delta de la base, consulté d'abord, a les plus récentes)"
 Object subclass: DbStonePages [
-  | log size cache |
+  | log size cache siblings codec |
   DbStonePages class >> on: aLog size: n [ ^self new setLog: aLog size: n ]
-  setLog: aLog size: n [ log := aLog. size := n. cache := DbOidTable new ]
+  setLog: aLog size: n [ log := aLog. size := n. cache := DbOidTable new. siblings := DbOidTable new ]
   size [ ^size ]
   isEmpty [ ^size = 0 ]
   recordAt: oid [
@@ -477,13 +532,41 @@ Object subclass: DbStonePages [
     (oid isInteger and: [oid >= 0]) ifFalse: [^nil].
     r := cache at: oid ifAbsent: [nil].
     r isNil ifFalse: [^r == 0 ifTrue: [nil] ifFalse: [r]].
-    d := log call: [:a | a record: oid at: log horizon].
-    r := d isNil ifTrue: [nil] ifFalse: [
-      (d isArray and: [d size = 5]) ifFalse: [^DbError signal: 'db: bad answer from the coordinator'].
-      DbLogRecord oid: oid prev: (d at: 2) segment: (d at: 3) offset: (d at: 4) size: (d at: 5) commit: (d at: 1)].
-    cache size > 100000 ifTrue: [cache := DbOidTable new].
-    cache at: oid put: (r isNil ifTrue: [0] ifFalse: [r]).
-    ^r
+    cache size > 100000 ifTrue: [cache := DbOidTable new. siblings := DbOidTable new].
+    "lecture groupée : l'oid, les suivants de l'objet qui le désignait, et ce qu'ils désignent"
+    (log fetch: (self batchFor: oid)) do: [:a | | v |
+      v := a value.
+      (cache includesKey: a key) ifFalse: [
+        cache at: a key put: (v isNil ifTrue: [0] ifFalse: [v]).
+        v isNil ifFalse: [self noteRefsOf: v]]].
+    r := cache at: oid ifAbsent: [nil].
+    r isNil ifTrue: [
+      d := log call: [:a | a record: oid at: log horizon].
+      r := d isNil ifTrue: [nil] ifFalse: [
+        (d isArray and: [d size = 5]) ifFalse: [^DbError signal: 'db: bad answer from the coordinator'].
+        DbLogRecord oid: oid prev: (d at: 2) segment: (d at: 3) offset: (d at: 4) size: (d at: 5) commit: (d at: 1)].
+      cache at: oid put: (r isNil ifTrue: [0] ifFalse: [r])].
+    ^r == 0 ifTrue: [nil] ifFalse: [r]
+  ]
+  "oid et au plus 63 oids qui le suivaient dans l'objet qui le désigne (pas encore connus)"
+  batchFor: oid [
+    | h refs i b |
+    b := OrderedCollection with: oid.
+    h := siblings at: oid ifAbsent: [nil].
+    h isNil ifTrue: [^b].
+    refs := h key. i := h value + 1.
+    [i <= refs size and: [b size < 64]] whileTrue: [| o |
+      o := refs at: i.
+      ((cache includesKey: o) or: [b includes: o]) ifFalse: [b add: o].
+      i := i + 1].
+    ^b
+  ]
+  "les oids que désigne la version v : chacun se souvient de sa place (lecture groupée suivante)"
+  noteRefsOf: v [
+    | refs |
+    codec isNil ifTrue: [codec := DbCodec on: log db schema].
+    refs := [(codec refsIn: (log bytesOf: v)) asArray] on: Error do: [:e | ^self].
+    refs size > 1 ifTrue: [refs doWithIndex: [:o :i | (cache includesKey: o) ifFalse: [siblings at: o put: refs -> i]]]
   ]
   includes: oid [ ^(self recordAt: oid) notNil ]
   "l'oid n'est plus dans le delta : sa version se redemande"
@@ -495,5 +578,5 @@ Object subclass: DbStonePages [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array BrokenPromise CommitConflict DbClassInfo DbError DbFrame DbLog DbLogRecord DbOidTable Delay Dictionary
+"requires: Array BrokenPromise CommitConflict DbClassInfo DbCodec DbError DbFrame DbLog DbLogRecord DbOidTable Delay Dictionary
   Error FileError Object ObjectDB OrderedCollection Promise PromiseResolver Semaphore Set"

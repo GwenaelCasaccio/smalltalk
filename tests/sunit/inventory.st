@@ -75,10 +75,14 @@ TestCase subclass: InventoryTest [
    avec un argument (étape 2 : le hachage d'identité propre d'un mandataire) ; 323 -> 327 :
    LiveObjectMirror >> primClassOf:, primBasicSizeOf:, primBasicAt:of:, primInstVarAt:of:, les
    primitives existantes objectClass, objectBasicSize, objectBasicAt et objectInstVarAt avec l'objet
-   en argument (étape 4 : un miroir ne déclenche pas le mandataire qu'il regarde)"
+   en argument (étape 4 : un miroir ne déclenche pas le mandataire qu'il regarde) ; #serviceMethods 792 -> 795 (2026-12-17) : les gems
+   de la base objet serveur (épique #283, étape 3) : DbGem class >> blockFrom: (Compiler : la requête
+   compilée dans la gem), share (Smalltalk shareHeap : le modèle de gem en segment commun),
+   DbGemPool >> setStone:warm:size: (VmWorld fromTemplate : le modèle de gem) ; #writtenClassVariables
+   206 -> 207 : DbGem Current (déclarée partagée), la gem de la VM (une par VM enfant)"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 792) #(#stateMethods 18)
-       #(#writtenClassVariables 206) #(#stateClassVariables 20) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 795) #(#stateMethods 18)
+       #(#writtenClassVariables 207) #(#stateClassVariables 20) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [
     | s |

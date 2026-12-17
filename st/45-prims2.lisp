@@ -233,6 +233,9 @@
                   (prim-return! argc (if old old st-nil))))
                ; -5 : plus longues pauses remises à zéro (Smalltalk resetGcPauses, étape 8.0)
                ((= t (st-int -5)) (gc-pause-reset!) (prim-return! argc st-true))
+               ; -6 : tas compacté puis posé en segment commun (Smalltalk shareHeap : modèle d'une
+               ; famille de copies, gems de la base objet #287 ; gc-share!, multicœur #226)
+               ((= t (st-int -6)) (gc-share!) (prim-return! argc st-true))
                ; -2 : finir seulement le cycle en cours (Smalltalk finishGcCycle) ; true quand il n'y en a plus
                ((= t (st-int -2))
                 (if (= gc-phase 0)

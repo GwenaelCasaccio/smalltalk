@@ -239,3 +239,55 @@ Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.m
   - un client par le réseau (nœuds sur MemNet), dont le bail revient au suivant quand son lien
     tombe ;
   - quatre clients avec points de reprise et oubli fréquents.
+
+## Base objet serveur, étape 3 : gems (#287, 2026-12-17)
+
+Une **gem** est une VM enfant qui sert des requêtes sur la base partagée : client du coordinateur
+(`ObjectDB connect: Vat parent`, la facette offerte par le parent), une session par gem, un
+processus de travail qui exécute les requêtes l'une après l'autre (`89-dbgem.st`).
+- `DbGem` (dans la gem, une par VM : `DbGem current`) : `run: '[:db | …]'` (transaction,
+  recommencée en cas de conflit après une attente qui grandit et diffère d'une gem à l'autre —
+  sans elle, des gems qui se disputent un objet dans un ordre déterministe perdaient chaque fois
+  face à la même), `read:` (begin, bloc, abort). La requête est la source d'un bloc à un argument
+  (compilée dans la gem ; sinon `DbError`).
+- `DbGemPool on: stone size: n [warm: source]` (dans l'hôte) : un **modèle de gem** (VM du modèle
+  des conteneurs, connectée, éventuellement préchauffée par une lecture, puis `Smalltalk
+  shareHeap` : tas compacté et posé en segment commun, code -6 de `primGcStep:`, `gc-share!` de
+  #226), puis n copies (`cloneOf:`, copie à l'écriture) qui se reconnectent chacune par leur
+  propre facette (`DbGem reconnect: n`, `ObjectDB reconnect:`). `run:`/`read:` prennent une gem
+  libre (file), `timeoutMs:` : une gem qui dépasse est tuée et remplacée par une copie du modèle.
+- Clients légers : `pool access` (`DbGemAccess`) ne donne que `run:`/`read:`, en promesses
+  (travail dans un processus à part) ; `serviceFor:` pour un nœud (`Node service:`) : un pair
+  obtient la facette, jamais le groupe, le modèle ni le coordinateur.
+
+**Lecture groupée** (`DbStone >> fetch:at:`, `DbStoneLog >> fetch:`, `DbStonePages`) : une gem
+lisait chaque objet par deux allers-retours CapTP (`record:at:` puis `bytesAt:`, ≈ 2,6 ms
+chacun). Une demande d'un oid inconnu envoie maintenant l'oid et jusqu'à 63 de ses voisins (les
+oids qui le suivaient dans l'objet qui le désignait, notés quand cet objet a été lu) ; le
+coordinateur rend leurs versions, leurs octets et ceux des objets qu'ils désignent directement
+(au plus 256 entrées, 1 Mo). Les octets reçus sont gardés côté client (par segment et position :
+une version est immuable, 8 Mo au plus) et servent `bytesOf:`. Parcours de 50 objets : 112
+appels → 8 (7 `fetch:` + le rattrapage) ; 100 objets : 6,6 → 1,8 ms par objet, 400 : 8,9 → 2,7 ms.
+Il reste surtout le travail local (chargement à froid depuis les fichiers dans l'hôte :
+1,7 ms par objet ; temps passé chez le coordinateur : 56 ms sur 990).
+
+**Mesures** (`bench/realtime/odbgems.st`, `ODB_DIR`, 2 000 objets, 3 gems ; mémoire privée :
+`Anonymous` de `/proc/self/smaps_rollup`) :
+
+| | modèle préchauffé et partagé | sans préchauffage (chaque gem charge) |
+|---|---|---|
+| première lecture de tout, par gem | 39 ms | 9,7 s (113 s avant la lecture groupée) |
+| mémoire privée des 3 gems, après | 64 Mo | 134 Mo (254 Mo avant) |
+| petites requêtes (6 clients) | 151 /s | 64 /s |
+
+Le critère du ticket (mémoire de N gems nettement inférieure à N sessions isolées) tient : ce que
+le modèle a chargé est partagé en copie à l'écriture. Le débit des petites requêtes est borné par
+le coût fixe d'un `evaluate:` (évaluation dans une VM enfant, CapTP, Wire : quelques ms, déjà
+noté à l'étape 2 du multicœur).
+
+Tests : `tests/stl/66-db-gem.st` (préchauffage, lectures et écritures, commits de l'hôte vus par
+les gems, une session par gem, 4 × 10 incréments concurrents sans perte, erreurs, délai dépassé
+puis gem remplacée, facette locale et par un nœud), aussi sous `STL_COMPILER=smalltalk`,
+`ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`, `ST_GC_VERIFY=1 ST_GC_YOUNG=65536` ; `66-db-stone`
+inchangé. Cliquets : `#serviceMethods` 792 → 795, `#writtenClassVariables` 206 → 207 (justifiés
+dans `tests/sunit/inventory.st`).
