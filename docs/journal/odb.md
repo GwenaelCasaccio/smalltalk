@@ -34,3 +34,69 @@ Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.m
   [code.md](code.md)) : au chargement d'une forme dépassée, `Foo class >> shapeMigrations`
   (`ShapeMigration`) est appliqué avant `dbMigrateFrom:` (`dbMigrateLoaded:migrators:`) ; test
   `tests/stl/89-classmigrate-db.st`.
+
+## Base objet serveur, étape 0 : mesures des limites (#284, épique #283, 2026-12-17)
+- **Bancs** (temps réel, hors de la CI, vrais fichiers ; machine de 16 cœurs) :
+  - `./bench/odbscale.sh 10000 100000 1000000` (`bench/realtime/odbscale.st`, une taille par
+    processus : une base refermée reste retenue en mémoire) : écriture par transactions de 10 000
+    objets (`ODB_BATCH`), journal, ouverture, mémoire de la base ouverte, table des oids,
+    chargement à froid, après éviction, sauvegarde, compactage. **`--heap-max` est en octets** (le
+    script passe 8 Gio ; `4096` bloquait le tas à sa taille de départ : « tas plein » à 64 Mo).
+  - `./bench/odbwriters.sh 1 2 4 8` (`bench/realtime/odbwriter.st`) : plusieurs processus `st`
+    écrivent la même base, 200 transactions de 10 objets chacun ; `ODB_MODE=disjoint` (chaque
+    écrivain change sa boîte) ou `shared` (tous rangent dans la racine : conflits, transaction
+    recommencée).
+  - `./bench/odblatency.sh 0 10` (`bench/realtime/odblatency.st`) : un écrivain range l'heure
+    murale toutes les 20 ms, un lecteur rattrape le journal (`catchUp`) en boucle ou toutes les
+    10 ms ; écart entre les heures murales.
+- **Taille** (objets de 2 champs, une chaîne par transaction) :
+
+  | Objets | Écriture | Journal | Ouverture (sans / avec point de reprise) | Mémoire ouverte | Sauvegarde | Compactage |
+  |---|---|---|---|---|---|---|
+  | 10⁴ | 5 900 obj/s | 120 Ko | 0,4 s / 0,4 s | 3,4 Mo (353 o/objet) | 0,4 s | 3,3 s |
+  | 10⁵ | 7 000 obj/s | 1,4 Mo | 2,6 s / 2,8 s | 24 Mo (245 o/objet) | 4,0 s | 28 s |
+  | 10⁶ | 8 000 obj/s | 25 Mo | 24 s / 23 s | 228 Mo (233 o/objet) | 43 s | 273 s |
+
+  Chargement à froid 400 à 460 µs par objet quelle que soit la taille (≈ 590 000 instructions :
+  tables de la session, une lecture de fichier par objet, encodage de l'état de référence,
+  `becomeForward:`) ; après éviction 380 à 620 µs ; à chaud 1 µs.
+- **Ce qui borne la base** :
+  - **Mémoire** : ≈ 230 octets par objet pour la seule base ouverte (index des versions :
+    `DbOidTable` de listes de `DbLogRecord`, oids des commits), sans rien charger : 10⁷ objets
+    demanderaient ≈ 2,3 Go, 10⁸ ≈ 23 Go. 10⁷ et le passage de 2^24 oids (`DbOidTable` →
+    `Dictionary`, ≈ 3,9 Go à ce compte) ne sont pas mesurés : à ce rythme, plus d'une heure
+    d'écriture et des points de reprise de plusieurs minutes (ci-dessous). C'est l'étape 1 (#285).
+  - **Point de reprise dans le commit** : `afterCommit` écrit tous les `checkpointEvery` (100)
+    commits un point de reprise **complet** (une entrée par oid, plus le SHA-256) sous le verrou
+    d'écriture : à 10⁶ objets la 100ᵉ transaction prend 22,7 s au lieu de 1 s (le tas passe de
+    541 Mo à 1,8 Go pendant l'écriture), et tous les écrivains attendent. L'ouverture avec point de
+    reprise n'est **pas** plus rapide qu'en relisant le journal (23 contre 24 s) : relire le point
+    de reprise est aussi linéaire, en Smalltalk. (Mesure de 2026-11 : 35,8 s → 35 ms, mais pour
+    1001 commits de peu d'objets : le gain vient du nombre de trames, pas du nombre d'objets.)
+  - **Sauvegarde** : verrou d'écriture tenu pendant toute la copie (43 s à 25 Mo de journal) ;
+    **compactage** : accès exclusif (aucun processus ne peut ouvrir la base, 4,5 min à 10⁶).
+- **Plusieurs écrivains** (débit total ; plus longue transaction d'un écrivain) :
+
+  | Écrivains | Disjoints | Racine partagée |
+  |---|---|---|
+  | 1 | 247 tx/s (37 ms) | 165 tx/s (73 ms) |
+  | 2 | 238 tx/s (131 ms) | 146 tx/s (0,9 s ; 3 conflits) |
+  | 4 | 138 tx/s (2,4 s) | 55 tx/s (9,7 s ; 16 conflits) |
+  | 8 | 62 tx/s (5,9 s) | 25 tx/s (40 s ; 261 conflits) |
+
+  Le débit **baisse** dès 4 écrivains, sur 16 cœurs : `Fs withLock:` attend le `flock` par essais
+  espacés (pause doublée jusqu'à 50 ms, sans ordre d'arrivée), donc un écrivain peut attendre des
+  secondes pendant que d'autres reprennent le verrou ; chaque commit rattrape aussi sous le verrou
+  les trames des autres. En mode partagé chaque conflit refait la transaction. Les quelques
+  conflits du mode disjoint viennent de la mise en place (chaque écrivain range sa boîte dans la
+  racine). C'est ce que remplace le coordinateur (#286 : file des commits, ordre d'arrivée).
+- **Latence de visibilité** : médiane 3 à 7 ms, 90 % sous 13 ms, maximum 42 ms quand le lecteur
+  rattrape en boucle ; + la période d'attente sinon (médiane 11 ms à 10 ms d'attente). Pas de
+  notification : un lecteur ne voit un commit qu'au prochain `begin`/`catchUp` (#288).
+- **Coût d'une transaction de 10 000 objets neufs** (profil, hors point de reprise, ≈ 1 s, 3,2
+  milliards d'instructions) : `DbOidTable>>at:put:` et `at:ifAbsent:` 23 %, `DbWriter>>room:` 9 %,
+  `OrderedCollection>>add:` 9 %, encodage 3 %.
+- Pistes notées pour les étapes suivantes : index des versions sur disque et points de reprise
+  incrémentaux (#285) ; point de reprise hors du commit et du verrou ; sauvegarde par copie des
+  segments scellés sans verrou (seul le dernier sous le verrou) ; lecture d'objets par lots de
+  trames ; coordinateur à file (#286).
