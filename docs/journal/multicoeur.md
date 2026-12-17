@@ -153,3 +153,21 @@ sans copie, parallélisme en Smalltalk, parallélisme interne de la VM. Étapes 
   morceau, dans l'ancien tas) avec 70 % de vivants ; sous charge, l'emballement du GC se déclenche.
   Avant et après l'étape 1, en lancements alternés sur une machine au repos : même temps
   d'arrivée (6,5 à 8,1 s), 12 succès sur 12. Instabilité de charge, pas une régression.
+
+### become: d'un objet du segment commun (correction, 2026-12-17)
+
+La variante « compilateur Smalltalk » de la PR #296 dépassait 2 h : `99-vmworld-shared.st` ne
+finissait pas (dans la file déterministe), la copie mourait sur « bad address » après
+`p become: r` (p dans le segment, formes différentes) puis une collecte complète. Cause : le
+remplacé p était encore désigné par un objet du segment à carte non notée (il ne désignait que le
+segment), que le marquage ne parcourt pas, donc ne réécrit pas ; `fwd-live` revenait à 0 à la fin
+du marquage et plus rien ne suivait le transfert. Le compilateur ne faisait que changer la
+disposition du tas (le programme passait avec le compilateur Lisp et dans la CLI).
+- `become-forward!` (`47-reflect.lisp`) : quand un remplacé est dans le segment, le segment est
+  parcouru une fois (`perm-fix-replaced!`, `15-gc.lisp`) et ses références vers des remplacés
+  réécrites par la barrière (carte notée, remplaçant jeune mémorisé). Coût : la taille du segment,
+  seulement pour un become d'un de ses objets.
+- `heap-verify` : quand `fwd-live` vaut 0, une référence vers un remplacé est une erreur (-8) ; il
+  ne la voyait pas avant (le défaut ressortait plus tard en adresse invalide).
+Vérifié : `99-vmworld-shared`, les programmes `become`, `15-gc`, `41-identity`, `81-weak`,
+`66-db-lazy`, `99-world` sous les cinq variantes.

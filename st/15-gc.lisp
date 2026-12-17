@@ -334,6 +334,30 @@
         (set! k (+ k 1 (/ (- e gc-perm-pos) 64)))
         (set! gc-perm-pos (if (>= e perm-ncards) -1 e))
         k)))
+; objets du segment commun remplacés (become:, 47-reflect) : un objet du segment à carte non notée
+; ne désigne que le segment, le marquage ne le parcourt pas, donc ne réécrirait pas ses références
+; vers un remplacé ; et fwd-live revient à 0 à la fin du marquage suivant, après quoi plus rien ne
+; suit le remplacé. Tout le segment est parcouru une fois : références réécrites (vers le dernier
+; remplaçant) par la barrière (carte du segment notée, remplaçant jeune mémorisé). Les remplacés
+; eux-mêmes gardent leur mot de transfert (noté par la barrière de mark-replaced!)
+(define (perm-fix-replaced!)
+  (let ((c 0))
+    (while (< c perm-ncards)
+      (let ((o (load (+ perm-first (* 8 c)))) (ce (+ sth-base (<< (+ c 1) 9))))
+        (while (and (!= o 0) (< o ce) (< o perm-hi))
+          (if (not (& (load (+ o 16)) meta-replaced)) (perm-fix-object! o))
+          (set! o (heap-next o))))
+      (set! c (+ c 1)))))
+(define (perm-fix-object! o)
+  (let ((k (load o)))
+    (let ((k2 (fwd-chase k)))
+      (if (!= k2 k) (begin (store o k2) (wb! o k2)))))
+  (if (= (oop-fmt o) fmt-ptr)
+      (let ((i 0) (n (oop-size o)))
+        (while (< i n)
+          (let ((v (oop-at o i)))
+            (if (fwd-replaced? v) (oop-at-put! o i (fwd-chase v))))
+          (set! i (+ i 1))))))
 ; le segment commun posé : ancien tas compacté (nursery vidée), cartes et premiers objets faits
 (define (gc-share!)
   (gc-compact!)
@@ -1857,7 +1881,10 @@
         (while (< i n)
           (let ((v (oop-at o i)))
             (if (and (ptr? v) (not (hash-has starts v)))
-                (begin (print o) (print i) (print v) (set! bad (+ bad 1)))))
+                (begin (print o) (print i) (print v) (set! bad (+ bad 1)))
+                ; plus de suivi des transférés (fwd-live à 0) : aucun ne doit rester désigné
+                (if (and (not fwd-live) (not (& (load (+ o 16)) meta-replaced)) (fwd-replaced? v))
+                    (begin (print -8) (print o) (print i) (set! bad (+ bad 1))))))
           (set! i (+ i 1)))
         (if (and (< o nur-lo) (not rs-overflow) (or (gc-has-young? o) (and (= o ip-ctx) (gc-ctx? o))) (not (remembered? o)))
             (begin (print -6) (print o) (set! bad (+ bad 1))))

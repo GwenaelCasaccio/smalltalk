@@ -271,11 +271,12 @@
 (define (become-forward! olds news)
   ; gros objets jeunes rendus ordinaires (15-gc, by-settle!)
   (by-settle!)
-  (let ((i 0) (all-young 1) (lazy (fwd-lazy-ok? olds news)))
+  (let ((i 0) (all-young 1) (lazy (fwd-lazy-ok? olds news)) (in-perm 0))
     (while (< i (oop-size olds))
       (if (not (& (load (+ (oop-at olds i) 16)) meta-replaced))
           (begin
             (if (not (young? (oop-at olds i))) (set! all-young 0))
+            (if (and (< (oop-at olds i) perm-hi) (>= (oop-at olds i) sth-base)) (set! in-perm 1))
             ; le remplaçant prend l'identité de hachage (oid) de l'objet remplacé : les tables
             ; par identité qui le contenaient restent valides (comme becomeForward: copyHash: true).
             ; Sauf un remplaçant partagé (gelé : symbole, littéral, méthode ; nil, true, false, une
@@ -285,6 +286,8 @@
                 (store (+ (oop-at news i) 8) (load (+ (oop-at olds i) 8))))
             (mark-replaced! (oop-at olds i) (oop-at news i))))
       (set! i (+ i 1)))
+    ; un remplacé du segment commun : références du segment réécrites (15-gc)
+    (if in-perm (perm-fix-replaced!))
     (cond (all-young (gc-minor!))
           (lazy (fwd-forward-lazily!))
           (else (gc-full!)))
