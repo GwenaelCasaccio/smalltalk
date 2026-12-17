@@ -352,6 +352,21 @@ Object subclass: PersistentDictionary [
       leaf := leaf next.
       i := 1]
   ]
+  "clés dans [low, high], bornes comprises, nil : pas de borne"
+  openFrom: low to: high keysAndValuesDo: aBlock [
+    | leaf i k |
+    low isNil
+      ifTrue: [leaf := root firstLeaf. i := 1]
+      ifFalse: [leaf := root leafFor: low. i := leaf find: low].
+    [leaf == nil] whileFalse: [
+      [i <= leaf count] whileTrue: [
+        k := leaf keys at: i.
+        (high notNil and: [high < k]) ifTrue: [^self].
+        aBlock value: k value: (leaf values at: i).
+        i := i + 1].
+      leaf := leaf next.
+      i := 1]
+  ]
   from: low to: high do: aBlock [ self from: low to: high keysAndValuesDo: [:k :v | aBlock value: v] ]
   do: aBlock [ self keysAndValuesDo: [:k :v | aBlock value: v] ]
   keysDo: aBlock [ self keysAndValuesDo: [:k :v | aBlock value: k] ]

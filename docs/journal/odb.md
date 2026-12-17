@@ -329,3 +329,49 @@ verrou de l'hôte qui refuse le commit d'une gem et fait échouer sa demande au 
 d'une gem après un commit de l'hôte, signal hôte → gem → hôte. Aussi sous `STL_COMPILER=smalltalk`,
 `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`, `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`,
 `ST_GC_STEP=200 ST_GC_YOUNG=65536` ; programmes 4x, 6x, 8x inchangés.
+
+## Base objet serveur, étape 5 : index et requêtes (#289, 2026-12-17)
+
+`89-dbquery.st` ; accroches dans `89-dbbase.st` (commit, abandon, `oidForCommit:`, `upgrade:`,
+`keys`), `89-dbtools.st` (`verify:`), `89-dbtree.st` (parcours à bornes ouvertes).
+- `DbIndexedSet` : index d'identité (oid → élément, B-arbre) et index de chemins (`index: #(address
+  city)`, `DbPathIndex` : clé → oids, plus pour chaque élément sa clé et les objets traversés, et
+  pour chaque objet traversé les éléments qui en dépendent). Tous des B-arbres de la base : lus à
+  l'instantané (MVCC), chargés par morceaux.
+- Tenue au commit, avant le contrôle des conflits (`maintainIndexes:assigned:`) : ajouts et retraits
+  notés (champ transitoire), éléments modifiés, éléments dont un objet traversé est modifié. Les
+  collections indexées sont inscrites dans la racine (clé cachée `'db: indexes'`) : un commit qui
+  modifie un élément d'une collection jamais chargée par la session la met à jour. Une collection
+  nouvelle est remplie quand l'encodage la rencontre (seulement si elle est enregistrée), puis
+  inscrite ; la passe d'encodage est alors recommencée (la racine et son tableau étaient peut-être
+  déjà encodés : une seconde passe sur la seule racine perdait l'inscription, trouvé par le test
+  d'un abandon puis d'une réouverture).
+- Requêtes : le bloc est évalué une fois sur un témoin (`DbQueryPath`, sans superclasse) qui note
+  chemins et comparaisons ; témoins et termes reconnus par identité (aucun message envoyé à une
+  valeur rendue par le bloc). Conjonction `&` : égalité servie d'abord, puis intervalle ; `and:` en
+  ligne, `ifTrue:`, calcul sur le témoin, disjonction : parcours. Le bloc réel refiltre toujours ;
+  ajouts, retraits et modifications de la transaction en cours sont pris en compte. `explain:`.
+- Types : `DbIndexedSet of: Classe` vérifie le chemin (sélecteur compris, type déclaré
+  `<ivar:type:>` de la variable de même nom) et fixe le genre des clés ; sinon le genre vient de la
+  première clé ; genre mélangé, clé non ordonnée : `DbError`. Les chemins dont un pas n'a pas de
+  type déclaré ne sont pas vérifiés au-delà (pas encore l'inférence de #235).
+- `db rebuildIndexes`, `db verifyIndexes` ; `upgrade` reconstruit, `ObjectDB verify:` contrôle.
+
+Mesures (`bench/realtime/odbquery.st`, `ODB_DIR`, objets chargés un par un, session neuve) :
+
+| éléments | requête | résultats | objets lus | ms |
+|---|---|---|---|---|
+| 1 000 | index | 2 | 37 | 128 |
+| 1 000 | parcours | 2 | 1 196 | 5 599 |
+| 10 000 | index | 20 | 169 | 811 |
+| 10 000 | parcours | 20 | 11 884 | 255 642 |
+
+Par l'index, ≈ 8 objets lus par résultat (l'élément et les nœuds du B-arbre d'identité sur son
+chemin), indépendamment de la taille ; le parcours lit tout.
+
+Tests : `tests/stl/66-db-query.st` — plan, différentiel indexé / parcours sur dix requêtes (égalité,
+intervalles, chemin de deux pas, valeur absente, genre différent, `and:` en ligne), objets lus,
+tenue au commit (âge, ville d'une adresse traversée, retrait, ajout), transaction en cours, index
+ajouté à une collection remplie, types, genre mélangé, index abîmé exprès trouvé par
+`verifyIndexes` puis réparé par `rebuildIndexes`, différentiel sur 89 âges, `ObjectDB verify:` ;
+aussi sous les quatre variantes ; programmes 6x inchangés. Cliquet `#serviceMethods` 795 → 797.

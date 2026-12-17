@@ -743,7 +743,7 @@ Object subclass: ObjectDB [
 Object subclass: DbSession [
   | db process codec shells objects oids saved versionOf snapshot inTx dirty touched fullScan
     encodedCount loading loadTouched hooked loadSeq tick loadedN maxLoaded serializable
-    key locks lockTimeout merged notes signals notifyOids |
+    key locks lockTimeout merged notes signals notifyOids indexed |
   "facette (plan des applications en vats légers, étape 4) : le chargement et l'éviction remplacent
    des stubs par become (primitives du tas, refusées dans un vat) ; une capacité à la session, servie
    seulement pour ses propres remplacements : la base marche dans une application placée dans un vat"
@@ -986,7 +986,7 @@ Object subclass: DbSession [
   at: key put: value [ ^self rootDictionary at: key put: value ]
   includesKey: key [ ^self rootDictionary includesKey: key ]
   removeKey: key [ ^self rootDictionary removeKey: key ]
-  keys [ ^self rootDictionary keys ]
+  keys [ ^self rootDictionary keys reject: [:k | k = DbSession indexRegistryKey] ]
 
   "--- identité"
   isPersistent: anObject [ ^oids includesKey: anObject ]
@@ -1090,6 +1090,8 @@ Object subclass: DbSession [
           o dbIsStub ifTrue: [o := self fault: o].
           self touch: o]].
       done := done + part size].
+    "index des collections indexées reconstruits (les clés viennent de méthodes qui ont pu changer)"
+    self indexRegistry isEmpty ifFalse: [db transaction: [self indexRegistry do: [:c | c rebuildIndexes]]].
     ^{outdated size. missing}
   ]
   "--- isolation sérialisable (étape 15, optionnelle) : la base ne voit pas les lectures, mais tout
@@ -1128,8 +1130,16 @@ Object subclass: DbSession [
     ^n
   ]
   commitLocked [
-    | work assigned frame encoded i first before conflicts |
+    | work assigned frame encoded i first before conflicts encodedAt |
     work := OrderedCollection new addAll: self candidates; yourself.
+    assigned := OrderedCollection new.
+    first := db nextOid.
+    encoded := OrderedCollection new.
+    before := db lastCommit.
+    [
+    "collections indexées (89-dbquery.st) : index tenus à jour avant le contrôle des conflits (les
+     nœuds qu'ils touchent en sont)"
+    self maintainIndexes: work assigned: assigned.
     conflicts := work select: [:oid | | r | r := db latestRecord: oid. r notNil and: [r commit > snapshot and: [r commit ~= (versionOf at: oid ifAbsent: [0])]]].
     "sérialisable : aussi les objets chargés (ils contiennent les objets lus) modifiés depuis l'instantané"
     serializable == true ifTrue: [conflicts := (Set new addAll: conflicts; addAll: self readConflicts; yourself) asOrderedCollection].
@@ -1138,23 +1148,28 @@ Object subclass: DbSession [
     "objets verrouillés par une autre session de ce processus st (les autres clients : le coordinateur)"
     conflicts := conflicts , (self lockedByOthersIn: work).
     conflicts isEmpty ifFalse: [
-      self unmerge.
       ^(CommitConflict new oids: conflicts asArray) signal: 'db: commit conflict on ' , conflicts size printString , ' object(s)'].
-    assigned := OrderedCollection new.
-    first := db nextOid.
-    encoded := OrderedCollection new.
-    before := db lastCommit.
-    [i := 1.
-     [i <= work size] whileTrue: [| oid o b |
-       oid := work at: i.
-       o := oid < first ifTrue: [objects at: oid] ifFalse: [assigned at: oid - first + 1].
-       db typedBoundary isNil ifFalse: [db typedBoundary checkObject: o].
-       b := codec encode: o refs: [:y | self oidForCommit: y assigned: assigned work: work].
-       "une racine vide jamais enregistrée n'est pas une modification"
-       ((b = (saved at: oid ifAbsent: [nil]) and: [(touched includes: oid) not])
-          or: [oid = 1 and: [o value == nil and: [(saved includesKey: 1) not]]])
-         ifFalse: [encoded add: {oid. b}].
-       i := i + 1].
+     i := 1.
+     encodedAt := Dictionary new.
+     "(une passe est recommencée quand des collections indexées nouvelles sont inscrites dans la
+      racine, qui a peut-être déjà été encodée : 89-dbquery.st)"
+     [[i <= work size] whileTrue: [| oid o b k |
+        oid := work at: i.
+        o := oid < first ifTrue: [objects at: oid] ifFalse: [assigned at: oid - first + 1].
+        db typedBoundary isNil ifFalse: [db typedBoundary checkObject: o].
+        b := codec encode: o refs: [:y | self oidForCommit: y assigned: assigned work: work].
+        "une racine vide jamais enregistrée n'est pas une modification"
+        ((b = (saved at: oid ifAbsent: [nil]) and: [(touched includes: oid) not])
+           or: [oid = 1 and: [o value == nil and: [(saved includesKey: 1) not]]])
+          ifFalse: [
+            k := encodedAt at: oid ifAbsent: [nil].
+            k isNil
+              ifTrue: [encoded add: {oid. b}. encodedAt at: oid put: encoded size]
+              ifFalse: [encoded at: k put: {oid. b}]].
+        i := i + 1].
+      (self registerIndexedIn: work assigned: assigned)
+        ifTrue: [i := 1. encoded := OrderedCollection new. encodedAt := Dictionary new. true]
+        ifFalse: [false]] whileTrue.
      encoded isEmpty ifFalse: [
        frame := DbFrame new.
        frame infos: db schema pending.
@@ -1205,6 +1220,8 @@ Object subclass: DbSession [
     assigned add: x.
     oids at: x put: db allocateOid.
     work add: (oids at: x).
+    "collection indexée nouvelle (89-dbquery.st) : remplie et inscrite ici"
+    x class dbIndexed ifTrue: [self indexNew: x assigned: assigned work: work].
     ^oids at: x
   ]
   abort [
@@ -1224,7 +1241,10 @@ Object subclass: DbSession [
      état enregistré et n'est pas repris)"
     cands do: [:oid | | o |
       o := objects at: oid.
-      (o dbIsStub not and: [o class dbMergeable and: [o dbPending notNil]]) ifTrue: [o primDbWatch: false. o dbRcClear. self watch: o]].
+      (o dbIsStub not and: [o class dbMergeable and: [o dbPending notNil]]) ifTrue: [o primDbWatch: false. o dbRcClear. self watch: o].
+      "collection indexée : ajouts et retraits en attente oubliés (89-dbquery.st)"
+      (o dbIsStub not and: [o class dbIndexed]) ifTrue: [o primDbWatch: false. o dbClearPending. self watch: o]].
+    indexed := nil.
     inTx := false.
     self clearCandidates.
     self releaseLocks

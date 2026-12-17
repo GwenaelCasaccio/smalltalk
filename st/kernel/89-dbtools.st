@@ -101,9 +101,21 @@ ObjectDB class extend [
          [[self compareVersionsOf: full with: v into: r] on: DbError do: [:e | r problem: 'point de reprise : ' , e messageText]]
            ensure: [full close]]].
      self checkIndexOf: v into: r.
-     self checkObjectsOf: v into: r]
+     self checkObjectsOf: v into: r.
+     self checkQueryIndexesOf: v into: r]
       ensure: [v close].
     ^r
+  ]
+  "index des collections indexées (89-dbquery.st) comparés à leurs éléments ; une base dont ils
+   s'écartent les reconstruit par db rebuildIndexes (ou upgrade)"
+  checkQueryIndexesOf: v into: r [
+    | reg |
+    reg := [v indexRegistry] on: Error do: [:e | #()].
+    reg isEmpty ifTrue: [^self].
+    r stat: 'collections indexées' put: reg size.
+    reg do: [:c |
+      ([c verifyIndexes] on: Error do: [:e | {'lecture : ' , e messageText}])
+        do: [:p | r problem: 'index de requête ' , p]]
   ]
   "dernière version de chaque oid : vue par le point de reprise (cp) et par la relecture complète"
   compareVersionsOf: cp with: v into: r [
@@ -247,5 +259,5 @@ Command subclass: OdbCommand [
 Eval [ Smalltalk at: 'odb' put: OdbCommand new ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Command DbCodec DbError DbLog DbTool Desktop Fs Object ObjectDB OrderedCollection RunError Set
+"requires: Array Command DbCodec DbError DbLog DbTool Desktop Error Fs Object ObjectDB OrderedCollection RunError Set
   ShellSilent Smalltalk String WriteStream"

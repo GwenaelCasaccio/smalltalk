@@ -79,9 +79,11 @@ TestCase subclass: InventoryTest [
    de la base objet serveur (épique #283, étape 3) : DbGem class >> blockFrom: (Compiler : la requête
    compilée dans la gem), share (Smalltalk shareHeap : le modèle de gem en segment commun),
    DbGemPool >> setStone:warm:size: (VmWorld fromTemplate : le modèle de gem) ; #writtenClassVariables
-   206 -> 207 : DbGem Current (déclarée partagée), la gem de la VM (une par VM enfant)"
+   206 -> 207 : DbGem Current (déclarée partagée), la gem de la VM (une par VM enfant) ; #serviceMethods
+   795 -> 797 (étape 5, index et requêtes) : ObjectDB >> existingSession (Processor : la session du
+   processus sans la créer), DbPathIndex class >> classNamed: (Smalltalk : classe d'un type déclaré)"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 795) #(#stateMethods 18)
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 797) #(#stateMethods 18)
        #(#writtenClassVariables 207) #(#stateClassVariables 20) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [
