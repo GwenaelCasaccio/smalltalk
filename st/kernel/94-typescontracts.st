@@ -249,6 +249,119 @@ Object subclass: TypeContracts [
   ]
 ]
 
+"Types observés à l'exécution (épique #279, étape 2), à la façon de MonkeyType ou TypeProf. Le
+ temps d'un bloc, les méthodes des classes données sont recompilées avec un prologue qui note la
+ classe de chaque argument (TypeObserver class >> note:args:), puis les originales reviennent ;
+ coupé, rien ne change. À la fin, les variables d'instance des objets vivants de ces classes
+ (allInstances, 1000 au plus par classe) sont relevées. Le résultat sert de propositions (TypeFacts
+ en mode proposition : observed:), jamais de faits.
+
+   obs := TypeObserver observeClasses: {Account} during: [AccountTest suite run].
+   obs typeOfArg: 1 of: Account >> #deposit:.     obs typeOfIvar: 'balance' in: Account.
+
+ Huit classes au plus par argument ou variable (au-delà : any). Une note ne se fait pas pendant une
+ autre (classes du noyau observées : pas de récursion)."
+Object subclass: TypeObserver [
+  | methods args ivars |
+  Current := nil.
+  Busy := false.
+  TypeObserver class >> sharedVariables [ ^#(#Current #Busy) ]
+  TypeObserver class >> maxClasses [ ^8 ]
+  init [ methods := Dictionary new. args := IdentityDictionary new. ivars := IdentityDictionary new ]
+  TypeObserver class >> observeClasses: classes during: aBlock [
+    | o todo |
+    o := self new init; yourself.
+    todo := OrderedCollection new.
+    classes do: [:c | {c instanceClass. c instanceClass class} do: [:side |
+      side selectors asArray do: [:sel | | m |
+        m := side compiledMethodAt: sel.
+        (m primitive <= 0 and: [m numArgs > 0]) ifTrue: [
+          (o observedVersionOf: m) ifNotNil: [:cm | todo add: {side. sel. m. cm}]]]]].
+    Current := o.
+    [todo do: [:t | (t at: 1) primInstall: (t at: 4) selector: (t at: 2)].
+     aBlock value]
+      ensure: [
+        Current := nil.
+        todo do: [:t |
+          (((t at: 1) includesSelector: (t at: 2)) and: [((t at: 1) compiledMethodAt: (t at: 2)) == (t at: 4)])
+            ifTrue: [(t at: 1) primInstall: (t at: 3) selector: (t at: 2)]]].
+    o noteIvarsOf: classes.
+    ^o
+  ]
+  "la méthode avec le prologue, ou nil (source illisible, échec de compilation)"
+  observedVersionOf: m [
+    | src node at id text cm stmts w |
+    src := m source.
+    src isNil ifTrue: [^nil].
+    node := [StParser parseMethod: src] on: Error do: [:e | nil].
+    (node isNil or: [node primitive ~= 0]) ifTrue: [^nil].
+    stmts := node body statements.
+    stmts isEmpty
+      ifTrue: [at := src size. [at > 0 and: [(src at: at) ~= $]]] whileTrue: [at := at - 1]. at = 0 ifTrue: [^nil]. at := at - 1]
+      ifFalse: [at := stmts first start].
+    id := methods size + 1.
+    w := WriteStream on: String new.
+    w nextPutAll: 'TypeObserver note: '; print: id; nextPutAll: ' args: {'.
+    node argumentNames doWithIndex: [:a :i | i > 1 ifTrue: [w nextPutAll: '. ']. w nextPutAll: a].
+    w nextPutAll: '}. '.
+    text := TypeContracts render: src from: 0 to: src size edits: {{at. at. w contents. ''}}.
+    text isNil ifTrue: [^nil].
+    cm := [StCompiler compile: text in: m methodClass install: false] on: Error do: [:e | nil].
+    (cm isKindOf: CompiledMethod) ifFalse: [^nil].
+    cm instVarAt: 9 put: src.
+    methods at: id put: m.
+    ^cm
+  ]
+  TypeObserver class >> note: id args: values [
+    | o |
+    o := Current.
+    (o isNil or: [Busy == true]) ifTrue: [^self].
+    Busy := true.
+    [o note: id args: values] ensure: [Busy := false]
+  ]
+  note: id args: values [
+    | m sets |
+    m := methods at: id ifAbsent: [^self].
+    sets := args at: m ifAbsentPut: [(1 to: values size) collect: [:i | IdentitySet new]].
+    values doWithIndex: [:v :i | self add: v basicClass to: (sets at: i)]
+  ]
+  add: aClass to: aSet [ (aSet includes: #many) ifFalse: [aSet size >= self class maxClasses ifTrue: [aSet add: #many] ifFalse: [aSet add: aClass]] ]
+  noteIvarsOf: classes [
+    classes do: [:c | | k names per insts |
+      k := c instanceClass.
+      names := k allInstVarNames.
+      per := ivars at: k ifAbsentPut: [Dictionary new].
+      insts := [k allInstances] on: Error do: [:e | #()].
+      (insts first: (insts size min: 1000)) do: [:x |
+        names doWithIndex: [:n :i | self add: (x instVarAt: i) basicClass to: (per at: n asString ifAbsentPut: [IdentitySet new])]]]
+  ]
+  "classes vues (IdentitySet, #many : trop), nil si rien n'a été vu"
+  argClassesOf: aMethod at: i [ ^(args at: aMethod ifAbsent: [^nil]) at: i ifAbsent: [nil] ]
+  ivarClassesNamed: aString in: aClass [
+    | k |
+    k := aClass.
+    [k notNil] whileTrue: [((ivars at: k ifAbsent: [nil]) ifNotNil: [:per | per at: aString ifAbsent: [nil]]) ifNotNil: [:s | ^s]. k := k superclass].
+    ^nil
+  ]
+  "type d'un ensemble de classes vues (nil : rien) ; sans nil si withoutNil"
+  TypeObserver class >> typeOf: aSet withoutNil: aBoolean [
+    | ts |
+    aSet isNil ifTrue: [^nil].
+    (aSet includes: #many) ifTrue: [^TyType any].
+    ts := OrderedCollection new.
+    aSet do: [:c |
+      c == UndefinedObject
+        ifTrue: [aBoolean ifFalse: [ts add: TyType nilType]]
+        ifFalse: [ts add: (c isMeta ifTrue: [TyType any] ifFalse: [TyType named: c name asString])]].
+    ts isEmpty ifTrue: [^nil].
+    ^TyType union: ts asArray
+  ]
+  typeOfArg: i of: aMethod [ ^self class typeOf: (self argClassesOf: aMethod at: i) withoutNil: false ]
+  typeOfIvar: aString in: aClass [ ^self class typeOf: (self ivarClassesNamed: aString in: aClass) withoutNil: true ]
+  observedMethodCount [ ^args size ]
+]
+
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array BoundaryTypeError CompiledMethod Dictionary Error Object OrderedCollection StCompiler
-  StParser String TypeConformance TypecheckCommand TypedBoundary WriteStream"
+"requires: Array BoundaryTypeError CompiledMethod Dictionary Error IdentityDictionary IdentitySet Object
+  OrderedCollection StCompiler StParser String TyType TypeConformance TypecheckCommand TypedBoundary
+  UndefinedObject WriteStream"

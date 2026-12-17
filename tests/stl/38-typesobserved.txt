@@ -1,0 +1,25 @@
+false
+true
+4
+String
+('Fraction' 'SmallInteger' )
+nil
+any
+String
+Fraction
+(String )
+String | nil
+Fraction | Integer | nil
+arguments any : 1/5 (20 %)
+variables any : 0/2 (0 %)
+non vus (aucun appel ni écriture vus) : arguments 0, variables 0
+par l'usage : réduites 0, abandonnées 0, généralisées 0
+unions (deux membres ou plus, sans nil) : 2, membres 4
+vus seulement à l'exécution : arguments 5, variables 0
+typés : arguments 4, variables 2
+par cause racine :
+  1  elargi
+détail :
+  1  argument : elargi
+
+(never )

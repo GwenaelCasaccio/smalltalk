@@ -663,3 +663,226 @@ sauf ceux corrigés) ; les autres candidats ne retiraient rien de mesuré :
   évitait. Tous les appelants de `subclasses` et `allSubclasses` en profitent.
 - Cliquet : 11,0 millions en normal, 12,8 dans la variante. Plafond `#writtenClassVariables` 205 → 206
   (le cache, déclaré partagé), justifié dans `tests/sunit/inventory.st`.
+
+## Épique #279 : types extraits par inférence
+
+### Étape 0 : mesure de départ des any par origine (#272)
+
+- `TypeFacts>>anyOrigins` / `anyOriginReport` (`84-typeszfacts.st`) : pour chaque argument (méthode
+  sans primitive réelle ni signature déclarée ; les setters et retours rapides, à primitive négative,
+  comptent) et chaque variable d'instance sans type écrit, pourquoi la base de faits donne `any`.
+  Arguments : `analyseFigee`, `envoyeParLeRuntime`, `nommeCommeDonnee` (symbole poussé ou dans un
+  tableau littéral, calculé à part : `computeOpen` met tous les littéraux des méthodes hors de
+  l'ensemble, sélecteurs envoyés compris), `envoyeHorsEnsemble`, `argumentsOuverts`,
+  `receveurInconnu`, `appelantPasseAny`, `elargi`. Variables : `nonEcriteDansEnsemble`,
+  `sousClasseHorsEnsemble`, `valeurCalculee` (résultat d'un envoi), ou le genre de l'écrivain
+  (`setter`, `initialisation` : appelée par une méthode de classe, `autre méthode`) suivi de
+  l'origine de l'argument écrit (`argStoredBy:index:` : PUSH_TEMP suivi de STORE_IVAR).
+  `appelantPasseAny` remonte la chaîne des appelants sur quatre niveaux jusqu'à une cause racine
+  (approximation : les sites ne disent pas quelle expression est passée).
+- Banc `bench/realtime/anyorigins.st` (12 à 35 s par paquet ; `PKGS`, `ANY_DETAIL`). Référence sur
+  Agenda, Discussion, Tableur, Bureau-Composants : 1381 arguments `any` sur 1559 (89 %), 410
+  variables sur 583 (70 %). Par cause racine, sur les 1791 :
+
+  | Cause | Nombre | Part |
+  |---|---|---|
+  | envoyé hors du paquet | 990 | 55 % |
+  | receveur inconnu | 311 | 17 % |
+  | nommé comme donnée | 213 | 12 % |
+  | valeur calculée (résultat d'un envoi) | 110 | 6 % |
+  | appelant qui passe any, cause non trouvée | 109 | 6 % |
+  | sous-classe hors de l'ensemble | 45 | 3 % |
+  | runtime, non écrite | 13 | 1 % |
+
+- Lecture : plus de la moitié vient du monde clos limité au paquet (l'API d'un paquet est appelée
+  par les autres) ; les variables à setter héritent de la même cause. Pour l'inférence optimiste
+  (#273) : un site hors de l'ensemble doit apporter ses types (base plus large, ou types statiques
+  du site) au lieu de rendre l'argument `any` ; un receveur inconnu ne doit plus ouvrir son
+  sélecteur pour toutes les classes. « Nommé comme donnée » mêle de vrais `perform:` et des
+  homonymes (`#count:` nommé ailleurs) : à restreindre aux classes qui peuvent recevoir le symbole.
+- Test : `tests/stl/38-typesanyorigins.st` (chaque origine sur un petit ensemble, cause racine
+  d'une chaîne, rapport).
+
+### Étape 1 : inférence optimiste pour proposer (#273)
+
+- `TypeFacts>>beOptimistic` (mode proposition) : ce qui n'est pas vu ne compte pas. Un sélecteur
+  envoyé hors de l'ensemble ou nommé comme donnée n'est plus ouvert (`opensSelector:` : seul le
+  runtime ouvre encore), un envoi à un receveur inconnu n'élargit plus les arguments, une
+  contribution `any` (appel, écriture) est laissée de côté s'il y en a d'autres (`unionSeen:`), une
+  sous-classe hors de l'ensemble n'empêche plus de typer une variable. Un argument sans appel vu reste
+  `never` (« non vu ») : pas de proposition plutôt qu'un faux type. Les drapeaux des sélecteurs
+  ouverts, relevés à la création de la base, sont reposés par `beOptimistic`.
+- Une base en mode proposition n'est jamais un fait : `TypeEnvironment>>typeFacts:` la refuse ; le
+  mode normal est inchangé (mêmes chiffres qu'à l'étape 0, test).
+- `TypeFacts class >> proposalsFor:` : la même base étendue aux classes qui appellent l'ensemble
+  (méthodes qui envoient un de ses sélecteurs défini par au plus trois classes du système),
+  rapport limité aux classes données (`reportOn:`). Agenda : 59 classes appelantes, arguments
+  typés 41 → 72, variables 41 → 50, mais 238 s au lieu de 10 : outil hors ligne, pas le banc par
+  défaut (`CALLERS=1`).
+- Banc (`OPTIMISTIC=1`), quatre paquets, normal → proposition :
+
+  | | Normal | Proposition |
+  |---|---|---|
+  | arguments typés | 104 | 436 |
+  | arguments any | 1381 | 497 |
+  | arguments non vus | 74 | 626 |
+  | variables typées | 168 | 365 |
+  | variables any | 410 | 117 |
+
+  Les `any` restants viennent surtout d'appelants qui passent `any` sans cause trouvée et de
+  receveurs inconnus des appelants ; les non vus, d'appels hors du paquet (base étendue, ou types
+  observés à l'exécution : étape 2).
+- Test : `tests/stl/38-typesanyorigins.st` (propositions sur un petit ensemble, refus par
+  l'environnement, base avec les appelants).
+
+### Étape 2 : types observés à l'exécution (#274)
+
+- `TypeObserver` (`94-typescontracts.st`, à côté des contrats dont il reprend la recompilation) :
+  le temps d'un bloc, les méthodes à arguments des classes données sont recompilées avec un
+  prologue `TypeObserver note: id args: {…}` (source et lignes de l'originale gardées), puis les
+  originales reviennent (sauf une méthode recompilée entre-temps) ; à la fin, les variables des
+  objets vivants (`allInstances`, 1000 au plus par classe). Huit classes au plus par argument ou
+  variable (au-delà : `any`) ; pas de note pendant une note. Coupé : aucune méthode ne change.
+- `TypeFacts>>observed:` : en mode proposition seulement, le type observé est réuni au type vu
+  (arguments par `argType:of:`, variables par `writtenTypeOfIvar:`, sans le nil observé d'une
+  variable) ; ce qui ne vient que de l'exécution (rien de vu, ou `any`) est compté à part dans le
+  rapport, recalculé au moment du rapport (le point fixe marquait des types encore incomplets).
+- Banc `bench/observe.sh PAQUET SUITE` : la suite tourne dans le harnais (MemFs : les suites
+  écrivent des fichiers, jamais la CLI), par un programme temporaire de `tests/stl` retiré ensuite.
+
+  | Paquet (suite) | Arguments typés : normal → proposition → avec l'observation | Variables typées | Arguments non vus |
+  |---|---|---|---|
+  | Agenda (calendar) | 7 → 41 → 202 | 19 → 41 → 55 | 141 → 27 |
+  | Tableur (sheet) | 30 → 172 → 244 | 33 → 81 → 85 | 73 → 41 |
+
+  Arguments typés par l'exécution seule : 119 (Agenda), 59 (Tableur). Discussion et
+  Bureau-Composants n'ont pas de suite à eux : pas mesurés.
+- Test : `tests/stl/38-typesobserved.st` (classes notées, originales remises, plafond, variables des
+  objets vivants, union en mode proposition seulement).
+
+### Étape 3 : usages (#275)
+
+- En mode proposition, `TypeFacts>>byUsage:required:key:` réduit chaque type proposé au protocole
+  requis : les sélecteurs envoyés directement à l'argument ou à la variable dans le source
+  (`sentByName:`, par l'AST, mémo par méthode) ; pour une variable, dans les méthodes de sa classe
+  et de ses sous-classes de l'ensemble ; un argument rangé tel quel dans une variable (setter,
+  initialisation) prend aussi le protocole de la variable. Une classe qui ne comprend pas un
+  sélecteur requis est retirée (« réduite ») ; plus rien : `any` (« abandonnée », origine
+  `incompatibleAvecUsage`) ; plusieurs classes : leur superclasse commune si elle comprend tout,
+  sauf `Object` (« généralisée », marquée seulement si le type final change).
+- Deux pièges trouvés sur Agenda et Tableur, qui abandonnaient des propositions justes :
+  - un envoi gardé par un test de type (`aNode isCascade ifTrue: [aNode messages …]`,
+    `x isString ifTrue: […]`) : une variable testée dans la méthode (`isX`, `isKindOf:`,
+    `isMemberOf:`, `respondsTo:`, `class`) n'impose aucun protocole dans cette méthode ;
+  - une classe abstraite (`Boolean` n'a pas `ifTrue:`) : comprendre, c'est le comprendre soi-même
+    ou par toutes ses sous-classes (`TypeFacts class >> does:understand:`).
+- Mesures (`bench/observe.sh`, mode proposition avec l'observation, avant → après les usages) :
+
+  | Paquet | Unions de deux classes ou plus | Membres | Réduites | Généralisées | Abandonnées | Arguments typés |
+  |---|---|---|---|---|---|---|
+  | Agenda | 22 → 14 | 47 → 31 | 2 | 3 | 0 | 202 → 203 |
+  | Tableur | 19 → 13 | 44 → 30 | 0 | 6 | 0 | 244 → 245 |
+
+  Exemples : `ListView | PlannerView` → `View`, `SheetCellEdit | SheetGroupEdit | SheetStructEdit`
+  → `SheetEdit`, `Fraction | Integer | SmallFloat64` → `Number`, `Integer | String` → `String`
+  (l'entier ne venait que d'un test d'erreur). Le banc affiche chaque changement.
+- Test : `tests/stl/38-typesusage.st` (réduction, abandon, généralisation, classe abstraite, classe
+  testée, setter, mode normal inchangé).
+
+### Étape 4 : validation des propositions (#276)
+
+- `TypeProposals` (`94-typestools.st`) : les propositions d'une base en mode proposition (variables
+  par `ivarDeclarationsOf:`, méthodes par `TypeDeclarer>>declaredSourceOf:`, c'est-à-dire la
+  signature que donnera le code écrit, lue par `TypeChecker sigOf:`) sont posées une à une dans une
+  copie de l'environnement (`TypeEnvironment standard fork`), en écrivant la signature ou le type de
+  la variable et en notant seulement les clés touchées (`noteChange:` : le cache des vérifications
+  ne refait que ce qui en dépend). Une proposition est retenue si les classes qu'elle touche n'ont
+  aucun problème nouveau (clés sans les lignes, comptées) : la classe de la méthode (la méthode
+  elle-même vérifiée avec ses pragmas) et les classes qui envoient son sélecteur ; pour une
+  variable, sa classe, ses sous-classes et les expéditeurs de son accesseur. Retenue, elle reste
+  posée (la suivante est validée avec elle) ; rejetée, l'environnement revient comme avant et le
+  rapport donne le premier problème nouveau, avec son site.
+- Coût : un premier essai revérifiait tous les expéditeurs (98 s pour cinq propositions : `run`,
+  `count` sont envoyés par des centaines de classes) ; un sélecteur défini par plus de trois classes
+  n'est revérifié que chez les expéditeurs de la base. Parcours du système une seule fois (index des
+  expéditeurs des sélecteurs en jeu).
+- Agenda (`bench/observe.sh Agenda calendar`, propositions avec l'observation et les usages) :
+  223 retenues, 21 rejetées, ≈ 5 min dans un seul processus. Les rejets : surtout un nil possible
+  (variable initialisée paresseusement, argument nil d'un test, `title -> String | nil` :
+  l'épique #280), des classes de nœuds testées (`statement:` : `StMessageNode ne comprend pas
+  #messages`, que les usages laissaient passer), `OrderedCollection<Character>` au lieu de `String`
+  (résultat d'un `WriteStream` mal inféré), une durée prise pour une date (`alarmsFrom:to:`).
+- Pas fait : la répartition dans des VM enfants (`st typecheck --jobs`) ; la validation dépend des
+  déclarations retenues avant elle (ordre), ce qui la rend séquentielle par paquet. À reprendre si
+  elle devient trop longue sur un gros paquet.
+- Test : `tests/stl/38-typesproposals.st` (proposition contredite par un site hors de la base,
+  rejetée avec ce site ; rien d'écrit dans le code ni dans l'environnement standard).
+
+### Étape 5 : écrire les déclarations (#277)
+
+- `TypeExtraction` (`94-typestools.st`) : base en mode proposition (avec un `TypeObserver` si on le
+  donne), `TypeProposals` pour valider, puis les déclarations retenues écrites au choix :
+  - dans le code (`writeToCode`) : chaque méthode recompilée avec ses pragmas (le texte que
+    `TypeDeclarer>>declaredSourceOf:` a validé ; une méthode changée depuis n'est pas écrasée),
+    `classTypes` avec les variables retenues seulement (`TypeDeclarer>>classTypesSourceOf:ivars:`) ;
+  - dans une déclaration à part (`declarationsSourceNamed:`) : texte d'une sous-classe de
+    `TypeDeclarations` (`env class: 'C' ivars: #(…)`, `sigs:`, `classSide:`), la signature
+    imprimée relue par `TypeParser`.
+- Outils : `st typecheck --extract (--package P | --class C) [--output F]` (aperçu et déclaration,
+  rien de changé dans le code ; nom de la déclaration tiré du paquet : `Bureau-Composants` →
+  `BureauComposantsTypes`), `typecheck extract: 'P'` au shell, « Extraire les types… » dans le
+  menu Types du Browser (catégorie choisie ; calcul par `ToolJob`, aperçu dans un éditeur en
+  lecture seule, puis l'invite du bureau « Écrire n déclaration(s) dans le code ? (o/n) ») ;
+  initiale E unique dans le menu.
+- Test : `tests/stl/38-typesextract.st` (déclaration à part relue, chargée et appliquée à un
+  environnement neuf ; écriture dans le code et mêmes octets par `StCompiler` et par le compilateur
+  actif ; commande de la CLI vers la sortie et vers un fichier ; shell ; Browser jusqu'à la
+  confirmation).
+
+### Étape 6 : conversion des paquets à setters (#278)
+
+- Déclarations extraites, validées puis relues pour Agenda, Tableur, Bureau-Composants (avec les
+  types observés pendant `calendar`, `sheet`, `widgetlook` : `EXTRACT=1 ./bench/observe.sh`),
+  Discussion et Données-Registre (sans suite à eux : `st typecheck --extract --package`), dans
+  `st/kernel/99-xtypesextracted.st` (une sous-classe de `TypeDeclarations` par paquet, une
+  déclaration par ligne ; catégorie Types par le préfixe `99-xtypes`).
+- Deux défauts de la validation (étape 4) trouvés par la ligne de base de tout le système, qui
+  signalait 26 problèmes nouveaux au premier essai :
+  - la copie de l'environnement gardait les résultats inférés des méthodes : déclarer une variable
+    (`MarkdownViewer.rendered : Array<any> | nil`) changeait le résultat de son accesseur
+    (`renderedFor:`), mais l'appelant était revérifié avec l'ancien. `forgetDerived` après chaque
+    proposition posée ou retirée ;
+  - les paquets étaient validés un à un et chaque proposition seule : vérification d'ensemble à la
+    fin (`TypeProposals>>settle`, `togetherProblems` : toutes les retenues posées dans une copie
+    neuve ; la retenue en cause d'un problème nouveau est rejetée, jusqu'à ce qu'il n'y en ait
+    plus).
+  Après régénération : Agenda 220 retenues / 24 rejetées, Tableur 303 / 42, Bureau-Composants
+  554 / 37, Discussion 343 / 20, Données-Registre 66 / 0 ; un seul problème nouveau restait
+  (`Object>>spill`, extension du Tableur sur `Object`, appelle `SheetSpill on: self` : `on:` est
+  défini par beaucoup de classes, ses expéditeurs hors de la base ne sont pas revérifiés).
+- Relecture : `SheetSpill class>>on:` élargi à `any` (ci-dessus), `DataType class>>oneOf:` à
+  `Collection` (une seule collection vue dans le système, mais l'API prend toute collection). Le
+  reste gardé : 124 signatures ont un résultat `any` (seul l'argument est utile : la signature
+  écrite dans le code ou à part déclare aussi le résultat, comme un pragma `<args:>` seul).
+- Mesures (`./bench/types.sh`, part de `any` par paquet : envois, temporaires, arguments,
+  variables ; puis la couverture `st typecheck --coverage`) :
+
+  | Paquet | any avant | any après | Méthodes déclarées | Variables déclarées |
+  |---|---|---|---|---|
+  | Agenda | 57 54 100 100 | 34 43 33 33 | 4 → 58 % | 0 → 66 % |
+  | Tableur | 59 58 100 100 | 36 46 56 14 | 5 → 57 % | 0 → 81 % |
+  | Bureau-Composants | 59 69 100 100 | 46 58 79 38 | 1 → 57 % | 0 → 56 % |
+  | Discussion | 53 62 100 100 | 41 55 87 53 | 1 → 40 % | 0 → 52 % |
+  | Données-Registre | 51 53 100 100 | 43 48 93 43 | 1 → 32 % | 0 → 51 % |
+
+  Tout le système : arguments any 97 → 93 %, variables 99 → 91 %, receveurs 57 → 54 %. Ligne de
+  base inchangée (11 problèmes, aucun nouveau). Planchers des cinq paquets ajoutés à
+  `tests/sunit/typecoverage.st`.
+- Ce qui reste `any` dans ces paquets : les méthodes appelées seulement par le runtime, nommées
+  comme donnée (actions, menus) ou par des receveurs inconnus, et les rejets (surtout un nil
+  possible : épique #280).
+- CI de la PR #282 : `99-world-limits` démarrait un modèle de conteneur depuis toutes les sources du
+  noyau dans un tas de 16 Mo (`World makeTemplate: 16777216`) ; avec les déclarations extraites
+  (`99-xtypesextracted.st`, chargé aussi par un modèle refait depuis les sources) le noyau n'y tient
+  plus (« conteneur mort : tas plein »). Le test prend 24 Mo, comme le modèle par défaut
+  (`World template`, déjà à 24 Mo depuis l'agenda).

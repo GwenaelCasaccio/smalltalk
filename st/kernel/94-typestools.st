@@ -126,6 +126,8 @@ Command subclass: TypecheckCommand [
   typecheck coverage              share of declared methods and instance variables, by package
   typecheck coverageOf: ''Agenda''  the same for one package
   typecheck declarationsOf: ''P''   declarations drawn from the facts for a package, to review
+  typecheck extract: ''P''          types extracted by inference for a package, validated by the
+                                  checker, as a separate declaration (nothing is written)
   typecheck contracts: Foo        run-time contracts for a class (or a package name) : guards on
                                   declared arguments and results, blame on the caller or the method
   typecheck contractsOff          every guarded method back to its original
@@ -313,9 +315,10 @@ Object subclass: TypeDeclarer [
     facts env == TypeEnvironment standard ifFalse: [facts env forgetAnnotationsOf: aBehavior instanceClass]
   ]
   "texte de classTypes de la classe avec les variables d'instance tirées des faits, nil sinon"
-  classTypesSourceOf: aClass [
-    | iv old body k |
-    iv := facts ivarDeclarationsOf: aClass.
+  classTypesSourceOf: aClass [ ^self classTypesSourceOf: aClass ivars: (facts ivarDeclarationsOf: aClass) ]
+  "iv : nom, type, nom, type…"
+  classTypesSourceOf: aClass ivars: iv [
+    | old body k |
     old := aClass class compiledMethodAt: #classTypes ifAbsent: [nil].
     "une déclaration déjà écrite (même après le calcul de la base) reste seule"
     body := WriteStream on: String new.
@@ -343,6 +346,291 @@ Object subclass: TypeDeclarer [
     {aClass. aClass class} do: [:side |
       side selectors asArray do: [:sel | n := n + (self declareMethod: (side compiledMethodAt: sel))]].
     ^n
+  ]
+]
+
+"validation des propositions (épique #279, étape 4) : chaque déclaration proposée par une base de
+ faits (mode proposition : TypeFacts>>beOptimistic, observed:) est posée dans une copie de
+ l'environnement de types (TypeEnvironment standard fork) et retenue seulement si le vérificateur ne
+ signale rien de nouveau dans les classes qu'elle touche : la classe de la méthode et celles qui
+ envoient son sélecteur (pour une variable : sa classe, ses sous-classes et les classes qui envoient
+ un sélecteur de son nom) ; la méthode elle-même est vérifiée avec ses pragmas
+ (TypeDeclarer>>declaredSourceOf:, la signature que donnera le code écrit). Les déclarations
+ retenues restent posées : la suivante est validée avec elles. Rien n'est écrit dans le code.
+
+   v := TypeProposals facts: f.  v validate.  v accepted.  v rejected.  v report"
+Object subclass: TypeProposals [
+  | facts env declarer accepted rejected senders time |
+  TypeProposals class >> facts: aTypeFacts [ ^self new setFacts: aTypeFacts ]
+  setFacts: f [
+    facts := f.
+    declarer := TypeDeclarer facts: f.
+    accepted := OrderedCollection new.
+    rejected := OrderedCollection new
+  ]
+  env [ ^env ifNil: [env := TypeEnvironment standard fork] ]
+  "{description. raison (premier problème nouveau, nil si retenue). proposition}"
+  accepted [ ^accepted ]
+  rejected [ ^rejected ]
+  "propositions : {#ivar. classe. nom. type} puis {#method. méthode. source avec pragmas}"
+  proposals [
+    | r cs |
+    r := OrderedCollection new.
+    cs := facts reportedClasses asArray sort: [:a :b | a printString <= b printString]; yourself.
+    cs do: [:k | k isMeta ifFalse: [| iv |
+      iv := facts ivarDeclarationsOf: k.
+      1 to: iv size by: 2 do: [:i | r add: {#ivar. k. iv at: i. iv at: i + 1}]]].
+    cs do: [:side | (side selectors asArray sort; yourself) do: [:sel | | m src |
+      m := side compiledMethodAt: sel.
+      ((side compositeProvenanceOf: sel) isNil and: [(facts isDeclared: sel in: side) not]) ifTrue: [
+        src := [declarer declaredSourceOf: m] on: Error do: [:e | nil].
+        src isNil ifFalse: [r add: {#method. m. src}]]]].
+    ^r
+  ]
+  describe: p [
+    ^(p at: 1) == #ivar
+      ifTrue: [(p at: 2) name , '.' , (p at: 3) , ' : ' , (p at: 4)]
+      ifFalse: [(p at: 2) methodClass name , '>>' , (p at: 2) selector , ' : ' , (self sigTextOf: p)]
+  ]
+  sigTextOf: p [ ^((TypeChecker sigOf: (StParser new parseMethod: (p at: 3))) ifNil: ['?']) printString ]
+  validate [
+    | ps t0 |
+    t0 := Delay clock.
+    ps := self proposals.
+    self indexSendersOf: ps.
+    ps do: [:p | | why |
+      why := [self try: p] on: Error do: [:e | 'erreur : ' , e messageText printString].
+      why isNil
+        ifTrue: [accepted add: {self describe: p. nil. p}]
+        ifFalse: [rejected add: {self describe: p. why. p}]].
+    self settle.
+    time := Delay clock - t0 // 1000
+  ]
+  "classes qui envoient chacun des sélecteurs en jeu : un seul parcours du système"
+  indexSendersOf: ps [
+    | want |
+    want := IdentitySet new.
+    ps do: [:p | want add: ((p at: 1) == #ivar ifTrue: [(p at: 3) asSymbol] ifFalse: [(p at: 2) selector])].
+    senders := IdentityDictionary new.
+    TypeStats allClasses do: [:c | {c. c class} do: [:side |
+      side selectorsAndMethodsDo: [:s :m | m allLiteralsDo: [:l |
+        (l isSymbol and: [want includes: l]) ifTrue: [(senders at: l ifAbsentPut: [IdentitySet new]) add: c]]]]]
+  ]
+  "classes à revérifier. Les expéditeurs d'un sélecteur défini par plus de trois classes ne sont
+   revérifiés que dans la base (#run, #count : des centaines de classes l'envoient, presque toujours
+   à autre chose) ; pour une variable, ceux de son accesseur s'il existe"
+  touchedBy: p [
+    | r k sel |
+    r := IdentitySet new.
+    (p at: 1) == #ivar
+      ifTrue: [k := p at: 2. r add: k. r addAll: k allSubclasses.
+        sel := (k includesSelector: (p at: 3) asSymbol) ifTrue: [(p at: 3) asSymbol] ifFalse: [nil]]
+      ifFalse: [r add: (p at: 2) methodClass instanceClass. sel := (p at: 2) selector].
+    sel isNil ifFalse: [| ss few |
+      ss := senders at: sel ifAbsent: [#()].
+      few := (TypeEnvironment standard definersOf: sel) size <= 3.
+      ss do: [:c | (few or: [(facts reportedClasses includes: c) or: [facts reportedClasses includes: c class]]) ifTrue: [r add: c]]].
+    ^r asArray
+  ]
+  "problèmes des classes, sans ceux de la méthode exclue ; clés sans les lignes"
+  keysOf: classes except: aMethod [
+    | r |
+    r := Dictionary new.
+    classes do: [:c | (TypeChecker checkClass: c env: self env) do: [:q |
+      (aMethod notNil and: [q methodClass == aMethod methodClass and: [q selector == aMethod selector]]) ifFalse: [self count: (self keyOf: q) in: r]]].
+    ^r
+  ]
+  count: k in: d [ d at: k put: (d at: k ifAbsent: [0]) + 1 ]
+  keyOf: q [ ^(q method ifNil: ['']) , ' : ' , q message ]
+  "nil si la proposition est retenue (elle reste posée), sinon le premier problème nouveau"
+  try: p [
+    | cs before after m old info news side |
+    cs := self touchedBy: p.
+    m := (p at: 1) == #method ifTrue: [p at: 2] ifFalse: [nil].
+    cs do: [:c | self env loadAnnotationsOf: c].
+    before := self keysOf: cs except: nil.
+    (p at: 1) == #ivar
+      ifTrue: [
+        info := self env ensureClass: (p at: 2) name.
+        old := info ivars at: (p at: 3) ifAbsent: [nil].
+        info ivars at: (p at: 3) put: (TypeParser parse: (p at: 4)).
+        self env noteChange: {(p at: 2) name asSymbol}]
+      ifFalse: [
+        side := m methodClass.
+        info := self env ensureClass: side instanceClass name.
+        old := (info sigs: side isMeta) at: m selector ifAbsent: [nil].
+        (info sigs: side isMeta) at: m selector put: (TypeChecker sigOf: (StParser new parseMethod: (p at: 3))).
+        self env noteChange: {m selector}].
+    "les résultats inférés gardés peuvent dépendre de ce qui vient d'être déclaré (variable lue par
+     un accesseur, résultat d'un appelé) : oubliés"
+    self env forgetDerived.
+    after := self keysOf: cs except: m.
+    m isNil ifFalse: [
+      (TypeChecker checkMethod: (p at: 3) in: side env: self env) do: [:q |
+        q method: side name , '>>' , m selector. self count: (self keyOf: q) in: after]].
+    news := after keys select: [:k | (after at: k) > (before at: k ifAbsent: [0])].
+    news isEmpty ifTrue: [^nil].
+    "retirée : l'environnement comme avant"
+    (p at: 1) == #ivar
+      ifTrue: [old isNil ifTrue: [info ivars removeKey: (p at: 3)] ifFalse: [info ivars at: (p at: 3) put: old].
+        self env noteChange: {(p at: 2) name asSymbol}]
+      ifFalse: [old isNil ifTrue: [(info sigs: side isMeta) removeKey: m selector] ifFalse: [(info sigs: side isMeta) at: m selector put: old].
+        self env noteChange: {m selector}].
+    self env forgetDerived.
+    ^(news asSortedCollection: [:a :b | a <= b]) first
+  ]
+  "vérification d'ensemble : les retenues posées toutes à la fois dans une copie neuve ; tant qu'un
+   problème nouveau apparaît dans une classe touchée, la retenue en cause est rejetée (celle de la
+   méthode du problème, sinon une variable de sa classe, sinon la dernière retenue qui touche sa
+   classe)"
+  settle [
+    | rounds news |
+    rounds := 0.
+    [rounds < 8 and: [(news := self togetherProblems) notEmpty]] whileTrue: [
+      rounds := rounds + 1.
+      news do: [:q | | a |
+        a := self culpritOf: q.
+        a isNil ifFalse: [
+          accepted remove: a.
+          rejected add: {a at: 1. 'ensemble : ' , (self keyOf: q). a at: 3}]]].
+    env := nil
+  ]
+  culpritOf: q [
+    | k |
+    k := q methodClass.
+    k isNil ifTrue: [^nil].
+    accepted do: [:a | | p |
+      p := a at: 3.
+      ((p at: 1) == #method and: [(p at: 2) methodClass == k and: [(p at: 2) selector == q selector]]) ifTrue: [^a]].
+    accepted do: [:a | | p |
+      p := a at: 3.
+      ((p at: 1) == #ivar and: [k instanceClass == (p at: 2) or: [k instanceClass inheritsFrom: (p at: 2)]]) ifTrue: [^a]].
+    accepted reverseDo: [:a | ((self touchedBy: (a at: 3)) includes: k instanceClass) ifTrue: [^a]].
+    ^nil
+  ]
+  "problèmes nouveaux (TypeProblem) des classes touchées par les retenues, posées ensemble"
+  togetherProblems [
+    | e0 e1 cs before r |
+    accepted isEmpty ifTrue: [^#()].
+    cs := IdentitySet new.
+    accepted do: [:a | cs addAll: (self touchedBy: (a at: 3))].
+    e0 := TypeEnvironment standard fork.
+    before := Dictionary new.
+    cs do: [:c | (TypeChecker checkClass: c env: e0) do: [:q | self count: (self keyOf: q) in: before]].
+    e1 := TypeEnvironment standard fork.
+    cs do: [:c | e1 loadAnnotationsOf: c].
+    accepted do: [:a | | p info side |
+      p := a at: 3.
+      (p at: 1) == #ivar
+        ifTrue: [(e1 ensureClass: (p at: 2) name) ivars at: (p at: 3) put: (TypeParser parse: (p at: 4))]
+        ifFalse: [
+          side := (p at: 2) methodClass.
+          ((e1 ensureClass: side instanceClass name) sigs: side isMeta) at: (p at: 2) selector put: (TypeChecker sigOf: (StParser new parseMethod: (p at: 3)))]].
+    e1 declarationsChanged; forgetDerived.
+    r := OrderedCollection new.
+    cs do: [:c | (TypeChecker checkClass: c env: e1) do: [:q | | k |
+      k := self keyOf: q.
+      (before at: k ifAbsent: [0]) > 0
+        ifTrue: [before at: k put: (before at: k) - 1]
+        ifFalse: [r add: q]]].
+    ^r
+  ]
+  report [
+    | s |
+    s := WriteStream on: String new.
+    s nextPutAll: 'propositions retenues : '; print: accepted size; nextPutAll: ', rejetées : '; print: rejected size.
+    time isNil ifFalse: [s nextPutAll: ' ('; print: time // 1000; nextPutAll: ' s d''horloge du processus)'].
+    s nl.
+    rejected do: [:r | s nextPutAll: '  rejetée '; nextPutAll: (r at: 1); nextPutAll: ' ; '; nextPutAll: (r at: 2); nl].
+    ^s contents
+  ]
+]
+
+"extraction des types (épique #279, étape 5) : base de faits en mode proposition sur des classes
+ (avec les types observés si un TypeObserver est donné), propositions validées (TypeProposals),
+ puis les déclarations retenues écrites, au choix, dans le code (pragmas des méthodes, classTypes)
+ ou dans une déclaration à part (texte d'une sous-classe de TypeDeclarations, à relire et charger).
+
+   x := TypeExtraction package: 'Agenda'.  x run.  x report.
+   x declarationsSourceNamed: 'AgendaTypes'.   x writeToCode.
+ Outils : st typecheck --extract --package P [--output F], le Browser (« Extraire les types… »,
+ catégorie choisie, aperçu puis confirmation), le shell (typecheck extract: 'P')."
+Object subclass: TypeExtraction [
+  | classes observer facts proposals |
+  TypeExtraction class >> classes: aCollection [ ^self new setClasses: aCollection ]
+  TypeExtraction class >> package: aName [ ^self classes: (TypecheckCommand classesOfPackage: aName) ]
+  setClasses: aCollection [ classes := aCollection asArray ]
+  classes [ ^classes ]
+  observer: aTypeObserver [ observer := aTypeObserver ]
+  facts [ ^facts ]
+  proposals [ ^proposals ]
+  run [
+    facts := TypeFacts on: classes.
+    facts beOptimistic.
+    observer isNil ifFalse: [facts observed: observer].
+    facts run.
+    proposals := TypeProposals facts: facts.
+    proposals validate
+  ]
+  "propositions retenues : {#ivar. classe. nom. type} et {#method. méthode. source avec pragmas}"
+  accepted [ ^proposals accepted collect: [:a | a at: 3] ]
+  acceptedIvarsOf: aClass [
+    | r |
+    r := OrderedCollection new.
+    self accepted do: [:p | ((p at: 1) == #ivar and: [(p at: 2) == aClass]) ifTrue: [r add: (p at: 3); add: (p at: 4)]].
+    ^r asArray
+  ]
+  acceptedMethods [ ^self accepted select: [:p | (p at: 1) == #method] ]
+  acceptedIvarClasses [
+    | r |
+    r := OrderedCollection new.
+    self accepted do: [:p | ((p at: 1) == #ivar and: [(r includes: (p at: 2)) not]) ifTrue: [r add: (p at: 2)]].
+    ^r
+  ]
+  report [ ^proposals report ]
+  "écrit les déclarations retenues dans le code : rend le nombre de méthodes recompilées
+   (classTypes compris)"
+  writeToCode [
+    | d n |
+    d := TypeDeclarer facts: facts.
+    n := 0.
+    self acceptedIvarClasses do: [:k | | src |
+      src := d classTypesSourceOf: k ivars: (self acceptedIvarsOf: k).
+      src isNil ifFalse: [k class compile: src. d forget: k. n := n + 1]].
+    self acceptedMethods do: [:p | | m |
+      m := p at: 2.
+      "une méthode changée depuis le calcul n'est pas écrasée"
+      (m methodClass compiledMethodAt: m selector ifAbsent: [nil]) == m ifTrue: [
+        m methodClass compile: (p at: 3). d forget: m methodClass. n := n + 1]].
+    ^n
+  ]
+  "texte d'une déclaration à part (sous-classe de TypeDeclarations nommée aName), par classe"
+  declarationsSourceNamed: aName [
+    | s byClass names |
+    byClass := Dictionary new.
+    self accepted do: [:p | | k e |
+      k := (p at: 1) == #ivar ifTrue: [p at: 2] ifFalse: [(p at: 2) methodClass].
+      e := byClass at: k instanceClass name asString ifAbsentPut: [Array with: OrderedCollection new with: OrderedCollection new with: OrderedCollection new].
+      (p at: 1) == #ivar
+        ifTrue: [(e at: 1) add: (p at: 3); add: (p at: 4)]
+        ifFalse: [(e at: (k isMeta ifTrue: [3] ifFalse: [2])) add: (TypeChecker sigOf: (StParser new parseMethod: (p at: 3))) printString]].
+    names := byClass keys asArray sort; yourself.
+    s := WriteStream on: String new.
+    s nextPutAll: '"types extraits par inférence (TypeExtraction), validés par le vérificateur"'; nl.
+    s nextPutAll: 'TypeDeclarations subclass: '; nextPutAll: aName; nextPutAll: ' ['; nl.
+    s nextPutAll: '  declareIn: env ['.
+    names doWithIndex: [:n :i | | e |
+      e := byClass at: n.
+      #(1 2 3) do: [:j | (e at: j) isEmpty ifFalse: [
+        s nl; nextPutAll: '    env '; nextPutAll: (#('class: ' 'class: ' 'classSide: ') at: j); print: n;
+          nextPutAll: (j = 1 ifTrue: [' ivars: #('] ifFalse: [' sigs: #(']).
+        "une signature par ligne, une variable (nom et type) par ligne"
+        (e at: j) doWithIndex: [:x :k |
+          k > 1 ifTrue: [(j > 1 or: [k odd]) ifTrue: [s nl; nextPutAll: '      '] ifFalse: [s space]].
+          s print: x].
+        s nextPutAll: ').']]].
+    s nl; nextPutAll: '  ]'; nl; nextPutAll: ']'; nl.
+    ^s contents
   ]
 ]
 
@@ -535,6 +823,29 @@ Browser extend [
         n = 0 ifTrue: [^desktop message: 'Aucune déclaration à ajouter'].
         p isNil ifFalse: [self refreshSelectors].
         desktop message: n printString , ' déclaration(s) écrite(s) depuis les faits']
+  ]
+  "types extraits de la catégorie choisie (épique #279, étape 5) : calcul par ToolJob, aperçu
+   (propositions validées, rejets avec leur site, déclaration à part), puis écrits dans le code
+   après confirmation"
+  extractTypes [
+    | cat x |
+    env isLive ifFalse: [^desktop message: 'Système vivant seulement'].
+    cat := self selectedCategory.
+    cat isNil ifTrue: [^desktop message: 'Choisir une catégorie'].
+    x := TypeExtraction classes: (TypeStats allClasses select: [:c | c category = cat name]).
+    desktop message: 'Extraction des types de ' , cat name , '…'.
+    ToolJob run: [[x run. x] on: Error do: [:e | 'Erreur : ' , e messageText]]
+      in: desktop then: [:r | | n |
+        r isString ifTrue: [^desktop message: r].
+        n := x accepted size.
+        ResultViewer openText: x report , (String with: Character lf) , (x declarationsSourceNamed: (TypecheckCommand declarationsNameOf: cat name))
+          title: 'Types extraits : ' , cat name in: desktop.
+        n = 0 ifTrue: [^desktop message: 'Aucune déclaration retenue'].
+        desktop confirm: 'Écrire ' , n printString , ' déclaration(s) dans le code ?' then: [:ok |
+          ok ifTrue: [| k |
+            k := x writeToCode.
+            self refreshSelectors.
+            desktop message: k printString , ' méthode(s) recompilée(s) avec leurs types']]]
   ]
   "texte ajouté au message « Compilé : … » : problèmes de types de la méthode (système vivant)"
   typeText: aMethodMirror [
@@ -804,7 +1115,8 @@ Inspector extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Behavior Browser Change ChangesTool Character Command Dictionary Error Fs Inspector
-  LiveEnvironment MethodList Object OrderedCollection RunError Smalltalk StParseError StParser String ToolEval
-  ToolJob TyContext TyRef TySig TyType TypeChecker TypeEnvironment TypeFacts TypeParser TypeProblem
-  TypeRefactoring TypeStats TypeSyntaxError Workspace WriteStream"
+"requires: Array Behavior Browser Change ChangesTool Character Command Delay Dictionary Error Fs
+  IdentityDictionary IdentitySet Inspector LiveEnvironment MethodList Object OrderedCollection ResultViewer
+  RunError Smalltalk StParseError StParser String ToolEval ToolJob TyContext TyRef TySig TyType TypeChecker
+  TypeEnvironment TypeFacts TypeParser TypeProblem TypeRefactoring TypeStats TypeSyntaxError Workspace
+  WriteStream"

@@ -302,7 +302,9 @@ TypeEnvironment extend [
       n > 0 ifTrue: [inferred := nil. self noteChange: #all]].
     ^typeFacts
   ]
+  "une base en mode proposition (TypeFacts>>beOptimistic) ne donne pas des faits : refusée"
   typeFacts: aTypeFacts [
+    (aTypeFacts notNil and: [aTypeFacts isOptimistic]) ifTrue: [^self error: 'base de faits en mode proposition : pas des faits'].
     typeFacts := (aTypeFacts notNil and: [aTypeFacts isComplete]) ifTrue: [aTypeFacts] ifFalse: [nil].
     self noteChange: #all
   ]

@@ -1,0 +1,36 @@
+(5 1 )
+('ExBox>>exShout: : exShout: String -> String ; ExOther>>other : argument 1 de #exShout: : Integer au lieu de String' )
+"types extraits par inférence (TypeExtraction), validés par le vérificateur"
+TypeDeclarations subclass: ExTypes [
+  declareIn: env [
+    env class: 'ExBox' ivars: #('label' 'String'
+      'count' 'Integer').
+    env class: 'ExBox' sigs: #('exTwice: Integer -> Integer').
+    env classSide: 'ExBox' sigs: #('exMake: String -> ExBox').
+    env class: 'ExUse' sigs: #('run -> ExBox').
+  ]
+]
+
+true
+true
+exTwice: Integer -> Integer
+exMake: String -> ExBox
+String
+nil
+4
+exTwice: n [ <arg: #n type: 'Integer'> <returns: 'Integer'> ^n * 2 ]
+classTypes [ <ivar: #label type: 'String'> <ivar: #count type: 'Integer'> ]
+true
+false
+0
+true
+'BureauComposantsTypes'
+'DonneesRegistreTypes'
+(0 true )
+(0 true )
+1
+true
+Types extraits : ExCat
+true
+1 méthode(s) recompilée(s) avec leurs types
+true

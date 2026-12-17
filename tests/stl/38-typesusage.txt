@@ -1,0 +1,21 @@
+usReduce: (UsA )
+usDrop: (any )
+usGeneral: (UsBase )
+usUnused: (UsC | UsD )
+usAbstract: (UsAbs )
+usTested: (String | UsA )
+usSetOwner: (UsA )
+owner UsA | nil
+other UsC | nil
+arguments any : 1/8 (12 %)
+variables any : 0/2 (0 %)
+non vus (aucun appel ni écriture vus) : arguments 0, variables 0
+par l'usage : réduites 2, abandonnées 1, généralisées 2
+unions (deux membres ou plus, sans nil) : 2, membres 4
+typés : arguments 7, variables 2
+par cause racine :
+  1  incompatibleAvecUsage
+détail :
+  1  argument : incompatibleAvecUsage
+
+normal (UsA | UsB )
