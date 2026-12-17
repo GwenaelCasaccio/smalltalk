@@ -1,0 +1,22 @@
+'db: login refused'
+'db: login refused'
+('secret' 'secret' nil )
+(42 7 )
+(1 7 )
+'db: read denied (oid 6)'
+'db: write denied (oid 7)'
+(7 2 )
+'db: write denied (oid 6)'
+'db: read denied (oid 6)'
+true
+false
+'db: bytes by location need the oid'
+'db: read denied (oid 6)'
+'db: no such version of oid 5'
+('client=1' 'user=bob' )
+('user=alice' )
+(2 7 )
+'db: read denied (oid 6)'
+'broken promise: 'db: login refused''
+2
+'db: read denied (oid 6)'

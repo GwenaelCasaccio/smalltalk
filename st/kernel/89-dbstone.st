@@ -7,7 +7,7 @@
    framesAfter: c floor: s     résumés des commits qui suivent c (au plus 1000) ; s : plus ancien
                                instantané des sessions du client (versions gardées pour lui)
    record: oid at: c           version de l'oid visible au commit c, ou nil
-   bytesAt: {seg. pos. n}      octets d'une version
+   bytesAt: {seg. pos. n. oid} octets d'une version (de cet oid : droits, 89-dbstonesec.st)
    acquire                     bail d'écriture, accordé dans l'ordre des demandes (une promesse
                                s'il faut attendre) : {bail. dernier commit. #()}
    acquireAfter: c floor: s    le même, avec les résumés des commits qui suivent c
@@ -37,7 +37,8 @@
  Côté client : ObjectDB connect: facette (journal DbStoneLog, index DbStonePages : tout passe
  par le coordinateur, aucun fichier) ; les sessions, transactions et stubs sont ceux de toujours."
 Object subclass: DbStone [
-  | db mutex queue holder lockFile watchdog leaseNo leaseMs recent recentRecords clients nextClient subscribers closed locks |
+  | db mutex queue holder lockFile watchdog leaseNo leaseMs recent recentRecords clients nextClient subscribers closed locks
+    security clientUsers |
   DbStone class >> on: aDirectory [ ^self new setDir: aDirectory ]
   "résumés de commits gardés pour les clients en retard, au plus (nombre de versions)"
   DbStone class >> recentLimit [ ^1000000 ]
@@ -73,6 +74,8 @@ Object subclass: DbStone [
    rendue (bail, place dans la file) quand son lien tombe"
   serviceFor: aPeer [
     | a |
+    "droits actifs : le pair se connecte d'abord (89-dbstonesec.st)"
+    security isNil ifFalse: [^DbStoneLogin on: self].
     a := mutex critical: [self newAccess].
     aPeer whenDown: [:reason | self drop: a clientId].
     ^a
@@ -86,6 +89,7 @@ Object subclass: DbStone [
   drop: aClient [
     mutex critical: [
       clients removeKey: aClient ifAbsent: [nil].
+      clientUsers isNil ifFalse: [clientUsers removeKey: aClient ifAbsent: [nil]].
       subscribers := subscribers reject: [:s | (s at: 1) = aClient].
       queue := queue reject: [:e | (e at: 1) = aClient].
       (holder notNil and: [(holder at: 1) = aClient]) ifTrue: [self endLease. self grantNext]].
@@ -133,27 +137,32 @@ Object subclass: DbStone [
         i := i + 1].
       ^r asArray
   ]
-  record: oid at: c [
+  record: oid at: c [ ^self record: oid at: c for: nil ]
+  record: oid at: c for: aClient [
     | v |
     ^mutex critical: [
       self checkOpen.
       (oid isInteger and: [c isInteger]) ifFalse: [^DbError signal: 'db: bad request'].
+      self checkRead: oid for: aClient.
       v := db recordFor: oid at: c.
       v isNil ifTrue: [nil] ifFalse: [{v commit. v prev. v segment. v offset. v size}]]
   ]
   "lecture groupée (#287) : versions au commit c des oids demandés (au plus 64) et des objets
    qu'ils désignent directement, avec leurs octets ; au plus 256 entrées et 1 Mo d'octets :
    {{oid. commit. prev. segment. position. taille. octets} ou {oid} (aucune version)}"
-  fetch: oids at: c [
+  fetch: oids at: c [ ^self fetch: oids at: c for: nil ]
+  fetch: oids at: c for: aClient [
     | r seen n codec add |
     ^mutex critical: [
       self checkOpen.
       ((oids isArray and: [oids size between: 1 and: 64]) and: [c isInteger and: [oids allSatisfy: [:o | o isInteger and: [o >= 0]]]])
         ifFalse: [^DbError signal: 'db: bad request'].
+      "objets non lisibles (droits, 89-dbstonesec.st) : pas envoyés ; le client redemande alors
+       l'objet voulu par record:at:, qui refuse"
       r := OrderedCollection new. seen := Set new. n := 0.
       codec := DbCodec on: db schema.
       add := [:oid | | v b |
-        (r size < 256 and: [n < 1048576 and: [(seen includes: oid) not]])
+        (r size < 256 and: [n < 1048576 and: [(seen includes: oid) not and: [self may: aClient read: oid]]])
           ifTrue: [
             seen add: oid.
             v := db recordFor: oid at: c.
@@ -169,14 +178,17 @@ Object subclass: DbStone [
         b isNil ifFalse: [([codec refsIn: b] on: Error do: [:e | #()]) do: [:o | add value: o]]].
       r asArray]
   ]
-  bytesAt: anArray [
+  bytesAt: anArray [ ^self bytesAt: anArray for: nil ]
+  bytesAt: anArray for: aClient [
     | s o n |
     ^mutex critical: [
       self checkOpen.
-      (anArray isArray and: [anArray size = 3]) ifFalse: [^DbError signal: 'db: bad request'].
+      (anArray isArray and: [anArray size = 3 or: [anArray size = 4]]) ifFalse: [^DbError signal: 'db: bad request'].
       s := anArray at: 1. o := anArray at: 2. n := anArray at: 3.
       ((s isInteger and: [s >= 1 and: [s <= db log segments size]]) and: [(o isInteger and: [o >= 0])
         and: [n isInteger and: [n >= 0 and: [n <= DbLog maxFrame]]]]) ifFalse: [^DbError signal: 'db: bad request'].
+      "droits : une version désignée par son oid, lisible, et qui est bien à cet emplacement"
+      self checkBytesAt: anArray for: aClient.
       [db bytesOf: (DbLogRecord oid: 0 prev: 0 segment: s offset: o size: n commit: 0)]
         on: FileError do: [:e | DbError signal: 'db: bad request']]
   ]
@@ -264,8 +276,12 @@ Object subclass: DbStone [
       f records isEmpty ifTrue: [^DbError signal: 'db: empty commit'].
       "versions vides : seulement le GC de la base (89-dbgc.st)"
       (f records anySatisfy: [:x | x size = 0]) ifTrue: [^DbError signal: 'db: empty version'].
-      "le client ne fixe ni le numéro ni l'heure"
+      "le client ne fixe ni le numéro ni l'heure, ni la méta (auteur du commit : audit)"
       f commit: nil; time: nil.
+      f meta: (self authorOf: aClient).
+      "droits (89-dbstonesec.st) : objets existants modifiables par l'utilisateur ; nouveaux
+       objets rangés dans sa politique par défaut (notée avant la trame)"
+      self checkWrite: f for: aClient.
       bad := self conflictsIn: f.
       "objets verrouillés par un autre client"
       bad := bad , ((f records select: [:x | (bad includes: x oid) not and: [locks lockedOid: x oid byOtherThan: [:o | (o at: 1) = aClient]]])
@@ -431,9 +447,9 @@ Object subclass: DbStoneAccess [
   clientId [ ^client ]
   state [ ^stone stateFor: client ]
   framesAfter: c floor: s [ ^stone framesAfter: c floor: s for: client ]
-  record: oid at: c [ ^stone record: oid at: c ]
-  bytesAt: anArray [ ^stone bytesAt: anArray ]
-  fetch: oids at: c [ ^stone fetch: oids at: c ]
+  record: oid at: c [ ^stone record: oid at: c for: client ]
+  bytesAt: anArray [ ^stone bytesAt: anArray for: client ]
+  fetch: oids at: c [ ^stone fetch: oids at: c for: client ]
   acquire [ ^stone acquireFor: client after: nil floor: nil ]
   acquireAfter: c floor: s [ ^stone acquireFor: client after: c floor: s ]
   release: lease [ ^stone release: lease for: client ]
@@ -576,7 +592,7 @@ Object subclass: DbStoneLog [
     fetched isNil ifFalse: [
       b := fetched at: (self keyOf: aRecord) ifAbsent: [nil].
       (b notNil and: [b size = aRecord size]) ifTrue: [^b]].
-    b := self call: [:a | a bytesAt: {aRecord segment. aRecord offset. aRecord size}].
+    b := self call: [:a | a bytesAt: {aRecord segment. aRecord offset. aRecord size. aRecord oid}].
     (b isString and: [b size = aRecord size]) ifFalse: [^DbError signal: 'db: bad answer from the coordinator'].
     ^b
   ]
@@ -646,5 +662,5 @@ Object subclass: DbStonePages [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array BrokenPromise CommitConflict DbClassInfo DbCodec DbError DbFrame DbLockTable DbLog DbLogRecord DbOidTable Delay Dictionary
-  Error FileError Object ObjectDB OrderedCollection Promise PromiseResolver Semaphore Set"
+"requires: Array BrokenPromise CommitConflict DbClassInfo DbCodec DbError DbFrame DbLockTable DbLog DbLogRecord DbOidTable DbStoneLogin Delay
+  Dictionary Error FileError Object ObjectDB OrderedCollection Promise PromiseResolver Semaphore Set"

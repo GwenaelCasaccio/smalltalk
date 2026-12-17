@@ -88,9 +88,10 @@ TestCase subclass: InventoryTest [
    withoutInterrupts : ObjectDB >> recordFor:at:, gcSweep:locking:, liste des versions raccourcie par
    l'élagage d'un commit concurrent) ; 806 -> 810 (étape 7, code dans la base) : StLoader (installer
    une version), Smalltalk (classe locale d'une version), Processor (whenQuiet: : les autres sessions),
-   Fs (heure d'un déploiement)"
+   Fs (heure d'un déploiement) ; 810 -> 814 (étape 8, droits) : fichiers des utilisateurs et des
+   objets rangés (DbSecurity load, save, assign:policy:), mots de passe (DbUser : Crypto)"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 810) #(#stateMethods 18)
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 814) #(#stateMethods 18)
        #(#writtenClassVariables 207) #(#stateClassVariables 20) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [

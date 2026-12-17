@@ -443,6 +443,23 @@ Object subclass: DbLog [
       aBlock value: f.
       pos := pos + f size]
   ]
+  "toutes les trames encore dans le journal (segments rendus sautés), sans leurs octets ni l'état
+   du journal (audit : 89-dbstonesec.st)"
+  readFramesDo: aBlock [
+    | last end |
+    last := segments size.
+    end := endSize.
+    1 to: last do: [:s |
+      (self isGone: s) ifFalse: [| p size pos f |
+        p := self pathOf: s.
+        size := s = last ifTrue: [end] ifFalse: [Fs sizeAbs: p].
+        pos := DbLog header size.
+        [pos < size] whileTrue: [
+          f := self frameAt: pos in: s size: size keep: false.
+          f isNil ifTrue: [^self corrupt: 'bad frame in segment ' , s printString , ' at ' , pos printString].
+          aBlock value: f.
+          pos := pos + f size]]]
+  ]
   "trames du segment s, qui n'est pas le dernier, sans leurs octets (GC de la base : sans toucher à
    l'état du journal, que les commits continuent d'utiliser)"
   framesIn: s do: aBlock [

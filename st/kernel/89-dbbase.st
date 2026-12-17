@@ -902,15 +902,19 @@ Object subclass: DbSession [
     [must notEmpty or: [queue notEmpty and: [batch size < ObjectDB faultBatch]]] whileTrue: [| o |
       o := must notEmpty ifTrue: [must removeFirst] ifFalse: [queue removeFirst].
       ((bytes includesKey: o) not and: [(objects at: o ifAbsent: [nil]) == nil or: [(objects at: o) dbIsStub]]) ifTrue: [| r b refs |
-        r := self recordOf: o.
-        b := db bytesOf: r.
-        bytes at: o put: b.
-        recs at: o put: r.
-        batch add: o.
-        refs := (shells refsIn: b) reject: [:x | bytes includesKey: x].
-        ((db schema infoAt: (shells classIdOf: b)) liveClassOrNil ifNil: [false] ifNotNil: [:c | c dbLoadsReferences])
-          ifTrue: [must addAll: refs]
-          ifFalse: [queue addAll: refs]]].
+        "un voisin illisible (droits du coordinateur, 89-dbstonesec.st) reste un stub : refusé
+         seulement quand on l'atteint"
+        o = oid
+          ifTrue: [r := self recordOf: o. b := db bytesOf: r]
+          ifFalse: [[r := self recordOf: o. b := db bytesOf: r] on: DbError do: [:e | r := nil]].
+        r isNil ifFalse: [
+          bytes at: o put: b.
+          recs at: o put: r.
+          batch add: o.
+          refs := (shells refsIn: b) reject: [:x | bytes includesKey: x].
+          ((db schema infoAt: (shells classIdOf: b)) liveClassOrNil ifNil: [false] ifNotNil: [:c | c dbLoadsReferences])
+            ifTrue: [must addAll: refs]
+            ifFalse: [queue addAll: refs]]]].
     "objets vides, remplis : leurs références vers des objets non chargés sont des stubs"
     reals := batch collect: [:o | shells instantiate: (bytes at: o)].
     fill := DbCodec on: db schema.

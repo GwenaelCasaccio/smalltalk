@@ -461,3 +461,37 @@ instances d'avant lues sans perte puis réécrites par `stone upgrade`, chargeme
 fin d'une transaction d'un autre processus, `loadCodeIfChanged` sans rien à faire, clé cachée,
 source qui ne définit pas sa classe ; aussi sous les quatre variantes. Cliquet `#serviceMethods`
 806 → 810.
+
+## Base objet serveur, étape 8 : utilisateurs, droits par objet et audit (#292, 2026-12-17)
+
+`89-dbstonesec.st` ; contrôles dans `89-dbstone.st`, chargeur de session (`89-dbbase.st`).
+- `stone enableSecurity` : utilisateurs (`DbUser`, mot de passe en PBKDF2 salé, groupes, politique
+  par défaut), politiques (`DbPolicy` : propriétaire, lecteurs, écrivains, `world` #none/#read/#write),
+  objets rangés (`assign:policy:`). Fichier `security` (Wire, écrit à côté puis renommé) et
+  `policies.log` (« oid politique » par ligne, ajouté et synchronisé avant la trame du commit qui
+  crée les objets : une coupure entre les deux laisse au pis une ligne d'un oid jamais utilisé).
+  Un objet sans politique est public.
+- Connexion : `stone accessFor: nom password: mdp` (refus : DbError), et pour un pair d'un nœud
+  une facette de connexion seulement (`DbStoneLogin`). La facette de la VM du coordinateur
+  (`stone access`) est l'administrateur.
+- Contrôles au coordinateur, quoi que le client envoie : `record:at:` refusé, `fetch:at:` sans les
+  objets illisibles (le client redemande alors l'objet voulu, refusé), `bytesAt:` exige l'oid et
+  qu'une de ses versions connues soit à cet emplacement (sinon une lecture par emplacement lisait
+  tout le journal), trame refusée si elle écrit un objet existant sans le droit ; objets nouveaux
+  rangés dans la politique par défaut de l'auteur. Le client passe désormais son identité à
+  chaque lecture (`record:at:for:`, `fetch:at:for:`, `bytesAt:for:`).
+- Audit : la méta de chaque trame d'un client est posée par le coordinateur (`user=nom`, ou
+  `client=n` sans droits) ; une méta envoyée par le client est remplacée (avant, un client pouvait
+  marquer sa trame `gc-move`). `stone auditOf: oid` : {commit. heure. auteur} de chaque version
+  encore dans le journal (`DbLog >> readFramesDo:`, sans l'état du journal).
+- Chargeur d'une session : un voisin illisible du lot reste un stub (refusé seulement quand on
+  l'atteint) ; avant, toute erreur sur un voisin faisait échouer le chargement de l'objet voulu.
+- Pas fait : capacités atténuées par politique côté client, facettes typées (#240) ; droits en mode
+  fichiers (qui a les fichiers a tout) ; les résumés des commits (oids, emplacements) restent servis
+  à tous.
+
+Tests : `tests/stl/66-db-security.st` — mauvais mot de passe et utilisateur inconnu, politique par
+défaut des objets créés, lectures et écritures selon les politiques, client hostile (trame forgée
+sur un objet secret, `record:at:`, `fetch:at:`, `bytesAt:` sans oid, avec l'oid secret, avec un
+autre oid), audit, droits relus après un redémarrage, connexion par un nœud ; aussi sous les quatre
+variantes. Cliquet `#serviceMethods` 810 → 814.
