@@ -291,3 +291,41 @@ puis gem remplacée, facette locale et par un nœud), aussi sous `STL_COMPILER=s
 `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`, `ST_GC_VERIFY=1 ST_GC_YOUNG=65536` ; `66-db-stone`
 inchangé. Cliquets : `#serviceMethods` 792 → 795, `#writtenClassVariables` 206 → 207 (justifiés
 dans `tests/sunit/inventory.st`).
+
+## Base objet serveur, étape 4 : concurrence (#288, 2026-12-17)
+
+Nouveau fichier `89-dbconcur.st` ; accroches dans `89-dbbase.st` (commit, abandon, `noteFrame:by:`)
+et `89-dbstone.st` (table des verrous, contrôle au commit, signaux).
+- **Verrous** (`DbLockTable`) : `#read` (partagé), `#write` (un seul, compatible avec des lectures),
+  `#exclusive` (seul). `db readLock: o`, `writeLock:`, `exclusiveLock:`, `lockAll:mode:` dans une
+  transaction, rendus au commit réussi ou à l'abandon. Un verrou tenu par une autre session refuse
+  le commit d'une écriture de l'objet (conflit). Attente par promesse, délai `lockTimeoutMs:` (10 s ;
+  `DbLockTimeout`), interblocage détecté à la demande et à chaque réattribution (cycle dans le
+  graphe des attentes : `DbDeadlock` pour la session qui fermerait le cycle). Base cliente : la table
+  est chez le coordinateur (propriétaire `{client. n° de session}`, verrous rendus quand le client
+  part) ; base locale : une table dans la base, pour les sessions de ce processus st.
+- **Conflits réduits** (`DbRcObject` : `DbCounter`, `DbQueue`, `DbBag`, `DbDictionary`) : opérations
+  notées dans un champ transitoire (avant la mutation : la première écriture d'un objet surveillé
+  lui retire sa surveillance) ; au commit, un tel objet en conflit est relu à la dernière version
+  (`reload:from:`) et ses opérations rejouées, sous le verrou d'écriture ou le bail du
+  coordinateur. Chaque opération porte sa condition (premier élément de la file, valeur vue d'une
+  clé, élément encore dans le sac) : si elle ne tient plus, le conflit reste. Commit défait (bail
+  à reprendre, conflit) : les versions vues reviennent à celles d'avant la fusion (`unmerge`).
+  L'état est dans des tableaux remplacés à chaque opération : une opération coûte la taille de
+  l'objet (tailles modestes).
+- **Notifications et signaux** : `db notifyOn: o`, `db nextNotification` (promesse d'une
+  `DbNotification` : commit, objets touchés ; pas pour les commits de la session elle-même) ;
+  `db sessionId` (`{client. n° de session}`, 0 en base locale), `db signal: v to: id`,
+  `db nextSignal` (promesse d'un `DbSignal`). File gardée par une `DbMailbox` (1000 valeurs au plus).
+  Base cliente : abonnement `DbStoneListener` au coordinateur, qui rattrape les commits dans un
+  processus à part et reçoit les signaux (`dbSignal:to:from:`, par CapTP pour une gem).
+
+Tests : `tests/stl/66-db-concur.st` — base locale (compteur, file, dictionnaire, sac fusionnés ou en
+conflit selon la condition, objet ordinaire toujours en conflit, abandon qui oublie les opérations,
+délai, lecture compatible avec une écriture, commit refusé par un verrou, attente accordée au
+commit, interblocage, notification après chaque commit concerné, signaux, erreurs), puis par le
+coordinateur : **8 gems × 5 incréments d'un `DbCounter` sans recommencer, 40, aucun conflit**,
+verrou de l'hôte qui refuse le commit d'une gem et fait échouer sa demande au délai, notification
+d'une gem après un commit de l'hôte, signal hôte → gem → hôte. Aussi sous `STL_COMPILER=smalltalk`,
+`ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`, `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`,
+`ST_GC_STEP=200 ST_GC_YOUNG=65536` ; programmes 4x, 6x, 8x inchangés.

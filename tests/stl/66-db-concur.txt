@@ -1,0 +1,31 @@
+(1 6 )
+(a CcItem #CommitConflict )
+('c' ('c' 'a' 'b' ) )
+('c' #CommitConflict )
+('a' 'b' )
+(2 (#deux #un ) )
+(100 #CommitConflict )
+(3 'a DbDictionary(#un->100 #trois->3 )' )
+(2 (1 ) )
+(1 #CommitConflict )
+(7 8 )
+((#DbLockTimeout #read #DbLockTimeout #exclusive ) #write )
+(#CommitConflict nil )
+(#rendu #write )
+(#DbDeadlock #obtenu )
+0
+(0 (19 2 1 13 0 ) )
+(true ('bonjour' 0 (1 2 ) ) )
+'db: a session id is {client. session}'
+'db: a lock mode is #read, #write or #exclusive'
+'db: no transaction'
+0
+40
+#CommitConflict
+#DbLockTimeout
+#ok
+0
+(1 42 )
+2
+'ping'
+'ping-pong'

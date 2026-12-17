@@ -17,6 +17,12 @@
                                ou {#conflict. oids}
    release: bail               rend le bail
    subscribe: objet            objet dbCommitted: n après chaque commit (envoi lointain s'il est loin)
+   lock: oids mode: m timeoutMs: t owner: k
+                               verrous (#read, #write, #exclusive) de la session k du client
+                               (89-dbconcur.st) : #granted, #timeout, #deadlock, ou une promesse
+   unlock: k                   verrous de la session k rendus
+   signal: v to: {client. k} from: k2
+                               abonné du client : dbSignal: v to: k from: {client. k2}
  Un client encode sa trame sur ce qu'il connaît et l'envoie sans bail (un aller-retour) ; s'il
  était en retard, il prend le bail, rattrape les commits jusqu'à celui de l'accord, encode et
  envoie sa trame : exactement le déroulement du mode à fichiers partagés (verrou flock, rattrapage, ajout),
@@ -31,7 +37,7 @@
  Côté client : ObjectDB connect: facette (journal DbStoneLog, index DbStonePages : tout passe
  par le coordinateur, aucun fichier) ; les sessions, transactions et stubs sont ceux de toujours."
 Object subclass: DbStone [
-  | db mutex queue holder lockFile watchdog leaseNo leaseMs recent recentRecords clients nextClient subscribers closed |
+  | db mutex queue holder lockFile watchdog leaseNo leaseMs recent recentRecords clients nextClient subscribers closed locks |
   DbStone class >> on: aDirectory [ ^self new setDir: aDirectory ]
   "résumés de commits gardés pour les clients en retard, au plus (nombre de versions)"
   DbStone class >> recentLimit [ ^1000000 ]
@@ -46,6 +52,7 @@ Object subclass: DbStone [
     nextClient := 0.
     subscribers := OrderedCollection new.
     closed := false.
+    locks := DbLockTable new.
     "instance à part (hors du registre des bases ouvertes : comme un autre processus)"
     db := ObjectDB openUnshared: aDirectory.
     db frameHook: [:f | self remember: f].
@@ -82,6 +89,7 @@ Object subclass: DbStone [
       subscribers := subscribers reject: [:s | (s at: 1) = aClient].
       queue := queue reject: [:e | (e at: 1) = aClient].
       (holder notNil and: [(holder at: 1) = aClient]) ifTrue: [self endLease. self grantNext]].
+    locks dropWhere: [:o | (o at: 1) = aClient].
     ^self
   ]
   "plus ancien instantané dont un client a besoin (le coordinateur garde ces versions)"
@@ -229,7 +237,7 @@ Object subclass: DbStone [
       self checkOpen.
       (holder notNil and: [(holder at: 1) = aClient and: [(holder at: 2) = lease]]) ifFalse: [^DbError signal: 'db: no write lease (expired?)'].
       "(le verrou du journal est tenu pendant tout le bail)"
-      db critical: [self appendFrame: aString]].
+      db critical: [self appendFrame: aString for: aClient]].
     (r at: 1) = #ok ifTrue: [self notify: (r at: 2)].
     ^r
   ]
@@ -242,12 +250,12 @@ Object subclass: DbStone [
       c isInteger ifFalse: [^DbError signal: 'db: bad request'].
       holder notNil
         ifTrue: [{#stale}]
-        ifFalse: [db critical: [db log writeLocked: [db lastCommit = c ifTrue: [self appendFrame: aString] ifFalse: [{#stale}]]]]].
+        ifFalse: [db critical: [db log writeLocked: [db lastCommit = c ifTrue: [self appendFrame: aString for: aClient] ifFalse: [{#stale}]]]]].
     (r at: 1) = #ok ifTrue: [self notify: (r at: 2)].
     ^r
   ]
   "sous le verrou du journal, journal rattrapé, et dans db critical:"
-  appendFrame: aString [
+  appendFrame: aString for: aClient [
     | f bad |
       aString isString ifFalse: [^DbError signal: 'db: bad frame'].
       aString size > DbLog maxFrame ifTrue: [^DbError signal: 'db: commit too large'].
@@ -257,6 +265,9 @@ Object subclass: DbStone [
       "le client ne fixe ni le numéro ni l'heure"
       f commit: nil; time: nil.
       bad := self conflictsIn: f.
+      "objets verrouillés par un autre client"
+      bad := bad , ((f records select: [:x | (bad includes: x oid) not and: [locks lockedOid: x oid byOtherThan: [:o | (o at: 1) = aClient]]])
+        collect: [:x | x oid]).
       bad isEmpty ifFalse: [^{#conflict. bad asArray}].
       db log appendLocked: f.
       db noteFrame: f.
@@ -286,6 +297,29 @@ Object subclass: DbStone [
   ]
   subscribe: anObject for: aClient [
     mutex critical: [self checkOpen. self checkClient: aClient. subscribers add: {aClient. anObject}].
+    ^true
+  ]
+  "--- verrous et signaux (89-dbconcur.st)"
+  lock: oids mode: m timeoutMs: t owner: k for: aClient [
+    mutex critical: [self checkOpen. self checkClient: aClient].
+    ((oids isArray and: [oids size between: 1 and: 10000]) and: [oids allSatisfy: [:o | o isInteger and: [o >= 1]]])
+      ifFalse: [^DbError signal: 'db: bad request'].
+    ((DbLockTable modes includes: m) and: [(t isInteger and: [t between: 0 and: 3600000]) and: [k isInteger and: [k >= 0]]])
+      ifFalse: [^DbError signal: 'db: bad request'].
+    ^locks request: oids mode: m owner: {aClient. k} timeoutMs: t
+  ]
+  unlock: k for: aClient [
+    k isInteger ifFalse: [^DbError signal: 'db: bad request'].
+    ^locks release: {aClient. k}
+  ]
+  lockTable [ ^locks ]
+  signal: aValue to: anId from: k for: aClient [
+    | targets |
+    ((anId isArray and: [anId size = 2]) and: [(anId at: 1) isInteger and: [(anId at: 2) isInteger and: [k isInteger]]])
+      ifFalse: [^DbError signal: 'db: bad request'].
+    targets := mutex critical: [self checkOpen. self checkClient: aClient. subscribers select: [:s | (s at: 1) = (anId at: 1)]].
+    targets isEmpty ifTrue: [^DbError signal: 'db: unknown session ' , anId printString].
+    targets do: [:s | [(s at: 2) dbSignal: aValue to: (anId at: 2) from: {aClient. k}] on: Error do: [:e | nil]].
     ^true
   ]
   notify: n [
@@ -348,6 +382,7 @@ Object subclass: DbStone [
       closed := true.
       holder isNil ifFalse: [self endLease].
       queue].
+    locks close.
     queue := OrderedCollection new.
     waiting do: [:e | (e at: 2) break: (DbError new messageText: 'db: coordinator closed')].
     db close
@@ -377,6 +412,9 @@ Object subclass: DbStoneAccess [
   append: lease frame: aString [ ^stone append: lease frame: aString for: client ]
   append: aString after: c [ ^stone append: aString after: c for: client ]
   subscribe: anObject [ ^stone subscribe: anObject for: client ]
+  lock: oids mode: m timeoutMs: t owner: k [ ^stone lock: oids mode: m timeoutMs: t owner: k for: client ]
+  unlock: k [ ^stone unlock: k for: client ]
+  signal: aValue to: anId from: k [ ^stone signal: aValue to: anId from: k for: client ]
   detach [ stone drop: client. ^true ]
   printOn: aStream [ aStream nextPutAll: 'DbStoneAccess('; print: client; nextPut: $) ]
 ]
@@ -384,16 +422,18 @@ Object subclass: DbStoneAccess [
 "journal d'une base cliente (ObjectDB connect:) : le protocole de DbLog dont la base se sert, par
  le coordinateur"
 Object subclass: DbStoneLog [
-  | access db lastCommit horizon lease bases optimistic fetched fetchedBytes |
+  | access db lastCommit horizon lease bases optimistic fetched fetchedBytes clientId |
   DbStoneLog class >> on: anAccess db: aDb [ ^self new setAccess: anAccess db: aDb ]
   setAccess: anAccess db: aDb [ access := anAccess. db := aDb. lastCommit := 0. horizon := 0 ]
   access [ ^access ]
   db [ ^db ]
+  clientId [ ^clientId ifNil: [clientId := self call: [:a | a clientId]] ]
   "nouvelle facette (coordinateur relancé) : il doit avoir tous les commits déjà vus"
   access: anAccess [
     | st |
     access := anAccess.
     lease := nil.
+    clientId := nil.
     st := self call: [:a | a state].
     (st at: 2) < lastCommit ifTrue: [^DbError signal: 'db: coordinator lost commits (' , (st at: 2) printString , ' < ' , lastCommit printString , ')'].
     ^st
@@ -578,5 +618,5 @@ Object subclass: DbStonePages [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array BrokenPromise CommitConflict DbClassInfo DbCodec DbError DbFrame DbLog DbLogRecord DbOidTable Delay Dictionary
+"requires: Array BrokenPromise CommitConflict DbClassInfo DbCodec DbError DbFrame DbLockTable DbLog DbLogRecord DbOidTable Delay Dictionary
   Error FileError Object ObjectDB OrderedCollection Promise PromiseResolver Semaphore Set"

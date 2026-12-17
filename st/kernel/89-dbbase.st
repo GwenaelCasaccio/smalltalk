@@ -110,7 +110,7 @@ DbError subclass: CommitConflict [
 
 Object subclass: ObjectDB [
   | dir log schema delta pages unfolded newOids pagesNextOid commitOids nextOid lock sessions readOnly closed users gen
-    lastCheckpoint skipCheckpoint listeners typed stone frameHook snapshotFloor |
+    lastCheckpoint skipCheckpoint listeners typed stone frameHook snapshotFloor sessionKeys notifying listener lockTable |
   Open := nil.
   Registry := nil.
   Capacity := 65536.
@@ -386,6 +386,10 @@ Object subclass: ObjectDB [
     closed ifTrue: [^self].
     ObjectDB distributeDirty.
     closed := true.
+    "concurrence (89-dbconcur.st) : écouteur du coordinateur, verrous locaux, attentes"
+    listener isNil ifFalse: [listener stop. listener := nil].
+    lockTable isNil ifFalse: [lockTable close].
+    sessions isNil ifFalse: [sessions do: [:s | s closeMailboxes]].
     stone isNil ifFalse: [stone detach].
     users isNil ifFalse: [users release].
     ObjectDB openDatabases remove: self ifAbsent: [nil].
@@ -599,7 +603,9 @@ Object subclass: ObjectDB [
   catchUp [ ^readOnly ifTrue: [0] ifFalse: [self critical: [| n | n := log catchUp. stone isNil ifFalse: [self pruneRemote]. n]] ]
 
   "--- journal et versions"
-  noteFrame: aFrame [
+  noteFrame: aFrame [ ^self noteFrame: aFrame by: nil ]
+  "aSession : celle qui a fait le commit (pas de notification pour elle), nil pour un autre client"
+  noteFrame: aFrame by: aSession [
     aFrame infos do: [:i | schema merge: i].
     aFrame records do: [:r | | list |
       r forgetBytes.
@@ -613,7 +619,8 @@ Object subclass: ObjectDB [
       unfolded at: r oid put: true.
       nextOid := nextOid max: r oid + 1].
     commitOids at: aFrame commit put: (aFrame records collect: [:r | r oid]) asArray.
-    frameHook isNil ifFalse: [frameHook value: aFrame]
+    frameHook isNil ifFalse: [frameHook value: aFrame].
+    notifying == true ifTrue: [self notifySessions: aFrame by: aSession]
   ]
   "dernière version de l'oid (nil s'il n'existe pas)"
   latestRecord: oid [
@@ -656,6 +663,7 @@ Object subclass: ObjectDB [
     "les sessions des processus terminés sont oubliées"
     (sessions keys select: [:p | p isTerminated]) do: [:p | sessions removeKey: p].
     s := DbSession on: self process: aProcess.
+    s key: (sessionKeys := (sessionKeys ifNil: [0]) + 1).
     sessions at: aProcess put: s.
     s loadRoot.
     ^s
@@ -734,7 +742,8 @@ Object subclass: ObjectDB [
 "vue d'un processus sur une base : ses copies des objets, son instantané, sa transaction"
 Object subclass: DbSession [
   | db process codec shells objects oids saved versionOf snapshot inTx dirty touched fullScan
-    encodedCount loading loadTouched hooked loadSeq tick loadedN maxLoaded serializable |
+    encodedCount loading loadTouched hooked loadSeq tick loadedN maxLoaded serializable
+    key locks lockTimeout merged notes signals notifyOids |
   "facette (plan des applications en vats légers, étape 4) : le chargement et l'éviction remplacent
    des stubs par become (primitives du tas, refusées dans un vat) ; une capacité à la session, servie
    seulement pour ses propres remplacements : la base marche dans une application placée dans un vat"
@@ -1112,6 +1121,8 @@ Object subclass: DbSession [
     ObjectDB distributeDirty.
     "verrou de la session Smalltalk, puis du fichier (autres processus st) : journal rattrapé"
     n := db critical: [db log writeLocked: [self commitLocked]].
+    "verrous d'objets rendus à la fin de la transaction (89-dbconcur.st)"
+    self releaseLocks.
     "avis de commit : après les verrous (un écouteur peut relire la base)"
     n isNil ifFalse: [db noteCommitted: n by: self].
     ^n
@@ -1122,7 +1133,12 @@ Object subclass: DbSession [
     conflicts := work select: [:oid | | r | r := db latestRecord: oid. r notNil and: [r commit > snapshot and: [r commit ~= (versionOf at: oid ifAbsent: [0])]]].
     "sérialisable : aussi les objets chargés (ils contiennent les objets lus) modifiés depuis l'instantané"
     serializable == true ifTrue: [conflicts := (Set new addAll: conflicts; addAll: self readConflicts; yourself) asOrderedCollection].
+    "objets à conflits réduits : relus à la dernière version, leurs opérations rejouées (89-dbconcur.st)"
+    conflicts isEmpty ifFalse: [conflicts := self merge: conflicts].
+    "objets verrouillés par une autre session de ce processus st (les autres clients : le coordinateur)"
+    conflicts := conflicts , (self lockedByOthersIn: work).
     conflicts isEmpty ifFalse: [
+      self unmerge.
       ^(CommitConflict new oids: conflicts asArray) signal: 'db: commit conflict on ' , conflicts size printString , ' object(s)'].
     assigned := OrderedCollection new.
     first := db nextOid.
@@ -1148,17 +1164,23 @@ Object subclass: DbSession [
        db log appendLocked: frame]]
       ifCurtailed: [
         assigned do: [:x | oids removeKey: x].
-        db nextOid: first].
+        db nextOid: first.
+        self unmerge].
+    merged := nil.
     encodedCount := work size.
     assigned doWithIndex: [:x :k | objects at: first + k - 1 put: x. self noteLoaded: first + k - 1].
-    work do: [:oid | self watch: (objects at: oid)].
+    work do: [:oid | | o |
+      o := objects at: oid.
+      "opérations notées des objets à conflits réduits : oubliées (sans écriture notée)"
+      (o dbIsStub not and: [o class dbMergeable]) ifTrue: [o primDbWatch: false. o dbRcClear].
+      self watch: o].
     inTx := false.
     self clearCandidates.
     encoded isEmpty ifTrue: [^nil].
     frame records do: [:r |
       saved at: r oid put: r bytes.
       versionOf at: r oid put: frame commit].
-    db noteFrame: frame.
+    db noteFrame: frame by: self.
     db schema clearPending.
     db afterCommit.
     "rien n'a été validé par d'autres entre l'instantané et ce commit : l'instantané avance"
@@ -1198,8 +1220,14 @@ Object subclass: DbSession [
         "la reprise elle-même n'est pas une écriture à noter"
         o primDbWatch: false.
         self restore: o]].
+    "opérations notées des objets à conflits réduits : oubliées (même quand l'objet revient à son
+     état enregistré et n'est pas repris)"
+    cands do: [:oid | | o |
+      o := objects at: oid.
+      (o dbIsStub not and: [o class dbMergeable and: [o dbPending notNil]]) ifTrue: [o primDbWatch: false. o dbRcClear. self watch: o]].
     inTx := false.
-    self clearCandidates
+    self clearCandidates.
+    self releaseLocks
   ]
   printOn: aStream [
     aStream nextPutAll: 'DbSession('; print: snapshot.
