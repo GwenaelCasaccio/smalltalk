@@ -111,7 +111,7 @@ DbError subclass: CommitConflict [
 Object subclass: ObjectDB [
   | dir log schema delta pages unfolded newOids pagesNextOid commitOids nextOid lock sessions readOnly closed users gen
     lastCheckpoint skipCheckpoint listeners typed stone frameHook snapshotFloor sessionKeys notifying listener lockTable
-    freed gcSnapshot gcWritten retention |
+    freed gcSnapshot gcWritten retention loadedCode codeSerial |
   Open := nil.
   Registry := nil.
   Capacity := 65536.
@@ -1009,7 +1009,7 @@ Object subclass: DbSession [
   at: key put: value [ ^self rootDictionary at: key put: value ]
   includesKey: key [ ^self rootDictionary includesKey: key ]
   removeKey: key [ ^self rootDictionary removeKey: key ]
-  keys [ ^self rootDictionary keys reject: [:k | k = DbSession indexRegistryKey] ]
+  keys [ ^self rootDictionary keys reject: [:k | DbSession isHiddenKey: k] ]
 
   "--- identité"
   isPersistent: anObject [ ^oids includesKey: anObject ]

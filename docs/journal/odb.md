@@ -427,3 +427,37 @@ segments rendus et place, relogement sans conflit pour une session qui avait lu 
 en commits et étiquette, relecture et `verify:`, test aléatoire différentiel (120 opérations, GC
 tous les 15, relecture), coordinateur ; aussi sous les quatre variantes ; programmes 6x inchangés.
 Cliquet `#serviceMethods` 797 → 806.
+
+## Base objet serveur, étape 7 : code versionné dans la base (#291, 2026-12-17)
+
+`89-dbcode.st` ; gems (`89-dbgem.st`), coordinateur (`DbStone >> upgrade`), clés cachées
+(`89-dbbase.st`).
+- `db deploy: classes` : une version nouvelle de chaque classe changée (`DbCodeVersion` : `classHash`,
+  formes, sélecteurs des deux côtés, source au format de `fileOutString`), dans `DbCodeStore` sous la
+  clé cachée `'db: code'` (ordre des premiers déploiements : superclasses d'abord ; numéro de série
+  augmenté à chaque déploiement). Visible des transactions qui commencent après le commit. Le code
+  compilé n'est pas gardé : chaque VM recompile la source (le contrat runtime ↔ image n'entre pas
+  dans la base).
+- `db loadCode` : les classes de la base dont l'empreinte diffère sont chargées (`StLoader`), les
+  méthodes retirées dans la version enlevées ; entre deux transactions, et seulement quand aucune
+  autre session de la VM n'est dans la sienne (`whenQuiet:`, au plus 10 s) : l'ancienne version sert
+  jusqu'à la fin des transactions en cours. `loadCodeIfChanged` : une lecture du numéro de série.
+- Gems : le code changé est chargé avant chaque requête, puis la requête est compilée (elle peut
+  nommer une classe qui n'existe que dans la base). Défaut trouvé : le groupe citait la requête par
+  `printString`, qui ne double pas les apostrophes (toute requête avec une chaîne était cassée) :
+  `quotedLiteral`.
+- Instances d'une forme dépassée : migrées à la lecture (étape 12 du plan d'avant) ou par lot,
+  `stone upgrade` au coordinateur (la liste des oids n'est pas servie aux clients).
+- Piège trouvé : lire le magasin de code charge par lots les voisins de la racine, décodés avant que
+  leurs classes existent (`DbUnknown`). Le code est lu dans une session à part (`codeReading:`), et
+  après une installation chaque session de la VM rend ses `DbUnknown` en stubs (`evictUnknown`),
+  rechargés avec la classe.
+- Pas fait : liens avec les snapshots (#80), les recettes d'image (#206) et le `Deployer` ; classes
+  privées d'un module (`unité::Classe`) ; retrait d'une classe de la base.
+
+Tests : `tests/stl/66-db-code.st` — deux gems d'un modèle fait avant la classe la chargent avant leur
+requête (même version), version 2 (méthode changée, méthode retirée, champ ajouté) vue des deux,
+instances d'avant lues sans perte puis réécrites par `stone upgrade`, chargement local qui attend la
+fin d'une transaction d'un autre processus, `loadCodeIfChanged` sans rien à faire, clé cachée,
+source qui ne définit pas sa classe ; aussi sous les quatre variantes. Cliquet `#serviceMethods`
+806 → 810.

@@ -298,6 +298,15 @@ Object subclass: DbStone [
       x prev ~= (v isNil ifTrue: [0] ifFalse: [v commit])
         and: [v isNil or: [(db movedSince: x prev record: v) not]]]) collect: [:x | x oid]
   ]
+  "instances de formes dépassées réécrites par lots (code déployé : 89-dbcode.st) ; les clients
+   n'ont pas la liste des oids, le coordinateur la fait sur sa base"
+  upgrade [
+    | c0 r |
+    c0 := db lastCommit.
+    r := db upgrade.
+    c0 + 1 to: db lastCommit do: [:c | self notify: c].
+    ^r
+  ]
   "--- GC de la base (89-dbgc.st) : chaque passage sous le verrou du journal, hors d'un bail"
   collectGarbage [ ^db collectGarbageLocking: [:aBlock | self gcLocked: aBlock] ]
   gcLocked: aBlock [

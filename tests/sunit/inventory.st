@@ -86,9 +86,11 @@ TestCase subclass: InventoryTest [
    segment rendu (DbLog >> retire:first:last:, goneRangeOf:), accès exclusif (exclusiveDo:), heure
    de la rétention (gcSegment:report:locking:) ; 803 -> 806 : lectures d'un seul tenant (Smalltalk
    withoutInterrupts : ObjectDB >> recordFor:at:, gcSweep:locking:, liste des versions raccourcie par
-   l'élagage d'un commit concurrent)"
+   l'élagage d'un commit concurrent) ; 806 -> 810 (étape 7, code dans la base) : StLoader (installer
+   une version), Smalltalk (classe locale d'une version), Processor (whenQuiet: : les autres sessions),
+   Fs (heure d'un déploiement)"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 806) #(#stateMethods 18)
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 810) #(#stateMethods 18)
        #(#writtenClassVariables 207) #(#stateClassVariables 20) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [

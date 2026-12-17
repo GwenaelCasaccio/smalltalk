@@ -61,9 +61,11 @@ Object subclass: DbGem [
   ]
   "source d'un bloc [:db | …] : évalué dans une transaction (recommencée en cas de conflit)"
   run: aString [
-    | block |
-    block := self class blockFrom: aString.
-    ^self inWorker: [:x | self retrying: [block value: x]]
+    ^self inWorker: [:x | | block |
+      "le code changé dans la base d'abord : la requête peut nommer une de ses classes (89-dbcode.st)"
+      x loadCodeIfChanged.
+      block := self class blockFrom: aString.
+      self retrying: [block value: x]]
   ]
   "transaction recommencée en cas de conflit, après une attente qui grandit et diffère d'une gem
    à l'autre : sans elle, des gems qui se disputent un objet dans un ordre déterministe peuvent
@@ -79,9 +81,10 @@ Object subclass: DbGem [
   ]
   "le même en lecture : begin, bloc, abort (rien n'est écrit)"
   read: aString [
-    | block |
-    block := self class blockFrom: aString.
-    ^self inWorker: [:x | [x begin. block value: x] ensure: [x inTransaction ifTrue: [x abort]]]
+    ^self inWorker: [:x | | block |
+      x loadCodeIfChanged.
+      block := self class blockFrom: aString.
+      [x begin. block value: x] ensure: [x inTransaction ifTrue: [x abort]]]
   ]
   DbGem class >> blockFrom: aString [
     | b |
@@ -135,9 +138,9 @@ Object subclass: DbGemPool [
   timeoutMs: n [ timeoutMs := n ]
   "source d'un bloc [:db | …], évalué dans une transaction d'une gem libre (recommencée en cas de
    conflit) : sa valeur, copiée (Wire) ; une erreur de la gem : WorldError"
-  run: aString [ ^self request: 'DbGem run: ' , aString printString ]
+  run: aString [ ^self request: 'DbGem run: ' , aString quotedLiteral ]
   "le même sans rien écrire"
-  read: aString [ ^self request: 'DbGem read: ' , aString printString ]
+  read: aString [ ^self request: 'DbGem read: ' , aString quotedLiteral ]
   request: aString [
     | g ok r |
     g := free next.
