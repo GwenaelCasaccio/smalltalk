@@ -298,7 +298,31 @@ Object subclass: DbLog [
     self fsync: t.
     Fs rename: t to: p.
     self fsync: dir.
-    self noteGone: s
+    self noteGone: s.
+  ]
+
+  "--- réplication (89-dbstoneha.st)"
+  "ajoute une trame reçue du coordinateur, au même emplacement que chez lui (segment s, position
+   pos) : vérifiée (marque, somme, contenu, numéro qui suit) ; durable au retour"
+  appendRaw: bytes segment: s position: pos [
+    | n body f p |
+    (bytes isString and: [bytes size >= 40]) ifFalse: [^DbError signal: 'db: bad replicated frame'].
+    (bytes copyFrom: 1 to: 4) = DbLog magic ifFalse: [^DbError signal: 'db: bad replicated frame'].
+    n := (DbReader on: (bytes copyFrom: 5 to: 8)) uint32.
+    (n <= MaxFrame and: [bytes size = (n + 40)]) ifFalse: [^DbError signal: 'db: bad replicated frame'].
+    body := bytes copyFrom: 9 to: n + 8.
+    (DbLog sha256: body) = (bytes copyFrom: n + 9 to: n + 40) ifFalse: [^DbError signal: 'db: bad replicated frame'].
+    f := DbFrame new.
+    f readPayload: body keepBytes: false.
+    f commit = (lastCommit + 1) ifFalse: [^DbError signal: 'db: replicated commit ' , f commit printString , ' after ' , lastCommit printString].
+    (s = (segments size + 1) and: [pos = DbLog header size]) ifTrue: [self newSegment].
+    (s = segments size and: [pos = endSize]) ifFalse: [^DbError signal: 'db: standby out of step (segment ' , s printString , ' position ' , pos printString , ')'].
+    p := self pathOf: s.
+    Fs append: p with: bytes.
+    self fsync: p.
+    endSize := pos + bytes size.
+    lastCommit := f commit.
+    ^f commit
   ]
 
   "--- reprise"
@@ -442,6 +466,30 @@ Object subclass: DbLog [
       lastCommit := f commit.
       aBlock value: f.
       pos := pos + f size]
+  ]
+  "trames brutes depuis la position pos du segment s, la précédente étant le commit c : {segment.
+   position. octets} (réplication, 89-dbstoneha.st) ; au plus n octets (une trame au moins), sans
+   l'état du journal"
+  rawFramesFrom: s position: pos after: c limit: n [
+    | r total cur seg at size |
+    r := OrderedCollection new. total := 0. cur := c. seg := s. at := pos.
+    (seg >= 1 and: [seg <= segments size]) ifFalse: [^DbError signal: 'db: standby out of step (segment ' , s printString , ')'].
+    [seg <= segments size] whileTrue: [
+      (self isGone: seg) ifTrue: [^DbError signal: 'db: standby too far behind (segment ' , seg printString , ' was retired)'].
+      size := seg = segments size ifTrue: [endSize] ifFalse: [Fs sizeAbs: (self pathOf: seg)].
+      [at < size] whileTrue: [| f |
+        f := self frameAt: at in: seg size: size keep: false.
+        "le journal est bon (relu à l'ouverture) : c'est la position du secours qui ne l'est pas"
+        f isNil ifTrue: [^DbError signal: 'db: standby out of step (segment ' , seg printString , ' position ' , at printString , ')'].
+        f commit = (cur + 1) ifFalse: [^DbError signal: 'db: standby out of step (commit ' , f commit printString , ' after ' , cur printString , ')'].
+        (r notEmpty and: [total + f size > n]) ifTrue: [^r asArray].
+        r add: {seg. at. Fs readAbs: (self pathOf: seg) at: at size: f size}.
+        total := total + f size.
+        cur := f commit.
+        at := at + f size].
+      seg := seg + 1.
+      at := DbLog header size].
+    ^r asArray
   ]
   "toutes les trames encore dans le journal (segments rendus sautés), sans leurs octets ni l'état
    du journal (audit : 89-dbstonesec.st)"

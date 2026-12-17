@@ -295,6 +295,9 @@ ObjectDB extend [
           log appendLocked: f.
           self noteFrame: f].
         self writeCheckpoint.
+        "restauration à un instant (89-dbstoneha.st) : plus possible avant ce commit (les
+         versions relogées depuis le segment sont dans des trames d'avant lui)"
+        self noteRestorableFrom: log lastCommit.
         log retire: s first: c1 last: c2]) ifFalse: [aReport skipped: 'database used by another process'. false] ifTrue: [true]]
       with: aLocker report: aReport.
     done ifTrue: [aReport retired: aReport retired , {s}].

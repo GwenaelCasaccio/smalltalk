@@ -495,3 +495,36 @@ défaut des objets créés, lectures et écritures selon les politiques, client 
 sur un objet secret, `record:at:`, `fetch:at:`, `bytesAt:` sans oid, avec l'oid secret, avec un
 autre oid), audit, droits relus après un redémarrage, connexion par un nœud ; aussi sous les quatre
 variantes. Cliquet `#serviceMethods` 810 → 814.
+
+## Base objet serveur, étape 9 : réplication, secours à chaud, restauration à un instant (#293, 2026-12-17)
+
+`89-dbstoneha.st` ; `DbLog >> rawFramesFrom:position:after:limit:` et `appendRaw:segment:position:`
+(`89-dblog.st`) ; horizon de restauration noté par le GC (`89-dbgc.st`).
+- Secours (`DbStandby on: rép following: facette`) : il demande au coordinateur les trames brutes
+  qui suivent sa position {segment. position. commit} (`replicateFrom:`, au plus 4 Mo par appel)
+  et les ajoute au même emplacement, octet pour octet, après vérification (marque, somme, contenu,
+  numéro qui suit, position attendue). Les emplacements des versions sont donc les mêmes des deux
+  côtés : les clients qui en ont en cache se rattachent au secours promu sans rien relire
+  (`db reconnect:` ; `DbStoneLog access:` refuse un coordinateur à qui manquent des commits vus).
+  Un répertoire vide part du premier commit ; après un segment rendu par le GC que le secours n'a
+  pas lu, ou un compactage hors ligne, il repart d'une copie.
+- Lectures à chaud : la base du répertoire du secours (`standby db`) relit les trames ajoutées au
+  début de chaque transaction, comme pour un autre processus. Suivi continu (`start`/`stop`,
+  panne notée dans `lastError` et réessayée), `promote` lit ce qui reste si le coordinateur
+  répond encore puis ouvre un `DbStone` sur le répertoire.
+- Droits : seuls l'administrateur et le groupe `replication` lisent les trames brutes.
+- Restauration : `ObjectDB restore: rép to: dest commit: | tag: | time:` copie les segments
+  jusqu'à la fin du commit voulu (le dernier coupé là), sans les points de reprise, avec les
+  étiquettes d'avant lui, les utilisateurs et les droits ; la copie est une base ordinaire.
+  Refusée avant `restorableFrom` : le GC note le dernier commit au moment où il rend un segment
+  (les versions relogées depuis ce segment sont dans des trames d'avant lui ; une restauration
+  plus ancienne les perdrait), fichier `restorable`.
+- Pas fait : bascule automatique (élection, témoin) : `promote` est appelé par l'exploitant ou
+  un superviseur ; les segments rendus par le GC du coordinateur ne sont pas rendus chez le secours.
+
+Tests : `tests/stl/66-db-standby.st` — secours d'un répertoire vide sur plusieurs segments,
+position identique, lectures à chaud, trame altérée refusée sans rien écrire, suivi continu,
+droits de la réplication, position fausse, bascule avec un client rattaché qui lit et écrit,
+restauration à un commit, une étiquette, une heure, copie restaurée modifiable et vérifiée,
+refus (commit inconnu, avant l'horizon, étiquette inconnue, destination existante) ; aussi sous
+les quatre variantes. Cliquet `#serviceMethods` 814 → 823.
