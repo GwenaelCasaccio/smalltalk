@@ -226,7 +226,8 @@ Command subclass: OdbCommand [
   odb compact: path       keep only the latest version of reachable objects (exclusive access)
   odb backup: path to: d  consistent copy of the database into a new directory
   odb upgrade: path       rewrite objects stored with an outdated class shape
-  odb browse: path        open the database tool (desktop)' ]
+  odb browse: path        open the database tool (desktop)
+  odb monitor             coordinators, gem pools and web servers of this VM (docs/odb-serveur.md)' ]
   value [ ^self help ]
   open: path [ ^ObjectDB open: path ]
   stats: path [ ^ObjectDB stats: path ]

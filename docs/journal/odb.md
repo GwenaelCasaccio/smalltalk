@@ -528,3 +528,27 @@ droits de la réplication, position fausse, bascule avec un client rattaché qui
 restauration à un commit, une étiquette, une heure, copie restaurée modifiable et vérifiée,
 refus (commit inconnu, avant l'horizon, étiquette inconnue, destination existante) ; aussi sous
 les quatre variantes. Cliquet `#serviceMethods` 814 → 823.
+
+## Base objet serveur, étape 10 : moniteur, guide, application web servie par les gems (#294, 2026-12-17)
+
+`89-dbweb.st`, guide `docs/odb-serveur.md`.
+- Moniteur : `stone monitor` (dernier commit, commits servis, conflits, clients, bail, file,
+  abonnés, résumés gardés, objets verrouillés et attentes, droits), `pool monitor` (gems, libres,
+  requêtes, remplacées), `server monitor` ; `odb monitor` au shell ou au bureau rend ceux de la VM.
+  Compteurs du coordinateur notés dans `appendFrame:for:`.
+- `DbWebServer on: pool app: 'Classe'` : HTTP/1.1, une requête par connexion, chacune faite par une
+  gem libre (`Classe respond: db method: path: body:` → {statut. type. corps}) ; GET/HEAD en
+  lecture, le reste dans une transaction ; la classe est du code de la base (`db deploy:`), que les
+  gems chargent avant la requête. Requête non fiable : en-tête ≤ 16 Ko et 100 lignes, corps
+  ≤ 1 Mo par Content-Length seul, délai de lecture (408), méthode, chemin et en-têtes vérifiés ;
+  refusée sans déranger de gem. Réponse de l'application vérifiée (500 sinon).
+- Piège retrouvé : `[… s := srv accept. [self serve: s] fork …] whileTrue` : `s` est la même
+  variable à chaque tour (boucle en ligne), les processus lisaient la connexion suivante ; lancer
+  par une méthode (`spawn:`). Ajouté à AGENTS.md avec `quotedLiteral` (le préchauffage des gems
+  citait encore sa source par `printString`, corrigé).
+- Transparence (`DbStub` en classe interceptante) : attend l'épique #259, noté dans le guide.
+
+Tests : `tests/stl/66-db-web.st` — POST et GET servis par deux gems, base à jour, HEAD (longueur de
+GET), 404, erreurs de l'application (500), requêtes refusées sans gem (méthode, chemin, ligne,
+longueurs, chunked, en-tête trop grand, corps incomplet, en-tête mal formé, rien d'envoyé : 408),
+moniteurs et `odb monitor` ; aussi sous les quatre variantes.

@@ -115,7 +115,7 @@ Object subclass: DbGemPool [
     template := VmWorld fromTemplate.
     template offer: stone access.
     template evaluate: 'DbGem connect'.
-    warm isNil ifFalse: [template evaluate: 'DbGem read: ' , warm printString].
+    warm isNil ifFalse: [template evaluate: 'DbGem read: ' , warm quotedLiteral].
     template evaluate: 'DbGem share'.
     template pause.
     n timesRepeat: [self addGem]

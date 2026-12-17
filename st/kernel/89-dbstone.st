@@ -38,7 +38,7 @@
  par le coordinateur, aucun fichier) ; les sessions, transactions et stubs sont ceux de toujours."
 Object subclass: DbStone [
   | db mutex queue holder lockFile watchdog leaseNo leaseMs recent recentRecords clients nextClient subscribers closed locks
-    security clientUsers |
+    security clientUsers stats |
   DbStone class >> on: aDirectory [ ^self new setDir: aDirectory ]
   "résumés de commits gardés pour les clients en retard, au plus (nombre de versions)"
   DbStone class >> recentLimit [ ^1000000 ]
@@ -53,6 +53,7 @@ Object subclass: DbStone [
     nextClient := 0.
     subscribers := OrderedCollection new.
     closed := false.
+    stats := Dictionary new.
     locks := DbLockTable new.
     "instance à part (hors du registre des bases ouvertes : comme un autre processus)"
     db := ObjectDB openUnshared: aDirectory.
@@ -286,8 +287,9 @@ Object subclass: DbStone [
       "objets verrouillés par un autre client"
       bad := bad , ((f records select: [:x | (bad includes: x oid) not and: [locks lockedOid: x oid byOtherThan: [:o | (o at: 1) = aClient]]])
         collect: [:x | x oid]).
-      bad isEmpty ifFalse: [^{#conflict. bad asArray}].
+      bad isEmpty ifFalse: [self noteStat: #conflicts. ^{#conflict. bad asArray}].
       db log appendLocked: f.
+      self noteStat: #commits.
       db noteFrame: f.
       db afterCommit.
       ^{#ok. f commit. f time. f segment. f position. f size. (f records collect: [:x | x offset]) asArray}
