@@ -37,7 +37,7 @@ TestCase subclass: ProxyTransparencyTest [
   ProxyTransparencyTest class >> expectedFailures [ ^self knownLeaks ]
   "fuites connues (#260) ; chaque étape de #259 retire celles qu'elle corrige"
   ProxyTransparencyTest class >> knownLeaks [
-    ^#(#testMirrorDoesNotTrigger #testMirrorClassIsTheProxyClass)
+    ^#()
   ]
   proxy: t [ ^Proxy target: t handler: PtHandler new ]
   "une erreur pendant un test du corpus est une fuite : un échec (attendu ou non), pas une erreur"
@@ -228,11 +228,28 @@ TestCase subclass: ProxyTransparencyTest [
     h := PtHandler new.
     p := Proxy target: #(1 2) handler: h.
     m := ObjectMirror on: p.
-    m objectClass. m fieldNames. m indexedSize. (m indexedAt: 1).
+    (self expect: m fieldNames) to equal: #('target' 'handler' 'unwrap').
+    (self expect: m indexedSize) to equal: 0.
+    (self expect: [m fieldAt: 1]) to raise: MirrorError.
+    (self expect: [m fieldNamed: 'target' put: 3]) to raise: MirrorError.
+    (self expect: m printString) to equal: 'a mirror on a Proxy'.
     (self expect: h count) to equal: 0
   ]
   testMirrorClassIsTheProxyClass [
     (self expect: (ObjectMirror on: (self proxy: #(1 2))) objectClass) to equal: Proxy
+  ]
+
+  "outils : afficher et inspecter ne déclenchent pas le mandataire ; la cible à la demande"
+  testToolsDoNotTrigger [
+    | h p f |
+    h := PtHandler new.
+    p := Proxy target: #(1 2) handler: h.
+    (self expect: (ToolEval print: p)) to equal: 'a Proxy (PtHandler)'.
+    f := Inspector new fieldsOf: p.
+    (self expect: (f collect: [:a | a key]) asArray) to equal: #('self' 'gestionnaire' 'cible').
+    (self expect: (f at: 3) value) to equal: #(1 2).
+    (self expect: (TyType ofValue: p) = TyType any) to equal: true.
+    (self expect: h count) to equal: 0
   ]
 
   "--- sérialisation : aujourd'hui la cible est copiée par les envois transmis ; garde pour #269"

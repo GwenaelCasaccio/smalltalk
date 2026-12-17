@@ -58,6 +58,22 @@ Object subclass: Proxy [
 ]
 Eval [ Proxy instVarAt: 1 put: nil ]
 
+"un miroir voit le mandataire lui-même (classe Proxy), sans rien lui envoyer"
+LiveObjectMirror extend [
+  isProxy [ ^(self primClassOf: reflectee) == Proxy ]
+  "gestionnaire et cible du mandataire réfléchi (autorité d'administration) ; nil sans elle"
+  proxyHandler [ ^self isProxy ifTrue: [self class handlerOfProxy: reflectee] ifFalse: [nil] ]
+  proxyTarget [ ^self proxyHandler ifNotNil: [:h | h targetOf: reflectee] ]
+  "gestionnaire d'un mandataire pour les outils (autorité d'administration) ; nil sans elle"
+  LiveObjectMirror class >> handlerOfProxy: aProxy [ ^[Proxy handlerOf: aProxy] on: Error do: [:e | nil] ]
+  "texte d'un mandataire dans les outils, sans rien lui envoyer"
+  LiveObjectMirror class >> describeProxy: aProxy [
+    ^(self handlerOfProxy: aProxy)
+      ifNil: ['a Proxy']
+      ifNotNil: [:h | 'a Proxy (' , h class name , ')']
+  ]
+]
+
 "un saut en ligne (ifTrue:, and:, whileTrue:…) sur une valeur qui n'est pas un booléen envoie
  mustBeBoolean et se refait avec sa réponse (30-interp, must-be-boolean!) : un mandataire le reçoit
  comme tout message, son gestionnaire le transmet, et un booléen y répond par lui-même"
@@ -66,4 +82,4 @@ Boolean extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Boolean Error Object"
+"requires: Boolean Error LiveObjectMirror Object"

@@ -1993,6 +1993,8 @@ TypeChecker extend [
 TyType class extend [
   "type d'une valeur vivante (sans arguments de type : any)"
   ofValue: v [
+    "un mandataire : any (le connaître demanderait de lui envoyer des messages : docs/proxys.md)"
+    (LiveObjectMirror isProxy: v) ifTrue: [^TyType any].
     v isNil ifTrue: [^TyType nilType].
     (v == true or: [v == false]) ifTrue: [^TyType named: 'Boolean'].
     v isInteger ifTrue: [^TyType named: 'Integer'].
@@ -2009,6 +2011,6 @@ SequenceableCollection extend [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Behavior BlockClosure Character CompiledMethod Dictionary Error IdentityDictionary
-  IdentitySet Object OrderedCollection SequenceableCollection Set Smalltalk StClassNode StEvalNode
+  IdentitySet LiveObjectMirror Object OrderedCollection SequenceableCollection Set Smalltalk StClassNode StEvalNode
   StParseError StParser TyBlock TyClassInfo TyContext TyMeta TyNil TyRef TySig TyTuple TyType TypeDeclarations
   TypeEnvironment TypeParser TypeSyntaxError UndefinedObject"

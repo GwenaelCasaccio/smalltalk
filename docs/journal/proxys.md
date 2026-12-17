@@ -212,3 +212,18 @@ Une membrane ou une capacité répond non. Aucune primitive ne reçoit alors sa 
 **Les collections.** `includes:`, `indexOf:`, `Set`, `Dictionary` et le tri fonctionnent avec des mandataires, par des envois transmis ou des primitives déballées (`testCollections`).
 
 **Les tests.** Le corpus n'a plus que 2 fuites attendues, celles des miroirs (#264). Il est vert sous les cinq variantes et sans JIT. Les programmes des nombres (`35-smallint`, `36-float`, `37-largeint`, `37-fraction`) et les suites `primitives`, `ports`, `sealedmethods`, `optimizer`, `pcollections` et `sorted` passent. Les bancs restent sous le seuil, le pire étant `deck` à +1,1 %.
+
+## Étape 4 : réflexion, miroirs et outils (#264, 2026-12-17)
+
+**Les miroirs.** `LiveObjectMirror` n'envoie plus rien au réfléchi. Il lit la classe, la taille indexée, les éléments et les champs par les primitives existantes `objectClass`, `objectBasicSize`, `objectBasicAt` et `objectInstVarAt`, appelées avec l'objet en argument : c'est le même procédé que pour `identityHashOf:`. Le chemin rapide de ces primitives (21 à 23) n'y gagne qu'une comparaison du nombre d'arguments.
+
+`objectInstVarAt` refuse un mandataire : un miroir ordinaire ne lit pas sa cible. Un miroir n'écrit pas non plus dans un mandataire (`checkNotProxy`). Le déballage pour les outils passe par `proxyHandler` et `proxyTarget`, avec l'autorité d'administration.
+
+**L'inspecteur.** `fieldsOf:` lit désormais tout par son miroir : classe, nombre de champs (`fieldCount`, lu dans la classe), champs et partie indexée. Il ne fait plus `o instSize`, `o isString` ni `o isKindOf:`, et les tests de genre portent sur la classe rendue par le miroir. Un mandataire y apparaît avec ses lignes « gestionnaire » et « cible ». `ToolEval print:` le décrit (« a Proxy (PtHandler) ») sans lui envoyer `printString`.
+
+**Le typage des outils.** `TyType ofValue:` rend `any` pour un mandataire.
+
+**Le débogueur et le profileur.** Rien de propre aux mandataires : le gestionnaire est un cadre ordinaire, le pas à pas y entre, et le profileur lui attribue son temps (`proxy-activate!` compte l'appel). Replier ses cadres dans le débogueur est laissé aux outils de #270.
+
+**Les tests.** Le corpus n'a plus aucune fuite attendue (`knownLeaks` vide). Il gagne `testToolsDoNotTrigger` : affichage, inspecteur et type, sans aucun message reçu par le gestionnaire. Les programmes qui utilisent les miroirs passent : registre de données, base objet, migrations des classes, inspecteur, outils (`69-tools`, `88-inspectormirror`, `81-mirror-proxies`…). Le plafond `#primitiveMethods` de l'inventaire passe de 323 à 327, pour les quatre méthodes de lecture du miroir.
+Les bancs restent sous le seuil (pire : `editor` et `windowmove` à +1,4 %).

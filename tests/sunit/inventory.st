@@ -70,10 +70,13 @@ TestCase subclass: InventoryTest [
    Proxy class >> primTarget:handler:, handlerOf: et ProxyHandler >> targetOf:, les primitives des
    mandataires (épique #259, étape 1 : la classe interceptante ne peut être faite que par le runtime) ;
    322 -> 323 : ProxyHandler >> identityHashOf:, la primitive objectIdentityHash existante appelée
-   avec un argument (étape 2 : le hachage d'identité propre d'un mandataire)"
+   avec un argument (étape 2 : le hachage d'identité propre d'un mandataire) ; 323 -> 327 :
+   LiveObjectMirror >> primClassOf:, primBasicSizeOf:, primBasicAt:of:, primInstVarAt:of:, les
+   primitives existantes objectClass, objectBasicSize, objectBasicAt et objectInstVarAt avec l'objet
+   en argument (étape 4 : un miroir ne déclenche pas le mandataire qu'il regarde)"
   InventoryTest class >> ceilings [
     ^#(#(#service 16) #(#state 9) #(#serviceMethods 792) #(#stateMethods 18)
-       #(#writtenClassVariables 206) #(#stateClassVariables 22) #(#undeclaredClassVariables 174) #(#primitiveMethods 323))
+       #(#writtenClassVariables 206) #(#stateClassVariables 22) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [
     | s |

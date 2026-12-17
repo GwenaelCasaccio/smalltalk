@@ -95,7 +95,10 @@ Object subclass: ToolEval [
   "printString qui ne lève jamais d'erreur, tronqué à n caractères"
   ToolEval class >> print: anObject max: n [
     | s |
-    s := [anObject printString] on: Error do: [:e | '<erreur d''affichage : ', e messageText, '>'].
+    "un mandataire est décrit par son miroir : afficher ne le déclenche pas (#264)"
+    s := (LiveObjectMirror isProxy: anObject)
+      ifTrue: [LiveObjectMirror describeProxy: anObject]
+      ifFalse: [[anObject printString] on: Error do: [:e | '<erreur d''affichage : ', e messageText, '>']].
     s := s withoutAnsi.
     ^s size > n ifTrue: [(s copyFrom: 1 to: n), '…'] ifFalse: [s]
   ]
@@ -765,32 +768,44 @@ Application subclass: Inspector [
    classe — lus par le miroir ; slots : pour chaque ligne, #(#field i) ou #(#indexed i) si elle
    s'écrit, nil sinon"
   fieldsOf: o [
-    | r names n m s |
+    | r names n m s cls |
     r := OrderedCollection new.
     s := OrderedCollection new.
     r add: (Association key: 'self' value: o). s add: nil.
-    "mandataire (promesse, référence lointaine, membrane) : ses propres champs, sans rien envoyer à
-     ce qu'il désigne ; nombres (flottant, grand entier) : leurs champs lisibles"
-    (o class canUnderstand: #inspectorFields) ifTrue: [
+    "tout est lu par le miroir : rien n'est envoyé à l'objet (un mandataire n'est pas déclenché)"
+    m := o == object ifTrue: [mirror ifNil: [mirror := self mirrorOn: o]] ifFalse: [self mirrorOn: o].
+    cls := m objectClass.
+    "mandataire (Proxy, 81-proxy.st) : son gestionnaire et sa cible à la demande (autorité
+     d'administration : rien dans un vat)"
+    m isProxy ifTrue: [
+      m proxyHandler ifNotNil: [:h |
+        r add: (Association key: 'gestionnaire' value: h). s add: nil.
+        r add: (Association key: 'cible' value: m proxyTarget). s add: nil].
+      o == object ifTrue: [slots := s].
+      ^r].
+    "mandataire à l'ancienne (promesse, référence lointaine, membrane) : ses propres champs, sans
+     rien envoyer à ce qu'il désigne ; nombres (flottant, grand entier) : leurs champs lisibles"
+    (cls canUnderstand: #inspectorFields) ifTrue: [
       "bord de la référence (89-vatmembrane.st) : genre et règle"
       (Edge kindOf: o) == #direct ifFalse: [r add: (Association key: 'bord' value: (Edge describe: o)). s add: nil].
       o inspectorFields do: [:a | r add: a. s add: nil].
       o == object ifTrue: [slots := s].
       ^r].
-    m := o == object ifTrue: [mirror ifNil: [mirror := self mirrorOn: o]] ifFalse: [self mirrorOn: o].
     names := m fieldNames.
-    1 to: o instSize do: [:i |
+    1 to: m fieldCount do: [:i |
       r add: (i <= names size ifTrue: [names at: i] ifFalse: ['slot ', i printString]) -> (m fieldAt: i).
       s add: (Array with: #field with: i)].
-    (o isString or: [o isKindOf: Integer]) ifFalse: [
+    ((self class: cls is: String) or: [self class: cls is: Integer]) ifFalse: [
       n := m indexedSize min: 500.
       1 to: n do: [:i | r add: i printString -> (m indexedAt: i). s add: (Array with: #indexed with: i)]].
     "classe : empreintes de sa forme et de son code (82-classhash.st)"
-    (o isKindOf: Behavior) ifTrue: [
+    (self class: cls is: Behavior) ifTrue: [
       r add: 'shapeHash' -> o shapeHash; add: 'behaviorHash' -> o behaviorHash. s add: nil; add: nil].
     o == object ifTrue: [slots := s].
     ^r
   ]
+  "aClass ou une de ses sous-classes (la classe lue par le miroir : rien n'est envoyé à l'objet)"
+  class: cls is: aClass [ ^cls == aClass or: [cls inheritsFrom: aClass] ]
   "écrit v dans la ligne k (rang dans les champs) par le miroir ; nil si réussi, sinon le message"
   setField: k to: v [
     | sl |

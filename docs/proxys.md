@@ -57,11 +57,22 @@ ProxyHandler subclass: ReadOnlyHandler [
 | arithmétique, mandataire receveur | transmise | `testArithmeticWithProxyReceiver` |
 | `isNil`, `ifNil:`, `notNil` | des messages (non inlinés) : transmis | — |
 
-Les cas suivants sont encore des fuites, attendues en échec dans le corpus (`knownLeaks`) ; ils seront traités par les étapes indiquées de l'épique #259 :
+| miroirs (`ObjectMirror on: p`) | rien n'est envoyé : classe `Proxy`, noms de champs `target handler unwrap`, pas de partie indexée ; les valeurs des champs ne se lisent pas (`MirrorError`), ni ne s'écrivent | `testMirrorDoesNotTrigger`, `testMirrorClassIsTheProxyClass` |
+| réflexion ordinaire envoyée au mandataire (`instVarAt:`, `basicAt:`, `instVarNamed:`) | un message comme un autre : le gestionnaire la transmet ou la refuse | `testObjectMessagesAreForwarded` |
+| outils (`ToolEval print:`, inspecteur) | lus par le miroir : « a Proxy (Gestionnaire) », lignes « gestionnaire » et « cible » à la demande (autorité d'administration : absentes dans un vat) | `testToolsDoNotTrigger` |
+| type pour les outils (`TyType ofValue:`, complétion) | `any` : le connaître demanderait de lui envoyer des messages | `testToolsDoNotTrigger` |
+| débogueur, profileur | le gestionnaire est un cadre ordinaire : le pas à pas entre dans `proxy:target:send:`, son temps lui est attribué | — |
 
-| Opération | Aujourd'hui | Étape |
-|---|---|---|
-| miroirs (`ObjectMirror on: p`) | ils envoient des messages au réfléchi, qui sont transmis | #264 |
+Le corpus n'a plus de fuite attendue.
+
+## Voir un mandataire tel qu'il est
+
+Le niveau méta n'est jamais intercepté. `LiveObjectMirror` lit la classe, la taille et les champs par les primitives de `basicClass`, `basicSize`, `basicAt:` et `instVarAt:`, appelées avec l'objet en argument (`primClassOf:`, `primBasicSizeOf:`, `primBasicAt:of:`, `primInstVarAt:of:`) : aucun message n'est envoyé au réfléchi, quel qu'il soit.
+
+- `LiveObjectMirror isProxy: x` dit si `x` est un mandataire.
+- `(ObjectMirror on: p) proxyHandler` et `proxyTarget` le déballent, avec l'autorité d'administration seulement (`Proxy handlerOf:`, genre 10). Sans elle, ils rendent nil.
+
+Un miroir ordinaire ne lit pas les champs d'un mandataire : sinon n'importe quel code qui tient un `ObjectMirror` (le registre de données en tient dans les conteneurs) déballerait une membrane.
 
 ## Identité transparente : non proposée
 

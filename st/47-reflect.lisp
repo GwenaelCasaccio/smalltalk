@@ -1300,9 +1300,12 @@
                            (prim-return! argc r)))))))
            0))
       ((= n 144)
-       (let ((i (arg! argc 1)))
-         (if (and (int? i) (>= (int-val i) 1) (<= (int-val i) (inst-size rcv)))
-             (prim-return! argc (oop-at rcv (- (int-val i) 1)))
+       ; avec un argument de plus (LiveObjectMirror>>primInstVarAt:of:) : le champ de cet argument,
+       ; sans lui envoyer de message ; jamais d'un mandataire (sa cible ne se lit que par son
+       ; gestionnaire, 33-proxy)
+       (let ((i (arg! argc 1)) (o (if (= argc 2) (arg! argc 2) rcv)))
+         (if (and (int? i) (>= (int-val i) 1) (<= (int-val i) (inst-size o)) (not (proxy? o)))
+             (prim-return! argc (oop-at o (- (int-val i) 1)))
              0)))
       ((= n 145)
        (let ((i (arg! argc 1)))
