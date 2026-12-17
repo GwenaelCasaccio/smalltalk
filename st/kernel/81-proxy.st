@@ -8,12 +8,32 @@
 Object subclass: ProxyHandler [
   "cible de aProxy si c'est un mandataire de ce gestionnaire ; nil sinon"
   targetOf: aProxy [ <primitive: #proxyTargetOf> ^nil ]
-  "par défaut : le message transmis à la cible"
-  proxy: aProxy target: t send: aSelector [ ^t perform: aSelector ]
-  proxy: aProxy target: t send: aSelector with: a [ ^t perform: aSelector with: a ]
-  proxy: aProxy target: t send: aSelector with: a with: b [ ^t perform: aSelector with: a with: b ]
-  proxy: aProxy target: t send: aSelector with: a with: b with: c [ ^t perform: aSelector with: a with: b with: c ]
-  proxy: aProxy target: t send: aSelector withArguments: args [ ^t perform: aSelector withArguments: args ]
+  "par défaut (docs/proxys.md) : le message transmis à la cible ; le mandataire reste un objet
+   distinct (identityHash est le sien, ~~ le compare lui-même), et une réponse identique à la cible
+   rend le mandataire (la cible ne s'échappe pas par un ^self)"
+  proxy: aProxy target: t send: aSelector [
+    aSelector == #identityHash ifTrue: [^self identityHashOf: aProxy].
+    "saut en ligne : la valeur du saut (jamais le mandataire, qui le referait sans fin)"
+    aSelector == #mustBeBoolean ifTrue: [^t mustBeBoolean].
+    ^self answer: (t perform: aSelector) of: t for: aProxy
+  ]
+  proxy: aProxy target: t send: aSelector with: a [
+    aSelector == #~~ ifTrue: [^(aProxy == a) not].
+    ^self answer: (t perform: aSelector with: a) of: t for: aProxy
+  ]
+  proxy: aProxy target: t send: aSelector with: a with: b [
+    ^self answer: (t perform: aSelector with: a with: b) of: t for: aProxy
+  ]
+  proxy: aProxy target: t send: aSelector with: a with: b with: c [
+    ^self answer: (t perform: aSelector with: a with: b with: c) of: t for: aProxy
+  ]
+  proxy: aProxy target: t send: aSelector withArguments: args [
+    ^self answer: (t perform: aSelector withArguments: args) of: t for: aProxy
+  ]
+  "réponse de la cible vue de l'appelant : la cible elle-même devient le mandataire"
+  answer: anObject of: aTarget for: aProxy [ ^anObject == aTarget ifTrue: [aProxy] ifFalse: [anObject] ]
+  "identityHash d'un objet, sans lui envoyer de message (celui d'un mandataire est le sien)"
+  identityHashOf: anObject [ <primitive: #objectIdentityHash> ^0 ]
 ]
 
 Object subclass: Proxy [
@@ -31,5 +51,12 @@ Object subclass: Proxy [
 ]
 Eval [ Proxy instVarAt: 1 put: nil ]
 
+"un saut en ligne (ifTrue:, and:, whileTrue:…) sur une valeur qui n'est pas un booléen envoie
+ mustBeBoolean et se refait avec sa réponse (30-interp, must-be-boolean!) : un mandataire le reçoit
+ comme tout message, son gestionnaire le transmet, et un booléen y répond par lui-même"
+Boolean extend [
+  mustBeBoolean [ ^self ]
+]
+
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Error Object"
+"requires: Boolean Error Object"

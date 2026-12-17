@@ -170,3 +170,26 @@ Les mandataires existants (`FarRef`, `DbStub`…) ne changent pas encore : leur 
 **Banc `compile` (+3,2 % par rapport à la référence).** La hausse ne vient pas des mandataires. Après le chargement du noyau, la table d'internement du Lisp (`symtab`) a 16 300 noms pour une capacité de 32 768, et elle double au-delà de 16 384. Les 100 méthodes que le banc compile y ajoutent assez de noms pour franchir ce seuil : `hash-grow!` réinsère alors les 16 601 entrées une fois, ce qui coûte 3,4 millions d'instructions sur 120 millions.
 
 Avec le noyau de master, la table reste juste sous le seuil. Aucun fichier pris seul n'explique l'écart, et les profils comparés montrent que toute la différence se trouve dans `hash-slot`, `hash-put!` et `hash-grow!`. N'importe quel ajout au noyau l'aurait fait apparaître. La seule ligne `compile` de `bench/baseline.txt` est relevée, de 1 165 540 à 1 203 340.
+
+## Étape 2 : formes inlinées et opérations sans envoi (#262, 2026-12-17)
+
+Aucun changement de l'interpréteur ni du JIT n'a été nécessaire.
+
+**Les sauts.** Un saut en ligne sur une valeur qui n'est pas un booléen envoie déjà `mustBeBoolean`, puis se refait avec la réponse (`must-be-boolean!`, `30-interp.lisp` et `31-stjit.lisp`). Pour un mandataire, ce n'est qu'un message de plus, confié au gestionnaire. Deux ajouts suffisent :
+- `Boolean>>mustBeBoolean` rend le booléen lui-même. Un vrai booléen n'arrive jamais là : le saut le traite directement.
+- La politique par défaut de `ProxyHandler` transmet `mustBeBoolean` sans substituer la réponse. Sinon, un mandataire de `true` rendrait le mandataire, et le saut se referait sans fin.
+
+Un gestionnaire peut décider lui-même de la valeur du saut, et une cible qui n'est pas un booléen lève `NonBooleanReceiver`, qui reste reprenable (`testHandlerDecidesTheJump`). Les formes chaudes traduites par le JIT passent par le même chemin (`testHotInlinedForms`, aussi sous `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`).
+
+**L'identité.** Le mandataire est un objet distinct de sa cible, comme en JavaScript. Pour que le défaut reste cohérent avec `==` :
+- `identityHash` rend le hachage du mandataire. On l'obtient par `ProxyHandler>>identityHashOf:`, c'est-à-dire la primitive existante `objectIdentityHash` appelée avec un argument, sans en ajouter une. `valueWithReceiver:` ne convenait pas : il refuse un receveur qui n'hérite pas d'`Object`.
+- `~~` compare le mandataire lui-même.
+- Une réponse de la cible identique à elle-même (`^self`, `yourself`, cascade) rend le mandataire, ce qui empêche la cible de s'échapper par un setter.
+
+L'identité transparente n'est pas proposée. Elle coûterait un test à chaque `==` faux du système. Le transfert paresseux de `become:` ne convient pas non plus, car il supprime l'interception. Le raisonnement est écrit dans le guide.
+
+**`class`.** C'est un message comme un autre : par défaut, la classe de la cible. Les gardes de classe du JIT et de l'optimiseur lisent la classe réelle.
+
+**Le guide.** `docs/proxys.md` donne le tableau de sémantique : chaque opération, son comportement, le test qui le vérifie, et les fuites restantes avec l'étape qui les traitera.
+
+**Les tests.** Le corpus a maintenant 4 fuites attendues : les primitives (#263) et les miroirs (#264). Il gagne `testHandlerDecidesTheJump` et `testNotIdenticalAndSelfAnswers`. `PtHandler` appelle désormais `super`, la politique par défaut. Le corpus est vert sous les cinq variantes et sans JIT. Le plafond `#primitiveMethods` de l'inventaire passe de 322 à 323.

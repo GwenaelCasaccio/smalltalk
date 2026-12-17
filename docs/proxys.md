@@ -1,0 +1,66 @@
+# Mandataires
+
+Un mandataire (`Proxy`) se tient à la place d'un objet, sa **cible**, et confie chaque message qu'il reçoit à son **gestionnaire** (`ProxyHandler`). Il sert à faire une membrane, un objet chargé à la demande (base objet), une référence vers un autre vat ou un autre nœud, un espion pour les tests, ou une vue en lecture seule.
+
+L'historique et les mesures sont dans [journal/proxys.md](journal/proxys.md) ; le corpus qui vérifie chaque ligne du tableau ci-dessous est `tests/sunit/proxytransparency.st`.
+
+## Créer un mandataire
+
+```smalltalk
+p := Proxy on: anObject.                          "transmet tout à anObject"
+p := Proxy target: anObject handler: MyHandler new.
+```
+
+Un `Proxy` n'a ni superclasse ni méthode : il n'a **aucun nom réservé**. Il ne se crée que par `Proxy target:handler:` (`basicNew` est refusé), et le gestionnaire doit être un `ProxyHandler`.
+
+## Écrire un gestionnaire
+
+Le runtime active directement une méthode du gestionnaire, selon le nombre d'arguments :
+
+```smalltalk
+proxy: p target: t send: sel
+proxy: p target: t send: sel with: a                   "1 à 3 arguments : with:with:…"
+proxy: p target: t send: sel withArguments: args       "4 et plus"
+```
+
+Le receveur de cet appel est le gestionnaire lui-même : il n'est jamais intercepté. `ProxyHandler` transmet tout à la cible avec la politique par défaut décrite plus bas. Un gestionnaire spécialisé redéfinit ce qu'il veut, et appelle `super` pour le reste :
+
+```smalltalk
+ProxyHandler subclass: ReadOnlyHandler [
+  proxy: p target: t send: s with: a [
+    (s endsWith: ':') ifTrue: [^self error: 'lecture seule'].
+    ^super proxy: p target: t send: s with: a
+  ]
+]
+```
+
+`targetOf: p` donne la cible d'un mandataire **à son gestionnaire seulement** (nil pour un autre gestionnaire ou un autre objet). Un autre code n'a que le mandataire.
+
+## Sémantique de chaque opération
+
+| Opération | Sur un mandataire | Test (`ProxyTransparencyTest`) |
+|---|---|---|
+| tout message, y compris ceux d'`Object` (`printString`, `respondsTo:`, `isKindOf:`, `perform:`…) | confié au gestionnaire ; par défaut transmis à la cible | `testObjectMessagesAreForwarded`, `testOwnNamesAreForwarded` |
+| messages de 0 à 5 arguments | un appel du gestionnaire par arité ; au-delà de 3, un tableau | `testEveryArity` |
+| `class` | un message comme un autre : par défaut la classe de la cible. Les gardes de classe du JIT et de l'optimiseur voient la classe réelle (`Proxy`) | `testClassIsIntercepted` |
+| `==` | identité : le mandataire est un objet distinct de sa cible | `testIdentityIsDistinct` |
+| `~~` | par défaut, l'inverse de `==` sur le mandataire lui-même | `testNotIdenticalAndSelfAnswers` |
+| `identityHash` | par défaut, celui du mandataire (cohérent avec `==` : une `IdentitySet` qui contient la cible ne contient pas le mandataire) | `testIdentityHashAgreesWithIdentity` |
+| `=` et `hash` | transmis : `p = t` vaut `t = t` ; `t = p` dépend de la cible (faux pour la plupart) | `testEqualityBothWays` |
+| réponse de la cible identique à elle-même (`^self`, `yourself`, cascade) | par défaut, le mandataire est rendu à la place : la cible ne s'échappe pas | `testNotIdenticalAndSelfAnswers` |
+| `ifTrue:`, `and:`, `whileTrue:`… inlinés | le saut envoie `mustBeBoolean` au mandataire et se refait avec la réponse ; par défaut celle de la cible (`Boolean>>mustBeBoolean` rend le booléen) | `testIfTrue`, `testAndOr`, `testWhileTrue`, `testHotInlinedForms` |
+| saut sur un mandataire d'autre chose qu'un booléen | `NonBooleanReceiver` (reprenable : `resume: true` ou `resume: false`) ; un gestionnaire peut répondre lui-même à `mustBeBoolean` | `testHandlerDecidesTheJump` |
+| `to:do:` dont une borne est un mandataire | les comparaisons sont des envois : transmis | `testToDoWithProxyBound` |
+| arithmétique, mandataire receveur | transmise | `testArithmeticWithProxyReceiver` |
+| `isNil`, `ifNil:`, `notNil` | des messages (non inlinés) : transmis | — |
+
+Les cas suivants sont encore des fuites, attendues en échec dans le corpus (`knownLeaks`) ; ils seront traités par les étapes indiquées de l'épique #259 :
+
+| Opération | Aujourd'hui | Étape |
+|---|---|---|
+| mandataire en argument d'une primitive (`4 + p`, `#(…) at: p`, `Array new: p`) | la primitive échoue ; son repli voit le mandataire | #263 |
+| miroirs (`ObjectMirror on: p`) | ils envoient des messages au réfléchi, qui sont transmis | #264 |
+
+## Identité transparente : non proposée
+
+Un mandataire dont `==` répondrait comme sa cible demanderait au runtime de comparer les cibles dans `==`. Or `==` est un chemin rapide qui ne fait qu'une comparaison de mots : on y ajouterait un test pour toute comparaison fausse du système. Les transférés de `become:` ne conviennent pas non plus : un objet transféré n'est plus jamais reçu, l'envoi part directement vers son remplaçant, ce qui supprime l'interception. Comme en JavaScript (`Proxy`), l'identité est donc celle du mandataire. Un gestionnaire qui veut une égalité transparente transmet `=` et `hash` (c'est le défaut).

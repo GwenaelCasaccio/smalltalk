@@ -191,9 +191,12 @@
                    0))
              0)))
       ((= n 97)
-       (if (imm? rcv)
-           (prim-return! argc (st-int (if (int? rcv) (int-val rcv) (>>> rcv 3))))
-           (prim-return! argc (st-int (oop-oid rcv)))))
+       ; avec un argument (ProxyHandler>>identityHashOf:) : celui de l'argument, sans lui envoyer de
+       ; message (un mandataire, 33-proxy)
+       (let ((o (if (= argc 1) (arg! argc 1) rcv)))
+         (if (imm? o)
+             (prim-return! argc (st-int (if (int? o) (int-val o) (>>> o 3))))
+             (prim-return! argc (st-int (oop-oid o))))))
       ((= n 93) (gc-full!) (prim-return! argc (arg! argc 0)))
       ((= n 349)
        ; Smalltalk primGcStep: état → une tranche bornée d'une collecte complète (Smalltalk gc).

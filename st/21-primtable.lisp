@@ -98,7 +98,7 @@
 (prim-def! 93 "systemDictionaryGcAtOnce" 0)  ; SystemDictionary>>gcAtOnce
 (prim-def! 95 "objectShallowCopy" 0)  ; Object>>shallowCopy
 (prim-def! 96 "largePositiveIntegerBytesFromToWith" 0)  ; LargePositiveInteger>>primBytesFrom:to:with:startingAt:
-(prim-def! 97 "objectIdentityHash" 0)  ; Object>>identityHash
+(prim-def! 97 "objectIdentityHash" 0)  ; Object>>identityHash, ProxyHandler>>identityHashOf:
 (prim-def! 100 "blockValue0" 0)  ; BlockClosure>>value
 (prim-def! 101 "blockValue1" 0)  ; BlockClosure>>value:
 (prim-def! 102 "blockValue2" 0)  ; BlockClosure>>value:value:

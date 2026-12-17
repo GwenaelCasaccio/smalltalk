@@ -8,11 +8,15 @@ ProxyHandler subclass: PtHandler [
   | count |
   count [ ^count ifNil: [0] ]
   note [ count := self count + 1 ]
-  proxy: p target: t send: s [ self note. ^t perform: s ]
-  proxy: p target: t send: s with: a [ self note. ^t perform: s with: a ]
-  proxy: p target: t send: s with: a with: b [ self note. ^t perform: s with: a with: b ]
-  proxy: p target: t send: s with: a with: b with: c [ self note. ^t perform: s with: a with: b with: c ]
-  proxy: p target: t send: s withArguments: args [ self note. ^t perform: s withArguments: args ]
+  proxy: p target: t send: s [ self note. ^super proxy: p target: t send: s ]
+  proxy: p target: t send: s with: a [ self note. ^super proxy: p target: t send: s with: a ]
+  proxy: p target: t send: s with: a with: b [ self note. ^super proxy: p target: t send: s with: a with: b ]
+  proxy: p target: t send: s with: a with: b with: c [ self note. ^super proxy: p target: t send: s with: a with: b with: c ]
+  proxy: p target: t send: s withArguments: args [ self note. ^super proxy: p target: t send: s withArguments: args ]
+]
+"gestionnaire qui décide lui-même de la valeur d'un saut en ligne"
+ProxyHandler subclass: PtFalseHandler [
+  proxy: p target: t send: s [ s == #mustBeBoolean ifTrue: [^false]. ^super proxy: p target: t send: s ]
 ]
 "cible qui définit les noms du protocole des mandataires et de leurs gestionnaires : ils doivent
  lui être transmis"
@@ -29,9 +33,7 @@ TestCase subclass: ProxyTransparencyTest [
   ProxyTransparencyTest class >> expectedFailures [ ^self knownLeaks ]
   "fuites connues (#260) ; chaque étape de #259 retire celles qu'elle corrige"
   ProxyTransparencyTest class >> knownLeaks [
-    ^#(#testIdentityHashAgreesWithIdentity
-      #testIfTrue #testAndOr #testWhileTrue #testHotInlinedForms
-      #testPrimitiveArguments #testArithmeticWithProxyArgument #testMirrorDoesNotTrigger #testMirrorClassIsTheProxyClass)
+    ^#(#testPrimitiveArguments #testArithmeticWithProxyArgument #testMirrorDoesNotTrigger #testMirrorClassIsTheProxyClass)
   ]
   proxy: t [ ^Proxy target: t handler: PtHandler new ]
   "une erreur pendant un test du corpus est une fuite : un échec (attendu ou non), pas une erreur"
@@ -112,6 +114,18 @@ TestCase subclass: ProxyTransparencyTest [
     (self expect: (s includes: p)) to equal: false
   ]
 
+  "~~ cohérent avec == ; une réponse identique à la cible rend le mandataire"
+  testNotIdenticalAndSelfAnswers [
+    | t p |
+    t := OrderedCollection new.
+    p := self proxy: t.
+    (self expect: p ~~ t) to equal: true.
+    (self expect: p ~~ p) to equal: false.
+    (self expect: p yourself == p) to equal: true.
+    (self expect: (p add: 3; yourself) == p) to equal: true.
+    (self expect: t size) to equal: 1
+  ]
+
   "--- formes inlinées"
   testIfTrue [
     (self expect: (self choose: (self proxy: true))) to equal: #oui.
@@ -127,6 +141,12 @@ TestCase subclass: ProxyTransparencyTest [
     p := self proxy: true.
     [n < 3 and: [p]] whileTrue: [n := n + 1].
     (self expect: n) to equal: 3
+  ]
+  "le gestionnaire choisit la valeur du saut ; une cible qui n'est pas un booléen : erreur reprenable"
+  testHandlerDecidesTheJump [
+    (self expect: ((Proxy target: true handler: PtFalseHandler new) ifTrue: [1] ifFalse: [2])) to equal: 2.
+    (self expect: [(self proxy: 3) ifTrue: [1]]) to raise: NonBooleanReceiver.
+    (self expect: ([(self proxy: 3) ifTrue: [1] ifFalse: [2]] on: NonBooleanReceiver do: [:e | e resume: false])) to equal: 2
   ]
   testToDoWithProxyBound [
     | s |
