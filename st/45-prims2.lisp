@@ -55,8 +55,12 @@
     (cond
       ((= n 30) (if (bytes-obj? rcv) (prim-return! argc (st-int (bytes-hash rcv))) 0))
       ((= n 31)
+       ; un mandataire en argument : échec, la primitive est refaite avec sa cible (33-proxy) ou le
+       ; repli répond
        (let ((o (arg! argc 1)))
-         (prim-return! argc (st-bool (and (bytes-obj? rcv) (bytes-obj? o) (bytes-equal? rcv o))))))
+         (if (proxy? o)
+             0
+             (prim-return! argc (st-bool (and (bytes-obj? rcv) (bytes-obj? o) (bytes-equal? rcv o)))))))
       ((= n 34)
        (if (bytes-obj? rcv)
            (begin

@@ -46,7 +46,10 @@ ProxyHandler subclass: ReadOnlyHandler [
 | `==` | identité : le mandataire est un objet distinct de sa cible | `testIdentityIsDistinct` |
 | `~~` | par défaut, l'inverse de `==` sur le mandataire lui-même | `testNotIdenticalAndSelfAnswers` |
 | `identityHash` | par défaut, celui du mandataire (cohérent avec `==` : une `IdentitySet` qui contient la cible ne contient pas le mandataire) | `testIdentityHashAgreesWithIdentity` |
-| `=` et `hash` | transmis : `p = t` vaut `t = t` ; `t = p` dépend de la cible (faux pour la plupart) | `testEqualityBothWays` |
+| `=` et `hash` | transmis : `p = t` vaut `t = t` ; `t = p` aussi quand `=` de la cible est une primitive (déballage) | `testEqualityBothWays` |
+| mandataire en argument d'une primitive (`4 + p`, `#(…) at: p`, `Array new: p`, `'ab' , p`, `'cd' = p`) | la primitive échoue ; si le gestionnaire l'accepte (`allowsUnwrapping`, vrai par défaut), elle est refaite avec la cible à la place du mandataire ; sinon, ou si elle échoue encore, son repli tourne | `testArithmeticWithProxyArgument`, `testPrimitiveArguments`, `testStringPrimitives` |
+| collections (`includes:`, `indexOf:`, `Set`, `Dictionary`, tri) | `=`, `hash` et les comparaisons : envois transmis ou primitives déballées | `testCollections` |
+| primitive à travers une membrane (`allowsUnwrapping` faux) | jamais la cible : le repli voit le mandataire, et ce qu'il en lit passe par le gestionnaire | `testMembraneRefusesUnwrapping` |
 | réponse de la cible identique à elle-même (`^self`, `yourself`, cascade) | par défaut, le mandataire est rendu à la place : la cible ne s'échappe pas | `testNotIdenticalAndSelfAnswers` |
 | `ifTrue:`, `and:`, `whileTrue:`… inlinés | le saut envoie `mustBeBoolean` au mandataire et se refait avec la réponse ; par défaut celle de la cible (`Boolean>>mustBeBoolean` rend le booléen) | `testIfTrue`, `testAndOr`, `testWhileTrue`, `testHotInlinedForms` |
 | saut sur un mandataire d'autre chose qu'un booléen | `NonBooleanReceiver` (reprenable : `resume: true` ou `resume: false`) ; un gestionnaire peut répondre lui-même à `mustBeBoolean` | `testHandlerDecidesTheJump` |
@@ -58,7 +61,6 @@ Les cas suivants sont encore des fuites, attendues en échec dans le corpus (`kn
 
 | Opération | Aujourd'hui | Étape |
 |---|---|---|
-| mandataire en argument d'une primitive (`4 + p`, `#(…) at: p`, `Array new: p`) | la primitive échoue ; son repli voit le mandataire | #263 |
 | miroirs (`ObjectMirror on: p`) | ils envoient des messages au réfléchi, qui sont transmis | #264 |
 
 ## Identité transparente : non proposée

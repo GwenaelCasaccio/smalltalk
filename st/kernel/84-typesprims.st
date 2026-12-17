@@ -125,7 +125,7 @@ TypeDeclarations subclass: PrimitiveTypes [
     env class: 'ImageLoader' sigs: #('primInstall: String roots: String weak: String source: String | nil -> any').
     env class: 'PortCell' sigs: #('dispatch: Array -> any').
     env class: 'ProxyHandler' sigs: #('targetOf: any -> any' 'identityHashOf: any -> Integer').
-    env classSide: 'Proxy' sigs: #('primTarget: any handler: ProxyHandler -> any' 'handlerOf: any -> ProxyHandler | nil').
+    env classSide: 'Proxy' sigs: #('primTarget: any handler: ProxyHandler unwrap: Boolean -> any' 'handlerOf: any -> ProxyHandler | nil').
     env classSide: 'PortCell' sigs: #('primPush: any on: Process | nil -> any' 'primPop: any -> any' 'primCurrent -> any').
     env class: 'VatSymbols' sigs: #('intern: String -> Symbol').
     env classSide: 'VatSymbols' sigs: #('imports: Array -> VatSymbols').

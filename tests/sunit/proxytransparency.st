@@ -14,6 +14,10 @@ ProxyHandler subclass: PtHandler [
   proxy: p target: t send: s with: a with: b with: c [ self note. ^super proxy: p target: t send: s with: a with: b with: c ]
   proxy: p target: t send: s withArguments: args [ self note. ^super proxy: p target: t send: s withArguments: args ]
 ]
+"membrane : sa cible ne passe jamais par une primitive (le repli travaille par des envois)"
+PtHandler subclass: PtMembraneHandler [
+  allowsUnwrapping [ ^false ]
+]
 "gestionnaire qui décide lui-même de la valeur d'un saut en ligne"
 ProxyHandler subclass: PtFalseHandler [
   proxy: p target: t send: s [ s == #mustBeBoolean ifTrue: [^false]. ^super proxy: p target: t send: s ]
@@ -33,7 +37,7 @@ TestCase subclass: ProxyTransparencyTest [
   ProxyTransparencyTest class >> expectedFailures [ ^self knownLeaks ]
   "fuites connues (#260) ; chaque étape de #259 retire celles qu'elle corrige"
   ProxyTransparencyTest class >> knownLeaks [
-    ^#(#testPrimitiveArguments #testArithmeticWithProxyArgument #testMirrorDoesNotTrigger #testMirrorClassIsTheProxyClass)
+    ^#(#testMirrorDoesNotTrigger #testMirrorClassIsTheProxyClass)
   ]
   proxy: t [ ^Proxy target: t handler: PtHandler new ]
   "une erreur pendant un test du corpus est une fuite : un échec (attendu ou non), pas une erreur"
@@ -91,7 +95,8 @@ TestCase subclass: ProxyTransparencyTest [
     t := 'abc' copy.
     p := self proxy: t.
     (self expect: p = t) to equal: true.
-    (self expect: t = p) to equal: false.
+    "primitive de la cible en échec avec le mandataire : refaite avec la cible (#263)"
+    (self expect: t = p) to equal: true.
     (self expect: p hash) to equal: t hash
   ]
 
@@ -183,6 +188,38 @@ TestCase subclass: ProxyTransparencyTest [
     (self expect: 'ab' , (self proxy: 'cd')) to equal: 'abcd'.
     (self expect: (#(10 20 30) at: (self proxy: 2))) to equal: 20.
     (self expect: (Array new: (self proxy: 2)) size) to equal: 2
+  ]
+
+  "chaînes : = des deux côtés, concaténation, comparaison"
+  testStringPrimitives [
+    | p |
+    p := self proxy: 'cd'.
+    (self expect: 'cd' = p) to equal: true.
+    (self expect: ('ab' , p) size) to equal: 4.
+    (self expect: 'ab' < p) to equal: true
+  ]
+  "collections : =, hash et les comparaisons sont des envois ou des primitives déballées"
+  testCollections [
+    | p d |
+    p := self proxy: 2.
+    (self expect: ((Set withAll: #(1 2 3)) includes: p)) to equal: true.
+    (self expect: (#(1 2 3) includes: p)) to equal: true.
+    (self expect: (#(1 2 3) indexOf: p)) to equal: 2.
+    d := Dictionary new. d at: 2 put: #deux.
+    (self expect: (d at: p ifAbsent: [nil])) to equal: #deux.
+    (self expect: ({self proxy: 3. 1. p} asSortedCollection: [:a :b | a <= b]) asArray) to equal: #(1 2 3)
+  ]
+  "à travers une membrane, aucune primitive ne reçoit la cible : le repli voit le mandataire, et ce
+   qu'il en lit passe par le gestionnaire"
+  testMembraneRefusesUnwrapping [
+    | h p |
+    h := PtMembraneHandler new.
+    p := Proxy target: 2 handler: h.
+    (self expect: [#(10 20 30) at: p]) to raise: Error.
+    (self expect: [4 + p]) to raise: Error.
+    p := Proxy target: 'cd' handler: h.
+    (self expect: 'ab' , p) to equal: 'abcd'.
+    (self expect: h count > 0) to equal: true
   ]
 
   "--- réflexion : un miroir voit le mandataire sans rien lui transmettre"

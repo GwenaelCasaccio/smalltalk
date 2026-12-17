@@ -193,3 +193,22 @@ L'identité transparente n'est pas proposée. Elle coûterait un test à chaque 
 **Le guide.** `docs/proxys.md` donne le tableau de sémantique : chaque opération, son comportement, le test qui le vérifie, et les fuites restantes avec l'étape qui les traitera.
 
 **Les tests.** Le corpus a maintenant 4 fuites attendues : les primitives (#263) et les miroirs (#264). Il gagne `testHandlerDecidesTheJump` et `testNotIdenticalAndSelfAnswers`. `PtHandler` appelle désormais `super`, la politique par défaut. Le corpus est vert sous les cinq variantes et sans JIT. Le plafond `#primitiveMethods` de l'inventaire passe de 322 à 323.
+
+## Étape 3 : mandataires en argument des primitives (#263, 2026-12-17)
+
+**Le déballage.** Quand une primitive échoue, `prim-failed!` (`33-proxy.lisp`) prend la place de l'activation du repli, dans `send!` comme dans `stjit-send!`. `SEND_SPECIAL` et `SEND_ARITH` retombent tous deux sur `send!`, il n'y a donc que ces deux chemins.
+- Les arguments qui sont des mandataires déballables sont remplacés sur la pile par leur cible, en suivant les mandataires de mandataires.
+- La primitive est alors refaite une fois.
+- Si rien n'est déballé, ou si elle échoue encore, le repli tourne avec ce qui est sur la pile.
+
+Le coût ne porte que sur le chemin d'échec, et il est nul sans la classe `Proxy` : `proxy?` lit maintenant `cls-proxy` directement, sans `find-class`.
+
+**L'accord du gestionnaire.** Il est lu à la création du mandataire. `Proxy target:handler:` demande `allowsUnwrapping` au gestionnaire (vrai par défaut), et la réponse est gardée dans un troisième champ du mandataire (`proxy-unwrap`). La décision est donc synchrone : le runtime n'a pas besoin d'appeler du Smalltalk au milieu d'un échec, ni de reprendre l'envoi ensuite.
+
+Une membrane ou une capacité répond non. Aucune primitive ne reçoit alors sa cible : le repli voit le mandataire, et ce qu'il en lit passe par des envois, donc par le gestionnaire (`testMembraneRefusesUnwrapping`). Une décision au cas par cas, selon le sélecteur, n'est pas offerte ; le gestionnaire peut en revanche répondre non et traiter les messages du repli.
+
+**L'audit des primitives.** Une primitive qui range n'importe quel objet (`at:put:`, `instVarAt:put:`) range le mandataire, ce qui est correct. Une primitive qui teste l'argument échoue en général, et elle est donc déballée : arithmétique, flottants, grands entiers, `at:`, `new:`, concaténation, comparaison d'octets. Une seule répondait au lieu d'échouer : `stringEq`, qui rendait `false` pour tout argument qui n'est pas une chaîne. Elle échoue maintenant devant un mandataire, ce qui donne `'cd' = (Proxy on: 'cd')` vrai (`testEqualityBothWays`, `testStringPrimitives`).
+
+**Les collections.** `includes:`, `indexOf:`, `Set`, `Dictionary` et le tri fonctionnent avec des mandataires, par des envois transmis ou des primitives déballées (`testCollections`).
+
+**Les tests.** Le corpus n'a plus que 2 fuites attendues, celles des miroirs (#264). Il est vert sous les cinq variantes et sans JIT. Les programmes des nombres (`35-smallint`, `36-float`, `37-largeint`, `37-fraction`) et les suites `primitives`, `ports`, `sealedmethods`, `optimizer`, `pcollections` et `sorted` passent. Les bancs restent sous le seuil, le pire étant `deck` à +1,1 %.

@@ -17,7 +17,34 @@
   cls-proxy)
 (define proxy-target 0)
 (define proxy-handler 1)
-(define (proxy? o) (and (ptr? o) (!= o st-nil) (!= (proxy-class) 0) (= (oop-class o) (proxy-class))))
+; true : son gestionnaire accepte qu'une primitive en échec reçoive la cible à sa place
+; (ProxyHandler>>allowsUnwrapping, lu à la création)
+(define proxy-unwrap 2)
+; cls-proxy est posé à la fin du chargement du noyau (55-world) : sans la classe (noyau réduit des
+; conteneurs), rien n'est cherché
+(define (proxy? o) (and (!= cls-proxy 0) (ptr? o) (= (oop-class o) cls-proxy)))
+
+; primitive en échec (send!, stjit-send!) : les arguments qui sont des mandataires déballables
+; remplacés par leur cible (#263), puis la primitive refaite une fois ; sinon, ou si elle échoue
+; encore, le code de repli de la méthode (avec ce qui est alors sur la pile)
+(define (prim-failed! argc)
+  (if (and (!= cls-proxy 0) (proxy-unwrap-args! argc)
+           (do-prim! (meth-prim prim-method) argc))
+      0
+      (activate! prim-method argc st-nil)))
+
+; 1 si au moins un argument a été remplacé (mandataires de mandataires suivis jusqu'au bout)
+(define (proxy-unwrap-args! argc)
+  (let ((k 1) (changed 0))
+    (while (<= k argc)
+      (let ((v (arg! argc k)) (n 0))
+        (while (and (proxy? v) (= (oop-at v proxy-unwrap) st-true) (< n 1000))
+          (set! v (oop-at v proxy-target))
+          (set! n (+ n 1)))
+        (if n
+            (begin (ctx-at-put! ip-ctx (arg-slot argc k) v) (set! changed 1))))
+      (set! k (+ k 1)))
+    changed))
 
 ; sélecteurs du gestionnaire, par nombre d'arguments (0 à 3, puis tableau) : Array racine
 ; (15-gc), refait au besoin (0 dans une image préservée : racine transitoire, 88-image)
@@ -86,7 +113,7 @@
         (if (< c nur-lo) (ctx-cache!) (ctx-cache-young! m))))))
 
 ;  primitives 361-363 (groupe run-prim4!, 47-reflect)
-;   361 proxyNew        Proxy class>>primTarget: t handler: h (h : un ProxyHandler)
+;   361 proxyNew        Proxy class>>primTarget: t handler: h unwrap: b (h : un ProxyHandler)
 ;   362 proxyTargetOf   ProxyHandler>>targetOf: p : la cible, seulement pour le gestionnaire de p
 ;                       (un gestionnaire ne déballe que ses propres mandataires)
 ;   363 proxyHandlerOf  Proxy class>>handlerOf: p (genre 10 : outils, miroirs)
@@ -95,14 +122,15 @@
     (cond
       ((= n 361)
        (let ((hc (find-class "ProxyHandler")))
-         (if (or (!= argc 2) (!= rcv (proxy-class)) (= hc 0) (not (ptr? (arg! argc 2)))
+         (if (or (!= argc 3) (!= rcv (proxy-class)) (= hc 0) (not (ptr? (arg! argc 2)))
                  (not (vf-inherits? (oop-class (arg! argc 2)) hc)))
              0
              (begin
-               (gc-ensure! 48)
-               (let ((p (oop-alloc (proxy-class) fmt-ptr 2)))
+               (gc-ensure! 56)
+               (let ((p (oop-alloc (proxy-class) fmt-ptr 3)))
                  (ctx-at-put! p proxy-target (arg! argc 1))
                  (ctx-at-put! p proxy-handler (arg! argc 2))
+                 (ctx-at-put! p proxy-unwrap (st-bool (= (arg! argc 3) st-true)))
                  (prim-return! argc p))))))
       ((= n 362)
        (let ((p (arg! argc 1)))

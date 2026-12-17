@@ -318,7 +318,7 @@
                   ((< p 0) (if (prof-counting?) (prof-call! m)) (quick! p argc rcv m))
                   ((begin (set! prim-method m) (if (prof-counting?) (prof-prim! m p argc) (do-prim! p argc))) 0)
                   ; primitive en échec : elle a pu collecter, la méthode est relue dans sa racine
-                  (else (activate! prim-method argc st-nil)))))))))
+                  (else (prim-failed! argc)))))))))
 
 ; les n valeurs du sommet de la pile (receveur et arguments) : transférés remplacés par leur remplaçant
 (define (fwd-fix-stack! n)

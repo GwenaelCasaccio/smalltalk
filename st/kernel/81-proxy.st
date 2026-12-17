@@ -30,6 +30,11 @@ Object subclass: ProxyHandler [
   proxy: aProxy target: t send: aSelector withArguments: args [
     ^self answer: (t perform: aSelector withArguments: args) of: t for: aProxy
   ]
+  "une primitive qui échoue avec ce mandataire en argument peut-elle être refaite avec sa cible à sa
+   place ? (lu à la création du mandataire) Oui par défaut : le mandataire est transparent pour
+   les primitives. Une membrane ou une capacité répond non : la cible ne passe jamais par une
+   primitive, le repli de la méthode travaille par des envois, donc par le gestionnaire"
+  allowsUnwrapping [ ^true ]
   "réponse de la cible vue de l'appelant : la cible elle-même devient le mandataire"
   answer: anObject of: aTarget for: aProxy [ ^anObject == aTarget ifTrue: [aProxy] ifFalse: [anObject] ]
   "identityHash d'un objet, sans lui envoyer de message (celui d'un mandataire est le sien)"
@@ -37,10 +42,12 @@ Object subclass: ProxyHandler [
 ]
 
 Object subclass: Proxy [
-  | target handler |
+  | target handler unwrap |
   "mandataire de anObject dont les messages vont à aHandler (un ProxyHandler)"
-  Proxy class >> target: anObject handler: aHandler [ ^self primTarget: anObject handler: aHandler ]
-  Proxy class >> primTarget: anObject handler: aHandler [
+  Proxy class >> target: anObject handler: aHandler [
+    ^self primTarget: anObject handler: aHandler unwrap: (aHandler allowsUnwrapping == true)
+  ]
+  Proxy class >> primTarget: anObject handler: aHandler unwrap: aBoolean [
     <primitive: #proxyNew>
     ^Error new signal: 'a proxy handler must be a ProxyHandler'
   ]
