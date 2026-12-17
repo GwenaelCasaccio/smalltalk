@@ -45,7 +45,6 @@ TypeDeclarations subclass: PrimitiveTypes [
       env class: n , '<T>' sigs: #('class -> any' 'basicClass -> any' 'identityHash -> Integer')].
     env class: 'Promise<T>' sigs: #('wait -> T').
     env class: 'Object' sigs: #('eventual -> EventualRef<self>').
-    env class: 'DbStub' sigs: #('identityHash -> Integer').
     env class: 'BlockClosure' sigs: #('onDo: any handler: [:Exception | any] -> any' 'primNewProcess -> Process'
       'value: any value: any value: any value: any -> any').
     env class: 'Context' sigs: #('primRestart: StructureMirror -> self' 'primReturnValue: any -> never' 'primUnwindValue: any -> never').

@@ -241,4 +241,19 @@ Un mock est maintenant un `Proxy` dont la cible est son `MockState` et dont le g
 
 Les suites `mock`, `mustbeboolean` et le programme `99-xunit-mock` passent sans changement. Dans `81-mirror-proxies`, la classe vue par le miroir d'un mock est `Proxy`.
 
-Le cliquet `#stateClassVariables` passe de 22 à 23 : `MockHandler Default` y est compté, faute de règle pour un objet sans champ.
+### Stubs de la base objet
+
+Un `DbStub` est maintenant un `Proxy` dont la cible est un `DbStub` ordinaire (session et oid), et dont le gestionnaire est `DbStubHandler default`.
+
+Le gestionnaire répond sans charger l'objet à `identityHash`, `~~`, `dbIsStub`, `dbStubOid`, `dbStubDb` et `dbPutOn:` ; tout autre message charge l'objet et lui est transmis. Ces messages sont donc le protocole du stub, décidé par son gestionnaire, et non plus des méthodes d'une classe sans superclasse. Le code de la base et ses tests n'ont pas changé : `fault:` remplace le mandataire par l'objet chargé (`primBecomeForward:`), comme il remplaçait l'ancien stub.
+
+Ce que le stub gagne :
+- les formes inlinées, l'identité et les miroirs ne le chargent plus par accident ;
+- l'inspecteur le montre sans le charger (étape 4) ;
+- `allowsUnwrapping` est faux : une primitive qui le reçoit en argument échoue, et son repli le charge par un envoi.
+
+Tous les programmes de la base (`-db`, `odb`, migrations, plans, composites persistants, bords) et la suite `pcollections` passent sans changement.
+
+### Cliquet des variables de classe
+
+Un objet sans aucun champ est désormais rangé comme constant par l'inventaire (`BindingInventory>>isStateless:`). C'est le cas des gestionnaires uniques `MockHandler` et `DbStubHandler`, et de deux sentinelles qui existaient déjà (`Dictionary Empty`, `DbOidTable Absent`). Le plafond `#stateClassVariables` passe de 22 à 20.

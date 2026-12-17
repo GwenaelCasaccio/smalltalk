@@ -45,24 +45,43 @@
  l'état de référence de chaque objet est son encodage après coup. Un objet enregistré mais devenu
  inatteignable reste dans la session et le journal (compactage : étape 11)."
 
-"objet pas encore chargé d'une session (sa superclasse est retirée par l'Eval qui suit)"
+"objet pas encore chargé d'une session : un Proxy (81-proxy.st) dont la cible est son DbStub
+ (session et oid), de gestionnaire DbStubHandler default. Le gestionnaire répond sans charger à
+ identityHash, ~~, dbIsStub, dbStubOid, dbStubDb et dbPutOn: ; tout autre message charge l'objet
+ (fault:, qui remplace le mandataire par l'objet chargé) et lui est transmis."
 Object subclass: DbStub [
   | dbStubDb dbStubOid |
-  DbStub class >> db: aSession oid: n [ ^self basicNew dbStubSetDb: aSession oid: n ]
+  DbStub class >> db: aSession oid: n [
+    ^Proxy target: (self basicNew dbStubSetDb: aSession oid: n) handler: DbStubHandler default
+  ]
   DbStub class >> dbStorable [ ^false ]
   dbStubSetDb: aSession oid: n [ dbStubDb := aSession. dbStubOid := n ]
   "la session (DbSession) du stub"
   dbStubDb [ ^dbStubDb ]
   dbStubOid [ ^dbStubOid ]
-  dbIsStub [ ^true ]
-  identityHash [ <primitive: #objectIdentityHash> ]
-  dbPutOn: aCodec [ aCodec putRef: self ]
-  doesNotUnderstand: aMessage [
-    "après fault:, self est l'objet chargé : plus de variable d'instance du stub ici"
-    ^(dbStubDb fault: self) perform: aMessage selector withArguments: aMessage arguments
+]
+
+ProxyHandler subclass: DbStubHandler [
+  Default := DbStubHandler new.
+  DbStubHandler class >> default [ ^Default ]
+  "la cible (session, oid) ne passe jamais par une primitive : son repli charge l'objet"
+  allowsUnwrapping [ ^false ]
+  proxy: p target: t send: aSelector [ ^self stub: p of: t send: aSelector arguments: #() ]
+  proxy: p target: t send: aSelector with: a [ ^self stub: p of: t send: aSelector arguments: {a} ]
+  proxy: p target: t send: aSelector with: a with: b [ ^self stub: p of: t send: aSelector arguments: {a. b} ]
+  proxy: p target: t send: aSelector with: a with: b with: c [ ^self stub: p of: t send: aSelector arguments: {a. b. c} ]
+  proxy: p target: t send: aSelector withArguments: args [ ^self stub: p of: t send: aSelector arguments: args ]
+  stub: p of: t send: aSelector arguments: args [
+    aSelector == #identityHash ifTrue: [^self identityHashOf: p].
+    aSelector == #~~ ifTrue: [^(p == args first) not].
+    aSelector == #dbIsStub ifTrue: [^true].
+    aSelector == #dbStubOid ifTrue: [^t dbStubOid].
+    aSelector == #dbStubDb ifTrue: [^t dbStubDb].
+    aSelector == #dbPutOn: ifTrue: [args first putRef: p. ^p].
+    "après fault:, le mandataire est remplacé par l'objet chargé"
+    ^(t dbStubDb fault: p) perform: aSelector withArguments: args
   ]
 ]
-Eval [ DbStub instVarAt: 1 put: nil ]
 
 Object extend [ dbIsStub [ ^false ] ]
 
@@ -1192,4 +1211,4 @@ Eval [ DbSession initCapability ]
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Capability Character DbClassInfo DbCodec DbError DbFrame DbLog DbLogRecord DbOidTable
   DbPageStore DbReader DbSchema DbStoneLog DbStonePages DbWriter Dictionary Error FileError Fs IdentityDictionary IdentitySet MembraneRef Object
-  OrderedCollection Process Processor Semaphore Set Smalltalk String TypedBoundary"
+  OrderedCollection Process Processor Proxy ProxyHandler Semaphore Set Smalltalk String TypedBoundary"

@@ -126,8 +126,6 @@ Object subclass: Mock [
 ProxyHandler subclass: MockHandler [
   Default := MockHandler new.
   MockHandler class >> default [ ^Default ]
-  "sans état : le même gestionnaire pour tous les domaines"
-  MockHandler class >> sharedVariables [ ^#(#Default) ]
   "l'état d'un mock ne passe jamais par une primitive"
   allowsUnwrapping [ ^false ]
   proxy: p target: t send: aSelector [ ^self mock: p state: t send: aSelector arguments: #() ]

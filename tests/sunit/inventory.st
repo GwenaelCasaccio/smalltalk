@@ -24,8 +24,8 @@ TestCase subclass: InventoryTest [
    768 -> 769 : Optimizer class >> mirror, qui nomme le miroir racine pour l'optimiseur et la
    désoptimisation ; 314 -> 315 : StructureMirror >> optimizerControl: (file des méthodes chaudes, étape 5) ;
    #stateClassVariables 21 -> 22 : Optimizer State, le processus unique de l'optimiseur et ses comptes ;
-   22 -> 23 : MockHandler Default, le gestionnaire unique des mocks (objet sans champ affecté une
-   fois ; seul lui déballe un mock : mandataires, étape 7) ;
+   22 -> 20 (mandataires, étape 7) : un objet sans aucun champ est constant (sentinelles Dictionary
+   Empty et DbOidTable Absent, gestionnaires uniques MockHandler et DbStubHandler) ;
    #serviceMethods 769 -> 771 (2026-12-14) : ImageFile class >> files (le seul accès aux fichiers des
    images préservées) et ImageFile class >> currentHeader (Platform : plateforme notée dans l'en-tête)
    (migration des images, étape 1 ; journal migration-image.md) ; 771 -> 772 : ImageWriter >> processor
@@ -78,7 +78,7 @@ TestCase subclass: InventoryTest [
    en argument (étape 4 : un miroir ne déclenche pas le mandataire qu'il regarde)"
   InventoryTest class >> ceilings [
     ^#(#(#service 16) #(#state 9) #(#serviceMethods 792) #(#stateMethods 18)
-       #(#writtenClassVariables 206) #(#stateClassVariables 23) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
+       #(#writtenClassVariables 206) #(#stateClassVariables 20) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [
     | s |
