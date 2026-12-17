@@ -72,6 +72,8 @@ ObjectMirror subclass: LiveObjectMirror [
    primitives de basicClass, basicSize, basicAt: et instVarAt: avec l'objet en argument"
   primClassOf: anObject [ <primitive: #objectClass> ^nil ]
   primBasicSizeOf: anObject [ <primitive: #objectBasicSize> ^0 ]
+  primInstSizeOf: anObject [ <primitive: #objectInstSize> ^0 ]
+  primIsReadOnly: anObject [ <primitive: #objectIsReadOnlyObject> ^false ]
   primBasicAt: i of: anObject [ <primitive: #objectBasicAt> ^IndexOutOfRange new signal: 'bad index ' , i printString ]
   primInstVarAt: i of: anObject [
     <primitive: #objectInstVarAt>

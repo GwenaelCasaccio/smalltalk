@@ -1,0 +1,11 @@
+before: 1
+verified: 0
+proxy: a Proxy (ImgProxyCount)
+size: 2 count: 2
+handler: true
+wire: (1 (3 4 ) )
+replaced: true false false
+lazy: chargé false
+promise: wire: a reference does not copy
+mock: wire: a mock does not copy
+heap: 0

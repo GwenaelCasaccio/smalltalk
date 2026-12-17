@@ -354,3 +354,34 @@ Ranger un objet quelconque dans la table des méthodes aurait demandé de change
 **Le chargement paresseux.** `LazyHandler` (`Proxy lazy:`, `Proxy lazyAt:in:loading:`) évalue son bloc au premier message, puis relie le nom à l'objet chargé. C'est l'espace de noms passé par l'appelant, et non `Smalltalk` nommé dans le noyau : le cliquet `#serviceMethods` reste inchangé. `testLazyClassLoadsOnFirstSend` vérifie qu'une classe est chargée une seule fois, au premier `new`, que `identityHash` ne charge pas, et que la globale est reliée.
 
 **Pas fait.** Les classes dont les instances seraient cherchées par un gestionnaire (« classe mandataire » au sens de Ghost) demanderaient que la recherche des méthodes du runtime connaisse les mandataires. C'est laissé de côté.
+
+## Étape 9 : images, Wire, `become:` (#269, 2026-12-17)
+
+**Le premier défaut : l'écrivain d'image envoyait des messages.** Le nouveau programme `tests/stl/88-imageproxies.st` a échoué dès l'écriture. `ImageWriter` (`88-imageheap.st`) envoyait `class`, `dbIsStub`, `instSize`, `instVarAt:`, `basicSize`, `basicAt:`, `identityHash`, `isReadOnlyObject` et `isClass` à chaque objet parcouru :
+- un mandataire répondait par son gestionnaire, donc pour sa cible ;
+- un cœur sans superclasse (`Promise`) passait `instSize` à `doesNotUnderstand:`.
+
+Tout passe maintenant par les primitives du miroir (`LiveObjectMirror`, qui reçoit l'objet en argument) :
+- `primInstSizeOf:` et `primIsReadOnly:` sont nouvelles, sur les primitives 146 et 302 étendues comme 21-23 et 97 ;
+- les champs d'un mandataire se lisent par `Proxy field:of:`, la primitive 363 avec deux arguments, même autorité que `handlerOf:` ;
+- `isClass` se lit par la classe de la classe (une métaclasse) ;
+- le hachage passe par `identityHashOf:` ;
+- le `DbStub` se reconnaît par son gestionnaire.
+
+Un instantané du système coûte 5,7 % de plus en temps virtuel (405 contre 383 millions), parce que `class`, `basicSize` et `basicAt:` étaient des envois spéciaux. Le format et le contrat ne changent pas.
+
+**Le second défaut : les caches de l'ancien monde.** Une fois l'image importée, les mandataires n'interceptaient plus rien (`doesNotUnderstand: Proxy>>size`). `proxy-sels`, la racine passagère des sélecteurs d'interception et de `CoreHandler`, gardait les symboles du monde qui importait. Elle est maintenant remise par `image-install-prim!`, comme `opt-map-class`.
+
+**Ce que vérifie le programme.** Il pose quatre genres de mandataires : un compteur, un chargement paresseux qui se remplace, une promesse et un mock. L'image est écrite, réécrite (`ImageRewriter`), vérifiée (0 problème) et importée. Dans le monde importé :
+- l'interception marche, et le compteur du gestionnaire a gardé son état ;
+- `handlerOf:` rend le même gestionnaire ;
+- Wire copie la cible du mandataire neutre et refuse la promesse et le mock ;
+- `replaceByTarget:` ne laisse aucune référence au mandataire ;
+- le chargement paresseux se remplace ;
+- `heap-verify` rend 0 après deux collectes.
+
+**Wire et `become:`.** Les deux mécanismes sont décrits dans le guide :
+- Wire demande au gestionnaire ce qui se copie (`wireFormOf:target:`, envoyé comme `#proxyWireForm`), et les gestionnaires du noyau y répondent ;
+- `replaceByTarget:` et `Proxy lazyReplacing:` remplacent le mandataire par `becomeForward:`.
+
+**Pas fait.** Les mandataires faibles (cible collectable).

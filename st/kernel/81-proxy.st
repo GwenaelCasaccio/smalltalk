@@ -15,7 +15,22 @@ Object subclass: ProxyHandler [
     aSelector == #identityHash ifTrue: [^self identityHashOf: aProxy].
     "saut en ligne : la valeur du saut (jamais le mandataire, qui le referait sans fin)"
     aSelector == #mustBeBoolean ifTrue: [^t mustBeBoolean].
+    "Wire (88-wire.st) : la valeur qui passe la frontière à la place du mandataire"
+    aSelector == #proxyWireForm ifTrue: [^self wireFormOf: aProxy target: t].
     ^self answer: (t perform: aSelector) of: t for: aProxy
+  ]
+  "ce que Wire copie à la place de aProxy : par défaut sa cible ; une erreur le refuse. Consulté
+   quand le mandataire n'est pas déballé (une primitive d'encodage qui le reçoit en argument direct
+   est refaite avec la cible si allowsUnwrapping)"
+  wireFormOf: aProxy target: t [ ^t ]
+  "remplace partout aProxy, un mandataire de ce gestionnaire, par sa cible (becomeForward:) : rend la
+   cible, nil si aProxy n'est pas l'un des siens"
+  replaceByTarget: aProxy [
+    | t |
+    t := self targetOf: aProxy.
+    t isNil ifTrue: [^nil].
+    (Array with: aProxy) becomeForward: (Array with: t).
+    ^t
   ]
   proxy: aProxy target: t send: aSelector with: a [
     aSelector == #~~ ifTrue: [^(aProxy == a) not].
@@ -55,6 +70,9 @@ Object subclass: Proxy [
   Proxy class >> on: anObject [ ^self target: anObject handler: ProxyHandler new ]
   "gestionnaire d'un mandataire, nil pour un autre objet (outils, miroirs : autorité d'administration)"
   Proxy class >> handlerOf: anObject [ <primitive: #proxyHandlerOf> ^nil ]
+  "champ i (1 cible, 2 gestionnaire, 3 déballage) d'un mandataire, lu tel quel : l'écrivain d'image
+   (88-imageheap.st) ; même autorité que handlerOf:"
+  Proxy class >> field: i of: aProxy [ <primitive: #proxyHandlerOf> ^self error: 'not a proxy field' ]
 ]
 Eval [ Proxy instVarAt: 1 put: nil ]
 
@@ -126,6 +144,8 @@ Object subclass: ProxyCore [
     r := self perform: aSelector withArguments: args.
     ^r == self ifTrue: [proxy] ifFalse: [r]
   ]
+  "une référence (promesse, référence lointaine, bord) ne se copie pas"
+  proxyWireForm [ ^WireError signal: 'wire: a reference does not copy' ]
   "un message qui n'est pas du protocole propre"
   forward: aSelector arguments: args [ ^Error new signal: 'a ProxyCore subclass defines forward:arguments:' ]
 ]
@@ -161,10 +181,13 @@ Boolean extend [
  plus par le mandataire. Pas de déballage : une primitive qui
  reçoit le mandataire échoue (sa cible n'est pas l'objet chargé)"
 ProxyHandler subclass: LazyHandler [
-  | loader loaded names key |
+  | loader loaded names key replaces |
   LazyHandler class >> loading: aBlock [ ^self new setLoader: aBlock at: nil in: nil ]
   LazyHandler class >> loading: aBlock at: aKey in: aDictionary [ ^self new setLoader: aBlock at: aKey in: aDictionary ]
+  "le mandataire est remplacé partout par l'objet chargé (becomeForward:), comme un DbStub"
+  LazyHandler class >> replacing: aBlock [ ^(self loading: aBlock) setReplaces ]
   setLoader: aBlock at: aKey in: aDictionary [ loader := aBlock. key := aKey. names := aDictionary ]
+  setReplaces [ replaces := true ]
   isLoaded [ ^loader isNil ]
   loaded [
     | b |
@@ -175,25 +198,39 @@ ProxyHandler subclass: LazyHandler [
     names isNil ifFalse: [names at: key put: loaded].
     ^loaded
   ]
+  "l'objet chargé, au premier appel remplaçant aProxy si le gestionnaire le demande"
+  loadedFor: aProxy [
+    | first |
+    first := loader notNil.
+    self loaded.
+    (first and: [replaces == true]) ifTrue: [(Array with: aProxy) becomeForward: (Array with: loaded)].
+    ^loaded
+  ]
   allowsUnwrapping [ ^false ]
   proxy: aProxy target: t send: aSelector [
     aSelector == #identityHash ifTrue: [^self identityHashOf: aProxy].
-    ^super proxy: aProxy target: self loaded send: aSelector
+    ^super proxy: aProxy target: (self loadedFor: aProxy) send: aSelector
   ]
   proxy: aProxy target: t send: aSelector with: a [
     aSelector == #~~ ifTrue: [^(aProxy == a) not].
-    ^super proxy: aProxy target: self loaded send: aSelector with: a
+    ^super proxy: aProxy target: (self loadedFor: aProxy) send: aSelector with: a
   ]
-  proxy: aProxy target: t send: aSelector with: a with: b [ ^super proxy: aProxy target: self loaded send: aSelector with: a with: b ]
+  proxy: aProxy target: t send: aSelector with: a with: b [
+    ^super proxy: aProxy target: (self loadedFor: aProxy) send: aSelector with: a with: b
+  ]
   proxy: aProxy target: t send: aSelector with: a with: b with: c [
-    ^super proxy: aProxy target: self loaded send: aSelector with: a with: b with: c
+    ^super proxy: aProxy target: (self loadedFor: aProxy) send: aSelector with: a with: b with: c
   ]
-  proxy: aProxy target: t send: aSelector withArguments: args [ ^super proxy: aProxy target: self loaded send: aSelector withArguments: args ]
+  proxy: aProxy target: t send: aSelector withArguments: args [
+    ^super proxy: aProxy target: (self loadedFor: aProxy) send: aSelector withArguments: args
+  ]
 ]
 
 Proxy class extend [
   "mandataire qui charge son objet au premier message (LazyHandler)"
   lazy: aBlock [ ^self target: nil handler: (LazyHandler loading: aBlock) ]
+  "idem, et remplacé partout par l'objet chargé au premier message"
+  lazyReplacing: aBlock [ ^self target: nil handler: (LazyHandler replacing: aBlock) ]
   "idem, posé sous aKey dans aDictionary (Smalltalk pour une globale) et remplacé par l'objet chargé"
   lazyAt: aKey in: aDictionary loading: aBlock [
     | p |
@@ -257,4 +294,4 @@ Object subclass: MethodProxy [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Boolean CompiledMethod Error LiveObjectMirror Object String WriteStream"
+"requires: Array Boolean CompiledMethod Error LiveObjectMirror Object String WireError WriteStream"

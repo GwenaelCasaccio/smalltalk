@@ -116,19 +116,21 @@ Object subclass: ImageWordBuffer [
  qu'un IdentityDictionary pour des centaines de milliers d'objets ; n'importe quel objet peut être une
  clé (la marque des cases vides des dictionnaires aussi)"
 Object subclass: ImageAddressTable [
-  | keys values count |
+  | keys values count hasher |
   ImageAddressTable class >> new [ ^self basicNew setCapacity: 65536 ]
-  setCapacity: n [ keys := Array new: n. values := Array new: n. count := 0 ]
+  "hachage d'identité lu par la primitive, sans message à l'objet (un mandataire, 81-proxy.st)"
+  setCapacity: n [ keys := Array new: n. values := Array new: n. count := 0. hasher := ProxyHandler new ]
   size [ ^count ]
   slotOf: x [
     | n i k |
     n := keys size.
     "oids consécutifs dispersés (sinon de longues grappes pour le sondage linéaire)"
-    i := (x identityHash \\ 1073741824) * 2654435769 // 65536 \\ n + 1.
+    i := ((hasher identityHashOf: x) \\ 1073741824) * 2654435769 // 65536 \\ n + 1.
     [(k := values at: i) isNil or: [(keys at: i) == x]] whileFalse: [i := i = n ifTrue: [1] ifFalse: [i + 1]].
     ^i
   ]
   at: x [ ^values at: (self slotOf: x) ]
+  hashOf: x [ ^hasher identityHashOf: x ]
   at: x put: v [
     | i |
     count * 2 >= keys size ifTrue: [self grow].
@@ -147,7 +149,7 @@ Object subclass: ImageAddressTable [
 ]
 
 Object subclass: ImageWriter [
-  | contract addresses order next roots excluded formats processClass ctxIndex stateIndex formatIndex weakRefs layout placed extra fresh |
+  | contract addresses order next roots excluded formats processClass ctxIndex stateIndex formatIndex weakRefs layout placed extra fresh raw |
   "adresse du premier objet dans l'image (un pointeur n'est jamais 0)"
   ImageWriter class >> base [ ^4096 ]
   "image préservée du système vivant"
@@ -196,9 +198,12 @@ Object subclass: ImageWriter [
   ]
   "--- parcours : adresses dans l'ordre de la découverte (en largeur)"
   collect [
-    | lisp i o |
+    | lisp i o c |
     lisp := LispEnvironment runtime.
     addresses := ImageAddressTable new.
+    "lectures sans message à l'objet : la classe réelle, la taille, le hachage (un mandataire répondrait
+     par son gestionnaire)"
+    raw := LiveObjectMirror on: nil.
     order := OrderedCollection new: 65536.
     formats := ImageAddressTable new.
     formatIndex := (contract classField: 'format') + 1.
@@ -218,13 +223,14 @@ Object subclass: ImageWriter [
     "en ligne (un envoi coûte des centaines d'instructions de la VM) : enfants de chaque objet"
     [i <= order size] whileTrue: [
       o := order at: i.
-      self enqueue: o class.
-      o class == WeakRef ifTrue: [weakRefs add: o].
+      c := raw primClassOf: o.
+      self enqueue: c.
+      c == WeakRef ifTrue: [weakRefs add: o].
       (self formatOf: o) = 0 ifTrue: [
-        o == excluded
-          ifTrue: [1 to: o instSize do: [:k | self enqueue: (self field: k of: o)]]
-          ifFalse: [1 to: o instSize do: [:k | self enqueue: (o instVarAt: k)]].
-        1 to: o basicSize do: [:k | self enqueue: (o basicAt: k)]].
+        (o == excluded or: [c == Proxy])
+          ifTrue: [1 to: (self instSizeOf: o) do: [:k | self enqueue: (self field: k of: o)]]
+          ifFalse: [1 to: (raw primInstSizeOf: o) do: [:k | self enqueue: (raw primInstVarAt: k of: o)]].
+        1 to: (raw primBasicSizeOf: o) do: [:k | self enqueue: (raw primBasicAt: k of: o)]].
       i := i + 1]
   ]
   "cellules des WeakRef écrites : paires (rang de la cellule, cible) ; une cible que l'image ne
@@ -242,59 +248,67 @@ Object subclass: ImageWriter [
           ifFalse: [(self isImmediate: target) ifTrue: [self wordOf: target] ifFalse: [(self addressOf: target) ifNil: [0]]]) on: s]].
     ^s contents
   ]
-  isImmediate: x [ | c | c := x class. ^c == SmallInteger or: [c == SmallFloat64] ]
+  isImmediate: x [ | c | c := raw primClassOf: x. ^c == SmallInteger or: [c == SmallFloat64] ]
   "adresse déjà donnée à x, ou nil"
   addressOf: x [ ^addresses at: x ]
   enqueue: x [
     | c |
-    c := x class.
+    c := raw primClassOf: x.
     (c == SmallInteger or: [c == SmallFloat64]) ifTrue: [^self].
     (addresses at: x) isNil ifFalse: [^self].
-    x dbIsStub ifTrue: [^ImageFormatError new signal: 'image: a database stub cannot be written (close the database first)'].
+    (c == Proxy and: [(Proxy handlerOf: x) == DbStubHandler default])
+      ifTrue: [^ImageFormatError new signal: 'image: a database stub cannot be written (close the database first)'].
     c == MembraneRef ifTrue: [^ImageFormatError new signal: 'image: a membrane reference cannot be written'].
     addresses at: x put: next.
     order add: x.
     next := next + 24 + (8 * (self wordsOf: x))
   ]
   "format de l'objet (0 pointeurs, 1 octets, 2 mots), d'après sa classe"
-  formatOf: x [ | c f | c := x class. f := formats at: c. f isNil ifTrue: [f := formats at: c put: (c instVarAt: formatIndex)]. ^f ]
+  formatOf: x [ | c f | c := raw primClassOf: x. f := formats at: c. f isNil ifTrue: [f := formats at: c put: (c instVarAt: formatIndex)]. ^f ]
   wordsOf: x [
     | f |
     f := self formatOf: x.
-    f = 1 ifTrue: [^x basicSize + 7 // 8].
-    f = 2 ifTrue: [^x basicSize].
-    ^x instSize + x basicSize
+    f = 1 ifTrue: [^(raw primBasicSizeOf: x) + 7 // 8].
+    f = 2 ifTrue: [^raw primBasicSizeOf: x].
+    ^(self instSizeOf: x) + (raw primBasicSizeOf: x)
   ]
   "nombre d'octets (format 1), de mots (2) ou de champs (0) : la taille du méta"
-  sizeOf: x [ | f | f := self formatOf: x. ^f = 0 ifTrue: [x instSize + x basicSize] ifFalse: [x basicSize] ]
+  sizeOf: x [ | f | f := self formatOf: x. ^f = 0 ifTrue: [(self instSizeOf: x) + (raw primBasicSizeOf: x)] ifFalse: [raw primBasicSizeOf: x] ]
   childrenOf: x do: aBlock [
     | n |
-    aBlock value: x class.
+    aBlock value: (raw primClassOf: x).
     (self formatOf: x) = 0 ifFalse: [^self].
-    n := x instSize.
+    n := self instSizeOf: x.
     1 to: n do: [:i | aBlock value: (self field: i of: x)].
-    1 to: x basicSize do: [:i | aBlock value: (x basicAt: i)]
+    1 to: (raw primBasicSizeOf: x) do: [:i | aBlock value: (raw primBasicAt: i of: x)]
   ]
+  "champs nommés : ceux d'un mandataire (cible, gestionnaire, déballage) sans lui envoyer de message"
+  instSizeOf: x [ ^raw primInstSizeOf: x ]
   "champ nommé i : le processus qui écrit est terminé, sans pile"
   field: i of: x [
     x == excluded ifTrue: [i = ctxIndex ifTrue: [^nil]. i = stateIndex ifTrue: [^5]].
-    ^x instVarAt: i
+    "un mandataire : ses champs tels quels, sans message"
+    (raw primClassOf: x) == Proxy ifTrue: [^Proxy field: i of: x].
+    ^raw primInstVarAt: i of: x
   ]
   "--- mots"
   wordOf: v [
     | c |
-    c := v class.
+    c := raw primClassOf: v.
     c == SmallInteger ifTrue: [^ImageWords smallInteger: v].
     c == SmallFloat64 ifTrue: [^ImageWords immediateFloat: (ImageWords bitsOf: v)].
-    ^(self addressOf: v) ifNil: [ImageFormatError new signal: 'image: the system changed during the snapshot (a ' , v class name , ' appeared)']
+    ^(self addressOf: v) ifNil: [ImageFormatError new signal: 'image: the system changed during the snapshot (a ' , c name , ' appeared)']
   ]
   metaOf: x [
-    | m |
+    | m c |
     m := (self sizeOf: x) * 256 + (self formatOf: x).
-    x isReadOnlyObject ifTrue: [m := m + 8].
-    x isClass ifTrue: [m := m + 4].
-    x class == Context ifTrue: [m := m + 128].
-    (x class == CompiledMethod and: [x isVatCode]) ifTrue: [m := m + 128].
+    c := raw primClassOf: x.
+    (raw primIsReadOnly: x) ifTrue: [m := m + 8].
+    "une classe (isClass) : instance d'une métaclasse ; lu sans message à l'objet (un mandataire ou un
+     cœur sans superclasse répondrait pour lui-même)"
+    (raw primClassOf: c) == Metaclass ifTrue: [m := m + 4].
+    c == Context ifTrue: [m := m + 128].
+    (c == CompiledMethod and: [x isVatCode]) ifTrue: [m := m + 128].
     ^m
   ]
   writeObjectsAtTopPriorityOn: aSink [
@@ -348,16 +362,16 @@ Object subclass: ImageWriter [
   ]
   write: x on: b [
     | f |
-    b putWord: (self wordOf: x class).
-    b putWord: x identityHash.
+    b putWord: (self wordOf: (raw primClassOf: x)).
+    b putWord: (addresses hashOf: x).
     b putWord: (self metaOf: x).
     f := self formatOf: x.
     f = 0 ifTrue: [
-      1 to: x instSize do: [:i | b putWord: (self wordOf: (self field: i of: x))].
-      1 to: x basicSize do: [:i | b putWord: (self wordOf: (x basicAt: i))].
+      1 to: (self instSizeOf: x) do: [:i | b putWord: (self wordOf: (self field: i of: x))].
+      1 to: (raw primBasicSizeOf: x) do: [:i | b putWord: (self wordOf: (raw primBasicAt: i of: x))].
       ^self].
     f = 2 ifTrue: [
-      x class == BoxedFloat64
+      (raw primClassOf: x) == BoxedFloat64
         ifTrue: [b putWord: (ImageWords bitsOf: x)]
         ifFalse: [1 to: x basicSize do: [:i | | w | w := x basicAt: i. b putWord: (w < 0 ifTrue: [ImageWords two64 + w] ifFalse: [w])]].
       ^self].
@@ -681,7 +695,8 @@ Object subclass: ImageInspector [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association BoxedFloat64 ByteArray Character CompiledMethod Context Dictionary Float ImageBytes
-  ImageContract ImageFile ImageFormatError ImageHeader ImageSectionWriter ImageStringSource
-  LargePositiveInteger LispEnvironment MembraneRef Object OrderedCollection Process Processor SmallFloat64
+"requires: Array Association BoxedFloat64 ByteArray Character CompiledMethod Context DbStubHandler
+  Dictionary Float ImageBytes ImageContract ImageFile ImageFormatError ImageHeader
+  ImageSectionWriter ImageStringSource LargePositiveInteger LispEnvironment LiveObjectMirror
+  MembraneRef Metaclass Object OrderedCollection Process Processor Proxy ProxyHandler SmallFloat64
   SmallInteger String WeakRef WriteStream"

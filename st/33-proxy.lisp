@@ -145,7 +145,8 @@
 ;   361 proxyNew        Proxy class>>primTarget: t handler: h unwrap: b (h : un ProxyHandler)
 ;   362 proxyTargetOf   ProxyHandler>>targetOf: p : la cible, seulement pour le gestionnaire de p
 ;                       (un gestionnaire ne déballe que ses propres mandataires)
-;   363 proxyHandlerOf  Proxy class>>handlerOf: p (genre 10 : outils, miroirs)
+;   363 proxyHandlerOf  Proxy class>>handlerOf: p, Proxy class>>field: i of: p (genre 10 : outils,
+;                       miroirs, écrivain d'image)
 (define (proxy-prim! n argc)
   (let ((rcv (arg! argc 0)))
     (cond
@@ -167,7 +168,12 @@
              (prim-return! argc (oop-at p proxy-target))
              0)))
       ((= n 363)
-       (if (and (= argc 1) (= rcv (proxy-class)) (proxy? (arg! argc 1)))
-           (prim-return! argc (oop-at (arg! argc 1) proxy-handler))
-           0))
+       (cond
+         ((and (= argc 1) (= rcv (proxy-class)) (proxy? (arg! argc 1)))
+          (prim-return! argc (oop-at (arg! argc 1) proxy-handler)))
+         ; Proxy class>>field: i of: p : le champ i (1-3) du mandataire, tel quel (l'écrivain d'image)
+         ((and (= argc 2) (= rcv (proxy-class)) (int? (arg! argc 1)) (proxy? (arg! argc 2))
+               (>= (int-val (arg! argc 1)) 1) (<= (int-val (arg! argc 1)) 3))
+          (prim-return! argc (oop-at (arg! argc 2) (- (int-val (arg! argc 1)) 1))))
+         (else 0)))
       (else prim-unknown))))

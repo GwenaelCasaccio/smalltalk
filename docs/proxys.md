@@ -91,6 +91,26 @@ Le gestionnaire ne déballe pas : une primitive qui reçoit le mandataire en arg
 
 Une classe dont les instances seraient elles-mêmes cherchées par un gestionnaire (les instances d'une classe mandataire) n'est pas proposée : la recherche des méthodes reste celle du runtime.
 
+## Frontières : Wire, images, `become:`
+
+**Wire.** Wire ne copie pas un mandataire tel quel : il demande à son gestionnaire ce qui passe la frontière, par `wireFormOf: unMandataire target: cible`.
+- Par défaut, c'est la cible. Une erreur refuse la copie, et une autre valeur prend la place du mandataire.
+- Les références (promesse, référence lointaine, bord, `EventualRef`) et les mocks refusent par une `WireError`.
+- Un `DbStub` donne l'objet chargé.
+
+Un gestionnaire qui accepte le déballage (`allowsUnwrapping`) laisse la primitive d'encodage refaire son travail avec la cible quand le mandataire lui est passé directement. Celui qui veut décider dans tous les cas répond `false`.
+
+**Images.** Un mandataire s'écrit dans une image préservée avec sa cible, son gestionnaire et le drapeau de déballage, et reprend après l'import avec l'état de son gestionnaire.
+- L'écrivain (`88-imageheap.st`) n'envoie aucun message aux objets qu'il parcourt. Il lit leur classe, leurs tailles, leurs champs, leur hachage et leur gel par les primitives du miroir.
+- Il lit les champs d'un mandataire par `Proxy field:of:`, avec l'autorité d'administration de `handlerOf:`.
+- Un `DbStub` reste refusé : il faut fermer la base d'abord.
+- Le format et le contrat ne changent pas.
+
+**`become:` et remplacement.**
+- `gestionnaire replaceByTarget: unMandataire` remplace partout l'un de ses mandataires par sa cible (`becomeForward:`). Plus rien ne désigne le mandataire ensuite.
+- `Proxy lazyReplacing: [chargement]` le fait de lui-même au premier message, comme un `DbStub` chargé.
+- `unMandataire becomeForward: x` est un message comme un autre, donc décidé par son gestionnaire. `(Array with: unMandataire) becomeForward: …` agit sans lui demander, comme pour tout objet.
+
 ## Mandataires du noyau
 
 | Mandataire | Forme | Protocole propre | Tout autre message |

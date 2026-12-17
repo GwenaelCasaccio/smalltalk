@@ -124,11 +124,11 @@ TypeDeclarations subclass: PrimitiveTypes [
     env class: 'ImageLoader' sigs: #('primInstall: String roots: String weak: String source: String | nil -> any').
     env class: 'PortCell' sigs: #('dispatch: Array -> any').
     env class: 'LiveObjectMirror' sigs: #('primClassOf: any -> any' 'primBasicSizeOf: any -> Integer'
-      'primBasicAt: Integer of: any -> any' 'primInstVarAt: Integer of: any -> any').
+      'primInstSizeOf: any -> Integer' 'primIsReadOnly: any -> Boolean' 'primBasicAt: Integer of: any -> any' 'primInstVarAt: Integer of: any -> any').
     env class: 'ProxyHandler' sigs: #('targetOf: any -> any' 'identityHashOf: any -> Integer').
     env class: 'ProxyCore' sigs: #('basicClass -> any' 'class -> any' 'perform: Symbol -> any' 'perform: Symbol with: any -> any'
       'perform: Symbol with: any with: any -> any' 'perform: Symbol with: any with: any with: any -> any').
-    env classSide: 'Proxy' sigs: #('primTarget: any handler: ProxyHandler unwrap: Boolean -> any' 'handlerOf: any -> ProxyHandler | nil').
+    env classSide: 'Proxy' sigs: #('primTarget: any handler: ProxyHandler unwrap: Boolean -> any' 'handlerOf: any -> ProxyHandler | nil' 'field: Integer of: any -> any').
     env classSide: 'PortCell' sigs: #('primPush: any on: Process | nil -> any' 'primPop: any -> any' 'primCurrent -> any').
     env class: 'VatSymbols' sigs: #('intern: String -> Symbol').
     env classSide: 'VatSymbols' sigs: #('imports: Array -> VatSymbols').

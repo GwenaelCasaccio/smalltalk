@@ -969,8 +969,10 @@
                  (ctx-at-put! a 3 (st-bool (prim-fast? n2)))
                  (prim-return! argc a))))))
       ((= n 302)
-       ; Object>>isReadOnlyObject : gelé (méthode vérifiée et ses tableaux)
-       (prim-return! argc (st-bool (frozen? rcv))))
+       ; Object>>isReadOnlyObject : gelé (méthode vérifiée et ses tableaux) ; avec un argument
+       ; (LiveObjectMirror>>primIsReadOnly:) : l'argument, sans lui envoyer de message
+       (let ((o (if (= argc 1) (arg! argc 1) rcv)))
+         (prim-return! argc (st-bool (and (ptr? o) (frozen? o))))))
       ((= n 238)
        ; Behavior>>primInstall: méthode selector: sélecteur → installe la méthode (table des
        ; méthodes de la classe, cache vidé), rend la méthode
@@ -1355,7 +1357,8 @@
                (oop-at-put! rcv (- (int-val i) 1) (arg! argc 2))
                (prim-return! argc (arg! argc 2)))
              0)))
-      ((= n 146) (prim-return! argc (st-int (inst-size rcv))))
+      ; Object>>instSize ; avec un argument (LiveObjectMirror>>primInstSizeOf:) : celle de l'argument
+      ((= n 146) (prim-return! argc (st-int (inst-size (if (= argc 1) (arg! argc 1) rcv)))))
       ((= n 148)
        ; SystemDictionary>>primAllClasses : classes (pas les métaclasses) liées à une globale
        (gc-ensure! (+ 64 (* 8 glob-count)))

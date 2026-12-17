@@ -351,6 +351,8 @@
                 (set! st-sys-early 0)
                 (set! st-dirty 0) (set! st-dirty-count 0) (set! st-dirty-overflow 0)
                 (set! opt-map-class 0)
+                ; sélecteurs et classe CoreHandler des mandataires (33-proxy) : refaits dans ce monde
+                (set! proxy-sels 0)
                 (class-gen-bump!)
                 (mc-flush!)
                 (rs-remember-contexts!)

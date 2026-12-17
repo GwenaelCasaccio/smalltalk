@@ -141,6 +141,7 @@ ProxyHandler subclass: MockHandler [
     (aSelector == #class or: [aSelector == #basicClass]) ifTrue: [^Mock].
     aSelector == #~~ ifTrue: [^(p == args first) not].
     aSelector == #mustBeBoolean ifTrue: [^NonBooleanReceiver signalOn: p named: 'a Mock'].
+    aSelector == #proxyWireForm ifTrue: [^WireError signal: 'wire: a mock does not copy'].
     inv := MockInvocation mock: p selector: aSelector arguments: args seq: Mock nextSeq.
     rec := Mock recording.
     rec isNil ifFalse: [
@@ -283,5 +284,5 @@ TestCase extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Character Error Is Matcher NonBooleanReceiver Object OrderedCollection Processor Proxy ProxyHandler Smalltalk String
-  TestCase TestFailure WriteStream"
+"requires: Array Character Error Is Matcher NonBooleanReceiver Object OrderedCollection Processor
+  Proxy ProxyHandler Smalltalk String TestCase TestFailure WireError WriteStream"

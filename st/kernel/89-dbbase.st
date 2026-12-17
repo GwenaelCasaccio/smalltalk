@@ -78,6 +78,8 @@ ProxyHandler subclass: DbStubHandler [
     aSelector == #dbStubOid ifTrue: [^t dbStubOid].
     aSelector == #dbStubDb ifTrue: [^t dbStubDb].
     aSelector == #dbPutOn: ifTrue: [args first putRef: p. ^p].
+    "Wire : l'objet chargé"
+    aSelector == #proxyWireForm ifTrue: [^t dbStubDb fault: p].
     "après fault:, le mandataire est remplacé par l'objet chargé"
     ^(t dbStubDb fault: p) perform: aSelector withArguments: args
   ]

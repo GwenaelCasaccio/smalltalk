@@ -814,6 +814,7 @@ ProxyHandler subclass: EventualHandler [
     aSelector == #identityHash ifTrue: [^self identityHashOf: p].
     aSelector == #~~ ifTrue: [^(p == args first) not].
     (aSelector == #class or: [aSelector == #basicClass]) ifTrue: [^EventualRef].
+    aSelector == #proxyWireForm ifTrue: [^WireError signal: 'wire: a reference does not copy'].
     aSelector == #mustBeBoolean ifTrue: [^NonBooleanReceiver signalOn: p named: 'an EventualRef (eventual send: use then:)'].
     aSelector == #isKindOf: ifTrue: [^EventualRef == args first].
     (aSelector == #isNumber or: [aSelector == #isString]) ifTrue: [^false].
@@ -982,9 +983,9 @@ BindingTable subclass: VatView [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association Behavior BindingTable BoxedFloat64 ByteArray Character Compiler Delay Dictionary
-  DomainError Error Exception False Fraction IdentityDictionary IdentitySet LargeNegativeInteger
-  LargePositiveInteger LinkError LiveObjectMirror NonBooleanReceiver Object OrderedCollection Primitive Process Processor Proxy
-  ProxyCore ProxyHandler
-  Semaphore SharedQueue SmallFloat64 SmallInteger Smalltalk StCompiler String Symbol Transcript True
-  TypedBoundary UndefinedObject VatSymbols WriteStream"
+"requires: Array Association Behavior BindingTable BoxedFloat64 ByteArray Character Compiler Delay
+  Dictionary DomainError Error Exception False Fraction IdentityDictionary IdentitySet
+  LargeNegativeInteger LargePositiveInteger LinkError LiveObjectMirror NonBooleanReceiver Object
+  OrderedCollection Primitive Process Processor Proxy ProxyCore ProxyHandler Semaphore SharedQueue
+  SmallFloat64 SmallInteger Smalltalk StCompiler String Symbol Transcript True TypedBoundary
+  UndefinedObject VatSymbols WireError WriteStream"
