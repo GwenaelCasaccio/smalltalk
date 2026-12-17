@@ -511,8 +511,8 @@ Object subclass: Vat [
       x promiseState whenDone: [:st |
         st state == #fulfilled ifTrue: [r resolve: (self wrap: st value from: src to: dst)] ifFalse: [r break: st value]].
       ^r promise].
-    "mandataire (classe sans superclasse : EventualRef, MembraneRef, Mock, DbStub…) : on ne lui demande rien"
-    (c superclass isNil and: [c ~~ Object]) ifTrue: [^src refFor: x].
+    "mandataire (Proxy : EventualRef, MembraneRef, Mock…) : on ne lui demande rien"
+    (LiveObjectMirror isProxy: x) ifTrue: [^src refFor: x].
     (x isKindOf: Behavior) ifTrue: [^x].
     x isReadOnlyObject ifTrue: [^x].
     "comme entre VM (89-vatlink) : chaînes et octets copiés, tableaux élément par élément"
@@ -526,7 +526,7 @@ Object subclass: Vat [
  protocole) est déposé dans la file du vat propriétaire et rend une promesse ; les arguments et le
  résultat passent la frontière par Vat class>>wrap:from:to:"
 ProxyCore subclass: LightRef [
-  | target owner proxy |
+  | target owner |
   LightRef class >> target: anObject owner: aVat [ ^self proxyFor: (self basicNew setTarget: anObject owner: aVat) ]
   LightRef class >> isLightRef: x [ ^x class == LightRef ]
   setTarget: anObject owner: aVat [ target := anObject. owner := aVat ]
@@ -656,8 +656,8 @@ Object subclass: PromiseState [
 "promesse : un Proxy (81-proxy.st) dont le cœur est une instance de Promise ; son protocole est fait des
  méthodes ci-dessous, tout autre message est un envoi différé à la résolution (forward:arguments:)"
 ProxyCore subclass: Promise [
-  | promiseState proxy |
-  Promise class >> new [ | c | c := self basicNew. self proxyFor: c. c setPromiseState. ^c proxy ]
+  | promiseState |
+  Promise class >> new [ | c p | c := self basicNew. p := self proxyFor: c. c setPromiseState. ^p ]
   Promise class >> isPromise: x [ ^x class == Promise ]
   "promesse déjà tenue / rompue"
   Promise class >> fulfilled: v [ | r | r := PromiseResolver new. r resolve: v. ^r promise ]
@@ -982,7 +982,7 @@ BindingTable subclass: VatView [
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Association Behavior BindingTable BoxedFloat64 ByteArray Character Compiler Delay Dictionary
   DomainError Error Exception False Fraction IdentityDictionary IdentitySet LargeNegativeInteger
-  LargePositiveInteger LinkError NonBooleanReceiver Object OrderedCollection Primitive Process Processor Proxy
+  LargePositiveInteger LinkError LiveObjectMirror NonBooleanReceiver Object OrderedCollection Primitive Process Processor Proxy
   ProxyCore ProxyHandler
   Semaphore SharedQueue SmallFloat64 SmallInteger Smalltalk StCompiler String Symbol Transcript True
   TypedBoundary UndefinedObject VatSymbols WriteStream"

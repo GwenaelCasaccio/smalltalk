@@ -532,7 +532,7 @@ VmWorld extend [
 
 "référence lointaine (sans superclasse : voir le commentaire du fichier)"
 ProxyCore subclass: FarRef [
-  | farConnection farId farReleased farRoute farInflight farRouting proxy |
+  | farConnection farId farReleased farRoute farInflight farRouting |
   FarRef class >> connection: c id: n [ ^self proxyFor: (self basicNew setConnection: c id: n) ]
   FarRef class >> isFarRef: x [ ^x class == FarRef ]
   setConnection: c id: n [ farConnection := c. farId := n ]

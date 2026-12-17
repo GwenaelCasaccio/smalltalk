@@ -192,7 +192,7 @@ Object subclass: Edge [
       p := self permittedFor: x class.
       (p ~~ #all and: [p notEmpty]) ifTrue: [
         c := MembraneRef compiledFor: x class views: views extra: (explicit at: x class ifAbsent: [nil]) selectors: p.
-        c isNil ifFalse: [^c basicNew setMembrane: self target: x side: side]]].
+        c isNil ifFalse: [^c membrane: self target: x side: side]]].
     ^MembraneRef membrane: self target: x side: side
   ]
   "message reçu par un mandataire du côté side : l'objet le reçoit, arguments enveloppés vers lui,
@@ -284,13 +284,14 @@ Object subclass: EdgeTable [
   ]
 ]
 
-"mandataire d'un bord (sans superclasse : tout message passe par le bord). Il ne rend ni son objet
+"mandataire d'un bord : un Proxy (81-proxy.st) dont le cœur est une instance de MembraneRef ou d'une
+ de ses sous-classes compilées ; tout message hors de son protocole passe par le bord. Il ne rend ni son objet
  ni son bord à qui le tient (étape 5) : le bord lit l'objet par membraneTargetFor: lui-même
  (comparé par identité : seul celui qui tient le bord le peut) ; describe et le genre passent par
  des messages qui ne rendent que du texte ou un symbole."
-Object subclass: MembraneRef [
+ProxyCore subclass: MembraneRef [
   | membraneOf membraneTarget membraneSide |
-  MembraneRef class >> membrane: m target: t side: s [ ^self basicNew setMembrane: m target: t side: s ]
+  MembraneRef class >> membrane: m target: t side: s [ ^self proxyFor: (self basicNew setMembrane: m target: t side: s) ]
   "mandataire compilé (plan des bords et des vues, étape 3) : sous-classe privée de MembraneRef
    dont chaque sélecteur permis est une vraie méthode qui transmet à l'objet (révocation vérifiée,
    arguments enveloppés vers l'objet, erreur traduite, résultat enveloppé vers le détenteur) ; un
@@ -318,7 +319,7 @@ Object subclass: MembraneRef [
     c := self primPrivateSubclass: 'MembraneRef[' , aClass name , ']' mirror: m.
     (c primCompile: 'class [ ^MembraneRef ]' mirror: m) isArray ifTrue: [^nil].
     aSet do: [:sel |
-      ((self includesSelector: sel) or: [sel == #== or: [sel == #doesNotUnderstand:]]) ifFalse: [
+      ((self includesSelector: sel) or: [(ProxyCore includesSelector: sel) or: [sel == #== or: [sel == #doesNotUnderstand:]]]) ifFalse: [
         (c primCompile: (self forwarderSource: sel) mirror: m) isArray ifTrue: [^nil]]].
     ^c
   ]
@@ -368,23 +369,18 @@ Object subclass: MembraneRef [
   edgeKind [ ^#wrapped ]
   "la base objet le demande à toute valeur (89-dbbase.st) : répondu ici, sans traverser"
   dbIsStub [ ^false ]
-  class [ <primitive: #objectClass> ]
-  "vraie classe (miroirs, sérialiseurs : Object>>basicClass), sans transmission"
-  basicClass [ <primitive: #objectClass> ]
-  identityHash [ <primitive: #objectIdentityHash> ]
-  mustBeBoolean [ ^NonBooleanReceiver signalOn: self named: 'a MembraneRef' ]
-  ~~ x [ ^(self == x) == false ]
-  = x [ ^self == x ]
-  hash [ ^self identityHash ]
+  mustBeBoolean [ ^NonBooleanReceiver signalOn: proxy named: 'a MembraneRef' ]
+  = x [ ^proxy == x ]
+  hash [ ^proxy identityHash ]
   isNil [ ^false ]
   notNil [ ^true ]
-  yourself [ ^self ]
+  yourself [ ^proxy ]
   printOn: aStream [ aStream nextPutAll: 'a MembraneRef'. membraneOf isRevoked ifTrue: [aStream nextPutAll: ' (revoked)'] ]
   printString [ | s | s := WriteStream on: (String new: 32). self printOn: s. ^s contents ]
   displayString [ ^self printString ]
   printNl [ Transcript showCr: self printString ]
   displayNl [ Transcript showCr: self printString ]
-  eventual [ ^EventualRef on: self ]
+  eventual [ ^EventualRef on: proxy ]
   "prédicats de type : une promesse (une référence) n'est ni un nombre ni une chaîne (réponse
    locale : sinon le repli de 3 + p recevrait une promesse au lieu d'un booléen)"
   isNumber [ ^false ]
@@ -399,15 +395,9 @@ Object subclass: MembraneRef [
   isKindOf: aClass [ ^self class == aClass ]
   isMemberOf: aClass [ ^self class == aClass ]
   respondsTo: aSymbol [ ^self class canUnderstand: aSymbol ]
-  "perform: (envoi différé, vats) : le vrai sélecteur passe par la membrane"
-  perform: sel [ ^membraneOf forward: sel arguments: #() target: membraneTarget side: membraneSide ]
-  perform: sel with: a [ ^membraneOf forward: sel arguments: {a} target: membraneTarget side: membraneSide ]
-  perform: sel withArguments: args [ ^membraneOf forward: sel arguments: args target: membraneTarget side: membraneSide ]
-  doesNotUnderstand: aMessage [
-    ^membraneOf forward: aMessage selector arguments: aMessage arguments target: membraneTarget side: membraneSide
-  ]
+  "tout autre message (perform: compris : ProxyCore le déballe) passe par la membrane"
+  forward: aSelector arguments: args [ ^membraneOf forward: aSelector arguments: args target: membraneTarget side: membraneSide ]
 ]
-Eval [ MembraneRef instVarAt: 1 put: nil ]
 
 "capacité d'exemple : lire les fichiers d'un répertoire, et rien d'autre"
 Object subclass: DirectoryCapability [
@@ -425,5 +415,5 @@ Object subclass: DirectoryCapability [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Association BlockClosure Dictionary Error EventualRef FarRef Fs IdentityDictionary LightRef
-  NonBooleanReceiver Object OrderedCollection Promise String Transcript TyProtocol TypedBoundary UnitLinker
+  NonBooleanReceiver Object OrderedCollection Promise ProxyCore String Transcript TyProtocol TypedBoundary UnitLinker
   View ViewError WeakRef WriteStream"

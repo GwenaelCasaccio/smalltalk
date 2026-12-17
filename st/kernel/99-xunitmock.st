@@ -1,5 +1,5 @@
 "Mocks (plan des tests, étape 4) : objets de substitution qui enregistrent les messages reçus.
- Un Mock n'a pas de superclasse (comme DbStub) : tout message passe par son doesNotUnderstand:.
+ Un Mock est un mandataire (Proxy, 81-proxy.st) : tout message passe par son gestionnaire, MockHandler.
  Les blocs de when: / verify: sont évalués en mode enregistrement : le message envoyé au mock y est
  noté au lieu d'être exécuté, d'où une syntaxe d'envoi ordinaire :
    repo := self mock: 'repo'.

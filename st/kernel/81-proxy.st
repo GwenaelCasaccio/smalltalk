@@ -59,49 +59,77 @@ Object subclass: Proxy [
 Eval [ Proxy instVarAt: 1 put: nil ]
 
 "Mandataire à protocole propre (références des vats, promesses) : la cible est un cœur, instance
- d'une sous-classe de ProxyCore, qui porte les messages propres de la référence (ses méthodes,
- hors de celles de ProxyCore) et dit quoi faire des autres (forward:arguments:). Le cœur garde son
- mandataire dans un champ proxy, déclaré en dernier par la sous-classe (les champs lus par le
- runtime restent à leur place) ; ses méthodes nomment proxy là où l'identité compte (argument,
- réponse). Un message propre exécute la méthode du cœur ; sa réponse self devient le mandataire."
+ d'une sous-classe de ProxyCore (classe racine, sans superclasse), qui porte les messages propres
+ de la référence (ses méthodes) ; un message qu'il ne définit pas arrive à son doesNotUnderstand: et
+ va à forward:arguments:. Le cœur garde son mandataire dans son premier champ (proxy) ; ses
+ méthodes nomment proxy là où l'identité compte (argument, réponse). Un message propre exécute la
+ méthode du cœur ; sa réponse self devient le mandataire. Le cœur ne sort jamais."
 ProxyHandler subclass: CoreHandler [
   Default := CoreHandler new.
   CoreHandler class >> default [ ^Default ]
   "le cœur ne passe jamais par une primitive"
   allowsUnwrapping [ ^false ]
-  proxy: p target: t send: aSelector [ ^t proxyReceive: aSelector arguments: #() ]
-  proxy: p target: t send: aSelector with: a [ ^t proxyReceive: aSelector arguments: {a} ]
-  proxy: p target: t send: aSelector with: a with: b [ ^t proxyReceive: aSelector arguments: {a. b} ]
+  "zéro, un, deux arguments : sans tableau (chemin des membranes et des références)"
+  proxy: p target: t send: aSelector [
+    | r |
+    aSelector == #identityHash ifTrue: [^self identityHashOf: p].
+    r := t perform: aSelector.
+    ^r == t ifTrue: [p] ifFalse: [r]
+  ]
+  proxy: p target: t send: aSelector with: a [
+    | r |
+    (aSelector == #~~ or: [aSelector == #perform:]) ifTrue: [^t proxyReceive: aSelector arguments: {a}].
+    r := t perform: aSelector with: a.
+    ^r == t ifTrue: [p] ifFalse: [r]
+  ]
+  proxy: p target: t send: aSelector with: a with: b [
+    | r |
+    (aSelector == #perform:with: or: [aSelector == #perform:withArguments:]) ifTrue: [^t proxyReceive: aSelector arguments: {a. b}].
+    r := t perform: aSelector with: a with: b.
+    ^r == t ifTrue: [p] ifFalse: [r]
+  ]
   proxy: p target: t send: aSelector with: a with: b with: c [ ^t proxyReceive: aSelector arguments: {a. b. c} ]
   proxy: p target: t send: aSelector withArguments: args [ ^t proxyReceive: aSelector arguments: args ]
 ]
 
 Object subclass: ProxyCore [
+  | proxy |
   "mandataire d'un cœur neuf (aCore : basicNew d'une sous-classe, champs posés ensuite)"
   ProxyCore class >> proxyFor: aCore [ ^aCore setProxy: (Proxy target: aCore handler: CoreHandler default) ]
-  "vrai si aSelector est une méthode propre (sous-classes de ProxyCore)"
-  ProxyCore class >> ownsProxySelector: aSelector [
-    | c |
-    c := self.
-    [c ~~ ProxyCore] whileTrue: [(c includesSelector: aSelector) ifTrue: [^true]. c := c superclass].
-    ^false
+  "posé une fois, à la création"
+  setProxy: aProxy [ proxy isNil ifTrue: [proxy := aProxy]. ^proxy ]
+  class [ <primitive: #objectClass> ]
+  basicClass [ <primitive: #objectClass> ]
+  perform: aSelector [ <primitive: #objectPerform> ^self forward: aSelector arguments: #() ]
+  perform: aSelector with: a [ <primitive: #objectPerformWith> ^self forward: aSelector arguments: {a} ]
+  perform: aSelector with: a with: b [ <primitive: #objectPerformWithWith> ^self forward: aSelector arguments: {a. b} ]
+  perform: aSelector with: a with: b with: c [ <primitive: #objectPerformWithWith> ^self forward: aSelector arguments: {a. b. c} ]
+  perform: aSelector withArguments: args [
+    args size = 0 ifTrue: [^self perform: aSelector].
+    args size = 1 ifTrue: [^self perform: aSelector with: (args at: 1)].
+    args size = 2 ifTrue: [^self perform: aSelector with: (args at: 1) with: (args at: 2)].
+    args size = 3 ifTrue: [^self perform: aSelector with: (args at: 1) with: (args at: 2) with: (args at: 3)].
+    "au-delà : les cœurs n'ont pas de méthode propre de plus de trois arguments"
+    ^self forward: aSelector arguments: args
   ]
-  "le mandataire : dernier champ du cœur (méthodes de ProxyCore : jamais atteintes du dehors)"
-  setProxy: aProxy [ self instVarAt: self instSize put: aProxy. ^aProxy ]
-  proxy [ ^self instVarAt: self instSize ]
+  "le cœur n'a pas de superclasse : un message qu'il ne définit pas n'est pas de son protocole"
+  doesNotUnderstand: aMessage [ ^self forward: aMessage selector arguments: aMessage arguments ]
   proxyReceive: aSelector arguments: args [
-    | p r |
-    p := self proxy.
-    aSelector == #identityHash ifTrue: [^CoreHandler default identityHashOf: p].
-    aSelector == #~~ ifTrue: [^(p == args first) not].
-    (aSelector == #class or: [aSelector == #basicClass]) ifTrue: [^self class].
-    (self class ownsProxySelector: aSelector) ifFalse: [^self forward: aSelector arguments: args].
+    | r |
+    aSelector == #identityHash ifTrue: [^CoreHandler default identityHashOf: proxy].
+    aSelector == #~~ ifTrue: [^(proxy == args first) not].
+    "perform: au mandataire : le message lui-même"
+    (aSelector == #perform: or: [aSelector == #perform:with: or: [aSelector == #perform:with:with:
+      or: [aSelector == #perform:with:with:with:]]])
+      ifTrue: [^self proxyReceive: args first arguments: (args copyFrom: 2 to: args size)].
+    aSelector == #perform:withArguments: ifTrue: [^self proxyReceive: args first arguments: (args at: 2) asArray].
     r := self perform: aSelector withArguments: args.
-    ^r == self ifTrue: [p] ifFalse: [r]
+    ^r == self ifTrue: [proxy] ifFalse: [r]
   ]
   "un message qui n'est pas du protocole propre"
   forward: aSelector arguments: args [ ^self subclassResponsibility ]
 ]
+Eval [ ProxyCore instVarAt: 1 put: nil ]
 
 "un miroir voit le mandataire lui-même (classe Proxy), sans rien lui envoyer"
 LiveObjectMirror extend [

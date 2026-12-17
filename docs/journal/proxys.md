@@ -280,6 +280,18 @@ L'inspecteur montre une référence à cœur comme avant : son bord et ses champ
 
 Tous les programmes `88-`, `89-` et `odb`, ainsi que les applications en vat, les applications partagées, les composites et les bords typés, passent sans changement.
 
+### Membranes, et des cœurs sans superclasse
+
+`MembraneRef` devient un cœur à son tour. Ses sous-classes compilées (une méthode de renvoi par sélecteur permis) sont des cœurs, et le `perform:` redéfini à la main est retiré : `perform:` envoyé à un mandataire est déballé par le gestionnaire, c'est le message lui-même. Une méthode de renvoi ne prend jamais le nom d'une méthode de `ProxyCore`.
+
+**Le coût.** La première version cherchait les méthodes propres classe par classe à chaque message, et le banc `edge` passait de 23 437 à 41 830 instructions par unité (+78 %). Deux changements l'ont réduit :
+- **`ProxyCore` devient une classe racine, sans superclasse, dont le mandataire est le premier champ.** Un message propre est exécuté directement par `perform:` (primitive). Un message que le cœur ne définit pas arrive à son `doesNotUnderstand:` et va à `forward:arguments:`. Cela donne 27 638 instructions par unité.
+- **`CoreHandler` appelle `perform:` du cœur sans méthode intermédiaire, jusqu'à deux arguments.** Cela donne 26 706.
+
+Le cœur, lui, ne sort jamais : la règle « pas de classe sans superclasse » vaut pour les mandataires, pas pour leurs cœurs internes. Le propriétaire d'une `LightRef`, lu par la mesure de la mémoire des vats (`24-vatsym.lisp`), passe du champ 1 au champ 2.
+
+Le reste, environ +14 % sur `edge`, est le passage par l'échec de la recherche, le runtime et le gestionnaire. La référence de `edge` est relevée à 26 706, et l'étape #268 (performance) doit le reprendre, par exemple avec un chemin du runtime qui va droit au cœur. `dbcodec` et `dbtree` sont inchangés (+0,7 %, +0,4 %).
+
 ### Cliquet des variables de classe
 
 Un objet sans aucun champ est désormais rangé comme constant par l'inventaire (`BindingInventory>>isStateless:`). C'est le cas des gestionnaires uniques `MockHandler` et `DbStubHandler`, et de deux sentinelles qui existaient déjà (`Dictionary Empty`, `DbOidTable Absent`). Le plafond `#stateClassVariables` passe de 22 à 20.

@@ -36,6 +36,49 @@ ProxyHandler subclass: ReadOnlyHandler [
 
 `targetOf: p` donne la cible d'un mandataire **à son gestionnaire seulement** (nil pour un autre gestionnaire ou un autre objet). Un autre code n'a que le mandataire.
 
+## Mandataire à cœur
+
+Quand une référence a un protocole propre de plusieurs messages (promesse, référence d'un vat, membrane), on écrit un **cœur** plutôt qu'un gestionnaire.
+
+Le cœur est une sous-classe de `ProxyCore`, une classe racine sans superclasse dont le seul champ est `proxy`. Il définit `forward:arguments:` pour les messages qui ne sont pas les siens. On le crée par `ProxyCore class >> proxyFor:`, qui rend le mandataire.
+
+```smalltalk
+ProxyCore subclass: Ticket [
+  | numero |
+  Ticket class >> numero: n [ ^self proxyFor: (self basicNew setNumero: n) ]
+  setNumero: n [ numero := n ]
+  numero [ ^numero ]
+  forward: aSelector arguments: args [ ^Vat current send: aSelector arguments: args to: proxy ]
+]
+```
+
+`CoreHandler default`, le gestionnaire de tous les cœurs, traite un message ainsi :
+- `identityHash` et `~~` regardent le mandataire ;
+- `perform:` et ses variantes sont déballés : c'est le message lui-même ;
+- une méthode du cœur est exécutée par lui ; s'il rend `self`, l'appelant reçoit le mandataire ;
+- `class` et `basicClass` rendent la vraie classe du cœur, sauf si le cœur redéfinit `class` ;
+- tout autre message arrive au `doesNotUnderstand:` du cœur, qui le passe à `forward:arguments:`.
+
+Le cœur n'hérite pas d'`Object` : ses méthodes n'envoient à `self` que ses propres messages.
+
+Le cœur ne sort jamais : là où l'identité compte (argument, réponse, rappel), ses méthodes nomment `proxy` et non `self`. Le cœur n'est jamais déballé pour une primitive.
+
+## Mandataires du noyau
+
+| Mandataire | Forme | Protocole propre | Tout autre message |
+|---|---|---|---|
+| `Mock` | gestionnaire `MockHandler default`, cible : son `MockState` | `identityHash`, `class`, `basicClass`, `~~`, `mustBeBoolean` ; réponses par défaut (`=`, `hash`, `printString`…) si rien n'est préparé | noté, puis réponse préparée (strict : échec) |
+| `DbStub` | gestionnaire `DbStubHandler default`, cible : session et oid | `identityHash`, `~~`, `dbIsStub`, `dbStubOid`, `dbStubDb`, `dbPutOn:` | l'objet est chargé et le reçoit |
+| `EventualRef` | gestionnaire `EventualHandler default`, cible : l'objet | `class`, `isKindOf:`, `isNumber`, `isString`, impression, `mustBeBoolean` | envoi différé |
+| `Promise`, `LightRef`, `FarRef` | cœurs | les méthodes de leur classe | envoi différé, file du vat, lien |
+| `MembraneRef` | cœur, ou sous-classe compilée par classe de cible (une méthode de renvoi par sélecteur permis) | les méthodes de `MembraneRef` | le bord |
+
+On reconnaît chacun sans lui envoyer de message :
+- `Mock isMock: x` et `Mock stateOf: x` passent par le gestionnaire des mocks ;
+- `LiveObjectMirror isProxy: x` dit si `x` est un mandataire.
+
+`x class == Promise` (ou `FarRef`, `MembraneRef`…) reste la façon de classer une référence : la classe est une réponse du gestionnaire. Un stub, lui, est chargé par `class` : demander d'abord `dbIsStub`.
+
 ## Sémantique de chaque opération
 
 | Opération | Sur un mandataire | Test (`ProxyTransparencyTest`) |
