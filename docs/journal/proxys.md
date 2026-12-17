@@ -227,3 +227,18 @@ Une membrane ou une capacité répond non. Aucune primitive ne reçoit alors sa 
 
 **Les tests.** Le corpus n'a plus aucune fuite attendue (`knownLeaks` vide). Il gagne `testToolsDoNotTrigger` : affichage, inspecteur et type, sans aucun message reçu par le gestionnaire. Les programmes qui utilisent les miroirs passent : registre de données, base objet, migrations des classes, inspecteur, outils (`69-tools`, `88-inspectormirror`, `81-mirror-proxies`…). Le plafond `#primitiveMethods` de l'inventaire passe de 323 à 327, pour les quatre méthodes de lecture du miroir.
 Les bancs restent sous le seuil (pire : `editor` et `windowmove` à +1,4 %).
+
+## Étape 7 : les mandataires du noyau passent à `Proxy` (#267, 2026-12-17)
+
+### Mocks
+
+Un mock est maintenant un `Proxy` dont la cible est son `MockState` et dont le gestionnaire est `MockHandler default`. Ce gestionnaire est unique et sans état, déclaré partagé entre les domaines.
+
+- `Mock` ne garde que son protocole de classe : création, enregistrement, description des arguments.
+- `Mock isMock:` et `Mock stateOf:` passent par `MockHandler default targetOf:`. Seul ce gestionnaire déballe un mock, sans primitive nouvelle ni autorité d'administration. Tester si c'est un mock ne lui envoie aucun message.
+- Les messages qui ne sont jamais notés (`identityHash`, `class`, `basicClass`, `~~`, `mustBeBoolean`) étaient des méthodes réservées. Ils sont maintenant des cas de la politique du gestionnaire.
+- `allowsUnwrapping` est faux : l'état d'un mock ne passe jamais par une primitive.
+
+Les suites `mock`, `mustbeboolean` et le programme `99-xunit-mock` passent sans changement. Dans `81-mirror-proxies`, la classe vue par le miroir d'un mock est `Proxy`.
+
+Le cliquet `#stateClassVariables` passe de 22 à 23 : `MockHandler Default` y est compté, faute de règle pour un objet sans champ.

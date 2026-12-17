@@ -7,7 +7,7 @@ Eval [
   p := Promise broken: (Error new messageText: 'x').
   {m basicClass == Mock. p basicClass == p class. 3 basicClass == SmallInteger} printNl.
   mm := ObjectMirror on: m.
-  {mm objectClass == Mock. mm fieldNames size > 0} printNl.
+  {mm objectClass == Proxy. mm fieldNames size > 0} printNl.
   ((ObjectMirror on: p) objectClass == p class) printNl.
   (Mock stateOf: m) printNl
 ]
