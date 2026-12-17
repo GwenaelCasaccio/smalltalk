@@ -295,3 +295,23 @@ Le reste, environ +14 % sur `edge`, est le passage par l'échec de la recherche,
 ### Cliquet des variables de classe
 
 Un objet sans aucun champ est désormais rangé comme constant par l'inventaire (`BindingInventory>>isStateless:`). C'est le cas des gestionnaires uniques `MockHandler` et `DbStubHandler`, et de deux sentinelles qui existaient déjà (`Dictionary Empty`, `DbOidTable Absent`). Le plafond `#stateClassVariables` passe de 22 à 20.
+
+## Étape 6 : sécurité et fuzz (#266, 2026-12-17)
+
+**Les attaques de structure.** `tests/stl/56-structure-holes.st` gagne une section P. Le gestionnaire `AtkGuard` garde un objet qui porte un secret : il ne laisse passer que `size` et refuse le déballage. Chaque attaque tourne dans un conteneur neuf, et aucune ne rend le secret :
+- `perform:`, `instVarAt:` et `becomeForward:` sont envoyés au mandataire, donc refusés par le gestionnaire ;
+- le miroir refuse de lire les champs d'un mandataire ;
+- une primitive qui reçoit le mandataire en argument n'est pas refaite avec la cible (`(Array new: 4) at: p`), et son repli passe par des envois refusés ;
+- `become:` échange les deux objets sans exposer la cible ;
+- `targetOf:` d'un autre gestionnaire de la même classe rend nil ;
+- `Wire encode:` passe par des envois refusés.
+
+Le tas reste cohérent après chaque attaque. `Proxy handlerOf:` donne le gestionnaire, mais seulement avec l'autorité d'administration (genre 10), par construction.
+
+**Le fuzz différentiel.** La nouvelle cible `proxy` (`tests/fuzz.rs`) décode chaque entrée en une suite d'au plus 40 envois. Le receveur, le sélecteur (une cinquantaine : collections, nombres, chaînes, mutations) et les arguments sont pris dans une réserve qui grandit des résultats. La suite est jouée sur les valeurs, puis sur des mandataires neutres de ces valeurs (receveur et arguments), et chaque pas doit donner la même écriture du résultat ou la même classe d'erreur.
+
+La première campagne a trouvé une divergence : `$a = (Proxy on: $a)` est faux. L'égalité d'un caractère, d'un symbole, de `nil` ou d'un booléen est l'identité, qui ne voit pas la cible. C'est la différence déclarée (l'identité n'est pas transparente), maintenant écrite dans le guide. Le pilote note ces pas sans leur résultat. `hash` n'est pas tiré, car il dépend de l'identité des objets nouveaux.
+
+Avec cela, une campagne de 2 minutes (548 exécutions) n'a aucun constat. `proxy_smoke` tourne dans la CI avec les autres courtes campagnes.
+
+**Reste à faire.** Les tentatives d'évasion d'une membrane par le fuzz, et le test différentiel sur les suites existantes (objets enveloppés).

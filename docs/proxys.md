@@ -99,6 +99,7 @@ On reconnaît chacun sans lui envoyer de message :
 | `to:do:` dont une borne est un mandataire | les comparaisons sont des envois : transmis | `testToDoWithProxyBound` |
 | arithmétique, mandataire receveur | transmise | `testArithmeticWithProxyReceiver` |
 | `isNil`, `ifNil:`, `notNil` | des messages (non inlinés) : transmis | — |
+| égalité d'un objet comparé par identité (`$a = p`, symbole, `nil`, booléen, `Object>>=`) | faux : `=` y est `==`, qui ne voit pas la cible (différence déclarée, comme l'identité) | fuzz `proxy` |
 
 | miroirs (`ObjectMirror on: p`) | rien n'est envoyé : classe `Proxy`, noms de champs `target handler unwrap`, pas de partie indexée ; les valeurs des champs ne se lisent pas (`MirrorError`), ni ne s'écrivent | `testMirrorDoesNotTrigger`, `testMirrorClassIsTheProxyClass` |
 | réflexion ordinaire envoyée au mandataire (`instVarAt:`, `basicAt:`, `instVarNamed:`) | un message comme un autre : le gestionnaire la transmet ou la refuse | `testObjectMessagesAreForwarded` |

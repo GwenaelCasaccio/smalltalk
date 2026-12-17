@@ -1602,6 +1602,60 @@ defer class Pt reset ''remise à zéro'''}.
     budget: 50_000_000,
 };
 
+const PROXY: Target = Target {
+    name: "proxy",
+    // mandataires (épique #259, #266) : une suite d'envois tirée de l'entrée (receveur, sélecteur,
+    // arguments, pris dans une réserve qui grandit des résultats) est jouée sur les valeurs, puis
+    // sur des mandataires neutres de ces valeurs (receveur et arguments) : à chaque pas, même
+    // écriture du résultat ou même classe d'erreur. Différence déclarée : l'identité (==,
+    // identityHash, IdentitySet), jamais tirée.
+    driver: r#"
+Eval [
+  | sels pool run show |
+  sels := #(#size #first #last #reverse #isEmpty #notEmpty #printString #asArray #asOrderedCollection
+    #negated #abs #isString #isNumber #isNil #class #copy #asString #asUppercase #sum #max
+    #+ #- #* #/ #< #= #, #max: #min: #at: #includes: #indexOf: #copyWith: #add: #remove:
+    #gcd: #bitAnd: #at:put: #copyFrom:to: #replaceFrom:to:with: #inject:into:).
+  pool := [{3. -7. 2.5. 1 / 3. 100 factorial. 'abc'. #sym. $a. #(1 2 3) copy. (OrderedCollection withAll: #(4 5 6)).
+    (Set withAll: #(1 2)). 'xyz' copy. nil. true. #(#a 'b' 3) copy}].
+  show := [:v | [v printString] on: Error do: [:e | '<affichage : ' , e class name , '>']].
+  "un monde : wrap fait d'une valeur ce que voit ce monde ; rend les écritures des résultats"
+  run := [:in :wrap | | vals out k next |
+    vals := OrderedCollection new.
+    pool value do: [:v | vals add: (wrap value: v)].
+    out := OrderedCollection new.
+    k := 0.
+    next := [k := k + 1. k <= in size ifTrue: [(in at: k) asInteger] ifFalse: [0]].
+    [k < in size and: [out size < 40]] whileTrue: [| r s args res |
+      r := vals at: next value \\ vals size + 1.
+      s := sels at: next value \\ sels size + 1.
+      args := (1 to: s numArgs) collect: [:i | vals at: next value \\ vals size + 1].
+      s == #inject:into: ifTrue: [args at: 2 put: [:a :b | a]].
+      "différence déclarée : une égalité par identité (caractère, symbole, nil, booléen) ne voit
+       pas la valeur sous son mandataire (classes lues par class, que le mandataire transmet)"
+      res := ((#(#= #includes: #indexOf: #remove:) includes: s)
+          and: [({r} , args asArray) anySatisfy: [:v | #(#Character #Symbol #UndefinedObject #True #False) includes: v class name]])
+        ifTrue: ['<égalité par identité>']
+        ifFalse: [[| x | x := r perform: s withArguments: args asArray. vals size < 60 ifTrue: [vals add: (wrap value: x)]. show value: x]
+        on: Error do: [:e | 'erreur ' , e class name]].
+      out add: s printString , ' -> ' , res].
+    out].
+  Fuzz seeds: ({#(0 0 0 1 2 3). #(5 20 6 9 28 1 2 30 3 3). #(1 40 0 2 7 1 1 41 2 3). #(8 23 2 9 29 0 11 25 11)}
+    collect: [:a | String withAll: (a collect: [:n | Character value: n])]).
+  Fuzz run: [:in | | a b |
+    a := run value: in value: [:v | v].
+    b := run value: in value: [:v | (LiveObjectMirror isProxy: v) ifTrue: [v] ifFalse: [Proxy on: v]].
+    a = b ifTrue: [nil] ifFalse: [| i |
+      i := (1 to: (a size min: b size)) detect: [:j | (a at: j) ~= (b at: j)] ifNone: [a size min: b size].
+      'divergence au pas ' , i printString , ' : ' , (i <= a size ifTrue: [a at: i] ifFalse: ['-']) , ' / ' , (i <= b size ifTrue: [b at: i] ifFalse: ['-'])]]
+]
+"#,
+    lisp: &["proxy-"],
+    dictionary: &[&[0], &[1], &[2], &[3]],
+    max_len: 96,
+    budget: 50_000_000,
+};
+
 fn target_named(n: &str) -> &'static Target {
     match n {
         "wire" => &WIRE,
@@ -1625,8 +1679,9 @@ fn target_named(n: &str) -> &'static Target {
         "changelog" => &CHANGELOG,
         "migrate" => &MIGRATE,
         "snapshot" => &SNAPSHOT,
+        "proxy" => &PROXY,
         _ => panic!(
-            "cible inconnue : {n} (wire dbcodec dblog dbindex parser compiler outline grammar sheet deck calendar ics shell font reflector image imageheap imageverify changelog migrate snapshot)"
+            "cible inconnue : {n} (wire dbcodec dblog dbindex parser compiler outline grammar sheet deck calendar ics shell font reflector image imageheap imageverify changelog migrate snapshot proxy)"
         ),
     }
 }
@@ -1638,6 +1693,14 @@ fn wire_smoke() {
     let r = report(&WIRE, &e, &found);
     eprintln!("{r}");
     assert!(e.corpus.len() > 10, "{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn proxy_smoke() {
+    let (e, found) = campaign(&PROXY, 1, 300, 600);
+    let r = report(&PROXY, &e, &found);
+    eprintln!("{r}");
     assert!(found.is_empty(), "{r}");
 }
 
