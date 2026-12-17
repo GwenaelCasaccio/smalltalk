@@ -800,24 +800,38 @@ Object subclass: PromiseResolver [
   ]
 ]
 
-"envoi différé à un objet proche : obj eventual foo: x"
+"envoi différé à un objet proche : obj eventual foo: x. Une EventualRef est un Proxy (81-proxy.st)
+ de l'objet, de gestionnaire EventualHandler default : tout message devient un envoi différé, sauf
+ identityHash, ~~, class et basicClass (EventualRef), isKindOf:, isNumber, isString, l'impression et
+ mustBeBoolean (erreur qui dit quoi faire)."
 Object subclass: EventualRef [
-  | target |
-  EventualRef class >> on: anObject [ ^self basicNew setTarget: anObject ]
-  setTarget: anObject [ target := anObject ]
-  class [ <primitive: #objectClass> ]
-  "vraie classe (miroirs, sérialiseurs : Object>>basicClass), sans transmission"
-  basicClass [ <primitive: #objectClass> ]
-  identityHash [ <primitive: #objectIdentityHash> ]
-  mustBeBoolean [ ^NonBooleanReceiver signalOn: self named: 'an EventualRef (eventual send: use then:)' ]
-  isKindOf: aClass [ ^self class == aClass ]
-  isNumber [ ^false ]
-  isString [ ^false ]
-  printOn: aStream [ aStream nextPutAll: 'eventual '. target printOn: aStream ]
-  printString [ | s | s := WriteStream on: (String new: 32). self printOn: s. ^s contents ]
-  doesNotUnderstand: aMessage [ ^Vat current send: aMessage selector arguments: aMessage arguments to: target ]
+  EventualRef class >> on: anObject [ ^Proxy target: anObject handler: EventualHandler default ]
 ]
-Eval [ EventualRef instVarAt: 1 put: nil ]
+
+ProxyHandler subclass: EventualHandler [
+  Default := EventualHandler new.
+  EventualHandler class >> default [ ^Default ]
+  "l'objet ne passe pas par une primitive : il n'est atteint que par des envois différés"
+  allowsUnwrapping [ ^false ]
+  proxy: p target: t send: aSelector [ ^self eventual: p to: t send: aSelector arguments: #() ]
+  proxy: p target: t send: aSelector with: a [ ^self eventual: p to: t send: aSelector arguments: {a} ]
+  proxy: p target: t send: aSelector with: a with: b [ ^self eventual: p to: t send: aSelector arguments: {a. b} ]
+  proxy: p target: t send: aSelector with: a with: b with: c [ ^self eventual: p to: t send: aSelector arguments: {a. b. c} ]
+  proxy: p target: t send: aSelector withArguments: args [ ^self eventual: p to: t send: aSelector arguments: args ]
+  eventual: p to: t send: aSelector arguments: args [
+    | s |
+    aSelector == #identityHash ifTrue: [^self identityHashOf: p].
+    aSelector == #~~ ifTrue: [^(p == args first) not].
+    (aSelector == #class or: [aSelector == #basicClass]) ifTrue: [^EventualRef].
+    aSelector == #mustBeBoolean ifTrue: [^NonBooleanReceiver signalOn: p named: 'an EventualRef (eventual send: use then:)'].
+    aSelector == #isKindOf: ifTrue: [^EventualRef == args first].
+    (aSelector == #isNumber or: [aSelector == #isString]) ifTrue: [^false].
+    aSelector == #printOn: ifTrue: [args first nextPutAll: 'eventual '. t printOn: args first. ^p].
+    aSelector == #printString
+      ifTrue: [| w | w := WriteStream on: (String new: 32). w nextPutAll: 'eventual '. t printOn: w. ^w contents].
+    ^Vat current send: aSelector arguments: args to: t
+  ]
+]
 
 Object extend [ eventual [ ^EventualRef on: self ] ]
 
@@ -979,6 +993,7 @@ BindingTable subclass: VatView [
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Association Behavior BindingTable BoxedFloat64 ByteArray Character Compiler Delay Dictionary
   DomainError Error Exception False Fraction IdentityDictionary IdentitySet LargeNegativeInteger
-  LargePositiveInteger LinkError NonBooleanReceiver Object OrderedCollection Primitive Process Processor
+  LargePositiveInteger LinkError NonBooleanReceiver Object OrderedCollection Primitive Process Processor Proxy
+  ProxyHandler
   Semaphore SharedQueue SmallFloat64 SmallInteger Smalltalk StCompiler String Symbol Transcript True
   TypedBoundary UndefinedObject VatSymbols WriteStream"

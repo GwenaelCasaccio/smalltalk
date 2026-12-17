@@ -37,7 +37,7 @@ TypeDeclarations subclass: PrimitiveTypes [
       'primBecome: Array -> self' 'primBecomeForward: Array -> self' 'primFrom: Integer to: Integer put: any -> self').
     env class: 'SequenceableCollection' sigs: #('primReplaceFrom: Integer to: Integer with: any startingAt: Integer -> self').
     env class: 'LargePositiveInteger' sigs: #('primBytesFrom: Integer to: Integer with: Integer startingAt: Integer -> self').
-    "mandataires sans superclasse : seuls ces deux messages ne sont pas transmis"
+    "mandataires : messages auxquels leur gestionnaire répond lui-même"
     #('MembraneRef' 'Mock') do: [:n |
       env class: n sigs: #('class -> any' 'basicClass -> any' 'identityHash -> Integer')].
     "mandataires typés par ce qu'ils désignent (envois lointains : TypeChecker>>farTargetOf:selector:)"

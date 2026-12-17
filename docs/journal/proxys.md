@@ -254,6 +254,14 @@ Ce que le stub gagne :
 
 Tous les programmes de la base (`-db`, `odb`, migrations, plans, composites persistants, bords) et la suite `pcollections` passent sans changement.
 
+### Envois différés
+
+Une `EventualRef` (`obj eventual`) est maintenant un `Proxy` de l'objet, de gestionnaire `EventualHandler default`. Tout message devient un envoi différé (`Vat current send:arguments:to:`).
+
+Les anciennes méthodes réservées sont devenues des cas de la politique du gestionnaire, avec les mêmes réponses : `class`, `basicClass`, `isKindOf:`, `isNumber`, `isString`, `printOn:`, `printString`, `mustBeBoolean`. S'y ajoutent les cas communs `identityHash` et `~~`.
+
+Tous les programmes des vats (`88-vat*`, `89-vat*`, `38-typesfar`) et la suite `mustbeboolean` passent sans changement.
+
 ### Cliquet des variables de classe
 
 Un objet sans aucun champ est désormais rangé comme constant par l'inventaire (`BindingInventory>>isStateless:`). C'est le cas des gestionnaires uniques `MockHandler` et `DbStubHandler`, et de deux sentinelles qui existaient déjà (`Dictionary Empty`, `DbOidTable Absent`). Le plafond `#stateClassVariables` passe de 22 à 20.
