@@ -127,7 +127,7 @@ Object subclass: ProxyCore [
     ^r == self ifTrue: [proxy] ifFalse: [r]
   ]
   "un message qui n'est pas du protocole propre"
-  forward: aSelector arguments: args [ ^self subclassResponsibility ]
+  forward: aSelector arguments: args [ ^Error new signal: 'a ProxyCore subclass defines forward:arguments:' ]
 ]
 Eval [ ProxyCore instVarAt: 1 put: nil ]
 
