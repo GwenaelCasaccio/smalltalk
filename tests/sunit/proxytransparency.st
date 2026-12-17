@@ -1,42 +1,39 @@
-"Corpus de transparence des mandataires (épique #259, étape 0 : #260). Un mandataire neutre
- (PtProxy : sans superclasse, doesNotUnderstand: qui transmet à sa cible et compte) doit se
- comporter comme sa cible pour tout ce que la sémantique écrite des étapes suivantes déclare
- transparent, et rester lui-même pour la réflexion (miroirs : rien n'est transmis). Un test par
- fuite ; ceux qui échouent aujourd'hui sont dans expectedFailures, et chaque étape de l'épique en
- retire (un test qui passe alors qu'il est attendu en échec fait échouer la suite)."
-Object subclass: PtHandler [
+"Corpus de transparence des mandataires (épique #259, docs/journal/proxys.md). Un mandataire
+ neutre (Proxy, 81-proxy.st, avec un gestionnaire PtHandler qui transmet à la cible et compte) doit
+ se comporter comme sa cible pour tout ce que la sémantique écrite déclare transparent, et rester
+ lui-même pour la réflexion (miroirs : rien n'est transmis). Un test par fuite ; celles qui restent
+ sont dans knownLeaks (expectedFailures), et chaque étape de l'épique en retire (un test qui passe
+ alors qu'il est attendu en échec fait échouer la suite)."
+ProxyHandler subclass: PtHandler [
   | count |
   count [ ^count ifNil: [0] ]
   note [ count := self count + 1 ]
+  proxy: p target: t send: s [ self note. ^t perform: s ]
+  proxy: p target: t send: s with: a [ self note. ^t perform: s with: a ]
+  proxy: p target: t send: s with: a with: b [ self note. ^t perform: s with: a with: b ]
+  proxy: p target: t send: s with: a with: b with: c [ self note. ^t perform: s with: a with: b with: c ]
+  proxy: p target: t send: s withArguments: args [ self note. ^t perform: s withArguments: args ]
 ]
-"cible qui définit les noms propres du mandataire : ils doivent lui être transmis"
+"cible qui définit les noms du protocole des mandataires et de leurs gestionnaires : ils doivent
+ lui être transmis"
 Object subclass: PtThing [
-  ptTarget [ ^#cible ]
-  ptSetTarget: t handler: h [ ^#cible ]
+  targetOf: x [ ^#cible ]
+  proxy: p target: t send: s [ ^#cible ]
+  doesNotUnderstand: aMessage [ ^#cible ]
+  a: a b: b c: c d: d e: e [ ^a + b + c + d + e ]
+  a: a b: b c: c d: d [ ^a + b + c + d ]
 ]
-Object subclass: PtProxy [
-  | ptTarget ptHandler |
-  PtProxy class >> on: t [ ^self on: t handler: PtHandler new ]
-  PtProxy class >> on: t handler: h [ ^self basicNew ptSetTarget: t handler: h ]
-  ptSetTarget: t handler: h [ ptTarget := t. ptHandler := h ]
-  ptTarget [ ^ptTarget ]
-  doesNotUnderstand: aMessage [
-    ptHandler note.
-    ^ptTarget perform: aMessage selector withArguments: aMessage arguments
-  ]
-]
-Eval [ PtProxy instVarAt: 1 put: nil ]
 
 TestCase subclass: ProxyTransparencyTest [
   ProxyTransparencyTest class >> defaultTimeoutMs [ ^60000 ]
   ProxyTransparencyTest class >> expectedFailures [ ^self knownLeaks ]
   "fuites connues (#260) ; chaque étape de #259 retire celles qu'elle corrige"
   ProxyTransparencyTest class >> knownLeaks [
-    ^#(#testOwnNamesAreForwarded #testIdentityHashAgreesWithIdentity
+    ^#(#testIdentityHashAgreesWithIdentity
       #testIfTrue #testAndOr #testWhileTrue #testHotInlinedForms
       #testPrimitiveArguments #testArithmeticWithProxyArgument #testMirrorDoesNotTrigger #testMirrorClassIsTheProxyClass)
   ]
-  proxy: t [ ^PtProxy on: t ]
+  proxy: t [ ^Proxy target: t handler: PtHandler new ]
   "une erreur pendant un test du corpus est une fuite : un échec (attendu ou non), pas une erreur"
   runCase [ [super runCase] on: Error do: [:e | e return: (self fail: 'fuite : ' , e messageText)] ]
   choose: x [ ^x ifTrue: [#oui] ifFalse: [#non] ]
@@ -53,12 +50,39 @@ TestCase subclass: ProxyTransparencyTest [
     (self expect: (p perform: #first)) to equal: 1.
     (self expect: (p collect: [:x | x * 2])) to equal: #(2 4 6)
   ]
-  "noms réservés : les méthodes du mandataire lui-même ne sont pas transmises"
+  "aucun nom réservé : même ceux du protocole des mandataires vont à la cible"
   testOwnNamesAreForwarded [
     | p |
     p := self proxy: PtThing new.
-    (self expect: p ptTarget) to equal: #cible.
-    (self expect: (p ptSetTarget: 1 handler: 2)) to equal: #cible
+    (self expect: (p targetOf: p)) to equal: #cible.
+    (self expect: (p proxy: p target: 1 send: #size)) to equal: #cible.
+    (self expect: p unknownSelector) to equal: #cible
+  ]
+  "chaque nombre d'arguments, au-delà de trois par un tableau"
+  testEveryArity [
+    | h p |
+    h := PtHandler new.
+    p := Proxy target: PtThing new handler: h.
+    (self expect: (p a: 1 b: 2 c: 3 d: 4 e: 5)) to equal: 15.
+    (self expect: (p a: 1 b: 2 c: 3 d: 4)) to equal: 10.
+    p := Proxy target: 'abcdef' copy handler: h.
+    (self expect: p size) to equal: 6.
+    (self expect: (p at: 1)) to equal: $a.
+    (self expect: (p at: 1 put: $z)) to equal: $z.
+    (self expect: (p copyFrom: 2 to: 3)) to equal: 'bc'.
+    (self expect: h count) to equal: 6
+  ]
+  "le gestionnaire seul obtient la cible ; la création exige un ProxyHandler, basicNew est refusé"
+  testOnlyTheHandlerUnwraps [
+    | h p |
+    h := PtHandler new.
+    p := Proxy target: 42 handler: h.
+    (self expect: (h targetOf: p)) to equal: 42.
+    (self expect: (PtHandler new targetOf: p)) to equal: nil.
+    (self expect: (h targetOf: 42)) to equal: nil.
+    (self expect: (Proxy handlerOf: p) == h) to equal: true.
+    (self expect: [Proxy target: 1 handler: Object new]) to raise: Error.
+    (self expect: [Proxy basicNew]) to raise: Error
   ]
   testEqualityBothWays [
     | t p |
@@ -145,13 +169,13 @@ TestCase subclass: ProxyTransparencyTest [
   testMirrorDoesNotTrigger [
     | h p m |
     h := PtHandler new.
-    p := PtProxy on: #(1 2) handler: h.
+    p := Proxy target: #(1 2) handler: h.
     m := ObjectMirror on: p.
     m objectClass. m fieldNames. m indexedSize. (m indexedAt: 1).
     (self expect: h count) to equal: 0
   ]
   testMirrorClassIsTheProxyClass [
-    (self expect: (ObjectMirror on: (self proxy: #(1 2))) objectClass) to equal: PtProxy
+    (self expect: (ObjectMirror on: (self proxy: #(1 2))) objectClass) to equal: Proxy
   ]
 
   "--- sérialisation : aujourd'hui la cible est copiée par les envois transmis ; garde pour #269"

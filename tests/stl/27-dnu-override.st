@@ -1,4 +1,4 @@
-Object subclass: Proxy [
+Object subclass: DnuProxy [
   doesNotUnderstand: aMessage [ ^aMessage selector size + aMessage arguments size ]
 ]
-Eval [ (Proxy new foo: 1) printNl. Proxy new bar printNl ]
+Eval [ (DnuProxy new foo: 1) printNl. DnuProxy new bar printNl ]

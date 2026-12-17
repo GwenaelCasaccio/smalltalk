@@ -110,3 +110,63 @@ Sources :
 - [Ghost (arXiv 1310.7774)](https://arxiv.org/pdf/1310.7774.pdf), [Efficient Proxies in Smalltalk (HAL)](https://hal.archives-ouvertes.fr/inria-00614720) ;
 - [Handles (Springer)](https://rd.springer.com/chapter/10.1007/978-3-662-46734-3_2) ;
 - [Trustworthy Proxies (Google Research)](https://research.google/pubs/trustworthy-proxies-virtualizing-objects-with-invariants/).
+
+## Étape 1 : classe interceptante dans la VM (#261, 2026-12-17)
+
+Un `Proxy` (`st/kernel/81-proxy.st`) est un objet de deux champs, `[cible][gestionnaire]`. Sa classe n'a ni superclasse ni méthode d'instance. Seul le runtime le fabrique :
+- par `Proxy target: t handler: h`, avec la primitive `proxyNew` (361), qui exige un `ProxyHandler` ;
+- `basicNew` est refusé : la classe est dans `runtime-made-class?`, et sa forme est fixée (`shape-fixed?`).
+
+**L'envoi.** Tout message envoyé à un mandataire échoue à la recherche, puisqu'il n'y a rien à trouver. `send-dnu!` (`30-interp.lisp`, également atteint depuis le code du JIT des méthodes) le confie alors à `proxy-send!` (`st/33-proxy.lisp`). Celui-ci active directement la méthode du gestionnaire, comme `activate!`, avec ces arguments :
+
+- `proxy: p target: t send: sel` pour un envoi sans argument ;
+- `proxy: p target: t send: sel with: a [with: b [with: c]]` pour 1 à 3 arguments ;
+- `proxy: p target: t send: sel withArguments: args` au-delà, seul cas qui alloue.
+
+Ce choix a plusieurs effets :
+- **Aucun nom réservé.** Même `targetOf:`, `proxy:target:send:` ou `doesNotUnderstand:` vont au gestionnaire, puis à la cible (`testOwnNamesAreForwarded` passe, il sort de `knownLeaks`).
+- **Aucun `Message` alloué.**
+- **Aucune case de pile de plus pour l'appelant.** Les arguments sont écrits dans le contexte neuf, pas sur la pile de l'appelant, qui n'a que la place de son envoi le plus profond. C'est pourquoi la cible et le sélecteur peuvent être passés en plus.
+- **Le gestionnaire n'est jamais intercepté pour cet appel** : c'est le receveur du nouveau contexte.
+
+**Les gestionnaires.** `ProxyHandler` transmet tout à la cible par `perform:`. Les gestionnaires spécialisés en héritent.
+- `ProxyHandler>>targetOf: p` (362, genre 0) ne rend la cible qu'au gestionnaire du mandataire. Un autre code n'a que le mandataire, ce qui est la condition d'une membrane : la cible ne fuit pas.
+- `Proxy class >> handlerOf:` (363) est de genre 10 (administration), pour les outils et les miroirs des étapes suivantes.
+
+**Les racines.** Les sélecteurs du gestionnaire sont gardés dans un tableau racine (`proxy-sels`, transitoire dans une image). `cls-proxy` est aussi une racine, posée à la fin du chargement du noyau. Les deux racines sont ajoutées à la fin de `roots-map!`, pour ne pas renuméroter les autres.
+
+**Le contrat.** Il passe à la version 2 (`st/contract/2.txt`). Il ne change que par des noms : les deux racines et les trois primitives. Jusqu'ici, la chaîne de migration comptait les lignes `root` dans la disposition des objets, et refusait donc ce contrat. Or le runtime pose les racines par leur nom à l'import. Elles sont donc désormais traduites par la chaîne (`translatableWords`) :
+- `ImageEditor` écrit les racines dans l'ordre du contrat cible (`rootNamesToWrite`) ;
+- une racine nouvelle est écrite vide ;
+- une racine exigée (`required`) absente fait échouer l'éditeur.
+
+Les tests des images ne supposent plus que le contrat courant est le 1 : l'ancien contrat simulé est « le courant moins 1 », et il n'a pas les racines des mandataires (`imagerecompile.st` vérifie qu'elles sont écrites vides). Le job `image-corpus` passe en local contre master : une image du contrat 1 est démarrée telle quelle, migrée à la volée, puis migrée par la chaîne complète.
+
+**Le coût** (`bench/realtime/proxies.st`, instructions de la VM par tour) :
+
+| Envoi | Direct | `doesNotUnderstand:` | `Proxy` |
+|---|---|---|---|
+| `size` | 309 | 5 009 | 2 909 |
+| `at: 2` | 341 | 5 389 | 3 068 |
+
+Environ 42 % de moins qu'avec `doesNotUnderstand:`. Ce qui reste se répartit ainsi :
+- `perform:` dans le gestionnaire : environ 1 000 instructions de plus qu'un envoi direct. Ce coût est générique (vérification des ports, des capacités et du groupe de primitives, puis un `send!` interprété) ; il relève de l'optimiseur, pas des mandataires ;
+- l'activation du gestionnaire ;
+- l'échec de la recherche sur `Proxy`, qui n'a pas de cache négatif. En ajouter un aurait coûté une comparaison à chaque envoi ordinaire.
+
+Deux mesures ont guidé le protocole :
+- `targetOf:`, une primitive, coûtait environ 700 instructions à chaque envoi. La cible est donc passée en argument.
+- `st-symbol` coûtait environ 270 instructions à chaque envoi. Les sélecteurs sont donc gardés dans `proxy-sels`.
+
+**Les tests.** Le corpus utilise maintenant `Proxy` avec un gestionnaire qui compte (`PtHandler`). Il gagne trois tests :
+- `testEveryArity` : de 0 à 5 arguments ;
+- `testOnlyTheHandlerUnwraps` : `targetOf:` pour un autre gestionnaire, création refusée sans `ProxyHandler`, `basicNew` refusé ;
+- `testOwnNamesAreForwarded`, réécrit.
+
+Le corpus passe, avec 9 fuites encore attendues, sous les cinq variantes (compilateur Smalltalk, JIT et optimiseur à 1, `ST_GC_VERIFY`, `ST_GC_STEP`). `tests/stl/27-dnu-override.st` nommait sa classe `Proxy` : elle devient `DnuProxy`. Le plafond `#primitiveMethods` de l'inventaire passe de 319 à 322.
+
+Les mandataires existants (`FarRef`, `DbStub`…) ne changent pas encore : leur migration est l'étape #267.
+
+**Banc `compile` (+3,2 % par rapport à la référence).** La hausse ne vient pas des mandataires. Après le chargement du noyau, la table d'internement du Lisp (`symtab`) a 16 300 noms pour une capacité de 32 768, et elle double au-delà de 16 384. Les 100 méthodes que le banc compile y ajoutent assez de noms pour franchir ce seuil : `hash-grow!` réinsère alors les 16 601 entrées une fois, ce qui coûte 3,4 millions d'instructions sur 120 millions.
+
+Avec le noyau de master, la table reste juste sous le seuil. Aucun fichier pris seul n'explique l'écart, et les profils comparés montrent que toute la différence se trouve dans `hash-slot`, `hash-put!` et `hash-grow!`. N'importe quel ajout au noyau l'aurait fait apparaître. La seule ligne `compile` de `bench/baseline.txt` est relevée, de 1 165 540 à 1 203 340.

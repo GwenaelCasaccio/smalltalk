@@ -607,6 +607,7 @@
 (define (run-prim4-in! n argc)
   (let ((rcv (arg! argc 0)))
     (cond
+      ((and (>= n 361) (<= n 363)) (proxy-prim! n argc))
       ((and (= n 140) (= st-compiler 1)) 0)
       ((= n 140)
        ; primCompile: source for: receveur (2 arguments) ou primCompile:for:view: (3 : noms libres

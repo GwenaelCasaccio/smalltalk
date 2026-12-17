@@ -1567,7 +1567,10 @@
   (if opt-entries (set! opt-entries (call f opt-entries)))
   (if opt-queue (set! opt-queue (call f opt-queue)))
   (if opt-sem (set! opt-sem (call f opt-sem)))
-  (if opt-map-class (set! opt-map-class (call f opt-map-class))))
+  (if opt-map-class (set! opt-map-class (call f opt-map-class)))
+  ; mandataires (33-proxy)
+  (if cls-proxy (set! cls-proxy (call f cls-proxy)))
+  (if proxy-sels (set! proxy-sels (call f proxy-sels))))
 
 ; f appliquée à toutes les racines : globales Lisp (roots-map!), st-roots, symboles
 (define (gc-map-roots! f)

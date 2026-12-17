@@ -336,6 +336,10 @@
 (prim-def! 358 "structureMirrorDeoptimize" 10)
 (prim-def! 359 "structureMirrorOptimizerControl" 10)  ; CompiledMethod>>optimizedVersion
 (prim-def! 360 "imageInstall" 10)  ; ImageLoader>>primInstall:roots:weak:source:
+; mandataires (33-proxy, épique #259)
+(prim-def! 361 "proxyNew" 0)  ; Proxy class>>primTarget:handler:
+(prim-def! 362 "proxyTargetOf" 0)  ; ProxyHandler>>targetOf: (seulement ses propres mandataires)
+(prim-def! 363 "proxyHandlerOf" 10)  ; Proxy class>>handlerOf:
 
 ; chemins rapides de SEND_ARITH : SmallInteger + - * < > <= >= = ~=, Object ==
 (prim-fast! 1)

@@ -66,10 +66,12 @@ TestCase subclass: InventoryTest [
    #primitiveMethods 316 -> 319 (2026-12-17) : Wire class >> encode:tag:, decode:from: et encodeValues:,
    les primitives wireEncode et wireDecode existantes (aucune nouvelle) appelées avec un caractère de
    tête, un décalage, sans repli : messages des vats sans concaténation ni copie, tableaux de valeurs
-   en octets Wire (multicœur, épique #224, étape 2)"
+   en octets Wire (multicœur, épique #224, étape 2) ; #primitiveMethods 319 -> 322 (2026-12-17) :
+   Proxy class >> primTarget:handler:, handlerOf: et ProxyHandler >> targetOf:, les primitives des
+   mandataires (épique #259, étape 1 : la classe interceptante ne peut être faite que par le runtime)"
   InventoryTest class >> ceilings [
     ^#(#(#service 16) #(#state 9) #(#serviceMethods 792) #(#stateMethods 18)
-       #(#writtenClassVariables 206) #(#stateClassVariables 22) #(#undeclaredClassVariables 174) #(#primitiveMethods 319))
+       #(#writtenClassVariables 206) #(#stateClassVariables 22) #(#undeclaredClassVariables 174) #(#primitiveMethods 322))
   ]
   testCeilings [
     | s |

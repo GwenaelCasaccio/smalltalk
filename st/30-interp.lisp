@@ -262,7 +262,8 @@
            (= argc (meth-nargs (oop-at rcv 1))))
       ; closure qui porte ce sélecteur : activée comme par value…
       (activate! (oop-at rcv 1) argc rcv)
-      (send-dnu-message! sel argc rcv)))
+      ; mandataire (33-proxy) : l'envoi va à son gestionnaire
+      (if (proxy? rcv) (proxy-send! sel argc rcv) (send-dnu-message! sel argc rcv))))
 
 (define (send-dnu-message! sel argc rcv)
   (let ((dsel (st-symbol "doesNotUnderstand:")) (mc (find-class "Message")))

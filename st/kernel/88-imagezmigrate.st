@@ -178,7 +178,18 @@ ImageRewriter subclass: ImageEditor [
     fwdLo isNil ifTrue: [fwdLo := a. fwdHi := a].
     fwdLo := fwdLo min: a. fwdHi := fwdHi max: a
   ]
-  rootNamed: aName [ ^roots at: aName ifAbsent: [heap rootNamed: aName] ]
+  "racine par son nom ; une racine du contrat cible que l'image n'a pas (code traduit vers un
+   contrat qui en ajoute une) est écrite vide, sauf si le runtime l'exige"
+  rootNamed: aName [
+    ^roots at: aName ifAbsent: [
+      (contract rootNames includes: aName)
+        ifTrue: [heap rootNamed: aName]
+        ifFalse: [
+          ((targetContract ifNil: [contract]) isRequiredRoot: aName) ifTrue: [^self fail: 'no root ' , aName , ' in the image'].
+          0]]
+  ]
+  "les racines s'écrivent dans l'ordre du contrat cible (posées par leur nom à l'import)"
+  rootNamesToWrite [ ^(targetContract ifNil: [contract]) rootNames ]
   root: aName put: w [
     (contract rootNames includes: aName) ifFalse: [^self fail: 'no root ' , aName].
     (contract isTransientRoot: aName) ifTrue: [^self fail: 'the root ' , aName , ' is transient (set by the runtime that imports)'].

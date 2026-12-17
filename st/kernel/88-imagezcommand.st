@@ -13,7 +13,9 @@
 Object subclass: ImageMigrationChain [
   | report changelog |
   "lignes du contrat que la chaîne sait traduire (le reste décrit la disposition des objets)"
-  ImageMigrationChain class >> translatableWords [ ^#('contract' 'opcode' 'primitive' 'special' 'arith' 'quick' 'hash') ]
+  "lignes du contrat que la chaîne traduit par les noms : les racines aussi (écrites dans l'ordre
+   du contrat cible, une racine nouvelle vide ; une racine exigée absente fait échouer l'éditeur)"
+  ImageMigrationChain class >> translatableWords [ ^#('contract' 'opcode' 'primitive' 'special' 'arith' 'quick' 'hash' 'root') ]
   "#direct, #migrate (à la volée) ou #refuse, pour une image de contrat v sous un runtime de contrat n"
   ImageMigrationChain class >> policyFor: v current: n [
     v = n ifTrue: [^#direct].
