@@ -18,7 +18,12 @@
  Reprise (open:) : relecture de tous les segments ; une trame incomplète ou de somme fausse à la fin
  du dernier segment est une écriture interrompue par une coupure : le segment est coupé juste avant
  (TRUNCATE + fsync). Ailleurs (segment qui n'est pas le dernier, trame valide plus loin, numéros de
- commit qui se suivent mal, en-tête faux) : DbError « corrupt log », rien n'est modifié."
+ commit qui se suivent mal, en-tête faux) : DbError « corrupt log », rien n'est modifié.
+
+ Segment rendu par le GC de la base (89-dbgc.st, #290) : en-tête, 'ODBGONE', puis le premier et le
+ dernier commit qu'il contenait (uint32 chacun) ; ses trames n'existent plus (versions mortes,
+ remplacées avant l'horizon, ou relogées plus loin), la numérotation reprend après lui. Une version
+ qui y était rangée est absente (isGone:)."
 
 "chemins du journal : déjà absolus et normalisés (sans absolute:, qui coûtait la moitié d'une lecture)"
 Fs class extend [
@@ -101,7 +106,7 @@ Object subclass: DbReader [
 
 "une version d'objet dans le journal : oid, commit de la version précédente, emplacement des octets"
 Object subclass: DbLogRecord [
-  | oid prev segment offset size bytes commit |
+  | oid prev segment offset size bytes commit moved |
   DbLogRecord class >> oid: o prev: p bytes: b [ ^self new setOid: o prev: p bytes: b ]
   "version d'un point de reprise (sans ses octets)"
   DbLogRecord class >> oid: o prev: p segment: s offset: off size: n commit: c [
@@ -118,6 +123,11 @@ Object subclass: DbLogRecord [
   offset [ ^offset ]
   segment: s offset: o [ segment := s. offset := o ]
   forgetBytes [ bytes := nil ]
+  "version relogée par le GC de la base (même contenu que la précédente : pas un conflit)"
+  isMoved [ ^moved == true ]
+  beMoved [ moved := true ]
+  "objet rendu par le GC de la base (version vide)"
+  isFreed [ ^size = 0 ]
   "commit qui a écrit cette version"
   commit [ ^commit ]
   commit: n [ commit := n ]
@@ -197,11 +207,12 @@ Object subclass: DbFrame [
 ]
 
 Object subclass: DbLog [
-  | dir segments lastCommit endSize sync segmentLimit keepBytes listener lockFile start paths |
+  | dir segments lastCommit endSize sync segmentLimit keepBytes listener lockFile start paths gone |
   Header := nil.
   MaxFrame := 8388608.
   DbLog class >> header [ ^Header ifNil: [Header := 'ODBLOG1' , (String with: (Character value: 10))] ]
   DbLog class >> magic [ ^'ODBC' ]
+  DbLog class >> goneMark [ ^'ODBGONE' ]
   DbLog class >> maxFrame [ ^MaxFrame ]
   DbLog class >> segmentName: n [
     | s |
@@ -261,6 +272,34 @@ Object subclass: DbLog [
   lockPath [ ^lockFile ifNil: [dir , '/lock'] ]
   fsync: p [ sync ifTrue: [Fs fsync: p] ]
   corrupt: msg [ ^DbError signal: 'db: corrupt log: ' , msg ]
+  "segments rendus par le GC"
+  isGone: s [ ^gone notNil and: [gone includes: s] ]
+  goneSegments [ ^gone isNil ifTrue: [#()] ifFalse: [gone asArray] ]
+  "{premier commit. dernier commit} d'un segment rendu (lu sur le disque), ou nil"
+  goneRangeOf: s [
+    | p h |
+    p := self pathOf: s.
+    (Fs sizeAbs: p) = (DbLog header size + 15) ifFalse: [^nil].
+    h := Fs readAbs: p at: DbLog header size size: 15.
+    (h copyFrom: 1 to: 7) = DbLog goneMark ifFalse: [^nil].
+    ^{(DbReader on: (h copyFrom: 8 to: 11)) uint32. (DbReader on: (h copyFrom: 12 to: 15)) uint32}
+  ]
+  noteGone: s [ (gone ifNil: [gone := Set new]) add: s ]
+  "remplace le segment s (pas le dernier) par sa marque : premier et dernier commit qu'il avait
+   (écrit à côté, fsync, renommé, fsync du répertoire)"
+  retire: s first: c1 last: c2 [
+    | p t w |
+    s >= segments size ifTrue: [^DbError signal: 'db: the last segment is never retired'].
+    p := self pathOf: s.
+    t := p , '.gone'.
+    w := DbWriter new.
+    w raw: DbLog header; raw: DbLog goneMark; uint32: c1; uint32: c2.
+    Fs write: t with: w contents.
+    self fsync: t.
+    Fs rename: t to: p.
+    self fsync: dir.
+    self noteGone: s
+  ]
 
   "--- reprise"
   "reprise sous le verrou exclusif : un autre processus peut être en train d'écrire une trame,
@@ -280,6 +319,9 @@ Object subclass: DbLog [
     lastCommit := 0.
     segments isEmpty ifTrue: [start := nil. ^self newSegment].
     last := segments last.
+    "segments rendus par le GC (relus même quand le point de reprise les passe)"
+    gone := nil.
+    1 to: last - 1 do: [:k | (self goneRangeOf: k) isNil ifFalse: [self noteGone: k]].
     "point de reprise : son segment existe et contient sa position"
     (start notNil and: [(start at: 1) <= last and: [(Fs sizeAbs: (self pathOf: (start at: 1))) >= (start at: 2)]])
       ifFalse: [start := nil].
@@ -310,6 +352,7 @@ Object subclass: DbLog [
       self fsync: p.
       ^endSize := DbLog header size].
     (Fs readAbs: p at: 0 size: DbLog header size) = DbLog header ifFalse: [^self corrupt: 'bad header in segment ' , s printString].
+    (isLast not and: [self skipGone: s]) ifTrue: [^endSize := size].
     pos := startPos.
     [pos < size] whileTrue: [
       f := self frameAt: pos in: s size: size.
@@ -325,8 +368,19 @@ Object subclass: DbLog [
       pos := pos + f size].
     endSize := size
   ]
+  "segment rendu : ses commits sont passés sans trames (true), sinon false"
+  skipGone: s [
+    | r |
+    r := self goneRangeOf: s.
+    r isNil ifTrue: [^false].
+    (lastCommit = 0 or: [(r at: 1) = (lastCommit + 1)]) ifFalse: [^self corrupt: 'retired segment ' , s printString , ' after commit ' , lastCommit printString].
+    lastCommit := r at: 2.
+    self noteGone: s.
+    ^true
+  ]
   "trame valide à la position pos du segment s (fichier de size octets), ou nil"
-  frameAt: pos in: s size: size [
+  frameAt: pos in: s size: size [ ^self frameAt: pos in: s size: size keep: keepBytes ]
+  frameAt: pos in: s size: size keep: keep [
     | p h n body f sum ok |
     pos + 8 > size ifTrue: [^nil].
     p := self pathOf: s.
@@ -339,7 +393,7 @@ Object subclass: DbLog [
     body := body copyFrom: 1 to: n.
     (DbLog sha256: body) = sum ifFalse: [^nil].
     f := DbFrame new.
-    ([f readPayload: body keepBytes: keepBytes. true] on: DbError do: [:e | false]) ifFalse: [^nil].
+    ([f readPayload: body keepBytes: keep. true] on: DbError do: [:e | false]) ifFalse: [^nil].
     f records do: [:r | r segment: s offset: pos + 8 + r offset. r commit: f commit].
     f segment: s position: pos size: n + 40.
     ^f
@@ -377,6 +431,7 @@ Object subclass: DbLog [
   ]
   scanReadOnly: s from: startPos do: aBlock [
     | p size pos f |
+    (s < segments size and: [self skipGone: s]) ifTrue: [^self].
     p := self pathOf: s.
     size := s = segments size ifTrue: [endSize] ifFalse: [Fs sizeAbs: p].
     pos := startPos.
@@ -388,9 +443,29 @@ Object subclass: DbLog [
       aBlock value: f.
       pos := pos + f size]
   ]
+  "trames du segment s, qui n'est pas le dernier, sans leurs octets (GC de la base : sans toucher à
+   l'état du journal, que les commits continuent d'utiliser)"
+  framesIn: s do: aBlock [
+    | p size pos f prev |
+    ((self isGone: s) or: [s >= segments size]) ifTrue: [^self].
+    p := self pathOf: s.
+    size := Fs sizeAbs: p.
+    pos := DbLog header size.
+    prev := nil.
+    [pos < size] whileTrue: [
+      f := self frameAt: pos in: s size: size keep: false.
+      f isNil ifTrue: [^self corrupt: 'bad frame in segment ' , s printString , ' at ' , pos printString].
+      (prev isNil or: [f commit = (prev + 1)]) ifFalse: [^self corrupt: 'commit order'].
+      prev := f commit.
+      aBlock value: f.
+      pos := pos + f size]
+  ]
   keepBytes: aBoolean [ keepBytes := aBoolean ]
   "octets d'une version relue (emplacement d'un DbLogRecord)"
-  bytesOf: aRecord [ ^Fs readAbs: (self pathOf: aRecord segment) at: aRecord offset size: aRecord size ]
+  bytesOf: aRecord [
+    (gone notNil and: [gone includes: aRecord segment]) ifTrue: [^DbError signal: 'db: version collected (oid ' , aRecord oid printString , ')'].
+    ^Fs readAbs: (self pathOf: aRecord segment) at: aRecord offset size: aRecord size
+  ]
 
   "--- plusieurs processus (étape 8)"
   "bloc appelé avec chaque trame lue par catchUp (commits des autres processus)"
@@ -478,4 +553,4 @@ Object subclass: DbLog [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Character Crypto DbClassInfo DbError FileError Fs Object OrderedCollection String"
+"requires: Array Character Crypto DbClassInfo DbError FileError Fs Object OrderedCollection Set String"

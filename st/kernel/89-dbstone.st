@@ -262,6 +262,8 @@ Object subclass: DbStone [
       f := DbFrame new.
       f readPayload: aString keepBytes: true.
       f records isEmpty ifTrue: [^DbError signal: 'db: empty commit'].
+      "versions vides : seulement le GC de la base (89-dbgc.st)"
+      (f records anySatisfy: [:x | x size = 0]) ifTrue: [^DbError signal: 'db: empty version'].
       "le client ne fixe ni le numéro ni l'heure"
       f commit: nil; time: nil.
       bad := self conflictsIn: f.
@@ -293,7 +295,24 @@ Object subclass: DbStone [
       (seen includes: x oid) ifTrue: [^DbError signal: 'db: oid written twice'].
       seen add: x oid.
       v := db latestRecord: x oid.
-      x prev ~= (v isNil ifTrue: [0] ifFalse: [v commit])]) collect: [:x | x oid]
+      x prev ~= (v isNil ifTrue: [0] ifFalse: [v commit])
+        and: [v isNil or: [(db movedSince: x prev record: v) not]]]) collect: [:x | x oid]
+  ]
+  "--- GC de la base (89-dbgc.st) : chaque passage sous le verrou du journal, hors d'un bail"
+  collectGarbage [ ^db collectGarbageLocking: [:aBlock | self gcLocked: aBlock] ]
+  gcLocked: aBlock [
+    | r done c0 |
+    done := false.
+    [done] whileFalse: [
+      mutex critical: [
+        self checkOpen.
+        holder isNil ifTrue: [
+          c0 := db lastCommit.
+          r := db critical: [db log writeLocked: aBlock].
+          done := true]].
+      done ifFalse: [(Delay forMilliseconds: 5) wait]].
+    c0 + 1 to: db lastCommit do: [:c | self notify: c].
+    ^r
   ]
   subscribe: anObject for: aClient [
     mutex critical: [self checkOpen. self checkClient: aClient. subscribers add: {aClient. anObject}].

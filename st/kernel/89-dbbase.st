@@ -110,7 +110,8 @@ DbError subclass: CommitConflict [
 
 Object subclass: ObjectDB [
   | dir log schema delta pages unfolded newOids pagesNextOid commitOids nextOid lock sessions readOnly closed users gen
-    lastCheckpoint skipCheckpoint listeners typed stone frameHook snapshotFloor sessionKeys notifying listener lockTable |
+    lastCheckpoint skipCheckpoint listeners typed stone frameHook snapshotFloor sessionKeys notifying listener lockTable
+    freed gcSnapshot gcWritten retention |
   Open := nil.
   Registry := nil.
   Capacity := 65536.
@@ -401,9 +402,14 @@ Object subclass: ObjectDB [
   "--- index des versions : nombre d'oids, parcours (outils), magasin de pages, taille du delta"
   oidCount [ ^pages size + newOids ]
   "chaque oid et sa dernière version (oids des pages par ordre croissant, puis les nouveaux)"
+  "dernière version de chaque objet (les objets rendus par le GC n'y sont pas)"
   latestRecordsDo: aBlock [
-    pages keysAndValuesDo: [:oid :r | | l | l := delta at: oid ifAbsent: [nil]. aBlock value: oid value: (l isNil ifTrue: [r] ifFalse: [l last])].
-    delta keysAndValuesDo: [:oid :l | (oid >= pagesNextOid or: [(pages includes: oid) not]) ifTrue: [aBlock value: oid value: l last]]
+    pages keysAndValuesDo: [:oid :r | | l v |
+      l := delta at: oid ifAbsent: [nil].
+      v := l isNil ifTrue: [r] ifFalse: [l last].
+      v isFreed ifFalse: [aBlock value: oid value: v]].
+    delta keysAndValuesDo: [:oid :l |
+      ((oid >= pagesNextOid or: [(pages includes: oid) not]) and: [l last isFreed not]) ifTrue: [aBlock value: oid value: l last]]
   ]
   pageStore [ ^pages ]
   "oids dont des versions sont en mémoire (écrites depuis le point de reprise, ou gardées pour une session)"
@@ -467,6 +473,8 @@ Object subclass: ObjectDB [
     m := log lastCommit.
     sessions keysAndValuesDo: [:p :s | (p isTerminated or: [s snapshot isNil]) ifFalse: [m := m min: s snapshot]].
     snapshotFloor isNil ifFalse: [f := snapshotFloor value. f isNil ifFalse: [m := m min: f]].
+    "instantané d'un marquage du GC en cours"
+    gcSnapshot isNil ifFalse: [m := m min: gcSnapshot].
     ^m
   ]
   "oublie du delta les versions qu'aucune session ne peut plus lire (les pages ont la dernière) et
@@ -607,6 +615,13 @@ Object subclass: ObjectDB [
   "aSession : celle qui a fait le commit (pas de notification pour elle), nil pour un autre client"
   noteFrame: aFrame by: aSession [
     aFrame infos do: [:i | schema merge: i].
+    "GC de la base (89-dbgc.st) : objets rendus, versions relogées, écrits pendant un marquage"
+    aFrame meta = 'gc-move' ifTrue: [aFrame records do: [:r | r beMoved]].
+    aFrame records do: [:r |
+      r isFreed
+        ifTrue: [(freed ifNil: [freed := Set new]) add: r oid]
+        ifFalse: [freed isNil ifFalse: [freed remove: r oid ifAbsent: [nil]]].
+      gcWritten isNil ifFalse: [gcWritten add: r oid]].
     aFrame records do: [:r | | list |
       r forgetBytes.
       list := delta at: r oid ifAbsent: [nil].
@@ -636,11 +651,19 @@ Object subclass: ObjectDB [
     v isNil ifTrue: [
       v := (oid isInteger and: [oid < pagesNextOid]) ifTrue: [pages recordAt: oid] ifFalse: [nil].
       ^(v notNil and: [v commit <= s]) ifTrue: [v] ifFalse: [nil]].
-    v size to: 1 by: -1 do: [:i | (v at: i) commit <= s ifTrue: [^v at: i]].
-    ^nil
+    "(l'élagage d'un commit d'un autre processus raccourcit la liste : parcours d'un seul tenant)"
+    ^Smalltalk withoutInterrupts: [| r |
+      r := nil.
+      v size to: 1 by: -1 do: [:i | (r isNil and: [(v at: i) commit <= s]) ifTrue: [r := v at: i]].
+      r]
   ]
-  includesOid: oid [ ^(delta includesKey: oid) or: [(oid isInteger and: [oid < pagesNextOid]) and: [pages includes: oid]]]
-  bytesOf: aRecord [ ^log bytesOf: aRecord ]
+  includesOid: oid [ | r | r := self latestRecord: oid. ^r notNil and: [r isFreed not] ]
+  bytesOf: aRecord [
+    aRecord isFreed ifTrue: [^DbError signal: 'db: object collected (oid ' , aRecord oid printString , ')'].
+    ^log bytesOf: aRecord
+  ]
+  "oid rendu par le GC de la base (vu par cette instance)"
+  isFreed: oid [ ^freed notNil and: [freed includes: oid] ]
   "oids écrits par les commits de a à b"
   oidsChangedFrom: a to: b [
     | r |
@@ -1040,7 +1063,11 @@ Object subclass: DbSession [
         (o == nil or: [o dbIsStub]) ifFalse: [
           r := db recordFor: oid at: last.
           r commit = (versionOf at: oid ifAbsent: [0]) ifFalse: [
-            refreshed add: (self reload: oid from: r)]]].
+            "rendu par le GC (gardé tel quel : réécrit s'il est rangé de nouveau) ou seulement
+             relogé (même contenu) : pas relu"
+            (r isFreed or: [db movedSince: (versionOf at: oid ifAbsent: [0]) record: r])
+              ifTrue: [versionOf at: oid put: r commit]
+              ifFalse: [refreshed add: (self reload: oid from: r)]]]].
       "dictionnaires dont l'objet ou les tableaux ont été relus : rangés selon les hachages de cette session"
       hooked do: [:h |
         ((refreshed includes: h) or: [(1 to: h instSize) anySatisfy: [:i | refreshed includes: (h instVarAt: i)]])
@@ -1140,7 +1167,7 @@ Object subclass: DbSession [
     "collections indexées (89-dbquery.st) : index tenus à jour avant le contrôle des conflits (les
      nœuds qu'ils touchent en sont)"
     self maintainIndexes: work assigned: assigned.
-    conflicts := work select: [:oid | | r | r := db latestRecord: oid. r notNil and: [r commit > snapshot and: [r commit ~= (versionOf at: oid ifAbsent: [0])]]].
+    conflicts := work select: [:oid | | r | r := db latestRecord: oid. r notNil and: [r commit > snapshot and: [r commit ~= (versionOf at: oid ifAbsent: [0]) and: [(db movedSince: (versionOf at: oid ifAbsent: [0]) record: r) not]]]].
     "sérialisable : aussi les objets chargés (ils contiennent les objets lus) modifiés depuis l'instantané"
     serializable == true ifTrue: [conflicts := (Set new addAll: conflicts; addAll: self readConflicts; yourself) asOrderedCollection].
     "objets à conflits réduits : relus à la dernière version, leurs opérations rejouées (89-dbconcur.st)"
@@ -1211,7 +1238,11 @@ Object subclass: DbSession [
         x dbStubDb db == db ifTrue: [^DbError signal: 'db: object of another session'].
         "stub d'une autre base : son objet, copié ici comme objet nouveau"
         x := x dbStubDb fault: x]].
-    (oids includesKey: x) ifTrue: [^oids at: x].
+    (oids includesKey: x) ifTrue: [| o |
+      o := oids at: x.
+      "objet rendu par le GC de la base, encore tenu ici : réécrit (89-dbgc.st)"
+      (db isFreed: o) ifTrue: [self resurrect: x oid: o work: work].
+      ^o].
     "le mandataire d'un bord (89-vatmembrane.st) ne s'écrit pas : l'écrire emporterait son objet
      entier ; on ne lui envoie que dbIsStub (qu'il traite lui-même) et class (après : un stub
      se chargerait)"

@@ -124,7 +124,7 @@ ObjectDB class extend [
     v latestRecordsDo: [:oid :last | | a |
       a := cp latestRecord: oid.
       (a isNil or: [a commit ~= last commit or: [a offset ~= last offset or: [a segment ~= last segment]]]) ifTrue: [bad := bad + 1]].
-    cp oidCount = v oidCount ifFalse: [bad := bad + 1].
+    cp liveCount = v liveCount ifFalse: [bad := bad + 1].
     bad > 0 ifTrue: [r problem: 'le point de reprise ne correspond pas au journal (' , bad printString , ' écart(s))']
   ]
   "index sur disque du point de reprise le plus récent : chaque page lue (sommes vérifiées), nombre d'oids"
@@ -162,8 +162,8 @@ ObjectDB class extend [
             ifTrue: [(seen includes: x) ifFalse: [queue add: x]]
             ifFalse: [r problem: 'oid ' , oid printString , ' désigne l''oid ' , x printString , ' qui n''existe pas']]]].
     r stat: 'objets atteignables' put: seen size.
-    r stat: 'objets inatteignables' put: v oidCount - seen size.
-    v oidCount > seen size ifTrue: [r note: 'objets inatteignables : place rendue par compact:'].
+    r stat: 'objets inatteignables' put: v liveCount - seen size.
+    v liveCount > seen size ifTrue: [r note: 'objets inatteignables : rendus par db collectGarbage (en ligne) ou compact: (hors ligne)'].
     missing > 0 ifTrue: [r note: missing printString , ' objet(s) de classe disparue (DbUnknown)'].
     outdated > 0 ifTrue: [r note: outdated printString , ' objet(s) de forme dépassée (upgrade)']
   ]

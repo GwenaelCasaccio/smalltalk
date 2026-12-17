@@ -375,3 +375,55 @@ tenue au commit (âge, ville d'une adresse traversée, retrait, ajout), transact
 ajouté à une collection remplie, types, genre mélangé, index abîmé exprès trouvé par
 `verifyIndexes` puis réparé par `rebuildIndexes`, différentiel sur 89 âges, `ObjectDB verify:` ;
 aussi sous les quatre variantes ; programmes 6x inchangés. Cliquet `#serviceMethods` 795 → 797.
+
+## Base objet serveur, étape 6 : GC en ligne et rétention (#290, 2026-12-17)
+
+`89-dbgc.st` ; journal (`89-dblog.st` : segment rendu, lecture d'un segment sans l'état partagé),
+base (`89-dbbase.st` : versions vides, relogements, `recordFor:at:` d'un seul tenant), coordinateur
+(`89-dbstone.st`), `verify:` (`89-dbtools.st`).
+- **Objets rendus** (`db collectGarbage`) : marquage sans verrou à l'instantané S (dernier commit au
+  départ ; S gardé pour l'élagage, oids écrits depuis notés par `noteFrame:`), puis candidats (non
+  atteints, dernière version d'avant S, relevés hors du verrou), puis versions vides (taille 0,
+  méta `'gc'`) par lots de 256 sous le verrou des commits. Chaque lot regarde d'abord les versions
+  écrites depuis (incrémental : un oid n'est relu qu'au-delà du dernier commit vu) : un candidat
+  qu'elles désignent, et ce qu'il désigne, est gardé. Une session plus ancienne que S : rien n'est
+  rendu (`waited`). Un objet rendu encore tenu en mémoire et rangé de nouveau est réécrit à son
+  commit (`resurrect:`), un stub d'un objet rendu donne `DbError` ; une session qui rafraîchit ne
+  relit pas un objet rendu. `includesOid:`, `latestRecordsDo:` n'ont plus les objets rendus, lire
+  une version vide est un `DbError`.
+- **Nettoyage du journal** : les segments se rendent du plus ancien, jamais le dernier, quand aucune
+  de leurs versions n'est plus visible à l'horizon (plus ancien instantané, rétention en commits,
+  étiquettes ; rétention en secondes sur l'heure des trames). Les dernières versions encore
+  vivantes sont d'abord relogées (commit `'gc-move'`, même contenu ; pas un conflit : `isMoved`,
+  `movedSince:record:`, aussi au coordinateur) et le segment est repris aussitôt. Avant de rendre :
+  formes du segment déclarées de nouveau (une relecture complète doit les trouver ; trouvé par
+  `verify:` : « unknown class id 1 »), point de reprise, puis le segment remplacé par sa marque
+  `ODBGONE` + premier et dernier commit (relue à la reprise, ses commits sautés). Seulement avec
+  l'accès exclusif aux fichiers (`exclusiveDo:` : verrou `users`), sinon sauté (`skipped`).
+- Rétention : `db retention commits: n`, `seconds: s` ; étiquettes `db tag: 'nom'`, `untag:`, `tags`
+  (fichier `tags`, écrit à côté puis renommé).
+- Coordinateur : `stone collectGarbage`, chaque passage sous le verrou du journal hors d'un bail,
+  commits du GC servis aux clients ; une version vide venue d'un client est refusée. Un client
+  apprend les objets rendus par les résumés (taille 0) ; il ne sait pas qu'une version est relogée
+  (le résumé ne le dit pas) : son contrôle local peut voir un conflit que le coordinateur n'aurait
+  pas vu (rare : seules les versions froides du plus ancien segment sont relogées).
+- Défauts trouvés par le banc, en temps réel : `framesIn:do:` changeait `lastCommit` du journal
+  pendant que l'écrivain faisait ses commits (numérotation cassée) ; `recordFor:at:` parcourait la
+  liste des versions pendant que l'élagage d'un commit d'un autre processus la raccourcissait
+  (défaut d'avant, possible pour toute session : parcours d'un seul tenant).
+
+Mesures (`bench/realtime/odbgc.st`, vrais fichiers, 20 000 objets gardés, 20 000 rendus, segments
+de 1 Mo, un écrivain qui fait des commits sans arrêt) : marquage 5,4 s (sans verrou), GC 25 s,
+verrou tenu au plus 118 ms (lots de 256 ; 1 496 ms avec des lots de 4 096 et la lecture de l'index
+sous le verrou) ; commits de l'écrivain : médiane 3 ms. Le plus long, 3 s, est le point de reprise
+automatique qui suit (il inscrit les 20 000 versions vides dans les pages) : sans point de reprise
+automatique, 0,5 s au plus (l'écrivain seul : 0,27 s). Second passage : 20 003 versions relogées,
+segment rendu ; journal 532 → 922 Ko (les 4 500 commits de l'écrivain y sont), 659 → 255 Ko
+au passage sans point de reprise automatique (deux segments rendus). `verify:` : aucun problème.
+
+Tests : `tests/stl/66-db-gc.st` — objets rendus, second GC sans rien, objet rangé de nouveau pendant
+le marquage gardé, session plus ancienne (attente), objet rendu tenu réécrit, stub refusé,
+segments rendus et place, relogement sans conflit pour une session qui avait lu avant, rétention
+en commits et étiquette, relecture et `verify:`, test aléatoire différentiel (120 opérations, GC
+tous les 15, relecture), coordinateur ; aussi sous les quatre variantes ; programmes 6x inchangés.
+Cliquet `#serviceMethods` 797 → 806.
