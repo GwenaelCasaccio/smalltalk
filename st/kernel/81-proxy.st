@@ -154,5 +154,107 @@ Boolean extend [
   mustBeBoolean [ ^self ]
 ]
 
+"chargement paresseux (#265) : le mandataire tient la place d'un objet pas encore chargé (une
+ classe le plus souvent) ; le premier message évalue le bloc de chargement, et tous vont ensuite à
+ l'objet obtenu. Posé sous un nom (Proxy class>>lazyAt:in:loading:, dans Smalltalk ou un autre
+ dictionnaire tenu par l'appelant), le nom est relié à l'objet chargé : le code qui le nomme ne passe
+ plus par le mandataire. Pas de déballage : une primitive qui
+ reçoit le mandataire échoue (sa cible n'est pas l'objet chargé)"
+ProxyHandler subclass: LazyHandler [
+  | loader loaded names key |
+  LazyHandler class >> loading: aBlock [ ^self new setLoader: aBlock at: nil in: nil ]
+  LazyHandler class >> loading: aBlock at: aKey in: aDictionary [ ^self new setLoader: aBlock at: aKey in: aDictionary ]
+  setLoader: aBlock at: aKey in: aDictionary [ loader := aBlock. key := aKey. names := aDictionary ]
+  isLoaded [ ^loader isNil ]
+  loaded [
+    | b |
+    loader isNil ifTrue: [^loaded].
+    b := loader.
+    loaded := b value.
+    loader := nil.
+    names isNil ifFalse: [names at: key put: loaded].
+    ^loaded
+  ]
+  allowsUnwrapping [ ^false ]
+  proxy: aProxy target: t send: aSelector [
+    aSelector == #identityHash ifTrue: [^self identityHashOf: aProxy].
+    ^super proxy: aProxy target: self loaded send: aSelector
+  ]
+  proxy: aProxy target: t send: aSelector with: a [
+    aSelector == #~~ ifTrue: [^(aProxy == a) not].
+    ^super proxy: aProxy target: self loaded send: aSelector with: a
+  ]
+  proxy: aProxy target: t send: aSelector with: a with: b [ ^super proxy: aProxy target: self loaded send: aSelector with: a with: b ]
+  proxy: aProxy target: t send: aSelector with: a with: b with: c [
+    ^super proxy: aProxy target: self loaded send: aSelector with: a with: b with: c
+  ]
+  proxy: aProxy target: t send: aSelector withArguments: args [ ^super proxy: aProxy target: self loaded send: aSelector withArguments: args ]
+]
+
+Proxy class extend [
+  "mandataire qui charge son objet au premier message (LazyHandler)"
+  lazy: aBlock [ ^self target: nil handler: (LazyHandler loading: aBlock) ]
+  "idem, posé sous aKey dans aDictionary (Smalltalk pour une globale) et remplacé par l'objet chargé"
+  lazyAt: aKey in: aDictionary loading: aBlock [
+    | p |
+    p := self target: nil handler: (LazyHandler loading: aBlock at: aKey in: aDictionary).
+    aDictionary at: aKey put: p.
+    ^p
+  ]
+]
+
+"mandataire d'une méthode (#265) : il prend la place d'une méthode dans sa classe et reçoit chaque
+ appel par run:with:in: (par défaut : la méthode d'origine, exécutée sans être cherchée) ; une
+ sous-classe enveloppe l'appel (trace, mesure). La méthode d'origine n'est pas recompilée : un relais
+ d'une ligne, qui désigne le mandataire par un littéral, est installé à sa place ; uninstall remet
+ l'originale. Ni le relais ni le retour ne sont notés dans l'historique des classes."
+Object subclass: MethodProxy [
+  | method relay |
+  MethodProxy class >> on: aMethod [ ^self new setMethod: aMethod ]
+  MethodProxy class >> on: aClass selector: aSymbol [ ^self on: (aClass compiledMethodAt: aSymbol) ]
+  setMethod: aMethod [ method := aMethod ]
+  method [ ^method ]
+  selector [ ^method selector ]
+  methodClass [ ^method methodClass ]
+  isInstalled [ ^relay notNil and: [(self methodClass compiledMethodAt: self selector ifAbsent: [nil]) == relay] ]
+  "chaque appel de la méthode enveloppée : à redéfinir"
+  run: aSelector with: anArray in: aReceiver [ ^method valueWithReceiver: aReceiver arguments: anArray ]
+  install [
+    | m |
+    self isInstalled ifTrue: [^self].
+    m := self methodClass primCompile: self relaySource.
+    (m isKindOf: CompiledMethod) ifFalse: [^self error: 'cannot install a proxy of ' , method printString].
+    m literals do: [:l | (l class == Array and: [l size = 1]) ifTrue: [l at: 1 put: self]].
+    relay := m
+  ]
+  uninstall [
+    self isInstalled ifFalse: [^self].
+    self methodClass primInstall: method selector: self selector.
+    relay := nil
+  ]
+  "pendant aBlock seulement"
+  during: aBlock [ self install. ^aBlock ensure: [self uninstall] ]
+  relaySource [
+    | sel parts args ws |
+    sel := self selector asString.
+    ws := WriteStream on: String new.
+    method numArgs = 0
+      ifTrue: [ws nextPutAll: sel. args := '{}']
+      ifFalse: [
+        (sel includes: $:)
+          ifTrue: [
+            parts := 0.
+            sel do: [:c |
+              ws nextPut: c.
+              c = $: ifTrue: [parts := parts + 1. ws nextPutAll: ' a'; print: parts; space]]]
+          ifFalse: [ws nextPutAll: sel; nextPutAll: ' a1'].
+        args := String new: 0.
+        1 to: method numArgs do: [:i | args := args , (i = 1 ifTrue: ['{a'] ifFalse: ['. a']) , i printString].
+        args := args , '}'].
+    ws nextPutAll: ' [ ^#(nil) first run: '; print: self selector; nextPutAll: ' with: '; nextPutAll: args; nextPutAll: ' in: self ]'.
+    ^ws contents
+  ]
+]
+
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Boolean Error LiveObjectMirror Object"
+"requires: Array Boolean CompiledMethod Error LiveObjectMirror Object String WriteStream"

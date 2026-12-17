@@ -337,3 +337,20 @@ Avec cela, une campagne de 2 minutes (548 exécutions) n'a aucun constat. `proxy
 Le reste, environ +7 %, est l'échec de la recherche sur la classe `Proxy`. Il n'est payé que sur le chemin lent : un objet ordinaire ne fait aucun test de plus. La référence de `edge` est relevée à 25 147.
 
 **Ce qui n'est pas fait.** Les caches en ligne du JIT et les profils de l'optimiseur adaptatif ne reconnaissent pas encore les mandataires : un envoi à un mandataire y passe par le chemin lent ci-dessus.
+
+## Étape 5 : blocs, méthodes, chargement paresseux (#265, 2026-12-17)
+
+**Les blocs.** Il n'y avait rien à faire : un mandataire de bloc reçoit `value…` et `numArgs` par la règle commune. `testBlockProxies` le vérifie pour `collect:`, le tri, `on:do:`, `ensure:`, `and:` et les gestionnaires d'exceptions. Les formes inlinées n'ont pas changé.
+
+**Les méthodes.** Une méthode s'enveloppe par un `MethodProxy` (`81-proxy.st`). Il installe dans la classe un relais d'une ligne, généré d'après le sélecteur (`at: a1 put: a2 [ ^#(nil) first run: #at:put: with: {a1. a2} in: self ]`), dont le littéral est rempli par le mandataire après la compilation (`primCompile:`, donc sans l'historique des classes). `uninstall` remet la méthode d'origine par `primInstall:selector:`.
+
+Ranger un objet quelconque dans la table des méthodes aurait demandé de changer la recherche, le JIT, l'optimiseur et le vérificateur : le relais est une méthode ordinaire pour tous. La méthode d'origine s'exécute sans être cherchée grâce à `CompiledMethod>>valueWithReceiver:arguments:`. C'est la primitive 141 (`compiledMethodValueWithReceiver`) étendue à deux arguments, sans primitive nouvelle ni changement du contrat :
+- `activate-from-array!` (`47-reflect.lisp`) copie les éléments du tableau dans le nouveau contexte ;
+- le tableau doit avoir autant d'éléments que la méthode a d'arguments, et le receveur hériter de la classe de la méthode (`runnable-doit?`) ;
+- sinon le repli lève une `Error`.
+
+`testMethodProxyTraces` couvre `fact:` récursive (5 appels tracés, 120), un sélecteur à deux mots-clés, un binaire et un unaire, et le retour de la même méthode. `testValueWithReceiverArguments` couvre les refus.
+
+**Le chargement paresseux.** `LazyHandler` (`Proxy lazy:`, `Proxy lazyAt:in:loading:`) évalue son bloc au premier message, puis relie le nom à l'objet chargé. C'est l'espace de noms passé par l'appelant, et non `Smalltalk` nommé dans le noyau : le cliquet `#serviceMethods` reste inchangé. `testLazyClassLoadsOnFirstSend` vérifie qu'une classe est chargée une seule fois, au premier `new`, que `identityHash` ne charge pas, et que la globale est reliée.
+
+**Pas fait.** Les classes dont les instances seraient cherchées par un gestionnaire (« classe mandataire » au sens de Ghost) demanderaient que la recherche des méthodes du runtime connaisse les mandataires. C'est laissé de côté.

@@ -63,6 +63,34 @@ Le cœur n'hérite pas d'`Object` : ses méthodes n'envoient à `self` que ses p
 
 Le cœur ne sort jamais : là où l'identité compte (argument, réponse, rappel), ses méthodes nomment `proxy` et non `self`. Le cœur n'est jamais déballé pour une primitive.
 
+## Blocs, méthodes, chargement paresseux
+
+**Un bloc** se met sous un mandataire comme tout objet : `value`, `value:`… et `numArgs` passent par le gestionnaire partout où le bloc est reçu par un envoi (`collect:`, tri, `on:do:`, `ensure:`, `and:`). Les formes inlinées (`ifTrue:`, `whileTrue:`, `to:do:` avec un bloc littéral) ne sont pas des envois et n'acceptent qu'un bloc littéral : rien n'a changé pour elles.
+
+**Une méthode** s'enveloppe par un `MethodProxy`. Une sous-classe redéfinit `run: sélecteur with: arguments in: receveur`, et `super` exécute la méthode d'origine sans la chercher (`CompiledMethod>>valueWithReceiver:arguments:`) :
+
+```smalltalk
+MethodProxy subclass: Trace [
+  run: s with: args in: r [ Transcript showCr: s , ' ' , args printString. ^super run: s with: args in: r ]
+]
+(Trace on: Integer selector: #factorial) during: [10 factorial]
+```
+
+- `install` remplace la méthode dans sa classe par un relais d'une ligne, qui désigne le mandataire par un littéral ; la méthode d'origine n'est pas recompilée.
+- `uninstall` remet l'originale, le même objet. `during:` fait les deux autour d'un bloc.
+- L'historique des classes ne note ni l'un ni l'autre.
+- Le relais est une méthode ordinaire : le JIT et l'optimiseur le traitent comme tel, et l'installation invalide les caches comme toute installation.
+- Les méthodes scellées (`SmallInteger>>+` & co) restent refusées.
+
+**Chargement paresseux.** `Proxy lazy: [chargement]` tient la place d'un objet pas encore chargé :
+- le premier message évalue le bloc, et tous les messages vont ensuite à l'objet obtenu ;
+- `identityHash` et `~~` ne chargent pas ;
+- `Proxy lazyAt: #Nom in: Smalltalk loading: [...]` pose le mandataire sous un nom, puis relie le nom à l'objet chargé, une classe le plus souvent. Le code qui nomme la classe ne passe alors plus par le mandataire.
+
+Le gestionnaire ne déballe pas : une primitive qui reçoit le mandataire en argument échoue.
+
+Une classe dont les instances seraient elles-mêmes cherchées par un gestionnaire (les instances d'une classe mandataire) n'est pas proposée : la recherche des méthodes reste celle du runtime.
+
 ## Mandataires du noyau
 
 | Mandataire | Forme | Protocole propre | Tout autre message |

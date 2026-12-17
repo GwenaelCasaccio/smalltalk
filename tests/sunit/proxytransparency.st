@@ -32,6 +32,29 @@ Object subclass: PtThing [
   a: a b: b c: c d: d [ ^a + b + c + d ]
 ]
 
+"compte les value… d'un bloc enveloppé (#265)"
+ProxyHandler subclass: PtBlockCounter [
+  | n |
+  n [ ^n ifNil: [0] ]
+  proxy: p target: t send: s [ s == #value ifTrue: [n := self n + 1]. ^super proxy: p target: t send: s ]
+  proxy: p target: t send: s with: a [ s == #value: ifTrue: [n := self n + 1]. ^super proxy: p target: t send: s with: a ]
+  proxy: p target: t send: s with: a with: b [ s == #value:value: ifTrue: [n := self n + 1]. ^super proxy: p target: t send: s with: a with: b ]
+]
+
+"méthodes enveloppées par un mandataire de méthode (#265)"
+Object subclass: PtWrapped [
+  foo [ ^1 ]
+  at: a put: b [ ^a * b ]
+  + y [ ^y - 1 ]
+  fact: n [ ^n <= 1 ifTrue: [1] ifFalse: [n * (self fact: n - 1)] ]
+]
+
+MethodProxy subclass: PtTrace [
+  | log |
+  log [ ^log ifNil: [log := OrderedCollection new] ]
+  run: aSelector with: args in: aReceiver [ self log add: aSelector -> args. ^super run: aSelector with: args in: aReceiver ]
+]
+
 TestCase subclass: ProxyTransparencyTest [
   ProxyTransparencyTest class >> defaultTimeoutMs [ ^60000 ]
   ProxyTransparencyTest class >> expectedFailures [ ^self knownLeaks ]
@@ -252,6 +275,70 @@ TestCase subclass: ProxyTransparencyTest [
           (m primitive <= 0 and: [(src includesSubstring: '^') not or: [(src includesSubstring: '^self ]') or: [src includesSubstring: '^self.']]])
             ifTrue: [bad add: c name , '>>' , s]]]].
     (self expect: bad asArray) to equal: #()
+  ]
+
+  "mandataire d'un bloc (#265) : value… et numArgs passent par le gestionnaire, partout où un bloc
+   est attendu par un envoi (collections, tri, exceptions, ensure:)"
+  testBlockProxies [
+    | h b |
+    h := PtBlockCounter new.
+    b := Proxy target: [:x | x * 2] handler: h.
+    (self expect: (b value: 3)) to equal: 6.
+    (self expect: b numArgs) to equal: 1.
+    (self expect: (#(1 2 3) collect: b) asArray) to equal: #(2 4 6).
+    (self expect: h n) to equal: 4.
+    b := Proxy target: [:x :y | x > y] handler: h.
+    (self expect: (#(3 1 2) asSortedCollection: b) asArray) to equal: #(3 2 1).
+    b := Proxy target: [42] handler: h.
+    (self expect: ([b value] ensure: [nil])) to equal: 42.
+    (self expect: (b on: Error do: [:e | 0])) to equal: 42.
+    (self expect: ([1 / 0] on: ZeroDivide do: (Proxy target: [:e | -1] handler: h))) to equal: -1.
+    (self expect: (true and: b)) to equal: 42
+  ]
+
+  "mandataire de méthode (#265) : il trace les appels sans changer les résultats, récursion comprise,
+   puis la méthode d'origine revient, la même"
+  testMethodProxyTraces [
+    | w p orig |
+    w := PtWrapped new.
+    orig := PtWrapped >> #fact:.
+    p := PtTrace on: PtWrapped selector: #fact:.
+    p during: [(self expect: (w fact: 5)) to equal: 120. (self expect: p isInstalled) to beTrue].
+    (self expect: (p log collect: [:a | a value first]) asArray) to equal: #(5 4 3 2 1).
+    (self expect: (PtWrapped >> #fact:) == orig) to beTrue.
+    (self expect: (w fact: 5)) to equal: 120.
+    (self expect: p log size) to equal: 5.
+    p := PtTrace on: PtWrapped selector: #at:put:.
+    p during: [(self expect: (w at: 3 put: 4)) to equal: 12].
+    p := PtTrace on: PtWrapped selector: #+.
+    p during: [(self expect: w + 5) to equal: 4].
+    p := PtTrace on: PtWrapped selector: #foo.
+    p during: [(self expect: w foo) to equal: 1].
+    (self expect: p log first) to equal: #foo -> #()
+  ]
+
+  "la méthode d'origine s'exécute sans être cherchée, avec ses arguments vérifiés"
+  testValueWithReceiverArguments [
+    (self expect: ((PtWrapped >> #at:put:) valueWithReceiver: PtWrapped new arguments: #(6 7))) to equal: 42.
+    (self expect: [(PtWrapped >> #at:put:) valueWithReceiver: PtWrapped new arguments: #(6)]) to raise: Error.
+    (self expect: [(PtWrapped >> #at:put:) valueWithReceiver: 3 arguments: #(6 7)]) to raise: Error
+  ]
+
+  "chargement paresseux (#265) : une classe chargée au premier envoi, puis le nom relié à elle"
+  testLazyClassLoadsOnFirstSend [
+    | n p |
+    n := 0.
+    p := Proxy lazyAt: #PtLazyClass in: Smalltalk loading: [n := n + 1. PtWrapped].
+    [(self expect: n) to equal: 0.
+     p identityHash.
+     (self expect: n) to equal: 0.
+     (self expect: p new foo) to equal: 1.
+     (self expect: p name) to equal: #PtWrapped.
+     (self expect: n) to equal: 1.
+     (self expect: (Smalltalk at: #PtLazyClass)) to beIdenticalTo: PtWrapped.
+     (self expect: (p new at: 2 put: 3)) to equal: 6.
+     (self expect: n) to equal: 1]
+      ensure: [(Smalltalk includesKey: #PtLazyClass) ifTrue: [Smalltalk removeKey: #PtLazyClass]]
   ]
 
   "outils : afficher et inspecter ne déclenchent pas le mandataire ; la cible à la demande"

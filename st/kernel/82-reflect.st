@@ -241,6 +241,15 @@ CompiledMethod extend [
     (self primVerifyIn: self methodClass) ifNotNil: [:why | ^InvalidMethod new signal: 'invalid method: ' , why].
     ^self error: 'cannot run this method with this receiver'
   ]
+  "exécute la méthode sur anObject avec les éléments de anArray pour arguments, sans la chercher
+   (mandataires de méthodes, MethodProxy)"
+  valueWithReceiver: anObject arguments: anArray [
+    <primitive: #compiledMethodValueWithReceiver>
+    (anArray class == Array and: [anArray size = numArgs])
+      ifFalse: [^self error: 'valueWithReceiver:arguments: needs an Array of ' , numArgs printString , ' arguments'].
+    (self primVerifyIn: self methodClass) ifNotNil: [:why | ^InvalidMethod new signal: 'invalid method: ' , why].
+    ^self error: 'cannot run this method with this receiver'
+  ]
   "nil si la méthode est correcte pour des receveurs de aClass (elle est alors gelée), sinon la
    raison du refus (vérificateur du runtime, 22-verify.lisp)"
   primVerifyIn: aClass [ <primitive: #compiledMethodVerifyIn> ^'not a method' ]
