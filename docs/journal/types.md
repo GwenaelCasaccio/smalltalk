@@ -838,3 +838,46 @@ sauf ceux corrigés) ; les autres candidats ne retiraient rien de mesuré :
   environnement neuf ; écriture dans le code et mêmes octets par `StCompiler` et par le compilateur
   actif ; commande de la CLI vers la sortie et vers un fichier ; shell ; Browser jusqu'à la
   confirmation).
+
+### Étape 6 : conversion des paquets à setters (#278)
+
+- Déclarations extraites, validées puis relues pour Agenda, Tableur, Bureau-Composants (avec les
+  types observés pendant `calendar`, `sheet`, `widgetlook` : `EXTRACT=1 ./bench/observe.sh`),
+  Discussion et Données-Registre (sans suite à eux : `st typecheck --extract --package`), dans
+  `st/kernel/99-xtypesextracted.st` (une sous-classe de `TypeDeclarations` par paquet, une
+  déclaration par ligne ; catégorie Types par le préfixe `99-xtypes`).
+- Deux défauts de la validation (étape 4) trouvés par la ligne de base de tout le système, qui
+  signalait 26 problèmes nouveaux au premier essai :
+  - la copie de l'environnement gardait les résultats inférés des méthodes : déclarer une variable
+    (`MarkdownViewer.rendered : Array<any> | nil`) changeait le résultat de son accesseur
+    (`renderedFor:`), mais l'appelant était revérifié avec l'ancien. `forgetDerived` après chaque
+    proposition posée ou retirée ;
+  - les paquets étaient validés un à un et chaque proposition seule : vérification d'ensemble à la
+    fin (`TypeProposals>>settle`, `togetherProblems` : toutes les retenues posées dans une copie
+    neuve ; la retenue en cause d'un problème nouveau est rejetée, jusqu'à ce qu'il n'y en ait
+    plus).
+  Après régénération : Agenda 220 retenues / 24 rejetées, Tableur 303 / 42, Bureau-Composants
+  554 / 37, Discussion 343 / 20, Données-Registre 66 / 0 ; un seul problème nouveau restait
+  (`Object>>spill`, extension du Tableur sur `Object`, appelle `SheetSpill on: self` : `on:` est
+  défini par beaucoup de classes, ses expéditeurs hors de la base ne sont pas revérifiés).
+- Relecture : `SheetSpill class>>on:` élargi à `any` (ci-dessus), `DataType class>>oneOf:` à
+  `Collection` (une seule collection vue dans le système, mais l'API prend toute collection). Le
+  reste gardé : 124 signatures ont un résultat `any` (seul l'argument est utile : la signature
+  écrite dans le code ou à part déclare aussi le résultat, comme un pragma `<args:>` seul).
+- Mesures (`./bench/types.sh`, part de `any` par paquet : envois, temporaires, arguments,
+  variables ; puis la couverture `st typecheck --coverage`) :
+
+  | Paquet | any avant | any après | Méthodes déclarées | Variables déclarées |
+  |---|---|---|---|---|
+  | Agenda | 57 54 100 100 | 34 43 33 33 | 4 → 58 % | 0 → 66 % |
+  | Tableur | 59 58 100 100 | 36 46 56 14 | 5 → 57 % | 0 → 81 % |
+  | Bureau-Composants | 59 69 100 100 | 46 58 79 38 | 1 → 57 % | 0 → 56 % |
+  | Discussion | 53 62 100 100 | 41 55 87 53 | 1 → 40 % | 0 → 52 % |
+  | Données-Registre | 51 53 100 100 | 43 48 93 43 | 1 → 32 % | 0 → 51 % |
+
+  Tout le système : arguments any 97 → 93 %, variables 99 → 91 %, receveurs 57 → 54 %. Ligne de
+  base inchangée (11 problèmes, aucun nouveau). Planchers des cinq paquets ajoutés à
+  `tests/sunit/typecoverage.st`.
+- Ce qui reste `any` dans ces paquets : les méthodes appelées seulement par le runtime, nommées
+  comme donnée (actions, menus) ou par des receveurs inconnus, et les rejets (surtout un nil
+  possible : épique #280).

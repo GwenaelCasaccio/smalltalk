@@ -5,6 +5,8 @@
 # normal, en mode proposition, et en mode proposition avec les types observés (TypeFacts>>
 # anyOriginReport), changements dus aux usages, validation des propositions (TypeProposals). Le programme est écrit dans tests/stl, lancé, puis retiré.
 #   ./bench/observe.sh Agenda calendar
+# EXTRACT=1 : seulement l'extraction (TypeExtraction avec les types observés) et le texte de la
+# déclaration à part, entre les lignes « ==== début » et « ==== fin »
 set -eu
 pkg=${1:?paquet}
 suite=${2:?suite}
@@ -28,6 +30,12 @@ Eval [
     during: [(TestSuite forClasses: classes named: 'observation') run].
   Transcript showCr: '== $pkg, suite $suite (' , classes size printString , ' classes de tests, '
     , obs observedMethodCount printString , ' méthodes observées)'.
+  '${EXTRACT:-}' = '1' ifTrue: [| x |
+    x := TypeExtraction package: '$pkg'.
+    x observer: obs; run.
+    Transcript show: x report; showCr: '==== début'.
+    Transcript show: (x declarationsSourceNamed: (TypecheckCommand declarationsNameOf: '$pkg')); showCr: '==== fin'.
+    ^nil].
   Transcript showCr: '-- normal'.
   f := TypeFacts package: '$pkg'. f run. Transcript show: f anyOriginReport.
   Transcript showCr: '-- proposition'.
@@ -50,5 +58,5 @@ Eval [
 EOS
 } > "$tmp.st"
 STL_ONLY=$name STL_BLESS=1 cargo test --release --test smalltalk smalltalk_programs > /dev/null 2>&1 || true
-if [ -f "$tmp.txt" ]; then grep -vE '^  [0-9]+  (argument|variable)|^détail|^  [0-9]+  [a-zA-Z]' "$tmp.txt"; else
+if [ -n "${EXTRACT:-}" ] && [ -f "$tmp.txt" ]; then cat "$tmp.txt"; elif [ -f "$tmp.txt" ]; then grep -vE '^  [0-9]+  (argument|variable)|^détail|^  [0-9]+  [a-zA-Z]' "$tmp.txt"; else
   STL_ONLY=$name cargo test --release --test smalltalk smalltalk_programs 2>&1 | grep -a -A30 'stdout ----' | head -40; fi

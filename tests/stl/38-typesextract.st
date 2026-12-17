@@ -24,7 +24,9 @@ Eval [
   | x src e info m n dk b initials |
   x := TypeExtraction classes: {ExBox. ExUse}.
   x run.
-  x report displayNl.
+  "le rapport sans sa durée (horloge du processus : change avec le code exécuté)"
+  {x proposals accepted size. x proposals rejected size} printNl.
+  (x proposals rejected collect: [:r | (r at: 1) , ' ; ' , (r at: 2)]) asArray printNl.
   src := x declarationsSourceNamed: 'ExTypes'.
   src displayNl.
   "relu : syntaxe, puis chargé et appliqué à un environnement neuf"
@@ -54,6 +56,7 @@ Eval [
   "shell"
   ((TypecheckCommand new extract: 'Sans-paquet') includesSubstring: 'TypeDeclarations subclass: SansPaquetTypes') printNl.
   (TypecheckCommand declarationsNameOf: 'Bureau-Composants') printNl.
+  (TypecheckCommand declarationsNameOf: 'Données-Registre') printNl.
   "st typecheck --extract (même méthode que la CLI) : sur la sortie, puis dans un fichier"
   [| out code |
     out := WriteStream on: String new.

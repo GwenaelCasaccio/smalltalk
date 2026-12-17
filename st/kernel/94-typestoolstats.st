@@ -313,11 +313,17 @@ TypecheckCommand extend [
   "types extraits d'un paquet (épique #279) : propositions validées et texte d'une déclaration à
    part, sans rien écrire"
   extract: aPackage [ ^self class extractionTextOf: (TypeExtraction package: aPackage) named: (self class declarationsNameOf: aPackage) ]
+  "nom d'une classe : lettres sans accents (Données-Registre -> DonneesRegistreTypes)"
   TypecheckCommand class >> declarationsNameOf: aPackage [
-    | s up |
+    | s up plain |
+    plain := aPackage.
+    #(#('é' 'e') #('è' 'e') #('ê' 'e') #('ë' 'e') #('à' 'a') #('â' 'a') #('ç' 'c') #('î' 'i') #('ï' 'i') #('ô' 'o') #('û' 'u') #('ù' 'u')
+      #('É' 'E') #('È' 'E') #('À' 'A') #('Ç' 'C')) do: [:p | | i |
+        [(i := plain indexOfSubstring: (p at: 1)) > 0] whileTrue: [
+          plain := (plain copyFrom: 1 to: i - 1) , (p at: 2) , (plain copyFrom: i + (p at: 1) size to: plain size)]].
     s := WriteStream on: String new.
     up := true.
-    aPackage do: [:c | c isLetter ifTrue: [s nextPut: (up ifTrue: [c asUppercase] ifFalse: [c]). up := false] ifFalse: [up := true]].
+    plain do: [:c | c isLetter ifTrue: [s nextPut: (up ifTrue: [c asUppercase] ifFalse: [c]). up := false] ifFalse: [up := true]].
     s nextPutAll: 'Types'.
     ^s contents
   ]

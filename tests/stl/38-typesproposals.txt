@@ -1,6 +1,7 @@
-5
-('PvBox.label : String' 'PvBox.count : Integer' 'PvBox>>pvTwice: : pvTwice: Integer -> Integer' 'PvUse>>run : run -> Integer' )
-('PvBox>>pvShout: : pvShout: String -> String' )
-('PvOther>>other : argument 1 de #pvShout: : Integer au lieu de String' )
+9
+('PvBox.label : String' 'PvBox.count : Integer' 'PvBox>>pvTwice: : pvTwice: Integer -> Integer' 'PvLazy>>pvUse: : pvUse: Integer -> Integer' 'PvLazy>>reset : reset -> self' 'PvUse>>run : run -> Integer' )
+('PvLazy.cache : Array | nil' 'PvBox>>pvShout: : pvShout: String -> String' 'PvLazy>>pvGet: : pvGet: Integer -> Array | nil' )
+('PvLazy>>pvUse: : #size envoyé à une valeur peut-être nil (Array | nil)' 'PvOther>>other : argument 1 de #pvShout: : Integer au lieu de String' 'PvLazy>>pvUse: : #size envoyé à une valeur peut-être nil (Array | nil)' )
+0
 false
 nil

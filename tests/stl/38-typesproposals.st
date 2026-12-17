@@ -10,6 +10,14 @@ Object subclass: PvBox [
   pvTwice: n [ ^n * 2 ]
   pvShout: s [ ^s asUppercase ]
 ]
+"variable initialisée paresseusement, lue par une méthode appelée : le résultat inféré de pvGet:
+ dépend du type déclaré de cache (oublié à chaque proposition)"
+Object subclass: PvLazy [
+  | cache |
+  reset [ cache := nil ]
+  pvGet: w [ cache isNil ifTrue: [cache := Array new: w]. ^cache ]
+  pvUse: w [ ^(self pvGet: w) size ]
+]
 Object subclass: PvUse [
   run [
     | b |
@@ -17,6 +25,7 @@ Object subclass: PvUse [
     b pvLabel: 'a'; pvCount: 3.
     b pvTwice: 4.
     b pvShout: 'x'.
+    PvLazy new reset; pvUse: 3.
     ^b pvLabel size
   ]
 ]
@@ -27,7 +36,7 @@ Object subclass: PvOther [
 Eval [
   | f v before |
   "la proposition de pvShout: (String) est contredite par PvOther>>other, hors de la base"
-  f := TypeFacts on: {PvBox. PvUse}.
+  f := TypeFacts on: {PvBox. PvUse. PvLazy}.
   f beOptimistic; run.
   v := TypeProposals facts: f.
   v proposals size printNl.
@@ -35,6 +44,8 @@ Eval [
   (v accepted collect: [:a | a at: 1]) asArray printNl.
   (v rejected collect: [:a | a at: 1]) asArray printNl.
   (v rejected collect: [:a | a at: 2]) asArray printNl.
+  "les retenues posées ensemble : aucun problème nouveau"
+  v togetherProblems size printNl.
   "rien n'est écrit dans le code, ni dans l'environnement standard"
   ((PvBox >> #pvShout:) sourceString includesSubstring: '<') printNl.
   (TypeEnvironment standard declaredIvarType: 'label' in: PvBox) printNl

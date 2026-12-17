@@ -403,6 +403,7 @@ Object subclass: TypeProposals [
       why isNil
         ifTrue: [accepted add: {self describe: p. nil. p}]
         ifFalse: [rejected add: {self describe: p. why. p}]].
+    self settle.
     time := Delay clock - t0 // 1000
   ]
   "classes qui envoient chacun des sélecteurs en jeu : un seul parcours du système"
@@ -460,6 +461,9 @@ Object subclass: TypeProposals [
         old := (info sigs: side isMeta) at: m selector ifAbsent: [nil].
         (info sigs: side isMeta) at: m selector put: (TypeChecker sigOf: (StParser new parseMethod: (p at: 3))).
         self env noteChange: {m selector}].
+    "les résultats inférés gardés peuvent dépendre de ce qui vient d'être déclaré (variable lue par
+     un accesseur, résultat d'un appelé) : oubliés"
+    self env forgetDerived.
     after := self keysOf: cs except: m.
     m isNil ifFalse: [
       (TypeChecker checkMethod: (p at: 3) in: side env: self env) do: [:q |
@@ -472,7 +476,64 @@ Object subclass: TypeProposals [
         self env noteChange: {(p at: 2) name asSymbol}]
       ifFalse: [old isNil ifTrue: [(info sigs: side isMeta) removeKey: m selector] ifFalse: [(info sigs: side isMeta) at: m selector put: old].
         self env noteChange: {m selector}].
+    self env forgetDerived.
     ^(news asSortedCollection: [:a :b | a <= b]) first
+  ]
+  "vérification d'ensemble : les retenues posées toutes à la fois dans une copie neuve ; tant qu'un
+   problème nouveau apparaît dans une classe touchée, la retenue en cause est rejetée (celle de la
+   méthode du problème, sinon une variable de sa classe, sinon la dernière retenue qui touche sa
+   classe)"
+  settle [
+    | rounds news |
+    rounds := 0.
+    [rounds < 8 and: [(news := self togetherProblems) notEmpty]] whileTrue: [
+      rounds := rounds + 1.
+      news do: [:q | | a |
+        a := self culpritOf: q.
+        a isNil ifFalse: [
+          accepted remove: a.
+          rejected add: {a at: 1. 'ensemble : ' , (self keyOf: q). a at: 3}]]].
+    env := nil
+  ]
+  culpritOf: q [
+    | k |
+    k := q methodClass.
+    k isNil ifTrue: [^nil].
+    accepted do: [:a | | p |
+      p := a at: 3.
+      ((p at: 1) == #method and: [(p at: 2) methodClass == k and: [(p at: 2) selector == q selector]]) ifTrue: [^a]].
+    accepted do: [:a | | p |
+      p := a at: 3.
+      ((p at: 1) == #ivar and: [k instanceClass == (p at: 2) or: [k instanceClass inheritsFrom: (p at: 2)]]) ifTrue: [^a]].
+    accepted reverseDo: [:a | ((self touchedBy: (a at: 3)) includes: k instanceClass) ifTrue: [^a]].
+    ^nil
+  ]
+  "problèmes nouveaux (TypeProblem) des classes touchées par les retenues, posées ensemble"
+  togetherProblems [
+    | e0 e1 cs before r |
+    accepted isEmpty ifTrue: [^#()].
+    cs := IdentitySet new.
+    accepted do: [:a | cs addAll: (self touchedBy: (a at: 3))].
+    e0 := TypeEnvironment standard fork.
+    before := Dictionary new.
+    cs do: [:c | (TypeChecker checkClass: c env: e0) do: [:q | self count: (self keyOf: q) in: before]].
+    e1 := TypeEnvironment standard fork.
+    cs do: [:c | e1 loadAnnotationsOf: c].
+    accepted do: [:a | | p info side |
+      p := a at: 3.
+      (p at: 1) == #ivar
+        ifTrue: [(e1 ensureClass: (p at: 2) name) ivars at: (p at: 3) put: (TypeParser parse: (p at: 4))]
+        ifFalse: [
+          side := (p at: 2) methodClass.
+          ((e1 ensureClass: side instanceClass name) sigs: side isMeta) at: (p at: 2) selector put: (TypeChecker sigOf: (StParser new parseMethod: (p at: 3)))]].
+    e1 declarationsChanged; forgetDerived.
+    r := OrderedCollection new.
+    cs do: [:c | (TypeChecker checkClass: c env: e1) do: [:q | | k |
+      k := self keyOf: q.
+      (before at: k ifAbsent: [0]) > 0
+        ifTrue: [before at: k put: (before at: k) - 1]
+        ifFalse: [r add: q]]].
+    ^r
   ]
   report [
     | s |
@@ -563,7 +624,10 @@ Object subclass: TypeExtraction [
       #(1 2 3) do: [:j | (e at: j) isEmpty ifFalse: [
         s nl; nextPutAll: '    env '; nextPutAll: (#('class: ' 'class: ' 'classSide: ') at: j); print: n;
           nextPutAll: (j = 1 ifTrue: [' ivars: #('] ifFalse: [' sigs: #(']).
-        (e at: j) doWithIndex: [:x :k | k > 1 ifTrue: [s space]. s print: x].
+        "une signature par ligne, une variable (nom et type) par ligne"
+        (e at: j) doWithIndex: [:x :k |
+          k > 1 ifTrue: [(j > 1 or: [k odd]) ifTrue: [s nl; nextPutAll: '      '] ifFalse: [s space]].
+          s print: x].
         s nextPutAll: ').']]].
     s nl; nextPutAll: '  ]'; nl; nextPutAll: ']'; nl.
     ^s contents
