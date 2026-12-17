@@ -49,7 +49,7 @@ TypeDeclarations subclass: PrimitiveTypes [
       'value: any value: any value: any value: any -> any').
     env class: 'Context' sigs: #('primRestart: StructureMirror -> self' 'primReturnValue: any -> never' 'primUnwindValue: any -> never').
     env class: 'CompiledMethod' sigs: #('primRunWithReceiver: any -> any' 'primVerifyIn: any -> String | nil'
-      'valueWithReceiver: any -> any' 'isVatCode -> Boolean' 'primMarkVatCode -> self'
+      'valueWithReceiver: any -> any' 'valueWithReceiver: any arguments: Array -> any' 'isVatCode -> Boolean' 'primMarkVatCode -> self'
       'sendProfile -> Array | nil' 'optimizedVersion -> any').
     env class: 'Semaphore' sigs: #('signal -> self' 'wait -> self').
     env classSide: 'Wire' sigs: #('encode: any -> String' 'encodeValues: any -> String | nil' 'encode: any tag: Character -> String' 'decode: String -> any' 'decode: String from: Integer -> any').
@@ -126,6 +126,8 @@ TypeDeclarations subclass: PrimitiveTypes [
     env class: 'LiveObjectMirror' sigs: #('primClassOf: any -> any' 'primBasicSizeOf: any -> Integer'
       'primBasicAt: Integer of: any -> any' 'primInstVarAt: Integer of: any -> any').
     env class: 'ProxyHandler' sigs: #('targetOf: any -> any' 'identityHashOf: any -> Integer').
+    env class: 'ProxyCore' sigs: #('basicClass -> any' 'class -> any' 'perform: Symbol -> any' 'perform: Symbol with: any -> any'
+      'perform: Symbol with: any with: any -> any' 'perform: Symbol with: any with: any with: any -> any').
     env classSide: 'Proxy' sigs: #('primTarget: any handler: ProxyHandler unwrap: Boolean -> any' 'handlerOf: any -> ProxyHandler | nil').
     env classSide: 'PortCell' sigs: #('primPush: any on: Process | nil -> any' 'primPop: any -> any' 'primCurrent -> any').
     env class: 'VatSymbols' sigs: #('intern: String -> Symbol').
