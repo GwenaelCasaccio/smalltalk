@@ -385,3 +385,23 @@ Un instantané du système coûte 5,7 % de plus en temps virtuel (405 contre 383
 - `replaceByTarget:` et `Proxy lazyReplacing:` remplacent le mandataire par `becomeForward:`.
 
 **Pas fait.** Les mandataires faibles (cible collectable).
+
+## Étape 10 : motifs, outil, guide (#270, 2026-12-17)
+
+**Les motifs.** `81-proxypatterns.st` ajoute une base, `ProxyPolicyHandler`, dont les cinq formes d'interception arrivent à une seule méthode, et quatre gestionnaires : accès (`AccessHandler`), trace et mesure (`TraceHandler`), lecture seule (`ReadOnlyHandler`) et versions (`VersionHandler`).
+
+**Pourquoi une copie du graphe.** Le noyau n'expose pas le gel, et une liste de sélecteurs « qui écrivent » ne voit pas une méthode de la cible qui modifie l'objet par `self`. Le message s'exécute donc sur une copie bornée du graphe (`ProxyGraph`), comparée ensuite à l'original :
+- pour la lecture seule, un changement lève `ModificationForbidden` ;
+- pour les versions, il devient la version suivante ;
+- la réponse est ramenée au graphe d'origine (`originalOf:`), pour que la lecture rende les vrais objets.
+
+Ce que la copie ne voit pas : un effet hors du graphe, comme une globale ou le Transcript.
+
+**Wire.** Il testait `v class == MembraneRef` avant tout, ce qui envoyait `class` au mandataire : un gestionnaire d'accès le refusait. Wire teste maintenant `LiveObjectMirror isProxy:` avant tout message, et le cœur `MembraneRef` répond lui-même au refus (même message qu'avant, `89-edge-crossing` est inchangé).
+
+**L'outil.** `Proxy liveReport` compte les mandataires vivants par gestionnaire. Les tests sont dans `tests/sunit/proxypatterns.st`, un par motif, plus la copie du graphe et le compte.
+
+**Pas fait.**
+- Une application du bureau pour la liste des mandataires.
+- Le repli des cadres des gestionnaires dans le débogueur.
+- Le contrôle d'accès par les facettes typées de #240, encore ouvert.

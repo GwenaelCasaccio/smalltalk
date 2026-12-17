@@ -111,6 +111,31 @@ Un gestionnaire qui accepte le déballage (`allowsUnwrapping`) laisse la primiti
 - `Proxy lazyReplacing: [chargement]` le fait de lui-même au premier message, comme un `DbStub` chargé.
 - `unMandataire becomeForward: x` est un message comme un autre, donc décidé par son gestionnaire. `(Array with: unMandataire) becomeForward: …` agit sans lui demander, comme pour tout objet.
 
+## Motifs prêts à l'emploi
+
+Le fichier `st/kernel/81-proxypatterns.st` fournit quatre motifs, chacun avec son exemple dans `tests/sunit/proxypatterns.st`. Ils héritent de `ProxyPolicyHandler`, où il n'y a qu'une méthode à redéfinir, `deliver:arguments:proxy:target:` : l'identité, le saut en ligne et la forme Wire y sont déjà traités.
+
+| Motif | Création | Effet |
+|---|---|---|
+| contrôle d'accès | `Proxy on: x allowing: #(#balance)` | les autres sélecteurs lèvent `ProxyAccessDenied` ; Wire refuse ; pas de déballage |
+| trace et mesure | `Proxy target: x handler: TraceHandler new` | journal (`log`), `countOf:`, `timeOf:` par sélecteur |
+| lecture seule | `Proxy readOnly: x` | le message s'exécute sur une copie du graphe : s'il l'a changée, `ModificationForbidden` et `x` reste intact |
+| versions | `Proxy target: x handler: VersionHandler new` | `x` n'est jamais changé ; chaque modification fait une version (`versions`, `revertTo:`) |
+
+La lecture seule et les versions copient le graphe de l'objet à chaque message (`ProxyGraph` : 10 000 objets et 64 niveaux au plus). Les valeurs partagées ne sont pas copiées : nombres, symboles, classes, objets gelés, mandataires, blocs. Ces deux motifs conviennent donc aux petits objets.
+
+Les autres motifs sont ailleurs dans le noyau :
+
+| Motif | Où |
+|---|---|
+| chargement paresseux | `Proxy lazy:`, `lazyReplacing:`, `lazyAt:in:loading:` |
+| référence lointaine | `FarRef` |
+| bord | `MembraneRef` |
+| mock | `Mock` |
+| méthode enveloppée | `MethodProxy` |
+
+**Outil.** `Proxy liveReport` compte les mandataires vivants par classe de gestionnaire. Le tas est parcouru sans message aux mandataires, avec l'autorité de `handlerOf:`.
+
 ## Mandataires du noyau
 
 | Mandataire | Forme | Protocole propre | Tout autre message |

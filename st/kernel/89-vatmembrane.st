@@ -378,6 +378,8 @@ ProxyCore subclass: MembraneRef [
   printOn: aStream [ aStream nextPutAll: 'a MembraneRef'. membraneOf isRevoked ifTrue: [aStream nextPutAll: ' (revoked)']. ^proxy ]
   printString [ | s | s := WriteStream on: (String new: 32). self printOn: s. ^s contents ]
   displayString [ ^self printString ]
+  "ne se copie pas : passe par référence (FarRef) ; Wire, 88-wire.st"
+  proxyWireForm [ ^WireError signal: 'wire: a membrane reference does not copy' ]
   printNl [ Transcript showCr: self printString. ^proxy ]
   displayNl [ Transcript showCr: self printString. ^proxy ]
   eventual [ ^EventualRef on: proxy ]
@@ -414,6 +416,6 @@ Object subclass: DirectoryCapability [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association BlockClosure Dictionary Error EventualRef FarRef Fs IdentityDictionary LightRef
-  NonBooleanReceiver Object OrderedCollection Promise ProxyCore String Transcript TyProtocol TypedBoundary UnitLinker
-  View ViewError WeakRef WriteStream"
+"requires: Array Association BlockClosure Dictionary Error EventualRef FarRef Fs IdentityDictionary
+  LightRef NonBooleanReceiver Object OrderedCollection Promise ProxyCore String Transcript
+  TyProtocol TypedBoundary UnitLinker View ViewError WeakRef WireError WriteStream"
