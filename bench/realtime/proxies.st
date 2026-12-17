@@ -1,0 +1,32 @@
+"Coût d'un envoi transmis par un mandataire (épique #259, étape 0) : instructions de la VM et
+ temps réel par envoi, direct et par doesNotUnderstand: (mandataire neutre sans superclasse),
+ après chauffe (JIT des méthodes). ./target/release/st bench/realtime/proxies.st"
+Object subclass: PbProxy [
+  | target |
+  PbProxy class >> on: t [ ^self basicNew setTarget: t ]
+  setTarget: t [ target := t ]
+  doesNotUnderstand: aMessage [ ^target perform: aMessage selector withArguments: aMessage arguments ]
+]
+Eval [ PbProxy instVarAt: 1 put: nil ]
+Object subclass: PbBench [
+  loop: x n: n [ | s | s := 0. 1 to: n do: [:i | s := s + x size]. ^s ]
+  loop1: x n: n [ | s | s := 0. 1 to: n do: [:i | s := s + (x at: 2)]. ^s ]
+  measure: aBlock n: n [
+    | i0 t0 |
+    aBlock value.
+    i0 := Fs primSys: 74 a: '' b: ''.
+    t0 := Delay millisecondClock.
+    aBlock value.
+    ^{((Fs primSys: 74 a: '' b: '') - i0) // n. ((Delay millisecondClock - t0) * 1000000 // n)}
+  ]
+]
+Eval [
+  | b t p n r |
+  b := PbBench new. t := #(1 2 3). p := PbProxy on: t. n := 200000.
+  r := OrderedCollection new.
+  r add: 'size direct' -> (b measure: [b loop: t n: n] n: n).
+  r add: 'size mandataire' -> (b measure: [b loop: p n: n] n: n).
+  r add: 'at: direct' -> (b measure: [b loop1: t n: n] n: n).
+  r add: 'at: mandataire' -> (b measure: [b loop1: p n: n] n: n).
+  r do: [:a | Transcript showCr: a key , ' : ' , (a value at: 1) printString , ' instructions, ' , (a value at: 2) printString , ' ns par tour']
+]
