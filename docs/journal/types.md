@@ -881,3 +881,8 @@ sauf ceux corrigés) ; les autres candidats ne retiraient rien de mesuré :
 - Ce qui reste `any` dans ces paquets : les méthodes appelées seulement par le runtime, nommées
   comme donnée (actions, menus) ou par des receveurs inconnus, et les rejets (surtout un nil
   possible : épique #280).
+- CI de la PR #282 : `99-world-limits` démarrait un modèle de conteneur depuis toutes les sources du
+  noyau dans un tas de 16 Mo (`World makeTemplate: 16777216`) ; avec les déclarations extraites
+  (`99-xtypesextracted.st`, chargé aussi par un modèle refait depuis les sources) le noyau n'y tient
+  plus (« conteneur mort : tas plein »). Le test prend 24 Mo, comme le modèle par défaut
+  (`World template`, déjà à 24 Mo depuis l'agenda).
