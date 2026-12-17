@@ -58,6 +58,51 @@ Object subclass: Proxy [
 ]
 Eval [ Proxy instVarAt: 1 put: nil ]
 
+"Mandataire à protocole propre (références des vats, promesses) : la cible est un cœur, instance
+ d'une sous-classe de ProxyCore, qui porte les messages propres de la référence (ses méthodes,
+ hors de celles de ProxyCore) et dit quoi faire des autres (forward:arguments:). Le cœur garde son
+ mandataire dans un champ proxy, déclaré en dernier par la sous-classe (les champs lus par le
+ runtime restent à leur place) ; ses méthodes nomment proxy là où l'identité compte (argument,
+ réponse). Un message propre exécute la méthode du cœur ; sa réponse self devient le mandataire."
+ProxyHandler subclass: CoreHandler [
+  Default := CoreHandler new.
+  CoreHandler class >> default [ ^Default ]
+  "le cœur ne passe jamais par une primitive"
+  allowsUnwrapping [ ^false ]
+  proxy: p target: t send: aSelector [ ^t proxyReceive: aSelector arguments: #() ]
+  proxy: p target: t send: aSelector with: a [ ^t proxyReceive: aSelector arguments: {a} ]
+  proxy: p target: t send: aSelector with: a with: b [ ^t proxyReceive: aSelector arguments: {a. b} ]
+  proxy: p target: t send: aSelector with: a with: b with: c [ ^t proxyReceive: aSelector arguments: {a. b. c} ]
+  proxy: p target: t send: aSelector withArguments: args [ ^t proxyReceive: aSelector arguments: args ]
+]
+
+Object subclass: ProxyCore [
+  "mandataire d'un cœur neuf (aCore : basicNew d'une sous-classe, champs posés ensuite)"
+  ProxyCore class >> proxyFor: aCore [ ^aCore setProxy: (Proxy target: aCore handler: CoreHandler default) ]
+  "vrai si aSelector est une méthode propre (sous-classes de ProxyCore)"
+  ProxyCore class >> ownsProxySelector: aSelector [
+    | c |
+    c := self.
+    [c ~~ ProxyCore] whileTrue: [(c includesSelector: aSelector) ifTrue: [^true]. c := c superclass].
+    ^false
+  ]
+  "le mandataire : dernier champ du cœur (méthodes de ProxyCore : jamais atteintes du dehors)"
+  setProxy: aProxy [ self instVarAt: self instSize put: aProxy. ^aProxy ]
+  proxy [ ^self instVarAt: self instSize ]
+  proxyReceive: aSelector arguments: args [
+    | p r |
+    p := self proxy.
+    aSelector == #identityHash ifTrue: [^CoreHandler default identityHashOf: p].
+    aSelector == #~~ ifTrue: [^(p == args first) not].
+    (aSelector == #class or: [aSelector == #basicClass]) ifTrue: [^self class].
+    (self class ownsProxySelector: aSelector) ifFalse: [^self forward: aSelector arguments: args].
+    r := self perform: aSelector withArguments: args.
+    ^r == self ifTrue: [p] ifFalse: [r]
+  ]
+  "un message qui n'est pas du protocole propre"
+  forward: aSelector arguments: args [ ^self subclassResponsibility ]
+]
+
 "un miroir voit le mandataire lui-même (classe Proxy), sans rien lui envoyer"
 LiveObjectMirror extend [
   isProxy [ ^(self primClassOf: reflectee) == Proxy ]
@@ -82,4 +127,4 @@ Boolean extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Boolean Error LiveObjectMirror Object"
+"requires: Array Boolean Error LiveObjectMirror Object"

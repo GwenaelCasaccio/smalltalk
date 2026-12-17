@@ -531,26 +531,21 @@ VmWorld extend [
 ]
 
 "référence lointaine (sans superclasse : voir le commentaire du fichier)"
-Object subclass: FarRef [
-  | farConnection farId farReleased farRoute farInflight farRouting |
-  FarRef class >> connection: c id: n [ ^self basicNew setConnection: c id: n ]
+ProxyCore subclass: FarRef [
+  | farConnection farId farReleased farRoute farInflight farRouting proxy |
+  FarRef class >> connection: c id: n [ ^self proxyFor: (self basicNew setConnection: c id: n) ]
   FarRef class >> isFarRef: x [ ^x class == FarRef ]
   setConnection: c id: n [ farConnection := c. farId := n ]
   farConnection [ ^farConnection ]
   farId [ ^farId ]
   edgeKind [ ^#eventual ]
-  class [ <primitive: #objectClass> ]
-  "vraie classe (miroirs, sérialiseurs : Object>>basicClass), sans transmission"
-  basicClass [ <primitive: #objectClass> ]
-  identityHash [ <primitive: #objectIdentityHash> ]
-  mustBeBoolean [ ^NonBooleanReceiver signalOn: self named: 'a FarRef (a remote object: use then:)' ]
-  ~~ x [ ^(self == x) == false ]
-  = x [ ^self == x ]
-  hash [ ^self identityHash ]
+  mustBeBoolean [ ^NonBooleanReceiver signalOn: proxy named: 'a FarRef (a remote object: use then:)' ]
+  = x [ ^proxy == x ]
+  hash [ ^proxy identityHash ]
   isNil [ ^false ]
   notNil [ ^true ]
-  yourself [ ^self ]
-  eventual [ ^self ]
+  yourself [ ^proxy ]
+  eventual [ ^proxy ]
   "prédicats de type : une promesse (une référence) n'est ni un nombre ni une chaîne (réponse
    locale : sinon le repli de 3 + p recevrait une promesse au lieu d'un booléen)"
   isNumber [ ^false ]
@@ -598,8 +593,8 @@ Object subclass: FarRef [
     ^p
   ]
   "plus besoin de l'objet lointain : l'autre vat pourra l'oublier"
-  release [ farConnection release: self ]
-  whenBroken: aBlock [ farConnection whenBroken: self do: aBlock ]
+  release [ farConnection release: proxy ]
+  whenBroken: aBlock [ farConnection whenBroken: proxy do: aBlock ]
   printOn: aStream [
     aStream nextPutAll: 'a FarRef '; print: farId; nextPutAll: ' (vat '; print: farConnection channel id; nextPut: $).
     farConnection isGone ifTrue: [aStream nextPutAll: ' broken'].
@@ -609,13 +604,13 @@ Object subclass: FarRef [
   displayString [ ^self printString ]
   printNl [ Transcript showCr: self printString ]
   displayNl [ Transcript showCr: self printString ]
-  doesNotUnderstand: aMessage [ ^self farDeliver: aMessage selector arguments: aMessage arguments ]
+  forward: aSelector arguments: args [ ^self farDeliver: aSelector arguments: args ]
 ]
-Eval [ FarRef instVarAt: 1 put: nil. Vat remoteRefClass: FarRef ]
+Eval [ Vat remoteRefClass: FarRef ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Association BoxedFloat64 ByteArray Character CompileError DataType Dictionary Error Exception
   False Fraction IdentityDictionary Job LargeNegativeInteger LargePositiveInteger NonBooleanReceiver Object
-  OrderedCollection Processor Promise PromiseResolver Semaphore SmallFloat64 SmallInteger Smalltalk String
+  OrderedCollection Processor Promise PromiseResolver ProxyCore Semaphore SmallFloat64 SmallInteger Smalltalk String
   Symbol Transcript True UndefinedObject Vat VatError VatGone VmChannel VmWorld WeakRef WeakRegistry Wire
   WorldError WriteStream"

@@ -525,26 +525,21 @@ Object subclass: Vat [
 "référence vers un objet d'un autre vat léger de la même VM : tout message (sauf son petit
  protocole) est déposé dans la file du vat propriétaire et rend une promesse ; les arguments et le
  résultat passent la frontière par Vat class>>wrap:from:to:"
-Object subclass: LightRef [
-  | target owner |
-  LightRef class >> target: anObject owner: aVat [ ^self basicNew setTarget: anObject owner: aVat ]
+ProxyCore subclass: LightRef [
+  | target owner proxy |
+  LightRef class >> target: anObject owner: aVat [ ^self proxyFor: (self basicNew setTarget: anObject owner: aVat) ]
   LightRef class >> isLightRef: x [ ^x class == LightRef ]
   setTarget: anObject owner: aVat [ target := anObject. owner := aVat ]
   lightTarget [ ^target ]
   lightOwner [ ^owner ]
   edgeKind [ ^#eventual ]
-  class [ <primitive: #objectClass> ]
-  "vraie classe (miroirs, sérialiseurs : Object>>basicClass), sans transmission"
-  basicClass [ <primitive: #objectClass> ]
-  identityHash [ <primitive: #objectIdentityHash> ]
-  mustBeBoolean [ ^NonBooleanReceiver signalOn: self named: 'a LightRef (an object of another vat: use then:)' ]
-  ~~ x [ ^(self == x) == false ]
-  = x [ ^self == x ]
-  hash [ ^self identityHash ]
+  mustBeBoolean [ ^NonBooleanReceiver signalOn: proxy named: 'a LightRef (an object of another vat: use then:)' ]
+  = x [ ^proxy == x ]
+  hash [ ^proxy identityHash ]
   isNil [ ^false ]
   notNil [ ^true ]
-  yourself [ ^self ]
-  eventual [ ^self ]
+  yourself [ ^proxy ]
+  eventual [ ^proxy ]
   isNumber [ ^false ]
   isInteger [ ^false ]
   isString [ ^false ]
@@ -559,7 +554,7 @@ Object subclass: LightRef [
   respondsTo: aSymbol [ ^self class canUnderstand: aSymbol ]
   isBroken [ ^owner isDead ]
   "aBlock value: la référence, dans un tour du vat appelant, quand son vat s'arrête"
-  whenBroken: aBlock [ owner whenStopped: [aBlock value: self] ]
+  whenBroken: aBlock [ owner whenStopped: [aBlock value: proxy] ]
   inspectorFields [ ^{Association key: 'vat' value: owner. Association key: 'objet' value: target} ]
   printOn: aStream [
     aStream nextPutAll: 'a LightRef ('.
@@ -592,9 +587,8 @@ Object subclass: LightRef [
     b isNil ifFalse: [^r promise then: [:x | b checkResult: x of: selector receiver: target]].
     ^r promise
   ]
-  doesNotUnderstand: aMessage [ ^Vat current send: aMessage selector arguments: aMessage arguments to: self ]
+  forward: aSelector arguments: args [ ^Vat current send: aSelector arguments: args to: proxy ]
 ]
-Eval [ LightRef instVarAt: 1 put: nil ]
 
 "état d'une promesse : #pending, #fulfilled (value), #broken (reason) ; en attente : rappels et
  messages à remettre (dans l'ordre)"
@@ -659,10 +653,11 @@ Object subclass: PromiseState [
   ]
 ]
 
-"promesse (sans superclasse : voir le commentaire du fichier)"
-Object subclass: Promise [
-  | promiseState |
-  Promise class >> new [ ^self basicNew setPromiseState ]
+"promesse : un Proxy (81-proxy.st) dont le cœur est une instance de Promise ; son protocole est fait des
+ méthodes ci-dessous, tout autre message est un envoi différé à la résolution (forward:arguments:)"
+ProxyCore subclass: Promise [
+  | promiseState proxy |
+  Promise class >> new [ | c | c := self basicNew. self proxyFor: c. c setPromiseState. ^c proxy ]
   Promise class >> isPromise: x [ ^x class == Promise ]
   "promesse déjà tenue / rompue"
   Promise class >> fulfilled: v [ | r | r := PromiseResolver new. r resolve: v. ^r promise ]
@@ -681,20 +676,15 @@ Object subclass: Promise [
         ifFalse: [results at: i put: p. left := left - 1. left = 0 ifTrue: [r resolve: results]]].
     ^r promise
   ]
-  setPromiseState [ promiseState := PromiseState for: self ]
+  setPromiseState [ promiseState := PromiseState for: proxy ]
   promiseState [ ^promiseState ]
-  class [ <primitive: #objectClass> ]
-  "vraie classe (miroirs, sérialiseurs : Object>>basicClass), sans transmission"
-  basicClass [ <primitive: #objectClass> ]
-  identityHash [ <primitive: #objectIdentityHash> ]
-  mustBeBoolean [ ^NonBooleanReceiver signalOn: self named: 'a Promise (use then:, or wait outside a turn)' ]
-  ~~ x [ ^(self == x) == false ]
-  = x [ ^self == x ]
-  hash [ ^self identityHash ]
+  mustBeBoolean [ ^NonBooleanReceiver signalOn: proxy named: 'a Promise (use then:, or wait outside a turn)' ]
+  = x [ ^proxy == x ]
+  hash [ ^proxy identityHash ]
   isNil [ ^false ]
   notNil [ ^true ]
-  yourself [ ^self ]
-  eventual [ ^self ]
+  yourself [ ^proxy ]
+  eventual [ ^proxy ]
   "prédicats de type : une promesse (une référence) n'est ni un nombre ni une chaîne (réponse
    locale : sinon le repli de 3 + p recevrait une promesse au lieu d'un booléen)"
   isNumber [ ^false ]
@@ -752,7 +742,7 @@ Object subclass: Promise [
   whenResolved: aBlock [
     | r |
     r := PromiseResolver new.
-    promiseState whenDone: [:st | r resolveBy: [aBlock value: self]].
+    promiseState whenDone: [:st | r resolveBy: [aBlock value: proxy]].
     ^r promise
   ]
   "attente (hors d'un tour : E strict) ; la valeur, ou BrokenPromise"
@@ -773,9 +763,8 @@ Object subclass: Promise [
     ^promiseState value
   ]
   "tout autre message : envoi différé à la résolution"
-  doesNotUnderstand: aMessage [ ^Vat current send: aMessage selector arguments: aMessage arguments to: self ]
+  forward: aSelector arguments: args [ ^Vat current send: aSelector arguments: args to: proxy ]
 ]
-Eval [ Promise instVarAt: 1 put: nil ]
 
 "résolveur d'une promesse (une seule résolution compte)"
 Object subclass: PromiseResolver [
@@ -994,6 +983,6 @@ BindingTable subclass: VatView [
 "requires: Array Association Behavior BindingTable BoxedFloat64 ByteArray Character Compiler Delay Dictionary
   DomainError Error Exception False Fraction IdentityDictionary IdentitySet LargeNegativeInteger
   LargePositiveInteger LinkError NonBooleanReceiver Object OrderedCollection Primitive Process Processor Proxy
-  ProxyHandler
+  ProxyCore ProxyHandler
   Semaphore SharedQueue SmallFloat64 SmallInteger Smalltalk StCompiler String Symbol Transcript True
   TypedBoundary UndefinedObject VatSymbols WriteStream"

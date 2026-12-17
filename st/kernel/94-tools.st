@@ -778,9 +778,17 @@ Application subclass: Inspector [
     "mandataire (Proxy, 81-proxy.st) : son gestionnaire et sa cible à la demande (autorité
      d'administration : rien dans un vat)"
     m isProxy ifTrue: [
-      m proxyHandler ifNotNil: [:h |
-        r add: (Association key: 'gestionnaire' value: h). s add: nil.
-        r add: (Association key: 'cible' value: m proxyTarget). s add: nil].
+      m proxyHandler ifNotNil: [:h | | t |
+        t := m proxyTarget.
+        ((t class inheritsFrom: ProxyCore) and: [t class canUnderstand: #inspectorFields])
+          ifTrue: [
+            "référence à protocole propre (promesse, référence d'un vat) : son bord et ses champs,
+             lus sur son cœur"
+            (Edge kindOf: o) == #direct ifFalse: [r add: (Association key: 'bord' value: (Edge describe: o)). s add: nil].
+            t inspectorFields do: [:a | r add: a. s add: nil]]
+          ifFalse: [
+            r add: (Association key: 'gestionnaire' value: h). s add: nil.
+            r add: (Association key: 'cible' value: t). s add: nil]].
       o == object ifTrue: [slots := s].
       ^r].
     "mandataire à l'ancienne (promesse, référence lointaine, membrane) : ses propres champs, sans
@@ -952,6 +960,6 @@ Eval [
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Application Array Association Behavior BrokenPromise Browser Capability Character Compiler Delay
   Desktop Dictionary Edge Error EvalEntry EvalHistory EvalText Fs Input Integer Key LineInput ListView
-  LiveObjectMirror MirrorError NavList Object OrderedCollection Processor Rect Semaphore ShellSyntax
+  LiveObjectMirror MirrorError NavList Object OrderedCollection Processor ProxyCore Rect Semaphore ShellSyntax
   ShellSyntaxError ShellTool Smalltalk SplitView StParser String TextView Transcript UserInterrupt Vat View
   WriteStream"

@@ -262,6 +262,24 @@ Les anciennes méthodes réservées sont devenues des cas de la politique du ges
 
 Tous les programmes des vats (`88-vat*`, `89-vat*`, `38-typesfar`) et la suite `mustbeboolean` passent sans changement.
 
+### Promesses et références des vats : des cœurs
+
+`Promise`, `LightRef` et `FarRef` ont chacune plus de trente messages propres : leur écrire une politique selon le sélecteur aurait recopié leur protocole dans un gestionnaire. On ajoute plutôt un mécanisme générique (`81-proxy.st`).
+
+- Le mandataire a pour cible un **cœur**, instance d'une sous-classe de `ProxyCore`.
+- Son gestionnaire unique, `CoreHandler default`, remet chaque message au cœur (`proxyReceive:arguments:`).
+- Un message est propre s'il est une méthode des sous-classes de `ProxyCore`. Le cœur l'exécute, et sa réponse `self` devient le mandataire.
+- `identityHash` et `~~` sont communs ; `class` et `basicClass` rendent la classe du cœur.
+- Tout autre message va à `forward:arguments:` du cœur : envoi différé à la résolution pour une promesse, dépôt dans la file du vat pour une `LightRef`, livraison par le lien pour une `FarRef`.
+- Le cœur garde son mandataire dans son dernier champ. Le runtime, qui lit le propriétaire d'une `LightRef` au champ 1 (`24-vatsym.lisp`), n'a pas changé : le parcours de mesure s'arrête au cœur, qui a toujours la classe `LightRef`.
+- Les méthodes du cœur nomment `proxy` là où l'identité compte : `=`, `hash`, `yourself`, `eventual`, `release`, `whenBroken:`, les rappels de `whenResolved:`, l'état d'une promesse.
+
+Les classes `Promise`, `LightRef` et `FarRef` restent les classes que l'on teste (`x class == Promise`). Elles sont maintenant celles des cœurs, qui ne sortent jamais : seul le gestionnaire les atteint.
+
+L'inspecteur montre une référence à cœur comme avant : son bord et ses champs propres (`inspectorFields`), lus sur le cœur sans envoi au mandataire.
+
+Tous les programmes `88-`, `89-` et `odb`, ainsi que les applications en vat, les applications partagées, les composites et les bords typés, passent sans changement.
+
 ### Cliquet des variables de classe
 
 Un objet sans aucun champ est désormais rangé comme constant par l'inventaire (`BindingInventory>>isStateless:`). C'est le cas des gestionnaires uniques `MockHandler` et `DbStubHandler`, et de deux sentinelles qui existaient déjà (`Dictionary Empty`, `DbOidTable Absent`). Le plafond `#stateClassVariables` passe de 22 à 20.
