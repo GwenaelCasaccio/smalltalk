@@ -23,7 +23,7 @@ l'horloge virtuelle des tests et la livraison des interruptions ne dépendent pa
 | `VM_JIT=0`, `--no-jit` (`lisp`, `st`) | sans JIT (interpréteur seul) |
 | `VM_JIT_THRESHOLD=n` | entrées avant compilation d'une région (1 000) |
 | `VM_JIT_SYNC=1` | compilation dans le fil de la VM (sinon un fil à part ; tests déterministes) |
-| `VM_JIT_STATS=1` | statistiques sur stderr à la fin (régions, échecs, appels natifs, temps de compilation…) |
+| `VM_JIT_STATS=1` | statistiques sur stderr à la fin (régions, échecs, appels natifs, temps de compilation, régions reprises du fichier du code machine et temps de leur installation : `disk`, `disk_us`…) |
 | `st --st-jit n`, `ST_JIT_THRESHOLD` (tests) | seuil du JIT des méthodes Smalltalk (10 000 ; 0 = coupé) |
 | `st --st-opt n`, `ST_OPT_THRESHOLD` (tests) | optimiseur adaptatif : une activation de méthode traduite échantillonnée sur n (binaire `st` : 10000 par défaut ; harnais et page : 0 = coupé ; 1 = tout de suite) |
 
@@ -73,10 +73,44 @@ de Cranelift), `VM_JIT_REGION=n` (taille des régions), `VM_JIT_ROOTS=lo-hi` (se
   par la table des entrées) : ses octets sont repris tels quels par `define_function_bytes`, sans
   Cranelift. Une région déjà compilée par un lancement précédent (même clé, instructions comparées en
   entier, comme le cache du processus) sert dès sa sonde. Empreinte : le programme `st`, l'ISA et ses
-  options (dont les extensions détectées du processeur), les variables `VM_JIT_*`. Somme SHA-256 en
-  tête, fichier ignoré en entier s'il est abîmé ; 32 Mo de code au plus (les régions du lancement
-  d'abord) ; `ST_NO_NATIVE_CACHE=1` : sans. Ce fichier est du code exécuté : le répertoire des
-  images ne doit être modifiable que par son propriétaire. Les harnais ne l'ouvrent jamais.
+  options (dont les extensions détectées du processeur), les variables `VM_JIT_*` qui changent le code
+  (pas `VM_JIT_STATS`, `VM_JIT_DUMP`, `VM_JIT_SHOWREGION`). Format `VMNAT3` : un en-tête (index des
+  régions) vérifié à l'ouverture, ignoré en entier s'il est abîmé ; les données projetées en mémoire
+  et vérifiées région par région au moment de servir (une région abîmée est refusée et recompilée) :
+  ouvrir un fichier de 45 Mo prend environ 50 µs. 64 Mo de code au plus (les régions du lancement
+  d'abord, puis les plus récemment utilisées ; une région sans usage depuis 16 lancements est
+  retirée) ; `ST_NO_NATIVE_CACHE=1` : sans. Deux lancements qui écrivent ensemble ne perdent rien :
+  chacun relit le fichier et garde les régions de l'autre. Ce fichier est du code exécuté
+  (`cache_dir_prepare`, `cache_file_trusted`, `cache_file_write`) :
+  - le répertoire des images est créé en 0700, ramené à 0700 s'il est ouvert au groupe ou aux
+    autres, et refusé (plus aucun cache) s'il n'appartient pas à l'utilisateur ;
+  - un `.native` ou un `.code` qui n'est pas un fichier ordinaire de l'utilisateur, ou que d'autres
+    peuvent écrire, n'est jamais lu ;
+  - ils sont écrits en 0600, sous un nom temporaire neuf (jamais un lien existant), puis renommés.
+
+  Le format est dans `src/vm/nativefile.rs` (cible cargo-fuzz `native`). Les harnais ne l'ouvrent
+  jamais.
+- **Niveau de processeur** : par défaut, les régions sont compilées pour les extensions détectées
+  du processeur. `VM_JIT_CPU=x86-64|x86-64-v2|x86-64-v3` (`aarch64` sur ARM ; `native` : par défaut)
+  les compile pour un niveau nommé : ce code tourne sur toute machine qui a ce niveau, et son fichier
+  `.native` (clé à part : elle porte les extensions) peut servir ailleurs. Un niveau inconnu, ou que
+  la machine n'a pas, coupe le JIT (dit une fois, avec les niveaux de la machine). Coût mesuré du
+  niveau de base contre le code de la machine : nul, aux erreurs de mesure près (le code de la VM
+  n'utilise presque aucune extension).
+- **Code livré** : les archives de publication emportent `native/<clé>.native`, à côté de `st`,
+  prérempli par `st --warm` pour le niveau de base de la cible (`x86-64`, `aarch64`). `st` l'ouvre en
+  lecture seule, en plus du cache de l'utilisateur : celui du niveau le plus haut que la machine a
+  (`VM_JIT_CPU` s'il est posé). Ses régions servent quand le cache de l'utilisateur ne les a pas ; il
+  n'est jamais réécrit (les régions compilées sur place vont dans le cache de l'utilisateur). Il doit
+  appartenir à l'utilisateur ou à root, sans droit d'écriture pour d'autres (sinon ignoré, note
+  `not trusted`). La clé porte les octets du programme : un autre `st` ne le reprend pas.
+- **Préremplissage** : `st --warm` lance d'abord une préparation (runtime compilé et image, sans le
+  cache natif : les régions de la construction du noyau ne servent pas aux lancements qui reprennent
+  l'image), puis quelques programmes représentatifs embarqués (`WARM_PROGRAMS` : bancs `stcompile`,
+  `grammar`, `composite`, `desktop`, `windowmove`), chacun dans un processus, sur `MemFs` et sans
+  extensions. Chacun ajoute ses régions au fichier (fusion). Environ 12 s, 585 régions, 45 Mo ;
+  le premier lancement d'un programme part ensuite déjà en natif, y compris pour les programmes
+  qui ne sont pas dans la liste. `ST_WARM_ONLY=a,b` : seulement ces programmes (tests).
 - Le code natif est jeté quand le code de la VM change (redéfinition à chaud, image).
 
 ## Étage 2 : méthodes Smalltalk

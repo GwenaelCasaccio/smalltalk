@@ -589,3 +589,236 @@ Fichier pour `grammar` : 62 régions, 1,1 Mo. Sorties identiques avec et sans le
 `bench/cycles.sh` fait un lancement non compté avant chaque mesure (cache rempli : il mesure le régime établi, sans la compilation des régions) ; `ST_NO_NATIVE_CACHE=1` pour la mesurer.
 
 Tests : `tests/image.rs` (`the_native_code_of_regions_is_cached_across_launches` : écrit puis repris par d'autres processus, même sortie ; fichier tronqué, étranger ou un octet changé : ignoré, régions recompilées, réécrit ; `ST_NO_NATIVE_CACHE=1` : ni lu ni écrit), `tests/jit.rs`.
+
+## Code natif ahead-of-time (épique #137)
+
+### Étape 0 : mesures (#131, 2026-12-18)
+
+**Outillage.**
+- `VM_JIT_STATS=1` compte maintenant `disk` (régions reprises du fichier du code machine) et `disk_us` (temps de leur installation).
+- La note `native code loaded` (`ST_IMAGE_VERBOSE=1`) donne la taille du fichier et le temps de sa lecture.
+
+**Méthode.** Même programme `st`, deux cœurs fixés, `ST_NO_WARMUP=1`, réglages par défaut de `st` (JIT des méthodes et optimiseur actifs). Chaque banc a son répertoire d'images. Le cache du runtime compilé (`.code`) est d'abord rempli ; seul le fichier `.native` est retiré pour la mesure « à froid ». Le temps est le temps réel d'un lancement complet. « Interprétées » : instructions de la VM exécutées par l'interpréteur dans la boucle du JIT (`interp_steps`), surtout avant les sondes.
+
+| programme | à froid | cache rempli | régions (reprises) | interprétées à froid → rempli | fichier |
+|---|---|---|---|---|---|
+| démarrage seul (`Eval [3 + 4]`) | 441 ms | 218 ms | 22 (21) | 3,5 M → 0,98 M | 33 régions, 0,85 Mo, lu en 1,0 ms |
+| REPL (`st -i`, une ligne) | 505 ms | 326 ms | | | |
+| fib | 517 ms | 232 ms | 26 (24) | 3,7 M → 1,0 M | 38 régions, 0,9 Mo |
+| stcompile | 954 ms | 392 ms | 55 (54) | 7,6 M → 1,9 M | 85 régions, 2,4 Mo |
+| desktop | 1 501 ms | 557 ms | 94 (91) | 11,4 M → 2,4 M | 141 régions, 4,0 Mo |
+| grammar | 1 545 ms | 500 ms | 75 (72) | 11,4 M → 1,9 M | 134 régions, 5,2 Mo, 6,9 ms |
+| composite | 2 495 ms | 928 ms | 108 (101) | 15,9 M → 4,3 M | 169 régions, 7,6 Mo, 9,8 ms |
+| windowmove | 8 141 ms | 2 194 ms | 365 (345) | 38,2 M → 4,6 M | 487 régions, 45,5 Mo, 63 ms |
+
+**Couverture.** Avec le cache rempli, il reste de 1 à 4,6 millions d'instructions interprétées, au lieu de 3,5 à 38 millions. Le reste se fait avant les sondes (`PROBE_AT`, deux entrées, plus l'aller-retour avec le fil du service) et sur les régions qui n'étaient pas dans le fichier.
+
+**Coûts du fichier.**
+- Installer une région reprise prend environ 40 à 200 µs (`emit_bytes` : module, mémoire exécutable).
+- La lecture (SHA-256 et décodage) prend environ 1,4 ms par Mo : 63 ms pour 45 Mo.
+- Le fichier compte les instructions des signatures en plus du code. `windowmove` fait 26 Mo de code machine pour 45 Mo de fichier, près de la borne de 32 Mo de code.
+
+**Premier lancement.** Le gain du cache vient presque entièrement de la compilation évitée : de 2 à 3,7 fois moins de temps réel. Un `st` neuf paie tout cela à son premier lancement de chaque programme. Le démarrage seul coûte 441 ms au lieu de 218 ms ; le premier lancement absolu (cache `.code` du runtime vide aussi) dépasse 9 s, mais cela relève de #129 (runtime compilé).
+
+**Recouvrement** (part des régions du programme en ligne qui sont dans le fichier de celui en colonne) :
+
+| | démarrage | fib | grammar | composite | stcompile | desktop | windowmove |
+|---|---|---|---|---|---|---|---|
+| démarrage (33) | 100 % | 100 % | 97 % | 100 % | 100 % | 94 % | 100 % |
+| grammar (134) | 24 % | 28 % | 100 % | 70 % | 57 % | 69 % | 81 % |
+| composite (170) | 19 % | 23 % | 55 % | 100 % | 47 % | 56 % | 70 % |
+| stcompile (85) | 39 % | 46 % | 89 % | 94 % | 100 % | 95 % | 98 % |
+| desktop (141) | 22 % | 26 % | 66 % | 67 % | 57 % | 100 % | 89 % |
+| windowmove (501) | 7 % | 8 % | 22 % | 24 % | 17 % | 25 % | 100 % |
+
+Les sept programmes réunis font 594 régions et 30 Mo de code, et 31 régions leur sont communes à tous (le démarrage). Un cache rempli par quelques programmes représentatifs (bureau, compilateur, rendu) couvre donc l'essentiel des autres : c'est la piste `st --warm` de #132.
+
+**Tout compiler.** Toutes les régions formées depuis les entrées des fonctions du runtime (environ 1 500) se compilent en environ 5 s sur un fil (test `the_smalltalk_runtime_compiles_for_aarch64`, vérificateur actif). Mais ce ne sont pas les régions du cache : celles-ci partent des entrées chaudes (points de retour, cibles des sauts arrière), et la clé d'une région dépend de sa racine. Préremplir par des programmes donne exactement les régions qui serviront.
+
+**Étages 2 et 3** (pour #138). Cache rempli, meilleur de trois lancements :
+
+| banc | défaut | `--st-opt 0` | `--st-jit 0 --st-opt 0` |
+|---|---|---|---|
+| composite | 537 ms | 533 ms | 595 ms |
+| windowmove | 1 715 ms | 1 618 ms | 1 553 ms |
+| stcompile | 207 ms | 203 ms | 192 ms |
+
+Sur ces lancements courts, le JIT des méthodes et l'optimiseur pèsent à ±10 % près, dans un sens ou dans l'autre. Garder leurs résultats rapporterait peu ici. Le gain viendrait des programmes longs, où ils se remettent déjà en route une fois pour toutes.
+
+**Écritures concurrentes.** Chaque lancement réécrit le fichier avec ce qu'il a lu à l'ouverture et ce qu'il a compilé. Deux lancements en même temps (le shell et le bureau) perdent donc les régions de celui qui écrit en premier. #134 les fusionnera.
+
+**Ordre retenu.**
+- #134 d'abord (sûreté, fusion des écritures, borne de taille).
+- Puis #132 : préremplissage par des programmes représentatifs.
+- Puis #133 (fichier portable) et #135 (livraison).
+- Puis #138, réduit à ce que la mesure justifie.
+- Enfin #136 (page web), après sa propre mesure.
+
+### Étape 3 : sûreté du fichier (#134, 2026-12-18)
+
+**Fait.**
+- **Format à part** (`src/vm/nativefile.rs`, `VMNAT2`), compilé sans la feature `native` pour le fuzz. Chaque entrée porte maintenant son âge : le nombre de lancements écrits depuis son dernier usage, borné à `DISK_MAX_AGE` (16). Le décodeur refuse un âge au-delà.
+- **Droits** (Unix ; ailleurs, seulement « fichier ordinaire ») :
+  - `cache_dir_prepare` crée le répertoire en 0700. Un répertoire à l'utilisateur mais ouvert au groupe ou aux autres est ramené à 0700, avec une note ; sinon `st` n'utilise plus aucun cache.
+  - `cache_file_trusted` exige un fichier ordinaire (pas un lien), à l'utilisateur, que personne d'autre ne peut écrire.
+  - `cache_file_write` écrit dans un nom temporaire neuf (`create_new`, donc jamais un lien posé d'avance), en 0600, puis renomme.
+
+  Le cache `.code` du runtime compilé suit les mêmes règles : c'est aussi du code exécuté.
+- **Fusion.** `native_cache_save` relit le fichier avant d'écrire, et garde les régions qu'un autre lancement y a mises depuis l'ouverture (la note dit combien). Ordre d'écriture : régions du lancement, puis par âge croissant, sous la borne de 32 Mo de code.
+- **Taille.** Une région sans usage depuis 16 lancements est retirée.
+
+**Fuzz.**
+- Cible cargo-fuzz `native` : la somme en tête est recalculée, puis on vérifie l'aller-retour octet pour octet. Elle est ajoutée au workflow hebdomadaire, avec une graine. 30 s en local : 1,09 million d'exécutions, aucun constat.
+- Test `the_decoder_survives_mutations` : 20 000 fichiers modifiés, coupés ou allongés, la moitié avec leur somme recalculée.
+
+**Tests** (`src/vm/jit.rs`, `the_file_is_merged_aged_and_private`) :
+- une région écrite par un autre lancement entre l'ouverture et l'écriture est gardée ;
+- les régions non servies sont retirées après 16 lancements ;
+- droits 0600 et 0700 ;
+- un fichier ouvert aux autres n'est pas lu, un lien non plus ;
+- un répertoire ouvert est ramené à 0700 ;
+- un lien posé à la place du fichier temporaire n'est pas suivi.
+
+`tests/image.rs` (cache entre processus) passe toujours.
+
+**Laissé à l'étape 4 (#135).** Le fichier livré à côté du programme, en lecture seule, vérifié par les sommes de la publication.
+
+### Étape 1 : cache prérempli (#132, 2026-12-18)
+
+**`st --warm`** (`src/bin/st.rs`, `warm`) :
+- une préparation (`--warm-program boot`, sans le cache natif) écrit le runtime compilé et l'image ;
+- puis chaque programme de `WARM_PROGRAMS` (bancs embarqués : `stcompile`, `grammar`, `composite`, `desktop`, `windowmove`) tourne dans un lancement de `st` (option cachée `--warm-program NOM`), sur `MemFs` et sans extensions ;
+- chacun reprend le fichier du précédent et y ajoute ses régions ;
+- `ST_WARM_ONLY=a,b` limite la liste (tests).
+
+La préparation à part compte : la première version prenait le premier lancement, qui construit le noyau et l'image, comme un programme. Ses 328 régions de construction, jamais servies ensuite, remplissaient la borne.
+
+**Format `VMNAT3`** (`src/vm/nativefile.rs`). Mesuré à l'étape 0, le fichier se lisait et se hachait en entier à chaque lancement : 51 ms pour 43 Mo, sur un démarrage de 218 ms. Désormais :
+- seul l'en-tête est vérifié à l'ouverture ; il contient l'index, avec la clé, l'alignement, l'âge, les tailles et la somme SHA-256 des données de chaque région ;
+- les données sont projetées en mémoire (`memmap2`) et vérifiées région par région au moment de servir ;
+- une région abîmée est refusée et recompilée ; une région reprise est réécrite avec sa somme d'origine, sans être relue, donc rien d'abîmé n'est « béni » par une réécriture.
+
+Ouvrir le fichier prérempli (585 régions, 45 Mo) prend **51 µs**. La borne passe à 64 Mo de code.
+
+**Clé.** `VM_JIT_STATS`, `VM_JIT_DUMP` et `VM_JIT_SHOWREGION` n'en font plus partie : ils ne changent pas le code. La mesure elle-même ouvrait sinon un autre fichier que les lancements ordinaires.
+
+**Mesures.** Temps réel, deux cœurs fixés, réglages par défaut. Les trois colonnes partent de la même base (`.code` et image) :
+- à froid : sans `.native` ;
+- après `--warm` : sur une copie du fichier prérempli ;
+- rempli : avec un fichier rempli par un lancement précédent du même programme.
+
+| programme | dans `--warm` | à froid | après `--warm` | rempli par lui-même |
+|---|---|---|---|---|
+| démarrage seul | oui | 236 ms | 181 ms | 181 ms |
+| fib | non | 636 ms | 270 ms | 351 ms |
+| dbtree | non | 1 141 ms | 363 ms | 430 ms |
+| pixels | non | 1 748 ms | 453 ms | 857 ms |
+| ocollection | non | 1 787 ms | 586 ms | 675 ms |
+| sheet | non | 2 238 ms | 877 ms | 1 158 ms |
+| composite | oui | 3 632 ms | 874 ms | 1 058 ms |
+| calendar | non | 8 341 ms | 3 939 ms | 2 410 ms |
+| windowmove | oui | 8 012 ms | 3 508 ms | 3 519 ms |
+| deck | non | 9 569 ms | 6 832 ms | 2 594 ms |
+
+Après `--warm`, la plupart des programmes vont **plus vite qu'avec leur propre cache**, même ceux qui ne sont pas dans la liste : 120 à 325 régions sont prêtes dès leurs sondes, contre 25 à 300. Font exception `deck` et `calendar`, dont les programmes passent par du code (plans, agenda) que la liste ne couvre pas : 220 et 185 régions reprises, le reste compilé sur place puis gardé.
+
+**Tests.**
+- `tests/image.rs` :
+  - `warm_fills_the_native_code_ahead_of_time` : `--warm` avec `ST_WARM_ONLY`, rien d'autre que les caches et l'image dans le répertoire, puis un programme qui n'est pas dans la liste reprend des régions du fichier (`disk > 0`) et donne la même sortie ;
+  - le test du cache entre processus distingue un en-tête abîmé (fichier ignoré) de données abîmées (région refusée), et ajoute le fichier modifiable par le groupe (ignoré, réécrit en 0600).
+- `src/vm/jit.rs` : une région aux données abîmées n'est jamais servie et n'est pas réécrite.
+- `src/vm/nativefile.rs` : mutations, y compris avec la somme de l'en-tête recalculée.
+
+**Pas fait.** `st --warm` n'est pas lancé de lui-même. Le cache se remplit au fil des lancements comme avant, et l'étape 4 (#135) livrera un fichier prérempli avec les archives.
+
+### Étape 2 : niveau de processeur nommé (#133, 2026-12-18)
+
+**`VM_JIT_CPU`** (`host_isa_builder`, `src/vm/jit.rs`). Les régions se compilent pour un niveau nommé (`x86-64`, `x86-64-v2`, `x86-64-v3` ; `aarch64`) au lieu des extensions que `cranelift_native` détecte :
+- l'ISA part de `builder_with_options(false)`, sans détection, et n'active que les extensions du niveau ;
+- un niveau que la machine n'a pas (extensions testées par `is_x86_feature_detected!`) ou inconnu coupe le JIT. Le message est dit une fois et donne les niveaux de la machine : jamais de code qui ne tournerait pas ;
+- la clé du fichier `.native` porte déjà les options de l'ISA et les variables `VM_JIT_*`, donc chaque niveau a son fichier ;
+- `cpu_levels()` donne les niveaux de la machine, pour #135 (choisir le fichier livré du niveau le plus haut).
+
+**Mesures** (`bench/cycles.sh`, JIT des méthodes coupé, cache rempli, médiane de 5 lancements, deux séries alternées) :
+
+| banc | code de la machine (AVX2, BMI2) : Mcycles / Minstr | `x86-64` de base : Mcycles / Minstr |
+|---|---|---|
+| composite | 1 715 / 6 655 et 1 696 / 6 604 | 1 694 / 6 587 et 1 715 / 6 650 |
+| windowmove | 5 146 / 18 950 et 5 156 / 18 999 | 5 142 / 18 873 et 5 135 / 18 904 |
+
+Aucune différence au-delà du bruit. Le code des régions est fait d'entiers, de chargements et de sauts : Cranelift n'y place presque jamais d'extension. Une première série à trois lancements, machine chargée, variait du simple au double sur les petits bancs, pour tous les niveaux (IPC de 1,6 à 4) : bruit.
+
+**Vérifié sous qemu.** `qemu-x86_64 -cpu qemu64,-sse4.1,-sse4.2,-popcnt,-ssse3` avec `VM_JIT_CPU=x86-64` : `bench/fib.st` compile 35 régions et les exécute, sans échec, sur un processeur émulé qui n'a pas ces extensions. Sur aarch64, un seul niveau (sans LSE ni PAuth), compilé par le test croisé déjà présent (`the_smalltalk_runtime_compiles_for_aarch64`).
+
+**Test.** `tests/image.rs` `regions_compile_for_a_named_processor_level` :
+- même sortie avec le code de la machine et avec le niveau de base ;
+- un fichier `.native` par niveau, repris par le lancement suivant ;
+- un niveau inconnu coupe le JIT, avec un seul message, sans changer la sortie.
+
+### Étape 4 : code machine livré avec les archives (#135, 2026-12-18)
+
+**Lecture** (`native_shipped_open`, `src/vm/jit.rs` ; appelé par `compile_cached`, `src/bin/st.rs`) :
+- le répertoire `native/` à côté du programme est ouvert en lecture seule, en plus du cache de l'utilisateur ;
+- on y prend le fichier du niveau le plus haut que la machine a (`cpu_levels()`, #133), ou celui de `VM_JIT_CPU` ;
+- le nom du fichier d'un niveau se calcule sans compiler (`native_file_name(salt, Some(level))`). La clé est la même que celle d'un lancement sous `VM_JIT_CPU=niveau` : `VM_JIT_CPU` y est remplacé par le niveau.
+
+**Usage.** Une région est cherchée d'abord dans le cache de l'utilisateur, puis dans le fichier livré, avec ses données vérifiées au moment de servir. Le fichier livré n'est jamais réécrit : les régions compilées sur place vont dans le cache de l'utilisateur.
+
+**Confiance.** Le fichier est accepté s'il est ordinaire, appartient à l'utilisateur ou à root (installation système) et que personne d'autre ne peut l'écrire. Sinon, note `shipped native code ignored … not trusted`.
+
+**Publication** (`release.yml`, étape « code machine livré ») :
+- `VM_JIT_CPU=<niveau de base> st --warm` dans un répertoire temporaire, puis copie dans `native/` de l'archive ;
+- avant l'archive, le `st` de l'archive est lancé hors du dépôt, avec un cache vide : sortie juste, `shipped native code loaded` et des régions reprises (`disk: [1-9]`).
+
+L'archive couvre le fichier (`SHA256SUMS`, attestation).
+
+**Mesures** (x86_64, installation simulée : programme copié et `native/` prérempli au niveau `x86-64`).
+
+Taille :
+
+| archive Linux x86_64 | sans | avec `native/` |
+|---|---|---|
+| tar.gz de `st` | 5,5 Mo | 13,8 Mo (fichier : 43 Mo, 561 régions) |
+
+Premier lancement avec l'image déjà construite (cache du runtime et image présents, aucun `.native` de l'utilisateur) :
+
+| programme | sans fichier livré | avec |
+|---|---|---|
+| démarrage seul | 482 ms | 191 ms |
+| fib | 507 ms | 203 ms |
+| composite | 3 063 ms | 758 ms |
+| windowmove | 7 975 ms | 2 993 ms |
+| deck | 7 398 ms | 5 324 ms |
+
+Le code de base livré rend autant que le cache de la machine (#133).
+
+**Installation neuve.** Le tout premier lancement construit le runtime compilé et l'image du noyau : 14,9 s, et 13,8 s avec le fichier livré, qui ne couvre que les programmes. Y ajouter les régions de cette construction (1 366 régions, 108 Mo) le ramène à 7,5 s, mais l'archive passe à 26 Mo : pas retenu. Livrer plutôt l'image (40 Mo, 8,6 Mo compressée) et le runtime compilé (0,7 Mo compressé) supprimerait cette construction : suite possible, hors de cette étape.
+
+**Test.** `tests/image.rs` `shipped_native_code_serves_a_fresh_install` :
+- `--warm` au niveau de base, puis le programme copié avec `native/`, cache de l'utilisateur vide ;
+- le fichier livré est lu, avec son niveau dans la note ; des régions sont reprises ; il n'est pas réécrit ; les régions compilées vont dans le cache de l'utilisateur ;
+- rendu modifiable par tous, il est ignoré.
+
+### Étape 6 : JIT des méthodes et optimiseur gardés d'un lancement à l'autre (#138, 2026-12-18) : reporté
+
+**Mesuré d'abord, comme l'issue le demande.** Temps de chaque tour dans un même lancement, cache `.native` rempli, pour voir ce que coûte la remise en route des étages 2 et 3 et ce qu'ils rendent ensuite. Le détail est dans #315.
+
+- **composite** (douze tours de 10 itérations du banc) : sans l'optimiseur, le premier tour coûte environ 110 ms de plus que l'état stable (215 contre 105 ms) : c'est tout ce que la reprise des traductions ferait gagner. Avec l'optimiseur, l'état stable est **plus lent** (175 à 182 ms contre 105) ; l'interpréteur seul fait 145 à 152 ms.
+- **grammar** (douze tours de `MetaGrammar parse:`) : à partir de la traduction des méthodes récursives des règles (tour 9), les tours passent de 130-330 ms à 0,7-2,2 s, quand l'interpréteur seul reste à 130 ms. Ce n'est ni le GC, ni une attente de Cranelift, ni des traductions refaites : 78 traductions, aucun échec, le fil principal dans le code natif.
+
+**Verdict.** Garder les traductions et les versions optimisées d'un lancement à l'autre gagnerait au mieux une centaine de millisecondes par lancement, sur des programmes où ces étages coûtent aujourd'hui plus qu'ils ne rendent. Reporté jusqu'à ce que les étages 2 et 3 soient rentables sur ces programmes : #315, et l'épique #69 (#68 « démarrage chaud » y reprendra la reprise des profils).
+
+**Essayé et retiré.** Attendre, à la sortie, les compilations Cranelift en cours (un quart du lancement, 2 s au plus, toutes pour `--warm-program`) pour que les régions longues à compiler soient gardées : aucun effet mesurable (`--warm` : 581 régions contre 585 ; grammar : aucune compilation en cours à la sortie). Les régions des traductions déjà sur disque sont reprises (environ 710 par lancement de grammar).
+
+### Étape 5 : modules du JIT WASM gardés par la page (#136, 2026-12-18) : abandonné
+
+**Mesuré d'abord.** Sous Node, avec la page construite (`./wasm/build-web.sh`), `loadVm` de `web/www/wasi.js` et l'image de la page. Un script hors du dépôt remplace `WebAssembly.Module` et `WebAssembly.Instance` pour compter le temps des modules du JIT (`vmjitImports.compile`). On mesure le démarrage jusqu'à l'invite, puis tous les exemples des tutoriels (le travail de `web-smoke.mjs`).
+
+| | démarrage | dont modules du JIT | tutoriels | dont modules du JIT |
+|---|---|---|---|---|
+| sans rien garder | 512 ms | 3 ms + 0 ms d'instances (33 modules, 695 Ko) | 4 089 ms | 37 + 7 ms (536 modules) |
+| modules gardés (second tour du même processus, 534 sur 536 repris) | 434 ms | 1 ms | 3 880 ms | 13 + 4 ms |
+
+V8 compile les modules paresseusement : leur construction ne coûte presque rien, et la compilation optimisée se fait à l'usage. L'écart du second tour (de l'ordre de 5 %) vient pour l'essentiel du module principal déjà chaud dans le même processus. Les modules repris n'en expliquent que quelques dizaines de millisecondes sur 4 s.
+
+**Verdict.** Garder les modules (IndexedDB, clé, partage entre les workers des conteneurs) rendrait au mieux 1 % du démarrage de la page. Pas fait.

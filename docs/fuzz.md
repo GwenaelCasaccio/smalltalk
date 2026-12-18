@@ -10,7 +10,8 @@ Deux outils, selon l'endroit où les octets non fiables sont lus :
 - **cargo-fuzz** (libFuzzer, nightly, crate `fuzz/` à part) pour les décodeurs écrits en Rust : les
   instructions, l'interpréteur, les métadonnées LDBG1, l'image STIMAGE2, les instantanés, les
   fichiers de la page, le terminal, le compilateur Lisp et la compression des instantanés des
-  répliques (`lz`) et l'ouverture des messages scellés des sessions chiffrées (`aead`).
+  répliques (`lz`), l'ouverture des messages scellés des sessions chiffrées (`aead`) et le fichier
+  du code machine des régions du JIT (`native` : ce qui se décode se réécrit aux mêmes octets).
 
 L'historique (ce que chaque cible a trouvé, et les corrections) est dans
 [journal/fuzz.md](journal/fuzz.md).

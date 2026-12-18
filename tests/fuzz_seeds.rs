@@ -59,6 +59,8 @@ fn write_fuzz_seeds() {
     let snap = vm.snapshot().unwrap();
     put("lz", "instantane", &vm::lz::compress(&snap));
     put("lz", "repetitions", &vm::lz::compress(&b"abcabcabcabc".repeat(40)));
+    // fichier du code machine des régions (cible native : la somme de l'en-tête est recalculée par la cible)
+    put("native", "deux-regions", &vm::vm::nativefile::native_file_sample()[32..]);
     // messages scellés (cible aead : nonce de 12 octets, puis le reste)
     put("aead", "court", b"nonce-douze!message");
     put("aead", "vide", &[0u8; 12]);

@@ -63,11 +63,33 @@ jobs:
           grep -qx 899998 "$dir/j.out"
           grep -q 'failed: 0' "$dir/j.out"
           ! grep -q 'regions: 0,' "$dir/j.out"
+      # code machine des régions livré (épique #137, #135) : prérempli par `st --warm` pour le niveau de
+      # processeur de base (#133 : il tourne sur toute machine de la cible), repris en lecture seule
+      # par le `st` de l'archive (`native/` à côté de lui) ; vérifié hors du dépôt, cache de
+      # l'utilisateur vide
+      - name: code machine livré
+        run: |
+          case "$(uname -m)" in x86_64) level=x86-64 ;; *) level=aarch64 ;; esac
+          gen=$(mktemp -d)
+          VM_JIT_CPU=$level ST_IMAGE_DIR="$gen" ./target/release/st --warm
+          mkdir -p shipped/native
+          cp "$gen"/*.native shipped/native/
+          chmod 644 shipped/native/*
+          dir=$(mktemp -d)
+          cp target/release/st "$dir/"
+          cp -R shipped/native "$dir/"
+          printf "Eval [ (3 + 4) printNl ]\n" > "$dir/t.st"
+          (cd "$dir" && ST_IMAGE_DIR="$dir/u" ST_IMAGE_VERBOSE=1 VM_JIT_STATS=1 ./st t.st) > "$dir/t.out" 2>&1
+          grep -qx 7 "$dir/t.out"
+          grep -q 'shipped native code loaded' "$dir/t.out"
+          grep -q 'disk: [1-9]' "$dir/t.out"
+          du -sh shipped/native
       - name: archive
         run: |
           name="vm-${GITHUB_REF_NAME}-${{ matrix.target }}"
           mkdir -p "dist/$name"
           cp target/release/vm target/release/lisp target/release/st "dist/$name/"
+          cp -R shipped/native "dist/$name/"
           cp -R docs README.md AGENTS.md LICENSE "dist/$name/"
           tar -C dist -czf "dist/$name.tar.gz" "$name"
           echo "ARCHIVE=dist/$name.tar.gz" >> "$GITHUB_ENV"

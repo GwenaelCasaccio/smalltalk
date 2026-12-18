@@ -87,3 +87,10 @@ path = "fuzz_targets/aead.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "native"
+path = "fuzz_targets/native.rs"
+test = false
+doc = false
+bench = false

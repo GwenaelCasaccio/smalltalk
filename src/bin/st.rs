@@ -55,6 +55,11 @@ Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécu
   --gui=native   le bureau dans une fenêtre native (IHM native : GTK 4 par l'assistant ffi/st-display, ou
                  ST_DISPLAY) après le chargement des FILE ; réglages dans ~/.st/ui-settings
   --no-kitty     n'active pas le protocole clavier kitty (⌘ non détecté)
+  --warm         remplit d'avance le code machine des régions du JIT (<empreinte>.native, à côté des
+                 images) : lance quelques programmes représentatifs (compilateur, grammaires,
+                 composites, bureau, rendu natif), chacun dans un processus à part, sur un système
+                 de fichiers en mémoire (rien n'est lu ni écrit chez vous hors du répertoire des
+                 images) ; le premier lancement d'un programme part alors déjà en natif
   --no-jit       sans JIT (interpréteur seul ; aussi VM_JIT=0) : le JIT compile en code natif les
                  fonctions chaudes du runtime, dans un fil à part ; mêmes résultats
   --st-jit N     seuil du JIT des méthodes Smalltalk (entrées d'une méthode avant sa traduction en
@@ -122,8 +127,9 @@ suivants au lieu d'être recompilé (pas pour un noyau --kernel). Le runtime Lis
 gardé aussi (<empreinte>.code, une par programme st : ≈ 0,13 s de moins par démarrage ; pas avec
 --no-image), ainsi que le code machine des régions du JIT de la VM (<empreinte>.native : une région
 déjà compilée par un lancement précédent sert sans compilation ; ST_NO_NATIVE_CACHE=1 : sans ; ce
-fichier est du code exécuté tel quel : le répertoire des images ne doit être modifiable que par
-vous). ST_IMAGE_VERBOSE=1 : dit sur stderr si l'image et le code ont été lus, écrits ou ignorés. L'image emporte les caches de l'écran natif
+fichier est du code exécuté tel quel : le répertoire des images est créé en 0700 et ramené à 0700
+s'il est ouvert à d'autres, refusé s'il n'est pas à vous ; un .code ou un .native que d'autres
+peuvent écrire n'est jamais lu ; les deux sont écrits en 0600). ST_IMAGE_VERBOSE=1 : dit sur stderr si l'image et le code ont été lus, écrits ou ignorés. L'image emporte les caches de l'écran natif
 (glyphes, icônes, décorations) ; ST_NO_WARMUP=1 : une image sans eux, à part (bancs : leurs
 méthodes ne sont pas déjà traduites par le JIT).
 
@@ -240,11 +246,28 @@ fn compile_cached(
     let (Some(dir), Some(exe), true) = (dir, exe, cache) else {
         return compile();
     };
+    // ce qu'on lit dans ce répertoire est exécuté : il doit n'être qu'à l'utilisateur
+    match vm::vm::jit::cache_dir_prepare(&dir) {
+        Ok(note) => notes.extend(note),
+        Err(e) => {
+            notes.push(format!("caches disabled: {e}"));
+            return compile();
+        }
+    }
     if std::env::var_os("ST_NO_NATIVE_CACHE").is_none()
         && let Some(note) = vm::vm::jit::native_cache_open(&dir, &vm::image::fingerprint(&[&exe]))
     {
         notes.push(note);
         prune(&dir, "native", 3);
+        // code machine livré à côté du programme (archives de publication : `native/`), en lecture seule
+        if let Some(note) = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.join("native")))
+            .filter(|d| d.is_dir())
+            .and_then(|d| vm::vm::jit::native_shipped_open(&d, &vm::image::fingerprint(&[&exe])))
+        {
+            notes.push(note);
+        }
     }
     let cfg = format!("{} {} {}", opts.heap_cells, opts.prelude, opts.spare_globals);
     let names: Vec<&[u8]> = srcs.iter().map(|(n, _)| n.as_bytes()).collect();
@@ -252,7 +275,10 @@ fn compile_cached(
     parts.extend(names);
     let fp = vm::image::fingerprint(&parts);
     let path = dir.join(format!("{}.code", &vm::image::hex(&fp)[..24]));
-    if let Ok(data) = fs::read(&path) {
+    if !path.exists() {
+    } else if !vm::vm::jit::cache_file_trusted(&path) {
+        notes.push(format!("code ignored ({}): not private to the user", path.display()));
+    } else if let Ok(data) = fs::read(&path) {
         // somme SHA-256 en tête : un fichier abîmé est refusé (un octet changé pourrait encore se
         // décoder en un autre programme)
         let body = data.get(32..).unwrap_or_default();
@@ -270,17 +296,12 @@ fn compile_cached(
         }
     }
     let compiled = compile()?;
-    if fs::create_dir_all(&dir).is_ok() {
-        prune(&dir, "code", 2);
-        let tmp = dir.join(format!("{}.code.{}.tmp", &vm::image::hex(&fp)[..24], std::process::id()));
-        let body = compiled.encode();
-        let mut data = vm::image::fingerprint(&[&body]).to_vec();
-        data.extend_from_slice(&body);
-        if fs::write(&tmp, data).is_ok() && fs::rename(&tmp, &path).is_ok() {
-            notes.push(format!("code saved: {}", path.display()));
-        } else {
-            let _ = fs::remove_file(&tmp);
-        }
+    prune(&dir, "code", 2);
+    let body = compiled.encode();
+    let mut data = vm::image::fingerprint(&[&body]).to_vec();
+    data.extend_from_slice(&body);
+    if vm::vm::jit::cache_file_write(&path, &data).is_ok() {
+        notes.push(format!("code saved: {}", path.display()));
     }
     Ok(compiled)
 }
@@ -304,6 +325,68 @@ fn prune(dir: &Path, ext: &str, keep: usize) {
 
 fn read(p: &Path) -> Result<String, String> {
     fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))
+}
+
+/// Programmes du préremplissage (`st --warm`, épique #137, #132) : des bancs, embarqués. Leurs régions
+/// couvrent l'essentiel de celles des autres programmes (mesures de #131 : `windowmove` contient 70 à
+/// 100 % des régions des autres).
+const WARM_PROGRAMS: &[(&str, &str)] = &[
+    ("boot", "Eval [ 3 + 4 ]\n"),
+    ("stcompile", include_str!("../../bench/stcompile.st")),
+    ("grammar", include_str!("../../bench/grammar.st")),
+    ("composite", include_str!("../../bench/composite.st")),
+    ("desktop", include_str!("../../bench/desktop.st")),
+    ("windowmove", include_str!("../../bench/windowmove.st")),
+];
+
+/// `st --warm` : après un lancement de préparation (`boot`), chaque programme de `WARM_PROGRAMS` dans un lancement de ce programme (`--warm-program`,
+/// système de fichiers en mémoire), l'un après l'autre : chacun reprend le fichier du code machine du
+/// précédent et y ajoute ses régions (fusion à l'écriture).
+fn warm(extra: &[String]) -> Result<ExitCode, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let t0 = std::time::Instant::now();
+    // préparation : runtime compilé et image écrits sans le cache natif (les régions de la construction
+    // du noyau ne servent pas aux lancements qui reprennent l'image : elles prendraient sa place)
+    let out = std::process::Command::new(&exe)
+        .args(extra)
+        .args(["--warm-program", "boot"])
+        .env("ST_NO_NATIVE_CACHE", "1")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .output()
+        .map_err(|e| format!("{}: {e}", exe.display()))?;
+    if !out.status.success() {
+        return Err(format!("st --warm: boot: {}", String::from_utf8_lossy(&out.stderr)));
+    }
+    // ST_WARM_ONLY=a,b : seulement ces programmes (tests)
+    let only = std::env::var("ST_WARM_ONLY").ok();
+    let chosen = |n: &str| only.as_deref().is_none_or(|o| o.split(',').any(|x| x == n));
+    for (name, _) in WARM_PROGRAMS[1..].iter().filter(|(n, _)| chosen(n)) {
+        let t = std::time::Instant::now();
+        let out = std::process::Command::new(&exe)
+            .args(extra)
+            .args(["--warm-program", name])
+            .env("ST_IMAGE_VERBOSE", "1")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .output()
+            .map_err(|e| format!("{}: {e}", exe.display()))?;
+        let err = String::from_utf8_lossy(&out.stderr);
+        let saved = err
+            .lines()
+            .find(|l| l.contains("native code saved"))
+            .unwrap_or("native code not saved");
+        eprintln!(
+            "st --warm: {name} ({} ms) — {}",
+            t.elapsed().as_millis(),
+            saved.trim_start_matches("st: ")
+        );
+        if !out.status.success() {
+            return Err(format!("st --warm: {name}: {err}"));
+        }
+    }
+    eprintln!("st --warm: {} ms", t0.elapsed().as_millis());
+    Ok(ExitCode::SUCCESS)
 }
 
 fn run() -> Result<ExitCode, String> {
@@ -338,9 +421,35 @@ fn run() -> Result<ExitCode, String> {
     let mut native_gui = false;
     let mut test_filter: Option<String> = None;
     let mut junit: Option<String> = None;
-    let mut args = std::env::args().skip(1);
+    // programme du préremplissage (`--warm-program NOM`) : système de fichiers en mémoire
+    let mut warm_program: Option<&str> = None;
+    // `--warm` : options à repasser à chaque programme du préremplissage (celles qui changent le code)
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    let mut warm_extra: Vec<String> = vec!["--no-extensions".to_string()];
+    for (i, a) in argv.iter().enumerate() {
+        match a.as_str() {
+            "--no-jit" => warm_extra.push(a.clone()),
+            "--heap" | "--heap-max" | "--compiler" | "--lisp-compiler" => {
+                warm_extra.push(a.clone());
+                warm_extra.extend(argv.get(i + 1).cloned());
+            }
+            _ => {}
+        }
+    }
+    let mut warm_all = false;
+    let mut args = argv.into_iter();
     while let Some(a) = args.next() {
         match a.as_str() {
+            "--warm" => warm_all = true,
+            "--warm-program" => {
+                let n = args.next().ok_or("--warm-program expects a name")?;
+                let (name, text) = WARM_PROGRAMS
+                    .iter()
+                    .find(|(m, _)| *m == n)
+                    .ok_or_else(|| format!("--warm-program: unknown {n}"))?;
+                warm_program = Some(name);
+                files.push(format!("\0{text}"));
+            }
             "-h" | "--help" => {
                 println!("{USAGE}");
                 return Ok(ExitCode::SUCCESS);
@@ -422,6 +531,9 @@ fn run() -> Result<ExitCode, String> {
             }
             f => files.push(f.to_string()),
         }
+    }
+    if warm_all {
+        return warm(&warm_extra);
     }
     if files.is_empty() && !interactive && !test && !chat_server && !native_gui && image_command.is_none() && typecheck_command.is_none() {
         return Err(USAGE.to_string());
@@ -521,6 +633,9 @@ fn run() -> Result<ExitCode, String> {
                 return Err(format!("{f}: un fichier .feature se lance avec --test"));
             }
             features.push((f.clone(), read(Path::new(f))?));
+        } else if let Some(text) = f.strip_prefix('\0') {
+            // programme embarqué du préremplissage
+            file_texts.push(text.to_string());
         } else {
             file_texts.push(read(Path::new(f))?);
         }
@@ -652,7 +767,11 @@ fn run() -> Result<ExitCode, String> {
             save: true,
         });
     }
-    vm.set_fs(Box::new(RealFs::default()));
+    if warm_program.is_some() {
+        vm.set_fs(Box::new(vm::fs::MemFs::new()));
+    } else {
+        vm.set_fs(Box::new(RealFs::default()));
+    }
     vm.attach_signals();
     if interactive {
         let io = StdIo::new(kitty);
