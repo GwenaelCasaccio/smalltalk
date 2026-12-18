@@ -273,10 +273,27 @@
 
 ; SEND_SPECIAL depuis le code compilé : chemin rapide (30-interp : special-fast!), sinon comme
 ; stjit-send! ; après le chemin rapide, ip-pc est au point de reprise et le code continue
+; Le verdict d'un chemin rapide réussi est posé dans la cellule du site (classe, entrée ej,
+; primitive, mc-epoch) : le code traduit le lit sans chercher dans sp-cache. Jamais pendant les comptes
+; du profileur, le pas à pas ou un transfert paresseux (qui vident les caches en commençant :
+; mc-flush!), si bien que le code traduit ne relit pas ces drapeaux
 (define (stjit-special! lit argc super pc sp ic ej)
   (set! ip-pc pc)
   (set! ip-sp sp)
-  (if (special-fast! lit argc) 0 (stjit-send! lit argc super pc sp ic ej)))
+  (if (or (= ic 0) (prof-counting?) (stepping?) fwd-live)
+      (if (special-fast! lit argc) 0 (stjit-send! lit argc super pc sp ic ej))
+      (let ((cls (oop-class (oop-at ip-ctx (- sp (+ argc 1))))))
+        (let ((p (special-cached cls (oop-at ip-lits lit) argc)))
+          ; verdict posé avant la primitive (cls n'est pas gardé à travers elle) et retiré si elle échoue
+          (if p
+              (begin
+                (if (young? cls) (set! mc-young 1))
+                (store ic cls) (store (+ ic 8) ej) (store (+ ic 16) p) (store (+ ic 24) mc-epoch)))
+          (if (and p (run-prim! p argc))
+              0
+              ; la cellule peut garder le verdict d'un appel réussi : stjit-send! y prendrait le
+              ; numéro de la primitive pour une méthode
+              (begin (store ic 0) (stjit-send! lit argc super pc sp ic ej)))))))
 
 ;  activate! (méthode, pas un bloc) en une fois pour les envois du code compilé : contexte pris
 ; par ctx-alloc (recyclé ou alloué), arguments copiés d'un bloc, compte du JIT, contexte chargé ;
@@ -650,16 +667,27 @@
           (cond ((>= p 22) (sj! "(= (& r 3) 0)"))
                 ((= p 21) (sj! "1"))
                 (else (sj! "(& (& r a) 1)")))
-          (sj! " (if (not (or prof-counting step-proc fwd-live)) (let ((k ")
+          (sj! " (let ((k ")
           (cond ((>= p 22) (sj! "(load r)"))
                 ((= p 21) (sj! "(if (& r 3) (if (& r 1) cls-smallint cls-smallfloat) (load r))"))
                 (else (sj! "cls-smallint")))
           (sj! ")")
-          ; ensemble de sp-cache (30-interp, deux voies) : la voie 1 si la voie 0 est pour un autre couple
-          (sj! " (s1 ") (sj-lit! x) (sj! ")) (let ((e (+ sp-cache (<< (& (>> (^ k s1) 4) ") (sjn! (- sp-cache-size 1))
-          (sj! ") 6)))) (if (or (!= (load e) k) (!= (load (+ e 8)) s1)) (set! e (+ e 32)))")
-          (sj! " (if (and (= (load e) k) (= (load (+ e 8)) s1) (= (load (+ e 24)) mc-epoch) (= (load (+ e 16)) ")
-          (sjn! p) (sj! ")) (set! v ") (sj-special-value! p) (sj! "))))))")
+          (if (>= (sj-site! next) 0)
+              ; verdict du site, posé par stjit-special! : [classe][entrée ej][primitive][mc-epoch]
+              ; (une méthode posée par stjit-send! n'est jamais un numéro de 1 à 24) ; profileur, pas
+              ; à pas et transfert paresseux vident les caches (mc-flush!) et ne laissent pas reposer
+              ; de verdict : ils ne sont pas relus ici
+              (begin
+                (sj! " (ic (+ ib ") (sjn! (* 32 (sj-site! next))) (sj! ")))")
+                (sj! " (if (and (= (load ic) k) (= (load (+ ic 16)) ") (sjn! p)
+                (sj! ") (= (load (+ ic 24)) mc-epoch) (= (load (+ ic 8)) ej)) (set! v ") (sj-special-value! p) (sj! "))))"))
+              ; au-delà de 255 sites : ensemble de sp-cache (30-interp, deux voies), la voie 1 si la
+              ; voie 0 est pour un autre couple
+              (begin
+                (sj! " (s1 ") (sj-lit! x) (sj! ")) (if (not (or prof-counting step-proc fwd-live)) (let ((e (+ sp-cache (<< (& (>> (^ k s1) 4) ") (sjn! (- sp-cache-size 1))
+                (sj! ") 6)))) (if (or (!= (load e) k) (!= (load (+ e 8)) s1)) (set! e (+ e 32)))")
+                (sj! " (if (and (= (load e) k) (= (load (+ e 8)) s1) (= (load (+ e 24)) mc-epoch) (= (load (+ e 16)) ")
+                (sjn! p) (sj! ")) (set! v ") (sj-special-value! p) (sj! "))))))")))
           ; receveur et arguments écrits dans le contexte dans les deux cas : la pile reste celle de
           ; l'interpréteur (au-dessus de sp, une case garde la valeur de l'envoi, pas une plus ancienne
           ; que le GC et la mesure de la mémoire retenue des vats verraient encore)

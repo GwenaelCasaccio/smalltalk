@@ -158,6 +158,8 @@
            0
            (begin
              (set! step-proc ip-proc)
+             ; verdicts des sites du code traduit (31-stjit : stjit-special!), qui ne relisent pas step-proc
+             (mc-flush!)
              (set! step-mode (int-val m))
              (set! step-ctx c)
              (set! step-home (step-home-of c))
@@ -177,6 +179,8 @@
            0
            (begin
              (set! step-proc ip-proc)
+             ; verdicts des sites du code traduit (31-stjit : stjit-special!), qui ne relisent pas step-proc
+             (mc-flush!)
              (set! step-mode 4)
              (set! step-ctx 0)
              (set! step-target m)
