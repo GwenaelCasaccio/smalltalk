@@ -23,16 +23,17 @@ Eval [ | seen keep junk unit max base n ring |
   "les niveaux vus (un niveau peut être signalé deux fois : l'occupation est juste au seuil, elle
    repasse dessous puis dessus selon la taille du noyau)"
   seen asSet asArray printNl.
-  "des déchets de 400 Ko à la suite : au bout du tas, chacun échoue faute de place et son repli
+  "des déchets de 100 Ko à la suite (pas 400 : un ancien tas fragmenté n'avait plus de bloc de
+   400 Ko libre et la réserve de secours était prise avant l'emballement, selon la taille du noyau) : au bout du tas, chacun échoue faute de place et son repli
    collecte (Smalltalk gc) ; le GC prend presque tout le temps et ne rend presque rien. Chacun
    survit à sa collecte mineure (dans un anneau d'un tableau ancien) : seul un cycle le rend (un
    gros objet mort jeune est rendu par la mineure, étape 8.2)"
   n := 0.
-  [(seen includes: 3) or: [n >= 400]] whileFalse: [
-    ring at: n \\ 3 + 1 put: (Array new: 50000). n := n + 1. Processor yield].
+  [(seen includes: 3) or: [n >= 1600]] whileFalse: [
+    ring at: n \\ 3 + 1 put: (Array new: 12500). n := n + 1. Processor yield].
   (seen includes: 3) printNl.
   (seen includes: 4) printNl.
-  (n < 400) printNl.
+  (n < 1600) printNl.
   LowSpaceWatcher level printNl.
   "tout rendu : plus d'emballement, sous 60 %"
   keep := nil. junk := nil. ring := nil.

@@ -1611,7 +1611,7 @@ const PROXY: Target = Target {
     // identityHash, IdentitySet), jamais tirée.
     driver: r#"
 Eval [
-  | sels pool run show |
+  | sels pool run show cyclic |
   sels := #(#size #first #last #reverse #isEmpty #notEmpty #printString #asArray #asOrderedCollection
     #negated #abs #isString #isNumber #isNil #class #copy #asString #asUppercase #sum #max
     #+ #- #* #/ #< #= #, #max: #min: #at: #includes: #indexOf: #copyWith: #add: #remove:
@@ -1619,6 +1619,12 @@ Eval [
   pool := [{3. -7. 2.5. 1 / 3. 100 factorial. 'abc'. #sym. $a. #(1 2 3) copy. (OrderedCollection withAll: #(4 5 6)).
     (Set withAll: #(1 2)). 'xyz' copy. nil. true. #(#a 'b' 3) copy}].
   show := [:v | [v printString] on: Error do: [:e | '<affichage : ' , e class name , '>']].
+  "une collection qui se contient (oc at: 1 put: oc, ou par une autre) : son affichage, son égalité
+   ne finissent pas ; vue sous un mandataire, le cycle se voit un niveau plus bas (le contenu est
+   l'objet lui-même)"
+  cyclic := nil.
+  cyclic := [:v :path | ((v isKindOf: Collection) and: [v isString not])
+    and: [(path anySatisfy: [:p | p == v]) or: [| p2 | p2 := path copyWith: v. v anySatisfy: [:e | cyclic value: e value: p2]]]].
   "un monde : wrap fait d'une valeur ce que voit ce monde ; rend les écritures des résultats"
   run := [:in :wrap | | vals out k next |
     vals := OrderedCollection new.
@@ -1626,8 +1632,9 @@ Eval [
     out := OrderedCollection new.
     k := 0.
     next := [k := k + 1. k <= in size ifTrue: [(in at: k) asInteger] ifFalse: [0]].
-    [k < in size and: [out size < 40]] whileTrue: [| r s args res |
-      r := vals at: next value \\ vals size + 1.
+    [k < in size and: [out size < 40]] whileTrue: [| r ri s args res |
+      ri := next value \\ vals size + 1.
+      r := vals at: ri.
       s := sels at: next value \\ sels size + 1.
       args := (1 to: s numArgs) collect: [:i | vals at: next value \\ vals size + 1].
       s == #inject:into: ifTrue: [args at: 2 put: [:a :b | a]].
@@ -1636,11 +1643,15 @@ Eval [
       res := ((#(#= #includes: #indexOf: #remove:) includes: s)
           and: [({r} , args asArray) anySatisfy: [:v | #(#Character #Symbol #UndefinedObject #True #False) includes: v class name]])
         ifTrue: ['<égalité par identité>']
-        ifFalse: [[| x | x := r perform: s withArguments: args asArray. vals size < 60 ifTrue: [vals add: (wrap value: x)]. show value: x]
+        ifFalse: [[| x | x := r perform: s withArguments: args asArray.
+          (cyclic value: r value: #()) ifTrue: [vals at: ri put: (wrap value: 0)].
+          (cyclic value: x value: #())
+            ifTrue: ['<cyclique>']
+            ifFalse: [vals size < 60 ifTrue: [vals add: (wrap value: x)]. show value: x]]
         on: Error do: [:e | 'erreur ' , e class name]].
       out add: s printString , ' -> ' , res].
     out].
-  Fuzz seeds: ({#(0 0 0 1 2 3). #(5 20 6 9 28 1 2 30 3 3). #(1 40 0 2 7 1 1 41 2 3). #(8 23 2 9 29 0 11 25 11)}
+  Fuzz seeds: ({#(0 0 0 1 2 3). #(5 20 6 9 28 1 2 30 3 3). #(1 40 0 2 7 1 1 41 2 3). #(8 23 2 9 29 0 11 25 11). #(219 201 0 99)}
     collect: [:a | String withAll: (a collect: [:n | Character value: n])]).
   Fuzz run: [:in | | a b |
     a := run value: in value: [:v | v].

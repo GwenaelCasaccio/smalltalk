@@ -13,6 +13,7 @@ mod children;
 pub mod jit;
 pub mod nativefile;
 pub mod remote;
+mod shared;
 mod snapshot;
 // wasm32 sans native : JIT qui produit du WASM (plan WASM, étape 3)
 #[cfg(all(not(feature = "native"), target_family = "wasm"))]
@@ -273,6 +274,8 @@ pub struct Vm {
     pub(crate) replica_raised: bool,
     /// Réplique : état du générateur de l'aléa de `CRYPTO` (amorcé par l'heure de départ).
     pub(crate) replica_rng: u64,
+    /// Tampons partagés que cette VM peut utiliser (`fs::SHARED_BUFFER`, `vm::shared`).
+    pub(crate) shared: shared::SharedTable,
     /// `fs::VM_WATCH` : un message du parent en attente termine `Idle` (raison 4).
     watch_inbox: bool,
     /// VM enfant neuve (`VM_SPAWN fresh`, `fs::VM_FRESH`).
@@ -433,6 +436,7 @@ impl Vm {
             replica_raised: false,
             replica_rng: 0,
             watch_inbox: false,
+            shared: shared::new_table(),
             fresh: false,
             peers: std::collections::BTreeMap::new(),
         })
@@ -2333,6 +2337,24 @@ impl Vm {
             fs::REPLICA_CLOCK => {
                 let args = String::from_utf8_lossy(&self.mem.read_bytes(p1, l1)?).into_owned();
                 Ok(self.replica_clock(&args))
+            }
+            fs::POOL_STATS => {
+                self.sys_result = self.pool_stats_text().into_bytes();
+                Ok(self.sys_result.len() as i64)
+            }
+            fs::SHARED_BUFFER => {
+                let args = String::from_utf8_lossy(&self.mem.read_bytes(p1, l1)?).into_owned();
+                let data = if args.trim_start().starts_with("write") {
+                    self.mem.read_bytes(p2, l2)?
+                } else {
+                    Vec::new()
+                };
+                let r = shared::command(&self.shared, &args, &data, &|id| self.child_shared(id));
+                self.bill(r.bytes, BULK_BYTES_PER_INSTR);
+                if let Some(out) = r.result {
+                    self.sys_result = out;
+                }
+                Ok(r.status)
             }
             fs::MEM_DIGEST => {
                 let args = String::from_utf8_lossy(&self.mem.read_bytes(p1, l1)?).into_owned();

@@ -1,0 +1,37 @@
+SharedBuffer(1, 64 octets)
+64
+(0 0 104 101 108 108 111 0 0 0 )
+101
+255
+''
+-7
+-7
+3
+3
+100
+9223372036854775807
+'tampon partagé : hors du tampon, mot non aligné, ou dépassement des 64 bits'
+9223372036854775807
+-9223372036854775808
+'tampon partagé : hors du tampon, mot non aligné, ou dépassement des 64 bits'
+'tampon partagé : indices entiers attendus'
+'tampon partagé : hors du tampon, mot non aligné, ou dépassement des 64 bits'
+'tampon partagé : hors du tampon, mot non aligné, ou dépassement des 64 bits'
+'tampon partagé : indice entier attendu'
+'tampon partagé : hors du tampon, mot non aligné, ou dépassement des 64 bits'
+'tampon partagé : taille entière positive attendue'
+'tampon partagé : trop grand'
+'tampon partagé : octet attendu (0 à 255)'
+'tampon partagé : octet attendu (0 à 255)'
+'tampon partagé : entier de 64 bits attendu'
+'tampon partagé : entier de 64 bits attendu'
+'tampon partagé : entier de 64 bits attendu'
+'tampon partagé : des octets attendus (String, ByteArray)'
+'tampon partagé : des octets attendus (String, ByteArray)'
+'tampon partagé : tampon inconnu de cette VM'
+'tampon partagé : numéro entier attendu'
+'AAAAAAAAIIIIIIIIQQQQQQQQYYYYYYYYaaaaaaaaiiiiiiiiqqqqqqqq'
+800
+'tampon partagé : tampon inconnu de cette VM'
+true
+'broken promise: 'tampon partagé : refusé ici''

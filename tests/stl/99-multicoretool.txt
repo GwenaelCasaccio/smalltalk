@@ -1,0 +1,16 @@
+true
+true
+(2 4 6 8 10 12 14 16 18 20 )
+true
+true
+true
+true
+true
+true
+true
+'Multicœur'
+true
+true
+84084
+true
+true

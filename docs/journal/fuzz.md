@@ -71,3 +71,9 @@ Plan : A, notre fuzzer pour les formats lus par du code exécuté dans la VM (co
 - Cause : `MemFs` pouvait avoir un fichier **et** un lien de même chemin. `WRITE_FILE`/`APPEND_FILE` ne suivaient pas les liens (contrairement à `READ_FILE`, `TRUNCATE`, `TOUCH` et au vrai système, `open(2)` : `RealFs` passe par `std::fs::write`) et créaient un fichier à côté du lien ; `save_files` écrit fichiers puis liens, et à la relecture `SYMLINK` échouait (`EEXIST`) : le lien était perdu.
 - Même famille, trouvée en relisant : `MKDIR` sur un lien créait un répertoire à côté (au lieu d'`EEXIST`) ; `rename` d'un fichier sur un lien gardait le lien (`rename(2)` le remplace), d'un répertoire sur un lien réussissait (au lieu d'`ENOTDIR`) ; `rename` d'un répertoire déplaçait ses fichiers et ses sous-répertoires mais pas ses liens, restés sans parent.
 - Corrigé dans `src/fs.rs` ; test `memfs_links_behave_like_the_real_system` (mêmes opérations sur `MemFs` et `RealFs`, mêmes résultats, puis réécriture identique ; il échoue sans la correction) ; entrée du constat dans `tests/fuzz_crashes/memfs-write-through-link.bin`, rejouée par `tests/fuzz_regressions.rs`.
+
+### Pilote des mandataires : valeurs cycliques (2026-12-18)
+
+La courte campagne `proxy_smoke` a signalé une « boucle » avec l'entrée `[219, 201, 0, 99]`. Ce n'était pas un défaut des mandataires, et master avait le même. Le pilote faisait `oc at: 3 put: oc`, et afficher ou comparer une collection qui se contient elle-même ne finit pas. La campagne, déterministe, n'atteignait cette entrée qu'avec la couverture de la branche multicœur (PR #313).
+
+Le pilote vérifie maintenant, après chaque envoi, si le receveur ou le résultat contient un cycle (`cyclic`, par un chemin d'identités). Une valeur cyclique est remplacée dans la réserve et notée `<cyclique>`, de la même façon dans les deux mondes ; sous un mandataire, le cycle se voit un niveau plus bas. L'entrée est gardée parmi les graines.

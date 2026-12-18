@@ -606,7 +606,9 @@
                (e (if (= tok-kind t-caret) (begin (adv!) (mk n-return (parse-expr) 0 0)) (parse-expr))))
            (if (= tok-kind t-lbrack)
                (let ((it (parse-top-header e)))
-                 (if (and parse-keep-source (= (node-kind it) n-eval)) (set-node-g! it (source-slice start prev-end)))
+                 ; texte d'un Eval : toujours (source de sa méthode #doit, où se retrouve le texte de
+                 ; ses blocs : 88-vmworldparallel.st)
+                 (if (= (node-kind it) n-eval) (set-node-g! it (source-slice start prev-end)))
                  ; définition d'un composite : son texte, que le chargeur passe à Composite (83-composite.st)
                  (if (and (= (node-kind it) n-class) (= (node-d it) 0) (= (node-a it) s-composite))
                      (set-node-g! it (source-slice start prev-end)))
@@ -721,7 +723,8 @@
        (dump-names! b (node-a n))
        (sb-puts! b ")")
        (dump-list! b (node-b n))
-       (dump-source! b n)
+       ; texte toujours gardé (source de la méthode #doit), vidé seulement s'il est demandé
+       (if parse-keep-source (dump-source! b n))
        (sb-putc! b 41))
       ((= k n-doit) (sb-puts! b "(doit ") (dump! b (node-a n)) (dump-source! b n) (sb-putc! b 41))
       (else (sb-puts! b "?")))))

@@ -1,5 +1,5 @@
 "Multicœur, étape 0 (#225) : mesures de référence en temps réel (lancé par bench/multicore.sh).
- $MC : scénario (vm, wire, gc, parallel, pipeline, chatty, transfer) ; $MC_VMS : nombre de VM
+ $MC : scénario (vm, wire, gc, parallel, collect, raster, pipeline, chatty, transfer) ; $MC_VMS : nombre de VM
  (parallel, pipeline, chatty ; 4) ; $MC_WORK : tours de boucle par VM (parallel ; 3000000) ;
  $MC_MSGS : messages (chatty ; 2000). Lit /proc/self/status pour la mémoire résidente ; n'écrit
  aucun fichier. Chaque ligne : « clé valeur unité » (relue par le script)."
@@ -111,6 +111,57 @@ Object subclass: McBench [
     self line: n printString , ' VM ensemble' value: tn // 1000 unit: 'ms'.
     self line: 'accélération' value: n * t1 * 100 // (tn max: 1) unit: '/100'.
     ws do: [:w | w kill]
+  ]
+
+  "--- parallélisme de données (#228) : parallelCollect: d'une collection de n éléments (un
+   calcul de MC_WORK tours chacun) par un groupe de n VM, contre collect: ici"
+  McBench class >> collect [
+    | n work data w t1 tn r1 rn |
+    n := self env: 'MC_VMS' default: 4.
+    work := self env: 'MC_WORK' default: 3000000.
+    data := (1 to: n) collect: [:i | work].
+    w := Workers new: n.
+    w collect: [:k | k] over: data.
+    t1 := self us: [r1 := data collect: [:k | | s | s := 0. 1 to: k do: [:i | s := s + (i \\ 7)]. s]].
+    tn := self us: [rn := w collect: [:k | | s | s := 0. 1 to: k do: [:i | s := s + (i \\ 7)]. s] over: data].
+    r1 = rn ifFalse: [self error: 'résultats différents'].
+    self line: 'collect: ici' value: t1 // 1000 unit: 'ms'.
+    self line: 'parallelCollect: ' , n printString , ' VM' value: tn // 1000 unit: 'ms'.
+    self line: 'accélération' value: t1 * 100 // (tn max: 1) unit: '/100'.
+    w kill
+  ]
+
+  "--- raster (#232) : un Mandelbrot de MC_SIZE × MC_SIZE pixels, une ligne par élément, calculé
+   ici, par parallelCollect: (lignes renvoyées par Wire) et par n VM qui écrivent dans un
+   SharedBuffer (rien ne revient) ; même image les trois fois"
+  McBench class >> rowBlock [
+    ^[:a | | n y row |
+      n := a at: 2. y := a at: 3.
+      row := String new: n.
+      1 to: n do: [:x | | cr ci zr zi k t |
+        cr := x * 3.0 / n - 2.0. ci := y * 2.4 / n - 1.2. zr := 0.0. zi := 0.0. k := 0.
+        [k < 100 and: [zr * zr + (zi * zi) < 4.0]] whileTrue: [
+          t := zr * zr - (zi * zi) + cr. zi := 2.0 * zr * zi + ci. zr := t. k := k + 1].
+        row at: x put: (Character value: k)].
+      (a at: 1) = 0 ifTrue: [row] ifFalse: [(SharedBuffer handle: (a at: 1)) bytesAt: y - 1 * n + 1 put: row. nil]] ]
+  McBench class >> raster [
+    | n size w buf rows t1 t2 t3 local copied shared |
+    n := self env: 'MC_VMS' default: 4.
+    size := self env: 'MC_SIZE' default: 400.
+    w := Workers new: n.
+    w collect: [:k | k] over: (1 to: n) asArray.
+    buf := SharedBuffer new: size * size.
+    w share: buf.
+    rows := (1 to: size) collect: [:y | {0. size. y}].
+    t1 := self us: [local := (rows collect: self rowBlock) inject: '' into: [:a :r | a , r]].
+    t2 := self us: [copied := (w collect: self rowBlock over: rows) inject: '' into: [:a :r | a , r]].
+    t3 := self us: [w do: self rowBlock over: ((1 to: size) collect: [:y | {buf id. size. y}]). shared := buf bytesAt: 1 size: size * size].
+    (local = copied and: [local = shared]) ifFalse: [self error: 'images différentes'].
+    self line: 'raster ici' value: t1 // 1000 unit: 'ms'.
+    self line: 'raster parallelCollect: ' , n printString , ' VM' value: t2 // 1000 unit: 'ms'.
+    self line: 'raster SharedBuffer ' , n printString , ' VM' value: t3 // 1000 unit: 'ms'.
+    self line: 'accélération (SharedBuffer)' value: t1 * 100 // (t3 max: 1) unit: '/100'.
+    w kill
   ]
 
   "--- pipeline : un message traverse n VM à la suite (chacune le passe à la suivante)"
