@@ -178,3 +178,11 @@ L'appel coûte maintenant ≈ 535 instructions, dont environ 80 d'aiguillage au 
 Bancs (instructions par unité, contre `bench/baseline.txt`) : icons −5,8 %, strings −5,2 %, compile −4,0 %, dbtree −3,6 %, dbcodec −2,4 %, pixels −1,4 %, calendar −1,3 %, cells −1,1 % ; fib, accessors, collection et loop, qui appellent peu de primitives, ne bougent pas ; blocks +0,6 %.
 
 Pour un tableau d'une fonction par primitive, il aurait fallu découper environ 360 primitives et remettre le tableau à jour à chaque redéfinition à chaud d'une fonction du runtime. Une table de sauts par groupe donne le même aiguillage direct, sans ces deux coûts.
+
+## Suite de l'interpréteur plus rapide (branche optim-suite, 2026-12-18)
+
+### 1. Primitives appelées directement depuis le code traduit
+
+`stjit-send!` (`st/31-stjit.lisp`) ne lit plus le sélecteur sur un succès du cache en ligne : seuls le cache manqué, `doesNotUnderstand:` et l'envoi par l'interpréteur en ont besoin (16 instructions par envoi). Le receveur est lu dans les locaux `c` et `sp`, et la sortie ne teste qu'une fois le contexte quand il n'a pas changé. Une primitive atteinte par le cache passe par `stjit-prim!` : une table `prim-direct` (`st/49-irq.lisp`, remplie par `prim-group-learn!` en même temps que `prim-group`) donne le groupe des primitives sans autorité (genre 0) déjà vues, appelé directement, sans `do-prim!` ni `run-prim-dispatch!`. Le numéro vient d'une méthode vérifiée (déclaré dans la table, donc plus petit que `prim-max`) ; les primitives de valeur des blocs ne sont jamais notées et passent toujours par `do-prim!`.
+
+Mesure : un appel de primitive depuis le code traduit (`primCount:` d'un octet, `--st-opt 0`) passe de 535 à ≈ 478 instructions de la VM. Bancs : strings −2,2 %, compile −1,1 %, pixels −0,65 %, icons et dbtree −0,3 % ; fib, accessors, collection et loop inchangés. Tests : lint, tous les programmes sous `ST_JIT_THRESHOLD=1`.

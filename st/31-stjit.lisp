@@ -205,14 +205,28 @@
   (let ((j (oop-at m m-jit)))
     (if (and (int? j) (< (int-val j) -1)) (stjit-profile-at (- -2 (int-val j))) 0)))
 
+;  primitive atteinte par le cache en ligne : son groupe est appelé directement (sa table de sauts)
+; quand elle est sans autorité (genre 0) et déjà vue par run-prim-dispatch! (prim-direct, 49-irq),
+; sans transfert en cours ni conteneur scellé : mêmes effets que do-prim! puis run-prim-dispatch!,
+; sans leurs contrôles. Les primitives de valeur des blocs (activées par do-prim!) ne sont jamais
+; notées, d'où le repli sur do-prim! ; le numéro vient d'une méthode vérifiée (numéro de la table
+; des primitives, plus petit que prim-max)
+(define (stjit-prim! p argc)
+  (let ((g (aref u8 prim-direct p)))
+    (if (and (> g 0) (not fwd-live) (not vmw-sealed))
+        (call (aref prim-groups g) p argc)
+        (do-prim! p argc))))
+
 (define (stjit-send! lit argc super pc sp ic ej)
   (set! ip-pc pc)
   (set! ip-sp sp)
-  ; le sélecteur est lu après le point sûr (une collecte le déplace)
   (gc-check!)
-  (let ((c ip-ctx) (moves gc-moves) (sel (oop-at ip-lits lit)))
+  ; le sélecteur n'est lu qu'après le point sûr (une collecte le déplace), et seulement par les
+  ; chemins qui en ont besoin (cache manqué, doesNotUnderstand:, envoi par l'interpréteur) : un
+  ; succès du cache n'en a pas besoin (16 instructions par envoi)
+  (let ((c ip-ctx) (moves gc-moves))
     (if ic
-        (let ((rcv (oop-at ip-ctx (- ip-sp (+ argc 1)))) (m 0))
+        (let ((rcv (oop-at c (- sp (+ argc 1)))) (m 0))
           (let ((cls (oop-class rcv)))
             ; cache en ligne ic = [classe][entrée ej][méthode][mc-epoch] (le cache global est vidé
             ; par toute modification de méthode et par la collecte : mc-epoch). La zone est partagée
@@ -222,35 +236,40 @@
             (if (and (= (load ic) cls) (= (load (+ ic 8)) ej) (= (load (+ ic 24)) mc-epoch))
                 (set! m (load (+ ic 16)))
                 (begin
-                  (set! m (lookup cls sel))
+                  (set! m (lookup cls (oop-at ip-lits lit)))
                   (stjit-prof-note! ej ic cls)
                   (if (> m 0)
                       (begin (if (or (young? cls) (young? m)) (set! mc-young 1))
                              (store ic cls) (store (+ ic 8) ej) (store (+ ic 16) m) (store (+ ic 24) mc-epoch))))))
           ; comme send!
           (cond
-            ((= m 0) (send-dnu! sel argc rcv))
-            ((= m -1) (fwd-fix-stack! (+ argc 1)) (send! sel argc 0))
+            ((= m 0) (send-dnu! (oop-at ip-lits lit) argc rcv))
+            ((= m -1) (fwd-fix-stack! (+ argc 1)) (send! (oop-at ip-lits lit) argc 0))
             (else
               (let ((p (meth-prim m)))
                 (cond ((= p 0) (stjit-activate! m argc))
                       ((< p 0) (if (prof-counting?) (prof-call! m)) (quick! p argc rcv m))
-                      ((begin (set! prim-method m) (if (prof-counting?) (prof-prim! m p argc) (do-prim! p argc))) 0)
+                      ((begin (set! prim-method m) (if (prof-counting?) (prof-prim! m p argc) (stjit-prim! p argc))) 0)
                       ; primitive en échec : elle a pu collecter, la méthode est relue dans sa racine
                       (else (prim-failed! argc)))))))
-        (send! sel argc super))
+        (send! (oop-at ip-lits lit) argc super))
     ; c est comparé par adresse au champ sender du nouveau contexte, que la collecte tient à jour : si c
     ; a bougé, ils diffèrent (pas d'appel direct) ; à la fin, une égalité de c avec ip-ctx ne vaut que
     ; si aucun objet n'a bougé (son adresse a pu être reprise par un autre contexte : run! reprend)
-    (if (and (!= ip-ctx c) (= ip-code stjit-trap) (not run-done) (< stjit-nest stjit-max-nest)
-             (= (oop-at ip-ctx c-sender) c))
-        (begin
-          (set! stjit-nest (+ stjit-nest 1))
-          (call ip-jit)
-          (set! stjit-nest (- stjit-nest 1))))
     ; ip-code : la méthode de c n'est plus compilée (version optimisée défaite, 32-optimized : piège
-    ; de la désoptimisation posé par ctx-cache! au retour)
-    (or run-done (!= ip-ctx c) (!= ip-pc pc) (!= gc-moves moves) (!= ip-code stjit-trap))))
+    ; de la désoptimisation posé par ctx-cache! au retour). Même contexte (primitive réussie, méthode
+    ; rapide) : un seul test de ip-ctx
+    (if (= ip-ctx c)
+        (or run-done (!= ip-pc pc) (!= gc-moves moves) (!= ip-code stjit-trap))
+        (begin
+          (if (and (= ip-code stjit-trap) (not run-done) (< stjit-nest stjit-max-nest)
+                   (= (oop-at ip-ctx c-sender) c))
+              (begin
+                (set! stjit-nest (+ stjit-nest 1))
+                (call ip-jit)
+                (set! stjit-nest (- stjit-nest 1))))
+          ; l'appel direct a pu revenir à c
+          (or run-done (!= ip-ctx c) (!= ip-pc pc) (!= gc-moves moves) (!= ip-code stjit-trap))))))
 
 ; SEND_SPECIAL depuis le code compilé : chemin rapide (30-interp : special-fast!), sinon comme
 ; stjit-send! ; après le chemin rapide, ip-pc est au point de reprise et le code continue
