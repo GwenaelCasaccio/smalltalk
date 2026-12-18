@@ -809,3 +809,16 @@ Le code de base livré rend autant que le cache de la machine (#133).
 **Verdict.** Garder les traductions et les versions optimisées d'un lancement à l'autre gagnerait au mieux une centaine de millisecondes par lancement, sur des programmes où ces étages coûtent aujourd'hui plus qu'ils ne rendent. Reporté jusqu'à ce que les étages 2 et 3 soient rentables sur ces programmes : #315, et l'épique #69 (#68 « démarrage chaud » y reprendra la reprise des profils).
 
 **Essayé et retiré.** Attendre, à la sortie, les compilations Cranelift en cours (un quart du lancement, 2 s au plus, toutes pour `--warm-program`) pour que les régions longues à compiler soient gardées : aucun effet mesurable (`--warm` : 581 régions contre 585 ; grammar : aucune compilation en cours à la sortie). Les régions des traductions déjà sur disque sont reprises (environ 710 par lancement de grammar).
+
+### Étape 5 : modules du JIT WASM gardés par la page (#136, 2026-12-18) : abandonné
+
+**Mesuré d'abord.** Sous Node, avec la page construite (`./wasm/build-web.sh`), `loadVm` de `web/www/wasi.js` et l'image de la page. Un script hors du dépôt remplace `WebAssembly.Module` et `WebAssembly.Instance` pour compter le temps des modules du JIT (`vmjitImports.compile`). On mesure le démarrage jusqu'à l'invite, puis tous les exemples des tutoriels (le travail de `web-smoke.mjs`).
+
+| | démarrage | dont modules du JIT | tutoriels | dont modules du JIT |
+|---|---|---|---|---|
+| sans rien garder | 512 ms | 3 ms + 0 ms d'instances (33 modules, 695 Ko) | 4 089 ms | 37 + 7 ms (536 modules) |
+| modules gardés (second tour du même processus, 534 sur 536 repris) | 434 ms | 1 ms | 3 880 ms | 13 + 4 ms |
+
+V8 compile les modules paresseusement : leur construction ne coûte presque rien, et la compilation optimisée se fait à l'usage. L'écart du second tour (de l'ordre de 5 %) vient pour l'essentiel du module principal déjà chaud dans le même processus. Les modules repris n'en expliquent que quelques dizaines de millisecondes sur 4 s.
+
+**Verdict.** Garder les modules (IndexedDB, clé, partage entre les workers des conteneurs) rendrait au mieux 1 % du démarrage de la page. Pas fait.
