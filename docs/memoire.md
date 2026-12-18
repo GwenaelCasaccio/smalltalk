@@ -76,7 +76,7 @@ Après chaque cycle, le runtime compare l'occupé à la taille **maximale** :
 |---|---|
 | 1 | 75 % du maximum occupé |
 | 2 | 90 % du maximum occupé |
-| 3 | **emballement** : le tas à son maximum et, trois fenêtres de suite, au moins la moitié des instructions passées au GC pour moins de 10 % rendus, alors que le programme alloue (collectes demandées exprès non comptées) |
+| 3 | **emballement** : le tas à son maximum et occupé à 75 % au moins, et, trois fenêtres de suite, au moins la moitié des instructions passées au GC pour moins de 10 % rendus, alors que le programme alloue (collectes demandées exprès non comptées) |
 | 4 | **réserve de secours entamée** : la dernière place avant le tas plein, gardée pour le code qui réagit |
 
 Chaque niveau n'alerte qu'une fois en montant. Sous 60 %, l'alerte est réarmée, et la réserve aussi.
