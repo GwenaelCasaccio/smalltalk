@@ -127,10 +127,12 @@ Deux modèles de plus sur le socle de l'étape 7, sans rien changer au flot ni �
 - Tests `tests/stl/89-replica-secret.st` (clé, scellés opaques pour un client qui écoute la salle, arrivée par instantané chiffré, intrus sans effet), `89-replica-persist.st` (reprise avec ses variables dans une salle vide, arrivant par instantané, session chiffrée, autre secret et donnée étrangère refusés, arrivant resté seul), `99-sharedsession.st` (lanceur au clavier, échec visible, adresse donnée, session chiffrée).
 - Après la fusion (PR #48) : `89-replica-persist` ne finissait pas sous `ST_JIT_THRESHOLD=1` (les trois jobs JIT à leur limite d'une heure). `savedData` d'une session chiffrée gardait trois grosses chaînes à la fois : le tampon d'un `WriteStream` qui double (≈ 16 Mo), sa copie par `contents` (9,8 Mo) et le scellé (9,8 Mo) ; avec les objets du JIT, le tas atteignait son maximum et la VM n'avançait plus qu'en collectes. `savedData` remplit maintenant une seule chaîne de la taille exacte (`primReplaceFrom:to:with:startingAt:` par morceaux d'1 Mo), puis la scelle : deux chaînes au plus. Le test passe sous toutes les variantes.
 
-### Morceaux de l'instantané de 32 Ko (2026-12-18)
+### Morceaux de l'instantané de 64 Ko (2026-12-18)
 
 Constat, en rebasant la base objet serveur (#297) sur les mandataires (#298) : la page démarre à 64 % de son tas de 32 Mo, contre 63 % sur master. `wasm/session-smoke.mjs` échouait alors sur « GC emballé » pendant `ReplicatedSession>>sendSnapshotTo:`.
 
 Cause : chaque morceau de 200 Ko est recopié environ cinq fois (lecture, trame, chiffrement, trame directe, cadrage). Dans la page, l'eden fait 2 Mo et les survivants 256 Ko. Les copies qu'une collecte mineure trouvait vivantes débordaient des survivants, étaient promues, puis mouraient dans l'ancien tas. Avec un ancien tas presque plein, chaque cycle rendait moins de 10 % du maximum.
 
 Correctif : morceaux de 32 Ko (`chunk`), dont les copies meurent dans la nursery. L'instantané arrive en 5,6 s, sans alerte. Les autres tests de la page et les programmes `89-reflector` et `89-replica-*` passent.
+
+Puis 64 Ko : à 32 Ko, la variante à petits pas du GC (`ST_GC_STEP=200 ST_GC_YOUNG=65536`, jamais lancée sur #297) ne finissait plus. `89-replica-secret` attendait plus de 30 s virtuelles l'arrivée par instantané, et `93-sharedscreen`, `93-sharedworkspace`, `99-sharedchat`, `99-sharedeck` et `99-sharedoutline` bloquaient : le job était coupé à 2 h. À 64 Ko, sous la variante, `89-replica-secret` passe en 23 s et `93-sharedworkspace` en 13 s (22 s et 9 s à 200 Ko). Dans la page, l'instantané arrive en 4,9 s, sans alerte.
