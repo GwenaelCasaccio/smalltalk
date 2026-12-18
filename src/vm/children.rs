@@ -261,6 +261,8 @@ pub(crate) struct Child {
     _guard: Option<QuotaGuard>,
     /// Nœud de quota de l'enfant (`VM_MAXVMS`).
     pub(crate) quota: Option<Arc<QuotaNode>>,
+    /// Ses tampons partagés (`fs::SHARED_BUFFER give`) ; aucun pour un enfant dans un Web Worker.
+    pub(crate) shared: Option<super::shared::SharedTable>,
 }
 
 /// Message de mort d'un enfant qui a dépassé son budget d'instructions.
@@ -798,6 +800,7 @@ impl Vm {
         // limite d'instructions : comptée comme le temps virtuel, sans celles de CLOCK_HIDE
         let limit = budget.map(|b| child.timed().saturating_add(b));
         let id = self.next_child;
+        let shared = (kind != Kind::Worker).then(|| child.shared.clone());
         // son réveil (message, budget, arrêt) le remet dans sa file
         let (task, remote) = match kind {
             Kind::Pool => {
@@ -826,6 +829,7 @@ impl Vm {
                 remote,
                 _guard: guard,
                 quota: Some(child_quota),
+                shared,
             },
         );
         // fin de la tranche tout de suite : l'enfant doit tourner (`run` passe aux tranches)
@@ -861,6 +865,7 @@ impl Vm {
                 remote: Some(h),
                 _guard: Some(guard),
                 quota: Some(child_quota),
+                shared: None,
             },
         );
         self.slice_limit = self.instructions();
@@ -903,6 +908,11 @@ impl Vm {
         }
         self.bill(total, 64);
         h.finish()
+    }
+
+    /// Table des tampons partagés de l'enfant `id` (`fs::SHARED_BUFFER give`).
+    pub(crate) fn child_shared(&self, id: u64) -> Option<super::shared::SharedTable> {
+        self.children.get(&id).and_then(|c| c.shared.clone())
     }
 
     fn child_id(&mut self, p1: u64, l1: u64) -> Result<u64, VmError> {

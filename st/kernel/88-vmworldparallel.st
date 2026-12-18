@@ -149,11 +149,12 @@ Object subclass: Workers [
     aBlock numArgs = k ifFalse: [^ParallelError new signal: 'un bloc à ' , k printString , ' argument(s) est attendu'].
     ^(BlockSource of: aBlock) closedText
   ]
-  "aCollection en morceaux contigus (des Array), au plus un par VM"
+  "aCollection en morceaux contigus (des Array) : jusqu'à quatre par VM, pour qu'une VM qui finit
+   tôt reprenne du travail quand les éléments ne coûtent pas tous autant"
   chunksOf: aCollection [
     | a n per r i |
     a := aCollection asArray.
-    n := self size min: a size.
+    n := self size * 4 min: a size.
     r := OrderedCollection new.
     i := 1.
     1 to: n do: [:k |
@@ -162,27 +163,36 @@ Object subclass: Workers [
       i := i + per].
     ^r asArray
   ]
-  "blockSource (un bloc à un argument, en texte) appliqué à chaque morceau, chacun dans sa VM :
-   les résultats dans l'ordre ; à la première erreur, les VM sont détruites (les travaux en cours
-   abandonnés, refaites au prochain usage) et l'erreur est signalée"
+  "blockSource (un bloc à un argument, en texte) appliqué à chaque morceau : chaque VM prend le
+   morceau suivant dès qu'elle a fini le sien (un processus par VM) ; les résultats dans l'ordre des
+   morceaux. À la première erreur, plus aucun morceau ne part, les VM sont détruites (refaites au
+   prochain usage) et l'erreur est signalée (ParallelError). Avec un journal, chaque requête et sa
+   réponse sont notées avec les instructions de la VM qui l'a faite (déterministe pour une réplique)"
   run: blockSource on: chunks [
-    | ps |
-    log isNil ifFalse: [^self logged: blockSource on: chunks].
-    ps := (1 to: chunks size) collect: [:i | (self worldAt: i) root evaluate: blockSource with: (chunks at: i)].
-    ^[ps collect: [:p | p wait]] on: Error do: [:e | self kill. e pass]
-  ]
-  "même chose, chaque requête et sa réponse notées avec les instructions de la VM qui l'a faite
-   (le compte est pris dans la VM, à la fin de la requête : déterministe pour une réplique)"
-  logged: blockSource on: chunks [
-    | src ps rs err |
-    src := WorkersLog wrap: blockSource.
-    ps := (1 to: chunks size) collect: [:i | (self worldAt: i) root evaluate: src with: (chunks at: i)].
-    rs := (1 to: chunks size) collect: [:i | | r |
-      r := [(ps at: i) wait] on: Error do: [:e | err isNil ifTrue: [err := e messageText]. e return: {#error. e messageText. 0}].
-      log add: i source: blockSource argument: (chunks at: i) result: r.
-      r].
+    | src results next err mutex done n |
+    src := log isNil ifTrue: [blockSource] ifFalse: [WorkersLog wrap: blockSource].
+    results := Array new: chunks size.
+    next := 0.
+    mutex := Semaphore forMutualExclusion.
+    done := Semaphore new.
+    n := self size min: chunks size.
+    (1 to: n) do: [:i | self feed: i source: src block: blockSource chunks: chunks into: results
+      next: [mutex critical: [err isNil ifTrue: [next := next + 1] ifFalse: [chunks size + 1]]]
+      failed: [:m | mutex critical: [err isNil ifTrue: [err := m]]]
+      done: done].
+    n timesRepeat: [done wait].
     err isNil ifFalse: [self kill. ^ParallelError new signal: err].
-    ^rs collect: [:r | r first]
+    ^log isNil ifTrue: [results] ifFalse: [results collect: [:r | r first]]
+  ]
+  "processus qui fait faire à la VM i les morceaux que nextBlock lui donne"
+  feed: i source: src block: blockSource chunks: chunks into: results next: nextBlock failed: failBlock done: done [
+    [| k |
+     [(k := nextBlock value) <= chunks size] whileTrue: [| r |
+       r := [((self worldAt: i) root evaluate: src with: (chunks at: k)) wait]
+         on: Error do: [:e | failBlock value: e messageText. e return: {#error. e messageText. 0}].
+       log isNil ifFalse: [log add: i source: blockSource argument: (chunks at: k) result: r].
+       results at: k put: r].
+     done signal] fork
   ]
   collect: aBlock over: aCollection [
     | src parts r |
@@ -274,6 +284,6 @@ SequenceableCollection extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array BlockClosure CompiledMethod Error IdentityDictionary Object
-  OrderedCollection SequenceableCollection Set StBlockNode StCompiler StParser StReturnNode
-  StSequenceNode StVariableNode VmWorld WriteStream"
+"requires: Array BlockClosure CompiledMethod Error IdentityDictionary Object OrderedCollection
+  Semaphore SequenceableCollection Set StBlockNode StCompiler StParser StReturnNode StSequenceNode
+  StVariableNode VmWorld WriteStream"

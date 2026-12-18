@@ -323,6 +323,17 @@ pub const REPLICA_CLOCK: u64 = 92;
 /// par `VM_SPAWN snap=K` (décompressé ; seulement celui d'une réplique : la VM reprise est
 /// toujours scellée et sans enfants ; flot invalide : `-EINVAL`). Traitée par la VM.
 pub const VM_SNAPSHOT: u64 = 93;
+/// Tampons d'octets partagés entre VM (multicœur, étape 7 : `vm::shared`), sans pointeurs
+/// d'objets : `p1` = commande, `p2` = octets pour `write`. `new N` (N octets à zéro, au plus
+/// `vm::shared::MAX_SHARED_BYTES` : sinon `-EFBIG`) → son numéro ; `size ID` → N ; `read ID OFF N`
+/// (N ≤ 16 Mio) → N, octets par `FETCH` ; `write ID OFF` → 0 ; mots alignés sur 8, opérations
+/// séquentiellement cohérentes, ancienne valeur en texte par `FETCH` : `load ID OFF`, `store ID
+/// OFF V` (→ 0), `xchg ID OFF V`, `cas ID OFF ATTENDU NOUVEAU`, `add ID OFF D` (dépassement :
+/// `-EINVAL`, mot inchangé) ; `give ID ENFANT` : le tampon donné à un de nos enfants (`-ESRCH` :
+/// enfant inconnu, ou dans un Web Worker) ; `drop ID`. Un tampon que la VM n'a ni créé ni reçu :
+/// `-ENOENT` ; hors du tampon, mot non aligné, commande inconnue : `-EINVAL`. Travail facturé
+/// (octets lus et écrits). Refusée à une réplique. Traitée par la VM.
+pub const SHARED_BUFFER: u64 = 94;
 /// Champs de `STAT_ALL` pour `path`, ajoutés à `out` ; statut négatif si `path` n'existe pas.
 fn stat_fields<F: Fs + ?Sized>(fs: &mut F, path: &str, out: &mut Vec<u8>) -> i64 {
     let p = path.as_bytes();

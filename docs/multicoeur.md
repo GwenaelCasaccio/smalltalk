@@ -70,3 +70,40 @@ log replay.       "#() : à l'identique"
 **Limites.**
 - Le rejeu repart du modèle des conteneurs de la session : il se fait dans la même session.
 - Le journal garde tout ce qui a été envoyé et reçu : il est fait pour une exécution à étudier, pas pour un groupe qui sert longtemps.
+
+## Tampons partagés
+
+Un `SharedBuffer` est un tableau d'octets que plusieurs VM lisent et écrivent **sans le copier**, à la manière du `SharedArrayBuffer` de JavaScript. Il ne contient que des octets et des entiers de 64 bits : aucun objet ne peut y être rangé.
+
+```smalltalk
+b := SharedBuffer new: 400 * 400.
+w := Workers new: 8.
+id := w share: b.               "donné à chaque VM du groupe"
+w do: [:a | | sb | sb := SharedBuffer handle: a first.
+        sb bytesAt: a last put: (...)] over: {{id. 1}. {id. 401}. ...}.
+b bytesAt: 1 size: 400.
+```
+
+**Octets.** Indices à partir de 1, comme les collections :
+- `bytesAt: i size: n` rend une `String` ;
+- `bytesAt: i put:` écrit une `String` ou un `ByteArray` ;
+- `byteAt:` et `byteAt:put:` lisent et écrivent un seul octet.
+
+**Mots de 64 bits.** Le mot k couvre les octets 8k − 7 à 8k. Ces opérations sont atomiques et séquentiellement cohérentes ; toutes, sauf `wordAt:put:`, rendent l'ancienne valeur :
+- `wordAt:` lit le mot et `wordAt:put:` l'écrit ;
+- `compareAt:expect:put:` ne pose la valeur que si le mot valait celle attendue ;
+- `addAt:delta:` ajoute ; un dépassement des 64 bits est une erreur et laisse le mot inchangé ;
+- `swapAt:with:` remplace.
+
+**Ordre entre VM.** Les lectures et écritures d'octets n'ont aucune garantie d'ordre entre VM. Un mot écrit en partie ne perd pas pour autant les octets voisins qu'une autre VM y a écrits. Pour se synchroniser, passer par les mots atomiques.
+
+**Capacité.**
+- Une VM ne se sert que des tampons qu'elle a créés ou qu'on lui a donnés : `giveTo: aVmWorld` pour un enfant, `Workers>>share:` pour tout un groupe.
+- Le numéro d'un tampon (`id`) se passe dans les messages, mais il ne donne rien seul.
+- `release` retire le tampon à cette VM ; les autres le gardent tant qu'elles l'ont.
+- Une copie d'une VM n'emporte aucun tampon. Une réplique n'en a pas : elle reste déterministe.
+- Toute erreur est un `SharedBufferError` : borne, non-entier, objet, tampon inconnu.
+
+**Déterminisme.** Dans la file déterministe, les VM ne tournent qu'une à la fois, donc leurs accès sont ordonnés par la file.
+
+**Mesures.** Banc `MC=raster` de `bench/multicore.sh` : un Mandelbrot de 400 × 400 pixels, une ligne par élément, en 12,6 s sur une seule VM. Il va 2,4× plus vite sur 4 VM et 3,0× sur 8, aussi bien par `parallelCollect:` que par un `SharedBuffer`. Ici les lignes sont petites, donc leur copie par Wire ne coûte rien : le tampon partagé sert surtout quand le résultat est gros ou quand les VM doivent travailler sur les mêmes octets.

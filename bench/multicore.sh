@@ -20,7 +20,7 @@ done
 for n in "$@"; do
   [ "$n" -le "$cores" ] || continue
   echo "== $n fil(s) dans le groupe, $n VM"
-  for s in parallel collect pipeline chatty transfer; do
+  for s in parallel collect raster pipeline chatty transfer; do
     VM_POOL_STATS=1 VM_POOL_THREADS=$n MC=$s MC_VMS=$n "$st" bench/realtime/multicore.st 2>&1 | sed "s/^groupe de fils/($s) groupe de fils/; s/^/  /"
   done
 done

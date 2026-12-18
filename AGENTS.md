@@ -19,7 +19,7 @@ Crate `vm` (edition 2024, `publish = false`) ; dépendances : `memmap2`, `libc`,
 |---|---|---|
 | VM, instructions, mémoire, interruptions, `Sys` | `src/vm.rs`, `src/instr.rs`, `src/memory.rs`, `src/fs.rs` (ops `Sys`, `RealFs`, `MemFs`), `src/term.rs`, `src/signal*.rs` | [vm](docs/journal/vm.md) |
 | JIT Cranelift / WASM | `src/vm/jit.rs`, `src/vm/wasmjit.rs`, `src/vm/nojit.rs` | [jit](docs/journal/jit.md), `docs/jit.md` |
-| VM enfants, groupe de fils, files déterministes, parallélisme de données (`Workers`, `parallelCollect:`) | `src/vm/children.rs`, `src/vm/pool.rs`, `src/executor.rs`, `st/kernel/88-vmworldparallel.st` | [conteneurs](docs/journal/conteneurs.md), [multicœur](docs/journal/multicoeur.md), `docs/multicoeur.md` |
+| VM enfants, groupe de fils, files déterministes, parallélisme de données (`Workers`, `parallelCollect:`), tampons partagés (`SharedBuffer`) | `src/vm/children.rs`, `src/vm/pool.rs`, `src/vm/shared.rs`, `src/executor.rs`, `st/kernel/88-vmworldparallel.st`, `88-vmworldshared.st` | [conteneurs](docs/journal/conteneurs.md), [multicœur](docs/journal/multicoeur.md), `docs/multicoeur.md` |
 | Lisp : compilateur, débogueur, compilation à chaud | `src/lang/*.rs`, `src/lang/stdlib.lisp`, `debug.lisp`, `src/lang/lc/*.lisp` | [lisp](docs/journal/lisp.md) |
 | Runtime Smalltalk (en Lisp) | `st/NN-*.lisp` (ordre alphabétique) | [smalltalk](docs/journal/smalltalk.md), [performance](docs/journal/performance.md) |
 | GC, become, changement de forme, alerte de mémoire basse | `st/15-gc.lisp`, `st/47-reflect.lisp`, `st/kernel/81-lowspace.st` | [gc](docs/journal/gc.md), `docs/memoire.md` |

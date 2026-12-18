@@ -312,3 +312,44 @@ Mesuré sur une copie du modèle qui fait deux requêtes :
 - Le rejeu d'un arbre de VM quelconque (les messages entre enfants, `VM_LINK`).
 - Le lien avec le débogage omniscient (#97).
 Ici, seul le parent envoie aux VM : leurs entrées sont ses requêtes.
+
+## Étape 7 : tampons partagés (#232, 2026-12-18)
+
+**Ce qui a été fait.**
+- **`src/vm/shared.rs`, op `SHARED_BUFFER` (94), traitée par la VM.** Un tampon est un tableau de mots atomiques (`AtomicU64`) tenu hors des mémoires des VM.
+- **Une table de tampons par VM** (`Vm::shared`, gardée aussi par `Child` pour `give`) : une VM ne se sert que des tampons qu'elle a créés ou reçus.
+- **Les commandes** :
+  - `new`, `size`, `drop`, `give` ;
+  - `read` et `write` pour les octets (écriture partielle d'un mot par une boucle de `compare_exchange`, pour ne pas perdre les octets voisins) ;
+  - `load`, `store`, `xchg`, `cas` et `add` pour les mots (`SeqCst` ; un dépassement de `add` est refusé, sans modulaire).
+- **Bornes** : tampon d'au plus 1 Gio, lecture d'au plus 16 Mio d'un coup, octets lus et écrits facturés.
+- **Smalltalk** : `SharedBuffer` et `SharedBufferError` dans `st/kernel/88-vmworldshared.st`, et `Workers>>share:`.
+
+**Pourquoi un tampon de l'hôte plutôt que des pages partagées entre les mémoires des VM ?** Partager des pages aurait demandé :
+- une projection commune, en natif seulement ;
+- des atomiques réelles dans `Cas`/`FetchAdd`, jusque dans les deux JIT, pour une zone de la mémoire ;
+- et ce sans pouvoir y empêcher un pointeur.
+
+Ici, un pointeur ne peut pas y entrer, l'autorité se donne explicitement, et la page web garde la même sémantique.
+
+**Distribution dynamique des morceaux** (`Workers>>run:on:`, faite à cette étape pour le banc). Le Mandelbrot coûte bien plus au milieu que sur les bords, et un morceau contigu par VM laissait la VM du milieu finir longtemps après les autres. Désormais :
+- jusqu'à quatre morceaux par VM ;
+- un processus par VM qui prend le morceau suivant dès qu'il a fini ;
+- résultats toujours dans l'ordre ;
+- la première erreur arrête la distribution et devient une `ParallelError`, comme pour un groupe répliqué.
+
+À 8 VM : 5,06 s → 4,22 s. Avec 16 morceaux par VM : 4,6 s. Un cache des blocs compilés dans les VM ouvrières n'a rien gagné (4,1 s) et n'a pas été gardé.
+
+**Mesures** (`MC=raster`, 400 × 400) :
+
+| VM | ici | `parallelCollect:` | `SharedBuffer` | accélération |
+|---|---|---|---|---|
+| 1 | 11,4 s | 12,8 s | 13,1 s | 0,87 |
+| 4 | 13,2 s | 5,46 s | 5,47 s | 2,40 |
+| 8 | 12,6 s | 4,33 s | 4,22 s | 2,97 |
+
+Une boucle entière pure monte à 5,7× sur 8 VM (`MC=parallel`). Le calcul flottant passe moins bien l'échelle, peut-être par l'allocation et le GC de chaque VM ; ce n'est pas mesuré à cette étape.
+
+**Tests.**
+- `src/vm/shared.rs` : octets, mots, atomiques, bornes refusées, tampon d'une autre table refusé ; fuzz des bornes (5 000 lectures et écritures au hasard comparées à un `Vec<u8>`) ; 8 fils qui ajoutent et écrivent chacun leur octet d'un même mot sans rien perdre.
+- `tests/stl/88-sharedbuffer.st` : API, bornes, aucun objet rangé, numéro non donné refusé, plusieurs VM dans un même tampon, 800 additions atomiques, tampon libéré ici gardé ailleurs, réplique refusée.
