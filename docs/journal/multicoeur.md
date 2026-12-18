@@ -282,3 +282,33 @@ Mesures avant de choisir (16 fils logiques, 8 cœurs ; `--st-profile`, chronomè
 - les collectes mineures.
 
 Ils relèvent du plan mémoire et des images, pas du multicœur.
+
+## Étape 6 : déterminisme et rejeu (#231, 2026-12-18)
+
+**La règle est tenue.** Chaque fonction parallèle (`Workers`, `parallelCollect:`…) a un équivalent déterministe : la file `det`, prise par défaut sous l'horloge virtuelle. Les harnais n'en utilisent pas d'autre, et aucune suite ne dépend du nombre de cœurs.
+
+**L'enregistrement.** Les VM des isolats ne partagent rien, donc il suffit de garder les entrées de chaque VM, pas l'ordre des tranches entre les fils. Encore faut-il qu'une VM ne dépende que de ses entrées. C'est le cas d'une **réplique** (mode réplique de la VM, plan Croquet) : pas d'heure ni d'aléa à elle, un message vu seulement quand rien d'autre ne tourne.
+
+Mesuré sur une copie du modèle qui fait deux requêtes :
+
+| Copie | Instructions à la fin de la 2e requête, 3 lancements |
+|---|---|
+| ordinaire (`pool`, `pool`, `det`) | 462 893 256, 462 837 681, 463 018 103 |
+| réplique (`pool clock=0`, `det clock=0`, `pool clock=0`) | 463 018 640, trois fois |
+
+**Ce qui a été fait.**
+- `Workers replicated: n` crée des répliques sur le groupe de fils, avec un journal (`WorkersLog`).
+- Chaque requête est notée avec sa réponse et les instructions de la VM à sa fin. Le compte est pris dans la VM (op `INSTR_COUNT`, temps virtuel), à la fin du bloc enveloppé (`WorkersLog class>>wrap:`).
+- Les recréations après une erreur sont notées aussi.
+- `replay` refait les requêtes de chaque VM, dans l'ordre, dans des répliques neuves de la file déterministe (`Workers replicatedDeterministic:`), et rend les différences.
+
+**Test.** `tests/stl/88-parallel.st` :
+- enregistrement sur de vrais fils (même dans le harnais : placement `pool` demandé), erreur et recréation comprises ;
+- rejeu à l'identique ;
+- un journal faussé donne deux différences (valeur et instructions) ;
+- lancé trois fois de suite pour vérifier qu'il est stable.
+
+**Pas fait.**
+- Le rejeu d'un arbre de VM quelconque (les messages entre enfants, `VM_LINK`).
+- Le lien avec le débogage omniscient (#97).
+Ici, seul le parent envoie aux VM : leurs entrées sont ses requêtes.

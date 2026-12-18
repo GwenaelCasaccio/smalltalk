@@ -39,3 +39,34 @@ Les morceaux d'une collection sont traités en parallèle, chacun dans une VM pr
 **L'accélération.** Le banc `MC=collect` de `bench/multicore.sh` donne, pour 3 millions de tours par élément et un élément par VM :
 - 4 VM font le travail en 308 ms, autant qu'une seule ;
 - sur 8 VM, `parallelCollect:` va 4,3 fois plus vite que `collect:`.
+
+## Déterminisme et rejeu
+
+Les messages parallèles ont un équivalent déterministe : sous l'horloge virtuelle (harnais, rejeu), les VM des `Workers` sont servies dans la file déterministe de l'arbre. Aucun test ne dépend du nombre de cœurs.
+
+**Rendre une exécution sur plusieurs cœurs rejouable.**
+
+```smalltalk
+w := Workers replicated: 4.
+w collect: [:x | ...] over: data.
+log := w log.
+w kill.
+log replay.       "#() : à l'identique"
+```
+
+`Workers replicated: n` crée des VM **répliques** (copies du modèle avec `clock=0`, comme celles des sessions répliquées : voir `docs/croquet.md`) :
+- elles n'ont ni heure ni aléa à elles ;
+- un message n'y est vu que quand rien d'autre n'y tourne ;
+- chacune ne dépend donc que de la suite de ce qu'on lui envoie, que ses tranches tournent sur des fils ou dans la file déterministe.
+
+**Le journal** (`w log`, un `WorkersLog`) garde pour chaque VM, dans l'ordre :
+- ses requêtes (texte du bloc, argument) ;
+- ses réponses (valeur, ou erreur) ;
+- les instructions de la VM à la fin de chaque requête ;
+- ses recréations après une erreur.
+
+**Le rejeu.** `replay` refait tout dans des répliques neuves de la file déterministe. Il rend les différences de résultat ou d'instructions, vide si tout est identique. Une copie ordinaire du modèle, elle, ne se rejoue pas : son compte d'instructions dépend du rythme réel (minuteurs, moment d'arrivée des messages).
+
+**Limites.**
+- Le rejeu repart du modèle des conteneurs de la session : il se fait dans la même session.
+- Le journal garde tout ce qui a été envoyé et reçu : il est fait pour une exécution à étudier, pas pour un groupe qui sert longtemps.

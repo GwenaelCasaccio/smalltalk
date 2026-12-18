@@ -49,3 +49,22 @@ Eval [
   w kill.
   Workers reset
 ]
+"Rejeu (#231) : un groupe de répliques sur le groupe de fils (vrais fils, même dans le harnais) ;
+ son journal se rejoue dans la file déterministe à l'identique (résultats et instructions par VM),
+ erreur et recréation comprises ; un journal faussé est vu"
+Eval [
+  | w log x |
+  w := Workers replicated: 3.
+  (w collect: ParHelper new closedBlock over: #(1 2 3 4 5 6)) printNl.
+  ([w collect: [:v | 10 // (v - 2)] over: #(1 2 3)] on: ParallelError do: [:e | e messageText]) printNl.
+  (w inject: 0 into: [:a :b | a + b] over: (1 to: 30) asArray) printNl.
+  log := w log.
+  w kill.
+  {log size. log requestCount. (log entriesAt: 1) first} printNl.
+  ((log instructions collect: [:n | n > 0]) asSet asArray) printNl.
+  log replay printNl.
+  x := (log entriesAt: 2) detect: [:e | e ~~ #fresh].
+  x at: 3 put: #faux.
+  x at: 4 put: 1.
+  log replay size printNl
+]

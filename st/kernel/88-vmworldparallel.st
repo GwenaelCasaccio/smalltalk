@@ -110,16 +110,25 @@ BlockClosure extend [
 ]
 
 Object subclass: Workers [
-  | worlds |
+  | worlds options log |
   Default := nil.
   Workers class >> sharedVariables [ ^#(#Default) ]
   Workers class >> new: n [ n < 1 ifTrue: [^ParallelError new signal: 'au moins une VM']. ^self basicNew setSize: n ]
+  "n VM répliques (VM_SPAWN clock=0, 89-replica.st : un message n'est vu que quand rien d'autre ne
+   tourne, pas d'heure ni d'aléa à elles) : chacune ne dépend que de la suite de ce qu'on lui envoie,
+   sur des fils ou dans la file déterministe ; avec un journal (log), l'exécution se rejoue"
+  Workers class >> replicated: n [ ^(self new: n) setOptions: 'pool clock=0' log: WorkersLog new ]
+  "les mêmes, dans la file déterministe de l'arbre (rejeu)"
+  Workers class >> replicatedDeterministic: n [ ^(self new: n) setOptions: 'det clock=0' log: WorkersLog new ]
   "le groupe partagé (4 VM par défaut ; ses VM créées au premier usage)"
   Workers class >> default [ Default isNil ifTrue: [Default := self new: 4]. ^Default ]
   "remplace le groupe partagé par un groupe de n VM"
   Workers class >> defaultSize: n [ self reset. Default := self new: n ]
   Workers class >> reset [ Default isNil ifFalse: [Default kill]. Default := nil ]
   setSize: n [ worlds := Array new: n ]
+  setOptions: aString log: aLog [ options := aString. log := aLog setSize: worlds size ]
+  "journal des requêtes et des réponses (WorkersLog), ou nil"
+  log [ ^log ]
   size [ ^worlds size ]
   "la VM i, créée depuis le modèle au premier usage (le modèle aussi, s'il n'existe pas)"
   worldAt: i [
@@ -127,9 +136,13 @@ Object subclass: Workers [
     w := worlds at: i.
     (w notNil and: [w isAlive]) ifTrue: [^w].
     VmWorld template isNil ifTrue: [VmWorld makeTemplate].
-    ^worlds at: i put: VmWorld fromTemplate
+    options isNil ifTrue: [^worlds at: i put: VmWorld fromTemplate].
+    log isNil ifFalse: [log fresh: i].
+    ^worlds at: i put: (VmWorld cloneOf: VmWorld template options: options)
   ]
   kill [ worlds do: [:w | w isNil ifFalse: [w kill]]. worlds := Array new: worlds size ]
+  "détruit la VM i (refaite au prochain usage)"
+  killAt: i [ (worlds at: i) isNil ifFalse: [(worlds at: i) kill. worlds at: i put: nil] ]
   "texte d'un bloc à k arguments (ou un texte de bloc donné tel quel)"
   sourceOf: aBlock arity: k [
     aBlock isString ifTrue: [^aBlock].
@@ -154,8 +167,22 @@ Object subclass: Workers [
    abandonnés, refaites au prochain usage) et l'erreur est signalée"
   run: blockSource on: chunks [
     | ps |
+    log isNil ifFalse: [^self logged: blockSource on: chunks].
     ps := (1 to: chunks size) collect: [:i | (self worldAt: i) root evaluate: blockSource with: (chunks at: i)].
     ^[ps collect: [:p | p wait]] on: Error do: [:e | self kill. e pass]
+  ]
+  "même chose, chaque requête et sa réponse notées avec les instructions de la VM qui l'a faite
+   (le compte est pris dans la VM, à la fin de la requête : déterministe pour une réplique)"
+  logged: blockSource on: chunks [
+    | src ps rs err |
+    src := WorkersLog wrap: blockSource.
+    ps := (1 to: chunks size) collect: [:i | (self worldAt: i) root evaluate: src with: (chunks at: i)].
+    rs := (1 to: chunks size) collect: [:i | | r |
+      r := [(ps at: i) wait] on: Error do: [:e | err isNil ifTrue: [err := e messageText]. e return: {#error. e messageText. 0}].
+      log add: i source: blockSource argument: (chunks at: i) result: r.
+      r].
+    err isNil ifFalse: [self kill. ^ParallelError new signal: err].
+    ^rs collect: [:r | r first]
   ]
   collect: aBlock over: aCollection [
     | src parts r |
@@ -196,6 +223,45 @@ Object subclass: Workers [
    arguments), dans la première VM : le bloc n'est compilé que là-bas, comme pour les morceaux"
   reduce: values by: blockSource [
     ^(self run: '[:c | (c copyFrom: 2 to: c size) inject: c first into: ' , blockSource , ']' on: {values}) first
+  ]
+]
+
+"Journal d'un groupe Workers répliqué : pour chaque VM, dans l'ordre, ses requêtes (texte du bloc,
+ argument) et leurs réponses (valeur, instructions de la VM à la fin de la requête), et ses
+ recréations. replay refait tout dans des répliques neuves de la file déterministe et compare : une
+ exécution sur plusieurs cœurs se retrouve à l'identique, résultats et instructions par VM (même
+ modèle des conteneurs : dans la même session)."
+Object subclass: WorkersLog [
+  | entries |
+  "le bloc envoyé, enveloppé : sa valeur et les instructions de la VM (op INSTR_COUNT, l1 = 2 : le
+   temps virtuel, sans CLOCK_HIDE)"
+  WorkersLog class >> wrap: blockSource [ ^'[:c | {(' , blockSource , ') value: c. Fs sys: 74 a: ''..'' b: nil}]' ]
+  setSize: n [ entries := (1 to: n) collect: [:i | OrderedCollection new] ]
+  size [ ^entries size ]
+  entriesAt: i [ ^entries at: i ]
+  "la VM i vient d'être créée (ou recréée après une erreur)"
+  fresh: i [ (entries at: i) add: #fresh ]
+  add: i source: aString argument: anObject result: aPair [ (entries at: i) add: {aString. anObject. aPair first. aPair at: 2} ]
+  requestCount [ ^entries inject: 0 into: [:a :e | a + (e count: [:x | x ~~ #fresh])] ]
+  "instructions de chaque VM à la fin de sa dernière requête"
+  instructions [ ^entries collect: [:e | | r | r := e reverse detect: [:x | x ~~ #fresh] ifNone: [nil]. r isNil ifTrue: [0] ifFalse: [r at: 4]] ]
+  "rejoue dans des répliques neuves de la file déterministe ; rend les différences (vide : à
+   l'identique)"
+  replay [
+    | w diffs |
+    w := Workers replicatedDeterministic: entries size.
+    diffs := OrderedCollection new.
+    [1 to: entries size do: [:i |
+      (entries at: i) do: [:x |
+        x == #fresh
+          ifTrue: [w killAt: i. w worldAt: i]
+          ifFalse: [| r |
+            r := [((w worldAt: i) root evaluate: (WorkersLog wrap: (x at: 1)) with: (x at: 2)) wait]
+              on: Error do: [:e | e return: {#error. e messageText. 0}].
+            r first = (x at: 3) ifFalse: [diffs add: 'VM ' , i printString , ' : ' , r first printString , ' au lieu de ' , (x at: 3) printString].
+            (r at: 2) = (x at: 4) ifFalse: [diffs add: 'VM ' , i printString , ' : ' , (r at: 2) printString , ' instructions au lieu de ' , (x at: 4) printString]]]]]
+      ensure: [w kill].
+    ^diffs asArray
   ]
 ]
 
