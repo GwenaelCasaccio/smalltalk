@@ -575,7 +575,7 @@
 ; primitives qui analysent ou compilent avec le compilateur du runtime : arbres et tampons dans
 ; une arène, rendue après la primitive (tout ce qui en sort est copié dans des objets)
 (define (prim-compiles? n)
-  (or (= n 140) (= n 143) (= n 181) (= n 182) (= n 183) (= n 200) (= n 232) (= n 236) (= n 239)))
+  (case n ((140 143 181 182 183 200 232 236 239) 1) (else 0)))
 
 ;  --- parcours de l'ancien tas par pas (HeapWalker, 93-modelpush.st) : le curseur est un objet
 ; du Smalltalk [position epoch done], la position un objet de l'ancien tas (qui ne bouge pas, sauf
@@ -632,10 +632,9 @@
 
 (define (run-prim4-in! n argc)
   (let ((rcv (arg! argc 0)))
-    (cond
-      ((and (>= n 361) (<= n 363)) (proxy-prim! n argc))
-      ((and (= n 140) (= st-compiler 1)) 0)
-      ((= n 140)
+    (case n
+      ((361 362 363) (proxy-prim! n argc))
+      ((140) (cond ((= st-compiler 1) 0) (else
        ; primCompile: source for: receveur (2 arguments) ou primCompile:for:view: (3 : noms libres
        ; résolus dans la vue, Array d'Associations à clé Symbol), primCompile:for:view:symbols: (4 :
        ; sélecteurs et littéraux symboles pris dans la table de symboles du vat)
@@ -663,8 +662,8 @@
                            ; le texte du do-it sert de source (débogueur)
                            (oop-at-put! m m-source (arg! argc 1))
                            (prim-return! argc m)))))))
-           0))
-      ((= n 178)
+           0))))
+      ((178)
        ; String>>indexOfSubstring: sub startingAt: i (1-based) → position de sub à partir de i, ou 0
        (let ((sub (arg! argc 1)) (from (arg! argc 2)))
          (if (and (bytes-obj? rcv) (bytes-obj? sub) (int? from) (> (oop-size sub) 0))
@@ -674,7 +673,7 @@
                      (if (>= k 0) (set! found (+ i k 1)))))
                (prim-return! argc (st-int found)))
              0)))
-      ((= n 213)
+      ((213)
        ; Object>>primDbWatch: bool : pose ou retire le bit de surveillance ; rend l'ancien état
        (if (or (imm? rcv) (not (or (= (arg! argc 1) st-true) (= (arg! argc 1) st-false))))
            0
@@ -683,10 +682,10 @@
                                    (| (load (+ rcv 16)) meta-watched)
                                    (& (load (+ rcv 16)) (- -1 meta-watched))))
              (prim-return! argc (st-bool old)))))
-      ((= n 214)
+      ((214)
        ; Object>>primDbIsWatched
        (prim-return! argc (st-bool (and (ptr? rcv) (& (load (+ rcv 16)) meta-watched)))))
-      ((= n 215)
+      ((215)
        ; ObjectDB class>>primTakeDirty : objets écrits depuis le relevé précédent (Array de paires
        ; objet, processus), ou -1 si la liste a débordé (des objets ont été écrits sans être notés) ;
        ; la liste est vidée
@@ -702,7 +701,7 @@
                (set! i (+ i 1)))
              (dirty-clear!)
              (prim-return! argc a))))
-      ((= n 216)
+      ((216)
        ; ObjectDB class>>primDirtyCapacity: n : nouvelle liste de n écritures (les écritures notées
        ; sont gardées, au plus n) ; rend l'ancienne capacité ; n = -1 : lecture seule
        (let ((k (arg! argc 1)))
@@ -721,7 +720,7 @@
                  (set! st-dirty a)
                  (prim-return! argc (st-int old))))
              0)))
-      ((= n 217)
+      ((217)
        ; ObjectDB class>>primDirtyRaise: bool : lever le vecteur 9 à chaque écriture notée ; rend
        ; l'ancien réglage
        (let ((on (arg! argc 1)) (old st-dirty-raise))
@@ -730,7 +729,7 @@
                (set! st-dirty-raise (= on st-true))
                (prim-return! argc (st-bool old)))
              0)))
-      ((= n 218)
+      ((218)
        ; String>>primHexToBytes : octets d'un texte hexadécimal (minuscules ou majuscules, longueur
        ; paire) ; échoue sinon (repli Smalltalk)
        (if (and (bytes-obj? rcv) (= (& (oop-size rcv) 1) 0))
@@ -746,7 +745,7 @@
                  (set! i (+ i 1)))
                (if ok (prim-return! argc r) 0)))
            0))
-      ((= n 219)
+      ((219)
        ; DbCodec>>primFill: obj bytes: s at: pos size: k slots: sl format: f empty: marker
        ; (47-dbcodec.lisp) : rend l'Array des références (case, oid…), ou échoue
        (if (and (db-fill-args-ok? argc) (not (frozen? (arg! argc 1))) (not (runtime-field? (arg! argc 1) 0 -1)))
@@ -760,7 +759,7 @@
                  (prim-return! argc (db-refs-array))
                  0))
            0))
-      ((= n 220)
+      ((220)
        ; DbCodec>>primRefsOf: obj slots: sl format: f empty: marker : objets référencés, dans l'ordre
        (let ((obj (arg! argc 1)) (sl (arg! argc 2)) (f (arg! argc 3)))
          (if (and (ptr? obj) (ptr-array? sl) (int? f) (= (oop-fmt obj) (int-val f)) (db-slots-ok? sl obj))
@@ -781,7 +780,7 @@
                          (set! j (+ j 1)))))
                  (prim-return! argc a)))
              0)))
-      ((= n 221)
+      ((221)
        ; DbCodec>>primEncode: obj id: id slots: sl format: f oids: oids empty: marker : les octets
        (let ((obj (arg! argc 1)) (id (arg! argc 2)) (sl (arg! argc 3)) (f (arg! argc 4)) (oids (arg! argc 5)))
          (if (and (ptr? obj) (int? id) (ptr-array? sl) (int? f) (ptr-array? oids) (= (oop-fmt obj) (int-val f))
@@ -793,7 +792,7 @@
                  (memcpy (+ r 24) (sb-str db-out) len)
                  (prim-return! argc r)))
              0)))
-      ((= n 222)
+      ((222)
        ; DbCodec>>primRefsIn: s at: pos fields: n size: k format: f : oids référencés (Array)
        (let ((s (arg! argc 1)) (pos (arg! argc 2)) (nf (arg! argc 3)) (k (arg! argc 4)) (f (arg! argc 5)))
          (if (and (bytes-obj? s) (int? pos) (int? nf) (int? k) (int? f) (>= (int-val pos) 1))
@@ -812,12 +811,12 @@
                        (prim-return! argc a)))
                    0))
              0)))
-      ((and (>= n 226) (<= n 231))
+      ((226 227 228 229 230 231)
        ; opérations atomiques sur une case (pair = variable d'instance, impair = case indexée) :
        ; 226/227 compareAndSwap:with: (identité) → booléen, 228/229 swap: → ancienne valeur,
        ; 230/231 fetchAdd: (SmallIntegers) → ancienne valeur ; échoue sinon (repli Smalltalk)
        (atom-prim! argc (= (& n 1) 1) (/ (- n 226) 2)))
-      ((= n 232)
+      ((232)
        ; StScanner class>>primLispTokens: : jetons du lexer du runtime (oracle du scanner Smalltalk),
        ; Array de #(genre texte valeur ligne début) jusqu'à t-eof ou la première t-error comprise
        (if (bytes-obj? (arg! argc 1))
@@ -846,7 +845,7 @@
                  (if (< i count) (next-token!)))
                (prim-return! argc r)))
            0))
-      ((= n 233)
+      ((233)
        ; String>>primSpan: table mask: m from: i to: j → premier indice k (i <= k <= j) dont l'octet
        ; b vérifie (table[b] & m) = 0, ou j + 1 (table : ByteArray de 256 classes ; indices à partir de 1)
        (let ((tbl (arg! argc 1)) (m (arg! argc 2)) (i (arg! argc 3)) (j (arg! argc 4)))
@@ -857,7 +856,7 @@
                  (set! k (+ k 1)))
                (prim-return! argc (st-int (+ k 1))))
              0)))
-      ((= n 234)
+      ((234)
        ; String>>primCount: b from: i to: j → nombre d'octets égaux à b entre i et j (indices à partir de 1)
        (let ((b (arg! argc 1)) (i (arg! argc 2)) (j (arg! argc 3)))
          (if (and (bytes-obj? rcv) (int? b) (int? i) (int? j) (>= (int-val i) 1) (<= (int-val j) (oop-size rcv)))
@@ -867,7 +866,7 @@
                  (set! k (+ k 1)))
                (prim-return! argc (st-int r)))
              0)))
-      ((= n 235)
+      ((235)
        ; String>>primSymbolFrom: i to: j → symbole interné des octets i..j (sans octet nul)
        (let ((i (arg! argc 1)) (j (arg! argc 2)))
          (if (and (bytes-obj? rcv) (int? i) (int? j) (>= (int-val i) 1) (<= (int-val j) (oop-size rcv))
@@ -881,7 +880,7 @@
                  (sb-putn! tmp-sb (+ r 24 (- (int-val i) 1)) (+ (- (int-val j) (int-val i)) 1))
                  (prim-return! argc (st-symbol (sb-str tmp-sb)))))
              0)))
-      ((= n 236)
+      ((236)
        ; StParser class>>primLispDump: src kind: k flags: f : AST du parser du runtime en texte (oracle
        ; du parser Smalltalk) ; k = 0 programme, 1 méthode seule, 2 do-it ; f : 1 lignes et sources,
        ; 2 sources des éléments de premier niveau gardées (parse-keep-source)
@@ -896,7 +895,7 @@
                  (gc-ensure! (+ 256 (strlen text)))
                  (prim-return! argc (st-string text))))
              0)))
-      ((= n 237)
+      ((237)
        ; StCompiler class>>primGlobalAt: nom create: bool → Association de la globale (créée avec la
        ; valeur nil si create est vrai et qu'elle n'existe pas, comme global-ref), ou nil
        (let ((c (arg! argc 2)))
@@ -913,21 +912,21 @@
                                             ((= (arg! argc 2) st-true) (global-ref name))
                                             (else st-nil))))))
              0)))
-      ((= n 301)
+      ((301)
        ; CompiledMethod>>primVerifyIn: aClass → nil si la méthode est correcte pour des receveurs de
        ; aClass (elle est alors gelée), sinon la raison du refus (22-verify)
        (if (method-verify-top! rcv (arg! argc 1))
            (prim-return! argc st-nil)
            (begin (gc-ensure! 256) (prim-return! argc (st-string vf-msg)))))
-      ((and (>= n 303) (<= n 308)) (smirror-prim! n argc))
-      ((or (and (>= n 310) (<= n 314)) (= n 317)) (vsym-prim! n argc))
-      ((= n 318) (if (= (proc-vat-of-active) st-nil) (vat-deny-log-prim! argc) 0))
-      ((or (= n 319) (and (>= n 342) (<= n 348))) (capa-prim! n argc))
-      ((and (>= n 351) (<= n 354)) (port-prim! n argc))
-      ((and (>= n 356) (<= n 359)) (opt-prim! n argc))
+      ((303 304 305 306 307 308) (smirror-prim! n argc))
+      ((310 311 312 313 314 317) (vsym-prim! n argc))
+      ((318) (if (= (proc-vat-of-active) st-nil) (vat-deny-log-prim! argc) 0))
+      ((319 342 343 344 345 346 347 348) (capa-prim! n argc))
+      ((351 352 353 354) (port-prim! n argc))
+      ((356 357 358 359) (opt-prim! n argc))
       ; ImageLoader>>primInstall:roots:weak:source: (88-image.lisp)
-      ((= n 360) (if (= argc 4) (image-install-prim! argc) 0))
-      ((= n 355)
+      ((360) (if (= argc 4) (image-install-prim! argc) 0))
+      ((355)
        ; CompiledMethod>>sendProfile → nil si la méthode n'est pas traduite par le JIT des méthodes,
        ; sinon un Array d'un élément par site d'envoi : #(pcDeReprise classes mégamorphe) (copie)
        (if (= (stjit-profile-of rcv) 0)
@@ -951,7 +950,7 @@
                    (oop-at-put! r i site))
                  (set! i (+ i 1)))
                (prim-return! argc r)))))
-      ((= n 350)
+      ((350)
        ; Primitive class>>primInfo: nomOuNuméro → #(numéro nom genre chemin-rapide) d'après la table (21-primtable),
        ; nil si la primitive n'est pas déclarée
        (let ((k (arg! argc 1)) (n2 0))
@@ -968,12 +967,12 @@
                  (ctx-at-put! a 2 (st-int (prim-genre-of n2)))
                  (ctx-at-put! a 3 (st-bool (prim-fast? n2)))
                  (prim-return! argc a))))))
-      ((= n 302)
+      ((302)
        ; Object>>isReadOnlyObject : gelé (méthode vérifiée et ses tableaux) ; avec un argument
        ; (LiveObjectMirror>>primIsReadOnly:) : l'argument, sans lui envoyer de message
        (let ((o (if (= argc 1) (arg! argc 1) rcv)))
          (prim-return! argc (st-bool (and (ptr? o) (frozen? o))))))
-      ((= n 238)
+      ((238)
        ; Behavior>>primInstall: méthode selector: sélecteur → installe la méthode (table des
        ; méthodes de la classe, cache vidé), rend la méthode
        (let ((m (arg! argc 1)) (sel (arg! argc 2)))
@@ -986,7 +985,7 @@
                  (set! install-authority 1)
                  (if ok (prim-return! argc (arg! argc 1)) 0)))
              0)))
-      ((= n 239)
+      ((239)
        ; StCompiler class>>primLispCompile: source in: classe → CompiledMethod compilée par le
        ; compilateur du runtime, sans l'installer (oracle), ou #(ligne message)
        (if (and (bytes-obj? (arg! argc 1)) (class-obj? (arg! argc 2)))
@@ -1001,20 +1000,20 @@
                        (set! cg-no-install 0)
                        (prim-return! argc (if (= m 0) (compile-error-array cg-err-line cg-msg) m)))))))
            0))
-      ((= n 244)
+      ((244)
        ; Compiler class>>primSourceLimit → taille maximale d'un source à analyser (0 : aucune ; la
        ; limite d'un conteneur est vérifiée par son parent, avant l'envoi de la demande)
        (prim-return! argc (st-int 0)))
-      ((= n 243)
+      ((243)
        ; StLoader class>>primQuitting → vrai après SystemExit (le chargement s'arrête)
        (prim-return! argc (st-bool st-quit)))
-      ((= n 240)
+      ((240)
        ; StLoader class>>primLoadError: ligne message: texte → affiche « error line N: texte » comme
        ; le chargeur du runtime (en rouge en session interactive)
        (if (and (int? (arg! argc 1)) (bytes-obj? (arg! argc 2)))
            (begin (load-error-out! (int-val (arg! argc 1)) (oop-cstr (arg! argc 2))) (prim-return! argc rcv))
            0))
-      ((= n 241)
+      ((241)
        ; Compiler class>>primUseSmalltalk: bool (nil : lecture) → ancien réglage (voir st-compiler)
        (let ((b (arg! argc 1)) (old (st-bool (= st-compiler 1))))
          (cond ((and st-in-vat (!= b st-nil)) 0)
@@ -1022,7 +1021,7 @@
                ((= b st-false) (set! st-compiler 0) (prim-return! argc old))
                ((= b st-nil) (prim-return! argc old))
                (else 0))))
-      ((= n 242)
+      ((242)
        ; CompiledMethod>>primRunWithReceiver: rcv → valeur de la méthode (sans argument) exécutée
        ; dans un contexte de base neuf (comme les instructions du chargeur du runtime : piles
        ; d'appels, abandon) ; le contexte courant est sauvé (racine du GC) et restauré
@@ -1038,7 +1037,7 @@
                (set-vec-len! st-roots idx)
                (prim-return! argc r)))
            0))
-      ((= n 225)
+      ((225)
        ; Integer class>>primReadFrom: s radix: b → entier (signe - en tête, chiffres 0-9 A-Z a-z),
        ; nil si le texte n'est pas un entier dans cette base ; au-delà des SmallIntegers, un grand
        ; entier (51-largeint)
@@ -1059,7 +1058,7 @@
                      (big (let ((r (lg-read (arg! argc 1) base))) (if r (prim-return! argc r) 0)))
                      (else (prim-return! argc (st-int (if neg (- 0 v) v))))))
              0)))
-      ((= n 223)
+      ((223)
        ; Integer>>printString: base (SmallInteger, base 2 à 36, chiffres en majuscules)
        (let ((b (arg! argc 1)))
          (cond ((not (and (int? b) (>= (int-val b) 2) (<= (int-val b) 36))) 0)
@@ -1069,7 +1068,7 @@
                ; au-delà de lg-print-max octets : le repli divise pour régner (appels bornés)
                ((and (large? rcv) (<= (oop-size rcv) lg-print-max)) (prim-return! argc (lg-print-string rcv (int-val b))))
                (else 0))))
-      ((= n 224)
+      ((224)
        ; Array>>primBSearch: key count: n inner: bool (B-arbres, 89-dbtree.st) :
        ; feuille : premier i (1..n+1) tel que non (keys[i] < key) ;
        ; nœud interne : premier i (1..n) tel que key < keys[i] parmi les n - 1 séparateurs, sinon n ;
@@ -1088,7 +1087,7 @@
                              (if (< (db-key-cmp k key) 0) (set! lo (+ mid 1)) (set! hi mid)))))))
                (if ok (prim-return! argc (st-int lo)) 0))
              0)))
-      ((= n 212)
+      ((212)
        ; String>>indexOfSubstringIgnoringCase: sub → position (1-based) de sub, casse ignorée (ASCII,
        ; ou casse simple des points de code si l'une des deux chaînes n'est pas en ASCII), ou 0
        (let ((sub (arg! argc 1)))
@@ -1097,7 +1096,7 @@
                                             (ci-find (+ rcv 24) (oop-size rcv) (+ sub 24) (oop-size sub))
                                             (ci-find-u rcv sub))))
              0)))
-      ((= n 176)
+      ((176)
        ; Context>>primRestart : le contexte reprend au début (temporaires remis à nil, arguments
        ; gardés) et devient le contexte actif ; ceux au-dessus sont abandonnés
        (if (and (ptr? rcv) (= (oop-class rcv) cls-context)
@@ -1113,7 +1112,7 @@
                (ctx-load! rcv)
                1))
            0))
-      ((= n 141)
+      ((141)
        (cond
          ((and (= argc 1) (ptr? rcv) (= (oop-class rcv) cls-method) (= (meth-nargs rcv) 0) (runnable-doit? rcv (arg! argc 1)))
           (gc-ensure! (+ 1024 (* 8 (+ c-fixed (meth-ntemps rcv) (meth-stack rcv)))))
@@ -1137,14 +1136,13 @@
             (activate-from-array! m)
             1))
          (else 0)))
-      ((= n 142)
+      ((142)
        (if (and (smirror-ok? argc 2 rcv) (class-obj? rcv))
            (begin
              (gc-ensure! (+ 1024 (* 16 (oop-size (oop-at rcv cls-methods)))))
              (prim-return! argc (st-bool (class-remove-method! (arg! argc 0) (arg! argc 1)))))
            0))
-      ((and (= n 143) (= st-compiler 1)) 0)
-      ((= n 143)
+      ((143) (cond ((= st-compiler 1) 0) (else
        ; Behavior>>primCompile:mirror: ; primCompile:view:symbols:mirror: : contre la vue et la table
        ; de symboles d'un vat (méthode d'une classe d'un module instancié dans ce vat) ;
        ; primCompile:scope:mirror: : avec la portée d'un composant (classes par composition)
@@ -1171,9 +1169,8 @@
                      (if (= m 0)
                          (prim-return! argc (compile-error-array cg-err-line cg-msg))
                          (prim-return! argc m))))))
-           0))
-      ((and (= n 181) (= st-compiler 1)) 0)
-      ((= n 181)
+           0))))
+      ((181) (cond ((= st-compiler 1) 0) (else
        ; ModelEnvironment class>>primParse: : éléments de premier niveau d'un texte source
        (if (bytes-obj? (arg! argc 1))
            (begin
@@ -1194,9 +1191,8 @@
                                (oop-at-put! r i p))))
                        (set! i (+ i 1)))
                      (prim-return! argc r)))))
-           0))
-      ((and (= n 182) (= st-compiler 1)) 0)
-      ((= n 182)
+           0))))
+      ((182) (cond ((= st-compiler 1) 0) (else
        ; ModelEnvironment class>>primParseMethod: : #(sélecteur source) d'une méthode seule
        ; (`sel args [ corps ]` ou forme Smalltalk-80), ou #(#error ligne message)
        (if (bytes-obj? (arg! argc 1))
@@ -1209,9 +1205,8 @@
                      (oop-at-put! r 0 (st-symbol (node-a m)))
                      (oop-at-put! r 1 (st-string-or-nil (node-g m)))
                      (prim-return! argc r)))))
-           0))
-      ((and (= n 183) (= st-compiler 1)) 0)
-      ((= n 183)
+           0))))
+      ((183) (cond ((= st-compiler 1) 0) (else
        ; ModelClassMirror class>>primCheck:ivars:classVars:globals: : vérifie une méthode contre un
        ; modèle ; #(#ok sélecteur source avertissements) ou #(#error ligne message)
        (let ((src (arg! argc 1)) (iv (arg! argc 2)) (cv (arg! argc 3)) (gl (arg! argc 4)))
@@ -1229,14 +1224,14 @@
                            (oop-at-put! r 3 (st-names-array cg-warnings))
                            (prim-return! argc r))
                          (prim-return! argc (model-error-array cg-err-line cg-msg))))))
-             0)))
-      ((= n 184)
+             0)))))
+      ((184)
        ; Behavior>>ownMethodAt: : méthode définie par la classe elle-même (table hachée), ou nil
        (if (class-obj? rcv)
            (let ((m (class-own-method rcv (arg! argc 1))))
              (prim-return! argc (if m m st-nil)))
            0))
-      ((= n 185)
+      ((185)
        ; Behavior>>primClassVariables: : remplace les variables de classe (Array d'Associations)
        (let ((a (arg! argc 1)))
          (if (and (smirror-ok? argc 2 rcv) (class-obj? rcv) (!= (oop-class rcv) cls-metaclass) (ptr-array? a)
@@ -1251,7 +1246,7 @@
                (mc-flush!)
                (prim-return! argc rcv))
              0)))
-      ((= n 186)
+      ((186)
        ; Behavior class>>primReshape: : migration des instances et nouvelles formes (voir reshape!)
        (if (and (= argc 2) (smirror-allows-specs? (arg! argc 2) (arg! argc 1))
                 (reshape-specs-ok? (arg! argc 1)) (reshape-safe? argc))
@@ -1259,7 +1254,7 @@
              (if (>= r 0) (reshape-drop-stale! argc))
              (prim-return! argc (st-int r)))
            0))
-      ((= n 187)
+      ((187)
        ; Array>>primBecomeForward: : chaque objet du receveur est remplacé partout par l'objet de même
        ; rang de l'argument (une collecte)
        (let ((a (arg! argc 1)))
@@ -1274,7 +1269,7 @@
                (become-forward! rcv a)
                (prim-return! argc (arg! argc 0)))
              0)))
-      ((= n 298)
+      ((298)
        ; Array>>primBecome: : chaque objet du receveur échange son identité avec celui de même rang de
        ; l'argument (voir become-both!)
        (let ((a (arg! argc 1)))
@@ -1284,14 +1279,14 @@
                    (begin (become-both! argc k) (prim-return! argc (arg! argc 0)))
                    0))
              0)))
-      ((= n 188)
+      ((188)
        ; SystemDictionary>>primRemoveKey: : retire une globale ; vrai si elle existait
        (if (and (bytes-obj? (arg! argc 1))
                 (smirror-ok? argc 2 (let ((a (global-find (oop-cstr (arg! argc 1)))))
                                       (if (and a (class-obj? (oop-at a 1))) (oop-at a 1) 0))))
            (prim-return! argc (st-bool (global-remove! (oop-cstr (arg! argc 1)))))
            0))
-      ((= n 189)
+      ((189)
        ; HeapWalker>>primWalk: classeOuNil limit: n : un pas du parcours de l'ancien tas (voir
        ; heap-walk-step!) ; vrai si le curseur est sur un objet trouvé, faux sinon (borne atteinte,
        ; ou fin du tas : champ done) ; échoue sur des arguments invalides ou après un compactage
@@ -1302,7 +1297,7 @@
              (let ((r (heap-walk-step! w f (int-val lim))))
                (if (< r 0) 0 (prim-return! argc (st-bool (= r 1)))))
              0)))
-      ((= n 190)
+      ((190)
        ; Process class>>primAllProcesses : processus vivants (le principal s'il existe compris)
        (gc-ensure! (+ 64 (* 8 (if st-procs (oop-size st-procs) 0))))
        (let ((k 0) (i 0))
@@ -1317,8 +1312,7 @@
                  (if (!= (oop-at st-procs i) st-nil) (begin (oop-at-put! r j (oop-at st-procs i)) (set! j (+ j 1))))
                  (set! i (+ i 1))))
            (prim-return! argc r))))
-      ((and (= n 200) (= st-compiler 1)) 0)
-      ((= n 200)
+      ((200) (cond ((= st-compiler 1) 0) (else
        ; Changes class>>primParseCommands: : commandes d'un changeset (Array de #(sélecteur arg…)),
        ; ou #(#error ligne message) si le texte n'est pas fait que de commandes
        (if (bytes-obj? (arg! argc 1))
@@ -1339,8 +1333,8 @@
                              (oop-at-put! r i (command-array (vec-get items i)))
                              (set! i (+ i 1)))
                            (prim-return! argc r)))))))
-           0))
-      ((= n 144)
+           0))))
+      ((144)
        ; avec un argument de plus (LiveObjectMirror>>primInstVarAt:of:) : le champ de cet argument,
        ; sans lui envoyer de message ; jamais d'un mandataire (sa cible ne se lit que par son
        ; gestionnaire, 33-proxy)
@@ -1348,7 +1342,7 @@
          (if (and (int? i) (>= (int-val i) 1) (<= (int-val i) (inst-size o)) (not (proxy? o)))
              (prim-return! argc (oop-at o (- (int-val i) 1)))
              0)))
-      ((= n 145)
+      ((145)
        (let ((i (arg! argc 1)))
          (if (and (int? i) (>= (int-val i) 1) (<= (int-val i) (inst-size rcv)) (not (frozen? rcv))
                   (not (runtime-field? rcv (- (int-val i) 1) (arg! argc 2))))
@@ -1358,8 +1352,8 @@
                (prim-return! argc (arg! argc 2)))
              0)))
       ; Object>>instSize ; avec un argument (LiveObjectMirror>>primInstSizeOf:) : celle de l'argument
-      ((= n 146) (prim-return! argc (st-int (inst-size (if (= argc 1) (arg! argc 1) rcv)))))
-      ((= n 148)
+      ((146) (prim-return! argc (st-int (inst-size (if (= argc 1) (arg! argc 1) rcv)))))
+      ((148)
        ; SystemDictionary>>primAllClasses : classes (pas les métaclasses) liées à une globale
        (gc-ensure! (+ 64 (* 8 glob-count)))
        (let ((k 0) (i 0))
@@ -1374,8 +1368,8 @@
              (set! i (+ i 1)))
            (prim-return! argc arr))))
       ; SystemDictionary>>classGeneration : compteur des changements de structure du code (class-gen)
-      ((= n 149) (prim-return! argc (st-int class-gen)))
-      ((= n 299)
+      ((149) (prim-return! argc (st-int class-gen)))
+      ((299)
        ; SystemOrganizer class>>primTakeLoaded : classes chargées depuis le dernier appel (80-loader :
        ; cat-loaded), Array de (nom catégorie-ou-nil unité-ou-nil) à plat ; liste vidée
        (let ((v cat-loaded) (need 64) (i 0))
@@ -1394,7 +1388,7 @@
                    (set! i (+ i 1)))
                  (set! cat-loaded 0)
                  (prim-return! argc arr))))))
-      ((= n 157)
+      ((157)
        ; String>>primCompare: : -1, 0 ou 1 (ordre des octets)
        (let ((o (arg! argc 1)))
          (if (and (bytes-obj? rcv) (bytes-obj? o))

@@ -52,16 +52,16 @@
 
 (define (run-prim2! n argc)
   (let ((rcv (arg! argc 0)))
-    (cond
-      ((= n 30) (if (bytes-obj? rcv) (prim-return! argc (st-int (bytes-hash rcv))) 0))
-      ((= n 31)
+    (case n
+      ((30) (if (bytes-obj? rcv) (prim-return! argc (st-int (bytes-hash rcv))) 0))
+      ((31)
        ; un mandataire en argument : échec, la primitive est refaite avec sa cible (33-proxy) ou le
        ; repli répond
        (let ((o (arg! argc 1)))
          (if (proxy? o)
              0
              (prim-return! argc (st-bool (and (bytes-obj? rcv) (bytes-obj? o) (bytes-equal? rcv o)))))))
-      ((= n 34)
+      ((34)
        (if (bytes-obj? rcv)
            (begin
              (gc-ensure! (+ 64 (oop-size rcv)))
@@ -74,7 +74,7 @@
                      (set! tb (active-vat-symbols))
                      (prim-return! argc (vsym-intern tb (oop-cstr (arg! argc 0))))))))
            0))
-      ((= n 35)
+      ((35)
        (if (bytes-obj? rcv)
            (begin
              (gc-ensure! (+ 64 (oop-size rcv)))
@@ -83,19 +83,19 @@
                  (copy-elements! s 0 (arg! argc 0) 0 (oop-size (arg! argc 0)))
                  (prim-return! argc s))))
            0))
-      ((= n 52)
+      ((52)
        (if (bytes-obj? (arg! argc 1)) (begin (st-put-str (arg! argc 1)) (prim-return! argc rcv)) 0))
-      ((= n 60)
+      ((60)
        (let ((v (arg! argc 1)))
          (if (and (int? v) (>= (int-val v) 0) (< (int-val v) 1114112))
              (begin
                (gc-ensure! 64)
                (prim-return! argc (st-char (int-val (arg! argc 1)))))
              0)))
-      ((= n 71) (if (class-obj? rcv) (prim-return! argc (class-super rcv)) 0))
-      ((= n 72) (if (class-obj? rcv) (prim-return! argc (class-name rcv)) 0))
-      ((= n 73) (if (class-obj? rcv) (prim-return! argc (oop-at rcv cls-this)) 0))
-      ((= n 74)
+      ((71) (if (class-obj? rcv) (prim-return! argc (class-super rcv)) 0))
+      ((72) (if (class-obj? rcv) (prim-return! argc (class-name rcv)) 0))
+      ((73) (if (class-obj? rcv) (prim-return! argc (oop-at rcv cls-this)) 0))
+      ((74)
        ; pas de sous-classe de Context ni de Process : leurs instances ne naissent que du runtime
        (if (and (smirror-ok? argc 2 rcv) (class-obj? rcv) (bytes-obj? (arg! argc 1))
                 (not (vf-inherits? rcv cls-context)) (not (vf-inherits? rcv (process-class)))
@@ -115,11 +115,11 @@
                         (set! c (class-define! name super)))
                     (prim-return! argc c))))))
            0))
-      ((= n 75)
+      ((75)
        (if (and (class-obj? rcv) (bytes-obj? (arg! argc 1)))
            (prim-return! argc (st-bool (lookup rcv (arg! argc 1))))
            0))
-      ((= n 77)
+      ((77)
        (if (and (smirror-ok? argc 2 rcv) (class-obj? rcv) (bytes-obj? (arg! argc 1)))
            (begin
              (gc-ensure! 4096)
@@ -127,23 +127,23 @@
                  (prim-return! argc (arg! argc 0))
                  0))
            0))
-      ((= n 80)
+      ((80)
        (if (bytes-obj? (arg! argc 1))
            (begin
              (gc-ensure! 4096)
              (global-define! (oop-cstr (arg! argc 1)) (arg! argc 2))
              (prim-return! argc (arg! argc 2)))
            0))
-      ((= n 81)
+      ((81)
        (if (bytes-obj? (arg! argc 1))
            (let ((a (global-find (oop-cstr (arg! argc 1)))))
              (if a (prim-return! argc (oop-at a 1)) 0))
            0))
-      ((= n 82)
+      ((82)
        (if (bytes-obj? (arg! argc 1))
            (prim-return! argc (st-bool (global-find (oop-cstr (arg! argc 1)))))
            0))
-      ((= n 90)
+      ((90)
        (repl-color! "31")
        (st-puts "Error: ")
        (if (bytes-obj? (arg! argc 1)) (st-put-str (arg! argc 1)))
@@ -153,7 +153,7 @@
        (if repl-mode
            (begin (st-abort! 1) (prim-return! argc st-nil))
            (st-fatal! 9)))
-      ((= n 91)
+      ((91)
        (repl-color! "31")
        (st-puts "doesNotUnderstand: ")
        (put-class-name! (oop-class rcv))
@@ -165,8 +165,8 @@
        (if repl-mode
            (begin (st-abort! 1) (prim-return! argc st-nil))
            (st-fatal! 3)))
-      ((= n 92) (st-backtrace) (prim-return! argc rcv))
-      ((= n 95)
+      ((92) (st-backtrace) (prim-return! argc rcv))
+      ((95)
        (cond
          ((imm? rcv) (prim-return! argc rcv))
          ((runtime-made? rcv) 0)
@@ -180,7 +180,7 @@
                      (let ((c (oop-alloc (oop-class o) (oop-fmt o) (oop-size o))))
                        (copy-elements! c 0 (arg! argc 0) 0 (oop-size (arg! argc 0)))
                        (prim-return! argc c)))))))))
-      ((= n 96)
+      ((96)
        (let ((s (arg! argc 1)) (e (arg! argc 2)) (src (arg! argc 3)) (ss (arg! argc 4)))
          (if (and (ptr? rcv) (ptr? src) (int? s) (int? e) (int? ss) (not (frozen? rcv))
                   (= (oop-fmt rcv) (oop-fmt src)) (!= (oop-fmt rcv) fmt-words))
@@ -194,15 +194,15 @@
                      (prim-return! argc rcv))
                    0))
              0)))
-      ((= n 97)
+      ((97)
        ; avec un argument (ProxyHandler>>identityHashOf:) : celui de l'argument, sans lui envoyer de
        ; message (un mandataire, 33-proxy)
        (let ((o (if (= argc 1) (arg! argc 1) rcv)))
          (if (imm? o)
              (prim-return! argc (st-int (if (int? o) (int-val o) (>>> o 3))))
              (prim-return! argc (st-int (oop-oid o))))))
-      ((= n 93) (gc-full!) (prim-return! argc (arg! argc 0)))
-      ((= n 349)
+      ((93) (gc-full!) (prim-return! argc (arg! argc 0)))
+      ((349)
        ; Smalltalk primGcStep: état → une tranche bornée d'une collecte complète (Smalltalk gc).
        ; nil : pas encore commencée ; un cycle en cours d'avant l'appel est d'abord fini par tranches,
        ; puis la nursery est vidée dans l'ancien tas (rend -1) ; -1 : un cycle neuf
@@ -256,8 +256,8 @@
                ; t est un entier (ci-dessus), relu après la tranche
                (else (gc-full-step!) (gc-full-step-time! c0) (prim-return! argc (arg! argc 1))))))
       ; Smalltalk compact : collecte complète et compactage de l'ancien tas (les objets anciens bougent)
-      ((= n 266) (gc-compact-old!) (prim-return! argc (arg! argc 0)))
-      ((= n 265)
+      ((266) (gc-compact-old!) (prim-return! argc (arg! argc 0)))
+      ((265)
        ; Smalltalk primGcStats : #(collectes µs-total µs-max µs-dernière octets-copiés vivant taille-du-tas
        ; place-libre collectes-mineures µs-mineures µs-mineure-max octets-promus taille-de-l'eden
        ; cycles-incrémentaux µs-remarque-max compactages plus-grand-bloc-libre instructions-du-GC

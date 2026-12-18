@@ -157,3 +157,24 @@ Mesure (programme vide, médiane de 5, temps réel) : 0,33 s → 0,20 s. Ne chan
 Aussi mesuré : garder l'IR de Cranelift ne gagnerait presque rien ; dans les fils de compilation du JIT de la VM (`grammar`), l'allocation de registres fait ≈ 46 % du temps, l'optimiseur de Cranelift ≈ 25 %, la sélection et l'émission ≈ 15 %, la construction de l'IR (`jit.rs` et frontend) ≈ 2 %. Abaisser le seuil du JIT de la VM (`VM_JIT_THRESHOLD`, 1 000 par défaut) coûte plus qu'il ne rend (300 : +2 à +17 % de cycles ; 100 : +10 à +63 %) : plus de régions compilées, dont des froides.
 
 Tests : `tests/image.rs` (écrit puis relu, même sortie ; fichier tronqué, étranger ou un octet changé : ignoré et refait ; rien avec `--no-image`), test de `src/lang/mod.rs` (aller-retour : même code, mêmes symboles, même sortie ; octets tronqués ou en trop refusés).
+
+## Aiguillage des primitives en tables de sauts (épique #105, 2026-12-18)
+
+Un appel de primitive réussi depuis le code traduit coûtait ≈ 667 instructions de la VM, mesuré sur 40 000 appels de `String>>primCount:from:to:` sur un octet. Le travail de la primitive n'en faisait qu'une petite partie ; le reste était l'aiguillage :
+
+- `run-prim-dispatch!` refaisait les contrôles d'autorité (port du processus, capacité en dernier argument, vat léger) même pour une primitive sans autorité ;
+- `run-prim4!` testait neuf numéros (`prim-compiles?`) ;
+- chaque fonction de groupe comparait le numéro dans une chaîne `cond` : 18 tests pour atteindre 234.
+
+Changements :
+
+- **Groupes en tables de sauts.** Les onze fonctions de groupe (`run-prim!` … `run-prim11!`) aiguillent par `(case n …)`, compilé en `JumpTable`. Un numéro qui avait une clause conditionnelle (`(and (= n 140) (= st-compiler 1))`) et une clause ordinaire a les deux dans un `cond` sous sa clé. La conversion est mécanique, l'ordre et les replis sont inchangés.
+- **`prim-compiles?`** devient lui aussi un `case`.
+- **Raccourci du genre 0.** `run-prim-dispatch!` appelle directement le groupe pour une primitive de genre 0, qui n'a ni port, ni capacité, ni refus d'un vat. Le refus d'un conteneur scellé reste testé d'abord.
+- **`do-prim!`** ne lit le receveur que pour `value` de bloc.
+
+L'appel coûte maintenant ≈ 535 instructions, dont environ 80 d'aiguillage au lieu d'environ 250. Le reste est l'envoi depuis le code traduit (`stjit-send!`, ≈ 154) et le corps de la primitive (lecture et contrôle des arguments).
+
+Bancs (instructions par unité, contre `bench/baseline.txt`) : icons −5,8 %, strings −5,2 %, compile −4,0 %, dbtree −3,6 %, dbcodec −2,4 %, pixels −1,4 %, calendar −1,3 %, cells −1,1 % ; fib, accessors, collection et loop, qui appellent peu de primitives, ne bougent pas ; blocks +0,6 %.
+
+Pour un tableau d'une fonction par primitive, il aurait fallu découper environ 360 primitives et remettre le tableau à jour à chaque redéfinition à chaud d'une fonction du runtime. Une table de sauts par groupe donne le même aiguillage direct, sans ces deux coûts.

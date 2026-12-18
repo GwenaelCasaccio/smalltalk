@@ -245,14 +245,14 @@
 
 ; renvoie 1 si la primitive a réussi (résultat déjà empilé ou contexte activé)
 (define (do-prim! n argc)
-  (let ((rcv (oop-at ip-ctx (- ip-sp (+ argc 1)))))
-    (cond ((and (>= n prim-block-value) (<= n (+ prim-block-value 4)))
-           (let ((blk (oop-at rcv 1)))
-             ; méthode du bloc gelée = vérifiée (22-verify)
-             (if (and (frozen? blk) (= (oop-class blk) cls-method) (= argc (meth-nargs blk)))
-                 (begin (activate! blk argc rcv) 1)
-                 0)))
-          (else (run-prim-dispatch! n argc)))))
+  (if (and (>= n prim-block-value) (<= n (+ prim-block-value 4)))
+      (let ((rcv (oop-at ip-ctx (- ip-sp (+ argc 1)))))
+        (let ((blk (oop-at rcv 1)))
+          ; méthode du bloc gelée = vérifiée (22-verify)
+          (if (and (frozen? blk) (= (oop-class blk) cls-method) (= argc (meth-nargs blk)))
+              (begin (activate! blk argc rcv) 1)
+              0)))
+      (run-prim-dispatch! n argc)))
 
 ;  si le receveur est une closure qui porte `sel` (slot sélecteur), elle est activée ; sinon,
 ; si la classe comprend `doesNotUnderstand:` (et `Message` existe), l'envoi est remplacé par

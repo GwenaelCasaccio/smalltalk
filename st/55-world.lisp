@@ -60,8 +60,8 @@
 
 (define (run-prim7! n argc)
   (begin
-    (cond
-      ((= n 210)
+    (case n
+      ((210)
        ; SystemDictionary>>lispMemory → #(octets utilisés octets libres instructions-du-code
        ; octets-des-listes-libres) : mémoire
        ; Lisp (malloc ; libres = au bout et dans les listes de free) et taille du code de la VM (code ajouté à l'exécution compris : JIT des
@@ -74,15 +74,15 @@
          ; dont dans les listes de free (déjà touchés : la mémoire réelle les compte)
          (oop-at-put! a 3 (st-int (mfree-total)))
          (prim-return! argc a)))
-      ((= n 211)
+      ((211)
        ; World class>>primBootTemplateWanted
        (prim-return! argc (st-bool st-boot-template)))
-      ((= n 209)
+      ((209)
        ; SystemDictionary>>isInContainer
        ; (aussi dans un VmWorld démarré depuis des fichiers : sa boucle de service n'est pas un
        ; processus Smalltalk, pas de tranches de temps)
        (prim-return! argc (st-bool vmw-booted)))
-      ((= n 207)
+      ((207)
        ; World class>>primKernelSource: nom → texte du fichier du noyau chargé au démarrage, ou nil
        (let ((nm (arg! argc 1)))
          (if (bytes-obj? nm)
@@ -91,7 +91,7 @@
                    (prim-return! argc st-nil)
                    (begin (gc-ensure! (+ 64 (str-len src))) (prim-return! argc (st-string src)))))
              0)))
-      ((= n 208)
+      ((208)
        ; World class>>primKernelNames → Array des noms des fichiers du noyau, dans l'ordre
        (let ((count (if kernel-sources (/ (vec-len kernel-sources) 2) 0)))
          (gc-ensure! (+ 64 (* 8 count) (* 64 count)))
@@ -103,8 +103,7 @@
            (let ((r (root-get (- (vec-len st-roots) 1))))
              (set-vec-len! st-roots (- (vec-len st-roots) 1))
              (prim-return! argc r)))))
-      ((and (= n 205) (= st-compiler 1)) 0)
-      ((= n 205)
+      ((205) (cond ((= st-compiler 1) 0) (else
        ; SystemDictionary>>primLoadSource: texte : le chargeur depuis une primitive : contexte courant sauvé (racine du GC) et restauré,
        ; messages d'erreur capturés ; nil si tout s'est bien passé, sinon le texte des erreurs
        (let ((s (arg! argc 1)))
@@ -123,5 +122,5 @@
                (set-vec-len! st-roots idx)
                (gc-ensure! (+ 64 (sb-len errs)))
                (prim-return! argc (if ok st-nil (st-string (sb-str errs)))))
-             0)))
+             0)))))
       (else prim-unknown))))
