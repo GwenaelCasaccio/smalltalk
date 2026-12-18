@@ -326,13 +326,12 @@ fn warm_fills_the_native_code_ahead_of_time() {
         .unwrap();
     assert_eq!(String::from_utf8_lossy(&out.stdout), EXPECTED);
     let err = String::from_utf8_lossy(&out.stderr);
-    let disk: u64 = err
-        .split("disk: ")
-        .nth(1)
-        .and_then(|t| t.split(',').next())
-        .and_then(|n| n.parse().ok())
-        .unwrap_or(0);
-    assert!(disk > 0, "{err}");
+    assert!(some_nonzero(&err, "disk: "), "{err}");
+}
+
+/// Une des statistiques `champ` (`regions: `, `disk: `) des processus du lancement n'est pas nulle.
+fn some_nonzero(err: &str, field: &str) -> bool {
+    err.split(field).skip(1).any(|t| !t.starts_with("0,"))
 }
 
 /// Niveaux de processeur nommés (épique #137, #133) : `VM_JIT_CPU` fait compiler les régions pour un
@@ -370,12 +369,13 @@ fn regions_compile_for_a_named_processor_level() {
     assert!(!err.contains("JIT disabled"), "{err}");
     let (out, err) = launch(base);
     assert_eq!(out, EXPECTED);
-    assert!(!err.contains("JIT disabled") && !err.contains("regions: 0,"), "{err}");
+    // (plusieurs processus disent leurs statistiques : un au moins compile des régions)
+    assert!(!err.contains("JIT disabled") && some_nonzero(&err, "regions: "), "{err}");
     assert_eq!(native_files(&dir).len(), 2);
     // repris par le lancement suivant du même niveau
     let (out, err) = launch(base);
     assert_eq!(out, EXPECTED);
-    assert!(!err.contains("disk: 0,"), "{err}");
+    assert!(some_nonzero(&err, "disk: "), "{err}");
     let (out, err) = launch("x86-64-v9");
     assert_eq!(out, EXPECTED);
     assert_eq!(err.matches("unknown level").count(), 1, "{err}");
@@ -439,7 +439,7 @@ fn shipped_native_code_serves_a_fresh_install() {
         "{err}"
     );
     // (plusieurs processus disent leurs statistiques : celui du programme reprend des régions)
-    assert!(err.split("disk: ").skip(1).any(|t| !t.starts_with("0,")), "{err}");
+    assert!(some_nonzero(&err, "disk: "), "{err}");
     assert_eq!(std::fs::read(&copied[0]).unwrap(), before);
     // les régions compilées sur place vont dans le cache de l'utilisateur
     assert!(
