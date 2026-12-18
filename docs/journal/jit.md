@@ -822,3 +822,18 @@ Le code de base livré rend autant que le cache de la machine (#133).
 V8 compile les modules paresseusement : leur construction ne coûte presque rien, et la compilation optimisée se fait à l'usage. L'écart du second tour (de l'ordre de 5 %) vient pour l'essentiel du module principal déjà chaud dans le même processus. Les modules repris n'en expliquent que quelques dizaines de millisecondes sur 4 s.
 
 **Verdict.** Garder les modules (IndexedDB, clé, partage entre les workers des conteneurs) rendrait au mieux 1 % du démarrage de la page. Pas fait.
+
+## Régions parcourues dans l'ordre des adresses (#315, 2026-12-18)
+
+Le parseur récursif de #315 (`MetaGrammar parse:`, douze tours) ralentissait de tour en tour sous le JIT des méthodes : de 110 ms à plus de 2 s, contre 107 ms par tour pour l'interpréteur seul. Le fil principal n'avait que 11 % des cycles ; les fils du JIT de la VM compilaient sans arrêt. `VM_JIT_STATS` comptait 2 128 régions et 3,8 millions d'instructions compilées en 104 s de Cranelift, pour 226 000 instructions de code ajouté.
+
+**Cause.** Une méthode traduite est une seule fonction Lisp : une boucle `while` qui choisit son bloc par une chaîne de tests sur `pc`. Une région partait de sa racine (un retour d'appel au milieu de la fonction) en profondeur : le bloc de la racine, puis le saut vers le haut de la boucle, puis toute la chaîne depuis le début. Pour une traduction plus grande qu'une région (2 000 instructions), chaque nouvelle région refaisait donc le début, déjà couvert, et les blocs plus loin restaient sans code natif : chaque point de retour finissait par demander sa propre région. Pendant ce temps, le code tournait dans l'interpréteur de la VM, d'où les tours proches de ceux de `VM_JIT=0`.
+
+**Correction.** `Region::discover` prend les débuts de blocs dans l'ordre des adresses à partir de la racine, puis ceux d'avant elle. Quand la limite n'est pas atteinte, la région est la même qu'avant ; sinon elle couvre le code qui suit sa racine. Test : `region_tests` dans `src/vm/jit.rs`.
+
+| parseur, `--st-opt 0` | régions | instructions compilées | compilation | tours 13 à 20 |
+|---|---|---|---|---|
+| avant | 2 128 | 3,8 M | 104 s | 1 000 à 2 800 ms |
+| après | 295 | 257 000 | 6,5 s | 200 à 220 ms |
+
+**Reste.** À l'état stable, avec le cache rempli, le parseur fait 200 ms par tour avec les traductions et 107 ms sans elles. Sous `VM_JIT=0`, les traductions sont un peu plus rapides que l'interpréteur (1 800 à 2 100 ms contre 2 000) : l'écart vient du code natif des traductions (envois par `stjit-send!` et trampoline à chaque appel), pas du nombre d'instructions. Le cas composite de #315 (optimiseur plus lent que les traductions simples) ne se reproduit pas sur cette machine, ni avant ni après : 2 100 ms par tour avec l'optimiseur, 2 750 à 3 600 ms sans, 4 100 à 5 300 ms avec l'interpréteur seul (dix fois le travail de `bench/composite.st` par tour, mesures bruitées).
