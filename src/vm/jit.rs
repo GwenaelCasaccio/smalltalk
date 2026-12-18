@@ -70,6 +70,8 @@ pub struct JitCtx {
     pub sti_cli_fn: usize,
     /// `jit_bulk` : `MemCopy` ou `MemFill` courte faite sans l'interpréteur.
     pub bulk_fn: usize,
+    /// `jit_irq_wanted` : `IrqWanted` faite sans l'interpréteur.
+    pub irq_wanted_fn: usize,
 }
 
 /// Entrée native d'une adresse : fonction (0 = aucune), numéro de bloc, et base de son unité de
@@ -110,6 +112,7 @@ const OFF_STEP: i32 = 88;
 const OFF_CODE_LEN: i32 = 96;
 const OFF_STI_CLI: i32 = 104;
 const OFF_BULK: i32 = 112;
+const OFF_IRQ_WANTED: i32 = 120;
 // disposition de `JitCtx` vue par le code produit
 const _: () = {
     use std::mem::offset_of;
@@ -120,6 +123,7 @@ const _: () = {
     assert!(offset_of!(JitCtx, ip) == OFF_IP as usize);
     assert!(offset_of!(JitCtx, countdown) == OFF_COUNTDOWN as usize);
     assert!(offset_of!(JitCtx, irq_fp) == OFF_IRQ as usize);
+    assert!(offset_of!(JitCtx, irq_wanted_fn) == OFF_IRQ_WANTED as usize);
     assert!(offset_of!(JitCtx, table) == OFF_TABLE as usize);
     assert!(offset_of!(JitCtx, table_len) == OFF_TABLE_LEN as usize);
     assert!(offset_of!(JitCtx, depth) == OFF_DEPTH as usize);
@@ -157,6 +161,18 @@ unsafe extern "C" fn jit_sti_cli(ctx: *mut JitCtx, countdown: u64) -> u64 {
     let ctx = unsafe { &*ctx };
     let vm = unsafe { &*ctx.vm };
     u64::from(vm.sti_cli_quiet(countdown))
+}
+
+/// `IrqWanted` depuis le code natif : 1 si une interruption attend (`Vm::irq_wanted`, qui sonde aussi
+/// la touche d'interruption), 0 sinon ; ni la pile ni le compte à rebours n'y entrent.
+///
+/// # Safety
+/// Comme `jit_step`.
+unsafe extern "C" fn jit_irq_wanted(ctx: *mut JitCtx) -> u64 {
+    // SAFETY: voir `jit_step`.
+    let ctx = unsafe { &mut *ctx };
+    let vm = unsafe { &mut *ctx.vm };
+    u64::from(vm.irq_wanted())
 }
 
 /// `MemCopy` (`fill` = 0) ou `MemFill` (1) depuis le code natif : 1 si elle est faite sans
@@ -1505,7 +1521,7 @@ fn effect(i: &Instr) -> (i64, i64, i64) {
     use Instr::*;
     match *i {
         Nop | Jump(_) => (0, 0, 0),
-        Push(_) | Fp | LoadLocal(_) => (0, 1, 1),
+        Push(_) | Fp | LoadLocal(_) | IrqWanted => (0, 1, 1),
         Pop | StoreLocal(_) | JmpIfTrue(_) | JmpIfFalse(_) | JumpTable(_) => (1, -1, 0),
         Dup => (1, 1, 1),
         Add | Sub | Mul | Div | Mod | And | Or | Xor | Shl | Shr | Shru | Eq | Neq | Gt | Gte | Lt | Lte => (2, -1, 0),
@@ -1702,6 +1718,7 @@ fn compiled(i: &Instr) -> bool {
     matches!(
         i,
         Nop | Push(_)
+            | IrqWanted
             | Pop
             | Dup
             | Fp
@@ -2442,6 +2459,19 @@ impl<'a, 'b> Gen<'a, 'b> {
                 let fp = self.fp();
                 self.push(fp);
             }
+            IrqWanted => {
+                // sondage d'un point sûr : un appel sans effet sur la pile ni le compte à rebours
+                self.room(1, ip);
+                let f = self.flags;
+                let fptr = self.b.ins().load(self.ptr, f, self.ctxp, OFF_IRQ_WANTED);
+                let mut sig = cranelift_codegen::ir::Signature::new(self.b.func.signature.call_conv);
+                sig.params.push(AbiParam::new(self.ptr));
+                sig.returns.push(AbiParam::new(types::I64));
+                let sigref = self.b.import_signature(sig);
+                let inst = self.b.ins().call_indirect(sigref, fptr, &[self.ctxp]);
+                let w = self.b.inst_results(inst)[0];
+                self.push(w);
+            }
             Add | Sub | Mul => {
                 self.need(2, ip);
                 let bv = self.peek(0);
@@ -3055,6 +3085,7 @@ impl Vm {
             step_fn: jit_step as *const () as usize,
             sti_cli_fn: jit_sti_cli as *const () as usize,
             bulk_fn: jit_bulk as *const () as usize,
+            irq_wanted_fn: jit_irq_wanted as *const () as usize,
             code_len: 0,
         };
         loop {

@@ -901,6 +901,22 @@ fn interrupts_are_masked_at_startup() {
 }
 
 #[test]
+fn irq_wanted_tells_whether_a_handled_interrupt_is_pending() {
+    // rien en attente : 0 ; vecteur en attente sans handler : 0 ; avec handler : 1, sans livraison
+    // (IF fermé), puis 0 après sa livraison par Sti
+    // 0 irq_wanted | 1 push 3 | 2 raise | 3 irq_wanted | 4-6 handler | 7 irq_wanted | 8 sti
+    // 9 cli | 10 irq_wanted | 11 halt | 12 handler
+    let mut code = vec![IrqWanted, Push(3), Raise, IrqWanted];
+    code.extend(set_handler(3, 12));
+    code.extend([IrqWanted, Sti, Cli, IrqWanted, Halt]);
+    code.extend(PRINT_VECTOR);
+    let v = run(code);
+    assert_eq!(v.stack(), vec![0, 0, 1, 0]);
+    assert_eq!(v.output(), &[3]);
+    assert_eq!(v.pending_interrupts(), 0);
+}
+
+#[test]
 fn sti_delivers_a_pending_interrupt_before_the_next_instruction() {
     // 0-2 | 3 push 3 | 4 raise | 5 push 42 | 6 sti | 7 push 1 | 8 halt | 9 handler
     let mut code = set_handler(3, 9);

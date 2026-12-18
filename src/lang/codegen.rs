@@ -499,6 +499,7 @@ impl Gen<'_> {
                     MemOp::FBin => Asm::fbin,
                     MemOp::FToText => Asm::ftotext,
                     MemOp::TextToF => Asm::texttof,
+                    MemOp::IrqWanted => Asm::irq_wanted,
                     MemOp::Copy | MemOp::Fill => unreachable!("instruction sans résultat"),
                 });
             }

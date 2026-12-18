@@ -568,6 +568,74 @@ Suite de l'épique #60. Étapes : issues #62 à #68.
   (`optimizer.st`) : une collecte finie avant la mesure (sous `ST_GC_STEP=200`, un marquage laissé par
   les tests d'avant faisait compter ses pas).
 
+### #65 réorienté : boucles traduites sans machine à états (2026-12-18)
+
+*Constat.* Retirer des primitives (but d'origine de #65) supposait des replis proches d'elles ; or un
+tour de boucle traduite vide coûtait 138 instructions de la VM et `basicAt:` 160, dont le test de borne
+n'est qu'une petite part : sortir les tests de borne des boucles n'aurait permis de retirer aucune
+primitive. Le désassemblage de la boucle vide montrait où partait le temps : la machine à états (test
+du pc par bloc, `q`, `prof-on`), les relectures du contexte (quatre instructions chacune), les copies
+des opérandes dans des `let` (le compilateur Lisp ne propage pas les copies) et la fenêtre
+d'interruption (18 instructions par tour : `ip-pc`, `ip-sp`, `sti`, `cli`, deux comparaisons).
+
+*Fait* (`st/31-stjit.lisp`) :
+- **Temporaires dans des locaux** (`tv<i>`) dans les méthodes à boucles (au plus 64 temporaires, ni
+  bloc ni `thisContext`) : une temporaire est gardée dans une région quand elle y est lue plus que les
+  envois ne coûtent à la relire (`3 × lectures > 4 × envois`) ; écrite aussi dans le contexte (la pile
+  reste celle de l'interpréteur), relue après chaque appel du runtime (`sj-refresh!`).
+- **Boucles structurées** : une région (saut arrière) dont le code est fait de séquences, de tests
+  `ifTrue:`/`ifFalse:`, de `whileTrue:` emboîtés et de sorties devient
+  `(let ((w<k> 1)) (while w<k> …))`, sans test du pc ; la machine à états reste pour l'entrée au
+  milieu (reprise), les formes qu'elle ne reconnaît pas (texte rendu, sites rendus) et le profil
+  (`prof-on` : boucle structurée laissée). Comparaison et saut conditionnel fusionnés (`v` vaut 0 ou 1),
+  résultat arithmétique dans des registres `y<i>` (16), opérandes écrits sans `let` quand ce sont déjà
+  des locaux ou des constantes (`b - 1` calculé à la traduction), sites des envois notés une fois par
+  pc.
+- **Sondage des interruptions à la HotSpot/V8** : instruction nouvelle de la VM `IrqWanted` (opcode 93,
+  `(irq-wanted)` dans les deux compilateurs Lisp) : 1 si un vecteur géré est en attente, 0 sinon
+  (seulement l'état de la VM : regarder aussi les signaux et notifications d'autres fils, comme
+  `sti_cli_quiet`, rendait le compte d'instructions dépendant de leur rythme, ce que
+  `88-parallel.st` voit au seuil 1 ; le chemin lent les met en attente à l'instruction suivante) ; elle sonde la touche d'interruption comme `Sti`. Les
+  fenêtres des traductions (saut arrière structuré, région de la machine à états, fin de tour) ne
+  font `ip-pc`, `ip-sp`, `sti`, `cli` et les comparaisons que si elle rend 1 : trois instructions par
+  tour au lieu de 18. Les points de livraison ne changent pas de nature : une fin de tranche met
+  `TICK` en attente au même compte d'instructions, la livraison se fait au sondage suivant. Le JIT
+  natif la compile en un appel direct (`jit_irq_wanted`, `OFF_IRQ_WANTED`), sans l'interpréteur.
+
+*Mesures* (instructions de la VM par tour, `--st-jit 1 --st-opt 0`) :
+
+| Boucle | master | temporaires + structurées | + opérandes sans copie | + `irq-wanted` |
+|---|---|---|---|---|
+| vide `1 to: n do: [:k \| ]` | 138 | 83 | 68 | 52 |
+| `basicAt:` | 298 | 232 | 217 | 201 |
+| `basicAt:` + comparaison + compte | 367 | 270 | 254 | 238 |
+| compte seul | 199 | 107 | 89 | 73 |
+
+Replis des primitives (`bench/realtime/fallbacks.st`, `--st-jit 1`, instructions) : commonSuffix
+233 132 → 190 778, count nl 72 927 → 46 618, replaceFrom 56 145 → 43 604, hexToBytes 220 949 →
+218 146 ; les primitives : 7 869, 5 892, 3 134, 4 635. *Décision* : aucune primitive retirée, les
+replis restent 8 à 47 fois plus chers.
+
+*Cache global des méthodes à deux voies* (`mc-probe`, `mc-store!`, `st/10-object.lisp`) : le banc
+strings ralentissait de 3,5 % sans rapport avec le code traduit ; le profil montrait 6 000 recherches
+de méthode de plus (`lookup`, `class-own-method`, `mc-store!`), et une sonde, une case du cache réécrite
+2 992 fois en une passe : deux couples (classe, sélecteur) envoyés tour à tour y tombaient et se
+chassaient. Le cache était à correspondance directe ; les adresses viennent de ce que le noyau alloue
+en se chargeant, et ce changement les a déplacées. Désormais un couple a deux cases (i et i ^ 1, même
+taille) ; à l'écriture, l'entrée encore valable de la case i passe dans la voisine. strings revient
+à +0,8 %.
+
+*Bancs* (instructions par unité, contre `bench/baseline.txt`) : loop −14 %, composite −6,5 %,
+ocollection −5,2 %, icons −4,8 %, gc −3,1 % ; aucun au-delà de +1,5 % (accessors +1,4 %, dbcodec,
+desktop +1,5 %).
+
+*Tests* : `irq_wanted_tells_whether_a_handled_interrupt_is_pending` (VM), encodage de tous les
+opcodes, `tests/lc.rs` (même code octet pour octet), `tests/jit.rs`, lint ; programmes `43-stjit`
+(dont le processus préempté dans une boucle traduite), `32`, `44`, `86`, `83-composite` et quatre
+huitièmes des programmes sous `ST_JIT_THRESHOLD=1` (un aussi avec `ST_OPT_THRESHOLD=1`), `88-parallel` (déterminisme entre VM), suites
+`optimizer`, `lispmemory` ; avec le cache à deux voies, `runtime_programs`, un huitième des programmes et
+un autre sous `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`.
+
 ## Code machine des régions gardé sur disque (épique #105, mise en route, 2026-12-14)
 Suite du cache du runtime compilé (#129). Après lui, la mise en route des bancs courts reste la compilation des régions par Cranelift (fils `vm-jit-N` : allocation de registres ≈ 46 %, optimiseur ≈ 25 %, sélection et émission ≈ 15 %, construction de l'IR ≈ 2 % : garder l'IR ne servirait à rien). Garder le code machine évite tout ce travail.
 

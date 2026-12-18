@@ -70,6 +70,7 @@ const RESERVED: &[&str] = &[
     "fbin",
     "float->text",
     "text->float",
+    "irq-wanted",
     "assert",
     "trap",
     "call",

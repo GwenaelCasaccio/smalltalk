@@ -318,8 +318,24 @@
 (define sk-temp 7)
 (define sk-ivar 8)
 (define sk-global 9)
+; valeur dans le local Lisp y<i> (version structurée : résultat d'une opération arithmétique)
+(define sk-reg 10)
+(define stjit-nregs 16)
 (define stjit-kind 0)
 (define stjit-arg 0)
+; --- temporaires en locaux dans les boucles (#65, réorientée) : dans une méthode sans bloc réel ni
+; thisContext (stjit-tlocal), une temporaire lue plus souvent dans une région (boucle d'un saut arrière)
+; qu'elle ne serait relue après ses envois est gardée dans le local Lisp tv<x> pendant la région : une
+; lecture coûte une instruction de la VM au lieu de quatre. Le contexte reste exact (écriture des deux
+; côtés) ; le local est relu à l'ouverture de la région et partout où les caches de la traduction le
+; sont (sj-refresh! : après un appel au runtime qui a pu collecter ou laisser du code modifier le
+; contexte). Une fenêtre d'interruption qui ne rend pas la main n'a rien laissé tourner (un changement de
+; processus change ip-ctx, une collecte gc-moves). stjit-tc : nombre de régions ouvertes qui gardent la
+; temporaire x ; stjit-treads : lectures de chaque temporaire dans une région
+(define stjit-tlocal 0)
+(define stjit-sitex 0)
+(define stjit-tc 0)
+(define stjit-treads 0)
 
 (define (sj-kind i) (load u8 (+ stjit-kind i)))
 (define (sj-set! i k x) (aset! u8 stjit-kind i k) (aset! stjit-arg i x))
@@ -338,8 +354,9 @@
           ((= k sk-true) (sj! "st-true"))
           ((= k sk-false) (sj! "st-false"))
           ((= k sk-lit) (sj-lit! x))
-          ((= k sk-temp) (sj! "(load ") (sj-temp! x) (sj! ")"))
+          ((= k sk-temp) (if (sj-tcached? x) (begin (sj! "tv") (sjn! x)) (begin (sj! "(load ") (sj-temp! x) (sj! ")"))))
           ((= k sk-ivar) (sj! "(load (+ s ") (sjn! (* 8 (+ x 3))) (sj! "))"))
+          ((= k sk-reg) (sj! "y") (sjn! i))
           (else (sj! "(load (+ ") (sj-lit! x) (sj! " 32))")))))
 ; écrit la case i dans le contexte
 (define (sj-flush1! i)
@@ -352,13 +369,42 @@
 ; caches de la traduction relus (après un appel au runtime qui a pu collecter) ; g : gc-moves au début
 ; du tour (fenêtres des régions : une collecte depuis, même pendant un envoi qui a relu les caches,
 ; fait seulement rendre la main une fois de trop)
-(define (sj-refresh!) (sj! " (set! c ip-ctx) (set! l ip-lits) (set! s (load (+ c 56)))"))
+(define (sj-refresh!) (sj! " (set! c ip-ctx) (set! l ip-lits) (set! s (load (+ c 56)))") (sj-treload-all!))
+(define (sj-tcached? x) (and stjit-tlocal (load u8 (+ stjit-tc x))))
+(define (sj-treload! x) (sj! " (set! tv") (sjn! x) (sj! " (load ") (sj-temp! x) (sj! "))"))
+(define (sj-treload-all!)
+  (if stjit-tlocal
+      (let ((x 0) (n (- stjit-base c-fixed)))
+        (while (< x n) (if (load u8 (+ stjit-tc x)) (sj-treload! x)) (set! x (+ x 1))))))
+; temporaires gardées par la région des blocs j..i : delta +1 à l'ouverture (relues quand aucune région
+; ouverte ne les gardait), -1 à la fermeture. Gardée : lue plus d'une fois par envoi ordinaire de la
+; région, par tour (chaque envoi la relit, quatre instructions ; chaque lecture en gagne trois ; la
+; lecture à l'ouverture de la région se fait une fois par boucle, pas par tour)
+(define (sj-region-temps! j i delta)
+  (if stjit-tlocal
+      (let ((n (- stjit-base c-fixed)) (x 0) (sends 0) (pc (aref stjit-bs j)) (e (aref stjit-be i)) (op 0))
+        (while (< x n) (aset! stjit-treads x 0) (set! x (+ x 1)))
+        (while (< pc e)
+          (set! op (sj-byte pc))
+          (cond ((= op op-push-temp)
+                 (let ((t (sj-byte (+ pc 1)))) (if (< t n) (aset! stjit-treads t (+ (aref stjit-treads t) 1)))))
+                ((or (= op op-send) (= op op-super-send)) (set! sends (+ sends 1))))
+          (set! pc (+ pc (op-length op))))
+        (set! x 0)
+        (while (< x n)
+          (if (and (> (aref stjit-treads x) 0) (> (* 3 (aref stjit-treads x)) (* 4 sends)))
+              (let ((c (load u8 (+ stjit-tc x))))
+                (aset! u8 stjit-tc x (+ c delta))
+                (if (and (> delta 0) (= c 0)) (sj-treload! x))))
+          (set! x (+ x 1))))))
 (define (sj-sync! pc d) (sj! " (set! ip-pc ") (sjn! pc) (sj! ") (set! ip-sp ") (sjn! (+ stjit-base d)) (sj! ")"))
 ; dans la traduction, le pc courant est le local pc ; ip-pc n'est écrit qu'aux fenêtres d'interruption,
 ; aux sorties et avant les fonctions du runtime qui le lisent. Un saut en avant reste dans le tour en
 ; cours (le bloc visé suit) : ip-sp n'est écrit que par un saut arrière (fin d'un tour ou d'une région,
 ; donc une fenêtre), à la profondeur d'arrivée, la même pour les deux cibles d'un saut conditionnel
 (define (sj-goto! t _d) (sj! " (set! pc ") (sjn! t) (sj! ")"))
+; pc de reprise après un envoi qui continue : la version structurée ne lit pas pc
+(define (sj-next! next) (if (not stjit-structured) (begin (sj! " (set! pc ") (sjn! next) (sj! ")"))))
 (define (sj-back-sp! from t d)
   (if (<= t from) (begin (sj! " (set! ip-sp ") (sjn! (+ stjit-base d)) (sj! ")"))))
 (define (sj-outer! n)
@@ -371,10 +417,21 @@
 ; du cache dit que le site a déjà noté la classe dans son profil ; la classe du cache est celle du
 ; receveur, donc le champ existe. La cellule peut venir d'un autre site (zones partagées) : sa méthode
 ; est alors une autre, mais une méthode valable (même époque)
+; site de cache en ligne de l'envoi qui reprend à next (le même pour les deux versions d'une boucle :
+; structurée et machine à états), ou -1 au-delà de 256 sites
+(define (sj-site! next)
+  (let ((k (aref stjit-sitex next)))
+    (cond ((> k 0) (- k 1))
+          ((> stjit-sites 255) -1)
+          (else
+           (aset! stjit-site-pcs stjit-sites next)
+           (set! stjit-sites (+ stjit-sites 1))
+           (aset! stjit-sitex next stjit-sites)
+           (- stjit-sites 1)))))
 (define (sj-send! x argc super next d)
-  (if (and (= argc 0) (not super) (<= stjit-sites 255))
+  (if (and (= argc 0) (not super) (>= (sj-site! next) 0))
       (begin
-        (sj! " (let ((v 0) (r (load ") (sj-stk! (- d 1)) (sj! ")) (ic (+ ib ") (sjn! (* 32 stjit-sites)) (sj! ")))")
+        (sj! " (let ((v 0) (r (load ") (sj-stk! (- d 1)) (sj! ")) (ic (+ ib ") (sjn! (* 32 (sj-site! next))) (sj! ")))")
         ; ordre des gardes : un envoi ordinaire échoue dès le genre de la méthode (époque d'abord : la
         ; méthode d'une cellule n'est lue que si la cellule est encore valable)
         (sj! " (if (= (load (+ ic 24)) mc-epoch)")
@@ -393,13 +450,10 @@
   ; stjit-arena) ; au-delà de 255 sites, pas de cache
   ; puis l'entrée de la traduction (ej : place la zone ib, désigne le profil)
   (cond (super (sj! "0"))
-        ((> stjit-sites 255) (sj! "0"))
-        (else
-         (sj! "(+ ib ") (sjn! (* 32 stjit-sites)) (sj! ")")
-         (aset! stjit-site-pcs stjit-sites next)
-         (set! stjit-sites (+ stjit-sites 1))))
+        ((< (sj-site! next) 0) (sj! "0"))
+        (else (sj! "(+ ib ") (sjn! (* 32 (sj-site! next))) (sj! ")")))
   (sj! " ej) (return 1))")
-  (sj! " (set! pc ") (sjn! next) (sj! ")")
+  (sj-next! next)
   (sj-refresh!))
 
 (define (sj-byte pc) (load u8 (+ stjit-code pc)))
@@ -459,31 +513,59 @@
 
 ; chemin rapide de SEND_ARITH k (a, b : SmallIntegers tagués), valeur taguée ou 0 ; comparaisons
 ; données à part (sj-cond!)
+; opérandes a et b d'une opération : écrits tels quels quand ils sont déjà un local ou une constante
+; (stjit-ai, stjit-bi : leur profondeur), sinon liés par sj-ab-let! (le compilateur Lisp ne propage pas
+; les copies : une let d'un local coûte deux instructions de la VM par opérande). a n'est pas écrit tel
+; quel s'il est le local y où ira le résultat
+(define stjit-ai -1)
+(define stjit-bi -1)
+(define (sj-simple? i)
+  (let ((k (sj-kind i)))
+    (or (= k sk-int) (= k sk-self) (and (= k sk-temp) (sj-tcached? (aref stjit-arg i))))))
+(define (sj-ab-let! d extra)
+  (set! stjit-ai (if (sj-simple? (- d 2)) (- d 2) -1))
+  (set! stjit-bi (if (or (sj-simple? (- d 1)) (= (sj-kind (- d 1)) sk-reg)) (- d 1) -1))
+  (if (and (>= stjit-ai 0) (>= stjit-bi 0) (= extra 0))
+      (sj! " (begin")
+      (begin
+        (sj! " (let (")
+        (if (< stjit-ai 0) (begin (sj! "(a ") (sj-val! (- d 2)) (sj! ")")))
+        (if (< stjit-bi 0) (begin (sj! " (b ") (sj-val! (- d 1)) (sj! ")")))
+        (if extra (sj! extra))
+        (sj! ")"))))
+(define (sj-A!) (if (< stjit-ai 0) (sj! "a") (sj-val! stjit-ai)))
+(define (sj-B!) (if (< stjit-bi 0) (sj! "b") (sj-val! stjit-bi)))
+; b - 1 (b SmallInteger tagué) : calculé ici pour une constante
+(define (sj-B-1!)
+  (if (and (>= stjit-bi 0) (= (sj-kind stjit-bi) sk-int))
+      (sjn! (- (aref stjit-arg stjit-bi) 1))
+      (begin (sj! "(- ") (sj-B!) (sj! " 1)"))))
 (define (sj-arith! k)
-  (cond ((= k 0) (sj! "(+? a (- b 1) 0)"))
-        ((= k 1) (sj! "(-? a (- b 1) 0)"))
-        ((= k 8) (sj! "(let ((t (*? (>> a 1) (- b 1) 1))) (if (= t 1) 0 (| t 1)))"))
+  (cond ((= k 0) (sj! "(+? ") (sj-A!) (sj! " ") (sj-B-1!) (sj! " 0)"))
+        ((= k 1) (sj! "(-? ") (sj-A!) (sj! " ") (sj-B-1!) (sj! " 0)"))
+        ((= k 8) (sj! "(let ((t (*? (>> ") (sj-A!) (sj! " 1) ") (sj-B-1!) (sj! " 1))) (if (= t 1) 0 (| t 1)))"))
         (else (sj! "(if ") (sj-cond! k) (sj! " st-true st-false)"))))
+(define (sj-cmp! op) (sj! "(") (sj! op) (sj! " ") (sj-A!) (sj! " ") (sj-B!) (sj! ")"))
 (define (sj-cond! k)
-  (cond ((= k 2) (sj! "(< a b)"))
-        ((= k 3) (sj! "(> a b)"))
-        ((= k 4) (sj! "(<= a b)"))
-        ((= k 5) (sj! "(>= a b)"))
-        ((= k 6) (sj! "(= a b)"))
+  (cond ((= k 2) (sj-cmp! "<"))
+        ((= k 3) (sj-cmp! ">"))
+        ((= k 4) (sj-cmp! "<="))
+        ((= k 5) (sj-cmp! ">="))
+        ((= k 6) (sj-cmp! "="))
         ; == : transférés suivis (becomeForward: paresseux)
-        ((= k 9) (sj! "(or (= a b) (and fwd-live (fwd-same? a b)))"))
-        (else (sj! "(!= a b)"))))
+        ((= k 9) (sj! "(or ") (sj-cmp! "=") (sj! " (and fwd-live (fwd-same? ") (sj-A!) (sj! " ") (sj-B!) (sj! ")))"))
+        (else (sj-cmp! "!="))))
 (define (sj-compare? k) (and (>= k 2) (<= k 9) (!= k 8)))
 ; test « deux SmallIntegers » (une constante entière n'est pas testée) ; == n'en a pas besoin
 (define (sj-ints! k d)
   (cond ((= k 9) (sj! "1"))
-        ((= (sj-kind (- d 1)) sk-int) (sj! "(& a 1)"))
-        ((= (sj-kind (- d 2)) sk-int) (sj! "(& b 1)"))
-        (else (sj! "(& (& a b) 1)"))))
+        ((= (sj-kind (- d 1)) sk-int) (sj! "(& ") (sj-A!) (sj! " 1)"))
+        ((= (sj-kind (- d 2)) sk-int) (sj! "(& ") (sj-B!) (sj! " 1)"))
+        (else (sj! "(& (& ") (sj-A!) (sj! " ") (sj-B!) (sj! ") 1)"))))
 ; opérandes du chemin lent : écrits dans le contexte s'ils n'y sont pas
 (define (sj-spill-ab! d)
-  (if (!= (sj-kind (- d 2)) sk-mem) (begin (sj! " (store ") (sj-stk! (- d 2)) (sj! " a)")))
-  (if (!= (sj-kind (- d 1)) sk-mem) (begin (sj! " (store ") (sj-stk! (- d 1)) (sj! " b)"))))
+  (if (!= (sj-kind (- d 2)) sk-mem) (begin (sj! " (store ") (sj-stk! (- d 2)) (sj! " ") (sj-A!) (sj! ")")))
+  (if (!= (sj-kind (- d 1)) sk-mem) (begin (sj! " (store ") (sj-stk! (- d 1)) (sj! " ") (sj-B!) (sj! ")"))))
 
 ; --- SEND_SPECIAL lit argc en ligne. La primitive attendue du sélecteur (sj-special-prim) est
 ; cherchée dans le verdict de l'interpréteur (sp-cache, 30-interp : même entrée, même génération
@@ -586,7 +668,9 @@
            0)
           ((= op op-store-temp)
            (sj-flush! (- d 1))
-           (sj! " (store ") (sj-temp! x) (sj! " ") (sj-val! (- d 1)) (sj! ")")
+           (if (sj-tcached? x)
+               (begin (sj! " (set! tv") (sjn! x) (sj! " ") (sj-val! (- d 1)) (sj! ") (store ") (sj-temp! x) (sj! " tv") (sjn! x) (sj! ")"))
+               (begin (sj! " (store ") (sj-temp! x) (sj! " ") (sj-val! (- d 1)) (sj! ")")))
            0)
           ((= op op-store-ivar)
            (sj-flush! (- d 1))
@@ -617,8 +701,8 @@
           ((or (= op op-send-arith) (= op op-int-arith))
            (let ((jop (if (< next e) (sj-byte next) 0)) (int (= op op-int-arith)))
              (sj-flush! (- d 2))
-             (sj! " (let ((a ") (sj-val! (- d 2)) (sj! ") (b ") (sj-val! (- d 1)) (sj! "))")
-             (if (and (sj-compare? y) (or (= jop op-jump-false) (= jop op-jump-true)))
+             (sj-ab-let! d 0)
+             (if (and (sj-compare? y) (or (= jop op-jump-false) (= jop op-jump-true)) (not stjit-structured))
                  ; comparaison suivie d'un saut conditionnel : le saut est fait directement
                  (let ((t (sj-addr (+ next 1))) (f (+ next 3)))
                    (sj! " (if ") (sj-ints! y d) (sj! " (begin (if ") (sj-cond! y) (sj! " (set! pc ")
@@ -629,14 +713,24 @@
                    (sj! ")))")
                    (sj-set! (- d 2) sk-mem 0)
                    0)
-                 (begin
-                   (sj! " (let ((r 0)) (if ") (sj-ints! y d) (sj! " (set! r ") (sj-arith! y) (sj! "))")
-                   (sj! " (if r (begin (store ") (sj-stk! (- d 2)) (sj! " r) (set! pc ") (sjn! next) (sj! ")) (begin")
-                   (sj-spill-ab! d)
-                   (if int (sj-int-slow! x next d) (sj-send! x 1 0 next d))
-                   (sj! "))))")
-                   (sj-set! (- d 2) sk-mem 0)
-                   0))))
+                 (if (and stjit-structured (< (- d 2) stjit-nregs) (not int))
+                     (begin
+                       (sj! " (set! y") (sjn! (- d 2)) (sj! " (if ") (sj-ints! y d) (sj! " ") (sj-arith! y) (sj! " 0))")
+                       (sj! " (if (not y") (sjn! (- d 2)) (sj! ") (begin")
+                       (sj-spill-ab! d)
+                       (sj-send! x 1 0 next d)
+                       (sj! " (set! y") (sjn! (- d 2)) (sj! " (load ") (sj-stk! (- d 2)) (sj! "))")
+                       (sj! ")))")
+                       (sj-set! (- d 2) sk-reg 0)
+                       0)
+                     (begin
+                       (sj! " (let ((r 0)) (if ") (sj-ints! y d) (sj! " (set! r ") (sj-arith! y) (sj! "))")
+                       (sj! " (if r (begin (store ") (sj-stk! (- d 2)) (sj! " r) (set! pc ") (sjn! next) (sj! ")) (begin")
+                       (sj-spill-ab! d)
+                       (if int (sj-int-slow! x next d) (sj-send! x 1 0 next d))
+                       (sj! "))))")
+                       (sj-set! (- d 2) sk-mem 0)
+                       0)))))
           ((or (= op op-return-top) (= op op-block-return))
            (sj! " (let ((v ") (sj-val! (- d 1)) (sj! "))") (sj-sync! next (- d 1)) (sj! " (finish-return! v) (return 1))") 1)
           ((= op op-return-self)
@@ -778,13 +872,198 @@
     (set! stjit-nregions nr)))
 (define stjit-nregions 0)
 
+; --- boucles structurées (#65, réorientée : blocs enchaînés). Une région (boucle d'un saut arrière)
+; entrée par sa tête a une seconde version, émise avant celle de la machine à états : des while et if
+; Lisp tirés des bytecodes (formes des structures inlinées par les compilateurs : ifTrue:ifFalse:,
+; ifTrue:, and:/or:, whileTrue:, to:do:, boucles emboîtées), sans pc à tester à chaque bloc ni fenêtre
+; de profil. Sortie normale : pc à la fin de la région (la machine à états qui suit n'y trouve aucun de
+; ses blocs). Tout ce qui rend la main (envoi, retour, booléen attendu, fenêtre d'interruption qui voit
+; un autre contexte ou une collecte) écrit le contexte exact comme la machine à états : la reprise se
+; fait par elle, au pc écrit. Une forme qu'on ne sait pas structurer abandonne la version (texte retiré,
+; état rendu) : la machine à états seule, comme avant. Pas pendant un profil (fenêtres par bloc).
+(define stjit-structured 0)
+(define stjit-sfail 0)
+(define stjit-rh 0)
+(define stjit-rend 0)
+(define stjit-nloops 0)
+(define stjit-max-structured 800)
+(define (sj-sbail!) (set! stjit-sfail 1))
+; région dont la tête est pc (indice), ou -1
+(define (sj-region-at pc)
+  (let ((k 0) (r -1))
+    (while (< k stjit-nregions)
+      (if (= (aref stjit-rh k) pc) (set! r k))
+      (set! k (+ k 1)))
+    r))
+; pile [0, d) écrite dans le contexte et oubliée (jonction)
+(define (sj-sjoin! d) (sj-flush! d) (sj-reset-stack! d))
+; fenêtre d'interruption d'un saut arrière vers la tête h (profondeur dh) : rend la main si un autre
+; contexte est actif ou si une collecte a eu lieu (la machine à états reprend à h)
+(define (sj-swindow! h dh)
+  (sj! " (if (irq-wanted) (begin (set! ip-pc ") (sjn! h) (sj! ") (set! ip-sp ") (sjn! (+ stjit-base dh))
+  (sj! ") (sti) (cli) (if (or (!= ip-ctx c0) (!= gc-moves g)) (return 1))))"))
+; saut conditionnel à A (valeur au sommet, profondeur d avec elle) : (if (pris) PRIS NON-PRIS) ; le
+; texte des deux branches est émis par l'appelant entre sj-scond! et sj-scond-end!
+; mode rendu (1 : comparaison fusionnée, v vaut 0 ou 1, voir sj-sfuse!) à passer aux deux suivantes
+(define stjit-fusedv 0)
+(define (sj-scond! a op d)
+  (sj-flush! (- d 1))
+  (if stjit-fusedv
+      (begin (set! stjit-fusedv 0)
+             (sj! (if (= op op-jump-false) " (if (not v) (begin" " (if v (begin"))
+             1)
+      (begin
+        (sj! " (let ((v ") (sj-val! (- d 1)) (sj! "))")
+        (sj! " (if (= v ") (sj! (if (= op op-jump-false) "st-false" "st-true")) (sj! ") (begin")
+        0)))
+(define (sj-sthen! op fm)
+  (if fm (sj! ") (begin")
+      (begin (sj! ") (if (= v ") (sj! (if (= op op-jump-false) "st-true" "st-false")) (sj! ") (begin"))))
+(define (sj-scond-end! a d fm)
+  (if fm (sj! ")))")
+      (begin (sj! ") (begin (stjit-nonbool! ") (sjn! a) (sj! " v ") (sjn! (+ stjit-base (- d 1))) (sj! ") (return 1)))))"))))
+; comparaison SEND_ARITH / INT_ARITH (pc, profondeur d) suivie du saut conditionnel à n : v vaut 1 ou 0
+; (chemin rapide), ou le booléen rendu par l'envoi, ramené à 1 ou 0 (sinon mustBeBoolean par la
+; machine à états) ; la let de v reste ouverte jusqu'à sj-scond-end!
+(define (sj-sfuse! pc op d n)
+  (let ((x (sj-byte (+ pc 1))) (y (sj-byte (+ pc 2))))
+    (sj-flush! (- d 2))
+    (sj-ab-let! d " (v 0)")
+    (sj! " (if ") (sj-ints! y d)
+    (sj! " (if ") (sj-cond! y) (sj! " (set! v 1)) (begin")
+    (sj-spill-ab! d)
+    (if (= op op-int-arith)
+        (sj-int-slow! x n d)
+        (begin
+          (sj-send! x 1 0 n d)
+          (sj! " (set! v (load ") (sj-stk! (- d 2)) (sj! ")) (if (= v st-true) (set! v 1) (if (= v st-false) (set! v 0)")
+          (sj! " (begin (stjit-nonbool! ") (sjn! n) (sj! " v ") (sjn! (+ stjit-base (- d 2))) (sj! ") (return 1))))")))
+    (sj! "))")
+    (sj-set! (- d 2) sk-mem 0)
+    (set! stjit-fusedv 1)))
+; sortie de la boucle de rang k (sa variable w<k>) ; la boucle extérieure (k = 0) pose pc à sa fin
+(define (sj-sexit! k t)
+  (sj! " (set! w") (sjn! k) (sj! " 0)")
+  (if (= k 0) (begin (sj! " (set! pc ") (sjn! t) (sj! ")"))))
+; séquence [p, q) de la boucle de rang k (tête h, fin e) ; q = e : niveau du corps de la boucle, où
+; une sortie et le saut arrière sont permis
+(define (sj-sseq! p q k h e)
+  (let ((pc p) (op 0) (n 0) (d 0) (done 0) (fm 0))
+    (while (and (not done) (not stjit-sfail) (< pc q))
+      (set! op (sj-byte pc))
+      (set! n (+ pc (op-length op)))
+      (set! d (sj-depth-at pc))
+      (cond
+        ((< d 0) (sj-sbail!))
+        ; boucle emboîtée qui commence ici
+        ((and (!= pc h) (>= (sj-region-at pc) 0))
+         (let ((r (sj-region-at pc)))
+           (if (> (aref stjit-rend r) q) (sj-sbail!)
+               (begin
+                 (set! pc (sj-sloop! (+ k 1) pc (aref stjit-rend r)))))))
+        ((or (= op op-jump-false) (= op op-jump-true))
+         (let ((t (sj-addr (+ pc 1))))
+           (cond
+             ; saut arrière conditionnel en fin de corps (whileTrue sans argument) : pris = un tour de plus
+             ((and (= t h) (= n e) (= q e))
+              (set! fm (sj-scond! pc op d)) (sj-sjoin! (- d 1)) (sj-swindow! h (sj-depth-at h))
+              (sj-sthen! op fm) (sj-sexit! k e) (sj-scond-end! pc d fm) (set! done 1))
+             ((<= t pc) (sj-sbail!))
+             ; sortie de la boucle (au niveau du corps) : le reste de la séquence dans l'autre branche
+             ((>= t q)
+              (if (and (= t e) (= q e))
+                  (begin
+                    (set! fm (sj-scond! pc op d)) (sj-sjoin! (- d 1)) (sj-sexit! k t) (sj-sthen! op fm)
+                    (sj-reset-stack! (- d 1))
+                    (sj-sseq! n q k h e)
+                    (sj-scond-end! pc d fm) (set! done 1))
+                  (sj-sbail!)))
+             ; ifTrue:ifFalse: (un JUMP en avant juste avant la cible) ou ifTrue: seul
+             (else
+              (let ((j (- t 3)) (f 0))
+                (if (and (> j pc) (= (sj-byte j) op-jump) (> (sj-addr (+ j 1)) t) (<= (sj-addr (+ j 1)) q)
+                         (= (sj-depth-at t) (- d 1)))
+                    (set! f (sj-addr (+ j 1))))
+                (set! fm (sj-scond! pc op d))
+                (sj-sjoin! (- d 1))
+                (if f
+                    (begin
+                      ; pris : la branche de t ; non pris : de n au JUMP
+                      (sj-sseq! t f k h e) (sj-sjoin! (sj-depth-at f))
+                      (sj-sthen! op fm)
+                      (sj-reset-stack! (- d 1))
+                      (sj-sseq! n j k h e) (sj-sjoin! (sj-depth-at f))
+                      (sj-scond-end! pc d fm)
+                      (sj-reset-stack! (sj-depth-at f))
+                      (set! pc f))
+                    (begin
+                      (sj-sthen! op fm)
+                      (sj-reset-stack! (- d 1))
+                      (sj-sseq! n t k h e) (sj-sjoin! (sj-depth-at t))
+                      (sj-scond-end! pc d fm)
+                      (sj-reset-stack! (sj-depth-at t))
+                      (set! pc t))))))))
+        ; comparaison suivie d'un saut conditionnel qui n'est cible d'aucun saut : fusionnées
+        ((and (or (= op op-send-arith) (= op op-int-arith)) (sj-compare? (sj-byte (+ pc 2))) (< n q)
+              (or (= (sj-byte n) op-jump-false) (= (sj-byte n) op-jump-true))
+              (= (& (sj-lead n) 1) 0) (= (sj-depth-at n) (- d 1)))
+         (sj-sfuse! pc op d n)
+         (set! pc n))
+        ((= op op-jump)
+         (let ((t (sj-addr (+ pc 1))))
+           (cond ((and (= t h) (= n e) (= q e))
+                  (sj-sjoin! d) (sj-swindow! h (sj-depth-at h)) (set! done 1))
+                 (else (sj-sbail!)))))
+        (else
+         (if (sj-op! pc op d n q)
+             ; retour : rien ne suit dans cette séquence
+             (if (< n q) (sj-sbail!) (set! done 1))
+             (set! pc n)))))
+    ; fin de séquence sans saut : suite (jonction faite par l'appelant)
+    (if (and (not done) (!= pc q)) (sj-sbail!))
+    pc))
+; boucle de rang k, de la tête h à la fin e : rend e
+(define (sj-sloop! k h e)
+  (if (>= k 8) (sj-sbail!)
+      (begin
+        (sj-sjoin! (sj-depth-at h))
+        (sj! " (let ((w") (sjn! k) (sj! " 1)) (while w") (sjn! k)
+        (sj-sseq! h e k h e)
+        (sj! "))")
+        (sj-reset-stack! (sj-depth-at e))))
+  e)
+; version structurée de la région r (avant sa machine à états) ; rien si elle ne se structure pas
+(define (sj-structured! r)
+  (let ((h (aref stjit-rh r)) (e (aref stjit-rend r)) (mark (sb-len stjit-buf)) (sites stjit-sites))
+    (if (and (<= (- e h) stjit-max-structured) (>= (sj-depth-at e) 0))
+        (begin
+          (set! stjit-structured 1)
+          (set! stjit-sfail 0)
+          (sj! "\n(if (and (= pc ") (sjn! h) (sj! ") (not prof-on)) (begin (set! q 1)")
+          (sj-reset-stack! (sj-depth-at h))
+          (sj-sloop! 0 h e)
+          (sj! "))\n")
+          (set! stjit-structured 0)
+          (if stjit-sfail
+              (begin
+                ; abandon : texte retiré, sites ajoutés oubliés
+                (set-sbuf-len! stjit-buf mark)
+                (aset! u8 (sbuf-data stjit-buf) mark 0)
+                (while (> stjit-sites sites)
+                  (set! stjit-sites (- stjit-sites 1))
+                  (aset! stjit-sitex (aref stjit-site-pcs stjit-sites) 0))))))))
+
 ; texte des blocs : chaque région est une boucle (let ((rK 1)) (while rK (set! rK 0) blocs…)) ouverte
 ; avant son premier bloc (les plus grandes d'abord) et fermée après son dernier ; le saut arrière
 ; qui la finit y revient directement, après la fenêtre d'interruption (sans repasser par les tests
 ; des blocs qui précèdent ni par la fin de la fonction). Les blocs restent gardés par ip-pc : une
 ; entrée au milieu d'une région (point de reprise) trouve son bloc
 (define (sj-emit-blocks! nb)
-  (let ((i 0))
+  (let ((i 0) (h 0))
+    (while (< h stjit-nregions)
+      (aset! stjit-rh h (aref stjit-bs (aref stjit-rs h)))
+      (aset! stjit-rend h (aref stjit-be (aref stjit-re h)))
+      (set! h (+ h 1)))
     (while (< i nb)
       ; ouvertures : régions qui commencent à i, de la plus grande à la plus petite
       (let ((done 0))
@@ -798,7 +1077,10 @@
             (if (< best 0)
                 (set! done 1)
                 (begin
-                  (sj! "(let ((r") (sjn! best) (sj! " 1)) (while r") (sjn! best) (sj! " (set! r") (sjn! best) (sj! " 0)\n")
+                  (sj! "(let ((r") (sjn! best) (sj! " 1))")
+                  (sj-region-temps! i (aref stjit-re best) 1)
+                  (sj-structured! best)
+                  (sj! " (while r") (sjn! best) (sj! " (set! r") (sjn! best) (sj! " 0)\n")
                   ; marquée ouverte : rs = -1 - i (fermeture : re)
                   (aset! stjit-rs best (- -1 i)))))))
       (sj-block! (aref stjit-bs i) (aref stjit-be i))
@@ -806,12 +1088,13 @@
           (let ((k (- (aref stjit-rb i) 1)))
             (sj! "(if (= pc ") (sjn! (aref stjit-bs (- -1 (aref stjit-rs k))))
             ; une collecte pendant la fenêtre (rare) : retour à run!, plutôt que relire c, l, s à chaque tour
-            (sj! ") (begin (set! ip-pc pc) (sti) (cli) (if (or (!= ip-ctx c0) (!= gc-moves g)) (return 1))")
+            (sj! ") (begin (if (irq-wanted) (begin (set! ip-pc pc) (sti) (cli) (if (or (!= ip-ctx c0) (!= gc-moves g)) (return 1))))")
             (sj! " (set! r") (sjn! k) (sj! " 1)))\n")))
       ; fermetures : régions qui finissent à i
       (let ((k 0))
         (while (< k stjit-nregions)
-          (if (= (aref stjit-re k) i) (sj! "))\n"))
+          (if (= (aref stjit-re k) i)
+              (begin (sj! "))\n") (sj-region-temps! (- -1 (aref stjit-rs k)) i -1)))
           (set! k (+ k 1))))
       (set! i (+ i 1)))))
 
@@ -843,19 +1126,24 @@
         (set! stjit-bidx (xmalloc (* 8 stjit-cap)))
         (set! stjit-rb (xmalloc (* 8 stjit-cap)))
         (set! stjit-rs (xmalloc (* 8 stjit-cap)))
-        (set! stjit-re (xmalloc (* 8 stjit-cap)))))
+        (set! stjit-re (xmalloc (* 8 stjit-cap)))
+        (set! stjit-sitex (xmalloc (* 8 stjit-cap)))
+        (set! stjit-rh (xmalloc (* 8 stjit-cap)))
+        (set! stjit-rend (xmalloc (* 8 stjit-cap)))))
   (if (= stjit-kind 0)
       (begin (set! stjit-kind (xmalloc 256)) (set! stjit-arg (xmalloc (* 8 256)))
+             (set! stjit-tc (xmalloc 256)) (set! stjit-treads (xmalloc (* 8 256)))
              (set! stjit-site-pcs (xmalloc (* 8 256)))))
   (let ((i 0))
     (while (<= i len)
       (aset! stjit-depth i -1)
+      (aset! stjit-sitex i 0)
       (aset! u8 stjit-lead i 0)
       (set! i (+ i 1)))))
 
 ; compile `m` : entrée (jitState posé), ou 0 (méthode marquée non compilable)
 (define (stjit-compile! m)
-  (let ((code (oop-at m m-code)) (len 0) (e 0))
+  (let ((code (oop-at m m-code)) (len 0) (e 0) (nb 0))
     (set! len (oop-size code))
     (set! stjit-code (+ code 24))
     (if (or (= len 0) (> len stjit-max-bytes)) (return (stjit-fail! m)))
@@ -866,14 +1154,20 @@
     (sb-reset! stjit-buf)
     (sj! "(define (stjit-f") (sjn! stjit-compiled)
     (set! stjit-sites 0)
+    ; blocs atteignables et régions des boucles d'abord (les locaux de l'en-tête en dépendent)
+    (set! nb (sj-blocks! len))
+    (sj-regions! nb)
+    (sj-tlocal-init! len)
     (sj! ")\n  (let ((c0 ip-ctx) (p 0) (q 0) (c 0) (l 0) (s 0) (g 0) (pc ip-pc)\n        (ej ip-jit)
-        (ib (+ stjit-arena (stjit-zone ip-jit))))\n    (while 1\n     ")
+        (ib (+ stjit-arena (stjit-zone ip-jit)))")
+    (if stjit-tlocal
+        (let ((x 0)) (while (< x (- stjit-base c-fixed)) (sj! " (tv") (sjn! x) (sj! " 0)") (set! x (+ x 1)))))
+    (if (> stjit-nregions 0)
+        (let ((x 0)) (while (< x stjit-nregs) (sj! " (y") (sjn! x) (sj! " 0)") (set! x (+ x 1)))))
+    (sj! ")\n    (while 1\n     ")
     (sj-refresh!) (sj! " (set! g gc-moves)\n      (set! q 0)\n")
-    ; blocs atteignables, puis les régions des boucles, puis le texte
-    (let ((nb (sj-blocks! len)))
-      (sj-regions! nb)
-      (sj-emit-blocks! nb))
-    (sj! "        (if (not q) (begin (set! ip-pc pc) (return p)))\n      (set! p 1) (set! ip-pc pc) (sti) (cli)\n      (if (!= ip-ctx c0) (return 1)))\n    0))\nstjit-f")
+    (sj-emit-blocks! nb)
+    (sj! "        (if (not q) (begin (set! ip-pc pc) (return p)))\n      (set! p 1)\n      (if (irq-wanted) (begin (set! ip-pc pc) (sti) (cli) (if (!= ip-ctx c0) (return 1)))))\n    0))\nstjit-f")
     (sjn! stjit-compiled)
     (sj! "\n")
     (if stjit-dump (sys 13 stjit-dump (strlen stjit-dump) (sb-str stjit-buf) (sb-len stjit-buf)))
@@ -894,6 +1188,17 @@
     (if stjit-hint (sys 71 e 0 0 0))
     (oop-at-put! m m-jit (st-int (- -2 e)))
     e))
+
+; temporaires en locaux permises : pas de bloc réel (un bloc écrit les temporaires de son contexte
+; englobant) ni de thisContext, au plus 64 temporaires
+(define (sj-tlocal-init! len)
+  (let ((pc 0) (ok (and (> stjit-nregions 0) (<= (- stjit-base c-fixed) 64))) (op 0) (x 0))
+    (while (and ok (< pc len))
+      (set! op (sj-byte pc))
+      (if (or (= op op-push-block) (= op op-push-context)) (set! ok 0))
+      (set! pc (+ pc (op-length op))))
+    (while (< x 256) (aset! u8 stjit-tc x 0) (set! x (+ x 1)))
+    (set! stjit-tlocal ok)))
 
 (define (stjit-fail! m)
   (set! stjit-failures (+ stjit-failures 1))

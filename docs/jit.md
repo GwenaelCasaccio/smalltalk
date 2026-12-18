@@ -127,7 +127,10 @@ du pc (un local de la fonction : `ip-pc` n'est écrit qu'aux fenêtres d'interru
 avant les fonctions du runtime qui le lisent) : passer au bloc suivant ou sauter en avant continue
 dans le même tour. Une boucle (saut arrière à la fin d'un bloc, régions emboîtées) est une boucle de
 la fonction : son saut arrière revient directement à son premier bloc, après une fenêtre
-d'interruption ; les autres sauts arrière reviennent au début. Un envoi sans argument dont le cache en
+d'interruption (faite seulement si l'instruction `IrqWanted` dit qu'une interruption attend, comme le
+sondage d'un point sûr de HotSpot ou V8) ; une boucle faite de séquences, de tests et de
+`whileTrue:` emboîtés est traduite en boucle du Lisp sans test du pc, ses temporaires dans des
+locaux ; les autres sauts arrière reviennent au début. Un envoi sans argument dont le cache en
 ligne désigne un accesseur (`^ivar`) lit le champ sur place.
 
 ## Étage 3 : optimiseur adaptatif (épique du JIT adaptatif)
