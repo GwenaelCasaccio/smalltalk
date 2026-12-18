@@ -431,6 +431,14 @@ fn grow(_p: &Pool, g: &mut Inner) {
 /// revient (réveil, nouvelle) est remontée au plus vieux temps virtuel servi de sa file moins une
 /// tranche : un dormeur n'accumule pas d'avance.
 fn enqueue(p: &Pool, g: &mut Inner, t: Arc<Task>) {
+    put_in_queue(g, t);
+    grow(p, g);
+    p.work.notify_one();
+}
+
+/// `enqueue` sans réveiller de fil ni en créer : le fil qui remet sa propre tâche en file la
+/// choisit lui-même juste après (ou en réveille un autre s'il en prend une autre : `worker`).
+fn put_in_queue(g: &mut Inner, t: Arc<Task>) {
     t.state.store(QUEUED, Ordering::SeqCst);
     g.queued += 1;
     let group = t.group.clone();
@@ -447,8 +455,6 @@ fn enqueue(p: &Pool, g: &mut Inner, t: Arc<Task>) {
     if first {
         activate(g, group);
     }
-    grow(p, g);
-    p.work.notify_one();
 }
 
 /// Le groupe vient d'avoir une entrée prête : il entre dans la file de son parent (et ainsi de
@@ -730,23 +736,74 @@ fn drop_vm(vm: Box<Vm>) {
 }
 
 /// Fil du groupe : prend une VM, lui fait faire une tranche, recommence ; s'en va s'il est en trop.
+/// **Une prise du verrou par tranche** (multicœur, étape 4 : #229) : la tranche finie est comptée,
+/// la tâche remise en file ou garée et la suivante choisie sous la même prise (il en fallait trois).
+/// **Affinité** : la tâche remise en file par son fil y est choisie la première si elle reste la
+/// plus en retard du partage pondéré ; elle repart alors sur le même fil (mêmes caches), sans
+/// réveiller personne ; un autre fil n'est réveillé que si elle reste en file.
 fn worker(p: &'static Pool, slot: Arc<Slot>) {
     SLOT.with(|s| *s.borrow_mut() = Some(slot.clone()));
     let mut g = p.lock();
     g.idle -= 1;
+    let mut done: Option<(Arc<Task>, Done)> = None;
     loop {
+        let mut requeued = None;
+        let mut unpark = None;
+        if let Some((t, d)) = done.take() {
+            g.running -= 1;
+            if slot.stuck.swap(false, Ordering::SeqCst) {
+                g.stuck -= 1;
+                // revenu : un fil de relève est peut-être en trop
+                p.work.notify_all();
+            }
+            if let Some(n) = d.executed {
+                charge(&mut g, &t, n);
+            }
+            match d.after {
+                After::End(_) => {}
+                After::Requeue => {
+                    put_in_queue(&mut g, t.clone());
+                    requeued = Some(t);
+                }
+                After::Park(deadline) => {
+                    if park_locked(p, &mut g, &t, deadline) {
+                        // réveillée pendant la tranche : remise en file, `parked` levé hors du verrou
+                        requeued = Some(t.clone());
+                        unpark = Some(t);
+                    }
+                }
+            }
+        }
         if g.workers - g.stuck > g.target {
             g.workers -= 1;
             g.slots.retain(|s| !Arc::ptr_eq(s, &slot));
+            if requeued.is_some() {
+                grow(p, &mut g);
+                p.work.notify_one();
+            }
+            drop(g);
+            if let Some(t) = unpark {
+                t.link.lock().parked = false;
+            }
             return;
         }
         let Some(t) = pick(&mut g) else {
+            if let Some(t) = unpark {
+                drop(g);
+                t.link.lock().parked = false;
+                g = p.lock();
+            }
             g.idle += 1;
             g = p.work.wait_timeout(g, IDLE_CHECK).unwrap_or_else(|e| e.into_inner()).0;
             WAKEUPS.fetch_add(1, Ordering::Relaxed);
             g.idle -= 1;
             continue;
         };
+        // la tâche remise en file attend toujours : un autre fil pour elle
+        if requeued.as_ref().is_some_and(|r| !Arc::ptr_eq(r, &t)) {
+            grow(p, &mut g);
+            p.work.notify_one();
+        }
         t.state.store(RUNNING, Ordering::SeqCst);
         g.running += 1;
         if g.running == 1 {
@@ -754,16 +811,14 @@ fn worker(p: &'static Pool, slot: Arc<Slot>) {
         }
         slot.since.store(p.now_us(), Ordering::SeqCst);
         drop(g);
-        SLICES.fetch_add(1, Ordering::Relaxed);
-        run(p, &t);
-        slot.since.store(0, Ordering::SeqCst);
-        g = p.lock();
-        g.running -= 1;
-        if slot.stuck.swap(false, Ordering::SeqCst) {
-            g.stuck -= 1;
-            // revenu : un fil de relève est peut-être en trop
-            p.work.notify_all();
+        if let Some(u) = unpark {
+            u.link.lock().parked = false;
         }
+        SLICES.fetch_add(1, Ordering::Relaxed);
+        let d = run(p, &t);
+        slot.since.store(0, Ordering::SeqCst);
+        done = Some((t, d));
+        g = p.lock();
     }
 }
 
@@ -775,8 +830,16 @@ enum After {
     Park(Option<Instant>),
 }
 
-/// Une tranche de la tâche (état `RUNNING`, verrou du groupe libre).
-fn run(p: &'static Pool, t: &Arc<Task>) {
+/// Fin d'une tranche du groupe de fils, à reporter sous le verrou : instructions à compter (aucune
+/// sans tranche) et suite (VM déjà rendue, ou jetée et état publié).
+struct Done {
+    executed: Option<u64>,
+    after: After,
+}
+
+/// Une tranche de la tâche (état `RUNNING`, verrou du groupe libre) ; ce qui se fait sans le verrou
+/// est fait (VM rendue ou jetée, état publié, `parked` posé avant de garer) : le reste par `worker`.
+fn run(_p: &'static Pool, t: &Arc<Task>) -> Done {
     let mut vm = t.vm.lock().unwrap_or_else(|e| e.into_inner()).take().expect("VM du groupe absente");
     if let Some((since, r)) = t.vwait.lock().unwrap_or_else(|e| e.into_inner()).take() {
         vm.advance_virtual((since.elapsed().as_micros() as u64).min(r));
@@ -786,6 +849,7 @@ fn run(p: &'static Pool, t: &Arc<Task>) {
         mb.parked = false;
         (mb.kill, mb.allow)
     };
+    let mut executed = None;
     let mut after = if kill {
         After::End(None)
     } else if allow == Some(0) {
@@ -802,11 +866,10 @@ fn run(p: &'static Pool, t: &Arc<Task>) {
             t.link.to_parent.notify(fs::JOBS_VECTOR);
         }
         // ses enfants green comptent pour elle
-        let executed = match &r {
+        executed = Some(match &r {
             Ok(Ok(x)) => x.1,
             _ => vm.timed() - before_t,
-        };
-        charge(&mut p.lock(), t, executed);
+        });
         match r {
             Err(m) => After::End(Some(ChildState::Failed(m))),
             Ok(r) => after_slice(t, &mut vm, r),
@@ -815,25 +878,23 @@ fn run(p: &'static Pool, t: &Arc<Task>) {
     if !matches!(after, After::End(_)) && t.link.lock().kill {
         after = After::End(None);
     }
-    match after {
+    match &mut after {
         After::End(state) => {
-            if let Some(s) = state {
+            if let Some(s) = state.take() {
                 set_state(&t.link, s);
                 t.link.to_parent.notify(fs::JOBS_VECTOR);
             }
             drop_vm(vm);
             t.state.store(DEAD, Ordering::SeqCst);
         }
-        After::Requeue => {
+        After::Requeue => t.put_vm(vm),
+        After::Park(_) => {
             t.put_vm(vm);
-            let mut g = p.lock();
-            enqueue(p, &mut g, t.clone());
-        }
-        After::Park(deadline) => {
-            t.put_vm(vm);
-            park(p, t, deadline);
+            // jamais le verrou du lien sous celui du groupe (le réveil prend celui du groupe)
+            t.link.lock().parked = true;
         }
     }
+    Done { executed, after }
 }
 
 /// Suite d'une tranche finie sans panique (groupe de fils).
@@ -858,17 +919,13 @@ fn after_slice(t: &Task, vm: &mut Vm, r: Result<(Status, u64), crate::error::VmE
     }
 }
 
-/// Tâche garée après sa tranche (VM rendue), jusqu'à une échéance éventuelle.
-fn park(p: &'static Pool, t: &Arc<Task>, deadline: Option<Instant>) {
-    // jamais le verrou du lien sous celui du groupe (le réveil prend celui du groupe)
-    t.link.lock().parked = true;
-    let mut g = p.lock();
+/// Tâche garée après sa tranche (VM rendue, `parked` posé ; verrou tenu), jusqu'à une échéance
+/// éventuelle ; vrai si elle a été réveillée pendant la tranche : remise en file (sans réveil d'un
+/// fil, voir `put_in_queue`), son `parked` à lever hors du verrou.
+fn park_locked(p: &Pool, g: &mut Inner, t: &Arc<Task>, deadline: Option<Instant>) -> bool {
     if t.state.load(Ordering::SeqCst) == NOTIFIED {
-        // réveillée pendant la tranche : pas d'attente
-        enqueue(p, &mut g, t.clone());
-        drop(g);
-        t.link.lock().parked = false;
-        return;
+        put_in_queue(g, t.clone());
+        return true;
     }
     t.state.store(PARKED, Ordering::SeqCst);
     let epoch = t.epoch.fetch_add(1, Ordering::SeqCst) + 1;
@@ -886,6 +943,7 @@ fn park(p: &'static Pool, t: &Arc<Task>, deadline: Option<Instant>) {
             p.mon.notify_one();
         }
     }
+    false
 }
 
 /// Moniteur : échéances des VM garées, relève des fils bloqués.

@@ -214,3 +214,33 @@ Une VM ouvrière fait son élément en environ 300 ms, et la boucle de l'hôte e
 - Les pipelines.
 - L'analyse de flot de #217 pour la clôture : l'arbre suffit.
 - Un `Workers` de la taille du nombre de cœurs : ce nombre n'est pas lisible depuis le Smalltalk, la taille par défaut est 4.
+
+## Étape 4 : ordonnanceur du groupe de fils (#229, 2026-12-18)
+
+**Ce qui a été fait** (`src/vm/pool.rs`).
+- **Une prise du verrou par tranche.** Un fil en prenait trois par tranche : choisir la tâche, compter la tranche, remettre la tâche en file ou la garer. `run` fait maintenant hors du verrou tout ce qui peut s'y faire : tranche, VM rendue ou jetée, état publié, `parked` posé. Il rend un `Done`, et `worker` compte la tranche, remet la tâche en file ou la gare (`park_locked`), puis choisit la suivante sous la même prise.
+- **Affinité.** La tâche remise en file par son propre fil (`put_in_queue`, sans réveil) est choisie la première si elle reste la plus en retard du partage pondéré. Elle repart alors sur le même fil (mêmes caches) sans réveiller personne. Si le fil en prend une autre, il réveille un autre fil pour elle.
+- **Partage et mode déterministe inchangés.** Le choix reste celui de l'arbre des groupes ; la file déterministe n'a pas changé.
+
+**Mesures** (16 fils logiques sur 8 cœurs, `VM_POOL_STATS=1`, calcul parfaitement parallèle `MC=parallel`, une VM par fil ; ancienne et nouvelle version lancées l'une après l'autre) :
+
+| | prises du verrou | attente du verrou | réveils de fils |
+|---|---|---|---|
+| 8 fils, avant | 288 872 | 67 à 73 ms | 13 450 |
+| 8 fils, après | 96 334 | 13 à 19 ms | 42 |
+| 16 fils, avant | 545 716 | 0,5 à 0,98 s | 14 000 à 15 000 |
+| 16 fils, après | 181 980 | 0,13 à 0,29 s | 87 |
+
+Le temps total ne change pas au-delà du bruit :
+- calcul parallèle à 16 fils : 1,20 à 1,23 s après, contre 0,71 à 1,29 s avant (les mesures sont bimodales pour les deux versions) ;
+- acteurs bavards : 2 300 à 3 800 messages/s, avec ±30 % d'un lancement à l'autre quelle que soit la version ;
+- pipeline : 21 ms par message, après comme avant.
+
+À 16 fils, l'attente qui reste est d'environ 1 % du temps des fils. L'accélération plafonne parce que 16 fils logiques n'ont que 8 cœurs. Les acteurs bavards sont limités par l'hôte, qui envoie et copie tous les messages.
+
+**Pas fait.** Des files par fil avec vol de travail : le verrou n'est plus le frein, et des files séparées ne garderaient pas le partage pondéré exact entre toutes les VM (temps virtuel par groupe, choisi sur tout l'arbre). À reprendre si une machine à beaucoup plus de cœurs montre de nouveau l'attente du verrou dans les compteurs.
+
+**Tests.**
+- `tests/vmpool.rs` (partage pondéré, relève, paniques) et `tests/vmchildren.rs`, chacun lancé trois fois ;
+- tests unitaires du groupe ;
+- programmes `99-vmworld*` et `88-parallel`, `tests/shell.rs`.
