@@ -399,7 +399,7 @@ Sources :
 - **`st/kernel/99-multicoretool.st`** :
   - `PoolMonitor sample` et `report`, et le relevé `PoolSample`, avec la différence depuis un relevé précédent ;
   - `Workers>>report` et `stats` (requêtes et ms d'attente par VM, relevées par `feed:`), avec les instructions de chaque VM ;
-  - l'outil **« Multicœur »** du bureau (initiale K, la seule libre avec Q, Y et Z) : relevé chaque seconde, `Workers default`, et un calcul parallèle de démonstration lancé par `d` dans un processus de calcul, dont on suit la charge puis le résultat.
+  - l'outil **« Multicœur »** du bureau (sans initiale propre : Q est « Quitter », K, Y et Z servent aux applications des tests du bureau réel ; « Mise au point Lisp », inscrite avant, garde le M) : relevé chaque seconde, `Workers default`, et un calcul parallèle de démonstration lancé par `d` dans un processus de calcul, dont on suit la charge puis le résultat.
 - **Guide** : `docs/parallelisme.md` (ancien `docs/multicoeur.md`, complété : briques, outils), avec un lien depuis `docs/vats.md` et le README.
 
 **Test.** `tests/stl/99-multicoretool.st` :

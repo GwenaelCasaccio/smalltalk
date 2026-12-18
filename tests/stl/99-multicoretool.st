@@ -14,8 +14,9 @@ Eval [
   s := PoolMonitor sample.
   ((s vms select: [:v | (v at: #placement) = 'det']) size >= 2) printNl.
   ((s instructionsOf: (w worldOrNilAt: 1) id) > 0) printNl.
-  ((s vmNamed: (w worldOrNilAt: 2) id) at: #state) printNl.
-  (w stats collect: [:st | st first]) printNl.
+  (#('ready' 'parked') includes: ((s vmNamed: (w worldOrNilAt: 2) id) at: #state)) printNl.
+  "la répartition entre les VM dépend du rythme (morceaux pris à la demande) : le total"
+  ((w stats inject: 0 into: [:a :st | a + st first]) = 8) printNl.
   r := w report.
   ((r indexOfSubstring: 'Workers : 2 VM') > 0) printNl.
   ((r indexOfSubstring: 'k instructions') > 0) printNl.

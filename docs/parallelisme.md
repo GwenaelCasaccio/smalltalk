@@ -130,7 +130,7 @@ b bytesAt: 1 size: 400.
 
 **`aWorkers report`** dit où passe le temps d'un calcul réparti. Pour chaque VM du groupe : requêtes faites, ms passées à les attendre, instructions faites. Ces nombres sont aussi dans `aWorkers stats`.
 
-**L'outil « Multicœur »** du bureau (catégorie Conteneurs, initiale K) montre ce relevé chaque seconde, avec le groupe `Workers default`. `d` y lance un calcul parallèle de démonstration, que l'on regarde de bout en bout ; `g` relit.
+**L'outil « Multicœur »** du bureau (catégorie Conteneurs ; sans initiale propre, les lettres libres servant aux applications des tests du bureau) montre ce relevé chaque seconde, avec le groupe `Workers default`. `d` y lance un calcul parallèle de démonstration, que l'on regarde de bout en bout ; `g` relit.
 
 **Bancs** : `./bench/multicore.sh [fils…]` (scénarios `parallel`, `collect`, `raster`, `pipeline`, `chatty`, `transfer`).
 

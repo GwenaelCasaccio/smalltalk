@@ -354,6 +354,8 @@ mod tests {
         }
     }
 
+    /// Sous WASI, pas de fils (une panique y arrête tout).
+    #[cfg(feature = "native")]
     #[test]
     fn concurrent_adds_and_partial_writes_lose_nothing() {
         let t = new_table();

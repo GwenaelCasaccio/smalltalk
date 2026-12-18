@@ -92,7 +92,6 @@ Workers extend [
 Application subclass: MulticoreTool [
   | window text previous timer demo demoSize |
   MulticoreTool class >> appName [ ^'Multicœur' ]
-  MulticoreTool class >> appInitial [ ^$K ]
   MulticoreTool class >> appDescription [ ^'charge du groupe de fils et des VM enfants, calcul parallèle de démonstration' ]
   MulticoreTool class >> appCategory [ ^'Conteneurs' ]
   MulticoreTool class >> isSingleInstance [ ^true ]
