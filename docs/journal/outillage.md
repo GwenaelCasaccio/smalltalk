@@ -58,3 +58,15 @@ Crate `vm` (edition 2024), dépendances : `memmap2`, `libc`, pour le réseau TLS
 ### Variante « GC vérifié » en cinq jobs (2026-12-18)
 
 Un seul job prenait de 1 h à 2 h 30 : 2 h 23 pour les programmes et 30 min pour les suites (`proxys`, 2026-12-18). Il est découpé en quatre parts des programmes (`STL_SHARD=k/4`, `cargo test … smalltalk_programs`) et un job pour le reste (`-- --skip smalltalk_programs`). Le délai de chaque job revient à celui par défaut (120 min).
+
+### Jobs macOS : machine absente tolérée (2026-12-18)
+
+Le job « JIT (macos-latest, stl) » a été annulé plusieurs fois le 2026-12-18 (sur #313 et #316) sans qu'aucune étape ne commence : aucune machine macOS n'était disponible. La CI passait alors au rouge sans aucun défaut dans le code.
+
+Les jobs macOS (`jit` et `test` sur `macos-latest`, `ffi-macos`) sont maintenant en `continue-on-error`. Un job final, `macos`, lit leurs résultats par l'API de l'exécution :
+- un job annulé sans aucune étape (machine absente) est toléré ;
+- une étape en échec, un délai dépassé ou une annulation en cours de route font échouer la CI.
+
+Essai du filtre sur deux exécutions du jour :
+- la 50260870825 (job annulé sans étape) : tolérée ;
+- la 50254104465 (tout vert) : verte.

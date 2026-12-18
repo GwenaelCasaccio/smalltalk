@@ -127,6 +127,9 @@ jobs:
         os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
         part: [base, stl]
     runs-on: ${{ matrix.os }}
+    # macOS : une machine manque parfois (job annulé sans aucune étape) ; ce cas ne fait pas échouer
+    # la CI, une étape en échec si (job macos ci-dessous)
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -178,6 +181,9 @@ jobs:
         os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
         part: [smalltalk, autres]
     runs-on: ${{ matrix.os }}
+    # macOS : une machine manque parfois (job annulé sans aucune étape) ; ce cas ne fait pas échouer
+    # la CI, une étape en échec si (job macos ci-dessous)
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     # bloquant sur les trois systèmes : la suite complète (terminal, signaux, sockets, fils) passe
     # sur macOS et Linux aarch64 depuis décembre 2026 (quatre exécutions de suite sur master)
     timeout-minutes: 60
@@ -285,6 +291,8 @@ jobs:
   ffi-macos:
     name: Écran natif sous macOS (assistant Cocoa)
     runs-on: macos-latest
+    # voir jit : machine absente tolérée, étape en échec bloquante (job macos)
+    continue-on-error: true
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -332,3 +340,27 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: notre fuzzer, chaque cible exécutée dans la VM (graine fixe ; docs/fuzz.md)
         run: cargo test --release --features fuzz --test fuzz
+
+  # verdict des jobs macOS (continue-on-error) : une machine absente (job annulé sans aucune étape)
+  # est tolérée ; une étape en échec, un délai dépassé ou une annulation en cours de route font
+  # échouer la CI
+  macos:
+    name: macOS (étapes en échec bloquantes, machine absente tolérée)
+    needs: [jit, test, ffi-macos]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+    steps:
+      - name: verdict des jobs macOS
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOBS: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs
+        run: |
+          gh api --paginate "$JOBS" --jq '.jobs[] | select(.name | test("macos"; "i")) | select(.name | test("étapes en échec") | not)
+            | [.name, (.conclusion // "aucune"), (.steps | length)] | @tsv' > jobs.tsv
+          cat jobs.tsv
+          awk -F'\t' '$2 == "cancelled" && $3 == 0 { print "machine absente (toléré) : " $1 }' jobs.tsv
+          bad=$(awk -F'\t' '$2 != "success" && $2 != "skipped" && !($2 == "cancelled" && $3 == 0)' jobs.tsv)
+          if [ -n "$bad" ]; then echo "jobs macOS en échec :"; echo "$bad"; exit 1; fi
