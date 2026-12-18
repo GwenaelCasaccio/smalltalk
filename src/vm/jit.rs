@@ -696,6 +696,8 @@ fn emit(
     Some((module.get_finalized_function(id) as usize, machine))
 }
 
+use super::nativefile::{DISK_MAX_AGE, DiskEntry, disk_decode, disk_encode};
+
 // --- code machine des régions gardé sur disque d'un lancement à l'autre (CLI `st` : cache ouvert par
 // `native_cache_open`, écrit par `native_cache_save`). Une région déjà compilée par un lancement
 // précédent sert dès sa sonde (PROBE_AT entrées) sans compilation. Clé du fichier : ce que le
@@ -704,16 +706,11 @@ fn emit(
 // changent le code produit sans changer la région). Entrée : clé de la région, ses instructions
 // (comparées en entier, comme le cache du processus), alignement et octets du code. Fichier : somme
 // SHA-256 du reste en tête (un fichier abîmé est ignoré en entier), écrit sous un nom temporaire puis
-// renommé.
-
-struct DiskEntry {
-    key: (u64, u64),
-    sig: Vec<u64>,
-    align: u64,
-    code: Vec<u8>,
-    /// reprise ou compilée pendant ce lancement (gardée en premier à l'écriture)
-    used: bool,
-}
+// renommé. Sûreté (#134) : le répertoire appartient à l'utilisateur et n'est ouvert qu'à lui
+// (`cache_dir_prepare`), un fichier n'est lu que s'il lui appartient et que personne d'autre ne peut
+// l'écrire (`cache_file_trusted`), il est écrit en 0600 (`cache_file_write`). Deux lancements qui
+// écrivent ensemble : chacun relit le fichier avant d'écrire et garde les régions de l'autre (fusion).
+// Une région qui n'a servi à aucun des `DISK_MAX_AGE` derniers lancements est retirée.
 
 struct Disk {
     path: std::path::PathBuf,
@@ -723,8 +720,6 @@ struct Disk {
 
 /// Taille du fichier au plus (octets de code) : les régions de ce lancement d'abord.
 const DISK_MAX: usize = 32 << 20;
-const DISK_MAGIC: &[u8] = b"VMNAT1\n";
-
 fn disk() -> &'static Mutex<Option<Disk>> {
     static D: OnceLock<Mutex<Option<Disk>>> = OnceLock::new();
     D.get_or_init(|| Mutex::new(None))
@@ -756,68 +751,110 @@ fn disk_add(key: (u64, u64), sig: &[u64], code: Vec<u8>, align: u64) {
         align,
         code,
         used: true,
+        age: 0,
     });
 }
 
-/// Lecteur des octets d'un fichier du cache : chaque taille est bornée par ce qui reste.
-struct DiskReader<'a> {
-    data: &'a [u8],
-    pos: usize,
+/// Utilisateur effectif du processus.
+#[cfg(unix)]
+fn current_uid() -> u32 {
+    // SAFETY: geteuid n'a pas de précondition et ne peut pas échouer
+    unsafe { libc::geteuid() }
 }
 
-impl<'a> DiskReader<'a> {
-    fn take(&mut self, n: usize) -> Option<&'a [u8]> {
-        let b = self.data.get(self.pos..self.pos.checked_add(n)?)?;
-        self.pos += n;
-        Some(b)
-    }
-    fn word(&mut self) -> Option<u64> {
-        Some(u64::from_le_bytes(self.take(8)?.try_into().ok()?))
-    }
-    fn len(&mut self) -> Option<usize> {
-        usize::try_from(self.word()?).ok()
-    }
-}
-
-fn disk_decode(data: &[u8]) -> Option<Vec<DiskEntry>> {
-    let body = data.get(32..)?;
-    if crate::image::fingerprint(&[body])[..] != data[..32] {
-        return None;
-    }
-    let mut r = DiskReader { data: body, pos: 0 };
-    if r.take(DISK_MAGIC.len())? != DISK_MAGIC {
-        return None;
-    }
-    let n = r.word()?;
-    let mut v = Vec::new();
-    for _ in 0..n {
-        let key = (r.word()?, r.word()?);
-        let align = r.word()?;
-        let ns = r.len()?;
-        let sig = r
-            .take(ns.checked_mul(8)?)?
-            .as_chunks::<8>()
-            .0
-            .iter()
-            .map(|c| u64::from_le_bytes(*c))
-            .collect();
-        let nc = r.len()?;
-        let code = r.take(nc)?.to_vec();
-        if !align.is_power_of_two() || align > 4096 {
-            return None;
+/// Prépare le répertoire des caches de code (runtime compilé, code machine) : le crée en 0700 s'il
+/// manque ; refuse un répertoire qui n'appartient pas à l'utilisateur ; ramène à 0700 un répertoire
+/// à lui ouvert au groupe ou aux autres (note). Ce qu'on y lit est exécuté.
+pub fn cache_dir_prepare(dir: &std::path::Path) -> Result<Option<String>, String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+        if !dir.exists() {
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(dir)
+                .map_err(|e| format!("{}: {e}", dir.display()))?;
         }
-        v.push(DiskEntry {
-            key,
-            sig,
-            align,
-            code,
-            used: false,
-        });
+        let m = std::fs::metadata(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        if !m.is_dir() || m.uid() != current_uid() {
+            return Err(format!("{}: not a directory owned by the user", dir.display()));
+        }
+        if m.mode() & 0o077 != 0 {
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).map_err(|e| format!("{}: {e}", dir.display()))?;
+            return Ok(Some(format!("cache directory made private (0700): {}", dir.display())));
+        }
+        Ok(None)
     }
-    if r.pos != body.len() {
-        return None;
+    #[cfg(not(unix))]
+    {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        Ok(None)
     }
-    Some(v)
+}
+
+/// Un fichier de cache n'est lu que s'il est un fichier ordinaire (pas un lien) de l'utilisateur
+/// que ni le groupe ni les autres ne peuvent écrire.
+pub fn cache_file_trusted(path: &std::path::Path) -> bool {
+    let Ok(m) = std::fs::symlink_metadata(path) else { return false };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        m.is_file() && m.uid() == current_uid() && m.mode() & 0o022 == 0
+    }
+    #[cfg(not(unix))]
+    {
+        m.is_file()
+    }
+}
+
+/// Écrit un fichier de cache : nom temporaire neuf (jamais un fichier ou un lien existant), mode
+/// 0600, puis renommé à sa place.
+pub fn cache_file_write(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    let r = o
+        .open(&tmp)
+        .and_then(|mut f| f.write_all(data))
+        .and_then(|_| std::fs::rename(&tmp, path));
+    if r.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    r
+}
+
+/// Entrées d'un fichier du cache lisible et digne de confiance (vide sinon), et une note.
+fn disk_read(path: &std::path::Path) -> (Vec<DiskEntry>, String) {
+    let t0 = std::time::Instant::now();
+    if !path.exists() {
+        return (Vec::new(), format!("native code absent: {}", path.display()));
+    }
+    if !cache_file_trusted(path) {
+        return (
+            Vec::new(),
+            format!("native code ignored ({}): not private to the user", path.display()),
+        );
+    }
+    match std::fs::read(path) {
+        Ok(data) => match disk_decode(&data) {
+            Some(v) => {
+                let note = format!(
+                    "native code loaded: {} ({} regions, {} bytes, {} µs)",
+                    path.display(),
+                    v.len(),
+                    data.len(),
+                    t0.elapsed().as_micros()
+                );
+                (v, note)
+            }
+            None => (Vec::new(), format!("native code ignored ({}): invalid", path.display())),
+        },
+        Err(e) => (Vec::new(), format!("native code ignored ({}): {e}", path.display())),
+    }
 }
 
 /// Ouvre le cache du code machine des régions dans `dir`, pour un programme d'empreinte `salt` ;
@@ -835,23 +872,7 @@ pub fn native_cache_open(dir: &std::path::Path, salt: &[u8]) -> Option<String> {
     let desc = format!("{} | {} | {} | {}", isa.triple(), isa.flags(), isa_flags.join(" "), env.join(" "));
     let fp = crate::image::fingerprint(&[b"vm-native 1", salt, desc.as_bytes()]);
     let path = dir.join(format!("{}.native", &crate::image::hex(&fp)[..24]));
-    let t0 = std::time::Instant::now();
-    let (entries, note) = match std::fs::read(&path) {
-        Ok(data) => match disk_decode(&data) {
-            Some(v) => {
-                let note = format!(
-                    "native code loaded: {} ({} regions, {} bytes, {} µs)",
-                    path.display(),
-                    v.len(),
-                    data.len(),
-                    t0.elapsed().as_micros()
-                );
-                (v, note)
-            }
-            None => (Vec::new(), format!("native code ignored ({}): invalid", path.display())),
-        },
-        Err(_) => (Vec::new(), format!("native code absent: {}", path.display())),
-    };
+    let (entries, note) = disk_read(&path);
     let mut index: HashMap<(u64, u64), Vec<usize>> = HashMap::new();
     for (i, e) in entries.iter().enumerate() {
         index.entry(e.key).or_default().push(i);
@@ -860,45 +881,49 @@ pub fn native_cache_open(dir: &std::path::Path, salt: &[u8]) -> Option<String> {
     Some(note)
 }
 
-/// Écrit le cache ouvert par `native_cache_open` (les régions de ce lancement d'abord, puis les
-/// autres tant que le total reste sous `DISK_MAX`) ; rend une note. Les compilations encore en cours
-/// ne sont pas attendues.
+/// Écrit le cache ouvert par `native_cache_open` ; rend une note. Le fichier est d'abord relu : les
+/// régions qu'un autre lancement y a écrites depuis l'ouverture sont gardées (fusion). Ordre : les
+/// régions de ce lancement, puis les autres de la plus récemment utilisée à la plus ancienne, tant
+/// que le total reste sous `DISK_MAX` ; une région sans usage depuis `DISK_MAX_AGE` lancements est
+/// retirée. Les compilations encore en cours ne sont pas attendues.
 pub fn native_cache_save() -> Option<String> {
     let d = disk().lock().ok()?;
     let d = d.as_ref()?;
     if !d.entries.iter().any(|e| e.used) {
         return None;
     }
-    let mut order: Vec<&DiskEntry> = d.entries.iter().filter(|e| e.used).collect();
-    order.extend(d.entries.iter().filter(|e| !e.used));
-    let mut body = DISK_MAGIC.to_vec();
+    let (others, _) = disk_read(&d.path);
+    let known = |e: &DiskEntry| d.index.get(&e.key).is_some_and(|v| v.iter().any(|&i| d.entries[i].sig == e.sig));
+    let merged: Vec<&DiskEntry> = others.iter().filter(|e| !known(e)).collect();
+    let mut order: Vec<(&DiskEntry, u64)> = d.entries.iter().filter(|e| e.used).map(|e| (e, 0)).collect();
+    let mut rest: Vec<(&DiskEntry, u64)> = d
+        .entries
+        .iter()
+        .filter(|e| !e.used)
+        .map(|e| (e, e.age + 1))
+        .chain(merged.iter().map(|e| (*e, e.age)))
+        .filter(|(_, age)| *age < DISK_MAX_AGE)
+        .collect();
+    rest.sort_by_key(|(_, age)| *age);
+    order.extend(rest);
     let mut kept = Vec::new();
     let mut size = 0;
-    for e in order {
+    for (e, age) in order {
         if size + e.code.len() > DISK_MAX {
             break;
         }
         size += e.code.len();
-        kept.push(e);
+        kept.push((e, age));
     }
-    body.extend((kept.len() as u64).to_le_bytes());
-    for e in &kept {
-        for w in [e.key.0, e.key.1, e.align, e.sig.len() as u64] {
-            body.extend(w.to_le_bytes());
-        }
-        e.sig.iter().for_each(|w| body.extend(w.to_le_bytes()));
-        body.extend((e.code.len() as u64).to_le_bytes());
-        body.extend(&e.code);
-    }
-    let mut data = crate::image::fingerprint(&[&body]).to_vec();
-    data.extend(body);
-    let tmp = d.path.with_extension(format!("native.{}.tmp", std::process::id()));
-    if std::fs::write(&tmp, data).is_ok() && std::fs::rename(&tmp, &d.path).is_ok() {
-        Some(format!("native code saved: {} ({} regions)", d.path.display(), kept.len()))
-    } else {
-        let _ = std::fs::remove_file(&tmp);
-        None
-    }
+    let data = disk_encode(&kept);
+    cache_file_write(&d.path, &data).ok().map(|_| {
+        format!(
+            "native code saved: {} ({} regions, {} merged)",
+            d.path.display(),
+            kept.len(),
+            merged.len()
+        )
+    })
 }
 
 /// IR Cranelift d'une région dans `func` (signature déjà posée) : indépendant du module et de l'ISA.
@@ -2753,3 +2778,88 @@ impl Vm {
 }
 
 use crate::error::VmError;
+
+#[cfg(test)]
+mod disk_tests {
+    use super::*;
+
+    fn entry(k: u64, code: u8) -> DiskEntry {
+        DiskEntry {
+            key: (k, k),
+            sig: vec![k, k + 1],
+            align: 16,
+            code: vec![code; 40],
+            used: false,
+            age: 0,
+        }
+    }
+
+    fn keys(path: &std::path::Path) -> Vec<(u64, u64)> {
+        let mut k: Vec<(u64, u64)> = disk_decode(&std::fs::read(path).unwrap())
+            .unwrap()
+            .into_iter()
+            .map(|e| (e.key.0, e.age))
+            .collect();
+        k.sort();
+        k
+    }
+
+    /// Un seul test touche au cache du processus (état global) : fusion, âge, droits.
+    #[test]
+    fn the_file_is_merged_aged_and_private() {
+        let dir = std::env::temp_dir().join(format!("vm-native-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(cache_dir_prepare(&dir), Ok(None));
+        native_cache_open(&dir, b"test").unwrap();
+        let path = disk().lock().unwrap().as_ref().unwrap().path.clone();
+        disk_add((1, 1), &[1, 2], vec![1; 40], 16);
+        assert!(native_cache_save().unwrap().contains("0 merged"));
+        assert_eq!(keys(&path), vec![(1, 0)]);
+        // un autre lancement écrit entre-temps une région 2 : gardée par la fusion
+        let e2 = entry(2, 2);
+        std::fs::write(&path, disk_encode(&[(&e2, 3)])).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        disk_add((5, 5), &[5, 6], vec![5; 40], 16);
+        assert!(native_cache_save().unwrap().contains("1 merged"));
+        assert_eq!(keys(&path), vec![(1, 0), (2, 3), (5, 0)]);
+        // relu : les régions non servies vieillissent d'un lancement par écriture, puis sont retirées
+        for k in 0..DISK_MAX_AGE {
+            native_cache_open(&dir, b"test").unwrap();
+            disk_add((100 + k, 100 + k), &[k], vec![9; 8], 1);
+            native_cache_save().unwrap();
+        }
+        let left = keys(&path);
+        assert!(!left.iter().any(|&(k, _)| k == 1 || k == 2 || k == 5), "{left:?}");
+        assert!(left.iter().all(|&(_, age)| age < DISK_MAX_AGE), "{left:?}");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{MetadataExt, PermissionsExt};
+            assert_eq!(std::fs::metadata(&path).unwrap().mode() & 0o777, 0o600);
+            assert_eq!(std::fs::metadata(&dir).unwrap().mode() & 0o777, 0o700);
+            // fichier que d'autres peuvent écrire : jamais lu
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o666)).unwrap();
+            assert!(!cache_file_trusted(&path));
+            assert!(disk_read(&path).1.contains("not private"), "{}", disk_read(&path).1);
+            // lien vers un fichier : jamais lu
+            let link = dir.join("lien.native");
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+            std::os::unix::fs::symlink(&path, &link).unwrap();
+            assert!(cache_file_trusted(&path) && !cache_file_trusted(&link));
+            // répertoire ouvert à d'autres : ramené à 0700
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o777)).unwrap();
+            assert!(cache_dir_prepare(&dir).unwrap().unwrap().contains("0700"));
+            assert_eq!(std::fs::metadata(&dir).unwrap().mode() & 0o777, 0o700);
+            // un fichier temporaire déjà là (lien posé d'avance) : l'écriture échoue sans le suivre
+            let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
+            std::os::unix::fs::symlink(dir.join("ailleurs"), &tmp).unwrap();
+            assert!(cache_file_write(&path, b"x").is_err());
+            assert!(!dir.join("ailleurs").exists());
+        }
+        *disk().lock().unwrap() = None;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

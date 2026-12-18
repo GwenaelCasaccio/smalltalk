@@ -653,3 +653,32 @@ Sur ces lancements courts, le JIT des méthodes et l'optimiseur pèsent à ±10 
 - Puis #133 (fichier portable) et #135 (livraison).
 - Puis #138, réduit à ce que la mesure justifie.
 - Enfin #136 (page web), après sa propre mesure.
+
+### Étape 3 : sûreté du fichier (#134, 2026-12-18)
+
+**Fait.**
+- **Format à part** (`src/vm/nativefile.rs`, `VMNAT2`), compilé sans la feature `native` pour le fuzz. Chaque entrée porte maintenant son âge : le nombre de lancements écrits depuis son dernier usage, borné à `DISK_MAX_AGE` (16). Le décodeur refuse un âge au-delà.
+- **Droits** (Unix ; ailleurs, seulement « fichier ordinaire ») :
+  - `cache_dir_prepare` crée le répertoire en 0700. Un répertoire à l'utilisateur mais ouvert au groupe ou aux autres est ramené à 0700, avec une note ; sinon `st` n'utilise plus aucun cache.
+  - `cache_file_trusted` exige un fichier ordinaire (pas un lien), à l'utilisateur, que personne d'autre ne peut écrire.
+  - `cache_file_write` écrit dans un nom temporaire neuf (`create_new`, donc jamais un lien posé d'avance), en 0600, puis renomme.
+
+  Le cache `.code` du runtime compilé suit les mêmes règles : c'est aussi du code exécuté.
+- **Fusion.** `native_cache_save` relit le fichier avant d'écrire, et garde les régions qu'un autre lancement y a mises depuis l'ouverture (la note dit combien). Ordre d'écriture : régions du lancement, puis par âge croissant, sous la borne de 32 Mo de code.
+- **Taille.** Une région sans usage depuis 16 lancements est retirée.
+
+**Fuzz.**
+- Cible cargo-fuzz `native` : la somme en tête est recalculée, puis on vérifie l'aller-retour octet pour octet. Elle est ajoutée au workflow hebdomadaire, avec une graine. 30 s en local : 1,09 million d'exécutions, aucun constat.
+- Test `the_decoder_survives_mutations` : 20 000 fichiers modifiés, coupés ou allongés, la moitié avec leur somme recalculée.
+
+**Tests** (`src/vm/jit.rs`, `the_file_is_merged_aged_and_private`) :
+- une région écrite par un autre lancement entre l'ouverture et l'écriture est gardée ;
+- les régions non servies sont retirées après 16 lancements ;
+- droits 0600 et 0700 ;
+- un fichier ouvert aux autres n'est pas lu, un lien non plus ;
+- un répertoire ouvert est ramené à 0700 ;
+- un lien posé à la place du fichier temporaire n'est pas suivi.
+
+`tests/image.rs` (cache entre processus) passe toujours.
+
+**Laissé à l'étape 4 (#135).** Le fichier livré à côté du programme, en lecture seule, vérifié par les sommes de la publication.

@@ -122,8 +122,9 @@ suivants au lieu d'être recompilé (pas pour un noyau --kernel). Le runtime Lis
 gardé aussi (<empreinte>.code, une par programme st : ≈ 0,13 s de moins par démarrage ; pas avec
 --no-image), ainsi que le code machine des régions du JIT de la VM (<empreinte>.native : une région
 déjà compilée par un lancement précédent sert sans compilation ; ST_NO_NATIVE_CACHE=1 : sans ; ce
-fichier est du code exécuté tel quel : le répertoire des images ne doit être modifiable que par
-vous). ST_IMAGE_VERBOSE=1 : dit sur stderr si l'image et le code ont été lus, écrits ou ignorés. L'image emporte les caches de l'écran natif
+fichier est du code exécuté tel quel : le répertoire des images est créé en 0700 et ramené à 0700
+s'il est ouvert à d'autres, refusé s'il n'est pas à vous ; un .code ou un .native que d'autres
+peuvent écrire n'est jamais lu ; les deux sont écrits en 0600). ST_IMAGE_VERBOSE=1 : dit sur stderr si l'image et le code ont été lus, écrits ou ignorés. L'image emporte les caches de l'écran natif
 (glyphes, icônes, décorations) ; ST_NO_WARMUP=1 : une image sans eux, à part (bancs : leurs
 méthodes ne sont pas déjà traduites par le JIT).
 
@@ -240,6 +241,14 @@ fn compile_cached(
     let (Some(dir), Some(exe), true) = (dir, exe, cache) else {
         return compile();
     };
+    // ce qu'on lit dans ce répertoire est exécuté : il doit n'être qu'à l'utilisateur
+    match vm::vm::jit::cache_dir_prepare(&dir) {
+        Ok(note) => notes.extend(note),
+        Err(e) => {
+            notes.push(format!("caches disabled: {e}"));
+            return compile();
+        }
+    }
     if std::env::var_os("ST_NO_NATIVE_CACHE").is_none()
         && let Some(note) = vm::vm::jit::native_cache_open(&dir, &vm::image::fingerprint(&[&exe]))
     {
@@ -252,7 +261,10 @@ fn compile_cached(
     parts.extend(names);
     let fp = vm::image::fingerprint(&parts);
     let path = dir.join(format!("{}.code", &vm::image::hex(&fp)[..24]));
-    if let Ok(data) = fs::read(&path) {
+    if !path.exists() {
+    } else if !vm::vm::jit::cache_file_trusted(&path) {
+        notes.push(format!("code ignored ({}): not private to the user", path.display()));
+    } else if let Ok(data) = fs::read(&path) {
         // somme SHA-256 en tête : un fichier abîmé est refusé (un octet changé pourrait encore se
         // décoder en un autre programme)
         let body = data.get(32..).unwrap_or_default();
@@ -270,17 +282,12 @@ fn compile_cached(
         }
     }
     let compiled = compile()?;
-    if fs::create_dir_all(&dir).is_ok() {
-        prune(&dir, "code", 2);
-        let tmp = dir.join(format!("{}.code.{}.tmp", &vm::image::hex(&fp)[..24], std::process::id()));
-        let body = compiled.encode();
-        let mut data = vm::image::fingerprint(&[&body]).to_vec();
-        data.extend_from_slice(&body);
-        if fs::write(&tmp, data).is_ok() && fs::rename(&tmp, &path).is_ok() {
-            notes.push(format!("code saved: {}", path.display()));
-        } else {
-            let _ = fs::remove_file(&tmp);
-        }
+    prune(&dir, "code", 2);
+    let body = compiled.encode();
+    let mut data = vm::image::fingerprint(&[&body]).to_vec();
+    data.extend_from_slice(&body);
+    if vm::vm::jit::cache_file_write(&path, &data).is_ok() {
+        notes.push(format!("code saved: {}", path.display()));
     }
     Ok(compiled)
 }

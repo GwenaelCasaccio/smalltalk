@@ -75,8 +75,18 @@ de Cranelift), `VM_JIT_REGION=n` (taille des régions), `VM_JIT_ROOTS=lo-hi` (se
   entier, comme le cache du processus) sert dès sa sonde. Empreinte : le programme `st`, l'ISA et ses
   options (dont les extensions détectées du processeur), les variables `VM_JIT_*`. Somme SHA-256 en
   tête, fichier ignoré en entier s'il est abîmé ; 32 Mo de code au plus (les régions du lancement
-  d'abord) ; `ST_NO_NATIVE_CACHE=1` : sans. Ce fichier est du code exécuté : le répertoire des
-  images ne doit être modifiable que par son propriétaire. Les harnais ne l'ouvrent jamais.
+  d'abord, puis les plus récemment utilisées ; une région sans usage depuis 16 lancements est
+  retirée) ; `ST_NO_NATIVE_CACHE=1` : sans. Deux lancements qui écrivent ensemble ne perdent rien :
+  chacun relit le fichier et garde les régions de l'autre. Ce fichier est du code exécuté
+  (`cache_dir_prepare`, `cache_file_trusted`, `cache_file_write`) :
+  - le répertoire des images est créé en 0700, ramené à 0700 s'il est ouvert au groupe ou aux
+    autres, et refusé (plus aucun cache) s'il n'appartient pas à l'utilisateur ;
+  - un `.native` ou un `.code` qui n'est pas un fichier ordinaire de l'utilisateur, ou que d'autres
+    peuvent écrire, n'est jamais lu ;
+  - ils sont écrits en 0600, sous un nom temporaire neuf (jamais un lien existant), puis renommés.
+
+  Le format est dans `src/vm/nativefile.rs` (cible cargo-fuzz `native`). Les harnais ne l'ouvrent
+  jamais.
 - Le code natif est jeté quand le code de la VM change (redéfinition à chaud, image).
 
 ## Étage 2 : méthodes Smalltalk
