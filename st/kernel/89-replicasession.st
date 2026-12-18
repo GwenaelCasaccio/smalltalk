@@ -108,7 +108,11 @@ Object subclass: ReplicatedSession [
     client := aClient.
     lock := Semaphore forMutualExclusion.
     buffer := OrderedCollection new.
-    chunk := 200000.
+    "morceaux de l'instantané : assez petits pour que leurs copies (lecture, trame, chiffrement,
+     cadrage) meurent dans la nursery ; à 200 Ko, celles qu'une collecte mineure trouvait vivantes
+     débordaient des survivants (256 Ko dans la page) et mouraient dans l'ancien tas : sous un tas
+     de page presque plein, le GC passait pour emballé (wasm/session-smoke.mjs)"
+    chunk := 32768.
     digestEvery isNil ifTrue: [digestEvery := 600].
     digests := Dictionary new.
     divergences := 0.
