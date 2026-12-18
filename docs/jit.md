@@ -97,6 +97,13 @@ de Cranelift), `VM_JIT_REGION=n` (taille des régions), `VM_JIT_ROOTS=lo-hi` (se
   la machine n'a pas, coupe le JIT (dit une fois, avec les niveaux de la machine). Coût mesuré du
   niveau de base contre le code de la machine : nul, aux erreurs de mesure près (le code de la VM
   n'utilise presque aucune extension).
+- **Code livré** : les archives de publication emportent `native/<clé>.native`, à côté de `st`,
+  prérempli par `st --warm` pour le niveau de base de la cible (`x86-64`, `aarch64`). `st` l'ouvre en
+  lecture seule, en plus du cache de l'utilisateur : celui du niveau le plus haut que la machine a
+  (`VM_JIT_CPU` s'il est posé). Ses régions servent quand le cache de l'utilisateur ne les a pas ; il
+  n'est jamais réécrit (les régions compilées sur place vont dans le cache de l'utilisateur). Il doit
+  appartenir à l'utilisateur ou à root, sans droit d'écriture pour d'autres (sinon ignoré, note
+  `not trusted`). La clé porte les octets du programme : un autre `st` ne le reprend pas.
 - **Préremplissage** : `st --warm` lance d'abord une préparation (runtime compilé et image, sans le
   cache natif : les régions de la construction du noyau ne servent pas aux lancements qui reprennent
   l'image), puis quelques programmes représentatifs embarqués (`WARM_PROGRAMS` : bancs `stcompile`,

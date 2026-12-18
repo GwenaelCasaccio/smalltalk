@@ -738,9 +738,19 @@ struct DiskEntry {
     src: Src,
 }
 
+/// Fichier livré à côté du programme (#135), en lecture seule : jamais réécrit ; ses régions servent
+/// quand le cache de l'utilisateur ne les a pas.
+struct Shipped {
+    file: Mapped,
+    index: HashMap<(u64, u64), Vec<usize>>,
+    /// régions aux données abîmées
+    bad: std::collections::HashSet<usize>,
+}
+
 struct Disk {
     path: std::path::PathBuf,
     file: Option<Mapped>,
+    shipped: Option<Shipped>,
     entries: Vec<DiskEntry>,
     index: HashMap<(u64, u64), Vec<usize>>,
 }
@@ -777,7 +787,13 @@ fn disk_open() -> bool {
 fn disk_lookup(key: (u64, u64), sig: &[u64]) -> Option<(Vec<u8>, u64)> {
     let mut d = disk().lock().ok()?;
     let d = d.as_mut()?;
-    let found = d.index.get(&key)?.iter().copied().find(|&i| !d.entries[i].bad && d.same(i, sig))?;
+    let Some(found) = d
+        .index
+        .get(&key)
+        .and_then(|v| v.iter().copied().find(|&i| !d.entries[i].bad && d.same(i, sig)))
+    else {
+        return shipped_lookup(d.shipped.as_mut()?, key, sig);
+    };
     let code = match &d.entries[found].src {
         Src::Own { code, .. } => code.clone(),
         Src::File(n) => {
@@ -794,6 +810,22 @@ fn disk_lookup(key: (u64, u64), sig: &[u64]) -> Option<(Vec<u8>, u64)> {
     let e = &mut d.entries[found];
     e.used = true;
     Some((code, e.align))
+}
+
+/// Une région du fichier livré (données vérifiées au moment de servir).
+fn shipped_lookup(s: &mut Shipped, key: (u64, u64), sig: &[u64]) -> Option<(Vec<u8>, u64)> {
+    let f = &s.file;
+    let n = *s
+        .index
+        .get(&key)?
+        .iter()
+        .find(|&&n| !s.bad.contains(&n) && sig_eq(f.slots[n].sig(&f.map), sig))?;
+    let slot = &f.slots[n];
+    if !slot.verify(&f.map) {
+        s.bad.insert(n);
+        return None;
+    }
+    Some((slot.code(&f.map).to_vec(), slot.align))
 }
 
 fn disk_add(key: (u64, u64), sig: &[u64], code: Vec<u8>, align: u64) {
@@ -888,11 +920,16 @@ pub fn cache_file_write(path: &std::path::Path, data: &[u8]) -> std::io::Result<
 /// Un fichier du cache lisible et digne de confiance, projeté en mémoire et indexé (None sinon), et
 /// une note.
 fn disk_read(path: &std::path::Path) -> (Option<Mapped>, String) {
+    disk_read_with(path, cache_file_trusted)
+}
+
+/// `disk_read` avec ce test de confiance.
+fn disk_read_with(path: &std::path::Path, trusted: impl Fn(&std::path::Path) -> bool) -> (Option<Mapped>, String) {
     let t0 = std::time::Instant::now();
     if !path.exists() {
         return (None, format!("native code absent: {}", path.display()));
     }
-    if !cache_file_trusted(path) {
+    if !trusted(path) {
         return (None, format!("native code ignored ({}): not private to the user", path.display()));
     }
     let map = match std::fs::File::open(path) {
@@ -920,22 +957,91 @@ fn disk_read(path: &std::path::Path) -> (Option<Mapped>, String) {
     }
 }
 
-/// Ouvre le cache du code machine des régions dans `dir`, pour un programme d'empreinte `salt` ;
-/// rend une note (fichier lu, ignoré, absent). Sans effet si le JIT n'est pas disponible.
-pub fn native_cache_open(dir: &std::path::Path, salt: &[u8]) -> Option<String> {
+/// Nom du fichier `.native` pour un programme d'empreinte `salt` : celui du code de ce processus
+/// (`level` absent : extensions détectées ou `VM_JIT_CPU`), ou d'un niveau nommé (fichier livré, #135).
+/// Clé : le programme, l'ISA et ses options, les variables `VM_JIT_*` qui changent le code.
+fn native_file_name(salt: &[u8], level: Option<&str>) -> Option<String> {
     let mut flags = settings::builder();
     flags.set("use_colocated_libcalls", "false").ok()?;
-    let isa = host_isa_builder().ok()?.finish(settings::Flags::new(flags)).ok()?;
+    let builder = match level {
+        None => host_isa_builder().ok()?,
+        Some(l) => level_isa_builder(CPU_LEVELS.iter().find(|(n, _)| *n == l)?.1).ok()?,
+    };
+    let isa = builder.finish(settings::Flags::new(flags)).ok()?;
+    let cpu = level
+        .map(str::to_string)
+        .or_else(|| std::env::var("VM_JIT_CPU").ok())
+        .filter(|l| !l.is_empty() && l != "native");
     let mut env: Vec<String> = std::env::vars()
-        // celles qui ne changent pas le code produit n'en sont pas (statistiques, affichages)
-        .filter(|(k, _)| k.starts_with("VM_JIT") && !matches!(k.as_str(), "VM_JIT_STATS" | "VM_JIT_DUMP" | "VM_JIT_SHOWREGION"))
+        // celles qui ne changent pas le code produit n'en sont pas (statistiques, affichages) ; le
+        // niveau est celui du fichier
+        .filter(|(k, _)| {
+            k.starts_with("VM_JIT") && !matches!(k.as_str(), "VM_JIT_STATS" | "VM_JIT_DUMP" | "VM_JIT_SHOWREGION" | "VM_JIT_CPU")
+        })
         .map(|(k, v)| format!("{k}={v}"))
+        .chain(cpu.map(|l| format!("VM_JIT_CPU={l}")))
         .collect();
     env.sort();
     let isa_flags: Vec<String> = isa.isa_flags().iter().map(|f| f.to_string()).collect();
     let desc = format!("{} | {} | {} | {}", isa.triple(), isa.flags(), isa_flags.join(" "), env.join(" "));
     let fp = crate::image::fingerprint(&[b"vm-native 1", salt, desc.as_bytes()]);
-    let path = dir.join(format!("{}.native", &crate::image::hex(&fp)[..24]));
+    Some(format!("{}.native", &crate::image::hex(&fp)[..24]))
+}
+
+/// Ouvre en plus, en lecture seule, le fichier livré dans `dir` (à côté du programme, #135) : celui du
+/// niveau de processeur le plus haut que la machine a (ou de `VM_JIT_CPU` s'il est posé). Ses régions
+/// servent quand le cache de l'utilisateur ne les a pas ; il n'est jamais réécrit (les régions
+/// compilées sur place vont dans le cache de l'utilisateur). Un fichier digne de confiance appartient
+/// à l'utilisateur ou à root, et personne d'autre ne peut l'écrire. Après `native_cache_open`.
+pub fn native_shipped_open(dir: &std::path::Path, salt: &[u8]) -> Option<String> {
+    let mut d = disk().lock().ok()?;
+    let d = d.as_mut()?;
+    let wanted: Vec<String> = match std::env::var("VM_JIT_CPU").ok().filter(|l| !l.is_empty() && l != "native") {
+        Some(l) => vec![l],
+        None => cpu_levels().into_iter().rev().map(str::to_string).collect(),
+    };
+    for level in wanted {
+        let path = dir.join(native_file_name(salt, Some(&level))?);
+        if !path.exists() {
+            continue;
+        }
+        if !shipped_file_trusted(&path) {
+            return Some(format!("shipped native code ignored ({}): not trusted", path.display()));
+        }
+        let (file, note) = disk_read_with(&path, |_| true);
+        let file = file?;
+        let mut index: HashMap<(u64, u64), Vec<usize>> = HashMap::new();
+        for (n, s) in file.slots.iter().enumerate() {
+            index.entry(s.key).or_default().push(n);
+        }
+        d.shipped = Some(Shipped {
+            file,
+            index,
+            bad: Default::default(),
+        });
+        return Some(format!("shipped {note} [{level}]"));
+    }
+    None
+}
+
+/// Le fichier livré : ordinaire, à l'utilisateur ou à root, que personne d'autre ne peut écrire.
+fn shipped_file_trusted(path: &std::path::Path) -> bool {
+    let Ok(m) = std::fs::symlink_metadata(path) else { return false };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        m.is_file() && (m.uid() == current_uid() || m.uid() == 0) && m.mode() & 0o022 == 0
+    }
+    #[cfg(not(unix))]
+    {
+        m.is_file()
+    }
+}
+
+/// Ouvre le cache du code machine des régions dans `dir`, pour un programme d'empreinte `salt` ;
+/// rend une note (fichier lu, ignoré, absent). Sans effet si le JIT n'est pas disponible.
+pub fn native_cache_open(dir: &std::path::Path, salt: &[u8]) -> Option<String> {
+    let path = dir.join(native_file_name(salt, None)?);
     let (file, note) = disk_read(&path);
     let entries: Vec<DiskEntry> = file
         .iter()
@@ -956,6 +1062,7 @@ pub fn native_cache_open(dir: &std::path::Path, salt: &[u8]) -> Option<String> {
     *disk().lock().ok()? = Some(Disk {
         path,
         file,
+        shipped: None,
         entries,
         index,
     });

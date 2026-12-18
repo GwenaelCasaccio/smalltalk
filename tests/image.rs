@@ -381,3 +381,77 @@ fn regions_compile_for_a_named_processor_level() {
     assert_eq!(err.matches("unknown level").count(), 1, "{err}");
     assert!(err.contains("JIT disabled") && err.contains(base), "{err}");
 }
+
+/// Code machine livré (épique #137, #135) : un fichier `.native` d'un niveau de base (#133), prérempli
+/// par `st --warm` (#132), placé dans `native/` à côté du programme, sert en lecture seule à un
+/// premier lancement dont le cache de l'utilisateur est vide ; il n'est jamais réécrit (les régions
+/// compilées sur place vont dans le cache de l'utilisateur) ; modifiable par d'autres, il est ignoré.
+#[test]
+fn shipped_native_code_serves_a_fresh_install() {
+    let base = if cfg!(target_arch = "x86_64") {
+        "x86-64"
+    } else if cfg!(target_arch = "aarch64") {
+        "aarch64"
+    } else {
+        return;
+    };
+    let dir = temp_dir("shipped");
+    let out = Command::new(env!("CARGO_BIN_EXE_st"))
+        .arg("--warm")
+        .env("ST_IMAGE_DIR", dir.join("gen"))
+        .env("ST_WARM_ONLY", "stcompile")
+        .env("VM_JIT_CPU", base)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    // installation : le programme (mêmes octets : même clé) et native/
+    let inst = dir.join("inst");
+    std::fs::create_dir_all(inst.join("native")).unwrap();
+    std::fs::copy(env!("CARGO_BIN_EXE_st"), inst.join("st")).unwrap();
+    let mut copied = Vec::new();
+    for e in std::fs::read_dir(dir.join("gen")).unwrap() {
+        let p = e.unwrap().path();
+        if p.extension().is_some_and(|x| x == "native") {
+            let to = inst.join("native").join(p.file_name().unwrap());
+            std::fs::copy(&p, &to).unwrap();
+            copied.push(to);
+        }
+    }
+    assert_eq!(copied.len(), 1);
+    let before = std::fs::read(&copied[0]).unwrap();
+    let prog = dir.join("prog.st");
+    std::fs::write(&prog, PROGRAM).unwrap();
+    let launch = |user: &str| {
+        let out = Command::new(inst.join("st"))
+            .arg(&prog)
+            .env("ST_IMAGE_DIR", dir.join(user))
+            .env("ST_IMAGE_VERBOSE", "1")
+            .env("VM_JIT_STATS", "1")
+            .env_remove("VM_JIT_CPU")
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout), EXPECTED);
+        String::from_utf8_lossy(&out.stderr).into_owned()
+    };
+    let err = launch("user");
+    assert!(
+        err.contains("shipped native code loaded") && err.contains(&format!("[{base}]")),
+        "{err}"
+    );
+    // (plusieurs processus disent leurs statistiques : celui du programme reprend des régions)
+    assert!(err.split("disk: ").skip(1).any(|t| !t.starts_with("0,")), "{err}");
+    assert_eq!(std::fs::read(&copied[0]).unwrap(), before);
+    // les régions compilées sur place vont dans le cache de l'utilisateur
+    assert!(
+        std::fs::read_dir(dir.join("user"))
+            .unwrap()
+            .any(|e| e.unwrap().path().extension().is_some_and(|x| x == "native"))
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&copied[0], std::fs::Permissions::from_mode(0o666)).unwrap();
+        let err = launch("user2");
+        assert!(err.contains("shipped native code ignored") && err.contains("not trusted"), "{err}");
+    }
+}

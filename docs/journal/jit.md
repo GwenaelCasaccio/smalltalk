@@ -754,3 +754,47 @@ Aucune différence au-delà du bruit. Le code des régions est fait d'entiers, d
 - même sortie avec le code de la machine et avec le niveau de base ;
 - un fichier `.native` par niveau, repris par le lancement suivant ;
 - un niveau inconnu coupe le JIT, avec un seul message, sans changer la sortie.
+
+### Étape 4 : code machine livré avec les archives (#135, 2026-12-18)
+
+**Lecture** (`native_shipped_open`, `src/vm/jit.rs` ; appelé par `compile_cached`, `src/bin/st.rs`) :
+- le répertoire `native/` à côté du programme est ouvert en lecture seule, en plus du cache de l'utilisateur ;
+- on y prend le fichier du niveau le plus haut que la machine a (`cpu_levels()`, #133), ou celui de `VM_JIT_CPU` ;
+- le nom du fichier d'un niveau se calcule sans compiler (`native_file_name(salt, Some(level))`). La clé est la même que celle d'un lancement sous `VM_JIT_CPU=niveau` : `VM_JIT_CPU` y est remplacé par le niveau.
+
+**Usage.** Une région est cherchée d'abord dans le cache de l'utilisateur, puis dans le fichier livré, avec ses données vérifiées au moment de servir. Le fichier livré n'est jamais réécrit : les régions compilées sur place vont dans le cache de l'utilisateur.
+
+**Confiance.** Le fichier est accepté s'il est ordinaire, appartient à l'utilisateur ou à root (installation système) et que personne d'autre ne peut l'écrire. Sinon, note `shipped native code ignored … not trusted`.
+
+**Publication** (`release.yml`, étape « code machine livré ») :
+- `VM_JIT_CPU=<niveau de base> st --warm` dans un répertoire temporaire, puis copie dans `native/` de l'archive ;
+- avant l'archive, le `st` de l'archive est lancé hors du dépôt, avec un cache vide : sortie juste, `shipped native code loaded` et des régions reprises (`disk: [1-9]`).
+
+L'archive couvre le fichier (`SHA256SUMS`, attestation).
+
+**Mesures** (x86_64, installation simulée : programme copié et `native/` prérempli au niveau `x86-64`).
+
+Taille :
+
+| archive Linux x86_64 | sans | avec `native/` |
+|---|---|---|
+| tar.gz de `st` | 5,5 Mo | 13,8 Mo (fichier : 43 Mo, 561 régions) |
+
+Premier lancement avec l'image déjà construite (cache du runtime et image présents, aucun `.native` de l'utilisateur) :
+
+| programme | sans fichier livré | avec |
+|---|---|---|
+| démarrage seul | 482 ms | 191 ms |
+| fib | 507 ms | 203 ms |
+| composite | 3 063 ms | 758 ms |
+| windowmove | 7 975 ms | 2 993 ms |
+| deck | 7 398 ms | 5 324 ms |
+
+Le code de base livré rend autant que le cache de la machine (#133).
+
+**Installation neuve.** Le tout premier lancement construit le runtime compilé et l'image du noyau : 14,9 s, et 13,8 s avec le fichier livré, qui ne couvre que les programmes. Y ajouter les régions de cette construction (1 366 régions, 108 Mo) le ramène à 7,5 s, mais l'archive passe à 26 Mo : pas retenu. Livrer plutôt l'image (40 Mo, 8,6 Mo compressée) et le runtime compilé (0,7 Mo compressé) supprimerait cette construction : suite possible, hors de cette étape.
+
+**Test.** `tests/image.rs` `shipped_native_code_serves_a_fresh_install` :
+- `--warm` au niveau de base, puis le programme copié avec `native/`, cache de l'utilisateur vide ;
+- le fichier livré est lu, avec son niveau dans la note ; des régions sont reprises ; il n'est pas réécrit ; les régions compilées vont dans le cache de l'utilisateur ;
+- rendu modifiable par tous, il est ignoré.

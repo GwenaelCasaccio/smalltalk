@@ -259,6 +259,15 @@ fn compile_cached(
     {
         notes.push(note);
         prune(&dir, "native", 3);
+        // code machine livré à côté du programme (archives de publication : `native/`), en lecture seule
+        if let Some(note) = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.join("native")))
+            .filter(|d| d.is_dir())
+            .and_then(|d| vm::vm::jit::native_shipped_open(&d, &vm::image::fingerprint(&[&exe])))
+        {
+            notes.push(note);
+        }
     }
     let cfg = format!("{} {} {}", opts.heap_cells, opts.prelude, opts.spare_globals);
     let names: Vec<&[u8]> = srcs.iter().map(|(n, _)| n.as_bytes()).collect();
