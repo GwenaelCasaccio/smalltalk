@@ -636,6 +636,38 @@ huitièmes des programmes sous `ST_JIT_THRESHOLD=1` (un aussi avec `ST_OPT_THRES
 `optimizer`, `lispmemory` ; avec le cache à deux voies, `runtime_programs`, un huitième des programmes et
 un autre sous `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`.
 
+### #68 : démarrage à chaud et outil « Optimiseur » (2026-12-18)
+
+*Démarrage à chaud* (`st/kernel/85-optimizer.st`) : l'image ne garde ni les liens ni les
+traductions (`opt-before-image!`), donc ni les profils d'envois, tenus par les traductions dans la
+mémoire Lisp. Avant l'écriture d'une image (`ImageWriter>>snapshotDuring:`, et pour l'image du
+binaire `Platform class>>warmUpBinaryImage`), `Optimizer rememberForImage` note dans l'état de
+l'optimiseur (objets du tas) chaque méthode optimisée avec les profils de l'originale et des
+méthodes inlinées (portées de sa carte). Au démarrage (`Optimizer startAt:`, `ImageLoader
+class>>installed:` quand l'optimiseur tourne), `warmStart` les réoptimise en tâche de fond
+(priorité 3) : `optimize:profiles:` lit le profil gardé d'une méthode qui n'a pas encore de
+traduction (`profileOf:`). Une méthode redéfinie depuis, ou déjà liée, est laissée ; la note est
+consommée une fois.
+
+*Événements et raisons* : `OptimizerEvent` (`Optimizer events`, les 200 derniers) pour chaque
+version (`#optimized`, `#warm` : gardes de la racine, dépendances, version), refus (`#refused`, avec
+la raison : méthode non acceptée, aucun site à inliner, rien d'inliné ou version trop grande,
+chaque site abandonné), méthode épuisée et erreur. Une version défaite donne sa cause à
+l'affichage (`undoneCause` : originale redéfinie ou retirée, sinon dépendance changée).
+
+*Outil* (`st/kernel/99-optimizertool.st`, catégorie Développement) : rapport, méthodes notées pour
+le démarrage à chaud, versions liées avec leurs gardes et l'arbre des portées inlinées (carte de la
+version, `DeoptMap>>scopes`), versions défaites et leur cause, refus, épuisées, erreurs ; relu toutes
+les 2 s. Le Browser suffixe « (optimisée) » une méthode qui a une version liée (`optimizedMark:`, par
+la classe vivante du miroir ; aussi dans la liste de l'outil des tests, qui redéfinit
+`selectorLabel:`).
+
+*Tests* : `tests/stl/85-optimizerwarm.st` (version et gardes, refus et sa raison, texte de l'outil,
+marque du Browser, image préservée écrite puis importée : méthode notée, réoptimisée d'après son
+profil gardé alors qu'elle n'a plus de traduction, même résultat, puis redéfinie et sa cause, outil
+ouvert dans un bureau), aussi sous `STL_COMPILER=smalltalk` ; cliquets `kernelunits`, `inventory`,
+`typecoverage` ; suites de l'optimiseur, des images, `lispmemory`.
+
 ## Code machine des régions gardé sur disque (épique #105, mise en route, 2026-12-14)
 Suite du cache du runtime compilé (#129). Après lui, la mise en route des bancs courts reste la compilation des régions par Cranelift (fils `vm-jit-N` : allocation de registres ≈ 46 %, optimiseur ≈ 25 %, sélection et émission ≈ 15 %, construction de l'IR ≈ 2 % : garder l'IR ne servirait à rien). Garder le code machine évite tout ce travail.
 

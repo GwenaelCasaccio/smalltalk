@@ -194,6 +194,13 @@ entier : +20 % ; d'un petit entier : ×25 ; `hexToBytes`, `primCommonSuffix:`, `
 ×50). Aucune ne tient sous le seuil des bancs (3 %). Une primitive longue reste bornée par sa taille :
 au-delà, elle échoue et le repli fait le travail par appels bornés.
 
+**Démarrage à chaud et outil.** Avant l'écriture d'une image (préservée ou celle du binaire), les
+méthodes optimisées sont notées avec leurs profils d'envois ; au démarrage, l'optimiseur les
+réoptimise en tâche de fond d'après ces profils (`Optimizer rememberForImage`, `warmStart`,
+`reoptimizeRemembered`). L'outil « Optimiseur » du bureau (catégorie Développement) montre les
+versions liées (gardes, arbre des portées inlinées), les versions défaites et leur cause, les refus
+avec leur raison (`Optimizer events`) ; le Browser marque « (optimisée) » une méthode liée.
+
 ## Plateformes
 
 | plateforme | statut | vérifié par |

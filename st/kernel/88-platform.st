@@ -7,7 +7,7 @@ Object subclass: Platform [
     ^(Fs getenv: 'ST_PLATFORM') = 'web' ifTrue: [WebPlatform new] ifFalse: [NativePlatform new]
   ]
   "appelé par le pilote du binaire st (st/90-boot.lisp) juste avant d'écrire son image"
-  Platform class >> warmUpBinaryImage [ self current warmUpBinaryImage ]
+  Platform class >> warmUpBinaryImage [ Optimizer rememberForImage. self current warmUpBinaryImage ]
   warmUpBinaryImage [ ^self ]
   name [ ^self subclassResponsibility ]
   isWeb [ ^false ]
@@ -102,4 +102,5 @@ Platform subclass: WebPlatform [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array DisplayError Fs Job JobByteStream NativeCellDevice Object OrderedCollection RpcStreamTransport Smalltalk Socket SystemClipboard"
+"requires: Array DisplayError Fs Job JobByteStream NativeCellDevice Object Optimizer OrderedCollection
+  RpcStreamTransport Smalltalk Socket SystemClipboard"

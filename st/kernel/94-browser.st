@@ -949,7 +949,17 @@ Application subclass: Browser [
     ^s contents
   ]
   "libellé d'un sélecteur dans la liste (redéfini par l'outil des tests : état du dernier lancement)"
-  selectorLabel: aSymbol [ ^self withProvenance: aSymbol displayString of: aSymbol ]
+  selectorLabel: aSymbol [ ^(self withProvenance: aSymbol displayString of: aSymbol) , (self optimizedMark: aSymbol) ]
+  "méthode qui a une version liée par l'optimiseur adaptatif (outil « Optimiseur ») : « (optimisée) »"
+  optimizedMark: aSymbol [
+    | t |
+    t := self target.
+    "un miroir d'une classe du système : sa classe vivante"
+    ((t isKindOf: Behavior) not and: [t respondsTo: #reflectee]) ifTrue: [t := [t reflectee] on: Error do: [:e | nil]].
+    (t isKindOf: Behavior) ifFalse: [^''].
+    (t includesSelector: aSymbol) ifFalse: [^''].
+    ^(t compiledMethodAt: aSymbol) optimizedVersion isNil ifTrue: [''] ifFalse: ['  (optimisée)']
+  ]
   "méthode aplatie d'un composite : libellé suivi de son emplacement d'origine"
   withProvenance: aString of: aSymbol [
     | t p |
@@ -1269,7 +1279,7 @@ Recherche (Ctrl-F : le champ du haut, en mode recherche ⌕)
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Application Array Attr BarFrame Bootstrap ChangeList ChangesTool Character ClassCategory CodeChange
-  Collection Composite DeployError Dictionary Error FileError Fs Glob InputBar ListView LiveEnvironment
-  MethodList MirrorError ModelEnvironment ModelError Object OrderedCollection Rect SplitView String TextView
-  ToolJob Utf8 View WriteStream"
+"requires: Application Array Attr BarFrame Behavior Bootstrap ChangeList ChangesTool Character ClassCategory
+  CodeChange Collection Composite DeployError Dictionary Error FileError Fs Glob InputBar ListView
+  LiveEnvironment MethodList MirrorError ModelEnvironment ModelError Object OrderedCollection Rect SplitView
+  String TextView ToolJob Utf8 View WriteStream"
