@@ -798,3 +798,14 @@ Le code de base livré rend autant que le cache de la machine (#133).
 - `--warm` au niveau de base, puis le programme copié avec `native/`, cache de l'utilisateur vide ;
 - le fichier livré est lu, avec son niveau dans la note ; des régions sont reprises ; il n'est pas réécrit ; les régions compilées vont dans le cache de l'utilisateur ;
 - rendu modifiable par tous, il est ignoré.
+
+### Étape 6 : JIT des méthodes et optimiseur gardés d'un lancement à l'autre (#138, 2026-12-18) : reporté
+
+**Mesuré d'abord, comme l'issue le demande.** Temps de chaque tour dans un même lancement, cache `.native` rempli, pour voir ce que coûte la remise en route des étages 2 et 3 et ce qu'ils rendent ensuite. Le détail est dans #315.
+
+- **composite** (douze tours de 10 itérations du banc) : sans l'optimiseur, le premier tour coûte environ 110 ms de plus que l'état stable (215 contre 105 ms) : c'est tout ce que la reprise des traductions ferait gagner. Avec l'optimiseur, l'état stable est **plus lent** (175 à 182 ms contre 105) ; l'interpréteur seul fait 145 à 152 ms.
+- **grammar** (douze tours de `MetaGrammar parse:`) : à partir de la traduction des méthodes récursives des règles (tour 9), les tours passent de 130-330 ms à 0,7-2,2 s, quand l'interpréteur seul reste à 130 ms. Ce n'est ni le GC, ni une attente de Cranelift, ni des traductions refaites : 78 traductions, aucun échec, le fil principal dans le code natif.
+
+**Verdict.** Garder les traductions et les versions optimisées d'un lancement à l'autre gagnerait au mieux une centaine de millisecondes par lancement, sur des programmes où ces étages coûtent aujourd'hui plus qu'ils ne rendent. Reporté jusqu'à ce que les étages 2 et 3 soient rentables sur ces programmes : #315, et l'épique #69 (#68 « démarrage chaud » y reprendra la reprise des profils).
+
+**Essayé et retiré.** Attendre, à la sortie, les compilations Cranelift en cours (un quart du lancement, 2 s au plus, toutes pour `--warm-program`) pour que les régions longues à compiler soient gardées : aucun effet mesurable (`--warm` : 581 régions contre 585 ; grammar : aucune compilation en cours à la sortie). Les régions des traductions déjà sur disque sont reprises (environ 710 par lancement de grammar).
