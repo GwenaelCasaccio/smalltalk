@@ -2338,6 +2338,10 @@ impl Vm {
                 let args = String::from_utf8_lossy(&self.mem.read_bytes(p1, l1)?).into_owned();
                 Ok(self.replica_clock(&args))
             }
+            fs::POOL_STATS => {
+                self.sys_result = self.pool_stats_text().into_bytes();
+                Ok(self.sys_result.len() as i64)
+            }
             fs::SHARED_BUFFER => {
                 let args = String::from_utf8_lossy(&self.mem.read_bytes(p1, l1)?).into_owned();
                 let data = if args.trim_start().starts_with("write") {

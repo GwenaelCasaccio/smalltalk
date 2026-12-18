@@ -1,6 +1,18 @@
-# Multicœur
+# Parallélisme et multicœur
 
 Tirer parti de plusieurs cœurs sans perdre le déterminisme : des **isolats** (une VM par travail), qui partagent le noyau en lecture seule et s'échangent des valeurs par Wire. Les processus Smalltalk d'une même VM restent sur un seul fil. Journal : [journal/multicoeur.md](journal/multicoeur.md).
+
+## Les briques
+
+| Brique | Ce qu'elle donne | Où |
+|---|---|---|
+| **Isolats** | une VM par travail, copiée du modèle des conteneurs en copie à l'écriture (le noyau est partagé, pas copié), sur le groupe de fils (`pool`) ou dans la file déterministe (`det`) | `VmWorld fromTemplate`, `VmWorld pooled` ; guide des conteneurs dans le README |
+| **Messages** | valeurs copiées par Wire entre VM ; objets qui se parlent par promesses | `w root evaluate: '…' with: x` ; [`docs/vats.md`](vats.md) |
+| **Transfert** | gros messages sans concaténation ni copie superflue (tableaux de valeurs en octets Wire) | journal, étape 2 |
+| **Parallélisme de données** | `parallelCollect:` et compagnie, `Workers` | ci-dessous |
+| **Tampons partagés** | octets et mots atomiques partagés sans copie | ci-dessous |
+| **Déterminisme et rejeu** | répliques, journal, `replay` | ci-dessous |
+| **Outils** | charge du groupe de fils et des VM, où passe le temps d'un calcul réparti, outil « Multicœur » du bureau | ci-dessous |
 
 ## Parallélisme de données
 
@@ -107,3 +119,23 @@ b bytesAt: 1 size: 400.
 **Déterminisme.** Dans la file déterministe, les VM ne tournent qu'une à la fois, donc leurs accès sont ordonnés par la file.
 
 **Mesures.** Banc `MC=raster` de `bench/multicore.sh` : un Mandelbrot de 400 × 400 pixels, une ligne par élément, en 12,6 s sur une seule VM. Il va 2,4× plus vite sur 4 VM et 3,0× sur 8, aussi bien par `parallelCollect:` que par un `SharedBuffer`. Ici les lignes sont petites, donc leur copie par Wire ne coûte rien : le tampon partagé sert surtout quand le résultat est gros ou quand les VM doivent travailler sur les mêmes octets.
+
+## Outils
+
+**`PoolMonitor sample`** fait un relevé (`PoolSample`) de deux choses :
+- le groupe de fils du processus : fils, VM en file et en tranche, fils relevés, tranches, réveils, prises du verrou et attente ;
+- chaque VM enfant de cette VM : placement, état, priorité, instructions faites, tranches.
+
+`PoolMonitor report` en donne le texte, et `reportSince: unRelevéPrécédent` ajoute ce qui a changé depuis. Les mêmes compteurs s'écrivent en sortant de `st` avec `VM_POOL_STATS=1`.
+
+**`aWorkers report`** dit où passe le temps d'un calcul réparti. Pour chaque VM du groupe : requêtes faites, ms passées à les attendre, instructions faites. Ces nombres sont aussi dans `aWorkers stats`.
+
+**L'outil « Multicœur »** du bureau (catégorie Conteneurs, initiale K) montre ce relevé chaque seconde, avec le groupe `Workers default`. `d` y lance un calcul parallèle de démonstration, que l'on regarde de bout en bout ; `g` relit.
+
+**Bancs** : `./bench/multicore.sh [fils…]` (scénarios `parallel`, `collect`, `raster`, `pipeline`, `chatty`, `transfer`).
+
+## Pour aller plus loin
+
+Journal : [`docs/journal/multicoeur.md`](journal/multicoeur.md). Il contient les mesures de chaque étape et deux études :
+- le parallélisme interne de la VM, mesuré et non fait ;
+- plusieurs fils dans un même tas, abandonné. Le multicœur passe par les isolats et les tampons partagés.

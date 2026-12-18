@@ -178,7 +178,7 @@ Vérifié : `99-vmworld-shared`, les programmes `become`, `15-gc`, `41-identity`
 - `Workers`, un groupe de VM créées depuis le modèle au premier usage ;
 - `parallelCollect:`, `parallelDo:`, `parallelInject:into:` et `parallelMap:reduce:` sur les collections ordonnées.
 
-La collection est coupée en morceaux contigus, au plus un par VM. Chaque morceau part par `root evaluate: '[:c | c collect: <bloc>]' with: morceau`, et les promesses sont attendues dans l'ordre. Le guide est `docs/multicoeur.md`.
+La collection est coupée en morceaux contigus, au plus un par VM. Chaque morceau part par `root evaluate: '[:c | c collect: <bloc>]' with: morceau`, et les promesses sont attendues dans l'ordre. Le guide est `docs/parallelisme.md`.
 
 **Envoyer un bloc.** Une autre VM n'a ni les objets ni le code de l'hôte, donc un bloc y est recompilé depuis son texte. Les blocs n'ont pas de source à eux.
 - `BlockSource` recompile la méthode d'origine avec `StBlockLocator`, un `StCompiler` qui note de quel nœud de l'arbre vient chaque bloc. Le bloc est ensuite suivi par sa place parmi les littéraux : les deux compilateurs produisent les mêmes méthodes, et les nœuds gardent leurs positions dans le texte.
@@ -391,3 +391,23 @@ Sources :
 - [RoarVM: The Manycore SqueakVM](https://stefan-marr.de/2010/11/roarvm-the-manycore-squeakvm/) ;
 - [Ungar, Adams 2009, Hosting an Object Heap on Manycore Hardware](https://stefan-marr.de/renaissance/ungar-adams-2009-hosting-an-object-heap-on-manycore-hardware-an-exploration.pdf) ;
 - [Sly and the RoarVM](https://stefan-marr.de/2012/11/sly-and-the-roarvm-exploring-the-manycore-future-of-programming-2/).
+
+## Étape 9 : outils et guide (#234, 2026-12-18)
+
+**Ce qui a été fait.**
+- **Op `POOL_STATS` (95), traitée par la VM.** Elle rend le groupe de fils du processus (état et compteurs de `pool::counters`, sans créer le groupe s'il n'a pas servi), puis une ligne par VM enfant : placement, état, priorité, instructions, tranches. Ces deux derniers comptes sont nouveaux dans la boîte du lien et sont tenus par `consume` à chaque tranche, aussi bien dans le groupe de fils que dans la file déterministe.
+- **`st/kernel/99-multicoretool.st`** :
+  - `PoolMonitor sample` et `report`, et le relevé `PoolSample`, avec la différence depuis un relevé précédent ;
+  - `Workers>>report` et `stats` (requêtes et ms d'attente par VM, relevées par `feed:`), avec les instructions de chaque VM ;
+  - l'outil **« Multicœur »** du bureau (initiale K, la seule libre avec Q, Y et Z) : relevé chaque seconde, `Workers default`, et un calcul parallèle de démonstration lancé par `d` dans un processus de calcul, dont on suit la charge puis le résultat.
+- **Guide** : `docs/parallelisme.md` (ancien `docs/multicoeur.md`, complété : briques, outils), avec un lien depuis `docs/vats.md` et le README.
+
+**Test.** `tests/stl/99-multicoretool.st` :
+- relevé dans le harnais, VM enfants vues en `det` avec leurs instructions ;
+- `Workers report` ;
+- l'outil dans un bureau de test : démonstration lancée par `d` et suivie jusqu'à son résultat. Sa taille est réduite par `demoSize:`, car 32 × 200 000 tours prendraient 27 s virtuelles.
+
+**Pas fait.**
+- L'intégration dans l'observateur réseau de #141 (épique #149, pas commencée).
+- Un profileur qui échantillonne dans chaque VM : `Workers report` donne la répartition par VM, et le profileur Smalltalk reste utilisable dans une VM par `evaluate:`.
+- La réutilisation du groupe de fils pour l'OS x86 (#90).

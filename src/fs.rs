@@ -334,6 +334,13 @@ pub const VM_SNAPSHOT: u64 = 93;
 /// `-ENOENT` ; hors du tampon, mot non aligné, commande inconnue : `-EINVAL`. Travail facturé
 /// (octets lus et écrits). Refusée à une réplique. Traitée par la VM.
 pub const SHARED_BUFFER: u64 = 94;
+/// Charge du multicœur (outils, `PoolMonitor`) : → longueur, et (`FETCH`) des lignes de mots
+/// `clé valeur` : `pool target T threads N stuck S queued Q running R tasks K spawned P relief L
+/// locks C lockwait µs slices X wakeups Y` (groupe de fils du processus, compteurs depuis le
+/// démarrage), puis pour chaque enfant de cette VM `vm ID placement pool|det|worker state
+/// ready|parked|ended priority P instructions I slices X` (instructions en temps virtuel). Refusée
+/// à une réplique. Traitée par la VM.
+pub const POOL_STATS: u64 = 95;
 /// Champs de `STAT_ALL` pour `path`, ajoutés à `out` ; statut négatif si `path` n'existe pas.
 fn stat_fields<F: Fs + ?Sized>(fs: &mut F, path: &str, out: &mut Vec<u8>) -> i64 {
     let p = path.as_bytes();

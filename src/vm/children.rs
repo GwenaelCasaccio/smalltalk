@@ -43,6 +43,10 @@ pub(crate) struct Mailbox {
     pub(crate) watchers: Vec<Notifier>,
     /// Priorité parmi ses frères (`priority=N`, `VM_PRIORITY`) : 1 à 9, `DEFAULT_PRIORITY` par défaut.
     pub(crate) priority: u8,
+    /// Charge (`fs::POOL_STATS`) : instructions faites (temps virtuel) et tranches, depuis sa
+    /// création (groupe de fils et file déterministe ; pas dans un Web Worker).
+    pub(crate) used: u64,
+    pub(crate) slices: u64,
 }
 
 /// Lien direct entre deux enfants d'une même VM : une boîte par côté (messages pour lui) et le
@@ -91,6 +95,8 @@ fn new_link_with(to_child: Notifier, to_parent: Notifier, priority: u8) -> Arc<L
             next_peer: crate::vm::PEER_BASE,
             watchers: Vec::new(),
             priority,
+            used: 0,
+            slices: 0,
         }),
         to_child,
         to_parent,
@@ -388,6 +394,8 @@ fn backtrace_lines(vm: &Vm, between: bool) -> Vec<String> {
 /// entre les deux et rendre 3 (interblocage annoncé à tort).
 pub(crate) fn consume(link: &Link, n: u64) -> bool {
     let mut mb = link.lock();
+    mb.used = mb.used.saturating_add(n);
+    mb.slices += 1;
     match mb.allow {
         Some(a) if a > 0 => {
             mb.allow = Some(a.saturating_sub(n));
@@ -1266,6 +1274,33 @@ impl Vm {
             }
             None => -fs::EAGAIN,
         }
+    }
+
+    /// `fs::POOL_STATS` : le groupe de fils du processus, puis une ligne par enfant.
+    pub(crate) fn pool_stats_text(&self) -> String {
+        let mut out = super::pool::stats_text();
+        for (id, c) in &self.children {
+            let (used, slices, alive, parked, priority) = {
+                let mb = c.link.lock();
+                (mb.used, mb.slices, mb.state == ChildState::Alive, mb.parked, mb.priority)
+            };
+            let place = match (&c.task, c.remote) {
+                (Some(t), _) if t.is_det() => "det",
+                (Some(_), _) => "pool",
+                _ => "worker",
+            };
+            let state = if !alive {
+                "ended"
+            } else if parked {
+                "parked"
+            } else {
+                "ready"
+            };
+            out.push_str(&format!(
+                "vm {id} placement {place} state {state} priority {priority} instructions {used} slices {slices}\n"
+            ));
+        }
+        out
     }
 
     fn child_is_det(&self, id: u64) -> bool {

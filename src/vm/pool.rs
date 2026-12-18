@@ -366,6 +366,24 @@ pub fn set_threads(n: usize) {
     p.work.notify_all();
 }
 
+/// Première ligne de `fs::POOL_STATS` : état et compteurs du groupe (tout à 0 s'il n'a pas encore
+/// servi : rien n'est créé pour le lire).
+pub(crate) fn stats_text() -> String {
+    let (target, threads, stuck, queued, running, tasks, spawned, relief) = match POOL.get() {
+        Some(p) => {
+            let g = p.lock();
+            (g.target, g.workers, g.stuck, g.queued, g.running, g.tasks, g.spawned, g.relief)
+        }
+        None => (default_target(), 0, 0, 0, 0, 0, 0, 0),
+    };
+    let (locks, wait_ns, slices, wakeups) = counters();
+    format!(
+        "pool target {target} threads {threads} stuck {stuck} queued {queued} running {running} tasks {tasks} \
+         spawned {spawned} relief {relief} locks {locks} lockwait {} slices {slices} wakeups {wakeups}\n",
+        wait_ns / 1000
+    )
+}
+
 pub fn stats() -> PoolStats {
     let p = pool();
     let g = p.lock();

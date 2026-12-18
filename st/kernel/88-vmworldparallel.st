@@ -1,4 +1,4 @@
-"Parallélisme de données (multicœur, étape 3 : #228 ; docs/multicoeur.md) : un groupe de VM
+"Parallélisme de données (multicœur, étape 3 : #228 ; docs/parallelisme.md) : un groupe de VM
  préchauffées depuis le modèle des conteneurs (Workers) fait les morceaux d'une collection en
  parallèle (une VM par morceau, dans le groupe de fils) ; résultats toujours dans l'ordre de la
  collection. Un bloc passé à une autre VM y est recompilé depuis son texte : il doit être clos (ni
@@ -110,7 +110,7 @@ BlockClosure extend [
 ]
 
 Object subclass: Workers [
-  | worlds options log |
+  | worlds options log stats |
   Default := nil.
   Workers class >> sharedVariables [ ^#(#Default) ]
   Workers class >> new: n [ n < 1 ifTrue: [^ParallelError new signal: 'au moins une VM']. ^self basicNew setSize: n ]
@@ -125,7 +125,13 @@ Object subclass: Workers [
   "remplace le groupe partagé par un groupe de n VM"
   Workers class >> defaultSize: n [ self reset. Default := self new: n ]
   Workers class >> reset [ Default isNil ifFalse: [Default kill]. Default := nil ]
-  setSize: n [ worlds := Array new: n ]
+  "un groupe partagé existe déjà (sans le créer)"
+  Workers class >> hasDefault [ ^Default notNil ]
+  setSize: n [ worlds := Array new: n. stats := (1 to: n) collect: [:i | Array with: 0 with: 0] ]
+  "par VM : #(requêtes faites, ms passées à les attendre) depuis la création du groupe"
+  stats [ ^stats ]
+  "VM i, ou nil si elle n'a pas encore servi"
+  worldOrNilAt: i [ ^worlds at: i ]
   setOptions: aString log: aLog [ options := aString. log := aLog setSize: worlds size ]
   "journal des requêtes et des réponses (WorkersLog), ou nil"
   log [ ^log ]
@@ -187,9 +193,11 @@ Object subclass: Workers [
   "processus qui fait faire à la VM i les morceaux que nextBlock lui donne"
   feed: i source: src block: blockSource chunks: chunks into: results next: nextBlock failed: failBlock done: done [
     [| k |
-     [(k := nextBlock value) <= chunks size] whileTrue: [| r |
+     [(k := nextBlock value) <= chunks size] whileTrue: [| r t0 |
+       t0 := Delay millisecondClock.
        r := [((self worldAt: i) root evaluate: src with: (chunks at: k)) wait]
          on: Error do: [:e | failBlock value: e messageText. e return: {#error. e messageText. 0}].
+       (stats at: i) at: 1 put: ((stats at: i) at: 1) + 1; at: 2 put: ((stats at: i) at: 2) + (Delay millisecondClock - t0).
        log isNil ifFalse: [log add: i source: blockSource argument: (chunks at: k) result: r].
        results at: k put: r].
      done signal] fork
@@ -284,6 +292,6 @@ SequenceableCollection extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array BlockClosure CompiledMethod Error IdentityDictionary Object OrderedCollection
+"requires: Array BlockClosure CompiledMethod Delay Error IdentityDictionary Object OrderedCollection
   Semaphore SequenceableCollection Set StBlockNode StCompiler StParser StReturnNode StSequenceNode
   StVariableNode VmWorld WriteStream"

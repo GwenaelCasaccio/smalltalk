@@ -1,5 +1,7 @@
 # Vats : objets qui se parlent entre conteneurs
 
+> Pour faire travailler plusieurs cœurs (parallélisme de données, tampons partagés, rejeu), voir [`parallelisme.md`](parallelisme.md).
+
 Un **vat** (le mot vient du langage E) est un ensemble d'objets servi par une file de messages et
 un seul processus, qui les traite **un par un, jusqu'au bout** : un *tour*. Ici, chaque VM a son
 vat (`Vat local`) ; un conteneur (`VmWorld`) est une VM à part, donc un vat à part. Les vats ne
