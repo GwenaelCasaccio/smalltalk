@@ -171,6 +171,14 @@
     (oop-at-put! stjit-profiles stjit-nprofiles p)
     (hash-put! stjit-prof-index e stjit-nprofiles)
     (set! stjit-nprofiles (+ stjit-nprofiles 1))))
+; après l'import d'une image préservée (image-install-prim!) : profils oubliés. Leurs Array (d'une
+; classe Array de l'ancien monde) et les classes qu'ils notent gardaient tout l'ancien monde vivant,
+; et ses contextes échappés passaient pour des gros objets jeunes (by?) ; les traductions d'avant
+; n'ont plus de profil (prim 355 : nil), les suivantes en ont un neuf
+(define (stjit-profiles-forget!)
+  (set! stjit-profiles 0)
+  (set! stjit-nprofiles 0)
+  (set! stjit-prof-index 0))
 ; profil de la traduction d'entrée e, ou 0
 (define (stjit-profile-at e)
   (if (and stjit-prof-index (hash-has stjit-prof-index e))

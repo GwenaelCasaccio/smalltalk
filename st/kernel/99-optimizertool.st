@@ -56,8 +56,9 @@ Application subclass: OptimizerTool [
   OptimizerTool class >> appName [ ^'Optimiseur' ]
   OptimizerTool class >> appDescription [ ^'optimiseur adaptatif : versions, arbres inlinés, gardes, désoptimisations, refus' ]
   OptimizerTool class >> appCategory [ ^'Développement' ]
-  "O est l'initiale d'« Objets (base) » dans le menu Applications"
-  OptimizerTool class >> appInitial [ ^$K ]
+  "O est l'initiale d'« Objets (base) » dans le menu Applications, K, Y et Z celles des outils que
+   les tests du bureau enregistrent (tests/tui.rs, tests/stl/68-desktop.st)"
+  OptimizerTool class >> appInitial [ ^$Q ]
   OptimizerTool class >> isSingleInstance [ ^true ]
   OptimizerTool class >> defineActions: a [
     super defineActions: a.

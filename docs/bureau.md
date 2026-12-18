@@ -64,7 +64,7 @@ Le nom d'une keymap est celui de la classe de l'application (`#TextEditor`, `#Wo
 | P / A | Plans / Agenda |
 | D | Discussion |
 | O | Objets (base) |
-| K | Optimiseur |
+| Q | Optimiseur |
 | L | Lisp (runtime) |
 | M | Mise au point Lisp |
 | C | Conteneurs |

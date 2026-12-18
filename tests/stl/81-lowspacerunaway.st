@@ -12,12 +12,13 @@ Eval [ | seen keep junk unit max base n ring |
   unit := 400016.
   ring := Array new: 3.
   Smalltalk gc.
-  base := LowSpaceWatcher occupancy.
+  base := (Smalltalk gcStats at: #liveBytes).
   "90 % du maximum vivants : niveau 2 ; chaque cycle rend moins de 10 %, sans entamer la réserve
-   de secours (niveau 4, étape 6 : elle l'est vers 94 %) ; arrondi au tableau supérieur (base est
-   un pourcentage entier, arrondi vers le bas : sans cela, selon la taille du noyau, on restait
-   juste sous 90 %)"
-  keep := (1 to: max * (90 - base) + (100 * unit) - 1 // (100 * unit)) collect: [:i | Array new: 50000].
+   de secours (niveau 4, étape 6 : elle l'est vers 94 %). Compté en octets vivants après la
+   collecte complète, arrondi au tableau supérieur (au plus 0,6 % de plus) : le pourcentage entier
+   de LowSpaceWatcher occupancy, arrondi vers le bas, laissait jusqu'à un point d'erreur, assez
+   selon la taille du noyau pour entamer la réserve avant l'emballement (ST_GC_STEP=200)"
+  keep := (1 to: (max * 90 // 100 - base + unit - 1) // unit) collect: [:i | Array new: 50000].
   Smalltalk gc.
   Processor yield.
   "les niveaux vus (un niveau peut être signalé deux fois : l'occupation est juste au seuil, elle
