@@ -50,9 +50,23 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: GC vérifié, jeune génération de 64 Ko
+          # GC vérifié : un seul job prenait de 1 h à 2 h 30 (les programmes : 2 h 23, le reste :
+          # 30 min) ; programmes en quatre parts (STL_SHARD, équilibrées par durée) et le reste à part
+          - name: GC vérifié, jeune génération de 64 Ko, programmes 1/4
+            env: ST_GC_VERIFY=1 ST_GC_YOUNG=65536 STL_SHARD=0/4
+            tests: smalltalk_programs
+          - name: GC vérifié, jeune génération de 64 Ko, programmes 2/4
+            env: ST_GC_VERIFY=1 ST_GC_YOUNG=65536 STL_SHARD=1/4
+            tests: smalltalk_programs
+          - name: GC vérifié, jeune génération de 64 Ko, programmes 3/4
+            env: ST_GC_VERIFY=1 ST_GC_YOUNG=65536 STL_SHARD=2/4
+            tests: smalltalk_programs
+          - name: GC vérifié, jeune génération de 64 Ko, programmes 4/4
+            env: ST_GC_VERIFY=1 ST_GC_YOUNG=65536 STL_SHARD=3/4
+            tests: smalltalk_programs
+          - name: GC vérifié, jeune génération de 64 Ko, suites et le reste
             env: ST_GC_VERIFY=1 ST_GC_YOUNG=65536
-            timeout: 180
+            tests: -- --skip smalltalk_programs
           - name: marquage incrémental à petits pas
             env: ST_GC_STEP=200 ST_GC_YOUNG=65536
           - name: compilateur Smalltalk
@@ -68,7 +82,7 @@ jobs:
       - name: build des tests
         run: cargo test --release --test smalltalk --no-run
       - name: suite Smalltalk (${{ matrix.env }})
-        run: env ${{ matrix.env }} cargo test --release --no-fail-fast --test smalltalk
+        run: env ${{ matrix.env }} cargo test --release --no-fail-fast --test smalltalk ${{ matrix.tests }}
 
   msrv:
     name: Rust minimal (rust-version)
