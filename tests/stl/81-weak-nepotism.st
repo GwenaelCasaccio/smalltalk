@@ -65,7 +65,10 @@ Eval [
   NepHelper registerIn: NepReg action: [NepLog add: #mort].
   "le même chemin une seconde fois (un autre registre) écrase les cases des cadres réutilisés
    (traduction du JIT comprise) où l'objet enregistré a pu rester au-dessus de sp (81-weak.st) :
-   le test reste à une seule collecte sans dépendre du rythme"
+   le test reste à une seule collecte sans dépendre du rythme ; deux fois : le texte des Eval gardé
+   en source de leur méthode #doit (88-vmworldparallel.st) décale les allocations, et une seule
+   reprise ne suffisait plus sous ST_GC_STEP=200 ST_GC_YOUNG=65536"
+  NepHelper registerIn: WeakRegistry new action: [nil].
   NepHelper registerIn: WeakRegistry new action: [nil].
   nil
 ]
