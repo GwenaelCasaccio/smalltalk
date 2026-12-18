@@ -1,0 +1,48 @@
+# macOS arm64 (JIT, tests complets, écran natif Cocoa), à part de ci.yml : une machine macOS manque
+# parfois (« The job was not acquired by Runner of type hosted even after multiple attempts », job
+# sans aucune étape) et l'exécution entière passe alors en échec, ce que continue-on-error ne couvre
+# pas. Le job `macos` de ci.yml attend la fin de ce workflow pour le même commit et en tire le
+# verdict : machine absente tolérée, étape en échec bloquante. release.yml l'appelle aussi.
+name: macOS
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  # Toolchain fixée : la même dans tous les workflows (voir ci.yml)
+  RUST_TOOLCHAIN: "1.100"
+
+jobs:
+  systeme:
+    name: macOS
+    uses: ./.github/workflows/systeme.yml
+    with:
+      os: '["macos-latest"]'
+
+  ffi-macos:
+    name: Écran natif sous macOS (assistant Cocoa)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: st-display (Cocoa), protocole en --headless
+        run: FFI_DISPLAY_ONLY=1 ffi/test.sh
+      - name: fenêtre Cocoa (session graphique de l'exécuteur)
+        run: ST_DISPLAY=ffi/st-display ./target/release/st --test ffi/tests/display-window.st

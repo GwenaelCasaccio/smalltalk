@@ -1,6 +1,7 @@
 # Intégration continue : formatage (cargo fmt), lint (clippy sans avertissement, règle du projet),
-# compilation (Linux x86_64, Linux aarch64, macOS arm64 ; binaires en artefacts, job jit), JIT sur les trois
-# (oracle : l'interpréteur ; code natif aarch64 exécuté sur Linux aarch64 et macOS arm64), tests
+# compilation (Linux x86_64, Linux aarch64 ; macOS arm64 dans macos.yml, verdict par le job macos ;
+# binaires en artefacts, systeme.yml), JIT (oracle : l'interpréteur ; code natif aarch64 exécuté sur
+# Linux aarch64 et macOS arm64), tests
 # complets (unitaires, intégration, Smalltalk, bureau, REPL, réseau TLS réel sur 127.0.0.1), et suivi
 # des performances (bancs d'essai : instructions de la VM par unité, déterministes, comparées à
 # bench/baseline.txt). Les tests tournent en --release, comme en local : les binaires `st`
@@ -117,100 +118,12 @@ jobs:
   # (mêmes sorties, mêmes erreurs, même compte d'instructions) ; sur aarch64 le code natif produit
   # par Cranelift est exécuté pour de vrai (tests/jit.rs compile aussi chaque région pour aarch64 et
   # x86_64 sur toutes les machines, sans l'exécuter).
-  # deux jobs par système, en parallèle : `base` (oracle du JIT, Lisp sous JIT, la première moitié
-  # des programmes Smalltalk à seuil 1) et `stl` (l'autre moitié, STL_SHARD)
-  jit:
-    name: JIT (${{ matrix.os }}, ${{ matrix.part }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
-        part: [base, stl]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
-        with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          # jit et test compilent la même chose en release : un seul cache par système
-          shared-key: release
-      # binaires (ancien job build) : même compilation release que les tests ci-dessous
-      - name: build
-        if: matrix.part == 'base'
-        run: cargo build --release --bins
-      - name: démo (factorielle de 10)
-        if: matrix.part == 'base'
-        run: ./target/release/vm
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: matrix.part == 'base'
-        with:
-          name: binaries-${{ matrix.os }}
-          path: |
-            target/release/vm
-            target/release/lisp
-            target/release/st
-          retention-days: 14
-      - name: oracle du JIT, portabilité, exécuteurs, VM enfants
-        if: matrix.part == 'base'
-        run: cargo test --release --test jit --test executor --test vmchildren
-      - name: programmes Lisp sous JIT synchrone à seuil 2 (presque tout en natif)
-        if: matrix.part == 'base'
-        run: VM_JIT=1 VM_JIT_SYNC=1 VM_JIT_THRESHOLD=2 cargo test --release --test lang --test golden --test programs --test introspect
-      # STL_TIMES=1 : la durée de chaque programme dans le journal (un programme qui ne finit pas
-      # est celui qui manque quand le job atteint sa limite ; --nocapture : sinon libtest garde
-      # stderr jusqu'à la fin du test)
-      - name: Smalltalk, JIT des méthodes à seuil 1 (méthodes traduites puis compilées en natif)
-        env:
-          STL_SHARD: ${{ matrix.part == 'base' && '0/2' || '1/2' }}
-          STL_TIMES: 1
-        run: ST_JIT_THRESHOLD=1 cargo test --release --test smalltalk smalltalk_programs -- --nocapture
-
-  # deux jobs par système, en parallèle : `smalltalk` (harnais Smalltalk et bureau réel, les deux
-  # plus longs binaires) et `autres` (tous les autres binaires, puis sans JIT)
-  test:
-    name: Tests (${{ matrix.os }}, ${{ matrix.part }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
-        part: [smalltalk, autres]
-    runs-on: ${{ matrix.os }}
-    # bloquant sur les trois systèmes : la suite complète (terminal, signaux, sockets, fils) passe
-    # sur macOS et Linux aarch64 depuis décembre 2026 (quatre exécutions de suite sur master)
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
-        with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          # jit et test compilent la même chose en release : un seul cache par système
-          shared-key: release
-      - name: build des tests
-        run: cargo test --release --no-run
-      - name: tests (Smalltalk, bureau réel)
-        if: matrix.part == 'smalltalk'
-        run: cargo test --release --no-fail-fast --test smalltalk --test tui
-      # toutes les cibles de `cargo test` sauf les deux de l'autre job (tests/fuzz.rs demande la
-      # feature fuzz : job fuzz)
-      - name: tests (les autres)
-        if: matrix.part == 'autres'
-        run: |
-          args=()
-          for f in tests/*.rs; do
-            n=$(basename "$f" .rs)
-            case "$n" in smalltalk|tui|fuzz) ;; *) args+=(--test "$n") ;; esac
-          done
-          cargo test --release --no-fail-fast --lib --bins "${args[@]}"
-          cargo test --release --doc
-      # le JIT est actif par défaut : l'interpréteur seul est vérifié aussi (Lisp et VM)
-      - name: tests sans JIT
-        if: matrix.part == 'autres'
-        run: VM_JIT=0 cargo test --release --no-fail-fast --lib --test golden --test lang --test jit --test programs
+  # JIT et tests complets sous Linux (x86_64, aarch64) : systeme.yml, partagé avec macos.yml
+  systeme:
+    name: Linux
+    uses: ./.github/workflows/systeme.yml
+    with:
+      os: '["ubuntu-latest", "ubuntu-24.04-arm"]'
 
   bench:
     name: Bancs d'essai (régressions)
@@ -282,21 +195,6 @@ jobs:
       - name: codec, protocole, GTK 4, fuzz du décodeur (60 s)
         run: FFI_GTK=1 FFI_FUZZ_SECONDS=60 xvfb-run -a ffi/test.sh
 
-  ffi-macos:
-    name: Écran natif sous macOS (assistant Cocoa)
-    runs-on: macos-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
-        with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - name: st-display (Cocoa), protocole en --headless
-        run: FFI_DISPLAY_ONLY=1 ffi/test.sh
-      - name: fenêtre Cocoa (session graphique de l'exécuteur)
-        run: ST_DISPLAY=ffi/st-display ./target/release/st --test ffi/tests/display-window.st
-
   image-corpus:
     name: Corpus d'images (écrites par une révision plus ancienne, migrées, démarrées)
     runs-on: ubuntu-latest
@@ -332,3 +230,44 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: notre fuzzer, chaque cible exécutée dans la VM (graine fixe ; docs/fuzz.md)
         run: cargo test --release --features fuzz --test fuzz
+
+  # verdict de macOS (macos.yml, workflow à part : une machine absente y fait échouer l'exécution
+  # entière). On attend son exécution pour le même commit : un job sans machine (annulé ou en échec
+  # sans aucune étape) est toléré ; une étape en échec, un délai dépassé ou une annulation en cours
+  # de route font échouer la CI. Seulement quand ci.yml est lancé pour lui-même (release.yml
+  # appelle macos.yml directement, sans tolérance).
+  macos:
+    name: macOS (étapes en échec bloquantes, machine absente tolérée)
+    if: github.workflow == 'CI'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      actions: read
+    steps:
+      - name: attente de macos.yml, puis verdict
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          run=""; tries=0
+          while :; do
+            tries=$((tries + 1))
+            json=$(gh api "repos/$REPO/actions/workflows/macos.yml/runs?head_sha=$SHA&event=$EVENT&per_page=1" --jq '.workflow_runs[0] // empty')
+            if [ -n "$json" ]; then
+              run=$(jq -r .id <<<"$json"); status=$(jq -r .status <<<"$json")
+              [ "$status" = completed ] && break
+            elif [ "$tries" -ge 15 ]; then
+              echo "aucune exécution de macos.yml pour $SHA ($EVENT)"; exit 1
+            fi
+            sleep 60
+          done
+          attempt=$(gh api "repos/$REPO/actions/runs/$run" --jq .run_attempt)
+          echo "exécution macOS : https://github.com/$REPO/actions/runs/$run (tentative $attempt)"
+          gh api --paginate "repos/$REPO/actions/runs/$run/attempts/$attempt/jobs" \
+            --jq '.jobs[] | [.name, (.conclusion // "aucune"), (.steps | length)] | @tsv' > jobs.tsv
+          cat jobs.tsv
+          awk -F'\t' '$3 == 0 && ($2 == "cancelled" || $2 == "failure") { print "machine absente (toléré) : " $1 }' jobs.tsv
+          bad=$(awk -F'\t' '$2 != "success" && $2 != "skipped" && !($3 == 0 && ($2 == "cancelled" || $2 == "failure"))' jobs.tsv)
+          if [ -n "$bad" ]; then echo "jobs macOS en échec :"; echo "$bad"; exit 1; fi
