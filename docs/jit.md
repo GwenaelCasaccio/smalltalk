@@ -73,8 +73,11 @@ de Cranelift), `VM_JIT_REGION=n` (taille des régions), `VM_JIT_ROOTS=lo-hi` (se
   par la table des entrées) : ses octets sont repris tels quels par `define_function_bytes`, sans
   Cranelift. Une région déjà compilée par un lancement précédent (même clé, instructions comparées en
   entier, comme le cache du processus) sert dès sa sonde. Empreinte : le programme `st`, l'ISA et ses
-  options (dont les extensions détectées du processeur), les variables `VM_JIT_*`. Somme SHA-256 en
-  tête, fichier ignoré en entier s'il est abîmé ; 32 Mo de code au plus (les régions du lancement
+  options (dont les extensions détectées du processeur), les variables `VM_JIT_*` qui changent le code
+  (pas `VM_JIT_STATS`, `VM_JIT_DUMP`, `VM_JIT_SHOWREGION`). Format `VMNAT3` : un en-tête (index des
+  régions) vérifié à l'ouverture, ignoré en entier s'il est abîmé ; les données projetées en mémoire
+  et vérifiées région par région au moment de servir (une région abîmée est refusée et recompilée) :
+  ouvrir un fichier de 45 Mo prend environ 50 µs. 64 Mo de code au plus (les régions du lancement
   d'abord, puis les plus récemment utilisées ; une région sans usage depuis 16 lancements est
   retirée) ; `ST_NO_NATIVE_CACHE=1` : sans. Deux lancements qui écrivent ensemble ne perdent rien :
   chacun relit le fichier et garde les régions de l'autre. Ce fichier est du code exécuté
@@ -87,6 +90,13 @@ de Cranelift), `VM_JIT_REGION=n` (taille des régions), `VM_JIT_ROOTS=lo-hi` (se
 
   Le format est dans `src/vm/nativefile.rs` (cible cargo-fuzz `native`). Les harnais ne l'ouvrent
   jamais.
+- **Préremplissage** : `st --warm` lance d'abord une préparation (runtime compilé et image, sans le
+  cache natif : les régions de la construction du noyau ne servent pas aux lancements qui reprennent
+  l'image), puis quelques programmes représentatifs embarqués (`WARM_PROGRAMS` : bancs `stcompile`,
+  `grammar`, `composite`, `desktop`, `windowmove`), chacun dans un processus, sur `MemFs` et sans
+  extensions. Chacun ajoute ses régions au fichier (fusion). Environ 12 s, 585 régions, 45 Mo ;
+  le premier lancement d'un programme part ensuite déjà en natif, y compris pour les programmes
+  qui ne sont pas dans la liste. `ST_WARM_ONLY=a,b` : seulement ces programmes (tests).
 - Le code natif est jeté quand le code de la VM change (redéfinition à chaud, image).
 
 ## Étage 2 : méthodes Smalltalk

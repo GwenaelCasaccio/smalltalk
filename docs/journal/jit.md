@@ -682,3 +682,51 @@ Sur ces lancements courts, le JIT des méthodes et l'optimiseur pèsent à ±10 
 `tests/image.rs` (cache entre processus) passe toujours.
 
 **Laissé à l'étape 4 (#135).** Le fichier livré à côté du programme, en lecture seule, vérifié par les sommes de la publication.
+
+### Étape 1 : cache prérempli (#132, 2026-12-18)
+
+**`st --warm`** (`src/bin/st.rs`, `warm`) :
+- une préparation (`--warm-program boot`, sans le cache natif) écrit le runtime compilé et l'image ;
+- puis chaque programme de `WARM_PROGRAMS` (bancs embarqués : `stcompile`, `grammar`, `composite`, `desktop`, `windowmove`) tourne dans un lancement de `st` (option cachée `--warm-program NOM`), sur `MemFs` et sans extensions ;
+- chacun reprend le fichier du précédent et y ajoute ses régions ;
+- `ST_WARM_ONLY=a,b` limite la liste (tests).
+
+La préparation à part compte : la première version prenait le premier lancement, qui construit le noyau et l'image, comme un programme. Ses 328 régions de construction, jamais servies ensuite, remplissaient la borne.
+
+**Format `VMNAT3`** (`src/vm/nativefile.rs`). Mesuré à l'étape 0, le fichier se lisait et se hachait en entier à chaque lancement : 51 ms pour 43 Mo, sur un démarrage de 218 ms. Désormais :
+- seul l'en-tête est vérifié à l'ouverture ; il contient l'index, avec la clé, l'alignement, l'âge, les tailles et la somme SHA-256 des données de chaque région ;
+- les données sont projetées en mémoire (`memmap2`) et vérifiées région par région au moment de servir ;
+- une région abîmée est refusée et recompilée ; une région reprise est réécrite avec sa somme d'origine, sans être relue, donc rien d'abîmé n'est « béni » par une réécriture.
+
+Ouvrir le fichier prérempli (585 régions, 45 Mo) prend **51 µs**. La borne passe à 64 Mo de code.
+
+**Clé.** `VM_JIT_STATS`, `VM_JIT_DUMP` et `VM_JIT_SHOWREGION` n'en font plus partie : ils ne changent pas le code. La mesure elle-même ouvrait sinon un autre fichier que les lancements ordinaires.
+
+**Mesures.** Temps réel, deux cœurs fixés, réglages par défaut. Les trois colonnes partent de la même base (`.code` et image) :
+- à froid : sans `.native` ;
+- après `--warm` : sur une copie du fichier prérempli ;
+- rempli : avec un fichier rempli par un lancement précédent du même programme.
+
+| programme | dans `--warm` | à froid | après `--warm` | rempli par lui-même |
+|---|---|---|---|---|
+| démarrage seul | oui | 236 ms | 181 ms | 181 ms |
+| fib | non | 636 ms | 270 ms | 351 ms |
+| dbtree | non | 1 141 ms | 363 ms | 430 ms |
+| pixels | non | 1 748 ms | 453 ms | 857 ms |
+| ocollection | non | 1 787 ms | 586 ms | 675 ms |
+| sheet | non | 2 238 ms | 877 ms | 1 158 ms |
+| composite | oui | 3 632 ms | 874 ms | 1 058 ms |
+| calendar | non | 8 341 ms | 3 939 ms | 2 410 ms |
+| windowmove | oui | 8 012 ms | 3 508 ms | 3 519 ms |
+| deck | non | 9 569 ms | 6 832 ms | 2 594 ms |
+
+Après `--warm`, la plupart des programmes vont **plus vite qu'avec leur propre cache**, même ceux qui ne sont pas dans la liste : 120 à 325 régions sont prêtes dès leurs sondes, contre 25 à 300. Font exception `deck` et `calendar`, dont les programmes passent par du code (plans, agenda) que la liste ne couvre pas : 220 et 185 régions reprises, le reste compilé sur place puis gardé.
+
+**Tests.**
+- `tests/image.rs` :
+  - `warm_fills_the_native_code_ahead_of_time` : `--warm` avec `ST_WARM_ONLY`, rien d'autre que les caches et l'image dans le répertoire, puis un programme qui n'est pas dans la liste reprend des régions du fichier (`disk > 0`) et donne la même sortie ;
+  - le test du cache entre processus distingue un en-tête abîmé (fichier ignoré) de données abîmées (région refusée), et ajoute le fichier modifiable par le groupe (ignoré, réécrit en 0600).
+- `src/vm/jit.rs` : une région aux données abîmées n'est jamais servie et n'est pas réécrite.
+- `src/vm/nativefile.rs` : mutations, y compris avec la somme de l'en-tête recalculée.
+
+**Pas fait.** `st --warm` n'est pas lancé de lui-même. Le cache se remplit au fil des lancements comme avant, et l'étape 4 (#135) livrera un fichier prérempli avec les archives.

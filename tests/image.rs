@@ -215,7 +215,8 @@ fn native_files(dir: &Path) -> Vec<PathBuf> {
 
 /// Code machine des régions du JIT de la VM gardé d'un lancement à l'autre (`<empreinte>.native`) :
 /// écrit au premier, repris par les suivants (autre processus, autres adresses : même sortie) ; un
-/// fichier abîmé ou étranger est ignoré (les régions sont recompilées) puis réécrit ;
+/// fichier à l'en-tête abîmé, étranger ou que d'autres peuvent écrire est ignoré, une région abîmée
+/// refusée (les régions sont recompilées), puis le fichier est réécrit ;
 /// ST_NO_NATIVE_CACHE=1 : ni lu ni écrit.
 #[test]
 fn the_native_code_of_regions_is_cached_across_launches() {
@@ -231,17 +232,49 @@ fn the_native_code_of_regions_is_cached_across_launches() {
         assert!(err.contains("native code loaded"), "{err}");
     }
     let good = std::fs::read(&files[0]).unwrap();
-    let mid = good.len() / 2;
-    let mut flipped = good.clone();
-    flipped[mid] ^= 0x55;
-    for bad in [good[..good.len() / 3].to_vec(), b"hello".to_vec(), flipped] {
-        std::fs::write(&files[0], &bad).unwrap();
+    let write = |data: &[u8], mode: u32| {
+        std::fs::write(&files[0], data).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&files[0], std::fs::Permissions::from_mode(mode)).unwrap();
+        }
+        #[cfg(not(unix))]
+        let _ = mode;
+    };
+    // en-tête abîmé (coupé, étranger, octet de l'index changé) : fichier ignoré en entier ; données
+    // d'une région abîmées : fichier lu, la région refusée au moment de servir (recompilée)
+    let mut index_flipped = good.clone();
+    index_flipped[60] ^= 0x55;
+    let mut data_flipped = good.clone();
+    *data_flipped.last_mut().unwrap() ^= 0x55;
+    for (bad, whole) in [
+        (good[..good.len() / 3].to_vec(), true),
+        (b"hello".to_vec(), true),
+        (index_flipped, true),
+        (data_flipped, false),
+    ] {
+        write(&bad, 0o600);
         let (out, err) = run(&dir, &[]);
         assert_eq!(out, EXPECTED);
-        assert!(err.contains("native code ignored") && err.contains("native code saved"), "{err}");
+        let note = if whole { "native code ignored" } else { "native code loaded" };
+        assert!(err.contains(note) && err.contains("native code saved"), "{err}");
         let (out, err) = run(&dir, &[]);
         assert_eq!(out, EXPECTED);
         assert!(err.contains("native code loaded"), "{err}");
+    }
+    // modifiable par le groupe : jamais lu (puis réécrit en 0600)
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        write(&good, 0o664);
+        let (out, err) = run(&dir, &[]);
+        assert_eq!(out, EXPECTED);
+        assert!(
+            err.contains("not private to the user") && err.contains("native code saved"),
+            "{err}"
+        );
+        assert_eq!(std::fs::metadata(&files[0]).unwrap().permissions().mode() & 0o777, 0o600);
     }
     let before = std::fs::read(&files[0]).unwrap();
     let prog = dir.join("prog.st");
@@ -255,4 +288,49 @@ fn the_native_code_of_regions_is_cached_across_launches() {
     assert_eq!(String::from_utf8_lossy(&out.stdout), EXPECTED);
     assert!(!String::from_utf8_lossy(&out.stderr).contains("native code"));
     assert_eq!(std::fs::read(&files[0]).unwrap(), before);
+}
+
+/// `st --warm` (épique #137, #132) : remplit d'avance le code machine des régions par des programmes
+/// embarqués, sur un système de fichiers en mémoire ; le premier lancement d'un autre programme reprend
+/// déjà des régions de ce fichier.
+#[test]
+fn warm_fills_the_native_code_ahead_of_time() {
+    let dir = temp_dir("warm");
+    let out = Command::new(env!("CARGO_BIN_EXE_st"))
+        .arg("--warm")
+        .env("ST_IMAGE_DIR", dir.join("images"))
+        .env("ST_WARM_ONLY", "stcompile")
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{err}");
+    assert!(err.contains("st --warm: stcompile") && err.contains("native code saved"), "{err}");
+    assert!(!err.contains("st --warm: grammar"), "{err}");
+    assert_eq!(native_files(&dir).len(), 1);
+    // rien d'autre que les caches et l'image dans le répertoire ; rien chez l'utilisateur
+    for e in std::fs::read_dir(dir.join("images")).unwrap() {
+        let p = e.unwrap().path();
+        assert!(
+            p.extension().is_some_and(|x| x == "native" || x == "code" || x == "img"),
+            "{}",
+            p.display()
+        );
+    }
+    let prog = dir.join("prog.st");
+    std::fs::write(&prog, PROGRAM).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_st"))
+        .arg(&prog)
+        .env("ST_IMAGE_DIR", dir.join("images"))
+        .env("VM_JIT_STATS", "1")
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout), EXPECTED);
+    let err = String::from_utf8_lossy(&out.stderr);
+    let disk: u64 = err
+        .split("disk: ")
+        .nth(1)
+        .and_then(|t| t.split(',').next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(0);
+    assert!(disk > 0, "{err}");
 }
