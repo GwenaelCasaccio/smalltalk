@@ -27,6 +27,11 @@ jobs:
     name: CI
     uses: ./.github/workflows/ci.yml
 
+  # macOS à part de ci.yml (voir macos.yml) : ici sans tolérance, une machine absente bloque aussi
+  macos:
+    name: macOS
+    uses: ./.github/workflows/macos.yml
+
   build:
     name: Binaires (${{ matrix.target }})
     strategy:
@@ -39,7 +44,7 @@ jobs:
             target: linux-aarch64
           - os: macos-latest
             target: macos-arm64
-    needs: ci
+    needs: [ci, macos]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:

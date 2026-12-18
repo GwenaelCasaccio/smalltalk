@@ -63,10 +63,11 @@ Un seul job prenait de 1 h à 2 h 30 : 2 h 23 pour les programmes et 30 min pour
 
 Le job « JIT (macos-latest, stl) » a été annulé plusieurs fois le 2026-12-18 (sur #313 et #316) sans qu'aucune étape ne commence : aucune machine macOS n'était disponible. La CI passait alors au rouge sans aucun défaut dans le code.
 
-Les jobs macOS (`jit` et `test` sur `macos-latest`, `ffi-macos`) sont maintenant en `continue-on-error`. Un job final, `macos`, lit leurs résultats par l'API de l'exécution :
-- un job annulé sans aucune étape (machine absente) est toléré ;
-- une étape en échec, un délai dépassé ou une annulation en cours de route font échouer la CI.
+Les jobs macOS sont dans un workflow à part, `macos.yml`. Les étapes de compilation, du JIT et des tests sont communes à Linux et à macOS dans `systeme.yml`, appelé par `ci.yml` avec les deux Linux et par `macos.yml` avec `macos-latest`. Le job `macos` de `ci.yml` attend l'exécution de `macos.yml` pour le même commit et le même événement, puis lit ses jobs :
+- un job sans aucune étape, annulé ou en échec (machine absente), est toléré ;
+- une étape en échec, un délai dépassé ou une annulation en cours de route font échouer la CI ;
+- sans exécution de `macos.yml` après 15 min, la CI échoue.
 
-Essai du filtre sur deux exécutions du jour :
-- la 50260870825 (job annulé sans étape) : tolérée ;
-- la 50254104465 (tout vert) : verte.
+Première tentative, en `continue-on-error` dans `ci.yml` : le verdict était juste, mais l'exécution entière restait en échec. Un job jamais pris par une machine porte l'annotation « The job was not acquired by Runner of type hosted even after multiple attempts » : c'est une panne d'infrastructure, que `continue-on-error` ne couvre pas, et aucun réglage dans un même workflow ne la rend verte.
+
+`release.yml` appelle `macos.yml` à côté de `ci.yml`, sans tolérance : les binaires macOS demandent une machine macOS. Une exécution de `macos.yml` relancée plus tard ne change pas le verdict déjà rendu : relancer aussi le job `macos` de la CI.
