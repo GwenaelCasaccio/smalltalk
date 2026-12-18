@@ -925,7 +925,7 @@ fn disk_read(path: &std::path::Path) -> (Option<Mapped>, String) {
 pub fn native_cache_open(dir: &std::path::Path, salt: &[u8]) -> Option<String> {
     let mut flags = settings::builder();
     flags.set("use_colocated_libcalls", "false").ok()?;
-    let isa = cranelift_native::builder().ok()?.finish(settings::Flags::new(flags)).ok()?;
+    let isa = host_isa_builder().ok()?.finish(settings::Flags::new(flags)).ok()?;
     let mut env: Vec<String> = std::env::vars()
         // celles qui ne changent pas le code produit n'en sont pas (statistiques, affichages)
         .filter(|(k, _)| k.starts_with("VM_JIT") && !matches!(k.as_str(), "VM_JIT_STATS" | "VM_JIT_DUMP" | "VM_JIT_SHOWREGION"))
@@ -1461,6 +1461,111 @@ fn max_region() -> usize {
         .unwrap_or(MAX_REGION)
 }
 
+/// Niveaux de processeur nommés (#133) : extensions de Cranelift et noms du processeur (tels que
+/// `std::arch` les détecte) qu'ils demandent. Du code compilé pour un niveau tourne sur toute machine
+/// qui l'a : un fichier `.native` d'un niveau sert ailleurs que sur la machine qui l'a compilé.
+#[cfg(target_arch = "x86_64")]
+const CPU_LEVELS: &[(&str, &[&str])] = &[
+    ("x86-64", &[]),
+    ("x86-64-v2", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cmpxchg16b"]),
+    (
+        "x86-64-v3",
+        &[
+            "sse3",
+            "ssse3",
+            "sse4.1",
+            "sse4.2",
+            "popcnt",
+            "cmpxchg16b",
+            "avx",
+            "avx2",
+            "bmi1",
+            "bmi2",
+            "fma",
+            "lzcnt",
+        ],
+    ),
+];
+#[cfg(target_arch = "aarch64")]
+const CPU_LEVELS: &[(&str, &[&str])] = &[("aarch64", &[])];
+#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+const CPU_LEVELS: &[(&str, &[&str])] = &[];
+
+/// Le processeur a cette extension (nom de `std::arch`).
+fn cpu_has(feature: &str) -> bool {
+    #[cfg(target_arch = "x86_64")]
+    {
+        match feature {
+            "sse3" => std::is_x86_feature_detected!("sse3"),
+            "ssse3" => std::is_x86_feature_detected!("ssse3"),
+            "sse4.1" => std::is_x86_feature_detected!("sse4.1"),
+            "sse4.2" => std::is_x86_feature_detected!("sse4.2"),
+            "popcnt" => std::is_x86_feature_detected!("popcnt"),
+            "cmpxchg16b" => std::is_x86_feature_detected!("cmpxchg16b"),
+            "avx" => std::is_x86_feature_detected!("avx"),
+            "avx2" => std::is_x86_feature_detected!("avx2"),
+            "bmi1" => std::is_x86_feature_detected!("bmi1"),
+            "bmi2" => std::is_x86_feature_detected!("bmi2"),
+            "fma" => std::is_x86_feature_detected!("fma"),
+            "lzcnt" => std::is_x86_feature_detected!("lzcnt"),
+            _ => false,
+        }
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        let _ = feature;
+        false
+    }
+}
+
+/// Nom de l'extension pour Cranelift (`has_…`).
+fn cranelift_flag(feature: &str) -> String {
+    format!("has_{}", feature.replace('.', ""))
+}
+
+/// Niveaux de processeur que cette machine peut exécuter, du plus bas au plus haut.
+pub fn cpu_levels() -> Vec<&'static str> {
+    CPU_LEVELS
+        .iter()
+        .filter(|(_, need)| need.iter().all(|f| cpu_has(f)))
+        .map(|(n, _)| *n)
+        .collect()
+}
+
+/// Constructeur de l'ISA de ce processus : les extensions détectées du processeur, ou un niveau nommé
+/// par `VM_JIT_CPU` (#133 : code portable ; dans la clé du fichier `.native` comme toute variable
+/// `VM_JIT_*` et par les options de l'ISA). Un niveau que la machine n'a pas, ou inconnu, est refusé
+/// (le JIT est alors coupé : jamais de code qui ne tournerait pas).
+fn host_isa_builder() -> Result<cranelift_codegen::isa::Builder, String> {
+    let level = std::env::var("VM_JIT_CPU").unwrap_or_default();
+    if level.is_empty() || level == "native" {
+        return cranelift_native::builder().map_err(|e| e.to_string());
+    }
+    let r = match CPU_LEVELS.iter().find(|(n, _)| *n == level) {
+        None => Err(format!("VM_JIT_CPU={level}: unknown level ({})", cpu_levels().join(", "))),
+        Some((_, need)) if !need.iter().all(|f| cpu_has(f)) => Err(format!(
+            "VM_JIT_CPU={level}: not supported by this processor ({})",
+            cpu_levels().join(", ")
+        )),
+        Some((_, need)) => level_isa_builder(need),
+    };
+    // dit une fois par processus : le JIT est coupé
+    static WARNED: std::sync::Once = std::sync::Once::new();
+    if let Err(e) = &r {
+        WARNED.call_once(|| eprintln!("vm: {e}; JIT disabled"));
+    }
+    r
+}
+
+/// Constructeur de l'ISA de la machine pour ces extensions seulement.
+fn level_isa_builder(need: &[&str]) -> Result<cranelift_codegen::isa::Builder, String> {
+    let mut b = cranelift_native::builder_with_options(false)?;
+    for f in need.iter() {
+        b.enable(&cranelift_flag(f)).map_err(|e| format!("{f}: {e}"))?;
+    }
+    Ok(b)
+}
+
 fn new_module() -> Option<JITModule> {
     let mut flags = settings::builder();
     flags.set("use_colocated_libcalls", "false").ok()?;
@@ -1480,7 +1585,7 @@ fn new_module() -> Option<JITModule> {
             },
         )
         .ok()?;
-    let isa = cranelift_native::builder().ok()?.finish(settings::Flags::new(flags)).ok()?;
+    let isa = host_isa_builder().ok()?.finish(settings::Flags::new(flags)).ok()?;
     Some(JITModule::new(JITBuilder::with_isa(isa, default_libcall_names())))
 }
 

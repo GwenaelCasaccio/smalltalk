@@ -730,3 +730,27 @@ Après `--warm`, la plupart des programmes vont **plus vite qu'avec leur propre 
 - `src/vm/nativefile.rs` : mutations, y compris avec la somme de l'en-tête recalculée.
 
 **Pas fait.** `st --warm` n'est pas lancé de lui-même. Le cache se remplit au fil des lancements comme avant, et l'étape 4 (#135) livrera un fichier prérempli avec les archives.
+
+### Étape 2 : niveau de processeur nommé (#133, 2026-12-18)
+
+**`VM_JIT_CPU`** (`host_isa_builder`, `src/vm/jit.rs`). Les régions se compilent pour un niveau nommé (`x86-64`, `x86-64-v2`, `x86-64-v3` ; `aarch64`) au lieu des extensions que `cranelift_native` détecte :
+- l'ISA part de `builder_with_options(false)`, sans détection, et n'active que les extensions du niveau ;
+- un niveau que la machine n'a pas (extensions testées par `is_x86_feature_detected!`) ou inconnu coupe le JIT. Le message est dit une fois et donne les niveaux de la machine : jamais de code qui ne tournerait pas ;
+- la clé du fichier `.native` porte déjà les options de l'ISA et les variables `VM_JIT_*`, donc chaque niveau a son fichier ;
+- `cpu_levels()` donne les niveaux de la machine, pour #135 (choisir le fichier livré du niveau le plus haut).
+
+**Mesures** (`bench/cycles.sh`, JIT des méthodes coupé, cache rempli, médiane de 5 lancements, deux séries alternées) :
+
+| banc | code de la machine (AVX2, BMI2) : Mcycles / Minstr | `x86-64` de base : Mcycles / Minstr |
+|---|---|---|
+| composite | 1 715 / 6 655 et 1 696 / 6 604 | 1 694 / 6 587 et 1 715 / 6 650 |
+| windowmove | 5 146 / 18 950 et 5 156 / 18 999 | 5 142 / 18 873 et 5 135 / 18 904 |
+
+Aucune différence au-delà du bruit. Le code des régions est fait d'entiers, de chargements et de sauts : Cranelift n'y place presque jamais d'extension. Une première série à trois lancements, machine chargée, variait du simple au double sur les petits bancs, pour tous les niveaux (IPC de 1,6 à 4) : bruit.
+
+**Vérifié sous qemu.** `qemu-x86_64 -cpu qemu64,-sse4.1,-sse4.2,-popcnt,-ssse3` avec `VM_JIT_CPU=x86-64` : `bench/fib.st` compile 35 régions et les exécute, sans échec, sur un processeur émulé qui n'a pas ces extensions. Sur aarch64, un seul niveau (sans LSE ni PAuth), compilé par le test croisé déjà présent (`the_smalltalk_runtime_compiles_for_aarch64`).
+
+**Test.** `tests/image.rs` `regions_compile_for_a_named_processor_level` :
+- même sortie avec le code de la machine et avec le niveau de base ;
+- un fichier `.native` par niveau, repris par le lancement suivant ;
+- un niveau inconnu coupe le JIT, avec un seul message, sans changer la sortie.

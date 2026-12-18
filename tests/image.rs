@@ -334,3 +334,50 @@ fn warm_fills_the_native_code_ahead_of_time() {
         .unwrap_or(0);
     assert!(disk > 0, "{err}");
 }
+
+/// Niveaux de processeur nommés (épique #137, #133) : `VM_JIT_CPU` fait compiler les régions pour un
+/// niveau de base (code portable) ; même sortie que le code de la machine, un fichier `.native` à part
+/// par niveau (la clé porte les extensions) ; un niveau inconnu ou que la machine n'a pas coupe le JIT
+/// (dit une fois) sans changer la sortie.
+#[test]
+fn regions_compile_for_a_named_processor_level() {
+    let base = if cfg!(target_arch = "x86_64") {
+        "x86-64"
+    } else if cfg!(target_arch = "aarch64") {
+        "aarch64"
+    } else {
+        return;
+    };
+    let dir = temp_dir("cpu");
+    let launch = |level: &str| {
+        let prog = dir.join("prog.st");
+        std::fs::write(&prog, PROGRAM).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_st"))
+            .arg(&prog)
+            .env("ST_IMAGE_DIR", dir.join("images"))
+            .env("VM_JIT_CPU", level)
+            .env("VM_JIT_STATS", "1")
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        (
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    let (out, err) = launch("native");
+    assert_eq!(out, EXPECTED);
+    assert!(!err.contains("JIT disabled"), "{err}");
+    let (out, err) = launch(base);
+    assert_eq!(out, EXPECTED);
+    assert!(!err.contains("JIT disabled") && !err.contains("regions: 0,"), "{err}");
+    assert_eq!(native_files(&dir).len(), 2);
+    // repris par le lancement suivant du même niveau
+    let (out, err) = launch(base);
+    assert_eq!(out, EXPECTED);
+    assert!(!err.contains("disk: 0,"), "{err}");
+    let (out, err) = launch("x86-64-v9");
+    assert_eq!(out, EXPECTED);
+    assert_eq!(err.matches("unknown level").count(), 1, "{err}");
+    assert!(err.contains("JIT disabled") && err.contains(base), "{err}");
+}

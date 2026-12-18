@@ -90,6 +90,13 @@ de Cranelift), `VM_JIT_REGION=n` (taille des régions), `VM_JIT_ROOTS=lo-hi` (se
 
   Le format est dans `src/vm/nativefile.rs` (cible cargo-fuzz `native`). Les harnais ne l'ouvrent
   jamais.
+- **Niveau de processeur** : par défaut, les régions sont compilées pour les extensions détectées
+  du processeur. `VM_JIT_CPU=x86-64|x86-64-v2|x86-64-v3` (`aarch64` sur ARM ; `native` : par défaut)
+  les compile pour un niveau nommé : ce code tourne sur toute machine qui a ce niveau, et son fichier
+  `.native` (clé à part : elle porte les extensions) peut servir ailleurs. Un niveau inconnu, ou que
+  la machine n'a pas, coupe le JIT (dit une fois, avec les niveaux de la machine). Coût mesuré du
+  niveau de base contre le code de la machine : nul, aux erreurs de mesure près (le code de la VM
+  n'utilise presque aucune extension).
 - **Préremplissage** : `st --warm` lance d'abord une préparation (runtime compilé et image, sans le
   cache natif : les régions de la construction du noyau ne servent pas aux lancements qui reprennent
   l'image), puis quelques programmes représentatifs embarqués (`WARM_PROGRAMS` : bancs `stcompile`,
