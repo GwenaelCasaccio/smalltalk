@@ -36,7 +36,8 @@ de Cranelift), `VM_JIT_REGION=n` (taille des régions), `VM_JIT_ROOTS=lo-hi` (se
 ## Étage 1 : instructions de la VM
 
 - **Régions** : depuis une entrée chaude (cible d'appel, retour d'appel, cible d'un saut arrière),
-  les instructions atteintes sans suivre les appels, 2 000 au plus ; une fonction native par région,
+  les instructions atteintes sans suivre les appels, 2 000 au plus, prises dans l'ordre des adresses à
+  partir de la racine (puis celles d'avant elle) ; une fonction native par région,
   avec une entrée par début de bloc. Un saut hors de la région reprend par le trampoline,
   en conservant la pile et le compte d'instructions.
 - **Compte exact** : à l'entrée d'un bloc de n instructions, le compte à rebours de la tranche est

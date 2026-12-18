@@ -1776,6 +1776,33 @@ struct Region {
     blocks: Vec<BlockInfo>,
 }
 
+/// Débuts de blocs à parcourir, pris dans l'ordre des adresses à partir de la racine (puis ceux
+/// d'avant elle) : quand la région atteint sa taille, elle couvre le code qui suit sa racine. Une
+/// fonction plus grande qu'une région (méthode traduite par le JIT des méthodes : une boucle qui
+/// choisit son bloc par `pc`) ne fait donc pas repartir chaque région de son début ; sans limite
+/// atteinte, les mêmes blocs que dans tout autre ordre (#315).
+struct Work {
+    root: u64,
+    heap: std::collections::BinaryHeap<std::cmp::Reverse<(bool, u64)>>,
+}
+
+impl Work {
+    fn new(root: u64) -> Work {
+        let mut w = Work {
+            root,
+            heap: Default::default(),
+        };
+        w.push(root);
+        w
+    }
+    fn push(&mut self, s: u64) {
+        self.heap.push(std::cmp::Reverse((s < self.root, s)));
+    }
+    fn pop(&mut self) -> Option<u64> {
+        self.heap.pop().map(|std::cmp::Reverse((_, s))| s)
+    }
+}
+
 impl Region {
     /// Débuts de blocs atteints depuis `root` : cibles de sauts, suites des branches, retours
     /// d'appel, instruction qui suit une instruction rendue à l'interpréteur.
@@ -1785,7 +1812,7 @@ impl Region {
             return None;
         }
         let mut starts: BTreeSet<u64> = BTreeSet::new();
-        let mut work = vec![root];
+        let mut work = Work::new(root);
         let mut seen = 0usize;
         while let Some(s) = work.pop() {
             if s >= n || starts.contains(&s) {
@@ -3226,5 +3253,43 @@ mod disk_tests {
         }
         *disk().lock().unwrap() = None;
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod region_tests {
+    use super::*;
+
+    /// Une boucle qui choisit son bloc par des tests en chaîne (forme d'une méthode traduite par le
+    /// JIT des méthodes), plus grande qu'une région : la région d'une racine prise au milieu couvre le
+    /// code qui la suit, pas le début de la boucle déjà couvert par une autre (#315).
+    #[test]
+    fn a_region_covers_the_code_after_its_root() {
+        let mut code = Vec::new();
+        for k in 0..50u64 {
+            let next = 10 * (k + 1);
+            code.extend([
+                Instr::Push(1),
+                Instr::JmpIfFalse(next),
+                Instr::Push(2),
+                Instr::Pop,
+                Instr::Push(3),
+                Instr::Pop,
+                Instr::Push(4),
+                Instr::Pop,
+                Instr::Pop,
+                Instr::Jump(0),
+            ]);
+        }
+        code.push(Instr::Halt);
+        let view = CodeView::build(&code, None);
+        let root = 300;
+        let region = Region::discover(&view, root, 100).unwrap();
+        assert!(region.blocks.iter().all(|b| b.start >= root), "{:?}", region.blocks);
+        assert!(region.blocks.iter().any(|b| b.start >= root + 90));
+        // sans limite atteinte, tout le code atteint, début de la boucle compris
+        let all = Region::discover(&view, root, 10_000).unwrap();
+        assert!(all.blocks.iter().any(|b| b.start == 0));
+        assert_eq!(all.blocks.len(), Region::discover(&view, 0, 10_000).unwrap().blocks.len());
     }
 }
