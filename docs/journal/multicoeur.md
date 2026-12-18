@@ -171,3 +171,46 @@ disposition du tas (le programme passait avec le compilateur Lisp et dans la CLI
   ne la voyait pas avant (le défaut ressortait plus tard en adresse invalide).
 Vérifié : `99-vmworld-shared`, les programmes `become`, `15-gc`, `41-identity`, `81-weak`,
 `66-db-lazy`, `99-world` sous les cinq variantes.
+
+## Étape 3 : parallélisme de données (#228, 2026-12-18)
+
+**Ce qui a été fait.** `st/kernel/88-vmworldparallel.st` ajoute :
+- `Workers`, un groupe de VM créées depuis le modèle au premier usage ;
+- `parallelCollect:`, `parallelDo:`, `parallelInject:into:` et `parallelMap:reduce:` sur les collections ordonnées.
+
+La collection est coupée en morceaux contigus, au plus un par VM. Chaque morceau part par `root evaluate: '[:c | c collect: <bloc>]' with: morceau`, et les promesses sont attendues dans l'ordre. Le guide est `docs/multicoeur.md`.
+
+**Envoyer un bloc.** Une autre VM n'a ni les objets ni le code de l'hôte, donc un bloc y est recompilé depuis son texte. Les blocs n'ont pas de source à eux.
+- `BlockSource` recompile la méthode d'origine avec `StBlockLocator`, un `StCompiler` qui note de quel nœud de l'arbre vient chaque bloc. Le bloc est ensuite suivi par sa place parmi les littéraux : les deux compilateurs produisent les mêmes méthodes, et les nœuds gardent leurs positions dans le texte.
+- Le même arbre donne les noms libres (`freeNames`). Un bloc qui dépend de son contexte est refusé avant l'envoi.
+- Pour que les blocs d'un `Eval` aient un texte, les deux chargeurs gardent maintenant le texte d'un `Eval` (et d'une instruction isolée, pour le chargeur Smalltalk) en source de sa méthode `#doit`, comme `StCompiler class>>compileDoIt:in:` le faisait déjà pour le Workspace :
+  - Smalltalk : `StLoader>>bodyTextOf:` ;
+  - Lisp : `run-doit-source!`, et le parseur garde toujours le texte d'un `Eval`.
+- Le cache des compilations (`StCache`) garde ce texte avec la méthode.
+
+**Erreurs.** La première promesse rompue détruit les VM du groupe, ce qui abandonne les travaux en cours ; elles sont refaites au prochain usage.
+
+**Mesures en temps réel.** Banc `MC=collect` (`bench/multicore.sh`, scénario ajouté), 3 millions de tours par élément, un élément par VM, `VM_POOL_THREADS` = nombre de VM :
+
+| VM | `collect:` ici | `parallelCollect:` | accélération |
+|---|---|---|---|
+| 1 | 279 ms | 301 ms | 0,92 |
+| 2 | 488 ms | 348 ms | 1,39 |
+| 4 | 856 ms | 308 ms | 2,78 |
+| 8 | 1 746 ms | 407 ms | 4,28 |
+
+Une VM ouvrière fait son élément en environ 300 ms, et la boucle de l'hôte en environ 220 ms (JIT déjà chaud). Sur 4 VM, le travail prend donc le temps d'un seul élément. Les coûts fixes d'un appel (texte du bloc, morceaux, Wire) sont de 2 à 5 ms. Un premier passage à 4 VM avait donné 415 ms, refait deux fois à 308 et 316 ms : c'était du bruit de la machine.
+
+**Tests.** `tests/stl/88-parallel.st` couvre :
+- les morceaux ;
+- le texte et la clôture des blocs (variable capturée, `self`, `^`, globale, bloc imbriqué) ;
+- les mêmes résultats qu'en séquentiel ;
+- les réductions, un bloc en texte, les collections vides ;
+- les refus ;
+- l'erreur qui rompt l'opération puis le groupe refait ;
+- les messages des collections.
+
+**Pas fait.**
+- Les pipelines.
+- L'analyse de flot de #217 pour la clôture : l'arbre suffit.
+- Un `Workers` de la taille du nombre de cœurs : ce nombre n'est pas lisible depuis le Smalltalk, la taille par défaut est 4.

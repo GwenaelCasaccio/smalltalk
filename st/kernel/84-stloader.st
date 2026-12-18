@@ -11,7 +11,7 @@
  StSourceItems : les structures que rendaient ces primitives (modèles, changesets), calculées
  depuis l'arbre de StParser."
 Object subclass: StLoader [
-  | ok result errors record item source fallback |
+  | ok result errors record item source fallback programText |
   "texte chargé ; vrai si tout s'est bien passé (erreurs affichées) ; par le cache compilé (StCache)
    si le texte y est"
   StLoader class >> load: aString [ ^self new loadUsingCache: aString ]
@@ -64,6 +64,7 @@ Object subclass: StLoader [
   load: aString interactive: interactive [
     | tree items i it |
     ok := true. result := nil.
+    programText := aString.
     tree := self compiling: [[StParser parseProgram: aString] on: StParseError do: [:e |
       record isNil ifFalse: [record add: {#parseError. e line. e messageText}].
       self error: e line message: e messageText. nil]].
@@ -89,17 +90,32 @@ Object subclass: StLoader [
         ifTrue: [{#class. it kind. it name. it superclassName. it line. OrderedCollection new. OrderedCollection new. it categoryPragma}]
         ifFalse: [{#doit. nil}].
       record add: item].
-    (it isKindOf: StDoItNode) ifTrue: [^self runTemporaries: #() statements: {it expression}].
-    (it isKindOf: StEvalNode) ifTrue: [^self runTemporaries: it temporaries statements: it statements].
+    (it isKindOf: StDoItNode) ifTrue: [^self runTemporaries: #() statements: {it expression} source: (self textOf: it expression)].
+    (it isKindOf: StEvalNode) ifTrue: [^self runTemporaries: it temporaries statements: it statements source: (self bodyTextOf: it)].
     (it isKindOf: StClassNode) ifTrue: [^self loadClass: it]
   ]
   "instructions exécutées ; result = valeur de la dernière"
-  runTemporaries: temps statements: stmts [
+  runTemporaries: temps statements: stmts [ ^self runTemporaries: temps statements: stmts source: nil ]
+  "texte d'un nœud dans le programme chargé (nil sans positions)"
+  textOf: aNode [ ^(programText isNil or: [aNode isNil]) ifTrue: [nil] ifFalse: [aNode sourceIn: programText] ]
+  "texte entre les crochets d'un Eval (sa séquence n'a pas de positions)"
+  bodyTextOf: anEvalNode [
+    | t i |
+    t := self textOf: anEvalNode.
+    t isNil ifTrue: [^nil].
+    i := t indexOf: $[.
+    (i = 0 or: [t last ~= $]]) ifTrue: [^nil].
+    ^t copyFrom: i + 1 to: t size - 1
+  ]
+  "le texte gardé en source de la méthode #doit, comme StCompiler class>>compileDoIt:in: (le texte
+   d'un bloc s'y retrouve : BlockSource, parallélisme des collections)"
+  runTemporaries: temps statements: stmts source: aString [
     | c m |
     c := StCompiler new.
     m := self compiling: [c compileDoItTemporaries: temps statements: stmts in: UndefinedObject].
     self noteDoIt: m.
     m isNil ifTrue: [^self error: c errorLine message: c errorMessage].
+    aString isNil ifFalse: [m instVarAt: 9 put: aString].
     self run: m
   ]
   run: m [ result := m primRunWithReceiver: nil ]

@@ -91,10 +91,12 @@ TestCase subclass: InventoryTest [
    Fs (heure d'un déploiement) ; 810 -> 814 (étape 8, droits) : fichiers des utilisateurs et des
    objets rangés (DbSecurity load, save, assign:policy:), mots de passe (DbUser : Crypto) ;
    814 -> 823 (étape 9, secours) : restauration (copie des segments, horizon), trames brutes du
-   secours (DbLog appendRaw:, rawFramesFrom:), verrou du journal du secours"
+   secours (DbLog appendRaw:, rawFramesFrom:), verrou du journal du secours ; #serviceMethods 792 -> 793 (2026-12-18) :
+   Workers >> worldAt:, les VM du parallélisme de données créées depuis le modèle (multicœur, étape 3) ;
+   #writtenClassVariables 206 -> 207 : Workers Default, le groupe de VM partagé des collections"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 823) #(#stateMethods 18)
-       #(#writtenClassVariables 207) #(#stateClassVariables 20) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 824) #(#stateMethods 18)
+       #(#writtenClassVariables 208) #(#stateClassVariables 20) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [
     | s |

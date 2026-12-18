@@ -128,6 +128,28 @@
             na)))))
 
 ; exécute des instructions et garde la valeur de la dernière dans `st-result`
+; idem, le texte entre les crochets de l'Eval (g : son texte, ou 0) gardé en source de la méthode
+; #doit, comme le chargeur Smalltalk (StLoader>>bodyTextOf:)
+(define (run-doit-source! temps stmts g)
+  (let ((m (compile-doit! temps stmts)))
+    (if (= m 0)
+        (load-error! cg-err-line cg-msg)
+        (begin
+          (if g (oop-at-put! m m-source (eval-body-string g)))
+          (set! st-result (st-run-method m st-nil))))))
+
+; texte entre le premier [ et le dernier ] de g (chaîne C), en String ; nil sans crochets
+(define (eval-body-string g)
+  (let ((n (str-len g)) (i 0) (j 0))
+    (while (and (< i n) (!= (aref u8 g i) 91)) (set! i (+ i 1)))
+    (set! j (- n 1))
+    (while (and (> j i) (!= (aref u8 g j) 93)) (set! j (- j 1)))
+    (if (>= i j)
+        st-nil
+        (let ((o (oop-alloc cls-string fmt-bytes (- j i 1))))
+          (memcpy (+ o 24) (+ g i 1) (- j i 1))
+          o))))
+
 (define (run-doit! temps stmts)
   (let ((m (compile-doit! temps stmts)))
     (if (= m 0)
@@ -212,7 +234,7 @@
        (let ((stmts (vec-new)))
          (vec-push! stmts (node-a it))
          (run-doit! (vec-new) stmts)))
-      ((= k n-eval) (run-doit! (node-a it) (node-b it)))
+      ((= k n-eval) (run-doit-source! (node-a it) (node-b it) (node-g it)))
       ((= k n-class) (load-class! it)))))
 
 ; charge un texte source ; renvoie 1 si tout s'est bien passé ; avec le compilateur Smalltalk

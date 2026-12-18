@@ -1,5 +1,5 @@
 "Multicœur, étape 0 (#225) : mesures de référence en temps réel (lancé par bench/multicore.sh).
- $MC : scénario (vm, wire, gc, parallel, pipeline, chatty, transfer) ; $MC_VMS : nombre de VM
+ $MC : scénario (vm, wire, gc, parallel, collect, pipeline, chatty, transfer) ; $MC_VMS : nombre de VM
  (parallel, pipeline, chatty ; 4) ; $MC_WORK : tours de boucle par VM (parallel ; 3000000) ;
  $MC_MSGS : messages (chatty ; 2000). Lit /proc/self/status pour la mémoire résidente ; n'écrit
  aucun fichier. Chaque ligne : « clé valeur unité » (relue par le script)."
@@ -111,6 +111,24 @@ Object subclass: McBench [
     self line: n printString , ' VM ensemble' value: tn // 1000 unit: 'ms'.
     self line: 'accélération' value: n * t1 * 100 // (tn max: 1) unit: '/100'.
     ws do: [:w | w kill]
+  ]
+
+  "--- parallélisme de données (#228) : parallelCollect: d'une collection de n éléments (un
+   calcul de MC_WORK tours chacun) par un groupe de n VM, contre collect: ici"
+  McBench class >> collect [
+    | n work data w t1 tn r1 rn |
+    n := self env: 'MC_VMS' default: 4.
+    work := self env: 'MC_WORK' default: 3000000.
+    data := (1 to: n) collect: [:i | work].
+    w := Workers new: n.
+    w collect: [:k | k] over: data.
+    t1 := self us: [r1 := data collect: [:k | | s | s := 0. 1 to: k do: [:i | s := s + (i \\ 7)]. s]].
+    tn := self us: [rn := w collect: [:k | | s | s := 0. 1 to: k do: [:i | s := s + (i \\ 7)]. s] over: data].
+    r1 = rn ifFalse: [self error: 'résultats différents'].
+    self line: 'collect: ici' value: t1 // 1000 unit: 'ms'.
+    self line: 'parallelCollect: ' , n printString , ' VM' value: tn // 1000 unit: 'ms'.
+    self line: 'accélération' value: t1 * 100 // (tn max: 1) unit: '/100'.
+    w kill
   ]
 
   "--- pipeline : un message traverse n VM à la suite (chacune le passe à la suivante)"

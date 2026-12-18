@@ -301,6 +301,10 @@ TypeDeclarations subclass: KernelFactTypes [
       'allButLastDo: any -> self'
       'atAllPut: any -> self'
       'copyFrom: any -> SequenceableCollection<any>'
+      'parallelCollect: any -> Array'
+      'parallelDo: any -> self'
+      'parallelInject: any into: any -> any'
+      'parallelMap: any reduce: any -> any'
       'readStream -> ReadStream').
     env class: 'Set' ivars: #(
       'dict'
@@ -415,6 +419,8 @@ TypeDeclarations subclass: KernelFactTypes [
     env classSide: 'Behavior' sigs: #(
       'primReshape: any -> Integer').
     env class: 'BlockClosure' sigs: #(
+      'isClosed -> Boolean'
+      'sourceText -> String | nil'
       'withSelector: any -> self').
     env class: 'Boolean' sigs: #(
       'outlineLiteral -> String').
