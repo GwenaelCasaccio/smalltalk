@@ -1,0 +1,26 @@
+(6 true true true )
+0
+(6 (1 2 3 ) )
+1
+(7 (1 2 3 4 ) )
+'db: bad replicated frame'
+('lock' 'log-000001' )
+(true 9 )
+'db: replication denied'
+(9 () )
+'db: standby out of step (segment 1 position 3)'
+(1 2 3 4 )
+(10 (1 2 3 4 ) )
+11
+'db: standby was promoted'
+(3 2 )
+(5 ('trois-plus' ) )
+100
+0
+33
+0
+'db: no commit 99'
+'db: commit 3 is before the retention horizon (4)'
+'db: unknown tag 'aucune''
+'db: restore destination exists: /pit-c3'
+(false false false )

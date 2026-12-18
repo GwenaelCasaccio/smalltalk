@@ -1,0 +1,22 @@
+a DbGemPool(2 gems)
+20100
+1
+1
+1000
+1000
+0
+(-1 -1 )
+41
+48
+'db: a gem request is the source of a block [:db | ...]'
+#WorldError
+41
+#WorldError
+(2 1 )
+(41 41 )
+141
+#BrokenPromise
+'db: a gem request is a string'
+141
+200
+#BrokenPromise

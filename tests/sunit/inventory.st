@@ -75,10 +75,26 @@ TestCase subclass: InventoryTest [
    avec un argument (étape 2 : le hachage d'identité propre d'un mandataire) ; 323 -> 327 :
    LiveObjectMirror >> primClassOf:, primBasicSizeOf:, primBasicAt:of:, primInstVarAt:of:, les
    primitives existantes objectClass, objectBasicSize, objectBasicAt et objectInstVarAt avec l'objet
-   en argument (étape 4 : un miroir ne déclenche pas le mandataire qu'il regarde)"
+   en argument (étape 4 : un miroir ne déclenche pas le mandataire qu'il regarde) ; #serviceMethods 792 -> 795 (2026-12-17) : les gems
+   de la base objet serveur (épique #283, étape 3) : DbGem class >> blockFrom: (Compiler : la requête
+   compilée dans la gem), share (Smalltalk shareHeap : le modèle de gem en segment commun),
+   DbGemPool >> setStone:warm:size: (VmWorld fromTemplate : le modèle de gem) ; #writtenClassVariables
+   206 -> 207 : DbGem Current (déclarée partagée), la gem de la VM (une par VM enfant) ; #serviceMethods
+   795 -> 797 (étape 5, index et requêtes) : ObjectDB >> existingSession (Processor : la session du
+   processus sans la créer), DbPathIndex class >> classNamed: (Smalltalk : classe d'un type déclaré) ;
+   797 -> 803 (étape 6, GC de la base) : fichiers de la base (Fs) — étiquettes (tags, writeTags:),
+   segment rendu (DbLog >> retire:first:last:, goneRangeOf:), accès exclusif (exclusiveDo:), heure
+   de la rétention (gcSegment:report:locking:) ; 803 -> 806 : lectures d'un seul tenant (Smalltalk
+   withoutInterrupts : ObjectDB >> recordFor:at:, gcSweep:locking:, liste des versions raccourcie par
+   l'élagage d'un commit concurrent) ; 806 -> 810 (étape 7, code dans la base) : StLoader (installer
+   une version), Smalltalk (classe locale d'une version), Processor (whenQuiet: : les autres sessions),
+   Fs (heure d'un déploiement) ; 810 -> 814 (étape 8, droits) : fichiers des utilisateurs et des
+   objets rangés (DbSecurity load, save, assign:policy:), mots de passe (DbUser : Crypto) ;
+   814 -> 823 (étape 9, secours) : restauration (copie des segments, horizon), trames brutes du
+   secours (DbLog appendRaw:, rawFramesFrom:), verrou du journal du secours"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 792) #(#stateMethods 18)
-       #(#writtenClassVariables 206) #(#stateClassVariables 20) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 823) #(#stateMethods 18)
+       #(#writtenClassVariables 207) #(#stateClassVariables 20) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [
     | s |

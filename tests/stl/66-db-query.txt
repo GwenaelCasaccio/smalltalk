@@ -1,0 +1,33 @@
+a DbIndexedSet(300 element(s) (#age ) (#address #city ))
+300
+'index (#age ) = 30'
+'index (#address #city ) = 'Lyon''
+'index (#age ) >= 10'
+'index (#age ) between 10 and 12'
+'scan of 300 element(s)'
+'scan of 300 element(s)'
+'scan of 300 element(s)'
+(true true true true true true true true true true )
+(4 0 60 40 12 11 0 0 4 0 )
+(4 49 )
+(4 363 )
+('neuf' 'p1' 'p167' 'p257' 'p77' )
+('neuf' 'p1' )
+0
+300
+('autre' 'p1' 'p167' 'p257' 'p3' 'p77' )
+('neuf' 'p1' 'p167' 'p257' 'p77' )
+'index (#name ) = 'p17''
+('p17' )
+'db: QPerson does not understand #adress (index path)'
+'db: index keys of type QAddress are not ordered'
+#string
+nil
+#DbError
+OrderedCollection ()
+2
+2
+OrderedCollection ()
+true
+(#people #plain )
+OrderedCollection ()

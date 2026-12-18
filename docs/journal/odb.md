@@ -239,3 +239,316 @@ Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.m
   - un client par le réseau (nœuds sur MemNet), dont le bail revient au suivant quand son lien
     tombe ;
   - quatre clients avec points de reprise et oubli fréquents.
+
+## Base objet serveur, étape 3 : gems (#287, 2026-12-17)
+
+Une **gem** est une VM enfant qui sert des requêtes sur la base partagée : client du coordinateur
+(`ObjectDB connect: Vat parent`, la facette offerte par le parent), une session par gem, un
+processus de travail qui exécute les requêtes l'une après l'autre (`89-dbgem.st`).
+- `DbGem` (dans la gem, une par VM : `DbGem current`) : `run: '[:db | …]'` (transaction,
+  recommencée en cas de conflit après une attente qui grandit et diffère d'une gem à l'autre —
+  sans elle, des gems qui se disputent un objet dans un ordre déterministe perdaient chaque fois
+  face à la même), `read:` (begin, bloc, abort). La requête est la source d'un bloc à un argument
+  (compilée dans la gem ; sinon `DbError`).
+- `DbGemPool on: stone size: n [warm: source]` (dans l'hôte) : un **modèle de gem** (VM du modèle
+  des conteneurs, connectée, éventuellement préchauffée par une lecture, puis `Smalltalk
+  shareHeap` : tas compacté et posé en segment commun, code -6 de `primGcStep:`, `gc-share!` de
+  #226), puis n copies (`cloneOf:`, copie à l'écriture) qui se reconnectent chacune par leur
+  propre facette (`DbGem reconnect: n`, `ObjectDB reconnect:`). `run:`/`read:` prennent une gem
+  libre (file), `timeoutMs:` : une gem qui dépasse est tuée et remplacée par une copie du modèle.
+- Clients légers : `pool access` (`DbGemAccess`) ne donne que `run:`/`read:`, en promesses
+  (travail dans un processus à part) ; `serviceFor:` pour un nœud (`Node service:`) : un pair
+  obtient la facette, jamais le groupe, le modèle ni le coordinateur.
+
+**Lecture groupée** (`DbStone >> fetch:at:`, `DbStoneLog >> fetch:`, `DbStonePages`) : une gem
+lisait chaque objet par deux allers-retours CapTP (`record:at:` puis `bytesAt:`, ≈ 2,6 ms
+chacun). Une demande d'un oid inconnu envoie maintenant l'oid et jusqu'à 63 de ses voisins (les
+oids qui le suivaient dans l'objet qui le désignait, notés quand cet objet a été lu) ; le
+coordinateur rend leurs versions, leurs octets et ceux des objets qu'ils désignent directement
+(au plus 256 entrées, 1 Mo). Les octets reçus sont gardés côté client (par segment et position :
+une version est immuable, 8 Mo au plus) et servent `bytesOf:`. Parcours de 50 objets : 112
+appels → 8 (7 `fetch:` + le rattrapage) ; 100 objets : 6,6 → 1,8 ms par objet, 400 : 8,9 → 2,7 ms.
+Il reste surtout le travail local (chargement à froid depuis les fichiers dans l'hôte :
+1,7 ms par objet ; temps passé chez le coordinateur : 56 ms sur 990).
+
+**Mesures** (`bench/realtime/odbgems.st`, `ODB_DIR`, 2 000 objets, 3 gems ; mémoire privée :
+`Anonymous` de `/proc/self/smaps_rollup`) :
+
+| | modèle préchauffé et partagé | sans préchauffage (chaque gem charge) |
+|---|---|---|
+| première lecture de tout, par gem | 39 ms | 9,7 s (113 s avant la lecture groupée) |
+| mémoire privée des 3 gems, après | 64 Mo | 134 Mo (254 Mo avant) |
+| petites requêtes (6 clients) | 151 /s | 64 /s |
+
+Le critère du ticket (mémoire de N gems nettement inférieure à N sessions isolées) tient : ce que
+le modèle a chargé est partagé en copie à l'écriture. Le débit des petites requêtes est borné par
+le coût fixe d'un `evaluate:` (évaluation dans une VM enfant, CapTP, Wire : quelques ms, déjà
+noté à l'étape 2 du multicœur).
+
+Tests : `tests/stl/66-db-gem.st` (préchauffage, lectures et écritures, commits de l'hôte vus par
+les gems, une session par gem, 4 × 10 incréments concurrents sans perte, erreurs, délai dépassé
+puis gem remplacée, facette locale et par un nœud), aussi sous `STL_COMPILER=smalltalk`,
+`ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`, `ST_GC_VERIFY=1 ST_GC_YOUNG=65536` ; `66-db-stone`
+inchangé. Cliquets : `#serviceMethods` 792 → 795, `#writtenClassVariables` 206 → 207 (justifiés
+dans `tests/sunit/inventory.st`).
+
+## Base objet serveur, étape 4 : concurrence (#288, 2026-12-17)
+
+Nouveau fichier `89-dbconcur.st` ; accroches dans `89-dbbase.st` (commit, abandon, `noteFrame:by:`)
+et `89-dbstone.st` (table des verrous, contrôle au commit, signaux).
+- **Verrous** (`DbLockTable`) : `#read` (partagé), `#write` (un seul, compatible avec des lectures),
+  `#exclusive` (seul). `db readLock: o`, `writeLock:`, `exclusiveLock:`, `lockAll:mode:` dans une
+  transaction, rendus au commit réussi ou à l'abandon. Un verrou tenu par une autre session refuse
+  le commit d'une écriture de l'objet (conflit). Attente par promesse, délai `lockTimeoutMs:` (10 s ;
+  `DbLockTimeout`), interblocage détecté à la demande et à chaque réattribution (cycle dans le
+  graphe des attentes : `DbDeadlock` pour la session qui fermerait le cycle). Base cliente : la table
+  est chez le coordinateur (propriétaire `{client. n° de session}`, verrous rendus quand le client
+  part) ; base locale : une table dans la base, pour les sessions de ce processus st.
+- **Conflits réduits** (`DbRcObject` : `DbCounter`, `DbQueue`, `DbBag`, `DbDictionary`) : opérations
+  notées dans un champ transitoire (avant la mutation : la première écriture d'un objet surveillé
+  lui retire sa surveillance) ; au commit, un tel objet en conflit est relu à la dernière version
+  (`reload:from:`) et ses opérations rejouées, sous le verrou d'écriture ou le bail du
+  coordinateur. Chaque opération porte sa condition (premier élément de la file, valeur vue d'une
+  clé, élément encore dans le sac) : si elle ne tient plus, le conflit reste. Commit défait (bail
+  à reprendre, conflit) : les versions vues reviennent à celles d'avant la fusion (`unmerge`).
+  L'état est dans des tableaux remplacés à chaque opération : une opération coûte la taille de
+  l'objet (tailles modestes).
+- **Notifications et signaux** : `db notifyOn: o`, `db nextNotification` (promesse d'une
+  `DbNotification` : commit, objets touchés ; pas pour les commits de la session elle-même) ;
+  `db sessionId` (`{client. n° de session}`, 0 en base locale), `db signal: v to: id`,
+  `db nextSignal` (promesse d'un `DbSignal`). File gardée par une `DbMailbox` (1000 valeurs au plus).
+  Base cliente : abonnement `DbStoneListener` au coordinateur, qui rattrape les commits dans un
+  processus à part et reçoit les signaux (`dbSignal:to:from:`, par CapTP pour une gem).
+
+Tests : `tests/stl/66-db-concur.st` — base locale (compteur, file, dictionnaire, sac fusionnés ou en
+conflit selon la condition, objet ordinaire toujours en conflit, abandon qui oublie les opérations,
+délai, lecture compatible avec une écriture, commit refusé par un verrou, attente accordée au
+commit, interblocage, notification après chaque commit concerné, signaux, erreurs), puis par le
+coordinateur : **8 gems × 5 incréments d'un `DbCounter` sans recommencer, 40, aucun conflit**,
+verrou de l'hôte qui refuse le commit d'une gem et fait échouer sa demande au délai, notification
+d'une gem après un commit de l'hôte, signal hôte → gem → hôte. Aussi sous `STL_COMPILER=smalltalk`,
+`ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`, `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`,
+`ST_GC_STEP=200 ST_GC_YOUNG=65536` ; programmes 4x, 6x, 8x inchangés.
+
+## Base objet serveur, étape 5 : index et requêtes (#289, 2026-12-17)
+
+`89-dbquery.st` ; accroches dans `89-dbbase.st` (commit, abandon, `oidForCommit:`, `upgrade:`,
+`keys`), `89-dbtools.st` (`verify:`), `89-dbtree.st` (parcours à bornes ouvertes).
+- `DbIndexedSet` : index d'identité (oid → élément, B-arbre) et index de chemins (`index: #(address
+  city)`, `DbPathIndex` : clé → oids, plus pour chaque élément sa clé et les objets traversés, et
+  pour chaque objet traversé les éléments qui en dépendent). Tous des B-arbres de la base : lus à
+  l'instantané (MVCC), chargés par morceaux.
+- Tenue au commit, avant le contrôle des conflits (`maintainIndexes:assigned:`) : ajouts et retraits
+  notés (champ transitoire), éléments modifiés, éléments dont un objet traversé est modifié. Les
+  collections indexées sont inscrites dans la racine (clé cachée `'db: indexes'`) : un commit qui
+  modifie un élément d'une collection jamais chargée par la session la met à jour. Une collection
+  nouvelle est remplie quand l'encodage la rencontre (seulement si elle est enregistrée), puis
+  inscrite ; la passe d'encodage est alors recommencée (la racine et son tableau étaient peut-être
+  déjà encodés : une seconde passe sur la seule racine perdait l'inscription, trouvé par le test
+  d'un abandon puis d'une réouverture).
+- Requêtes : le bloc est évalué une fois sur un témoin (`DbQueryPath`, sans superclasse) qui note
+  chemins et comparaisons ; témoins et termes reconnus par identité (aucun message envoyé à une
+  valeur rendue par le bloc). Conjonction `&` : égalité servie d'abord, puis intervalle ; `and:` en
+  ligne, `ifTrue:`, calcul sur le témoin, disjonction : parcours. Le bloc réel refiltre toujours ;
+  ajouts, retraits et modifications de la transaction en cours sont pris en compte. `explain:`.
+- Types : `DbIndexedSet of: Classe` vérifie le chemin (sélecteur compris, type déclaré
+  `<ivar:type:>` de la variable de même nom) et fixe le genre des clés ; sinon le genre vient de la
+  première clé ; genre mélangé, clé non ordonnée : `DbError`. Les chemins dont un pas n'a pas de
+  type déclaré ne sont pas vérifiés au-delà (pas encore l'inférence de #235).
+- `db rebuildIndexes`, `db verifyIndexes` ; `upgrade` reconstruit, `ObjectDB verify:` contrôle.
+
+Mesures (`bench/realtime/odbquery.st`, `ODB_DIR`, objets chargés un par un, session neuve) :
+
+| éléments | requête | résultats | objets lus | ms |
+|---|---|---|---|---|
+| 1 000 | index | 2 | 37 | 128 |
+| 1 000 | parcours | 2 | 1 196 | 5 599 |
+| 10 000 | index | 20 | 169 | 811 |
+| 10 000 | parcours | 20 | 11 884 | 255 642 |
+
+Par l'index, ≈ 8 objets lus par résultat (l'élément et les nœuds du B-arbre d'identité sur son
+chemin), indépendamment de la taille ; le parcours lit tout.
+
+Tests : `tests/stl/66-db-query.st` — plan, différentiel indexé / parcours sur dix requêtes (égalité,
+intervalles, chemin de deux pas, valeur absente, genre différent, `and:` en ligne), objets lus,
+tenue au commit (âge, ville d'une adresse traversée, retrait, ajout), transaction en cours, index
+ajouté à une collection remplie, types, genre mélangé, index abîmé exprès trouvé par
+`verifyIndexes` puis réparé par `rebuildIndexes`, différentiel sur 89 âges, `ObjectDB verify:` ;
+aussi sous les quatre variantes ; programmes 6x inchangés. Cliquet `#serviceMethods` 795 → 797.
+
+## Base objet serveur, étape 6 : GC en ligne et rétention (#290, 2026-12-17)
+
+`89-dbgc.st` ; journal (`89-dblog.st` : segment rendu, lecture d'un segment sans l'état partagé),
+base (`89-dbbase.st` : versions vides, relogements, `recordFor:at:` d'un seul tenant), coordinateur
+(`89-dbstone.st`), `verify:` (`89-dbtools.st`).
+- **Objets rendus** (`db collectGarbage`) : marquage sans verrou à l'instantané S (dernier commit au
+  départ ; S gardé pour l'élagage, oids écrits depuis notés par `noteFrame:`), puis candidats (non
+  atteints, dernière version d'avant S, relevés hors du verrou), puis versions vides (taille 0,
+  méta `'gc'`) par lots de 256 sous le verrou des commits. Chaque lot regarde d'abord les versions
+  écrites depuis (incrémental : un oid n'est relu qu'au-delà du dernier commit vu) : un candidat
+  qu'elles désignent, et ce qu'il désigne, est gardé. Une session plus ancienne que S : rien n'est
+  rendu (`waited`). Un objet rendu encore tenu en mémoire et rangé de nouveau est réécrit à son
+  commit (`resurrect:`), un stub d'un objet rendu donne `DbError` ; une session qui rafraîchit ne
+  relit pas un objet rendu. `includesOid:`, `latestRecordsDo:` n'ont plus les objets rendus, lire
+  une version vide est un `DbError`.
+- **Nettoyage du journal** : les segments se rendent du plus ancien, jamais le dernier, quand aucune
+  de leurs versions n'est plus visible à l'horizon (plus ancien instantané, rétention en commits,
+  étiquettes ; rétention en secondes sur l'heure des trames). Les dernières versions encore
+  vivantes sont d'abord relogées (commit `'gc-move'`, même contenu ; pas un conflit : `isMoved`,
+  `movedSince:record:`, aussi au coordinateur) et le segment est repris aussitôt. Avant de rendre :
+  formes du segment déclarées de nouveau (une relecture complète doit les trouver ; trouvé par
+  `verify:` : « unknown class id 1 »), point de reprise, puis le segment remplacé par sa marque
+  `ODBGONE` + premier et dernier commit (relue à la reprise, ses commits sautés). Seulement avec
+  l'accès exclusif aux fichiers (`exclusiveDo:` : verrou `users`), sinon sauté (`skipped`).
+- Rétention : `db retention commits: n`, `seconds: s` ; étiquettes `db tag: 'nom'`, `untag:`, `tags`
+  (fichier `tags`, écrit à côté puis renommé).
+- Coordinateur : `stone collectGarbage`, chaque passage sous le verrou du journal hors d'un bail,
+  commits du GC servis aux clients ; une version vide venue d'un client est refusée. Un client
+  apprend les objets rendus par les résumés (taille 0) ; il ne sait pas qu'une version est relogée
+  (le résumé ne le dit pas) : son contrôle local peut voir un conflit que le coordinateur n'aurait
+  pas vu (rare : seules les versions froides du plus ancien segment sont relogées).
+- Défauts trouvés par le banc, en temps réel : `framesIn:do:` changeait `lastCommit` du journal
+  pendant que l'écrivain faisait ses commits (numérotation cassée) ; `recordFor:at:` parcourait la
+  liste des versions pendant que l'élagage d'un commit d'un autre processus la raccourcissait
+  (défaut d'avant, possible pour toute session : parcours d'un seul tenant).
+
+Mesures (`bench/realtime/odbgc.st`, vrais fichiers, 20 000 objets gardés, 20 000 rendus, segments
+de 1 Mo, un écrivain qui fait des commits sans arrêt) : marquage 5,4 s (sans verrou), GC 25 s,
+verrou tenu au plus 118 ms (lots de 256 ; 1 496 ms avec des lots de 4 096 et la lecture de l'index
+sous le verrou) ; commits de l'écrivain : médiane 3 ms. Le plus long, 3 s, est le point de reprise
+automatique qui suit (il inscrit les 20 000 versions vides dans les pages) : sans point de reprise
+automatique, 0,5 s au plus (l'écrivain seul : 0,27 s). Second passage : 20 003 versions relogées,
+segment rendu ; journal 532 → 922 Ko (les 4 500 commits de l'écrivain y sont), 659 → 255 Ko
+au passage sans point de reprise automatique (deux segments rendus). `verify:` : aucun problème.
+
+Tests : `tests/stl/66-db-gc.st` — objets rendus, second GC sans rien, objet rangé de nouveau pendant
+le marquage gardé, session plus ancienne (attente), objet rendu tenu réécrit, stub refusé,
+segments rendus et place, relogement sans conflit pour une session qui avait lu avant, rétention
+en commits et étiquette, relecture et `verify:`, test aléatoire différentiel (120 opérations, GC
+tous les 15, relecture), coordinateur ; aussi sous les quatre variantes ; programmes 6x inchangés.
+Cliquet `#serviceMethods` 797 → 806.
+
+## Base objet serveur, étape 7 : code versionné dans la base (#291, 2026-12-17)
+
+`89-dbcode.st` ; gems (`89-dbgem.st`), coordinateur (`DbStone >> upgrade`), clés cachées
+(`89-dbbase.st`).
+- `db deploy: classes` : une version nouvelle de chaque classe changée (`DbCodeVersion` : `classHash`,
+  formes, sélecteurs des deux côtés, source au format de `fileOutString`), dans `DbCodeStore` sous la
+  clé cachée `'db: code'` (ordre des premiers déploiements : superclasses d'abord ; numéro de série
+  augmenté à chaque déploiement). Visible des transactions qui commencent après le commit. Le code
+  compilé n'est pas gardé : chaque VM recompile la source (le contrat runtime ↔ image n'entre pas
+  dans la base).
+- `db loadCode` : les classes de la base dont l'empreinte diffère sont chargées (`StLoader`), les
+  méthodes retirées dans la version enlevées ; entre deux transactions, et seulement quand aucune
+  autre session de la VM n'est dans la sienne (`whenQuiet:`, au plus 10 s) : l'ancienne version sert
+  jusqu'à la fin des transactions en cours. `loadCodeIfChanged` : une lecture du numéro de série.
+- Gems : le code changé est chargé avant chaque requête, puis la requête est compilée (elle peut
+  nommer une classe qui n'existe que dans la base). Défaut trouvé : le groupe citait la requête par
+  `printString`, qui ne double pas les apostrophes (toute requête avec une chaîne était cassée) :
+  `quotedLiteral`.
+- Instances d'une forme dépassée : migrées à la lecture (étape 12 du plan d'avant) ou par lot,
+  `stone upgrade` au coordinateur (la liste des oids n'est pas servie aux clients).
+- Piège trouvé : lire le magasin de code charge par lots les voisins de la racine, décodés avant que
+  leurs classes existent (`DbUnknown`). Le code est lu dans une session à part (`codeReading:`), et
+  après une installation chaque session de la VM rend ses `DbUnknown` en stubs (`evictUnknown`),
+  rechargés avec la classe.
+- Pas fait : liens avec les snapshots (#80), les recettes d'image (#206) et le `Deployer` ; classes
+  privées d'un module (`unité::Classe`) ; retrait d'une classe de la base.
+
+Tests : `tests/stl/66-db-code.st` — deux gems d'un modèle fait avant la classe la chargent avant leur
+requête (même version), version 2 (méthode changée, méthode retirée, champ ajouté) vue des deux,
+instances d'avant lues sans perte puis réécrites par `stone upgrade`, chargement local qui attend la
+fin d'une transaction d'un autre processus, `loadCodeIfChanged` sans rien à faire, clé cachée,
+source qui ne définit pas sa classe ; aussi sous les quatre variantes. Cliquet `#serviceMethods`
+806 → 810.
+
+## Base objet serveur, étape 8 : utilisateurs, droits par objet et audit (#292, 2026-12-17)
+
+`89-dbstonesec.st` ; contrôles dans `89-dbstone.st`, chargeur de session (`89-dbbase.st`).
+- `stone enableSecurity` : utilisateurs (`DbUser`, mot de passe en PBKDF2 salé, groupes, politique
+  par défaut), politiques (`DbPolicy` : propriétaire, lecteurs, écrivains, `world` #none/#read/#write),
+  objets rangés (`assign:policy:`). Fichier `security` (Wire, écrit à côté puis renommé) et
+  `policies.log` (« oid politique » par ligne, ajouté et synchronisé avant la trame du commit qui
+  crée les objets : une coupure entre les deux laisse au pis une ligne d'un oid jamais utilisé).
+  Un objet sans politique est public.
+- Connexion : `stone accessFor: nom password: mdp` (refus : DbError), et pour un pair d'un nœud
+  une facette de connexion seulement (`DbStoneLogin`). La facette de la VM du coordinateur
+  (`stone access`) est l'administrateur.
+- Contrôles au coordinateur, quoi que le client envoie : `record:at:` refusé, `fetch:at:` sans les
+  objets illisibles (le client redemande alors l'objet voulu, refusé), `bytesAt:` exige l'oid et
+  qu'une de ses versions connues soit à cet emplacement (sinon une lecture par emplacement lisait
+  tout le journal), trame refusée si elle écrit un objet existant sans le droit ; objets nouveaux
+  rangés dans la politique par défaut de l'auteur. Le client passe désormais son identité à
+  chaque lecture (`record:at:for:`, `fetch:at:for:`, `bytesAt:for:`).
+- Audit : la méta de chaque trame d'un client est posée par le coordinateur (`user=nom`, ou
+  `client=n` sans droits) ; une méta envoyée par le client est remplacée (avant, un client pouvait
+  marquer sa trame `gc-move`). `stone auditOf: oid` : {commit. heure. auteur} de chaque version
+  encore dans le journal (`DbLog >> readFramesDo:`, sans l'état du journal).
+- Chargeur d'une session : un voisin illisible du lot reste un stub (refusé seulement quand on
+  l'atteint) ; avant, toute erreur sur un voisin faisait échouer le chargement de l'objet voulu.
+- Pas fait : capacités atténuées par politique côté client, facettes typées (#240) ; droits en mode
+  fichiers (qui a les fichiers a tout) ; les résumés des commits (oids, emplacements) restent servis
+  à tous.
+
+Tests : `tests/stl/66-db-security.st` — mauvais mot de passe et utilisateur inconnu, politique par
+défaut des objets créés, lectures et écritures selon les politiques, client hostile (trame forgée
+sur un objet secret, `record:at:`, `fetch:at:`, `bytesAt:` sans oid, avec l'oid secret, avec un
+autre oid), audit, droits relus après un redémarrage, connexion par un nœud ; aussi sous les quatre
+variantes. Cliquet `#serviceMethods` 810 → 814.
+
+## Base objet serveur, étape 9 : réplication, secours à chaud, restauration à un instant (#293, 2026-12-17)
+
+`89-dbstoneha.st` ; `DbLog >> rawFramesFrom:position:after:limit:` et `appendRaw:segment:position:`
+(`89-dblog.st`) ; horizon de restauration noté par le GC (`89-dbgc.st`).
+- Secours (`DbStandby on: rép following: facette`) : il demande au coordinateur les trames brutes
+  qui suivent sa position {segment. position. commit} (`replicateFrom:`, au plus 4 Mo par appel)
+  et les ajoute au même emplacement, octet pour octet, après vérification (marque, somme, contenu,
+  numéro qui suit, position attendue). Les emplacements des versions sont donc les mêmes des deux
+  côtés : les clients qui en ont en cache se rattachent au secours promu sans rien relire
+  (`db reconnect:` ; `DbStoneLog access:` refuse un coordinateur à qui manquent des commits vus).
+  Un répertoire vide part du premier commit ; après un segment rendu par le GC que le secours n'a
+  pas lu, ou un compactage hors ligne, il repart d'une copie.
+- Lectures à chaud : la base du répertoire du secours (`standby db`) relit les trames ajoutées au
+  début de chaque transaction, comme pour un autre processus. Suivi continu (`start`/`stop`,
+  panne notée dans `lastError` et réessayée), `promote` lit ce qui reste si le coordinateur
+  répond encore puis ouvre un `DbStone` sur le répertoire.
+- Droits : seuls l'administrateur et le groupe `replication` lisent les trames brutes.
+- Restauration : `ObjectDB restore: rép to: dest commit: | tag: | time:` copie les segments
+  jusqu'à la fin du commit voulu (le dernier coupé là), sans les points de reprise, avec les
+  étiquettes d'avant lui, les utilisateurs et les droits ; la copie est une base ordinaire.
+  Refusée avant `restorableFrom` : le GC note le dernier commit au moment où il rend un segment
+  (les versions relogées depuis ce segment sont dans des trames d'avant lui ; une restauration
+  plus ancienne les perdrait), fichier `restorable`.
+- Pas fait : bascule automatique (élection, témoin) : `promote` est appelé par l'exploitant ou
+  un superviseur ; les segments rendus par le GC du coordinateur ne sont pas rendus chez le secours.
+
+Tests : `tests/stl/66-db-standby.st` — secours d'un répertoire vide sur plusieurs segments,
+position identique, lectures à chaud, trame altérée refusée sans rien écrire, suivi continu,
+droits de la réplication, position fausse, bascule avec un client rattaché qui lit et écrit,
+restauration à un commit, une étiquette, une heure, copie restaurée modifiable et vérifiée,
+refus (commit inconnu, avant l'horizon, étiquette inconnue, destination existante) ; aussi sous
+les quatre variantes. Cliquet `#serviceMethods` 814 → 823.
+
+## Base objet serveur, étape 10 : moniteur, guide, application web servie par les gems (#294, 2026-12-17)
+
+`89-dbweb.st`, guide `docs/odb-serveur.md`.
+- Moniteur : `stone monitor` (dernier commit, commits servis, conflits, clients, bail, file,
+  abonnés, résumés gardés, objets verrouillés et attentes, droits), `pool monitor` (gems, libres,
+  requêtes, remplacées), `server monitor` ; `odb monitor` au shell ou au bureau rend ceux de la VM.
+  Compteurs du coordinateur notés dans `appendFrame:for:`.
+- `DbWebServer on: pool app: 'Classe'` : HTTP/1.1, une requête par connexion, chacune faite par une
+  gem libre (`Classe respond: db method: path: body:` → {statut. type. corps}) ; GET/HEAD en
+  lecture, le reste dans une transaction ; la classe est du code de la base (`db deploy:`), que les
+  gems chargent avant la requête. Requête non fiable : en-tête ≤ 16 Ko et 100 lignes, corps
+  ≤ 1 Mo par Content-Length seul, délai de lecture (408), méthode, chemin et en-têtes vérifiés ;
+  refusée sans déranger de gem. Réponse de l'application vérifiée (500 sinon).
+- Piège retrouvé : `[… s := srv accept. [self serve: s] fork …] whileTrue` : `s` est la même
+  variable à chaque tour (boucle en ligne), les processus lisaient la connexion suivante ; lancer
+  par une méthode (`spawn:`). Ajouté à AGENTS.md avec `quotedLiteral` (le préchauffage des gems
+  citait encore sa source par `printString`, corrigé).
+- Transparence (`DbStub` en classe interceptante) : attend l'épique #259, noté dans le guide.
+
+Tests : `tests/stl/66-db-web.st` — POST et GET servis par deux gems, base à jour, HEAD (longueur de
+GET), 404, erreurs de l'application (500), requêtes refusées sans gem (méthode, chemin, ligne,
+longueurs, chunked, en-tête trop grand, corps incomplet, en-tête mal formé, rien d'envoyé : 408),
+moniteurs et `odb monitor` ; aussi sous les quatre variantes.

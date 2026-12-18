@@ -130,6 +130,10 @@ Object subclass: SystemDictionary [
   "plus longues pauses (gcStats, #…MaxInstructions, #rememberedMax) remises à zéro : mesurer un
    programme sans le démarrage (chargement du noyau, compactage de l'image)"
   resetGcPauses [ self primGcStep: -5 ]
+  "collecte, compactage, puis l'ancien tas devient le segment commun des copies de cette VM (ni
+   marqué ni balayé : ses morts ne sont plus rendus jusqu'au compactage suivant) ; pour le modèle
+   d'une famille de copies (VmWorld cloneOf:), pas pour un système qui continue à travailler"
+  shareHeap [ self primGcStep: -6 ]
   "cycle incrémental en cours (s'il y en a un) fini par tranches, sans collecte de plus"
   finishGcCycle [ [(self primGcStep: -2) == true] whileFalse ]
   "collecte complète d'un seul bloc (prim 93)"

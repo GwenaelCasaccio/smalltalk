@@ -376,6 +376,7 @@ TypeDeclarations subclass: KernelFactTypes [
       'raiseSignal: any -> self'
       'removeSignalHandler: any -> self'
       'resetGcPauses -> self'
+      'shareHeap -> self'
       'sendersOf: any -> OrderedCollection').
     env class: 'TextCollector' sigs: #(
       'blue: any -> self'

@@ -101,9 +101,21 @@ ObjectDB class extend [
          [[self compareVersionsOf: full with: v into: r] on: DbError do: [:e | r problem: 'point de reprise : ' , e messageText]]
            ensure: [full close]]].
      self checkIndexOf: v into: r.
-     self checkObjectsOf: v into: r]
+     self checkObjectsOf: v into: r.
+     self checkQueryIndexesOf: v into: r]
       ensure: [v close].
     ^r
+  ]
+  "index des collections indexées (89-dbquery.st) comparés à leurs éléments ; une base dont ils
+   s'écartent les reconstruit par db rebuildIndexes (ou upgrade)"
+  checkQueryIndexesOf: v into: r [
+    | reg |
+    reg := [v indexRegistry] on: Error do: [:e | #()].
+    reg isEmpty ifTrue: [^self].
+    r stat: 'collections indexées' put: reg size.
+    reg do: [:c |
+      ([c verifyIndexes] on: Error do: [:e | {'lecture : ' , e messageText}])
+        do: [:p | r problem: 'index de requête ' , p]]
   ]
   "dernière version de chaque oid : vue par le point de reprise (cp) et par la relecture complète"
   compareVersionsOf: cp with: v into: r [
@@ -112,7 +124,7 @@ ObjectDB class extend [
     v latestRecordsDo: [:oid :last | | a |
       a := cp latestRecord: oid.
       (a isNil or: [a commit ~= last commit or: [a offset ~= last offset or: [a segment ~= last segment]]]) ifTrue: [bad := bad + 1]].
-    cp oidCount = v oidCount ifFalse: [bad := bad + 1].
+    cp liveCount = v liveCount ifFalse: [bad := bad + 1].
     bad > 0 ifTrue: [r problem: 'le point de reprise ne correspond pas au journal (' , bad printString , ' écart(s))']
   ]
   "index sur disque du point de reprise le plus récent : chaque page lue (sommes vérifiées), nombre d'oids"
@@ -150,8 +162,8 @@ ObjectDB class extend [
             ifTrue: [(seen includes: x) ifFalse: [queue add: x]]
             ifFalse: [r problem: 'oid ' , oid printString , ' désigne l''oid ' , x printString , ' qui n''existe pas']]]].
     r stat: 'objets atteignables' put: seen size.
-    r stat: 'objets inatteignables' put: v oidCount - seen size.
-    v oidCount > seen size ifTrue: [r note: 'objets inatteignables : place rendue par compact:'].
+    r stat: 'objets inatteignables' put: v liveCount - seen size.
+    v liveCount > seen size ifTrue: [r note: 'objets inatteignables : rendus par db collectGarbage (en ligne) ou compact: (hors ligne)'].
     missing > 0 ifTrue: [r note: missing printString , ' objet(s) de classe disparue (DbUnknown)'].
     outdated > 0 ifTrue: [r note: outdated printString , ' objet(s) de forme dépassée (upgrade)']
   ]
@@ -214,7 +226,8 @@ Command subclass: OdbCommand [
   odb compact: path       keep only the latest version of reachable objects (exclusive access)
   odb backup: path to: d  consistent copy of the database into a new directory
   odb upgrade: path       rewrite objects stored with an outdated class shape
-  odb browse: path        open the database tool (desktop)' ]
+  odb browse: path        open the database tool (desktop)
+  odb monitor             coordinators, gem pools and web servers of this VM (docs/odb-serveur.md)' ]
   value [ ^self help ]
   open: path [ ^ObjectDB open: path ]
   stats: path [ ^ObjectDB stats: path ]
@@ -247,5 +260,5 @@ Command subclass: OdbCommand [
 Eval [ Smalltalk at: 'odb' put: OdbCommand new ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Command DbCodec DbError DbLog DbTool Desktop Fs Object ObjectDB OrderedCollection RunError Set
+"requires: Array Command DbCodec DbError DbLog DbTool Desktop Error Fs Object ObjectDB OrderedCollection RunError Set
   ShellSilent Smalltalk String WriteStream"

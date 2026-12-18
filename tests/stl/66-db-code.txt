@@ -1,0 +1,14 @@
+(('CodeThing' 1 ) )
+()
+OrderedCollection (#things )
+OrderedCollection ((1 1 3 ) (1 1 3 ) )
+(('CodeThing' 2 ) )
+2
+OrderedCollection ((2 2 2 false ) (2 2 2 false ) )
+OrderedCollection (((1 nil ) (2 nil ) (3 nil ) ) ((1 nil ) (2 nil ) (3 nil ) ) )
+(3 0 )
+(1 2 3 )
+(('CodeThing' 3 ) )
+((#tx 2 ) #released (#txEnd 2 ) (#loaded 3 ) )
+()
+#DbError
