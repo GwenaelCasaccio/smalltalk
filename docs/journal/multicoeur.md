@@ -244,3 +244,41 @@ Le temps total ne change pas au-delà du bruit :
 - `tests/vmpool.rs` (partage pondéré, relève, paniques) et `tests/vmchildren.rs`, chacun lancé trois fois ;
 - tests unitaires du groupe ;
 - programmes `99-vmworld*` et `88-parallel`, `tests/shell.rs`.
+
+## Étape 5 : parallélisme interne de la VM (#230, 2026-12-18) — mesurée, non faite
+
+Mesures avant de choisir (16 fils logiques, 8 cœurs ; `--st-profile`, chronomètre dans un `.st`, `bench/realtime/gcpauses.st`).
+
+**Snapshot du système** (`st image snapshot`, ≈ 47 s, 5 245 pages, image de 21 Mo) :
+
+| Phase | Temps |
+|---|---|
+| Écriture de l'image (`ImageWriter snapshotTo:`, parcours du tas vivant) | 26,8 s |
+| Description des classes (`classesTextOf:`, empreinte de chaque classe lue à travers les miroirs de l'image) | 11,1 s |
+| Index de l'image relue (`ImageHeap>>index`) | 4,3 s |
+| Lecture du fichier | 15 ms |
+
+- **L'écriture ne se partage pas** : elle parcourt le tas vivant de cette VM, que les autres VM ne voient pas.
+- **La description se partagerait entre des VM `Workers`**, mais chacune devrait recevoir l'image (21 Mo par Wire) et refaire l'index (4,3 s) : environ 7 s à 8 VM au lieu de 11 s, avant même la création des VM. Le gain ne justifie pas la complexité.
+- **Les autres postes sont petits.** Le hachage SHA-256 des pages (op `CRYPTO`, en Rust) pèse moins de 3 % de l'ajout. `ImageAddressTable>>slotOf:` paraissait coûteux dans le profil, mais il fait 1,27 sondage par appel en moyenne (3,5 millions d'appels comptés) : le profileur lui attribuait du coût d'à côté.
+
+**GC** (`gcpauses.st`, pauses les plus longues en instructions) :
+
+| Scénario | chemin lent | mineure | remarque | pas du marquage |
+|---|---|---|---|---|
+| small | 2,1 M | 2,1 M | 0 | 25 |
+| old (40 Mo de vivants) | 395 M | 40 M | 21 M | 8,9 M |
+| mutate | 83 M | 68 M | 0 | 10,7 M |
+| deep | 21,7 M | 21,7 M | 0 | 25 |
+
+- **Les grandes pauses ne viennent pas du marquage.** Ce sont les collectes mineures (copie des survivants jeunes) et le chemin lent de l'allocation, où le tas grandit. Le marquage de l'ancien tas est déjà incrémental, par pas bornés.
+- **Un fil auxiliaire de marquage n'enlèverait donc pas ces pauses.** Il faudrait en plus un second interpréteur Lisp sur la même mémoire : le GC est écrit en Lisp et tourne dans la VM.
+- **Coût total.** L'étape 0 mesurait le GC à 2 % du temps total.
+
+**Vérification des types de tout le système.** Elle est déjà répartie dans des VM enfants (`st typecheck --jobs N`, 4 par défaut, depuis l'épique #214).
+
+**Verdict.** Rien n'est changé à cette étape : aucune des pistes ne réduit ce que mesurent ses critères pour un coût raisonnable. Les leviers mesurés sont séquentiels :
+- l'écriture de l'image en Smalltalk, environ 1,3 µs par octet écrit ;
+- les collectes mineures.
+
+Ils relèvent du plan mémoire et des images, pas du multicœur.
