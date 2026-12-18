@@ -358,3 +358,16 @@ Ils allouent des fenêtres d'environ 1 Mio, des `ByteArray` et des `String` plus
 - `53-gc-limits.lisp` : la séquence des essais (1, 1, 1, 2, puis -1).
 - Les programmes de manque de mémoire (`15-gcfallback*`, `81-lowspace*`, `23-bigstring`, `99-vmworld-heap`…).
 - Tous les programmes sous `ST_GC_STEP=200 ST_GC_YOUNG=65536`. Ce lancement reproduisait l'échec de `88-imagecommand` avant le correctif.
+
+### Pas d'emballement sous 75 % (2026-12-18, #317)
+
+Constat : sous `ST_GC_STEP=200 ST_GC_YOUNG=65536`, une gem de la base objet serveur mourait « tas plein » avec la moitié de son tas libre (`66-db-code`). Le même cas se reproduit sans la base : une copie (`cloneOf:`) d'un modèle posé en segment commun (`shareHeap`) qui alloue quelques mégaoctets. Il faut les trois ingrédients à la fois.
+
+Diagnostic (`deathDetail` de la copie) : « GC : emballement », puis `gc-heap-full!` appelé par `low-space-notify!`, alors que l'ancien tas avait 18 Mo libres d'un seul tenant. Un conteneur est toujours à son maximum (il ne grandit pas). Dans une copie à segment commun, les déchets meurent jeunes et un cycle ne rend presque rien. Avec de petits pas, le GC prend vite la moitié des instructions. Les trois conditions de la règle tenaient donc à moitié vide, et dans un conteneur, l'emballement est fatal (`gc-runaway-fatal`).
+
+Correctif : `runaway-check!` ne compte une fenêtre qu'à partir de 75 % occupé (seuil du niveau 1, `low-space-pct`).
+
+Tests :
+- `66-db-code`, `81-lowspace*` et `99-vmworld*` sous les variantes (défaut, petits pas, GC vérifié, compilateur Smalltalk, JIT et optimiseur au seuil 1) ;
+- les suites `lowspace`, `gc` et `memory`, et `runtime_programs` ;
+- `wasm/session-smoke.mjs`.

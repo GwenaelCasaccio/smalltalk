@@ -1167,7 +1167,7 @@
 ; grandit jusque-là sans danger) ; un seuil franchi en montant (niveau 1 : 75 %, 2 : 90 %) signale
 ; low-space-sem (racine, posé par la prim 349 : LowSpaceWatcher), sans préemption ; redescendu sous
 ; 60 %, l'alerte est réarmée (sinon un tas qui oscille autour d'un seuil alerterait à chaque cycle).
-; Emballement (étape 5, « GC overhead limit » de la JVM) : le tas à sa taille maximale et, entre deux
+; Emballement (étape 5, « GC overhead limit » de la JVM) : le tas à sa taille maximale, occupé à 75 % au moins, et, entre deux
 ; fins de cycle, au moins la moitié des instructions passées au GC (fait par l'allocation, et par le
 ; repli d'une primitive d'allocation qui a échoué ; pas une collecte demandée exprès) pour moins de 10 % du maximum rendus, alors que le programme a alloué au
 ; moins 1 % du maximum (des collectes demandées à la suite sans rien allouer ne sont pas un
@@ -1194,7 +1194,11 @@
       ; 10 % rendus, sinon plus d'emballement ; moins de 1 % alloué depuis la fenêtre d'avant : ni
       ; pour ni contre, elle continue jusqu'au cycle suivant (Smalltalk gc finit le cycle en cours
       ; puis en fait un neuf : un sur deux sans allocation)
-      (cond ((or (< sth-end (- sth-max (low-space-spare))) (>= (* 10 freed) size))
+      ; et occupé à 75 % au moins (seuil du niveau 1) : un conteneur est toujours à son maximum (il
+      ; ne grandit pas) ; une copie d'un modèle à segment commun (gems, #317), dont les déchets meurent
+      ; jeunes, ne rend presque rien par cycle et passait pour emballée à moitié vide sous de petits
+      ; pas du GC (ST_GC_STEP=200 ST_GC_YOUNG=65536), et mourait (gc-runaway-fatal)
+      (cond ((or (< sth-end (- sth-max (low-space-spare))) (>= (* 10 freed) size) (< low-space-pct 75))
              (set! runaway-count 0))
             ((>= (* 100 da) size)
              (set! runaway-t0 now)
