@@ -353,3 +353,41 @@ Une boucle entière pure monte à 5,7× sur 8 VM (`MC=parallel`). Le calcul flot
 **Tests.**
 - `src/vm/shared.rs` : octets, mots, atomiques, bornes refusées, tampon d'une autre table refusé ; fuzz des bornes (5 000 lectures et écritures au hasard comparées à un `Vec<u8>`) ; 8 fils qui ajoutent et écrivent chacun leur octet d'un même mot sans rien perdre.
 - `tests/stl/88-sharedbuffer.st` : API, bornes, aucun objet rangé, numéro non donné refusé, plusieurs VM dans un même tampon, 800 additions atomiques, tampon libéré ici gardé ailleurs, réplique refusée.
+
+## Étape 8 : étude, plusieurs fils dans un même tas (#233, 2026-12-18)
+
+**Question.** Faut-il, en plus des isolats (étapes 1 à 3) et des tampons partagés (étape 7), laisser plusieurs fils système exécuter du Smalltalk dans un même tas, comme Java, RoarVM ou Smalltalk/MT ?
+
+**Ce qu'il faudrait, relevé dans le code.**
+- **Une VM par fil, pas une seule.** Le modèle de la VM est mono-fil par construction : une seule mémoire où la pile grandit depuis 0 (`sp`), un seul `ip`, un seul `sys_result`, des interruptions et des tranches comptées par VM. Plusieurs fils demanderaient plusieurs piles dans la même mémoire, et des `Load`/`Store` sur une mémoire que d'autres écrivent en même temps. Les deux JIT (Cranelift et WASM) traduisent des accès ordinaires, et les atomiques `Cas`/`FetchAdd` ne sont atomiques que parce qu'une instruction n'est jamais coupée.
+- **L'état du runtime est global.** Le runtime Lisp a **757 globales** (pour 1 187 fonctions), dont l'état de l'interpréteur (`ip-ctx`, `ip-pc`, `ip-sp`, `ip-code`, `ip-lits`, lus dans 6 à 15 fichiers), l'allocation (`om-free`, eden et survivants), le cache de méthodes (`mc-probe`), `st-abort`, les tables de symboles et de classes. Le Lisp n'a qu'un type, le mot, et aucune variable propre à un fil : il faudrait mettre tout cet état dans une structure par fil et la passer partout, ou faire un Lisp à variables de fil.
+- **Il faudrait aussi :**
+  - des zones d'allocation par fil (TLAB) ;
+  - des points sûrs où tous les fils s'arrêtent : `gc-check!` est aujourd'hui un simple test entre deux bytecodes ;
+  - une collecte mineure et un marquage parallèles, une barrière d'écriture atomique (cartes, `perm-dirty!`, `gc-shade!`) ;
+  - des caches en ligne et une traduction du JIT qui supportent d'être lus pendant qu'un autre fil les change (`CODE_PATCH` jette tout le code natif) ;
+  - un `become:` paresseux (`fwd-live`), un changement de forme et une mise à jour du runtime à chaud (#117) qui arrêtent tous les fils ;
+  - un modèle mémoire pour les courses du Smalltalk (`OrderedCollection` partagée sans verrou), que le langage n'a jamais eu.
+- **Le déterminisme serait perdu, et c'est le plus grave.** Horloge virtuelle, harnais, rejeu (étape 6), répliques Croquet : tout repose sur une exécution mono-fil par VM. Plusieurs fils dans un tas rendraient l'ordre des écritures dépendant du matériel, sauf à tout sérialiser dans le mode déterministe, et donc à tester autre chose que ce qui tourne en vrai.
+
+**État de l'art.**
+- **RoarVM** (David Ungar et Sam Adams à IBM Research, Renaissance VM ; portage x86 et publication par Stefan Marr en 2010) fait tourner une image Squeak sur plusieurs cœurs, x86 et Tilera TILE64 à 64 cœurs. C'est une VM de recherche, volontairement non optimisée, qui demandait une image adaptée. Elle a servi aux expériences Sly sur le non-déterminisme assumé (« race and repair »).
+- **Smalltalk/MT** (fils natifs dans une image, sous Windows) et **HPS** (VM de VisualWorks : un seul fil Smalltalk, appels C dans des fils à part) : de mémoire, pas vérifié ici.
+- **GemStone** : plusieurs processus (gems) partagent un cache de pages d'objets et des transactions, pas un tas vivant. C'est le modèle de notre base objet serveur (épique #283), qui marche déjà.
+- La tendance des langages qui ont commencé mono-fil va vers des isolats plus une mémoire partagée explicite : JavaScript (Workers, `SharedArrayBuffer`), Dart (isolats), Erlang. Python, avec le retrait du GIL, montre ce que coûte le chemin inverse sur un runtime existant : des années, et une baisse de vitesse sur un seul fil.
+
+**Comparaison avec ce qui est fait.** Les étapes 1 à 7 donnent déjà :
+- un noyau partagé en copie à l'écriture entre VM ;
+- des messages, le parallélisme de données, le rejeu ;
+- un tampon d'octets partagé avec des atomiques.
+
+Mesures : 5,7× sur 8 cœurs pour du calcul entier, 3× pour un raster, des copies Wire de 115 à 190 Mo/s. Ce que plusieurs fils dans un tas apporteraient en plus, c'est l'accès sans copie à des graphes d'objets partagés et mutables. C'est précisément ce qui crée les courses et casse le déterminisme.
+
+**Verdict : abandonner** pour le code général. Le coût serait une réécriture de la VM, des deux JIT, du runtime Lisp et du GC. Le prix serait le déterminisme, sur lequel reposent les tests, le rejeu et les répliques. Le gain ne viserait que des programmes qui partagent des graphes d'objets mutables. Pour du **code restreint** (numérique, pixels), le `SharedBuffer` et les isolats couvrent le besoin sans toucher au modèle.
+
+Seule piste qui resterait ouverte : des objets **gelés** (immuables, `meta` bit 3 déjà vérifié par le runtime) partagés sans copie entre isolats, comme le segment commun du modèle (`perm-hi`) le fait déjà pour le noyau. Ce serait une extension des isolats, pas plusieurs fils dans un tas.
+
+Sources :
+- [RoarVM: The Manycore SqueakVM](https://stefan-marr.de/2010/11/roarvm-the-manycore-squeakvm/) ;
+- [Ungar, Adams 2009, Hosting an Object Heap on Manycore Hardware](https://stefan-marr.de/renaissance/ungar-adams-2009-hosting-an-object-heap-on-manycore-hardware-an-exploration.pdf) ;
+- [Sly and the RoarVM](https://stefan-marr.de/2012/11/sly-and-the-roarvm-exploring-the-manycore-future-of-programming-2/).
