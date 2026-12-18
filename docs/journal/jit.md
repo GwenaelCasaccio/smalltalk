@@ -589,3 +589,67 @@ Fichier pour `grammar` : 62 régions, 1,1 Mo. Sorties identiques avec et sans le
 `bench/cycles.sh` fait un lancement non compté avant chaque mesure (cache rempli : il mesure le régime établi, sans la compilation des régions) ; `ST_NO_NATIVE_CACHE=1` pour la mesurer.
 
 Tests : `tests/image.rs` (`the_native_code_of_regions_is_cached_across_launches` : écrit puis repris par d'autres processus, même sortie ; fichier tronqué, étranger ou un octet changé : ignoré, régions recompilées, réécrit ; `ST_NO_NATIVE_CACHE=1` : ni lu ni écrit), `tests/jit.rs`.
+
+## Code natif ahead-of-time (épique #137)
+
+### Étape 0 : mesures (#131, 2026-12-18)
+
+**Outillage.**
+- `VM_JIT_STATS=1` compte maintenant `disk` (régions reprises du fichier du code machine) et `disk_us` (temps de leur installation).
+- La note `native code loaded` (`ST_IMAGE_VERBOSE=1`) donne la taille du fichier et le temps de sa lecture.
+
+**Méthode.** Même programme `st`, deux cœurs fixés, `ST_NO_WARMUP=1`, réglages par défaut de `st` (JIT des méthodes et optimiseur actifs). Chaque banc a son répertoire d'images. Le cache du runtime compilé (`.code`) est d'abord rempli ; seul le fichier `.native` est retiré pour la mesure « à froid ». Le temps est le temps réel d'un lancement complet. « Interprétées » : instructions de la VM exécutées par l'interpréteur dans la boucle du JIT (`interp_steps`), surtout avant les sondes.
+
+| programme | à froid | cache rempli | régions (reprises) | interprétées à froid → rempli | fichier |
+|---|---|---|---|---|---|
+| démarrage seul (`Eval [3 + 4]`) | 441 ms | 218 ms | 22 (21) | 3,5 M → 0,98 M | 33 régions, 0,85 Mo, lu en 1,0 ms |
+| REPL (`st -i`, une ligne) | 505 ms | 326 ms | | | |
+| fib | 517 ms | 232 ms | 26 (24) | 3,7 M → 1,0 M | 38 régions, 0,9 Mo |
+| stcompile | 954 ms | 392 ms | 55 (54) | 7,6 M → 1,9 M | 85 régions, 2,4 Mo |
+| desktop | 1 501 ms | 557 ms | 94 (91) | 11,4 M → 2,4 M | 141 régions, 4,0 Mo |
+| grammar | 1 545 ms | 500 ms | 75 (72) | 11,4 M → 1,9 M | 134 régions, 5,2 Mo, 6,9 ms |
+| composite | 2 495 ms | 928 ms | 108 (101) | 15,9 M → 4,3 M | 169 régions, 7,6 Mo, 9,8 ms |
+| windowmove | 8 141 ms | 2 194 ms | 365 (345) | 38,2 M → 4,6 M | 487 régions, 45,5 Mo, 63 ms |
+
+**Couverture.** Avec le cache rempli, il reste de 1 à 4,6 millions d'instructions interprétées, au lieu de 3,5 à 38 millions. Le reste se fait avant les sondes (`PROBE_AT`, deux entrées, plus l'aller-retour avec le fil du service) et sur les régions qui n'étaient pas dans le fichier.
+
+**Coûts du fichier.**
+- Installer une région reprise prend environ 40 à 200 µs (`emit_bytes` : module, mémoire exécutable).
+- La lecture (SHA-256 et décodage) prend environ 1,4 ms par Mo : 63 ms pour 45 Mo.
+- Le fichier compte les instructions des signatures en plus du code. `windowmove` fait 26 Mo de code machine pour 45 Mo de fichier, près de la borne de 32 Mo de code.
+
+**Premier lancement.** Le gain du cache vient presque entièrement de la compilation évitée : de 2 à 3,7 fois moins de temps réel. Un `st` neuf paie tout cela à son premier lancement de chaque programme. Le démarrage seul coûte 441 ms au lieu de 218 ms ; le premier lancement absolu (cache `.code` du runtime vide aussi) dépasse 9 s, mais cela relève de #129 (runtime compilé).
+
+**Recouvrement** (part des régions du programme en ligne qui sont dans le fichier de celui en colonne) :
+
+| | démarrage | fib | grammar | composite | stcompile | desktop | windowmove |
+|---|---|---|---|---|---|---|---|
+| démarrage (33) | 100 % | 100 % | 97 % | 100 % | 100 % | 94 % | 100 % |
+| grammar (134) | 24 % | 28 % | 100 % | 70 % | 57 % | 69 % | 81 % |
+| composite (170) | 19 % | 23 % | 55 % | 100 % | 47 % | 56 % | 70 % |
+| stcompile (85) | 39 % | 46 % | 89 % | 94 % | 100 % | 95 % | 98 % |
+| desktop (141) | 22 % | 26 % | 66 % | 67 % | 57 % | 100 % | 89 % |
+| windowmove (501) | 7 % | 8 % | 22 % | 24 % | 17 % | 25 % | 100 % |
+
+Les sept programmes réunis font 594 régions et 30 Mo de code, et 31 régions leur sont communes à tous (le démarrage). Un cache rempli par quelques programmes représentatifs (bureau, compilateur, rendu) couvre donc l'essentiel des autres : c'est la piste `st --warm` de #132.
+
+**Tout compiler.** Toutes les régions formées depuis les entrées des fonctions du runtime (environ 1 500) se compilent en environ 5 s sur un fil (test `the_smalltalk_runtime_compiles_for_aarch64`, vérificateur actif). Mais ce ne sont pas les régions du cache : celles-ci partent des entrées chaudes (points de retour, cibles des sauts arrière), et la clé d'une région dépend de sa racine. Préremplir par des programmes donne exactement les régions qui serviront.
+
+**Étages 2 et 3** (pour #138). Cache rempli, meilleur de trois lancements :
+
+| banc | défaut | `--st-opt 0` | `--st-jit 0 --st-opt 0` |
+|---|---|---|---|
+| composite | 537 ms | 533 ms | 595 ms |
+| windowmove | 1 715 ms | 1 618 ms | 1 553 ms |
+| stcompile | 207 ms | 203 ms | 192 ms |
+
+Sur ces lancements courts, le JIT des méthodes et l'optimiseur pèsent à ±10 % près, dans un sens ou dans l'autre. Garder leurs résultats rapporterait peu ici. Le gain viendrait des programmes longs, où ils se remettent déjà en route une fois pour toutes.
+
+**Écritures concurrentes.** Chaque lancement réécrit le fichier avec ce qu'il a lu à l'ouverture et ce qu'il a compilé. Deux lancements en même temps (le shell et le bureau) perdent donc les régions de celui qui écrit en premier. #134 les fusionnera.
+
+**Ordre retenu.**
+- #134 d'abord (sûreté, fusion des écritures, borne de taille).
+- Puis #132 : préremplissage par des programmes représentatifs.
+- Puis #133 (fichier portable) et #135 (livraison).
+- Puis #138, réduit à ce que la mesure justifie.
+- Enfin #136 (page web), après sa propre mesure.

@@ -240,6 +240,10 @@ pub struct JitStats {
     pub cached: u64,
     /// Dont régions d'une unité de code ajouté (relogeables : compilées pour une autre adresse).
     pub relocated: u64,
+    /// Régions reprises du fichier du code machine (`native_cache_open`), et le temps passé à les
+    /// installer (µs, compris dans `compile_us`).
+    pub disk: u64,
+    pub disk_us: u64,
     pub exits: std::collections::BTreeMap<String, u64>,
 }
 
@@ -286,6 +290,8 @@ struct Done {
     blocks: Vec<(u64, u32, u64)>,
     compile_us: u64,
     cached: bool,
+    /// Reprise du fichier du code machine.
+    from_disk: bool,
     /// Sonde sans région en cache (pas un échec).
     probe_miss: bool,
 }
@@ -509,6 +515,7 @@ fn compile_region(
         blocks: Vec::new(),
         compile_us: 0,
         cached: false,
+        from_disk: false,
         probe_miss: false,
     };
     let Some(region) = Region::discover(&code, root, limit) else {
@@ -551,6 +558,7 @@ fn compile_region(
             done.id = Some(id);
             done.f = Some(f);
             done.cached = true;
+            done.from_disk = true;
             done.compile_us = t0.elapsed().as_micros() as u64;
             return done;
         }
@@ -827,10 +835,17 @@ pub fn native_cache_open(dir: &std::path::Path, salt: &[u8]) -> Option<String> {
     let desc = format!("{} | {} | {} | {}", isa.triple(), isa.flags(), isa_flags.join(" "), env.join(" "));
     let fp = crate::image::fingerprint(&[b"vm-native 1", salt, desc.as_bytes()]);
     let path = dir.join(format!("{}.native", &crate::image::hex(&fp)[..24]));
+    let t0 = std::time::Instant::now();
     let (entries, note) = match std::fs::read(&path) {
         Ok(data) => match disk_decode(&data) {
             Some(v) => {
-                let note = format!("native code loaded: {} ({} regions)", path.display(), v.len());
+                let note = format!(
+                    "native code loaded: {} ({} regions, {} bytes, {} µs)",
+                    path.display(),
+                    v.len(),
+                    data.len(),
+                    t0.elapsed().as_micros()
+                );
                 (v, note)
             }
             None => (Vec::new(), format!("native code ignored ({}): invalid", path.display())),
@@ -1176,6 +1191,10 @@ impl Jit {
         }
         let _ = d.root;
         self.held.push(id);
+        if d.from_disk {
+            self.stats.disk += 1;
+            self.stats.disk_us += d.compile_us;
+        }
         if d.cached {
             self.stats.cached += 1;
             if d.base != 0 {

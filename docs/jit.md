@@ -23,7 +23,7 @@ l'horloge virtuelle des tests et la livraison des interruptions ne dépendent pa
 | `VM_JIT=0`, `--no-jit` (`lisp`, `st`) | sans JIT (interpréteur seul) |
 | `VM_JIT_THRESHOLD=n` | entrées avant compilation d'une région (1 000) |
 | `VM_JIT_SYNC=1` | compilation dans le fil de la VM (sinon un fil à part ; tests déterministes) |
-| `VM_JIT_STATS=1` | statistiques sur stderr à la fin (régions, échecs, appels natifs, temps de compilation…) |
+| `VM_JIT_STATS=1` | statistiques sur stderr à la fin (régions, échecs, appels natifs, temps de compilation, régions reprises du fichier du code machine et temps de leur installation : `disk`, `disk_us`…) |
 | `st --st-jit n`, `ST_JIT_THRESHOLD` (tests) | seuil du JIT des méthodes Smalltalk (10 000 ; 0 = coupé) |
 | `st --st-opt n`, `ST_OPT_THRESHOLD` (tests) | optimiseur adaptatif : une activation de méthode traduite échantillonnée sur n (binaire `st` : 10000 par défaut ; harnais et page : 0 = coupé ; 1 = tout de suite) |
 
