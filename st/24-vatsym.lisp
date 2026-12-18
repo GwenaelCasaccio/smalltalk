@@ -214,7 +214,7 @@
 ; entrer dans une frontière ni dans une LightRef (une référence de l'hôte vers l'objet d'un vat) : ce
 ; que l'hôte atteint, références passagères comprises (une pile garde ses vieilles valeurs) ; 2) depuis
 ; la frontière de chaque vat, sans entrer dans celle d'un autre ni dans une LightRef dont il n'est pas
-; le propriétaire : les octets marqués alors sont ce que lui seul garde vivant (un objet atteint par
+; le propriétaire (champ 2 du cœur d'une LightRef : [proxy target owner], 81-proxy.st) : les octets marqués alors sont ce que lui seul garde vivant (un objet atteint par
 ; deux vats compte pour le premier) ; 3) marques effacées (liste des objets marqués, rt-seen). Bit meta-mark : libre
 ; au repos du GC (cycle en cours fini d'abord ; pour un jeune, il ne sert que pendant une mineure)
 (define rt-stack 0)
@@ -251,7 +251,7 @@
       (let ((o (rt-owner x)))
         (or (and (!= o 0) (!= o rt-cur))
             (and (!= rt-lref 0) (= (oop-class x) rt-lref)
-                 (or (imm? (oop-at x 1)) (!= (rt-owner (oop-at x 1)) rt-cur)))))))
+                 (or (imm? (oop-at x 2)) (!= (rt-owner (oop-at x 2)) rt-cur)))))))
 (define (rt-push! v)
   (if (and (ptr? v) (!= v 0))
       (let ((x (rt-follow v)))

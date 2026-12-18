@@ -122,7 +122,7 @@
 ; primRestart d'un Context basicNew bouclait sans fin, la copie d'un processus reprenait sa pile)
 ; (sous-classes de Context et de Process refusées par la prim 74 : test exact, basicNew est chaud)
 (define (runtime-made-class? c)
-  (and (ptr? c) (or (= (oop-class c) cls-metaclass) (= c cls-context) (= c cls-symbol) (= c (process-class)) (= c cls-smirror) (= c (vatsyms-class)) (= c cls-capa) (and (!= cls-pcell 0) (= c cls-pcell)))))
+  (and (ptr? c) (or (= (oop-class c) cls-metaclass) (= c cls-context) (= c cls-symbol) (= c (process-class)) (= c cls-smirror) (= c (vatsyms-class)) (= c cls-capa) (and (!= cls-pcell 0) (= c cls-pcell)) (and (!= cls-proxy 0) (= c cls-proxy)))))
 (define (runtime-made? o) (and (ptr? o) (or (class-obj? o) (runtime-made-class? (oop-class o)))))
 
 ; Forme fixée par le runtime (point 4) : classes dont le runtime lit les instances à des places
@@ -141,7 +141,7 @@
            (and (> (class-fixed c) 0)
                 (or (= c (process-class)) (= c (find-class "Semaphore")) (= c (find-class "Message"))
                     (= c (find-class "Screen")) (= c (find-class "Rect")) (= c (smirror-class))
-                    (= c (vatsyms-class)) (= c (vat-class)) (= c (capa-class)) (= c (pcell-class)))))))
+                    (= c (vatsyms-class)) (= c (vat-class)) (= c (capa-class)) (= c (pcell-class)) (= c (proxy-class)))))))
 
 ; tableau d'objets (Array) ou nil
 (define (vf-array-or-nil? o) (or (= o st-nil) (and (ptr? o) (= (oop-class o) cls-array))))

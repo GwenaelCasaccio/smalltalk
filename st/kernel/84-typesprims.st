@@ -37,7 +37,7 @@ TypeDeclarations subclass: PrimitiveTypes [
       'primBecome: Array -> self' 'primBecomeForward: Array -> self' 'primFrom: Integer to: Integer put: any -> self').
     env class: 'SequenceableCollection' sigs: #('primReplaceFrom: Integer to: Integer with: any startingAt: Integer -> self').
     env class: 'LargePositiveInteger' sigs: #('primBytesFrom: Integer to: Integer with: Integer startingAt: Integer -> self').
-    "mandataires sans superclasse : seuls ces deux messages ne sont pas transmis"
+    "mandataires : messages auxquels leur gestionnaire répond lui-même"
     #('MembraneRef' 'Mock') do: [:n |
       env class: n sigs: #('class -> any' 'basicClass -> any' 'identityHash -> Integer')].
     "mandataires typés par ce qu'ils désignent (envois lointains : TypeChecker>>farTargetOf:selector:)"
@@ -45,12 +45,11 @@ TypeDeclarations subclass: PrimitiveTypes [
       env class: n , '<T>' sigs: #('class -> any' 'basicClass -> any' 'identityHash -> Integer')].
     env class: 'Promise<T>' sigs: #('wait -> T').
     env class: 'Object' sigs: #('eventual -> EventualRef<self>').
-    env class: 'DbStub' sigs: #('identityHash -> Integer').
     env class: 'BlockClosure' sigs: #('onDo: any handler: [:Exception | any] -> any' 'primNewProcess -> Process'
       'value: any value: any value: any value: any -> any').
     env class: 'Context' sigs: #('primRestart: StructureMirror -> self' 'primReturnValue: any -> never' 'primUnwindValue: any -> never').
     env class: 'CompiledMethod' sigs: #('primRunWithReceiver: any -> any' 'primVerifyIn: any -> String | nil'
-      'valueWithReceiver: any -> any' 'isVatCode -> Boolean' 'primMarkVatCode -> self'
+      'valueWithReceiver: any -> any' 'valueWithReceiver: any arguments: Array -> any' 'isVatCode -> Boolean' 'primMarkVatCode -> self'
       'sendProfile -> Array | nil' 'optimizedVersion -> any').
     env class: 'Semaphore' sigs: #('signal -> self' 'wait -> self').
     env classSide: 'Wire' sigs: #('encode: any -> String' 'encodeValues: any -> String | nil' 'encode: any tag: Character -> String' 'decode: String -> any' 'decode: String from: Integer -> any').
@@ -124,6 +123,12 @@ TypeDeclarations subclass: PrimitiveTypes [
     env classSide: 'Primitive' sigs: #('primInfo: any -> Array | nil').
     env class: 'ImageLoader' sigs: #('primInstall: String roots: String weak: String source: String | nil -> any').
     env class: 'PortCell' sigs: #('dispatch: Array -> any').
+    env class: 'LiveObjectMirror' sigs: #('primClassOf: any -> any' 'primBasicSizeOf: any -> Integer'
+      'primInstSizeOf: any -> Integer' 'primIsReadOnly: any -> Boolean' 'primBasicAt: Integer of: any -> any' 'primInstVarAt: Integer of: any -> any').
+    env class: 'ProxyHandler' sigs: #('targetOf: any -> any' 'identityHashOf: any -> Integer').
+    env class: 'ProxyCore' sigs: #('basicClass -> any' 'class -> any' 'perform: Symbol -> any' 'perform: Symbol with: any -> any'
+      'perform: Symbol with: any with: any -> any' 'perform: Symbol with: any with: any with: any -> any').
+    env classSide: 'Proxy' sigs: #('primTarget: any handler: ProxyHandler unwrap: Boolean -> any' 'handlerOf: any -> ProxyHandler | nil' 'field: Integer of: any -> any').
     env classSide: 'PortCell' sigs: #('primPush: any on: Process | nil -> any' 'primPop: any -> any' 'primCurrent -> any').
     env class: 'VatSymbols' sigs: #('intern: String -> Symbol').
     env classSide: 'VatSymbols' sigs: #('imports: Array -> VatSymbols').

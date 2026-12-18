@@ -43,6 +43,16 @@ F2 noms des variables d'instance remplacés par 42, puis compilation → erreur 
 F3 variables de classe : la table remplacée en place → erreur : cannot modify a read-only object ; tas : cohérent
 F4 variable de classe : clé de son Association remplacée par 3, puis compilation → nil ; tas : cohérent
 F5 globale : clé de son Association remplacée par 3, puis noms des globales et retrait d'une autre → (true 2 ) ; tas : cohérent
+--- P. mandataires : contournements d'un gestionnaire qui garde sa cible
+P1 perform: → erreur : gardé ; tas : cohérent
+P2 instVarAt: → erreur : gardé ; tas : cohérent
+P3 miroir : champ de la cible → erreur : the fields of Proxy are read through its handler ; tas : cohérent
+P4 primitive avec le mandataire en argument → erreur : gardé ; tas : cohérent
+P5 become: puis lecture par un miroir → (#Proxy #Array ) ; tas : cohérent
+P6 becomeForward: envoyé au mandataire → erreur : gardé ; tas : cohérent
+P7 targetOf: d'un autre gestionnaire de même classe → nil ; tas : cohérent
+P8 Wire encode: → erreur : gardé ; tas : cohérent
+P9 seul le protocole permis passe → 3 ; tas : cohérent
 --- E. déjà refusé (garde-fous existants)
 E1 becomeForward: d'une classe → erreur : cannot become ; tas : cohérent
 E2 become: avec un contexte → erreur : cannot become ; tas : cohérent

@@ -511,8 +511,8 @@ Object subclass: Vat [
       x promiseState whenDone: [:st |
         st state == #fulfilled ifTrue: [r resolve: (self wrap: st value from: src to: dst)] ifFalse: [r break: st value]].
       ^r promise].
-    "mandataire (classe sans superclasse : EventualRef, MembraneRef, Mock, DbStub…) : on ne lui demande rien"
-    (c superclass isNil and: [c ~~ Object]) ifTrue: [^src refFor: x].
+    "mandataire (Proxy : EventualRef, MembraneRef, Mock…) : on ne lui demande rien"
+    (LiveObjectMirror isProxy: x) ifTrue: [^src refFor: x].
     (x isKindOf: Behavior) ifTrue: [^x].
     x isReadOnlyObject ifTrue: [^x].
     "comme entre VM (89-vatlink) : chaînes et octets copiés, tableaux élément par élément"
@@ -525,26 +525,21 @@ Object subclass: Vat [
 "référence vers un objet d'un autre vat léger de la même VM : tout message (sauf son petit
  protocole) est déposé dans la file du vat propriétaire et rend une promesse ; les arguments et le
  résultat passent la frontière par Vat class>>wrap:from:to:"
-Object subclass: LightRef [
+ProxyCore subclass: LightRef [
   | target owner |
-  LightRef class >> target: anObject owner: aVat [ ^self basicNew setTarget: anObject owner: aVat ]
+  LightRef class >> target: anObject owner: aVat [ | core | core := self basicNew. core setTarget: anObject owner: aVat. ^self proxyFor: core ]
   LightRef class >> isLightRef: x [ ^x class == LightRef ]
-  setTarget: anObject owner: aVat [ target := anObject. owner := aVat ]
+  setTarget: anObject owner: aVat [ target := anObject. owner := aVat. ^proxy ]
   lightTarget [ ^target ]
   lightOwner [ ^owner ]
   edgeKind [ ^#eventual ]
-  class [ <primitive: #objectClass> ]
-  "vraie classe (miroirs, sérialiseurs : Object>>basicClass), sans transmission"
-  basicClass [ <primitive: #objectClass> ]
-  identityHash [ <primitive: #objectIdentityHash> ]
-  mustBeBoolean [ ^NonBooleanReceiver signalOn: self named: 'a LightRef (an object of another vat: use then:)' ]
-  ~~ x [ ^(self == x) == false ]
-  = x [ ^self == x ]
-  hash [ ^self identityHash ]
+  mustBeBoolean [ ^NonBooleanReceiver signalOn: proxy named: 'a LightRef (an object of another vat: use then:)' ]
+  = x [ ^proxy == x ]
+  hash [ ^proxy identityHash ]
   isNil [ ^false ]
   notNil [ ^true ]
-  yourself [ ^self ]
-  eventual [ ^self ]
+  yourself [ ^proxy ]
+  eventual [ ^proxy ]
   isNumber [ ^false ]
   isInteger [ ^false ]
   isString [ ^false ]
@@ -559,17 +554,18 @@ Object subclass: LightRef [
   respondsTo: aSymbol [ ^self class canUnderstand: aSymbol ]
   isBroken [ ^owner isDead ]
   "aBlock value: la référence, dans un tour du vat appelant, quand son vat s'arrête"
-  whenBroken: aBlock [ owner whenStopped: [aBlock value: self] ]
+  whenBroken: aBlock [ owner whenStopped: [aBlock value: proxy]. ^proxy ]
   inspectorFields [ ^{Association key: 'vat' value: owner. Association key: 'objet' value: target} ]
   printOn: aStream [
     aStream nextPutAll: 'a LightRef ('.
     owner isDead ifTrue: [aStream nextPutAll: 'broken, '].
-    aStream print: owner; nextPut: $)
+    aStream print: owner; nextPut: $).
+    ^proxy
   ]
   printString [ | s | s := WriteStream on: (String new: 32). self printOn: s. ^s contents ]
   displayString [ ^self printString ]
-  printNl [ Transcript showCr: self printString ]
-  displayNl [ Transcript showCr: self printString ]
+  printNl [ Transcript showCr: self printString. ^proxy ]
+  displayNl [ Transcript showCr: self printString. ^proxy ]
   "envoi depuis le vat appelant : dans un tour du vat propriétaire, qui résout aussi la réponse (la
    valeur passe la frontière dans son tour ; les rappels inscrits sur la promesse tournent dans
    le vat qui les a inscrits, l'appelant)"
@@ -592,9 +588,8 @@ Object subclass: LightRef [
     b isNil ifFalse: [^r promise then: [:x | b checkResult: x of: selector receiver: target]].
     ^r promise
   ]
-  doesNotUnderstand: aMessage [ ^Vat current send: aMessage selector arguments: aMessage arguments to: self ]
+  forward: aSelector arguments: args [ ^Vat current send: aSelector arguments: args to: proxy ]
 ]
-Eval [ LightRef instVarAt: 1 put: nil ]
 
 "état d'une promesse : #pending, #fulfilled (value), #broken (reason) ; en attente : rappels et
  messages à remettre (dans l'ordre)"
@@ -659,10 +654,11 @@ Object subclass: PromiseState [
   ]
 ]
 
-"promesse (sans superclasse : voir le commentaire du fichier)"
-Object subclass: Promise [
+"promesse : un Proxy (81-proxy.st) dont le cœur est une instance de Promise ; son protocole est fait des
+ méthodes ci-dessous, tout autre message est un envoi différé à la résolution (forward:arguments:)"
+ProxyCore subclass: Promise [
   | promiseState |
-  Promise class >> new [ ^self basicNew setPromiseState ]
+  Promise class >> new [ | c p | c := self basicNew. p := self proxyFor: c. c setPromiseState. ^p ]
   Promise class >> isPromise: x [ ^x class == Promise ]
   "promesse déjà tenue / rompue"
   Promise class >> fulfilled: v [ | r | r := PromiseResolver new. r resolve: v. ^r promise ]
@@ -681,20 +677,15 @@ Object subclass: Promise [
         ifFalse: [results at: i put: p. left := left - 1. left = 0 ifTrue: [r resolve: results]]].
     ^r promise
   ]
-  setPromiseState [ promiseState := PromiseState for: self ]
+  setPromiseState [ promiseState := PromiseState for: proxy. ^proxy ]
   promiseState [ ^promiseState ]
-  class [ <primitive: #objectClass> ]
-  "vraie classe (miroirs, sérialiseurs : Object>>basicClass), sans transmission"
-  basicClass [ <primitive: #objectClass> ]
-  identityHash [ <primitive: #objectIdentityHash> ]
-  mustBeBoolean [ ^NonBooleanReceiver signalOn: self named: 'a Promise (use then:, or wait outside a turn)' ]
-  ~~ x [ ^(self == x) == false ]
-  = x [ ^self == x ]
-  hash [ ^self identityHash ]
+  mustBeBoolean [ ^NonBooleanReceiver signalOn: proxy named: 'a Promise (use then:, or wait outside a turn)' ]
+  = x [ ^proxy == x ]
+  hash [ ^proxy identityHash ]
   isNil [ ^false ]
   notNil [ ^true ]
-  yourself [ ^self ]
-  eventual [ ^self ]
+  yourself [ ^proxy ]
+  eventual [ ^proxy ]
   "prédicats de type : une promesse (une référence) n'est ni un nombre ni une chaîne (réponse
    locale : sinon le repli de 3 + p recevrait une promesse au lieu d'un booléen)"
   isNumber [ ^false ]
@@ -730,12 +721,13 @@ Object subclass: Promise [
       (promiseState value isKindOf: Exception)
         ifTrue: [aStream print: promiseState value messageText]
         ifFalse: [promiseState value printOn: aStream]].
-    aStream nextPut: $)
+    aStream nextPut: $).
+    ^proxy
   ]
   printString [ | s | s := WriteStream on: (String new: 32). self printOn: s. ^s contents ]
   displayString [ ^self printString ]
-  printNl [ Transcript showCr: self printString ]
-  displayNl [ Transcript showCr: self printString ]
+  printNl [ Transcript showCr: self printString. ^proxy ]
+  displayNl [ Transcript showCr: self printString. ^proxy ]
   "rappels (chacun dans un nouveau tour) : promesse de leur résultat"
   then: okBlock catch: errBlock [
     | r |
@@ -752,7 +744,7 @@ Object subclass: Promise [
   whenResolved: aBlock [
     | r |
     r := PromiseResolver new.
-    promiseState whenDone: [:st | r resolveBy: [aBlock value: self]].
+    promiseState whenDone: [:st | r resolveBy: [aBlock value: proxy]].
     ^r promise
   ]
   "attente (hors d'un tour : E strict) ; la valeur, ou BrokenPromise"
@@ -773,9 +765,8 @@ Object subclass: Promise [
     ^promiseState value
   ]
   "tout autre message : envoi différé à la résolution"
-  doesNotUnderstand: aMessage [ ^Vat current send: aMessage selector arguments: aMessage arguments to: self ]
+  forward: aSelector arguments: args [ ^Vat current send: aSelector arguments: args to: proxy ]
 ]
-Eval [ Promise instVarAt: 1 put: nil ]
 
 "résolveur d'une promesse (une seule résolution compte)"
 Object subclass: PromiseResolver [
@@ -800,24 +791,39 @@ Object subclass: PromiseResolver [
   ]
 ]
 
-"envoi différé à un objet proche : obj eventual foo: x"
+"envoi différé à un objet proche : obj eventual foo: x. Une EventualRef est un Proxy (81-proxy.st)
+ de l'objet, de gestionnaire EventualHandler default : tout message devient un envoi différé, sauf
+ identityHash, ~~, class et basicClass (EventualRef), isKindOf:, isNumber, isString, l'impression et
+ mustBeBoolean (erreur qui dit quoi faire)."
 Object subclass: EventualRef [
-  | target |
-  EventualRef class >> on: anObject [ ^self basicNew setTarget: anObject ]
-  setTarget: anObject [ target := anObject ]
-  class [ <primitive: #objectClass> ]
-  "vraie classe (miroirs, sérialiseurs : Object>>basicClass), sans transmission"
-  basicClass [ <primitive: #objectClass> ]
-  identityHash [ <primitive: #objectIdentityHash> ]
-  mustBeBoolean [ ^NonBooleanReceiver signalOn: self named: 'an EventualRef (eventual send: use then:)' ]
-  isKindOf: aClass [ ^self class == aClass ]
-  isNumber [ ^false ]
-  isString [ ^false ]
-  printOn: aStream [ aStream nextPutAll: 'eventual '. target printOn: aStream ]
-  printString [ | s | s := WriteStream on: (String new: 32). self printOn: s. ^s contents ]
-  doesNotUnderstand: aMessage [ ^Vat current send: aMessage selector arguments: aMessage arguments to: target ]
+  EventualRef class >> on: anObject [ ^Proxy target: anObject handler: EventualHandler default ]
 ]
-Eval [ EventualRef instVarAt: 1 put: nil ]
+
+ProxyHandler subclass: EventualHandler [
+  Default := EventualHandler new.
+  EventualHandler class >> default [ ^Default ]
+  "l'objet ne passe pas par une primitive : il n'est atteint que par des envois différés"
+  allowsUnwrapping [ ^false ]
+  proxy: p target: t send: aSelector [ ^self eventual: p to: t send: aSelector arguments: #() ]
+  proxy: p target: t send: aSelector with: a [ ^self eventual: p to: t send: aSelector arguments: {a} ]
+  proxy: p target: t send: aSelector with: a with: b [ ^self eventual: p to: t send: aSelector arguments: {a. b} ]
+  proxy: p target: t send: aSelector with: a with: b with: c [ ^self eventual: p to: t send: aSelector arguments: {a. b. c} ]
+  proxy: p target: t send: aSelector withArguments: args [ ^self eventual: p to: t send: aSelector arguments: args ]
+  eventual: p to: t send: aSelector arguments: args [
+    | s |
+    aSelector == #identityHash ifTrue: [^self identityHashOf: p].
+    aSelector == #~~ ifTrue: [^(p == args first) not].
+    (aSelector == #class or: [aSelector == #basicClass]) ifTrue: [^EventualRef].
+    aSelector == #proxyWireForm ifTrue: [^WireError signal: 'wire: a reference does not copy'].
+    aSelector == #mustBeBoolean ifTrue: [^NonBooleanReceiver signalOn: p named: 'an EventualRef (eventual send: use then:)'].
+    aSelector == #isKindOf: ifTrue: [^EventualRef == args first].
+    (aSelector == #isNumber or: [aSelector == #isString]) ifTrue: [^false].
+    aSelector == #printOn: ifTrue: [args first nextPutAll: 'eventual '. t printOn: args first. ^p].
+    aSelector == #printString
+      ifTrue: [| w | w := WriteStream on: (String new: 32). w nextPutAll: 'eventual '. t printOn: w. ^w contents].
+    ^Vat current send: aSelector arguments: args to: t
+  ]
+]
 
 Object extend [ eventual [ ^EventualRef on: self ] ]
 
@@ -977,8 +983,9 @@ BindingTable subclass: VatView [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association Behavior BindingTable BoxedFloat64 ByteArray Character Compiler Delay Dictionary
-  DomainError Error Exception False Fraction IdentityDictionary IdentitySet LargeNegativeInteger
-  LargePositiveInteger LinkError NonBooleanReceiver Object OrderedCollection Primitive Process Processor
-  Semaphore SharedQueue SmallFloat64 SmallInteger Smalltalk StCompiler String Symbol Transcript True
-  TypedBoundary UndefinedObject VatSymbols WriteStream"
+"requires: Array Association Behavior BindingTable BoxedFloat64 ByteArray Character Compiler Delay
+  Dictionary DomainError Error Exception False Fraction IdentityDictionary IdentitySet
+  LargeNegativeInteger LargePositiveInteger LinkError LiveObjectMirror NonBooleanReceiver Object
+  OrderedCollection Primitive Process Processor Proxy ProxyCore ProxyHandler Semaphore SharedQueue
+  SmallFloat64 SmallInteger Smalltalk StCompiler String Symbol Transcript True TypedBoundary
+  UndefinedObject VatSymbols WireError WriteStream"

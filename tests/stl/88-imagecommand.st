@@ -32,7 +32,7 @@ Eval [
         (w size >= 3 and: [(w at: 1) = 'opcode' and: [(w at: 2) asInteger > 28]])
           ifTrue: [out nextPutAll: 'opcode '; print: (w at: 2) asInteger - 1; nextPutAll: (l copyFrom: 8 + (w at: 2) size to: l size)]
           ifFalse: [
-            (w notEmpty and: [(w at: 1) = 'contract']) ifTrue: [out nextPutAll: 'contract 0']
+            (w notEmpty and: [(w at: 1) = 'contract']) ifTrue: [out nextPutAll: 'contract '; print: ImageContract current version - 1]
             ifFalse: [(w notEmpty and: [(w at: 1) = 'hash']) ifTrue: [out nextPutAll: 'hash string fnv1a 30'] ifFalse: [out nextPutAll: l]]].
         out nl]].
   old := ImageContract fromText: out contents.
@@ -62,6 +62,6 @@ add method ImgApp ''bonus ^(self scoreOf: ''''ada'''') * 2''
   ImageCommand cliRun: #('start' '/cmd/old.stimage' '--eval' '| r |
     r := ImgAppTest run.
     Transcript showCr: ''started: '' , r passed size printString , '' passed, '' , (r outcomes size - r passed size) printString , '' not''.
-    Transcript showCr: ''contract: '' , (Fs exists: ''/cmd/old.stimage.contract1'') printString.
+    Transcript showCr: ''contract: '' , (Fs exists: ''/cmd/old.stimage.contract'' , ImageContract current version printString) printString.
     true')
 ]

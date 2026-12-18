@@ -61,29 +61,57 @@ ObjectMirror subclass: LiveObjectMirror [
   "miroir qui lit seulement (outil en lecture seule : inspecteur placé dans un vat…) ; une écriture
    signale MirrorError"
   LiveObjectMirror class >> readOnlyOn: anObject [ ^(self on: anObject) beReadOnly ]
+  "anObject est-il un mandataire ? (sans lui envoyer de message)"
+  LiveObjectMirror class >> isProxy: anObject [ ^(self on: anObject) isProxy ]
   setReflectee: anObject [ reflectee := anObject ]
   beReadOnly [ readOnly := true ]
   isReadOnly [ ^readOnly == true ]
   checkWritable [ readOnly == true ifTrue: [^MirrorError new signal: 'read-only mirror on ' , self className] ]
   reflectee [ ^reflectee ]
-  objectClass [ ^reflectee basicClass ]
+  "--- lecture sans message au réfléchi (un mandataire n'est jamais déclenché par son miroir) : les
+   primitives de basicClass, basicSize, basicAt: et instVarAt: avec l'objet en argument"
+  primClassOf: anObject [ <primitive: #objectClass> ^nil ]
+  primBasicSizeOf: anObject [ <primitive: #objectBasicSize> ^0 ]
+  primInstSizeOf: anObject [ <primitive: #objectInstSize> ^0 ]
+  primIsReadOnly: anObject [ <primitive: #objectIsReadOnlyObject> ^false ]
+  primBasicAt: i of: anObject [ <primitive: #objectBasicAt> ^IndexOutOfRange new signal: 'bad index ' , i printString ]
+  primInstVarAt: i of: anObject [
+    <primitive: #objectInstVarAt>
+    "index valide : un mandataire (ses champs ne se lisent que par son gestionnaire)"
+    (i isInteger and: [i between: 1 and: self fieldNames size])
+      ifTrue: [^MirrorError new signal: 'the fields of ' , self className , ' are read through its handler'].
+    ^IndexOutOfRange new signal: 'bad instance variable index'
+  ]
+  "nombre de champs nommés du réfléchi, lu dans sa classe (format pointeurs : champs fixes ; une
+   classe a les champs de sa métaclasse, plus que ses noms)"
+  fieldCount [ | c | c := self objectClass. ^(c instVarAt: 3) = 0 ifTrue: [c instVarAt: 4] ifFalse: [0] ]
+  "le réfléchi est-il un mandataire ? (81-proxy.st)"
+  isProxy [ ^false ]
+  proxyHandler [ ^nil ]
+  proxyTarget [ ^nil ]
+  objectClass [ ^self primClassOf: reflectee ]
   "noms des variables d'instance (héritées comprises, dans l'ordre des cases)"
-  fieldNames [ ^names ifNil: [names := reflectee basicClass allInstVarNames asArray] ]
+  fieldNames [ ^names ifNil: [names := (self primClassOf: reflectee) allInstVarNames asArray] ]
   indexOfField: aName [
     | i |
     i := self fieldNames indexOf: aName asString.
     i = 0 ifTrue: [^MirrorError signal: 'no field ' , aName asString , ' in ' , self className].
     ^i
   ]
-  fieldNamed: aName [ ^reflectee instVarAt: (self indexOfField: aName) ]
-  fieldNamed: aName put: aValue [ self checkWritable. reflectee instVarAt: (self indexOfField: aName) put: aValue. ^aValue ]
-  fieldAt: i [ ^reflectee instVarAt: i ]
-  fieldAt: i put: aValue [ self checkWritable. reflectee instVarAt: i put: aValue. ^aValue ]
+  fieldNamed: aName [ ^self primInstVarAt: (self indexOfField: aName) of: reflectee ]
+  fieldNamed: aName put: aValue [ self checkWritable. self checkNotProxy. reflectee instVarAt: (self indexOfField: aName) put: aValue. ^aValue ]
+  fieldAt: i [ ^self primInstVarAt: i of: reflectee ]
+  fieldAt: i put: aValue [ self checkWritable. self checkNotProxy. reflectee instVarAt: i put: aValue. ^aValue ]
   "partie indexée (Array, OrderedCollection…) ; 0 pour un objet sans partie indexée"
-  indexedSize [ ^reflectee basicSize ]
-  indexedAt: i [ ^reflectee basicAt: i ]
-  indexedAt: i put: aValue [ self checkWritable. ^reflectee basicAt: i put: aValue ]
-  printOn: aStream [ aStream nextPutAll: 'a mirror on '; print: reflectee ]
+  indexedSize [ ^self primBasicSizeOf: reflectee ]
+  indexedAt: i [ ^self primBasicAt: i of: reflectee ]
+  indexedAt: i put: aValue [ self checkWritable. self checkNotProxy. ^reflectee basicAt: i put: aValue ]
+  "un mandataire n'est pas modifié par un miroir (l'écriture partirait vers son gestionnaire)"
+  checkNotProxy [ self isProxy ifTrue: [^MirrorError new signal: 'a mirror does not write into a proxy'] ]
+  printOn: aStream [
+    aStream nextPutAll: 'a mirror on '.
+    self isProxy ifTrue: [aStream nextPutAll: 'a Proxy'] ifFalse: [aStream print: reflectee]
+  ]
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"

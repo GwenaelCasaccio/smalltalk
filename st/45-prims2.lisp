@@ -55,8 +55,12 @@
     (cond
       ((= n 30) (if (bytes-obj? rcv) (prim-return! argc (st-int (bytes-hash rcv))) 0))
       ((= n 31)
+       ; un mandataire en argument : échec, la primitive est refaite avec sa cible (33-proxy) ou le
+       ; repli répond
        (let ((o (arg! argc 1)))
-         (prim-return! argc (st-bool (and (bytes-obj? rcv) (bytes-obj? o) (bytes-equal? rcv o))))))
+         (if (proxy? o)
+             0
+             (prim-return! argc (st-bool (and (bytes-obj? rcv) (bytes-obj? o) (bytes-equal? rcv o)))))))
       ((= n 34)
        (if (bytes-obj? rcv)
            (begin
@@ -191,9 +195,12 @@
                    0))
              0)))
       ((= n 97)
-       (if (imm? rcv)
-           (prim-return! argc (st-int (if (int? rcv) (int-val rcv) (>>> rcv 3))))
-           (prim-return! argc (st-int (oop-oid rcv)))))
+       ; avec un argument (ProxyHandler>>identityHashOf:) : celui de l'argument, sans lui envoyer de
+       ; message (un mandataire, 33-proxy)
+       (let ((o (if (= argc 1) (arg! argc 1) rcv)))
+         (if (imm? o)
+             (prim-return! argc (st-int (if (int? o) (int-val o) (>>> o 3))))
+             (prim-return! argc (st-int (oop-oid o))))))
       ((= n 93) (gc-full!) (prim-return! argc (arg! argc 0)))
       ((= n 349)
        ; Smalltalk primGcStep: état → une tranche bornée d'une collecte complète (Smalltalk gc).

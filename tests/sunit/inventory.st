@@ -24,6 +24,8 @@ TestCase subclass: InventoryTest [
    768 -> 769 : Optimizer class >> mirror, qui nomme le miroir racine pour l'optimiseur et la
    désoptimisation ; 314 -> 315 : StructureMirror >> optimizerControl: (file des méthodes chaudes, étape 5) ;
    #stateClassVariables 21 -> 22 : Optimizer State, le processus unique de l'optimiseur et ses comptes ;
+   22 -> 20 (mandataires, étape 7) : un objet sans aucun champ est constant (sentinelles Dictionary
+   Empty et DbOidTable Absent, gestionnaires uniques MockHandler et DbStubHandler) ;
    #serviceMethods 769 -> 771 (2026-12-14) : ImageFile class >> files (le seul accès aux fichiers des
    images préservées) et ImageFile class >> currentHeader (Platform : plateforme notée dans l'en-tête)
    (migration des images, étape 1 ; journal migration-image.md) ; 771 -> 772 : ImageWriter >> processor
@@ -66,10 +68,17 @@ TestCase subclass: InventoryTest [
    #primitiveMethods 316 -> 319 (2026-12-17) : Wire class >> encode:tag:, decode:from: et encodeValues:,
    les primitives wireEncode et wireDecode existantes (aucune nouvelle) appelées avec un caractère de
    tête, un décalage, sans repli : messages des vats sans concaténation ni copie, tableaux de valeurs
-   en octets Wire (multicœur, épique #224, étape 2)"
+   en octets Wire (multicœur, épique #224, étape 2) ; #primitiveMethods 319 -> 322 (2026-12-17) :
+   Proxy class >> primTarget:handler:, handlerOf: et ProxyHandler >> targetOf:, les primitives des
+   mandataires (épique #259, étape 1 : la classe interceptante ne peut être faite que par le runtime) ;
+   322 -> 323 : ProxyHandler >> identityHashOf:, la primitive objectIdentityHash existante appelée
+   avec un argument (étape 2 : le hachage d'identité propre d'un mandataire) ; 323 -> 327 :
+   LiveObjectMirror >> primClassOf:, primBasicSizeOf:, primBasicAt:of:, primInstVarAt:of:, les
+   primitives existantes objectClass, objectBasicSize, objectBasicAt et objectInstVarAt avec l'objet
+   en argument (étape 4 : un miroir ne déclenche pas le mandataire qu'il regarde)"
   InventoryTest class >> ceilings [
     ^#(#(#service 16) #(#state 9) #(#serviceMethods 792) #(#stateMethods 18)
-       #(#writtenClassVariables 206) #(#stateClassVariables 22) #(#undeclaredClassVariables 174) #(#primitiveMethods 319))
+       #(#writtenClassVariables 206) #(#stateClassVariables 20) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [
     | s |

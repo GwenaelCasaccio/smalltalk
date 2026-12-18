@@ -531,26 +531,21 @@ VmWorld extend [
 ]
 
 "référence lointaine (sans superclasse : voir le commentaire du fichier)"
-Object subclass: FarRef [
+ProxyCore subclass: FarRef [
   | farConnection farId farReleased farRoute farInflight farRouting |
-  FarRef class >> connection: c id: n [ ^self basicNew setConnection: c id: n ]
+  FarRef class >> connection: c id: n [ | core | core := self basicNew. core setConnection: c id: n. ^self proxyFor: core ]
   FarRef class >> isFarRef: x [ ^x class == FarRef ]
-  setConnection: c id: n [ farConnection := c. farId := n ]
+  setConnection: c id: n [ farConnection := c. farId := n. ^proxy ]
   farConnection [ ^farConnection ]
   farId [ ^farId ]
   edgeKind [ ^#eventual ]
-  class [ <primitive: #objectClass> ]
-  "vraie classe (miroirs, sérialiseurs : Object>>basicClass), sans transmission"
-  basicClass [ <primitive: #objectClass> ]
-  identityHash [ <primitive: #objectIdentityHash> ]
-  mustBeBoolean [ ^NonBooleanReceiver signalOn: self named: 'a FarRef (a remote object: use then:)' ]
-  ~~ x [ ^(self == x) == false ]
-  = x [ ^self == x ]
-  hash [ ^self identityHash ]
+  mustBeBoolean [ ^NonBooleanReceiver signalOn: proxy named: 'a FarRef (a remote object: use then:)' ]
+  = x [ ^proxy == x ]
+  hash [ ^proxy identityHash ]
   isNil [ ^false ]
   notNil [ ^true ]
-  yourself [ ^self ]
-  eventual [ ^self ]
+  yourself [ ^proxy ]
+  eventual [ ^proxy ]
   "prédicats de type : une promesse (une référence) n'est ni un nombre ni une chaîne (réponse
    locale : sinon le repli de 3 + p recevrait une promesse au lieu d'un booléen)"
   isNumber [ ^false ]
@@ -576,15 +571,15 @@ Object subclass: FarRef [
       Association key: 'rompue' value: farConnection isGone}
   ]
   isReleased [ ^farReleased == true ]
-  farSetReleased [ farReleased := true ]
+  farSetReleased [ farReleased := true. ^proxy ]
   "route directe (étape 9) : une FarRef par un lien direct vers le même objet ; prise seulement
    quand aucun message relayé n'attend sa réponse (l'ordre des messages est gardé)"
   farRoute [ ^farRoute ]
-  farSetRoute: aFarRef [ farRoute := aFarRef ]
+  farSetRoute: aFarRef [ farRoute := aFarRef. ^proxy ]
   farNeedsRoute [ ^farRoute isNil and: [farRouting ~~ true] ]
   "messages relayés qui attendent encore leur réponse (la route directe ne sert qu'à 0)"
   farInflightCount [ ^farInflight ifNil: [0] ]
-  farRouting [ farRouting := true ]
+  farRouting [ farRouting := true. ^proxy ]
   "envoi : par la route directe si elle est prête, sinon par ce lien (compté jusqu'à la réponse)"
   farDeliver: selector arguments: args [
     | p |
@@ -598,24 +593,25 @@ Object subclass: FarRef [
     ^p
   ]
   "plus besoin de l'objet lointain : l'autre vat pourra l'oublier"
-  release [ farConnection release: self ]
-  whenBroken: aBlock [ farConnection whenBroken: self do: aBlock ]
+  release [ farConnection release: proxy. ^proxy ]
+  whenBroken: aBlock [ farConnection whenBroken: proxy do: aBlock. ^proxy ]
   printOn: aStream [
     aStream nextPutAll: 'a FarRef '; print: farId; nextPutAll: ' (vat '; print: farConnection channel id; nextPut: $).
     farConnection isGone ifTrue: [aStream nextPutAll: ' broken'].
-    farReleased == true ifTrue: [aStream nextPutAll: ' released']
+    farReleased == true ifTrue: [aStream nextPutAll: ' released'].
+    ^proxy
   ]
   printString [ | s | s := WriteStream on: (String new: 32). self printOn: s. ^s contents ]
   displayString [ ^self printString ]
-  printNl [ Transcript showCr: self printString ]
-  displayNl [ Transcript showCr: self printString ]
-  doesNotUnderstand: aMessage [ ^self farDeliver: aMessage selector arguments: aMessage arguments ]
+  printNl [ Transcript showCr: self printString. ^proxy ]
+  displayNl [ Transcript showCr: self printString. ^proxy ]
+  forward: aSelector arguments: args [ ^self farDeliver: aSelector arguments: args ]
 ]
-Eval [ FarRef instVarAt: 1 put: nil. Vat remoteRefClass: FarRef ]
+Eval [ Vat remoteRefClass: FarRef ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Association BoxedFloat64 ByteArray Character CompileError DataType Dictionary Error Exception
   False Fraction IdentityDictionary Job LargeNegativeInteger LargePositiveInteger NonBooleanReceiver Object
-  OrderedCollection Processor Promise PromiseResolver Semaphore SmallFloat64 SmallInteger Smalltalk String
+  OrderedCollection Processor Promise PromiseResolver ProxyCore Semaphore SmallFloat64 SmallInteger Smalltalk String
   Symbol Transcript True UndefinedObject Vat VatError VatGone VmChannel VmWorld WeakRef WeakRegistry Wire
   WorldError WriteStream"

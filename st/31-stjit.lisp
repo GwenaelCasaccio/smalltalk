@@ -229,7 +229,7 @@
                       ((< p 0) (if (prof-counting?) (prof-call! m)) (quick! p argc rcv m))
                       ((begin (set! prim-method m) (if (prof-counting?) (prof-prim! m p argc) (do-prim! p argc))) 0)
                       ; primitive en échec : elle a pu collecter, la méthode est relue dans sa racine
-                      (else (activate! prim-method argc st-nil)))))))
+                      (else (prim-failed! argc)))))))
         (send! sel argc super))
     ; c est comparé par adresse au champ sender du nouveau contexte, que la collecte tient à jour : si c
     ; a bougé, ils diffèrent (pas d'appel direct) ; à la fin, une égalité de c avec ip-ctx ne vaut que

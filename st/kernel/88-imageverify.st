@@ -440,8 +440,8 @@ Object subclass: ImageRewriter [
     f := ImageFile new.
     self writeHeaderOf: f.
     f section: 'objects' put: (ImageSectionWriter size: self objectsSize writer: [:sink | self writeObjectsOn: sink]).
-    roots := WriteStream on: (String new: heap contract rootNames size * 8).
-    heap contract rootNames do: [:n | ImageWords put: (self rootWordNamed: n) on: roots].
+    roots := WriteStream on: (String new: self rootNamesToWrite size * 8).
+    self rootNamesToWrite do: [:n | ImageWords put: (self rootWordNamed: n) on: roots].
     f section: 'roots' put: roots contents.
     weak := WriteStream on: (String new: 64).
     heap weakPairs do: [:p | ImageWords put: (p at: 1) on: weak. ImageWords put: (self relocate: (p at: 2)) on: weak].
@@ -460,6 +460,8 @@ Object subclass: ImageRewriter [
     (heap image header includesKey: 'schema') ifTrue: [f header at: 'schema' put: (heap image header at: 'schema')]
   ]
   objectsSize [ ^heap byteSize ]
+  "racines de l'image écrite, dans l'ordre de son contrat"
+  rootNamesToWrite [ ^heap contract rootNames ]
   rootWordNamed: aName [ ^self relocate: (heap rootNamed: aName) ]
   journalFor: src [
     | j |

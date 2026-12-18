@@ -2,7 +2,8 @@
 
  Ce qu'un code nomme sans l'avoir reçu : chaque Association littérale d'une méthode (blocs compris)
  qui est une globale ou une variable de classe. Une globale est rangée par genre :
- - #constant : sa valeur est une classe, ou un objet immuable (nombre, symbole, caractère, booléen) ;
+ - #constant : sa valeur est une classe, ou un objet immuable (nombre, symbole, caractère, booléen,
+               objet sans aucun champ) ;
  - #service  : un objet qui donne de l'autorité ou un état commun à tout le système (Smalltalk,
                Processor, Transcript, et les classes qui en distribuent : StructureMirror, Capability,
                Fs…) — voir BindingInventory class>>serviceNames ;
@@ -96,8 +97,12 @@ Object subclass: BindingInventory [
     ^#(1 2 3 3) at: k + 1
   ]
   isImmutableValue: v [
-    ^v isNil not and: [(v isKindOf: Behavior) or: [v isNumber or: [v isSymbol or: [v isCharacter or: [v == true or: [v == false]]]]]]
+    ^v isNil not and: [(v isKindOf: Behavior) or: [v isNumber or: [v isSymbol or: [v isCharacter or: [v == true or: [v == false
+      or: [self isStateless: v]]]]]]]
   ]
+  "objet sans aucun champ (gestionnaire de mandataires unique : MockHandler, DbStubHandler) : rien
+   à modifier"
+  isStateless: v [ ^v instSize = 0 and: [v basicSize = 0 and: [(v isKindOf: Behavior) not]] ]
   "genre d'une globale nommée"
   kindOfGlobal: aName [
     | v |

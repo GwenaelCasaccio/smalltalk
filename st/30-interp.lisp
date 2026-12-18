@@ -262,7 +262,8 @@
            (= argc (meth-nargs (oop-at rcv 1))))
       ; closure qui porte ce sélecteur : activée comme par value…
       (activate! (oop-at rcv 1) argc rcv)
-      (send-dnu-message! sel argc rcv)))
+      ; mandataire (33-proxy) : l'envoi va à son gestionnaire
+      (if (proxy? rcv) (proxy-send! sel argc rcv) (send-dnu-message! sel argc rcv))))
 
 (define (send-dnu-message! sel argc rcv)
   (let ((dsel (st-symbol "doesNotUnderstand:")) (mc (find-class "Message")))
@@ -317,7 +318,7 @@
                   ((< p 0) (if (prof-counting?) (prof-call! m)) (quick! p argc rcv m))
                   ((begin (set! prim-method m) (if (prof-counting?) (prof-prim! m p argc) (do-prim! p argc))) 0)
                   ; primitive en échec : elle a pu collecter, la méthode est relue dans sa racine
-                  (else (activate! prim-method argc st-nil)))))))))
+                  (else (prim-failed! argc)))))))))
 
 ; les n valeurs du sommet de la pile (receveur et arguments) : transférés remplacés par leur remplaçant
 (define (fwd-fix-stack! n)

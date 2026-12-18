@@ -41,17 +41,22 @@ TestCase subclass: ImageRecompileTest [
     (self expect: (ImageVerifier on: h) verify) to equal: OrderedCollection new.
     ^h
   ]
-  "contrat plus ancien : sans SEND_SPECIAL (les opcodes suivants renumérotés) ni méthodes rapides"
+  "contrat précédent simulé : sans SEND_SPECIAL (opcodes suivants renumérotés) ni méthodes rapides, sans les racines des
+   mandataires (une racine nouvelle du contrat cible s'écrit vide)"
   oldContract [
     | out |
     out := WriteStream on: (String new: 20000).
     ImageContract current text splitLines do: [:l | | w |
       w := l lines.
-      ((w size >= 3 and: [(w at: 1) = 'opcode' and: [(w at: 3) = 'SEND_SPECIAL']]) or: [(w notEmpty and: [(w at: 1) = 'quick'])])
+      ((w size >= 3 and: [(w at: 1) = 'opcode' and: [(w at: 3) = 'SEND_SPECIAL']]) or: [(w notEmpty and: [(w at: 1) = 'quick'])
+          or: [w size >= 3 and: [(w at: 1) = 'root' and: [#('cls-proxy' 'proxy-sels') includes: (w at: 3)]]]])
         ifFalse: [
           (w size >= 3 and: [(w at: 1) = 'opcode' and: [(w at: 2) asInteger > 28]])
             ifTrue: [out nextPutAll: 'opcode '; print: (w at: 2) asInteger - 1; nextPutAll: (l copyFrom: 8 + (w at: 2) size to: l size)]
-            ifFalse: [out nextPutAll: l].
+            ifFalse: [
+              (w size = 2 and: [(w at: 1) = 'contract'])
+                ifTrue: [out nextPutAll: 'contract '; print: ImageContract current version - 1]
+                ifFalse: [out nextPutAll: l]].
           out nl]].
     ^ImageContract fromText: out contents
   ]
@@ -118,7 +123,7 @@ TestCase subclass: ImageRecompileTest [
     e := self editor.
     (self expect: (e translateCodeTo: old)) to beAtLeast: 12.
     h1 := self heapOf: e imageFile contents.
-    (self expect: h1 contract version) to equal: 1.
+    (self expect: h1 contract version) to equal: ImageContract current version - 1.
     (self expect: h1 contract text = ImageContract current text) to equal: false.
     "send ordinaire (15) au lieu de SEND_SPECIAL ; plus de méthode rapide"
     sizeOp := ((h1 classNamed: 'Point') methodAt: 'size2') bytecodes.
@@ -130,6 +135,9 @@ TestCase subclass: ImageRecompileTest [
     e translateCode.
     h2 := self result: e.
     (self expect: h2 contract text = ImageContract current text) to equal: true.
+    "racines absentes du contrat précédent : écrites vides"
+    (self expect: (h2 rootNamed: 'proxy-sels')) to equal: 0.
+    (self expect: (h2 rootNamed: 'cls-proxy')) to equal: 0.
     (self heapOf: b) classes do: [:c0 | | c2 |
       c2 := h2 classNamed: c0 name.
       c0 selectors do: [:s | | m0 m2 |

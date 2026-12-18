@@ -1,5 +1,5 @@
 "Mocks (plan des tests, étape 4) : objets de substitution qui enregistrent les messages reçus.
- Un Mock n'a pas de superclasse (comme DbStub) : tout message passe par son doesNotUnderstand:.
+ Un Mock est un mandataire (Proxy, 81-proxy.st) : tout message passe par son gestionnaire, MockHandler.
  Les blocs de when: / verify: sont évalués en mode enregistrement : le message envoyé au mock y est
  noté au lieu d'être exécuté, d'où une syntaxe d'envoi ordinaire :
    repo := self mock: 'repo'.
@@ -71,18 +71,22 @@ Object subclass: MockState [
   reset [ stubs := OrderedCollection new. invocations := OrderedCollection new ]
 ]
 
-"substitut : tout message est noté, puis répondu par une réponse préparée, sinon nil (strict :
- échec du test). Messages de base répondus sans être notés s'ils ne sont pas préparés : = hash
- isNil notNil yourself printString printOn: displayString class ~~ isKindOf: respondsTo:"
+"substitut (mandataire, 81-proxy.st) : tout message est noté, puis répondu par une réponse préparée,
+ sinon nil (strict : échec du test). Messages de base répondus sans être notés s'ils ne sont pas
+ préparés : = hash isNil notNil yourself printString printOn: displayString isKindOf: respondsTo: ;
+ jamais notés : identityHash class basicClass ~~ mustBeBoolean. Un mock est un Proxy de son
+ MockState, de gestionnaire MockHandler default ; Mock n'a que le protocole de classe."
 Object subclass: Mock [
-  | mockState |
   Seq := 0.
-  Mock class >> named: aString of: aClass strict: aBoolean [ ^self basicNew setMockState: (MockState name: aString of: aClass strict: aBoolean) ]
+  Mock class >> named: aString of: aClass strict: aBoolean [
+    ^Proxy target: (MockState name: aString of: aClass strict: aBoolean) handler: MockHandler default
+  ]
   Mock class >> isTestFramework [ ^true ]
   Mock class >> nextSeq [ ^Seq := Seq + 1 ]
-  "vrai pour un mock (sans lui envoyer de message qu'il noterait)"
-  Mock class >> isMock: anObject [ ^anObject class == Mock ]
-  Mock class >> stateOf: aMock [ ^aMock mockState ]
+  "vrai pour un mock (sans lui envoyer de message qu'il noterait) : seul le gestionnaire des mocks
+   déballe un des siens"
+  Mock class >> isMock: anObject [ ^(MockHandler default targetOf: anObject) notNil ]
+  Mock class >> stateOf: aMock [ ^MockHandler default targetOf: aMock ]
   "mots-clés d'un sélecteur ('at:put:' → ('at:' 'put:') ; binaire : lui-même)"
   Mock class >> keywordsOf: aSymbol [
     | r start |
@@ -92,9 +96,9 @@ Object subclass: Mock [
     ^r
   ]
   Mock class >> isArgCapture: anObject [ ^(self isMock: anObject) not and: [anObject isArgCapture] ]
-  Mock class >> nameOf: anObject [ ^(self isMock: anObject) ifTrue: [anObject mockState name] ifFalse: [Matcher print: anObject] ]
+  Mock class >> nameOf: anObject [ ^(self isMock: anObject) ifTrue: [(Mock stateOf: anObject) name] ifFalse: [Matcher print: anObject] ]
   Mock class >> describeArgument: anObject [
-    (self isMock: anObject) ifTrue: [^anObject mockState name].
+    (self isMock: anObject) ifTrue: [^(Mock stateOf: anObject) name].
     (anObject isKindOf: Matcher) ifTrue: [^'<' , anObject description , '>'].
     ^Matcher print: anObject
   ]
@@ -117,53 +121,63 @@ Object subclass: Mock [
   ]
   Mock class >> recording [ ^Processor activeProcess environment at: #mockRecording ifAbsent: [nil] ]
 
-  setMockState: aState [ mockState := aState ]
-  mockState [ ^mockState ]
-  class [ <primitive: #objectClass> ]
-  "vraie classe (miroirs, sérialiseurs : Object>>basicClass), sans transmission"
-  basicClass [ <primitive: #objectClass> ]
-  identityHash [ <primitive: #objectIdentityHash> ]
-  mustBeBoolean [ ^NonBooleanReceiver signalOn: self named: 'a Mock' ]
-  ~~ anObject [ ^(self == anObject) == false ]
-  doesNotUnderstand: aMessage [
+]
+
+ProxyHandler subclass: MockHandler [
+  Default := MockHandler new.
+  MockHandler class >> default [ ^Default ]
+  "l'état d'un mock ne passe jamais par une primitive"
+  allowsUnwrapping [ ^false ]
+  proxy: p target: t send: aSelector [ ^self mock: p state: t send: aSelector arguments: #() ]
+  proxy: p target: t send: aSelector with: a [ ^self mock: p state: t send: aSelector arguments: {a} ]
+  proxy: p target: t send: aSelector with: a with: b [ ^self mock: p state: t send: aSelector arguments: {a. b} ]
+  proxy: p target: t send: aSelector with: a with: b with: c [ ^self mock: p state: t send: aSelector arguments: {a. b. c} ]
+  proxy: p target: t send: aSelector withArguments: args [ ^self mock: p state: t send: aSelector arguments: args ]
+  "un message reçu par le mock p (état mockState)"
+  mock: p state: mockState send: aSelector arguments: args [
     | inv rec stub |
-    inv := MockInvocation mock: self selector: aMessage selector arguments: aMessage arguments asArray seq: Mock nextSeq.
+    "propres au mock, jamais notés : identité, classe, saut en ligne"
+    aSelector == #identityHash ifTrue: [^self identityHashOf: p].
+    (aSelector == #class or: [aSelector == #basicClass]) ifTrue: [^Mock].
+    aSelector == #~~ ifTrue: [^(p == args first) not].
+    aSelector == #mustBeBoolean ifTrue: [^NonBooleanReceiver signalOn: p named: 'a Mock'].
+    aSelector == #proxyWireForm ifTrue: [^WireError signal: 'wire: a mock does not copy'].
+    inv := MockInvocation mock: p selector: aSelector arguments: args seq: Mock nextSeq.
     rec := Mock recording.
     rec isNil ifFalse: [
-      self mockCheckUnderstood: inv.
+      self check: mockState understood: inv.
       rec add: inv.
       ^nil].
     stub := mockState stubFor: inv.
     stub isNil ifFalse: [mockState invocations add: inv. ^stub answerFor: inv].
-    (self mockDefault: inv) ifNotNil: [:a | ^a value].
+    (self default: inv mock: p state: mockState) ifNotNil: [:a | ^a value].
     mockState invocations add: inv.
-    self mockCheckUnderstood: inv.
+    self check: mockState understood: inv.
     mockState isStrict ifTrue: [^TestFailure new signal: 'message inattendu : ' , inv description].
     ^nil
   ]
   "réponse aux messages de base non préparés (dans un bloc, nil : pas de réponse par défaut)"
-  mockDefault: inv [
+  default: inv mock: p state: mockState [
     | s a |
     s := inv selector. a := inv arguments.
-    s == #= ifTrue: [^[self == a first]].
-    s == #hash ifTrue: [^[self identityHash]].
+    s == #= ifTrue: [^[p == a first]].
+    s == #hash ifTrue: [^[self identityHashOf: p]].
     s == #isNil ifTrue: [^[false]].
     s == #notNil ifTrue: [^[true]].
-    s == #yourself ifTrue: [^[self]].
+    s == #yourself ifTrue: [^[p]].
     s == #printString ifTrue: [^['mock ' , mockState name]].
     s == #displayString ifTrue: [^['mock ' , mockState name]].
-    s == #printOn: ifTrue: [^[a first nextPutAll: 'mock '; nextPutAll: mockState name. self]].
+    s == #printOn: ifTrue: [^[a first nextPutAll: 'mock '; nextPutAll: mockState name. p]].
     s == #isKindOf: ifTrue: [^[mockState ofClass notNil and: [mockState ofClass == a first or: [mockState ofClass inheritsFrom: a first]]]].
     s == #respondsTo: ifTrue: [^[mockState ofClass notNil and: [mockState ofClass canUnderstand: a first]]].
     ^nil
   ]
   "mock d'une classe : seulement les messages qu'elle comprend"
-  mockCheckUnderstood: inv [
+  check: mockState understood: inv [
     (mockState ofClass notNil and: [(mockState ofClass canUnderstand: inv selector) not]) ifTrue: [
       ^TestFailure new signal: mockState name , ' (' , mockState ofClass name , ') ne comprend pas ' , inv selector printString]
   ]
 ]
-Eval [ Mock instVarAt: 1 put: nil ]
 
 Object extend [ isArgCapture [ ^false ] ]
 
@@ -270,5 +284,5 @@ TestCase extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Character Error Is Matcher NonBooleanReceiver Object OrderedCollection Processor Smalltalk String
-  TestCase TestFailure WriteStream"
+"requires: Array Character Error Is Matcher NonBooleanReceiver Object OrderedCollection Processor
+  Proxy ProxyHandler Smalltalk String TestCase TestFailure WireError WriteStream"

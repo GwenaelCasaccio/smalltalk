@@ -438,6 +438,32 @@
 ; objet remplaçable par becomeForward: (pas un SmallInteger, nil, true, false ni une classe)
 ; méthode sans argument exécutable avec le receveur `rcv` (prims 141 et 242) : vérifiée pour sa
 ; classe (methodClass), dont rcv doit être une instance (variables d'instance lues à leur place)
+;
+; active m sur le receveur et le tableau du sommet de la pile (… receveur tableau) : ses éléments
+; sont les arguments (le tableau a meth-nargs éléments) ; comme activate!
+(define (activate-from-array! m)
+  (if (prof-counting?) (prof-call! m))
+  (set! ip-sp (- ip-sp 2))
+  (ctx-save!)
+  (let ((j (oop-at m m-jit)))
+    (if (and (& j 1) (> j 3))
+        (ctx-at-put! m m-jit (- j 2))
+        (if (> j -1) (stjit-count! m j) (if opt-threshold (opt-sample! m j)))))
+  (let ((na (meth-nargs m)) (nt (+ (meth-nargs m) (meth-ntemps m))))
+    (let ((n (+ c-fixed nt (meth-stack m))) (c 0))
+      (ctx-alloc-into! c n)
+      (ctx-at-put! c c-sender ip-ctx)
+      (ctx-at-put! c c-pc (st-int 0))
+      (ctx-at-put! c c-sp (st-int (+ c-fixed nt)))
+      (ctx-at-put! c c-method m)
+      (ctx-at-put! c c-rcv (oop-at ip-ctx ip-sp))
+      (ctx-at-put! c c-outer st-nil)
+      (if na (mem-copy! (+ c (* 8 (+ 3 c-fixed))) (+ (oop-at ip-ctx (+ ip-sp 1)) 24) (* 8 na)))
+      (set! ip-ctx c)
+      (set! ip-pc 0)
+      (set! ip-sp (+ c-fixed nt))
+      (if (< c nur-lo) (ctx-cache!) (ctx-cache-young! m)))))
+
 (define (runnable-doit? m rcv)
   (let ((owner (meth-owner m)))
     (and (class-obj? owner) (vf-inherits? (value-class rcv) owner) (method-verify-top! m owner))))
@@ -607,6 +633,7 @@
 (define (run-prim4-in! n argc)
   (let ((rcv (arg! argc 0)))
     (cond
+      ((and (>= n 361) (<= n 363)) (proxy-prim! n argc))
       ((and (= n 140) (= st-compiler 1)) 0)
       ((= n 140)
        ; primCompile: source for: receveur (2 arguments) ou primCompile:for:view: (3 : noms libres
@@ -942,8 +969,10 @@
                  (ctx-at-put! a 3 (st-bool (prim-fast? n2)))
                  (prim-return! argc a))))))
       ((= n 302)
-       ; Object>>isReadOnlyObject : gelé (méthode vérifiée et ses tableaux)
-       (prim-return! argc (st-bool (frozen? rcv))))
+       ; Object>>isReadOnlyObject : gelé (méthode vérifiée et ses tableaux) ; avec un argument
+       ; (LiveObjectMirror>>primIsReadOnly:) : l'argument, sans lui envoyer de message
+       (let ((o (if (= argc 1) (arg! argc 1) rcv)))
+         (prim-return! argc (st-bool (and (ptr? o) (frozen? o))))))
       ((= n 238)
        ; Behavior>>primInstall: méthode selector: sélecteur → installe la méthode (table des
        ; méthodes de la classe, cache vidé), rend la méthode
@@ -1085,16 +1114,29 @@
                1))
            0))
       ((= n 141)
-       (if (and (ptr? rcv) (= (oop-class rcv) cls-method) (= (meth-nargs rcv) 0) (runnable-doit? rcv (arg! argc 1)))
-           (begin
-             (gc-ensure! (+ 1024 (* 8 (+ c-fixed (meth-ntemps rcv) (meth-stack rcv)))))
-             (let ((m (arg! argc 0)))
-               ; le receveur prend la place de la méthode, l'argument est retiré
-               (oop-at-put! ip-ctx (arg-slot argc 0) (arg! argc 1))
-               (set! ip-sp (- ip-sp 1))
-               (activate! m 0 st-nil)
-               1))
-           0))
+       (cond
+         ((and (= argc 1) (ptr? rcv) (= (oop-class rcv) cls-method) (= (meth-nargs rcv) 0) (runnable-doit? rcv (arg! argc 1)))
+          (gc-ensure! (+ 1024 (* 8 (+ c-fixed (meth-ntemps rcv) (meth-stack rcv)))))
+          (let ((m (arg! argc 0)))
+            ; le receveur prend la place de la méthode, l'argument est retiré
+            (oop-at-put! ip-ctx (arg-slot argc 0) (arg! argc 1))
+            (set! ip-sp (- ip-sp 1))
+            (activate! m 0 st-nil)
+            1))
+         ; valueWithReceiver:arguments: (mandataires de méthodes, 81-proxy.st) : un Array d'autant
+         ; d'éléments que la méthode a d'arguments
+         ((and (= argc 2) (ptr? rcv) (= (oop-class rcv) cls-method)
+               (ptr? (arg! argc 2)) (= (oop-class (arg! argc 2)) cls-array) (= (oop-size (arg! argc 2)) (meth-nargs rcv))
+               (runnable-doit? rcv (arg! argc 1)))
+          (gc-ensure! (+ 1024 (* 8 (+ c-fixed (meth-nargs rcv) (meth-ntemps rcv) (meth-stack rcv)))))
+          (let ((m (arg! argc 0)))
+            ; pile : receveur, puis le tableau
+            (oop-at-put! ip-ctx (arg-slot argc 0) (arg! argc 1))
+            (oop-at-put! ip-ctx (arg-slot argc 1) (arg! argc 2))
+            (set! ip-sp (- ip-sp 1))
+            (activate-from-array! m)
+            1))
+         (else 0)))
       ((= n 142)
        (if (and (smirror-ok? argc 2 rcv) (class-obj? rcv))
            (begin
@@ -1299,9 +1341,12 @@
                            (prim-return! argc r)))))))
            0))
       ((= n 144)
-       (let ((i (arg! argc 1)))
-         (if (and (int? i) (>= (int-val i) 1) (<= (int-val i) (inst-size rcv)))
-             (prim-return! argc (oop-at rcv (- (int-val i) 1)))
+       ; avec un argument de plus (LiveObjectMirror>>primInstVarAt:of:) : le champ de cet argument,
+       ; sans lui envoyer de message ; jamais d'un mandataire (sa cible ne se lit que par son
+       ; gestionnaire, 33-proxy)
+       (let ((i (arg! argc 1)) (o (if (= argc 2) (arg! argc 2) rcv)))
+         (if (and (int? i) (>= (int-val i) 1) (<= (int-val i) (inst-size o)) (not (proxy? o)))
+             (prim-return! argc (oop-at o (- (int-val i) 1)))
              0)))
       ((= n 145)
        (let ((i (arg! argc 1)))
@@ -1312,7 +1357,8 @@
                (oop-at-put! rcv (- (int-val i) 1) (arg! argc 2))
                (prim-return! argc (arg! argc 2)))
              0)))
-      ((= n 146) (prim-return! argc (st-int (inst-size rcv))))
+      ; Object>>instSize ; avec un argument (LiveObjectMirror>>primInstSizeOf:) : celle de l'argument
+      ((= n 146) (prim-return! argc (st-int (inst-size (if (= argc 1) (arg! argc 1) rcv)))))
       ((= n 148)
        ; SystemDictionary>>primAllClasses : classes (pas les métaclasses) liées à une globale
        (gc-ensure! (+ 64 (* 8 glob-count)))

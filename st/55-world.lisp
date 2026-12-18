@@ -46,6 +46,8 @@
 ; fin du chargement du noyau : les classes notées par le chargeur sont rangées dans leurs
 ; catégories (82-categories.st) avant l'image (sinon au premier usage, à chaque démarrage)
 (define (st-kernel-loaded!)
+  ; classe des mandataires connue dès maintenant (basicNew la refuse : 22-verify)
+  (proxy-class)
   (let ((g (global-find "SystemOrganization")))
     (if (and (!= g 0) (!= (oop-at g 1) st-nil))
         (st-send0 (oop-at g 1) (st-symbol "absorbLoaded")))))

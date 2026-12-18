@@ -169,12 +169,13 @@ TestCase subclass: ImageVerifyTest [
   ]
   "une image d'un autre contrat se migre d'abord"
   testOtherContractIsRefused [
-    | f t |
+    | f t v |
     f := ImageBuilder minimal imageFile.
     t := ImageContract current text.
-    f header at: 'contract-description' put: 'contract 2' , (t copyFrom: (t indexOf: Character lf) to: t size).
-    f header at: 'contract' put: '2'.
+    v := ImageContract current version.
+    f header at: 'contract-description' put: 'contract ' , (v + 1) printString , (t copyFrom: (t indexOf: Character lf) to: t size).
+    f header at: 'contract' put: (v + 1) printString.
     (self expect: [ImageLoader new check: (ImageFile fromBytes: f contents)]) to raise: ImageFormatError
-      withMessage: 'image: contract 2, this runtime has contract 1 (migrate the image first)'
+      withMessage: 'image: contract ' , (v + 1) printString , ', this runtime has contract ' , v printString , ' (migrate the image first)'
   ]
 ]
