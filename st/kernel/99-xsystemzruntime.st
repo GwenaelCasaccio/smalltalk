@@ -3939,6 +3939,7 @@ Object subclass: SysRuntime [
    telle quelle"
   Fresh := 0.
   Replay := 0.
+  Skip := 0.
   After := 0.
   Pos := 0.
   Src := 0.
@@ -4009,6 +4010,18 @@ Object subclass: SysRuntime [
     self skipLine.
     ^1
   ]
+  "do-it d''un conteneur démarré à vide (demande o : VmWorld>>objectRequest:, 58-vmworld.lisp) : la
+   méthode écrite par KernelObject class>>doItObjectOf:, vérifiée et exécutée ; 1 et sa valeur dans
+   st-result, 0 si elle n''est pas valide"
+  SysRtKernel class >> runDoIt: text [
+    <lisp: ''kernel-object-doit!''>
+    Buf = 0 ifTrue: [Buf := Lisp call: ''xmalloc'' with: 65536].
+    Pos := text.
+    Src := 0.
+    Replay := 0.
+    Skip := 0.
+    ^self doIt
+  ]
   "le mot lu est la chaîne C s ; Pos passe le mot"
   SysRtKernel class >> sameName: s [
     | k |
@@ -4021,9 +4034,12 @@ Object subclass: SysRuntime [
   ]
   SysRtKernel class >> item [
     (self isWord: ''file'') ifTrue: [^self file].
-    ((self isWord: ''doit'') or: [self isWord: ''eval'']) ifTrue: [self skipLine. Replay = 1 ifTrue: [^self skipMethod]. ^self doIt].
-    (self isWord: ''class'') ifTrue: [^self classItem].
-    (self isWord: ''composite'') ifTrue: [Replay = 1 ifTrue: [self skipLine. ^1]. ^self composite].
+    ((self isWord: ''doit'') or: [self isWord: ''eval'']) ifTrue: [
+      self skipLine.
+      (Replay = 1 or: [Skip = 1]) ifTrue: [^self skipMethod].
+      ^self doIt].
+    (self isWord: ''composite'') ifTrue: [(Replay = 1 or: [Skip = 1]) ifTrue: [self skipLine. ^1]. ^self composite].
+    (self isWord: ''class'') ifTrue: [Skip = 1 ifTrue: [self skipLine. ^self replayClass: 0]. ^self classItem].
     ^self fail: ''kernel object: unknown item''
   ]
   "fichier NOM TAILLE HACHAGE : sa source notée de même nom ; Src à 0 si elle a changé ou manque"
@@ -4036,6 +4052,9 @@ Object subclass: SysRuntime [
     FileIndex := -1.
     [FileIndex < 0 and: [i < n]] whileTrue: [
       (self sameName: (Lisp call: ''vec-get'' with: ks with: 2 * i)) ifTrue: [FileIndex := i] ifFalse: [i := i + 1]].
+    "fichier de l''objet qui n''est pas noté : passé (kernel-object-only : noyau réduit d''un enfant
+     neuf), sinon chargé tel quel"
+    Skip := (FileIndex < 0 and: [(Lisp at: ''kernel-object-only'') ~= 0]) ifTrue: [1] ifFalse: [0].
     FileIndex < 0
       ifTrue: [Unit := Lisp call: ''strdup'' with: self readName. Src := 0]
       ifFalse: [

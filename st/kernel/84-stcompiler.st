@@ -178,6 +178,11 @@ StBytecodes subclass: StCompiler [
   "do-it (| t | instructions) compilé dans aClass (accès aux variables d'instance du receveur) ;
    rend la CompiledMethod (sélecteur #doit, texte en source) ou un StCompileError"
   StCompiler class >> compileDoIt: aString in: aClass [ ^self compileDoIt: aString in: aClass view: nil ]
+  "idem, toute erreur rendue en StCompileError (appel depuis le runtime : conteneur démarré à vide,
+   58-vmworld.lisp, sans gestionnaire au-dessus)"
+  StCompiler class >> compileDoItOrError: aString in: aClass [
+    ^[self compileDoIt: aString in: aClass] on: Error do: [:e | StCompileError line: 0 message: e messageText]
+  ]
   "idem, noms libres résolus dans la vue (Array d'Associations à clé Symbol ; vats légers, étape 4) :
    absent = erreur de link, liaison partagée (l'Association de la globale) non affectable"
   StCompiler class >> compileDoIt: aString in: aClass view: aView [ ^self compileDoIt: aString in: aClass view: aView symbols: nil ]
