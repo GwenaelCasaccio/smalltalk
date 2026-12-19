@@ -189,6 +189,15 @@ StBytecodes subclass: StCompiler [
   StCompiler class >> compileDoItOrError: aString in: aClass [
     ^[self compileDoIt: aString in: aClass] on: Error do: [:e | StCompileError line: 0 message: e messageText]
   ]
+  "do-it d'une demande du parent d'un conteneur (VmWorld class>>handle:, VatBootstrap>>evaluate: ;
+   épique #299, étape 7d) : la CompiledMethod, ou {ligne. message} ; sous scellé, les noms existants
+   se lisent (prim 237), une globale nouvelle est refusée"
+  StCompiler class >> compileRequest: aString [
+    | r |
+    r := self compileDoItOrError: aString in: UndefinedObject.
+    (r isKindOf: StCompileError) ifTrue: [^{r line. r messageText}].
+    ^r
+  ]
   "idem, noms libres résolus dans la vue (Array d'Associations à clé Symbol ; vats légers, étape 4) :
    absent = erreur de link, liaison partagée (l'Association de la globale) non affectable"
   StCompiler class >> compileDoIt: aString in: aClass view: aView [ ^self compileDoIt: aString in: aClass view: aView symbols: nil ]
@@ -800,4 +809,4 @@ Behavior extend [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Behavior ByteArray CompiledMethod Error InvalidMethod Metaclass Object OrderedCollection
-  Primitive StClassNode StParseError StParser StructureMirror World"
+  Primitive StClassNode StParseError StParser StructureMirror UndefinedObject World"

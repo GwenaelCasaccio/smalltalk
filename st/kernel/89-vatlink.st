@@ -33,13 +33,13 @@ Error subclass: RemoteError [
 "objet d'amorce d'un enfant (Vat local root) : le parent, qui contrôle déjà l'enfant, peut y
  évaluer du code"
 Object subclass: VatBootstrap [
-  "compilé comme les demandes evaluate: du parent (VmWorld class>>compileRequest:, aussi dans un
+  "compilé comme les demandes evaluate: du parent (StCompiler class>>compileRequest:, aussi dans un
    conteneur scellé)"
   evaluate: aString [
     | m |
     "vat léger : contre sa vue, avec sa table de symboles"
     Vat current isLight ifTrue: [^Vat current evaluateHere: aString].
-    m := VmWorld compileRequest: aString.
+    m := StCompiler compileRequest: aString.
     (m isKindOf: Array) ifTrue: [^CompileError new messageText: 'erreur de compilation : ' , (m at: 2); signal].
     ^m valueWithReceiver: nil
   ]
@@ -613,6 +613,6 @@ Eval [ Vat remoteRefClass: FarRef ]
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Association BoxedFloat64 ByteArray Character CompileError DataType Dictionary Error Exception
   False Fraction IdentityDictionary Job LargeNegativeInteger LargePositiveInteger NonBooleanReceiver Object
-  OrderedCollection Processor Promise PromiseResolver ProxyCore Semaphore SmallFloat64 SmallInteger Smalltalk String
+  OrderedCollection Processor Promise PromiseResolver ProxyCore Semaphore SmallFloat64 SmallInteger Smalltalk StCompiler String
   Symbol Transcript True UndefinedObject Vat VatError VatGone VmChannel VmWorld WeakRef WeakRegistry Wire
   WorldError WriteStream"
