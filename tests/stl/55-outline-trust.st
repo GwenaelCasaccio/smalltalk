@@ -4,7 +4,9 @@
 Eval [
   | o src u t s d tool ctrl code sh |
   Smalltalk at: #SessionSecret put: 'motdepasse'.
-  OutlineSandbox totalMs: 300.
+  "3 s : le conteneur compile lui-même les plans (épique #299, étape 7c), plus lentement sous les
+   variantes du GC"
+  OutlineSandbox totalMs: 3000.
   "--- confiance par défaut"
   o := Outline title: 'à moi' do: [:n1 |
     n1 code: 'Smalltalk at: #SessionSecret ifAbsent: [#absent]' language: #smalltalk.

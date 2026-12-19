@@ -11,7 +11,7 @@ true
 'depuis sh'
 'Erreur : bad key'
 'Erreur : cannot create subclass'
-'Erreur : too long (more than 300 ms)'
+'Erreur : too long (more than 3000 ms)'
 false
 'Plan : à moi (non fiable)'
 false
