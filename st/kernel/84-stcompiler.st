@@ -238,9 +238,6 @@ StBytecodes subclass: StCompiler [
     (aName isString and: [aBoolean == true]) ifTrue: [^self error: 'new global refused: ' , aName].
     ^self error: 'primGlobalAt:create: needs a name'
   ]
-  "oracle : la méthode compilée par le compilateur du runtime (st/70-codegen.lisp) sans être
-   installée, ou #(ligne message)"
-  StCompiler class >> primLispCompile: aString in: aClass [ <primitive: #stCompilerLispCompileIn> ^self error: 'primLispCompile:in: needs a String and a class' ]
 
   errorMessage [ ^message ]
   errorLine [ ^errorLine ]

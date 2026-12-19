@@ -50,7 +50,7 @@ Eval [ Smalltalk at: #MeetingLoaded put: (Smalltalk at: #MeetingLoaded ifAbsent:
   spec removeExtension: 'casse.st'.
   spec extensions size printNl.
   spec build isDead printNl.
-  "loadSource: refusé dans un monde scellé"
+  "loadSource: refusé dans un monde scellé (par le scellé : le chargeur Smalltalk ne crée pas la classe)"
   w sealed: true.
   ([w evaluate: 'Smalltalk loadSource: ''Object subclass: Y [ ]'''] on: WorldError do: [:e | e messageText]) printNl
 ]

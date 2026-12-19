@@ -6,7 +6,7 @@
  Égalité (=) structurelle : genre, noms, valeurs et enfants ; ni positions, ni lignes, ni sources.
  Visiteur : StNodeVisitor (visitXxx: pour chaque genre ; par défaut, visite des enfants).
  Réécriture : formattedCode (StFormatter), qui se relit en un arbre égal.
- Oracle : lispDump / lispDumpWithLines (StLispDumper), au format de parse-dump du runtime."
+ Texte : lispDump / lispDumpWithLines (StLispDumper), au format de parse-dump du runtime."
 Object subclass: StNode [
   | parent start stop line |
   parent [ ^parent ]

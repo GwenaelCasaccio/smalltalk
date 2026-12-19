@@ -1,9 +1,8 @@
-"Compilateur en Smalltalk, étape 1 : StScanner donne exactement les jetons du lexer du runtime
- (oracle StScanner class>>lispTokensOf:) : cas limites, puis un échantillon du noyau (le noyau
- entier prend environ une minute)"
+"Compilateur en Smalltalk, étape 1 : jetons de StScanner sur des cas limites, #(genre texte valeur
+ ligne début) ; attendus relevés quand le lexer du runtime servait d'oracle (retiré, épique #299,
+ étape 7f : ils étaient identiques)"
 Eval [
-  | cases same show files |
-  same := [:src | (StScanner tokensOf: src) = (StScanner lispTokensOf: src)].
+  | cases show |
   show := [:src | (StScanner tokensOf: src) do: [:t | Transcript showCr: t printString]].
   cases := {
     'x := 3 + 4'. 'foo: a bar: b [ ^a , b ]'. 'a:=b a: =b a :=b a:b'.
@@ -19,19 +18,12 @@ Eval [
     (String with: $a with: (Character value: 0) with: $b).
     'a', (String with: (Character value: 10)), 'b', (String with: (Character value: 13) with: (Character value: 10)), '''x', (String with: (Character value: 10)), 'y'' c'.
     '_foo foo_bar: _'. ''. '   '. '""'}.
-  cases do: [:src | (same value: src) ifFalse: [Transcript showCr: 'DIFFÉRENCE : ' , src printString]].
-  (cases allSatisfy: same) printNl.
+  cases do: [:src | Transcript showCr: '--- ' , src printString. show value: src].
   "quelques jetons détaillés : #(genre texte valeur ligne début)"
   show value: 'a := #(1 -1) , ''it''''s'''.
   show value: '-16rFF x-1'.
   show value: '#foo:bar: #''q q'''.
   show value: 'x', (String with: (Character value: 10)), '"c', (String with: (Character value: 10)), '" $a'.
   show value: '16rG'.
-  "positions et lignes à travers un fichier"
-  files := #('10-object.st' '30-number.st' '40-collection.st' '50-string.st' '60-stream.st' '84-stscanner.st').
-  files do: [:f | | src ok |
-    src := World kernelSource: f.
-    ok := same value: src.
-    Transcript showCr: f , ' ' , ok printString].
   'fin' printNl
 ]

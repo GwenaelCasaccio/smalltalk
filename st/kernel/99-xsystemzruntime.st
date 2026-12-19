@@ -3580,6 +3580,8 @@ Object subclass: SysRuntime [
     [i < (Memory at: (Lisp at: ''special-sels'') + 8)] whileTrue: [Lisp call: ''sb-puts!'' with: b with: ''special ''. Lisp call: ''sb-int!'' with: b with: i. Lisp call: ''sb-putc!'' with: b with: 32. Lisp call: ''sb-puts!'' with: b with: (Lisp call: ''vec-get'' with: (Lisp at: ''special-sels'') with: i). Lisp call: ''sb-putc!'' with: b with: 10. i := i + 1].
     i := 1.
     [i < self primTableSize] whileTrue: [(Lisp call: ''prim-name-of'' with: i) ifTrue: [Lisp call: ''sb-puts!'' with: b with: ''primitive ''. Lisp call: ''sb-int!'' with: b with: i. Lisp call: ''sb-putc!'' with: b with: 32. Lisp call: ''sb-puts!'' with: b with: (Lisp call: ''prim-name-of'' with: i). Lisp call: ''sb-putc!'' with: b with: 32. Lisp call: ''sb-int!'' with: b with: (Lisp call: ''prim-genre-of'' with: i). (Lisp call: ''prim-fast?'' with: i) ifTrue: [Lisp call: ''sb-puts!'' with: b with: '' fast'']. Lisp call: ''sb-putc!'' with: b with: 10]. i := i + 1].
+    i := 0.
+    [(Lisp at: ''prim-retired'') ~= 0 and: [i < (Memory at: (Lisp at: ''prim-retired'') + 8)]] whileTrue: [Lisp call: ''sb-puts!'' with: b with: ''retired ''. Lisp call: ''sb-int!'' with: b with: (Lisp call: ''vec-get'' with: (Lisp at: ''prim-retired'') with: i). Lisp call: ''sb-putc!'' with: b with: 32. Lisp call: ''sb-puts!'' with: b with: (Lisp call: ''vec-get'' with: (Lisp at: ''prim-retired'') with: i + 1). Lisp call: ''sb-putc!'' with: b with: 10. i := i + 2].
     ^b
   ]
   SysRtImage class >> imageBit: off [

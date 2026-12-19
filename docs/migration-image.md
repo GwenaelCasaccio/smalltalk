@@ -50,7 +50,9 @@ porte le texte dans son en-tête.
 
 - Contrat **N** (celui du runtime) : importée telle quelle.
 - Contrat **N-1** : migrée à la volée à l'import, vers `IMAGE.contractN` à côté. Les bytecodes et les
-  primitives sont renumérotés par leur nom. Les tables de hachage sont rangées à nouveau si la fonction
+  primitives sont renumérotés par leur nom. Une primitive retirée (ligne `retired` du contrat
+  d'arrivée) est remise à 0 : la méthode exécute son code de repli. Une primitive disparue sans être
+  déclarée retirée fait refuser l'image. Les tables de hachage sont rangées à nouveau si la fonction
   a changé.
 - **Plus ancienne** : refusée à l'import. `st image migrate` la fait passer par la chaîne complète.
 

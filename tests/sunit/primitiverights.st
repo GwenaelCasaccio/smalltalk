@@ -7,13 +7,11 @@ Object subclass: PrHost [
 TestCase subclass: PrimitiveRightsTest [
   nl [ ^String with: (Character value: 10) ]
   testUndeclaredNumberIsACompileError [
-    | src l s |
+    | src s |
     src := 'zzUndeclared [' , self nl , ' <primitive: 499> ^1 ]'.
-    l := StCompiler primLispCompile: src in: PrHost.
     s := StCompiler compile: src in: PrHost install: false.
-    (self expect: l) to equal: #(2 'undeclared primitive').
     (self expect: {s line. s messageText}) to equal: #(2 'undeclared primitive').
-    (self expect: (StCompiler primLispCompile: 'zzDeclared [ <primitive: 20> ^1 ]' in: PrHost) primitive) to equal: 20
+    (self expect: (StCompiler compile: 'zzDeclared [ <primitive: 20> ^1 ]' in: PrHost install: false) primitive) to equal: 20
   ]
   "une méthode forgée avec un numéro hors de la table n'est pas installée"
   testForgedUndeclaredPrimitiveIsNotInstalled [

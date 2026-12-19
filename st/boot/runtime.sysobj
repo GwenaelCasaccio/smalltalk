@@ -35958,7 +35958,7 @@ locals
  ret 1
 end
 module SysRtImage
-source 25946
+source 26405
 SysModule subclass: SysRtImage [
   SysRtImage class >> isImageWordIn: s w: w [
     <lisp: 'image-word-in?'>
@@ -36091,6 +36091,8 @@ SysModule subclass: SysRtImage [
     [i < (Memory at: (Lisp at: 'special-sels') + 8)] whileTrue: [Lisp call: 'sb-puts!' with: b with: 'special '. Lisp call: 'sb-int!' with: b with: i. Lisp call: 'sb-putc!' with: b with: 32. Lisp call: 'sb-puts!' with: b with: (Lisp call: 'vec-get' with: (Lisp at: 'special-sels') with: i). Lisp call: 'sb-putc!' with: b with: 10. i := i + 1].
     i := 1.
     [i < self primTableSize] whileTrue: [(Lisp call: 'prim-name-of' with: i) ifTrue: [Lisp call: 'sb-puts!' with: b with: 'primitive '. Lisp call: 'sb-int!' with: b with: i. Lisp call: 'sb-putc!' with: b with: 32. Lisp call: 'sb-puts!' with: b with: (Lisp call: 'prim-name-of' with: i). Lisp call: 'sb-putc!' with: b with: 32. Lisp call: 'sb-int!' with: b with: (Lisp call: 'prim-genre-of' with: i). (Lisp call: 'prim-fast?' with: i) ifTrue: [Lisp call: 'sb-puts!' with: b with: ' fast']. Lisp call: 'sb-putc!' with: b with: 10]. i := i + 1].
+    i := 0.
+    [(Lisp at: 'prim-retired') ~= 0 and: [i < (Memory at: (Lisp at: 'prim-retired') + 8)]] whileTrue: [Lisp call: 'sb-puts!' with: b with: 'retired '. Lisp call: 'sb-int!' with: b with: (Lisp call: 'vec-get' with: (Lisp at: 'prim-retired') with: i). Lisp call: 'sb-putc!' with: b with: 32. Lisp call: 'sb-puts!' with: b with: (Lisp call: 'vec-get' with: (Lisp at: 'prim-retired') with: i + 1). Lisp call: 'sb-putc!' with: b with: 10. i := i + 2].
     ^b
   ]
   SysRtImage class >> imageBit: off [
@@ -36858,7 +36860,7 @@ locals iv i isPtr:/o
  call sb-putc! 2
  ret 1
 end
-function image-contract-into! 1 45 134
+function image-contract-into! 1 45 136
 params b
 locals w i
  alloc 2
@@ -37525,19 +37527,77 @@ locals w i
  jump 17
  label 18
  line 133
+ push 0
+ storeLocal 1
+ line 134
+ label 23
+ pushGlobal prim-retired
+ load
+ push 0
+ neq
+ jf 24
+ loadLocal 1
+ pushGlobal prim-retired
+ load
+ push 8
+ add
+ load
+ lt
+ jf 24
+ line 134
+ loadLocal -1
+ pushStr 7265746972656420
+ call sb-puts! 2
+ pop
+ line 134
+ loadLocal -1
+ pushGlobal prim-retired
+ load
+ loadLocal 1
+ call vec-get 2
+ call sb-int! 2
+ pop
+ line 134
+ loadLocal -1
+ push 32
+ call sb-putc! 2
+ pop
+ line 134
+ loadLocal -1
+ pushGlobal prim-retired
+ load
+ loadLocal 1
+ push 1
+ add
+ call vec-get 2
+ call sb-puts! 2
+ pop
+ line 134
+ loadLocal -1
+ push 10
+ call sb-putc! 2
+ pop
+ line 134
+ loadLocal 1
+ push 2
+ add
+ storeLocal 1
+ jump 23
+ label 24
+ line 135
  loadLocal -1
  ret 1
 end
-function image-bit! 1 135 140
+function image-bit! 1 137 142
 params off
 locals k
  alloc 1
- line 138
+ line 140
  loadLocal -1
  push 3
  shr
  storeLocal 0
- line 139
+ line 141
  pushGlobal image-bits
  load
  loadLocal 0
@@ -37561,16 +37621,16 @@ locals k
  push 0
  ret 1
 end
-function image-start? 1 141 146
+function image-start? 1 143 148
 params off
 locals k
  alloc 1
- line 144
+ line 146
  loadLocal -1
  push 3
  shr
  storeLocal 0
- line 145
+ line 147
  pushGlobal image-bits
  load
  loadLocal 0
@@ -37586,23 +37646,23 @@ locals k
  and
  ret 1
 end
-function image-ptr-ok? 2 147 150
+function image-ptr-ok? 2 149 152
 params w n
 locals
- line 149
+ line 151
  loadLocal -2
  push 7
  and
  push 0
  eq
  jf 2
- line 149
+ line 151
  loadLocal -2
  pushGlobal image-base
  load
  gte
  jf 4
- line 149
+ line 151
  loadLocal -2
  pushGlobal image-base
  load
@@ -37610,7 +37670,7 @@ locals
  loadLocal -1
  lt
  jf 6
- line 149
+ line 151
  loadLocal -2
  pushGlobal image-base
  load
@@ -37630,17 +37690,17 @@ locals
  label 1
  ret 1
 end
-function image-value-ok? 2 151 154
+function image-value-ok? 2 153 156
 params w n
 locals
- line 153
+ line 155
  loadLocal -2
  push 1
  and
  dup
  jt 1
  pop
- line 153
+ line 155
  loadLocal -2
  push 7
  and
@@ -37649,7 +37709,7 @@ locals
  dup
  jt 2
  pop
- line 153
+ line 155
  loadLocal -2
  loadLocal -1
  call image-ptr-ok? 2
@@ -37657,20 +37717,20 @@ locals
  label 1
  ret 1
 end
-function image-scan! 2 155 165
+function image-scan! 2 157 167
 params p n
 locals off count ok meta fmt size next
  alloc 7
- line 159
+ line 161
  push 0
  storeLocal 0
- line 160
+ line 162
  push 0
  storeLocal 1
- line 161
+ line 163
  push 1
  storeLocal 2
- line 162
+ line 164
  label 1
  loadLocal 2
  jf 2
@@ -37678,19 +37738,19 @@ locals off count ok meta fmt size next
  loadLocal -1
  lt
  jf 2
- line 162
+ line 164
  loadLocal 0
  push 24
  add
  loadLocal -1
  gt
  jf 3
- line 162
+ line 164
  push 0
  storeLocal 2
  jump 4
  label 3
- line 162
+ line 164
  loadLocal -2
  loadLocal 0
  add
@@ -37698,17 +37758,17 @@ locals off count ok meta fmt size next
  add
  load
  storeLocal 3
- line 162
+ line 164
  loadLocal 3
  push 3
  and
  storeLocal 4
- line 162
+ line 164
  loadLocal 3
  push 8
  shru
  storeLocal 5
- line 162
+ line 164
  loadLocal 4
  push 3
  eq
@@ -37723,12 +37783,12 @@ locals off count ok meta fmt size next
  jf 5
  label 8
  label 7
- line 162
+ line 164
  push 0
  storeLocal 2
  jump 6
  label 5
- line 162
+ line 164
  loadLocal 0
  push 24
  add
@@ -37739,26 +37799,26 @@ locals off count ok meta fmt size next
  mul
  add
  storeLocal 6
- line 162
+ line 164
  loadLocal 6
  loadLocal -1
  gt
  jf 9
- line 162
+ line 164
  push 0
  storeLocal 2
  jump 10
  label 9
- line 162
+ line 164
  loadLocal 0
  call image-bit! 1
  pop
- line 162
+ line 164
  loadLocal 1
  push 1
  add
  storeLocal 1
- line 162
+ line 164
  loadLocal 6
  storeLocal 0
  label 10
@@ -37766,29 +37826,29 @@ locals off count ok meta fmt size next
  label 4
  jump 1
  label 2
- line 163
+ line 165
  loadLocal 2
  jf 11
- line 163
+ line 165
  loadLocal 1
  ret 1
  label 11
  label 12
- line 164
+ line 166
  push -1
  ret 1
 end
-function image-check-refs? 2 166 174
+function image-check-refs? 2 168 176
 params p n
 locals off ok meta fmt size i
  alloc 6
- line 170
+ line 172
  push 0
  storeLocal 0
- line 171
+ line 173
  push 1
  storeLocal 1
- line 172
+ line 174
  label 1
  loadLocal 1
  jf 2
@@ -37796,7 +37856,7 @@ locals off ok meta fmt size i
  loadLocal -1
  lt
  jf 2
- line 172
+ line 174
  loadLocal -2
  loadLocal 0
  add
@@ -37804,20 +37864,20 @@ locals off ok meta fmt size i
  add
  load
  storeLocal 2
- line 172
+ line 174
  loadLocal 2
  push 3
  and
  storeLocal 3
- line 172
+ line 174
  loadLocal 2
  push 8
  shru
  storeLocal 4
- line 172
+ line 174
  push 0
  storeLocal 5
- line 172
+ line 174
  loadLocal -2
  loadLocal 0
  add
@@ -37825,17 +37885,17 @@ locals off ok meta fmt size i
  loadLocal -1
  call image-ptr-ok? 2
  jt 3
- line 172
+ line 174
  push 0
  storeLocal 1
  label 3
  label 4
- line 172
+ line 174
  loadLocal 3
  push 0
  eq
  jf 5
- line 172
+ line 174
  label 7
  loadLocal 1
  jf 8
@@ -37843,7 +37903,7 @@ locals off ok meta fmt size i
  loadLocal 4
  lt
  jf 8
- line 172
+ line 174
  loadLocal -2
  loadLocal 0
  add
@@ -37857,12 +37917,12 @@ locals off ok meta fmt size i
  loadLocal -1
  call image-value-ok? 2
  jt 9
- line 172
+ line 174
  push 0
  storeLocal 1
  label 9
  label 10
- line 172
+ line 174
  loadLocal 5
  push 1
  add
@@ -37871,7 +37931,7 @@ locals off ok meta fmt size i
  label 8
  label 5
  label 6
- line 172
+ line 174
  loadLocal 0
  push 24
  add
@@ -37884,21 +37944,21 @@ locals off ok meta fmt size i
  storeLocal 0
  jump 1
  label 2
- line 173
+ line 175
  loadLocal 1
  ret 1
 end
-function image-global-addr 1 175 182
+function image-global-addr 1 177 184
 params name
 locals i a
  alloc 2
- line 178
+ line 180
  push 0
  storeLocal 0
- line 179
+ line 181
  push 0
  storeLocal 1
- line 180
+ line 182
  label 1
  loadLocal 1
  push 0
@@ -37912,7 +37972,7 @@ locals i a
  load
  lt
  jf 2
- line 180
+ line 182
  pushGlobal dbg-globals
  load
  loadLocal 0
@@ -37923,7 +37983,7 @@ locals i a
  push 0
  eq
  jf 3
- line 180
+ line 182
  pushGlobal dbg-globals
  load
  loadLocal 0
@@ -37934,37 +37994,37 @@ locals i a
  storeLocal 1
  label 3
  label 4
- line 180
+ line 182
  loadLocal 0
  push 1
  add
  storeLocal 0
  jump 1
  label 2
- line 181
+ line 183
  loadLocal 1
  ret 1
 end
-function image-roots-ok? 2 183 192
+function image-roots-ok? 2 185 194
 params r n
 locals i ok w
  alloc 3
- line 187
+ line 189
  pushGlobal image-root-sb
  load
  push 0
  eq
  jf 1
- line 187
+ line 189
  pushGlobal image-root-sb
  call sb-new 0
  store
  label 1
  label 2
- line 188
+ line 190
  push 0
  storeLocal 0
- line 189
+ line 191
  loadLocal -2
  push 16
  add
@@ -37978,7 +38038,7 @@ locals i ok w
  mul
  eq
  storeLocal 1
- line 190
+ line 192
  label 3
  loadLocal 1
  jf 4
@@ -37988,7 +38048,7 @@ locals i ok w
  call image-words 1
  lt
  jf 4
- line 190
+ line 192
  loadLocal -2
  push 24
  add
@@ -37998,7 +38058,7 @@ locals i ok w
  add
  load
  storeLocal 2
- line 190
+ line 192
  pushGlobal image-root-sb
  load
  pushGlobal image-root-names
@@ -38006,12 +38066,12 @@ locals i ok w
  loadLocal 0
  call image-word! 3
  pop
- line 190
+ line 192
  loadLocal 2
  push 0
  eq
  jf 5
- line 190
+ line 192
  pushGlobal image-required-roots
  load
  pushGlobal image-root-sb
@@ -38019,25 +38079,25 @@ locals i ok w
  call sb-str 1
  call image-word-in? 2
  jf 7
- line 190
+ line 192
  push 0
  storeLocal 1
  label 7
  label 8
  jump 6
  label 5
- line 190
+ line 192
  loadLocal 2
  loadLocal -1
  call image-ptr-ok? 2
  jt 9
- line 190
+ line 192
  push 0
  storeLocal 1
  label 9
  label 10
  label 6
- line 190
+ line 192
  pushGlobal image-root-sb
  load
  call sb-str 1
@@ -38045,30 +38105,30 @@ locals i ok w
  push 0
  eq
  jf 11
- line 190
+ line 192
  push 0
  storeLocal 1
  label 11
  label 12
- line 190
+ line 192
  loadLocal 0
  push 1
  add
  storeLocal 0
  jump 3
  label 4
- line 191
+ line 193
  loadLocal 1
  ret 1
 end
-function image-weak-ok? 2 193 201
+function image-weak-ok? 2 195 203
 params w n
 locals i ok k v
  alloc 4
- line 197
+ line 199
  push 0
  storeLocal 0
- line 198
+ line 200
  loadLocal -2
  push 16
  add
@@ -38080,7 +38140,7 @@ locals i ok k v
  push 0
  eq
  storeLocal 1
- line 199
+ line 201
  label 1
  loadLocal 1
  jf 2
@@ -38093,7 +38153,7 @@ locals i ok k v
  shr
  lt
  jf 2
- line 199
+ line 201
  loadLocal -2
  push 24
  add
@@ -38101,7 +38161,7 @@ locals i ok k v
  add
  load
  storeLocal 2
- line 199
+ line 201
  loadLocal -2
  push 32
  add
@@ -38109,7 +38169,7 @@ locals i ok k v
  add
  load
  storeLocal 3
- line 199
+ line 201
  loadLocal 2
  push 0
  lt
@@ -38128,33 +38188,33 @@ locals i ok k v
  jt 3
  label 6
  label 5
- line 199
+ line 201
  push 0
  storeLocal 1
  label 3
  label 4
- line 199
+ line 201
  loadLocal 0
  push 16
  add
  storeLocal 0
  jump 1
  label 2
- line 200
+ line 202
  loadLocal 1
  ret 1
 end
-function image-root-word 2 202 210
+function image-root-word 2 204 212
 params r name
 locals i k
  alloc 2
- line 206
+ line 208
  push 0
  storeLocal 0
- line 207
+ line 209
  push -1
  storeLocal 1
- line 208
+ line 210
  label 1
  loadLocal 1
  push 0
@@ -38166,7 +38226,7 @@ locals i k
  call image-words 1
  lt
  jf 2
- line 208
+ line 210
  pushGlobal image-root-sb
  load
  pushGlobal image-root-names
@@ -38174,7 +38234,7 @@ locals i k
  loadLocal 0
  call image-word! 3
  pop
- line 208
+ line 210
  pushGlobal image-root-sb
  load
  call sb-str 1
@@ -38183,19 +38243,19 @@ locals i k
  push 0
  eq
  jf 3
- line 208
+ line 210
  loadLocal 0
  storeLocal 1
  label 3
  label 4
- line 208
+ line 210
  loadLocal 0
  push 1
  add
  storeLocal 0
  jump 1
  label 2
- line 209
+ line 211
  loadLocal -2
  push 24
  add
@@ -38206,10 +38266,10 @@ locals i k
  load
  ret 1
 end
-function image-reloc 2 211 217
+function image-reloc 2 213 219
 params w p
 locals
- line 215
+ line 217
  loadLocal -2
  push 0
  neq
@@ -38220,7 +38280,7 @@ locals
  push 0
  eq
  jf 1
- line 215
+ line 217
  loadLocal -2
  loadLocal -1
  pushGlobal image-base
@@ -38230,32 +38290,32 @@ locals
  ret 1
  label 1
  label 2
- line 216
+ line 218
  loadLocal -2
  ret 1
 end
-function image-relocate! 4 218 228
+function image-relocate! 4 220 230
 params p n mcls nilv
 locals off maxoid o meta fmt size i
  alloc 7
- line 224
+ line 226
  push 0
  storeLocal 0
- line 225
+ line 227
  push 0
  storeLocal 1
- line 226
+ line 228
  label 1
  loadLocal 0
  loadLocal -3
  lt
  jf 2
- line 226
+ line 228
  loadLocal -4
  loadLocal 0
  add
  storeLocal 2
- line 226
+ line 228
  loadLocal -4
  loadLocal 0
  add
@@ -38263,27 +38323,27 @@ locals off maxoid o meta fmt size i
  add
  load
  storeLocal 3
- line 226
+ line 228
  loadLocal 3
  push 3
  and
  storeLocal 4
- line 226
+ line 228
  loadLocal 3
  push 8
  shru
  storeLocal 5
- line 226
+ line 228
  push 0
  storeLocal 6
- line 226
+ line 228
  loadLocal 2
  loadLocal 2
  load
  loadLocal -4
  call image-reloc 2
  store
- line 226
+ line 228
  loadLocal 2
  push 8
  add
@@ -38291,7 +38351,7 @@ locals off maxoid o meta fmt size i
  loadLocal 1
  gt
  jf 3
- line 226
+ line 228
  loadLocal 2
  push 8
  add
@@ -38299,18 +38359,18 @@ locals off maxoid o meta fmt size i
  storeLocal 1
  label 3
  label 4
- line 226
+ line 228
  loadLocal 4
  push 0
  eq
  jf 5
- line 226
+ line 228
  label 7
  loadLocal 6
  loadLocal 5
  lt
  jf 8
- line 226
+ line 228
  loadLocal 2
  push 24
  add
@@ -38329,7 +38389,7 @@ locals off maxoid o meta fmt size i
  loadLocal -4
  call image-reloc 2
  store
- line 226
+ line 228
  loadLocal 6
  push 1
  add
@@ -38338,7 +38398,7 @@ locals off maxoid o meta fmt size i
  label 8
  label 5
  label 6
- line 226
+ line 228
  loadLocal 2
  load
  loadLocal -2
@@ -38352,7 +38412,7 @@ locals off maxoid o meta fmt size i
  push 11
  gt
  jf 9
- line 226
+ line 228
  loadLocal 2
  push 112
  add
@@ -38360,7 +38420,7 @@ locals off maxoid o meta fmt size i
  store
  label 9
  label 10
- line 226
+ line 228
  loadLocal 0
  push 24
  add
@@ -38373,18 +38433,18 @@ locals off maxoid o meta fmt size i
  storeLocal 0
  jump 1
  label 2
- line 227
+ line 229
  loadLocal 1
  ret 1
 end
-function image-set-roots! 2 229 236
+function image-set-roots! 2 231 238
 params r p
 locals i
  alloc 1
- line 234
+ line 236
  push 0
  storeLocal 0
- line 235
+ line 237
  label 1
  loadLocal 0
  pushGlobal image-root-names
@@ -38392,7 +38452,7 @@ locals i
  call image-words 1
  lt
  jf 2
- line 235
+ line 237
  pushGlobal image-root-sb
  load
  pushGlobal image-root-names
@@ -38400,7 +38460,7 @@ locals i
  loadLocal 0
  call image-word! 3
  pop
- line 235
+ line 237
  pushGlobal image-transient-roots
  load
  pushGlobal image-root-sb
@@ -38408,7 +38468,7 @@ locals i
  call sb-str 1
  call image-word-in? 2
  jt 3
- line 235
+ line 237
  pushGlobal image-root-sb
  load
  call sb-str 1
@@ -38426,7 +38486,7 @@ locals i
  store
  label 3
  label 4
- line 235
+ line 237
  loadLocal 0
  push 1
  add
@@ -38436,30 +38496,30 @@ locals i
  push 0
  ret 1
 end
-function image-rebuild-tables! 2 237 253
+function image-rebuild-tables! 2 239 255
 params p n
 locals off o name i pr oopSize:/o isPtr:/o oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/o oopAt:i:/i oopSize:/o oopAt:i:/o oopAt:i:/i oopSize:/o oopAt:i:/o isInt:/o
  alloc 20
- line 242
+ line 244
  pushGlobal sym-table
  push 1
  call hash-new 1
  store
- line 243
+ line 245
  push 0
  storeLocal 0
- line 244
+ line 246
  label 1
  loadLocal 0
  loadLocal -1
  lt
  jf 2
- line 244
+ line 246
  loadLocal -2
  loadLocal 0
  add
  storeLocal 1
- line 244
+ line 246
  loadLocal 1
  load
  pushGlobal cls-symbol
@@ -38475,7 +38535,7 @@ locals off o name i pr oopSize:/o isPtr:/o oopAt:i:/o oopAt:i:/i oopAt:i:/o oopA
  push 1
  eq
  jf 3
- line 244
+ line 246
  pushGlobal sym-table
  load
  loadLocal 1
@@ -38486,7 +38546,7 @@ locals off o name i pr oopSize:/o isPtr:/o oopAt:i:/o oopAt:i:/i oopAt:i:/o oopA
  pop
  label 3
  label 4
- line 244
+ line 246
  loadLocal 0
  loadLocal 1
  call heap-next 1
@@ -38496,20 +38556,20 @@ locals off o name i pr oopSize:/o isPtr:/o oopAt:i:/o oopAt:i:/i oopAt:i:/o oopA
  storeLocal 0
  jump 1
  label 2
- line 245
+ line 247
  pushGlobal glob-index
  push 1
  call hash-new 1
  store
- line 246
+ line 248
  pushGlobal glob-names
  call vec-new 0
  store
- line 247
+ line 249
  pushGlobal glob-count
  push 0
  store
- line 248
+ line 250
  label 5
  pushGlobal glob-count
  load
@@ -38562,7 +38622,7 @@ locals off o name i pr oopSize:/o isPtr:/o oopAt:i:/o oopAt:i:/i oopAt:i:/o oopA
  load
  neq
  jf 6
- line 248
+ line 250
  pushGlobal st-globals
  load
  storeLocal 12
@@ -38584,14 +38644,14 @@ locals off o name i pr oopSize:/o isPtr:/o oopAt:i:/o oopAt:i:/i oopAt:i:/o oopA
  load
  call oop-cstr 1
  storeLocal 2
- line 248
+ line 250
  pushGlobal glob-count
  pushGlobal glob-count
  load
  push 1
  add
  store
- line 248
+ line 250
  pushGlobal glob-index
  load
  loadLocal 2
@@ -38600,7 +38660,7 @@ locals off o name i pr oopSize:/o isPtr:/o oopAt:i:/o oopAt:i:/i oopAt:i:/o oopA
  load
  call hash-put! 3
  pop
- line 248
+ line 250
  pushGlobal glob-names
  load
  loadLocal 2
@@ -38609,15 +38669,15 @@ locals off o name i pr oopSize:/o isPtr:/o oopAt:i:/o oopAt:i:/i oopAt:i:/o oopA
  pop
  jump 5
  label 6
- line 249
+ line 251
  pushGlobal st-ready-n
  push 0
  store
- line 250
+ line 252
  pushGlobal st-ready
  load
  jf 7
- line 250
+ line 252
  label 9
  pushGlobal st-ready-n
  load
@@ -38650,7 +38710,7 @@ locals off o name i pr oopSize:/o isPtr:/o oopAt:i:/o oopAt:i:/i oopAt:i:/o oopA
  load
  neq
  jf 10
- line 250
+ line 252
  pushGlobal st-ready-n
  pushGlobal st-ready-n
  load
@@ -38661,14 +38721,14 @@ locals off o name i pr oopSize:/o isPtr:/o oopAt:i:/o oopAt:i:/i oopAt:i:/o oopA
  label 10
  label 7
  label 8
- line 251
+ line 253
  pushGlobal st-procs
  load
  jf 11
- line 251
+ line 253
  push 0
  storeLocal 3
- line 251
+ line 253
  label 13
  loadLocal 3
  pushGlobal st-procs
@@ -38682,7 +38742,7 @@ locals off o name i pr oopSize:/o isPtr:/o oopAt:i:/o oopAt:i:/i oopAt:i:/o oopA
  shr
  lt
  jf 14
- line 251
+ line 253
  pushGlobal st-procs
  load
  storeLocal 18
@@ -38695,7 +38755,7 @@ locals off o name i pr oopSize:/o isPtr:/o oopAt:i:/o oopAt:i:/i oopAt:i:/o oopA
  add
  load
  storeLocal 4
- line 251
+ line 253
  loadLocal 4
  push 3
  and
@@ -38720,7 +38780,7 @@ locals off o name i pr oopSize:/o isPtr:/o oopAt:i:/o oopAt:i:/i oopAt:i:/o oopA
  push 5
  gte
  jf 15
- line 251
+ line 253
  pushGlobal st-procs
  load
  loadLocal 3
@@ -38730,38 +38790,38 @@ locals off o name i pr oopSize:/o isPtr:/o oopAt:i:/o oopAt:i:/i oopAt:i:/o oopA
  pop
  label 15
  label 16
- line 251
+ line 253
  loadLocal 3
  push 1
  add
  storeLocal 3
  jump 13
  label 14
- line 251
+ line 253
  push 0
  ret 1
  label 11
  label 12
- line 252
+ line 254
  push 0
  ret 1
 end
-function image-set-weak! 2 254 265
+function image-set-weak! 2 256 267
 params w p
 locals i k v i2
  alloc 4
- line 259
+ line 261
  pushGlobal weak-cells
  call vec-new 0
  store
- line 260
+ line 262
  pushGlobal weak-free
  call vec-new 0
  store
- line 261
+ line 263
  push 0
  storeLocal 0
- line 262
+ line 264
  label 1
  loadLocal 0
  loadLocal -2
@@ -38772,7 +38832,7 @@ locals i k v i2
  shr
  lt
  jf 2
- line 262
+ line 264
  loadLocal -2
  push 24
  add
@@ -38780,7 +38840,7 @@ locals i k v i2
  add
  load
  storeLocal 1
- line 262
+ line 264
  loadLocal -2
  push 32
  add
@@ -38788,7 +38848,7 @@ locals i k v i2
  add
  load
  storeLocal 2
- line 262
+ line 264
  label 3
  pushGlobal weak-cells
  load
@@ -38798,7 +38858,7 @@ locals i k v i2
  loadLocal 1
  lte
  jf 4
- line 262
+ line 264
  pushGlobal weak-cells
  load
  push 0
@@ -38806,7 +38866,7 @@ locals i k v i2
  pop
  jump 3
  label 4
- line 262
+ line 264
  pushGlobal weak-cells
  load
  loadLocal 1
@@ -38814,29 +38874,29 @@ locals i k v i2
  push 0
  eq
  jf 5
- line 262
+ line 264
  pushGlobal st-nil
  load
  jump 6
  label 5
- line 262
+ line 264
  loadLocal 2
  loadLocal -1
  call image-reloc 2
  label 6
  call vec-set! 3
  pop
- line 262
+ line 264
  loadLocal 0
  push 16
  add
  storeLocal 0
  jump 1
  label 2
- line 263
+ line 265
  push 0
  storeLocal 3
- line 264
+ line 266
  label 7
  loadLocal 3
  pushGlobal weak-cells
@@ -38846,7 +38906,7 @@ locals i k v i2
  load
  lt
  jf 8
- line 264
+ line 266
  pushGlobal weak-cells
  load
  loadLocal 3
@@ -38854,7 +38914,7 @@ locals i k v i2
  push 0
  eq
  jf 9
- line 264
+ line 266
  pushGlobal weak-free
  load
  loadLocal 3
@@ -38862,7 +38922,7 @@ locals i k v i2
  pop
  label 9
  label 10
- line 264
+ line 266
  loadLocal 3
  push 1
  add
@@ -38872,11 +38932,11 @@ locals i k v i2
  push 0
  ret 1
 end
-function image-install-prim! 1 266 308
+function image-install-prim! 1 268 310
 params argc
 locals b r w s p n src maxoid oopAt:i:/o oopAt:i:/i primReturn:v:/v stBool:/b oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/i primReturn:v:/v
  alloc 27
- line 269
+ line 271
  pushGlobal ip-ctx
  load
  storeLocal 8
@@ -38899,7 +38959,7 @@ locals b r w s p n src maxoid oopAt:i:/o oopAt:i:/i primReturn:v:/v stBool:/b oo
  load
  eq
  jf 1
- line 269
+ line 271
  pushGlobal ip-ctx
  load
  storeLocal 12
@@ -38979,10 +39039,10 @@ locals b r w s p n src maxoid oopAt:i:/o oopAt:i:/i primReturn:v:/v stBool:/b oo
  ret 1
  label 1
  label 2
- line 270
+ line 272
  call gc! 0
  pop
- line 271
+ line 273
  pushGlobal ip-ctx
  load
  storeLocal 18
@@ -39000,7 +39060,7 @@ locals b r w s p n src maxoid oopAt:i:/o oopAt:i:/i primReturn:v:/v stBool:/b oo
  add
  load
  storeLocal 0
- line 272
+ line 274
  pushGlobal ip-ctx
  load
  storeLocal 20
@@ -39020,7 +39080,7 @@ locals b r w s p n src maxoid oopAt:i:/o oopAt:i:/i primReturn:v:/v stBool:/b oo
  add
  load
  storeLocal 1
- line 273
+ line 275
  pushGlobal ip-ctx
  load
  storeLocal 22
@@ -39040,7 +39100,7 @@ locals b r w s p n src maxoid oopAt:i:/o oopAt:i:/i primReturn:v:/v stBool:/b oo
  add
  load
  storeLocal 2
- line 274
+ line 276
  pushGlobal ip-ctx
  load
  storeLocal 24
@@ -39060,7 +39120,7 @@ locals b r w s p n src maxoid oopAt:i:/o oopAt:i:/i primReturn:v:/v stBool:/b oo
  add
  load
  storeLocal 3
- line 275
+ line 277
  loadLocal 3
  call bytes-obj? 1
  jf 7
@@ -39078,17 +39138,17 @@ locals b r w s p n src maxoid oopAt:i:/o oopAt:i:/i primReturn:v:/v stBool:/b oo
  label 9
  label 8
  label 7
- line 275
+ line 277
  push 0
  ret 1
  label 5
  label 6
- line 276
+ line 278
  loadLocal 0
  push 24
  add
  storeLocal 4
- line 277
+ line 279
  loadLocal 0
  push 16
  add
@@ -39096,12 +39156,12 @@ locals b r w s p n src maxoid oopAt:i:/o oopAt:i:/i primReturn:v:/v stBool:/b oo
  push 8
  shr
  storeLocal 5
- line 278
+ line 280
  loadLocal 3
  call oop-cstr 1
  call strdup 1
  storeLocal 6
- line 279
+ line 281
  pushGlobal st-nil
  load
  storeLocal 26
@@ -39116,10 +39176,10 @@ locals b r w s p n src maxoid oopAt:i:/o oopAt:i:/i primReturn:v:/v stBool:/b oo
  loadLocal 26
  call SysRtImage>>push: 1
  pop
- line 280
+ line 282
  call opt-before-image! 0
  pop
- line 281
+ line 283
  loadLocal 4
  loadLocal 5
  loadLocal 1
@@ -39134,29 +39194,29 @@ locals b r w s p n src maxoid oopAt:i:/o oopAt:i:/i primReturn:v:/v stBool:/b oo
  call image-reloc 2
  call image-relocate! 4
  storeLocal 7
- line 282
+ line 284
  loadLocal 0
  push 16
  add
  push 1
  store
- line 283
+ line 285
  loadLocal 1
  loadLocal 4
  call image-set-roots! 2
  pop
- line 284
+ line 286
  loadLocal 2
  loadLocal 4
  call image-set-weak! 2
  pop
- line 285
+ line 287
  loadLocal 7
  pushGlobal next-oid
  load
  gte
  jf 10
- line 285
+ line 287
  pushGlobal next-oid
  loadLocal 7
  push 1
@@ -39164,97 +39224,97 @@ locals b r w s p n src maxoid oopAt:i:/o oopAt:i:/i primReturn:v:/v stBool:/b oo
  store
  label 10
  label 11
- line 286
+ line 288
  loadLocal 4
  loadLocal 5
  call image-rebuild-tables! 2
  pop
- line 287
+ line 289
  pushGlobal st-result
  pushGlobal st-nil
  load
  store
- line 288
+ line 290
  pushGlobal step-proc
  push 0
  store
- line 289
+ line 291
  pushGlobal step-ctx
  push 0
  store
- line 290
+ line 292
  pushGlobal step-home
  push 0
  store
- line 291
+ line 293
  pushGlobal step-target
  push 0
  store
- line 292
+ line 294
  pushGlobal step-last
  push 0
  store
- line 293
+ line 295
  pushGlobal step-block
  push 0
  store
- line 294
+ line 296
  pushGlobal step-stop-ctx
  push 0
  store
- line 295
+ line 297
  pushGlobal st-sys-early
  push 0
  store
- line 296
+ line 298
  pushGlobal st-dirty
  push 0
  store
- line 297
+ line 299
  pushGlobal st-dirty-count
  push 0
  store
- line 298
+ line 300
  pushGlobal st-dirty-overflow
  push 0
  store
- line 299
+ line 301
  pushGlobal opt-map-class
  push 0
  store
- line 300
+ line 302
  call opt-after-import! 0
  pop
- line 301
+ line 303
  pushGlobal proxy-sels
  push 0
  store
- line 302
+ line 304
  call class-gen-bump! 0
  pop
- line 303
+ line 305
  call mc-flush! 0
  pop
- line 304
+ line 306
  call rs-remember-contexts! 0
  pop
- line 305
+ line 307
  loadLocal 6
  call image-start! 1
  pop
- line 306
+ line 308
  loadLocal 6
  call free 1
  pop
- line 307
+ line 309
  push 1
  ret 1
 end
-function image-acceptable? 3 309 324
+function image-acceptable? 3 311 326
 params b r w
 locals p n ok
  alloc 3
- line 315
+ line 317
  loadLocal -3
  call bytes-obj? 1
  jf 3
@@ -39288,17 +39348,17 @@ locals p n ok
  label 5
  label 4
  label 3
- line 315
+ line 317
  push 0
  ret 1
  label 1
  label 2
- line 316
+ line 318
  loadLocal -3
  push 24
  add
  storeLocal 0
- line 317
+ line 319
  loadLocal -3
  push 16
  add
@@ -39306,10 +39366,10 @@ locals p n ok
  push 8
  shr
  storeLocal 1
- line 318
+ line 320
  push 0
  storeLocal 2
- line 319
+ line 321
  pushGlobal image-bits
  push 8
  loadLocal 1
@@ -39318,24 +39378,24 @@ locals p n ok
  add
  call xmalloc 1
  store
- line 320
+ line 322
  loadLocal 0
  loadLocal 1
  call image-scan! 2
  push 0
  gt
  jf 8
- line 320
+ line 322
  loadLocal 0
  loadLocal 1
  call image-check-refs? 2
  jf 10
- line 320
+ line 322
  loadLocal -2
  loadLocal 1
  call image-roots-ok? 2
  jf 12
- line 320
+ line 322
  loadLocal -1
  loadLocal 1
  call image-weak-ok? 2
@@ -39352,39 +39412,39 @@ locals p n ok
  push 0
  label 7
  storeLocal 2
- line 321
+ line 323
  pushGlobal image-bits
  load
  call free 1
  pop
- line 322
+ line 324
  pushGlobal image-bits
  push 0
  store
- line 323
+ line 325
  loadLocal 2
  ret 1
 end
-function image-start! 1 325 354
+function image-start! 1 327 356
 params src
 locals asm cls m ctx i
  alloc 5
- line 328
+ line 330
  pushGlobal ip-proc
  push 0
  store
- line 329
+ line 331
  pushGlobal ip-ctx
  push 0
  store
- line 330
+ line 332
  pushGlobal prim-method
  push 0
  store
- line 334
+ line 336
  push 0
  storeLocal 4
- line 335
+ line 337
  label 1
  loadLocal 4
  pushGlobal st-roots
@@ -39394,7 +39454,7 @@ locals asm cls m ctx i
  load
  lt
  jf 2
- line 335
+ line 337
  pushGlobal st-roots
  load
  loadLocal 4
@@ -39402,17 +39462,17 @@ locals asm cls m ctx i
  load
  call vec-set! 3
  pop
- line 335
+ line 337
  loadLocal 4
  push 1
  add
  storeLocal 4
  jump 1
  label 2
- line 336
+ line 338
  call gc! 0
  pop
- line 337
+ line 339
  push 65536
  push 2
  loadLocal -1
@@ -39421,31 +39481,31 @@ locals asm cls m ctx i
  add
  call gc-ensure! 1
  pop
- line 338
+ line 340
  pushGlobal run-epoch
  pushGlobal run-epoch
  load
  push 1
  add
  store
- line 339
+ line 341
  call sched-ensure-main! 0
  pop
- line 340
+ line 342
  push 0
  push 0
  call asm-new 2
  storeLocal 0
- line 341
+ line 343
  pushStr 496d6167654c6f61646572
  call global-find 1
  storeLocal 1
- line 342
+ line 344
  loadLocal 0
  push 4
  call asm-reserve! 2
  pop
- line 343
+ line 345
  loadLocal 0
  push 15
  loadLocal 0
@@ -39455,14 +39515,14 @@ locals asm cls m ctx i
  push 1
  call asm-op! 4
  pop
- line 344
+ line 346
  loadLocal 0
  push 17
  push 0
  push 0
  call asm-op! 4
  pop
- line 345
+ line 347
  loadLocal 0
  pushGlobal st-nil
  load
@@ -39470,7 +39530,7 @@ locals asm cls m ctx i
  load
  call asm-finish! 3
  storeLocal 2
- line 346
+ line 348
  loadLocal 2
  pushGlobal st-nil
  load
@@ -39480,59 +39540,59 @@ locals asm cls m ctx i
  load
  call new-context 4
  storeLocal 3
- line 347
+ line 349
  pushGlobal ip-ctx
  loadLocal 3
  store
- line 348
+ line 350
  call ctx-cache! 0
  pop
- line 349
+ line 351
  pushGlobal ip-pc
  push 0
  store
- line 350
+ line 352
  pushGlobal ip-sp
  push 6
  store
- line 351
+ line 353
  loadLocal 1
  jf 3
- line 351
+ line 353
  loadLocal 1
  push 32
  add
  load
  jump 4
  label 3
- line 351
+ line 353
  pushGlobal st-nil
  load
  label 4
  call SysRtImage>>push: 1
  pop
- line 352
+ line 354
  loadLocal -1
  call st-string 1
  call SysRtImage>>push: 1
  pop
- line 353
+ line 355
  call st-irq-unmask! 0
  ret 1
 end
-function SysRtImage>>isImm: 1 355 359
+function SysRtImage>>isImm: 1 357 361
 params o
 locals
- line 358
+ line 360
  loadLocal -1
  push 3
  and
  ret 1
 end
-function SysRtImage>>oopFmt: 1 360 364
+function SysRtImage>>oopFmt: 1 362 366
 params o
 locals
- line 363
+ line 365
  loadLocal -1
  push 16
  add
@@ -39541,10 +39601,10 @@ locals
  and
  ret 1
 end
-function SysRtImage>>oopAt:i: 2 365 370
+function SysRtImage>>oopAt:i: 2 367 372
 params o i
 locals
- line 369
+ line 371
  loadLocal -2
  loadLocal -1
  push 3
@@ -39555,46 +39615,46 @@ locals
  load
  ret 1
 end
-function SysRtImage>>stBool: 1 371 375
+function SysRtImage>>stBool: 1 373 377
 params b
 locals
- line 374
+ line 376
  loadLocal -1
  jf 1
- line 374
+ line 376
  pushGlobal st-true
  load
  jump 2
  label 1
- line 374
+ line 376
  pushGlobal st-false
  load
  label 2
  ret 1
 end
-function SysRtImage>>isPtr: 1 376 380
+function SysRtImage>>isPtr: 1 378 382
 params o
 locals
- line 379
+ line 381
  loadLocal -1
  push 3
  and
  not
  ret 1
 end
-function SysRtImage>>isInt: 1 381 385
+function SysRtImage>>isInt: 1 383 387
 params o
 locals
- line 384
+ line 386
  loadLocal -1
  push 1
  and
  ret 1
 end
-function SysRtImage>>oopByteAt:i: 2 386 390
+function SysRtImage>>oopByteAt:i: 2 388 392
 params o i
 locals
- line 389
+ line 391
  loadLocal -2
  push 24
  add
@@ -39603,10 +39663,10 @@ locals
  load8
  ret 1
 end
-function SysRtImage>>ctxAtPut:i:v: 3 391 397
+function SysRtImage>>ctxAtPut:i:v: 3 393 399
 params o i v
 locals
- line 396
+ line 398
  loadLocal -3
  loadLocal -2
  push 3
@@ -39619,37 +39679,37 @@ locals
  push 0
  ret 1
 end
-function SysRtImage>>max:b: 2 398 401
+function SysRtImage>>max:b: 2 400 403
 params a b
 locals
- line 400
+ line 402
  loadLocal -2
  loadLocal -1
  gt
  jf 1
- line 400
+ line 402
  loadLocal -2
  jump 2
  label 1
- line 400
+ line 402
  loadLocal -1
  label 2
  ret 1
 end
-function SysRtImage>>intVal: 1 402 406
+function SysRtImage>>intVal: 1 404 408
 params o
 locals
- line 405
+ line 407
  loadLocal -1
  push 1
  shr
  ret 1
 end
-function SysRtImage>>arg:i: 2 407 411
+function SysRtImage>>arg:i: 2 409 413
 params argc i
 locals oopAt:i:/o oopAt:i:/i
  alloc 2
- line 410
+ line 412
  pushGlobal ip-ctx
  load
  storeLocal 0
@@ -39672,10 +39732,10 @@ locals oopAt:i:/o oopAt:i:/i
  load
  ret 1
 end
-function SysRtImage>>argSlot:i: 2 412 415
+function SysRtImage>>argSlot:i: 2 414 417
 params argc i
 locals
- line 414
+ line 416
  pushGlobal ip-sp
  load
  loadLocal -2
@@ -39686,11 +39746,11 @@ locals
  sub
  ret 1
 end
-function SysRtImage>>push: 1 416 420
+function SysRtImage>>push: 1 418 422
 params v
 locals ctxAtPut:i:v:/o ctxAtPut:i:v:/i
  alloc 2
- line 418
+ line 420
  pushGlobal ip-ctx
  load
  storeLocal 0
@@ -39706,7 +39766,7 @@ locals ctxAtPut:i:v:/o ctxAtPut:i:v:/i
  add
  loadLocal -1
  store
- line 419
+ line 421
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -39716,10 +39776,10 @@ locals ctxAtPut:i:v:/o ctxAtPut:i:v:/i
  push 0
  ret 1
 end
-function SysRtImage>>oopSize: 1 421 425
+function SysRtImage>>oopSize: 1 423 427
 params o
 locals
- line 424
+ line 426
  loadLocal -1
  push 16
  add
@@ -39728,27 +39788,27 @@ locals
  shr
  ret 1
 end
-function SysRtImage>>min:b: 2 426 429
+function SysRtImage>>min:b: 2 428 431
 params a b
 locals
- line 428
+ line 430
  loadLocal -2
  loadLocal -1
  lt
  jf 1
- line 428
+ line 430
  loadLocal -2
  jump 2
  label 1
- line 428
+ line 430
  loadLocal -1
  label 2
  ret 1
 end
-function SysRtImage>>isFloat: 1 430 434
+function SysRtImage>>isFloat: 1 432 436
 params o
 locals
- line 433
+ line 435
  loadLocal -1
  push 7
  and
@@ -39756,44 +39816,44 @@ locals
  eq
  ret 1
 end
-function SysRtImage>>oopClass: 1 435 440
+function SysRtImage>>oopClass: 1 437 442
 params o
 locals
- line 439
+ line 441
  loadLocal -1
  push 3
  and
  push 0
  eq
  jf 1
- line 439
+ line 441
  loadLocal -1
  load
  jump 2
  label 1
- line 439
+ line 441
  loadLocal -1
  push 1
  and
  push 1
  eq
  jf 3
- line 439
+ line 441
  pushGlobal cls-smallint
  load
  jump 4
  label 3
- line 439
+ line 441
  pushGlobal cls-smallfloat
  load
  label 4
  label 2
  ret 1
 end
-function SysRtImage>>oopByteAtPut:i:v: 3 441 445
+function SysRtImage>>oopByteAtPut:i:v: 3 443 447
 params o i v
 locals
- line 444
+ line 446
  loadLocal -3
  push 24
  add
@@ -39804,10 +39864,10 @@ locals
  push 0
  ret 1
 end
-function SysRtImage>>stInt: 1 446 450
+function SysRtImage>>stInt: 1 448 452
 params n
 locals
- line 449
+ line 451
  loadLocal -1
  push 1
  shl
@@ -39815,10 +39875,10 @@ locals
  or
  ret 1
 end
-function SysRtImage>>primReturn:v: 2 451 457
+function SysRtImage>>primReturn:v: 2 453 459
 params argc v
 locals
- line 454
+ line 456
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -39827,11 +39887,11 @@ locals
  add
  sub
  store
- line 455
+ line 457
  loadLocal -1
  call SysRtImage>>push: 1
  pop
- line 456
+ line 458
  push 1
  ret 1
 end

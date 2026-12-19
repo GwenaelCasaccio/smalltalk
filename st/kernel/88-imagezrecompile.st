@@ -384,7 +384,8 @@ ImageEditor extend [
 ]
 
 "Traduction des bytecodes des méthodes d'une image, du contrat où elles ont été compilées (son texte)
- au contrat courant : opcodes et primitives par leur nom (un nom disparu : refus), puis le champ
+ au contrat courant : opcodes et primitives par leur nom (un nom disparu : refus ; une primitive
+ retirée, « retired N nom » : champ remis à 0, la méthode exécute son code de repli), puis le champ
  primitive des méthodes rapides quand l'une des versions n'en a pas (quick-kind du runtime). Un
  SEND_SPECIAL devient un SEND dans une version qui ne l'a pas (même effet) ; l'inverse n'est pas
  déduit des bytecodes (le compilateur garde SEND dans les cascades et les accolades) : la recompilation
@@ -415,6 +416,8 @@ Object subclass: ImageBytecodeTranslator [
     primMap := Dictionary new.
     (from linesAt: 'primitive') do: [:l | | p |
       p := (to linesAt: 'primitive') detect: [:x | (x at: 3) = (l at: 3)] ifNone: [nil].
+      "retirée dans le contrat d'arrivée (retired N nom) : plus de primitive, le code de repli"
+      (p isNil and: [(to linesAt: 'retired') anySatisfy: [:x | (x at: 3) = (l at: 3)]]) ifTrue: [p := #(nil '0')].
       primMap at: (l at: 2) asInteger put: (p isNil ifTrue: [nil] ifFalse: [(p at: 2) asInteger])].
     upgradeQuick := (from linesAt: 'quick') isEmpty and: [(to linesAt: 'quick') notEmpty].
     downgradeQuick := (from linesAt: 'quick') notEmpty and: [(to linesAt: 'quick') isEmpty]

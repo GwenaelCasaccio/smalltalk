@@ -38,24 +38,19 @@ TestCase subclass: PrimitiveTableTest [
     (self expect: (Object compiledMethodAt: #==) primitiveName) to equal: #objectIdentical.
     (self expect: (Object compiledMethodAt: #yourself) primitiveName) to beNil
   ]
-  "même méthode, nom ou numéro, avec le compilateur du runtime et le compilateur Smalltalk"
-  testBothCompilersResolveNames [
-    | a b c |
-    a := StCompiler primLispCompile: 'zzPrimByName [ <primitive: #objectIdentical> ^false ]' in: PrimitiveTableTest.
+  "même méthode par le nom ou le numéro"
+  testNamesResolveLikeNumbers [
+    | b c |
     b := StCompiler compile: 'zzPrimByName [ <primitive: #objectIdentical> ^false ]' in: PrimitiveTableTest install: false.
     c := StCompiler compile: 'zzPrimByName [ <primitive: 20> ^false ]' in: PrimitiveTableTest install: false.
-    (self expect: a primitive) to equal: 20.
     (self expect: b primitive) to equal: 20.
     (self expect: c primitive) to equal: 20.
-    (self expect: (a instVarAt: 5)) to equal: (b instVarAt: 5)
+    (self expect: (c instVarAt: 5)) to equal: (b instVarAt: 5)
   ]
-  "même erreur (ligne et message) des deux compilateurs"
   testUnknownNameIsACompileError [
-    | src l s |
+    | src s |
     src := 'zzBad [', (String with: (Character value: 10)), ' <primitive: #noSuchPrimitive> ^1 ]'.
-    l := StCompiler primLispCompile: src in: PrimitiveTableTest.
     s := StCompiler compile: src in: PrimitiveTableTest install: false.
-    (self expect: l) to equal: #(2 'unknown primitive name').
     (self expect: s isCompileError) to beTrue.
     (self expect: {s line. s messageText}) to equal: #(2 'unknown primitive name')
   ]

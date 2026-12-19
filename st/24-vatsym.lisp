@@ -328,8 +328,8 @@
 (define (proc-note-vat!) (set! st-in-vat (!= (proc-vat-of-active) st-nil)))
 
 ; genre de la primitive n si elle est refusée dans un vat (0 sinon) : colonne des genres de la table
-; des primitives (21-primtable). Quelques primitives refusées se vérifient elles-mêmes en plus (237 et
-; 241 : seulement en lecture dans un vat ; 310, 312 et 140 : permises pour une table incluse dans
+; des primitives (21-primtable). Quelques primitives refusées se vérifient elles-mêmes en plus (237 :
+; seulement en lecture dans un vat ; 310, 312 et 140 : permises pour une table incluse dans
 ; celle du vat ; 306 est du genre 3 : une question sur un miroir posée par le compilateur Smalltalk).
 (define (vat-denied? n) (prim-genre-of n))
 

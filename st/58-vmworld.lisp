@@ -15,9 +15,6 @@
 ;   279 primSeal                           → dans un enfant : scellé, pour toujours (pas de
 ;       modification des classes, méthodes, globales : mêmes primitives refusées que dans un monde
 ;       scellé de 55-world, world-sealed-denied?)
-;   280 primCompileRequest: source         → CompiledMethod du do-it (compilateur du runtime,
-;       permis sous scellé : c'est ainsi que l'enfant scellé évalue les demandes), ou
-;       #(ligne message)
 ;   281 primLispUsed                       → heap-ptr (mémoire Lisp utilisée, octets)
 ;   282 primDie: code                      → l'enfant meurt (trap : 4 mémoire Lisp, 5 temps)
 ;   300 primVmOp: op args: texte           → op des VM enfants à argument texte (86
@@ -623,14 +620,6 @@
     (else prim-unknown)))
 
 (define (run-prim10! n argc)
-  (if (= n 280)
-      (let ((r (region-enter!)) (v 0))
-        (set! v (run-prim10-in! n argc))
-        (region-leave! r)
-        v)
-      (run-prim10-in! n argc)))
-
-(define (run-prim10-in! n argc)
   (case n
     ((286 287 288 289 290) (weak-prim! n argc))
     ((292 293 294 295 296) (step-prim! n argc))
@@ -710,20 +699,6 @@
              (if (= k st-nil) (sb-putc! b 45) (sb-int! b (int-val k)))
              (prim-return! argc (st-int (sys vmw-op-budget (sb-str b) (sb-len b) 0 0)))))))
     ((279) (set! vmw-sealed 1) (prim-return! argc st-true))
-    ((280)
-     (if (vmw-str? (arg! argc 1))
-         (begin
-           (gc-ensure! (+ 65536 (* 64 (oop-size (arg! argc 1)))))
-           (let ((e (parse-doit-source (oop-cstr (arg! argc 1)))))
-             (if (= e 0)
-                 (prim-return! argc (compile-error-array pe-line pe-msg))
-                 (let ((m (compile-doit-for! cls-undefined (node-a e) (node-b e))))
-                   (if (= m 0)
-                       (prim-return! argc (compile-error-array cg-err-line cg-msg))
-                       (begin
-                         (oop-at-put! m m-source (arg! argc 1))
-                         (prim-return! argc m)))))))
-         0))
     ((281) (prim-return! argc (st-int heap-ptr)))
     ((282)
      (let ((c (arg! argc 1)))

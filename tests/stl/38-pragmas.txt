@@ -1,5 +1,28 @@
+@1 (class Foo < Object @1 (ivars a) @1 (method a () () @1 (^ @1 a) {a [ ^a ]}))
+@1 (eval (t) @1 (:= t @1 3) @1 t {Eval [ | t | <var: #t type: 'Integer'> t := 3. t ]})
+@1 (eval (t) @1 (:= t @1 3) {Eval [ <var: #t type: 'Integer'> | t | t := 3 ]})
+@1 (doit @1 (:= x @1 [y |  | @1 (+ @1 y @1 1) ]) {x := [:y | <arg: #y type: 'Integer'> y + 1]})
+@1 (doit @1 (:= x @1 [ |  | @1 1 ]) {x := [ <returns: 'Integer'> 1 ]})
+@1 (doit @1 (:= x @1 [y | z | @1 (:= z @1 y) ]) {x := [:y | | z | <var: #z type: 'Array<T>'> <arg: #y type: 'T'> z := y]})
+@1 (doit @1 (:= x @1 (collect: @1 #( @1 1 @1 2 ) @1 [e |  | @1 (* @1 e @1 2) ])) {x := #(1 2) collect: [:e | <arg: #e type: 'Integer'> e * 2]})
+@1 (class Foo extend @1 (method foo: (x) (t) @1 (^ @1 (value: @1 [y |  | @1 y ] @1 x)) {foo: x [ <args: #('Integer') returns: 'Integer | nil'> | t | <var: #t type: 'Integer'> ^[:y | <arg: #y type: 'Integer'> y] value: x ]}))
+@1 (class Foo extend @1 (method foo () () @1 (^ @1 1) {foo [ <returns: #(#a #(1 $b 'c')) > ^1 ]}))
+ERROR 1: primitive pragma outside a method
+ERROR 1: primitive pragma outside a method
+@1 (doit @1 (:= x @1 [ |  | @1 1 ]) {x := [ <foo> 1 ]})
+ERROR 1: '>' expected
+ERROR 1: '>' expected
+ERROR 1: '>' expected
+@1 (class Foo < Object @1 (ivars a) @1 (method < (x) () @1 (^ @1 (< @1 a @1 x)) {< x [ ^a < x ]}) @1 (method a () () @1 (^ @1 a) {a [ <inline> ^a ]}))
+@1 (class Foo extend @1 (method foo () (t) @1 (:= t @1 1) @1 (^ @1 [ |  | @1 t ]) {foo [ <isolated> <tag: #lent> | t | <var: #t type: 'Integer'> t := 1. ^[ <pure> t ] ]}))
+@1 (eval () @1 1 {Eval [ <quiet> 1 ]})
 true
+@1 (method foo () () @1 (^ @1 [x |  | @1 x ]) {foo [ ^[:x | <arg: #x type: 'Integer'> x] ]})
+@1 (method foo: (a) () @1 (^ @1 a) {foo: a [ <arg: #a type: 'T'> ^a ]})
 true
+@1 (eval (a) @1 (:= a @1 3) @1 a)
+@1 (eval ())
+ERROR 1: primitive pragma outside a method
 true
 'ERROR 1: primitive pragma outside a method'
 (#ivar:type: #typeParams: )
