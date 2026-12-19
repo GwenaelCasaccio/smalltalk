@@ -211,6 +211,12 @@ Le mode se lit dans le runtime, pas dans le compilateur : un module est `#smallt
 | `SysRtDbCodec` | `47-dbcodec.lisp` | 17 sur 18 (primitives du codec de la base objet) ; `db-encode!` reste en Lisp |
 | `SysRtVerify` | `21-primtable.lisp` à `26-ports.lisp` | table des primitives, vérification des méthodes, structure, symboles des vats, capacités, ports ; `rt-measure!` reste en Lisp (adresse de `rt-root`, hors du module) |
 | `SysRtPrims` | `40-prims.lisp`, `45-prims2.lisp` | primitives de base (arithmétique, chaînes, tableaux, objets) ; `run-prim2!` reste en Lisp (un appel à 5 arguments) |
+| `SysRtScreen` | `48-screen.lisp` | écran texte : texte, remplissage, lignes, rendu, coloration, colonnes |
+| `SysRtStats` | `57-opstats.lisp`, `57-profile.lisp` | statistiques des opcodes et profileur ; restent en Lisp `opst-start!` (adresse de `opst-op-h`), `prof-counting?` et `run-prim9!` (ils lisent l'invariant `inv-no-profiler`) |
+| `SysRtFuzz` | `59-fuzz.lisp` | couverture du fuzz (`fuzz-op-h`) ; `fuzz-st-cov-on!` reste en Lisp (adresse de `fuzz-op-h`) |
+| `SysRtImage` | `88-image.lisp` | import des images préservées : vérification, relocation, racines, tables refaites |
+
+Une fonction qui lit un invariant du runtime (`inv-…`, `17-invariants.lisp`) n'est pas traduite. Le Lisp plie l'invariant tant qu'il tient, et `RuntimeInvariant>>break:` recompile les fonctions qui l'ont plié ; une traduction le garderait plié pour toujours.
 
 Chaque module vient d'une traduction (`SysLispTranslator translateFunctions:module:helpers:`), relue et typée à la main :
 - les paramètres et résultats qui sont des objets prennent `<arg: #s type: 'Oop'>` et `<returns: 'Oop'>` ;

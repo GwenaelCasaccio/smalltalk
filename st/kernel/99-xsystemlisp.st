@@ -37,7 +37,8 @@ sp       = blank*
 blank    = space
          | ";" [^\n]*
 ' ]
-  stringOf: chars [ | w | w := WriteStream on: String new. chars do: [:c | w nextPut: c]. ^w contents ]
+  "(points de code : un caractère non ASCII s'écrit en UTF-8)"
+  stringOf: chars [ ^String fromCodePoints: (chars asArray collect: [:c | c isInteger ifTrue: [c] ifFalse: [c value]]) ]
   "un entier (décimal, 0x hexadécimal, signe permis) ou un nom"
   atom: s [
     | neg body radix v |
@@ -129,7 +130,7 @@ rcv      = atom
 karg     = rcv
 atom     = {#lit :n}                         -> [n printString]
          | {#chr :c}                         -> [self character: c]
-         | {#str :s}                         -> [s printString]
+         | {#str :s}                         -> [s quotedLiteral]
          | {#var :v}                         -> [v]
          | {#const :c}                       -> [''self '' , c]
          | {#fn :s}                          -> [''#'' , s]
@@ -511,8 +512,12 @@ Object subclass: SysLispTranslator [
     ^self refuse: s because: 'nom inconnu'
   ]
   "une globale pliée par le Lisp devient une fonction <constant> du module"
+  "un invariant du runtime (inv-…, 17-invariants.lisp) est plié par le Lisp tant qu'il tient, et
+   RuntimeInvariant>>break: recompile les fonctions qui l'ont plié : une traduction le garderait
+   plié pour toujours, la fonction reste en Lisp"
   constantFor: n [
     | sel |
+    (n asString startsWith: 'inv-') ifTrue: [^SysLispError new signal: 'invariant du runtime : ' , n asString].
     sel := self class identifierFor: n.
     constants at: sel put: (lispEnv globalNamed: n) value.
     ^sel

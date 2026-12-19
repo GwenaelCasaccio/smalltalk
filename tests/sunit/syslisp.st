@@ -83,6 +83,8 @@ TestCase subclass: SysLispTest [
     (self expect: r size) to equal: 2.
     (self expect: r first) to equal: #(#define #(#f #x) #(#+ #x 1)).
     (self expect: (r at: 2) first) to equal: #g.
+    "chaîne non ASCII : relue en UTF-8"
+    (self expect: (SysLispTranslator read: '"interprétés 世界"') first) to equal: 'interprétés 世界'.
     (self expect: ((r at: 2) at: 2)) to equal: $a.
     (self expect: ((r at: 2) at: 3)) to equal: $(.
     (self expect: ((r at: 2) at: 4) value) to equal: 10.
@@ -139,7 +141,10 @@ TestCase subclass: SysLispTest [
 ]
 '.
     (self expect: (t selectorOf: 'tl-sum')) to equal: 'tlSum:'.
-    (self expect: (t functionNameOf: 'tl-early')) to equal: 'SysTrText>>tlEarly:'
+    (self expect: (t functionNameOf: 'tl-early')) to equal: 'SysTrText>>tlEarly:'.
+    "une apostrophe d'une chaîne du Lisp est doublée dans le littéral"
+    t := SysLispTranslator translateSource: '(define (tl-q) "l''ancien")' module: #SysTrQuote.
+    (self expect: (t source includesSubstring: '^''l''''ancien''')) to beTrue
   ]
   "une globale que le Lisp plie devient une fonction <constant> (même code)"
   testFoldedGlobalBecomesAConstant [
@@ -202,7 +207,7 @@ TestCase subclass: SysLispTest [
     <timeout: 600000>
     | c defs before |
     c := self runtime.
-    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims).
+    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage).
     SysRuntime moduleNames do: [:m | (self expect: m -> (c modeOf: m)) to equal: m -> #lisp].
     defs := (LispEnvironment runtime functions select: [:f | f name = 'cp-lower']) size.
     before := self workload.
@@ -321,6 +326,33 @@ TestCase subclass: SysLispTest [
     [c use: #smalltalk for: #SysRtPrims.
      after := self primsWorkload]
       ensure: [c use: #lisp for: #SysRtPrims].
+    (self expect: after) to equal: before
+  ]
+  "écran texte : texte (larges, combinaisons, emoji), remplissage, coloration, colonnes"
+  screenWorkload [
+    | sc r out |
+    sc := Screen width: 30 height: 6.
+    r := Rect x: 0 y: 0 width: 30 height: 6.
+    sc text: 'héllo 世界 😀 éa' x: 1 y: 0 attr: 3 clip: r max: 28 pad: false.
+    sc text: 'ＡＢＣ tab	fin' x: 25 y: 1 attr: 1 clip: r max: 10 pad: true.
+    sc fill: (Rect x: 2 y: 2 width: 5 height: 2) code: 42 attr: 5.
+    sc text: 'coupé au bord' x: -3 y: 5 attr: 2 clip: r max: 30 pad: false.
+    out := OrderedCollection new.
+    out addAll: sc lines.
+    out add: ((0 to: 29) collect: [:x | (sc charAtX: x y: 0) -> (sc attrAtX: x y: 1)]) asArray.
+    #('x := 3 + 4. "commentaire" #sym ''chaîne'' $a' 'foo: bar [ ^self ] 16r1F 2e10' '"ouvert') do: [:line |
+      out add: (Highlighter primScan: line state: 0)].
+    #('été 世界 😀' 'abc' 'é') do: [:t | out add: ((0 to: t size) collect: [:n | t primColumnsUpTo: n]) asArray.
+      out add: ((0 to: 8) collect: [:c | t primByteIndexOfColumn: c]) asArray].
+    ^out asArray
+  ]
+  testRuntimeScreenAgreesWithTheLisp [
+    | c before after |
+    c := self runtime: #(#SysRtScreen #SysRtUnicode).
+    before := self screenWorkload.
+    [c use: #smalltalk for: #SysRtScreen. c use: #smalltalk for: #SysRtUnicode.
+     after := self screenWorkload]
+      ensure: [c use: #lisp for: #SysRtScreen. c use: #lisp for: #SysRtUnicode].
     (self expect: after) to equal: before
   ]
   "la source Lisp d'origine, sous le nom tl-orig-NOM"
@@ -476,7 +508,8 @@ TestCase subclass: SysLispTest [
       #('(define (tl-r x) (frob))' 'fonction inconnue')
       #('(define (tl-r x) (+ x unknown-name))' 'nom inconnu')
       #('(define (tl-r x) (u8-size x x))' 'prend 1')
-      #('(define (tl-r x) (let (x) x))' 'liaison')) do: [:c | | msg |
+      #('(define (tl-r x) (let (x) x))' 'liaison')
+      #('(define (tl-r x) (if inv-no-profiler 0 x))' 'invariant du runtime')) do: [:c | | msg |
       msg := [SysLispTranslator translateSource: c first module: #SysTrRefused. nil] on: SysLispError do: [:e | e return: e messageText].
       (self expect: c first -> (msg notNil and: [msg includesSubstring: (c at: 2)])) to equal: c first -> true]
   ]
