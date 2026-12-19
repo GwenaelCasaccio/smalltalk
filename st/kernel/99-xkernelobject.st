@@ -26,14 +26,72 @@
 Object subclass: KernelObject [
   | out source fresh |
   KernelObject class >> version [ <constant> ^1 ]
-  "texte de l'objet pour tout le noyau"
-  KernelObject class >> text [ ^self textOfFiles: World kernelFileNames ]
-  KernelObject class >> textOfFiles: names [
-    | s |
+  "texte de l'objet pour tout le noyau, réparti dans defaultJobs VM enfants (96 s d'un seul tenant :
+   chaque fichier est recompilé par le compilateur Smalltalk)"
+  KernelObject class >> text [ ^self textOfFiles: World kernelFileNames jobs: self defaultJobs ]
+  KernelObject class >> defaultJobs [ ^4 ]
+  KernelObject class >> textOfFiles: names [ ^self textOfFiles: names jobs: 1 ]
+  "les fichiers sont indépendants (chacun compilé contre le noyau chargé, rien n'est installé) : n
+   parts de taille voisine, chacune faite dans une copie du système (VmWorld new, comme TypeCheckRun),
+   puis les sections remises dans l'ordre du chargement : même texte qu'en un seul tenant"
+  KernelObject class >> textOfFiles: names jobs: n [
+    | s sections |
+    sections := Dictionary new.
+    n <= 1
+      ifTrue: [names do: [:f | sections at: f put: (self textOfFile: f)]]
+      ifFalse: [
+        (self evaluateParts: (self names: names parts: n)) do: [:part |
+          1 to: part size by: 2 do: [:i | sections at: (part at: i) put: (part at: i + 1)]]].
     s := WriteStream on: (String new: 1048576).
     s nextPutAll: 'stobj '; print: self version; nl.
-    names do: [:f | s nextPutAll: (self textOfFile: f)].
+    names do: [:f | s nextPutAll: (sections at: f)].
     ^s contents
+  ]
+  "sections des fichiers nommés (nom, texte, nom, texte…, que Wire copie), pour une part faite dans une
+   VM enfant"
+  KernelObject class >> sectionsOf: names [
+    | r |
+    r := OrderedCollection new.
+    names do: [:f | r add: f; add: (self textOfFile: f)].
+    ^r asArray
+  ]
+  "noms en n parts de taille de source voisine (le plus gros d'abord dans la part la moins chargée) ;
+   parts vides omises"
+  KernelObject class >> names: names parts: n [
+    | loads parts sized |
+    loads := Array new: n withAll: 0.
+    parts := (1 to: n) collect: [:i | OrderedCollection new].
+    sized := (names asArray collect: [:f | (World kernelSource: f) size -> f])
+      sort: [:a :b | a key > b key or: [a key = b key and: [a value <= b value]]]; yourself.
+    sized do: [:a | | best |
+      best := 1.
+      2 to: n do: [:j | (loads at: j) < (loads at: best) ifTrue: [best := j]].
+      loads at: best put: (loads at: best) + a key + 1.
+      (parts at: best) add: a value].
+    ^(parts reject: [:p | p isEmpty]) collect: [:p | p asArray]
+  ]
+  KernelObject class >> literalOf: names [
+    | s |
+    s := WriteStream on: String new.
+    s nextPutAll: '#('.
+    names do: [:n | s print: n; space].
+    s nextPut: $).
+    ^s contents
+  ]
+  "chaque part dans sa copie du système ; valeurs dans l'ordre des parts"
+  KernelObject class >> evaluateParts: parts [
+    | worlds results sem |
+    "toutes les copies d'abord, depuis ce processus : une copie reprend là où elle est faite"
+    worlds := parts collect: [:p | VmWorld new].
+    results := Array new: parts size.
+    sem := Semaphore new.
+    [(1 to: parts size) do: [:i |
+       [results at: i put: ([(worlds at: i) evaluate: 'KernelObject sectionsOf: ' , (self literalOf: (parts at: i))] on: Error do: [:e | e]).
+        sem signal] fork].
+     parts size timesRepeat: [sem wait]]
+      ensure: [worlds do: [:w | w kill]].
+    results do: [:r | (r isKindOf: Exception) ifTrue: [^self error: 'kernel object: ' , (r messageText ifNil: [r class name])]].
+    ^results
   ]
   "do-it compilé ici pour un conteneur démarré à vide (VmWorld, demande o : son noyau n'a pas
    forcément de compilateur, étape 7b) : la méthode au format de l'objet ; ses noms libres sont des
@@ -238,6 +296,6 @@ StCompiler subclass: KernelObjectCompiler [
   freshBindings [ ^fresh isNil ifTrue: [#()] ifFalse: [fresh] ]
 ]
 
-"requires: Array Association ByteArray Character CompiledMethod ImageWords Metaclass Object OrderedCollection
-  SmallInteger StClassNode StClassVariableNode StCompileError StCompiler StDoItNode StEvalNode
-  StInstanceVariablesNode StParseError StParser String Symbol UndefinedObject World WriteStream"
+"requires: Array Association ByteArray Character CompiledMethod Dictionary Exception ImageWords Metaclass Object
+  OrderedCollection Semaphore SmallInteger StClassNode StClassVariableNode StCompileError StCompiler StDoItNode
+  StEvalNode StInstanceVariablesNode StParseError StParser String Symbol UndefinedObject VmWorld World WriteStream"
