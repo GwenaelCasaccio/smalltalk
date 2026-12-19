@@ -174,6 +174,72 @@ TestCase subclass: SysLispTest [
       s := self count: (c at: 2) setup: (c at: 3).
       (self expect: (c at: 2) -> s) to equal: (c at: 2) -> (s min: l)]
   ]
+  "--- modules du runtime migrés (étape 5) : actifs dès le chargement du noyau, la version Lisp
+   d'origine reste l'oracle"
+  testRuntimeModulesAreActive [
+    | c |
+    c := SysRuntime compiler.
+    SysRuntime moduleNames do: [:m | (self expect: m -> (c modeOf: m)) to equal: m -> #smalltalk].
+    (self expect: (LispEnvironment runtime functionNamed: 'u8-size') source) to equal: '(define (u8-size c) (SysRtUnicode>>u8Size: c))'.
+    "chaque renvoi n'a été compilé qu'une fois (une unité pour le module)"
+    (self expect: ((LispEnvironment runtime functions select: [:f | f name = 'cp-lower']) size)) to equal: 2
+  ]
+  "la source Lisp d'origine, sous le nom tl-orig-NOM"
+  original: aName [
+    | src head |
+    src := SysCompiler new bootSourceOf: aName forwarder: (LispEnvironment runtime functionNamed: aName) source.
+    head := '(define (' , aName , ' '.
+    (src startsWith: head) ifFalse: [^self error: aName].
+    self lisp: '(define (tl-orig-' , aName , ' ' , (src copyFrom: head size + 1 to: src size)
+  ]
+  "faux objets d'octets hors du tas (taille dans la méta, octets après) : ASCII, UTF-8 valide et
+   invalide, marques de combinaison"
+  setUpStrings [
+    #('u8-size' 'u8-store!' 'u8-decode-raw' 'u8-decode' 'cp-valid?' 'cp-lower' 'cp-upper' 'cp-is-upper?' 'cp-is-lower?'
+      'cp-letter?' 'cp-width' 'u8-count' 'u8-valid?' 'u8-ascii?' 'u8-byte-index' 'u8-case-into!' 'u8-reverse-into!'
+      'ci-find-u' 'u8-width-upto' 'u8-byte-at-column' 'u8-prev-start' 'u8-prev-char' 'u8-next-char') do: [:n | self original: n].
+    self lisp: '(define tl-s (xmalloc 96))'.
+    self lisp: '(define tl-t (xmalloc 96))'.
+    self lisp: '(define tl-d (xmalloc 96))'.
+    self lisp: '(define (tl-byte k) (case k ((0) 65) ((1) 97) ((2) 195) ((3) 169) ((4) 226) ((5) 130) ((6) 172) ((7) 240) ((8) 159) ((9) 152) ((10) 128) ((11) 191) ((12) 32) ((13) 204) ((14) 129) ((15) 206) ((16) 145) ((17) 237) ((18) 160) ((19) 244) ((20) 144) (else 227)))'.
+    self lisp: '(define (tl-cp k) (case k ((0) 65) ((1) 97) ((2) 233) ((3) 201) ((4) 8364) ((5) 128512) ((6) 769) ((7) 12354) ((8) 945) ((9) 913) ((10) 1040) ((11) 65313) ((12) 32) ((13) 223) ((14) 376) (else 255)))'.
+    "des caractères entiers, et parfois un octet seul (suite invalide)"
+    self lisp: '(define (tl-fill! b i n) (let ((x (+ i 7)) (j 0) (c 0)) (while (< j n) (set! x (mod (+ (* x 1103) 12345) 1000003)) (set! c (tl-cp (mod (>> x 3) 16))) (if (and (< (mod (>> x 9) 8) 7) (<= (+ j (u8-size c)) n)) (begin (u8-store! (+ (+ b 24) j) c) (set! j (+ j (u8-size c)))) (begin (aset! u8 (+ b 24) j (tl-byte (mod (>> x 3) 22))) (set! j (+ j 1))))) (store (+ b 16) (+ (<< j 8) 1)) 0))'.
+    self lisp: '(define (tl-strings! i) (tl-fill! tl-s i (mod i 13)) (tl-fill! tl-t (* i 31) (mod (>> i 4) 4)) (store (+ tl-d 16) (+ (<< (mod i 13) 8) 1)) (store (+ tl-d 24) 0) (store (+ tl-d 32) 0) 0)'
+  ]
+  testRuntimeUnicodeLeavesAgreeWithTheLisp [
+    self setUpStrings.
+    #(#('u8-size' 'u8Size:') #('cp-valid?' 'isCpValid:') #('cp-lower' 'cpLower:') #('cp-upper' 'cpUpper:')
+      #('cp-is-upper?' 'isCpIsUpper:') #('cp-is-lower?' 'isCpIsLower:') #('cp-letter?' 'isCpLetter:') #('cp-width' 'cpWidth:')) do: [:p |
+      (self expect: (p at: 1) -> (SysLispOracle compare: 'tl-orig-' , (p at: 1) with: 'SysRtUnicode>>' , (p at: 2) count: 1116112 arguments: #('(- i 1000)')))
+        to equal: (p at: 1) -> nil].
+    (self expect: (SysLispOracle compare: 'tl-orig-u8-store!' with: 'SysRtUnicode>>u8Store:c:' count: 1114112 arguments: #('tl-d' 'i')
+      globals: #() effect: '(load tl-d)' setup: '(store tl-d 0)')) to beNil.
+    (self expect: (SysLispOracle compare: 'tl-orig-u8-decode-raw' with: 'SysRtUnicode>>u8DecodeRaw:n:i:' count: 300000
+      arguments: #('tl-d' '(& (>> i 16) 7)' '(& i 3)') globals: #('u8-next') effect: '0' setup: '(store tl-d (* (& i 65535) 40503))')) to beNil
+  ]
+  testRuntimeUnicodeStringsAgreeWithTheLisp [
+    | cases |
+    self setUpStrings.
+    cases := #(
+      #('u8-decode' 'u8Decode:i:' #('tl-s' '(mod (>> i 3) 13)') #('u8-next') '0')
+      #('u8-count' 'u8Count:' #('tl-s') #() '0')
+      #('u8-valid?' 'isU8Valid:' #('tl-s') #() '0')
+      #('u8-ascii?' 'isU8Ascii:' #('tl-s') #() '0')
+      #('u8-byte-index' 'u8ByteIndex:k:' #('tl-s' '(mod (>> i 2) 9)') #() '0')
+      #('u8-width-upto' 'u8WidthUpto:n:' #('tl-s' '(mod (>> i 2) 15)') #() '0')
+      #('u8-byte-at-column' 'u8ByteAtColumn:col:' #('tl-s' '(mod (>> i 2) 9)') #() '0')
+      #('u8-prev-start' 'u8PrevStart:i:' #('tl-s' '(mod (>> i 5) 13)') #() '0')
+      #('u8-prev-char' 'u8PrevChar:i:' #('tl-s' '(mod (>> i 5) 13)') #() '0')
+      #('u8-next-char' 'u8NextChar:i:' #('tl-s' '(mod (>> i 5) 13)') #() '0')
+      #('ci-find-u' 'ciFindU:b:' #('tl-s' 'tl-t') #() '0')
+      #('u8-case-into!' 'u8CaseInto:d:k:' #('tl-s' 'tl-d' '(& i 1)') #('u8-next') '(^ (load (+ tl-d 24)) (* 3 (load (+ tl-d 32))))')
+      #('u8-reverse-into!' 'u8ReverseInto:d:' #('tl-s' 'tl-d') #('u8-next') '(^ (load (+ tl-d 24)) (* 3 (load (+ tl-d 32))))')).
+    cases do: [:c |
+      (self expect: (c at: 1) -> (SysLispOracle compare: 'tl-orig-' , (c at: 1) with: 'SysRtUnicode>>' , (c at: 2) count: 200000
+          arguments: (c at: 3) globals: (c at: 4) effect: (c at: 5) setup: '(tl-strings! i)'))
+        to equal: (c at: 1) -> nil]
+  ]
   "--- réglage par module"
   testModuleSetting [
     | t c inliner |

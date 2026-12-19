@@ -252,3 +252,44 @@ Les fonctions traduites portent `<lisp: 'nom'>`, nouveau pragma du dialecte.
 - le réglage par module (renvoi, fonctions qui l'inlinaient recompilées, chaînes UTF-8 justes pendant le mode smalltalk, retour au Lisp) et ses erreurs ;
 - l'oracle qui voit un écart (résultat ou globale) ;
 - les refus, le texte exact d'une traduction, la lecture et les noms.
+
+## Étape 5 (#305) : premier module migré, `47-unicode`
+
+**Fait.**
+- `st/kernel/99-xsystemzruntime.st` : `SysRuntime` garde le source des modules du runtime migrés et les compile et active à la fin du chargement du noyau. Premier module : `SysRtUnicode`, les 27 fonctions de `47-unicode.lisp`. Dès le noyau chargé, chacune de ces fonctions Lisp est un renvoi vers sa traduction, et les fonctions du runtime qui l'inlinaient appellent la traduction. Chaînes, éditeur, terminal et IHM tournent donc sur le Smalltalk système.
+- Traduction par `SysLispTranslator translateFunctions:module:helpers:` (option nouvelle). Les accesseurs `oop-size`, `oop-byte-at`, `oop-byte-at-put!` et `min` sont recopiés `<inline>` dans le module, qui n'appelle plus le Lisp (`Lisp call:`). Retouches à la main :
+  - 19 types `Oop` sur les paramètres qui sont des chaînes ;
+  - trois conversions `(s + 24 as: 'Word')`, là où une adresse de champ devient une adresse d'octets ;
+  - `min:` réécrit en une expression.
+- Le compilateur accepte `as:`, sans code (jusqu'ici, seuls l'analyse et les types le connaissaient).
+- Réglage par module revu :
+  - une unité Lisp par fichier pour tout le module, chaque définition à la ligne de celle qu'elle remplace ;
+  - le mode se lit dans le runtime (la fonction est-elle le renvoi ?) ;
+  - la source d'origine, si ce compilateur ne l'a pas notée, est la plus ancienne définition qui n'est pas le renvoi.
+
+**Pourquoi la version Lisp reste.** Les fonctions de `47-unicode` servent dès le démarrage du runtime, avant le noyau, donc avant qu'on puisse compiler le Smalltalk système. Elles ne peuvent disparaître qu'avec l'amorçage de l'étape 6, qui compilera les modules à la construction. D'ici là, la version Lisp sert au démarrage et d'oracle.
+
+**Piège : une unité par fonction.** Le compilateur incrémental recompile toute fonction dont une version, actuelle ou ancienne, a inliné une fonction redéfinie (règle voulue pour les sondes). Changer l'ordre ne servait donc à rien. Redéfinie fonction par fonction, `cp-lower` l'était trois fois, une par fonction qu'elle inlinait. Le réglage de `47-unicode` prenait 1,5 s, et le retour au Lisp 1,8 s. En une unité : 76 ms et 467 ms.
+
+**Mesures.**
+- Démarrage de `st` inchangé (0,3 s : le noyau est dans l'image). La compilation du module au chargement du noyau prend 1 à 2,5 s de temps réel, une seule fois par image (#325).
+- Bancs, en instructions par unité, sans → avec l'activation :
+
+  | Banc | Sans | Avec |
+  |---|---|---|
+  | strings | 5 374 | 5 375 |
+  | editor | 83 202 | 78 459 |
+  | collection | 2 821 | 2 406 |
+  | compile | 1 062 879 | 1 054 001 |
+  | stcompile | 6 264 964 | 4 951 904 |
+  | grammar | 324 319 | 321 191 |
+
+  Rien ne recule. Les baisses viennent sans doute de la recompilation en unité des fonctions du runtime qui inlinaient le module : une unité gardée plie les globales constantes.
+
+**Tests** (`tests/sunit/syslisp.st`, 15 tests) :
+- le module est actif après le chargement du noyau, et chaque renvoi n'a été compilé qu'une fois ;
+- l'oracle compare la source Lisp d'origine (renommée `tl-orig-…`) à la traduction active :
+  - les 8 fonctions des points de code sur 1 116 112 entrées chacune ;
+  - `u8-store!` sur tous les points de code ;
+  - `u8-decode-raw` sur 300 000 entrées ;
+  - les 13 fonctions des chaînes sur 200 000 chaînes chacune. Ce sont de faux objets d'octets hors du tas : caractères entiers (ASCII, latin, grec, cyrillique, kana, pleine chasse, emoji, marques de combinaison) et octets seuls, pour des suites invalides.
