@@ -78,7 +78,10 @@ Eval [
   r := s resume.
   {r isError. r text} printNl.
   "une nouvelle évaluation repart avec toute la limite"
-  (s run: '3 + 4') text printNl.
+  "le conteneur compile lui-même l'évaluation (épique #299, étape 7d) : elle peut dépasser une tranche"
+  r := s run: '3 + 4'.
+  [r isSuspended and: [w suspendReason == #budget]] whileTrue: [r := s resume].
+  r text printNl.
   (s elapsed < 300) printNl.
   w timeLimit printNl.
   WorldSession maxMs: 30000.

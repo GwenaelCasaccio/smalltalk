@@ -154,6 +154,15 @@ Object subclass: VmWorld [
   VmWorld class >> primBudget: n n: k [ <primitive: #vmWorldBudget> ^-22 ]
   VmWorld class >> primSeal [ <primitive: #vmWorldSeal> ^false ]
   VmWorld class >> primCompileRequest: aString [ <primitive: #vmWorldCompileRequest> ^#(0 'compilation impossible') ]
+  "do-it d'une demande du parent (evaluate:), compilé par le compilateur Smalltalk de l'enfant
+   (épique #299, étape 7d) : la CompiledMethod, ou {ligne. message} ; sous scellé, les noms existants
+   se lisent (prim 237), une globale nouvelle est refusée"
+  VmWorld class >> compileRequest: aString [
+    | r |
+    r := StCompiler compileDoItOrError: aString in: UndefinedObject.
+    (r isKindOf: StCompileError) ifTrue: [^{r line. r messageText}].
+    ^r
+  ]
   VmWorld class >> primLispUsed [ <primitive: #vmWorldLispUsed> ^0 ]
   VmWorld class >> primDie: code [ <primitive: #vmWorldDie> ^nil ]
   "lien direct entre deux enfants (vats, étape 9) : 'pa pb' (numéro du canal vers l'autre dans
@@ -258,7 +267,7 @@ Object subclass: VmWorld [
       kind = #load
         ifTrue: [err := [Smalltalk loadSource: (req at: 2)] on: Error do: [:e | e messageText]]
         ifFalse: [
-          m := self primCompileRequest: (req at: 2).
+          m := self compileRequest: (req at: 2).
           (m isKindOf: Array)
             ifTrue: [err := 'erreur de compilation : ' , (m at: 2)]
             ifFalse: [value := [m valueWithReceiver: nil] on: Error do: [:e | err := e messageText. nil]]]].
@@ -827,5 +836,5 @@ Delay class extend [
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Character Delay DelayQueue Dictionary DomainError Error FileError Fs IdentityDictionary
   Integer Job KernelObject LowSpaceWatcher Object OrderedCollection Platform Primitive PrimitiveServer
-  Processor RemotePort ReplicaWorld RpcVmTransport Semaphore Smalltalk StCompileError String Transcript Vat
-  VatConnection WeakRegistry Wire World WriteStream"
+  Processor RemotePort ReplicaWorld RpcVmTransport Semaphore Smalltalk StCompileError StCompiler String Transcript Vat
+  UndefinedObject VatConnection WeakRegistry Wire World WriteStream"

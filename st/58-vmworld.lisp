@@ -39,12 +39,12 @@
 ; refusées dans un VmWorld scellé : celles d'un monde scellé (classes, méthodes, globales), le Lisp
 ; du runtime (miroirs, compilation, débogueur : ils contourneraient le scellé en écrivant dans la
 ; mémoire) et le profileur
-; 1 pendant la compilation d'une évaluation par le runtime (vmw-eval-by-smalltalk!) : le compilateur
-; Smalltalk y résout les noms du do-it par la prim 237, refusée sinon sous scellé (le compilateur Lisp
-; le faisait sans primitive) ; aucun code de l'utilisateur ne tourne pendant ce temps
-(define vmw-runtime-compiling 0)
+; la prim 237 (StCompiler class>>primGlobalAt:create:) lit la liaison d'une globale existante : le
+; compilateur Smalltalk de l'enfant en a besoin pour une évaluation, et c'est ce que tient déjà tout
+; code compilé qui lit cette globale ; la primitive refuse elle-même d'en créer une sous scellé
+; (épique #299, étape 7d)
 (define (vmw-sealed-denied? n)
-  (if (and (= n 237) vmw-runtime-compiling) (return 0))
+  (if (= n 237) (return 0))
   (or (world-sealed-denied? n) (= n 245) (= n 246) (and (>= n 247) (<= n 249)) (and (>= n 267) (<= n 270))))
 
 ; texte du numéro (tampon réutilisé)
@@ -312,9 +312,7 @@
 ; do-it enveloppé compilé par le compilateur Smalltalk de l'enfant (StCompiler class>>compileDoIt:in:,
 ; s'il est dans ses fichiers : étape 7b de #299)
 (define (vmw-eval-by-smalltalk! src)
-  (set! vmw-runtime-compiling 1)
   (let ((m (st-send2 (oop-at (global-find "StCompiler") 1) (st-symbol "compileDoItOrError:in:") (st-string src) cls-undefined)))
-    (set! vmw-runtime-compiling 0)
     (cond
       ((!= st-abort 0) (vmw-send-error! "évaluation abandonnée"))
       ((and (ptr? m) (= (oop-class m) cls-method))

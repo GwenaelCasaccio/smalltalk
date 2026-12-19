@@ -55,6 +55,9 @@ Eval [
   ([w evaluate: 'Object subclass: #VmwNo'] on: WorldError do: [:e | 'refusé']) printNl.
   ([w evaluate: 'Object compile: ''vmwNo [ ^1 ]'''] on: WorldError do: [:e | 'refusé']) printNl.
   ([w evaluate: 'Smalltalk at: #VmwNo put: 1'] on: WorldError do: [:e | 'refusé']) printNl.
+  "compilé par l'enfant : les globales existantes se lisent, aucune nouvelle (épique #299, étape 7d)"
+  (w evaluate: 'Array name') printNl.
+  ([w evaluate: 'VmwNew := 1'] on: WorldError do: [:e | e messageText]) printNl.
   ([w load: 'Object subclass: VmwNo [ ]'] on: WorldError do: [:e | e messageText]) printNl.
   ([w sealed: false] on: WorldError do: [:e | e messageText]) printNl.
   "remise à zéro : neuf, limites et scellé gardés"

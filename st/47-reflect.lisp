@@ -899,7 +899,8 @@
              0)))
       ((237)
        ; StCompiler class>>primGlobalAt: nom create: bool → Association de la globale (créée avec la
-       ; valeur nil si create est vrai et qu'elle n'existe pas, comme global-ref), ou nil
+       ; valeur nil si create est vrai et qu'elle n'existe pas, comme global-ref ; échec dans un
+       ; conteneur scellé), ou nil
        (let ((c (arg! argc 2)))
          (if (and (bytes-obj? (arg! argc 1)) (> (oop-size (arg! argc 1)) 0) (or (= c st-true) (= c st-false))
                   ; dans un vat léger : lecture seulement (StCompiler contre une vue : liaison partagée ?),
@@ -911,6 +912,8 @@
                (let ((name (oop-cstr (arg! argc 1))))
                  (let ((a (global-find name)))
                    (prim-return! argc (cond (a a)
+                                            ; conteneur scellé (58-vmworld) : pas de globale nouvelle
+                                            ((and (= (arg! argc 2) st-true) vmw-sealed) (return 0))
                                             ((= (arg! argc 2) st-true) (global-ref name))
                                             (else st-nil))))))
              0)))

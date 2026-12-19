@@ -20,6 +20,8 @@ false
 'refusé'
 'refusé'
 'refusé'
+#Array
+'erreur de compilation : new global refused: VmwNew'
 'conteneur scellé : chargement refusé'
 'un conteneur scellé le reste'
 false
