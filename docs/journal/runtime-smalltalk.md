@@ -1,0 +1,130 @@
+# Runtime en Smalltalk typé (épique #299)
+
+Écrire le runtime en « Smalltalk système » typé, compilé directement en instructions de la VM, à la place du Lisp bas niveau. Le plan et les étapes sont dans l'épique #299 (#300 à #311).
+
+## Étape 0 (#300) : inventaire, mesures et critères (2026-12-19)
+
+Mesuré sur `master` (78c73a8), avec les scripts d'inventaire lancés sur `st/*.lisp` (commentaires et chaînes retirés).
+
+### Taille
+
+39 fichiers, 17 267 lignes, 1 172 fonctions, 774 globales.
+
+| Fichier | Lignes | Fonctions | Globales |
+|---|---:|---:|---:|
+| `15-gc` | 1 962 | 164 | 133 |
+| `47-reflect` | 1 532 | 62 | 7 |
+| `31-stjit` | 1 272 | 89 | 65 |
+| `30-interp` | 878 | 89 | 30 |
+| `62-parser` | 762 | 19 | 50 |
+| `46-sched` | 725 | 45 | 28 |
+| `70-codegen` | 722 | 68 | 35 |
+| `58-vmworld` | 717 | 39 | 26 |
+| `10-object` | 668 | 64 | 77 |
+| `48-screen` | 602 | 6 | 9 |
+| `32-optimized` | 587 | 46 | 21 |
+| `56-lispmirror` | 542 | 39 | 7 |
+| `22-verify` | 483 | 42 | 12 |
+| `51-largeint` | 425 | 34 | 15 |
+| `88-image` | 404 | 24 | 10 |
+| les 24 autres | 3 986 | 342 | 299 |
+
+### Formes du Lisp employées
+
+Ce que le dialecte doit savoir exprimer (#301), par nombre d'occurrences :
+- **Contrôle** :
+  - `if` 1 892, `let` 1 447, `while` 525, `begin` 480, `cond` 230 ;
+  - `case` 13 (tables de sauts : aiguillage des bytecodes, primitives) ;
+  - `return` 19 (surtout pour empêcher l'inlining).
+- **Affectations** : `set!` 2 279, la plupart sur des globales de l'interpréteur (`ip-ctx`, `ip-sp`…).
+- **Mémoire** :
+  - `load` / `store` : 290 / 146, dont `u8` 72 / 24, `u16` 12 / 6, `u32` 4 / 3, le reste sur des mots ;
+  - `aref` / `aset!` (élément `i` d'un tableau, adresse calculée selon la largeur) : 168 / 149, dont `u8` 65 / 48, le reste sur des mots ;
+  - aucun accès signé étroit, aucun `u64`/`i64` explicite.
+- **Arithmétique et bits** : `/` 83, `mod` 12 (division tronquée de la VM), `&` 168, `|` 54, `^` 19, `<<` 50, `>>` 94 (arithmétique), `>>>` 11 (logique), `!=` 367.
+- **Intrinsèques de la VM** :
+  - blocs de mémoire : `mem-copy!` 20, `mem-fill!` 17, `mem-find` 11, `str-len` 8, `mem-cmp` 5, `mem-hash` 1 ;
+  - interruptions et temps : `set-handler` 5, `raise` 6, `sti`/`cli` 2, `set-quantum` 2, `set-irq-key` 1, `clock` 3, `idle` 1, `idle-quiet` 2, `input-ready` 2 ;
+  - terminal : `print` 23, `putchar` 3, `readkey` 1, `flush` 1, `termsize` 1 ;
+  - flottants : `f+ f- f* f/ fneg f< f<= f=` 18, `int->float` 4, `float->int` 2, `fmath` 3, `fbin` 1, `float->text` 1, `text->float` 4 ;
+  - atomiques : `atomic-cas!`, `atomic-swap!`, `atomic-add!`, 1 chacun (multicœur) ;
+  - disposition : `sizeof` 4, `heap-base` 1, `heap-end` 6, `frame-pointer` 1.
+
+  Jamais employés par le runtime : `-?`, `assert`, `offset`, `irq-wanted`, `atomic-cas`, `atomic-and!`/`or!`/`xor!`, `globals-end`, `spare-base`, `spare-end`.
+- **Appels indirects** (`call`) : 86. Il y en a 67 dans `roots-map!` et les fonctions qui la parcourent (une fonction en argument), 15 dans les tables de fonctions (`op-table`, `prim-groups`), et quelques-uns dans le JIT (`ip-jit`).
+- **Structures** (`struct`) : 4, toutes dans le compilateur du runtime (`asm`, `node`, `frame`, `bind`), qui sera remplacé par `84-st*` (étape 7) et non traduit. Le cœur n'en a aucune : il ne lit les objets que par décalages (`oop-at`, en-têtes).
+- **Macros** : 3, toutes dans `30-interp` (`run-slow`, `ctx-alloc-into!`, `ctx-cache-young!`), pour la boucle `run-fast!` (locales partagées, pas d'appel).
+- **Autres formes** :
+  - `declare` : 11, sur les points sûrs de `15-gc`, lus par le lint ;
+  - `+?` et `*?` (dépassement avec repli) : 6 ;
+  - `trap` : 10.
+- **Opérations `Sys`** : 25 distinctes, dans 6 fichiers seulement (`58-vmworld` 17 appels, `31-stjit` 7, `90-boot` 5, `46-sched` 5, `15-gc` 3, `57-profile` 1).
+- **Chaînes** : environ 1 290, surtout des noms (primitives, sélecteurs de l'amorce) et des messages d'erreur.
+- **Racines** : 65 globales d'objet dans `roots-map!` (`15-gc`).
+
+### Dépendances entre fichiers
+
+Une flèche indique qu'un fichier appelle une fonction ou lit une globale d'un autre. Tout dépend de `10-object` (34 fichiers), de `15-gc` (28), de `40-prims` (27) et de `30-interp` (25).
+
+Les fichiers qui dépendent de peu de choses :
+- `47-unicode` → `10-object` ;
+- `60-lexer` → `47-unicode` ;
+- `62-parser` → `60-lexer` ;
+- `48-screen` → `10-object`, `40-prims`, `45-prims2`, `47-unicode` ;
+- `50-float` → `10-object`, `15-gc`, `22-verify`, `40-prims`, `45-prims2`, `51-largeint` ;
+- `51-largeint` → `10-object`, `15-gc`, `22-verify`, `40-prims`, `60-lexer` ;
+- `47-dbcodec` → `10-object`, `24-vatsym`, `45-prims2`, `50-float`, `51-largeint`, `60-lexer` ;
+- `21-primtable`, `17-invariants` : aucune dépendance (données et un invariant).
+
+`10-object` et `15-gc` dépendent l'un de l'autre (allocation et collecte), et chacun de `30-interp` (contexte actif, piles). Le cœur est donc un seul bloc ; il ne se découpe qu'avec la coexistence de l'étape 4 (appels dans les deux sens).
+
+Avec le Rust, le runtime ne passe que par les opérations `Sys` (25) et par le service de compilation (`LISP_COMPILE`, utilisé par le JIT des méthodes, les sondes, les mises à jour et le débogueur).
+
+### Classement des modules
+
+| Classe | Modules | Sort |
+|---|---|---|
+| Feuilles | `47-unicode`, `50-float`, `51-largeint`, `47-dbcodec`, `48-screen`, `21-primtable`, `17-invariants`, `59-fuzz`, `57-opstats` | traduites à l'étape 5 |
+| Compilateur et chargeur | `60-lexer`, `62-parser`, `70-codegen`, `80-loader`, `85-repl` | remplacés par `84-st*` (étape 7), non traduits |
+| Liés au Lisp lui-même | `16-probes`, `56-lispmirror` (sondes, miroirs des unités Lisp) | refaits sur le Smalltalk système (étape 9), retirés à l'étape 10 |
+| Cœur | `10-object`, `20-bytecode`, `22-verify`, `23-structure`, `24-vatsym`, `25-capability`, `26-ports`, `30-interp`, `32-optimized`, `33-proxy`, `40-prims`, `45-prims2`, `46-sched`, `47-reflect`, `49-irq`, `55-world`, `57-profile`, `58-vmworld`, `59-step`, `88-image`, `90-boot` | étape 8 |
+| JIT des méthodes | `31-stjit` (produit du texte Lisp) | étape 8 ; il devra produire du Smalltalk système ou des instructions de la VM |
+| GC | `15-gc` | en dernier (étape 8) |
+
+**Ordre de migration proposé** :
+1. `47-unicode`, puis `51-largeint` et `50-float` ;
+2. `47-dbcodec` et `48-screen` ;
+3. `21-primtable` (les données), `57-opstats` et `59-fuzz` ;
+4. les primitives (`40-prims`, `45-prims2`), groupe par groupe ;
+5. le reste du cœur, du bord vers le centre : `55-world`, `58-vmworld`, `26-ports`, `25-capability`, `24-vatsym`, `23-structure`, `22-verify`, `33-proxy`, `47-reflect`, `46-sched`, `49-irq`, `57-profile`, `59-step`, `32-optimized` ;
+6. puis `30-interp`, `20-bytecode`, `10-object`, `31-stjit` ;
+7. `15-gc` en dernier.
+
+### Mesures
+
+Sur la machine de développement, binaire de version :
+- **Compilateur Rust** (service de la VM, l'amorce) : le runtime entier compilé en 0,17 s, avec le compilateur Lisp et le prélude (`lisp --lisp-compiler --disasm st/*.lisp`). C'est 834 Ko de source, environ 5 Mo/s.
+- **Compilateur Lisp en Lisp** (`src/lang/lc`) : environ 5 fois plus lent que le Rust par unité (journal du Lisp : 43 contre 9 ms pour une petite unité).
+- **Compilateur Smalltalk** sur 1 000 méthodes d'une ligne (`compile:`, installation et historique compris) :
+  - compilateur du runtime (Lisp) : 0,65 à 0,73 s ;
+  - compilateur `84-st*` : 2,9 à 3,1 s, soit environ 4,4 fois plus lent par méthode. L'écart de 100 fois cité dans `st --help` porte sur des fichiers entiers (chargement compris).
+
+  Le débit de `84-st*` est d'environ 33 Ko de source par seconde. À ce débit, un compilateur du Smalltalk système écrit de la même façon mettrait environ 25 s pour un volume égal au runtime : 150 fois le Rust.
+- **Démarrage** de `st` sur son image : 0,20 s. Sans image (premier lancement, image écrite) : 3,95 s.
+- **Image** : 35 à 42 Mo.
+- **Abandon de l'étape 9 du plan du Lisp vivant** (compilateur Lisp écrit en Smalltalk) : ce n'était pas une limite technique. L'étape a été laissée à la demande de l'utilisateur, le compilateur Lisp en Lisp (étape 8) suffisant. La leçon à garder est la vitesse : le compilateur doit être mesuré dès sa première version.
+
+### Critères de l'épique
+
+- **Comportement** : les mêmes sorties sur toutes les suites et toutes les variantes de la CI. Le Lisp reste l'oracle tant qu'une fonction existe dans les deux langages : les tests de coexistence comparent les résultats sur les mêmes entrées.
+- **Instructions de la VM** :
+  - `bench/check.sh` dans son seuil (3 %) à chaque PR ;
+  - un module traduit ne coûte pas plus de 1 % sur les bancs qui l'exercent, sauf écart expliqué dans le journal.
+  - Le code produit doit valoir celui du Lisp : mêmes conventions d'appel, inlining des petites fonctions, constantes pliées.
+- **Temps réel** : pas plus de 5 % sur `bench/cycles.sh` et `bench/realtime/` pour les modules touchés.
+- **Compilation** :
+  - le runtime entier compilé par le compilateur du Smalltalk système en moins de 5 s, soit 5 fois mieux que le débit actuel de `84-st*` : son analyse et sa génération doivent être pensées pour la vitesse, ce que l'étape 3 mesure dès sa première version ;
+  - une redéfinition à chaud (une fonction et ses dépendants) en moins de 50 ms, comme le compilateur Lisp en Lisp aujourd'hui ;
+  - le démarrage sur l'image inchangé, car l'image garde le code compilé.
+- **Bootstrap** (étape 6) : le même code, octet pour octet, à chaque étage.
+- **Sûreté** : les points sûrs, les racines et la barrière d'écriture sont vérifiés par le système de types (étape 2) au moins aussi bien que par le lint d'aujourd'hui (`tests/lint.rs`) : aucun faux négatif sur le corpus du lint.

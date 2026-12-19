@@ -38,6 +38,7 @@ Historique des plans, détails de mise en œuvre et mesures, rangés par thème.
 | [memoire.md](memoire.md) | Mémoire Lisp et code de la VM : mesures, libération, arène, code mort |
 | [langages.md](langages.md) | Grammaires PEG à la OMeta et petits langages |
 | [primitives.md](primitives.md) | Primitives first class, ports par processus, primitives distantes, FFI distant |
+| [runtime-smalltalk.md](runtime-smalltalk.md) | Runtime en Smalltalk typé (épique #299) : inventaire du Lisp, ordre de migration, critères |
 | [applications-vm.md](applications-vm.md) | Applications du bureau dans leur propre VM (fenêtre distante, facette du bureau, pannes isolées) |
 | [migration-image.md](migration-image.md) | Migration hors ligne des images (épique #70) : inventaire, contrat runtime ↔ image, image préservée |
 | [bords.md](bords.md) | Bords et vues : un seul bord (membrane), vues déclarées par pragma, valeurs, mandataires compilés |
