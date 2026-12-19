@@ -15,5 +15,5 @@ false
 7
 false
 'pas-la.st : /pas-la.st: No such file or directory'
-'/casse.st : chargement en erreur : error line 1: expression expected'
+'/casse.st : chargement en erreur : error line 0: no Smalltalk compiler in this kernel: the file cannot be compiled'
 OrderedCollection (1 )

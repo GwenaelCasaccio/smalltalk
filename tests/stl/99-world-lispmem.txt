@@ -1,7 +1,7 @@
-'conteneur mort : mémoire Lisp épuisée (quota)'
+'conteneur mort : tas plein'
 true
-'mémoire Lisp épuisée (quota)'
+'tas plein'
 7
-'conteneur mort : mémoire Lisp épuisée (quota)'
+'conteneur mort : tas plein'
 true
 7

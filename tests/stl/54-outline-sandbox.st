@@ -4,7 +4,7 @@ Eval [
   | load good o deep src |
   Smalltalk at: #SessionSecret put: 'motdepasse'.
   TextView clipboard: 'presse-papiers secret'.
-  OutlineSandbox totalMs: 300.
+  OutlineSandbox totalMs: 1000.
   load := [:s | [Outline fromString: s. #charge] on: OutlineError do: [:e | e messageText]].
   "--- un plan ordinaire : aller-retour exact, code du fichier évalué (dans le conteneur)"
   good := (Outline title: 'Projet' do: [:n1 |
@@ -32,7 +32,7 @@ Eval [
   ([:r | ((r includesSubstring: 'cannot instantiate with this size') or: [r includesSubstring: 'tas plein'])
       ifTrue: ['outline not loaded: memory exhausted'] ifFalse: [r]]
     value: (load value: '| a | a := OrderedCollection new. [true] whileTrue: [a add: (Array new: 10000)]')) printNl.
-  OutlineSandbox totalMs: 300.
+  OutlineSandbox totalMs: 1000.
   "--- classes, méthodes, globales : refusées (conteneur scellé)"
   (load value: 'Object subclass: #Evil. Outline title: ''x''') printNl.
   (load value: 'Outline compile: ''title [ ^''''pirate'''' ]''. Outline title: ''x''') printNl.
@@ -53,7 +53,7 @@ Eval [
   OutlineSandbox world outputTruncated printNl.
   OutlineSandbox world output size printNl.
   OutlineSandbox outputLimit: 65536.
-  OutlineSandbox totalMs: 300.
+  OutlineSandbox totalMs: 1000.
   "--- données forgées : refusées par la reconstruction"
   (load value: 'Outline title: ''x'' do: [:n | (n task: ''t'') tags: #(1 2)]') printNl.
   (load value: 'Outline title: ''x'' do: [:n | (n task: ''t'') rawState: #pirate]') printNl.

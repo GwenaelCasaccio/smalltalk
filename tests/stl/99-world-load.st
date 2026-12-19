@@ -44,7 +44,9 @@ Eval [ Smalltalk at: #LoadedOnce put: 21 double ]'.
   w timeLimit: 0.
   (w evaluate: 'Smalltalk includesKey: #Meeting') printNl.
   w lispQuota: 100000.
-  r := [w load: 'Eval [ 1 to: 100000 do: [:i | Compiler evaluate: ''1''] ]'. #charge] on: WorldError do: [:e | e messageText].
+  "symboles (mémoire Lisp) : les compilations n'en prennent plus, le compilateur Smalltalk compile dans
+   le tas (épique #299, étape 7c)"
+  r := [w load: 'Eval [ 1 to: 100000 do: [:i | (''q'' , i printString) asSymbol] ]'. #charge] on: WorldError do: [:e | e messageText].
   r printNl.
   w resetFromTemplate.
   w lispQuota: 0.
