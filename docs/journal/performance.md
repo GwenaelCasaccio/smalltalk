@@ -194,3 +194,14 @@ Le code traduit calcule en ligne `at:`, `basicAt:`, `at:put:`, `size`, `class` e
 Le plan prévoyait que l'optimiseur sorte la garde des boucles. Le verdict par site atteint le même coût sans nouveau bytecode ni changement du contrat d'image, et sert aussi au code non optimisé.
 
 Mesure : `s basicAt: k` dans une boucle traduite passe de 149 à 114 instructions de la VM (boucle vide : 52). Bancs : collection −2,5 %, compile −1,7 %, icons −1,2 %, strings −1,15 % ; fib, accessors, loop, dbtree inchangés. Tests : lint, tous les programmes sous `ST_JIT_THRESHOLD=1`, suites de l'optimiseur (dont `optimizerfuzz`) aux seuils 1, pas à pas, débogueur, profileur, `become:`.
+
+### 3. Boucles traduites : comparaison en expression
+
+Une comparaison suivie d'un saut conditionnel (fusionnées par `sj-sfuse!`) liait `v` à 0 puis faisait `(set! v 1)` dans une branche ; elle est maintenant une expression, `(let ((v (if INTS COMPARAISON LENT))) …)`, le chemin lent rendant 0 ou 1 (mode 2 de `stjit-fusedv` : une `let` de plus à fermer). Boucle vide traduite : 52 → 48 instructions de la VM par tour ; boucle avec un test : 73 → 67 ; `(s basicAt: k) = 97` : 194 → 188.
+
+Non fait, mesuré ou examiné :
+- **Temporaires écrites une seule fois dans le contexte, aux sorties.** Les temporaires gardées dans des locaux sont écrites des deux côtés (local et contexte) : le GC, le débogueur et les fenêtres d'interruption lisent le contexte. Les écrire seulement avant chaque envoi, fenêtre et sortie de région gagnerait ≈ 5 instructions par tour, avec un risque sur chaque chemin de sortie.
+- **Incrément sans test de SmallInteger.** Après la comparaison du `to:do:`, le compteur est un SmallInteger sur le chemin rapide, mais le chemin lent rejoint le corps : il faudrait dédoubler le corps.
+- **Fenêtre d'interruption une fois tous les N tours** : `(irq-wanted)` coûte déjà 3 instructions.
+
+Bancs : comparés dans les mêmes conditions (deux lancements de suite, le cache des traductions sur disque change sinon les comptes de plusieurs %), ocollection −0,2 %, dictionary −0,25 %, collection −0,1 %, compile inchangé. Tests : lint, tous les programmes sous `ST_JIT_THRESHOLD=1`, suites de l'optimiseur au seuil 1.

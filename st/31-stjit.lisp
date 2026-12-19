@@ -964,9 +964,10 @@
 (define (sj-scond! a op d)
   (sj-flush! (- d 1))
   (if stjit-fusedv
-      (begin (set! stjit-fusedv 0)
-             (sj! (if (= op op-jump-false) " (if (not v) (begin" " (if v (begin"))
-             1)
+      (let ((fm stjit-fusedv))
+        (set! stjit-fusedv 0)
+        (sj! (if (= op op-jump-false) " (if (not v) (begin" " (if v (begin"))
+        fm)
       (begin
         (sj! " (let ((v ") (sj-val! (- d 1)) (sj! "))")
         (sj! " (if (= v ") (sj! (if (= op op-jump-false) "st-false" "st-true")) (sj! ") (begin")
@@ -975,27 +976,27 @@
   (if fm (sj! ") (begin")
       (begin (sj! ") (if (= v ") (sj! (if (= op op-jump-false) "st-true" "st-false")) (sj! ") (begin"))))
 (define (sj-scond-end! a d fm)
-  (if fm (sj! ")))")
+  (if fm (sj! (if (= fm 2) "))))" ")))"))
       (begin (sj! ") (begin (stjit-nonbool! ") (sjn! a) (sj! " v ") (sjn! (+ stjit-base (- d 1))) (sj! ") (return 1)))))"))))
 ; comparaison SEND_ARITH / INT_ARITH (pc, profondeur d) suivie du saut conditionnel à n : v vaut 1 ou 0
-; (chemin rapide), ou le booléen rendu par l'envoi, ramené à 1 ou 0 (sinon mustBeBoolean par la
-; machine à états) ; la let de v reste ouverte jusqu'à sj-scond-end!
+; (chemin rapide : la comparaison elle-même, en expression), ou le booléen rendu par l'envoi, ramené à
+; 1 ou 0 (sinon mustBeBoolean par la machine à états) ; les let de a, b et v restent ouvertes jusqu'à
+; sj-scond-end! (mode 2 : une de plus que le mode 1)
 (define (sj-sfuse! pc op d n)
   (let ((x (sj-byte (+ pc 1))) (y (sj-byte (+ pc 2))))
     (sj-flush! (- d 2))
-    (sj-ab-let! d " (v 0)")
-    (sj! " (if ") (sj-ints! y d)
-    (sj! " (if ") (sj-cond! y) (sj! " (set! v 1)) (begin")
+    (sj-ab-let! d 0)
+    (sj! " (let ((v (if ") (sj-ints! y d) (sj! " ") (sj-cond! y) (sj! " (begin")
     (sj-spill-ab! d)
     (if (= op op-int-arith)
-        (sj-int-slow! x n d)
+        (begin (sj-int-slow! x n d) (sj! " 0"))
         (begin
           (sj-send! x 1 0 n d)
-          (sj! " (set! v (load ") (sj-stk! (- d 2)) (sj! ")) (if (= v st-true) (set! v 1) (if (= v st-false) (set! v 0)")
-          (sj! " (begin (stjit-nonbool! ") (sjn! n) (sj! " v ") (sjn! (+ stjit-base (- d 2))) (sj! ") (return 1))))")))
-    (sj! "))")
+          (sj! " (let ((u (load ") (sj-stk! (- d 2)) (sj! "))) (if (= u st-true) 1 (if (= u st-false) 0")
+          (sj! " (begin (stjit-nonbool! ") (sjn! n) (sj! " u ") (sjn! (+ stjit-base (- d 2))) (sj! ") (return 1) 0))))")))
+    (sj! "))))")
     (sj-set! (- d 2) sk-mem 0)
-    (set! stjit-fusedv 1)))
+    (set! stjit-fusedv 2)))
 ; sortie de la boucle de rang k (sa variable w<k>) ; la boucle extérieure (k = 0) pose pc à sa fin
 (define (sj-sexit! k t)
   (sj! " (set! w") (sjn! k) (sj! " 0)")
