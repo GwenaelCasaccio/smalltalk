@@ -436,8 +436,8 @@
 
 (define (run-prim3! n argc)
   (let ((rcv (arg! argc 0)))
-    (cond
-      ((= n 110)
+    (case n
+      ((110)
        (gc-ensure! 16384)
        (let ((c (arg! argc 0)) (pc (find-class "Process")))
          (if (and (!= pc 0) (ptr? c) (= (oop-class c) cls-block) (= (meth-nargs (oop-at c 1)) 0) (sched-ensure-main!))
@@ -459,7 +459,7 @@
                (procs-add! p)
                (prim-return! argc p))
              0)))
-      ((= n 111)
+      ((111)
        (if (and (proc-obj? rcv) (!= ip-proc 0))
            (begin
              (if (= (proc-state rcv) 4) (proc-ready! rcv))
@@ -467,7 +467,7 @@
              (sched-preempt!)
              1)
            0))
-      ((= n 112)
+      ((112)
        (if (and (proc-obj? rcv) (!= ip-proc 0))
            (begin
              (prim-return! argc rcv)
@@ -477,7 +477,7 @@
                     (proc-set-state! rcv 4)))
              1)
            0))
-      ((= n 113)
+      ((113)
        (if (and (proc-obj? rcv) (!= ip-proc 0) (!= (oop-at rcv 6) (st-int 1)))
            (begin
              (prim-return! argc rcv)
@@ -486,7 +486,7 @@
              (if (= rcv ip-proc) (sched-reschedule!))
              1)
            0))
-      ((= n 115)
+      ((115)
        (let ((k (arg! argc 1)))
          (if (and (proc-obj? rcv) (int? k) (>= (int-val k) 1) (<= (int-val k) 9))
              (begin
@@ -495,7 +495,7 @@
                (if (!= ip-proc 0) (sched-preempt!))
                1)
              0)))
-      ((= n 116)
+      ((116)
        (gc-ensure! 16384)
        (if (sched-ensure-main!)
            (begin
@@ -504,10 +504,10 @@
              (sched-reschedule!)
              1)
            0))
-      ((= n 117)
+      ((117)
        (gc-ensure! 16384)
        (if (sched-ensure-main!) (prim-return! argc ip-proc) 0))
-      ((= n 118)
+      ((118)
        (gc-ensure! 16384)
        (set! rcv (arg! argc 0))
        (if (sched-ensure-main!)
@@ -517,7 +517,7 @@
              (sched-preempt!)
              1)
            0))
-      ((= n 119)
+      ((119)
        (gc-ensure! 16384)
        (set! rcv (arg! argc 0))
        (if (sched-ensure-main!)
@@ -531,7 +531,7 @@
                    (sched-reschedule!)))
              1)
            0))
-      ((= n 168)
+      ((168)
        ; Process>>primPrepareTermination : le processus (pas l'actif ni le principal) exécutera
        ; `terminateActive` dès qu'il tournera ; prêt en tête de file, au moins à la priorité de
        ; l'appelant
@@ -550,7 +550,7 @@
                    (prim-return! argc rcv)
                    1)))
            0))
-      ((= n 171)
+      ((171)
        ; Process>>primInject: aBlock : le processus (pas l'actif) exécutera `aBlock value` dès qu'il
        ; tournera, puis reprendra là où il était ; réveillé s'il attendait un sémaphore (son `wait`
        ; se termine sans signal), laissé suspendu s'il l'était
@@ -569,21 +569,21 @@
                (sched-preempt!)
                1)
              0)))
-      ((= n 315)
+      ((315)
        ; Process>>primAllocBudget: n (octets, nil = aucun) : depuis l'hôte seulement
        (let ((b (arg! argc 1)))
          (if (and (proc-obj? rcv) (> (oop-size rcv) proc-budget) (= (proc-vat-of-active) st-nil)
                   (or (= b st-nil) (and (int? b) (>= (int-val b) 0))))
              (begin (if (!= b st-nil) (set! budgets-on 1)) (oop-at-put! rcv proc-budget b) (prim-return! argc rcv))
              0)))
-      ((= n 316)
+      ((316)
        ; Process>>primAllocated : octets alloués depuis sa dernière attente (à jour pour l'actif)
        (if (and (proc-obj? rcv) (> (oop-size rcv) proc-budget))
            (begin
              (if (= rcv ip-proc) (alloc-attribute!))
              (prim-return! argc (let ((a (oop-at rcv proc-alloc))) (if (int? a) a (st-int 0)))))
            0))
-      ((= n 309)
+      ((309)
        ; Process>>primSetVat: aVat (nil = l'hôte) : pour un processus neuf (suspendu, jamais
        ; lancé), depuis l'hôte ; depuis un vat, seulement vers un vat dont la table est incluse dans
        ; la sienne (vat enfant) : le code d'un vat ne fait jamais sortir un processus de ses droits
@@ -596,7 +596,7 @@
                   (= (oop-at (oop-at rcv 0) c-pc) (st-int 0)) (= (oop-at (oop-at rcv 0) 0) st-nil))
              (begin (oop-at-put! rcv proc-vat v) (prim-return! argc rcv))
              0)))
-      ((= n 164)
+      ((164)
        ; ProcessScheduler>>timeSlice: n (instructions de la VM, 0 = aucune) ; renvoie l'ancienne
        (let ((k (arg! argc 1)) (old st-quantum))
          (if (and (int? k) (>= (int-val k) 0))
@@ -606,7 +606,7 @@
                (st-retune!)
                (prim-return! argc (st-int old)))
              0)))
-      ((= n 165)
+      ((165)
        ; ProcessScheduler>>primIdle (processus idle) : attend un signal, l'échéance, ou l'entrée si un
        ; processus l'attend (`st-input-sem`) ; rien ne peut arriver = deadlock. Avant d'attendre : une
        ; tranche du cycle incrémental du GC en cours (rien ne bouge : pas besoin d'un point sûr)
@@ -621,25 +621,25 @@
            (if (= r 3)
                (st-fail! "deadlock: no runnable process")
                (begin (prim-return! argc rcv) (sched-preempt!) 1)))))
-      ((= n 172) (prim-return! argc (st-bool (input-ready))))
-      ((= n 173)
+      ((172) (prim-return! argc (st-bool (input-ready))))
+      ((173)
        ; Terminal class>>primWaitInput: sem : le processus va attendre `sem`, signalé dès qu'une entrée
        ; est disponible (processus idle, ou tick pendant un calcul)
        (let ((s (arg! argc 1)))
          (if (and (ptr? s) (= (oop-class s) (find-class "Semaphore")))
              (begin (set! st-input-sem s) (st-retune!) (prim-return! argc rcv))
              0)))
-      ((= n 174)
+      ((174)
        ; ProcessScheduler>>mainProcess
        (gc-ensure! 16384)
        (if (sched-ensure-main!) (prim-return! argc (sched-main-proc)) 0))
-      ((= n 175)
+      ((175)
        ; Terminal class>>primWakeInput : réveille le lecteur de l'entrée (readEventOrSignal rend Key signal)
        (st-input-wake!)
        (prim-return! argc (arg! argc 0))
        (sched-preempt!)
        1)
-      ((= n 166)
+      ((166)
        ; Delay class>>primSchedule: µs : prochaine échéance (horloge de `primClock`), nil = aucune
        (let ((t (arg! argc 1)))
          (cond ((= t st-nil) (set! st-next-deadline 0) (st-retune!) (prim-return! argc rcv))
@@ -649,8 +649,8 @@
                 (st-check-deadline!)
                 (prim-return! argc rcv))
                (else 0))))
-      ((= n 167) (prim-return! argc (st-int (clock))))
-      ((= n 122)
+      ((167) (prim-return! argc (st-int (clock))))
+      ((122)
        ; Context>>primUnwindValue: : le contexte receveur retourne la valeur ; tout ce qui est au-dessus est abandonné
        (if (and (ptr? rcv) (= (oop-class rcv) cls-context))
            (let ((v (arg! argc 1)))
@@ -661,7 +661,7 @@
              (if (do-return! v) (st-abort! 2))
              1)
            0))
-      ((= n 126)
+      ((126)
        ; Context>>primReturnValue: : fin d'un retour non local (blocs de déroulement déjà exécutés) :
        ; le contexte receveur rend la valeur comme par ^ (contexte de base : résultat de run!)
        (if (and (ptr? rcv) (= (oop-class rcv) cls-context))
@@ -673,24 +673,24 @@
              1)
            0))
       ; thisContext : toute la chaîne des appelants devient visible (jamais recyclée)
-      ((= n 125) (ctx-escape-chain! ip-ctx) (prim-return! argc ip-ctx))
-      ((= n 133)
+      ((125) (ctx-escape-chain! ip-ctx) (prim-return! argc ip-ctx))
+      ((133)
        (gc-ensure! (* glob-count 16))
        (let ((arr (array-new glob-count)) (i 0))
          (while (< i glob-count)
            (oop-at-put! arr i (st-string (vec-get glob-names i)))
            (set! i (+ i 1)))
          (prim-return! argc arr)))
-      ((= n 134)
+      ((134)
        ; Fs class>>primSys:a:b: : appel système avec deux chaînes (ou nil) ; renvoie le statut.
        ; Le résultat de longueur variable est aussitôt copié dans le processus actif (voir
        ; `st-sys-result!`) : un changement de processus avant `primFetch` ne le perd pas.
        (if (st-sys-args-ok? argc 3) (st-sys-prim! argc 0) 0))
-      ((= n 169)
+      ((169)
        ; Fs class>>primSys:a:b:dir: : idem, le programme lancé (RUN, EXEC…) travaille dans `dir`
        ; (EXEC_DIR envoyé dans la même primitive : pas de changement de processus entre les deux)
        (if (and (st-sys-args-ok? argc 3) (bytes-obj? (arg! argc 4))) (st-sys-prim! argc (arg! argc 4)) 0))
-      ((= n 177)
+      ((177)
        ; Fs class>>primSys:a:b:dir:env: : idem avec les variables d'environnement du processus
        ; (EXEC_ENV, entrées `NOM=valeur\0` ou `NOM\0`), toujours dans la même primitive
        (if (and (st-sys-args-ok? argc 3) (bytes-obj? (arg! argc 4)) (bytes-obj? (arg! argc 5)))
@@ -698,18 +698,18 @@
              (sys 42 (sys-ptr (arg! argc 5)) (sys-len (arg! argc 5)) 0 0)
              (st-sys-prim! argc (arg! argc 4)))
            0))
-      ((= n 170)
+      ((170)
        ; String>>primNormalizePath : chemin absolu sans `.`, `..` ni `/` en double (logique)
        (if (and (bytes-obj? rcv) (> (oop-size rcv) 0) (= (oop-byte-at rcv 0) 47))
            (prim-return! argc (normalize-path! argc))
            0))
-      ((= n 135)
+      ((135)
        ; Fs class>>primFetch : le résultat de longueur variable du dernier appel du processus
        (let ((s (st-sys-result)))
          (if (= s st-nil)
              (begin (gc-ensure! 64) (prim-return! argc (oop-alloc cls-string fmt-bytes 0)))
              (prim-return! argc s))))
-      ((= n 136)
+      ((136)
        ; Object>>primFail: message : erreur sans trace (erreurs de fichiers) ; récupérable dans le REPL
        (repl-color! "31")
        (st-puts "Error: ")
@@ -719,7 +719,7 @@
        (if repl-mode
            (begin (st-abort! 1) (prim-return! argc st-nil))
            (st-fatal! 9)))
-      ((= n 130) (prim-return! argc (st-int (readkey))))
-      ((= n 131) (flush) (prim-return! argc rcv))
-      ((= n 132) (prim-return! argc (st-int (termsize))))
+      ((130) (prim-return! argc (st-int (readkey))))
+      ((131) (flush) (prim-return! argc rcv))
+      ((132) (prim-return! argc (st-int (termsize))))
       (else prim-unknown))))

@@ -91,8 +91,8 @@
 
 (define (run-prim6! n argc)
   (let ((rcv (arg! argc 0)))
-    (cond
-      ((= n 158)
+    (case n
+      ((158)
        (let ((v (arg! argc 1)) (on (arg! argc 2)))
          (if (and (irq-vector? v) (or (= on st-true) (= on st-false)))
              (begin
@@ -101,7 +101,7 @@
                (if (= on st-true) (set-handler (int-val v) st-on-irq) (set-handler (int-val v) -1))
                (prim-return! argc rcv))
              0)))
-      ((= n 159)
+      ((159)
        (let ((on (arg! argc 1)) (old st-irq-mask))
          (if (or (= on st-true) (= on st-false))
              (begin
@@ -110,17 +110,17 @@
                (if (= on st-false) (st-irq-unmask-preempt!))
                1)
              0)))
-      ((= n 160)
+      ((160)
        (let ((k (arg! argc 1)) (old (if st-irq-key (st-int st-irq-key) st-nil)))
          (cond ((= k st-nil) (st-irq-key! 0) (prim-return! argc old))
                ((and (int? k) (> (int-val k) 0)) (st-irq-key! (int-val k)) (prim-return! argc old))
                (else 0))))
-      ((= n 161)
+      ((161)
        (let ((v (arg! argc 1)))
          (if (irq-vector? v)
              (begin (raise (int-val v)) (prim-return! argc rcv))
              0)))
-      ((= n 162)
+      ((162)
        (repl-color! "33")
        (st-puts (if repl-mode "^C Interrupted" "Interrupted"))
        (st-putc 10)
@@ -129,7 +129,7 @@
        (if repl-mode
            (begin (st-abort! 1) (set! st-interrupted 1) (prim-return! argc st-nil))
            (st-fatal! 9)))
-      ((= n 163) (set! st-quit 1) (prim-return! argc st-nil))
+      ((163) (set! st-quit 1) (prim-return! argc st-nil))
       (else prim-unknown))))
 
 ; --- aiguillage des primitives : chaque groupe run-primK! traite ses numéros et rend
@@ -188,6 +188,8 @@
      ; conteneur : primitives refusées (terminal, interruptions, fichiers…) : la primitive échoue
      ; VmWorld scellé (st/58-vmworld.lisp) : mêmes refus qu'un monde scellé
      ((and vmw-sealed (vmw-sealed-denied? n)) 0)
+     ; primitive sans autorité (genre 0, le cas courant) : ni port, ni capacité, ni refus d'un vat
+     ((and (> g 0) (= (prim-genre-of n) 0)) (call (aref prim-groups g) n argc))
      ; port de primitives du processus (26-ports) : il répond à la place d'une primitive d'autorité
      ((port-wanted? n) (port-dispatch! n argc))
      ; capacité explicite (plan « sans globales, primitives explicites », étape 3) : une primitive

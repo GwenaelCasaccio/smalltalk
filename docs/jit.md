@@ -127,7 +127,10 @@ du pc (un local de la fonction : `ip-pc` n'est écrit qu'aux fenêtres d'interru
 avant les fonctions du runtime qui le lisent) : passer au bloc suivant ou sauter en avant continue
 dans le même tour. Une boucle (saut arrière à la fin d'un bloc, régions emboîtées) est une boucle de
 la fonction : son saut arrière revient directement à son premier bloc, après une fenêtre
-d'interruption ; les autres sauts arrière reviennent au début. Un envoi sans argument dont le cache en
+d'interruption (faite seulement si l'instruction `IrqWanted` dit qu'une interruption attend, comme le
+sondage d'un point sûr de HotSpot ou V8) ; une boucle faite de séquences, de tests et de
+`whileTrue:` emboîtés est traduite en boucle du Lisp sans test du pc, ses temporaires dans des
+locaux ; les autres sauts arrière reviennent au début. Un envoi sans argument dont le cache en
 ligne désigne un accesseur (`^ivar`) lit le champ sur place.
 
 ## Étage 3 : optimiseur adaptatif (épique du JIT adaptatif)
@@ -190,6 +193,13 @@ rien, et ils coûtent de 1,2 à 50 fois les instructions de la primitive (`print
 entier : +20 % ; d'un petit entier : ×25 ; `hexToBytes`, `primCommonSuffix:`, `primSpan:…` : ×20 à
 ×50). Aucune ne tient sous le seuil des bancs (3 %). Une primitive longue reste bornée par sa taille :
 au-delà, elle échoue et le repli fait le travail par appels bornés.
+
+**Démarrage à chaud et outil.** Avant l'écriture d'une image (préservée ou celle du binaire), les
+méthodes optimisées sont notées avec leurs profils d'envois ; au démarrage, l'optimiseur les
+réoptimise en tâche de fond d'après ces profils (`Optimizer rememberForImage`, `warmStart`,
+`reoptimizeRemembered`). L'outil « Optimiseur » du bureau (catégorie Développement) montre les
+versions liées (gardes, arbre des portées inlinées), les versions défaites et leur cause, les refus
+avec leur raison (`Optimizer events`) ; le Browser marque « (optimisée) » une méthode liée.
 
 ## Plateformes
 

@@ -197,9 +197,14 @@ pub enum Instr {
     /// `ip + 1 + n` (`ip` : celle-ci). Les `n` instructions qui suivent sont d'habitude des `Jump`
     /// (forme `case` du Lisp) ; le JIT en fait un `br_table`.
     JumpTable(u64),
+    /// `-> 0|1` : 1 si un vecteur géré est en attente (un `Sti` maintenant le livrerait), 0 sinon ;
+    /// déterministe (signaux et notifications sont mis en attente par le chemin lent de la VM) ; elle
+    /// sonde la touche d'interruption comme `Sti`. Une boucle qui ouvre une fenêtre d'interruption à chaque tour la teste d'abord (comme
+    /// le sondage d'un point sûr d'un JIT) : `(if (irq-wanted) (begin … (sti) (cli) …))`.
+    IrqWanted,
 }
 /// Nombre d'opcodes de l'encodage (`Instr::encode`).
-pub const OPCODES: u64 = 93;
+pub const OPCODES: u64 = 94;
 
 impl Instr {
     /// Encodage stable en trois mots `[opcode, a, b]` (opérandes absents = 0 ; `LoadLocal`,
@@ -302,6 +307,7 @@ impl Instr {
             FToText => [90, 0, 0],
             TextToF => [91, 0, 0],
             JumpTable(n) => [92, n, 0],
+            IrqWanted => [93, 0, 0],
         }
     }
 
@@ -403,6 +409,7 @@ impl Instr {
             90 => FToText,
             91 => TextToF,
             92 => JumpTable(a),
+            93 => IrqWanted,
             _ => return None,
         };
         (i.encode() == w).then_some(i)

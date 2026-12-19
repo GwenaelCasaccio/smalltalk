@@ -12,12 +12,11 @@ Eval [ | seen keep junk unit max base n ring |
   unit := 400016.
   ring := Array new: 3.
   Smalltalk gc.
-  base := LowSpaceWatcher occupancy.
-  "90 % du maximum vivants : niveau 2 ; chaque cycle rend moins de 10 %, sans entamer la réserve
-   de secours (niveau 4, étape 6 : elle l'est vers 94 %) ; arrondi au tableau supérieur (base est
-   un pourcentage entier, arrondi vers le bas : sans cela, selon la taille du noyau, on restait
-   juste sous 90 %)"
-  keep := (1 to: max * (90 - base) + (100 * unit) - 1 // (100 * unit)) collect: [:i | Array new: 50000].
+  base := (Smalltalk gcStats at: #liveBytes).
+  "90 % du maximum vivants : niveau 2 ; chaque cycle rend moins de 10 %. Compté en octets vivants
+   après la collecte complète, arrondi au tableau supérieur (au plus 0,6 % de plus) : en
+   pourcentage entier arrondi vers le bas, on restait juste sous 90 % selon la taille du noyau"
+  keep := (1 to: (max * 90 // 100 - base + unit - 1) // unit) collect: [:i | Array new: 50000].
   Smalltalk gc.
   Processor yield.
   "les niveaux vus (un niveau peut être signalé deux fois : l'occupation est juste au seuil, elle
@@ -29,12 +28,17 @@ Eval [ | seen keep junk unit max base n ring |
    survit à sa collecte mineure (dans un anneau d'un tableau ancien) : seul un cycle le rend (un
    gros objet mort jeune est rendu par la mineure, étape 8.2)"
   n := 0.
-  [(seen includes: 3) or: [n >= 1600]] whileFalse: [
+  [(seen includes: 3) or: [(seen includes: 4) or: [n >= 1600]]] whileFalse: [
     ring at: n \\ 3 + 1 put: (Array new: 12500). n := n + 1. Processor yield].
-  (seen includes: 3) printNl.
-  (seen includes: 4) printNl.
+  "alerte d'emballement (niveau 3) ; ou, sous un GC à petits pas (ST_GC_STEP=200, ST_GC_VERIFY),
+   réserve de secours entamée d'abord (niveau 4) : un cycle lent rend tous les déchets accumulés
+   pendant lui (plus de 10 % : pas d'emballement compté) et l'ancien tas se remplit entre deux
+   cycles, si bien qu'une collecte mineure prend la réserve (gc-minor-room!), selon le rythme du GC
+   et les programmes lancés avant. Les deux sont l'alerte attendue : le GC ne collecte plus sans
+   fin sans rien dire"
+  ((seen includes: 3) or: [seen includes: 4]) printNl.
   (n < 1600) printNl.
-  LowSpaceWatcher level printNl.
+  (LowSpaceWatcher level >= 3) printNl.
   "tout rendu : plus d'emballement, sous 60 %"
   keep := nil. junk := nil. ring := nil.
   Smalltalk gc.

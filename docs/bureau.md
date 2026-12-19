@@ -64,6 +64,7 @@ Le nom d'une keymap est celui de la classe de l'application (`#TextEditor`, `#Wo
 | P / A | Plans / Agenda |
 | D | Discussion |
 | O | Objets (base) |
+| Q | Optimiseur |
 | L | Lisp (runtime) |
 | M | Mise au point Lisp |
 | C | Conteneurs |
@@ -293,6 +294,14 @@ Le menu Nettoyage propose aussi « Purger les sessions anciennes… » (sessions
 | ? | aide |
 
 **Limites** : les coûts viennent d'un échantillonnage (toutes les 10 000 instructions de la VM) ; les nombres d'appels et les coûts des primitives et des collectes sont exacts. Le profil n'est pas mis à jour : il faut en refaire un.
+
+## Optimiseur
+
+**Présentation** : ce que fait l'optimiseur adaptatif (F10, Applications, `K` ; guide `docs/jit.md`). En tête, le rapport (`Smalltalk optimizer`) : versions faites, refusées, épuisées, invalidations, désoptimisations, méthodes notées pour le démarrage à chaud. Puis les versions liées, chacune avec ses gardes de classe (pc, sélecteur, classes attendues) et l'arbre des méthodes inlinées (pc du site qui les a inlinées) ; les versions défaites et leur cause ; les méthodes refusées avec leur raison, épuisées ou en erreur. Le navigateur de classes ajoute « (optimisée) » à une méthode qui a une version liée.
+
+**Utilisation** : le texte est relu toutes les 2 s ; `g` le relit tout de suite.
+
+**Limites** : seuls les 200 derniers événements sont gardés ; la cause d'une version défaite est déduite à l'affichage (méthode redéfinie, sinon une dépendance changée), sans le détail de l'invalidation.
 
 ## Inspecteur
 

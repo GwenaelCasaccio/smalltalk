@@ -126,6 +126,14 @@
   (set! opt-hits 0)
   (set! opt-queue 0)
   (set! opt-qn 0))
+; après l'import d'une image préservée (image-install-prim!, liens déjà défaits par
+; opt-before-image!) : la table des liens et les profils d'envois sont oubliés, sinon ils gardaient
+; l'ancien monde vivant (voir stjit-profiles-forget!)
+(define (opt-after-import!)
+  (set! opt-entries 0)
+  (set! opt-nentries 0)
+  (set! opt-index 0)
+  (stjit-profiles-forget!))
 
 ; --- version défaite (étape 5) : son jitState devient opt-dead-jit (SmallInteger -1, valeur que le JIT
 ; des méthodes n'utilise pas ; plus de traduction ni de nouvelle activation : lookup rend l'originale).

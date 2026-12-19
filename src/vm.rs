@@ -1022,6 +1022,10 @@ impl Vm {
                 self.arm();
             }
             Instr::Clock => self.push(self.clock_us())?,
+            Instr::IrqWanted => {
+                let w = self.irq_wanted();
+                self.push(u64::from(w))?;
+            }
             Instr::Idle | Instr::IdleQuiet => {
                 let us = self.pop()?;
                 let watch_input = instr == Instr::Idle;
@@ -1328,6 +1332,20 @@ impl Vm {
     /// ni notification, voir `arm`), pas de sondage de la touche d'interruption, pas de couverture,
     /// et ni la tranche ni la fin de quantum ne tombent sur elles. Le JIT fait alors la paire sans
     /// l'interpréteur (`jit::jit_sti_cli`) ; le compte à rebours, réarmé à IF fermé, est le même.
+    /// `IrqWanted` : un `Sti` maintenant aurait-il un effet autre que son compte (voir `Instr`) ? Le
+    /// drapeau IF et le compte à rebours n'y entrent pas : une fin de tranche se voit au test suivant,
+    /// quand elle a mis `TICK` en attente.
+    /// La touche d'interruption est sondée ici comme par `Sti` (une fois sur 512).
+    pub(crate) fn irq_wanted(&mut self) -> bool {
+        if self.irq_key != 0 {
+            self.poll_irq_key();
+        }
+        // seulement l'état de la VM : signaux et notifications, venus d'autres fils, sont rassemblés
+        // dans `pending` par le chemin lent (`arm` le fait tomber sur l'instruction suivante) ; les
+        // regarder ici rendrait le compte d'instructions dépendant de leur rythme
+        self.pending & self.handled != 0
+    }
+
     pub(crate) fn sti_cli_quiet(&self, countdown: u64) -> bool {
         !self.if_flag
             && countdown > 2

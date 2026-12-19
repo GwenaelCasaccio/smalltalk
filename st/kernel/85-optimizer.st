@@ -225,6 +225,8 @@ Object subclass: DeoptMap [
     ^r
   ]
   at: pc put: aPoint [ (points includesKey: pc) ifFalse: [pcs := pcs , (Array with: pc)]. points at: pc put: aPoint ]
+  "portées : #(méthode parent pcDuSite) par portée, la première est la méthode optimisée"
+  scopes [ ^scopes ifNil: [#()] ]
   pointAt: pc [ ^points at: pc ifAbsent: [nil] ]
   points [ ^points values ]
 ]
@@ -305,7 +307,16 @@ Context extend [
  L'optimiseur ne s'optimise pas."
 "le processus de l'optimiseur, son sémaphore et ses comptes (un seul par VM)"
 Object subclass: OptimizerState [
-  | proc sem stats counts |
+  | proc sem stats counts events warm |
+  "derniers événements de l'optimiseur (OptimizerEvent, au plus 200 : outil « Optimiseur »)"
+  events [ ^events ifNil: [events := OrderedCollection new] ]
+  note: anEvent [
+    self events add: anEvent.
+    events size > 200 ifTrue: [events removeFirst]
+  ]
+  "méthodes optimisées gardées avec leurs profils pour le démarrage à chaud : Array de
+   #(originale profils) (profils : IdentityDictionary méthode -> profil d'envois), ou nil"
+  warm [ ^warm ] warm: anArrayOrNil [ warm := anArrayOrNil ]
   "optimisations faites par Classe>>sélecteur (bornées : Optimizer>>optimize:)"
   counts [ ^counts ifNil: [counts := Dictionary new] ]
   proc [ ^proc ] proc: p [ proc := p ]
@@ -316,7 +327,7 @@ Object subclass: OptimizerState [
 StBytecodes subclass: Optimizer [
   | method reader code n lits fixups map validity nextSlot deps inlined profileSites maxDepth marks placeholders
     scratch root currentSite origins nOrigins scopes readerCache intCache siteFlags profileCache inlinedBytes
-    noVirtual nObjects virtualCache proof |
+    noVirtual nObjects virtualCache proof savedProfiles refusal guards |
   MaxMethodBytes := 600.
   MaxCalleeBytes := 40.
   "itérateur qui reçoit des blocs inlinés, bloc inliné ; portées imbriquées au plus (racine comprise)"
@@ -356,7 +367,7 @@ StBytecodes subclass: Optimizer [
   ]
   Optimizer class >> startAt: aPriority [
     | p sem |
-    State proc isNil ifFalse: [^State proc].
+    State proc isNil ifFalse: [self warmStart. ^State proc].
     sem := Semaphore new.
     State sem: sem.
     self control: sem.
@@ -365,6 +376,7 @@ StBytecodes subclass: Optimizer [
     p priority: aPriority.
     State proc: p.
     p resume.
+    self warmStart.
     ^p
   ]
   Optimizer class >> stop [
@@ -382,21 +394,88 @@ StBytecodes subclass: Optimizer [
   ]
   "une erreur de l'optimiseur ne doit rien arrêter : comptée, la méthode reste telle quelle"
   Optimizer class >> optimizeQuietly: aMethod [
-    ^[self optimize: aMethod] on: Error do: [:e | self count: #failed. nil]
+    ^[self optimize: aMethod] on: Error do: [:e |
+      self count: #failed.
+      State note: (OptimizerEvent kind: #failed method: aMethod detail: e messageText).
+      nil]
   ]
   "optimise et lie aMethod ; rend la version optimisée, ou nil (rien à gagner, refusée, ou méthode
    déjà optimisée MaxOptimizations fois : « non optimisable »)"
-  Optimizer class >> optimize: aMethod [
+  Optimizer class >> optimize: aMethod [ ^self optimize: aMethod profiles: nil ]
+  "même chose, avec des profils gardés (démarrage à chaud : IdentityDictionary méthode -> profil, lu
+   quand la méthode n'a pas de traduction qui tienne le sien), ou nil"
+  Optimizer class >> optimize: aMethod profiles: aDictionaryOrNil [
     | o opt key |
     key := self keyOf: aMethod.
-    (State counts at: key ifAbsent: [0]) >= MaxOptimizations ifTrue: [self count: #exhausted. ^nil].
+    (State counts at: key ifAbsent: [0]) >= MaxOptimizations ifTrue: [
+      self count: #exhausted.
+      State note: (OptimizerEvent kind: #exhausted method: aMethod detail: MaxOptimizations printString , ' optimisations').
+      ^nil].
     o := self new.
+    o savedProfiles: aDictionaryOrNil.
     opt := o build: aMethod.
-    opt isNil ifTrue: [self count: #refused. ^nil].
+    opt isNil ifTrue: [
+      self count: #refused.
+      State note: (OptimizerEvent kind: #refused method: aMethod detail: o refusal).
+      ^nil].
     self mirror linkOptimized: opt for: aMethod dependencies: o dependencies.
     State counts at: key put: (State counts at: key ifAbsent: [0]) + 1.
     self count: #optimized.
+    State note: ((OptimizerEvent kind: (aDictionaryOrNil isNil ifTrue: [#optimized] ifFalse: [#warm]) method: aMethod detail: o guards)
+      version: opt; dependencies: o dependencies; yourself).
     ^opt
+  ]
+  "derniers événements (OptimizerEvent), du plus ancien au plus récent"
+  Optimizer class >> events [ ^State events asArray ]
+  "--- démarrage à chaud : avant l'écriture d'une image (ImageWriter, image du binaire), les méthodes
+   optimisées sont notées avec leurs profils d'envois (celui de l'originale et ceux des méthodes
+   inlinées : objets du tas, sans le code natif ni les liens, que l'image ne garde pas) ; au démarrage,
+   elles sont réoptimisées en tâche de fond d'après ces profils, sans attendre d'être de nouveau
+   chaudes"
+  Optimizer class >> rememberForImage [
+    | r |
+    r := OrderedCollection new.
+    self report methods do: [:m | | v profiles |
+      profiles := IdentityDictionary new.
+      v := m optimizedVersion.
+      (Array with: m) , (v isNil ifTrue: [#()] ifFalse: [self inlinedMethodsOf: v]) do: [:x |
+        (profiles includesKey: x) ifFalse: [x sendProfile ifNotNil: [:p | profiles at: x put: p]]].
+      profiles isEmpty ifFalse: [r add: (Array with: m with: profiles)]].
+    State warm: (r isEmpty ifTrue: [nil] ifFalse: [r asArray]).
+    ^r size
+  ]
+  "méthodes des portées inlinées d'une version optimisée (sa carte, dernier littéral)"
+  Optimizer class >> inlinedMethodsOf: aVersion [
+    | map |
+    map := Deoptimizer mapOf: aVersion.
+    ^map isNil ifTrue: [#()] ifFalse: [(map scopes collect: [:sc | sc at: 1]) asArray]
+  ]
+  "méthodes notées par rememberForImage et pas encore réoptimisées"
+  Optimizer class >> remembered [ ^(State warm ifNil: [#()]) collect: [:e | e at: 1] ]
+  "réoptimisation en tâche de fond (priorité 3, sous les applications) ; rien si rien n'est noté"
+  Optimizer class >> warmStart [
+    State warm isNil ifTrue: [^nil].
+    ^[self reoptimizeRemembered] forkAt: 3
+  ]
+  "réoptimise maintenant les méthodes notées encore installées (pas redéfinies, pas déjà liées) ;
+   rend le nombre de versions recréées"
+  Optimizer class >> reoptimizeRemembered [
+    | w k |
+    w := State warm.
+    State warm: nil.
+    w isNil ifTrue: [^0].
+    k := 0.
+    w do: [:e | | m |
+      m := e at: 1.
+      ((self isCurrent: m) and: [m optimizedVersion isNil]) ifTrue: [
+        ([self optimize: m profiles: (e at: 2)] on: Error do: [:x | self count: #failed. nil]) isNil ifFalse: [k := k + 1]]].
+    ^k
+  ]
+  "aMethod est-elle encore la méthode installée de sa classe pour son sélecteur ?"
+  Optimizer class >> isCurrent: aMethod [
+    | c |
+    c := aMethod methodClass.
+    ^c notNil and: [(c includesSelector: aMethod selector) and: [(c compiledMethodAt: aMethod selector) == aMethod]]
   ]
   "les méthodes traduites après cet appel tiennent un profil des envois (sans lui, seulement quand le
    seuil de l'optimiseur n'est pas nul) : tests, optimisation à la main"
@@ -412,9 +491,21 @@ StBytecodes subclass: Optimizer [
   "version optimisée de aMethod sans la lier (tests), ou nil"
   Optimizer class >> versionOf: aMethod [ ^self new build: aMethod ]
   "classes de l'optimiseur : leurs méthodes ne sont pas optimisées"
-  Optimizer class >> ownClasses [ ^{Optimizer. Optimizer class. OptimizerState. StBytecodeReader. Deoptimizer. Deoptimizer class. DeoptFrame. DeoptPoint. DeoptMap. DeoptClosure. OptScope. OptClosure. OptimizerBail. OptimizerReport} ]
+  Optimizer class >> ownClasses [ ^{Optimizer. Optimizer class. OptimizerState. StBytecodeReader. Deoptimizer. Deoptimizer class. DeoptFrame. DeoptPoint. DeoptMap. DeoptClosure. OptScope. OptClosure. OptimizerBail. OptimizerReport. OptimizerEvent. OptimizerEvent class} ]
 
   dependencies [ ^deps asArray ]
+  savedProfiles: aDictionaryOrNil [ savedProfiles := aDictionaryOrNil ]
+  "profil d'envois de m : celui de sa traduction, sinon celui gardé (démarrage à chaud), ou nil"
+  profileOf: m [
+    | p |
+    p := m sendProfile.
+    (p isNil and: [savedProfiles notNil]) ifTrue: [p := savedProfiles at: m ifAbsent: [nil]].
+    ^p
+  ]
+  "pourquoi build: a rendu nil"
+  refusal [ ^refusal ifNil: ['rien à gagner'] ]
+  "gardes de la racine de la version construite : Array de #(pc sélecteur classes)"
+  guards [ ^guards ifNil: [#()] ]
   "lecteur de m, fait une fois par optimisation (choix des sites, essais repris après un abandon,
    analyses, portées) : un lecteur ne change plus après sa construction, une méthode non plus"
   readerFor: m [
@@ -433,7 +524,7 @@ StBytecodes subclass: Optimizer [
     profileCache isNil ifTrue: [profileCache := IdentityDictionary new].
     t := profileCache at: m ifAbsent: [ | d prof |
       d := Dictionary new.
-      prof := m sendProfile.
+      prof := self profileOf: m.
       prof isNil ifFalse: [prof do: [:site |
         ((site at: 3) not and: [(site at: 2) size between: 1 and: MaxSiteClasses]) ifTrue: [d at: (site at: 1) - 3 put: (site at: 2)]]].
       profileCache at: m put: d].
@@ -455,16 +546,30 @@ StBytecodes subclass: Optimizer [
    l'émission recommence sans lui"
   build: aMethod [
     method := aMethod.
-    (self acceptsMethod: aMethod) ifFalse: [^nil].
+    (self acceptsMethod: aMethod) ifFalse: [refusal := 'méthode non acceptée (primitive, trop grande, déjà optimisée…)'. ^nil].
     profileSites := self chooseSites.
+    profileSites isEmpty ifTrue: [refusal := 'aucun site à inliner (profil absent ou mégamorphe)'].
     [profileSites isEmpty] whileFalse: [ | r |
       r := [self emit] on: OptimizerBail do: [:e | e].
-      (r isKindOf: OptimizerBail) ifFalse: [^r].
-      (r site notNil and: [profileSites includesKey: r site]) ifFalse: [^nil].
+      (r isKindOf: OptimizerBail) ifFalse: [
+        r isNil
+          ifTrue: [refusal := 'rien d''inliné, ou version trop grande']
+          ifFalse: [self noteGuards].
+        ^r].
+      (r site notNil and: [profileSites includesKey: r site]) ifFalse: [refusal := 'abandon hors d''un site inliné'. ^nil].
       (r isEscape and: [(self noVirtual includes: r site) not])
         ifTrue: [self noVirtual add: r site]
-        ifFalse: [profileSites removeKey: r site]].
+        ifFalse: [profileSites removeKey: r site].
+      profileSites isEmpty ifTrue: [refusal := 'chaque site inliné a été abandonné']].
     ^nil
+  ]
+  noteGuards [
+    | r |
+    r := OrderedCollection new.
+    profileSites keysAndValuesDo: [:pc :info | | i |
+      i := reader instructionAt: pc.
+      r add: (Array with: pc with: (method literals at: (i at: 3) + 1) with: ((info at: 1) collect: [:c | c at: 1]) asArray)].
+    guards := (r asArray asSortedCollection: [:a :b | (a at: 1) <= (b at: 1)]) asArray
   ]
   bail [ ^OptimizerBail new site: currentSite; signal ]
   "sites de la racine où un objet s'est échappé : plus de remplacement par des cases"
@@ -474,7 +579,7 @@ StBytecodes subclass: Optimizer [
   chooseSites [
     | prof profile r hinted |
     r := Dictionary new.
-    prof := method sendProfile.
+    prof := self profileOf: method.
     hinted := self typedSites: prof.
     (prof isNil and: [hinted isEmpty]) ifTrue: [^r].
     profile := prof isNil ifTrue: [#()] ifFalse: [prof].
@@ -1471,6 +1576,32 @@ Object subclass: OptScope [
 "rapport de l'optimiseur (Smalltalk optimizer) : liens faits et défaits (invalidations), versions
  vivantes, désoptimisations, méthodes mises en file par le runtime, seuil, comptes de l'optimiseur,
  et les méthodes optimisées"
+"un événement de l'optimiseur (outil « Optimiseur ») : #optimized, #warm (réoptimisée au démarrage),
+ #refused, #exhausted, #failed ; detail : gardes (#optimized, #warm) ou raison"
+Object subclass: OptimizerEvent [
+  | kind method detail version deps time |
+  OptimizerEvent class >> kind: aSymbol method: aMethod detail: anObject [
+    ^self new setKind: aSymbol method: aMethod detail: anObject
+  ]
+  setKind: aSymbol method: aMethod detail: anObject [ kind := aSymbol. method := aMethod. detail := anObject. time := Delay millisecondClock ]
+  version: aMethod [ version := aMethod ]
+  dependencies: anArray [ deps := anArray ]
+  kind [ ^kind ] method [ ^method ] detail [ ^detail ] version [ ^version ] time [ ^time ]
+  dependencies [ ^deps ifNil: [#()] ]
+  isOptimization [ ^kind == #optimized or: [kind == #warm] ]
+  "la version est-elle encore liée à l'originale ?"
+  isLive [ ^version notNil and: [method optimizedVersion == version] ]
+  "pourquoi une version n'est plus liée : l'originale remplacée, ou un changement d'une dépendance
+   (méthode d'un sélecteur inliné installée ou retirée, changement de forme, become)"
+  undoneCause [
+    (Optimizer isCurrent: method) ifFalse: [^'méthode redéfinie ou retirée'].
+    ^'dépendance changée (' , (self dependencies size printString) , ' sélecteur(s) : ' ,
+      ((self dependencies first: (self dependencies size min: 4)) inject: '' into: [:a :b | a , ' ' , b]) , ')'
+  ]
+  label [ ^method methodClass printString , '>>' , method selector ]
+  printOn: aStream [ aStream nextPutAll: kind; space; nextPutAll: self label ]
+]
+
 Object subclass: OptimizerReport [
   | counters stats running |
   setCounters: anArray stats: aDictionary running: aBoolean [ counters := anArray. stats := aDictionary. running := aBoolean ]
@@ -1510,6 +1641,6 @@ CompiledMethod extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association BlockClosure ByteArray Class CompiledMethod Context Dictionary Error False
-  IdentityDictionary Object OrderedCollection Semaphore Set SmallInteger StBytecodes StructureMirror
+"requires: Array Association BlockClosure ByteArray Class CompiledMethod Context Delay Dictionary Error
+  False IdentityDictionary Object OrderedCollection Semaphore Set SmallInteger StBytecodes StructureMirror
   SystemDictionary True TyFlowInferrer TypeFacts UndefinedObject"

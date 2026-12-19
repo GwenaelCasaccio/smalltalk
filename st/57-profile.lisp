@@ -347,8 +347,8 @@
     r))
 
 (define (run-prim9! n argc)
-  (cond
-    ((= n 267)
+  (case n
+    ((267)
      ; Profiler class>>primStart: période (instructions de la VM) counts: comptes exacts ;
      ; refusé dans un monde ; comptes exacts : échoue tant que l'invariant inv-no-profiler tient
      ; (le repli le rompt, puis rappelle la primitive)
@@ -356,10 +356,10 @@
        (if (or (not (int? p)) (< (int-val p) 1) (and (!= c st-true) (!= c st-false)) (and inv-no-profiler (= c st-true)))
            0
            (begin (prof-start! (int-val p) (= c st-true)) (prim-return! argc (arg! argc 0))))))
-    ((= n 268) (prof-stop!) (prim-return! argc (arg! argc 0)))
-    ((= n 269)
+    ((268) (prof-stop!) (prim-return! argc (arg! argc 0)))
+    ((269)
      (if (= prof-nodes 0)
          0
          (prim-return! argc (prof-data-array))))
-    ((= n 270) (prim-return! argc (st-bool prof-on)))
+    ((270) (prim-return! argc (st-bool prof-on)))
     (else prim-unknown)))

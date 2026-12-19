@@ -475,9 +475,12 @@
           (probe-lookup-miss! start sel found)
           found)))))
 
-; --- cache global de méthodes : direct-mapped, (classe, sélecteur) → méthode. Entrée de 32
-; octets [classe][sélecteur][méthode][génération] ; une entrée n'est valide que si sa génération est
-; mc-epoch : vider le cache (ajout ou retrait de méthode, GC) = incrémenter mc-epoch
+; --- cache global de méthodes : associatif à deux voies, (classe, sélecteur) → méthode. Entrée de 32
+; octets [classe][sélecteur][méthode][génération] ; un couple a deux cases, i et sa voisine i ^ 1 (à
+; correspondance directe, deux couples envoyés tour à tour qui tombaient sur la même case se
+; chassaient à chaque envoi : un hasard de placement des objets coûtait 3 % au banc strings) ; une
+; entrée n'est valide que si sa génération est mc-epoch : vider le cache (ajout ou retrait de
+; méthode, GC) = incrémenter mc-epoch
 (define mc-size 2048)
 (define mc-data 0)
 (define mc-epoch 1)
@@ -494,18 +497,30 @@
   (and (ptr? v) (!= v st-nil) (ptr? (oop-class v)) (!= (oop-class v) 0) (= (oop-class (oop-class v)) cls-metaclass)))
 
 (define (mc-probe class sel)
-  (let ((base (+ mc-data (<< (& (>> (^ class sel) 4) (- mc-size 1)) 5))))
-    (if (and (= (load base) class) (= (load (+ base 8)) sel) (= (load (+ base 24)) mc-epoch))
-        (load (+ base 16))
-        0)))
+  (let ((i (& (>> (^ class sel) 4) (- mc-size 1))))
+    (let ((base (+ mc-data (<< i 5))))
+      (if (and (= (load base) class) (= (load (+ base 8)) sel) (= (load (+ base 24)) mc-epoch))
+          (load (+ base 16))
+          (let ((b2 (+ mc-data (<< (^ i 1) 5))))
+            (if (and (= (load b2) class) (= (load (+ b2 8)) sel) (= (load (+ b2 24)) mc-epoch))
+                (load (+ b2 16))
+                0))))))
 
+; le couple prend sa case i ; ce qui y était encore valable (autre couple) passe dans la voisine
 (define (mc-store! class sel method)
   (if (or (young? class) (young? sel) (young? method)) (set! mc-young 1))
-  (let ((base (+ mc-data (<< (& (>> (^ class sel) 4) (- mc-size 1)) 5))))
-    (store base class)
-    (store (+ base 8) sel)
-    (store (+ base 16) method)
-    (store (+ base 24) mc-epoch)))
+  (let ((i (& (>> (^ class sel) 4) (- mc-size 1))))
+    (let ((base (+ mc-data (<< i 5))))
+      (if (and (= (load (+ base 24)) mc-epoch) (or (!= (load base) class) (!= (load (+ base 8)) sel)))
+          (let ((b2 (+ mc-data (<< (^ i 1) 5))))
+            (store b2 (load base))
+            (store (+ b2 8) (load (+ base 8)))
+            (store (+ b2 16) (load (+ base 16)))
+            (store (+ b2 24) mc-epoch)))
+      (store base class)
+      (store (+ base 8) sel)
+      (store (+ base 16) method)
+      (store (+ base 24) mc-epoch))))
 
 ; les noms de classes créés avant la classe Symbol n'ont pas encore de classe
 (define (fix-symbol-classes!)

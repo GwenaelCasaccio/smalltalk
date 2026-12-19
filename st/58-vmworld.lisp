@@ -579,10 +579,10 @@
       (run-prim10-in! n argc)))
 
 (define (run-prim10-in! n argc)
-  (cond
-    ((and (>= n 286) (<= n 290)) (weak-prim! n argc))
-    ((and (>= n 292) (<= n 296)) (step-prim! n argc))
-    ((= n 291)
+  (case n
+    ((286 287 288 289 290) (weak-prim! n argc))
+    ((292 293 294 295 296) (step-prim! n argc))
+    ((291)
      ; VmWorld class>>primLink: a with: b : lien direct entre deux enfants (VM_LINK) → 'pa pb', ou nil
      (let ((a (arg! argc 1)) (b (arg! argc 2)))
        (if (or (not (int? a)) (not (int? b)))
@@ -596,25 +596,25 @@
                    (let ((r (oop-alloc cls-string fmt-bytes k)))
                      (sys 21 (+ r 24) k 0 0)
                      (prim-return! argc r))))))))
-    ((or (= n 284) (= n 285)) (wire-prim! n argc))
-    ((= n 300)
+    ((284 285) (wire-prim! n argc))
+    ((300)
      (let ((op (arg! argc 1)) (t (arg! argc 2)))
        (cond ((and (int? op) (= (int-val op) 91)) (prim-return! argc (st-int (vmw-digest!))))
              ((and (int? op) (= (int-val op) 93)) (vmw-snapshot-op! argc))
              ((or (not (int? op)) (not (or (= (int-val op) 86) (= (int-val op) 87) (= (int-val op) 92))) (not (vmw-str? t))) 0)
              (else (prim-return! argc (st-int (sys (int-val op) (+ t 24) (oop-size t) 0 0)))))))
-    ((= n 272)
+    ((272)
      (let ((o (arg! argc 1)))
        (if (or (not (vmw-str? o)))
            0
            (let ((r (vmw-spawn! (arg! argc 1))))
              (prim-return! argc (if (< r 0) st-nil (st-int r)))))))
-    ((= n 273)
+    ((273)
      (let ((id (arg! argc 1)) (m (arg! argc 2)))
        (if (or (not (int? id)) (< (int-val id) 0) (not (vmw-str? m)))
            0
            (prim-return! argc (st-int (vmw-sys-id vmw-op-send (int-val id) (+ m 24) (oop-size m)))))))
-    ((= n 274)
+    ((274)
      (let ((id (arg! argc 1)))
        (if (or (not (int? id)) (< (int-val id) 0))
            0
@@ -626,18 +626,18 @@
                    (let ((s (oop-alloc cls-string fmt-bytes k)))
                      (sys vmw-op-fetch (+ s 24) k 0 0)
                      (prim-return! argc s))))))))
-    ((= n 275)
+    ((275)
      ; primState: id (bits VMS_*), ou primState: id detail: true (aussi le placement, bit 64)
      (let ((id (arg! argc 1)) (detail (if (= argc 2) (= (arg! argc 2) st-true) 0)))
        (if (or (not (int? id)))
            0
            (prim-return! argc (st-int (vmw-sys-id vmw-op-state (int-val id) (if detail "1" 0) (if detail 1 0)))))))
-    ((= n 276)
+    ((276)
      (let ((id (arg! argc 1)))
        (if (or (not (int? id)))
            0
            (prim-return! argc (st-int (vmw-sys-id vmw-op-kill (int-val id) 0 0))))))
-    ((= n 277)
+    ((277)
      (let ((id (arg! argc 1)))
        (if (or (not (int? id)))
            0
@@ -649,7 +649,7 @@
                    (let ((s (oop-alloc cls-string fmt-bytes k)))
                      (sys vmw-op-fetch (+ s 24) k 0 0)
                      (prim-return! argc s))))))))
-    ((= n 278)
+    ((278)
      (let ((id (arg! argc 1)) (k (arg! argc 2)))
        (if (or (not (int? id)) (and (!= k st-nil) (not (and (int? k) (>= (int-val k) 0)))))
            0
@@ -657,8 +657,8 @@
              (sb-int! b (int-val id)) (sb-putc! b 32)
              (if (= k st-nil) (sb-putc! b 45) (sb-int! b (int-val k)))
              (prim-return! argc (st-int (sys vmw-op-budget (sb-str b) (sb-len b) 0 0)))))))
-    ((= n 279) (set! vmw-sealed 1) (prim-return! argc st-true))
-    ((= n 280)
+    ((279) (set! vmw-sealed 1) (prim-return! argc st-true))
+    ((280)
      (if (vmw-str? (arg! argc 1))
          (begin
            (gc-ensure! (+ 65536 (* 64 (oop-size (arg! argc 1)))))
@@ -672,12 +672,12 @@
                          (oop-at-put! m m-source (arg! argc 1))
                          (prim-return! argc m)))))))
          0))
-    ((= n 281) (prim-return! argc (st-int heap-ptr)))
-    ((= n 282)
+    ((281) (prim-return! argc (st-int heap-ptr)))
+    ((282)
      (let ((c (arg! argc 1)))
        (cond ((= c (st-int 5)) (trap 5))
              (else (trap 4)))))
-    ((= n 283)
+    ((283)
      ; VmWorld class>>primBoot: options sources: anArray size: octets : VM enfant neuve
      ; (vmw-fresh-main! : tas, sources, service) ; numéro, ou nil
      (let ((o (arg! argc 1)) (a (arg! argc 2)) (z (arg! argc 3)))
@@ -702,7 +702,7 @@
                  0
                  (let ((r (sys vmw-op-spawn (sb-str args) (sb-len args) (sb-str items) (sb-len items))))
                    (prim-return! argc (if (< r 0) st-nil (st-int r)))))))))
-    ((= n 297)
+    ((297)
      ; Array>>primAllStringsMax: n : vrai si chaque élément est une String (classe exacte) d'au plus
      ; n octets (registre de données : tableau de chaînes vérifié d'un coup)
      (let ((rcv (arg! argc 0)) (m (arg! argc 1)))

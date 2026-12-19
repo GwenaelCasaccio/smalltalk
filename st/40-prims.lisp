@@ -124,9 +124,9 @@
 
 (define (run-prim! n argc)
   (let ((rcv (arg! argc 0)))
-    (cond
-      ((<= n 24) (run-prim-fast! n argc))
-      ((and (>= n 27) (<= n 29))
+    (case n
+      ((0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24) (run-prim-fast! n argc))
+      ((27 28 29)
        ; supprime le sélecteur de la pile et envoie
        (let ((sel (arg! argc 1)) (j 2))
          (while (<= j argc)
@@ -135,7 +135,7 @@
          (set! ip-sp (- ip-sp 1))
          (send! sel (- argc 1) 0)
          1))
-      ((= n 40)
+      ((40)
        (if (runtime-made-class? rcv)
            0
            (begin
@@ -143,7 +143,7 @@
              (if (gc-ensure-bounded! (+ 24 (* 8 (class-fixed rcv))))
                  (prim-return! argc (new-instance (arg! argc 0)))
                  0))))
-      ((= n 41)
+      ((41)
        (let ((k (arg! argc 1)))
          (if (and (int? k) (>= (int-val k) 0) (< (int-val k) 1000000000) (not (runtime-made-class? rcv)))
              ; taille calculée avant tout point sûr (new-too-big? et gc-ensure! peuvent collecter :
@@ -161,9 +161,9 @@
                          ((= (gc-ensure-bounded! bytes) 0) 0)
                          (else (prim-return! argc (new-sized (arg! argc 0) (int-val (arg! argc 1))))))))
              0)))
-      ((= n 50)
+      ((50)
        (if (int? (arg! argc 1)) (begin (st-putc (int-val (arg! argc 1))) (prim-return! argc rcv)) 0))
-      ((= n 51)
+      ((51)
        (if (int? (arg! argc 1)) (begin (put-int (int-val (arg! argc 1))) (prim-return! argc rcv)) 0))
       (else prim-unknown))))
 

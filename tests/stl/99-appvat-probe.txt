@@ -25,6 +25,8 @@ Multicœur — ok
 Navigateur de classes — ok
     prim 148 ×2  SystemDictionary>>primAllClasses
 Objets (base) — ok
+Optimiseur — ok
+    prim 359 ×1  StructureMirror>>optimizerControl:
 Plans — ok
     fs (6 '/' )
 Préférences — ok

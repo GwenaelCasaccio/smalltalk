@@ -43,12 +43,19 @@ Eval [
   d2 := Desktop on: (Screen width: 120 height: 40).
   (SharedSessionLauncher kinds collect: [:k | k first]) printNl.
   tool1 := AgendaTool joinShared: 'équipe' at: 'localhost:47646' in: d1.
-  (waitFor value: [tool1 shares notEmpty and: [tool1 shares first isReady]]) printNl.
+  "prêt, et son premier texte (salle vide) accusé par la salle (version 1) : une modification
+   envoyée avant l'accusé partait sur la version 0, refusée (conflit), et la salle reprise effaçait
+   l'événement"
+  (waitFor value: [tool1 shares notEmpty and: [tool1 shares first isReady and: [tool1 shares first version = 1]]]) printNl.
   c1 := tool1 shares first calendar.
   c1 name printNl.
   tool1 sync: [c1 event: 'Revue' at: '2026-11-12 14:00' for: 1 hour. tool1 edited: c1].
+  waitFor value: [tool1 shares first version = 2].
   tool2 := AgendaTool joinShared: 'équipe' at: 'localhost:47646' in: d2.
-  (waitFor value: [tool2 shares notEmpty and: [tool2 shares first calendar events size = 1]]) printNl.
+  "prêt (version de la salle reçue) : le même répertoire donne aussi l'événement à tool2, par le
+   fichier que tool1 vient d'écrire, avant qu'il ait rejoint la salle ; une modification faite
+   avant n'était pas envoyée"
+  (waitFor value: [tool2 shares notEmpty and: [tool2 shares first isReady and: [tool2 shares first calendar events size = 1]]]) printNl.
   tool2 shares first calendar events first title printNl.
   tool2 sync: [| c | c := tool2 shares first calendar. c removeEvent: c events first. tool2 edited: c].
   (waitFor value: [c1 events isEmpty]) printNl.

@@ -1,0 +1,23 @@
+true
+280
+nil
+#refused
+'aucun site à inliner (profil absent ou mégamorphe)'
+#optimized
+(#dot: #x )
+true
+true
+true
+true
+true
+'loop:n:  (optimisée)'
+'plain'
+1
+true
+imported, linked: false
+remembered: true
+reoptimized: 1
+linked: true 280
+warm event: #warm
+undone: méthode redéfinie ou retirée
+tool: Optimiseur true

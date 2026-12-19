@@ -170,6 +170,8 @@ Object subclass: ImageWriter [
   "aBlock reçoit l'image et s'exécute à la priorité la plus haute"
   snapshotDuring: aBlock [
     | old |
+    "méthodes optimisées et leurs profils, pour le démarrage à chaud (les liens ne sont pas gardés)"
+    Optimizer rememberForImage.
     excluded := self processor activeProcess.
     "son environnement et son répertoire courant sont notés à la première demande (Fs, un chemin
      relatif) : avant le parcours, sinon ils apparaîtraient pendant l'écriture"
@@ -696,7 +698,7 @@ Object subclass: ImageInspector [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Association BoxedFloat64 ByteArray Character CompiledMethod Context DbStubHandler
-  Dictionary Float ImageBytes ImageContract ImageFile ImageFormatError ImageHeader
-  ImageSectionWriter ImageStringSource LargePositiveInteger LispEnvironment LiveObjectMirror
-  MembraneRef Metaclass Object OrderedCollection Process Processor Proxy ProxyHandler SmallFloat64
-  SmallInteger String WeakRef WriteStream"
+  Dictionary Float ImageBytes ImageContract ImageFile ImageFormatError ImageHeader ImageSectionWriter
+  ImageStringSource LargePositiveInteger LispEnvironment LiveObjectMirror MembraneRef Metaclass Object
+  Optimizer OrderedCollection Process Processor Proxy ProxyHandler SmallFloat64 SmallInteger String WeakRef
+  WriteStream"

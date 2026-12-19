@@ -95,6 +95,8 @@ pub enum MemOp {
     FBin,
     FToText,
     TextToF,
+    /// `(irq-wanted)` : `Instr::IrqWanted` (sans opérande).
+    IrqWanted,
 }
 
 impl MemOp {
@@ -126,6 +128,7 @@ impl MemOp {
             "fbin" => (MemOp::FBin, 3),
             "float->text" => (MemOp::FToText, 2),
             "text->float" => (MemOp::TextToF, 2),
+            "irq-wanted" => (MemOp::IrqWanted, 0),
             _ => return None,
         })
     }
