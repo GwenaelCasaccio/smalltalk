@@ -205,14 +205,28 @@
   (let ((j (oop-at m m-jit)))
     (if (and (int? j) (< (int-val j) -1)) (stjit-profile-at (- -2 (int-val j))) 0)))
 
+;  primitive atteinte par le cache en ligne : son groupe est appelé directement (sa table de sauts)
+; quand elle est sans autorité (genre 0) et déjà vue par run-prim-dispatch! (prim-direct, 49-irq),
+; sans transfert en cours ni conteneur scellé : mêmes effets que do-prim! puis run-prim-dispatch!,
+; sans leurs contrôles. Les primitives de valeur des blocs (activées par do-prim!) ne sont jamais
+; notées, d'où le repli sur do-prim! ; le numéro vient d'une méthode vérifiée (numéro de la table
+; des primitives, plus petit que prim-max)
+(define (stjit-prim! p argc)
+  (let ((g (aref u8 prim-direct p)))
+    (if (and (> g 0) (not fwd-live) (not vmw-sealed))
+        (call (aref prim-groups g) p argc)
+        (do-prim! p argc))))
+
 (define (stjit-send! lit argc super pc sp ic ej)
   (set! ip-pc pc)
   (set! ip-sp sp)
-  ; le sélecteur est lu après le point sûr (une collecte le déplace)
   (gc-check!)
-  (let ((c ip-ctx) (moves gc-moves) (sel (oop-at ip-lits lit)))
+  ; le sélecteur n'est lu qu'après le point sûr (une collecte le déplace), et seulement par les
+  ; chemins qui en ont besoin (cache manqué, doesNotUnderstand:, envoi par l'interpréteur) : un
+  ; succès du cache n'en a pas besoin (16 instructions par envoi)
+  (let ((c ip-ctx) (moves gc-moves))
     (if ic
-        (let ((rcv (oop-at ip-ctx (- ip-sp (+ argc 1)))) (m 0))
+        (let ((rcv (oop-at c (- sp (+ argc 1)))) (m 0))
           (let ((cls (oop-class rcv)))
             ; cache en ligne ic = [classe][entrée ej][méthode][mc-epoch] (le cache global est vidé
             ; par toute modification de méthode et par la collecte : mc-epoch). La zone est partagée
@@ -222,42 +236,64 @@
             (if (and (= (load ic) cls) (= (load (+ ic 8)) ej) (= (load (+ ic 24)) mc-epoch))
                 (set! m (load (+ ic 16)))
                 (begin
-                  (set! m (lookup cls sel))
+                  (set! m (lookup cls (oop-at ip-lits lit)))
                   (stjit-prof-note! ej ic cls)
                   (if (> m 0)
                       (begin (if (or (young? cls) (young? m)) (set! mc-young 1))
                              (store ic cls) (store (+ ic 8) ej) (store (+ ic 16) m) (store (+ ic 24) mc-epoch))))))
           ; comme send!
           (cond
-            ((= m 0) (send-dnu! sel argc rcv))
-            ((= m -1) (fwd-fix-stack! (+ argc 1)) (send! sel argc 0))
+            ((= m 0) (send-dnu! (oop-at ip-lits lit) argc rcv))
+            ((= m -1) (fwd-fix-stack! (+ argc 1)) (send! (oop-at ip-lits lit) argc 0))
             (else
               (let ((p (meth-prim m)))
                 (cond ((= p 0) (stjit-activate! m argc))
                       ((< p 0) (if (prof-counting?) (prof-call! m)) (quick! p argc rcv m))
-                      ((begin (set! prim-method m) (if (prof-counting?) (prof-prim! m p argc) (do-prim! p argc))) 0)
+                      ((begin (set! prim-method m) (if (prof-counting?) (prof-prim! m p argc) (stjit-prim! p argc))) 0)
                       ; primitive en échec : elle a pu collecter, la méthode est relue dans sa racine
                       (else (prim-failed! argc)))))))
-        (send! sel argc super))
+        (send! (oop-at ip-lits lit) argc super))
     ; c est comparé par adresse au champ sender du nouveau contexte, que la collecte tient à jour : si c
     ; a bougé, ils diffèrent (pas d'appel direct) ; à la fin, une égalité de c avec ip-ctx ne vaut que
     ; si aucun objet n'a bougé (son adresse a pu être reprise par un autre contexte : run! reprend)
-    (if (and (!= ip-ctx c) (= ip-code stjit-trap) (not run-done) (< stjit-nest stjit-max-nest)
-             (= (oop-at ip-ctx c-sender) c))
-        (begin
-          (set! stjit-nest (+ stjit-nest 1))
-          (call ip-jit)
-          (set! stjit-nest (- stjit-nest 1))))
     ; ip-code : la méthode de c n'est plus compilée (version optimisée défaite, 32-optimized : piège
-    ; de la désoptimisation posé par ctx-cache! au retour)
-    (or run-done (!= ip-ctx c) (!= ip-pc pc) (!= gc-moves moves) (!= ip-code stjit-trap))))
+    ; de la désoptimisation posé par ctx-cache! au retour). Même contexte (primitive réussie, méthode
+    ; rapide) : un seul test de ip-ctx
+    (if (= ip-ctx c)
+        (or run-done (!= ip-pc pc) (!= gc-moves moves) (!= ip-code stjit-trap))
+        (begin
+          (if (and (= ip-code stjit-trap) (not run-done) (< stjit-nest stjit-max-nest)
+                   (= (oop-at ip-ctx c-sender) c))
+              (begin
+                (set! stjit-nest (+ stjit-nest 1))
+                (call ip-jit)
+                (set! stjit-nest (- stjit-nest 1))))
+          ; l'appel direct a pu revenir à c
+          (or run-done (!= ip-ctx c) (!= ip-pc pc) (!= gc-moves moves) (!= ip-code stjit-trap))))))
 
 ; SEND_SPECIAL depuis le code compilé : chemin rapide (30-interp : special-fast!), sinon comme
 ; stjit-send! ; après le chemin rapide, ip-pc est au point de reprise et le code continue
+; Le verdict d'un chemin rapide réussi est posé dans la cellule du site (classe, entrée ej,
+; primitive, mc-epoch) : le code traduit le lit sans chercher dans sp-cache. Jamais pendant les comptes
+; du profileur, le pas à pas ou un transfert paresseux (qui vident les caches en commençant :
+; mc-flush!), si bien que le code traduit ne relit pas ces drapeaux
 (define (stjit-special! lit argc super pc sp ic ej)
   (set! ip-pc pc)
   (set! ip-sp sp)
-  (if (special-fast! lit argc) 0 (stjit-send! lit argc super pc sp ic ej)))
+  (if (or (= ic 0) (prof-counting?) (stepping?) fwd-live)
+      (if (special-fast! lit argc) 0 (stjit-send! lit argc super pc sp ic ej))
+      (let ((cls (oop-class (oop-at ip-ctx (- sp (+ argc 1))))))
+        (let ((p (special-cached cls (oop-at ip-lits lit) argc)))
+          ; verdict posé avant la primitive (cls n'est pas gardé à travers elle) et retiré si elle échoue
+          (if p
+              (begin
+                (if (young? cls) (set! mc-young 1))
+                (store ic cls) (store (+ ic 8) ej) (store (+ ic 16) p) (store (+ ic 24) mc-epoch)))
+          (if (and p (run-prim! p argc))
+              0
+              ; la cellule peut garder le verdict d'un appel réussi : stjit-send! y prendrait le
+              ; numéro de la primitive pour une méthode
+              (begin (store ic 0) (stjit-send! lit argc super pc sp ic ej)))))))
 
 ;  activate! (méthode, pas un bloc) en une fois pour les envois du code compilé : contexte pris
 ; par ctx-alloc (recyclé ou alloué), arguments copiés d'un bloc, compte du JIT, contexte chargé ;
@@ -631,16 +667,27 @@
           (cond ((>= p 22) (sj! "(= (& r 3) 0)"))
                 ((= p 21) (sj! "1"))
                 (else (sj! "(& (& r a) 1)")))
-          (sj! " (if (not (or prof-counting step-proc fwd-live)) (let ((k ")
+          (sj! " (let ((k ")
           (cond ((>= p 22) (sj! "(load r)"))
                 ((= p 21) (sj! "(if (& r 3) (if (& r 1) cls-smallint cls-smallfloat) (load r))"))
                 (else (sj! "cls-smallint")))
           (sj! ")")
-          ; ensemble de sp-cache (30-interp, deux voies) : la voie 1 si la voie 0 est pour un autre couple
-          (sj! " (s1 ") (sj-lit! x) (sj! ")) (let ((e (+ sp-cache (<< (& (>> (^ k s1) 4) ") (sjn! (- sp-cache-size 1))
-          (sj! ") 6)))) (if (or (!= (load e) k) (!= (load (+ e 8)) s1)) (set! e (+ e 32)))")
-          (sj! " (if (and (= (load e) k) (= (load (+ e 8)) s1) (= (load (+ e 24)) mc-epoch) (= (load (+ e 16)) ")
-          (sjn! p) (sj! ")) (set! v ") (sj-special-value! p) (sj! "))))))")
+          (if (>= (sj-site! next) 0)
+              ; verdict du site, posé par stjit-special! : [classe][entrée ej][primitive][mc-epoch]
+              ; (une méthode posée par stjit-send! n'est jamais un numéro de 1 à 24) ; profileur, pas
+              ; à pas et transfert paresseux vident les caches (mc-flush!) et ne laissent pas reposer
+              ; de verdict : ils ne sont pas relus ici
+              (begin
+                (sj! " (ic (+ ib ") (sjn! (* 32 (sj-site! next))) (sj! ")))")
+                (sj! " (if (and (= (load ic) k) (= (load (+ ic 16)) ") (sjn! p)
+                (sj! ") (= (load (+ ic 24)) mc-epoch) (= (load (+ ic 8)) ej)) (set! v ") (sj-special-value! p) (sj! "))))"))
+              ; au-delà de 255 sites : ensemble de sp-cache (30-interp, deux voies), la voie 1 si la
+              ; voie 0 est pour un autre couple
+              (begin
+                (sj! " (s1 ") (sj-lit! x) (sj! ")) (if (not (or prof-counting step-proc fwd-live)) (let ((e (+ sp-cache (<< (& (>> (^ k s1) 4) ") (sjn! (- sp-cache-size 1))
+                (sj! ") 6)))) (if (or (!= (load e) k) (!= (load (+ e 8)) s1)) (set! e (+ e 32)))")
+                (sj! " (if (and (= (load e) k) (= (load (+ e 8)) s1) (= (load (+ e 24)) mc-epoch) (= (load (+ e 16)) ")
+                (sjn! p) (sj! ")) (set! v ") (sj-special-value! p) (sj! "))))))")))
           ; receveur et arguments écrits dans le contexte dans les deux cas : la pile reste celle de
           ; l'interpréteur (au-dessus de sp, une case garde la valeur de l'envoi, pas une plus ancienne
           ; que le GC et la mesure de la mémoire retenue des vats verraient encore)
@@ -917,9 +964,10 @@
 (define (sj-scond! a op d)
   (sj-flush! (- d 1))
   (if stjit-fusedv
-      (begin (set! stjit-fusedv 0)
-             (sj! (if (= op op-jump-false) " (if (not v) (begin" " (if v (begin"))
-             1)
+      (let ((fm stjit-fusedv))
+        (set! stjit-fusedv 0)
+        (sj! (if (= op op-jump-false) " (if (not v) (begin" " (if v (begin"))
+        fm)
       (begin
         (sj! " (let ((v ") (sj-val! (- d 1)) (sj! "))")
         (sj! " (if (= v ") (sj! (if (= op op-jump-false) "st-false" "st-true")) (sj! ") (begin")
@@ -928,27 +976,27 @@
   (if fm (sj! ") (begin")
       (begin (sj! ") (if (= v ") (sj! (if (= op op-jump-false) "st-true" "st-false")) (sj! ") (begin"))))
 (define (sj-scond-end! a d fm)
-  (if fm (sj! ")))")
+  (if fm (sj! (if (= fm 2) "))))" ")))"))
       (begin (sj! ") (begin (stjit-nonbool! ") (sjn! a) (sj! " v ") (sjn! (+ stjit-base (- d 1))) (sj! ") (return 1)))))"))))
 ; comparaison SEND_ARITH / INT_ARITH (pc, profondeur d) suivie du saut conditionnel à n : v vaut 1 ou 0
-; (chemin rapide), ou le booléen rendu par l'envoi, ramené à 1 ou 0 (sinon mustBeBoolean par la
-; machine à états) ; la let de v reste ouverte jusqu'à sj-scond-end!
+; (chemin rapide : la comparaison elle-même, en expression), ou le booléen rendu par l'envoi, ramené à
+; 1 ou 0 (sinon mustBeBoolean par la machine à états) ; les let de a, b et v restent ouvertes jusqu'à
+; sj-scond-end! (mode 2 : une de plus que le mode 1)
 (define (sj-sfuse! pc op d n)
   (let ((x (sj-byte (+ pc 1))) (y (sj-byte (+ pc 2))))
     (sj-flush! (- d 2))
-    (sj-ab-let! d " (v 0)")
-    (sj! " (if ") (sj-ints! y d)
-    (sj! " (if ") (sj-cond! y) (sj! " (set! v 1)) (begin")
+    (sj-ab-let! d 0)
+    (sj! " (let ((v (if ") (sj-ints! y d) (sj! " ") (sj-cond! y) (sj! " (begin")
     (sj-spill-ab! d)
     (if (= op op-int-arith)
-        (sj-int-slow! x n d)
+        (begin (sj-int-slow! x n d) (sj! " 0"))
         (begin
           (sj-send! x 1 0 n d)
-          (sj! " (set! v (load ") (sj-stk! (- d 2)) (sj! ")) (if (= v st-true) (set! v 1) (if (= v st-false) (set! v 0)")
-          (sj! " (begin (stjit-nonbool! ") (sjn! n) (sj! " v ") (sjn! (+ stjit-base (- d 2))) (sj! ") (return 1))))")))
-    (sj! "))")
+          (sj! " (let ((u (load ") (sj-stk! (- d 2)) (sj! "))) (if (= u st-true) 1 (if (= u st-false) 0")
+          (sj! " (begin (stjit-nonbool! ") (sjn! n) (sj! " u ") (sjn! (+ stjit-base (- d 2))) (sj! ") (return 1) 0))))")))
+    (sj! "))))")
     (sj-set! (- d 2) sk-mem 0)
-    (set! stjit-fusedv 1)))
+    (set! stjit-fusedv 2)))
 ; sortie de la boucle de rang k (sa variable w<k>) ; la boucle extérieure (k = 0) pose pc à sa fin
 (define (sj-sexit! k t)
   (sj! " (set! w") (sjn! k) (sj! " 0)")

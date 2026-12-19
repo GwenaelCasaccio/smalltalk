@@ -299,6 +299,8 @@
   ; tous les contextes anciens réécrits (ils ne sont plus tous mémorisés : 15-gc, ctx-old)
   (ctx-old-remember!)
   (set! fwd-live 1)
+  ; verdicts des sites du code traduit (31-stjit : stjit-special!), qui ne relisent pas fwd-live
+  (mc-flush!)
   (set! fwd-count (+ fwd-count 1))
   (set! mn-fix 1)
   (gc-minor!)

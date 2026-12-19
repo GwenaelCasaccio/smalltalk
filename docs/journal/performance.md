@@ -178,3 +178,59 @@ L'appel coûte maintenant ≈ 535 instructions, dont environ 80 d'aiguillage au 
 Bancs (instructions par unité, contre `bench/baseline.txt`) : icons −5,8 %, strings −5,2 %, compile −4,0 %, dbtree −3,6 %, dbcodec −2,4 %, pixels −1,4 %, calendar −1,3 %, cells −1,1 % ; fib, accessors, collection et loop, qui appellent peu de primitives, ne bougent pas ; blocks +0,6 %.
 
 Pour un tableau d'une fonction par primitive, il aurait fallu découper environ 360 primitives et remettre le tableau à jour à chaque redéfinition à chaud d'une fonction du runtime. Une table de sauts par groupe donne le même aiguillage direct, sans ces deux coûts.
+
+## Suite de l'interpréteur plus rapide (branche optim-suite, 2026-12-18)
+
+### 1. Primitives appelées directement depuis le code traduit
+
+`stjit-send!` (`st/31-stjit.lisp`) ne lit plus le sélecteur sur un succès du cache en ligne : seuls le cache manqué, `doesNotUnderstand:` et l'envoi par l'interpréteur en ont besoin (16 instructions par envoi). Le receveur est lu dans les locaux `c` et `sp`, et la sortie ne teste qu'une fois le contexte quand il n'a pas changé. Une primitive atteinte par le cache passe par `stjit-prim!` : une table `prim-direct` (`st/49-irq.lisp`, remplie par `prim-group-learn!` en même temps que `prim-group`) donne le groupe des primitives sans autorité (genre 0) déjà vues, appelé directement, sans `do-prim!` ni `run-prim-dispatch!`. Le numéro vient d'une méthode vérifiée (déclaré dans la table, donc plus petit que `prim-max`) ; les primitives de valeur des blocs ne sont jamais notées et passent toujours par `do-prim!`.
+
+Mesure : un appel de primitive depuis le code traduit (`primCount:` d'un octet, `--st-opt 0`) passe de 535 à ≈ 478 instructions de la VM. Bancs : strings −2,2 %, compile −1,1 %, pixels −0,65 %, icons et dbtree −0,3 % ; fib, accessors, collection et loop inchangés. Tests : lint, tous les programmes sous `ST_JIT_THRESHOLD=1`.
+
+### 2. Accès indexés : verdict par site au lieu de `sp-cache`
+
+Le code traduit calcule en ligne `at:`, `basicAt:`, `at:put:`, `size`, `class` et les opérations sur les bits (SEND_SPECIAL). Il cherchait le verdict de l'interpréteur dans `sp-cache` (hachage de la classe et du sélecteur, deux voies) et relisait trois drapeaux (profileur, pas à pas, transfert paresseux) à chaque accès. `stjit-special!` pose maintenant le verdict d'un chemin rapide dans la cellule du cache en ligne du site : [classe][entrée ej][primitive][mc-epoch]. Le code traduit la lit comme un cache en ligne ordinaire. `stjit-send!` met une méthode dans la même cellule (une adresse, jamais un numéro de 1 à 24). Quand la primitive échoue, la cellule est vidée avant le repli sur `stjit-send!`, qui sinon prenait le numéro pour une méthode (trouvé par `optimizerfuzz`). Le verdict est posé avant la primitive : la classe n'est pas gardée à travers elle (lint). Les trois drapeaux vident les caches quand ils se lèvent (`mc-flush!` : `fwd-forward-lazily!`, primitives du pas à pas, début des comptes du profileur), et aucun verdict n'est posé tant qu'ils sont levés : le code traduit ne les relit plus. Au-delà de 255 sites, le code garde l'ancienne recherche dans `sp-cache`.
+
+Le plan prévoyait que l'optimiseur sorte la garde des boucles. Le verdict par site atteint le même coût sans nouveau bytecode ni changement du contrat d'image, et sert aussi au code non optimisé.
+
+Mesure : `s basicAt: k` dans une boucle traduite passe de 149 à 114 instructions de la VM (boucle vide : 52). Bancs : collection −2,5 %, compile −1,7 %, icons −1,2 %, strings −1,15 % ; fib, accessors, loop, dbtree inchangés. Tests : lint, tous les programmes sous `ST_JIT_THRESHOLD=1`, suites de l'optimiseur (dont `optimizerfuzz`) aux seuils 1, pas à pas, débogueur, profileur, `become:`.
+
+### 3. Boucles traduites : comparaison en expression
+
+Une comparaison suivie d'un saut conditionnel (fusionnées par `sj-sfuse!`) liait `v` à 0 puis faisait `(set! v 1)` dans une branche ; elle est maintenant une expression, `(let ((v (if INTS COMPARAISON LENT))) …)`, le chemin lent rendant 0 ou 1 (mode 2 de `stjit-fusedv` : une `let` de plus à fermer). Boucle vide traduite : 52 → 48 instructions de la VM par tour ; boucle avec un test : 73 → 67 ; `(s basicAt: k) = 97` : 194 → 188.
+
+Non fait, mesuré ou examiné :
+- **Temporaires écrites une seule fois dans le contexte, aux sorties.** Les temporaires gardées dans des locaux sont écrites des deux côtés (local et contexte) : le GC, le débogueur et les fenêtres d'interruption lisent le contexte. Les écrire seulement avant chaque envoi, fenêtre et sortie de région gagnerait ≈ 5 instructions par tour, avec un risque sur chaque chemin de sortie.
+- **Incrément sans test de SmallInteger.** Après la comparaison du `to:do:`, le compteur est un SmallInteger sur le chemin rapide, mais le chemin lent rejoint le corps : il faudrait dédoubler le corps.
+- **Fenêtre d'interruption une fois tous les N tours** : `(irq-wanted)` coûte déjà 3 instructions.
+
+Bancs : comparés dans les mêmes conditions (deux lancements de suite, le cache des traductions sur disque change sinon les comptes de plusieurs %), ocollection −0,2 %, dictionary −0,25 %, collection −0,1 %, compile inchangé. Tests : lint, tous les programmes sous `ST_JIT_THRESHOLD=1`, suites de l'optimiseur au seuil 1.
+
+### 4. Inlining du Lisp : arguments purs substitués sans local
+
+Les deux compilateurs Lisp (`src/lang/opt.rs` : `pure_reader`, `param_reads`, `substitutable` ; `src/lang/lc/30-opt.lisp` : `lc-substitutable?`, même règle, même code octet pour octet, `tests/lc.rs`) substituaient dans le corps d'une fonction inlinée seulement les constantes et les variables ; une expression passait par un local temporaire (écrit puis relu). Une expression qui ne fait que lire (constantes, variables, opérations, `load`) est maintenant substituée telle quelle quand :
+- les arguments suivants ne font que lire aussi : rien n'est écrit entre son évaluation d'origine et sa lecture ;
+- le paramètre est lu une seule fois, hors d'une boucle ;
+- si elle lit la mémoire ou une globale, le corps n'exécute aucun code et n'écrit ni la mémoire ni ces globales.
+
+Cas courant : `(oop-at ctx (- sp (+ argc 1)))`, `(arg! argc n)`, les accesseurs des structures. Un dépassement dans l'argument se produit au même résultat, plus tard dans le corps, ou pas du tout si sa lecture est dans une branche non prise : il ne change qu'une erreur du runtime, pas un résultat.
+
+Mesure (bancs comparés dans les mêmes conditions, avec et sans) : −1,6 à −2,4 % partout (strings −2,25 %, compile −2,4 %, fib −2,4 %, icons −2,0 %, dbtree −2,1 %, desktop −2,1 %, blocks −2,25 %, collection −1,6 %), loop −0,3 %. Tests : `lang::opt` (substitution, ordre d'évaluation, mémoire et globales écrites par le corps), `tests/lc.rs`, lint, golden, lang, lisptest, lispdebug, jit, image, bootstrap, programmes Smalltalk, suites. `lang::debug` : `mid` lit son paramètre deux fois pour garder un local d'inlining à nommer.
+
+Deux tests sensibles au rythme, révélés sous `ST_JIT_THRESHOLD=1` (la CI n'y lance que les programmes) :
+- `imageheap` `testSameProcesses` compare l'image aux processus vivants au moment de son écriture (un processus d'un autre test pouvait naître ou finir entre l'écriture, faite par le premier test qui s'en sert, et ce test) ;
+- `optimizertypes` `testColdSiteInlinedFromTypes` : le site froid inliné gagne toujours un tiers (705 969 → 473 868 instructions au seuil 1), mais le code non optimisé a gagné plus que l'optimisé ; le seuil passe de deux tiers à trois quarts.
+
+### 5. Paires de bytecodes dans `run-fast!` : mesurées, abandonnées
+
+Essayé sans changer les bytecodes ni les compilateurs, mesuré sans le JIT des méthodes (`BENCH_ST_JIT=0 BENCH_ST_OPT=0`, chemin de la page web) :
+- `STORE_TEMP` suivi de `POP` (92 % des `STORE_TEMP`) en un seul aiguillage, et comparaison suivie de `JUMP_FALSE`/`JUMP_TRUE` faite sans empiler le booléen : **+0,3 à +2,9 %** (fib +1,9 %, loop +2,9 %). L'aiguillage de `run-fast!` est une table de sauts : il coûte moins que le test du bytecode suivant ajouté à chaque `STORE_TEMP` et à chaque résultat arithmétique.
+- Seulement une comparaison suivie de `JUMP_FALSE` (test fait dans la branche des comparaisons) : **neutre**, de −0,2 à +0,2 %.
+
+Aucune n'est gardée. Ce qui reste à gagner dans l'interpréteur est dans l'envoi et l'activation (caches par site, #109), pas dans l'aiguillage des bytecodes.
+
+### 6. Caches par site de l'interpréteur (#109) : mesurés, remplacés par la première voie du cache global dans `send!`
+
+Avec le JIT des méthodes actif (le binaire `st`), une bonne part du code reste interprétée : `run-fast!` fait 24 à 29 % des instructions de `desktop` et `dbtree`, `send!` + `mc-probe` + `op-h-send` environ 13 %. `mc-probe` coûte ≈ 45 instructions par appel (hachage, trois comparaisons). Un vrai cache par site demande un numéro de site dans le bytecode ; sans changer les bytecodes, la seule clé est le rang du littéral du sélecteur, partagé par les envois d'un même sélecteur dans une méthode. Un tel cache, rangé dans un objet préalloué par méthode (champ de plus des CompiledMethod), économiserait ≈ 15 instructions par envoi : ≈ 1,2 % sur `desktop`, au prix d'un nouveau contrat d'image, d'une migration et d'un objet de plus par méthode. Pas fait.
+
+Fait à la place, sans changer de format : `mc-probe` n'est pas inliné (trop grand), et `send!` teste maintenant sur place la première voie du cache global, l'appel à `mc-probe` (seconde voie) ne venant qu'en cas d'échec. Bancs (mêmes conditions, avec et sans) : accessors −1,7 %, dbtree −1,2 %, fib −1,1 %, blocks −0,8 %, icons −0,6 %, desktop −0,5 %, compile −0,1 %. Tests : lint, toutes les suites et tous les programmes Smalltalk, programmes sous `ST_JIT_THRESHOLD=1`.

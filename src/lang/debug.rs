@@ -504,7 +504,7 @@ mod tests {
                    (define k 10) (define v 1) (set! v 2)
                    (let ((h 5)) (print h))
                    (define (base n) (+ n k))
-                   (define (mid n) (* (base n) 2))
+                   (define (mid n) (* (base n) n))
                    (define (top n) (mid (+ n 1)))
                    (print (top 1))";
         let c = compiled(src);
@@ -534,7 +534,7 @@ mod tests {
         for f in ["base", "mid", "top"] {
             assert_eq!(func(d, f).folded, [0], "{f}");
         }
-        // locaux ajoutés par l'inlining : nommés d'après l'appelé
+        // locaux ajoutés par l'inlining : nommés d'après l'appelé (n lu deux fois par mid : un local)
         assert!(
             func(d, "top").locals.iter().any(|l| l == "mid/arg:n"),
             "{:?}",

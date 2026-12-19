@@ -300,6 +300,8 @@
   (set! prof-total 0)
   (set! prof-on 1)
   (set! prof-counting counts)
+  ; verdicts des sites du code traduit (31-stjit : stjit-special!), qui ne relisent pas prof-counting
+  (mc-flush!)
   (st-retune!)
   (run-retune!)
   (set! prof-last-alloc (alloc-total))

@@ -4,6 +4,7 @@
  immédiats ; octets forgés : ImageFormatError."
 TestCase subclass: ImageHeapTest [
   Inspector := nil.
+  Live := nil.
   ImageHeapTest class >> defaultTimeoutMs [ ^1200000 ]
   "image du système vivant, écrite une fois pour la classe"
   inspector [
@@ -12,6 +13,7 @@ TestCase subclass: ImageHeapTest [
       (Fs exists: '/imageheap') ifFalse: [Fs mkdir: '/imageheap'].
       p := '/imageheap/kernel.stimage'.
       Smalltalk gcAtOnce.
+      Live := self liveProcessPriorities.
       ImageWriter snapshot writeTo: p replacing: true.
       Inspector := ImageInspector read: p].
     ^Inspector
@@ -49,11 +51,16 @@ TestCase subclass: ImageHeapTest [
   "les processus vivants, sauf celui qui a écrit l'image (terminé dans l'image) et les minuteurs des
    attentes bornées (waitTimeoutMs:, priorité la plus haute) : ils naissent et meurent autour de chaque
    test, l'image peut avoir celui d'un test d'avant"
+  liveProcessPriorities [
+    ^((Process allProcesses reject: [:p | p == Processor activeProcess or: [p priority = Processor highestPriority]]) collect: [:p | p priority]) asArray sort
+  ]
+  "comparés aux processus vivants au moment où l'image a été écrite (par le premier test qui s'en
+   sert) : un processus d'un autre test (priorité 4) pouvait naître ou finir entre l'écriture et ce
+   test, selon le rythme (ST_JIT_THRESHOLD=1)"
   testSameProcesses [
-    | live image |
-    live := (Process allProcesses reject: [:p | p == Processor activeProcess or: [p priority = Processor highestPriority]]) collect: [:p | p priority].
+    | image |
     image := (self inspector processes reject: [:p | p priority = Processor highestPriority]) collect: [:p | p priority].
-    (self expect: image asArray sort) to equal: live asArray sort.
+    (self expect: image asArray sort) to equal: Live.
     (self expect: (self inspector processes allSatisfy: [:p | p contexts notEmpty])) to equal: true
   ]
   testInstanceCounts [

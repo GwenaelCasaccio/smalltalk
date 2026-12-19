@@ -138,9 +138,17 @@
 (define prim-max 512)
 (define prim-group 0)
 (define prim-groups 0)
+; groupe des primitives sans autorité (genre 0) déjà vues, 0 pour les autres : appel direct depuis le
+; code traduit (31-stjit : stjit-prim!), sans contrôle d'autorité ni de numéro
+(define prim-direct 0)
+
+(define (prim-group-learn! n k)
+  (aset! u8 prim-group n k)
+  (if (= (prim-genre-of n) 0) (aset! u8 prim-direct n k)))
 
 (define (prim-dispatch-init!)
   (set! prim-group (malloc prim-max))
+  (set! prim-direct (malloc prim-max))
   (let ((i 0))
     (while (< i prim-max)
       (aset! u8 prim-group i 0)
@@ -175,7 +183,7 @@
         (let ((r prim-unknown) (k 1))
           (while (and (= r prim-unknown) (<= k 11))
             (set! r (call (aref prim-groups k) n argc))
-            (if (and (!= r prim-unknown) (> n 0) (< n prim-max)) (aset! u8 prim-group n k))
+            (if (and (!= r prim-unknown) (> n 0) (< n prim-max)) (prim-group-learn! n k))
             (set! k (+ k 1)))
           (if (= r prim-unknown) 0 r)))))
 
@@ -206,6 +214,6 @@
       (let ((r prim-unknown) (k 1))
         (while (and (= r prim-unknown) (<= k 11))
           (set! r (call (aref prim-groups k) n argc))
-          (if (and (!= r prim-unknown) (> n 0) (< n prim-max)) (aset! u8 prim-group n k))
+          (if (and (!= r prim-unknown) (> n 0) (< n prim-max)) (prim-group-learn! n k))
           (set! k (+ k 1)))
         (if (= r prim-unknown) 0 r))))))
