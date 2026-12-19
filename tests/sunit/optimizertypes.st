@@ -118,7 +118,9 @@ TestCase subclass: OptimizerTypesTest [
     (self expect: (d other: 10)) to equal: 1055.
     20 timesRepeat: [d hot: true n: 1000].
     after := self instructionsOf: [d hot: true n: 1000].
-    "mesuré : 1 095 038 -> 494 075 instructions (le site froid inliné d'après les types)"
-    (self expect: after * 3 < (before * 2)) to beTrue
+    "mesuré : 1 095 038 -> 494 075 instructions (le site froid inliné d'après les types) ; depuis les
+     envois et primitives plus légers du code traduit (2026-12-19), 902 219 -> 473 140, et sous
+     ST_JIT_THRESHOLD=1 705 969 -> 473 868 : un tiers de moins, le seuil est à un quart"
+    (self expect: after * 4 < (before * 3)) to beTrue
   ]
 ]
