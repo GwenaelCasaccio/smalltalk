@@ -438,3 +438,28 @@ fn boot_object_is_a_fixed_point() {
     let obj = vm::lang::bootobj::BootObject::parse(&text).unwrap();
     assert!(obj.functions().count() > 300, "{} fonctions", obj.functions().count());
 }
+
+/// Point fixe de l'objet du noyau compilé (épique #299, étape 7 : `st/boot/kernel.stobj`) : le
+/// noyau chargé depuis lui (ou, à l'étage 0, compilé par le Lisp depuis ses sources) et recompilé par
+/// le compilateur Smalltalk redonne le même objet. Un fichier du noyau changé fait réécrire l'objet à
+/// côté (`kernel.stobj.new`, à mettre à la place).
+#[test]
+fn kernel_object_is_a_fixed_point() {
+    let img = common::st_image(1 << 25, || Some(Box::new(stl_fs())));
+    let mut vm = img.vm(&[Step::Load("Eval [ Transcript show: KernelObject text ]".into())]);
+    vm.set_fs(Box::new(stl_fs()));
+    vm.set_virtual_clock();
+    vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
+    let text = vm.text();
+    let file = root().join("st/boot/kernel.stobj");
+    if text[..] != vm::lang::bootobj::KERNEL_OBJECT[..] {
+        let new = file.with_extension("stobj.new");
+        fs::write(&new, &text).unwrap();
+        panic!(
+            "l'objet du noyau n'est plus celui de ses sources : le remplacer par l'objet obtenu ({}), \
+             reconstruire, puis relancer ce test (point fixe)",
+            new.display()
+        );
+    }
+    assert!(text.starts_with(b"stobj 1\n"));
+}

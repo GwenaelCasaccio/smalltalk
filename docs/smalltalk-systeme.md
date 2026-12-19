@@ -255,6 +255,29 @@ Avec les neuf modules, l'objet compte 468 fonctions :
 
 Le code du runtime passe de 393 651 à 377 844 instructions.
 
+### Objet du noyau compilé
+
+Le noyau Smalltalk n'est plus compilé à chaque démarrage. Il est chargé depuis un **objet du noyau compilé**, versionné : `st/boot/kernel.stobj` (épique #299, étape 7).
+- **Production** : `KernelObject text` (`st/kernel/99-xkernelobject.st`). Chaque fichier du noyau est analysé ; chacun de ses éléments est recompilé par le compilateur Smalltalk (`84-st*`), sans rien installer ni exécuter. Les méthodes sont compilées dans les classes du système en cours.
+- **Contenu** (texte, une ligne par élément, dans l'ordre du chargement) : pour chaque fichier, sa taille et son hachage (`String>>hash`), puis :
+  - classes, variables d'instance, méthodes ;
+  - variables de classe, avec la méthode de leur valeur initiale ;
+  - do-its et `Eval` ;
+  - composites.
+- **Méthodes** : champs, lignes, noms des temporaires, bytecodes en hexadécimal, un littéral par ligne :
+  - entier, grand entier, flottant (bits), caractère ;
+  - chaîne, symbole, tableau, octets ;
+  - liaison d'une globale ou d'une variable de classe ;
+  - bloc imbriqué.
+- **Sources des méthodes** : un intervalle du fichier embarqué, ramené à la marge comme le fait `StParser>>sliceFrom:to:`.
+- **Chargement** : un module du runtime, `SysRtKernel`, lié par l'objet de l'amorçage. Il remplace la compilation des sources au démarrage de `st`, des harnais et de la page web (`st-load-kernel-items!`).
+  - L'objet arrive dans la VM comme l'élément de démarrage nommé `k` (`Vm::set_kernel_object`), que les VM enfants reprennent.
+  - Une méthode est construite avec ses objets gardés dans les racines du runtime, puis installée par `method-install!` (vérifiée et gelée) ; un do-it est vérifié puis exécuté.
+  - Si un fichier ne correspond pas (taille, hachage, ordre), rien n'est chargé et le noyau est compilé depuis ses sources. C'est aussi le cas avec `--kernel DIR`.
+- **Point fixe** : le noyau chargé depuis l'objet, ou compilé par le Lisp à l'étage 0, redonne le même objet (`kernel_object_is_a_fixed_point`, sous les deux étages en CI). Un fichier du noyau changé fait réécrire l'objet à côté (`kernel.stobj.new`).
+
+Le noyau compte 235 fichiers. L'objet fait 8,2 Mo (1,8 Mo compressé). Sa production prend 68 à 76 s, et le démarrage sans image passe de 3,9 à 2,75 s.
+
 ## Pragmas des fonctions
 
 | Pragma | Sens | Lisp |

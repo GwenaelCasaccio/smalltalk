@@ -214,7 +214,7 @@ TestCase subclass: SysLispTest [
     <timeout: 600000>
     | c defs before booted other name |
     c := self runtime.
-    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage).
+    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel).
     booted := SysRuntime isBooted.
     other := booted ifTrue: [#lisp] ifFalse: [#smalltalk].
     SysRuntime moduleNames do: [:m | (self expect: m -> (c modeOf: m)) to equal: m -> (booted ifTrue: [#smalltalk] ifFalse: [#lisp])].

@@ -27,13 +27,28 @@ use crate::instr::Instr;
 /// L'objet de l'amorçage du runtime Smalltalk, versionné avec les sources (`st/boot/`).
 pub static RUNTIME_OBJECT: &str = include_str!("../../st/boot/runtime.sysobj");
 
+/// L'objet du noyau compilé (épique #299, étape 7 : `st/kernel/99-xkernelobject.st`), lu par le
+/// chargeur du runtime (`SysRtKernel`) au lieu de compiler les sources du noyau.
+pub static KERNEL_OBJECT: &[u8] = include_bytes!("../../st/boot/kernel.stobj");
+
+/// Étage 0 de l'amorçage (`ST_BOOT_LISP=1`) : runtime tout en Lisp et noyau compilé depuis ses sources.
+pub fn stage0() -> bool {
+    std::env::var_os("ST_BOOT_LISP").is_some_and(|v| v != "0")
+}
+
+/// L'objet du noyau à donner à la VM (`Vm::set_kernel_object`), sauf à l'étage 0.
+pub fn kernel_object() -> Option<std::sync::Arc<[u8]>> {
+    static OBJECT: OnceLock<std::sync::Arc<[u8]>> = OnceLock::new();
+    (!stage0()).then(|| OBJECT.get_or_init(|| std::sync::Arc::from(KERNEL_OBJECT)).clone())
+}
+
 /// L'objet de l'amorçage du runtime, lu une fois ; None sous `ST_BOOT_LISP=1` (étage 0 : le runtime
 /// tout en Lisp, pour reconstruire un objet abîmé ou comparer).
 pub fn runtime_object() -> Option<&'static BootObject> {
     static OBJECT: OnceLock<Option<BootObject>> = OnceLock::new();
     OBJECT
         .get_or_init(|| {
-            if std::env::var_os("ST_BOOT_LISP").is_some_and(|v| v != "0") {
+            if stage0() {
                 return None;
             }
             Some(BootObject::parse(RUNTIME_OBJECT).unwrap_or_else(|e| panic!("st/boot/runtime.sysobj : {e}")))

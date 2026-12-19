@@ -386,3 +386,38 @@ Les fonctions de ces fichiers servent dès le démarrage du runtime, avant le no
   - chaque oracle compare le Lisp d'origine et le module, puis rend au module son mode d'avant ;
   - le changement de mode va de l'étage du runtime à l'autre puis revient ;
   - le réglage par module porte sur `op-has-literal?`, une fonction restée en Lisp et inlinée par le désassembleur.
+
+## Étape 7a (#307) : objet du noyau compilé
+
+**Décision** (avec l'utilisateur) : compiler le noyau par `84-st*` à chaque démarrage prendrait environ 2 min 30 s (5,1 Mo à 33 Ko/s), dans chaque binaire de test. On ne commence pas par accélérer le compilateur (#325) : comme à l'étape 6, le noyau compilé devient un objet versionné.
+
+**Fait.**
+- **Écrivain** : `KernelObject` (`st/kernel/99-xkernelobject.st`). Il recompile chaque élément de chaque fichier sans l'installer ni l'exécuter. Les méthodes sont compilées dans les classes finales : une méthode redéfinie par un `extend` d'un fichier suivant garde ainsi sa première version à sa place dans l'ordre.
+- **Format** :
+  - texte d'une ligne par élément ;
+  - sources des méthodes données par un intervalle du fichier, ramené à la marge comme le fait le parser. Écrites en hexadécimal, elles faisaient 38 % de l'objet ; avec les intervalles, il perd 32 % ;
+  - littéraux par leur nom.
+
+  Format décrit en tête du fichier.
+- **Chargeur** : module du runtime `SysRtKernel`, en Smalltalk système, lié par `runtime.sysobj`. Le Lisp n'en garde qu'une ébauche (`kernel-object-load!` qui rend −1), pour l'étage 0.
+  - Il remplace la boucle de compilation de `st-cli-main!` et de `stt-main!` (`st-load-kernel-items!`).
+  - Les sources restent notées pour les conteneurs et les outils (`kernel-sources`).
+- **Typage et effets** : le vérificateur des types a trouvé trois vrais défauts dans la première écriture du chargeur :
+  - la superclasse gardée à travers le `gc-ensure!` d'un élément de classe ;
+  - le tableau des littéraux sur la pile pendant la lecture d'un littéral, qui peut collecter (grand entier) ;
+  - une adresse d'octets passée comme objet.
+
+  Les objets en construction passent maintenant par les racines du runtime (`root-add!`, relus après chaque littéral).
+- **Élément de démarrage nommé `k`** (`Vm::set_kernel_object`, `fs::BOOT_ITEM`) : posé par `st`, les harnais et la page, sauf à l'étage 0 et avec `--kernel DIR`. Les VM enfants le reprennent. Les conteneurs démarrés à vide compilent encore leurs sources (étape 7b).
+- **Garde** : taille et hachage de chaque source (`String>>hash`, le `mem-hash` de la VM). Un fichier changé sans objet refait ne le fait pas prendre : le noyau est compilé depuis ses sources, et le test de point fixe échoue.
+- **Défaut trouvé en comparant les méthodes** : `-` marquait à la fois « pas de sélecteur » (bloc) et le sélecteur `-`. Les blocs sont maintenant notés `.`.
+
+**Mesures** :
+- 235 fichiers ;
+- objet de 8,2 Mo, 1,8 Mo compressé ;
+- production en 76 s dans la CLI, 68 s dans le harnais ;
+- démarrage de `st` sans image : 3,90 s → 2,75 s.
+
+**Vérifications** :
+- toutes les méthodes installées sont identiques sous les deux étages (90 558 méthodes : champs, bytecodes, littéraux, sources, lignes, noms ; seules les valeurs des variables de classe diffèrent, selon le rythme du lancement) ;
+- point fixe dans le harnais (`kernel_object_is_a_fixed_point`) sous les deux étages.

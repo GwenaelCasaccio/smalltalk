@@ -73,10 +73,7 @@ const DRIVER: &str = "
           (begin
             (set! gc-heap-initial 16777216)
             (om-init! 67108864)
-            (let ((i 0))
-              (while (< i nk)
-                (if (= (st-load-kernel! (boot-item (+ 1 (* 2 i))) (boot-item (+ 2 (* 2 i)))) 0) (trap 9))
-                (set! i (+ i 1))))
+            (if (= (st-load-kernel-items! nk) 0) (trap 9))
             (st-kernel-loaded!)
             (boot-image-save!)))
       (set! st-compiler after)
@@ -226,6 +223,9 @@ impl StImage {
     fn raw_vm(&self, items: Vec<Vec<u8>>, save: bool) -> vm::Vm {
         let mut vm = self.compiled.vm(1 << 16).unwrap();
         vm.set_boot_items(items);
+        if let Some(k) = vm::lang::bootobj::kernel_object() {
+            vm.set_kernel_object(k);
+        }
         vm.set_image(vm::vm::ImageConfig {
             path: self.image.clone(),
             fingerprint: self.fingerprint,

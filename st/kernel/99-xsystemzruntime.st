@@ -29,7 +29,7 @@ Object subclass: SysRuntime [
   ]
   "le runtime a été construit avec l'objet de l'amorçage (pas sous ST_BOOT_LISP=1)"
   SysRuntime class >> isBooted [ ^LispEnvironment runtime fileNames anySatisfy: [:n | n startsWith: 'boot/'] ]
-  SysRuntime class >> moduleNames [ ^#(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage) ]
+  SysRuntime class >> moduleNames [ ^#(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel) ]
   SysRuntime class >> sourceOf: aModuleName [
     aModuleName = #SysRtUnicode ifTrue: [^self unicodeSource].
     aModuleName = #SysRtNumbers ifTrue: [^self numbersSource].
@@ -40,6 +40,7 @@ Object subclass: SysRuntime [
     aModuleName = #SysRtStats ifTrue: [^self statsSource].
     aModuleName = #SysRtFuzz ifTrue: [^self fuzzSource].
     aModuleName = #SysRtImage ifTrue: [^self imageSource].
+    aModuleName = #SysRtKernel ifTrue: [^self kernelSource].
     ^SysCompileError new signal: 'module du runtime inconnu : ' , aModuleName
   ]
   "un compilateur qui a installé les modules (pour en changer le mode)"
@@ -3923,6 +3924,430 @@ Object subclass: SysRuntime [
   SysRtImage class >> clsSuper [ <constant> ^0 ]
   SysRtImage class >> clsMcount [ <constant> ^8 ]
   SysRtImage class >> quickSetter [ <constant> ^-1000 ]
+]' ]
+  "objet du noyau compilé (épique #299, étape 7) : chargé au démarrage à la place des sources du noyau"
+  SysRuntime class >> kernelSource [ ^'SysModule subclass: SysRtKernel [
+  "objet du noyau compilé (st/boot/kernel.stobj, écrit par KernelObject, 99-xkernelobject.st) : texte
+   lu ligne par ligne ; Pos : position de lecture, Src : source du fichier en cours (positions des
+   sources des méthodes), Unit : son nom (unité des catégories), Buf : nom lu (chaîne C)"
+  Pos := 0.
+  Src := 0.
+  Unit := 0.
+  Buf := 0.
+  FileIndex := 0.
+  "le noyau chargé depuis l''objet obj (chaîne C), après les sources notées (kernel-source-note!) :
+   -1 si l''objet ne correspond pas à elles (rien n''est fait), 0 si le chargement a échoué, 1 sinon"
+  SysRtKernel class >> load: obj [
+    <lisp: ''kernel-object-load!''>
+    | ok |
+    (self matches: obj) ifFalse: [^-1].
+    Buf = 0 ifTrue: [Buf := Lisp call: ''xmalloc'' with: 65536].
+    Pos := obj.
+    FileIndex := 0.
+    self skipLine.
+    ok := 1.
+    [ok = 1 and: [(Memory u8At: Pos) ~= 0]] whileTrue: [ok := self item].
+    Lisp at: ''load-unit'' put: 0.
+    ^ok
+  ]
+  "les fichiers de l''objet sont les sources notées, dans le même ordre, de mêmes tailles et mêmes
+   hachages (String>>hash : mem-hash sur 30 bits)"
+  SysRtKernel class >> matches: obj [
+    | ks n i src |
+    ks := Lisp at: ''kernel-sources''.
+    ks = 0 ifTrue: [^false].
+    n := (Memory at: ks + 8) quo: 2.
+    Pos := obj.
+    (self isWord: ''stobj'') ifFalse: [^false].
+    self skipWord.
+    self readInt = 1 ifFalse: [^false].
+    i := 0.
+    [(Memory u8At: Pos) ~= 0] whileTrue: [
+      self skipLine.
+      (self isWord: ''file'') ifTrue: [
+        self skipWord.
+        i >= n ifTrue: [^false].
+        (self sameName: (Lisp call: ''vec-get'' with: ks with: 2 * i)) ifFalse: [^false].
+        src := Lisp call: ''vec-get'' with: ks with: 2 * i + 1.
+        self readInt = (Memory stringLength: src) ifFalse: [^false].
+        self readInt = ((Memory hash: src count: (Memory stringLength: src)) bitAnd: 1073741823) ifFalse: [^false].
+        i := i + 1]].
+    ^i = n
+  ]
+  "le mot lu est la chaîne C s ; Pos passe le mot"
+  SysRtKernel class >> sameName: s [
+    | k |
+    k := 0.
+    [(Memory u8At: Pos + k) > 32 and: [(Memory u8At: Pos + k) = (Memory u8At: s + k)]] whileTrue: [k := k + 1].
+    ((Memory u8At: Pos + k) <= 32 and: [(Memory u8At: s + k) = 0]) ifFalse: [^false].
+    Pos := Pos + k.
+    (Memory u8At: Pos) = 32 ifTrue: [Pos := Pos + 1].
+    ^true
+  ]
+  SysRtKernel class >> item [
+    (self isWord: ''file'') ifTrue: [^self file].
+    ((self isWord: ''doit'') or: [self isWord: ''eval'']) ifTrue: [self skipLine. ^self doIt].
+    (self isWord: ''class'') ifTrue: [^self classItem].
+    (self isWord: ''composite'') ifTrue: [^self composite].
+    ^self fail: ''kernel object: unknown item''
+  ]
+  SysRtKernel class >> file [
+    | ks |
+    ks := Lisp at: ''kernel-sources''.
+    Unit := Lisp call: ''vec-get'' with: ks with: 2 * FileIndex.
+    Src := Lisp call: ''vec-get'' with: ks with: 2 * FileIndex + 1.
+    FileIndex := FileIndex + 1.
+    Lisp at: ''load-unit'' put: Unit.
+    self skipLine.
+    ^1
+  ]
+  SysRtKernel class >> fail: msg [
+    Lisp call: ''load-error!'' with: 0 with: msg.
+    ^0
+  ]
+  "do-it : méthode vérifiée, exécutée ; sa valeur dans st-result"
+  SysRtKernel class >> doIt [
+    | m |
+    m := self topMethod.
+    (Lisp call: ''method-verify-top!'' with: m with: (self oop: m at: 6)) ifFalse: [^self fail: (Lisp at: ''vf-msg'')].
+    Lisp at: ''st-result'' put: (Lisp call: ''st-run-method'' with: m with: (Lisp at: ''st-nil'')).
+    ^1
+  ]
+  SysRtKernel class >> classItem [
+    | kind name sup c cat |
+    Lisp call: ''gc-ensure!'' with: 65536.
+    self skipWord.
+    kind := (self isWord: ''define'') ifTrue: [0] ifFalse: [(self isWord: ''extend'') ifTrue: [1] ifFalse: [2]].
+    self skipWord.
+    name := Lisp call: ''strdup'' with: self readName.
+    sup := Lisp at: ''st-nil''.
+    kind = 0 ifTrue: [
+      sup := Lisp call: ''find-class'' with: self readName.
+      sup = 0 ifTrue: [^self fail: ''unknown superclass'']].
+    kind = 0 ifFalse: [self skipWord].
+    self readInt.
+    cat := 0.
+    (self isWord: ''-'') ifFalse: [cat := self readHexName].
+    self skipLine.
+    c := Lisp call: ''find-class'' with: name.
+    kind = 0
+      ifTrue: [(c = 0 or: [(Lisp call: ''class-super'' with: c) ~= sup]) ifTrue: [Lisp call: ''class-define!'' with: name with: sup]]
+      ifFalse: [c = 0 ifTrue: [^self fail: ''unknown class'']].
+    Lisp call: ''cat-note!'' with: name with: (kind = 0 ifTrue: [cat] ifFalse: [0]) with: Unit.
+    [self isWord: ''endclass''] whileFalse: [| r |
+      r := self classEntry: name kind: kind.
+      r = 1 ifFalse: [^r]].
+    self skipLine.
+    ^1
+  ]
+  SysRtKernel class >> classEntry: name kind: kind [
+    | v side m target cv a |
+    (self isWord: ''ivars'') ifTrue: [
+      kind = 2 ifTrue: [^self fail: ''class-side instance variables are not supported''].
+      self skipWord.
+      v := Lisp call: ''vec-new''.
+      [(Memory u8At: Pos) > 32] whileTrue: [Lisp call: ''vec-push!'' with: v with: (Lisp call: ''strdup'' with: self readName)].
+      self skipLine.
+      (Lisp call: ''class-add-ivars!'' with: (Lisp call: ''find-class'' with: name) with: v) ifFalse: [
+        ^self fail: ''cannot add instance variables: shape fixed by the runtime''].
+      ^1].
+    (self isWord: ''method'') ifTrue: [
+      self skipWord.
+      side := self isWord: ''c''.
+      self skipLine.
+      m := self topMethod.
+      target := Lisp call: ''find-class'' with: name.
+      side ifTrue: [target := Lisp call: ''oop-class'' with: target].
+      (Lisp call: ''method-install!'' with: target with: (self oop: m at: 5) with: m) ifFalse: [^self fail: (Lisp at: ''vf-msg'')].
+      ^1].
+    (self isWord: ''cvar'') ifTrue: [
+      self skipWord.
+      cv := Lisp call: ''strdup'' with: self readName.
+      self skipLine.
+      Lisp call: ''class-add-cvar!'' with: (Lisp call: ''find-class'' with: name) with: cv.
+      self doIt = 1 ifFalse: [^0].
+      a := Lisp call: ''class-cvar-own'' with: (Lisp call: ''find-class'' with: name) with: cv.
+      Lisp call: ''oop-at-put!'' with: a with: 1 with: (Lisp at: ''st-result'').
+      ^1].
+    ^self fail: ''kernel object: unknown class entry''
+  ]
+  "définition d''un composite : Composite class>>defineFromSource: (83-composite.st), qui rend nil ou
+   le message d''erreur"
+  SysRtKernel class >> composite [
+    | s r |
+    self skipWord.
+    Lisp call: ''gc-ensure!'' with: 4096 + (self wordLength quo: 2).
+    s := self readHexObject: (Lisp at: ''cls-string'').
+    self skipLine.
+    r := Lisp call: ''st-send1'' with: (self oop: (Lisp call: ''global-find'' with: ''Composite'') at: 1)
+      with: (Lisp call: ''st-symbol'' with: ''defineFromSource:'') with: s.
+    (Lisp call: ''bytes-obj?'' with: r) ifTrue: [^self fail: (Lisp call: ''oop-cstr'' with: r)].
+    ^1
+  ]
+  "--- méthodes : place réservée d''un coup pour la méthode et ses blocs (aucune collecte pendant
+   leur construction : les objets restent dans des locales)"
+  SysRtKernel class >> topMethod [
+    <returns: ''Oop''>
+    Lisp call: ''gc-ensure!'' with: self methodBound.
+    ^self method
+  ]
+  "majorant des octets alloués par la méthode qui commence en Pos (texte jusqu''à son end, sources)"
+  SysRtKernel class >> methodBound [
+    | p depth bytes |
+    p := Pos.
+    depth := 0.
+    bytes := 4096.
+    [| q |
+      q := p.
+      [(Memory u8At: q) ~= 10 and: [(Memory u8At: q) ~= 0]] whileTrue: [q := q + 1].
+      bytes := bytes + (16 * (q - p + 1)).
+      ((Memory u8At: p) = 99 and: [(Memory u8At: p + 1) = 109]) ifTrue: [depth := depth + 1].
+      ((Memory u8At: p) = 101 and: [(Memory u8At: p + 1) = 110 and: [(Memory u8At: p + 2) = 100]]) ifTrue: [depth := depth - 1].
+      ((Memory u8At: p) = 115 and: [(Memory u8At: p + 4) = 97]) ifTrue: [bytes := bytes + (2 * (q - p))].
+      p := q + 1.
+      depth > 0 and: [(Memory u8At: q) ~= 0]] whileTrue.
+    ^bytes
+  ]
+  "une méthode (et ses blocs) : chaque objet construit est gardé dans les racines du runtime (relu
+   après chaque littéral : un grand entier peut collecter), la méthode faite à la fin"
+  SysRtKernel class >> method [
+    <returns: ''Oop''>
+    | nargs ntemps stack prim nl meta ri m i k v roots |
+    ri := Memory at: (Lisp at: ''st-roots'') + 8.
+    self skipWord.
+    nargs := self readInt.
+    ntemps := self readInt.
+    stack := self readInt.
+    prim := self readInt.
+    "sélecteur, ou . pour un bloc (- est un sélecteur)"
+    (self isWord: ''.'')
+      ifTrue: [self skipWord. Lisp call: ''root-add!'' with: (Lisp at: ''st-nil'')]
+      ifFalse: [Lisp call: ''root-add!'' with: (Lisp call: ''st-symbol'' with: self readName)].
+    Lisp call: ''root-add!'' with: (Lisp call: ''find-class'' with: self readName).
+    meta := self readInt.
+    nl := self readInt.
+    self skipLine.
+    Lisp call: ''root-add!'' with: self source.
+    self skipWord.
+    k := self countWords.
+    Lisp call: ''root-add!'' with: (Lisp call: ''array-new'' with: k).
+    i := 0.
+    [i < k] whileTrue: [Lisp call: ''oop-at-put!'' with: (Lisp call: ''root-get'' with: ri + 3) with: i with: (self readInt << 1) + 1. i := i + 1].
+    self skipLine.
+    self skipWord.
+    k := self countWords.
+    Lisp call: ''root-add!'' with: (Lisp call: ''array-new'' with: k).
+    i := 0.
+    [i < k] whileTrue: [
+      (self isWord: ''-'')
+        ifTrue: [self skipWord. Lisp call: ''oop-at-put!'' with: (Lisp call: ''root-get'' with: ri + 4) with: i with: (Lisp at: ''st-nil'')]
+        ifFalse: [
+          v := Lisp call: ''st-string'' with: self readName.
+          Lisp call: ''oop-at-put!'' with: (Lisp call: ''root-get'' with: ri + 4) with: i with: v].
+      i := i + 1].
+    self skipLine.
+    self skipWord.
+    Lisp call: ''root-add!'' with: (self readHexObject: (Lisp at: ''cls-bytearray'')).
+    self skipLine.
+    Lisp call: ''root-add!'' with: (Lisp call: ''array-new'' with: nl).
+    i := 0.
+    [i < nl] whileTrue: [
+      v := self literal.
+      Lisp call: ''oop-at-put!'' with: (Lisp call: ''root-get'' with: ri + 6) with: i with: v.
+      i := i + 1].
+    self skipLine.
+    m := Lisp call: ''oop-alloc'' with: (Lisp at: ''cls-method'') with: 0 with: self methodSize.
+    roots := Lisp at: ''st-roots''.
+    Lisp call: ''oop-at-put!'' with: m with: 0 with: (nargs << 1) + 1.
+    Lisp call: ''oop-at-put!'' with: m with: 1 with: (ntemps << 1) + 1.
+    Lisp call: ''oop-at-put!'' with: m with: 2 with: (stack << 1) + 1.
+    Lisp call: ''oop-at-put!'' with: m with: 3 with: (Lisp call: ''root-get'' with: ri + 6).
+    Lisp call: ''oop-at-put!'' with: m with: 4 with: (Lisp call: ''root-get'' with: ri + 5).
+    Lisp call: ''oop-at-put!'' with: m with: 5 with: (Lisp call: ''root-get'' with: ri).
+    Lisp call: ''oop-at-put!'' with: m with: 6 with: (meta = 1
+      ifTrue: [Lisp call: ''oop-class'' with: (Lisp call: ''root-get'' with: ri + 1)]
+      ifFalse: [Lisp call: ''root-get'' with: ri + 1]).
+    Lisp call: ''oop-at-put!'' with: m with: 7 with: (prim << 1) + 1.
+    Lisp call: ''oop-at-put!'' with: m with: 8 with: (Lisp call: ''root-get'' with: ri + 2).
+    Lisp call: ''oop-at-put!'' with: m with: 9 with: (Lisp call: ''root-get'' with: ri + 3).
+    Lisp call: ''oop-at-put!'' with: m with: 10 with: (Lisp call: ''root-get'' with: ri + 4).
+    Memory at: roots + 8 put: ri.
+    ^m
+  ]
+  SysRtKernel class >> methodSize [ <constant> ^12 ]
+  "src - | src at DÉBUT FIN (source du fichier, ramené à la marge) | src x HEX"
+  SysRtKernel class >> source [
+    <returns: ''Oop''>
+    | s from to |
+    self skipWord.
+    (self isWord: ''-'') ifTrue: [self skipLine. ^Lisp at: ''st-nil''].
+    (self isWord: ''x'') ifTrue: [self skipWord. s := self readHexObject: (Lisp at: ''cls-string''). self skipLine. ^s].
+    self skipWord.
+    from := self readInt.
+    to := self readInt.
+    self skipLine.
+    s := Lisp call: ''oop-alloc'' with: (Lisp at: ''cls-string'') with: 1 with: (self sliceFrom: from to: to into: 0).
+    "aucun point sûr dans sliceFrom:to:into: : l''adresse des octets reste juste"
+    self sliceFrom: from to: to into: (s + 24 as: ''Word'').
+    ^s
+  ]
+  "Src[from, to) ; les lignes suivantes perdent jusqu''à col blancs de tête (col : blancs de tête de
+   la ligne de from), comme StParser>>sliceFrom:to: ; écrit en out (si out n''est pas 0), rend la taille"
+  SysRtKernel class >> sliceFrom: from to: to into: out [
+    | k col i n c |
+    k := from.
+    [k > 0 and: [(Memory u8At: Src + k - 1) ~= 10]] whileTrue: [k := k - 1].
+    col := 0.
+    [k + col < from and: [(Memory u8At: Src + k + col) = 32 or: [(Memory u8At: Src + k + col) = 9]]] whileTrue: [col := col + 1].
+    i := from.
+    n := 0.
+    [i < to] whileTrue: [
+      c := Memory u8At: Src + i.
+      out = 0 ifFalse: [Memory u8At: out + n put: c].
+      n := n + 1.
+      i := i + 1.
+      (c = 10 and: [col > 0]) ifTrue: [| j |
+        j := 0.
+        [j < col and: [i < to and: [(Memory u8At: Src + i) = 32 or: [(Memory u8At: Src + i) = 9]]]] whileTrue: [i := i + 1. j := j + 1]]].
+    ^n
+  ]
+  SysRtKernel class >> literal [
+    <returns: ''Oop''>
+    | r |
+    (self isWord: ''int'') ifTrue: [| k | self skipWord. k := self readInt. self skipLine. ^(k << 1) + 1 as: ''Oop''].
+    (self isWord: ''sym'') ifTrue: [self skipWord. r := Lisp call: ''st-symbol'' with: self readName. self skipLine. ^r].
+    (self isWord: ''global'') ifTrue: [self skipWord. r := Lisp call: ''global-ref'' with: self readName. self skipLine. ^r].
+    (self isWord: ''str'') ifTrue: [self skipWord. r := self readHexObject: (Lisp at: ''cls-string''). self skipLine. ^r].
+    (self isWord: ''block'') ifTrue: [self skipLine. ^self method].
+    (self isWord: ''char'') ifTrue: [self skipWord. r := Lisp call: ''st-char'' with: self readInt. self skipLine. ^r].
+    (self isWord: ''array'') ifTrue: [| n i ri v |
+      self skipWord.
+      n := self readInt.
+      self skipLine.
+      ri := Memory at: (Lisp at: ''st-roots'') + 8.
+      Lisp call: ''root-add!'' with: (Lisp call: ''array-new'' with: n).
+      i := 0.
+      [i < n] whileTrue: [
+        v := self literal.
+        Lisp call: ''oop-at-put!'' with: (Lisp call: ''root-get'' with: ri) with: i with: v.
+        i := i + 1].
+      r := Lisp call: ''root-get'' with: ri.
+      Memory at: (Lisp at: ''st-roots'') + 8 put: ri.
+      ^r].
+    (self isWord: ''cvar'') ifTrue: [| c |
+      self skipWord.
+      c := Lisp call: ''find-class'' with: self readName.
+      r := Lisp call: ''class-add-cvar!'' with: c with: self readName.
+      self skipLine.
+      ^r].
+    (self isWord: ''nil'') ifTrue: [self skipLine. ^Lisp at: ''st-nil''].
+    (self isWord: ''true'') ifTrue: [self skipLine. ^Lisp at: ''st-true''].
+    (self isWord: ''false'') ifTrue: [self skipLine. ^Lisp at: ''st-false''].
+    (self isWord: ''symx'') ifTrue: [self skipWord. r := Lisp call: ''st-symbol'' with: self readHexName. self skipLine. ^r].
+    (self isWord: ''bytes'') ifTrue: [self skipWord. r := self readHexObject: (Lisp at: ''cls-bytearray''). self skipLine. ^r].
+    (self isWord: ''float'') ifTrue: [self skipWord. r := Lisp call: ''st-float'' with: self readHex. self skipLine. ^r].
+    (self isWord: ''large'') ifTrue: [| s |
+      self skipWord.
+      s := Lisp call: ''st-string'' with: self readName.
+      r := Lisp call: ''lg-read'' with: s with: 16.
+      self skipLine.
+      ^r].
+    self fail: ''kernel object: unknown literal''.
+    self skipLine.
+    ^Lisp at: ''st-nil''
+  ]
+  "--- lecture du texte"
+  "le mot en Pos est la chaîne C w (suivi d''un blanc, d''une fin de ligne ou de la fin)"
+  SysRtKernel class >> isWord: w [
+    | k |
+    k := 0.
+    [(Memory u8At: w + k) ~= 0] whileTrue: [
+      (Memory u8At: Pos + k) = (Memory u8At: w + k) ifFalse: [^false].
+      k := k + 1].
+    ^(Memory u8At: Pos + k) <= 32
+  ]
+  SysRtKernel class >> skipWord [
+    [(Memory u8At: Pos) > 32] whileTrue: [Pos := Pos + 1].
+    (Memory u8At: Pos) = 32 ifTrue: [Pos := Pos + 1]
+  ]
+  SysRtKernel class >> skipLine [
+    [(Memory u8At: Pos) ~= 10 and: [(Memory u8At: Pos) ~= 0]] whileTrue: [Pos := Pos + 1].
+    (Memory u8At: Pos) = 10 ifTrue: [Pos := Pos + 1]
+  ]
+  SysRtKernel class >> wordLength [
+    | k |
+    k := 0.
+    [(Memory u8At: Pos + k) > 32] whileTrue: [k := k + 1].
+    ^k
+  ]
+  "mots qui restent sur la ligne"
+  SysRtKernel class >> countWords [
+    | p n |
+    p := Pos.
+    n := 0.
+    [(Memory u8At: p) = 32] whileTrue: [p := p + 1].
+    [(Memory u8At: p) > 32] whileTrue: [
+      n := n + 1.
+      [(Memory u8At: p) > 32] whileTrue: [p := p + 1].
+      [(Memory u8At: p) = 32] whileTrue: [p := p + 1]].
+    ^n
+  ]
+  SysRtKernel class >> readInt [
+    | n neg |
+    n := 0.
+    neg := (Memory u8At: Pos) = 45.
+    neg ifTrue: [Pos := Pos + 1].
+    [(Memory u8At: Pos) >= 48 and: [(Memory u8At: Pos) <= 57]] whileTrue: [
+      n := n * 10 + ((Memory u8At: Pos) - 48).
+      Pos := Pos + 1].
+    (Memory u8At: Pos) = 32 ifTrue: [Pos := Pos + 1].
+    ^neg ifTrue: [n negated] ifFalse: [n]
+  ]
+  "un nombre en hexadécimal, sur 64 bits"
+  SysRtKernel class >> readHex [
+    | n |
+    n := 0.
+    [(Memory u8At: Pos) > 32] whileTrue: [n := (n << 4) bitOr: (self hexDigit: (Memory u8At: Pos)). Pos := Pos + 1].
+    (Memory u8At: Pos) = 32 ifTrue: [Pos := Pos + 1].
+    ^n
+  ]
+  SysRtKernel class >> hexDigit: c [ ^c <= 57 ifTrue: [c - 48] ifFalse: [(c bitOr: 32) - 87] ]
+  "le mot en Pos copié dans Buf (chaîne C)"
+  SysRtKernel class >> readName [
+    | k |
+    k := 0.
+    [(Memory u8At: Pos) > 32] whileTrue: [Memory u8At: Buf + k put: (Memory u8At: Pos). k := k + 1. Pos := Pos + 1].
+    Memory u8At: Buf + k put: 0.
+    (Memory u8At: Pos) = 32 ifTrue: [Pos := Pos + 1].
+    ^Buf
+  ]
+  "le mot en Pos, des octets en hexadécimal, décodé dans Buf (chaîne C)"
+  SysRtKernel class >> readHexName [
+    | k |
+    k := 0.
+    [(Memory u8At: Pos) > 32] whileTrue: [
+      Memory u8At: Buf + k put: ((self hexDigit: (Memory u8At: Pos)) << 4) + (self hexDigit: (Memory u8At: Pos + 1)).
+      k := k + 1.
+      Pos := Pos + 2].
+    Memory u8At: Buf + k put: 0.
+    (Memory u8At: Pos) = 32 ifTrue: [Pos := Pos + 1].
+    ^Buf
+  ]
+  "le mot en Pos, des octets en hexadécimal, en objet d''octets de la classe cls"
+  SysRtKernel class >> readHexObject: cls [
+    <args: #(''Oop'') returns: ''Oop''>
+    | n o k |
+    n := self wordLength quo: 2.
+    o := Lisp call: ''oop-alloc'' with: cls with: 1 with: n.
+    k := 0.
+    [k < n] whileTrue: [
+      Memory u8At: o + 24 + k put: ((self hexDigit: (Memory u8At: Pos)) << 4) + (self hexDigit: (Memory u8At: Pos + 1)).
+      k := k + 1.
+      Pos := Pos + 2].
+    (Memory u8At: Pos) = 32 ifTrue: [Pos := Pos + 1].
+    ^o
+  ]
+  SysRtKernel class >> oop: o at: i [ <args: #(''Oop'' ''Word'') returns: ''Oop''> ^(Memory at: o + 24 + (8 * i)) as: ''Oop'' ]
 ]' ]
 ]
 "requires: LispEnvironment Object String SysCompileError SysCompiler WriteStream"

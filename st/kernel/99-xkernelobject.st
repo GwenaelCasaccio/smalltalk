@@ -1,0 +1,202 @@
+"Objet du noyau compilé (épique #299, étape 7 : st/boot/kernel.stobj). Chaque fichier du noyau est
+ analysé et chacun de ses éléments recompilé par le compilateur Smalltalk (84-st*), sans rien
+ installer ni exécuter, dans l'ordre du chargement ; le texte obtenu est lu au démarrage par le
+ chargeur du runtime (SysRtKernel), à la place de la compilation des sources.
+
+ Format (une ligne par élément) :
+   stobj 1
+   file NOM TAILLE HACHAGE               (taille et hachage du source, String>>hash : un fichier
+                                         changé se voit, l'objet n'est pas pris)
+   doit / eval                           suivi d'une méthode
+   class define|extend|classExtend NOM SUPER|- LIGNE CATÉGORIE|-
+   ivars NOM…                            (variables d'instance ajoutées)
+   method i|c                            suivi d'une méthode (côté instance ou classe)
+   cvar NOM                              suivi de la méthode de sa valeur initiale
+   endclass
+   composite TEXTE-HEX                   (Composite defineFromSource:)
+ Méthode :
+   cm NARGS NTEMPS PILE PRIMITIVE SÉLECTEUR|. CLASSE 0|1 NLITTÉRAUX   (. : bloc ; 1 : la métaclasse)
+   src - | src at DÉBUT FIN | src x HEX    (intervalle du source du fichier, ramené à la marge)
+   lines N… / temps NOM|-… / code HEX
+   un littéral par ligne, puis end
+ Littéraux : int N, large HEX (signe compris), float BITS-HEX, char N, str HEX, sym NOM | symx HEX,
+   bytes HEX, nil, true, false, array N (puis N littéraux), global NOM, cvar CLASSE NOM,
+   block (puis une méthode)."
+
+Object subclass: KernelObject [
+  | out source |
+  KernelObject class >> version [ <constant> ^1 ]
+  "texte de l'objet pour tout le noyau"
+  KernelObject class >> text [ ^self textOfFiles: World kernelFileNames ]
+  KernelObject class >> textOfFiles: names [
+    | s |
+    s := WriteStream on: (String new: 1048576).
+    s nextPutAll: 'stobj '; print: self version; nl.
+    names do: [:f | s nextPutAll: (self textOfFile: f)].
+    ^s contents
+  ]
+  "section d'un fichier (sans l'en-tête)"
+  KernelObject class >> textOfFile: aName [ ^self new fileText: aName source: (World kernelSource: aName) ]
+
+  fileText: aName source: aString [
+    | tree |
+    out := WriteStream on: (String new: 65536).
+    source := aString.
+    out nextPutAll: 'file '; nextPutAll: aName; space; print: aString size; space; print: aString hash; nl.
+    tree := StParser parseProgram: aString.
+    tree items do: [:it | self item: it].
+    ^out contents
+  ]
+  item: it [
+    ((it isKindOf: StClassNode) and: [it isDefinition and: [it superclassName == #Composite]]) ifTrue: [
+      out nextPutAll: 'composite '; nextPutAll: (self hex: (it sourceIn: source)); nl.
+      ^self].
+    (it isKindOf: StDoItNode) ifTrue: [
+      out nextPutAll: 'doit'; nl.
+      ^self doItTemporaries: #() statements: {it expression} source: (it expression sourceIn: source) near: it expression].
+    (it isKindOf: StEvalNode) ifTrue: [| t i |
+      t := it sourceIn: source.
+      i := t isNil ifTrue: [0] ifFalse: [t indexOf: $[].
+      out nextPutAll: 'eval'; nl.
+      ^(i = 0 or: [t last ~= $]])
+        ifTrue: [self doItTemporaries: it temporaries statements: it statements source: nil near: nil]
+        ifFalse: [self doItTemporaries: it temporaries statements: it statements source: (t copyFrom: i + 1 to: t size - 1) near: nil]].
+    (it isKindOf: StClassNode) ifTrue: [^self classItem: it].
+    self error: 'élément inconnu : ' , it class name
+  ]
+  classItem: n [
+    | cls |
+    out nextPutAll: 'class '; nextPutAll: n kind; space; nextPutAll: n name; space;
+      nextPutAll: (n kind == #define ifTrue: [n superclassName] ifFalse: ['-']); space; print: n line; space;
+      nextPutAll: ((n kind == #define and: [n categoryPragma notNil]) ifTrue: [self hex: n categoryPragma] ifFalse: ['-']); nl.
+    cls := (StCompiler primGlobalAt: n name create: false) value.
+    n items do: [:it |
+      (it isKindOf: StInstanceVariablesNode) ifTrue: [
+        out nextPutAll: 'ivars'.
+        it names do: [:v | out space; nextPutAll: v].
+        out nl]].
+    n items do: [:it |
+      it isMethod ifTrue: [| side target c cm |
+        side := n kind == #classExtend or: [it classSide].
+        target := side ifTrue: [cls class] ifFalse: [cls].
+        c := StCompiler new.
+        cm := c compileMethod: it in: target install: false.
+        cm isNil ifTrue: [^self error: n name , ' : ' , c errorMessage].
+        out nextPutAll: 'method '; nextPutAll: (side ifTrue: ['c'] ifFalse: ['i']); nl.
+        self method: cm source: (self rangeOf: cm source near: it)].
+      (it isKindOf: StClassVariableNode) ifTrue: [
+        out nextPutAll: 'cvar '; nextPutAll: it name; nl.
+        self doItTemporaries: #() statements: {it value} source: nil near: nil]].
+    out nextPutAll: 'endclass'; nl
+  ]
+  "intervalle [début, fin) du texte d'une méthode dans le source du fichier, ramené à la marge
+   comme le fait StParser>>sliceFrom:to: ; nil si le texte n'en vient pas"
+  rangeOf: aString near: aNode [
+    | i |
+    aString isNil ifTrue: [^nil].
+    (aNode notNil and: [aNode start notNil and: [aNode stop notNil and: [(self sliceFrom: aNode start to: aNode stop) = aString]]])
+      ifTrue: [^aNode start -> aNode stop].
+    i := source indexOfSubstring: aString.
+    ^i = 0 ifTrue: [nil] ifFalse: [i - 1 -> (i - 1 + aString size)]
+  ]
+  "source[from, to) ; les lignes suivantes perdent jusqu'à col blancs de tête (col : blancs de tête
+   de la ligne de from) : même règle que StParser>>sliceFrom:to: et que le chargeur (SysRtKernel)"
+  sliceFrom: from to: to [
+    | out col k i len n |
+    k := from.
+    [k > 0 and: [(source basicAt: k) ~= 10]] whileTrue: [k := k - 1].
+    col := 0.
+    [k + col < from and: [(source basicAt: k + col + 1) = 32 or: [(source basicAt: k + col + 1) = 9]]] whileTrue: [col := col + 1].
+    out := WriteStream on: (String new: to - from + 1).
+    i := from.
+    [i < to] whileTrue: [
+      k := source indexOf: (Character value: 10) startingAt: i + 1.
+      len := (k = 0 or: [k > to]) ifTrue: [to - i] ifFalse: [k - i].
+      out nextPutAll: (source copyFrom: i + 1 to: i + len).
+      i := i + len.
+      ((k ~= 0 and: [k <= to]) and: [col > 0]) ifTrue: [
+        n := 0.
+        [n < col and: [i < to and: [(source basicAt: i + 1) = 32 or: [(source basicAt: i + 1) = 9]]]]
+          whileTrue: [i := i + 1. n := n + 1]]].
+    ^out contents
+  ]
+  doItTemporaries: temps statements: stmts source: aString near: aNode [
+    | c m |
+    c := StCompiler new.
+    m := c compileDoItTemporaries: temps statements: stmts in: UndefinedObject.
+    m isNil ifTrue: [^self error: c errorMessage].
+    aString isNil ifFalse: [m instVarAt: 9 put: aString].
+    self method: m source: (self rangeOf: aString near: aNode)
+  ]
+  method: m source: range [
+    | cls src |
+    cls := m instVarAt: 7.
+    out nextPutAll: 'cm '; print: (m instVarAt: 1); space; print: (m instVarAt: 2); space; print: (m instVarAt: 3);
+      space; print: (m instVarAt: 8); space;
+      nextPutAll: ((m instVarAt: 6) isNil ifTrue: ['.'] ifFalse: [self symbolText: (m instVarAt: 6)]); space.
+    cls class == Metaclass
+      ifTrue: [out nextPutAll: cls instanceClass name; nextPutAll: ' 1']
+      ifFalse: [out nextPutAll: cls name; nextPutAll: ' 0'].
+    out space; print: (m instVarAt: 4) size; nl.
+    src := m instVarAt: 9.
+    out nextPutAll: 'src '.
+    src isNil
+      ifTrue: [out nextPutAll: '-']
+      ifFalse: [
+        (range notNil and: [(self sliceFrom: range key to: range value) = src])
+          ifTrue: [out nextPutAll: 'at '; print: range key; space; print: range value]
+          ifFalse: [out nextPutAll: 'x '; nextPutAll: (self hex: src)]].
+    out nl.
+    out nextPutAll: 'lines'.
+    (m instVarAt: 10) do: [:x | out space; print: x].
+    out nl; nextPutAll: 'temps'.
+    (m instVarAt: 11) do: [:x | out space; nextPutAll: (x isNil ifTrue: ['-'] ifFalse: [x])].
+    out nl; nextPutAll: 'code '; nextPutAll: (self hex: (m instVarAt: 5)); nl.
+    (m instVarAt: 4) do: [:x | self literal: x in: cls].
+    out nextPutAll: 'end'; nl
+  ]
+  literal: x in: aClass [
+    x isNil ifTrue: [^out nextPutAll: 'nil'; nl].
+    x == true ifTrue: [^out nextPutAll: 'true'; nl].
+    x == false ifTrue: [^out nextPutAll: 'false'; nl].
+    x class == SmallInteger ifTrue: [^out nextPutAll: 'int '; print: x; nl].
+    x isInteger ifTrue: [^out nextPutAll: 'large '; nextPutAll: (x printString: 16); nl].
+    x isFloat ifTrue: [^out nextPutAll: 'float '; nextPutAll: ((ImageWords bitsOf: x) printString: 16); nl].
+    x class == Character ifTrue: [^out nextPutAll: 'char '; print: x value; nl].
+    x class == Symbol ifTrue: [^out nextPutAll: ((self plainSymbol: x) ifTrue: ['sym '] ifFalse: ['symx ']); nextPutAll: (self symbolText: x); nl].
+    x class == String ifTrue: [^out nextPutAll: 'str '; nextPutAll: (self hex: x); nl].
+    x class == ByteArray ifTrue: [^out nextPutAll: 'bytes '; nextPutAll: (self hex: x); nl].
+    x class == Array ifTrue: [
+      out nextPutAll: 'array '; print: x size; nl.
+      ^x do: [:y | self literal: y in: aClass]].
+    x class == CompiledMethod ifTrue: [
+      out nextPutAll: 'block'; nl.
+      ^self method: x source: (self rangeOf: (x instVarAt: 9) near: nil)].
+    x class == Association ifTrue: [^self binding: x in: aClass].
+    self error: 'littéral inattendu : ' , x class name
+  ]
+  "une liaison : globale (par son nom) ou variable de classe (classe qui la définit)"
+  binding: a in: aClass [
+    | g c |
+    g := StCompiler primGlobalAt: a key create: false.
+    g == a ifTrue: [^out nextPutAll: 'global '; nextPutAll: a key; nl].
+    c := aClass class == Metaclass ifTrue: [aClass instanceClass] ifFalse: [aClass].
+    [c notNil] whileTrue: [| d |
+      d := c instVarAt: 8.
+      (d notNil and: [d anySatisfy: [:e | e == a]]) ifTrue: [^out nextPutAll: 'cvar '; nextPutAll: c name; space; nextPutAll: a key; nl].
+      c := c superclass].
+    self error: 'liaison inconnue : ' , a key printString , ' dans ' , aClass name
+  ]
+  plainSymbol: x [ ^x notEmpty and: [x allSatisfy: [:ch | ch value > 32 and: [ch value < 127]]] ]
+  symbolText: x [ ^(self plainSymbol: x) ifTrue: [x asString] ifFalse: [self hex: x] ]
+  hex: aString [
+    | s d |
+    d := '0123456789abcdef'.
+    s := WriteStream on: (String new: aString size * 2).
+    1 to: aString size do: [:i | | b |
+      b := aString basicAt: i.
+      s nextPut: (d at: b // 16 + 1); nextPut: (d at: b \\ 16 + 1)].
+    ^s contents
+  ]
+]
+"requires: Array Association ByteArray Character CompiledMethod ImageWords Metaclass Object SmallInteger StClassNode StClassVariableNode StCompiler StDoItNode StEvalNode StInstanceVariablesNode StParser String Symbol UndefinedObject World WriteStream"
