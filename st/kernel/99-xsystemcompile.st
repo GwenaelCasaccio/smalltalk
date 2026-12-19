@@ -180,8 +180,8 @@ label(l) = {#label :m} ?[m = l]
 ]
 
 Object subclass: SysCompiler [
-  | program env unit source lineStarts installed cells
-    fn code slots slotNames labelCount frames noLines ops inlinable scans aliases modes originals |
+  | program env unit source lineStarts installed loadedModules cells
+    fn code slots slotNames labelCount frames noLines ops inlinable scans aliases originals |
   "compile, vérifie et installe : l'unité installée"
   SysCompiler class >> load: aString [ ^self new load: aString named: 'smalltalk-systeme' ]
   SysCompiler class >> load: aString named: aName [ ^self new load: aString named: aName ]
@@ -228,7 +228,12 @@ Object subclass: SysCompiler [
   ]
   "fonctions installées par ce compilateur : nom → empreinte (sources de la fonction et des inlinées)"
   installed [ ^installed ifNil: [installed := Dictionary new] ]
-  noteInstalled: u [ u compiled do: [:k | self installed at: k first put: (k at: 2)] ]
+  noteInstalled: u [
+    u compiled do: [:k | self installed at: k first put: (k at: 2)].
+    program modules do: [:m | self loadedModules at: m name put: m]
+  ]
+  "modules installés par ce compilateur, de tous ses programmes (nom -> module)"
+  loadedModules [ ^loadedModules ifNil: [loadedModules := Dictionary new] ]
 
   "--- noms"
   lispName: f [ ^f module name asString , '>>' , f selector asString ]
@@ -703,6 +708,8 @@ Object subclass: SysCompiler [
     | sel rcv |
     sel := t at: 2. rcv := t at: 3.
     (self isControl: sel) ifTrue: [^self control: t value: v].
+    "x as: 'T' : conversion vue par les types seulement, sans code"
+    sel == #as: ifTrue: [^v ifTrue: [self value: rcv] ifFalse: [self effect: rcv]].
     rcv first == #builtin ifTrue: [^self builtin: t value: v].
     rcv first == #struct ifTrue: [^self struct: t value: v].
     (rcv first == #self or: [rcv first == #module]) ifTrue: [^self call: t value: v].

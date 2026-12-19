@@ -252,3 +252,38 @@ Les fonctions traduites portent `<lisp: 'nom'>`, nouveau pragma du dialecte.
 - le réglage par module (renvoi, fonctions qui l'inlinaient recompilées, chaînes UTF-8 justes pendant le mode smalltalk, retour au Lisp) et ses erreurs ;
 - l'oracle qui voit un écart (résultat ou globale) ;
 - les refus, le texte exact d'une traduction, la lecture et les noms.
+
+## Étape 5 (#305) : premiers modules migrés, `47-unicode` et les nombres
+
+**Fait.**
+- `st/kernel/99-xsystemzruntime.st` : `SysRuntime` garde le source des modules du runtime migrés. `SysRuntime compiler` les compile, `SysRuntime install` les active aussi.
+  - `SysRtUnicode` : les 27 fonctions de `47-unicode.lisp`.
+  - `SysRtNumbers` : `50-float.lisp` et `51-largeint.lisp`, 43 fonctions sur 44. `lg-prim!` reste en Lisp, car ses appels passent 5 arguments et `Lisp call:` en prend 4.
+- Traduction par `SysLispTranslator translateFunctions:module:helpers:` (option nouvelle). Les accesseurs des objets et les petites fonctions des primitives (`oop-size`, `oop-byte-at`, `arg!`, `prim-return!`, `push!`, `st-bool`, `float-imm`…) sont recopiés dans le module, qui n'appelle plus le Lisp que pour l'allocation et les tampons (`gc-ensure!`, `new-sized`, `xmalloc`). Une fonction recopiée n'est `<inline>` que si son seul `^` est à la fin.
+- Retouches à la main :
+  - Unicode : 19 types `Oop`, 3 conversions `(s + 24 as: 'Word')`, `min:` en une expression ;
+  - nombres : une trentaine de déclarations (`Oop` sur les objets ; `stInt:`, `stFloat:`, `lgMake:n:neg:`, `lgResult:n:neg:`, `arg:i:` rendent des `Oop`), une dizaine de conversions `as: 'Oop'` (entier étiqueté, 0 d'échec, résultat d'une allocation), `<barrier>` sur `ctxAtPut:i:v:` (écriture sans barrière dans un contexte, comme `ctx-at-put!`).
+- Le compilateur accepte `as:`, sans code (jusqu'ici, seuls l'analyse et les types le connaissaient).
+- Réglage par module revu :
+  - une unité Lisp par fichier pour tout le module, chaque définition à la ligne de celle qu'elle remplace ;
+  - le mode se lit dans le runtime (la fonction est-elle le renvoi ?) ;
+  - les modules de tous les programmes chargés par un compilateur sont retenus (`loadedModules`), plus seulement ceux du dernier.
+
+**Pourquoi rien n'est activé au chargement du noyau.** La première version activait les modules à la fin du chargement. Les tests passaient en local, mais les jobs JIT de la CI tombaient : `89-replica-persist` et `44-lisp-mirror` sortaient du tas de 16 Mo (trap 2). Une redéfinition à chaud garde l'ancien code, et le Lisp recompile en entier chaque fonction qui inlinait une fonction du module :
+- 80 fonctions recompilées, 39 528 instructions mortes (`run-prim4-in!` seule : 23 865) ;
+- code de la VM : 393 651 → 484 542 instructions, soit environ 2 Mo de plus dans chaque image et dans chaque instantané (les répliques copient le code du modèle).
+
+Les fonctions de ces fichiers servent dès le démarrage du runtime, avant le noyau, donc avant qu'on puisse compiler le Smalltalk système. Les modules ne peuvent donc remplacer la version Lisp qu'avec l'amorçage de l'étape 6, qui les compilera à la construction, sans double. D'ici là, ils restent dans le noyau comme sources typées, que les tests compilent et vérifient.
+
+**Piège : une unité par fonction.** Le compilateur incrémental recompile toute fonction dont une version, actuelle ou ancienne, a inliné une fonction redéfinie (règle voulue pour les sondes). Changer l'ordre ne servait donc à rien. Redéfinie fonction par fonction, `cp-lower` l'était trois fois. Le réglage de `47-unicode` prenait 1,5 s, et le retour au Lisp 1,8 s. En une unité : 76 ms et 467 ms.
+
+**Mesures.**
+- Activation de `47-unicode`, en instructions par unité, sans → avec : strings 5 374 → 5 375, editor 83 202 → 78 459, collection 2 821 → 2 406, compile 1 062 879 → 1 054 001, stcompile 6 264 964 → 4 951 904, grammar 324 319 → 321 191. Les baisses viennent sans doute de la recompilation en unité des fonctions qui inlinaient le module (une unité gardée plie les globales constantes).
+- Activation des nombres : numbers 41 428 → 41 725 (+0,7 %).
+
+**Tests** (`tests/sunit/syslisp.st`, 16 tests) :
+- `testRuntimeModulesSwitch` : le runtime passe sur les deux modules, chaque renvoi n'est compilé qu'une fois, une charge de chaînes et de nombres rend les mêmes valeurs qu'avec le Lisp, puis tout revient au Lisp ;
+- l'oracle compare la source Lisp d'origine (renommée `tl-orig-…`) aux modules :
+  - les 8 fonctions des points de code sur 1 116 112 entrées chacune, `u8-store!` sur tous les points de code, `u8-decode-raw` sur 300 000 entrées ;
+  - les 13 fonctions des chaînes sur 200 000 chaînes chacune. Ce sont de faux objets d'octets hors du tas : caractères entiers (ASCII, latin, grec, cyrillique, kana, pleine chasse, emoji, marques de combinaison) et octets seuls, pour des suites invalides ;
+  - 13 fonctions des nombres sur 100 000 entrées chacune : addition, soustraction, comparaison, produit, division (courte et algorithme D de Knuth) sur des magnitudes aléatoires de 1 à 24 octets, réduction, petits entiers, hachage et test entier des flottants sur des bits quelconques, coûts et chiffres par tranche.

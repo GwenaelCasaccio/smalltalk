@@ -234,7 +234,7 @@ Object subclass: SysTranslation [
 ]
 
 Object subclass: SysLispTranslator [
-  | module definitions selectors scope temps used params folded constants lispEnv operators intrinsics |
+  | module definitions selectors scope temps used params folded constants lispEnv operators intrinsics helpers |
   "forme lue, telle qu'on l'écrirait en Lisp (messages d'erreur)"
   SysLispTranslator class >> print: x [ | s | s := WriteStream on: String new. self print: x on: s. ^s contents ]
   SysLispTranslator class >> print: x on: s [
@@ -246,14 +246,19 @@ Object subclass: SysLispTranslator [
   "lit un texte Lisp : tableau des formes"
   SysLispTranslator class >> read: aString [ ^SysLispReader parse: aString ]
   "traduit des fonctions du runtime, par leur nom, en un module"
-  SysLispTranslator class >> translateFunctions: names module: aName [
-    | defs |
-    defs := names collect: [:n | | f |
+  SysLispTranslator class >> translateFunctions: names module: aName [ ^self translateFunctions: names module: aName helpers: #() ]
+  "helpers : fonctions du Lisp recopiées dans le module, <inline> et sans <lisp:> (le Lisp garde les
+   siennes, actives pour ses appelants) : le module les inline comme le Lisp les inlinait (accesseurs
+   de la disposition des objets, oop-size…)"
+  SysLispTranslator class >> translateFunctions: names module: aName helpers: helperNames [
+    | read |
+    read := [:n | | f |
       f := LispEnvironment runtime functionNamed: n.
       f isNil ifTrue: [^SysLispError new signal: 'fonction Lisp inconnue : ' , n].
       (self read: f source) first].
-    ^self new translate: defs module: aName
+    ^self new helpers: helperNames; translate: (names , helperNames collect: read) module: aName
   ]
+  helpers: names [ helpers := names asArray ]
   "traduit les définitions de fonctions d'un texte Lisp"
   SysLispTranslator class >> translateSource: aString module: aName [
     ^self new translate: ((self read: aString) select: [:d | d isArray and: [d notEmpty and: [d first == #define and: [(d at: 2) isArray]]]]) module: aName
@@ -385,18 +390,25 @@ Object subclass: SysLispTranslator [
     out nextPutAll: '  '; nextPutAll: module; nextPutAll: ' class >> '.
     out nextPutAll: (self header: sel params: params).
     out nextPutAll: ' ['; nl.
-    out nextPutAll: '    <lisp: '; print: name; nextPutAll: '>'; nl.
-    temps isEmpty ifFalse: [
-      out nextPutAll: '    |'. temps do: [:t | out space; nextPutAll: t]. out nextPutAll: ' |'; nl].
     stmts := stmts asOrderedCollection.
     (stmts notEmpty and: [stmts last = '^0']) ifTrue: [stmts removeLast].
     (stmts notEmpty and: [stmts last size > 4 and: [(stmts last copyFrom: stmts last size - 3 to: stmts last size) = '. ^0']]) ifTrue: [| l | l := stmts removeLast. stmts add: (l copyFrom: 1 to: l size - 4)].
+    "une fonction recopiée s'inline si son seul ^ est à la fin (le compilateur l'exige)"
+    (helpers notNil and: [helpers includes: name])
+      ifTrue: [(self returnsOnlyAtTheEnd: stmts) ifTrue: [out nextPutAll: '    <inline>'; nl]]
+      ifFalse: [out nextPutAll: '    <lisp: '; print: name; nextPutAll: '>'; nl].
+    temps isEmpty ifFalse: [
+      out nextPutAll: '    |'. temps do: [:t | out space; nextPutAll: t]. out nextPutAll: ' |'; nl].
     stmts do: [:s |
       out nextPutAll: '    '.
       s do: [:c | c value = 1 ifTrue: [out nextPut: $.; nl; nextPutAll: '    '] ifFalse: [out nextPut: c]]]
       separatedBy: [out nextPut: $.; nl].
     out nl; nextPutAll: '  ]'.
     ^out contents
+  ]
+  returnsOnlyAtTheEnd: stmts [
+    stmts isEmpty ifTrue: [^true].
+    ^(stmts inject: 0 into: [:n :st | n + (st count: [:c | c = $^])]) = 1 and: [stmts last first = $^]
   ]
   header: sel params: ps [
     | parts s |
@@ -691,18 +703,54 @@ Object subclass: SysLispTranslator [
 SysCompiler extend [
   "mode d'un module : #lisp (les fonctions Lisp d'origine) ou #smalltalk (renvois vers les
    traductions installées) ; les fonctions qui ont <lisp: 'nom'>"
+  "le mode se lit dans le runtime (la fonction Lisp est-elle le renvoi ?), pas dans ce compilateur :
+   un autre compilateur peut défaire un réglage posé au chargement du noyau"
   use: aSymbol for: aModuleName [
-    | m fs |
+    | fs todo |
     (aSymbol == #lisp or: [aSymbol == #smalltalk]) ifFalse: [^SysCompileError new signal: 'mode : #lisp ou #smalltalk'].
-    m := program isNil ifTrue: [nil] ifFalse: [program moduleNamed: aModuleName asSymbol].
-    m isNil ifTrue: [^SysCompileError new signal: 'module non installé : ' , aModuleName].
-    modes isNil ifTrue: [modes := Dictionary new. originals := Dictionary new].
-    (modes at: aModuleName asString ifAbsent: [#lisp]) == aSymbol ifTrue: [^self].
-    fs := (m functions values select: [:f | f lispName notNil]) asArray.
+    fs := self forwardedFunctionsOf: aModuleName.
     "tout est vérifié avant de rien changer : un réglage se fait en entier ou pas du tout"
-    aSymbol == #smalltalk ifTrue: [self checkForwarding: fs].
-    fs do: [:f | self use: aSymbol forFunction: f].
-    modes at: aModuleName asString put: aSymbol
+    self checkForwarding: fs.
+    originals isNil ifTrue: [originals := Dictionary new].
+    todo := fs reject: [:f | (self isForwarding: f) = (aSymbol == #smalltalk)].
+    todo isEmpty ifTrue: [^self].
+    self load: (todo collect: [:f | f -> (aSymbol == #smalltalk ifTrue: [self forwarderOf: f] ifFalse: [self lispSourceOf: f])])
+  ]
+  forwarderOf: f [
+    | mirror |
+    mirror := LispEnvironment runtime functionNamed: f lispName.
+    (originals includesKey: f lispName) ifFalse: [originals at: f lispName put: mirror source].
+    ^self forwarderFor: f named: f lispName params: mirror params
+  ]
+  lispSourceOf: f [
+    ^originals at: f lispName ifAbsent: [self bootSourceOf: f lispName forwarder: (LispEnvironment runtime functionNamed: f lispName) source]
+  ]
+  "une unité par fichier, chaque définition à la ligne de celle qu'elle remplace : une seule
+   compilation, et les fonctions qui en inlinaient plusieurs ne sont recompilées qu'une fois"
+  load: pairs [
+    | byFile env |
+    env := LispEnvironment runtime.
+    byFile := Dictionary new.
+    pairs do: [:p | | m |
+      m := env functionNamed: p key lispName.
+      m isNil ifTrue: [^SysCompileError new signal: 'fonction Lisp inconnue : ' , p key lispName].
+      (byFile at: m fileName ifAbsentPut: [OrderedCollection new]) add: m line -> p value].
+    byFile keysAndValuesDo: [:file :defs | | sorted text line first |
+      sorted := defs asSortedCollection: [:a :b | a key <= b key].
+      first := sorted first key.
+      text := WriteStream on: String new.
+      line := first.
+      sorted do: [:d |
+        [line < d key] whileTrue: [text nl. line := line + 1].
+        text nextPutAll: d value; nl.
+        line := line + (d value count: [:ch | ch = Character nl]) + 1].
+      env load: text contents named: file line: first]
+  ]
+  forwardedFunctionsOf: aModuleName [
+    | m |
+    m := self loadedModules at: aModuleName asSymbol ifAbsent: [nil].
+    m isNil ifTrue: [^SysCompileError new signal: 'module non installé : ' , aModuleName].
+    ^((m functions values select: [:f | f lispName notNil]) asSortedCollection: [:a :b | a selector <= b selector]) asArray
   ]
   checkForwarding: fs [
     | seen |
@@ -715,17 +763,21 @@ SysCompiler extend [
       mirror params size = f numArgs ifFalse: [
         ^SysCompileError new signal: f lispName , ' : ' , mirror params size printString , ' paramètres en Lisp, ' , f numArgs printString , ' en Smalltalk système']]
   ]
-  modeOf: aModuleName [ ^modes isNil ifTrue: [#lisp] ifFalse: [modes at: aModuleName asString ifAbsent: [#lisp]] ]
-  use: aSymbol forFunction: f [
-    | mirror name params |
-    name := f lispName.
-    mirror := LispEnvironment runtime functionNamed: name.
-    mirror isNil ifTrue: [^SysCompileError new signal: 'fonction Lisp inconnue : ' , name].
-    aSymbol == #lisp ifTrue: [^mirror compile: (originals at: name)].
-    params := mirror params.
-    params size = f numArgs ifFalse: [^SysCompileError new signal: name , ' : ' , params size printString , ' paramètres en Lisp, ' , f numArgs printString , ' en Smalltalk système'].
-    (originals includesKey: name) ifFalse: [originals at: name put: mirror source].
-    mirror compile: (self forwarderFor: f named: name params: params)
+  "#smalltalk quand chaque fonction Lisp du module est le renvoi vers sa traduction"
+  modeOf: aModuleName [
+    | fs |
+    fs := self forwardedFunctionsOf: aModuleName.
+    ^(fs notEmpty and: [fs allSatisfy: [:f | self isForwarding: f]]) ifTrue: [#smalltalk] ifFalse: [#lisp]
+  ]
+  isForwarding: f [
+    | mirror |
+    mirror := LispEnvironment runtime functionNamed: f lispName.
+    ^mirror notNil and: [mirror source = (self forwarderFor: f named: f lispName params: mirror params)]
+  ]
+  "la plus ancienne définition du nom qui n'est pas le renvoi (celle du runtime au démarrage)"
+  bootSourceOf: name forwarder: aString [
+    LispEnvironment runtime functions do: [:g | (g name = name and: [g source ~= aString]) ifTrue: [^g source]].
+    ^SysCompileError new signal: 'source Lisp d''origine introuvable : ' , name
   ]
   "(define (u8-size c) (SysUnicode>>size: c)) : le Lisp recompile aussi les fonctions qui l'inlinaient"
   forwarderFor: f named: name params: params [
@@ -738,7 +790,7 @@ SysCompiler extend [
     s nextPutAll: '))'.
     ^s contents
   ]
-  "source Lisp d'origine d'une fonction passée en Smalltalk système (nil si elle ne l'a jamais été)"
+  "source Lisp d'origine d'une fonction passée en Smalltalk système par ce compilateur (nil sinon)"
   originalSourceOf: aLispName [ ^originals isNil ifTrue: [nil] ifFalse: [originals at: aLispName ifAbsent: [nil]] ]
 ]
 

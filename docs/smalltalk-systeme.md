@@ -194,7 +194,31 @@ c use: #lisp for: #SysUnicode.        "retour au Lisp d'origine"
 
 En mode `#smalltalk`, chaque fonction Lisp nommée par `<lisp:>` est redéfinie à chaud en un renvoi, `(define (u8-size c) (SysUnicode>>u8Size: c))` : le Lisp recompile aussi les fonctions qui l'avaient inlinée, qui inlinent le renvoi et appellent donc la traduction directement. En mode `#lisp`, le source d'origine est recompilé. Une fonction n'existe donc qu'en une version active à la fois.
 
-`SysLispOracle compare: 'u8-store!' with: 'SysUnicode>>u8Store:c:' count: n arguments: #('buf' 'i') globals: #('u8-next') effect: '(load buf)' setup: '(store buf 0)'` appelle les deux versions pour chaque `i` de 0 à n − 1 (arguments : expressions Lisp de `i`), compare résultats, globales et effet, et rend le premier indice en écart ou `nil`. Tout tourne dans une boucle Lisp : un million d'entrées en quelques secondes.
+Les définitions d'un module forment une seule unité par fichier, chacune à la ligne de celle qu'elle remplace : le module se règle en une compilation. Le Lisp recompile toute fonction dont une version, actuelle ou ancienne, a inliné une fonction redéfinie ; avec une unité par fonction, une fonction qui en inlinait plusieurs était recompilée une fois par fonction (`cp-lower` trois fois), et `47-unicode` mettait 1,5 s à se régler au lieu de 76 ms.
+
+Le mode se lit dans le runtime, pas dans le compilateur : un module est `#smalltalk` quand chacune de ses fonctions Lisp est le renvoi. Un autre `SysCompiler` peut donc défaire un réglage posé au chargement du noyau ; la source d'origine est alors la plus ancienne définition qui n'est pas le renvoi.
+
+`x as: 'Word'` (conversion vue par les types) ne produit aucun code : le compilateur passe la valeur telle quelle.
+
+### Modules du runtime migrés
+
+`st/kernel/99-xsystemzruntime.st` contient le source des modules du runtime migrés (`SysRuntime moduleNames`, `sourceOf:`). `SysRuntime compiler` les compile et les installe ; `SysRuntime install` les active aussi, et rend le compilateur qui les défait (`c use: #lisp for: m`).
+
+| Module | Fichiers Lisp | Fonctions |
+|---|---|---|
+| `SysRtUnicode` | `47-unicode.lisp` | les 27 (UTF-8, classes et largeurs des points de code) |
+| `SysRtNumbers` | `50-float.lisp`, `51-largeint.lisp` | 43 sur 44 (flottants, primitives du groupe 11, grands entiers) ; `lg-prim!` reste en Lisp (5 arguments à ses appels, `Lisp call:` en prend 4) |
+
+Chaque module vient d'une traduction (`SysLispTranslator translateFunctions:module:helpers:`), relue et typée à la main :
+- les paramètres et résultats qui sont des objets prennent `<arg: #s type: 'Oop'>` et `<returns: 'Oop'>` ;
+- une adresse de champ devient une adresse d'octets par `(s + 24 as: 'Word')`, un entier étiqueté un objet par `as: 'Oop'` ;
+- les accesseurs de la disposition des objets et les petites fonctions des primitives qu'il emploie (`oop-size`, `oop-byte-at`, `arg!`, `prim-return!`…, option `helpers:`) sont recopiés dans le module, sans `<lisp:>`. Le Lisp garde les siens pour ses autres appelants. Une fonction recopiée est `<inline>` quand son seul `^` est à la fin (le compilateur l'exige), et le module l'inline comme le Lisp le faisait.
+
+**Rien n'est activé au chargement du noyau.** Une redéfinition à chaud garde l'ancien code, et le Lisp recompile en entier chaque fonction qui inlinait une fonction du module. Activer `47-unicode` et les nombres :
+- laisse 39 528 instructions mortes dans 80 fonctions (`run-prim4-in!` seule : 23 865) ;
+- ajoute 91 000 instructions au code de la VM (393 651 → 484 542), soit environ 2 Mo de plus dans chaque image et chaque instantané. Les instantanés des répliques dépassaient le tas de 16 Mo des harnais.
+
+L'amorçage (étape 6) compilera les modules à la construction, sans double, et retirera la version Lisp. D'ici là, les tests compilent les modules, les comparent à la source Lisp d'origine (oracle) et font tourner le runtime sur eux le temps d'un test.
 
 ## Pragmas des fonctions
 
