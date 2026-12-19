@@ -202,7 +202,7 @@ TestCase subclass: SysLispTest [
     <timeout: 600000>
     | c defs before |
     c := self runtime.
-    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify).
+    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims).
     SysRuntime moduleNames do: [:m | (self expect: m -> (c modeOf: m)) to equal: m -> #lisp].
     defs := (LispEnvironment runtime functions select: [:f | f name = 'cp-lower']) size.
     before := self workload.
@@ -284,6 +284,43 @@ TestCase subclass: SysLispTest [
     [c use: #smalltalk for: #SysRtVerify.
      after := self coreWorkload: 'Sys']
       ensure: [c use: #lisp for: #SysRtVerify].
+    (self expect: after) to equal: before
+  ]
+  "primitives de base appelées par perform: (les chemins rapides des bytecodes ne passent pas par elles)"
+  primsWorkload [
+    | r ints |
+    r := OrderedCollection new.
+    ints := {0. 1. -1. 7. -7. 255. 1000000007. SmallInteger maxVal. SmallInteger minVal. 1 bitShift: 40}.
+    #(#+ #- #* #// #\\ #quo: #rem: #bitAnd: #bitOr: #bitXor: #< #> #<= #>= #= #~= #max: #min: #gcd:) do: [:sel |
+      ints do: [:a | ints do: [:b |
+        r add: ([a perform: sel with: b] on: ZeroDivide do: [:e | #zeroDivide])]]].
+    ints do: [:a | r add: (a perform: #bitShift: with: 3); add: (a perform: #bitShift: with: -3); add: (a perform: #negated); add: a printString; add: a hash].
+    r add: ('abc' perform: #, with: 'déf'); add: ('abcdef' perform: #copyFrom:to: with: 2 with: 4); add: ('été' perform: #size);
+      add: ('abc' perform: #at: with: 2); add: (#(1 $a 'x' #s) perform: #at: with: 3); add: ((Array new: 3) perform: #at:put: with: 2 with: 9);
+      add: ('abc' perform: #asSymbol); add: (#abc perform: #size); add: ('abc' perform: #= with: 'abc'); add: ('abc' perform: #hash);
+      add: ((1 to: 5) asArray perform: #shallowCopy); add: (Object perform: #name); add: ((Character value: 233) perform: #value);
+      add: ([#(1 2) perform: #at: with: 5] on: Error do: [:e | e class name]); add: ('xyz' perform: #reversed).
+    ^r asArray
+  ]
+  testRuntimePrimsAgreeWithTheLisp [
+    | c before after a b |
+    c := self runtime: #(#SysRtPrims).
+    #('prim-int' 'floor-div' 'floor-mod' 'int-mul' 'fits-int?') do: [:n | self original: n].
+    "entiers autour de 0, des puissances de 2 et des bornes des SmallInteger (63 bits)"
+    self lisp: '(define (tl-int k) (let ((m (mod k 16)) (e (mod (>> k 4) 63))) (case m ((0) 0) ((1) 1) ((2) -1) ((3) (<< 1 e)) ((4) (- 0 (<< 1 e))) ((5) (- (<< 1 e) 1)) ((6) 4611686018427387903) ((7) -4611686018427387904) ((8) (- (mod (* k 7919) 2000001) 1000000)) ((9) 9223372036854775807) ((10) (- -9223372036854775807 1)) (else (- (mod (* k 104729) 65537) 32768)))))'.
+    a := '(tl-int i)'. b := '(tl-int (>> i 10))'.
+    (self expect: (SysLispOracle compare: 'tl-orig-fits-int?' with: 'SysRtPrims>>isFitsInt:' count: 200000 arguments: {a})) to beNil.
+    (self expect: (SysLispOracle compare: 'tl-orig-int-mul' with: 'SysRtPrims>>intMul:b:' count: 200000 arguments: {a. b})) to beNil.
+    "(division : diviseur non nul ; prim-int n'est appelée que sur des SmallInteger, 62 bits et signe)"
+    a := '(>> (tl-int i) 1)'. b := '(let ((d (>> (tl-int (>> i 10)) 1))) (if (= d 0) 3 d))'.
+    (self expect: (SysLispOracle compare: 'tl-orig-floor-div' with: 'SysRtPrims>>floorDiv:b:' count: 200000 arguments: {a. b})) to beNil.
+    (self expect: (SysLispOracle compare: 'tl-orig-floor-mod' with: 'SysRtPrims>>floorMod:b:' count: 200000 arguments: {a. b})) to beNil.
+    b := '(>> (tl-int (>> i 10)) 1)'.
+    (self expect: (SysLispOracle compare: 'tl-orig-prim-int' with: 'SysRtPrims>>primInt:a:b:' count: 400000 arguments: {'(+ 1 (mod i 19))'. '(>> (tl-int (>> i 5)) 1)'. '(>> (tl-int (>> i 13)) 1)'})) to beNil.
+    before := self primsWorkload.
+    [c use: #smalltalk for: #SysRtPrims.
+     after := self primsWorkload]
+      ensure: [c use: #lisp for: #SysRtPrims].
     (self expect: after) to equal: before
   ]
   "la source Lisp d'origine, sous le nom tl-orig-NOM"

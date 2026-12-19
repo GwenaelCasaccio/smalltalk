@@ -256,7 +256,8 @@ Object subclass: SysLispTranslator [
       f := LispEnvironment runtime functionNamed: n.
       f isNil ifTrue: [^SysLispError new signal: 'fonction Lisp inconnue : ' , n].
       (self read: f source) first].
-    ^self new helpers: helperNames; translate: (names , helperNames collect: read) module: aName
+    "une fonction du fichier qui est aussi recopiée (prim-return! de 40-prims) l'est seulement"
+    ^self new helpers: helperNames; translate: ((names reject: [:n | helperNames includes: n]) , helperNames collect: read) module: aName
   ]
   helpers: names [ helpers := names asArray ]
   "traduit les définitions de fonctions d'un texte Lisp"

@@ -18,12 +18,13 @@
 
 Object subclass: SysRuntime [
   "noms des modules migrés, dans l'ordre de leur activation"
-  SysRuntime class >> moduleNames [ ^#(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify) ]
+  SysRuntime class >> moduleNames [ ^#(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims) ]
   SysRuntime class >> sourceOf: aModuleName [
     aModuleName = #SysRtUnicode ifTrue: [^self unicodeSource].
     aModuleName = #SysRtNumbers ifTrue: [^self numbersSource].
     aModuleName = #SysRtDbCodec ifTrue: [^self dbcodecSource].
     aModuleName = #SysRtVerify ifTrue: [^self verifySource].
+    aModuleName = #SysRtPrims ifTrue: [^self primsSource].
     ^SysCompileError new signal: 'module du runtime inconnu : ' , aModuleName
   ]
   "un compilateur qui a installé les modules (pour en changer le mode)"
@@ -2211,6 +2212,298 @@ Object subclass: SysRuntime [
   SysRtVerify class >> opPushBlock [ <constant> ^23 ]
   SysRtVerify class >> clsSuper [ <constant> ^0 ]
   SysRtVerify class >> opPushIvar [ <constant> ^6 ]
+]' ]
+  "40-prims.lisp et 45-prims2.lisp : primitives de base (arithmétique, chaînes, tableaux, objets ; run-prim2! reste en Lisp : un appel à 5 arguments)"
+  SysRuntime class >> primsSource [ ^'SysModule subclass: SysRtPrims [
+  SysRtPrims class >> isFitsInt: r [
+    <lisp: ''fits-int?''>
+    ^((r << 1) >> 1) = r
+  ]
+  SysRtPrims class >> floorDiv: a b: b [
+    <lisp: ''floor-div''>
+    | q |
+    q := a quo: b.
+    ((a rem: b) ~= 0 and: [(a < 0) ~= (b < 0)]) ifTrue: [^q - 1].
+    ^q
+  ]
+  SysRtPrims class >> floorMod: a b: b [
+    <lisp: ''floor-mod''>
+    ^a - (b * (self floorDiv: a b: b))
+  ]
+  SysRtPrims class >> intMul: a b: b [
+    <lisp: ''int-mul''>
+    <returns: ''Oop''>
+    | r |
+    r := (a * b) ifOverflow: [-9223372036854775808].
+    (self isFitsInt: r) ifTrue: [^self stInt: r].
+    ^(0) as: ''Oop''
+  ]
+  SysRtPrims class >> intResult: r [
+    <lisp: ''int-result''>
+    <returns: ''Oop''>
+    (self isFitsInt: r) ifTrue: [^self stInt: r].
+    ^(0) as: ''Oop''
+  ]
+  SysRtPrims class >> primInt: n a: a b: b [
+    <lisp: ''prim-int''>
+    <returns: ''Oop''>
+    | r r2 r3 |
+    n = 1 ifTrue: [r := a + b. (self isFitsInt: r) ifTrue: [^self stInt: r]. ^(0) as: ''Oop''].
+    n = 2 ifTrue: [r2 := a - b. (self isFitsInt: r2) ifTrue: [^self stInt: r2]. ^(0) as: ''Oop''].
+    n = 3 ifTrue: [^self intMul: a b: b].
+    n = 4 ifTrue: [b = 0 ifTrue: [^(0) as: ''Oop'']. ^self intResult: (self floorDiv: a b: b)].
+    n = 5 ifTrue: [b = 0 ifTrue: [^(0) as: ''Oop'']. ^self stInt: (self floorMod: a b: b)].
+    n = 6 ifTrue: [^self stBool: a < b].
+    n = 7 ifTrue: [^self stBool: a > b].
+    n = 8 ifTrue: [^self stBool: a <= b].
+    n = 9 ifTrue: [^self stBool: a >= b].
+    n = 10 ifTrue: [^self stBool: a = b].
+    n = 11 ifTrue: [^self stBool: a ~= b].
+    n = 12 ifTrue: [^self stInt: (a bitAnd: b)].
+    n = 13 ifTrue: [^self stInt: (a bitOr: b)].
+    n = 14 ifTrue: [^self stInt: (a bitXor: b)].
+    n = 15 ifTrue: [b <= -63 ifTrue: [^self stInt: (a < 0 ifTrue: [-1] ifFalse: [0])]. b < 0 ifTrue: [^self stInt: a >> (0 - b)]. b > 62 ifTrue: [^(0) as: ''Oop'']. r3 := a << b. (r3 >> b) = a ifTrue: [(self isFitsInt: r3) ifTrue: [^self stInt: r3]. ^(0) as: ''Oop'']. ^(0) as: ''Oop''].
+    n = 16 ifTrue: [b = 0 ifTrue: [^(0) as: ''Oop'']. ^self intResult: (a quo: b)].
+    ^(0) as: ''Oop''
+  ]
+  SysRtPrims class >> indexedSlot: o i: i [
+    <lisp: ''indexed-slot''>
+    <arg: #o type: ''Oop''>
+    <arg: #i type: ''Oop''>
+    | fixed |
+    (self isImm: o) ifTrue: [^-1].
+    fixed := (self oopFmt: o) = self fmtBytes ifTrue: [0] ifFalse: [Lisp call: ''class-fixed'' with: (self oopClass: o)].
+    ((self isInt: i) and: [((self intVal: i) >= 1) and: [(self intVal: i) <= ((self oopSize: o) - fixed)]]) ifTrue: [^fixed + ((self intVal: i) - 1)].
+    ^-1
+  ]
+  SysRtPrims class >> putInt: n [
+    <lisp: ''put-int''>
+    n < 0 ifTrue: [Lisp call: ''st-putc'' with: 45. ^self putInt: 0 - n].
+    n >= 10 ifTrue: [self putInt: (n quo: 10)].
+    ^Lisp call: ''st-putc'' with: 48 + (n rem: 10)
+  ]
+  SysRtPrims class >> runPrimFast: n argc: argc [
+    <lisp: ''run-prim-fast!''>
+    <var: #r type: ''Oop''>
+    | rcv r o o2 s s2 v |
+    rcv := self arg: argc i: 0.
+    n < 20 ifTrue: [((self isInt: rcv) and: [self isInt: (self arg: argc i: 1)]) ifTrue: [r := self primInt: n a: (self intVal: rcv) b: (self intVal: (self arg: argc i: 1)). r ifTrue: [^self primReturn: argc v: r]. ^0]. ^0].
+    n = 20 ifTrue: [^self primReturn: argc v: (self stBool: rcv = (self arg: argc i: 1))].
+    n = 21 ifTrue: [^self primReturn: argc v: (self oopClass: (argc = 1 ifTrue: [self arg: argc i: 1] ifFalse: [rcv]))].
+    n = 22 ifTrue: [o := argc = 1 ifTrue: [self arg: argc i: 1] ifFalse: [rcv]. (self isImm: o) ifTrue: [^0]. ^self primReturn: argc v: (self stInt: (self oopSize: o) - ((self oopFmt: o) = self fmtBytes ifTrue: [0] ifFalse: [Lisp call: ''class-fixed'' with: (self oopClass: o)]))].
+    n = 23 ifTrue: [o2 := argc = 2 ifTrue: [self arg: argc i: 2] ifFalse: [rcv]. s := self indexedSlot: o2 i: (self arg: argc i: 1). s < 0 ifTrue: [^0]. (self oopFmt: o2) = self fmtBytes ifTrue: [^self primReturn: argc v: (self stInt: (self oopByteAt: o2 i: s))]. (self oopFmt: o2) = self fmtWords ifTrue: [^self primReturn: argc v: (self stInt: ((self oopAt: o2 i: s) as: ''Word''))]. ^self primReturn: argc v: (self oopAt: o2 i: s)].
+    n = 24 ifTrue: [s2 := (Lisp call: ''frozen?'' with: rcv) ifTrue: [-1] ifFalse: [self indexedSlot: rcv i: (self arg: argc i: 1)]. v := self arg: argc i: 2. s2 >= 0 ifTrue: [Lisp call: ''barrier!'' with: rcv]. s2 < 0 ifTrue: [^0]. (self oopFmt: rcv) = self fmtBytes ifTrue: [((self isInt: v) and: [((self intVal: v) >= 0) and: [(self intVal: v) <= 255]]) ifTrue: [self oopByteAtPut: rcv i: s2 v: (self intVal: v). ^self primReturn: argc v: v]. ^0]. (self oopFmt: rcv) = self fmtWords ifTrue: [(self isInt: v) ifTrue: [Lisp call: ''oop-at-put!'' with: rcv with: s2 with: (self intVal: v). ^self primReturn: argc v: v]. ^0]. Lisp call: ''oop-at-put!'' with: rcv with: s2 with: v. ^self primReturn: argc v: v].
+    ^0
+  ]
+  SysRtPrims class >> runPrim: n argc: argc [
+    <lisp: ''run-prim!''>
+    | rcv sel j k bytes |
+    rcv := self arg: argc i: 0.
+    n caseOf: {[#(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24)] -> [^self runPrimFast: n argc: argc]. [#(27 28 29)] -> [sel := self arg: argc i: 1. j := 2. [j <= argc] whileTrue: [Lisp call: ''oop-at-put!'' with: (Lisp at: ''ip-ctx'') with: (self argSlot: argc i: j - 1) with: (self arg: argc i: j). j := j + 1]. Lisp at: ''ip-sp'' put: (Lisp at: ''ip-sp'') - 1. Lisp call: ''send!'' with: sel with: argc - 1 with: 0. ^1]. [40] -> [(Lisp call: ''runtime-made-class?'' with: rcv) ifTrue: [^0]. (Lisp call: ''gc-ensure-bounded!'' with: 24 + (8 * (Lisp call: ''class-fixed'' with: rcv))) ifTrue: [^self primReturn: argc v: (Lisp call: ''new-instance'' with: (self arg: argc i: 0))]. ^0]. [41] -> [k := self arg: argc i: 1. ((self isInt: k) and: [((self intVal: k) >= 0) and: [((self intVal: k) < 1000000000) and: [(Lisp call: ''runtime-made-class?'' with: rcv) not]]]) ifTrue: [bytes := self newSizeBytes: rcv n: (self intVal: k). ((Lisp at: ''budgets-on'') and: [Lisp call: ''alloc-over?'' with: bytes]) ifTrue: [Sys raise: (Lisp at: ''quota-vector''). ^0]. (self isNewTooBig: bytes) ifTrue: [^0]. (Lisp call: ''gc-ensure-bounded!'' with: bytes) = 0 ifTrue: [^0]. ^self primReturn: argc v: (Lisp call: ''new-sized'' with: (self arg: argc i: 0) with: (self intVal: (self arg: argc i: 1)))]. ^0]. [50] -> [(self isInt: (self arg: argc i: 1)) ifTrue: [Lisp call: ''st-putc'' with: (self intVal: (self arg: argc i: 1)). ^self primReturn: argc v: rcv]. ^0]. [51] -> [(self isInt: (self arg: argc i: 1)) ifTrue: [self putInt: (self intVal: (self arg: argc i: 1)). ^self primReturn: argc v: rcv]. ^0]} otherwise: [^(Lisp at: ''prim-unknown'')]
+  ]
+  SysRtPrims class >> newSizeBytes: c n: n [
+    <lisp: ''new-size-bytes''>
+    <arg: #c type: ''Oop''>
+    (Lisp call: ''class-fmt'' with: c) = self fmtBytes ifTrue: [^24 + (8 * ((((Lisp call: ''class-fixed'' with: c) + n) + 7) >> 3))].
+    ^24 + (8 * ((Lisp call: ''class-fixed'' with: c) + n))
+  ]
+  SysRtPrims class >> isNewTooBig: bytes [
+    <lisp: ''new-too-big?''>
+    ^bytes > ((Lisp at: ''sth-max'') - (Lisp at: ''sth-base''))
+  ]
+  SysRtPrims class >> defPrim: c sel: sel nargs: nargs n: n [
+    <lisp: ''def-prim!''>
+    <arg: #c type: ''Oop''>
+    ^Lisp call: ''method-install!'' with: c with: (Lisp call: ''st-symbol'' with: sel) with: (Lisp call: ''make-prim-method'' with: nargs with: n with: (Lisp call: ''st-symbol'' with: sel) with: c)
+  ]
+  SysRtPrims class >> installPrims [
+    <lisp: ''install-prims!''>
+    self defPrim: (Lisp at: ''cls-smallint'') sel: ''+'' nargs: 1 n: 1.
+    self defPrim: (Lisp at: ''cls-smallint'') sel: ''-'' nargs: 1 n: 2.
+    self defPrim: (Lisp at: ''cls-smallint'') sel: ''*'' nargs: 1 n: 3.
+    self defPrim: (Lisp at: ''cls-smallint'') sel: ''//'' nargs: 1 n: 4.
+    self defPrim: (Lisp at: ''cls-smallint'') sel: ''\\'' nargs: 1 n: 5.
+    self defPrim: (Lisp at: ''cls-smallint'') sel: ''<'' nargs: 1 n: 6.
+    self defPrim: (Lisp at: ''cls-smallint'') sel: ''>'' nargs: 1 n: 7.
+    self defPrim: (Lisp at: ''cls-smallint'') sel: ''<='' nargs: 1 n: 8.
+    self defPrim: (Lisp at: ''cls-smallint'') sel: ''>='' nargs: 1 n: 9.
+    self defPrim: (Lisp at: ''cls-smallint'') sel: ''='' nargs: 1 n: 10.
+    self defPrim: (Lisp at: ''cls-smallint'') sel: ''~='' nargs: 1 n: 11.
+    self defPrim: (Lisp at: ''cls-smallint'') sel: ''bitAnd:'' nargs: 1 n: 12.
+    self defPrim: (Lisp at: ''cls-smallint'') sel: ''bitOr:'' nargs: 1 n: 13.
+    self defPrim: (Lisp at: ''cls-smallint'') sel: ''bitXor:'' nargs: 1 n: 14.
+    self defPrim: (Lisp at: ''cls-smallint'') sel: ''bitShift:'' nargs: 1 n: 15.
+    self defPrim: (Lisp at: ''cls-smallint'') sel: ''quo:'' nargs: 1 n: 16.
+    self defPrim: (Lisp at: ''cls-object'') sel: ''=='' nargs: 1 n: 20.
+    self defPrim: (Lisp at: ''cls-object'') sel: ''class'' nargs: 0 n: 21.
+    self defPrim: (Lisp at: ''cls-object'') sel: ''basicSize'' nargs: 0 n: 22.
+    self defPrim: (Lisp at: ''cls-object'') sel: ''basicAt:'' nargs: 1 n: 23.
+    self defPrim: (Lisp at: ''cls-object'') sel: ''basicAt:put:'' nargs: 2 n: 24.
+    self defPrim: (Lisp at: ''cls-object'') sel: ''perform:'' nargs: 1 n: 27.
+    self defPrim: (Lisp at: ''cls-object'') sel: ''perform:with:'' nargs: 2 n: 28.
+    self defPrim: (Lisp at: ''cls-object'') sel: ''perform:with:with:'' nargs: 3 n: 29.
+    self defPrim: (Lisp at: ''cls-class'') sel: ''basicNew'' nargs: 0 n: 40.
+    self defPrim: (Lisp at: ''cls-class'') sel: ''basicNew:'' nargs: 1 n: 41.
+    self defPrim: (Lisp at: ''cls-object'') sel: ''primPutChar:'' nargs: 1 n: 50.
+    ^self defPrim: (Lisp at: ''cls-object'') sel: ''primPrintInt:'' nargs: 1 n: 51
+  ]
+  SysRtPrims class >> oopCstr: o [
+    <lisp: ''oop-cstr''>
+    <arg: #o type: ''Oop''>
+    (Lisp at: ''tmp-sb'') = 0 ifTrue: [Lisp at: ''tmp-sb'' put: (Lisp call: ''sb-new'')].
+    Lisp call: ''sb-reset!'' with: (Lisp at: ''tmp-sb'').
+    Lisp call: ''sb-putn!'' with: (Lisp at: ''tmp-sb'') with: o + 24 with: (self oopSize: o).
+    ^Lisp call: ''sb-str'' with: (Lisp at: ''tmp-sb'')
+  ]
+  SysRtPrims class >> isBytesObj: o [
+    <lisp: ''bytes-obj?''>
+    <arg: #o type: ''Oop''>
+    ^(self isPtr: o) and: [(self oopFmt: o) = self fmtBytes]
+  ]
+  SysRtPrims class >> bytesHash: o [
+    <lisp: ''bytes-hash''>
+    <arg: #o type: ''Oop''>
+    ^(Memory hash: o + 24 count: (self oopSize: o)) bitAnd: 1073741823
+  ]
+  SysRtPrims class >> isBytesEqual: a b: b [
+    <lisp: ''bytes-equal?''>
+    <arg: #b type: ''Oop''>
+    <arg: #a type: ''Oop''>
+    ^(self oopClass: a) = (self oopClass: b) and: [((self oopSize: a) = (self oopSize: b)) and: [(Memory compare: a + 24 with: b + 24 count: (self oopSize: a)) = 0]]
+  ]
+  SysRtPrims class >> isClassObj: o [
+    <lisp: ''class-obj?''>
+    <arg: #o type: ''Oop''>
+    ^(self isPtr: o) and: [(self oopClass: o) = (Lisp at: ''cls-metaclass'') or: [(self oopClass: (self oopClass: o)) = (Lisp at: ''cls-metaclass'')]]
+  ]
+  SysRtPrims class >> fixedOf: o [
+    <lisp: ''fixed-of''>
+    <arg: #o type: ''Oop''>
+    (self oopFmt: o) = self fmtBytes ifTrue: [^0].
+    ^Lisp call: ''class-fixed'' with: (self oopClass: o)
+  ]
+  SysRtPrims class >> copyElements: dst d0: d0 src: src s0: s0 n: n [
+    <lisp: ''copy-elements!''>
+    <arg: #dst type: ''Oop''>
+    n > 0 ifTrue: [(self oopFmt: dst) = self fmtBytes ifTrue: [^Memory copyTo: (dst + 24) + d0 from: (src + 24) + s0 count: n]. Memory copyTo: (dst + 24) + (8 * d0) from: (src + 24) + (8 * s0) count: 8 * n. ((self oopFmt: dst) = self fmtPtr and: [dst < (Lisp at: ''nur-lo'')]) ifTrue: [Lisp call: ''remember-range!'' with: dst with: (dst + 24) + (8 * d0) with: 8 * n. ^Lisp call: ''gc-regray!'' with: dst]. ^0].
+    ^0
+  ]
+  SysRtPrims class >> splitWords: s [
+    <lisp: ''split-words''>
+    | v b i |
+    v := Lisp call: ''vec-new''.
+    b := Lisp call: ''sb-new''.
+    i := 0.
+    [Memory u8At: s + i] whileTrue: [(Memory u8At: s + i) = 32 ifTrue: [(Lisp call: ''sb-len'' with: b) > 0 ifTrue: [Lisp call: ''vec-push!'' with: v with: (Lisp call: ''strdup'' with: (Lisp call: ''sb-str'' with: b)). Lisp call: ''sb-reset!'' with: b]] ifFalse: [Lisp call: ''sb-putc!'' with: b with: (Memory u8At: s + i)]. i := i + 1].
+    (Lisp call: ''sb-len'' with: b) > 0 ifTrue: [Lisp call: ''vec-push!'' with: v with: (Lisp call: ''strdup'' with: (Lisp call: ''sb-str'' with: b))].
+    ^v
+  ]
+  SysRtPrims class >> isImm: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^o bitAnd: 3
+  ]
+  SysRtPrims class >> oopFmt: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^(Memory at: o + 16) bitAnd: 3
+  ]
+  SysRtPrims class >> oopAt: o i: i [
+    <inline>
+    <arg: #o type: ''Oop''>
+    <returns: ''Oop''>
+    ^(Memory at: o + ((i + 3) * 8)) as: ''Oop''
+  ]
+  SysRtPrims class >> stBool: b [
+    <inline>
+    <returns: ''Oop''>
+    ^b ifTrue: [Lisp at: ''st-true''] ifFalse: [Lisp at: ''st-false'']
+  ]
+  SysRtPrims class >> isPtr: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^(o bitAnd: 3) not
+  ]
+  SysRtPrims class >> isInt: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^o bitAnd: 1
+  ]
+  SysRtPrims class >> oopByteAt: o i: i [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^Memory u8At: (o + 24) + i
+  ]
+  SysRtPrims class >> ctxAtPut: o i: i v: v [
+    <inline>
+    <barrier>
+    <arg: #o type: ''Oop''>
+    <arg: #v type: ''Oop''>
+    ^Memory at: o + ((i + 3) * 8) put: v
+  ]
+  SysRtPrims class >> max: a b: b [
+    <inline>
+    ^a > b ifTrue: [a] ifFalse: [b]
+  ]
+  SysRtPrims class >> intVal: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^o >> 1
+  ]
+  SysRtPrims class >> arg: argc i: i [
+    <inline>
+    <returns: ''Oop''>
+    ^self oopAt: (Lisp at: ''ip-ctx'') i: (self argSlot: argc i: i)
+  ]
+  SysRtPrims class >> argSlot: argc i: i [
+    <inline>
+    ^(Lisp at: ''ip-sp'') - ((argc - i) + 1)
+  ]
+  SysRtPrims class >> push: v [
+    <arg: #v type: ''Oop''>
+    self ctxAtPut: (Lisp at: ''ip-ctx'') i: (Lisp at: ''ip-sp'') v: v.
+    Lisp at: ''ip-sp'' put: (Lisp at: ''ip-sp'') + 1
+  ]
+  SysRtPrims class >> oopSize: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^(Memory at: o + 16) >> 8
+  ]
+  SysRtPrims class >> min: a b: b [
+    <inline>
+    ^a < b ifTrue: [a] ifFalse: [b]
+  ]
+  SysRtPrims class >> isFloat: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^(o bitAnd: 7) = 2
+  ]
+  SysRtPrims class >> oopClass: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    <returns: ''Oop''>
+    ^(o bitAnd: 3) = 0 ifTrue: [(Memory at: o) as: ''Oop''] ifFalse: [(o bitAnd: 1) = 1 ifTrue: [Lisp at: ''cls-smallint''] ifFalse: [Lisp at: ''cls-smallfloat'']]
+  ]
+  SysRtPrims class >> oopByteAtPut: o i: i v: v [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^Memory u8At: (o + 24) + i put: v
+  ]
+  SysRtPrims class >> stInt: n [
+    <inline>
+    <returns: ''Oop''>
+    ^((n << 1) bitOr: 1) as: ''Oop''
+  ]
+  SysRtPrims class >> primReturn: argc v: v [
+    <inline>
+    <arg: #v type: ''Oop''>
+    Lisp at: ''ip-sp'' put: (Lisp at: ''ip-sp'') - (argc + 1).
+    self push: v.
+    ^1
+  ]
+  SysRtPrims class >> fmtBytes [ <constant> ^1 ]
+  SysRtPrims class >> fmtWords [ <constant> ^2 ]
+  SysRtPrims class >> fmtPtr [ <constant> ^0 ]
 ]' ]
 ]
 "requires: Object SysCompileError SysCompiler"
