@@ -1030,14 +1030,19 @@
        (if (and (ptr? rcv) (= (oop-class rcv) cls-method) (= (meth-nargs rcv) 0) (runnable-doit? rcv (arg! argc 1)))
            (begin
              (gc-ensure! (+ 1024 (* 8 (+ c-fixed (meth-ntemps rcv) (meth-stack rcv)))))
-             (let ((idx 0) (r 0))
+             (let ((idx 0) (r 0) (epoch run-epoch))
                (ctx-save!)
                (set! idx (vec-len st-roots))
                (root-add! ip-ctx)
                (set! r (st-run-method (arg! argc 0) (arg! argc 1)))
-               (ctx-load! (root-get idx))
-               (set-vec-len! st-roots idx)
-               (prim-return! argc r)))
+               ; image importée pendant la méthode (prim 360 : ImageLoader) : l'appelant était de
+               ; l'ancien monde (image-start! a remis sa racine à nil), run! s'arrête
+               (if (= epoch run-epoch)
+                   (begin
+                     (ctx-load! (root-get idx))
+                     (set-vec-len! st-roots idx)
+                     (prim-return! argc r))
+                   (begin (set-vec-len! st-roots idx) 1))))
            0))
       ((225)
        ; Integer class>>primReadFrom: s radix: b → entier (signe - en tête, chiffres 0-9 A-Z a-z),

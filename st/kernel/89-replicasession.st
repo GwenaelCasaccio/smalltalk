@@ -288,7 +288,10 @@ Object subclass: ReplicatedSession [
     (aString first = $b and: [state = #joining and: [p = snapFrom]]) ifTrue: [
       self abandonSnapshot.
       ^[(Delay forMilliseconds: 20) wait. lock critical: [state = #joining ifTrue: [self askNext]]] fork].
-    (aString first = $s and: [state = #joining and: [p = snapFrom]]) ifTrue: [^self chunk: aString]
+    "un morceau du pair qui envoie, ou le premier d'un pair demandé avant (sans morceau en 10 s,
+     la demande était passée au suivant : ses morceaux étaient ignorés, et chaque tour redemandait un
+     instantané à l'envoyeur lent, sans fin)"
+    (aString first = $s and: [state = #joining and: [p = snapFrom or: [snapKey isNil]]]) ifTrue: [^self chunk: aString from: p]
   ]
   "l'instantané est pris ici, entre deux événements (au numéro lastSeq) ; ses morceaux partent d'un
    autre processus (le lecteur n'attend pas un envoi), un seul envoi à la fois (sinon : occupé)"
@@ -307,13 +310,14 @@ Object subclass: ReplicatedSession [
        off := off + bytes size]]
        ensure: [[r dropSnapshot] on: Error do: [:e | nil]. sending := false]] fork
   ]
-  chunk: aString [
+  chunk: aString from: p [
     | seq off total |
     aString size >= 25 ifFalse: [^self].
     seq := ReflectorFrame in: aString at: 2 count: 8.
     off := ReflectorFrame in: aString at: 10 count: 8.
     total := ReflectorFrame in: aString at: 18 count: 8.
-    off = 0 ifTrue: [self abandonSnapshot. snapKey := ReplicaWorld snapshotNew].
+    (p ~= snapFrom and: [off ~= 0]) ifTrue: [^self].
+    off = 0 ifTrue: [self abandonSnapshot. snapFrom := p. snapKey := ReplicaWorld snapshotNew].
     (snapKey isNil or: [off ~= snapGot]) ifTrue: [^self].
     snapGot := ReplicaWorld snapshotAppend: snapKey data: (aString copyFrom: 26 to: aString size).
     snapGot >= total ifTrue: [self install: seq]

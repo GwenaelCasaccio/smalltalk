@@ -830,6 +830,9 @@ struct Shared<F> {
     current: Option<Vec<u8>>,
 }
 
+/// Budget du chargement du pilote (avant la première entrée), en multiple du budget d'une entrée.
+const LOAD_BUDGET_FACTOR: u64 = 20;
+
 /// Fait tourner des VM jusqu'à ce que `feed` n'ait plus d'entrées ; une VM tombée est refaite.
 fn drive<F: Feed + 'static>(t: &Target, feed: F) -> F {
     let shared = Arc::new(Mutex::new(Shared { feed, current: None }));
@@ -867,8 +870,16 @@ fn drive<F: Feed + 'static>(t: &Target, feed: F) -> F {
             match catch_unwind(AssertUnwindSafe(|| vm.run_slice(1_000_000))) {
                 Ok(Ok(Status::Halted)) => break None,
                 Ok(Ok(_)) => {
-                    if vm.fuzz_instructions() > t.budget {
-                        break Some(("boucle", format!("plus de {} instructions", t.budget)));
+                    // avant la première entrée, le compte comprend le chargement du pilote (compilé par
+                    // le compilateur Smalltalk, épique #299) : un budget à part, plus large
+                    let n = vm.fuzz_instructions();
+                    let limit = if n > t.budget && shared.lock().unwrap().current.is_none() {
+                        t.budget * LOAD_BUDGET_FACTOR
+                    } else {
+                        t.budget
+                    };
+                    if n > limit {
+                        break Some(("boucle", format!("plus de {limit} instructions")));
                     }
                 }
                 Ok(Err(e)) => {

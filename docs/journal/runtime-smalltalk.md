@@ -421,3 +421,32 @@ Les fonctions de ces fichiers servent dès le démarrage du runtime, avant le no
 **Vérifications** :
 - toutes les méthodes installées sont identiques sous les deux étages (90 558 méthodes : champs, bytecodes, littéraux, sources, lignes, noms ; seules les valeurs des variables de classe diffèrent, selon le rythme du lancement) ;
 - point fixe dans le harnais (`kernel_object_is_a_fixed_point`) sous les deux étages.
+
+## Étape 7b, première partie (#307) : le noyau sans le compilateur Lisp
+
+**Fichier du noyau changé depuis l'objet.** Avant, il faisait compiler tout le noyau par le compilateur Lisp. Maintenant, l'objet est chargé fichier par fichier :
+- un fichier inchangé (même nom, taille et hachage) est chargé depuis l'objet ;
+- un fichier changé est chargé tel que l'objet le donne, sans les sources de ses méthodes ;
+- un fichier nouveau n'est pas dans l'objet.
+
+Chaque source notée que l'objet ne contient pas telle quelle est ensuite recompilée par le compilateur Smalltalk du noyau que l'objet vient de charger (`StLoader class >> reloadKernelFile:`) : **le noyau ancien compile le nouveau**. L'objet est alors à refaire : `kernel_object_is_a_fixed_point` échoue en CI et écrit `kernel.stobj.new`.
+
+Deux défauts sont apparus en changeant `10-object.st` :
+- **Les redéfinitions des fichiers suivants étaient écrasées.** Le noyau définit 64 méthodes dans plusieurs fichiers ; par exemple, `Object>>error:` de `10-object.st` est remplacée par celle de `80-exception.st`. Recompiler `10-object.st` remettait la première. Après la recompilation, les méthodes des fichiers inchangés qui suivent la première source changée sont donc réinstallées depuis l'objet (`SysRtKernel>>replay:after:`, rien d'autre n'est refait).
+- **Les valeurs des variables de classe étaient perdues.** Le `System := nil` de `StructureMirror` effaçait la racine des miroirs de structure, que le runtime ne donne qu'une fois. `reloadKernelFile:` garde maintenant la valeur d'une variable de classe qui existe déjà, comme à une recompilation. Si l'objet est d'avant ce message, `load:` sert de repli.
+
+Coût : environ 1,6 s de plus au démarrage pour un fichier de taille moyenne recompilé (`st --no-image` : 2,75 s → 4,4 s avec `10-object.st` changé).
+
+Test : `kernel_object_with_a_changed_file`. `10-object.st` reçoit une méthode de plus ; on vérifie la méthode nouvelle, `Object>>error:` de `80-exception.st` et la racine des miroirs (`StructureMirror system`). Le harnais a pour cela `StImage::kernel_vm_with`, qui allonge des fichiers du noyau et charge un texte après lui.
+
+**Harnais.** Les textes chargés après le noyau (programmes, lignes tapées) passent par le compilateur Smalltalk, comme dans `st`. `STL_COMPILER=lisp` garde l'autre jusqu'à son retrait. La variante « compilateur Smalltalk » de `variantes.yml` disparaît : elle passait sur master (dernier lancement du 19 décembre).
+
+Le lint a trouvé un objet gardé à travers un envoi dans la première écriture de `kernel-reload!`.
+
+**Défauts mis au jour par le passage au compilateur Smalltalk** (variantes du GC de la PR #333 : le rythme change) :
+- *Contexte de base recyclé trop tôt* (`do-return!`, `st/30-interp.lisp`). Un processus qui finit remettait son contexte de base dans la liste libre avant `proc-finish-current!`. Si le changement de processus créait alors le processus idle, `new-context` reprenait ce contexte, et le `ctx-save!` de `sched-switch!` y écrivait le pc du processus fini. Résultat : `Object>>idle` à pc 17 pour une méthode de 8 octets, « bad bytecode » (`80-shell-links` sous `ST_GC_STEP=200 ST_GC_YOUNG=65536`). Le défaut était là avant, et un contexte de base n'est plus recyclé.
+- *Arrivée par instantané sans fin* (`89-replicasession.st`). Sans morceau en 10 s, la demande passait au candidat suivant, qui peut être un client sans la clé (l'espion de `89-replica-secret`). Les morceaux de l'envoyeur, lent sous la collecte à petits pas (16 Mo), étaient alors ignorés, et chaque tour lui redemandait un instantané : 18 envois en 120 s, aucun reçu. Désormais, le premier morceau d'un pair demandé est accepté tant que rien n'arrive d'un autre, et ce pair devient la source.
+- *Course dans `92-wmsg`* : les minuteries partaient avant la remise à zéro du journal qu'elles remplissent.
+- *Fuzz* : avant la première entrée, le compte d'instructions comprend le chargement du pilote, désormais compilé par le compilateur Smalltalk. Ce chargement a son propre budget, 20 fois celui d'une entrée (`LOAD_BUDGET_FACTOR`, `tests/fuzz.rs`).
+- *Bornes de temps* : `syslisp` (`testRuntimeCoreAgreesWithTheLisp`, 300 s sous `ST_GC_VERIFY`) et `15-gcsteps`. La plus longue tranche de collecte vaut 4,7 millions d'instructions sous la variante à petits pas, au-dessus de la borne de 4 millions. Celle-ci passe à 6 millions ; le test rouge sur master depuis le lancement hebdomadaire du 19 décembre est ainsi corrigé.
+- *Ancien monde gardé vivant après l'import d'une image* (`85-optimizerwarm`, `88-imagesnapshot`, `88-imagesemantic` sous `ST_GC_VERIFY`). Avec le compilateur Smalltalk, les `Eval` d'un programme passent par la prim 242 (`primRunWithReceiver:`). Celle-ci met le contexte de l'appelant dans `st-roots` avant le `run!` imbriqué. L'import (prim 360) ne revient pas : la racine gardait l'ancien monde, dont les contextes, d'une classe `Context` qui n'est plus `cls-context`, passaient pour de gros objets jeunes (`by?`), d'où des centaines de « barrières manquantes ». Le défaut était déjà sur master avec `STL_COMPILER=smalltalk`. `image-start!` (dans `SysRtImage class >> imageStart:`, la version en Smalltalk système qui sert depuis l'étape 5, et dans son jumeau Lisp) remet à nil les racines des `run!` en cours sans changer la forme de la pile. Les prims 242 et 205 ne rechargent plus un appelant de l'ancien monde.

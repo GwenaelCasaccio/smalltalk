@@ -3774,10 +3774,15 @@ Object subclass: SysRuntime [
   ]
   SysRtImage class >> imageStart: src [
     <lisp: ''image-start!''>
-    | asm cls m ctx |
+    | asm cls m ctx i |
     Lisp at: ''ip-proc'' put: 0.
     Lisp at: ''ip-ctx'' put: 0.
     Lisp at: ''prim-method'' put: 0.
+    "racines des run! imbriqués en cours (appelant d''une méthode de la prim 242 : programme chargé par
+     le compilateur Smalltalk, résultat d''un run! englobant) : de l''ancien monde, remises à nil sans
+     changer la pile ; sinon l''ancien monde restait vivant (ST_GC_VERIFY, 85-optimizerwarm)"
+    i := 0.
+    [i < (Memory at: (Lisp at: ''st-roots'') + 8)] whileTrue: [Lisp call: ''vec-set!'' with: (Lisp at: ''st-roots'') with: i with: (Lisp at: ''st-nil''). i := i + 1].
     Lisp call: ''gc!''.
     Lisp call: ''gc-ensure!'' with: 65536 + (2 * (Lisp call: ''strlen'' with: src)).
     Lisp at: ''run-epoch'' put: (Lisp at: ''run-epoch'') + 1.
@@ -3929,50 +3934,80 @@ Object subclass: SysRuntime [
   SysRuntime class >> kernelSource [ ^'SysModule subclass: SysRtKernel [
   "objet du noyau compilé (st/boot/kernel.stobj, écrit par KernelObject, 99-xkernelobject.st) : texte
    lu ligne par ligne ; Pos : position de lecture, Src : source du fichier en cours (positions des
-   sources des méthodes), Unit : son nom (unité des catégories), Buf : nom lu (chaîne C)"
+   sources des méthodes, 0 si le fichier a changé : méthodes sans source), Unit : son nom (unité des
+   catégories), Buf : nom lu (chaîne C), Fresh : un octet par source notée, 1 si l''objet la contient
+   telle quelle"
+  Fresh := 0.
+  Replay := 0.
+  After := 0.
   Pos := 0.
   Src := 0.
   Unit := 0.
   Buf := 0.
   FileIndex := 0.
   "le noyau chargé depuis l''objet obj (chaîne C), après les sources notées (kernel-source-note!) :
-   -1 si l''objet ne correspond pas à elles (rien n''est fait), 0 si le chargement a échoué, 1 sinon"
+   -1 si ce n''est pas un objet du noyau (rien n''est fait), 0 si le chargement a échoué, 1 sinon.
+   Un fichier dont la source a changé (taille, hachage) ou qui n''est plus noté est chargé tel que
+   l''objet le donne, sans les sources de ses méthodes ; chaque source notée que l''objet ne contient
+   pas telle quelle est rendue au runtime (kernel-recompile-note!), qui la recompile ensuite par le
+   compilateur Smalltalk (le noyau ancien compile le nouveau, épique #299 étape 7b)"
   SysRtKernel class >> load: obj [
     <lisp: ''kernel-object-load!''>
-    | ok |
-    (self matches: obj) ifFalse: [^-1].
-    Buf = 0 ifTrue: [Buf := Lisp call: ''xmalloc'' with: 65536].
+    | ok ks n i |
+    ks := Lisp at: ''kernel-sources''.
+    ks = 0 ifTrue: [^-1].
     Pos := obj.
-    FileIndex := 0.
+    (self isWord: ''stobj'') ifFalse: [^-1].
+    self skipWord.
+    self readInt = 1 ifFalse: [^-1].
     self skipLine.
+    n := (Memory at: ks + 8) quo: 2.
+    Buf = 0 ifTrue: [Buf := Lisp call: ''xmalloc'' with: 65536].
+    Fresh := Lisp call: ''xmalloc'' with: n + 1.
+    i := 0.
+    [i < n] whileTrue: [Memory u8At: Fresh + i put: 0. i := i + 1].
     ok := 1.
     [ok = 1 and: [(Memory u8At: Pos) ~= 0]] whileTrue: [ok := self item].
     Lisp at: ''load-unit'' put: 0.
+    i := 0.
+    [ok = 1 and: [i < n]] whileTrue: [
+      (Memory u8At: Fresh + i) = 0 ifTrue: [Lisp call: ''kernel-recompile-note!'' with: i].
+      i := i + 1].
+    Lisp call: ''free'' with: Fresh.
+    Fresh := 0.
     ^ok
   ]
-  "les fichiers de l''objet sont les sources notées, dans le même ordre, de mêmes tailles et mêmes
-   hachages (String>>hash : mem-hash sur 30 bits)"
-  SysRtKernel class >> matches: obj [
-    | ks n i src |
-    ks := Lisp at: ''kernel-sources''.
-    ks = 0 ifTrue: [^false].
-    n := (Memory at: ks + 8) quo: 2.
+  "après la recompilation des sources changées : les méthodes des fichiers inchangés qui viennent
+   après la première d''entre elles (indice k des sources notées) réinstallées depuis l''objet, pour
+   qu''une redéfinition d''un fichier suivant (Object>>error: de 80-exception.st sur celle de
+   10-object.st) reste celle du noyau ; rien d''autre n''est refait (classes, do-its, variables)"
+  SysRtKernel class >> replay: obj after: k [
+    <lisp: ''kernel-object-replay!''>
+    | ok |
     Pos := obj.
-    (self isWord: ''stobj'') ifFalse: [^false].
-    self skipWord.
-    self readInt = 1 ifFalse: [^false].
-    i := 0.
-    [(Memory u8At: Pos) ~= 0] whileTrue: [
-      self skipLine.
-      (self isWord: ''file'') ifTrue: [
-        self skipWord.
-        i >= n ifTrue: [^false].
-        (self sameName: (Lisp call: ''vec-get'' with: ks with: 2 * i)) ifFalse: [^false].
-        src := Lisp call: ''vec-get'' with: ks with: 2 * i + 1.
-        self readInt = (Memory stringLength: src) ifFalse: [^false].
-        self readInt = ((Memory hash: src count: (Memory stringLength: src)) bitAnd: 1073741823) ifFalse: [^false].
-        i := i + 1]].
-    ^i = n
+    self skipLine.
+    Replay := 1.
+    After := k.
+    ok := 1.
+    [ok = 1 and: [(Memory u8At: Pos) ~= 0]] whileTrue: [ok := self item].
+    Replay := 0.
+    Lisp at: ''load-unit'' put: 0.
+    ^ok
+  ]
+  "le fichier en cours est-il à réinstaller ? (inchangé, après la première source changée)"
+  SysRtKernel class >> active [
+    ^Src ~= 0 and: [FileIndex > After]
+  ]
+  "passe une méthode (et ses blocs) : lignes jusqu''au end de même profondeur"
+  SysRtKernel class >> skipMethod [
+    | depth |
+    depth := 0.
+    [(self isWord: ''end'') and: [depth = 1]] whileFalse: [
+      (self isWord: ''cm'') ifTrue: [depth := depth + 1].
+      (self isWord: ''end'') ifTrue: [depth := depth - 1].
+      self skipLine].
+    self skipLine.
+    ^1
   ]
   "le mot lu est la chaîne C s ; Pos passe le mot"
   SysRtKernel class >> sameName: s [
@@ -3986,17 +4021,33 @@ Object subclass: SysRuntime [
   ]
   SysRtKernel class >> item [
     (self isWord: ''file'') ifTrue: [^self file].
-    ((self isWord: ''doit'') or: [self isWord: ''eval'']) ifTrue: [self skipLine. ^self doIt].
+    ((self isWord: ''doit'') or: [self isWord: ''eval'']) ifTrue: [self skipLine. Replay = 1 ifTrue: [^self skipMethod]. ^self doIt].
     (self isWord: ''class'') ifTrue: [^self classItem].
-    (self isWord: ''composite'') ifTrue: [^self composite].
+    (self isWord: ''composite'') ifTrue: [Replay = 1 ifTrue: [self skipLine. ^1]. ^self composite].
     ^self fail: ''kernel object: unknown item''
   ]
+  "fichier NOM TAILLE HACHAGE : sa source notée de même nom ; Src à 0 si elle a changé ou manque"
   SysRtKernel class >> file [
-    | ks |
+    | ks n i size hash |
+    self skipWord.
     ks := Lisp at: ''kernel-sources''.
-    Unit := Lisp call: ''vec-get'' with: ks with: 2 * FileIndex.
-    Src := Lisp call: ''vec-get'' with: ks with: 2 * FileIndex + 1.
-    FileIndex := FileIndex + 1.
+    n := (Memory at: ks + 8) quo: 2.
+    i := 0.
+    FileIndex := -1.
+    [FileIndex < 0 and: [i < n]] whileTrue: [
+      (self sameName: (Lisp call: ''vec-get'' with: ks with: 2 * i)) ifTrue: [FileIndex := i] ifFalse: [i := i + 1]].
+    FileIndex < 0
+      ifTrue: [Unit := Lisp call: ''strdup'' with: self readName. Src := 0]
+      ifFalse: [
+        Unit := Lisp call: ''vec-get'' with: ks with: 2 * FileIndex.
+        Src := Lisp call: ''vec-get'' with: ks with: 2 * FileIndex + 1].
+    size := self readInt.
+    hash := self readInt.
+    Src = 0 ifFalse: [
+      (size = (Memory stringLength: Src)
+        and: [hash = ((Memory hash: Src count: (Memory stringLength: Src)) bitAnd: 1073741823)])
+          ifTrue: [Replay = 0 ifTrue: [Memory u8At: Fresh + FileIndex put: 1]]
+          ifFalse: [Src := 0]].
     Lisp at: ''load-unit'' put: Unit.
     self skipLine.
     ^1
@@ -4029,6 +4080,7 @@ Object subclass: SysRuntime [
     cat := 0.
     (self isWord: ''-'') ifFalse: [cat := self readHexName].
     self skipLine.
+    Replay = 1 ifTrue: [^self replayClass: name].
     c := Lisp call: ''find-class'' with: name.
     kind = 0
       ifTrue: [(c = 0 or: [(Lisp call: ''class-super'' with: c) ~= sup]) ifTrue: [Lisp call: ''class-define!'' with: name with: sup]]
@@ -4037,6 +4089,28 @@ Object subclass: SysRuntime [
     [self isWord: ''endclass''] whileFalse: [| r |
       r := self classEntry: name kind: kind.
       r = 1 ifFalse: [^r]].
+    self skipLine.
+    ^1
+  ]
+  "en réinstallation : seulement les méthodes, et seulement d''un fichier actif"
+  SysRtKernel class >> replayClass: name [
+    | side m target |
+    [self isWord: ''endclass''] whileFalse: [
+      (self isWord: ''method'')
+        ifTrue: [
+          self skipWord.
+          side := self isWord: ''c''.
+          self skipLine.
+          self active
+            ifTrue: [
+              m := self topMethod.
+              target := Lisp call: ''find-class'' with: name.
+              target = 0 ifTrue: [^self fail: ''unknown class''].
+              side ifTrue: [target := Lisp call: ''oop-class'' with: target].
+              (Lisp call: ''method-install!'' with: target with: (self oop: m at: 5) with: m) ifFalse: [^self fail: (Lisp at: ''vf-msg'')]]
+            ifFalse: [self skipMethod]]
+        ifFalse: [
+          (self isWord: ''cvar'') ifTrue: [self skipLine. self skipMethod] ifFalse: [self skipLine]]].
     self skipLine.
     ^1
   ]
@@ -4180,7 +4254,8 @@ Object subclass: SysRuntime [
     <returns: ''Oop''>
     | s from to |
     self skipWord.
-    (self isWord: ''-'') ifTrue: [self skipLine. ^Lisp at: ''st-nil''].
+    "fichier changé : pas de source (il est recompilé ensuite)"
+    ((self isWord: ''-'') or: [Src = 0 and: [self isWord: ''at'']]) ifTrue: [self skipLine. ^Lisp at: ''st-nil''].
     (self isWord: ''x'') ifTrue: [self skipWord. s := self readHexObject: (Lisp at: ''cls-string''). self skipLine. ^s].
     self skipWord.
     from := self readInt.

@@ -218,8 +218,11 @@
     (let ((meta (load (+ old 16))))
       ; seulement un contexte jeune : un contexte de l'ancien tas (eden débordé) a sa marque du GC
       ; incrémental et reste mémorisé ; ctx-alloc réécrit la méta
-      ; pas pendant le pas à pas (59-step : il compare des contextes)
-      (if (and (= (& meta meta-escaped) 0) (not (stepping?)) (= (load old) cls-context) (>= old nur-lo) (< old nur-hi)
+      ; pas pendant le pas à pas (59-step : il compare des contextes) ; pas un contexte de base
+      ; (sender nil) : la fin du processus (proc-finish-current!) le garde actif jusqu'au changement
+      ; de processus, dont ctx-save! écrit encore son pc ; recyclé, il pouvait être repris entre-temps
+      ; par new-context (processus idle créé par sched-reschedule!), qui recevait ce pc
+      (if (and (= (& meta meta-escaped) 0) (!= sender st-nil) (not (stepping?)) (= (load old) cls-context) (>= old nur-lo) (< old nur-hi)
                (< meta (<< ctx-free-max 8)))
           (let ((n (>> meta 8)))
             (let ((h (aref ctx-free n)))
