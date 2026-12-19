@@ -63,9 +63,9 @@ Eval [ | log a b c box d w t1 t2 n |
   d drawDamaged.
   {a draws. b draws. c draws} printNl.
   "minuteries : une fois, répétée, arrêtée"
+  log := OrderedCollection new.
   t1 := d after: 10 do: [log add: #once].
   t2 := d every: 10 do: [:t | log add: #tick. t count >= 3 ifTrue: [t cancel]].
-  log := OrderedCollection new.
   (Delay forMilliseconds: 100) wait.
   (log select: [:x | x == #once]) size printNl.
   (log select: [:x | x == #tick]) size printNl.
