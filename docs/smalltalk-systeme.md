@@ -2,7 +2,7 @@
 
 Le dialecte dans lequel le runtime sera écrit à la place du Lisp bas niveau (épique #299). C'est la syntaxe de Smalltalk, sans objets ni envois dynamiques. Il sera compilé directement en instructions de la VM (étape 3, #303), avec la convention d'appel du Lisp pour que les deux coexistent pendant la migration (étape 4, #304), et typé par des types machine (étape 2, #302).
 
-Cette page décrit le dialecte et son analyse (étape 1, #301), ses types (étape 2) et son compilateur (étape 3, #303, section « Compilation »). L'inventaire du Lisp du runtime, dont chaque trait a ici son équivalent, est dans [journal/runtime-smalltalk.md](journal/runtime-smalltalk.md).
+Cette page décrit le dialecte et son analyse (étape 1, #301), ses types (étape 2), son compilateur (étape 3, #303, section « Compilation ») et la coexistence avec le Lisp (étape 4, #304). L'inventaire du Lisp du runtime, dont chaque trait a ici son équivalent, est dans [journal/runtime-smalltalk.md](journal/runtime-smalltalk.md).
 
 ## Analyse
 
@@ -164,7 +164,37 @@ Lisp at: 'gc-stack'
 Lisp at: 'ip-sp' put: sp
 ```
 
-Le nom est une chaîne littérale. L'étape 4 les résout à la compilation, sans coût à l'exécution. Elle fait aussi l'inverse : une fonction du Smalltalk système appelée depuis le Lisp.
+Le nom est une chaîne littérale, résolu à la compilation (étape 3) : un appel du Lisp coûte un `Call`, une globale un accès mémoire. Dans l'autre sens, le Lisp appelle une fonction compilée par son nom, `Module>>sélecteur`.
+
+### Traduction assistée
+
+`SysLispTranslator` (`st/kernel/99-xsystemlisp.st`) traduit des fonctions du runtime en un module :
+
+```smalltalk
+t := SysLispTranslator translateFunctions: #('u8-size' 'u8-decode-raw') module: #SysUnicode.
+t source.                          "le source du module, à relire et à typer"
+t selectorOf: 'u8-decode-raw'.     "'u8DecodeRaw:n:i:'"
+SysLispTranslator translateSource: '(define (f x) …)' module: #M.
+```
+
+- Lecture par une grammaire de texte (`SysLispReader`), résolution des noms, puis réécriture par une grammaire d'arbres (`SysLispWriter`, une règle par forme et par contexte : instruction, valeur, valeur d'un bloc, retour).
+- Noms : `u8-decode-raw p n i` devient `u8DecodeRaw: p n: n i: i`, `cp-valid?` devient `isCpValid:`, `gc-check!` devient `gcCheck`. Les locaux sont rendus uniques (un `let` qui masque un nom prend `x2`) ; un paramètre que le Lisp affecte passe par un temporaire.
+- Les macros du prélude sont développées comme le Lisp les développe (`dotimes` relit sa borne à chaque tour). Les globales du Lisp restent les siennes (`Lisp at:`), une globale pliée par le compilateur Lisp devient une fonction `<constant>`, une fonction hors du module un `Lisp call:`.
+- Chaque fonction porte `<lisp: 'nom'>` : la fonction Lisp qu'elle remplace.
+- Une forme que la traduction ne sait pas écrire est refusée (`SysLispError`, avec la forme) : macro du runtime, accesseur de structure, instruction en position de valeur (`(+ (begin …) 1)`), adresse d'une fonction hors du module, plus de 4 arguments pour `Lisp call:`.
+
+### Réglage par module et oracle
+
+```smalltalk
+c := SysCompiler new.
+c load: t source named: 'unicode'.
+c use: #smalltalk for: #SysUnicode.   "le runtime appelle les traductions"
+c use: #lisp for: #SysUnicode.        "retour au Lisp d'origine"
+```
+
+En mode `#smalltalk`, chaque fonction Lisp nommée par `<lisp:>` est redéfinie à chaud en un renvoi, `(define (u8-size c) (SysUnicode>>u8Size: c))` : le Lisp recompile aussi les fonctions qui l'avaient inlinée, qui inlinent le renvoi et appellent donc la traduction directement. En mode `#lisp`, le source d'origine est recompilé. Une fonction n'existe donc qu'en une version active à la fois.
+
+`SysLispOracle compare: 'u8-store!' with: 'SysUnicode>>u8Store:c:' count: n arguments: #('buf' 'i') globals: #('u8-next') effect: '(load buf)' setup: '(store buf 0)'` appelle les deux versions pour chaque `i` de 0 à n − 1 (arguments : expressions Lisp de `i`), compare résultats, globales et effet, et rend le premier indice en écart ou `nil`. Tout tourne dans une boucle Lisp : un million d'entrées en quelques secondes.
 
 ## Pragmas des fonctions
 
@@ -176,6 +206,7 @@ Le nom est une chaîne littérale. L'étape 4 les résout à la compilation, san
 | `<safepoint>` | peut collecter | `(declare (gc-safe-point …))` |
 | `<noCollect>`, `<oopResult>` (rend un `Oop`), `<barrier>`, `<staleOk>`, `<indirectSafe>` | déclarations des points sûrs, des racines et de la barrière | `gc-no-collect`, `oop-result`, `gc-barrier`, `gc-stale-ok`, `gc-indirect-safe` |
 | `<args:returns:>`, `<arg:type:>`, `<returns:>`, `<var:type:>` | types (voir plus bas) | aucun : le Lisp n'a qu'un type |
+| `<lisp: 'nom'>` | la fonction Lisp que celle-ci remplace (réglage par module) | |
 
 Ces déclarations sont vérifiées comme des effets par les types (section suivante).
 

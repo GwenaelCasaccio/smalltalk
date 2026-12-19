@@ -1,0 +1,779 @@
+"Smalltalk système, étape 4 (#304) : coexistence avec le Lisp du runtime et traduction assistée.
+
+ Traduction Lisp -> Smalltalk système, en trois temps :
+ - lecture : la grammaire de texte SysLispReader lit le Lisp en tableaux (une liste est un Array, un
+   nom un Symbol, une chaîne une String, un caractère un Character, un nombre un entier) ;
+ - résolution (SysLispTranslator) : locaux renommés et rendus uniques, globales et fonctions du
+   Lisp distinguées de celles du module, macros du prélude développées comme le Lisp les développe,
+   formes réduites à des tableaux étiquetés ;
+ - réécriture : la grammaire d'arbres SysLispWriter produit le source, une règle par forme et par
+   contexte (instruction, valeur, valeur d'un bloc, retour). Une forme qu'elle ne sait pas écrire
+   est refusée (SysLispError, avec la forme), jamais traduite à moitié.
+ Le source produit se relit et se type à la main ; il porte <lisp: 'nom'> sur chaque fonction.
+
+ Coexistence (SysCompiler >> use:for:) : une fonction existe en Lisp ou en Smalltalk système, et le
+ réglage par module passe de l'une à l'autre. En mode smalltalk, la fonction Lisp est redéfinie à
+ chaud en un renvoi vers sa traduction (le Lisp recompile les fonctions qui l'avaient inlinée) ; en
+ mode lisp, son source d'origine est recompilé. L'oracle (SysLispOracle) compare les deux versions
+ sur des entrées générées : résultats, globales et effets sur la mémoire."
+
+Error subclass: SysLispError [
+]
+
+Grammar subclass: SysLispReader [
+  SysLispReader class >> grammar [ ^'
+file     = form*:fs sp end                  -> [fs asArray]
+form     = sp item
+item     = "(" form*:xs sp ")"               -> [xs asArray]
+         | $" strchar*:cs $"                 -> [self stringOf: cs]
+         | "#\\" charname
+         | <atomchar+>:s                     -> [self atom: s]
+charname = <letter alnum*>:s                 -> [self characterNamed: s]
+         | .
+strchar  = "\\" .:c                          -> [self escape: c]
+         | [^"\\]
+atomchar = [^ \t\n\r()";]
+sp       = blank*
+blank    = space
+         | ";" [^\n]*
+' ]
+  stringOf: chars [ | w | w := WriteStream on: String new. chars do: [:c | w nextPut: c]. ^w contents ]
+  "un entier (décimal, 0x hexadécimal, signe permis) ou un nom"
+  atom: s [
+    | neg body radix v |
+    neg := false. body := s.
+    (body notEmpty and: [body first = $- or: [body first = $+]]) ifTrue: [neg := body first = $-. body := body copyFrom: 2 to: body size].
+    radix := 10.
+    ((body startsWith: '0x') and: [body size > 2]) ifTrue: [radix := 16. body := body copyFrom: 3 to: body size].
+    (body notEmpty and: [body allSatisfy: [:c | radix = 10 ifTrue: [c isDigit] ifFalse: [c isDigit or: ['abcdefABCDEF' includes: c]]]])
+      ifFalse: [^s asSymbol].
+    v := 0.
+    body do: [:c | v := v * radix + (c isDigit ifTrue: [c value - 48] ifFalse: [(c asLowercase value - 97) + 10])].
+    ^neg ifTrue: [v negated] ifFalse: [v]
+  ]
+  characterNamed: s [
+    | k |
+    s size = 1 ifTrue: [^s first].
+    k := #('newline' 'space' 'tab' 'nul' 'return') indexOf: s.
+    k = 0 ifTrue: [^SysLispError new signal: 'caractère inconnu : #\' , s].
+    ^Character value: (#(10 32 9 0 13) at: k)
+  ]
+  escape: c [
+    c = $n ifTrue: [^Character nl].
+    c = $t ifTrue: [^Character tab].
+    c = $r ifTrue: [^Character cr].
+    c = $0 ifTrue: [^Character value: 0].
+    ^c
+  ]
+]
+
+"réécriture des arbres résolus en source du Smalltalk système. Contextes : stmt (valeur perdue),
+ val (expression), arg (expression qui peut servir d'opérande : entre parenthèses si composée),
+ bval (dernière valeur d'un bloc : instructions puis valeur), ret (fin de fonction : chaque chemin
+ se termine par ^)"
+Grammar subclass: SysLispWriter [
+  SysLispWriter class >> grammar [ ^'
+body     = {#seq {stmt*:ss} voidform:v}      -> [ss asArray , {v}]
+         | {#seq {stmt*:ss} ret:e}           -> [ss asArray , {e}]
+         | voidform:v                        -> [{v}]
+         | ret:e                             -> [{e}]
+stmt     = {#seq {stmt*:ss} stmt:e}          -> [self join: (ss asArray , {e})]
+         | {#setv :v val:e}                  -> [v , '' := '' , e]
+         | {#setg :g karg:e}                 -> [''Lisp at: '' , g printString , '' put: '' , e]
+         | {#while val:c {stmt*:b}}          -> [''['' , c , ''] whileTrue: ['' , (self join: b) , '']'']
+         | {#if rcv:c stmt:t stmt:e}         -> [c , '' ifTrue: ['' , t , ''] ifFalse: ['' , e , '']'']
+         | {#if2 rcv:c stmt:t}               -> [c , '' ifTrue: ['' , t , '']'']
+         | {#case rcv:e {sclause*:cs} sother:o} -> [self case: e clauses: cs otherwise: o]
+         | {#ret val:e}                      -> [''^'' , e]
+         | {#trap :n}                        -> [''Sys trap: '' , n printString]
+         | val
+voidform = &{#setv anything*} stmt
+         | &{#setg anything*} stmt
+         | &{#while anything*} stmt
+         | &{#trap anything*} stmt
+bval     = {#seq {stmt*:ss} bval:e}          -> [self join: (ss asArray , {e})]
+         | {#ret val:e}                      -> [''^'' , e]
+         | voidform:s                        -> [s , ''. 0'']
+         | val
+ret      = {#seq {stmt*:ss} ret:e}           -> [self lines: (ss asArray , {e})]
+         | {#if rcv:c ret:t ret:e}           -> [c , '' ifTrue: ['' , (self inBlock: t) , '']'' , self lineBreak , e]
+         | {#if2 rcv:c ret:t}                -> [c , '' ifTrue: ['' , (self inBlock: t) , '']'' , self lineBreak , ''^0'']
+         | {#case rcv:e {rclause*:cs} rother:o} -> [self case: e clauses: cs otherwise: o]
+         | {#ret val:e}                      -> [''^'' , e]
+         | voidform:s                        -> [s , ''. ^0'']
+         | val:e                             -> [''^'' , e]
+val      = atom
+         | {#op :s arg:a arg:b}              -> [a , '' '' , s , '' '' , b]
+         | {#un :s arg:a}                    -> [a , '' '' , s]
+         | {#not arg:a}                      -> [a , '' not'']
+         | {#and {rcv:a bval+:bs}}           -> [self chain: a with: bs selector: ''and:'']
+         | {#or {rcv:a bval+:bs}}            -> [self chain: a with: bs selector: ''or:'']
+         | {#ovf :s arg:a arg:b bval:r}      -> [''('' , a , '' '' , s , '' '' , b , '') ifOverflow: ['' , r , '']'']
+         | {#prim :r :sel {karg*:as}}        -> [self send: r selector: sel args: as]
+         | {#self :sel {karg*:as}}           -> [self send: ''self'' selector: sel args: as]
+         | {#lcall :n {karg*:as}}            -> [self lispCall: n args: as]
+         | {#call :f {karg*:as}}             -> [self call: f args: as]
+         | {#if rcv:c bval:t bval:e}         -> [c , '' ifTrue: ['' , t , ''] ifFalse: ['' , e , '']'']
+         | {#if2 rcv:c bval:t}               -> [c , '' ifTrue: ['' , t , '']'']
+         | {#case rcv:e {vclause*:cs} vother:o} -> [self case: e clauses: cs otherwise: o]
+         | :x                                -> [self refuse: x]
+-- opérande de binaire, receveur de unaire : atome, sinon entre parenthèses
+arg      = atom
+         | val:v                             -> [''('' , v , '')'']
+-- receveur ou argument de mots-clés : binaire et unaire sans parenthèses
+rcv      = atom
+         | &{#op :s ?[s last ~= $:] anything*} val
+         | &{#un anything*} val
+         | &{#not anything*} val
+         | val:v                             -> [''('' , v , '')'']
+karg     = rcv
+atom     = {#lit :n}                         -> [n printString]
+         | {#chr :c}                         -> [self character: c]
+         | {#str :s}                         -> [s printString]
+         | {#var :v}                         -> [v]
+         | {#const :c}                       -> [''self '' , c]
+         | {#fn :s}                          -> [''#'' , s]
+         | {#lglobal :g}                     -> [''(Lisp at: '' , g printString , '')'']
+sclause  = {:ks stmt:b}                      -> [{ks. b}]
+vclause  = {:ks bval:b}                      -> [{ks. b}]
+rclause  = {:ks ret:b}                       -> [{ks. self inBlock: b}]
+sother   = {#none}                           -> [nil]
+         | stmt
+vother   = {#none}                           -> [nil]
+         | bval
+rother   = {#none}                           -> [''^0'']
+         | ret:r                             -> [self inBlock: r]
+' ]
+  "fin d'instruction de la fonction : à la ligne (remplacé à la fin)"
+  lineBreak [ ^String with: (Character value: 1) ]
+  lines: strings [
+    | s |
+    s := WriteStream on: String new.
+    strings do: [:x | s nextPutAll: x] separatedBy: [s nextPutAll: self lineBreak].
+    ^s contents
+  ]
+  "dans un bloc, les fins de ligne redeviennent des points"
+  inBlock: aString [
+    | s |
+    s := WriteStream on: String new.
+    aString do: [:c | c value = 1 ifTrue: [s nextPutAll: '. '] ifFalse: [s nextPut: c]].
+    ^s contents
+  ]
+  join: strings [
+    | s |
+    s := WriteStream on: String new.
+    strings do: [:x | s nextPutAll: x] separatedBy: [s nextPutAll: '. '].
+    ^s contents
+  ]
+  "a and: [b and: [c]]"
+  chain: a with: rest selector: sel [
+    | inner |
+    inner := rest last.
+    (rest size - 1) to: 1 by: -1 do: [:k | inner := '(' , (rest at: k) , ') ' , sel , ' [' , inner , ']'].
+    ^a , ' ' , sel , ' [' , inner , ']'
+  ]
+  send: rcv selector: sel args: args [
+    | parts s |
+    args isEmpty ifTrue: [^rcv , ' ' , sel].
+    parts := SysLispTranslator keywordsOf: sel.
+    s := WriteStream on: String new.
+    s nextPutAll: rcv.
+    parts doWithIndex: [:p :k | s space; nextPutAll: p; nextPutAll: ': '; nextPutAll: (args at: k)].
+    ^s contents
+  ]
+  lispCall: name args: args [
+    | s |
+    s := WriteStream on: String new.
+    s nextPutAll: 'Lisp call: '; print: name.
+    args do: [:a | s nextPutAll: ' with: '; nextPutAll: a].
+    ^s contents
+  ]
+  call: f args: args [
+    | s |
+    s := WriteStream on: String new.
+    s nextPutAll: f.
+    args do: [:a | s nextPutAll: ' value: '; nextPutAll: a].
+    ^s contents
+  ]
+  case: e clauses: cs otherwise: o [
+    | s |
+    s := WriteStream on: String new.
+    s nextPutAll: e; nextPutAll: ' caseOf: {'.
+    cs do: [:c | | ks |
+      ks := c first.
+      s nextPut: $[.
+      ks size = 1
+        ifTrue: [s print: ks first]
+        ifFalse: [s nextPutAll: '#('. ks do: [:k | s print: k] separatedBy: [s space]. s nextPut: $)].
+      s nextPutAll: '] -> ['; nextPutAll: (c at: 2); nextPut: $]]
+      separatedBy: [s nextPutAll: '. '].
+    s nextPut: $}.
+    o isNil ifFalse: [s nextPutAll: ' otherwise: ['; nextPutAll: o; nextPut: $]].
+    ^s contents
+  ]
+  character: c [
+    (c value between: 33 and: 126) ifTrue: [^'$' , (String with: c)].
+    ^c value printString
+  ]
+  refuse: x [ ^SysLispError new signal: 'forme qui ne s''écrit pas ici en Smalltalk système : ' , (SysLispTranslator print: x) ]
+]
+
+"une traduction : le source du module, et pour chaque fonction Lisp son sélecteur"
+Object subclass: SysTranslation [
+  | module source selectors |
+  SysTranslation class >> module: aName source: aString selectors: aDictionary [ ^self new setModule: aName source: aString selectors: aDictionary ]
+  setModule: aName source: aString selectors: aDictionary [ module := aName. source := aString. selectors := aDictionary ]
+  module [ ^module ]
+  source [ ^source ]
+  "nom Lisp -> sélecteur"
+  selectors [ ^selectors ]
+  selectorOf: aLispName [ ^selectors at: aLispName ]
+  lispNames [ ^selectors keys asSortedCollection asArray ]
+  "nom de la fonction vue du Lisp (Module>>sélecteur)"
+  functionNameOf: aLispName [ ^module , '>>' , (selectors at: aLispName) ]
+]
+
+Object subclass: SysLispTranslator [
+  | module definitions selectors scope temps used params folded constants lispEnv operators intrinsics |
+  "forme lue, telle qu'on l'écrirait en Lisp (messages d'erreur)"
+  SysLispTranslator class >> print: x [ | s | s := WriteStream on: String new. self print: x on: s. ^s contents ]
+  SysLispTranslator class >> print: x on: s [
+    x isArray ifTrue: [s nextPut: $(. x do: [:e | self print: e on: s] separatedBy: [s space]. ^s nextPut: $)].
+    x isSymbol ifTrue: [^s nextPutAll: x].
+    x isString ifTrue: [^s print: x].
+    ^s print: x
+  ]
+  "lit un texte Lisp : tableau des formes"
+  SysLispTranslator class >> read: aString [ ^SysLispReader parse: aString ]
+  "traduit des fonctions du runtime, par leur nom, en un module"
+  SysLispTranslator class >> translateFunctions: names module: aName [
+    | defs |
+    defs := names collect: [:n | | f |
+      f := LispEnvironment runtime functionNamed: n.
+      f isNil ifTrue: [^SysLispError new signal: 'fonction Lisp inconnue : ' , n].
+      (self read: f source) first].
+    ^self new translate: defs module: aName
+  ]
+  "traduit les définitions de fonctions d'un texte Lisp"
+  SysLispTranslator class >> translateSource: aString module: aName [
+    ^self new translate: ((self read: aString) select: [:d | d isArray and: [d notEmpty and: [d first == #define and: [(d at: 2) isArray]]]]) module: aName
+  ]
+  "nom Lisp -> identificateur Smalltalk : u8-decode-raw -> u8DecodeRaw, cp-valid? -> isCpValid,
+   gc-check! -> gcCheck, int->float -> intToFloat"
+  "parties d'un sélecteur à mots-clés (sans les deux-points)"
+  SysLispTranslator class >> keywordsOf: sel [ ^self split: sel on: ':' ]
+  SysLispTranslator class >> split: aString on: separators [
+    | r w |
+    r := OrderedCollection new. w := WriteStream on: String new.
+    aString do: [:c | (separators includes: c)
+      ifTrue: [w contents isEmpty ifFalse: [r add: w contents]. w := WriteStream on: String new]
+      ifFalse: [w nextPut: c]].
+    w contents isEmpty ifFalse: [r add: w contents].
+    ^r
+  ]
+  SysLispTranslator class >> replace: a with: b in: aString [
+    | out i n |
+    out := WriteStream on: String new. i := 1. n := a size.
+    [i <= aString size] whileTrue: [
+      (i + n - 1 <= aString size and: [(aString copyFrom: i to: i + n - 1) = a])
+        ifTrue: [out nextPutAll: b. i := i + n]
+        ifFalse: [out nextPut: (aString at: i). i := i + 1]].
+    ^out contents
+  ]
+  SysLispTranslator class >> identifierFor: aString [
+    | words s first pred |
+    pred := aString notEmpty and: [aString last = $?].
+    s := WriteStream on: String new.
+    words := self split: (self replace: '->' with: '-to-' in: aString) on: '->/*%!?<=+.'.
+    first := true.
+    pred ifTrue: [s nextPutAll: 'is'. first := false].
+    words do: [:w | | ok |
+      ok := w select: [:c | c isLetter or: [c isDigit or: [c = $_]]].
+      ok isEmpty ifFalse: [
+        first
+          ifTrue: [s nextPutAll: ok. first := false]
+          ifFalse: [s nextPut: ok first asUppercase; nextPutAll: (ok copyFrom: 2 to: ok size)]]].
+    s := s contents.
+    s isEmpty ifTrue: [s := 'f'].
+    s first isDigit ifTrue: [s := 'n' , s].
+    ^s
+  ]
+  translate: defs module: aName [
+    | out |
+    module := aName asString.
+    definitions := defs.
+    lispEnv := LispEnvironment runtime.
+    operators := self class operators.
+    intrinsics := self class intrinsics.
+    selectors := Dictionary new.
+    constants := Dictionary new.
+    self assignSelectors.
+    folded := self foldedGlobals.
+    out := WriteStream on: String new.
+    out nextPutAll: 'SysModule subclass: '; nextPutAll: module; nextPutAll: ' ['; nl.
+    definitions do: [:d | out nextPutAll: (self function: d); nl].
+    constants keysAndValuesDo: [:sel :v |
+      out nextPutAll: '  '; nextPutAll: module; nextPutAll: ' class >> '; nextPutAll: sel; nextPutAll: ' [ <constant> ^'; print: v; nextPutAll: ' ]'; nl].
+    out nextPutAll: ']'; nl.
+    ^SysTranslation module: module source: out contents selectors: selectors
+  ]
+  nameOf: d [
+    (d isArray and: [d size >= 3 and: [d first == #define and: [(d at: 2) isArray and: [(d at: 2) notEmpty]]]])
+      ifFalse: [^SysLispError new signal: 'pas une définition de fonction : ' , (self class print: d)].
+    ^(d at: 2) first asString
+  ]
+  "sélecteur de chaque fonction du module : nom puis mots-clés des paramètres (u8-decode-raw p n i ->
+   u8DecodeRaw:n:i:)"
+  assignSelectors [
+    | taken |
+    taken := Set new.
+    definitions do: [:d | | name ps base sel k |
+      name := self nameOf: d.
+      ps := (d at: 2) copyFrom: 2 to: (d at: 2) size.
+      base := self class identifierFor: name.
+      k := 1.
+      [sel := self selectorFrom: (k = 1 ifTrue: [base] ifFalse: [base , k printString]) params: ps.
+       taken includes: sel] whileTrue: [k := k + 1].
+      taken add: sel.
+      selectors at: name put: sel]
+  ]
+  selectorFrom: base params: ps [
+    | s |
+    ps isEmpty ifTrue: [^base].
+    s := WriteStream on: String new.
+    s nextPutAll: base; nextPut: $:.
+    (ps copyFrom: 2 to: ps size) do: [:p | s nextPutAll: (self class identifierFor: p asString); nextPut: $:].
+    ^s contents
+  ]
+  "globales lues par les fonctions et pliées en constantes par le compilateur Lisp"
+  foldedGlobals [
+    | names env r |
+    names := Set new.
+    definitions do: [:d | self symbolsIn: d do: [:s | (lispEnv globalNamed: s asString) notNil ifTrue: [names add: s asString]]].
+    names isEmpty ifTrue: [^Set new].
+    env := SysEnvironment functions: #() globals: names asArray.
+    r := Set new.
+    names do: [:n | (env isFolded: n) ifTrue: [r add: n]].
+    ^r
+  ]
+  symbolsIn: x do: aBlock [
+    x isSymbol ifTrue: [^aBlock value: x].
+    x isArray ifTrue: [x do: [:e | self symbolsIn: e do: aBlock]]
+  ]
+  "--- une fonction"
+  function: d [
+    | name ps sel body tree stmts out assigned |
+    name := self nameOf: d.
+    sel := selectors at: name.
+    ps := (d at: 2) copyFrom: 2 to: (d at: 2) size.
+    scope := Dictionary new. temps := OrderedCollection new. used := Set new. params := OrderedCollection new.
+    self class reservedNames do: [:r | used add: r].
+    assigned := Set new.
+    self symbolsAssignedIn: (d copyFrom: 3 to: d size) into: assigned.
+    ps do: [:p | | v | v := self fresh: p. params add: v. scope at: p put: v].
+    body := OrderedCollection new.
+    "un paramètre affecté par le Lisp devient un temporaire (le Smalltalk n'affecte pas ses arguments)"
+    ps doWithIndex: [:p :k | (assigned includes: p) ifTrue: [| t |
+      t := self fresh: p.
+      temps add: t.
+      body add: {#setv. t. {#var. params at: k}}.
+      scope at: p put: t]].
+    (d copyFrom: 3 to: d size) do: [:f | body add: (self resolve: f)].
+    tree := body size = 1 ifTrue: [body first] ifFalse: [self seq: body].
+    stmts := SysLispWriter parse: {tree} rule: #body.
+    out := WriteStream on: String new.
+    out nextPutAll: '  '; nextPutAll: module; nextPutAll: ' class >> '.
+    out nextPutAll: (self header: sel params: params).
+    out nextPutAll: ' ['; nl.
+    out nextPutAll: '    <lisp: '; print: name; nextPutAll: '>'; nl.
+    temps isEmpty ifFalse: [
+      out nextPutAll: '    |'. temps do: [:t | out space; nextPutAll: t]. out nextPutAll: ' |'; nl].
+    stmts := stmts asOrderedCollection.
+    (stmts notEmpty and: [stmts last = '^0']) ifTrue: [stmts removeLast].
+    (stmts notEmpty and: [stmts last size > 4 and: [(stmts last copyFrom: stmts last size - 3 to: stmts last size) = '. ^0']]) ifTrue: [| l | l := stmts removeLast. stmts add: (l copyFrom: 1 to: l size - 4)].
+    stmts do: [:s |
+      out nextPutAll: '    '.
+      s do: [:c | c value = 1 ifTrue: [out nextPut: $.; nl; nextPutAll: '    '] ifFalse: [out nextPut: c]]]
+      separatedBy: [out nextPut: $.; nl].
+    out nl; nextPutAll: '  ]'.
+    ^out contents
+  ]
+  header: sel params: ps [
+    | parts s |
+    ps isEmpty ifTrue: [^sel].
+    parts := SysLispTranslator keywordsOf: sel.
+    s := WriteStream on: String new.
+    parts doWithIndex: [:p :k | k > 1 ifTrue: [s space]. s nextPutAll: p; nextPutAll: ': '; nextPutAll: (ps at: k)].
+    ^s contents
+  ]
+  SysLispTranslator class >> reservedNames [
+    ^#('self' 'super' 'nil' 'true' 'false' 'thisContext' 'Memory' 'Sys' 'Float' 'Lisp')
+  ]
+  "noms affectés par set!, inc!, dec! (sans tenir compte des portées : prudent)"
+  symbolsAssignedIn: x into: aSet [
+    x isArray ifFalse: [^self].
+    (x size >= 2 and: [(x first == #'set!' or: [x first == #'inc!' or: [x first == #'dec!']]) and: [(x at: 2) isSymbol]])
+      ifTrue: [aSet add: (x at: 2)].
+    x do: [:e | self symbolsAssignedIn: e into: aSet]
+  ]
+  fresh: aSymbol [
+    | base n k |
+    base := self class identifierFor: aSymbol asString.
+    base first isUppercase ifTrue: [base := base first asLowercase asString , (base copyFrom: 2 to: base size)].
+    n := base. k := 1.
+    [used includes: n] whileTrue: [k := k + 1. n := base , k printString].
+    used add: n.
+    ^n
+  ]
+  seq: forms [
+    | flat |
+    flat := OrderedCollection new.
+    forms do: [:f | (f first == #seq) ifTrue: [flat addAll: (f at: 2); add: (f at: 3)] ifFalse: [flat add: f]].
+    flat size = 1 ifTrue: [^flat first].
+    ^{#seq. (flat copyFrom: 1 to: flat size - 1) asArray. flat last}
+  ]
+  body: forms [
+    forms isEmpty ifTrue: [^{#lit. 0}].
+    ^self seq: (forms collect: [:f | self resolve: f]) asArray
+  ]
+  refuse: x because: why [ ^SysLispError new signal: why , ' : ' , (self class print: x) ]
+  "--- résolution d'une forme"
+  resolve: x [
+    x isInteger ifTrue: [^{#lit. x}].
+    (x isKindOf: Character) ifTrue: [^{#chr. x}].
+    x isSymbol ifTrue: [^self name: x].
+    x isString ifTrue: [^{#str. x}].
+    (x isArray and: [x notEmpty and: [x first isSymbol]]) ifFalse: [^self refuse: x because: 'forme inconnue'].
+    ^self form: x
+  ]
+  name: s [
+    | n |
+    (scope includesKey: s) ifTrue: [^{#var. scope at: s}].
+    n := s asString.
+    (selectors includesKey: n) ifTrue: [^{#fn. selectors at: n}].
+    (folded includes: n) ifTrue: [^{#const. self constantFor: n}].
+    (lispEnv globalNamed: n) notNil ifTrue: [^{#lglobal. n}].
+    (lispEnv functionNamed: n) notNil ifTrue: [^self refuse: s because: 'adresse d''une fonction Lisp hors du module'].
+    ^self refuse: s because: 'nom inconnu'
+  ]
+  "une globale pliée par le Lisp devient une fonction <constant> du module"
+  constantFor: n [
+    | sel |
+    sel := self class identifierFor: n.
+    constants at: sel put: (lispEnv globalNamed: n) value.
+    ^sel
+  ]
+  form: x [
+    | h args |
+    h := x first. args := x copyFrom: 2 to: x size.
+    h == #begin ifTrue: [^self body: args].
+    h == #let ifTrue: [^self let: x].
+    h == #'set!' ifTrue: [^self set: (args at: 1) to: (self resolve: (args at: 2)) form: x].
+    h == #if ifTrue: [
+      args size = 2 ifTrue: [^{#if2. self resolve: args first. self resolve: (args at: 2)}].
+      args size = 3 ifTrue: [^{#if. self resolve: args first. self resolve: (args at: 2). self resolve: (args at: 3)}].
+      ^self refuse: x because: 'if à 2 ou 3 arguments'].
+    h == #cond ifTrue: [^self cond: args].
+    h == #when ifTrue: [^{#if2. self resolve: args first. self body: (args copyFrom: 2 to: args size)}].
+    h == #unless ifTrue: [^{#if. self resolve: args first. {#lit. 0}. self body: (args copyFrom: 2 to: args size)}].
+    h == #while ifTrue: [^{#while. self resolve: args first. ((args copyFrom: 2 to: args size) collect: [:f | self resolve: f]) asArray}].
+    h == #dotimes ifTrue: [^self dotimes: x].
+    h == #'inc!' ifTrue: [^self set: args first to: (self resolve: {#+. args first. 1}) form: x].
+    h == #'dec!' ifTrue: [^self set: args first to: (self resolve: {#-. args first. 1}) form: x].
+    h == #and ifTrue: [^self logic: #and args: args].
+    h == #or ifTrue: [^self logic: #or args: args].
+    h == #not ifTrue: [^{#not. self resolve: args first}].
+    h == #return ifTrue: [^{#ret. args isEmpty ifTrue: [{#lit. 0}] ifFalse: [self resolve: args first]}].
+    h == #case ifTrue: [^self case: x].
+    h == #trap ifTrue: [(args size = 1 and: [args first isInteger]) ifFalse: [^self refuse: x because: 'trap demande un entier littéral']. ^{#trap. args first}].
+    h == #call ifTrue: [^self indirect: x].
+    (#(#'+?' #'-?' #'*?') includes: h) ifTrue: [
+      ^{#ovf. (h asString copyFrom: 1 to: 1). self resolve: args first. self resolve: (args at: 2). self resolve: (args at: 3)}].
+    (operators includesKey: h) ifTrue: [^self operator: x].
+    (#(#load #store #aref #'aset!') includes: h) ifTrue: [^self memory: x].
+    (intrinsics includesKey: h) ifTrue: [^self intrinsic: x].
+    ^self call: x
+  ]
+  "let : valeurs calculées dans la portée d'avant, puis noms liés (comme let_form du Lisp)"
+  let: x [
+    | binds inits saved out |
+    (x size >= 2 and: [(x at: 2) isArray]) ifFalse: [^self refuse: x because: 'let demande une liste de liaisons'].
+    binds := x at: 2.
+    inits := binds collect: [:b |
+      (b isArray and: [b size = 2 and: [b first isSymbol]]) ifFalse: [^self refuse: b because: 'liaison (nom valeur)'].
+      self resolve: (b at: 2)].
+    "une vraie copie : Dictionary>>copy partage son stockage"
+    saved := Dictionary new.
+    scope keysAndValuesDo: [:k :v | saved at: k put: v].
+    out := OrderedCollection new.
+    binds doWithIndex: [:b :k | | v |
+      v := self fresh: b first.
+      temps add: v.
+      scope at: b first put: v.
+      out add: {#setv. v. inits at: k}].
+    (x copyFrom: 3 to: x size) do: [:f | out add: (self resolve: f)].
+    scope := saved.
+    ^self seq: out asArray
+  ]
+  set: s to: e form: x [
+    | n |
+    s isSymbol ifFalse: [^self refuse: x because: 'set! d''un nom'].
+    (scope includesKey: s) ifTrue: [^{#setv. scope at: s. e}].
+    n := s asString.
+    (folded includes: n) ifTrue: [^self refuse: x because: 'globale pliée par le Lisp'].
+    (lispEnv globalNamed: n) notNil ifTrue: [^{#setg. n. e}].
+    ^self refuse: x because: 'nom inconnu'
+  ]
+  cond: clauses [
+    | c |
+    clauses isEmpty ifTrue: [^{#lit. 0}].
+    c := clauses first.
+    (c isArray and: [c size >= 2]) ifFalse: [^self refuse: c because: 'clause (test expression…)'].
+    c first == #else ifTrue: [^self body: (c copyFrom: 2 to: c size)].
+    clauses size = 1 ifTrue: [^{#if2. self resolve: c first. self body: (c copyFrom: 2 to: c size)}].
+    ^{#if. self resolve: c first. self body: (c copyFrom: 2 to: c size). self cond: (clauses copyFrom: 2 to: clauses size)}
+  ]
+  "(dotimes (i n) corps…) : (let ((i 0)) (while (< i n) corps… (set! i (+ i 1)))), n relu à chaque tour"
+  dotimes: x [
+    | spec |
+    spec := x at: 2.
+    (spec isArray and: [spec size = 2 and: [spec first isSymbol]]) ifFalse: [^self refuse: x because: 'dotimes (i n)'].
+    ^self let: {#let. {{spec first. 0}}. {#while. {#<. spec first. spec at: 2}} , (x copyFrom: 3 to: x size) , {{#'set!'. spec first. {#+. spec first. 1}}}}
+  ]
+  logic: op args: args [
+    args isEmpty ifTrue: [^{#lit. op == #and ifTrue: [1] ifFalse: [0]}].
+    args size = 1 ifTrue: [^self resolve: args first].
+    ^{op. (args collect: [:a | self resolve: a]) asArray}
+  ]
+  case: x [
+    | clauses other |
+    other := {#none}.
+    clauses := OrderedCollection new.
+    (x copyFrom: 3 to: x size) do: [:c |
+      (c isArray and: [c size >= 2]) ifFalse: [^self refuse: c because: 'clause de case'].
+      c first == #else
+        ifTrue: [other := self body: (c copyFrom: 2 to: c size)]
+        ifFalse: [
+          (c first isArray and: [c first allSatisfy: [:k | k isInteger or: [k isKindOf: Character]]])
+            ifFalse: [^self refuse: c because: 'clés de case : liste d''entiers littéraux'].
+          clauses add: {(c first collect: [:k | k isInteger ifTrue: [k] ifFalse: [k value]]) asArray. self body: (c copyFrom: 2 to: c size)}]].
+    ^{#case. self resolve: (x at: 2). clauses asArray. other}
+  ]
+  "(call f a…) : f doit être un local ; sinon il passe par un temporaire"
+  indirect: x [
+    | f args t |
+    f := self resolve: (x at: 2).
+    args := ((x copyFrom: 3 to: x size) collect: [:a | self resolve: a]) asArray.
+    f first == #var ifTrue: [^{#call. f at: 2. args}].
+    t := self fresh: #fn.
+    temps add: t.
+    ^{#seq. {{#setv. t. f}}. {#call. t. args}}
+  ]
+  SysLispTranslator class >> operators [
+    | d a |
+    d := Dictionary new.
+    a := #('+' '+' '-' '-' '*' '*' '/' 'quo:' 'mod' 'rem:' '&' 'bitAnd:' '|' 'bitOr:' '^' 'bitXor:' '<<' '<<' '>>' '>>' '>>>' '>>>'
+      '=' '=' '!=' '~=' '<' '<' '<=' '<=' '>' '>' '>=' '>=').
+    1 to: a size by: 2 do: [:k | d at: (a at: k) asSymbol put: (a at: k + 1)].
+    ^d
+  ]
+  "(+ a b c) : ((a + b) + c) ; (- x) : x negated"
+  operator: x [
+    | op args r |
+    op := operators at: x first.
+    args := ((x copyFrom: 2 to: x size) collect: [:a | self resolve: a]) asArray.
+    (x first == #- and: [args size = 1]) ifTrue: [^{#un. 'negated'. args first}].
+    args size < 2 ifTrue: [^self refuse: x because: 'opérateur à deux arguments au moins'].
+    (args size > 2 and: [(#('+' '*' '&' '|' '^' '-') includes: x first asString) not]) ifTrue: [^self refuse: x because: 'opérateur à deux arguments'].
+    r := args first.
+    (args copyFrom: 2 to: args size) do: [:a | r := {#op. op. r. a}].
+    ^r
+  ]
+  SysLispTranslator class >> widths [ ^#(#u8 #i8 #u16 #i16 #u32 #i32 #u64 #i64) ]
+  SysLispTranslator class >> widthSize: w [ ^#(1 1 2 2 4 4 8 8) at: (self widths indexOf: w) ]
+  memory: x [
+    | h args w addr |
+    h := x first. args := x copyFrom: 2 to: x size.
+    w := nil.
+    (args notEmpty and: [args first isSymbol and: [self class widths includes: args first]]) ifTrue: [w := args first. args := args copyFrom: 2 to: args size].
+    (h == #aref or: [h == #'aset!']) ifTrue: [| n i |
+      args size < 2 ifTrue: [^self refuse: x because: 'aref : base et indice'].
+      n := w isNil ifTrue: [8] ifFalse: [self class widthSize: w].
+      i := self resolve: (args at: 2).
+      addr := {#op. '+'. self resolve: args first. n = 1 ifTrue: [i] ifFalse: [{#op. '*'. i. {#lit. n}}]}.
+      args := args copyFrom: 3 to: args size]
+    ifFalse: [
+      args isEmpty ifTrue: [^self refuse: x because: 'adresse attendue'].
+      addr := self resolve: args first.
+      args := args copyFrom: 2 to: args size].
+    (h == #load or: [h == #aref]) ifTrue: [
+      args isEmpty ifFalse: [^self refuse: x because: 'trop d''arguments'].
+      ^{#prim. 'Memory'. w isNil ifTrue: ['at:'] ifFalse: [w , 'At:']. {addr}}].
+    args size = 1 ifFalse: [^self refuse: x because: 'une valeur à écrire'].
+    ^{#prim. 'Memory'. w isNil ifTrue: ['at:put:'] ifFalse: [w , 'At:put:']. {addr. self resolve: args first}}
+  ]
+  "nom Lisp -> {receveur. sélecteur. ordre des arguments (indices dans la forme Lisp)}"
+  SysLispTranslator class >> intrinsics [
+    | d a |
+    d := Dictionary new.
+    a := #(#'mem-copy!' 'Memory' 'copyTo:from:count:' #(1 2 3)
+      #'mem-fill!' 'Memory' 'fill:words:with:' #(1 2 3)
+      #'mem-cmp' 'Memory' 'compare:with:count:' #(1 2 3)
+      #'mem-find' 'Memory' 'in:count:find:count:' #(1 2 3 4)
+      #'mem-hash' 'Memory' 'hash:count:' #(1 2)
+      #'str-len' 'Memory' 'stringLength:' #(1)
+      #'atomic-cas!' 'Memory' 'at:compareAndSwap:with:' #(1 2 3)
+      #'atomic-swap!' 'Memory' 'at:atomicSwap:' #(1 2)
+      #'atomic-add!' 'Memory' 'at:atomicAdd:' #(1 2)
+      #'heap-base' 'Memory' 'heapBase' #()
+      #'heap-end' 'Memory' 'heapEnd' #()
+      #'frame-pointer' 'Memory' 'framePointer' #()
+      #sys 'Sys' 'op:p1:l1:p2:l2:' #(5 1 2 3 4)
+      #clock 'Sys' 'clock' #()
+      #idle 'Sys' 'idle:' #(1)
+      #'idle-quiet' 'Sys' 'idleQuiet:' #(1)
+      #'input-ready' 'Sys' 'inputReady' #()
+      #sti 'Sys' 'enableInterrupts' #()
+      #cli 'Sys' 'disableInterrupts' #()
+      #raise 'Sys' 'raise:' #(1)
+      #'set-handler' 'Sys' 'handler:at:' #(2 1)
+      #'set-irq-key' 'Sys' 'interruptKey:' #(1)
+      #'set-quantum' 'Sys' 'quantum:' #(1)
+      #print 'Sys' 'print:' #(1)
+      #putchar 'Sys' 'putChar:' #(1)
+      #readkey 'Sys' 'readKey' #()
+      #flush 'Sys' 'flush' #()
+      #termsize 'Sys' 'terminalSize' #()
+      #'f+' 'Float' 'add:to:' #(1 2)
+      #'f-' 'Float' 'subtract:from:' #(2 1)
+      #'f*' 'Float' 'multiply:by:' #(1 2)
+      #'f/' 'Float' 'divide:by:' #(1 2)
+      #fneg 'Float' 'negated:' #(1)
+      #'f<' 'Float' 'less:than:' #(1 2)
+      #'f<=' 'Float' 'lessOrEqual:than:' #(1 2)
+      #'f=' 'Float' 'equal:to:' #(1 2)
+      #'int->float' 'Float' 'fromInteger:' #(1)
+      #'float->int' 'Float' 'truncated:' #(1)
+      #fmath 'Float' 'math:of:' #(1 2)
+      #fbin 'Float' 'binary:of:and:' #(1 2 3)
+      #'float->text' 'Float' 'print:into:' #(1 2)
+      #'text->float' 'Float' 'read:count:' #(1 2)).
+    1 to: a size by: 4 do: [:k | d at: (a at: k) put: {a at: k + 1. a at: k + 2. a at: k + 3}].
+    ^d
+  ]
+  intrinsic: x [
+    | spec args |
+    spec := intrinsics at: x first.
+    args := x copyFrom: 2 to: x size.
+    args size = (spec at: 3) size ifFalse: [^self refuse: x because: x first , ' prend ' , (spec at: 3) size printString , ' arguments'].
+    "l'ordre d'évaluation est celui du Lisp : le compilateur évalue Float subtract:from:, Sys handler:at:
+     et Sys op:… dans l'ordre de la forme Lisp"
+    ^{#prim. spec first. spec at: 2. ((spec at: 3) collect: [:k | self resolve: (args at: k)]) asArray}
+  ]
+  "appel d'une fonction : du module (self), ou du Lisp (Lisp call:, 4 arguments au plus)"
+  call: x [
+    | n args f |
+    n := x first asString.
+    args := ((x copyFrom: 2 to: x size) collect: [:a | self resolve: a]) asArray.
+    (selectors includesKey: n) ifTrue: [| d |
+      d := definitions detect: [:e | (self nameOf: e) = n].
+      (d at: 2) size - 1 = args size ifFalse: [^self refuse: x because: n , ' prend ' , ((d at: 2) size - 1) printString , ' arguments'].
+      ^{#self. selectors at: n. args}].
+    f := lispEnv functionNamed: n.
+    f isNil ifTrue: [^self refuse: x because: 'fonction inconnue (macro, accesseur de structure ou forme non traduite)'].
+    f params size = args size ifFalse: [^self refuse: x because: n , ' prend ' , f params size printString , ' arguments'].
+    args size > 4 ifTrue: [^self refuse: x because: 'Lisp call: prend 4 arguments au plus'].
+    ^{#lcall. n. args}
+  ]
+]
+
+"--- coexistence : réglage par module"
+SysCompiler extend [
+  "mode d'un module : #lisp (les fonctions Lisp d'origine) ou #smalltalk (renvois vers les
+   traductions installées) ; les fonctions qui ont <lisp: 'nom'>"
+  use: aSymbol for: aModuleName [
+    | m fs |
+    (aSymbol == #lisp or: [aSymbol == #smalltalk]) ifFalse: [^SysCompileError new signal: 'mode : #lisp ou #smalltalk'].
+    m := program isNil ifTrue: [nil] ifFalse: [program moduleNamed: aModuleName asSymbol].
+    m isNil ifTrue: [^SysCompileError new signal: 'module non installé : ' , aModuleName].
+    modes isNil ifTrue: [modes := Dictionary new. originals := Dictionary new].
+    (modes at: aModuleName asString ifAbsent: [#lisp]) == aSymbol ifTrue: [^self].
+    fs := (m functions values select: [:f | f lispName notNil]) asArray.
+    "tout est vérifié avant de rien changer : un réglage se fait en entier ou pas du tout"
+    aSymbol == #smalltalk ifTrue: [self checkForwarding: fs].
+    fs do: [:f | self use: aSymbol forFunction: f].
+    modes at: aModuleName asString put: aSymbol
+  ]
+  checkForwarding: fs [
+    | seen |
+    seen := Set new.
+    fs do: [:f | | mirror |
+      (seen includes: f lispName) ifTrue: [^SysCompileError new signal: f lispName , ' est remplacée par deux fonctions'].
+      seen add: f lispName.
+      mirror := LispEnvironment runtime functionNamed: f lispName.
+      mirror isNil ifTrue: [^SysCompileError new signal: 'fonction Lisp inconnue : ' , f lispName].
+      mirror params size = f numArgs ifFalse: [
+        ^SysCompileError new signal: f lispName , ' : ' , mirror params size printString , ' paramètres en Lisp, ' , f numArgs printString , ' en Smalltalk système']]
+  ]
+  modeOf: aModuleName [ ^modes isNil ifTrue: [#lisp] ifFalse: [modes at: aModuleName asString ifAbsent: [#lisp]] ]
+  use: aSymbol forFunction: f [
+    | mirror name params |
+    name := f lispName.
+    mirror := LispEnvironment runtime functionNamed: name.
+    mirror isNil ifTrue: [^SysCompileError new signal: 'fonction Lisp inconnue : ' , name].
+    aSymbol == #lisp ifTrue: [^mirror compile: (originals at: name)].
+    params := mirror params.
+    params size = f numArgs ifFalse: [^SysCompileError new signal: name , ' : ' , params size printString , ' paramètres en Lisp, ' , f numArgs printString , ' en Smalltalk système'].
+    (originals includesKey: name) ifFalse: [originals at: name put: mirror source].
+    mirror compile: (self forwarderFor: f named: name params: params)
+  ]
+  "(define (u8-size c) (SysUnicode>>size: c)) : le Lisp recompile aussi les fonctions qui l'inlinaient"
+  forwarderFor: f named: name params: params [
+    | s |
+    s := WriteStream on: String new.
+    s nextPutAll: '(define ('; nextPutAll: name.
+    params do: [:p | s space; nextPutAll: p].
+    s nextPutAll: ') ('; nextPutAll: f module name; nextPutAll: '>>'; nextPutAll: f selector.
+    params do: [:p | s space; nextPutAll: p].
+    s nextPutAll: '))'.
+    ^s contents
+  ]
+  "source Lisp d'origine d'une fonction passée en Smalltalk système (nil si elle ne l'a jamais été)"
+  originalSourceOf: aLispName [ ^originals isNil ifTrue: [nil] ifFalse: [originals at: aLispName ifAbsent: [nil]] ]
+]
+
+"oracle : la fonction Lisp et sa traduction comparées sur des entrées générées par une expression
+ Lisp de l'indice i ; après chaque appel, le résultat, les globales nommées et une expression des
+ effets (lecture de la mémoire écrite) sont comparés. Rend nil, ou le premier indice en écart."
+Object subclass: SysLispOracle [
+  SysLispOracle class >> compare: aLispName with: aFunctionName count: n arguments: argExprs [
+    ^self compare: aLispName with: aFunctionName count: n arguments: argExprs globals: #() effect: '0' setup: '0'
+  ]
+  "setup : expression Lisp évaluée avant chaque appel (remise de l'état) ; effect : valeur comparée
+   après chaque appel"
+  SysLispOracle class >> compare: aLispName with: aFunctionName count: n arguments: argExprs globals: globalNames effect: effectExpr setup: setupExpr [
+    | s args r |
+    s := WriteStream on: String new.
+    args := WriteStream on: String new.
+    argExprs doWithIndex: [:e :k | args nextPutAll: ' a'; print: k].
+    s nextPutAll: '(let ((i 0) (bad -1) (r1 0) (r2 0) (e1 0) (e2 0)'.
+    argExprs doWithIndex: [:e :k | s nextPutAll: ' (a'; print: k; nextPutAll: ' 0)'].
+    globalNames doWithIndex: [:g :k | s nextPutAll: ' (g'; print: k; nextPutAll: ' 0)'].
+    s nextPutAll: ') (while (and (< i '; print: n; nextPutAll: ') (< bad 0))'.
+    argExprs doWithIndex: [:e :k | s nextPutAll: ' (set! a'; print: k; nextPutAll: ' '; nextPutAll: e; nextPutAll: ')'].
+    s nextPutAll: ' '; nextPutAll: setupExpr.
+    s nextPutAll: ' (set! r1 ('; nextPutAll: aLispName; nextPutAll: args contents; nextPutAll: '))'.
+    s nextPutAll: ' (set! e1 '; nextPutAll: effectExpr; nextPutAll: ')'.
+    globalNames doWithIndex: [:g :k | s nextPutAll: ' (set! g'; print: k; nextPutAll: ' '; nextPutAll: g; nextPutAll: ')'].
+    s nextPutAll: ' '; nextPutAll: setupExpr.
+    s nextPutAll: ' (set! r2 ('; nextPutAll: aFunctionName; nextPutAll: args contents; nextPutAll: '))'.
+    s nextPutAll: ' (set! e2 '; nextPutAll: effectExpr; nextPutAll: ')'.
+    s nextPutAll: ' (if (or (!= r1 r2) (!= e1 e2)'.
+    globalNames doWithIndex: [:g :k | s nextPutAll: ' (!= g'; print: k; nextPutAll: ' '; nextPutAll: g; nextPutAll: ')'].
+    s nextPutAll: ') (set! bad i)) (set! i (+ i 1))) bad)'.
+    r := LispEnvironment runtime evaluate: s contents.
+    ^r < 0 ifTrue: [nil] ifFalse: [r]
+  ]
+]
+"requires: Array Character Dictionary Error Grammar LispEnvironment Object OrderedCollection Set String SysCompileError SysCompiler SysEnvironment WriteStream"
+Eval [ SysLispReader compileGrammar. SysLispWriter compileGrammar ]
