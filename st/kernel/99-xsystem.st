@@ -17,15 +17,18 @@ Error subclass: SysDialectError [
 "une fonction : sélecteur (côté classe du module), arguments, temporaires (de la fonction et de ses
  blocs inlinés), pragmas (sélecteurs), arbre vérifié"
 Object subclass: SysFunction [
-  | module selector argumentNames temporaryNames pragmas tree node typePragmas argumentTypes returnType variableTypes |
+  | module selector argumentNames temporaryNames pragmas tree node typePragmas argumentTypes returnType variableTypes lispName |
   SysFunction class >> module: m node: aMethodNode [ ^self new setModule: m node: aMethodNode ]
   setModule: m node: aMethodNode [
     module := m. node := aMethodNode. selector := aMethodNode selector.
     argumentNames := aMethodNode argumentNames asArray collect: [:n | n asSymbol].
     pragmas := ((aMethodNode pragmas reject: [:p | p arguments notEmpty]) collect: [:p | p selector]) asArray.
-    typePragmas := (aMethodNode pragmas select: [:p | p arguments notEmpty]) asArray.
+    "<lisp: 'nom'> : la fonction Lisp que celle-ci remplace (coexistence, étape 4)"
+    aMethodNode pragmas do: [:p | p selector == #lisp: ifTrue: [lispName := p arguments first]].
+    typePragmas := (aMethodNode pragmas select: [:p | p arguments notEmpty and: [p selector ~~ #lisp:]]) asArray.
     temporaryNames := #()
   ]
+  lispName [ ^lispName ]
   typePragmas [ ^typePragmas ]
   "types (SysType) : des arguments dans l'ordre, du résultat, des temporaires déclarés ; Word par défaut"
   argumentTypes [ ^argumentTypes ]
@@ -326,6 +329,7 @@ Object subclass: SysAnalyzer [
     (p selector == #arg:type: or: [p selector == #var:type:]) ifTrue: [^a first isSymbol and: [(a at: 2) isString]].
     p selector == #args:returns: ifTrue: [^a first isArray and: [(a first allSatisfy: [:t | t isString]) and: [(a at: 2) isString]]].
     p selector == #args: ifTrue: [^a first isArray and: [a first allSatisfy: [:t | t isString]]].
+    p selector == #lisp: ifTrue: [^a first isString and: [a first isSymbol not]].
     ^false
   ]
   "--- types : écrits dans les pragmas, lus quand tous les noms sont déclarés"

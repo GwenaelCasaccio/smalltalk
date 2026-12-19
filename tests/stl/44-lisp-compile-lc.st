@@ -1,7 +1,7 @@
 "Compilation du Lisp à l'exécution par le compilateur Lisp écrit en Lisp (plan du Lisp vivant,
  étape 8e) : mêmes résultats que par le service de la VM (44-lisp-compile, 44-lisp-live)"
 Eval [
-  | fd old sig c1 c2 r |
+  | fd old sig c1 c2 r g |
   Lisp usesLispCompiler printNl.
   (Lisp useLispCompiler: true) printNl.
   Lisp usesLispCompiler printNl.
@@ -18,17 +18,19 @@ Eval [
   fd := Lisp functionNamed: 'floor-div'.
   old := fd source.
   Lisp evaluate: '(define floor-div-calls 0)'.
+  "le miroir de la globale pris une fois : sa recherche par le nom ne compte pas dans la mesure"
+  g := Lisp globalNamed: 'floor-div-calls'.
   sig := '(define (floor-div a b)'.
   fd compile: sig , ' (set! floor-div-calls (+ floor-div-calls 1))' , (old copyFrom: sig size + 1 to: old size).
-  c1 := (Lisp globalNamed: 'floor-div-calls') value.
+  c1 := g value.
   r := {7 // 2. -7 // 2. 7 \\ 2. -7 \\ 2}.
-  c2 := (Lisp globalNamed: 'floor-div-calls') value.
+  c2 := g value.
   r printNl.
   (c2 - c1) printNl.
   (Lisp functionNamed: 'floor-div') compile: old.
-  c1 := (Lisp globalNamed: 'floor-div-calls') value.
+  c1 := g value.
   r := {7 // 2. -7 // 2. 7 \\ 2. -7 \\ 2}.
-  c2 := (Lisp globalNamed: 'floor-div-calls') value.
+  c2 := g value.
   r printNl.
   (c2 - c1) printNl.
   "traces par le compilateur Lisp"

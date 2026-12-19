@@ -10,7 +10,7 @@ Error subclass: LispError [
 ]
 
 Object subclass: LispEnvironment [
-  | infos globalInfos structInfos |
+  | infos globalInfos structInfos globalIndex |
   Runtime := nil.
   LispEnvironment class >> runtime [ Runtime isNil ifTrue: [Runtime := self new]. ^Runtime ]
   LispEnvironment class >> primQuery: k with: x [
@@ -61,7 +61,7 @@ Object subclass: LispEnvironment [
   traceCountOf: aName [ | n | n := self query: 19 with: aName asString. ^n < 0 ifTrue: [nil] ifFalse: [n] ]
   resetTrace: aName [ ^self query: 22 with: aName asString ]
   "descriptions gardées oubliées (code ajouté)"
-  reset [ infos := nil. globalInfos := nil. structInfos := nil ]
+  reset [ infos := nil. globalInfos := nil. structInfos := nil. globalIndex := nil ]
   name [ ^'Lisp runtime' ]
   printOn: aStream [ aStream nextPutAll: 'Lisp runtime' ]
 
@@ -101,11 +101,17 @@ Object subclass: LispEnvironment [
   ]
   global: i [ ^LispGlobalMirror env: self index: i ]
   globals [ | r | r := Array new: self globalCount. 1 to: r size do: [:i | r at: i put: (self global: i - 1)]. ^r ]
+  "par une table nom -> cellule, refaite quand le nombre de globales change (la première du nom)"
   globalNamed: aString [
-    | s |
-    s := aString asString.
-    0 to: self globalCount - 1 do: [:i | ((self globalInfoOf: i) at: 1) = s ifTrue: [^self global: i]].
-    ^nil
+    | n i |
+    n := self globalCount.
+    (globalIndex isNil or: [(globalIndex at: #count ifAbsent: [-1]) ~= n]) ifTrue: [
+      globalInfos := nil.
+      globalIndex := Dictionary new: n * 2.
+      n - 1 to: 0 by: -1 do: [:k | globalIndex at: ((self globalInfoOf: k) at: 1) put: k].
+      globalIndex at: #count put: n].
+    i := globalIndex at: aString asString ifAbsent: [nil].
+    ^i isNil ifTrue: [nil] ifFalse: [self global: i]
   ]
   globalValueOf: i [ ^self query: 6 with: i ]
 

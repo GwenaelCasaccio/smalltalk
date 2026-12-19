@@ -218,3 +218,37 @@ L'exemple de l'interpréteur lit désormais `mc-size` par une fonction `<constan
 
 **Tests** (`tests/sunit/syscompile.st`, 15 tests) : différentiels et comptes des exemples, barrière, une table de constructions de contrôle et leurs valeurs, globales et leurs noms Lisp, constantes pliées, liste des opcodes comparée à celle de la VM, redéfinition, compilation incrémentale, fonctions vues du Lisp, erreurs, lucarne.
 
+
+## Étape 4 (#304) : coexistence avec le Lisp et traduction assistée (2026-12-19)
+
+**Traduction** (`st/kernel/99-xsystemlisp.st`), en trois temps comme le proposait l'issue :
+- lecture par une grammaire de texte (`SysLispReader`, une vingtaine de lignes) : listes en `Array`, noms en `Symbol`, chaînes, caractères, entiers (décimaux, `0x`) ;
+- résolution (`SysLispTranslator`) : locaux renommés et rendus uniques (`let` lu comme le Lisp, valeurs dans la portée d'avant), paramètre affecté recopié dans un temporaire, macros du prélude développées comme le Lisp les développe (`dotimes` relit sa borne), globales du Lisp gardées (`Lisp at:`), globale pliée par le Lisp en fonction `<constant>`, fonction hors du module en `Lisp call:` ;
+- réécriture par une grammaire d'arbres (`SysLispWriter`), une règle par forme et par contexte (instruction, valeur, valeur d'un bloc, retour) ; une forme non traitée lève `SysLispError` avec la forme.
+
+Les fonctions traduites portent `<lisp: 'nom'>`, nouveau pragma du dialecte.
+
+**Réglage par module** (`SysCompiler >> use: #lisp | #smalltalk for: module`). En mode smalltalk, la fonction Lisp est redéfinie à chaud en un renvoi vers sa traduction ; le Lisp recompile les fonctions qui l'inlinaient, qui inlinent le renvoi et appellent la traduction sans détour. En mode lisp, le source d'origine est recompilé. Tout est vérifié avant de rien changer (fonction inconnue, nombre d'arguments, deux fonctions pour un même nom Lisp) : un réglage se fait en entier ou pas du tout.
+
+**Oracle** (`SysLispOracle`) : une boucle Lisp appelle les deux versions pour chaque entrée générée (expressions Lisp de `i`), avec remise de l'état avant chaque appel, et compare résultats, globales et un effet sur la mémoire.
+
+**Mesures.**
+- Instructions pour 100 000 appels, traduction mécanique sans retouche contre le Lisp :
+
+  | Fonction | Lisp | Traduite |
+  |---|---|---|
+  | `u8-size` | 3 205 174 | 3 199 216 |
+  | `u8-store!` | 7 137 423 | 7 131 465 |
+  | `u8-decode-raw` | 4 800 012 | 4 700 012 |
+  | `cp-valid?` | 3 979 904 | 3 779 904 |
+
+- Couverture, cinq fichiers du runtime (390 fonctions) traduits un par un en 12 s : 353 traduites (90 %), dont 300 analysées et typées sans problème (77 %). `47-unicode` : 27 sur 27. Les refus : macros du runtime et accesseurs de structure (`vec-len`…), adresse d'une fonction hors du module, `let` en argument, plus de 4 arguments pour `Lisp call:`. Les problèmes de types viennent des objets, qui demandent la relecture et le typage à la main prévus par l'issue.
+- Piège trouvé en mesurant : `Dictionary>>copy` partage son stockage. Une portée sauvegardée par `copy` se corrompait au `let` suivant, et la recherche bouclait sans fin sur `run-prim3!`.
+- `LispEnvironment>>globalNamed:` parcourait toutes les globales à chaque appel (66 % de la traduction). Elle passe par une table des noms, refaite quand le nombre de globales change. Les programmes `44-lisp-compile*.st`, qui comptent les appels de `floor-div` entre deux lectures d'un compteur, prennent maintenant le miroir de la globale une seule fois : la recherche dans la table hache par `\\`, qui appelle `floor-div`.
+
+**Tests** (`tests/sunit/syslisp.st`, 12 tests) :
+- un corpus Lisp de 30 fonctions qui emploie chaque forme traduite, défini dans le runtime, traduit, compilé et comparé par l'oracle ;
+- la feuille Unicode du runtime sur toutes ses entrées, et ses comptes d'instructions ;
+- le réglage par module (renvoi, fonctions qui l'inlinaient recompilées, chaînes UTF-8 justes pendant le mode smalltalk, retour au Lisp) et ses erreurs ;
+- l'oracle qui voit un écart (résultat ou globale) ;
+- les refus, le texte exact d'une traduction, la lecture et les noms.

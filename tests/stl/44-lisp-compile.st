@@ -2,7 +2,7 @@
  nouvelles fonctions et globales, redéfinition à chaud d'une fonction du runtime (dépendants
  recompilés), rétablissement, refus dans un conteneur"
 Eval [
-  | f fd old w sig c1 c2 r |
+  | f fd old w sig c1 c2 r g |
   (Lisp evaluate: '(+ 1 2)') printNl.
   (Lisp evaluate: '(define (lisp-triple x) (* 3 x)) (lisp-triple 14)') printNl.
   (Lisp evaluate: '(lisp-triple 5)') printNl.
@@ -28,19 +28,21 @@ Eval [
   old := fd source.
   (fd inlinedInto collect: [:x | x name]) asArray sort printNl.
   Lisp evaluate: '(define floor-div-calls 0)'.
+  "le miroir de la globale pris une fois : sa recherche par le nom ne compte pas dans la mesure"
+  g := Lisp globalNamed: 'floor-div-calls'.
   sig := '(define (floor-div a b)'.
   (old startsWith: sig) printNl.
   fd compile: sig , ' (set! floor-div-calls (+ floor-div-calls 1))' , (old copyFrom: sig size + 1 to: old size).
-  c1 := (Lisp globalNamed: 'floor-div-calls') value.
+  c1 := g value.
   r := {7 // 2. -7 // 2. 7 \\ 2. -7 \\ 2}.
-  c2 := (Lisp globalNamed: 'floor-div-calls') value.
+  c2 := g value.
   r printNl.
   (c2 - c1) printNl.
   "rétablie depuis sa source d'origine : le compteur ne bouge plus"
   (Lisp functionNamed: 'floor-div') compile: old.
-  c1 := (Lisp globalNamed: 'floor-div-calls') value.
+  c1 := g value.
   r := {7 // 2. -7 // 2. 7 \\ 2. -7 \\ 2}.
-  c2 := (Lisp globalNamed: 'floor-div-calls') value.
+  c2 := g value.
   r printNl.
   (c2 - c1) printNl.
   ((Lisp functionNamed: 'floor-div') source = old) printNl.
