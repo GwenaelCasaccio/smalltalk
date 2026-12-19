@@ -309,3 +309,29 @@ Les fonctions de ces fichiers servent dès le démarrage du runtime, avant le no
 - primitives :
   - oracle contre le Lisp d'origine pour `fits-int?`, `int-mul`, `floor-div`, `floor-mod`, et `prim-int` pour chacune de ses 19 opérations (400 000 entrées), aux bornes des SmallInteger et des puissances de 2 ;
   - une charge appelée par `perform:` identique avec le module actif.
+
+### Étape 5, fin : écran, statistiques, fuzz, image
+
+**Fait.**
+- Modules :
+  - `SysRtScreen` : `48-screen.lisp`, 26 fonctions ;
+  - `SysRtStats` : `57-opstats.lisp` et `57-profile.lisp`, 36 fonctions. Restent en Lisp `opst-start!` (adresse de `opst-op-h`), `prof-counting?` et `run-prim9!`, qui lisent l'invariant `inv-no-profiler` ;
+  - `SysRtFuzz` : `59-fuzz.lisp`, `fuzz-op-h`. `fuzz-st-cov-on!` reste en Lisp ;
+  - `SysRtImage` : `88-image.lisp`, 24 fonctions.
+- Avec ces quatre modules, tous les fichiers du runtime ciblés par l'étape sont traduits.
+- Traducteur :
+  - une fonction qui lit un invariant du runtime (`inv-…`) est refusée : le Lisp la recompile quand l'invariant est rompu, une traduction le garderait plié ;
+  - une chaîne non ASCII du Lisp est relue en UTF-8 (le lecteur écrivait le point de code comme un octet : « interprétés » devenait illisible) ;
+  - une apostrophe d'une chaîne est doublée dans le littéral (`quotedLiteral` au lieu de `printString` : « l'ancien » coupait la méthode).
+- Typage : écritures brutes que le Lisp fait aussi, converties en mots explicitement :
+  - remplissage des cellules de l'écran ;
+  - relocation des champs d'une image en cours d'import, avant que le tas soit cohérent ;
+  - classes notées par adresse dans la table des statistiques, hors du tas, pour comparaison seulement ;
+  - adresse d'un bytecode calculée depuis `ip-code`.
+
+**Tests** (`tests/sunit/syslisp.st`, 21 tests) :
+- écran : une charge (texte avec caractères larges, emoji et combinaisons, coupé au bord, remplissage, cellules, coloration de trois lignes, colonnes et octets des colonnes) donne le même résultat avec les modules de l'écran et d'Unicode actifs ;
+- statistiques, fuzz et image : compilés, typés (0 problème), activés puis rendus au Lisp par `testRuntimeModulesSwitch`.
+  - Pas d'oracle pour eux : leurs effets passent par l'état du runtime (profileur, carte de couverture, import d'une image dans le tas).
+  - Leur comparaison au Lisp viendra avec l'amorçage de l'étape 6, qui les fera tourner dans les harnais ;
+- lecteur : une chaîne non ASCII ; traduction : une apostrophe dans une chaîne ; refus : un invariant du runtime.
