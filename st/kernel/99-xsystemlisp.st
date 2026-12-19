@@ -193,6 +193,8 @@ rother   = {#none}                           -> [''^0'']
     | s |
     s := WriteStream on: String new.
     s nextPutAll: f.
+    "sans argument : value (f seul serait l'adresse, pas l'appel)"
+    args isEmpty ifTrue: [s nextPutAll: ' value'].
     args do: [:a | s nextPutAll: ' value: '; nextPutAll: a].
     ^s contents
   ]

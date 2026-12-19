@@ -141,6 +141,9 @@ TestCase subclass: SysLispTest [
 '.
     (self expect: (t selectorOf: 'tl-sum')) to equal: 'tlSum:'.
     (self expect: (t functionNameOf: 'tl-early')) to equal: 'SysTrText>>tlEarly:'.
+    "(call f) sans argument : un appel (value), pas l'adresse"
+    t := SysLispTranslator translateSource: '(define (tl-ind f) (call f))' module: #SysTrInd.
+    (self expect: (t source includesSubstring: 'f value')) to beTrue.
     "(sys op p1 l1 p2 l2) : l'opération en tête, comme le Lisp l'écrit"
     t := SysLispTranslator translateSource: '(define (tl-sys) (sys 74 0 2 0 0))' module: #SysTrSys.
     (self expect: (t source includesSubstring: 'Sys op: 74 p1: 0 l1: 2 p2: 0 l2: 0')) to beTrue.
