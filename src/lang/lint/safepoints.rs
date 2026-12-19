@@ -404,7 +404,36 @@ impl Walker<'_> {
 
 /// Avertissements (position, message) : déclarations inconnues, objets gardés à travers un
 /// point sûr. Sans déclaration `gc-safe-point`, rien n'est vérifié.
+/// Ce que l'analyse sait des fonctions et des globales du programme, pour le vérificateur du
+/// Smalltalk système (épique #299, étape 2) : ses appels au Lisp (`Lisp call:`) en héritent les
+/// effets sans les redéclarer.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct GcFacts {
+    /// fonctions dont un appel peut collecter (déclarées ou par leurs appels)
+    pub collects: Vec<String>,
+    /// fonctions qui rendent un objet (déclarées ou inférées)
+    pub oop_result: Vec<String>,
+    /// fonctions qui acceptent une valeur peut-être déplacée (`gc-stale-ok`)
+    pub stale_ok: Vec<String>,
+    /// paramètres objets (inférés) : fonction, rangs
+    pub oop_params: Vec<(String, Vec<usize>)>,
+    /// globales racines (affectées par une fonction `gc-roots`) et transitoires (`gc-transient`)
+    pub roots: Vec<String>,
+    pub transients: Vec<String>,
+}
+
 pub fn check(p: &Program) -> Vec<LangError> {
+    analyze_gc(p, None)
+}
+
+/// Les faits de l'analyse (vides si le programme ne déclare aucun point sûr).
+pub fn facts(p: &Program) -> GcFacts {
+    let mut f = GcFacts::default();
+    analyze_gc(p, Some(&mut f));
+    f
+}
+
+fn analyze_gc(p: &Program, facts: Option<&mut GcFacts>) -> Vec<LangError> {
     let mut out = Vec::new();
     let fix: HashMap<&str, usize> = p.functions.iter().enumerate().map(|(i, f)| (f.name.as_str(), i)).collect();
     let n = p.functions.len();
@@ -610,6 +639,32 @@ pub fn check(p: &Program) -> Vec<LangError> {
                 break;
             }
         }
+    }
+    if let Some(facts) = facts {
+        let names = |v: &[bool]| -> Vec<String> {
+            let mut r: Vec<String> = (0..n).filter(|&i| v[i]).map(|i| fnames[i].clone()).collect();
+            r.sort();
+            r
+        };
+        facts.collects = names(&info.collects);
+        facts.oop_result = names(&info.ret_oop);
+        facts.stale_ok = names(&info.stale_ok);
+        let mut params: Vec<(String, Vec<usize>)> = (0..n)
+            .filter_map(|i| {
+                let ks: Vec<usize> = (0..info.param_oop[i].len()).filter(|&k| info.param_oop[i][k]).collect();
+                (!ks.is_empty()).then(|| (fnames[i].clone(), ks))
+            })
+            .collect();
+        params.sort();
+        facts.oop_params = params;
+        let globals = |gs: &mut dyn Iterator<Item = u64>| -> Vec<String> {
+            let mut r: Vec<String> = gs.map(|g| p.global_names[g as usize].name.clone()).collect();
+            r.sort();
+            r.dedup();
+            r
+        };
+        facts.roots = globals(&mut info.root_globals.iter().copied());
+        facts.transients = globals(&mut info.transient.iter().copied());
     }
     out
 }

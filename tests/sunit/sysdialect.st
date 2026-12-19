@@ -3,131 +3,6 @@
  d'écriture du GC, le cache des méthodes de l'interpréteur), constructions permises, constructions
  refusées avec leur raison, leur ligne et leur colonne."
 TestCase subclass: SysDialectTest [
-  "--- les exemples (repris dans docs/smalltalk-systeme.md)"
-
-  "47-unicode.lisp : u8-decode-raw, u8-size, u8-store!"
-  SysDialectTest class >> unicodeSource [ ^'SysModule subclass: SysUnicode [
-  "u8-next : octet qui suit la dernière séquence décodée"
-  Next := 0.
-  "u8-decode-raw : point de code de la séquence à l''octet i des n octets à l''adresse p ; une séquence
-   invalide rend son premier octet"
-  SysUnicode class >> decode: p size: n at: i [
-    | b k c j ok d |
-    b := Memory u8At: p + i.
-    k := b < 128 ifTrue: [0] ifFalse: [b < 194 ifTrue: [-1] ifFalse: [b < 224 ifTrue: [1] ifFalse: [
-           b < 240 ifTrue: [2] ifFalse: [b < 245 ifTrue: [3] ifFalse: [-1]]]]].
-    Next := i + 1.
-    (k <= 0 or: [i + k >= n]) ifTrue: [^b].
-    c := b bitAnd: (k = 1 ifTrue: [31] ifFalse: [k = 2 ifTrue: [15] ifFalse: [7]]).
-    j := 1. ok := true.
-    [ok and: [j <= k]] whileTrue: [
-      d := Memory u8At: p + i + j.
-      (d >= 128 and: [d < 192]) ifTrue: [c := (c << 6) bitOr: (d bitAnd: 63)] ifFalse: [ok := false].
-      j := j + 1].
-    (ok and: [(k = 2 and: [c < 2048]) or: [(k = 3 and: [c < 65536])
-      or: [(c >= 55296 and: [c < 57344]) or: [c > 1114111]]]]) ifTrue: [ok := false].
-    ok ifFalse: [^b].
-    Next := i + k + 1.
-    ^c
-  ]
-  "u8-size : longueur UTF-8 d''un point de code valide"
-  SysUnicode class >> size: c [
-    c < 128 ifTrue: [^1].
-    c < 2048 ifTrue: [^2].
-    c < 65536 ifTrue: [^3].
-    ^4
-  ]
-  "u8-store! : écrit le point de code c à l''adresse p"
-  SysUnicode class >> store: c at: p [
-    c < 128 ifTrue: [^Memory u8At: p put: c].
-    c < 2048 ifTrue: [
-      Memory u8At: p put: (192 bitOr: c >> 6).
-      ^Memory u8At: p + 1 put: (128 bitOr: (c bitAnd: 63))].
-    c < 65536 ifTrue: [
-      Memory u8At: p put: (224 bitOr: c >> 12).
-      Memory u8At: p + 1 put: (128 bitOr: (c >> 6 bitAnd: 63)).
-      ^Memory u8At: p + 2 put: (128 bitOr: (c bitAnd: 63))].
-    Memory u8At: p put: (240 bitOr: c >> 18).
-    Memory u8At: p + 1 put: (128 bitOr: (c >> 12 bitAnd: 63)).
-    Memory u8At: p + 2 put: (128 bitOr: (c >> 6 bitAnd: 63)).
-    ^Memory u8At: p + 3 put: (128 bitOr: (c bitAnd: 63))
-  ]
-]' ]
-
-  "10-object.lisp et 15-gc.lisp : oop-at-put!, wb-at!, remember-at!, gc-shade! ; les globales
-   appartiendront au module du GC, les fonctions pas encore traduites sont appelées dans le Lisp"
-  SysDialectTest class >> barrierSource [ ^'SysModule subclass: SysBarrier [
-  NurLo := 0. NurHi := 0. SthBase := 0. SthEnd := 0. PermHi := 0. ByN := 0. GcMarking := 0. CtBase := 0.
-  "bit 4 de la méta : marqué"
-  SysBarrier class >> metaMark [ <constant> ^16 ]
-  "oop-at-put! : écrit v dans le champ i de o, avec la barrière"
-  SysBarrier class >> store: v in: o at: i [
-    <inline>
-    | p |
-    p := o + 24 + (8 * i).
-    Memory at: p put: v.
-    self barrier: o slot: p value: v
-  ]
-  "wb-at! : v vient d''être écrit à l''adresse p de o"
-  SysBarrier class >> barrier: o slot: p value: v [
-    <barrier>
-    (v >= NurLo and: [v < NurHi and: [o < SthEnd and: [o >= SthBase]]]) ifTrue: [self remember: o slot: p].
-    (ByN ~= 0 and: [(Lisp call: ''by?'' with: v) ~= 0 and: [o < SthEnd and: [o >= SthBase]]])
-      ifTrue: [self remember: o slot: p].
-    o < PermHi ifTrue: [Lisp call: ''perm-note!'' with: o with: v].
-    GcMarking ~= 0 ifTrue: [Lisp call: ''gc-shade-at!'' with: o with: p with: v]
-  ]
-  "remember-at! : la carte de la case p, et o dans l''ensemble mémorisé"
-  SysBarrier class >> remember: o slot: p [
-    Memory u8At: CtBase + (p - SthBase >> 9) put: 1.
-    Lisp call: ''rs-add!'' with: o
-  ]
-  "gc-shade! : grise v pendant le marquage"
-  SysBarrier class >> shade: v [
-    | m |
-    ((Lisp call: ''ptr?'' with: v) ~= 0 and: [v >= PermHi and: [v >= SthBase and: [v < SthEnd]]]) ifTrue: [
-      m := Memory at: v + 16.
-      (m bitAnd: self metaMark) = 0 ifTrue: [
-        Memory at: v + 16 put: (m bitOr: self metaMark).
-        Lisp call: ''vec-push!'' with: (Lisp at: ''gc-stack'') with: v]]
-  ]
-]' ]
-
-  "10-object.lisp et 30-interp.lisp : mc-probe, outer-ctx, fwd-fix-stack!"
-  SysDialectTest class >> interpreterSource [ ^'SysModule subclass: SysInterp [
-  McData := 0. McSize := 0. McEpoch := 0. IpCtx := 0. IpSp := 0.
-  "champ outer d''un contexte"
-  SysInterp class >> cOuter [ <constant> ^5 ]
-  "oop-at"
-  SysInterp class >> field: i of: o [ <inline> ^Memory at: o + 24 + (8 * i) ]
-  "mc-probe : méthode du cache global pour (classe, sélecteur), dans l''une des deux voies, ou 0"
-  SysInterp class >> probe: cls selector: sel [
-    | i e |
-    i := (cls bitXor: sel) >> 4 bitAnd: McSize - 1.
-    e := McData + (i << 5).
-    ((Memory at: e) = cls and: [(Memory at: e + 8) = sel and: [(Memory at: e + 24) = McEpoch]])
-      ifTrue: [^Memory at: e + 16].
-    e := McData + ((i bitXor: 1) << 5).
-    ((Memory at: e) = cls and: [(Memory at: e + 8) = sel and: [(Memory at: e + 24) = McEpoch]])
-      ifTrue: [^Memory at: e + 16].
-    ^0
-  ]
-  "outer-ctx : contexte dont d niveaux englobent le contexte actif"
-  SysInterp class >> outerContext: d [
-    | c n |
-    c := IpCtx. n := d.
-    [n > 0] whileTrue: [c := self field: self cOuter of: c. n := n - 1].
-    ^c
-  ]
-  "fwd-fix-stack! : receveur et arguments transférés remplacés par leur remplaçant"
-  SysInterp class >> fixStack: n [
-    1 to: n do: [:k | | v |
-      v := self field: IpSp - k of: IpCtx.
-      (Lisp call: ''fwd-replaced?'' with: v) ~= 0
-        ifTrue: [Lisp call: ''ctx-at-put!'' with: IpCtx with: IpSp - k with: (Lisp call: ''fwd-chase'' with: v)]]
-  ]
-]' ]
-
   analyze: aString [ ^SysAnalyzer analyze: aString ]
   "erreur de l'analyse, ou nil"
   errorOf: aString [ ^[SysAnalyzer analyze: aString. nil] on: SysDialectError do: [:e | e return: e] ]
@@ -140,7 +15,7 @@ TestCase subclass: SysDialectTest [
 
   testUnicodeExample [
     | p m d |
-    p := self analyze: self class unicodeSource.
+    p := self analyze: SysExamples unicodeSource.
     m := p moduleNamed: #SysUnicode.
     (self expect: m functions keys asSortedCollection asArray) to equal: #(#decode:size:at: #size: #store:at:).
     (self expect: {m globals keys asArray. m globals at: #Next}) to equal: {{#Next}. 0}.
@@ -151,7 +26,7 @@ TestCase subclass: SysDialectTest [
   ]
   testBarrierExample [
     | m |
-    m := (self analyze: self class barrierSource) moduleNamed: #SysBarrier.
+    m := (self analyze: SysExamples barrierSource) moduleNamed: #SysBarrier.
     (self expect: m functions size) to equal: 5.
     (self expect: m globals size) to equal: 8.
     (self expect: {m constants keys asArray. m constants at: #metaMark}) to equal: {{#metaMark}. 16}.
@@ -160,16 +35,16 @@ TestCase subclass: SysDialectTest [
   ]
   testInterpreterExample [
     | m |
-    m := (self analyze: self class interpreterSource) moduleNamed: #SysInterp.
+    m := (self analyze: SysExamples interpreterSource) moduleNamed: #SysInterp.
     (self expect: m functions size) to equal: 5.
     (self expect: (m functionAt: #fixStack:) temporaryNames) to equal: #(#k #v)
   ]
   "les trois modules ensemble : les noms des uns ne gênent pas les autres"
   testExamplesTogether [
     | p |
-    p := self analyze: self class unicodeSource , '
-' , self class barrierSource , '
-' , self class interpreterSource.
+    p := self analyze: SysExamples unicodeSource , '
+' , SysExamples barrierSource , '
+' , SysExamples interpreterSource.
     (self expect: p modules size) to equal: 3.
     (self expect: p functions size) to equal: 13
   ]

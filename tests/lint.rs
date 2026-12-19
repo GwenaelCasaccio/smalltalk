@@ -239,3 +239,85 @@ fn bad_declarations() {
     // sans gc-safe-point, rien n'est vérifié
     assert!(lint("(define (get) 1) (define (f) (let ((o (get))) (f) o))").is_empty());
 }
+
+/// Faits des points sûrs du runtime (fonctions qui collectent, qui rendent un objet…) pour le
+/// vérificateur du Smalltalk système (`st/kernel/99-xsystemfacts.st`, épique #299 étape 2), écrits
+/// par ce test : s'ils ont changé, le fichier obtenu est écrit à côté (`.new`) ; le recopier.
+#[test]
+fn the_gc_facts_of_the_runtime_are_up_to_date() {
+    let files = common::files("st", "lisp");
+    let texts: Vec<(String, String)> = files
+        .iter()
+        .map(|p| {
+            (
+                format!("st/{}", p.file_name().unwrap().to_string_lossy()),
+                std::fs::read_to_string(p).unwrap(),
+            )
+        })
+        .collect();
+    let mut srcs: Vec<(&str, &str)> = texts.iter().map(|(n, t)| (n.as_str(), t.as_str())).collect();
+    srcs.extend(LISP_COMPILER);
+    srcs.push(vm::lang::TESTLIB);
+    let f = vm::lang::lint::gc_facts_named(&srcs, &CompileOptions::default()).unwrap();
+    assert!(f.collects.iter().any(|n| n == "gc-check!"), "gc-check! collecte");
+    let list = |v: &[String]| -> String {
+        let mut out = String::new();
+        let mut line = String::from("     ");
+        for n in v {
+            let item = format!(" '{n}'");
+            if line.len() + item.len() > 130 {
+                out.push_str(&line);
+                out.push('\n');
+                line = String::from("     ");
+            }
+            line.push_str(&item);
+        }
+        out.push_str(&line);
+        out
+    };
+    let params: Vec<String> = f
+        .oop_params
+        .iter()
+        .map(|(n, ks)| format!("#('{n}' {})", ks.iter().map(|k| (k + 1).to_string()).collect::<Vec<_>>().join(" ")))
+        .collect();
+    let text = format!(
+        "\"Faits des points sûrs du Lisp du runtime (épique #299, étape 2), écrits par le test
+ the_gc_facts_of_the_runtime_are_up_to_date (tests/lint.rs) à partir de l'analyse du lint
+ (src/lang/lint/safepoints.rs) : le vérificateur du Smalltalk système (SysTypeChecker) en tire les
+ effets de ses appels au Lisp (Lisp call:) sans les redéclarer. Ne pas modifier à la main.\"
+Object subclass: SysLispFacts [
+  \"fonctions dont un appel peut collecter\"
+  SysLispFacts class >> collects [ ^#(
+{}) ]
+  \"fonctions qui rendent un objet\"
+  SysLispFacts class >> oopResults [ ^#(
+{}) ]
+  \"fonctions qui acceptent une valeur peut-être déplacée\"
+  SysLispFacts class >> staleOk [ ^#(
+{}) ]
+  \"paramètres objets : fonction, rangs (à partir de 1)\"
+  SysLispFacts class >> oopParameters [ ^#(
+     {}) ]
+  \"globales racines et transitoires\"
+  SysLispFacts class >> roots [ ^#(
+{}) ]
+  SysLispFacts class >> transients [ ^#(
+{}) ]
+]
+
+\"requires: Object\"
+",
+        list(&f.collects),
+        list(&f.oop_result),
+        list(&f.stale_ok),
+        params.join("\n     "),
+        list(&f.roots),
+        list(&f.transients)
+    );
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("st/kernel/99-xsystemfacts.st");
+    let old = std::fs::read_to_string(&path).unwrap_or_default();
+    if old != text {
+        std::fs::write(path.with_extension("st.new"), &text).unwrap();
+        panic!("faits des points sûrs changés : recopier st/kernel/99-xsystemfacts.st.new sur st/kernel/99-xsystemfacts.st");
+    }
+}
