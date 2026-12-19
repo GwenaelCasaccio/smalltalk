@@ -65,11 +65,13 @@ Object subclass: KernelObject [
     self error: 'élément inconnu : ' , it class name
   ]
   classItem: n [
-    | cls |
+    | cls binding |
     out nextPutAll: 'class '; nextPutAll: n kind; space; nextPutAll: n name; space;
       nextPutAll: (n kind == #define ifTrue: [n superclassName] ifFalse: ['-']); space; print: n line; space;
       nextPutAll: ((n kind == #define and: [n categoryPragma notNil]) ifTrue: [self hex: n categoryPragma] ifFalse: ['-']); nl.
-    cls := (StCompiler primGlobalAt: n name create: false) value.
+    binding := StCompiler primGlobalAt: n name create: false.
+    binding isNil ifTrue: [^self error: 'kernel object: unknown class ' , n name].
+    cls := binding value.
     n items do: [:it |
       (it isKindOf: StInstanceVariablesNode) ifTrue: [
         out nextPutAll: 'ivars'.
