@@ -287,3 +287,25 @@ Les fonctions de ces fichiers servent dès le démarrage du runtime, avant le no
   - les 8 fonctions des points de code sur 1 116 112 entrées chacune, `u8-store!` sur tous les points de code, `u8-decode-raw` sur 300 000 entrées ;
   - les 13 fonctions des chaînes sur 200 000 chaînes chacune. Ce sont de faux objets d'octets hors du tas : caractères entiers (ASCII, latin, grec, cyrillique, kana, pleine chasse, emoji, marques de combinaison) et octets seuls, pour des suites invalides ;
   - 13 fonctions des nombres sur 100 000 entrées chacune : addition, soustraction, comparaison, produit, division (courte et algorithme D de Knuth) sur des magnitudes aléatoires de 1 à 24 octets, réduction, petits entiers, hachage et test entier des flottants sur des bits quelconques, coûts et chiffres par tranche.
+
+### Étape 5, suite : codec, cœur, primitives
+
+**Fait.**
+- `SysRtDbCodec` : `47-dbcodec.lisp`, 17 fonctions sur 18. `db-encode!` reste en Lisp (accesseurs de la structure `sbuf`, avant leur traduction).
+- `SysRtVerify` : `21-primtable.lisp` à `26-ports.lisp` (table des primitives, vérification des méthodes, structure, symboles des vats, capacités, ports). `rt-measure!` reste en Lisp : il prend l'adresse de `rt-root`, une fonction hors du module.
+- `SysRtPrims` : `40-prims.lisp` et `45-prims2.lisp`. `run-prim2!` reste en Lisp : un de ses appels passe 5 arguments.
+- Traducteur :
+  - accesseurs des structures du Lisp traduits en accès à la mémoire au décalage du champ, lu dans le miroir des structures ;
+  - fonctions recopiées les plus courantes typées une fois pour toutes (`typedHelpers`) ;
+  - une fonction du fichier aussi recopiée l'est seulement.
+- Typage : une première passe d'un script hors du dépôt lisait les problèmes du vérificateur et ajoutait les déclarations évidentes. Le reste s'est fait à la main, en relisant chaque conversion. Pièges :
+  - une chaîne C (`oop-cstr`, `x + 24`) prise pour un objet ;
+  - un entier brut (`fits-int?`, `floor-div`) pris pour un objet parce qu'un appelant lui passait une valeur étiquetée ;
+  - une conversion d'argument sans parenthèses (`intMul: (a) as: 'Word' b: b`), qui change le message.
+
+**Tests** (`tests/sunit/syslisp.st`, 20 tests ; chaque test ne compile que ses modules, quelques secondes de temps virtuel chacun) :
+- codec actif : mêmes octets, même ordre des références et mêmes objets relus que le code Smalltalk de référence de `89-db.st` (`slowOnly:`), et les primitives réussissent sans repli ;
+- cœur actif : installation de méthodes, changement de forme, refus d'une primitive inconnue, ports, vat léger et capacité donnent les mêmes résultats qu'avec le Lisp ;
+- primitives :
+  - oracle contre le Lisp d'origine pour `fits-int?`, `int-mul`, `floor-div`, `floor-mod`, et `prim-int` pour chacune de ses 19 opérations (400 000 entrées), aux bornes des SmallInteger et des puissances de 2 ;
+  - une charge appelée par `perform:` identique avec le module actif.

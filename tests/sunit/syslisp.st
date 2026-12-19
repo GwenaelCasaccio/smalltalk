@@ -8,7 +8,17 @@ TestCase subclass: SysLispTest [
   "compilateur des modules du runtime migrés (étape 5), compilés une fois"
   Runtime := nil.
   runtime [
-    ^Runtime ifNil: [Runtime := SysRuntime compiler]
+    ^self runtime: SysRuntime moduleNames
+  ]
+  "un compilateur qui a installé ces modules seulement (chacun se compile en quelques secondes de
+   temps virtuel)"
+  runtime: names [
+    | c |
+    Runtime isNil ifTrue: [Runtime := Dictionary new].
+    ^Runtime at: names asArray ifAbsentPut: [
+      c := SysCompiler new.
+      names do: [:m | c load: (SysRuntime sourceOf: m) named: m].
+      c]
   ]
   lisp: aString [ ^LispEnvironment runtime evaluate: aString ]
   "instructions de la VM exécutées par 1000 tours de l'expression (Lisp) e"
@@ -189,9 +199,10 @@ TestCase subclass: SysLispTest [
       '123456789012345678901234567890' asNumber - 1. (1.5 + 2.25) printString. 3.7 truncated. 0.1 hash. (1/3) asFloat printString. 1.0e300 printString}
   ]
   testRuntimeModulesSwitch [
+    <timeout: 600000>
     | c defs before |
     c := self runtime.
-    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers).
+    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims).
     SysRuntime moduleNames do: [:m | (self expect: m -> (c modeOf: m)) to equal: m -> #lisp].
     defs := (LispEnvironment runtime functions select: [:f | f name = 'cp-lower']) size.
     before := self workload.
@@ -207,6 +218,111 @@ TestCase subclass: SysLispTest [
     SysRuntime moduleNames do: [:m | (self expect: m -> (c modeOf: m)) to equal: m -> #lisp].
     (self expect: ((LispEnvironment runtime functionNamed: 'u8-size') source includesSubstring: 'SysRtUnicode')) to beFalse
   ]
+  "le codec de la base objet, module actif : mêmes octets que le code Smalltalk de référence de
+   89-db.st (slowOnly), même ordre des références, mêmes objets relus"
+  testRuntimeDbCodecAgreesWithItsSmalltalk [
+    | c schema fast slow objs oids refs res values samples dict cyc |
+    c := self runtime: #(#SysRtDbCodec).
+    schema := DbSchema new.
+    fast := DbCodec on: schema.
+    slow := (DbCodec on: schema) slowOnly: true; yourself.
+    objs := OrderedCollection new. oids := IdentityDictionary new.
+    refs := [:o | oids at: o ifAbsent: [objs add: o. oids at: o put: objs size]].
+    res := [:oid | objs at: oid].
+    values := {nil. true. false. 0. 1. 239. 240. 241. 1000000. -1. -240. -1000000. SmallInteger maxVal. SmallInteger maxVal negated - 1.
+      (1 bitShift: 60). (1 bitShift: 70). (1 bitShift: 70) negated. $a. (Character value: 255). (Character value: 8364). #sym. #with:with:.
+      Dictionary emptyMarker. 'chaîne'. #[1 2 3]. (Array new: 2). Object new. 1.5. -0.0. 1.0e300. (1/3) asFloat}.
+    dict := Dictionary new. dict at: #k put: 1; at: 'clé' put: #v; at: 3 put: nil.
+    cyc := Array new: 2. cyc at: 1 put: cyc; at: 2 put: values.
+    samples := {values. 'texte ordinaire'. String new: 1000 withAll: $z. #[0 255 7]. #sym. dict.
+      OrderedCollection new add: 1; add: 'deux'; yourself. Array new: 0. (1 to: 300) asArray. cyc. 3 -> 'quatre'}.
+    [c use: #smalltalk for: #SysRtDbCodec.
+     samples do: [:o | | seenF seenS e1 e2 bytes d1 d2 |
+       seenF := OrderedCollection new. seenS := OrderedCollection new.
+       e1 := fast encode: o refs: [:x | seenF add: x. refs value: x].
+       e2 := slow encode: o refs: [:x | seenS add: x. refs value: x].
+       (self expect: o class -> e1) to equal: o class -> e2.
+       (self expect: (seenF size = seenS size and: [(1 to: seenF size) allSatisfy: [:i | (seenF at: i) == (seenS at: i)]])) to beTrue.
+       bytes := e2.
+       d1 := fast decode: bytes resolve: res.
+       d2 := slow decode: bytes resolve: res.
+       (self expect: (slow encode: d1 refs: refs)) to equal: (slow encode: d2 refs: refs).
+       (self expect: (fast refsIn: bytes) asArray) to equal: (slow refsIn: bytes) asArray].
+     "les primitives réussissent (pas de repli silencieux vers le code Smalltalk)"
+     samples do: [:o | | info objs2 bytes |
+       info := schema infoFor: o class.
+       objs2 := fast primRefsOf: o slots: info slots format: info format empty: Dictionary emptyMarker.
+       (self expect: o class -> objs2 isNil) to equal: o class -> false.
+       bytes := fast primEncode: o id: info id slots: info slots format: info format oids: (objs2 collect: [:x | refs value: x]) empty: Dictionary emptyMarker.
+       (self expect: o class -> bytes) to equal: o class -> (slow encode: o refs: refs)]]
+      ensure: [c use: #lisp for: #SysRtDbCodec]
+  ]
+  "installation et vérification des méthodes, changement de forme, refus, ports, vats légers,
+   capacités : ce qui passe par le module de 21-26 (suffixe : nom de la classe créée)"
+  coreWorkload: suffix [
+    | k o r v |
+    k := Object subclass: ('SysRtProbe' , suffix) asSymbol.
+    k instanceVariableNames: 'a'.
+    k compile: 'a ^a'. k compile: 'a: x a := x'.
+    o := k new a: 5.
+    k instanceVariableNames: 'a b'.
+    k compile: 'b ^b'.
+    r := OrderedCollection new.
+    r add: o a; add: o b; add: k instSize.
+    r add: ([k compile: 'p <primitive: #noSuchPrimitive> ^1'. #installed] on: Error do: [:e | e class name]).
+    r add: ((Primitive record: [3 + 4. 'abc' size. Smalltalk classGeneration]) collect: [:c | c first]) asArray.
+    v := Vat light.
+    r add: (v run: [3 + 4]) wait.
+    r add: (Fs useCapability: Capability system during: [(v run: [Processor activeProcess environment includesKey: #capability]) wait]).
+    v stop.
+    ^r asArray
+  ]
+  testRuntimeCoreAgreesWithTheLisp [
+    | c before after |
+    c := self runtime: #(#SysRtVerify).
+    before := self coreWorkload: 'Lisp'.
+    [c use: #smalltalk for: #SysRtVerify.
+     after := self coreWorkload: 'Sys']
+      ensure: [c use: #lisp for: #SysRtVerify].
+    (self expect: after) to equal: before
+  ]
+  "primitives de base appelées par perform: (les chemins rapides des bytecodes ne passent pas par elles)"
+  primsWorkload [
+    | r ints |
+    r := OrderedCollection new.
+    ints := {0. 1. -1. 7. -7. 255. 1000000007. SmallInteger maxVal. SmallInteger minVal. 1 bitShift: 40}.
+    #(#+ #- #* #// #\\ #quo: #rem: #bitAnd: #bitOr: #bitXor: #< #> #<= #>= #= #~= #max: #min: #gcd:) do: [:sel |
+      ints do: [:a | ints do: [:b |
+        r add: ([a perform: sel with: b] on: ZeroDivide do: [:e | #zeroDivide])]]].
+    ints do: [:a | r add: (a perform: #bitShift: with: 3); add: (a perform: #bitShift: with: -3); add: (a perform: #negated); add: a printString; add: a hash].
+    r add: ('abc' perform: #, with: 'déf'); add: ('abcdef' perform: #copyFrom:to: with: 2 with: 4); add: ('été' perform: #size);
+      add: ('abc' perform: #at: with: 2); add: (#(1 $a 'x' #s) perform: #at: with: 3); add: ((Array new: 3) perform: #at:put: with: 2 with: 9);
+      add: ('abc' perform: #asSymbol); add: (#abc perform: #size); add: ('abc' perform: #= with: 'abc'); add: ('abc' perform: #hash);
+      add: ((1 to: 5) asArray perform: #shallowCopy); add: (Object perform: #name); add: ((Character value: 233) perform: #value);
+      add: ([#(1 2) perform: #at: with: 5] on: Error do: [:e | e class name]); add: ('xyz' perform: #reversed).
+    ^r asArray
+  ]
+  testRuntimePrimsAgreeWithTheLisp [
+    | c before after a b |
+    c := self runtime: #(#SysRtPrims).
+    #('prim-int' 'floor-div' 'floor-mod' 'int-mul' 'fits-int?') do: [:n | self original: n].
+    "entiers autour de 0, des puissances de 2 et des bornes des SmallInteger (63 bits)"
+    self lisp: '(define (tl-int k) (let ((m (mod k 16)) (e (mod (>> k 4) 63))) (case m ((0) 0) ((1) 1) ((2) -1) ((3) (<< 1 e)) ((4) (- 0 (<< 1 e))) ((5) (- (<< 1 e) 1)) ((6) 4611686018427387903) ((7) -4611686018427387904) ((8) (- (mod (* k 7919) 2000001) 1000000)) ((9) 9223372036854775807) ((10) (- -9223372036854775807 1)) (else (- (mod (* k 104729) 65537) 32768)))))'.
+    a := '(tl-int i)'. b := '(tl-int (>> i 10))'.
+    (self expect: (SysLispOracle compare: 'tl-orig-fits-int?' with: 'SysRtPrims>>isFitsInt:' count: 200000 arguments: {a})) to beNil.
+    (self expect: (SysLispOracle compare: 'tl-orig-int-mul' with: 'SysRtPrims>>intMul:b:' count: 200000 arguments: {a. b})) to beNil.
+    "(division : diviseur non nul ; prim-int n'est appelée que sur des SmallInteger, 62 bits et signe)"
+    a := '(>> (tl-int i) 1)'. b := '(let ((d (>> (tl-int (>> i 10)) 1))) (if (= d 0) 3 d))'.
+    (self expect: (SysLispOracle compare: 'tl-orig-floor-div' with: 'SysRtPrims>>floorDiv:b:' count: 200000 arguments: {a. b})) to beNil.
+    (self expect: (SysLispOracle compare: 'tl-orig-floor-mod' with: 'SysRtPrims>>floorMod:b:' count: 200000 arguments: {a. b})) to beNil.
+    b := '(>> (tl-int (>> i 10)) 1)'.
+    (self expect: (SysLispOracle compare: 'tl-orig-prim-int' with: 'SysRtPrims>>primInt:a:b:' count: 400000 arguments: {'(+ 1 (mod i 19))'. '(>> (tl-int (>> i 5)) 1)'. '(>> (tl-int (>> i 13)) 1)'})) to beNil.
+    before := self primsWorkload.
+    [c use: #smalltalk for: #SysRtPrims.
+     after := self primsWorkload]
+      ensure: [c use: #lisp for: #SysRtPrims].
+    (self expect: after) to equal: before
+  ]
   "la source Lisp d'origine, sous le nom tl-orig-NOM"
   original: aName [
     | src head |
@@ -219,7 +335,7 @@ TestCase subclass: SysLispTest [
   "faux objets d'octets hors du tas (taille dans la méta, octets après) : ASCII, UTF-8 valide et
    invalide, marques de combinaison"
   setUpStrings [
-    self runtime.
+    self runtime: #(#SysRtUnicode).
     #('u8-size' 'u8-store!' 'u8-decode-raw' 'u8-decode' 'cp-valid?' 'cp-lower' 'cp-upper' 'cp-is-upper?' 'cp-is-lower?'
       'cp-letter?' 'cp-width' 'u8-count' 'u8-valid?' 'u8-ascii?' 'u8-byte-index' 'u8-case-into!' 'u8-reverse-into!'
       'ci-find-u' 'u8-width-upto' 'u8-byte-at-column' 'u8-prev-start' 'u8-prev-char' 'u8-next-char') do: [:n | self original: n].
@@ -267,7 +383,7 @@ TestCase subclass: SysLispTest [
   ]
   "magnitudes aléatoires (octets, poids fort non nul, quatre octets nuls après) et empreinte d'un tampon"
   setUpNumbers [
-    self runtime.
+    self runtime: #(#SysRtNumbers).
     #('lg-add!' 'lg-sub!' 'lg-cmp' 'lg-mul!' 'lg-divmod!' 'lg-trim' 'lg-small?' 'lg-small-val' 'fl-hash' 'fl-int-ok?' 'lg-mul-cost'
       'lg-div-too-long?' 'lg-chunk-digits' 'lg-pow') do: [:n | self original: n].
     self lisp: '(lg-ensure! 256)'.
@@ -342,9 +458,16 @@ TestCase subclass: SysLispTest [
     (self expect: [c use: #smalltalk for: #SysTrBad2]) to raise: SysCompileError.
     (self expect: (self lisp: '(u8-size 70000)')) to equal: 4
   ]
+  "accesseurs des structures du Lisp : accès à la mémoire au décalage du champ"
+  testStructAccessors [
+    | t |
+    t := SysLispTranslator translateSource: '(define (tl-r v) (set-vec-len! v (+ (vec-len v) 1)) (vec-data v))' module: #SysTrStruct.
+    (self expect: (t source includesSubstring: 'Memory at: v + 8 put: (Memory at: v + 8) + 1')) to beTrue.
+    (self expect: (t source includesSubstring: '^Memory at: v')) to beTrue
+  ]
   "--- refus : une forme non traduite est désignée, jamais traduite à moitié"
   testRefusals [
-    #(#('(define (tl-r x) (vec-len x))' 'fonction inconnue')
+    #(#('(define (tl-r x) (vec-zork x))' 'fonction inconnue')
       #('(define (tl-r x) (zork x))' 'fonction inconnue')
       #('(define (tl-r x) (+ (begin (set! x 1) x) 2))' 'ne s''écrit pas ici')
       #('(define (tl-r x) (set! mc-size 3))' 'pliée')

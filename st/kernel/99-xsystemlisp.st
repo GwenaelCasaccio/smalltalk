@@ -256,7 +256,8 @@ Object subclass: SysLispTranslator [
       f := LispEnvironment runtime functionNamed: n.
       f isNil ifTrue: [^SysLispError new signal: 'fonction Lisp inconnue : ' , n].
       (self read: f source) first].
-    ^self new helpers: helperNames; translate: (names , helperNames collect: read) module: aName
+    "une fonction du fichier qui est aussi recopiée (prim-return! de 40-prims) l'est seulement"
+    ^self new helpers: helperNames; translate: ((names reject: [:n | helperNames includes: n]) , helperNames collect: read) module: aName
   ]
   helpers: names [ helpers := names asArray ]
   "traduit les définitions de fonctions d'un texte Lisp"
@@ -370,6 +371,7 @@ Object subclass: SysLispTranslator [
     | name ps sel body tree stmts out assigned |
     name := self nameOf: d.
     sel := selectors at: name.
+    (helpers notNil and: [(helpers includes: name) and: [self class typedHelpers includesKey: name]]) ifTrue: [^self typedHelper: name selector: sel].
     ps := (d at: 2) copyFrom: 2 to: (d at: 2) size.
     scope := Dictionary new. temps := OrderedCollection new. used := Set new. params := OrderedCollection new.
     self class reservedNames do: [:r | used add: r].
@@ -405,6 +407,46 @@ Object subclass: SysLispTranslator [
       separatedBy: [out nextPut: $.; nl].
     out nl; nextPutAll: '  ]'.
     ^out contents
+  ]
+  "fonctions du runtime recopiées dans un module (helpers:), typées à la main une fois pour toutes :
+   accesseurs de la disposition des objets et petites fonctions des primitives (\\n : fin de ligne,
+   %M : le module)"
+  SysLispTranslator class >> typedHelpers [
+    | d |
+    d := Dictionary new.
+    #(
+      #('ptr?' '%M class >> isPtr: o [\n    <inline>\n    <arg: #o type: ''Oop''>\n    ^(o bitAnd: 3) not\n  ]')
+      #('imm?' '%M class >> isImm: o [\n    <inline>\n    <arg: #o type: ''Oop''>\n    ^o bitAnd: 3\n  ]')
+      #('int?' '%M class >> isInt: o [\n    <inline>\n    <arg: #o type: ''Oop''>\n    ^o bitAnd: 1\n  ]')
+      #('int-val' '%M class >> intVal: o [\n    <inline>\n    <arg: #o type: ''Oop''>\n    ^o >> 1\n  ]')
+      #('st-int' '%M class >> stInt: n [\n    <inline>\n    <returns: ''Oop''>\n    ^((n << 1) bitOr: 1) as: ''Oop''\n  ]')
+      #('float?' '%M class >> isFloat: o [\n    <inline>\n    <arg: #o type: ''Oop''>\n    ^(o bitAnd: 7) = 2\n  ]')
+      #('oop-size' '%M class >> oopSize: o [\n    <inline>\n    <arg: #o type: ''Oop''>\n    ^(Memory at: o + 16) >> 8\n  ]')
+      #('oop-fmt' '%M class >> oopFmt: o [\n    <inline>\n    <arg: #o type: ''Oop''>\n    ^(Memory at: o + 16) bitAnd: 3\n  ]')
+      #('oop-class' '%M class >> oopClass: o [\n    <inline>\n    <arg: #o type: ''Oop''>\n    <returns: ''Oop''>\n    ^(o bitAnd: 3) = 0 ifTrue: [(Memory at: o) as: ''Oop''] ifFalse: [(o bitAnd: 1) = 1 ifTrue: [Lisp at: ''cls-smallint''] ifFalse: [Lisp at: ''cls-smallfloat'']]\n  ]')
+      #('oop-at' '%M class >> oopAt: o i: i [\n    <inline>\n    <arg: #o type: ''Oop''>\n    <returns: ''Oop''>\n    ^(Memory at: o + ((i + 3) * 8)) as: ''Oop''\n  ]')
+      #('oop-byte-at' '%M class >> oopByteAt: o i: i [\n    <inline>\n    <arg: #o type: ''Oop''>\n    ^Memory u8At: (o + 24) + i\n  ]')
+      #('oop-byte-at-put!' '%M class >> oopByteAtPut: o i: i v: v [\n    <inline>\n    <arg: #o type: ''Oop''>\n    ^Memory u8At: (o + 24) + i put: v\n  ]')
+      #('ctx-at-put!' '%M class >> ctxAtPut: o i: i v: v [\n    <inline>\n    <barrier>\n    <arg: #o type: ''Oop''>\n    <arg: #v type: ''Oop''>\n    ^Memory at: o + ((i + 3) * 8) put: v\n  ]')
+      #('max' '%M class >> max: a b: b [\n    <inline>\n    ^a > b ifTrue: [a] ifFalse: [b]\n  ]')
+      #('min' '%M class >> min: a b: b [\n    <inline>\n    ^a < b ifTrue: [a] ifFalse: [b]\n  ]')
+      #('arg-slot' '%M class >> argSlot: argc i: i [\n    <inline>\n    ^(Lisp at: ''ip-sp'') - ((argc - i) + 1)\n  ]')
+      #('arg!' '%M class >> arg: argc i: i [\n    <inline>\n    <returns: ''Oop''>\n    ^self oopAt: (Lisp at: ''ip-ctx'') i: (self argSlot: argc i: i)\n  ]')
+      #('push!' '%M class >> push: v [\n    <arg: #v type: ''Oop''>\n    self ctxAtPut: (Lisp at: ''ip-ctx'') i: (Lisp at: ''ip-sp'') v: v.
+    Lisp at: ''ip-sp'' put: (Lisp at: ''ip-sp'') + 1\n  ]')
+      #('prim-return!' '%M class >> primReturn: argc v: v [\n    <inline>\n    <arg: #v type: ''Oop''>\n    Lisp at: ''ip-sp'' put: (Lisp at: ''ip-sp'') - (argc + 1).
+    self push: v.
+    ^1\n  ]')
+      #('st-bool' '%M class >> stBool: b [\n    <inline>\n    <returns: ''Oop''>\n    ^b ifTrue: [Lisp at: ''st-true''] ifFalse: [Lisp at: ''st-false'']\n  ]')
+    ) do: [:p | d at: (p at: 1) put: (p at: 2)].
+    ^d
+  ]
+  typedHelper: name selector: sel [
+    | text |
+    text := self class replace: '%M' with: module in: (self class typedHelpers at: name).
+    text := self class replace: '\n' with: (String with: Character nl) in: text.
+    (text includesSubstring: '>> ' , (self class keywordsOf: sel) first) ifFalse: [^SysLispError new signal: name , ' : sélecteur ' , sel].
+    ^'  ' , text
   ]
   returnsOnlyAtTheEnd: stmts [
     stmts isEmpty ifTrue: [^true].
@@ -682,6 +724,28 @@ Object subclass: SysLispTranslator [
      et Sys op:… dans l'ordre de la forme Lisp"
     ^{#prim. spec first. spec at: 2. ((spec at: 3) collect: [:k | self resolve: (args at: k)]) asArray}
   ]
+  "accesseur d'une structure du Lisp, (vec-len v) ou (set-vec-len! v n) : le Lisp le compile en
+   accès à la mémoire, la forme équivalente (load/store au décalage du champ) est traduite ; nil si
+   ce n'en est pas un"
+  structAccess: x [
+    | n setter base k |
+    n := x first asString.
+    setter := (n startsWith: 'set-') and: [n last = $!].
+    base := setter ifTrue: [n copyFrom: 5 to: n size - 1] ifFalse: [n].
+    k := 0.
+    [k := base indexOf: $- startingAt: k + 1. k > 0] whileTrue: [ | st field |
+      st := lispEnv structNamed: (base copyFrom: 1 to: k - 1).
+      st notNil ifTrue: [
+        field := st fields detect: [:f | f name = (base copyFrom: k + 1 to: base size)] ifNone: [nil].
+        field notNil ifTrue: [ | addr |
+          addr := {#+. x at: 2. field offset}.
+          field isStruct ifTrue: [^setter ifTrue: [nil] ifFalse: [x size = 2 ifTrue: [addr] ifFalse: [nil]]].
+          setter ifTrue: [x size = 3 ifFalse: [^nil].
+            ^field type = 'i64' ifTrue: [{#store. addr. x at: 3}] ifFalse: [{#store. field type asSymbol. addr. x at: 3}]].
+          x size = 2 ifFalse: [^nil].
+          ^field type = 'i64' ifTrue: [{#load. addr}] ifFalse: [{#load. field type asSymbol. addr}]]]].
+    ^nil
+  ]
   "appel d'une fonction : du module (self), ou du Lisp (Lisp call:, 4 arguments au plus)"
   call: x [
     | n args f |
@@ -692,7 +756,10 @@ Object subclass: SysLispTranslator [
       (d at: 2) size - 1 = args size ifFalse: [^self refuse: x because: n , ' prend ' , ((d at: 2) size - 1) printString , ' arguments'].
       ^{#self. selectors at: n. args}].
     f := lispEnv functionNamed: n.
-    f isNil ifTrue: [^self refuse: x because: 'fonction inconnue (macro, accesseur de structure ou forme non traduite)'].
+    f isNil ifTrue: [ | acc |
+      acc := self structAccess: x.
+      acc notNil ifTrue: [^self resolve: acc].
+      ^self refuse: x because: 'fonction inconnue (macro, accesseur de structure ou forme non traduite)'].
     f params size = args size ifFalse: [^self refuse: x because: n , ' prend ' , f params size printString , ' arguments'].
     args size > 4 ifTrue: [^self refuse: x because: 'Lisp call: prend 4 arguments au plus'].
     ^{#lcall. n. args}
