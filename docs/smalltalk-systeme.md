@@ -208,11 +208,15 @@ Le mode se lit dans le runtime, pas dans le compilateur : un module est `#smallt
 |---|---|---|
 | `SysRtUnicode` | `47-unicode.lisp` | les 27 (UTF-8, classes et largeurs des points de code) |
 | `SysRtNumbers` | `50-float.lisp`, `51-largeint.lisp` | 43 sur 44 (flottants, primitives du groupe 11, grands entiers) ; `lg-prim!` reste en Lisp (5 arguments à ses appels, `Lisp call:` en prend 4) |
+| `SysRtDbCodec` | `47-dbcodec.lisp` | 17 sur 18 (primitives du codec de la base objet) ; `db-encode!` reste en Lisp |
+| `SysRtVerify` | `21-primtable.lisp` à `26-ports.lisp` | table des primitives, vérification des méthodes, structure, symboles des vats, capacités, ports ; `rt-measure!` reste en Lisp (adresse de `rt-root`, hors du module) |
+| `SysRtPrims` | `40-prims.lisp`, `45-prims2.lisp` | primitives de base (arithmétique, chaînes, tableaux, objets) ; `run-prim2!` reste en Lisp (un appel à 5 arguments) |
 
 Chaque module vient d'une traduction (`SysLispTranslator translateFunctions:module:helpers:`), relue et typée à la main :
 - les paramètres et résultats qui sont des objets prennent `<arg: #s type: 'Oop'>` et `<returns: 'Oop'>` ;
 - une adresse de champ devient une adresse d'octets par `(s + 24 as: 'Word')`, un entier étiqueté un objet par `as: 'Oop'` ;
-- les accesseurs de la disposition des objets et les petites fonctions des primitives qu'il emploie (`oop-size`, `oop-byte-at`, `arg!`, `prim-return!`…, option `helpers:`) sont recopiés dans le module, sans `<lisp:>`. Le Lisp garde les siens pour ses autres appelants. Une fonction recopiée est `<inline>` quand son seul `^` est à la fin (le compilateur l'exige), et le module l'inline comme le Lisp le faisait.
+- les accesseurs des structures du Lisp (`(vec-len v)`, `(set-vec-len! v n)`), que le Lisp compile en accès à la mémoire, deviennent `Memory at: v + 8` au décalage du champ (lu dans le miroir des structures) ;
+- les accesseurs de la disposition des objets et les petites fonctions des primitives qu'il emploie (`oop-size`, `oop-byte-at`, `arg!`, `prim-return!`…, option `helpers:`) sont recopiés dans le module, sans `<lisp:>`. Le Lisp garde les siens pour ses autres appelants. Les plus courantes ont un corps typé une fois pour toutes (`SysLispTranslator typedHelpers` : `oop-at`, `st-int`, `arg!`, `prim-return!`…). Une autre fonction recopiée est `<inline>` quand son seul `^` est à la fin (le compilateur l'exige). Une fonction du fichier traduit qui est aussi recopiée (`prim-return!` dans `40-prims`) l'est seulement.
 
 **Rien n'est activé au chargement du noyau.** Une redéfinition à chaud garde l'ancien code, et le Lisp recompile en entier chaque fonction qui inlinait une fonction du module. Activer `47-unicode` et les nombres :
 - laisse 39 528 instructions mortes dans 80 fonctions (`run-prim4-in!` seule : 23 865) ;
