@@ -1048,7 +1048,7 @@ Object subclass: Grammar [
   ]
   "texte (ou sous-collection) des éléments de i à j"
   textFrom: i to: j [
-    (source notNil and: [lists isNil or: [lists isEmpty]]) ifTrue: [
+    (source notNil and: [lists isNil or: [(lists at: 1) = 1]]) ifTrue: [
       source size = limit ifTrue: [^source copyFrom: i to: j].
       offsets isNil ifTrue: [self computeOffsets].
       ^source copyFrom: (offsets at: i) to: (offsets at: j + 1) - 1].
@@ -1076,12 +1076,16 @@ Object subclass: Grammar [
   ]
   "{ e } : entre dans l'élément courant s'il est une collection (une chaîne : ses caractères ; pas un symbole)"
   enterList [
-    | e |
+    | e d |
     pos > limit ifTrue: [^false].
     e := input at: pos.
-    (e isSymbol not and: [e isString or: [e isKindOf: SequenceableCollection]]) ifFalse: [^false].
-    lists isNil ifTrue: [lists := OrderedCollection new].
-    lists add: input; add: limit; add: pos; add: text; add: memo; add: farthest.
+    (e isArray or: [e isSymbol not and: [e isString or: [e isKindOf: SequenceableCollection]]]) ifFalse: [^false].
+    "pile des listes : un Array dont la case 1 donne le sommet (partagé avec une grammaire étrangère)"
+    lists isNil ifTrue: [lists := Array new: 61. lists at: 1 put: 1].
+    d := lists at: 1.
+    d + 6 > lists size ifTrue: [| a | a := Array new: lists size * 2. 1 to: lists size do: [:k | a at: k put: (lists at: k)]. lists := a].
+    lists at: d + 1 put: input; at: d + 2 put: limit; at: d + 3 put: pos; at: d + 4 put: text; at: d + 5 put: memo; at: d + 6 put: farthest.
+    lists at: 1 put: d + 6.
     "dans une liste, les échecs ne sont pas notés (position la plus lointaine hors d'atteinte)"
     farthest := SmallInteger maxVal.
     e isString ifTrue: [input := e isAscii ifTrue: [e] ifFalse: [e characters]. text := true] ifFalse: [input := e isArray ifTrue: [e] ifFalse: [e asArray]. text := false].
@@ -1089,7 +1093,10 @@ Object subclass: Grammar [
     ^true
   ]
   leaveList: ok [
-    farthest := lists removeLast. memo := lists removeLast. text := lists removeLast. pos := lists removeLast. limit := lists removeLast. input := lists removeLast.
+    | d |
+    d := lists at: 1.
+    farthest := lists at: d. memo := lists at: d - 1. text := lists at: d - 2. pos := lists at: d - 3. limit := lists at: d - 4. input := lists at: d - 5.
+    lists at: 1 put: d - 6.
     ok ifTrue: [pos := pos + 1]
   ]
   "règle récursive à gauche : croissance de la graine (Warth et al.), mémoïsée par position. Mémo : une

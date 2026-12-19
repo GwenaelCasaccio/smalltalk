@@ -105,7 +105,7 @@ Object subclass: SysStructInfo [
 
 "résultat de l'analyse : modules et structures par nom"
 Object subclass: SysProgram [
-  | modules structs source |
+  | modules structs source lineStarts |
   SysProgram class >> source: aString [ ^self new setSource: aString ]
   setSource: aString [ source := aString. modules := Dictionary new. structs := Dictionary new ]
   source [ ^source ]
@@ -116,13 +116,26 @@ Object subclass: SysProgram [
   functions [ | r | r := OrderedCollection new. modules do: [:m | r addAll: m functions values]. ^r ]
   "position d'un nœud dans le source : {ligne. colonne}"
   positionOf: node [
-    | start line col |
+    | start lo hi mid |
     start := node start.
     start isNil ifTrue: [^{node line ifNil: [1]. 1}].
-    line := 1. col := 1.
-    1 to: (start min: source size) do: [:i | (source at: i) = Character nl ifTrue: [line := line + 1. col := 1] ifFalse: [col := col + 1]].
-    ^{line. col}
+    start := start min: source size.
+    lineStarts isNil ifTrue: [self computeLineStarts].
+    lo := 1. hi := lineStarts size.
+    [lo < hi] whileTrue: [
+      mid := lo + hi + 1 // 2.
+      (lineStarts at: mid) <= start ifTrue: [lo := mid] ifFalse: [hi := mid - 1]].
+    ^{lo. start - (lineStarts at: lo) + 1}
   ]
+  "début (décalage, à partir de 0) de chaque ligne"
+  computeLineStarts [
+    | r |
+    r := OrderedCollection new. r add: 0.
+    "octets (les positions des nœuds en sont) ; at: décoderait l'UTF-8 depuis le début à chaque appel"
+    1 to: source size do: [:k | (source basicAt: k) = 10 ifTrue: [r add: k]].
+    lineStarts := r asArray
+  ]
+  lineStarts [ lineStarts isNil ifTrue: [self computeLineStarts]. ^lineStarts ]
 ]
 
 "types machine (étape 2, #302) : entiers de taille fixe (Word = Int64), Bool, SmallInt (étiqueté, ne
@@ -213,10 +226,10 @@ Object subclass: SysAnalyzer [
     #(#copyTo:from:count: #fill:words:with: #compare:with:count: #in:count:find:count: #hash:count: #stringLength:
       #at:compareAndSwap:with: #at:atomicSwap: #at:atomicAdd: #heapBase #heapEnd #framePointer) do: [:s | mem add: s].
     d at: #Memory put: mem.
-    d at: #Sys put: (Set withAll: #(#op:p1:l1:p2:l2: #trap: #clock #idle #idleQuiet #inputReady #enableInterrupts
+    d at: #Sys put: (Set withAll: #(#op:p1:l1:p2:l2: #trap: #clock #idle: #idleQuiet: #inputReady #enableInterrupts
       #disableInterrupts #raise: #handler:at: #interruptKey: #quantum: #print: #putChar: #readKey #flush #terminalSize)).
     d at: #Float put: (Set withAll: #(#add:to: #subtract:from: #multiply:by: #divide:by: #negated: #less:than:
-      #lessOrEqual:than: #equal:to: #fromInteger: #truncated: #math:of: #binary:of:and: #print:into: #read:)).
+      #lessOrEqual:than: #equal:to: #fromInteger: #truncated: #math:of: #binary:of:and: #print:into: #read:count:)).
     d at: #Lisp put: (Set withAll: #(#call: #call:with: #call:with:with: #call:with:with:with: #call:with:with:with:with:
       #at: #at:put:)).
     ^d
@@ -619,7 +632,9 @@ Object subclass: SysExamples [
 
   "10-object.lisp et 30-interp.lisp : mc-probe, outer-ctx, fwd-fix-stack!"
   SysExamples class >> interpreterSource [ ^'SysModule subclass: SysInterp [
-  McData := 0. McSize := 0. McEpoch := 0. IpCtx := 0. IpSp := 0.
+  McData := 0. McEpoch := 0. IpCtx := 0. IpSp := 0.
+  "mc-size : cases du cache (globale Lisp jamais écrite, pliée)"
+  SysInterp class >> mcSize [ <constant> ^2048 ]
   "champ outer d''un contexte"
   SysInterp class >> cOuter [ <constant> ^5 ]
   "oop-at"
@@ -627,7 +642,7 @@ Object subclass: SysExamples [
   "mc-probe : méthode du cache global pour (classe, sélecteur), dans l''une des deux voies, ou 0"
   SysInterp class >> probe: cls selector: sel [
     | i e |
-    i := (cls bitXor: sel) >> 4 bitAnd: McSize - 1.
+    i := (cls bitXor: sel) >> 4 bitAnd: self mcSize - 1.
     e := McData + (i << 5).
     ((Memory at: e) = cls and: [(Memory at: e + 8) = sel and: [(Memory at: e + 24) = McEpoch]])
       ifTrue: [^Memory at: e + 16].
@@ -702,4 +717,4 @@ case       = {#send #"->" {#block {end} {{#lit :k :m}} :b} {block0} :n} ?[analyz
 
 Eval [ SysDialect compileGrammar ]
 
-"requires: Array Character Dictionary Error Grammar Object OrderedCollection Set StClassNode StClassVariableNode StInstanceVariablesNode StParser"
+"requires: Array Dictionary Error Grammar Object OrderedCollection Set StClassNode StClassVariableNode StInstanceVariablesNode StParser"

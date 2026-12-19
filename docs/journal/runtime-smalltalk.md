@@ -190,3 +190,31 @@ Guide : section « Types machine et effets » de `docs/smalltalk-systeme.md`.
 - Les trois exemples de l'étape 1, désormais typés et rangés dans `SysExamples` (noyau : l'étape 3 les compilera), sont vérifiés sans problème.
 
 **Reste.** La vérification de chaque module migré en CI viendra avec les premiers modules migrés (étape 5) : il n'y en a pas encore.
+
+## Étape 3 (#303) : compilateur vers les instructions de la VM (2026-12-19)
+
+**Compilateur** (`st/kernel/99-xsystemcompile.st`, `SysCompiler`). Le programme analysé et vérifié (étapes 1-2) est abaissé en instructions symboliques (étiquettes, appels par nom, cases de globales), passé à une lucarne, puis placé et encodé juste avant l'installation. Le placement est tardif parce que le JIT des méthodes Smalltalk ajoute du code pendant la compilation : l'installation le refait et réessaie (8 fois au plus) quand le code a changé entre-temps.
+
+**Installation** par le service de code de la VM, comme `lc-compile-at!` : requêtes 26 (état : taille du code, cases libres, entrées, arités et adresses des noms cités) et 27 (installation : `CODE_APPEND`, `CODE_PATCH` des fonctions redéfinies, `DEBUG_APPEND` au format LDBG1, `dbg-merge!`, appel de l'initialisation) de `lm-query` (`st/56-lispmirror.lisp`). Les erreurs reviennent en texte.
+
+**Lucarne** : écrite d'abord comme grammaire d'arbres (`SysPeephole`, gardée comme oracle : `testPeepholeAgreesWithItsGrammar`), elle coûtait le quart de la compilation ; la version écrite à la main fait le même passage. Les autres passes chaudes (parcours de l'arbre, positions, pile des listes du moteur des grammaires) ont été réécrites d'après le profil.
+
+**Comportement.** Les trois exemples de l'étape 1 compilés donnent les mêmes résultats que le Lisp : différentiel sur les 1 114 112 points de code (`store`, `decode`, `size`), sonde du cache des méthodes sur toutes ses entrées et des paires absentes.
+
+**Instructions de la VM** (100 000 appels) :
+
+| Fonction | Smalltalk système | Lisp |
+|---|---|---|
+| `u8-store!` | 6 246 220 | 6 311 756 |
+| `u8-decode-raw` | 13 700 012 | 13 800 012 |
+| `u8-size` | 2 991 308 | 3 056 844 |
+| `mc-probe` (présents) | 7 400 012 | 7 400 012 |
+| `mc-probe` (absents) | 5 300 012 | 5 300 012 |
+| `outer-ctx` (profondeur 3) | ≤ 67 012 | 67 012 |
+
+L'exemple de l'interpréteur lit désormais `mc-size` par une fonction `<constant>` : le Lisp plie cette globale jamais écrite, la lire en mémoire coûtait 3 instructions de plus.
+
+**Vitesse de compilation** (CLI, binaire de version, second tour) : 62,5 Ko (douze copies des trois exemples) en 2,46 s, soit 25 Ko/s : analyse 1,07 s, types 0,59 s, génération et installation 0,80 s. **Le critère de l'épique n'est pas atteint** : à ce débit le runtime (841 Ko) prendrait environ 33 s, pour une cible de 5 s (facteur 6,6). La première version faisait 5 Ko/s sur un petit module ; le profil n'a plus de point dominant : l'analyse (`StParser` puis la grammaire `SysDialect`) en fait 44 %. Une redéfinition à chaud dans un module de 2 Ko prend 115 à 186 ms (cible : 50 ms) : seules les fonctions changées sont recompilées, mais le module entier est encore analysé et vérifié. Suite : #325 (analyseur écrit pour la vitesse, sans les deux passages génériques ; analyse et vérification par fonction).
+
+**Tests** (`tests/sunit/syscompile.st`, 15 tests) : différentiels et comptes des exemples, barrière, une table de constructions de contrôle et leurs valeurs, globales et leurs noms Lisp, constantes pliées, liste des opcodes comparée à celle de la VM, redéfinition, compilation incrémentale, fonctions vues du Lisp, erreurs, lucarne.
+

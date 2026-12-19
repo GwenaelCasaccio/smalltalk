@@ -2,7 +2,7 @@
 
 Le dialecte dans lequel le runtime sera écrit à la place du Lisp bas niveau (épique #299). C'est la syntaxe de Smalltalk, sans objets ni envois dynamiques. Il sera compilé directement en instructions de la VM (étape 3, #303), avec la convention d'appel du Lisp pour que les deux coexistent pendant la migration (étape 4, #304), et typé par des types machine (étape 2, #302).
 
-Cette page décrit le dialecte et son analyse (étape 1, #301). L'inventaire du Lisp du runtime, dont chaque trait a ici son équivalent, est dans [journal/runtime-smalltalk.md](journal/runtime-smalltalk.md).
+Cette page décrit le dialecte et son analyse (étape 1, #301), ses types (étape 2) et son compilateur (étape 3, #303, section « Compilation »). L'inventaire du Lisp du runtime, dont chaque trait a ici son équivalent, est dans [journal/runtime-smalltalk.md](journal/runtime-smalltalk.md).
 
 ## Analyse
 
@@ -146,10 +146,10 @@ Le runtime n'en a que dans son compilateur, qui sera remplacé par `84-st*` (ét
 |---|---|
 | `Sys op: n p1: a l1: b p2: c l2: d` | `(sys a b c d n)` |
 | `Sys trap: 9` (entier littéral) | `(trap 9)` |
-| `Sys clock`, `idle`, `idleQuiet`, `inputReady` | `clock`, `idle`, `idle-quiet`, `input-ready` |
+| `Sys clock`, `idle: µs`, `idleQuiet: µs`, `inputReady` | `clock`, `idle`, `idle-quiet`, `input-ready` |
 | `Sys enableInterrupts`, `disableInterrupts`, `raise: v`, `handler: f at: v`, `interruptKey: k`, `quantum: n` | `sti`, `cli`, `raise`, `set-handler`, `set-irq-key`, `set-quantum` |
 | `Sys print: x`, `putChar: c`, `readKey`, `flush`, `terminalSize` | `print`, `putchar`, `readkey`, `flush`, `termsize` |
-| `Float add: a to: b`… `fromInteger:`, `truncated:`, `math:of:`, `binary:of:and:`, `print:into:`, `read:` | `f+`…, `int->float`, `float->int`, `fmath`, `fbin`, `float->text`, `text->float` |
+| `Float add: a to: b`… `fromInteger:`, `truncated:`, `math:of:`, `binary:of:and:`, `print:into:`, `read:count:` | `f+`…, `int->float`, `float->int`, `fmath`, `fbin`, `float->text`, `text->float` |
 | `f value: a value: b` (`f` local qui tient une fonction) | `(call f a b)` |
 
 Un message que l'opération ne connaît pas est refusé (`Memory ne connaît pas foo:`).
@@ -233,6 +233,23 @@ Les déclarations reprennent les pragmas du typage du Smalltalk ([types.md](type
 
 Une fonction `<safepoint>`, `<constant>` ou `<expand>` n'est pas vérifiée elle-même. Une fonction `<expand>` l'est à son expansion (étape 3).
 
+## Compilation
+
+`SysCompiler` (`st/kernel/99-xsystemcompile.st`) compile un programme vers les instructions de la VM et l'installe comme une unité du compilateur Lisp :
+
+```smalltalk
+SysCompiler load: source named: 'unicode'.        "analyse, vérifie les types, compile, installe"
+Lisp call: 'SysUnicode>>size:' with: 70000.       "4"
+```
+
+- **Noms vus du Lisp** : une fonction s'appelle `Module>>sélecteur`, une globale `Module.Nom`. Le Lisp les appelle et les lit comme les siennes (`Lisp evaluate: '(SysUnicode>>size: 70000)'`), le débogueur Lisp les montre avec leurs lignes.
+- **Convention d'appel** du Lisp : arguments empilés, `Call`, locaux par `Alloc`, `Ret 1`. Une fonction sans `^` final rend 0. `and:` et `or:` rendent les valeurs du Lisp : 0 ou la valeur du bloc, la première valeur non nulle.
+- **Installation** : le code est ajouté à la fin de celui de la VM, l'ancienne entrée d'une fonction redéfinie devient un saut vers la nouvelle (comme une unité Lisp), les métadonnées de débogage sont fusionnées. Les globales reçoivent des cases libres ; rechargé, un module garde la valeur de ses globales.
+- **Compilation incrémentale** : un compilateur garde l'empreinte de chaque fonction installée (son source et ceux des fonctions qu'elle inline) ; un nouveau `load:named:` ne recompile que celles qui ont changé.
+- **Optimisations** : constantes pliées (y compris `x + k1 + k2`), petites fonctions et `<inline>` inlinées (arguments constants ou locaux substitués), `<expand>` recopiées, compilation pour effet, `caseOf:` en table de sauts, `ifOverflow:` par les instructions à drapeau, lucarne sur la liste d'instructions.
+- **Lisp** : `Lisp call:` est résolu à la compilation (nombre d'arguments vérifié) ; une globale Lisp pliée en constante par le compilateur Lisp ne peut pas être écrite (sa traduction fidèle est une fonction `<constant>`).
+- Une erreur de type ou de dialecte lève `SysCompileError` avec la ligne et la colonne.
+
 ## Trois fonctions traduites
 
 Les trois exemples complets, avec leurs types, sont dans `SysExamples` (`st/kernel/99-xsystem.st` : `unicodeSource`, `barrierSource`, `interpreterSource`). Ils sont analysés et vérifiés sans problème par `tests/sunit/sysdialect.st` et `tests/sunit/systypes.st`.
@@ -280,7 +297,7 @@ SysBarrier class >> barrier: o slot: p value: v [
 ```smalltalk
 SysInterp class >> probe: cls selector: sel [
   | i e |
-  i := (cls bitXor: sel) >> 4 bitAnd: McSize - 1.
+  i := (cls bitXor: sel) >> 4 bitAnd: self mcSize - 1.
   e := McData + (i << 5).
   ((Memory at: e) = cls and: [(Memory at: e + 8) = sel and: [(Memory at: e + 24) = McEpoch]])
     ifTrue: [^Memory at: e + 16].

@@ -36,7 +36,7 @@ TestCase subclass: SysDialectTest [
   testInterpreterExample [
     | m |
     m := (self analyze: SysExamples interpreterSource) moduleNamed: #SysInterp.
-    (self expect: m functions size) to equal: 5.
+    (self expect: m functions size) to equal: 6.
     (self expect: (m functionAt: #fixStack:) temporaryNames) to equal: #(#k #v)
   ]
   "les trois modules ensemble : les noms des uns ne gênent pas les autres"
@@ -46,7 +46,7 @@ TestCase subclass: SysDialectTest [
 ' , SysExamples barrierSource , '
 ' , SysExamples interpreterSource.
     (self expect: p modules size) to equal: 3.
-    (self expect: p functions size) to equal: 13
+    (self expect: p functions size) to equal: 14
   ]
   "une constante est remplacée par sa valeur dans l'arbre"
   testConstantFolded [

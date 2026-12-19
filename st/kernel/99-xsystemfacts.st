@@ -13,22 +13,22 @@ Object subclass: SysLispFacts [
       'gc-incremental-work!' 'gc-mark-step!' 'gc-minor!' 'gc-minor-inner!' 'gc-remark!' 'gc-reserve-run!' 'gc-share!'
       'heap-verify' 'image-install-prim!' 'image-start!' 'lg-prim!' 'lg-print-string' 'lg-read' 'lg-result' 'lm-backtrace'
       'lm-compile' 'lm-debug' 'lm-folding' 'lm-function-info' 'lm-global-info' 'lm-ints' 'lm-query' 'lm-sb-string'
-      'lm-struct-info' 'load-class!' 'load-class-plain!' 'load-composite!' 'load-cvar!' 'load-item!' 'must-be-boolean!'
-      'normalize-path!' 'op-h-jit' 'op-h-jump-false' 'op-h-jump-true' 'op-h-opt-dead' 'op-h-push-block' 'op-h-return-home'
-      'op-h-return-self' 'op-h-return-top' 'op-h-send' 'op-h-send-arith' 'op-h-send-special' 'op-h-step' 'op-h-super-send'
-      'opst-op-h' 'opt-control-prim!' 'opt-deopt-prim!' 'opt-prim!' 'opt-report!' 'opt-start!' 'port-dispatch!' 'port-prim!'
-      'prim-failed!' 'prim-split-nul' 'prim-stat-fields' 'proc-finish-current!' 'prof-data-array' 'prof-gc-check!'
-      'prof-gc-ensure!' 'prof-prim!' 'proxy-prim!' 'proxy-send!' 'proxy-send-handler!' 'reshape!' 'reshape-collected!'
-      'reshape-drop-one!' 'reshape-drop-stale!' 'reshape-safe?' 'return-home-send!' 'run!' 'run-doit!' 'run-doit-source!'
-      'run-fast!' 'run-hooked!' 'run-prim!' 'run-prim-dispatch!' 'run-prim-group!' 'run-prim-with-capa!' 'run-prim10!'
-      'run-prim10-in!' 'run-prim11!' 'run-prim2!' 'run-prim3!' 'run-prim4!' 'run-prim4-in!' 'run-prim5!' 'run-prim7!' 'run-prim8!'
-      'run-prim9!' 'sched-idle-proc!' 'sched-reschedule!' 'send!' 'send-dnu!' 'send-dnu-message!' 'smirror-prim!' 'special-fast!'
-      'spy!' 'st-cli-main!' 'st-eval!' 'st-eval-by-smalltalk!' 'st-eval-lisp!' 'st-eval-lisp-in!' 'st-float' 'st-gui!'
-      'st-kernel-loaded!' 'st-load!' 'st-load-by-smalltalk!' 'st-load-kernel!' 'st-load-lisp!' 'st-load-lisp-in!'
-      'st-log-class-item!' 'st-on-irq' 'st-repl!' 'st-replay-changes!' 'st-run-method' 'st-send' 'st-send0' 'st-send1' 'st-send2'
-      'st-sys-capture!' 'st-sys-prim!' 'step-stop!' 'stjit-int-slow!' 'stjit-nonbool!' 'stjit-prim!' 'stjit-send!'
-      'stjit-special!' 'stub!' 'stub-value!' 'test-run!' 'tr-call!' 'tr-double-compile!' 'tr-run-isolated!' 'unstub!'
-      'unstub-all!' 'vat-deny-log-prim!' 'vmw-eval!' 'vmw-eval-in!' 'vmw-fresh-main!' 'vmw-load!' 'vmw-serve-raw!'
+      'lm-struct-info' 'lm-sys-env' 'lm-sys-error' 'lm-sys-install' 'load-class!' 'load-class-plain!' 'load-composite!'
+      'load-cvar!' 'load-item!' 'must-be-boolean!' 'normalize-path!' 'op-h-jit' 'op-h-jump-false' 'op-h-jump-true' 'op-h-opt-dead'
+      'op-h-push-block' 'op-h-return-home' 'op-h-return-self' 'op-h-return-top' 'op-h-send' 'op-h-send-arith' 'op-h-send-special'
+      'op-h-step' 'op-h-super-send' 'opst-op-h' 'opt-control-prim!' 'opt-deopt-prim!' 'opt-prim!' 'opt-report!' 'opt-start!'
+      'port-dispatch!' 'port-prim!' 'prim-failed!' 'prim-split-nul' 'prim-stat-fields' 'proc-finish-current!' 'prof-data-array'
+      'prof-gc-check!' 'prof-gc-ensure!' 'prof-prim!' 'proxy-prim!' 'proxy-send!' 'proxy-send-handler!' 'reshape!'
+      'reshape-collected!' 'reshape-drop-one!' 'reshape-drop-stale!' 'reshape-safe?' 'return-home-send!' 'run!' 'run-doit!'
+      'run-doit-source!' 'run-fast!' 'run-hooked!' 'run-prim!' 'run-prim-dispatch!' 'run-prim-group!' 'run-prim-with-capa!'
+      'run-prim10!' 'run-prim10-in!' 'run-prim11!' 'run-prim2!' 'run-prim3!' 'run-prim4!' 'run-prim4-in!' 'run-prim5!'
+      'run-prim7!' 'run-prim8!' 'run-prim9!' 'sched-idle-proc!' 'sched-reschedule!' 'send!' 'send-dnu!' 'send-dnu-message!'
+      'smirror-prim!' 'special-fast!' 'spy!' 'st-cli-main!' 'st-eval!' 'st-eval-by-smalltalk!' 'st-eval-lisp!' 'st-eval-lisp-in!'
+      'st-float' 'st-gui!' 'st-kernel-loaded!' 'st-load!' 'st-load-by-smalltalk!' 'st-load-kernel!' 'st-load-lisp!'
+      'st-load-lisp-in!' 'st-log-class-item!' 'st-on-irq' 'st-repl!' 'st-replay-changes!' 'st-run-method' 'st-send' 'st-send0'
+      'st-send1' 'st-send2' 'st-sys-capture!' 'st-sys-prim!' 'step-stop!' 'stjit-int-slow!' 'stjit-nonbool!' 'stjit-prim!'
+      'stjit-send!' 'stjit-special!' 'stub!' 'stub-value!' 'test-run!' 'tr-call!' 'tr-double-compile!' 'tr-run-isolated!'
+      'unstub!' 'unstub-all!' 'vat-deny-log-prim!' 'vmw-eval!' 'vmw-eval-in!' 'vmw-fresh-main!' 'vmw-load!' 'vmw-serve-raw!'
       'vmw-snapshot-op!' 'vmw-spawn!' 'vsym-prim!' 'wire-prim!') ]
   "fonctions qui rendent un objet"
   SysLispFacts class >> oopResults [ ^#(
@@ -40,18 +40,18 @@ Object subclass: SysLispFacts [
       'global-assoc-for' 'global-assoc-live' 'global-define!' 'global-find' 'global-ref' 'hash-put!' 'int-string'
       'lc-install-struct!' 'lg-literal' 'lg-make' 'lg-print-string' 'lg-read' 'lg-result' 'literal-of' 'lm-backtrace' 'lm-cstr'
       'lm-folding' 'lm-function-info' 'lm-global-info' 'lm-ints' 'lm-names' 'lm-object-at' 'lm-query' 'lm-sb-string' 'lm-strs'
-      'lm-struct-info' 'lm-word' 'lookup' 'make-class' 'make-prim-method' 'meth-code' 'meth-lit' 'meth-lits' 'meth-owner'
-      'meth-sel' 'method-selector' 'mn-copy' 'mn-fwd' 'model-class-item' 'model-error-array' 'new-context' 'new-instance'
-      'new-sized' 'normalize-path!' 'om-init!' 'oop-alloc' 'oop-at' 'oop-class' 'opt-entry-of' 'opt-hit!' 'opt-home-method'
-      'opt-ivar-at' 'opt-redirect' 'opt-sample!' 'opt-start!' 'opt-validity' 'outer-ctx' 'pcell-class' 'pcell-new' 'pop!'
-      'port-effective-cell' 'port-target' 'prim-def!' 'prim-int' 'prim-stat-string' 'proc-port-cell' 'proc-port-of'
-      'proc-vat-of-active' 'process-class' 'prof-data-array' 'proxy-class' 'proxy-intercept-selector' 'quick-const-value'
-      'root-get' 'root-pop!' 'rt-bound!' 'rt-follow' 'run!' 'sched-idle-proc!' 'sched-main-proc' 'sched-pick' 'sched-waiter'
-      'scope-refs' 'scope-selector' 'smirror-class' 'smirror-new' 'smirror-target' 'special-forward' 'st-assoc' 'st-bool'
-      'st-char' 'st-class-name' 'st-float' 'st-kernel-loaded!' 'st-names-array' 'st-run-method' 'st-send' 'st-send0' 'st-send1'
-      'st-send2' 'st-string' 'st-string-or-nil' 'st-symbol' 'st-symbol-n' 'st-sys-result' 'step-home-of' 'stepping?'
-      'stjit-profile-at' 'stjit-profile-of' 'top!' 'value-class' 'vat-class' 'vatsyms-class' 'vf-lit' 'view-assoc-for' 'view-find'
-      'vsym-import' 'vsym-intern' 'vsym-new' 'wd-build' 'wd-bytes-obj') ]
+      'lm-struct-info' 'lm-sys-env' 'lm-sys-error' 'lm-sys-install' 'lm-word' 'lookup' 'make-class' 'make-prim-method' 'meth-code'
+      'meth-lit' 'meth-lits' 'meth-owner' 'meth-sel' 'method-selector' 'mn-copy' 'mn-fwd' 'model-class-item' 'model-error-array'
+      'new-context' 'new-instance' 'new-sized' 'normalize-path!' 'om-init!' 'oop-alloc' 'oop-at' 'oop-class' 'opt-entry-of'
+      'opt-hit!' 'opt-home-method' 'opt-ivar-at' 'opt-redirect' 'opt-sample!' 'opt-start!' 'opt-validity' 'outer-ctx'
+      'pcell-class' 'pcell-new' 'pop!' 'port-effective-cell' 'port-target' 'prim-def!' 'prim-int' 'prim-stat-string'
+      'proc-port-cell' 'proc-port-of' 'proc-vat-of-active' 'process-class' 'prof-data-array' 'proxy-class'
+      'proxy-intercept-selector' 'quick-const-value' 'root-get' 'root-pop!' 'rt-bound!' 'rt-follow' 'run!' 'sched-idle-proc!'
+      'sched-main-proc' 'sched-pick' 'sched-waiter' 'scope-refs' 'scope-selector' 'smirror-class' 'smirror-new' 'smirror-target'
+      'special-forward' 'st-assoc' 'st-bool' 'st-char' 'st-class-name' 'st-float' 'st-kernel-loaded!' 'st-names-array'
+      'st-run-method' 'st-send' 'st-send0' 'st-send1' 'st-send2' 'st-string' 'st-string-or-nil' 'st-symbol' 'st-symbol-n'
+      'st-sys-result' 'step-home-of' 'stepping?' 'stjit-profile-at' 'stjit-profile-of' 'top!' 'value-class' 'vat-class'
+      'vatsyms-class' 'vf-lit' 'view-assoc-for' 'view-find' 'vsym-import' 'vsym-intern' 'vsym-new' 'wd-build' 'wd-bytes-obj') ]
   "fonctions qui acceptent une valeur peut-être déplacée"
   SysLispFacts class >> staleOk [ ^#(
       'float?' 'imm?' 'int-val' 'int?' 'ptr?') ]
@@ -202,7 +202,13 @@ Object subclass: SysLispFacts [
      #('lg-read' 1)
      #('lg-size' 1)
      #('lit!' 1)
+     #('lm-ints?' 1)
      #('lm-query' 2)
+     #('lm-strings2?' 1)
+     #('lm-strings?' 1)
+     #('lm-sys-env' 1)
+     #('lm-sys-install' 1)
+     #('lm-sys-unit?' 1)
      #('lookup' 1 2)
      #('make-class' 2)
      #('make-prim-method' 3 4)
