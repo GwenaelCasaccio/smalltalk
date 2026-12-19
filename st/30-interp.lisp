@@ -306,8 +306,12 @@
 (define (send! sel argc super)
   (let ((rcv (oop-at ip-ctx (- ip-sp (+ argc 1)))))
     (let ((m (let ((cls (if super (class-super (meth-owner (cur-method))) (oop-class rcv))))
-               ; cache global sondé ici (succès : pas d'appel à lookup, qui le resonde en cas d'échec)
-               (let ((h (mc-probe cls sel))) (if h h (lookup cls sel))))))
+               ; cache global sondé ici (succès : pas d'appel à lookup, qui le resonde en cas d'échec) ;
+               ; sa première voie testée sur place (mc-probe n'est pas inliné : un appel de moins)
+               (let ((e (+ mc-data (<< (& (>> (^ cls sel) 4) (- mc-size 1)) 5))))
+                 (if (and (= (load e) cls) (= (load (+ e 8)) sel) (= (load (+ e 24)) mc-epoch))
+                     (load (+ e 16))
+                     (let ((h (mc-probe cls sel))) (if h h (lookup cls sel))))))))
       (cond
         ((= m 0) (send-dnu! sel argc rcv))
         ; receveur transféré : pile suivie, envoi refait

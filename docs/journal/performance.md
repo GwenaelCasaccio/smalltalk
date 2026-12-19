@@ -228,3 +228,9 @@ Essayé sans changer les bytecodes ni les compilateurs, mesuré sans le JIT des 
 - Seulement une comparaison suivie de `JUMP_FALSE` (test fait dans la branche des comparaisons) : **neutre**, de −0,2 à +0,2 %.
 
 Aucune n'est gardée. Ce qui reste à gagner dans l'interpréteur est dans l'envoi et l'activation (caches par site, #109), pas dans l'aiguillage des bytecodes.
+
+### 6. Caches par site de l'interpréteur (#109) : mesurés, remplacés par la première voie du cache global dans `send!`
+
+Avec le JIT des méthodes actif (le binaire `st`), une bonne part du code reste interprétée : `run-fast!` fait 24 à 29 % des instructions de `desktop` et `dbtree`, `send!` + `mc-probe` + `op-h-send` environ 13 %. `mc-probe` coûte ≈ 45 instructions par appel (hachage, trois comparaisons). Un vrai cache par site demande un numéro de site dans le bytecode ; sans changer les bytecodes, la seule clé est le rang du littéral du sélecteur, partagé par les envois d'un même sélecteur dans une méthode. Un tel cache, rangé dans un objet préalloué par méthode (champ de plus des CompiledMethod), économiserait ≈ 15 instructions par envoi : ≈ 1,2 % sur `desktop`, au prix d'un nouveau contrat d'image, d'une migration et d'un objet de plus par méthode. Pas fait.
+
+Fait à la place, sans changer de format : `mc-probe` n'est pas inliné (trop grand), et `send!` teste maintenant sur place la première voie du cache global, l'appel à `mc-probe` (seconde voie) ne venant qu'en cas d'échec. Bancs (mêmes conditions, avec et sans) : accessors −1,7 %, dbtree −1,2 %, fib −1,1 %, blocks −0,8 %, icons −0,6 %, desktop −0,5 %, compile −0,1 %. Tests : lint, toutes les suites et tous les programmes Smalltalk, programmes sous `ST_JIT_THRESHOLD=1`.
