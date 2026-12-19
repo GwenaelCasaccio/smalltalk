@@ -77,6 +77,8 @@
 ; existent gardent leur valeur), ou load: si l'objet est d'avant ce message ; 1 si tout s'est bien passé
 (define (kernel-loader) (oop-at (global-find "StLoader") 1))
 (define (kernel-reload! src)
+  (if (= (global-find "StLoader") 0)
+      (begin (load-error! 0 "no Smalltalk compiler in this kernel: the file cannot be compiled") (return 0)))
   (if (= (st-send1 (kernel-loader) (st-symbol "respondsTo:") (st-symbol "reloadKernelFile:")) st-true)
       (if (= (st-send1 (kernel-loader) (st-symbol "reloadKernelFile:") (st-string src)) st-true) 1 0)
       (st-load-by-smalltalk! src)))
@@ -85,16 +87,26 @@
 ; changées depuis l'objet sont recompilées par le compilateur Smalltalk du noyau qu'il a chargé
 ; (StLoader) : l'objet est alors à refaire (kernel_object_is_a_fixed_point écrit kernel.stobj.new)
 (define (st-load-kernel-items! nk)
-  (let ((i 0) (r -1) (obj (kernel-object-item)))
+  (let ((i 0))
     (while (< i nk)
       (kernel-source-note! (boot-item (+ 1 (* 2 i))) (boot-item (+ 2 (* 2 i))))
       (set! i (+ i 1)))
+    (st-load-noted-kernel!)))
+; kernel-object-only : seulement les fichiers notés sont pris de l'objet, les autres passés (enfant
+; neuf : noyau réduit) ; sinon un fichier de l'objet qui n'est plus noté est chargé tel quel
+(define kernel-object-only 0)
+; rang (à partir de 1) de la source en erreur, 0 si inconnu
+(define kernel-load-rank 0)
+; les sources notées chargées (voir st-load-kernel-items!) ; 1 si tout s'est bien passé
+(define (st-load-noted-kernel!)
+  (let ((i 0) (r -1) (obj (kernel-object-item)) (nk (if kernel-sources (/ (vec-len kernel-sources) 2) 0)))
     (if obj (set! r (kernel-object-load! obj)))
     (if (< r 0)
         (begin
           (set! r 1)
           (set! i 0)
           (while (and (= r 1) (< i nk))
+            (set! kernel-load-rank (+ i 1))
             (set! r (st-load-kernel-source! (vec-get kernel-sources (* 2 i)) (vec-get kernel-sources (+ 1 (* 2 i)))))
             (set! i (+ i 1))))
         (if (and (= r 1) kernel-recompile)
@@ -102,6 +114,7 @@
               (set! i 0)
               (while (and (= r 1) (< i (vec-len kernel-recompile)))
                 (let ((k (vec-get kernel-recompile i)))
+                  (set! kernel-load-rank (+ k 1))
                   (set! load-unit (vec-get kernel-sources (* 2 k)))
                   (set! r (kernel-reload! (vec-get kernel-sources (+ 1 (* 2 k)))))
                   (set! load-unit 0))

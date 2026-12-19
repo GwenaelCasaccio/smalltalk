@@ -1,6 +1,7 @@
-"Mémoire Lisp d'un conteneur (VM à part) : un très gros source prend la mémoire Lisp de l'enfant ;
- au-delà du quota, l'enfant meurt (quota vérifié après la demande), jamais l'hôte ; remis à zéro, il
- repart"
+"Mémoire d'un conteneur (VM à part) : un très gros source, compilé dans l'enfant, prend sa mémoire
+ (son tas depuis que le compilateur Smalltalk y compile, épique #299 étape 7c : la mémoire Lisp du
+ compilateur du runtime avant, quota vérifié après la demande) ; l'enfant meurt, jamais l'hôte ;
+ remis à zéro, il repart"
 Eval [ | w big r |
   w := World fromTemplate: 16777216.
   w lispQuota: 2097152.

@@ -39,7 +39,12 @@
 ; refusées dans un VmWorld scellé : celles d'un monde scellé (classes, méthodes, globales), le Lisp
 ; du runtime (miroirs, compilation, débogueur : ils contourneraient le scellé en écrivant dans la
 ; mémoire) et le profileur
+; 1 pendant la compilation d'une évaluation par le runtime (vmw-eval-by-smalltalk!) : le compilateur
+; Smalltalk y résout les noms du do-it par la prim 237, refusée sinon sous scellé (le compilateur Lisp
+; le faisait sans primitive) ; aucun code de l'utilisateur ne tourne pendant ce temps
+(define vmw-runtime-compiling 0)
 (define (vmw-sealed-denied? n)
+  (if (and (= n 237) vmw-runtime-compiling) (return 0))
   (or (world-sealed-denied? n) (= n 245) (= n 246) (and (>= n 247) (<= n 249)) (and (>= n 267) (<= n 270))))
 
 ; texte du numéro (tampon réutilisé)
@@ -272,11 +277,15 @@
 
 ; évaluation d'un texte : enveloppé comme World>>wrap: (une erreur ordinaire est rattrapée)
 ; arbres et tampons de la compilation dans une arène, rendue à la fin (stdlib : region-enter!)
+; (le compilateur Smalltalk de l'enfant, s'il y est, travaille hors de l'arène : ce qu'il crée —
+; symboles, globales — doit survivre)
 (define (vmw-eval! src)
-  (let ((r (region-enter!)))
-    (vmw-eval-in! src)
-    (region-leave! r)
-    0))
+  (if (global-find "StCompiler")
+      (vmw-eval-in! src)
+      (let ((r (region-enter!)))
+        (vmw-eval-in! src)
+        (region-leave! r)))
+  0)
 
 (define (vmw-eval-in! src)
   (let ((b (sb-new)))
@@ -291,20 +300,58 @@
     (sb-puts! b "{worldValue. [worldValue printString] on: Error do: [:e | 'an object']. worldError}")
     (set! st-abort 0)
     (gc-ensure! (+ 65536 (* 64 (sb-len b))))
+    (if (global-find "StCompiler") (begin (vmw-eval-by-smalltalk! (sb-str b)) (return 0)))
     (let ((node (parse-doit-source (sb-str b))))
       (if (= node 0)
           (vmw-send-compile-error! (if pe-msg pe-msg "syntax error"))
           (let ((m (compile-doit-for! cls-undefined (node-a node) (node-b node))))
             (if (= m 0)
                 (vmw-send-compile-error! (if cg-msg cg-msg "compile error"))
-                (let ((r (st-run-method m st-nil)))
-                  (cond
-                    ((or (int? r) (!= (oop-class r) cls-array) (< (oop-size r) 3))
-                     (vmw-send-error! "évaluation abandonnée"))
-                    ((!= (oop-at r 2) st-nil)
-                     (let ((e (oop-at r 2)))
-                       (vmw-send-error! (if (vmw-str? e) (oop-cstr e) "error"))))
-                    (else (vmw-send-ok! (oop-at r 0) (oop-at r 1)))))))))))
+                (vmw-eval-result! (st-run-method m st-nil))))))))
+
+; do-it enveloppé compilé par le compilateur Smalltalk de l'enfant (StCompiler class>>compileDoIt:in:,
+; s'il est dans ses fichiers : étape 7b de #299)
+(define (vmw-eval-by-smalltalk! src)
+  (set! vmw-runtime-compiling 1)
+  (let ((m (st-send2 (oop-at (global-find "StCompiler") 1) (st-symbol "compileDoItOrError:in:") (st-string src) cls-undefined)))
+    (set! vmw-runtime-compiling 0)
+    (cond
+      ((!= st-abort 0) (vmw-send-error! "évaluation abandonnée"))
+      ((and (ptr? m) (= (oop-class m) cls-method))
+       (if (method-verify-top! m cls-undefined)
+           (vmw-eval-result! (st-run-method m st-nil))
+           (vmw-send-compile-error! vf-msg)))
+      (else
+       (let ((t (st-send0 m (st-symbol "messageText"))))
+         (vmw-send-compile-error! (if (vmw-str? t) (oop-cstr t) "compile error")))))))
+
+; résultat d'un do-it enveloppé : {valeur. printString. erreur}
+(define (vmw-eval-result! r)
+  (cond
+    ((or (int? r) (!= (oop-class r) cls-array) (< (oop-size r) 3))
+     (vmw-send-error! "évaluation abandonnée"))
+    ((!= (oop-at r 2) st-nil)
+     (let ((e (oop-at r 2)))
+       (vmw-send-error! (if (vmw-str? e) (oop-cstr e) "error"))))
+    (else (vmw-send-ok! (oop-at r 0) (oop-at r 1)))))
+
+; do-it compilé par le parent (demande o, VmWorld>>objectRequest:) : l'objet (ou ! et l'erreur de
+; compilation), un octet nul, le texte ; chargé par le chargeur de l'objet du noyau (SysRtKernel), ou
+; compilé ici si le runtime ne le lit pas (étage 0)
+(define (kernel-object-doit! text) (return -1))
+(define (vmw-eval-object! text)
+  (if (= (aref u8 text 0) 33)
+      (vmw-send-compile-error! (+ text 1))
+      (let ((errs (sb-new)) (saved load-capture) (ok 0))
+        (set! load-capture errs)
+        (set! st-abort 0)
+        (set! st-result st-nil)
+        (set! ok (kernel-object-doit! text))
+        (set! load-capture saved)
+        (cond
+          ((< ok 0) (vmw-eval! (+ text (str-len text) 1)))
+          ((or (!= ok 1) (> (sb-len errs) 0)) (sb-putc! errs 0) (vmw-send-compile-error! (sb-str errs)))
+          (else (vmw-eval-result! st-result))))))
 
 (define (vmw-load! src)
   (let ((errs (sb-new)) (saved load-capture) (ok 0))
@@ -333,6 +380,7 @@
             (let ((k (aref u8 req 0)) (text (+ req 1)))
               (cond
                 ((= k 101) (vmw-eval! text))
+                ((= k 111) (vmw-eval-object! text))
                 ((= k 108) (if vmw-sealed (vmw-send-error! "conteneur scellé : chargement refusé") (vmw-load! text)))
                 ((= k 115) (set! vmw-sealed 1) (vmw-send-ok! st-true st-nil))
                 ((= k 113) (set! vmw-lisp-mark heap-ptr) (set! vmw-lisp-quota (atoi-dec text)) (vmw-send-ok! st-true st-nil))
@@ -348,26 +396,32 @@
 
 ; enfant neuf (VM_SPAWN fresh : mémoire vide, programme repris au début ; rien n'est hérité du
 ; parent) : appelé par boot-item (90-boot.lisp) avant le pilote ; éléments de démarrage = taille du
-; tas puis les sources ; ne revient pas
+; tas puis, pour chaque source, son nom (vide hors du noyau) et son texte ; ne revient pas. Les
+; fichiers du noyau sont chargés depuis l'objet du noyau compilé (élément k, hérité du parent), les
+; autres fichiers de l'objet passés ; une source qu'il n'a pas est compilée ensuite par le
+; compilateur Smalltalk, s'il est dans les fichiers donnés (étape 7b de #299)
 (define vmw-op-fresh 83)
 (define (vmw-fresh-main!)
   (set! vmw-booted 1)
   (set! vmw-child 1)
   (set! vmw-out (sb-new))
   (om-init! (boot-int (boot-item 0) 0))
-  ; erreur : « @rang message » (rang de la source, à partir de 1), le parent y met le nom du fichier
-  (let ((n 1) (ok 1) (errs (sb-new)) (src (boot-item 1)))
+  ; erreur : « @rang message » (rang de la source, à partir de 1, ou 1), le parent y met le nom du fichier
+  (let ((n 0) (ok 1) (errs (sb-new)))
+    (while (boot-item (+ 1 (* 2 n)))
+      (kernel-source-note! (boot-item (+ 1 (* 2 n))) (boot-item (+ 2 (* 2 n))))
+      (set! n (+ n 1)))
     (set! load-capture errs)
-    (while (and ok (= (sb-len errs) 0) src)
-      (set! st-abort 0)
-      (set! ok (st-load! src))
-      (set! n (+ n 1))
-      (set! src (boot-item n)))
+    (set! st-abort 0)
+    (set! kernel-object-only 1)
+    (set! ok (st-load-noted-kernel!))
     (set! load-capture 0)
-    (if (and ok (= (sb-len errs) 0))
+    ; chargements suivants (demande l) par le compilateur Smalltalk, s'il est dans les fichiers
+    (if (global-find "StLoader") (set! st-compiler 1))
+    (if (and (= ok 1) (= (sb-len errs) 0))
         (vmw-send-ok! st-nil st-nil)
         (let ((m (sb-new)))
-          (sb-putc! m 64) (sb-int! m (- n 1)) (sb-putc! m 32)
+          (sb-putc! m 64) (sb-int! m (if kernel-load-rank kernel-load-rank 1)) (sb-putc! m 32)
           (sb-putn! m (sb-str errs) (sb-len errs))
           (vmw-send-error! (sb-str m)))))
   (vmw-serve-raw!))
@@ -686,14 +740,18 @@
            (let ((items (sb-new)) (args (sb-new)) (i 0) (bad 0))
              (sb-int! items (int-val z))
              ; un symbole = un fichier du noyau, pris dans les sources gardées au démarrage (sans
-             ; passer par le tas Smalltalk de l'hôte) ; une chaîne = le texte d'une source
+             ; passer par le tas Smalltalk de l'hôte) ; une chaîne = le texte d'une source ; chaque
+             ; source précédée de son nom (vide hors du noyau : l'enfant la charge depuis l'objet du
+             ; noyau compilé par son nom, sinon la compile)
              (while (< i (oop-size a))
                (let ((x (oop-at a i)))
                  (cond
                    ((and (vmw-str? x) (= (oop-class x) cls-symbol))
                     (let ((src (kernel-source (oop-cstr x))))
-                      (if src (begin (sb-putc! items 0) (sb-puts! items src)) (set! bad 1))))
-                   ((vmw-str? x) (sb-putc! items 0) (sb-putn! items (+ x 24) (oop-size x)))
+                      (if src
+                          (begin (sb-putc! items 0) (sb-puts! items (oop-cstr x)) (sb-putc! items 0) (sb-puts! items src))
+                          (set! bad 1))))
+                   ((vmw-str? x) (sb-putc! items 0) (sb-putc! items 0) (sb-putn! items (+ x 24) (oop-size x)))
                    (else (set! bad 1))))
                (set! i (+ i 1)))
              (sb-puts! args "fresh ")
