@@ -63,21 +63,52 @@
 ; l'amorçage (SysRtKernel>>load:, 99-xsystemzruntime.st) ; ici, à l'étage 0, jamais d'objet
 (define (kernel-object-load! obj)
   (return -1))
+; méthodes des fichiers inchangés après la source d'indice k réinstallées depuis l'objet (après la
+; recompilation des sources changées) ; remplacée comme kernel-object-load!
+(define (kernel-object-replay! obj k)
+  (return 1))
+; sources du noyau que l'objet ne contient pas telles quelles (fichier changé ou nouveau) : indices
+; dans kernel-sources, notés par le chargeur de l'objet, recompilés après lui
+(define kernel-recompile 0)
+(define (kernel-recompile-note! i)
+  (if (= kernel-recompile 0) (set! kernel-recompile (vec-new)))
+  (vec-push! kernel-recompile i))
+; une source du noyau rechargée par StLoader class>>reloadKernelFile: (les variables de classe qui
+; existent gardent leur valeur), ou load: si l'objet est d'avant ce message ; 1 si tout s'est bien passé
+(define (kernel-loader) (oop-at (global-find "StLoader") 1))
+(define (kernel-reload! src)
+  (if (= (st-send1 (kernel-loader) (st-symbol "respondsTo:") (st-symbol "reloadKernelFile:")) st-true)
+      (if (= (st-send1 (kernel-loader) (st-symbol "reloadKernelFile:") (st-string src)) st-true) 1 0)
+      (st-load-by-smalltalk! src)))
 ; les nk sources du noyau (éléments 1 à 2 nk : nom, texte) notées, puis le noyau chargé depuis son
-; objet compilé, ou à défaut compilé depuis ses sources ; 1 si tout s'est bien passé
+; objet compilé, ou à défaut compilé depuis ses sources ; 1 si tout s'est bien passé. Les sources
+; changées depuis l'objet sont recompilées par le compilateur Smalltalk du noyau qu'il a chargé
+; (StLoader) : l'objet est alors à refaire (kernel_object_is_a_fixed_point écrit kernel.stobj.new)
 (define (st-load-kernel-items! nk)
   (let ((i 0) (r -1) (obj (kernel-object-item)))
     (while (< i nk)
       (kernel-source-note! (boot-item (+ 1 (* 2 i))) (boot-item (+ 2 (* 2 i))))
       (set! i (+ i 1)))
-    (if obj (begin (set! r (kernel-object-load! obj)) (free obj)))
+    (if obj (set! r (kernel-object-load! obj)))
     (if (< r 0)
         (begin
           (set! r 1)
           (set! i 0)
           (while (and (= r 1) (< i nk))
             (set! r (st-load-kernel-source! (vec-get kernel-sources (* 2 i)) (vec-get kernel-sources (+ 1 (* 2 i)))))
-            (set! i (+ i 1)))))
+            (set! i (+ i 1))))
+        (if (and (= r 1) kernel-recompile)
+            (begin
+              (set! i 0)
+              (while (and (= r 1) (< i (vec-len kernel-recompile)))
+                (let ((k (vec-get kernel-recompile i)))
+                  (set! load-unit (vec-get kernel-sources (* 2 k)))
+                  (set! r (kernel-reload! (vec-get kernel-sources (+ 1 (* 2 k)))))
+                  (set! load-unit 0))
+                (set! i (+ i 1)))
+              ; redéfinitions des fichiers suivants remises (vec des indices croissants)
+              (if (= r 1) (set! r (kernel-object-replay! obj (vec-get kernel-recompile 0)))))))
+    (if obj (free obj))
     r))
 ; fin du chargement du noyau : les classes notées par le chargeur sont rangées dans leurs
 ; catégories (82-categories.st) avant l'image (sinon au premier usage, à chaque démarrage)
@@ -154,9 +185,14 @@
                (set! load-capture saved-capture)
                ; le chargement en cours (celui qui appelle loadSource:) garde son propre état
                (set! load-ok saved-ok)
-               (ctx-load! (root-get idx))
-               (set-vec-len! st-roots idx)
-               (gc-ensure! (+ 64 (sb-len errs)))
-               (prim-return! argc (if ok st-nil (st-string (sb-str errs)))))
+               ; image importée pendant le chargement : l'appelant était de l'ancien monde
+               ; (image-start! a remis sa racine à nil), run! s'arrête
+               (if (= (root-get idx) st-nil)
+                   (begin (set-vec-len! st-roots idx) 1)
+                   (begin
+                     (ctx-load! (root-get idx))
+                     (set-vec-len! st-roots idx)
+                     (gc-ensure! (+ 64 (sb-len errs)))
+                     (prim-return! argc (if ok st-nil (st-string (sb-str errs)))))))
              0)))))
       (else prim-unknown))))

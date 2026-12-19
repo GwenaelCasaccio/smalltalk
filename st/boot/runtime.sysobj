@@ -35958,7 +35958,7 @@ locals
  ret 1
 end
 module SysRtImage
-source 25471
+source 25946
 SysModule subclass: SysRtImage [
   SysRtImage class >> isImageWordIn: s w: w [
     <lisp: 'image-word-in?'>
@@ -36285,10 +36285,15 @@ SysModule subclass: SysRtImage [
   ]
   SysRtImage class >> imageStart: src [
     <lisp: 'image-start!'>
-    | asm cls m ctx |
+    | asm cls m ctx i |
     Lisp at: 'ip-proc' put: 0.
     Lisp at: 'ip-ctx' put: 0.
     Lisp at: 'prim-method' put: 0.
+    "racines des run! imbriqués en cours (appelant d'une méthode de la prim 242 : programme chargé par
+     le compilateur Smalltalk, résultat d'un run! englobant) : de l'ancien monde, remises à nil sans
+     changer la pile ; sinon l'ancien monde restait vivant (ST_GC_VERIFY, 85-optimizerwarm)"
+    i := 0.
+    [i < (Memory at: (Lisp at: 'st-roots') + 8)] whileTrue: [Lisp call: 'vec-set!' with: (Lisp at: 'st-roots') with: i with: (Lisp at: 'st-nil'). i := i + 1].
     Lisp call: 'gc!'.
     Lisp call: 'gc-ensure!' with: 65536 + (2 * (Lisp call: 'strlen' with: src)).
     Lisp at: 'run-epoch' put: (Lisp at: 'run-epoch') + 1.
@@ -39360,10 +39365,10 @@ locals p n ok
  loadLocal 2
  ret 1
 end
-function image-start! 1 325 349
+function image-start! 1 325 354
 params src
-locals asm cls m ctx
- alloc 4
+locals asm cls m ctx i
+ alloc 5
  line 328
  pushGlobal ip-proc
  push 0
@@ -39376,10 +39381,38 @@ locals asm cls m ctx
  pushGlobal prim-method
  push 0
  store
- line 331
+ line 334
+ push 0
+ storeLocal 4
+ line 335
+ label 1
+ loadLocal 4
+ pushGlobal st-roots
+ load
+ push 8
+ add
+ load
+ lt
+ jf 2
+ line 335
+ pushGlobal st-roots
+ load
+ loadLocal 4
+ pushGlobal st-nil
+ load
+ call vec-set! 3
+ pop
+ line 335
+ loadLocal 4
+ push 1
+ add
+ storeLocal 4
+ jump 1
+ label 2
+ line 336
  call gc! 0
  pop
- line 332
+ line 337
  push 65536
  push 2
  loadLocal -1
@@ -39388,31 +39421,31 @@ locals asm cls m ctx
  add
  call gc-ensure! 1
  pop
- line 333
+ line 338
  pushGlobal run-epoch
  pushGlobal run-epoch
  load
  push 1
  add
  store
- line 334
+ line 339
  call sched-ensure-main! 0
  pop
- line 335
+ line 340
  push 0
  push 0
  call asm-new 2
  storeLocal 0
- line 336
+ line 341
  pushStr 496d6167654c6f61646572
  call global-find 1
  storeLocal 1
- line 337
+ line 342
  loadLocal 0
  push 4
  call asm-reserve! 2
  pop
- line 338
+ line 343
  loadLocal 0
  push 15
  loadLocal 0
@@ -39422,14 +39455,14 @@ locals asm cls m ctx
  push 1
  call asm-op! 4
  pop
- line 339
+ line 344
  loadLocal 0
  push 17
  push 0
  push 0
  call asm-op! 4
  pop
- line 340
+ line 345
  loadLocal 0
  pushGlobal st-nil
  load
@@ -39437,7 +39470,7 @@ locals asm cls m ctx
  load
  call asm-finish! 3
  storeLocal 2
- line 341
+ line 346
  loadLocal 2
  pushGlobal st-nil
  load
@@ -39447,59 +39480,59 @@ locals asm cls m ctx
  load
  call new-context 4
  storeLocal 3
- line 342
+ line 347
  pushGlobal ip-ctx
  loadLocal 3
  store
- line 343
+ line 348
  call ctx-cache! 0
  pop
- line 344
+ line 349
  pushGlobal ip-pc
  push 0
  store
- line 345
+ line 350
  pushGlobal ip-sp
  push 6
  store
- line 346
+ line 351
  loadLocal 1
- jf 1
- line 346
+ jf 3
+ line 351
  loadLocal 1
  push 32
  add
  load
- jump 2
- label 1
- line 346
+ jump 4
+ label 3
+ line 351
  pushGlobal st-nil
  load
- label 2
+ label 4
  call SysRtImage>>push: 1
  pop
- line 347
+ line 352
  loadLocal -1
  call st-string 1
  call SysRtImage>>push: 1
  pop
- line 348
+ line 353
  call st-irq-unmask! 0
  ret 1
 end
-function SysRtImage>>isImm: 1 350 354
+function SysRtImage>>isImm: 1 355 359
 params o
 locals
- line 353
+ line 358
  loadLocal -1
  push 3
  and
  ret 1
 end
-function SysRtImage>>oopFmt: 1 355 359
+function SysRtImage>>oopFmt: 1 360 364
 params o
 locals
- line 358
+ line 363
  loadLocal -1
  push 16
  add
@@ -39508,10 +39541,10 @@ locals
  and
  ret 1
 end
-function SysRtImage>>oopAt:i: 2 360 365
+function SysRtImage>>oopAt:i: 2 365 370
 params o i
 locals
- line 364
+ line 369
  loadLocal -2
  loadLocal -1
  push 3
@@ -39522,46 +39555,46 @@ locals
  load
  ret 1
 end
-function SysRtImage>>stBool: 1 366 370
+function SysRtImage>>stBool: 1 371 375
 params b
 locals
- line 369
+ line 374
  loadLocal -1
  jf 1
- line 369
+ line 374
  pushGlobal st-true
  load
  jump 2
  label 1
- line 369
+ line 374
  pushGlobal st-false
  load
  label 2
  ret 1
 end
-function SysRtImage>>isPtr: 1 371 375
+function SysRtImage>>isPtr: 1 376 380
 params o
 locals
- line 374
+ line 379
  loadLocal -1
  push 3
  and
  not
  ret 1
 end
-function SysRtImage>>isInt: 1 376 380
+function SysRtImage>>isInt: 1 381 385
 params o
 locals
- line 379
+ line 384
  loadLocal -1
  push 1
  and
  ret 1
 end
-function SysRtImage>>oopByteAt:i: 2 381 385
+function SysRtImage>>oopByteAt:i: 2 386 390
 params o i
 locals
- line 384
+ line 389
  loadLocal -2
  push 24
  add
@@ -39570,10 +39603,10 @@ locals
  load8
  ret 1
 end
-function SysRtImage>>ctxAtPut:i:v: 3 386 392
+function SysRtImage>>ctxAtPut:i:v: 3 391 397
 params o i v
 locals
- line 391
+ line 396
  loadLocal -3
  loadLocal -2
  push 3
@@ -39586,37 +39619,37 @@ locals
  push 0
  ret 1
 end
-function SysRtImage>>max:b: 2 393 396
+function SysRtImage>>max:b: 2 398 401
 params a b
 locals
- line 395
+ line 400
  loadLocal -2
  loadLocal -1
  gt
  jf 1
- line 395
+ line 400
  loadLocal -2
  jump 2
  label 1
- line 395
+ line 400
  loadLocal -1
  label 2
  ret 1
 end
-function SysRtImage>>intVal: 1 397 401
+function SysRtImage>>intVal: 1 402 406
 params o
 locals
- line 400
+ line 405
  loadLocal -1
  push 1
  shr
  ret 1
 end
-function SysRtImage>>arg:i: 2 402 406
+function SysRtImage>>arg:i: 2 407 411
 params argc i
 locals oopAt:i:/o oopAt:i:/i
  alloc 2
- line 405
+ line 410
  pushGlobal ip-ctx
  load
  storeLocal 0
@@ -39639,10 +39672,10 @@ locals oopAt:i:/o oopAt:i:/i
  load
  ret 1
 end
-function SysRtImage>>argSlot:i: 2 407 410
+function SysRtImage>>argSlot:i: 2 412 415
 params argc i
 locals
- line 409
+ line 414
  pushGlobal ip-sp
  load
  loadLocal -2
@@ -39653,11 +39686,11 @@ locals
  sub
  ret 1
 end
-function SysRtImage>>push: 1 411 415
+function SysRtImage>>push: 1 416 420
 params v
 locals ctxAtPut:i:v:/o ctxAtPut:i:v:/i
  alloc 2
- line 413
+ line 418
  pushGlobal ip-ctx
  load
  storeLocal 0
@@ -39673,7 +39706,7 @@ locals ctxAtPut:i:v:/o ctxAtPut:i:v:/i
  add
  loadLocal -1
  store
- line 414
+ line 419
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -39683,10 +39716,10 @@ locals ctxAtPut:i:v:/o ctxAtPut:i:v:/i
  push 0
  ret 1
 end
-function SysRtImage>>oopSize: 1 416 420
+function SysRtImage>>oopSize: 1 421 425
 params o
 locals
- line 419
+ line 424
  loadLocal -1
  push 16
  add
@@ -39695,27 +39728,27 @@ locals
  shr
  ret 1
 end
-function SysRtImage>>min:b: 2 421 424
+function SysRtImage>>min:b: 2 426 429
 params a b
 locals
- line 423
+ line 428
  loadLocal -2
  loadLocal -1
  lt
  jf 1
- line 423
+ line 428
  loadLocal -2
  jump 2
  label 1
- line 423
+ line 428
  loadLocal -1
  label 2
  ret 1
 end
-function SysRtImage>>isFloat: 1 425 429
+function SysRtImage>>isFloat: 1 430 434
 params o
 locals
- line 428
+ line 433
  loadLocal -1
  push 7
  and
@@ -39723,44 +39756,44 @@ locals
  eq
  ret 1
 end
-function SysRtImage>>oopClass: 1 430 435
+function SysRtImage>>oopClass: 1 435 440
 params o
 locals
- line 434
+ line 439
  loadLocal -1
  push 3
  and
  push 0
  eq
  jf 1
- line 434
+ line 439
  loadLocal -1
  load
  jump 2
  label 1
- line 434
+ line 439
  loadLocal -1
  push 1
  and
  push 1
  eq
  jf 3
- line 434
+ line 439
  pushGlobal cls-smallint
  load
  jump 4
  label 3
- line 434
+ line 439
  pushGlobal cls-smallfloat
  load
  label 4
  label 2
  ret 1
 end
-function SysRtImage>>oopByteAtPut:i:v: 3 436 440
+function SysRtImage>>oopByteAtPut:i:v: 3 441 445
 params o i v
 locals
- line 439
+ line 444
  loadLocal -3
  push 24
  add
@@ -39771,10 +39804,10 @@ locals
  push 0
  ret 1
 end
-function SysRtImage>>stInt: 1 441 445
+function SysRtImage>>stInt: 1 446 450
 params n
 locals
- line 444
+ line 449
  loadLocal -1
  push 1
  shl
@@ -39782,10 +39815,10 @@ locals
  or
  ret 1
 end
-function SysRtImage>>primReturn:v: 2 446 452
+function SysRtImage>>primReturn:v: 2 451 457
 params argc v
 locals
- line 449
+ line 454
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -39794,63 +39827,93 @@ locals
  add
  sub
  store
- line 450
+ line 455
  loadLocal -1
  call SysRtImage>>push: 1
  pop
- line 451
+ line 456
  push 1
  ret 1
 end
 module SysRtKernel
-source 18329
+source 21588
 SysModule subclass: SysRtKernel [
   "objet du noyau compilé (st/boot/kernel.stobj, écrit par KernelObject, 99-xkernelobject.st) : texte
    lu ligne par ligne ; Pos : position de lecture, Src : source du fichier en cours (positions des
-   sources des méthodes), Unit : son nom (unité des catégories), Buf : nom lu (chaîne C)"
+   sources des méthodes, 0 si le fichier a changé : méthodes sans source), Unit : son nom (unité des
+   catégories), Buf : nom lu (chaîne C), Fresh : un octet par source notée, 1 si l'objet la contient
+   telle quelle"
+  Fresh := 0.
+  Replay := 0.
+  After := 0.
   Pos := 0.
   Src := 0.
   Unit := 0.
   Buf := 0.
   FileIndex := 0.
   "le noyau chargé depuis l'objet obj (chaîne C), après les sources notées (kernel-source-note!) :
-   -1 si l'objet ne correspond pas à elles (rien n'est fait), 0 si le chargement a échoué, 1 sinon"
+   -1 si ce n'est pas un objet du noyau (rien n'est fait), 0 si le chargement a échoué, 1 sinon.
+   Un fichier dont la source a changé (taille, hachage) ou qui n'est plus noté est chargé tel que
+   l'objet le donne, sans les sources de ses méthodes ; chaque source notée que l'objet ne contient
+   pas telle quelle est rendue au runtime (kernel-recompile-note!), qui la recompile ensuite par le
+   compilateur Smalltalk (le noyau ancien compile le nouveau, épique #299 étape 7b)"
   SysRtKernel class >> load: obj [
     <lisp: 'kernel-object-load!'>
-    | ok |
-    (self matches: obj) ifFalse: [^-1].
-    Buf = 0 ifTrue: [Buf := Lisp call: 'xmalloc' with: 65536].
+    | ok ks n i |
+    ks := Lisp at: 'kernel-sources'.
+    ks = 0 ifTrue: [^-1].
     Pos := obj.
-    FileIndex := 0.
+    (self isWord: 'stobj') ifFalse: [^-1].
+    self skipWord.
+    self readInt = 1 ifFalse: [^-1].
     self skipLine.
+    n := (Memory at: ks + 8) quo: 2.
+    Buf = 0 ifTrue: [Buf := Lisp call: 'xmalloc' with: 65536].
+    Fresh := Lisp call: 'xmalloc' with: n + 1.
+    i := 0.
+    [i < n] whileTrue: [Memory u8At: Fresh + i put: 0. i := i + 1].
     ok := 1.
     [ok = 1 and: [(Memory u8At: Pos) ~= 0]] whileTrue: [ok := self item].
     Lisp at: 'load-unit' put: 0.
+    i := 0.
+    [ok = 1 and: [i < n]] whileTrue: [
+      (Memory u8At: Fresh + i) = 0 ifTrue: [Lisp call: 'kernel-recompile-note!' with: i].
+      i := i + 1].
+    Lisp call: 'free' with: Fresh.
+    Fresh := 0.
     ^ok
   ]
-  "les fichiers de l'objet sont les sources notées, dans le même ordre, de mêmes tailles et mêmes
-   hachages (String>>hash : mem-hash sur 30 bits)"
-  SysRtKernel class >> matches: obj [
-    | ks n i src |
-    ks := Lisp at: 'kernel-sources'.
-    ks = 0 ifTrue: [^false].
-    n := (Memory at: ks + 8) quo: 2.
+  "après la recompilation des sources changées : les méthodes des fichiers inchangés qui viennent
+   après la première d'entre elles (indice k des sources notées) réinstallées depuis l'objet, pour
+   qu'une redéfinition d'un fichier suivant (Object>>error: de 80-exception.st sur celle de
+   10-object.st) reste celle du noyau ; rien d'autre n'est refait (classes, do-its, variables)"
+  SysRtKernel class >> replay: obj after: k [
+    <lisp: 'kernel-object-replay!'>
+    | ok |
     Pos := obj.
-    (self isWord: 'stobj') ifFalse: [^false].
-    self skipWord.
-    self readInt = 1 ifFalse: [^false].
-    i := 0.
-    [(Memory u8At: Pos) ~= 0] whileTrue: [
-      self skipLine.
-      (self isWord: 'file') ifTrue: [
-        self skipWord.
-        i >= n ifTrue: [^false].
-        (self sameName: (Lisp call: 'vec-get' with: ks with: 2 * i)) ifFalse: [^false].
-        src := Lisp call: 'vec-get' with: ks with: 2 * i + 1.
-        self readInt = (Memory stringLength: src) ifFalse: [^false].
-        self readInt = ((Memory hash: src count: (Memory stringLength: src)) bitAnd: 1073741823) ifFalse: [^false].
-        i := i + 1]].
-    ^i = n
+    self skipLine.
+    Replay := 1.
+    After := k.
+    ok := 1.
+    [ok = 1 and: [(Memory u8At: Pos) ~= 0]] whileTrue: [ok := self item].
+    Replay := 0.
+    Lisp at: 'load-unit' put: 0.
+    ^ok
+  ]
+  "le fichier en cours est-il à réinstaller ? (inchangé, après la première source changée)"
+  SysRtKernel class >> active [
+    ^Src ~= 0 and: [FileIndex > After]
+  ]
+  "passe une méthode (et ses blocs) : lignes jusqu'au end de même profondeur"
+  SysRtKernel class >> skipMethod [
+    | depth |
+    depth := 0.
+    [(self isWord: 'end') and: [depth = 1]] whileFalse: [
+      (self isWord: 'cm') ifTrue: [depth := depth + 1].
+      (self isWord: 'end') ifTrue: [depth := depth - 1].
+      self skipLine].
+    self skipLine.
+    ^1
   ]
   "le mot lu est la chaîne C s ; Pos passe le mot"
   SysRtKernel class >> sameName: s [
@@ -39864,17 +39927,33 @@ SysModule subclass: SysRtKernel [
   ]
   SysRtKernel class >> item [
     (self isWord: 'file') ifTrue: [^self file].
-    ((self isWord: 'doit') or: [self isWord: 'eval']) ifTrue: [self skipLine. ^self doIt].
+    ((self isWord: 'doit') or: [self isWord: 'eval']) ifTrue: [self skipLine. Replay = 1 ifTrue: [^self skipMethod]. ^self doIt].
     (self isWord: 'class') ifTrue: [^self classItem].
-    (self isWord: 'composite') ifTrue: [^self composite].
+    (self isWord: 'composite') ifTrue: [Replay = 1 ifTrue: [self skipLine. ^1]. ^self composite].
     ^self fail: 'kernel object: unknown item'
   ]
+  "fichier NOM TAILLE HACHAGE : sa source notée de même nom ; Src à 0 si elle a changé ou manque"
   SysRtKernel class >> file [
-    | ks |
+    | ks n i size hash |
+    self skipWord.
     ks := Lisp at: 'kernel-sources'.
-    Unit := Lisp call: 'vec-get' with: ks with: 2 * FileIndex.
-    Src := Lisp call: 'vec-get' with: ks with: 2 * FileIndex + 1.
-    FileIndex := FileIndex + 1.
+    n := (Memory at: ks + 8) quo: 2.
+    i := 0.
+    FileIndex := -1.
+    [FileIndex < 0 and: [i < n]] whileTrue: [
+      (self sameName: (Lisp call: 'vec-get' with: ks with: 2 * i)) ifTrue: [FileIndex := i] ifFalse: [i := i + 1]].
+    FileIndex < 0
+      ifTrue: [Unit := Lisp call: 'strdup' with: self readName. Src := 0]
+      ifFalse: [
+        Unit := Lisp call: 'vec-get' with: ks with: 2 * FileIndex.
+        Src := Lisp call: 'vec-get' with: ks with: 2 * FileIndex + 1].
+    size := self readInt.
+    hash := self readInt.
+    Src = 0 ifFalse: [
+      (size = (Memory stringLength: Src)
+        and: [hash = ((Memory hash: Src count: (Memory stringLength: Src)) bitAnd: 1073741823)])
+          ifTrue: [Replay = 0 ifTrue: [Memory u8At: Fresh + FileIndex put: 1]]
+          ifFalse: [Src := 0]].
     Lisp at: 'load-unit' put: Unit.
     self skipLine.
     ^1
@@ -39907,6 +39986,7 @@ SysModule subclass: SysRtKernel [
     cat := 0.
     (self isWord: '-') ifFalse: [cat := self readHexName].
     self skipLine.
+    Replay = 1 ifTrue: [^self replayClass: name].
     c := Lisp call: 'find-class' with: name.
     kind = 0
       ifTrue: [(c = 0 or: [(Lisp call: 'class-super' with: c) ~= sup]) ifTrue: [Lisp call: 'class-define!' with: name with: sup]]
@@ -39915,6 +39995,28 @@ SysModule subclass: SysRtKernel [
     [self isWord: 'endclass'] whileFalse: [| r |
       r := self classEntry: name kind: kind.
       r = 1 ifFalse: [^r]].
+    self skipLine.
+    ^1
+  ]
+  "en réinstallation : seulement les méthodes, et seulement d'un fichier actif"
+  SysRtKernel class >> replayClass: name [
+    | side m target |
+    [self isWord: 'endclass'] whileFalse: [
+      (self isWord: 'method')
+        ifTrue: [
+          self skipWord.
+          side := self isWord: 'c'.
+          self skipLine.
+          self active
+            ifTrue: [
+              m := self topMethod.
+              target := Lisp call: 'find-class' with: name.
+              target = 0 ifTrue: [^self fail: 'unknown class'].
+              side ifTrue: [target := Lisp call: 'oop-class' with: target].
+              (Lisp call: 'method-install!' with: target with: (self oop: m at: 5) with: m) ifFalse: [^self fail: (Lisp at: 'vf-msg')]]
+            ifFalse: [self skipMethod]]
+        ifFalse: [
+          (self isWord: 'cvar') ifTrue: [self skipLine. self skipMethod] ifFalse: [self skipLine]]].
     self skipLine.
     ^1
   ]
@@ -40058,7 +40160,8 @@ SysModule subclass: SysRtKernel [
     <returns: 'Oop'>
     | s from to |
     self skipWord.
-    (self isWord: '-') ifTrue: [self skipLine. ^Lisp at: 'st-nil'].
+    "fichier changé : pas de source (il est recompilé ensuite)"
+    ((self isWord: '-') or: [Src = 0 and: [self isWord: 'at']]) ifTrue: [self skipLine. ^Lisp at: 'st-nil'].
     (self isWord: 'x') ifTrue: [self skipWord. s := self readHexObject: (Lisp at: 'cls-string'). self skipLine. ^s].
     self skipWord.
     from := self readInt.
@@ -40227,232 +40330,317 @@ SysModule subclass: SysRtKernel [
   ]
   SysRtKernel class >> oop: o at: i [ <args: #('Oop' 'Word') returns: 'Oop'> ^(Memory at: o + 24 + (8 * i)) as: 'Oop' ]
 ]
+global SysRtKernel.After 0
 global SysRtKernel.Buf 0
 global SysRtKernel.FileIndex 0
+global SysRtKernel.Fresh 0
 global SysRtKernel.Pos 0
+global SysRtKernel.Replay 0
 global SysRtKernel.Src 0
 global SysRtKernel.Unit 0
 written load-unit
 written st-result
-function kernel-object-load! 1 12 24
+function kernel-object-load! 1 21 46
 params obj
-locals ok
- alloc 1
- line 15
- loadLocal -1
- call SysRtKernel>>matches: 1
- jt 1
- line 15
+locals ok ks n i
+ alloc 4
+ line 24
+ pushGlobal kernel-sources
+ load
+ storeLocal 1
+ line 25
+ loadLocal 1
+ push 0
+ eq
+ jf 1
+ line 25
  push -1
  ret 1
  label 1
  label 2
- line 16
- pushCell SysRtKernel.Buf
- load
- push 0
- eq
- jf 3
- line 16
- pushCell SysRtKernel.Buf
- push 65536
- call xmalloc 1
- store
- label 3
- label 4
- line 17
+ line 26
  pushCell SysRtKernel.Pos
  loadLocal -1
  store
- line 18
- pushCell SysRtKernel.FileIndex
- push 0
- store
- line 19
+ line 27
+ pushStr 73746f626a
+ call SysRtKernel>>isWord: 1
+ jt 3
+ line 27
+ push -1
+ ret 1
+ label 3
+ label 4
+ line 28
+ call SysRtKernel>>skipWord 0
+ pop
+ line 29
+ call SysRtKernel>>readInt 0
+ push 1
+ eq
+ jt 5
+ line 29
+ push -1
+ ret 1
+ label 5
+ label 6
+ line 30
  call SysRtKernel>>skipLine 0
  pop
- line 20
- push 1
- storeLocal 0
- line 21
- label 5
- loadLocal 0
- push 1
- eq
- jf 6
- pushCell SysRtKernel.Pos
- load
- load8
- push 0
- neq
- jf 6
- line 21
- call SysRtKernel>>item 0
- storeLocal 0
- jump 5
- label 6
- line 22
- pushGlobal load-unit
- push 0
- store
- line 23
- loadLocal 0
- ret 1
-end
-function SysRtKernel>>matches: 1 27 48
-params obj
-locals ks n i src
- alloc 4
- line 29
- pushGlobal kernel-sources
- load
- storeLocal 0
- line 30
- loadLocal 0
- push 0
- eq
- jf 1
- line 30
- push 0
- ret 1
- label 1
- label 2
  line 31
- loadLocal 0
+ loadLocal 1
  push 8
  add
  load
  push 2
  div
- storeLocal 1
+ storeLocal 2
  line 32
- pushCell SysRtKernel.Pos
- loadLocal -1
- store
- line 33
- pushStr 73746f626a
- call SysRtKernel>>isWord: 1
- jt 3
- line 33
+ pushCell SysRtKernel.Buf
+ load
  push 0
- ret 1
- label 3
- label 4
+ eq
+ jf 7
+ line 32
+ pushCell SysRtKernel.Buf
+ push 65536
+ call xmalloc 1
+ store
+ label 7
+ label 8
+ line 33
+ pushCell SysRtKernel.Fresh
+ loadLocal 2
+ push 1
+ add
+ call xmalloc 1
+ store
  line 34
- call SysRtKernel>>skipWord 0
- pop
+ push 0
+ storeLocal 3
  line 35
- call SysRtKernel>>readInt 0
+ label 9
+ loadLocal 3
+ loadLocal 2
+ lt
+ jf 10
+ line 35
+ pushCell SysRtKernel.Fresh
+ load
+ loadLocal 3
+ add
+ push 0
+ store8
+ line 35
+ loadLocal 3
+ push 1
+ add
+ storeLocal 3
+ jump 9
+ label 10
+ line 36
+ push 1
+ storeLocal 0
+ line 37
+ label 11
+ loadLocal 0
  push 1
  eq
- jt 5
- line 35
- push 0
- ret 1
- label 5
- label 6
- line 36
- push 0
- storeLocal 2
- line 37
- label 7
+ jf 12
  pushCell SysRtKernel.Pos
  load
  load8
  push 0
  neq
- jf 8
- line 38
- call SysRtKernel>>skipLine 0
- pop
- line 39
- pushStr 66696c65
- call SysRtKernel>>isWord: 1
- jf 9
- line 40
- call SysRtKernel>>skipWord 0
- pop
- line 41
- loadLocal 2
- loadLocal 1
- gte
- jf 11
- line 41
- push 0
- ret 1
- label 11
+ jf 12
+ line 37
+ call SysRtKernel>>item 0
+ storeLocal 0
+ jump 11
  label 12
- line 42
- loadLocal 0
- push 2
- loadLocal 2
- mul
- call vec-get 2
- call SysRtKernel>>sameName: 1
- jt 13
- line 42
+ line 38
+ pushGlobal load-unit
  push 0
- ret 1
- label 13
- label 14
- line 43
- loadLocal 0
- push 2
- loadLocal 2
- mul
- push 1
- add
- call vec-get 2
+ store
+ line 39
+ push 0
  storeLocal 3
- line 44
- call SysRtKernel>>readInt 0
- loadLocal 3
- strLen
+ line 40
+ label 13
+ loadLocal 0
+ push 1
  eq
- jt 15
- line 44
+ jf 14
+ loadLocal 3
+ loadLocal 2
+ lt
+ jf 14
+ line 41
+ pushCell SysRtKernel.Fresh
+ load
+ loadLocal 3
+ add
+ load8
  push 0
- ret 1
+ eq
+ jf 15
+ line 41
+ loadLocal 3
+ call kernel-recompile-note! 1
+ pop
  label 15
  label 16
- line 45
- call SysRtKernel>>readInt 0
+ line 42
  loadLocal 3
- loadLocal 3
- strLen
- memHash
- push 1073741823
- and
- eq
- jt 17
- line 45
- push 0
- ret 1
- label 17
- label 18
- line 46
- loadLocal 2
  push 1
  add
- storeLocal 2
- label 9
- label 10
- jump 7
- label 8
- line 47
- loadLocal 2
- loadLocal 1
- eq
+ storeLocal 3
+ jump 13
+ label 14
+ line 43
+ pushCell SysRtKernel.Fresh
+ load
+ call free 1
+ pop
+ line 44
+ pushCell SysRtKernel.Fresh
+ push 0
+ store
+ line 45
+ loadLocal 0
  ret 1
 end
-function SysRtKernel>>sameName: 1 50 58
+function kernel-object-replay! 2 51 63
+params obj k
+locals ok
+ alloc 1
+ line 54
+ pushCell SysRtKernel.Pos
+ loadLocal -2
+ store
+ line 55
+ call SysRtKernel>>skipLine 0
+ pop
+ line 56
+ pushCell SysRtKernel.Replay
+ push 1
+ store
+ line 57
+ pushCell SysRtKernel.After
+ loadLocal -1
+ store
+ line 58
+ push 1
+ storeLocal 0
+ line 59
+ label 1
+ loadLocal 0
+ push 1
+ eq
+ jf 2
+ pushCell SysRtKernel.Pos
+ load
+ load8
+ push 0
+ neq
+ jf 2
+ line 59
+ call SysRtKernel>>item 0
+ storeLocal 0
+ jump 1
+ label 2
+ line 60
+ pushCell SysRtKernel.Replay
+ push 0
+ store
+ line 61
+ pushGlobal load-unit
+ push 0
+ store
+ line 62
+ loadLocal 0
+ ret 1
+end
+function SysRtKernel>>active 0 65 67
+params
+locals
+ line 66
+ pushCell SysRtKernel.Src
+ load
+ push 0
+ neq
+ jf 2
+ line 66
+ pushCell SysRtKernel.FileIndex
+ load
+ pushCell SysRtKernel.After
+ load
+ gt
+ jump 1
+ label 2
+ push 0
+ label 1
+ ret 1
+end
+function SysRtKernel>>skipMethod 0 69 78
+params
+locals depth
+ alloc 1
+ line 71
+ push 0
+ storeLocal 0
+ line 72
+ label 1
+ pushStr 656e64
+ call SysRtKernel>>isWord: 1
+ jf 3
+ loadLocal 0
+ push 1
+ eq
+ jt 2
+ label 3
+ line 73
+ pushStr 636d
+ call SysRtKernel>>isWord: 1
+ jf 4
+ line 73
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ label 4
+ label 5
+ line 74
+ pushStr 656e64
+ call SysRtKernel>>isWord: 1
+ jf 6
+ line 74
+ loadLocal 0
+ push 1
+ sub
+ storeLocal 0
+ label 6
+ label 7
+ line 75
+ call SysRtKernel>>skipLine 0
+ pop
+ jump 1
+ label 2
+ line 76
+ call SysRtKernel>>skipLine 0
+ pop
+ line 77
+ push 1
+ ret 1
+end
+function SysRtKernel>>sameName: 1 80 88
 params s
 locals k
  alloc 1
- line 52
+ line 82
  push 0
  storeLocal 0
- line 53
+ line 83
  label 1
  pushCell SysRtKernel.Pos
  load
@@ -40473,14 +40661,14 @@ locals k
  load8
  eq
  jf 2
- line 53
+ line 83
  loadLocal 0
  push 1
  add
  storeLocal 0
  jump 1
  label 2
- line 54
+ line 84
  pushCell SysRtKernel.Pos
  load
  loadLocal 0
@@ -40497,26 +40685,26 @@ locals k
  eq
  jt 3
  label 5
- line 54
+ line 84
  push 0
  ret 1
  label 3
  label 4
- line 55
+ line 85
  pushCell SysRtKernel.Pos
  pushCell SysRtKernel.Pos
  load
  loadLocal 0
  add
  store
- line 56
+ line 86
  pushCell SysRtKernel.Pos
  load
  load8
  push 32
  eq
  jf 6
- line 56
+ line 86
  pushCell SysRtKernel.Pos
  pushCell SysRtKernel.Pos
  load
@@ -40525,23 +40713,23 @@ locals k
  store
  label 6
  label 7
- line 57
+ line 87
  push 1
  ret 1
 end
-function SysRtKernel>>item 0 59 65
+function SysRtKernel>>item 0 89 95
 params
 locals
- line 60
+ line 90
  pushStr 66696c65
  call SysRtKernel>>isWord: 1
  jf 1
- line 60
+ line 90
  call SysRtKernel>>file 0
  ret 1
  label 1
  label 2
- line 61
+ line 91
  pushStr 646f6974
  call SysRtKernel>>isWord: 1
  jt 5
@@ -40549,46 +40737,139 @@ locals
  call SysRtKernel>>isWord: 1
  jf 3
  label 5
- line 61
+ line 91
  call SysRtKernel>>skipLine 0
  pop
- line 61
+ line 91
+ pushCell SysRtKernel.Replay
+ load
+ push 1
+ eq
+ jf 6
+ line 91
+ call SysRtKernel>>skipMethod 0
+ ret 1
+ label 6
+ label 7
+ line 91
  call SysRtKernel>>doIt 0
  ret 1
  label 3
  label 4
- line 62
+ line 92
  pushStr 636c617373
  call SysRtKernel>>isWord: 1
- jf 6
- line 62
- call SysRtKernel>>classItem 0
- ret 1
- label 6
- label 7
- line 63
- pushStr 636f6d706f73697465
- call SysRtKernel>>isWord: 1
  jf 8
- line 63
- call SysRtKernel>>composite 0
+ line 92
+ call SysRtKernel>>classItem 0
  ret 1
  label 8
  label 9
- line 64
+ line 93
+ pushStr 636f6d706f73697465
+ call SysRtKernel>>isWord: 1
+ jf 10
+ line 93
+ pushCell SysRtKernel.Replay
+ load
+ push 1
+ eq
+ jf 12
+ line 93
+ call SysRtKernel>>skipLine 0
+ pop
+ line 93
+ push 1
+ ret 1
+ label 12
+ label 13
+ line 93
+ call SysRtKernel>>composite 0
+ ret 1
+ label 10
+ label 11
+ line 94
  pushStr 6b65726e656c206f626a6563743a20756e6b6e6f776e206974656d
  call SysRtKernel>>fail: 1
  ret 1
 end
-function SysRtKernel>>file 0 66 75
+function SysRtKernel>>file 0 97 121
 params
-locals ks
- alloc 1
- line 68
+locals ks n i size hash
+ alloc 5
+ line 99
+ call SysRtKernel>>skipWord 0
+ pop
+ line 100
  pushGlobal kernel-sources
  load
  storeLocal 0
- line 69
+ line 101
+ loadLocal 0
+ push 8
+ add
+ load
+ push 2
+ div
+ storeLocal 1
+ line 102
+ push 0
+ storeLocal 2
+ line 103
+ pushCell SysRtKernel.FileIndex
+ push -1
+ store
+ line 104
+ label 1
+ pushCell SysRtKernel.FileIndex
+ load
+ push 0
+ lt
+ jf 2
+ loadLocal 2
+ loadLocal 1
+ lt
+ jf 2
+ line 105
+ loadLocal 0
+ push 2
+ loadLocal 2
+ mul
+ call vec-get 2
+ call SysRtKernel>>sameName: 1
+ jf 3
+ line 105
+ pushCell SysRtKernel.FileIndex
+ loadLocal 2
+ store
+ jump 4
+ label 3
+ line 105
+ loadLocal 2
+ push 1
+ add
+ storeLocal 2
+ label 4
+ jump 1
+ label 2
+ line 106
+ pushCell SysRtKernel.FileIndex
+ load
+ push 0
+ lt
+ jf 5
+ line 107
+ pushCell SysRtKernel.Unit
+ call SysRtKernel>>readName 0
+ call strdup 1
+ store
+ line 107
+ pushCell SysRtKernel.Src
+ push 0
+ store
+ jump 6
+ label 5
+ line 109
  pushCell SysRtKernel.Unit
  loadLocal 0
  push 2
@@ -40597,7 +40878,7 @@ locals ks
  mul
  call vec-get 2
  store
- line 70
+ line 110
  pushCell SysRtKernel.Src
  loadLocal 0
  push 2
@@ -40608,45 +40889,94 @@ locals ks
  add
  call vec-get 2
  store
- line 71
- pushCell SysRtKernel.FileIndex
+ label 6
+ line 111
+ call SysRtKernel>>readInt 0
+ storeLocal 3
+ line 112
+ call SysRtKernel>>readInt 0
+ storeLocal 4
+ line 113
+ pushCell SysRtKernel.Src
+ load
+ push 0
+ eq
+ jt 7
+ line 114
+ loadLocal 3
+ pushCell SysRtKernel.Src
+ load
+ strLen
+ eq
+ jf 9
+ loadLocal 4
+ pushCell SysRtKernel.Src
+ load
+ pushCell SysRtKernel.Src
+ load
+ strLen
+ memHash
+ push 1073741823
+ and
+ eq
+ jf 9
+ line 116
+ pushCell SysRtKernel.Replay
+ load
+ push 0
+ eq
+ jf 11
+ line 116
+ pushCell SysRtKernel.Fresh
+ load
  pushCell SysRtKernel.FileIndex
  load
- push 1
  add
+ push 1
+ store8
+ label 11
+ label 12
+ jump 10
+ label 9
+ line 117
+ pushCell SysRtKernel.Src
+ push 0
  store
- line 72
+ label 10
+ label 7
+ label 8
+ line 118
  pushGlobal load-unit
  pushCell SysRtKernel.Unit
  load
  store
- line 73
+ line 119
  call SysRtKernel>>skipLine 0
  pop
- line 74
+ line 120
  push 1
  ret 1
 end
-function SysRtKernel>>fail: 1 76 79
+function SysRtKernel>>fail: 1 122 125
 params msg
 locals
- line 77
+ line 123
  push 0
  loadLocal -1
  call load-error! 2
  pop
- line 78
+ line 124
  push 0
  ret 1
 end
-function SysRtKernel>>doIt 0 81 87
+function SysRtKernel>>doIt 0 127 133
 params
 locals m
  alloc 1
- line 83
+ line 129
  call SysRtKernel>>topMethod 0
  storeLocal 0
- line 84
+ line 130
  loadLocal 0
  loadLocal 0
  push 72
@@ -40654,82 +40984,82 @@ locals m
  load
  call method-verify-top! 2
  jt 1
- line 84
+ line 130
  pushGlobal vf-msg
  load
  call SysRtKernel>>fail: 1
  ret 1
  label 1
  label 2
- line 85
+ line 131
  pushGlobal st-result
  loadLocal 0
  pushGlobal st-nil
  load
  call st-run-method 2
  store
- line 86
+ line 132
  push 1
  ret 1
 end
-function SysRtKernel>>classItem 0 88 114
+function SysRtKernel>>classItem 0 134 161
 params
 locals kind name sup c cat r
  alloc 6
- line 90
+ line 136
  push 65536
  call gc-ensure! 1
  pop
- line 91
+ line 137
  call SysRtKernel>>skipWord 0
  pop
- line 92
+ line 138
  pushStr 646566696e65
  call SysRtKernel>>isWord: 1
  jf 1
- line 92
+ line 138
  push 0
  jump 2
  label 1
- line 92
+ line 138
  pushStr 657874656e64
  call SysRtKernel>>isWord: 1
  jf 3
- line 92
+ line 138
  push 1
  jump 4
  label 3
- line 92
+ line 138
  push 2
  label 4
  label 2
  storeLocal 0
- line 93
+ line 139
  call SysRtKernel>>skipWord 0
  pop
- line 94
+ line 140
  call SysRtKernel>>readName 0
  call strdup 1
  storeLocal 1
- line 95
+ line 141
  pushGlobal st-nil
  load
  storeLocal 2
- line 96
+ line 142
  loadLocal 0
  push 0
  eq
  jf 5
- line 97
+ line 143
  call SysRtKernel>>readName 0
  call find-class 1
  storeLocal 2
- line 98
+ line 144
  loadLocal 2
  push 0
  eq
  jf 7
- line 98
+ line 144
  pushStr 756e6b6e6f776e207375706572636c617373
  call SysRtKernel>>fail: 1
  ret 1
@@ -40737,147 +41067,275 @@ locals kind name sup c cat r
  label 8
  label 5
  label 6
- line 99
+ line 145
  loadLocal 0
  push 0
  eq
  jt 9
- line 99
+ line 145
  call SysRtKernel>>skipWord 0
  pop
  label 9
  label 10
- line 100
+ line 146
  call SysRtKernel>>readInt 0
  pop
- line 101
+ line 147
  push 0
  storeLocal 4
- line 102
+ line 148
  pushStr 2d
  call SysRtKernel>>isWord: 1
  jt 11
- line 102
+ line 148
  call SysRtKernel>>readHexName 0
  storeLocal 4
  label 11
  label 12
- line 103
+ line 149
  call SysRtKernel>>skipLine 0
  pop
- line 104
+ line 150
+ pushCell SysRtKernel.Replay
+ load
+ push 1
+ eq
+ jf 13
+ line 150
+ loadLocal 1
+ call SysRtKernel>>replayClass: 1
+ ret 1
+ label 13
+ label 14
+ line 151
  loadLocal 1
  call find-class 1
  storeLocal 3
- line 105
+ line 152
  loadLocal 0
  push 0
  eq
- jf 13
- line 106
+ jf 15
+ line 153
  loadLocal 3
  push 0
  eq
- jt 17
+ jt 19
  loadLocal 3
  call class-super 1
  loadLocal 2
  neq
- jf 15
- label 17
- line 106
+ jf 17
+ label 19
+ line 153
  loadLocal 1
  loadLocal 2
  call class-define! 2
  pop
+ label 17
+ label 18
+ jump 16
  label 15
- label 16
- jump 14
- label 13
- line 107
+ line 154
  loadLocal 3
  push 0
  eq
- jf 18
- line 107
+ jf 20
+ line 154
  pushStr 756e6b6e6f776e20636c617373
  call SysRtKernel>>fail: 1
  ret 1
- label 18
- label 19
- label 14
- line 108
+ label 20
+ label 21
+ label 16
+ line 155
  loadLocal 1
  loadLocal 0
  push 0
  eq
- jf 20
- line 108
+ jf 22
+ line 155
  loadLocal 4
- jump 21
- label 20
- line 108
+ jump 23
+ label 22
+ line 155
  push 0
- label 21
+ label 23
  pushCell SysRtKernel.Unit
  load
  call cat-note! 3
  pop
- line 109
- label 22
+ line 156
+ label 24
  pushStr 656e64636c617373
  call SysRtKernel>>isWord: 1
- jt 23
- line 110
+ jt 25
+ line 157
  loadLocal 1
  loadLocal 0
  call SysRtKernel>>classEntry:kind: 2
  storeLocal 5
- line 111
+ line 158
  loadLocal 5
  push 1
  eq
- jt 24
- line 111
+ jt 26
+ line 158
  loadLocal 5
  ret 1
- label 24
+ label 26
+ label 27
+ jump 24
  label 25
- jump 22
- label 23
- line 112
+ line 159
  call SysRtKernel>>skipLine 0
  pop
- line 113
+ line 160
  push 1
  ret 1
 end
-function SysRtKernel>>classEntry:kind: 2 115 145
+function SysRtKernel>>replayClass: 1 163 183
+params name
+locals side m target
+ alloc 3
+ line 165
+ label 1
+ pushStr 656e64636c617373
+ call SysRtKernel>>isWord: 1
+ jt 2
+ line 166
+ pushStr 6d6574686f64
+ call SysRtKernel>>isWord: 1
+ jf 3
+ line 168
+ call SysRtKernel>>skipWord 0
+ pop
+ line 169
+ pushStr 63
+ call SysRtKernel>>isWord: 1
+ storeLocal 0
+ line 170
+ call SysRtKernel>>skipLine 0
+ pop
+ line 171
+ pushCell SysRtKernel.Src
+ load
+ push 0
+ neq
+ jf 8
+ pushCell SysRtKernel.FileIndex
+ load
+ pushCell SysRtKernel.After
+ load
+ gt
+ jump 7
+ label 8
+ push 0
+ label 7
+ jf 5
+ line 173
+ call SysRtKernel>>topMethod 0
+ storeLocal 1
+ line 174
+ loadLocal -1
+ call find-class 1
+ storeLocal 2
+ line 175
+ loadLocal 2
+ push 0
+ eq
+ jf 9
+ line 175
+ pushStr 756e6b6e6f776e20636c617373
+ call SysRtKernel>>fail: 1
+ ret 1
+ label 9
+ label 10
+ line 176
+ loadLocal 0
+ jf 11
+ line 176
+ loadLocal 2
+ call oop-class 1
+ storeLocal 2
+ label 11
+ label 12
+ line 177
+ loadLocal 2
+ loadLocal 1
+ push 64
+ add
+ load
+ loadLocal 1
+ call method-install! 3
+ jt 13
+ line 177
+ pushGlobal vf-msg
+ load
+ call SysRtKernel>>fail: 1
+ ret 1
+ label 13
+ label 14
+ jump 6
+ label 5
+ line 178
+ call SysRtKernel>>skipMethod 0
+ pop
+ label 6
+ jump 4
+ label 3
+ line 180
+ pushStr 63766172
+ call SysRtKernel>>isWord: 1
+ jf 15
+ line 180
+ call SysRtKernel>>skipLine 0
+ pop
+ line 180
+ call SysRtKernel>>skipMethod 0
+ pop
+ jump 16
+ label 15
+ line 180
+ call SysRtKernel>>skipLine 0
+ pop
+ label 16
+ label 4
+ jump 1
+ label 2
+ line 181
+ call SysRtKernel>>skipLine 0
+ pop
+ line 182
+ push 1
+ ret 1
+end
+function SysRtKernel>>classEntry:kind: 2 184 214
 params name kind
 locals v side m target cv a
  alloc 6
- line 117
+ line 186
  pushStr 6976617273
  call SysRtKernel>>isWord: 1
  jf 1
- line 118
+ line 187
  loadLocal -1
  push 2
  eq
  jf 3
- line 118
+ line 187
  pushStr 636c6173732d7369646520696e7374616e6365207661726961626c657320617265206e6f7420737570706f72746564
  call SysRtKernel>>fail: 1
  ret 1
  label 3
  label 4
- line 119
+ line 188
  call SysRtKernel>>skipWord 0
  pop
- line 120
+ line 189
  call vec-new 0
  storeLocal 0
- line 121
+ line 190
  label 5
  pushCell SysRtKernel.Pos
  load
@@ -40885,7 +41343,7 @@ locals v side m target cv a
  push 32
  gt
  jf 6
- line 121
+ line 190
  loadLocal 0
  call SysRtKernel>>readName 0
  call strdup 1
@@ -40893,57 +41351,57 @@ locals v side m target cv a
  pop
  jump 5
  label 6
- line 122
+ line 191
  call SysRtKernel>>skipLine 0
  pop
- line 123
+ line 192
  loadLocal -2
  call find-class 1
  loadLocal 0
  call class-add-ivars! 2
  jt 7
- line 124
+ line 193
  pushStr 63616e6e6f742061646420696e7374616e6365207661726961626c65733a207368617065206669786564206279207468652072756e74696d65
  call SysRtKernel>>fail: 1
  ret 1
  label 7
  label 8
- line 125
+ line 194
  push 1
  ret 1
  label 1
  label 2
- line 126
+ line 195
  pushStr 6d6574686f64
  call SysRtKernel>>isWord: 1
  jf 9
- line 127
+ line 196
  call SysRtKernel>>skipWord 0
  pop
- line 128
+ line 197
  pushStr 63
  call SysRtKernel>>isWord: 1
  storeLocal 1
- line 129
+ line 198
  call SysRtKernel>>skipLine 0
  pop
- line 130
+ line 199
  call SysRtKernel>>topMethod 0
  storeLocal 2
- line 131
+ line 200
  loadLocal -2
  call find-class 1
  storeLocal 3
- line 132
+ line 201
  loadLocal 1
  jf 11
- line 132
+ line 201
  loadLocal 3
  call oop-class 1
  storeLocal 3
  label 11
  label 12
- line 133
+ line 202
  loadLocal 3
  loadLocal 2
  push 64
@@ -40952,79 +41410,79 @@ locals v side m target cv a
  loadLocal 2
  call method-install! 3
  jt 13
- line 133
+ line 202
  pushGlobal vf-msg
  load
  call SysRtKernel>>fail: 1
  ret 1
  label 13
  label 14
- line 134
+ line 203
  push 1
  ret 1
  label 9
  label 10
- line 135
+ line 204
  pushStr 63766172
  call SysRtKernel>>isWord: 1
  jf 15
- line 136
+ line 205
  call SysRtKernel>>skipWord 0
  pop
- line 137
+ line 206
  call SysRtKernel>>readName 0
  call strdup 1
  storeLocal 4
- line 138
+ line 207
  call SysRtKernel>>skipLine 0
  pop
- line 139
+ line 208
  loadLocal -2
  call find-class 1
  loadLocal 4
  call class-add-cvar! 2
  pop
- line 140
+ line 209
  call SysRtKernel>>doIt 0
  push 1
  eq
  jt 17
- line 140
+ line 209
  push 0
  ret 1
  label 17
  label 18
- line 141
+ line 210
  loadLocal -2
  call find-class 1
  loadLocal 4
  call class-cvar-own 2
  storeLocal 5
- line 142
+ line 211
  loadLocal 5
  push 1
  pushGlobal st-result
  load
  call oop-at-put! 3
  pop
- line 143
+ line 212
  push 1
  ret 1
  label 15
  label 16
- line 144
+ line 213
  pushStr 6b65726e656c206f626a6563743a20756e6b6e6f776e20636c61737320656e747279
  call SysRtKernel>>fail: 1
  ret 1
 end
-function SysRtKernel>>composite 0 148 158
+function SysRtKernel>>composite 0 217 227
 params
 locals s r oop:at:/o
  alloc 3
- line 150
+ line 219
  call SysRtKernel>>skipWord 0
  pop
- line 151
+ line 220
  push 4096
  call SysRtKernel>>wordLength 0
  push 2
@@ -41032,15 +41490,15 @@ locals s r oop:at:/o
  add
  call gc-ensure! 1
  pop
- line 152
+ line 221
  pushGlobal cls-string
  load
  call SysRtKernel>>readHexObject: 1
  storeLocal 0
- line 153
+ line 222
  call SysRtKernel>>skipLine 0
  pop
- line 154
+ line 223
  pushStr 436f6d706f73697465
  call global-find 1
  storeLocal 2
@@ -41053,47 +41511,47 @@ locals s r oop:at:/o
  loadLocal 0
  call st-send1 3
  storeLocal 1
- line 156
+ line 225
  loadLocal 1
  call bytes-obj? 1
  jf 1
- line 156
+ line 225
  loadLocal 1
  call oop-cstr 1
  call SysRtKernel>>fail: 1
  ret 1
  label 1
  label 2
- line 157
+ line 226
  push 1
  ret 1
 end
-function SysRtKernel>>topMethod 0 161 165
+function SysRtKernel>>topMethod 0 230 234
 params
 locals
- line 163
+ line 232
  call SysRtKernel>>methodBound 0
  call gc-ensure! 1
  pop
- line 164
+ line 233
  call SysRtKernel>>method 0
  ret 1
 end
-function SysRtKernel>>methodBound 0 167 182
+function SysRtKernel>>methodBound 0 236 251
 params
 locals p depth bytes q
  alloc 4
- line 169
+ line 238
  pushCell SysRtKernel.Pos
  load
  storeLocal 0
- line 170
+ line 239
  push 0
  storeLocal 1
- line 171
+ line 240
  push 4096
  storeLocal 2
- line 172
+ line 241
  label 1
  loadLocal 0
  storeLocal 3
@@ -41108,7 +41566,7 @@ locals p depth bytes q
  push 0
  neq
  jf 4
- line 174
+ line 243
  loadLocal 3
  push 1
  add
@@ -41137,7 +41595,7 @@ locals p depth bytes q
  push 109
  eq
  jf 5
- line 176
+ line 245
  loadLocal 1
  push 1
  add
@@ -41163,7 +41621,7 @@ locals p depth bytes q
  push 100
  eq
  jf 7
- line 177
+ line 246
  loadLocal 1
  push 1
  sub
@@ -41182,7 +41640,7 @@ locals p depth bytes q
  push 97
  eq
  jf 9
- line 178
+ line 247
  loadLocal 2
  push 2
  loadLocal 3
@@ -41207,95 +41665,95 @@ locals p depth bytes q
  neq
  jt 1
  label 11
- line 181
+ line 250
  loadLocal 2
  ret 1
 end
-function SysRtKernel>>method 0 185 248
+function SysRtKernel>>method 0 254 317
 params
 locals nargs ntemps stack prim nl meta ri m i k v roots
  alloc 12
- line 188
+ line 257
  pushGlobal st-roots
  load
  push 8
  add
  load
  storeLocal 6
- line 189
+ line 258
  call SysRtKernel>>skipWord 0
  pop
- line 190
+ line 259
  call SysRtKernel>>readInt 0
  storeLocal 0
- line 191
+ line 260
  call SysRtKernel>>readInt 0
  storeLocal 1
- line 192
+ line 261
  call SysRtKernel>>readInt 0
  storeLocal 2
- line 193
+ line 262
  call SysRtKernel>>readInt 0
  storeLocal 3
- line 195
+ line 264
  pushStr 2e
  call SysRtKernel>>isWord: 1
  jf 1
- line 196
+ line 265
  call SysRtKernel>>skipWord 0
  pop
- line 196
+ line 265
  pushGlobal st-nil
  load
  call root-add! 1
  pop
  jump 2
  label 1
- line 197
+ line 266
  call SysRtKernel>>readName 0
  call st-symbol 1
  call root-add! 1
  pop
  label 2
- line 198
+ line 267
  call SysRtKernel>>readName 0
  call find-class 1
  call root-add! 1
  pop
- line 199
+ line 268
  call SysRtKernel>>readInt 0
  storeLocal 5
- line 200
+ line 269
  call SysRtKernel>>readInt 0
  storeLocal 4
- line 201
+ line 270
  call SysRtKernel>>skipLine 0
  pop
- line 202
+ line 271
  call SysRtKernel>>source 0
  call root-add! 1
  pop
- line 203
+ line 272
  call SysRtKernel>>skipWord 0
  pop
- line 204
+ line 273
  call SysRtKernel>>countWords 0
  storeLocal 9
- line 205
+ line 274
  loadLocal 9
  call array-new 1
  call root-add! 1
  pop
- line 206
+ line 275
  push 0
  storeLocal 8
- line 207
+ line 276
  label 3
  loadLocal 8
  loadLocal 9
  lt
  jf 4
- line 207
+ line 276
  loadLocal 6
  push 3
  add
@@ -41308,44 +41766,44 @@ locals nargs ntemps stack prim nl meta ri m i k v roots
  add
  call oop-at-put! 3
  pop
- line 207
+ line 276
  loadLocal 8
  push 1
  add
  storeLocal 8
  jump 3
  label 4
- line 208
+ line 277
  call SysRtKernel>>skipLine 0
  pop
- line 209
+ line 278
  call SysRtKernel>>skipWord 0
  pop
- line 210
+ line 279
  call SysRtKernel>>countWords 0
  storeLocal 9
- line 211
+ line 280
  loadLocal 9
  call array-new 1
  call root-add! 1
  pop
- line 212
+ line 281
  push 0
  storeLocal 8
- line 213
+ line 282
  label 5
  loadLocal 8
  loadLocal 9
  lt
  jf 6
- line 214
+ line 283
  pushStr 2d
  call SysRtKernel>>isWord: 1
  jf 7
- line 215
+ line 284
  call SysRtKernel>>skipWord 0
  pop
- line 215
+ line 284
  loadLocal 6
  push 4
  add
@@ -41357,11 +41815,11 @@ locals nargs ntemps stack prim nl meta ri m i k v roots
  pop
  jump 8
  label 7
- line 217
+ line 286
  call SysRtKernel>>readName 0
  call st-string 1
  storeLocal 10
- line 218
+ line 287
  loadLocal 6
  push 4
  add
@@ -41371,46 +41829,46 @@ locals nargs ntemps stack prim nl meta ri m i k v roots
  call oop-at-put! 3
  pop
  label 8
- line 219
+ line 288
  loadLocal 8
  push 1
  add
  storeLocal 8
  jump 5
  label 6
- line 220
+ line 289
  call SysRtKernel>>skipLine 0
  pop
- line 221
+ line 290
  call SysRtKernel>>skipWord 0
  pop
- line 222
+ line 291
  pushGlobal cls-bytearray
  load
  call SysRtKernel>>readHexObject: 1
  call root-add! 1
  pop
- line 223
+ line 292
  call SysRtKernel>>skipLine 0
  pop
- line 224
+ line 293
  loadLocal 4
  call array-new 1
  call root-add! 1
  pop
- line 225
+ line 294
  push 0
  storeLocal 8
- line 226
+ line 295
  label 9
  loadLocal 8
  loadLocal 4
  lt
  jf 10
- line 227
+ line 296
  call SysRtKernel>>literal 0
  storeLocal 10
- line 228
+ line 297
  loadLocal 6
  push 6
  add
@@ -41419,28 +41877,28 @@ locals nargs ntemps stack prim nl meta ri m i k v roots
  loadLocal 10
  call oop-at-put! 3
  pop
- line 229
+ line 298
  loadLocal 8
  push 1
  add
  storeLocal 8
  jump 9
  label 10
- line 230
+ line 299
  call SysRtKernel>>skipLine 0
  pop
- line 231
+ line 300
  pushGlobal cls-method
  load
  push 0
  push 12
  call oop-alloc 3
  storeLocal 7
- line 232
+ line 301
  pushGlobal st-roots
  load
  storeLocal 11
- line 233
+ line 302
  loadLocal 7
  push 0
  loadLocal 0
@@ -41450,7 +41908,7 @@ locals nargs ntemps stack prim nl meta ri m i k v roots
  add
  call oop-at-put! 3
  pop
- line 234
+ line 303
  loadLocal 7
  push 1
  loadLocal 1
@@ -41460,7 +41918,7 @@ locals nargs ntemps stack prim nl meta ri m i k v roots
  add
  call oop-at-put! 3
  pop
- line 235
+ line 304
  loadLocal 7
  push 2
  loadLocal 2
@@ -41470,7 +41928,7 @@ locals nargs ntemps stack prim nl meta ri m i k v roots
  add
  call oop-at-put! 3
  pop
- line 236
+ line 305
  loadLocal 7
  push 3
  loadLocal 6
@@ -41479,7 +41937,7 @@ locals nargs ntemps stack prim nl meta ri m i k v roots
  call root-get 1
  call oop-at-put! 3
  pop
- line 237
+ line 306
  loadLocal 7
  push 4
  loadLocal 6
@@ -41488,21 +41946,21 @@ locals nargs ntemps stack prim nl meta ri m i k v roots
  call root-get 1
  call oop-at-put! 3
  pop
- line 238
+ line 307
  loadLocal 7
  push 5
  loadLocal 6
  call root-get 1
  call oop-at-put! 3
  pop
- line 239
+ line 308
  loadLocal 7
  push 6
  loadLocal 5
  push 1
  eq
  jf 11
- line 240
+ line 309
  loadLocal 6
  push 1
  add
@@ -41510,7 +41968,7 @@ locals nargs ntemps stack prim nl meta ri m i k v roots
  call oop-class 1
  jump 12
  label 11
- line 241
+ line 310
  loadLocal 6
  push 1
  add
@@ -41518,7 +41976,7 @@ locals nargs ntemps stack prim nl meta ri m i k v roots
  label 12
  call oop-at-put! 3
  pop
- line 242
+ line 311
  loadLocal 7
  push 7
  loadLocal 3
@@ -41528,7 +41986,7 @@ locals nargs ntemps stack prim nl meta ri m i k v roots
  add
  call oop-at-put! 3
  pop
- line 243
+ line 312
  loadLocal 7
  push 8
  loadLocal 6
@@ -41537,7 +41995,7 @@ locals nargs ntemps stack prim nl meta ri m i k v roots
  call root-get 1
  call oop-at-put! 3
  pop
- line 244
+ line 313
  loadLocal 7
  push 9
  loadLocal 6
@@ -41546,7 +42004,7 @@ locals nargs ntemps stack prim nl meta ri m i k v roots
  call root-get 1
  call oop-at-put! 3
  pop
- line 245
+ line 314
  loadLocal 7
  push 10
  loadLocal 6
@@ -41555,69 +42013,78 @@ locals nargs ntemps stack prim nl meta ri m i k v roots
  call root-get 1
  call oop-at-put! 3
  pop
- line 246
+ line 315
  loadLocal 11
  push 8
  add
  loadLocal 6
  store
- line 247
+ line 316
  loadLocal 7
  ret 1
 end
-function SysRtKernel>>source 0 251 265
+function SysRtKernel>>source 0 320 335
 params
 locals s from to
  alloc 3
- line 254
+ line 323
  call SysRtKernel>>skipWord 0
  pop
- line 255
+ line 325
  pushStr 2d
  call SysRtKernel>>isWord: 1
+ jt 3
+ pushCell SysRtKernel.Src
+ load
+ push 0
+ eq
  jf 1
- line 255
+ pushStr 6174
+ call SysRtKernel>>isWord: 1
+ jf 1
+ label 3
+ line 325
  call SysRtKernel>>skipLine 0
  pop
- line 255
+ line 325
  pushGlobal st-nil
  load
  ret 1
  label 1
  label 2
- line 256
+ line 326
  pushStr 78
  call SysRtKernel>>isWord: 1
- jf 3
- line 256
+ jf 4
+ line 326
  call SysRtKernel>>skipWord 0
  pop
- line 256
+ line 326
  pushGlobal cls-string
  load
  call SysRtKernel>>readHexObject: 1
  storeLocal 0
- line 256
+ line 326
  call SysRtKernel>>skipLine 0
  pop
- line 256
+ line 326
  loadLocal 0
  ret 1
- label 3
  label 4
- line 257
+ label 5
+ line 327
  call SysRtKernel>>skipWord 0
  pop
- line 258
+ line 328
  call SysRtKernel>>readInt 0
  storeLocal 1
- line 259
+ line 329
  call SysRtKernel>>readInt 0
  storeLocal 2
- line 260
+ line 330
  call SysRtKernel>>skipLine 0
  pop
- line 261
+ line 331
  pushGlobal cls-string
  load
  push 1
@@ -41627,7 +42094,7 @@ locals s from to
  call SysRtKernel>>sliceFrom:to:into: 3
  call oop-alloc 3
  storeLocal 0
- line 263
+ line 333
  loadLocal 1
  loadLocal 2
  loadLocal 0
@@ -41635,18 +42102,18 @@ locals s from to
  add
  call SysRtKernel>>sliceFrom:to:into: 3
  pop
- line 264
+ line 334
  loadLocal 0
  ret 1
 end
-function SysRtKernel>>sliceFrom:to:into: 3 268 285
+function SysRtKernel>>sliceFrom:to:into: 3 338 355
 params from to out
 locals k col i n c j
  alloc 6
- line 270
+ line 340
  loadLocal -3
  storeLocal 0
- line 271
+ line 341
  label 1
  loadLocal 0
  push 0
@@ -41662,17 +42129,17 @@ locals k col i n c j
  push 10
  neq
  jf 2
- line 271
+ line 341
  loadLocal 0
  push 1
  sub
  storeLocal 0
  jump 1
  label 2
- line 272
+ line 342
  push 0
  storeLocal 1
- line 273
+ line 343
  label 3
  loadLocal 0
  loadLocal 1
@@ -41701,38 +42168,38 @@ locals k col i n c j
  eq
  jf 4
  label 5
- line 273
+ line 343
  loadLocal 1
  push 1
  add
  storeLocal 1
  jump 3
  label 4
- line 274
+ line 344
  loadLocal -3
  storeLocal 2
- line 275
+ line 345
  push 0
  storeLocal 3
- line 276
+ line 346
  label 6
  loadLocal 2
  loadLocal -2
  lt
  jf 7
- line 277
+ line 347
  pushCell SysRtKernel.Src
  load
  loadLocal 2
  add
  load8
  storeLocal 4
- line 278
+ line 348
  loadLocal -1
  push 0
  eq
  jt 8
- line 278
+ line 348
  loadLocal -1
  loadLocal 3
  add
@@ -41740,17 +42207,17 @@ locals k col i n c j
  store8
  label 8
  label 9
- line 279
+ line 349
  loadLocal 3
  push 1
  add
  storeLocal 3
- line 280
+ line 350
  loadLocal 2
  push 1
  add
  storeLocal 2
- line 281
+ line 351
  loadLocal 4
  push 10
  eq
@@ -41759,10 +42226,10 @@ locals k col i n c j
  push 0
  gt
  jf 10
- line 282
+ line 352
  push 0
  storeLocal 5
- line 283
+ line 353
  label 12
  loadLocal 5
  loadLocal 1
@@ -41789,12 +42256,12 @@ locals k col i n c j
  eq
  jf 13
  label 14
- line 283
+ line 353
  loadLocal 2
  push 1
  add
  storeLocal 2
- line 283
+ line 353
  loadLocal 5
  push 1
  add
@@ -41805,28 +42272,28 @@ locals k col i n c j
  label 11
  jump 6
  label 7
- line 284
+ line 354
  loadLocal 3
  ret 1
 end
-function SysRtKernel>>literal 0 286 330
+function SysRtKernel>>literal 0 356 400
 params
 locals r k n i ri v c s
  alloc 8
- line 289
+ line 359
  pushStr 696e74
  call SysRtKernel>>isWord: 1
  jf 1
- line 289
+ line 359
  call SysRtKernel>>skipWord 0
  pop
- line 289
+ line 359
  call SysRtKernel>>readInt 0
  storeLocal 1
- line 289
+ line 359
  call SysRtKernel>>skipLine 0
  pop
- line 289
+ line 359
  loadLocal 1
  push 1
  shl
@@ -41835,327 +42302,327 @@ locals r k n i ri v c s
  ret 1
  label 1
  label 2
- line 290
+ line 360
  pushStr 73796d
  call SysRtKernel>>isWord: 1
  jf 3
- line 290
+ line 360
  call SysRtKernel>>skipWord 0
  pop
- line 290
+ line 360
  call SysRtKernel>>readName 0
  call st-symbol 1
  storeLocal 0
- line 290
+ line 360
  call SysRtKernel>>skipLine 0
  pop
- line 290
+ line 360
  loadLocal 0
  ret 1
  label 3
  label 4
- line 291
+ line 361
  pushStr 676c6f62616c
  call SysRtKernel>>isWord: 1
  jf 5
- line 291
+ line 361
  call SysRtKernel>>skipWord 0
  pop
- line 291
+ line 361
  call SysRtKernel>>readName 0
  call global-ref 1
  storeLocal 0
- line 291
+ line 361
  call SysRtKernel>>skipLine 0
  pop
- line 291
+ line 361
  loadLocal 0
  ret 1
  label 5
  label 6
- line 292
+ line 362
  pushStr 737472
  call SysRtKernel>>isWord: 1
  jf 7
- line 292
+ line 362
  call SysRtKernel>>skipWord 0
  pop
- line 292
+ line 362
  pushGlobal cls-string
  load
  call SysRtKernel>>readHexObject: 1
  storeLocal 0
- line 292
+ line 362
  call SysRtKernel>>skipLine 0
  pop
- line 292
+ line 362
  loadLocal 0
  ret 1
  label 7
  label 8
- line 293
+ line 363
  pushStr 626c6f636b
  call SysRtKernel>>isWord: 1
  jf 9
- line 293
+ line 363
  call SysRtKernel>>skipLine 0
  pop
- line 293
+ line 363
  call SysRtKernel>>method 0
  ret 1
  label 9
  label 10
- line 294
+ line 364
  pushStr 63686172
  call SysRtKernel>>isWord: 1
  jf 11
- line 294
+ line 364
  call SysRtKernel>>skipWord 0
  pop
- line 294
+ line 364
  call SysRtKernel>>readInt 0
  call st-char 1
  storeLocal 0
- line 294
+ line 364
  call SysRtKernel>>skipLine 0
  pop
- line 294
+ line 364
  loadLocal 0
  ret 1
  label 11
  label 12
- line 295
+ line 365
  pushStr 6172726179
  call SysRtKernel>>isWord: 1
  jf 13
- line 296
+ line 366
  call SysRtKernel>>skipWord 0
  pop
- line 297
+ line 367
  call SysRtKernel>>readInt 0
  storeLocal 2
- line 298
+ line 368
  call SysRtKernel>>skipLine 0
  pop
- line 299
+ line 369
  pushGlobal st-roots
  load
  push 8
  add
  load
  storeLocal 4
- line 300
+ line 370
  loadLocal 2
  call array-new 1
  call root-add! 1
  pop
- line 301
+ line 371
  push 0
  storeLocal 3
- line 302
+ line 372
  label 15
  loadLocal 3
  loadLocal 2
  lt
  jf 16
- line 303
+ line 373
  call SysRtKernel>>literal 0
  storeLocal 5
- line 304
+ line 374
  loadLocal 4
  call root-get 1
  loadLocal 3
  loadLocal 5
  call oop-at-put! 3
  pop
- line 305
+ line 375
  loadLocal 3
  push 1
  add
  storeLocal 3
  jump 15
  label 16
- line 306
+ line 376
  loadLocal 4
  call root-get 1
  storeLocal 0
- line 307
+ line 377
  pushGlobal st-roots
  load
  push 8
  add
  loadLocal 4
  store
- line 308
+ line 378
  loadLocal 0
  ret 1
  label 13
  label 14
- line 309
+ line 379
  pushStr 63766172
  call SysRtKernel>>isWord: 1
  jf 17
- line 310
+ line 380
  call SysRtKernel>>skipWord 0
  pop
- line 311
+ line 381
  call SysRtKernel>>readName 0
  call find-class 1
  storeLocal 6
- line 312
+ line 382
  loadLocal 6
  call SysRtKernel>>readName 0
  call class-add-cvar! 2
  storeLocal 0
- line 313
+ line 383
  call SysRtKernel>>skipLine 0
  pop
- line 314
+ line 384
  loadLocal 0
  ret 1
  label 17
  label 18
- line 315
+ line 385
  pushStr 6e696c
  call SysRtKernel>>isWord: 1
  jf 19
- line 315
+ line 385
  call SysRtKernel>>skipLine 0
  pop
- line 315
+ line 385
  pushGlobal st-nil
  load
  ret 1
  label 19
  label 20
- line 316
+ line 386
  pushStr 74727565
  call SysRtKernel>>isWord: 1
  jf 21
- line 316
+ line 386
  call SysRtKernel>>skipLine 0
  pop
- line 316
+ line 386
  pushGlobal st-true
  load
  ret 1
  label 21
  label 22
- line 317
+ line 387
  pushStr 66616c7365
  call SysRtKernel>>isWord: 1
  jf 23
- line 317
+ line 387
  call SysRtKernel>>skipLine 0
  pop
- line 317
+ line 387
  pushGlobal st-false
  load
  ret 1
  label 23
  label 24
- line 318
+ line 388
  pushStr 73796d78
  call SysRtKernel>>isWord: 1
  jf 25
- line 318
+ line 388
  call SysRtKernel>>skipWord 0
  pop
- line 318
+ line 388
  call SysRtKernel>>readHexName 0
  call st-symbol 1
  storeLocal 0
- line 318
+ line 388
  call SysRtKernel>>skipLine 0
  pop
- line 318
+ line 388
  loadLocal 0
  ret 1
  label 25
  label 26
- line 319
+ line 389
  pushStr 6279746573
  call SysRtKernel>>isWord: 1
  jf 27
- line 319
+ line 389
  call SysRtKernel>>skipWord 0
  pop
- line 319
+ line 389
  pushGlobal cls-bytearray
  load
  call SysRtKernel>>readHexObject: 1
  storeLocal 0
- line 319
+ line 389
  call SysRtKernel>>skipLine 0
  pop
- line 319
+ line 389
  loadLocal 0
  ret 1
  label 27
  label 28
- line 320
+ line 390
  pushStr 666c6f6174
  call SysRtKernel>>isWord: 1
  jf 29
- line 320
+ line 390
  call SysRtKernel>>skipWord 0
  pop
- line 320
+ line 390
  call SysRtKernel>>readHex 0
  call st-float 1
  storeLocal 0
- line 320
+ line 390
  call SysRtKernel>>skipLine 0
  pop
- line 320
+ line 390
  loadLocal 0
  ret 1
  label 29
  label 30
- line 321
+ line 391
  pushStr 6c61726765
  call SysRtKernel>>isWord: 1
  jf 31
- line 322
+ line 392
  call SysRtKernel>>skipWord 0
  pop
- line 323
+ line 393
  call SysRtKernel>>readName 0
  call st-string 1
  storeLocal 7
- line 324
+ line 394
  loadLocal 7
  push 16
  call lg-read 2
  storeLocal 0
- line 325
+ line 395
  call SysRtKernel>>skipLine 0
  pop
- line 326
+ line 396
  loadLocal 0
  ret 1
  label 31
  label 32
- line 327
+ line 397
  pushStr 6b65726e656c206f626a6563743a20756e6b6e6f776e206c69746572616c
  call SysRtKernel>>fail: 1
  pop
- line 328
+ line 398
  call SysRtKernel>>skipLine 0
  pop
- line 329
+ line 399
  pushGlobal st-nil
  load
  ret 1
 end
-function SysRtKernel>>isWord: 1 333 340
+function SysRtKernel>>isWord: 1 403 410
 params w
 locals k
  alloc 1
- line 335
+ line 405
  push 0
  storeLocal 0
- line 336
+ line 406
  label 1
  loadLocal -1
  loadLocal 0
@@ -42164,7 +42631,7 @@ locals k
  push 0
  neq
  jf 2
- line 337
+ line 407
  pushCell SysRtKernel.Pos
  load
  loadLocal 0
@@ -42176,19 +42643,19 @@ locals k
  load8
  eq
  jt 3
- line 337
+ line 407
  push 0
  ret 1
  label 3
  label 4
- line 338
+ line 408
  loadLocal 0
  push 1
  add
  storeLocal 0
  jump 1
  label 2
- line 339
+ line 409
  pushCell SysRtKernel.Pos
  load
  loadLocal 0
@@ -42198,10 +42665,10 @@ locals k
  lte
  ret 1
 end
-function SysRtKernel>>skipWord 0 341 344
+function SysRtKernel>>skipWord 0 411 414
 params
 locals
- line 342
+ line 412
  label 1
  pushCell SysRtKernel.Pos
  load
@@ -42209,7 +42676,7 @@ locals
  push 32
  gt
  jf 2
- line 342
+ line 412
  pushCell SysRtKernel.Pos
  pushCell SysRtKernel.Pos
  load
@@ -42218,14 +42685,14 @@ locals
  store
  jump 1
  label 2
- line 343
+ line 413
  pushCell SysRtKernel.Pos
  load
  load8
  push 32
  eq
  jf 3
- line 343
+ line 413
  pushCell SysRtKernel.Pos
  pushCell SysRtKernel.Pos
  load
@@ -42237,10 +42704,10 @@ locals
  push 0
  ret 1
 end
-function SysRtKernel>>skipLine 0 345 348
+function SysRtKernel>>skipLine 0 415 418
 params
 locals
- line 346
+ line 416
  label 1
  pushCell SysRtKernel.Pos
  load
@@ -42254,7 +42721,7 @@ locals
  push 0
  neq
  jf 2
- line 346
+ line 416
  pushCell SysRtKernel.Pos
  pushCell SysRtKernel.Pos
  load
@@ -42263,14 +42730,14 @@ locals
  store
  jump 1
  label 2
- line 347
+ line 417
  pushCell SysRtKernel.Pos
  load
  load8
  push 10
  eq
  jf 3
- line 347
+ line 417
  pushCell SysRtKernel.Pos
  pushCell SysRtKernel.Pos
  load
@@ -42282,14 +42749,14 @@ locals
  push 0
  ret 1
 end
-function SysRtKernel>>wordLength 0 349 354
+function SysRtKernel>>wordLength 0 419 424
 params
 locals k
  alloc 1
- line 351
+ line 421
  push 0
  storeLocal 0
- line 352
+ line 422
  label 1
  pushCell SysRtKernel.Pos
  load
@@ -42299,76 +42766,76 @@ locals k
  push 32
  gt
  jf 2
- line 352
+ line 422
  loadLocal 0
  push 1
  add
  storeLocal 0
  jump 1
  label 2
- line 353
+ line 423
  loadLocal 0
  ret 1
 end
-function SysRtKernel>>countWords 0 356 366
+function SysRtKernel>>countWords 0 426 436
 params
 locals p n
  alloc 2
- line 358
+ line 428
  pushCell SysRtKernel.Pos
  load
  storeLocal 0
- line 359
+ line 429
  push 0
  storeLocal 1
- line 360
+ line 430
  label 1
  loadLocal 0
  load8
  push 32
  eq
  jf 2
- line 360
+ line 430
  loadLocal 0
  push 1
  add
  storeLocal 0
  jump 1
  label 2
- line 361
+ line 431
  label 3
  loadLocal 0
  load8
  push 32
  gt
  jf 4
- line 362
+ line 432
  loadLocal 1
  push 1
  add
  storeLocal 1
- line 363
+ line 433
  label 5
  loadLocal 0
  load8
  push 32
  gt
  jf 6
- line 363
+ line 433
  loadLocal 0
  push 1
  add
  storeLocal 0
  jump 5
  label 6
- line 364
+ line 434
  label 7
  loadLocal 0
  load8
  push 32
  eq
  jf 8
- line 364
+ line 434
  loadLocal 0
  push 1
  add
@@ -42377,28 +42844,28 @@ locals p n
  label 8
  jump 3
  label 4
- line 365
+ line 435
  loadLocal 1
  ret 1
 end
-function SysRtKernel>>readInt 0 367 377
+function SysRtKernel>>readInt 0 437 447
 params
 locals n neg
  alloc 2
- line 369
+ line 439
  push 0
  storeLocal 0
- line 370
+ line 440
  pushCell SysRtKernel.Pos
  load
  load8
  push 45
  eq
  storeLocal 1
- line 371
+ line 441
  loadLocal 1
  jf 1
- line 371
+ line 441
  pushCell SysRtKernel.Pos
  pushCell SysRtKernel.Pos
  load
@@ -42407,7 +42874,7 @@ locals n neg
  store
  label 1
  label 2
- line 372
+ line 442
  label 3
  pushCell SysRtKernel.Pos
  load
@@ -42421,7 +42888,7 @@ locals n neg
  push 57
  lte
  jf 4
- line 373
+ line 443
  loadLocal 0
  push 10
  mul
@@ -42432,7 +42899,7 @@ locals n neg
  sub
  add
  storeLocal 0
- line 374
+ line 444
  pushCell SysRtKernel.Pos
  pushCell SysRtKernel.Pos
  load
@@ -42441,14 +42908,14 @@ locals n neg
  store
  jump 3
  label 4
- line 375
+ line 445
  pushCell SysRtKernel.Pos
  load
  load8
  push 32
  eq
  jf 5
- line 375
+ line 445
  pushCell SysRtKernel.Pos
  pushCell SysRtKernel.Pos
  load
@@ -42457,27 +42924,27 @@ locals n neg
  store
  label 5
  label 6
- line 376
+ line 446
  loadLocal 1
  jf 7
- line 376
+ line 446
  loadLocal 0
  neg
  jump 8
  label 7
- line 376
+ line 446
  loadLocal 0
  label 8
  ret 1
 end
-function SysRtKernel>>readHex 0 379 385
+function SysRtKernel>>readHex 0 449 455
 params
 locals n
  alloc 1
- line 381
+ line 451
  push 0
  storeLocal 0
- line 382
+ line 452
  label 1
  pushCell SysRtKernel.Pos
  load
@@ -42485,7 +42952,7 @@ locals n
  push 32
  gt
  jf 2
- line 382
+ line 452
  loadLocal 0
  push 4
  shl
@@ -42495,7 +42962,7 @@ locals n
  call SysRtKernel>>hexDigit: 1
  or
  storeLocal 0
- line 382
+ line 452
  pushCell SysRtKernel.Pos
  pushCell SysRtKernel.Pos
  load
@@ -42504,14 +42971,14 @@ locals n
  store
  jump 1
  label 2
- line 383
+ line 453
  pushCell SysRtKernel.Pos
  load
  load8
  push 32
  eq
  jf 3
- line 383
+ line 453
  pushCell SysRtKernel.Pos
  pushCell SysRtKernel.Pos
  load
@@ -42520,25 +42987,25 @@ locals n
  store
  label 3
  label 4
- line 384
+ line 454
  loadLocal 0
  ret 1
 end
-function SysRtKernel>>hexDigit: 1 386 386
+function SysRtKernel>>hexDigit: 1 456 456
 params c
 locals
- line 386
+ line 456
  loadLocal -1
  push 57
  lte
  jf 1
- line 386
+ line 456
  loadLocal -1
  push 48
  sub
  jump 2
  label 1
- line 386
+ line 456
  loadLocal -1
  push 32
  or
@@ -42547,14 +43014,14 @@ locals
  label 2
  ret 1
 end
-function SysRtKernel>>readName 0 388 395
+function SysRtKernel>>readName 0 458 465
 params
 locals k
  alloc 1
- line 390
+ line 460
  push 0
  storeLocal 0
- line 391
+ line 461
  label 1
  pushCell SysRtKernel.Pos
  load
@@ -42562,7 +43029,7 @@ locals k
  push 32
  gt
  jf 2
- line 391
+ line 461
  pushCell SysRtKernel.Buf
  load
  loadLocal 0
@@ -42571,12 +43038,12 @@ locals k
  load
  load8
  store8
- line 391
+ line 461
  loadLocal 0
  push 1
  add
  storeLocal 0
- line 391
+ line 461
  pushCell SysRtKernel.Pos
  pushCell SysRtKernel.Pos
  load
@@ -42585,21 +43052,21 @@ locals k
  store
  jump 1
  label 2
- line 392
+ line 462
  pushCell SysRtKernel.Buf
  load
  loadLocal 0
  add
  push 0
  store8
- line 393
+ line 463
  pushCell SysRtKernel.Pos
  load
  load8
  push 32
  eq
  jf 3
- line 393
+ line 463
  pushCell SysRtKernel.Pos
  pushCell SysRtKernel.Pos
  load
@@ -42608,19 +43075,19 @@ locals k
  store
  label 3
  label 4
- line 394
+ line 464
  pushCell SysRtKernel.Buf
  load
  ret 1
 end
-function SysRtKernel>>readHexName 0 397 407
+function SysRtKernel>>readHexName 0 467 477
 params
 locals k
  alloc 1
- line 399
+ line 469
  push 0
  storeLocal 0
- line 400
+ line 470
  label 1
  pushCell SysRtKernel.Pos
  load
@@ -42628,7 +43095,7 @@ locals k
  push 32
  gt
  jf 2
- line 401
+ line 471
  pushCell SysRtKernel.Buf
  load
  loadLocal 0
@@ -42647,12 +43114,12 @@ locals k
  call SysRtKernel>>hexDigit: 1
  add
  store8
- line 402
+ line 472
  loadLocal 0
  push 1
  add
  storeLocal 0
- line 403
+ line 473
  pushCell SysRtKernel.Pos
  pushCell SysRtKernel.Pos
  load
@@ -42661,21 +43128,21 @@ locals k
  store
  jump 1
  label 2
- line 404
+ line 474
  pushCell SysRtKernel.Buf
  load
  loadLocal 0
  add
  push 0
  store8
- line 405
+ line 475
  pushCell SysRtKernel.Pos
  load
  load8
  push 32
  eq
  jf 3
- line 405
+ line 475
  pushCell SysRtKernel.Pos
  pushCell SysRtKernel.Pos
  load
@@ -42684,36 +43151,36 @@ locals k
  store
  label 3
  label 4
- line 406
+ line 476
  pushCell SysRtKernel.Buf
  load
  ret 1
 end
-function SysRtKernel>>readHexObject: 1 409 421
+function SysRtKernel>>readHexObject: 1 479 491
 params cls
 locals n o k
  alloc 3
- line 412
+ line 482
  call SysRtKernel>>wordLength 0
  push 2
  div
  storeLocal 0
- line 413
+ line 483
  loadLocal -1
  push 1
  loadLocal 0
  call oop-alloc 3
  storeLocal 1
- line 414
+ line 484
  push 0
  storeLocal 2
- line 415
+ line 485
  label 1
  loadLocal 2
  loadLocal 0
  lt
  jf 2
- line 416
+ line 486
  loadLocal 1
  push 24
  add
@@ -42733,12 +43200,12 @@ locals n o k
  call SysRtKernel>>hexDigit: 1
  add
  store8
- line 417
+ line 487
  loadLocal 2
  push 1
  add
  storeLocal 2
- line 418
+ line 488
  pushCell SysRtKernel.Pos
  pushCell SysRtKernel.Pos
  load
@@ -42747,14 +43214,14 @@ locals n o k
  store
  jump 1
  label 2
- line 419
+ line 489
  pushCell SysRtKernel.Pos
  load
  load8
  push 32
  eq
  jf 3
- line 419
+ line 489
  pushCell SysRtKernel.Pos
  pushCell SysRtKernel.Pos
  load
@@ -42763,14 +43230,14 @@ locals n o k
  store
  label 3
  label 4
- line 420
+ line 490
  loadLocal 1
  ret 1
 end
-function SysRtKernel>>oop:at: 2 422 422
+function SysRtKernel>>oop:at: 2 492 492
 params o i
 locals
- line 422
+ line 492
  loadLocal -2
  push 24
  add

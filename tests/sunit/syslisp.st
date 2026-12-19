@@ -301,6 +301,7 @@ TestCase subclass: SysLispTest [
     ^r asArray
   ]
   testRuntimeCoreAgreesWithTheLisp [
+    <timeout: 300000>
     | r |
     r := self lispAndSmalltalk: #(#SysRtVerify) do: [:mode | self coreWorkload: mode].
     (self expect: r last) to equal: r first

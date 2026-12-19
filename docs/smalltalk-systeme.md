@@ -273,7 +273,8 @@ Le noyau Smalltalk n'est plus compilé à chaque démarrage. Il est chargé depu
 - **Chargement** : un module du runtime, `SysRtKernel`, lié par l'objet de l'amorçage. Il remplace la compilation des sources au démarrage de `st`, des harnais et de la page web (`st-load-kernel-items!`).
   - L'objet arrive dans la VM comme l'élément de démarrage nommé `k` (`Vm::set_kernel_object`), que les VM enfants reprennent.
   - Une méthode est construite avec ses objets gardés dans les racines du runtime, puis installée par `method-install!` (vérifiée et gelée) ; un do-it est vérifié puis exécuté.
-  - Si un fichier ne correspond pas (taille, hachage, ordre), rien n'est chargé et le noyau est compilé depuis ses sources. C'est aussi le cas avec `--kernel DIR`.
+  - Un fichier changé depuis l'objet (taille, hachage), ou nouveau, est recompilé après le chargement par le compilateur Smalltalk du noyau chargé (`StLoader class >> reloadKernelFile:` : les variables de classe existantes gardent leur valeur). Les méthodes des fichiers inchangés qui le suivent sont ensuite réinstallées depuis l'objet, pour que leurs redéfinitions restent. L'objet est alors à refaire.
+  - À l'étage 0 et avec `--kernel DIR`, le noyau est encore compilé depuis ses sources par le compilateur Lisp, jusqu'à son retrait.
 - **Point fixe** : le noyau chargé depuis l'objet, ou compilé par le Lisp à l'étage 0, redonne le même objet (`kernel_object_is_a_fixed_point`, sous les deux étages en CI). Un fichier du noyau changé fait réécrire l'objet à côté (`kernel.stobj.new`).
 
 Le noyau compte 235 fichiers. L'objet fait 8,2 Mo (1,8 Mo compressé). Sa production prend 68 à 76 s, et le démarrage sans image passe de 3,9 à 2,75 s.

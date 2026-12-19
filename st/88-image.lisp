@@ -385,6 +385,16 @@
   (set! ip-proc 0)
   (set! ip-ctx 0)
   (set! prim-method 0)
+  ; racines posées par des run! imbriqués en cours (contexte de l'appelant d'une méthode exécutée
+  ; par la prim 242 ou d'un chargement par la prim 205, résultat d'un run! englobant) : de l'ancien
+  ; monde, remises à nil sans changer la pile (chacun retire les siennes en revenant). Le programme
+  ; chargé par le compilateur Smalltalk passe par la prim 242 : sa racine gardait vivant l'ancien
+  ; monde, dont les contextes passaient pour de gros objets jeunes (ST_GC_VERIFY : barrières
+  ; manquantes, 85-optimizerwarm et 88-imagesnapshot)
+  (let ((i 0))
+    (while (< i (vec-len st-roots))
+      (vec-set! st-roots i st-nil)
+      (set! i (+ i 1))))
   (gc!)
   (gc-ensure! (+ 65536 (* 2 (strlen src))))
   (set! run-epoch (+ run-epoch 1))

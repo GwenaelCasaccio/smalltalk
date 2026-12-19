@@ -102,13 +102,14 @@ pub struct StImage {
     pub clock_us: u64,
 }
 
-/// STL_COMPILER=smalltalk : les textes chargés après le noyau (programmes, lignes tapées) sont
-/// compilés par le compilateur écrit en Smalltalk (st/kernel/84-st*.st) au lieu de celui du runtime.
+/// Les textes chargés après le noyau (programmes, lignes tapées) sont compilés par le compilateur
+/// écrit en Smalltalk (st/kernel/84-st*.st), comme dans `st` ; `STL_COMPILER=lisp` : par celui du
+/// runtime, qui disparaît (épique #299, étape 7b).
 fn compiler_after() -> u8 {
-    if std::env::var("STL_COMPILER").is_ok_and(|c| c == "smalltalk") {
-        1
-    } else {
+    if std::env::var("STL_COMPILER").is_ok_and(|c| c == "lisp") {
         0
+    } else {
+        1
     }
 }
 
@@ -150,6 +151,14 @@ pub fn at(us: u64) -> u64 {
     IMAGE.get().expect("image du noyau pas encore construite").clock_us + us
 }
 
+/// Fichiers du noyau (nom, texte), dans l'ordre du chargement
+fn kernel_files() -> Vec<(String, Vec<u8>)> {
+    files("st/kernel", "st")
+        .iter()
+        .map(|p| (p.file_name().unwrap().to_string_lossy().into_owned(), fs::read(p).unwrap()))
+        .collect()
+}
+
 /// Runtime compilé et image du noyau, construits au premier appel (`heap_cells` : mémoire Lisp, la
 /// même pour tous les tests du binaire ; `boot_fs` : système de fichiers pendant le chargement du
 /// noyau).
@@ -165,10 +174,7 @@ pub fn st_image(heap_cells: u64, boot_fs: impl FnOnce() -> Option<Box<dyn vm::fs
             spare_globals: 1024,
         };
         let compiled = compile_runtime(&srcs, "(pilote)", &opts).unwrap_or_else(|e| panic!("runtime : {e}"));
-        let kernel: Vec<(String, Vec<u8>)> = files("st/kernel", "st")
-            .iter()
-            .map(|p| (p.file_name().unwrap().to_string_lossy().into_owned(), fs::read(p).unwrap()))
-            .collect();
+        let kernel = kernel_files();
         // empreinte : code compilé et noyau (une image d'autres sources est refusée)
         let mut parts: Vec<Vec<u8>> = vec![compiled.code.iter().flat_map(|i| i.encode()).flat_map(u64::to_le_bytes).collect()];
         parts.push(heap_cells.to_le_bytes().to_vec());
@@ -220,6 +226,32 @@ pub fn st_image(heap_cells: u64, boot_fs: impl FnOnce() -> Option<Box<dyn vm::fs
 }
 
 impl StImage {
+    /// VM qui charge le noyau sans image, chaque fichier `(nom, texte)` de `appends` allongé du texte
+    /// (`""` : le dernier fichier) : il n'est plus celui de l'objet du noyau compilé, qui est chargé
+    /// puis complété par les nouvelles sources (épique #299, étape 7b), et `load` chargé après le
+    /// noyau ; rien n'est écrit
+    pub fn kernel_vm_with(&self, appends: &[(&str, &str)], load: &str) -> vm::Vm {
+        let kernel = kernel_files();
+        let mut items = vec![format!("{} {} 1 {} {} {}", kernel.len(), compiler_after(), st_jit(), st_gc(), st_opt()).into_bytes()];
+        let last = kernel.last().map(|(n, _)| n.clone()).unwrap_or_default();
+        for (n, mut k) in kernel {
+            for (name, append) in appends {
+                if *name == n || (name.is_empty() && n == last) {
+                    k.extend_from_slice(append.as_bytes());
+                }
+            }
+            items.push(n.into_bytes());
+            items.push(k);
+        }
+        items.push(format!("L{load}").into_bytes());
+        let mut vm = self.compiled.vm(1 << 16).unwrap();
+        vm.set_boot_items(items);
+        if let Some(k) = vm::lang::bootobj::kernel_object() {
+            vm.set_kernel_object(k);
+        }
+        vm
+    }
+
     fn raw_vm(&self, items: Vec<Vec<u8>>, save: bool) -> vm::Vm {
         let mut vm = self.compiled.vm(1 << 16).unwrap();
         vm.set_boot_items(items);

@@ -463,3 +463,24 @@ fn kernel_object_is_a_fixed_point() {
     }
     assert!(text.starts_with(b"stobj 1\n"));
 }
+
+/// Un fichier du noyau changé depuis l'objet (étape 7b) : l'objet est chargé, puis la nouvelle source
+/// recompilée par le compilateur Smalltalk ; les redéfinitions des fichiers suivants restent
+/// (`Object>>error:` de 80-exception.st), les variables de classe existantes gardent leur valeur (la
+/// racine des miroirs de structure)
+#[test]
+fn kernel_object_with_a_changed_file() {
+    let img = common::st_image(1 << 25, || Some(Box::new(stl_fs())));
+    let mut vm = img.kernel_vm_with(
+        &[("10-object.st", "\nObject extend [ kernelObjectProbe [ ^42 ] ]\n")],
+        "Eval [ Transcript showCr: 'probe ' , 7 kernelObjectProbe printString; showCr: (Object >> #error:) source;\n\
+         showCr: 'root ' , StructureMirror system notNil printString ]\n",
+    );
+    vm.set_fs(Box::new(stl_fs()));
+    vm.set_virtual_clock();
+    vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
+    let text = String::from_utf8_lossy(&vm.text()).into_owned();
+    assert!(text.contains("probe 42"), "{text}");
+    assert!(text.contains("error: aString [ ^Error new signal: aString ]"), "{text}");
+    assert!(text.contains("root true"), "{text}");
+}

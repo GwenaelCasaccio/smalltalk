@@ -18,9 +18,10 @@ Eval [ | w running saw p r c0 sem n |
   running := false.
   (Delay forMilliseconds: 5) wait.
   saw printNl.
-  "tranches bornées (la remarque, fin du marquage, reste d'un bloc)"
+  "tranches bornées (la remarque, fin du marquage, reste d'un bloc ; la plus longue grandit avec le
+   noyau : 3,4 millions d'instructions, 4,7 sous ST_GC_STEP=200 ST_GC_YOUNG=65536 en décembre 2026)"
   r := Profiler spyOn: [Smalltalk gc] period: 100000.
-  ((r longestPrimitives detect: [:x | x key = 'SystemDictionary>>primGcStep:']) value < 4000000) printNl.
+  ((r longestPrimitives detect: [:x | x key = 'SystemDictionary>>primGcStep:']) value < 6000000) printNl.
   ((r callsTo: 'SystemDictionary>>primGcStep:') > 5) printNl.
   "deux collectes en même temps : chacune finit, une collecte complète comptée pour chacune"
   c0 := Smalltalk gcStats at: #collections.

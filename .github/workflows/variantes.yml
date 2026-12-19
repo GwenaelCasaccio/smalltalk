@@ -69,8 +69,6 @@ jobs:
             tests: -- --skip smalltalk_programs
           - name: marquage incrémental à petits pas
             env: ST_GC_STEP=200 ST_GC_YOUNG=65536
-          - name: compilateur Smalltalk
-            env: STL_COMPILER=smalltalk
           - name: optimiseur adaptatif au seuil 1
             env: ST_OPT_THRESHOLD=1 ST_JIT_THRESHOLD=1
     steps:
