@@ -4,9 +4,9 @@
 Eval [
   | o src u t s d tool ctrl code sh |
   Smalltalk at: #SessionSecret put: 'motdepasse'.
-  "3 s : le conteneur compile lui-même les plans (épique #299, étape 7c), plus lentement sous les
-   variantes du GC"
-  OutlineSandbox totalMs: 3000.
+  "60 s : le conteneur compile lui-même les plans (épique #299, étape 7c), bien plus lentement sous
+   les variantes du GC ; 3 s seulement pour la boucle sans fin plus bas"
+  OutlineSandbox totalMs: 60000.
   "--- confiance par défaut"
   o := Outline title: 'à moi' do: [:n1 |
     n1 code: 'Smalltalk at: #SessionSecret ifAbsent: [#absent]' language: #smalltalk.
@@ -31,7 +31,9 @@ Eval [
   "le code isolé ne peut rien modifier dans la session"
   (OutlineSandbox evaluateCode: 'Smalltalk at: #Pirate put: 1') printNl.
   (OutlineSandbox evaluateCode: 'Object subclass: #Pirate') printNl.
+  OutlineSandbox totalMs: 3000.
   (OutlineSandbox evaluateCode: '[true] whileTrue') printNl.
+  OutlineSandbox totalMs: 60000.
   (Smalltalk includesKey: #Pirate) printNl.
   "--- outil"
   Fs mkdir: '/t'. Fs chdir: '/t'.
@@ -58,7 +60,10 @@ Eval [
   sh result printNl.
   "tout évaluer : sh sauté"
   sh result: nil.
+  "le calcul fini dans le délai de grâce (sinon il continue en arrière-plan) : lent sous les variantes du GC"
+  ToolJob grace: 600000.
   tool evaluateAll.
+  ToolJob grace: 1000.
   d message printNl.
   sh result printNl.
   ((tool outline allSelect: [:n | n isCode]) collect: [:n | n result]) asArray printNl.
