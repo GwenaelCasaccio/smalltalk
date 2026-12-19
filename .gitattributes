@@ -1,0 +1,7 @@
+# Objets d'amorçage générés (épique #299 : docs/smalltalk-systeme.md). Ils restent dans le dépôt,
+# graines du démarrage sans compilateur Lisp, mais ne se fusionnent pas : le pilote boot-object
+# garde notre côté (git config merge.boot-object.driver true, posé par st/boot/regen.sh --git), puis
+# st/boot/regen.sh les refait ; les tests de point fixe signalent un objet qui n'est plus celui des
+# sources.
+st/boot/kernel.stobj   merge=boot-object -diff linguist-generated
+st/boot/runtime.sysobj merge=boot-object -diff linguist-generated

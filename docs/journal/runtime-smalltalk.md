@@ -468,3 +468,15 @@ Un enfant sans compilateur reçoit un objet compilé par le parent (`o` : `VmWor
 **Mémoire.** Le compilateur Smalltalk compile dans le tas, pas dans la mémoire Lisp. Un très gros source fait mourir l'enfant « tas plein » au lieu de « mémoire Lisp épuisée » (`99-world-lispmem`). Le quota Lisp pendant un chargement se vérifie désormais avec des symboles (`99-world-load`).
 
 **Reste pour 7d.** Les enfants copiés de l'hôte (boucle Smalltalk) compilent encore par la prim 280 (compilateur du runtime). Sous scellé, la prim 237 rend les vraies associations des globales (`value:` les remplacerait). Passer au compilateur Smalltalk demande donc une résolution des noms sans autorité, à faire avec le retrait du compilateur du runtime.
+
+### Étape 7d (#307), première partie : objet du noyau régénéré vite, gardé dans git sans fusion
+
+L'utilisateur voulait d'abord sortir `st/boot/kernel.stobj` (7,8 Mo) de l'historique, à cause des conflits à chaque rebase. Deux faits ont changé la décision :
+- sa génération prenait 96 s (le noyau entier recompilé par le compilateur Smalltalk, environ 33 Ko/s) ;
+- après l'étape 10, il n'y a plus de compilateur Lisp, et l'objet est la seule graine du démarrage : un clone sans lui ne démarre pas.
+
+Décision : il reste dans git, mais sans fusion. Sa génération est accélérée d'abord.
+
+- **Génération répartie.** `KernelObject text` partage les fichiers en 4 parts de taille de source voisine. Chaque part est faite dans une copie du système (`VmWorld new`), comme `TypeCheckRun`, et les sections reviennent en tableau plat (nom, texte, …), que Wire copie (une `Association` revenait en texte). Le texte est identique octet pour octet. Mesures (`ST_BOOT_LISP=1 st --no-image`, 16 cœurs) : 96 s en un seul tenant, 36 s en 4 parts (900 Mo), 41 s en 8 parts (1,1 Go : les copies coûtent). Le plus gros fichier, `99-xsystemzruntime.st` (235 Ko), prend à lui seul environ 7 s. La suite passe par la vitesse du compilateur (#325).
+- **Sans fusion.** `.gitattributes` marque les deux objets comme générés (`-diff`), avec le pilote `boot-object`, qui garde notre côté. `st/boot/regen.sh --git` le déclare dans un clone, et `st/boot/regen.sh` refait les deux objets. Les points fixes de la CI restent le garde-fou.
+- **Tests.** `99-kernelobject-jobs` compare le texte réparti (3 parts) au texte d'un seul tenant sur 4 fichiers. Le point fixe du harnais reste d'un seul tenant (`textOfFiles:`), car les VM enfants y passent par la file déterministe.
