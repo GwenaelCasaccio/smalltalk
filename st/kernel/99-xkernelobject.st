@@ -61,7 +61,7 @@ Object subclass: KernelObject [
     | loads parts sized |
     loads := Array new: n withAll: 0.
     parts := (1 to: n) collect: [:i | OrderedCollection new].
-    sized := (names asArray collect: [:f | (World kernelSource: f) size -> f])
+    sized := (names asArray collect: [:f | ((World kernelSource: f) ifNil: ['']) size -> f])
       sort: [:a :b | a key > b key or: [a key = b key and: [a value <= b value]]]; yourself.
     sized do: [:a | | best |
       best := 1.
@@ -296,6 +296,6 @@ StCompiler subclass: KernelObjectCompiler [
   freshBindings [ ^fresh isNil ifTrue: [#()] ifFalse: [fresh] ]
 ]
 
-"requires: Array Association ByteArray Character CompiledMethod Dictionary Exception ImageWords Metaclass Object
+"requires: Array Association ByteArray Character CompiledMethod Dictionary Error Exception ImageWords Metaclass Object
   OrderedCollection Semaphore SmallInteger StClassNode StClassVariableNode StCompileError StCompiler StDoItNode
   StEvalNode StInstanceVariablesNode StParseError StParser String Symbol UndefinedObject VmWorld World WriteStream"

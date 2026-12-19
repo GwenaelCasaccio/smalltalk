@@ -446,7 +446,9 @@ fn boot_object_is_a_fixed_point() {
 #[test]
 fn kernel_object_is_a_fixed_point() {
     let img = common::st_image(1 << 25, || Some(Box::new(stl_fs())));
-    let mut vm = img.vm(&[Step::Load("Eval [ Transcript show: (KernelObject textOfFiles: World kernelFileNames) ]".into())]);
+    let mut vm = img.vm(&[Step::Load(
+        "Eval [ Transcript show: (KernelObject textOfFiles: World kernelFileNames) ]".into(),
+    )]);
     vm.set_fs(Box::new(stl_fs()));
     vm.set_virtual_clock();
     vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
