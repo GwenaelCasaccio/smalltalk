@@ -34,14 +34,50 @@
 ; --- sources du noyau chargées au démarrage (nom, texte), gardées pour démarrer des mondes depuis
 ; elles sans dépendre du système de fichiers
 (define kernel-sources 0)
-(define (st-load-kernel! name src)
+(define (kernel-source-note! name src)
   (if (= kernel-sources 0) (set! kernel-sources (vec-new)))
   (vec-push! kernel-sources name)
-  (vec-push! kernel-sources src)
+  (vec-push! kernel-sources src))
+(define (st-load-kernel! name src)
+  (kernel-source-note! name src)
+  (st-load-kernel-source! name src))
+(define (st-load-kernel-source! name src)
   ; unité du noyau : catégorie par défaut de ses classes (80-loader : cat-note!)
   (set! load-unit name)
   (let ((r (st-load! src)))
     (set! load-unit 0)
+    r))
+
+; --- objet du noyau compilé (épique #299, étape 7 : st/boot/kernel.stobj, 99-xkernelobject.st),
+; élément de démarrage « k » de la VM (Vm::set_kernel_object) ; absent à l'étage 0 (ST_BOOT_LISP=1)
+(define (kernel-object-item)
+  (let ((len (sys boot-op-item "k" 1 0 0)))
+    (if (< len 0)
+        0
+        (let ((buf (xmalloc (+ len 1))))
+          (sys boot-op-fetch buf len 0 0)
+          (aset! u8 buf len 0)
+          buf))))
+; charge le noyau depuis l'objet (chaîne C) ; -1 si l'objet ne correspond pas aux sources notées (rien
+; n'est fait), 0 si le chargement a échoué, 1 sinon. Remplacée par le chargeur de l'objet de
+; l'amorçage (SysRtKernel>>load:, 99-xsystemzruntime.st) ; ici, à l'étage 0, jamais d'objet
+(define (kernel-object-load! obj)
+  (return -1))
+; les nk sources du noyau (éléments 1 à 2 nk : nom, texte) notées, puis le noyau chargé depuis son
+; objet compilé, ou à défaut compilé depuis ses sources ; 1 si tout s'est bien passé
+(define (st-load-kernel-items! nk)
+  (let ((i 0) (r -1) (obj (kernel-object-item)))
+    (while (< i nk)
+      (kernel-source-note! (boot-item (+ 1 (* 2 i))) (boot-item (+ 2 (* 2 i))))
+      (set! i (+ i 1)))
+    (if obj (begin (set! r (kernel-object-load! obj)) (free obj)))
+    (if (< r 0)
+        (begin
+          (set! r 1)
+          (set! i 0)
+          (while (and (= r 1) (< i nk))
+            (set! r (st-load-kernel-source! (vec-get kernel-sources (* 2 i)) (vec-get kernel-sources (+ 1 (* 2 i)))))
+            (set! i (+ i 1)))))
     r))
 ; fin du chargement du noyau : les classes notées par le chargeur sont rangées dans leurs
 ; catégories (82-categories.st) avant l'image (sinon au premier usage, à chaque démarrage)

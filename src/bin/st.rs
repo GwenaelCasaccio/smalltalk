@@ -759,6 +759,13 @@ fn run() -> Result<ExitCode, String> {
         vm.set_jit(false);
     }
     vm.set_boot_items(boot);
+    // objet du noyau compilé (étape 7 de #299) : seulement pour le noyau embarqué ; sinon, ou s'il ne
+    // correspond pas aux sources, le noyau est compilé depuis elles
+    if kernel_dir_given.is_none()
+        && let Some(k) = vm::lang::bootobj::kernel_object()
+    {
+        vm.set_kernel_object(k);
+    }
     // image : seulement pour le noyau embarqué (un noyau --kernel sert aux essais de bootstrap)
     let image_path = if image && kernel_dir_given.is_none() {
         image_file(&compiled, heap, heap_max, world_template, bootstrap_smalltalk, st_jit, warm)

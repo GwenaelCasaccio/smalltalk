@@ -87,10 +87,7 @@
             ; ancien tas réservé à sa taille maximale, qui part de la taille demandée (--heap)
             (if (> heap-max heap) (begin (set! gc-heap-initial heap) (om-init! heap-max)) (om-init! heap))
             (if (= tmpl 0) (set! st-boot-template 0))
-            (let ((i 0))
-              (while (< i nk)
-                (if (= (st-load-kernel! (boot-item (+ 1 (* 2 i))) (boot-item (+ 2 (* 2 i)))) 0) (trap 9))
-                (set! i (+ i 1))))
+            (if (= (st-load-kernel-items! nk) 0) (trap 9))
             (st-kernel-loaded!)
             (if (= amorce 1) (st-send0 (oop-at (global-find "StCompiler") 1) (st-symbol "recompileKernel")))
             ; caches de l'écran natif emportés par l'image du binaire (Platform class>>warmUpBinaryImage) :

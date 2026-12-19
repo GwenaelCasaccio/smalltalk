@@ -478,6 +478,7 @@ fn clone_vm(
     child.patched = src.patched.clone();
     child.set_originals(src.originals());
     child.debug_info = src.debug_info.clone();
+    child.kernel_object = src.kernel_object.clone();
     child.code_service = src.code_service.as_ref().and_then(|s| s.fork());
     child.jit = src.jit.as_ref().and_then(|j| j.fork());
     child.coverage = src.coverage.clone();
@@ -763,6 +764,7 @@ impl Vm {
             child.patched = self.patched.clone();
             child.set_originals(self.originals());
             child.debug_info = self.debug_info.clone();
+            child.kernel_object = self.kernel_object.clone();
             child.code_service = self.code_service.as_ref().and_then(|s| s.fork());
             child.jit = self.jit.as_ref().and_then(|j| j.fork());
             child.coverage = self.coverage.clone();

@@ -200,6 +200,9 @@ pub struct Vm {
     billed: u64,
     /// Éléments de démarrage (`fs::BOOT_ITEM`) et image sur disque (`fs::IMAGE_LOAD`/`IMAGE_SAVE`).
     boot: Vec<Vec<u8>>,
+    /// Objet du noyau compilé (`st/boot/kernel.stobj`), élément de démarrage nommé `k` : partagé
+    /// avec les VM enfants (épique #299, étape 7)
+    kernel_object: Option<std::sync::Arc<[u8]>>,
     /// Métadonnées de débogage encodées (`fs::DEBUG_INFO`, `Vm::set_debug_info`).
     /// partagées avec les VM copiées (remplacées d'un bloc, jamais modifiées sur place)
     debug_info: std::sync::Arc<Vec<u8>>,
@@ -405,6 +408,7 @@ impl Vm {
             hide_from: None,
             billed: 0,
             boot: Vec::new(),
+            kernel_object: None,
             debug_info: Default::default(),
             image: None,
             image_mem: None,
@@ -1845,6 +1849,12 @@ impl Vm {
         self.boot = items;
     }
 
+    /// Objet du noyau compilé, lu par le programme comme l'élément de démarrage `k` (`fs::BOOT_ITEM`) ;
+    /// les VM enfants le reprennent.
+    pub fn set_kernel_object(&mut self, object: std::sync::Arc<[u8]>) {
+        self.kernel_object = Some(object);
+    }
+
     /// Métadonnées de débogage lues par le programme (`fs::DEBUG_INFO` ; `Compiled::vm` les pose).
     pub fn set_debug_info(&mut self, bytes: Vec<u8>) {
         self.debug_info = std::sync::Arc::new(bytes);
@@ -2274,6 +2284,15 @@ impl Vm {
             }
             fs::BOOT_ITEM => {
                 let a = String::from_utf8_lossy(&self.mem.read_bytes(p1, l1)?).into_owned();
+                if a.trim() == "k" {
+                    return Ok(match &self.kernel_object {
+                        Some(k) => {
+                            self.sys_result = k.to_vec();
+                            k.len() as i64
+                        }
+                        None => -fs::ENOENT,
+                    });
+                }
                 match a.trim().parse::<usize>().ok().and_then(|i| self.boot.get(i)) {
                     Some(item) => {
                         self.sys_result = item.clone();

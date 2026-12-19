@@ -98,10 +98,11 @@ jobs:
       - name: tests (Smalltalk, bureau réel)
         if: matrix.part == 'smalltalk'
         run: cargo test --release --no-fail-fast --test smalltalk --test tui
-      # amorçage (épique #299, étape 6) : le runtime tout en Lisp (étage 0) reproduit l'objet aussi
+      # amorçage (épique #299, étapes 6 et 7) : le runtime tout en Lisp et le noyau compilé depuis
+      # ses sources (étage 0) reproduisent les deux objets aussi (runtime.sysobj, kernel.stobj)
       - name: amorçage, étage 0
         if: matrix.part == 'smalltalk'
-        run: ST_BOOT_LISP=1 cargo test --release --test smalltalk boot_object_is_a_fixed_point
+        run: ST_BOOT_LISP=1 cargo test --release --test smalltalk is_a_fixed_point
       # toutes les cibles de `cargo test` sauf les deux de l'autre job (tests/fuzz.rs demande la
       # feature fuzz : job fuzz)
       - name: tests (les autres)
