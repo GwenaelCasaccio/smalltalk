@@ -3774,10 +3774,15 @@ Object subclass: SysRuntime [
   ]
   SysRtImage class >> imageStart: src [
     <lisp: ''image-start!''>
-    | asm cls m ctx |
+    | asm cls m ctx i |
     Lisp at: ''ip-proc'' put: 0.
     Lisp at: ''ip-ctx'' put: 0.
     Lisp at: ''prim-method'' put: 0.
+    "racines des run! imbriqués en cours (appelant d''une méthode de la prim 242 : programme chargé par
+     le compilateur Smalltalk, résultat d''un run! englobant) : de l''ancien monde, remises à nil sans
+     changer la pile ; sinon l''ancien monde restait vivant (ST_GC_VERIFY, 85-optimizerwarm)"
+    i := 0.
+    [i < (Memory at: (Lisp at: ''st-roots'') + 8)] whileTrue: [Lisp call: ''vec-set!'' with: (Lisp at: ''st-roots'') with: i with: (Lisp at: ''st-nil''). i := i + 1].
     Lisp call: ''gc!''.
     Lisp call: ''gc-ensure!'' with: 65536 + (2 * (Lisp call: ''strlen'' with: src)).
     Lisp at: ''run-epoch'' put: (Lisp at: ''run-epoch'') + 1.

@@ -185,9 +185,14 @@
                (set! load-capture saved-capture)
                ; le chargement en cours (celui qui appelle loadSource:) garde son propre état
                (set! load-ok saved-ok)
-               (ctx-load! (root-get idx))
-               (set-vec-len! st-roots idx)
-               (gc-ensure! (+ 64 (sb-len errs)))
-               (prim-return! argc (if ok st-nil (st-string (sb-str errs)))))
+               ; image importée pendant le chargement : l'appelant était de l'ancien monde
+               ; (image-start! a remis sa racine à nil), run! s'arrête
+               (if (= (root-get idx) st-nil)
+                   (begin (set-vec-len! st-roots idx) 1)
+                   (begin
+                     (ctx-load! (root-get idx))
+                     (set-vec-len! st-roots idx)
+                     (gc-ensure! (+ 64 (sb-len errs)))
+                     (prim-return! argc (if ok st-nil (st-string (sb-str errs)))))))
              0)))))
       (else prim-unknown))))

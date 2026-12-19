@@ -35958,7 +35958,7 @@ locals
  ret 1
 end
 module SysRtImage
-source 25471
+source 25946
 SysModule subclass: SysRtImage [
   SysRtImage class >> isImageWordIn: s w: w [
     <lisp: 'image-word-in?'>
@@ -36285,10 +36285,15 @@ SysModule subclass: SysRtImage [
   ]
   SysRtImage class >> imageStart: src [
     <lisp: 'image-start!'>
-    | asm cls m ctx |
+    | asm cls m ctx i |
     Lisp at: 'ip-proc' put: 0.
     Lisp at: 'ip-ctx' put: 0.
     Lisp at: 'prim-method' put: 0.
+    "racines des run! imbriqués en cours (appelant d'une méthode de la prim 242 : programme chargé par
+     le compilateur Smalltalk, résultat d'un run! englobant) : de l'ancien monde, remises à nil sans
+     changer la pile ; sinon l'ancien monde restait vivant (ST_GC_VERIFY, 85-optimizerwarm)"
+    i := 0.
+    [i < (Memory at: (Lisp at: 'st-roots') + 8)] whileTrue: [Lisp call: 'vec-set!' with: (Lisp at: 'st-roots') with: i with: (Lisp at: 'st-nil'). i := i + 1].
     Lisp call: 'gc!'.
     Lisp call: 'gc-ensure!' with: 65536 + (2 * (Lisp call: 'strlen' with: src)).
     Lisp at: 'run-epoch' put: (Lisp at: 'run-epoch') + 1.
@@ -39360,10 +39365,10 @@ locals p n ok
  loadLocal 2
  ret 1
 end
-function image-start! 1 325 349
+function image-start! 1 325 354
 params src
-locals asm cls m ctx
- alloc 4
+locals asm cls m ctx i
+ alloc 5
  line 328
  pushGlobal ip-proc
  push 0
@@ -39376,10 +39381,38 @@ locals asm cls m ctx
  pushGlobal prim-method
  push 0
  store
- line 331
+ line 334
+ push 0
+ storeLocal 4
+ line 335
+ label 1
+ loadLocal 4
+ pushGlobal st-roots
+ load
+ push 8
+ add
+ load
+ lt
+ jf 2
+ line 335
+ pushGlobal st-roots
+ load
+ loadLocal 4
+ pushGlobal st-nil
+ load
+ call vec-set! 3
+ pop
+ line 335
+ loadLocal 4
+ push 1
+ add
+ storeLocal 4
+ jump 1
+ label 2
+ line 336
  call gc! 0
  pop
- line 332
+ line 337
  push 65536
  push 2
  loadLocal -1
@@ -39388,31 +39421,31 @@ locals asm cls m ctx
  add
  call gc-ensure! 1
  pop
- line 333
+ line 338
  pushGlobal run-epoch
  pushGlobal run-epoch
  load
  push 1
  add
  store
- line 334
+ line 339
  call sched-ensure-main! 0
  pop
- line 335
+ line 340
  push 0
  push 0
  call asm-new 2
  storeLocal 0
- line 336
+ line 341
  pushStr 496d6167654c6f61646572
  call global-find 1
  storeLocal 1
- line 337
+ line 342
  loadLocal 0
  push 4
  call asm-reserve! 2
  pop
- line 338
+ line 343
  loadLocal 0
  push 15
  loadLocal 0
@@ -39422,14 +39455,14 @@ locals asm cls m ctx
  push 1
  call asm-op! 4
  pop
- line 339
+ line 344
  loadLocal 0
  push 17
  push 0
  push 0
  call asm-op! 4
  pop
- line 340
+ line 345
  loadLocal 0
  pushGlobal st-nil
  load
@@ -39437,7 +39470,7 @@ locals asm cls m ctx
  load
  call asm-finish! 3
  storeLocal 2
- line 341
+ line 346
  loadLocal 2
  pushGlobal st-nil
  load
@@ -39447,59 +39480,59 @@ locals asm cls m ctx
  load
  call new-context 4
  storeLocal 3
- line 342
+ line 347
  pushGlobal ip-ctx
  loadLocal 3
  store
- line 343
+ line 348
  call ctx-cache! 0
  pop
- line 344
+ line 349
  pushGlobal ip-pc
  push 0
  store
- line 345
+ line 350
  pushGlobal ip-sp
  push 6
  store
- line 346
+ line 351
  loadLocal 1
- jf 1
- line 346
+ jf 3
+ line 351
  loadLocal 1
  push 32
  add
  load
- jump 2
- label 1
- line 346
+ jump 4
+ label 3
+ line 351
  pushGlobal st-nil
  load
- label 2
+ label 4
  call SysRtImage>>push: 1
  pop
- line 347
+ line 352
  loadLocal -1
  call st-string 1
  call SysRtImage>>push: 1
  pop
- line 348
+ line 353
  call st-irq-unmask! 0
  ret 1
 end
-function SysRtImage>>isImm: 1 350 354
+function SysRtImage>>isImm: 1 355 359
 params o
 locals
- line 353
+ line 358
  loadLocal -1
  push 3
  and
  ret 1
 end
-function SysRtImage>>oopFmt: 1 355 359
+function SysRtImage>>oopFmt: 1 360 364
 params o
 locals
- line 358
+ line 363
  loadLocal -1
  push 16
  add
@@ -39508,10 +39541,10 @@ locals
  and
  ret 1
 end
-function SysRtImage>>oopAt:i: 2 360 365
+function SysRtImage>>oopAt:i: 2 365 370
 params o i
 locals
- line 364
+ line 369
  loadLocal -2
  loadLocal -1
  push 3
@@ -39522,46 +39555,46 @@ locals
  load
  ret 1
 end
-function SysRtImage>>stBool: 1 366 370
+function SysRtImage>>stBool: 1 371 375
 params b
 locals
- line 369
+ line 374
  loadLocal -1
  jf 1
- line 369
+ line 374
  pushGlobal st-true
  load
  jump 2
  label 1
- line 369
+ line 374
  pushGlobal st-false
  load
  label 2
  ret 1
 end
-function SysRtImage>>isPtr: 1 371 375
+function SysRtImage>>isPtr: 1 376 380
 params o
 locals
- line 374
+ line 379
  loadLocal -1
  push 3
  and
  not
  ret 1
 end
-function SysRtImage>>isInt: 1 376 380
+function SysRtImage>>isInt: 1 381 385
 params o
 locals
- line 379
+ line 384
  loadLocal -1
  push 1
  and
  ret 1
 end
-function SysRtImage>>oopByteAt:i: 2 381 385
+function SysRtImage>>oopByteAt:i: 2 386 390
 params o i
 locals
- line 384
+ line 389
  loadLocal -2
  push 24
  add
@@ -39570,10 +39603,10 @@ locals
  load8
  ret 1
 end
-function SysRtImage>>ctxAtPut:i:v: 3 386 392
+function SysRtImage>>ctxAtPut:i:v: 3 391 397
 params o i v
 locals
- line 391
+ line 396
  loadLocal -3
  loadLocal -2
  push 3
@@ -39586,37 +39619,37 @@ locals
  push 0
  ret 1
 end
-function SysRtImage>>max:b: 2 393 396
+function SysRtImage>>max:b: 2 398 401
 params a b
 locals
- line 395
+ line 400
  loadLocal -2
  loadLocal -1
  gt
  jf 1
- line 395
+ line 400
  loadLocal -2
  jump 2
  label 1
- line 395
+ line 400
  loadLocal -1
  label 2
  ret 1
 end
-function SysRtImage>>intVal: 1 397 401
+function SysRtImage>>intVal: 1 402 406
 params o
 locals
- line 400
+ line 405
  loadLocal -1
  push 1
  shr
  ret 1
 end
-function SysRtImage>>arg:i: 2 402 406
+function SysRtImage>>arg:i: 2 407 411
 params argc i
 locals oopAt:i:/o oopAt:i:/i
  alloc 2
- line 405
+ line 410
  pushGlobal ip-ctx
  load
  storeLocal 0
@@ -39639,10 +39672,10 @@ locals oopAt:i:/o oopAt:i:/i
  load
  ret 1
 end
-function SysRtImage>>argSlot:i: 2 407 410
+function SysRtImage>>argSlot:i: 2 412 415
 params argc i
 locals
- line 409
+ line 414
  pushGlobal ip-sp
  load
  loadLocal -2
@@ -39653,11 +39686,11 @@ locals
  sub
  ret 1
 end
-function SysRtImage>>push: 1 411 415
+function SysRtImage>>push: 1 416 420
 params v
 locals ctxAtPut:i:v:/o ctxAtPut:i:v:/i
  alloc 2
- line 413
+ line 418
  pushGlobal ip-ctx
  load
  storeLocal 0
@@ -39673,7 +39706,7 @@ locals ctxAtPut:i:v:/o ctxAtPut:i:v:/i
  add
  loadLocal -1
  store
- line 414
+ line 419
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -39683,10 +39716,10 @@ locals ctxAtPut:i:v:/o ctxAtPut:i:v:/i
  push 0
  ret 1
 end
-function SysRtImage>>oopSize: 1 416 420
+function SysRtImage>>oopSize: 1 421 425
 params o
 locals
- line 419
+ line 424
  loadLocal -1
  push 16
  add
@@ -39695,27 +39728,27 @@ locals
  shr
  ret 1
 end
-function SysRtImage>>min:b: 2 421 424
+function SysRtImage>>min:b: 2 426 429
 params a b
 locals
- line 423
+ line 428
  loadLocal -2
  loadLocal -1
  lt
  jf 1
- line 423
+ line 428
  loadLocal -2
  jump 2
  label 1
- line 423
+ line 428
  loadLocal -1
  label 2
  ret 1
 end
-function SysRtImage>>isFloat: 1 425 429
+function SysRtImage>>isFloat: 1 430 434
 params o
 locals
- line 428
+ line 433
  loadLocal -1
  push 7
  and
@@ -39723,44 +39756,44 @@ locals
  eq
  ret 1
 end
-function SysRtImage>>oopClass: 1 430 435
+function SysRtImage>>oopClass: 1 435 440
 params o
 locals
- line 434
+ line 439
  loadLocal -1
  push 3
  and
  push 0
  eq
  jf 1
- line 434
+ line 439
  loadLocal -1
  load
  jump 2
  label 1
- line 434
+ line 439
  loadLocal -1
  push 1
  and
  push 1
  eq
  jf 3
- line 434
+ line 439
  pushGlobal cls-smallint
  load
  jump 4
  label 3
- line 434
+ line 439
  pushGlobal cls-smallfloat
  load
  label 4
  label 2
  ret 1
 end
-function SysRtImage>>oopByteAtPut:i:v: 3 436 440
+function SysRtImage>>oopByteAtPut:i:v: 3 441 445
 params o i v
 locals
- line 439
+ line 444
  loadLocal -3
  push 24
  add
@@ -39771,10 +39804,10 @@ locals
  push 0
  ret 1
 end
-function SysRtImage>>stInt: 1 441 445
+function SysRtImage>>stInt: 1 446 450
 params n
 locals
- line 444
+ line 449
  loadLocal -1
  push 1
  shl
@@ -39782,10 +39815,10 @@ locals
  or
  ret 1
 end
-function SysRtImage>>primReturn:v: 2 446 452
+function SysRtImage>>primReturn:v: 2 451 457
 params argc v
 locals
- line 449
+ line 454
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -39794,11 +39827,11 @@ locals
  add
  sub
  store
- line 450
+ line 455
  loadLocal -1
  call SysRtImage>>push: 1
  pop
- line 451
+ line 456
  push 1
  ret 1
 end
