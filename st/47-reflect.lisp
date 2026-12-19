@@ -1011,9 +1011,10 @@
        (prim-return! argc (st-bool st-quit)))
       ((240)
        ; StLoader class>>primLoadError: ligne message: texte → affiche « error line N: texte » comme
-       ; le chargeur du runtime (en rouge en session interactive)
+       ; le chargeur du runtime (en rouge en session interactive), ou dans le tampon des erreurs
+       ; capturées (load-capture : conteneur démarré à vide, prim 205), comme load-error!
        (if (and (int? (arg! argc 1)) (bytes-obj? (arg! argc 2)))
-           (begin (load-error-out! (int-val (arg! argc 1)) (oop-cstr (arg! argc 2))) (prim-return! argc rcv))
+           (begin (load-error! (int-val (arg! argc 1)) (oop-cstr (arg! argc 2))) (prim-return! argc rcv))
            0))
       ((241)
        ; Compiler class>>primUseSmalltalk: bool (nil : lecture) → ancien réglage (voir st-compiler)

@@ -540,12 +540,28 @@ Object subclass: VmWorld [
     suspended := false.
     [self awaitUntimed] on: WorldError do: [:e | nil]
   ]
+  "évaluation pour un enfant démarré depuis des sources : o, le do-it enveloppé compilé ici au format
+   de l'objet du noyau (KernelObject, étape 7b de #299 : l'enfant n'a pas besoin de compilateur), ou
+   ! et l'erreur de compilation, puis un octet nul et le texte (repli d'un runtime qui ne lit pas
+   l'objet)"
+  "l'enfant a-t-il un compilateur (84-stcompiler.st dans ses fichiers) ? sinon ses évaluations
+   sont compilées ici (objectRequest:)"
+  childCompiles [ ^bootSources notNil and: [bootSources includes: #'84-stcompiler.st'] ]
+  objectRequest: aString [
+    | src r |
+    src := '| worldValue worldError |' , (String with: Character lf) , 'worldValue := [[' , (String with: Character lf) ,
+      aString , (String with: Character lf) ,
+      '] value] on: Error do: [:e | worldError := e messageText. nil].' , (String with: Character lf) ,
+      '{worldValue. [worldValue printString] on: Error do: [:e | ''an object'']. worldError}'.
+    r := KernelObject doItObjectOf: src.
+    ^'o' , ((r isKindOf: StCompileError) ifTrue: ['!' , r messageText] ifFalse: [r]) , (String with: (Character value: 0)) , aString
+  ]
   "demande : Wire, ou pour un enfant démarré depuis des sources, un octet (e l s q) et le texte"
   encodeRequest: anArray [
     | k |
     raw == true ifFalse: [^Wire encode: anArray].
     k := anArray first.
-    k = #eval ifTrue: [^'e' , (anArray at: 2)].
+    k = #eval ifTrue: [^self childCompiles ifTrue: ['e' , (anArray at: 2)] ifFalse: [self objectRequest: (anArray at: 2)]].
     k = #load ifTrue: [^'l' , (anArray at: 2)].
     k = #seal ifTrue: [^'s'].
     k = #quota ifTrue: [^'q' , (anArray at: 2) printString].
@@ -810,6 +826,6 @@ Delay class extend [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Character Delay DelayQueue Dictionary DomainError Error FileError Fs IdentityDictionary
-  Integer Job LowSpaceWatcher Object OrderedCollection Platform Primitive PrimitiveServer Processor
-  RemotePort ReplicaWorld RpcVmTransport Semaphore Smalltalk String Transcript Vat VatConnection WeakRegistry
-  Wire World WriteStream"
+  Integer Job KernelObject LowSpaceWatcher Object OrderedCollection Platform Primitive PrimitiveServer
+  Processor RemotePort ReplicaWorld RpcVmTransport Semaphore Smalltalk StCompileError String Transcript Vat
+  VatConnection WeakRegistry Wire World WriteStream"

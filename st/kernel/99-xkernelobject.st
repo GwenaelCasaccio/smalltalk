@@ -24,7 +24,7 @@
    block (puis une méthode)."
 
 Object subclass: KernelObject [
-  | out source |
+  | out source fresh |
   KernelObject class >> version [ <constant> ^1 ]
   "texte de l'objet pour tout le noyau"
   KernelObject class >> text [ ^self textOfFiles: World kernelFileNames ]
@@ -34,6 +34,25 @@ Object subclass: KernelObject [
     s nextPutAll: 'stobj '; print: self version; nl.
     names do: [:f | s nextPutAll: (self textOfFile: f)].
     ^s contents
+  ]
+  "do-it compilé ici pour un conteneur démarré à vide (VmWorld, demande o : son noyau n'a pas
+   forcément de compilateur, étape 7b) : la méthode au format de l'objet ; ses noms libres sont des
+   globales de l'enfant (liaisons fraîches de KernelObjectCompiler : rien n'est créé ni refusé ici) ;
+   StCompileError si le texte ne compile pas"
+  KernelObject class >> doItObjectOf: aString [
+    | node c m |
+    node := [StParser parseDoIt: aString] on: StParseError do: [:e | ^StCompileError line: e line message: e messageText].
+    c := KernelObjectCompiler new.
+    m := c compileDoItTemporaries: node temporaries statements: node statements in: UndefinedObject.
+    m isNil ifTrue: [^StCompileError line: c errorLine message: c errorMessage].
+    m instVarAt: 9 put: aString.
+    ^self new methodText: m fresh: c freshBindings
+  ]
+  methodText: m fresh: aCollection [
+    fresh := aCollection.
+    out := WriteStream on: (String new: 4096).
+    self method: m source: nil.
+    ^out contents
   ]
   "section d'un fichier (sans l'en-tête)"
   KernelObject class >> textOfFile: aName [ ^self new fileText: aName source: (World kernelSource: aName) ]
@@ -180,6 +199,7 @@ Object subclass: KernelObject [
   "une liaison : globale (par son nom) ou variable de classe (classe qui la définit)"
   binding: a in: aClass [
     | g c |
+    (fresh notNil and: [fresh anySatisfy: [:e | e == a]]) ifTrue: [^out nextPutAll: 'global '; nextPutAll: a key; nl].
     g := StCompiler primGlobalAt: a key create: false.
     g == a ifTrue: [^out nextPutAll: 'global '; nextPutAll: a key; nl].
     c := aClass class == Metaclass ifTrue: [aClass instanceClass] ifFalse: [aClass].
@@ -201,4 +221,23 @@ Object subclass: KernelObject [
     ^s contents
   ]
 ]
-"requires: Array Association ByteArray Character CompiledMethod ImageWords Metaclass Object SmallInteger StClassNode StClassVariableNode StCompiler StDoItNode StEvalNode StInstanceVariablesNode StParser String Symbol UndefinedObject World WriteStream"
+
+"compilateur d'un do-it pour un autre système (KernelObject class>>doItObjectOf:) : chaque nom libre
+ reçoit une liaison fraîche, la même pour un même nom, écrite « global NOM » et résolue par l'enfant"
+StCompiler subclass: KernelObjectCompiler [
+  | fresh |
+  globalAssociation: aSymbol [
+    | a |
+    a := self classVarAt: aSymbol.
+    a isNil ifFalse: [^a].
+    fresh isNil ifTrue: [fresh := OrderedCollection new].
+    a := fresh detect: [:e | e key == aSymbol] ifNone: [nil].
+    a isNil ifTrue: [a := Association key: aSymbol value: nil. fresh add: a].
+    ^a
+  ]
+  freshBindings [ ^fresh isNil ifTrue: [#()] ifFalse: [fresh] ]
+]
+
+"requires: Array Association ByteArray Character CompiledMethod ImageWords Metaclass Object OrderedCollection
+  SmallInteger StClassNode StClassVariableNode StCompileError StCompiler StDoItNode StEvalNode
+  StInstanceVariablesNode StParseError StParser String Symbol UndefinedObject World WriteStream"
