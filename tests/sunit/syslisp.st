@@ -8,7 +8,17 @@ TestCase subclass: SysLispTest [
   "compilateur des modules du runtime migrés (étape 5), compilés une fois"
   Runtime := nil.
   runtime [
-    ^Runtime ifNil: [Runtime := SysRuntime compiler]
+    ^self runtime: SysRuntime moduleNames
+  ]
+  "un compilateur qui a installé ces modules seulement (chacun se compile en quelques secondes de
+   temps virtuel)"
+  runtime: names [
+    | c |
+    Runtime isNil ifTrue: [Runtime := Dictionary new].
+    ^Runtime at: names asArray ifAbsentPut: [
+      c := SysCompiler new.
+      names do: [:m | c load: (SysRuntime sourceOf: m) named: m].
+      c]
   ]
   lisp: aString [ ^LispEnvironment runtime evaluate: aString ]
   "instructions de la VM exécutées par 1000 tours de l'expression (Lisp) e"
@@ -189,9 +199,10 @@ TestCase subclass: SysLispTest [
       '123456789012345678901234567890' asNumber - 1. (1.5 + 2.25) printString. 3.7 truncated. 0.1 hash. (1/3) asFloat printString. 1.0e300 printString}
   ]
   testRuntimeModulesSwitch [
+    <timeout: 600000>
     | c defs before |
     c := self runtime.
-    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers #SysRtDbCodec).
+    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify).
     SysRuntime moduleNames do: [:m | (self expect: m -> (c modeOf: m)) to equal: m -> #lisp].
     defs := (LispEnvironment runtime functions select: [:f | f name = 'cp-lower']) size.
     before := self workload.
@@ -211,7 +222,7 @@ TestCase subclass: SysLispTest [
    89-db.st (slowOnly), même ordre des références, mêmes objets relus"
   testRuntimeDbCodecAgreesWithItsSmalltalk [
     | c schema fast slow objs oids refs res values samples dict cyc |
-    c := self runtime.
+    c := self runtime: #(#SysRtDbCodec).
     schema := DbSchema new.
     fast := DbCodec on: schema.
     slow := (DbCodec on: schema) slowOnly: true; yourself.
@@ -246,6 +257,35 @@ TestCase subclass: SysLispTest [
        (self expect: o class -> bytes) to equal: o class -> (slow encode: o refs: refs)]]
       ensure: [c use: #lisp for: #SysRtDbCodec]
   ]
+  "installation et vérification des méthodes, changement de forme, refus, ports, vats légers,
+   capacités : ce qui passe par le module de 21-26 (suffixe : nom de la classe créée)"
+  coreWorkload: suffix [
+    | k o r v |
+    k := Object subclass: ('SysRtProbe' , suffix) asSymbol.
+    k instanceVariableNames: 'a'.
+    k compile: 'a ^a'. k compile: 'a: x a := x'.
+    o := k new a: 5.
+    k instanceVariableNames: 'a b'.
+    k compile: 'b ^b'.
+    r := OrderedCollection new.
+    r add: o a; add: o b; add: k instSize.
+    r add: ([k compile: 'p <primitive: #noSuchPrimitive> ^1'. #installed] on: Error do: [:e | e class name]).
+    r add: ((Primitive record: [3 + 4. 'abc' size. Smalltalk classGeneration]) collect: [:c | c first]) asArray.
+    v := Vat light.
+    r add: (v run: [3 + 4]) wait.
+    r add: (Fs useCapability: Capability system during: [(v run: [Processor activeProcess environment includesKey: #capability]) wait]).
+    v stop.
+    ^r asArray
+  ]
+  testRuntimeCoreAgreesWithTheLisp [
+    | c before after |
+    c := self runtime: #(#SysRtVerify).
+    before := self coreWorkload: 'Lisp'.
+    [c use: #smalltalk for: #SysRtVerify.
+     after := self coreWorkload: 'Sys']
+      ensure: [c use: #lisp for: #SysRtVerify].
+    (self expect: after) to equal: before
+  ]
   "la source Lisp d'origine, sous le nom tl-orig-NOM"
   original: aName [
     | src head |
@@ -258,7 +298,7 @@ TestCase subclass: SysLispTest [
   "faux objets d'octets hors du tas (taille dans la méta, octets après) : ASCII, UTF-8 valide et
    invalide, marques de combinaison"
   setUpStrings [
-    self runtime.
+    self runtime: #(#SysRtUnicode).
     #('u8-size' 'u8-store!' 'u8-decode-raw' 'u8-decode' 'cp-valid?' 'cp-lower' 'cp-upper' 'cp-is-upper?' 'cp-is-lower?'
       'cp-letter?' 'cp-width' 'u8-count' 'u8-valid?' 'u8-ascii?' 'u8-byte-index' 'u8-case-into!' 'u8-reverse-into!'
       'ci-find-u' 'u8-width-upto' 'u8-byte-at-column' 'u8-prev-start' 'u8-prev-char' 'u8-next-char') do: [:n | self original: n].
@@ -306,7 +346,7 @@ TestCase subclass: SysLispTest [
   ]
   "magnitudes aléatoires (octets, poids fort non nul, quatre octets nuls après) et empreinte d'un tampon"
   setUpNumbers [
-    self runtime.
+    self runtime: #(#SysRtNumbers).
     #('lg-add!' 'lg-sub!' 'lg-cmp' 'lg-mul!' 'lg-divmod!' 'lg-trim' 'lg-small?' 'lg-small-val' 'fl-hash' 'fl-int-ok?' 'lg-mul-cost'
       'lg-div-too-long?' 'lg-chunk-digits' 'lg-pow') do: [:n | self original: n].
     self lisp: '(lg-ensure! 256)'.
@@ -381,9 +421,16 @@ TestCase subclass: SysLispTest [
     (self expect: [c use: #smalltalk for: #SysTrBad2]) to raise: SysCompileError.
     (self expect: (self lisp: '(u8-size 70000)')) to equal: 4
   ]
+  "accesseurs des structures du Lisp : accès à la mémoire au décalage du champ"
+  testStructAccessors [
+    | t |
+    t := SysLispTranslator translateSource: '(define (tl-r v) (set-vec-len! v (+ (vec-len v) 1)) (vec-data v))' module: #SysTrStruct.
+    (self expect: (t source includesSubstring: 'Memory at: v + 8 put: (Memory at: v + 8) + 1')) to beTrue.
+    (self expect: (t source includesSubstring: '^Memory at: v')) to beTrue
+  ]
   "--- refus : une forme non traduite est désignée, jamais traduite à moitié"
   testRefusals [
-    #(#('(define (tl-r x) (vec-len x))' 'fonction inconnue')
+    #(#('(define (tl-r x) (vec-zork x))' 'fonction inconnue')
       #('(define (tl-r x) (zork x))' 'fonction inconnue')
       #('(define (tl-r x) (+ (begin (set! x 1) x) 2))' 'ne s''écrit pas ici')
       #('(define (tl-r x) (set! mc-size 3))' 'pliée')

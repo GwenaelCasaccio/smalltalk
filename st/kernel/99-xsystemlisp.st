@@ -723,6 +723,28 @@ Object subclass: SysLispTranslator [
      et Sys op:… dans l'ordre de la forme Lisp"
     ^{#prim. spec first. spec at: 2. ((spec at: 3) collect: [:k | self resolve: (args at: k)]) asArray}
   ]
+  "accesseur d'une structure du Lisp, (vec-len v) ou (set-vec-len! v n) : le Lisp le compile en
+   accès à la mémoire, la forme équivalente (load/store au décalage du champ) est traduite ; nil si
+   ce n'en est pas un"
+  structAccess: x [
+    | n setter base k |
+    n := x first asString.
+    setter := (n startsWith: 'set-') and: [n last = $!].
+    base := setter ifTrue: [n copyFrom: 5 to: n size - 1] ifFalse: [n].
+    k := 0.
+    [k := base indexOf: $- startingAt: k + 1. k > 0] whileTrue: [ | st field |
+      st := lispEnv structNamed: (base copyFrom: 1 to: k - 1).
+      st notNil ifTrue: [
+        field := st fields detect: [:f | f name = (base copyFrom: k + 1 to: base size)] ifNone: [nil].
+        field notNil ifTrue: [ | addr |
+          addr := {#+. x at: 2. field offset}.
+          field isStruct ifTrue: [^setter ifTrue: [nil] ifFalse: [x size = 2 ifTrue: [addr] ifFalse: [nil]]].
+          setter ifTrue: [x size = 3 ifFalse: [^nil].
+            ^field type = 'i64' ifTrue: [{#store. addr. x at: 3}] ifFalse: [{#store. field type asSymbol. addr. x at: 3}]].
+          x size = 2 ifFalse: [^nil].
+          ^field type = 'i64' ifTrue: [{#load. addr}] ifFalse: [{#load. field type asSymbol. addr}]]]].
+    ^nil
+  ]
   "appel d'une fonction : du module (self), ou du Lisp (Lisp call:, 4 arguments au plus)"
   call: x [
     | n args f |
@@ -733,7 +755,10 @@ Object subclass: SysLispTranslator [
       (d at: 2) size - 1 = args size ifFalse: [^self refuse: x because: n , ' prend ' , ((d at: 2) size - 1) printString , ' arguments'].
       ^{#self. selectors at: n. args}].
     f := lispEnv functionNamed: n.
-    f isNil ifTrue: [^self refuse: x because: 'fonction inconnue (macro, accesseur de structure ou forme non traduite)'].
+    f isNil ifTrue: [ | acc |
+      acc := self structAccess: x.
+      acc notNil ifTrue: [^self resolve: acc].
+      ^self refuse: x because: 'fonction inconnue (macro, accesseur de structure ou forme non traduite)'].
     f params size = args size ifFalse: [^self refuse: x because: n , ' prend ' , f params size printString , ' arguments'].
     args size > 4 ifTrue: [^self refuse: x because: 'Lisp call: prend 4 arguments au plus'].
     ^{#lcall. n. args}
