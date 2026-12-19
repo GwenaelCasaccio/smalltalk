@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use vm::lang::{CompileOptions, Compiled, compile_named};
+use vm::lang::{CompileOptions, Compiled};
 
 pub fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf()
@@ -46,7 +46,7 @@ pub fn compile_runtime(srcs: &[&str], last: &str, opts: &CompileOptions) -> Resu
     let mut named: Vec<(&str, &str)> = names.iter().map(String::as_str).zip(srcs.iter().copied()).take(nst).collect();
     named.extend(vm::lang::LISP_COMPILER);
     named.extend(names.iter().map(String::as_str).zip(srcs.iter().copied()).skip(nst));
-    compile_named(&named, opts)
+    vm::lang::compile_runtime(&named, opts)
 }
 
 /// Ce que fait un test après le noyau, dans l'ordre.

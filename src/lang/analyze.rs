@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use super::ast::*;
+use super::bootobj::{self, BootFunction, BootObject, SymInstr};
 use super::macros::{self, Macro};
 use super::reader::{Kind, Sexp};
 use super::{LangError, Span, opt};
@@ -121,6 +122,9 @@ struct StructInfo {
 
 enum Item<'a> {
     Func(usize, &'a Sexp),
+    /// fonction de l'objet de l'amorçage (rang dans `Analyzer::boot`), et la définition Lisp de même
+    /// nom qu'elle remplace s'il y en a une
+    Pre(usize, usize, Option<&'a Sexp>),
     Global(u64, &'a Sexp),
     Expr(&'a Sexp),
 }
@@ -161,6 +165,11 @@ struct Analyzer {
     macros: HashMap<String, Macro>,
     extern_macros: Vec<String>,
     expanding: usize,
+    /// Objet de l'amorçage (`bootobj`) : ses fonctions (fichier de leur module, fonction) et leur
+    /// rang par nom.
+    boot: Vec<(u32, BootFunction)>,
+    boot_ix: HashMap<String, usize>,
+    replaced: Vec<(String, Vec<String>, Loc, u32)>,
 }
 
 /// Environnement d'une unité compilée à l'exécution (voir `incremental`) : ce qui est déjà
@@ -189,15 +198,23 @@ fn loc(span: Span) -> Loc {
 }
 
 pub fn analyze(forms: &[Sexp]) -> Result<Program, LangError> {
-    analyze_in(forms, None)
+    analyze_in(forms, None, None)
+}
+
+/// Analyse d'un programme avec l'objet de l'amorçage : ses fonctions remplacent les définitions
+/// Lisp de même nom (ni analysées ni inlinées), les autres s'ajoutent, ses globales prennent une
+/// cellule et leur valeur en tête du niveau principal. Le source du module `k` est le fichier
+/// `first_file + k` des métadonnées.
+pub fn analyze_with_boot(forms: &[Sexp], boot: &BootObject, first_file: u32) -> Result<Program, LangError> {
+    analyze_in(forms, None, Some((boot, first_file)))
 }
 
 /// Analyse d'une unité contre l'environnement `env` (programme déjà présent).
 pub fn analyze_unit(forms: &[Sexp], env: &UnitEnv) -> Result<Program, LangError> {
-    analyze_in(forms, Some(env))
+    analyze_in(forms, Some(env), None)
 }
 
-fn analyze_in(forms: &[Sexp], env: Option<&UnitEnv>) -> Result<Program, LangError> {
+fn analyze_in(forms: &[Sexp], env: Option<&UnitEnv>, boot: Option<(&BootObject, u32)>) -> Result<Program, LangError> {
     let mut a = Analyzer {
         func_names: Vec::new(),
         func_arity: Vec::new(),
@@ -224,7 +241,21 @@ fn analyze_in(forms: &[Sexp], env: Option<&UnitEnv>) -> Result<Program, LangErro
         macros: HashMap::new(),
         extern_macros: Vec::new(),
         expanding: 0,
+        boot: Vec::new(),
+        boot_ix: HashMap::new(),
+        replaced: Vec::new(),
     };
+    if let Some((obj, first_file)) = boot {
+        for (m, f) in obj.functions() {
+            if a.boot_ix.insert(f.name.clone(), a.boot.len()).is_some() {
+                return Err(LangError {
+                    msg: format!("boot object: `{}` defined twice", f.name),
+                    span: None,
+                });
+            }
+            a.boot.push((first_file + m as u32, f.clone()));
+        }
+    }
     if let Some(env) = env {
         for s in &env.structs {
             a.install_struct(s);
@@ -248,7 +279,45 @@ fn analyze_in(forms: &[Sexp], env: Option<&UnitEnv>) -> Result<Program, LangErro
         a.global_base = env.first_cell;
         a.cell_limit = env.cell_limit;
     }
-    let items = a.declare(forms)?;
+    let mut items = a.declare(forms)?;
+    // fonctions de l'objet sans définition Lisp (Module>>sélecteur), globales des modules
+    let mut pre_init = Vec::new();
+    if let Some((obj, _)) = boot {
+        for k in 0..a.boot.len() {
+            let name = a.boot[k].1.name.clone();
+            if a.func_ix.contains_key(&name) {
+                continue;
+            }
+            let at = Span {
+                line: a.boot[k].1.line as usize,
+                col: 1,
+                file: a.boot[k].0,
+            };
+            a.claim(&name, at)?;
+            let ix = a.func_names.len();
+            a.func_names.push(name.clone());
+            a.func_arity.push(a.boot[k].1.nparams);
+            a.func_ext.push(None);
+            a.func_ix.insert(name, ix);
+            items.push(Item::Pre(ix, k, None));
+        }
+        for (k, m) in obj.modules.iter().enumerate() {
+            for (name, v) in &m.globals {
+                a.claim(
+                    name,
+                    Span {
+                        line: 1,
+                        col: 1,
+                        file: boot.unwrap().1 + k as u32,
+                    },
+                )?;
+                let cell = a.new_global(name, false);
+                a.globals.insert(name.clone(), cell);
+                pre_init.push(Expr::Set(VarRef::Global(cell), Box::new(Expr::Int(*v))));
+            }
+        }
+    }
+    let mut pre = Vec::new();
     let mut functions: Vec<Option<Function>> = (0..a.func_names.len())
         .map(|i| {
             a.func_ext[i].map(|entry| Function {
@@ -263,13 +332,52 @@ fn analyze_in(forms: &[Sexp], env: Option<&UnitEnv>) -> Result<Program, LangErro
                 inlined: Vec::new(),
                 folded: Vec::new(),
                 ext: Some(entry),
+                pre: None,
             })
         })
         .collect();
-    let mut main = Vec::new();
+    let mut main = pre_init;
     for item in items {
         match item {
             Item::Func(ix, form) => functions[ix] = Some(a.function(ix, form)?),
+            Item::Pre(ix, k, lisp) => {
+                // une petite fonction que le Lisp inline reste en Lisp : un appel coûterait ce que
+                // l'inlining épargnait (prédicats, accesseurs) ; le code de l'objet l'appelle par son nom
+                if let Some(form) = lisp {
+                    let f = a.function(ix, form)?;
+                    if opt::inlinable(&f) {
+                        functions[ix] = Some(f);
+                        continue;
+                    }
+                    a.replaced.push((f.name.clone(), f.params.clone(), f.loc, f.end_line));
+                }
+                let mut code = a.pre_code(k)?;
+                if let Some((obj, first_file)) = boot {
+                    // globales que le module écrit (pas pliées en constantes)
+                    let m = (a.boot[k].0 - first_file) as usize;
+                    for g in &obj.modules[m].written {
+                        if let Some(&cell) = a.globals.get(g) {
+                            code.written.push(cell);
+                        }
+                    }
+                }
+                let (file, f) = &a.boot[k];
+                functions[ix] = Some(Function {
+                    name: f.name.clone(),
+                    nparams: f.nparams,
+                    nlocals: f.locals.len() as i64,
+                    body: Vec::new(),
+                    params: f.params.clone(),
+                    local_names: f.locals.clone(),
+                    loc: Loc { file: *file, line: f.line },
+                    end_line: f.end_line,
+                    inlined: Vec::new(),
+                    folded: Vec::new(),
+                    ext: None,
+                    pre: Some(pre.len()),
+                });
+                pre.push(code);
+            }
             Item::Global(addr, form) => {
                 let init = match &form.list().unwrap()[2..] {
                     [] => Expr::Int(0),
@@ -322,6 +430,8 @@ fn analyze_in(forms: &[Sexp], env: Option<&UnitEnv>) -> Result<Program, LangErro
         global_base: a.global_base,
         warnings: a.warnings,
         declarations: a.declarations,
+        pre,
+        replaced: a.replaced,
     })
 }
 
@@ -405,7 +515,21 @@ impl Analyzer {
                         self.func_arity.push(sig.len() - 1);
                         self.func_ext.push(None);
                         self.func_ix.insert(name.to_string(), ix);
-                        items.push(Item::Func(ix, form));
+                        // remplacée par la fonction de même nom de l'objet de l'amorçage
+                        match self.boot_ix.get(name) {
+                            Some(&k) if self.boot[k].1.nparams != sig.len() - 1 => {
+                                return Err(LangError::new(
+                                    format!(
+                                        "boot object: `{name}` takes {} arguments, not {}",
+                                        self.boot[k].1.nparams,
+                                        sig.len() - 1
+                                    ),
+                                    sig[0].span,
+                                ));
+                            }
+                            Some(&k) => items.push(Item::Pre(ix, k, Some(form))),
+                            None => items.push(Item::Func(ix, form)),
+                        }
                     } else {
                         let name = self.name_of(target, "variable")?;
                         // une unité qui redéfinit une globale déjà présente lui donne une valeur
@@ -577,7 +701,54 @@ impl Analyzer {
             inlined: Vec::new(),
             folded: Vec::new(),
             ext: None,
+            pre: None,
         })
+    }
+
+    /// Code de la fonction `k` de l'objet de l'amorçage, ses noms résolus.
+    fn pre_code(&mut self, k: usize) -> Result<PreCode, LangError> {
+        let f = self.boot[k].1.clone();
+        let err = |m: String| LangError {
+            msg: format!("boot object, `{}`: {m}", f.name),
+            span: None,
+        };
+        let mut out = PreCode {
+            code: Vec::with_capacity(f.code.len()),
+            cells: Vec::new(),
+            written: Vec::new(),
+            calls: Vec::new(),
+        };
+        for i in &f.code {
+            out.code.push(match i {
+                SymInstr::Op(op, a) => PreInstr::Op(bootobj::instr_of(*op, *a).ok_or_else(|| err(format!("bad opcode {op}")))?),
+                SymInstr::Label(l) => PreInstr::Label(*l),
+                SymInstr::Line(l) => PreInstr::Line(*l),
+                SymInstr::Jump(l) => PreInstr::Jump(*l),
+                SymInstr::JumpIfTrue(l) => PreInstr::JumpIfTrue(*l),
+                SymInstr::JumpIfFalse(l) => PreInstr::JumpIfFalse(*l),
+                SymInstr::PushStr(s) => PreInstr::PushStr(self.intern(s)),
+                SymInstr::PushHeap(b) => PreInstr::PushHeap(*b),
+                SymInstr::PushFn(n) | SymInstr::Call(n, _) => {
+                    let ix = *self.func_ix.get(n).ok_or_else(|| err(format!("unknown function `{n}`")))?;
+                    out.calls.push(ix);
+                    match i {
+                        SymInstr::Call(_, nargs) => {
+                            if self.func_arity[ix] as u64 != *nargs {
+                                return Err(err(format!("`{n}` takes {} arguments", self.func_arity[ix])));
+                            }
+                            PreInstr::Call(ix, *nargs)
+                        }
+                        _ => PreInstr::PushFn(ix),
+                    }
+                }
+                SymInstr::PushCell(n) | SymInstr::PushGlobal(n) => {
+                    let cell = *self.globals.get(n).ok_or_else(|| err(format!("unknown global `{n}`")))?;
+                    out.cells.push(cell);
+                    PreInstr::PushCell(cell)
+                }
+            });
+        }
+        Ok(out)
     }
 
     fn intern(&mut self, s: &str) -> usize {

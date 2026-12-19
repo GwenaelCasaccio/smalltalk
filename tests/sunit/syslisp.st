@@ -99,8 +99,7 @@ TestCase subclass: SysLispTest [
   "le texte d'un fichier entier du runtime se relit"
   testReaderReadsARuntimeFile [
     | f r |
-    f := LispEnvironment runtime functionNamed: 'u8-size'.
-    r := SysLispTranslator read: f source.
+    r := SysLispTranslator read: (SysLispTranslator lispSourceOf: 'u8-size').
     (self expect: r first first) to equal: #define.
     (self expect: (r first at: 2)) to equal: #(#'u8-size' #c)
   ]
@@ -142,6 +141,9 @@ TestCase subclass: SysLispTest [
 '.
     (self expect: (t selectorOf: 'tl-sum')) to equal: 'tlSum:'.
     (self expect: (t functionNameOf: 'tl-early')) to equal: 'SysTrText>>tlEarly:'.
+    "(sys op p1 l1 p2 l2) : l'opération en tête, comme le Lisp l'écrit"
+    t := SysLispTranslator translateSource: '(define (tl-sys) (sys 74 0 2 0 0))' module: #SysTrSys.
+    (self expect: (t source includesSubstring: 'Sys op: 74 p1: 0 l1: 2 p2: 0 l2: 0')) to beTrue.
     "une apostrophe d'une chaîne du Lisp est doublée dans le littéral"
     t := SysLispTranslator translateSource: '(define (tl-q) "l''ancien")' module: #SysTrQuote.
     (self expect: (t source includesSubstring: '^''l''''ancien''')) to beTrue
@@ -203,25 +205,39 @@ TestCase subclass: SysLispTest [
       (2 raisedTo: 200) printString. 100 factorial / 98 factorial. (2 raisedTo: 200) \\ (3 raisedTo: 50). ((2 raisedTo: 300) printString: 16).
       '123456789012345678901234567890' asNumber - 1. (1.5 + 2.25) printString. 3.7 truncated. 0.1 hash. (1/3) asFloat printString. 1.0e300 printString}
   ]
+  "construit avec l'objet de l'amorçage, le runtime tourne sur les modules et passe au Lisp d'origine
+   ((lisp) NOM) ; tout en Lisp (ST_BOOT_LISP=1), il passe aux modules par des renvois ; puis revient"
   testRuntimeModulesSwitch [
     <timeout: 600000>
-    | c defs before |
+    | c defs before booted other name |
     c := self runtime.
     (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage).
-    SysRuntime moduleNames do: [:m | (self expect: m -> (c modeOf: m)) to equal: m -> #lisp].
-    defs := (LispEnvironment runtime functions select: [:f | f name = 'cp-lower']) size.
+    booted := SysRuntime isBooted.
+    other := booted ifTrue: [#lisp] ifFalse: [#smalltalk].
+    SysRuntime moduleNames do: [:m | (self expect: m -> (c modeOf: m)) to equal: m -> (booted ifTrue: [#smalltalk] ifFalse: [#lisp])].
+    "une fonction que l'objet remplace (les petites, que le Lisp inline, restent en Lisp)"
+    name := booted
+      ifTrue: [((c forwardedFunctionsOf: #SysRtUnicode) detect: [:f | (LispEnvironment runtime functionNamed: '(lisp) ' , f lispName) notNil]) lispName]
+      ifFalse: ['cp-lower'].
+    booted ifTrue: [(self expect: (LispEnvironment runtime functionNamed: name) fileName) to equal: 'boot/SysRtUnicode'].
+    defs := (LispEnvironment runtime functions select: [:f | f name = name]) size.
     before := self workload.
-    [SysRuntime moduleNames do: [:m | c use: #smalltalk for: m].
-     SysRuntime moduleNames do: [:m | (self expect: m -> (c modeOf: m)) to equal: m -> #smalltalk].
-     (self expect: (LispEnvironment runtime functionNamed: 'u8-size') source) to equal: '(define (u8-size c) (SysRtUnicode>>u8Size: c))'.
-     (self expect: (LispEnvironment runtime functionNamed: 'lg-add!') source) to equal: '(define (lg-add! a na b nb r) (SysRtNumbers>>lgAdd:na:b:nb:r: a na b nb r))'.
-     "chaque renvoi n'est compilé qu'une fois (une unité pour le module)"
-     (self expect: ((LispEnvironment runtime functions select: [:f | f name = 'cp-lower']) size)) to equal: defs + 1.
-     "mêmes valeurs qu'avec le Lisp"
+    [SysRuntime moduleNames do: [:m | c use: other for: m].
+     SysRuntime moduleNames do: [:m | (self expect: m -> (c modeOf: m)) to equal: m -> other].
+     booted
+       ifTrue: [
+         (self expect: (LispEnvironment runtime functionNamed: name) source) to equal: (LispEnvironment runtime functionNamed: '(lisp) ' , name) source.
+         (self expect: ((LispEnvironment runtime functionNamed: name) source startsWith: '(define (' , name , ' ')) to beTrue]
+       ifFalse: [
+         (self expect: (LispEnvironment runtime functionNamed: 'u8-size') source) to equal: '(define (u8-size c) (SysRtUnicode>>u8Size: c))'.
+         (self expect: (LispEnvironment runtime functionNamed: 'lg-add!') source) to equal: '(define (lg-add! a na b nb r) (SysRtNumbers>>lgAdd:na:b:nb:r: a na b nb r))'].
+     "chaque définition n'est compilée qu'une fois (une unité pour le module)"
+     (self expect: ((LispEnvironment runtime functions select: [:f | f name = name]) size)) to equal: defs + 1.
+     "mêmes valeurs"
      (self expect: self workload) to equal: before]
-      ensure: [SysRuntime moduleNames do: [:m | c use: #lisp for: m]].
-    SysRuntime moduleNames do: [:m | (self expect: m -> (c modeOf: m)) to equal: m -> #lisp].
-    (self expect: ((LispEnvironment runtime functionNamed: 'u8-size') source includesSubstring: 'SysRtUnicode')) to beFalse
+      ensure: [SysRuntime moduleNames do: [:m | c use: (booted ifTrue: [#smalltalk] ifFalse: [#lisp]) for: m]].
+    SysRuntime moduleNames do: [:m | (self expect: m -> (c modeOf: m)) to equal: m -> (booted ifTrue: [#smalltalk] ifFalse: [#lisp])].
+    (self expect: self workload) to equal: before
   ]
   "le codec de la base objet, module actif : mêmes octets que le code Smalltalk de référence de
    89-db.st (slowOnly), même ordre des références, mêmes objets relus"
@@ -241,7 +257,7 @@ TestCase subclass: SysLispTest [
     cyc := Array new: 2. cyc at: 1 put: cyc; at: 2 put: values.
     samples := {values. 'texte ordinaire'. String new: 1000 withAll: $z. #[0 255 7]. #sym. dict.
       OrderedCollection new add: 1; add: 'deux'; yourself. Array new: 0. (1 to: 300) asArray. cyc. 3 -> 'quatre'}.
-    [c use: #smalltalk for: #SysRtDbCodec.
+    self modules: #(#SysRtDbCodec) in: #smalltalk do: [
      samples do: [:o | | seenF seenS e1 e2 bytes d1 d2 |
        seenF := OrderedCollection new. seenS := OrderedCollection new.
        e1 := fast encode: o refs: [:x | seenF add: x. refs value: x].
@@ -260,7 +276,6 @@ TestCase subclass: SysLispTest [
        (self expect: o class -> objs2 isNil) to equal: o class -> false.
        bytes := fast primEncode: o id: info id slots: info slots format: info format oids: (objs2 collect: [:x | refs value: x]) empty: Dictionary emptyMarker.
        (self expect: o class -> bytes) to equal: o class -> (slow encode: o refs: refs)]]
-      ensure: [c use: #lisp for: #SysRtDbCodec]
   ]
   "installation et vérification des méthodes, changement de forme, refus, ports, vats légers,
    capacités : ce qui passe par le module de 21-26 (suffixe : nom de la classe créée)"
@@ -283,13 +298,9 @@ TestCase subclass: SysLispTest [
     ^r asArray
   ]
   testRuntimeCoreAgreesWithTheLisp [
-    | c before after |
-    c := self runtime: #(#SysRtVerify).
-    before := self coreWorkload: 'Lisp'.
-    [c use: #smalltalk for: #SysRtVerify.
-     after := self coreWorkload: 'Sys']
-      ensure: [c use: #lisp for: #SysRtVerify].
-    (self expect: after) to equal: before
+    | r |
+    r := self lispAndSmalltalk: #(#SysRtVerify) do: [:mode | self coreWorkload: mode].
+    (self expect: r last) to equal: r first
   ]
   "primitives de base appelées par perform: (les chemins rapides des bytecodes ne passent pas par elles)"
   primsWorkload [
@@ -308,7 +319,7 @@ TestCase subclass: SysLispTest [
     ^r asArray
   ]
   testRuntimePrimsAgreeWithTheLisp [
-    | c before after a b |
+    | c r a b |
     c := self runtime: #(#SysRtPrims).
     #('prim-int' 'floor-div' 'floor-mod' 'int-mul' 'fits-int?') do: [:n | self original: n].
     "entiers autour de 0, des puissances de 2 et des bornes des SmallInteger (63 bits)"
@@ -322,11 +333,8 @@ TestCase subclass: SysLispTest [
     (self expect: (SysLispOracle compare: 'tl-orig-floor-mod' with: 'SysRtPrims>>floorMod:b:' count: 200000 arguments: {a. b})) to beNil.
     b := '(>> (tl-int (>> i 10)) 1)'.
     (self expect: (SysLispOracle compare: 'tl-orig-prim-int' with: 'SysRtPrims>>primInt:a:b:' count: 400000 arguments: {'(+ 1 (mod i 19))'. '(>> (tl-int (>> i 5)) 1)'. '(>> (tl-int (>> i 13)) 1)'})) to beNil.
-    before := self primsWorkload.
-    [c use: #smalltalk for: #SysRtPrims.
-     after := self primsWorkload]
-      ensure: [c use: #lisp for: #SysRtPrims].
-    (self expect: after) to equal: before
+    r := self lispAndSmalltalk: #(#SysRtPrims) do: [:mode | self primsWorkload].
+    (self expect: r last) to equal: r first
   ]
   "écran texte : texte (larges, combinaisons, emoji), remplissage, coloration, colonnes"
   screenWorkload [
@@ -347,19 +355,32 @@ TestCase subclass: SysLispTest [
     ^out asArray
   ]
   testRuntimeScreenAgreesWithTheLisp [
-    | c before after |
-    c := self runtime: #(#SysRtScreen #SysRtUnicode).
-    before := self screenWorkload.
-    [c use: #smalltalk for: #SysRtScreen. c use: #smalltalk for: #SysRtUnicode.
-     after := self screenWorkload]
-      ensure: [c use: #lisp for: #SysRtScreen. c use: #lisp for: #SysRtUnicode].
-    (self expect: after) to equal: before
+    | r |
+    r := self lispAndSmalltalk: #(#SysRtScreen #SysRtUnicode) do: [:mode | self screenWorkload].
+    (self expect: r last) to equal: r first
+  ]
+  "aBlock (le mode en argument) avec les modules en Lisp puis en Smalltalk : les deux résultats ;
+   les modules reprennent ensuite leur mode d'avant (celui de l'objet de l'amorçage : Smalltalk)"
+  lispAndSmalltalk: modules do: aBlock [
+    | r |
+    r := OrderedCollection new.
+    self modules: modules in: #lisp do: [r add: (aBlock value: #lisp)].
+    self modules: modules in: #smalltalk do: [r add: (aBlock value: #smalltalk)].
+    ^r asArray
+  ]
+  modules: modules in: mode do: aBlock [
+    | c initial |
+    c := self runtime: modules.
+    initial := modules collect: [:m | c modeOf: m].
+    ^[modules do: [:m | c use: mode for: m]. aBlock value]
+      ensure: [1 to: modules size do: [:k | c use: (initial at: k) for: (modules at: k)]]
   ]
   "la source Lisp d'origine, sous le nom tl-orig-NOM"
   original: aName [
     | src head |
     "(la plus ancienne définition : celle du démarrage)"
-    src := (LispEnvironment runtime functions detect: [:f | f name = aName]) source.
+    src := ((LispEnvironment runtime functionNamed: '(lisp) ' , aName)
+      ifNil: [LispEnvironment runtime functions detect: [:f | f name = aName]]) source.
     head := '(define (' , aName , ' '.
     (src startsWith: head) ifFalse: [^self error: aName].
     self lisp: '(define (tl-orig-' , aName , ' ' , (src copyFrom: head size + 1 to: src size)
@@ -450,31 +471,33 @@ TestCase subclass: SysLispTest [
         to equal: (c at: 1) -> nil]
   ]
   "--- réglage par module"
+  "une fonction restée en Lisp (op-has-literal?, inlinée par le désassembleur des méthodes)"
   testModuleSetting [
-    | t c inliner |
-    t := SysLispTranslator translateFunctions: #('u8-size' 'cp-valid?') module: #SysTrSwitch.
+    | t c inliner expected values |
+    t := SysLispTranslator translateFunctions: #('op-has-literal?') module: #SysTrSwitch.
     c := SysCompiler new.
     c load: t source named: 'tr-switch'.
     (self expect: (c modeOf: #SysTrSwitch)) to equal: #lisp.
-    inliner := ((LispEnvironment runtime functionNamed: 'u8-size') inlinedInto select: [:f | f isCurrent]) first name.
+    inliner := ((LispEnvironment runtime functionNamed: 'op-has-literal?') inlinedInto select: [:f | f isCurrent]) first name.
+    values := [(0 to: 40) collect: [:op | self lisp: '(op-has-literal? ' , op printString , ')']].
+    expected := values value.
+    (self expect: (expected includes: 1)) to beTrue.
     [c use: #smalltalk for: #SysTrSwitch.
      (self expect: (c modeOf: #SysTrSwitch)) to equal: #smalltalk.
-     (self expect: ((LispEnvironment runtime functionNamed: 'u8-size') disassembly includesSubstring: 'SysTrSwitch>>u8Size:')) to beTrue.
+     (self expect: ((LispEnvironment runtime functionNamed: 'op-has-literal?') disassembly includesSubstring: 'SysTrSwitch>>isOpHasLiteral:')) to beTrue.
      "les fonctions qui l'inlinaient sont recompilées : elles appellent la traduction"
-     (self expect: ((LispEnvironment runtime functionNamed: inliner) disassembly includesSubstring: 'SysTrSwitch>>u8Size:')) to beTrue.
-     (self expect: (self lisp: '(u8-size 70000)')) to equal: 4.
-     (self expect: (self lisp: '(cp-valid? 55296)')) to equal: 0.
-     "le runtime tourne sur la traduction : les chaînes UTF-8 restent justes"
-     (self expect: 'héé' size) to equal: 5.
-     (self expect: 'héé' asUppercase) to equal: 'HÉÉ'.
+     (self expect: ((LispEnvironment runtime functionNamed: inliner) disassembly includesSubstring: 'SysTrSwitch>>isOpHasLiteral:')) to beTrue.
+     (self expect: values value) to equal: expected.
+     "le désassembleur des méthodes tourne sur la traduction"
+     (self expect: ((Object >> #printString) printString) notEmpty) to beTrue.
      "le réglage déjà posé ne refait rien"
      c use: #smalltalk for: #SysTrSwitch]
       ensure: [c use: #lisp for: #SysTrSwitch].
     (self expect: (c modeOf: #SysTrSwitch)) to equal: #lisp.
-    (self expect: ((LispEnvironment runtime functionNamed: 'u8-size') disassembly includesSubstring: 'SysTrSwitch')) to beFalse.
+    (self expect: ((LispEnvironment runtime functionNamed: 'op-has-literal?') disassembly includesSubstring: 'SysTrSwitch')) to beFalse.
     (self expect: ((LispEnvironment runtime functionNamed: inliner) disassembly includesSubstring: 'SysTrSwitch')) to beFalse.
-    (self expect: (self lisp: '(u8-size 70000)')) to equal: 4.
-    (self expect: (c originalSourceOf: 'u8-size')) to equal: (LispEnvironment runtime functionNamed: 'u8-size') source
+    (self expect: values value) to equal: expected.
+    (self expect: (c originalSourceOf: 'op-has-literal?')) to equal: (LispEnvironment runtime functionNamed: 'op-has-literal?') source
   ]
   testModuleSettingErrors [
     | c |

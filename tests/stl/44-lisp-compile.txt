@@ -13,7 +13,7 @@ lisp-triple (evaluate:1)
 60
 false
 true
-('floor-mod' 'prim-int' )
+('floor-mod' )
 true
 (3 -4 1 1 )
 4

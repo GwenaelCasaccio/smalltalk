@@ -20,7 +20,7 @@ true
 true
 true
 true
-OrderedCollection ('stdlib.lisp' 'debug.lisp' '(pilote)' )
+OrderedCollection ('stdlib.lisp' 'debug.lisp' 'boot/SysRtImage' )
 'ip-ctx'
 true
 Context

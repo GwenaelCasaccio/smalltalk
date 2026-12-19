@@ -3,6 +3,7 @@ use std::fmt;
 pub mod analyze;
 pub mod ast;
 pub mod astdump;
+pub mod bootobj;
 pub mod codegen;
 pub mod debug;
 pub mod debugger;
@@ -238,13 +239,29 @@ pub fn compile_many(srcs: &[&str], opts: &CompileOptions) -> Result<Compiled, La
 /// Comme `compile_many`, chaque source avec son nom (métadonnées de débogage). Les positions des
 /// erreurs portent le rang de leur source (`Span::file`) : voir `source_name`.
 pub fn compile_named(srcs: &[(&str, &str)], opts: &CompileOptions) -> Result<Compiled, LangError> {
-    compile_full(srcs, opts, true)
+    compile_full(srcs, opts, true, None)
+}
+
+/// Compile le runtime Smalltalk (`st/*.lisp` et ce qui suit) avec son objet de l'amorçage
+/// (`bootobj::runtime_object`), ou tout en Lisp sous `ST_BOOT_LISP=1`.
+pub fn compile_runtime(srcs: &[(&str, &str)], opts: &CompileOptions) -> Result<Compiled, LangError> {
+    match bootobj::runtime_object() {
+        Some(obj) => compile_named_with_boot(srcs, opts, obj),
+        None => compile_named(srcs, opts),
+    }
+}
+
+/// Comme `compile_named`, avec l'objet de l'amorçage (`bootobj`) : ses fonctions remplacent les
+/// définitions Lisp de même nom ; le source de chaque module est un fichier de plus des
+/// métadonnées (`boot/NOM`), après les sources.
+pub fn compile_named_with_boot(srcs: &[(&str, &str)], opts: &CompileOptions, boot: &bootobj::BootObject) -> Result<Compiled, LangError> {
+    compile_full(srcs, opts, true, Some(boot))
 }
 
 /// Comme `compile_named`, sans inlining (programme débogué : chaque fonction a son code, ses
 /// points d'arrêt et ses cadres ; le pliage des constantes reste).
 pub fn compile_for_debug(srcs: &[(&str, &str)], opts: &CompileOptions) -> Result<Compiled, LangError> {
-    compile_full(srcs, opts, false)
+    compile_full(srcs, opts, false, None)
 }
 
 /// Lit le prélude (selon `opts`) puis les sources : formes de premier niveau et fichiers des
@@ -271,9 +288,24 @@ fn read_sources(srcs: &[(&str, &str)], opts: &CompileOptions) -> Result<(Vec<rea
     Ok((forms, files))
 }
 
-fn compile_full(srcs: &[(&str, &str)], opts: &CompileOptions, inline: bool) -> Result<Compiled, LangError> {
-    let (forms, files) = read_sources(srcs, opts)?;
-    let mut program = analyze::analyze(&forms)?;
+fn compile_full(
+    srcs: &[(&str, &str)],
+    opts: &CompileOptions,
+    inline: bool,
+    boot: Option<&bootobj::BootObject>,
+) -> Result<Compiled, LangError> {
+    let (forms, mut files) = read_sources(srcs, opts)?;
+    let mut program = match boot {
+        Some(obj) => {
+            let first = files.len() as u32;
+            files.extend(obj.modules.iter().map(|m| debug::SourceFile {
+                name: format!("boot/{}", m.name),
+                text: m.source.clone(),
+            }));
+            analyze::analyze_with_boot(&forms, obj, first)?
+        }
+        None => analyze::analyze(&forms)?,
+    };
     if inline {
         opt::optimize(&mut program);
     } else {
@@ -343,6 +375,21 @@ fn debug_info(p: &ast::Program, g: &codegen::Generated, files: Vec<debug::Source
             folded: f.folded.clone(),
         });
     }
+    // définitions Lisp remplacées par l'objet de l'amorçage : sans code (intervalle vide à la fin du
+    // code, l'ordre des entrées reste croissant), pour leur source
+    for (name, params, loc, end_line) in &p.replaced {
+        functions.push(debug::FunctionInfo {
+            name: format!("(lisp) {name}"),
+            entry: g.code.len() as u64,
+            end: g.code.len() as u64,
+            params: params.clone(),
+            locals: Vec::new(),
+            loc: *loc,
+            end_line: *end_line,
+            inlined: Vec::new(),
+            folded: Vec::new(),
+        });
+    }
     let mut folded = vec![false; p.global_names.len()];
     for f in &functions {
         f.folded.iter().for_each(|&c| folded[c as usize] = true);
@@ -370,6 +417,49 @@ fn debug_info(p: &ast::Program, g: &codegen::Generated, files: Vec<debug::Source
 #[cfg(test)]
 mod compiled_tests {
     use super::*;
+
+    /// L'objet de l'amorçage remplace `sq` et `setg`, ajoute `M>>twice` (privée au module) et la
+    /// globale `M.K` ; `g`, écrite par l'objet seulement, n'est pas pliée dans `h`.
+    #[test]
+    fn a_boot_object_replaces_lisp_functions() {
+        // (`return` : des fonctions que le Lisp n'inline pas ; `tiny`, qu'il inline, reste en Lisp)
+        let src = "(define g 5)\n(define (sq x) (if (< x 0) (return 0)) (* x 1000))\n(define (setg v) (if v 0 (return 0)) 0)\n\
+                   (define (h) (+ (sq 3) g))\n(define (msg) (if g 0 (return 0)) \"lisp\")\n(define (tiny x) x)\n\
+                   (print (h))\n(setg 7)\n(print (h))\n(print (tiny 4))\n(print-str (msg))\n";
+        let obj = "sysobj 1\nmodule M\nsource 2\nM\n\nglobal M.K 100\nwritten g\n\
+                   function sq 1 1 1\nparams x\nlocals\n line 1\n loadLocal -1\n call M>>twice 1\n loadLocal -1\n mul\n ret 1\nend\n\
+                   function M>>twice 1 2 2\nparams x\nlocals\n loadLocal -1\n pushCell M.K\n load\n sub\n pushCell M.K\n load\n add\n ret 1\nend\n\
+                   function setg 1 3 3\nparams v\nlocals\n pushGlobal g\n loadLocal -1\n store\n push 0\n ret 1\nend\n\
+                   function msg 0 3 3\nparams\nlocals\n pushStr 736d616c6c74616c6b\n ret 1\nend\n\
+                   function tiny 1 4 4\nparams x\nlocals\n push 99\n ret 1\nend\n";
+        let boot = bootobj::BootObject::parse(obj).unwrap();
+        let c = compile_named_with_boot(&[("essai.lisp", src)], &CompileOptions::default(), &boot).unwrap();
+        let mut vm = c.vm(1024).unwrap();
+        vm.run().unwrap();
+        let ints: Vec<i64> = vm
+            .log()
+            .iter()
+            .filter_map(|o| if let crate::vm::Out::Int(n) = o { Some(*n) } else { None })
+            .collect();
+        let mut expected = vec![14, 16, 4];
+        expected.extend("smalltalk".bytes().map(i64::from));
+        assert_eq!(ints, expected);
+        // métadonnées : la fonction de l'objet est dans le fichier de son module
+        let f = c.debug.functions.iter().find(|f| f.name == "sq").unwrap();
+        assert_eq!(c.debug.files[f.loc.file as usize].name, "boot/M");
+        // la définition Lisp remplacée garde sa source, sans code
+        let r = c.debug.functions.iter().find(|f| f.name == "(lisp) sq").unwrap();
+        assert_eq!(
+            (r.entry, r.end, r.loc.line, r.params.clone()),
+            (c.code.len() as u64, c.code.len() as u64, 2, vec!["x".to_string()])
+        );
+        assert!(!c.debug.functions.iter().any(|f| f.name == "(lisp) tiny"));
+        // arité différente, nom inconnu : refusés
+        let bad = bootobj::BootObject::parse("sysobj 1\nmodule M\nfunction sq 2 1 1\nparams\nlocals\n ret 1\nend\n").unwrap();
+        assert!(compile_named_with_boot(&[("essai.lisp", src)], &CompileOptions::default(), &bad).is_err());
+        let bad = bootobj::BootObject::parse("sysobj 1\nmodule M\nfunction sq 1 1 1\nparams\nlocals\n call zork 0\nend\n").unwrap();
+        assert!(compile_named_with_boot(&[("essai.lisp", src)], &CompileOptions::default(), &bad).is_err());
+    }
 
     #[test]
     fn a_compiled_program_survives_its_encoding() {

@@ -335,3 +335,51 @@ Les fonctions de ces fichiers servent dès le démarrage du runtime, avant le no
   - Pas d'oracle pour eux : leurs effets passent par l'état du runtime (profileur, carte de couverture, import d'une image dans le tas).
   - Leur comparaison au Lisp viendra avec l'amorçage de l'étape 6, qui les fera tourner dans les harnais ;
 - lecteur : une chaîne non ASCII ; traduction : une apostrophe dans une chaîne ; refus : un invariant du runtime.
+
+## Étape 6 (#306) : amorçage autohébergé et reproductible
+
+**Fait.**
+- **Objet de l'amorçage**, `st/boot/runtime.sysobj` : les neuf modules du runtime compilés par `SysCompiler` en instructions symboliques (`SysRuntime objectText`). Il fait 580 Ko, le source des modules compris (métadonnées de débogage).
+  - La génération émet maintenant des noms jusqu'au placement : appels du Lisp, globales Lisp, cellules des modules, bornes du tas. Rien n'y dépend plus des adresses du runtime qui compile, et l'installation à chaud reste la même (les suites du compilateur passent inchangées).
+- **Lien dans le compilateur Lisp** (`src/lang/bootobj.rs`, `analyze_with_boot`, `compile_runtime` pour `st`, les harnais et la page web) :
+  - chaque fonction de l'objet remplace la définition Lisp de même nom : ni compilée ni inlinée, ses appelants appellent le code de l'objet ;
+  - les globales que l'objet écrit ne sont jamais pliées ;
+  - ses références entrent dans le calcul des globales constantes (une fonction lancée par le niveau principal peut lire une globale avant sa définition) ;
+  - la définition remplacée reste dans les métadonnées, sous `(lisp) NOM` et sans code (intervalle vide à la fin du code, l'ordre des entrées reste croissant).
+- **Les petites fonctions restent en Lisp.** Une première version remplaçait tout ce que l'objet nommait. Elle coûtait de +0,5 à +2,2 % d'instructions sur les bancs, parce que les prédicats et accesseurs que le Lisp inlinait devenaient des appels (`bytes-obj?` inliné 29 fois, `instr-count` 20, `freeze!` 16, `ptr-array?` 15, `frozen?` 14…). Le lien garde donc la définition Lisp quand le Lisp l'inlinerait : 192 fonctions sur 468.
+- **Coexistence** : un module dont la fonction est définie dans `boot/Module` est en mode Smalltalk dès le démarrage.
+  - `use: #lisp for:` remet la définition `(lisp) NOM`, à sa position dans son fichier Lisp.
+  - Une petite fonction restée en Lisp n'est dans aucun des deux modes : elle n'est pas réglée.
+  - Le traducteur lit la source Lisp d'origine (`SysLispTranslator lispSourceOf:`).
+- **Étages et point fixe** : l'étage 0 est le runtime tout en Lisp (`ST_BOOT_LISP=1`, une configuration de plus dans le cache du code de `st`), l'étage 1 le runtime lié à l'objet. Les deux produisent le même objet octet pour octet (`boot_object_is_a_fixed_point`). La CI le vérifie sous les deux étages : étape « amorçage, étage 0 » du job des tests Smalltalk.
+
+- **Défaut trouvé par le lien** : le traducteur rangeait mal les arguments de `(sys op p1 l1 p2 l2)`. Il prenait l'opération pour le dernier argument, alors que le Lisp la met en tête. `instr-count` (module des statistiques) appelait donc l'opération 0 : sous l'objet, le profileur ne comptait plus rien (`tests/stl/37-largeint-steps.st`). Aucun oracle ne couvrait ce module. La table du traducteur, la seule traduction concernée et un test de traduction sont corrigés.
+
+**Mesures** (machine de développement, binaire de version) :
+- Code du runtime : 393 651 → 377 844 instructions.
+  - 112 définitions Lisp remplacées ;
+  - 164 fonctions propres aux modules (aides recopiées, fonctions sans nom Lisp).
+- Production de l'objet : 17 à 23 s dans la CLI, 20 s dans le harnais. C'est la vitesse du compilateur (#325).
+- Instructions par unité, étage 1 contre étage 0 :
+
+| Banc | Objet | Lisp | Écart |
+|---|---|---|---|
+| strings | 5 393 | 5 374 | +0,35 % |
+| numbers | 42 020 | 41 626 | +0,95 % |
+| dbcodec | 45 257 | 44 875 | +0,85 % |
+| editor | 84 233 | 83 202 | +1,24 % |
+| compile | 1 065 732 | 1 059 829 | +0,56 % |
+| accessors | 2 122 | 2 121 | +0,05 % |
+| dictionary | 12 503 | 12 473 | +0,24 % |
+| collection | 2 854 | 2 821 | +1,17 % |
+| identity | 10 967 | 10 840 | +1,17 % |
+
+  Tous restent sous la ligne de base de la CI. Trois bancs dépassent le critère de 1 % de l'épique. **Écart expliqué** : le code des modules appelle par `Lisp call:` de petites fonctions Lisp (prédicats de la disposition, `frozen?`…) que la version Lisp inlinait. L'écart disparaîtra quand ces fonctions passeront au Smalltalk système avec leurs appelants (cœur, étape 7), ou si les aides typées des modules s'étendent à elles.
+
+**Tests** :
+- `boot_object_is_a_fixed_point` (`tests/smalltalk.rs`) : point fixe et relecture de l'objet ;
+- dans `src/lang/` : lien (remplacement, fonction propre au module, globale du module, chaîne, globale écrite non pliée, petite fonction gardée, arité et nom inconnus refusés, `(lisp) NOM` sans code), format de l'objet (lecture, refus des objets mal formés) et liste des opcodes comparée à celle de `SysCompiler` ;
+- `tests/sunit/syslisp.st` réécrit pour les deux étages :
+  - chaque oracle compare le Lisp d'origine et le module, puis rend au module son mode d'avant ;
+  - le changement de mode va de l'étage du runtime à l'autre puis revient ;
+  - le réglage par module porte sur `op-has-literal?`, une fonction restée en Lisp et inlinée par le désassembleur.

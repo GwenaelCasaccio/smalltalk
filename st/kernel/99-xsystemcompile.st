@@ -46,10 +46,10 @@ Object subclass: SysEnvironment [
 
 "une unité compilée, prête à installer"
 Object subclass: SysUnit [
-  | name source origin firstCell cellCount code strings patches written functions lines newGlobals initIndex fileIndex compiled pieces compiler |
+  | name source origin firstCell cellCount code strings patches written writtenNames functions lines newGlobals initIndex fileIndex compiled pieces compiler |
   SysUnit class >> name: aName source: aString [ ^self new setName: aName source: aString ]
   setName: aName source: aString [
-    name := aName. source := aString. written := OrderedCollection new. compiled := OrderedCollection new.
+    name := aName. source := aString. written := OrderedCollection new. writtenNames := OrderedCollection new. compiled := OrderedCollection new.
     self clearLayout
   ]
   "disposition refaite à chaque installation (le JIT des méthodes ajoute du code entre-temps)"
@@ -76,6 +76,8 @@ Object subclass: SysUnit [
   strings [ ^strings ]
   patches [ ^patches ]
   written [ ^written ]
+  "noms des globales Lisp écrites (objet de l'amorçage)"
+  writtenNames [ ^writtenNames ]
   "{nom. entrée. fin. paramètres. locaux. ligne. dernière ligne}"
   functions [ ^functions ]
   "{adresse. ligne}, adresses croissantes"
@@ -225,6 +227,49 @@ Object subclass: SysCompiler [
     self generate.
     self layout: unit at: env codeSize cell: env firstCell file: env fileCount.
     ^unit
+  ]
+  "--- objet de l'amorçage (étape 6, docs/smalltalk-systeme.md) : le module compilé, sans rien
+   installer, en instructions symboliques (appels, globales et chaînes par leur nom) : il ne dépend
+   pas des adresses du runtime qui l'a produit. Une fonction prend son nom Lisp (<lisp:>), qu'elle
+   remplace à la construction ; les autres gardent Module>>sélecteur."
+  objectOf: aString named: aName [
+    | w |
+    w := WriteStream on: String new.
+    self writeObjectOf: aString named: aName on: w.
+    ^w contents
+  ]
+  writeObjectOf: aString named: aName on: w [
+    | names u globals |
+    u := self compile: aString named: aName.
+    names := Dictionary new.
+    self compiledFunctions do: [:f | names at: (self lispName: f) put: (f lispName ifNil: [self lispName: f])].
+    w nextPutAll: 'module '; nextPutAll: aName asString; nl.
+    w nextPutAll: 'source '; print: source size; nl; nextPutAll: source; nl.
+    globals := OrderedCollection new.
+    program modules do: [:m | m globals keysAndValuesDo: [:g :v | globals add: {self globalName: g in: m. self wordOf: v}]].
+    (globals asSortedCollection: [:a :b | a first <= b first]) do: [:g |
+      w nextPutAll: 'global '; nextPutAll: g first; space; print: (g at: 2); nl].
+    (u writtenNames asSortedCollection: [:a :b | a <= b]) do: [:n | w nextPutAll: 'written '; nextPutAll: n; nl].
+    u pieces do: [:p | | f |
+      f := p at: 2.
+      f isNil ifFalse: [
+        w nextPutAll: 'function '; nextPutAll: (names at: p first); space; print: f numArgs;
+          space; print: (self lineOf: f node); space; print: (self endLineOf: f node); nl.
+        w nextPutAll: 'params'. f argumentNames do: [:x | w space; nextPutAll: x asString]. w nl.
+        w nextPutAll: 'locals'. (p at: 4) do: [:x | w space; nextPutAll: (x isEmpty ifTrue: ['-'] ifFalse: [x asString])]. w nl.
+        (p at: 3) do: [:i | self writeObjectInstruction: i names: names on: w].
+        w nextPutAll: 'end'; nl]]
+  ]
+  writeObjectInstruction: i names: names on: w [
+    | op |
+    op := i first.
+    w space; nextPutAll: op.
+    op == #pushStr ifTrue: [w space. 1 to: (i at: 2) size do: [:k | | v | v := (i at: 2) basicAt: k.
+      w nextPut: ('0123456789abcdef' at: v // 16 + 1); nextPut: ('0123456789abcdef' at: v \\ 16 + 1)]. ^w nl].
+    (op == #call or: [op == #pushFn]) ifTrue: [w space; nextPutAll: (names at: (i at: 2) ifAbsent: [i at: 2])]
+      ifFalse: [i size > 1 ifTrue: [| a | a := i at: 2. w space. a isString ifTrue: [w nextPutAll: a] ifFalse: [w print: a]]].
+    i size > 2 ifTrue: [w space; print: (i at: 3)].
+    w nl
   ]
   "fonctions installées par ce compilateur : nom → empreinte (sources de la fonction et des inlinées)"
   installed [ ^installed ifNil: [installed := Dictionary new] ]
@@ -451,12 +496,19 @@ Object subclass: SysCompiler [
     (op == #jump or: [op == #jt or: [op == #jf]]) ifTrue: [^{ops at: op. labels at: (i at: 2). 0}].
     op == #pushStr ifTrue: [unit strings add: {k. i at: 2}. ^{ops at: #push. 0. 0}].
     op == #pushFn ifTrue: [^{ops at: #push. self entryOf: (i at: 2) in: entries. 0}].
-    op == #pushCell ifTrue: [^{ops at: #push. (unit newGlobals detect: [:g | g first = (i at: 2)]) at: 2. 0}].
+    op == #pushCell ifTrue: [^{ops at: #push. self cellAddressOf: (i at: 2). 0}].
+    op == #pushGlobal ifTrue: [^{ops at: #push. env addressOf: (i at: 2). 0}].
+    op == #pushHeap ifTrue: [^{ops at: #push. (i at: 2) == #base ifTrue: [env heapBase] ifFalse: [env heapEnd]. 0}].
     op == #call ifTrue: [
       t := i at: 2.
       t isString ifTrue: [t := self entryOf: t in: entries].
       ^{ops at: #call. t. i at: 3}].
     ^{ops at: op. i size > 1 ifTrue: [i at: 2] ifFalse: [0]. 0}
+  ]
+  "globale du module : nouvelle (posée à la disposition) ou déjà là"
+  cellAddressOf: aName [
+    unit newGlobals do: [:g | g first = aName ifTrue: [^g at: 2]].
+    ^env addressOf: aName
   ]
   entryOf: aName in: entries [
     ^entries at: aName ifAbsent: [(env entryOf: aName) ifNil: [SysCompileError new signal: 'fonction inconnue : ' , aName]]
@@ -610,8 +662,7 @@ Object subclass: SysCompiler [
   pushGlobal: g [
     | n |
     n := self globalName: g in: self current module.
-    (env addressOf: n) isNil ifTrue: [^self emit: #pushCell with: n].
-    self emit: #push with: (env addressOf: n)
+    self emit: #pushCell with: n
   ]
   assign: t value: needValue [
     | target |
@@ -996,8 +1047,8 @@ Object subclass: SysCompiler [
   memory: t value: v [
     | sel args w |
     sel := t at: 2. args := t at: 4.
-    sel == #heapBase ifTrue: [v ifTrue: [self emit: #push with: env heapBase]. ^self].
-    sel == #heapEnd ifTrue: [v ifTrue: [self emit: #push with: env heapEnd]. ^self].
+    sel == #heapBase ifTrue: [v ifTrue: [self emit: #pushHeap with: #base]. ^self].
+    sel == #heapEnd ifTrue: [v ifTrue: [self emit: #pushHeap with: #end]. ^self].
     sel == #framePointer ifTrue: [^self result: [self emit: #fp] value: v].
     args do: [:a | self value: a].
     sel == #at: ifTrue: [^self result: [self emit: #load] value: v].
@@ -1054,12 +1105,13 @@ Object subclass: SysCompiler [
       a isNil ifTrue: [^SysCompileError new signal: 'fonction Lisp inconnue : ' , name].
       a = (args size - 1) ifFalse: [^SysCompileError new signal: name , ' prend ' , a printString , ' arguments'].
       (args copyFrom: 2 to: args size) do: [:x | self value: x].
-      ^self result: [self emit: #call with: (env entryOf: name) with: a] value: v].
+      ^self result: [self emit: #call with: name with: a] value: v].
     (env addressOf: name) isNil ifTrue: [^SysCompileError new signal: 'globale Lisp inconnue : ' , name].
-    sel == #at: ifTrue: [v ifTrue: [self emit: #push with: (env addressOf: name); emit: #load]. ^self].
+    sel == #at: ifTrue: [v ifTrue: [self emit: #pushGlobal with: name; emit: #load]. ^self].
     (env isFolded: name) ifTrue: [^SysCompileError new signal: 'la globale Lisp ' , name , ' est pliée en constante dans le code Lisp'].
     (unit written includes: (env addressOf: name) // 8) ifFalse: [unit written add: (env addressOf: name) // 8].
-    self emit: #push with: (env addressOf: name).
+    (unit writtenNames includes: name) ifFalse: [unit writtenNames add: name].
+    self emit: #pushGlobal with: name.
     self value: (args at: 2).
     self void: [self emit: #store] value: v
   ]

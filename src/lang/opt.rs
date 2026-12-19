@@ -187,6 +187,10 @@ fn constant_globals(p: &mut Program) {
     };
     p.functions.iter().flat_map(|f| &f.body).for_each(|e| walk(e, &mut count));
     p.main.iter().for_each(|e| walk(e, &mut count));
+    // globales écrites par le code de l'objet de l'amorçage : jamais constantes
+    for c in p.pre.iter().flat_map(|c| &c.written) {
+        sets[*c as usize] += 2;
+    }
 
     // globales lues et fonctions référencées (appel ou adresse) par chaque fonction
     let refs = |xs: &[Expr]| {
@@ -202,7 +206,14 @@ fn constant_globals(p: &mut Program) {
         });
         (reads, fns)
     };
-    let per_fn: Vec<(HashSet<u64>, Vec<usize>)> = p.functions.iter().map(|f| refs(&f.body)).collect();
+    let per_fn: Vec<(HashSet<u64>, Vec<usize>)> = p
+        .functions
+        .iter()
+        .map(|f| match f.pre {
+            Some(k) => (p.pre[k].cells.iter().copied().collect(), p.pre[k].calls.clone()),
+            None => refs(&f.body),
+        })
+        .collect();
 
     // parcours du niveau principal dans l'ordre : `maybe_read` = globales qu'un code déjà exécuté
     // a pu lire (une interruption ne peut lancer qu'une fonction dont l'adresse a été vue)
@@ -447,8 +458,9 @@ fn inline_functions(p: &mut Program) {
     }
 }
 
-fn inlinable(f: &Function) -> bool {
+pub(crate) fn inlinable(f: &Function) -> bool {
     (f.ext.is_none() || !f.body.is_empty())
+        && f.pre.is_none()
         && f.nparams <= INLINE_PARAMS
         && size(&f.body) <= INLINE_LIMIT
         && !f.body.iter().any(|e| any(e, &|x| matches!(x, Expr::Return(_))))

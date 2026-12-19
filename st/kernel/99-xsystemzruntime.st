@@ -18,6 +18,17 @@
 
 Object subclass: SysRuntime [
   "noms des modules migrés, dans l'ordre de leur activation"
+  "objet de l'amorçage : tous les modules compilés, symboliques (SysCompiler>>writeObjectOf:named:on:) ;
+   le même texte, octet pour octet, que le runtime qui le produit ait été construit avec ou sans lui"
+  SysRuntime class >> objectText [
+    | w |
+    w := WriteStream on: String new.
+    w nextPutAll: 'sysobj 1'; nl.
+    self moduleNames do: [:m | SysCompiler new writeObjectOf: (self sourceOf: m) named: m on: w].
+    ^w contents
+  ]
+  "le runtime a été construit avec l'objet de l'amorçage (pas sous ST_BOOT_LISP=1)"
+  SysRuntime class >> isBooted [ ^LispEnvironment runtime fileNames anySatisfy: [:n | n startsWith: 'boot/'] ]
   SysRuntime class >> moduleNames [ ^#(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage) ]
   SysRuntime class >> sourceOf: aModuleName [
     aModuleName = #SysRtUnicode ifTrue: [^self unicodeSource].
@@ -2935,7 +2946,7 @@ Object subclass: SysRuntime [
   ]
   SysRtStats class >> instrCount [
     <lisp: ''instr-count''>
-    ^Sys op: 0 p1: 74 l1: 0 p2: 2 l2: 0
+    ^Sys op: 74 p1: 0 l1: 2 p2: 0 l2: 0
   ]
   SysRtStats class >> peGet: e k: k [
     <lisp: ''pe-get''>
@@ -3914,4 +3925,4 @@ Object subclass: SysRuntime [
   SysRtImage class >> quickSetter [ <constant> ^-1000 ]
 ]' ]
 ]
-"requires: Object SysCompileError SysCompiler"
+"requires: LispEnvironment Object String SysCompileError SysCompiler WriteStream"
