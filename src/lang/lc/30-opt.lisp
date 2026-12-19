@@ -423,6 +423,73 @@
     (sb-puts! b name)
     (sb-str b)))
 
+;  argument substitué tel quel dans le corps (opt.rs : pure_reader, param_reads, substitutable) :
+; il ne fait que lire (constantes, variables, opérations, load), les arguments suivants aussi, le
+; paramètre est lu une seule fois hors d'une boucle ; s'il lit la mémoire ou une globale, le corps
+; n'exécute aucun code et n'écrit ni la mémoire ni ces globales
+(define (lc-pure-reader? e)
+  (let ((k (lc-e-kind e)) (i 0) (r 0))
+    (cond ((lc-pure-const? e) 1)
+          ((= k lc-x-var) 1)
+          ((or (= k lc-x-bin) (= k lc-x-not) (= k lc-x-neg) (= k lc-x-load))
+           (set! r 1)
+           (while (and r (< i (lc-nchild e)))
+             (set! r (lc-pure-reader? (lc-child e i)))
+             (set! i (+ i 1)))
+           r)
+          (else 0))))
+
+(define lc-reads-n 0)
+(define lc-reads-looped 0)
+(define (lc-param-reads e n in-loop)
+  (let ((i 0) (inner (or in-loop (= (lc-e-kind e) lc-x-while))))
+    (if (and (= (lc-e-kind e) lc-x-var) (= (lc-e-a e) 0) (= (lc-e-b e) n))
+        (begin
+          (set! lc-reads-n (+ lc-reads-n 1))
+          (if in-loop (set! lc-reads-looped 1))))
+    (while (< i (lc-nchild e))
+      (lc-param-reads (lc-child e i) n inner)
+      (set! i (+ i 1)))))
+
+; e lit une globale que le corps écrit ?
+(define (lc-reads-written-global? e body)
+  (let ((i 0) (r (and (= (lc-e-kind e) lc-x-var) (= (lc-e-a e) 1) (lc-any-writes body 1 (lc-e-b e)))))
+    (while (and (not r) (< i (lc-nchild e)))
+      (set! r (lc-reads-written-global? (lc-child e i) body))
+      (set! i (+ i 1)))
+    r))
+
+(define (lc-has-global? e)
+  (let ((i 0) (r (and (= (lc-e-kind e) lc-x-var) (= (lc-e-a e) 1))))
+    (while (and (not r) (< i (lc-nchild e)))
+      (set! r (lc-has-global? (lc-child e i)))
+      (set! i (+ i 1)))
+    r))
+
+(define (lc-substitutable? a args i np body runs)
+  (let ((j (+ i 1)) (k 0) (ok (lc-pure-reader? a)) (mem 0))
+    (while (and ok (< j (vec-len args)))
+      (set! ok (lc-pure-reader? (vec-get args j)))
+      (set! j (+ j 1)))
+    (if ok
+        (begin
+          (set! lc-reads-n 0)
+          (set! lc-reads-looped 0)
+          (while (< k (vec-len body))
+            (lc-param-reads (vec-get body k) (- i np) 0)
+            (set! k (+ k 1)))
+          (set! ok (and (= lc-reads-n 1) (not lc-reads-looped)))))
+    (set! mem (lc-has-kind a lc-x-load))
+    (if (and ok (or mem (lc-has-global? a)))
+        (begin
+          (if runs (set! ok 0))
+          (set! k 0)
+          (while (and ok (< k (vec-len body)))
+            (if (and mem (lc-has-kind (vec-get body k) lc-x-store)) (set! ok 0))
+            (set! k (+ k 1)))
+          (if (and ok (lc-reads-written-global? a body)) (set! ok 0))))
+    ok))
+
 (define (lc-expand c args)
   (let ((np (lc-fn-nparams c)) (base lc-next-local) (body 0) (runs 0) (pre (vec-new)) (subst (vec-new)) (i 0) (j 0)
         (a 0) (assigned 0) (direct 0) (t 0) (later 0))
@@ -455,6 +522,7 @@
                    (set! later (vec-get args j))
                    (if (or (lc-may-run-code later) (lc-writes later 1 (lc-e-b a))) (set! direct 0))
                    (set! j (+ j 1))))))
+      (if (and (not direct) (not assigned) (lc-substitutable? a args i np body runs)) (set! direct 1))
       (if direct
           (vec-push! subst a)
           (begin

@@ -205,3 +205,18 @@ Non fait, mesuré ou examiné :
 - **Fenêtre d'interruption une fois tous les N tours** : `(irq-wanted)` coûte déjà 3 instructions.
 
 Bancs : comparés dans les mêmes conditions (deux lancements de suite, le cache des traductions sur disque change sinon les comptes de plusieurs %), ocollection −0,2 %, dictionary −0,25 %, collection −0,1 %, compile inchangé. Tests : lint, tous les programmes sous `ST_JIT_THRESHOLD=1`, suites de l'optimiseur au seuil 1.
+
+### 4. Inlining du Lisp : arguments purs substitués sans local
+
+Les deux compilateurs Lisp (`src/lang/opt.rs` : `pure_reader`, `param_reads`, `substitutable` ; `src/lang/lc/30-opt.lisp` : `lc-substitutable?`, même règle, même code octet pour octet, `tests/lc.rs`) substituaient dans le corps d'une fonction inlinée seulement les constantes et les variables ; une expression passait par un local temporaire (écrit puis relu). Une expression qui ne fait que lire (constantes, variables, opérations, `load`) est maintenant substituée telle quelle quand :
+- les arguments suivants ne font que lire aussi : rien n'est écrit entre son évaluation d'origine et sa lecture ;
+- le paramètre est lu une seule fois, hors d'une boucle ;
+- si elle lit la mémoire ou une globale, le corps n'exécute aucun code et n'écrit ni la mémoire ni ces globales.
+
+Cas courant : `(oop-at ctx (- sp (+ argc 1)))`, `(arg! argc n)`, les accesseurs des structures. Un dépassement dans l'argument se produit au même résultat, plus tard dans le corps, ou pas du tout si sa lecture est dans une branche non prise : il ne change qu'une erreur du runtime, pas un résultat.
+
+Mesure (bancs comparés dans les mêmes conditions, avec et sans) : −1,6 à −2,4 % partout (strings −2,25 %, compile −2,4 %, fib −2,4 %, icons −2,0 %, dbtree −2,1 %, desktop −2,1 %, blocks −2,25 %, collection −1,6 %), loop −0,3 %. Tests : `lang::opt` (substitution, ordre d'évaluation, mémoire et globales écrites par le corps), `tests/lc.rs`, lint, golden, lang, lisptest, lispdebug, jit, image, bootstrap, programmes Smalltalk, suites. `lang::debug` : `mid` lit son paramètre deux fois pour garder un local d'inlining à nommer.
+
+Deux tests sensibles au rythme, révélés sous `ST_JIT_THRESHOLD=1` (la CI n'y lance que les programmes) :
+- `imageheap` `testSameProcesses` compare l'image aux processus vivants au moment de son écriture (un processus d'un autre test pouvait naître ou finir entre l'écriture, faite par le premier test qui s'en sert, et ce test) ;
+- `optimizertypes` `testColdSiteInlinedFromTypes` : le site froid inliné gagne toujours un tiers (705 969 → 473 868 instructions au seuil 1), mais le code non optimisé a gagné plus que l'optimisé ; le seuil passe de deux tiers à trois quarts.

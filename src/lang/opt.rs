@@ -487,6 +487,61 @@ fn inline_expr(e: &mut Expr, me: usize, funcs: &[Function], next: &mut i64, grow
     }
 }
 
+/// Expression qui ne fait que lire : constantes, variables, opérations, `load` (aucun effet, aucun
+/// appel). Évaluée plus tard, elle rend la même valeur si rien de ce qu'elle lit n'a été écrit entre.
+fn pure_reader(e: &Expr) -> bool {
+    use Expr::*;
+    match e {
+        _ if is_pure_const(e) => true,
+        Var(_) => true,
+        Bin(_, a, b) => pure_reader(a) && pure_reader(b),
+        Not(a) | Neg(a) | Load(_, a) => pure_reader(a),
+        _ => false,
+    }
+}
+
+/// Lectures du paramètre `v` dans `e` : nombre, et 1 si l'une est dans une boucle.
+fn param_reads(e: &Expr, v: VarRef, in_loop: bool, n: &mut usize, looped: &mut bool) {
+    if let Expr::Var(w) = e
+        && *w == v
+    {
+        *n += 1;
+        *looped |= in_loop;
+    }
+    let inner = in_loop || matches!(e, Expr::While(..));
+    for c in children(e) {
+        param_reads(c, v, inner, n, looped);
+    }
+}
+
+/// Argument substitué tel quel dans le corps (au lieu d'un local temporaire) : il ne fait que lire,
+/// les arguments suivants aussi (rien n'est écrit entre son évaluation d'origine et sa lecture), le
+/// paramètre est lu une seule fois, hors d'une boucle ; s'il lit la mémoire ou une globale, le corps
+/// n'exécute aucun code et n'écrit ni la mémoire ni ces globales.
+fn substitutable(a: &Expr, later: &[Expr], param: VarRef, body: &[Expr], body_runs_code: bool) -> bool {
+    if !pure_reader(a) || !later.iter().all(pure_reader) {
+        return false;
+    }
+    let (mut n, mut looped) = (0, false);
+    body.iter().for_each(|e| param_reads(e, param, false, &mut n, &mut looped));
+    if n != 1 || looped {
+        return false;
+    }
+    let reads_mem = any(a, &|x| matches!(x, Expr::Load(..)));
+    let mut globals = Vec::new();
+    walk(a, &mut |x| {
+        if let Expr::Var(g @ VarRef::Global(_)) = x {
+            globals.push(*g)
+        }
+    });
+    if !reads_mem && globals.is_empty() {
+        return true;
+    }
+    !body_runs_code
+        && !(reads_mem && body.iter().any(|e| any(e, &|x| matches!(x, Expr::Store(..)))))
+        && !globals.iter().any(|g| body.iter().any(|e| writes(e, *g)))
+}
+
 fn expand(c: Callee, args: Vec<Expr>, next: &mut i64, names: &mut Vec<String>) -> Expr {
     let np = c.nparams as i64;
     let base = *next;
@@ -507,7 +562,8 @@ fn expand(c: Callee, args: Vec<Expr>, next: &mut i64, names: &mut Vec<String>) -
                     !body_runs_code && !c.body.iter().any(|x| writes(x, *v)) && !later.iter().any(|x| may_run_code(x) || writes(x, *v))
                 }
                 _ => false,
-            };
+            }
+            || (!assigned && substitutable(a, later, param, &c.body, body_runs_code));
         if direct {
             subst.push(a.clone());
         } else {
@@ -669,5 +725,50 @@ mod tests {
         let p = optimized("(define (r n) (if (= n 0) 0 (r (- n 1)))) (define (q n) (return n)) (define (f) (+ (r 3) (q 1)))");
         let f = p.functions.iter().find(|f| f.name == "f").unwrap();
         assert_eq!(format!("{:?}", f.body).matches("Call").count(), 2);
+    }
+
+    fn nlocals_of(src: &str, name: &str) -> i64 {
+        optimized(src).functions.iter().find(|f| f.name == name).unwrap().nlocals
+    }
+
+    #[test]
+    fn a_pure_argument_read_once_is_substituted_without_a_local() {
+        // lu une fois : substitué (aucun local) ; lu deux fois ou dans une boucle : un local
+        assert_eq!(nlocals_of("(define (inc x) (+ x 1)) (define (f y) (inc (* y 2)))", "f"), 0);
+        assert_eq!(nlocals_of("(define (sq x) (* x x)) (define (f y) (sq (+ y 1)))", "f"), 1);
+        assert_eq!(
+            nlocals_of(
+                "(define (w x) (let ((i 0)) (while (< i x) (set! i (+ i 1))) i)) (define (f y) (w (+ y 1)))",
+                "f"
+            ),
+            2
+        );
+        // un argument suivant qui écrit : l'argument garde son local (ordre d'évaluation)
+        assert_eq!(
+            run("(define (pair a b) (+ (* a 10) b)) (define (f x) (pair (+ x 1) (begin (set! x 5) x))) (print (f 1))"),
+            Ok(vec![25])
+        );
+        // lecture de la mémoire, corps qui écrit la mémoire avant de lire le paramètre : un local
+        assert_eq!(
+            run("(define (put p v) (store p 9) v) (define (f) (store (heap-base) 3) (put (heap-base) (load (heap-base)))) (print (f))"),
+            Ok(vec![3])
+        );
+        assert_eq!(
+            nlocals_of(
+                "(define (put p v) (store p 9) v) (define (f) (put (heap-base) (load (heap-base))))",
+                "f"
+            ),
+            1
+        );
+        // lecture d'une globale que le corps écrit : un local
+        assert_eq!(
+            run("(define g 1) (define (h a) (set! g 7) a) (define (f) (h (+ g 1))) (print (f))"),
+            Ok(vec![2])
+        );
+        // substitué : même résultat
+        assert_eq!(
+            run("(define (inc x) (+ x 1)) (define (f y) (inc (* y 2))) (print (f 20))"),
+            Ok(vec![41])
+        );
     }
 }
