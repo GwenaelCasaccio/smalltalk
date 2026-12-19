@@ -128,3 +128,29 @@ Sur la machine de développement, binaire de version :
   - le démarrage sur l'image inchangé, car l'image garde le code compilé.
 - **Bootstrap** (étape 6) : le même code, octet pour octet, à chaque étage.
 - **Sûreté** : les points sûrs, les racines et la barrière d'écriture sont vérifiés par le système de types (étape 2) au moins aussi bien que par le lint d'aujourd'hui (`tests/lint.rs`) : aucun faux négatif sur le corpus du lint.
+
+## Étape 1 (#301) : le dialecte et son analyse (2026-12-19)
+
+Spécification dans `docs/smalltalk-systeme.md`. Chaque trait du Lisp relevé à l'étape 0 y a son équivalent :
+- les formes de contrôle (`ifTrue:` et voisins pour `if`/`cond`, `whileTrue:`, `to:do:`, `caseOf:` pour `case`) ;
+- les accès mémoire de toutes les largeurs, et les intrinsèques de la VM (blocs de mémoire, atomiques, interruptions, terminal, flottants) ;
+- les appels indirects (`value:` sur un local qui tient une fonction, `#nom` pour l'adresse d'une fonction) ;
+- les structures, les macros (`<expand>`), les déclarations des points sûrs (pragmas) ;
+- les dépassements avec repli (`ifOverflow:`), les opérations `Sys`.
+
+L'analyse est dans `st/kernel/99-xsystem.st` (catégorie Compilateur-Système, chargée après les conteneurs). Elle se fait en trois passages : `StParser`, résolution des noms en tableaux étiquetés, puis la grammaire d'arbres totale `SysDialect`, comme le proposait l'issue.
+
+La grammaire se limite à la forme. Ce qui dépend du contexte est réglé à la conversion, où l'on connaît les portées :
+- noms inconnus, littéraux exigés par `Sys trap:` et `Lisp call:` : marqués `#bad` avec leur raison ;
+- constantes : remplacées par leur valeur.
+
+Ce que la grammaire ne lit pas est refusé par l'analyseur, avec une raison propre à sa sorte : envoi dynamique, bloc non inliné, fonction inconnue, `//`, `nil`… L'erreur donne la ligne et la colonne de la première construction refusée.
+
+Dans un envoi, le sélecteur est placé avant le receveur : un motif de contrôle échoue sur le sélecteur avant de descendre dans le receveur. Un module en receveur, qui n'est pas une valeur, n'est donc refusé que là où il est vraiment employé comme valeur.
+
+Exemples traduits à la main, analysés par les tests (`tests/sunit/sysdialect.st`, 112 tests) :
+- `u8-decode-raw`, `u8-size`, `u8-store!` (feuille Unicode) ;
+- `oop-at-put!`, `wb-at!`, `remember-at!`, `gc-shade!` (barrière d'écriture du GC) ;
+- `mc-probe`, `outer-ctx`, `fwd-fix-stack!` (interpréteur).
+
+Les tests couvrent aussi 47 constructions permises, 37 constructions refusées avec leur raison et leur ligne, 17 formes de module refusées, les structures, `<expand>`, les positions et les erreurs de syntaxe. Aucun problème de type (`st typecheck --package Compilateur-Système`).

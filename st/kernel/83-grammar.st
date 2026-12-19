@@ -463,7 +463,7 @@ GrammarNode subclass: GrammarEqual [
   setValue: v [ value := v ]
   value [ ^value ]
   GrammarEqual class >> printSymbol: s on: aStream [
-    (s notEmpty and: [(s at: 1) isLetter and: [s allSatisfy: [:c | c isLetter or: [c isDigit or: [c = $_ or: [c = $:]]]]]])
+    (s notEmpty and: [(s at: 1) isLetter and: [s allSatisfy: [:c | c isLetter or: [c isDigit or: [c = $_]]]]])
       ifTrue: [aStream nextPut: $#; nextPutAll: s] ifFalse: [aStream nextPut: $#. GrammarLiteral printString: s on: aStream]
   ]
   printOn: aStream [ value isSymbol ifTrue: [GrammarEqual printSymbol: value on: aStream] ifFalse: [aStream print: value] ]
