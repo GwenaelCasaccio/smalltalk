@@ -1,0 +1,285 @@
+"Smalltalk système, compilateur vers les instructions de la VM (épique #299, étape 3 ;
+ st/kernel/99-xsystemcompile.st, docs/smalltalk-systeme.md). Les fonctions compilées sont installées
+ dans le runtime et appelées depuis le Lisp par leur nom (Lisp evaluate:) : même comportement que
+ leur version Lisp (tests différentiels), comptes d'instructions égaux ou meilleurs, contrôle,
+ inlining, structures, globales, redéfinition, compilation incrémentale, erreurs. Chaque test installe
+ ses propres modules (noms distincts)."
+TestCase subclass: SysCompileTest [
+  "chaque test analyse, vérifie et compile des modules (de l'ordre de 10^8 instructions pour quelques Ko)"
+  SysCompileTest class >> defaultTimeoutMs [ ^60000 ]
+  lisp: aString [ ^Lisp evaluate: aString ]
+  "instructions de la VM exécutées par 1000 tours de l'expression (Lisp) e"
+  count: e setup: s [
+    ^self lisp: '(let ((a (xmalloc 8)) (e 0) (i 0) (n0 0) (k 0)) ' , s , ' (set! n0 (sys 74 0 0 0 0)) (while (< k 1000) ' , e , ' (set! k (+ k 1))) (- (sys 74 0 0 0 0) n0))'
+  ]
+  "mnémoniques du code installé d'une fonction (désassembleur du Lisp), sans adresses ni étiquettes"
+  mnemonicsOf: aName [
+    | text |
+    text := (Lisp function: (Lisp functionNamed: aName) index) disassembly.
+    ^(((text splitLines copyFrom: 2 to: text splitLines size) reject: [:l | l first = $L]) collect: [:l | | ws | ws := l substrings. ((ws copyFrom: 2 to: ws size) reject: [:w | w first = $L]) inject: '' into: [:a :w | a isEmpty ifTrue: [w] ifFalse: [a , ' ' , w]]]) asArray
+  ]
+  ctlSource [ ^'SysStruct subclass: SysCtlPt [ | x y | ]
+SysModule subclass: SysCtl [
+  Count := 0.
+  SysCtl class >> max: a with: b [ ^a > b ifTrue: [a] ifFalse: [b] ]
+  SysCtl class >> sign: x [ x < 0 ifTrue: [^-1]. x = 0 ifTrue: [^0]. ^1 ]
+  "valeurs comme en Lisp : and → 0 ou la valeur du bloc ; or → la première valeur non nulle"
+  SysCtl class >> and: a with: b [ ^a and: [b] ]
+  SysCtl class >> or: a with: b [ ^a or: [b] ]
+  SysCtl class >> sumTo: n [ | s | s := 0. 1 to: n do: [:i | s := s + i]. ^s ]
+  SysCtl class >> sumDown: n [ | s | s := 0. n to: 1 by: -2 do: [:i | s := s + i]. ^s ]
+  SysCtl class >> times: n [ | s | s := 0. n timesRepeat: [s := s + 3]. ^s ]
+  SysCtl class >> collatz: n [
+    | k m |
+    k := 0. m := n.
+    [m > 1] whileTrue: [m := (m rem: 2) = 0 ifTrue: [m quo: 2] ifFalse: [3 * m + 1]. k := k + 1].
+    ^k
+  ]
+  SysCtl class >> doWhile: n [ | k | k := 0. [k := k + 1. k < n] whileTrue. ^k ]
+  SysCtl class >> kind: c [ ^c caseOf: {[0] -> [10]. [#(1 2 3)] -> [20]. [7] -> [70]} otherwise: [-1] ]
+  SysCtl class >> kindNoDefault: c [ ^c caseOf: {[0] -> [10]. [5] -> [50]} ]
+  SysCtl class >> add: a to: b [ ^a + b ifOverflow: [-1] ]
+  SysCtl class >> count [ Count := Count + 1. ^Count ]
+  SysCtl class >> twice: x [ <inline> ^x * 2 ]
+  SysCtl class >> quad: x [ ^self twice: (self twice: x) ]
+  SysCtl class >> bump [ <expand> k := k + 1 ]
+  SysCtl class >> useBump [ | k | k := 40. self bump. self bump. ^k ]
+  SysCtl class >> apply: n [ | f | f := #twice:. ^f value: n ]
+  SysCtl class >> text [ ^''abc'' ]
+  SysCtl class >> shifts: x [ ^(x << 3) + (x >> 1) + (-16 >>> 60) ]
+  SysCtl class >> divs: a by: b [ ^((a quo: b) * 1000) + (a rem: b) ]
+  SysCtl class >> nested: n [ | s | s := 0. 1 to: n do: [:i | 1 to: i do: [:j | s := s + j]]. ^s ]
+  SysCtl class >> lispSize: c [ ^Lisp call: ''u8-size'' with: c ]
+  SysCtl class >> fold [ ^(3 + 4) * 2 - (1 << 4) ]
+  SysCtl class >> point [
+    | p |
+    p := SysCtlPt new.
+    SysCtlPt x: p put: 3. SysCtlPt y: p put: 4.
+    ^(SysCtlPt x: p) * 10 + (SysCtlPt y: p) + SysCtlPt size
+  ]
+  SysCtl class >> nothing [ Count := Count ]
+]' ]
+
+  "--- les exemples de l'étape 1, contre leur version Lisp"
+  testUnicodeAgreesWithLisp [
+    SysCompiler load: SysExamples unicodeSource named: 'test-unicode'.
+    (self expect: (self lisp: '(SysUnicode>>size: 70000)')) to equal: 4.
+    "points de code de 37 en 37, et les bornes de chaque longueur"
+    (self expect: (self lisp: '(let ((a (xmalloc 8)) (b (xmalloc 8)) (c 0) (bad 0) (k 0) (cs (xmalloc 128)))
+      (store cs 0) (store (+ cs 8) 127) (store (+ cs 16) 128) (store (+ cs 24) 2047) (store (+ cs 32) 2048) (store (+ cs 40) 55295)
+      (store (+ cs 48) 57344) (store (+ cs 56) 65535) (store (+ cs 64) 65536) (store (+ cs 72) 1114111)
+      (while (< k 30120)
+        (set! c (if (< k 10) (load (+ cs (* 8 k))) (* 37 (- k 10))))
+        (store a 0) (store b 0)
+        (u8-store! a c) (SysUnicode>>store:at: c b)
+        (if (!= (load a) (load b)) (set! bad (+ bad 1)))
+        (if (!= (u8-decode-raw a 4 0) (SysUnicode>>decode:size:at: b 4 0)) (set! bad (+ bad 1)))
+        (if (!= u8-next SysUnicode.Next) (set! bad (+ bad 1)))
+        (if (!= (u8-decode-raw a 1 0) (SysUnicode>>decode:size:at: b 1 0)) (set! bad (+ bad 1)))
+        (if (!= (u8-size c) (SysUnicode>>size: c)) (set! bad (+ bad 1)))
+        (set! k (+ k 1)))
+      bad)')) to equal: 0.
+    "séquences invalides : octets au hasard"
+    (self expect: (self lisp: '(let ((a (xmalloc 8)) (x 12345) (bad 0) (k 0))
+      (while (< k 20000)
+        (set! x (& (+ (* x 1103515245) 12345) 2147483647))
+        (store a x)
+        (if (!= (u8-decode-raw a 4 0) (SysUnicode>>decode:size:at: a 4 0)) (set! bad (+ bad 1)))
+        (set! k (+ k 1)))
+      bad)')) to equal: 0
+  ]
+  testUnicodeInstructionCounts [
+    SysCompiler load: SysExamples unicodeSource named: 'test-unicode-counts'.
+    #(#('(u8-store! a 233)' '(SysUnicode>>store:at: 233 a)') #('(u8-store! a 70000)' '(SysUnicode>>store:at: 70000 a)')
+      #('(u8-decode-raw a 4 0)' '(SysUnicode>>decode:size:at: a 4 0)') #('(u8-size 70000)' '(SysUnicode>>size: 70000)')) do: [:pair |
+      (self expect: (self count: (pair at: 2) setup: '(u8-store! a 233)')) to beAtMost: (self count: pair first setup: '(u8-store! a 233)')]
+  ]
+  testInterpreterAgreesWithLisp [
+    SysCompiler load: SysExamples interpreterSource named: 'test-interp'.
+    self lisp: '(begin (set! SysInterp.McData mc-data) (set! SysInterp.McEpoch mc-epoch) 0)'.
+    "chaque entrée du cache, et autant de couples absents"
+    (self expect: (self lisp: '(let ((i 0) (bad 0) (e 0))
+      (while (< i mc-size)
+        (set! e (+ mc-data (<< i 5)))
+        (if (!= (mc-probe (load e) (load (+ e 8))) (SysInterp>>probe:selector: (load e) (load (+ e 8)))) (set! bad (+ bad 1)))
+        (if (!= (mc-probe i (+ i 8)) (SysInterp>>probe:selector: i (+ i 8))) (set! bad (+ bad 1)))
+        (set! i (+ i 1)))
+      bad)')) to equal: 0.
+    self lisp: '(begin (set! SysInterp.IpCtx ip-ctx) (set! SysInterp.IpSp ip-sp) 0)'.
+    (self expect: (self lisp: '(- (outer-ctx 0) (SysInterp>>outerContext: 0))')) to equal: 0.
+    (self expect: (self lisp: '(- (outer-ctx 1) (SysInterp>>outerContext: 1))')) to equal: 0
+  ]
+  testInterpreterInstructionCounts [
+    | setup |
+    SysCompiler load: SysExamples interpreterSource named: 'test-interp-counts'.
+    self lisp: '(begin (set! SysInterp.McData mc-data) (set! SysInterp.McEpoch mc-epoch) (set! SysInterp.IpCtx ip-ctx) 0)'.
+    setup := '(while (= (load (+ mc-data (<< i 5))) 0) (set! i (+ i 1))) (set! e (+ mc-data (<< i 5)))'.
+    (self expect: (self count: '(SysInterp>>probe:selector: (load e) (load (+ e 8)))' setup: setup))
+      to beAtMost: (self count: '(mc-probe (load e) (load (+ e 8)))' setup: setup).
+    (self expect: (self count: '(SysInterp>>probe:selector: 8 16)' setup: setup)) to beAtMost: (self count: '(mc-probe 8 16)' setup: setup).
+    (self expect: (self count: '(SysInterp>>outerContext: 3)' setup: setup)) to beAtMost: (self count: '(outer-ctx 3)' setup: setup)
+  ]
+  testBarrierStores [
+    SysCompiler load: SysExamples barrierSource named: 'test-barrier'.
+    "objet factice hors du tas : la barrière ne fait rien (globales du module à 0)"
+    (self expect: (self lisp: '(let ((o (xmalloc 64))) (SysBarrier>>store:in:at: 77 o 2) (load (+ o 40)))')) to equal: 77
+  ]
+
+  "--- contrôle, opérateurs, inlining, structures"
+  testControl [
+    SysCompiler load: self ctlSource named: 'test-control'.
+    #(#('(SysCtl>>max:with: 3 9)' 9) #('(SysCtl>>sign: -5)' -1) #('(SysCtl>>sign: 0)' 0) #('(SysCtl>>sign: 7)' 1)
+      #('(SysCtl>>and:with: 5 6)' 6) #('(SysCtl>>and:with: 0 6)' 0) #('(SysCtl>>or:with: 0 8)' 8) #('(SysCtl>>or:with: 4 8)' 4)
+      #('(SysCtl>>sumTo: 10)' 55) #('(SysCtl>>sumTo: 0)' 0) #('(SysCtl>>sumDown: 9)' 25) #('(SysCtl>>times: 4)' 12)
+      #('(SysCtl>>collatz: 27)' 111) #('(SysCtl>>doWhile: 5)' 5) #('(SysCtl>>doWhile: 0)' 1)
+      #('(SysCtl>>kind: 0)' 10) #('(SysCtl>>kind: 2)' 20) #('(SysCtl>>kind: 7)' 70) #('(SysCtl>>kind: 4)' -1)
+      #('(SysCtl>>kind: 5000)' -1) #('(SysCtl>>kind: -3)' -1) #('(SysCtl>>kindNoDefault: 5)' 50) #('(SysCtl>>kindNoDefault: 3)' 0)
+      #('(SysCtl>>add:to: 9223372036854775807 1)' -1) #('(SysCtl>>add:to: 2 3)' 5)
+      #('(SysCtl>>quad: 5)' 20) #('(SysCtl>>useBump)' 42) #('(SysCtl>>apply: 21)' 42)
+      #('(load u8 (SysCtl>>text))' 97) #('(strlen (SysCtl>>text))' 3) #('(SysCtl>>shifts: 4)' 49)
+      #('(SysCtl>>divs:by: -7 2)' -3001) #('(SysCtl>>nested: 4)' 20) #('(SysCtl>>lispSize: 70000)' 4)
+      #('(SysCtl>>fold)' -2) #('(SysCtl>>point)' 50) #('(SysCtl>>nothing)' 0)) do: [:c |
+      (self expect: (self lisp: c first) -> c first) to equal: (c at: 2) -> c first]
+  ]
+  testGlobalsAndTheirLispNames [
+    SysCompiler load: self ctlSource named: 'test-globals'.
+    (self expect: (self lisp: '(begin (SysCtl>>count) (SysCtl>>count))')) to equal: 2.
+    (self expect: (self lisp: 'SysCtl.Count')) to equal: 2.
+    (self expect: (Lisp globalNamed: 'SysCtl.Count') notNil) to beTrue
+  ]
+  testConstantsAreFolded [
+    SysCompiler load: self ctlSource named: 'test-fold'.
+    (self expect: (self mnemonicsOf: 'SysCtl>>fold')) to equal: #('push -2' 'ret 1').
+    "inlinée deux fois, sans appel"
+    (self expect: ((self mnemonicsOf: 'SysCtl>>quad:') anySatisfy: [:m | m startsWith: 'call'])) to beFalse
+  ]
+  "les numéros des instructions : le désassembleur du Lisp (vérifié contre Rust) relit le code"
+  testOpcodesMatchTheVm [
+    SysCompiler load: 'SysModule subclass: SysOps [
+  SysOps class >> ops: a with: b [
+    | t |
+    t := (a - b) * (a quo: b) + (a rem: b) negated.
+    t := (t bitAnd: a) bitOr: ((t bitXor: b) << 2 >> 1 >>> 1).
+    (a < b or: [a <= b or: [a > b or: [a >= b or: [a = b or: [a ~= b]]]]]) ifTrue: [t := t + 1].
+    Memory at: a put: (Memory at: b). Memory u8At: a put: (Memory u8At: b). Memory u16At: a put: (Memory i16At: b).
+    Memory u32At: a put: (Memory i32At: b). Memory i8At: a put: (Memory u16At: b) + (Memory u32At: b) + (Memory i8At: b).
+    Memory copyTo: a from: b count: 8. Memory fill: a words: 1 with: 0.
+    t := t + (Memory compare: a with: b count: 8) + (Memory stringLength: a) + (Memory hash: a count: 8)
+      + (Memory in: a count: 8 find: b count: 1) + (Memory at: a compareAndSwap: 0 with: 1) + (Memory at: a atomicSwap: 2)
+      + (Memory at: a atomicAdd: 3) + Memory framePointer + Sys clock + (Sys op: 63 p1: 0 l1: 0 p2: 0 l2: 0).
+    t := t + (Float truncated: (Float add: (Float fromInteger: a) to: (Float fromInteger: b))).
+    ^t isZero not
+  ]
+]' named: 'test-ops'.
+    (self expect: (self mnemonicsOf: 'SysOps>>ops:with:') asArray) to equal: #(
+      'alloc 1' 'load_local -2' 'load_local -1' 'sub' 'load_local -2' 'load_local -1' 'div' 'mul' 'load_local -2' 'load_local -1'
+      'mod' 'neg' 'add' 'store_local 0' 'load_local 0' 'load_local -2' 'and' 'load_local 0' 'load_local -1' 'xor' 'push 2' 'shl'
+      'push 1' 'shr' 'push 1' 'shru' 'or' 'store_local 0' 'load_local -2' 'load_local -1' 'lt' 'jmp_if_true' 'load_local -2'
+      'load_local -1' 'lte' 'jmp_if_true' 'load_local -2' 'load_local -1' 'gt' 'jmp_if_true' 'load_local -2' 'load_local -1' 'gte'
+      'jmp_if_true' 'load_local -2' 'load_local -1' 'eq' 'jmp_if_true' 'load_local -2' 'load_local -1' 'neq' 'jmp_if_false'
+      'load_local 0' 'push 1' 'add' 'store_local 0' 'load_local -2' 'load_local -1' 'load' 'store' 'load_local -2' 'load_local -1'
+      'load8' 'store8' 'load_local -2' 'load_local -1' 'load16s' 'store16' 'load_local -2' 'load_local -1' 'load32s' 'store32'
+      'load_local -2' 'load_local -1' 'load16' 'load_local -1' 'load32' 'add' 'load_local -1' 'load8s' 'add' 'store8'
+      'load_local -2' 'load_local -1' 'push 8' 'mem_copy' 'load_local -2' 'push 1' 'push 0' 'mem_fill' 'load_local 0'
+      'load_local -2' 'load_local -1' 'push 8' 'mem_cmp' 'add' 'load_local -2' 'str_len' 'add' 'load_local -2' 'push 8' 'mem_hash'
+      'add' 'load_local -2' 'push 8' 'load_local -1' 'push 1' 'mem_find' 'add' 'load_local -2' 'push 0' 'push 1' 'cas' 'add'
+      'load_local -2' 'push 2' 'xchg' 'add' 'load_local -2' 'push 3' 'fetch_add' 'add' 'fp' 'add' 'clock' 'add' 'push 0' 'push 0'
+      'push 0' 'push 0' 'push 63' 'sys' 'add' 'store_local 0' 'load_local 0' 'load_local -2' 'itof' 'load_local -1' 'itof' 'fadd'
+      'ftoi' 'add' 'store_local 0' 'load_local 0' 'push 0' 'eq' 'not' 'ret 1')
+  ]
+
+  "--- redéfinition, incrémental"
+  testRedefinitionRedirectsTheOldEntry [
+    | old |
+    SysCompiler load: 'SysModule subclass: SysRedef [ SysRedef class >> f: x [ ^x + 1 ] ]' named: 'test-redef-1'.
+    old := (Lisp functionNamed: 'SysRedef>>f:') entry.
+    SysCompiler load: 'SysModule subclass: SysRedef [ SysRedef class >> f: x [ ^x + 100 ] ]' named: 'test-redef-2'.
+    (self expect: (self lisp: '(SysRedef>>f: 1)')) to equal: 101.
+    "l'ancienne entrée saute à la nouvelle"
+    (self expect: (self lisp: '(call ' , old printString , ' 1)')) to equal: 101
+  ]
+  testIncrementalRecompilesOnlyWhatChanged [
+    | c u |
+    c := SysCompiler new.
+    u := c load: 'SysModule subclass: SysIncr [
+  N := 5.
+  SysIncr class >> a [ ^1 ]
+  SysIncr class >> b [ ^self small + N ]
+  SysIncr class >> small [ ^10 ]
+  SysIncr class >> bump [ N := N + 1. ^N ]
+]' named: 'test-incr-1'.
+    (self expect: (u compiled collect: [:k | k first]) asArray) to equal: #('SysIncr>>a' 'SysIncr>>b' 'SysIncr>>small' 'SysIncr>>bump').
+    self lisp: '(SysIncr>>bump)'.
+    u := c load: 'SysModule subclass: SysIncr [
+  N := 5.
+  SysIncr class >> a [ ^1 ]
+  SysIncr class >> b [ ^self small + N ]
+  SysIncr class >> small [ ^20 ]
+  SysIncr class >> bump [ N := N + 1. ^N ]
+]' named: 'test-incr-2'.
+    "small a changé, et b qui l'inline ; a et bump gardent leur code, N sa valeur"
+    (self expect: (u compiled collect: [:k | k first]) asArray) to equal: #('SysIncr>>b' 'SysIncr>>small').
+    (self expect: (self lisp: '(SysIncr>>b)')) to equal: 26.
+    (self expect: (self lisp: '(SysIncr>>a)')) to equal: 1
+  ]
+  testLispSeesTheFunctions [
+    | f |
+    SysCompiler load: 'SysModule subclass: SysSeen [
+  SysSeen class >> f: x with: y [
+    | t |
+    t := x + y.
+    ^t * 2
+  ]
+]' named: 'test-seen'.
+    f := Lisp functionNamed: 'SysSeen>>f:with:'.
+    (self expect: f params) to equal: #('x' 'y').
+    (self expect: f source) to equal: '  SysSeen class >> f: x with: y [
+    | t |
+    t := x + y.
+    ^t * 2
+  ]'
+  ]
+
+  "--- erreurs"
+  testErrors [
+    | e |
+    e := [SysCompiler new compile: 'SysModule subclass: SysErr [ SysErr class >> f [ ^Lisp call: ''no-such-function'' ] ]' named: 'e'. nil]
+      on: SysCompileError do: [:x | x return: x messageText].
+    (self expect: e) to equal: 'fonction Lisp inconnue : no-such-function'.
+    e := [SysCompiler new compile: 'SysModule subclass: SysErr [ SysErr class >> f [ ^Lisp call: ''u8-size'' ] ]' named: 'e'. nil]
+      on: SysCompileError do: [:x | x return: x messageText].
+    (self expect: e) to equal: 'u8-size prend 1 arguments'.
+    e := [SysCompiler new compile: 'SysModule subclass: SysErr [ SysErr class >> f [ ^Lisp at: ''mc-size'' put: 1 ] ]' named: 'e'. nil]
+      on: SysCompileError do: [:x | x return: x messageText].
+    (self expect: e) to equal: 'la globale Lisp mc-size est pliée en constante dans le code Lisp'.
+    e := [SysCompiler new compile: 'SysModule subclass: SysErr [
+  SysErr class >> g: x [ <inline> x > 0 ifTrue: [^1]. ^2 ]
+  SysErr class >> f [ ^self g: 3 ]
+]' named: 'e'. nil] on: SysCompileError do: [:x | x return: x messageText].
+    (self expect: e) to equal: 'SysErr g: : <inline> avec un ^ ailleurs qu''à la fin'.
+    "un problème de types refuse la compilation"
+    e := [SysCompiler new compile: 'SysModule subclass: SysErr [ SysErr class >> f: o [ <arg: #o type: ''Oop''> Lisp call: ''gc-check!''. ^Memory at: o ] ]' named: 'e'. nil]
+      on: SysCompileError do: [:x | x return: x messageText].
+    (self expect: e) to equal: '1:111: l''objet o est gardé à travers un point sûr (ligne 1 : gc-check!)'
+  ]
+
+  "--- lucarne"
+  "la lucarne écrite à la main fait ce que dit la grammaire SysPeephole, sur des suites tirées au hasard"
+  testPeepholeAgreesWithItsGrammar [
+    | pool x c |
+    pool := #(#(#push 0) #(#push 1) #(#push 'a') #(#pop) #(#dup) #(#storeLocal 2) #(#loadLocal 1) #(#jump 1) #(#jump 2)
+      #(#label 1) #(#label 2) #(#jf 1) #(#jt 2) #(#ret 1) #(#add) #(#pushFn 'f')).
+    c := SysCompiler new.
+    x := 7.
+    300 timesRepeat: [| seq n |
+      x := x * 1103515245 + 12345 \\ 2147483648.
+      n := x \\ 12 + 1.
+      seq := (1 to: n) collect: [:k | x := x * 1103515245 + 12345 \\ 2147483648. pool at: x // 65536 \\ pool size + 1].
+      (self expect: (c peephole: seq) asArray -> seq) to equal: (SysPeephole parse: seq) asArray -> seq]
+  ]
+  testPeephole [
+    (self expect: (SysPeephole parse: #(#(#push 1) #(#pop) #(#loadLocal 0) #(#pop) #(#dup) #(#storeLocal 2) #(#pop)
+      #(#jump 4) #(#label 4) #(#push 1) #(#jf 5) #(#push 0) #(#jf 6) #(#ret 1) #(#jump 7) #(#label 5))) asArray)
+      to equal: #(#(#storeLocal 2) #(#label 4) #(#jump 6) #(#ret 1) #(#label 5))
+  ]
+]

@@ -1,0 +1,1063 @@
+"Smalltalk système, compilateur vers les instructions de la VM (épique #299, étape 3, #303 ;
+ docs/smalltalk-systeme.md). Un programme analysé (SysAnalyzer) et vérifié (SysTypeChecker) devient
+ une unité, comme celles du compilateur Lisp : code ajouté à la fin du code de la VM, anciennes
+ entrées redirigées, métadonnées de débogage (LDBG1) données au service de la VM et au Lisp, puis
+ initialisation des globales du module. Même convention d'appel que le Lisp (arguments empilés,
+ Call, locaux par Alloc, Ret 1) : le Lisp appelle une fonction par son nom, Module>>sélecteur, et
+ lit une globale par Module.Nom ; une fonction du Smalltalk système appelle le Lisp par Lisp call:.
+ Passes : génération (pliage des constantes, inlining, compilation pour effet, conditions en sauts,
+ tables de sauts, dépassements), lucarne (grammaire SysPeephole), assemblage (étiquettes, appels),
+ encodage (24 octets par instruction). Un SysCompiler gardé recompile en incrémental : une fonction
+ dont le source et les fonctions inlinées n'ont pas changé n'est pas recompilée."
+
+Error subclass: SysCompileError [
+]
+
+"état du runtime pour une compilation (requête 26 du miroir Lisp)"
+Object subclass: SysEnvironment [
+  | codeSize firstCell cellLimit fileCount heapBase heapEnd entries arities globals folded |
+  SysEnvironment class >> functions: fnNames globals: globalNames [
+    | r |
+    r := LispEnvironment primQuery: 26 with: {fnNames asArray. globalNames asArray}.
+    ^self new setFrom: r functions: fnNames globals: globalNames
+  ]
+  setFrom: r functions: fnNames globals: globalNames [
+    codeSize := r at: 1. firstCell := r at: 2. cellLimit := r at: 3. fileCount := r at: 4.
+    heapBase := r at: 5. heapEnd := r at: 6.
+    entries := Dictionary new. arities := Dictionary new. globals := Dictionary new. folded := Set new.
+    fnNames doWithIndex: [:n :k | ((r at: 7) at: k) >= 0 ifTrue: [entries at: n put: ((r at: 7) at: k). arities at: n put: ((r at: 8) at: k)]].
+    globalNames doWithIndex: [:n :k |
+      ((r at: 9) at: k) >= 0 ifTrue: [globals at: n put: ((r at: 9) at: k)].
+      ((r at: 10) at: k) ~= 0 ifTrue: [folded add: n]]
+  ]
+  codeSize [ ^codeSize ]
+  firstCell [ ^firstCell ]
+  cellLimit [ ^cellLimit ]
+  fileCount [ ^fileCount ]
+  heapBase [ ^heapBase ]
+  heapEnd [ ^heapEnd ]
+  "entrée actuelle d'une fonction (Lisp ou Smalltalk système), ou nil"
+  entryOf: aName [ ^entries at: aName ifAbsent: [nil] ]
+  arityOf: aName [ ^arities at: aName ifAbsent: [nil] ]
+  "adresse (octets) d'une globale, ou nil"
+  addressOf: aName [ ^globals at: aName ifAbsent: [nil] ]
+  isFolded: aName [ ^folded includes: aName ]
+]
+
+"une unité compilée, prête à installer"
+Object subclass: SysUnit [
+  | name source origin firstCell cellCount code strings patches written functions lines newGlobals initIndex fileIndex compiled pieces compiler |
+  SysUnit class >> name: aName source: aString [ ^self new setName: aName source: aString ]
+  setName: aName source: aString [
+    name := aName. source := aString. written := OrderedCollection new. compiled := OrderedCollection new.
+    self clearLayout
+  ]
+  "disposition refaite à chaque installation (le JIT des méthodes ajoute du code entre-temps)"
+  clearLayout [
+    strings := OrderedCollection new. patches := OrderedCollection new. functions := OrderedCollection new.
+    lines := OrderedCollection new. newGlobals := OrderedCollection new
+  ]
+  "{nom. fonction ou nil. instructions symboliques. noms des locaux}"
+  pieces [ ^pieces ]
+  pieces: aCollection [ pieces := aCollection ]
+  compiler: aCompiler [ compiler := aCompiler ]
+  name [ ^name ]
+  source [ ^source ]
+  origin [ ^origin ]
+  origin: n [ origin := n ]
+  firstCell [ ^firstCell ]
+  firstCell: n [ firstCell := n ]
+  cellCount [ ^newGlobals size ]
+  fileIndex: n [ fileIndex := n ]
+  "instructions {opcode. a. b}, à partir de l'origine"
+  code [ ^code ]
+  code: anArray [ code := anArray ]
+  "(rang de l'instruction push, chaîne) ; (ancienne entrée, nouvelle) ; cellules écrites"
+  strings [ ^strings ]
+  patches [ ^patches ]
+  written [ ^written ]
+  "{nom. entrée. fin. paramètres. locaux. ligne. dernière ligne}"
+  functions [ ^functions ]
+  "{adresse. ligne}, adresses croissantes"
+  lines [ ^lines ]
+  "{nom. adresse}"
+  newGlobals [ ^newGlobals ]
+  initIndex [ ^initIndex ]
+  initIndex: n [ initIndex := n ]
+  "sélecteurs des fonctions recompilées (les autres gardent leur code)"
+  compiled [ ^compiled ]
+  size [ ^code size ]
+  entryOf: aName [ functions do: [:f | f first = aName ifTrue: [^f at: 2]]. ^nil ]
+
+  "24 octets par instruction : opcode, a, b en mots petit-boutistes"
+  encodedCode [
+    | b i |
+    b := ByteArray new: code size * 24.
+    i := 0.
+    code do: [:ins | ins do: [:w | SysUnit put: w in: b at: i. i := i + 8]].
+    ^b
+  ]
+  SysUnit class >> put: w in: b at: i [
+    | v |
+    v := w.
+    (v >= 0 and: [v <= SmallInteger maxVal]) ifTrue: [
+      0 to: 7 do: [:k | b at: i + k + 1 put: (v bitAnd: 255). v := v bitShift: -8].
+      ^self].
+    v < 0 ifTrue: [v := v + 18446744073709551616].
+    0 to: 7 do: [:k | b at: i + k + 1 put: v \\ 256. v := v // 256]
+  ]
+  "métadonnées ajoutées, format LDBG1 (lang::debug::DebugInfo::encode)"
+  encodedDebug [
+    | w |
+    w := SysLeb128Writer new.
+    w bytes: #(76 68 66 71 49 10).
+    w uint: 1; string: name; string: source.
+    w uint: functions size.
+    functions do: [:f |
+      w string: f first; uint: (f at: 2); uint: (f at: 3).
+      w uint: (f at: 4) size. (f at: 4) do: [:p | w string: p].
+      w uint: (f at: 5) size. (f at: 5) do: [:p | w string: p].
+      w uint: fileIndex; uint: (f at: 6); uint: (f at: 7).
+      w uint: 0; uint: 0].
+    w uint: lines size.
+    lines do: [:l | w uint: l first; uint: fileIndex; uint: (l at: 2)].
+    w uint: newGlobals size.
+    newGlobals do: [:g | w string: g first; uint: (g at: 2); uint: 0].
+    w uint: 0.
+    ^w contents
+  ]
+  "installe l'unité : code, patchs, métadonnées, puis l'initialisation ; rend sa valeur"
+  install [
+    | ps ss r |
+    1 to: 8 do: [:attempt |
+      compiler layout: self.
+      ps := OrderedCollection new. patches do: [:p | ps add: p first; add: (p at: 2)].
+      ss := OrderedCollection new. strings do: [:s | ss add: s first; add: (s at: 2)].
+      r := LispEnvironment primQuery: 27 with: {self encodedCode. self encodedDebug. ps asArray. ss asArray. written asArray.
+        origin. firstCell. self cellCount. initIndex}.
+      LispEnvironment runtime reset.
+      (r isString and: [(r endsWith: 'changed since the unit was compiled')]) ifFalse: [
+        r isString ifTrue: [^SysCompileError new signal: name , ' : ' , r].
+        ^r]].
+    ^SysCompileError new signal: name , ' : ' , r
+  ]
+  printOn: aStream [ aStream nextPutAll: 'unité '; nextPutAll: name; nextPutAll: ' ('; print: code size; nextPutAll: ' instructions)' ]
+]
+
+"entiers LEB128 et chaînes préfixées par leur longueur"
+Object subclass: SysLeb128Writer [
+  | out |
+  out [ ^out ifNil: [out := WriteStream on: (ByteArray new: 256)] ]
+  bytes: anArray [ anArray do: [:b | self out nextPut: b] ]
+  uint: n [
+    | v b |
+    v := n.
+    [b := v \\ 128. v := v // 128. v = 0] whileFalse: [self out nextPut: b + 128].
+    self out nextPut: b
+  ]
+  string: aString [
+    self uint: aString size.
+    1 to: aString size do: [:i | self out nextPut: (aString basicAt: i)]
+  ]
+  contents [ | c b | c := self out contents. b := ByteArray new: c size. 1 to: c size do: [:i | b at: i put: (c at: i)]. ^b ]
+]
+
+"optimisation à lucarne sur les instructions symboliques d'une fonction ({#push. 3}, {#label. 7}…)"
+Grammar subclass: SysPeephole [
+  SysPeephole class >> grammar [ ^'
+code  = piece*:ps                                   -> [self flatten: ps]
+piece = {#push :a} {#pop}                           -> [#()]
+      | {#loadLocal :k} {#pop}                      -> [#()]
+      | {#dup} {#storeLocal :k} {#pop}              -> [{{#storeLocal. k}}]
+      | {#jump :l} &label(l)                        -> [#()]
+      | {#push :a} {#jf :l} ?[a isInteger and: [a ~= 0]] -> [#()]
+      | {#push :a} {#jf :l} ?[a = 0]                -> [{{#jump. l}}]
+      | {#ret :n} {#jump :l}                        -> [{{#ret. n}}]
+      | :i                                          -> [{i}]
+label(l) = {#label :m} ?[m = l]
+' ]
+  flatten: pieces [ | r | r := OrderedCollection new. pieces do: [:p | r addAll: p]. ^r ]
+]
+
+Object subclass: SysCompiler [
+  | program env unit source lineStarts installed cells
+    fn code slots slotNames labelCount frames noLines ops inlinable scans aliases |
+  "compile, vérifie et installe : l'unité installée"
+  SysCompiler class >> load: aString [ ^self new load: aString named: 'smalltalk-systeme' ]
+  SysCompiler class >> load: aString named: aName [ ^self new load: aString named: aName ]
+  "numéros des instructions de la VM (ordre de déclaration de src/instr.rs, jamais changé)"
+  SysCompiler class >> opcodes [
+    | d |
+    d := Dictionary new.
+    #(#nop #halt #push #pop #dup #print #putChar #readKey #flush #termSize #sti #cli #setHandler #raise #setIrqKey
+      #setQuantum #clock #idle #idleQuiet #inputReady #sys #trap #add #sub #mul #div #mod #neg #addOvf #subOvf #mulOvf
+      #and #or #xor #not #shl #shr #shru #eq #neq #gt #gte #lt #lte #jump #jt #jf #alloc #free #loadLocal #storeLocal
+      #load #store #load8 #load16 #load32 #load8s #load16s #load32s #store8 #store16 #store32 #memCopy #memFill #memCmp
+      #strLen #memFind #memHash #cas #xchg #fetchAdd #fetchAnd #fetchOr #fetchXor #call #ret #callIndirect #fp #fAdd
+      #fSub #fMul #fDiv #fNeg #fLt #fLte #fEq #iToF #fToI #fMath #fBin #fToText #textToF #jumpTable #irqWanted)
+      doWithIndex: [:op :k | d at: op put: k - 1].
+    ^d
+  ]
+
+  "--- entrées"
+  load: aString named: aName [
+    | u |
+    u := self compile: aString named: aName.
+    u install.
+    self noteInstalled: u.
+    ^u
+  ]
+  "analyse, vérification des types (un problème refuse tout), puis compilation contre le runtime"
+  compile: aString named: aName [
+    | p problems |
+    p := SysAnalyzer analyze: aString.
+    problems := SysTypeChecker check: p.
+    problems isEmpty ifFalse: [^SysCompileError new signal: problems first description].
+    ^self compileProgram: p named: aName
+  ]
+  compileProgram: aProgram named: aName [
+    program := aProgram.
+    source := aProgram source.
+    self computeLineStarts.
+    unit := SysUnit name: aName source: source.
+    unit compiler: self.
+    env := SysEnvironment functions: self functionNames globals: self globalNames.
+    self generate.
+    self layout: unit at: env codeSize cell: env firstCell file: env fileCount.
+    ^unit
+  ]
+  "fonctions installées par ce compilateur : nom → empreinte (sources de la fonction et des inlinées)"
+  installed [ ^installed ifNil: [installed := Dictionary new] ]
+  noteInstalled: u [ u compiled do: [:k | self installed at: k first put: (k at: 2)] ]
+
+  "--- noms"
+  lispName: f [ ^f module name asString , '>>' , f selector asString ]
+  globalName: g in: m [ ^m name asString , '.' , g asString ]
+  compiledFunctions [
+    | r |
+    r := OrderedCollection new.
+    program modules do: [:m | m functions do: [:f | (f isConstant or: [f isExpand]) ifFalse: [r add: f]]].
+    ^(r asSortedCollection: [:a :b | a module name < b module name or: [a module name = b module name and: [a node start <= b node start]]]) asArray
+  ]
+  functionNames [
+    | r |
+    r := Set new.
+    self compiledFunctions do: [:f | r add: (self lispName: f)].
+    program modules do: [:m | m functions do: [:f | r addAll: ((self scanOf: f) at: 1)]].
+    program structs isEmpty ifFalse: [r add: 'xmalloc'].
+    ^r asArray
+  ]
+  globalNames [
+    | r |
+    r := Set new.
+    program modules do: [:m |
+      m globals keysDo: [:g | r add: (self globalName: g in: m)].
+      m functions do: [:f | r addAll: ((self scanOf: f) at: 2)]].
+    ^r asArray
+  ]
+  "ce que l'arbre d'une fonction contient, en un parcours : {fonctions Lisp appelées. globales Lisp.
+   fonctions du module appelées. variables de blocs. locaux affectés. nombre de nœuds}"
+  scanOf: f [
+    scans isNil ifTrue: [scans := IdentityDictionary new].
+    ^scans at: f ifAbsent: [scans at: f put: (self scan: f)]
+  ]
+  scan: f [
+    | calls globals callees blockArgs assigned n uses |
+    calls := Set new. globals := Set new. callees := OrderedCollection new. blockArgs := OrderedCollection new.
+    assigned := Set new. n := 0. uses := Dictionary new.
+    self tree: f tree do: [:t | | tag |
+      n := n + 1.
+      tag := t first.
+      tag == #local ifTrue: [uses at: (t at: 2) put: (uses at: (t at: 2) ifAbsent: [0]) + 1].
+      tag == #send ifTrue: [| rcv |
+        rcv := t at: 3.
+        (rcv first == #builtin and: [(rcv at: 2) == #Lisp]) ifTrue: [
+          ((t at: 2) startsWith: 'call:') ifTrue: [calls add: ((t at: 4) first at: 2)] ifFalse: [globals add: ((t at: 4) first at: 2)]].
+        (rcv first == #self or: [rcv first == #module]) ifTrue: [| g |
+          g := self functionCalledBy: t in: f module.
+          (g notNil and: [(callees includes: g) not]) ifTrue: [callees add: g]]].
+      tag == #block ifTrue: [(t at: 2) do: [:a | (blockArgs includes: a) ifFalse: [blockArgs add: a]]].
+      (tag == #assign and: [(t at: 2) first == #local]) ifTrue: [assigned add: ((t at: 2) at: 2)]].
+    ^{calls. globals. callees. blockArgs. assigned. n. uses}
+  ]
+  "t := argument (instruction du niveau principal), l'argument n'étant lu nulle part ailleurs et t
+   pas avant : t prend la case de l'argument (le Smalltalk n'affecte pas un argument, le Lisp si)"
+  argumentAliasesOf: f [
+    | r uses ss seen |
+    r := Dictionary new.
+    uses := (self scanOf: f) at: 7.
+    ss := f tree at: 2.
+    seen := Set new.
+    ss do: [:st |
+      ((st first == #assign and: [(st at: 2) first == #local and: [(st at: 3) first == #local]])
+        and: [| t a | t := (st at: 2) at: 2. a := (st at: 3) at: 2.
+          (f temporaryNames includes: t) and: [(f argumentNames includes: a) and: [(uses at: a) = 1
+            and: [(seen includes: t) not and: [(r includesKey: t) not and: [(r includes: a) not]]]]]])
+        ifTrue: [r at: ((st at: 2) at: 2) put: ((st at: 3) at: 2)]
+        ifFalse: [self tree: st do: [:x | x first == #local ifTrue: [seen add: (x at: 2)]]]].
+    ^r
+  ]
+  tree: t do: aBlock [
+    t isArray ifFalse: [^self].
+    (t notEmpty and: [t first isSymbol]) ifTrue: [aBlock value: t].
+    t do: [:e | self tree: e do: aBlock]
+  ]
+  functionCalledBy: t in: m [
+    | rcv owner |
+    rcv := t at: 3.
+    owner := rcv first == #self ifTrue: [m] ifFalse: [program moduleNamed: (rcv at: 2)].
+    ^owner functionAt: (t at: 2)
+  ]
+
+  "--- lignes (début de chaque ligne, recherche dichotomique)"
+  computeLineStarts [ lineStarts := program lineStarts ]
+  lineAt: offset [
+    | lo hi mid |
+    lo := 1. hi := lineStarts size.
+    [lo < hi] whileTrue: [
+      mid := lo + hi + 1 // 2.
+      (lineStarts at: mid) <= offset ifTrue: [lo := mid] ifFalse: [hi := mid - 1]].
+    ^lo
+  ]
+  lineOf: node [ ^node start isNil ifTrue: [node line ifNil: [1]] ifFalse: [self lineAt: node start] ]
+  endLineOf: node [ ^node stop isNil ifTrue: [self lineOf: node] ifFalse: [self lineAt: (node stop - 1 max: 0)] ]
+
+  "--- unité : globales, fonctions, initialisation, assemblage"
+  generate [
+    | pieces |
+    cells := OrderedCollection new.
+    program modules do: [:m | (m globals keys asSortedCollection: [:a :b | a <= b]) do: [:g | | n |
+      n := self globalName: g in: m.
+      (env addressOf: n) isNil ifTrue: [cells add: n]]].
+    env firstCell + cells size > env cellLimit ifTrue: [^SysCompileError new signal: 'plus de cellules libres pour les globales'].
+    pieces := OrderedCollection new.
+    self compiledFunctions do: [:f | | key name |
+      name := self lispName: f.
+      key := self fingerprintOf: f.
+      ((env entryOf: name) notNil and: [(self installed at: name ifAbsent: [nil]) = key]) ifFalse: [
+        pieces add: {name. f. self peephole: (self functionCode: f). slotNames asArray}.
+        unit compiled add: {name. key}]].
+    pieces add: {'(init) ' , unit name. nil. self peephole: self initCode. #()}.
+    unit pieces: pieces
+  ]
+  "disposition de l'unité à partir de la fin actuelle du code et des globales"
+  layout: aUnit [
+    | r |
+    r := LispEnvironment primQuery: 26 with: {#(). #()}.
+    self layout: aUnit at: (r at: 1) cell: (r at: 2) file: (r at: 4)
+  ]
+  layout: aUnit at: origin cell: firstCell file: fileIndex [
+    | entries pos all pieces |
+    unit := aUnit.
+    unit clearLayout.
+    unit origin: origin; firstCell: firstCell; fileIndex: fileIndex.
+    cells doWithIndex: [:n :k | unit newGlobals add: {n. (firstCell + k - 1) * 8}].
+    entries := Dictionary new.
+    pos := unit origin.
+    pieces := unit pieces.
+    pieces do: [:p | entries at: p first put: pos. pos := pos + (self sizeOf: (p at: 3))].
+    all := OrderedCollection new.
+    pieces do: [:p | | entry f ins |
+      entry := entries at: p first.
+      f := p at: 2.
+      ins := self assemble: (p at: 3) at: entry entries: entries.
+      all addAll: ins.
+      unit functions add: {p first. entry. entry + ins size.
+        f isNil ifTrue: [#()] ifFalse: [f argumentNames collect: [:a | a asString]].
+        p at: 4.
+        f isNil ifTrue: [1] ifFalse: [self lineOf: f node].
+        f isNil ifTrue: [1] ifFalse: [self endLineOf: f node]}.
+      (f notNil and: [(env entryOf: p first) notNil]) ifTrue: [unit patches add: {env entryOf: p first. entry}]].
+    unit code: all asArray.
+    unit initIndex: (entries at: '(init) ' , unit name) - unit origin
+  ]
+  "empreinte d'une fonction : son source et ceux des fonctions qu'elle peut inliner"
+  fingerprintOf: f [
+    | s |
+    s := WriteStream on: String new.
+    s nextPutAll: (f node sourceIn: source).
+    ((self scanOf: f) at: 3) do: [:g | (g isExpand or: [self canInline: g]) ifTrue: [s nextPutAll: (g node sourceIn: source)]].
+    ^s contents
+  ]
+  sizeOf: instrs [ ^(instrs reject: [:i | i first == #label or: [i first == #line]]) size ]
+  "initialisation : les globales nouvelles prennent leur valeur ; une globale déjà là garde la sienne"
+  initCode [
+    code := OrderedCollection new.
+    program modules do: [:m | m globals keysAndValuesDo: [:g :v | | n |
+      n := self globalName: g in: m.
+      (cells includes: n) ifTrue: [
+        self emit: #pushCell with: n; emit: #push with: (self wordOf: v); emit: #store]]].
+    self emit: #push with: 0; emit: #ret with: 1.
+    ^code
+  ]
+  wordOf: v [
+    v == true ifTrue: [^1].
+    v == false ifTrue: [^0].
+    v isCharacter ifTrue: [^v value].
+    ^v
+  ]
+  "lucarne, écrite à la main (la grammaire SysPeephole, mêmes règles, coûtait le quart de la compilation) ;
+   un seul passage de gauche à droite, comme la grammaire, qui reste son oracle dans les tests"
+  peephole: instrs [
+    | out i n a b c |
+    out := OrderedCollection new: instrs size.
+    i := 1. n := instrs size.
+    [i <= n] whileTrue: [
+      a := instrs at: i.
+      b := i < n ifTrue: [instrs at: i + 1] ifFalse: [#(#none)].
+      c := i + 1 < n ifTrue: [instrs at: i + 2] ifFalse: [#(#none)].
+      ((a first == #push or: [a first == #loadLocal]) and: [a size = 2 and: [b first == #pop and: [b size = 1]]])
+        ifTrue: [i := i + 2]
+        ifFalse: [(a first == #dup and: [b first == #storeLocal and: [c first == #pop and: [c size = 1]]])
+          ifTrue: [out add: b. i := i + 3]
+          ifFalse: [(a first == #jump and: [b first == #label and: [(a at: 2) = (b at: 2)]])
+            ifTrue: [i := i + 1]
+            ifFalse: [(a first == #push and: [a size = 2 and: [b first == #jf]])
+              ifTrue: [
+                ((a at: 2) isInteger and: [(a at: 2) ~= 0]) ifFalse: [(a at: 2) = 0 ifTrue: [out add: {#jump. b at: 2}] ifFalse: [out add: a; add: b]].
+                i := i + 2]
+              ifFalse: [(a first == #ret and: [b first == #jump])
+                ifTrue: [out add: a. i := i + 2]
+                ifFalse: [out add: a. i := i + 1]]]]]].
+    ^out asArray
+  ]
+  "étiquettes → adresses, appels → entrées ; instructions encodables {opcode. a. b}"
+  assemble: instrs at: entry entries: entries [
+    | addr labels out lastLine |
+    ops isNil ifTrue: [ops := self class opcodes].
+    labels := Dictionary new.
+    addr := entry.
+    instrs do: [:i |
+      i first == #label ifTrue: [labels at: (i at: 2) put: addr] ifFalse: [i first == #line ifFalse: [addr := addr + 1]]].
+    out := OrderedCollection new.
+    addr := entry.
+    instrs do: [:i | | op |
+      op := i first.
+      op == #line
+        ifTrue: [lastLine = (i at: 2) ifFalse: [unit lines add: {addr. i at: 2}. lastLine := i at: 2]]
+        ifFalse: [op == #label ifFalse: [
+          out add: (self encode: i ops: ops labels: labels entries: entries index: addr - unit origin).
+          addr := addr + 1]]].
+    ^out
+  ]
+  encode: i ops: ops labels: labels entries: entries index: k [
+    | op t |
+    op := i first.
+    (op == #jump or: [op == #jt or: [op == #jf]]) ifTrue: [^{ops at: op. labels at: (i at: 2). 0}].
+    op == #pushStr ifTrue: [unit strings add: {k. i at: 2}. ^{ops at: #push. 0. 0}].
+    op == #pushFn ifTrue: [^{ops at: #push. self entryOf: (i at: 2) in: entries. 0}].
+    op == #pushCell ifTrue: [^{ops at: #push. (unit newGlobals detect: [:g | g first = (i at: 2)]) at: 2. 0}].
+    op == #call ifTrue: [
+      t := i at: 2.
+      t isString ifTrue: [t := self entryOf: t in: entries].
+      ^{ops at: #call. t. i at: 3}].
+    ^{ops at: op. i size > 1 ifTrue: [i at: 2] ifFalse: [0]. 0}
+  ]
+  entryOf: aName in: entries [
+    ^entries at: aName ifAbsent: [(env entryOf: aName) ifNil: [SysCompileError new signal: 'fonction inconnue : ' , aName]]
+  ]
+
+  "--- émission"
+  emit: op [ code add: {op} ]
+  emit: op with: a [ code add: {op. a} ]
+  emit: op with: a with: b [ code add: {op. a. b} ]
+  newLabel [ labelCount := labelCount + 1. ^labelCount ]
+  place: l [ code add: {#label. l} ]
+  noteLine: node [
+    | n |
+    (noLines or: [node isNil]) ifTrue: [^self].
+    n := self lineOf: node.
+    code add: {#line. n}
+  ]
+  newSlot: aName [ slotNames add: aName asString. ^slotNames size - 1 ]
+
+  "--- fonctions : cadre (arguments à -n…-1, locaux à 0…), corps, Ret 1"
+  functionCode: f [
+    | scope n |
+    aliases := Dictionary new.
+    fn := f.
+    code := OrderedCollection new.
+    slotNames := OrderedCollection new.
+    labelCount := 0.
+    noLines := false.
+    scope := Dictionary new.
+    n := f numArgs.
+    f argumentNames doWithIndex: [:a :k | scope at: a put: k - n - 1].
+    aliases := self argumentAliasesOf: f.
+    f temporaryNames do: [:t | scope at: t put: ((aliases includesKey: t) ifTrue: [scope at: (aliases at: t)] ifFalse: [self newSlot: t])].
+    ((self scanOf: f) at: 4) do: [:a | (scope includesKey: a) ifFalse: [scope at: a put: (self newSlot: a)]].
+    frames := OrderedCollection with: {f. scope. false}.
+    self emit: #alloc with: 0.
+    self body: (f tree at: 2).
+    slotNames isEmpty ifTrue: [code removeFirst] ifFalse: [code at: 1 put: {#alloc. slotNames size}].
+    ^code
+  ]
+  body: statements [
+    statements do: [:s |
+      (s first == #assign and: [(s at: 2) first == #local and: [(s at: 3) first == #local and: [(aliases at: ((s at: 2) at: 2) ifAbsent: [nil]) = ((s at: 3) at: 2)]]])
+        ifFalse: [self noteLine: s last. self effect: s]].
+    (statements notEmpty and: [statements last first == #return]) ifFalse: [self emit: #push with: 0; emit: #ret with: 1]
+  ]
+  "fonction en cours (celle d'un corps inliné compris) et résolution des noms"
+  current [ ^frames last first ]
+  slotOf: aName [
+    frames reverseDo: [:fr | | v |
+      v := (fr at: 2) at: aName ifAbsent: [nil].
+      v notNil ifTrue: [^v].
+      (fr at: 3) ifFalse: [^SysCompileError new signal: 'nom inconnu : ' , aName]].
+    ^SysCompileError new signal: 'nom inconnu : ' , aName
+  ]
+  "un argument substitué (local de l'appelant, constante) se compile dans le cadre de l'appelant"
+  inCallerOf: aSymbol do: aBlock [
+    | saved k r |
+    k := frames size.
+    [k > 1 and: [((frames at: k) at: 2) includesKey: aSymbol]] whileFalse: [k := k - 1].
+    saved := frames.
+    frames := frames copyFrom: 1 to: k - 1.
+    r := aBlock ensure: [frames := saved].
+    ^r
+  ]
+
+  "--- constantes pliées : entier ou nil"
+  constantOf: t [
+    | tag a b sel |
+    tag := t first.
+    tag == #lit ifTrue: [
+      (t at: 2) isInteger ifTrue: [^t at: 2].
+      (t at: 2) isCharacter ifTrue: [^(t at: 2) value].
+      ^nil].
+    tag == #local ifTrue: [| v | v := self slotOf: (t at: 2). ^v isArray ifTrue: [self inCallerOf: (t at: 2) do: [self constantOf: v first]] ifFalse: [nil]].
+    tag == #send ifFalse: [^nil].
+    sel := t at: 2.
+    ((t at: 3) first == #builtin or: [(t at: 3) first == #self or: [(t at: 3) first == #module or: [(t at: 3) first == #struct]]]) ifTrue: [^nil].
+    (self isControl: sel) ifTrue: [^nil].
+    a := self constantOf: (t at: 3).
+    a isNil ifTrue: [^nil].
+    (t at: 4) isEmpty ifTrue: [
+      sel == #negated ifTrue: [^self fit: a negated].
+      sel == #not ifTrue: [^a = 0 ifTrue: [1] ifFalse: [0]].
+      sel == #isZero ifTrue: [^a = 0 ifTrue: [1] ifFalse: [0]].
+      ^nil].
+    (t at: 4) size = 1 ifFalse: [^nil].
+    b := self constantOf: (t at: 4) first.
+    b isNil ifTrue: [^nil].
+    sel == #+ ifTrue: [^self fit: a + b].
+    sel == #- ifTrue: [^self fit: a - b].
+    sel == #* ifTrue: [^self fit: a * b].
+    (sel == #quo: and: [b ~= 0]) ifTrue: [^self fit: (a quo: b)].
+    (sel == #rem: and: [b ~= 0]) ifTrue: [^self fit: (a rem: b)].
+    sel == #bitAnd: ifTrue: [^a bitAnd: b].
+    sel == #bitOr: ifTrue: [^a bitOr: b].
+    sel == #bitXor: ifTrue: [^a bitXor: b].
+    (sel == #<< and: [b >= 0 and: [b < 64]]) ifTrue: [^self fit: (a bitShift: b)].
+    (sel == #>> and: [b >= 0 and: [b < 64]]) ifTrue: [^a bitShift: b negated].
+    (sel == #>>> and: [b >= 0 and: [b < 64 and: [a >= 0]]]) ifTrue: [^a bitShift: b negated].
+    (#(#< #<= #> #>= #= #~= #== #~~) includes: sel) ifTrue: [^(self compare: a with: b by: sel) ifTrue: [1] ifFalse: [0]].
+    ^nil
+  ]
+  "entier de 64 bits, ou nil (laissé à la VM : son erreur de dépassement)"
+  fit: n [ ^(n >= -9223372036854775808 and: [n <= 9223372036854775807]) ifTrue: [n] ifFalse: [nil] ]
+  compare: a with: b by: sel [
+    sel == #< ifTrue: [^a < b].
+    sel == #<= ifTrue: [^a <= b].
+    sel == #> ifTrue: [^a > b].
+    sel == #>= ifTrue: [^a >= b].
+    (sel == #= or: [sel == #==]) ifTrue: [^a = b].
+    ^a ~= b
+  ]
+
+  "--- expressions : pour leur valeur (une valeur reste), pour effet (rien ne reste), en sauts"
+  value: t [
+    | c tag |
+    c := self constantOf: t.
+    c notNil ifTrue: [^self emit: #push with: c].
+    tag := t first.
+    tag == #lit ifTrue: [^self literal: (t at: 2)].
+    tag == #local ifTrue: [^self readLocal: (t at: 2)].
+    tag == #global ifTrue: [self pushGlobal: (t at: 2). ^self emit: #load].
+    tag == #assign ifTrue: [^self assign: t value: true].
+    tag == #return ifTrue: [^self return: t].
+    tag == #send ifTrue: [^self send: t value: true].
+    ^SysCompileError new signal: 'expression hors du dialecte : ' , tag
+  ]
+  effect: t [
+    | tag |
+    tag := t first.
+    (tag == #lit or: [tag == #local or: [tag == #global]]) ifTrue: [^self].
+    tag == #assign ifTrue: [^self assign: t value: false].
+    tag == #return ifTrue: [^self return: t].
+    tag == #send ifTrue: [^self send: t value: false].
+    self value: t.
+    self emit: #pop
+  ]
+  literal: v [
+    v isString ifFalse: [^SysCompileError new signal: 'littéral hors du dialecte'].
+    v isSymbol ifTrue: [^self emit: #pushFn with: self current module name asString , '>>' , v asString].
+    self emit: #pushStr with: v
+  ]
+  readLocal: aName [
+    | s |
+    s := self slotOf: aName.
+    s isArray ifTrue: [^self inCallerOf: aName do: [self value: s first]].
+    self emit: #loadLocal with: s
+  ]
+  "adresse d'une globale du module : connue si elle existe déjà, sinon posée à la disposition"
+  pushGlobal: g [
+    | n |
+    n := self globalName: g in: self current module.
+    (env addressOf: n) isNil ifTrue: [^self emit: #pushCell with: n].
+    self emit: #push with: (env addressOf: n)
+  ]
+  assign: t value: needValue [
+    | target |
+    target := t at: 2.
+    target first == #local ifTrue: [| s |
+      s := self slotOf: (target at: 2).
+      s isArray ifTrue: [^SysCompileError new signal: 'affectation d''un argument substitué'].
+      self value: (t at: 3).
+      needValue ifTrue: [self emit: #dup].
+      ^self emit: #storeLocal with: s].
+    self pushGlobal: (target at: 2).
+    self value: (t at: 3).
+    self emit: #store.
+    needValue ifTrue: [self pushGlobal: (target at: 2). self emit: #load]
+  ]
+  return: t [
+    self value: (t at: 2).
+    frames size > 1 ifFalse: [self emit: #ret with: 1]
+  ]
+  "instructions d'un bloc : toutes pour effet, la dernière pour sa valeur (0 si vide)"
+  block: b value: needValue [
+    | ss |
+    ss := b at: 3.
+    ss isEmpty ifTrue: [needValue ifTrue: [self emit: #push with: 0]. ^self].
+    1 to: ss size - 1 do: [:k | self noteLine: (ss at: k) last. self effect: (ss at: k)].
+    self noteLine: ss last last.
+    needValue ifTrue: [self value: ss last] ifFalse: [self effect: ss last]
+  ]
+  endsWithReturn: b [ ^(b at: 3) notEmpty and: [(b at: 3) last first == #return and: [frames size = 1]] ]
+  "la condition d'un bloc : toutes ses instructions pour effet, saut sur la dernière"
+  block: b jumpIfFalse: l [
+    | ss |
+    ss := b at: 3.
+    ss isEmpty ifTrue: [^self emit: #jump with: l].
+    1 to: ss size - 1 do: [:k | self effect: (ss at: k)].
+    self jumpIfFalse: ss last to: l
+  ]
+  block: b jumpIfTrue: l [
+    | ss |
+    ss := b at: 3.
+    ss isEmpty ifTrue: [^self].
+    1 to: ss size - 1 do: [:k | self effect: (ss at: k)].
+    self jumpIfTrue: ss last to: l
+  ]
+  comparisonOp: sel [
+    ^#(#< #lt #<= #lte #> #gt #>= #gte #= #eq #~= #neq #== #eq #~~ #neq) at: (#(#< #<= #> #>= #= #~= #== #~~) indexOf: sel) * 2 ifAbsent: [nil]
+  ]
+  isOperatorSend: t [ ^t first == #send and: [(t at: 3) first ~~ #builtin and: [(t at: 3) first ~~ #self and: [(t at: 3) first ~~ #module and: [(t at: 3) first ~~ #struct]]]] ]
+  jumpIfFalse: t to: l [
+    | c sel l2 |
+    c := self constantOf: t.
+    c notNil ifTrue: [c = 0 ifTrue: [self emit: #jump with: l]. ^self].
+    (self isOperatorSend: t) ifTrue: [
+      sel := t at: 2.
+      sel == #and: ifTrue: [self jumpIfFalse: (t at: 3) to: l. ^self block: (t at: 4) first jumpIfFalse: l].
+      sel == #or: ifTrue: [
+        l2 := self newLabel.
+        self jumpIfTrue: (t at: 3) to: l2.
+        self block: (t at: 4) first jumpIfFalse: l.
+        ^self place: l2].
+      sel == #not ifTrue: [^self jumpIfTrue: (t at: 3) to: l].
+      (self comparisonOp: sel) notNil ifTrue: [
+        self value: (t at: 3); value: (t at: 4) first.
+        ^self emit: (self comparisonOp: sel); emit: #jf with: l]].
+    self value: t.
+    self emit: #jf with: l
+  ]
+  jumpIfTrue: t to: l [
+    | c sel l2 |
+    c := self constantOf: t.
+    c notNil ifTrue: [c ~= 0 ifTrue: [self emit: #jump with: l]. ^self].
+    (self isOperatorSend: t) ifTrue: [
+      sel := t at: 2.
+      sel == #or: ifTrue: [self jumpIfTrue: (t at: 3) to: l. ^self block: (t at: 4) first jumpIfTrue: l].
+      sel == #and: ifTrue: [
+        l2 := self newLabel.
+        self jumpIfFalse: (t at: 3) to: l2.
+        self block: (t at: 4) first jumpIfTrue: l.
+        ^self place: l2].
+      sel == #not ifTrue: [^self jumpIfFalse: (t at: 3) to: l].
+      (self comparisonOp: sel) notNil ifTrue: [
+        self value: (t at: 3); value: (t at: 4) first.
+        ^self emit: (self comparisonOp: sel); emit: #jt with: l]].
+    self value: t.
+    self emit: #jt with: l
+  ]
+
+  "--- envois"
+  isControl: sel [
+    ^#(#ifTrue: #ifFalse: #ifTrue:ifFalse: #ifFalse:ifTrue: #and: #or: #whileTrue: #whileFalse: #whileTrue #whileFalse
+       #timesRepeat: #to:do: #to:by:do: #caseOf: #caseOf:otherwise: #ifOverflow:) includes: sel
+  ]
+  send: t value: v [
+    | sel rcv |
+    sel := t at: 2. rcv := t at: 3.
+    (self isControl: sel) ifTrue: [^self control: t value: v].
+    rcv first == #builtin ifTrue: [^self builtin: t value: v].
+    rcv first == #struct ifTrue: [^self struct: t value: v].
+    (rcv first == #self or: [rcv first == #module]) ifTrue: [^self call: t value: v].
+    (#(#value #value: #value:value: #value:value:value: #value:value:value:value:) includes: sel) ifTrue: [
+      (t at: 4) do: [:a | self value: a].
+      self value: rcv.
+      self emit: #callIndirect with: (t at: 4) size.
+      v ifFalse: [self emit: #pop].
+      ^self].
+    v ifFalse: [
+      "une opération sans effet ne laisse rien : ses opérandes pour effet"
+      (self constantOf: t) notNil ifTrue: [^self].
+      (((t at: 4) isEmpty and: [sel ~~ #negated]) or: [(self comparisonOp: sel) notNil or: [#(#bitAnd: #bitOr: #bitXor:) includes: sel]])
+        ifTrue: [self effect: rcv. (t at: 4) do: [:a | self effect: a]. ^self]].
+    self operator: t
+  ]
+  "x + k1 + k2 → x + (k1 + k2) (comme le + à plusieurs termes du Lisp) : {x. k}"
+  splitAddend: t [
+    | k s |
+    (t first == #send and: [((t at: 2) == #+ or: [(t at: 2) == #-]) and: [(self isOperatorSend: t) and: [(t at: 4) size = 1]]]) ifFalse: [^{t. 0}].
+    k := self constantOf: (t at: 4) first.
+    k isNil ifTrue: [^{t. 0}].
+    s := self splitAddend: (t at: 3).
+    k := self fit: ((t at: 2) == #+ ifTrue: [(s at: 2) + k] ifFalse: [(s at: 2) - k]).
+    ^k isNil ifTrue: [{t. 0}] ifFalse: [{s first. k}]
+  ]
+  operator: t [
+    | sel op s |
+    sel := t at: 2.
+    ((sel == #+ or: [sel == #-]) and: [(s := self splitAddend: t) first ~~ t]) ifTrue: [
+      self value: s first.
+      (s at: 2) = 0 ifTrue: [^self].
+      ^(s at: 2) > 0
+        ifTrue: [self emit: #push with: (s at: 2); emit: #add]
+        ifFalse: [self emit: #push with: (s at: 2) negated; emit: #sub]].
+    self value: (t at: 3).
+    (t at: 4) isEmpty ifTrue: [
+      sel == #not ifTrue: [^self emit: #not].
+      sel == #negated ifTrue: [^self emit: #neg].
+      sel == #isZero ifTrue: [^self emit: #push with: 0; emit: #eq].
+      ^SysCompileError new signal: 'opérateur inconnu : ' , sel].
+    self value: (t at: 4) first.
+    op := (self comparisonOp: sel) ifNil: [
+      #(#+ #add #- #sub #* #mul #quo: #div #rem: #mod #bitAnd: #and #bitOr: #or #bitXor: #xor #<< #shl #>> #shr #>>> #shru)
+        at: (#(#+ #- #* #quo: #rem: #bitAnd: #bitOr: #bitXor: #<< #>> #>>>) indexOf: sel) * 2 ifAbsent: [nil]].
+    op isNil ifTrue: [^SysCompileError new signal: 'opérateur inconnu : ' , sel].
+    self emit: op
+  ]
+
+  "--- contrôle"
+  control: t value: v [
+    | sel rcv args |
+    sel := t at: 2. rcv := t at: 3. args := t at: 4.
+    (sel == #ifTrue: or: [sel == #ifFalse:]) ifTrue: [^self if: rcv then: args first else: nil negated: sel == #ifFalse: value: v].
+    sel == #ifTrue:ifFalse: ifTrue: [^self if: rcv then: args first else: (args at: 2) negated: false value: v].
+    sel == #ifFalse:ifTrue: ifTrue: [^self if: rcv then: args first else: (args at: 2) negated: true value: v].
+    (sel == #and: or: [sel == #or:]) ifTrue: [^self shortCircuit: t value: v].
+    (#(#whileTrue: #whileFalse: #whileTrue #whileFalse) includes: sel) ifTrue: [self while: t. v ifTrue: [self emit: #push with: 0]. ^self].
+    sel == #timesRepeat: ifTrue: [self timesRepeat: t. v ifTrue: [self emit: #push with: 0]. ^self].
+    (sel == #to:do: or: [sel == #to:by:do:]) ifTrue: [self toDo: t. v ifTrue: [self emit: #push with: 0]. ^self].
+    (sel == #caseOf: or: [sel == #caseOf:otherwise:]) ifTrue: [^self caseOf: t value: v].
+    sel == #ifOverflow: ifTrue: [self overflow: t. v ifFalse: [self emit: #pop]. ^self].
+    ^SysCompileError new signal: 'contrôle inconnu : ' , sel
+  ]
+  if: c then: a else: b negated: neg value: v [
+    | lElse lEnd |
+    lElse := self newLabel. lEnd := self newLabel.
+    neg ifTrue: [self jumpIfTrue: c to: lElse] ifFalse: [self jumpIfFalse: c to: lElse].
+    self block: a value: v.
+    (b notNil or: [v]) ifTrue: [(self endsWithReturn: a) ifFalse: [self emit: #jump with: lEnd]].
+    self place: lElse.
+    b isNil
+      ifTrue: [v ifTrue: [self emit: #push with: 0]]
+      ifFalse: [self block: b value: v].
+    self place: lEnd
+  ]
+  "valeur comme en Lisp : and → 0 ou la valeur du bloc, or → la première valeur non nulle"
+  shortCircuit: t value: v [
+    | lEnd lFalse |
+    lEnd := self newLabel.
+    v ifFalse: [
+      (t at: 2) == #and: ifTrue: [self jumpIfFalse: (t at: 3) to: lEnd] ifFalse: [self jumpIfTrue: (t at: 3) to: lEnd].
+      self block: (t at: 4) first value: false.
+      ^self place: lEnd].
+    (t at: 2) == #and: ifTrue: [
+      lFalse := self newLabel.
+      self jumpIfFalse: (t at: 3) to: lFalse.
+      self block: (t at: 4) first value: true.
+      self emit: #jump with: lEnd.
+      self place: lFalse.
+      self emit: #push with: 0.
+      ^self place: lEnd].
+    self value: (t at: 3).
+    self emit: #dup; emit: #jt with: lEnd; emit: #pop.
+    self block: (t at: 4) first value: true.
+    self place: lEnd
+  ]
+  while: t [
+    | sel lTop lEnd |
+    sel := t at: 2.
+    lTop := self newLabel. lEnd := self newLabel.
+    self place: lTop.
+    (sel == #whileTrue or: [sel == #whileFalse]) ifTrue: [
+      sel == #whileTrue ifTrue: [self block: (t at: 3) jumpIfTrue: lTop] ifFalse: [self block: (t at: 3) jumpIfFalse: lTop].
+      ^self].
+    sel == #whileTrue: ifTrue: [self block: (t at: 3) jumpIfFalse: lEnd] ifFalse: [self block: (t at: 3) jumpIfTrue: lEnd].
+    self block: (t at: 4) first value: false.
+    self emit: #jump with: lTop.
+    self place: lEnd
+  ]
+  timesRepeat: t [
+    | n lTop lEnd |
+    n := self newSlot: '(fois)'.
+    lTop := self newLabel. lEnd := self newLabel.
+    self value: (t at: 3).
+    self emit: #storeLocal with: n.
+    self place: lTop.
+    self emit: #loadLocal with: n; emit: #push with: 0; emit: #gt; emit: #jf with: lEnd.
+    self block: (t at: 4) first value: false.
+    self emit: #loadLocal with: n; emit: #push with: 1; emit: #sub; emit: #storeLocal with: n.
+    self emit: #jump with: lTop.
+    self place: lEnd
+  ]
+  "i := début ; tant que i <= fin (pas négatif : >=) : corps, i := i + pas ; fin évaluée une fois"
+  toDo: t [
+    | args b step i limit c lTop lEnd |
+    args := t at: 4.
+    b := args last.
+    step := args size = 3 ifTrue: [(args at: 2) at: 2] ifFalse: [1].
+    i := self slotOf: (b at: 2) first.
+    lTop := self newLabel. lEnd := self newLabel.
+    self value: (t at: 3).
+    self emit: #storeLocal with: i.
+    c := self constantOf: args first.
+    c isNil ifTrue: [
+      limit := self newSlot: '(fin)'.
+      self value: args first.
+      self emit: #storeLocal with: limit].
+    self place: lTop.
+    self emit: #loadLocal with: i.
+    c isNil ifTrue: [self emit: #loadLocal with: limit] ifFalse: [self emit: #push with: c].
+    self emit: (step > 0 ifTrue: [#lte] ifFalse: [#gte]); emit: #jf with: lEnd.
+    self block: b value: false.
+    self emit: #loadLocal with: i; emit: #push with: step; emit: #add; emit: #storeLocal with: i.
+    self emit: #jump with: lTop.
+    self place: lEnd
+  ]
+  "table de sauts : la valeur, une case par clé de 0 au maximum, le défaut, puis les cas"
+  caseOf: t value: v [
+    | cases keyed n lEnd lDef labels |
+    cases := (t at: 4) first at: 2.
+    keyed := Dictionary new.
+    labels := cases collect: [:c | self newLabel].
+    cases doWithIndex: [:c :k | | key |
+      key := ((c at: 3) at: 3) first at: 2.
+      key isArray ifTrue: [key do: [:x | keyed at: x put: (labels at: k)]] ifFalse: [keyed at: key put: (labels at: k)]].
+    n := (keyed keys inject: 0 into: [:m :x | m max: x]) + 1.
+    lEnd := self newLabel. lDef := self newLabel.
+    self value: (t at: 3).
+    self emit: #jumpTable with: n.
+    0 to: n - 1 do: [:x | self emit: #jump with: (keyed at: x ifAbsent: [lDef])].
+    self place: lDef.
+    (t at: 2) == #caseOf:otherwise:
+      ifTrue: [self block: ((t at: 4) at: 2) value: v]
+      ifFalse: [v ifTrue: [self emit: #push with: 0]].
+    cases doWithIndex: [:c :k |
+      self emit: #jump with: lEnd.
+      self place: (labels at: k).
+      self block: (c at: 4) first value: v].
+    self place: lEnd
+  ]
+  "a op b : résultat et drapeau ; drapeau levé : le repli"
+  overflow: t [
+    | op lOk |
+    op := t at: 3.
+    self value: (op at: 3); value: (op at: 4) first.
+    self emit: ((op at: 2) == #+ ifTrue: [#addOvf] ifFalse: [(op at: 2) == #- ifTrue: [#subOvf] ifFalse: [#mulOvf]]).
+    lOk := self newLabel.
+    self emit: #jf with: lOk; emit: #pop.
+    self block: (t at: 4) first value: true.
+    self place: lOk
+  ]
+
+  "--- appels de fonctions du module : inlinés, recopiés (<expand>) ou par Call"
+  call: t value: v [
+    | g |
+    g := self functionCalledBy: t in: self current module.
+    g isExpand ifTrue: [^self inline: g args: (t at: 4) value: v expand: true].
+    ((self canInline: g) and: [(frames anySatisfy: [:fr | fr first == g]) not])
+      ifTrue: [^self inline: g args: (t at: 4) value: v expand: false].
+    (t at: 4) do: [:a | self value: a].
+    self emit: #call with: (self lispName: g) with: g numArgs.
+    v ifFalse: [self emit: #pop]
+  ]
+  "inlinée : <inline>, ou petite (une instruction ^e de peu de nœuds) ; jamais <noinline> ;
+   ^ seulement en dernière instruction (sinon le corps ne se termine pas au même endroit)"
+  canInline: g [
+    inlinable isNil ifTrue: [inlinable := IdentityDictionary new].
+    ^inlinable at: g ifAbsent: [inlinable at: g put: (self computeCanInline: g)]
+  ]
+  computeCanInline: g [
+    | ss |
+    (g hasPragma: #noinline) ifTrue: [^false].
+    ss := g tree at: 2.
+    (self returnsOnlyAtEnd: g) ifFalse: [
+      (g hasPragma: #inline) ifTrue: [SysCompileError new signal: g printString , ' : <inline> avec un ^ ailleurs qu''à la fin'].
+      ^false].
+    (g hasPragma: #inline) ifTrue: [^true].
+    ^ss size = 1 and: [ss first first == #return and: [(self nodeCount: ss first) <= 12 and: [(((self scanOf: g) at: 3) includes: g) not]]]
+  ]
+  returnsOnlyAtEnd: g [
+    | ss |
+    ss := g tree at: 2.
+    (1 to: ss size) do: [:k | | s |
+      s := ss at: k.
+      self tree: (k = ss size ifTrue: [s first == #return ifTrue: [s at: 2] ifFalse: [s]] ifFalse: [s]) do: [:x |
+        x first == #return ifTrue: [^false]]].
+    ^true
+  ]
+  nodeCount: t [ | n | n := 0. self tree: t do: [:x | n := n + 1]. ^n ]
+  "arguments : substitués s'ils sont constants ou un local de l'appelant que rien ne réaffecte, sinon
+   évalués dans un local ; locaux de la fonction inlinée : des locaux de l'appelant, remis à 0"
+  inline: g args: args value: v expand: isExpand [
+    | map ss assigned anyAssign saved |
+    map := Dictionary new.
+    assigned := (self scanOf: g) at: 5.
+    anyAssign := args anySatisfy: [:a | | r | r := false. self tree: a do: [:x | x first == #assign ifTrue: [r := true]]. r].
+    g argumentNames doWithIndex: [:p :k | | a |
+      a := args at: k.
+      (((self constantOf: a) notNil or: [a first == #local and: [anyAssign not]]) and: [(assigned includes: p) not])
+        ifTrue: [map at: p put: {a}]
+        ifFalse: [| s |
+          s := self newSlot: g selector , '/' , p.
+          self value: a.
+          self emit: #storeLocal with: s.
+          map at: p put: s]].
+    g temporaryNames do: [:x | | s |
+      s := self newSlot: g selector , '/' , x.
+      map at: x put: s.
+      self emit: #push with: 0; emit: #storeLocal with: s].
+    ((self scanOf: g) at: 4) do: [:a | (map includesKey: a) ifFalse: [map at: a put: (self newSlot: g selector , '/' , a)]].
+    saved := noLines.
+    noLines := true.
+    frames add: {g. map. isExpand}.
+    [ss := g tree at: 2.
+     ss isEmpty ifTrue: [v ifTrue: [self emit: #push with: 0]] ifFalse: [
+       1 to: ss size - 1 do: [:k | self effect: (ss at: k)].
+       ss last first == #return
+         ifTrue: [v ifTrue: [self value: (ss last at: 2)] ifFalse: [self effect: (ss last at: 2)]]
+         ifFalse: [self effect: ss last. v ifTrue: [self emit: #push with: 0]]]]
+      ensure: [frames removeLast. noLines := saved]
+  ]
+
+  "--- structures : blocs à zéro (xmalloc), champs d'un mot"
+  struct: t value: v [
+    | s sel off |
+    s := program structNamed: ((t at: 3) at: 2).
+    sel := t at: 2.
+    sel == #size ifTrue: [v ifTrue: [self emit: #push with: s size]. ^self].
+    sel == #new ifTrue: [
+      self emit: #push with: s size; emit: #call with: 'xmalloc' with: 1.
+      v ifFalse: [self emit: #pop].
+      ^self].
+    off := s offsetOf: (sel copyFrom: 1 to: (sel indexOf: $:) - 1) asSymbol.
+    self value: (t at: 4) first.
+    off = 0 ifFalse: [self emit: #push with: off; emit: #add].
+    (t at: 4) size = 2
+      ifTrue: [self value: ((t at: 4) at: 2); emit: #store. v ifTrue: [self emit: #push with: 0]]
+      ifFalse: [self emit: #load. v ifFalse: [self emit: #pop]]
+  ]
+
+  "--- opérations de la VM"
+  builtin: t value: v [
+    | b sel args |
+    b := (t at: 3) at: 2. sel := t at: 2. args := t at: 4.
+    b == #Lisp ifTrue: [^self lisp: t value: v].
+    b == #Memory ifTrue: [^self memory: t value: v].
+    b == #Float ifTrue: [^self float: t value: v].
+    ^self sys: t value: v
+  ]
+  "valeur d'une instruction qui n'en laisse pas : 0"
+  void: aBlock value: v [ aBlock value. v ifTrue: [self emit: #push with: 0] ]
+  result: aBlock value: v [ aBlock value. v ifFalse: [self emit: #pop] ]
+  memory: t value: v [
+    | sel args w |
+    sel := t at: 2. args := t at: 4.
+    sel == #heapBase ifTrue: [v ifTrue: [self emit: #push with: env heapBase]. ^self].
+    sel == #heapEnd ifTrue: [v ifTrue: [self emit: #push with: env heapEnd]. ^self].
+    sel == #framePointer ifTrue: [^self result: [self emit: #fp] value: v].
+    args do: [:a | self value: a].
+    sel == #at: ifTrue: [^self result: [self emit: #load] value: v].
+    sel == #at:put: ifTrue: [^self void: [self emit: #store] value: v].
+    (sel endsWith: 'At:') ifTrue: [
+      w := sel copyFrom: 1 to: sel size - 3.
+      ^self result: [self emit: (#(#u8 #load8 #i8 #load8s #u16 #load16 #i16 #load16s #u32 #load32 #i32 #load32s #u64 #load #i64 #load)
+        at: (#(#u8 #i8 #u16 #i16 #u32 #i32 #u64 #i64) indexOf: w asSymbol) * 2)] value: v].
+    (sel endsWith: 'At:put:') ifTrue: [
+      w := sel copyFrom: 1 to: sel size - 7.
+      ^self void: [self emit: (#(#u8 #store8 #i8 #store8 #u16 #store16 #i16 #store16 #u32 #store32 #i32 #store32 #u64 #store #i64 #store)
+        at: (#(#u8 #i8 #u16 #i16 #u32 #i32 #u64 #i64) indexOf: w asSymbol) * 2)] value: v].
+    sel == #copyTo:from:count: ifTrue: [^self void: [self emit: #memCopy] value: v].
+    sel == #fill:words:with: ifTrue: [^self void: [self emit: #memFill] value: v].
+    ^self result: [self emit: (#(#compare:with:count: #memCmp #in:count:find:count: #memFind #hash:count: #memHash #stringLength: #strLen
+        #at:compareAndSwap:with: #cas #at:atomicSwap: #xchg #at:atomicAdd: #fetchAdd)
+      at: (#(#compare:with:count: #in:count:find:count: #hash:count: #stringLength: #at:compareAndSwap:with: #at:atomicSwap: #at:atomicAdd:) indexOf: sel) * 2)] value: v
+  ]
+  sys: t value: v [
+    | sel args |
+    sel := t at: 2. args := t at: 4.
+    sel == #op:p1:l1:p2:l2: ifTrue: [
+      (args copyFrom: 2 to: 5) do: [:a | self value: a].
+      self value: args first.
+      ^self result: [self emit: #sys] value: v].
+    sel == #trap: ifTrue: [^self void: [self emit: #trap with: (args first at: 2)] value: v].
+    sel == #handler:at: ifTrue: [self value: (args at: 2); value: args first. ^self void: [self emit: #setHandler] value: v].
+    args do: [:a | self value: a].
+    (#(#print: #putChar: #flush #enableInterrupts #disableInterrupts #raise: #interruptKey: #quantum:) includes: sel) ifTrue: [
+      ^self void: [self emit: (#(#print: #print #putChar: #putChar #flush #flush #enableInterrupts #sti #disableInterrupts #cli
+          #raise: #raise #interruptKey: #setIrqKey #quantum: #setQuantum) at: (#(#print: #putChar: #flush #enableInterrupts #disableInterrupts #raise: #interruptKey: #quantum:) indexOf: sel) * 2)] value: v].
+    ^self result: [self emit: (#(#clock #clock #idle: #idle #idleQuiet: #idleQuiet #inputReady #inputReady #readKey #readKey #terminalSize #termSize)
+      at: (#(#clock #idle: #idleQuiet: #inputReady #readKey #terminalSize) indexOf: sel) * 2)] value: v
+  ]
+  "Float subtract: a from: b = b - a ; les autres dans l'ordre écrit"
+  float: t value: v [
+    | sel args |
+    sel := t at: 2. args := t at: 4.
+    sel == #subtract:from: ifTrue: [self value: (args at: 2); value: args first. ^self result: [self emit: #fSub] value: v].
+    args do: [:a | self value: a].
+    ^self result: [self emit: (#(#add:to: #fAdd #multiply:by: #fMul #divide:by: #fDiv #negated: #fNeg #less:than: #fLt
+        #lessOrEqual:than: #fLte #equal:to: #fEq #fromInteger: #iToF #truncated: #fToI #math:of: #fMath #binary:of:and: #fBin
+        #print:into: #fToText #read:count: #textToF)
+      at: (#(#add:to: #multiply:by: #divide:by: #negated: #less:than: #lessOrEqual:than: #equal:to: #fromInteger: #truncated:
+        #math:of: #binary:of:and: #print:into: #read:count:) indexOf: sel) * 2)] value: v
+  ]
+  "Lisp call: (entrée résolue à la compilation, arité vérifiée), Lisp at:, Lisp at:put:"
+  lisp: t value: v [
+    | sel name args a |
+    sel := t at: 2. args := t at: 4.
+    name := args first at: 2.
+    (sel startsWith: 'call:') ifTrue: [
+      a := env arityOf: name.
+      a isNil ifTrue: [^SysCompileError new signal: 'fonction Lisp inconnue : ' , name].
+      a = (args size - 1) ifFalse: [^SysCompileError new signal: name , ' prend ' , a printString , ' arguments'].
+      (args copyFrom: 2 to: args size) do: [:x | self value: x].
+      ^self result: [self emit: #call with: (env entryOf: name) with: a] value: v].
+    (env addressOf: name) isNil ifTrue: [^SysCompileError new signal: 'globale Lisp inconnue : ' , name].
+    sel == #at: ifTrue: [v ifTrue: [self emit: #push with: (env addressOf: name); emit: #load]. ^self].
+    (env isFolded: name) ifTrue: [^SysCompileError new signal: 'la globale Lisp ' , name , ' est pliée en constante dans le code Lisp'].
+    (unit written includes: (env addressOf: name) // 8) ifFalse: [unit written add: (env addressOf: name) // 8].
+    self emit: #push with: (env addressOf: name).
+    self value: (args at: 2).
+    self void: [self emit: #store] value: v
+  ]
+]
+
+"requires: Array ByteArray Dictionary Error Grammar IdentityDictionary LispEnvironment Object OrderedCollection Set SmallInteger String SysAnalyzer SysTypeChecker WriteStream"
+
+Eval [ SysPeephole compileGrammar ]
