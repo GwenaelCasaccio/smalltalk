@@ -78,7 +78,10 @@ pub fn generate(p: &Program, layout: &Layout) -> Result<Generated, AsmError> {
     }
     g.emit(Asm::halt);
     for (i, f) in p.functions.iter().enumerate() {
-        g.function(i, f);
+        match f.pre {
+            Some(k) => g.pre_function(i, f, &p.pre[k]),
+            None => g.function(i, f),
+        }
     }
     let (code, labels) = g.asm.build_with_labels()?;
     let mut symbols = vec![("main".to_string(), 0)];
@@ -175,6 +178,51 @@ impl Gen<'_> {
                 if word != 0 {
                     self.asm = std::mem::take(&mut self.asm).push_u64(addr + 8 * i as u64).push_u64(word).store();
                 }
+            }
+        }
+    }
+
+    /// Fonction de l'objet de l'amorçage : son code tel quel, étiquettes propres à la fonction.
+    fn pre_function(&mut self, ix: usize, f: &Function, code: &PreCode) {
+        self.emit(|a| a.label(&fn_label(ix)));
+        let label = |l: i64| format!("pre{ix}_{l}");
+        for i in &code.code {
+            match i {
+                PreInstr::Op(instr) => {
+                    let instr = *instr;
+                    self.emit(|a| a.emit(instr));
+                }
+                PreInstr::Label(l) => {
+                    let l = label(*l);
+                    self.emit(|a| a.label(&l));
+                }
+                PreInstr::Line(n) => self.mark(Loc {
+                    file: f.loc.file,
+                    line: *n,
+                }),
+                PreInstr::Jump(l) => {
+                    let l = label(*l);
+                    self.emit(|a| a.jump(&l));
+                }
+                PreInstr::JumpIfTrue(l) => {
+                    let l = label(*l);
+                    self.emit(|a| a.jmp_if_true(&l));
+                }
+                PreInstr::JumpIfFalse(l) => {
+                    let l = label(*l);
+                    self.emit(|a| a.jmp_if_false(&l));
+                }
+                PreInstr::PushStr(s) => {
+                    let addr = self.layout.string_addrs[*s];
+                    self.emit(|a| a.push_u64(addr));
+                }
+                PreInstr::PushFn(j) => self.emit(|a| a.push_label(&fn_label(*j))),
+                PreInstr::PushCell(c) => self.emit(|a| a.push_u64(*c * 8)),
+                PreInstr::PushHeap(base) => {
+                    let v = if *base { self.layout.heap_base } else { self.layout.heap_end };
+                    self.emit(|a| a.push_u64(v));
+                }
+                PreInstr::Call(j, n) => self.emit(|a| a.call(&fn_label(*j), *n)),
             }
         }
     }

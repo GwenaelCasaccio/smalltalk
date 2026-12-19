@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use vm::fs::{Fs, MemFs, Notifier};
-use vm::lang::{CompileOptions, compile_named};
+use vm::lang::{CompileOptions, compile_runtime};
 use vm::term::{Io, KeyDecoder, Wake};
 use vm::{Status, Vm};
 
@@ -176,7 +176,7 @@ fn compile_program(heap: u64) -> Result<vm::lang::Compiled, String> {
         prelude: true,
         spare_globals: 1024,
     };
-    compile_named(&srcs, &opts).map_err(|e| e.to_string())
+    compile_runtime(&srcs, &opts).map_err(|e| e.to_string())
 }
 
 fn heap_bytes(heap_mb: u32) -> u64 {

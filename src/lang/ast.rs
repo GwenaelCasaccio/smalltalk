@@ -242,6 +242,39 @@ pub struct Function {
     /// Fonction déjà présente dans le code (unité compilée à l'exécution) : son adresse
     /// d'entrée ; pas de corps, ni code produit, ni inlining.
     pub ext: Option<u64>,
+    /// Fonction de l'objet de l'amorçage (`bootobj`) : son code, rang dans `Program::pre` ; pas de
+    /// corps ni d'inlining.
+    pub pre: Option<usize>,
+}
+
+/// Instruction d'une fonction de l'objet de l'amorçage, les noms résolus par l'analyse.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PreInstr {
+    Op(crate::instr::Instr),
+    Label(i64),
+    Line(u32),
+    Jump(i64),
+    JumpIfTrue(i64),
+    JumpIfFalse(i64),
+    /// rang de la chaîne dans `Program::strings`
+    PushStr(usize),
+    /// rang de la fonction
+    PushFn(usize),
+    /// cellule d'une globale
+    PushCell(u64),
+    /// début (`true`) ou fin du tas
+    PushHeap(bool),
+    Call(usize, u64),
+}
+
+/// Code d'une fonction de l'objet de l'amorçage et ce qu'elle désigne (pliage des globales).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreCode {
+    pub code: Vec<PreInstr>,
+    /// globales désignées, globales écrites, fonctions appelées ou désignées
+    pub cells: Vec<u64>,
+    pub written: Vec<u64>,
+    pub calls: Vec<usize>,
 }
 
 /// Nom d'une globale (`hidden` : liaison d'un `let` du niveau principal).
@@ -287,6 +320,11 @@ pub struct Program {
     pub warnings: Vec<super::LangError>,
     /// `(declare (genre nom…)…)` du niveau principal, dans l'ordre (voir `lint`).
     pub declarations: Vec<Declaration>,
+    /// Code des fonctions de l'objet de l'amorçage (`Function::pre`).
+    pub pre: Vec<PreCode>,
+    /// Définitions Lisp remplacées par l'objet : (nom, paramètres, position, dernière ligne) ; dans
+    /// les métadonnées sous le nom `(lisp) NOM`, sans code (leur source reste lisible : oracle).
+    pub replaced: Vec<(String, Vec<String>, Loc, u32)>,
 }
 
 /// Une déclaration pour les vérifications (`lint`) : genre, noms, position. Sans effet sur le code.

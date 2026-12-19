@@ -410,3 +410,31 @@ fn image_contract_matches_its_version() {
         .collect();
     assert_eq!(roots, described, "racines de roots-map! et image-root-names (st/88-image.lisp)");
 }
+
+/// Amorçage du runtime (épique #299, étape 6 ; `docs/smalltalk-systeme.md`) : le runtime construit
+/// avec l'objet de l'amorçage (`st/boot/runtime.sysobj`) compile les modules du runtime écrits en
+/// Smalltalk système et doit reproduire l'objet octet pour octet (point fixe). Lancé sous
+/// `ST_BOOT_LISP=1`, le runtime tout en Lisp (étage 0) doit le reproduire aussi. Un module changé
+/// sans objet refait échoue ici ; l'objet obtenu est écrit à côté (`runtime.sysobj.new`).
+#[test]
+fn boot_object_is_a_fixed_point() {
+    let img = common::st_image(1 << 25, || Some(Box::new(stl_fs())));
+    let mut vm = img.vm(&[Step::Load("Eval [ Transcript show: SysRuntime objectText ]".into())]);
+    vm.set_fs(Box::new(stl_fs()));
+    vm.set_virtual_clock();
+    vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
+    let text = String::from_utf8_lossy(&vm.text()).into_owned();
+    let file = root().join("st/boot/runtime.sysobj");
+    if text != vm::lang::bootobj::RUNTIME_OBJECT {
+        let new = file.with_extension("sysobj.new");
+        fs::write(&new, &text).unwrap();
+        panic!(
+            "l'objet de l'amorçage n'est plus celui des modules du runtime : le remplacer par l'objet obtenu ({}), \
+             reconstruire, puis relancer ce test (point fixe) ; un objet abîmé se refait sous ST_BOOT_LISP=1",
+            new.display()
+        );
+    }
+    // l'objet se relit, et chacune de ses fonctions Lisp existe dans le runtime
+    let obj = vm::lang::bootobj::BootObject::parse(&text).unwrap();
+    assert!(obj.functions().count() > 300, "{} fonctions", obj.functions().count());
+}

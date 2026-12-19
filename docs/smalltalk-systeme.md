@@ -228,7 +228,32 @@ Chaque module vient d'une traduction (`SysLispTranslator translateFunctions:modu
 - laisse 39 528 instructions mortes dans 80 fonctions (`run-prim4-in!` seule : 23 865) ;
 - ajoute 91 000 instructions au code de la VM (393 651 → 484 542), soit environ 2 Mo de plus dans chaque image et chaque instantané. Les instantanés des répliques dépassaient le tas de 16 Mo des harnais.
 
-L'amorçage (étape 6) compilera les modules à la construction, sans double, et retirera la version Lisp. D'ici là, les tests compilent les modules, les comparent à la source Lisp d'origine (oracle) et font tourner le runtime sur eux le temps d'un test.
+C'est l'amorçage (ci-dessous) qui les met en place, à la construction, sans double. Les tests compilent aussi les modules, les comparent à la source Lisp d'origine (oracle) et font tourner le runtime sur l'une ou l'autre version le temps d'un test.
+
+### Amorçage
+
+Les modules du runtime sont compilés une fois pour toutes en un **objet de l'amorçage**, versionné avec les sources : `st/boot/runtime.sysobj`.
+- **Production** : `SysRuntime objectText` (`SysCompiler>>writeObjectOf:named:on:`). Les modules sont compilés sans rien installer, en instructions symboliques : les appels, les globales Lisp, les cellules des modules, les chaînes et les bornes du tas y sont désignés par leur nom. L'objet ne dépend donc pas des adresses du runtime qui l'a produit. Une fonction y prend son nom Lisp (`<lisp:>`) ; les autres gardent `Module>>sélecteur`.
+- **Format** : texte (`src/lang/bootobj.rs`), une ligne par instruction, le source de chaque module en tête (métadonnées de débogage : fichier `boot/Module`).
+- **Lien** (`lang::compile_runtime`, pour `st`, les harnais et la page web) : chaque fonction de l'objet remplace la définition Lisp de même nom. Celle-ci n'est ni compilée ni inlinée ; ses appelants appellent le code de l'objet.
+  - Les fonctions des modules sans nom Lisp s'ajoutent ; leurs globales prennent une cellule et leur valeur en tête du niveau principal.
+  - Les globales Lisp que l'objet écrit ne sont jamais pliées en constantes.
+  - Une définition remplacée reste dans les métadonnées sous le nom `(lisp) NOM`, sans code : sa source sert d'oracle et de retour au Lisp (`use: #lisp for:`).
+- **Les petites fonctions restent en Lisp** : quand le Lisp inlinerait la définition (prédicats et accesseurs : `bytes-obj?`, `frozen?`, `instr-count`…), elle est gardée. Un appel coûterait ce que l'inlining épargnait. Le code de l'objet l'appelle par son nom. Ces fonctions changeront de langage avec leurs appelants.
+- **Étages** :
+  - l'étage 0 est le runtime tout en Lisp (`ST_BOOT_LISP=1`, aussi dans le cache du code de `st`) ;
+  - l'étage 1 est le runtime construit avec l'objet ;
+  - **point fixe** : les deux produisent le même objet, octet pour octet (test `boot_object_is_a_fixed_point` de `tests/smalltalk.rs`, sous les deux étages en CI).
+- **Mise à jour** : un module changé fait échouer ce test, qui écrit l'objet obtenu à côté (`runtime.sysobj.new`). On le met à la place, on reconstruit, et le test doit repasser.
+  - Un objet abîmé (le runtime construit avec lui ne démarre plus) se refait à l'étage 0, qui ne dépend que du Lisp. Le dépôt garde aussi l'objet précédent.
+  - Une fonction Lisp remplacée se change dans son module, plus dans le Lisp.
+
+Avec les neuf modules, l'objet compte 468 fonctions :
+- 112 remplacent leur définition Lisp ;
+- 164 sont propres aux modules ;
+- 192 petites restent en Lisp.
+
+Le code du runtime passe de 393 651 à 377 844 instructions.
 
 ## Pragmas des fonctions
 

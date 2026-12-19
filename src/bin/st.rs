@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use vm::fs::RealFs;
-use vm::lang::{CompileOptions, compile_named};
+use vm::lang::{CompileOptions, compile_runtime};
 use vm::term::{Io, StdIo};
 
 /// Sortie d'un programme qui ne rend pas la main (`--chat-server`) : écrite sur stdout à chaque fin
@@ -233,7 +233,7 @@ fn compile_cached(
     notes: &mut Vec<String>,
 ) -> Result<vm::lang::Compiled, String> {
     let compile = || {
-        compile_named(srcs, opts).map_err(|e| match e.span {
+        compile_runtime(srcs, opts).map_err(|e| match e.span {
             Some(s) => format!("{}:{e}", vm::lang::source_name(srcs, opts, s.file)),
             None => e.to_string(),
         })
@@ -269,7 +269,13 @@ fn compile_cached(
             notes.push(note);
         }
     }
-    let cfg = format!("{} {} {}", opts.heap_cells, opts.prelude, opts.spare_globals);
+    // runtime lié à l'objet de l'amorçage, ou tout en Lisp (ST_BOOT_LISP=1, étage 0)
+    let boot = if vm::lang::bootobj::runtime_object().is_some() {
+        "boot"
+    } else {
+        "lisp"
+    };
+    let cfg = format!("{} {} {} {boot}", opts.heap_cells, opts.prelude, opts.spare_globals);
     let names: Vec<&[u8]> = srcs.iter().map(|(n, _)| n.as_bytes()).collect();
     let mut parts: Vec<&[u8]> = vec![b"st-code 1", &exe, cfg.as_bytes()];
     parts.extend(names);

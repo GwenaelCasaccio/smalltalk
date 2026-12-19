@@ -18,6 +18,17 @@
 
 Object subclass: SysRuntime [
   "noms des modules migrés, dans l'ordre de leur activation"
+  "objet de l'amorçage : tous les modules compilés, symboliques (SysCompiler>>writeObjectOf:named:on:) ;
+   le même texte, octet pour octet, que le runtime qui le produit ait été construit avec ou sans lui"
+  SysRuntime class >> objectText [
+    | w |
+    w := WriteStream on: String new.
+    w nextPutAll: 'sysobj 1'; nl.
+    self moduleNames do: [:m | SysCompiler new writeObjectOf: (self sourceOf: m) named: m on: w].
+    ^w contents
+  ]
+  "le runtime a été construit avec l'objet de l'amorçage (pas sous ST_BOOT_LISP=1)"
+  SysRuntime class >> isBooted [ ^LispEnvironment runtime fileNames anySatisfy: [:n | n startsWith: 'boot/'] ]
   SysRuntime class >> moduleNames [ ^#(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage) ]
   SysRuntime class >> sourceOf: aModuleName [
     aModuleName = #SysRtUnicode ifTrue: [^self unicodeSource].
@@ -2890,7 +2901,7 @@ Object subclass: SysRuntime [
     Lisp at: ''opst-total'' put: (Lisp at: ''opst-total'') + 1.
     (op = self opSend or: [(op = self opSuperSend) or: [op = self opSendSpecial]]) ifTrue: [self opstSite: a argc: (Memory u8At: a + 2)] ifFalse: [(op = self opSendArith or: [op = self opIntArith]) ifTrue: [x := self oopAt: (Lisp at: ''ip-ctx'') i: (Lisp at: ''ip-sp'') - 2. y := self oopAt: (Lisp at: ''ip-ctx'') i: (Lisp at: ''ip-sp'') - 1. ((Memory u8At: a + 2) = 9 or: [(self isInt: x) and: [self isInt: y]]) ifTrue: [Lisp at: ''opst-arith-fast'' put: (Lisp at: ''opst-arith-fast'') + 1] ifFalse: [self opstSite: a argc: 1]] ifFalse: [(op = self opReturnTop or: [(op = self opReturnSelf) or: [op = self opBlockReturn]]) ifTrue: [self opstReturn]]].
     fn := Memory at: (Lisp at: ''opst-saved'') + (op * 8).
-    ^fn
+    ^fn value
   ]
   SysRtStats class >> opstPct: n total: total [
     <lisp: ''opst-pct!''>
@@ -2935,7 +2946,7 @@ Object subclass: SysRuntime [
   ]
   SysRtStats class >> instrCount [
     <lisp: ''instr-count''>
-    ^Sys op: 0 p1: 74 l1: 0 p2: 2 l2: 0
+    ^Sys op: 74 p1: 0 l1: 2 p2: 0 l2: 0
   ]
   SysRtStats class >> peGet: e k: k [
     <lisp: ''pe-get''>
@@ -3329,7 +3340,7 @@ Object subclass: SysRuntime [
     (Memory u8At: (Lisp at: ''fuzz-map'') + k) < 255 ifTrue: [Memory u8At: (Lisp at: ''fuzz-map'') + k put: (Memory u8At: (Lisp at: ''fuzz-map'') + k) + 1].
     Lisp at: ''fuzz-prev'' put: a.
     fn := Memory at: (Lisp at: ''fuzz-saved'') + ((Memory u8At: a) * 8).
-    ^fn
+    ^fn value
   ]
   SysRtFuzz class >> isImm: o [
     <inline>
@@ -3914,4 +3925,4 @@ Object subclass: SysRuntime [
   SysRtImage class >> quickSetter [ <constant> ^-1000 ]
 ]' ]
 ]
-"requires: Object SysCompileError SysCompiler"
+"requires: LispEnvironment Object String SysCompileError SysCompiler WriteStream"
