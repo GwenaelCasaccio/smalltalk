@@ -1,5 +1,5 @@
 "Conteneurs : mesures en temps réel (plan des conteneurs en VM, étape 0 = référence).
- Lancer : ./target/release/st --compiler lisp bench/realtime/worlds.st (ne touche à aucun fichier)."
+ Lancer : ./target/release/st bench/realtime/worlds.st (ne touche à aucun fichier)."
 Eval [
   | ms w lm t us ticks p n |
   ms := [:blk :k | | t0 | t0 := Delay clock. k timesRepeat: blk. (Delay clock - t0) // k].

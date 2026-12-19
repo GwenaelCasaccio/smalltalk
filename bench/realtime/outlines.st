@@ -1,5 +1,5 @@
 "Plans et agenda : mesures en temps réel (plan « plans dans la base objet » : fichiers, référence
- de l'étape 0, puis bases de plans). Lancer : ./target/release/st --compiler lisp bench/realtime/outlines.st
+ de l'étape 0, puis bases de plans). Lancer : ./target/release/st bench/realtime/outlines.st
  Écrit dans $ST_BENCH_DIR (par défaut /tmp/st-bench-outlines, retiré à la fin).
  Mesures : écrire un plan (DSL), le relire par le bac à sable (chargement ordinaire) et en
  confiance, agenda d'un répertoire de plans, état suivant d'une tâche depuis l'agenda (plan

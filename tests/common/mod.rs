@@ -103,14 +103,10 @@ pub struct StImage {
 }
 
 /// Les textes chargés après le noyau (programmes, lignes tapées) sont compilés par le compilateur
-/// écrit en Smalltalk (st/kernel/84-st*.st), comme dans `st` ; `STL_COMPILER=lisp` : par celui du
-/// runtime, qui disparaît (épique #299, étape 7b).
+/// écrit en Smalltalk (st/kernel/84-st*.st), comme dans `st` (épique #299, étape 7 : le compilateur
+/// du runtime n'est plus choisi).
 fn compiler_after() -> u8 {
-    if std::env::var("STL_COMPILER").is_ok_and(|c| c == "lisp") {
-        0
-    } else {
-        1
-    }
+    1
 }
 
 /// ST_JIT_THRESHOLD=n : seuil du JIT des méthodes Smalltalk (st/31-stjit.lisp ; 0 = coupé, 1 = toute

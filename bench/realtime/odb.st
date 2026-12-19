@@ -1,6 +1,6 @@
 "Base objet : mesures en temps réel et en instructions de la VM (premier jeu de bancs pour
  chercher les goulots d'étranglement). Lancer :
-   ./target/release/st --compiler lisp bench/realtime/odb.st
+   ./target/release/st bench/realtime/odb.st
  Écrit dans $ST_BENCH_DIR (par défaut /tmp/st-bench-odb, retiré à la fin). $ODB_SCALE (1 par
  défaut) multiplie les tailles ; $ODB_ONLY (ex. 'load dictionary') ne lance que ces sections
  (create update load refresh dictionary list maintenance reference) ; $ODB_PROFILE=1 ajoute le

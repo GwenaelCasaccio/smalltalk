@@ -19,6 +19,10 @@
 ; repère du profileur (`st --profile`) : le comptage commence à son premier appel (return :
 ; jamais inliné, l'appel doit rester)
 (define (profile-start!) (return 0))
+; fenêtre de st --profile-evals (src/profile.rs) : exécution d'un do-it (st-run-method), sans la
+; compilation des fichiers chargés ; fonctions vides, repérées à leur entrée
+(define (profile-run-enter!) (return 0))
+(define (profile-run-leave!) (return 0))
 
 (define boot-op-load 58)
 (define boot-op-save 59)

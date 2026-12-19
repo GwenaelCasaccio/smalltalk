@@ -1,7 +1,7 @@
 "Plan des vats légers, étape 0 : ce que coûte un vat isolé (VmWorld : une VM à part, messages
  copiés par Wire) et ce que coûterait au mieux un vat léger dans la même VM (un processus, une file
  de tours, des références sans copie). Temps réel. Lancer :
- ./target/release/st --compiler lisp bench/realtime/lightvats.st (lit /proc/self/status, n'écrit rien)."
+ ./target/release/st bench/realtime/lightvats.st (lit /proc/self/status, n'écrit rien)."
 Eval [
   | us report rss worlds w arr small big r0 done n t0 lv lref |
   us := [:blk :k | | t | t := Delay clock. k timesRepeat: blk. (Delay clock - t) // k].

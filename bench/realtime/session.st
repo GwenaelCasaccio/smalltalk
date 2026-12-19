@@ -29,12 +29,6 @@ Eval [
   measure value: 'éditeur : frappe et dessin' value: [:i | ed view insert: 'ligne ' , i printString. ed view newline. d draw].
   measure value: 'dessin complet du bureau' value: [:i | d invalidate. d draw].
   measure value: 'conteneur créé, évalué, détruit' value: [:i | | c | c := VmWorld new. c evaluate: '3 + 4'. c kill].
-  measure value: 'compilateur du runtime : Compiler evaluate:' value: [:i | | old |
-    old := Compiler usesSmalltalk. Compiler useSmalltalk: false.
-    [Compiler evaluate: '3 + ' , i printString] ensure: [Compiler useSmalltalk: old]].
-  measure value: 'compilateur du runtime : compile:' value: [:i | | old |
-    old := Compiler usesSmalltalk. Compiler useSmalltalk: false.
-    [Object compile: 'zzSessionRt ^' , i printString] ensure: [Compiler useSmalltalk: old]].
   measure value: 'Lisp evaluate: (unité Lisp à chaud)' value: [:i | Lisp evaluate: '(define (zz-session x) (+ x ' , i printString , '))'].
   Transcript showCr: 'par tour (' , rounds printString , ' tours, après un tour de mise en route) :'.
   report do: [:a |

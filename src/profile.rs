@@ -24,6 +24,18 @@ fn mnemonic(i: &Instr) -> String {
 
 /// Exécute `vm` jusqu'à l'arrêt (ou l'erreur) en profilant ; `symbols` = (nom, adresse d'entrée).
 pub fn run_profiled(vm: &mut Vm, symbols: &[(String, u64)], start: Option<&str>) -> (Result<(), VmError>, Profile) {
+    run_profiled_window(vm, symbols, start, None)
+}
+
+/// Idem, en ne comptant (après `start`) qu'entre les appels de deux fonctions `window` = (entrée,
+/// sortie), imbriqués : `st --profile-evals`, l'exécution des do-it seulement, sans la compilation
+/// des fichiers chargés (`profile-run-enter!` / `profile-run-leave!` autour de `st-run-method`).
+pub fn run_profiled_window(
+    vm: &mut Vm,
+    symbols: &[(String, u64)],
+    start: Option<&str>,
+    window: Option<(&str, &str)>,
+) -> (Result<(), VmError>, Profile) {
     let mut syms: Vec<(String, u64)> = symbols.to_vec();
     syms.sort_by_key(|s| s.1);
     let n = vm.code().len();
@@ -50,6 +62,11 @@ pub fn run_profiled(vm: &mut Vm, symbols: &[(String, u64)], start: Option<&str>)
         .collect();
     let start_addr = start.and_then(|s| syms.iter().find(|x| x.0 == s)).map(|x| x.1);
     let mut counting = start_addr.is_none();
+    let addr_of = |name: &str| syms.iter().find(|x| x.0 == name).map(|x| x.1);
+    let enter_addr = window.and_then(|w| addr_of(w.0));
+    let leave_addr = window.and_then(|w| addr_of(w.1));
+    // profondeur des fenêtres ouvertes (sans fenêtre : toujours ouverte)
+    let mut depth: u64 = if window.is_some() { 0 } else { 1 };
     let mut own = vec![0u64; syms.len().max(1)];
     let mut calls = vec![0u64; syms.len().max(1)];
     let mut kinds = vec![0u64; names.len()];
@@ -60,6 +77,14 @@ pub fn run_profiled(vm: &mut Vm, symbols: &[(String, u64)], start: Option<&str>)
         if !counting && Some(ip) == start_addr {
             counting = true;
         }
+        if counting && window.is_some() {
+            if Some(ip) == enter_addr {
+                depth += 1;
+            } else if Some(ip) == leave_addr {
+                depth = depth.saturating_sub(1);
+            }
+        }
+        let counting = counting && depth > 0;
         if counting && (ip as usize) < n {
             let f = owner[ip as usize];
             own[f] += 1;
@@ -313,6 +338,39 @@ mod tests {
         let (_, all) = run_profiled(&mut vm, &c.symbols, None);
         assert!(all.total > p.total);
         assert_eq!(all.functions.iter().find(|x| x.0 == "f").unwrap().2, 3);
+    }
+
+    #[test]
+    fn window_counts_only_between_enter_and_leave_nested() {
+        // f compte dans la fenêtre (imbriquée deux fois), g dehors ; l'entrée et la sortie sont des
+        // fonctions vides repérées à leur adresse (un return les garde d'être inlinées)
+        let src = "(define (f x) (+ x 1))
+                   (define (g x) (* x 2))
+                   (define (enter!) (return 0))
+                   (define (leave!) (return 0))
+                   (define (profile-start!) (return 0))
+                   (profile-start!)
+                   (g 1)
+                   (enter!) (f 1) (enter!) (f 2) (leave!) (f 3) (leave!)
+                   (g 2) (f 4)";
+        let c = compile_many(
+            &[src],
+            &CompileOptions {
+                heap_cells: 64,
+                prelude: false,
+                spare_globals: 0,
+            },
+        )
+        .unwrap();
+        let mut vm = c.vm(256).unwrap();
+        let (r, p) = run_profiled_window(&mut vm, &c.symbols, Some("profile-start!"), Some(("enter!", "leave!")));
+        r.unwrap();
+        let calls = |name: &str| p.functions.iter().find(|x| x.0 == name).map_or(0, |x| x.2);
+        assert_eq!(calls("f"), 3, "{p}");
+        assert_eq!(calls("g"), 0, "{p}");
+        let mut vm = c.vm(256).unwrap();
+        let (_, all) = run_profiled(&mut vm, &c.symbols, Some("profile-start!"));
+        assert!(all.total > p.total);
     }
 
     #[test]

@@ -3,7 +3,7 @@
  d'un appel et de sa réponse, deux processus de la VM (sémaphores), demande à une VM enfant, ligne
  renvoyée par un programme (tubes d'un Job), par une socket TCP locale, par une socket Unix ; appel
  du canal RPC sur une socket Unix et vers une VM enfant ; appel système distant (RemotePort).
- Lancer : ./target/release/st --compiler lisp bench/realtime/roundtrip.st
+ Lancer : ./target/release/st bench/realtime/roundtrip.st
  (lance cat, écoute sur 127.0.0.1:47321 et sur la socket /tmp/roundtrip-bench.sock, retirée à la fin)."
 Object subclass: RoundTripHandler [
   rpcRequest: aMethod arguments: args [ ^(args at: 1) + (args at: 2) ]
