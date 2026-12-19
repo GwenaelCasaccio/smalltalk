@@ -17,14 +17,24 @@ Error subclass: SysDialectError [
 "une fonction : sélecteur (côté classe du module), arguments, temporaires (de la fonction et de ses
  blocs inlinés), pragmas (sélecteurs), arbre vérifié"
 Object subclass: SysFunction [
-  | module selector argumentNames temporaryNames pragmas tree node |
+  | module selector argumentNames temporaryNames pragmas tree node typePragmas argumentTypes returnType variableTypes |
   SysFunction class >> module: m node: aMethodNode [ ^self new setModule: m node: aMethodNode ]
   setModule: m node: aMethodNode [
     module := m. node := aMethodNode. selector := aMethodNode selector.
     argumentNames := aMethodNode argumentNames asArray collect: [:n | n asSymbol].
-    pragmas := (aMethodNode pragmas collect: [:p | p selector]) asArray.
+    pragmas := ((aMethodNode pragmas reject: [:p | p arguments notEmpty]) collect: [:p | p selector]) asArray.
+    typePragmas := (aMethodNode pragmas select: [:p | p arguments notEmpty]) asArray.
     temporaryNames := #()
   ]
+  typePragmas [ ^typePragmas ]
+  "types (SysType) : des arguments dans l'ordre, du résultat, des temporaires déclarés ; Word par défaut"
+  argumentTypes [ ^argumentTypes ]
+  argumentTypes: anArray [ argumentTypes := anArray ]
+  returnType [ ^returnType ]
+  returnType: aType [ returnType := aType ]
+  variableTypes [ ^variableTypes ]
+  variableTypes: aDictionary [ variableTypes := aDictionary ]
+  typeOfArgument: aSymbol [ ^argumentTypes at: (argumentNames indexOf: aSymbol) ]
   module [ ^module ]
   selector [ ^selector ]
   node [ ^node ]
@@ -44,12 +54,15 @@ Object subclass: SysFunction [
 "un module : ses fonctions, ses globales (variables de classe, valeur initiale constante), ses
  constantes (fonctions <constant>), ses racines et transitoires (pragmas du corps)"
 Object subclass: SysModuleInfo [
-  | name functions globals constants roots transients |
+  | name functions globals constants roots transients globalTypes typePragmas |
   SysModuleInfo class >> named: aSymbol [ ^self new setName: aSymbol ]
   setName: aSymbol [
     name := aSymbol. functions := Dictionary new. globals := Dictionary new. constants := Dictionary new.
-    roots := #(). transients := #()
+    roots := #(). transients := #(). globalTypes := Dictionary new. typePragmas := OrderedCollection new
   ]
+  globalTypes [ ^globalTypes ]
+  typePragmas [ ^typePragmas ]
+  typeOfGlobal: aSymbol [ ^globalTypes at: aSymbol ifAbsent: [SysType word] ]
   name [ ^name ]
   functions [ ^functions ]
   globals [ ^globals ]
@@ -65,9 +78,13 @@ Object subclass: SysModuleInfo [
 
 "une structure : champs d'un mot chacun, dans l'ordre (comme struct en Lisp)"
 Object subclass: SysStructInfo [
-  | name fields |
+  | name fields fieldTypes typePragmas |
   SysStructInfo class >> named: aSymbol fields: anArray [ ^self new setName: aSymbol fields: anArray ]
-  setName: aSymbol fields: anArray [ name := aSymbol. fields := anArray ]
+  setName: aSymbol fields: anArray [ name := aSymbol. fields := anArray. fieldTypes := Dictionary new. typePragmas := #() ]
+  fieldTypes [ ^fieldTypes ]
+  typePragmas [ ^typePragmas ]
+  typePragmas: anArray [ typePragmas := anArray ]
+  typeOfField: aSymbol [ ^fieldTypes at: aSymbol ifAbsent: [SysType word] ]
   name [ ^name ]
   fields [ ^fields ]
   "octets"
@@ -97,6 +114,84 @@ Object subclass: SysProgram [
   moduleNamed: aSymbol [ ^modules at: aSymbol ifAbsent: [nil] ]
   structNamed: aSymbol [ ^structs at: aSymbol ifAbsent: [nil] ]
   functions [ | r | r := OrderedCollection new. modules do: [:m | r addAll: m functions values]. ^r ]
+  "position d'un nœud dans le source : {ligne. colonne}"
+  positionOf: node [
+    | start line col |
+    start := node start.
+    start isNil ifTrue: [^{node line ifNil: [1]. 1}].
+    line := 1. col := 1.
+    1 to: (start min: source size) do: [:i | (source at: i) = Character nl ifTrue: [line := line + 1. col := 1] ifFalse: [col := col + 1]].
+    ^{line. col}
+  ]
+]
+
+"types machine (étape 2, #302) : entiers de taille fixe (Word = Int64), Bool, SmallInt (étiqueté, ne
+ bouge pas), Oop (objet du tas : bouge à une collecte), Fn (adresse d'une fonction), Ptr<T> (adresse
+ d'un T hors du tas), une structure (adresse d'une structure) ; Mixed : objet ou mot selon le chemin"
+Object subclass: SysType [
+  | kind target |
+  SysType class >> kind: aSymbol target: t [ ^self new setKind: aSymbol target: t ]
+  SysType class >> named: aSymbol [ ^self kind: aSymbol target: nil ]
+  SysType class >> word [ ^self named: #Word ]
+  SysType class >> bool [ ^self named: #Bool ]
+  SysType class >> oop [ ^self named: #Oop ]
+  SysType class >> fn [ ^self named: #Fn ]
+  SysType class >> mixed [ ^self named: #Mixed ]
+  SysType class >> ptr: aType [ ^self kind: #Ptr target: aType ]
+  SysType class >> struct: aSymbol [ ^self kind: #Struct target: aSymbol ]
+  SysType class >> integerNames [ ^#(#Word #Int8 #UInt8 #Int16 #UInt16 #Int32 #UInt32 #Int64 #UInt64 #Bool #SmallInt) ]
+  "'Ptr<UInt8>', 'Oop', un nom de structure… ; aBlock reçoit le message d'erreur"
+  SysType class >> parse: aString in: aProgram ifFail: aBlock [
+    | t inner |
+    t := aString trimSeparators.
+    ((t startsWith: 'Ptr<') and: [t last = $>]) ifTrue: [
+      inner := self parse: (t copyFrom: 5 to: t size - 1) in: aProgram ifFail: [:m | ^aBlock value: m].
+      ^self ptr: inner].
+    (self integerNames includes: t asSymbol) ifTrue: [^self named: t asSymbol].
+    (#('Oop' 'Fn') includes: t) ifTrue: [^self named: t asSymbol].
+    (aProgram notNil and: [(aProgram structNamed: t asSymbol) notNil]) ifTrue: [^self struct: t asSymbol].
+    ^aBlock value: 'type inconnu : ' , t
+  ]
+  setKind: aSymbol target: t [ kind := aSymbol. target := t ]
+  kind [ ^kind ]
+  target [ ^target ]
+  isInteger [ ^self class integerNames includes: kind ]
+  isOop [ ^kind == #Oop ]
+  isPtr [ ^kind == #Ptr ]
+  isStruct [ ^kind == #Struct ]
+  isFn [ ^kind == #Fn ]
+  isMixed [ ^kind == #Mixed ]
+  "adresse hors du tas, utilisable comme un mot"
+  isAddress [ ^self isPtr or: [self isStruct or: [self isFn]] ]
+  "largeur en octets d'un entier (Word, Int64 : 8 ; Bool, SmallInt : 8)"
+  width [
+    (#(#Int8 #UInt8) includes: kind) ifTrue: [^1].
+    (#(#Int16 #UInt16) includes: kind) ifTrue: [^2].
+    (#(#Int32 #UInt32) includes: kind) ifTrue: [^4].
+    ^8
+  ]
+  = other [ ^(other isKindOf: SysType) and: [kind == other kind and: [target = other target]] ]
+  hash [ ^kind hash ]
+  printOn: aStream [
+    kind == #Ptr ifTrue: [aStream nextPutAll: 'Ptr<'; print: target; nextPutAll: '>'. ^self].
+    kind == #Struct ifTrue: [aStream nextPutAll: target. ^self].
+    aStream nextPutAll: kind
+  ]
+  "une valeur de type other peut-elle être rangée dans une variable de ce type ?"
+  canReceive: other [
+    self = other ifTrue: [^true].
+    (self isInteger and: [other isInteger]) ifTrue: [^true].
+    (kind == #Word and: [other isAddress]) ifTrue: [^true].
+    (self isPtr and: [other isPtr]) ifTrue: [^target kind == #Word or: [other target kind == #Word]].
+    ^false
+  ]
+  "réunion de deux branches"
+  join: other [
+    self = other ifTrue: [^self].
+    (self isInteger and: [other isInteger]) ifTrue: [^SysType word].
+    ((self isInteger or: [self isAddress]) and: [other isInteger or: [other isAddress]]) ifTrue: [^SysType word].
+    ^SysType mixed
+  ]
 ]
 
 "lecture et vérification ; SysAnalyzer analyze: source -> SysProgram, ou SysDialectError"
@@ -135,6 +230,7 @@ Object subclass: SysAnalyzer [
     ast := [StParser parseProgram: aString] on: Error do: [:e |
       ^SysDialectError signal: 'syntaxe : ' , e messageText line: 1 column: 1].
     ast items do: [:item | self declare: item].
+    self resolveTypes.
     program modules do: [:m | m functions do: [:f | self convert: f]].
     program modules do: [:m | m functions do: [:f | self check: f]].
     ^program
@@ -152,9 +248,15 @@ Object subclass: SysAnalyzer [
     self refuseNode: item because: 'superclasse SysModule ou SysStruct attendue'
   ]
   declareStruct: item [
+    | s |
     item items do: [:i |
       (i isKindOf: StInstanceVariablesNode) ifFalse: [^self refuseNode: i because: 'une structure ne déclare que ses champs (| a b |)']].
-    program structs at: item name put: (SysStructInfo named: item name fields: (item instanceVariableNames collect: [:n | n asSymbol]))
+    s := SysStructInfo named: item name fields: (item instanceVariableNames collect: [:n | n asSymbol]).
+    item pragmas do: [:p |
+      (p selector == #field:type: and: [p arguments first isSymbol and: [s fields includes: p arguments first]])
+        ifFalse: [^self refuseNode: p because: 'pragma de structure : <field: #champ type: ''T''>']].
+    s typePragmas: item pragmas asArray.
+    program structs at: item name put: s
   ]
   declareModule: item [
     | m |
@@ -168,9 +270,10 @@ Object subclass: SysAnalyzer [
   ]
   declarePragma: p in: m [
     | names |
+    (p selector == #global:type: and: [p arguments first isSymbol]) ifTrue: [^m typePragmas add: p].
     ((p selector == #roots: or: [p selector == #transients:]) and: [p arguments size = 1
       and: [(names := p arguments first) isArray and: [names allSatisfy: [:n | n isSymbol]]]])
-      ifFalse: [^self refuseNode: p because: 'pragma de module : <roots: #(…)> ou <transients: #(…)>'].
+      ifFalse: [^self refuseNode: p because: 'pragma de module : <roots: #(…)>, <transients: #(…)> ou <global: #G type: ''T''>'].
     p selector == #roots: ifTrue: [m roots: names] ifFalse: [m transients: names]
   ]
   declareGlobal: i in: m [
@@ -185,7 +288,7 @@ Object subclass: SysAnalyzer [
     i classSide ifFalse: [^self refuseNode: i because: 'une fonction est une méthode de classe (' , m name , ' class >> …)'].
     i primitive = 0 ifFalse: [^self refuseNode: i because: 'pas de primitive dans le dialecte'].
     i pragmas do: [:p |
-      ((self class functionPragmas includes: p selector) and: [p arguments isEmpty])
+      (((self class functionPragmas includes: p selector) and: [p arguments isEmpty]) or: [self isTypePragma: p])
         ifFalse: [^self refuseNode: p because: 'pragma inconnu : <' , p selector , '>']].
     (m defines: i selector) ifTrue: [^self refuseNode: i because: m name , ' ' , i selector , ' est défini deux fois'].
     f := SysFunction module: m node: i.
@@ -202,6 +305,54 @@ Object subclass: SysAnalyzer [
     f module constants at: f selector put: st first value value
   ]
 
+  "<args: #(…) returns: 'T'>, <arg: #x type: 'T'>, <returns: 'T'>, <var: #t type: 'T'>"
+  isTypePragma: p [
+    | a |
+    a := p arguments.
+    p selector == #returns: ifTrue: [^a first isString].
+    (p selector == #arg:type: or: [p selector == #var:type:]) ifTrue: [^a first isSymbol and: [(a at: 2) isString]].
+    p selector == #args:returns: ifTrue: [^a first isArray and: [(a first allSatisfy: [:t | t isString]) and: [(a at: 2) isString]]].
+    p selector == #args: ifTrue: [^a first isArray and: [a first allSatisfy: [:t | t isString]]].
+    ^false
+  ]
+  "--- types : écrits dans les pragmas, lus quand tous les noms sont déclarés"
+  type: aString at: aNode [
+    ^SysType parse: aString in: program ifFail: [:msg | ^self refuseNode: aNode because: msg]
+  ]
+  resolveTypes [
+    program structs do: [:s |
+      s typePragmas do: [:p | s fieldTypes at: p arguments first put: (self type: (p arguments at: 2) at: p)]].
+    program modules do: [:m |
+      (m roots , m transients) do: [:g |
+        (m globals includesKey: g) ifFalse: [^SysDialectError signal: m name , ' : racine ou transitoire inconnue : ' , g line: 1 column: 1]].
+      m typePragmas do: [:p |
+        (m globals includesKey: p arguments first) ifFalse: [^self refuseNode: p because: 'globale inconnue : ' , p arguments first].
+        m globalTypes at: p arguments first put: (self type: (p arguments at: 2) at: p)].
+      m functions do: [:f | self resolveTypesOf: f]]
+  ]
+  resolveTypesOf: f [
+    | args vars ret |
+    args := Array new: f numArgs withAll: SysType word.
+    vars := Dictionary new.
+    ret := SysType word.
+    (f hasPragma: #oopResult) ifTrue: [ret := SysType oop].
+    f typePragmas do: [:p | | a |
+      a := p arguments.
+      p selector == #returns: ifTrue: [ret := self type: a first at: p].
+      (p selector == #args:returns: or: [p selector == #args:]) ifTrue: [
+        a first size = f numArgs ifFalse: [^self refuseNode: p because: f numArgs printString , ' types d''arguments attendus'].
+        a first doWithIndex: [:t :k | args at: k put: (self type: t at: p)].
+        p selector == #args:returns: ifTrue: [ret := self type: (a at: 2) at: p]].
+      p selector == #arg:type: ifTrue: [
+        (f argumentNames includes: a first) ifFalse: [^self refuseNode: p because: 'argument inconnu : ' , a first].
+        args at: (f argumentNames indexOf: a first) put: (self type: (a at: 2) at: p)].
+      p selector == #var:type: ifTrue: [vars at: a first put: (self type: (a at: 2) at: p)]].
+    f argumentTypes: args; returnType: ret; variableTypes: vars
+  ]
+  isTypeName: aString [ ^aString isString and: [aString isSymbol not and: [(SysType parse: aString in: program ifFail: [:m | nil]) notNil]] ]
+  "position d'un nœud dans le source : {ligne. colonne}"
+  positionOf: node [ ^program positionOf: node ]
+
   "--- deuxième passage : arbre étiqueté de chaque fonction (noms résolus)"
   convert: f [
     | body |
@@ -211,6 +362,7 @@ Object subclass: SysAnalyzer [
     self pushScope: f node body temporaryNames.
     body := f node statements collect: [:s | self tree: s].
     f temporaryNames: temps asArray.
+    f variableTypes keysDo: [:v | (temps includes: v) ifFalse: [self refuseNode: f node because: 'temporaire inconnu : ' , v]].
     f tree: {#function. body asArray. f node}
   ]
   pushScope: names [
@@ -326,12 +478,9 @@ Object subclass: SysAnalyzer [
 
   "--- refus"
   refuseNode: node because: aString [
-    | src start line col |
-    src := program source. start := node start.
-    start isNil ifTrue: [^SysDialectError signal: aString line: (node line ifNil: [1]) column: 1].
-    line := 1. col := 1.
-    1 to: (start min: src size) do: [:i | (src at: i) = Character nl ifTrue: [line := line + 1. col := 1] ifFalse: [col := col + 1]].
-    ^SysDialectError signal: aString line: line column: col
+    | pos |
+    pos := self positionOf: node.
+    ^SysDialectError signal: aString line: pos first column: (pos at: 2)
   ]
   "élément que la grammaire n'a pu lire : la raison selon sa sorte"
   refuse: x [ ^self refuseNode: x last because: (self reasonFor: x) ]
@@ -360,6 +509,7 @@ Object subclass: SysAnalyzer [
       ifTrue: [^sel , ' demande un bloc littéral sans argument en receveur (et en argument)'].
     (#(#to:do: #to:by:do:) includes: sel) ifTrue: [^sel , ' demande un bloc littéral à un argument (et un pas entier littéral non nul)'].
     (#(#caseOf: #caseOf:otherwise:) includes: sel) ifTrue: [^sel , ' demande {[clé] -> […]. …} : clés entières littérales de 0 à 4095'].
+    sel == #as: ifTrue: [^'as: demande un type littéral (''Oop'', ''Ptr<UInt8>''…)'].
     sel == #ifOverflow: ifTrue: [^'ifOverflow: suit une addition, une soustraction ou une multiplication, avec un bloc littéral'].
     (x at: 3) first == #block ifTrue: [^'bloc non inliné : seulement en argument de ifTrue:, and:, whileTrue:, to:do:, caseOf:…'].
     (x at: 3) first == #module ifTrue: [^'fonction inconnue : ' , ((x at: 3) at: 2) , ' ' , sel].
@@ -368,6 +518,140 @@ Object subclass: SysAnalyzer [
     (#(#// #\\) includes: sel) ifTrue: [^sel , ' hors du dialecte : quo: et rem: (division tronquée de la VM)'].
     ^'envoi dynamique hors du dialecte : ' , sel , ' (appels à un module, opérateurs, value… sur une fonction)'
   ]
+]
+
+"trois fonctions du runtime traduites à la main (étape 1), avec leurs types (étape 2) : une feuille,
+ la barrière d'écriture du GC, le cache des méthodes de l'interpréteur ; reprises dans
+ docs/smalltalk-systeme.md, analysées et vérifiées par tests/sunit/sysdialect.st et systypes.st"
+Object subclass: SysExamples [
+
+  "47-unicode.lisp : u8-decode-raw, u8-size, u8-store!"
+  SysExamples class >> unicodeSource [ ^'SysModule subclass: SysUnicode [
+  "u8-next : octet qui suit la dernière séquence décodée"
+  Next := 0.
+  "u8-decode-raw : point de code de la séquence à l''octet i des n octets à l''adresse p ; une séquence
+   invalide rend son premier octet"
+  SysUnicode class >> decode: p size: n at: i [
+    | b k c j ok d |
+    b := Memory u8At: p + i.
+    k := b < 128 ifTrue: [0] ifFalse: [b < 194 ifTrue: [-1] ifFalse: [b < 224 ifTrue: [1] ifFalse: [
+           b < 240 ifTrue: [2] ifFalse: [b < 245 ifTrue: [3] ifFalse: [-1]]]]].
+    Next := i + 1.
+    (k <= 0 or: [i + k >= n]) ifTrue: [^b].
+    c := b bitAnd: (k = 1 ifTrue: [31] ifFalse: [k = 2 ifTrue: [15] ifFalse: [7]]).
+    j := 1. ok := true.
+    [ok and: [j <= k]] whileTrue: [
+      d := Memory u8At: p + i + j.
+      (d >= 128 and: [d < 192]) ifTrue: [c := (c << 6) bitOr: (d bitAnd: 63)] ifFalse: [ok := false].
+      j := j + 1].
+    (ok and: [(k = 2 and: [c < 2048]) or: [(k = 3 and: [c < 65536])
+      or: [(c >= 55296 and: [c < 57344]) or: [c > 1114111]]]]) ifTrue: [ok := false].
+    ok ifFalse: [^b].
+    Next := i + k + 1.
+    ^c
+  ]
+  "u8-size : longueur UTF-8 d''un point de code valide"
+  SysUnicode class >> size: c [
+    c < 128 ifTrue: [^1].
+    c < 2048 ifTrue: [^2].
+    c < 65536 ifTrue: [^3].
+    ^4
+  ]
+  "u8-store! : écrit le point de code c à l''adresse p"
+  SysUnicode class >> store: c at: p [
+    c < 128 ifTrue: [^Memory u8At: p put: c].
+    c < 2048 ifTrue: [
+      Memory u8At: p put: (192 bitOr: c >> 6).
+      ^Memory u8At: p + 1 put: (128 bitOr: (c bitAnd: 63))].
+    c < 65536 ifTrue: [
+      Memory u8At: p put: (224 bitOr: c >> 12).
+      Memory u8At: p + 1 put: (128 bitOr: (c >> 6 bitAnd: 63)).
+      ^Memory u8At: p + 2 put: (128 bitOr: (c bitAnd: 63))].
+    Memory u8At: p put: (240 bitOr: c >> 18).
+    Memory u8At: p + 1 put: (128 bitOr: (c >> 12 bitAnd: 63)).
+    Memory u8At: p + 2 put: (128 bitOr: (c >> 6 bitAnd: 63)).
+    ^Memory u8At: p + 3 put: (128 bitOr: (c bitAnd: 63))
+  ]
+]' ]
+
+  "10-object.lisp et 15-gc.lisp : oop-at-put!, wb-at!, remember-at!, gc-shade! ; les globales
+   appartiendront au module du GC, les fonctions pas encore traduites sont appelées dans le Lisp"
+  SysExamples class >> barrierSource [ ^'SysModule subclass: SysBarrier [
+  NurLo := 0. NurHi := 0. SthBase := 0. SthEnd := 0. PermHi := 0. ByN := 0. GcMarking := 0. CtBase := 0.
+  "bit 4 de la méta : marqué"
+  SysBarrier class >> metaMark [ <constant> ^16 ]
+  "oop-at-put! : écrit v dans le champ i de o, avec la barrière"
+  SysBarrier class >> store: v in: o at: i [
+    <inline> <barrier>
+    <args: #(''Oop'' ''Oop'' ''Word'')>
+    | p |
+    p := o + 24 + (8 * i).
+    Memory at: p put: v.
+    self barrier: o slot: p value: v
+  ]
+  "wb-at! : v vient d''être écrit à l''adresse p de o"
+  SysBarrier class >> barrier: o slot: p value: v [
+    <barrier>
+    <args: #(''Oop'' ''Oop'' ''Oop'')>
+    (v >= NurLo and: [v < NurHi and: [o < SthEnd and: [o >= SthBase]]]) ifTrue: [self remember: o slot: p].
+    (ByN ~= 0 and: [(Lisp call: ''by?'' with: v) ~= 0 and: [o < SthEnd and: [o >= SthBase]]])
+      ifTrue: [self remember: o slot: p].
+    o < PermHi ifTrue: [Lisp call: ''perm-note!'' with: o with: v].
+    GcMarking ~= 0 ifTrue: [Lisp call: ''gc-shade-at!'' with: o with: p with: v]
+  ]
+  "remember-at! : la carte de la case p, et o dans l''ensemble mémorisé"
+  SysBarrier class >> remember: o slot: p [
+    <args: #(''Oop'' ''Oop'')>
+    Memory u8At: CtBase + (p - SthBase >> 9) put: 1.
+    Lisp call: ''rs-add!'' with: o
+  ]
+  "gc-shade! : grise v pendant le marquage"
+  SysBarrier class >> shade: v [
+    <arg: #v type: ''Oop''>
+    | m |
+    ((Lisp call: ''ptr?'' with: v) ~= 0 and: [v >= PermHi and: [v >= SthBase and: [v < SthEnd]]]) ifTrue: [
+      m := Memory at: v + 16.
+      (m bitAnd: self metaMark) = 0 ifTrue: [
+        Memory at: v + 16 put: (m bitOr: self metaMark).
+        Lisp call: ''vec-push!'' with: (Lisp at: ''gc-stack'') with: v]]
+  ]
+]' ]
+
+  "10-object.lisp et 30-interp.lisp : mc-probe, outer-ctx, fwd-fix-stack!"
+  SysExamples class >> interpreterSource [ ^'SysModule subclass: SysInterp [
+  McData := 0. McSize := 0. McEpoch := 0. IpCtx := 0. IpSp := 0.
+  "champ outer d''un contexte"
+  SysInterp class >> cOuter [ <constant> ^5 ]
+  "oop-at"
+  SysInterp class >> field: i of: o [ <inline> ^Memory at: o + 24 + (8 * i) ]
+  "mc-probe : méthode du cache global pour (classe, sélecteur), dans l''une des deux voies, ou 0"
+  SysInterp class >> probe: cls selector: sel [
+    | i e |
+    i := (cls bitXor: sel) >> 4 bitAnd: McSize - 1.
+    e := McData + (i << 5).
+    ((Memory at: e) = cls and: [(Memory at: e + 8) = sel and: [(Memory at: e + 24) = McEpoch]])
+      ifTrue: [^Memory at: e + 16].
+    e := McData + ((i bitXor: 1) << 5).
+    ((Memory at: e) = cls and: [(Memory at: e + 8) = sel and: [(Memory at: e + 24) = McEpoch]])
+      ifTrue: [^Memory at: e + 16].
+    ^0
+  ]
+  "outer-ctx : contexte dont d niveaux englobent le contexte actif"
+  SysInterp class >> outerContext: d [
+    | c n |
+    c := IpCtx. n := d.
+    [n > 0] whileTrue: [c := self field: self cOuter of: c. n := n - 1].
+    ^c
+  ]
+  "fwd-fix-stack! : receveur et arguments transférés remplacés par leur remplaçant"
+  SysInterp class >> fixStack: n [
+    1 to: n do: [:k | | v |
+      v := self field: IpSp - k of: IpCtx.
+      (Lisp call: ''fwd-replaced?'' with: v) ~= 0
+        ifTrue: [Lisp call: ''ctx-at-put!'' with: IpCtx with: IpSp - k with: (Lisp call: ''fwd-chase'' with: v)]]
+  ]
+]' ]
+
 ]
 
 "vérification de la forme : chaque construction permise est une règle ; ce qui reste est refusé avec sa
@@ -386,6 +670,7 @@ expr       = {#local :x :n}
            | {#send :s {#module :m :r} {expr*} :n} ?[analyzer module: m defines: s]
            | {#send :s {#self :r} {expr*} :n} ?[analyzer module: nil defines: s]
            | {#send :s {#struct :t :r} {expr*} :n} ?[analyzer struct: t understands: s]
+           | {#send #"as:" expr {{#lit :t :m}} :n} ?[analyzer isTypeName: t]
            | {#send :s {#builtin :b :r} {expr*} :n}
            | {#send :s ?[analyzer isValueSelector: s] {#local :f :r} {expr*} :n}
            | {#send :s ?[analyzer isBinaryOperator: s] expr {expr} :n}

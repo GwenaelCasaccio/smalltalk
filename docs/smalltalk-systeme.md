@@ -174,13 +174,68 @@ Le nom est une chaîne littérale. L'étape 4 les résout à la compilation, san
 | `<expand>` | corps recopié à l'appel ; ses noms libres sont les locaux de l'appelant | `define-syntax` (`run-slow` et ses voisines dans `run-fast!`) |
 | `<constant>` | `^littéral`, remplacé par sa valeur | globale jamais écrite, pliée |
 | `<safepoint>` | peut collecter | `(declare (gc-safe-point …))` |
-| `<noCollect>`, `<oopResult>`, `<barrier>`, `<staleOk>`, `<indirectSafe>` | déclarations des points sûrs, des racines et de la barrière | `gc-no-collect`, `oop-result`, `gc-barrier`, `gc-stale-ok`, `gc-indirect-safe` |
+| `<noCollect>`, `<oopResult>` (rend un `Oop`), `<barrier>`, `<staleOk>`, `<indirectSafe>` | déclarations des points sûrs, des racines et de la barrière | `gc-no-collect`, `oop-result`, `gc-barrier`, `gc-stale-ok`, `gc-indirect-safe` |
+| `<args:returns:>`, `<arg:type:>`, `<returns:>`, `<var:type:>` | types (voir plus bas) | aucun : le Lisp n'a qu'un type |
 
-L'étape 2 remplace ces déclarations par des effets vérifiés par les types : un objet gardé à travers un point sûr y devient une erreur de type.
+Ces déclarations sont vérifiées comme des effets par les types (section suivante).
+
+## Types machine et effets
+
+Vérifiés par `SysTypeChecker check: aProgram` ou `SysTypeChecker problemsOf: source` (`st/kernel/99-xsystemtypes.st`, étape 2, #302). Le résultat est la liste des problèmes (`SysTypeProblem` : fonction, ligne, colonne, message), triés par position.
+
+La vérification est **stricte et sans `any`** :
+- un argument, une globale, un champ de structure ou un résultat sans type déclaré est un `Word` ;
+- un temporaire non déclaré prend le type de ce qu'il reçoit ; s'il reçoit un objet sur un chemin et un mot sur l'autre, il faut le déclarer.
+
+| Type | Sens |
+|---|---|
+| `Word` (= `Int64`), `Int8`… `UInt64` | entiers de taille fixe ; ils se mélangent librement, la VM calcule sur des mots |
+| `Bool` | 0 ou 1 (comparaisons, `not`, `and:`) ; une condition accepte tout entier |
+| `SmallInt` | entier étiqueté : un objet immédiat, qui ne bouge pas |
+| `Oop` | objet du tas : il bouge à une collecte |
+| `Fn` | adresse d'une fonction (`#nom`), pour `value:` |
+| `Ptr<T>` | adresse d'un `T` hors du tas (`'abc'` est un `Ptr<UInt8>`) |
+| nom d'une structure | adresse d'une structure (`Asm new`) |
+
+Les déclarations reprennent les pragmas du typage du Smalltalk ([types.md](types.md)) :
+
+| Pragma | Où |
+|---|---|
+| `<args: #('Oop' 'Word') returns: 'Oop'>`, `<args: #(…)>`, `<arg: #x type: 'Oop'>`, `<returns: 'Oop'>` | fonction |
+| `<var: #t type: 'Ptr<UInt8>'>` | fonction (temporaires, de ses blocs compris) |
+| `<global: #G type: 'Oop'>` | corps du module |
+| `<field: #code type: 'Ptr<UInt8>'>` | corps de la structure |
+
+**Conversions explicites** : `x as: 'Oop'`, `o as: 'Word'`, `w as: 'Ptr<UInt32>'`. Un objet ne passe pas dans un mot, ni l'inverse, sans conversion. Exceptions :
+- un `Word` reçoit une adresse (pointeur, structure, fonction) ;
+- les arguments d'un appel au Lisp, qui n'est pas typé, reçoivent tout.
+
+**Arithmétique** :
+- `objet + entier` est encore un objet (adresse d'un champ, qui bouge avec lui) ; `objet - objet` est un mot ;
+- les opérations sur les bits et les comparaisons acceptent les objets (étiquettes, adresses) ;
+- `*`, `quo:`, `rem:` ne prennent que des entiers ;
+- `pointeur + entier` garde le type du pointeur ;
+- un accès par un `Ptr<T>` doit avoir la largeur de `T` (`Memory u8At:` par un `Ptr<UInt32>` est refusé).
+
+**Effets** : ils remplacent, pour le code du Smalltalk système, le lint des points sûrs du Lisp (`src/lang/lint/safepoints.rs`).
+- **Peut collecter** :
+  - une fonction `<safepoint>` ;
+  - par propagation, toute fonction qui appelle une fonction qui collecte ;
+  - un appel indirect, sauf dans une fonction `<indirectSafe>` ;
+  - un `Lisp call:` d'une fonction qui collecte. Les faits du Lisp viennent de l'analyse du lint, écrits dans `st/kernel/99-xsystemfacts.st` (`SysLispFacts`) : fonctions qui collectent, qui rendent un objet, qui acceptent une valeur périmée, globales racines et transitoires.
+
+  `<noCollect>` arrête la propagation.
+- **Objet gardé à travers un point sûr** : après un appel qui peut collecter, un local qui tenait un objet est périmé ; le relire est un problème qui donne la ligne et la cause du point sûr. C'est aussi le cas d'un objet déjà évalué qui attend sur la pile pendant qu'un opérande suivant collecte (`Lisp call: 'f' with: o with: (Lisp call: 'gc-check!')`). Une nouvelle affectation rend le local frais.
+  - L'analyse suit les chemins : branches réunies, retours et `Sys trap:` qui terminent un chemin, boucles refaites jusqu'au point fixe.
+  - Une fonction `<staleOk>` (ou `int?`, `ptr?`… côté Lisp) accepte une valeur périmée en argument.
+- **Racines** : une globale de type `Oop` doit être déclarée racine ou transitoire. Une transitoire relue après un point sûr est un problème, comme pour les globales Lisp (`Lisp at:`). Une globale Lisp qui reçoit un objet doit être une racine ou une transitoire du runtime.
+- **Barrière** : un objet écrit en mémoire (`Memory at:put:`…) hors d'une fonction `<barrier>` est un problème. Passer par la barrière, comme `oop-at-put!` en Lisp.
+
+Une fonction `<safepoint>`, `<constant>` ou `<expand>` n'est pas vérifiée elle-même. Une fonction `<expand>` l'est à son expansion (étape 3).
 
 ## Trois fonctions traduites
 
-Les trois exemples complets, analysés par les tests, sont dans `tests/sunit/sysdialect.st` (`SysDialectTest class >> unicodeSource`, `barrierSource`, `interpreterSource`).
+Les trois exemples complets, avec leurs types, sont dans `SysExamples` (`st/kernel/99-xsystem.st` : `unicodeSource`, `barrierSource`, `interpreterSource`). Ils sont analysés et vérifiés sans problème par `tests/sunit/sysdialect.st` et `tests/sunit/systypes.st`.
 
 **Une feuille** (`47-unicode.lisp`, `u8-decode-raw`) :
 
@@ -211,6 +266,7 @@ SysUnicode class >> decode: p size: n at: i [
 ```smalltalk
 SysBarrier class >> barrier: o slot: p value: v [
   <barrier>
+  <args: #('Oop' 'Oop' 'Oop')>
   (v >= NurLo and: [v < NurHi and: [o < SthEnd and: [o >= SthBase]]]) ifTrue: [self remember: o slot: p].
   (ByN ~= 0 and: [(Lisp call: 'by?' with: v) ~= 0 and: [o < SthEnd and: [o >= SthBase]]])
     ifTrue: [self remember: o slot: p].

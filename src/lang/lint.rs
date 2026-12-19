@@ -8,6 +8,7 @@
 use std::fmt;
 
 mod safepoints;
+pub use safepoints::GcFacts;
 
 use super::{CompileOptions, LangError, Span, analyze, read_sources, source_name};
 
@@ -31,6 +32,13 @@ impl fmt::Display for Warning {
 
 /// Avertissements du programme formé du prélude (selon `opts`) et des sources, dans l'ordre des
 /// sources puis des positions ; une erreur de compilation est rendue telle quelle.
+/// Faits de l'analyse des points sûrs (`safepoints::GcFacts`) pour ces sources.
+pub fn gc_facts_named(srcs: &[(&str, &str)], opts: &CompileOptions) -> Result<safepoints::GcFacts, LangError> {
+    let (forms, _) = read_sources(srcs, opts)?;
+    let program = analyze::analyze(&forms)?;
+    Ok(safepoints::facts(&program))
+}
+
 pub fn lint_named(srcs: &[(&str, &str)], opts: &CompileOptions) -> Result<Vec<Warning>, LangError> {
     let (forms, _) = read_sources(srcs, opts)?;
     let program = analyze::analyze(&forms)?;

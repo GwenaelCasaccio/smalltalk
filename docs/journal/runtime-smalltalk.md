@@ -154,3 +154,39 @@ Exemples traduits à la main, analysés par les tests (`tests/sunit/sysdialect.s
 - `mc-probe`, `outer-ctx`, `fwd-fix-stack!` (interpréteur).
 
 Les tests couvrent aussi 47 constructions permises, 37 constructions refusées avec leur raison et leur ligne, 17 formes de module refusées, les structures, `<expand>`, les positions et les erreurs de syntaxe. Aucun problème de type (`st typecheck --package Compilateur-Système`).
+
+## Étape 2 (#302) : types machine, vérification stricte et effets (2026-12-19)
+
+Guide : section « Types machine et effets » de `docs/smalltalk-systeme.md`.
+
+**Faits du Lisp.** Le vérificateur ne redéclare rien du Lisp : il reprend l'analyse du lint.
+- `safepoints::check` remplit en option une structure `GcFacts` : fonctions qui collectent, qui rendent un objet, qui acceptent une valeur périmée, paramètres objets, globales racines et transitoires (`lint::gc_facts_named`).
+- Le test `the_gc_facts_of_the_runtime_are_up_to_date` (`tests/lint.rs`) les écrit en Smalltalk dans `st/kernel/99-xsystemfacts.st` (`SysLispFacts`, 18 Ko) : 182 fonctions qui collectent, 163 qui rendent un objet, 68 racines, 13 transitoires.
+- Comme pour le contrat de l'image, un changement du runtime qui les modifie fait échouer le test, qui écrit le fichier obtenu à côté. Un `Lisp call:` en hérite donc exactement ce que le lint sait.
+
+**Types.** `SysType` (`99-xsystem.st`) : `Word`, `Int8`… `UInt64`, `Bool`, `SmallInt`, `Oop`, `Fn`, `Ptr<T>`, structures. Ils sont déclarés par les pragmas du typage du Smalltalk (`<args:returns:>`, `<arg:type:>`, `<returns:>`, `<var:type:>`, et `<global:type:>`, `<field:type:>`), lus quand tous les noms sont déclarés. La conversion explicite `x as: 'T'` est ajoutée au dialecte et à sa grammaire. Strict, sans `any` : ce qui n'est pas déclaré est un `Word`, sauf les temporaires, qui prennent le type de ce qu'ils reçoivent.
+
+**Vérificateur** (`99-xsystemtypes.st`, `SysTypeChecker`).
+- Effet « peut collecter » : point fixe sur les appels (modules, faits du Lisp, appels indirects).
+- Puis une analyse des chemins par fonction, comme celle du lint :
+  - un état par local, et par globale transitoire du module ou du Lisp, frais ou périmé avec la ligne et la cause ;
+  - les opérandes suivis dans l'ordre d'évaluation, pour les objets qui attendent sur la pile ;
+  - branches réunies, chemins terminés par `^` ou `Sys trap:` ignorés à la réunion, boucles refaites jusqu'au point fixe.
+- Il vérifie aussi :
+  - les racines et les transitoires ;
+  - la barrière ;
+  - les types des appels, des affectations et des retours ;
+  - l'arithmétique sur les objets (adresse d'un champ permise, `*` refusé) ;
+  - la largeur des accès par un pointeur typé.
+
+**Tests** (`tests/sunit/systypes.st`, 32 tests).
+- Chaque règle a son test.
+- Les cinq défauts que le lint avait trouvés dans le runtime (`docs/journal/lisp.md`), traduits, sont détectés à la bonne ligne :
+  - la méthode gardée à travers une primitive en échec ;
+  - le receveur de `basicNew:` ;
+  - la classe `Process` lue avant `gc-ensure!` ;
+  - le résultat d'un `run!` englobant ;
+  - le contexte comparé par adresse après un envoi.
+- Les trois exemples de l'étape 1, désormais typés et rangés dans `SysExamples` (noyau : l'étape 3 les compilera), sont vérifiés sans problème.
+
+**Reste.** La vérification de chaque module migré en CI viendra avec les premiers modules migrés (étape 5) : il n'y en a pas encore.
