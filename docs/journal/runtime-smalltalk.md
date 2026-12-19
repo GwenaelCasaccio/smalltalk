@@ -421,3 +421,24 @@ Les fonctions de ces fichiers servent dès le démarrage du runtime, avant le no
 **Vérifications** :
 - toutes les méthodes installées sont identiques sous les deux étages (90 558 méthodes : champs, bytecodes, littéraux, sources, lignes, noms ; seules les valeurs des variables de classe diffèrent, selon le rythme du lancement) ;
 - point fixe dans le harnais (`kernel_object_is_a_fixed_point`) sous les deux étages.
+
+## Étape 7b, première partie (#307) : le noyau sans le compilateur Lisp
+
+**Fichier du noyau changé depuis l'objet.** Avant, il faisait compiler tout le noyau par le compilateur Lisp. Maintenant, l'objet est chargé fichier par fichier :
+- un fichier inchangé (même nom, taille et hachage) est chargé depuis l'objet ;
+- un fichier changé est chargé tel que l'objet le donne, sans les sources de ses méthodes ;
+- un fichier nouveau n'est pas dans l'objet.
+
+Chaque source notée que l'objet ne contient pas telle quelle est ensuite recompilée par le compilateur Smalltalk du noyau que l'objet vient de charger (`StLoader class >> reloadKernelFile:`) : **le noyau ancien compile le nouveau**. L'objet est alors à refaire : `kernel_object_is_a_fixed_point` échoue en CI et écrit `kernel.stobj.new`.
+
+Deux défauts sont apparus en changeant `10-object.st` :
+- **Les redéfinitions des fichiers suivants étaient écrasées.** Le noyau définit 64 méthodes dans plusieurs fichiers ; par exemple, `Object>>error:` de `10-object.st` est remplacée par celle de `80-exception.st`. Recompiler `10-object.st` remettait la première. Après la recompilation, les méthodes des fichiers inchangés qui suivent la première source changée sont donc réinstallées depuis l'objet (`SysRtKernel>>replay:after:`, rien d'autre n'est refait).
+- **Les valeurs des variables de classe étaient perdues.** Le `System := nil` de `StructureMirror` effaçait la racine des miroirs de structure, que le runtime ne donne qu'une fois. `reloadKernelFile:` garde maintenant la valeur d'une variable de classe qui existe déjà, comme à une recompilation. Si l'objet est d'avant ce message, `load:` sert de repli.
+
+Coût : environ 1,6 s de plus au démarrage pour un fichier de taille moyenne recompilé (`st --no-image` : 2,75 s → 4,4 s avec `10-object.st` changé).
+
+Test : `kernel_object_with_a_changed_file`. `10-object.st` reçoit une méthode de plus ; on vérifie la méthode nouvelle, `Object>>error:` de `80-exception.st` et la racine des miroirs (`StructureMirror system`). Le harnais a pour cela `StImage::kernel_vm_with`, qui allonge des fichiers du noyau et charge un texte après lui.
+
+**Harnais.** Les textes chargés après le noyau (programmes, lignes tapées) passent par le compilateur Smalltalk, comme dans `st`. `STL_COMPILER=lisp` garde l'autre jusqu'à son retrait. La variante « compilateur Smalltalk » de `variantes.yml` disparaît : elle passait sur master (dernier lancement du 19 décembre).
+
+Le lint a trouvé un objet gardé à travers un envoi dans la première écriture de `kernel-reload!`.

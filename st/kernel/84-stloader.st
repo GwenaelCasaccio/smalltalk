@@ -11,10 +11,16 @@
  StSourceItems : les structures que rendaient ces primitives (modèles, changesets), calculées
  depuis l'arbre de StParser."
 Object subclass: StLoader [
-  | ok result errors record item source fallback programText |
+  | ok result errors record item source fallback programText keep |
   "texte chargé ; vrai si tout s'est bien passé (erreurs affichées) ; par le cache compilé (StCache)
    si le texte y est"
   StLoader class >> load: aString [ ^self new loadUsingCache: aString ]
+  "fichier du noyau changé depuis l'objet du noyau compilé (épique #299, étape 7b : st/55-world.lisp,
+   st-load-kernel-items!), rechargé par-dessus le noyau que l'objet a donné : une variable de classe
+   qui existe déjà garde sa valeur, comme à une recompilation (la racine des miroirs de structure,
+   prise une seule fois ; les registres) ; vrai si tout s'est bien passé"
+  StLoader class >> reloadKernelFile: aString [ ^self new keepClassVariables loadUsingCache: aString ]
+  keepClassVariables [ keep := true ]
   "texte chargé ; nil si tout s'est bien passé, sinon le texte des erreurs (rien n'est affiché)"
   StLoader class >> loadCapturing: aString [
     | l |
@@ -214,13 +220,13 @@ Object subclass: StLoader [
           m isNil
             ifTrue: [self loadMethod: (self fallbackEntry: j of: i) in: name classSide: (e at: 2)]
             ifFalse: [target primInstall: m selector: m selector]]
-        ifFalse: [
+        ifFalse: [(keep == true and: [(self classVariable: (e at: 2) of: (self findClass: name)) notNil]) ifFalse: [
           self classOf: (self findClass: name) addClassVariable: (e at: 2).
           m := self cachedMethod: (e at: 3) in: UndefinedObject doIt: true.
           m isNil
             ifTrue: [self runTemporaries: #() statements: {(self fallbackEntry: j of: i) value}]
             ifFalse: [self run: m].
-          (self classVariable: (e at: 2) of: (self findClass: name)) value: result]]
+          (self classVariable: (e at: 2) of: (self findClass: name)) value: result]]]
   ]
   "catégorie d'une classe définie avec <category: '…'> (82-categories.st ; sans pragma : rien)"
   classify: aName under: aString [
@@ -246,6 +252,7 @@ Object subclass: StLoader [
   "variable de classe ajoutée (valeur nil), puis sa valeur initiale calculée et posée"
   loadClassVariable: cv in: className [
     record isNil ifFalse: [(item at: 7) add: {#v. cv name. {#error}}].
+    (keep == true and: [(self classVariable: cv name of: (self findClass: className)) notNil]) ifTrue: [^self].
     self classOf: (self findClass: className) addClassVariable: cv name.
     self runTemporaries: #() statements: {cv value}.
     (self classVariable: cv name of: (self findClass: className)) value: result
