@@ -173,31 +173,34 @@ Object subclass: KernelObject [
   rangeOf: aString near: aNode [
     | i |
     aString isNil ifTrue: [^nil].
-    (aNode notNil and: [aNode start notNil and: [aNode stop notNil and: [(self sliceFrom: aNode start to: aNode stop) = aString]]])
+    (aNode notNil and: [aNode start notNil and: [aNode stop notNil and: [self slice: aNode start to: aNode stop equals: aString]]])
       ifTrue: [^aNode start -> aNode stop].
     i := source indexOfSubstring: aString.
-    ^i = 0 ifTrue: [nil] ifFalse: [i - 1 -> (i - 1 + aString size)]
+    i = 0 ifTrue: [^nil].
+    ^(self slice: i - 1 to: i - 1 + aString size equals: aString) ifTrue: [i - 1 -> (i - 1 + aString size)] ifFalse: [nil]
   ]
-  "source[from, to) ; les lignes suivantes perdent jusqu'à col blancs de tête (col : blancs de tête
-   de la ligne de from) : même règle que StParser>>sliceFrom:to: et que le chargeur (SysRtKernel)"
-  sliceFrom: from to: to [
-    | out col k i len n |
+  "vrai si source[from, to) = aString, les lignes suivantes perdant jusqu'à col blancs de tête (col :
+   blancs de tête de la ligne de from) : même règle que StParser>>sliceFrom:to: et que le chargeur
+   (SysRtKernel) ; octet par octet, sans construire la tranche"
+  slice: from to: to equals: aString [
+    | col k i j n c size |
     k := from.
     [k > 0 and: [(source basicAt: k) ~= 10]] whileTrue: [k := k - 1].
     col := 0.
     [k + col < from and: [(source basicAt: k + col + 1) = 32 or: [(source basicAt: k + col + 1) = 9]]] whileTrue: [col := col + 1].
-    out := WriteStream on: (String new: to - from + 1).
+    size := aString basicSize.
     i := from.
+    j := 0.
     [i < to] whileTrue: [
-      k := source indexOf: (Character value: 10) startingAt: i + 1.
-      len := (k = 0 or: [k > to]) ifTrue: [to - i] ifFalse: [k - i].
-      out nextPutAll: (source copyFrom: i + 1 to: i + len).
-      i := i + len.
-      ((k ~= 0 and: [k <= to]) and: [col > 0]) ifTrue: [
+      c := source basicAt: i + 1.
+      j := j + 1.
+      (j > size or: [(aString basicAt: j) ~= c]) ifTrue: [^false].
+      i := i + 1.
+      (c = 10 and: [col > 0]) ifTrue: [
         n := 0.
         [n < col and: [i < to and: [(source basicAt: i + 1) = 32 or: [(source basicAt: i + 1) = 9]]]]
           whileTrue: [i := i + 1. n := n + 1]]].
-    ^out contents
+    ^j = size
   ]
   doItTemporaries: temps statements: stmts source: aString near: aNode [
     | c m |
@@ -222,7 +225,7 @@ Object subclass: KernelObject [
     src isNil
       ifTrue: [out nextPutAll: '-']
       ifFalse: [
-        (range notNil and: [(self sliceFrom: range key to: range value) = src])
+        range notNil
           ifTrue: [out nextPutAll: 'at '; print: range key; space; print: range value]
           ifFalse: [out nextPutAll: 'x '; nextPutAll: (self hex: src)]].
     out nl.
@@ -267,16 +270,25 @@ Object subclass: KernelObject [
       c := c superclass].
     self error: 'liaison inconnue : ' , a key printString , ' dans ' , aClass name
   ]
-  plainSymbol: x [ ^x notEmpty and: [x allSatisfy: [:ch | ch value > 32 and: [ch value < 127]]] ]
+  plainSymbol: x [
+    | n i v |
+    n := x basicSize.
+    n = 0 ifTrue: [^false].
+    i := 1.
+    [i <= n] whileTrue: [v := x basicAt: i. (v > 32 and: [v < 127]) ifFalse: [^false]. i := i + 1].
+    ^true
+  ]
   symbolText: x [ ^(self plainSymbol: x) ifTrue: [x asString] ifFalse: [self hex: x] ]
   hex: aString [
-    | s d |
-    d := '0123456789abcdef'.
-    s := WriteStream on: (String new: aString size * 2).
-    1 to: aString size do: [:i | | b |
+    | n r d |
+    n := aString size.
+    r := String new: n * 2.
+    d := #[48 49 50 51 52 53 54 55 56 57 97 98 99 100 101 102].
+    1 to: n do: [:i | | b |
       b := aString basicAt: i.
-      s nextPut: (d at: b // 16 + 1); nextPut: (d at: b \\ 16 + 1)].
-    ^s contents
+      r basicAt: 2 * i - 1 put: (d at: b // 16 + 1).
+      r basicAt: 2 * i put: (d at: b \\ 16 + 1)].
+    ^r
   ]
 ]
 

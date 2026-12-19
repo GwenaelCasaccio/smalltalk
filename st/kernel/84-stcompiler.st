@@ -48,8 +48,14 @@ Object subclass: StBytecodes [
 StBytecodes subclass: StAssembler [
   | nargs ntemps code lits depth maxDepth lines names |
   StAssembler class >> nargs: n [ ^self new setNargs: n ]
-  StAssembler class >> arithIndexOf: aSymbol [ ^(ArithOps indexOf: aSymbol) - 1 ]
-  StAssembler class >> isSpecial: aSymbol [ ^SpecialSels includes: aSymbol asSymbol ]
+  "rang par identité (Symbol>>= est l'identité) : appelés pour chaque envoi compilé"
+  StAssembler class >> arithIndexOf: aSymbol [ 1 to: ArithOps size do: [:i | (ArithOps at: i) == aSymbol ifTrue: [^i - 1]]. ^-1 ]
+  StAssembler class >> isSpecial: aSymbol [
+    | s |
+    s := aSymbol asSymbol.
+    1 to: SpecialSels size do: [:i | (SpecialSels at: i) == s ifTrue: [^true]].
+    ^false
+  ]
   setNargs: n [
     nargs := n. ntemps := 0.
     code := OrderedCollection new. lits := OrderedCollection new.
@@ -97,7 +103,7 @@ StBytecodes subclass: StAssembler [
     | m bytes |
     m := CompiledMethod basicNew.
     bytes := ByteArray new: code size.
-    code doWithIndex: [:b :i | bytes at: i put: b].
+    1 to: code size do: [:i | bytes at: i put: (code at: i)].
     m instVarAt: 1 put: nargs.
     m instVarAt: 2 put: ntemps.
     m instVarAt: 3 put: maxDepth + 2.
@@ -127,7 +133,7 @@ Object subclass: StFrame [
 ]
 
 StBytecodes subclass: StCompiler [
-  | frame binds theClass ivars failed message line errorLine isDoIt baseLine depth checking checkClassVars checkGlobals warnings curAsm view syms scope implicitComponent strict |
+  | frame binds theClass ivars failed message line errorLine isDoIt baseLine depth checking checkClassVars checkGlobals warnings curAsm view syms scope implicitComponent strict bindNames |
   MaxDepth := 1000.
   QuickSelf := -1. QuickGetter := -2. QuickSetter := -1000. QuickConst := -1000000.
 
@@ -259,20 +265,27 @@ StBytecodes subclass: StCompiler [
   ]
   bind: aSymbol frame: aFrame index: idx [
     aFrame asm name: aSymbol at: idx.
-    binds add: {aSymbol. aFrame. idx}
+    binds add: {aSymbol. aFrame. idx}.
+    (bindNames isNil or: [bindNames size < binds size]) ifTrue: [| a |
+      a := Array new: binds size * 2 + 8.
+      bindNames isNil ifFalse: [1 to: bindNames size do: [:i | a at: i put: (bindNames at: i)]].
+      bindNames := a].
+    bindNames at: binds size put: aSymbol
   ]
   declare: names [ names do: [:n | self bind: n frame: frame index: self allocSlot] ]
-  findBind: aSymbol [ binds size to: 1 by: -1 do: [:i | ((binds at: i) at: 1) == aSymbol ifTrue: [^binds at: i]]. ^nil ]
+  "la liaison la plus récente de ce nom ; bindNames : les noms de binds aux mêmes rangs (un tableau,
+   parcouru sans envoi : chemin de chaque variable compilée)"
+  findBind: aSymbol [ binds size to: 1 by: -1 do: [:i | (bindNames at: i) == aSymbol ifTrue: [^binds at: i]]. ^nil ]
   truncateBinds: n [ [binds size > n] whileTrue: [binds removeLast] ]
   frameDepth: target [ | f d | f := frame. d := 0. [f ~~ target and: [f notNil]] whileTrue: [f := f parent. d := d + 1]. ^d ]
   "même nom (Symbol ou String : mêmes octets ; sans allocation)"
   name: a is: b [ ^a == b or: [a size = b size and: [(a primCompare: b) = 0]] ]
   "indice (à partir de 0) de la variable d'instance, ou -1"
   ivarIndex: aSymbol [
-    | found |
-    found := -1.
-    ivars isNil ifFalse: [1 to: ivars size do: [:i | | n | n := ivars at: i. (n notNil and: [self name: n is: aSymbol]) ifTrue: [found := i - 1]]].
-    ^found
+    "la dernière de même nom (une sous-classe peut reprendre un nom) : parcours depuis la fin"
+    ivars isNil ifTrue: [^-1].
+    ivars size to: 1 by: -1 do: [:i | | n | n := ivars at: i. (n notNil and: [self name: n is: aSymbol]) ifTrue: [^i - 1]].
+    ^-1
   ]
   "classe dont dépendent les variables de classe (l'instance d'une métaclasse)"
   classVarClass [ ^theClass class == Metaclass ifTrue: [theClass instVarAt: 6] ifFalse: [theClass] ]
@@ -287,10 +300,29 @@ StBytecodes subclass: StCompiler [
     ^nil
   ]
 
+  "références de composant (refs de la portée ; local d'un composant compilé seul) : noms qui ne
+   sont que des receveurs d'envois, compilés en PUSH_SELF + envoi de sélecteur , suffixe. Rang du nom
+   dans les refs (1, 3…), 0 pour local implicite (suffixe nil), nil si ce n'en est pas une (un
+   temporaire ou un argument de même nom l'emporte)"
+  refIndex: aSymbol [
+    "sans portée de composant, rien à chercher (chemin de chaque receveur d'envoi)"
+    ((scope isNil or: [(scope at: 2) isNil]) and: [implicitComponent ~~ true]) ifTrue: [^nil].
+    (self findBind: aSymbol) isNil ifFalse: [^nil].
+    ^self unboundRefIndex: aSymbol
+  ]
+  "refIndex: d'un nom sans liaison (ni temporaire ni argument)"
+  unboundRefIndex: aSymbol [
+    | r |
+    r := scope isNil ifTrue: [nil] ifFalse: [scope at: 2].
+    r isNil ifFalse: [
+      1 to: r size by: 2 do: [:i | (self name: (r at: i) is: aSymbol) ifTrue: [^i]].
+      ^nil].
+    (implicitComponent and: [aSymbol == #local]) ifTrue: [^0].
+    ^nil
+  ]
   "--- variables"
   genVariable: aSymbol [
     | b i |
-    b := self findBind: aSymbol.
     aSymbol == #self ifTrue: [^self emit: PushSelf].
     aSymbol == #nil ifTrue: [^self emit: PushNil].
     aSymbol == #true ifTrue: [^self emit: PushTrue].
@@ -301,7 +333,8 @@ StBytecodes subclass: StCompiler [
      cadres de l'hôte ; le nom y est résolu comme une variable (not in the view)"
     (aSymbol == #thisContext and: [syms isNil and: [view isNil]])
       ifTrue: [self emit: PushNil. ^self emitSend: #primContext argc: 0 sup: false].
-    (self refIndex: aSymbol) isNil ifFalse: [
+    b := self findBind: aSymbol.
+    (b isNil and: [(self unboundRefIndex: aSymbol) notNil]) ifTrue: [
       self fail: 'component reference ' , aSymbol , ' is only a message receiver'.
       ^self emit: PushNil].
     b isNil ifFalse: [
@@ -316,7 +349,7 @@ StBytecodes subclass: StCompiler [
     | b i |
     b := self findBind: aSymbol.
     (#(#self #super #nil #true #false #thisContext) includes: aSymbol) ifTrue: [^self fail: 'cannot assign to a pseudo-variable'].
-    (self refIndex: aSymbol) isNil ifFalse: [^self fail: 'cannot assign to a component reference'].
+    (b isNil and: [(self unboundRefIndex: aSymbol) notNil]) ifTrue: [^self fail: 'cannot assign to a component reference'].
     b isNil ifFalse: [
       (b at: 2) == frame ifTrue: [^self emit: StoreTemp x: (b at: 3)].
       ^self emit: StoreOuter x: (self frameDepth: (b at: 2)) y: (b at: 3)].
@@ -354,20 +387,6 @@ StBytecodes subclass: StCompiler [
     a := StCompiler primGlobalAt: #Component create: false.
     (a isNil or: [(a value isKindOf: Behavior) not]) ifTrue: [^false].
     ^aClass ~~ a value and: [aClass inheritsFrom: a value]
-  ]
-  "références de composant (refs de la portée ; local d'un composant compilé seul) : noms qui ne
-   sont que des receveurs d'envois, compilés en PUSH_SELF + envoi de sélecteur , suffixe. Rang du nom
-   dans les refs (1, 3…), 0 pour local implicite (suffixe nil), nil si ce n'en est pas une (un
-   temporaire ou un argument de même nom l'emporte)"
-  refIndex: aSymbol [
-    | r |
-    (self findBind: aSymbol) isNil ifFalse: [^nil].
-    r := scope isNil ifTrue: [nil] ifFalse: [scope at: 2].
-    r isNil ifFalse: [
-      1 to: r size by: 2 do: [:i | (self name: (r at: i) is: aSymbol) ifTrue: [^i]].
-      ^nil].
-    (implicitComponent and: [aSymbol == #local]) ifTrue: [^0].
-    ^nil
   ]
   refIndexOf: aNode [ ^aNode isVariable ifTrue: [self refIndex: aNode name] ifFalse: [nil] ]
   "sélecteur envoyé à la référence de rang k"
