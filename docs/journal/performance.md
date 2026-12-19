@@ -220,3 +220,11 @@ Mesure (bancs comparés dans les mêmes conditions, avec et sans) : −1,6 à �
 Deux tests sensibles au rythme, révélés sous `ST_JIT_THRESHOLD=1` (la CI n'y lance que les programmes) :
 - `imageheap` `testSameProcesses` compare l'image aux processus vivants au moment de son écriture (un processus d'un autre test pouvait naître ou finir entre l'écriture, faite par le premier test qui s'en sert, et ce test) ;
 - `optimizertypes` `testColdSiteInlinedFromTypes` : le site froid inliné gagne toujours un tiers (705 969 → 473 868 instructions au seuil 1), mais le code non optimisé a gagné plus que l'optimisé ; le seuil passe de deux tiers à trois quarts.
+
+### 5. Paires de bytecodes dans `run-fast!` : mesurées, abandonnées
+
+Essayé sans changer les bytecodes ni les compilateurs, mesuré sans le JIT des méthodes (`BENCH_ST_JIT=0 BENCH_ST_OPT=0`, chemin de la page web) :
+- `STORE_TEMP` suivi de `POP` (92 % des `STORE_TEMP`) en un seul aiguillage, et comparaison suivie de `JUMP_FALSE`/`JUMP_TRUE` faite sans empiler le booléen : **+0,3 à +2,9 %** (fib +1,9 %, loop +2,9 %). L'aiguillage de `run-fast!` est une table de sauts : il coûte moins que le test du bytecode suivant ajouté à chaque `STORE_TEMP` et à chaque résultat arithmétique.
+- Seulement une comparaison suivie de `JUMP_FALSE` (test fait dans la branche des comparaisons) : **neutre**, de −0,2 à +0,2 %.
+
+Aucune n'est gardée. Ce qui reste à gagner dans l'interpréteur est dans l'envoi et l'activation (caches par site, #109), pas dans l'aiguillage des bytecodes.
