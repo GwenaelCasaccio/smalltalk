@@ -5,6 +5,11 @@
  le réglage par module passe le runtime de l'une à l'autre version et revient."
 TestCase subclass: SysLispTest [
   SysLispTest class >> defaultTimeoutMs [ ^120000 ]
+  "compilateur des modules du runtime migrés (étape 5), compilés une fois"
+  Runtime := nil.
+  runtime [
+    ^Runtime ifNil: [Runtime := SysRuntime compiler]
+  ]
   lisp: aString [ ^LispEnvironment runtime evaluate: aString ]
   "instructions de la VM exécutées par 1000 tours de l'expression (Lisp) e"
   count: e setup: s [
@@ -176,18 +181,37 @@ TestCase subclass: SysLispTest [
   ]
   "--- modules du runtime migrés (étape 5) : actifs dès le chargement du noyau, la version Lisp
    d'origine reste l'oracle"
-  testRuntimeModulesAreActive [
-    | c |
-    c := SysRuntime compiler.
-    SysRuntime moduleNames do: [:m | (self expect: m -> (c modeOf: m)) to equal: m -> #smalltalk].
-    (self expect: (LispEnvironment runtime functionNamed: 'u8-size') source) to equal: '(define (u8-size c) (SysRtUnicode>>u8Size: c))'.
-    "chaque renvoi n'a été compilé qu'une fois (une unité pour le module)"
-    (self expect: ((LispEnvironment runtime functions select: [:f | f name = 'cp-lower']) size)) to equal: 2
+  "le runtime passe sur les modules migrés, tourne, et revient au Lisp"
+  "chaînes et nombres : ce qui passe par les modules"
+  workload [
+    ^{'héé' size. 'héé' asUppercase. 'ÉCOLE' asLowercase. ('aÉb€c' indexOf: $c). 'a€b' reverse. ('xxÉtéyy' includesSubstring: 'été').
+      (2 raisedTo: 200) printString. 100 factorial / 98 factorial. (2 raisedTo: 200) \\ (3 raisedTo: 50). ((2 raisedTo: 300) printString: 16).
+      '123456789012345678901234567890' asNumber - 1. (1.5 + 2.25) printString. 3.7 truncated. 0.1 hash. (1/3) asFloat printString. 1.0e300 printString}
+  ]
+  testRuntimeModulesSwitch [
+    | c defs before |
+    c := self runtime.
+    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers).
+    SysRuntime moduleNames do: [:m | (self expect: m -> (c modeOf: m)) to equal: m -> #lisp].
+    defs := (LispEnvironment runtime functions select: [:f | f name = 'cp-lower']) size.
+    before := self workload.
+    [SysRuntime moduleNames do: [:m | c use: #smalltalk for: m].
+     SysRuntime moduleNames do: [:m | (self expect: m -> (c modeOf: m)) to equal: m -> #smalltalk].
+     (self expect: (LispEnvironment runtime functionNamed: 'u8-size') source) to equal: '(define (u8-size c) (SysRtUnicode>>u8Size: c))'.
+     (self expect: (LispEnvironment runtime functionNamed: 'lg-add!') source) to equal: '(define (lg-add! a na b nb r) (SysRtNumbers>>lgAdd:na:b:nb:r: a na b nb r))'.
+     "chaque renvoi n'est compilé qu'une fois (une unité pour le module)"
+     (self expect: ((LispEnvironment runtime functions select: [:f | f name = 'cp-lower']) size)) to equal: defs + 1.
+     "mêmes valeurs qu'avec le Lisp"
+     (self expect: self workload) to equal: before]
+      ensure: [SysRuntime moduleNames do: [:m | c use: #lisp for: m]].
+    SysRuntime moduleNames do: [:m | (self expect: m -> (c modeOf: m)) to equal: m -> #lisp].
+    (self expect: ((LispEnvironment runtime functionNamed: 'u8-size') source includesSubstring: 'SysRtUnicode')) to beFalse
   ]
   "la source Lisp d'origine, sous le nom tl-orig-NOM"
   original: aName [
     | src head |
-    src := SysCompiler new bootSourceOf: aName forwarder: (LispEnvironment runtime functionNamed: aName) source.
+    "(la plus ancienne définition : celle du démarrage)"
+    src := (LispEnvironment runtime functions detect: [:f | f name = aName]) source.
     head := '(define (' , aName , ' '.
     (src startsWith: head) ifFalse: [^self error: aName].
     self lisp: '(define (tl-orig-' , aName , ' ' , (src copyFrom: head size + 1 to: src size)
@@ -195,6 +219,7 @@ TestCase subclass: SysLispTest [
   "faux objets d'octets hors du tas (taille dans la méta, octets après) : ASCII, UTF-8 valide et
    invalide, marques de combinaison"
   setUpStrings [
+    self runtime.
     #('u8-size' 'u8-store!' 'u8-decode-raw' 'u8-decode' 'cp-valid?' 'cp-lower' 'cp-upper' 'cp-is-upper?' 'cp-is-lower?'
       'cp-letter?' 'cp-width' 'u8-count' 'u8-valid?' 'u8-ascii?' 'u8-byte-index' 'u8-case-into!' 'u8-reverse-into!'
       'ci-find-u' 'u8-width-upto' 'u8-byte-at-column' 'u8-prev-start' 'u8-prev-char' 'u8-next-char') do: [:n | self original: n].
@@ -238,6 +263,42 @@ TestCase subclass: SysLispTest [
     cases do: [:c |
       (self expect: (c at: 1) -> (SysLispOracle compare: 'tl-orig-' , (c at: 1) with: 'SysRtUnicode>>' , (c at: 2) count: 200000
           arguments: (c at: 3) globals: (c at: 4) effect: (c at: 5) setup: '(tl-strings! i)'))
+        to equal: (c at: 1) -> nil]
+  ]
+  "magnitudes aléatoires (octets, poids fort non nul, quatre octets nuls après) et empreinte d'un tampon"
+  setUpNumbers [
+    self runtime.
+    #('lg-add!' 'lg-sub!' 'lg-cmp' 'lg-mul!' 'lg-divmod!' 'lg-trim' 'lg-small?' 'lg-small-val' 'fl-hash' 'fl-int-ok?' 'lg-mul-cost'
+      'lg-div-too-long?' 'lg-chunk-digits' 'lg-pow') do: [:n | self original: n].
+    self lisp: '(lg-ensure! 256)'.
+    self lisp: '(define tl-na (xmalloc 64))'.
+    self lisp: '(define tl-nb (xmalloc 64))'.
+    self lisp: '(define tl-nr (xmalloc 128))'.
+    self lisp: '(define (tl-mag! b i n) (let ((x (+ i 11)) (j 0)) (while (< j (+ n 4)) (set! x (mod (+ (* x 1103) 12345) 1000003)) (aset! u8 b j (if (< j n) (& (>> x 4) 255) 0)) (set! j (+ j 1))) (if (> n 0) (aset! u8 b (- n 1) (+ 1 (& x 127)))) 0))'.
+    self lisp: '(define (tl-nums! i) (tl-mag! tl-na i (+ 1 (mod i 24))) (tl-mag! tl-nb (* i 7) (+ 1 (mod (>> i 5) 20))) (let ((k 0)) (while (< k 16) (store (+ tl-nr (* 8 k)) 0) (set! k (+ k 1)))) 0)'.
+    self lisp: '(define (tl-mix p n) (let ((x 0) (k 0)) (while (< k n) (set! x (^ (* 31 (& x 4294967295)) (load (+ p (* 8 k))))) (set! k (+ k 1))) x))'
+  ]
+  testRuntimeNumbersAgreeWithTheLisp [
+    | na nb cases |
+    self setUpNumbers.
+    na := '(+ 1 (mod i 24))'. nb := '(+ 1 (mod (>> i 5) 20))'.
+    cases := {
+      {'lg-add!'. 'lgAdd:na:b:nb:r:'. {'tl-na'. na. 'tl-nb'. nb. 'tl-nr'}. #(). '(tl-mix tl-nr 8)'}.
+      {'lg-sub!'. 'lgSub:na:b:nb:r:'. {'tl-na'. na. 'tl-nb'. nb. 'tl-nr'}. #(). '(tl-mix tl-nr 8)'}.
+      {'lg-cmp'. 'lgCmp:na:b:nb:'. {'tl-na'. na. 'tl-nb'. nb}. #(). '0'}.
+      {'lg-mul!'. 'lgMul:na:b:nb:r:'. {'tl-na'. na. 'tl-nb'. nb. 'tl-nr'}. #(). '(tl-mix tl-nr 12)'}.
+      {'lg-divmod!'. 'lgDivmod:na:b:nb:'. {'tl-na'. na. 'tl-nb'. nb}. #('lg-qn' 'lg-rn'). '(^ (tl-mix lg-q 4) (* 3 (& (tl-mix lg-r 4) 65535)))'}.
+      {'lg-trim'. 'lgTrim:n:'. {'tl-na'. '(mod i 30)'}. #(). '0'}.
+      {'lg-small?'. 'isLgSmall:n:neg:'. {'tl-na'. '(mod i 10)'. '(& i 1)'}. #(). '0'}.
+      {'lg-small-val'. 'lgSmallVal:n:neg:'. {'tl-na'. '(mod i 8)'. '(& i 1)'}. #(). '0'}.
+      {'fl-hash'. 'flHash:'. {'(^ (<< i 46) (* i 2654435761))'}. #(). '0'}.
+      {'fl-int-ok?'. 'isFlIntOk:'. {'(^ (<< i 46) (* i 2654435761))'}. #(). '0'}.
+      {'lg-mul-cost'. 'lgMulCost:nb:'. {na. nb}. #(). '0'}.
+      {'lg-div-too-long?'. 'isLgDivTooLong:nb:'. {'(mod i 40000)'. '(mod (>> i 3) 30000)'}. #(). '0'}.
+      {'lg-chunk-digits'. 'lgChunkDigits:'. {'(+ 2 (mod i 35))'}. #(). '0'}}.
+    cases do: [:c |
+      (self expect: (c at: 1) -> (SysLispOracle compare: 'tl-orig-' , (c at: 1) with: 'SysRtNumbers>>' , (c at: 2) count: 100000
+          arguments: (c at: 3) globals: (c at: 4) effect: (c at: 5) setup: '(tl-nums! i)'))
         to equal: (c at: 1) -> nil]
   ]
   "--- réglage par module"

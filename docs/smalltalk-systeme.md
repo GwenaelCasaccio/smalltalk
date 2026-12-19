@@ -202,17 +202,23 @@ Le mode se lit dans le runtime, pas dans le compilateur : un module est `#smallt
 
 ### Modules du runtime migrés
 
-`st/kernel/99-xsystemzruntime.st` (dernier des fichiers du Smalltalk système) contient le source des modules du runtime migrés, compilés et activés à la fin du chargement du noyau (`SysRuntime install`) ; `SysRuntime moduleNames`, `sourceOf:`, `compiler` (un compilateur qui les a installés, pour changer leur mode).
+`st/kernel/99-xsystemzruntime.st` contient le source des modules du runtime migrés (`SysRuntime moduleNames`, `sourceOf:`). `SysRuntime compiler` les compile et les installe ; `SysRuntime install` les active aussi, et rend le compilateur qui les défait (`c use: #lisp for: m`).
 
-| Module | Fichier Lisp | Fonctions |
+| Module | Fichiers Lisp | Fonctions |
 |---|---|---|
 | `SysRtUnicode` | `47-unicode.lisp` | les 27 (UTF-8, classes et largeurs des points de code) |
+| `SysRtNumbers` | `50-float.lisp`, `51-largeint.lisp` | 43 sur 44 (flottants, primitives du groupe 11, grands entiers) ; `lg-prim!` reste en Lisp (5 arguments à ses appels, `Lisp call:` en prend 4) |
 
-Chaque module vient d'une traduction (`SysLispTranslator translateFunctions:module:helpers:`) relue et typée à la main : les paramètres qui sont des objets prennent `<arg: #s type: 'Oop'>`, une adresse de champ devient une adresse d'octets par `(s + 24 as: 'Word')`. Les accesseurs de la disposition des objets qu'il emploie (`oop-size`, `oop-byte-at`…, option `helpers:`) sont recopiés dans le module, `<inline>` et sans `<lisp:>` : le Lisp garde les siens pour ses autres appelants, le module les inline comme le Lisp le faisait.
+Chaque module vient d'une traduction (`SysLispTranslator translateFunctions:module:helpers:`), relue et typée à la main :
+- les paramètres et résultats qui sont des objets prennent `<arg: #s type: 'Oop'>` et `<returns: 'Oop'>` ;
+- une adresse de champ devient une adresse d'octets par `(s + 24 as: 'Word')`, un entier étiqueté un objet par `as: 'Oop'` ;
+- les accesseurs de la disposition des objets et les petites fonctions des primitives qu'il emploie (`oop-size`, `oop-byte-at`, `arg!`, `prim-return!`…, option `helpers:`) sont recopiés dans le module, sans `<lisp:>`. Le Lisp garde les siens pour ses autres appelants. Une fonction recopiée est `<inline>` quand son seul `^` est à la fin (le compilateur l'exige), et le module l'inline comme le Lisp le faisait.
 
-La version Lisp reste celle du démarrage du runtime (avant le noyau, rien ne compile le Smalltalk système) et l'oracle des tests ; l'amorçage (étape 6) la retirera.
+**Rien n'est activé au chargement du noyau.** Une redéfinition à chaud garde l'ancien code, et le Lisp recompile en entier chaque fonction qui inlinait une fonction du module. Activer `47-unicode` et les nombres :
+- laisse 39 528 instructions mortes dans 80 fonctions (`run-prim4-in!` seule : 23 865) ;
+- ajoute 91 000 instructions au code de la VM (393 651 → 484 542), soit environ 2 Mo de plus dans chaque image et chaque instantané. Les instantanés des répliques dépassaient le tas de 16 Mo des harnais.
 
-`SysLispOracle compare: 'u8-store!' with: 'SysUnicode>>u8Store:c:' count: n arguments: #('buf' 'i') globals: #('u8-next') effect: '(load buf)' setup: '(store buf 0)'` appelle les deux versions pour chaque `i` de 0 à n − 1 (arguments : expressions Lisp de `i`), compare résultats, globales et effet, et rend le premier indice en écart ou `nil`. Tout tourne dans une boucle Lisp : un million d'entrées en quelques secondes.
+L'amorçage (étape 6) compilera les modules à la construction, sans double, et retirera la version Lisp. D'ici là, les tests compilent les modules, les comparent à la source Lisp d'origine (oracle) et font tourner le runtime sur eux le temps d'un test.
 
 ## Pragmas des fonctions
 

@@ -30,8 +30,7 @@ Eval [
   "fonctions d'une source, triées par ligne"
   names := (Lisp functionsInFile: 'st/30-interp.lisp') collect: [:x | x name].
   ((names indexOf: 'ctx-save!') < (names indexOf: 'send!')) printNl.
-  "(une redéfinition à chaud, comme le réglage des modules migrés au chargement du noyau, ajoute son fichier à la fin)"
-  ((Lisp fileNames first: 2) , {(Lisp fileNames includes: '(pilote)')}) printNl.
+  ((Lisp fileNames first: 2) , {Lisp fileNames last}) printNl.
   "--- globales : valeur actuelle, objet Smalltalk désigné"
   g := Lisp globalNamed: 'ip-ctx'.
   g name printNl.

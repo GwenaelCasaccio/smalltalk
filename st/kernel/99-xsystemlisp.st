@@ -390,20 +390,25 @@ Object subclass: SysLispTranslator [
     out nextPutAll: '  '; nextPutAll: module; nextPutAll: ' class >> '.
     out nextPutAll: (self header: sel params: params).
     out nextPutAll: ' ['; nl.
-    (helpers notNil and: [helpers includes: name])
-      ifTrue: [out nextPutAll: '    <inline>'; nl]
-      ifFalse: [out nextPutAll: '    <lisp: '; print: name; nextPutAll: '>'; nl].
-    temps isEmpty ifFalse: [
-      out nextPutAll: '    |'. temps do: [:t | out space; nextPutAll: t]. out nextPutAll: ' |'; nl].
     stmts := stmts asOrderedCollection.
     (stmts notEmpty and: [stmts last = '^0']) ifTrue: [stmts removeLast].
     (stmts notEmpty and: [stmts last size > 4 and: [(stmts last copyFrom: stmts last size - 3 to: stmts last size) = '. ^0']]) ifTrue: [| l | l := stmts removeLast. stmts add: (l copyFrom: 1 to: l size - 4)].
+    "une fonction recopiée s'inline si son seul ^ est à la fin (le compilateur l'exige)"
+    (helpers notNil and: [helpers includes: name])
+      ifTrue: [(self returnsOnlyAtTheEnd: stmts) ifTrue: [out nextPutAll: '    <inline>'; nl]]
+      ifFalse: [out nextPutAll: '    <lisp: '; print: name; nextPutAll: '>'; nl].
+    temps isEmpty ifFalse: [
+      out nextPutAll: '    |'. temps do: [:t | out space; nextPutAll: t]. out nextPutAll: ' |'; nl].
     stmts do: [:s |
       out nextPutAll: '    '.
       s do: [:c | c value = 1 ifTrue: [out nextPut: $.; nl; nextPutAll: '    '] ifFalse: [out nextPut: c]]]
       separatedBy: [out nextPut: $.; nl].
     out nl; nextPutAll: '  ]'.
     ^out contents
+  ]
+  returnsOnlyAtTheEnd: stmts [
+    stmts isEmpty ifTrue: [^true].
+    ^(stmts inject: 0 into: [:n :st | n + (st count: [:c | c = $^])]) = 1 and: [stmts last first = $^]
   ]
   header: sel params: ps [
     | parts s |
@@ -743,7 +748,7 @@ SysCompiler extend [
   ]
   forwardedFunctionsOf: aModuleName [
     | m |
-    m := program isNil ifTrue: [nil] ifFalse: [program moduleNamed: aModuleName asSymbol].
+    m := self loadedModules at: aModuleName asSymbol ifAbsent: [nil].
     m isNil ifTrue: [^SysCompileError new signal: 'module non installé : ' , aModuleName].
     ^((m functions values select: [:f | f lispName notNil]) asSortedCollection: [:a :b | a selector <= b selector]) asArray
   ]
