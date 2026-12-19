@@ -18,10 +18,11 @@
 
 Object subclass: SysRuntime [
   "noms des modules migrés, dans l'ordre de leur activation"
-  SysRuntime class >> moduleNames [ ^#(#SysRtUnicode #SysRtNumbers) ]
+  SysRuntime class >> moduleNames [ ^#(#SysRtUnicode #SysRtNumbers #SysRtDbCodec) ]
   SysRuntime class >> sourceOf: aModuleName [
     aModuleName = #SysRtUnicode ifTrue: [^self unicodeSource].
     aModuleName = #SysRtNumbers ifTrue: [^self numbersSource].
+    aModuleName = #SysRtDbCodec ifTrue: [^self dbcodecSource].
     ^SysCompileError new signal: 'module du runtime inconnu : ' , aModuleName
   ]
   "un compilateur qui a installé les modules (pour en changer le mode)"
@@ -839,6 +840,261 @@ Object subclass: SysRuntime [
     <inline>
     ^a < b ifTrue: [a] ifFalse: [b]
   ]
+]' ]
+  "47-dbcodec.lisp : primitives du codec de la base objet (17 fonctions sur 18 ; db-encode! reste en Lisp : accesseurs de la structure sbuf)"
+  SysRuntime class >> dbcodecSource [ ^'SysModule subclass: SysRtDbCodec [
+  SysRtDbCodec class >> dbByte [
+    <lisp: ''db-byte!''>
+    | b |
+    (Lisp at: ''db-pos'') >= (Lisp at: ''db-lim'') ifTrue: [Lisp at: ''db-bad'' put: 1. ^0].
+    b := Memory u8At: (Lisp at: ''db-base'') + (Lisp at: ''db-pos'').
+    Lisp at: ''db-pos'' put: (Lisp at: ''db-pos'') + 1.
+    ^b
+  ]
+  SysRtDbCodec class >> dbVarint [
+    <lisp: ''db-varint!''>
+    | v shift more b |
+    v := 0.
+    shift := 0.
+    more := 1.
+    [more and: [(Lisp at: ''db-bad'') not]] whileTrue: [b := self dbByte. (shift >= 56 and: [shift > 56 or: [b > 63]]) ifTrue: [Lisp at: ''db-bad'' put: 1] ifFalse: [v := v bitOr: ((b bitAnd: 127) << shift). shift := shift + 7. more := b >= 128]].
+    ^v
+  ]
+  SysRtDbCodec class >> dbValue: marker [
+    <lisp: ''db-value!''>
+    | t c |
+    t := self dbByte.
+    Lisp at: ''db-kind'' put: 0.
+    (Lisp at: ''db-bad'') ifTrue: [0] ifFalse: [t >= 16 ifTrue: [Lisp at: ''db-val'' put: (self stInt: t - 16)] ifFalse: [t = 7 ifTrue: [Lisp at: ''db-kind'' put: 1. Lisp at: ''db-oid'' put: (self dbVarint)] ifFalse: [t = 0 ifTrue: [Lisp at: ''db-val'' put: (Lisp at: ''st-nil'')] ifFalse: [t = 1 ifTrue: [Lisp at: ''db-val'' put: (Lisp at: ''st-true'')] ifFalse: [t = 2 ifTrue: [Lisp at: ''db-val'' put: (Lisp at: ''st-false'')] ifFalse: [t = 3 ifTrue: [Lisp at: ''db-val'' put: (self stInt: (self dbVarint))] ifFalse: [t = 4 ifTrue: [Lisp at: ''db-val'' put: (self stInt: -1 - (self dbVarint))] ifFalse: [t = 5 ifTrue: [c := self dbVarint. c > 1114111 ifTrue: [Lisp at: ''db-bad'' put: 1] ifFalse: [Lisp at: ''db-val'' put: (Lisp call: ''st-char'' with: c)]] ifFalse: [t = 6 ifTrue: [Lisp at: ''db-val'' put: (self dbSymbol)] ifFalse: [t = 10 ifTrue: [Lisp at: ''db-val'' put: marker] ifFalse: [Lisp at: ''db-bad'' put: 1]]]]]]]]]]]
+  ]
+  SysRtDbCodec class >> dbSymbol [
+    <lisp: ''db-symbol!''>
+    <returns: ''Oop''>
+    | n |
+    n := self dbVarint.
+    ((Lisp at: ''db-bad'') or: [((Lisp at: ''db-pos'') + n) > (Lisp at: ''db-lim'')]) ifTrue: [Lisp at: ''db-bad'' put: 1. ^(Lisp at: ''st-nil'')].
+    (Lisp at: ''db-sym'') = 0 ifTrue: [Lisp at: ''db-sym'' put: (Lisp call: ''sb-new'')].
+    Lisp call: ''sb-reset!'' with: (Lisp at: ''db-sym'').
+    Lisp call: ''sb-putn!'' with: (Lisp at: ''db-sym'') with: (Lisp at: ''db-base'') + (Lisp at: ''db-pos'') with: n.
+    Lisp at: ''db-pos'' put: (Lisp at: ''db-pos'') + n.
+    ^Lisp call: ''st-symbol'' with: (Lisp call: ''sb-str'' with: (Lisp at: ''db-sym''))
+  ]
+  SysRtDbCodec class >> dbNoteRef: slot oid: oid [
+    <lisp: ''db-note-ref!''>
+    | cap n |
+    ((Lisp at: ''db-nrefs'') + 2) >= (Lisp at: ''db-refs-cap'') ifTrue: [cap := (Lisp at: ''db-refs-cap'') = 0 ifTrue: [64] ifFalse: [2 * (Lisp at: ''db-refs-cap'')]. n := Lisp call: ''xmalloc'' with: 8 * cap. (Lisp at: ''db-refs'') ifTrue: [Lisp call: ''memcpy'' with: n with: (Lisp at: ''db-refs'') with: 8 * (Lisp at: ''db-nrefs'')]. Lisp at: ''db-refs'' put: n. Lisp at: ''db-refs-cap'' put: cap].
+    Memory at: (Lisp at: ''db-refs'') + ((Lisp at: ''db-nrefs'') * 8) put: slot.
+    Memory at: (Lisp at: ''db-refs'') + (((Lisp at: ''db-nrefs'') + 1) * 8) put: oid.
+    Lisp at: ''db-nrefs'' put: (Lisp at: ''db-nrefs'') + 2
+  ]
+  SysRtDbCodec class >> dbRefsArray [
+    <lisp: ''db-refs-array''>
+    <returns: ''Oop''>
+    | a i |
+    a := Lisp call: ''oop-alloc'' with: (Lisp at: ''cls-array'') with: self fmtPtr with: (Lisp at: ''db-nrefs'').
+    i := 0.
+    [i < (Lisp at: ''db-nrefs'')] whileTrue: [Lisp call: ''oop-at-put!'' with: a with: i with: (self stInt: (Memory at: (Lisp at: ''db-refs'') + (i * 8))). i := i + 1].
+    ^a
+  ]
+  SysRtDbCodec class >> dbIndexedSize: o [
+    <lisp: ''db-indexed-size''>
+    <arg: #o type: ''Oop''>
+    ^(self oopSize: o) - (Lisp call: ''fixed-of'' with: o)
+  ]
+  SysRtDbCodec class >> dbFill: obj slots: slots k: k fmt: fmt marker: marker [
+    <lisp: ''db-fill!''>
+    <arg: #slots type: ''Oop''>
+    | i n fixed slot j j2 t |
+    Lisp at: ''db-nrefs'' put: 0.
+    i := 0.
+    n := self oopSize: slots.
+    fixed := Lisp call: ''fixed-of'' with: obj.
+    [i < n and: [(Lisp at: ''db-bad'') not]] whileTrue: [self dbValue: marker. (Lisp at: ''db-bad'') not ifTrue: [slot := self intVal: (self oopAt: slots i: i). (Lisp at: ''db-kind'') = 1 ifTrue: [slot > 0 ifTrue: [self dbNoteRef: slot oid: (Lisp at: ''db-oid'')]] ifFalse: [slot > 0 ifTrue: [Lisp call: ''oop-at-put!'' with: obj with: slot - 1 with: (Lisp at: ''db-val'')]]]. i := i + 1].
+    ((Lisp at: ''db-bad'') not and: [k > 0]) ifTrue: [fmt = self fmtPtr ifTrue: [j := 0. [j < k and: [(Lisp at: ''db-bad'') not]] whileTrue: [self dbValue: marker. (Lisp at: ''db-bad'') not ifTrue: [(Lisp at: ''db-kind'') = 1 ifTrue: [self dbNoteRef: 0 - (j + 1) oid: (Lisp at: ''db-oid'')] ifFalse: [Lisp call: ''oop-at-put!'' with: obj with: fixed + j with: (Lisp at: ''db-val'')]]. j := j + 1]] ifFalse: [fmt = self fmtBytes ifTrue: [((Lisp at: ''db-pos'') + k) > (Lisp at: ''db-lim'') ifTrue: [Lisp at: ''db-bad'' put: 1] ifFalse: [Memory copyTo: obj + 24 from: (Lisp at: ''db-base'') + (Lisp at: ''db-pos'') count: k. Lisp at: ''db-pos'' put: (Lisp at: ''db-pos'') + k]] ifFalse: [j2 := 0. [j2 < k and: [(Lisp at: ''db-bad'') not]] whileTrue: [t := self dbByte. t = 3 ifTrue: [Lisp call: ''oop-at-put!'' with: obj with: fixed + j2 with: (self dbVarint)] ifFalse: [t = 4 ifTrue: [Lisp call: ''oop-at-put!'' with: obj with: fixed + j2 with: -1 - (self dbVarint)] ifFalse: [Lisp at: ''db-bad'' put: 1]]. j2 := j2 + 1]]]].
+    ^(Lisp at: ''db-bad'') not and: [(Lisp at: ''db-pos'') = (Lisp at: ''db-lim'')]
+  ]
+  SysRtDbCodec class >> dbScanRefs: n k: k fmt: fmt [
+    <lisp: ''db-scan-refs!''>
+    | i total t m j t2 |
+    Lisp at: ''db-nrefs'' put: 0.
+    i := 0.
+    total := n + (fmt = self fmtPtr ifTrue: [k] ifFalse: [0]).
+    [i < total and: [(Lisp at: ''db-bad'') not]] whileTrue: [t := self dbByte. (Lisp at: ''db-bad'') ifTrue: [0] ifFalse: [t >= 16 ifTrue: [0] ifFalse: [t = 7 ifTrue: [self dbNoteRef: 0 oid: (self dbVarint)] ifFalse: [(t = 0 or: [(t = 1) or: [(t = 2) or: [t = 10]]]) ifTrue: [0] ifFalse: [(t = 3 or: [(t = 4) or: [t = 5]]) ifTrue: [self dbVarint] ifFalse: [(t = 6 or: [(t = 8) or: [t = 9]]) ifTrue: [m := self dbVarint. ((Lisp at: ''db-pos'') + m) > (Lisp at: ''db-lim'') ifTrue: [Lisp at: ''db-bad'' put: 1] ifFalse: [Lisp at: ''db-pos'' put: (Lisp at: ''db-pos'') + m]] ifFalse: [Lisp at: ''db-bad'' put: 1]]]]]]. i := i + 1].
+    ((Lisp at: ''db-bad'') not and: [k > 0]) ifTrue: [fmt = self fmtBytes ifTrue: [((Lisp at: ''db-pos'') + k) > (Lisp at: ''db-lim'') ifTrue: [Lisp at: ''db-bad'' put: 1] ifFalse: [Lisp at: ''db-pos'' put: (Lisp at: ''db-pos'') + k]] ifFalse: [fmt = self fmtWords ifTrue: [j := 0. [j < k and: [(Lisp at: ''db-bad'') not]] whileTrue: [t2 := self dbByte. (t2 = 3 or: [t2 = 4]) ifTrue: [self dbVarint] ifFalse: [Lisp at: ''db-bad'' put: 1]. j := j + 1]]]].
+    ^(Lisp at: ''db-bad'') not and: [(Lisp at: ''db-pos'') = (Lisp at: ''db-lim'')]
+  ]
+  SysRtDbCodec class >> dbOutByte: b [
+    <lisp: ''db-out-byte!''>
+    ^Lisp call: ''sb-putc!'' with: (Lisp at: ''db-out'') with: b
+  ]
+  SysRtDbCodec class >> dbOutVarint: v [
+    <lisp: ''db-out-varint!''>
+    | v2 |
+    v2 := v.
+    [v2 >= 128] whileTrue: [self dbOutByte: (v2 bitAnd: 127) + 128. v2 := v2 >> 7].
+    ^self dbOutByte: v2
+  ]
+  SysRtDbCodec class >> dbOutBytes: o [
+    <lisp: ''db-out-bytes!''>
+    <arg: #o type: ''Oop''>
+    self dbOutVarint: (self oopSize: o).
+    ^Lisp call: ''sb-putn!'' with: (Lisp at: ''db-out'') with: o + 24 with: (self oopSize: o)
+  ]
+  SysRtDbCodec class >> isDbImmediate: v marker: marker [
+    <lisp: ''db-immediate?''>
+    <arg: #v type: ''Oop''>
+    ^(self isInt: v) or: [(Lisp call: ''float-value?'' with: v) or: [(Lisp call: ''large?'' with: v) or: [(v = (Lisp at: ''st-nil'')) or: [(v = (Lisp at: ''st-true'')) or: [(v = (Lisp at: ''st-false'')) or: [(v = marker) or: [((self oopClass: v) = (Lisp at: ''cls-character'')) or: [((self oopClass: v) = (Lisp at: ''cls-symbol'')) or: [Lisp call: ''class-obj?'' with: v]]]]]]]]]
+  ]
+  SysRtDbCodec class >> isDbPlainValue: v [
+    <lisp: ''db-plain-value?''>
+    <arg: #v type: ''Oop''>
+    | c a |
+    (self isPtr: v) not ifTrue: [^1].
+    (self oopClass: v) = (Lisp at: ''cls-symbol'') ifTrue: [^Lisp call: ''global-symbol?'' with: v].
+    (Lisp call: ''class-obj?'' with: v) ifTrue: [c := (self oopClass: v) = (Lisp at: ''cls-metaclass'') ifTrue: [self oopAt: v i: self clsThis] ifFalse: [v]. a := Lisp call: ''global-find'' with: (Lisp call: ''oop-cstr'' with: (Lisp call: ''class-name'' with: c)). ^a and: [(self oopAt: a i: 1) = c]].
+    ^1
+  ]
+  SysRtDbCodec class >> dbOutValue: v marker: marker [
+    <lisp: ''db-out-value!''>
+    <arg: #v type: ''Oop''>
+    | n k |
+    (self isInt: v) ifTrue: [n := self intVal: v. n < 0 ifTrue: [self dbOutByte: 4. ^self dbOutVarint: -1 - n]. n < 240 ifTrue: [^self dbOutByte: n + 16]. self dbOutByte: 3. ^self dbOutVarint: n].
+    (Lisp call: ''float-value?'' with: v) ifTrue: [k := Lisp call: ''fl-text!'' with: (Lisp call: ''float-bits'' with: v). self dbOutByte: 11. self dbOutVarint: k. ^Lisp call: ''sb-putn!'' with: (Lisp at: ''db-out'') with: (Lisp at: ''fl-buf'') + 8 with: k].
+    (Lisp call: ''large?'' with: v) ifTrue: [self dbOutByte: ((Lisp call: ''lg-neg?'' with: v) ifTrue: [13] ifFalse: [12]). ^self dbOutBytes: v].
+    v = (Lisp at: ''st-nil'') ifTrue: [^self dbOutByte: 0].
+    v = (Lisp at: ''st-true'') ifTrue: [^self dbOutByte: 1].
+    v = (Lisp at: ''st-false'') ifTrue: [^self dbOutByte: 2].
+    v = marker ifTrue: [^self dbOutByte: 10].
+    (self oopClass: v) = (Lisp at: ''cls-character'') ifTrue: [self dbOutByte: 5. ^self dbOutVarint: (self intVal: (self oopAt: v i: 0))].
+    (self oopClass: v) = (Lisp at: ''cls-symbol'') ifTrue: [self dbOutByte: 6. ^self dbOutBytes: v].
+    (self oopClass: v) = (Lisp at: ''cls-metaclass'') ifTrue: [self dbOutByte: 9. ^self dbOutBytes: (Lisp call: ''class-name'' with: (self oopAt: v i: self clsThis))].
+    self dbOutByte: 8.
+    ^self dbOutBytes: (Lisp call: ''class-name'' with: v)
+  ]
+  SysRtDbCodec class >> dbField: obj slots: slots i: i [
+    <lisp: ''db-field''>
+    <returns: ''Oop''>
+    <arg: #slots type: ''Oop''>
+    <arg: #obj type: ''Oop''>
+    | slot |
+    slot := self intVal: (self oopAt: slots i: i).
+    slot = 0 ifTrue: [^(Lisp at: ''st-nil'')].
+    ^self oopAt: obj i: slot - 1
+  ]
+  SysRtDbCodec class >> dbCountRefs: obj slots: slots fmt: fmt marker: marker [
+    <lisp: ''db-count-refs''>
+    <arg: #slots type: ''Oop''>
+    <arg: #obj type: ''Oop''>
+    | c i n j k fixed |
+    c := 0.
+    i := 0.
+    n := self oopSize: slots.
+    [i < n] whileTrue: [(self isDbImmediate: (self dbField: obj slots: slots i: i) marker: marker) not ifTrue: [c := c + 1]. i := i + 1].
+    fmt = self fmtPtr ifTrue: [j := 0. k := self dbIndexedSize: obj. fixed := Lisp call: ''fixed-of'' with: obj. [j < k] whileTrue: [(self isDbImmediate: (self oopAt: obj i: fixed + j) marker: marker) not ifTrue: [c := c + 1]. j := j + 1]].
+    ^c
+  ]
+  SysRtDbCodec class >> isPtr: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^(o bitAnd: 3) not
+  ]
+  SysRtDbCodec class >> isInt: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^o bitAnd: 1
+  ]
+  SysRtDbCodec class >> intVal: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^o >> 1
+  ]
+  SysRtDbCodec class >> stInt: n [
+    <inline>
+    <returns: ''Oop''>
+    ^((n << 1) bitOr: 1) as: ''Oop''
+  ]
+  SysRtDbCodec class >> isFloat: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^(o bitAnd: 7) = 2
+  ]
+  SysRtDbCodec class >> oopSize: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^(Memory at: o + 16) >> 8
+  ]
+  SysRtDbCodec class >> oopFmt: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^(Memory at: o + 16) bitAnd: 3
+  ]
+  SysRtDbCodec class >> oopAt: o i: i [
+    <inline>
+    <arg: #o type: ''Oop''>
+    <returns: ''Oop''>
+    ^(Memory at: o + ((i + 3) * 8)) as: ''Oop''
+  ]
+  SysRtDbCodec class >> oopByteAt: o i: i [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^Memory u8At: (o + 24) + i
+  ]
+  SysRtDbCodec class >> oopByteAtPut: o i: i v: v [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^Memory u8At: (o + 24) + i put: v
+  ]
+  SysRtDbCodec class >> max: a b: b [
+    <inline>
+    ^a > b ifTrue: [a] ifFalse: [b]
+  ]
+  SysRtDbCodec class >> min: a b: b [
+    <inline>
+    ^a < b ifTrue: [a] ifFalse: [b]
+  ]
+  SysRtDbCodec class >> arg: argc i: i [
+    <inline>
+    <returns: ''Oop''>
+    ^self oopAt: (Lisp at: ''ip-ctx'') i: (self argSlot: argc i: i)
+  ]
+  SysRtDbCodec class >> argSlot: argc i: i [
+    <inline>
+    ^(Lisp at: ''ip-sp'') - ((argc - i) + 1)
+  ]
+  SysRtDbCodec class >> primReturn: argc v: v [
+    <inline>
+    <arg: #v type: ''Oop''>
+    Lisp at: ''ip-sp'' put: (Lisp at: ''ip-sp'') - (argc + 1).
+    self push: v.
+    ^1
+  ]
+  SysRtDbCodec class >> push: v [
+    <arg: #v type: ''Oop''>
+    self ctxAtPut: (Lisp at: ''ip-ctx'') i: (Lisp at: ''ip-sp'') v: v.
+    Lisp at: ''ip-sp'' put: (Lisp at: ''ip-sp'') + 1
+  ]
+  SysRtDbCodec class >> ctxAtPut: o i: i v: v [
+    <inline>
+    <barrier>
+    <arg: #o type: ''Oop''>
+    <arg: #v type: ''Oop''>
+    ^Memory at: o + ((i + 3) * 8) put: v
+  ]
+  SysRtDbCodec class >> stBool: b [
+    <inline>
+    <returns: ''Oop''>
+    ^b ifTrue: [Lisp at: ''st-true''] ifFalse: [Lisp at: ''st-false'']
+  ]
+  SysRtDbCodec class >> oopClass: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    <returns: ''Oop''>
+    ^(o bitAnd: 3) = 0 ifTrue: [(Memory at: o) as: ''Oop''] ifFalse: [(o bitAnd: 1) = 1 ifTrue: [Lisp at: ''cls-smallint''] ifFalse: [Lisp at: ''cls-smallfloat'']]
+  ]
+  SysRtDbCodec class >> fmtBytes [ <constant> ^1 ]
+  SysRtDbCodec class >> clsThis [ <constant> ^5 ]
+  SysRtDbCodec class >> fmtWords [ <constant> ^2 ]
+  SysRtDbCodec class >> fmtPtr [ <constant> ^0 ]
 ]' ]
 ]
 "requires: Object SysCompileError SysCompiler"

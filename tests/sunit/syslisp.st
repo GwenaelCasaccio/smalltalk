@@ -191,7 +191,7 @@ TestCase subclass: SysLispTest [
   testRuntimeModulesSwitch [
     | c defs before |
     c := self runtime.
-    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers).
+    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers #SysRtDbCodec).
     SysRuntime moduleNames do: [:m | (self expect: m -> (c modeOf: m)) to equal: m -> #lisp].
     defs := (LispEnvironment runtime functions select: [:f | f name = 'cp-lower']) size.
     before := self workload.
@@ -206,6 +206,45 @@ TestCase subclass: SysLispTest [
       ensure: [SysRuntime moduleNames do: [:m | c use: #lisp for: m]].
     SysRuntime moduleNames do: [:m | (self expect: m -> (c modeOf: m)) to equal: m -> #lisp].
     (self expect: ((LispEnvironment runtime functionNamed: 'u8-size') source includesSubstring: 'SysRtUnicode')) to beFalse
+  ]
+  "le codec de la base objet, module actif : mêmes octets que le code Smalltalk de référence de
+   89-db.st (slowOnly), même ordre des références, mêmes objets relus"
+  testRuntimeDbCodecAgreesWithItsSmalltalk [
+    | c schema fast slow objs oids refs res values samples dict cyc |
+    c := self runtime.
+    schema := DbSchema new.
+    fast := DbCodec on: schema.
+    slow := (DbCodec on: schema) slowOnly: true; yourself.
+    objs := OrderedCollection new. oids := IdentityDictionary new.
+    refs := [:o | oids at: o ifAbsent: [objs add: o. oids at: o put: objs size]].
+    res := [:oid | objs at: oid].
+    values := {nil. true. false. 0. 1. 239. 240. 241. 1000000. -1. -240. -1000000. SmallInteger maxVal. SmallInteger maxVal negated - 1.
+      (1 bitShift: 60). (1 bitShift: 70). (1 bitShift: 70) negated. $a. (Character value: 255). (Character value: 8364). #sym. #with:with:.
+      Dictionary emptyMarker. 'chaîne'. #[1 2 3]. (Array new: 2). Object new. 1.5. -0.0. 1.0e300. (1/3) asFloat}.
+    dict := Dictionary new. dict at: #k put: 1; at: 'clé' put: #v; at: 3 put: nil.
+    cyc := Array new: 2. cyc at: 1 put: cyc; at: 2 put: values.
+    samples := {values. 'texte ordinaire'. String new: 1000 withAll: $z. #[0 255 7]. #sym. dict.
+      OrderedCollection new add: 1; add: 'deux'; yourself. Array new: 0. (1 to: 300) asArray. cyc. 3 -> 'quatre'}.
+    [c use: #smalltalk for: #SysRtDbCodec.
+     samples do: [:o | | seenF seenS e1 e2 bytes d1 d2 |
+       seenF := OrderedCollection new. seenS := OrderedCollection new.
+       e1 := fast encode: o refs: [:x | seenF add: x. refs value: x].
+       e2 := slow encode: o refs: [:x | seenS add: x. refs value: x].
+       (self expect: o class -> e1) to equal: o class -> e2.
+       (self expect: (seenF size = seenS size and: [(1 to: seenF size) allSatisfy: [:i | (seenF at: i) == (seenS at: i)]])) to beTrue.
+       bytes := e2.
+       d1 := fast decode: bytes resolve: res.
+       d2 := slow decode: bytes resolve: res.
+       (self expect: (slow encode: d1 refs: refs)) to equal: (slow encode: d2 refs: refs).
+       (self expect: (fast refsIn: bytes) asArray) to equal: (slow refsIn: bytes) asArray].
+     "les primitives réussissent (pas de repli silencieux vers le code Smalltalk)"
+     samples do: [:o | | info objs2 bytes |
+       info := schema infoFor: o class.
+       objs2 := fast primRefsOf: o slots: info slots format: info format empty: Dictionary emptyMarker.
+       (self expect: o class -> objs2 isNil) to equal: o class -> false.
+       bytes := fast primEncode: o id: info id slots: info slots format: info format oids: (objs2 collect: [:x | refs value: x]) empty: Dictionary emptyMarker.
+       (self expect: o class -> bytes) to equal: o class -> (slow encode: o refs: refs)]]
+      ensure: [c use: #lisp for: #SysRtDbCodec]
   ]
   "la source Lisp d'origine, sous le nom tl-orig-NOM"
   original: aName [

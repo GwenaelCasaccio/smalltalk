@@ -370,6 +370,7 @@ Object subclass: SysLispTranslator [
     | name ps sel body tree stmts out assigned |
     name := self nameOf: d.
     sel := selectors at: name.
+    (helpers notNil and: [(helpers includes: name) and: [self class typedHelpers includesKey: name]]) ifTrue: [^self typedHelper: name selector: sel].
     ps := (d at: 2) copyFrom: 2 to: (d at: 2) size.
     scope := Dictionary new. temps := OrderedCollection new. used := Set new. params := OrderedCollection new.
     self class reservedNames do: [:r | used add: r].
@@ -405,6 +406,46 @@ Object subclass: SysLispTranslator [
       separatedBy: [out nextPut: $.; nl].
     out nl; nextPutAll: '  ]'.
     ^out contents
+  ]
+  "fonctions du runtime recopiées dans un module (helpers:), typées à la main une fois pour toutes :
+   accesseurs de la disposition des objets et petites fonctions des primitives (\\n : fin de ligne,
+   %M : le module)"
+  SysLispTranslator class >> typedHelpers [
+    | d |
+    d := Dictionary new.
+    #(
+      #('ptr?' '%M class >> isPtr: o [\n    <inline>\n    <arg: #o type: ''Oop''>\n    ^(o bitAnd: 3) not\n  ]')
+      #('imm?' '%M class >> isImm: o [\n    <inline>\n    <arg: #o type: ''Oop''>\n    ^o bitAnd: 3\n  ]')
+      #('int?' '%M class >> isInt: o [\n    <inline>\n    <arg: #o type: ''Oop''>\n    ^o bitAnd: 1\n  ]')
+      #('int-val' '%M class >> intVal: o [\n    <inline>\n    <arg: #o type: ''Oop''>\n    ^o >> 1\n  ]')
+      #('st-int' '%M class >> stInt: n [\n    <inline>\n    <returns: ''Oop''>\n    ^((n << 1) bitOr: 1) as: ''Oop''\n  ]')
+      #('float?' '%M class >> isFloat: o [\n    <inline>\n    <arg: #o type: ''Oop''>\n    ^(o bitAnd: 7) = 2\n  ]')
+      #('oop-size' '%M class >> oopSize: o [\n    <inline>\n    <arg: #o type: ''Oop''>\n    ^(Memory at: o + 16) >> 8\n  ]')
+      #('oop-fmt' '%M class >> oopFmt: o [\n    <inline>\n    <arg: #o type: ''Oop''>\n    ^(Memory at: o + 16) bitAnd: 3\n  ]')
+      #('oop-class' '%M class >> oopClass: o [\n    <inline>\n    <arg: #o type: ''Oop''>\n    <returns: ''Oop''>\n    ^(o bitAnd: 3) = 0 ifTrue: [(Memory at: o) as: ''Oop''] ifFalse: [(o bitAnd: 1) = 1 ifTrue: [Lisp at: ''cls-smallint''] ifFalse: [Lisp at: ''cls-smallfloat'']]\n  ]')
+      #('oop-at' '%M class >> oopAt: o i: i [\n    <inline>\n    <arg: #o type: ''Oop''>\n    <returns: ''Oop''>\n    ^(Memory at: o + ((i + 3) * 8)) as: ''Oop''\n  ]')
+      #('oop-byte-at' '%M class >> oopByteAt: o i: i [\n    <inline>\n    <arg: #o type: ''Oop''>\n    ^Memory u8At: (o + 24) + i\n  ]')
+      #('oop-byte-at-put!' '%M class >> oopByteAtPut: o i: i v: v [\n    <inline>\n    <arg: #o type: ''Oop''>\n    ^Memory u8At: (o + 24) + i put: v\n  ]')
+      #('ctx-at-put!' '%M class >> ctxAtPut: o i: i v: v [\n    <inline>\n    <barrier>\n    <arg: #o type: ''Oop''>\n    <arg: #v type: ''Oop''>\n    ^Memory at: o + ((i + 3) * 8) put: v\n  ]')
+      #('max' '%M class >> max: a b: b [\n    <inline>\n    ^a > b ifTrue: [a] ifFalse: [b]\n  ]')
+      #('min' '%M class >> min: a b: b [\n    <inline>\n    ^a < b ifTrue: [a] ifFalse: [b]\n  ]')
+      #('arg-slot' '%M class >> argSlot: argc i: i [\n    <inline>\n    ^(Lisp at: ''ip-sp'') - ((argc - i) + 1)\n  ]')
+      #('arg!' '%M class >> arg: argc i: i [\n    <inline>\n    <returns: ''Oop''>\n    ^self oopAt: (Lisp at: ''ip-ctx'') i: (self argSlot: argc i: i)\n  ]')
+      #('push!' '%M class >> push: v [\n    <arg: #v type: ''Oop''>\n    self ctxAtPut: (Lisp at: ''ip-ctx'') i: (Lisp at: ''ip-sp'') v: v.
+    Lisp at: ''ip-sp'' put: (Lisp at: ''ip-sp'') + 1\n  ]')
+      #('prim-return!' '%M class >> primReturn: argc v: v [\n    <inline>\n    <arg: #v type: ''Oop''>\n    Lisp at: ''ip-sp'' put: (Lisp at: ''ip-sp'') - (argc + 1).
+    self push: v.
+    ^1\n  ]')
+      #('st-bool' '%M class >> stBool: b [\n    <inline>\n    <returns: ''Oop''>\n    ^b ifTrue: [Lisp at: ''st-true''] ifFalse: [Lisp at: ''st-false'']\n  ]')
+    ) do: [:p | d at: (p at: 1) put: (p at: 2)].
+    ^d
+  ]
+  typedHelper: name selector: sel [
+    | text |
+    text := self class replace: '%M' with: module in: (self class typedHelpers at: name).
+    text := self class replace: '\n' with: (String with: Character nl) in: text.
+    (text includesSubstring: '>> ' , (self class keywordsOf: sel) first) ifFalse: [^SysLispError new signal: name , ' : sélecteur ' , sel].
+    ^'  ' , text
   ]
   returnsOnlyAtTheEnd: stmts [
     stmts isEmpty ifTrue: [^true].
