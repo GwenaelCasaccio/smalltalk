@@ -263,6 +263,18 @@ Avertissement : deux
 
 b') splitLines size) to equal: 3
   ]
+  "menu de NeXT : Infos (description de l'application, Préférences), Cacher (fenêtres en tuiles)"
+  testNextInfoAndHide [
+    | ws app es |
+    ws := Workspace openIn: desktop.
+    app := desktop applications detect: [:a | a class == Workspace].
+    es := desktop infoEntriesFor: app.
+    (self expect: es first value) to equal: #disabled.
+    (self expect: es last key) to equal: 'Préférences…'.
+    desktop hideApplication: app.
+    (self expect: ((desktop windows select: [:w | w application == app]) allSatisfy: [:w | w isMinimized])) to beTrue.
+    (self expect: desktop active) to beNil
+  ]
   "la case de réduction de l'onglet"
   testMinimizeBox [
     | w t |

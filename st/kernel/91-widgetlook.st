@@ -339,16 +339,17 @@ Object subclass: PixelLook [
    ▸ des sous-menus, ombre portée de deux pixels) ou menu de NeXT (#vertical : titre noir, rangées
    en relief en grotesque, raccourci en lettre de NeXT d D)"
   menu: c width: w height: h rows: rows top: up more: down style: style title: title [
-    | f fk next ink0 off y0 bw bh |
+    | f fk next ink0 off y0 bw bh bevels |
+    bevels := OrderedCollection new.
     next := style == #vertical.
     f := next ifTrue: [theme font: #sans] ifFalse: [theme font: #system].
     fk := theme font: #system.
     ink0 := theme color: #menuText. off := theme color: #textOff.
-    bw := next ifTrue: [w] ifFalse: [w - 2]. bh := next ifTrue: [h] ifFalse: [h - 2].
+    "ombre portée de deux pixels, à l'encre, dans les deux styles (maquettes : box-shadow 2px 2px)"
+    bw := w - 2. bh := h - 2.
     c fill: (Rect x: 0 y: 0 width: w height: h) color: (next ifTrue: [theme color: #face] ifFalse: [theme color: #menu]).
-    next ifFalse: [
-      c fill: (Rect x: w - 2 y: 2 width: 2 height: h - 2) color: (theme color: #ink).
-      c fill: (Rect x: 2 y: h - 2 width: w - 2 height: 2) color: (theme color: #ink)].
+    c fill: (Rect x: w - 2 y: 2 width: 2 height: h - 2) color: (theme color: #ink).
+    c fill: (Rect x: 2 y: h - 2 width: w - 2 height: 2) color: (theme color: #ink).
     c frame: (Rect x: 0 y: 0 width: bw height: bh) color: (theme color: #ink).
     y0 := 0.
     title isNil ifFalse: [ | tf |
@@ -356,9 +357,9 @@ Object subclass: PixelLook [
       c fill: (Rect x: 1 y: 1 width: bw - 2 height: cellH - 1) color: (theme color: #ink).
       tf draw: (tf fit: title width: bw - 12) on: c atX: 6 y: cellH - tf height // 2 ink: ((theme color: #text) = (theme color: #ink) ifTrue: [theme color: #hi] ifFalse: [theme color: #text]) paper: (theme color: #ink).
       y0 := cellH].
-    rows doWithIndex: [:row :k | | label kind sel ink paper r key check ty |
+    rows doWithIndex: [:row :k | | label kind sel ink paper r key check ty rc rr |
       label := row first. kind := row at: 2. sel := row at: 3.
-      r := Rect x: 1 y: y0 + (k - 1 * cellH) width: bw - 2 height: cellH.
+      r := Rect x: 1 y: y0 + (k - 1 * cellH) width: bw - 2 height: (cellH min: bh - 1 - (y0 + (k - 1 * cellH))).
       kind == #sep
         ifTrue: [
           0 to: r width - 9 by: 4 do: [:i | c fill: (Rect x: r left + 4 + i y: r top + (cellH // 2) width: 2 height: 1) color: off]]
@@ -370,11 +371,6 @@ Object subclass: PixelLook [
             ifTrue: [next ifTrue: [theme color: #selText] ifFalse: [theme color: #menuSelText]]
             ifFalse: [kind == #disabled ifTrue: [off] ifFalse: [ink0]].
           c fill: r color: paper.
-          (next and: [sel not]) ifTrue: [
-            c fill: (Rect x: r left y: r top width: r width height: 1) color: (theme color: #ink).
-            c fill: (Rect x: r left y: r top + 1 width: r width height: 1) color: (theme color: #hi).
-            c fill: (Rect x: r left y: r top + 1 width: 1 height: r height - 1) color: (theme color: #hi).
-            c fill: (Rect x: r right - 1 y: r top + 1 width: 1 height: r height - 1) color: (theme color: #mid)].
           check := nil.
           (label startsWith: '✓ ') ifTrue: [check := true. label := label copyFrom: 3 to: label size].
           (check isNil and: [label startsWith: '  ']) ifTrue: [check := false. label := label copyFrom: 3 to: label size].
@@ -384,14 +380,29 @@ Object subclass: PixelLook [
           key := next
             ifTrue: [(PopupMenu nextLetterOf: key) ifNil: [key]]
             ifFalse: [PopupMenu gemShortcutOf: key].
-          ty := r top + (cellH - f height // 2).
-          f draw: (f fit: label width: r width - (next ifTrue: [30] ifFalse: [56])) on: c atX: r left + (next ifTrue: [6] ifFalse: [19]) y: ty ink: ink paper: paper.
-          check == true ifTrue: [f draw: '✓' on: c atX: r left + 5 y: ty ink: ink paper: paper].
+          "le texte découpé à sa rangée : la ligne en cache d'un libellé déborde de sa boîte"
+          rc := c sub: r. rr := Rect x: 0 y: 0 width: r width height: r height.
+          "NeXT : la ligne de base à 5 px du bas de la rangée (sous le filet et le relief du haut)"
+          ty := next ifTrue: [rr top + cellH - 5 - f ascent] ifFalse: [rr top + (cellH - f height // 2)].
+          f draw: (f fit: label width: rr width - (next ifTrue: [30] ifFalse: [56])) on: rc atX: rr left + (next ifTrue: [6] ifFalse: [19]) y: ty ink: ink paper: paper.
+          check == true ifTrue: [f draw: '✓' on: rc atX: rr left + 5 y: ty ink: ink paper: paper].
           (key notNil and: [kind ~~ #sub]) ifTrue: [ | kf kink |
             kf := next ifTrue: [fk] ifFalse: [f].
             kink := (next and: [sel not]) ifTrue: [theme color: #textDim] ifFalse: [ink].
-            self drawKey: key font: kf on: c right: r right - 9 top: r top ink: kink paper: paper].
-          kind == #sub ifTrue: [self triangle: c x: r right - 12 y: r top + (cellH // 2) size: (cellH // 5 max: 2) color: ink]]].
+            self drawKey: key font: kf on: rc right: rr right - 9 top: rr top ink: kink paper: paper].
+          kind == #sub ifTrue: [self triangle: rc x: rr right - 11 y: rr top + (cellH // 2) size: (cellH // (next ifTrue: [6] ifFalse: [5]) max: 2) color: ink].
+          next ifTrue: [bevels add: {r. sel}]]].
+    "NeXT : chaque rangée en relief sous un filet d'encre (clair en haut et à gauche, moyen en bas et
+     à droite) ; la rangée choisie garde le filet, sans relief. Après tous les textes : la ligne en
+     cache d'un libellé déborde de sa boîte, sur la rangée voisine"
+    bevels do: [:b | | r |
+      r := b first.
+      c fill: (Rect x: r left y: r top width: r width height: 1) color: (theme color: #ink).
+      (b at: 2) ifFalse: [
+        c fill: (Rect x: r left y: r top + 1 width: r width height: 1) color: (theme color: #hi).
+        c fill: (Rect x: r left y: r top + 1 width: 1 height: r height - 1) color: (theme color: #hi).
+        c fill: (Rect x: r left + 1 y: r bottom - 1 width: r width - 1 height: 1) color: (theme color: #mid).
+        c fill: (Rect x: r right - 1 y: r top + 1 width: 1 height: r height - 1) color: (theme color: #mid)]].
     up ifTrue: [self triangle: c x: w // 2 y: y0 + (cellH // 2) size: (cellH // 4 max: 3) up: true color: ink0].
     down ifTrue: [self triangle: c x: w // 2 y: bh - (cellH // 2) size: (cellH // 4 max: 3) up: false color: ink0]
   ]

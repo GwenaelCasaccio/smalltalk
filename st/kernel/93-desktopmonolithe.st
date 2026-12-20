@@ -225,10 +225,23 @@ Desktop extend [
     self isCompositor ifFalse: [^self deferUI: [self openVerticalMenu]].
     app := self activeApplication.
     app isNil ifTrue: [^self openMainMenu].
-    self openMenu: ((self barMenusOf: app) collect: [:n | (I18n ui: n) -> (self tearOffEntries: (self menuEntriesFor: n of: app) named: n for: app) asArray]) asArray
-        , {(I18n ui: 'Quitter (Ctrl-Q)') -> [self quit]}
-      atX: 0 y: 1.
+    "comme NeXT et les maquettes : Infos en tête, Cacher (les fenêtres de l'application en tuiles
+     du Dock) et Quitter à la fin"
+    self openMenu: {(I18n ui: 'Infos') -> (self infoEntriesFor: app)}
+        , ((self barMenusOf: app) collect: [:n | (I18n ui: n) -> (self tearOffEntries: (self menuEntriesFor: n of: app) named: n for: app) asArray]) asArray
+        , {(I18n ui: 'Cacher') -> [self hideApplication: app]. (I18n ui: 'Quitter (Ctrl-Q)') -> [self quit]}
+      atX: 1 y: 1.
     overlay style: #vertical title: app appName
+  ]
+  "Infos de NeXT : ce qu'est l'application (inactif), les Préférences"
+  infoEntriesFor: app [
+    | d |
+    d := app class appDescription.
+    ^(d isEmpty ifTrue: [#()] ifFalse: [{d -> #disabled}]) , {(I18n ui: 'Préférences…') -> [self launch: 'Préférences']}
+  ]
+  "Cacher : les fenêtres de l'application réduites en tuiles"
+  hideApplication: app [
+    (windows select: [:w | w application == app and: [w isMinimized not]]) do: [:w | self minimize: w]
   ]
   "à l'écran natif, chaque menu finit par « Détacher » (l'initiale » ne cache aucune entrée)"
   tearOffEntries: entries named: aName for: app [

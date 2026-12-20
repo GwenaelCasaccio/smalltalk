@@ -921,3 +921,20 @@ Deux écarts relevés à la relecture des captures :
 - **Menus de NeXT** : sans séparateurs. La maquette n'a pas de trait entre les groupes, et la rangée vide en trop disparaît (`PopupMenu>>style:title:`, `enter:` en cascade).
 
 Écart : 20,9 % en Platine, 22,2 % en Nuit. Scène : `SCENE_MENU=0` pour la rendre sans menu ouvert.
+
+### Menus de NeXT : la feuille de style de la maquette
+
+Comparés à `.vmenu` de `theme.css`, les menus de NeXT avaient plusieurs écarts, maintenant corrigés :
+- **Ombre** : les deux styles ont l'ombre de deux pixels (`box-shadow: 2px 2px 0`).
+- **Rangées** :
+  - chaque rangée est sous un filet d'encre, avec un relief complet (clair en haut et à gauche, moyen en bas et à droite) ;
+  - la rangée choisie garde le filet, sans relief ;
+  - les reliefs sont peints après tous les textes.
+- **Texte** :
+  - le libellé est découpé à sa rangée (`PixelCanvas sub:`) : la ligne en cache d'un libellé accentué de la rangée choisie débordait de 3 px sur la rangée du dessus, ce qui laissait un trait clair ;
+  - ligne de base à 5 px du bas ;
+  - flèches des sous-menus plus petites.
+- **Position** : le menu est à une colonne du bord.
+- **Entrées** : Infos en tête (description de l'application, Préférences…) et Cacher avant Quitter, qui réduit en tuiles les fenêtres de l'application (`Desktop>>hideApplication:`).
+
+Test `testNextInfoAndHide`. Il reste un écart : les rangées font 17 px au lieu de 20, la hauteur de la grille de cellules.
