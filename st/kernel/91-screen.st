@@ -37,7 +37,10 @@ Utf8 class extend [
 ]
 
 "Attribut = entier : bits 0-8 avant-plan + 1 (0 = défaut), bits 9-17 fond + 1, bits 18.. styles
- (bold 1, dim 2, underline 4, inverse 8, italic 16). Couleurs 0..255 (palette xterm)."
+ (bold 1, dim 2, underline 4, inverse 8, italic 16, ui 32, system 64). Couleurs 0..255 (palette
+ xterm). ui et system ne changent rien au terminal (aucune séquence) : à l'écran natif, le texte de
+ la cellule est dessiné dans la police de l'interface (grotesque proportionnelle) ou la police
+ système (chasse fixe des menus et des lignes d'info) au lieu de celle du code."
 Object subclass: Attr [
   Attr class >> plain [ ^0 ]
   Attr class >> fg: f [ ^f + 1 ]
@@ -48,6 +51,8 @@ Object subclass: Attr [
   Attr class >> underline [ ^4 bitShift: 18 ]
   Attr class >> inverse [ ^8 bitShift: 18 ]
   Attr class >> italic [ ^16 bitShift: 18 ]
+  Attr class >> ui [ ^32 bitShift: 18 ]
+  Attr class >> system [ ^64 bitShift: 18 ]
   Attr class >> fgOf: a [ ^(a bitAnd: 511) - 1 ]
   Attr class >> bgOf: a [ ^((a bitShift: -9) bitAnd: 511) - 1 ]
   Attr class >> styleOf: a [ ^a bitShift: -18 ]
@@ -79,7 +84,7 @@ Object subclass: Attr [
     sep := ''.
     (self fgOf: a) >= 0 ifTrue: [s nextPutAll: 'fg='; print: (self fgOf: a). sep := ','].
     (self bgOf: a) >= 0 ifTrue: [s nextPutAll: sep; nextPutAll: 'bg='; print: (self bgOf: a). sep := ','].
-    #(1 2 4 8 16) with: #('bold' 'dim' 'underline' 'inverse' 'italic') do: [:bit :name |
+    #(1 2 4 8 16 32 64) with: #('bold' 'dim' 'underline' 'inverse' 'italic' 'ui' 'system') do: [:bit :name |
       ((self styleOf: a) bitAnd: bit) ~= 0 ifTrue: [s nextPutAll: sep; nextPutAll: name. sep := ',']].
     ^s isEmpty ifTrue: ['plain'] ifFalse: [s contents]
   ]
@@ -367,6 +372,10 @@ Object subclass: Canvas [
   text: aString x: x y: y [ ^self text: aString x: x y: y attr: 0 ]
   "vrai si l'écran note les décorations (écran natif) : les vues ne calculent leurs données qu'alors"
   isDecorating [ ^screen isDecorating ]
+  "l'attribut a dans la police de l'interface, à l'écran natif seulement (le terminal garde ses
+   attributs : rien ne change pour lui)"
+  ui: a [ ^screen isDecorating ifTrue: [a bitOr: Attr ui] ifFalse: [a] ]
+  system: a [ ^screen isDecorating ifTrue: [a bitOr: Attr system] ifFalse: [a] ]
   "dessin en pixels du composant sur le rectangle r (local), pour l'écran natif ; rien au terminal"
   decorate: kind rect: r data: d [
     screen isDecorating ifTrue: [screen decorate: kind rect: (r translateX: ox y: oy) clip: clip data: d]

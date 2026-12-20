@@ -190,6 +190,33 @@ TestCase subclass: CellPainterTest [
     (self expect: (self inkIn: 4 y: 1)) to beGreaterThan: 5.
     (self expect: (painter paint: screen) isEmpty) to beTrue
   ]
+  "style ui : seulement à l'écran natif (Canvas ui:) ; le terminal garde l'attribut tel quel"
+  testUiStyleIsNativeOnly [
+    | s |
+    (self expect: (canvas ui: 5)) to equal: 5.
+    s := Screen width: 4 height: 1. s collectDecorations.
+    (self expect: ((Canvas on: s) ui: 5)) to equal: (5 bitOr: Attr ui).
+    (self expect: (Attr describe: Attr ui + Attr system)) to equal: 'ui,system'
+  ]
+  "une suite en style ui est dessinée dans la police de l'interface : autres pixels que le code ;
+   un mot après deux blancs garde sa colonne ; ▸ seul est un triangle"
+  testUiRunsUseTheInterfaceFont [
+    | code ui |
+    canvas text: 'Mimi' x: 0 y: 0 attr: Attr plain.
+    painter paint: screen.
+    code := painter form copyRect: (painter rectX: 0 y: 0 columns: 4).
+    canvas text: 'Mimi' x: 0 y: 0 attr: Attr ui.
+    painter paint: screen.
+    ui := painter form copyRect: (painter rectX: 0 y: 0 columns: 4).
+    (self expect: (code samePixelsAs: ui)) to beFalse.
+    canvas text: 'ab        x' x: 0 y: 1 attr: Attr ui.
+    painter paint: screen.
+    #(3 4 5 6 7 8 9) do: [:x | (self expect: (self inkIn: x y: 1)) to equal: 0].
+    (self expect: (self inkIn: 10 y: 1)) to beGreaterThan: 3.
+    canvas text: 'a   ' , (String fromCodePoints: #(16r25B8)) x: 0 y: 2 attr: Attr ui.
+    painter paint: screen.
+    (self expect: (self inkIn: 4 y: 2)) to beGreaterThan: 3
+  ]
   "le texte d'une suite est posé par le cache de lignes : mêmes pixels que la police"
   testTextUsesTheCodeFont [
     | f line |

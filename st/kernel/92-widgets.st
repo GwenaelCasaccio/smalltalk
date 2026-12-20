@@ -270,8 +270,9 @@ View subclass: ListView [
   drawOn: c [
     | t |
     t := self theme.
-    c lines: labels from: top + 1 x: 0 y: 0 width: c width height: c height attr: t normal
-      mark: selection markAttr: (focused ifTrue: [t selectedFocus] ifFalse: [t selected]) skip: 0 ellipsis: true
+    "à l'écran natif, dans la police de l'interface"
+    c lines: labels from: top + 1 x: 0 y: 0 width: c width height: c height attr: (c ui: t normal)
+      mark: selection markAttr: (c ui: (focused ifTrue: [t selectedFocus] ifFalse: [t selected])) skip: 0 ellipsis: true
   ]
   "premier caractère non blanc (les libellés peuvent être indentés)"
   firstCodeOf: s [
