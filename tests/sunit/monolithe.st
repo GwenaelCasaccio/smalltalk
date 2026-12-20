@@ -361,6 +361,45 @@ TestCase subclass: NativeDesktopTest [
     (self expect: ((tabs select: [:d | (d at: 4) at: 2]) collect: [:d | (d at: 4) first]) asArray) to equal: #('Commentaire').
     (self expect: (PixelLook isValid: #tab data: (tabs first at: 4))) to beTrue
   ]
+  "texte choisi d'un éditeur au natif : fond #textSel (jaune des maquettes) ; rien au terminal"
+  testTextSelectionMark [
+    | t |
+    t := device theme.
+    (self expect: ((t cellColors: Attr inverse + Attr mark) at: 2)) to equal: (t color: #textSel).
+    (self expect: ((t cellColors: Attr inverse) at: 2)) to equal: (t color: #selOff).
+    (self expect: (Attr sgr: Attr mark)) to equal: (Attr sgr: Attr plain).
+    (self expect: ((Canvas on: (Screen width: 4 height: 1)) mark: 0)) to equal: 0
+  ]
+  "trait ondulé : sous le #sélecteur nommé par le message, sinon sous le texte de la ligne"
+  testSquiggle [
+    | v deco |
+    v := TextView new.
+    (self expect: (v squiggleColumnsIn: 'items fooo' message: 'Undefined ne comprend pas #fooo')) to equal: #(6 10).
+    (self expect: (v squiggleColumnsIn: '  x := 1 ' message: 'type')) to equal: #(2 8).
+    (self expect: (v squiggleColumnsIn: '   ' message: 'type')) to beNil.
+    v text: 'a := 1.
+items fooo'.
+    desktop open: v title: 'Code'.
+    v showProblems: {TypeProblem line: 2 message: 'ne comprend pas #fooo'}.
+    desktop draw.
+    deco := desktop screen decorations detect: [:d | d first == #squiggle] ifNone: [nil].
+    (self expect: deco notNil) to beTrue.
+    (self expect: (deco at: 2) width) to equal: 4.
+    (self expect: (Screen isOverlay: #squiggle)) to beTrue.
+    (self expect: (PixelLook isValid: #squiggle data: #())) to beTrue
+  ]
+  "Workspace natif (maquettes) : ligne d'information, sans volet des variables ni sortie tant qu'elle est vide"
+  testNativeWorkspace [
+    | w |
+    w := Workspace openIn: desktop text: 'x := 3 + 4'.
+    (self expect: w showsVariablesPane) to beFalse.
+    (self expect: w showsInfoLine) to beTrue.
+    (self expect: (w infoText startsWith: 'ligne 1, col ')) to beTrue.
+    (self expect: w draftText) to equal: 'enregistré'.
+    w sync: [w editor insert: ' '].
+    (self expect: w draftText) to equal: 'non enregistré'.
+    (self expect: (w window content children first == w editor)) to beTrue
+  ]
   "un plus grand code : des cellules plus grandes, moins de colonnes"
   testCodeSizeChangesTheGrid [
     | c |

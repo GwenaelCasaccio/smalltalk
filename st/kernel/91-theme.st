@@ -210,10 +210,12 @@ Object subclass: MonolitheTheme [
     fg := Attr fgOf: attr. bg := Attr bgOf: attr. st := Attr styleOf: attr.
     ink := fg < 0 ifTrue: [self color: #text] ifFalse: [self ansi: fg in: ansiFg].
     paper := bg < 0 ifTrue: [self color: #paper] ifFalse: [self ansi: bg in: ansiBg].
-    (st bitAnd: 8) ~= 0 ifTrue: [
+    (st bitAnd: 128) ~= 0
+      ifTrue: [ink := self color: #text. paper := self color: #textSel]
+      ifFalse: [(st bitAnd: 8) ~= 0 ifTrue: [
       (fg < 0 and: [bg < 0])
         ifTrue: [ink := self color: #selOffText. paper := self color: #selOff]
-        ifFalse: [t := ink. ink := paper. paper := t]].
+        ifFalse: [t := ink. ink := paper. paper := t]]].
     ink := self legible: ink on: paper.
     (st bitAnd: 2) ~= 0 ifTrue: [ink := Color mix: ink with: paper alpha: 110].
     self isMono ifTrue: [

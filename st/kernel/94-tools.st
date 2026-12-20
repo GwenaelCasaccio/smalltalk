@@ -259,13 +259,28 @@ View subclass: WorkspaceHistoryPane [
 ]
 
 "--- cadre à une vue remplaçable (corps du Workspace : avec ou sans le volet des variables)"
+"cadre du Workspace ; à l'écran natif (maquettes), une ligne d'information en haut : position du
+ curseur et compilateur à gauche, état du brouillon à droite"
 View subclass: WorkspaceFrame [
-  | body |
+  | body workspace |
   body [ ^body ]
   body: aView [ body := aView. aView parent: self. bounds isNil ifFalse: [self layout] ]
+  workspace: aWorkspace [ workspace := aWorkspace ]
   children [ ^Array with: body ]
-  layout [ body isNil ifFalse: [body bounds: (Rect x: 0 y: 0 width: bounds width height: bounds height)] ]
-  drawOn: c [ self drawChildrenOn: c ]
+  infoRows [ ^(workspace notNil and: [workspace showsInfoLine]) ifTrue: [1] ifFalse: [0] ]
+  layout [ body isNil ifFalse: [body bounds: (Rect x: 0 y: self infoRows width: bounds width height: (bounds height - self infoRows max: 0))] ]
+  drawOn: c [
+    | a left right |
+    self infoRows > 0 ifTrue: [
+      a := c system: self theme status.
+      c fill: (Rect x: 0 y: 0 width: c width height: 1) attr: a.
+      left := workspace infoText.
+      right := workspace draftText.
+      c text: ' ' , left x: 0 y: 0 width: c width attr: a.
+      (Utf8 columnsOf: left) + (Utf8 columnsOf: right) + 4 <= c width ifTrue: [
+        c text: right x: c width - (Utf8 columnsOf: right) - 1 y: 0 attr: a]].
+    self drawChildrenOn: c
+  ]
 ]
 
 "--- Workspace : éditeur de code + sortie. Ctrl-D do it, Ctrl-P print it, Ctrl-O / Alt-I inspect it ;
@@ -560,7 +575,9 @@ Application subclass: Workspace [
     output readOnly: true.
     split := SplitView vertical: (Array with: editor with: output).
     split weights: #(3 1).
-    main := split.
+    "à l'écran natif (maquettes) : l'éditeur seul, les résultats dans le texte ; la sortie s'ouvre
+     dessous quand elle reçoit du texte"
+    main := self isNativeDesktop ifTrue: [editor] ifFalse: [split].
     varPane := WorkspaceVariablesPane new.
     varPane list onOpen: [:n | Inspector inspect: (self valueOfVariable: n) in: desktop].
     self refreshVariables.
@@ -569,8 +586,9 @@ Application subclass: Workspace [
     histPane list onEvaluate: [:x | self evaluateHistory: x].
     histPane list onToggle: [self toggleHistoryScope].
     histPane filter on: #changed do: [:m | self refreshHistory].
-    showVars := true.
+    showVars := self isNativeDesktop not.
     frame := WorkspaceFrame new.
+    frame workspace: self.
     self rebuildBody.
     window := self open: frame title: (self isSandboxed ifTrue: ['Workspace (bac à sable)'] ifFalse: ['Workspace']).
     window onClose: [:w | job isNil ifFalse: [job abort]. self stopSandbox. self saveDraft].
@@ -618,7 +636,20 @@ Application subclass: Workspace [
     (r at: 1) ifFalse: [
       output appendLine: 'Erreur : ', (r at: 2).
       desktop message: 'Erreur : ', (r at: 2)].
-    output keepLast: 500
+    output keepLast: 500.
+    self showOutputIfNeeded
+  ]
+  "--- écran natif (maquettes)"
+  showsInfoLine [ ^self isNativeDesktop ]
+  infoText [
+    ^'ligne ' , (editor row + 1) printString , ', col ' , (editor cursorColumn + 1) printString , '   compilateur Smalltalk'
+  ]
+  draftText [ ^draftVersion = editor version ifTrue: ['enregistré'] ifFalse: ['non enregistré'] ]
+  "au natif, la sortie (cachée tant qu'elle est vide) s'ouvre sous l'éditeur à son premier texte"
+  showOutputIfNeeded [
+    (main == editor and: [output text notEmpty]) ifFalse: [^self].
+    main := (SplitView vertical: (Array with: editor with: output)) weights: #(3 1); yourself.
+    self rebuildBody
   ]
   doIt [ evalKind := #doIt. self evaluate: [:r | ] ]
   printIt [ evalKind := #printIt. self evaluate: [:r | self printResult: r] ]
@@ -628,7 +659,10 @@ Application subclass: Workspace [
     editor hasSelection
       ifTrue: [| range | range := editor selectionRange. editor clearSelection. editor row: (range at: 3) col: (range at: 4)]
       ifFalse: [editor row: editor row col: editor currentLine size].
-    s := ' ', (ToolEval print: (r at: 2) max: 2000).
+    "au natif (maquettes) : le résultat sur la ligne suivante, « → valeur »"
+    s := self isNativeDesktop
+      ifTrue: [(String with: (Character value: 10)) , '→ ' , (ToolEval print: (r at: 2) max: 2000)]
+      ifFalse: [' ', (ToolEval print: (r at: 2) max: 2000)].
     editor startSelection.
     editor insert: s.
     editor startSelection
@@ -963,5 +997,5 @@ Eval [
 "requires: Application Array Association Behavior BrokenPromise Browser Capability Character Compiler Delay
   Desktop Dictionary Edge Error EvalEntry EvalHistory EvalText Fs Input Integer Key LineInput ListView
   LiveObjectMirror MirrorError NavList Object OrderedCollection Processor ProxyCore Rect Semaphore ShellSyntax
-  ShellSyntaxError ShellTool Smalltalk SplitView StParser String TextView Transcript UserInterrupt Vat View
-  WriteStream"
+  ShellSyntaxError ShellTool Smalltalk SplitView StParser String TextView Transcript UserInterrupt Utf8 Vat
+  View WriteStream"

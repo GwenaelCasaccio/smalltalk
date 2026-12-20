@@ -37,7 +37,7 @@ Utf8 class extend [
 ]
 
 "Attribut = entier : bits 0-8 avant-plan + 1 (0 = défaut), bits 9-17 fond + 1, bits 18.. styles
- (bold 1, dim 2, underline 4, inverse 8, italic 16, ui 32, system 64). Couleurs 0..255 (palette
+ (bold 1, dim 2, underline 4, inverse 8, italic 16, ui 32, system 64, mark 128). Couleurs 0..255 (palette
  xterm). ui et system ne changent rien au terminal (aucune séquence) : à l'écran natif, le texte de
  la cellule est dessiné dans la police de l'interface (grotesque proportionnelle) ou la police
  système (chasse fixe des menus et des lignes d'info) au lieu de celle du code."
@@ -53,6 +53,9 @@ Object subclass: Attr [
   Attr class >> italic [ ^16 bitShift: 18 ]
   Attr class >> ui [ ^32 bitShift: 18 ]
   Attr class >> system [ ^64 bitShift: 18 ]
+  "texte choisi d'un éditeur, à l'écran natif : fond #textSel du thème (jaune des maquettes) ; rien
+   au terminal (aucune séquence)"
+  Attr class >> mark [ ^128 bitShift: 18 ]
   Attr class >> fgOf: a [ ^(a bitAnd: 511) - 1 ]
   Attr class >> bgOf: a [ ^((a bitShift: -9) bitAnd: 511) - 1 ]
   Attr class >> styleOf: a [ ^a bitShift: -18 ]
@@ -382,6 +385,7 @@ Object subclass: Canvas [
    attributs : rien ne change pour lui)"
   ui: a [ ^screen isDecorating ifTrue: [a bitOr: Attr ui] ifFalse: [a] ]
   system: a [ ^screen isDecorating ifTrue: [a bitOr: Attr system] ifFalse: [a] ]
+  mark: a [ ^screen isDecorating ifTrue: [a bitOr: Attr mark] ifFalse: [a] ]
   "dessin en pixels du composant sur le rectangle r (local), pour l'écran natif ; rien au terminal"
   decorate: kind rect: r data: d [
     screen isDecorating ifTrue: [screen decorate: kind rect: (r translateX: ox y: oy) clip: clip data: d]

@@ -1393,7 +1393,7 @@ View subclass: TextView [
           a := s1 - left max: 0. b := (s2 - left) min: c width.
           b > a ifTrue: [
             c text: (line copyFrom: (Utf8 byteIndexOf: line column: left + a) + 1 to: (Utf8 byteIndexOf: line column: left + b))
-              x: a y: y width: b - a attr: t selected]]]]
+              x: a y: y width: b - a attr: (c mark: t selected)]]]]
   ]
 
   "--- dessin"
@@ -1411,10 +1411,42 @@ View subclass: TextView [
     problemMarks isNil ifFalse: [self drawProblemMarksOn: c].
     tip isNil ifFalse: [self drawTipOn: c]
   ]
-  "⚠ au bord droit des lignes qui ont un problème"
+  "⚠ au bord droit des lignes qui ont un problème ; à l'écran natif, un trait ondulé (calque
+   #squiggle) sous le sélecteur que le message nomme (#sel), sinon sous le texte de la ligne"
   drawProblemMarksOn: c [
+    c isDecorating ifTrue: [^self drawSquigglesOn: c].
     self problemRows do: [:r |
       (r between: top and: top + c height - 1) ifTrue: [c text: '⚠' x: c width - 1 y: r - top attr: self theme error]]
+  ]
+  drawSquigglesOn: c [
+    self problems do: [:p | | r range |
+      r := p line - 1.
+      (r between: top and: (top + c height - 1 min: buffer lineCount - 1)) ifTrue: [
+        range := self squiggleColumnsIn: (buffer lineAt: r) message: p message.
+        range isNil ifFalse: [ | a b |
+          a := (range first - left) max: 0. b := (range last - left) min: c width.
+          b > a ifTrue: [c decorate: #squiggle rect: (Rect x: a y: r - top width: b - a height: 1) data: #()]]]]
+  ]
+  "colonnes {début. fin} à souligner dans line : le premier #mot du message s'il y est, sinon le
+   texte sans les blancs ; nil pour une ligne vide"
+  squiggleColumnsIn: line message: aString [
+    | i j word k a b |
+    i := aString indexOf: $#.
+    i > 0 ifTrue: [
+      j := i + 1.
+      [j <= aString size and: [(aString at: j) isLetter or: [(aString at: j) isDigit or: [(aString at: j) = $:]]]] whileTrue: [j := j + 1].
+      word := aString copyFrom: i + 1 to: j - 1.
+      word isEmpty ifFalse: [
+        k := line indexOfSubstring: word startingAt: 1.
+        k > 0 ifTrue: [
+          a := Utf8 widthOf: line upTo: k - 1.
+          ^{a. a + (Utf8 columnsOf: word)}]]].
+    a := 0.
+    [a < line size and: [(line at: a + 1) isSeparator]] whileTrue: [a := a + 1].
+    b := line size.
+    [b > a and: [(line at: b) isSeparator]] whileTrue: [b := b - 1].
+    b <= a ifTrue: [^nil].
+    ^{Utf8 widthOf: line upTo: a. Utf8 widthOf: line upTo: b}
   ]
 
   "--- bulle et types (outils : typeSource: [:vue | une TypeMap du texte, ou nil])"

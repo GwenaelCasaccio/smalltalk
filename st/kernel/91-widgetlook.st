@@ -6,7 +6,7 @@
 Object subclass: PixelLook [
   | theme form cellW cellH |
   PixelLook class >> theme: t cellWidth: w height: h [ ^self basicNew setTheme: t cellWidth: w height: h ]
-  PixelLook class >> kinds [ ^#(#button #check #switch #radio #progress #scroll #menu #wtitle #wframe #wedge #shadow #menubar #dock #deskicon #chart #slidetext #eventblock #tab) ]
+  PixelLook class >> kinds [ ^#(#button #check #switch #radio #progress #scroll #menu #wtitle #wframe #wedge #shadow #menubar #dock #deskicon #chart #slidetext #eventblock #tab #squiggle) ]
   setTheme: t cellWidth: w height: h [ theme := t. cellW := w. cellH := h ]
 
   "--- décorations d'une autre VM (fenêtre distante) : rectangles en tableaux pour le Wire, puis
@@ -57,6 +57,7 @@ Object subclass: PixelLook [
     kind == #eventblock ifTrue: [
       ^d size = 4 and: [(str value: d first) and: [(str value: (d at: 2)) and: [(#(#red #green #yellow #blue #magenta #cyan) includes: (d at: 3)) and: [bool value: (d at: 4)]]]]].
     kind == #tab ifTrue: [^d size = 2 and: [(str value: d first) and: [bool value: (d at: 2)]]].
+    kind == #squiggle ifTrue: [^d isEmpty].
     kind == #wtitle ifTrue: [^d size = 3 and: [(str value: d first) and: [(bool value: (d at: 2)) and: [bool value: (d at: 3)]]]].
     kind == #wframe ifTrue: [^d size = 2 and: [(#(#left #right #bottom) includes: d first) and: [bool value: (d at: 2)]]].
     kind == #wedge ifTrue: [^d size = 2 and: [(#(#left #right #top #bottom) includes: d first) and: [bool value: (d at: 2)]]].
@@ -91,6 +92,7 @@ Object subclass: PixelLook [
       d first == #right ifTrue: [^Rect x: r right - t y: r y width: t height: r height].
       d first == #top ifTrue: [^Rect x: r x y: r y width: r width height: t].
       ^Rect x: r x y: r bottom - t width: r width height: t].
+    kind == #squiggle ifTrue: [t := theme px: 3. ^Rect x: r x y: r bottom - t - 1 width: r width height: t].
     kind == #shadow ifTrue: [
       drop := theme metric: #drop.
       d first == #right ifTrue: [^Rect x: r x y: r y + drop width: drop height: (r height - drop max: 0)].
@@ -117,6 +119,7 @@ Object subclass: PixelLook [
     kind == #shadow ifTrue: [^c fill: (Rect x: 0 y: 0 width: w height: h) color: (theme isMono ifTrue: [0] ifFalse: [Color mix: paper with: 0 alpha: 140])].
     kind == #menubar ifTrue: [^self menuBar: c width: w height: h segments: d first right: (d at: 2)].
     kind == #tab ifTrue: [^self tab: c width: w height: h label: d first on: (d at: 2)].
+    kind == #squiggle ifTrue: [^self squiggle: c width: w height: h].
     kind == #dock ifTrue: [^self dock: c width: w height: h tiles: d first message: (d at: 2)].
     kind == #button ifTrue: [^self button: c width: w height: h label: d first state: (d at: 2) kind: (d at: 3)].
     kind == #check ifTrue: [^self check: c width: w height: h on: d first state: (d at: 2) paper: paper].
@@ -391,6 +394,13 @@ Object subclass: PixelLook [
           kind == #sub ifTrue: [self triangle: c x: r right - 12 y: r top + (cellH // 2) size: (cellH // 5 max: 2) color: ink]]].
     up ifTrue: [self triangle: c x: w // 2 y: y0 + (cellH // 2) size: (cellH // 4 max: 3) up: true color: ink0].
     down ifTrue: [self triangle: c x: w // 2 y: bh - (cellH // 2) size: (cellH // 4 max: 3) up: false color: ink0]
+  ]
+  "trait ondulé rouge d'une erreur (calque : posé sur le texte, sans fond)"
+  squiggle: c width: w height: h [
+    | ink |
+    ink := theme color: #danger.
+    "vague de six pixels, sur la hauteur du calque"
+    0 to: w - 1 do: [:x | c fill: (Rect x: x y: (#(2 1 0 0 1 2) at: x \\ 6 + 1) * (h - 1) // 2 width: 1 height: 1) color: ink]
   ]
   "onglet de vue (navigateur des maquettes) : l'actif sur toute la hauteur, fond de la face, filet
    jaune de trois pixels en haut, titre gras ; les autres plus bas, plus clairs, titre atténué, posés

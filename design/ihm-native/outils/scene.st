@@ -44,6 +44,7 @@ total := items inject: 0 into: [:a :b | a + b].
 items fooo'.
     self settle.
     self place: 'Workspace' x: 80 y: 16 width: 86 height: 23.
+    self evaluateInWorkspace.
     "comme les maquettes : le menu Évaluer ouvert, Afficher choisi ; menus de NeXT : le menu
      principal, le sous-menu Évaluer en cascade"
     desktop syncUI: [
@@ -55,6 +56,21 @@ items fooo'.
           i > 0 ifTrue: [m select: i. m enter: (m entries at: i) value]]
         ifFalse: [desktop openAppMenu: 'Évaluer'].
       desktop overlay select: 2].
+    self settle
+  ]
+  "comme les maquettes, pour de vrai : Do it des lignes 3 et 4, Print it des lignes 5 et 7 (résultats
+   « → » insérés), vérification de « items fooo » (trait ondulé), la ligne de total choisie"
+  evaluateInWorkspace [
+    | ws ed |
+    ws := desktop applications detect: [:a | a class == Workspace] ifNone: [^self].
+    ed := ws editor.
+    #(#(2 #doIt) #(3 #doIt) #(4 #printIt) #(7 #printIt)) do: [:p |
+      ws sync: [ed clearSelection. ed row: p first col: 0. ws perform: p last].
+      self settle].
+    ws sync: [ | r |
+      r := ed lineCount - 1.
+      ws checkBeforeEvaluating: (ed lineAt: r) from: r.
+      ed selectFrom: 4 col: 0 to: 4 col: (ed lineAt: 4) size].
     self settle
   ]
   "pose la fenêtre dont le titre commence par aString (bornes en cellules)"

@@ -573,6 +573,10 @@ Application class extend [
 ]
 
 Application extend [
+  "son bureau est-il l'écran natif (décorations en pixels) ?"
+  isNativeDesktop [
+    ^desktop notNil and: [(desktop respondsTo: #screen) and: [desktop screen notNil and: [desktop screen isDecorating]]]
+  ]
   "réglages de l'interface changés (Préférences) : rien pour une application de l'hôte, qui dessine
    avec le thème courant ; RemoteApplication les envoie à sa VM"
   uiSettingsChanged: aUiSettings [ ^self ]
