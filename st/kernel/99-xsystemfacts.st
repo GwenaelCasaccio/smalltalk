@@ -21,16 +21,16 @@ Object subclass: SysLispFacts [
       'prof-gc-check!' 'prof-gc-ensure!' 'prof-prim!' 'proxy-prim!' 'proxy-send!' 'proxy-send-handler!' 'reshape!'
       'reshape-collected!' 'reshape-drop-one!' 'reshape-drop-stale!' 'reshape-safe?' 'return-home-send!' 'run!' 'run-doit!'
       'run-doit-source!' 'run-fast!' 'run-hooked!' 'run-prim!' 'run-prim-dispatch!' 'run-prim-group!' 'run-prim-with-capa!'
-      'run-prim10!' 'run-prim11!' 'run-prim2!' 'run-prim3!' 'run-prim4!' 'run-prim4-in!' 'run-prim5!' 'run-prim7!' 'run-prim8!'
-      'run-prim9!' 'sched-idle-proc!' 'sched-reschedule!' 'send!' 'send-dnu!' 'send-dnu-message!' 'smirror-prim!' 'special-fast!'
-      'spy!' 'st-cli-main!' 'st-eval!' 'st-eval-by-smalltalk!' 'st-eval-lisp!' 'st-eval-lisp-in!' 'st-float' 'st-gui!'
-      'st-kernel-loaded!' 'st-load!' 'st-load-by-smalltalk!' 'st-load-kernel!' 'st-load-kernel-items!' 'st-load-kernel-source!'
-      'st-load-lisp!' 'st-load-lisp-in!' 'st-load-noted-kernel!' 'st-log-class-item!' 'st-on-irq' 'st-repl!' 'st-replay-changes!'
-      'st-run-method' 'st-send' 'st-send0' 'st-send1' 'st-send2' 'st-sys-capture!' 'st-sys-prim!' 'step-stop!' 'stjit-int-slow!'
-      'stjit-nonbool!' 'stjit-prim!' 'stjit-send!' 'stjit-special!' 'stub!' 'stub-value!' 'test-run!' 'tr-call!'
-      'tr-double-compile!' 'tr-run-isolated!' 'unstub!' 'unstub-all!' 'vat-deny-log-prim!' 'vmw-eval!' 'vmw-eval-by-smalltalk!'
-      'vmw-eval-in!' 'vmw-eval-object!' 'vmw-fresh-main!' 'vmw-load!' 'vmw-serve-raw!' 'vmw-snapshot-op!' 'vmw-spawn!'
-      'vsym-prim!' 'wire-prim!') ]
+      'run-prim10!' 'run-prim10-in!' 'run-prim11!' 'run-prim2!' 'run-prim3!' 'run-prim4!' 'run-prim4-in!' 'run-prim5!'
+      'run-prim7!' 'run-prim8!' 'run-prim9!' 'sched-idle-proc!' 'sched-reschedule!' 'send!' 'send-dnu!' 'send-dnu-message!'
+      'smirror-prim!' 'special-fast!' 'spy!' 'st-cli-main!' 'st-eval!' 'st-eval-by-smalltalk!' 'st-eval-lisp!' 'st-eval-lisp-in!'
+      'st-float' 'st-gui!' 'st-kernel-loaded!' 'st-load!' 'st-load-by-smalltalk!' 'st-load-kernel!' 'st-load-kernel-items!'
+      'st-load-kernel-source!' 'st-load-lisp!' 'st-load-lisp-in!' 'st-load-noted-kernel!' 'st-log-class-item!' 'st-on-irq'
+      'st-repl!' 'st-replay-changes!' 'st-run-method' 'st-send' 'st-send0' 'st-send1' 'st-send2' 'st-sys-capture!' 'st-sys-prim!'
+      'step-stop!' 'stjit-int-slow!' 'stjit-nonbool!' 'stjit-prim!' 'stjit-send!' 'stjit-special!' 'stub!' 'stub-value!'
+      'test-run!' 'tr-call!' 'tr-double-compile!' 'tr-run-isolated!' 'unstub!' 'unstub-all!' 'vat-deny-log-prim!' 'vmw-eval!'
+      'vmw-eval-by-smalltalk!' 'vmw-eval-in!' 'vmw-eval-object!' 'vmw-fresh-main!' 'vmw-load!' 'vmw-serve-raw!' 'vmw-snapshot-op!'
+      'vmw-spawn!' 'vsym-prim!' 'wire-prim!') ]
   "fonctions qui rendent un objet"
   SysLispFacts class >> oopResults [ ^#(
       'active-vat-symbols' 'arg!' 'arith-fast' 'array-new' 'asm-finish!' 'atom-raw' 'become-copy' 'capa-class' 'capa-new'

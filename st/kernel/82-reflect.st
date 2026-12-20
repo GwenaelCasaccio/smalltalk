@@ -344,7 +344,7 @@ Object subclass: Compiler [
       ifFalse: [^self error: 'primCompile:for:view:symbols: needs a String, an Array of Associations and a VatSymbols'].
     (Processor activeProcess vat isNil
       ifTrue: [self useSmalltalkFor: aString]
-      ifFalse: [aVatSymbols isSubsetOf: Processor activeProcess vat symbols])
+      ifFalse: [self usesSmalltalk and: [aVatSymbols isSubsetOf: Processor activeProcess vat symbols]])
         ifFalse: [^self error: 'cannot compile'].
     r := StCompiler compileDoIt: aString in: anObject class view: aView symbols: aVatSymbols.
     ^r isCompileError ifTrue: [{r line. r messageText}] ifFalse: [r]

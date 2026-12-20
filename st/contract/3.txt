@@ -338,6 +338,7 @@ primitive 235 stringSymbolFromTo 0
 primitive 237 stCompilerGlobalAtCreate 0
 primitive 238 behaviorInstallSelectorMirror 3
 primitive 240 stLoaderLoadErrorMessage 0
+primitive 241 compilerUseSmalltalk 0
 primitive 242 compiledMethodRunWithReceiver 3
 primitive 243 stLoaderQuitting 0
 primitive 244 compilerSourceLimit 0
@@ -376,6 +377,7 @@ primitive 276 vmWorldKill 0
 primitive 277 vmWorldFailure 0
 primitive 278 vmWorldBudget 0
 primitive 279 vmWorldSeal 9
+primitive 280 vmWorldCompileRequest 9
 primitive 281 vmWorldLispUsed 0
 primitive 282 vmWorldDie 9
 primitive 283 vmWorldBootSourcesSize 9
@@ -462,5 +464,3 @@ primitive 363 proxyHandlerOf 10
 retired 232 stScannerLispTokens
 retired 236 stParserLispDumpKindFlags
 retired 239 stCompilerLispCompileIn
-retired 241 compilerUseSmalltalk
-retired 280 vmWorldCompileRequest

@@ -369,8 +369,13 @@ Object subclass: StSourceItems [
 ]
 
 Compiler class extend [
-  "repli Smalltalk d'une primitive de compilation : pour un source que la primitive aurait accepté
-   (limite des sources d'un monde)"
+  "vrai si le compilateur Smalltalk sert ici (prim 241 en lecture) : faux à l'étage 0 de l'amorçage
+   et dans un monde scellé, où la primitive est refusée (aucune compilation : le repli n'appelle
+   pas ce compilateur) ; à remplacer par une question sur le scellé à l'étape 10 de l'épique #299"
+  usesSmalltalk [ ^self primUseSmalltalk: nil ]
+  primUseSmalltalk: aNil [ <primitive: #compilerUseSmalltalk> ^false ]
+  "repli Smalltalk d'une primitive de compilation : seulement avec ce compilateur, et pour un
+   source que la primitive aurait accepté (limite des sources d'un monde)"
   compileGrantedHere [ ^StructureMirror mirror: StructureMirror system allows: nil ]
   useSmalltalkFor: aString [
     | l |
@@ -379,7 +384,7 @@ Compiler class extend [
      du genre #compile : refusée sinon) ; la compilation contre sa vue a sa propre règle
      (Compiler class>>primCompile:for:view:symbols:)"
     Processor activeProcess vat isNil ifFalse: [self compileGrantedHere ifFalse: [^false]].
-    l := self primSourceLimit. ^l = 0 or: [aString size <= l]
+    self usesSmalltalk ifFalse: [^false]. l := self primSourceLimit. ^l = 0 or: [aString size <= l]
   ]
   primSourceLimit [ <primitive: #compilerSourceLimit> ^0 ]
 ]

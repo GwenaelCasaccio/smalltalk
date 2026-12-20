@@ -137,7 +137,7 @@ TypeDeclarations subclass: PrimitiveTypes [
     env classSide: 'Compiler' sigs: #('primCompile: String for: any -> CompiledMethod | Array'
       'primCompile: String for: any view: Array -> CompiledMethod | Array'
       'primCompile: String for: any view: Array symbols: VatSymbols -> CompiledMethod | Array'
-      'primSourceLimit -> Integer').
+      'primSourceLimit -> Integer' 'primUseSmalltalk: nil -> Boolean').
     env classSide: 'StCompiler' sigs: #('primGlobalAt: String create: Boolean -> Association | nil').
     env classSide: 'StLoader' sigs: #('primLoadError: Integer message: String -> self' 'primQuitting -> Boolean').
     env classSide: 'ModelEnvironment' sigs: #('primParse: String -> Array' 'primParseMethod: String -> Array').

@@ -219,6 +219,7 @@
 (prim-def! 237 "stCompilerGlobalAtCreate" 0)  ; StCompiler class>>primGlobalAt:create:
 (prim-def! 238 "behaviorInstallSelectorMirror" 3)  ; Behavior>>primInstall:selector:mirror:
 (prim-def! 240 "stLoaderLoadErrorMessage" 0)  ; StLoader class>>primLoadError:message:
+(prim-def! 241 "compilerUseSmalltalk" 0)  ; Compiler class>>primUseSmalltalk: (images de contrat 2)
 (prim-def! 242 "compiledMethodRunWithReceiver" 3)  ; CompiledMethod>>primRunWithReceiver:
 (prim-def! 243 "stLoaderQuitting" 0)  ; StLoader class>>primQuitting
 (prim-def! 244 "compilerSourceLimit" 0)  ; Compiler class>>primSourceLimit
@@ -257,6 +258,7 @@
 (prim-def! 277 "vmWorldFailure" 0)  ; VmWorld class>>primFailure:
 (prim-def! 278 "vmWorldBudget" 0)  ; VmWorld class>>primBudget:n:
 (prim-def! 279 "vmWorldSeal" 9)  ; VmWorld class>>primSeal
+(prim-def! 280 "vmWorldCompileRequest" 9)  ; VmWorld class>>primCompileRequest: (images de contrat 2)
 (prim-def! 281 "vmWorldLispUsed" 0)  ; VmWorld class>>primLispUsed
 (prim-def! 282 "vmWorldDie" 9)  ; VmWorld class>>primDie:
 (prim-def! 283 "vmWorldBootSourcesSize" 9)  ; VmWorld class>>primBoot:sources:size:
@@ -359,10 +361,12 @@
 (prim-fast! 20)
 
 ; retirées à l'étape 7f de l'épique #299 (contrat 3) : oracles du compilateur Smalltalk (le
-; compilateur du runtime ne sert plus qu'à l'étage 0), choix du compilateur, compilation d'une
-; demande dans un enfant par le compilateur du runtime (VmWorld class>>compileRequest:)
+; compilateur du runtime ne sert plus qu'à l'étage 0 ; leur repli signale une erreur, comme avant
+; pour un argument faux). Restent 241 (choix du compilateur) et 280 (demande compilée dans un enfant
+; par le compilateur du runtime) que le noyau n'appelle plus : une image de contrat 2 s'en sert
+; encore (repli de 241 : false, et ses do-its passeraient par une primitive refusée après le
+; démarrage ; repli de 280 : « compilation impossible ») ; elles partiront avec le compilateur du
+; runtime (étape 10)
 (prim-retire! 232 "stScannerLispTokens")
 (prim-retire! 236 "stParserLispDumpKindFlags")
 (prim-retire! 239 "stCompilerLispCompileIn")
-(prim-retire! 241 "compilerUseSmalltalk")
-(prim-retire! 280 "vmWorldCompileRequest")

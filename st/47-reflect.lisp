@@ -960,6 +960,15 @@
        (if (and (int? (arg! argc 1)) (bytes-obj? (arg! argc 2)))
            (begin (load-error! (int-val (arg! argc 1)) (oop-cstr (arg! argc 2))) (prim-return! argc rcv))
            0))
+      ((241)
+       ; Compiler class>>primUseSmalltalk: bool (nil : lecture) → ancien réglage (voir st-compiler) ;
+       ; le noyau ne l'appelle plus (épique #299, étape 7f) : gardée pour les images de contrat 2
+       (let ((b (arg! argc 1)) (old (st-bool (= st-compiler 1))))
+         (cond ((and st-in-vat (!= b st-nil)) 0)
+               ((= b st-true) (set! st-compiler 1) (prim-return! argc old))
+               ((= b st-false) (set! st-compiler 0) (prim-return! argc old))
+               ((= b st-nil) (prim-return! argc old))
+               (else 0))))
       ((242)
        ; CompiledMethod>>primRunWithReceiver: rcv → valeur de la méthode (sans argument) exécutée
        ; dans un contexte de base neuf (comme les instructions du chargeur du runtime : piles
