@@ -277,30 +277,32 @@ Application subclass: Workspace [
   Workspace class >> appCategory [ ^'Développement' ]
   Workspace class >> defineActions: a [
     super defineActions: a.
-    (a name: #doIt label: 'Do it' do: [:w | w doIt]) category: 'Exécution'.
-    (a name: #printIt label: 'Print it' do: [:w | w printIt]) category: 'Exécution'.
-    (a name: #inspectIt label: 'Inspect it' do: [:w | w inspectIt]) category: 'Exécution'.
-    (a name: #profileIt label: 'Profile it' do: [:w | w profileIt]) category: 'Exécution'.
-    (a name: #debugIt label: 'Déboguer' do: [:w | w debugIt]) category: 'Exécution'.
-    ((a name: #interrupt label: 'Interrompre' do: [:w | w interrupt]) category: 'Exécution'; yourself) enabled: [:w | w isRunning].
-    (a name: #browseClass label: 'Navigateur de la classe' do: [:w | w editor codeNavigation: 98]) category: 'Code'; shortcutText: 'Ctrl-B'.
-    (a name: #implementors label: 'Implementors' do: [:w | w editor codeNavigation: 109]) category: 'Code'; shortcutText: 'Ctrl-M'.
-    (a name: #senders label: 'Senders' do: [:w | w editor codeNavigation: 110]) category: 'Code'; shortcutText: 'Ctrl-N'.
-    (a name: #showVariables label: 'Variables (types)' do: [:w | w showVariables]) category: 'Affichage'.
-    ((a name: #variablesPane label: 'Volet des variables' do: [:w | w toggleVariablesPane])
-      category: 'Affichage'; yourself) checked: [:w | w showsVariablesPane].
-    ((a name: #keepHistory label: 'Garder l''historique' do: [:w | w toggleHistory])
-      category: 'Affichage'; yourself) checked: [:w | EvalHistory enabled].
-    ((a name: #privateWindow label: 'Ne rien garder de cette fenêtre' do: [:w | w togglePrivate])
-      category: 'Affichage'; yourself) checked: [:w | w isPrivate].
-    ((a name: #historyPane label: 'Volet de l''historique' do: [:w | w toggleHistoryPane])
-      category: 'Affichage'; yourself) checked: [:w | w showsHistoryPane].
-    ((a name: #historyScope label: 'Historique de toutes les sessions' do: [:w | w toggleHistoryScope])
-      category: 'Affichage'; yourself) checked: [:w | w showsAllHistory].
-    (a name: #clearOutput label: 'Effacer la sortie' do: [:w | w output text: '']) category: 'Affichage'.
-    ((a name: #sandbox label: 'Bac à sable' do: [:w | w toggleSandbox]) category: 'Exécution'; yourself) checked: [:w | w isSandboxed].
+    "menus des maquettes : Fichier, Édition, Évaluer (évaluation, types et droits, navigation),
+     Fenêtre (volets et historique, puis les actions des fenêtres du bureau natif)"
+    (a name: #doIt label: 'Faire' do: [:w | w doIt]) category: 'Évaluer'.
+    (a name: #printIt label: 'Afficher' do: [:w | w printIt]) category: 'Évaluer'.
+    (a name: #inspectIt label: 'Inspecter' do: [:w | w inspectIt]) category: 'Évaluer'.
+    (a name: #debugIt label: 'Déboguer' do: [:w | w debugIt]) category: 'Évaluer'.
+    (a name: #profileIt label: 'Profiler' do: [:w | w profileIt]) category: 'Évaluer'.
+    ((a name: #interrupt label: 'Interrompre' do: [:w | w interrupt]) category: 'Évaluer'; yourself) enabled: [:w | w isRunning].
+    ((a name: #showVariables label: 'Variables (types)' do: [:w | w showVariables]) category: 'Évaluer'; yourself) startsGroup: true.
+    ((a name: #sandbox label: 'Bac à sable' do: [:w | w toggleSandbox]) category: 'Évaluer'; yourself) checked: [:w | w isSandboxed].
     ((a name: #hostEval label: 'Hôte : évaluer avec ses droits…' do: [:w | w allowHostEvaluation])
-      category: 'Exécution'; yourself) visible: [:w | w canAskHostEvaluation]
+      category: 'Évaluer'; yourself) visible: [:w | w canAskHostEvaluation].
+    ((a name: #browseClass label: 'Navigateur de la classe' do: [:w | w editor codeNavigation: 98]) category: 'Évaluer'; shortcutText: 'Ctrl-B'; yourself) startsGroup: true.
+    (a name: #implementors label: 'Implementors' do: [:w | w editor codeNavigation: 109]) category: 'Évaluer'; shortcutText: 'Ctrl-M'.
+    (a name: #senders label: 'Senders' do: [:w | w editor codeNavigation: 110]) category: 'Évaluer'; shortcutText: 'Ctrl-N'.
+    ((a name: #variablesPane label: 'Volet des variables' do: [:w | w toggleVariablesPane])
+      category: 'Fenêtre'; yourself) checked: [:w | w showsVariablesPane].
+    ((a name: #historyPane label: 'Volet de l''historique' do: [:w | w toggleHistoryPane])
+      category: 'Fenêtre'; yourself) checked: [:w | w showsHistoryPane].
+    ((a name: #keepHistory label: 'Garder l''historique' do: [:w | w toggleHistory])
+      category: 'Fenêtre'; yourself) checked: [:w | EvalHistory enabled].
+    ((a name: #historyScope label: 'Historique de toutes les sessions' do: [:w | w toggleHistoryScope])
+      category: 'Fenêtre'; yourself) checked: [:w | w showsAllHistory].
+    ((a name: #privateWindow label: 'Ne rien garder de cette fenêtre' do: [:w | w togglePrivate])
+      category: 'Fenêtre'; yourself) checked: [:w | w isPrivate].
+    (a name: #clearOutput label: 'Effacer la sortie' do: [:w | w output text: '']) category: 'Fenêtre'
   ]
   Workspace class >> defineKeys: k [
     super defineKeys: k.

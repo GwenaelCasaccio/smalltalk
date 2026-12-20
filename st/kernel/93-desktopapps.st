@@ -555,6 +555,9 @@ Action extend [
   "action absente des menus et de la palette (interne)"
   hidden [ ^category = #hidden ]
   menuName [ ^category ifNil: ['Fichier'] ]
+  "l'action commence un groupe : un trait la sépare dans son menu des actions d'avant"
+  startsGroup [ ^group == true ]
+  startsGroup: aBoolean [ group := aBoolean ]
 ]
 
 Application class extend [
@@ -587,7 +590,17 @@ Application extend [
     last := as select: [:a | #(#closeWindow #quitApplication) includes: a name].
     as := (as reject: [:a | last includes: a]) , last.
     as := self placeClipboardActions: as.
-    ^as collect: [:a | (self menuLabelOf: a) -> ((a isEnabledFor: self) ifTrue: [[a runFor: self]] ifFalse: [#disabled])]
+    ^self entriesOf: as commonFrom: (last isEmpty ifTrue: [nil] ifFalse: [last first])
+  ]
+  "entrées des actions ; un trait (#separator) avant une action qui commence un groupe et avant les
+   actions communes"
+  entriesOf: actions commonFrom: firstCommon [
+    | r |
+    r := OrderedCollection new.
+    actions do: [:a |
+      (r notEmpty and: [a startsGroup or: [a == firstCommon]]) ifTrue: [r add: '' -> #separator].
+      r add: (self menuLabelOf: a) -> ((a isEnabledFor: self) ifTrue: [[a runFor: self]] ifFalse: [#disabled])].
+    ^actions isArray ifTrue: [r asArray] ifFalse: [r]
   ]
   "Couper, Copier, Coller, Tout sélectionner : après Annuler / Rétablir s'il y en a, sinon en tête"
   placeClipboardActions: actions [
@@ -624,7 +637,7 @@ Application extend [
     | r common |
     r := OrderedCollection new. common := OrderedCollection new.
     "le presse-papiers est déjà en tête du menu de la fenêtre (Window>>editEntries)"
-    self menuBar do: [:m | (self menuEntriesFor: m except: self class clipboardActionNames) do: [:e |
+    self menuBar do: [:m | ((self menuEntriesFor: m except: self class clipboardActionNames) reject: [:e | e value == #separator]) do: [:e |
       ((e key startsWith: (I18n ui: 'Quitter l''application')) or: [e key startsWith: (I18n ui: 'Fermer la fenêtre')])
         ifTrue: [common add: e] ifFalse: [r add: e]]].
     ^(r , common) asArray
@@ -653,7 +666,7 @@ Desktop extend [
       r add: {x. w. kind. obj. text}.
       x := x + w].
     app := self activeApplication.
-    menus := (app isNil or: [self menuStyle == #vertical]) ifTrue: [#()] ifFalse: [app menuBar].
+    menus := (app isNil or: [self menuStyle == #vertical]) ifTrue: [#()] ifFalse: [self barMenusOf: app].
     wins := OrderedCollection new.
     "à l'écran natif, les fenêtres sont dans le Dock et le menu Fenêtre : pas dans la barre"
     self isNative ifFalse: [opened doWithIndex: [:w :i | wins add: ' ' , i printString , ':' , w title , ' ']].
@@ -712,17 +725,17 @@ Desktop extend [
     app := self activeApplication.
     (app isNil or: [app menuBar isEmpty]) ifTrue: [^self openMainMenu].
     self menuStyle == #vertical ifTrue: [^self openVerticalMenu].
-    self openAppMenu: app menuBar first
+    self openAppMenu: (self barMenusOf: app) first
   ]
   openAppMenu: aName [
     | app seg names i |
     app := self activeApplication.
     app isNil ifTrue: [^self].
     seg := self topBarSegments detect: [:s | (s at: 3) == #menu and: [(s at: 4) = aName]] ifNone: [nil].
-    self openMenu: (self tearOffEntries: (app menuEntriesFor: aName) named: aName for: app) atX: (seg isNil ifTrue: [0] ifFalse: [seg at: 1]) y: 1.
+    self openMenu: (self tearOffEntries: (self menuEntriesFor: aName of: app) named: aName for: app) atX: (seg isNil ifTrue: [0] ifFalse: [seg at: 1]) y: 1.
     "le titre du menu ouvert est inversé dans la barre, tant que ce menu est là"
     self propertyAt: #barMenu put: {overlay. aName}.
-    names := app menuBar.
+    names := self barMenusOf: app.
     i := names indexOf: aName.
     overlay onSide: [:dir | self openAppMenu: (names at: (i - 1 + dir) \\ names size + 1)]
   ]
@@ -1070,5 +1083,5 @@ Desktop extend [
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Action ActionSet Array Attr Behavior Capability CapabilityError CodeNavigation Delay Desktop
   DomainSpec Error FileAccess Fs I18n IdentityDictionary Key KeyChord Keymap Label LineInput ListView Object
-  OrderedCollection Processor Rect RemoteApplication Semaphore SharedQueue Smalltalk SplitView String Theme UserInterrupt Utf8
-  Vat View WriteStream"
+  OrderedCollection Processor Rect RemoteApplication Semaphore SharedQueue Smalltalk SplitView String Theme
+  UserInterrupt Utf8 Vat View WriteStream"

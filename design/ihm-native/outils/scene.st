@@ -43,8 +43,17 @@ total := items inject: 0 into: [:a :b | a + b].
 items fooo'.
     self settle.
     self place: 'Workspace' x: 80 y: 16 width: 86 height: 23.
-    "le menu Évaluer ouvert (Exécution aujourd'hui) ; menus de NeXT : le menu principal"
-    desktop syncUI: [desktop menuStyle == #vertical ifTrue: [desktop openMenuBar] ifFalse: [desktop openAppMenu: 'Exécution']].
+    "comme les maquettes : le menu Évaluer ouvert, Afficher choisi ; menus de NeXT : le menu
+     principal, le sous-menu Évaluer en cascade"
+    desktop syncUI: [
+      desktop menuStyle == #vertical
+        ifTrue: [ | m i |
+          desktop openMenuBar.
+          m := desktop overlay.
+          i := (m entries collect: [:e | e key]) indexOf: 'Évaluer'.
+          i > 0 ifTrue: [m select: i. m enter: (m entries at: i) value]]
+        ifFalse: [desktop openAppMenu: 'Évaluer'].
+      desktop overlay select: 2].
     self settle
   ]
   "pose la fenêtre dont le titre commence par aString (bornes en cellules)"

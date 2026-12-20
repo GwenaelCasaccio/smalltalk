@@ -171,5 +171,15 @@ Eval [
   I18n onChange: [Desktop current isNil ifFalse: [Desktop current languageChanged]]
 ]
 
+"libellés du bureau des maquettes (épique #358) : menus Évaluer et Fenêtre, zone d'état"
+Eval [
+  #(
+    #(doIt 'Faire' 'Do it') #(printIt 'Afficher' 'Print it') #(inspectIt 'Inspecter' 'Inspect it')
+    #(profileIt 'Profiler' 'Profile it') #(windowMenu 'Fenêtre' 'Window') #(tileMenu 'Paver (F2)' 'Tile (F2)')
+    #(fullScreenMenu 'Plein écran (F3)' 'Full screen (F3)') #(nextWindowMenu 'Fenêtre suivante (F8)' 'Next window (F8)')
+    #(tearOff '» Détacher' '» Tear off') #(hostVat 'hôte' 'host') #(memory 'Mém' 'Mem') #(processes ' processus' ' processes')
+  ) do: [:t | I18n register: ('ui.' , t first asString) asSymbol english: (t at: 3) french: (t at: 2)]
+]
+
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Application Button Checkbox Desktop I18n LauncherApp PopupMenu Set String Window"

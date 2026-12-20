@@ -6,7 +6,7 @@
 'Erreur : division by zero'
 'Erreur : line 1: expression expected'
 'a * 7 42'
-('Do it (Ctrl-D)' 'Print it (Ctrl-P)' 'Inspect it (Ctrl-O)' )
+('Faire (Ctrl-D)' 'Afficher (Ctrl-P)' 'Inspecter (Ctrl-O)' )
 true
 'Inspecteur : Pt'
 ('self' 'x' 'y' )

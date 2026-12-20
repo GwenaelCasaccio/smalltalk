@@ -1125,6 +1125,7 @@ View subclass: Desktop [
     self isCompositor ifFalse: [^self deferUI: [self openMenu: (self entries: entries forApp: app) atX: x y: y]].
     "menu complet avant d'être montré : une touche traitée entre-temps (autre processus) le trouve prêt"
     m := PopupMenu entries: entries.
+    screen isDecorating ifTrue: [m compact: true].
     m fitAtX: x y: y in: screen bounds.
     m onClose: [:e | overlay == m ifTrue: [overlay := nil]. damage := #all].
     damage := #all.
@@ -1772,6 +1773,6 @@ Eval [ Desktop initWakeCapability ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: ActionSet Ansi Application Array Attr BlockClosure Canvas Capability Character Delay Error I18n
-  IdentitySet Key KeyChord KeyDispatcher KeyLayer Keymap LineInput LowSpaceWatcher MouseEvent Object OrderedCollection
-  NativeCellDevice PopupMenu Process Processor Rect Screen Semaphore SharedQueue Smalltalk String Terminal TextView Theme Transcript
-  UserInterrupt Utf8 View WriteStream"
+  IdentitySet Key KeyChord KeyDispatcher KeyLayer Keymap LineInput LowSpaceWatcher MouseEvent NativeCellDevice
+  Object OrderedCollection PopupMenu Process Processor Rect Screen Semaphore SharedQueue Smalltalk String
+  Terminal TextView Theme Transcript UserInterrupt Utf8 View WriteStream"

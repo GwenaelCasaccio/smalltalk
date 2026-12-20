@@ -1901,26 +1901,85 @@ View subclass: SplitView [
 "Menu surgissant : éléments (libellé -> bloc), Entrée/clic = choix, Échap = annulation.
  onClose: [:item | ] reçoit l'Association choisie ou nil ; le bloc de l'élément est exécuté."
 "menu : entrées libellé -> bloc ; une entrée dont la valeur est un Array d'entrées est un
- sous-menu (« ▸ » ; il remplace le menu, « ‹ Retour » revient) ; défile s'il est plus haut que la
- zone où il est placé"
+ sous-menu (« ▸ » ; il remplace le menu, « ‹ Retour » revient) ; une entrée de valeur #separator
+ est un trait (jamais choisie) ; défile s'il est plus haut que la zone où il est placé. À l'écran
+ natif (compact: true) : sans rangées de bord ; en style #vertical (menus de NeXT), chaque niveau
+ a son titre et un sous-menu s'ouvre à droite de son parent, qui reste montré (cascade)"
 View subclass: PopupMenu [
-  | entries selection onClose top stack area origin onSide |
+  | entries selection onClose top stack area origin onSide compact style title titles |
   PopupMenu class >> entries: aCollection [ ^self new setEntries: aCollection ]
-  setEntries: aCollection [ entries := aCollection asArray. selection := 1. top := 0. self fitAtX: 0 y: 0 ]
+  setEntries: aCollection [ entries := aCollection asArray. selection := 1. top := 0. compact := false. style := #bar. self skipSeparator: 1. self fitAtX: 0 y: 0 ]
   entries [ ^entries ]
   selection [ ^selection ]
   canFocus [ ^true ]
   onClose: aBlock [ onClose := aBlock ]
   "menu d'une barre de menus : ← / → au premier niveau appellent aBlock avec -1 / 1"
   onSide: aBlock [ onSide := aBlock ]
+  "écran natif : pas de rangées de bord (le dessin en pixels a son cadre)"
+  compact: aBoolean [ compact := aBoolean. self refit ]
+  isCompact [ ^compact == true ]
+  "#bar (menu déroulant) ou #vertical (menus de NeXT : titre et cascade) ; title : titre du premier niveau"
+  style: aSymbol title: aString [ style := aSymbol. title := aString. self refit ]
+  style [ ^style ]
+  isCascade [ ^style == #vertical and: [self isCompact] ]
   isSubmenu: entry [ ^entry value isArray ]
   "entrée inactive (valeur #disabled) : grisée, sans effet"
   isDisabled: entry [ ^entry value == #disabled ]
+  isSeparator: entry [ ^entry value == #separator ]
   labelOf: entry [ ^(self isSubmenu: entry) ifTrue: [entry key , ' ▸'] ifFalse: [entry key] ]
-  preferredWidth [ | w | w := 4. entries do: [:e | w := w max: (Utf8 columnsOf: (self labelOf: e)) + 4]. ^w ]
-  preferredHeight [ ^entries size + 2 ]
-  "lignes d'entrées visibles"
-  visibleRows [ ^bounds height - 2 max: 1 ]
+  "largeur d'un niveau (ses entrées, son titre en cascade)"
+  widthOf: anArray title: aString [
+    | w |
+    self isCompact ifTrue: [^self compactWidthOf: anArray title: aString].
+    w := 4.
+    anArray do: [:e | (self isSeparator: e) ifFalse: [w := w max: (Utf8 columnsOf: (self labelOf: e)) + 4]].
+    (aString notNil and: [self isCascade]) ifTrue: [w := w max: (Utf8 columnsOf: aString) + 3].
+    ^w
+  ]
+  "écran natif : libellé, puis son raccourci court (^D) ; au moins 27 colonnes (190 pixels des
+   maquettes) pour un menu déroulant, 22 pour un menu de NeXT"
+  compactWidthOf: anArray title: aString [
+    | w |
+    w := style == #vertical ifTrue: [22] ifFalse: [27].
+    anArray do: [:e | (self isSeparator: e) ifFalse: [ | label key |
+      label := PopupMenu labelWithoutShortcut: e key.
+      key := PopupMenu shortcutOf: e key.
+      w := w max: (Utf8 columnsOf: label) + 6 + (key isNil ifTrue: [0] ifFalse: [(Utf8 columnsOf: (PopupMenu gemShortcutOf: key)) + 3])]].
+    (aString notNil and: [self isCascade]) ifTrue: [w := w max: (Utf8 columnsOf: aString) + 3].
+    ^w
+  ]
+  border [ ^self isCompact ifTrue: [0] ifFalse: [1] ]
+  "rangée du titre d'un niveau (cascade)"
+  titleRows [ ^self isCascade ifTrue: [1] ifFalse: [0] ]
+  "niveaux montrés : {entrées. titre. x. y. sélection. haut} du premier au courant"
+  levels [
+    | out x y es ts |
+    self isCascade ifFalse: [^{{entries. title. 0. 0. selection. top}}].
+    out := OrderedCollection new.
+    es := (stack ifNil: [#()]) asArray , {{entries. selection. top}}.
+    ts := titles ifNil: [#()].
+    x := 0. y := 0.
+    es doWithIndex: [:lv :k | | t |
+      t := k = 1 ifTrue: [title] ifFalse: [k - 1 <= ts size ifTrue: [ts at: k - 1] ifFalse: [nil]].
+      out add: {lv first. t. x. y. lv at: 2. lv at: 3}.
+      k < es size ifTrue: [
+        y := y + 1 + ((lv at: 2) - 1 - (lv at: 3)).
+        x := x + (self widthOf: lv first title: t) + 1]].
+    ^out asArray
+  ]
+  preferredWidth [
+    | ls last |
+    ls := self levels.
+    last := ls last.
+    ^(last at: 3) + (self widthOf: last first title: (last at: 2))
+  ]
+  preferredHeight [
+    | ls |
+    ls := self levels.
+    ^ls inject: 0 into: [:m :lv | m max: (lv at: 4) + lv first size + self titleRows + (2 * self border)]
+  ]
+  "lignes d'entrées visibles (niveau courant)"
+  visibleRows [ ^bounds height - (2 * self border) - self titleRows - (self levels last at: 4) max: 1 ]
   "place le menu en (x, y), à l'intérieur de area si fourni"
   fitAtX: x y: y [ origin := Array with: x with: y. self bounds: (Rect x: x y: y width: self preferredWidth height: self preferredHeight) ]
   fitAtX: x y: y in: anArea [
@@ -1930,49 +1989,95 @@ View subclass: PopupMenu [
     self bounds: (Rect x: ((x min: area right - w) max: area left) y: ((y min: area bottom - h) max: area top) width: w height: h).
     self scrollToSelection
   ]
-  refit [ area isNil ifTrue: [self fitAtX: (origin at: 1) y: (origin at: 2)] ifFalse: [self fitAtX: (origin at: 1) y: (origin at: 2) in: area] ]
+  refit [ origin isNil ifTrue: [^self]. area isNil ifTrue: [self fitAtX: (origin at: 1) y: (origin at: 2)] ifFalse: [self fitAtX: (origin at: 1) y: (origin at: 2) in: area] ]
   scrollToSelection [
     selection - 1 < top ifTrue: [top := selection - 1].
     selection - 1 >= (top + self visibleRows) ifTrue: [top := selection - self visibleRows].
     top := (top min: (entries size - self visibleRows max: 0)) max: 0
   ]
-  select: i [ selection := (i max: 1) min: entries size. self scrollToSelection ]
-  drawOn: c [
-    | t a n |
-    t := self theme.
-    c fill: c bounds attr: t menu.
-    c box: c bounds style: #single attr: t menu.
-    n := self visibleRows.
-    1 to: (n min: entries size - top) do: [:k |
-      a := k + top = selection ifTrue: [t menuSelected] ifFalse: [t menu].
-      ((self isDisabled: (entries at: k + top)) and: [k + top ~= selection]) ifTrue: [a := (Attr fg: 8 bg: 7)].
-      c text: ' ', (self labelOf: (entries at: k + top)) x: 1 y: k width: c width - 2 attr: a].
-    top > 0 ifTrue: [c text: '▴' x: c width - 2 y: 0 attr: t menu].
-    top + n < entries size ifTrue: [c text: '▾' x: c width - 2 y: c height - 1 attr: t menu].
-    c isDecorating ifFalse: [^self].
-    c decorate: #menu rect: c bounds data: {
-      ((1 to: (n min: entries size - top)) collect: [:k | | e |
-        e := entries at: k + top.
-        {e key. (self isSubmenu: e) ifTrue: [#sub] ifFalse: [(self isDisabled: e) ifTrue: [#disabled] ifFalse: [#item]]. k + top = selection}]) asArray.
-      top > 0. top + n < entries size}
+  "première entrée choisissable à partir de i dans le sens dir (les traits sont sautés)"
+  skipSeparator: dir [
+    | i |
+    entries isEmpty ifTrue: [^self].
+    i := selection.
+    [i between: 1 and: entries size] whileTrue: [
+      (self isSeparator: (entries at: i)) ifFalse: [selection := i. ^self].
+      i := i + dir]
   ]
-  "ouvre le sous-menu (les entrées remplacent celles du menu)"
+  select: i [
+    | dir |
+    dir := i < selection ifTrue: [-1] ifFalse: [1].
+    selection := (i max: 1) min: entries size.
+    self skipSeparator: dir.
+    (entries notEmpty and: [self isSeparator: (entries at: selection)]) ifTrue: [self skipSeparator: dir negated].
+    self scrollToSelection
+  ]
+  kindOf: e [
+    (self isSeparator: e) ifTrue: [^#sep].
+    (self isSubmenu: e) ifTrue: [^#sub].
+    (self isDisabled: e) ifTrue: [^#disabled].
+    ^#item
+  ]
+  drawOn: c [
+    | t ls b |
+    t := self theme.
+    "en cascade, seuls les niveaux sont peints : le reste du rectangle laisse voir ce qui est dessous"
+    self isCascade ifFalse: [c fill: c bounds attr: t menu].
+    b := self border.
+    b > 0 ifTrue: [c box: c bounds style: #single attr: t menu].
+    ls := self levels.
+    ls doWithIndex: [:lv :k | | es sel tp n x y w current |
+      es := lv first. sel := lv at: 5. tp := lv at: 6.
+      x := lv at: 3. y := (lv at: 4) + b.
+      w := k = ls size ifTrue: [c width - x - b] ifFalse: [self widthOf: es title: (lv at: 2)].
+      current := k = ls size.
+      self isCascade ifTrue: [
+        c fill: (Rect x: x y: y width: w height: (current ifTrue: [(self visibleRows min: es size - tp) + 1] ifFalse: [es size + 1])) attr: t menu.
+        c text: ' ' , ((lv at: 2) ifNil: ['']) x: x y: y width: w attr: t menuSelected + Attr bold.
+        y := y + 1].
+      n := current ifTrue: [self visibleRows] ifFalse: [es size].
+      1 to: (n min: es size - tp) do: [:i | | e a |
+        e := es at: i + tp.
+        a := i + tp = sel ifTrue: [t menuSelected] ifFalse: [t menu].
+        ((self isDisabled: e) and: [i + tp ~= sel]) ifTrue: [a := (Attr fg: 8 bg: 7)].
+        (self isSeparator: e)
+          ifTrue: [c text: (String new: w withAll: $-) x: x + b y: y + i - 1 width: w - b attr: (Attr fg: 8 bg: 7)]
+          ifFalse: [c text: ' ', (self labelOf: e) x: x + b y: y + i - 1 width: w - b attr: (c ui: a)]].
+      c isDecorating ifTrue: [
+        c decorate: #menu rect: (Rect x: x y: (lv at: 4) width: w + (2 * b) height: (n min: es size - tp) + self titleRows + (2 * b)) data: {
+          ((1 to: (n min: es size - tp)) collect: [:i | | e |
+            e := es at: i + tp.
+            {e key. self kindOf: e. i + tp = sel}]) asArray.
+          tp > 0. tp + n < es size. style. (self isCascade ifTrue: [(lv at: 2) ifNil: ['']] ifFalse: [nil])}]].
+    c isDecorating ifTrue: [^self].
+    top > 0 ifTrue: [c text: '▴' x: c width - 2 y: 0 attr: t menu].
+    top + self visibleRows < entries size ifTrue: [c text: '▾' x: c width - 2 y: c height - 1 attr: t menu]
+  ]
+  "ouvre le sous-menu (les entrées remplacent celles du menu ; en cascade, le parent reste montré)"
   enter: subEntries [
     stack isNil ifTrue: [stack := OrderedCollection new].
-    stack addLast: entries.
-    entries := (Array with: (I18n ui: '‹ Retour') -> #back) , subEntries asArray.
+    titles isNil ifTrue: [titles := OrderedCollection new].
+    stack addLast: {entries. selection. top}.
+    titles addLast: (entries at: selection) key.
+    entries := self isCascade ifTrue: [subEntries asArray] ifFalse: [(Array with: (I18n ui: '‹ Retour') -> #back) , subEntries asArray].
     selection := 1. top := 0.
+    self skipSeparator: 1.
     self refit
   ]
   back [
+    | lv |
     (stack isNil or: [stack isEmpty]) ifTrue: [^self].
-    entries := stack removeLast.
-    selection := 1. top := 0.
+    lv := stack removeLast.
+    titles isEmpty ifFalse: [titles removeLast].
+    entries := lv first.
+    self isCascade
+      ifTrue: [selection := lv at: 2. top := lv at: 3]
+      ifFalse: [selection := 1. top := 0].
     self refit
   ]
   close: entry [
     (entry notNil and: [entry value == #back]) ifTrue: [^self back].
-    (entry notNil and: [self isDisabled: entry]) ifTrue: [^self].
+    (entry notNil and: [(self isDisabled: entry) or: [self isSeparator: entry]]) ifTrue: [^self].
     (entry notNil and: [self isSubmenu: entry]) ifTrue: [^self enter: entry value].
     onClose isNil ifFalse: [onClose value: entry].
     entry isNil ifFalse: [entry value value]
@@ -2000,19 +2105,100 @@ View subclass: PopupMenu [
         i := self mnemonics indexOf: (Character value: c) asLowercase.
         i > 0 ifTrue: [self select: i. self close: (entries at: i)].
         ^true].
-      1 to: entries size do: [:i |
-        (((entries at: i) key at: 1) value = c) ifTrue: [self select: i. self close: (entries at: i). ^true]]].
+      self keyChoice: c ifNone: [^true]].
     ^true
   ]
+  "une lettre choisit l'entrée : en cascade (menus de NeXT), par son raccourci affiché à droite (la
+   lettre de « (Ctrl-D) ») ; sinon par l'initiale de son libellé"
+  keyChoice: c ifNone: aBlock [
+    self isCascade ifTrue: [
+      1 to: entries size do: [:i | (self shortcutLetterOf: (entries at: i) key) = (String with: (Character value: c)) ifTrue: [self select: i. ^self close: (entries at: i)]]].
+    1 to: entries size do: [:i |
+      (((entries at: i) key isEmpty not) and: [((entries at: i) key at: 1) value = c]) ifTrue: [self select: i. ^self close: (entries at: i)]].
+    ^aBlock value
+  ]
+  "lettre de NeXT du raccourci d'un libellé « … (Ctrl-D) » : d, D avec Maj, nil sans raccourci"
+  shortcutLetterOf: aLabel [ ^PopupMenu nextLetterOf: (PopupMenu shortcutOf: aLabel) ]
+  "raccourci d'un libellé « … (Ctrl-D) » / « … (F2) » ; nil si la parenthèse finale n'en est pas un
+   (« Variables (types) »)"
+  PopupMenu class >> shortcutOf: aLabel [
+    | i |
+    i := self shortcutStartIn: aLabel.
+    i isNil ifTrue: [^nil].
+    ^aLabel copyFrom: i + 2 to: aLabel size - 1
+  ]
+  PopupMenu class >> labelWithoutShortcut: aLabel [
+    | i |
+    i := self shortcutStartIn: aLabel.
+    i isNil ifTrue: [^aLabel].
+    ^aLabel copyFrom: 1 to: i - 1
+  ]
+  PopupMenu class >> shortcutStartIn: aLabel [
+    | i k |
+    (aLabel notEmpty and: [aLabel last = $)]) ifFalse: [^nil].
+    i := 0.
+    [(k := aLabel indexOfSubstring: ' (' startingAt: i + 1) > 0] whileTrue: [i := k].
+    i > 1 ifFalse: [^nil].
+    k := aLabel copyFrom: i + 2 to: aLabel size - 1.
+    (self isShortcut: k) ifFalse: [^nil].
+    ^i
+  ]
+  "« Ctrl-D », « Maj-F8 », « F2 », « Esc »…  : sans espace, une touche nommée ou des modificateurs"
+  PopupMenu class >> isShortcut: k [
+    (k isEmpty or: [k size > 16 or: [k includes: $ ]]) ifTrue: [^false].
+    (k includes: $-) ifTrue: [^true].
+    (k first = $F and: [(k size between: 2 and: 3) and: [(k copyFrom: 2 to: k size) allSatisfy: [:ch | ch isDigit]]]) ifTrue: [^true].
+    ^#('Esc' 'Tab' 'Entrée' 'Enter' 'Suppr' 'Del') includes: k
+  ]
+  "« Ctrl-D » -> « d », « Maj-Ctrl-D » / « Ctrl-Shift-D » -> « D » (une touche d'un caractère, sinon nil)"
+  PopupMenu class >> nextLetterOf: aShortcut [
+    | parts k shift |
+    aShortcut isNil ifTrue: [^nil].
+    parts := (aShortcut splitOn: $-) asArray.
+    parts isEmpty ifTrue: [^nil].
+    k := parts last.
+    k size = 1 ifFalse: [^nil].
+    shift := parts anySatisfy: [:p | p = 'Maj' or: [p = 'Shift' or: [p = 'S']]].
+    ^shift ifTrue: [k asUppercase] ifFalse: [k asLowercase]
+  ]
+  "« Ctrl-D » -> « ^D », « Maj-Ctrl-D » -> « ⇧^D », « Alt-T » -> « ◆T » (barre du GEM) ; le reste tel quel"
+  PopupMenu class >> gemShortcutOf: aShortcut [
+    | parts s mods |
+    aShortcut isNil ifTrue: [^nil].
+    parts := (aShortcut splitOn: $-) asArray.
+    parts size < 2 ifTrue: [^aShortcut].
+    mods := parts copyFrom: 1 to: parts size - 1.
+    s := WriteStream on: String new.
+    (mods anySatisfy: [:p | p = 'Maj' or: [p = 'Shift' or: [p = 'S']]]) ifTrue: [s nextPutAll: '⇧'].
+    (mods anySatisfy: [:p | p = 'Alt' or: [p = 'Meta' or: [p = 'M']]]) ifTrue: [s nextPutAll: '◆'].
+    (mods anySatisfy: [:p | p = 'Ctrl' or: [p = 'C']]) ifTrue: [s nextPutAll: '^'].
+    s nextPutAll: parts last.
+    ^s contents
+  ]
+  "niveau et entrée sous un point (cascade : un clic dans un parent y revient)"
+  levelAtX: x y: y [
+    | ls b |
+    ls := self levels.
+    b := self border.
+    ls size to: 1 by: -1 do: [:k | | lv w i |
+      lv := ls at: k.
+      w := self widthOf: lv first title: (lv at: 2).
+      i := y - (lv at: 4) - b - self titleRows + 1 + (lv at: 6).
+      ((x between: (lv at: 3) and: (lv at: 3) + w - 1) and: [i between: 1 and: lv first size]) ifTrue: [^{k. i}]].
+    ^nil
+  ]
   handleMouse: m [
-    | i inside |
+    | hit k i |
     m isWheelUp ifTrue: [top := top - 3 max: 0. ^true].
     m isWheelDown ifTrue: [top := (top + 3) min: (entries size - self visibleRows max: 0). ^true].
-    i := m y.
-    inside := (i between: 1 and: (self visibleRows min: entries size - top)) and: [m x between: 1 and: bounds width - 2].
-    inside ifFalse: [m isPress ifTrue: [self close: nil]. ^true].
-    (m isPress or: [m isDrag]) ifTrue: [selection := i + top].
-    m isRelease ifTrue: [self close: (entries at: i + top)].
+    hit := self levelAtX: m x y: m y.
+    hit isNil ifTrue: [m isPress ifTrue: [self close: nil]. ^true].
+    k := hit first. i := hit last.
+    "un parent : on y revient (son sous-menu se ferme)"
+    [k < self levels size] whileTrue: [self back].
+    (self isSeparator: (entries at: i)) ifTrue: [^true].
+    (m isPress or: [m isDrag]) ifTrue: [selection := i].
+    m isRelease ifTrue: [self close: (entries at: i)].
     ^true
   ]
 ]

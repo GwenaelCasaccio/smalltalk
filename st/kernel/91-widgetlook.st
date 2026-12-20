@@ -59,9 +59,12 @@ Object subclass: PixelLook [
     kind == #wtitle ifTrue: [^d size = 3 and: [(str value: d first) and: [(bool value: (d at: 2)) and: [bool value: (d at: 3)]]]].
     kind == #wframe ifTrue: [^d size = 2 and: [(#(#left #right #bottom) includes: d first) and: [bool value: (d at: 2)]]].
     kind == #wedge ifTrue: [^d size = 2 and: [(#(#left #right #top #bottom) includes: d first) and: [bool value: (d at: 2)]]].
+    "menu : lignes {libellé. genre. choisi?}, défilement en haut / en bas ; puis (facultatifs) le style
+     (#bar : déroulant du GEM, #vertical : menu de NeXT) et le titre du menu de NeXT"
     kind == #menu ifTrue: [
-      ^d size = 3 and: [(bool value: (d at: 2)) and: [(bool value: (d at: 3)) and: [d first isArray and: [d first size <= 1000 and: [
-        d first allSatisfy: [:row | row isArray and: [row size = 3 and: [(str value: row first) and: [(#(#item #sub #disabled) includes: (row at: 2)) and: [bool value: (row at: 3)]]]]]]]]]]].
+      ^(d size = 3 or: [d size = 5 and: [(#(#bar #vertical) includes: (d at: 4)) and: [(d at: 5) isNil or: [str value: (d at: 5)]]]]) and: [
+        (bool value: (d at: 2)) and: [(bool value: (d at: 3)) and: [d first isArray and: [d first size <= 1000 and: [
+        d first allSatisfy: [:row | row isArray and: [row size = 3 and: [(str value: row first) and: [(#(#item #sub #disabled #sep) includes: (row at: 2)) and: [bool value: (row at: 3)]]]]]]]]]]].
     ^false
   ]
   theme [ ^theme ]
@@ -104,7 +107,9 @@ Object subclass: PixelLook [
   render: kind data: d on: c width: w height: h paper: paper [
     kind == #deskicon ifTrue: [^self deskIcon: c width: w height: h icon: d first label: (d at: 2) selected: (d at: 3)].
     kind == #scroll ifTrue: [^self scroll: c width: w height: h position: d first size: (d at: 2)].
-    kind == #menu ifTrue: [^self menu: c width: w height: h rows: d first top: (d at: 2) more: (d at: 3)].
+    kind == #menu ifTrue: [
+      d size = 5 ifTrue: [^self menu: c width: w height: h rows: d first top: (d at: 2) more: (d at: 3) style: (d at: 4) title: (d at: 5)].
+      ^self menu: c width: w height: h rows: d first top: (d at: 2) more: (d at: 3)].
     kind == #wtitle ifTrue: [^self windowTitle: c width: w height: h title: d first active: (d at: 2) zoom: (d at: 3)].
     kind == #wframe ifTrue: [^self windowFrame: c width: w height: h part: d first active: (d at: 2)].
     kind == #wedge ifTrue: [^c fill: (Rect x: 0 y: 0 width: w height: h) color: (theme color: #ink)].
@@ -324,6 +329,82 @@ Object subclass: PixelLook [
     up ifTrue: [self triangle: c x: w // 2 y: cellH // 2 size: (cellH // 4 max: 3) up: true color: (theme color: #menuText)].
     down ifTrue: [self triangle: c x: w // 2 y: h - (cellH // 2) size: (cellH // 4 max: 3) up: false color: (theme color: #menuText)]
   ]
+  "menu des maquettes, sans rangées de bord (écran natif) : déroulant du GEM (#bar : chasse fixe,
+   coche ✓ dans la marge de gauche, raccourci à droite en notation du GEM ^D ⇧^D ◆T, trait pointillé,
+   ▸ des sous-menus, ombre portée de deux pixels) ou menu de NeXT (#vertical : titre noir, rangées
+   en relief en grotesque, raccourci en lettre de NeXT d D)"
+  menu: c width: w height: h rows: rows top: up more: down style: style title: title [
+    | f fk next ink0 off y0 bw bh |
+    next := style == #vertical.
+    f := next ifTrue: [theme font: #sans] ifFalse: [theme font: #system].
+    fk := theme font: #system.
+    ink0 := theme color: #menuText. off := theme color: #textOff.
+    bw := next ifTrue: [w] ifFalse: [w - 2]. bh := next ifTrue: [h] ifFalse: [h - 2].
+    c fill: (Rect x: 0 y: 0 width: w height: h) color: (next ifTrue: [theme color: #face] ifFalse: [theme color: #menu]).
+    next ifFalse: [
+      c fill: (Rect x: w - 2 y: 2 width: 2 height: h - 2) color: (theme color: #ink).
+      c fill: (Rect x: 2 y: h - 2 width: w - 2 height: 2) color: (theme color: #ink)].
+    c frame: (Rect x: 0 y: 0 width: bw height: bh) color: (theme color: #ink).
+    y0 := 0.
+    title isNil ifFalse: [ | tf |
+      tf := theme font: #sansBold.
+      c fill: (Rect x: 1 y: 1 width: bw - 2 height: cellH - 1) color: (theme color: #ink).
+      tf draw: (tf fit: title width: bw - 12) on: c atX: 6 y: cellH - tf height // 2 ink: ((theme color: #text) = (theme color: #ink) ifTrue: [theme color: #hi] ifFalse: [theme color: #text]) paper: (theme color: #ink).
+      y0 := cellH].
+    rows doWithIndex: [:row :k | | label kind sel ink paper r key check ty |
+      label := row first. kind := row at: 2. sel := row at: 3.
+      r := Rect x: 1 y: y0 + (k - 1 * cellH) width: bw - 2 height: cellH.
+      kind == #sep
+        ifTrue: [
+          0 to: r width - 9 by: 4 do: [:i | c fill: (Rect x: r left + 4 + i y: r top + (cellH // 2) width: 2 height: 1) color: off]]
+        ifFalse: [
+          paper := sel
+            ifTrue: [next ifTrue: [theme color: #sel] ifFalse: [theme color: #menuSel]]
+            ifFalse: [next ifTrue: [theme color: #face] ifFalse: [theme color: #menu]].
+          ink := sel
+            ifTrue: [next ifTrue: [theme color: #selText] ifFalse: [theme color: #menuSelText]]
+            ifFalse: [kind == #disabled ifTrue: [off] ifFalse: [ink0]].
+          c fill: r color: paper.
+          (next and: [sel not]) ifTrue: [
+            c fill: (Rect x: r left y: r top width: r width height: 1) color: (theme color: #ink).
+            c fill: (Rect x: r left y: r top + 1 width: r width height: 1) color: (theme color: #hi).
+            c fill: (Rect x: r left y: r top + 1 width: 1 height: r height - 1) color: (theme color: #hi).
+            c fill: (Rect x: r right - 1 y: r top + 1 width: 1 height: r height - 1) color: (theme color: #mid)].
+          check := nil.
+          (label startsWith: '✓ ') ifTrue: [check := true. label := label copyFrom: 3 to: label size].
+          (check isNil and: [label startsWith: '  ']) ifTrue: [check := false. label := label copyFrom: 3 to: label size].
+          label := label trimSeparators.
+          key := PopupMenu shortcutOf: label.
+          key isNil ifFalse: [label := PopupMenu labelWithoutShortcut: label].
+          key := next
+            ifTrue: [(PopupMenu nextLetterOf: key) ifNil: [key]]
+            ifFalse: [PopupMenu gemShortcutOf: key].
+          ty := r top + (cellH - f height // 2).
+          f draw: (f fit: label width: r width - (next ifTrue: [30] ifFalse: [56])) on: c atX: r left + (next ifTrue: [6] ifFalse: [19]) y: ty ink: ink paper: paper.
+          check == true ifTrue: [f draw: '✓' on: c atX: r left + 5 y: ty ink: ink paper: paper].
+          (key notNil and: [kind ~~ #sub]) ifTrue: [ | kf kink |
+            kf := next ifTrue: [fk] ifFalse: [f].
+            kink := (next and: [sel not]) ifTrue: [theme color: #textDim] ifFalse: [ink].
+            self drawKey: key font: kf on: c right: r right - 9 top: r top ink: kink paper: paper].
+          kind == #sub ifTrue: [self triangle: c x: r right - 12 y: r top + (cellH // 2) size: (cellH // 5 max: 2) color: ink]]].
+    up ifTrue: [self triangle: c x: w // 2 y: y0 + (cellH // 2) size: (cellH // 4 max: 3) up: true color: ink0].
+    down ifTrue: [self triangle: c x: w // 2 y: bh - (cellH // 2) size: (cellH // 4 max: 3) up: false color: ink0]
+  ]
+  "raccourci aligné à droite ; un signe absent de la police (⇧ ◆) est pris dans une autre police
+   du thème qui l'a"
+  drawKey: key font: f on: c right: right top: top ink: ink paper: paper [
+    | parts x |
+    parts := key codePoints asArray collect: [:cp | | g |
+      g := f.
+      (f hasGlyphFor: cp) ifFalse: [
+        g := #(#code #sans #system) inject: f into: [:found :k | (found == f and: [(theme font: k) hasGlyphFor: cp]) ifTrue: [theme font: k] ifFalse: [found]]].
+      {String fromCodePoints: {cp}. g}].
+    x := right - (parts inject: 0 into: [:w :p | w + ((p at: 2) widthOf: p first)]).
+    parts do: [:p | | g |
+      g := p at: 2.
+      g draw: p first on: c atX: x y: top + (cellH - g height // 2) ink: ink paper: paper.
+      x := x + (g widthOf: p first)]
+  ]
   "triangle plein pointé vers la droite (sous-menu), ou vers le haut / le bas (défilement)"
   triangle: c x: x y: y size: s color: ink [
     0 to: s do: [:i | c fill: (Rect x: x + i y: y - s + i width: 1 height: (s - i) * 2 + 1) color: ink]
@@ -432,7 +513,7 @@ Object subclass: PixelLook [
         ifTrue: [ | px |
           px := theme px: 16.
           px > (h - 2) ifTrue: [px := h - 2].
-          c draw: (Icons form: #logo size: px palette: self iconPalette background: p) atX: r left + ((r width - px) // 2) y: h - 1 - px // 2]
+          c draw: (Icons form: #logo size: px palette: self iconPalette background: p) atX: r left + ((r width - px) // 2) y: (h - 1 - px) // 2]
         ifFalse: [(s at: 3) == #sep
           ifTrue: [c fill: (Rect x: r left + (r width // 2) y: 3 width: 1 height: h - 7) color: (theme color: #mid)]
           ifFalse: [
@@ -515,5 +596,5 @@ Object subclass: PixelLook [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Attr Color Fonts Form IconPalette Icons Object OrderedCollection Path PixelCanvas Rasterizer
-  Rect"
+"requires: Array Attr Color Fonts Form IconPalette Icons Object OrderedCollection Path PixelCanvas PopupMenu
+  Rasterizer Rect String"

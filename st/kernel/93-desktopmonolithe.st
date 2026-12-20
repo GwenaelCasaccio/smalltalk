@@ -84,10 +84,12 @@ View subclass: TornMenu [
     es doWithIndex: [:e :i | | a |
       a := (i = selection and: [self hasFocus]) ifTrue: [t menuSelected] ifFalse: [t menu].
       (e value == #disabled and: [a == t menu]) ifTrue: [a := Attr fg: 8 bg: 7].
-      c text: ' ' , e key x: 0 y: i - 1 width: c width attr: a].
+      e value == #separator
+        ifTrue: [c text: (String new: c width withAll: $-) x: 0 y: i - 1 width: c width attr: (Attr fg: 8 bg: 7)]
+        ifFalse: [c text: ' ' , e key x: 0 y: i - 1 width: c width attr: a]].
     c isDecorating ifFalse: [^self].
     c decorate: #menu rect: (Rect x: 0 y: -1 width: c width height: c height + 2) data: {
-      ((1 to: es size) collect: [:i | | e | e := es at: i. {e key. e value == #disabled ifTrue: [#disabled] ifFalse: [#item]. i = selection and: [self hasFocus]}]) asArray.
+      ((1 to: es size) collect: [:i | | e | e := es at: i. {e key. e value == #disabled ifTrue: [#disabled] ifFalse: [e value == #separator ifTrue: [#sep] ifFalse: [#item]]. i = selection and: [self hasFocus]}]) asArray.
       false. false}
   ]
   run: i [
@@ -96,7 +98,7 @@ View subclass: TornMenu [
     (i between: 1 and: e size) ifFalse: [^false].
     selection := i.
     self invalidate.
-    (e at: i) value == #disabled ifFalse: [(e at: i) value value].
+    ((e at: i) value == #disabled or: [(e at: i) value == #separator]) ifFalse: [(e at: i) value value].
     ^true
   ]
   handleKey: ev [
@@ -161,22 +163,61 @@ Desktop extend [
       {(I18n ui: 'Mém'). live * 1000 // max min: 1000. live printString , '/' , max printString , ' Mo'}.
       {(days at: d dayOfWeek) , ' ' , d day printString , ' ' , (months at: d month) , ' ' , d hour printString , ':' , (d minute < 10 ifTrue: ['0'] ifFalse: ['']) , d minute printString}}
   ]
-  "menus verticaux de NeXT : les menus de l'application, chacun en sous-menu"
+  "menus de la barre : ceux de l'application, puis à l'écran natif Fenêtre et Aide du bureau"
+  barMenusOf: app [
+    | r |
+    r := app menuBar asOrderedCollection.
+    self isNative ifFalse: [^r asArray].
+    #('Fenêtre' 'Aide') do: [:n | (r includes: n) ifFalse: [r add: n]].
+    ^r asArray
+  ]
+  "entrées du menu aName : celles de l'application, puis (écran natif) celles du bureau pour Fenêtre
+   et Aide, après un trait"
+  menuEntriesFor: aName of: app [
+    | es extra |
+    es := (app menuBar includes: aName) ifTrue: [app menuEntriesFor: aName] ifFalse: [#()].
+    self isNative ifFalse: [^es].
+    extra := aName = 'Fenêtre'
+      ifTrue: [self windowMenuEntries]
+      ifFalse: [aName = 'Aide' ifTrue: [self helpMenuEntries] ifFalse: [#()]].
+    extra isEmpty ifTrue: [^es].
+    ^es isEmpty ifTrue: [extra] ifFalse: [es asArray , {'' -> #separator} , extra]
+  ]
+  windowMenuEntries [
+    | r |
+    r := OrderedCollection new.
+    r add: (I18n ui: (mode == #floating ifTrue: ['Paver (F2)'] ifFalse: ['Fenêtres flottantes (F2)'])) -> [self toggleMode].
+    self active isNil ifFalse: [
+      r add: (I18n ui: 'Plein écran (F3)') -> [self toggleZoom].
+      r add: (I18n ui: 'Fermer la fenêtre (F4)') -> [self close: self active]].
+    opened size > 1 ifTrue: [r add: (I18n ui: 'Fenêtre suivante (F8)') -> [self cycleWindows: 1]].
+    ^r asArray
+  ]
+  helpMenuEntries [
+    ^{(I18n ui: 'Aide (F1)') -> [self showHelp].
+      (I18n ui: 'Tutoriels (Shift-F1)') -> [self showTutorials].
+      (I18n ui: 'Commandes… (Alt-X)') -> [self openPalette]}
+  ]
+  "menus verticaux de NeXT : les menus de l'application, chacun en sous-menu, sous un titre ;
+   un sous-menu s'ouvre à droite de son parent (cascade)"
   openVerticalMenu [
     | app |
+    self isCompositor ifFalse: [^self deferUI: [self openVerticalMenu]].
     app := self activeApplication.
     app isNil ifTrue: [^self openMainMenu].
-    self openMenu: (app menuBar collect: [:n | (I18n ui: n) -> (self tearOffEntries: (app menuEntriesFor: n) named: n for: app) asArray]) asArray
-      atX: 0 y: 1
+    self openMenu: ((self barMenusOf: app) collect: [:n | (I18n ui: n) -> (self tearOffEntries: (self menuEntriesFor: n of: app) named: n for: app) asArray]) asArray
+        , {(I18n ui: 'Quitter (Ctrl-Q)') -> [self quit]}
+      atX: 0 y: 1.
+    overlay style: #vertical title: app appName
   ]
   "à l'écran natif, chaque menu finit par « Détacher » (l'initiale » ne cache aucune entrée)"
   tearOffEntries: entries named: aName for: app [
     self isNative ifFalse: [^entries].
-    ^entries asArray , {(I18n ui: '» Détacher') -> [self tearOff: aName for: app]}
+    ^entries asArray , {'' -> #separator. (I18n ui: '» Détacher') -> [self tearOff: aName for: app]}
   ]
   tearOff: aName for: app [
     | w es |
-    es := [app menuEntriesFor: aName].
+    es := [self menuEntriesFor: aName of: app].
     w := self open: (TornMenu on: es) title: (I18n ui: aName).
     w floatBounds: (self clampFloat: (Rect x: 2 y: 2
       width: (es value inject: 12 into: [:m :e | m max: (Utf8 columnsOf: e key) + 4])
@@ -410,4 +451,6 @@ Application subclass: PreferencesTool [
 Eval [ Application register: PreferencesTool ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Application Array Attr Button Constraint Desktop Dictionary Horizontal I18n Key Label Object OrderedCollection RadioSet Rect ScrollView Theme UiSettings Utf8 Vertical View Window"
+"requires: Application Array Attr Button Constraint DateTime Desktop Dictionary Horizontal I18n Key Label
+  Object OrderedCollection Process Processor RadioSet Rect ScrollView Smalltalk String Theme UiSettings Utf8
+  Vertical View Window"

@@ -234,8 +234,70 @@ TestCase subclass: NativeDesktopTest [
     (self expect: desktop menuStyle) to equal: #vertical.
     (self expect: (desktop topBarSegments anySatisfy: [:s | (s at: 3) == #menu])) to beFalse.
     es := desktop tearOffEntries: {'Copier' -> [nil]} named: 'Edit' for: nil.
-    (self expect: es size) to equal: 2.
+    (self expect: es size) to equal: 3.
+    (self expect: (es at: 2) value) to equal: #separator.
     (self expect: es last key) to equal: (I18n ui: '» Détacher')
+  ]
+  "menus des maquettes : traits sautés, raccourcis du GEM, largeur compacte, données du dessin"
+  testMenuSeparatorsAndShortcuts [
+    | n m deco |
+    n := 0.
+    m := PopupMenu entries: {'' -> #separator. 'Faire (Ctrl-D)' -> [n := n + 1]. '' -> #separator. 'Variables (types)' -> [nil]. 'Off' -> #disabled}.
+    (self expect: m selection) to equal: 2.
+    m select: 3.
+    (self expect: m selection) to equal: 4.
+    m select: 1.
+    (self expect: m selection) to equal: 2.
+    m close: (m entries at: 1).
+    (self expect: n) to equal: 0.
+    (self expect: (PopupMenu shortcutOf: 'Faire (Ctrl-D)')) to equal: 'Ctrl-D'.
+    (self expect: (PopupMenu shortcutOf: 'Variables (types)')) to beNil.
+    (self expect: (PopupMenu shortcutOf: 'Paver (F2)')) to equal: 'F2'.
+    (self expect: (PopupMenu gemShortcutOf: 'Ctrl-D')) to equal: '^D'.
+    (self expect: (PopupMenu gemShortcutOf: 'Maj-Ctrl-D')) to equal: '⇧^D'.
+    (self expect: (PopupMenu gemShortcutOf: 'Alt-T')) to equal: '◆T'.
+    (self expect: (PopupMenu gemShortcutOf: 'F2')) to equal: 'F2'.
+    (self expect: (PopupMenu nextLetterOf: 'Ctrl-D')) to equal: 'd'.
+    (self expect: (PopupMenu nextLetterOf: 'Maj-Ctrl-D')) to equal: 'D'.
+    m compact: true.
+    (self expect: m preferredWidth) to equal: 27.
+    (self expect: m preferredHeight) to equal: 5.
+    desktop draw.
+    desktop syncUI: [desktop openMenu: m entries atX: 2 y: 1].
+    desktop draw.
+    deco := desktop screen decorations detect: [:d | d first == #menu].
+    (self expect: ((deco at: 4) first collect: [:r | r at: 2]) asArray) to equal: #(#sep #item #sep #item #disabled).
+    (self expect: (deco at: 4) size) to equal: 5.
+    (self expect: ((deco at: 4) at: 4)) to equal: #bar.
+    (self expect: (PixelLook isValid: #menu data: (deco at: 4))) to beTrue
+  ]
+  "menus de NeXT : titre, sous-menu ouvert à droite de son parent qui reste montré, lettre du
+   raccourci, retour au parent par un clic"
+  testCascadeMenu [
+    | n m ls |
+    n := 0.
+    m := PopupMenu entries: {'Fichier' -> {'Ouvrir (Ctrl-O)' -> [n := n + 1]}. 'Évaluer' -> {'Faire (Ctrl-D)' -> [n := n + 10]}}.
+    m compact: true.
+    m style: #vertical title: 'Workspace'.
+    m fitAtX: 0 y: 1 in: (Rect x: 0 y: 0 width: 70 height: 24).
+    (self expect: m levels size) to equal: 1.
+    m select: 2.
+    m enter: (m entries at: 2) value.
+    ls := m levels.
+    (self expect: ls size) to equal: 2.
+    (self expect: ((ls at: 2) at: 2)) to equal: 'Évaluer'.
+    "le sous-menu à droite du parent, son titre à la hauteur de son entrée (rangée 2 : titre, Fichier, Évaluer)"
+    (self expect: ((ls at: 2) at: 3)) to equal: (m widthOf: ls first first title: 'Workspace') + 1.
+    (self expect: ((ls at: 2) at: 4)) to equal: 2.
+    (self expect: m bounds width) to equal: ((ls at: 2) at: 3) + (m widthOf: (ls at: 2) first title: 'Évaluer').
+    m handleKey: $d value.
+    (self expect: n) to equal: 10.
+    m enter: {'X' -> [nil]}.
+    (self expect: m levels size) to equal: 3.
+    "un clic dans le premier niveau (Fichier) y revient : les sous-menus se ferment"
+    m handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: 0 x: 1 y: 1 mods: 0)).
+    (self expect: m levels size) to equal: 1.
+    (self expect: m selection) to equal: 1
   ]
   "un menu détaché : une fenêtre dont les entrées agissent"
   testTornMenu [

@@ -652,6 +652,8 @@ Object subclass: Font [
     cp < 256 ifFalse: [^face glyphFor: cp].
     ^(latin at: cp + 1) ifNil: [latin at: cp + 1 put: (face glyphFor: cp)]
   ]
+  "la police a-t-elle un glyphe pour cp (autre que .notdef) ?"
+  hasGlyphFor: cp [ ^(self glyphIndexFor: cp) > 0 ]
   "largeur d'une cellule (police à chasse fixe : avance de '0')"
   cellWidth [ ^(self advanceOf: (face glyphFor: 48)) ceiling ]
 
@@ -858,4 +860,5 @@ Object subclass: Fonts [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array ByteArray Character Color Dictionary Error Form Fs Object OrderedCollection Path PixelCanvas RasterError Rasterizer String WriteStream"
+"requires: Array ByteArray Character Color Dictionary Error Form Fs Object OrderedCollection Path PixelCanvas
+  RasterError Rasterizer String WriteStream"

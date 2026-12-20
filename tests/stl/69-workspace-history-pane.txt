@@ -23,7 +23,7 @@ Transcript show: 'x'
 1/0
 3 + 4  ×2
 100 factorial printString size
- ≡  Workspace  Fichier  Édition  Exécution  Code  Affichage │ 1:Workspace                            flottant
+ ≡  Workspace  Fichier  Édition  Évaluer  Fenêtre │ 1:Workspace                                      flottant
 
   ╔═ Workspace ══════════════════════════════════════════════════×═╗
   ║x := 1                                         │Variables (1)   ║

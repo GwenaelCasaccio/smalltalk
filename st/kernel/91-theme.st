@@ -629,4 +629,5 @@ Object subclass: CellPainter [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Attr Character Color Dictionary Error Fonts Form IdentityDictionary IdentitySet Object OrderedCollection PixelCanvas PixelLook Platform Rect Smalltalk String Utf8 WriteStream"
+"requires: Array Attr Character Color Dictionary Error Fonts Form IdentityDictionary IdentitySet Object
+  OrderedCollection PixelCanvas PixelLook Platform Rect Screen Smalltalk String Utf8 WriteStream"

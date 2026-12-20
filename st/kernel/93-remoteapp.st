@@ -365,6 +365,8 @@ Application subclass: RemoteApplication [
     act visible: [:app | visible].
     act enabled: [:app | enabled].
     (a at: 7) == true ifTrue: [act checked: [:app | checked]].
+    "10e champ (s'il y est) : l'action commence un groupe de son menu"
+    act startsGroup: (a size >= 10 and: [(a at: 10) == true]).
     ^act
   ]
   "powerbox : un fichier choisi dans le dialogue des fichiers (ou donné par qui l'ouvre) est accordé
@@ -398,6 +400,7 @@ Application subclass: RemoteApplication [
   menuEntry: e ask: id path: p [
     (e at: 2) isArray ifTrue: [^(e at: 1) -> (self menuEntries: (e at: 2) ask: id path: p)].
     (e at: 2) = 'disabled' ifTrue: [^(e at: 1) -> #disabled].
+    (e at: 2) = 'separator' ifTrue: [^'' -> #separator].
     ^(e at: 1) -> [self answer: id value: p]
   ]
   noteAck: n [
@@ -614,7 +617,7 @@ Object subclass: RemoteAppServer [
   menuSpec: entries [
     ^entries asArray collect: [:e |
       {e key displayString.
-       e value isArray ifTrue: [self menuSpec: e value] ifFalse: [e value == #disabled ifTrue: ['disabled'] ifFalse: ['run']]}]
+       e value isArray ifTrue: [self menuSpec: e value] ifFalse: [e value == #disabled ifTrue: ['disabled'] ifFalse: [e value == #separator ifTrue: ['separator'] ifFalse: ['run']]]}]
   ]
   notifyHost: aMethod with: args [ channel notify: aMethod arguments: args ]
   "actions de l'application, telles que l'hôte les montre"
@@ -635,7 +638,8 @@ Object subclass: RemoteAppServer [
       test value: [a isEnabledFor: app].
       a isCheckable.
       test value: [a isCheckedFor: app].
-      (app keymap sequencesFor: a name) asArray collect: [:q | q printString]}
+      (app keymap sequencesFor: a name) asArray collect: [:q | q printString].
+      a startsGroup}
   ]
   "un message posé hors d'un événement (minuterie…) part au prochain envoi"
   noteMessage: aString [ ]
@@ -770,7 +774,7 @@ FileDialog class extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Application Array Delay Desktop Dictionary Domain DomainSpec Error IdentityDictionary MouseEvent
-  Object OrderedCollection Rect RpcChannel RpcVmTransport Screen Semaphore View Window Action ActionSet
-  BlockClosure Character FileDialog Keymap PromptBox String SystemClipboard TextView FileAccess FileAccessPort
-  Primitive Process RemotePort Key PixelLook Theme"
+"requires: Action ActionSet Application Array BlockClosure Character Delay Desktop Dictionary Domain
+  DomainSpec Error FileAccess FileAccessPort FileDialog IdentityDictionary Key Keymap MouseEvent Object
+  OrderedCollection PixelLook Primitive Process PromptBox Rect RemotePort RpcChannel RpcVmTransport Screen
+  Semaphore String SystemClipboard TextView Theme View Window"
