@@ -214,7 +214,7 @@ TestCase subclass: SysLispTest [
     <timeout: 600000>
     | c defs before booted other name |
     c := self runtime.
-    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect #SysRtWorld).
+    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect #SysRtWorld #SysRtSched).
     booted := SysRuntime isBooted.
     other := booted ifTrue: [#lisp] ifFalse: [#smalltalk].
     SysRuntime moduleNames do: [:m | (self expect: m -> (c modeOf: m)) to equal: m -> (booted ifTrue: [#smalltalk] ifFalse: [#lisp])].
@@ -415,6 +415,39 @@ TestCase subclass: SysLispTest [
           (seen includesKey: n) ifTrue: [dups add: n -> {seen at: n. m}] ifFalse: [seen at: n put: m]]]].
     (self expect: seen size) to beAtLeast: 300.
     (self expect: dups asArray) to equal: #()
+  ]
+  "processus et ordonnanceur (module de 46-sched, 49-irq et 59-step, étape 8) : ordre strict des
+   priorités, sémaphores, suspension et reprise, fin et ensure, délais virtuels, appel système"
+  schedWorkload: suffix [
+    | r log sem p q done slice |
+    r := OrderedCollection new. log := OrderedCollection new.
+    slice := Processor timeSlice. Processor timeSlice: 0.
+    [sem := Semaphore new.
+     p := [log add: #p1. sem wait. log add: #p2] forkAt: Processor activePriority + 1.
+     q := [log add: #q1. sem signal. log add: #q2] forkAt: Processor activePriority - 1.
+     log add: #main. Processor yield.
+     sem signal. log add: #signaled.
+     done := Semaphore new. [log add: #low. done signal] forkAt: Processor activePriority - 1.
+     done wait.
+     r add: log asArray.
+     p := [Semaphore new wait] fork. Processor yield.
+     r add: p isSuspended; add: p isTerminated.
+     p suspend. r add: p isSuspended. p resume. p terminate. r add: p isTerminated.
+     done := Semaphore new.
+     p := [[Semaphore new wait] ensure: [log add: #ensured. done signal]] fork. Processor yield.
+     p terminate. done wait. r add: log last.
+     done := 0. 1 to: 5 do: [:i | [(Delay forMilliseconds: i) wait. done := done + 1] fork].
+     (Delay forMilliseconds: 20) wait. r add: done.
+     r add: (Processor activeProcess priority); add: (Semaphore forMutualExclusion critical: [#crit]).
+     r add: ((Fs sys: 99999 a: '' b: '') < 0)]
+        ensure: [Processor timeSlice: slice].
+    ^r asArray
+  ]
+  testRuntimeSchedAgreesWithTheLisp [
+    <timeout: 300000>
+    | r |
+    r := self lispAndSmalltalk: #(#SysRtSched) do: [:mode | self schedWorkload: mode].
+    (self expect: r last) to equal: r first
   ]
   "primitives de base appelées par perform: (les chemins rapides des bytecodes ne passent pas par elles)"
   primsWorkload [

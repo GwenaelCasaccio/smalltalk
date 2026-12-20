@@ -29,7 +29,7 @@ Object subclass: SysRuntime [
   ]
   "le runtime a été construit avec l'objet de l'amorçage (pas sous ST_BOOT_LISP=1)"
   SysRuntime class >> isBooted [ ^LispEnvironment runtime fileNames anySatisfy: [:n | n startsWith: 'boot/'] ]
-  SysRuntime class >> moduleNames [ ^#(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect #SysRtWorld) ]
+  SysRuntime class >> moduleNames [ ^#(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect #SysRtWorld #SysRtSched) ]
   SysRuntime class >> sourceOf: aModuleName [
     aModuleName = #SysRtUnicode ifTrue: [^self unicodeSource].
     aModuleName = #SysRtNumbers ifTrue: [^self numbersSource].
@@ -44,6 +44,7 @@ Object subclass: SysRuntime [
     aModuleName = #SysRtObject ifTrue: [^self objectSource].
     aModuleName = #SysRtReflect ifTrue: [^self reflectSource].
     aModuleName = #SysRtWorld ifTrue: [^self worldSource].
+    aModuleName = #SysRtSched ifTrue: [^self schedSource].
     ^SysCompileError new signal: 'module du runtime inconnu : ' , aModuleName
   ]
   "un compilateur qui a installé les modules (pour en changer le mode)"
@@ -6466,6 +6467,620 @@ Object subclass: SysRuntime [
   SysRtWorld class >> mSource [ <constant> ^8 ]
   SysRtWorld class >> bootOpFetch [ <constant> ^21 ]
   SysRtWorld class >> fmtPtr [ <constant> ^0 ]
+]' ]
+  "46-sched.lisp, 49-irq.lisp et 59-step.lisp : processus, ordonnanceur, sémaphores, appels système, interruptions, pas à pas ; étape 8 (#308) ; restent en Lisp les fonctions qui prennent l'adresse d'une fonction (st-retune!, run-prim6!, prim-dispatch-init!), les tables de primitives (run-prim3!, run-prim-group!, run-prim-dispatch!) et celles de l'invariant inv-no-stepping"
+  SysRuntime class >> schedSource [ ^'SysModule subclass: SysRtSched [
+  SysRtSched class >> procState: p [
+    <lisp: ''proc-state''>
+    <arg: #p type: ''Oop''>
+    ^self intVal: (self oopAt: p i: 2)
+  ]
+  SysRtSched class >> procPrio: p [
+    <lisp: ''proc-prio''>
+    <arg: #p type: ''Oop''>
+    ^self intVal: (self oopAt: p i: 1)
+  ]
+  SysRtSched class >> readyAdd: p [
+    <lisp: ''ready-add!''>
+    <arg: #p type: ''Oop''>
+    | n j |
+    ((Lisp at: ''st-ready'') = 0 or: [(Lisp at: ''st-ready-n'') >= (self oopSize: (Lisp at: ''st-ready''))]) ifTrue: [n := Lisp call: ''array-new'' with: ((Lisp at: ''st-ready'') = 0 ifTrue: [64] ifFalse: [2 * (self oopSize: (Lisp at: ''st-ready''))]). j := 0. [j < (Lisp at: ''st-ready-n'')] whileTrue: [Lisp call: ''oop-at-put!'' with: n with: j with: (self oopAt: (Lisp at: ''st-ready'') i: j). j := j + 1]. Lisp at: ''st-ready'' put: n].
+    Lisp call: ''oop-at-put!'' with: (Lisp at: ''st-ready'') with: (Lisp at: ''st-ready-n'') with: p.
+    Lisp at: ''st-ready-n'' put: (Lisp at: ''st-ready-n'') + 1
+  ]
+  SysRtSched class >> readyRemove: p [
+    <lisp: ''ready-remove!''>
+    <arg: #p type: ''Oop''>
+    | i |
+    i := 0.
+    [i < (Lisp at: ''st-ready-n'')] whileTrue: [(self oopAt: (Lisp at: ''st-ready'') i: i) = p ifTrue: [Lisp at: ''st-ready-n'' put: (Lisp at: ''st-ready-n'') - 1. Lisp call: ''oop-at-put!'' with: (Lisp at: ''st-ready'') with: i with: (self oopAt: (Lisp at: ''st-ready'') i: (Lisp at: ''st-ready-n'')). Lisp call: ''oop-at-put!'' with: (Lisp at: ''st-ready'') with: (Lisp at: ''st-ready-n'') with: (Lisp at: ''st-nil''). i := (Lisp at: ''st-ready-n'')] ifFalse: [i := i + 1]]
+  ]
+  SysRtSched class >> procSetState: p s: s [
+    <lisp: ''proc-set-state!''>
+    <arg: #p type: ''Oop''>
+    | v old |
+    (s = 3 or: [s = 4]) ifTrue: [self allocReset: p].
+    v := self oopAt: p i: 2.
+    old := (self isInt: v) ifTrue: [self intVal: v] ifFalse: [0].
+    (old = 1 and: [s ~= 1]) ifTrue: [self readyRemove: p].
+    (old ~= 1 and: [s = 1]) ifTrue: [self readyAdd: p].
+    ^Lisp call: ''oop-at-put!'' with: p with: 2 with: (self stInt: s)
+  ]
+  SysRtSched class >> procReady: p [
+    <lisp: ''proc-ready!''>
+    <arg: #p type: ''Oop''>
+    Lisp at: ''proc-seq'' put: (Lisp at: ''proc-seq'') + 1.
+    Lisp call: ''oop-at-put!'' with: p with: 4 with: (self stInt: (Lisp at: ''proc-seq'')).
+    ^self procSetState: p s: 1
+  ]
+  SysRtSched class >> procReadyFront: p [
+    <lisp: ''proc-ready-front!''>
+    <arg: #p type: ''Oop''>
+    Lisp at: ''proc-front'' put: (Lisp at: ''proc-front'') - 1.
+    Lisp call: ''oop-at-put!'' with: p with: 4 with: (self stInt: (Lisp at: ''proc-front'')).
+    ^self procSetState: p s: 1
+  ]
+  SysRtSched class >> isProcMain [
+    <lisp: ''proc-main?''>
+    ^(Lisp at: ''ip-proc'') = 0 or: [(self oopAt: (Lisp at: ''ip-proc'') i: 6) = (self stInt: 1)]
+  ]
+  SysRtSched class >> curPrio [
+    <lisp: ''cur-prio''>
+    (Lisp at: ''ip-proc'') = 0 ifTrue: [^(Lisp at: ''default-priority'')].
+    ^self procPrio: (Lisp at: ''ip-proc'')
+  ]
+  SysRtSched class >> procsAdd: p [
+    <lisp: ''procs-add!''>
+    <arg: #p type: ''Oop''>
+    | i placed n j |
+    i := 0.
+    placed := 0.
+    [placed not and: [i < (self oopSize: (Lisp at: ''st-procs''))]] whileTrue: [(self oopAt: (Lisp at: ''st-procs'') i: i) = (Lisp at: ''st-nil'') ifTrue: [Lisp call: ''oop-at-put!'' with: (Lisp at: ''st-procs'') with: i with: p. placed := 1]. i := i + 1].
+    placed not ifTrue: [n := Lisp call: ''array-new'' with: 2 * (self oopSize: (Lisp at: ''st-procs'')). j := 0. [j < (self oopSize: (Lisp at: ''st-procs''))] whileTrue: [Lisp call: ''oop-at-put!'' with: n with: j with: (self oopAt: (Lisp at: ''st-procs'') i: j). j := j + 1]. Lisp call: ''oop-at-put!'' with: n with: (self oopSize: (Lisp at: ''st-procs'')) with: p. Lisp at: ''st-procs'' put: n. ^0].
+    ^0
+  ]
+  SysRtSched class >> procsRemove: p [
+    <lisp: ''procs-remove!''>
+    <arg: #p type: ''Oop''>
+    | i |
+    i := 0.
+    [i < (self oopSize: (Lisp at: ''st-procs''))] whileTrue: [(self oopAt: (Lisp at: ''st-procs'') i: i) = p ifTrue: [Lisp call: ''oop-at-put!'' with: (Lisp at: ''st-procs'') with: i with: (Lisp at: ''st-nil'')]. i := i + 1]
+  ]
+  SysRtSched class >> schedEnsureMain [
+    <lisp: ''sched-ensure-main!''>
+    | pc p |
+    (Lisp at: ''ip-proc'') = 0 ifTrue: [pc := Lisp call: ''find-class'' with: ''Process''. pc = 0 ifTrue: [^0]. (Lisp at: ''st-procs'') = 0 ifTrue: [Lisp at: ''st-procs'' put: (Lisp call: ''array-new'' with: 64)]. p := Lisp call: ''new-instance'' with: pc. Lisp call: ''oop-at-put!'' with: p with: 1 with: (self stInt: (Lisp at: ''default-priority'')). Lisp call: ''oop-at-put!'' with: p with: 2 with: (self stInt: 2). Lisp call: ''oop-at-put!'' with: p with: 4 with: (self stInt: 0). Lisp call: ''oop-at-put!'' with: p with: 6 with: (self stInt: 1). (Lisp at: ''st-sys-early'') ~= 0 ifTrue: [Lisp call: ''oop-at-put!'' with: p with: 9 with: (Lisp at: ''st-sys-early'')]. Lisp at: ''st-sys-early'' put: 0. self procsAdd: p. Lisp at: ''alloc-mark'' put: (Lisp call: ''alloc-total''). Lisp at: ''ip-proc'' put: p. Lisp call: ''proc-note-vat!''. ^1].
+    ^1
+  ]
+  SysRtSched class >> schedPick [
+    <lisp: ''sched-pick''>
+    <var: #best type: ''Oop''>
+    <returns: ''Oop''>
+    | best i p |
+    best := (0) as: ''Oop''.
+    i := 0.
+    [i < (Lisp at: ''st-ready-n'')] whileTrue: [p := self oopAt: (Lisp at: ''st-ready'') i: i. (p ~= (Lisp at: ''st-nil'') and: [(self procState: p) = 1]) ifTrue: [(best = 0 or: [((self procPrio: p) > (self procPrio: best)) or: [(self procPrio: p) = (self procPrio: best) and: [(self intVal: (self oopAt: p i: 4)) < (self intVal: (self oopAt: best i: 4))]]]) ifTrue: [best := p]]. i := i + 1].
+    ^best
+  ]
+  SysRtSched class >> schedSwitch: p [
+    <lisp: ''sched-switch!''>
+    <arg: #p type: ''Oop''>
+    p ~= (Lisp at: ''ip-proc'') ifTrue: [p ~= (Lisp at: ''st-idle-proc'') ifTrue: [Lisp at: ''st-idle-gc-done'' put: 0]. Lisp call: ''ctx-save!''. self allocAttribute. Lisp call: ''oop-at-put!'' with: (Lisp at: ''ip-proc'') with: 0 with: (Lisp at: ''ip-ctx''). Lisp call: ''ctx-escape-chain!'' with: (Lisp at: ''ip-ctx''). Lisp call: ''oop-at-put!'' with: (Lisp at: ''ip-proc'') with: 7 with: (self stInt: (Lisp at: ''st-irq-mask'')). Lisp at: ''ip-proc'' put: p. Lisp call: ''proc-note-vat!''. self allocCheck. Lisp call: ''ctx-load!'' with: (self oopAt: p i: 0). (self oopAt: p i: 7) = (self stInt: 1) ifTrue: [Lisp at: ''st-irq-mask'' put: 1] ifFalse: [self stIrqUnmask]].
+    ^self procSetState: p s: 2
+  ]
+  SysRtSched class >> stSysResult [
+    <lisp: ''st-sys-result''>
+    <returns: ''Oop''>
+    (Lisp at: ''ip-proc'') ~= 0 ifTrue: [^self oopAt: (Lisp at: ''ip-proc'') i: 9].
+    (Lisp at: ''st-sys-early'') = 0 ifTrue: [^(Lisp at: ''st-nil'')].
+    ^(Lisp at: ''st-sys-early'')
+  ]
+  SysRtSched class >> stSysResult: s [
+    <lisp: ''st-sys-result!''>
+    <arg: #s type: ''Oop''>
+    (Lisp at: ''ip-proc'') = 0 ifTrue: [Lisp at: ''st-sys-early'' put: s. ^0].
+    ^Lisp call: ''oop-at-put!'' with: (Lisp at: ''ip-proc'') with: 9 with: s
+  ]
+  SysRtSched class >> stSysCapture [
+    <lisp: ''st-sys-capture!''>
+    | len s |
+    len := Sys op: 20 p1: 0 l1: 0 p2: 0 l2: 0.
+    len = 0 ifTrue: [^self stSysResult: (Lisp at: ''st-nil'')].
+    Lisp call: ''gc-ensure!'' with: 32 + len.
+    s := Lisp call: ''oop-alloc'' with: (Lisp at: ''cls-string'') with: self fmtBytes with: len.
+    Sys op: 21 p1: s + 24 l1: len p2: 0 l2: 0.
+    ^self stSysResult: s
+  ]
+  SysRtSched class >> isStrOrNil: o [
+    <lisp: ''str-or-nil?''>
+    <arg: #o type: ''Oop''>
+    ^o = (Lisp at: ''st-nil'') or: [Lisp call: ''bytes-obj?'' with: o]
+  ]
+  SysRtSched class >> isStSysArgsOk: argc k: k [
+    <lisp: ''st-sys-args-ok?''>
+    ^(self isInt: (self arg: argc i: 1)) and: [((self intVal: (self arg: argc i: 1)) ~= 89) and: [(self isStrOrNil: (self arg: argc i: 2)) and: [self isStrOrNil: (self arg: argc i: 3)]]]
+  ]
+  SysRtSched class >> sysPtr: o [
+    <lisp: ''sys-ptr''>
+    <arg: #o type: ''Oop''>
+    <returns: ''Oop''>
+    o = (Lisp at: ''st-nil'') ifTrue: [^(0) as: ''Oop''].
+    ^o + 24
+  ]
+  SysRtSched class >> sysLen: o [
+    <lisp: ''sys-len''>
+    <arg: #o type: ''Oop''>
+    o = (Lisp at: ''st-nil'') ifTrue: [^0].
+    ^self oopSize: o
+  ]
+  SysRtSched class >> stSysPrim: argc dir: dir [
+    <lisp: ''st-sys-prim!''>
+    <arg: #dir type: ''Oop''>
+    | op a b st |
+    dir ifTrue: [Sys op: 36 p1: (self sysPtr: dir) l1: (self sysLen: dir) p2: 0 l2: 0].
+    op := self arg: argc i: 1.
+    a := self arg: argc i: 2.
+    b := self arg: argc i: 3.
+    st := Sys op: (self intVal: op) p1: (self sysPtr: a) l1: (self sysLen: a) p2: (self sysPtr: b) l2: (self sysLen: b).
+    self stSysCapture.
+    ^self primReturn: argc v: (self stInt: st)
+  ]
+  SysRtSched class >> normalizePath: argc [
+    <lisp: ''normalize-path!''>
+    <returns: ''Oop''>
+    | len p i o start l k s |
+    len := self oopSize: (self arg: argc i: 0).
+    Lisp call: ''gc-ensure!'' with: len + 64.
+    (Lisp at: ''path-buf-cap'') < len ifTrue: [Lisp at: ''path-buf'' put: (Lisp call: ''malloc'' with: len + 64). Lisp at: ''path-buf-cap'' put: len + 64].
+    p := self arg: argc i: 0.
+    i := 0.
+    o := 0.
+    [i < len] whileTrue: [[i < len and: [(self oopByteAt: p i: i) = 47]] whileTrue: [i := i + 1]. start := i. [i < len and: [(self oopByteAt: p i: i) ~= 47]] whileTrue: [i := i + 1]. l := i - start. l = 0 ifTrue: [0] ifFalse: [(l = 1 and: [(self oopByteAt: p i: start) = 46]) ifTrue: [0] ifFalse: [(l = 2 and: [((self oopByteAt: p i: start) = 46) and: [(self oopByteAt: p i: start + 1) = 46]]) ifTrue: [[o > 0 and: [(Memory u8At: (Lisp at: ''path-buf'') + (o - 1)) ~= 47]] whileTrue: [o := o - 1]. o > 0 ifTrue: [o := o - 1]] ifFalse: [Memory u8At: (Lisp at: ''path-buf'') + o put: 47. o := o + 1. k := 0. [k < l] whileTrue: [Memory u8At: (Lisp at: ''path-buf'') + (o + k) put: (self oopByteAt: p i: start + k). k := k + 1]. o := o + l]]]].
+    o = 0 ifTrue: [Memory u8At: (Lisp at: ''path-buf'') + 0 put: 47. o := 1].
+    s := Lisp call: ''oop-alloc'' with: (Lisp at: ''cls-string'') with: self fmtBytes with: o.
+    Lisp call: ''memcpy'' with: s + 24 with: (Lisp at: ''path-buf'') with: o.
+    ^s
+  ]
+  SysRtSched class >> stInjectTrampoline [
+    <lisp: ''st-inject-trampoline!''>
+    | a |
+    (Lisp at: ''st-inject-method'') = 0 ifTrue: [a := Lisp call: ''asm-new'' with: 1 with: 0. Lisp call: ''asm-op!'' with: a with: self opPushTemp with: 0 with: 0. Lisp call: ''asm-op!'' with: a with: self opSend with: (Lisp call: ''asm-lit!'' with: a with: (Lisp call: ''st-symbol'' with: ''value'')) with: 0. Lisp call: ''asm-op!'' with: a with: self opPop with: 0 with: 0. Lisp call: ''asm-op!'' with: a with: self opDiscardReturn with: 0 with: 0. Lisp at: ''st-inject-method'' put: (Lisp call: ''asm-finish!'' with: a with: (Lisp call: ''st-symbol'' with: ''injected'') with: (Lisp at: ''cls-object'')). ^0].
+    ^0
+  ]
+  SysRtSched class >> schedIdleProc [
+    <lisp: ''sched-idle-proc!''>
+    <returns: ''Oop''>
+    | g a m p |
+    g := Lisp call: ''global-find'' with: ''Processor''.
+    ((Lisp call: ''find-class'' with: ''Process'') = 0 or: [g = 0]) ifTrue: [^(0) as: ''Oop''].
+    Lisp call: ''gc-ensure!'' with: 4096.
+    a := Lisp call: ''asm-new'' with: 0 with: 0.
+    Lisp call: ''asm-op!'' with: a with: self opPushSelf with: 0 with: 0.
+    Lisp call: ''asm-op!'' with: a with: self opSend with: (Lisp call: ''asm-lit!'' with: a with: (Lisp call: ''st-symbol'' with: ''primIdle'')) with: 0.
+    Lisp call: ''asm-op!'' with: a with: self opPop with: 0 with: 0.
+    Lisp call: ''asm-op!'' with: a with: self opJump with: 0 with: 0.
+    m := Lisp call: ''asm-finish!'' with: a with: (Lisp call: ''st-symbol'' with: ''idle'') with: (Lisp at: ''cls-object'').
+    p := Lisp call: ''new-instance'' with: (Lisp call: ''find-class'' with: ''Process'').
+    Lisp call: ''oop-at-put!'' with: p with: 0 with: (Lisp call: ''new-context'' with: m with: (self oopAt: (Lisp call: ''global-find'' with: ''Processor'') i: 1) with: (Lisp at: ''st-nil'') with: (Lisp at: ''st-nil'')).
+    Lisp call: ''oop-at-put!'' with: p with: 1 with: (self stInt: 0).
+    Lisp call: ''oop-at-put!'' with: p with: 3 with: (Lisp call: ''st-string'' with: ''idle'').
+    Lisp call: ''oop-at-put!'' with: p with: 6 with: (self stInt: 0).
+    self procReady: p.
+    self procsAdd: p.
+    Lisp at: ''st-idle-proc'' put: p.
+    ^p
+  ]
+  SysRtSched class >> schedReschedule [
+    <lisp: ''sched-reschedule!''>
+    <var: #p type: ''Oop''>
+    | p |
+    p := self schedPick.
+    (p = 0 and: [(Lisp at: ''st-idle-proc'') = 0 or: [(self procState: (Lisp at: ''st-idle-proc'')) = 5]]) ifTrue: [p := self schedIdleProc].
+    p = 0 ifTrue: [^Lisp call: ''st-fail!'' with: ''deadlock: no runnable process''].
+    ^self schedSwitch: p
+  ]
+  SysRtSched class >> schedTimeslice [
+    <lisp: ''sched-timeslice!''>
+    <var: #p type: ''Oop''>
+    | p |
+    (Lisp at: ''ip-proc'') ~= 0 ifTrue: [p := self schedPick. (p ~= 0 and: [(self procPrio: p) >= (self curPrio)]) ifTrue: [self procReady: (Lisp at: ''ip-proc''). ^self schedSwitch: p]. ^0].
+    ^0
+  ]
+  SysRtSched class >> stCheckDeadline [
+    <lisp: ''st-check-deadline!''>
+    ((Lisp at: ''st-next-deadline'') and: [(Sys clock) >= (Lisp at: ''st-next-deadline'')]) ifTrue: [Lisp at: ''st-next-deadline'' put: 0. Sys raise: self timerVector. ^Lisp call: ''st-retune!''].
+    ^0
+  ]
+  SysRtSched class >> stInputWake [
+    <lisp: ''st-input-wake!''>
+    (Lisp at: ''st-input-sem'') ifTrue: [self semSignal: (Lisp at: ''st-input-sem''). Lisp at: ''st-input-sem'' put: 0. ^Lisp call: ''st-retune!''].
+    ^0
+  ]
+  SysRtSched class >> stOnTick: n [
+    <lisp: ''st-on-tick''>
+    (Lisp at: ''prof-on'') ifTrue: [Lisp call: ''prof-sample!''].
+    self stCheckDeadline.
+    ((Lisp at: ''st-input-sem'') and: [Sys inputReady]) ifTrue: [self stInputWake. (Lisp at: ''st-irq-mask'') not ifTrue: [self schedPreempt]].
+    (Lisp at: ''st-quantum'') > 0 ifTrue: [Lisp at: ''st-slice-used'' put: (Lisp at: ''st-slice-used'') + (Lisp at: ''st-tick-period''). (Lisp at: ''st-slice-used'') >= (Lisp at: ''st-quantum'') ifTrue: [Lisp at: ''st-slice-used'' put: 0. Lisp at: ''st-slice-due'' put: 1]].
+    (Lisp at: ''st-slice-due'') ifTrue: [(Lisp at: ''st-irq-mask'') ifTrue: [Lisp at: ''st-irq-pending'' put: ((Lisp at: ''st-irq-pending'') bitOr: (1 << n)). ^0]. Lisp at: ''st-slice-due'' put: 0. ^self schedTimeslice].
+    ^0
+  ]
+  SysRtSched class >> schedPreempt [
+    <lisp: ''sched-preempt!''>
+    <var: #p type: ''Oop''>
+    | p |
+    (Lisp at: ''st-irq-mask'') ifTrue: [Lisp at: ''st-preempt-due'' put: 1. ^0].
+    p := self schedPick.
+    (p ~= 0 and: [(self procPrio: p) > (self curPrio)]) ifTrue: [self procReadyFront: (Lisp at: ''ip-proc''). ^self schedSwitch: p].
+    ^0
+  ]
+  SysRtSched class >> procFinishCurrent [
+    <lisp: ''proc-finish-current!''>
+    self procSetState: (Lisp at: ''ip-proc'') s: 5.
+    self procsRemove: (Lisp at: ''ip-proc'').
+    ^self schedReschedule
+  ]
+  SysRtSched class >> allocAttribute [
+    <lisp: ''alloc-attribute!''>
+    | now d a |
+    now := Lisp call: ''alloc-total''.
+    ((Lisp at: ''ip-proc'') ~= 0 and: [(self oopSize: (Lisp at: ''ip-proc'')) > (Lisp at: ''proc-budget'')]) ifTrue: [d := now - (Lisp at: ''alloc-mark''). a := self oopAt: (Lisp at: ''ip-proc'') i: (Lisp at: ''proc-alloc''). d > 0 ifTrue: [Lisp call: ''oop-at-put!'' with: (Lisp at: ''ip-proc'') with: (Lisp at: ''proc-alloc'') with: (self stInt: ((self isInt: a) ifTrue: [self intVal: a] ifFalse: [0]) + d)]].
+    Lisp at: ''alloc-mark'' put: now
+  ]
+  SysRtSched class >> allocCheck [
+    <lisp: ''alloc-check!''>
+    | a |
+    ((Lisp at: ''ip-proc'') ~= 0 and: [((self oopSize: (Lisp at: ''ip-proc'')) > (Lisp at: ''proc-budget'')) and: [self isInt: (self oopAt: (Lisp at: ''ip-proc'') i: (Lisp at: ''proc-budget''))]]) ifTrue: [a := self oopAt: (Lisp at: ''ip-proc'') i: (Lisp at: ''proc-alloc''). ((self isInt: a) and: [(self intVal: a) > (self intVal: (self oopAt: (Lisp at: ''ip-proc'') i: (Lisp at: ''proc-budget'')))]) ifTrue: [Lisp call: ''oop-at-put!'' with: (Lisp at: ''ip-proc'') with: (Lisp at: ''proc-alloc'') with: (self stInt: 0). ^Sys raise: (Lisp at: ''quota-vector'')]. ^0].
+    ^0
+  ]
+  SysRtSched class >> isAllocOver: bytes [
+    <lisp: ''alloc-over?''>
+    | a |
+    ((Lisp at: ''budgets-on'') and: [((Lisp at: ''ip-proc'') ~= 0) and: [((self oopSize: (Lisp at: ''ip-proc'')) > (Lisp at: ''proc-budget'')) and: [self isInt: (self oopAt: (Lisp at: ''ip-proc'') i: (Lisp at: ''proc-budget''))]]]) ifTrue: [self allocAttribute. a := self oopAt: (Lisp at: ''ip-proc'') i: (Lisp at: ''proc-alloc''). ^(((self isInt: a) ifTrue: [self intVal: a] ifFalse: [0]) + bytes) > (self intVal: (self oopAt: (Lisp at: ''ip-proc'') i: (Lisp at: ''proc-budget'')))].
+    ^0
+  ]
+  SysRtSched class >> allocReset: p [
+    <lisp: ''alloc-reset!''>
+    <arg: #p type: ''Oop''>
+    (p ~= 0 and: [(self oopSize: p) > (Lisp at: ''proc-budget'')]) ifTrue: [p = (Lisp at: ''ip-proc'') ifTrue: [self allocAttribute]. ^Lisp call: ''oop-at-put!'' with: p with: (Lisp at: ''proc-alloc'') with: (self stInt: 0)].
+    ^0
+  ]
+  SysRtSched class >> procVatOfActive [
+    <lisp: ''proc-vat-of-active''>
+    <returns: ''Oop''>
+    ((Lisp at: ''ip-proc'') ~= 0 and: [(self oopSize: (Lisp at: ''ip-proc'')) > (Lisp at: ''proc-vat'')]) ifTrue: [^self oopAt: (Lisp at: ''ip-proc'') i: (Lisp at: ''proc-vat'')].
+    ^(Lisp at: ''st-nil'')
+  ]
+  SysRtSched class >> isProcObj: o [
+    <lisp: ''proc-obj?''>
+    <arg: #o type: ''Oop''>
+    ^(self isPtr: o) and: [(self oopClass: o) = (Lisp call: ''find-class'' with: ''Process'')]
+  ]
+  SysRtSched class >> schedWaiter: sem [
+    <lisp: ''sched-waiter''>
+    <var: #best type: ''Oop''>
+    <returns: ''Oop''>
+    <arg: #sem type: ''Oop''>
+    | best i p |
+    best := (0) as: ''Oop''.
+    i := 0.
+    [i < (self oopSize: (Lisp at: ''st-procs''))] whileTrue: [p := self oopAt: (Lisp at: ''st-procs'') i: i. (p ~= (Lisp at: ''st-nil'') and: [((self procState: p) = 3) and: [(self oopAt: p i: 5) = sem]]) ifTrue: [(best = 0 or: [((self procPrio: p) > (self procPrio: best)) or: [(self procPrio: p) = (self procPrio: best) and: [(self intVal: (self oopAt: p i: 4)) < (self intVal: (self oopAt: best i: 4))]]]) ifTrue: [best := p]]. i := i + 1].
+    ^best
+  ]
+  SysRtSched class >> semSignals: s [
+    <lisp: ''sem-signals''>
+    <arg: #s type: ''Oop''>
+    (self isInt: (self oopAt: s i: 0)) ifTrue: [^self intVal: (self oopAt: s i: 0)].
+    ^0
+  ]
+  SysRtSched class >> semSignal: s [
+    <lisp: ''sem-signal!''>
+    <arg: #s type: ''Oop''>
+    <var: #w type: ''Oop''>
+    | w |
+    w := self schedWaiter: s.
+    w = 0 ifTrue: [^Lisp call: ''oop-at-put!'' with: s with: 0 with: (self stInt: (self semSignals: s) + 1)].
+    Lisp call: ''oop-at-put!'' with: w with: 5 with: (Lisp at: ''st-nil'').
+    ^self procReady: w
+  ]
+  SysRtSched class >> schedMainProc [
+    <lisp: ''sched-main-proc''>
+    <var: #m type: ''Oop''>
+    <returns: ''Oop''>
+    | m i p |
+    m := (0) as: ''Oop''.
+    i := 0.
+    (Lisp at: ''st-procs'') ifTrue: [[i < (self oopSize: (Lisp at: ''st-procs''))] whileTrue: [p := self oopAt: (Lisp at: ''st-procs'') i: i. (p ~= (Lisp at: ''st-nil'') and: [(self oopAt: p i: 6) = (self stInt: 1)]) ifTrue: [m := p]. i := i + 1]].
+    ^m
+  ]
+  SysRtSched class >> schedResetMain [
+    <lisp: ''sched-reset-main!''>
+    <var: #m type: ''Oop''>
+    | m |
+    ((Lisp at: ''ip-proc'') ~= 0 and: [(self isProcMain) not]) ifTrue: [m := self schedMainProc. m ~= 0 ifTrue: [Lisp call: ''ctx-save!''. Lisp call: ''oop-at-put!'' with: (Lisp at: ''ip-proc'') with: 0 with: (Lisp at: ''ip-ctx''). Lisp call: ''ctx-escape-chain!'' with: (Lisp at: ''ip-ctx''). Lisp call: ''oop-at-put!'' with: (Lisp at: ''ip-proc'') with: 7 with: (self stInt: (Lisp at: ''st-irq-mask'')). self procReady: (Lisp at: ''ip-proc''). Lisp call: ''oop-at-put!'' with: m with: 5 with: (Lisp at: ''st-nil''). self procSetState: m s: 2. self allocAttribute. Lisp at: ''ip-proc'' put: m. Lisp call: ''proc-note-vat!''. Lisp at: ''st-irq-mask'' put: 0. Lisp at: ''st-input-sem'' put: 0. ^Lisp call: ''st-retune!'']. ^0].
+    ^0
+  ]
+  SysRtSched class >> stIrqKey: k [
+    <lisp: ''st-irq-key!''>
+    Lisp at: ''st-irq-key'' put: k.
+    ^Sys interruptKey: k
+  ]
+  SysRtSched class >> stIrqTrampoline [
+    <lisp: ''st-irq-trampoline!''>
+    | a |
+    (Lisp at: ''st-irq-method'') = 0 ifTrue: [a := Lisp call: ''asm-new'' with: 1 with: 0. Lisp call: ''asm-op!'' with: a with: self opPushSelf with: 0 with: 0. Lisp call: ''asm-op!'' with: a with: self opPushTemp with: 0 with: 0. Lisp call: ''asm-op!'' with: a with: self opSend with: (Lisp call: ''asm-lit!'' with: a with: (Lisp call: ''st-symbol'' with: ''handleInterrupt:'')) with: 1. Lisp call: ''asm-op!'' with: a with: self opPop with: 0 with: 0. Lisp call: ''asm-op!'' with: a with: self opIrqReturn with: 0 with: 0. Lisp at: ''st-irq-method'' put: (Lisp call: ''asm-finish!'' with: a with: (Lisp call: ''st-symbol'' with: ''interrupt'') with: (Lisp at: ''cls-object'')). ^0].
+    ^0
+  ]
+  SysRtSched class >> stOnIrq: n [
+    <lisp: ''st-on-irq''>
+    | c |
+    ((Lisp at: ''st-irq-mask'') or: [(Lisp at: ''st-irq-rcv'') = 0]) ifTrue: [Lisp at: ''st-irq-pending'' put: ((Lisp at: ''st-irq-pending'') bitOr: (1 << n)). ^0].
+    Lisp call: ''gc-ensure!'' with: 1024.
+    Lisp call: ''ctx-save!''.
+    c := Lisp call: ''new-context'' with: (Lisp at: ''st-irq-method'') with: (Lisp at: ''st-irq-rcv'') with: (Lisp at: ''ip-ctx'') with: (Lisp at: ''st-nil'').
+    Lisp call: ''oop-at-put!'' with: c with: self cFixed with: (self stInt: n).
+    Lisp call: ''ctx-load!'' with: c.
+    Lisp at: ''st-irq-mask'' put: 1
+  ]
+  SysRtSched class >> stIrqUnmask [
+    <lisp: ''st-irq-unmask!''>
+    | n |
+    Lisp at: ''st-irq-mask'' put: 0.
+    (Lisp at: ''st-irq-pending'') ifTrue: [n := 0. [n < (Lisp at: ''irq-vectors'')] whileTrue: [((Lisp at: ''st-irq-pending'') bitAnd: (1 << n)) ifTrue: [Sys raise: n]. n := n + 1]. Lisp at: ''st-irq-pending'' put: 0. ^0].
+    ^0
+  ]
+  SysRtSched class >> stIrqUnmaskPreempt [
+    <lisp: ''st-irq-unmask-preempt!''>
+    self stIrqUnmask.
+    (Lisp at: ''st-preempt-due'') ifTrue: [Lisp at: ''st-preempt-due'' put: 0. ^self schedPreempt].
+    ^0
+  ]
+  SysRtSched class >> stIrqReturn [
+    <lisp: ''st-irq-return!''>
+    | sender |
+    sender := self oopAt: (Lisp at: ''ip-ctx'') i: self cSender.
+    Lisp call: ''oop-at-put!'' with: (Lisp at: ''ip-ctx'') with: self cSender with: (Lisp at: ''st-nil'').
+    Lisp call: ''ctx-load!'' with: sender.
+    ^self stIrqUnmaskPreempt
+  ]
+  SysRtSched class >> stIrqUnwinding: from to: to [
+    <lisp: ''st-irq-unwinding!''>
+    <var: #c type: ''Oop''>
+    | c |
+    c := (from) as: ''Oop''.
+    [c ~= to and: [c ~= (Lisp at: ''st-nil'')]] whileTrue: [(self oopAt: c i: self cMethod) = (Lisp at: ''st-irq-method'') ifTrue: [self stIrqUnmask]. c := self oopAt: c i: self cSender]
+  ]
+  SysRtSched class >> isIrqVector: v [
+    <lisp: ''irq-vector?''>
+    <arg: #v type: ''Oop''>
+    ^(self isInt: v) and: [((self intVal: v) >= 0) and: [(self intVal: v) < (Lisp at: ''irq-vectors'')]]
+  ]
+  SysRtSched class >> primGroupLearn: n k: k [
+    <lisp: ''prim-group-learn!''>
+    Memory u8At: (Lisp at: ''prim-group'') + n put: k.
+    (Lisp call: ''prim-genre-of'' with: n) = 0 ifTrue: [^Memory u8At: (Lisp at: ''prim-direct'') + n put: k].
+    ^0
+  ]
+  SysRtSched class >> runPrimWithCapa: n argc: argc [
+    <lisp: ''run-prim-with-capa!''>
+    | r |
+    Lisp at: ''ip-sp'' put: (Lisp at: ''ip-sp'') - 1.
+    r := Lisp call: ''run-prim-group!'' with: n with: argc - 1.
+    r = 0 ifTrue: [Lisp at: ''ip-sp'' put: (Lisp at: ''ip-sp'') + 1].
+    ^r
+  ]
+  SysRtSched class >> stepLineAt: m pc: pc [
+    <lisp: ''step-line-at''>
+    <arg: #m type: ''Oop''>
+    | a best i |
+    a := self oopAt: m i: self mLines.
+    best := 0.
+    i := 0.
+    ((self isInt: a) or: [(a = (Lisp at: ''st-nil'')) or: [(self oopClass: a) ~= (Lisp at: ''cls-array'')]]) ifTrue: [^0].
+    [(i + 1) < (self oopSize: a)] whileTrue: [(self intVal: (self oopAt: a i: i)) <= pc ifTrue: [best := self intVal: (self oopAt: a i: i + 1)]. i := i + 2].
+    ^best
+  ]
+  SysRtSched class >> stepHomeOf: c [
+    <lisp: ''step-home-of''>
+    <var: #c2 type: ''Oop''>
+    <returns: ''Oop''>
+    <arg: #c type: ''Oop''>
+    | c2 |
+    c2 := (c) as: ''Oop''.
+    [(self oopAt: (self oopAt: c2 i: self cMethod) i: self mSel) = (Lisp at: ''st-nil'') and: [(self isPtr: (self oopAt: c2 i: self cOuter)) and: [(self oopAt: c2 i: self cOuter) ~= (Lisp at: ''st-nil'')]]] whileTrue: [c2 := self oopAt: c2 i: self cOuter].
+    ^c2
+  ]
+  SysRtSched class >> stepDepthOf: c [
+    <lisp: ''step-depth-of''>
+    <var: #c2 type: ''Oop''>
+    <arg: #c type: ''Oop''>
+    | c2 n |
+    c2 := (c) as: ''Oop''.
+    n := 0.
+    [(self isPtr: c2) and: [c2 ~= (Lisp at: ''st-nil'')]] whileTrue: [n := n + 1. c2 := self oopAt: c2 i: self cSender].
+    ^n
+  ]
+  SysRtSched class >> stepKind: c [
+    <lisp: ''step-kind''>
+    <arg: #c type: ''Oop''>
+    | d k |
+    c = (Lisp at: ''step-last'') ifTrue: [^(Lisp at: ''step-last-kind'')].
+    d := self stepDepthOf: c.
+    k := 0.
+    d <= (Lisp at: ''step-floor'') ifTrue: [k := 3] ifFalse: [(Lisp at: ''step-mode'') = 4 ifTrue: [(self oopAt: (self stepHomeOf: c) i: self cMethod) = (Lisp at: ''step-target'') ifTrue: [k := 1]] ifFalse: [d < (Lisp at: ''step-depth'') ifTrue: [k := 2] ifFalse: [(self stepHomeOf: c) = (Lisp at: ''step-home'') ifTrue: [k := 1]]]].
+    Lisp at: ''step-last'' put: c.
+    Lisp at: ''step-last-kind'' put: k.
+    ^k
+  ]
+  SysRtSched class >> stepDecide [
+    <lisp: ''step-decide''>
+    | c k |
+    c := (Lisp at: ''ip-ctx'').
+    (Lisp at: ''st-irq-mask'') ~= 0 ifTrue: [^0].
+    (Lisp at: ''step-wait'') ifTrue: [c = (Lisp at: ''step-ctx'') ifTrue: [Lisp at: ''step-wait'' put: 0. (Lisp at: ''step-arrive'') ifTrue: [^1]. ^0]. ^0].
+    ((Lisp at: ''step-mode'') = 1 and: [c = (Lisp at: ''step-ctx'')]) ifTrue: [(self stepLineAt: (self oopAt: c i: self cMethod) pc: (Lisp at: ''ip-pc'')) ~= (Lisp at: ''step-line'') ifTrue: [^1]. ^0].
+    ((Lisp at: ''step-mode'') = 2 and: [c = (Lisp at: ''step-ctx'')]) ifTrue: [(self stepLineAt: (self oopAt: c i: self cMethod) pc: (Lisp at: ''ip-pc'')) ~= (Lisp at: ''step-line'') ifTrue: [^1]. ^0].
+    ((Lisp at: ''step-mode'') = 3 and: [c = (Lisp at: ''step-ctx'')]) ifTrue: [^0].
+    k := self stepKind: c.
+    k ~= 3 ifTrue: [Lisp at: ''step-entered'' put: 1].
+    k = 3 ifTrue: [(Lisp at: ''step-entered'') ifTrue: [^-1]. ^0].
+    (Lisp at: ''step-mode'') = 1 ifTrue: [^1].
+    (Lisp at: ''step-mode'') = 4 ifTrue: [(k = 1 and: [(self stepLineAt: (self oopAt: c i: self cMethod) pc: (Lisp at: ''ip-pc'')) = (Lisp at: ''step-target-line'')]) ifTrue: [^1]. ^0].
+    k = 2 ifTrue: [^1].
+    (k = 1 and: [(Lisp at: ''step-mode'') = 2]) ifTrue: [(self stepLineAt: (self oopAt: c i: self cMethod) pc: (Lisp at: ''ip-pc'')) ~= (Lisp at: ''step-line'') ifTrue: [^1]. ^0].
+    ^0
+  ]
+  SysRtSched class >> stepOff [
+    <lisp: ''step-off!''>
+    Lisp at: ''step-proc'' put: 0.
+    Lisp at: ''step-last'' put: 0.
+    Lisp at: ''ip-code'' put: (self oopAt: (self oopAt: (Lisp at: ''ip-ctx'') i: self cMethod) i: self mCode) + 24
+  ]
+  SysRtSched class >> stepStop [
+    <lisp: ''step-stop!''>
+    | c |
+    self stepOff.
+    Lisp at: ''step-stop-ctx'' put: (Lisp at: ''ip-ctx'').
+    Lisp at: ''step-stops'' put: (Lisp at: ''step-stops'') + 1.
+    (Lisp at: ''step-block'') ifTrue: [Lisp call: ''ctx-save!''. Lisp call: ''gc-ensure!'' with: 4096. self stInjectTrampoline. c := Lisp call: ''new-context'' with: (Lisp at: ''st-inject-method'') with: (self oopAt: (Lisp at: ''ip-ctx'') i: self cRcv) with: (Lisp at: ''ip-ctx'') with: (Lisp at: ''st-nil''). self ctxAtPut: c i: self cFixed v: (Lisp at: ''step-block''). Lisp call: ''ctx-escape-chain!'' with: (Lisp at: ''ip-ctx''). ^Lisp call: ''ctx-load!'' with: c].
+    ^0
+  ]
+  SysRtSched class >> opHStep [
+    <lisp: ''op-h-step''>
+    | d c moves fn |
+    Lisp at: ''ip-pc'' put: (Lisp at: ''ip-pc'') - 1.
+    Lisp at: ''ip-code'' put: (self oopAt: (self oopAt: (Lisp at: ''ip-ctx'') i: self cMethod) i: self mCode) + 24.
+    d := self stepDecide.
+    d = 1 ifTrue: [^self stepStop].
+    d = -1 ifTrue: [self stepOff].
+    "adresse gardée pour une comparaison, valable seulement si gc-moves n''a pas changé"
+    c := (Lisp at: ''ip-ctx'') as: ''Word''.
+    moves := (Lisp at: ''gc-moves'').
+    fn := Memory at: (Lisp at: ''op-table'') + ((Lisp call: ''fetch!'') * 8).
+    fn value.
+    ((Lisp at: ''step-proc'') and: [((Lisp at: ''gc-moves'') ~= moves or: [(Lisp at: ''ip-ctx'') = c]) and: [(Lisp at: ''ip-proc'') = (Lisp at: ''step-proc'')]]) ifTrue: [Lisp at: ''ip-code'' put: (Lisp at: ''step-trap''). ^0].
+    ^0
+  ]
+  SysRtSched class >> isImm: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^o bitAnd: 3
+  ]
+  SysRtSched class >> oopFmt: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^(Memory at: o + 16) bitAnd: 3
+  ]
+  SysRtSched class >> oopAt: o i: i [
+    <inline>
+    <arg: #o type: ''Oop''>
+    <returns: ''Oop''>
+    ^(Memory at: o + ((i + 3) * 8)) as: ''Oop''
+  ]
+  SysRtSched class >> stBool: b [
+    <inline>
+    <returns: ''Oop''>
+    ^b ifTrue: [Lisp at: ''st-true''] ifFalse: [Lisp at: ''st-false'']
+  ]
+  SysRtSched class >> isPtr: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^(o bitAnd: 3) not
+  ]
+  SysRtSched class >> isInt: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^o bitAnd: 1
+  ]
+  SysRtSched class >> oopByteAt: o i: i [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^Memory u8At: (o + 24) + i
+  ]
+  SysRtSched class >> ctxAtPut: o i: i v: v [
+    <inline>
+    <barrier>
+    <arg: #o type: ''Oop''>
+    <arg: #v type: ''Oop''>
+    ^Memory at: o + ((i + 3) * 8) put: v
+  ]
+  SysRtSched class >> max: a b: b [
+    <inline>
+    ^a > b ifTrue: [a] ifFalse: [b]
+  ]
+  SysRtSched class >> intVal: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^o >> 1
+  ]
+  SysRtSched class >> arg: argc i: i [
+    <inline>
+    <returns: ''Oop''>
+    ^self oopAt: (Lisp at: ''ip-ctx'') i: (self argSlot: argc i: i)
+  ]
+  SysRtSched class >> argSlot: argc i: i [
+    <inline>
+    ^(Lisp at: ''ip-sp'') - ((argc - i) + 1)
+  ]
+  SysRtSched class >> push: v [
+    <arg: #v type: ''Oop''>
+    self ctxAtPut: (Lisp at: ''ip-ctx'') i: (Lisp at: ''ip-sp'') v: v.
+    Lisp at: ''ip-sp'' put: (Lisp at: ''ip-sp'') + 1
+  ]
+  SysRtSched class >> oopSize: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^(Memory at: o + 16) >> 8
+  ]
+  SysRtSched class >> min: a b: b [
+    <inline>
+    ^a < b ifTrue: [a] ifFalse: [b]
+  ]
+  SysRtSched class >> isFloat: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^(o bitAnd: 7) = 2
+  ]
+  SysRtSched class >> oopClass: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    <returns: ''Oop''>
+    ^(o bitAnd: 3) = 0 ifTrue: [(Memory at: o) as: ''Oop''] ifFalse: [(o bitAnd: 1) = 1 ifTrue: [Lisp at: ''cls-smallint''] ifFalse: [Lisp at: ''cls-smallfloat'']]
+  ]
+  SysRtSched class >> oopByteAtPut: o i: i v: v [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^Memory u8At: (o + 24) + i put: v
+  ]
+  SysRtSched class >> stInt: n [
+    <inline>
+    <returns: ''Oop''>
+    ^((n << 1) bitOr: 1) as: ''Oop''
+  ]
+  SysRtSched class >> primReturn: argc v: v [
+    <inline>
+    <arg: #v type: ''Oop''>
+    Lisp at: ''ip-sp'' put: (Lisp at: ''ip-sp'') - (argc + 1).
+    self push: v.
+    ^1
+  ]
+  SysRtSched class >> opJump [ <constant> ^20 ]
+  SysRtSched class >> cFixed [ <constant> ^6 ]
+  SysRtSched class >> mLines [ <constant> ^9 ]
+  SysRtSched class >> cSender [ <constant> ^0 ]
+  SysRtSched class >> opIrqReturn [ <constant> ^24 ]
+  SysRtSched class >> cMethod [ <constant> ^3 ]
+  SysRtSched class >> opDiscardReturn [ <constant> ^25 ]
+  SysRtSched class >> fmtBytes [ <constant> ^1 ]
+  SysRtSched class >> opPop [ <constant> ^13 ]
+  SysRtSched class >> cRcv [ <constant> ^4 ]
+  SysRtSched class >> opSend [ <constant> ^15 ]
+  SysRtSched class >> opPushSelf [ <constant> ^0 ]
+  SysRtSched class >> mCode [ <constant> ^4 ]
+  SysRtSched class >> cOuter [ <constant> ^5 ]
+  SysRtSched class >> opPushTemp [ <constant> ^5 ]
+  SysRtSched class >> mSel [ <constant> ^5 ]
+  SysRtSched class >> timerVector [ <constant> ^31 ]
 ]' ]
 ]
 "requires: LispEnvironment Object String SysCompileError SysCompiler WriteStream"
