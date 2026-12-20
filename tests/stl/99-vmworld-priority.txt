@@ -16,7 +16,7 @@
 10000000
 (true #budget )
 (true #time true true true )
-(true 'temps dépassé : limite de 300 ms pour l'évaluation (reprises comprises)' )
+(true 'temps dépassé : limite de 1000 ms pour l'évaluation (reprises comprises)' )
 '7'
 true
-300
+1000

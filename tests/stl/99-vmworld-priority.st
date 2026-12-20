@@ -33,8 +33,12 @@ Eval [
   "le code de la mesure est compilé une fois dans chaque conteneur : une demande mesurée n'est plus
    qu'un envoi (compiler une demande entière dans le conteneur le moins prioritaire lui prenait une
    partie de sa fenêtre, d'autant plus que le noyau est gros : rapport 9/5 de 39 sous ST_GC_VERIFY)"
-  {a. b} do: [:x | (x evaluate: 'Smalltalk at: #Measure put: [:end | | i0 | i0 := Fs primSys: 74 a: '''' b: ''''. [Delay millisecondClock < end] whileTrue: []. (Fs primSys: 74 a: '''' b: '''') - i0]. 0')].
-  q := [:ms | 'Measure value: ' , (Delay millisecondClock + ms) printString].
+  "la mesure commence à une heure commune, 500 ms après la demande : chacun a compilé la sienne avant
+   (le compilateur Smalltalk du conteneur, épique #299, étape 7d, y passe plusieurs ms ; sous
+   ST_GC_STEP, le moins prioritaire y perdait presque toute sa fenêtre) ; attente active, comme la
+   mesure (un conteneur qui dort ne garde pas la même part)"
+  {a. b} do: [:x | (x evaluate: 'Smalltalk at: #Measure put: [:start :end | | i0 | [Delay millisecondClock < start] whileTrue: []. i0 := Fs primSys: 74 a: '''' b: ''''. [Delay millisecondClock < end] whileTrue: []. (Fs primSys: 74 a: '''' b: '''') - i0]. 0')].
+  q := [:ms | | t | t := Delay millisecondClock + 500. 'Measure value: ' , t printString , ' value: ' , (t + ms) printString].
   "mise en route : une première évaluation de chacun en même temps (sans elle, avec un petit eden
    (ST_GC_YOUNG), le premier servi perd jusqu'à 10 % de sa part)"
   ra := a evaluateLater: (q value: 20). rb := b evaluateLater: (q value: 20).
@@ -45,8 +49,8 @@ Eval [
   a priority: 9.
   ra := a evaluateLater: (q value: 500). rb := b evaluateLater: (q value: 500).
   r := ra value // (rb value max: 1).
-  "théorie : 16 ; mesuré 18 interprété, 21 avec le JIT des méthodes à seuil 1 (la compilation de la
-   demande, vérification comprise, pèse sur la part du moins prioritaire) : seul l'ordre de grandeur compte"
+  "théorie : 16 ; mesuré 15 à 16 (interprété, JIT et optimiseur à seuil 1, variantes du GC), la
+   compilation de la demande étant faite avant la fenêtre"
   {'9/5'. r between: 12 and: 24} printNl.
   a priority: 5. b priority: 6.
   "jusqu'à trois mesures : sous ST_GC_VERIFY, une disposition précise du tas (dès un fichier de plus
@@ -65,16 +69,18 @@ Eval [
   w priority: 9. s sliceBudget printNl.
   w priority: 1. s sliceBudget printNl.
   w priority: 5. s sliceBudget printNl.
-  "limite de temps de 300 ms pour toute l'évaluation : chaque lancement ou reprise rend la main
-   après 100 ms (maxMs) ; les reprises finissent par atteindre la limite (le temps des autres
-   processus de l'hôte entre deux tranches ne compte pas), la suivante est refusée"
-  WorldSession maxMs: 100.
-  w timeLimit: 300.
+  "limite de temps de 1000 ms pour toute l'évaluation : chaque lancement ou reprise rend la main
+   après 300 ms (maxMs) ; les reprises finissent par atteindre la limite (le temps des autres
+   processus de l'hôte entre deux tranches ne compte pas), la suivante est refusée ; la limite
+   compte aussi la compilation de l'enveloppe de WorldSession par le conteneur (≈ 230 ms : épique
+   #299, étape 7d)"
+  WorldSession maxMs: 300.
+  w timeLimit: 1000.
   r := s run: '[true] whileTrue'.
   {r isSuspended. w suspendReason} printNl.
   c := 0.
   [r isSuspended and: [w suspendReason == #budget and: [c < 20]]] whileTrue: [r := s resume. c := c + 1].
-  {r isSuspended. w suspendReason. s isOutOfTime. s elapsed between: 300 and: 360. c between: 2 and: 6} printNl.
+  {r isSuspended. w suspendReason. s isOutOfTime. s elapsed between: 1000 and: 1100. c between: 2 and: 6} printNl.
   r := s resume.
   {r isError. r text} printNl.
   "une nouvelle évaluation repart avec toute la limite"
@@ -82,7 +88,7 @@ Eval [
   r := s run: '3 + 4'.
   [r isSuspended and: [w suspendReason == #budget]] whileTrue: [r := s resume].
   r text printNl.
-  (s elapsed < 300) printNl.
+  (s elapsed < 1000) printNl.
   w timeLimit printNl.
   WorldSession maxMs: 30000.
   s forget
