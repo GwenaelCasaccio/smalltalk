@@ -604,3 +604,22 @@ Les tests qui comparaient les deux compilateurs (`36-stscanner`, `36-float-liter
 - Programmes `99-vmworld*`, `99-world*`, `88-wire`, `89-vat`, `54-outline`, `57-sandbox`, `44-lisp-mirror` ; suites `wire`, `lispprobes`, `runtimeupdate`, `kernelunits`, `inventory`, `typecoverage` ; point fixe et `runtime_programs`.
 
 Avec 8c, le premier groupe de l'étape 8 (modèle objet, réflexion, mondes) est en Smalltalk système.
+
+## Étape 8d (#308) : processus, interruptions, pas à pas (`46-sched`, `49-irq`, `59-step`)
+
+**Fait.**
+- `SysRtSched` : 90 des 98 fonctions des trois fichiers. Elles couvrent les processus, l'ordonnanceur, les sémaphores, les appels système (`st-sys-prim!`, `normalize-path!`), les interruptions et le pas à pas.
+- Huit fonctions restent en Lisp. Toutes servent encore ; c'est le traducteur qui ne sait pas les écrire :
+  - `st-retune!`, `run-prim6!` et `prim-dispatch-init!` prennent l'adresse d'une fonction Lisp (`set-handler`, table des groupes) ;
+  - `run-prim3!`, `run-prim-group!` et `run-prim-dispatch!` appellent une fonction par son adresse dans une expression ;
+  - `stepping?` et `step-prim!` tiennent à l'invariant `inv-no-stepping`. Ce mécanisme du compilateur Lisp plie le test en constante, et il faudra son équivalent en Smalltalk système avec l'interpréteur.
+- Simplification prévue avec l'interpréteur : déclarer le groupe de chaque primitive dans `21-primtable.lisp`. Le groupe ne serait plus appris à l'exécution par `prim-group-learn!`, qui essaie les 11 groupes.
+- Typage : 87 problèmes, 86 réglés par `autotype.py`. Le dernier est dans `op-h-step` : le contexte gardé n'y sert qu'à une comparaison, valable seulement si `gc-moves` n'a pas changé ; il est typé en mot.
+- Lien : 17 fonctions passent au code de l'objet (`sched-pick`, `sched-switch!`, `sched-waiter`, `st-on-tick`, `st-sys-prim!`, `normalize-path!`, `step-decide`, `op-h-step`…).
+
+**Mesures** : les bancs ne bougent pas par rapport à 8a (blocks 2 396, loop 322, collection 2 826, gc 1 824).
+
+**Tests** :
+- `testRuntimeSchedAgreesWithTheLisp` : même charge avec le module et avec le Lisp d'origine, résultats identiques. Elle couvre l'ordre strict des priorités, les sémaphores, la suspension et la reprise, la fin d'un processus avec `ensure:`, les délais virtuels, l'exclusion mutuelle et un appel système refusé.
+- Programmes `30-process*`, `31-process-gc`, `50-fs*`, `59-step-runto`, `70-interrupt`, `71-err-interrupt`, `73-delay`, `75`/`76`/`83-process-*`, `77-signal-queue`, `79-fsync-lock`, `82-debugger*`, `83-delay-handler`, `88-vatprocess`, `99-vmworld*`, `89-vat*`.
+- Suites `idleprocess`, `runtimeinvariants`, `debugger`, `lispprobes`, `runtimeupdate`, `kernelunits`, `inventory`, `typecoverage`.
