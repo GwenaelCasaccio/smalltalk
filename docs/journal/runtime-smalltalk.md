@@ -666,3 +666,21 @@ Le profil par fonction (`--profile-callgrind`, sans JIT des méthodes) mettait l
 - `44-lisp-mirror` prend `stjit-send!` (31-stjit) comme exemple de fonction Lisp, à la place de `send!` ; `testEmptyPointsLeaveNoCode` ne garde que `probe-gc-move!` : `do-return!` appelle maintenant `probe-context-refused!`, et les mesures ci-dessus comprennent cet appel ; `mutatedContextRecycling` mute le Lisp d'origine, `(lisp) do-return!` ; le test du profileur cherche `boot/SysRtInterp:run-fast!`.
 - Programmes `27`, `30-process`, `43-ctx-recycle`, `44-*`, `59-step`, `7*`, `82-debugger`, `90-*` ; test `profiler`. Variante `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1` sur `90-*`, `43-ctx`, `27` et les suites `deoptimization`, `syslisp`, `runtimeinvariants`.
 - Suites `runtimeinvariants` (rupture : `activate!` lit de nouveau le drapeau), `syslisp`, `kernelunits`, `lispprobes`, `runtimeupdate`, `deoptimization`, `optimiz*`, `sendprofile`, `lispmemory`, `idleprocess`.
+
+## Étape 8f (#308) : groupe de chaque primitive déclaré dans `21-primtable`
+
+**Fait.**
+- `prim-def!` prend une quatrième colonne : le groupe `run-primK!` qui fait la primitive. Les groupes ont été lus dans les sources, d'après les clés des `case n` de chaque groupe et des fonctions auxquelles il passe `n argc`.
+- `prim-group` et `prim-direct` sont remplis à la déclaration. Le groupe n'est plus appris à la première exécution : `prim-group-learn!` et les boucles qui essayaient les 11 groupes sont retirées de `run-prim-group!` et `run-prim-dispatch!`. Une primitive sans groupe échoue : les valeurs des blocs 100-104, activées par `do-prim!`, et les marques 120, 123, 124 (`on:do:`, `ensure:`, `ifCurtailed:`).
+- Avant, ces marques n'étaient jamais apprises : chaque `ensure:` essayait les 11 groupes.
+- Le JIT des méthodes (`stjit-prim!`) appelle le groupe d'une primitive sans autorité dès son premier appel.
+- Le groupe reste hors du contrat runtime ↔ image (détail du runtime) : `st/contract/3.txt` est inchangé.
+- Amorçage :
+  - `prim-def!` est servie par `SysRtVerify`, avec trois arguments dans l'objet en place, qui ne se liait donc plus aux sources. `st/boot/regen.sh` fait alors un objet de transition, où ces fonctions restent en Lisp (`ST_BOOT_RELINK=1`, lu par `lang::analyze`), puis l'objet définitif par le système démarré sur lui. L'étage 0 ne convient pas : l'objet dépend de la disposition du runtime qui le fait.
+  - Les deux tables s'allouent au niveau principal de `21-primtable.lisp`. Dans `prim-table-init!`, servie par l'ancien objet, elles restaient à 0, et `prim-def!` écrivait à l'adresse 0.
+
+**Mesures** : accessors 2 126 (8e : 2 129), blocks 2 407 (2 415), strings 5 328 (5 352), identity 11 035 (11 042), les autres inchangés.
+
+**Tests** :
+- `tests/sunit/primgroups.st` : le groupe déclaré de chaque primitive est celui que donnent les sources Lisp (celles d'origine pour les fonctions servies par l'objet), et aucun numéro n'est fait par deux groupes ; les primitives sans groupe sont exactement 100-104, 120, 123, 124 ; `ensure:` marche.
+- Suites `explicitcapability`, `inventory`, `kernelunits`, `ports`, `primitiverights`, `primitives`, `primitivetable`, `rpcprims`, `sealedmethods`, `syslisp` ; programmes `50-fs`, `89-vat`, `88-*`, `99-vmworld`, `38-typesprims` ; `explicit_ratchet`, `image_contract_matches_its_version`.

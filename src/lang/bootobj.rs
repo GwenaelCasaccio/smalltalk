@@ -36,6 +36,13 @@ pub fn stage0() -> bool {
     std::env::var_os("ST_BOOT_LISP").is_some_and(|v| v != "0")
 }
 
+/// Transition de l'objet (`ST_BOOT_RELINK=1`, posé par `st/boot/regen.sh` seulement) : une fonction de
+/// l'objet dont la source Lisp a changé d'arité reste en Lisp au lieu d'arrêter le lien, le temps de
+/// refaire l'objet depuis les sources.
+pub fn relink() -> bool {
+    std::env::var_os("ST_BOOT_RELINK").is_some_and(|v| v != "0")
+}
+
 /// L'objet du noyau à donner à la VM (`Vm::set_kernel_object`), sauf à l'étage 0.
 pub fn kernel_object() -> Option<std::sync::Arc<[u8]>> {
     static OBJECT: OnceLock<std::sync::Arc<[u8]>> = OnceLock::new();

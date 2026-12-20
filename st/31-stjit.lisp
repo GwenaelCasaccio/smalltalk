@@ -206,10 +206,10 @@
     (if (and (int? j) (< (int-val j) -1)) (stjit-profile-at (- -2 (int-val j))) 0)))
 
 ;  primitive atteinte par le cache en ligne : son groupe est appelé directement (sa table de sauts)
-; quand elle est sans autorité (genre 0) et déjà vue par run-prim-dispatch! (prim-direct, 49-irq),
-; sans transfert en cours ni conteneur scellé : mêmes effets que do-prim! puis run-prim-dispatch!,
-; sans leurs contrôles. Les primitives de valeur des blocs (activées par do-prim!) ne sont jamais
-; notées, d'où le repli sur do-prim! ; le numéro vient d'une méthode vérifiée (numéro de la table
+; quand elle est sans autorité (genre 0 : prim-direct, déclaré dans 21-primtable), sans transfert en
+; cours ni conteneur scellé : mêmes effets que do-prim! puis run-prim-dispatch!, sans leurs
+; contrôles. Les primitives de valeur des blocs (activées par do-prim!) n'ont pas de groupe, d'où le
+; repli sur do-prim! ; le numéro vient d'une méthode vérifiée (numéro de la table
 ; des primitives, plus petit que prim-max)
 (define (stjit-prim! p argc)
   (let ((g (aref u8 prim-direct p)))

@@ -133,26 +133,12 @@
       (else prim-unknown))))
 
 ; --- aiguillage des primitives : chaque groupe run-primK! traite ses numéros et rend
-; prim-unknown pour les autres. Le groupe d'un numéro est appris à sa première exécution (essai
-; des groupes dans l'ordre) puis retenu dans prim-group (0 = pas encore vu).
+; prim-unknown pour les autres. Le groupe de chaque numéro est déclaré dans 21-primtable
+; (prim-group, prim-direct).
 (define prim-max 512)
-(define prim-group 0)
 (define prim-groups 0)
-; groupe des primitives sans autorité (genre 0) déjà vues, 0 pour les autres : appel direct depuis le
-; code traduit (31-stjit : stjit-prim!), sans contrôle d'autorité ni de numéro
-(define prim-direct 0)
-
-(define (prim-group-learn! n k)
-  (aset! u8 prim-group n k)
-  (if (= (prim-genre-of n) 0) (aset! u8 prim-direct n k)))
 
 (define (prim-dispatch-init!)
-  (set! prim-group (malloc prim-max))
-  (set! prim-direct (malloc prim-max))
-  (let ((i 0))
-    (while (< i prim-max)
-      (aset! u8 prim-group i 0)
-      (set! i (+ i 1))))
   (set! prim-groups (malloc (* 8 12)))
   (aset! prim-groups 1 run-prim!)
   (aset! prim-groups 2 run-prim2!)
@@ -175,17 +161,10 @@
     (if (= r 0) (set! ip-sp (+ ip-sp 1)))
     r))
 
-; groupe de la primitive n (appris à sa première exécution)
+; primitive n par son groupe déclaré (21-primtable) ; sans groupe, elle échoue
 (define (run-prim-group! n argc)
   (let ((g (if (and (> n 0) (< n prim-max)) (aref u8 prim-group n) 0)))
-    (if (> g 0)
-        (call (aref prim-groups g) n argc)
-        (let ((r prim-unknown) (k 1))
-          (while (and (= r prim-unknown) (<= k 11))
-            (set! r (call (aref prim-groups k) n argc))
-            (if (and (!= r prim-unknown) (> n 0) (< n prim-max)) (prim-group-learn! n k))
-            (set! k (+ k 1)))
-          (if (= r prim-unknown) 0 r)))))
+    (if (> g 0) (call (aref prim-groups g) n argc) 0)))
 
 ; exécute la primitive n : 1 si réussie, 0 si elle échoue ou n'existe pas
 (define (run-prim-dispatch! n argc)
@@ -210,10 +189,5 @@
      ; sauf sous un grant: d'une capacité qui permet son genre (25-capability)
      ((and st-in-vat (vat-denied? n) (not (cap-granted? (vat-denied? n)))) (vat-deny-note! n) 0)
      ((> g 0) (call (aref prim-groups g) n argc))
-     (else
-      (let ((r prim-unknown) (k 1))
-        (while (and (= r prim-unknown) (<= k 11))
-          (set! r (call (aref prim-groups k) n argc))
-          (if (and (!= r prim-unknown) (> n 0) (< n prim-max)) (prim-group-learn! n k))
-          (set! k (+ k 1)))
-        (if (= r prim-unknown) 0 r))))))
+     ; sans groupe déclaré (21-primtable) : elle échoue, son repli répond
+     (else 0))))

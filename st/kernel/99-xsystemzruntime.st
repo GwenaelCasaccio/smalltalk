@@ -1183,11 +1183,13 @@ Object subclass: SysRuntime [
     [i < self primTableSize] whileTrue: [Memory at: (Lisp at: ''prim-names-tab'') + (i * 8) put: 0. Memory u8At: (Lisp at: ''prim-genres-tab'') + i put: 0. i := i + 1].
     Lisp at: ''prim-by-name'' put: (Lisp call: ''hash-new'' with: 1)
   ]
-  SysRtVerify class >> primDef: n name: name genre: genre [
+  SysRtVerify class >> primDef: n name: name genre: genre group: group [
     <lisp: ''prim-def!''>
     <returns: ''Oop''>
     Memory at: (Lisp at: ''prim-names-tab'') + (n * 8) put: name.
     Memory u8At: (Lisp at: ''prim-genres-tab'') + n put: genre.
+    Memory u8At: (Lisp at: ''prim-group'') + n put: group.
+    genre = 0 ifTrue: [Memory u8At: (Lisp at: ''prim-direct'') + n put: group].
     ^Lisp call: ''hash-put!'' with: (Lisp at: ''prim-by-name'') with: name with: n
   ]
   SysRtVerify class >> primNumberOf: name [
@@ -6908,12 +6910,6 @@ Object subclass: SysRuntime [
     <lisp: ''irq-vector?''>
     <arg: #v type: ''Oop''>
     ^(self isInt: v) and: [((self intVal: v) >= 0) and: [(self intVal: v) < (Lisp at: ''irq-vectors'')]]
-  ]
-  SysRtSched class >> primGroupLearn: n k: k [
-    <lisp: ''prim-group-learn!''>
-    Memory u8At: (Lisp at: ''prim-group'') + n put: k.
-    (Lisp call: ''prim-genre-of'' with: n) = 0 ifTrue: [^Memory u8At: (Lisp at: ''prim-direct'') + n put: k].
-    ^0
   ]
   SysRtSched class >> runPrimWithCapa: n argc: argc [
     <lisp: ''run-prim-with-capa!''>
