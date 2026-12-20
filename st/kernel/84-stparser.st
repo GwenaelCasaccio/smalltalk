@@ -2,7 +2,7 @@
  StParser construit l'arbre (84-stast.st) d'un programme (parseProgram: : instructions, Eval [ ],
  classes GNU), d'une méthode seule (parseMethod: : sel args [ corps ] ou forme Smalltalk-80 sans
  crochets) ou d'un do-it (parseDoIt: : | t | instructions). Il suit pas à pas le parser du runtime
- (st/62-parser.lisp, l'oracle : StParser class>>lispDump:kind:flags:) : mêmes erreurs, mêmes
+ (st/62-parser.lisp, l'oracle jusqu'à l'étape 7f de l'épique #299) : mêmes erreurs, mêmes
  lignes de nœuds (la ligne du dernier jeton lu quand le nœud est créé), mêmes sources gardées
  (méthodes ramenées à la marge ; avec keepSource, texte des Eval, des instructions et des
  valeurs initiales des variables de classe). La première erreur lève StParseError (line,
@@ -21,11 +21,8 @@ Object subclass: StParser [
   StParser class >> parseProgram: aString [ ^self new parseProgram: aString ]
   StParser class >> parseMethod: aString [ ^self new parseMethod: aString ]
   StParser class >> parseDoIt: aString [ ^self new parseDoIt: aString ]
-  "oracle : AST du parser du runtime en texte ; kind 0 programme, 1 méthode, 2 do-it ; flags :
-   1 lignes et sources, 2 sources des éléments de premier niveau"
-  StParser class >> primLispDump: aString kind: k flags: f [ <primitive: #stParserLispDumpKindFlags> ^self error: 'primLispDump: needs a String' ]
-  StParser class >> lispDump: aString kind: k flags: f [ ^self primLispDump: aString kind: k flags: f ]
-  "le même texte par StParser"
+  "arbre en texte, au format de parse-dump du runtime ; kind 0 programme, 1 méthode, 2 do-it ;
+   flags : 1 lignes et sources, 2 sources des éléments de premier niveau"
   StParser class >> dump: aString kind: k flags: f [
     | p tree err |
     p := self new keepSource: (f bitAnd: 2) ~= 0.

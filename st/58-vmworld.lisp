@@ -15,7 +15,7 @@
 ;   279 primSeal                           → dans un enfant : scellé, pour toujours (pas de
 ;       modification des classes, méthodes, globales : mêmes primitives refusées que dans un monde
 ;       scellé de 55-world, world-sealed-denied?)
-;   280 primCompileRequest: source         → CompiledMethod du do-it (compilateur du runtime,
+;   280 primCompileRequest: source         → (le noyau ne l'appelle plus : épique #299, étape 7f ; gardée pour les images de contrat 2) CompiledMethod du do-it (compilateur du runtime,
 ;       permis sous scellé : c'est ainsi que l'enfant scellé évalue les demandes), ou
 ;       #(ligne message)
 ;   281 primLispUsed                       → heap-ptr (mémoire Lisp utilisée, octets)

@@ -1,13 +1,12 @@
-"Compilateur en Smalltalk, étape 3 : StParser donne exactement l'arbre du parser du runtime
- (oracle StParser class>>lispDump:kind:flags: : lignes de chaque nœud, sources gardées, erreurs)
- sur des cas limites, des erreurs et un échantillon du noyau (le noyau entier est identique ;
- il prend environ quatre minutes)"
+"Compilateur en Smalltalk, étape 3 : arbres de StParser (lignes de chaque nœud, sources gardées,
+ erreurs) sur des cas limites et des erreurs ; attendus relevés quand le parser du runtime servait
+ d'oracle (identiques ; retiré à l'étape 7f de #299)"
 Eval [
   | same deep nl progs methods doits |
   nl := String with: (Character value: 10).
   "même texte pour les trois réglages des lignes et des sources"
-  same := [:src :k | (#(0 1 3) allSatisfy: [:f | (StParser dump: src kind: k flags: f) = (StParser lispDump: src kind: k flags: f)])
-    ifFalse: [Transcript showCr: 'DIFFÉRENCE : ' , src printString. false] ifTrue: [true]].
+  "arbre écrit (lignes et sources) ; attendus relevés quand le parser du runtime servait d'oracle"
+  same := [:src :k | Transcript showCr: (StParser dump: src kind: k flags: 3). true].
   deep := [:open :close :n | | s | s := WriteStream on: String new. n timesRepeat: [s nextPutAll: open]. s nextPutAll: '1'. n timesRepeat: [s nextPutAll: close]. s contents].
   progs := {
     'x := 3 + 4. y foo; bar: 1; + 2'. 'a := b := c foo'. '^ 3 + 4'. '. . x. ! y !'.
@@ -46,8 +45,5 @@ Eval [
   ((StParser parseMethod: 'foo: a', nl, '    ^a') source) displayNl.
   "erreur : StParseError (ligne, message)"
   ([StParser parseProgram: 'x := 1.', nl, 'y := (2'] on: StParseError do: [:e | {e line. e messageText}]) printNl.
-  "échantillon du noyau"
-  #('30-number.st' '40-collection.st' '84-stparser.st') do: [:f |
-    Transcript showCr: f , ' ' , (same value: (World kernelSource: f) value: 0) printString].
   'fin' printNl
 ]

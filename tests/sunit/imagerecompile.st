@@ -194,6 +194,27 @@ TestCase subclass: ImageRecompileTest [
     old := ImageContract fromText: (self contractReplacing: 'primitive 22 objectBasicSize' with: 'primitive 22 objectBasicSizeGone').
     (self expect: [e translateCodeTo: old]) to raise: ImageMigrationError
   ]
+  "primitive retirée dans le contrat d'arrivée (retired N nom, épique #299 étape 7f) : le champ
+   primitive est remis à 0, la méthode exécute son code de repli ; le contrat courant en a"
+  testRetiredPrimitiveFallsBack [
+    | e h old |
+    (self expect: ((ImageContract current linesAt: 'retired') collect: [:l | l at: 3])) to include: 'stCompilerLispCompileIn'.
+    e := self editor.
+    e compile: 'bs <primitive: #objectBasicSize> ^0' in: 'Point'.
+    old := ImageContract fromText: (self contractReplacing: 'primitive 22 objectBasicSize 0' with: 'retired 22 objectBasicSize').
+    e := ImageEditor on: (self heapOf: e imageFile contents).
+    e translateCodeTo: old.
+    h := self heapOf: e imageFile contents.
+    (self expect: (((h classNamed: 'Point') methodAt: 'bs') field: 'primitive')) to equal: 0
+  ]
+  "une primitive retirée ne change pas la disposition des objets : la chaîne la traduit par les
+   noms, sans changelog du noyau (image du corpus de contrat 2 sous le contrat 3)"
+  testRetiredPrimitiveKeepsLayout [
+    | chain old |
+    chain := ImageMigrationChain new.
+    old := ImageContract fromText: (self contractReplacing: 'primitive 22 objectBasicSize 0' with: 'retired 22 objectBasicSize').
+    (self expect: (chain layoutOf: old)) to equal: (chain layoutOf: ImageContract current)
+  ]
   testChangelogInstructions [
     | log e h |
     log := ImageChangelog fromText: 'step 0 1 code

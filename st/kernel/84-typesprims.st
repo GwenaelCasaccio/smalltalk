@@ -137,12 +137,9 @@ TypeDeclarations subclass: PrimitiveTypes [
     env classSide: 'Compiler' sigs: #('primCompile: String for: any -> CompiledMethod | Array'
       'primCompile: String for: any view: Array -> CompiledMethod | Array'
       'primCompile: String for: any view: Array symbols: VatSymbols -> CompiledMethod | Array'
-      'primSourceLimit -> Integer' 'primUseSmalltalk: Boolean | nil -> Boolean').
-    env classSide: 'StCompiler' sigs: #('primGlobalAt: String create: Boolean -> Association | nil'
-      'primLispCompile: String in: any -> CompiledMethod | Array').
+      'primSourceLimit -> Integer' 'primUseSmalltalk: nil -> Boolean').
+    env classSide: 'StCompiler' sigs: #('primGlobalAt: String create: Boolean -> Association | nil').
     env classSide: 'StLoader' sigs: #('primLoadError: Integer message: String -> self' 'primQuitting -> Boolean').
-    env classSide: 'StParser' sigs: #('primLispDump: String kind: Integer flags: Integer -> String').
-    env classSide: 'StScanner' sigs: #('primLispTokens: String -> Array').
     env classSide: 'ModelEnvironment' sigs: #('primParse: String -> Array' 'primParseMethod: String -> Array').
     env classSide: 'ModelClassMirror' sigs: #('primCheck: String ivars: Array classVars: Array globals: Array -> Array').
     env classSide: 'Changes' sigs: #('primParseCommands: String -> Array').
@@ -189,7 +186,7 @@ TypeDeclarations subclass: PrimitiveTypes [
     env classSide: 'VmWorld' sigs: #('primSpawn: String -> Integer | nil' 'primBoot: String sources: Array size: Integer -> Integer | nil'
       'primSend: Integer bytes: String -> Integer' 'primReceive: Integer -> String | Integer' 'primState: Integer -> Integer'
       'primState: Integer detail: Boolean -> Integer' 'primKill: Integer -> Integer' 'primFailure: Integer -> String | nil'
-      'primBudget: Integer n: any -> Integer' 'primSeal -> Boolean' 'primCompileRequest: String -> CompiledMethod | Array'
+      'primBudget: Integer n: any -> Integer' 'primSeal -> Boolean'
       'primLispUsed -> Integer' 'primDie: Integer -> nil' 'primLink: Integer with: Integer -> any' 'primVmOp: Integer args: String data: any -> any').
     env classSide: 'World' sigs: #('bootTemplateWanted -> Boolean' 'primKernelNames -> Array' 'primKernelSource: String -> String | nil')
   ]

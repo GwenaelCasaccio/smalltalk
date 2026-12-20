@@ -356,15 +356,18 @@ b = a "y" | "z"')) to match: (Is containingText: 'indirect left recursion').
       t := (MetaGrammar parse: c grammar) printString.
       (self expect: (MetaGrammar parse: t) printString) to equal: t]
   ]
-  "le code généré : mêmes CompiledMethod par les deux compilateurs (runtime Lisp et 84-stcompiler.st)"
-  testBothCompilersAgreeOnGeneratedCode [
+  "le code généré se compile, et donne la méthode installée par la grammaire quand elle l'est déjà
+   (installation au premier usage ; la comparaison avec le
+   compilateur du runtime, retiré à l'étape 7f de #299, était identique)"
+  testGeneratedCodeCompiles [
     <timeout: 60000>
     {MetaGrammar. GrMisc. GrCalc} do: [:g |
       g generatedSources do: [:src | | m1 m2 |
         (src startsWith: 'defaultRule') ifFalse: [
           m1 := StCompiler compile: src in: g install: false.
-          m2 := StCompiler primLispCompile: src in: g.
-          (self expect: (self sameMethod: m1 as: m2)) to beTrue]]]
+          (self expect: m1 isCompileError) to beFalse.
+          m2 := g compiledMethodAt: m1 selector ifAbsent: [nil].
+          (self expect: (m2 isNil or: [self sameMethod: m1 as: m2])) to beTrue]]]
   ]
   "mêmes champs ; les blocs (CompiledMethod parmi les littéraux) comparés de même"
   sameMethod: m1 as: m2 [

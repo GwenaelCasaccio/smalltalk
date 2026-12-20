@@ -5,9 +5,10 @@
  interactive), chaque instruction exécutée dans un contexte de base neuf (prim 242, comme le
  runtime : mêmes piles d'appels). load: continue après une erreur ; evaluate: (REPL) s'arrête à
  la première et journalise les classes tapées (ChangeLog).
- Branchement : Compiler useSmalltalk: true (prim 241) fait échouer les primitives de compilation
- du runtime (140 143 181-183 200 205) : leur code de repli appelle ce compilateur ; st-load! et
- st-eval! du runtime passent par StLoader class>>load: / evaluate:.
+ Branchement : après l'amorçage (st-compiler à 1, posé par l'hôte), les primitives de
+ compilation du runtime (140 143 181-183 200 205) échouent : leur code de repli appelle ce
+ compilateur ; st-load! et st-eval! du runtime passent par StLoader class>>load: / evaluate:.
+ Le compilateur du runtime ne sert plus qu'à l'étage 0 de l'amorçage (ST_BOOT_LISP=1).
  StSourceItems : les structures que rendaient ces primitives (modèles, changesets), calculées
  depuis l'arbre de StParser."
 Object subclass: StLoader [
@@ -368,11 +369,11 @@ Object subclass: StSourceItems [
 ]
 
 Compiler class extend [
-  "le compilateur des sources : vrai = celui écrit en Smalltalk (84-st*.st), faux = celui du
-   runtime ; rend l'ancien réglage"
-  useSmalltalk: aBoolean [ ^self primUseSmalltalk: aBoolean ]
+  "vrai si le compilateur Smalltalk sert ici (prim 241 en lecture) : faux à l'étage 0 de l'amorçage
+   et dans un monde scellé, où la primitive est refusée (aucune compilation : le repli n'appelle
+   pas ce compilateur) ; à remplacer par une question sur le scellé à l'étape 10 de l'épique #299"
   usesSmalltalk [ ^self primUseSmalltalk: nil ]
-  primUseSmalltalk: aBooleanOrNil [ <primitive: #compilerUseSmalltalk> ^false ]
+  primUseSmalltalk: aNil [ <primitive: #compilerUseSmalltalk> ^false ]
   "repli Smalltalk d'une primitive de compilation : seulement avec ce compilateur, et pour un
    source que la primitive aurait accepté (limite des sources d'un monde)"
   compileGrantedHere [ ^StructureMirror mirror: StructureMirror system allows: nil ]

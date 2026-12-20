@@ -48,6 +48,16 @@
 (define (prim-fast! n) (aset! u8 prim-genres-tab n (| (aref u8 prim-genres-tab n) 128)))
 (define (prim-fast? n) (and (> n 0) (< n prim-table-size) (!= (& (aref u8 prim-genres-tab n) 128) 0)))
 
+; primitives retirées : numéro et nom, écrits dans le contrat runtime ↔ image (« retired N nom ») ;
+; la migration d'une image (88-imagezrecompile.st) remet à 0 le champ primitive d'une méthode qui
+; en portait une : la méthode exécute son code de repli, comme si la primitive échouait toujours.
+; Un numéro retiré n'est jamais redonné (une image plus ancienne le garde dans ses méthodes).
+(define prim-retired 0)
+(define (prim-retire! n name)
+  (if (= prim-retired 0) (set! prim-retired (vec-new)))
+  (vec-push! prim-retired n)
+  (vec-push! prim-retired name))
+
 (prim-table-init!)
 (prim-def! 1 "smallIntegerAdd" 0)  ; SmallInteger>>+
 (prim-def! 2 "smallIntegerSub" 0)  ; SmallInteger>>-
@@ -203,16 +213,13 @@
 (prim-def! 229 "objectBasicAtSwap" 0)  ; Object>>basicAt:swap:
 (prim-def! 230 "objectInstVarAtFetchAdd" 0)  ; Object>>instVarAt:fetchAdd:
 (prim-def! 231 "objectBasicAtFetchAdd" 0)  ; Object>>basicAt:fetchAdd:
-(prim-def! 232 "stScannerLispTokens" 0)  ; StScanner class>>primLispTokens:
 (prim-def! 233 "stringSpanMaskFrom" 0)  ; String>>primSpan:mask:from:to:
 (prim-def! 234 "stringCountFromTo" 0)  ; String>>primCount:from:to:
 (prim-def! 235 "stringSymbolFromTo" 0)  ; String>>primSymbolFrom:to:
-(prim-def! 236 "stParserLispDumpKindFlags" 0)  ; StParser class>>primLispDump:kind:flags:
 (prim-def! 237 "stCompilerGlobalAtCreate" 0)  ; StCompiler class>>primGlobalAt:create:
 (prim-def! 238 "behaviorInstallSelectorMirror" 3)  ; Behavior>>primInstall:selector:mirror:
-(prim-def! 239 "stCompilerLispCompileIn" 3)  ; StCompiler class>>primLispCompile:in:
 (prim-def! 240 "stLoaderLoadErrorMessage" 0)  ; StLoader class>>primLoadError:message:
-(prim-def! 241 "compilerUseSmalltalk" 0)  ; Compiler class>>primUseSmalltalk:
+(prim-def! 241 "compilerUseSmalltalk" 0)  ; Compiler class>>primUseSmalltalk: (images de contrat 2)
 (prim-def! 242 "compiledMethodRunWithReceiver" 3)  ; CompiledMethod>>primRunWithReceiver:
 (prim-def! 243 "stLoaderQuitting" 0)  ; StLoader class>>primQuitting
 (prim-def! 244 "compilerSourceLimit" 0)  ; Compiler class>>primSourceLimit
@@ -251,7 +258,7 @@
 (prim-def! 277 "vmWorldFailure" 0)  ; VmWorld class>>primFailure:
 (prim-def! 278 "vmWorldBudget" 0)  ; VmWorld class>>primBudget:n:
 (prim-def! 279 "vmWorldSeal" 9)  ; VmWorld class>>primSeal
-(prim-def! 280 "vmWorldCompileRequest" 9)  ; VmWorld class>>primCompileRequest:
+(prim-def! 280 "vmWorldCompileRequest" 9)  ; VmWorld class>>primCompileRequest: (images de contrat 2)
 (prim-def! 281 "vmWorldLispUsed" 0)  ; VmWorld class>>primLispUsed
 (prim-def! 282 "vmWorldDie" 9)  ; VmWorld class>>primDie:
 (prim-def! 283 "vmWorldBootSourcesSize" 9)  ; VmWorld class>>primBoot:sources:size:
@@ -352,3 +359,14 @@
 (prim-fast! 10)
 (prim-fast! 11)
 (prim-fast! 20)
+
+; retirées à l'étape 7f de l'épique #299 (contrat 3) : oracles du compilateur Smalltalk (le
+; compilateur du runtime ne sert plus qu'à l'étage 0 ; leur repli signale une erreur, comme avant
+; pour un argument faux). Restent 241 (choix du compilateur) et 280 (demande compilée dans un enfant
+; par le compilateur du runtime) que le noyau n'appelle plus : une image de contrat 2 s'en sert
+; encore (repli de 241 : false, et ses do-its passeraient par une primitive refusée après le
+; démarrage ; repli de 280 : « compilation impossible ») ; elles partiront avec le compilateur du
+; runtime (étape 10)
+(prim-retire! 232 "stScannerLispTokens")
+(prim-retire! 236 "stParserLispDumpKindFlags")
+(prim-retire! 239 "stCompilerLispCompileIn")

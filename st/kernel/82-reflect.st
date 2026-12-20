@@ -101,7 +101,7 @@ Behavior extend [
     ^aSymbol
   ]
   "compile et installe ; rend la CompiledMethod ou #(ligne message) (prim 143 ; compilateur
-   Smalltalk : repli, Compiler useSmalltalk:)"
+   Smalltalk : repli)"
   "une classe d'un module lié (82-units.st) se compile dans la vue et la table de symboles du module"
   primCompile: aString [ ^self primCompile: aString module: self linkedModule ]
   primCompile: aString module: aModuleOrNil [

@@ -265,9 +265,9 @@ Eval [
 
 const PARSER: Target = Target {
     name: "parser",
-    // parser Smalltalk : celui du runtime (Lisp, oracle) et StParser (Smalltalk) donnent le même
-    // arbre (lignes et sources comprises) ou la même erreur, pour un programme, une méthode et un
-    // do-it
+    // parser Smalltalk (StParser) : un arbre ou une StParseError, jamais une autre erreur, pour un
+    // programme, une méthode et un do-it (le parser du runtime n'est plus l'oracle : épique #299,
+    // étape 7f ; les deux s'accordaient)
     driver: r#"
 Eval [
   | nl |
@@ -281,15 +281,12 @@ Eval [
     'foo: a bar: b', nl, '    "commentaire"', nl, '    | t |', nl, '    t := a.', nl, '    ^t'.
     '#(1.5 -2.25e3 16rFF 2r101 $a #sym #+ ''s'' #(()) {}) printNl'. '[:x | ^x] value: 3'. 'x := 1e30 + 100 factorial'.
     '1 + '. '[:x x]'. '#(1 2'. '''abc'. 'Object subclass: #Foo [ ]'}.
-  Fuzz run: [:in | | bad |
-    bad := nil.
-    #(0 1 2) do: [:k | bad isNil ifTrue: [
-      (StParser dump: in kind: k flags: 3) = (StParser lispDump: in kind: k flags: 3)
-        ifFalse: [bad := 'arbres différents (' , (#('programme' 'méthode' 'do-it') at: k + 1) , ')']]].
-    bad]
+  Fuzz run: [:in |
+    #(0 1 2) do: [:k | StParser dump: in kind: k flags: 3].
+    nil]
 ]
 "#,
-    lisp: &["lx-", "parse-", "pe-", "perr", "mk", "source-slice", "next-token", "dump"],
+    lisp: &[],
     dictionary: &[
         b":=",
         b"^",
@@ -325,9 +322,9 @@ Eval [
 
 const COMPILER: Target = Target {
     name: "compiler",
-    // compilation d'une méthode : le compilateur du runtime (oracle) et StCompiler donnent la même
-    // CompiledMethod (bytecodes, littéraux, blocs, pile, lignes, noms des cases, primitive) ou la
-    // même erreur (message et ligne), dans une sous-classe à variables d'instance et de classe
+    // compilation d'une méthode par StCompiler, dans une sous-classe à variables d'instance et de
+    // classe : une CompiledMethod que le vérificateur du runtime accepte, ou une erreur de
+    // compilation (le compilateur du runtime n'est plus l'oracle : épique #299, étape 7f)
     driver: r#"
 Object subclass: FzCell [
   | a b |
@@ -339,37 +336,12 @@ FzCell subclass: FzSub [
   X := 10.
 ]
 Object subclass: FzCheck [
-  FzCheck class >> lit: a same: b [
-    (a isKindOf: CompiledMethod) ifTrue: [^(b isKindOf: CompiledMethod) and: [(self method: a diff: b) isNil]].
-    (a isString and: [a isSymbol not]) ifTrue: [^b isString and: [b isSymbol not and: [a = b]]].
-    a class == Array ifTrue: [^b class == Array and: [a size = b size and: [(1 to: a size) allSatisfy: [:i | self lit: (a at: i) same: (b at: i)]]]].
-    a class == ByteArray ifTrue: [^b class == ByteArray and: [a = b]].
-    (a isNumber and: [b isNumber]) ifTrue: [^a class == b class and: [a = b or: [a isFloat and: [a isNaN and: [b isNaN]]]]].
-    ^a == b
-  ]
-  FzCheck class >> method: a diff: b [
-    | fields x y |
-    fields := #(1 2 3 5 6 7 8 9 10 11).
-    1 to: fields size do: [:k | | i |
-      i := fields at: k.
-      x := a instVarAt: i. y := b instVarAt: i.
-      x = y ifFalse: [^'champ ' , i printString , ' : ' , x printString , ' / ' , y printString]].
-    (a instVarAt: 4) size = (b instVarAt: 4) size ifFalse: [^'nombre de littéraux'].
-    1 to: (a instVarAt: 4) size do: [:i |
-      (self lit: ((a instVarAt: 4) at: i) same: ((b instVarAt: 4) at: i)) ifFalse: [^'littéral ' , i printString]].
-    ^nil
-  ]
   FzCheck class >> check: src in: c [
-    | l s d |
-    l := StCompiler primLispCompile: src in: c.
+    | s why |
     s := StCompiler compile: src in: c install: false.
-    (l isKindOf: CompiledMethod) ifTrue: [
-      s isCompileError ifTrue: [^'le runtime compile, StCompiler refuse : ' , s messageText].
-      d := self method: l diff: s.
-      ^d isNil ifTrue: [nil] ifFalse: ['méthodes différentes : ' , d]].
-    s isCompileError ifFalse: [^'StCompiler compile, le runtime refuse : ' , (l at: 2) printString].
-    (s line = (l at: 1) and: [s messageText = (l at: 2)]) ifTrue: [^nil].
-    ^'erreurs différentes : ' , {s line. s messageText} printString , ' / ' , l printString
+    s isCompileError ifTrue: [^nil].
+    why := s primVerifyIn: c.
+    ^why isNil ifTrue: [nil] ifFalse: ['méthode refusée par le vérificateur : ' , why]
   ]
 ]
 Eval [
@@ -385,9 +357,7 @@ Eval [
   Fuzz run: [:in | FzCheck check: in in: FzSub]
 ]
 "#,
-    lisp: &[
-        "gen-", "cg-", "emit", "compile-", "frame-", "cvar", "global", "quick", "check-", "parse-", "lx-",
-    ],
+    lisp: &["method-verify", "vf-"],
     dictionary: &[
         b":=",
         b"^",

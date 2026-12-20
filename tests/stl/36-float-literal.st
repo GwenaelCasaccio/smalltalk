@@ -1,6 +1,6 @@
 "Nombres, étape 4 : littéraux flottants (chiffres . chiffres, exposant facultatif e [-] chiffres),
- dans les deux lexers, les deux parsers et les deux compilateurs (mêmes jetons, mêmes arbres,
- mêmes méthodes) ; valeurs, classes, tableaux littéraux, signe, écriture relue, coloration"
+ jetons, arbres et méthodes compilées (attendus relevés quand le compilateur du runtime servait
+ d'oracle, identiques ; retiré à l'étape 7f de #299) ; valeurs, classes, tableaux littéraux, signe, écriture relue, coloration"
 Object subclass: FlLit [
   half [ ^0.5 ]
   big [ ^1.5e300 ]
@@ -15,22 +15,16 @@ Eval [
     '3-2.5' '3 - -2.5' '#(1.5 -2.25 3)' '2.5e' '2.5e-' '2.5exp' '16r1.5' '1.' '0.0' '-0.0'
     '123456789012345678901234567890.5' '2.5x' '1.5e10x').
   '--- jetons' displayNl.
-  (srcs allSatisfy: [:s | (StScanner tokensOf: s) = (StScanner lispTokensOf: s)]) printNl.
+  srcs do: [:s | (StScanner tokensOf: s) printNl].
   ((StScanner tokensOf: '-2.5e-3 1.') collect: [:t | t first -> (t at: 3)]) printNl.
   '--- arbres' displayNl.
-  (srcs allSatisfy: [:s | (#(0 1 3) allSatisfy: [:f |
-    (StParser dump: s kind: 0 flags: f) = (StParser lispDump: s kind: 0 flags: f)])]) printNl.
-  (StParser lispDump: 'x := #(1.5 -2.25) , {-0.0. 1.0e16}' kind: 0 flags: 0) displayNl.
+  srcs do: [:s | (StParser dump: s kind: 0 flags: 3) displayNl].
+  (StParser dump: 'x := #(1.5 -2.25) , {-0.0. 1.0e16}' kind: 0 flags: 0) displayNl.
   '--- méthodes' displayNl.
   ok := true.
   #(#half #big #tiny #arr #sum) do: [:sel |
     m1 := StCompiler compile: (FlLit sourceCodeAt: sel) in: FlLit install: false.
-    m2 := StCompiler primLispCompile: (FlLit sourceCodeAt: sel) in: FlLit.
-    (#(1 2 3 5 6 8 10 11) allSatisfy: [:i | (m1 instVarAt: i) = (m2 instVarAt: i)]) ifFalse: [ok := false].
-    (m1 instVarAt: 4) size = (m2 instVarAt: 4) size ifFalse: [ok := false].
-    (m1 instVarAt: 4) with: (m2 instVarAt: 4) do: [:a :b |
-      (a class == b class and: [a = b]) ifFalse: [ok := false]]].
-  ok printNl.
+    (#(1 2 3 4 5 6 8 10 11) collect: [:i | m1 instVarAt: i]) printNl].
   '--- valeurs' displayNl.
   {FlLit new half. FlLit new big. FlLit new tiny. FlLit new arr. FlLit new sum} printNl.
   {FlLit new half class. FlLit new big class. 1.0e400 class. 1.0e400 isInfinite. 1.0e-400 = 0} printNl.

@@ -15,19 +15,15 @@ Eval [
     '4611686018427387903' '4611686018427387904' '-4611686018427387904' '-4611686018427387905'
     '1e10' '1e30' '-2e20' '25e2' '0e400' '1e' '1e10x' '2r1e3' '16r1e3' '1e10001' '1e99999999999999999999'
     '#(1 -99999999999999999999 99999999999999999999)' '99999999999999999999r1' '36rZZZZZZZZZZZZZZZZZZ').
-  '--- deux compilateurs' displayNl.
-  (srcs allSatisfy: [:s | (StScanner tokensOf: s) = (StScanner lispTokensOf: s)]) printNl.
+  '--- jetons, arbres, méthodes (attendus relevés quand le compilateur du runtime servait d''oracle)' displayNl.
+  srcs do: [:s | (StScanner tokensOf: s) printNl].
   ((StScanner tokensOf: '1e30 -5 1e10001') collect: [:t | t first -> (t at: 3)]) printNl.
-  (srcs allSatisfy: [:s | (#(0 1 3) allSatisfy: [:f |
-    (StParser dump: s kind: 0 flags: f) = (StParser lispDump: s kind: 0 flags: f)])]) printNl.
-  (StParser lispDump: 'x := #(1 -99999999999999999999) , {16rFFFFFFFFFFFFFFFFFFFF. 1e20}' kind: 0 flags: 0) displayNl.
+  srcs do: [:s | (StParser dump: s kind: 0 flags: 3) displayNl].
+  (StParser dump: 'x := #(1 -99999999999999999999) , {16rFFFFFFFFFFFFFFFFFFFF. 1e20}' kind: 0 flags: 0) displayNl.
   ok := true.
   #(#big #neg #arr #exp #edge) do: [:sel |
     m1 := StCompiler compile: (LgLit sourceCodeAt: sel) in: LgLit install: false.
-    m2 := StCompiler primLispCompile: (LgLit sourceCodeAt: sel) in: LgLit.
-    (#(1 2 3 5 6 8 10 11) allSatisfy: [:i | (m1 instVarAt: i) = (m2 instVarAt: i)]) ifFalse: [ok := false].
-    (m1 instVarAt: 4) = (m2 instVarAt: 4) ifFalse: [ok := false]].
-  ok printNl.
+    (#(1 2 3 4 5 6 8 10 11) collect: [:i | m1 instVarAt: i]) printNl].
   {LgLit new big. LgLit new neg. LgLit new arr. LgLit new exp. LgLit new edge} printNl
 ]
 

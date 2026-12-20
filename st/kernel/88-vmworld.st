@@ -153,7 +153,6 @@ Object subclass: VmWorld [
   VmWorld class >> primFailure: n [ <primitive: #vmWorldFailure> ^nil ]
   VmWorld class >> primBudget: n n: k [ <primitive: #vmWorldBudget> ^-22 ]
   VmWorld class >> primSeal [ <primitive: #vmWorldSeal> ^false ]
-  VmWorld class >> primCompileRequest: aString [ <primitive: #vmWorldCompileRequest> ^#(0 'compilation impossible') ]
   VmWorld class >> primLispUsed [ <primitive: #vmWorldLispUsed> ^0 ]
   VmWorld class >> primDie: code [ <primitive: #vmWorldDie> ^nil ]
   "lien direct entre deux enfants (vats, étape 9) : 'pa pb' (numéro du canal vers l'autre dans

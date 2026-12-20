@@ -10,7 +10,7 @@
 ; version. Changer l'une de ces choses : incrémenter image-contract-version et ajouter le fichier de
 ; la version suivante (le test donne le texte attendu).
 
-(define image-contract-version 2)
+(define image-contract-version 3)
 
 ; racines du GC, dans l'ordre de roots-map! (vérifié par tests/image_contract.rs)
 (define image-root-names
@@ -144,6 +144,11 @@
             (if (prim-fast? i) (sb-puts! b " fast"))
             (sb-putc! b 10)))
       (set! i (+ i 1)))
+    (set! i 0)
+    (while (and prim-retired (< i (vec-len prim-retired)))
+      (sb-puts! b "retired ") (sb-int! b (vec-get prim-retired i)) (sb-putc! b 32) (sb-puts! b (vec-get prim-retired (+ i 1)))
+      (sb-putc! b 10)
+      (set! i (+ i 2)))
     b))
 
 ; racines sans lesquelles le runtime ne marche pas (celles que roots-map! relit sans condition) : une

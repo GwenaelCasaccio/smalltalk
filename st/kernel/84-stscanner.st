@@ -1,6 +1,6 @@
 "Compilateur Smalltalk écrit en Smalltalk, étape 1 : analyse lexicale.
- StScanner découpe un texte en jetons, exactement comme le lexer du runtime (st/60-lexer.lisp,
- qui sert d'oracle : StScanner class>>lispTokensOf:). Un seul jeton courant (kind text value
+ StScanner découpe un texte en jetons, comme le lexer du runtime (st/60-lexer.lisp, l'oracle
+ jusqu'à l'étape 7f de l'épique #299). Un seul jeton courant (kind text value
  line start), avancé par next. Positions en octets à partir de 0 (comme le Lisp) ; la fin du texte
  est sa taille ou son premier octet nul.
  Genres : #ident #keyword #binary #int #large #float #string #symbol #char #assign #caret #dot #semi #lpar #rpar
@@ -19,9 +19,6 @@ Object subclass: StScanner [
   Dispatch := nil.
   "genres des jetons d'un seul caractère de ponctuation"
   Punct := nil.
-  "genres dans l'ordre des numéros du lexer Lisp (t-eof 0 … t-error 23, t-float 24, t-large 25)"
-  LispKinds := #(#eof #ident #keyword #binary #int #string #symbol #char #assign #caret #dot #semi
-    #lpar #rpar #lbrack #rbrack #lbrace #rbrace #colon #bar #hashpar #bang #hashbrack #error #float #large).
   MaxExponent := 10000.
   Quote := String with: $'.
   DoubleQuote := String with: $".
@@ -55,7 +52,6 @@ Object subclass: StScanner [
   StScanner class >> isAlnum: c [ ^(self isLetter: c) or: [self isDigit: c] ]
   StScanner class >> isSpace: c [ ^c = 32 or: [c = 9 or: [c = 10 or: [c = 13 or: [c = 12]]]] ]
   StScanner class >> isBinaryChar: c [ ^#(43 45 42 47 92 60 62 61 126 64 37 124 38 63 44) includes: c ]
-  StScanner class >> lispKinds [ ^LispKinds ]
   "valeur d'un chiffre (0-9, A-Z, a-z), 99 sinon"
   StScanner class >> digitValue: c [
     (c >= 48 and: [c <= 57]) ifTrue: [^c - 48].
@@ -64,13 +60,8 @@ Object subclass: StScanner [
     ^99
   ]
 
-  "--- oracle : jetons du lexer du runtime, et les mêmes par StScanner, sous la même forme :
-   Array de #(genre texte valeur ligne début) jusqu'à #eof ou la première #error comprise"
-  StScanner class >> primLispTokens: aString [ <primitive: #stScannerLispTokens> ^self error: 'primLispTokens: needs a String' ]
-  StScanner class >> lispTokensOf: aString [
-    ^(self primLispTokens: aString) collect: [:t |
-      {LispKinds at: (t at: 1) + 1. t at: 2. t at: 3. t at: 4. t at: 5}]
-  ]
+  "jetons d'un texte : Array de #(genre texte valeur ligne début) jusqu'à #eof ou la première
+   #error comprise"
   StScanner class >> tokensOf: aString [
     | s r |
     s := self on: aString.

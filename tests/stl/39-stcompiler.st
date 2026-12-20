@@ -1,8 +1,8 @@
-"Compilateur en Smalltalk, étapes 4 et 5 : StCompiler produit les mêmes CompiledMethod que le
- compilateur du runtime (oracle StCompiler class>>primLispCompile:in:, sans installation) :
- bytecodes, littéraux (blocs compris), pile, lignes, noms des cases, primitive, méthodes
- rapides, source ; mêmes erreurs (message et ligne) ; mêmes do-its ; même vérification contre
- un modèle. Le noyau entier (5 600 méthodes) est identique ; il prend environ quatre minutes."
+"Compilateur en Smalltalk, étapes 4 et 5 : CompiledMethod produites par StCompiler (sans
+ installation) : bytecodes, littéraux (blocs compris), pile, lignes, noms des cases, primitive,
+ méthodes rapides ; erreurs (message et ligne) ; do-its ; vérification contre un modèle. Les
+ attendus ont été relevés quand le compilateur du runtime servait d'oracle (ils étaient
+ identiques ; retiré à l'étape 7f de #299) : CgCheck class>>same:in: écrit la méthode obtenue."
 Object subclass: CgCell [
   | a b |
   a [ ^a ]
@@ -39,13 +39,25 @@ Object subclass: CgCheck [
       (self lit: ((a instVarAt: 4) at: i) same: ((b instVarAt: 4) at: i)) ifFalse: [^'littéral ' , i printString]].
     ^nil
   ]
-  "même résultat des deux compilateurs pour ce source dans cette classe"
+  "écrit la méthode obtenue pour ce source dans cette classe (ou l'erreur) ; vrai"
   CgCheck class >> same: src in: c [
-    | l s |
-    l := StCompiler primLispCompile: src in: c.
+    | s |
     s := StCompiler compile: src in: c install: false.
-    (l isKindOf: CompiledMethod) ifTrue: [^s isCompileError not and: [(self method: l diff: s) isNil]].
-    ^s isCompileError and: [s line = (l at: 1) and: [s messageText = (l at: 2)]]
+    Transcript showCr: (s isCompileError ifTrue: [{s line. s messageText} printString] ifFalse: [self describe: s]).
+    ^true
+  ]
+  "champs d'une méthode, sans la source ni la classe : nombres, octets, lignes, noms, primitive,
+   littéraux (blocs décrits de même)"
+  CgCheck class >> describe: m [
+    | w |
+    w := WriteStream on: String new.
+    w nextPutAll: (m instVarAt: 6) printString; space.
+    #(1 2 3 8) do: [:i | w print: (m instVarAt: i); space].
+    w print: (m instVarAt: 5) asArray; space; print: (m instVarAt: 10); space; print: (m instVarAt: 11).
+    (m instVarAt: 4) do: [:x |
+      w nextPutAll: ' | '.
+      (x isKindOf: CompiledMethod) ifTrue: [w nextPutAll: '['; nextPutAll: (self describe: x); nextPutAll: ']'] ifFalse: [w print: x]].
+    ^w contents
   ]
   CgCheck class >> error: src in: c [ | s | s := StCompiler compile: src in: c install: false. ^s isCompileError ifTrue: [{s line. s messageText}] ifFalse: [s selector] ]
 ]
