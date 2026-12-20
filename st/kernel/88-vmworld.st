@@ -258,7 +258,7 @@ Object subclass: VmWorld [
       kind = #load
         ifTrue: [err := [Smalltalk loadSource: (req at: 2)] on: Error do: [:e | e messageText]]
         ifFalse: [
-          m := self primCompileRequest: (req at: 2).
+          m := StCompiler compileRequest: (req at: 2).
           (m isKindOf: Array)
             ifTrue: [err := 'erreur de compilation : ' , (m at: 2)]
             ifFalse: [value := [m valueWithReceiver: nil] on: Error do: [:e | err := e messageText. nil]]]].
@@ -827,5 +827,5 @@ Delay class extend [
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Character Delay DelayQueue Dictionary DomainError Error FileError Fs IdentityDictionary
   Integer Job KernelObject LowSpaceWatcher Object OrderedCollection Platform Primitive PrimitiveServer
-  Processor RemotePort ReplicaWorld RpcVmTransport Semaphore Smalltalk StCompileError String Transcript Vat
+  Processor RemotePort ReplicaWorld RpcVmTransport Semaphore Smalltalk StCompileError StCompiler String Transcript Vat
   VatConnection WeakRegistry Wire World WriteStream"

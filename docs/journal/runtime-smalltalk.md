@@ -494,3 +494,14 @@ Mesure en instructions de la VM (`st --profile`, déterministe : le chronomètre
   - le code est copié par une boucle en ligne.
 - **Piège de l'amorçage** : le compilateur se recompile lui-même méthode par méthode quand son fichier a changé depuis l'objet. Une méthode nouvelle doit donc précéder dans le fichier celles qui l'appellent (`unboundRefIndex:` avant `genVariable:`). `st/boot/regen.sh` refait maintenant l'objet du noyau d'abord, à l'étage 0, qui ne dépend pas des objets en place : un changement de forme d'une classe du compilateur ne casse plus la régénération.
 - **Reste** : l'analyse (1,72 G sur 4,49 G) est intacte. Le profil n'y a pas de point chaud : environ 32 envois par jeton, dont le coût d'appel et de retour domine (`activate!`, `do-return!`). Le gain demande l'analyseur dédié prévu par #325, ou un envoi moins cher (#105).
+
+### Étape 7d (#307), deuxième partie : les enfants copiés compilent eux-mêmes
+
+Les évaluations envoyées à une copie de l'hôte (`VmWorld new`, `VatBootstrap evaluate:`) passaient par la prim 280, c'est-à-dire par le compilateur Lisp. Elles passent maintenant par `StCompiler class >> compileRequest:`, qui appelle le `StCompiler` de l'enfant. La prim 280 et le repli Lisp de `vmw-eval-in!` (noyau sans compilateur) ne servent plus : ils partiront avec le compilateur Lisp.
+
+- **Scellé**. Le compilateur Smalltalk lit les liaisons des globales par la prim 237, que le scellé refusait. Les enfants neufs (7c) contournaient ce refus par un drapeau `vmw-runtime-compiling`. Ce drapeau avait un défaut : un autre processus de l'enfant pouvait se servir de la fenêtre. Mesure faite avant de choisir : le scellé ne protégeait de toute façon pas les globales existantes. Une évaluation scellée les affecte (`SealProbe := 7`), ou passe par `value:` sur une association prise dans les littéraux d'un bloc. Avec le compilateur Lisp, elle en créait aussi de nouvelles. Décision : sous scellé, la prim 237 lit les liaisons existantes, ce que tient déjà tout code compilé qui lit la globale, mais refuse d'en créer (`new global refused: X`). Le drapeau disparaît. C'est plus strict qu'avant pour la création. L'écriture des globales existantes reste possible : issue #337, qui propose de geler les associations au scellé.
+- **Piège**. Tester les arguments de la primitive dans `vmw-sealed-denied?` (avant la primitive) ne marchait pas dans les enfants neufs : la lecture refusait aussi `create: false`. La règle est donc dans la primitive elle-même.
+- **Tests**.
+  - `99-vmworld-limits` : sous scellé, `Array name` se lit et `VmwNew := 1` est refusé.
+  - `54-outline-sandbox` : le message du plan qui nomme `sh` devient `new global refused: sh` au lieu de `doesNotUnderstand: run:`.
+  - `99-vmworld-priority` : la compilation dans l'enfant (environ 4,4 M instructions à froid) peut dépasser une tranche, donc l'évaluation reprend après un budget épuisé.

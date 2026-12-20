@@ -24,8 +24,8 @@ FileError : /cap.txt: Operation not permitted
 CapabilityError : cannot attenuate a revoked capability
 secret
 --- globale d'un do-it créée par le compilateur Smalltalk (237) : sous un grant: de #compile
-Error : primGlobalAt:create: needs a name
-Error : primGlobalAt:create: needs a name
+Error : new global refused: CapNewGlobal
+Error : new global refused: CapNewGlobal
 nil
 #CapNewGlobal
 #CapNewGlobal
