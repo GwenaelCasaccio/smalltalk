@@ -263,6 +263,33 @@ Avertissement : deux
 
 b') splitLines size) to equal: 3
   ]
+  "menus de NeXT à l'écran natif : rangées de 20 px hors de la grille de 17 ; le clic trouve
+   l'entrée au pixel près (décalage du pointeur dans sa cellule)"
+  testNextMenuPitch [
+    | m sub d |
+    sub := 0.
+    m := PopupMenu entries: {'A' -> [nil]. 'B' -> [nil]. 'C' -> {'C1' -> [nil]}}.
+    m compact: true.
+    m style: #vertical title: 'T'.
+    m pitch: {17. 20. [sub]}.
+    m fitAtX: 0 y: 0 in: (Rect x: 0 y: 0 width: 70 height: 24).
+    "titre et trois rangées de 20 px, ombre de 2 : 82 px, 5 cellules"
+    (self expect: m bounds height) to equal: 5.
+    sub := 10. (self expect: (m levelAtX: 1 y: 0)) to beNil.
+    sub := 5. (self expect: (m levelAtX: 1 y: 1) last) to equal: 1.
+    sub := 10. (self expect: (m levelAtX: 1 y: 2) last) to equal: 2.
+    sub := 0. (self expect: (m levelAtX: 1 y: 3) last) to equal: 2.
+    sub := 16. (self expect: (m levelAtX: 1 y: 3) last) to equal: 3.
+    "le sous-menu : son titre à la cellule la plus proche de l'entrée choisie (60 px : cellule 4)"
+    m select: 3.
+    m enter: (m entries at: 3) value.
+    (self expect: ((m levels at: 2) at: 4)) to equal: 4.
+    d := Screen width: 70 height: 24. d collectDecorations.
+    m bounds: (Rect x: 0 y: 0 width: m preferredWidth height: m preferredHeight).
+    m drawOn: (Canvas on: d).
+    (self expect: ((d decorations select: [:e | e first == #menu]) collect: [:e | (e at: 4) last]) asArray) to equal: #(20 20).
+    (self expect: (d decorations allSatisfy: [:e | e first ~~ #menu or: [PixelLook isValid: #menu data: (e at: 4)]])) to beTrue
+  ]
   "menu de NeXT : Infos (description de l'application, Préférences), Cacher (fenêtres en tuiles)"
   testNextInfoAndHide [
     | ws app es |
@@ -555,7 +582,7 @@ TestCase subclass: DesktopLookTest [
         (Canvas on: s) decorate: e first rect: (e at: 2) data: (e at: 3).
         p paint: s.
         h := (h * 31 + (DisplaySimulator checksumOf: (p form copyRect: (p pixelsOf: (e at: 2))))) \\ 4294967296]].
-    (self expect: h) to equal: 3818548580
+    (self expect: h) to equal: 13813945
   ]
 ]
 

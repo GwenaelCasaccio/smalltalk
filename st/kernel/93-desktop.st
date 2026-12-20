@@ -1154,6 +1154,10 @@ View subclass: Desktop [
     "menu complet avant d'être montré : une touche traitée entre-temps (autre processus) le trouve prêt"
     m := PopupMenu entries: entries.
     screen isDecorating ifTrue: [m compact: true].
+    "écran natif : les menus de NeXT ont des rangées de 20 px (maquettes), hors de la grille"
+    (device notNil and: [device isNative and: [device painter notNil]]) ifTrue: [ | d |
+      d := device.
+      m pitch: {d painter cellHeight. d painter theme px: 20. [d lastSubY]}].
     m fitAtX: x y: y in: screen bounds.
     m onClose: [:e | overlay == m ifTrue: [overlay := nil]. damage := #all].
     damage := #all.

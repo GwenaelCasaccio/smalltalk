@@ -62,9 +62,11 @@ Object subclass: PixelLook [
     kind == #wframe ifTrue: [^d size = 2 and: [(#(#left #right #bottom) includes: d first) and: [bool value: (d at: 2)]]].
     kind == #wedge ifTrue: [^d size = 2 and: [(#(#left #right #top #bottom) includes: d first) and: [bool value: (d at: 2)]]].
     "menu : lignes {libellé. genre. choisi?}, défilement en haut / en bas ; puis (facultatifs) le style
-     (#bar : déroulant du GEM, #vertical : menu de NeXT) et le titre du menu de NeXT"
+     (#bar : déroulant du GEM, #vertical : menu de NeXT), le titre du menu de NeXT et la hauteur de
+     ses rangées en pixels (20 dans les maquettes, sans suivre la grille des cellules)"
     kind == #menu ifTrue: [
-      ^(d size = 3 or: [d size = 5 and: [(#(#bar #vertical) includes: (d at: 4)) and: [(d at: 5) isNil or: [str value: (d at: 5)]]]]) and: [
+      ^(d size = 3 or: [(d size between: 5 and: 6) and: [(#(#bar #vertical) includes: (d at: 4)) and: [((d at: 5) isNil or: [str value: (d at: 5)]) and: [
+        d size = 5 or: [(d at: 6) isInteger and: [(d at: 6) between: 4 and: 256]]]]]]) and: [
         (bool value: (d at: 2)) and: [(bool value: (d at: 3)) and: [d first isArray and: [d first size <= 1000 and: [
         d first allSatisfy: [:row | row isArray and: [row size = 3 and: [(str value: row first) and: [(#(#item #sub #disabled #sep) includes: (row at: 2)) and: [bool value: (row at: 3)]]]]]]]]]]].
     ^false
@@ -111,6 +113,7 @@ Object subclass: PixelLook [
     kind == #deskicon ifTrue: [^self deskIcon: c width: w height: h icon: d first label: (d at: 2) selected: (d at: 3)].
     kind == #scroll ifTrue: [^self scroll: c width: w height: h position: d first size: (d at: 2)].
     kind == #menu ifTrue: [
+      d size = 6 ifTrue: [^self menu: c width: w height: h rows: d first top: (d at: 2) more: (d at: 3) style: (d at: 4) title: (d at: 5) pitch: (d at: 6)].
       d size = 5 ifTrue: [^self menu: c width: w height: h rows: d first top: (d at: 2) more: (d at: 3) style: (d at: 4) title: (d at: 5)].
       ^self menu: c width: w height: h rows: d first top: (d at: 2) more: (d at: 3)].
     kind == #wtitle ifTrue: [^self windowTitle: c width: w height: h title: d first active: (d at: 2) zoom: (d at: 3)].
@@ -339,6 +342,10 @@ Object subclass: PixelLook [
    ▸ des sous-menus, ombre portée de deux pixels) ou menu de NeXT (#vertical : titre noir, rangées
    en relief en grotesque, raccourci en lettre de NeXT d D)"
   menu: c width: w height: h rows: rows top: up more: down style: style title: title [
+    ^self menu: c width: w height: h rows: rows top: up more: down style: style title: title pitch: cellH
+  ]
+  "ch : hauteur d'une rangée en pixels (celle des cellules, ou 20 pour les menus de NeXT)"
+  menu: c width: w height: h rows: rows top: up more: down style: style title: title pitch: ch [
     | f fk next ink0 off y0 bw bh bevels |
     bevels := OrderedCollection new.
     next := style == #vertical.
@@ -354,15 +361,15 @@ Object subclass: PixelLook [
     y0 := 0.
     title isNil ifFalse: [ | tf |
       tf := theme font: #sansBold.
-      c fill: (Rect x: 1 y: 1 width: bw - 2 height: cellH - 1) color: (theme color: #ink).
-      tf draw: (tf fit: title width: bw - 12) on: c atX: 6 y: cellH - tf height // 2 ink: ((theme color: #text) = (theme color: #ink) ifTrue: [theme color: #hi] ifFalse: [theme color: #text]) paper: (theme color: #ink).
-      y0 := cellH].
+      c fill: (Rect x: 1 y: 1 width: bw - 2 height: ch - 1) color: (theme color: #ink).
+      tf draw: (tf fit: title width: bw - 12) on: c atX: 6 y: ch - tf height // 2 ink: ((theme color: #text) = (theme color: #ink) ifTrue: [theme color: #hi] ifFalse: [theme color: #text]) paper: (theme color: #ink).
+      y0 := ch].
     rows doWithIndex: [:row :k | | label kind sel ink paper r key check ty rc rr |
       label := row first. kind := row at: 2. sel := row at: 3.
-      r := Rect x: 1 y: y0 + (k - 1 * cellH) width: bw - 2 height: (cellH min: bh - 1 - (y0 + (k - 1 * cellH))).
+      r := Rect x: 1 y: y0 + (k - 1 * ch) width: bw - 2 height: (ch min: bh - 1 - (y0 + (k - 1 * ch))).
       kind == #sep
         ifTrue: [
-          0 to: r width - 9 by: 4 do: [:i | c fill: (Rect x: r left + 4 + i y: r top + (cellH // 2) width: 2 height: 1) color: off]]
+          0 to: r width - 9 by: 4 do: [:i | c fill: (Rect x: r left + 4 + i y: r top + (ch // 2) width: 2 height: 1) color: off]]
         ifFalse: [
           paper := sel
             ifTrue: [next ifTrue: [theme color: #sel] ifFalse: [theme color: #menuSel]]
@@ -383,14 +390,14 @@ Object subclass: PixelLook [
           "le texte découpé à sa rangée : la ligne en cache d'un libellé déborde de sa boîte"
           rc := c sub: r. rr := Rect x: 0 y: 0 width: r width height: r height.
           "NeXT : la ligne de base à 5 px du bas de la rangée (sous le filet et le relief du haut)"
-          ty := next ifTrue: [rr top + cellH - 5 - f ascent] ifFalse: [rr top + (cellH - f height // 2)].
+          ty := next ifTrue: [rr top + ch - 5 - f ascent] ifFalse: [rr top + (ch - f height // 2)].
           f draw: (f fit: label width: rr width - (next ifTrue: [30] ifFalse: [56])) on: rc atX: rr left + (next ifTrue: [6] ifFalse: [19]) y: ty ink: ink paper: paper.
           check == true ifTrue: [f draw: '✓' on: rc atX: rr left + 5 y: ty ink: ink paper: paper].
           (key notNil and: [kind ~~ #sub]) ifTrue: [ | kf kink |
             kf := next ifTrue: [fk] ifFalse: [f].
             kink := (next and: [sel not]) ifTrue: [theme color: #textDim] ifFalse: [ink].
-            self drawKey: key font: kf on: rc right: rr right - 9 top: rr top ink: kink paper: paper].
-          kind == #sub ifTrue: [self triangle: rc x: rr right - 11 y: rr top + (cellH // 2) size: (cellH // (next ifTrue: [6] ifFalse: [5]) max: 2) color: ink].
+            self drawKey: key font: kf on: rc right: rr right - 9 top: rr top height: ch ink: kink paper: paper].
+          kind == #sub ifTrue: [self triangle: rc x: rr right - 11 y: rr top + (ch // 2) size: (ch // (next ifTrue: [6] ifFalse: [5]) max: 2) color: ink].
           next ifTrue: [bevels add: {r. sel}]]].
     "NeXT : chaque rangée en relief sous un filet d'encre (clair en haut et à gauche, moyen en bas et
      à droite) ; la rangée choisie garde le filet, sans relief. Après tous les textes : la ligne en
@@ -403,8 +410,8 @@ Object subclass: PixelLook [
         c fill: (Rect x: r left y: r top + 1 width: 1 height: r height - 1) color: (theme color: #hi).
         c fill: (Rect x: r left + 1 y: r bottom - 1 width: r width - 1 height: 1) color: (theme color: #mid).
         c fill: (Rect x: r right - 1 y: r top + 1 width: 1 height: r height - 1) color: (theme color: #mid)]].
-    up ifTrue: [self triangle: c x: w // 2 y: y0 + (cellH // 2) size: (cellH // 4 max: 3) up: true color: ink0].
-    down ifTrue: [self triangle: c x: w // 2 y: bh - (cellH // 2) size: (cellH // 4 max: 3) up: false color: ink0]
+    up ifTrue: [self triangle: c x: w // 2 y: y0 + (ch // 2) size: (ch // 4 max: 3) up: true color: ink0].
+    down ifTrue: [self triangle: c x: w // 2 y: bh - (ch // 2) size: (ch // 4 max: 3) up: false color: ink0]
   ]
   "trait ondulé rouge d'une erreur (calque : posé sur le texte, sans fond)"
   squiggle: c width: w height: h [
@@ -445,6 +452,9 @@ Object subclass: PixelLook [
   "raccourci aligné à droite ; un signe absent de la police (⇧ ◆) est pris dans une autre police
    du thème qui l'a"
   drawKey: key font: f on: c right: right top: top ink: ink paper: paper [
+    ^self drawKey: key font: f on: c right: right top: top height: cellH ink: ink paper: paper
+  ]
+  drawKey: key font: f on: c right: right top: top height: rh ink: ink paper: paper [
     | parts x |
     parts := key codePoints asArray collect: [:cp | | g |
       g := f.
@@ -454,7 +464,7 @@ Object subclass: PixelLook [
     x := right - (parts inject: 0 into: [:w :p | w + ((p at: 2) widthOf: p first)]).
     parts do: [:p | | g |
       g := p at: 2.
-      g draw: p first on: c atX: x y: top + (cellH - g height // 2) ink: ink paper: paper.
+      g draw: p first on: c atX: x y: top + (rh - g height // 2) ink: ink paper: paper.
       x := x + (g widthOf: p first)]
   ]
   "triangle plein pointé vers la droite (sous-menu), ou vers le haut / le bas (défilement)"
@@ -496,7 +506,9 @@ Object subclass: PixelLook [
       zoom ifTrue: [
         self tabBox: c x: w - (theme px: 4) - box height: h size: box kind: #full.
         self tabBox: c x: w - (theme px: 4) - box - (theme px: 3) - box height: h size: box kind: #mini]].
-    f draw: t on: c atX: tx y: h - f height // 2
+    "le titre découpé à l'intérieur de l'onglet : sa ligne en cache déborde de sa boîte (accents,
+     approche) et couperait le filet du haut"
+    f draw: t on: (c sub: (Rect x: 2 y: 2 width: (w - 4 max: 0) height: (h - 2 max: 0))) atX: tx - 2 y: (h - f height // 2) - 2
       ink: (active ifTrue: [theme color: #focusText] ifFalse: [theme color: #tabOffText]) paper: face
   ]
   "case de l'onglet : carré jaune en relief cerné de noir ; fermeture : une croix ; plein écran : un

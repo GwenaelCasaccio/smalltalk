@@ -937,4 +937,16 @@ Comparés à `.vmenu` de `theme.css`, les menus de NeXT avaient plusieurs écart
 - **Position** : le menu est à une colonne du bord.
 - **Entrées** : Infos en tête (description de l'application, Préférences…) et Cacher avant Quitter, qui réduit en tuiles les fenêtres de l'application (`Desktop>>hideApplication:`).
 
-Test `testNextInfoAndHide`. Il reste un écart : les rangées font 17 px au lieu de 20, la hauteur de la grille de cellules.
+Test `testNextInfoAndHide`.
+
+### Rangées de 20 px pour les menus de NeXT, titres des fenêtres
+
+- **Pas propre aux menus de NeXT** : à l'écran natif, leurs rangées ont la hauteur de la maquette (20 px), sans suivre la grille de 17.
+  - `Desktop>>openMenu:atX:y:` donne au menu `pitch: {hauteur d'une cellule. hauteur d'une rangée. bloc du décalage du pointeur}`.
+  - Le menu compte en pixels la hauteur de ses niveaux en cellules (`cellsForRows:`, titre et ombre compris), les rangées visibles et la place de la cascade : le titre du sous-menu est à la cellule la plus proche de l'entrée choisie, puisqu'une décoration commence au bord d'une cellule.
+  - Le clic trouve l'entrée au pixel près : `NativeCellDevice>>lastSubY` donne le décalage du pointeur dans sa cellule, noté quand l'événement arrive.
+  - Le dessin reçoit la hauteur des rangées en 6e champ de la décoration `#menu`, vérifié (entre 4 et 256 px) ; `menu:…pitch:`.
+  - Au terminal, et pour les déroulants du GEM, rien ne change.
+- **Titres des fenêtres** : la ligne en cache du titre débordait au-dessus de l'onglet et coupait son filet du haut. Le titre est découpé à l'intérieur de l'onglet.
+
+Test `testNextMenuPitch` (hauteur, clic au pixel près, place du sous-menu, données vérifiées) ; empreinte refaite.

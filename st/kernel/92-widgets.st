@@ -1944,7 +1944,7 @@ View subclass: SplitView [
  natif (compact: true) : sans rangées de bord ; en style #vertical (menus de NeXT), chaque niveau
  a son titre et un sous-menu s'ouvre à droite de son parent, qui reste montré (cascade)"
 View subclass: PopupMenu [
-  | entries selection onClose top stack area origin onSide compact style title titles |
+  | entries selection onClose top stack area origin onSide compact style title titles pitch |
   PopupMenu class >> entries: aCollection [ ^self new setEntries: aCollection ]
   setEntries: aCollection [ entries := aCollection asArray. selection := 1. top := 0. compact := false. style := #bar. self skipSeparator: 1. self fitAtX: 0 y: 0 ]
   entries [ ^entries ]
@@ -1966,6 +1966,15 @@ View subclass: PopupMenu [
   withoutSeparators: anArray [ ^(anArray reject: [:e | self isSeparator: e]) asArray ]
   style [ ^style ]
   isCascade [ ^style == #vertical and: [self isCompact] ]
+  "écran natif : rangées des menus de NeXT d'une hauteur à elles (20 px des maquettes), sans suivre
+   la grille ; {hauteur d'une cellule. hauteur d'une rangée (px). bloc : décalage vertical du
+   pointeur dans sa cellule (px)}"
+  pitch: anArray [ pitch := anArray. self refit ]
+  hasPitch [ ^pitch notNil and: [self isCascade] ]
+  cellPx [ ^pitch first ]
+  rowPx [ ^pitch at: 2 ]
+  "cellules d'un niveau de n rangées sous son titre (et l'ombre de deux pixels)"
+  cellsForRows: n [ ^(n + 1) * self rowPx + 2 + self cellPx - 1 // self cellPx ]
   isSubmenu: entry [ ^entry value isArray ]
   "entrée inactive (valeur #disabled) : grisée, sans effet"
   isDisabled: entry [ ^entry value == #disabled ]
@@ -2007,7 +2016,11 @@ View subclass: PopupMenu [
       t := k = 1 ifTrue: [title] ifFalse: [k - 1 <= ts size ifTrue: [ts at: k - 1] ifFalse: [nil]].
       out add: {lv first. t. x. y. lv at: 2. lv at: 3}.
       k < es size ifTrue: [
-        y := y + 1 + ((lv at: 2) - 1 - (lv at: 3)).
+        "le titre du sous-menu à la hauteur de l'entrée choisie (à la cellule la plus proche : une
+         décoration commence au bord d'une cellule)"
+        y := self hasPitch
+          ifTrue: [(y * self cellPx + (self rowPx * ((lv at: 2) - (lv at: 3))) + (self cellPx // 2)) // self cellPx]
+          ifFalse: [y + 1 + ((lv at: 2) - 1 - (lv at: 3))].
         x := x + (self widthOf: lv first title: t) + 1]].
     ^out asArray
   ]
@@ -2020,10 +2033,14 @@ View subclass: PopupMenu [
   preferredHeight [
     | ls |
     ls := self levels.
+    self hasPitch ifTrue: [^ls inject: 0 into: [:m :lv | m max: (lv at: 4) + (self cellsForRows: lv first size)]].
     ^ls inject: 0 into: [:m :lv | m max: (lv at: 4) + lv first size + self titleRows + (2 * self border)]
   ]
   "lignes d'entrées visibles (niveau courant)"
-  visibleRows [ ^bounds height - (2 * self border) - self titleRows - (self levels last at: 4) max: 1 ]
+  visibleRows [
+    self hasPitch ifTrue: [^((bounds height - (self levels last at: 4)) * self cellPx - 2) // self rowPx - 1 max: 1].
+    ^bounds height - (2 * self border) - self titleRows - (self levels last at: 4) max: 1
+  ]
   "place le menu en (x, y), à l'intérieur de area si fourni"
   fitAtX: x y: y [ origin := Array with: x with: y. self bounds: (Rect x: x y: y width: self preferredWidth height: self preferredHeight) ]
   fitAtX: x y: y in: anArea [
@@ -2075,27 +2092,43 @@ View subclass: PopupMenu [
       x := lv at: 3. y := (lv at: 4) + b.
       w := k = ls size ifTrue: [c width - x - b] ifFalse: [self widthOf: es title: (lv at: 2)].
       current := k = ls size.
-      self isCascade ifTrue: [
-        c fill: (Rect x: x y: y width: w height: (current ifTrue: [(self visibleRows min: es size - tp) + 1] ifFalse: [es size + 1])) attr: t menu.
-        c text: ' ' , ((lv at: 2) ifNil: ['']) x: x y: y width: w attr: t menuSelected + Attr bold.
-        y := y + 1].
-      n := current ifTrue: [self visibleRows] ifFalse: [es size].
-      1 to: (n min: es size - tp) do: [:i | | e a |
-        e := es at: i + tp.
-        a := i + tp = sel ifTrue: [t menuSelected] ifFalse: [t menu].
-        ((self isDisabled: e) and: [i + tp ~= sel]) ifTrue: [a := (Attr fg: 8 bg: 7)].
-        (self isSeparator: e)
-          ifTrue: [c text: (String new: w withAll: $-) x: x + b y: y + i - 1 width: w - b attr: (Attr fg: 8 bg: 7)]
-          ifFalse: [c text: ' ', (self labelOf: e) x: x + b y: y + i - 1 width: w - b attr: (c ui: a)]].
-      c isDecorating ifTrue: [
-        c decorate: #menu rect: (Rect x: x y: (lv at: 4) width: w + (2 * b) height: (n min: es size - tp) + self titleRows + (2 * b)) data: {
-          ((1 to: (n min: es size - tp)) collect: [:i | | e |
+      self hasPitch
+        ifTrue: [self drawPitchedLevel: lv current: current x: x width: w on: c]
+        ifFalse: [
+          self isCascade ifTrue: [
+            c fill: (Rect x: x y: y width: w height: (current ifTrue: [(self visibleRows min: es size - tp) + 1] ifFalse: [es size + 1])) attr: t menu.
+            c text: ' ' , ((lv at: 2) ifNil: ['']) x: x y: y width: w attr: t menuSelected + Attr bold.
+            y := y + 1].
+          n := current ifTrue: [self visibleRows] ifFalse: [es size].
+          1 to: (n min: es size - tp) do: [:i | | e a |
             e := es at: i + tp.
-            {e key. self kindOf: e. i + tp = sel}]) asArray.
-          tp > 0. tp + n < es size. style. (self isCascade ifTrue: [(lv at: 2) ifNil: ['']] ifFalse: [nil])}]].
+            a := i + tp = sel ifTrue: [t menuSelected] ifFalse: [t menu].
+            ((self isDisabled: e) and: [i + tp ~= sel]) ifTrue: [a := (Attr fg: 8 bg: 7)].
+            (self isSeparator: e)
+              ifTrue: [c text: (String new: w withAll: $-) x: x + b y: y + i - 1 width: w - b attr: (Attr fg: 8 bg: 7)]
+              ifFalse: [c text: ' ', (self labelOf: e) x: x + b y: y + i - 1 width: w - b attr: (c ui: a)]].
+          c isDecorating ifTrue: [
+            c decorate: #menu rect: (Rect x: x y: (lv at: 4) width: w + (2 * b) height: (n min: es size - tp) + self titleRows + (2 * b)) data: {
+              ((1 to: (n min: es size - tp)) collect: [:i | | e |
+                e := es at: i + tp.
+                {e key. self kindOf: e. i + tp = sel}]) asArray.
+              tp > 0. tp + n < es size. style. (self isCascade ifTrue: [(lv at: 2) ifNil: ['']] ifFalse: [nil])}]]].
     c isDecorating ifTrue: [^self].
     top > 0 ifTrue: [c text: '▴' x: c width - 2 y: 0 attr: t menu].
     top + self visibleRows < entries size ifTrue: [c text: '▾' x: c width - 2 y: c height - 1 attr: t menu]
+  ]
+  "un niveau à rangées de pixels (menus de NeXT à l'écran natif) : seulement le fond des cellules et
+   la décoration, qui dessine titre et rangées à leur hauteur"
+  drawPitchedLevel: lv current: current x: x width: w on: c [
+    | es tp n shown r |
+    es := lv first. tp := lv at: 6.
+    n := current ifTrue: [self visibleRows] ifFalse: [es size].
+    shown := n min: es size - tp.
+    r := Rect x: x y: (lv at: 4) width: w height: (self cellsForRows: shown).
+    c fill: r attr: self theme menu.
+    c decorate: #menu rect: r data: {
+      ((1 to: shown) collect: [:i | | e | e := es at: i + tp. {e key. self kindOf: e. i + tp = (lv at: 5)}]) asArray.
+      tp > 0. tp + n < es size. style. (lv at: 2) ifNil: ['']. self rowPx}
   ]
   "ouvre le sous-menu (les entrées remplacent celles du menu ; en cascade, le parent reste montré)"
   enter: subEntries [
@@ -2227,7 +2260,10 @@ View subclass: PopupMenu [
     ls size to: 1 by: -1 do: [:k | | lv w i |
       lv := ls at: k.
       w := self widthOf: lv first title: (lv at: 2).
-      i := y - (lv at: 4) - b - self titleRows + 1 + (lv at: 6).
+      i := self hasPitch
+        ifTrue: [ | py | py := (y - (lv at: 4)) * self cellPx + ((pitch at: 3) value min: self cellPx - 1).
+          py < self rowPx ifTrue: [0] ifFalse: [py // self rowPx + (lv at: 6)]]
+        ifFalse: [y - (lv at: 4) - b - self titleRows + 1 + (lv at: 6)].
       ((x between: (lv at: 3) and: (lv at: 3) + w - 1) and: [i between: 1 and: lv first size]) ifTrue: [^{k. i}]].
     ^nil
   ]
