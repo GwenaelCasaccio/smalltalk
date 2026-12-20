@@ -553,6 +553,10 @@ Les tests qui comparaient les deux compilateurs (`36-stscanner`, `36-float-liter
   - Les conversions ajoutées par le script ont été relues une à une. Les seuls littéraux convertis en objet sont les marques « absent » (0) et « pas trouvé » (−1) du Lisp. L'adresse d'une case dans `wb-at!` est typée `Oop`, comme dans l'exemple `SysBarrier` de l'étape 2 et dans les faits du lint.
 - Lien : 16 des 64 fonctions passent au code de l'objet (`wb!`, `wb-at!`, `barrier-watched!`, `oop-alloc`, `make-class`, `global-define!`, `global-remove!`, `mdict-grow!`, `class-add-method!`, `class-own-method`, `lookup`, `mc-probe`, `mc-store!`, `om-init!`, `register-classes!`, `name-ivars!`). Les 48 autres sont de petits accesseurs que le Lisp inline : ils restent en Lisp, d'après la règle de l'étape 6.
 
+**Sonde `probe-lookup-miss!`.** En Lisp, ce point de sonde vide était inliné dans `lookup` : il ne coûtait rien tant qu'il n'était pas activé (#121). `lookup` est maintenant dans l'objet de l'amorçage, qui appelle la fonction vide à chaque échec du cache. La sonde marche toujours quand on l'active (`testLookupMiss`), mais le chemin d'échec du cache paie un appel. `testEmptyPointsLeaveNoCode` ne vérifie plus que les deux autres points de sonde.
+
+**Tests adaptés.** `44-lisp-mirror` vérifie que le dernier fichier du runtime est un module de l'objet, au lieu de le nommer : il change avec chaque module migré. `testAFatalLookupOnlyKillsTheChild` compare la source de `lookup` avant et après la mise à jour refusée : c'est maintenant celle du module, sans `mc-probe`.
+
 **Mesures** (instructions par unité, contre la ligne de base de la CI) : accessors 2 100 (+0,96 %), blocks 2 396 (+0,46 %), collection 2 840 (+0,96 %), dictionary 12 624 (+0,68 %), gc 1 824 (+0,50 %), identity 11 077 (+0,61 %), strings 5 318 (+0,19 %), loop 322 (=). Tous restent sous le critère de 1 %. L'écart vient surtout de `wb-at!`, appelé par `oop-at-put!` que le Lisp inline : l'appel au code de l'objet coûte plus que l'appel Lisp d'avant. Il se résorbera quand les appelants passeront au Smalltalk système, comme pour l'étape 6.
 
 **Tests** (`tests/sunit/syslisp.st`) :

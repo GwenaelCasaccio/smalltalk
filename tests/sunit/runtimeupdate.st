@@ -66,13 +66,15 @@ TestCase subclass: RuntimeUpdateTest [
   "tour sûre (piste 4) : une recherche des méthodes fatale ne tue que l'enfant ; l'hôte, qui n'a
    jamais cessé de tourner sur l'ancien runtime, rapporte le refus et refuse de l'appliquer"
   testAFatalLookupOnlyKillsTheChild [
-    | u r |
+    | u r before |
+    before := (self env functionNamed: 'lookup') source.
     u := RuntimeUpdate fatalLookup.
     r := u validate.
     (self expect: r accepted) to beFalse.
     (self expect: r reason) to startWith: 'candidat en échec : ''conteneur mort'.
     (self expect: [u apply]) to raise: Error.
-    (self expect: ((self env functionNamed: 'lookup') source indexOfSubstring: 'mc-probe') > 0) to beTrue.
+    "lookup inchangé (sa source est celle du module SysRtObject depuis l'étape 8a de #299)"
+    (self expect: (self env functionNamed: 'lookup') source) to equal: before.
     self checkHost
   ]
   "un changement qui ne compile pas : refusé dans l'enfant"
