@@ -323,6 +323,8 @@ Object subclass: SysTypeChecker [
       types := self operands: ((t at: 4) copyFrom: 2 to: (t at: 4) size) staleOk: (lispStale includes: name).
       (lispCollects includes: name) ifTrue: [self collectAt: t last because: name].
       ^(lispOop includes: name) ifTrue: [SysType oop] ifFalse: [SysType word]].
+    "adresse d'une fonction du Lisp (gestionnaire d'interruption, table de fonctions)"
+    sel == #addressOf: ifTrue: [^SysType fn].
     sel == #at: ifTrue: [| e |
       e := state at: 'l:' , name ifAbsent: [nil].
       (e notNil and: [(e at: 2) notNil]) ifTrue: [

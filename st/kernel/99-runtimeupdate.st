@@ -95,7 +95,8 @@ Object subclass: RuntimeUpdate [
   "mutation volontaire : le retour recycle aussi un contexte échappé (capturé par une closure)"
   RuntimeUpdate class >> mutatedContextRecycling [
     | f src |
-    f := LispEnvironment runtime functionNamed: 'do-return!'.
+    "le Lisp d'origine : do-return! est servie par le module SysRtInterp de l'objet de l'amorçage"
+    f := (LispEnvironment runtime functionNamed: '(lisp) do-return!') ifNil: [LispEnvironment runtime functionNamed: 'do-return!'].
     src := self text: f source replacing: '(= (& meta meta-escaped) 0)' with: '1'.
     src = f source ifTrue: [^self error: 'do-return! : test de l''échappement introuvable'].
     ^self named: 'retour des contextes (échappés recyclés)' lisp: src

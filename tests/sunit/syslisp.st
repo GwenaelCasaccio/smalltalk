@@ -154,9 +154,9 @@ TestCase subclass: SysLispTest [
   "une globale que le Lisp plie devient une fonction <constant> (même code)"
   testFoldedGlobalBecomesAConstant [
     | t |
-    t := SysLispTranslator translateSource: '(define (tl-fold x) (& x (- mc-size 1)))' module: #SysTrFold.
-    (self expect: (t source includesSubstring: 'x bitAnd: (self mcSize - 1)')) to beTrue.
-    (self expect: (t source includesSubstring: 'mcSize [ <constant> ^2048 ]')) to beTrue
+    t := SysLispTranslator translateSource: '(define (tl-fold x) (& x (- fl-nbins 1)))' module: #SysTrFold.
+    (self expect: (t source includesSubstring: 'x bitAnd: (self flNbins - 1)')) to beTrue.
+    (self expect: (t source includesSubstring: 'flNbins [ <constant> ^40 ]')) to beTrue
   ]
   "chaque forme du corpus, traduite et compilée, donne ce que donne le Lisp"
   testCorpusAgreesWithTheLisp [
@@ -214,7 +214,7 @@ TestCase subclass: SysLispTest [
     <timeout: 600000>
     | c defs before booted other name |
     c := self runtime.
-    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect #SysRtWorld #SysRtSched).
+    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect #SysRtWorld #SysRtSched #SysRtInterp).
     booted := SysRuntime isBooted.
     other := booted ifTrue: [#lisp] ifFalse: [#smalltalk].
     SysRuntime moduleNames do: [:m | (self expect: m -> (c modeOf: m)) to equal: m -> (booted ifTrue: [#smalltalk] ifFalse: [#lisp])].
@@ -449,6 +449,44 @@ TestCase subclass: SysLispTest [
     r := self lispAndSmalltalk: #(#SysRtSched) do: [:mode | self schedWorkload: mode].
     (self expect: r last) to equal: r first
   ]
+  "interpréteur (30-interp, 32-optimized) : envois, super, doesNotUnderstand:, retours non locaux,
+   déroulement, exceptions reprises, primitives qui échouent, récursion profonde, perform:"
+  interpWorkload: suffix [
+    | r blk deep fib |
+    r := OrderedCollection new.
+    r add: (3 + 4) ; add: (3 -> 4) value; add: #(3 1 2) asSortedCollection asArray.
+    r add: ([:x | x * 2] value: 21); add: (#(1 2 3) inject: 0 into: [:a :b | a + b]).
+    r add: (self firstEvenIn: #(1 3 4 5)); add: (self firstEvenIn: #(1 3)).
+    blk := [:x | #(1 2 3) detect: [:y | y > x] ifNone: [0]].
+    r add: (blk value: 1); add: (blk value: 5).
+    r add: ([nil foo] on: MessageNotUnderstood do: [:e | e message selector]).
+    r add: ([Error signal: 'x'. 1] on: Error do: [:e | e return: 2]).
+    r add: ([(Warning signal: 'w') + 1] on: Warning do: [:e | e resume: 41]).
+    r add: ([[1/0] ensure: [r add: #ensured]] on: ZeroDivide do: [:e | #zero]).
+    r add: ([[#body] ifCurtailed: [r add: #curtailed]] value).
+    r add: (3 perform: #+ with: 4); add: (#(1 2) perform: #size); add: (1000000000 * 1000000000) class name.
+    r add: ('abc' at: 2); add: ([#(1 2) at: 5] on: Error do: [:e | #bounds]).
+    deep := nil. deep := [:n | n = 0 ifTrue: [0] ifFalse: [1 + (deep value: n - 1)]].
+    r add: (deep value: 2000).
+    fib := nil. fib := [:n | n < 2 ifTrue: [n] ifFalse: [(fib value: n - 1) + (fib value: n - 2)]].
+    r add: (fib value: 18).
+    r add: (OrderedCollection new add: 1; add: 2; yourself) asArray; add: thisContext method selector.
+    r add: (1 to: 300) asArray hash; add: ((1 to: 50) collect: [:i | i printString size]) asArray.
+    ^r asArray
+  ]
+  firstEvenIn: c [ c do: [:x | x even ifTrue: [^x]]. ^#none ]
+  testRuntimeInterpAgreesWithTheLisp [
+    <timeout: 300000>
+    | r |
+    r := self lispAndSmalltalk: #(#SysRtInterp) do: [:mode | self interpWorkload: mode].
+    (self expect: r last) to equal: r first
+  ]
+  "les fonctions qui plient un invariant du runtime (<invariant:>) sont déclarées : RuntimeInvariant
+   >>break: les remet sur leur Lisp d'origine"
+  testInvariantDependentsAreDeclared [
+    <timeout: 300000>
+    (self expect: SysRuntime computedInvariantDependents) to equal: SysRuntime invariantDependents
+  ]
   "primitives de base appelées par perform: (les chemins rapides des bytecodes ne passent pas par elles)"
   primsWorkload [
     | r ints |
@@ -672,7 +710,7 @@ TestCase subclass: SysLispTest [
     #(#('(define (tl-r x) (vec-zork x))' 'fonction inconnue')
       #('(define (tl-r x) (zork x))' 'fonction inconnue')
       #('(define (tl-r x) (+ (begin (set! x 1) x) 2))' 'ne s''écrit pas ici')
-      #('(define (tl-r x) (set! mc-size 3))' 'pliée')
+      #('(define (tl-r x) (set! fl-nbins 3))' 'pliée')
       #('(define (tl-r x) (trap x))' 'entier littéral')
       #('(define (tl-r x) (case x ((y) 1)))' 'clés de case')
       #('(define (tl-r x) (frob))' 'fonction inconnue')

@@ -249,9 +249,9 @@ SysModule subclass: SysCtl [
     e := [SysCompiler new compile: 'SysModule subclass: SysErr [ SysErr class >> f [ ^Lisp call: ''u8-size'' ] ]' named: 'e'. nil]
       on: SysCompileError do: [:x | x return: x messageText].
     (self expect: e) to equal: 'u8-size prend 1 arguments'.
-    e := [SysCompiler new compile: 'SysModule subclass: SysErr [ SysErr class >> f [ ^Lisp at: ''mc-size'' put: 1 ] ]' named: 'e'. nil]
+    e := [SysCompiler new compile: 'SysModule subclass: SysErr [ SysErr class >> f [ ^Lisp at: ''fl-nbins'' put: 1 ] ]' named: 'e'. nil]
       on: SysCompileError do: [:x | x return: x messageText].
-    (self expect: e) to equal: 'la globale Lisp mc-size est pliée en constante dans le code Lisp'.
+    (self expect: e) to equal: 'la globale Lisp fl-nbins est pliée en constante dans le code Lisp'.
     e := [SysCompiler new compile: 'SysModule subclass: SysErr [
   SysErr class >> g: x [ <inline> x > 0 ifTrue: [^1]. ^2 ]
   SysErr class >> f [ ^self g: 3 ]

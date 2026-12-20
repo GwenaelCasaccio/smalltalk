@@ -623,3 +623,46 @@ Avec 8c, le premier groupe de l'étape 8 (modèle objet, réflexion, mondes) est
 - `testRuntimeSchedAgreesWithTheLisp` : même charge avec le module et avec le Lisp d'origine, résultats identiques. Elle couvre l'ordre strict des priorités, les sémaphores, la suspension et la reprise, la fin d'un processus avec `ensure:`, les délais virtuels, l'exclusion mutuelle et un appel système refusé.
 - Programmes `30-process*`, `31-process-gc`, `50-fs*`, `59-step-runto`, `70-interrupt`, `71-err-interrupt`, `73-delay`, `75`/`76`/`83-process-*`, `77-signal-queue`, `79-fsync-lock`, `82-debugger*`, `83-delay-handler`, `88-vatprocess`, `99-vmworld*`, `89-vat*`.
 - Suites `idleprocess`, `runtimeinvariants`, `debugger`, `lispprobes`, `runtimeupdate`, `kernelunits`, `inventory`, `typecoverage`.
+
+## Étape 8e (#308) : interpréteur, `30-interp` et `32-optimized`
+
+**Fait.**
+- `SysRtInterp` : toutes les fonctions des deux fichiers sauf `finish-return!` et `run!`. Il couvre les envois, les retours, les activations, la boucle `run-fast!`, les chemins rapides des sélecteurs, les primitives rapides et les versions optimisées avec leur désoptimisation. `run!` et `finish-return!` restent en Lisp : ils gardent le cadre de la boucle et le relancent (`run-retune!`).
+- Traducteur (`99-xsystemlisp.st`), ce qui manquait pour ces deux fichiers :
+  - il développe les macros du fichier (`define-syntax`) avant de traduire ;
+  - l'adresse d'une fonction Lisp s'écrit `Lisp addressOf: 'nom'`, et le compilateur la lie par son nom (`pushFn`) ;
+  - une suite d'instructions en valeur (`let` dans un `and`, dans un test, dans une affectation) est sortie avant l'expression ;
+  - `Lisp call:` accepte jusqu'à 6 arguments ;
+  - les champs des méthodes, `fwd`, `young?`, `frozen?`, `fits-int?` et `oop-at-put!` sont des aides typées inlinées, aux places fixes du contrat. Un appel par `Lisp call:` coûtait l'appel que l'inlining du Lisp épargnait.
+- Compilateur du Smalltalk système (`99-xsystemcompile.st`) :
+  - **substitution des arguments** suivant la règle du compilateur Lisp (`src/lang/opt.rs`, `substitutable`). Un argument qui ne fait que lire est substitué tel quel, sans local, à quatre conditions : les arguments suivants ne font que lire aussi ; le paramètre est lu une fois, hors d'une boucle ; s'il lit la mémoire ou une globale, le corps inliné n'appelle rien ; et il n'écrit ni la mémoire ni ces globales. Avant, chaque argument d'une fonction inlinée passait par un local de l'appelant : 7 à 12 locaux de plus dans `activate!`.
+  - **invariants pliés** : une fonction `<invariant: 'inv-…'>` donne la valeur pliée d'un invariant du runtime (`17-invariants.lisp`). Un `if` sur une condition constante ne compile que la branche prise. `stepping` et `profCounting` valent 0 dans le module, comme `stepping?` et `prof-counting?` dans le Lisp plié.
+- Rupture d'un invariant :
+  - `SysRuntime invariantDependents` nomme les fonctions du module qui emploient sa valeur pliée, directement ou par inlining : `activate!`, `send!`, `special-fast!`, `special-inline!` pour le profileur ; `activate!`, `ctx-cache!`, `do-return!`, `special-fast!`, `special-inline!` pour le pas à pas.
+  - `RuntimeInvariant>>break:` remet ces fonctions sur leur Lisp d'origine (`SysRuntime restoreLispOf:`, compilé après l'écriture de la globale : il lit le drapeau), puis relance la boucle.
+  - Un module ne revient pas en Smalltalk pour les dépendants d'un invariant rompu : `use: #smalltalk` les laisse en Lisp.
+  - `dependents` et `whyDeoptimized:` les comptent comme les fonctions Lisp.
+- Simplification prévue pour l'étape suivante : le groupe de chaque primitive déclaré dans `21-primtable.lisp`, à la place de `prim-group-learn!`.
+
+**Mesures** (instructions par unité, ligne de base entre parenthèses) :
+
+| banc | module seul | + aides typées | + substitution | + invariants pliés |
+|---|---|---|---|---|
+| accessors (2 080) | 2 268 | 2 250 | 2 160 | 2 129 (+2,4 %) |
+| blocks (2 385) | 2 585 | 2 562 | 2 463 | 2 415 (+1,3 %) |
+| collection (2 813) | 2 957 | 2 946 | 2 866 | 2 822 |
+| dictionary (12 539) | 13 094 | 13 074 | 12 828 | 12 684 |
+| identity (11 010) | 11 639 | 11 606 | 11 250 | 11 042 |
+| strings (5 308) | 5 558 | 5 547 | 5 408 | 5 352 |
+| gc (1 815) | 1 852 | 1 852 | 1 815 | 1 804 |
+| loop (322) | 329 | 326 | 322 | 322 |
+
+Le profil par fonction (`--profile-callgrind`, sans JIT des méthodes) mettait l'écart dans `activate!`, `do-return!`, `send!` et `run-fast!`. La cause : les arguments copiés dans des locaux et la lecture des drapeaux des invariants.
+
+**Tests** :
+- `testRuntimeInterpAgreesWithTheLisp` : même charge avec le module et avec le Lisp d'origine. Elle couvre les envois, `super`, `doesNotUnderstand:`, les retours non locaux, `ensure:`/`ifCurtailed:`, les exceptions reprises, les primitives qui échouent, la récursion profonde et `perform:`.
+- `testInvariantDependentsAreDeclared` : la liste déclarée est celle que donne la compilation.
+- `testFoldedGlobalBecomesAConstant` et `testRefusals` prennent `fl-nbins` : plus aucune fonction Lisp ne plie `mc-size`, puisque l'interpréteur est en Smalltalk.
+- `44-lisp-mirror` prend `stjit-send!` (31-stjit) comme exemple de fonction Lisp, à la place de `send!` ; `testEmptyPointsLeaveNoCode` ne garde que `probe-gc-move!` : `do-return!` appelle maintenant `probe-context-refused!`, et les mesures ci-dessus comprennent cet appel ; `mutatedContextRecycling` mute le Lisp d'origine, `(lisp) do-return!` ; le test du profileur cherche `boot/SysRtInterp:run-fast!`.
+- Programmes `27`, `30-process`, `43-ctx-recycle`, `44-*`, `59-step`, `7*`, `82-debugger`, `90-*` ; test `profiler`. Variante `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1` sur `90-*`, `43-ctx`, `27` et les suites `deoptimization`, `syslisp`, `runtimeinvariants`.
+- Suites `runtimeinvariants` (rupture : `activate!` lit de nouveau le drapeau), `syslisp`, `kernelunits`, `lispprobes`, `runtimeupdate`, `deoptimization`, `optimiz*`, `sendprofile`, `lispmemory`, `idleprocess`.

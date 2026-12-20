@@ -6,15 +6,16 @@ Eval [
   (Lisp functionCount > 500) printNl.
   (Lisp function: 0) isMain printNl.
   (Lisp function: 0) location printNl.
-  f := Lisp functionNamed: 'send!'.
+  "(send! est servie par le module SysRtInterp de l'objet de l'amorçage, épique #299, étape 8e)"
+  f := Lisp functionNamed: 'stjit-send!'.
   f name printNl.
   f fileName printNl.
-  (f printString = ('send! (st/30-interp.lisp:' , f line printString , ')')) printNl.
+  (f printString = ('stjit-send! (st/31-stjit.lisp:' , f line printString , ')')) printNl.
   f params printNl.
   (f locals includes: 'rcv') printNl.
-  (f source startsWith: '(define (send! sel argc super)') printNl.
-  (f source endsWith: '(else (prim-failed! argc)))))))))') printNl.
-  (f disassembly startsWith: 'send!:') printNl.
+  (f source startsWith: '(define (stjit-send! lit argc super pc sp ic ej)') printNl.
+  (f source endsWith: '(!= ip-code stjit-trap))))))') printNl.
+  (f disassembly startsWith: 'stjit-send!:') printNl.
   ((Lisp functionAt: f entry) = f) printNl.
   ((Lisp functionAt: f end - 1) = f) printNl.
   (Lisp functionAt: 1000000000) printNl.
@@ -28,8 +29,8 @@ Eval [
   (((Lisp functionNamed: 'push!') inlinedInto) includes: (Lisp functionNamed: 'op-h-push-self')) printNl.
   ((Lisp functionNamed: 'op-h-push-self') folded allSatisfy: [:x | x isFolded]) printNl.
   "fonctions d'une source, triées par ligne"
-  names := (Lisp functionsInFile: 'st/30-interp.lisp') collect: [:x | x name].
-  ((names indexOf: 'ctx-save!') < (names indexOf: 'send!')) printNl.
+  names := (Lisp functionsInFile: 'st/31-stjit.lisp') collect: [:x | x name].
+  ((names indexOf: 'stjit-enter!') < (names indexOf: 'stjit-send!')) printNl.
   "le dernier fichier est un module de l'objet de l'amorçage (son nom dépend des modules migrés)"
   ((Lisp fileNames first: 2) , {(Lisp fileNames last startsWith: 'boot/SysRt')}) printNl.
   "--- globales : valeur actuelle, objet Smalltalk désigné"
@@ -72,17 +73,17 @@ Eval [
   scr := Screen width: 100 height: 30.
   d := Desktop on: scr.
   b := LispBrowser openIn: d.
-  b files selectItem: 'st/30-interp.lisp'.
+  b files selectItem: 'st/31-stjit.lisp'.
   b listTitle printNl.
   b list selectItem: f.
-  (b text text startsWith: '(define (send! sel argc super)') printNl.
-  (b statusText startsWith: 'send! · st/30-interp.lisp:') printNl.
+  (b text text startsWith: '(define (stjit-send! lit argc super pc sp ic ej)') printNl.
+  (b statusText startsWith: 'stjit-send! · st/31-stjit.lisp:') printNl.
   d handleEvent: $d value.
   b showsDisassembly printNl.
-  (b text text startsWith: 'send!:') printNl.
+  (b text text startsWith: 'stjit-send!:') printNl.
   d handleEvent: $c value.
   b listTitle printNl.
-  ((b list items collect: [:x | x name]) includes: 'op-h-send') printNl.
+  ((b list items collect: [:x | x name]) includes: 'stjit-special!') printNl.
   d handleEvent: Key backspace.
   b listTitle printNl.
   b goTo: 'lookup'.

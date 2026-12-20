@@ -45,8 +45,20 @@ Object subclass: RuntimeInvariant [
 
   env [ ^LispEnvironment runtime ]
   holds [ ^(self env globalNamed: global) value = 1 ]
-  "fonctions actuelles spécialisées sur ce fait (elles ont plié sa globale)"
-  dependents [ ^(self env query: 25 with: global) asOrderedCollection ]
+  "fonctions actuelles spécialisées sur ce fait (elles ont plié sa globale) : celles du Lisp, et
+   celles des modules de l'objet de l'amorçage tant qu'il tient"
+  dependents [
+    | r |
+    r := (self env query: 25 with: global) asOrderedCollection.
+    self moduleDependents do: [:n | (r includes: n) ifFalse: [r add: n]].
+    ^r
+  ]
+  "fonctions de l'objet de l'amorçage (Smalltalk système) qui ont plié ce fait (SysRuntime
+   invariantDependents) : elles reprennent leur Lisp d'origine à la rupture"
+  moduleDependents [
+    (self holds and: [SysRuntime isBooted]) ifFalse: [^#()].
+    ^(SysRuntime invariantDependentsOf: global) select: [:n | (self env functionNamed: '(lisp) ' , n) notNil]
+  ]
   "ruptures de cet invariant (au plus une : une globale écrite n'est plus pliée)"
   breaks [ ^self class breaks select: [:b | b invariant == name] ]
 
@@ -54,16 +66,24 @@ Object subclass: RuntimeInvariant [
    (RuntimePolicyViolation) ; sinon les fonctions qui en dépendent sont recompilées. Rend la
    rupture notée, ou nil s'il était déjà rompu"
   break: reason [
-    | deps t0 r b |
+    | deps mods t0 r b |
     self holds ifFalse: [^nil].
     (RuntimePolicy current requires: name) ifTrue: [
       ^RuntimePolicyViolation new signal: 'invariant ' , name printString , ' exigé par la politique ' , RuntimePolicy current name printString , ' : ' , reason].
     deps := self dependents.
+    mods := self moduleDependents.
     t0 := Delay clock.
     r := LispEnvironment primCompile: '(set! ' , global , ' 0)' , (String with: Character lf) , '(run-retune!)' name: 'invariant ' , name line: 1.
-    t0 := Delay clock - t0.
     self env reset.
     (r at: 1) ifFalse: [^LispError new signal: (r at: 2)].
+    "le code des modules a plié le fait : ses dépendants reprennent leur Lisp d'origine, compilé
+     maintenant que la globale est écrite (il lit le drapeau), puis la boucle est relancée"
+    mods isEmpty ifFalse: [
+      SysRuntime restoreLispOf: mods.
+      r := LispEnvironment primCompile: '(run-retune!)' name: 'invariant ' , name line: 1.
+      self env reset.
+      (r at: 1) ifFalse: [^LispError new signal: (r at: 2)]].
+    t0 := Delay clock - t0.
     b := RuntimeInvariantBreak new invariant: name reason: reason micros: t0 functions: deps.
     Breaks isNil ifTrue: [Breaks := OrderedCollection new].
     Breaks add: b.
@@ -131,4 +151,4 @@ Error subclass: RuntimePolicyViolation [ ]
 Error subclass: RuntimePolicyConflict [ ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Character Delay Dictionary Error LispEnvironment LispError Object OrderedCollection String Vat"
+"requires: Character Delay Dictionary Error LispEnvironment LispError Object OrderedCollection String SysRuntime Vat"

@@ -183,7 +183,7 @@ label(l) = {#label :m} ?[m = l]
 
 Object subclass: SysCompiler [
   | program env unit source lineStarts installed loadedModules cells
-    fn code slots slotNames labelCount frames noLines ops inlinable scans aliases originals |
+    fn code slots slotNames labelCount frames noLines ops inlinable scans aliases originals pureBodies effects invariants |
   "compile, vérifie et installe : l'unité installée"
   SysCompiler class >> load: aString [ ^self new load: aString named: 'smalltalk-systeme' ]
   SysCompiler class >> load: aString named: aName [ ^self new load: aString named: aName ]
@@ -322,7 +322,7 @@ Object subclass: SysCompiler [
       tag == #send ifTrue: [| rcv |
         rcv := t at: 3.
         (rcv first == #builtin and: [(rcv at: 2) == #Lisp]) ifTrue: [
-          ((t at: 2) startsWith: 'call:') ifTrue: [calls add: ((t at: 4) first at: 2)] ifFalse: [globals add: ((t at: 4) first at: 2)]].
+          (((t at: 2) startsWith: 'call:') or: [(t at: 2) == #addressOf:]) ifTrue: [calls add: ((t at: 4) first at: 2)] ifFalse: [globals add: ((t at: 4) first at: 2)]].
         (rcv first == #self or: [rcv first == #module]) ifTrue: [| g |
           g := self functionCalledBy: t in: f module.
           (g notNil and: [(callees includes: g) not]) ifTrue: [callees add: g]]].
@@ -586,6 +586,12 @@ Object subclass: SysCompiler [
     tag == #local ifTrue: [| v | v := self slotOf: (t at: 2). ^v isArray ifTrue: [self inCallerOf: (t at: 2) do: [self constantOf: v first]] ifFalse: [nil]].
     tag == #send ifFalse: [^nil].
     sel := t at: 2.
+    "valeur pliée d'un invariant (<invariant:>) : la constante de son corps"
+    (((t at: 3) first == #self or: [(t at: 3) first == #module]) and: [(t at: 4) isEmpty]) ifTrue: [| f |
+      f := self functionCalledBy: t in: self current module.
+      ^(f notNil and: [f invariant notNil and: [(f tree at: 2) size = 1 and: [((f tree at: 2) first) first == #return]]])
+        ifTrue: [self constantOf: ((f tree at: 2) first at: 2)]
+        ifFalse: [nil]].
     ((t at: 3) first == #builtin or: [(t at: 3) first == #self or: [(t at: 3) first == #module or: [(t at: 3) first == #struct]]]) ifTrue: [^nil].
     (self isControl: sel) ifTrue: [^nil].
     a := self constantOf: (t at: 3).
@@ -826,7 +832,13 @@ Object subclass: SysCompiler [
     ^SysCompileError new signal: 'contrôle inconnu : ' , sel
   ]
   if: c then: a else: b negated: neg value: v [
-    | lElse lEnd |
+    | lElse lEnd k |
+    "condition constante (invariant plié, constante du module) : seule la branche prise est compilée"
+    k := self constantOf: c.
+    k notNil ifTrue: [
+      ^(k ~= 0) ~= neg
+        ifTrue: [self block: a value: v]
+        ifFalse: [b isNil ifTrue: [v ifTrue: [self emit: #push with: 0]] ifFalse: [self block: b value: v]]].
     lElse := self newLabel. lEnd := self newLabel.
     neg ifTrue: [self jumpIfTrue: c to: lElse] ifFalse: [self jumpIfFalse: c to: lElse].
     self block: a value: v.
@@ -981,8 +993,142 @@ Object subclass: SysCompiler [
     ^true
   ]
   nodeCount: t [ | n | n := 0. self tree: t do: [:x | n := n + 1]. ^n ]
-  "arguments : substitués s'ils sont constants ou un local de l'appelant que rien ne réaffecte, sinon
-   évalués dans un local ; locaux de la fonction inlinée : des locaux de l'appelant, remis à 0"
+  "invariants du runtime dont dépend le code compilé de f : f emploie leur valeur pliée (<invariant:>),
+   directement ou dans une fonction qu'elle inline"
+  invariantsOf: f [
+    invariants isNil ifTrue: [invariants := IdentityDictionary new].
+    f invariant notNil ifTrue: [^Set with: f invariant].
+    ^invariants at: f ifAbsent: [| r |
+      invariants at: f put: Set new.
+      r := Set new.
+      self tree: (f tree at: 2) do: [:t |
+        (t first == #send and: [(t at: 3) first == #self or: [(t at: 3) first == #module]]) ifTrue: [| h |
+          h := self functionCalledBy: t in: f module.
+          h notNil ifTrue: [
+            h invariant notNil
+              ifTrue: [r add: h invariant]
+              ifFalse: [(h isExpand or: [self canInline: h]) ifTrue: [r addAll: (self invariantsOf: h)]]]]].
+      invariants at: f put: r]
+  ]
+  "invariant -> noms (Lisp, sinon Module>>sélecteur) des fonctions compilées qui en dépendent, triés"
+  invariantDependents [
+    | d |
+    d := Dictionary new.
+    self compiledFunctions do: [:f |
+      f invariant isNil ifTrue: [
+        (self invariantsOf: f) do: [:i | (d at: i ifAbsentPut: [SortedCollection new]) add: (f lispName ifNil: [self lispName: f])]]].
+    ^d
+  ]
+  "argument substitué tel quel (règle du compilateur Lisp, src/lang/opt.rs substitutable) : il ne fait
+   que lire, les arguments suivants aussi, le paramètre est lu une fois hors d'une boucle ; s'il lit la
+   mémoire ou une globale, le corps n'appelle rien et n'écrit ni la mémoire ni ces globales"
+  substitutable: a later: rest param: p in: g [
+    | r e n |
+    r := self pureReads: a.
+    r isNil ifTrue: [^false].
+    (rest allSatisfy: [:x | (self pureReads: x) notNil]) ifFalse: [^false].
+    n := self readsOf: p in: (g tree at: 2) looped: false.
+    n = 1 ifFalse: [^false].
+    (r first not and: [r last isEmpty]) ifTrue: [^true].
+    e := self effectsOf: g.
+    (e at: 1) ifTrue: [^false].
+    (r first and: [e at: 2]) ifTrue: [^false].
+    ^(r last anySatisfy: [:x | (e at: 3) includes: x]) not
+  ]
+  "lectures d'un paramètre (nombre ; une lecture dans une boucle compte pour deux)"
+  readsOf: p in: t looped: looped [
+    | n inner |
+    t isArray ifFalse: [^0].
+    (t notEmpty and: [t first == #local and: [t size >= 2 and: [(t at: 2) == p]]]) ifTrue: [^looped ifTrue: [2] ifFalse: [1]].
+    inner := looped or: [t notEmpty and: [t first == #send and: [#(#whileTrue: #whileFalse: #whileTrue #whileFalse #timesRepeat: #to:do: #to:by:do:) includes: (t at: 2)]]].
+    n := 0.
+    t do: [:x | n := n + (self readsOf: p in: x looped: inner)].
+    ^n
+  ]
+  "expression qui ne fait que lire : nil sinon, ou {lit la mémoire. globales lues}"
+  pureReads: t [
+    | tag sel rcv args r |
+    tag := t first.
+    (tag == #lit or: [tag == #local]) ifTrue: [^{false. Set new}].
+    tag == #global ifTrue: [^{false. Set with: 'M:' , (t at: 2)}].
+    tag == #send ifFalse: [^nil].
+    sel := t at: 2. rcv := t at: 3. args := t at: 4.
+    sel == #as: ifTrue: [^self pureReads: rcv].
+    rcv first == #builtin ifTrue: [
+      ((rcv at: 2) == #Lisp and: [sel == #at:]) ifTrue: [^{false. Set with: 'L:' , (args first at: 2)}].
+      ((rcv at: 2) == #Memory and: [#(#at: #u8At: #i8At: #u16At: #i16At: #u32At: #i32At: #u64At: #i64At:) includes: sel]) ifTrue: [
+        r := self pureReads: args first.
+        ^r isNil ifTrue: [nil] ifFalse: [{true. r last}]].
+      ^nil].
+    (rcv first == #self or: [rcv first == #module]) ifTrue: [| f b |
+      f := self functionCalledBy: t in: self current module.
+      (f isNil or: [f isExpand or: [(self canInline: f) not]]) ifTrue: [^nil].
+      b := self pureBodyOf: f.
+      b isNil ifTrue: [^nil].
+      ^self merge: b with: args].
+    (#(#+ #- #* #// #\\ #quo: #rem: #bitAnd: #bitOr: #bitXor: #<< #>> #>>> #= #~= #< #<= #> #>= #negated #not #isZero) includes: sel)
+      ifFalse: [^nil].
+    r := self pureReads: rcv.
+    r isNil ifTrue: [^nil].
+    ^self merge: r with: args
+  ]
+  merge: r with: args [
+    | m g |
+    m := r first. g := Set withAll: r last.
+    args do: [:x | | q |
+      q := self pureReads: x.
+      q isNil ifTrue: [^nil].
+      m := m or: [q first]. g addAll: q last].
+    ^{m. g}
+  ]
+  "corps d'une fonction inlinable qui ne fait que lire (une instruction ^e, paramètres compris)"
+  pureBodyOf: f [
+    | ss |
+    pureBodies isNil ifTrue: [pureBodies := IdentityDictionary new].
+    ^pureBodies at: f ifAbsent: [
+      pureBodies at: f put: nil.
+      ss := f tree at: 2.
+      pureBodies at: f put: ((ss size = 1 and: [ss first first == #return]) ifTrue: [self pureReads: (ss first at: 2)] ifFalse: [nil])]
+  ]
+  "effets d'un corps inliné : {appelle du code. écrit la mémoire. globales écrites}"
+  effectsOf: g [
+    effects isNil ifTrue: [effects := IdentityDictionary new].
+    ^effects at: g ifAbsent: [| e |
+      effects at: g put: {true. true. Set new}.
+      e := {false. false. Set new}.
+      self tree: (g tree at: 2) do: [:t | self effectOf: t into: e in: g].
+      effects at: g put: e]
+  ]
+  effectOf: t into: e in: g [
+    | tag sel rcv |
+    tag := t first.
+    (tag == #assign and: [(t at: 2) first == #global]) ifTrue: [^(e at: 3) add: 'M:' , ((t at: 2) at: 2)].
+    tag == #send ifFalse: [^self].
+    sel := t at: 2. rcv := t at: 3.
+    rcv first == #builtin ifTrue: [
+      (rcv at: 2) == #Lisp ifTrue: [
+        sel == #at:put: ifTrue: [^(e at: 3) add: 'L:' , ((t at: 4) first at: 2)].
+        sel == #at: ifTrue: [^self].
+        ^e at: 1 put: true].
+      (rcv at: 2) == #Memory ifTrue: [
+        ((sel endsWith: 'put:') or: [#(#copyTo:from:count: #fill:words:with: #at:compareAndSwap:with: #at:atomicSwap: #at:atomicAdd:) includes: sel])
+          ifTrue: [e at: 2 put: true].
+        ^self].
+      (rcv at: 2) == #Float ifTrue: [^self].
+      ^e at: 1 put: true].
+    rcv first == #struct ifTrue: [^sel == #size ifFalse: [e at: 1 put: true]].
+    (rcv first == #self or: [rcv first == #module]) ifTrue: [| f fe |
+      f := self functionCalledBy: t in: g module.
+      (f isNil or: [f isExpand or: [(self canInline: f) not]]) ifTrue: [^e at: 1 put: true].
+      fe := self effectsOf: f.
+      (fe at: 1) ifTrue: [e at: 1 put: true].
+      (fe at: 2) ifTrue: [e at: 2 put: true].
+      ^(e at: 3) addAll: (fe at: 3)].
+    (#(#value #value: #value:value: #value:value:value: #value:value:value:value:) includes: sel) ifTrue: [^e at: 1 put: true]
+  ]
+  "arguments : substitués s'ils sont constants, un local de l'appelant que rien ne réaffecte ou s'ils
+   sont substituables (ci-dessus), sinon évalués dans un local ; locaux de la fonction inlinée : des
+   locaux de l'appelant, remis à 0"
   inline: g args: args value: v expand: isExpand [
     | map ss assigned anyAssign saved |
     map := Dictionary new.
@@ -990,7 +1136,9 @@ Object subclass: SysCompiler [
     anyAssign := args anySatisfy: [:a | | r | r := false. self tree: a do: [:x | x first == #assign ifTrue: [r := true]]. r].
     g argumentNames doWithIndex: [:p :k | | a |
       a := args at: k.
-      (((self constantOf: a) notNil or: [a first == #local and: [anyAssign not]]) and: [(assigned includes: p) not])
+      ((((self constantOf: a) notNil or: [a first == #local and: [anyAssign not]])
+          or: [isExpand not and: [self substitutable: a later: (args copyFrom: k + 1 to: args size) param: p in: g]])
+        and: [(assigned includes: p) not])
         ifTrue: [map at: p put: {a}]
         ifFalse: [| s |
           s := self newSlot: g selector , '/' , p.
@@ -1106,6 +1254,10 @@ Object subclass: SysCompiler [
       a = (args size - 1) ifFalse: [^SysCompileError new signal: name , ' prend ' , a printString , ' arguments'].
       (args copyFrom: 2 to: args size) do: [:x | self value: x].
       ^self result: [self emit: #call with: name with: a] value: v].
+    "adresse d'une fonction du Lisp : pushFn par son nom, résolu au lien comme un appel"
+    sel == #addressOf: ifTrue: [
+      (env arityOf: name) isNil ifTrue: [^SysCompileError new signal: 'fonction Lisp inconnue : ' , name].
+      v ifTrue: [self emit: #pushFn with: name]. ^self].
     (env addressOf: name) isNil ifTrue: [^SysCompileError new signal: 'globale Lisp inconnue : ' , name].
     sel == #at: ifTrue: [v ifTrue: [self emit: #pushGlobal with: name; emit: #load]. ^self].
     (env isFolded: name) ifTrue: [^SysCompileError new signal: 'la globale Lisp ' , name , ' est pliée en constante dans le code Lisp'].
@@ -1117,6 +1269,6 @@ Object subclass: SysCompiler [
   ]
 ]
 
-"requires: Array ByteArray Dictionary Error Grammar IdentityDictionary LispEnvironment Object OrderedCollection Set SmallInteger String SysAnalyzer SysTypeChecker WriteStream"
+"requires: Array ByteArray Dictionary Error Grammar IdentityDictionary LispEnvironment Object OrderedCollection Set SmallInteger SortedCollection String SysAnalyzer SysTypeChecker WriteStream"
 
 Eval [ SysPeephole compileGrammar ]

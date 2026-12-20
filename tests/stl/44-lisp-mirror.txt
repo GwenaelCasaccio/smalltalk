@@ -1,10 +1,10 @@
 true
 true
 '(niveau principal)'
-'send!'
-'st/30-interp.lisp'
+'stjit-send!'
+'st/31-stjit.lisp'
 true
-('sel' 'argc' 'super' )
+('lit' 'argc' 'super' 'pc' 'sp' 'ic' 'ej' )
 true
 true
 true
@@ -47,14 +47,14 @@ true
 245
 true
 true
-'st/30-interp.lisp'
+'st/31-stjit.lisp'
 true
 true
 true
 true
-'appelants de send!'
+'appelants de stjit-send!'
 true
-'st/30-interp.lisp'
+'st/31-stjit.lisp'
 'lookup'
 true
 '(struct sbuf (data i64) (len i64) (cap i64))'
