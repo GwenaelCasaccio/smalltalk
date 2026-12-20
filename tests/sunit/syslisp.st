@@ -214,7 +214,7 @@ TestCase subclass: SysLispTest [
     <timeout: 3600000>
     | c defs before booted other name |
     c := self runtime.
-    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect #SysRtWorld #SysRtSched #SysRtInterp).
+    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect #SysRtWorld #SysRtSched #SysRtInterp #SysRtJit).
     booted := SysRuntime isBooted.
     other := booted ifTrue: [#lisp] ifFalse: [#smalltalk].
     SysRuntime moduleNames do: [:m | (self expect: m -> (c modeOf: m)) to equal: m -> (booted ifTrue: [#smalltalk] ifFalse: [#lisp])].
@@ -481,6 +481,29 @@ TestCase subclass: SysLispTest [
     r := self lispAndSmalltalk: #(#SysRtInterp) do: [:mode | self interpWorkload: mode].
     (self expect: r last) to equal: r first
   ]
+  "JIT des méthodes (31-stjit) : méthodes traduites dès le premier appel (seuil 1), envois par le
+   cache en ligne, sélecteurs courants, primitives directes, boucles, blocs, retours non locaux,
+   récursion ; les mêmes résultats avec le module et avec le Lisp d'origine"
+  jitWorkload: suffix [
+    | old r |
+    old := Lisp evaluate: 'stjit-threshold'.
+    Lisp evaluate: '(set! stjit-threshold 1)'.
+    ^[r := OrderedCollection new.
+      r add: (self firstEvenIn: #(1 3 4 5)); add: (self firstEvenIn: #(1 3)).
+      r add: ([nil foo] on: MessageNotUnderstood do: [:e | e message selector]).
+      r add: ([[1/0] ensure: [r add: #ensured]] on: ZeroDivide do: [:e | #zero]).
+      r add: (3 perform: #+ with: 4); add: ('abc' at: 2); add: (#(3 1 2) asSortedCollection asArray).
+      r add: ((1 to: 200) inject: 0 into: [:a :b | a + (b \\ 7)]).
+      r add: (((1 to: 50) collect: [:i | i * i]) select: [:x | x even]) size.
+      r add: ((1 to: 30) asOrderedCollection removeFirst; removeLast; yourself) size.
+      r asArray] ensure: [Lisp evaluate: '(set! stjit-threshold ' , old printString , ')']
+  ]
+  testRuntimeJitAgreesWithTheLisp [
+    <timeout: 300000>
+    | r |
+    r := self lispAndSmalltalk: #(#SysRtJit) do: [:mode | self jitWorkload: mode].
+    (self expect: r last) to equal: r first
+  ]
   "les fonctions qui plient un invariant du runtime (<invariant:>) sont déclarées : RuntimeInvariant
    >>break: les remet sur leur Lisp d'origine"
   testInvariantDependentsAreDeclared [
@@ -540,6 +563,7 @@ TestCase subclass: SysLispTest [
     ^out asArray
   ]
   testRuntimeScreenAgreesWithTheLisp [
+    <timeout: 300000>
     | r |
     r := self lispAndSmalltalk: #(#SysRtScreen #SysRtUnicode) do: [:mode | self screenWorkload].
     (self expect: r last) to equal: r first

@@ -1,10 +1,10 @@
 true
 true
 '(niveau principal)'
-'stjit-send!'
-'st/31-stjit.lisp'
+'proxy-send-handler!'
+'st/33-proxy.lisp'
 true
-('lit' 'argc' 'super' 'pc' 'sp' 'ic' 'ej' )
+('h' 'isel' 'sel' 'argc' 'rcv' )
 true
 true
 true
@@ -47,14 +47,14 @@ true
 245
 true
 true
-'st/31-stjit.lisp'
+'st/33-proxy.lisp'
 true
 true
 true
 true
-'appelants de stjit-send!'
+'appelants de proxy-send-handler!'
 true
-'st/31-stjit.lisp'
+'st/33-proxy.lisp'
 'lookup'
 true
 '(struct sbuf (data i64) (len i64) (cap i64))'
