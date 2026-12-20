@@ -23,7 +23,9 @@ TestCase subclass: RuntimeProbeTest [
   ]
   "sans sonde, un point inliné ne laisse aucune instruction : aucun appel dans le code qui l'inline"
   testEmptyPointsLeaveNoCode [
-    #('probe-gc-move!' 'probe-lookup-miss!' 'probe-context-refused!') do: [:n | | users |
+    "probe-lookup-miss! n'est plus inliné : lookup est servie par le module SysRtObject de l'objet de
+     l'amorçage (épique #299, étape 8a), qui l'appelle à chaque échec du cache (testLookupMiss)"
+    #('probe-gc-move!' 'probe-context-refused!') do: [:n | | users |
       users := (self env functionNamed: n) inlinedInto select: [:f | f isCurrent].
       (self expect: users isEmpty) to beFalse.
       users do: [:f | (self expect: (f disassembly includesSubstring: n)) to beFalse]]
