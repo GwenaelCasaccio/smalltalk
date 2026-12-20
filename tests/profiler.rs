@@ -141,7 +141,9 @@ fn profile_callgrind_profiles_the_lisp_runtime() {
     );
     assert!(text.contains(") run!\n"), "{}", &text[..text.len().min(2000)]);
     if let Some(a) = annotate(&file) {
-        assert!(a.contains("st/30-interp.lisp:run!"), "{}", &a[..a.len().min(3000)]);
+        // la boucle de l'interpréteur est servie par le module SysRtInterp de l'objet de l'amorçage
+        // (épique #299, étape 8e) : ses fonctions sont nommées par leur module
+        assert!(a.contains("boot/SysRtInterp:run-fast!"), "{}", &a[..a.len().min(3000)]);
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

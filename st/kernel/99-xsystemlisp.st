@@ -135,6 +135,7 @@ atom     = {#lit :n}                         -> [n printString]
          | {#const :c}                       -> [''self '' , c]
          | {#fn :s}                          -> [''#'' , s]
          | {#lglobal :g}                     -> [''(Lisp at: '' , g printString , '')'']
+         | {#lfn :g}                         -> [''(Lisp addressOf: '' , g printString , '')'']
 sclause  = {:ks stmt:b}                      -> [{ks. b}]
 vclause  = {:ks bval:b}                      -> [{ks. b}]
 rclause  = {:ks ret:b}                       -> [{ks. self inBlock: b}]
@@ -237,7 +238,7 @@ Object subclass: SysTranslation [
 ]
 
 Object subclass: SysLispTranslator [
-  | module definitions selectors scope temps used params folded constants lispEnv operators intrinsics helpers |
+  | module definitions selectors scope temps used params folded constants lispEnv operators intrinsics helpers macros |
   "forme lue, telle qu'on l'écrirait en Lisp (messages d'erreur)"
   SysLispTranslator class >> print: x [ | s | s := WriteStream on: String new. self print: x on: s. ^s contents ]
   SysLispTranslator class >> print: x on: s [
@@ -258,7 +259,16 @@ Object subclass: SysLispTranslator [
     read := [:n | | f |
       (self read: (self lispSourceOf: n)) first].
     "une fonction du fichier qui est aussi recopiée (prim-return! de 40-prims) l'est seulement"
-    ^self new helpers: helperNames; translate: ((names reject: [:n | helperNames includes: n]) , helperNames collect: read) module: aName
+    ^self translateFunctions: names module: aName helpers: helperNames macros: ''
+  ]
+  "macros : texte des définitions (define-syntax …) du runtime que ces fonctions emploient ; le Lisp
+   ne les garde que dans ses sources, la traduction les développe comme lui (sans hygiène : les noms
+   du modèle désignent ceux de l'endroit où la macro est employée)"
+  SysLispTranslator class >> translateFunctions: names module: aName helpers: helperNames macros: aString [
+    | read |
+    read := [:n | (self read: (self lispSourceOf: n)) first].
+    ^self new helpers: helperNames; macrosFrom: aString;
+      translate: ((names reject: [:n | helperNames includes: n]) , helperNames collect: read) module: aName
   ]
   "source Lisp d'une fonction : celle que l'objet de l'amorçage a remplacée ((lisp) NOM), sinon
    la définition actuelle"
@@ -269,6 +279,27 @@ Object subclass: SysLispTranslator [
     ^f source
   ]
   helpers: names [ helpers := names asArray ]
+  macros [ ^macros ifNil: [macros := Dictionary new] ]
+  "(define-syntax (nom paramètre…) modèle) : nom -> {paramètres. modèle}"
+  macrosFrom: aString [
+    (self class read: aString) do: [:d |
+      (d isArray and: [d size = 3 and: [d first == #'define-syntax' and: [(d at: 2) isArray and: [(d at: 2) notEmpty]]]])
+        ifTrue: [self macros at: (d at: 2) first put: {((d at: 2) copyFrom: 2 to: (d at: 2) size). d at: 3}]]
+  ]
+  "un emploi de macro : paramètres remplacés par les formes des arguments, à toute profondeur"
+  expand: x [
+    | m bind |
+    m := self macros at: x first.
+    m first size = (x size - 1) ifFalse: [^self refuse: x because: 'la macro ' , x first , ' prend ' , m first size printString , ' arguments'].
+    bind := Dictionary new.
+    m first doWithIndex: [:p :i | bind at: p put: (x at: i + 1)].
+    ^self substitute: (m at: 2) with: bind
+  ]
+  substitute: t with: bind [
+    t isSymbol ifTrue: [^bind at: t ifAbsent: [t]].
+    t isArray ifTrue: [^t collect: [:e | self substitute: e with: bind]].
+    ^t
+  ]
   "traduit les définitions de fonctions d'un texte Lisp"
   SysLispTranslator class >> translateSource: aString module: aName [
     ^self new translate: ((self read: aString) select: [:d | d isArray and: [d notEmpty and: [d first == #define and: [(d at: 2) isArray]]]]) module: aName
@@ -420,6 +451,9 @@ Object subclass: SysLispTranslator [
   "fonctions du runtime recopiées dans un module (helpers:), typées à la main une fois pour toutes :
    accesseurs de la disposition des objets et petites fonctions des primitives (\\n : fin de ligne,
    %M : le module)"
+  "accesseurs du Lisp que ses appelants inlinent : recopiés dans le module, typés, <inline> (sinon un
+   Lisp call: par accès, sur les chemins chauds). Les champs des méthodes sont aux places fixes du
+   contrat des images (m-nargs 0 … m-prim 7, 20-bytecode.lisp)"
   SysLispTranslator class >> typedHelpers [
     | d |
     d := Dictionary new.
@@ -447,6 +481,21 @@ Object subclass: SysLispTranslator [
     self push: v.
     ^1\n  ]')
       #('st-bool' '%M class >> stBool: b [\n    <inline>\n    <returns: ''Oop''>\n    ^b ifTrue: [Lisp at: ''st-true''] ifFalse: [Lisp at: ''st-false'']\n  ]')
+      #('meth-nargs' '%M class >> methNargs: m [\n    <inline>\n    <arg: #m type: ''Oop''>\n    ^self intVal: (self oopAt: m i: 0)\n  ]')
+      #('meth-ntemps' '%M class >> methNtemps: m [\n    <inline>\n    <arg: #m type: ''Oop''>\n    ^self intVal: (self oopAt: m i: 1)\n  ]')
+      #('meth-stack' '%M class >> methStack: m [\n    <inline>\n    <arg: #m type: ''Oop''>\n    ^self intVal: (self oopAt: m i: 2)\n  ]')
+      #('meth-lits' '%M class >> methLits: m [\n    <inline>\n    <arg: #m type: ''Oop''>\n    <returns: ''Oop''>\n    ^self oopAt: m i: 3\n  ]')
+      #('meth-code' '%M class >> methCode: m [\n    <inline>\n    <arg: #m type: ''Oop''>\n    <returns: ''Oop''>\n    ^self oopAt: m i: 4\n  ]')
+      #('meth-sel' '%M class >> methSel: m [\n    <inline>\n    <arg: #m type: ''Oop''>\n    <returns: ''Oop''>\n    ^self oopAt: m i: 5\n  ]')
+      #('meth-owner' '%M class >> methOwner: m [\n    <inline>\n    <arg: #m type: ''Oop''>\n    <returns: ''Oop''>\n    ^self oopAt: m i: 6\n  ]')
+      #('meth-prim' '%M class >> methPrim: m [\n    <inline>\n    <arg: #m type: ''Oop''>\n    ^self intVal: (self oopAt: m i: 7)\n  ]')
+      #('fits-int?' '%M class >> isFitsInt: r [\n    <inline>\n    ^((r << 1) >> 1) = r\n  ]')
+      #('frozen?' '%M class >> isFrozen: o [\n    <inline>\n    <arg: #o type: ''Oop''>\n    ^(self isPtr: o) and: [(Memory at: o + 16) bitAnd: 8]\n  ]')
+      #('fwd-replaced?' '%M class >> isFwdReplaced: v [\n    <inline>\n    <arg: #v type: ''Oop''>\n    ^(self isPtr: v) and: [(Memory at: v + 16) bitAnd: 32]\n  ]')
+      #('young?' '%M class >> isYoung: v [\n    <inline>\n    <arg: #v type: ''Oop''>\n    ^(v >= (Lisp at: ''nur-lo'')) and: [(v < (Lisp at: ''nur-hi'')) and: [self isPtr: v]]\n  ]')
+      #('fwd' '%M class >> fwd: v [\n    <inline>\n    <arg: #v type: ''Oop''>\n    <returns: ''Oop''>\n    ^(Lisp at: ''fwd-live'') ifTrue: [(Lisp call: ''fwd-chase'' with: v) as: ''Oop''] ifFalse: [v]\n  ]')
+      #('barrier!' '%M class >> barrier: o [\n    <inline>\n    <arg: #o type: ''Oop''>\n    ^((Memory at: o + 16) bitAnd: 72) ifTrue: [Lisp call: ''barrier-hit!'' with: o] ifFalse: [0]\n  ]')
+      #('oop-at-put!' '%M class >> oopAtPut: o i: i v: v [\n    <inline>\n    <barrier>\n    <arg: #o type: ''Oop''>\n    <arg: #v type: ''Oop''>\n    | p |\n    p := o + (24 + (8 * i)).\n    Memory at: p put: v.\n    ^Lisp call: ''wb-at!'' with: o with: p with: v\n  ]')
     ) do: [:p | d at: (p at: 1) put: (p at: 2)].
     ^d
   ]
@@ -516,7 +565,7 @@ Object subclass: SysLispTranslator [
     (selectors includesKey: n) ifTrue: [^{#fn. selectors at: n}].
     (folded includes: n) ifTrue: [^{#const. self constantFor: n}].
     (lispEnv globalNamed: n) notNil ifTrue: [^{#lglobal. n}].
-    (lispEnv functionNamed: n) notNil ifTrue: [^self refuse: s because: 'adresse d''une fonction Lisp hors du module'].
+    (lispEnv functionNamed: n) notNil ifTrue: [^{#lfn. n}].
     ^self refuse: s because: 'nom inconnu'
   ]
   "une globale pliée par le Lisp devient une fonction <constant> du module"
@@ -533,12 +582,13 @@ Object subclass: SysLispTranslator [
   form: x [
     | h args |
     h := x first. args := x copyFrom: 2 to: x size.
+    (macros notNil and: [macros includesKey: h]) ifTrue: [^self resolve: (self expand: x)].
     h == #begin ifTrue: [^self body: args].
     h == #let ifTrue: [^self let: x].
     h == #'set!' ifTrue: [^self set: (args at: 1) to: (self resolve: (args at: 2)) form: x].
     h == #if ifTrue: [
-      args size = 2 ifTrue: [^{#if2. self resolve: args first. self resolve: (args at: 2)}].
-      args size = 3 ifTrue: [^{#if. self resolve: args first. self resolve: (args at: 2). self resolve: (args at: 3)}].
+      args size = 2 ifTrue: [^self test: (self resolve: args first) in: [:t | {#if2. t. self resolve: (args at: 2)}]].
+      args size = 3 ifTrue: [^self test: (self resolve: args first) in: [:t | {#if. t. self resolve: (args at: 2). self resolve: (args at: 3)}]].
       ^self refuse: x because: 'if à 2 ou 3 arguments'].
     h == #cond ifTrue: [^self cond: args].
     h == #when ifTrue: [^{#if2. self resolve: args first. self body: (args copyFrom: 2 to: args size)}].
@@ -577,15 +627,21 @@ Object subclass: SysLispTranslator [
       v := self fresh: b first.
       temps add: v.
       scope at: b first put: v.
-      out add: {#setv. v. inits at: k}].
+      out add: (self assign: v value: (inits at: k))].
     (x copyFrom: 3 to: x size) do: [:f | out add: (self resolve: f)].
     scope := saved.
     ^self seq: out asArray
   ]
+  "affectation d'un local : une valeur qui est une suite (let en position de valeur, (let ((m (let …))) …))
+   devient ses instructions puis l'affectation de sa dernière valeur (même ordre d'évaluation)"
+  assign: v value: e [
+    e first == #seq ifTrue: [^self seq: (e at: 2) , {self assign: v value: (e at: 3)}].
+    ^{#setv. v. e}
+  ]
   set: s to: e form: x [
     | n |
     s isSymbol ifFalse: [^self refuse: x because: 'set! d''un nom'].
-    (scope includesKey: s) ifTrue: [^{#setv. scope at: s. e}].
+    (scope includesKey: s) ifTrue: [^self assign: (scope at: s) value: e].
     n := s asString.
     (folded includes: n) ifTrue: [^self refuse: x because: 'globale pliée par le Lisp'].
     (lispEnv globalNamed: n) notNil ifTrue: [^{#setg. n. e}].
@@ -597,8 +653,13 @@ Object subclass: SysLispTranslator [
     c := clauses first.
     (c isArray and: [c size >= 2]) ifFalse: [^self refuse: c because: 'clause (test expression…)'].
     c first == #else ifTrue: [^self body: (c copyFrom: 2 to: c size)].
-    clauses size = 1 ifTrue: [^{#if2. self resolve: c first. self body: (c copyFrom: 2 to: c size)}].
-    ^{#if. self resolve: c first. self body: (c copyFrom: 2 to: c size). self cond: (clauses copyFrom: 2 to: clauses size)}
+    clauses size = 1 ifTrue: [^self test: (self resolve: c first) in: [:t | {#if2. t. self body: (c copyFrom: 2 to: c size)}]].
+    ^self test: (self resolve: c first) in: [:t | {#if. t. self body: (c copyFrom: 2 to: c size). self cond: (clauses copyFrom: 2 to: clauses size)}]
+  ]
+  "un test qui est une suite ((cond ((begin (set! g x) (f)) …))) : ses instructions avant le si"
+  test: c in: aBlock [
+    c first == #seq ifTrue: [^{#seq. c at: 2. self test: (c at: 3) in: aBlock}].
+    ^aBlock value: c
   ]
   "(dotimes (i n) corps…) : (let ((i 0)) (while (< i n) corps… (set! i (+ i 1)))), n relu à chaque tour"
   dotimes: x [
@@ -610,7 +671,18 @@ Object subclass: SysLispTranslator [
   logic: op args: args [
     args isEmpty ifTrue: [^{#lit. op == #and ifTrue: [1] ifFalse: [0]}].
     args size = 1 ifTrue: [^self resolve: args first].
-    ^{op. (args collect: [:a | self resolve: a]) asArray}
+    ^self logic: op of: (args collect: [:a | self resolve: a]) asArray
+  ]
+  "un opérande qui est une suite ((and a (let …) b)) : ses instructions passent dans le bloc de
+   l'opérande, qui porte aussi la suite de la chaîne ; le premier opérande d'une chaîne n'est pas
+   dans un bloc : la suite entière est alors une suite (instructions, puis la chaîne)"
+  logic: op of: rs [
+    | i |
+    rs size = 1 ifTrue: [^rs first].
+    i := (1 to: rs size) detect: [:k | (rs at: k) first == #seq] ifNone: [0].
+    i = 0 ifTrue: [^{op. rs}].
+    i = 1 ifTrue: [^{#seq. rs first at: 2. self logic: op of: {rs first at: 3} , (rs copyFrom: 2 to: rs size)}].
+    ^{op. (rs copyFrom: 1 to: i - 1) , {{#seq. (rs at: i) at: 2. self logic: op of: {(rs at: i) at: 3} , (rs copyFrom: i + 1 to: rs size)}}}
   ]
   case: x [
     | clauses other |
@@ -759,7 +831,7 @@ Object subclass: SysLispTranslator [
           ^field type = 'i64' ifTrue: [{#load. addr}] ifFalse: [{#load. field type asSymbol. addr}]]]].
     ^nil
   ]
-  "appel d'une fonction : du module (self), ou du Lisp (Lisp call:, 4 arguments au plus)"
+  "appel d'une fonction : du module (self), ou du Lisp (Lisp call:, 6 arguments au plus)"
   call: x [
     | n args f |
     n := x first asString.
@@ -774,7 +846,7 @@ Object subclass: SysLispTranslator [
       acc notNil ifTrue: [^self resolve: acc].
       ^self refuse: x because: 'fonction inconnue (macro, accesseur de structure ou forme non traduite)'].
     f params size = args size ifFalse: [^self refuse: x because: n , ' prend ' , f params size printString , ' arguments'].
-    args size > 4 ifTrue: [^self refuse: x because: 'Lisp call: prend 4 arguments au plus'].
+    args size > 6 ifTrue: [^self refuse: x because: 'Lisp call: prend 6 arguments au plus'].
     ^{#lcall. n. args}
   ]
 ]
@@ -793,6 +865,10 @@ SysCompiler extend [
     self checkForwarding: fs.
     originals isNil ifTrue: [originals := Dictionary new].
     todo := fs reject: [:f | (self isForwarding: f) = (aSymbol == #smalltalk)].
+    "le code d'un module qui a plié un invariant rompu ne revient pas : ses dépendants restent en Lisp"
+    aSymbol == #smalltalk ifTrue: [| broken |
+      broken := SysRuntime brokenInvariantDependents.
+      todo := todo reject: [:f | broken includes: f lispName]].
     todo isEmpty ifTrue: [^self].
     self load: (todo collect: [:f | f -> (aSymbol == #smalltalk ifTrue: [self forwarderOf: f] ifFalse: [self lispSourceOf: f])]) lisp: aSymbol == #lisp
   ]
