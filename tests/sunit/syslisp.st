@@ -214,7 +214,7 @@ TestCase subclass: SysLispTest [
     <timeout: 600000>
     | c defs before booted other name |
     c := self runtime.
-    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject).
+    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect).
     booted := SysRuntime isBooted.
     other := booted ifTrue: [#lisp] ifFalse: [#smalltalk].
     SysRuntime moduleNames do: [:m | (self expect: m -> (c modeOf: m)) to equal: m -> (booted ifTrue: [#smalltalk] ifFalse: [#lisp])].
@@ -341,6 +341,42 @@ TestCase subclass: SysLispTest [
     <timeout: 300000>
     | r |
     r := self lispAndSmalltalk: #(#SysRtObject) do: [:mode | self objectWorkload: mode].
+    (self expect: r last) to equal: r first
+  ]
+  "réflexion (module de 47-reflect, étape 8) : changement de forme avec des instances vivantes,
+   retrait d'une méthode, become: et becomeForward:, parcours du tas (allInstances), primitives
+   atomiques sur des variables d'instance et des cases de pointeurs et de mots (suffixe : noms)"
+  reflectWorkload: suffix [
+    | k objs r p q arr w |
+    k := Object subclass: ('SysRtReflK' , suffix) asSymbol.
+    k instanceVariableNames: 'a b'.
+    k compile: 'a ^a'. k compile: 'a: x a := x'. k compile: 'b ^b'. k compile: 'gone ^1'.
+    objs := (1 to: 20) collect: [:i | k new a: i].
+    r := OrderedCollection new.
+    k instanceVariableNames: 'z a b c'.
+    k compile: 'c ^c'. k compile: 'z ^z'.
+    r add: (objs collect: [:o | {o a. o b. o c. o z}]) asArray; add: k instSize.
+    r add: (k includesSelector: #gone). k removeSelector: #gone. r add: (k includesSelector: #gone); add: ([objs first gone] on: MessageNotUnderstood do: [:e | #dnu]).
+    r add: k allInstances size.
+    p := k new a: #p. q := k new a: #q.
+    arr := {p. q}.
+    p become: q. r add: p a; add: q a; add: (arr first == p); add: (arr collect: [:o | o a]).
+    p := k new a: 1. q := 'remplaçant' copy.
+    arr := {p. p}. p becomeForward: q.
+    r add: (arr first == q); add: (arr last == arr first); add: arr first size.
+    w := k new. w instVarAt: 2 put: 10.
+    r add: (w instVarAt: 2 fetchAdd: 5); add: (w instVarAt: 2); add: (w instVarAt: 2 swap: #x); add: (w instVarAt: 2);
+      add: (w instVarAt: 2 compareAndSwap: #x with: #y); add: (w instVarAt: 2 compareAndSwap: #x with: #z); add: (w instVarAt: 2).
+    arr := Array new: 3 withAll: 0.
+    r add: (arr basicAt: 2 fetchAdd: 7); add: (arr basicAt: 2 swap: 3); add: (arr basicAt: 2 compareAndSwap: 3 with: 4); add: arr.
+    r add: ([#abc basicAt: 1 swap: 3] on: Error do: [:e | e class name]).
+    r add: ([w instVarAt: 2 fetchAdd: 1] on: Error do: [:e | e class name]).
+    ^r asArray
+  ]
+  testRuntimeReflectAgreesWithTheLisp [
+    <timeout: 300000>
+    | r |
+    r := self lispAndSmalltalk: #(#SysRtReflect) do: [:mode | self reflectWorkload: mode].
     (self expect: r last) to equal: r first
   ]
   "primitives de base appelées par perform: (les chemins rapides des bytecodes ne passent pas par elles)"

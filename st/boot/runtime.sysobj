@@ -48254,3 +48254,7769 @@ locals
  push 1
  ret 1
 end
+module SysRtReflect
+source 39126
+SysModule subclass: SysRtReflect [
+  SysRtReflect class >> asciiFold: c [
+    <lisp: 'ascii-fold'>
+    (c >= 65 and: [c <= 90]) ifTrue: [^c + 32].
+    ^c
+  ]
+  SysRtReflect class >> ciFind: a n: n b: b m: m [
+    <lisp: 'ci-find'>
+    | i found last b0 j |
+    i := 0.
+    found := 0.
+    last := n - m.
+    b0 := self asciiFold: (Memory u8At: b).
+    [found = 0 and: [i <= last]] whileTrue: [(self asciiFold: (Memory u8At: a + i)) = b0 ifTrue: [j := 1. [j < m and: [(self asciiFold: (Memory u8At: (a + i) + j)) = (self asciiFold: (Memory u8At: b + j))]] whileTrue: [j := j + 1]. j = m ifTrue: [found := i + 1]]. i := i + 1].
+    ^found
+  ]
+  SysRtReflect class >> compileErrorArray: line msg: msg [
+    <lisp: 'compile-error-array'>
+    <returns: 'Oop'>
+    | a s |
+    a := Lisp call: 'array-new' with: 2.
+    Lisp call: 'oop-at-put!' with: a with: 0 with: (self stInt: line).
+    s := Lisp call: 'st-string' with: (msg = 0 ifTrue: ['compile error'] ifFalse: [msg]).
+    Lisp call: 'oop-at-put!' with: a with: 1 with: s.
+    ^a
+  ]
+  SysRtReflect class >> parseDoitSource: src [
+    <lisp: 'parse-doit-source'>
+    | temps stmts |
+    Lisp call: 'parse-init!' with: src.
+    temps := Lisp call: 'vec-new'.
+    Lisp call: 'parse-temps-pragmas' with: temps.
+    stmts := Lisp call: 'parse-statements' with: (Lisp at: 't-eof').
+    (Lisp at: 'pe-failed') ifTrue: [^0].
+    ^Lisp call: 'mk' with: (Lisp at: 'n-eval') with: temps with: stmts with: 0
+  ]
+  SysRtReflect class >> isGlobalClass: v [
+    <lisp: 'global-class?'>
+    <arg: #v type: 'Oop'>
+    ^(self isPtr: v) and: [(v ~= (Lisp at: 'st-nil')) and: [(self oopClass: (self oopClass: v)) = (Lisp at: 'cls-metaclass')]]
+  ]
+  SysRtReflect class >> valueClass: v [
+    <lisp: 'value-class'>
+    <returns: 'Oop'>
+    <arg: #v type: 'Oop'>
+    ^self oopClass: v
+  ]
+  SysRtReflect class >> instSize: o [
+    <lisp: 'inst-size'>
+    <arg: #o type: 'Oop'>
+    ((self isImm: o) or: [(self oopFmt: o) ~= self fmtPtr]) ifTrue: [^0].
+    ^self min: (Lisp call: 'class-fixed' with: (self oopClass: o)) b: (self oopSize: o)
+  ]
+  SysRtReflect class >> classRemoveMethod: c sel: sel [
+    <lisp: 'class-remove-method!'>
+    <arg: #c type: 'Oop'>
+    | d found n i s |
+    d := self oopAt: c i: self clsMethods.
+    found := 0.
+    d ~= (Lisp at: 'st-nil') ifTrue: [n := self oopSize: d. i := 0. Lisp call: 'oop-at-put!' with: c with: self clsMethods with: (Lisp call: 'frozen-table' with: (Lisp call: 'array-new' with: n)). Lisp call: 'oop-at-put!' with: c with: self clsMcount with: (self stInt: 0). [i < n] whileTrue: [s := self oopAt: d i: i. s ~= (Lisp at: 'st-nil') ifTrue: [s = sel ifTrue: [found := 1. Lisp call: 'class-gen-bump!'] ifFalse: [Lisp call: 'class-add-method!' with: c with: s with: (self oopAt: d i: i + 1)]]. i := i + 2]].
+    Lisp call: 'mc-flush!'.
+    Lisp call: 'opt-invalidate-selector!' with: sel.
+    ^found
+  ]
+  SysRtReflect class >> stNamesArray: v [
+    <lisp: 'st-names-array'>
+    <returns: 'Oop'>
+    | a i |
+    a := Lisp call: 'array-new' with: (Memory at: v + 8).
+    i := 0.
+    [i < (Memory at: v + 8)] whileTrue: [Lisp call: 'oop-at-put!' with: a with: i with: (Lisp call: 'st-string' with: (Lisp call: 'vec-get' with: v with: i)). i := i + 1].
+    ^a
+  ]
+  SysRtReflect class >> stStringOrNil: s [
+    <lisp: 'st-string-or-nil'>
+    <returns: 'Oop'>
+    s ifTrue: [^Lisp call: 'st-string' with: s].
+    ^(Lisp at: 'st-nil')
+  ]
+  SysRtReflect class >> modelClassItem: n [
+    <lisp: 'model-class-item'>
+    <returns: 'Oop'>
+    | items ivars cvars meths i it j r ca ma j2 c p m p2 |
+    items := Memory at: n + 24.
+    ivars := Lisp call: 'vec-new'.
+    cvars := Lisp call: 'vec-new'.
+    meths := Lisp call: 'vec-new'.
+    i := 0.
+    [i < (Memory at: items + 8)] whileTrue: [it := Lisp call: 'vec-get' with: items with: i. (Memory at: it + 0) = (Lisp at: 'n-ivars') ifTrue: [j := 0. [j < (Memory at: (Memory at: it + 8) + 8)] whileTrue: [Lisp call: 'vec-push!' with: ivars with: (Lisp call: 'vec-get' with: (Memory at: it + 8) with: j). j := j + 1]] ifFalse: [(Memory at: it + 0) = (Lisp at: 'n-cvar') ifTrue: [Lisp call: 'vec-push!' with: cvars with: it] ifFalse: [(Memory at: it + 0) = (Lisp at: 'n-method') ifTrue: [Lisp call: 'vec-push!' with: meths with: it]]]. i := i + 1].
+    r := Lisp call: 'array-new' with: 8.
+    ca := Lisp call: 'array-new' with: (Memory at: cvars + 8).
+    ma := Lisp call: 'array-new' with: (Memory at: meths + 8).
+    j2 := 0.
+    Lisp call: 'oop-at-put!' with: r with: 0 with: (Lisp call: 'st-symbol' with: 'class').
+    Lisp call: 'oop-at-put!' with: r with: 1 with: (self stInt: (Memory at: n + 32)).
+    Lisp call: 'oop-at-put!' with: r with: 2 with: (self stStringOrNil: (Memory at: n + 8)).
+    Lisp call: 'oop-at-put!' with: r with: 3 with: (Lisp call: 'st-string' with: (Memory at: n + 16)).
+    Lisp call: 'oop-at-put!' with: r with: 4 with: (self stNamesArray: ivars).
+    [j2 < (Memory at: cvars + 8)] whileTrue: [c := Lisp call: 'vec-get' with: cvars with: j2. p := Lisp call: 'array-new' with: 2. Lisp call: 'oop-at-put!' with: p with: 0 with: (Lisp call: 'st-string' with: (Memory at: c + 8)). Lisp call: 'oop-at-put!' with: p with: 1 with: (self stStringOrNil: (Memory at: c + 56)). Lisp call: 'oop-at-put!' with: ca with: j2 with: p. j2 := j2 + 1].
+    j2 := 0.
+    [j2 < (Memory at: meths + 8)] whileTrue: [m := Lisp call: 'vec-get' with: meths with: j2. p2 := Lisp call: 'array-new' with: 3. Lisp call: 'oop-at-put!' with: p2 with: 0 with: (self stBool: ((Memory at: n + 32) = 2 or: [(Memory at: m + 48) = 1])). Lisp call: 'oop-at-put!' with: p2 with: 1 with: (Lisp call: 'st-symbol' with: (Memory at: m + 8)). Lisp call: 'oop-at-put!' with: p2 with: 2 with: (self stStringOrNil: (Memory at: m + 56)). Lisp call: 'oop-at-put!' with: ma with: j2 with: p2. j2 := j2 + 1].
+    Lisp call: 'oop-at-put!' with: r with: 5 with: ca.
+    Lisp call: 'oop-at-put!' with: r with: 6 with: ma.
+    Lisp call: 'oop-at-put!' with: r with: 7 with: (self stStringOrNil: (Memory at: n + 40)).
+    ^r
+  ]
+  SysRtReflect class >> modelErrorArray: line msg: msg [
+    <lisp: 'model-error-array'>
+    <returns: 'Oop'>
+    | e |
+    e := Lisp call: 'array-new' with: 3.
+    Lisp call: 'oop-at-put!' with: e with: 0 with: (Lisp call: 'st-symbol' with: 'error').
+    Lisp call: 'oop-at-put!' with: e with: 1 with: (self stInt: line).
+    Lisp call: 'oop-at-put!' with: e with: 2 with: (Lisp call: 'st-string' with: (msg = 0 ifTrue: ['syntax error'] ifFalse: [msg])).
+    ^e
+  ]
+  SysRtReflect class >> isReshapeSpecOk: sp [
+    <lisp: 'reshape-spec-ok?'>
+    <arg: #sp type: 'Oop'>
+    | m i ok old v |
+    ^(Lisp call: 'ptr-array?' with: sp) and: [((self oopSize: sp) = 4) and: [(Lisp call: 'class-obj?' with: (self oopAt: sp i: 0)) and: [((self oopClass: (self oopAt: sp i: 0)) ~= (Lisp at: 'cls-metaclass')) and: [((Lisp call: 'shape-fixed?' with: (self oopAt: sp i: 0)) not) and: [((Lisp call: 'class-fmt' with: (self oopAt: sp i: 0)) = self fmtPtr) and: [(Lisp call: 'ptr-array?' with: (self oopAt: sp i: 1)) and: [(Lisp call: 'ptr-array?' with: (self oopAt: sp i: 2)) and: [((self oopSize: (self oopAt: sp i: 1)) = (self oopSize: (self oopAt: sp i: 2))) and: [((self oopAt: sp i: 3) = (Lisp at: 'st-nil') or: [(Lisp call: 'class-obj?' with: (self oopAt: sp i: 3)) and: [((self oopClass: (self oopAt: sp i: 3)) ~= (Lisp at: 'cls-metaclass')) and: [(Lisp call: 'vf-inherits?' with: (self oopAt: sp i: 3) with: (self oopAt: sp i: 0)) not]]]) and: [m := self oopAt: sp i: 2. i := 0. ok := 1. old := Lisp call: 'class-fixed' with: (self oopAt: sp i: 0). [i < (self oopSize: m)] whileTrue: [v := self oopAt: m i: i. ((self isInt: v) and: [((self intVal: v) >= -1) and: [(self intVal: v) < old]]) not ifTrue: [ok := 0]. i := i + 1]. ok]]]]]]]]]]
+  ]
+  SysRtReflect class >> isReshapeSpecsOk: specs [
+    <lisp: 'reshape-specs-ok?'>
+    <arg: #specs type: 'Oop'>
+    | i ok |
+    ^(Lisp call: 'ptr-array?' with: specs) and: [i := 0. ok := 1. [i < (self oopSize: specs)] whileTrue: [(self isReshapeSpecOk: (self oopAt: specs i: i)) not ifTrue: [ok := 0]. i := i + 1]. ok]
+  ]
+  SysRtReflect class >> reshapeIndex: specs c: c [
+    <lisp: 'reshape-index'>
+    <arg: #specs type: 'Oop'>
+    | i r |
+    i := 0.
+    r := -1.
+    [r < 0 and: [i < (self oopSize: specs)]] whileTrue: [(self oopAt: (self oopAt: specs i: i) i: 0) = c ifTrue: [r := i]. i := i + 1].
+    ^r
+  ]
+  SysRtReflect class >> reshapeBytes: o sp: sp [
+    <lisp: 'reshape-bytes'>
+    <arg: #sp type: 'Oop'>
+    <arg: #o type: 'Oop'>
+    ^24 + (8 * ((self oopSize: (self oopAt: sp i: 1)) + ((self oopSize: o) - (Lisp call: 'class-fixed' with: (self oopAt: sp i: 0)))))
+  ]
+  SysRtReflect class >> reshapeOne: o sp: sp [
+    <lisp: 'reshape-one!'>
+    <arg: #sp type: 'Oop'>
+    <arg: #o type: 'Oop'>
+    | c m nf of i nw k |
+    c := self oopAt: sp i: 0.
+    m := self oopAt: sp i: 2.
+    nf := self oopSize: (self oopAt: sp i: 1).
+    of := Lisp call: 'class-fixed' with: c.
+    i := 0.
+    nw := Lisp call: 'oop-alloc' with: c with: self fmtPtr with: nf + ((self oopSize: o) - of).
+    Memory at: nw + 8 put: (Memory at: o + 8).
+    [i < nf] whileTrue: [k := self intVal: (self oopAt: m i: i). k >= 0 ifTrue: [Lisp call: 'oop-at-put!' with: nw with: i with: (self oopAt: o i: k)]. i := i + 1].
+    i := 0.
+    [i < ((self oopSize: o) - of)] whileTrue: [Lisp call: 'oop-at-put!' with: nw with: nf + i with: (self oopAt: o i: of + i). i := i + 1].
+    ^Lisp call: 'mark-replaced!' with: o with: nw
+  ]
+  SysRtReflect class >> reshape: specsIn [
+    <lisp: 'reshape!'>
+    | ri r |
+    ri := Memory at: (Lisp at: 'st-roots') + 8.
+    Lisp call: 'root-add!' with: specsIn.
+    (Lisp at: 'gc-phase') = 2 ifTrue: [Lisp call: 'gc-sweep-step!' with: (Lisp at: 'sth-end')].
+    r := self reshapeCollected: (Lisp call: 'root-get' with: ri).
+    r < 0 ifTrue: [Lisp call: 'gc-full!'. r := self reshapeCollected: (Lisp call: 'root-get' with: ri)].
+    Memory at: (Lisp at: 'st-roots') + 8 put: ri.
+    ^r
+  ]
+  SysRtReflect class >> reshapeCollected: specs [
+    <lisp: 'reshape-collected!'>
+    <arg: #specs type: 'Oop'>
+    <var: #x2 type: 'Oop'>
+    <var: #x type: 'Oop'>
+    | need j x count i j2 x2 sp c |
+    need := 0.
+    (Lisp at: 'reshape-found') = 0 ifTrue: [Lisp at: 'reshape-found' put: (Lisp call: 'vec-new')].
+    Memory at: (Lisp at: 'reshape-found') + 8 put: 0.
+    self reshapeScan: specs lo: (Lisp at: 'sth-base') hi: (Lisp at: 'sth-end') old: 1.
+    self reshapeScan: specs lo: (Lisp at: 'eden-base') hi: (Lisp at: 'om-free') old: 0.
+    self reshapeScan: specs lo: (Lisp at: 'surv-from') hi: (Lisp at: 'surv-free') old: 0.
+    j := 0.
+    [j < (Memory at: (Lisp at: 'reshape-found') + 8)] whileTrue: [x := (Lisp call: 'vec-get' with: (Lisp at: 'reshape-found') with: j) as: 'Oop'. need := need + (self reshapeBytes: x sp: (self oopAt: specs i: (self reshapeIndex: specs c: (Memory at: x)))). j := j + 1].
+    (Lisp call: 'gc-free-bytes') < (need + 8192) ifTrue: [^-1].
+    count := 0.
+    i := 0.
+    j2 := 0.
+    [j2 < (Memory at: (Lisp at: 'reshape-found') + 8)] whileTrue: [x2 := (Lisp call: 'vec-get' with: (Lisp at: 'reshape-found') with: j2) as: 'Oop'. self reshapeOne: x2 sp: (self oopAt: specs i: (self reshapeIndex: specs c: (Memory at: x2))). count := count + 1. j2 := j2 + 1].
+    Memory at: (Lisp at: 'reshape-found') + 8 put: 0.
+    [i < (self oopSize: specs)] whileTrue: [sp := self oopAt: specs i: i. c := self oopAt: sp i: 0. Lisp call: 'oop-at-put!' with: c with: self clsIvars with: (Lisp call: 'frozen-table' with: (self oopAt: sp i: 1)). Lisp call: 'oop-at-put!' with: c with: self clsFixed with: (self stInt: (self oopSize: (self oopAt: sp i: 1))). (self oopAt: sp i: 3) ~= (Lisp at: 'st-nil') ifTrue: [Lisp call: 'class-gen-bump!'. Lisp call: 'oop-at-put!' with: c with: self clsSuper with: (self oopAt: sp i: 3). Lisp call: 'oop-at-put!' with: (self oopClass: c) with: self clsSuper with: (self oopClass: (self oopAt: sp i: 3))]. i := i + 1].
+    (self isReshapeLazyOk: specs) ifTrue: [self fwdForwardLazily] ifFalse: [Lisp call: 'gc-full!'].
+    Lisp call: 'opt-unlink-all!'.
+    Lisp call: 'mc-flush!'.
+    ^count
+  ]
+  SysRtReflect class >> reshapeScan: specs lo: lo hi: hi old: old [
+    <lisp: 'reshape-scan!'>
+    <var: #one type: 'Oop'>
+    <arg: #specs type: 'Oop'>
+    | o one c meta |
+    o := lo.
+    one := (self oopSize: specs) = 1 ifTrue: [self oopAt: (self oopAt: specs i: 0) i: 0] ifFalse: [0 as: 'Oop'].
+    [o < hi] whileTrue: [(old and: [(o = (Lisp at: 'ol-free')) and: [(Lisp at: 'ol-free') < (Lisp at: 'ol-limit')]]) ifTrue: [o := (Lisp at: 'ol-limit')] ifFalse: [c := Memory at: o. (old and: [c = 1]) ifTrue: [o := o + 8] ifFalse: [meta := Memory at: o + 16. (one ifTrue: [c = one] ifFalse: [(self reshapeIndex: specs c: c) >= 0]) ifTrue: [(meta bitAnd: 3) ~= self fmtFree ifTrue: [Lisp call: 'vec-push!' with: (Lisp at: 'reshape-found') with: o]]. o := o + (8 * (3 + ((meta bitAnd: 3) = self fmtBytes ifTrue: [((meta >> 8) + 7) >> 3] ifFalse: [meta >> 8])))]]]
+  ]
+  SysRtReflect class >> isReshapeLazyOk: specs [
+    <lisp: 'reshape-lazy-ok?'>
+    <arg: #specs type: 'Oop'>
+    | i ok pc sc |
+    i := 0.
+    ok := 1.
+    pc := Lisp call: 'find-class' with: 'Process'.
+    sc := Lisp call: 'find-class' with: 'Semaphore'.
+    [i < (self oopSize: specs)] whileTrue: [(self isFwdClassOk: (self oopAt: (self oopAt: specs i: i) i: 0) pc: pc sc: sc) not ifTrue: [ok := 0]. i := i + 1].
+    ^ok
+  ]
+  SysRtReflect class >> isHashCopyable: o [
+    <lisp: 'hash-copyable?'>
+    <arg: #o type: 'Oop'>
+    ^(o = (Lisp at: 'st-nil') or: [(o = (Lisp at: 'st-true')) or: [(o = (Lisp at: 'st-false')) or: [(Lisp call: 'class-obj?' with: o) or: [Lisp call: 'frozen?' with: o]]]]) not
+  ]
+  SysRtReflect class >> becomeForward: olds news: news [
+    <lisp: 'become-forward!'>
+    <arg: #olds type: 'Oop'>
+    <arg: #news type: 'Oop'>
+    | i allYoung lazy inPerm |
+    Lisp call: 'by-settle!'.
+    i := 0.
+    allYoung := 1.
+    lazy := self isFwdLazyOk: olds news: news.
+    inPerm := 0.
+    [i < (self oopSize: olds)] whileTrue: [((Memory at: (self oopAt: olds i: i) + 16) bitAnd: self metaReplaced) not ifTrue: [(Lisp call: 'young?' with: (self oopAt: olds i: i)) not ifTrue: [allYoung := 0]. ((self oopAt: olds i: i) < (Lisp at: 'perm-hi') and: [(self oopAt: olds i: i) >= (Lisp at: 'sth-base')]) ifTrue: [inPerm := 1]. (self isHashCopyable: (self oopAt: news i: i)) ifTrue: [Memory at: (self oopAt: news i: i) + 8 put: (Memory at: (self oopAt: olds i: i) + 8)]. Lisp call: 'mark-replaced!' with: (self oopAt: olds i: i) with: (self oopAt: news i: i)]. i := i + 1].
+    inPerm ifTrue: [Lisp call: 'perm-fix-replaced!'].
+    allYoung ifTrue: [Lisp call: 'gc-minor!'] ifFalse: [lazy ifTrue: [self fwdForwardLazily] ifFalse: [Lisp call: 'gc-full!']].
+    ^Lisp call: 'mc-flush!'
+  ]
+  SysRtReflect class >> fwdForwardLazily [
+    <lisp: 'fwd-forward-lazily!'>
+    Lisp call: 'ctx-old-remember!'.
+    Lisp at: 'fwd-live' put: 1.
+    Lisp call: 'mc-flush!'.
+    Lisp at: 'fwd-count' put: (Lisp at: 'fwd-count') + 1.
+    Lisp at: 'mn-fix' put: 1.
+    Lisp call: 'gc-minor!'.
+    Lisp at: 'mn-fix' put: 0
+  ]
+  SysRtReflect class >> isFwdClassOk: c pc: pc sc: sc [
+    <lisp: 'fwd-class-ok?'>
+    <arg: #sc type: 'Oop'>
+    <arg: #pc type: 'Oop'>
+    <arg: #c type: 'Oop'>
+    ^(c = (Lisp at: 'cls-context') or: [(c = (Lisp at: 'cls-method')) or: [(c = (Lisp at: 'cls-block')) or: [(c = (Lisp at: 'cls-symbol')) or: [(c = (Lisp at: 'cls-assoc')) or: [(c = (Lisp at: 'cls-character')) or: [(c = pc) or: [c = sc]]]]]]]) not
+  ]
+  SysRtReflect class >> isBecomeSwappable: o [
+    <lisp: 'become-swappable?'>
+    <arg: #o type: 'Oop'>
+    ^(self isPtr: o) and: [(o ~= (Lisp at: 'st-nil')) and: [(o ~= (Lisp at: 'st-true')) and: [(o ~= (Lisp at: 'st-false')) and: [((Lisp call: 'class-obj?' with: o) not) and: [((Lisp call: 'fwd-replaced?' with: o) not) and: [((Lisp call: 'frozen?' with: o) not) and: [self isFwdClassOk: ((Memory at: o) as: 'Oop') pc: (Lisp at: 'bec-proc') sc: (Lisp at: 'bec-sem')]]]]]]]
+  ]
+  SysRtReflect class >> isBecomeSameShape: a b: b [
+    <lisp: 'become-same-shape?'>
+    <arg: #b type: 'Oop'>
+    <arg: #a type: 'Oop'>
+    ^(self oopFmt: a) = (self oopFmt: b) and: [(self oopSize: a) = (self oopSize: b)]
+  ]
+  SysRtReflect class >> becomeSwap: a b: b [
+    <lisp: 'become-swap!'>
+    <arg: #b type: 'Oop'>
+    <arg: #a type: 'Oop'>
+    | ca n i pa pb v |
+    Lisp call: 'barrier!' with: a.
+    Lisp call: 'barrier!' with: b.
+    ca := Memory at: a.
+    n := Lisp call: 'data-words' with: (self oopFmt: a) with: (self oopSize: a).
+    i := 0.
+    Memory at: a put: (Memory at: b).
+    Memory at: b put: ca.
+    [i < n] whileTrue: [pa := (a + 24) + (8 * i). pb := (b + 24) + (8 * i). v := Memory at: pa. Memory at: pa put: (Memory at: pb). Memory at: pb put: v. i := i + 1].
+    (self oopFmt: a) = self fmtPtr ifTrue: [self becomeNoteOld: a. self becomeNoteOld: b].
+    (Lisp at: 'gc-marking') ifTrue: [Lisp call: 'gc-shade!' with: (Memory at: a). ^Lisp call: 'gc-shade!' with: (Memory at: b)].
+    ^0
+  ]
+  SysRtReflect class >> becomeNoteOld: o [
+    <lisp: 'become-note-old!'>
+    <arg: #o type: 'Oop'>
+    (o >= (Lisp at: 'sth-base') and: [o < (Lisp at: 'sth-end')]) ifTrue: [(Lisp call: 'ct-big?' with: o) ifTrue: [Lisp call: 'remember!' with: o] ifFalse: [(Lisp call: 'gc-has-young?' with: o) ifTrue: [Lisp call: 'rs-add!' with: o]]. ^Lisp call: 'gc-regray!' with: o].
+    ^0
+  ]
+  SysRtReflect class >> becomeCheck: as bs: bs [
+    <lisp: 'become-check'>
+    <arg: #bs type: 'Oop'>
+    <arg: #as type: 'Oop'>
+    | i n k ok a b j a2 b2 |
+    Lisp call: 'by-settle!'.
+    Lisp at: 'bec-proc' put: (Lisp call: 'find-class' with: 'Process').
+    Lisp at: 'bec-sem' put: (Lisp call: 'find-class' with: 'Semaphore').
+    i := 0.
+    n := self oopSize: as.
+    k := 0.
+    ok := 1.
+    [ok and: [i < n]] whileTrue: [a := self oopAt: as i: i. b := self oopAt: bs i: i. ((self isBecomeSwappable: a) and: [(self isBecomeSwappable: b) and: [(a ~= b) and: [(((Memory at: a + 16) bitAnd: self metaEscaped) not) and: [((Memory at: b + 16) bitAnd: self metaEscaped) not]]]]) ifTrue: [Memory at: a + 16 put: ((Memory at: a + 16) bitOr: self metaEscaped). Memory at: b + 16 put: ((Memory at: b + 16) bitOr: self metaEscaped). (self isBecomeSameShape: a b: b) not ifTrue: [k := k + 1]] ifFalse: [ok := 0]. i := i + 1].
+    j := 0.
+    [j < i] whileTrue: [a2 := self oopAt: as i: j. b2 := self oopAt: bs i: j. (self isPtr: a2) ifTrue: [Memory at: a2 + 16 put: ((Memory at: a2 + 16) bitAnd: (-1 bitXor: self metaEscaped))]. (self isPtr: b2) ifTrue: [Memory at: b2 + 16 put: ((Memory at: b2 + 16) bitAnd: (-1 bitXor: self metaEscaped))]. j := j + 1].
+    ok ifTrue: [^k].
+    ^-1
+  ]
+  SysRtReflect class >> becomeBoth: argc k: k [
+    <lisp: 'become-both!'>
+    <var: #olds type: 'Oop'>
+    <var: #news type: 'Oop'>
+    | need i as bs a b as2 bs2 olds news j a2 b2 a3 b3 |
+    need := 0.
+    i := 0.
+    k > 0 ifTrue: [as := self arg: argc i: 0. bs := self arg: argc i: 1. [i < (self oopSize: as)] whileTrue: [a := self oopAt: as i: i. b := self oopAt: bs i: i. (self isBecomeSameShape: a b: b) not ifTrue: [need := (need + 48) + (8 * ((Lisp call: 'data-words' with: (self oopFmt: a) with: (self oopSize: a)) + (Lisp call: 'data-words' with: (self oopFmt: b) with: (self oopSize: b))))]. i := i + 1]. Lisp call: 'gc-ensure!' with: need + (2 * (24 + (16 * k)))].
+    as2 := self arg: argc i: 0.
+    bs2 := self arg: argc i: 1.
+    olds := k > 0 ifTrue: [(Lisp call: 'array-new' with: 2 * k) as: 'Oop'] ifFalse: [0 as: 'Oop'].
+    news := (0) as: 'Oop'.
+    j := 0.
+    k > 0 ifTrue: [news := Lisp call: 'array-new' with: 2 * k].
+    i := 0.
+    [i < (self oopSize: as2)] whileTrue: [a2 := self oopAt: as2 i: i. b2 := self oopAt: bs2 i: i. (self isBecomeSameShape: a2 b: b2) ifTrue: [self becomeSwap: a2 b: b2] ifFalse: [self ctxAtPut: olds i: j v: a2. self ctxAtPut: news i: j v: (Lisp call: 'become-copy' with: b2). self ctxAtPut: olds i: j + 1 v: a2. j := j + 2]. i := i + 1].
+    i := 0.
+    j := 0.
+    [i < (self oopSize: as2)] whileTrue: [a3 := self oopAt: as2 i: i. b3 := self oopAt: bs2 i: i. (self isBecomeSameShape: a3 b: b3) not ifTrue: [self ctxAtPut: olds i: j + 1 v: b3. self ctxAtPut: news i: j + 1 v: (Lisp call: 'become-copy' with: a3). j := j + 2]. i := i + 1].
+    k > 0 ifTrue: [self becomeForward: olds news: news].
+    ^Lisp call: 'mc-flush!'
+  ]
+  SysRtReflect class >> isFwdLazyOk: olds news: news [
+    <lisp: 'fwd-lazy-ok?'>
+    <arg: #olds type: 'Oop'>
+    <arg: #news type: 'Oop'>
+    <var: #c type: 'Oop'>
+    | i ok pc sc o n c |
+    i := 0.
+    ok := 1.
+    pc := Lisp call: 'find-class' with: 'Process'.
+    sc := Lisp call: 'find-class' with: 'Semaphore'.
+    [ok and: [i < (self oopSize: olds)]] whileTrue: [o := self oopAt: olds i: i. n := self oopAt: news i: i. c := (Memory at: o) as: 'Oop'. ((self isFwdClassOk: c pc: pc sc: sc) not or: [(Lisp call: 'class-obj?' with: o) or: [(self isImm: n) or: [(n = (Lisp at: 'st-nil')) or: [(n = (Lisp at: 'st-true')) or: [(n = (Lisp at: 'st-false')) or: [(Lisp call: 'class-obj?' with: n) or: [(self oopClass: n) = (Lisp at: 'cls-character')]]]]]]]) ifTrue: [ok := 0]. i := i + 1].
+    ^ok
+  ]
+  SysRtReflect class >> isRunnableDoit: m rcv: rcv [
+    <lisp: 'runnable-doit?'>
+    <arg: #rcv type: 'Oop'>
+    | owner |
+    owner := Lisp call: 'meth-owner' with: m.
+    ^(Lisp call: 'class-obj?' with: owner) and: [(Lisp call: 'vf-inherits?' with: (self valueClass: rcv) with: owner) and: [Lisp call: 'method-verify-top!' with: m with: owner]]
+  ]
+  SysRtReflect class >> isReplaceable: o [
+    <lisp: 'replaceable?'>
+    <arg: #o type: 'Oop'>
+    ^(self isPtr: o) and: [(o ~= (Lisp at: 'st-nil')) and: [(o ~= (Lisp at: 'st-true')) and: [(o ~= (Lisp at: 'st-false')) and: [((Lisp call: 'class-obj?' with: o) not) and: [(Lisp call: 'frozen?' with: o) not]]]]]
+  ]
+  SysRtReflect class >> isCommandArgOk: n [
+    <lisp: 'command-arg-ok?'>
+    | k v i ok e |
+    k := Memory at: n + 0.
+    (k = (Lisp at: 'n-int') or: [(k = (Lisp at: 'n-float')) or: [(k = (Lisp at: 'n-large')) or: [(k = (Lisp at: 'n-str')) or: [(k = (Lisp at: 'n-sym')) or: [(k = (Lisp at: 'n-char')) or: [(k = (Lisp at: 'n-arr')) or: [k = (Lisp at: 'n-bytes')]]]]]]]) ifTrue: [^1].
+    k = (Lisp at: 'n-var') ifTrue: [^(Memory at: n + 8) = (Lisp at: 's-nil') or: [((Memory at: n + 8) = (Lisp at: 's-true')) or: [(Memory at: n + 8) = (Lisp at: 's-false')]]].
+    k = (Lisp at: 'n-brace') ifTrue: [v := Memory at: n + 8. i := 0. ok := 1. [i < (Memory at: v + 8)] whileTrue: [e := Lisp call: 'vec-get' with: v with: i. ((self isCommandArgOk: e) or: [(Memory at: e + 0) = (Lisp at: 'n-send') and: [((Memory at: e + 16) = (Lisp at: 's-arrow')) and: [((Memory at: e + 8) ~= 0) and: [(self isCommandArgOk: (Memory at: e + 8)) and: [self isCommandArgOk: (Lisp call: 'vec-get' with: (Memory at: e + 24) with: 0)]]]]]) not ifTrue: [ok := 0]. i := i + 1]. ^ok].
+    ^0
+  ]
+  SysRtReflect class >> commandArg: n [
+    <lisp: 'command-arg'>
+    <returns: 'Oop'>
+    | v i a e |
+    (Memory at: n + 0) = (Lisp at: 'n-brace') ifTrue: [v := Memory at: n + 8. i := 0. a := Lisp call: 'array-new' with: (Memory at: v + 8). [i < (Memory at: v + 8)] whileTrue: [e := Lisp call: 'vec-get' with: v with: i. Lisp call: 'oop-at-put!' with: a with: i with: ((Memory at: e + 0) = (Lisp at: 'n-send') ifTrue: [Lisp call: 'st-assoc' with: (self commandArg: (Memory at: e + 8)) with: (self commandArg: (Lisp call: 'vec-get' with: (Memory at: e + 24) with: 0))] ifFalse: [self commandArg: e]). i := i + 1]. ^a].
+    ^Lisp call: 'literal-of' with: n
+  ]
+  SysRtReflect class >> isCommandItemOk: it [
+    <lisp: 'command-item-ok?'>
+    | e args i ok |
+    ^(Memory at: it + 0) = (Lisp at: 'n-eval') and: [((Memory at: (Memory at: it + 8) + 8) = 0) and: [((Memory at: (Memory at: it + 16) + 8) = 1) and: [e := Lisp call: 'vec-get' with: (Memory at: it + 16) with: 0. (Memory at: e + 0) = (Lisp at: 'n-send') and: [((Memory at: e + 8) ~= 0) and: [((Memory at: (Memory at: e + 8) + 0) = (Lisp at: 'n-var')) and: [((Memory at: (Memory at: e + 8) + 8) = (Lisp at: 's-changes')) and: [args := Memory at: e + 24. i := 0. ok := 1. [i < (Memory at: args + 8)] whileTrue: [(self isCommandArgOk: (Lisp call: 'vec-get' with: args with: i)) not ifTrue: [ok := 0]. i := i + 1]. ok]]]]]]]
+  ]
+  SysRtReflect class >> commandArray: it [
+    <lisp: 'command-array'>
+    <returns: 'Oop'>
+    | e args i r |
+    e := Lisp call: 'vec-get' with: (Memory at: it + 16) with: 0.
+    args := Memory at: e + 24.
+    i := 0.
+    r := Lisp call: 'array-new' with: 1 + (Memory at: args + 8).
+    Lisp call: 'oop-at-put!' with: r with: 0 with: (Lisp call: 'st-symbol' with: (Memory at: e + 16)).
+    [i < (Memory at: args + 8)] whileTrue: [Lisp call: 'oop-at-put!' with: r with: i + 1 with: (self commandArg: (Lisp call: 'vec-get' with: args with: i)). i := i + 1].
+    ^r
+  ]
+  SysRtReflect class >> isViewArray: v [
+    <lisp: 'view-array?'>
+    <arg: #v type: 'Oop'>
+    | ok i a |
+    ^(self isPtr: v) and: [((self oopClass: v) = (Lisp at: 'cls-array')) and: [ok := 1. i := 0. [ok and: [i < (self oopSize: v)]] whileTrue: [a := self oopAt: v i: i. ((self isInt: a) or: [((self oopClass: a) ~= (Lisp at: 'cls-assoc')) or: [(self isInt: (self oopAt: a i: 0)) or: [(self oopClass: (self oopAt: a i: 0)) ~= (Lisp at: 'cls-symbol')]]]) ifTrue: [ok := 0]. i := i + 1]. ok]]
+  ]
+  SysRtReflect class >> isScopeNamesOk: a n: n [
+    <lisp: 'scope-names-ok?'>
+    <arg: #a type: 'Oop'>
+    | ok i |
+    ^a ~= (Lisp at: 'st-nil') and: [(Lisp call: 'ptr-array?' with: a) and: [((self oopClass: a) = (Lisp at: 'cls-array')) and: [((self oopSize: a) = n) and: [ok := 1. i := 0. [ok and: [i < n]] whileTrue: [((self oopAt: a i: i) = (Lisp at: 'st-nil') or: [Lisp call: 'bytes-obj?' with: (self oopAt: a i: i)]) not ifTrue: [ok := 0]. i := i + 1]. ok]]]]
+  ]
+  SysRtReflect class >> isScopeRefsOk: r [
+    <lisp: 'scope-refs-ok?'>
+    <arg: #r type: 'Oop'>
+    | ok i |
+    ^r = (Lisp at: 'st-nil') or: [(Lisp call: 'ptr-array?' with: r) and: [((self oopClass: r) = (Lisp at: 'cls-array')) and: [(((self oopSize: r) rem: 2) = 0) and: [(self isScopeNamesOk: r n: (self oopSize: r)) and: [ok := 1. i := 0. [ok and: [i < (self oopSize: r)]] whileTrue: [((Lisp call: 'bytes-obj?' with: (self oopAt: r i: i)) and: [(self oopSize: (self oopAt: r i: i)) > 0]) not ifTrue: [ok := 0]. i := i + 2]. ok]]]]]
+  ]
+  SysRtReflect class >> isScopeOk: c sc: sc [
+    <lisp: 'scope-ok?'>
+    <arg: #sc type: 'Oop'>
+    <arg: #c type: 'Oop'>
+    "réécrite à la main : le let du Lisp est au milieu d'un and (pas de forme du traducteur pour lui)"
+    | f iv |
+    (sc = (Lisp at: 'st-nil') or: [(Lisp call: 'ptr-array?' with: sc) not or: [(self oopClass: sc) ~= (Lisp at: 'cls-array') or: [(self oopSize: sc) ~= 4]]]) ifTrue: [^0].
+    f := self oopAt: sc i: 0.
+    iv := (self oopClass: c) = (Lisp at: 'cls-metaclass') ifTrue: [(Lisp at: 'st-nil')] ifFalse: [self oopAt: c i: self clsIvars].
+    (f = (Lisp at: 'st-nil') or: [(self oopClass: c) ~= (Lisp at: 'cls-metaclass') and: [self isScopeNamesOk: f n: (iv = (Lisp at: 'st-nil') ifTrue: [0] ifFalse: [self oopSize: iv])]]) ifFalse: [^0].
+    ^(self isScopeRefsOk: (self oopAt: sc i: 1)) and: [((self oopAt: sc i: 2) = (Lisp at: 'st-nil') or: [(self isPtr: (self oopAt: sc i: 2)) and: [(self oopClass: (self oopAt: sc i: 2)) = (Lisp at: 'cls-symbol')]]) and: [(self oopAt: sc i: 3) = (Lisp at: 'st-nil') or: [((self oopAt: sc i: 3) = (Lisp at: 'st-true')) or: [(self oopAt: sc i: 3) = (Lisp at: 'st-false')]]]]
+  ]
+  SysRtReflect class >> isPrimCompiles: n [
+    <lisp: 'prim-compiles?'>
+    n caseOf: {[#(140 143 181 182 183 200 232 236 239)] -> [^1]} otherwise: [^0]
+  ]
+  SysRtReflect class >> isHeapWalkDead: o [
+    <lisp: 'heap-walk-dead?'>
+    ^(Lisp at: 'gc-phase') = 2 and: [(o >= (Lisp at: 'sw-pos') and: [((Memory at: o + 16) bitAnd: self metaMark) not]) or: [(Lisp at: 'sw-run') and: [(o >= (Lisp at: 'sw-run')) and: [o < (Lisp at: 'sw-pos')]]]]
+  ]
+  SysRtReflect class >> isHeapWalkSkip: o [
+    <lisp: 'heap-walk-skip?'>
+    ^((Memory at: o + 16) bitAnd: self metaReplaced) or: [(Lisp call: 'gc-ctx?' with: o) or: [self isHeapWalkDead: o]]
+  ]
+  SysRtReflect class >> heapWalkStep: w f: f lim: lim [
+    <lisp: 'heap-walk-step!'>
+    <arg: #w type: 'Oop'>
+    | pos o k found |
+    pos := self oopAt: w i: 0.
+    o := 0.
+    k := 0.
+    found := 0.
+    (self oopAt: w i: 1) = (Lisp at: 'st-nil') ifTrue: [self ctxAtPut: w i: 1 v: (self stInt: (Lisp at: 'gc-compactions')). o := Lisp call: 'old-skip' with: (Lisp at: 'sth-base')] ifFalse: [((self isPtr: pos) not or: [(pos < (Lisp at: 'sth-base')) or: [pos >= (Lisp at: 'sth-end')]]) ifTrue: [o := -1] ifFalse: [(self oopAt: w i: 1) ~= (self stInt: (Lisp at: 'gc-compactions')) ifTrue: [o := -1] ifFalse: [o := Lisp call: 'old-skip' with: (Lisp call: 'heap-next' with: pos)]]].
+    o < 0 ifTrue: [^-1].
+    [o and: [found = 0]] whileTrue: [((self isHeapWalkSkip: o) not and: [f = (Lisp at: 'st-nil') or: [(Memory at: o) = f]]) ifTrue: [found := 1] ifFalse: [(k >= lim and: [(self isHeapWalkDead: o) not]) ifTrue: [found := 2] ifFalse: [k := k + 1. o := Lisp call: 'old-skip' with: (Lisp call: 'heap-next' with: o)]]].
+    o = 0 ifTrue: [self ctxAtPut: w i: 2 v: (Lisp at: 'st-true'). ^0].
+    Lisp call: 'oop-at-put!' with: w with: 0 with: o.
+    found = 1 ifTrue: [(Lisp at: 'gc-marking') ifTrue: [Lisp call: 'gc-shade!' with: o]. ^1].
+    ^0
+  ]
+  SysRtReflect class >> runPrim4: n argc: argc [
+    <lisp: 'run-prim4!'>
+    | r v |
+    (self isPrimCompiles: n) ifTrue: [r := Lisp call: 'region-enter!'. v := 0. v := Lisp call: 'run-prim4-in!' with: n with: argc. Lisp call: 'region-leave!' with: r. ^v].
+    ^Lisp call: 'run-prim4-in!' with: n with: argc
+  ]
+  SysRtReflect class >> dirtyClear [
+    <lisp: 'dirty-clear!'>
+    | i |
+    i := 0.
+    [i < (Lisp at: 'st-dirty-count')] whileTrue: [Lisp call: 'oop-at-put!' with: (Lisp at: 'st-dirty') with: i with: (Lisp at: 'st-nil'). i := i + 1].
+    Lisp at: 'st-dirty-count' put: 0
+  ]
+  SysRtReflect class >> hexDigit: c [
+    <lisp: 'hex-digit'>
+    (c >= 48 and: [c <= 57]) ifTrue: [^c - 48].
+    (c >= 97 and: [c <= 102]) ifTrue: [^c - 87].
+    (c >= 65 and: [c <= 70]) ifTrue: [^c - 55].
+    ^-1
+  ]
+  SysRtReflect class >> isDbFillArgsOk: argc [
+    <lisp: 'db-fill-args-ok?'>
+    | obj s pos k sl f |
+    obj := self arg: argc i: 1.
+    s := self arg: argc i: 2.
+    pos := self arg: argc i: 3.
+    k := self arg: argc i: 4.
+    sl := self arg: argc i: 5.
+    f := self arg: argc i: 6.
+    ^(self isPtr: obj) and: [(Lisp call: 'bytes-obj?' with: s) and: [(self isInt: pos) and: [(self isInt: k) and: [(Lisp call: 'ptr-array?' with: sl) and: [(self isInt: f) and: [((self oopFmt: obj) = (self intVal: f)) and: [((self intVal: pos) >= 1) and: [((Lisp call: 'db-indexed-size' with: obj) = (self intVal: k)) and: [self isDbSlotsOk: sl obj: obj]]]]]]]]]
+  ]
+  SysRtReflect class >> isDbSlotsOk: sl obj: obj [
+    <lisp: 'db-slots-ok?'>
+    <arg: #sl type: 'Oop'>
+    <arg: #obj type: 'Oop'>
+    | i ok nf v |
+    i := 0.
+    ok := 1.
+    nf := Lisp call: 'fixed-of' with: obj.
+    [ok and: [i < (self oopSize: sl)]] whileTrue: [v := self oopAt: sl i: i. ((self isInt: v) and: [((self intVal: v) >= 0) and: [(self intVal: v) <= nf]]) not ifTrue: [ok := 0]. i := i + 1].
+    ^ok
+  ]
+  SysRtReflect class >> isTokHasText [
+    <lisp: 'tok-has-text?'>
+    ^(Lisp at: 'tok-kind') = (Lisp at: 't-ident') or: [((Lisp at: 'tok-kind') = (Lisp at: 't-keyword')) or: [((Lisp at: 'tok-kind') = (Lisp at: 't-binary')) or: [((Lisp at: 'tok-kind') = (Lisp at: 't-symbol')) or: [((Lisp at: 'tok-kind') = (Lisp at: 't-string')) or: [(Lisp at: 'tok-kind') = (Lisp at: 't-error')]]]]]
+  ]
+  SysRtReflect class >> atomAddr: rcv i: i indexed: indexed [
+    <lisp: 'atom-addr'>
+    <arg: #rcv type: 'Oop'>
+    <arg: #i type: 'Oop'>
+    "adresse de la case (un mot, pas un objet), -1 si refusée"
+    | s |
+    (self isImm: rcv) ifTrue: [^-1].
+    indexed ifTrue: [s := Lisp call: 'indexed-slot' with: rcv with: i. (s >= 0 and: [(self oopFmt: rcv) ~= self fmtBytes]) ifTrue: [^(rcv + (8 * (s + 3))) as: 'Word']. ^-1].
+    ((self isInt: i) and: [((self intVal: i) >= 1) and: [((self intVal: i) <= (self instSize: rcv)) and: [(Lisp call: 'runtime-field?' with: rcv with: (self intVal: i) - 1 with: -1) not]]]) ifTrue: [^(rcv + (8 * ((self intVal: i) + 2))) as: 'Word'].
+    ^-1
+  ]
+  SysRtReflect class >> atomRaw: v words: words [
+    <lisp: 'atom-raw'>
+    "mot à écrire dans la case : l'entier brut d'un objet de mots, l'objet sinon"
+    <arg: #v type: 'Oop'>
+    Lisp at: 'atom-ok' put: (words not or: [self isInt: v]).
+    words ifTrue: [^self intVal: v].
+    ^v as: 'Word'
+  ]
+  SysRtReflect class >> atomPrim: argc indexed: indexed op: op [
+    <lisp: 'atom-prim!'>
+    <var: #old type: 'Oop'>
+    | rcv a words raw old v new new2 |
+    rcv := self arg: argc i: 0.
+    a := (Lisp call: 'frozen?' with: rcv) ifTrue: [-1] ifFalse: [self atomAddr: rcv i: (self arg: argc i: 1) indexed: indexed].
+    words := indexed and: [(self isPtr: rcv) and: [(self oopFmt: rcv) = self fmtWords]].
+    a < 0 ifTrue: [^0].
+    raw := Memory at: a.
+    (words and: [(Lisp call: 'fits-int?' with: raw) not]) ifTrue: [^0].
+    old := words ifTrue: [self stInt: raw] ifFalse: [raw as: 'Oop'].
+    v := self arg: argc i: 2.
+    op = 0 ifTrue: [new := self atomRaw: (self arg: argc i: 3) words: words. (Lisp at: 'atom-ok') not ifTrue: [^0]. old ~= v ifTrue: [^self primReturn: argc v: (Lisp at: 'st-false')]. Lisp call: 'barrier!' with: rcv. ^self primReturn: argc v: ((Memory at: a compareAndSwap: raw with: new) ifTrue: [(Lisp at: 'st-true')] ifFalse: [(Lisp at: 'st-false')])].
+    op = 1 ifTrue: [new2 := self atomRaw: v words: words. (Lisp at: 'atom-ok') ifTrue: [Lisp call: 'barrier!' with: rcv. Memory at: a atomicSwap: new2. ^self primReturn: argc v: old]. ^0].
+    ((self isInt: old) and: [(self isInt: v) and: [Lisp call: 'fits-int?' with: (self intVal: old) + (self intVal: v)]]) ifTrue: [Lisp call: 'barrier!' with: rcv. Memory at: a atomicAdd: (words ifTrue: [self intVal: v] ifFalse: [2 * (self intVal: v)]). ^self primReturn: argc v: old].
+    ^0
+  ]
+  SysRtReflect class >> intString: v b: b [
+    <lisp: 'int-string'>
+    <returns: 'Oop'>
+    | i neg len m d r |
+    (Lisp at: 'int-digits') = 0 ifTrue: [Lisp at: 'int-digits' put: (Lisp call: 'xmalloc' with: 80)].
+    i := 79.
+    neg := v < 0.
+    len := 0.
+    v = 0 ifTrue: [Memory u8At: (Lisp at: 'int-digits') + i put: 48. i := i - 1] ifFalse: [m := neg ifTrue: [v] ifFalse: [0 - v]. [m ~= 0] whileTrue: [d := 0 - (m - ((m quo: b) * b)). Memory u8At: (Lisp at: 'int-digits') + i put: (d < 10 ifTrue: [48 + d] ifFalse: [55 + d]). i := i - 1. m := m quo: b]].
+    neg ifTrue: [Memory u8At: (Lisp at: 'int-digits') + i put: 45. i := i - 1].
+    len := 79 - i.
+    r := Lisp call: 'oop-alloc' with: (Lisp at: 'cls-string') with: self fmtBytes with: len.
+    Lisp call: 'memcpy' with: r + 24 with: (Lisp at: 'int-digits') + (i + 1) with: len.
+    ^r
+  ]
+  SysRtReflect class >> isDbKeyOk: k [
+    <lisp: 'db-key-ok?'>
+    <arg: #k type: 'Oop'>
+    ^(self isInt: k) or: [((self oopClass: k) = (Lisp at: 'cls-string')) or: [(self oopClass: k) = (Lisp at: 'cls-symbol')]]
+  ]
+  SysRtReflect class >> isDbSameKind: a b: b [
+    <lisp: 'db-same-kind?'>
+    <arg: #b type: 'Oop'>
+    <arg: #a type: 'Oop'>
+    (self isInt: a) ifTrue: [^self isInt: b].
+    ^(self isPtr: b) and: [self isDbKeyOk: a]
+  ]
+  SysRtReflect class >> dbKeyCmp: a b: b [
+    <lisp: 'db-key-cmp'>
+    <arg: #b type: 'Oop'>
+    <arg: #a type: 'Oop'>
+    | n1 n2 r |
+    (self isInt: a) ifTrue: [a < b ifTrue: [^-1]. a > b ifTrue: [^1]. ^0].
+    n1 := self oopSize: a.
+    n2 := self oopSize: b.
+    r := Memory compare: a + 24 with: b + 24 count: (self min: n1 b: n2).
+    r < 0 ifTrue: [^-1].
+    r > 0 ifTrue: [^1].
+    n1 < n2 ifTrue: [^-1].
+    n1 > n2 ifTrue: [^1].
+    ^0
+  ]
+  SysRtReflect class >> isImm: o [
+    <inline>
+    <arg: #o type: 'Oop'>
+    ^o bitAnd: 3
+  ]
+  SysRtReflect class >> oopFmt: o [
+    <inline>
+    <arg: #o type: 'Oop'>
+    ^(Memory at: o + 16) bitAnd: 3
+  ]
+  SysRtReflect class >> oopAt: o i: i [
+    <inline>
+    <arg: #o type: 'Oop'>
+    <returns: 'Oop'>
+    ^(Memory at: o + ((i + 3) * 8)) as: 'Oop'
+  ]
+  SysRtReflect class >> stBool: b [
+    <inline>
+    <returns: 'Oop'>
+    ^b ifTrue: [Lisp at: 'st-true'] ifFalse: [Lisp at: 'st-false']
+  ]
+  SysRtReflect class >> isPtr: o [
+    <inline>
+    <arg: #o type: 'Oop'>
+    ^(o bitAnd: 3) not
+  ]
+  SysRtReflect class >> isInt: o [
+    <inline>
+    <arg: #o type: 'Oop'>
+    ^o bitAnd: 1
+  ]
+  SysRtReflect class >> oopByteAt: o i: i [
+    <inline>
+    <arg: #o type: 'Oop'>
+    ^Memory u8At: (o + 24) + i
+  ]
+  SysRtReflect class >> ctxAtPut: o i: i v: v [
+    <inline>
+    <barrier>
+    <arg: #o type: 'Oop'>
+    <arg: #v type: 'Oop'>
+    ^Memory at: o + ((i + 3) * 8) put: v
+  ]
+  SysRtReflect class >> max: a b: b [
+    <inline>
+    ^a > b ifTrue: [a] ifFalse: [b]
+  ]
+  SysRtReflect class >> intVal: o [
+    <inline>
+    <arg: #o type: 'Oop'>
+    ^o >> 1
+  ]
+  SysRtReflect class >> arg: argc i: i [
+    <inline>
+    <returns: 'Oop'>
+    ^self oopAt: (Lisp at: 'ip-ctx') i: (self argSlot: argc i: i)
+  ]
+  SysRtReflect class >> argSlot: argc i: i [
+    <inline>
+    ^(Lisp at: 'ip-sp') - ((argc - i) + 1)
+  ]
+  SysRtReflect class >> push: v [
+    <arg: #v type: 'Oop'>
+    self ctxAtPut: (Lisp at: 'ip-ctx') i: (Lisp at: 'ip-sp') v: v.
+    Lisp at: 'ip-sp' put: (Lisp at: 'ip-sp') + 1
+  ]
+  SysRtReflect class >> oopSize: o [
+    <inline>
+    <arg: #o type: 'Oop'>
+    ^(Memory at: o + 16) >> 8
+  ]
+  SysRtReflect class >> min: a b: b [
+    <inline>
+    ^a < b ifTrue: [a] ifFalse: [b]
+  ]
+  SysRtReflect class >> isFloat: o [
+    <inline>
+    <arg: #o type: 'Oop'>
+    ^(o bitAnd: 7) = 2
+  ]
+  SysRtReflect class >> oopClass: o [
+    <inline>
+    <arg: #o type: 'Oop'>
+    <returns: 'Oop'>
+    ^(o bitAnd: 3) = 0 ifTrue: [(Memory at: o) as: 'Oop'] ifFalse: [(o bitAnd: 1) = 1 ifTrue: [Lisp at: 'cls-smallint'] ifFalse: [Lisp at: 'cls-smallfloat']]
+  ]
+  SysRtReflect class >> oopByteAtPut: o i: i v: v [
+    <inline>
+    <arg: #o type: 'Oop'>
+    ^Memory u8At: (o + 24) + i put: v
+  ]
+  SysRtReflect class >> stInt: n [
+    <inline>
+    <returns: 'Oop'>
+    ^((n << 1) bitOr: 1) as: 'Oop'
+  ]
+  SysRtReflect class >> primReturn: argc v: v [
+    <inline>
+    <arg: #v type: 'Oop'>
+    Lisp at: 'ip-sp' put: (Lisp at: 'ip-sp') - (argc + 1).
+    self push: v.
+    ^1
+  ]
+  SysRtReflect class >> fmtFree [ <constant> ^3 ]
+  SysRtReflect class >> clsMethods [ <constant> ^1 ]
+  SysRtReflect class >> fmtPtr [ <constant> ^0 ]
+  SysRtReflect class >> fmtWords [ <constant> ^2 ]
+  SysRtReflect class >> clsFixed [ <constant> ^3 ]
+  SysRtReflect class >> metaMark [ <constant> ^16 ]
+  SysRtReflect class >> clsIvars [ <constant> ^6 ]
+  SysRtReflect class >> fmtBytes [ <constant> ^1 ]
+  SysRtReflect class >> metaReplaced [ <constant> ^32 ]
+  SysRtReflect class >> metaEscaped [ <constant> ^128 ]
+  SysRtReflect class >> clsSuper [ <constant> ^0 ]
+  SysRtReflect class >> clsMcount [ <constant> ^8 ]
+]
+written atom-ok
+written bec-proc
+written bec-sem
+written fwd-count
+written fwd-live
+written int-digits
+written ip-sp
+written mn-fix
+written reshape-found
+written st-dirty-count
+function ascii-fold 1 2 6
+params c
+locals
+ line 4
+ loadLocal -1
+ push 65
+ gte
+ jf 1
+ loadLocal -1
+ push 90
+ lte
+ jf 1
+ line 4
+ loadLocal -1
+ push 32
+ add
+ ret 1
+ label 1
+ label 2
+ line 5
+ loadLocal -1
+ ret 1
+end
+function ci-find 4 7 16
+params a n b m
+locals i found last b0 j
+ alloc 5
+ line 10
+ push 0
+ storeLocal 0
+ line 11
+ push 0
+ storeLocal 1
+ line 12
+ loadLocal -3
+ loadLocal -1
+ sub
+ storeLocal 2
+ line 13
+ loadLocal -2
+ load8
+ call ascii-fold 1
+ storeLocal 3
+ line 14
+ label 1
+ loadLocal 1
+ push 0
+ eq
+ jf 2
+ loadLocal 0
+ loadLocal 2
+ lte
+ jf 2
+ line 14
+ loadLocal -4
+ loadLocal 0
+ add
+ load8
+ call ascii-fold 1
+ loadLocal 3
+ eq
+ jf 3
+ line 14
+ push 1
+ storeLocal 4
+ line 14
+ label 5
+ loadLocal 4
+ loadLocal -1
+ lt
+ jf 6
+ loadLocal -4
+ loadLocal 0
+ add
+ loadLocal 4
+ add
+ load8
+ call ascii-fold 1
+ loadLocal -2
+ loadLocal 4
+ add
+ load8
+ call ascii-fold 1
+ eq
+ jf 6
+ line 14
+ loadLocal 4
+ push 1
+ add
+ storeLocal 4
+ jump 5
+ label 6
+ line 14
+ loadLocal 4
+ loadLocal -1
+ eq
+ jf 7
+ line 14
+ loadLocal 0
+ push 1
+ add
+ storeLocal 1
+ label 7
+ label 8
+ label 3
+ label 4
+ line 14
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ line 15
+ loadLocal 1
+ ret 1
+end
+function compile-error-array 2 17 26
+params line msg
+locals a s
+ alloc 2
+ line 21
+ push 2
+ call array-new 1
+ storeLocal 0
+ line 22
+ loadLocal 0
+ push 0
+ loadLocal -2
+ push 1
+ shl
+ push 1
+ or
+ call oop-at-put! 3
+ pop
+ line 23
+ loadLocal -1
+ push 0
+ eq
+ jf 1
+ line 23
+ pushStr 636f6d70696c65206572726f72
+ jump 2
+ label 1
+ line 23
+ loadLocal -1
+ label 2
+ call st-string 1
+ storeLocal 1
+ line 24
+ loadLocal 0
+ push 1
+ loadLocal 1
+ call oop-at-put! 3
+ pop
+ line 25
+ loadLocal 0
+ ret 1
+end
+function parse-doit-source 1 27 36
+params src
+locals temps stmts
+ alloc 2
+ line 30
+ loadLocal -1
+ call parse-init! 1
+ pop
+ line 31
+ call vec-new 0
+ storeLocal 0
+ line 32
+ loadLocal 0
+ call parse-temps-pragmas 1
+ pop
+ line 33
+ pushGlobal t-eof
+ load
+ call parse-statements 1
+ storeLocal 1
+ line 34
+ pushGlobal pe-failed
+ load
+ jf 1
+ line 34
+ push 0
+ ret 1
+ label 1
+ label 2
+ line 35
+ pushGlobal n-eval
+ load
+ loadLocal 0
+ loadLocal 1
+ push 0
+ call mk 4
+ ret 1
+end
+function global-class? 1 37 41
+params v
+locals oopClass:/o
+ alloc 1
+ line 40
+ loadLocal -1
+ push 3
+ and
+ not
+ jf 2
+ line 40
+ loadLocal -1
+ pushGlobal st-nil
+ load
+ neq
+ jf 4
+ line 40
+ loadLocal -1
+ push 3
+ and
+ push 0
+ eq
+ jf 5
+ loadLocal -1
+ load
+ jump 6
+ label 5
+ loadLocal -1
+ push 1
+ and
+ push 1
+ eq
+ jf 7
+ pushGlobal cls-smallint
+ load
+ jump 8
+ label 7
+ pushGlobal cls-smallfloat
+ load
+ label 8
+ label 6
+ storeLocal 0
+ loadLocal 0
+ push 3
+ and
+ push 0
+ eq
+ jf 9
+ loadLocal 0
+ load
+ jump 10
+ label 9
+ loadLocal 0
+ push 1
+ and
+ push 1
+ eq
+ jf 11
+ pushGlobal cls-smallint
+ load
+ jump 12
+ label 11
+ pushGlobal cls-smallfloat
+ load
+ label 12
+ label 10
+ pushGlobal cls-metaclass
+ load
+ eq
+ jump 3
+ label 4
+ push 0
+ label 3
+ jump 1
+ label 2
+ push 0
+ label 1
+ ret 1
+end
+function value-class 1 42 47
+params v
+locals
+ line 46
+ loadLocal -1
+ push 3
+ and
+ push 0
+ eq
+ jf 1
+ loadLocal -1
+ load
+ jump 2
+ label 1
+ loadLocal -1
+ push 1
+ and
+ push 1
+ eq
+ jf 3
+ pushGlobal cls-smallint
+ load
+ jump 4
+ label 3
+ pushGlobal cls-smallfloat
+ load
+ label 4
+ label 2
+ ret 1
+end
+function inst-size 1 48 53
+params o
+locals min:b:/a min:b:/b
+ alloc 2
+ line 51
+ loadLocal -1
+ push 3
+ and
+ jt 3
+ loadLocal -1
+ push 16
+ add
+ load
+ push 3
+ and
+ push 0
+ neq
+ jf 1
+ label 3
+ line 51
+ push 0
+ ret 1
+ label 1
+ label 2
+ line 52
+ loadLocal -1
+ push 3
+ and
+ push 0
+ eq
+ jf 4
+ loadLocal -1
+ load
+ jump 5
+ label 4
+ loadLocal -1
+ push 1
+ and
+ push 1
+ eq
+ jf 6
+ pushGlobal cls-smallint
+ load
+ jump 7
+ label 6
+ pushGlobal cls-smallfloat
+ load
+ label 7
+ label 5
+ call class-fixed 1
+ storeLocal 0
+ loadLocal -1
+ push 16
+ add
+ load
+ push 8
+ shr
+ storeLocal 1
+ loadLocal 0
+ loadLocal 1
+ lt
+ jf 8
+ loadLocal 0
+ jump 9
+ label 8
+ loadLocal 1
+ label 9
+ ret 1
+end
+function class-remove-method! 2 54 64
+params c sel
+locals d found n i s oopAt:i:/i
+ alloc 6
+ line 58
+ loadLocal -2
+ push 32
+ add
+ load
+ storeLocal 0
+ line 59
+ push 0
+ storeLocal 1
+ line 60
+ loadLocal 0
+ pushGlobal st-nil
+ load
+ neq
+ jf 1
+ line 60
+ loadLocal 0
+ push 16
+ add
+ load
+ push 8
+ shr
+ storeLocal 2
+ line 60
+ push 0
+ storeLocal 3
+ line 60
+ loadLocal -2
+ push 1
+ loadLocal 2
+ call array-new 1
+ call frozen-table 1
+ call oop-at-put! 3
+ pop
+ line 60
+ loadLocal -2
+ push 8
+ push 1
+ call oop-at-put! 3
+ pop
+ line 60
+ label 3
+ loadLocal 3
+ loadLocal 2
+ lt
+ jf 4
+ line 60
+ loadLocal 0
+ loadLocal 3
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 4
+ line 60
+ loadLocal 4
+ pushGlobal st-nil
+ load
+ neq
+ jf 5
+ line 60
+ loadLocal 4
+ loadLocal -1
+ eq
+ jf 7
+ line 60
+ push 1
+ storeLocal 1
+ line 60
+ call class-gen-bump! 0
+ pop
+ jump 8
+ label 7
+ line 60
+ loadLocal -2
+ loadLocal 4
+ loadLocal 3
+ push 1
+ add
+ storeLocal 5
+ loadLocal 0
+ loadLocal 5
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ call class-add-method! 3
+ pop
+ label 8
+ label 5
+ label 6
+ line 60
+ loadLocal 3
+ push 2
+ add
+ storeLocal 3
+ jump 3
+ label 4
+ label 1
+ label 2
+ line 61
+ call mc-flush! 0
+ pop
+ line 62
+ loadLocal -1
+ call opt-invalidate-selector! 1
+ pop
+ line 63
+ loadLocal 1
+ ret 1
+end
+function st-names-array 1 65 73
+params v
+locals a i
+ alloc 2
+ line 69
+ loadLocal -1
+ push 8
+ add
+ load
+ call array-new 1
+ storeLocal 0
+ line 70
+ push 0
+ storeLocal 1
+ line 71
+ label 1
+ loadLocal 1
+ loadLocal -1
+ push 8
+ add
+ load
+ lt
+ jf 2
+ line 71
+ loadLocal 0
+ loadLocal 1
+ loadLocal -1
+ loadLocal 1
+ call vec-get 2
+ call st-string 1
+ call oop-at-put! 3
+ pop
+ line 71
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ jump 1
+ label 2
+ line 72
+ loadLocal 0
+ ret 1
+end
+function st-string-or-nil 1 74 79
+params s
+locals
+ line 77
+ loadLocal -1
+ jf 1
+ line 77
+ loadLocal -1
+ call st-string 1
+ ret 1
+ label 1
+ label 2
+ line 78
+ pushGlobal st-nil
+ load
+ ret 1
+end
+function model-class-item 1 80 106
+params n
+locals items ivars cvars meths i it j r ca ma j2 c p m p2 stInt:/n stBool:/b
+ alloc 17
+ line 84
+ loadLocal -1
+ push 24
+ add
+ load
+ storeLocal 0
+ line 85
+ call vec-new 0
+ storeLocal 1
+ line 86
+ call vec-new 0
+ storeLocal 2
+ line 87
+ call vec-new 0
+ storeLocal 3
+ line 88
+ push 0
+ storeLocal 4
+ line 89
+ label 1
+ loadLocal 4
+ loadLocal 0
+ push 8
+ add
+ load
+ lt
+ jf 2
+ line 89
+ loadLocal 0
+ loadLocal 4
+ call vec-get 2
+ storeLocal 5
+ line 89
+ loadLocal 5
+ load
+ pushGlobal n-ivars
+ load
+ eq
+ jf 3
+ line 89
+ push 0
+ storeLocal 6
+ line 89
+ label 5
+ loadLocal 6
+ loadLocal 5
+ push 8
+ add
+ load
+ push 8
+ add
+ load
+ lt
+ jf 6
+ line 89
+ loadLocal 1
+ loadLocal 5
+ push 8
+ add
+ load
+ loadLocal 6
+ call vec-get 2
+ call vec-push! 2
+ pop
+ line 89
+ loadLocal 6
+ push 1
+ add
+ storeLocal 6
+ jump 5
+ label 6
+ jump 4
+ label 3
+ line 89
+ loadLocal 5
+ load
+ pushGlobal n-cvar
+ load
+ eq
+ jf 7
+ line 89
+ loadLocal 2
+ loadLocal 5
+ call vec-push! 2
+ pop
+ jump 8
+ label 7
+ line 89
+ loadLocal 5
+ load
+ pushGlobal n-method
+ load
+ eq
+ jf 9
+ line 89
+ loadLocal 3
+ loadLocal 5
+ call vec-push! 2
+ pop
+ label 9
+ label 10
+ label 8
+ label 4
+ line 89
+ loadLocal 4
+ push 1
+ add
+ storeLocal 4
+ jump 1
+ label 2
+ line 90
+ push 8
+ call array-new 1
+ storeLocal 7
+ line 91
+ loadLocal 2
+ push 8
+ add
+ load
+ call array-new 1
+ storeLocal 8
+ line 92
+ loadLocal 3
+ push 8
+ add
+ load
+ call array-new 1
+ storeLocal 9
+ line 93
+ push 0
+ storeLocal 10
+ line 94
+ loadLocal 7
+ push 0
+ pushStr 636c617373
+ call st-symbol 1
+ call oop-at-put! 3
+ pop
+ line 95
+ loadLocal 7
+ push 1
+ loadLocal -1
+ push 32
+ add
+ load
+ storeLocal 15
+ loadLocal 15
+ push 1
+ shl
+ push 1
+ or
+ call oop-at-put! 3
+ pop
+ line 96
+ loadLocal 7
+ push 2
+ loadLocal -1
+ push 8
+ add
+ load
+ call st-string-or-nil 1
+ call oop-at-put! 3
+ pop
+ line 97
+ loadLocal 7
+ push 3
+ loadLocal -1
+ push 16
+ add
+ load
+ call st-string 1
+ call oop-at-put! 3
+ pop
+ line 98
+ loadLocal 7
+ push 4
+ loadLocal 1
+ call st-names-array 1
+ call oop-at-put! 3
+ pop
+ line 99
+ label 11
+ loadLocal 10
+ loadLocal 2
+ push 8
+ add
+ load
+ lt
+ jf 12
+ line 99
+ loadLocal 2
+ loadLocal 10
+ call vec-get 2
+ storeLocal 11
+ line 99
+ push 2
+ call array-new 1
+ storeLocal 12
+ line 99
+ loadLocal 12
+ push 0
+ loadLocal 11
+ push 8
+ add
+ load
+ call st-string 1
+ call oop-at-put! 3
+ pop
+ line 99
+ loadLocal 12
+ push 1
+ loadLocal 11
+ push 56
+ add
+ load
+ call st-string-or-nil 1
+ call oop-at-put! 3
+ pop
+ line 99
+ loadLocal 8
+ loadLocal 10
+ loadLocal 12
+ call oop-at-put! 3
+ pop
+ line 99
+ loadLocal 10
+ push 1
+ add
+ storeLocal 10
+ jump 11
+ label 12
+ line 100
+ push 0
+ storeLocal 10
+ line 101
+ label 13
+ loadLocal 10
+ loadLocal 3
+ push 8
+ add
+ load
+ lt
+ jf 14
+ line 101
+ loadLocal 3
+ loadLocal 10
+ call vec-get 2
+ storeLocal 13
+ line 101
+ push 3
+ call array-new 1
+ storeLocal 14
+ line 101
+ loadLocal 14
+ push 0
+ loadLocal -1
+ push 32
+ add
+ load
+ push 2
+ eq
+ dup
+ jt 15
+ pop
+ line 101
+ loadLocal 13
+ push 48
+ add
+ load
+ push 1
+ eq
+ label 15
+ storeLocal 16
+ loadLocal 16
+ jf 16
+ pushGlobal st-true
+ load
+ jump 17
+ label 16
+ pushGlobal st-false
+ load
+ label 17
+ call oop-at-put! 3
+ pop
+ line 101
+ loadLocal 14
+ push 1
+ loadLocal 13
+ push 8
+ add
+ load
+ call st-symbol 1
+ call oop-at-put! 3
+ pop
+ line 101
+ loadLocal 14
+ push 2
+ loadLocal 13
+ push 56
+ add
+ load
+ call st-string-or-nil 1
+ call oop-at-put! 3
+ pop
+ line 101
+ loadLocal 9
+ loadLocal 10
+ loadLocal 14
+ call oop-at-put! 3
+ pop
+ line 101
+ loadLocal 10
+ push 1
+ add
+ storeLocal 10
+ jump 13
+ label 14
+ line 102
+ loadLocal 7
+ push 5
+ loadLocal 8
+ call oop-at-put! 3
+ pop
+ line 103
+ loadLocal 7
+ push 6
+ loadLocal 9
+ call oop-at-put! 3
+ pop
+ line 104
+ loadLocal 7
+ push 7
+ loadLocal -1
+ push 40
+ add
+ load
+ call st-string-or-nil 1
+ call oop-at-put! 3
+ pop
+ line 105
+ loadLocal 7
+ ret 1
+end
+function model-error-array 2 107 116
+params line msg
+locals e
+ alloc 1
+ line 111
+ push 3
+ call array-new 1
+ storeLocal 0
+ line 112
+ loadLocal 0
+ push 0
+ pushStr 6572726f72
+ call st-symbol 1
+ call oop-at-put! 3
+ pop
+ line 113
+ loadLocal 0
+ push 1
+ loadLocal -2
+ push 1
+ shl
+ push 1
+ or
+ call oop-at-put! 3
+ pop
+ line 114
+ loadLocal 0
+ push 2
+ loadLocal -1
+ push 0
+ eq
+ jf 1
+ line 114
+ pushStr 73796e746178206572726f72
+ jump 2
+ label 1
+ line 114
+ loadLocal -1
+ label 2
+ call st-string 1
+ call oop-at-put! 3
+ pop
+ line 115
+ loadLocal 0
+ ret 1
+end
+function reshape-spec-ok? 1 117 122
+params sp
+locals m i ok old v oopClass:/o oopSize:/o oopSize:/o oopClass:/o
+ alloc 9
+ line 121
+ loadLocal -1
+ call ptr-array? 1
+ jf 2
+ line 121
+ loadLocal -1
+ push 16
+ add
+ load
+ push 8
+ shr
+ push 4
+ eq
+ jf 4
+ line 121
+ loadLocal -1
+ push 24
+ add
+ load
+ call class-obj? 1
+ jf 6
+ line 121
+ loadLocal -1
+ push 24
+ add
+ load
+ storeLocal 5
+ loadLocal 5
+ push 3
+ and
+ push 0
+ eq
+ jf 9
+ loadLocal 5
+ load
+ jump 10
+ label 9
+ loadLocal 5
+ push 1
+ and
+ push 1
+ eq
+ jf 11
+ pushGlobal cls-smallint
+ load
+ jump 12
+ label 11
+ pushGlobal cls-smallfloat
+ load
+ label 12
+ label 10
+ pushGlobal cls-metaclass
+ load
+ neq
+ jf 8
+ line 121
+ loadLocal -1
+ push 24
+ add
+ load
+ call shape-fixed? 1
+ jt 14
+ line 121
+ loadLocal -1
+ push 24
+ add
+ load
+ call class-fmt 1
+ push 0
+ eq
+ jf 16
+ line 121
+ loadLocal -1
+ push 32
+ add
+ load
+ call ptr-array? 1
+ jf 18
+ line 121
+ loadLocal -1
+ push 40
+ add
+ load
+ call ptr-array? 1
+ jf 20
+ line 121
+ loadLocal -1
+ push 32
+ add
+ load
+ storeLocal 6
+ loadLocal 6
+ push 16
+ add
+ load
+ push 8
+ shr
+ loadLocal -1
+ push 40
+ add
+ load
+ storeLocal 7
+ loadLocal 7
+ push 16
+ add
+ load
+ push 8
+ shr
+ eq
+ jf 22
+ line 121
+ loadLocal -1
+ push 48
+ add
+ load
+ pushGlobal st-nil
+ load
+ eq
+ jt 25
+ loadLocal -1
+ push 48
+ add
+ load
+ call class-obj? 1
+ jf 24
+ loadLocal -1
+ push 48
+ add
+ load
+ storeLocal 8
+ loadLocal 8
+ push 3
+ and
+ push 0
+ eq
+ jf 26
+ loadLocal 8
+ load
+ jump 27
+ label 26
+ loadLocal 8
+ push 1
+ and
+ push 1
+ eq
+ jf 28
+ pushGlobal cls-smallint
+ load
+ jump 29
+ label 28
+ pushGlobal cls-smallfloat
+ load
+ label 29
+ label 27
+ pushGlobal cls-metaclass
+ load
+ neq
+ jf 24
+ loadLocal -1
+ push 48
+ add
+ load
+ loadLocal -1
+ push 24
+ add
+ load
+ call vf-inherits? 2
+ jt 24
+ label 25
+ line 121
+ loadLocal -1
+ push 40
+ add
+ load
+ storeLocal 0
+ line 121
+ push 0
+ storeLocal 1
+ line 121
+ push 1
+ storeLocal 2
+ line 121
+ loadLocal -1
+ push 24
+ add
+ load
+ call class-fixed 1
+ storeLocal 3
+ line 121
+ label 30
+ loadLocal 1
+ loadLocal 0
+ push 16
+ add
+ load
+ push 8
+ shr
+ lt
+ jf 31
+ line 121
+ loadLocal 0
+ loadLocal 1
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 4
+ line 121
+ loadLocal 4
+ push 1
+ and
+ jf 34
+ loadLocal 4
+ push 1
+ shr
+ push -1
+ gte
+ jf 35
+ loadLocal 4
+ push 1
+ shr
+ loadLocal 3
+ lt
+ jt 32
+ label 35
+ label 34
+ line 121
+ push 0
+ storeLocal 2
+ label 32
+ label 33
+ line 121
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ jump 30
+ label 31
+ line 121
+ loadLocal 2
+ jump 23
+ label 24
+ push 0
+ label 23
+ jump 21
+ label 22
+ push 0
+ label 21
+ jump 19
+ label 20
+ push 0
+ label 19
+ jump 17
+ label 18
+ push 0
+ label 17
+ jump 15
+ label 16
+ push 0
+ label 15
+ jump 13
+ label 14
+ push 0
+ label 13
+ jump 7
+ label 8
+ push 0
+ label 7
+ jump 5
+ label 6
+ push 0
+ label 5
+ jump 3
+ label 4
+ push 0
+ label 3
+ jump 1
+ label 2
+ push 0
+ label 1
+ ret 1
+end
+function reshape-specs-ok? 1 123 128
+params specs
+locals i ok
+ alloc 2
+ line 127
+ loadLocal -1
+ call ptr-array? 1
+ jf 2
+ line 127
+ push 0
+ storeLocal 0
+ line 127
+ push 1
+ storeLocal 1
+ line 127
+ label 3
+ loadLocal 0
+ loadLocal -1
+ push 16
+ add
+ load
+ push 8
+ shr
+ lt
+ jf 4
+ line 127
+ loadLocal -1
+ loadLocal 0
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ call reshape-spec-ok? 1
+ jt 5
+ line 127
+ push 0
+ storeLocal 1
+ label 5
+ label 6
+ line 127
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 3
+ label 4
+ line 127
+ loadLocal 1
+ jump 1
+ label 2
+ push 0
+ label 1
+ ret 1
+end
+function reshape-index 2 129 137
+params specs c
+locals i r oopAt:i:/o
+ alloc 3
+ line 133
+ push 0
+ storeLocal 0
+ line 134
+ push -1
+ storeLocal 1
+ line 135
+ label 1
+ loadLocal 1
+ push 0
+ lt
+ jf 2
+ loadLocal 0
+ loadLocal -2
+ push 16
+ add
+ load
+ push 8
+ shr
+ lt
+ jf 2
+ line 135
+ loadLocal -2
+ loadLocal 0
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 2
+ loadLocal 2
+ push 24
+ add
+ load
+ loadLocal -1
+ eq
+ jf 3
+ line 135
+ loadLocal 0
+ storeLocal 1
+ label 3
+ label 4
+ line 135
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ line 136
+ loadLocal 1
+ ret 1
+end
+function reshape-bytes 2 138 143
+params o sp
+locals oopSize:/o
+ alloc 1
+ line 142
+ push 24
+ push 8
+ loadLocal -1
+ push 32
+ add
+ load
+ storeLocal 0
+ loadLocal 0
+ push 16
+ add
+ load
+ push 8
+ shr
+ loadLocal -2
+ push 16
+ add
+ load
+ push 8
+ shr
+ loadLocal -1
+ push 24
+ add
+ load
+ call class-fixed 1
+ sub
+ add
+ mul
+ add
+ ret 1
+end
+function reshape-one! 2 144 160
+params o sp
+locals c m nf of i nw k oopSize:/o intVal:/o oopAt:i:/i
+ alloc 10
+ line 149
+ loadLocal -1
+ push 24
+ add
+ load
+ storeLocal 0
+ line 150
+ loadLocal -1
+ push 40
+ add
+ load
+ storeLocal 1
+ line 151
+ loadLocal -1
+ push 32
+ add
+ load
+ storeLocal 7
+ loadLocal 7
+ push 16
+ add
+ load
+ push 8
+ shr
+ storeLocal 2
+ line 152
+ loadLocal 0
+ call class-fixed 1
+ storeLocal 3
+ line 153
+ push 0
+ storeLocal 4
+ line 154
+ loadLocal 0
+ push 0
+ loadLocal 2
+ loadLocal -2
+ push 16
+ add
+ load
+ push 8
+ shr
+ loadLocal 3
+ sub
+ add
+ call oop-alloc 3
+ storeLocal 5
+ line 155
+ loadLocal 5
+ push 8
+ add
+ loadLocal -2
+ push 8
+ add
+ load
+ store
+ line 156
+ label 1
+ loadLocal 4
+ loadLocal 2
+ lt
+ jf 2
+ line 156
+ loadLocal 1
+ loadLocal 4
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 8
+ loadLocal 8
+ push 1
+ shr
+ storeLocal 6
+ line 156
+ loadLocal 6
+ push 0
+ gte
+ jf 3
+ line 156
+ loadLocal 5
+ loadLocal 4
+ loadLocal -2
+ loadLocal 6
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ call oop-at-put! 3
+ pop
+ label 3
+ label 4
+ line 156
+ loadLocal 4
+ push 1
+ add
+ storeLocal 4
+ jump 1
+ label 2
+ line 157
+ push 0
+ storeLocal 4
+ line 158
+ label 5
+ loadLocal 4
+ loadLocal -2
+ push 16
+ add
+ load
+ push 8
+ shr
+ loadLocal 3
+ sub
+ lt
+ jf 6
+ line 158
+ loadLocal 5
+ loadLocal 2
+ loadLocal 4
+ add
+ loadLocal 3
+ loadLocal 4
+ add
+ storeLocal 9
+ loadLocal -2
+ loadLocal 9
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ call oop-at-put! 3
+ pop
+ line 158
+ loadLocal 4
+ push 1
+ add
+ storeLocal 4
+ jump 5
+ label 6
+ line 159
+ loadLocal -2
+ loadLocal 5
+ call mark-replaced! 2
+ ret 1
+end
+function reshape! 1 161 171
+params specsIn
+locals ri r
+ alloc 2
+ line 164
+ pushGlobal st-roots
+ load
+ push 8
+ add
+ load
+ storeLocal 0
+ line 165
+ loadLocal -1
+ call root-add! 1
+ pop
+ line 166
+ pushGlobal gc-phase
+ load
+ push 2
+ eq
+ jf 1
+ line 166
+ pushGlobal sth-end
+ load
+ call gc-sweep-step! 1
+ pop
+ label 1
+ label 2
+ line 167
+ loadLocal 0
+ call root-get 1
+ call reshape-collected! 1
+ storeLocal 1
+ line 168
+ loadLocal 1
+ push 0
+ lt
+ jf 3
+ line 168
+ call gc-full! 0
+ pop
+ line 168
+ loadLocal 0
+ call root-get 1
+ call reshape-collected! 1
+ storeLocal 1
+ label 3
+ label 4
+ line 169
+ pushGlobal st-roots
+ load
+ push 8
+ add
+ loadLocal 0
+ store
+ line 170
+ loadLocal 1
+ ret 1
+end
+function reshape-collected! 1 172 197
+params specs
+locals need j x count i j2 x2 sp c oopAt:i:/i oopAt:i:/i stInt:/n oopSize:/o oopClass:/o
+ alloc 14
+ line 178
+ push 0
+ storeLocal 0
+ line 179
+ pushGlobal reshape-found
+ load
+ push 0
+ eq
+ jf 1
+ line 179
+ pushGlobal reshape-found
+ call vec-new 0
+ store
+ label 1
+ label 2
+ line 180
+ pushGlobal reshape-found
+ load
+ push 8
+ add
+ push 0
+ store
+ line 181
+ loadLocal -1
+ pushGlobal sth-base
+ load
+ pushGlobal sth-end
+ load
+ push 1
+ call reshape-scan! 4
+ pop
+ line 182
+ loadLocal -1
+ pushGlobal eden-base
+ load
+ pushGlobal om-free
+ load
+ push 0
+ call reshape-scan! 4
+ pop
+ line 183
+ loadLocal -1
+ pushGlobal surv-from
+ load
+ pushGlobal surv-free
+ load
+ push 0
+ call reshape-scan! 4
+ pop
+ line 184
+ push 0
+ storeLocal 1
+ line 185
+ label 3
+ loadLocal 1
+ pushGlobal reshape-found
+ load
+ push 8
+ add
+ load
+ lt
+ jf 4
+ line 185
+ pushGlobal reshape-found
+ load
+ loadLocal 1
+ call vec-get 2
+ storeLocal 2
+ line 185
+ loadLocal 0
+ loadLocal 2
+ loadLocal -1
+ loadLocal 2
+ load
+ call reshape-index 2
+ storeLocal 9
+ loadLocal -1
+ loadLocal 9
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ call reshape-bytes 2
+ add
+ storeLocal 0
+ line 185
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ jump 3
+ label 4
+ line 186
+ call gc-free-bytes 0
+ loadLocal 0
+ push 8192
+ add
+ lt
+ jf 5
+ line 186
+ push -1
+ ret 1
+ label 5
+ label 6
+ line 187
+ push 0
+ storeLocal 3
+ line 188
+ push 0
+ storeLocal 4
+ line 189
+ push 0
+ storeLocal 5
+ line 190
+ label 7
+ loadLocal 5
+ pushGlobal reshape-found
+ load
+ push 8
+ add
+ load
+ lt
+ jf 8
+ line 190
+ pushGlobal reshape-found
+ load
+ loadLocal 5
+ call vec-get 2
+ storeLocal 6
+ line 190
+ loadLocal 6
+ loadLocal -1
+ loadLocal 6
+ load
+ call reshape-index 2
+ storeLocal 10
+ loadLocal -1
+ loadLocal 10
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ call reshape-one! 2
+ pop
+ line 190
+ loadLocal 3
+ push 1
+ add
+ storeLocal 3
+ line 190
+ loadLocal 5
+ push 1
+ add
+ storeLocal 5
+ jump 7
+ label 8
+ line 191
+ pushGlobal reshape-found
+ load
+ push 8
+ add
+ push 0
+ store
+ line 192
+ label 9
+ loadLocal 4
+ loadLocal -1
+ push 16
+ add
+ load
+ push 8
+ shr
+ lt
+ jf 10
+ line 192
+ loadLocal -1
+ loadLocal 4
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 7
+ line 192
+ loadLocal 7
+ push 24
+ add
+ load
+ storeLocal 8
+ line 192
+ loadLocal 8
+ push 6
+ loadLocal 7
+ push 32
+ add
+ load
+ call frozen-table 1
+ call oop-at-put! 3
+ pop
+ line 192
+ loadLocal 8
+ push 3
+ loadLocal 7
+ push 32
+ add
+ load
+ storeLocal 12
+ loadLocal 12
+ push 16
+ add
+ load
+ push 8
+ shr
+ storeLocal 11
+ loadLocal 11
+ push 1
+ shl
+ push 1
+ or
+ call oop-at-put! 3
+ pop
+ line 192
+ loadLocal 7
+ push 48
+ add
+ load
+ pushGlobal st-nil
+ load
+ neq
+ jf 11
+ line 192
+ call class-gen-bump! 0
+ pop
+ line 192
+ loadLocal 8
+ push 0
+ loadLocal 7
+ push 48
+ add
+ load
+ call oop-at-put! 3
+ pop
+ line 192
+ loadLocal 8
+ push 3
+ and
+ push 0
+ eq
+ jf 13
+ loadLocal 8
+ load
+ jump 14
+ label 13
+ loadLocal 8
+ push 1
+ and
+ push 1
+ eq
+ jf 15
+ pushGlobal cls-smallint
+ load
+ jump 16
+ label 15
+ pushGlobal cls-smallfloat
+ load
+ label 16
+ label 14
+ push 0
+ loadLocal 7
+ push 48
+ add
+ load
+ storeLocal 13
+ loadLocal 13
+ push 3
+ and
+ push 0
+ eq
+ jf 17
+ loadLocal 13
+ load
+ jump 18
+ label 17
+ loadLocal 13
+ push 1
+ and
+ push 1
+ eq
+ jf 19
+ pushGlobal cls-smallint
+ load
+ jump 20
+ label 19
+ pushGlobal cls-smallfloat
+ load
+ label 20
+ label 18
+ call oop-at-put! 3
+ pop
+ label 11
+ label 12
+ line 192
+ loadLocal 4
+ push 1
+ add
+ storeLocal 4
+ jump 9
+ label 10
+ line 193
+ loadLocal -1
+ call reshape-lazy-ok? 1
+ jf 21
+ line 193
+ call fwd-forward-lazily! 0
+ pop
+ jump 22
+ label 21
+ line 193
+ call gc-full! 0
+ pop
+ label 22
+ line 194
+ call opt-unlink-all! 0
+ pop
+ line 195
+ call mc-flush! 0
+ pop
+ line 196
+ loadLocal 3
+ ret 1
+end
+function reshape-scan! 4 198 206
+params specs lo hi old
+locals one c meta oopAt:i:/o
+ alloc 4
+ line 204
+ loadLocal -4
+ push 16
+ add
+ load
+ push 8
+ shr
+ push 1
+ eq
+ jf 1
+ line 204
+ loadLocal -4
+ push 24
+ add
+ load
+ storeLocal 3
+ loadLocal 3
+ push 24
+ add
+ load
+ jump 2
+ label 1
+ line 204
+ push 0
+ label 2
+ storeLocal 0
+ line 205
+ label 3
+ loadLocal -3
+ loadLocal -2
+ lt
+ jf 4
+ line 205
+ loadLocal -1
+ jf 5
+ loadLocal -3
+ pushGlobal ol-free
+ load
+ eq
+ jf 5
+ pushGlobal ol-free
+ load
+ pushGlobal ol-limit
+ load
+ lt
+ jf 5
+ line 205
+ pushGlobal ol-limit
+ load
+ storeLocal -3
+ jump 6
+ label 5
+ line 205
+ loadLocal -3
+ load
+ storeLocal 1
+ line 205
+ loadLocal -1
+ jf 7
+ loadLocal 1
+ push 1
+ eq
+ jf 7
+ line 205
+ loadLocal -3
+ push 8
+ add
+ storeLocal -3
+ jump 8
+ label 7
+ line 205
+ loadLocal -3
+ push 16
+ add
+ load
+ storeLocal 2
+ line 205
+ loadLocal 0
+ jf 11
+ line 205
+ loadLocal 1
+ loadLocal 0
+ eq
+ jump 12
+ label 11
+ line 205
+ loadLocal -4
+ loadLocal 1
+ call reshape-index 2
+ push 0
+ gte
+ label 12
+ jf 9
+ line 205
+ loadLocal 2
+ push 3
+ and
+ push 3
+ neq
+ jf 13
+ line 205
+ pushGlobal reshape-found
+ load
+ loadLocal -3
+ call vec-push! 2
+ pop
+ label 13
+ label 14
+ label 9
+ label 10
+ line 205
+ loadLocal -3
+ push 8
+ push 3
+ loadLocal 2
+ push 3
+ and
+ push 1
+ eq
+ jf 15
+ line 205
+ loadLocal 2
+ push 8
+ shr
+ push 7
+ add
+ push 3
+ shr
+ jump 16
+ label 15
+ line 205
+ loadLocal 2
+ push 8
+ shr
+ label 16
+ add
+ mul
+ add
+ storeLocal -3
+ label 8
+ label 6
+ jump 3
+ label 4
+ push 0
+ ret 1
+end
+function reshape-lazy-ok? 1 207 217
+params specs
+locals i ok pc sc oopAt:i:/o
+ alloc 5
+ line 211
+ push 0
+ storeLocal 0
+ line 212
+ push 1
+ storeLocal 1
+ line 213
+ pushStr 50726f63657373
+ call find-class 1
+ storeLocal 2
+ line 214
+ pushStr 53656d6170686f7265
+ call find-class 1
+ storeLocal 3
+ line 215
+ label 1
+ loadLocal 0
+ loadLocal -1
+ push 16
+ add
+ load
+ push 8
+ shr
+ lt
+ jf 2
+ line 215
+ loadLocal -1
+ loadLocal 0
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 4
+ loadLocal 4
+ push 24
+ add
+ load
+ loadLocal 2
+ loadLocal 3
+ call fwd-class-ok? 3
+ jt 3
+ line 215
+ push 0
+ storeLocal 1
+ label 3
+ label 4
+ line 215
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ line 216
+ loadLocal 1
+ ret 1
+end
+function hash-copyable? 1 218 222
+params o
+locals
+ line 221
+ loadLocal -1
+ pushGlobal st-nil
+ load
+ eq
+ dup
+ jt 1
+ pop
+ line 221
+ loadLocal -1
+ pushGlobal st-true
+ load
+ eq
+ dup
+ jt 2
+ pop
+ line 221
+ loadLocal -1
+ pushGlobal st-false
+ load
+ eq
+ dup
+ jt 3
+ pop
+ line 221
+ loadLocal -1
+ call class-obj? 1
+ dup
+ jt 4
+ pop
+ line 221
+ loadLocal -1
+ call frozen? 1
+ label 4
+ label 3
+ label 2
+ label 1
+ not
+ ret 1
+end
+function become-forward! 2 223 237
+params olds news
+locals i allYoung lazy inPerm
+ alloc 4
+ line 228
+ call by-settle! 0
+ pop
+ line 229
+ push 0
+ storeLocal 0
+ line 230
+ push 1
+ storeLocal 1
+ line 231
+ loadLocal -2
+ loadLocal -1
+ call fwd-lazy-ok? 2
+ storeLocal 2
+ line 232
+ push 0
+ storeLocal 3
+ line 233
+ label 1
+ loadLocal 0
+ loadLocal -2
+ push 16
+ add
+ load
+ push 8
+ shr
+ lt
+ jf 2
+ line 233
+ loadLocal -2
+ loadLocal 0
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ push 16
+ add
+ load
+ push 32
+ and
+ jt 3
+ line 233
+ loadLocal -2
+ loadLocal 0
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ call young? 1
+ jt 5
+ line 233
+ push 0
+ storeLocal 1
+ label 5
+ label 6
+ line 233
+ loadLocal -2
+ loadLocal 0
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ pushGlobal perm-hi
+ load
+ lt
+ jf 7
+ loadLocal -2
+ loadLocal 0
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ pushGlobal sth-base
+ load
+ gte
+ jf 7
+ line 233
+ push 1
+ storeLocal 3
+ label 7
+ label 8
+ line 233
+ loadLocal -1
+ loadLocal 0
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ call hash-copyable? 1
+ jf 9
+ line 233
+ loadLocal -1
+ loadLocal 0
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ push 8
+ add
+ loadLocal -2
+ loadLocal 0
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ push 8
+ add
+ load
+ store
+ label 9
+ label 10
+ line 233
+ loadLocal -2
+ loadLocal 0
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ loadLocal -1
+ loadLocal 0
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ call mark-replaced! 2
+ pop
+ label 3
+ label 4
+ line 233
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ line 234
+ loadLocal 3
+ jf 11
+ line 234
+ call perm-fix-replaced! 0
+ pop
+ label 11
+ label 12
+ line 235
+ loadLocal 1
+ jf 13
+ line 235
+ call gc-minor! 0
+ pop
+ jump 14
+ label 13
+ line 235
+ loadLocal 2
+ jf 15
+ line 235
+ call fwd-forward-lazily! 0
+ pop
+ jump 16
+ label 15
+ line 235
+ call gc-full! 0
+ pop
+ label 16
+ label 14
+ line 236
+ call mc-flush! 0
+ ret 1
+end
+function fwd-forward-lazily! 0 238 247
+params
+locals
+ line 240
+ call ctx-old-remember! 0
+ pop
+ line 241
+ pushGlobal fwd-live
+ push 1
+ store
+ line 242
+ call mc-flush! 0
+ pop
+ line 243
+ pushGlobal fwd-count
+ pushGlobal fwd-count
+ load
+ push 1
+ add
+ store
+ line 244
+ pushGlobal mn-fix
+ push 1
+ store
+ line 245
+ call gc-minor! 0
+ pop
+ line 246
+ pushGlobal mn-fix
+ push 0
+ store
+ push 0
+ ret 1
+end
+function fwd-class-ok? 3 248 254
+params c pc sc
+locals
+ line 253
+ loadLocal -3
+ pushGlobal cls-context
+ load
+ eq
+ dup
+ jt 1
+ pop
+ line 253
+ loadLocal -3
+ pushGlobal cls-method
+ load
+ eq
+ dup
+ jt 2
+ pop
+ line 253
+ loadLocal -3
+ pushGlobal cls-block
+ load
+ eq
+ dup
+ jt 3
+ pop
+ line 253
+ loadLocal -3
+ pushGlobal cls-symbol
+ load
+ eq
+ dup
+ jt 4
+ pop
+ line 253
+ loadLocal -3
+ pushGlobal cls-assoc
+ load
+ eq
+ dup
+ jt 5
+ pop
+ line 253
+ loadLocal -3
+ pushGlobal cls-character
+ load
+ eq
+ dup
+ jt 6
+ pop
+ line 253
+ loadLocal -3
+ loadLocal -2
+ eq
+ dup
+ jt 7
+ pop
+ line 253
+ loadLocal -3
+ loadLocal -1
+ eq
+ label 7
+ label 6
+ label 5
+ label 4
+ label 3
+ label 2
+ label 1
+ not
+ ret 1
+end
+function become-swappable? 1 255 259
+params o
+locals
+ line 258
+ loadLocal -1
+ push 3
+ and
+ not
+ jf 2
+ line 258
+ loadLocal -1
+ pushGlobal st-nil
+ load
+ neq
+ jf 4
+ line 258
+ loadLocal -1
+ pushGlobal st-true
+ load
+ neq
+ jf 6
+ line 258
+ loadLocal -1
+ pushGlobal st-false
+ load
+ neq
+ jf 8
+ line 258
+ loadLocal -1
+ call class-obj? 1
+ jt 10
+ line 258
+ loadLocal -1
+ call fwd-replaced? 1
+ jt 12
+ line 258
+ loadLocal -1
+ call frozen? 1
+ jt 14
+ line 258
+ loadLocal -1
+ load
+ pushGlobal bec-proc
+ load
+ pushGlobal bec-sem
+ load
+ call fwd-class-ok? 3
+ jump 13
+ label 14
+ push 0
+ label 13
+ jump 11
+ label 12
+ push 0
+ label 11
+ jump 9
+ label 10
+ push 0
+ label 9
+ jump 7
+ label 8
+ push 0
+ label 7
+ jump 5
+ label 6
+ push 0
+ label 5
+ jump 3
+ label 4
+ push 0
+ label 3
+ jump 1
+ label 2
+ push 0
+ label 1
+ ret 1
+end
+function become-same-shape? 2 260 265
+params a b
+locals
+ line 264
+ loadLocal -2
+ push 16
+ add
+ load
+ push 3
+ and
+ loadLocal -1
+ push 16
+ add
+ load
+ push 3
+ and
+ eq
+ jf 2
+ line 264
+ loadLocal -2
+ push 16
+ add
+ load
+ push 8
+ shr
+ loadLocal -1
+ push 16
+ add
+ load
+ push 8
+ shr
+ eq
+ jump 1
+ label 2
+ push 0
+ label 1
+ ret 1
+end
+function become-swap! 2 266 282
+params a b
+locals ca n i pa pb v
+ alloc 6
+ line 271
+ loadLocal -2
+ call barrier! 1
+ pop
+ line 272
+ loadLocal -1
+ call barrier! 1
+ pop
+ line 273
+ loadLocal -2
+ load
+ storeLocal 0
+ line 274
+ loadLocal -2
+ push 16
+ add
+ load
+ push 3
+ and
+ loadLocal -2
+ push 16
+ add
+ load
+ push 8
+ shr
+ call data-words 2
+ storeLocal 1
+ line 275
+ push 0
+ storeLocal 2
+ line 276
+ loadLocal -2
+ loadLocal -1
+ load
+ store
+ line 277
+ loadLocal -1
+ loadLocal 0
+ store
+ line 278
+ label 1
+ loadLocal 2
+ loadLocal 1
+ lt
+ jf 2
+ line 278
+ loadLocal -2
+ push 24
+ add
+ push 8
+ loadLocal 2
+ mul
+ add
+ storeLocal 3
+ line 278
+ loadLocal -1
+ push 24
+ add
+ push 8
+ loadLocal 2
+ mul
+ add
+ storeLocal 4
+ line 278
+ loadLocal 3
+ load
+ storeLocal 5
+ line 278
+ loadLocal 3
+ loadLocal 4
+ load
+ store
+ line 278
+ loadLocal 4
+ loadLocal 5
+ store
+ line 278
+ loadLocal 2
+ push 1
+ add
+ storeLocal 2
+ jump 1
+ label 2
+ line 279
+ loadLocal -2
+ push 16
+ add
+ load
+ push 3
+ and
+ push 0
+ eq
+ jf 3
+ line 279
+ loadLocal -2
+ call become-note-old! 1
+ pop
+ line 279
+ loadLocal -1
+ call become-note-old! 1
+ pop
+ label 3
+ label 4
+ line 280
+ pushGlobal gc-marking
+ load
+ jf 5
+ line 280
+ loadLocal -2
+ load
+ call gc-shade! 1
+ pop
+ line 280
+ loadLocal -1
+ load
+ call gc-shade! 1
+ ret 1
+ label 5
+ label 6
+ line 281
+ push 0
+ ret 1
+end
+function become-note-old! 1 283 288
+params o
+locals
+ line 286
+ loadLocal -1
+ pushGlobal sth-base
+ load
+ gte
+ jf 1
+ loadLocal -1
+ pushGlobal sth-end
+ load
+ lt
+ jf 1
+ line 286
+ loadLocal -1
+ call ct-big? 1
+ jf 3
+ line 286
+ loadLocal -1
+ call remember! 1
+ pop
+ jump 4
+ label 3
+ line 286
+ loadLocal -1
+ call gc-has-young? 1
+ jf 5
+ line 286
+ loadLocal -1
+ call rs-add! 1
+ pop
+ label 5
+ label 6
+ label 4
+ line 286
+ loadLocal -1
+ call gc-regray! 1
+ ret 1
+ label 1
+ label 2
+ line 287
+ push 0
+ ret 1
+end
+function become-check 2 289 306
+params as bs
+locals i n k ok a b j a2 b2
+ alloc 9
+ line 294
+ call by-settle! 0
+ pop
+ line 295
+ pushGlobal bec-proc
+ pushStr 50726f63657373
+ call find-class 1
+ store
+ line 296
+ pushGlobal bec-sem
+ pushStr 53656d6170686f7265
+ call find-class 1
+ store
+ line 297
+ push 0
+ storeLocal 0
+ line 298
+ loadLocal -2
+ push 16
+ add
+ load
+ push 8
+ shr
+ storeLocal 1
+ line 299
+ push 0
+ storeLocal 2
+ line 300
+ push 1
+ storeLocal 3
+ line 301
+ label 1
+ loadLocal 3
+ jf 2
+ loadLocal 0
+ loadLocal 1
+ lt
+ jf 2
+ line 301
+ loadLocal -2
+ loadLocal 0
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 4
+ line 301
+ loadLocal -1
+ loadLocal 0
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 5
+ line 301
+ loadLocal 4
+ call become-swappable? 1
+ jf 3
+ loadLocal 5
+ call become-swappable? 1
+ jf 3
+ loadLocal 4
+ loadLocal 5
+ neq
+ jf 3
+ loadLocal 4
+ push 16
+ add
+ load
+ push 128
+ and
+ jt 3
+ loadLocal 5
+ push 16
+ add
+ load
+ push 128
+ and
+ jt 3
+ line 301
+ loadLocal 4
+ push 16
+ add
+ loadLocal 4
+ push 16
+ add
+ load
+ push 128
+ or
+ store
+ line 301
+ loadLocal 5
+ push 16
+ add
+ loadLocal 5
+ push 16
+ add
+ load
+ push 128
+ or
+ store
+ line 301
+ loadLocal 4
+ loadLocal 5
+ call become-same-shape? 2
+ jt 5
+ line 301
+ loadLocal 2
+ push 1
+ add
+ storeLocal 2
+ label 5
+ label 6
+ jump 4
+ label 3
+ line 301
+ push 0
+ storeLocal 3
+ label 4
+ line 301
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ line 302
+ push 0
+ storeLocal 6
+ line 303
+ label 7
+ loadLocal 6
+ loadLocal 0
+ lt
+ jf 8
+ line 303
+ loadLocal -2
+ loadLocal 6
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 7
+ line 303
+ loadLocal -1
+ loadLocal 6
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 8
+ line 303
+ loadLocal 7
+ push 3
+ and
+ not
+ jf 9
+ line 303
+ loadLocal 7
+ push 16
+ add
+ loadLocal 7
+ push 16
+ add
+ load
+ push -129
+ and
+ store
+ label 9
+ label 10
+ line 303
+ loadLocal 8
+ push 3
+ and
+ not
+ jf 11
+ line 303
+ loadLocal 8
+ push 16
+ add
+ loadLocal 8
+ push 16
+ add
+ load
+ push -129
+ and
+ store
+ label 11
+ label 12
+ line 303
+ loadLocal 6
+ push 1
+ add
+ storeLocal 6
+ jump 7
+ label 8
+ line 304
+ loadLocal 3
+ jf 13
+ line 304
+ loadLocal 2
+ ret 1
+ label 13
+ label 14
+ line 305
+ push -1
+ ret 1
+end
+function become-both! 2 307 328
+params argc k
+locals need i as bs a b as2 bs2 olds news j a2 b2 a3 b3 oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/i ctxAtPut:i:v:/v ctxAtPut:i:v:/i ctxAtPut:i:v:/i ctxAtPut:i:v:/i ctxAtPut:i:v:/v
+ alloc 28
+ line 312
+ push 0
+ storeLocal 0
+ line 313
+ push 0
+ storeLocal 1
+ line 314
+ loadLocal -1
+ push 0
+ gt
+ jf 1
+ line 314
+ pushGlobal ip-ctx
+ load
+ storeLocal 15
+ pushGlobal ip-sp
+ load
+ loadLocal -2
+ push 1
+ add
+ sub
+ storeLocal 16
+ loadLocal 15
+ loadLocal 16
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 2
+ line 314
+ pushGlobal ip-ctx
+ load
+ storeLocal 17
+ pushGlobal ip-sp
+ load
+ loadLocal -2
+ sub
+ storeLocal 18
+ loadLocal 17
+ loadLocal 18
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 3
+ line 314
+ label 3
+ loadLocal 1
+ loadLocal 2
+ push 16
+ add
+ load
+ push 8
+ shr
+ lt
+ jf 4
+ line 314
+ loadLocal 2
+ loadLocal 1
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 4
+ line 314
+ loadLocal 3
+ loadLocal 1
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 5
+ line 314
+ loadLocal 4
+ loadLocal 5
+ call become-same-shape? 2
+ jt 5
+ line 314
+ loadLocal 0
+ push 48
+ add
+ push 8
+ loadLocal 4
+ push 16
+ add
+ load
+ push 3
+ and
+ loadLocal 4
+ push 16
+ add
+ load
+ push 8
+ shr
+ call data-words 2
+ loadLocal 5
+ push 16
+ add
+ load
+ push 3
+ and
+ loadLocal 5
+ push 16
+ add
+ load
+ push 8
+ shr
+ call data-words 2
+ add
+ mul
+ add
+ storeLocal 0
+ label 5
+ label 6
+ line 314
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ jump 3
+ label 4
+ line 314
+ loadLocal 0
+ push 2
+ push 24
+ push 16
+ loadLocal -1
+ mul
+ add
+ mul
+ add
+ call gc-ensure! 1
+ pop
+ label 1
+ label 2
+ line 315
+ pushGlobal ip-ctx
+ load
+ storeLocal 19
+ pushGlobal ip-sp
+ load
+ loadLocal -2
+ push 1
+ add
+ sub
+ storeLocal 20
+ loadLocal 19
+ loadLocal 20
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 6
+ line 316
+ pushGlobal ip-ctx
+ load
+ storeLocal 21
+ pushGlobal ip-sp
+ load
+ loadLocal -2
+ sub
+ storeLocal 22
+ loadLocal 21
+ loadLocal 22
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 7
+ line 317
+ loadLocal -1
+ push 0
+ gt
+ jf 7
+ line 317
+ push 2
+ loadLocal -1
+ mul
+ call array-new 1
+ jump 8
+ label 7
+ line 317
+ push 0
+ label 8
+ storeLocal 8
+ line 318
+ push 0
+ storeLocal 9
+ line 319
+ push 0
+ storeLocal 10
+ line 320
+ loadLocal -1
+ push 0
+ gt
+ jf 9
+ line 320
+ push 2
+ loadLocal -1
+ mul
+ call array-new 1
+ storeLocal 9
+ label 9
+ label 10
+ line 321
+ push 0
+ storeLocal 1
+ line 322
+ label 11
+ loadLocal 1
+ loadLocal 6
+ push 16
+ add
+ load
+ push 8
+ shr
+ lt
+ jf 12
+ line 322
+ loadLocal 6
+ loadLocal 1
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 11
+ line 322
+ loadLocal 7
+ loadLocal 1
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 12
+ line 322
+ loadLocal 11
+ loadLocal 12
+ call become-same-shape? 2
+ jf 13
+ line 322
+ loadLocal 11
+ loadLocal 12
+ call become-swap! 2
+ pop
+ jump 14
+ label 13
+ line 322
+ loadLocal 8
+ loadLocal 10
+ push 3
+ add
+ push 8
+ mul
+ add
+ loadLocal 11
+ store
+ line 322
+ loadLocal 12
+ call become-copy 1
+ storeLocal 23
+ loadLocal 9
+ loadLocal 10
+ push 3
+ add
+ push 8
+ mul
+ add
+ loadLocal 23
+ store
+ line 322
+ loadLocal 10
+ push 1
+ add
+ storeLocal 24
+ loadLocal 8
+ loadLocal 24
+ push 3
+ add
+ push 8
+ mul
+ add
+ loadLocal 11
+ store
+ line 322
+ loadLocal 10
+ push 2
+ add
+ storeLocal 10
+ label 14
+ line 322
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ jump 11
+ label 12
+ line 323
+ push 0
+ storeLocal 1
+ line 324
+ push 0
+ storeLocal 10
+ line 325
+ label 15
+ loadLocal 1
+ loadLocal 6
+ push 16
+ add
+ load
+ push 8
+ shr
+ lt
+ jf 16
+ line 325
+ loadLocal 6
+ loadLocal 1
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 13
+ line 325
+ loadLocal 7
+ loadLocal 1
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 14
+ line 325
+ loadLocal 13
+ loadLocal 14
+ call become-same-shape? 2
+ jt 17
+ line 325
+ loadLocal 10
+ push 1
+ add
+ storeLocal 25
+ loadLocal 8
+ loadLocal 25
+ push 3
+ add
+ push 8
+ mul
+ add
+ loadLocal 14
+ store
+ line 325
+ loadLocal 10
+ push 1
+ add
+ storeLocal 26
+ loadLocal 13
+ call become-copy 1
+ storeLocal 27
+ loadLocal 9
+ loadLocal 26
+ push 3
+ add
+ push 8
+ mul
+ add
+ loadLocal 27
+ store
+ line 325
+ loadLocal 10
+ push 2
+ add
+ storeLocal 10
+ label 17
+ label 18
+ line 325
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ jump 15
+ label 16
+ line 326
+ loadLocal -1
+ push 0
+ gt
+ jf 19
+ line 326
+ loadLocal 8
+ loadLocal 9
+ call become-forward! 2
+ pop
+ label 19
+ label 20
+ line 327
+ call mc-flush! 0
+ ret 1
+end
+function fwd-lazy-ok? 2 329 341
+params olds news
+locals i ok pc sc o n c
+ alloc 7
+ line 335
+ push 0
+ storeLocal 0
+ line 336
+ push 1
+ storeLocal 1
+ line 337
+ pushStr 50726f63657373
+ call find-class 1
+ storeLocal 2
+ line 338
+ pushStr 53656d6170686f7265
+ call find-class 1
+ storeLocal 3
+ line 339
+ label 1
+ loadLocal 1
+ jf 2
+ loadLocal 0
+ loadLocal -2
+ push 16
+ add
+ load
+ push 8
+ shr
+ lt
+ jf 2
+ line 339
+ loadLocal -2
+ loadLocal 0
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 4
+ line 339
+ loadLocal -1
+ loadLocal 0
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 5
+ line 339
+ loadLocal 4
+ load
+ storeLocal 6
+ line 339
+ loadLocal 6
+ loadLocal 2
+ loadLocal 3
+ call fwd-class-ok? 3
+ jf 5
+ loadLocal 4
+ call class-obj? 1
+ jt 6
+ loadLocal 5
+ push 3
+ and
+ jt 7
+ loadLocal 5
+ pushGlobal st-nil
+ load
+ eq
+ jt 8
+ loadLocal 5
+ pushGlobal st-true
+ load
+ eq
+ jt 9
+ loadLocal 5
+ pushGlobal st-false
+ load
+ eq
+ jt 10
+ loadLocal 5
+ call class-obj? 1
+ jt 11
+ loadLocal 5
+ push 3
+ and
+ push 0
+ eq
+ jf 12
+ loadLocal 5
+ load
+ jump 13
+ label 12
+ loadLocal 5
+ push 1
+ and
+ push 1
+ eq
+ jf 14
+ pushGlobal cls-smallint
+ load
+ jump 15
+ label 14
+ pushGlobal cls-smallfloat
+ load
+ label 15
+ label 13
+ pushGlobal cls-character
+ load
+ eq
+ jf 3
+ label 11
+ label 10
+ label 9
+ label 8
+ label 7
+ label 6
+ label 5
+ line 339
+ push 0
+ storeLocal 1
+ label 3
+ label 4
+ line 339
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ line 340
+ loadLocal 1
+ ret 1
+end
+function runnable-doit? 2 342 348
+params m rcv
+locals owner
+ alloc 1
+ line 346
+ loadLocal -2
+ call meth-owner 1
+ storeLocal 0
+ line 347
+ loadLocal 0
+ call class-obj? 1
+ jf 2
+ line 347
+ loadLocal -1
+ push 3
+ and
+ push 0
+ eq
+ jf 5
+ loadLocal -1
+ load
+ jump 6
+ label 5
+ loadLocal -1
+ push 1
+ and
+ push 1
+ eq
+ jf 7
+ pushGlobal cls-smallint
+ load
+ jump 8
+ label 7
+ pushGlobal cls-smallfloat
+ load
+ label 8
+ label 6
+ loadLocal 0
+ call vf-inherits? 2
+ jf 4
+ line 347
+ loadLocal -2
+ loadLocal 0
+ call method-verify-top! 2
+ jump 3
+ label 4
+ push 0
+ label 3
+ jump 1
+ label 2
+ push 0
+ label 1
+ ret 1
+end
+function replaceable? 1 349 353
+params o
+locals
+ line 352
+ loadLocal -1
+ push 3
+ and
+ not
+ jf 2
+ line 352
+ loadLocal -1
+ pushGlobal st-nil
+ load
+ neq
+ jf 4
+ line 352
+ loadLocal -1
+ pushGlobal st-true
+ load
+ neq
+ jf 6
+ line 352
+ loadLocal -1
+ pushGlobal st-false
+ load
+ neq
+ jf 8
+ line 352
+ loadLocal -1
+ call class-obj? 1
+ jt 10
+ line 352
+ loadLocal -1
+ call frozen? 1
+ not
+ jump 9
+ label 10
+ push 0
+ label 9
+ jump 7
+ label 8
+ push 0
+ label 7
+ jump 5
+ label 6
+ push 0
+ label 5
+ jump 3
+ label 4
+ push 0
+ label 3
+ jump 1
+ label 2
+ push 0
+ label 1
+ ret 1
+end
+function command-arg-ok? 1 354 362
+params n
+locals k v i ok e
+ alloc 5
+ line 357
+ loadLocal -1
+ load
+ storeLocal 0
+ line 358
+ loadLocal 0
+ pushGlobal n-int
+ load
+ eq
+ jt 3
+ loadLocal 0
+ pushGlobal n-float
+ load
+ eq
+ jt 4
+ loadLocal 0
+ pushGlobal n-large
+ load
+ eq
+ jt 5
+ loadLocal 0
+ pushGlobal n-str
+ load
+ eq
+ jt 6
+ loadLocal 0
+ pushGlobal n-sym
+ load
+ eq
+ jt 7
+ loadLocal 0
+ pushGlobal n-char
+ load
+ eq
+ jt 8
+ loadLocal 0
+ pushGlobal n-arr
+ load
+ eq
+ jt 9
+ loadLocal 0
+ pushGlobal n-bytes
+ load
+ eq
+ jf 1
+ label 9
+ label 8
+ label 7
+ label 6
+ label 5
+ label 4
+ label 3
+ line 358
+ push 1
+ ret 1
+ label 1
+ label 2
+ line 359
+ loadLocal 0
+ pushGlobal n-var
+ load
+ eq
+ jf 10
+ line 359
+ loadLocal -1
+ push 8
+ add
+ load
+ pushGlobal s-nil
+ load
+ eq
+ dup
+ jt 12
+ pop
+ line 359
+ loadLocal -1
+ push 8
+ add
+ load
+ pushGlobal s-true
+ load
+ eq
+ dup
+ jt 13
+ pop
+ line 359
+ loadLocal -1
+ push 8
+ add
+ load
+ pushGlobal s-false
+ load
+ eq
+ label 13
+ label 12
+ ret 1
+ label 10
+ label 11
+ line 360
+ loadLocal 0
+ pushGlobal n-brace
+ load
+ eq
+ jf 14
+ line 360
+ loadLocal -1
+ push 8
+ add
+ load
+ storeLocal 1
+ line 360
+ push 0
+ storeLocal 2
+ line 360
+ push 1
+ storeLocal 3
+ line 360
+ label 16
+ loadLocal 2
+ loadLocal 1
+ push 8
+ add
+ load
+ lt
+ jf 17
+ line 360
+ loadLocal 1
+ loadLocal 2
+ call vec-get 2
+ storeLocal 4
+ line 360
+ loadLocal 4
+ call command-arg-ok? 1
+ jt 18
+ loadLocal 4
+ load
+ pushGlobal n-send
+ load
+ eq
+ jf 20
+ loadLocal 4
+ push 16
+ add
+ load
+ pushGlobal s-arrow
+ load
+ eq
+ jf 21
+ loadLocal 4
+ push 8
+ add
+ load
+ push 0
+ neq
+ jf 22
+ loadLocal 4
+ push 8
+ add
+ load
+ call command-arg-ok? 1
+ jf 23
+ loadLocal 4
+ push 24
+ add
+ load
+ push 0
+ call vec-get 2
+ call command-arg-ok? 1
+ jt 18
+ label 23
+ label 22
+ label 21
+ label 20
+ line 360
+ push 0
+ storeLocal 3
+ label 18
+ label 19
+ line 360
+ loadLocal 2
+ push 1
+ add
+ storeLocal 2
+ jump 16
+ label 17
+ line 360
+ loadLocal 3
+ ret 1
+ label 14
+ label 15
+ line 361
+ push 0
+ ret 1
+end
+function command-arg 1 363 369
+params n
+locals v i a e
+ alloc 4
+ line 367
+ loadLocal -1
+ load
+ pushGlobal n-brace
+ load
+ eq
+ jf 1
+ line 367
+ loadLocal -1
+ push 8
+ add
+ load
+ storeLocal 0
+ line 367
+ push 0
+ storeLocal 1
+ line 367
+ loadLocal 0
+ push 8
+ add
+ load
+ call array-new 1
+ storeLocal 2
+ line 367
+ label 3
+ loadLocal 1
+ loadLocal 0
+ push 8
+ add
+ load
+ lt
+ jf 4
+ line 367
+ loadLocal 0
+ loadLocal 1
+ call vec-get 2
+ storeLocal 3
+ line 367
+ loadLocal 2
+ loadLocal 1
+ loadLocal 3
+ load
+ pushGlobal n-send
+ load
+ eq
+ jf 5
+ line 367
+ loadLocal 3
+ push 8
+ add
+ load
+ call command-arg 1
+ loadLocal 3
+ push 24
+ add
+ load
+ push 0
+ call vec-get 2
+ call command-arg 1
+ call st-assoc 2
+ jump 6
+ label 5
+ line 367
+ loadLocal 3
+ call command-arg 1
+ label 6
+ call oop-at-put! 3
+ pop
+ line 367
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ jump 3
+ label 4
+ line 367
+ loadLocal 2
+ ret 1
+ label 1
+ label 2
+ line 368
+ loadLocal -1
+ call literal-of 1
+ ret 1
+end
+function command-item-ok? 1 370 374
+params it
+locals e args i ok
+ alloc 4
+ line 373
+ loadLocal -1
+ load
+ pushGlobal n-eval
+ load
+ eq
+ jf 2
+ line 373
+ loadLocal -1
+ push 8
+ add
+ load
+ push 8
+ add
+ load
+ push 0
+ eq
+ jf 4
+ line 373
+ loadLocal -1
+ push 16
+ add
+ load
+ push 8
+ add
+ load
+ push 1
+ eq
+ jf 6
+ line 373
+ loadLocal -1
+ push 16
+ add
+ load
+ push 0
+ call vec-get 2
+ storeLocal 0
+ line 373
+ loadLocal 0
+ load
+ pushGlobal n-send
+ load
+ eq
+ jf 8
+ line 373
+ loadLocal 0
+ push 8
+ add
+ load
+ push 0
+ neq
+ jf 10
+ line 373
+ loadLocal 0
+ push 8
+ add
+ load
+ load
+ pushGlobal n-var
+ load
+ eq
+ jf 12
+ line 373
+ loadLocal 0
+ push 8
+ add
+ load
+ push 8
+ add
+ load
+ pushGlobal s-changes
+ load
+ eq
+ jf 14
+ line 373
+ loadLocal 0
+ push 24
+ add
+ load
+ storeLocal 1
+ line 373
+ push 0
+ storeLocal 2
+ line 373
+ push 1
+ storeLocal 3
+ line 373
+ label 15
+ loadLocal 2
+ loadLocal 1
+ push 8
+ add
+ load
+ lt
+ jf 16
+ line 373
+ loadLocal 1
+ loadLocal 2
+ call vec-get 2
+ call command-arg-ok? 1
+ jt 17
+ line 373
+ push 0
+ storeLocal 3
+ label 17
+ label 18
+ line 373
+ loadLocal 2
+ push 1
+ add
+ storeLocal 2
+ jump 15
+ label 16
+ line 373
+ loadLocal 3
+ jump 13
+ label 14
+ push 0
+ label 13
+ jump 11
+ label 12
+ push 0
+ label 11
+ jump 9
+ label 10
+ push 0
+ label 9
+ jump 7
+ label 8
+ push 0
+ label 7
+ jump 5
+ label 6
+ push 0
+ label 5
+ jump 3
+ label 4
+ push 0
+ label 3
+ jump 1
+ label 2
+ push 0
+ label 1
+ ret 1
+end
+function command-array 1 375 386
+params it
+locals e args i r
+ alloc 4
+ line 379
+ loadLocal -1
+ push 16
+ add
+ load
+ push 0
+ call vec-get 2
+ storeLocal 0
+ line 380
+ loadLocal 0
+ push 24
+ add
+ load
+ storeLocal 1
+ line 381
+ push 0
+ storeLocal 2
+ line 382
+ push 1
+ loadLocal 1
+ push 8
+ add
+ load
+ add
+ call array-new 1
+ storeLocal 3
+ line 383
+ loadLocal 3
+ push 0
+ loadLocal 0
+ push 16
+ add
+ load
+ call st-symbol 1
+ call oop-at-put! 3
+ pop
+ line 384
+ label 1
+ loadLocal 2
+ loadLocal 1
+ push 8
+ add
+ load
+ lt
+ jf 2
+ line 384
+ loadLocal 3
+ loadLocal 2
+ push 1
+ add
+ loadLocal 1
+ loadLocal 2
+ call vec-get 2
+ call command-arg 1
+ call oop-at-put! 3
+ pop
+ line 384
+ loadLocal 2
+ push 1
+ add
+ storeLocal 2
+ jump 1
+ label 2
+ line 385
+ loadLocal 3
+ ret 1
+end
+function view-array? 1 387 392
+params v
+locals ok i a isInt:/o oopClass:/o
+ alloc 5
+ line 391
+ loadLocal -1
+ push 3
+ and
+ not
+ jf 2
+ line 391
+ loadLocal -1
+ push 3
+ and
+ push 0
+ eq
+ jf 5
+ loadLocal -1
+ load
+ jump 6
+ label 5
+ loadLocal -1
+ push 1
+ and
+ push 1
+ eq
+ jf 7
+ pushGlobal cls-smallint
+ load
+ jump 8
+ label 7
+ pushGlobal cls-smallfloat
+ load
+ label 8
+ label 6
+ pushGlobal cls-array
+ load
+ eq
+ jf 4
+ line 391
+ push 1
+ storeLocal 0
+ line 391
+ push 0
+ storeLocal 1
+ line 391
+ label 9
+ loadLocal 0
+ jf 10
+ loadLocal 1
+ loadLocal -1
+ push 16
+ add
+ load
+ push 8
+ shr
+ lt
+ jf 10
+ line 391
+ loadLocal -1
+ loadLocal 1
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 2
+ line 391
+ loadLocal 2
+ push 1
+ and
+ jt 13
+ loadLocal 2
+ push 3
+ and
+ push 0
+ eq
+ jf 15
+ loadLocal 2
+ load
+ jump 16
+ label 15
+ loadLocal 2
+ push 1
+ and
+ push 1
+ eq
+ jf 17
+ pushGlobal cls-smallint
+ load
+ jump 18
+ label 17
+ pushGlobal cls-smallfloat
+ load
+ label 18
+ label 16
+ pushGlobal cls-assoc
+ load
+ neq
+ jt 14
+ loadLocal 2
+ push 24
+ add
+ load
+ storeLocal 3
+ loadLocal 3
+ push 1
+ and
+ jt 19
+ loadLocal 2
+ push 24
+ add
+ load
+ storeLocal 4
+ loadLocal 4
+ push 3
+ and
+ push 0
+ eq
+ jf 20
+ loadLocal 4
+ load
+ jump 21
+ label 20
+ loadLocal 4
+ push 1
+ and
+ push 1
+ eq
+ jf 22
+ pushGlobal cls-smallint
+ load
+ jump 23
+ label 22
+ pushGlobal cls-smallfloat
+ load
+ label 23
+ label 21
+ pushGlobal cls-symbol
+ load
+ neq
+ jf 11
+ label 19
+ label 14
+ label 13
+ line 391
+ push 0
+ storeLocal 0
+ label 11
+ label 12
+ line 391
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ jump 9
+ label 10
+ line 391
+ loadLocal 0
+ jump 3
+ label 4
+ push 0
+ label 3
+ jump 1
+ label 2
+ push 0
+ label 1
+ ret 1
+end
+function scope-names-ok? 2 393 398
+params a n
+locals ok i
+ alloc 2
+ line 397
+ loadLocal -2
+ pushGlobal st-nil
+ load
+ neq
+ jf 2
+ line 397
+ loadLocal -2
+ call ptr-array? 1
+ jf 4
+ line 397
+ loadLocal -2
+ push 3
+ and
+ push 0
+ eq
+ jf 7
+ loadLocal -2
+ load
+ jump 8
+ label 7
+ loadLocal -2
+ push 1
+ and
+ push 1
+ eq
+ jf 9
+ pushGlobal cls-smallint
+ load
+ jump 10
+ label 9
+ pushGlobal cls-smallfloat
+ load
+ label 10
+ label 8
+ pushGlobal cls-array
+ load
+ eq
+ jf 6
+ line 397
+ loadLocal -2
+ push 16
+ add
+ load
+ push 8
+ shr
+ loadLocal -1
+ eq
+ jf 12
+ line 397
+ push 1
+ storeLocal 0
+ line 397
+ push 0
+ storeLocal 1
+ line 397
+ label 13
+ loadLocal 0
+ jf 14
+ loadLocal 1
+ loadLocal -1
+ lt
+ jf 14
+ line 397
+ loadLocal -2
+ loadLocal 1
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ pushGlobal st-nil
+ load
+ eq
+ jt 15
+ loadLocal -2
+ loadLocal 1
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ call bytes-obj? 1
+ jt 15
+ line 397
+ push 0
+ storeLocal 0
+ label 15
+ label 16
+ line 397
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ jump 13
+ label 14
+ line 397
+ loadLocal 0
+ jump 11
+ label 12
+ push 0
+ label 11
+ jump 5
+ label 6
+ push 0
+ label 5
+ jump 3
+ label 4
+ push 0
+ label 3
+ jump 1
+ label 2
+ push 0
+ label 1
+ ret 1
+end
+function scope-refs-ok? 1 399 404
+params r
+locals ok i oopSize:/o
+ alloc 3
+ line 403
+ loadLocal -1
+ pushGlobal st-nil
+ load
+ eq
+ dup
+ jt 1
+ pop
+ line 403
+ loadLocal -1
+ call ptr-array? 1
+ jf 3
+ line 403
+ loadLocal -1
+ push 3
+ and
+ push 0
+ eq
+ jf 6
+ loadLocal -1
+ load
+ jump 7
+ label 6
+ loadLocal -1
+ push 1
+ and
+ push 1
+ eq
+ jf 8
+ pushGlobal cls-smallint
+ load
+ jump 9
+ label 8
+ pushGlobal cls-smallfloat
+ load
+ label 9
+ label 7
+ pushGlobal cls-array
+ load
+ eq
+ jf 5
+ line 403
+ loadLocal -1
+ push 16
+ add
+ load
+ push 8
+ shr
+ push 2
+ mod
+ push 0
+ eq
+ jf 11
+ line 403
+ loadLocal -1
+ loadLocal -1
+ push 16
+ add
+ load
+ push 8
+ shr
+ call scope-names-ok? 2
+ jf 13
+ line 403
+ push 1
+ storeLocal 0
+ line 403
+ push 0
+ storeLocal 1
+ line 403
+ label 14
+ loadLocal 0
+ jf 15
+ loadLocal 1
+ loadLocal -1
+ push 16
+ add
+ load
+ push 8
+ shr
+ lt
+ jf 15
+ line 403
+ loadLocal -1
+ loadLocal 1
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ call bytes-obj? 1
+ jf 18
+ loadLocal -1
+ loadLocal 1
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 2
+ loadLocal 2
+ push 16
+ add
+ load
+ push 8
+ shr
+ push 0
+ gt
+ jt 16
+ label 18
+ line 403
+ push 0
+ storeLocal 0
+ label 16
+ label 17
+ line 403
+ loadLocal 1
+ push 2
+ add
+ storeLocal 1
+ jump 14
+ label 15
+ line 403
+ loadLocal 0
+ jump 12
+ label 13
+ push 0
+ label 12
+ jump 10
+ label 11
+ push 0
+ label 10
+ jump 4
+ label 5
+ push 0
+ label 4
+ jump 2
+ label 3
+ push 0
+ label 2
+ label 1
+ ret 1
+end
+function scope-ok? 2 405 416
+params c sc
+locals f iv isPtr:/o oopClass:/o
+ alloc 4
+ line 411
+ loadLocal -1
+ pushGlobal st-nil
+ load
+ eq
+ jt 3
+ loadLocal -1
+ call ptr-array? 1
+ jf 4
+ loadLocal -1
+ push 3
+ and
+ push 0
+ eq
+ jf 6
+ loadLocal -1
+ load
+ jump 7
+ label 6
+ loadLocal -1
+ push 1
+ and
+ push 1
+ eq
+ jf 8
+ pushGlobal cls-smallint
+ load
+ jump 9
+ label 8
+ pushGlobal cls-smallfloat
+ load
+ label 9
+ label 7
+ pushGlobal cls-array
+ load
+ neq
+ jt 5
+ loadLocal -1
+ push 16
+ add
+ load
+ push 8
+ shr
+ push 4
+ neq
+ jf 1
+ label 5
+ label 4
+ label 3
+ line 411
+ push 0
+ ret 1
+ label 1
+ label 2
+ line 412
+ loadLocal -1
+ push 24
+ add
+ load
+ storeLocal 0
+ line 413
+ loadLocal -2
+ push 3
+ and
+ push 0
+ eq
+ jf 12
+ loadLocal -2
+ load
+ jump 13
+ label 12
+ loadLocal -2
+ push 1
+ and
+ push 1
+ eq
+ jf 14
+ pushGlobal cls-smallint
+ load
+ jump 15
+ label 14
+ pushGlobal cls-smallfloat
+ load
+ label 15
+ label 13
+ pushGlobal cls-metaclass
+ load
+ eq
+ jf 10
+ line 413
+ pushGlobal st-nil
+ load
+ jump 11
+ label 10
+ line 413
+ loadLocal -2
+ push 72
+ add
+ load
+ label 11
+ storeLocal 1
+ line 414
+ loadLocal 0
+ pushGlobal st-nil
+ load
+ eq
+ jt 16
+ loadLocal -2
+ push 3
+ and
+ push 0
+ eq
+ jf 19
+ loadLocal -2
+ load
+ jump 20
+ label 19
+ loadLocal -2
+ push 1
+ and
+ push 1
+ eq
+ jf 21
+ pushGlobal cls-smallint
+ load
+ jump 22
+ label 21
+ pushGlobal cls-smallfloat
+ load
+ label 22
+ label 20
+ pushGlobal cls-metaclass
+ load
+ neq
+ jf 18
+ loadLocal 0
+ loadLocal 1
+ pushGlobal st-nil
+ load
+ eq
+ jf 23
+ line 414
+ push 0
+ jump 24
+ label 23
+ line 414
+ loadLocal 1
+ push 16
+ add
+ load
+ push 8
+ shr
+ label 24
+ call scope-names-ok? 2
+ jt 16
+ label 18
+ line 414
+ push 0
+ ret 1
+ label 16
+ label 17
+ line 415
+ loadLocal -1
+ push 32
+ add
+ load
+ call scope-refs-ok? 1
+ jf 26
+ line 415
+ loadLocal -1
+ push 40
+ add
+ load
+ pushGlobal st-nil
+ load
+ eq
+ jt 29
+ loadLocal -1
+ push 40
+ add
+ load
+ storeLocal 2
+ loadLocal 2
+ push 3
+ and
+ not
+ jf 28
+ loadLocal -1
+ push 40
+ add
+ load
+ storeLocal 3
+ loadLocal 3
+ push 3
+ and
+ push 0
+ eq
+ jf 30
+ loadLocal 3
+ load
+ jump 31
+ label 30
+ loadLocal 3
+ push 1
+ and
+ push 1
+ eq
+ jf 32
+ pushGlobal cls-smallint
+ load
+ jump 33
+ label 32
+ pushGlobal cls-smallfloat
+ load
+ label 33
+ label 31
+ pushGlobal cls-symbol
+ load
+ eq
+ jf 28
+ label 29
+ line 415
+ loadLocal -1
+ push 48
+ add
+ load
+ pushGlobal st-nil
+ load
+ eq
+ dup
+ jt 34
+ pop
+ line 415
+ loadLocal -1
+ push 48
+ add
+ load
+ pushGlobal st-true
+ load
+ eq
+ dup
+ jt 35
+ pop
+ line 415
+ loadLocal -1
+ push 48
+ add
+ load
+ pushGlobal st-false
+ load
+ eq
+ label 35
+ label 34
+ jump 27
+ label 28
+ push 0
+ label 27
+ jump 25
+ label 26
+ push 0
+ label 25
+ ret 1
+end
+function prim-compiles? 1 417 420
+params n
+locals
+ line 419
+ loadLocal -1
+ jumpTable 240
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 1
+ jump 3
+ jump 3
+ jump 1
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 1
+ jump 1
+ jump 1
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 1
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 3
+ jump 1
+ jump 3
+ jump 3
+ jump 3
+ jump 1
+ jump 3
+ jump 3
+ jump 1
+ label 3
+ line 419
+ push 0
+ ret 1
+ label 1
+ line 419
+ push 1
+ ret 1
+ label 2
+ push 0
+ ret 1
+end
+function heap-walk-dead? 1 421 424
+params o
+locals
+ line 423
+ pushGlobal gc-phase
+ load
+ push 2
+ eq
+ jf 2
+ line 423
+ loadLocal -1
+ pushGlobal sw-pos
+ load
+ gte
+ jf 5
+ line 423
+ loadLocal -1
+ push 16
+ add
+ load
+ push 16
+ and
+ not
+ jump 4
+ label 5
+ push 0
+ label 4
+ dup
+ jt 3
+ pop
+ line 423
+ pushGlobal sw-run
+ load
+ jf 7
+ line 423
+ loadLocal -1
+ pushGlobal sw-run
+ load
+ gte
+ jf 9
+ line 423
+ loadLocal -1
+ pushGlobal sw-pos
+ load
+ lt
+ jump 8
+ label 9
+ push 0
+ label 8
+ jump 6
+ label 7
+ push 0
+ label 6
+ label 3
+ jump 1
+ label 2
+ push 0
+ label 1
+ ret 1
+end
+function heap-walk-skip? 1 425 428
+params o
+locals
+ line 427
+ loadLocal -1
+ push 16
+ add
+ load
+ push 32
+ and
+ dup
+ jt 1
+ pop
+ line 427
+ loadLocal -1
+ call gc-ctx? 1
+ dup
+ jt 2
+ pop
+ line 427
+ loadLocal -1
+ call heap-walk-dead? 1
+ label 2
+ label 1
+ ret 1
+end
+function heap-walk-step! 3 429 444
+params w f lim
+locals pos o k found ctxAtPut:i:v:/v stInt:/n stInt:/n ctxAtPut:i:v:/v
+ alloc 8
+ line 433
+ loadLocal -3
+ push 24
+ add
+ load
+ storeLocal 0
+ line 434
+ push 0
+ storeLocal 1
+ line 435
+ push 0
+ storeLocal 2
+ line 436
+ push 0
+ storeLocal 3
+ line 437
+ loadLocal -3
+ push 32
+ add
+ load
+ pushGlobal st-nil
+ load
+ eq
+ jf 1
+ line 437
+ pushGlobal gc-compactions
+ load
+ storeLocal 5
+ loadLocal 5
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 4
+ loadLocal -3
+ push 32
+ add
+ loadLocal 4
+ store
+ line 437
+ pushGlobal sth-base
+ load
+ call old-skip 1
+ storeLocal 1
+ jump 2
+ label 1
+ line 437
+ loadLocal 0
+ push 3
+ and
+ not
+ jf 5
+ loadLocal 0
+ pushGlobal sth-base
+ load
+ lt
+ jt 6
+ loadLocal 0
+ pushGlobal sth-end
+ load
+ gte
+ jf 3
+ label 6
+ label 5
+ line 437
+ push -1
+ storeLocal 1
+ jump 4
+ label 3
+ line 437
+ loadLocal -3
+ push 32
+ add
+ load
+ pushGlobal gc-compactions
+ load
+ storeLocal 6
+ loadLocal 6
+ push 1
+ shl
+ push 1
+ or
+ neq
+ jf 7
+ line 437
+ push -1
+ storeLocal 1
+ jump 8
+ label 7
+ line 437
+ loadLocal 0
+ call heap-next 1
+ call old-skip 1
+ storeLocal 1
+ label 8
+ label 4
+ label 2
+ line 438
+ loadLocal 1
+ push 0
+ lt
+ jf 9
+ line 438
+ push -1
+ ret 1
+ label 9
+ label 10
+ line 439
+ label 11
+ loadLocal 1
+ jf 12
+ loadLocal 3
+ push 0
+ eq
+ jf 12
+ line 439
+ loadLocal 1
+ call heap-walk-skip? 1
+ jt 13
+ loadLocal -2
+ pushGlobal st-nil
+ load
+ eq
+ jt 15
+ loadLocal 1
+ load
+ loadLocal -2
+ eq
+ jf 13
+ label 15
+ line 439
+ push 1
+ storeLocal 3
+ jump 14
+ label 13
+ line 439
+ loadLocal 2
+ loadLocal -1
+ gte
+ jf 16
+ loadLocal 1
+ call heap-walk-dead? 1
+ jt 16
+ line 439
+ push 2
+ storeLocal 3
+ jump 17
+ label 16
+ line 439
+ loadLocal 2
+ push 1
+ add
+ storeLocal 2
+ line 439
+ loadLocal 1
+ call heap-next 1
+ call old-skip 1
+ storeLocal 1
+ label 17
+ label 14
+ jump 11
+ label 12
+ line 440
+ loadLocal 1
+ push 0
+ eq
+ jf 18
+ line 440
+ pushGlobal st-true
+ load
+ storeLocal 7
+ loadLocal -3
+ push 40
+ add
+ loadLocal 7
+ store
+ line 440
+ push 0
+ ret 1
+ label 18
+ label 19
+ line 441
+ loadLocal -3
+ push 0
+ loadLocal 1
+ call oop-at-put! 3
+ pop
+ line 442
+ loadLocal 3
+ push 1
+ eq
+ jf 20
+ line 442
+ pushGlobal gc-marking
+ load
+ jf 22
+ line 442
+ loadLocal 1
+ call gc-shade! 1
+ pop
+ label 22
+ label 23
+ line 442
+ push 1
+ ret 1
+ label 20
+ label 21
+ line 443
+ push 0
+ ret 1
+end
+function run-prim4! 2 445 450
+params n argc
+locals r v
+ alloc 2
+ line 448
+ loadLocal -2
+ call prim-compiles? 1
+ jf 1
+ line 448
+ call region-enter! 0
+ storeLocal 0
+ line 448
+ push 0
+ storeLocal 1
+ line 448
+ loadLocal -2
+ loadLocal -1
+ call run-prim4-in! 2
+ storeLocal 1
+ line 448
+ loadLocal 0
+ call region-leave! 1
+ pop
+ line 448
+ loadLocal 1
+ ret 1
+ label 1
+ label 2
+ line 449
+ loadLocal -2
+ loadLocal -1
+ call run-prim4-in! 2
+ ret 1
+end
+function dirty-clear! 0 451 457
+params
+locals i
+ alloc 1
+ line 454
+ push 0
+ storeLocal 0
+ line 455
+ label 1
+ loadLocal 0
+ pushGlobal st-dirty-count
+ load
+ lt
+ jf 2
+ line 455
+ pushGlobal st-dirty
+ load
+ loadLocal 0
+ pushGlobal st-nil
+ load
+ call oop-at-put! 3
+ pop
+ line 455
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ line 456
+ pushGlobal st-dirty-count
+ push 0
+ store
+ push 0
+ ret 1
+end
+function hex-digit 1 458 464
+params c
+locals
+ line 460
+ loadLocal -1
+ push 48
+ gte
+ jf 1
+ loadLocal -1
+ push 57
+ lte
+ jf 1
+ line 460
+ loadLocal -1
+ push 48
+ sub
+ ret 1
+ label 1
+ label 2
+ line 461
+ loadLocal -1
+ push 97
+ gte
+ jf 3
+ loadLocal -1
+ push 102
+ lte
+ jf 3
+ line 461
+ loadLocal -1
+ push 87
+ sub
+ ret 1
+ label 3
+ label 4
+ line 462
+ loadLocal -1
+ push 65
+ gte
+ jf 5
+ loadLocal -1
+ push 70
+ lte
+ jf 5
+ line 462
+ loadLocal -1
+ push 55
+ sub
+ ret 1
+ label 5
+ label 6
+ line 463
+ push -1
+ ret 1
+end
+function db-fill-args-ok? 1 465 475
+params argc
+locals obj s pos k sl f oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/i
+ alloc 18
+ line 468
+ pushGlobal ip-ctx
+ load
+ storeLocal 6
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ storeLocal 7
+ loadLocal 6
+ loadLocal 7
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 0
+ line 469
+ pushGlobal ip-ctx
+ load
+ storeLocal 8
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ sub
+ sub
+ storeLocal 9
+ loadLocal 8
+ loadLocal 9
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 1
+ line 470
+ pushGlobal ip-ctx
+ load
+ storeLocal 10
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 2
+ sub
+ sub
+ storeLocal 11
+ loadLocal 10
+ loadLocal 11
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 2
+ line 471
+ pushGlobal ip-ctx
+ load
+ storeLocal 12
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 3
+ sub
+ sub
+ storeLocal 13
+ loadLocal 12
+ loadLocal 13
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 3
+ line 472
+ pushGlobal ip-ctx
+ load
+ storeLocal 14
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 4
+ sub
+ sub
+ storeLocal 15
+ loadLocal 14
+ loadLocal 15
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 4
+ line 473
+ pushGlobal ip-ctx
+ load
+ storeLocal 16
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 5
+ sub
+ sub
+ storeLocal 17
+ loadLocal 16
+ loadLocal 17
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 5
+ line 474
+ loadLocal 0
+ push 3
+ and
+ not
+ jf 2
+ line 474
+ loadLocal 1
+ call bytes-obj? 1
+ jf 4
+ line 474
+ loadLocal 2
+ push 1
+ and
+ jf 6
+ line 474
+ loadLocal 3
+ push 1
+ and
+ jf 8
+ line 474
+ loadLocal 4
+ call ptr-array? 1
+ jf 10
+ line 474
+ loadLocal 5
+ push 1
+ and
+ jf 12
+ line 474
+ loadLocal 0
+ push 16
+ add
+ load
+ push 3
+ and
+ loadLocal 5
+ push 1
+ shr
+ eq
+ jf 14
+ line 474
+ loadLocal 2
+ push 1
+ shr
+ push 1
+ gte
+ jf 16
+ line 474
+ loadLocal 0
+ call db-indexed-size 1
+ loadLocal 3
+ push 1
+ shr
+ eq
+ jf 18
+ line 474
+ loadLocal 4
+ loadLocal 0
+ call db-slots-ok? 2
+ jump 17
+ label 18
+ push 0
+ label 17
+ jump 15
+ label 16
+ push 0
+ label 15
+ jump 13
+ label 14
+ push 0
+ label 13
+ jump 11
+ label 12
+ push 0
+ label 11
+ jump 9
+ label 10
+ push 0
+ label 9
+ jump 7
+ label 8
+ push 0
+ label 7
+ jump 5
+ label 6
+ push 0
+ label 5
+ jump 3
+ label 4
+ push 0
+ label 3
+ jump 1
+ label 2
+ push 0
+ label 1
+ ret 1
+end
+function db-slots-ok? 2 476 486
+params sl obj
+locals i ok nf v
+ alloc 4
+ line 481
+ push 0
+ storeLocal 0
+ line 482
+ push 1
+ storeLocal 1
+ line 483
+ loadLocal -1
+ call fixed-of 1
+ storeLocal 2
+ line 484
+ label 1
+ loadLocal 1
+ jf 2
+ loadLocal 0
+ loadLocal -2
+ push 16
+ add
+ load
+ push 8
+ shr
+ lt
+ jf 2
+ line 484
+ loadLocal -2
+ loadLocal 0
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 3
+ line 484
+ loadLocal 3
+ push 1
+ and
+ jf 5
+ loadLocal 3
+ push 1
+ shr
+ push 0
+ gte
+ jf 6
+ loadLocal 3
+ push 1
+ shr
+ loadLocal 2
+ lte
+ jt 3
+ label 6
+ label 5
+ line 484
+ push 0
+ storeLocal 1
+ label 3
+ label 4
+ line 484
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ line 485
+ loadLocal 1
+ ret 1
+end
+function tok-has-text? 0 487 490
+params
+locals
+ line 489
+ pushGlobal tok-kind
+ load
+ pushGlobal t-ident
+ load
+ eq
+ dup
+ jt 1
+ pop
+ line 489
+ pushGlobal tok-kind
+ load
+ pushGlobal t-keyword
+ load
+ eq
+ dup
+ jt 2
+ pop
+ line 489
+ pushGlobal tok-kind
+ load
+ pushGlobal t-binary
+ load
+ eq
+ dup
+ jt 3
+ pop
+ line 489
+ pushGlobal tok-kind
+ load
+ pushGlobal t-symbol
+ load
+ eq
+ dup
+ jt 4
+ pop
+ line 489
+ pushGlobal tok-kind
+ load
+ pushGlobal t-string
+ load
+ eq
+ dup
+ jt 5
+ pop
+ line 489
+ pushGlobal tok-kind
+ load
+ pushGlobal t-error
+ load
+ eq
+ label 5
+ label 4
+ label 3
+ label 2
+ label 1
+ ret 1
+end
+function atom-addr 3 491 501
+params rcv i indexed
+locals s
+ alloc 1
+ line 497
+ loadLocal -3
+ push 3
+ and
+ jf 1
+ line 497
+ push -1
+ ret 1
+ label 1
+ label 2
+ line 498
+ loadLocal -1
+ jf 3
+ line 498
+ loadLocal -3
+ loadLocal -2
+ call indexed-slot 2
+ storeLocal 0
+ line 498
+ loadLocal 0
+ push 0
+ gte
+ jf 5
+ loadLocal -3
+ push 16
+ add
+ load
+ push 3
+ and
+ push 1
+ neq
+ jf 5
+ line 498
+ loadLocal -3
+ push 8
+ loadLocal 0
+ push 3
+ add
+ mul
+ add
+ ret 1
+ label 5
+ label 6
+ line 498
+ push -1
+ ret 1
+ label 3
+ label 4
+ line 499
+ loadLocal -2
+ push 1
+ and
+ jf 7
+ loadLocal -2
+ push 1
+ shr
+ push 1
+ gte
+ jf 7
+ loadLocal -2
+ push 1
+ shr
+ loadLocal -3
+ call inst-size 1
+ lte
+ jf 7
+ loadLocal -3
+ loadLocal -2
+ push 1
+ shr
+ push 1
+ sub
+ push -1
+ call runtime-field? 3
+ jt 7
+ line 499
+ loadLocal -3
+ push 8
+ loadLocal -2
+ push 1
+ shr
+ push 2
+ add
+ mul
+ add
+ ret 1
+ label 7
+ label 8
+ line 500
+ push -1
+ ret 1
+end
+function atom-raw 2 502 509
+params v words
+locals
+ line 506
+ pushGlobal atom-ok
+ loadLocal -1
+ not
+ dup
+ jt 1
+ pop
+ line 506
+ loadLocal -2
+ push 1
+ and
+ label 1
+ store
+ line 507
+ loadLocal -1
+ jf 2
+ line 507
+ loadLocal -2
+ push 1
+ shr
+ ret 1
+ label 2
+ label 3
+ line 508
+ loadLocal -2
+ ret 1
+end
+function atom-prim! 3 510 526
+params argc indexed op
+locals rcv a words raw old v new new2 oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/i primReturn:v:/v primReturn:v:/v
+ alloc 18
+ line 514
+ pushGlobal ip-ctx
+ load
+ storeLocal 8
+ pushGlobal ip-sp
+ load
+ loadLocal -3
+ push 1
+ add
+ sub
+ storeLocal 9
+ loadLocal 8
+ loadLocal 9
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 0
+ line 515
+ loadLocal 0
+ call frozen? 1
+ jf 1
+ line 515
+ push -1
+ jump 2
+ label 1
+ line 515
+ loadLocal 0
+ pushGlobal ip-ctx
+ load
+ storeLocal 10
+ pushGlobal ip-sp
+ load
+ loadLocal -3
+ sub
+ storeLocal 11
+ loadLocal 10
+ loadLocal 11
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ loadLocal -2
+ call atom-addr 3
+ label 2
+ storeLocal 1
+ line 516
+ loadLocal -2
+ jf 4
+ line 516
+ loadLocal 0
+ push 3
+ and
+ not
+ jf 6
+ line 516
+ loadLocal 0
+ push 16
+ add
+ load
+ push 3
+ and
+ push 2
+ eq
+ jump 5
+ label 6
+ push 0
+ label 5
+ jump 3
+ label 4
+ push 0
+ label 3
+ storeLocal 2
+ line 517
+ loadLocal 1
+ push 0
+ lt
+ jf 7
+ line 517
+ push 0
+ ret 1
+ label 7
+ label 8
+ line 518
+ loadLocal 1
+ load
+ storeLocal 3
+ line 519
+ loadLocal 2
+ jf 9
+ loadLocal 3
+ call fits-int? 1
+ jt 9
+ line 519
+ push 0
+ ret 1
+ label 9
+ label 10
+ line 520
+ loadLocal 2
+ jf 11
+ line 520
+ loadLocal 3
+ push 1
+ shl
+ push 1
+ or
+ jump 12
+ label 11
+ line 520
+ loadLocal 3
+ label 12
+ storeLocal 4
+ line 521
+ pushGlobal ip-ctx
+ load
+ storeLocal 12
+ pushGlobal ip-sp
+ load
+ loadLocal -3
+ push 1
+ sub
+ sub
+ storeLocal 13
+ loadLocal 12
+ loadLocal 13
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 5
+ line 522
+ loadLocal -1
+ push 0
+ eq
+ jf 13
+ line 522
+ pushGlobal ip-ctx
+ load
+ storeLocal 14
+ pushGlobal ip-sp
+ load
+ loadLocal -3
+ push 2
+ sub
+ sub
+ storeLocal 15
+ loadLocal 14
+ loadLocal 15
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ loadLocal 2
+ call atom-raw 2
+ storeLocal 6
+ line 522
+ pushGlobal atom-ok
+ load
+ jt 15
+ line 522
+ push 0
+ ret 1
+ label 15
+ label 16
+ line 522
+ loadLocal 4
+ loadLocal 5
+ neq
+ jf 17
+ line 522
+ pushGlobal st-false
+ load
+ storeLocal 16
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -3
+ push 1
+ add
+ sub
+ store
+ loadLocal 16
+ call SysRtReflect>>push: 1
+ pop
+ push 1
+ ret 1
+ label 17
+ label 18
+ line 522
+ loadLocal 0
+ call barrier! 1
+ pop
+ line 522
+ loadLocal 1
+ loadLocal 3
+ loadLocal 6
+ cas
+ jf 19
+ line 522
+ pushGlobal st-true
+ load
+ jump 20
+ label 19
+ line 522
+ pushGlobal st-false
+ load
+ label 20
+ storeLocal 17
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -3
+ push 1
+ add
+ sub
+ store
+ loadLocal 17
+ call SysRtReflect>>push: 1
+ pop
+ push 1
+ ret 1
+ label 13
+ label 14
+ line 523
+ loadLocal -1
+ push 1
+ eq
+ jf 21
+ line 523
+ loadLocal 5
+ loadLocal 2
+ call atom-raw 2
+ storeLocal 7
+ line 523
+ pushGlobal atom-ok
+ load
+ jf 23
+ line 523
+ loadLocal 0
+ call barrier! 1
+ pop
+ line 523
+ loadLocal 1
+ loadLocal 7
+ xchg
+ pop
+ line 523
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -3
+ push 1
+ add
+ sub
+ store
+ loadLocal 4
+ call SysRtReflect>>push: 1
+ pop
+ push 1
+ ret 1
+ label 23
+ label 24
+ line 523
+ push 0
+ ret 1
+ label 21
+ label 22
+ line 524
+ loadLocal 4
+ push 1
+ and
+ jf 25
+ loadLocal 5
+ push 1
+ and
+ jf 25
+ loadLocal 4
+ push 1
+ shr
+ loadLocal 5
+ push 1
+ shr
+ add
+ call fits-int? 1
+ jf 25
+ line 524
+ loadLocal 0
+ call barrier! 1
+ pop
+ line 524
+ loadLocal 1
+ loadLocal 2
+ jf 27
+ line 524
+ loadLocal 5
+ push 1
+ shr
+ jump 28
+ label 27
+ line 524
+ push 2
+ loadLocal 5
+ push 1
+ shr
+ mul
+ label 28
+ fetchAdd
+ pop
+ line 524
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -3
+ push 1
+ add
+ sub
+ store
+ loadLocal 4
+ call SysRtReflect>>push: 1
+ pop
+ push 1
+ ret 1
+ label 25
+ label 26
+ line 525
+ push 0
+ ret 1
+end
+function int-string 2 527 541
+params v b
+locals i neg len m d r
+ alloc 6
+ line 531
+ pushGlobal int-digits
+ load
+ push 0
+ eq
+ jf 1
+ line 531
+ pushGlobal int-digits
+ push 80
+ call xmalloc 1
+ store
+ label 1
+ label 2
+ line 532
+ push 79
+ storeLocal 0
+ line 533
+ loadLocal -2
+ push 0
+ lt
+ storeLocal 1
+ line 534
+ push 0
+ storeLocal 2
+ line 535
+ loadLocal -2
+ push 0
+ eq
+ jf 3
+ line 535
+ pushGlobal int-digits
+ load
+ loadLocal 0
+ add
+ push 48
+ store8
+ line 535
+ loadLocal 0
+ push 1
+ sub
+ storeLocal 0
+ jump 4
+ label 3
+ line 535
+ loadLocal 1
+ jf 5
+ line 535
+ loadLocal -2
+ jump 6
+ label 5
+ line 535
+ push 0
+ loadLocal -2
+ sub
+ label 6
+ storeLocal 3
+ line 535
+ label 7
+ loadLocal 3
+ push 0
+ neq
+ jf 8
+ line 535
+ push 0
+ loadLocal 3
+ loadLocal 3
+ loadLocal -1
+ div
+ loadLocal -1
+ mul
+ sub
+ sub
+ storeLocal 4
+ line 535
+ pushGlobal int-digits
+ load
+ loadLocal 0
+ add
+ loadLocal 4
+ push 10
+ lt
+ jf 9
+ line 535
+ push 48
+ loadLocal 4
+ add
+ jump 10
+ label 9
+ line 535
+ push 55
+ loadLocal 4
+ add
+ label 10
+ store8
+ line 535
+ loadLocal 0
+ push 1
+ sub
+ storeLocal 0
+ line 535
+ loadLocal 3
+ loadLocal -1
+ div
+ storeLocal 3
+ jump 7
+ label 8
+ label 4
+ line 536
+ loadLocal 1
+ jf 11
+ line 536
+ pushGlobal int-digits
+ load
+ loadLocal 0
+ add
+ push 45
+ store8
+ line 536
+ loadLocal 0
+ push 1
+ sub
+ storeLocal 0
+ label 11
+ label 12
+ line 537
+ push 79
+ loadLocal 0
+ sub
+ storeLocal 2
+ line 538
+ pushGlobal cls-string
+ load
+ push 1
+ loadLocal 2
+ call oop-alloc 3
+ storeLocal 5
+ line 539
+ loadLocal 5
+ push 24
+ add
+ pushGlobal int-digits
+ load
+ loadLocal 0
+ push 1
+ add
+ add
+ loadLocal 2
+ call memcpy 3
+ pop
+ line 540
+ loadLocal 5
+ ret 1
+end
+function db-key-ok? 1 542 546
+params k
+locals
+ line 545
+ loadLocal -1
+ push 1
+ and
+ dup
+ jt 1
+ pop
+ line 545
+ loadLocal -1
+ push 3
+ and
+ push 0
+ eq
+ jf 3
+ loadLocal -1
+ load
+ jump 4
+ label 3
+ loadLocal -1
+ push 1
+ and
+ push 1
+ eq
+ jf 5
+ pushGlobal cls-smallint
+ load
+ jump 6
+ label 5
+ pushGlobal cls-smallfloat
+ load
+ label 6
+ label 4
+ pushGlobal cls-string
+ load
+ eq
+ dup
+ jt 2
+ pop
+ line 545
+ loadLocal -1
+ push 3
+ and
+ push 0
+ eq
+ jf 7
+ loadLocal -1
+ load
+ jump 8
+ label 7
+ loadLocal -1
+ push 1
+ and
+ push 1
+ eq
+ jf 9
+ pushGlobal cls-smallint
+ load
+ jump 10
+ label 9
+ pushGlobal cls-smallfloat
+ load
+ label 10
+ label 8
+ pushGlobal cls-symbol
+ load
+ eq
+ label 2
+ label 1
+ ret 1
+end
+function db-same-kind? 2 547 553
+params a b
+locals
+ line 551
+ loadLocal -2
+ push 1
+ and
+ jf 1
+ line 551
+ loadLocal -1
+ push 1
+ and
+ ret 1
+ label 1
+ label 2
+ line 552
+ loadLocal -1
+ push 3
+ and
+ not
+ jf 4
+ line 552
+ loadLocal -2
+ call db-key-ok? 1
+ jump 3
+ label 4
+ push 0
+ label 3
+ ret 1
+end
+function db-key-cmp 2 554 568
+params a b
+locals n1 n2 r
+ alloc 3
+ line 559
+ loadLocal -2
+ push 1
+ and
+ jf 1
+ line 559
+ loadLocal -2
+ loadLocal -1
+ lt
+ jf 3
+ line 559
+ push -1
+ ret 1
+ label 3
+ label 4
+ line 559
+ loadLocal -2
+ loadLocal -1
+ gt
+ jf 5
+ line 559
+ push 1
+ ret 1
+ label 5
+ label 6
+ line 559
+ push 0
+ ret 1
+ label 1
+ label 2
+ line 560
+ loadLocal -2
+ push 16
+ add
+ load
+ push 8
+ shr
+ storeLocal 0
+ line 561
+ loadLocal -1
+ push 16
+ add
+ load
+ push 8
+ shr
+ storeLocal 1
+ line 562
+ loadLocal -2
+ push 24
+ add
+ loadLocal -1
+ push 24
+ add
+ loadLocal 0
+ loadLocal 1
+ lt
+ jf 7
+ loadLocal 0
+ jump 8
+ label 7
+ loadLocal 1
+ label 8
+ memCmp
+ storeLocal 2
+ line 563
+ loadLocal 2
+ push 0
+ lt
+ jf 9
+ line 563
+ push -1
+ ret 1
+ label 9
+ label 10
+ line 564
+ loadLocal 2
+ push 0
+ gt
+ jf 11
+ line 564
+ push 1
+ ret 1
+ label 11
+ label 12
+ line 565
+ loadLocal 0
+ loadLocal 1
+ lt
+ jf 13
+ line 565
+ push -1
+ ret 1
+ label 13
+ label 14
+ line 566
+ loadLocal 0
+ loadLocal 1
+ gt
+ jf 15
+ line 566
+ push 1
+ ret 1
+ label 15
+ label 16
+ line 567
+ push 0
+ ret 1
+end
+function SysRtReflect>>isImm: 1 569 573
+params o
+locals
+ line 572
+ loadLocal -1
+ push 3
+ and
+ ret 1
+end
+function SysRtReflect>>oopFmt: 1 574 578
+params o
+locals
+ line 577
+ loadLocal -1
+ push 16
+ add
+ load
+ push 3
+ and
+ ret 1
+end
+function SysRtReflect>>oopAt:i: 2 579 584
+params o i
+locals
+ line 583
+ loadLocal -2
+ loadLocal -1
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ ret 1
+end
+function SysRtReflect>>stBool: 1 585 589
+params b
+locals
+ line 588
+ loadLocal -1
+ jf 1
+ line 588
+ pushGlobal st-true
+ load
+ jump 2
+ label 1
+ line 588
+ pushGlobal st-false
+ load
+ label 2
+ ret 1
+end
+function SysRtReflect>>isPtr: 1 590 594
+params o
+locals
+ line 593
+ loadLocal -1
+ push 3
+ and
+ not
+ ret 1
+end
+function SysRtReflect>>isInt: 1 595 599
+params o
+locals
+ line 598
+ loadLocal -1
+ push 1
+ and
+ ret 1
+end
+function SysRtReflect>>oopByteAt:i: 2 600 604
+params o i
+locals
+ line 603
+ loadLocal -2
+ push 24
+ add
+ loadLocal -1
+ add
+ load8
+ ret 1
+end
+function SysRtReflect>>ctxAtPut:i:v: 3 605 611
+params o i v
+locals
+ line 610
+ loadLocal -3
+ loadLocal -2
+ push 3
+ add
+ push 8
+ mul
+ add
+ loadLocal -1
+ store
+ push 0
+ ret 1
+end
+function SysRtReflect>>max:b: 2 612 615
+params a b
+locals
+ line 614
+ loadLocal -2
+ loadLocal -1
+ gt
+ jf 1
+ line 614
+ loadLocal -2
+ jump 2
+ label 1
+ line 614
+ loadLocal -1
+ label 2
+ ret 1
+end
+function SysRtReflect>>intVal: 1 616 620
+params o
+locals
+ line 619
+ loadLocal -1
+ push 1
+ shr
+ ret 1
+end
+function SysRtReflect>>arg:i: 2 621 625
+params argc i
+locals oopAt:i:/o oopAt:i:/i
+ alloc 2
+ line 624
+ pushGlobal ip-ctx
+ load
+ storeLocal 0
+ pushGlobal ip-sp
+ load
+ loadLocal -2
+ loadLocal -1
+ sub
+ push 1
+ add
+ sub
+ storeLocal 1
+ loadLocal 0
+ loadLocal 1
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ ret 1
+end
+function SysRtReflect>>argSlot:i: 2 626 629
+params argc i
+locals
+ line 628
+ pushGlobal ip-sp
+ load
+ loadLocal -2
+ loadLocal -1
+ sub
+ push 1
+ add
+ sub
+ ret 1
+end
+function SysRtReflect>>push: 1 630 634
+params v
+locals ctxAtPut:i:v:/o ctxAtPut:i:v:/i
+ alloc 2
+ line 632
+ pushGlobal ip-ctx
+ load
+ storeLocal 0
+ pushGlobal ip-sp
+ load
+ storeLocal 1
+ loadLocal 0
+ loadLocal 1
+ push 3
+ add
+ push 8
+ mul
+ add
+ loadLocal -1
+ store
+ line 633
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ push 1
+ add
+ store
+ push 0
+ ret 1
+end
+function SysRtReflect>>oopSize: 1 635 639
+params o
+locals
+ line 638
+ loadLocal -1
+ push 16
+ add
+ load
+ push 8
+ shr
+ ret 1
+end
+function SysRtReflect>>min:b: 2 640 643
+params a b
+locals
+ line 642
+ loadLocal -2
+ loadLocal -1
+ lt
+ jf 1
+ line 642
+ loadLocal -2
+ jump 2
+ label 1
+ line 642
+ loadLocal -1
+ label 2
+ ret 1
+end
+function SysRtReflect>>isFloat: 1 644 648
+params o
+locals
+ line 647
+ loadLocal -1
+ push 7
+ and
+ push 2
+ eq
+ ret 1
+end
+function SysRtReflect>>oopClass: 1 649 654
+params o
+locals
+ line 653
+ loadLocal -1
+ push 3
+ and
+ push 0
+ eq
+ jf 1
+ line 653
+ loadLocal -1
+ load
+ jump 2
+ label 1
+ line 653
+ loadLocal -1
+ push 1
+ and
+ push 1
+ eq
+ jf 3
+ line 653
+ pushGlobal cls-smallint
+ load
+ jump 4
+ label 3
+ line 653
+ pushGlobal cls-smallfloat
+ load
+ label 4
+ label 2
+ ret 1
+end
+function SysRtReflect>>oopByteAtPut:i:v: 3 655 659
+params o i v
+locals
+ line 658
+ loadLocal -3
+ push 24
+ add
+ loadLocal -2
+ add
+ loadLocal -1
+ store8
+ push 0
+ ret 1
+end
+function SysRtReflect>>stInt: 1 660 664
+params n
+locals
+ line 663
+ loadLocal -1
+ push 1
+ shl
+ push 1
+ or
+ ret 1
+end
+function SysRtReflect>>primReturn:v: 2 665 671
+params argc v
+locals
+ line 668
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -2
+ push 1
+ add
+ sub
+ store
+ line 669
+ loadLocal -1
+ call SysRtReflect>>push: 1
+ pop
+ line 670
+ push 1
+ ret 1
+end

@@ -563,3 +563,21 @@ Les tests qui comparaient les deux compilateurs (`36-stscanner`, `36-float-liter
 - `testRuntimeObjectAgreesWithTheLisp` : une même charge, module actif puis Lisp d'origine. Elle porte sur les classes créées, la recherche par la chaîne des superclasses et par le cache (huit classes de receveurs, cinquante tours), `super`, la redéfinition d'une méthode héritée, `doesNotUnderstand:`, les globales créées puis retirées, les symboles, l'allocation de chaque format et les flottants en boîte. Les résultats sont identiques.
 - `testRuntimeModulesSwitch` : le modèle objet passe au Lisp puis revient, avec les autres modules.
 - Point fixe de l'objet de l'amorçage sous les deux étages, `runtime_programs` (dont les programmes du GC), `kernelunits`, `inventory`, `typecoverage`.
+
+## Étape 8b (#308) : réflexion, `47-reflect`
+
+**Fait.**
+- `SysRtReflect` : 59 des 62 fonctions de `47-reflect.lisp`. Elles couvrent le changement de forme (immédiat et paresseux), `become:`/`becomeForward:`, le retrait des méthodes, les modèles de commandes, la vérification des portées, le parcours du tas par pas, les primitives atomiques et les clés de la base objet. Trois fonctions restent en Lisp : `become-copy` et `run-prim4-in!` (un appel à 5 arguments, alors que `Lisp call:` en prend 4) et `activate-from-array!` (`ctx-alloc-into!`, forme non traduite).
+- `scope-ok?` réécrite à la main. Le Lisp y place un `let` au milieu d'un `and`, et le traducteur en faisait une suite d'instructions entre parenthèses, ce qui n'est pas du Smalltalk. Elle devient une suite de gardes à retour anticipé, avec les mêmes valeurs (0 en cas d'échec, sinon le dernier test).
+- Typage : 192 problèmes, 186 réglés par `autotype.py`. Les autres, réglés à la main :
+  - `atom-addr` rend l'adresse d'une case, c'est-à-dire un mot et non un objet (−1 si la case est refusée) ;
+  - `atom-raw` rend le mot à écrire : l'entier brut pour un objet de mots, l'objet sinon. Le script l'avait typé `Oop`, ce qui convertissait un entier non étiqueté en objet ;
+  - quatre valeurs « objet ou 0 » et une classe lue dans l'en-tête, converties explicitement.
+- Lien : 26 fonctions passent au code de l'objet (`become-forward!`, `become-swap!`, `become-both!`, `reshape-one!`, `reshape-scan!`, `heap-walk-step!`, `atom-prim!`, `scope-ok?`, `class-remove-method!`…). Les autres sont de petites fonctions inlinées par le Lisp.
+
+**Mesures** : les bancs ne bougent pas par rapport à 8a (collection 2 826, identity 11 067, dbcodec 45 687 : +0,7 % sur la ligne de base).
+
+**Tests** :
+- `testRuntimeReflectAgreesWithTheLisp` : même charge avec le module et avec le Lisp d'origine. Elle couvre un changement de forme sur 20 instances vivantes, le retrait d'une méthode suivi de `doesNotUnderstand:`, `allInstances`, `become:` et `becomeForward:` (références dans un tableau suivies), `instVarAt:fetchAdd:`, `swap:` et `compareAndSwap:with:`, les mêmes sur les cases d'un tableau, et un refus sur un objet gelé.
+- Programmes : `24-heapwalks`, `34-atomic`, `47-become*`, `60-datareg-shapes`, `66-db*`, `89-classhistory*`, `89-classmigrate*`, `93-heapwalk`, `97-reshape-lazy`, `99-vmworld-heap`, plus le point fixe, `runtime_programs`, `kernelunits`, `inventory` et `typecoverage`.
+- Piège vu en écrivant la charge : un littéral de tableau (`#(1 2)`) n'est pas gelé. Une primitive atomique le modifie, et le second passage de la charge ne voit plus la même valeur.
