@@ -37,3 +37,7 @@ Règles inchangées : rendu en Smalltalk, pas de primitive de rendu, pas de tran
 10. **Finitions** : empreintes (`monolithe.st`, `widgetlook.st`), bancs `desktop` et `decorations`, écart de l'étape 0, journal, guide, captures.
 
 Un commit par étape sur `ihm-theming`, puis une PR.
+
+## Avancement
+
+Toutes les étapes sont faites (2026-12-20), un commit chacune sur `ihm-theming`. Écart final : 20,9 % en Platine, 23,1 % en Nuit. La part des pixels est dominée par le lissage et la chasse des polices et par la grille de cellules ; les images côte à côte de `target/ihm-ref/` montrent les mêmes éléments aux mêmes places. Captures : `captures/theme-platine.png`, `captures/theme-nuit.png`. Détails par étape : [`docs/journal/ihm-native.md`](../../docs/journal/ihm-native.md).

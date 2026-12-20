@@ -806,3 +806,107 @@ Sorties dans `target/ihm-ref/`. C'est un outil de travail : les tests restent su
 - le Navigateur a trois colonnes, avec `instance` / `classe` en liste (maquette : quatre colonnes, onglets de vue) ;
 - le Workspace a un volet « Variables » et une zone de résultat (maquette : résultats `→` dans le texte) ;
 - le Transcript de la scène est vide : `Transcript` écrit sur la sortie de la CLI.
+
+### Étape 1 : deux thèmes nommés (#348)
+
+`UiSettings theme: #platine | #nuit` règle d'un coup la variante, les menus (`bar` pour Platine, `vertical` pour Nuit) et le fond. `theme` rend nil dès qu'un de ces réglages est changé à la main. La rangée « Thème » des Préférences met à jour les autres choix. Ce n'est pas une clé du fichier de réglages : seuls les réglages qu'il fixe sont enregistrés.
+
+### Étape 2 : texte proportionnel (#349)
+
+Deux styles de cellule, `Attr ui` (32) et `Attr system` (64), sans séquence au terminal. `Canvas ui:` / `system:` ne les posent qu'à l'écran natif. `CellPainter` dessine une suite de cellules de ce style dans la police de l'interface (grotesque) ou la police système (chasse fixe du GEM). Chaque mot reste à sa colonne, donc la souris et les colonnes ne changent pas ; ▸ est dessiné en triangle. Les listes (`ListView`) sont en police de l'interface. Plutôt qu'une arborescence de vues en pixels, la grille de cellules reste la vérité : le terminal ne paie rien.
+
+### Étape 3 : cadre des fenêtres (#350)
+
+- **Onglet de BeOS** aussi large que le titre (`Window>>tabColumns`), avec cases et rayures. Une fenêtre inactive a un onglet gris, sans cases.
+- Le reste de la rangée du titre n'est plus la fenêtre : il laisse voir ce qui est dessous, et un clic y va au bureau.
+- Filets d'un pixel et ombre portée en **calques** (`Screen overlayKinds` : `#wedge #shadow`, puis `#squiggle` à l'étape 7). Les autres décorations ne les effacent pas et ils ne les effacent pas ; ils sont peints après elles, dans leur emprise en sous-cellules (`PixelLook footprint:data:in:`).
+- Barre de redimensionnement de NeXT, barres de défilement de deux colonnes avec les flèches groupées en bas.
+
+Écart : 23,0 % / 21,7 %.
+
+### Étape 4 : barre des menus (#351)
+
+À l'écran natif, ni liste des fenêtres ni mode (flottant / pavage). La barre a :
+- le logo, le nom de l'application en grotesque grasse, les menus en chasse fixe grasse ; le titre du menu ouvert est inversé (`#barMenu`) ;
+- à droite, la zone d'état de BeOS : `vat hôte · N processus`, une jauge de l'ancien tas (taille moins libre, à jour sans attendre la fin d'un cycle) et la date.
+
+La zone d'état est relue **une fois par minute**, gardée avec la clé `{jour. heure. minute}`. Sans ce cache, la barre peinte en morceaux et peinte en entier différait : `testWindowMoveByBitBltEqualsFullRepaint` échouait. Test `testMenuBarStatus`.
+
+### Étape 5 : menus (#352)
+
+- **`PopupMenu`** :
+  - séparateurs (`'' -> #separator`, sautés par les flèches) ;
+  - `compact:`, sans rangées de bord ;
+  - `style: #vertical title:` : cascade de NeXT, où le sous-menu s'ouvre à droite de son parent, qui reste montré (`levels`, clic sur un parent pour y revenir).
+- **Raccourcis** :
+  - `PopupMenu class >> isShortcut:` reconnaît `Ctrl-D`, `F3`, `Esc`… et non « (types) » ;
+  - au GEM, `gemShortcutOf:` donne `^D`, `⇧^D`, `◆T` ;
+  - chez NeXT, la lettre du raccourci choisit l'entrée.
+- **Dessin** : le déroulant du GEM a une coche dans la marge, des traits pointillés entre les groupes et une ombre de deux pixels. Chez NeXT, le titre est noir et les rangées en relief. `drawKey:…` prend, glyphe par glyphe, une police qui l'a (`Font>>hasGlyphFor:`).
+- **Groupes** : `Action startsGroup` sépare les groupes. `Application>>entriesOf:commonFrom:` insère les séparateurs ; les menus d'une application d'une autre VM les reçoivent (10e champ de la spécification d'une action).
+- **Menus du bureau** : Fenêtre (Paver, Plein écran, Réduire en tuile, Fermer, Suivante) et Aide.
+- **Workspace** : menus Évaluer (Faire, Afficher, Inspecter, Déboguer, Profiler…, puis les groupes) et Fenêtre, en français (`93-i18nui.st`).
+
+Tests `testMenuSeparatorsAndShortcuts`, `testCascadeMenu`. Écart : 22,4 % / 22,6 %.
+
+### Étape 6 : navigateur de classes (#353)
+
+À l'écran natif, le Navigateur a quatre colonnes : catégories ▸ | classes ▸ | protocoles | méthodes.
+- Les protocoles viennent des pragmas `<category:>` ; « -- tous -- » est en tête.
+- Les onglets Instance, Classe, Commentaire et Historique sont sous les colonnes (décoration `#tab`, filet jaune de l'onglet actif).
+- La ligne d'information donne le chemin catégorie ▸ classe ▸ sélecteur et le nombre de méthodes. Les volets restent dans le menu Affichage.
+
+Au terminal, la disposition ne change pas. Test `testNativeBrowser`.
+
+### Étape 7 : éditeur et Workspace (#354)
+
+- Le texte choisi est peint sur le jaune `#textSel`. C'est le style `Attr mark` (128), posé seulement en natif.
+- Le trait ondulé rouge des problèmes (calque `#squiggle`, 3 px en bas de la cellule) souligne le sélecteur nommé par le message (`#fooo`), sinon la ligne.
+- Le Workspace natif n'a ni volet des variables ni sortie tant qu'elle est vide. Sa ligne d'information donne la ligne, la colonne, le compilateur et l'état du brouillon (enregistré ou non).
+- Print it écrit `→ valeur` sur la ligne suivante.
+
+Tests `testTextSelectionMark`, `testSquiggle`, `testNativeWorkspace`. La scène évalue vraiment les lignes de la maquette.
+
+### Étape 8 : bureau et Dock (#355)
+
+- **Plus de ligne d'état en bas** de l'écran natif. La zone des fenêtres (`Desktop>>area`) va jusqu'en bas, à gauche du Dock. Le message du bureau s'affiche au pied de cette zone, tant qu'il y en a un (`drawMessageOn:`). Le terminal garde sa ligne d'état (`statusLineText`).
+- **Dock de NeXT** : une colonne de 9 cellules (64 px) à droite, des tuiles de 4 rangées (`dockTiles`, une décoration `#dock` par tuile : icône, état, titre, pastille).
+  - Le logo ouvre le lanceur.
+  - Les applications rangées (`Desktop class >> dockedApps`) viennent ensuite, puis les autres qui tournent. Pastille noire si l'application tourne, jaune pour celle du dessus, « … » sinon (un clic la lance), pastille rouge « ! » si elle ne répond pas.
+  - Clic droit : Nouvelle fenêtre, Quitter l'application.
+- **Fenêtres réduites en tuile** (`Desktop>>minimize:`, case de réduction de l'onglet, Fenêtre ▸ Réduire en tuile) :
+  - la fenêtre sort de la pile visible : elle n'est ni dessinée, ni touchée, ni active, et sort du pavage ;
+  - sa tuile, en bas du Dock, porte son titre sur un bandeau noir ;
+  - un clic la rend (`activate:` la remet).
+  - Les tuiles réduites gardent leur place avant celle des applications (au plus la moitié de la colonne).
+- **Icônes de lieux à gauche** : Disque, Base objet, Projets, Conteneurs ; la corbeille est en bas de la première colonne (`alignIcons`).
+
+Tests `testDock`, `testMinimizeBox`, `testIconsOnTheGrid` mis à jour ; empreinte des décorations refaite (tuiles, onglets, trait ondulé). Écart : 20,2 % en Platine.
+
+### Étape 9 : Transcript (#356)
+
+À l'écran natif, `TranscriptView` met devant chaque ligne l'heure de sa première apparition, en gris, et peint en rouge le niveau qui suit (Avertissement, Erreur, Warning, Error). L'heure n'est que dans la vue : le texte du Transcript ne change pas (`stampedText:`). La scène écrit le journal des maquettes dans le Transcript du bureau. Test `testTranscriptStamps`.
+
+### Étape 10 : finitions et mesures (#357)
+
+**Écart final** (`outils/capture.sh`) : 20,9 % des pixels en Platine (24,0 % au départ), 23,1 % en Nuit (21,8 %).
+
+La part des pixels ne mesure pas bien la ressemblance. Ce qui reste vient surtout :
+- du lissage des polices et de leur chasse : nos polices embarquées ne sont pas celles du navigateur, et chaque glyphe décalé d'un pixel compte ;
+- de la grille de 7 × 17 px, qui ne couvre que 1274 × 799 pixels et place les fenêtres à la cellule près ;
+- des contenus qui diffèrent : la vraie liste des catégories, la date, le nombre de processus.
+
+En Nuit, la part a monté parce que les zones noires des menus et de l'éditeur, plus grandes que dans la maquette, comptent beaucoup. Les images côte à côte, seul juge, montrent les mêmes éléments aux mêmes places dans les deux thèmes : barre, menus, Navigateur, Workspace, Transcript, Dock, icônes. Captures : `design/ihm-native/captures/theme-platine.png`, `theme-nuit.png`.
+
+**Bancs** (`./bench/run.sh`, par unité) :
+
+| Banc | Mesure | Ligne de base | Écart |
+|---|---|---|---|
+| `desktop` (terminal) | 1 739 670 | 1 702 304 | +2,2 %, sous le seuil de 3 % |
+| `decorations` | 54,5 M | 169 M | −68 % |
+| `pixels` | 814 966 | 814 325 | inchangé |
+
+- Le `desktop` était à +5,2 % : `Desktop>>active` lisait l'état réduit d'une fenêtre dans ses propriétés (une recherche dans un dictionnaire à chaque appel). L'état est maintenant une variable de `Window`. Le reste vient des tests natifs ajoutés aux chemins communs (`Canvas ui:`, `mark:`, `area`).
+- Le `decorations` baisse parce que le bureau natif peint beaucoup moins : pas de ligne d'état, ni de liste des fenêtres ou de barre des tâches ; les tuiles du Dock sont en cache.
+
+Les lignes de base ne sont pas réécrites ici : c'est à décider à la fusion.

@@ -29,7 +29,7 @@ Object subclass: TerminalDevice [
 ]
 
 View subclass: Window [
-  | title content floatBounds focusView capture onKey onClose active desktop menuBlock closeGuard dirtyBlock keymap actions application buffer bufferCanvas needsFull |
+  | title content floatBounds focusView capture onKey onClose active desktop menuBlock closeGuard dirtyBlock keymap actions application buffer bufferCanvas needsFull minimized |
   Window class >> on: aView title: aString [ ^self new setContent: aView title: aString ]
   setContent: aView title: aString [
     content := aView.
@@ -874,7 +874,7 @@ View subclass: Desktop [
   minimize: w [
     self isCompositor ifFalse: [^self syncUI: [self minimize: w]].
     (windows includes: w) ifFalse: [^self].
-    w propertyAt: #minimized put: true.
+    w minimized: true.
     w active: false.
     self tileRemove: w.
     windows remove: w.
@@ -935,7 +935,7 @@ View subclass: Desktop [
     windows do: [:x | x active: false].
     w isNil ifTrue: [^self].
     w isMinimized ifTrue: [
-      w propertyAt: #minimized put: nil.
+      w minimized: false.
       self tileInsert: w after: self active].
     windows remove: w.
     windows add: w.

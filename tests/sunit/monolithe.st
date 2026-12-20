@@ -188,7 +188,7 @@ TestCase subclass: NativeDesktopTest [
     slots := desktop gridSlots.
     "la corbeille en bas de la première colonne, les autres sur la grille dans leur ordre"
     (desktop deskIcons reject: [:k | k target isNil]) doWithIndex: [:k :n | (self expect: {k column. k row}) to equal: (slots at: n)].
-    (self expect: ((desktop deskIcons detect: [:k | k target isNil]) row)) to equal: desktop area bottom - DeskIcon height.
+    (self expect: ((desktop deskIcons detect: [:k | k target isNil]) row)) to equal: desktop area bottom - DeskIcon height - 1.
     i := desktop deskIcons first.
     desktop handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: 0 x: i column y: i row mods: 0)).
     desktop handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: 2 x: 20 y: 9 mods: 0)).

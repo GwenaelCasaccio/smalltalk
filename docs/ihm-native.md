@@ -47,6 +47,40 @@ qui les applique tout de suite et les enregistre.
 L'échelle de l'écran (HiDPI) s'ajoute à `scale`. Un menu se **détache** par son entrée
 « » Détacher » : il reste ouvert dans sa propre petite fenêtre.
 
+## Les deux thèmes des maquettes
+
+**Platine** (barre des menus du GEM) et **Nuit** (menus de NeXT) sont des préréglages de la
+variante, des menus et du fond (`UiSettings theme: #platine`, rangée « Thème » des Préférences) ;
+changer un de ces réglages à la main quitte le thème. Le bureau suit les rendus de
+`design/ihm-native/bureau.html` (cibles dans `design/ihm-native/cibles/`) :
+
+- **Barre des menus** : logo, nom de l'application en grotesque grasse, ses menus (plus Fenêtre et
+  Aide), titre du menu ouvert inversé ; à droite la zone d'état (domaine et processus, jauge de
+  l'ancien tas, date), relue une fois par minute. Pas de liste des fenêtres : menu Fenêtre et Dock.
+- **Menus** : déroulants du GEM (coche, raccourcis `^D` `⇧^D` `◆T`, traits pointillés entre les
+  groupes : `Action startsGroup`) ; menus de NeXT en cascade (titre noir, sous-menu à droite de son
+  parent), qu'on peut détacher.
+- **Fenêtres** : onglet de BeOS aussi large que le titre, cases de fermeture (à gauche), de
+  réduction en tuile et de plein écran (au bout) ; filets d'un pixel, ombre portée, barre de
+  redimensionnement de NeXT, barres de défilement de deux colonnes.
+- **Dock** : colonne de tuiles de 64 pixels à droite (`Desktop>>dockColumns`, `dockTiles`) : le
+  logo (lanceur), les applications rangées (`Desktop class >> dockedApps`) puis celles qui tournent,
+  avec une pastille (jaune pour celle du dessus), « … » pour une application qui ne tourne pas (un
+  clic la lance) et une pastille rouge si elle ne répond pas ; en bas les fenêtres réduites
+  (`Desktop>>minimize:`, bandeau noir du titre, un clic la rend). Pas de ligne d'état en bas : le
+  message du bureau s'affiche au pied de la zone des fenêtres tant qu'il y en a un.
+- **Bureau** : des lieux à gauche (Disque, Base objet, Projets, Conteneurs) et la corbeille en bas.
+- **Outils** : Navigateur en quatre colonnes (catégories, classes, protocoles d'après les pragmas
+  `<category:>`, méthodes) avec des onglets de vue ; Workspace sans volet des variables, résultats
+  `→ valeur` dans le texte, trait ondulé rouge sous l'erreur, ligne d'information ; Transcript avec
+  l'heure de chaque ligne et le niveau en rouge.
+
+Le texte proportionnel vient de styles de cellule (`Attr ui`, `Attr system`, `Attr mark` pour le
+texte choisi), posés seulement à l'écran natif (`Canvas ui:`, `system:`, `mark:`) : au terminal
+rien ne change. L'écart aux maquettes se mesure par `design/ihm-native/outils/capture.sh`
+(Chromium sans tête et la scène `outils/scene.st` ; part des pixels qui diffèrent, image côte à
+côte dans `target/ihm-ref/`) : un outil de travail, jamais un test.
+
 ## Comment c'est fait
 
 - **Le bureau reste en cellules.** Les vues dessinent des caractères dans un `Screen` ; le

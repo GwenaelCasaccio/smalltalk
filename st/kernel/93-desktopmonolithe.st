@@ -53,7 +53,8 @@ Window extend [
     t := self tabColumns.
     ^x >= (t - 5) and: [x < (t - 3)]
   ]
-  isMinimized [ ^(self propertyAt: #minimized) == true ]
+  isMinimized [ ^minimized == true ]
+  minimized: aBoolean [ minimized := aBoolean ]
 ]
 
 "une icône du bureau : image (Icons), nom, ce qu'elle ouvre (nom d'application, nil : corbeille),
@@ -385,7 +386,7 @@ Desktop extend [
     k := 0.
     self deskIcons do: [:i | | p |
       i target isNil
-        ifTrue: [ | a | a := self area. p := {a left + 1. a bottom - DeskIcon height}]
+        ifTrue: [ | a | a := self area. p := {a left + 1. a bottom - DeskIcon height - 1}]
         ifFalse: [
           k := k + 1.
           p := k <= slots size ifTrue: [slots at: k] ifFalse: [slots isEmpty ifTrue: [#(0 1)] ifFalse: [slots last]]].
