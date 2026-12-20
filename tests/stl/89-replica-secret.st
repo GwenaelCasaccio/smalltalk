@@ -35,8 +35,8 @@ Eval [
   s2 eval: '6 * 7'.
   (has value: s1 value: '42') printNl.
   (has value: s2 value: '42') printNl.
-  "l'espion a tout reçu, sans rien en lire"
-  (seen size >= 2) printNl.
+  "l'espion a tout reçu, sans rien en lire (il note les messages dans son propre processus : attendre)"
+  (waitFor value: [seen size >= 2]) printNl.
   (seen anySatisfy: [:p | (p includesSubstring: 'secr') or: [p includesSubstring: '6 * 7']]) printNl.
   "un intrus : pas d'instantané (les autres ne lisent pas sa demande)"
   s3 := ReplicatedSession join: 'coffre#autre' at: 'localhost:47644'.
