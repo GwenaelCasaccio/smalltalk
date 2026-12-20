@@ -419,4 +419,4 @@ Eval [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Application Array BarFrame Character Command Desktop Error Fs InputBar Key PieceTable RemoteApplication RunError
-  Smalltalk SplitView String TextView ToolJob TypeChecker Utf8 View"
+  Smalltalk SplitView String TextView ToolJob TypeChecker Utf8 View WriteStream"

@@ -864,9 +864,11 @@ View subclass: Desktop [
   windowsArea [ ^fullWindow isNil ifTrue: [self area] ifFalse: [screen bounds] ]
   "la fenêtre du dessus (une fenêtre réduite en tuile n'est jamais active)"
   active [
+    | w |
     windows isEmpty ifTrue: [^nil].
-    windows last isMinimized ifFalse: [^windows last].
-    windows reverseDo: [:w | w isMinimized ifFalse: [^w]].
+    w := windows last.
+    w isMinimized ifFalse: [^w].
+    windows reverseDo: [:x | x isMinimized ifFalse: [^x]].
     ^nil
   ]
   "réduit w en tuile du Dock (écran natif) : ni dessinée ni touchée, en dessous des autres ; activer
