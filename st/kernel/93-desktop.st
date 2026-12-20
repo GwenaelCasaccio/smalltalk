@@ -83,7 +83,15 @@ View subclass: Window [
   closed [ onClose isNil ifFalse: [onClose value: self] ]
   minWidth [ ^12 ]
   minHeight [ ^4 ]
-  layout [ content bounds: (Rect x: 0 y: 0 width: (bounds width - 2 max: 0) height: (bounds height - 2 max: 0)) ]
+  "le contenu va de la colonne 1 à l'avant-dernière ; à l'écran natif, jusqu'au bord droit (un
+   filet d'un pixel, pas une colonne de cadre : 93-desktopmonolithe.st)"
+  layout [ content bounds: (Rect x: 0 y: 0 width: (bounds width - 1 - self rightFrame max: 0) height: (bounds height - 2 max: 0)) ]
+  rightFrame [ ^self isNativeFrame ifTrue: [0] ifFalse: [1] ]
+  drawChildrenOn: aCanvas [
+    | inner |
+    inner := aCanvas sub: (Rect x: 1 y: 1 width: aCanvas width - 1 - self rightFrame height: aCanvas height - 2).
+    content drawOn: (inner sub: content bounds)
+  ]
   "--- processus de l'application : le code des vues y est exécuté (mise en page, focus,
    événements) ; sans processus (ou si on y est déjà) : tout de suite"
   isAsync [ ^application notNil and: [application isAsync and: [application process ~~ Processor activeProcess]] ]
@@ -136,8 +144,9 @@ View subclass: Window [
     caption isEmpty ifFalse: [
       c text: ' ', caption, ' ' x: 2 y: 0 width: ((Utf8 columnsOf: caption) + 2 min: c width - 6) attr: titleAttr].
     c width >= 8 ifTrue: [c text: '×' x: c width - 3 y: 0 attr: frame].
-    self decorateFrameOn: c title: caption.
     self drawChildrenOn: c.
+    self padFrameOn: c.
+    self decorateFrameOn: c title: caption.
     self dialog isNil ifFalse: [self drawDialogOn: c]
   ]
   "--- tampon : la fenêtre (cadre et contenu) est dessinée dans son propre écran, que le bureau
@@ -180,15 +189,26 @@ View subclass: Window [
     "tampon pas encore à la taille de la fenêtre (application occupée) : le reste en blanc"
     self hasBufferOfSize ifFalse: [aScreen fill: (bounds intersect: aRect) code: 32 attr: 0].
     buffer isNil ifTrue: [^self].
-    aScreen blit: buffer x: bounds x y: bounds y clip: aRect.
+    "à l'écran natif, la rangée du titre n'est que l'onglet : le reste montre ce qui est dessous"
+    (buffer isDecorating and: [bounds height > 1])
+      ifTrue: [
+        aScreen blit: buffer x: bounds x y: bounds y clip: (aRect intersect: (Rect x: bounds x y: bounds y width: self tabColumns height: 1)).
+        aScreen blit: buffer x: bounds x y: bounds y clip: (aRect intersect: (Rect x: bounds x y: bounds y + 1 width: bounds width height: bounds height - 1))]
+      ifFalse: [aScreen blit: buffer x: bounds x y: bounds y clip: aRect].
     (active and: [buffer isCursorShown]) ifTrue: [
       (aRect containsX: buffer cursorX + bounds x y: buffer cursorY + bounds y) ifTrue: [
         aScreen cursorX: buffer cursorX + bounds x y: buffer cursorY + bounds y; showCursor]]
   ]
-  isCloseX: x y: y [ ^y = 0 and: [x = (bounds width - 3)] ]
-  isTitleX: x y: y [ ^y = 0 and: [(self isCloseX: x y: y) not and: [(self isZoomX: x y: y) not]] ]
+  isCloseX: x y: y [ ^y = 0 and: [x = (self isNativeFrame ifTrue: [1] ifFalse: [bounds width - 3])] ]
+  isTitleX: x y: y [ ^y = 0 and: [(self isCloseX: x y: y) not and: [(self isZoomX: x y: y) not and: [x < self tabColumns]]] ]
   isCornerX: x y: y [ ^x >= (bounds width - 2) and: [y = (bounds height - 1)] ]
   isFrameX: x y: y [ ^x = 0 or: [y = 0 or: [x = (bounds width - 1) or: [y = (bounds height - 1)]]] ]
+  "le point (coordonnées de l'écran) est sur la fenêtre : à l'écran natif, la rangée du titre
+   n'est à elle que sur son onglet"
+  hitsX: x y: y [
+    (bounds containsX: x y: y) ifFalse: [^false].
+    ^y > bounds y or: [x < (bounds x + self tabColumns)]
+  ]
 
   "--- événements"
   handleKey: ev [
@@ -256,6 +276,7 @@ View subclass: Window [
     (d isNil or: [d isEmpty]) ifTrue: [^false].
     d do: [:v | (v enclosingWindow == self) ifFalse: [^false]].
     d do: [:v | v drawOn: (aCanvas sub: (Rect x: v absoluteX y: v absoluteY width: v width height: v height))].
+    self padFrameOn: (aCanvas sub: bounds).
     ^true
   ]
   "m en coordonnées de la fenêtre"
@@ -264,7 +285,7 @@ View subclass: Window [
     self dialog isNil ifFalse: [^self dialogMouse: m].
     target := capture.
     target isNil ifTrue: [
-      ((m x between: 1 and: bounds width - 2) and: [m y between: 1 and: bounds height - 2]) ifFalse: [^false].
+      ((m x between: 1 and: bounds width - 1 - self rightFrame) and: [m y between: 1 and: bounds height - 2]) ifFalse: [^false].
       target := content viewAtX: m x - 1 y: m y - 1].
     m isPress ifTrue: [
       capture := target.
@@ -277,7 +298,7 @@ View subclass: Window [
   "vue sous le point (coordonnées de la fenêtre) et point local : #(vue x y), ou nil hors du contenu"
   viewAtWindowX: lx y: ly [
     | v |
-    ((lx between: 1 and: bounds width - 2) and: [ly between: 1 and: bounds height - 2]) ifFalse: [^nil].
+    ((lx between: 1 and: bounds width - 1 - self rightFrame) and: [ly between: 1 and: bounds height - 2]) ifFalse: [^nil].
     v := content viewAtX: lx - 1 y: ly - 1.
     v isNil ifTrue: [^nil].
     ^{v. lx + bounds x - v absoluteX. ly + bounds y - v absoluteY}
@@ -1200,7 +1221,18 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
       ifTrue: [w buffer isNil ifTrue: [w application post: [w renderDirty. self noteRendered]]]
       ifFalse: [w renderBuffer].
     w compositeOn: screen clip: anArea.
+    self decorateShadowOf: w in: anArea.
     self decorateUnresponsive: w in: anArea
+  ]
+  "ombre portée de --drop pixels (écran natif, fenêtres flottantes) : calques à droite du cadre et
+   sous lui, sur ce qui est dessous"
+  decorateShadowOf: w in: anArea [
+    | b c |
+    (screen isDecorating and: [mode == #floating and: [zoomed not and: [fullWindow isNil]]]) ifFalse: [^self].
+    b := w bounds.
+    c := Canvas basicNew setScreen: screen x: 0 y: 0 clip: anArea.
+    b height > 1 ifTrue: [c decorate: #shadow rect: (Rect x: b right y: b y + 1 width: 1 height: b height - 1) data: #(#right)].
+    c decorate: #shadow rect: (Rect x: b x y: b bottom width: b width + 1 height: 1) data: #(#bottom)
   ]
   "dessine et envoie au terminal"
   refresh [
@@ -1304,7 +1336,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
       windows size to: (windows indexOf: fullWindow) + 1 by: -1 do: [:i | ((windows at: i) bounds containsX: x y: y) ifTrue: [^windows at: i]].
       ^fullWindow].
     (zoomed and: [self active notNil]) ifTrue: [^(self active bounds containsX: x y: y) ifTrue: [self active] ifFalse: [nil]].
-    windows size to: 1 by: -1 do: [:i | ((windows at: i) bounds containsX: x y: y) ifTrue: [^windows at: i]].
+    windows size to: 1 by: -1 do: [:i | ((windows at: i) hitsX: x y: y) ifTrue: [^windows at: i]].
     ^nil
   ]
   handleMouse: m [

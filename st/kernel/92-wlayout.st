@@ -320,9 +320,9 @@ View subclass: ScrollView [
   offsetY [ ^offsetY ]
   offsetX [ ^offsetX ]
   contentHeight [ ^child isNil ifTrue: [0] ifFalse: [(child preferredHeight ifNil: [bounds height]) max: bounds height] ]
-  contentWidth [ ^child isNil ifTrue: [0] ifFalse: [(child preferredWidth ifNil: [bounds width - 1]) max: bounds width - 1] ]
+  contentWidth [ ^child isNil ifTrue: [0] ifFalse: [(child preferredWidth ifNil: [bounds width - self barWidth]) max: bounds width - self barWidth] ]
   maxOffsetY [ ^(self contentHeight - bounds height) max: 0 ]
-  maxOffsetX [ ^(self contentWidth - (bounds width - 1)) max: 0 ]
+  maxOffsetX [ ^(self contentWidth - (bounds width - self barWidth)) max: 0 ]
   scrollTo: y [ offsetY := (y max: 0) min: self maxOffsetY. self layout. self invalidate ]
   scrollToX: x [ offsetX := (x max: 0) min: self maxOffsetX. self layout. self invalidate ]
   scrollBy: n [ self scrollTo: offsetY + n ]
@@ -330,8 +330,11 @@ View subclass: ScrollView [
   reveal: y [ y < offsetY ifTrue: [^self scrollTo: y]. y >= (offsetY + bounds height) ifTrue: [self scrollTo: y - bounds height + 1] ]
   "colonne de la barre de défilement : à droite, ou à gauche (réglage scrollSide du thème) ; le
    contenu laisse cette colonne libre"
-  barX [ ^self theme scrollSide == #left ifTrue: [0] ifFalse: [bounds width - 1] ]
-  contentX [ ^self theme scrollSide == #left ifTrue: [1] ifFalse: [0] ]
+  barX [ ^self theme scrollSide == #left ifTrue: [0] ifFalse: [bounds width - self barWidth] ]
+  contentX [ ^self theme scrollSide == #left ifTrue: [self barWidth] ifFalse: [0] ]
+  "largeur de la barre : une colonne au terminal, deux à l'écran natif (16 pixels de NeXT)"
+  barWidth [ ^(self nativeLook and: [bounds width > 8]) ifTrue: [2] ifFalse: [1] ]
+  isOnBarX: x [ ^x >= self barX and: [x < (self barX + self barWidth)] ]
   layout [
     child isNil ifTrue: [^self].
     child bounds: (Rect x: self contentX - offsetX y: offsetY negated width: self contentWidth height: self contentHeight)
@@ -350,14 +353,14 @@ View subclass: ScrollView [
     c fill: c bounds attr: self style attr.
     child isNil ifFalse: [
       child bounds x > 0
-        ifTrue: [child drawOn: ((c sub: (Rect x: 1 y: 0 width: bounds width - 1 height: bounds height))
-          sub: (child bounds translateX: -1 y: 0))]
+        ifTrue: [child drawOn: ((c sub: (Rect x: self barWidth y: 0 width: bounds width - self barWidth height: bounds height))
+          sub: (child bounds translateX: self barWidth negated y: 0))]
         ifFalse: [child drawOn: (c sub: child bounds)]].
     t := self thumb.
     t isNil ifTrue: [^self].
     h := bounds height. x := self barX.
     0 to: h - 1 do: [:i | c text: ((i >= t first and: [i < (t first + t last)]) ifTrue: ['█'] ifFalse: ['│']) x: x y: i attr: (Attr fg: 8)].
-    c isDecorating ifTrue: [c decorate: #scroll rect: (Rect x: x y: 0 width: 1 height: h) data: t]
+    c isDecorating ifTrue: [c decorate: #scroll rect: (Rect x: x y: 0 width: self barWidth height: h) data: t]
   ]
   handleKey: ev [
     | k |
@@ -376,14 +379,17 @@ View subclass: ScrollView [
     m isWheelUp ifTrue: [self scrollBy: -3. ^true].
     m isWheelDown ifTrue: [self scrollBy: 3. ^true].
     "clic ou glisser sur la barre : la position suit le pointeur"
-    ((m isPress or: [m isDrag]) and: [m x = self barX and: [self thumb notNil]]) ifTrue: [
+    "écran natif : les flèches groupées en bas de la barre (NeXT)"
+    (m isPress and: [self barWidth > 1 and: [(self isOnBarX: m x) and: [self thumb notNil and: [m y >= (bounds height - 2)]]]]) ifTrue: [
+      self scrollBy: (m y = (bounds height - 2) ifTrue: [-1] ifFalse: [1]). ^true].
+    ((m isPress or: [m isDrag]) and: [(self isOnBarX: m x) and: [self thumb notNil]]) ifTrue: [
       self scrollTo: self maxOffsetY * m y // (bounds height - 1 max: 1). ^true].
     ^false
   ]
   "la vue sous le point est cherchée dans l'enfant décalé"
   viewAtX: x y: y [
     child isNil ifTrue: [^self].
-    (x = self barX and: [self thumb notNil]) ifTrue: [^self].
+    ((self isOnBarX: x) and: [self thumb notNil]) ifTrue: [^self].
     (child bounds containsX: x y: y) ifTrue: [^child viewAtX: x - child bounds x y: y - child bounds y].
     ^self
   ]

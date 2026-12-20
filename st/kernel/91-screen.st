@@ -252,21 +252,27 @@ Object subclass: Screen [
   decorations [ ^decorations ]
   "remplace les décorations (fenêtre distante : celles que l'enfant a notées)"
   decorations: aCollection [ decorations := aCollection asOrderedCollection ]
+  "une décoration ordinaire remplace celles de ses cellules ; un calque (Screen overlayKinds : filet
+   d'un pixel, ombre, soulignement) se pose par-dessus sans rien effacer ni être effacé par elles.
+   Un remplissage ou une composition efface les deux"
   decorate: kind rect: r clip: c data: d [
     | k |
     decorations isNil ifTrue: [^self].
     k := (c intersect: r) intersect: self bounds.
     k isEmpty ifTrue: [^self].
-    self clearDecorationsIn: k.
+    (Screen isOverlay: kind) ifFalse: [self clearDecorationsIn: k overlays: false].
     decorations add: {kind. r. k. d}
   ]
-  clearDecorationsIn: r [
+  Screen class >> overlayKinds [ ^#(#wedge #shadow #squiggle) ]
+  Screen class >> isOverlay: kind [ ^kind == #wedge or: [kind == #shadow or: [kind == #squiggle]] ]
+  clearDecorationsIn: r [ self clearDecorationsIn: r overlays: true ]
+  clearDecorationsIn: r overlays: all [
     | out |
     decorations isEmpty ifTrue: [^self].
-    (decorations anySatisfy: [:e | (e at: 3) intersects: r]) ifFalse: [^self].
+    (decorations anySatisfy: [:e | ((e at: 3) intersects: r) and: [all or: [(Screen isOverlay: e first) not]]]) ifFalse: [^self].
     out := OrderedCollection new.
     decorations do: [:e |
-      ((e at: 3) intersects: r)
+      (((e at: 3) intersects: r) and: [all or: [(Screen isOverlay: e first) not]])
         ifTrue: [((e at: 3) without: r) do: [:k | out add: {e first. e at: 2. k. e at: 4}]]
         ifFalse: [out add: e]].
     decorations := out

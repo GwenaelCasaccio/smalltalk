@@ -58,16 +58,45 @@ TestCase subclass: NativeDesktopTest [
   ]
   "une fenêtre : titre, deux côtés, barre de redimensionnement ; case plein écran seulement ici"
   testWindowFrame [
-    | w ds |
+    | w ds t |
     w := desktop open: (TextView new text: 'bonjour'; yourself) title: 'Essai'.
     desktop draw.
-    ds := desktop screen decorations select: [:d | #(#wtitle #wframe) includes: d first].
-    (self expect: (ds collect: [:d | d first]) asArray) to equal: #(#wtitle #wframe #wframe #wframe).
+    ds := desktop screen decorations select: [:d | #(#wtitle #wframe #wedge #shadow) includes: d first].
+    (self expect: (ds collect: [:d | d first]) asArray) to equal: #(#wtitle #wedge #wedge #wedge #wframe #shadow #shadow).
     (self expect: (ds first at: 4)) to equal: #('Essai' true true).
-    (self expect: (w isZoomX: w bounds width - 5 y: 0)) to beTrue.
-    (self expect: (w isTitleX: w bounds width - 5 y: 0)) to beFalse.
-    self click: w bounds x + w bounds width - 5 y: w bounds y.
+    "l'onglet : aussi large que son titre ; fermeture à gauche, plein écran au bout"
+    t := w tabColumns.
+    (self expect: t) to equal: 17.
+    (self expect: (ds first at: 2) width) to equal: t.
+    (self expect: (w isCloseX: 1 y: 0)) to beTrue.
+    (self expect: (w isZoomX: t - 2 y: 0)) to beTrue.
+    (self expect: (w isTitleX: t - 2 y: 0)) to beFalse.
+    (self expect: (w isTitleX: 6 y: 0)) to beTrue.
+    "au-delà de l'onglet, la rangée du titre n'est plus la fenêtre : un clic va au bureau"
+    (self expect: (w isTitleX: t + 1 y: 0)) to beFalse.
+    (self expect: (w hitsX: w bounds x + t + 1 y: w bounds y)) to beFalse.
+    (self expect: (w hitsX: w bounds x + t + 1 y: w bounds y + 1)) to beTrue.
+    "le contenu va jusqu'au bord droit ; la colonne de gauche prend le fond de sa voisine"
+    (self expect: w content bounds width) to equal: w bounds width - 1.
+    self click: w bounds x + t - 2 y: w bounds y.
     (self expect: desktop isZoomed) to beTrue
+  ]
+  "à l'écran natif, la barre de défilement a deux colonnes et ses flèches en bas"
+  testNativeScrollBar [
+    | v sv w deco x |
+    v := Vertical new.
+    1 to: 40 do: [:i | v add: (Label text: 'ligne ' , i printString) size: (Constraint fixed: 1)].
+    sv := ScrollView on: v.
+    w := desktop open: sv title: 'Défilement'.
+    desktop draw.
+    (self expect: sv barWidth) to equal: 2.
+    deco := desktop screen decorations detect: [:d | d first == #scroll].
+    (self expect: (deco at: 2) width) to equal: 2.
+    x := w bounds x + 1 + sv barX.
+    self click: x y: w bounds y + 1 + sv height - 1.
+    (self expect: sv offsetY) to equal: 1.
+    self click: x y: w bounds y + 1 + sv height - 2.
+    (self expect: sv offsetY) to equal: 0
   ]
   "plein écran sans place pour l'image de l'écran (≈ 250 Mo, au-delà du tas) : le bureau ne s'arrête
    pas, il revient à sa grille, puis suit un changement de taille qui tient"
@@ -315,7 +344,7 @@ TestCase subclass: DesktopLookTest [
         (Canvas on: s) decorate: e first rect: (e at: 2) data: (e at: 3).
         p paint: s.
         h := (h * 31 + (DisplaySimulator checksumOf: (p form copyRect: (p pixelsOf: (e at: 2))))) \\ 4294967296]].
-    (self expect: h) to equal: 1073458771
+    (self expect: h) to equal: 2145103869
   ]
 ]
 

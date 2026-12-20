@@ -429,7 +429,10 @@ Object subclass: CellPainter [
     spans := self spansIn: out.
     cursor isNil ifFalse: [self addSpan: {cursor first. cursor last. cursor first + 1} to: spans].
     "décorations apparues, changées ou disparues : leurs cellules sont repeintes"
-    decos := aScreen isDecorating ifTrue: [aScreen decorations asArray] ifFalse: [#()].
+    "les calques (filets, ombres) après les décorations ordinaires"
+    decos := aScreen isDecorating
+      ifTrue: [(aScreen decorations reject: [:d | Screen isOverlay: d first]) asArray , (aScreen decorations select: [:d | Screen isOverlay: d first]) asArray]
+      ifFalse: [#()].
     fresh := self decorations: decos notIn: lastDecorations.
     changed := fresh asArray , (self decorations: lastDecorations notIn: decos) asArray.
     changed do: [:d | | k |

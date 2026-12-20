@@ -132,6 +132,9 @@ Object subclass: View [
   "décalage du contenu (les sous-vues sont placées dans le contenu ; 1 pour une fenêtre à cadre)"
   contentX [ ^0 ]
   contentY [ ^0 ]
+  "dessinée pour l'écran natif (fenêtre d'un bureau dont l'écran note les décorations) : sert aux
+   vues dont la mise en page change en natif (barres de défilement de deux colonnes)"
+  nativeLook [ ^parent notNil and: [parent nativeLook] ]
   "vue la plus profonde sous le point local (x, y), ou self"
   viewAtX: x y: y [
     | cs c |

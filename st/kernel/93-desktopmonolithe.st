@@ -6,19 +6,45 @@
  une grille (réglage icons), application « Préférences » pour les réglages du thème."
 
 Window extend [
-  "le cadre en pixels (rien au terminal) : titre, côtés, barre de redimensionnement"
+  "à l'écran natif (bureau dont l'écran note les décorations) : onglet, filets, ombre"
+  isNativeFrame [ ^desktop notNil and: [desktop screen isDecorating] ]
+  nativeLook [ ^self isNativeFrame ]
+  "largeur de l'onglet du titre en cellules (à l'écran natif ; au terminal, toute la rangée) :
+   cases, rayures et titre en grotesque grasse (≈ une cellule par caractère)"
+  tabColumns [
+    self isNativeFrame ifFalse: [^bounds width].
+    ^((Utf8 columnsOf: self title) + 12 max: 14) min: bounds width
+  ]
+  "le cadre en pixels (rien au terminal) : onglet du titre, filets d'un pixel autour du contenu
+   (calques), barre de redimensionnement"
   decorateFrameOn: c title: caption [
+    | tab |
     c isDecorating ifFalse: [^self].
-    c decorate: #wtitle rect: (Rect x: 0 y: 0 width: c width height: 1) data: {caption. active. self canZoom}.
+    tab := self tabColumns.
+    c decorate: #wtitle rect: (Rect x: 0 y: 0 width: tab height: 1) data: {caption. active. self canZoom}.
     c height > 2 ifTrue: [
-      c decorate: #wframe rect: (Rect x: 0 y: 1 width: 1 height: c height - 2) data: {#left. active}.
-      c decorate: #wframe rect: (Rect x: c width - 1 y: 1 width: 1 height: c height - 2) data: {#right. active}].
+      c decorate: #wedge rect: (Rect x: 0 y: 1 width: 1 height: c height - 2) data: {#left. active}.
+      c decorate: #wedge rect: (Rect x: c width - 1 y: 1 width: 1 height: c height - 2) data: {#right. active}.
+      tab < c width ifTrue: [c decorate: #wedge rect: (Rect x: tab y: 1 width: c width - tab height: 1) data: {#top. active}]].
     c height > 1 ifTrue: [c decorate: #wframe rect: (Rect x: 0 y: c height - 1 width: c width height: 1) data: {#bottom. active}]
   ]
+  "à l'écran natif, la colonne de gauche du cadre prend le fond de sa voisine (marge du contenu :
+   une sélection va jusqu'au filet)"
+  padFrameOn: c [
+    | scr x0 y0 |
+    c isDecorating ifFalse: [^self].
+    scr := c screen. x0 := c originX. y0 := c originY.
+    1 to: c height - 2 do: [:y |
+      (scr bounds containsX: x0 + 1 y: y0 + y) ifTrue: [
+        c atX: 0 y: y put: 32 attr: (scr attrAtX: x0 + 1 y: y0 + y)]]
+  ]
   canZoom [ ^bounds width >= 12 ]
-  "case plein écran du GEM : seulement à l'écran natif (le terminal n'a que la fermeture)"
+  "case plein écran : à l'écran natif seulement, au bout de l'onglet (le terminal n'a que la fermeture)"
   isZoomX: x y: y [
-    ^y = 0 and: [x = (bounds width - 5) and: [self canZoom and: [buffer notNil and: [buffer isDecorating]]]]
+    | t |
+    (y = 0 and: [self canZoom and: [buffer notNil and: [buffer isDecorating]]]) ifFalse: [^false].
+    t := self tabColumns.
+    ^x >= (t - 3) and: [x < t]
   ]
 ]
 
