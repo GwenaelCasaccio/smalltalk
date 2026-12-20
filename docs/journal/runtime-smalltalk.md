@@ -480,3 +480,17 @@ Décision : il reste dans git, mais sans fusion. Sa génération est accéléré
 - **Génération répartie.** `KernelObject text` partage les fichiers en 4 parts de taille de source voisine. Chaque part est faite dans une copie du système (`VmWorld new`), comme `TypeCheckRun`, et les sections reviennent en tableau plat (nom, texte, …), que Wire copie (une `Association` revenait en texte). Le texte est identique octet pour octet. Mesures (`ST_BOOT_LISP=1 st --no-image`, 16 cœurs) : 96 s en un seul tenant, 36 s en 4 parts (900 Mo), 41 s en 8 parts (1,1 Go : les copies coûtent). Le plus gros fichier, `99-xsystemzruntime.st` (235 Ko), prend à lui seul environ 7 s. La suite passe par la vitesse du compilateur (#325).
 - **Sans fusion.** `.gitattributes` marque les deux objets comme générés (`-diff`), avec le pilote `boot-object`, qui garde notre côté. `st/boot/regen.sh --git` le déclare dans un clone, et `st/boot/regen.sh` refait les deux objets. Les points fixes de la CI restent le garde-fou.
 - **Tests.** `99-kernelobject-jobs` compare le texte réparti (3 parts) au texte d'un seul tenant sur 4 fichiers. Le point fixe du harnais reste d'un seul tenant (`textOfFiles:`), car les VM enfants y passent par la file déterministe.
+
+### Vitesse du compilateur (#325), première passe
+
+Mesure en instructions de la VM (`st --profile`, déterministe : le chronomètre varie de ±15 %), sur quatre gros fichiers du noyau (292 Ko). L'objet complet passe de 6,81 G à 4,49 G instructions (−34 %). La génération répartie de tout l'objet passe de 36 à 27 s.
+- **Écriture de l'objet** (`KernelObject`) : `hex:` remplit une chaîne d'avance au lieu de passer par un `WriteStream`. `plainSymbol:` parcourt les octets en ligne, sans bloc. La source d'une méthode est vérifiée en place (`slice:to:equals:`), sans construire la tranche, et une seule fois (`rangeOf:near:` la vérifie, `method:source:` ne la refait plus).
+- **Génération** (−5 %) :
+  - `isSpecial:` et `arithIndexOf:` comparent par identité (`Symbol>>=` est l'identité), sans le bloc de `includes:`/`indexOf:` ;
+  - `findBind:` parcourt un tableau des noms (`bindNames`) au lieu de `OrderedCollection>>at:` puis `at: 1` (environ 600 000 envois sur ces fichiers) ;
+  - `genVariable:`/`genStore:` ne cherchent la liaison qu'une fois, et pas pour les pseudo-variables ;
+  - `refIndex:` ne cherche rien sans portée de composant ;
+  - `ivarIndex:` part de la fin et s'arrête au premier nom trouvé ;
+  - le code est copié par une boucle en ligne.
+- **Piège de l'amorçage** : le compilateur se recompile lui-même méthode par méthode quand son fichier a changé depuis l'objet. Une méthode nouvelle doit donc précéder dans le fichier celles qui l'appellent (`unboundRefIndex:` avant `genVariable:`). `st/boot/regen.sh` refait maintenant l'objet du noyau d'abord, à l'étage 0, qui ne dépend pas des objets en place : un changement de forme d'une classe du compilateur ne casse plus la régénération.
+- **Reste** : l'analyse (1,72 G sur 4,49 G) est intacte. Le profil n'y a pas de point chaud : environ 32 envois par jeton, dont le coût d'appel et de retour domine (`activate!`, `do-return!`). Le gain demande l'analyseur dédié prévu par #325, ou un envoi moins cher (#105).
