@@ -324,9 +324,11 @@ b') splitLines size) to equal: 3
   testCascadeMenu [
     | n m ls |
     n := 0.
-    m := PopupMenu entries: {'Fichier' -> {'Ouvrir (Ctrl-O)' -> [n := n + 1]}. 'Évaluer' -> {'Faire (Ctrl-D)' -> [n := n + 10]}}.
+    m := PopupMenu entries: {'Fichier' -> {'Ouvrir (Ctrl-O)' -> [n := n + 1]}. '' -> #separator. 'Évaluer' -> {'Faire (Ctrl-D)' -> [n := n + 10]. '' -> #separator. 'Afficher' -> [nil]}}.
     m compact: true.
     m style: #vertical title: 'Workspace'.
+    "pas de traits entre les groupes dans les menus de NeXT (ni au premier niveau ni en cascade)"
+    (self expect: m entries size) to equal: 2.
     m fitAtX: 0 y: 1 in: (Rect x: 0 y: 0 width: 70 height: 24).
     (self expect: m levels size) to equal: 1.
     m select: 2.
@@ -334,6 +336,7 @@ b') splitLines size) to equal: 3
     ls := m levels.
     (self expect: ls size) to equal: 2.
     (self expect: ((ls at: 2) at: 2)) to equal: 'Évaluer'.
+    (self expect: (m entries collect: [:e | e key])) to equal: #('Faire (Ctrl-D)' 'Afficher').
     "le sous-menu à droite du parent, son titre à la hauteur de son entrée (rangée 2 : titre, Fichier, Évaluer)"
     (self expect: ((ls at: 2) at: 3)) to equal: (m widthOf: ls first first title: 'Workspace') + 1.
     (self expect: ((ls at: 2) at: 4)) to equal: 2.
@@ -540,7 +543,7 @@ TestCase subclass: DesktopLookTest [
         (Canvas on: s) decorate: e first rect: (e at: 2) data: (e at: 3).
         p paint: s.
         h := (h * 31 + (DisplaySimulator checksumOf: (p form copyRect: (p pixelsOf: (e at: 2))))) \\ 4294967296]].
-    (self expect: h) to equal: 3430860611
+    (self expect: h) to equal: 3818548580
   ]
 ]
 

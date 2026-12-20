@@ -910,3 +910,14 @@ En Nuit, la part a monté parce que les zones noires des menus et de l'éditeur,
 - Le `decorations` baisse parce que le bureau natif peint beaucoup moins : pas de ligne d'état, ni de liste des fenêtres ou de barre des tâches ; les tuiles du Dock sont en cache.
 
 Les lignes de base ne sont pas réécrites ici : c'est à décider à la fusion.
+
+### Après relecture : onglets et menus de NeXT
+
+Deux écarts relevés à la relecture des captures :
+- **Onglets du Navigateur** (`PixelLook tab:…`) :
+  - le libellé est dessiné avant le cadre : sa ligne en cache débordait de sa boîte et coupait le filet du haut et le jaune de l'onglet actif ;
+  - police de 12 px, ligne de base à 4 px du bas, pour tenir dans une rangée de 17 px (24 dans la maquette) ;
+  - onglets accolés, sans colonne vide entre eux.
+- **Menus de NeXT** : sans séparateurs. La maquette n'a pas de trait entre les groupes, et la rangée vide en trop disparaît (`PopupMenu>>style:title:`, `enter:` en cascade).
+
+Écart : 20,9 % en Platine, 22,2 % en Nuit. Scène : `SCENE_MENU=0` pour la rendre sans menu ouvert.

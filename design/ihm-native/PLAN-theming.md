@@ -40,4 +40,4 @@ Un commit par étape sur `ihm-theming`, puis une PR.
 
 ## Avancement
 
-Toutes les étapes sont faites (2026-12-20), un commit chacune sur `ihm-theming`. Écart final : 20,9 % en Platine, 23,1 % en Nuit. La part des pixels est dominée par le lissage et la chasse des polices et par la grille de cellules ; les images côte à côte de `target/ihm-ref/` montrent les mêmes éléments aux mêmes places. Captures : `captures/theme-platine.png`, `captures/theme-nuit.png`. Détails par étape : [`docs/journal/ihm-native.md`](../../docs/journal/ihm-native.md).
+Toutes les étapes sont faites (2026-12-20), un commit chacune sur `ihm-theming`. Écart final : 20,9 % en Platine, 22,2 % en Nuit. La part des pixels est dominée par le lissage et la chasse des polices et par la grille de cellules ; les images côte à côte de `target/ihm-ref/` montrent les mêmes éléments aux mêmes places. Captures : `captures/theme-platine.png`, `captures/theme-nuit.png`. Détails par étape : [`docs/journal/ihm-native.md`](../../docs/journal/ihm-native.md).

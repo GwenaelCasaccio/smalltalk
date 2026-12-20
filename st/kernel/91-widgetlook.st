@@ -407,12 +407,18 @@ Object subclass: PixelLook [
    sur le filet du bas"
   tab: c width: w height: h label: aString on: on [
     | f top ink paper ty |
-    f := theme font: (on ifTrue: [#sansBold] ifFalse: [#sans]).
-    top := on ifTrue: [0] ifFalse: [3].
+    "rangée de 17 px au lieu des 24 des maquettes : une police un peu plus petite tient dans l'onglet"
+    f := Fonts named: (on ifTrue: [#sansBold] ifFalse: [#sans]) size: (theme px: 12).
+    top := on ifTrue: [0] ifFalse: [2].
     paper := on ifTrue: [theme color: #face] ifFalse: [theme color: #light].
     ink := on ifTrue: [theme color: #text] ifFalse: [theme color: #textDim].
     c fill: (Rect x: 0 y: 0 width: w height: h) color: (theme color: #face).
     c fill: (Rect x: 0 y: top width: w height: h - top) color: paper.
+    "le libellé d'abord : sa ligne en cache déborde de sa boîte (accents), le cadre passe par-dessus"
+    "la ligne de base à 4 px du bas : les jambages tiennent, le haut des lettres sous le filet"
+    ty := h - 4 - f ascent.
+    f draw: (f fit: aString width: w - 8) on: c atX: (w - (f widthOf: (f fit: aString width: w - 8))) // 2 y: ty ink: ink paper: paper.
+    c fill: (Rect x: 0 y: 0 width: w height: top) color: (theme color: #face).
     c fill: (Rect x: 0 y: top width: w height: 1) color: (theme color: #ink).
     c fill: (Rect x: 0 y: top width: 1 height: h - top) color: (theme color: #ink).
     c fill: (Rect x: w - 1 y: top width: 1 height: h - top) color: (theme color: #ink).
@@ -423,9 +429,7 @@ Object subclass: PixelLook [
       ifFalse: [
         c fill: (Rect x: 1 y: top + 1 width: w - 2 height: 1) color: (theme color: #hi).
         c fill: (Rect x: 1 y: top + 1 width: 1 height: h - top - 2) color: (theme color: #hi).
-        c fill: (Rect x: 0 y: h - 1 width: w height: 1) color: (theme color: #ink)].
-    ty := (on ifTrue: [5] ifFalse: [top + 1]) + ((h - (on ifTrue: [5] ifFalse: [top + 1]) - f height) // 2).
-    f draw: (f fit: aString width: w - 8) on: c atX: (w - (f widthOf: (f fit: aString width: w - 8))) // 2 y: ty ink: ink paper: paper
+        c fill: (Rect x: 0 y: h - 1 width: w height: 1) color: (theme color: #ink)]
   ]
   "raccourci aligné à droite ; un signe absent de la police (⇧ ◆) est pris dans une autre police
    du thème qui l'a"

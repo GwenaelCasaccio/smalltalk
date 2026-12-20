@@ -297,7 +297,7 @@ View subclass: BrowserTabs [
     self tabs do: [:t | | w |
       w := (Utf8 columnsOf: (I18n ui: (t at: 2))) + 4.
       r add: {x. w. t at: 1. I18n ui: (t at: 2)}.
-      x := x + w + 1].
+      x := x + w].
     ^r
   ]
   drawOn: c [

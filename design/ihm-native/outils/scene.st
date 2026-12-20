@@ -59,6 +59,8 @@ items fooo'.
     self settle.
     "comme les maquettes : le menu Évaluer ouvert, Afficher choisi ; menus de NeXT : le menu
      principal, le sous-menu Évaluer en cascade"
+    "SCENE_MENU=0 : sans menu ouvert (pour voir ce qu'il cache)"
+    (self class env: 'SCENE_MENU' default: '1') = '0' ifTrue: [^self].
     desktop syncUI: [
       desktop menuStyle == #vertical
         ifTrue: [ | m i |

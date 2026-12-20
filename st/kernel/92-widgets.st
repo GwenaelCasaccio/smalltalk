@@ -1957,7 +1957,13 @@ View subclass: PopupMenu [
   compact: aBoolean [ compact := aBoolean. self refit ]
   isCompact [ ^compact == true ]
   "#bar (menu déroulant) ou #vertical (menus de NeXT : titre et cascade) ; title : titre du premier niveau"
-  style: aSymbol title: aString [ style := aSymbol. title := aString. self refit ]
+  "les menus de NeXT n'ont pas de traits entre les groupes (maquettes) : les séparateurs sont retirés"
+  style: aSymbol title: aString [
+    style := aSymbol. title := aString.
+    style == #vertical ifTrue: [entries := self withoutSeparators: entries. selection := 1. self skipSeparator: 1].
+    self refit
+  ]
+  withoutSeparators: anArray [ ^(anArray reject: [:e | self isSeparator: e]) asArray ]
   style [ ^style ]
   isCascade [ ^style == #vertical and: [self isCompact] ]
   isSubmenu: entry [ ^entry value isArray ]
@@ -2097,7 +2103,7 @@ View subclass: PopupMenu [
     titles isNil ifTrue: [titles := OrderedCollection new].
     stack addLast: {entries. selection. top}.
     titles addLast: (entries at: selection) key.
-    entries := self isCascade ifTrue: [subEntries asArray] ifFalse: [(Array with: (I18n ui: '‹ Retour') -> #back) , subEntries asArray].
+    entries := self isCascade ifTrue: [self withoutSeparators: subEntries asArray] ifFalse: [(Array with: (I18n ui: '‹ Retour') -> #back) , subEntries asArray].
     selection := 1. top := 0.
     self skipSeparator: 1.
     self refit
