@@ -581,3 +581,26 @@ Les tests qui comparaient les deux compilateurs (`36-stscanner`, `36-float-liter
 - `testRuntimeReflectAgreesWithTheLisp` : même charge avec le module et avec le Lisp d'origine. Elle couvre un changement de forme sur 20 instances vivantes, le retrait d'une méthode suivi de `doesNotUnderstand:`, `allInstances`, `become:` et `becomeForward:` (références dans un tableau suivies), `instVarAt:fetchAdd:`, `swap:` et `compareAndSwap:with:`, les mêmes sur les cases d'un tableau, et un refus sur un objet gelé.
 - Programmes : `24-heapwalks`, `34-atomic`, `47-become*`, `60-datareg-shapes`, `66-db*`, `89-classhistory*`, `89-classmigrate*`, `93-heapwalk`, `97-reshape-lazy`, `99-vmworld-heap`, plus le point fixe, `runtime_programs`, `kernelunits`, `inventory` et `typecoverage`.
 - Piège vu en écrivant la charge : un littéral de tableau (`#(1 2)`) n'est pas gelé. Une primitive atomique le modifie, et le second passage de la charge ne voit plus la même valeur.
+
+## Étape 8c (#308) : mondes et VM enfants, `55-world` et `58-vmworld`
+
+**Fait.**
+- `SysRtWorld` : 57 des 61 fonctions des deux fichiers. Elles couvrent le rechargement du noyau, les demandes et réponses des VM enfants, Wire en primitives, l'instantané, le scellé, les références faibles et les pas.
+  - `vmw-serve-raw!` reste en Lisp : elle prend l'adresse de `vmw-on-msg`, une fonction hors du module.
+  - `kernel-object-load!`, `kernel-object-replay!` et `kernel-object-doit!` restent servies par `SysRtKernel` (étape 7a). Le module les appelle par le Lisp.
+- **Doublon trouvé au lien.** La première version traduisait aussi ces trois fonctions, déjà remplacées par `SysRtKernel`. Le lien refuse deux définitions de même nom, mais seulement au démarrage du runtime : `st` ne démarrait plus du tout, même pour regénérer l'objet. Il a fallu reprendre `runtime.sysobj` de git et reconstruire. Le test `testModulesReplaceEachFunctionOnce` refuse maintenant qu'une fonction du Lisp soit nommée par deux modules ; il voit plus de 300 noms.
+- Typage : 79 problèmes après la traduction. Le script divergeait, de 14 à 20 problèmes entre le tour 1 et le tour 4 : il déclarait `Oop` des arguments qui sont des chaînes C ou des pointeurs de tampons (`vmw-send-error!`, `vmw-reply-begin!`, `vmw-wire-bytes!`, `vmw-wire-cstr!`, `vmw-sys-id`), parce que des appelants leur passaient `o + 24`. Déclarations retirées à la main, adresses des appelants converties en mots. Autres corrections à la main :
+  - `detail` de la prim 275 est un drapeau (0/1), pas un objet ;
+  - `wd-base` reçoit une adresse dans une chaîne, convertie en mot ;
+  - le résultat de `weak-get` est un objet ;
+  - prim 285 : `from` (un entier étiqueté, que la collecte ne déplace pas) est relu après `gc-ensure!`, comme le Lisp relit `s`, pour que la vérification des points sûrs l'accepte.
+- Lien : 25 fonctions passent au code de l'objet (`run-prim7!`, `run-prim10-in!`, `vmw-spawn!`, `vmw-eval-in!`, `vmw-eval-by-smalltalk!`, `wire-prim!`, `wd-scan`, `wd-build`, `weak-prim!`, `vmw-sealed-denied?`…).
+
+**Mesures** : les bancs ne bougent pas par rapport à 8a et 8b.
+
+**Tests** :
+- `testRuntimeWorldAgreesWithTheLisp` : Wire en primitives sur onze valeurs (octets produits et relecture), refus d'un texte forgé et d'un indice hors du texte, évaluations dans une VM enfant (dont une erreur), scellé (évaluation permise, création de classe refusée). Résultats identiques avec le module et avec le Lisp.
+- `testModulesReplaceEachFunctionOnce`.
+- Programmes `99-vmworld*`, `99-world*`, `88-wire`, `89-vat`, `54-outline`, `57-sandbox`, `44-lisp-mirror` ; suites `wire`, `lispprobes`, `runtimeupdate`, `kernelunits`, `inventory`, `typecoverage` ; point fixe et `runtime_programs`.
+
+Avec 8c, le premier groupe de l'étape 8 (modèle objet, réflexion, mondes) est en Smalltalk système.

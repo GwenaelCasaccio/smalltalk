@@ -214,7 +214,7 @@ TestCase subclass: SysLispTest [
     <timeout: 600000>
     | c defs before booted other name |
     c := self runtime.
-    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect).
+    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect #SysRtWorld).
     booted := SysRuntime isBooted.
     other := booted ifTrue: [#lisp] ifFalse: [#smalltalk].
     SysRuntime moduleNames do: [:m | (self expect: m -> (c modeOf: m)) to equal: m -> (booted ifTrue: [#smalltalk] ifFalse: [#lisp])].
@@ -378,6 +378,43 @@ TestCase subclass: SysLispTest [
     | r |
     r := self lispAndSmalltalk: #(#SysRtReflect) do: [:mode | self reflectWorkload: mode].
     (self expect: r last) to equal: r first
+  ]
+  "mondes et VM enfants (module de 55-world et 58-vmworld, étape 8) : Wire en primitives (mêmes
+   octets, même relecture, refus d'un texte forgé), évaluations dans une VM enfant, scellé"
+  worldWorkload: suffix [
+    | r vals w |
+    r := OrderedCollection new.
+    vals := {0. -1. SmallInteger maxVal. 2 raisedTo: 80. 1.5. 'héé'. #sym. #(1 $a 'b' #(2 3)). nil. true. ByteArray with: 1 with: 255}.
+    vals do: [:v | | s | s := Wire encode: v. r add: s; add: (Wire decode: s)].
+    r add: ([Wire decode: 'zzz'] on: Error do: [:e | e class name]).
+    r add: ([Wire decode: (Wire encode: #(1 2)) from: 99] on: Error do: [:e | e class name]).
+    w := VmWorld new.
+    r add: (w evaluate: '3 + 4'); add: (w evaluate: '(1 to: 10) inject: 0 into: [:a :b | a + b]').
+    r add: ([w evaluate: '1/0'] on: WorldError do: [:e | #erreur]).
+    w sealed: true.
+    r add: w isSealed; add: (w evaluate: '#(3 1 2) asSortedCollection asArray').
+    r add: ([w evaluate: 'Object subclass: #Evil'] on: WorldError do: [:e | #refus]).
+    w kill.
+    ^r asArray
+  ]
+  testRuntimeWorldAgreesWithTheLisp [
+    <timeout: 300000>
+    | r |
+    r := self lispAndSmalltalk: #(#SysRtWorld) do: [:mode | self worldWorkload: mode].
+    (self expect: r last) to equal: r first
+  ]
+  "chaque fonction du Lisp est remplacée par un seul module : deux définitions de même nom dans
+   l'objet de l'amorçage empêchent le runtime de démarrer (le lien les refuse)"
+  testModulesReplaceEachFunctionOnce [
+    | seen dups |
+    seen := Dictionary new. dups := OrderedCollection new.
+    SysRuntime moduleNames do: [:m |
+      ((StParser parseProgram: (SysRuntime sourceOf: m)) items first methods) do: [:meth |
+        (meth pragmas select: [:p | p selector = #lisp:]) do: [:p | | n |
+          n := p arguments first.
+          (seen includesKey: n) ifTrue: [dups add: n -> {seen at: n. m}] ifFalse: [seen at: n put: m]]]].
+    (self expect: seen size) to beAtLeast: 300.
+    (self expect: dups asArray) to equal: #()
   ]
   "primitives de base appelées par perform: (les chemins rapides des bytecodes ne passent pas par elles)"
   primsWorkload [

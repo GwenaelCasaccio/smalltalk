@@ -56020,3 +56020,9207 @@ locals
  push 1
  ret 1
 end
+module SysRtWorld
+source 45729
+SysModule subclass: SysRtWorld [
+  SysRtWorld class >> stPutc: c [
+    <lisp: 'st-putc'>
+    (Lisp at: 'vmw-out') ifTrue: [^Lisp call: 'sb-putc!' with: (Lisp at: 'vmw-out') with: c].
+    ^Sys putChar: c
+  ]
+  SysRtWorld class >> stPuts: s [
+    <lisp: 'st-puts'>
+    | i |
+    i := 0.
+    [Memory u8At: s + i] whileTrue: [self stPutc: (Memory u8At: s + i). i := i + 1]
+  ]
+  SysRtWorld class >> stFatal: code [
+    <lisp: 'st-fatal!'>
+    code = 2 ifTrue: [Sys trap: 2. ^0].
+    code = 3 ifTrue: [Sys trap: 3. ^0].
+    Sys trap: 9
+  ]
+  SysRtWorld class >> isWorldSealedDenied: n [
+    <lisp: 'world-sealed-denied?'>
+    ^n = 74 or: [(n = 77) or: [(n = 80) or: [(n = 140) or: [(n = 142) or: [(n = 143) or: [(n >= 185 and: [n <= 188]) or: [(n = 205) or: [(n = 237) or: [(n = 238) or: [n = 241]]]]]]]]]]
+  ]
+  SysRtWorld class >> kernelSourceNote: name src: src [
+    <lisp: 'kernel-source-note!'>
+    (Lisp at: 'kernel-sources') = 0 ifTrue: [Lisp at: 'kernel-sources' put: (Lisp call: 'vec-new')].
+    Lisp call: 'vec-push!' with: (Lisp at: 'kernel-sources') with: name.
+    ^Lisp call: 'vec-push!' with: (Lisp at: 'kernel-sources') with: src
+  ]
+  SysRtWorld class >> stLoadKernel: name src: src [
+    <lisp: 'st-load-kernel!'>
+    self kernelSourceNote: name src: src.
+    ^self stLoadKernelSource: name src: src
+  ]
+  SysRtWorld class >> stLoadKernelSource: name src: src [
+    <lisp: 'st-load-kernel-source!'>
+    | r |
+    Lisp at: 'load-unit' put: name.
+    r := Lisp call: 'st-load!' with: src.
+    Lisp at: 'load-unit' put: 0.
+    ^r
+  ]
+  SysRtWorld class >> kernelObjectItem [
+    <lisp: 'kernel-object-item'>
+    | len buf |
+    len := Sys op: self bootOpItem p1: 'k' l1: 1 p2: 0 l2: 0.
+    len < 0 ifTrue: [^0].
+    buf := Lisp call: 'xmalloc' with: len + 1.
+    Sys op: self bootOpFetch p1: buf l1: len p2: 0 l2: 0.
+    Memory u8At: buf + len put: 0.
+    ^buf
+  ]
+  SysRtWorld class >> kernelRecompileNote: i [
+    <lisp: 'kernel-recompile-note!'>
+    (Lisp at: 'kernel-recompile') = 0 ifTrue: [Lisp at: 'kernel-recompile' put: (Lisp call: 'vec-new')].
+    ^Lisp call: 'vec-push!' with: (Lisp at: 'kernel-recompile') with: i
+  ]
+  SysRtWorld class >> kernelLoader [
+    <lisp: 'kernel-loader'>
+    <returns: 'Oop'>
+    ^self oopAt: (Lisp call: 'global-find' with: 'StLoader') i: 1
+  ]
+  SysRtWorld class >> kernelReload: src [
+    <lisp: 'kernel-reload!'>
+    (Lisp call: 'global-find' with: 'StLoader') = 0 ifTrue: [Lisp call: 'load-error!' with: 0 with: 'no Smalltalk compiler in this kernel: the file cannot be compiled'. ^0].
+    (Lisp call: 'st-send1' with: (self kernelLoader) with: (Lisp call: 'st-symbol' with: 'respondsTo:') with: (Lisp call: 'st-symbol' with: 'reloadKernelFile:')) = (Lisp at: 'st-true') ifTrue: [(Lisp call: 'st-send1' with: (self kernelLoader) with: (Lisp call: 'st-symbol' with: 'reloadKernelFile:') with: (Lisp call: 'st-string' with: src)) = (Lisp at: 'st-true') ifTrue: [^1]. ^0].
+    ^Lisp call: 'st-load-by-smalltalk!' with: src
+  ]
+  SysRtWorld class >> stLoadKernelItems: nk [
+    <lisp: 'st-load-kernel-items!'>
+    | i |
+    i := 0.
+    [i < nk] whileTrue: [self kernelSourceNote: (Lisp call: 'boot-item' with: 1 + (2 * i)) src: (Lisp call: 'boot-item' with: 2 + (2 * i)). i := i + 1].
+    ^self stLoadNotedKernel
+  ]
+  SysRtWorld class >> stLoadNotedKernel [
+    <lisp: 'st-load-noted-kernel!'>
+    | i r obj nk k |
+    i := 0.
+    r := -1.
+    obj := self kernelObjectItem.
+    nk := (Lisp at: 'kernel-sources') ifTrue: [(Memory at: (Lisp at: 'kernel-sources') + 8) quo: 2] ifFalse: [0].
+    obj ifTrue: [r := Lisp call: 'kernel-object-load!' with: obj].
+    r < 0 ifTrue: [r := 1. i := 0. [r = 1 and: [i < nk]] whileTrue: [Lisp at: 'kernel-load-rank' put: i + 1. r := self stLoadKernelSource: (Lisp call: 'vec-get' with: (Lisp at: 'kernel-sources') with: 2 * i) src: (Lisp call: 'vec-get' with: (Lisp at: 'kernel-sources') with: 1 + (2 * i)). i := i + 1]] ifFalse: [(r = 1 and: [(Lisp at: 'kernel-recompile')]) ifTrue: [i := 0. [r = 1 and: [i < (Memory at: (Lisp at: 'kernel-recompile') + 8)]] whileTrue: [k := Lisp call: 'vec-get' with: (Lisp at: 'kernel-recompile') with: i. Lisp at: 'kernel-load-rank' put: k + 1. Lisp at: 'load-unit' put: (Lisp call: 'vec-get' with: (Lisp at: 'kernel-sources') with: 2 * k). r := self kernelReload: (Lisp call: 'vec-get' with: (Lisp at: 'kernel-sources') with: 1 + (2 * k)). Lisp at: 'load-unit' put: 0. i := i + 1]. r = 1 ifTrue: [r := Lisp call: 'kernel-object-replay!' with: obj with: (Lisp call: 'vec-get' with: (Lisp at: 'kernel-recompile') with: 0)]]].
+    obj ifTrue: [Lisp call: 'free' with: obj].
+    ^r
+  ]
+  SysRtWorld class >> stKernelLoaded [
+    <lisp: 'st-kernel-loaded!'>
+    <returns: 'Oop'>
+    | g |
+    Lisp call: 'proxy-class'.
+    g := Lisp call: 'global-find' with: 'SystemOrganization'.
+    (g ~= 0 and: [(self oopAt: g i: 1) ~= (Lisp at: 'st-nil')]) ifTrue: [^Lisp call: 'st-send0' with: (self oopAt: g i: 1) with: (Lisp call: 'st-symbol' with: 'absorbLoaded')].
+    ^(0) as: 'Oop'
+  ]
+  SysRtWorld class >> kernelSource: name [
+    <lisp: 'kernel-source'>
+    | i r |
+    i := 0.
+    r := 0.
+    [r = 0 and: [((Lisp at: 'kernel-sources')) and: [i < (Memory at: (Lisp at: 'kernel-sources') + 8)]]] whileTrue: [(Lisp call: 'strcmp' with: (Lisp call: 'vec-get' with: (Lisp at: 'kernel-sources') with: i) with: name) = 0 ifTrue: [r := Lisp call: 'vec-get' with: (Lisp at: 'kernel-sources') with: i + 1]. i := i + 2].
+    ^r
+  ]
+  SysRtWorld class >> runPrim7: n argc: argc [
+    <lisp: 'run-prim7!'>
+    | a nm src count a2 i r s src2 idx ok savedCapture errs savedOk |
+    n caseOf: {[210] -> [Lisp call: 'gc-ensure!' with: 64. a := Lisp call: 'array-new' with: 4. Lisp call: 'oop-at-put!' with: a with: 0 with: (self stInt: ((Lisp at: 'heap-ptr') - (Memory heapBase)) - (Lisp call: 'mfree-total')). Lisp call: 'oop-at-put!' with: a with: 1 with: (self stInt: ((Memory heapEnd) - (Lisp at: 'heap-ptr')) + (Lisp call: 'mfree-total')). Lisp call: 'oop-at-put!' with: a with: 2 with: (self stInt: (Lisp call: 'dbg-code-size')). Lisp call: 'oop-at-put!' with: a with: 3 with: (self stInt: (Lisp call: 'mfree-total')). ^self primReturn: argc v: a]. [211] -> [^self primReturn: argc v: (self stBool: (Lisp at: 'st-boot-template'))]. [209] -> [^self primReturn: argc v: (self stBool: (Lisp at: 'vmw-booted'))]. [207] -> [nm := self arg: argc i: 1. (Lisp call: 'bytes-obj?' with: nm) ifTrue: [src := self kernelSource: (Lisp call: 'oop-cstr' with: nm). src = 0 ifTrue: [^self primReturn: argc v: (Lisp at: 'st-nil')]. Lisp call: 'gc-ensure!' with: 64 + (Memory stringLength: src). ^self primReturn: argc v: (Lisp call: 'st-string' with: src)]. ^0]. [208] -> [count := (Lisp at: 'kernel-sources') ifTrue: [(Memory at: (Lisp at: 'kernel-sources') + 8) quo: 2] ifFalse: [0]. Lisp call: 'gc-ensure!' with: (64 + (8 * count)) + (64 * count). a2 := Lisp call: 'array-new' with: count. i := 0. Lisp call: 'root-add!' with: a2. [i < count] whileTrue: [Lisp call: 'oop-at-put!' with: (Lisp call: 'root-get' with: (Memory at: (Lisp at: 'st-roots') + 8) - 1) with: i with: (Lisp call: 'st-string' with: (Lisp call: 'vec-get' with: (Lisp at: 'kernel-sources') with: 2 * i)). i := i + 1]. r := Lisp call: 'root-get' with: (Memory at: (Lisp at: 'st-roots') + 8) - 1. Memory at: (Lisp at: 'st-roots') + 8 put: (Memory at: (Lisp at: 'st-roots') + 8) - 1. ^self primReturn: argc v: r]. [205] -> [(Lisp at: 'st-compiler') = 1 ifTrue: [^0]. s := self arg: argc i: 1. ((Lisp call: 'bytes-obj?' with: s) and: [Lisp call: 'smirror-ok?' with: argc with: 2 with: 0]) ifTrue: [src2 := Lisp call: 'strdup' with: (Lisp call: 'oop-cstr' with: s). idx := 0. ok := 0. savedCapture := (Lisp at: 'load-capture'). errs := Lisp call: 'sb-new'. savedOk := (Lisp at: 'load-ok'). Lisp call: 'ctx-save!'. idx := Memory at: (Lisp at: 'st-roots') + 8. Lisp call: 'root-add!' with: (Lisp at: 'ip-ctx'). Lisp at: 'load-capture' put: errs. ok := Lisp call: 'st-load!' with: src2. Lisp at: 'load-capture' put: savedCapture. Lisp at: 'load-ok' put: savedOk. (Lisp call: 'root-get' with: idx) = (Lisp at: 'st-nil') ifTrue: [Memory at: (Lisp at: 'st-roots') + 8 put: idx. ^1]. Lisp call: 'ctx-load!' with: (Lisp call: 'root-get' with: idx). Memory at: (Lisp at: 'st-roots') + 8 put: idx. Lisp call: 'gc-ensure!' with: 64 + (Lisp call: 'sb-len' with: errs). ^self primReturn: argc v: (ok ifTrue: [(Lisp at: 'st-nil')] ifFalse: [Lisp call: 'st-string' with: (Lisp call: 'sb-str' with: errs)])]. ^0]} otherwise: [^(Lisp at: 'prim-unknown')]
+  ]
+  SysRtWorld class >> isVmwSealedDenied: n [
+    <lisp: 'vmw-sealed-denied?'>
+    n = 237 ifTrue: [^0].
+    ^(self isWorldSealedDenied: n) or: [(n = 245) or: [(n = 246) or: [(n >= 247 and: [n <= 249]) or: [n >= 267 and: [n <= 270]]]]]
+  ]
+  SysRtWorld class >> vmwIdStr: id [
+    <lisp: 'vmw-id-str!'>
+    (Lisp at: 'vmw-num') = 0 ifTrue: [Lisp at: 'vmw-num' put: (Lisp call: 'sb-new')].
+    Memory at: (Lisp at: 'vmw-num') + 8 put: 0.
+    Lisp call: 'sb-uint!' with: (Lisp at: 'vmw-num') with: id.
+    ^(Lisp at: 'vmw-num')
+  ]
+  SysRtWorld class >> vmwSysId: op id: id p: p l: l [
+    <lisp: 'vmw-sys-id'>
+    | b |
+    b := self vmwIdStr: id.
+    ^Sys op: op p1: (Lisp call: 'sb-str' with: b) l1: (Lisp call: 'sb-len' with: b) p2: p l2: l
+  ]
+  SysRtWorld class >> vmwChildShrink [
+    <lisp: 'vmw-child-shrink!'>
+    | ne |
+    (Lisp at: 'gc-heap-initial') > 0 ifTrue: [ne := self max: (self max: (Lisp at: 'sth-base') + (Lisp at: 'gc-heap-initial') b: (Lisp at: 'sth-base') + ((2 * (((Lisp at: 'ol-free') - (Lisp at: 'sth-base')) - (Lisp at: 'fl-total'))) + (2 * ((Lisp at: 'nur-hi') - (Lisp at: 'nur-lo'))))) b: (Lisp at: 'ol-free') + (2 * ((Lisp at: 'nur-hi') - (Lisp at: 'nur-lo'))). ne := (Lisp at: 'sth-base') + (65536 * (((ne - (Lisp at: 'sth-base')) + 65535) quo: 65536)). ((Lisp at: 'ol-limit') = (Lisp at: 'sth-end') and: [(ne < (Lisp at: 'sth-end')) and: [((Lisp at: 'ol-free') <= ne) and: [(Lisp at: 'gc-phase') ~= 2 or: [(Lisp at: 'sw-pos') <= (Lisp at: 'ol-free')]]]]) ifTrue: [Lisp at: 'sth-end' put: ne. Lisp at: 'ol-limit' put: ne. Lisp call: 'gc-reserve-setup!'. Lisp at: 'gc-trigger' put: ((Lisp at: 'gc-eager') ifTrue: [(Lisp at: 'sth-end')] ifFalse: [self max: (Lisp at: 'gc-want') + (2 * ((Lisp at: 'nur-hi') - (Lisp at: 'nur-lo'))) b: ((Lisp call: 'old-free-bytes') quo: 2)]). ^0]. ^0].
+    ^0
+  ]
+  SysRtWorld class >> vmwChildReset [
+    <lisp: 'vmw-child-reset!'>
+    | i p |
+    Lisp at: 'vmw-child' put: 1.
+    self vmwChildShrink.
+    Lisp at: 'sth-max' put: (Lisp at: 'sth-end').
+    Lisp at: 'low-space-sem' put: 0.
+    Lisp at: 'low-space-spare-on' put: 0.
+    Lisp at: 'gc-runaway-fatal' put: 1.
+    Lisp at: 'opt-threshold' put: 0.
+    Lisp at: 'opt-countdown' put: 0.
+    Lisp at: 'opt-sem' put: 0.
+    Lisp at: 'opt-qn' put: 0.
+    Lisp at: 'stjit-profiling' put: 0.
+    (Lisp at: 'st-procs') ifTrue: [i := 0. [i < (self oopSize: (Lisp at: 'st-procs'))] whileTrue: [p := self oopAt: (Lisp at: 'st-procs') i: i. (p ~= (Lisp at: 'st-nil') and: [p ~= (Lisp at: 'ip-proc')]) ifTrue: [Lisp call: 'proc-set-state!' with: p with: 5. Lisp call: 'oop-at-put!' with: (Lisp at: 'st-procs') with: i with: (Lisp at: 'st-nil')]. i := i + 1]].
+    (Lisp at: 'ip-proc') ~= 0 ifTrue: [Lisp call: 'oop-at-put!' with: (Lisp at: 'ip-proc') with: 6 with: (self stInt: 1)].
+    Lisp at: 'st-idle-proc' put: 0.
+    Lisp at: 'st-input-sem' put: 0.
+    Lisp at: 'st-next-deadline' put: 0.
+    Lisp call: 'st-irq-key!' with: 0.
+    ^Lisp call: 'st-retune!'
+  ]
+  SysRtWorld class >> isVmwOpt: opts w: w [
+    <lisp: 'vmw-opt?'>
+    <arg: #opts type: 'Oop'>
+    | n k i found j |
+    n := self oopSize: opts.
+    k := Lisp call: 'strlen' with: w.
+    i := 0.
+    found := 0.
+    [found not and: [(i + k) <= n]] whileTrue: [((i = 0 or: [(self oopByteAt: opts i: i - 1) = 32]) and: [(i + k) = n or: [(self oopByteAt: opts i: i + k) = 32]]) ifTrue: [j := 0. [j < k and: [(self oopByteAt: opts i: i + j) = (Memory u8At: w + j)]] whileTrue: [j := j + 1]. j = k ifTrue: [found := 1]]. i := i + 1].
+    ^found
+  ]
+  SysRtWorld class >> vmwSpawn: opts [
+    <lisp: 'vmw-spawn!'>
+    <arg: #opts type: 'Oop'>
+    | b shared r |
+    b := Lisp call: 'sb-new'.
+    shared := self isVmwOpt: opts w: 'shared'.
+    Lisp call: 'sb-putn!' with: b with: opts + 24 with: (self oopSize: opts).
+    Lisp call: 'sb-putc!' with: b with: 32.
+    Lisp call: 'sb-int!' with: b with: (Lisp at: 'heap-ptr').
+    Lisp call: 'sb-putc!' with: b with: 32.
+    Lisp call: 'sb-int!' with: b with: (Memory heapEnd).
+    Lisp call: 'sb-putc!' with: b with: 32.
+    Lisp call: 'sb-int!' with: b with: (Lisp at: 'om-free').
+    Lisp call: 'sb-putc!' with: b with: 32.
+    Lisp call: 'sb-int!' with: b with: (Lisp at: 'om-limit').
+    (Lisp at: 'ol-free') < (Lisp at: 'ol-limit') ifTrue: [Lisp call: 'sb-putc!' with: b with: 32. Lisp call: 'sb-int!' with: b with: (Lisp at: 'ol-free'). Lisp call: 'sb-putc!' with: b with: 32. Lisp call: 'sb-int!' with: b with: (Lisp at: 'ol-limit')].
+    Lisp call: 'heap-reserved-skip!' with: b.
+    r := Sys op: (Lisp at: 'vmw-op-spawn') p1: (Lisp call: 'sb-str' with: b) l1: (Lisp call: 'sb-len' with: b) p2: 0 l2: 0.
+    Lisp call: 'sb-free!' with: b.
+    r = 0 ifTrue: [self vmwChildReset. shared ifTrue: [Lisp call: 'gc-share!']].
+    ^r
+  ]
+  SysRtWorld class >> vmwDigest [
+    <lisp: 'vmw-digest!'>
+    | b r |
+    b := Lisp call: 'sb-new'.
+    Lisp call: 'sb-int!' with: b with: (Lisp at: 'heap-ptr').
+    Lisp call: 'sb-putc!' with: b with: 32.
+    Lisp call: 'sb-int!' with: b with: (Memory heapEnd).
+    Lisp call: 'sb-putc!' with: b with: 32.
+    Lisp call: 'sb-int!' with: b with: (Lisp at: 'om-free').
+    Lisp call: 'sb-putc!' with: b with: 32.
+    Lisp call: 'sb-int!' with: b with: (Lisp at: 'om-limit').
+    (Lisp at: 'ol-free') < (Lisp at: 'ol-limit') ifTrue: [Lisp call: 'sb-putc!' with: b with: 32. Lisp call: 'sb-int!' with: b with: (Lisp at: 'ol-free'). Lisp call: 'sb-putc!' with: b with: 32. Lisp call: 'sb-int!' with: b with: (Lisp at: 'ol-limit')].
+    Lisp call: 'heap-reserved-skip!' with: b.
+    r := Sys op: 91 p1: (Lisp call: 'sb-str' with: b) l1: (Lisp call: 'sb-len' with: b) p2: 0 l2: 0.
+    Lisp call: 'sb-free!' with: b.
+    ^r
+  ]
+  SysRtWorld class >> isVmwStr: o [
+    <lisp: 'vmw-str?'>
+    <arg: #o type: 'Oop'>
+    ^(self isPtr: o) and: [(self oopFmt: o) = self fmtBytes]
+  ]
+  SysRtWorld class >> vmwSnapshotOp: argc [
+    <lisp: 'vmw-snapshot-op!'>
+    | t d r s |
+    t := self arg: argc i: 2.
+    d := argc = 3 ifTrue: [self arg: argc i: 3] ifFalse: [(Lisp at: 'st-nil')].
+    ((self isVmwStr: t) not or: [((self oopSize: t) = 0) or: [d ~= (Lisp at: 'st-nil') and: [(self isVmwStr: d) not]]]) ifTrue: [^0].
+    r := d ~= (Lisp at: 'st-nil') ifTrue: [Sys op: 93 p1: t + 24 l1: (self oopSize: t) p2: d + 24 l2: (self oopSize: d)] ifFalse: [Sys op: 93 p1: t + 24 l1: (self oopSize: t) p2: 0 l2: 0].
+    (r < 0 or: [(self oopByteAt: t i: 0) ~= 114]) ifTrue: [^self primReturn: argc v: (self stInt: r)].
+    Lisp call: 'gc-ensure!' with: r + 64.
+    s := Lisp call: 'oop-alloc' with: (Lisp at: 'cls-string') with: self fmtBytes with: r.
+    Sys op: (Lisp at: 'vmw-op-fetch') p1: s + 24 l1: r p2: 0 l2: 0.
+    ^self primReturn: argc v: s
+  ]
+  SysRtWorld class >> vmwVarint: b n: n [
+    <lisp: 'vmw-varint!'>
+    | n2 |
+    n2 := n.
+    [n2 >= 128] whileTrue: [Lisp call: 'sb-putc!' with: b with: (n2 rem: 128) + 128. n2 := n2 quo: 128].
+    ^Lisp call: 'sb-putc!' with: b with: n2
+  ]
+  SysRtWorld class >> vmwZigzag: b v: v [
+    <lisp: 'vmw-zigzag!'>
+    | u first r |
+    u := v < 0 ifTrue: [(v + 1) negated] ifFalse: [v].
+    first := ((u rem: 64) * 2) + (v < 0 ifTrue: [1] ifFalse: [0]).
+    r := u quo: 64.
+    r = 0 ifTrue: [^Lisp call: 'sb-putc!' with: b with: first].
+    Lisp call: 'sb-putc!' with: b with: first + 128.
+    ^self vmwVarint: b n: r
+  ]
+  SysRtWorld class >> vmwWireBytes: b tag: tag p: p n: n [
+    <lisp: 'vmw-wire-bytes!'>
+    Lisp call: 'sb-putc!' with: b with: tag.
+    self vmwVarint: b n: n.
+    ^Lisp call: 'sb-putn!' with: b with: p with: n
+  ]
+  SysRtWorld class >> vmwWireCstr: b s: s [
+    <lisp: 'vmw-wire-cstr!'>
+    ^self vmwWireBytes: b tag: 4 p: s n: (Memory stringLength: s)
+  ]
+  SysRtWorld class >> vmwWire: b v: v d: d [
+    <lisp: 'vmw-wire!'>
+    <arg: #v type: 'Oop'>
+    | k i ok |
+    d > 64 ifTrue: [^0].
+    v = (Lisp at: 'st-nil') ifTrue: [Lisp call: 'sb-putc!' with: b with: 0. ^1].
+    v = (Lisp at: 'st-true') ifTrue: [Lisp call: 'sb-putc!' with: b with: 1. ^1].
+    v = (Lisp at: 'st-false') ifTrue: [Lisp call: 'sb-putc!' with: b with: 2. ^1].
+    (self isInt: v) ifTrue: [Lisp call: 'sb-putc!' with: b with: 3. self vmwZigzag: b v: (self intVal: v). ^1].
+    (Lisp call: 'float-value?' with: v) ifTrue: [k := Lisp call: 'fl-text!' with: (Lisp call: 'float-bits' with: v). Lisp call: 'sb-putc!' with: b with: 9. self vmwVarint: b n: k. Lisp call: 'sb-putn!' with: b with: (Lisp at: 'fl-buf') + 8 with: k. ^1].
+    (Lisp call: 'large?' with: v) ifTrue: [Lisp call: 'sb-putc!' with: b with: 10. self vmwVarint: b n: (2 * (self oopSize: v)) + ((Lisp call: 'lg-neg?' with: v) ifTrue: [1] ifFalse: [0]). Lisp call: 'sb-putn!' with: b with: v + 24 with: (self oopSize: v). ^1].
+    (self oopClass: v) = (Lisp at: 'cls-symbol') ifTrue: [(Lisp call: 'global-symbol?' with: v) ifTrue: [self vmwWireBytes: b tag: 5 p: ((v + 24) as: 'Word') n: (self oopSize: v). ^1]. ^0].
+    (self oopClass: v) = (Lisp at: 'cls-string') ifTrue: [self vmwWireBytes: b tag: 4 p: ((v + 24) as: 'Word') n: (self oopSize: v). ^1].
+    (self oopClass: v) = (Lisp at: 'cls-bytearray') ifTrue: [self vmwWireBytes: b tag: 8 p: ((v + 24) as: 'Word') n: (self oopSize: v). ^1].
+    (self oopClass: v) = (Lisp at: 'cls-character') ifTrue: [Lisp call: 'sb-putc!' with: b with: 7. self vmwVarint: b n: (self intVal: (self oopAt: v i: 0)). ^1].
+    (self oopClass: v) = (Lisp at: 'cls-array') ifTrue: [Lisp call: 'sb-putc!' with: b with: 6. self vmwVarint: b n: (self oopSize: v). i := 0. ok := 1. [ok and: [i < (self oopSize: v)]] whileTrue: [ok := self vmwWire: b v: (self oopAt: v i: i) d: d + 1. i := i + 1]. ^ok].
+    ^0
+  ]
+  SysRtWorld class >> vmwReplyBegin: n kind: kind [
+    <lisp: 'vmw-reply-begin!'>
+    (Lisp at: 'vmw-reply') = 0 ifTrue: [Lisp at: 'vmw-reply' put: (Lisp call: 'sb-new')].
+    Memory at: (Lisp at: 'vmw-reply') + 8 put: 0.
+    Lisp call: 'sb-putc!' with: (Lisp at: 'vmw-reply') with: 6.
+    self vmwVarint: (Lisp at: 'vmw-reply') n: n.
+    ^self vmwWireBytes: (Lisp at: 'vmw-reply') tag: 5 p: kind n: (Memory stringLength: kind)
+  ]
+  SysRtWorld class >> vmwReplySend [
+    <lisp: 'vmw-reply-send!'>
+    ((Lisp at: 'vmw-lisp-quota') > 0 and: [((Lisp at: 'heap-ptr') - (Lisp at: 'vmw-lisp-mark')) > (Lisp at: 'vmw-lisp-quota')]) ifTrue: [Sys trap: 4].
+    ^self vmwSysId: (Lisp at: 'vmw-op-send') id: 0 p: (Lisp call: 'sb-str' with: (Lisp at: 'vmw-reply')) l: (Lisp call: 'sb-len' with: (Lisp at: 'vmw-reply'))
+  ]
+  SysRtWorld class >> vmwOutCstr [
+    <lisp: 'vmw-out-cstr'>
+    Lisp call: 'sb-putc!' with: (Lisp at: 'vmw-out') with: 0.
+    Memory at: (Lisp at: 'vmw-out') + 8 put: (Lisp call: 'sb-len' with: (Lisp at: 'vmw-out')) - 1.
+    ^Lisp call: 'sb-str' with: (Lisp at: 'vmw-out')
+  ]
+  SysRtWorld class >> vmwSendError: msg [
+    <lisp: 'vmw-send-error!'>
+    self vmwReplyBegin: 3 kind: 'error'.
+    self vmwWireCstr: (Lisp at: 'vmw-reply') s: msg.
+    self vmwWireBytes: (Lisp at: 'vmw-reply') tag: 4 p: (Lisp call: 'sb-str' with: (Lisp at: 'vmw-out')) n: (Lisp call: 'sb-len' with: (Lisp at: 'vmw-out')).
+    ^self vmwReplySend
+  ]
+  SysRtWorld class >> vmwSendOk: v ps: ps [
+    <lisp: 'vmw-send-ok!'>
+    <arg: #v type: 'Oop'>
+    <arg: #ps type: 'Oop'>
+    | mark |
+    self vmwReplyBegin: 4 kind: 'ok'.
+    mark := Lisp call: 'sb-len' with: (Lisp at: 'vmw-reply').
+    (self vmwWire: (Lisp at: 'vmw-reply') v: v d: 0) = 0 ifTrue: [Memory at: (Lisp at: 'vmw-reply') + 8 put: mark. Lisp call: 'sb-putc!' with: (Lisp at: 'vmw-reply') with: 0].
+    ps = (Lisp at: 'st-nil') ifTrue: [self vmwWireCstr: (Lisp at: 'vmw-reply') s: 'nil'] ifFalse: [self vmwWireBytes: (Lisp at: 'vmw-reply') tag: 4 p: ((ps + 24) as: 'Word') n: (self oopSize: ps)].
+    self vmwWireBytes: (Lisp at: 'vmw-reply') tag: 4 p: (Lisp call: 'sb-str' with: (Lisp at: 'vmw-out')) n: (Lisp call: 'sb-len' with: (Lisp at: 'vmw-out')).
+    ^self vmwReplySend
+  ]
+  SysRtWorld class >> vmwSendCompileError: msg [
+    <lisp: 'vmw-send-compile-error!'>
+    | b |
+    b := Lisp call: 'sb-new'.
+    Lisp call: 'sb-puts!' with: b with: 'erreur de compilation : '.
+    Lisp call: 'sb-puts!' with: b with: msg.
+    ^self vmwSendError: (Lisp call: 'sb-str' with: b)
+  ]
+  SysRtWorld class >> vmwEval: src [
+    <lisp: 'vmw-eval!'>
+    | r |
+    (Lisp call: 'global-find' with: 'StCompiler') ifTrue: [self vmwEvalIn: src] ifFalse: [r := Lisp call: 'region-enter!'. self vmwEvalIn: src. Lisp call: 'region-leave!' with: r]
+  ]
+  SysRtWorld class >> vmwEvalIn: src [
+    <lisp: 'vmw-eval-in!'>
+    | b node m |
+    b := Lisp call: 'sb-new'.
+    Lisp call: 'sb-puts!' with: b with: '| worldValue worldError |'.
+    Lisp call: 'sb-putc!' with: b with: 10.
+    Lisp call: 'sb-puts!' with: b with: 'worldValue := [['.
+    Lisp call: 'sb-putc!' with: b with: 10.
+    Lisp call: 'sb-puts!' with: b with: src.
+    Lisp call: 'sb-putc!' with: b with: 10.
+    Lisp call: 'sb-puts!' with: b with: '] value] on: Error do: [:e | worldError := e messageText. nil].'.
+    Lisp call: 'sb-putc!' with: b with: 10.
+    Lisp call: 'sb-puts!' with: b with: '{worldValue. [worldValue printString] on: Error do: [:e | ''an object'']. worldError}'.
+    Lisp at: 'st-abort' put: 0.
+    Lisp call: 'gc-ensure!' with: 65536 + (64 * (Lisp call: 'sb-len' with: b)).
+    (Lisp call: 'global-find' with: 'StCompiler') ifTrue: [self vmwEvalBySmalltalk: (Lisp call: 'sb-str' with: b). ^0].
+    node := Lisp call: 'parse-doit-source' with: (Lisp call: 'sb-str' with: b).
+    node = 0 ifTrue: [^self vmwSendCompileError: ((Lisp at: 'pe-msg') ifTrue: [(Lisp at: 'pe-msg')] ifFalse: ['syntax error'])].
+    m := Lisp call: 'compile-doit-for!' with: (Lisp at: 'cls-undefined') with: (Memory at: node + 8) with: (Memory at: node + 16).
+    m = 0 ifTrue: [^self vmwSendCompileError: ((Lisp at: 'cg-msg') ifTrue: [(Lisp at: 'cg-msg')] ifFalse: ['compile error'])].
+    ^self vmwEvalResult: (Lisp call: 'st-run-method' with: m with: (Lisp at: 'st-nil'))
+  ]
+  SysRtWorld class >> vmwEvalBySmalltalk: src [
+    <lisp: 'vmw-eval-by-smalltalk!'>
+    | m t |
+    m := Lisp call: 'st-send2' with: (self oopAt: (Lisp call: 'global-find' with: 'StCompiler') i: 1) with: (Lisp call: 'st-symbol' with: 'compileDoItOrError:in:') with: (Lisp call: 'st-string' with: src) with: (Lisp at: 'cls-undefined').
+    (Lisp at: 'st-abort') ~= 0 ifTrue: [^self vmwSendError: 'évaluation abandonnée'].
+    ((self isPtr: m) and: [(self oopClass: m) = (Lisp at: 'cls-method')]) ifTrue: [(Lisp call: 'method-verify-top!' with: m with: (Lisp at: 'cls-undefined')) ifTrue: [^self vmwEvalResult: (Lisp call: 'st-run-method' with: m with: (Lisp at: 'st-nil'))]. ^self vmwSendCompileError: (Lisp at: 'vf-msg')].
+    t := Lisp call: 'st-send0' with: m with: (Lisp call: 'st-symbol' with: 'messageText').
+    ^self vmwSendCompileError: ((self isVmwStr: t) ifTrue: [Lisp call: 'oop-cstr' with: t] ifFalse: ['compile error'])
+  ]
+  SysRtWorld class >> vmwEvalResult: r [
+    <lisp: 'vmw-eval-result!'>
+    <arg: #r type: 'Oop'>
+    | e |
+    ((self isInt: r) or: [((self oopClass: r) ~= (Lisp at: 'cls-array')) or: [(self oopSize: r) < 3]]) ifTrue: [^self vmwSendError: 'évaluation abandonnée'].
+    (self oopAt: r i: 2) ~= (Lisp at: 'st-nil') ifTrue: [e := self oopAt: r i: 2. ^self vmwSendError: ((self isVmwStr: e) ifTrue: [Lisp call: 'oop-cstr' with: e] ifFalse: ['error'])].
+    ^self vmwSendOk: (self oopAt: r i: 0) ps: (self oopAt: r i: 1)
+  ]
+  SysRtWorld class >> vmwEvalObject: text [
+    <lisp: 'vmw-eval-object!'>
+    | errs saved ok |
+    (Memory u8At: text + 0) = 33 ifTrue: [^self vmwSendCompileError: text + 1].
+    errs := Lisp call: 'sb-new'.
+    saved := (Lisp at: 'load-capture').
+    ok := 0.
+    Lisp at: 'load-capture' put: errs.
+    Lisp at: 'st-abort' put: 0.
+    Lisp at: 'st-result' put: (Lisp at: 'st-nil').
+    ok := Lisp call: 'kernel-object-doit!' with: text.
+    Lisp at: 'load-capture' put: saved.
+    ok < 0 ifTrue: [^self vmwEval: (text + (Memory stringLength: text)) + 1].
+    (ok ~= 1 or: [(Lisp call: 'sb-len' with: errs) > 0]) ifTrue: [Lisp call: 'sb-putc!' with: errs with: 0. ^self vmwSendCompileError: (Lisp call: 'sb-str' with: errs)].
+    ^self vmwEvalResult: (Lisp at: 'st-result')
+  ]
+  SysRtWorld class >> vmwLoad: src [
+    <lisp: 'vmw-load!'>
+    | errs saved ok |
+    errs := Lisp call: 'sb-new'.
+    saved := (Lisp at: 'load-capture').
+    ok := 0.
+    Lisp at: 'load-capture' put: errs.
+    Lisp at: 'st-abort' put: 0.
+    ok := Lisp call: 'st-load!' with: src.
+    Lisp at: 'load-capture' put: saved.
+    (ok and: [(Lisp call: 'sb-len' with: errs) = 0]) ifTrue: [^self vmwSendOk: (Lisp at: 'st-nil') ps: (Lisp at: 'st-nil')].
+    Lisp call: 'sb-putc!' with: errs with: 0.
+    ^self vmwSendError: (Lisp call: 'sb-str' with: errs)
+  ]
+  SysRtWorld class >> vmwOnMsg: n [
+    <lisp: 'vmw-on-msg'>
+
+  ]
+  SysRtWorld class >> atoiDec: s [
+    <lisp: 'atoi-dec'>
+    | v i |
+    v := 0.
+    i := 0.
+    [(Memory u8At: s + i) >= 48 and: [(Memory u8At: s + i) <= 57]] whileTrue: [v := (v * 10) + ((Memory u8At: s + i) - 48). i := i + 1].
+    ^v
+  ]
+  SysRtWorld class >> vmwFreshMain [
+    <lisp: 'vmw-fresh-main!'>
+    | n ok errs m |
+    Lisp at: 'vmw-booted' put: 1.
+    Lisp at: 'vmw-child' put: 1.
+    Lisp at: 'vmw-out' put: (Lisp call: 'sb-new').
+    Lisp call: 'om-init!' with: (Lisp call: 'boot-int' with: (Lisp call: 'boot-item' with: 0) with: 0).
+    n := 0.
+    ok := 1.
+    errs := Lisp call: 'sb-new'.
+    [Lisp call: 'boot-item' with: 1 + (2 * n)] whileTrue: [self kernelSourceNote: (Lisp call: 'boot-item' with: 1 + (2 * n)) src: (Lisp call: 'boot-item' with: 2 + (2 * n)). n := n + 1].
+    Lisp at: 'load-capture' put: errs.
+    Lisp at: 'st-abort' put: 0.
+    Lisp at: 'kernel-object-only' put: 1.
+    ok := self stLoadNotedKernel.
+    Lisp at: 'load-capture' put: 0.
+    (Lisp call: 'global-find' with: 'StLoader') ifTrue: [Lisp at: 'st-compiler' put: 1].
+    (ok = 1 and: [(Lisp call: 'sb-len' with: errs) = 0]) ifTrue: [self vmwSendOk: (Lisp at: 'st-nil') ps: (Lisp at: 'st-nil')] ifFalse: [m := Lisp call: 'sb-new'. Lisp call: 'sb-putc!' with: m with: 64. Lisp call: 'sb-int!' with: m with: ((Lisp at: 'kernel-load-rank') ifTrue: [(Lisp at: 'kernel-load-rank')] ifFalse: [1]). Lisp call: 'sb-putc!' with: m with: 32. Lisp call: 'sb-putn!' with: m with: (Lisp call: 'sb-str' with: errs) with: (Lisp call: 'sb-len' with: errs). self vmwSendError: (Lisp call: 'sb-str' with: m)].
+    ^Lisp call: 'vmw-serve-raw!'
+  ]
+  SysRtWorld class >> wdByte [
+    <lisp: 'wd-byte'>
+    | b |
+    (Lisp at: 'wd-pos') >= (Lisp at: 'wd-end') ifTrue: [^-1].
+    b := Memory u8At: (Lisp at: 'wd-base') + (Lisp at: 'wd-pos').
+    Lisp at: 'wd-pos' put: (Lisp at: 'wd-pos') + 1.
+    ^b
+  ]
+  SysRtWorld class >> wdVarint [
+    <lisp: 'wd-varint'>
+    | n m k b bad |
+    n := 0.
+    m := 1.
+    k := 0.
+    b := 128.
+    bad := 0.
+    [bad not and: [b >= 128]] whileTrue: [b := self wdByte. k := k + 1. (b < 0 or: [k > 5]) ifTrue: [bad := 1] ifFalse: [n := n + ((b rem: 128) * m). m := m * 128]].
+    bad ifTrue: [^-1].
+    ^n
+  ]
+  SysRtWorld class >> wdZigzag [
+    <lisp: 'wd-zigzag'>
+    | f u n m k b r |
+    f := self wdByte.
+    u := 0.
+    n := 0.
+    m := 1.
+    k := 0.
+    b := 128.
+    r := 0.
+    f < 0 ifTrue: [Lisp at: 'wd-ok' put: 0. ^0].
+    u := (f rem: 128) quo: 2.
+    f >= 128 ifTrue: [[(Lisp at: 'wd-ok') and: [b >= 128]] whileTrue: [b := self wdByte. k := k + 1. (b < 0 or: [k > 8]) ifTrue: [Lisp at: 'wd-ok' put: 0] ifFalse: [n := (n + (((b rem: 128) * m) ifOverflow: [0])) ifOverflow: [0]. b >= 128 ifTrue: [m := (m * 128) ifOverflow: [0]]]]. u := (u + ((n * 64) ifOverflow: [-1])) ifOverflow: [-1]. u < 0 ifTrue: [Lisp at: 'wd-ok' put: 0]].
+    r := (f rem: 2) = 1 ifTrue: [(u negated) - 1] ifFalse: [u].
+    (r > 4611686018427387903 or: [r < -4611686018427387904]) ifTrue: [Lisp at: 'wd-ok' put: 0].
+    ^r
+  ]
+  SysRtWorld class >> wdScan: d [
+    <lisp: 'wd-scan'>
+    | t n i ok |
+    Lisp at: 'wd-count' put: (Lisp at: 'wd-count') + 1.
+    (d > 64 or: [(Lisp at: 'wd-count') > 100000]) ifTrue: [^0].
+    t := self wdByte.
+    n := 0.
+    i := 0.
+    ok := 1.
+    t < 0 ifTrue: [^0].
+    t <= 2 ifTrue: [^1].
+    t = 3 ifTrue: [self wdZigzag. ^(Lisp at: 'wd-ok')].
+    (t = 4 or: [(t = 5) or: [t = 8]]) ifTrue: [n := self wdVarint. (n < 0 or: [n > ((Lisp at: 'wd-end') - (Lisp at: 'wd-pos'))]) ifTrue: [^0]. t = 5 ifTrue: [[i < n] whileTrue: [(Memory u8At: ((Lisp at: 'wd-base') + (Lisp at: 'wd-pos')) + i) = 0 ifTrue: [ok := 0]. i := i + 1]]. Lisp at: 'wd-pos' put: (Lisp at: 'wd-pos') + n. Lisp at: 'wd-bytes' put: ((Lisp at: 'wd-bytes') + 32) + n. ^ok].
+    t = 7 ifTrue: [n := self wdVarint. (n < 0 or: [n > 1114111]) ifTrue: [^0]. Lisp at: 'wd-bytes' put: (Lisp at: 'wd-bytes') + 32. ^1].
+    t = 9 ifTrue: [n := self wdVarint. (n < 0 or: [(n > 64) or: [n > ((Lisp at: 'wd-end') - (Lisp at: 'wd-pos'))]]) ifTrue: [^0]. (Float read: (Lisp at: 'wd-base') + (Lisp at: 'wd-pos') count: n) = -1 ifTrue: [^0]. Lisp at: 'wd-pos' put: (Lisp at: 'wd-pos') + n. Lisp at: 'wd-bytes' put: (Lisp at: 'wd-bytes') + 32. ^1].
+    t = 10 ifTrue: [n := self wdVarint. (n < 0 or: [((n quo: 2) > (Lisp at: 'lg-max')) or: [(n quo: 2) > ((Lisp at: 'wd-end') - (Lisp at: 'wd-pos'))]]) ifTrue: [^0]. Lisp at: 'wd-pos' put: (Lisp at: 'wd-pos') + (n quo: 2). Lisp at: 'wd-bytes' put: (Lisp at: 'wd-bytes') + (Lisp call: 'lg-room' with: (n quo: 2)). ^1].
+    t = 6 ifTrue: [n := self wdVarint. (n < 0 or: [n > ((Lisp at: 'wd-end') - (Lisp at: 'wd-pos'))]) ifTrue: [^0]. Lisp at: 'wd-bytes' put: ((Lisp at: 'wd-bytes') + 32) + (8 * n). [ok and: [i < n]] whileTrue: [ok := self wdScan: d + 1. i := i + 1]. ^ok].
+    ^0
+  ]
+  SysRtWorld class >> wdBytesObj: cls n: n [
+    <lisp: 'wd-bytes-obj'>
+    <returns: 'Oop'>
+    <arg: #cls type: 'Oop'>
+    | o |
+    o := Lisp call: 'oop-alloc' with: cls with: self fmtBytes with: n.
+    Lisp call: 'memcpy' with: o + 24 with: (Lisp at: 'wd-base') + (Lisp at: 'wd-pos') with: n.
+    Lisp at: 'wd-pos' put: (Lisp at: 'wd-pos') + n.
+    ^o
+  ]
+  SysRtWorld class >> wdBuild [
+    <lisp: 'wd-build'>
+    <returns: 'Oop'>
+    | t n i w o a |
+    t := self wdByte.
+    n := 0.
+    i := 0.
+    t = 0 ifTrue: [^(Lisp at: 'st-nil')].
+    t = 1 ifTrue: [^(Lisp at: 'st-true')].
+    t = 2 ifTrue: [^(Lisp at: 'st-false')].
+    t = 3 ifTrue: [^self stInt: (self wdZigzag)].
+    t = 4 ifTrue: [^self wdBytesObj: (Lisp at: 'cls-string') n: (self wdVarint)].
+    t = 8 ifTrue: [^self wdBytesObj: (Lisp at: 'cls-bytearray') n: (self wdVarint)].
+    t = 5 ifTrue: [n := self wdVarint. (Lisp at: 'wire-sym-b') = 0 ifTrue: [Lisp at: 'wire-sym-b' put: (Lisp call: 'sb-new')]. Memory at: (Lisp at: 'wire-sym-b') + 8 put: 0. Lisp call: 'sb-putn!' with: (Lisp at: 'wire-sym-b') with: (Lisp at: 'wd-base') + (Lisp at: 'wd-pos') with: n. Lisp call: 'sb-putc!' with: (Lisp at: 'wire-sym-b') with: 0. Lisp at: 'wd-pos' put: (Lisp at: 'wd-pos') + n. ^Lisp call: 'st-symbol' with: (Lisp call: 'sb-str' with: (Lisp at: 'wire-sym-b'))].
+    t = 7 ifTrue: [^Lisp call: 'st-char' with: (self wdVarint)].
+    t = 9 ifTrue: [n := self wdVarint. w := Float read: (Lisp at: 'wd-base') + (Lisp at: 'wd-pos') count: n. Lisp at: 'wd-pos' put: (Lisp at: 'wd-pos') + n. ^Lisp call: 'float-obj' with: w].
+    t = 10 ifTrue: [n := self wdVarint. o := Lisp call: 'lg-make' with: (Lisp at: 'wd-base') + (Lisp at: 'wd-pos') with: (n quo: 2) with: (n rem: 2) = 1. Lisp at: 'wd-pos' put: (Lisp at: 'wd-pos') + (n quo: 2). ^o].
+    n := self wdVarint.
+    a := Lisp call: 'oop-alloc' with: (Lisp at: 'cls-array') with: self fmtPtr with: n.
+    [i < n] whileTrue: [Lisp call: 'oop-at-put!' with: a with: i with: (self wdBuild). i := i + 1].
+    ^a
+  ]
+  SysRtWorld class >> wireTag: b c: c [
+    <lisp: 'wire-tag!'>
+    <arg: #c type: 'Oop'>
+    | k |
+    ((self isInt: c) or: [((self oopClass: c) ~= (Lisp at: 'cls-character')) or: [(self isInt: (self oopAt: c i: 0)) not]]) ifTrue: [^0].
+    k := self intVal: (self oopAt: c i: 0).
+    (k < 0 or: [k > 127]) ifTrue: [^0].
+    Lisp call: 'sb-putc!' with: b with: k.
+    ^1
+  ]
+  SysRtWorld class >> wirePrim: n argc: argc [
+    <lisp: 'wire-prim!'>
+    | k s s2 from |
+    n = 284 ifTrue: [(Lisp at: 'wire-buf') = 0 ifTrue: [Lisp at: 'wire-buf' put: (Lisp call: 'sb-new')]. Memory at: (Lisp at: 'wire-buf') + 8 put: 0. (argc = 2 and: [(self wireTag: (Lisp at: 'wire-buf') c: (self arg: argc i: 2)) = 0]) ifTrue: [^0]. (self vmwWire: (Lisp at: 'wire-buf') v: (self arg: argc i: 1) d: 0) = 0 ifTrue: [^0]. k := Lisp call: 'sb-len' with: (Lisp at: 'wire-buf'). Lisp call: 'gc-ensure!' with: k + 64. s := Lisp call: 'oop-alloc' with: (Lisp at: 'cls-string') with: self fmtBytes with: k. Lisp call: 'memcpy' with: s + 24 with: (Lisp call: 'sb-str' with: (Lisp at: 'wire-buf')) with: k. ^self primReturn: argc v: s].
+    n = 285 ifTrue: [s2 := self arg: argc i: 1. from := argc = 2 ifTrue: [self arg: argc i: 2] ifFalse: [self stInt: 1]. ((self isInt: s2) or: [((self oopClass: s2) ~= (Lisp at: 'cls-string')) or: [((self isInt: from) not) or: [((self intVal: from) < 1) or: [(self intVal: from) > ((self oopSize: s2) + 1)]]]]) ifTrue: [^0]. Lisp at: 'wd-base' put: (((s2 + 23) + (self intVal: from)) as: 'Word'). Lisp at: 'wd-pos' put: 0. Lisp at: 'wd-end' put: (self oopSize: s2) - ((self intVal: from) - 1). Lisp at: 'wd-count' put: 0. Lisp at: 'wd-bytes' put: 0. Lisp at: 'wd-ok' put: 1. ((self wdScan: 0) = 0 or: [(Lisp at: 'wd-pos') < (Lisp at: 'wd-end')]) ifTrue: [^0]. Lisp call: 'gc-ensure!' with: (Lisp at: 'wd-bytes') + 64. s2 := self arg: argc i: 1. from := argc = 2 ifTrue: [self arg: argc i: 2] ifFalse: [self stInt: 1]. Lisp at: 'wd-base' put: (((s2 + 23) + (self intVal: from)) as: 'Word'). Lisp at: 'wd-pos' put: 0. Lisp at: 'wd-ok' put: 1. ^self primReturn: argc v: (self wdBuild)].
+    ^(Lisp at: 'prim-unknown')
+  ]
+  SysRtWorld class >> weakPrim: n argc: argc [
+    <lisp: 'weak-prim!'>
+    | i i2 s old |
+    n = 286 ifTrue: [^self primReturn: argc v: (self stInt: (Lisp call: 'weak-new!' with: (self arg: argc i: 1)))].
+    n = 287 ifTrue: [i := self arg: argc i: 1. ((self isInt: i) and: [Lisp call: 'weak-valid?' with: (self intVal: i)]) ifTrue: [^self primReturn: argc v: ((Lisp call: 'weak-get' with: (self intVal: i)) as: 'Oop')]. ^0].
+    n = 288 ifTrue: [i2 := self arg: argc i: 1. ((self isInt: i2) and: [Lisp call: 'weak-valid?' with: (self intVal: i2)]) ifTrue: [Lisp call: 'weak-free!' with: (self intVal: i2). ^self primReturn: argc v: (Lisp at: 'st-nil')]. ^0].
+    n = 289 ifTrue: [s := self arg: argc i: 1. old := (Lisp at: 'weak-sem'). (self isImm: s) ifTrue: [^0]. Lisp at: 'weak-sem' put: (s = (Lisp at: 'st-nil') ifTrue: [0] ifFalse: [s]). ^self primReturn: argc v: (old ifTrue: [old] ifFalse: [(Lisp at: 'st-nil')])].
+    n = 290 ifTrue: [^self primReturn: argc v: (self stInt: (Lisp at: 'weak-cleared'))].
+    ^(Lisp at: 'prim-unknown')
+  ]
+  SysRtWorld class >> runPrim10: n argc: argc [
+    <lisp: 'run-prim10!'>
+    | r v |
+    n = 280 ifTrue: [r := Lisp call: 'region-enter!'. v := 0. v := self runPrim10In: n argc: argc. Lisp call: 'region-leave!' with: r. ^v].
+    ^self runPrim10In: n argc: argc
+  ]
+  SysRtWorld class >> runPrim10In: n argc: argc [
+    <lisp: 'run-prim10-in!'>
+    | a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b2 e m2 c o2 a2 z items args i bad x src r3 rcv m3 i2 k5 ok mx e2 |
+    n caseOf: {[#(286 287 288 289 290)] -> [^self weakPrim: n argc: argc]. [#(292 293 294 295 296)] -> [^Lisp call: 'step-prim!' with: n with: argc]. [291] -> [a := self arg: argc i: 1. b := self arg: argc i: 2. ((self isInt: a) not or: [(self isInt: b) not]) ifTrue: [^0]. s := Lisp call: 'sb-new'. Lisp call: 'sb-uint!' with: s with: (self intVal: a). Lisp call: 'sb-putc!' with: s with: 32. Lisp call: 'sb-uint!' with: s with: (self intVal: b). (Sys op: 84 p1: (Lisp call: 'sb-str' with: s) l1: (Lisp call: 'sb-len' with: s) p2: 0 l2: 0) < 0 ifTrue: [^self primReturn: argc v: (Lisp at: 'st-nil')]. k := Sys op: 20 p1: 0 l1: 0 p2: 0 l2: 0. Lisp call: 'gc-ensure!' with: k + 64. r := Lisp call: 'oop-alloc' with: (Lisp at: 'cls-string') with: self fmtBytes with: k. Sys op: 21 p1: r + 24 l1: k p2: 0 l2: 0. ^self primReturn: argc v: r]. [#(284 285)] -> [^self wirePrim: n argc: argc]. [300] -> [op := self arg: argc i: 1. t := self arg: argc i: 2. ((self isInt: op) and: [(self intVal: op) = 91]) ifTrue: [^self primReturn: argc v: (self stInt: (self vmwDigest))]. ((self isInt: op) and: [(self intVal: op) = 93]) ifTrue: [^self vmwSnapshotOp: argc]. ((self isInt: op) not or: [(((self intVal: op) = 86 or: [((self intVal: op) = 87) or: [(self intVal: op) = 92]]) not) or: [(self isVmwStr: t) not]]) ifTrue: [^0]. ^self primReturn: argc v: (self stInt: (Sys op: (self intVal: op) p1: t + 24 l1: (self oopSize: t) p2: 0 l2: 0))]. [272] -> [o := self arg: argc i: 1. (self isVmwStr: o) not ifTrue: [^0]. r2 := self vmwSpawn: (self arg: argc i: 1). ^self primReturn: argc v: (r2 < 0 ifTrue: [(Lisp at: 'st-nil')] ifFalse: [self stInt: r2])]. [273] -> [id := self arg: argc i: 1. m := self arg: argc i: 2. ((self isInt: id) not or: [((self intVal: id) < 0) or: [(self isVmwStr: m) not]]) ifTrue: [^0]. ^self primReturn: argc v: (self stInt: (self vmwSysId: (Lisp at: 'vmw-op-send') id: (self intVal: id) p: ((m + 24) as: 'Word') l: (self oopSize: m)))]. [274] -> [id2 := self arg: argc i: 1. ((self isInt: id2) not or: [(self intVal: id2) < 0]) ifTrue: [^0]. k2 := self vmwSysId: (Lisp at: 'vmw-op-recv') id: (self intVal: id2) p: 0 l: 0. k2 < 0 ifTrue: [^self primReturn: argc v: (self stInt: k2)]. Lisp call: 'gc-ensure!' with: k2 + 64. s2 := Lisp call: 'oop-alloc' with: (Lisp at: 'cls-string') with: self fmtBytes with: k2. Sys op: (Lisp at: 'vmw-op-fetch') p1: s2 + 24 l1: k2 p2: 0 l2: 0. ^self primReturn: argc v: s2]. [275] -> [id3 := self arg: argc i: 1. detail := argc = 2 ifTrue: [(self arg: argc i: 2) = (Lisp at: 'st-true')] ifFalse: [0]. (self isInt: id3) not ifTrue: [^0]. ^self primReturn: argc v: (self stInt: (self vmwSysId: (Lisp at: 'vmw-op-state') id: (self intVal: id3) p: (detail ifTrue: ['1'] ifFalse: [0]) l: (detail ifTrue: [1] ifFalse: [0])))]. [276] -> [id4 := self arg: argc i: 1. (self isInt: id4) not ifTrue: [^0]. ^self primReturn: argc v: (self stInt: (self vmwSysId: (Lisp at: 'vmw-op-kill') id: (self intVal: id4) p: 0 l: 0))]. [277] -> [id5 := self arg: argc i: 1. (self isInt: id5) not ifTrue: [^0]. bits := self vmwSysId: (Lisp at: 'vmw-op-state') id: (self intVal: id5) p: 0 l: 0. (bits < 0 or: [(bits bitAnd: 8) = 0]) ifTrue: [^self primReturn: argc v: (Lisp at: 'st-nil')]. k3 := Sys op: (Lisp at: 'vmw-op-len') p1: 0 l1: 0 p2: 0 l2: 0. Lisp call: 'gc-ensure!' with: k3 + 64. s3 := Lisp call: 'oop-alloc' with: (Lisp at: 'cls-string') with: self fmtBytes with: k3. Sys op: (Lisp at: 'vmw-op-fetch') p1: s3 + 24 l1: k3 p2: 0 l2: 0. ^self primReturn: argc v: s3]. [278] -> [id6 := self arg: argc i: 1. k4 := self arg: argc i: 2. ((self isInt: id6) not or: [k4 ~= (Lisp at: 'st-nil') and: [((self isInt: k4) and: [(self intVal: k4) >= 0]) not]]) ifTrue: [^0]. b2 := Lisp call: 'sb-new'. Lisp call: 'sb-int!' with: b2 with: (self intVal: id6). Lisp call: 'sb-putc!' with: b2 with: 32. k4 = (Lisp at: 'st-nil') ifTrue: [Lisp call: 'sb-putc!' with: b2 with: 45] ifFalse: [Lisp call: 'sb-int!' with: b2 with: (self intVal: k4)]. ^self primReturn: argc v: (self stInt: (Sys op: (Lisp at: 'vmw-op-budget') p1: (Lisp call: 'sb-str' with: b2) l1: (Lisp call: 'sb-len' with: b2) p2: 0 l2: 0))]. [279] -> [Lisp at: 'vmw-sealed' put: 1. ^self primReturn: argc v: (Lisp at: 'st-true')]. [280] -> [(self isVmwStr: (self arg: argc i: 1)) ifTrue: [Lisp call: 'gc-ensure!' with: 65536 + (64 * (self oopSize: (self arg: argc i: 1))). e := Lisp call: 'parse-doit-source' with: (Lisp call: 'oop-cstr' with: (self arg: argc i: 1)). e = 0 ifTrue: [^self primReturn: argc v: (Lisp call: 'compile-error-array' with: (Lisp at: 'pe-line') with: (Lisp at: 'pe-msg'))]. m2 := Lisp call: 'compile-doit-for!' with: (Lisp at: 'cls-undefined') with: (Memory at: e + 8) with: (Memory at: e + 16). m2 = 0 ifTrue: [^self primReturn: argc v: (Lisp call: 'compile-error-array' with: (Lisp at: 'cg-err-line') with: (Lisp at: 'cg-msg'))]. Lisp call: 'oop-at-put!' with: m2 with: self mSource with: (self arg: argc i: 1). ^self primReturn: argc v: m2]. ^0]. [281] -> [^self primReturn: argc v: (self stInt: (Lisp at: 'heap-ptr'))]. [282] -> [c := self arg: argc i: 1. c = (self stInt: 5) ifTrue: [Sys trap: 5. ^0]. Sys trap: 4. ^0]. [283] -> [o2 := self arg: argc i: 1. a2 := self arg: argc i: 2. z := self arg: argc i: 3. ((self isVmwStr: o2) not or: [(self isInt: a2) or: [((self oopClass: a2) ~= (Lisp at: 'cls-array')) or: [(self isInt: z) not]]]) ifTrue: [^0]. items := Lisp call: 'sb-new'. args := Lisp call: 'sb-new'. i := 0. bad := 0. Lisp call: 'sb-int!' with: items with: (self intVal: z). [i < (self oopSize: a2)] whileTrue: [x := self oopAt: a2 i: i. ((self isVmwStr: x) and: [(self oopClass: x) = (Lisp at: 'cls-symbol')]) ifTrue: [src := self kernelSource: (Lisp call: 'oop-cstr' with: x). src ifTrue: [Lisp call: 'sb-putc!' with: items with: 0. Lisp call: 'sb-puts!' with: items with: (Lisp call: 'oop-cstr' with: x). Lisp call: 'sb-putc!' with: items with: 0. Lisp call: 'sb-puts!' with: items with: src] ifFalse: [bad := 1]] ifFalse: [(self isVmwStr: x) ifTrue: [Lisp call: 'sb-putc!' with: items with: 0. Lisp call: 'sb-putc!' with: items with: 0. Lisp call: 'sb-putn!' with: items with: x + 24 with: (self oopSize: x)] ifFalse: [bad := 1]]. i := i + 1]. Lisp call: 'sb-puts!' with: args with: 'fresh '. Lisp call: 'sb-putn!' with: args with: o2 + 24 with: (self oopSize: o2). bad ifTrue: [^0]. r3 := Sys op: (Lisp at: 'vmw-op-spawn') p1: (Lisp call: 'sb-str' with: args) l1: (Lisp call: 'sb-len' with: args) p2: (Lisp call: 'sb-str' with: items) l2: (Lisp call: 'sb-len' with: items). ^self primReturn: argc v: (r3 < 0 ifTrue: [(Lisp at: 'st-nil')] ifFalse: [self stInt: r3])]. [297] -> [rcv := self arg: argc i: 0. m3 := self arg: argc i: 1. ((self isInt: rcv) or: [((self oopClass: rcv) ~= (Lisp at: 'cls-array')) or: [(self isInt: m3) not]]) ifTrue: [^0]. i2 := 0. k5 := self oopSize: rcv. ok := 1. mx := self intVal: m3. [ok and: [i2 < k5]] whileTrue: [e2 := self oopAt: rcv i: i2. ((self isInt: e2) or: [((self oopClass: e2) ~= (Lisp at: 'cls-string')) or: [(self oopSize: e2) > mx]]) ifTrue: [ok := 0]. i2 := i2 + 1]. ^self primReturn: argc v: (ok ifTrue: [(Lisp at: 'st-true')] ifFalse: [(Lisp at: 'st-false')])]} otherwise: [^(Lisp at: 'prim-unknown')]
+  ]
+  SysRtWorld class >> isImm: o [
+    <inline>
+    <arg: #o type: 'Oop'>
+    ^o bitAnd: 3
+  ]
+  SysRtWorld class >> oopFmt: o [
+    <inline>
+    <arg: #o type: 'Oop'>
+    ^(Memory at: o + 16) bitAnd: 3
+  ]
+  SysRtWorld class >> oopAt: o i: i [
+    <inline>
+    <arg: #o type: 'Oop'>
+    <returns: 'Oop'>
+    ^(Memory at: o + ((i + 3) * 8)) as: 'Oop'
+  ]
+  SysRtWorld class >> stBool: b [
+    <inline>
+    <returns: 'Oop'>
+    ^b ifTrue: [Lisp at: 'st-true'] ifFalse: [Lisp at: 'st-false']
+  ]
+  SysRtWorld class >> isPtr: o [
+    <inline>
+    <arg: #o type: 'Oop'>
+    ^(o bitAnd: 3) not
+  ]
+  SysRtWorld class >> isInt: o [
+    <inline>
+    <arg: #o type: 'Oop'>
+    ^o bitAnd: 1
+  ]
+  SysRtWorld class >> oopByteAt: o i: i [
+    <inline>
+    <arg: #o type: 'Oop'>
+    ^Memory u8At: (o + 24) + i
+  ]
+  SysRtWorld class >> ctxAtPut: o i: i v: v [
+    <inline>
+    <barrier>
+    <arg: #o type: 'Oop'>
+    <arg: #v type: 'Oop'>
+    ^Memory at: o + ((i + 3) * 8) put: v
+  ]
+  SysRtWorld class >> max: a b: b [
+    <inline>
+    ^a > b ifTrue: [a] ifFalse: [b]
+  ]
+  SysRtWorld class >> intVal: o [
+    <inline>
+    <arg: #o type: 'Oop'>
+    ^o >> 1
+  ]
+  SysRtWorld class >> arg: argc i: i [
+    <inline>
+    <returns: 'Oop'>
+    ^self oopAt: (Lisp at: 'ip-ctx') i: (self argSlot: argc i: i)
+  ]
+  SysRtWorld class >> argSlot: argc i: i [
+    <inline>
+    ^(Lisp at: 'ip-sp') - ((argc - i) + 1)
+  ]
+  SysRtWorld class >> push: v [
+    <arg: #v type: 'Oop'>
+    self ctxAtPut: (Lisp at: 'ip-ctx') i: (Lisp at: 'ip-sp') v: v.
+    Lisp at: 'ip-sp' put: (Lisp at: 'ip-sp') + 1
+  ]
+  SysRtWorld class >> oopSize: o [
+    <inline>
+    <arg: #o type: 'Oop'>
+    ^(Memory at: o + 16) >> 8
+  ]
+  SysRtWorld class >> min: a b: b [
+    <inline>
+    ^a < b ifTrue: [a] ifFalse: [b]
+  ]
+  SysRtWorld class >> isFloat: o [
+    <inline>
+    <arg: #o type: 'Oop'>
+    ^(o bitAnd: 7) = 2
+  ]
+  SysRtWorld class >> oopClass: o [
+    <inline>
+    <arg: #o type: 'Oop'>
+    <returns: 'Oop'>
+    ^(o bitAnd: 3) = 0 ifTrue: [(Memory at: o) as: 'Oop'] ifFalse: [(o bitAnd: 1) = 1 ifTrue: [Lisp at: 'cls-smallint'] ifFalse: [Lisp at: 'cls-smallfloat']]
+  ]
+  SysRtWorld class >> oopByteAtPut: o i: i v: v [
+    <inline>
+    <arg: #o type: 'Oop'>
+    ^Memory u8At: (o + 24) + i put: v
+  ]
+  SysRtWorld class >> stInt: n [
+    <inline>
+    <returns: 'Oop'>
+    ^((n << 1) bitOr: 1) as: 'Oop'
+  ]
+  SysRtWorld class >> primReturn: argc v: v [
+    <inline>
+    <arg: #v type: 'Oop'>
+    Lisp at: 'ip-sp' put: (Lisp at: 'ip-sp') - (argc + 1).
+    self push: v.
+    ^1
+  ]
+  SysRtWorld class >> bootOpItem [ <constant> ^60 ]
+  SysRtWorld class >> fmtBytes [ <constant> ^1 ]
+  SysRtWorld class >> mSource [ <constant> ^8 ]
+  SysRtWorld class >> bootOpFetch [ <constant> ^21 ]
+  SysRtWorld class >> fmtPtr [ <constant> ^0 ]
+]
+written gc-runaway-fatal
+written gc-trigger
+written ip-sp
+written kernel-load-rank
+written kernel-object-only
+written kernel-recompile
+written kernel-sources
+written load-capture
+written load-ok
+written load-unit
+written low-space-sem
+written low-space-spare-on
+written ol-limit
+written opt-countdown
+written opt-qn
+written opt-sem
+written opt-threshold
+written st-abort
+written st-compiler
+written st-idle-proc
+written st-input-sem
+written st-next-deadline
+written st-result
+written sth-end
+written sth-max
+written stjit-profiling
+written vmw-booted
+written vmw-child
+written vmw-num
+written vmw-out
+written vmw-reply
+written vmw-sealed
+written wd-base
+written wd-bytes
+written wd-count
+written wd-end
+written wd-ok
+written wd-pos
+written weak-sem
+written wire-buf
+written wire-sym-b
+function st-putc 1 2 6
+params c
+locals
+ line 4
+ pushGlobal vmw-out
+ load
+ jf 1
+ line 4
+ pushGlobal vmw-out
+ load
+ loadLocal -1
+ call sb-putc! 2
+ ret 1
+ label 1
+ label 2
+ line 5
+ loadLocal -1
+ putChar
+ push 0
+ ret 1
+end
+function st-puts 1 7 12
+params s
+locals i
+ alloc 1
+ line 10
+ push 0
+ storeLocal 0
+ line 11
+ label 1
+ loadLocal -1
+ loadLocal 0
+ add
+ load8
+ jf 2
+ line 11
+ loadLocal -1
+ loadLocal 0
+ add
+ load8
+ call st-putc 1
+ pop
+ line 11
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ push 0
+ ret 1
+end
+function st-fatal! 1 13 18
+params code
+locals
+ line 15
+ loadLocal -1
+ push 2
+ eq
+ jf 1
+ line 15
+ trap 2
+ line 15
+ push 0
+ ret 1
+ label 1
+ label 2
+ line 16
+ loadLocal -1
+ push 3
+ eq
+ jf 3
+ line 16
+ trap 3
+ line 16
+ push 0
+ ret 1
+ label 3
+ label 4
+ line 17
+ trap 9
+ push 0
+ ret 1
+end
+function world-sealed-denied? 1 19 22
+params n
+locals
+ line 21
+ loadLocal -1
+ push 74
+ eq
+ dup
+ jt 1
+ pop
+ line 21
+ loadLocal -1
+ push 77
+ eq
+ dup
+ jt 2
+ pop
+ line 21
+ loadLocal -1
+ push 80
+ eq
+ dup
+ jt 3
+ pop
+ line 21
+ loadLocal -1
+ push 140
+ eq
+ dup
+ jt 4
+ pop
+ line 21
+ loadLocal -1
+ push 142
+ eq
+ dup
+ jt 5
+ pop
+ line 21
+ loadLocal -1
+ push 143
+ eq
+ dup
+ jt 6
+ pop
+ line 21
+ loadLocal -1
+ push 185
+ gte
+ jf 9
+ line 21
+ loadLocal -1
+ push 188
+ lte
+ jump 8
+ label 9
+ push 0
+ label 8
+ dup
+ jt 7
+ pop
+ line 21
+ loadLocal -1
+ push 205
+ eq
+ dup
+ jt 10
+ pop
+ line 21
+ loadLocal -1
+ push 237
+ eq
+ dup
+ jt 11
+ pop
+ line 21
+ loadLocal -1
+ push 238
+ eq
+ dup
+ jt 12
+ pop
+ line 21
+ loadLocal -1
+ push 241
+ eq
+ label 12
+ label 11
+ label 10
+ label 7
+ label 6
+ label 5
+ label 4
+ label 3
+ label 2
+ label 1
+ ret 1
+end
+function kernel-source-note! 2 23 28
+params name src
+locals
+ line 25
+ pushGlobal kernel-sources
+ load
+ push 0
+ eq
+ jf 1
+ line 25
+ pushGlobal kernel-sources
+ call vec-new 0
+ store
+ label 1
+ label 2
+ line 26
+ pushGlobal kernel-sources
+ load
+ loadLocal -2
+ call vec-push! 2
+ pop
+ line 27
+ pushGlobal kernel-sources
+ load
+ loadLocal -1
+ call vec-push! 2
+ ret 1
+end
+function st-load-kernel! 2 29 33
+params name src
+locals
+ line 31
+ loadLocal -2
+ loadLocal -1
+ call kernel-source-note! 2
+ pop
+ line 32
+ loadLocal -2
+ loadLocal -1
+ call st-load-kernel-source! 2
+ ret 1
+end
+function st-load-kernel-source! 2 34 41
+params name src
+locals r
+ alloc 1
+ line 37
+ pushGlobal load-unit
+ loadLocal -2
+ store
+ line 38
+ loadLocal -1
+ call st-load! 1
+ storeLocal 0
+ line 39
+ pushGlobal load-unit
+ push 0
+ store
+ line 40
+ loadLocal 0
+ ret 1
+end
+function kernel-object-item 0 42 51
+params
+locals len buf
+ alloc 2
+ line 45
+ pushStr 6b
+ push 1
+ push 0
+ push 0
+ push 60
+ sys
+ storeLocal 0
+ line 46
+ loadLocal 0
+ push 0
+ lt
+ jf 1
+ line 46
+ push 0
+ ret 1
+ label 1
+ label 2
+ line 47
+ loadLocal 0
+ push 1
+ add
+ call xmalloc 1
+ storeLocal 1
+ line 48
+ loadLocal 1
+ loadLocal 0
+ push 0
+ push 0
+ push 21
+ sys
+ pop
+ line 49
+ loadLocal 1
+ loadLocal 0
+ add
+ push 0
+ store8
+ line 50
+ loadLocal 1
+ ret 1
+end
+function kernel-recompile-note! 1 52 56
+params i
+locals
+ line 54
+ pushGlobal kernel-recompile
+ load
+ push 0
+ eq
+ jf 1
+ line 54
+ pushGlobal kernel-recompile
+ call vec-new 0
+ store
+ label 1
+ label 2
+ line 55
+ pushGlobal kernel-recompile
+ load
+ loadLocal -1
+ call vec-push! 2
+ ret 1
+end
+function kernel-loader 0 57 61
+params
+locals oopAt:i:/o
+ alloc 1
+ line 60
+ pushStr 53744c6f61646572
+ call global-find 1
+ storeLocal 0
+ loadLocal 0
+ push 32
+ add
+ load
+ ret 1
+end
+function kernel-reload! 1 62 67
+params src
+locals oopAt:i:/o oopAt:i:/o
+ alloc 2
+ line 64
+ pushStr 53744c6f61646572
+ call global-find 1
+ push 0
+ eq
+ jf 1
+ line 64
+ push 0
+ pushStr 6e6f20536d616c6c74616c6b20636f6d70696c657220696e2074686973206b65726e656c3a207468652066696c652063616e6e6f7420626520636f6d70696c6564
+ call load-error! 2
+ pop
+ line 64
+ push 0
+ ret 1
+ label 1
+ label 2
+ line 65
+ pushStr 53744c6f61646572
+ call global-find 1
+ storeLocal 0
+ loadLocal 0
+ push 32
+ add
+ load
+ pushStr 726573706f6e6473546f3a
+ call st-symbol 1
+ pushStr 72656c6f61644b65726e656c46696c653a
+ call st-symbol 1
+ call st-send1 3
+ pushGlobal st-true
+ load
+ eq
+ jf 3
+ line 65
+ pushStr 53744c6f61646572
+ call global-find 1
+ storeLocal 1
+ loadLocal 1
+ push 32
+ add
+ load
+ pushStr 72656c6f61644b65726e656c46696c653a
+ call st-symbol 1
+ loadLocal -1
+ call st-string 1
+ call st-send1 3
+ pushGlobal st-true
+ load
+ eq
+ jf 5
+ line 65
+ push 1
+ ret 1
+ label 5
+ label 6
+ line 65
+ push 0
+ ret 1
+ label 3
+ label 4
+ line 66
+ loadLocal -1
+ call st-load-by-smalltalk! 1
+ ret 1
+end
+function st-load-kernel-items! 1 68 74
+params nk
+locals i
+ alloc 1
+ line 71
+ push 0
+ storeLocal 0
+ line 72
+ label 1
+ loadLocal 0
+ loadLocal -1
+ lt
+ jf 2
+ line 72
+ push 1
+ push 2
+ loadLocal 0
+ mul
+ add
+ call boot-item 1
+ push 2
+ push 2
+ loadLocal 0
+ mul
+ add
+ call boot-item 1
+ call kernel-source-note! 2
+ pop
+ line 72
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ line 73
+ call st-load-noted-kernel! 0
+ ret 1
+end
+function st-load-noted-kernel! 0 75 86
+params
+locals i r obj nk k
+ alloc 5
+ line 78
+ push 0
+ storeLocal 0
+ line 79
+ push -1
+ storeLocal 1
+ line 80
+ call kernel-object-item 0
+ storeLocal 2
+ line 81
+ pushGlobal kernel-sources
+ load
+ jf 1
+ line 81
+ pushGlobal kernel-sources
+ load
+ push 8
+ add
+ load
+ push 2
+ div
+ jump 2
+ label 1
+ line 81
+ push 0
+ label 2
+ storeLocal 3
+ line 82
+ loadLocal 2
+ jf 3
+ line 82
+ loadLocal 2
+ call kernel-object-load! 1
+ storeLocal 1
+ label 3
+ label 4
+ line 83
+ loadLocal 1
+ push 0
+ lt
+ jf 5
+ line 83
+ push 1
+ storeLocal 1
+ line 83
+ push 0
+ storeLocal 0
+ line 83
+ label 7
+ loadLocal 1
+ push 1
+ eq
+ jf 8
+ loadLocal 0
+ loadLocal 3
+ lt
+ jf 8
+ line 83
+ pushGlobal kernel-load-rank
+ loadLocal 0
+ push 1
+ add
+ store
+ line 83
+ pushGlobal kernel-sources
+ load
+ push 2
+ loadLocal 0
+ mul
+ call vec-get 2
+ pushGlobal kernel-sources
+ load
+ push 1
+ push 2
+ loadLocal 0
+ mul
+ add
+ call vec-get 2
+ call st-load-kernel-source! 2
+ storeLocal 1
+ line 83
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 7
+ label 8
+ jump 6
+ label 5
+ line 83
+ loadLocal 1
+ push 1
+ eq
+ jf 9
+ pushGlobal kernel-recompile
+ load
+ jf 9
+ line 83
+ push 0
+ storeLocal 0
+ line 83
+ label 11
+ loadLocal 1
+ push 1
+ eq
+ jf 12
+ loadLocal 0
+ pushGlobal kernel-recompile
+ load
+ push 8
+ add
+ load
+ lt
+ jf 12
+ line 83
+ pushGlobal kernel-recompile
+ load
+ loadLocal 0
+ call vec-get 2
+ storeLocal 4
+ line 83
+ pushGlobal kernel-load-rank
+ loadLocal 4
+ push 1
+ add
+ store
+ line 83
+ pushGlobal load-unit
+ pushGlobal kernel-sources
+ load
+ push 2
+ loadLocal 4
+ mul
+ call vec-get 2
+ store
+ line 83
+ pushGlobal kernel-sources
+ load
+ push 1
+ push 2
+ loadLocal 4
+ mul
+ add
+ call vec-get 2
+ call kernel-reload! 1
+ storeLocal 1
+ line 83
+ pushGlobal load-unit
+ push 0
+ store
+ line 83
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 11
+ label 12
+ line 83
+ loadLocal 1
+ push 1
+ eq
+ jf 13
+ line 83
+ loadLocal 2
+ pushGlobal kernel-recompile
+ load
+ push 0
+ call vec-get 2
+ call kernel-object-replay! 2
+ storeLocal 1
+ label 13
+ label 14
+ label 9
+ label 10
+ label 6
+ line 84
+ loadLocal 2
+ jf 15
+ line 84
+ loadLocal 2
+ call free 1
+ pop
+ label 15
+ label 16
+ line 85
+ loadLocal 1
+ ret 1
+end
+function st-kernel-loaded! 0 87 95
+params
+locals g
+ alloc 1
+ line 91
+ call proxy-class 0
+ pop
+ line 92
+ pushStr 53797374656d4f7267616e697a6174696f6e
+ call global-find 1
+ storeLocal 0
+ line 93
+ loadLocal 0
+ push 0
+ neq
+ jf 1
+ loadLocal 0
+ push 32
+ add
+ load
+ pushGlobal st-nil
+ load
+ neq
+ jf 1
+ line 93
+ loadLocal 0
+ push 32
+ add
+ load
+ pushStr 6162736f72624c6f61646564
+ call st-symbol 1
+ call st-send0 2
+ ret 1
+ label 1
+ label 2
+ line 94
+ push 0
+ ret 1
+end
+function kernel-source 1 96 103
+params name
+locals i r
+ alloc 2
+ line 99
+ push 0
+ storeLocal 0
+ line 100
+ push 0
+ storeLocal 1
+ line 101
+ label 1
+ loadLocal 1
+ push 0
+ eq
+ jf 2
+ pushGlobal kernel-sources
+ load
+ jf 2
+ loadLocal 0
+ pushGlobal kernel-sources
+ load
+ push 8
+ add
+ load
+ lt
+ jf 2
+ line 101
+ pushGlobal kernel-sources
+ load
+ loadLocal 0
+ call vec-get 2
+ loadLocal -1
+ call strcmp 2
+ push 0
+ eq
+ jf 3
+ line 101
+ pushGlobal kernel-sources
+ load
+ loadLocal 0
+ push 1
+ add
+ call vec-get 2
+ storeLocal 1
+ label 3
+ label 4
+ line 101
+ loadLocal 0
+ push 2
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ line 102
+ loadLocal 1
+ ret 1
+end
+function run-prim7! 2 104 108
+params n argc
+locals a nm src count a2 i r s src2 idx ok savedCapture errs savedOk stInt:/n stInt:/n stInt:/n stInt:/n primReturn:v:/v stBool:/b primReturn:v:/v stBool:/b oopAt:i:/o oopAt:i:/i primReturn:v:/v primReturn:v:/v oopAt:i:/o oopAt:i:/i primReturn:v:/v
+ alloc 29
+ line 107
+ loadLocal -2
+ jumpTable 212
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 6
+ jump 8
+ jump 4
+ jump 5
+ jump 3
+ jump 1
+ jump 2
+ label 8
+ line 107
+ pushGlobal prim-unknown
+ load
+ ret 1
+ label 1
+ line 107
+ push 64
+ call gc-ensure! 1
+ pop
+ line 107
+ push 4
+ call array-new 1
+ storeLocal 0
+ line 107
+ loadLocal 0
+ push 0
+ pushGlobal heap-ptr
+ load
+ pushHeap base
+ sub
+ call mfree-total 0
+ sub
+ storeLocal 14
+ loadLocal 14
+ push 1
+ shl
+ push 1
+ or
+ call oop-at-put! 3
+ pop
+ line 107
+ loadLocal 0
+ push 1
+ pushHeap end
+ pushGlobal heap-ptr
+ load
+ sub
+ call mfree-total 0
+ add
+ storeLocal 15
+ loadLocal 15
+ push 1
+ shl
+ push 1
+ or
+ call oop-at-put! 3
+ pop
+ line 107
+ loadLocal 0
+ push 2
+ call dbg-code-size 0
+ storeLocal 16
+ loadLocal 16
+ push 1
+ shl
+ push 1
+ or
+ call oop-at-put! 3
+ pop
+ line 107
+ loadLocal 0
+ push 3
+ call mfree-total 0
+ storeLocal 17
+ loadLocal 17
+ push 1
+ shl
+ push 1
+ or
+ call oop-at-put! 3
+ pop
+ line 107
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 0
+ call SysRtWorld>>push: 1
+ pop
+ push 1
+ ret 1
+ label 2
+ line 107
+ pushGlobal st-boot-template
+ load
+ storeLocal 19
+ loadLocal 19
+ jf 9
+ pushGlobal st-true
+ load
+ jump 10
+ label 9
+ pushGlobal st-false
+ load
+ label 10
+ storeLocal 18
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 18
+ call SysRtWorld>>push: 1
+ pop
+ push 1
+ ret 1
+ label 3
+ line 107
+ pushGlobal vmw-booted
+ load
+ storeLocal 21
+ loadLocal 21
+ jf 11
+ pushGlobal st-true
+ load
+ jump 12
+ label 11
+ pushGlobal st-false
+ load
+ label 12
+ storeLocal 20
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 20
+ call SysRtWorld>>push: 1
+ pop
+ push 1
+ ret 1
+ label 4
+ line 107
+ pushGlobal ip-ctx
+ load
+ storeLocal 22
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ storeLocal 23
+ loadLocal 22
+ loadLocal 23
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 1
+ line 107
+ loadLocal 1
+ call bytes-obj? 1
+ jf 13
+ line 107
+ loadLocal 1
+ call oop-cstr 1
+ call kernel-source 1
+ storeLocal 2
+ line 107
+ loadLocal 2
+ push 0
+ eq
+ jf 15
+ line 107
+ pushGlobal st-nil
+ load
+ storeLocal 24
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 24
+ call SysRtWorld>>push: 1
+ pop
+ push 1
+ ret 1
+ label 15
+ label 16
+ line 107
+ push 64
+ loadLocal 2
+ strLen
+ add
+ call gc-ensure! 1
+ pop
+ line 107
+ loadLocal 2
+ call st-string 1
+ storeLocal 25
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 25
+ call SysRtWorld>>push: 1
+ pop
+ push 1
+ ret 1
+ label 13
+ label 14
+ line 107
+ push 0
+ ret 1
+ label 5
+ line 107
+ pushGlobal kernel-sources
+ load
+ jf 17
+ line 107
+ pushGlobal kernel-sources
+ load
+ push 8
+ add
+ load
+ push 2
+ div
+ jump 18
+ label 17
+ line 107
+ push 0
+ label 18
+ storeLocal 3
+ line 107
+ push 64
+ push 8
+ loadLocal 3
+ mul
+ add
+ push 64
+ loadLocal 3
+ mul
+ add
+ call gc-ensure! 1
+ pop
+ line 107
+ loadLocal 3
+ call array-new 1
+ storeLocal 4
+ line 107
+ push 0
+ storeLocal 5
+ line 107
+ loadLocal 4
+ call root-add! 1
+ pop
+ line 107
+ label 19
+ loadLocal 5
+ loadLocal 3
+ lt
+ jf 20
+ line 107
+ pushGlobal st-roots
+ load
+ push 8
+ add
+ load
+ push 1
+ sub
+ call root-get 1
+ loadLocal 5
+ pushGlobal kernel-sources
+ load
+ push 2
+ loadLocal 5
+ mul
+ call vec-get 2
+ call st-string 1
+ call oop-at-put! 3
+ pop
+ line 107
+ loadLocal 5
+ push 1
+ add
+ storeLocal 5
+ jump 19
+ label 20
+ line 107
+ pushGlobal st-roots
+ load
+ push 8
+ add
+ load
+ push 1
+ sub
+ call root-get 1
+ storeLocal 6
+ line 107
+ pushGlobal st-roots
+ load
+ push 8
+ add
+ pushGlobal st-roots
+ load
+ push 8
+ add
+ load
+ push 1
+ sub
+ store
+ line 107
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 6
+ call SysRtWorld>>push: 1
+ pop
+ push 1
+ ret 1
+ label 6
+ line 107
+ pushGlobal st-compiler
+ load
+ push 1
+ eq
+ jf 21
+ line 107
+ push 0
+ ret 1
+ label 21
+ label 22
+ line 107
+ pushGlobal ip-ctx
+ load
+ storeLocal 26
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ storeLocal 27
+ loadLocal 26
+ loadLocal 27
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 7
+ line 107
+ loadLocal 7
+ call bytes-obj? 1
+ jf 23
+ loadLocal -1
+ push 2
+ push 0
+ call smirror-ok? 3
+ jf 23
+ line 107
+ loadLocal 7
+ call oop-cstr 1
+ call strdup 1
+ storeLocal 8
+ line 107
+ push 0
+ storeLocal 9
+ line 107
+ push 0
+ storeLocal 10
+ line 107
+ pushGlobal load-capture
+ load
+ storeLocal 11
+ line 107
+ call sb-new 0
+ storeLocal 12
+ line 107
+ pushGlobal load-ok
+ load
+ storeLocal 13
+ line 107
+ call ctx-save! 0
+ pop
+ line 107
+ pushGlobal st-roots
+ load
+ push 8
+ add
+ load
+ storeLocal 9
+ line 107
+ pushGlobal ip-ctx
+ load
+ call root-add! 1
+ pop
+ line 107
+ pushGlobal load-capture
+ loadLocal 12
+ store
+ line 107
+ loadLocal 8
+ call st-load! 1
+ storeLocal 10
+ line 107
+ pushGlobal load-capture
+ loadLocal 11
+ store
+ line 107
+ pushGlobal load-ok
+ loadLocal 13
+ store
+ line 107
+ loadLocal 9
+ call root-get 1
+ pushGlobal st-nil
+ load
+ eq
+ jf 25
+ line 107
+ pushGlobal st-roots
+ load
+ push 8
+ add
+ loadLocal 9
+ store
+ line 107
+ push 1
+ ret 1
+ label 25
+ label 26
+ line 107
+ loadLocal 9
+ call root-get 1
+ call ctx-load! 1
+ pop
+ line 107
+ pushGlobal st-roots
+ load
+ push 8
+ add
+ loadLocal 9
+ store
+ line 107
+ push 64
+ loadLocal 12
+ call sb-len 1
+ add
+ call gc-ensure! 1
+ pop
+ line 107
+ loadLocal 10
+ jf 27
+ line 107
+ pushGlobal st-nil
+ load
+ jump 28
+ label 27
+ line 107
+ loadLocal 12
+ call sb-str 1
+ call st-string 1
+ label 28
+ storeLocal 28
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 28
+ call SysRtWorld>>push: 1
+ pop
+ push 1
+ ret 1
+ label 23
+ label 24
+ line 107
+ push 0
+ ret 1
+ label 7
+ push 0
+ ret 1
+end
+function vmw-sealed-denied? 1 109 113
+params n
+locals
+ line 111
+ loadLocal -1
+ push 237
+ eq
+ jf 1
+ line 111
+ push 0
+ ret 1
+ label 1
+ label 2
+ line 112
+ loadLocal -1
+ call world-sealed-denied? 1
+ dup
+ jt 3
+ pop
+ line 112
+ loadLocal -1
+ push 245
+ eq
+ dup
+ jt 4
+ pop
+ line 112
+ loadLocal -1
+ push 246
+ eq
+ dup
+ jt 5
+ pop
+ line 112
+ loadLocal -1
+ push 247
+ gte
+ jf 8
+ line 112
+ loadLocal -1
+ push 249
+ lte
+ jump 7
+ label 8
+ push 0
+ label 7
+ dup
+ jt 6
+ pop
+ line 112
+ loadLocal -1
+ push 267
+ gte
+ jf 10
+ line 112
+ loadLocal -1
+ push 270
+ lte
+ jump 9
+ label 10
+ push 0
+ label 9
+ label 6
+ label 5
+ label 4
+ label 3
+ ret 1
+end
+function vmw-id-str! 1 114 120
+params id
+locals
+ line 116
+ pushGlobal vmw-num
+ load
+ push 0
+ eq
+ jf 1
+ line 116
+ pushGlobal vmw-num
+ call sb-new 0
+ store
+ label 1
+ label 2
+ line 117
+ pushGlobal vmw-num
+ load
+ push 8
+ add
+ push 0
+ store
+ line 118
+ pushGlobal vmw-num
+ load
+ loadLocal -1
+ call sb-uint! 2
+ pop
+ line 119
+ pushGlobal vmw-num
+ load
+ ret 1
+end
+function vmw-sys-id 4 121 126
+params op id p l
+locals b
+ alloc 1
+ line 124
+ loadLocal -3
+ call vmw-id-str! 1
+ storeLocal 0
+ line 125
+ loadLocal 0
+ call sb-str 1
+ loadLocal 0
+ call sb-len 1
+ loadLocal -2
+ loadLocal -1
+ loadLocal -4
+ sys
+ ret 1
+end
+function vmw-child-shrink! 0 127 132
+params
+locals ne max:b:/a max:b:/a max:b:/b max:b:/b max:b:/a max:b:/b
+ alloc 7
+ line 130
+ pushGlobal gc-heap-initial
+ load
+ push 0
+ gt
+ jf 1
+ line 130
+ pushGlobal sth-base
+ load
+ pushGlobal gc-heap-initial
+ load
+ add
+ storeLocal 2
+ pushGlobal sth-base
+ load
+ push 2
+ pushGlobal ol-free
+ load
+ pushGlobal sth-base
+ load
+ sub
+ pushGlobal fl-total
+ load
+ sub
+ mul
+ push 2
+ pushGlobal nur-hi
+ load
+ pushGlobal nur-lo
+ load
+ sub
+ mul
+ add
+ add
+ storeLocal 3
+ loadLocal 2
+ loadLocal 3
+ gt
+ jf 3
+ loadLocal 2
+ jump 4
+ label 3
+ loadLocal 3
+ label 4
+ storeLocal 1
+ pushGlobal ol-free
+ load
+ push 2
+ pushGlobal nur-hi
+ load
+ pushGlobal nur-lo
+ load
+ sub
+ mul
+ add
+ storeLocal 4
+ loadLocal 1
+ loadLocal 4
+ gt
+ jf 5
+ loadLocal 1
+ jump 6
+ label 5
+ loadLocal 4
+ label 6
+ storeLocal 0
+ line 130
+ pushGlobal sth-base
+ load
+ push 65536
+ loadLocal 0
+ pushGlobal sth-base
+ load
+ sub
+ push 65535
+ add
+ push 65536
+ div
+ mul
+ add
+ storeLocal 0
+ line 130
+ pushGlobal ol-limit
+ load
+ pushGlobal sth-end
+ load
+ eq
+ jf 7
+ loadLocal 0
+ pushGlobal sth-end
+ load
+ lt
+ jf 7
+ pushGlobal ol-free
+ load
+ loadLocal 0
+ lte
+ jf 7
+ pushGlobal gc-phase
+ load
+ push 2
+ neq
+ jt 9
+ pushGlobal sw-pos
+ load
+ pushGlobal ol-free
+ load
+ lte
+ jf 7
+ label 9
+ line 130
+ pushGlobal sth-end
+ loadLocal 0
+ store
+ line 130
+ pushGlobal ol-limit
+ loadLocal 0
+ store
+ line 130
+ call gc-reserve-setup! 0
+ pop
+ line 130
+ pushGlobal gc-trigger
+ pushGlobal gc-eager
+ load
+ jf 10
+ line 130
+ pushGlobal sth-end
+ load
+ jump 11
+ label 10
+ line 130
+ pushGlobal gc-want
+ load
+ push 2
+ pushGlobal nur-hi
+ load
+ pushGlobal nur-lo
+ load
+ sub
+ mul
+ add
+ storeLocal 5
+ call old-free-bytes 0
+ push 2
+ div
+ storeLocal 6
+ loadLocal 5
+ loadLocal 6
+ gt
+ jf 12
+ loadLocal 5
+ jump 13
+ label 12
+ loadLocal 6
+ label 13
+ label 11
+ store
+ line 130
+ push 0
+ ret 1
+ label 7
+ label 8
+ line 130
+ push 0
+ ret 1
+ label 1
+ label 2
+ line 131
+ push 0
+ ret 1
+end
+function vmw-child-reset! 0 133 154
+params
+locals i p oopSize:/o oopAt:i:/o
+ alloc 4
+ line 136
+ pushGlobal vmw-child
+ push 1
+ store
+ line 137
+ call vmw-child-shrink! 0
+ pop
+ line 138
+ pushGlobal sth-max
+ pushGlobal sth-end
+ load
+ store
+ line 139
+ pushGlobal low-space-sem
+ push 0
+ store
+ line 140
+ pushGlobal low-space-spare-on
+ push 0
+ store
+ line 141
+ pushGlobal gc-runaway-fatal
+ push 1
+ store
+ line 142
+ pushGlobal opt-threshold
+ push 0
+ store
+ line 143
+ pushGlobal opt-countdown
+ push 0
+ store
+ line 144
+ pushGlobal opt-sem
+ push 0
+ store
+ line 145
+ pushGlobal opt-qn
+ push 0
+ store
+ line 146
+ pushGlobal stjit-profiling
+ push 0
+ store
+ line 147
+ pushGlobal st-procs
+ load
+ jf 1
+ line 147
+ push 0
+ storeLocal 0
+ line 147
+ label 3
+ loadLocal 0
+ pushGlobal st-procs
+ load
+ storeLocal 2
+ loadLocal 2
+ push 16
+ add
+ load
+ push 8
+ shr
+ lt
+ jf 4
+ line 147
+ pushGlobal st-procs
+ load
+ storeLocal 3
+ loadLocal 3
+ loadLocal 0
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 1
+ line 147
+ loadLocal 1
+ pushGlobal st-nil
+ load
+ neq
+ jf 5
+ loadLocal 1
+ pushGlobal ip-proc
+ load
+ neq
+ jf 5
+ line 147
+ loadLocal 1
+ push 5
+ call proc-set-state! 2
+ pop
+ line 147
+ pushGlobal st-procs
+ load
+ loadLocal 0
+ pushGlobal st-nil
+ load
+ call oop-at-put! 3
+ pop
+ label 5
+ label 6
+ line 147
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 3
+ label 4
+ label 1
+ label 2
+ line 148
+ pushGlobal ip-proc
+ load
+ push 0
+ neq
+ jf 7
+ line 148
+ pushGlobal ip-proc
+ load
+ push 6
+ push 3
+ call oop-at-put! 3
+ pop
+ label 7
+ label 8
+ line 149
+ pushGlobal st-idle-proc
+ push 0
+ store
+ line 150
+ pushGlobal st-input-sem
+ push 0
+ store
+ line 151
+ pushGlobal st-next-deadline
+ push 0
+ store
+ line 152
+ push 0
+ call st-irq-key! 1
+ pop
+ line 153
+ call st-retune! 0
+ ret 1
+end
+function vmw-opt? 2 155 165
+params opts w
+locals n k i found j oopByteAt:i:/i oopByteAt:i:/i oopByteAt:i:/i
+ alloc 8
+ line 159
+ loadLocal -2
+ push 16
+ add
+ load
+ push 8
+ shr
+ storeLocal 0
+ line 160
+ loadLocal -1
+ call strlen 1
+ storeLocal 1
+ line 161
+ push 0
+ storeLocal 2
+ line 162
+ push 0
+ storeLocal 3
+ line 163
+ label 1
+ loadLocal 3
+ jt 2
+ loadLocal 2
+ loadLocal 1
+ add
+ loadLocal 0
+ lte
+ jf 2
+ line 163
+ loadLocal 2
+ push 0
+ eq
+ jt 5
+ loadLocal 2
+ push 1
+ sub
+ storeLocal 5
+ loadLocal -2
+ push 24
+ add
+ loadLocal 5
+ add
+ load8
+ push 32
+ eq
+ jf 3
+ label 5
+ loadLocal 2
+ loadLocal 1
+ add
+ loadLocal 0
+ eq
+ jt 6
+ loadLocal 2
+ loadLocal 1
+ add
+ storeLocal 6
+ loadLocal -2
+ push 24
+ add
+ loadLocal 6
+ add
+ load8
+ push 32
+ eq
+ jf 3
+ label 6
+ line 163
+ push 0
+ storeLocal 4
+ line 163
+ label 7
+ loadLocal 4
+ loadLocal 1
+ lt
+ jf 8
+ loadLocal 2
+ loadLocal 4
+ add
+ storeLocal 7
+ loadLocal -2
+ push 24
+ add
+ loadLocal 7
+ add
+ load8
+ loadLocal -1
+ loadLocal 4
+ add
+ load8
+ eq
+ jf 8
+ line 163
+ loadLocal 4
+ push 1
+ add
+ storeLocal 4
+ jump 7
+ label 8
+ line 163
+ loadLocal 4
+ loadLocal 1
+ eq
+ jf 9
+ line 163
+ push 1
+ storeLocal 3
+ label 9
+ label 10
+ label 3
+ label 4
+ line 163
+ loadLocal 2
+ push 1
+ add
+ storeLocal 2
+ jump 1
+ label 2
+ line 164
+ loadLocal 3
+ ret 1
+end
+function vmw-spawn! 1 166 187
+params opts
+locals b shared r
+ alloc 3
+ line 170
+ call sb-new 0
+ storeLocal 0
+ line 171
+ loadLocal -1
+ pushStr 736861726564
+ call vmw-opt? 2
+ storeLocal 1
+ line 172
+ loadLocal 0
+ loadLocal -1
+ push 24
+ add
+ loadLocal -1
+ push 16
+ add
+ load
+ push 8
+ shr
+ call sb-putn! 3
+ pop
+ line 173
+ loadLocal 0
+ push 32
+ call sb-putc! 2
+ pop
+ line 174
+ loadLocal 0
+ pushGlobal heap-ptr
+ load
+ call sb-int! 2
+ pop
+ line 175
+ loadLocal 0
+ push 32
+ call sb-putc! 2
+ pop
+ line 176
+ loadLocal 0
+ pushHeap end
+ call sb-int! 2
+ pop
+ line 177
+ loadLocal 0
+ push 32
+ call sb-putc! 2
+ pop
+ line 178
+ loadLocal 0
+ pushGlobal om-free
+ load
+ call sb-int! 2
+ pop
+ line 179
+ loadLocal 0
+ push 32
+ call sb-putc! 2
+ pop
+ line 180
+ loadLocal 0
+ pushGlobal om-limit
+ load
+ call sb-int! 2
+ pop
+ line 181
+ pushGlobal ol-free
+ load
+ pushGlobal ol-limit
+ load
+ lt
+ jf 1
+ line 181
+ loadLocal 0
+ push 32
+ call sb-putc! 2
+ pop
+ line 181
+ loadLocal 0
+ pushGlobal ol-free
+ load
+ call sb-int! 2
+ pop
+ line 181
+ loadLocal 0
+ push 32
+ call sb-putc! 2
+ pop
+ line 181
+ loadLocal 0
+ pushGlobal ol-limit
+ load
+ call sb-int! 2
+ pop
+ label 1
+ label 2
+ line 182
+ loadLocal 0
+ call heap-reserved-skip! 1
+ pop
+ line 183
+ loadLocal 0
+ call sb-str 1
+ loadLocal 0
+ call sb-len 1
+ push 0
+ push 0
+ pushGlobal vmw-op-spawn
+ load
+ sys
+ storeLocal 2
+ line 184
+ loadLocal 0
+ call sb-free! 1
+ pop
+ line 185
+ loadLocal 2
+ push 0
+ eq
+ jf 3
+ line 185
+ call vmw-child-reset! 0
+ pop
+ line 185
+ loadLocal 1
+ jf 5
+ line 185
+ call gc-share! 0
+ pop
+ label 5
+ label 6
+ label 3
+ label 4
+ line 186
+ loadLocal 2
+ ret 1
+end
+function vmw-digest! 0 188 204
+params
+locals b r
+ alloc 2
+ line 191
+ call sb-new 0
+ storeLocal 0
+ line 192
+ loadLocal 0
+ pushGlobal heap-ptr
+ load
+ call sb-int! 2
+ pop
+ line 193
+ loadLocal 0
+ push 32
+ call sb-putc! 2
+ pop
+ line 194
+ loadLocal 0
+ pushHeap end
+ call sb-int! 2
+ pop
+ line 195
+ loadLocal 0
+ push 32
+ call sb-putc! 2
+ pop
+ line 196
+ loadLocal 0
+ pushGlobal om-free
+ load
+ call sb-int! 2
+ pop
+ line 197
+ loadLocal 0
+ push 32
+ call sb-putc! 2
+ pop
+ line 198
+ loadLocal 0
+ pushGlobal om-limit
+ load
+ call sb-int! 2
+ pop
+ line 199
+ pushGlobal ol-free
+ load
+ pushGlobal ol-limit
+ load
+ lt
+ jf 1
+ line 199
+ loadLocal 0
+ push 32
+ call sb-putc! 2
+ pop
+ line 199
+ loadLocal 0
+ pushGlobal ol-free
+ load
+ call sb-int! 2
+ pop
+ line 199
+ loadLocal 0
+ push 32
+ call sb-putc! 2
+ pop
+ line 199
+ loadLocal 0
+ pushGlobal ol-limit
+ load
+ call sb-int! 2
+ pop
+ label 1
+ label 2
+ line 200
+ loadLocal 0
+ call heap-reserved-skip! 1
+ pop
+ line 201
+ loadLocal 0
+ call sb-str 1
+ loadLocal 0
+ call sb-len 1
+ push 0
+ push 0
+ push 91
+ sys
+ storeLocal 1
+ line 202
+ loadLocal 0
+ call sb-free! 1
+ pop
+ line 203
+ loadLocal 1
+ ret 1
+end
+function vmw-str? 1 205 209
+params o
+locals
+ line 208
+ loadLocal -1
+ push 3
+ and
+ not
+ jf 2
+ line 208
+ loadLocal -1
+ push 16
+ add
+ load
+ push 3
+ and
+ push 1
+ eq
+ jump 1
+ label 2
+ push 0
+ label 1
+ ret 1
+end
+function vmw-snapshot-op! 1 210 222
+params argc
+locals t d r s oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/i primReturn:v:/v
+ alloc 9
+ line 213
+ pushGlobal ip-ctx
+ load
+ storeLocal 4
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ sub
+ sub
+ storeLocal 5
+ loadLocal 4
+ loadLocal 5
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 0
+ line 214
+ loadLocal -1
+ push 3
+ eq
+ jf 1
+ line 214
+ pushGlobal ip-ctx
+ load
+ storeLocal 6
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 2
+ sub
+ sub
+ storeLocal 7
+ loadLocal 6
+ loadLocal 7
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ jump 2
+ label 1
+ line 214
+ pushGlobal st-nil
+ load
+ label 2
+ storeLocal 1
+ line 215
+ loadLocal 0
+ push 3
+ and
+ not
+ jf 7
+ loadLocal 0
+ push 16
+ add
+ load
+ push 3
+ and
+ push 1
+ eq
+ jump 6
+ label 7
+ push 0
+ label 6
+ jf 5
+ loadLocal 0
+ push 16
+ add
+ load
+ push 8
+ shr
+ push 0
+ eq
+ jt 8
+ loadLocal 1
+ pushGlobal st-nil
+ load
+ neq
+ jf 3
+ loadLocal 1
+ push 3
+ and
+ not
+ jf 10
+ loadLocal 1
+ push 16
+ add
+ load
+ push 3
+ and
+ push 1
+ eq
+ jump 9
+ label 10
+ push 0
+ label 9
+ jt 3
+ label 8
+ label 5
+ line 215
+ push 0
+ ret 1
+ label 3
+ label 4
+ line 216
+ loadLocal 1
+ pushGlobal st-nil
+ load
+ neq
+ jf 11
+ line 216
+ loadLocal 0
+ push 24
+ add
+ loadLocal 0
+ push 16
+ add
+ load
+ push 8
+ shr
+ loadLocal 1
+ push 24
+ add
+ loadLocal 1
+ push 16
+ add
+ load
+ push 8
+ shr
+ push 93
+ sys
+ jump 12
+ label 11
+ line 216
+ loadLocal 0
+ push 24
+ add
+ loadLocal 0
+ push 16
+ add
+ load
+ push 8
+ shr
+ push 0
+ push 0
+ push 93
+ sys
+ label 12
+ storeLocal 2
+ line 217
+ loadLocal 2
+ push 0
+ lt
+ jt 15
+ loadLocal 0
+ push 24
+ add
+ load8
+ push 114
+ neq
+ jf 13
+ label 15
+ line 217
+ loadLocal 2
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 8
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 8
+ call SysRtWorld>>push: 1
+ pop
+ push 1
+ ret 1
+ label 13
+ label 14
+ line 218
+ loadLocal 2
+ push 64
+ add
+ call gc-ensure! 1
+ pop
+ line 219
+ pushGlobal cls-string
+ load
+ push 1
+ loadLocal 2
+ call oop-alloc 3
+ storeLocal 3
+ line 220
+ loadLocal 3
+ push 24
+ add
+ loadLocal 2
+ push 0
+ push 0
+ pushGlobal vmw-op-fetch
+ load
+ sys
+ pop
+ line 221
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 3
+ call SysRtWorld>>push: 1
+ pop
+ push 1
+ ret 1
+end
+function vmw-varint! 2 223 229
+params b n
+locals
+ line 227
+ label 1
+ loadLocal -1
+ push 128
+ gte
+ jf 2
+ line 227
+ loadLocal -2
+ loadLocal -1
+ push 128
+ mod
+ push 128
+ add
+ call sb-putc! 2
+ pop
+ line 227
+ loadLocal -1
+ push 128
+ div
+ storeLocal -1
+ jump 1
+ label 2
+ line 228
+ loadLocal -2
+ loadLocal -1
+ call sb-putc! 2
+ ret 1
+end
+function vmw-zigzag! 2 230 239
+params b v
+locals u first r
+ alloc 3
+ line 233
+ loadLocal -1
+ push 0
+ lt
+ jf 1
+ line 233
+ loadLocal -1
+ push 1
+ add
+ neg
+ jump 2
+ label 1
+ line 233
+ loadLocal -1
+ label 2
+ storeLocal 0
+ line 234
+ loadLocal 0
+ push 64
+ mod
+ push 2
+ mul
+ loadLocal -1
+ push 0
+ lt
+ jf 3
+ line 234
+ push 1
+ jump 4
+ label 3
+ line 234
+ push 0
+ label 4
+ add
+ storeLocal 1
+ line 235
+ loadLocal 0
+ push 64
+ div
+ storeLocal 2
+ line 236
+ loadLocal 2
+ push 0
+ eq
+ jf 5
+ line 236
+ loadLocal -2
+ loadLocal 1
+ call sb-putc! 2
+ ret 1
+ label 5
+ label 6
+ line 237
+ loadLocal -2
+ loadLocal 1
+ push 128
+ add
+ call sb-putc! 2
+ pop
+ line 238
+ loadLocal -2
+ loadLocal 2
+ call vmw-varint! 2
+ ret 1
+end
+function vmw-wire-bytes! 4 240 245
+params b tag p n
+locals
+ line 242
+ loadLocal -4
+ loadLocal -3
+ call sb-putc! 2
+ pop
+ line 243
+ loadLocal -4
+ loadLocal -1
+ call vmw-varint! 2
+ pop
+ line 244
+ loadLocal -4
+ loadLocal -2
+ loadLocal -1
+ call sb-putn! 3
+ ret 1
+end
+function vmw-wire-cstr! 2 246 249
+params b s
+locals
+ line 248
+ loadLocal -2
+ push 4
+ loadLocal -1
+ loadLocal -1
+ strLen
+ call vmw-wire-bytes! 4
+ ret 1
+end
+function vmw-wire! 3 250 267
+params b v d
+locals k i ok intVal:/o
+ alloc 4
+ line 254
+ loadLocal -1
+ push 64
+ gt
+ jf 1
+ line 254
+ push 0
+ ret 1
+ label 1
+ label 2
+ line 255
+ loadLocal -2
+ pushGlobal st-nil
+ load
+ eq
+ jf 3
+ line 255
+ loadLocal -3
+ push 0
+ call sb-putc! 2
+ pop
+ line 255
+ push 1
+ ret 1
+ label 3
+ label 4
+ line 256
+ loadLocal -2
+ pushGlobal st-true
+ load
+ eq
+ jf 5
+ line 256
+ loadLocal -3
+ push 1
+ call sb-putc! 2
+ pop
+ line 256
+ push 1
+ ret 1
+ label 5
+ label 6
+ line 257
+ loadLocal -2
+ pushGlobal st-false
+ load
+ eq
+ jf 7
+ line 257
+ loadLocal -3
+ push 2
+ call sb-putc! 2
+ pop
+ line 257
+ push 1
+ ret 1
+ label 7
+ label 8
+ line 258
+ loadLocal -2
+ push 1
+ and
+ jf 9
+ line 258
+ loadLocal -3
+ push 3
+ call sb-putc! 2
+ pop
+ line 258
+ loadLocal -3
+ loadLocal -2
+ push 1
+ shr
+ call vmw-zigzag! 2
+ pop
+ line 258
+ push 1
+ ret 1
+ label 9
+ label 10
+ line 259
+ loadLocal -2
+ call float-value? 1
+ jf 11
+ line 259
+ loadLocal -2
+ call float-bits 1
+ call fl-text! 1
+ storeLocal 0
+ line 259
+ loadLocal -3
+ push 9
+ call sb-putc! 2
+ pop
+ line 259
+ loadLocal -3
+ loadLocal 0
+ call vmw-varint! 2
+ pop
+ line 259
+ loadLocal -3
+ pushGlobal fl-buf
+ load
+ push 8
+ add
+ loadLocal 0
+ call sb-putn! 3
+ pop
+ line 259
+ push 1
+ ret 1
+ label 11
+ label 12
+ line 260
+ loadLocal -2
+ call large? 1
+ jf 13
+ line 260
+ loadLocal -3
+ push 10
+ call sb-putc! 2
+ pop
+ line 260
+ loadLocal -3
+ push 2
+ loadLocal -2
+ push 16
+ add
+ load
+ push 8
+ shr
+ mul
+ loadLocal -2
+ call lg-neg? 1
+ jf 15
+ line 260
+ push 1
+ jump 16
+ label 15
+ line 260
+ push 0
+ label 16
+ add
+ call vmw-varint! 2
+ pop
+ line 260
+ loadLocal -3
+ loadLocal -2
+ push 24
+ add
+ loadLocal -2
+ push 16
+ add
+ load
+ push 8
+ shr
+ call sb-putn! 3
+ pop
+ line 260
+ push 1
+ ret 1
+ label 13
+ label 14
+ line 261
+ loadLocal -2
+ push 3
+ and
+ push 0
+ eq
+ jf 19
+ loadLocal -2
+ load
+ jump 20
+ label 19
+ loadLocal -2
+ push 1
+ and
+ push 1
+ eq
+ jf 21
+ pushGlobal cls-smallint
+ load
+ jump 22
+ label 21
+ pushGlobal cls-smallfloat
+ load
+ label 22
+ label 20
+ pushGlobal cls-symbol
+ load
+ eq
+ jf 17
+ line 261
+ loadLocal -2
+ call global-symbol? 1
+ jf 23
+ line 261
+ loadLocal -3
+ push 5
+ loadLocal -2
+ push 24
+ add
+ loadLocal -2
+ push 16
+ add
+ load
+ push 8
+ shr
+ call vmw-wire-bytes! 4
+ pop
+ line 261
+ push 1
+ ret 1
+ label 23
+ label 24
+ line 261
+ push 0
+ ret 1
+ label 17
+ label 18
+ line 262
+ loadLocal -2
+ push 3
+ and
+ push 0
+ eq
+ jf 27
+ loadLocal -2
+ load
+ jump 28
+ label 27
+ loadLocal -2
+ push 1
+ and
+ push 1
+ eq
+ jf 29
+ pushGlobal cls-smallint
+ load
+ jump 30
+ label 29
+ pushGlobal cls-smallfloat
+ load
+ label 30
+ label 28
+ pushGlobal cls-string
+ load
+ eq
+ jf 25
+ line 262
+ loadLocal -3
+ push 4
+ loadLocal -2
+ push 24
+ add
+ loadLocal -2
+ push 16
+ add
+ load
+ push 8
+ shr
+ call vmw-wire-bytes! 4
+ pop
+ line 262
+ push 1
+ ret 1
+ label 25
+ label 26
+ line 263
+ loadLocal -2
+ push 3
+ and
+ push 0
+ eq
+ jf 33
+ loadLocal -2
+ load
+ jump 34
+ label 33
+ loadLocal -2
+ push 1
+ and
+ push 1
+ eq
+ jf 35
+ pushGlobal cls-smallint
+ load
+ jump 36
+ label 35
+ pushGlobal cls-smallfloat
+ load
+ label 36
+ label 34
+ pushGlobal cls-bytearray
+ load
+ eq
+ jf 31
+ line 263
+ loadLocal -3
+ push 8
+ loadLocal -2
+ push 24
+ add
+ loadLocal -2
+ push 16
+ add
+ load
+ push 8
+ shr
+ call vmw-wire-bytes! 4
+ pop
+ line 263
+ push 1
+ ret 1
+ label 31
+ label 32
+ line 264
+ loadLocal -2
+ push 3
+ and
+ push 0
+ eq
+ jf 39
+ loadLocal -2
+ load
+ jump 40
+ label 39
+ loadLocal -2
+ push 1
+ and
+ push 1
+ eq
+ jf 41
+ pushGlobal cls-smallint
+ load
+ jump 42
+ label 41
+ pushGlobal cls-smallfloat
+ load
+ label 42
+ label 40
+ pushGlobal cls-character
+ load
+ eq
+ jf 37
+ line 264
+ loadLocal -3
+ push 7
+ call sb-putc! 2
+ pop
+ line 264
+ loadLocal -3
+ loadLocal -2
+ push 24
+ add
+ load
+ storeLocal 3
+ loadLocal 3
+ push 1
+ shr
+ call vmw-varint! 2
+ pop
+ line 264
+ push 1
+ ret 1
+ label 37
+ label 38
+ line 265
+ loadLocal -2
+ push 3
+ and
+ push 0
+ eq
+ jf 45
+ loadLocal -2
+ load
+ jump 46
+ label 45
+ loadLocal -2
+ push 1
+ and
+ push 1
+ eq
+ jf 47
+ pushGlobal cls-smallint
+ load
+ jump 48
+ label 47
+ pushGlobal cls-smallfloat
+ load
+ label 48
+ label 46
+ pushGlobal cls-array
+ load
+ eq
+ jf 43
+ line 265
+ loadLocal -3
+ push 6
+ call sb-putc! 2
+ pop
+ line 265
+ loadLocal -3
+ loadLocal -2
+ push 16
+ add
+ load
+ push 8
+ shr
+ call vmw-varint! 2
+ pop
+ line 265
+ push 0
+ storeLocal 1
+ line 265
+ push 1
+ storeLocal 2
+ line 265
+ label 49
+ loadLocal 2
+ jf 50
+ loadLocal 1
+ loadLocal -2
+ push 16
+ add
+ load
+ push 8
+ shr
+ lt
+ jf 50
+ line 265
+ loadLocal -3
+ loadLocal -2
+ loadLocal 1
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ loadLocal -1
+ push 1
+ add
+ call vmw-wire! 3
+ storeLocal 2
+ line 265
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ jump 49
+ label 50
+ line 265
+ loadLocal 2
+ ret 1
+ label 43
+ label 44
+ line 266
+ push 0
+ ret 1
+end
+function vmw-reply-begin! 2 268 275
+params n kind
+locals
+ line 270
+ pushGlobal vmw-reply
+ load
+ push 0
+ eq
+ jf 1
+ line 270
+ pushGlobal vmw-reply
+ call sb-new 0
+ store
+ label 1
+ label 2
+ line 271
+ pushGlobal vmw-reply
+ load
+ push 8
+ add
+ push 0
+ store
+ line 272
+ pushGlobal vmw-reply
+ load
+ push 6
+ call sb-putc! 2
+ pop
+ line 273
+ pushGlobal vmw-reply
+ load
+ loadLocal -2
+ call vmw-varint! 2
+ pop
+ line 274
+ pushGlobal vmw-reply
+ load
+ push 5
+ loadLocal -1
+ loadLocal -1
+ strLen
+ call vmw-wire-bytes! 4
+ ret 1
+end
+function vmw-reply-send! 0 276 280
+params
+locals
+ line 278
+ pushGlobal vmw-lisp-quota
+ load
+ push 0
+ gt
+ jf 1
+ pushGlobal heap-ptr
+ load
+ pushGlobal vmw-lisp-mark
+ load
+ sub
+ pushGlobal vmw-lisp-quota
+ load
+ gt
+ jf 1
+ line 278
+ trap 4
+ label 1
+ label 2
+ line 279
+ pushGlobal vmw-op-send
+ load
+ push 0
+ pushGlobal vmw-reply
+ load
+ call sb-str 1
+ pushGlobal vmw-reply
+ load
+ call sb-len 1
+ call vmw-sys-id 4
+ ret 1
+end
+function vmw-out-cstr 0 281 286
+params
+locals
+ line 283
+ pushGlobal vmw-out
+ load
+ push 0
+ call sb-putc! 2
+ pop
+ line 284
+ pushGlobal vmw-out
+ load
+ push 8
+ add
+ pushGlobal vmw-out
+ load
+ call sb-len 1
+ push 1
+ sub
+ store
+ line 285
+ pushGlobal vmw-out
+ load
+ call sb-str 1
+ ret 1
+end
+function vmw-send-error! 1 287 293
+params msg
+locals vmwWireCstr:s:/b
+ alloc 1
+ line 289
+ push 3
+ pushStr 6572726f72
+ call vmw-reply-begin! 2
+ pop
+ line 290
+ pushGlobal vmw-reply
+ load
+ storeLocal 0
+ loadLocal 0
+ push 4
+ loadLocal -1
+ loadLocal -1
+ strLen
+ call vmw-wire-bytes! 4
+ pop
+ line 291
+ pushGlobal vmw-reply
+ load
+ push 4
+ pushGlobal vmw-out
+ load
+ call sb-str 1
+ pushGlobal vmw-out
+ load
+ call sb-len 1
+ call vmw-wire-bytes! 4
+ pop
+ line 292
+ call vmw-reply-send! 0
+ ret 1
+end
+function vmw-send-ok! 2 294 305
+params v ps
+locals mark vmwWireCstr:s:/b vmwWireCstr:s:/s
+ alloc 3
+ line 299
+ push 4
+ pushStr 6f6b
+ call vmw-reply-begin! 2
+ pop
+ line 300
+ pushGlobal vmw-reply
+ load
+ call sb-len 1
+ storeLocal 0
+ line 301
+ pushGlobal vmw-reply
+ load
+ loadLocal -2
+ push 0
+ call vmw-wire! 3
+ push 0
+ eq
+ jf 1
+ line 301
+ pushGlobal vmw-reply
+ load
+ push 8
+ add
+ loadLocal 0
+ store
+ line 301
+ pushGlobal vmw-reply
+ load
+ push 0
+ call sb-putc! 2
+ pop
+ label 1
+ label 2
+ line 302
+ loadLocal -1
+ pushGlobal st-nil
+ load
+ eq
+ jf 3
+ line 302
+ pushGlobal vmw-reply
+ load
+ storeLocal 1
+ pushStr 6e696c
+ storeLocal 2
+ loadLocal 1
+ push 4
+ loadLocal 2
+ loadLocal 2
+ strLen
+ call vmw-wire-bytes! 4
+ pop
+ jump 4
+ label 3
+ line 302
+ pushGlobal vmw-reply
+ load
+ push 4
+ loadLocal -1
+ push 24
+ add
+ loadLocal -1
+ push 16
+ add
+ load
+ push 8
+ shr
+ call vmw-wire-bytes! 4
+ pop
+ label 4
+ line 303
+ pushGlobal vmw-reply
+ load
+ push 4
+ pushGlobal vmw-out
+ load
+ call sb-str 1
+ pushGlobal vmw-out
+ load
+ call sb-len 1
+ call vmw-wire-bytes! 4
+ pop
+ line 304
+ call vmw-reply-send! 0
+ ret 1
+end
+function vmw-send-compile-error! 1 306 313
+params msg
+locals b
+ alloc 1
+ line 309
+ call sb-new 0
+ storeLocal 0
+ line 310
+ loadLocal 0
+ pushStr 65727265757220646520636f6d70696c6174696f6e203a20
+ call sb-puts! 2
+ pop
+ line 311
+ loadLocal 0
+ loadLocal -1
+ call sb-puts! 2
+ pop
+ line 312
+ loadLocal 0
+ call sb-str 1
+ call vmw-send-error! 1
+ ret 1
+end
+function vmw-eval! 1 314 318
+params src
+locals r
+ alloc 1
+ line 317
+ pushStr 5374436f6d70696c6572
+ call global-find 1
+ jf 1
+ line 317
+ loadLocal -1
+ call vmw-eval-in! 1
+ pop
+ jump 2
+ label 1
+ line 317
+ call region-enter! 0
+ storeLocal 0
+ line 317
+ loadLocal -1
+ call vmw-eval-in! 1
+ pop
+ line 317
+ loadLocal 0
+ call region-leave! 1
+ pop
+ label 2
+ push 0
+ ret 1
+end
+function vmw-eval-in! 1 319 340
+params src
+locals b node m
+ alloc 3
+ line 322
+ call sb-new 0
+ storeLocal 0
+ line 323
+ loadLocal 0
+ pushStr 7c20776f726c6456616c756520776f726c644572726f72207c
+ call sb-puts! 2
+ pop
+ line 324
+ loadLocal 0
+ push 10
+ call sb-putc! 2
+ pop
+ line 325
+ loadLocal 0
+ pushStr 776f726c6456616c7565203a3d205b5b
+ call sb-puts! 2
+ pop
+ line 326
+ loadLocal 0
+ push 10
+ call sb-putc! 2
+ pop
+ line 327
+ loadLocal 0
+ loadLocal -1
+ call sb-puts! 2
+ pop
+ line 328
+ loadLocal 0
+ push 10
+ call sb-putc! 2
+ pop
+ line 329
+ loadLocal 0
+ pushStr 5d2076616c75655d206f6e3a204572726f7220646f3a205b3a65207c20776f726c644572726f72203a3d2065206d657373616765546578742e206e696c5d2e
+ call sb-puts! 2
+ pop
+ line 330
+ loadLocal 0
+ push 10
+ call sb-putc! 2
+ pop
+ line 331
+ loadLocal 0
+ pushStr 7b776f726c6456616c75652e205b776f726c6456616c7565207072696e74537472696e675d206f6e3a204572726f7220646f3a205b3a65207c2027616e206f626a656374275d2e20776f726c644572726f727d
+ call sb-puts! 2
+ pop
+ line 332
+ pushGlobal st-abort
+ push 0
+ store
+ line 333
+ push 65536
+ push 64
+ loadLocal 0
+ call sb-len 1
+ mul
+ add
+ call gc-ensure! 1
+ pop
+ line 334
+ pushStr 5374436f6d70696c6572
+ call global-find 1
+ jf 1
+ line 334
+ loadLocal 0
+ call sb-str 1
+ call vmw-eval-by-smalltalk! 1
+ pop
+ line 334
+ push 0
+ ret 1
+ label 1
+ label 2
+ line 335
+ loadLocal 0
+ call sb-str 1
+ call parse-doit-source 1
+ storeLocal 1
+ line 336
+ loadLocal 1
+ push 0
+ eq
+ jf 3
+ line 336
+ pushGlobal pe-msg
+ load
+ jf 5
+ line 336
+ pushGlobal pe-msg
+ load
+ jump 6
+ label 5
+ line 336
+ pushStr 73796e746178206572726f72
+ label 6
+ call vmw-send-compile-error! 1
+ ret 1
+ label 3
+ label 4
+ line 337
+ pushGlobal cls-undefined
+ load
+ loadLocal 1
+ push 8
+ add
+ load
+ loadLocal 1
+ push 16
+ add
+ load
+ call compile-doit-for! 3
+ storeLocal 2
+ line 338
+ loadLocal 2
+ push 0
+ eq
+ jf 7
+ line 338
+ pushGlobal cg-msg
+ load
+ jf 9
+ line 338
+ pushGlobal cg-msg
+ load
+ jump 10
+ label 9
+ line 338
+ pushStr 636f6d70696c65206572726f72
+ label 10
+ call vmw-send-compile-error! 1
+ ret 1
+ label 7
+ label 8
+ line 339
+ loadLocal 2
+ pushGlobal st-nil
+ load
+ call st-run-method 2
+ call vmw-eval-result! 1
+ ret 1
+end
+function vmw-eval-by-smalltalk! 1 341 349
+params src
+locals m t oopAt:i:/o
+ alloc 3
+ line 344
+ pushStr 5374436f6d70696c6572
+ call global-find 1
+ storeLocal 2
+ loadLocal 2
+ push 32
+ add
+ load
+ pushStr 636f6d70696c65446f49744f724572726f723a696e3a
+ call st-symbol 1
+ loadLocal -1
+ call st-string 1
+ pushGlobal cls-undefined
+ load
+ call st-send2 4
+ storeLocal 0
+ line 345
+ pushGlobal st-abort
+ load
+ push 0
+ neq
+ jf 1
+ line 345
+ pushStr c3a976616c756174696f6e206162616e646f6e6ec3a965
+ call vmw-send-error! 1
+ ret 1
+ label 1
+ label 2
+ line 346
+ loadLocal 0
+ push 3
+ and
+ not
+ jf 3
+ loadLocal 0
+ push 3
+ and
+ push 0
+ eq
+ jf 5
+ loadLocal 0
+ load
+ jump 6
+ label 5
+ loadLocal 0
+ push 1
+ and
+ push 1
+ eq
+ jf 7
+ pushGlobal cls-smallint
+ load
+ jump 8
+ label 7
+ pushGlobal cls-smallfloat
+ load
+ label 8
+ label 6
+ pushGlobal cls-method
+ load
+ eq
+ jf 3
+ line 346
+ loadLocal 0
+ pushGlobal cls-undefined
+ load
+ call method-verify-top! 2
+ jf 9
+ line 346
+ loadLocal 0
+ pushGlobal st-nil
+ load
+ call st-run-method 2
+ call vmw-eval-result! 1
+ ret 1
+ label 9
+ label 10
+ line 346
+ pushGlobal vf-msg
+ load
+ call vmw-send-compile-error! 1
+ ret 1
+ label 3
+ label 4
+ line 347
+ loadLocal 0
+ pushStr 6d65737361676554657874
+ call st-symbol 1
+ call st-send0 2
+ storeLocal 1
+ line 348
+ loadLocal 1
+ push 3
+ and
+ not
+ jf 14
+ loadLocal 1
+ push 16
+ add
+ load
+ push 3
+ and
+ push 1
+ eq
+ jump 13
+ label 14
+ push 0
+ label 13
+ jf 11
+ line 348
+ loadLocal 1
+ call oop-cstr 1
+ jump 12
+ label 11
+ line 348
+ pushStr 636f6d70696c65206572726f72
+ label 12
+ call vmw-send-compile-error! 1
+ ret 1
+end
+function vmw-eval-result! 1 350 357
+params r
+locals e
+ alloc 1
+ line 354
+ loadLocal -1
+ push 1
+ and
+ jt 3
+ loadLocal -1
+ push 3
+ and
+ push 0
+ eq
+ jf 5
+ loadLocal -1
+ load
+ jump 6
+ label 5
+ loadLocal -1
+ push 1
+ and
+ push 1
+ eq
+ jf 7
+ pushGlobal cls-smallint
+ load
+ jump 8
+ label 7
+ pushGlobal cls-smallfloat
+ load
+ label 8
+ label 6
+ pushGlobal cls-array
+ load
+ neq
+ jt 4
+ loadLocal -1
+ push 16
+ add
+ load
+ push 8
+ shr
+ push 3
+ lt
+ jf 1
+ label 4
+ label 3
+ line 354
+ pushStr c3a976616c756174696f6e206162616e646f6e6ec3a965
+ call vmw-send-error! 1
+ ret 1
+ label 1
+ label 2
+ line 355
+ loadLocal -1
+ push 40
+ add
+ load
+ pushGlobal st-nil
+ load
+ neq
+ jf 9
+ line 355
+ loadLocal -1
+ push 40
+ add
+ load
+ storeLocal 0
+ line 355
+ loadLocal 0
+ push 3
+ and
+ not
+ jf 14
+ loadLocal 0
+ push 16
+ add
+ load
+ push 3
+ and
+ push 1
+ eq
+ jump 13
+ label 14
+ push 0
+ label 13
+ jf 11
+ line 355
+ loadLocal 0
+ call oop-cstr 1
+ jump 12
+ label 11
+ line 355
+ pushStr 6572726f72
+ label 12
+ call vmw-send-error! 1
+ ret 1
+ label 9
+ label 10
+ line 356
+ loadLocal -1
+ push 24
+ add
+ load
+ loadLocal -1
+ push 32
+ add
+ load
+ call vmw-send-ok! 2
+ ret 1
+end
+function vmw-eval-object! 1 358 373
+params text
+locals errs saved ok
+ alloc 3
+ line 361
+ loadLocal -1
+ load8
+ push 33
+ eq
+ jf 1
+ line 361
+ loadLocal -1
+ push 1
+ add
+ call vmw-send-compile-error! 1
+ ret 1
+ label 1
+ label 2
+ line 362
+ call sb-new 0
+ storeLocal 0
+ line 363
+ pushGlobal load-capture
+ load
+ storeLocal 1
+ line 364
+ push 0
+ storeLocal 2
+ line 365
+ pushGlobal load-capture
+ loadLocal 0
+ store
+ line 366
+ pushGlobal st-abort
+ push 0
+ store
+ line 367
+ pushGlobal st-result
+ pushGlobal st-nil
+ load
+ store
+ line 368
+ loadLocal -1
+ call kernel-object-doit! 1
+ storeLocal 2
+ line 369
+ pushGlobal load-capture
+ loadLocal 1
+ store
+ line 370
+ loadLocal 2
+ push 0
+ lt
+ jf 3
+ line 370
+ loadLocal -1
+ loadLocal -1
+ strLen
+ add
+ push 1
+ add
+ call vmw-eval! 1
+ ret 1
+ label 3
+ label 4
+ line 371
+ loadLocal 2
+ push 1
+ neq
+ jt 7
+ loadLocal 0
+ call sb-len 1
+ push 0
+ gt
+ jf 5
+ label 7
+ line 371
+ loadLocal 0
+ push 0
+ call sb-putc! 2
+ pop
+ line 371
+ loadLocal 0
+ call sb-str 1
+ call vmw-send-compile-error! 1
+ ret 1
+ label 5
+ label 6
+ line 372
+ pushGlobal st-result
+ load
+ call vmw-eval-result! 1
+ ret 1
+end
+function vmw-load! 1 374 387
+params src
+locals errs saved ok
+ alloc 3
+ line 377
+ call sb-new 0
+ storeLocal 0
+ line 378
+ pushGlobal load-capture
+ load
+ storeLocal 1
+ line 379
+ push 0
+ storeLocal 2
+ line 380
+ pushGlobal load-capture
+ loadLocal 0
+ store
+ line 381
+ pushGlobal st-abort
+ push 0
+ store
+ line 382
+ loadLocal -1
+ call st-load! 1
+ storeLocal 2
+ line 383
+ pushGlobal load-capture
+ loadLocal 1
+ store
+ line 384
+ loadLocal 2
+ jf 1
+ loadLocal 0
+ call sb-len 1
+ push 0
+ eq
+ jf 1
+ line 384
+ pushGlobal st-nil
+ load
+ pushGlobal st-nil
+ load
+ call vmw-send-ok! 2
+ ret 1
+ label 1
+ label 2
+ line 385
+ loadLocal 0
+ push 0
+ call sb-putc! 2
+ pop
+ line 386
+ loadLocal 0
+ call sb-str 1
+ call vmw-send-error! 1
+ ret 1
+end
+function vmw-on-msg 1 388 391
+params n
+locals
+ push 0
+ ret 1
+end
+function atoi-dec 1 392 399
+params s
+locals v i
+ alloc 2
+ line 395
+ push 0
+ storeLocal 0
+ line 396
+ push 0
+ storeLocal 1
+ line 397
+ label 1
+ loadLocal -1
+ loadLocal 1
+ add
+ load8
+ push 48
+ gte
+ jf 2
+ loadLocal -1
+ loadLocal 1
+ add
+ load8
+ push 57
+ lte
+ jf 2
+ line 397
+ loadLocal 0
+ push 10
+ mul
+ loadLocal -1
+ loadLocal 1
+ add
+ load8
+ push 48
+ sub
+ add
+ storeLocal 0
+ line 397
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ jump 1
+ label 2
+ line 398
+ loadLocal 0
+ ret 1
+end
+function vmw-fresh-main! 0 400 419
+params
+locals n ok errs m
+ alloc 4
+ line 403
+ pushGlobal vmw-booted
+ push 1
+ store
+ line 404
+ pushGlobal vmw-child
+ push 1
+ store
+ line 405
+ pushGlobal vmw-out
+ call sb-new 0
+ store
+ line 406
+ push 0
+ call boot-item 1
+ push 0
+ call boot-int 2
+ call om-init! 1
+ pop
+ line 407
+ push 0
+ storeLocal 0
+ line 408
+ push 1
+ storeLocal 1
+ line 409
+ call sb-new 0
+ storeLocal 2
+ line 410
+ label 1
+ push 1
+ push 2
+ loadLocal 0
+ mul
+ add
+ call boot-item 1
+ jf 2
+ line 410
+ push 1
+ push 2
+ loadLocal 0
+ mul
+ add
+ call boot-item 1
+ push 2
+ push 2
+ loadLocal 0
+ mul
+ add
+ call boot-item 1
+ call kernel-source-note! 2
+ pop
+ line 410
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ line 411
+ pushGlobal load-capture
+ loadLocal 2
+ store
+ line 412
+ pushGlobal st-abort
+ push 0
+ store
+ line 413
+ pushGlobal kernel-object-only
+ push 1
+ store
+ line 414
+ call st-load-noted-kernel! 0
+ storeLocal 1
+ line 415
+ pushGlobal load-capture
+ push 0
+ store
+ line 416
+ pushStr 53744c6f61646572
+ call global-find 1
+ jf 3
+ line 416
+ pushGlobal st-compiler
+ push 1
+ store
+ label 3
+ label 4
+ line 417
+ loadLocal 1
+ push 1
+ eq
+ jf 5
+ loadLocal 2
+ call sb-len 1
+ push 0
+ eq
+ jf 5
+ line 417
+ pushGlobal st-nil
+ load
+ pushGlobal st-nil
+ load
+ call vmw-send-ok! 2
+ pop
+ jump 6
+ label 5
+ line 417
+ call sb-new 0
+ storeLocal 3
+ line 417
+ loadLocal 3
+ push 64
+ call sb-putc! 2
+ pop
+ line 417
+ loadLocal 3
+ pushGlobal kernel-load-rank
+ load
+ jf 7
+ line 417
+ pushGlobal kernel-load-rank
+ load
+ jump 8
+ label 7
+ line 417
+ push 1
+ label 8
+ call sb-int! 2
+ pop
+ line 417
+ loadLocal 3
+ push 32
+ call sb-putc! 2
+ pop
+ line 417
+ loadLocal 3
+ loadLocal 2
+ call sb-str 1
+ loadLocal 2
+ call sb-len 1
+ call sb-putn! 3
+ pop
+ line 417
+ loadLocal 3
+ call sb-str 1
+ call vmw-send-error! 1
+ pop
+ label 6
+ line 418
+ call vmw-serve-raw! 0
+ ret 1
+end
+function wd-byte 0 420 427
+params
+locals b
+ alloc 1
+ line 423
+ pushGlobal wd-pos
+ load
+ pushGlobal wd-end
+ load
+ gte
+ jf 1
+ line 423
+ push -1
+ ret 1
+ label 1
+ label 2
+ line 424
+ pushGlobal wd-base
+ load
+ pushGlobal wd-pos
+ load
+ add
+ load8
+ storeLocal 0
+ line 425
+ pushGlobal wd-pos
+ pushGlobal wd-pos
+ load
+ push 1
+ add
+ store
+ line 426
+ loadLocal 0
+ ret 1
+end
+function wd-varint 0 428 439
+params
+locals n m k b bad
+ alloc 5
+ line 431
+ push 0
+ storeLocal 0
+ line 432
+ push 1
+ storeLocal 1
+ line 433
+ push 0
+ storeLocal 2
+ line 434
+ push 128
+ storeLocal 3
+ line 435
+ push 0
+ storeLocal 4
+ line 436
+ label 1
+ loadLocal 4
+ jt 2
+ loadLocal 3
+ push 128
+ gte
+ jf 2
+ line 436
+ call wd-byte 0
+ storeLocal 3
+ line 436
+ loadLocal 2
+ push 1
+ add
+ storeLocal 2
+ line 436
+ loadLocal 3
+ push 0
+ lt
+ jt 5
+ loadLocal 2
+ push 5
+ gt
+ jf 3
+ label 5
+ line 436
+ push 1
+ storeLocal 4
+ jump 4
+ label 3
+ line 436
+ loadLocal 0
+ loadLocal 3
+ push 128
+ mod
+ loadLocal 1
+ mul
+ add
+ storeLocal 0
+ line 436
+ loadLocal 1
+ push 128
+ mul
+ storeLocal 1
+ label 4
+ jump 1
+ label 2
+ line 437
+ loadLocal 4
+ jf 6
+ line 437
+ push -1
+ ret 1
+ label 6
+ label 7
+ line 438
+ loadLocal 0
+ ret 1
+end
+function wd-zigzag 0 440 456
+params
+locals f u n m k b r
+ alloc 7
+ line 443
+ call wd-byte 0
+ storeLocal 0
+ line 444
+ push 0
+ storeLocal 1
+ line 445
+ push 0
+ storeLocal 2
+ line 446
+ push 1
+ storeLocal 3
+ line 447
+ push 0
+ storeLocal 4
+ line 448
+ push 128
+ storeLocal 5
+ line 449
+ push 0
+ storeLocal 6
+ line 450
+ loadLocal 0
+ push 0
+ lt
+ jf 1
+ line 450
+ pushGlobal wd-ok
+ push 0
+ store
+ line 450
+ push 0
+ ret 1
+ label 1
+ label 2
+ line 451
+ loadLocal 0
+ push 128
+ mod
+ push 2
+ div
+ storeLocal 1
+ line 452
+ loadLocal 0
+ push 128
+ gte
+ jf 3
+ line 452
+ label 5
+ pushGlobal wd-ok
+ load
+ jf 6
+ loadLocal 5
+ push 128
+ gte
+ jf 6
+ line 452
+ call wd-byte 0
+ storeLocal 5
+ line 452
+ loadLocal 4
+ push 1
+ add
+ storeLocal 4
+ line 452
+ loadLocal 5
+ push 0
+ lt
+ jt 9
+ loadLocal 4
+ push 8
+ gt
+ jf 7
+ label 9
+ line 452
+ pushGlobal wd-ok
+ push 0
+ store
+ jump 8
+ label 7
+ line 452
+ loadLocal 2
+ loadLocal 5
+ push 128
+ mod
+ loadLocal 3
+ mulOvf
+ jf 10
+ pop
+ line 452
+ push 0
+ label 10
+ addOvf
+ jf 11
+ pop
+ line 452
+ push 0
+ label 11
+ storeLocal 2
+ line 452
+ loadLocal 5
+ push 128
+ gte
+ jf 12
+ line 452
+ loadLocal 3
+ push 128
+ mulOvf
+ jf 14
+ pop
+ line 452
+ push 0
+ label 14
+ storeLocal 3
+ label 12
+ label 13
+ label 8
+ jump 5
+ label 6
+ line 452
+ loadLocal 1
+ loadLocal 2
+ push 64
+ mulOvf
+ jf 15
+ pop
+ line 452
+ push -1
+ label 15
+ addOvf
+ jf 16
+ pop
+ line 452
+ push -1
+ label 16
+ storeLocal 1
+ line 452
+ loadLocal 1
+ push 0
+ lt
+ jf 17
+ line 452
+ pushGlobal wd-ok
+ push 0
+ store
+ label 17
+ label 18
+ label 3
+ label 4
+ line 453
+ loadLocal 0
+ push 2
+ mod
+ push 1
+ eq
+ jf 19
+ line 453
+ loadLocal 1
+ neg
+ push 1
+ sub
+ jump 20
+ label 19
+ line 453
+ loadLocal 1
+ label 20
+ storeLocal 6
+ line 454
+ loadLocal 6
+ push 4611686018427387903
+ gt
+ jt 23
+ loadLocal 6
+ push -4611686018427387904
+ lt
+ jf 21
+ label 23
+ line 454
+ pushGlobal wd-ok
+ push 0
+ store
+ label 21
+ label 22
+ line 455
+ loadLocal 6
+ ret 1
+end
+function wd-scan 1 457 475
+params d
+locals t n i ok
+ alloc 4
+ line 460
+ pushGlobal wd-count
+ pushGlobal wd-count
+ load
+ push 1
+ add
+ store
+ line 461
+ loadLocal -1
+ push 64
+ gt
+ jt 3
+ pushGlobal wd-count
+ load
+ push 100000
+ gt
+ jf 1
+ label 3
+ line 461
+ push 0
+ ret 1
+ label 1
+ label 2
+ line 462
+ call wd-byte 0
+ storeLocal 0
+ line 463
+ push 0
+ storeLocal 1
+ line 464
+ push 0
+ storeLocal 2
+ line 465
+ push 1
+ storeLocal 3
+ line 466
+ loadLocal 0
+ push 0
+ lt
+ jf 4
+ line 466
+ push 0
+ ret 1
+ label 4
+ label 5
+ line 467
+ loadLocal 0
+ push 2
+ lte
+ jf 6
+ line 467
+ push 1
+ ret 1
+ label 6
+ label 7
+ line 468
+ loadLocal 0
+ push 3
+ eq
+ jf 8
+ line 468
+ call wd-zigzag 0
+ pop
+ line 468
+ pushGlobal wd-ok
+ load
+ ret 1
+ label 8
+ label 9
+ line 469
+ loadLocal 0
+ push 4
+ eq
+ jt 12
+ loadLocal 0
+ push 5
+ eq
+ jt 13
+ loadLocal 0
+ push 8
+ eq
+ jf 10
+ label 13
+ label 12
+ line 469
+ call wd-varint 0
+ storeLocal 1
+ line 469
+ loadLocal 1
+ push 0
+ lt
+ jt 16
+ loadLocal 1
+ pushGlobal wd-end
+ load
+ pushGlobal wd-pos
+ load
+ sub
+ gt
+ jf 14
+ label 16
+ line 469
+ push 0
+ ret 1
+ label 14
+ label 15
+ line 469
+ loadLocal 0
+ push 5
+ eq
+ jf 17
+ line 469
+ label 19
+ loadLocal 2
+ loadLocal 1
+ lt
+ jf 20
+ line 469
+ pushGlobal wd-base
+ load
+ pushGlobal wd-pos
+ load
+ add
+ loadLocal 2
+ add
+ load8
+ push 0
+ eq
+ jf 21
+ line 469
+ push 0
+ storeLocal 3
+ label 21
+ label 22
+ line 469
+ loadLocal 2
+ push 1
+ add
+ storeLocal 2
+ jump 19
+ label 20
+ label 17
+ label 18
+ line 469
+ pushGlobal wd-pos
+ pushGlobal wd-pos
+ load
+ loadLocal 1
+ add
+ store
+ line 469
+ pushGlobal wd-bytes
+ pushGlobal wd-bytes
+ load
+ push 32
+ add
+ loadLocal 1
+ add
+ store
+ line 469
+ loadLocal 3
+ ret 1
+ label 10
+ label 11
+ line 470
+ loadLocal 0
+ push 7
+ eq
+ jf 23
+ line 470
+ call wd-varint 0
+ storeLocal 1
+ line 470
+ loadLocal 1
+ push 0
+ lt
+ jt 27
+ loadLocal 1
+ push 1114111
+ gt
+ jf 25
+ label 27
+ line 470
+ push 0
+ ret 1
+ label 25
+ label 26
+ line 470
+ pushGlobal wd-bytes
+ pushGlobal wd-bytes
+ load
+ push 32
+ add
+ store
+ line 470
+ push 1
+ ret 1
+ label 23
+ label 24
+ line 471
+ loadLocal 0
+ push 9
+ eq
+ jf 28
+ line 471
+ call wd-varint 0
+ storeLocal 1
+ line 471
+ loadLocal 1
+ push 0
+ lt
+ jt 32
+ loadLocal 1
+ push 64
+ gt
+ jt 33
+ loadLocal 1
+ pushGlobal wd-end
+ load
+ pushGlobal wd-pos
+ load
+ sub
+ gt
+ jf 30
+ label 33
+ label 32
+ line 471
+ push 0
+ ret 1
+ label 30
+ label 31
+ line 471
+ pushGlobal wd-base
+ load
+ pushGlobal wd-pos
+ load
+ add
+ loadLocal 1
+ textToF
+ push -1
+ eq
+ jf 34
+ line 471
+ push 0
+ ret 1
+ label 34
+ label 35
+ line 471
+ pushGlobal wd-pos
+ pushGlobal wd-pos
+ load
+ loadLocal 1
+ add
+ store
+ line 471
+ pushGlobal wd-bytes
+ pushGlobal wd-bytes
+ load
+ push 32
+ add
+ store
+ line 471
+ push 1
+ ret 1
+ label 28
+ label 29
+ line 472
+ loadLocal 0
+ push 10
+ eq
+ jf 36
+ line 472
+ call wd-varint 0
+ storeLocal 1
+ line 472
+ loadLocal 1
+ push 0
+ lt
+ jt 40
+ loadLocal 1
+ push 2
+ div
+ pushGlobal lg-max
+ load
+ gt
+ jt 41
+ loadLocal 1
+ push 2
+ div
+ pushGlobal wd-end
+ load
+ pushGlobal wd-pos
+ load
+ sub
+ gt
+ jf 38
+ label 41
+ label 40
+ line 472
+ push 0
+ ret 1
+ label 38
+ label 39
+ line 472
+ pushGlobal wd-pos
+ pushGlobal wd-pos
+ load
+ loadLocal 1
+ push 2
+ div
+ add
+ store
+ line 472
+ pushGlobal wd-bytes
+ pushGlobal wd-bytes
+ load
+ loadLocal 1
+ push 2
+ div
+ call lg-room 1
+ add
+ store
+ line 472
+ push 1
+ ret 1
+ label 36
+ label 37
+ line 473
+ loadLocal 0
+ push 6
+ eq
+ jf 42
+ line 473
+ call wd-varint 0
+ storeLocal 1
+ line 473
+ loadLocal 1
+ push 0
+ lt
+ jt 46
+ loadLocal 1
+ pushGlobal wd-end
+ load
+ pushGlobal wd-pos
+ load
+ sub
+ gt
+ jf 44
+ label 46
+ line 473
+ push 0
+ ret 1
+ label 44
+ label 45
+ line 473
+ pushGlobal wd-bytes
+ pushGlobal wd-bytes
+ load
+ push 32
+ add
+ push 8
+ loadLocal 1
+ mul
+ add
+ store
+ line 473
+ label 47
+ loadLocal 3
+ jf 48
+ loadLocal 2
+ loadLocal 1
+ lt
+ jf 48
+ line 473
+ loadLocal -1
+ push 1
+ add
+ call wd-scan 1
+ storeLocal 3
+ line 473
+ loadLocal 2
+ push 1
+ add
+ storeLocal 2
+ jump 47
+ label 48
+ line 473
+ loadLocal 3
+ ret 1
+ label 42
+ label 43
+ line 474
+ push 0
+ ret 1
+end
+function wd-bytes-obj 2 476 485
+params cls n
+locals o
+ alloc 1
+ line 481
+ loadLocal -2
+ push 1
+ loadLocal -1
+ call oop-alloc 3
+ storeLocal 0
+ line 482
+ loadLocal 0
+ push 24
+ add
+ pushGlobal wd-base
+ load
+ pushGlobal wd-pos
+ load
+ add
+ loadLocal -1
+ call memcpy 3
+ pop
+ line 483
+ pushGlobal wd-pos
+ pushGlobal wd-pos
+ load
+ loadLocal -1
+ add
+ store
+ line 484
+ loadLocal 0
+ ret 1
+end
+function wd-build 0 486 507
+params
+locals t n i w o a stInt:/n
+ alloc 7
+ line 490
+ call wd-byte 0
+ storeLocal 0
+ line 491
+ push 0
+ storeLocal 1
+ line 492
+ push 0
+ storeLocal 2
+ line 493
+ loadLocal 0
+ push 0
+ eq
+ jf 1
+ line 493
+ pushGlobal st-nil
+ load
+ ret 1
+ label 1
+ label 2
+ line 494
+ loadLocal 0
+ push 1
+ eq
+ jf 3
+ line 494
+ pushGlobal st-true
+ load
+ ret 1
+ label 3
+ label 4
+ line 495
+ loadLocal 0
+ push 2
+ eq
+ jf 5
+ line 495
+ pushGlobal st-false
+ load
+ ret 1
+ label 5
+ label 6
+ line 496
+ loadLocal 0
+ push 3
+ eq
+ jf 7
+ line 496
+ call wd-zigzag 0
+ storeLocal 6
+ loadLocal 6
+ push 1
+ shl
+ push 1
+ or
+ ret 1
+ label 7
+ label 8
+ line 497
+ loadLocal 0
+ push 4
+ eq
+ jf 9
+ line 497
+ pushGlobal cls-string
+ load
+ call wd-varint 0
+ call wd-bytes-obj 2
+ ret 1
+ label 9
+ label 10
+ line 498
+ loadLocal 0
+ push 8
+ eq
+ jf 11
+ line 498
+ pushGlobal cls-bytearray
+ load
+ call wd-varint 0
+ call wd-bytes-obj 2
+ ret 1
+ label 11
+ label 12
+ line 499
+ loadLocal 0
+ push 5
+ eq
+ jf 13
+ line 499
+ call wd-varint 0
+ storeLocal 1
+ line 499
+ pushGlobal wire-sym-b
+ load
+ push 0
+ eq
+ jf 15
+ line 499
+ pushGlobal wire-sym-b
+ call sb-new 0
+ store
+ label 15
+ label 16
+ line 499
+ pushGlobal wire-sym-b
+ load
+ push 8
+ add
+ push 0
+ store
+ line 499
+ pushGlobal wire-sym-b
+ load
+ pushGlobal wd-base
+ load
+ pushGlobal wd-pos
+ load
+ add
+ loadLocal 1
+ call sb-putn! 3
+ pop
+ line 499
+ pushGlobal wire-sym-b
+ load
+ push 0
+ call sb-putc! 2
+ pop
+ line 499
+ pushGlobal wd-pos
+ pushGlobal wd-pos
+ load
+ loadLocal 1
+ add
+ store
+ line 499
+ pushGlobal wire-sym-b
+ load
+ call sb-str 1
+ call st-symbol 1
+ ret 1
+ label 13
+ label 14
+ line 500
+ loadLocal 0
+ push 7
+ eq
+ jf 17
+ line 500
+ call wd-varint 0
+ call st-char 1
+ ret 1
+ label 17
+ label 18
+ line 501
+ loadLocal 0
+ push 9
+ eq
+ jf 19
+ line 501
+ call wd-varint 0
+ storeLocal 1
+ line 501
+ pushGlobal wd-base
+ load
+ pushGlobal wd-pos
+ load
+ add
+ loadLocal 1
+ textToF
+ storeLocal 3
+ line 501
+ pushGlobal wd-pos
+ pushGlobal wd-pos
+ load
+ loadLocal 1
+ add
+ store
+ line 501
+ loadLocal 3
+ call float-obj 1
+ ret 1
+ label 19
+ label 20
+ line 502
+ loadLocal 0
+ push 10
+ eq
+ jf 21
+ line 502
+ call wd-varint 0
+ storeLocal 1
+ line 502
+ pushGlobal wd-base
+ load
+ pushGlobal wd-pos
+ load
+ add
+ loadLocal 1
+ push 2
+ div
+ loadLocal 1
+ push 2
+ mod
+ push 1
+ eq
+ call lg-make 3
+ storeLocal 4
+ line 502
+ pushGlobal wd-pos
+ pushGlobal wd-pos
+ load
+ loadLocal 1
+ push 2
+ div
+ add
+ store
+ line 502
+ loadLocal 4
+ ret 1
+ label 21
+ label 22
+ line 503
+ call wd-varint 0
+ storeLocal 1
+ line 504
+ pushGlobal cls-array
+ load
+ push 0
+ loadLocal 1
+ call oop-alloc 3
+ storeLocal 5
+ line 505
+ label 23
+ loadLocal 2
+ loadLocal 1
+ lt
+ jf 24
+ line 505
+ loadLocal 5
+ loadLocal 2
+ call wd-build 0
+ call oop-at-put! 3
+ pop
+ line 505
+ loadLocal 2
+ push 1
+ add
+ storeLocal 2
+ jump 23
+ label 24
+ line 506
+ loadLocal 5
+ ret 1
+end
+function wire-tag! 2 508 517
+params b c
+locals k isInt:/o intVal:/o
+ alloc 3
+ line 512
+ loadLocal -1
+ push 1
+ and
+ jt 3
+ loadLocal -1
+ push 3
+ and
+ push 0
+ eq
+ jf 5
+ loadLocal -1
+ load
+ jump 6
+ label 5
+ loadLocal -1
+ push 1
+ and
+ push 1
+ eq
+ jf 7
+ pushGlobal cls-smallint
+ load
+ jump 8
+ label 7
+ pushGlobal cls-smallfloat
+ load
+ label 8
+ label 6
+ pushGlobal cls-character
+ load
+ neq
+ jt 4
+ loadLocal -1
+ push 24
+ add
+ load
+ storeLocal 1
+ loadLocal 1
+ push 1
+ and
+ jt 1
+ label 4
+ label 3
+ line 512
+ push 0
+ ret 1
+ label 1
+ label 2
+ line 513
+ loadLocal -1
+ push 24
+ add
+ load
+ storeLocal 2
+ loadLocal 2
+ push 1
+ shr
+ storeLocal 0
+ line 514
+ loadLocal 0
+ push 0
+ lt
+ jt 11
+ loadLocal 0
+ push 127
+ gt
+ jf 9
+ label 11
+ line 514
+ push 0
+ ret 1
+ label 9
+ label 10
+ line 515
+ loadLocal -2
+ loadLocal 0
+ call sb-putc! 2
+ pop
+ line 516
+ push 1
+ ret 1
+end
+function wire-prim! 2 518 524
+params n argc
+locals k s s2 from oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/i primReturn:v:/v
+ alloc 17
+ line 521
+ loadLocal -2
+ push 284
+ eq
+ jf 1
+ line 521
+ pushGlobal wire-buf
+ load
+ push 0
+ eq
+ jf 3
+ line 521
+ pushGlobal wire-buf
+ call sb-new 0
+ store
+ label 3
+ label 4
+ line 521
+ pushGlobal wire-buf
+ load
+ push 8
+ add
+ push 0
+ store
+ line 521
+ loadLocal -1
+ push 2
+ eq
+ jf 5
+ pushGlobal wire-buf
+ load
+ pushGlobal ip-ctx
+ load
+ storeLocal 4
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ sub
+ sub
+ storeLocal 5
+ loadLocal 4
+ loadLocal 5
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ call wire-tag! 2
+ push 0
+ eq
+ jf 5
+ line 521
+ push 0
+ ret 1
+ label 5
+ label 6
+ line 521
+ pushGlobal wire-buf
+ load
+ pushGlobal ip-ctx
+ load
+ storeLocal 6
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ storeLocal 7
+ loadLocal 6
+ loadLocal 7
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ push 0
+ call vmw-wire! 3
+ push 0
+ eq
+ jf 7
+ line 521
+ push 0
+ ret 1
+ label 7
+ label 8
+ line 521
+ pushGlobal wire-buf
+ load
+ call sb-len 1
+ storeLocal 0
+ line 521
+ loadLocal 0
+ push 64
+ add
+ call gc-ensure! 1
+ pop
+ line 521
+ pushGlobal cls-string
+ load
+ push 1
+ loadLocal 0
+ call oop-alloc 3
+ storeLocal 1
+ line 521
+ loadLocal 1
+ push 24
+ add
+ pushGlobal wire-buf
+ load
+ call sb-str 1
+ loadLocal 0
+ call memcpy 3
+ pop
+ line 521
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 1
+ call SysRtWorld>>push: 1
+ pop
+ push 1
+ ret 1
+ label 1
+ label 2
+ line 522
+ loadLocal -2
+ push 285
+ eq
+ jf 9
+ line 522
+ pushGlobal ip-ctx
+ load
+ storeLocal 8
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ storeLocal 9
+ loadLocal 8
+ loadLocal 9
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 2
+ line 522
+ loadLocal -1
+ push 2
+ eq
+ jf 11
+ line 522
+ pushGlobal ip-ctx
+ load
+ storeLocal 10
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ sub
+ sub
+ storeLocal 11
+ loadLocal 10
+ loadLocal 11
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ jump 12
+ label 11
+ line 522
+ push 3
+ label 12
+ storeLocal 3
+ line 522
+ loadLocal 2
+ push 1
+ and
+ jt 15
+ loadLocal 2
+ push 3
+ and
+ push 0
+ eq
+ jf 17
+ loadLocal 2
+ load
+ jump 18
+ label 17
+ loadLocal 2
+ push 1
+ and
+ push 1
+ eq
+ jf 19
+ pushGlobal cls-smallint
+ load
+ jump 20
+ label 19
+ pushGlobal cls-smallfloat
+ load
+ label 20
+ label 18
+ pushGlobal cls-string
+ load
+ neq
+ jt 16
+ loadLocal 3
+ push 1
+ and
+ jf 21
+ loadLocal 3
+ push 1
+ shr
+ push 1
+ lt
+ jt 22
+ loadLocal 3
+ push 1
+ shr
+ loadLocal 2
+ push 16
+ add
+ load
+ push 8
+ shr
+ push 1
+ add
+ gt
+ jf 13
+ label 22
+ label 21
+ label 16
+ label 15
+ line 522
+ push 0
+ ret 1
+ label 13
+ label 14
+ line 522
+ pushGlobal wd-base
+ loadLocal 2
+ push 23
+ add
+ loadLocal 3
+ push 1
+ shr
+ add
+ store
+ line 522
+ pushGlobal wd-pos
+ push 0
+ store
+ line 522
+ pushGlobal wd-end
+ loadLocal 2
+ push 16
+ add
+ load
+ push 8
+ shr
+ loadLocal 3
+ push 1
+ shr
+ push 1
+ sub
+ sub
+ store
+ line 522
+ pushGlobal wd-count
+ push 0
+ store
+ line 522
+ pushGlobal wd-bytes
+ push 0
+ store
+ line 522
+ pushGlobal wd-ok
+ push 1
+ store
+ line 522
+ push 0
+ call wd-scan 1
+ push 0
+ eq
+ jt 25
+ pushGlobal wd-pos
+ load
+ pushGlobal wd-end
+ load
+ lt
+ jf 23
+ label 25
+ line 522
+ push 0
+ ret 1
+ label 23
+ label 24
+ line 522
+ pushGlobal wd-bytes
+ load
+ push 64
+ add
+ call gc-ensure! 1
+ pop
+ line 522
+ pushGlobal ip-ctx
+ load
+ storeLocal 12
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ storeLocal 13
+ loadLocal 12
+ loadLocal 13
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 2
+ line 522
+ loadLocal -1
+ push 2
+ eq
+ jf 26
+ line 522
+ pushGlobal ip-ctx
+ load
+ storeLocal 14
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ sub
+ sub
+ storeLocal 15
+ loadLocal 14
+ loadLocal 15
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ jump 27
+ label 26
+ line 522
+ push 3
+ label 27
+ storeLocal 3
+ line 522
+ pushGlobal wd-base
+ loadLocal 2
+ push 23
+ add
+ loadLocal 3
+ push 1
+ shr
+ add
+ store
+ line 522
+ pushGlobal wd-pos
+ push 0
+ store
+ line 522
+ pushGlobal wd-ok
+ push 1
+ store
+ line 522
+ call wd-build 0
+ storeLocal 16
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 16
+ call SysRtWorld>>push: 1
+ pop
+ push 1
+ ret 1
+ label 9
+ label 10
+ line 523
+ pushGlobal prim-unknown
+ load
+ ret 1
+end
+function weak-prim! 2 525 534
+params n argc
+locals i i2 s old primReturn:v:/v stInt:/n oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/i primReturn:v:/v oopAt:i:/o oopAt:i:/i primReturn:v:/v oopAt:i:/o oopAt:i:/i primReturn:v:/v primReturn:v:/v stInt:/n
+ alloc 19
+ line 528
+ loadLocal -2
+ push 286
+ eq
+ jf 1
+ line 528
+ pushGlobal ip-ctx
+ load
+ storeLocal 6
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ storeLocal 7
+ loadLocal 6
+ loadLocal 7
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ call weak-new! 1
+ storeLocal 5
+ loadLocal 5
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 4
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 4
+ call SysRtWorld>>push: 1
+ pop
+ push 1
+ ret 1
+ label 1
+ label 2
+ line 529
+ loadLocal -2
+ push 287
+ eq
+ jf 3
+ line 529
+ pushGlobal ip-ctx
+ load
+ storeLocal 8
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ storeLocal 9
+ loadLocal 8
+ loadLocal 9
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 0
+ line 529
+ loadLocal 0
+ push 1
+ and
+ jf 5
+ loadLocal 0
+ push 1
+ shr
+ call weak-valid? 1
+ jf 5
+ line 529
+ loadLocal 0
+ push 1
+ shr
+ call weak-get 1
+ storeLocal 10
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 10
+ call SysRtWorld>>push: 1
+ pop
+ push 1
+ ret 1
+ label 5
+ label 6
+ line 529
+ push 0
+ ret 1
+ label 3
+ label 4
+ line 530
+ loadLocal -2
+ push 288
+ eq
+ jf 7
+ line 530
+ pushGlobal ip-ctx
+ load
+ storeLocal 11
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ storeLocal 12
+ loadLocal 11
+ loadLocal 12
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 1
+ line 530
+ loadLocal 1
+ push 1
+ and
+ jf 9
+ loadLocal 1
+ push 1
+ shr
+ call weak-valid? 1
+ jf 9
+ line 530
+ loadLocal 1
+ push 1
+ shr
+ call weak-free! 1
+ pop
+ line 530
+ pushGlobal st-nil
+ load
+ storeLocal 13
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 13
+ call SysRtWorld>>push: 1
+ pop
+ push 1
+ ret 1
+ label 9
+ label 10
+ line 530
+ push 0
+ ret 1
+ label 7
+ label 8
+ line 531
+ loadLocal -2
+ push 289
+ eq
+ jf 11
+ line 531
+ pushGlobal ip-ctx
+ load
+ storeLocal 14
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ storeLocal 15
+ loadLocal 14
+ loadLocal 15
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 2
+ line 531
+ pushGlobal weak-sem
+ load
+ storeLocal 3
+ line 531
+ loadLocal 2
+ push 3
+ and
+ jf 13
+ line 531
+ push 0
+ ret 1
+ label 13
+ label 14
+ line 531
+ pushGlobal weak-sem
+ loadLocal 2
+ pushGlobal st-nil
+ load
+ eq
+ jf 15
+ line 531
+ push 0
+ jump 16
+ label 15
+ line 531
+ loadLocal 2
+ label 16
+ store
+ line 531
+ loadLocal 3
+ jf 17
+ line 531
+ loadLocal 3
+ jump 18
+ label 17
+ line 531
+ pushGlobal st-nil
+ load
+ label 18
+ storeLocal 16
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 16
+ call SysRtWorld>>push: 1
+ pop
+ push 1
+ ret 1
+ label 11
+ label 12
+ line 532
+ loadLocal -2
+ push 290
+ eq
+ jf 19
+ line 532
+ pushGlobal weak-cleared
+ load
+ storeLocal 18
+ loadLocal 18
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 17
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 17
+ call SysRtWorld>>push: 1
+ pop
+ push 1
+ ret 1
+ label 19
+ label 20
+ line 533
+ pushGlobal prim-unknown
+ load
+ ret 1
+end
+function run-prim10! 2 535 540
+params n argc
+locals r v
+ alloc 2
+ line 538
+ loadLocal -2
+ push 280
+ eq
+ jf 1
+ line 538
+ call region-enter! 0
+ storeLocal 0
+ line 538
+ push 0
+ storeLocal 1
+ line 538
+ loadLocal -2
+ loadLocal -1
+ call run-prim10-in! 2
+ storeLocal 1
+ line 538
+ loadLocal 0
+ call region-leave! 1
+ pop
+ line 538
+ loadLocal 1
+ ret 1
+ label 1
+ label 2
+ line 539
+ loadLocal -2
+ loadLocal -1
+ call run-prim10-in! 2
+ ret 1
+end
+function run-prim10-in! 2 541 545
+params n argc
+locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b2 e m2 c o2 a2 z items args i bad x src r3 rcv m3 i2 k5 ok mx e2 oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/i primReturn:v:/v oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/i primReturn:v:/v stInt:/n primReturn:v:/v stInt:/n oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/i primReturn:v:/v oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/i primReturn:v:/v stInt:/n oopAt:i:/o oopAt:i:/i primReturn:v:/v oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/i primReturn:v:/v stInt:/n oopAt:i:/o oopAt:i:/i primReturn:v:/v stInt:/n oopAt:i:/o oopAt:i:/i primReturn:v:/v oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/i primReturn:v:/v stInt:/n primReturn:v:/v isVmwStr:/o oopAt:i:/o oopAt:i:/i oopSize:/o oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/i primReturn:v:/v primReturn:v:/v oopAt:i:/o oopAt:i:/i primReturn:v:/v stInt:/n oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/i primReturn:v:/v oopAt:i:/o oopAt:i:/i oopAt:i:/o oopAt:i:/i primReturn:v:/v
+ alloc 119
+ line 544
+ loadLocal -2
+ jumpTable 301
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 20
+ jump 6
+ jump 7
+ jump 8
+ jump 9
+ jump 10
+ jump 11
+ jump 12
+ jump 13
+ jump 14
+ jump 15
+ jump 16
+ jump 17
+ jump 4
+ jump 4
+ jump 1
+ jump 1
+ jump 1
+ jump 1
+ jump 1
+ jump 3
+ jump 2
+ jump 2
+ jump 2
+ jump 2
+ jump 2
+ jump 18
+ jump 20
+ jump 20
+ jump 5
+ label 20
+ line 544
+ pushGlobal prim-unknown
+ load
+ ret 1
+ label 1
+ line 544
+ loadLocal -2
+ loadLocal -1
+ call weak-prim! 2
+ ret 1
+ label 2
+ line 544
+ loadLocal -2
+ loadLocal -1
+ call step-prim! 2
+ ret 1
+ label 3
+ line 544
+ pushGlobal ip-ctx
+ load
+ storeLocal 44
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ storeLocal 45
+ loadLocal 44
+ loadLocal 45
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 0
+ line 544
+ pushGlobal ip-ctx
+ load
+ storeLocal 46
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ sub
+ sub
+ storeLocal 47
+ loadLocal 46
+ loadLocal 47
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 1
+ line 544
+ loadLocal 0
+ push 1
+ and
+ jf 23
+ loadLocal 1
+ push 1
+ and
+ jt 21
+ label 23
+ line 544
+ push 0
+ ret 1
+ label 21
+ label 22
+ line 544
+ call sb-new 0
+ storeLocal 2
+ line 544
+ loadLocal 2
+ loadLocal 0
+ push 1
+ shr
+ call sb-uint! 2
+ pop
+ line 544
+ loadLocal 2
+ push 32
+ call sb-putc! 2
+ pop
+ line 544
+ loadLocal 2
+ loadLocal 1
+ push 1
+ shr
+ call sb-uint! 2
+ pop
+ line 544
+ loadLocal 2
+ call sb-str 1
+ loadLocal 2
+ call sb-len 1
+ push 0
+ push 0
+ push 84
+ sys
+ push 0
+ lt
+ jf 24
+ line 544
+ pushGlobal st-nil
+ load
+ storeLocal 48
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 48
+ call SysRtWorld>>push: 1
+ pop
+ push 1
+ ret 1
+ label 24
+ label 25
+ line 544
+ push 0
+ push 0
+ push 0
+ push 0
+ push 20
+ sys
+ storeLocal 3
+ line 544
+ loadLocal 3
+ push 64
+ add
+ call gc-ensure! 1
+ pop
+ line 544
+ pushGlobal cls-string
+ load
+ push 1
+ loadLocal 3
+ call oop-alloc 3
+ storeLocal 4
+ line 544
+ loadLocal 4
+ push 24
+ add
+ loadLocal 3
+ push 0
+ push 0
+ push 21
+ sys
+ pop
+ line 544
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 4
+ call SysRtWorld>>push: 1
+ pop
+ push 1
+ ret 1
+ label 4
+ line 544
+ loadLocal -2
+ loadLocal -1
+ call wire-prim! 2
+ ret 1
+ label 5
+ line 544
+ pushGlobal ip-ctx
+ load
+ storeLocal 49
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ storeLocal 50
+ loadLocal 49
+ loadLocal 50
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 5
+ line 544
+ pushGlobal ip-ctx
+ load
+ storeLocal 51
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ sub
+ sub
+ storeLocal 52
+ loadLocal 51
+ loadLocal 52
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 6
+ line 544
+ loadLocal 5
+ push 1
+ and
+ jf 26
+ loadLocal 5
+ push 1
+ shr
+ push 91
+ eq
+ jf 26
+ line 544
+ call vmw-digest! 0
+ storeLocal 54
+ loadLocal 54
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 53
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 53
+ call SysRtWorld>>push: 1
+ pop
+ push 1
+ ret 1
+ label 26
+ label 27
+ line 544
+ loadLocal 5
+ push 1
+ and
+ jf 28
+ loadLocal 5
+ push 1
+ shr
+ push 93
+ eq
+ jf 28
+ line 544
+ loadLocal -1
+ call vmw-snapshot-op! 1
+ ret 1
+ label 28
+ label 29
+ line 544
+ loadLocal 5
+ push 1
+ and
+ jf 32
+ loadLocal 5
+ push 1
+ shr
+ push 86
+ eq
+ jt 34
+ loadLocal 5
+ push 1
+ shr
+ push 87
+ eq
+ jt 35
+ loadLocal 5
+ push 1
+ shr
+ push 92
+ eq
+ jf 33
+ label 35
+ label 34
+ loadLocal 6
+ push 3
+ and
+ not
+ jf 37
+ loadLocal 6
+ push 16
+ add
+ load
+ push 3
+ and
+ push 1
+ eq
+ jump 36
+ label 37
+ push 0
+ label 36
+ jt 30
+ label 33
+ label 32
+ line 544
+ push 0
+ ret 1
+ label 30
+ label 31
+ line 544
+ loadLocal 6
+ push 24
+ add
+ loadLocal 6
+ push 16
+ add
+ load
+ push 8
+ shr
+ push 0
+ push 0
+ loadLocal 5
+ push 1
+ shr
+ sys
+ storeLocal 56
+ loadLocal 56
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 55
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 55
+ call SysRtWorld>>push: 1
+ pop
+ push 1
+ ret 1
+ label 6
+ line 544
+ pushGlobal ip-ctx
+ load
+ storeLocal 57
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ storeLocal 58
+ loadLocal 57
+ loadLocal 58
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 7
+ line 544
+ loadLocal 7
+ push 3
+ and
+ not
+ jf 41
+ loadLocal 7
+ push 16
+ add
+ load
+ push 3
+ and
+ push 1
+ eq
+ jump 40
+ label 41
+ push 0
+ label 40
+ jt 38
+ line 544
+ push 0
+ ret 1
+ label 38
+ label 39
+ line 544
+ pushGlobal ip-ctx
+ load
+ storeLocal 59
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ storeLocal 60
+ loadLocal 59
+ loadLocal 60
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ call vmw-spawn! 1
+ storeLocal 8
+ line 544
+ loadLocal 8
+ push 0
+ lt
+ jf 42
+ line 544
+ pushGlobal st-nil
+ load
+ jump 43
+ label 42
+ line 544
+ loadLocal 8
+ push 1
+ shl
+ push 1
+ or
+ label 43
+ storeLocal 61
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 61
+ call SysRtWorld>>push: 1
+ pop
+ push 1
+ ret 1
+ label 7
+ line 544
+ pushGlobal ip-ctx
+ load
+ storeLocal 62
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ storeLocal 63
+ loadLocal 62
+ loadLocal 63
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 9
+ line 544
+ pushGlobal ip-ctx
+ load
+ storeLocal 64
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ sub
+ sub
+ storeLocal 65
+ loadLocal 64
+ loadLocal 65
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 10
+ line 544
+ loadLocal 9
+ push 1
+ and
+ jf 46
+ loadLocal 9
+ push 1
+ shr
+ push 0
+ lt
+ jt 47
+ loadLocal 10
+ push 3
+ and
+ not
+ jf 49
+ loadLocal 10
+ push 16
+ add
+ load
+ push 3
+ and
+ push 1
+ eq
+ jump 48
+ label 49
+ push 0
+ label 48
+ jt 44
+ label 47
+ label 46
+ line 544
+ push 0
+ ret 1
+ label 44
+ label 45
+ line 544
+ pushGlobal vmw-op-send
+ load
+ loadLocal 9
+ push 1
+ shr
+ loadLocal 10
+ push 24
+ add
+ loadLocal 10
+ push 16
+ add
+ load
+ push 8
+ shr
+ call vmw-sys-id 4
+ storeLocal 67
+ loadLocal 67
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 66
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 66
+ call SysRtWorld>>push: 1
+ pop
+ push 1
+ ret 1
+ label 8
+ line 544
+ pushGlobal ip-ctx
+ load
+ storeLocal 68
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ storeLocal 69
+ loadLocal 68
+ loadLocal 69
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 11
+ line 544
+ loadLocal 11
+ push 1
+ and
+ jf 52
+ loadLocal 11
+ push 1
+ shr
+ push 0
+ lt
+ jf 50
+ label 52
+ line 544
+ push 0
+ ret 1
+ label 50
+ label 51
+ line 544
+ pushGlobal vmw-op-recv
+ load
+ loadLocal 11
+ push 1
+ shr
+ push 0
+ push 0
+ call vmw-sys-id 4
+ storeLocal 12
+ line 544
+ loadLocal 12
+ push 0
+ lt
+ jf 53
+ line 544
+ loadLocal 12
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 70
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 70
+ call SysRtWorld>>push: 1
+ pop
+ push 1
+ ret 1
+ label 53
+ label 54
+ line 544
+ loadLocal 12
+ push 64
+ add
+ call gc-ensure! 1
+ pop
+ line 544
+ pushGlobal cls-string
+ load
+ push 1
+ loadLocal 12
+ call oop-alloc 3
+ storeLocal 13
+ line 544
+ loadLocal 13
+ push 24
+ add
+ loadLocal 12
+ push 0
+ push 0
+ pushGlobal vmw-op-fetch
+ load
+ sys
+ pop
+ line 544
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 13
+ call SysRtWorld>>push: 1
+ pop
+ push 1
+ ret 1
+ label 9
+ line 544
+ pushGlobal ip-ctx
+ load
+ storeLocal 71
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ storeLocal 72
+ loadLocal 71
+ loadLocal 72
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 14
+ line 544
+ loadLocal -1
+ push 2
+ eq
+ jf 55
+ line 544
+ pushGlobal ip-ctx
+ load
+ storeLocal 73
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ sub
+ sub
+ storeLocal 74
+ loadLocal 73
+ loadLocal 74
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ pushGlobal st-true
+ load
+ eq
+ jump 56
+ label 55
+ line 544
+ push 0
+ label 56
+ storeLocal 15
+ line 544
+ loadLocal 14
+ push 1
+ and
+ jt 57
+ line 544
+ push 0
+ ret 1
+ label 57
+ label 58
+ line 544
+ pushGlobal vmw-op-state
+ load
+ loadLocal 14
+ push 1
+ shr
+ loadLocal 15
+ jf 59
+ line 544
+ pushStr 31
+ jump 60
+ label 59
+ line 544
+ push 0
+ label 60
+ loadLocal 15
+ jf 61
+ line 544
+ push 1
+ jump 62
+ label 61
+ line 544
+ push 0
+ label 62
+ call vmw-sys-id 4
+ storeLocal 76
+ loadLocal 76
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 75
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 75
+ call SysRtWorld>>push: 1
+ pop
+ push 1
+ ret 1
+ label 10
+ line 544
+ pushGlobal ip-ctx
+ load
+ storeLocal 77
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ storeLocal 78
+ loadLocal 77
+ loadLocal 78
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 16
+ line 544
+ loadLocal 16
+ push 1
+ and
+ jt 63
+ line 544
+ push 0
+ ret 1
+ label 63
+ label 64
+ line 544
+ pushGlobal vmw-op-kill
+ load
+ loadLocal 16
+ push 1
+ shr
+ push 0
+ push 0
+ call vmw-sys-id 4
+ storeLocal 80
+ loadLocal 80
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 79
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 79
+ call SysRtWorld>>push: 1
+ pop
+ push 1
+ ret 1
+ label 11
+ line 544
+ pushGlobal ip-ctx
+ load
+ storeLocal 81
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ storeLocal 82
+ loadLocal 81
+ loadLocal 82
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 17
+ line 544
+ loadLocal 17
+ push 1
+ and
+ jt 65
+ line 544
+ push 0
+ ret 1
+ label 65
+ label 66
+ line 544
+ pushGlobal vmw-op-state
+ load
+ loadLocal 17
+ push 1
+ shr
+ push 0
+ push 0
+ call vmw-sys-id 4
+ storeLocal 18
+ line 544
+ loadLocal 18
+ push 0
+ lt
+ jt 69
+ loadLocal 18
+ push 8
+ and
+ push 0
+ eq
+ jf 67
+ label 69
+ line 544
+ pushGlobal st-nil
+ load
+ storeLocal 83
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 83
+ call SysRtWorld>>push: 1
+ pop
+ push 1
+ ret 1
+ label 67
+ label 68
+ line 544
+ push 0
+ push 0
+ push 0
+ push 0
+ pushGlobal vmw-op-len
+ load
+ sys
+ storeLocal 19
+ line 544
+ loadLocal 19
+ push 64
+ add
+ call gc-ensure! 1
+ pop
+ line 544
+ pushGlobal cls-string
+ load
+ push 1
+ loadLocal 19
+ call oop-alloc 3
+ storeLocal 20
+ line 544
+ loadLocal 20
+ push 24
+ add
+ loadLocal 19
+ push 0
+ push 0
+ pushGlobal vmw-op-fetch
+ load
+ sys
+ pop
+ line 544
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 20
+ call SysRtWorld>>push: 1
+ pop
+ push 1
+ ret 1
+ label 12
+ line 544
+ pushGlobal ip-ctx
+ load
+ storeLocal 84
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ storeLocal 85
+ loadLocal 84
+ loadLocal 85
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 21
+ line 544
+ pushGlobal ip-ctx
+ load
+ storeLocal 86
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ sub
+ sub
+ storeLocal 87
+ loadLocal 86
+ loadLocal 87
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 22
+ line 544
+ loadLocal 21
+ push 1
+ and
+ jf 72
+ loadLocal 22
+ pushGlobal st-nil
+ load
+ neq
+ jf 70
+ loadLocal 22
+ push 1
+ and
+ jf 73
+ loadLocal 22
+ push 1
+ shr
+ push 0
+ gte
+ jt 70
+ label 73
+ label 72
+ line 544
+ push 0
+ ret 1
+ label 70
+ label 71
+ line 544
+ call sb-new 0
+ storeLocal 23
+ line 544
+ loadLocal 23
+ loadLocal 21
+ push 1
+ shr
+ call sb-int! 2
+ pop
+ line 544
+ loadLocal 23
+ push 32
+ call sb-putc! 2
+ pop
+ line 544
+ loadLocal 22
+ pushGlobal st-nil
+ load
+ eq
+ jf 74
+ line 544
+ loadLocal 23
+ push 45
+ call sb-putc! 2
+ pop
+ jump 75
+ label 74
+ line 544
+ loadLocal 23
+ loadLocal 22
+ push 1
+ shr
+ call sb-int! 2
+ pop
+ label 75
+ line 544
+ loadLocal 23
+ call sb-str 1
+ loadLocal 23
+ call sb-len 1
+ push 0
+ push 0
+ pushGlobal vmw-op-budget
+ load
+ sys
+ storeLocal 89
+ loadLocal 89
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 88
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 88
+ call SysRtWorld>>push: 1
+ pop
+ push 1
+ ret 1
+ label 13
+ line 544
+ pushGlobal vmw-sealed
+ push 1
+ store
+ line 544
+ pushGlobal st-true
+ load
+ storeLocal 90
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 90
+ call SysRtWorld>>push: 1
+ pop
+ push 1
+ ret 1
+ label 14
+ line 544
+ pushGlobal ip-ctx
+ load
+ storeLocal 92
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ storeLocal 93
+ loadLocal 92
+ loadLocal 93
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 91
+ loadLocal 91
+ push 3
+ and
+ not
+ jf 79
+ loadLocal 91
+ push 16
+ add
+ load
+ push 3
+ and
+ push 1
+ eq
+ jump 78
+ label 79
+ push 0
+ label 78
+ jf 76
+ line 544
+ push 65536
+ push 64
+ pushGlobal ip-ctx
+ load
+ storeLocal 95
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ storeLocal 96
+ loadLocal 95
+ loadLocal 96
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 94
+ loadLocal 94
+ push 16
+ add
+ load
+ push 8
+ shr
+ mul
+ add
+ call gc-ensure! 1
+ pop
+ line 544
+ pushGlobal ip-ctx
+ load
+ storeLocal 97
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ storeLocal 98
+ loadLocal 97
+ loadLocal 98
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ call oop-cstr 1
+ call parse-doit-source 1
+ storeLocal 24
+ line 544
+ loadLocal 24
+ push 0
+ eq
+ jf 80
+ line 544
+ pushGlobal pe-line
+ load
+ pushGlobal pe-msg
+ load
+ call compile-error-array 2
+ storeLocal 99
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 99
+ call SysRtWorld>>push: 1
+ pop
+ push 1
+ ret 1
+ label 80
+ label 81
+ line 544
+ pushGlobal cls-undefined
+ load
+ loadLocal 24
+ push 8
+ add
+ load
+ loadLocal 24
+ push 16
+ add
+ load
+ call compile-doit-for! 3
+ storeLocal 25
+ line 544
+ loadLocal 25
+ push 0
+ eq
+ jf 82
+ line 544
+ pushGlobal cg-err-line
+ load
+ pushGlobal cg-msg
+ load
+ call compile-error-array 2
+ storeLocal 100
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 100
+ call SysRtWorld>>push: 1
+ pop
+ push 1
+ ret 1
+ label 82
+ label 83
+ line 544
+ loadLocal 25
+ push 8
+ pushGlobal ip-ctx
+ load
+ storeLocal 101
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ storeLocal 102
+ loadLocal 101
+ loadLocal 102
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ call oop-at-put! 3
+ pop
+ line 544
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 25
+ call SysRtWorld>>push: 1
+ pop
+ push 1
+ ret 1
+ label 76
+ label 77
+ line 544
+ push 0
+ ret 1
+ label 15
+ line 544
+ pushGlobal heap-ptr
+ load
+ storeLocal 104
+ loadLocal 104
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 103
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 103
+ call SysRtWorld>>push: 1
+ pop
+ push 1
+ ret 1
+ label 16
+ line 544
+ pushGlobal ip-ctx
+ load
+ storeLocal 105
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ storeLocal 106
+ loadLocal 105
+ loadLocal 106
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 26
+ line 544
+ loadLocal 26
+ push 11
+ eq
+ jf 84
+ line 544
+ trap 5
+ line 544
+ push 0
+ ret 1
+ label 84
+ label 85
+ line 544
+ trap 4
+ line 544
+ push 0
+ ret 1
+ label 17
+ line 544
+ pushGlobal ip-ctx
+ load
+ storeLocal 107
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ storeLocal 108
+ loadLocal 107
+ loadLocal 108
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 27
+ line 544
+ pushGlobal ip-ctx
+ load
+ storeLocal 109
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ sub
+ sub
+ storeLocal 110
+ loadLocal 109
+ loadLocal 110
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 28
+ line 544
+ pushGlobal ip-ctx
+ load
+ storeLocal 111
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 2
+ sub
+ sub
+ storeLocal 112
+ loadLocal 111
+ loadLocal 112
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 29
+ line 544
+ loadLocal 27
+ push 3
+ and
+ not
+ jf 90
+ loadLocal 27
+ push 16
+ add
+ load
+ push 3
+ and
+ push 1
+ eq
+ jump 89
+ label 90
+ push 0
+ label 89
+ jf 88
+ loadLocal 28
+ push 1
+ and
+ jt 91
+ loadLocal 28
+ push 3
+ and
+ push 0
+ eq
+ jf 93
+ loadLocal 28
+ load
+ jump 94
+ label 93
+ loadLocal 28
+ push 1
+ and
+ push 1
+ eq
+ jf 95
+ pushGlobal cls-smallint
+ load
+ jump 96
+ label 95
+ pushGlobal cls-smallfloat
+ load
+ label 96
+ label 94
+ pushGlobal cls-array
+ load
+ neq
+ jt 92
+ loadLocal 29
+ push 1
+ and
+ jt 86
+ label 92
+ label 91
+ label 88
+ line 544
+ push 0
+ ret 1
+ label 86
+ label 87
+ line 544
+ call sb-new 0
+ storeLocal 30
+ line 544
+ call sb-new 0
+ storeLocal 31
+ line 544
+ push 0
+ storeLocal 32
+ line 544
+ push 0
+ storeLocal 33
+ line 544
+ loadLocal 30
+ loadLocal 29
+ push 1
+ shr
+ call sb-int! 2
+ pop
+ line 544
+ label 97
+ loadLocal 32
+ loadLocal 28
+ push 16
+ add
+ load
+ push 8
+ shr
+ lt
+ jf 98
+ line 544
+ loadLocal 28
+ loadLocal 32
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 34
+ line 544
+ loadLocal 34
+ push 3
+ and
+ not
+ jf 102
+ loadLocal 34
+ push 16
+ add
+ load
+ push 3
+ and
+ push 1
+ eq
+ jump 101
+ label 102
+ push 0
+ label 101
+ jf 99
+ loadLocal 34
+ push 3
+ and
+ push 0
+ eq
+ jf 103
+ loadLocal 34
+ load
+ jump 104
+ label 103
+ loadLocal 34
+ push 1
+ and
+ push 1
+ eq
+ jf 105
+ pushGlobal cls-smallint
+ load
+ jump 106
+ label 105
+ pushGlobal cls-smallfloat
+ load
+ label 106
+ label 104
+ pushGlobal cls-symbol
+ load
+ eq
+ jf 99
+ line 544
+ loadLocal 34
+ call oop-cstr 1
+ call kernel-source 1
+ storeLocal 35
+ line 544
+ loadLocal 35
+ jf 107
+ line 544
+ loadLocal 30
+ push 0
+ call sb-putc! 2
+ pop
+ line 544
+ loadLocal 30
+ loadLocal 34
+ call oop-cstr 1
+ call sb-puts! 2
+ pop
+ line 544
+ loadLocal 30
+ push 0
+ call sb-putc! 2
+ pop
+ line 544
+ loadLocal 30
+ loadLocal 35
+ call sb-puts! 2
+ pop
+ jump 108
+ label 107
+ line 544
+ push 1
+ storeLocal 33
+ label 108
+ jump 100
+ label 99
+ line 544
+ loadLocal 34
+ push 3
+ and
+ not
+ jf 112
+ loadLocal 34
+ push 16
+ add
+ load
+ push 3
+ and
+ push 1
+ eq
+ jump 111
+ label 112
+ push 0
+ label 111
+ jf 109
+ line 544
+ loadLocal 30
+ push 0
+ call sb-putc! 2
+ pop
+ line 544
+ loadLocal 30
+ push 0
+ call sb-putc! 2
+ pop
+ line 544
+ loadLocal 30
+ loadLocal 34
+ push 24
+ add
+ loadLocal 34
+ push 16
+ add
+ load
+ push 8
+ shr
+ call sb-putn! 3
+ pop
+ jump 110
+ label 109
+ line 544
+ push 1
+ storeLocal 33
+ label 110
+ label 100
+ line 544
+ loadLocal 32
+ push 1
+ add
+ storeLocal 32
+ jump 97
+ label 98
+ line 544
+ loadLocal 31
+ pushStr 667265736820
+ call sb-puts! 2
+ pop
+ line 544
+ loadLocal 31
+ loadLocal 27
+ push 24
+ add
+ loadLocal 27
+ push 16
+ add
+ load
+ push 8
+ shr
+ call sb-putn! 3
+ pop
+ line 544
+ loadLocal 33
+ jf 113
+ line 544
+ push 0
+ ret 1
+ label 113
+ label 114
+ line 544
+ loadLocal 31
+ call sb-str 1
+ loadLocal 31
+ call sb-len 1
+ loadLocal 30
+ call sb-str 1
+ loadLocal 30
+ call sb-len 1
+ pushGlobal vmw-op-spawn
+ load
+ sys
+ storeLocal 36
+ line 544
+ loadLocal 36
+ push 0
+ lt
+ jf 115
+ line 544
+ pushGlobal st-nil
+ load
+ jump 116
+ label 115
+ line 544
+ loadLocal 36
+ push 1
+ shl
+ push 1
+ or
+ label 116
+ storeLocal 113
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 113
+ call SysRtWorld>>push: 1
+ pop
+ push 1
+ ret 1
+ label 18
+ line 544
+ pushGlobal ip-ctx
+ load
+ storeLocal 114
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ storeLocal 115
+ loadLocal 114
+ loadLocal 115
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 37
+ line 544
+ pushGlobal ip-ctx
+ load
+ storeLocal 116
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ storeLocal 117
+ loadLocal 116
+ loadLocal 117
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 38
+ line 544
+ loadLocal 37
+ push 1
+ and
+ jt 119
+ loadLocal 37
+ push 3
+ and
+ push 0
+ eq
+ jf 121
+ loadLocal 37
+ load
+ jump 122
+ label 121
+ loadLocal 37
+ push 1
+ and
+ push 1
+ eq
+ jf 123
+ pushGlobal cls-smallint
+ load
+ jump 124
+ label 123
+ pushGlobal cls-smallfloat
+ load
+ label 124
+ label 122
+ pushGlobal cls-array
+ load
+ neq
+ jt 120
+ loadLocal 38
+ push 1
+ and
+ jt 117
+ label 120
+ label 119
+ line 544
+ push 0
+ ret 1
+ label 117
+ label 118
+ line 544
+ push 0
+ storeLocal 39
+ line 544
+ loadLocal 37
+ push 16
+ add
+ load
+ push 8
+ shr
+ storeLocal 40
+ line 544
+ push 1
+ storeLocal 41
+ line 544
+ loadLocal 38
+ push 1
+ shr
+ storeLocal 42
+ line 544
+ label 125
+ loadLocal 41
+ jf 126
+ loadLocal 39
+ loadLocal 40
+ lt
+ jf 126
+ line 544
+ loadLocal 37
+ loadLocal 39
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 43
+ line 544
+ loadLocal 43
+ push 1
+ and
+ jt 129
+ loadLocal 43
+ push 3
+ and
+ push 0
+ eq
+ jf 131
+ loadLocal 43
+ load
+ jump 132
+ label 131
+ loadLocal 43
+ push 1
+ and
+ push 1
+ eq
+ jf 133
+ pushGlobal cls-smallint
+ load
+ jump 134
+ label 133
+ pushGlobal cls-smallfloat
+ load
+ label 134
+ label 132
+ pushGlobal cls-string
+ load
+ neq
+ jt 130
+ loadLocal 43
+ push 16
+ add
+ load
+ push 8
+ shr
+ loadLocal 42
+ gt
+ jf 127
+ label 130
+ label 129
+ line 544
+ push 0
+ storeLocal 41
+ label 127
+ label 128
+ line 544
+ loadLocal 39
+ push 1
+ add
+ storeLocal 39
+ jump 125
+ label 126
+ line 544
+ loadLocal 41
+ jf 135
+ line 544
+ pushGlobal st-true
+ load
+ jump 136
+ label 135
+ line 544
+ pushGlobal st-false
+ load
+ label 136
+ storeLocal 118
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 118
+ call SysRtWorld>>push: 1
+ pop
+ push 1
+ ret 1
+ label 19
+ push 0
+ ret 1
+end
+function SysRtWorld>>isImm: 1 546 550
+params o
+locals
+ line 549
+ loadLocal -1
+ push 3
+ and
+ ret 1
+end
+function SysRtWorld>>oopFmt: 1 551 555
+params o
+locals
+ line 554
+ loadLocal -1
+ push 16
+ add
+ load
+ push 3
+ and
+ ret 1
+end
+function SysRtWorld>>oopAt:i: 2 556 561
+params o i
+locals
+ line 560
+ loadLocal -2
+ loadLocal -1
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ ret 1
+end
+function SysRtWorld>>stBool: 1 562 566
+params b
+locals
+ line 565
+ loadLocal -1
+ jf 1
+ line 565
+ pushGlobal st-true
+ load
+ jump 2
+ label 1
+ line 565
+ pushGlobal st-false
+ load
+ label 2
+ ret 1
+end
+function SysRtWorld>>isPtr: 1 567 571
+params o
+locals
+ line 570
+ loadLocal -1
+ push 3
+ and
+ not
+ ret 1
+end
+function SysRtWorld>>isInt: 1 572 576
+params o
+locals
+ line 575
+ loadLocal -1
+ push 1
+ and
+ ret 1
+end
+function SysRtWorld>>oopByteAt:i: 2 577 581
+params o i
+locals
+ line 580
+ loadLocal -2
+ push 24
+ add
+ loadLocal -1
+ add
+ load8
+ ret 1
+end
+function SysRtWorld>>ctxAtPut:i:v: 3 582 588
+params o i v
+locals
+ line 587
+ loadLocal -3
+ loadLocal -2
+ push 3
+ add
+ push 8
+ mul
+ add
+ loadLocal -1
+ store
+ push 0
+ ret 1
+end
+function SysRtWorld>>max:b: 2 589 592
+params a b
+locals
+ line 591
+ loadLocal -2
+ loadLocal -1
+ gt
+ jf 1
+ line 591
+ loadLocal -2
+ jump 2
+ label 1
+ line 591
+ loadLocal -1
+ label 2
+ ret 1
+end
+function SysRtWorld>>intVal: 1 593 597
+params o
+locals
+ line 596
+ loadLocal -1
+ push 1
+ shr
+ ret 1
+end
+function SysRtWorld>>arg:i: 2 598 602
+params argc i
+locals oopAt:i:/o oopAt:i:/i
+ alloc 2
+ line 601
+ pushGlobal ip-ctx
+ load
+ storeLocal 0
+ pushGlobal ip-sp
+ load
+ loadLocal -2
+ loadLocal -1
+ sub
+ push 1
+ add
+ sub
+ storeLocal 1
+ loadLocal 0
+ loadLocal 1
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ ret 1
+end
+function SysRtWorld>>argSlot:i: 2 603 606
+params argc i
+locals
+ line 605
+ pushGlobal ip-sp
+ load
+ loadLocal -2
+ loadLocal -1
+ sub
+ push 1
+ add
+ sub
+ ret 1
+end
+function SysRtWorld>>push: 1 607 611
+params v
+locals ctxAtPut:i:v:/o ctxAtPut:i:v:/i
+ alloc 2
+ line 609
+ pushGlobal ip-ctx
+ load
+ storeLocal 0
+ pushGlobal ip-sp
+ load
+ storeLocal 1
+ loadLocal 0
+ loadLocal 1
+ push 3
+ add
+ push 8
+ mul
+ add
+ loadLocal -1
+ store
+ line 610
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ push 1
+ add
+ store
+ push 0
+ ret 1
+end
+function SysRtWorld>>oopSize: 1 612 616
+params o
+locals
+ line 615
+ loadLocal -1
+ push 16
+ add
+ load
+ push 8
+ shr
+ ret 1
+end
+function SysRtWorld>>min:b: 2 617 620
+params a b
+locals
+ line 619
+ loadLocal -2
+ loadLocal -1
+ lt
+ jf 1
+ line 619
+ loadLocal -2
+ jump 2
+ label 1
+ line 619
+ loadLocal -1
+ label 2
+ ret 1
+end
+function SysRtWorld>>isFloat: 1 621 625
+params o
+locals
+ line 624
+ loadLocal -1
+ push 7
+ and
+ push 2
+ eq
+ ret 1
+end
+function SysRtWorld>>oopClass: 1 626 631
+params o
+locals
+ line 630
+ loadLocal -1
+ push 3
+ and
+ push 0
+ eq
+ jf 1
+ line 630
+ loadLocal -1
+ load
+ jump 2
+ label 1
+ line 630
+ loadLocal -1
+ push 1
+ and
+ push 1
+ eq
+ jf 3
+ line 630
+ pushGlobal cls-smallint
+ load
+ jump 4
+ label 3
+ line 630
+ pushGlobal cls-smallfloat
+ load
+ label 4
+ label 2
+ ret 1
+end
+function SysRtWorld>>oopByteAtPut:i:v: 3 632 636
+params o i v
+locals
+ line 635
+ loadLocal -3
+ push 24
+ add
+ loadLocal -2
+ add
+ loadLocal -1
+ store8
+ push 0
+ ret 1
+end
+function SysRtWorld>>stInt: 1 637 641
+params n
+locals
+ line 640
+ loadLocal -1
+ push 1
+ shl
+ push 1
+ or
+ ret 1
+end
+function SysRtWorld>>primReturn:v: 2 642 648
+params argc v
+locals
+ line 645
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -2
+ push 1
+ add
+ sub
+ store
+ line 646
+ loadLocal -1
+ call SysRtWorld>>push: 1
+ pop
+ line 647
+ push 1
+ ret 1
+end
