@@ -782,3 +782,27 @@ Référence des bancs mise à jour (`bench/baseline.txt`, valeurs de `./bench/ch
 **Tas par défaut du binaire `st`** : le maximum de l'ancien tas passe de 4 × `--heap` (256 Mo) à 1 Gio, ou 4 × `--heap` si c'est plus (`DEFAULT_HEAP_MAX`, `src/bin/st.rs`). Il n'est que réservé : le tas grandit toujours vers quatre fois son vivant, et sans programme la mémoire résidente est la même (313 Mo dans les deux cas). Le plein écran a ainsi de la marge pour son bloc d'un seul tenant. Le compactage et le retour à l'ancienne grille restent le recours.
 
 La mémoire de la VM est réservée à `heap_max` cellules, soit ≈ 8,6 Gio pour 1 Gio de tas. Elle est désormais projetée avec `MAP_NORESERVE` (`MmapOptions::no_reserve_swap`, `src/memory.rs`) : l'overcommit heuristique de Linux refuse d'un bloc une réservation plus grande que la RAM et le swap réunis. Seules les pages touchées comptent.
+
+## Thèmes conformes aux maquettes (épique #358, 2026-12-20)
+
+Demande : que le bureau natif ressemble aux rendus de `bureau.html` en Platine (barre du GEM) et en Nuit (menus de NeXT), cibles dans `design/ihm-native/cibles/`. Plan : `design/ihm-native/PLAN-theming.md` (étapes 0-10, issues #347-#357). Décisions : texte proportionnel par une décoration `#text` sur la grille de cellules ; deux thèmes = deux préréglages de `UiSettings` ; la liste des fenêtres quitte la barre des menus.
+
+### Étape 0 : scène de référence et écart mesurable (#347)
+
+`design/ihm-native/outils/capture.sh [platine|nuit]` :
+- rend la référence par Chromium sans tête : `bureau.html?theme=…&menus=…&capture=1`. Le paramètre `capture` (nouveau) ne montre que l'écran de 1280 × 800, sans bord ;
+- lance `scene.st` par le binaire `st`. La scène est le bureau natif sur l'écran simulé (`DisplaySession simulated`), avec les applications de l'hôte (`Application placement: #host`) : Navigateur sur `OrderedCollection`, Transcript, Workspace avec le texte de la maquette aux mêmes places en cellules, et le menu « Exécution » ouvert (en menus de NeXT : le menu principal). L'image est écrite en octets B G R x bruts ;
+- `compare.py` (Pillow) en fait un PNG, une image côte à côte (référence | rendu | différence en rouge) et la part des pixels qui diffèrent (seuil 24 sur 255).
+
+Sorties dans `target/ihm-ref/`. C'est un outil de travail : les tests restent sur les empreintes. La CLI écrit sur le vrai système de fichiers : la scène n'est jamais lancée par un harnais.
+
+Écart au départ : **24,0 %** des pixels en Platine, **21,8 %** en Nuit. Environ 15 s pour les deux thèmes.
+
+Écarts relevés, outre le dessin (étapes 2 à 9) :
+- la grille de 7 × 17 px ne couvre que 1274 × 799 sur 1280 × 800 : bandes non peintes à droite et en bas ;
+- barre des tâches en bas (`Lanceur`, fenêtres) et liste des fenêtres dans la barre des menus : absentes des maquettes ;
+- le Dock montre des icônes à étiquette, pas des tuiles de 64 px ; pas d'icônes du bureau à gauche ;
+- les menus du Workspace s'appellent Fichier, Édition, Exécution, Code, Affichage (maquette : Fichier, Édition, Évaluer, Fenêtre, Aide) ; leurs entrées sont en anglais (`Do it`, `Print it`) ;
+- le Navigateur a trois colonnes, avec `instance` / `classe` en liste (maquette : quatre colonnes, onglets de vue) ;
+- le Workspace a un volet « Variables » et une zone de résultat (maquette : résultats `→` dans le texte) ;
+- le Transcript de la scène est vide : `Transcript` écrit sur la sortie de la CLI.
