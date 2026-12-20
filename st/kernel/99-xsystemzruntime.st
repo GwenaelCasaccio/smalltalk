@@ -29,8 +29,18 @@ Object subclass: SysRuntime [
   ]
   "le runtime a été construit avec l'objet de l'amorçage (pas sous ST_BOOT_LISP=1)"
   SysRuntime class >> isBooted [ ^LispEnvironment runtime fileNames anySatisfy: [:n | n startsWith: 'boot/'] ]
-  SysRuntime class >> moduleNames [ ^#(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect #SysRtWorld #SysRtSched #SysRtInterp) ]
+  SysRuntime class >> moduleNames [ ^#(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect #SysRtWorld #SysRtSched #SysRtInterp #SysRtJit) ]
+  "sources des modules retirées de l'image (page web : son tas de 32 Mo, 99-zzwarmup.st) ; retrait brut,
+   sans historique ni journal ; le runtime n'en a pas besoin (objet de l'amorçage déjà compilé, invariants rompus par une table et le
+   Lisp d'origine) : seuls les outils (mise à jour, navigateur, régénération) le disent"
+  SysRuntime class >> discardSources [
+    | sels |
+    sels := self class selectors select: [:s | (s endsWith: 'Source') and: [s numArgs = 0]].
+    sels do: [:s | self class primRemoveSelector: s]
+  ]
+  SysRuntime class >> hasSources [ ^self respondsTo: #unicodeSource ]
   SysRuntime class >> sourceOf: aModuleName [
+    self hasSources ifFalse: [^SysCompileError new signal: 'sources des modules du runtime absentes de cette image (page web)'].
     aModuleName = #SysRtUnicode ifTrue: [^self unicodeSource].
     aModuleName = #SysRtNumbers ifTrue: [^self numbersSource].
     aModuleName = #SysRtDbCodec ifTrue: [^self dbcodecSource].
@@ -46,14 +56,15 @@ Object subclass: SysRuntime [
     aModuleName = #SysRtWorld ifTrue: [^self worldSource].
     aModuleName = #SysRtSched ifTrue: [^self schedSource].
     aModuleName = #SysRtInterp ifTrue: [^self interpSource].
+    aModuleName = #SysRtJit ifTrue: [^self jitSource].
     ^SysCompileError new signal: 'module du runtime inconnu : ' , aModuleName
   ]
   "invariants du runtime (17-invariants.lisp) dont dépend le code des modules : invariant -> noms des
    fonctions qui emploient sa valeur pliée (<invariant:>), directement ou par inlining. Vérifié par
    SysLispTest>>testInvariantDependentsAreDeclared, qui donne la liste à écrire"
   SysRuntime class >> invariantDependents [
-    ^#(#('inv-no-profiler' #('activate!' 'send!' 'special-fast!' 'special-inline!'))
-       #('inv-no-stepping' #('activate!' 'ctx-cache!' 'do-return!' 'special-fast!' 'special-inline!')))
+    ^#(#('inv-no-profiler' #('activate!' 'send!' 'special-fast!' 'special-inline!' 'stjit-activate!' 'stjit-send!' 'stjit-special!'))
+       #('inv-no-stepping' #('activate!' 'ctx-cache!' 'do-return!' 'special-fast!' 'special-inline!' 'stjit-special!')))
   ]
   "dépendants d'un invariant rompu (sa globale n'est plus 1) : ils restent sur leur Lisp d'origine"
   SysRuntime class >> brokenInvariantDependents [
@@ -8598,6 +8609,1115 @@ Object subclass: SysRuntime [
     Memory at: p put: v.
     ^Lisp call: ''wb-at!'' with: o with: p with: v
   ]
+]' ]
+  "31-stjit.lisp : JIT des méthodes (traduction des méthodes en texte Lisp compilé par le service, cache en ligne, profils des envois) ; étape 8 (#308) ; reste en Lisp op-h-jit (appel de la traduction par son adresse) ; le texte produit reste du Lisp jusqu'à l'étape 10"
+  SysRuntime class >> jitSource [ ^'SysModule subclass: SysRtJit [
+  SysRtJit class >> stjitConfigure: n [
+    <lisp: ''stjit-configure!''>
+    Lisp at: ''stjit-threshold'' put: (n > 0 ifTrue: [n - 1] ifFalse: [self stjitDefaultThreshold])
+  ]
+  SysRtJit class >> stjitTrapInit [
+    <lisp: ''stjit-trap-init!''>
+    Lisp at: ''stjit-arena'' put: (Lisp call: ''xmalloc'' with: (self stjitArenaMask + 1) + 8192).
+    Lisp at: ''stjit-orig'' put: (Sys op: 63 p1: 0 l1: 0 p2: 0 l2: 0).
+    Lisp at: ''stjit-trap'' put: (Lisp call: ''xmalloc'' with: 65536).
+    ^Memory fill: (Lisp at: ''stjit-trap'') words: 8192 with: -1
+  ]
+  SysRtJit class >> stjitEnter: m [
+    <lisp: ''stjit-enter!''>
+    <arg: #m type: ''Oop''>
+    Lisp at: ''ip-jit'' put: -2 - (self intVal: (self oopAt: m i: self mJit)).
+    Lisp at: ''ip-code'' put: (Lisp at: ''stjit-trap'')
+  ]
+  SysRtJit class >> stjitStart [
+    <lisp: ''stjit-start''>
+    (Lisp at: ''stjit-threshold'') = 0 ifTrue: [^1 << 60].
+    ^(Lisp at: ''stjit-threshold'')
+  ]
+  SysRtJit class >> stjitCount: m j: j [
+    <lisp: ''stjit-count!''>
+    <arg: #m type: ''Oop''>
+    (self isPtr: (j as: ''Oop'')) ifTrue: [self oopAtPut: m i: self mJit v: (self stInt: (self stjitStart)). ^0].
+    j = 3 ifTrue: [(Lisp at: ''stjit-threshold'') = 0 ifTrue: [self oopAtPut: m i: self mJit v: (self stInt: (self stjitStart)). ^0]. ^self stjitCompile: m].
+    ^0
+  ]
+  SysRtJit class >> stjitLoop [
+    <lisp: ''stjit-loop!''>
+    | m j e |
+    m := self oopAt: (Lisp at: ''ip-ctx'') i: self cMethod.
+    "état du JIT de la méthode : un entier tagué (compte, ou -2 - entrée) ou nil"
+    j := (self oopAt: m i: self mJit) as: ''Word''.
+    ((j bitAnd: 1) and: [j > 3]) ifTrue: [^self ctxAtPut: m i: self mJit v: ((j - 2) as: ''Oop'')].
+    e := self stjitCount: m j: j.
+    e ifTrue: [Lisp at: ''ip-jit'' put: e. Lisp at: ''ip-code'' put: (Lisp at: ''stjit-trap''). ^0].
+    ^0
+  ]
+  SysRtJit class >> stjitZone: e [
+    <lisp: ''stjit-zone''>
+    ^(4 * (e - (Lisp at: ''stjit-orig''))) bitAnd: (self stjitArenaMask - 31)
+  ]
+  SysRtJit class >> stjitProfNew: e [
+    <lisp: ''stjit-prof-new!''>
+    | n p i a |
+    n := (Lisp at: ''stjit-sites'').
+    p := 0.
+    i := 0.
+    (Lisp at: ''stjit-prof-index'') = 0 ifTrue: [Lisp at: ''stjit-prof-index'' put: (Lisp call: ''hash-new'' with: 0)].
+    ((Lisp at: ''stjit-profiles'') = 0 or: [(Lisp at: ''stjit-nprofiles'') >= (self oopSize: (Lisp at: ''stjit-profiles''))]) ifTrue: [a := Lisp call: ''array-new'' with: ((Lisp at: ''stjit-profiles'') ifTrue: [2 * (self oopSize: (Lisp at: ''stjit-profiles''))] ifFalse: [1024]). (Lisp at: ''stjit-profiles'') ifTrue: [Lisp call: ''copy-elements!'' with: a with: 0 with: (Lisp at: ''stjit-profiles'') with: 0 with: (Lisp at: ''stjit-nprofiles'')]. Lisp at: ''stjit-profiles'' put: a].
+    p := Lisp call: ''array-new'' with: 2 + ((Lisp at: ''stjit-prof-site'') * n).
+    self ctxAtPut: p i: 0 v: (self stInt: e).
+    self ctxAtPut: p i: 1 v: (self stInt: n).
+    [i < n] whileTrue: [self ctxAtPut: p i: 2 + ((Lisp at: ''stjit-prof-site'') * i) v: (self stInt: (Memory at: (Lisp at: ''stjit-site-pcs'') + (i * 8))). self ctxAtPut: p i: 3 + ((Lisp at: ''stjit-prof-site'') * i) v: (self stInt: 0). i := i + 1].
+    self oopAtPut: (Lisp at: ''stjit-profiles'') i: (Lisp at: ''stjit-nprofiles'') v: p.
+    Lisp call: ''hash-put!'' with: (Lisp at: ''stjit-prof-index'') with: e with: (Lisp at: ''stjit-nprofiles'').
+    Lisp at: ''stjit-nprofiles'' put: (Lisp at: ''stjit-nprofiles'') + 1
+  ]
+  SysRtJit class >> stjitProfilesForget [
+    <lisp: ''stjit-profiles-forget!''>
+    Lisp at: ''stjit-profiles'' put: 0.
+    Lisp at: ''stjit-nprofiles'' put: 0.
+    Lisp at: ''stjit-prof-index'' put: 0
+  ]
+  SysRtJit class >> stjitProfileAt: e [
+    <lisp: ''stjit-profile-at''>
+    "le profil (un Array), ou 0"
+    ((Lisp at: ''stjit-prof-index'') and: [Lisp call: ''hash-has'' with: (Lisp at: ''stjit-prof-index'') with: e]) ifTrue: [^(self oopAt: ((Lisp at: ''stjit-profiles'') as: ''Oop'') i: (Lisp call: ''hash-get'' with: (Lisp at: ''stjit-prof-index'') with: e)) as: ''Word''].
+    ^0
+  ]
+  SysRtJit class >> stjitProfNote: ej ic: ic cls: cls [
+    <lisp: ''stjit-prof-note!''>
+    <arg: #cls type: ''Oop''>
+    <var: #p type: ''Oop''>
+    | p i b n j found |
+    p := (self stjitProfileAt: ej) as: ''Oop''.
+    p ifTrue: [i := (ic - ((Lisp at: ''stjit-arena'') + (self stjitZone: ej))) >> 5. b := 0. n := 0. j := 0. found := 0. (i >= 0 and: [i < (self intVal: (self oopAt: p i: 1))]) ifTrue: [b := 2 + ((Lisp at: ''stjit-prof-site'') * i). n := self intVal: (self oopAt: p i: b + 1). [j < n and: [j < 4 and: [found not]]] whileTrue: [(self oopAt: p i: b + (2 + j)) = cls ifTrue: [found := 1]. j := j + 1]. (found not and: [n < 5]) ifTrue: [n < 4 ifTrue: [self oopAtPut: p i: b + (2 + n) v: cls]. ^self ctxAtPut: p i: b + 1 v: (self stInt: n + 1)]. ^0]. ^0].
+    ^0
+  ]
+  SysRtJit class >> stjitProfileOf: m [
+    <lisp: ''stjit-profile-of''>
+    <arg: #m type: ''Oop''>
+    | j |
+    j := self oopAt: m i: self mJit.
+    ((self isInt: j) and: [(self intVal: j) < -1]) ifTrue: [^self stjitProfileAt: -2 - (self intVal: j)].
+    ^0
+  ]
+  SysRtJit class >> stjitPrim: p argc: argc [
+    <lisp: ''stjit-prim!''>
+    | g fn |
+    g := Memory u8At: (Lisp at: ''prim-direct'') + p.
+    (g > 0 and: [((Lisp at: ''fwd-live'') not) and: [(Lisp at: ''vmw-sealed'') not]]) ifTrue: [fn := Memory at: (Lisp at: ''prim-groups'') + (g * 8). ^fn value: p value: argc].
+    ^Lisp call: ''do-prim!'' with: p with: argc
+  ]
+  SysRtJit class >> stjitSend: lit argc: argc super: super2 pc: pc sp: sp ic: ic ej: ej [
+    <lisp: ''stjit-send!''>
+    <barrier>
+    "(barrière : le cache en ligne du site est en mémoire Lisp, hors du tas ; un jeune écrit le note
+     dans mc-young, que la collecte mineure vide)"
+    <var: #m type: ''Oop''>
+    | c moves rcv m cls p fn |
+    Lisp at: ''ip-pc'' put: pc.
+    Lisp at: ''ip-sp'' put: sp.
+    Lisp call: ''gc-check!''.
+    "le contexte n''est gardé que pour une comparaison, valable tant que gc-moves n''a pas changé"
+    c := (Lisp at: ''ip-ctx'') as: ''Word''.
+    moves := (Lisp at: ''gc-moves'').
+    ic ifTrue: [rcv := self oopAt: (c as: ''Oop'') i: sp - (argc + 1). m := 0 as: ''Oop''. cls := self oopClass: rcv. ((Memory at: ic) = cls and: [((Memory at: ic + 8) = ej) and: [(Memory at: ic + 24) = (Lisp at: ''mc-epoch'')]]) ifTrue: [m := (Memory at: ic + 16) as: ''Oop''] ifFalse: [m := (Lisp call: ''lookup'' with: cls with: (self oopAt: (Lisp at: ''ip-lits'') i: lit)) as: ''Oop''. self stjitProfNote: ej ic: ic cls: cls. m > 0 ifTrue: [((self isYoung: cls) or: [self isYoung: m]) ifTrue: [Lisp at: ''mc-young'' put: 1]. Memory at: ic put: cls. Memory at: ic + 8 put: ej. Memory at: ic + 16 put: m. Memory at: ic + 24 put: (Lisp at: ''mc-epoch'')]]. m = 0 ifTrue: [Lisp call: ''send-dnu!'' with: (self oopAt: (Lisp at: ''ip-lits'') i: lit) with: argc with: rcv] ifFalse: [m = -1 ifTrue: [Lisp call: ''fwd-fix-stack!'' with: argc + 1. Lisp call: ''send!'' with: (self oopAt: (Lisp at: ''ip-lits'') i: lit) with: argc with: 0] ifFalse: [p := self methPrim: m. p = 0 ifTrue: [self stjitActivate: m argc: argc] ifFalse: [p < 0 ifTrue: [self profCounting ifTrue: [Lisp call: ''prof-call!'' with: m]. Lisp call: ''quick!'' with: p with: argc with: rcv with: m] ifFalse: [Lisp at: ''prim-method'' put: m. (self profCounting ifTrue: [Lisp call: ''prof-prim!'' with: m with: p with: argc] ifFalse: [self stjitPrim: p argc: argc]) ifTrue: [0] ifFalse: [Lisp call: ''prim-failed!'' with: argc]]]]]] ifFalse: [Lisp call: ''send!'' with: (self oopAt: (Lisp at: ''ip-lits'') i: lit) with: argc with: super2].
+    (Lisp at: ''ip-ctx'') = c ifTrue: [^(Lisp at: ''run-done'') or: [((Lisp at: ''ip-pc'') ~= pc) or: [((Lisp at: ''gc-moves'') ~= moves) or: [(Lisp at: ''ip-code'') ~= (Lisp at: ''stjit-trap'')]]]].
+    ((Lisp at: ''ip-code'') = (Lisp at: ''stjit-trap'') and: [((Lisp at: ''run-done'') not) and: [((Lisp at: ''stjit-nest'') < self stjitMaxNest) and: [(self oopAt: (Lisp at: ''ip-ctx'') i: self cSender) = c]]]) ifTrue: [Lisp at: ''stjit-nest'' put: (Lisp at: ''stjit-nest'') + 1. fn := (Lisp at: ''ip-jit''). fn value. Lisp at: ''stjit-nest'' put: (Lisp at: ''stjit-nest'') - 1].
+    ^(Lisp at: ''run-done'') or: [((Lisp at: ''ip-ctx'') ~= c) or: [((Lisp at: ''ip-pc'') ~= pc) or: [((Lisp at: ''gc-moves'') ~= moves) or: [(Lisp at: ''ip-code'') ~= (Lisp at: ''stjit-trap'')]]]]
+  ]
+  "prof-counting? (57-profile) : 0 tant que tient l''invariant inv-no-profiler (17-invariants), comme dans
+   SysRtInterp ; RuntimeInvariant>>break: remet ses dépendants sur leur Lisp d''origine"
+  SysRtJit class >> profCounting [
+    <inline>
+    <invariant: ''inv-no-profiler''>
+    ^0
+  ]
+  SysRtJit class >> stepping [
+    <inline>
+    <invariant: ''inv-no-stepping''>
+    ^0
+  ]
+  SysRtJit class >> stjitActivate: m argc: argc [
+    <lisp: ''stjit-activate!''>
+    <arg: #m type: ''Oop''>
+    <var: #o type: ''Oop''>
+    | base nt n rcv o caNext j j2 |
+    self profCounting ifTrue: [Lisp call: ''prof-call!'' with: m].
+    base := (Lisp at: ''ip-sp'') - argc.
+    nt := (self intVal: (self oopAt: m i: self mNargs)) + (self intVal: (self oopAt: m i: self mNtemps)).
+    n := self cFixed + (nt + (self intVal: (self oopAt: m i: self mStack))).
+    rcv := self oopAt: (Lisp at: ''ip-ctx'') i: base - 1.
+    o := 0 as: ''Oop''.
+    n < (Lisp at: ''ctx-free-max'') ifTrue: [o := (Memory at: (Lisp at: ''ctx-free'') + (n * 8)) as: ''Oop''].
+    o ifTrue: [caNext := (self oopAt: o i: self cSender) as: ''Word''. Memory at: (Lisp at: ''ctx-free'') + (n * 8) put: (caNext = (Lisp at: ''st-nil'') ifTrue: [0] ifFalse: [caNext]). Memory at: o + 16 put: n << 8. Memory fill: o + (8 * (3 + self cFixed)) words: n - self cFixed with: (Lisp at: ''st-nil'')] ifFalse: [o := (Lisp call: ''oop-alloc'' with: (Lisp at: ''cls-context'') with: self fmtPtr with: n) as: ''Oop''].
+    Lisp at: ''ip-sp'' put: base - 1.
+    Lisp call: ''ctx-save!''.
+    self ctxAtPut: o i: self cSender v: (Lisp at: ''ip-ctx'').
+    self ctxAtPut: o i: self cPc v: (1 as: ''Oop'').
+    self ctxAtPut: o i: self cSp v: (self stInt: self cFixed + nt).
+    self ctxAtPut: o i: self cMethod v: m.
+    self ctxAtPut: o i: self cRcv v: rcv.
+    self ctxAtPut: o i: self cOuter v: (Lisp at: ''st-nil'').
+    Memory copyTo: o + (8 * (3 + self cFixed)) from: (Lisp at: ''ip-ctx'') + (8 * (3 + base)) count: 8 * argc.
+    j := (self oopAt: m i: self mJit) as: ''Word''.
+    ((j bitAnd: 1) and: [j > 3]) ifTrue: [self ctxAtPut: m i: self mJit v: ((j - 2) as: ''Oop'')] ifFalse: [j > -1 ifTrue: [self stjitCount: m j: j] ifFalse: [(Lisp at: ''opt-threshold'') ifTrue: [Lisp call: ''opt-sample!'' with: m with: j]]].
+    Lisp at: ''ip-ctx'' put: o.
+    Lisp call: ''ctx-touch!'' with: o.
+    Lisp at: ''ip-pc'' put: 0.
+    Lisp at: ''ip-sp'' put: self cFixed + nt.
+    Lisp at: ''ip-lits'' put: (self oopAt: m i: self mLits).
+    j2 := (self oopAt: m i: self mJit) as: ''Word''.
+    j2 < -1 ifTrue: [Lisp at: ''ip-jit'' put: -2 - (self intVal: (j2 as: ''Oop'')). Lisp at: ''ip-code'' put: (Lisp at: ''stjit-trap''). ^0].
+    Lisp at: ''ip-code'' put: (self oopAt: m i: self mCode) + 24
+  ]
+  SysRtJit class >> sjIntSlow: x next: next d: d [
+    <lisp: ''sj-int-slow!''>
+    self sj: '' (set! ip-sp ''.
+    self sjn: (Lisp at: ''stjit-base'') + d.
+    self sj: '') (stjit-int-slow! ''.
+    self sjn: x.
+    self sj: '' ''.
+    self sjn: next.
+    ^self sj: '') (return 1)''
+  ]
+  SysRtJit class >> stjitIntSlow: x next: next [
+    <lisp: ''stjit-int-slow!''>
+    Lisp at: ''ip-pc'' put: next.
+    Lisp call: ''gc-check!''.
+    ^Lisp call: ''send!'' with: (Lisp call: ''cur-lit'' with: x) with: 1 with: 0
+  ]
+  SysRtJit class >> stjitNonbool: pc v: v sp: sp [
+    <lisp: ''stjit-nonbool!''>
+    Lisp at: ''ip-sp'' put: sp.
+    ^Lisp call: ''must-be-boolean!'' with: v with: pc
+  ]
+  SysRtJit class >> sj: s [
+    <lisp: ''sj!''>
+    ^Lisp call: ''sb-puts!'' with: (Lisp at: ''stjit-buf'') with: s
+  ]
+  SysRtJit class >> sjn: n [
+    <lisp: ''sjn!''>
+    ^Lisp call: ''sb-int!'' with: (Lisp at: ''stjit-buf'') with: n
+  ]
+  SysRtJit class >> sjKind: i [
+    <lisp: ''sj-kind''>
+    ^Memory u8At: (Lisp at: ''stjit-kind'') + i
+  ]
+  SysRtJit class >> sjSet: i k: k x: x [
+    <lisp: ''sj-set!''>
+    Memory u8At: (Lisp at: ''stjit-kind'') + i put: k.
+    ^Memory at: (Lisp at: ''stjit-arg'') + (i * 8) put: x
+  ]
+  SysRtJit class >> sjStk: i [
+    <lisp: ''sj-stk!''>
+    self sj: ''(+ c ''.
+    self sjn: 8 * ((3 + (Lisp at: ''stjit-base'')) + i).
+    ^self sj: '')''
+  ]
+  SysRtJit class >> sjTemp: x [
+    <lisp: ''sj-temp!''>
+    self sj: ''(+ c ''.
+    self sjn: 8 * ((3 + self cFixed) + x).
+    ^self sj: '')''
+  ]
+  SysRtJit class >> sjLit: x [
+    <lisp: ''sj-lit!''>
+    self sj: ''(load (+ l ''.
+    self sjn: 8 * (x + 3).
+    ^self sj: ''))''
+  ]
+  SysRtJit class >> sjVal: i [
+    <lisp: ''sj-val!''>
+    | k x |
+    k := self sjKind: i.
+    x := Memory at: (Lisp at: ''stjit-arg'') + (i * 8).
+    k = (Lisp at: ''sk-mem'') ifTrue: [self sj: ''(load ''. self sjStk: i. ^self sj: '')''].
+    k = (Lisp at: ''sk-self'') ifTrue: [^self sj: ''s''].
+    k = (Lisp at: ''sk-int'') ifTrue: [^self sjn: x].
+    k = (Lisp at: ''sk-nil'') ifTrue: [^self sj: ''st-nil''].
+    k = (Lisp at: ''sk-true'') ifTrue: [^self sj: ''st-true''].
+    k = (Lisp at: ''sk-false'') ifTrue: [^self sj: ''st-false''].
+    k = (Lisp at: ''sk-lit'') ifTrue: [^self sjLit: x].
+    k = (Lisp at: ''sk-temp'') ifTrue: [(self isSjTcached: x) ifTrue: [self sj: ''tv''. ^self sjn: x]. self sj: ''(load ''. self sjTemp: x. ^self sj: '')''].
+    k = (Lisp at: ''sk-ivar'') ifTrue: [self sj: ''(load (+ s ''. self sjn: 8 * (x + 3). ^self sj: ''))''].
+    k = (Lisp at: ''sk-reg'') ifTrue: [self sj: ''y''. ^self sjn: i].
+    self sj: ''(load (+ ''.
+    self sjLit: x.
+    ^self sj: '' 32))''
+  ]
+  SysRtJit class >> sjFlush1: i [
+    <lisp: ''sj-flush1!''>
+    (self sjKind: i) ~= (Lisp at: ''sk-mem'') ifTrue: [self sj: '' (store ''. self sjStk: i. self sj: '' ''. self sjVal: i. self sj: '')''. ^self sjSet: i k: (Lisp at: ''sk-mem'') x: 0].
+    ^0
+  ]
+  SysRtJit class >> sjFlush: n [
+    <lisp: ''sj-flush!''>
+    | i |
+    i := 0.
+    [i < n] whileTrue: [self sjFlush1: i. i := i + 1]
+  ]
+  SysRtJit class >> sjRefresh [
+    <lisp: ''sj-refresh!''>
+    self sj: '' (set! c ip-ctx) (set! l ip-lits) (set! s (load (+ c 56)))''.
+    ^self sjTreloadAll
+  ]
+  SysRtJit class >> isSjTcached: x [
+    <lisp: ''sj-tcached?''>
+    ^(Lisp at: ''stjit-tlocal'') and: [Memory u8At: (Lisp at: ''stjit-tc'') + x]
+  ]
+  SysRtJit class >> sjTreload: x [
+    <lisp: ''sj-treload!''>
+    self sj: '' (set! tv''.
+    self sjn: x.
+    self sj: '' (load ''.
+    self sjTemp: x.
+    ^self sj: ''))''
+  ]
+  SysRtJit class >> sjTreloadAll [
+    <lisp: ''sj-treload-all!''>
+    | x n |
+    (Lisp at: ''stjit-tlocal'') ifTrue: [x := 0. n := (Lisp at: ''stjit-base'') - self cFixed. [x < n] whileTrue: [(Memory u8At: (Lisp at: ''stjit-tc'') + x) ifTrue: [self sjTreload: x]. x := x + 1]. ^0].
+    ^0
+  ]
+  SysRtJit class >> sjRegionTemps: j i: i delta: delta [
+    <lisp: ''sj-region-temps!''>
+    | n x sends pc e op t c |
+    (Lisp at: ''stjit-tlocal'') ifTrue: [n := (Lisp at: ''stjit-base'') - self cFixed. x := 0. sends := 0. pc := Memory at: (Lisp at: ''stjit-bs'') + (j * 8). e := Memory at: (Lisp at: ''stjit-be'') + (i * 8). op := 0. [x < n] whileTrue: [Memory at: (Lisp at: ''stjit-treads'') + (x * 8) put: 0. x := x + 1]. [pc < e] whileTrue: [op := self sjByte: pc. op = self opPushTemp ifTrue: [t := self sjByte: pc + 1. t < n ifTrue: [Memory at: (Lisp at: ''stjit-treads'') + (t * 8) put: (Memory at: (Lisp at: ''stjit-treads'') + (t * 8)) + 1]] ifFalse: [(op = self opSend or: [op = self opSuperSend]) ifTrue: [sends := sends + 1]]. pc := pc + (Lisp call: ''op-length'' with: op)]. x := 0. [x < n] whileTrue: [((Memory at: (Lisp at: ''stjit-treads'') + (x * 8)) > 0 and: [(3 * (Memory at: (Lisp at: ''stjit-treads'') + (x * 8))) > (4 * sends)]) ifTrue: [c := Memory u8At: (Lisp at: ''stjit-tc'') + x. Memory u8At: (Lisp at: ''stjit-tc'') + x put: c + delta. (delta > 0 and: [c = 0]) ifTrue: [self sjTreload: x]]. x := x + 1]. ^0].
+    ^0
+  ]
+  SysRtJit class >> sjSync: pc d: d [
+    <lisp: ''sj-sync!''>
+    self sj: '' (set! ip-pc ''.
+    self sjn: pc.
+    self sj: '') (set! ip-sp ''.
+    self sjn: (Lisp at: ''stjit-base'') + d.
+    ^self sj: '')''
+  ]
+  SysRtJit class >> sjGoto: t _d: _d [
+    <lisp: ''sj-goto!''>
+    self sj: '' (set! pc ''.
+    self sjn: t.
+    ^self sj: '')''
+  ]
+  SysRtJit class >> sjNext: next [
+    <lisp: ''sj-next!''>
+    (Lisp at: ''stjit-structured'') not ifTrue: [self sj: '' (set! pc ''. self sjn: next. ^self sj: '')''].
+    ^0
+  ]
+  SysRtJit class >> sjBackSp: from t: t d: d [
+    <lisp: ''sj-back-sp!''>
+    t <= from ifTrue: [self sj: '' (set! ip-sp ''. self sjn: (Lisp at: ''stjit-base'') + d. ^self sj: '')''].
+    ^0
+  ]
+  SysRtJit class >> sjOuter: n [
+    <lisp: ''sj-outer!''>
+    n = 0 ifTrue: [^self sj: ''c''].
+    self sj: ''(load (+ ''.
+    self sjOuter: n - 1.
+    ^self sj: '' 64))''
+  ]
+  SysRtJit class >> sjSite: next [
+    <lisp: ''sj-site!''>
+    | k |
+    k := Memory at: (Lisp at: ''stjit-sitex'') + (next * 8).
+    k > 0 ifTrue: [^k - 1].
+    (Lisp at: ''stjit-sites'') > 255 ifTrue: [^-1].
+    Memory at: (Lisp at: ''stjit-site-pcs'') + ((Lisp at: ''stjit-sites'') * 8) put: next.
+    Lisp at: ''stjit-sites'' put: (Lisp at: ''stjit-sites'') + 1.
+    Memory at: (Lisp at: ''stjit-sitex'') + (next * 8) put: (Lisp at: ''stjit-sites'').
+    ^(Lisp at: ''stjit-sites'') - 1
+  ]
+  SysRtJit class >> sjSend: x argc: argc super: super2 next: next d: d [
+    <lisp: ''sj-send!''>
+    (argc = 0 and: [(super2 not) and: [(self sjSite: next) >= 0]]) ifTrue: [self sj: '' (let ((v 0) (r (load ''. self sjStk: d - 1. self sj: '')) (ic (+ ib ''. self sjn: 32 * (self sjSite: next). self sj: '')))''. self sj: '' (if (= (load (+ ic 24)) mc-epoch)''. self sj: '' (let ((p (>> (load (+ (load (+ ic 16)) ''. self sjn: 8 * (self mPrim + 3). self sj: '')) 1)))''. self sj: '' (if (and (< p ''. self sjn: self quickSelf. self sj: '') (> p ''. self sjn: self quickSetter. self sj: '')''. self sj: '' (= (& r 7) 0) (= (load ic) (load r)) (= (load (+ ic 8)) ej) (not (or prof-counting step-proc fwd-live)))''. self sj: '' (set! v (load (+ r (* 8 (- ''. self sjn: 3 + self quickGetter. self sj: '' p))))))))''. self sj: '' (if v (begin (store ''. self sjStk: d - 1. self sj: '' v) (set! pc ''. self sjn: next. self sj: '')) (begin''. self sjSendVia: ''stjit-send!'' x: x argc: argc super: super2 next: next d: d. ^self sj: '')))''].
+    ^self sjSendVia: ''stjit-send!'' x: x argc: argc super: super2 next: next d: d
+  ]
+  SysRtJit class >> sjSendVia: fname x: x argc: argc super: super2 next: next d: d [
+    <lisp: ''sj-send-via!''>
+    self sj: '' (if (''.
+    self sj: fname.
+    self sj: '' ''.
+    self sjn: x.
+    self sj: '' ''.
+    self sjn: argc.
+    self sj: (super2 ifTrue: ['' 1 ''] ifFalse: ['' 0 '']).
+    self sjn: next.
+    self sj: '' ''.
+    self sjn: (Lisp at: ''stjit-base'') + d.
+    self sj: '' ''.
+    super2 ifTrue: [self sj: ''0''] ifFalse: [(self sjSite: next) < 0 ifTrue: [self sj: ''0''] ifFalse: [self sj: ''(+ ib ''. self sjn: 32 * (self sjSite: next). self sj: '')'']].
+    self sj: '' ej) (return 1))''.
+    self sjNext: next.
+    ^self sjRefresh
+  ]
+  SysRtJit class >> sjByte: pc [
+    <lisp: ''sj-byte''>
+    ^Memory u8At: (Lisp at: ''stjit-code'') + pc
+  ]
+  SysRtJit class >> sjAddr: pc [
+    <lisp: ''sj-addr''>
+    ^Memory u16At: (Lisp at: ''stjit-code'') + pc
+  ]
+  SysRtJit class >> sjDepthAt: pc [
+    <lisp: ''sj-depth-at''>
+    ^Memory at: (Lisp at: ''stjit-depth'') + (pc * 8)
+  ]
+  SysRtJit class >> sjSetDepth: pc d: d [
+    <lisp: ''sj-set-depth!''>
+    | old |
+    old := Memory at: (Lisp at: ''stjit-depth'') + (pc * 8).
+    old < 0 ifTrue: [Memory at: (Lisp at: ''stjit-depth'') + (pc * 8) put: d. ^1].
+    old = d ifTrue: [^1].
+    ^0
+  ]
+  SysRtJit class >> sjLead: pc bit: bit [
+    <lisp: ''sj-lead!''>
+    ^Memory u8At: (Lisp at: ''stjit-lead'') + pc put: ((Memory u8At: (Lisp at: ''stjit-lead'') + pc) bitOr: bit)
+  ]
+  SysRtJit class >> sjLead: pc [
+    <lisp: ''sj-lead''>
+    ^Memory u8At: (Lisp at: ''stjit-lead'') + pc
+  ]
+  SysRtJit class >> sjAnalyze: len [
+    <lisp: ''sj-analyze!''>
+    | pc d ok op n y t |
+    pc := 0.
+    d := 0.
+    ok := 1.
+    op := 0.
+    n := 0.
+    self sjLead: 0 bit: 1.
+    [ok and: [pc < len]] whileTrue: [op := self sjByte: pc. (op >= self opCount or: [(op = self opIrqReturn) or: [op = self opDiscardReturn]]) ifTrue: [ok := 0] ifFalse: [n := pc + (Lisp call: ''op-length'' with: op). n > len ifTrue: [ok := 0]. (ok and: [d >= 0]) ifTrue: [ok := self sjSetDepth: pc d: d]. d := self sjDepthAt: pc. (ok and: [d >= 0]) ifTrue: [y := (Lisp call: ''op-kind'' with: op) = self kPair ifTrue: [self sjByte: pc + 2] ifFalse: [0]. d := d + (Lisp call: ''op-delta'' with: op with: y). (d < 0 or: [d > 250]) ifTrue: [ok := 0]. (op = self opJump or: [(op = self opJumpFalse) or: [op = self opJumpTrue]]) ifTrue: [t := self sjAddr: pc + 1. t >= len ifTrue: [ok := 0] ifFalse: [(self sjSetDepth: t d: d) not ifTrue: [ok := 0]. self sjLead: t bit: 1. n < len ifTrue: [self sjLead: n bit: 1]. op = self opJump ifTrue: [d := -1]]] ifFalse: [(op = self opReturnTop or: [(op = self opReturnSelf) or: [op = self opBlockReturn]]) ifTrue: [n < len ifTrue: [self sjLead: n bit: 1]. d := -1] ifFalse: [(op = self opSend or: [(op = self opSuperSend) or: [(op = self opSendArith) or: [(op = self opSendSpecial) or: [op = self opReturnHome]]]]) ifTrue: [n < len ifTrue: [self sjLead: n bit: 2]] ifFalse: [op = self opIntArith ifTrue: [(n < len and: [(self sjByte: n) = self opJumpFalse or: [(self sjByte: n) = self opJumpTrue]]) ifTrue: [self sjLead: n bit: 2]]]]]]. pc := n]].
+    ^ok
+  ]
+  SysRtJit class >> isSjSimple: i [
+    <lisp: ''sj-simple?''>
+    | k |
+    k := self sjKind: i.
+    ^k = (Lisp at: ''sk-int'') or: [(k = (Lisp at: ''sk-self'')) or: [k = (Lisp at: ''sk-temp'') and: [self isSjTcached: (Memory at: (Lisp at: ''stjit-arg'') + (i * 8))]]]
+  ]
+  SysRtJit class >> sjAbLet: d extra: extra [
+    <lisp: ''sj-ab-let!''>
+    Lisp at: ''stjit-ai'' put: ((self isSjSimple: d - 2) ifTrue: [d - 2] ifFalse: [-1]).
+    Lisp at: ''stjit-bi'' put: (((self isSjSimple: d - 1) or: [(self sjKind: d - 1) = (Lisp at: ''sk-reg'')]) ifTrue: [d - 1] ifFalse: [-1]).
+    ((Lisp at: ''stjit-ai'') >= 0 and: [((Lisp at: ''stjit-bi'') >= 0) and: [extra = 0]]) ifTrue: [^self sj: '' (begin''].
+    self sj: '' (let (''.
+    (Lisp at: ''stjit-ai'') < 0 ifTrue: [self sj: ''(a ''. self sjVal: d - 2. self sj: '')''].
+    (Lisp at: ''stjit-bi'') < 0 ifTrue: [self sj: '' (b ''. self sjVal: d - 1. self sj: '')''].
+    extra ifTrue: [self sj: extra].
+    ^self sj: '')''
+  ]
+  SysRtJit class >> sjA [
+    <lisp: ''sj-A!''>
+    (Lisp at: ''stjit-ai'') < 0 ifTrue: [^self sj: ''a''].
+    ^self sjVal: (Lisp at: ''stjit-ai'')
+  ]
+  SysRtJit class >> sjB [
+    <lisp: ''sj-B!''>
+    (Lisp at: ''stjit-bi'') < 0 ifTrue: [^self sj: ''b''].
+    ^self sjVal: (Lisp at: ''stjit-bi'')
+  ]
+  SysRtJit class >> sjB1 [
+    <lisp: ''sj-B-1!''>
+    ((Lisp at: ''stjit-bi'') >= 0 and: [(self sjKind: (Lisp at: ''stjit-bi'')) = (Lisp at: ''sk-int'')]) ifTrue: [^self sjn: (Memory at: (Lisp at: ''stjit-arg'') + ((Lisp at: ''stjit-bi'') * 8)) - 1].
+    self sj: ''(- ''.
+    self sjB.
+    ^self sj: '' 1)''
+  ]
+  SysRtJit class >> sjArith: k [
+    <lisp: ''sj-arith!''>
+    k = 0 ifTrue: [self sj: ''(+? ''. self sjA. self sj: '' ''. self sjB1. ^self sj: '' 0)''].
+    k = 1 ifTrue: [self sj: ''(-? ''. self sjA. self sj: '' ''. self sjB1. ^self sj: '' 0)''].
+    k = 8 ifTrue: [self sj: ''(let ((t (*? (>> ''. self sjA. self sj: '' 1) ''. self sjB1. ^self sj: '' 1))) (if (= t 1) 0 (| t 1)))''].
+    self sj: ''(if ''.
+    self sjCond: k.
+    ^self sj: '' st-true st-false)''
+  ]
+  SysRtJit class >> sjCmp: op [
+    <lisp: ''sj-cmp!''>
+    self sj: ''(''.
+    self sj: op.
+    self sj: '' ''.
+    self sjA.
+    self sj: '' ''.
+    self sjB.
+    ^self sj: '')''
+  ]
+  SysRtJit class >> sjCond: k [
+    <lisp: ''sj-cond!''>
+    k = 2 ifTrue: [^self sjCmp: ''<''].
+    k = 3 ifTrue: [^self sjCmp: ''>''].
+    k = 4 ifTrue: [^self sjCmp: ''<=''].
+    k = 5 ifTrue: [^self sjCmp: ''>=''].
+    k = 6 ifTrue: [^self sjCmp: ''=''].
+    k = 9 ifTrue: [self sj: ''(or ''. self sjCmp: ''=''. self sj: '' (and fwd-live (fwd-same? ''. self sjA. self sj: '' ''. self sjB. ^self sj: '')))''].
+    ^self sjCmp: ''!=''
+  ]
+  SysRtJit class >> isSjCompare: k [
+    <lisp: ''sj-compare?''>
+    ^k >= 2 and: [(k <= 9) and: [k ~= 8]]
+  ]
+  SysRtJit class >> sjInts: k d: d [
+    <lisp: ''sj-ints!''>
+    k = 9 ifTrue: [^self sj: ''1''].
+    (self sjKind: d - 1) = (Lisp at: ''sk-int'') ifTrue: [self sj: ''(& ''. self sjA. ^self sj: '' 1)''].
+    (self sjKind: d - 2) = (Lisp at: ''sk-int'') ifTrue: [self sj: ''(& ''. self sjB. ^self sj: '' 1)''].
+    self sj: ''(& (& ''.
+    self sjA.
+    self sj: '' ''.
+    self sjB.
+    ^self sj: '') 1)''
+  ]
+  SysRtJit class >> sjSpillAb: d [
+    <lisp: ''sj-spill-ab!''>
+    (self sjKind: d - 2) ~= (Lisp at: ''sk-mem'') ifTrue: [self sj: '' (store ''. self sjStk: d - 2. self sj: '' ''. self sjA. self sj: '')''].
+    (self sjKind: d - 1) ~= (Lisp at: ''sk-mem'') ifTrue: [self sj: '' (store ''. self sjStk: d - 1. self sj: '' ''. self sjB. ^self sj: '')''].
+    ^0
+  ]
+  SysRtJit class >> sjSpecialPrim: sel [
+    <lisp: ''sj-special-prim''>
+    <arg: #sel type: ''Oop''>
+    ((Lisp call: ''st-str='' with: sel with: ''at:'') or: [Lisp call: ''st-str='' with: sel with: ''basicAt:'']) ifTrue: [^23].
+    ((Lisp call: ''st-str='' with: sel with: ''at:put:'') or: [Lisp call: ''st-str='' with: sel with: ''basicAt:put:'']) ifTrue: [^24].
+    ((Lisp call: ''st-str='' with: sel with: ''size'') or: [Lisp call: ''st-str='' with: sel with: ''basicSize'']) ifTrue: [^22].
+    (Lisp call: ''st-str='' with: sel with: ''class'') ifTrue: [^21].
+    (Lisp call: ''st-str='' with: sel with: ''\\'') ifTrue: [^5].
+    (Lisp call: ''st-str='' with: sel with: ''//'') ifTrue: [^4].
+    (Lisp call: ''st-str='' with: sel with: ''bitAnd:'') ifTrue: [^12].
+    (Lisp call: ''st-str='' with: sel with: ''bitOr:'') ifTrue: [^13].
+    (Lisp call: ''st-str='' with: sel with: ''bitXor:'') ifTrue: [^14].
+    (Lisp call: ''st-str='' with: sel with: ''bitShift:'') ifTrue: [^15].
+    ^0
+  ]
+  SysRtJit class >> sjFixed [
+    <lisp: ''sj-fixed!''>
+    self sj: ''(>> (load (+ k ''.
+    self sjn: 8 * (self clsFixed + 3).
+    ^self sj: '')) 1)''
+  ]
+  SysRtJit class >> sjSpecialValue: p [
+    <lisp: ''sj-special-value!''>
+    p = 21 ifTrue: [^self sj: ''k''].
+    p = 22 ifTrue: [self sj: ''(let ((m (load (+ r 16)))) (| (<< (- (>> m 8) (if (= (& m 3) 1) 0 ''. self sjFixed. ^self sj: '')) 1) 1))''].
+    p = 23 ifTrue: [self sj: ''(if (or (not (& a 1)) (< a 3)) 0 (let ((m (load (+ r 16))) (n (>> a 1)))''. self sj: '' (cond ((= (& m 3) 0) (let ((f ''. self sjFixed. self sj: '')) (if (<= n (- (>> m 8) f)) (load (+ r (<< (+ n f 2) 3))) 0)))''. ^self sj: '' ((= (& m 3) 1) (if (<= n (>> m 8)) (| (<< (load u8 (+ r (+ 23 n))) 1) 1) 0)) (else 0))))''].
+    p = 24 ifTrue: [self sj: ''(if (or (not (& a 1)) (< a 3)) 0 (let ((m (load (+ r 16))) (n (>> a 1)))''. self sj: '' (if (or (& m 3) (& m ''. self sjn: (self metaWatched bitOr: self metaFrozen). self sj: '')) 0 (let ((f ''. self sjFixed. ^self sj: '')) (if (<= n (- (>> m 8) f)) (let ((q (+ r (<< (+ n f 2) 3)))) (store q b) (wb-at! r q b) b) 0)))))''].
+    p = 12 ifTrue: [^self sj: ''(& r a)''].
+    p = 13 ifTrue: [^self sj: ''(| r a)''].
+    p = 14 ifTrue: [^self sj: ''(| (^ r a) 1)''].
+    self sj: ''(prim-int ''.
+    self sjn: p.
+    ^self sj: '' (>> r 1) (>> a 1))''
+  ]
+  SysRtJit class >> sjSpecial: x argc: argc next: next d: d [
+    <lisp: ''sj-special!''>
+    | p base i |
+    p := self sjSpecialPrim: (self oopAt: (Lisp at: ''stjit-lits'') i: x).
+    base := d - (argc + 1).
+    i := 0.
+    (p = 0 or: [argc > 2]) ifTrue: [self sjFlush: d. ^self sjSendVia: ''stjit-special!'' x: x argc: argc super: 0 next: next d: d].
+    self sjFlush: base.
+    self sj: '' (let ((r ''.
+    self sjVal: base.
+    self sj: '')''.
+    argc > 0 ifTrue: [self sj: '' (a ''. self sjVal: base + 1. self sj: '')''].
+    argc > 1 ifTrue: [self sj: '' (b ''. self sjVal: base + 2. self sj: '')''].
+    self sj: '' (v 0))''.
+    self sj: '' (if ''.
+    p >= 22 ifTrue: [self sj: ''(= (& r 3) 0)''] ifFalse: [p = 21 ifTrue: [self sj: ''1''] ifFalse: [self sj: ''(& (& r a) 1)'']].
+    self sj: '' (let ((k ''.
+    p >= 22 ifTrue: [self sj: ''(load r)''] ifFalse: [p = 21 ifTrue: [self sj: ''(if (& r 3) (if (& r 1) cls-smallint cls-smallfloat) (load r))''] ifFalse: [self sj: ''cls-smallint'']].
+    self sj: '')''.
+    (self sjSite: next) >= 0 ifTrue: [self sj: '' (ic (+ ib ''. self sjn: 32 * (self sjSite: next). self sj: '')))''. self sj: '' (if (and (= (load ic) k) (= (load (+ ic 16)) ''. self sjn: p. self sj: '') (= (load (+ ic 24)) mc-epoch) (= (load (+ ic 8)) ej)) (set! v ''. self sjSpecialValue: p. self sj: ''))))''] ifFalse: [self sj: '' (s1 ''. self sjLit: x. self sj: '')) (if (not (or prof-counting step-proc fwd-live)) (let ((e (+ sp-cache (<< (& (>> (^ k s1) 4) ''. self sjn: self spCacheSize - 1. self sj: '') 6)))) (if (or (!= (load e) k) (!= (load (+ e 8)) s1)) (set! e (+ e 32)))''. self sj: '' (if (and (= (load e) k) (= (load (+ e 8)) s1) (= (load (+ e 24)) mc-epoch) (= (load (+ e 16)) ''. self sjn: p. self sj: '')) (set! v ''. self sjSpecialValue: p. self sj: ''))))))''].
+    i := 0.
+    [i <= argc] whileTrue: [(self sjKind: base + i) ~= (Lisp at: ''sk-mem'') ifTrue: [self sj: '' (store ''. self sjStk: base + i. self sj: (i = 0 ifTrue: ['' r)''] ifFalse: [i = 1 ifTrue: ['' a)''] ifFalse: ['' b)'']])]. i := i + 1].
+    self sj: '' (if v (begin (store ''.
+    self sjStk: base.
+    self sj: '' v) (set! pc ''.
+    self sjn: next.
+    self sj: '')) (begin''.
+    self sjSendVia: ''stjit-special!'' x: x argc: argc super: 0 next: next d: d.
+    self sj: '')))''.
+    ^self sjSet: base k: (Lisp at: ''sk-mem'') x: 0
+  ]
+  SysRtJit class >> sjOp: pc op: op d: d next: next e: e [
+    <lisp: ''sj-op!''>
+    | x y v jop int t f |
+    x := (Lisp call: ''op-kind'' with: op) >= self kByte ifTrue: [self sjByte: pc + 1] ifFalse: [0].
+    y := (Lisp call: ''op-kind'' with: op) = self kPair ifTrue: [self sjByte: pc + 2] ifFalse: [0].
+    op = self opPushSelf ifTrue: [self sjSet: d k: (Lisp at: ''sk-self'') x: 0. ^0].
+    op = self opPushNil ifTrue: [self sjSet: d k: (Lisp at: ''sk-nil'') x: 0. ^0].
+    op = self opPushTrue ifTrue: [self sjSet: d k: (Lisp at: ''sk-true'') x: 0. ^0].
+    op = self opPushFalse ifTrue: [self sjSet: d k: (Lisp at: ''sk-false'') x: 0. ^0].
+    op = self opPushLit ifTrue: [v := self oopAt: (Lisp at: ''stjit-lits'') i: x. (self isInt: v) ifTrue: [self sjSet: d k: (Lisp at: ''sk-int'') x: (v as: ''Word'')] ifFalse: [self sjSet: d k: (Lisp at: ''sk-lit'') x: x]. ^0].
+    op = self opPushTemp ifTrue: [self sjSet: d k: (Lisp at: ''sk-temp'') x: x. ^0].
+    op = self opPushIvar ifTrue: [self sjSet: d k: (Lisp at: ''sk-ivar'') x: x. ^0].
+    op = self opPushGlobal ifTrue: [self sjSet: d k: (Lisp at: ''sk-global'') x: x. ^0].
+    op = self opPushOuter ifTrue: [self sj: '' (store ''. self sjStk: d. self sj: '' (load (+ ''. self sjOuter: x. self sj: '' ''. self sjn: 8 * ((3 + self cFixed) + y). self sj: '')))''. self sjSet: d k: (Lisp at: ''sk-mem'') x: 0. ^0].
+    op = self opStoreTemp ifTrue: [self sjFlush: d - 1. (self isSjTcached: x) ifTrue: [self sj: '' (set! tv''. self sjn: x. self sj: '' ''. self sjVal: d - 1. self sj: '') (store ''. self sjTemp: x. self sj: '' tv''. self sjn: x. self sj: '')''] ifFalse: [self sj: '' (store ''. self sjTemp: x. self sj: '' ''. self sjVal: d - 1. self sj: '')'']. ^0].
+    op = self opStoreIvar ifTrue: [self sjFlush: d - 1. self sj: '' (if (& (load (+ s 16)) ''. self sjn: (self metaWatched bitOr: self metaFrozen). self sj: '') (begin (set! ip-pc pc) (barrier-hit! s))) (let ((v ''. self sjVal: d - 1. self sj: '')) (store (+ s ''. self sjn: 8 * (x + 3). self sj: '') v) (wb-at! s (+ s ''. self sjn: 8 * (x + 3). self sj: '') v))''. ^0].
+    op = self opStoreGlobal ifTrue: [self sjFlush: d - 1. self sj: '' (let ((v ''. self sjVal: d - 1. self sj: '') (a ''. self sjLit: x. self sj: '')) (store (+ a 32) v) (wb-at! a (+ a 32) v))''. ^0].
+    op = self opStoreOuter ifTrue: [self sjFlush: d - 1. self sj: '' (let ((sjo ''. self sjOuter: x. self sj: '')) (store (+ sjo ''. self sjn: 8 * ((3 + self cFixed) + y). self sj: '') ''. self sjVal: d - 1. self sj: '') (ctx-touch! sjo))''. ^0].
+    op = self opPop ifTrue: [^0].
+    op = self opDup ifTrue: [(self sjKind: d - 1) = (Lisp at: ''sk-mem'') ifTrue: [self sj: '' (store ''. self sjStk: d. self sj: '' ''. self sjVal: d - 1. self sj: '')''. self sjSet: d k: (Lisp at: ''sk-mem'') x: 0] ifFalse: [self sjSet: d k: (self sjKind: d - 1) x: (Memory at: (Lisp at: ''stjit-arg'') + ((d - 1) * 8))]. ^0].
+    (op = self opSend or: [op = self opSuperSend]) ifTrue: [self sjFlush: d. self sjSend: x argc: y super: op = self opSuperSend next: next d: d. ^0].
+    op = self opSendSpecial ifTrue: [self sjSpecial: x argc: y next: next d: d. ^0].
+    (op = self opSendArith or: [op = self opIntArith]) ifTrue: [jop := next < e ifTrue: [self sjByte: next] ifFalse: [0]. int := op = self opIntArith. self sjFlush: d - 2. self sjAbLet: d extra: 0. ((self isSjCompare: y) and: [(jop = self opJumpFalse or: [jop = self opJumpTrue]) and: [(Lisp at: ''stjit-structured'') not]]) ifTrue: [t := self sjAddr: next + 1. f := next + 3. self sj: '' (if ''. self sjInts: y d: d. self sj: '' (begin (if ''. self sjCond: y. self sj: '' (set! pc ''. self sjn: (jop = self opJumpTrue ifTrue: [t] ifFalse: [f]). self sj: '') (set! pc ''. self sjn: (jop = self opJumpTrue ifTrue: [f] ifFalse: [t]). self sj: ''))''. self sjBackSp: next t: t d: d - 2. self sj: '') (begin''. self sjSpillAb: d. int ifTrue: [self sjIntSlow: x next: next d: d] ifFalse: [self sjSend: x argc: 1 super: 0 next: next d: d]. self sj: '')))''. self sjSet: d - 2 k: (Lisp at: ''sk-mem'') x: 0. ^0]. ((Lisp at: ''stjit-structured'') and: [((d - 2) < (Lisp at: ''stjit-nregs'')) and: [int not]]) ifTrue: [self sj: '' (set! y''. self sjn: d - 2. self sj: '' (if ''. self sjInts: y d: d. self sj: '' ''. self sjArith: y. self sj: '' 0))''. self sj: '' (if (not y''. self sjn: d - 2. self sj: '') (begin''. self sjSpillAb: d. self sjSend: x argc: 1 super: 0 next: next d: d. self sj: '' (set! y''. self sjn: d - 2. self sj: '' (load ''. self sjStk: d - 2. self sj: ''))''. self sj: '')))''. self sjSet: d - 2 k: (Lisp at: ''sk-reg'') x: 0. ^0]. self sj: '' (let ((r 0)) (if ''. self sjInts: y d: d. self sj: '' (set! r ''. self sjArith: y. self sj: ''))''. self sj: '' (if r (begin (store ''. self sjStk: d - 2. self sj: '' r) (set! pc ''. self sjn: next. self sj: '')) (begin''. self sjSpillAb: d. int ifTrue: [self sjIntSlow: x next: next d: d] ifFalse: [self sjSend: x argc: 1 super: 0 next: next d: d]. self sj: ''))))''. self sjSet: d - 2 k: (Lisp at: ''sk-mem'') x: 0. ^0].
+    (op = self opReturnTop or: [op = self opBlockReturn]) ifTrue: [self sj: '' (let ((v ''. self sjVal: d - 1. self sj: ''))''. self sjSync: next d: d - 1. self sj: '' (finish-return! v) (return 1))''. ^1].
+    op = self opReturnSelf ifTrue: [self sjSync: next d: d. self sj: '' (finish-return! s) (return 1)''. ^1].
+    op = self opReturnHome ifTrue: [self sjFlush: d. self sjSync: next d: d. self sj: '' (op-h-return-home) (return 1)''. ^1].
+    op = self opJump ifTrue: [self sjFlush: d. self sjGoto: (self sjAddr: pc + 1) _d: d. self sjBackSp: pc t: (self sjAddr: pc + 1) d: d. ^1].
+    (op = self opJumpFalse or: [op = self opJumpTrue]) ifTrue: [self sjFlush: d - 1. self sj: '' (let ((v ''. self sjVal: d - 1. self sj: '')) (cond ((= v ''. self sj: (op = self opJumpFalse ifTrue: [''st-false''] ifFalse: [''st-true'']). self sj: '') (set! pc ''. self sjn: (self sjAddr: pc + 1). self sj: '')) ((= v ''. self sj: (op = self opJumpFalse ifTrue: [''st-true''] ifFalse: [''st-false'']). self sj: '') (set! pc ''. self sjn: next. self sj: '')) (else (stjit-nonbool! ''. self sjn: pc. self sj: '' v ''. self sjn: (Lisp at: ''stjit-base'') + (d - 1). self sj: '') (return 1)))''. self sjBackSp: pc t: (self sjAddr: pc + 1) d: d - 1. self sj: '')''. ^1].
+    op = self opPushBlock ifTrue: [self sjFlush: d. self sjSync: next d: d. self sj: '' (gc-check!)''. self sjRefresh. self sj: '' (store (+ c 16) (| (load (+ c 16)) ''. self sjn: self metaEscaped. self sj: ''))''. self sj: '' (let ((k (oop-alloc cls-block ''. self sjn: self fmtPtr. self sj: '' 4))) (store (+ k 24) c) (store (+ k 32) ''. self sjLit: x. self sj: '') (store (+ k 40) s) (store ''. self sjStk: d. self sj: '' k))''. self sjSet: d k: (Lisp at: ''sk-mem'') x: 0. ^0].
+    op = self opTestClass ifTrue: [self sj: '' (store ''. self sjStk: d. self sj: '' (if (= (oop-class ''. self sjVal: d - 1. self sj: '') ''. self sjLit: x. self sj: '') st-true st-false))''. self sjSet: d k: (Lisp at: ''sk-mem'') x: 0. ^0].
+    op = self opPushIvarOf ifTrue: [self sj: '' (store ''. self sjStk: d. self sj: '' (let ((o (load ''. self sjTemp: x. self sj: ''))) (if (and (= (& o 7) 0) (= (& (load (+ o 16)) 3) 0) (< ''. self sjn: y. self sj: '' (>> (load (+ o 16)) 8))) (load (+ o ''. self sjn: 24 + (8 * y). self sj: '')) (begin (set! ip-pc pc) (opt-ivar-at o ''. self sjn: y. self sj: '')))))''. self sjSet: d k: (Lisp at: ''sk-mem'') x: 0. ^0].
+    op = self opStoreIvarOf ifTrue: [self sjFlush: d - 1. self sj: '' (set! ip-pc pc) (opt-ivar-at-put! (load ''. self sjTemp: x. self sj: '') ''. self sjn: y. self sj: '' ''. self sjVal: d - 1. self sj: '')''. ^0].
+    op = self opPushContext ifTrue: [self sj: '' (ctx-escape-chain! c) (store ''. self sjStk: d. self sj: '' c)''. self sjSet: d k: (Lisp at: ''sk-mem'') x: 0. ^0].
+    self sj: '' (return 1)''.
+    ^1
+  ]
+  SysRtJit class >> sjBlock: s e: e [
+    <lisp: ''sj-block!''>
+    | pc ended op n resumes last |
+    pc := s.
+    ended := 0.
+    op := 0.
+    n := 0.
+    resumes := 0.
+    last := s.
+    self sj: ''(if (or (= pc ''.
+    self sjn: s.
+    self sj: '')''.
+    pc := s + 1.
+    [pc < e] whileTrue: [(self sjLead: pc) = 2 ifTrue: [self sj: '' (= pc ''. self sjn: pc. self sj: '')''. resumes := 1]. pc := pc + 1].
+    self sj: '') (begin (set! q 1)''.
+    resumes ifTrue: [self sj: '' (if (= pc ''. self sjn: s. self sj: '') (begin''] ifFalse: [self sj: '' (if 1 (begin''].
+    self sjResetStack: (self sjDepthAt: s).
+    pc := s.
+    [pc < e] whileTrue: [op := self sjByte: pc. n := pc + (Lisp call: ''op-length'' with: op). (pc > s and: [(self sjLead: pc) = 2]) ifTrue: [self sj: '')) (if (= pc ''. self sjn: pc. self sj: '') (begin''. self sjResetStack: (self sjDepthAt: pc)]. ended := self sjOp: pc op: op d: (self sjDepthAt: pc) next: n e: e. last := pc. pc := n].
+    ended not ifTrue: [self sjFlush: (self sjDepthAt: e). self sjGoto: e _d: (self sjDepthAt: e)].
+    self sj: '')) (if prof-on (begin (set! ip-pc pc) (set! ip-sp ''.
+    self sjn: (Lisp at: ''stjit-base'') + (self sjExitDepth: last e: e ended: ended).
+    self sj: '') (sti) (cli) (if (!= ip-ctx c0) (return 1))''.
+    self sjRefresh.
+    ^self sj: ''))))
+''
+  ]
+  SysRtJit class >> sjBlocks: len [
+    <lisp: ''sj-blocks!''>
+    | pc s nb i |
+    pc := 0.
+    s := 0.
+    nb := 0.
+    i := 0.
+    [i <= len] whileTrue: [Memory at: (Lisp at: ''stjit-bidx'') + (i * 8) put: 0. i := i + 1].
+    [pc < len] whileTrue: [s := pc. pc := pc + (Lisp call: ''op-length'' with: (self sjByte: pc)). [pc < len and: [((Memory u8At: (Lisp at: ''stjit-lead'') + pc) ~= 1) and: [(Memory u8At: (Lisp at: ''stjit-lead'') + pc) ~= 3]]] whileTrue: [pc := pc + (Lisp call: ''op-length'' with: (self sjByte: pc))]. (self sjDepthAt: s) >= 0 ifTrue: [Memory at: (Lisp at: ''stjit-bs'') + (nb * 8) put: s. Memory at: (Lisp at: ''stjit-be'') + (nb * 8) put: pc. Memory at: (Lisp at: ''stjit-bidx'') + (s * 8) put: nb + 1. nb := nb + 1]].
+    ^nb
+  ]
+  SysRtJit class >> sjRegions: nb [
+    <lisp: ''sj-regions!''>
+    | i nr pc last e op t j k ok a b |
+    i := 0.
+    nr := 0.
+    [i < nb] whileTrue: [Memory at: (Lisp at: ''stjit-rb'') + (i * 8) put: 0. pc := Memory at: (Lisp at: ''stjit-bs'') + (i * 8). last := 0. e := Memory at: (Lisp at: ''stjit-be'') + (i * 8). [pc < e] whileTrue: [last := pc. pc := pc + (Lisp call: ''op-length'' with: (self sjByte: pc))]. op := self sjByte: last. (op = self opJump or: [(op = self opJumpFalse) or: [op = self opJumpTrue]]) ifTrue: [t := self sjAddr: last + 1. (t <= last and: [(Memory at: (Lisp at: ''stjit-bidx'') + (t * 8)) > 0]) ifTrue: [j := (Memory at: (Lisp at: ''stjit-bidx'') + (t * 8)) - 1. k := 0. ok := 1. [ok and: [k < nr]] whileTrue: [a := Memory at: (Lisp at: ''stjit-rs'') + (k * 8). b := Memory at: (Lisp at: ''stjit-re'') + (k * 8). (i < a or: [(j > b) or: [(a <= j and: [i <= b]) or: [j <= a and: [b <= i]]]]) not ifTrue: [ok := 0]. k := k + 1]. ok ifTrue: [Memory at: (Lisp at: ''stjit-rs'') + (nr * 8) put: j. Memory at: (Lisp at: ''stjit-re'') + (nr * 8) put: i. Memory at: (Lisp at: ''stjit-rb'') + (i * 8) put: nr + 1. nr := nr + 1]]]. i := i + 1].
+    Lisp at: ''stjit-nregions'' put: nr
+  ]
+  SysRtJit class >> sjSbail [
+    <lisp: ''sj-sbail!''>
+    Lisp at: ''stjit-sfail'' put: 1
+  ]
+  SysRtJit class >> sjRegionAt: pc [
+    <lisp: ''sj-region-at''>
+    | k r |
+    k := 0.
+    r := -1.
+    [k < (Lisp at: ''stjit-nregions'')] whileTrue: [(Memory at: (Lisp at: ''stjit-rh'') + (k * 8)) = pc ifTrue: [r := k]. k := k + 1].
+    ^r
+  ]
+  SysRtJit class >> sjSjoin: d [
+    <lisp: ''sj-sjoin!''>
+    self sjFlush: d.
+    ^self sjResetStack: d
+  ]
+  SysRtJit class >> sjSwindow: h dh: dh [
+    <lisp: ''sj-swindow!''>
+    self sj: '' (if (irq-wanted) (begin (set! ip-pc ''.
+    self sjn: h.
+    self sj: '') (set! ip-sp ''.
+    self sjn: (Lisp at: ''stjit-base'') + dh.
+    ^self sj: '') (sti) (cli) (if (or (!= ip-ctx c0) (!= gc-moves g)) (return 1))))''
+  ]
+  SysRtJit class >> sjScond: a op: op d: d [
+    <lisp: ''sj-scond!''>
+    | fm |
+    self sjFlush: d - 1.
+    (Lisp at: ''stjit-fusedv'') ifTrue: [fm := (Lisp at: ''stjit-fusedv''). Lisp at: ''stjit-fusedv'' put: 0. self sj: (op = self opJumpFalse ifTrue: ['' (if (not v) (begin''] ifFalse: ['' (if v (begin'']). ^fm].
+    self sj: '' (let ((v ''.
+    self sjVal: d - 1.
+    self sj: ''))''.
+    self sj: '' (if (= v ''.
+    self sj: (op = self opJumpFalse ifTrue: [''st-false''] ifFalse: [''st-true'']).
+    self sj: '') (begin''.
+    ^0
+  ]
+  SysRtJit class >> sjSthen: op fm: fm [
+    <lisp: ''sj-sthen!''>
+    fm ifTrue: [^self sj: '') (begin''].
+    self sj: '') (if (= v ''.
+    self sj: (op = self opJumpFalse ifTrue: [''st-true''] ifFalse: [''st-false'']).
+    ^self sj: '') (begin''
+  ]
+  SysRtJit class >> sjScondEnd: a d: d fm: fm [
+    <lisp: ''sj-scond-end!''>
+    fm ifTrue: [^self sj: (fm = 2 ifTrue: [''))))''] ifFalse: ['')))''])].
+    self sj: '') (begin (stjit-nonbool! ''.
+    self sjn: a.
+    self sj: '' v ''.
+    self sjn: (Lisp at: ''stjit-base'') + (d - 1).
+    ^self sj: '') (return 1)))))''
+  ]
+  SysRtJit class >> sjSfuse: pc op: op d: d n: n [
+    <lisp: ''sj-sfuse!''>
+    | x y |
+    x := self sjByte: pc + 1.
+    y := self sjByte: pc + 2.
+    self sjFlush: d - 2.
+    self sjAbLet: d extra: 0.
+    self sj: '' (let ((v (if ''.
+    self sjInts: y d: d.
+    self sj: '' ''.
+    self sjCond: y.
+    self sj: '' (begin''.
+    self sjSpillAb: d.
+    op = self opIntArith ifTrue: [self sjIntSlow: x next: n d: d. self sj: '' 0''] ifFalse: [self sjSend: x argc: 1 super: 0 next: n d: d. self sj: '' (let ((u (load ''. self sjStk: d - 2. self sj: ''))) (if (= u st-true) 1 (if (= u st-false) 0''. self sj: '' (begin (stjit-nonbool! ''. self sjn: n. self sj: '' u ''. self sjn: (Lisp at: ''stjit-base'') + (d - 2). self sj: '') (return 1) 0))))''].
+    self sj: ''))))''.
+    self sjSet: d - 2 k: (Lisp at: ''sk-mem'') x: 0.
+    Lisp at: ''stjit-fusedv'' put: 2
+  ]
+  SysRtJit class >> sjSexit: k t: t [
+    <lisp: ''sj-sexit!''>
+    self sj: '' (set! w''.
+    self sjn: k.
+    self sj: '' 0)''.
+    k = 0 ifTrue: [self sj: '' (set! pc ''. self sjn: t. ^self sj: '')''].
+    ^0
+  ]
+  SysRtJit class >> sjSseq: p q: q k: k h: h e: e [
+    <lisp: ''sj-sseq!''>
+    | pc op n d done fm r t j f t2 |
+    pc := p.
+    op := 0.
+    n := 0.
+    d := 0.
+    done := 0.
+    fm := 0.
+    [done not and: [((Lisp at: ''stjit-sfail'') not) and: [pc < q]]] whileTrue: [op := self sjByte: pc. n := pc + (Lisp call: ''op-length'' with: op). d := self sjDepthAt: pc. d < 0 ifTrue: [self sjSbail] ifFalse: [(pc ~= h and: [(self sjRegionAt: pc) >= 0]) ifTrue: [r := self sjRegionAt: pc. (Memory at: (Lisp at: ''stjit-rend'') + (r * 8)) > q ifTrue: [self sjSbail] ifFalse: [pc := self sjSloop: k + 1 h: pc e: (Memory at: (Lisp at: ''stjit-rend'') + (r * 8))]] ifFalse: [(op = self opJumpFalse or: [op = self opJumpTrue]) ifTrue: [t := self sjAddr: pc + 1. (t = h and: [(n = e) and: [q = e]]) ifTrue: [fm := self sjScond: pc op: op d: d. self sjSjoin: d - 1. self sjSwindow: h dh: (self sjDepthAt: h). self sjSthen: op fm: fm. self sjSexit: k t: e. self sjScondEnd: pc d: d fm: fm. done := 1] ifFalse: [t <= pc ifTrue: [self sjSbail] ifFalse: [t >= q ifTrue: [(t = e and: [q = e]) ifTrue: [fm := self sjScond: pc op: op d: d. self sjSjoin: d - 1. self sjSexit: k t: t. self sjSthen: op fm: fm. self sjResetStack: d - 1. self sjSseq: n q: q k: k h: h e: e. self sjScondEnd: pc d: d fm: fm. done := 1] ifFalse: [self sjSbail]] ifFalse: [j := t - 3. f := 0. (j > pc and: [((self sjByte: j) = self opJump) and: [((self sjAddr: j + 1) > t) and: [((self sjAddr: j + 1) <= q) and: [(self sjDepthAt: t) = (d - 1)]]]]) ifTrue: [f := self sjAddr: j + 1]. fm := self sjScond: pc op: op d: d. self sjSjoin: d - 1. f ifTrue: [self sjSseq: t q: f k: k h: h e: e. self sjSjoin: (self sjDepthAt: f). self sjSthen: op fm: fm. self sjResetStack: d - 1. self sjSseq: n q: j k: k h: h e: e. self sjSjoin: (self sjDepthAt: f). self sjScondEnd: pc d: d fm: fm. self sjResetStack: (self sjDepthAt: f). pc := f] ifFalse: [self sjSthen: op fm: fm. self sjResetStack: d - 1. self sjSseq: n q: t k: k h: h e: e. self sjSjoin: (self sjDepthAt: t). self sjScondEnd: pc d: d fm: fm. self sjResetStack: (self sjDepthAt: t). pc := t]]]]] ifFalse: [((op = self opSendArith or: [op = self opIntArith]) and: [(self isSjCompare: (self sjByte: pc + 2)) and: [(n < q) and: [((self sjByte: n) = self opJumpFalse or: [(self sjByte: n) = self opJumpTrue]) and: [(((self sjLead: n) bitAnd: 1) = 0) and: [(self sjDepthAt: n) = (d - 1)]]]]]) ifTrue: [self sjSfuse: pc op: op d: d n: n. pc := n] ifFalse: [op = self opJump ifTrue: [t2 := self sjAddr: pc + 1. (t2 = h and: [(n = e) and: [q = e]]) ifTrue: [self sjSjoin: d. self sjSwindow: h dh: (self sjDepthAt: h). done := 1] ifFalse: [self sjSbail]] ifFalse: [(self sjOp: pc op: op d: d next: n e: q) ifTrue: [n < q ifTrue: [self sjSbail] ifFalse: [done := 1]] ifFalse: [pc := n]]]]]]].
+    (done not and: [pc ~= q]) ifTrue: [self sjSbail].
+    ^pc
+  ]
+  SysRtJit class >> sjSloop: k h: h e: e [
+    <lisp: ''sj-sloop!''>
+    k >= 8 ifTrue: [self sjSbail] ifFalse: [self sjSjoin: (self sjDepthAt: h). self sj: '' (let ((w''. self sjn: k. self sj: '' 1)) (while w''. self sjn: k. self sjSseq: h q: e k: k h: h e: e. self sj: ''))''. self sjResetStack: (self sjDepthAt: e)].
+    ^e
+  ]
+  SysRtJit class >> sjStructured: r [
+    <lisp: ''sj-structured!''>
+    | h e mark sites |
+    h := Memory at: (Lisp at: ''stjit-rh'') + (r * 8).
+    e := Memory at: (Lisp at: ''stjit-rend'') + (r * 8).
+    mark := Lisp call: ''sb-len'' with: (Lisp at: ''stjit-buf'').
+    sites := (Lisp at: ''stjit-sites'').
+    ((e - h) <= (Lisp at: ''stjit-max-structured'') and: [(self sjDepthAt: e) >= 0]) ifTrue: [Lisp at: ''stjit-structured'' put: 1. Lisp at: ''stjit-sfail'' put: 0. self sj: ''
+(if (and (= pc ''. self sjn: h. self sj: '') (not prof-on)) (begin (set! q 1)''. self sjResetStack: (self sjDepthAt: h). self sjSloop: 0 h: h e: e. self sj: ''))
+''. Lisp at: ''stjit-structured'' put: 0. (Lisp at: ''stjit-sfail'') ifTrue: [Memory at: (Lisp at: ''stjit-buf'') + 8 put: mark. Memory u8At: (Memory at: (Lisp at: ''stjit-buf'') + 0) + mark put: 0. [(Lisp at: ''stjit-sites'') > sites] whileTrue: [Lisp at: ''stjit-sites'' put: (Lisp at: ''stjit-sites'') - 1. Memory at: (Lisp at: ''stjit-sitex'') + ((Memory at: (Lisp at: ''stjit-site-pcs'') + ((Lisp at: ''stjit-sites'') * 8)) * 8) put: 0]. ^0]. ^0].
+    ^0
+  ]
+  SysRtJit class >> sjEmitBlocks: nb [
+    <lisp: ''sj-emit-blocks!''>
+    | i h done k best k2 k3 |
+    i := 0.
+    h := 0.
+    [h < (Lisp at: ''stjit-nregions'')] whileTrue: [Memory at: (Lisp at: ''stjit-rh'') + (h * 8) put: (Memory at: (Lisp at: ''stjit-bs'') + ((Memory at: (Lisp at: ''stjit-rs'') + (h * 8)) * 8)). Memory at: (Lisp at: ''stjit-rend'') + (h * 8) put: (Memory at: (Lisp at: ''stjit-be'') + ((Memory at: (Lisp at: ''stjit-re'') + (h * 8)) * 8)). h := h + 1].
+    [i < nb] whileTrue: [done := 0. [done not] whileTrue: [k := 0. best := -1. [k < (Lisp at: ''stjit-nregions'')] whileTrue: [((Memory at: (Lisp at: ''stjit-rs'') + (k * 8)) = i and: [((Memory at: (Lisp at: ''stjit-re'') + (k * 8)) >= 0) and: [best < 0 or: [(Memory at: (Lisp at: ''stjit-re'') + (k * 8)) > (Memory at: (Lisp at: ''stjit-re'') + (best * 8))]]]) ifTrue: [best := k]. k := k + 1]. best < 0 ifTrue: [done := 1] ifFalse: [self sj: ''(let ((r''. self sjn: best. self sj: '' 1))''. self sjRegionTemps: i i: (Memory at: (Lisp at: ''stjit-re'') + (best * 8)) delta: 1. self sjStructured: best. self sj: '' (while r''. self sjn: best. self sj: '' (set! r''. self sjn: best. self sj: '' 0)
+''. Memory at: (Lisp at: ''stjit-rs'') + (best * 8) put: -1 - i]]. self sjBlock: (Memory at: (Lisp at: ''stjit-bs'') + (i * 8)) e: (Memory at: (Lisp at: ''stjit-be'') + (i * 8)). (Memory at: (Lisp at: ''stjit-rb'') + (i * 8)) > 0 ifTrue: [k2 := (Memory at: (Lisp at: ''stjit-rb'') + (i * 8)) - 1. self sj: ''(if (= pc ''. self sjn: (Memory at: (Lisp at: ''stjit-bs'') + ((-1 - (Memory at: (Lisp at: ''stjit-rs'') + (k2 * 8))) * 8)). self sj: '') (begin (if (irq-wanted) (begin (set! ip-pc pc) (sti) (cli) (if (or (!= ip-ctx c0) (!= gc-moves g)) (return 1))))''. self sj: '' (set! r''. self sjn: k2. self sj: '' 1)))
+'']. k3 := 0. [k3 < (Lisp at: ''stjit-nregions'')] whileTrue: [(Memory at: (Lisp at: ''stjit-re'') + (k3 * 8)) = i ifTrue: [self sj: ''))
+''. self sjRegionTemps: -1 - (Memory at: (Lisp at: ''stjit-rs'') + (k3 * 8)) i: i delta: -1]. k3 := k3 + 1]. i := i + 1]
+  ]
+  SysRtJit class >> sjExitDepth: last e: e ended: ended [
+    <lisp: ''sj-exit-depth''>
+    | op |
+    op := self sjByte: last.
+    ended not ifTrue: [^self sjDepthAt: e].
+    op = self opJump ifTrue: [^self sjDepthAt: last].
+    (op = self opJumpFalse or: [op = self opJumpTrue]) ifTrue: [^(self sjDepthAt: last) - 1].
+    ^0
+  ]
+  SysRtJit class >> sjResetStack: d [
+    <lisp: ''sj-reset-stack!''>
+    | i |
+    i := 0.
+    [i < (d + 1)] whileTrue: [self sjSet: i k: (Lisp at: ''sk-mem'') x: 0. i := i + 1]
+  ]
+  SysRtJit class >> stjitBuffers: len [
+    <lisp: ''stjit-buffers!''>
+    | i |
+    (Lisp at: ''stjit-buf'') = 0 ifTrue: [Lisp at: ''stjit-buf'' put: (Lisp call: ''sb-new''). Lisp at: ''stjit-args'' put: (Lisp call: ''sb-new''). Lisp at: ''stjit-strs'' put: (Lisp call: ''xmalloc'' with: 64)].
+    (len + 1) > (Lisp at: ''stjit-cap'') ifTrue: [Lisp at: ''stjit-cap'' put: 2 * (len + 1). Lisp at: ''stjit-depth'' put: (Lisp call: ''xmalloc'' with: 8 * (Lisp at: ''stjit-cap'')). Lisp at: ''stjit-lead'' put: (Lisp call: ''xmalloc'' with: (Lisp at: ''stjit-cap'')). Lisp at: ''stjit-bs'' put: (Lisp call: ''xmalloc'' with: 8 * (Lisp at: ''stjit-cap'')). Lisp at: ''stjit-be'' put: (Lisp call: ''xmalloc'' with: 8 * (Lisp at: ''stjit-cap'')). Lisp at: ''stjit-bidx'' put: (Lisp call: ''xmalloc'' with: 8 * (Lisp at: ''stjit-cap'')). Lisp at: ''stjit-rb'' put: (Lisp call: ''xmalloc'' with: 8 * (Lisp at: ''stjit-cap'')). Lisp at: ''stjit-rs'' put: (Lisp call: ''xmalloc'' with: 8 * (Lisp at: ''stjit-cap'')). Lisp at: ''stjit-re'' put: (Lisp call: ''xmalloc'' with: 8 * (Lisp at: ''stjit-cap'')). Lisp at: ''stjit-sitex'' put: (Lisp call: ''xmalloc'' with: 8 * (Lisp at: ''stjit-cap'')). Lisp at: ''stjit-rh'' put: (Lisp call: ''xmalloc'' with: 8 * (Lisp at: ''stjit-cap'')). Lisp at: ''stjit-rend'' put: (Lisp call: ''xmalloc'' with: 8 * (Lisp at: ''stjit-cap''))].
+    (Lisp at: ''stjit-kind'') = 0 ifTrue: [Lisp at: ''stjit-kind'' put: (Lisp call: ''xmalloc'' with: 256). Lisp at: ''stjit-arg'' put: (Lisp call: ''xmalloc'' with: 8 * 256). Lisp at: ''stjit-tc'' put: (Lisp call: ''xmalloc'' with: 256). Lisp at: ''stjit-treads'' put: (Lisp call: ''xmalloc'' with: 8 * 256). Lisp at: ''stjit-site-pcs'' put: (Lisp call: ''xmalloc'' with: 8 * 256)].
+    i := 0.
+    [i <= len] whileTrue: [Memory at: (Lisp at: ''stjit-depth'') + (i * 8) put: -1. Memory at: (Lisp at: ''stjit-sitex'') + (i * 8) put: 0. Memory u8At: (Lisp at: ''stjit-lead'') + i put: 0. i := i + 1]
+  ]
+  SysRtJit class >> stjitCompile: m [
+    <lisp: ''stjit-compile!''>
+    <arg: #m type: ''Oop''>
+    <indirectSafe>
+    "(appel indirect : l''initialisation de l''unité compilée, qui ne fait que poser ses globales et rend
+     l''entrée de la traduction ; elle ne collecte pas)"
+    | code len e nb x x2 mlen msg |
+    code := self oopAt: m i: self mCode.
+    len := 0.
+    e := 0.
+    nb := 0.
+    len := self oopSize: code.
+    "(les octets d''une méthode gelée, lus le temps de la compilation, sans point sûr)"
+    Lisp at: ''stjit-code'' put: (code as: ''Word'') + 24.
+    (len = 0 or: [len > (Lisp at: ''stjit-max-bytes'')]) ifTrue: [^self stjitFail: m].
+    self stjitBuffers: len.
+    (self sjAnalyze: len) not ifTrue: [^self stjitFail: m].
+    Lisp at: ''stjit-base'' put: self cFixed + ((self methNargs: m) + (self methNtemps: m)).
+    Lisp at: ''stjit-lits'' put: (self oopAt: m i: self mLits).
+    Lisp call: ''sb-reset!'' with: (Lisp at: ''stjit-buf'').
+    self sj: ''(define (stjit-f''.
+    self sjn: (Lisp at: ''stjit-compiled'').
+    Lisp at: ''stjit-sites'' put: 0.
+    nb := self sjBlocks: len.
+    self sjRegions: nb.
+    self sjTlocalInit: len.
+    self sj: '')
+  (let ((c0 ip-ctx) (p 0) (q 0) (c 0) (l 0) (s 0) (g 0) (pc ip-pc)
+        (ej ip-jit)
+        (ib (+ stjit-arena (stjit-zone ip-jit)))''.
+    (Lisp at: ''stjit-tlocal'') ifTrue: [x := 0. [x < ((Lisp at: ''stjit-base'') - self cFixed)] whileTrue: [self sj: '' (tv''. self sjn: x. self sj: '' 0)''. x := x + 1]].
+    (Lisp at: ''stjit-nregions'') > 0 ifTrue: [x2 := 0. [x2 < (Lisp at: ''stjit-nregs'')] whileTrue: [self sj: '' (y''. self sjn: x2. self sj: '' 0)''. x2 := x2 + 1]].
+    self sj: '')
+    (while 1
+     ''.
+    self sjRefresh.
+    self sj: '' (set! g gc-moves)
+      (set! q 0)
+''.
+    self sjEmitBlocks: nb.
+    self sj: ''        (if (not q) (begin (set! ip-pc pc) (return p)))
+      (set! p 1)
+      (if (irq-wanted) (begin (set! ip-pc pc) (sti) (cli) (if (!= ip-ctx c0) (return 1)))))
+    0))
+stjit-f''.
+    self sjn: (Lisp at: ''stjit-compiled'').
+    self sj: ''
+''.
+    (Lisp at: ''stjit-dump'') ifTrue: [Sys op: 13 p1: (Lisp at: ''stjit-dump'') l1: (Lisp call: ''strlen'' with: (Lisp at: ''stjit-dump'')) p2: (Lisp call: ''sb-str'' with: (Lisp at: ''stjit-buf'')) l2: (Lisp call: ''sb-len'' with: (Lisp at: ''stjit-buf''))].
+    e := self stjitUnit: (Lisp call: ''sb-str'' with: (Lisp at: ''stjit-buf'')) n: (Lisp call: ''sb-len'' with: (Lisp at: ''stjit-buf'')).
+    e < 0 ifTrue: [(Lisp at: ''stjit-dump'') ifTrue: [mlen := Sys op: 20 p1: 0 l1: 0 p2: 0 l2: 0. msg := 0. msg := Lisp call: ''xmalloc'' with: mlen + 1. Sys op: 21 p1: msg l1: mlen p2: 0 l2: 0. Sys op: 13 p1: (Lisp at: ''stjit-dump'') l1: (Lisp call: ''strlen'' with: (Lisp at: ''stjit-dump'')) p2: msg l2: mlen]. ^self stjitFail: m].
+    e := e value.
+    (Lisp at: ''stjit-profiling'') ifTrue: [self stjitProfNew: e].
+    Lisp at: ''stjit-compiled'' put: (Lisp at: ''stjit-compiled'') + 1.
+    (Lisp at: ''stjit-hint'') ifTrue: [Sys op: 71 p1: e l1: 0 p2: 0 l2: 0].
+    self oopAtPut: m i: self mJit v: (self stInt: -2 - e).
+    ^e
+  ]
+  SysRtJit class >> sjTlocalInit: len [
+    <lisp: ''sj-tlocal-init!''>
+    | pc ok op x |
+    pc := 0.
+    ok := (Lisp at: ''stjit-nregions'') > 0 and: [((Lisp at: ''stjit-base'') - self cFixed) <= 64].
+    op := 0.
+    x := 0.
+    [ok and: [pc < len]] whileTrue: [op := self sjByte: pc. (op = self opPushBlock or: [op = self opPushContext]) ifTrue: [ok := 0]. pc := pc + (Lisp call: ''op-length'' with: op)].
+    [x < 256] whileTrue: [Memory u8At: (Lisp at: ''stjit-tc'') + x put: 0. x := x + 1].
+    Lisp at: ''stjit-tlocal'' put: ok
+  ]
+  SysRtJit class >> stjitFail: m [
+    <lisp: ''stjit-fail!''>
+    <arg: #m type: ''Oop''>
+    Lisp at: ''stjit-failures'' put: (Lisp at: ''stjit-failures'') + 1.
+    self oopAtPut: m i: self mJit v: (self stInt: 0)
+  ]
+  SysRtJit class >> stjitUnit: src n: n [
+    <lisp: ''stjit-unit!''>
+    | r |
+    Lisp call: ''sb-reset!'' with: (Lisp at: ''stjit-args'').
+    Lisp call: ''sb-int!'' with: (Lisp at: ''stjit-args'') with: (Lisp at: ''stjit-strs'').
+    Lisp call: ''sb-puts!'' with: (Lisp at: ''stjit-args'') with: '' 64 0 (stjit)''.
+    r := Sys op: 66 p1: src l1: n p2: (Lisp call: ''sb-str'' with: (Lisp at: ''stjit-args'')) l2: (Lisp call: ''sb-len'' with: (Lisp at: ''stjit-args'')).
+    r < 0 ifTrue: [^-1].
+    ^r
+  ]
+  SysRtJit class >> stjitSpecial: lit argc: argc super: super2 pc: pc sp: sp ic: ic ej: ej [
+    <lisp: ''stjit-special!''>
+    <barrier>
+    "(barrière : le cache en ligne du site est en mémoire Lisp, hors du tas ; un jeune écrit le note
+     dans mc-young, que la collecte mineure vide)"
+    | cls p |
+    Lisp at: ''ip-pc'' put: pc.
+    Lisp at: ''ip-sp'' put: sp.
+    (ic = 0 or: [self profCounting or: [self stepping or: [(Lisp at: ''fwd-live'')]]]) ifTrue: [(Lisp call: ''special-fast!'' with: lit with: argc) ifTrue: [^0]. ^self stjitSend: lit argc: argc super: super2 pc: pc sp: sp ic: ic ej: ej].
+    cls := self oopClass: (self oopAt: (Lisp at: ''ip-ctx'') i: sp - (argc + 1)).
+    p := Lisp call: ''special-cached'' with: cls with: (self oopAt: (Lisp at: ''ip-lits'') i: lit) with: argc.
+    p ifTrue: [(self isYoung: cls) ifTrue: [Lisp at: ''mc-young'' put: 1]. Memory at: ic put: cls. Memory at: ic + 8 put: ej. Memory at: ic + 16 put: p. Memory at: ic + 24 put: (Lisp at: ''mc-epoch'')].
+    (p and: [Lisp call: ''run-prim!'' with: p with: argc]) ifTrue: [^0].
+    Memory at: ic put: 0.
+    ^self stjitSend: lit argc: argc super: super2 pc: pc sp: sp ic: ic ej: ej
+  ]
+  SysRtJit class >> methPrim: m [
+    <inline>
+    <arg: #m type: ''Oop''>
+    ^self intVal: (self oopAt: m i: 7)
+  ]
+  SysRtJit class >> isFrozen: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^(self isPtr: o) and: [(Memory at: o + 16) bitAnd: 8]
+  ]
+  SysRtJit class >> methCode: m [
+    <inline>
+    <arg: #m type: ''Oop''>
+    <returns: ''Oop''>
+    ^self oopAt: m i: 4
+  ]
+  SysRtJit class >> methOwner: m [
+    <inline>
+    <arg: #m type: ''Oop''>
+    <returns: ''Oop''>
+    ^self oopAt: m i: 6
+  ]
+  SysRtJit class >> argSlot: argc i: i [
+    <inline>
+    ^(Lisp at: ''ip-sp'') - ((argc - i) + 1)
+  ]
+  SysRtJit class >> push: v [
+    <arg: #v type: ''Oop''>
+    self ctxAtPut: (Lisp at: ''ip-ctx'') i: (Lisp at: ''ip-sp'') v: v.
+    Lisp at: ''ip-sp'' put: (Lisp at: ''ip-sp'') + 1
+  ]
+  SysRtJit class >> barrier: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^((Memory at: o + 16) bitAnd: 72) ifTrue: [Lisp call: ''barrier-hit!'' with: o] ifFalse: [0]
+  ]
+  SysRtJit class >> oopSize: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^(Memory at: o + 16) >> 8
+  ]
+  SysRtJit class >> methNargs: m [
+    <inline>
+    <arg: #m type: ''Oop''>
+    ^self intVal: (self oopAt: m i: 0)
+  ]
+  SysRtJit class >> methNtemps: m [
+    <inline>
+    <arg: #m type: ''Oop''>
+    ^self intVal: (self oopAt: m i: 1)
+  ]
+  SysRtJit class >> isYoung: v [
+    <inline>
+    <arg: #v type: ''Oop''>
+    ^(v >= (Lisp at: ''nur-lo'')) and: [(v < (Lisp at: ''nur-hi'')) and: [self isPtr: v]]
+  ]
+  SysRtJit class >> oopClass: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    <returns: ''Oop''>
+    ^(o bitAnd: 3) = 0 ifTrue: [(Memory at: o) as: ''Oop''] ifFalse: [(o bitAnd: 1) = 1 ifTrue: [Lisp at: ''cls-smallint''] ifFalse: [Lisp at: ''cls-smallfloat'']]
+  ]
+  SysRtJit class >> oopByteAtPut: o i: i v: v [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^Memory u8At: (o + 24) + i put: v
+  ]
+  SysRtJit class >> methStack: m [
+    <inline>
+    <arg: #m type: ''Oop''>
+    ^self intVal: (self oopAt: m i: 2)
+  ]
+  SysRtJit class >> isFitsInt: r [
+    <inline>
+    ^((r << 1) >> 1) = r
+  ]
+  SysRtJit class >> isImm: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^o bitAnd: 3
+  ]
+  SysRtJit class >> oopFmt: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^(Memory at: o + 16) bitAnd: 3
+  ]
+  SysRtJit class >> oopAt: o i: i [
+    <inline>
+    <arg: #o type: ''Oop''>
+    <returns: ''Oop''>
+    ^(Memory at: o + ((i + 3) * 8)) as: ''Oop''
+  ]
+  SysRtJit class >> methLits: m [
+    <inline>
+    <arg: #m type: ''Oop''>
+    <returns: ''Oop''>
+    ^self oopAt: m i: 3
+  ]
+  SysRtJit class >> oopAtPut: o i: i v: v [
+    <inline>
+    <barrier>
+    <arg: #o type: ''Oop''>
+    <arg: #v type: ''Oop''>
+    | p |
+    p := o + (24 + (8 * i)).
+    Memory at: p put: v.
+    ^Lisp call: ''wb-at!'' with: o with: p with: v
+  ]
+  SysRtJit class >> fwd: v [
+    <inline>
+    <arg: #v type: ''Oop''>
+    <returns: ''Oop''>
+    ^(Lisp at: ''fwd-live'') ifTrue: [(Lisp call: ''fwd-chase'' with: v) as: ''Oop''] ifFalse: [v]
+  ]
+  SysRtJit class >> stBool: b [
+    <inline>
+    <returns: ''Oop''>
+    ^b ifTrue: [Lisp at: ''st-true''] ifFalse: [Lisp at: ''st-false'']
+  ]
+  SysRtJit class >> isPtr: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^(o bitAnd: 3) not
+  ]
+  SysRtJit class >> isInt: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^o bitAnd: 1
+  ]
+  SysRtJit class >> oopByteAt: o i: i [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^Memory u8At: (o + 24) + i
+  ]
+  SysRtJit class >> ctxAtPut: o i: i v: v [
+    <inline>
+    <barrier>
+    <arg: #o type: ''Oop''>
+    <arg: #v type: ''Oop''>
+    ^Memory at: o + ((i + 3) * 8) put: v
+  ]
+  SysRtJit class >> methSel: m [
+    <inline>
+    <arg: #m type: ''Oop''>
+    <returns: ''Oop''>
+    ^self oopAt: m i: 5
+  ]
+  SysRtJit class >> max: a b: b [
+    <inline>
+    ^a > b ifTrue: [a] ifFalse: [b]
+  ]
+  SysRtJit class >> isFwdReplaced: v [
+    <inline>
+    <arg: #v type: ''Oop''>
+    ^(self isPtr: v) and: [(Memory at: v + 16) bitAnd: 32]
+  ]
+  SysRtJit class >> intVal: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^o >> 1
+  ]
+  SysRtJit class >> arg: argc i: i [
+    <inline>
+    <returns: ''Oop''>
+    ^self oopAt: (Lisp at: ''ip-ctx'') i: (self argSlot: argc i: i)
+  ]
+  SysRtJit class >> min: a b: b [
+    <inline>
+    ^a < b ifTrue: [a] ifFalse: [b]
+  ]
+  SysRtJit class >> isFloat: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^(o bitAnd: 7) = 2
+  ]
+  SysRtJit class >> stInt: n [
+    <inline>
+    <returns: ''Oop''>
+    ^((n << 1) bitOr: 1) as: ''Oop''
+  ]
+  SysRtJit class >> primReturn: argc v: v [
+    <inline>
+    <arg: #v type: ''Oop''>
+    Lisp at: ''ip-sp'' put: (Lisp at: ''ip-sp'') - (argc + 1).
+    self push: v.
+    ^1
+  ]
+  SysRtJit class >> opJumpTrue [ <constant> ^22 ]
+  SysRtJit class >> opIntArith [ <constant> ^33 ]
+  SysRtJit class >> opPushNil [ <constant> ^1 ]
+  SysRtJit class >> opStoreTemp [ <constant> ^9 ]
+  SysRtJit class >> opStoreIvar [ <constant> ^10 ]
+  SysRtJit class >> opDup [ <constant> ^14 ]
+  SysRtJit class >> mNtemps [ <constant> ^1 ]
+  SysRtJit class >> cMethod [ <constant> ^3 ]
+  SysRtJit class >> opIrqReturn [ <constant> ^24 ]
+  SysRtJit class >> stjitMaxNest [ <constant> ^100 ]
+  SysRtJit class >> cRcv [ <constant> ^4 ]
+  SysRtJit class >> opPop [ <constant> ^13 ]
+  SysRtJit class >> metaEscaped [ <constant> ^128 ]
+  SysRtJit class >> opSuperSend [ <constant> ^16 ]
+  SysRtJit class >> mLits [ <constant> ^3 ]
+  SysRtJit class >> kPair [ <constant> ^2 ]
+  SysRtJit class >> quickGetter [ <constant> ^-2 ]
+  SysRtJit class >> opCount [ <constant> ^34 ]
+  SysRtJit class >> cPc [ <constant> ^1 ]
+  SysRtJit class >> opReturnHome [ <constant> ^27 ]
+  SysRtJit class >> opStoreGlobal [ <constant> ^11 ]
+  SysRtJit class >> opReturnTop [ <constant> ^17 ]
+  SysRtJit class >> opBlockReturn [ <constant> ^19 ]
+  SysRtJit class >> kByte [ <constant> ^1 ]
+  SysRtJit class >> cSp [ <constant> ^2 ]
+  SysRtJit class >> quickSetter [ <constant> ^-1000 ]
+  SysRtJit class >> opJump [ <constant> ^20 ]
+  SysRtJit class >> metaFrozen [ <constant> ^8 ]
+  SysRtJit class >> opStoreOuter [ <constant> ^12 ]
+  SysRtJit class >> cFixed [ <constant> ^6 ]
+  SysRtJit class >> opStoreIvarOf [ <constant> ^31 ]
+  SysRtJit class >> stjitArenaMask [ <constant> ^1048575 ]
+  SysRtJit class >> mNargs [ <constant> ^0 ]
+  SysRtJit class >> opPushLit [ <constant> ^4 ]
+  SysRtJit class >> cSender [ <constant> ^0 ]
+  SysRtJit class >> clsFixed [ <constant> ^3 ]
+  SysRtJit class >> opDiscardReturn [ <constant> ^25 ]
+  SysRtJit class >> spCacheSize [ <constant> ^256 ]
+  SysRtJit class >> opPushOuter [ <constant> ^8 ]
+  SysRtJit class >> opTestClass [ <constant> ^29 ]
+  SysRtJit class >> mStack [ <constant> ^2 ]
+  SysRtJit class >> opSendSpecial [ <constant> ^28 ]
+  SysRtJit class >> opPushFalse [ <constant> ^3 ]
+  SysRtJit class >> opPushTrue [ <constant> ^2 ]
+  SysRtJit class >> mJit [ <constant> ^11 ]
+  SysRtJit class >> opSend [ <constant> ^15 ]
+  SysRtJit class >> opReturnSelf [ <constant> ^18 ]
+  SysRtJit class >> opPushSelf [ <constant> ^0 ]
+  SysRtJit class >> opPushGlobal [ <constant> ^7 ]
+  SysRtJit class >> mPrim [ <constant> ^7 ]
+  SysRtJit class >> opSendArith [ <constant> ^26 ]
+  SysRtJit class >> mCode [ <constant> ^4 ]
+  SysRtJit class >> fmtPtr [ <constant> ^0 ]
+  SysRtJit class >> opPushContext [ <constant> ^32 ]
+  SysRtJit class >> cOuter [ <constant> ^5 ]
+  SysRtJit class >> stjitDefaultThreshold [ <constant> ^10000 ]
+  SysRtJit class >> quickSelf [ <constant> ^-1 ]
+  SysRtJit class >> metaWatched [ <constant> ^64 ]
+  SysRtJit class >> opPushTemp [ <constant> ^5 ]
+  SysRtJit class >> opPushBlock [ <constant> ^23 ]
+  SysRtJit class >> opPushIvar [ <constant> ^6 ]
+  SysRtJit class >> opJumpFalse [ <constant> ^21 ]
+  SysRtJit class >> opPushIvarOf [ <constant> ^30 ]
 ]' ]
 ]
 "requires: Array Character Dictionary LispEnvironment Object OrderedCollection Set SortedCollection String SysCompileError SysCompiler WriteStream"

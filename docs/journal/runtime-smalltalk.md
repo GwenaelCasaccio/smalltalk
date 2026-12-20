@@ -684,3 +684,28 @@ Le profil par fonction (`--profile-callgrind`, sans JIT des méthodes) mettait l
 **Tests** :
 - `tests/sunit/primgroups.st` : le groupe déclaré de chaque primitive est celui que donnent les sources Lisp (celles d'origine pour les fonctions servies par l'objet), et aucun numéro n'est fait par deux groupes ; les primitives sans groupe sont exactement 100-104, 120, 123, 124 ; `ensure:` marche.
 - Suites `explicitcapability`, `inventory`, `kernelunits`, `ports`, `primitiverights`, `primitives`, `primitivetable`, `rpcprims`, `sealedmethods`, `syslisp` ; programmes `50-fs`, `89-vat`, `88-*`, `99-vmworld`, `38-typesprims` ; `explicit_ratchet`, `image_contract_matches_its_version`.
+
+## Étape 8g (#308) : JIT des méthodes, `31-stjit`
+
+**Fait.**
+- `SysRtJit` : 88 des 89 fonctions de `31-stjit.lisp`, la partie exécution (envoi par le cache en ligne, activation, primitives directes, profils des envois) comme le générateur de texte.
+  - Le texte produit reste du Lisp, compilé par le service (`sys 66`), jusqu'à l'étape 10.
+  - `op-h-jit` reste en Lisp : il appelle la traduction par son adresse.
+- Le traducteur refusait `stjit-special!` seulement à l'essai fonction par fonction, où son appel à `stjit-send!` (7 arguments) passait par `Lisp call:`. Dans le module, cet appel est direct.
+- Typage, à la main : le typage automatique donnait plus de problèmes qu'il n'en réglait (68 → 116), parce qu'il type en Oop les indices du générateur.
+  - L'état du JIT d'une méthode (`m-jit` : entier tagué ou nil) est lu comme un mot.
+  - Le contexte gardé par `stjit-send!` est typé en mot : il ne sert qu'à une comparaison, valable tant que `gc-moves` n'a pas changé.
+  - Le cache en ligne, en mémoire Lisp, est écrit sous `<barrier>` : un jeune écrit le note dans `mc-young`.
+  - `stjit-compile!` est `<indirectSafe>` : son appel indirect est l'initialisation de l'unité, qui ne fait que poser ses globales.
+- `prof-counting?` et `stepping?` sont pliés (`<invariant:>`) comme dans `SysRtInterp` ; `stjit-activate!`, `stjit-send!` et `stjit-special!` s'ajoutent à `SysRuntime invariantDependents`.
+
+**Mesures** : les bancs ne bougent pas (accessors 2 126, blocks 2 408, loop 322) : ils traduisent peu de méthodes au seuil par défaut. Une même charge au seuil 1 coûte autant avec le module qu'avec le Lisp d'origine (1,6 et 1,8 million d'instructions au premier passage, 1,2 et 1,2 au second).
+
+**Tests** :
+- `testRuntimeJitAgreesWithTheLisp` : charge au seuil 1, avec le module et avec le Lisp d'origine, résultats identiques.
+- `44-lisp-mirror` prend `proxy-send-handler!` (`33-proxy`), encore en Lisp, à la place de `stjit-send!`.
+- `testRuntimeScreenAgreesWithTheLisp` reçoit le délai de 300 s des autres tests de comparaison. Chaque test compile ses modules (environ 9 milliards d'instructions pour `SysRtJit`, la lenteur du compilateur de #325), et les compilateurs restent en cache dans le test.
+- Le reste est laissé à la CI de la PR.
+
+**Page web.** Le tas de la page (32 Mo) a 24 Mo vivants au repos : chaque module ajouté y met son source (≈ 0,7 Mo en tout à la fin de l'étape 8). `wasm/session-smoke.mjs` voyait un GC emballé dans la page qui envoie l'instantané. Le préchauffage de la page (`99-zzwarmup.st`, sous `Platform current isWeb`) retire ces sources par `SysRuntime discardSources` (retrait brut, `primRemoveSelector:`) : le runtime n'en a pas besoin, car l'objet de l'amorçage est compilé et un invariant rompu passe par une table et le Lisp d'origine. Les outils qui les lisent disent qu'elles sont absentes (`SysRuntime hasSources`).
+
