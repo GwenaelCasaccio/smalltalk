@@ -413,14 +413,15 @@ Object subclass: PixelLook [
       c bevel: r light: (theme color: #hi) dark: (theme color: #mid)].
     {corner + 1. w - corner - 2} do: [:x | c fill: (Rect x: x y: 1 width: 1 height: h - 2) color: ink]
   ]
-  "barre des menus du GEM : blanche, filet noir ; segments {x. largeur. genre. texte. choisi?} ;
-   à droite, le coin d'état"
-  menuBar: c width: w height: h segments: segs right: rightText [
-    | f fb paper ink |
+  "barre des menus du GEM : blanche, filet noir ; segments {x. largeur. genre. texte. choisi?} : logo,
+   application en grotesque grasse, menus en chasse fixe grasse (titre ouvert inversé) ; à droite la
+   zone d'état ({texte} ou {texte. jauge ‰. texte}), séparée par des filets, en chasse fixe"
+  menuBar: c width: w height: h segments: segs right: status [
+    | fs fb fm paper ink x |
     paper := theme color: #menu. ink := theme color: #menuText.
     c fill: (Rect x: 0 y: 0 width: w height: h) color: paper.
     c fill: (Rect x: 0 y: h - 1 width: w height: 1) color: (theme color: #ink).
-    f := theme font: #sans. fb := theme font: #sansBold.
+    fs := theme font: #system. fb := theme font: #sansBold. fm := theme font: #codeBold.
     segs do: [:s | | r g sel p i t |
       r := Rect x: (s at: 1) * cellW y: 0 width: (s at: 2) * cellW height: h - 1.
       sel := s at: 5.
@@ -429,17 +430,32 @@ Object subclass: PixelLook [
       sel ifTrue: [c fill: r color: p].
       (s at: 3) == #main
         ifTrue: [ | px |
-          px := h - 4 max: 8.
-          c draw: (Icons form: #logo size: px palette: self iconPalette background: p) atX: r left + ((r width - px) // 2) y: 2]
+          px := theme px: 16.
+          px > (h - 2) ifTrue: [px := h - 2].
+          c draw: (Icons form: #logo size: px palette: self iconPalette background: p) atX: r left + ((r width - px) // 2) y: h - 1 - px // 2]
         ifFalse: [(s at: 3) == #sep
           ifTrue: [c fill: (Rect x: r left + (r width // 2) y: 3 width: 1 height: h - 7) color: (theme color: #mid)]
           ifFalse: [
-            g := (s at: 3) == #appName ifTrue: [fb] ifFalse: [f].
+            g := (s at: 3) == #appName ifTrue: [fb] ifFalse: [fm].
             t := g fit: (s at: 4) trimSeparators width: r width - 4.
             g draw: t on: c atX: r left + (r width - (g widthOf: t) // 2) y: h - 1 - g height // 2 ink: i paper: p]]].
-    rightText isEmpty ifFalse: [ | t |
-      t := rightText trimSeparators.
-      f draw: t on: c atX: w - (f widthOf: t) - 8 y: h - 1 - f height // 2 ink: (theme color: #textDim) paper: paper]
+    status isString ifTrue: [status isEmpty ifFalse: [
+      fs draw: status trimSeparators on: c atX: w - (fs widthOf: status trimSeparators) - 8 y: h - 1 - fs height // 2 ink: (theme color: #textDim) paper: paper]. ^self].
+    x := w.
+    status reverse doWithIndex: [:item :k | | iw gw y |
+      gw := theme px: 40.
+      iw := (fs widthOf: item first) + (item size > 1 ifTrue: [gw + (theme px: 12) + (fs widthOf: (item at: 3))] ifFalse: [0]) + (theme px: 16).
+      x := x - iw.
+      k > 1 ifTrue: [c fill: (Rect x: x + iw - 1 y: 0 width: 1 height: h - 1) color: (theme color: #ink)].
+      y := h - 1 - fs height // 2.
+      fs draw: item first on: c atX: x + (theme px: 8) y: y ink: ink paper: paper.
+      item size > 1 ifTrue: [ | gx gr filled |
+        gx := x + (theme px: 8) + (fs widthOf: item first) + (theme px: 6).
+        gr := Rect x: gx y: h - 1 - (theme px: 8) // 2 width: gw height: (theme px: 8).
+        c frame: gr color: ink.
+        filled := (gw - 2) * (item at: 2) // 1000.
+        0 to: filled - 1 by: 2 do: [:i | c fill: (Rect x: gr left + 1 + i y: gr top + 1 width: 1 height: gr height - 2) color: ink].
+        fs draw: (item at: 3) on: c atX: gr right + (theme px: 6) y: y ink: ink paper: paper]]
   ]
   iconPalette [ ^theme isMono ifTrue: [IconPalette mono] ifFalse: [IconPalette color] ]
   "Dock : tuiles {x. largeur. icône. libellé. active?} en relief, message à droite"

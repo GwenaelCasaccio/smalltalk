@@ -133,14 +133,33 @@ Desktop extend [
     applications do: [:a | a uiSettingsChanged: aUiSettings]
   ]
 
-  "--- barre des menus du GEM"
+  "--- barre des menus du GEM : logo, application, ses menus (titre du menu ouvert inversé), puis à
+   droite la zone d'état de BeOS (domaine et processus, jauge de mémoire, date)"
   decorateTopBarOn: c [
-    | limit segs |
+    | limit segs open |
     limit := screen width - 10.
+    open := self propertyAt: #barMenu.
+    (open notNil and: [overlay ~~ open first]) ifTrue: [open := nil].
     segs := (self topBarSegments select: [:s | (s at: 1) < limit]) collect: [:s |
-      {s at: 1. (s at: 2) min: limit - (s at: 1). s at: 3. s at: 5. (s at: 3) == #window and: [(s at: 4) isActive]}].
-    c decorate: #menubar rect: (Rect x: 0 y: 0 width: screen width height: 1)
-      data: {segs asArray. I18n ui: (mode == #floating ifTrue: ['flottant'] ifFalse: ['pavage'])}
+      {s at: 1. (s at: 2) min: limit - (s at: 1). s at: 3. s at: 5.
+        ((s at: 3) == #window and: [(s at: 4) isActive]) or: [(s at: 3) == #menu and: [open notNil and: [(s at: 4) = open last]]]}].
+    c decorate: #menubar rect: (Rect x: 0 y: 0 width: screen width height: 1) data: {segs asArray. self statusItems}
+  ]
+  "zone d'état : des éléments {texte} ou {texte. jauge (‰). texte}"
+  statusItems [
+    | stats live max vat n d days months |
+    stats := Smalltalk gcStats.
+    "occupé de l'ancien tas (sa taille moins le libre : à jour sans attendre la fin d'un cycle)"
+    live := ((stats at: #heapBytes ifAbsent: [0]) - (stats at: #freeBytes ifAbsent: [0]) max: 0) // 1048576.
+    max := (stats at: #heapMaxBytes ifAbsent: [0]) // 1048576 max: 1.
+    vat := Processor activeProcess vat.
+    n := Process allProcesses size.
+    d := DateTime now.
+    days := #('lun.' 'mar.' 'mer.' 'jeu.' 'ven.' 'sam.' 'dim.').
+    months := #('janv.' 'févr.' 'mars' 'avr.' 'mai' 'juin' 'juil.' 'août' 'sept.' 'oct.' 'nov.' 'déc.').
+    ^{{(I18n ui: 'vat ') , (vat isNil ifTrue: [I18n ui: 'hôte'] ifFalse: [vat name asString]) , ' · ' , n printString , (I18n ui: ' processus')}.
+      {(I18n ui: 'Mém'). live * 1000 // max min: 1000. live printString , '/' , max printString , ' Mo'}.
+      {(days at: d dayOfWeek) , ' ' , d day printString , ' ' , (months at: d month) , ' ' , d hour printString , ':' , (d minute < 10 ifTrue: ['0'] ifFalse: ['']) , d minute printString}}
   ]
   "menus verticaux de NeXT : les menus de l'application, chacun en sous-menu"
   openVerticalMenu [

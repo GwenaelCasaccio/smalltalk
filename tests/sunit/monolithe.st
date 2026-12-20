@@ -56,6 +56,21 @@ TestCase subclass: NativeDesktopTest [
     "le fond du bureau : le fond 8, aux couleurs du bureau"
     (self expect: ((device theme cellColors: desktop deskAttr) at: 2)) to equal: (device theme color: #deskA)
   ]
+  "barre des menus native : ni liste des fenêtres ni mode ; zone d'état à droite (domaine, jauge de
+   mémoire, date)"
+  testMenuBarStatus [
+    | bar status |
+    desktop open: (TextView new text: 'bonjour'; yourself) title: 'Essai'.
+    desktop draw.
+    (self expect: (desktop topBarSegments anySatisfy: [:s | (s at: 3) == #window])) to beFalse.
+    bar := desktop screen decorations detect: [:d | d first == #menubar].
+    status := (bar at: 4) at: 2.
+    (self expect: status size) to equal: 3.
+    (self expect: (status first first startsWith: 'vat hôte')) to beTrue.
+    (self expect: (status at: 2) size) to equal: 3.
+    (self expect: (((status at: 2) at: 2) between: 0 and: 1000)) to beTrue.
+    (self expect: ((desktop screen lineAt: 0) includesSubstring: 'flottant')) to beFalse
+  ]
   "une fenêtre : titre, deux côtés, barre de redimensionnement ; case plein écran seulement ici"
   testWindowFrame [
     | w ds t |
@@ -344,7 +359,7 @@ TestCase subclass: DesktopLookTest [
         (Canvas on: s) decorate: e first rect: (e at: 2) data: (e at: 3).
         p paint: s.
         h := (h * 31 + (DisplaySimulator checksumOf: (p form copyRect: (p pixelsOf: (e at: 2))))) \\ 4294967296]].
-    (self expect: h) to equal: 2145103869
+    (self expect: h) to equal: 1389908594
   ]
 ]
 

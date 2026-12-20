@@ -655,7 +655,8 @@ Desktop extend [
     app := self activeApplication.
     menus := (app isNil or: [self menuStyle == #vertical]) ifTrue: [#()] ifFalse: [app menuBar].
     wins := OrderedCollection new.
-    opened doWithIndex: [:w :i | wins add: ' ' , i printString , ':' , w title , ' '].
+    "à l'écran natif, les fenêtres sont dans le Dock et le menu Fenêtre : pas dans la barre"
+    self isNative ifFalse: [opened doWithIndex: [:w :i | wins add: ' ' , i printString , ':' , w title , ' ']].
     fixed := 3 + (app isNil ifTrue: [0] ifFalse: [(Utf8 columnsOf: app appName) + 3]).
     wins do: [:t | fixed := fixed + (Utf8 columnsOf: t)].
     avail := (screen isNil ifTrue: [1000] ifFalse: [screen width - 10]) - fixed.
@@ -671,8 +672,8 @@ Desktop extend [
       add value: ' ' , app appName , ' ' value: #appName value: app.
       1 to: shown do: [:i | add value: ' ' , (I18n ui: (menus at: i)) , ' ' value: #menu value: (menus at: i)].
       shown < menus size ifTrue: [add value: ' … ' value: #menu value: (menus at: shown + 1)].
-      add value: '│' value: #sep value: nil].
-    opened doWithIndex: [:w :i | add value: (wins at: i) value: #window value: w].
+      wins isEmpty ifFalse: [add value: '│' value: #sep value: nil]].
+    wins doWithIndex: [:t :i | add value: t value: #window value: (opened at: i)].
     ^r
   ]
   drawTopBarOn: c [
@@ -684,7 +685,7 @@ Desktop extend [
       (s at: 3) == #appName ifTrue: [a := t status + Attr bold].
       ((s at: 3) == #window and: [(s at: 4) isActive]) ifTrue: [a := t menuSelected].
       (s at: 1) < (screen width - 10) ifTrue: [c text: (s at: 5) x: (s at: 1) y: 0 width: (screen width - 10 - (s at: 1) max: 0) attr: a]].
-    c text: (I18n ui: (mode == #floating ifTrue: [' flottant '] ifFalse: [' pavage '])) x: screen width - 10 y: 0 attr: t status.
+    self isNative ifFalse: [c text: (I18n ui: (mode == #floating ifTrue: [' flottant '] ifFalse: [' pavage '])) x: screen width - 10 y: 0 attr: t status].
     screen isDecorating ifTrue: [self decorateTopBarOn: c]
   ]
   "pied de page : raccourcis de l'application active (et quelques-uns du bureau)"
@@ -719,6 +720,8 @@ Desktop extend [
     app isNil ifTrue: [^self].
     seg := self topBarSegments detect: [:s | (s at: 3) == #menu and: [(s at: 4) = aName]] ifNone: [nil].
     self openMenu: (self tearOffEntries: (app menuEntriesFor: aName) named: aName for: app) atX: (seg isNil ifTrue: [0] ifFalse: [seg at: 1]) y: 1.
+    "le titre du menu ouvert est inversé dans la barre, tant que ce menu est là"
+    self propertyAt: #barMenu put: {overlay. aName}.
     names := app menuBar.
     i := names indexOf: aName.
     overlay onSide: [:dir | self openAppMenu: (names at: (i - 1 + dir) \\ names size + 1)]
