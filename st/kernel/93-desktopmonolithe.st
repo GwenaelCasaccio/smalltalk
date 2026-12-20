@@ -283,7 +283,8 @@ Application subclass: PreferencesTool [
   PreferencesTool class >> isSingleInstance [ ^true ]
   "{libellé. clé. valeurs. textes}"
   PreferencesTool class >> rows [
-    ^{{'Variante'. 'variant'. UiSettings variants. #('Platine' 'Nuit' 'GEM 1 bit')}.
+    ^{{'Thème'. 'theme'. UiSettings themes. #('Platine' 'Nuit')}.
+      {'Variante'. 'variant'. UiSettings variants. #('Platine' 'Nuit' 'GEM 1 bit')}.
       {'Bureau'. 'desk'. UiSettings desks. #('gris' 'vert' 'ardoise')}.
       {'Défilement'. 'scrollSide'. UiSettings scrollSides. #('à droite' 'à gauche')}.
       {'Menus'. 'menus'. UiSettings menuModes. #('barre et verticaux' 'barre du GEM' 'verticaux de NeXT')}.
@@ -302,6 +303,7 @@ Application subclass: PreferencesTool [
       values := row at: 3.
       radio := RadioSet options: (row at: 4).
       current := settings perform: (row at: 2) asSymbol.
+      current isNil ifTrue: [current := #none].
       (row at: 2) = 'scale' ifTrue: [current := (UiSettings scales detect: [:e | e last = current]) first].
       (row at: 2) = 'codeSize' ifTrue: [current := current printString].
       radio select: ((values indexOf: current) max: 1).
@@ -321,13 +323,32 @@ Application subclass: PreferencesTool [
     window floatBounds: (Rect x: 4 y: 2 width: 52 height: (desktop area height - 2 min: 40)).
     desktop relayout
   ]
-  "un choix : appliqué tout de suite (les valeurs écrites passent par le lecteur du fichier)"
+  "un choix : appliqué tout de suite (les valeurs écrites passent par le lecteur du fichier) ; un
+   thème change d'un coup la variante, les menus et le fond, et les choix montrés suivent"
   choose: aValue for: key [
-    | text |
+    | text before |
     text := aValue isString ifTrue: [aValue] ifFalse: [aValue asString].
+    key = 'theme' ifTrue: [
+      before := settings copy.
+      settings theme: aValue.
+      settings = before ifTrue: [^self].
+      self showChoices.
+      ^desktop applyUiSettings: settings copy].
     (settings copy set: key to: text; yourself) = settings ifTrue: [^self].
     settings set: key to: text.
+    self showChoices.
     desktop applyUiSettings: settings copy
+  ]
+  "les choix montrés d'après les réglages (sans renvoyer d'événement : select: ne prévient pas)"
+  showChoices [
+    self class rows do: [:row | | radio current values |
+      radio := choices at: (row at: 2) ifAbsent: [nil].
+      radio isNil ifFalse: [
+        values := row at: 3.
+        current := settings perform: (row at: 2) asSymbol.
+        (row at: 2) = 'scale' ifTrue: [current := (UiSettings scales detect: [:e | e last = current]) first].
+        (row at: 2) = 'codeSize' ifTrue: [current := current printString].
+        (values includes: current) ifTrue: [radio select: (values indexOf: current)]]]
   ]
   saveSettings [
     desktop message: (settings save

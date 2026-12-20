@@ -38,6 +38,24 @@ scrollSide left'.
     (self expect: s menus) to equal: #both.
     (self expect: s scrollSide) to equal: #left
   ]
+  "thèmes nommés : Platine = les défauts ; Nuit = variante Nuit et menus de NeXT"
+  testThemePresets [
+    | s |
+    (self expect: UiSettings new theme) to equal: #platine.
+    (self expect: (UiSettings theme: #platine)) to equal: UiSettings new.
+    s := UiSettings theme: #nuit.
+    (self expect: s variant) to equal: #nuit.
+    (self expect: s menus) to equal: #vertical.
+    (self expect: s desk) to equal: #gris.
+    (self expect: s theme) to equal: #nuit.
+    "un réglage changé à la main : plus de thème nommé ; les autres réglages restent"
+    s scale: 2; desk: #vert.
+    (self expect: s theme) to beNil.
+    s theme: 'platine'.
+    (self expect: s theme) to equal: #platine.
+    (self expect: s scale) to equal: 2.
+    (self expect: [s theme: #rose]) to raise: UiSettingsError
+  ]
   testSettersRefuseBadValues [
     (self expect: [UiSettings new variant: #rose]) to raise: UiSettingsError.
     (self expect: [UiSettings new scale: 13 / 10]) to raise: UiSettingsError.

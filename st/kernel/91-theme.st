@@ -22,6 +22,13 @@ Object subclass: UiSettings [
   UiSettings class >> scrollSides [ ^#(#right #left) ]
   UiSettings class >> menuModes [ ^#(#both #bar #vertical) ]
   UiSettings class >> iconModes [ ^#(#grid #free) ]
+  "thèmes nommés : préréglages de la variante, des menus et du fond (maquettes design/ihm-native/
+   cibles) ; chaque réglage reste modifiable ensuite"
+  UiSettings class >> themes [ ^#(#platine #nuit) ]
+  UiSettings class >> themePresets [
+    ^#(#(#platine #platine #both #gris) #(#nuit #nuit #vertical #gris))
+  ]
+  UiSettings class >> theme: aSymbol [ ^self new theme: aSymbol; yourself ]
   "échelles proposées : {texte. valeur}"
   UiSettings class >> scales [ ^{{'1'. 1}. {'1.25'. 5 / 4}. {'1.5'. 3 / 2}. {'1.75'. 7 / 4}. {'2'. 2}. {'2.5'. 5 / 2}. {'3'. 3}. {'4'. 4}} ]
   UiSettings class >> keys [ ^#('variant' 'desk' 'scrollSide' 'menus' 'icons' 'scale' 'codeSize') ]
@@ -36,6 +43,16 @@ Object subclass: UiSettings [
   scale [ ^scale ]
   codeSize [ ^codeSize ]
   variant: aSymbol [ variant := self pick: aSymbol in: self class variants ]
+  "applique le préréglage du thème nommé (variante, menus, fond)"
+  theme: aSymbol [
+    | e |
+    e := self class themePresets detect: [:p | p first = aSymbol or: [p first asString = aSymbol]] ifNone: [^UiSettingsError signal: 'thème : ' , aSymbol printString].
+    variant := e at: 2. menus := e at: 3. desk := e at: 4
+  ]
+  "le thème dont le préréglage correspond aux réglages, nil s'ils ont été changés à la main"
+  theme [
+    ^(self class themePresets detect: [:p | (p at: 2) == variant and: [(p at: 3) == menus and: [(p at: 4) == desk]]] ifNone: [^nil]) first
+  ]
   desk: aSymbol [ desk := self pick: aSymbol in: self class desks ]
   scrollSide: aSymbol [ scrollSide := self pick: aSymbol in: self class scrollSides ]
   menus: aSymbol [ menus := self pick: aSymbol in: self class menuModes ]

@@ -217,6 +217,19 @@ TestCase subclass: NativeDesktopTest [
     (self expect: Theme current scrollSide) to equal: #left.
     (self expect: device readEvent) to equal: Key signal
   ]
+  "Préférences : choisir le thème Nuit change la variante et les menus, et les choix montrés suivent"
+  testPreferencesTheme [
+    | app |
+    app := PreferencesTool launchIn: desktop.
+    (self expect: ((app choices at: 'theme') selected)) to equal: 1.
+    (app choices at: 'theme') select: 2.
+    (self expect: device settings variant) to equal: #nuit.
+    (self expect: device settings menus) to equal: #vertical.
+    (self expect: ((app choices at: 'variant') selected)) to equal: 2.
+    (self expect: ((app choices at: 'menus') selected)) to equal: 3.
+    (app choices at: 'theme') select: 1.
+    (self expect: device settings) to equal: UiSettings new
+  ]
   "un plus grand code : des cellules plus grandes, moins de colonnes"
   testCodeSizeChangesTheGrid [
     | c |
