@@ -207,6 +207,14 @@ TestCase subclass: ImageRecompileTest [
     h := self heapOf: e imageFile contents.
     (self expect: (((h classNamed: 'Point') methodAt: 'bs') field: 'primitive')) to equal: 0
   ]
+  "une primitive retirée ne change pas la disposition des objets : la chaîne la traduit par les
+   noms, sans changelog du noyau (image du corpus de contrat 2 sous le contrat 3)"
+  testRetiredPrimitiveKeepsLayout [
+    | chain old |
+    chain := ImageMigrationChain new.
+    old := ImageContract fromText: (self contractReplacing: 'primitive 22 objectBasicSize 0' with: 'retired 22 objectBasicSize').
+    (self expect: (chain layoutOf: old)) to equal: (chain layoutOf: ImageContract current)
+  ]
   testChangelogInstructions [
     | log e h |
     log := ImageChangelog fromText: 'step 0 1 code
