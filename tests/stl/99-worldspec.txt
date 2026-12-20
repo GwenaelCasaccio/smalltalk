@@ -20,4 +20,4 @@ false
 'extension /ext/absent.st : /ext/absent.st: No such file or directory'
 0
 false
-'cannot create subclass'
+'loader unavailable here'
