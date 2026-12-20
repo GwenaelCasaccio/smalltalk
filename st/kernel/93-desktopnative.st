@@ -14,7 +14,9 @@ Object subclass: NativeCellDevice [
   "caches du rendu (glyphes, icônes, décorations) remplis d'avance pour chaque échelle d'écran de
    scales : un bureau natif rendu une fois sur l'écran simulé, aux réglages par défaut (une petite
    grille : l'image de l'écran est dans le tas). Les décorations de taille fixe (icônes du bureau,
-   cases, boutons du cadre) servent ensuite à toute taille de fenêtre"
+   cases, boutons du cadre) servent ensuite à toute taille de fenêtre. Les lignes de texte de ce
+   bureau d'essai (sorte #lines) ne sont pas gardées : elles se refont vite depuis les glyphes en
+   cache, et celles des deux échelles pèsent plus d'un mégaoctet dans le tas de 32 Mo de la page"
   NativeCellDevice class >> prewarmScales: scales [
     scales do: [:s | | dev d |
       dev := self on: DisplaySession simulated settings: UiSettings new.
@@ -26,7 +28,8 @@ Object subclass: NativeCellDevice [
        d invalidate.
        d refresh.
        dev prewarmGlyphs]
-        ensure: [dev close]]
+        ensure: [dev close]].
+    Color caches flush: #lines
   ]
   NativeCellDevice class >> on: aSession settings: aUiSettings [ ^self basicNew setSession: aSession settings: aUiSettings ]
   setSession: s settings: u [
@@ -143,4 +146,4 @@ Object subclass: NativeCellDevice [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array CellPainter Desktop DisplaySession Key MonolitheTheme MouseEvent Object Screen SharedQueue UiSettings"
+"requires: Array CellPainter Color Desktop DisplaySession Key MonolitheTheme MouseEvent Object Screen SharedQueue UiSettings"

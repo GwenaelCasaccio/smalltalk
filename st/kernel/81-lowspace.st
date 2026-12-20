@@ -8,7 +8,9 @@
  processus de haute priorité attend ce sémaphore et prévient ses abonnés (when:, le bureau affiche
  une notification) ou, sans abonné, le Transcript. Aux niveaux 2 à 4, le processus qui a le plus alloué
  depuis l'alerte précédente reçoit une LowSpaceError (dans un vat léger : une VatQuotaError, son tour
- échoue), avant que le tas plein n'arrête la VM ; interrupting: false pour seulement prévenir."
+ échoue), avant que le tas plein n'arrête la VM ; interrupting: false pour seulement prévenir. À
+ chaque alerte, le veilleur vide d'abord les caches qui se refont à la demande (releaseCaches) ;
+ s'il y en avait, il n'interrompt personne cette fois."
 
 Error subclass: LowSpaceError [
   description [ ^'low space' ]
@@ -26,6 +28,15 @@ Object subclass: LowSpaceWatcher [
   LowSpaceWatcher class >> stats [ ^Smalltalk gcStats ]
   LowSpaceWatcher class >> userPriority [ ^Processor userInterruptPriority ]
   LowSpaceWatcher class >> report: aString [ Transcript showCr: aString ]
+  "caches que la mémoire basse vide d'abord (ils se remplissent de nouveau à la demande) : ceux du
+   rendu natif, ≈ 4 Mo emportés par l'image de la page, dont le tas fait 32 Mo ; vrai s'il y avait
+   quelque chose à rendre"
+  LowSpaceWatcher class >> releaseCaches [
+    | had |
+    had := Color caches kinds notEmpty.
+    Color caches flushAll.
+    ^had
+  ]
 
   "lance le veilleur (une seule fois) ; rend son processus"
   LowSpaceWatcher class >> start [ ^self current start ]
@@ -60,6 +71,9 @@ Object subclass: LowSpaceWatcher [
     proc name: 'mémoire basse'.
     proc priority: self class userPriority + 2.
     proc resume.
+    "alerte déjà donnée avant le veilleur (image de la page : le tas est déjà à plus de 75 %) : elle ne
+     revient qu'une fois l'occupé redescendu sous 60 %, les caches se vident donc tout de suite"
+    self class level > 0 ifTrue: [self class releaseCaches].
     ^proc
   ]
   stop [
@@ -74,15 +88,17 @@ Object subclass: LowSpaceWatcher [
   interrupting: aBoolean [ interrupting := aBoolean ]
 
   alert [
-    | stats level pct |
+    | stats level pct freed |
     stats := self class stats.
     level := stats at: #lowSpaceLevel.
     pct := stats at: #heapOccupancy.
     level = 0 ifTrue: [^self].
+    freed := self class releaseCaches.
     handlers isEmpty
       ifTrue: [self class report: (self class messageFor: pct level: level)]
       ifFalse: [handlers copy do: [:h | [h value: level value: pct] on: Error do: [:e | nil]]].
-    (level >= 2 and: [interrupting]) ifTrue: [self interruptAllocator: pct level: level].
+    "des caches viennent d'être rendus : le cycle suivant le montrera, personne n'est interrompu"
+    (level >= 2 and: [interrupting and: [freed not]]) ifTrue: [self interruptAllocator: pct level: level].
     seen := self allocationSnapshot
   ]
   "octets alloués par chaque processus vivant (Process>>allocatedBytes, cumulés)"
@@ -118,5 +134,5 @@ Object subclass: LowSpaceWatcher [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Error IdentityDictionary Object OrderedCollection Process Processor Semaphore Smalltalk Transcript
+"requires: Color Error IdentityDictionary Object OrderedCollection Process Processor Semaphore Smalltalk Transcript
   VatQuotaError"

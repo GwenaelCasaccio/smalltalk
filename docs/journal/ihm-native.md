@@ -962,3 +962,23 @@ Test `testNextMenuPitch` (hauteur, clic au pixel près, place du sous-menu, donn
 - **Cascade** : à l'écran natif, le sous-menu est collé à son parent, sans colonne d'écart.
 
 Test `testTextAndListScrollBars`.
+
+### Tas de la page : caches du rendu rendus à la mémoire basse
+
+**Constat** : le job `wasm` échouait sur `session-smoke` (deux pages de 32 Mo, une session répliquée) : « GC emballé » dans la page qui reçoit l'instantané, puis dans celle qui l'envoie. Master y était déjà au bord (échec sur 6c383e3, succès sur bda73ee).
+
+**Mesure** (tas vivant de l'image de la page, après deux collectes, sous Node) :
+
+| | master | branche | après |
+|---|---|---|---|
+| tas vivant | 24,07 Mo (71 %) | 25,10 Mo (74 %) | 24,89 Mo |
+| sans les caches du rendu | 20,52 Mo | 20,73 Mo | |
+
+Les thèmes ajoutent ≈ 0,8 Mo, répartis : la police `#system` (IBM Plex Mono, barre du GEM) aux deux échelles ≈ 0,2 Mo, décorations ≈ 0,26 Mo, icônes ≈ 0,1 Mo, code ≈ 0,2 Mo.
+
+**Correction** :
+
+- `NativeCellDevice class>>prewarmScales:` ne garde pas les lignes de texte du bureau d'essai (sorte `#lines`) : elles se refont vite depuis les glyphes en cache.
+- `LowSpaceWatcher` (`81-lowspace.st`) vide les caches qui se refont à la demande (`releaseCaches` : `Color caches`, ≈ 4 Mo dans l'image de la page) à chaque alerte, et n'interrompt personne quand il y avait quelque chose à rendre. L'image de la page démarre déjà au niveau 1 (80 % après le dernier cycle), alerte donnée avant le veilleur et réarmée seulement sous 60 % : à son lancement, il vide les caches si le niveau est au moins 1.
+
+**Résultat** : `session-smoke` passe en local (arrivée par instantané en 12 s, 38 s en tout ; avant : échec après 6 min) ; les autres tests de fumée de la page aussi (`web-smoke`, `worker-smoke`, `display-smoke`, `node-smoke`, `net-smoke`). La page de l'écran natif (64 Mo) n'atteint pas le niveau 1 et garde ses caches.
