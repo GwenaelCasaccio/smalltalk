@@ -214,7 +214,7 @@ TestCase subclass: SysLispTest [
     <timeout: 600000>
     | c defs before booted other name |
     c := self runtime.
-    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel).
+    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject).
     booted := SysRuntime isBooted.
     other := booted ifTrue: [#lisp] ifFalse: [#smalltalk].
     SysRuntime moduleNames do: [:m | (self expect: m -> (c modeOf: m)) to equal: m -> (booted ifTrue: [#smalltalk] ifFalse: [#lisp])].
@@ -304,6 +304,43 @@ TestCase subclass: SysLispTest [
     <timeout: 300000>
     | r |
     r := self lispAndSmalltalk: #(#SysRtVerify) do: [:mode | self coreWorkload: mode].
+    (self expect: r last) to equal: r first
+  ]
+  "modèle objet (module de 10-object, étape 8) : création des classes, recherche des méthodes par la
+   chaîne des superclasses et le cache, super, doesNotUnderstand:, globales, symboles, allocation des
+   objets de chaque format, flottants en boîte (suffixe : nom des classes créées)"
+  objectWorkload: suffix [
+    | a b objs r g sym cn |
+    a := Object subclass: ('SysRtObjA' , suffix) asSymbol.
+    a instanceVariableNames: 'x'.
+    a compile: 'x ^x'. a compile: 'x: v x := v'. a compile: 'who ^#a'. a compile: 'twice ^self who , self who'.
+    b := a subclass: ('SysRtObjB' , suffix) asSymbol.
+    b compile: 'who ^#b'. b compile: 'up ^super who'.
+    "nom d'une classe sans le suffixe"
+    cn := [:c | c == a ifTrue: [#A] ifFalse: [c == b ifTrue: [#B] ifFalse: [c name]]].
+    r := OrderedCollection new.
+    objs := {a new x: 1. b new x: 2. 3. 'abc'. #sym. 4.5. nil. a new}.
+    "envois sur des receveurs de classes différentes : cache des méthodes, sites polymorphes"
+    1 to: 50 do: [:k | objs do: [:o | r add: (o respondsTo: #who); add: (cn value: o class)]].
+    r add: (b new x: 7) x; add: b new who; add: b new up; add: b new twice; add: a new twice.
+    r add: ([b new nothingHere] on: MessageNotUnderstood do: [:e | e message selector]).
+    r add: (b inheritsFrom: a); add: ((b new) isKindOf: a); add: ((a new) isKindOf: b); add: (cn value: b superclass); add: b class class name.
+    r add: (b includesSelector: #who); add: (b includesSelector: #x); add: (b canUnderstand: #x).
+    a compile: 'who ^#a2'. r add: a new who; add: b new up.
+    "globales et symboles"
+    g := ('SysRtObjGlobal' , suffix) asSymbol.
+    Smalltalk at: g put: 42. r add: (Smalltalk at: g); add: (Smalltalk includesKey: g).
+    Smalltalk removeKey: g. r add: (Smalltalk includesKey: g).
+    sym := ('sysRtObjSym' , suffix) asSymbol. r add: sym == ('sysRtObjSym' , suffix) asSymbol; add: sym class name.
+    "allocation : pointeurs, octets, mots, caractères, flottants"
+    r add: (Array new: 5) size; add: (String new: 3) size; add: (ByteArray new: 9) size; add: (Character value: 200) value;
+      add: (Character value: 65) == $A; add: 1.0e300 printString; add: (1.0e300 * 2) class name; add: (2 raisedTo: 70) class name.
+    ^r asArray
+  ]
+  testRuntimeObjectAgreesWithTheLisp [
+    <timeout: 300000>
+    | r |
+    r := self lispAndSmalltalk: #(#SysRtObject) do: [:mode | self objectWorkload: mode].
     (self expect: r last) to equal: r first
   ]
   "primitives de base appelées par perform: (les chemins rapides des bytecodes ne passent pas par elles)"
