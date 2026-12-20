@@ -1,5 +1,5 @@
 "becomeForward: : mesures en temps réel (plan du become rapide).
- Lancer : ./target/release/st --compiler lisp bench/realtime/become.st (ne touche à aucun fichier).
+ Lancer : ./target/release/st bench/realtime/become.st (ne touche à aucun fichier).
  Chaque mesure : n objets (jeunes ou vieillis) remplacés par n autres, avec le noyau seul puis avec
  300 000 objets vivants de plus ; base objet : lecture d'une collection paresseuse (un becomeForward:
  par lot chargé) et éviction."

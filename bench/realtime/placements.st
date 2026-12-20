@@ -1,6 +1,6 @@
 "Conteneurs selon leur placement (plan des conteneurs unifiés, étape 0 = référence) : green (dans
  le fil du parent), natif (un fil système), groupe de fils. Lancer :
- ./target/release/st --compiler lisp bench/realtime/placements.st (ne touche à aucun fichier)."
+ ./target/release/st bench/realtime/placements.st (ne touche à aucun fichier)."
 Eval [
   | ms report one pair |
   ms := [:blk :k | | t0 | t0 := Delay clock. k timesRepeat: blk. (Delay clock - t0) // k].

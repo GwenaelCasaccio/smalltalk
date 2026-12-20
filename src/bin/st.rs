@@ -69,6 +69,9 @@ Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécu
                  point)
   --profile      compte les instructions de la VM par fonction Lisp à partir de la fin du
                  chargement du noyau (rapport sur stderr)
+  --profile-evals
+                 idem, en ne comptant que l'exécution des do-it (Eval des fichiers chargés), sans
+                 leur compilation : les bancs (bench/run.sh)
   --opstats      mesures de l'interpréteur depuis la fin du chargement du noyau (JIT des
                  méthodes coupé ; avec --st-opt 0) : opcodes et paires exécutés, classes par site
                  d'envoi, genres de retours ; rapport sur la sortie standard à la fin des FILE
@@ -107,9 +110,6 @@ Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécu
                          de $HOME/.st/extensions/vat/*.st, modules chargés dans un vat léger)
   --no-world-template    pas de modèle des conteneurs (World template, démarré au premier besoin
                          depuis les sources du noyau) ; le bac à sable des plans n'en a pas besoin
-  --compiler C           compilateur des sources après le démarrage (fichiers, REPL, Browser,
-                         modèles) : smalltalk (défaut, st/kernel/84-st*.st) ou lisp (celui du
-                         runtime, ≈ 100 fois plus rapide)
   --lisp-compiler C      compilateur des unités Lisp compilées à l'exécution (Lisp evaluate:,
                          LispBrowser, extensions *.lisp, traces) : service (défaut, en Rust, ≈ 5
                          fois plus rapide) ou lisp (compilateur Lisp écrit en Lisp, src/lang/lc :
@@ -403,6 +403,7 @@ fn run() -> Result<ExitCode, String> {
     let mut gui = false;
     let mut kitty = true;
     let mut profile = false;
+    let mut profile_evals = false;
     let mut callgrind: Option<String> = None;
     let mut st_profile: Option<String> = None;
     let mut kernel_dir: Option<PathBuf> = None;
@@ -410,7 +411,6 @@ fn run() -> Result<ExitCode, String> {
     let mut world_template = true;
     let mut image = true;
     let mut rebuild_image = false;
-    let mut after_smalltalk = true;
     let mut bootstrap_smalltalk = false;
     let mut lisp_compiler = false;
     let mut no_jit = false;
@@ -435,7 +435,7 @@ fn run() -> Result<ExitCode, String> {
     for (i, a) in argv.iter().enumerate() {
         match a.as_str() {
             "--no-jit" => warm_extra.push(a.clone()),
-            "--heap" | "--heap-max" | "--compiler" | "--lisp-compiler" => {
+            "--heap" | "--heap-max" | "--lisp-compiler" => {
                 warm_extra.push(a.clone());
                 warm_extra.extend(argv.get(i + 1).cloned());
             }
@@ -484,13 +484,6 @@ fn run() -> Result<ExitCode, String> {
             "--no-extensions" => extensions = false,
             "--no-world-template" => world_template = false,
             "--no-image" | "--from-sources" => image = false,
-            "--compiler" => {
-                after_smalltalk = match args.next().as_deref() {
-                    Some("smalltalk") => true,
-                    Some("lisp") => false,
-                    _ => return Err("--compiler expects smalltalk or lisp".into()),
-                }
-            }
             "--lisp-compiler" => {
                 lisp_compiler = match args.next().as_deref() {
                     Some("service") => false,
@@ -512,6 +505,10 @@ fn run() -> Result<ExitCode, String> {
             "--test-filter" => test_filter = Some(args.next().ok_or("--test-filter expects a pattern")?),
             "--junit" => junit = Some(args.next().ok_or("--junit expects a file")?),
             "--profile" => profile = true,
+            "--profile-evals" => {
+                profile = true;
+                profile_evals = true;
+            }
             "--profile-callgrind" => callgrind = Some(args.next().ok_or("--profile-callgrind expects a file")?),
             "--st-profile" => st_profile = Some(args.next().ok_or("--st-profile expects a file")?),
             "--kernel" => kernel_dir = Some(PathBuf::from(args.next().ok_or("--kernel expects a directory")?)),
@@ -717,7 +714,7 @@ fn run() -> Result<ExitCode, String> {
             "{heap} {} {mode} {} {late} {} {} {} {heap_max} {} {st_opt} {}",
             world_template as u8,
             kernel.len(),
-            after_smalltalk as u8,
+            1u8,
             bootstrap_smalltalk as u8,
             st_jit.map_or(0, |t| t + 1),
             // image à écrire : ses caches de l'écran natif sont préparés avant (st/90-boot.lisp)
@@ -816,7 +813,8 @@ fn run() -> Result<ExitCode, String> {
         }
         r
     } else if profile {
-        let (r, p) = vm::profile::run_profiled(&mut vm, &compiled.symbols, Some("profile-start!"));
+        let window = profile_evals.then_some(("profile-run-enter!", "profile-run-leave!"));
+        let (r, p) = vm::profile::run_profiled_window(&mut vm, &compiled.symbols, Some("profile-start!"), window);
         eprint!("{p}");
         r
     } else {

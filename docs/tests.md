@@ -514,8 +514,8 @@ Migrer un programme golden (`47-date` → `tests/sunit/date.st`, `22-sorted` →
 - Un test qui lance une suite contenant sa propre classe se relance sans fin (délai dépassé).
 - Les durées (et ce qui en dépend : un affichage avec des millisecondes) varient : ne pas les
   comparer.
-- La CLI compile les fichiers par le compilateur écrit en Smalltalk (≈ 100 fois plus lent que celui
-  du runtime) : `st --compiler lisp --test …` pour de gros fichiers de tests.
+- La CLI compile les fichiers par le compilateur écrit en Smalltalk (environ 100 Ko/s) : un gros
+  fichier de tests met quelques secondes à se compiler.
 - Dans un bloc capturé par une boucle `1 to: n do:`, la variable est partagée entre les tours :
   `(1 to: n) do:` pour des tests ou des étapes générés.
 

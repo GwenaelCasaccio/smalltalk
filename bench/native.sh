@@ -20,7 +20,7 @@ for c in aiguill gestion envoi activ retour contexte prim jit gc autre vm compil
 echo
 for n in $names; do
   ST_FUNCTIONS="$tmp/fns" taskset -c "$cpus" perf record -q -e cpu_core/cycles/,cpu_core/branch-misses/ -o "$tmp/$n.data" \
-    ./target/release/st --st-jit 0 --st-opt 0 --compiler lisp "bench/$n.st" >/dev/null 2>&1 || { echo "$n : échec"; continue; }
+    ./target/release/st --st-jit 0 --st-opt 0 "bench/$n.st" >/dev/null 2>&1 || { echo "$n : échec"; continue; }
   sort -n "$tmp/fns" > "$tmp/fns.sorted"
   # un rapport par évènement, séparés par leur ligne « # Samples: … of event '…' »
   perf report -i "$tmp/$n.data" --stdio --sort comm,sym --field-separator='|' --percent-limit 0 2>/dev/null |

@@ -12,7 +12,7 @@ cargo build -q --release --bin st || exit 1
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 names=${*:-"fib accessors blocks collection compile"}
-st="./target/release/st --st-jit 0 --st-opt 0 --compiler lisp"
+st="./target/release/st --st-jit 0 --st-opt 0"
 printf '%-11s %11s %9s %6s' banc instructions bytecodes "/bc"
 for c in aiguill gestion envoi activ retour contexte prim jit gc autre; do printf ' %8s' "$c"; done
 echo

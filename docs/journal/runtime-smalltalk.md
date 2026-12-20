@@ -505,3 +505,18 @@ Les évaluations envoyées à une copie de l'hôte (`VmWorld new`, `VatBootstrap
   - `99-vmworld-limits` : sous scellé, `Array name` se lit et `VmwNew := 1` est refusé.
   - `54-outline-sandbox` : le message du plan qui nomme `sh` devient `new global refused: sh` au lieu de `doesNotUnderstand: run:`.
   - `99-vmworld-priority` : la compilation dans l'enfant (environ 4,4 M instructions à froid) peut dépasser une tranche, donc l'évaluation reprend après un budget épuisé.
+
+### Étape 7e (#307) : le compilateur Lisp n'est plus choisi
+
+Inventaire avant le retrait. Le compilateur Lisp (`st/60-lexer`, `62-parser`, `70-codegen`, `80-loader` : environ 2 100 lignes, 170 fonctions) ne sert plus qu'à trois choses :
+- **l'étage 0** (`ST_BOOT_LISP=1`, ou un objet du noyau illisible) : le noyau est alors compilé depuis ses sources ;
+- **les oracles** : prims 232, 236 et 239, programmes `tests/st/60-*`, `62-*` et `70-*`, cibles de fuzz `parser` et `compiler`, `40-stswitch` ;
+- **le mode `st-compiler` = 0** : `--compiler lisp`, `STL_COMPILER=lisp`, `Compiler useSmalltalk: false`. Les primitives de compilation (140, 143, 181 à 183, 200 et 205) échouent déjà quand `st-compiler` vaut 1, et leur repli appelle le compilateur Smalltalk.
+
+Un fichier du noyau changé depuis l'objet est déjà recompilé par le compilateur Smalltalk (`kernel-reload!`).
+
+Cette étape retire les choix du compilateur Lisp. La CLI perd `--compiler`, les harnais perdent `STL_COMPILER`, et les bancs perdent `--compiler lisp`.
+
+**Bancs.** La compilation de leur fichier était comptée. Avec le compilateur Smalltalk, elle aurait dominé : accessors +199 %, blocks +172 %, stcompile +286 %. Décision de l'utilisateur : ne compter que l'exécution. Le profileur reçoit une fenêtre (`run_profiled_window`, `st --profile-evals`) entre deux fonctions vides du runtime, `profile-run-enter!` et `profile-run-leave!`. Elles encadrent `st-run-method`, qui exécute les `Eval` aussi bien pour `StLoader` (prim 242) que pour le chargeur Lisp. Les fenêtres s'imbriquent : une compilation faite par un `Eval` (`stcompile`) compte. Avec la fenêtre, les deux compilateurs donnent la même exécution : accessors 2 081 contre 2 088, blocks 2 387 contre 2 391. `stcompile` passe de 6,10 à 4,97 M, parce que le compilateur Smalltalk a déjà tourné au chargement. La ligne de base est réécrite d'après le job des bancs de la CI.
+
+Reste pour l'étape suivante (7f) : supprimer les fichiers du compilateur Lisp, les prims d'oracle, les prims 140 à 205 et 280 et leurs branches, et l'étage 0 du noyau, avec une nouvelle version du contrat de l'image.

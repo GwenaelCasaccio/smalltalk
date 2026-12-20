@@ -717,6 +717,8 @@
     ; appelant noté (run! imbriqué : profileur) avant de quitter son contexte
     (run-outer-push!)
     (ctx-load! c)
+    (profile-run-enter!)
     (let ((r (run!)))
+      (profile-run-leave!)
       (run-outer-pop!)
       r)))

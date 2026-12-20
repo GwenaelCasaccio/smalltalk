@@ -21,7 +21,7 @@ echo 'Eval [ nil ]' > "$tmp/empty.st"
 # un lancement : cycles instructions branches erreurs millisecondes (cœurs rapides seulement)
 one() {
   taskset -c "$cpus" perf stat -x, -e cpu_core/cycles/,cpu_core/instructions/,cpu_core/branches/,cpu_core/branch-misses/ \
-    ./target/release/st --st-jit 0 --st-opt 0 --compiler lisp $CYCLES_ST "$1" 2>"$tmp/perf" >/dev/null
+    ./target/release/st --st-jit 0 --st-opt 0 $CYCLES_ST "$1" 2>"$tmp/perf" >/dev/null
   awk -F, '{v[NR]=$1} END {printf "%s %s %s %s\n", v[1], v[2], v[3], v[4]}' "$tmp/perf"
 }
 # médiane, colonne par colonne (après un lancement non compté)
