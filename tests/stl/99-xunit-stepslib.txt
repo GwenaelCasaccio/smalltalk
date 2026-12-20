@@ -5,7 +5,7 @@
     | ║───────────────│Varia…║
     | ║               │      ║
     | ╚══════════════════════╝
-    | Ctrl-D Do it  Ctrl-P Print it  Ctrl-O …
+    | Ctrl-D Faire  Ctrl-P Afficher  Ctrl-O …
     ✓ Given a desktop of 40x6
     ✓ When I open the application "Workspace"
     ✗ Then the screen shows "absent"
