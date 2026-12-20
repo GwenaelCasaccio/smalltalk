@@ -29,6 +29,11 @@ Object subclass: ThemingScene [
     b selectClass: OrderedCollection.
     b selList selectItem: #addAll:.
     self place: 'Navigateur' x: 14 y: 3 width: 103 height: 27.
+    "le journal des maquettes, écrit dans le Transcript du bureau"
+    desktop syncUI: [
+      #('Noyau chargé (231 fichiers, 0,1 s)' 'Bureau prêt — 1280×800, échelle 1' 'Vat #2 « éditeur » démarré (vat léger)'
+        'ObjectDB ouverte : plans.odb (1 842 objets)' 'Avertissement : addAll: redéfinie dans OrderedCollection'
+        'GC : mineure 0,8 ms, ancien tas 27 Mo') do: [:l | desktop transcript nextPutAll: l; nl]].
     TranscriptTool openIn: desktop.
     self settle.
     self place: 'Transcript' x: 14 y: 32 width: 86 height: 15.

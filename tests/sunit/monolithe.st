@@ -246,6 +246,23 @@ TestCase subclass: NativeDesktopTest [
     (self expect: b isMinimized) to beFalse.
     (self expect: desktop active) to beIdenticalTo: b
   ]
+  "Transcript à l'écran natif : l'heure devant chaque ligne (dans la vue seulement), le niveau en rouge"
+  testTranscriptStamps [
+    | v ds |
+    desktop transcript nextPutAll: 'un'; nl; nextPutAll: 'Avertissement : deux'; nl.
+    TranscriptTool openIn: desktop.
+    desktop draw.
+    v := (desktop windows detect: [:w | w title = 'Transcript']) content.
+    (self expect: desktop transcript contents) to equal: 'un
+Avertissement : deux
+'.
+    (self expect: (v isStampAt: (v text splitLines at: 1))) to beTrue.
+    (self expect: ((v text splitLines at: 2) copyFrom: 10 to: 22)) to equal: 'Avertissement'.
+    (self expect: (v stampedText: '')) to equal: ''.
+    (self expect: (v stampedText: 'a
+
+b') splitLines size) to equal: 3
+  ]
   "la case de réduction de l'onglet"
   testMinimizeBox [
     | w t |

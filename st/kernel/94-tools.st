@@ -698,18 +698,65 @@ Application subclass: Workspace [
 
 "--- Transcript : affiche la sortie captée par le bureau"
 TextView subclass: TranscriptView [
-  | desktop shown |
+  | desktop shown stamps stamped |
   desktop: aDesktop [ desktop := aDesktop. shown := -1. self readOnly: true ]
   sync [
     | t |
     t := desktop transcript.
     t size = shown ifFalse: [
       shown := t size.
-      self text: t contents.
+      self text: (stamped == true ifTrue: [self stampedText: t contents] ifFalse: [t contents]).
       self keepLast: 1000.
       self moveToEnd]
   ]
-  drawOn: c [ self sync. super drawOn: c ]
+  "à l'écran natif (maquettes), chaque ligne commence par l'heure où elle est apparue, en gris ;
+   le niveau qui la suit (Avertissement, Erreur…) en rouge. Le texte du Transcript ne change pas :
+   l'heure n'est que dans la vue"
+  drawOn: c [
+    c isDecorating = (stamped == true) ifFalse: [stamped := c isDecorating. shown := -1].
+    self sync.
+    super drawOn: c.
+    stamped == true ifTrue: [self drawStampsOn: c]
+  ]
+  TranscriptView class >> levels [ ^#('Avertissement' 'Erreur' 'Warning' 'Error') ]
+  "le texte avec l'heure des lignes (une heure par ligne non vide, notée à sa première apparition ;
+   un Transcript vidé recommence)"
+  stampedText: aString [
+    | lines out now i |
+    lines := OrderedCollection new.
+    i := 1.
+    [i <= aString size] whileTrue: [ | j |
+      j := aString indexOf: Character nl startingAt: i.
+      j = 0 ifTrue: [j := aString size + 1].
+      lines add: (aString copyFrom: i to: j - 1).
+      i := j + 1].
+    (stamps isNil or: [stamps size > lines size]) ifTrue: [stamps := OrderedCollection new].
+    now := nil.
+    [stamps size < lines size] whileTrue: [
+      now isNil ifTrue: [ | d | d := DateTime now. now := (Time pad: d hour) , ':' , (Time pad: d minute) , ':' , (Time pad: d second)].
+      stamps add: now].
+    out := WriteStream on: (String new: aString size + (lines size * 9)).
+    lines doWithIndex: [:l :k |
+      k > 1 ifTrue: [out nl].
+      l isEmpty ifFalse: [out nextPutAll: (stamps at: k); space; nextPutAll: l]].
+    (aString notEmpty and: [aString last = Character nl]) ifTrue: [out nl].
+    ^out contents
+  ]
+  isStampAt: line [
+    ^line size >= 9 and: [(line at: 3) = $: and: [(line at: 6) = $: and: [(line at: 9) = $ ]]]
+  ]
+  drawStampsOn: c [
+    | t |
+    left = 0 ifFalse: [^self].
+    t := self theme.
+    0 to: (c height - 1 min: buffer lineCount - 1 - top) do: [:y | | line |
+      line := buffer lineAt: top + y.
+      (self isStampAt: line) ifTrue: [
+        c text: (line copyFrom: 1 to: 8) x: 0 y: y width: 8 attr: t dim.
+        self class levels do: [:w |
+          ((line size >= (9 + w size)) and: [(line copyFrom: 10 to: 9 + w size) = w]) ifTrue: [
+            c text: w x: 9 y: y width: (Utf8 columnsOf: w) attr: t error]]]]
+  ]
 ]
 
 Application subclass: TranscriptTool [
@@ -994,8 +1041,8 @@ Eval [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Application Array Association Behavior BrokenPromise Browser Capability Character Compiler Delay
-  Desktop Dictionary Edge Error EvalEntry EvalHistory EvalText Fs Input Integer Key LineInput ListView
+"requires: Application Array Association Behavior BrokenPromise Browser Capability Character Compiler DateTime
+  Delay Desktop Dictionary Edge Error EvalEntry EvalHistory EvalText Fs Input Integer Key LineInput ListView
   LiveObjectMirror MirrorError NavList Object OrderedCollection Processor ProxyCore Rect Semaphore ShellSyntax
-  ShellSyntaxError ShellTool Smalltalk SplitView StParser String TextView Transcript UserInterrupt Utf8 Vat
-  View WriteStream"
+  ShellSyntaxError ShellTool Smalltalk SplitView StParser String TextView Time Transcript UserInterrupt Utf8
+  Vat View WriteStream"
