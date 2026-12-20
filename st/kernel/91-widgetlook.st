@@ -6,7 +6,7 @@
 Object subclass: PixelLook [
   | theme form cellW cellH |
   PixelLook class >> theme: t cellWidth: w height: h [ ^self basicNew setTheme: t cellWidth: w height: h ]
-  PixelLook class >> kinds [ ^#(#button #check #switch #radio #progress #scroll #menu #wtitle #wframe #wedge #shadow #menubar #dock #deskicon #chart #slidetext #eventblock) ]
+  PixelLook class >> kinds [ ^#(#button #check #switch #radio #progress #scroll #menu #wtitle #wframe #wedge #shadow #menubar #dock #deskicon #chart #slidetext #eventblock #tab) ]
   setTheme: t cellWidth: w height: h [ theme := t. cellW := w. cellH := h ]
 
   "--- décorations d'une autre VM (fenêtre distante) : rectangles en tableaux pour le Wire, puis
@@ -56,6 +56,7 @@ Object subclass: PixelLook [
     "bloc d'un événement (agenda) : titre, heure, couleur du calendrier, choisi ?"
     kind == #eventblock ifTrue: [
       ^d size = 4 and: [(str value: d first) and: [(str value: (d at: 2)) and: [(#(#red #green #yellow #blue #magenta #cyan) includes: (d at: 3)) and: [bool value: (d at: 4)]]]]].
+    kind == #tab ifTrue: [^d size = 2 and: [(str value: d first) and: [bool value: (d at: 2)]]].
     kind == #wtitle ifTrue: [^d size = 3 and: [(str value: d first) and: [(bool value: (d at: 2)) and: [bool value: (d at: 3)]]]].
     kind == #wframe ifTrue: [^d size = 2 and: [(#(#left #right #bottom) includes: d first) and: [bool value: (d at: 2)]]].
     kind == #wedge ifTrue: [^d size = 2 and: [(#(#left #right #top #bottom) includes: d first) and: [bool value: (d at: 2)]]].
@@ -115,6 +116,7 @@ Object subclass: PixelLook [
     kind == #wedge ifTrue: [^c fill: (Rect x: 0 y: 0 width: w height: h) color: (theme color: #ink)].
     kind == #shadow ifTrue: [^c fill: (Rect x: 0 y: 0 width: w height: h) color: (theme isMono ifTrue: [0] ifFalse: [Color mix: paper with: 0 alpha: 140])].
     kind == #menubar ifTrue: [^self menuBar: c width: w height: h segments: d first right: (d at: 2)].
+    kind == #tab ifTrue: [^self tab: c width: w height: h label: d first on: (d at: 2)].
     kind == #dock ifTrue: [^self dock: c width: w height: h tiles: d first message: (d at: 2)].
     kind == #button ifTrue: [^self button: c width: w height: h label: d first state: (d at: 2) kind: (d at: 3)].
     kind == #check ifTrue: [^self check: c width: w height: h on: d first state: (d at: 2) paper: paper].
@@ -389,6 +391,31 @@ Object subclass: PixelLook [
           kind == #sub ifTrue: [self triangle: c x: r right - 12 y: r top + (cellH // 2) size: (cellH // 5 max: 2) color: ink]]].
     up ifTrue: [self triangle: c x: w // 2 y: y0 + (cellH // 2) size: (cellH // 4 max: 3) up: true color: ink0].
     down ifTrue: [self triangle: c x: w // 2 y: bh - (cellH // 2) size: (cellH // 4 max: 3) up: false color: ink0]
+  ]
+  "onglet de vue (navigateur des maquettes) : l'actif sur toute la hauteur, fond de la face, filet
+   jaune de trois pixels en haut, titre gras ; les autres plus bas, plus clairs, titre atténué, posés
+   sur le filet du bas"
+  tab: c width: w height: h label: aString on: on [
+    | f top ink paper ty |
+    f := theme font: (on ifTrue: [#sansBold] ifFalse: [#sans]).
+    top := on ifTrue: [0] ifFalse: [3].
+    paper := on ifTrue: [theme color: #face] ifFalse: [theme color: #light].
+    ink := on ifTrue: [theme color: #text] ifFalse: [theme color: #textDim].
+    c fill: (Rect x: 0 y: 0 width: w height: h) color: (theme color: #face).
+    c fill: (Rect x: 0 y: top width: w height: h - top) color: paper.
+    c fill: (Rect x: 0 y: top width: w height: 1) color: (theme color: #ink).
+    c fill: (Rect x: 0 y: top width: 1 height: h - top) color: (theme color: #ink).
+    c fill: (Rect x: w - 1 y: top width: 1 height: h - top) color: (theme color: #ink).
+    on
+      ifTrue: [
+        c fill: (Rect x: 1 y: 1 width: w - 2 height: 3) color: (theme color: #focus).
+        c fill: (Rect x: 1 y: 4 width: w - 2 height: 1) color: (theme color: #ink)]
+      ifFalse: [
+        c fill: (Rect x: 1 y: top + 1 width: w - 2 height: 1) color: (theme color: #hi).
+        c fill: (Rect x: 1 y: top + 1 width: 1 height: h - top - 2) color: (theme color: #hi).
+        c fill: (Rect x: 0 y: h - 1 width: w height: 1) color: (theme color: #ink)].
+    ty := (on ifTrue: [5] ifFalse: [top + 1]) + ((h - (on ifTrue: [5] ifFalse: [top + 1]) - f height) // 2).
+    f draw: (f fit: aString width: w - 8) on: c atX: (w - (f widthOf: (f fit: aString width: w - 8))) // 2 y: ty ink: ink paper: paper
   ]
   "raccourci aligné à droite ; un signe absent de la police (⇧ ◆) est pris dans une autre police
    du thème qui l'a"

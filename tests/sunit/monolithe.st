@@ -336,6 +336,31 @@ TestCase subclass: NativeDesktopTest [
     (app choices at: 'theme') select: 1.
     (self expect: device settings) to equal: UiSettings new
   ]
+  "navigateur à l'écran natif (maquettes) : colonne des protocoles, onglets, nombre de méthodes,
+   chemin catégorie ▸ classe ▸ sélecteur"
+  testNativeBrowser [
+    | b tabs |
+    b := Browser openIn: desktop.
+    (self expect: b isNativeLayout) to beTrue.
+    (self expect: (b protocolIn: 'add: x [ <category: #adding> ^x ]')) to equal: 'adding'.
+    (self expect: (b protocolIn: 'a [ <category: ''accessing''> ^1 ]')) to equal: 'accessing'.
+    (self expect: (b protocolIn: 'a [ ^1 ]')) to beNil.
+    desktop syncUI: [b selectClass: OrderedCollection. b selList selectItem: #addAll:].
+    (self expect: (b addressLabel endsWith: 'OrderedCollection ▸ addAll:')) to beTrue.
+    (self expect: b countLabel) to equal: b selList items size printString , ' méthodes'.
+    (self expect: b protoList items first) to equal: '-- tous --'.
+    (self expect: b activeTab) to equal: #instance.
+    desktop syncUI: [b tabClicked: #classe].
+    (self expect: b activeTab) to equal: #classe.
+    desktop syncUI: [b tabClicked: #comment].
+    (self expect: b activeTab) to equal: #comment.
+    (self expect: (b source text startsWith: '"')) to beTrue.
+    desktop draw.
+    tabs := desktop screen decorations select: [:d | d first == #tab].
+    (self expect: tabs isEmpty) to beFalse.
+    (self expect: ((tabs select: [:d | (d at: 4) at: 2]) collect: [:d | (d at: 4) first]) asArray) to equal: #('Commentaire').
+    (self expect: (PixelLook isValid: #tab data: (tabs first at: 4))) to beTrue
+  ]
   "un plus grand code : des cellules plus grandes, moins de colonnes"
   testCodeSizeChangesTheGrid [
     | c |

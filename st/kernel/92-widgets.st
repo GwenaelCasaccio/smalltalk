@@ -219,7 +219,7 @@ View subclass: StatusBar [
 "Liste à sélection unique. displayBlock : élément -> texte ; onSelect: [:item | ] ; onOpen: [:item | ]
  (Entrée, ou clic sur l'élément déjà sélectionné)"
 View subclass: ListView [
-  | items labels selection top displayBlock onSelect onOpen |
+  | items labels selection top displayBlock onSelect onOpen arrows |
   initView [ super initView. items := #(). labels := #(). selection := 0. top := 0. displayBlock := [:e | e displayString] ]
   canFocus [ ^true ]
   items [ ^items ]
@@ -270,12 +270,18 @@ View subclass: ListView [
   ]
   scrollBy: n [ top := ((top + n) min: (items size - self visibleRows max: 0)) max: 0 ]
   textOf: item [ ^(displayBlock value: item) displayString ]
+  "à l'écran natif : un ▸ au bout de chaque ligne (liste qui mène à une autre, navigateur des maquettes)"
+  arrows: aBoolean [ arrows := aBoolean ]
   drawOn: c [
-    | t |
+    | t sel |
     t := self theme.
+    sel := c ui: (focused ifTrue: [t selectedFocus] ifFalse: [t selected]).
     "à l'écran natif, dans la police de l'interface"
     c lines: labels from: top + 1 x: 0 y: 0 width: c width height: c height attr: (c ui: t normal)
-      mark: selection markAttr: (c ui: (focused ifTrue: [t selectedFocus] ifFalse: [t selected])) skip: 0 ellipsis: true
+      mark: selection markAttr: sel skip: 0 ellipsis: true.
+    (arrows == true and: [c isDecorating and: [c width > 4]]) ifFalse: [^self].
+    0 to: ((c height min: items size - top) - 1) do: [:k |
+      c text: ' ▸' x: c width - 2 y: k attr: (top + k + 1 = selection ifTrue: [sel] ifFalse: [c ui: t normal])]
   ]
   "premier caractère non blanc (les libellés peuvent être indentés)"
   firstCodeOf: s [

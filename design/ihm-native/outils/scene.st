@@ -27,6 +27,7 @@ Object subclass: ThemingScene [
     b := Browser openIn: desktop.
     self settle.
     b selectClass: OrderedCollection.
+    b selList selectItem: #addAll:.
     self place: 'Navigateur' x: 14 y: 3 width: 103 height: 27.
     TranscriptTool openIn: desktop.
     self settle.

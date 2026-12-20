@@ -147,16 +147,26 @@ Desktop extend [
         ((s at: 3) == #window and: [(s at: 4) isActive]) or: [(s at: 3) == #menu and: [open notNil and: [(s at: 4) = open last]]]}].
     c decorate: #menubar rect: (Rect x: 0 y: 0 width: screen width height: 1) data: {segs asArray. self statusItems}
   ]
-  "zone d'état : des éléments {texte} ou {texte. jauge (‰). texte}"
+  "zone d'état : des éléments {texte} ou {texte. jauge (‰). texte} ; relue une fois par minute (la
+   barre peinte en morceaux et peinte en entier reste la même dans la minute)"
   statusItems [
-    | stats live max vat n d days months |
+    | d key cache |
+    d := DateTime now.
+    key := {d day. d hour. d minute}.
+    cache := self propertyAt: #statusItems.
+    (cache notNil and: [cache first = key]) ifTrue: [^cache last].
+    cache := {key. self statusItemsAt: d}.
+    self propertyAt: #statusItems put: cache.
+    ^cache last
+  ]
+  statusItemsAt: d [
+    | stats live max vat n days months |
     stats := Smalltalk gcStats.
     "occupé de l'ancien tas (sa taille moins le libre : à jour sans attendre la fin d'un cycle)"
     live := ((stats at: #heapBytes ifAbsent: [0]) - (stats at: #freeBytes ifAbsent: [0]) max: 0) // 1048576.
     max := (stats at: #heapMaxBytes ifAbsent: [0]) // 1048576 max: 1.
     vat := Processor activeProcess vat.
     n := Process allProcesses size.
-    d := DateTime now.
     days := #('lun.' 'mar.' 'mer.' 'jeu.' 'ven.' 'sam.' 'dim.').
     months := #('janv.' 'févr.' 'mars' 'avr.' 'mai' 'juin' 'juil.' 'août' 'sept.' 'oct.' 'nov.' 'déc.').
     ^{{(I18n ui: 'vat ') , (vat isNil ifTrue: [I18n ui: 'hôte'] ifFalse: [vat name asString]) , ' · ' , n printString , (I18n ui: ' processus')}.

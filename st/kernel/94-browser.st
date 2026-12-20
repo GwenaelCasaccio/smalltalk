@@ -240,6 +240,10 @@ View subclass: BrowserBar [
     zones := OrderedCollection new.
     zones add: #(0 2 #back); add: #(3 5 #forward).
     right := bounds width.
+    "au natif (maquettes) : le nombre de méthodes à droite, les volets dans le menu Affichage"
+    browser isNativeLayout ifTrue: [
+      right := right - (Utf8 columnsOf: browser countLabel) - 2.
+      ^input bounds: (Rect x: 6 y: 0 width: (right - 7 max: 1) height: 1)].
     self buttons reverseDo: [:b |
       w := Utf8 columnsOf: (b at: 2).
       (right - w - 1) > 20 ifTrue: [
@@ -256,6 +260,9 @@ View subclass: BrowserBar [
     h := browser history.
     c text: '◀' x: 1 y: 0 attr: (h canBack ifTrue: [a + Attr bold] ifFalse: [dim]).
     c text: '▶' x: 3 y: 0 attr: (h canForward ifTrue: [a + Attr bold] ifFalse: [dim]).
+    browser isNativeLayout ifTrue: [ | n |
+      n := browser countLabel.
+      c text: n x: c width - (Utf8 columnsOf: n) - 1 y: 0 attr: (c system: a)].
     zones do: [:z | (z at: 3) isSymbol & ((#(#back #forward) includes: (z at: 3)) not) ifTrue: [
       c text: ((self buttons detect: [:b | (b at: 1) == (z at: 3)]) at: 2) x: (z at: 1) y: 0
         attr: ((browser isPaneShown: (z at: 3)) ifTrue: [on] ifFalse: [a])]].
@@ -272,6 +279,51 @@ View subclass: BrowserBar [
   ]
 ]
 
+"--- onglets du navigateur natif (maquettes) : Instance | Classe | Commentaire | Historique sur la
+ première ligne, le source en dessous ; chaque onglet est une décoration #tab (l'actif : plus haut,
+ en gras, filet jaune en haut)"
+View subclass: BrowserTabs [
+  | browser body |
+  browser: aBrowser body: aView [ browser := aBrowser. body := aView. body parent: self ]
+  body [ ^body ]
+  children [ ^Array with: body ]
+  tabs [ ^#(#(#instance 'Instance') #(#classe 'Classe') #(#comment 'Commentaire') #(#history 'Historique')) ]
+  layout [ body bounds: (Rect x: 0 y: 1 width: bounds width height: (bounds height - 1 max: 0)) ]
+  "zones des onglets : {début. largeur. nom. libellé}"
+  zones [
+    | x r |
+    r := OrderedCollection new.
+    x := 1.
+    self tabs do: [:t | | w |
+      w := (Utf8 columnsOf: (I18n ui: (t at: 2))) + 4.
+      r add: {x. w. t at: 1. I18n ui: (t at: 2)}.
+      x := x + w + 1].
+    ^r
+  ]
+  drawOn: c [
+    | t act |
+    t := self theme.
+    act := browser activeTab.
+    c fill: (Rect x: 0 y: 0 width: c width height: 1) attr: t status.
+    self zones do: [:z | | on |
+      on := (z at: 3) == act.
+      (z at: 1) + (z at: 2) <= c width ifTrue: [
+        c text: '  ' , (z at: 4) , '  ' x: (z at: 1) y: 0 width: (z at: 2)
+          attr: (c ui: (on ifTrue: [t normal + Attr bold] ifFalse: [t status]))].
+      (c isDecorating and: [(z at: 1) + (z at: 2) <= c width]) ifTrue: [
+        c decorate: #tab rect: (Rect x: (z at: 1) y: 0 width: (z at: 2) height: 1) data: {z at: 4. on}]].
+    self drawChildrenOn: c
+  ]
+  handleMouse: m [
+    | z |
+    m y = 0 ifFalse: [^false].
+    (m isPress and: [m isLeft]) ifFalse: [^true].
+    z := self zones detect: [:e | m x >= (e at: 1) and: [m x < ((e at: 1) + (e at: 2))]] ifNone: [nil].
+    z isNil ifFalse: [browser tabClicked: (z at: 3)].
+    ^true
+  ]
+]
+
 "--- Browser : barre de navigation ; catégories | classes (hiérarchie, celles de la catégorie
  choisie) | côté instance/classe | sélecteurs, source en dessous ; volets repliables à droite (historique Alt-H, modifications Alt-C, résultats Alt-F, types Alt-Y, versions Alt-V).
  Ctrl-S compile le texte dans la classe (côté) choisie ; Alt-, / Alt-. précédent / suivant ; Ctrl-L
@@ -281,7 +333,7 @@ View subclass: BrowserBar [
 Application subclass: Browser [
   | window classList sideList selList source current isMeta env problemList changesTool lastBootstrap
     history navigating frame bar main panes shown lastSearch changesVersion address addressMode typeEdit
-    catList categoryFilter vatEnv versionsStamp |
+    catList categoryFilter vatEnv versionsStamp protoList protocols viewMode tabs |
   "volets affichés à l'ouverture (#history #changes #results)"
   DefaultPanes := #().
   Browser class >> defaultPanes [ ^DefaultPanes ]
@@ -407,23 +459,36 @@ Application subclass: Browser [
     classList onSelect: [:a | self classSelected: (a isNil ifTrue: [nil] ifFalse: [a key])].
     sideList := ListView new.
     sideList items: #('instance' 'classe').
-    sideList onSelect: [:s | isMeta := s = 'classe'. self refreshSelectors. self noteLocation].
+    sideList onSelect: [:s | isMeta := s = 'classe'. self refreshProtocols. self refreshSelectors. self noteLocation].
     selList := ListView new.
     selList displayBlock: [:sel | self selectorLabel: sel].
     selList onSelect: [:sel | self selectorSelected: sel].
     source := TextView new.
     source highlight: true.
     source typeSource: [:v | self typeMapFor: v text].
-    top := SplitView horizontal: (Array with: catList with: classList with: sideList with: selList).
-    top weights: #(2 3 -9 3).
-    split := SplitView vertical: (Array with: top with: source).
+    (self isNativeOn: aDesktop)
+      ifTrue: [
+        "navigateur des maquettes : catégories ▸ | classes ▸ | protocoles ▸ | méthodes ; côtés,
+         commentaire et versions en onglets sous les colonnes"
+        catList arrows: true. classList arrows: true.
+        protoList := ListView new.
+        protoList arrows: true.
+        protoList onSelect: [:p | self refreshSelectors].
+        top := SplitView horizontal: (Array with: catList with: classList with: protoList with: selList).
+        top weights: #(3 3 2 3).
+        tabs := BrowserTabs new browser: self body: source.
+        split := SplitView vertical: (Array with: top with: tabs)]
+      ifFalse: [
+        top := SplitView horizontal: (Array with: catList with: classList with: sideList with: selList).
+        top weights: #(2 3 -9 3).
+        split := SplitView vertical: (Array with: top with: source)].
     split weights: #(2 3).
     main := split.
     history := BrowserHistory new.
     navigating := false.
     self makePanes.
     address := InputBar new.
-    address display: [self location label];
+    address display: [self addressLabel];
       placeholder: 'Rechercher ou aller à…';
       onAccept: [:t | self addressAccepted: t];
       onDeactivate: [address label: ''. addressMode := #address];
@@ -477,6 +542,7 @@ Application subclass: Browser [
     (classList items anySatisfy: [:a | a key = m]) ifFalse: [self refreshClasses].
     self selectClass: m.
     sideList selection: (aLocation isMeta ifTrue: [2] ifFalse: [1]).
+    self refreshProtocols.
     self refreshSelectors.
     aLocation selector isNil
       ifTrue: [selList selection: 0. source text: self definition]
@@ -924,6 +990,8 @@ Application subclass: Browser [
   ]
   classSelected: aMirror [
     current := aMirror.
+    viewMode := nil.
+    self refreshProtocols.
     self refreshSelectors.
     selList selection: 0.
     source text: self definition.
@@ -974,13 +1042,95 @@ Application subclass: Browser [
   canRunTests [ ^false ]
   runTestsOfClass [ ]
   refreshSelectors [
-    | t sel |
+    | t sel all p |
     t := self target.
     sel := selList selectedItem.
-    selList items: (t isNil ifTrue: [#()] ifFalse: [t selectors]).
+    all := t isNil ifTrue: [#()] ifFalse: [t selectors].
+    p := protoList isNil ifTrue: [nil] ifFalse: [protoList selectedItem].
+    (p notNil and: [p ~= self allProtocolsLabel and: [protocols notNil]])
+      ifTrue: [all := all select: [:x | (protocols at: x ifAbsent: [nil]) = p]].
+    selList items: all.
     sel isNil ifFalse: [selList selectItem: sel]
   ]
+
+  "--- navigateur natif (maquettes) : protocoles, onglets, chemin"
+  isNativeOn: aDesktop [
+    ^aDesktop notNil and: [(aDesktop respondsTo: #screen) and: [aDesktop screen notNil and: [aDesktop screen isDecorating]]]
+  ]
+  isNativeLayout [ ^protoList notNil ]
+  protoList [ ^protoList ]
+  allProtocolsLabel [ ^'-- tous --' ]
+  "protocole de chaque méthode du côté choisi : le pragma <category: #nom> de sa source ; la liste
+   des protocoles commence par « -- tous -- »"
+  refreshProtocols [
+    | t names |
+    protoList isNil ifTrue: [^self].
+    protocols := Dictionary new.
+    t := self target.
+    t isNil ifFalse: [
+      t selectors do: [:sel | | p |
+        p := self protocolIn: ([t sourceAt: sel] on: Error do: [:e | nil]).
+        p isNil ifFalse: [protocols at: sel put: p]]].
+    names := (protocols values asSet asArray collect: [:x | x]) asSortedCollection asArray.
+    protoList items: (Array with: self allProtocolsLabel) , names.
+    protoList selectSilently: 1
+  ]
+  protocolIn: aSource [
+    | i j p |
+    (aSource isNil or: [aSource isString not]) ifTrue: [^nil].
+    i := aSource indexOfSubstring: '<category:' startingAt: 1.
+    i = 0 ifTrue: [^nil].
+    j := aSource indexOf: $> startingAt: i.
+    j = 0 ifTrue: [^nil].
+    p := (aSource copyFrom: i + 10 to: j - 1) trimSeparators.
+    [p notEmpty and: [p first = $#]] whileTrue: [p := p copyFrom: 2 to: p size].
+    (p size >= 2 and: [p first = $' and: [p last = $']]) ifTrue: [p := p copyFrom: 2 to: p size - 1].
+    ^p isEmpty ifTrue: [nil] ifFalse: [p]
+  ]
+  "adresse montrée : le libellé de l'endroit ; au natif, le chemin catégorie ▸ classe ▸ sélecteur"
+  addressLabel [
+    | parts |
+    self isNativeLayout ifFalse: [^self location label].
+    parts := OrderedCollection new.
+    current isNil ifFalse: [
+      (current respondsTo: #classCategory) ifTrue: [([current classCategory] on: Error do: [:e | nil]) ifNotNil: [:k | parts add: k name]].
+      parts add: current instanceSide name asString , (isMeta == true ifTrue: [' class'] ifFalse: [''])].
+    selList selectedItem isNil ifFalse: [parts add: selList selectedItem asString].
+    parts isEmpty ifTrue: [^self location label].
+    ^parts inject: '' into: [:acc :x | acc isEmpty ifTrue: [x] ifFalse: [acc , ' ▸ ' , x]]
+  ]
+  "nombre de méthodes montrées (à droite de la ligne d'information)"
+  countLabel [
+    | n |
+    n := selList items size.
+    ^n printString , (n = 1 ifTrue: [' méthode'] ifFalse: [' méthodes'])
+  ]
+  "onglet actif : #instance #classe #comment #history"
+  activeTab [
+    (self isPaneShown: #versions) ifTrue: [^#history].
+    viewMode == #comment ifTrue: [^#comment].
+    ^isMeta == true ifTrue: [#classe] ifFalse: [#instance]
+  ]
+  tabClicked: aSymbol [
+    aSymbol == #history ifTrue: [^self togglePane: #versions].
+    (self isPaneShown: #versions) ifTrue: [self hidePane: #versions].
+    aSymbol == #comment ifTrue: [viewMode := #comment. source text: self commentText. ^self invalidateBrowser].
+    viewMode := nil.
+    sideList selection: (aSymbol == #classe ifTrue: [2] ifFalse: [1]).
+    selList selectedItem isNil ifTrue: [source text: self definition].
+    self invalidateBrowser
+  ]
+  invalidateBrowser [ desktop isNil ifFalse: [desktop invalidate] ]
+  "commentaire : celui de la catégorie de la classe (les classes n'en gardent pas)"
+  commentText [
+    | cat |
+    current isNil ifTrue: [^''].
+    cat := (current respondsTo: #classCategory) ifTrue: [[current classCategory] on: Error do: [:e | nil]] ifFalse: [nil].
+    (cat notNil and: [cat comment notEmpty]) ifTrue: [^'"' , cat comment , '"'].
+    ^'"' , current instanceSide name asString , ' : pas de commentaire"'
+  ]
   selectorSelected: aSymbol [
+    aSymbol isNil ifFalse: [viewMode := nil].
     aSymbol isNil
       ifTrue: [typeEdit := nil. source text: self definition]
       ifFalse: [source text: (self displayedSource: (self target sourceAt: aSymbol) selector: aSymbol)].
@@ -1280,6 +1430,6 @@ Recherche (Ctrl-F : le champ du haut, en mode recherche ⌕)
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Application Array Attr BarFrame Behavior Bootstrap ChangeList ChangesTool Character ClassCategory
-  CodeChange Collection Composite DeployError Dictionary Error FileError Fs Glob InputBar ListView
+  CodeChange Collection Composite DeployError Dictionary Error FileError Fs Glob I18n InputBar ListView
   LiveEnvironment MethodList MirrorError ModelEnvironment ModelError Object OrderedCollection Rect SplitView
   String TextView ToolJob Utf8 View WriteStream"
