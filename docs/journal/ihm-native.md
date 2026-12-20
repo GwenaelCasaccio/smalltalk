@@ -950,3 +950,15 @@ Test `testNextInfoAndHide`.
 - **Titres des fenêtres** : la ligne en cache du titre débordait au-dessus de l'onglet et coupait son filet du haut. Le titre est découpé à l'intérieur de l'onglet.
 
 Test `testNextMenuPitch` (hauteur, clic au pixel près, place du sous-menu, données vérifiées) ; empreinte refaite.
+
+### Barres de défilement des vues de texte et des listes, sous-menu collé
+
+- **Barres de défilement** : les vues qui défilent seules (`TextView` : Workspace, Transcript, source du Navigateur, éditeur ; `ListView` : colonnes du Navigateur) n'avaient pas de barre, seule la `ScrollView` générique en avait. À l'écran natif, elles ont maintenant la barre de NeXT sur deux colonnes à droite (`View>>vBarOn:top:visible:total:`, décoration `#scroll`) :
+  - toujours pour le texte, comme dans la maquette ; seulement quand elle déborde pour une liste ;
+  - les flèches groupées en bas font défiler d'une rangée, un appui ou un glisser ailleurs sur la barre saute (`vBarTopFor:…`) ;
+  - pas de barre pour une saisie d'une ligne (`LineInput`) ni dans une `ScrollView` ;
+  - `TextView` garde dans une variable si sa barre est montrée, et son texte en tient compte (`textColumns`), car `scrollToCursor` lit cet état à chaque mouvement du curseur ;
+  - au terminal, rien ne change : `drawOn:` ne fait que le texte quand l'écran n'est pas décoré.
+- **Cascade** : à l'écran natif, le sous-menu est collé à son parent, sans colonne d'écart.
+
+Test `testTextAndListScrollBars`.

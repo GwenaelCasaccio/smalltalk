@@ -218,6 +218,31 @@ View subclass: StatusBar [
 
 "Liste à sélection unique. displayBlock : élément -> texte ; onSelect: [:item | ] ; onOpen: [:item | ]
  (Entrée, ou clic sur l'élément déjà sélectionné)"
+View extend [
+  "--- barre de défilement de NeXT des vues qui défilent seules (texte, listes) : deux colonnes à
+   droite, à l'écran natif seulement (décoration #scroll : ascenseur en rangées, flèches groupées
+   en bas) ; au terminal, rien. La vue note au dessin si elle l'a montrée (#vbar)"
+  hasVBar [ ^(self propertyAt: #vbar) == true ]
+  noteVBar: aBoolean [ (aBoolean or: [props notNil]) ifTrue: [self propertyAt: #vbar put: aBoolean] ]
+  vBarOn: c top: t visible: v total: n [
+    | h size pos x |
+    h := c height. x := c width - 2.
+    n > v
+      ifTrue: [size := (h * v // n) max: 1. pos := ((h - size) * t // (n - v max: 1) min: h - size) max: 0]
+      ifFalse: [size := h. pos := 0].
+    c fill: (Rect x: x y: 0 width: 2 height: h) attr: (c ui: self theme normal).
+    c decorate: #scroll rect: (Rect x: x y: 0 width: 2 height: h) data: {pos. size}
+  ]
+  "un appui ou un glisser sur la barre : la nouvelle première rangée (flèches : une rangée), sinon nil"
+  vBarTopFor: m top: t visible: v total: n [
+    | h |
+    (self hasVBar and: [m x >= (bounds width - 2) and: [m isPress or: [m isDrag]]]) ifFalse: [^nil].
+    h := bounds height.
+    (m isPress and: [h >= 4 and: [m y >= (h - 2)]]) ifTrue: [^m y = (h - 2) ifTrue: [t - 1] ifFalse: [t + 1]].
+    ^(n - v max: 0) * m y // (h - 3 max: 1)
+  ]
+]
+
 View subclass: ListView [
   | items labels selection top displayBlock onSelect onOpen arrows |
   initView [ super initView. items := #(). labels := #(). selection := 0. top := 0. displayBlock := [:e | e displayString] ]
@@ -273,15 +298,20 @@ View subclass: ListView [
   "à l'écran natif : un ▸ au bout de chaque ligne (liste qui mène à une autre, navigateur des maquettes)"
   arrows: aBoolean [ arrows := aBoolean ]
   drawOn: c [
-    | t sel |
+    | t sel bar w |
     t := self theme.
     sel := c ui: (focused ifTrue: [t selectedFocus] ifFalse: [t selected]).
+    "écran natif : la barre de NeXT quand la liste déborde"
+    bar := c isDecorating and: [items size > c height and: [c width > 8]].
+    (bar or: [props notNil]) ifTrue: [self noteVBar: bar].
+    w := bar ifTrue: [c width - 2] ifFalse: [c width].
     "à l'écran natif, dans la police de l'interface"
-    c lines: labels from: top + 1 x: 0 y: 0 width: c width height: c height attr: (c ui: t normal)
+    c lines: labels from: top + 1 x: 0 y: 0 width: w height: c height attr: (c ui: t normal)
       mark: selection markAttr: sel skip: 0 ellipsis: true.
-    (arrows == true and: [c isDecorating and: [c width > 4]]) ifFalse: [^self].
+    bar ifTrue: [self vBarOn: c top: top visible: c height total: items size].
+    (arrows == true and: [c isDecorating and: [w > 4]]) ifFalse: [^self].
     0 to: ((c height min: items size - top) - 1) do: [:k |
-      c text: ' ▸' x: c width - 2 y: k attr: (top + k + 1 = selection ifTrue: [sel] ifFalse: [c ui: t normal])]
+      c text: ' ▸' x: w - 2 y: k attr: (top + k + 1 = selection ifTrue: [sel] ifFalse: [c ui: t normal])]
   ]
   "premier caractère non blanc (les libellés peuvent être indentés)"
   firstCodeOf: s [
@@ -316,6 +346,7 @@ View subclass: ListView [
     | i |
     m isWheelUp ifTrue: [self scrollBy: -3. ^true].
     m isWheelDown ifTrue: [self scrollBy: 3. ^true].
+    (self vBarTopFor: m top: top visible: self visibleRows total: items size) ifNotNil: [:t | self scrollBy: t - top. ^true].
     (m isPress and: [m isLeft]) ifFalse: [^m isRelease or: [m isDrag]].
     i := top + m y + 1.
     i > items size ifTrue: [^true].
@@ -361,7 +392,7 @@ TextUndo subclass: TextUndoBatch [
 ]
 
 View subclass: TextView [
-  | buffer row col goal top left anchorRow anchorCol readOnly onChange version undoStack redoStack typingOpen recording highlight hlOut hlValid hlDirty carets rect altPress tip typeSource typeCache problemMarks lastClick |
+  | buffer row col goal top left anchorRow anchorCol readOnly onChange version undoStack redoStack typingOpen recording highlight hlOut hlValid hlDirty carets rect altPress tip typeSource typeCache problemMarks lastClick vbar |
   Clipboard := ''.
   Versions := 0.
   DoubleClick := 400.
@@ -466,8 +497,15 @@ View subclass: TextView [
     row >= (top + self visibleRows) ifTrue: [top := row - self visibleRows + 1].
     cc := self cursorColumn.
     cc < left ifTrue: [left := cc].
-    cc >= (left + (bounds width max: 1)) ifTrue: [left := cc - (bounds width max: 1) + 1]
+    cc >= (left + (self textColumns max: 1)) ifTrue: [left := cc - (self textColumns max: 1) + 1]
   ]
+  "colonnes du texte (sans la barre de défilement de l'écran natif)"
+  textColumns [ ^vbar == true ifTrue: [bounds width - 2] ifFalse: [bounds width] ]
+  "barre montrée au dernier dessin : une variable (scrollToCursor la lit à chaque mouvement)"
+  hasVBar [ ^vbar == true ]
+  noteVBar: aBoolean [ vbar := aBoolean ]
+  "barre de défilement à l'écran natif : pas pour une saisie d'une ligne ni dans une ScrollView"
+  wantsVBar [ ^(parent isKindOf: ScrollView) not ]
   scrollBy: n [ top := ((top + n) min: (buffer lineCount - 1 max: 0)) max: 0 ]
 
   "--- sélection"
@@ -987,6 +1025,8 @@ View subclass: TextView [
     self hideTip.
     m isWheelUp ifTrue: [self scrollBy: -3. ^true].
     m isWheelDown ifTrue: [self scrollBy: 3. ^true].
+    (self vBarTopFor: m top: top visible: self visibleRows total: buffer lineCount) ifNotNil: [:t |
+      top := (t min: (buffer lineCount - self visibleRows max: 0)) max: 0. ^true].
     (m isPress and: [m isLeft and: [m alt and: [self multiCaretsAllowed]]]) ifTrue: [
       typingOpen := false.
       altPress := self pointAtX: m x y: m y.
@@ -1397,7 +1437,18 @@ View subclass: TextView [
   ]
 
   "--- dessin"
+  "à l'écran natif, la barre de défilement de NeXT à droite (toujours, comme les maquettes)"
   drawOn: c [
+    "au terminal : rien de plus que le texte"
+    c isDecorating ifFalse: [^self drawTextOn: c].
+    (c width > 12 and: [c height > 3 and: [self wantsVBar]]) ifFalse: [
+      self noteVBar: false.
+      ^self drawTextOn: c].
+    self noteVBar: true.
+    self drawTextOn: (c sub: (Rect x: 0 y: 0 width: c width - 2 height: c height)).
+    self vBarOn: c top: top visible: self visibleRows total: buffer lineCount
+  ]
+  drawTextOn: c [
     | t line r sel s1 s2 a b |
     t := self theme.
     c fill: c bounds attr: t normal.
@@ -1568,6 +1619,7 @@ View subclass: TextView [
 "Champ d'une ligne : Entrée appelle onAccept: [:text | ], haut/bas parcourent l'historique"
 TextView subclass: LineInput [
   | onAccept history histPos masked completer onCompletions |
+  wantsVBar [ ^false ]
   initView [ super initView. history := OrderedCollection new. histPos := 1 ]
   multiCaretsAllowed [ ^false ]
   "saisie masquée (mot de passe) : un • par caractère, ni copie ni historique"
@@ -2019,9 +2071,10 @@ View subclass: PopupMenu [
         "le titre du sous-menu à la hauteur de l'entrée choisie (à la cellule la plus proche : une
          décoration commence au bord d'une cellule)"
         y := self hasPitch
-          ifTrue: [(y * self cellPx + (self rowPx * ((lv at: 2) - (lv at: 3))) + (self cellPx // 2)) // self cellPx]
+          ifTrue: [(y * self cellPx + (self rowPx * ((lv at: 2) - (lv at: 3))) + (self cellPx quo: 2)) // self cellPx]
           ifFalse: [y + 1 + ((lv at: 2) - 1 - (lv at: 3))].
-        x := x + (self widthOf: lv first title: t) + 1]].
+        "écran natif (rangées en pixels) : le sous-menu collé à son parent, comme les maquettes"
+        x := x + (self widthOf: lv first title: t) + (self hasPitch ifTrue: [0] ifFalse: [1])]].
     ^out asArray
   ]
   preferredWidth [
@@ -2285,4 +2338,4 @@ View subclass: PopupMenu [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Attr Canvas Character Delay Dictionary Error Highlighter I18n Key LineBuffer MouseEvent
-  Object OrderedCollection Rect String SystemClipboard Utf8 Window WriteStream"
+  Object OrderedCollection Rect ScrollView String SystemClipboard Utf8 Window WriteStream"

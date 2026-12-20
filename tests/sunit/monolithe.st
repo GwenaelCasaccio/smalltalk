@@ -96,6 +96,36 @@ TestCase subclass: NativeDesktopTest [
     self click: w bounds x + t - 2 y: w bounds y.
     (self expect: desktop isZoomed) to beTrue
   ]
+  "vues qui défilent seules (texte, listes) : la barre de NeXT à l'écran natif, toujours pour le
+   texte, quand elle déborde pour une liste ; flèches en bas, appui sur la barre : saut"
+  testTextAndListScrollBars [
+    | tv w x lv w2 ws |
+    tv := TextView new.
+    tv text: ((1 to: 100) inject: '' into: [:a :i | a , i printString , (String with: Character nl)]).
+    w := desktop open: tv title: 'Texte'.
+    desktop draw.
+    (self expect: tv hasVBar) to beTrue.
+    (self expect: tv textColumns) to equal: tv bounds width - 2.
+    ws := desktop screen decorations select: [:d | d first == #scroll].
+    (self expect: ws size) to equal: 1.
+    (self expect: ((ws first at: 2) width)) to equal: 2.
+    x := w content bounds x + w bounds x + tv bounds width - 1.
+    self click: x y: w bounds y + 1 + tv bounds height - 1.
+    (self expect: tv top) to equal: 1.
+    self click: x y: w bounds y + 1 + tv bounds height - 2.
+    (self expect: tv top) to equal: 0.
+    self click: x y: w bounds y + 1 + (tv bounds height // 2).
+    (self expect: tv top > 20) to beTrue.
+    "une liste qui tient n'a pas de barre ; qui déborde, si"
+    lv := ListView new.
+    lv items: #('a' 'b').
+    w2 := desktop open: lv title: 'Liste'.
+    desktop draw.
+    (self expect: lv hasVBar) to beFalse.
+    lv items: (1 to: 200) asArray.
+    desktop invalidate. desktop draw.
+    (self expect: lv hasVBar) to beTrue
+  ]
   "à l'écran natif, la barre de défilement a deux colonnes et ses flèches en bas"
   testNativeScrollBar [
     | v sv w deco x |
