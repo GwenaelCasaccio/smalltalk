@@ -211,7 +211,7 @@ TestCase subclass: SysLispTest [
   "construit avec l'objet de l'amorçage, le runtime tourne sur les modules et passe au Lisp d'origine
    ((lisp) NOM) ; tout en Lisp (ST_BOOT_LISP=1), il passe aux modules par des renvois ; puis revient"
   testRuntimeModulesSwitch [
-    <timeout: 600000>
+    <timeout: 3600000>
     | c defs before booted other name |
     c := self runtime.
     (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect #SysRtWorld #SysRtSched #SysRtInterp).

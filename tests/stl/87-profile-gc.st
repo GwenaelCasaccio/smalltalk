@@ -4,17 +4,20 @@ Object subclass: PAlloc [
   quiet: n [ | s | s := 0. 1 to: n do: [:i | s := s + i]. ^s ]
 ]
 Eval [ | r d churn gc quiet minors call |
-  minors := Smalltalk gcStats at: #minorCollections.
-  r := Profiler spyOn: [PAlloc new churn: 60000; quiet: 60000] period: 5000.
-  minors := (Smalltalk gcStats at: #minorCollections) - minors.
+  "collectes comptées dans le bloc : le démarrage du profileur rompt l'invariant inv-no-profiler et
+   remet en Lisp les dépendants des modules du runtime (épique #299), ce qui alloue hors du bloc"
+  r := Profiler spyOn: [
+    minors := Smalltalk gcStats at: #minorCollections.
+    PAlloc new churn: 60000; quiet: 60000.
+    minors := (Smalltalk gcStats at: #minorCollections) - minors] period: 5000.
   d := r data.
   d events printNl.
   churn := d functionNamed: 'PAlloc>>churn:'.
   quiet := d functionNamed: 'PAlloc>>quiet:'.
   gc := d functionNamed: '<GC mineure>'.
   gc isNil printNl.
-  "chaque collecte mineure du bloc est un appel exact de <GC mineure> ; hors du bloc (arrêt du
-   profileur, mesure : gcStats alloue), une ou deux de plus avec un petit eden (ST_GC_YOUNG)"
+  "chaque collecte mineure du bloc est un appel exact de <GC mineure> ; une ou deux de plus avec un
+   petit eden (ST_GC_YOUNG) : la mesure (gcStats alloue)"
   call := churn calls detect: [:c | c callee == gc].
   (call count > 0 and: [(minors - call count) between: 0 and: 2]) printNl.
   ((call costs at: 1) > 0) printNl.
