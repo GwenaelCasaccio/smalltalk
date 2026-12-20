@@ -45,6 +45,13 @@ items fooo'.
     self settle.
     self place: 'Workspace' x: 80 y: 16 width: 86 height: 23.
     self evaluateInWorkspace.
+    "une fenêtre réduite en tuile du Dock, comme notes.txt des maquettes"
+    desktop syncUI: [ | w |
+      w := desktop open: (TextView new text: 'notes'; yourself) title: 'notes.txt'.
+      desktop minimize: w.
+      desktop activate: (desktop windows detect: [:x | x title startsWith: 'Workspace']).
+      desktop message: ''].
+    self settle.
     "comme les maquettes : le menu Évaluer ouvert, Afficher choisi ; menus de NeXT : le menu
      principal, le sous-menu Évaluer en cascade"
     desktop syncUI: [

@@ -13,7 +13,7 @@ Window extend [
    cases, rayures et titre en grotesque grasse (≈ une cellule par caractère)"
   tabColumns [
     self isNativeFrame ifFalse: [^bounds width].
-    ^((Utf8 columnsOf: self title) + 12 max: 14) min: bounds width
+    ^((Utf8 columnsOf: self title) + 15 max: 17) min: bounds width
   ]
   "le cadre en pixels (rien au terminal) : onglet du titre, filets d'un pixel autour du contenu
    (calques), barre de redimensionnement"
@@ -46,6 +46,14 @@ Window extend [
     t := self tabColumns.
     ^x >= (t - 3) and: [x < t]
   ]
+  "case de réduction en tuile du Dock, avant celle du plein écran (écran natif seulement)"
+  isMiniX: x y: y [
+    | t |
+    (y = 0 and: [self canZoom and: [buffer notNil and: [buffer isDecorating]]]) ifFalse: [^false].
+    t := self tabColumns.
+    ^x >= (t - 5) and: [x < (t - 3)]
+  ]
+  isMinimized [ ^(self propertyAt: #minimized) == true ]
 ]
 
 "une icône du bureau : image (Icons), nom, ce qu'elle ouvre (nom d'application, nil : corbeille),
@@ -199,6 +207,7 @@ Desktop extend [
     r add: (I18n ui: (mode == #floating ifTrue: ['Paver (F2)'] ifFalse: ['Fenêtres flottantes (F2)'])) -> [self toggleMode].
     self active isNil ifFalse: [
       r add: (I18n ui: 'Plein écran (F3)') -> [self toggleZoom].
+      r add: (I18n ui: 'Réduire en tuile') -> [self minimize: self active].
       r add: (I18n ui: 'Fermer la fenêtre (F4)') -> [self close: self active]].
     opened size > 1 ifTrue: [r add: (I18n ui: 'Fenêtre suivante (F8)') -> [self cycleWindows: 1]].
     ^r asArray
@@ -236,52 +245,105 @@ Desktop extend [
     ^w
   ]
 
-  "--- Dock (barre du bas) : le lanceur, puis une tuile par fenêtre ; le message à droite"
+  "--- ligne d'état (terminal) et message (écran natif : pas de ligne d'état, le message dans un
+   cadre en bas de la zone des fenêtres, tant qu'il y en a un)"
+  statusLineText [
+    message isEmpty ifFalse: [^' ' , message].
+    self unresponsiveActive isNil ifTrue: [^self footerText].
+    ^' ' , self unresponsiveActive appName , ' ne répond pas — Ctrl-C : l''interrompre, clic droit : la fermer de force'
+  ]
+  drawMessageOn: c [
+    | t a w |
+    (message isEmpty and: [self unresponsiveActive isNil]) ifTrue: [^self].
+    t := self statusLineText.
+    a := self area.
+    w := (Utf8 columnsOf: t) + 1 min: a width.
+    c fill: (Rect x: a left y: a bottom - 1 width: w height: 1) attr: (c ui: self theme status).
+    c text: t x: a left y: a bottom - 1 width: w attr: (c ui: self theme status)
+  ]
+
+  "--- Dock de NeXT (écran natif) : colonne de tuiles à droite, sous la barre des menus — le logo
+   (lanceur), les applications rangées (pastille si elle tourne, jaune pour celle du dessus ; « … »
+   sinon, un clic la lance), celles qui tournent sans être rangées, puis en bas les fenêtres réduites"
   Desktop class >> iconForAppNamed: aString [
     #(#('Shell' #shell) #('Workspace' #workspace) #('Navigateur' #browser) #('Transcript' #transcript)
       #('Inspecteur' #inspector) #('Débogueur' #debugger) #('Objets' #objects) #('Conteneurs' #worlds)
       #('Lanceur' #logo)) do: [:e | (aString startsWith: e first) ifTrue: [^e last]].
     ^#application
   ]
+  "colonnes du Dock (tuile de 64 pixels des maquettes : 9 cellules de code) et rangées d'une tuile"
+  dockColumns [ ^9 ]
+  dockTileRows [ ^4 ]
+  Desktop class >> dockedApps [
+    ^#('Workspace' 'Navigateur de classes' 'Transcript' 'Shell' 'Objets (base)' 'Conteneurs')
+  ]
+  "tuiles {rangée. icône. état (#logo #front #run #idle #mini). titre (fenêtre réduite) ou nil.
+   pastille (texte) ou nil. objet : #launcher, nom d'application, ou fenêtre réduite}"
   dockTiles [
-    | r x add limit |
+    | r y names front add minis bottom |
     r := OrderedCollection new.
-    x := 0. limit := screen width - 16.
-    add := [:icon :label :obj :act | | w |
-      w := ((Utf8 columnsOf: label) + 4 max: 8) min: 20.
-      x + w <= limit ifTrue: [r add: {x. w. icon. label. act. obj}. x := x + w]].
-    add value: #logo value: (I18n ui: 'Lanceur') value: #launcher value: false.
-    opened do: [:w | | app |
-      app := w application.
-      add value: (self class iconForAppNamed: (app isNil ifTrue: [w title] ifFalse: [app appName])) value: w title value: w value: w isActive].
+    y := 1.
+    "les fenêtres réduites gardent leur place en bas (au plus la moitié de la colonne)"
+    minis := windows select: [:w | w isMinimized].
+    minis := minis copyFrom: 1 to: (minis size min: screen height - 1 // self dockTileRows // 2).
+    bottom := screen height - (minis size * self dockTileRows).
+    "add : {icône. état. titre. pastille. objet}"
+    add := [:t |
+      y + self dockTileRows <= bottom ifTrue: [r add: (Array with: y) , t. y := y + self dockTileRows]].
+    add value: {#logo. #logo. nil. nil. #launcher}.
+    front := self active isNil ifTrue: [nil] ifFalse: [self active application].
+    names := self class dockedApps asOrderedCollection.
+    applications do: [:a | (names includes: a appName) ifFalse: [names add: a appName]].
+    names do: [:n | | apps state badge |
+      apps := applications select: [:a | a appName = n].
+      state := apps isEmpty ifTrue: [#idle] ifFalse: [(apps includes: front) ifTrue: [#front] ifFalse: [#run]].
+      badge := (apps anySatisfy: [:a | a isUnresponsive]) ifTrue: ['!'] ifFalse: [nil].
+      add value: {self class iconForAppNamed: n. state. nil. badge. n}].
+    "les fenêtres réduites : en bas de la colonne"
+    y := bottom.
+    bottom := screen height.
+    minis isEmpty ifFalse: [
+      minis do: [:w | | app |
+        app := w application.
+        add value: {self class iconForAppNamed: (app isNil ifTrue: [w title] ifFalse: [app appName]). #mini. w title. nil. w}]].
     ^r
   ]
   drawDockOn: c [
-    | tiles row |
+    | tiles x |
     tiles := self dockTiles.
-    row := screen height - 1.
-    tiles do: [:t | c text: ' ' , (t at: 4) x: (t at: 1) y: row width: (t at: 2) attr: self theme status].
-    c decorate: #dock rect: (Rect x: 0 y: row width: screen width height: 1)
-      data: {(tiles collect: [:t | {t at: 1. t at: 2. t at: 3. t at: 4. t at: 5}]) asArray. message}
+    x := screen width - self dockColumns.
+    c fill: (Rect x: x y: 1 width: self dockColumns height: screen height - 1) attr: self deskAttr.
+    tiles do: [:t |
+      c decorate: #dock rect: (Rect x: x y: t first width: self dockColumns height: self dockTileRows)
+        data: {t at: 2. t at: 3. (t at: 4) ifNil: ['']. (t at: 5) ifNil: ['']}]
   ]
   dockMouse: m [
-    | t |
+    | t obj apps |
     m isPress ifFalse: [^true].
-    t := self dockTiles detect: [:e | m x >= (e at: 1) and: [m x < ((e at: 1) + (e at: 2))]] ifNone: [nil].
+    t := self dockTiles detect: [:e | m y >= e first and: [m y < (e first + self dockTileRows)]] ifNone: [nil].
     t isNil ifTrue: [^true].
     damage := #all.
-    (t at: 6) == #launcher ifTrue: [^self openLauncher].
+    obj := t at: 6.
+    obj == #launcher ifTrue: [^self openLauncher].
+    obj isString ifFalse: [
+      m isRight ifTrue: [^self openMenu: {(I18n ui: 'Fermer') -> [self close: obj]} atX: screen width - self dockColumns - 12 y: m y].
+      ^self activate: obj].
+    apps := applications select: [:a | a appName = obj].
     m isRight ifTrue: [
-      ^self openMenu: {(I18n ui: 'Plein écran') -> [self activate: (t at: 6). self toggleZoom]. (I18n ui: 'Fermer') -> [self close: (t at: 6)]}
-        atX: (t at: 1) y: screen height - 4].
-    self activate: (t at: 6).
+      ^self openMenu: {(I18n ui: 'Nouvelle fenêtre') -> [self launch: obj]}
+        , (apps isEmpty ifTrue: [#()] ifFalse: [{(I18n ui: 'Quitter l''application') -> [apps do: [:a | a quit]]}])
+        atX: screen width - self dockColumns - 22 y: m y].
+    apps isEmpty ifTrue: [^self launch: obj].
+    "la fenêtre la plus récente de l'application (réduite : rendue)"
+    (windows reverse detect: [:w | apps includes: w application] ifNone: [nil]) ifNotNil: [:w | self activate: w].
     ^true
   ]
 
   "--- icônes du bureau"
+  "icônes du bureau des maquettes : des lieux (les applications sont dans le Dock) ; la corbeille en bas"
   Desktop class >> defaultDeskIcons [
-    ^#(#(#shell 'Shell' 'Shell') #(#workspace 'Workspace' 'Workspace') #(#browser 'Classes' 'Navigateur de classes')
-       #(#objects 'Objets' 'Objets (base)') #(#worlds 'Conteneurs' 'Conteneurs') #(#trash 'Corbeille' nil))
+    ^#(#(#disk 'Disque' 'Shell') #(#objects 'Base objet' 'Objets (base)') #(#folder 'Projets' 'Plans')
+       #(#worlds 'Conteneurs' 'Conteneurs') #(#trash 'Corbeille' nil))
   ]
   deskIcons [
     | icons |
@@ -306,21 +368,27 @@ Desktop extend [
       c text: t x: i column + (DeskIcon width - (Utf8 columnsOf: t) // 2 max: 0) y: i row + 2 width: ((Utf8 columnsOf: t) min: DeskIcon width) attr: self deskAttr.
       c decorate: #deskicon rect: i bounds data: {i icon. t. i == sel}]
   ]
-  "grille : colonnes de 11 cellules depuis la droite de la zone, rangées de 4"
+  "grille : colonnes de 11 cellules depuis la gauche de la zone, rangées de 4"
   gridSlots [
     | a r |
     a := self area.
     r := OrderedCollection new.
-    a right - DeskIcon width - 1 to: a left by: -11 do: [:x |
+    a left + 1 to: a right - DeskIcon width by: 11 do: [:x |
       a top + 1 to: a bottom - DeskIcon height by: 4 do: [:y | r add: {x. y}]].
     ^r
   ]
-  "range les icônes sur la grille, dans leur ordre (commande « Aligner les icônes »)"
+  "range les icônes sur la grille, dans leur ordre (commande « Aligner les icônes ») ; la corbeille
+   en bas de la première colonne"
   alignIcons [
-    | slots |
+    | slots k |
     slots := self gridSlots.
-    self deskIcons doWithIndex: [:i :k | | p |
-      p := k <= slots size ifTrue: [slots at: k] ifFalse: [slots isEmpty ifTrue: [#(0 1)] ifFalse: [slots last]].
+    k := 0.
+    self deskIcons do: [:i | | p |
+      i target isNil
+        ifTrue: [ | a | a := self area. p := {a left + 1. a bottom - DeskIcon height}]
+        ifFalse: [
+          k := k + 1.
+          p := k <= slots size ifTrue: [slots at: k] ifFalse: [slots isEmpty ifTrue: [#(0 1)] ifFalse: [slots last]]].
       i moveToX: p first y: p last].
     damage := #all
   ]

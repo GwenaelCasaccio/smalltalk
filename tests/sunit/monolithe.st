@@ -81,7 +81,7 @@ TestCase subclass: NativeDesktopTest [
     (self expect: (ds first at: 4)) to equal: #('Essai' true true).
     "l'onglet : aussi large que son titre ; fermeture à gauche, plein écran au bout"
     t := w tabColumns.
-    (self expect: t) to equal: 17.
+    (self expect: t) to equal: 20.
     (self expect: (ds first at: 2) width) to equal: t.
     (self expect: (w isCloseX: 1 y: 0)) to beTrue.
     (self expect: (w isZoomX: t - 2 y: 0)) to beTrue.
@@ -186,7 +186,9 @@ TestCase subclass: NativeDesktopTest [
     | i slots |
     desktop draw.
     slots := desktop gridSlots.
-    desktop deskIcons doWithIndex: [:k :n | (self expect: {k column. k row}) to equal: (slots at: n)].
+    "la corbeille en bas de la première colonne, les autres sur la grille dans leur ordre"
+    (desktop deskIcons reject: [:k | k target isNil]) doWithIndex: [:k :n | (self expect: {k column. k row}) to equal: (slots at: n)].
+    (self expect: ((desktop deskIcons detect: [:k | k target isNil]) row)) to equal: desktop area bottom - DeskIcon height.
     i := desktop deskIcons first.
     desktop handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: 0 x: i column y: i row mods: 0)).
     desktop handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: 2 x: 20 y: 9 mods: 0)).
@@ -217,15 +219,44 @@ TestCase subclass: NativeDesktopTest [
     (self expect: desktop message) to equal: (I18n ui: 'La corbeille est vide')
   ]
   "Dock : le lanceur puis une tuile par fenêtre ; un clic ramène la fenêtre"
+  "Dock de NeXT : colonne de tuiles à droite (logo, applications rangées, fenêtres réduites en bas) ;
+   une fenêtre réduite n'est ni dessinée ni active, sa tuile la rend"
   testDock [
-    | a b tiles |
+    | a b tiles x |
     a := desktop open: TextView new title: 'Un'.
     b := desktop open: TextView new title: 'Deux'.
+    (self expect: desktop area right) to equal: 70 - desktop dockColumns.
     tiles := desktop dockTiles.
-    (self expect: (tiles collect: [:t | t at: 6]) asArray) to equal: {#launcher. a. b}.
-    (self expect: (tiles last at: 5)) to beTrue.
-    self click: (tiles at: 2) first + 1 y: 23.
-    (self expect: desktop active) to beIdenticalTo: a
+    (self expect: (tiles first at: 6)) to equal: #launcher.
+    (self expect: (tiles at: 2) last) to equal: 'Workspace'.
+    (self expect: ((tiles at: 2) at: 3)) to equal: #idle.
+    desktop minimize: b.
+    (self expect: b isMinimized) to beTrue.
+    (self expect: desktop active) to beIdenticalTo: a.
+    (self expect: (desktop windowAtX: b bounds x + 2 y: b bounds y + 2) == b) to beFalse.
+    tiles := desktop dockTiles.
+    (self expect: tiles last last) to beIdenticalTo: b.
+    (self expect: (tiles last at: 3)) to equal: #mini.
+    (self expect: (tiles last at: 4)) to equal: 'Deux'.
+    (self expect: tiles last first + desktop dockTileRows) to equal: 24.
+    desktop draw.
+    (self expect: ((desktop screen decorations select: [:d | d first == #dock]) collect: [:d | (d at: 4) at: 2]) asArray) to equal: (tiles collect: [:t | t at: 3]) asArray.
+    x := 70 - 3.
+    self click: x y: tiles last first + 1.
+    (self expect: b isMinimized) to beFalse.
+    (self expect: desktop active) to beIdenticalTo: b
+  ]
+  "la case de réduction de l'onglet"
+  testMinimizeBox [
+    | w t |
+    w := desktop open: TextView new title: 'Essai'.
+    desktop draw.
+    t := w tabColumns.
+    (self expect: (w isMiniX: t - 4 y: 0)) to beTrue.
+    (self expect: (w isZoomX: t - 4 y: 0)) to beFalse.
+    self click: w bounds x + t - 4 y: w bounds y.
+    (self expect: w isMinimized) to beTrue.
+    (self expect: desktop active) to beNil
   ]
   "menus verticaux : plus de menus dans la barre ; Détacher à la fin de chaque menu"
   testVerticalMenusAndTearOff [
@@ -342,6 +373,7 @@ TestCase subclass: NativeDesktopTest [
     | b tabs |
     b := Browser openIn: desktop.
     (self expect: b isNativeLayout) to beTrue.
+    desktop syncUI: [desktop toggleZoom].
     (self expect: (b protocolIn: 'add: x [ <category: #adding> ^x ]')) to equal: 'adding'.
     (self expect: (b protocolIn: 'a [ <category: ''accessing''> ^1 ]')) to equal: 'accessing'.
     (self expect: (b protocolIn: 'a [ ^1 ]')) to beNil.
@@ -474,7 +506,13 @@ TestCase subclass: DesktopLookTest [
       {#scroll. Rect x: 0 y: 0 width: 1 height: 4. #(1 2)}.
       {#menu. Rect x: 0 y: 0 width: 20 height: 4. {{{'Ouvrir (F3)'. #item. false}. {'Plus'. #sub. true}}. false. false}}.
       {#menubar. Rect x: 0 y: 0 width: 30 height: 1. {{{0. 3. #main. ' ≡ '. false}. {3. 8. #appName. ' Shell '. false}. {11. 7. #menu. ' File '. false}. {18. 12. #window. ' 1:Shell '. true}}. 'flottant'}}.
-      {#dock. Rect x: 0 y: 0 width: 30 height: 1. {{{0. 10. #logo. 'Lanceur'. false}. {10. 9. #shell. 'Shell'. true}}. 'message'}}.
+      {#dock. Rect x: 0 y: 0 width: 9 height: 4. #(#logo #logo '' '')}.
+      {#dock. Rect x: 0 y: 0 width: 9 height: 4. #(#shell #front '' '!')}.
+      {#dock. Rect x: 0 y: 0 width: 9 height: 4. #(#objects #idle '' '')}.
+      {#dock. Rect x: 0 y: 0 width: 9 height: 4. #(#workspace #mini 'notes.txt' '')}.
+      {#tab. Rect x: 0 y: 0 width: 12 height: 1. #('Instance' true)}.
+      {#tab. Rect x: 0 y: 0 width: 12 height: 1. #('Classe' false)}.
+      {#squiggle. Rect x: 0 y: 0 width: 8 height: 1. #()}.
       {#deskicon. Rect x: 0 y: 0 width: 10 height: 3. #(#trash 'Corbeille' false)}.
       {#deskicon. Rect x: 0 y: 0 width: 10 height: 3. #(#disk 'Disque' true)}}.
     #(#platine #nuit #gem) do: [:v | | p |
@@ -485,7 +523,7 @@ TestCase subclass: DesktopLookTest [
         (Canvas on: s) decorate: e first rect: (e at: 2) data: (e at: 3).
         p paint: s.
         h := (h * 31 + (DisplaySimulator checksumOf: (p form copyRect: (p pixelsOf: (e at: 2))))) \\ 4294967296]].
-    (self expect: h) to equal: 1389908594
+    (self expect: h) to equal: 3430860611
   ]
 ]
 

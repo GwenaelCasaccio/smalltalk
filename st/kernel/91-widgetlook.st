@@ -120,7 +120,7 @@ Object subclass: PixelLook [
     kind == #menubar ifTrue: [^self menuBar: c width: w height: h segments: d first right: (d at: 2)].
     kind == #tab ifTrue: [^self tab: c width: w height: h label: d first on: (d at: 2)].
     kind == #squiggle ifTrue: [^self squiggle: c width: w height: h].
-    kind == #dock ifTrue: [^self dock: c width: w height: h tiles: d first message: (d at: 2)].
+    kind == #dock ifTrue: [^self dockTile: c width: w height: h icon: d first state: (d at: 2) title: (d at: 3) badge: (d at: 4)].
     kind == #button ifTrue: [^self button: c width: w height: h label: d first state: (d at: 2) kind: (d at: 3)].
     kind == #check ifTrue: [^self check: c width: w height: h on: d first state: (d at: 2) paper: paper].
     kind == #switch ifTrue: [^self switch: c width: w height: h on: d first state: (d at: 2) paper: paper].
@@ -467,6 +467,7 @@ Object subclass: PixelLook [
     f := theme font: (active ifTrue: [#sansBold] ifFalse: [#sans]).
     x0 := (theme px: 4) + box + (theme px: 5).
     x1 := w - (theme px: 4) - box - (theme px: 5).
+    zoom ifTrue: [x1 := x1 - box - (theme px: 3)].
     t := f fit: title width: (x1 - x0 - (theme px: 10) max: 8).
     tw := f widthOf: t.
     tx := x0 + ((x1 - x0 - tw) // 2 max: 0).
@@ -477,7 +478,9 @@ Object subclass: PixelLook [
         c fill: (Rect x: x0 y: y width: (tx - (theme px: 5) - x0 max: 0) height: 1) color: (theme color: #stripe).
         c fill: (Rect x: tx + tw + (theme px: 5) y: y width: (x1 - (tx + tw + (theme px: 5)) max: 0) height: 1) color: (theme color: #stripe)].
       self tabBox: c x: (theme px: 4) height: h size: box kind: #close.
-      zoom ifTrue: [self tabBox: c x: w - (theme px: 4) - box height: h size: box kind: #full]].
+      zoom ifTrue: [
+        self tabBox: c x: w - (theme px: 4) - box height: h size: box kind: #full.
+        self tabBox: c x: w - (theme px: 4) - box - (theme px: 3) - box height: h size: box kind: #mini]].
     f draw: t on: c atX: tx y: h - f height // 2
       ink: (active ifTrue: [theme color: #focusText] ifFalse: [theme color: #tabOffText]) paper: face
   ]
@@ -489,15 +492,16 @@ Object subclass: PixelLook [
       fc := PixelCanvas on: f.
       fc frame: f bounds color: (theme color: #ink).
       fc bevel: (f bounds insetBy: 1) light: (theme color: #focusHi) dark: (theme color: #focusLo).
-      kind == #close
-        ifTrue: [
-          p := Path new.
-          p lineFromX: 3.5 y: 3.5 toX: s - 3.5 y: s - 3.5 width: 1.1.
-          p lineFromX: s - 3.5 y: 3.5 toX: 3.5 y: s - 3.5 width: 1.1.
-          self blend: p on: f color: (theme color: #ink)]
-        ifFalse: [
-          fc frame: (Rect x: 3 y: 3 width: s - 6 height: s - 6) color: (theme color: #ink).
-          fc frame: (Rect x: 3 y: 3 width: (s - 6) * 2 // 3 height: (s - 6) * 2 // 3) color: (theme color: #ink)]].
+      "réduction : un trait en bas"
+      kind == #mini ifTrue: [fc fill: (Rect x: 3 y: s - 5 width: s - 6 height: 2) color: (theme color: #ink)].
+      kind == #close ifTrue: [
+        p := Path new.
+        p lineFromX: 3.5 y: 3.5 toX: s - 3.5 y: s - 3.5 width: 1.1.
+        p lineFromX: s - 3.5 y: 3.5 toX: 3.5 y: s - 3.5 width: 1.1.
+        self blend: p on: f color: (theme color: #ink)].
+      kind == #full ifTrue: [
+        fc frame: (Rect x: 3 y: 3 width: s - 6 height: s - 6) color: (theme color: #ink).
+        fc frame: (Rect x: 3 y: 3 width: (s - 6) * 2 // 3 height: (s - 6) * 2 // 3) color: (theme color: #ink)]].
     c draw: tmp atX: x y: h - s // 2
   ]
   "case du GEM : carré blanc cerné ; fermeture : une croix ; plein écran : un carré dans le carré"
@@ -576,27 +580,49 @@ Object subclass: PixelLook [
         fs draw: (item at: 3) on: c atX: gr right + (theme px: 6) y: y ink: ink paper: paper]]
   ]
   iconPalette [ ^theme isMono ifTrue: [IconPalette mono] ifFalse: [IconPalette color] ]
-  "Dock : tuiles {x. largeur. icône. libellé. active?} en relief, message à droite"
-  dock: c width: w height: h tiles: tiles message: msg [
-    | f px |
-    c fill: (Rect x: 0 y: 0 width: w height: h) color: (theme color: #face).
-    c fill: (Rect x: 0 y: 0 width: w height: 1) color: (theme color: #ink).
-    c fill: (Rect x: 0 y: 1 width: w height: 1) color: (theme color: #hi).
-    f := theme font: #sans.
-    px := h - 4 max: 8.
-    tiles do: [:t | | r face txt |
-      r := Rect x: (t at: 1) * cellW + 1 y: 2 width: (t at: 2) * cellW - 2 height: h - 3.
-      face := (t at: 5) ifTrue: [theme color: #focus] ifFalse: [theme color: #face].
-      c fill: r color: face.
-      c frame: r color: (theme color: #ink).
-      c bevel: (r insetBy: 1) light: ((t at: 5) ifTrue: [theme color: #focusHi] ifFalse: [theme color: #hi]) dark: ((t at: 5) ifTrue: [theme color: #focusLo] ifFalse: [theme color: #shade]).
-      c draw: (Icons form: (t at: 3) size: px - 2 palette: self iconPalette background: face) atX: r left + 3 y: r top + 1.
-      txt := f fit: (t at: 4) width: r width - px - 8.
-      f draw: txt on: c atX: r left + px + 4 y: r top + (r height - f height // 2) ink: (theme color: #text) paper: face].
-    msg isEmpty ifFalse: [ | t x |
-      x := tiles isEmpty ifTrue: [8] ifFalse: [(tiles last at: 1) + (tiles last at: 2) * cellW + 12].
-      t := f fit: msg trimSeparators width: w - x - 8.
-      f draw: t on: c atX: x y: 2 + (h - 2 - f height // 2) ink: (theme color: #text) paper: (theme color: #face)]
+  "tuile du Dock de NeXT : face en relief cernée d'encre ; logo sur le gris moyen ; pastille de
+   l'application qui tourne (jaune pour celle du dessus), « … » pour une application rangée qui ne
+   tourne pas ; fenêtre réduite : fond du papier, son titre sur un bandeau noir ; pastille rouge"
+  dockTile: c width: w height: h icon: icon state: state title: title badge: badge [
+    | face px ix iy r f |
+    face := state == #logo ifTrue: [theme color: #mid] ifFalse: [state == #mini ifTrue: [theme color: #paper] ifFalse: [theme color: #face]].
+    r := Rect x: 0 y: 0 width: w height: h.
+    c fill: r color: face.
+    c frame: r color: (theme color: #ink).
+    c fill: (Rect x: 1 y: 1 width: w - 2 height: 1) color: (theme color: #hi).
+    c fill: (Rect x: 1 y: 1 width: 1 height: h - 2) color: (theme color: #hi).
+    c fill: (Rect x: 1 y: h - 2 width: w - 2 height: 1) color: (theme color: #shade).
+    c fill: (Rect x: w - 2 y: 1 width: 1 height: h - 2) color: (theme color: #shade).
+    state == #logo ifFalse: [
+      c fill: (Rect x: 2 y: 2 width: w - 4 height: 1) color: (theme color: #light).
+      c fill: (Rect x: 2 y: 2 width: 1 height: h - 4) color: (theme color: #light)].
+    px := state == #logo ifTrue: [theme px: 48] ifFalse: [theme px: 32].
+    px := px min: (w - 8 min: h - 8).
+    ix := (w - px) // 2.
+    iy := (h - px) // 2.
+    state == #mini ifTrue: [ | tf tb |
+      tb := theme px: 11.
+      c fill: (Rect x: 2 y: 2 width: w - 4 height: tb) color: (theme color: #ink).
+      tf := Fonts named: #sansBold size: (theme px: 9).
+      tf draw: (tf fit: title width: w - 8) on: c atX: (w - (tf widthOf: (tf fit: title width: w - 8))) // 2 y: 2 + (tb - tf height // 2)
+        ink: (theme color: #hi) paper: (theme color: #ink).
+      iy := iy + (theme px: 6)].
+    c draw: (Icons form: icon size: px palette: self iconPalette background: face) atX: ix y: iy.
+    (state == #run or: [state == #front]) ifTrue: [ | d |
+      d := Rect x: (theme px: 4) y: h - (theme px: 4) - (theme px: 7) width: (theme px: 7) height: (theme px: 7).
+      c fill: d color: (state == #front ifTrue: [theme color: #ink] ifFalse: [theme color: #hi]).
+      c fill: (d insetBy: 1) color: (state == #front ifTrue: [theme color: #focus] ifFalse: [theme color: #ink])].
+    state == #idle ifTrue: [
+      f := theme font: #sansBold.
+      f draw: '…' on: c atX: (theme px: 5) y: h - f height - 1 ink: (theme color: #ink) paper: face].
+    badge isEmpty ifFalse: [ | bf br |
+      bf := Fonts named: #sansBold size: (theme px: 10).
+      br := Rect x: w - (theme px: 4) - ((bf widthOf: badge) + (theme px: 8) max: (theme px: 16)) y: (theme px: 4)
+        width: ((bf widthOf: badge) + (theme px: 8) max: (theme px: 16)) height: (theme px: 14).
+      c fill: br color: (theme color: #ink).
+      c fill: (br insetBy: 1) color: (theme color: #danger).
+      bf draw: badge on: c atX: br left + (br width - (bf widthOf: badge) // 2) y: br top + (br height - bf height // 2)
+        ink: 16rFFFFFF paper: (theme color: #danger)]
   ]
   "icône du bureau : l'image sur le bureau (sans fond), son nom sur une étiquette ; choisie : inversée"
   deskIcon: c width: w height: h icon: name label: label selected: sel [

@@ -200,7 +200,7 @@ View subclass: Window [
         aScreen cursorX: buffer cursorX + bounds x y: buffer cursorY + bounds y; showCursor]]
   ]
   isCloseX: x y: y [ ^y = 0 and: [x = (self isNativeFrame ifTrue: [1] ifFalse: [bounds width - 3])] ]
-  isTitleX: x y: y [ ^y = 0 and: [(self isCloseX: x y: y) not and: [(self isZoomX: x y: y) not and: [x < self tabColumns]]] ]
+  isTitleX: x y: y [ ^y = 0 and: [(self isCloseX: x y: y) not and: [(self isZoomX: x y: y) not and: [(self isMiniX: x y: y) not and: [x < self tabColumns]]]] ]
   isCornerX: x y: y [ ^x >= (bounds width - 2) and: [y = (bounds height - 1)] ]
   isFrameX: x y: y [ ^x = 0 or: [y = 0 or: [x = (bounds width - 1) or: [y = (bounds height - 1)]]] ]
   "le point (coordonnées de l'écran) est sur la fenêtre : à l'écran natif, la rangée du titre
@@ -834,7 +834,12 @@ View subclass: Desktop [
   "texte écrit sur le Transcript pendant que le bureau tourne"
   transcript [ ^transcript ]
   "zone des fenêtres : sous la barre du haut, au-dessus de la barre d'état"
-  area [ ^Rect x: 0 y: 1 width: screen width height: (screen height - 2 max: 1) ]
+  "zone des fenêtres : sous la barre des menus, au-dessus de la ligne d'état ; à l'écran natif (Dock
+   de NeXT) jusqu'en bas, à gauche du Dock"
+  area [
+    screen isDecorating ifTrue: [^Rect x: 0 y: 1 width: (screen width - self dockColumns max: 1) height: (screen height - 1 max: 1)].
+    ^Rect x: 0 y: 1 width: screen width height: (screen height - 2 max: 1)
+  ]
   "--- plein écran : une seule fenêtre sur tout l'écran, son cadre au-delà des bords (ni barre des
    menus ni ligne d'état) ; les touches du bureau restent actives ; Desktop>>exitFullScreen, ou la
    fermeture de la fenêtre, en sort"
@@ -857,7 +862,27 @@ View subclass: Desktop [
   ]
   "zone où les fenêtres sont composées"
   windowsArea [ ^fullWindow isNil ifTrue: [self area] ifFalse: [screen bounds] ]
-  active [ ^windows isEmpty ifTrue: [nil] ifFalse: [windows last] ]
+  "la fenêtre du dessus (une fenêtre réduite en tuile n'est jamais active)"
+  active [
+    windows isEmpty ifTrue: [^nil].
+    windows last isMinimized ifFalse: [^windows last].
+    windows reverseDo: [:w | w isMinimized ifFalse: [^w]].
+    ^nil
+  ]
+  "réduit w en tuile du Dock (écran natif) : ni dessinée ni touchée, en dessous des autres ; activer
+   la fenêtre (tuile, menu) la rend"
+  minimize: w [
+    self isCompositor ifFalse: [^self syncUI: [self minimize: w]].
+    (windows includes: w) ifFalse: [^self].
+    w propertyAt: #minimized put: true.
+    w active: false.
+    self tileRemove: w.
+    windows remove: w.
+    windows addFirst: w.
+    zoomed := false.
+    self activate: self active.
+    self relayout
+  ]
   "fenêtres dans l'ordre d'ouverture (barre du haut)"
   opened [ ^opened ]
 
@@ -909,6 +934,9 @@ View subclass: Desktop [
     damage := #all.
     windows do: [:x | x active: false].
     w isNil ifTrue: [^self].
+    w isMinimized ifTrue: [
+      w propertyAt: #minimized put: nil.
+      self tileInsert: w after: self active].
     windows remove: w.
     windows add: w.
     w active: true.
@@ -1190,11 +1218,11 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     self drawWindowsOn: c.
     self drawTooltipOn: c.
     self drawToastsOn: c.
-    c fill: (Rect x: 0 y: screen height - 1 width: screen width height: 1) attr: t status.
-    c text: (message isEmpty ifTrue: [self unresponsiveActive isNil ifTrue: [self footerText] ifFalse: [
-        ' ' , self unresponsiveActive appName , ' ne répond pas — Ctrl-C : l''interrompre, clic droit : la fermer de force']] ifFalse: [' ', message])
-      x: 0 y: screen height - 1 width: screen width attr: t status.
-    screen isDecorating ifTrue: [self drawDockOn: c].
+    screen isDecorating
+      ifTrue: [self drawDockOn: c. self drawMessageOn: c]
+      ifFalse: [
+        c fill: (Rect x: 0 y: screen height - 1 width: screen width height: 1) attr: t status.
+        c text: self statusLineText x: 0 y: screen height - 1 width: screen width attr: t status].
     overlay isNil ifFalse: [overlay drawOn: (c sub: overlay bounds)]
   ]
   "composition : chaque fenêtre (re)dessinée dans son tampon, puis recopiée, de l'arrière vers
@@ -1203,7 +1231,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     | a |
     a := self area.
     (zoomed and: [self active notNil]) ifTrue: [^self composite: self active in: a].
-    windows do: [:w | self composite: w in: a]
+    windows do: [:w | w isMinimized ifFalse: [self composite: w in: a]]
   ]
   "une application qui ne répond pas : son titre le dit (dessiné par le compositeur sur son dernier
    tampon)"
@@ -1337,7 +1365,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
       windows size to: (windows indexOf: fullWindow) + 1 by: -1 do: [:i | ((windows at: i) bounds containsX: x y: y) ifTrue: [^windows at: i]].
       ^fullWindow].
     (zoomed and: [self active notNil]) ifTrue: [^(self active bounds containsX: x y: y) ifTrue: [self active] ifFalse: [nil]].
-    windows size to: 1 by: -1 do: [:i | ((windows at: i) hitsX: x y: y) ifTrue: [^windows at: i]].
+    windows size to: 1 by: -1 do: [:i | ((windows at: i) isMinimized not and: [(windows at: i) hitsX: x y: y]) ifTrue: [^windows at: i]].
     ^nil
   ]
   handleMouse: m [
@@ -1350,7 +1378,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
       (m isPress and: [(overlay bounds containsX: m x y: m y) not]) ifTrue: [overlay := nil. ^true].
       ^overlay handleMouse: (m translatedX: overlay bounds x negated y: overlay bounds y negated)].
     m y = 0 ifTrue: [damage := #all. ^self topBarMouse: m].
-    (m y = (screen height - 1) and: [screen isDecorating]) ifTrue: [^self dockMouse: m].
+    (screen isDecorating and: [m x >= (screen width - self dockColumns)]) ifTrue: [^self dockMouse: m].
     w := self windowAtX: m x y: m y.
     w isNil ifTrue: [^self deskMouse: m].
     w == self active ifFalse: [damage := #all].
@@ -1377,6 +1405,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
         w menuEntries isEmpty ifFalse: [self openMenu: w menuEntries atX: m x y: m y]. ^true].
       (m isLeft and: [w isCloseX: lx y: ly]) ifTrue: [self close: w. ^true].
       (m isLeft and: [w isZoomX: lx y: ly]) ifTrue: [self toggleZoom. ^true].
+      (m isLeft and: [w isMiniX: lx y: ly]) ifTrue: [self minimize: w. ^true].
       (m isLeft and: [w isTitleX: lx y: ly]) ifTrue: [
         drag := Array with: #move with: w with: lx with: ly. ^true].
       (m isLeft and: [mode == #floating and: [zoomed not and: [w isCornerX: lx y: ly]]]) ifTrue: [
