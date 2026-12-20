@@ -29,7 +29,7 @@ Object subclass: SysRuntime [
   ]
   "le runtime a été construit avec l'objet de l'amorçage (pas sous ST_BOOT_LISP=1)"
   SysRuntime class >> isBooted [ ^LispEnvironment runtime fileNames anySatisfy: [:n | n startsWith: 'boot/'] ]
-  SysRuntime class >> moduleNames [ ^#(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect) ]
+  SysRuntime class >> moduleNames [ ^#(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect #SysRtWorld) ]
   SysRuntime class >> sourceOf: aModuleName [
     aModuleName = #SysRtUnicode ifTrue: [^self unicodeSource].
     aModuleName = #SysRtNumbers ifTrue: [^self numbersSource].
@@ -43,6 +43,7 @@ Object subclass: SysRuntime [
     aModuleName = #SysRtKernel ifTrue: [^self kernelSource].
     aModuleName = #SysRtObject ifTrue: [^self objectSource].
     aModuleName = #SysRtReflect ifTrue: [^self reflectSource].
+    aModuleName = #SysRtWorld ifTrue: [^self worldSource].
     ^SysCompileError new signal: 'module du runtime inconnu : ' , aModuleName
   ]
   "un compilateur qui a installé les modules (pour en changer le mode)"
@@ -5810,6 +5811,661 @@ Object subclass: SysRuntime [
   SysRtReflect class >> metaEscaped [ <constant> ^128 ]
   SysRtReflect class >> clsSuper [ <constant> ^0 ]
   SysRtReflect class >> clsMcount [ <constant> ^8 ]
+]' ]
+  "55-world.lisp et 58-vmworld.lisp : mondes, VM enfants (demandes, réponses, Wire en primitives, scellé) ; étape 8 (#308) ; vmw-serve-raw! reste en Lisp (adresse de vmw-on-msg)"
+  SysRuntime class >> worldSource [ ^'SysModule subclass: SysRtWorld [
+  SysRtWorld class >> stPutc: c [
+    <lisp: ''st-putc''>
+    (Lisp at: ''vmw-out'') ifTrue: [^Lisp call: ''sb-putc!'' with: (Lisp at: ''vmw-out'') with: c].
+    ^Sys putChar: c
+  ]
+  SysRtWorld class >> stPuts: s [
+    <lisp: ''st-puts''>
+    | i |
+    i := 0.
+    [Memory u8At: s + i] whileTrue: [self stPutc: (Memory u8At: s + i). i := i + 1]
+  ]
+  SysRtWorld class >> stFatal: code [
+    <lisp: ''st-fatal!''>
+    code = 2 ifTrue: [Sys trap: 2. ^0].
+    code = 3 ifTrue: [Sys trap: 3. ^0].
+    Sys trap: 9
+  ]
+  SysRtWorld class >> isWorldSealedDenied: n [
+    <lisp: ''world-sealed-denied?''>
+    ^n = 74 or: [(n = 77) or: [(n = 80) or: [(n = 140) or: [(n = 142) or: [(n = 143) or: [(n >= 185 and: [n <= 188]) or: [(n = 205) or: [(n = 237) or: [(n = 238) or: [n = 241]]]]]]]]]]
+  ]
+  SysRtWorld class >> kernelSourceNote: name src: src [
+    <lisp: ''kernel-source-note!''>
+    (Lisp at: ''kernel-sources'') = 0 ifTrue: [Lisp at: ''kernel-sources'' put: (Lisp call: ''vec-new'')].
+    Lisp call: ''vec-push!'' with: (Lisp at: ''kernel-sources'') with: name.
+    ^Lisp call: ''vec-push!'' with: (Lisp at: ''kernel-sources'') with: src
+  ]
+  SysRtWorld class >> stLoadKernel: name src: src [
+    <lisp: ''st-load-kernel!''>
+    self kernelSourceNote: name src: src.
+    ^self stLoadKernelSource: name src: src
+  ]
+  SysRtWorld class >> stLoadKernelSource: name src: src [
+    <lisp: ''st-load-kernel-source!''>
+    | r |
+    Lisp at: ''load-unit'' put: name.
+    r := Lisp call: ''st-load!'' with: src.
+    Lisp at: ''load-unit'' put: 0.
+    ^r
+  ]
+  SysRtWorld class >> kernelObjectItem [
+    <lisp: ''kernel-object-item''>
+    | len buf |
+    len := Sys op: self bootOpItem p1: ''k'' l1: 1 p2: 0 l2: 0.
+    len < 0 ifTrue: [^0].
+    buf := Lisp call: ''xmalloc'' with: len + 1.
+    Sys op: self bootOpFetch p1: buf l1: len p2: 0 l2: 0.
+    Memory u8At: buf + len put: 0.
+    ^buf
+  ]
+  SysRtWorld class >> kernelRecompileNote: i [
+    <lisp: ''kernel-recompile-note!''>
+    (Lisp at: ''kernel-recompile'') = 0 ifTrue: [Lisp at: ''kernel-recompile'' put: (Lisp call: ''vec-new'')].
+    ^Lisp call: ''vec-push!'' with: (Lisp at: ''kernel-recompile'') with: i
+  ]
+  SysRtWorld class >> kernelLoader [
+    <lisp: ''kernel-loader''>
+    <returns: ''Oop''>
+    ^self oopAt: (Lisp call: ''global-find'' with: ''StLoader'') i: 1
+  ]
+  SysRtWorld class >> kernelReload: src [
+    <lisp: ''kernel-reload!''>
+    (Lisp call: ''global-find'' with: ''StLoader'') = 0 ifTrue: [Lisp call: ''load-error!'' with: 0 with: ''no Smalltalk compiler in this kernel: the file cannot be compiled''. ^0].
+    (Lisp call: ''st-send1'' with: (self kernelLoader) with: (Lisp call: ''st-symbol'' with: ''respondsTo:'') with: (Lisp call: ''st-symbol'' with: ''reloadKernelFile:'')) = (Lisp at: ''st-true'') ifTrue: [(Lisp call: ''st-send1'' with: (self kernelLoader) with: (Lisp call: ''st-symbol'' with: ''reloadKernelFile:'') with: (Lisp call: ''st-string'' with: src)) = (Lisp at: ''st-true'') ifTrue: [^1]. ^0].
+    ^Lisp call: ''st-load-by-smalltalk!'' with: src
+  ]
+  SysRtWorld class >> stLoadKernelItems: nk [
+    <lisp: ''st-load-kernel-items!''>
+    | i |
+    i := 0.
+    [i < nk] whileTrue: [self kernelSourceNote: (Lisp call: ''boot-item'' with: 1 + (2 * i)) src: (Lisp call: ''boot-item'' with: 2 + (2 * i)). i := i + 1].
+    ^self stLoadNotedKernel
+  ]
+  SysRtWorld class >> stLoadNotedKernel [
+    <lisp: ''st-load-noted-kernel!''>
+    | i r obj nk k |
+    i := 0.
+    r := -1.
+    obj := self kernelObjectItem.
+    nk := (Lisp at: ''kernel-sources'') ifTrue: [(Memory at: (Lisp at: ''kernel-sources'') + 8) quo: 2] ifFalse: [0].
+    obj ifTrue: [r := Lisp call: ''kernel-object-load!'' with: obj].
+    r < 0 ifTrue: [r := 1. i := 0. [r = 1 and: [i < nk]] whileTrue: [Lisp at: ''kernel-load-rank'' put: i + 1. r := self stLoadKernelSource: (Lisp call: ''vec-get'' with: (Lisp at: ''kernel-sources'') with: 2 * i) src: (Lisp call: ''vec-get'' with: (Lisp at: ''kernel-sources'') with: 1 + (2 * i)). i := i + 1]] ifFalse: [(r = 1 and: [(Lisp at: ''kernel-recompile'')]) ifTrue: [i := 0. [r = 1 and: [i < (Memory at: (Lisp at: ''kernel-recompile'') + 8)]] whileTrue: [k := Lisp call: ''vec-get'' with: (Lisp at: ''kernel-recompile'') with: i. Lisp at: ''kernel-load-rank'' put: k + 1. Lisp at: ''load-unit'' put: (Lisp call: ''vec-get'' with: (Lisp at: ''kernel-sources'') with: 2 * k). r := self kernelReload: (Lisp call: ''vec-get'' with: (Lisp at: ''kernel-sources'') with: 1 + (2 * k)). Lisp at: ''load-unit'' put: 0. i := i + 1]. r = 1 ifTrue: [r := Lisp call: ''kernel-object-replay!'' with: obj with: (Lisp call: ''vec-get'' with: (Lisp at: ''kernel-recompile'') with: 0)]]].
+    obj ifTrue: [Lisp call: ''free'' with: obj].
+    ^r
+  ]
+  SysRtWorld class >> stKernelLoaded [
+    <lisp: ''st-kernel-loaded!''>
+    <returns: ''Oop''>
+    | g |
+    Lisp call: ''proxy-class''.
+    g := Lisp call: ''global-find'' with: ''SystemOrganization''.
+    (g ~= 0 and: [(self oopAt: g i: 1) ~= (Lisp at: ''st-nil'')]) ifTrue: [^Lisp call: ''st-send0'' with: (self oopAt: g i: 1) with: (Lisp call: ''st-symbol'' with: ''absorbLoaded'')].
+    ^(0) as: ''Oop''
+  ]
+  SysRtWorld class >> kernelSource: name [
+    <lisp: ''kernel-source''>
+    | i r |
+    i := 0.
+    r := 0.
+    [r = 0 and: [((Lisp at: ''kernel-sources'')) and: [i < (Memory at: (Lisp at: ''kernel-sources'') + 8)]]] whileTrue: [(Lisp call: ''strcmp'' with: (Lisp call: ''vec-get'' with: (Lisp at: ''kernel-sources'') with: i) with: name) = 0 ifTrue: [r := Lisp call: ''vec-get'' with: (Lisp at: ''kernel-sources'') with: i + 1]. i := i + 2].
+    ^r
+  ]
+  SysRtWorld class >> runPrim7: n argc: argc [
+    <lisp: ''run-prim7!''>
+    | a nm src count a2 i r s src2 idx ok savedCapture errs savedOk |
+    n caseOf: {[210] -> [Lisp call: ''gc-ensure!'' with: 64. a := Lisp call: ''array-new'' with: 4. Lisp call: ''oop-at-put!'' with: a with: 0 with: (self stInt: ((Lisp at: ''heap-ptr'') - (Memory heapBase)) - (Lisp call: ''mfree-total'')). Lisp call: ''oop-at-put!'' with: a with: 1 with: (self stInt: ((Memory heapEnd) - (Lisp at: ''heap-ptr'')) + (Lisp call: ''mfree-total'')). Lisp call: ''oop-at-put!'' with: a with: 2 with: (self stInt: (Lisp call: ''dbg-code-size'')). Lisp call: ''oop-at-put!'' with: a with: 3 with: (self stInt: (Lisp call: ''mfree-total'')). ^self primReturn: argc v: a]. [211] -> [^self primReturn: argc v: (self stBool: (Lisp at: ''st-boot-template''))]. [209] -> [^self primReturn: argc v: (self stBool: (Lisp at: ''vmw-booted''))]. [207] -> [nm := self arg: argc i: 1. (Lisp call: ''bytes-obj?'' with: nm) ifTrue: [src := self kernelSource: (Lisp call: ''oop-cstr'' with: nm). src = 0 ifTrue: [^self primReturn: argc v: (Lisp at: ''st-nil'')]. Lisp call: ''gc-ensure!'' with: 64 + (Memory stringLength: src). ^self primReturn: argc v: (Lisp call: ''st-string'' with: src)]. ^0]. [208] -> [count := (Lisp at: ''kernel-sources'') ifTrue: [(Memory at: (Lisp at: ''kernel-sources'') + 8) quo: 2] ifFalse: [0]. Lisp call: ''gc-ensure!'' with: (64 + (8 * count)) + (64 * count). a2 := Lisp call: ''array-new'' with: count. i := 0. Lisp call: ''root-add!'' with: a2. [i < count] whileTrue: [Lisp call: ''oop-at-put!'' with: (Lisp call: ''root-get'' with: (Memory at: (Lisp at: ''st-roots'') + 8) - 1) with: i with: (Lisp call: ''st-string'' with: (Lisp call: ''vec-get'' with: (Lisp at: ''kernel-sources'') with: 2 * i)). i := i + 1]. r := Lisp call: ''root-get'' with: (Memory at: (Lisp at: ''st-roots'') + 8) - 1. Memory at: (Lisp at: ''st-roots'') + 8 put: (Memory at: (Lisp at: ''st-roots'') + 8) - 1. ^self primReturn: argc v: r]. [205] -> [(Lisp at: ''st-compiler'') = 1 ifTrue: [^0]. s := self arg: argc i: 1. ((Lisp call: ''bytes-obj?'' with: s) and: [Lisp call: ''smirror-ok?'' with: argc with: 2 with: 0]) ifTrue: [src2 := Lisp call: ''strdup'' with: (Lisp call: ''oop-cstr'' with: s). idx := 0. ok := 0. savedCapture := (Lisp at: ''load-capture''). errs := Lisp call: ''sb-new''. savedOk := (Lisp at: ''load-ok''). Lisp call: ''ctx-save!''. idx := Memory at: (Lisp at: ''st-roots'') + 8. Lisp call: ''root-add!'' with: (Lisp at: ''ip-ctx''). Lisp at: ''load-capture'' put: errs. ok := Lisp call: ''st-load!'' with: src2. Lisp at: ''load-capture'' put: savedCapture. Lisp at: ''load-ok'' put: savedOk. (Lisp call: ''root-get'' with: idx) = (Lisp at: ''st-nil'') ifTrue: [Memory at: (Lisp at: ''st-roots'') + 8 put: idx. ^1]. Lisp call: ''ctx-load!'' with: (Lisp call: ''root-get'' with: idx). Memory at: (Lisp at: ''st-roots'') + 8 put: idx. Lisp call: ''gc-ensure!'' with: 64 + (Lisp call: ''sb-len'' with: errs). ^self primReturn: argc v: (ok ifTrue: [(Lisp at: ''st-nil'')] ifFalse: [Lisp call: ''st-string'' with: (Lisp call: ''sb-str'' with: errs)])]. ^0]} otherwise: [^(Lisp at: ''prim-unknown'')]
+  ]
+  SysRtWorld class >> isVmwSealedDenied: n [
+    <lisp: ''vmw-sealed-denied?''>
+    n = 237 ifTrue: [^0].
+    ^(self isWorldSealedDenied: n) or: [(n = 245) or: [(n = 246) or: [(n >= 247 and: [n <= 249]) or: [n >= 267 and: [n <= 270]]]]]
+  ]
+  SysRtWorld class >> vmwIdStr: id [
+    <lisp: ''vmw-id-str!''>
+    (Lisp at: ''vmw-num'') = 0 ifTrue: [Lisp at: ''vmw-num'' put: (Lisp call: ''sb-new'')].
+    Memory at: (Lisp at: ''vmw-num'') + 8 put: 0.
+    Lisp call: ''sb-uint!'' with: (Lisp at: ''vmw-num'') with: id.
+    ^(Lisp at: ''vmw-num'')
+  ]
+  SysRtWorld class >> vmwSysId: op id: id p: p l: l [
+    <lisp: ''vmw-sys-id''>
+    | b |
+    b := self vmwIdStr: id.
+    ^Sys op: op p1: (Lisp call: ''sb-str'' with: b) l1: (Lisp call: ''sb-len'' with: b) p2: p l2: l
+  ]
+  SysRtWorld class >> vmwChildShrink [
+    <lisp: ''vmw-child-shrink!''>
+    | ne |
+    (Lisp at: ''gc-heap-initial'') > 0 ifTrue: [ne := self max: (self max: (Lisp at: ''sth-base'') + (Lisp at: ''gc-heap-initial'') b: (Lisp at: ''sth-base'') + ((2 * (((Lisp at: ''ol-free'') - (Lisp at: ''sth-base'')) - (Lisp at: ''fl-total''))) + (2 * ((Lisp at: ''nur-hi'') - (Lisp at: ''nur-lo''))))) b: (Lisp at: ''ol-free'') + (2 * ((Lisp at: ''nur-hi'') - (Lisp at: ''nur-lo''))). ne := (Lisp at: ''sth-base'') + (65536 * (((ne - (Lisp at: ''sth-base'')) + 65535) quo: 65536)). ((Lisp at: ''ol-limit'') = (Lisp at: ''sth-end'') and: [(ne < (Lisp at: ''sth-end'')) and: [((Lisp at: ''ol-free'') <= ne) and: [(Lisp at: ''gc-phase'') ~= 2 or: [(Lisp at: ''sw-pos'') <= (Lisp at: ''ol-free'')]]]]) ifTrue: [Lisp at: ''sth-end'' put: ne. Lisp at: ''ol-limit'' put: ne. Lisp call: ''gc-reserve-setup!''. Lisp at: ''gc-trigger'' put: ((Lisp at: ''gc-eager'') ifTrue: [(Lisp at: ''sth-end'')] ifFalse: [self max: (Lisp at: ''gc-want'') + (2 * ((Lisp at: ''nur-hi'') - (Lisp at: ''nur-lo''))) b: ((Lisp call: ''old-free-bytes'') quo: 2)]). ^0]. ^0].
+    ^0
+  ]
+  SysRtWorld class >> vmwChildReset [
+    <lisp: ''vmw-child-reset!''>
+    | i p |
+    Lisp at: ''vmw-child'' put: 1.
+    self vmwChildShrink.
+    Lisp at: ''sth-max'' put: (Lisp at: ''sth-end'').
+    Lisp at: ''low-space-sem'' put: 0.
+    Lisp at: ''low-space-spare-on'' put: 0.
+    Lisp at: ''gc-runaway-fatal'' put: 1.
+    Lisp at: ''opt-threshold'' put: 0.
+    Lisp at: ''opt-countdown'' put: 0.
+    Lisp at: ''opt-sem'' put: 0.
+    Lisp at: ''opt-qn'' put: 0.
+    Lisp at: ''stjit-profiling'' put: 0.
+    (Lisp at: ''st-procs'') ifTrue: [i := 0. [i < (self oopSize: (Lisp at: ''st-procs''))] whileTrue: [p := self oopAt: (Lisp at: ''st-procs'') i: i. (p ~= (Lisp at: ''st-nil'') and: [p ~= (Lisp at: ''ip-proc'')]) ifTrue: [Lisp call: ''proc-set-state!'' with: p with: 5. Lisp call: ''oop-at-put!'' with: (Lisp at: ''st-procs'') with: i with: (Lisp at: ''st-nil'')]. i := i + 1]].
+    (Lisp at: ''ip-proc'') ~= 0 ifTrue: [Lisp call: ''oop-at-put!'' with: (Lisp at: ''ip-proc'') with: 6 with: (self stInt: 1)].
+    Lisp at: ''st-idle-proc'' put: 0.
+    Lisp at: ''st-input-sem'' put: 0.
+    Lisp at: ''st-next-deadline'' put: 0.
+    Lisp call: ''st-irq-key!'' with: 0.
+    ^Lisp call: ''st-retune!''
+  ]
+  SysRtWorld class >> isVmwOpt: opts w: w [
+    <lisp: ''vmw-opt?''>
+    <arg: #opts type: ''Oop''>
+    | n k i found j |
+    n := self oopSize: opts.
+    k := Lisp call: ''strlen'' with: w.
+    i := 0.
+    found := 0.
+    [found not and: [(i + k) <= n]] whileTrue: [((i = 0 or: [(self oopByteAt: opts i: i - 1) = 32]) and: [(i + k) = n or: [(self oopByteAt: opts i: i + k) = 32]]) ifTrue: [j := 0. [j < k and: [(self oopByteAt: opts i: i + j) = (Memory u8At: w + j)]] whileTrue: [j := j + 1]. j = k ifTrue: [found := 1]]. i := i + 1].
+    ^found
+  ]
+  SysRtWorld class >> vmwSpawn: opts [
+    <lisp: ''vmw-spawn!''>
+    <arg: #opts type: ''Oop''>
+    | b shared r |
+    b := Lisp call: ''sb-new''.
+    shared := self isVmwOpt: opts w: ''shared''.
+    Lisp call: ''sb-putn!'' with: b with: opts + 24 with: (self oopSize: opts).
+    Lisp call: ''sb-putc!'' with: b with: 32.
+    Lisp call: ''sb-int!'' with: b with: (Lisp at: ''heap-ptr'').
+    Lisp call: ''sb-putc!'' with: b with: 32.
+    Lisp call: ''sb-int!'' with: b with: (Memory heapEnd).
+    Lisp call: ''sb-putc!'' with: b with: 32.
+    Lisp call: ''sb-int!'' with: b with: (Lisp at: ''om-free'').
+    Lisp call: ''sb-putc!'' with: b with: 32.
+    Lisp call: ''sb-int!'' with: b with: (Lisp at: ''om-limit'').
+    (Lisp at: ''ol-free'') < (Lisp at: ''ol-limit'') ifTrue: [Lisp call: ''sb-putc!'' with: b with: 32. Lisp call: ''sb-int!'' with: b with: (Lisp at: ''ol-free''). Lisp call: ''sb-putc!'' with: b with: 32. Lisp call: ''sb-int!'' with: b with: (Lisp at: ''ol-limit'')].
+    Lisp call: ''heap-reserved-skip!'' with: b.
+    r := Sys op: (Lisp at: ''vmw-op-spawn'') p1: (Lisp call: ''sb-str'' with: b) l1: (Lisp call: ''sb-len'' with: b) p2: 0 l2: 0.
+    Lisp call: ''sb-free!'' with: b.
+    r = 0 ifTrue: [self vmwChildReset. shared ifTrue: [Lisp call: ''gc-share!'']].
+    ^r
+  ]
+  SysRtWorld class >> vmwDigest [
+    <lisp: ''vmw-digest!''>
+    | b r |
+    b := Lisp call: ''sb-new''.
+    Lisp call: ''sb-int!'' with: b with: (Lisp at: ''heap-ptr'').
+    Lisp call: ''sb-putc!'' with: b with: 32.
+    Lisp call: ''sb-int!'' with: b with: (Memory heapEnd).
+    Lisp call: ''sb-putc!'' with: b with: 32.
+    Lisp call: ''sb-int!'' with: b with: (Lisp at: ''om-free'').
+    Lisp call: ''sb-putc!'' with: b with: 32.
+    Lisp call: ''sb-int!'' with: b with: (Lisp at: ''om-limit'').
+    (Lisp at: ''ol-free'') < (Lisp at: ''ol-limit'') ifTrue: [Lisp call: ''sb-putc!'' with: b with: 32. Lisp call: ''sb-int!'' with: b with: (Lisp at: ''ol-free''). Lisp call: ''sb-putc!'' with: b with: 32. Lisp call: ''sb-int!'' with: b with: (Lisp at: ''ol-limit'')].
+    Lisp call: ''heap-reserved-skip!'' with: b.
+    r := Sys op: 91 p1: (Lisp call: ''sb-str'' with: b) l1: (Lisp call: ''sb-len'' with: b) p2: 0 l2: 0.
+    Lisp call: ''sb-free!'' with: b.
+    ^r
+  ]
+  SysRtWorld class >> isVmwStr: o [
+    <lisp: ''vmw-str?''>
+    <arg: #o type: ''Oop''>
+    ^(self isPtr: o) and: [(self oopFmt: o) = self fmtBytes]
+  ]
+  SysRtWorld class >> vmwSnapshotOp: argc [
+    <lisp: ''vmw-snapshot-op!''>
+    | t d r s |
+    t := self arg: argc i: 2.
+    d := argc = 3 ifTrue: [self arg: argc i: 3] ifFalse: [(Lisp at: ''st-nil'')].
+    ((self isVmwStr: t) not or: [((self oopSize: t) = 0) or: [d ~= (Lisp at: ''st-nil'') and: [(self isVmwStr: d) not]]]) ifTrue: [^0].
+    r := d ~= (Lisp at: ''st-nil'') ifTrue: [Sys op: 93 p1: t + 24 l1: (self oopSize: t) p2: d + 24 l2: (self oopSize: d)] ifFalse: [Sys op: 93 p1: t + 24 l1: (self oopSize: t) p2: 0 l2: 0].
+    (r < 0 or: [(self oopByteAt: t i: 0) ~= 114]) ifTrue: [^self primReturn: argc v: (self stInt: r)].
+    Lisp call: ''gc-ensure!'' with: r + 64.
+    s := Lisp call: ''oop-alloc'' with: (Lisp at: ''cls-string'') with: self fmtBytes with: r.
+    Sys op: (Lisp at: ''vmw-op-fetch'') p1: s + 24 l1: r p2: 0 l2: 0.
+    ^self primReturn: argc v: s
+  ]
+  SysRtWorld class >> vmwVarint: b n: n [
+    <lisp: ''vmw-varint!''>
+    | n2 |
+    n2 := n.
+    [n2 >= 128] whileTrue: [Lisp call: ''sb-putc!'' with: b with: (n2 rem: 128) + 128. n2 := n2 quo: 128].
+    ^Lisp call: ''sb-putc!'' with: b with: n2
+  ]
+  SysRtWorld class >> vmwZigzag: b v: v [
+    <lisp: ''vmw-zigzag!''>
+    | u first r |
+    u := v < 0 ifTrue: [(v + 1) negated] ifFalse: [v].
+    first := ((u rem: 64) * 2) + (v < 0 ifTrue: [1] ifFalse: [0]).
+    r := u quo: 64.
+    r = 0 ifTrue: [^Lisp call: ''sb-putc!'' with: b with: first].
+    Lisp call: ''sb-putc!'' with: b with: first + 128.
+    ^self vmwVarint: b n: r
+  ]
+  SysRtWorld class >> vmwWireBytes: b tag: tag p: p n: n [
+    <lisp: ''vmw-wire-bytes!''>
+    Lisp call: ''sb-putc!'' with: b with: tag.
+    self vmwVarint: b n: n.
+    ^Lisp call: ''sb-putn!'' with: b with: p with: n
+  ]
+  SysRtWorld class >> vmwWireCstr: b s: s [
+    <lisp: ''vmw-wire-cstr!''>
+    ^self vmwWireBytes: b tag: 4 p: s n: (Memory stringLength: s)
+  ]
+  SysRtWorld class >> vmwWire: b v: v d: d [
+    <lisp: ''vmw-wire!''>
+    <arg: #v type: ''Oop''>
+    | k i ok |
+    d > 64 ifTrue: [^0].
+    v = (Lisp at: ''st-nil'') ifTrue: [Lisp call: ''sb-putc!'' with: b with: 0. ^1].
+    v = (Lisp at: ''st-true'') ifTrue: [Lisp call: ''sb-putc!'' with: b with: 1. ^1].
+    v = (Lisp at: ''st-false'') ifTrue: [Lisp call: ''sb-putc!'' with: b with: 2. ^1].
+    (self isInt: v) ifTrue: [Lisp call: ''sb-putc!'' with: b with: 3. self vmwZigzag: b v: (self intVal: v). ^1].
+    (Lisp call: ''float-value?'' with: v) ifTrue: [k := Lisp call: ''fl-text!'' with: (Lisp call: ''float-bits'' with: v). Lisp call: ''sb-putc!'' with: b with: 9. self vmwVarint: b n: k. Lisp call: ''sb-putn!'' with: b with: (Lisp at: ''fl-buf'') + 8 with: k. ^1].
+    (Lisp call: ''large?'' with: v) ifTrue: [Lisp call: ''sb-putc!'' with: b with: 10. self vmwVarint: b n: (2 * (self oopSize: v)) + ((Lisp call: ''lg-neg?'' with: v) ifTrue: [1] ifFalse: [0]). Lisp call: ''sb-putn!'' with: b with: v + 24 with: (self oopSize: v). ^1].
+    (self oopClass: v) = (Lisp at: ''cls-symbol'') ifTrue: [(Lisp call: ''global-symbol?'' with: v) ifTrue: [self vmwWireBytes: b tag: 5 p: ((v + 24) as: ''Word'') n: (self oopSize: v). ^1]. ^0].
+    (self oopClass: v) = (Lisp at: ''cls-string'') ifTrue: [self vmwWireBytes: b tag: 4 p: ((v + 24) as: ''Word'') n: (self oopSize: v). ^1].
+    (self oopClass: v) = (Lisp at: ''cls-bytearray'') ifTrue: [self vmwWireBytes: b tag: 8 p: ((v + 24) as: ''Word'') n: (self oopSize: v). ^1].
+    (self oopClass: v) = (Lisp at: ''cls-character'') ifTrue: [Lisp call: ''sb-putc!'' with: b with: 7. self vmwVarint: b n: (self intVal: (self oopAt: v i: 0)). ^1].
+    (self oopClass: v) = (Lisp at: ''cls-array'') ifTrue: [Lisp call: ''sb-putc!'' with: b with: 6. self vmwVarint: b n: (self oopSize: v). i := 0. ok := 1. [ok and: [i < (self oopSize: v)]] whileTrue: [ok := self vmwWire: b v: (self oopAt: v i: i) d: d + 1. i := i + 1]. ^ok].
+    ^0
+  ]
+  SysRtWorld class >> vmwReplyBegin: n kind: kind [
+    <lisp: ''vmw-reply-begin!''>
+    (Lisp at: ''vmw-reply'') = 0 ifTrue: [Lisp at: ''vmw-reply'' put: (Lisp call: ''sb-new'')].
+    Memory at: (Lisp at: ''vmw-reply'') + 8 put: 0.
+    Lisp call: ''sb-putc!'' with: (Lisp at: ''vmw-reply'') with: 6.
+    self vmwVarint: (Lisp at: ''vmw-reply'') n: n.
+    ^self vmwWireBytes: (Lisp at: ''vmw-reply'') tag: 5 p: kind n: (Memory stringLength: kind)
+  ]
+  SysRtWorld class >> vmwReplySend [
+    <lisp: ''vmw-reply-send!''>
+    ((Lisp at: ''vmw-lisp-quota'') > 0 and: [((Lisp at: ''heap-ptr'') - (Lisp at: ''vmw-lisp-mark'')) > (Lisp at: ''vmw-lisp-quota'')]) ifTrue: [Sys trap: 4].
+    ^self vmwSysId: (Lisp at: ''vmw-op-send'') id: 0 p: (Lisp call: ''sb-str'' with: (Lisp at: ''vmw-reply'')) l: (Lisp call: ''sb-len'' with: (Lisp at: ''vmw-reply''))
+  ]
+  SysRtWorld class >> vmwOutCstr [
+    <lisp: ''vmw-out-cstr''>
+    Lisp call: ''sb-putc!'' with: (Lisp at: ''vmw-out'') with: 0.
+    Memory at: (Lisp at: ''vmw-out'') + 8 put: (Lisp call: ''sb-len'' with: (Lisp at: ''vmw-out'')) - 1.
+    ^Lisp call: ''sb-str'' with: (Lisp at: ''vmw-out'')
+  ]
+  SysRtWorld class >> vmwSendError: msg [
+    <lisp: ''vmw-send-error!''>
+    self vmwReplyBegin: 3 kind: ''error''.
+    self vmwWireCstr: (Lisp at: ''vmw-reply'') s: msg.
+    self vmwWireBytes: (Lisp at: ''vmw-reply'') tag: 4 p: (Lisp call: ''sb-str'' with: (Lisp at: ''vmw-out'')) n: (Lisp call: ''sb-len'' with: (Lisp at: ''vmw-out'')).
+    ^self vmwReplySend
+  ]
+  SysRtWorld class >> vmwSendOk: v ps: ps [
+    <lisp: ''vmw-send-ok!''>
+    <arg: #v type: ''Oop''>
+    <arg: #ps type: ''Oop''>
+    | mark |
+    self vmwReplyBegin: 4 kind: ''ok''.
+    mark := Lisp call: ''sb-len'' with: (Lisp at: ''vmw-reply'').
+    (self vmwWire: (Lisp at: ''vmw-reply'') v: v d: 0) = 0 ifTrue: [Memory at: (Lisp at: ''vmw-reply'') + 8 put: mark. Lisp call: ''sb-putc!'' with: (Lisp at: ''vmw-reply'') with: 0].
+    ps = (Lisp at: ''st-nil'') ifTrue: [self vmwWireCstr: (Lisp at: ''vmw-reply'') s: ''nil''] ifFalse: [self vmwWireBytes: (Lisp at: ''vmw-reply'') tag: 4 p: ((ps + 24) as: ''Word'') n: (self oopSize: ps)].
+    self vmwWireBytes: (Lisp at: ''vmw-reply'') tag: 4 p: (Lisp call: ''sb-str'' with: (Lisp at: ''vmw-out'')) n: (Lisp call: ''sb-len'' with: (Lisp at: ''vmw-out'')).
+    ^self vmwReplySend
+  ]
+  SysRtWorld class >> vmwSendCompileError: msg [
+    <lisp: ''vmw-send-compile-error!''>
+    | b |
+    b := Lisp call: ''sb-new''.
+    Lisp call: ''sb-puts!'' with: b with: ''erreur de compilation : ''.
+    Lisp call: ''sb-puts!'' with: b with: msg.
+    ^self vmwSendError: (Lisp call: ''sb-str'' with: b)
+  ]
+  SysRtWorld class >> vmwEval: src [
+    <lisp: ''vmw-eval!''>
+    | r |
+    (Lisp call: ''global-find'' with: ''StCompiler'') ifTrue: [self vmwEvalIn: src] ifFalse: [r := Lisp call: ''region-enter!''. self vmwEvalIn: src. Lisp call: ''region-leave!'' with: r]
+  ]
+  SysRtWorld class >> vmwEvalIn: src [
+    <lisp: ''vmw-eval-in!''>
+    | b node m |
+    b := Lisp call: ''sb-new''.
+    Lisp call: ''sb-puts!'' with: b with: ''| worldValue worldError |''.
+    Lisp call: ''sb-putc!'' with: b with: 10.
+    Lisp call: ''sb-puts!'' with: b with: ''worldValue := [[''.
+    Lisp call: ''sb-putc!'' with: b with: 10.
+    Lisp call: ''sb-puts!'' with: b with: src.
+    Lisp call: ''sb-putc!'' with: b with: 10.
+    Lisp call: ''sb-puts!'' with: b with: ''] value] on: Error do: [:e | worldError := e messageText. nil].''.
+    Lisp call: ''sb-putc!'' with: b with: 10.
+    Lisp call: ''sb-puts!'' with: b with: ''{worldValue. [worldValue printString] on: Error do: [:e | ''''an object'''']. worldError}''.
+    Lisp at: ''st-abort'' put: 0.
+    Lisp call: ''gc-ensure!'' with: 65536 + (64 * (Lisp call: ''sb-len'' with: b)).
+    (Lisp call: ''global-find'' with: ''StCompiler'') ifTrue: [self vmwEvalBySmalltalk: (Lisp call: ''sb-str'' with: b). ^0].
+    node := Lisp call: ''parse-doit-source'' with: (Lisp call: ''sb-str'' with: b).
+    node = 0 ifTrue: [^self vmwSendCompileError: ((Lisp at: ''pe-msg'') ifTrue: [(Lisp at: ''pe-msg'')] ifFalse: [''syntax error''])].
+    m := Lisp call: ''compile-doit-for!'' with: (Lisp at: ''cls-undefined'') with: (Memory at: node + 8) with: (Memory at: node + 16).
+    m = 0 ifTrue: [^self vmwSendCompileError: ((Lisp at: ''cg-msg'') ifTrue: [(Lisp at: ''cg-msg'')] ifFalse: [''compile error''])].
+    ^self vmwEvalResult: (Lisp call: ''st-run-method'' with: m with: (Lisp at: ''st-nil''))
+  ]
+  SysRtWorld class >> vmwEvalBySmalltalk: src [
+    <lisp: ''vmw-eval-by-smalltalk!''>
+    | m t |
+    m := Lisp call: ''st-send2'' with: (self oopAt: (Lisp call: ''global-find'' with: ''StCompiler'') i: 1) with: (Lisp call: ''st-symbol'' with: ''compileDoItOrError:in:'') with: (Lisp call: ''st-string'' with: src) with: (Lisp at: ''cls-undefined'').
+    (Lisp at: ''st-abort'') ~= 0 ifTrue: [^self vmwSendError: ''évaluation abandonnée''].
+    ((self isPtr: m) and: [(self oopClass: m) = (Lisp at: ''cls-method'')]) ifTrue: [(Lisp call: ''method-verify-top!'' with: m with: (Lisp at: ''cls-undefined'')) ifTrue: [^self vmwEvalResult: (Lisp call: ''st-run-method'' with: m with: (Lisp at: ''st-nil''))]. ^self vmwSendCompileError: (Lisp at: ''vf-msg'')].
+    t := Lisp call: ''st-send0'' with: m with: (Lisp call: ''st-symbol'' with: ''messageText'').
+    ^self vmwSendCompileError: ((self isVmwStr: t) ifTrue: [Lisp call: ''oop-cstr'' with: t] ifFalse: [''compile error''])
+  ]
+  SysRtWorld class >> vmwEvalResult: r [
+    <lisp: ''vmw-eval-result!''>
+    <arg: #r type: ''Oop''>
+    | e |
+    ((self isInt: r) or: [((self oopClass: r) ~= (Lisp at: ''cls-array'')) or: [(self oopSize: r) < 3]]) ifTrue: [^self vmwSendError: ''évaluation abandonnée''].
+    (self oopAt: r i: 2) ~= (Lisp at: ''st-nil'') ifTrue: [e := self oopAt: r i: 2. ^self vmwSendError: ((self isVmwStr: e) ifTrue: [Lisp call: ''oop-cstr'' with: e] ifFalse: [''error''])].
+    ^self vmwSendOk: (self oopAt: r i: 0) ps: (self oopAt: r i: 1)
+  ]
+  SysRtWorld class >> vmwEvalObject: text [
+    <lisp: ''vmw-eval-object!''>
+    | errs saved ok |
+    (Memory u8At: text + 0) = 33 ifTrue: [^self vmwSendCompileError: text + 1].
+    errs := Lisp call: ''sb-new''.
+    saved := (Lisp at: ''load-capture'').
+    ok := 0.
+    Lisp at: ''load-capture'' put: errs.
+    Lisp at: ''st-abort'' put: 0.
+    Lisp at: ''st-result'' put: (Lisp at: ''st-nil'').
+    ok := Lisp call: ''kernel-object-doit!'' with: text.
+    Lisp at: ''load-capture'' put: saved.
+    ok < 0 ifTrue: [^self vmwEval: (text + (Memory stringLength: text)) + 1].
+    (ok ~= 1 or: [(Lisp call: ''sb-len'' with: errs) > 0]) ifTrue: [Lisp call: ''sb-putc!'' with: errs with: 0. ^self vmwSendCompileError: (Lisp call: ''sb-str'' with: errs)].
+    ^self vmwEvalResult: (Lisp at: ''st-result'')
+  ]
+  SysRtWorld class >> vmwLoad: src [
+    <lisp: ''vmw-load!''>
+    | errs saved ok |
+    errs := Lisp call: ''sb-new''.
+    saved := (Lisp at: ''load-capture'').
+    ok := 0.
+    Lisp at: ''load-capture'' put: errs.
+    Lisp at: ''st-abort'' put: 0.
+    ok := Lisp call: ''st-load!'' with: src.
+    Lisp at: ''load-capture'' put: saved.
+    (ok and: [(Lisp call: ''sb-len'' with: errs) = 0]) ifTrue: [^self vmwSendOk: (Lisp at: ''st-nil'') ps: (Lisp at: ''st-nil'')].
+    Lisp call: ''sb-putc!'' with: errs with: 0.
+    ^self vmwSendError: (Lisp call: ''sb-str'' with: errs)
+  ]
+  SysRtWorld class >> vmwOnMsg: n [
+    <lisp: ''vmw-on-msg''>
+
+  ]
+  SysRtWorld class >> atoiDec: s [
+    <lisp: ''atoi-dec''>
+    | v i |
+    v := 0.
+    i := 0.
+    [(Memory u8At: s + i) >= 48 and: [(Memory u8At: s + i) <= 57]] whileTrue: [v := (v * 10) + ((Memory u8At: s + i) - 48). i := i + 1].
+    ^v
+  ]
+  SysRtWorld class >> vmwFreshMain [
+    <lisp: ''vmw-fresh-main!''>
+    | n ok errs m |
+    Lisp at: ''vmw-booted'' put: 1.
+    Lisp at: ''vmw-child'' put: 1.
+    Lisp at: ''vmw-out'' put: (Lisp call: ''sb-new'').
+    Lisp call: ''om-init!'' with: (Lisp call: ''boot-int'' with: (Lisp call: ''boot-item'' with: 0) with: 0).
+    n := 0.
+    ok := 1.
+    errs := Lisp call: ''sb-new''.
+    [Lisp call: ''boot-item'' with: 1 + (2 * n)] whileTrue: [self kernelSourceNote: (Lisp call: ''boot-item'' with: 1 + (2 * n)) src: (Lisp call: ''boot-item'' with: 2 + (2 * n)). n := n + 1].
+    Lisp at: ''load-capture'' put: errs.
+    Lisp at: ''st-abort'' put: 0.
+    Lisp at: ''kernel-object-only'' put: 1.
+    ok := self stLoadNotedKernel.
+    Lisp at: ''load-capture'' put: 0.
+    (Lisp call: ''global-find'' with: ''StLoader'') ifTrue: [Lisp at: ''st-compiler'' put: 1].
+    (ok = 1 and: [(Lisp call: ''sb-len'' with: errs) = 0]) ifTrue: [self vmwSendOk: (Lisp at: ''st-nil'') ps: (Lisp at: ''st-nil'')] ifFalse: [m := Lisp call: ''sb-new''. Lisp call: ''sb-putc!'' with: m with: 64. Lisp call: ''sb-int!'' with: m with: ((Lisp at: ''kernel-load-rank'') ifTrue: [(Lisp at: ''kernel-load-rank'')] ifFalse: [1]). Lisp call: ''sb-putc!'' with: m with: 32. Lisp call: ''sb-putn!'' with: m with: (Lisp call: ''sb-str'' with: errs) with: (Lisp call: ''sb-len'' with: errs). self vmwSendError: (Lisp call: ''sb-str'' with: m)].
+    ^Lisp call: ''vmw-serve-raw!''
+  ]
+  SysRtWorld class >> wdByte [
+    <lisp: ''wd-byte''>
+    | b |
+    (Lisp at: ''wd-pos'') >= (Lisp at: ''wd-end'') ifTrue: [^-1].
+    b := Memory u8At: (Lisp at: ''wd-base'') + (Lisp at: ''wd-pos'').
+    Lisp at: ''wd-pos'' put: (Lisp at: ''wd-pos'') + 1.
+    ^b
+  ]
+  SysRtWorld class >> wdVarint [
+    <lisp: ''wd-varint''>
+    | n m k b bad |
+    n := 0.
+    m := 1.
+    k := 0.
+    b := 128.
+    bad := 0.
+    [bad not and: [b >= 128]] whileTrue: [b := self wdByte. k := k + 1. (b < 0 or: [k > 5]) ifTrue: [bad := 1] ifFalse: [n := n + ((b rem: 128) * m). m := m * 128]].
+    bad ifTrue: [^-1].
+    ^n
+  ]
+  SysRtWorld class >> wdZigzag [
+    <lisp: ''wd-zigzag''>
+    | f u n m k b r |
+    f := self wdByte.
+    u := 0.
+    n := 0.
+    m := 1.
+    k := 0.
+    b := 128.
+    r := 0.
+    f < 0 ifTrue: [Lisp at: ''wd-ok'' put: 0. ^0].
+    u := (f rem: 128) quo: 2.
+    f >= 128 ifTrue: [[(Lisp at: ''wd-ok'') and: [b >= 128]] whileTrue: [b := self wdByte. k := k + 1. (b < 0 or: [k > 8]) ifTrue: [Lisp at: ''wd-ok'' put: 0] ifFalse: [n := (n + (((b rem: 128) * m) ifOverflow: [0])) ifOverflow: [0]. b >= 128 ifTrue: [m := (m * 128) ifOverflow: [0]]]]. u := (u + ((n * 64) ifOverflow: [-1])) ifOverflow: [-1]. u < 0 ifTrue: [Lisp at: ''wd-ok'' put: 0]].
+    r := (f rem: 2) = 1 ifTrue: [(u negated) - 1] ifFalse: [u].
+    (r > 4611686018427387903 or: [r < -4611686018427387904]) ifTrue: [Lisp at: ''wd-ok'' put: 0].
+    ^r
+  ]
+  SysRtWorld class >> wdScan: d [
+    <lisp: ''wd-scan''>
+    | t n i ok |
+    Lisp at: ''wd-count'' put: (Lisp at: ''wd-count'') + 1.
+    (d > 64 or: [(Lisp at: ''wd-count'') > 100000]) ifTrue: [^0].
+    t := self wdByte.
+    n := 0.
+    i := 0.
+    ok := 1.
+    t < 0 ifTrue: [^0].
+    t <= 2 ifTrue: [^1].
+    t = 3 ifTrue: [self wdZigzag. ^(Lisp at: ''wd-ok'')].
+    (t = 4 or: [(t = 5) or: [t = 8]]) ifTrue: [n := self wdVarint. (n < 0 or: [n > ((Lisp at: ''wd-end'') - (Lisp at: ''wd-pos''))]) ifTrue: [^0]. t = 5 ifTrue: [[i < n] whileTrue: [(Memory u8At: ((Lisp at: ''wd-base'') + (Lisp at: ''wd-pos'')) + i) = 0 ifTrue: [ok := 0]. i := i + 1]]. Lisp at: ''wd-pos'' put: (Lisp at: ''wd-pos'') + n. Lisp at: ''wd-bytes'' put: ((Lisp at: ''wd-bytes'') + 32) + n. ^ok].
+    t = 7 ifTrue: [n := self wdVarint. (n < 0 or: [n > 1114111]) ifTrue: [^0]. Lisp at: ''wd-bytes'' put: (Lisp at: ''wd-bytes'') + 32. ^1].
+    t = 9 ifTrue: [n := self wdVarint. (n < 0 or: [(n > 64) or: [n > ((Lisp at: ''wd-end'') - (Lisp at: ''wd-pos''))]]) ifTrue: [^0]. (Float read: (Lisp at: ''wd-base'') + (Lisp at: ''wd-pos'') count: n) = -1 ifTrue: [^0]. Lisp at: ''wd-pos'' put: (Lisp at: ''wd-pos'') + n. Lisp at: ''wd-bytes'' put: (Lisp at: ''wd-bytes'') + 32. ^1].
+    t = 10 ifTrue: [n := self wdVarint. (n < 0 or: [((n quo: 2) > (Lisp at: ''lg-max'')) or: [(n quo: 2) > ((Lisp at: ''wd-end'') - (Lisp at: ''wd-pos''))]]) ifTrue: [^0]. Lisp at: ''wd-pos'' put: (Lisp at: ''wd-pos'') + (n quo: 2). Lisp at: ''wd-bytes'' put: (Lisp at: ''wd-bytes'') + (Lisp call: ''lg-room'' with: (n quo: 2)). ^1].
+    t = 6 ifTrue: [n := self wdVarint. (n < 0 or: [n > ((Lisp at: ''wd-end'') - (Lisp at: ''wd-pos''))]) ifTrue: [^0]. Lisp at: ''wd-bytes'' put: ((Lisp at: ''wd-bytes'') + 32) + (8 * n). [ok and: [i < n]] whileTrue: [ok := self wdScan: d + 1. i := i + 1]. ^ok].
+    ^0
+  ]
+  SysRtWorld class >> wdBytesObj: cls n: n [
+    <lisp: ''wd-bytes-obj''>
+    <returns: ''Oop''>
+    <arg: #cls type: ''Oop''>
+    | o |
+    o := Lisp call: ''oop-alloc'' with: cls with: self fmtBytes with: n.
+    Lisp call: ''memcpy'' with: o + 24 with: (Lisp at: ''wd-base'') + (Lisp at: ''wd-pos'') with: n.
+    Lisp at: ''wd-pos'' put: (Lisp at: ''wd-pos'') + n.
+    ^o
+  ]
+  SysRtWorld class >> wdBuild [
+    <lisp: ''wd-build''>
+    <returns: ''Oop''>
+    | t n i w o a |
+    t := self wdByte.
+    n := 0.
+    i := 0.
+    t = 0 ifTrue: [^(Lisp at: ''st-nil'')].
+    t = 1 ifTrue: [^(Lisp at: ''st-true'')].
+    t = 2 ifTrue: [^(Lisp at: ''st-false'')].
+    t = 3 ifTrue: [^self stInt: (self wdZigzag)].
+    t = 4 ifTrue: [^self wdBytesObj: (Lisp at: ''cls-string'') n: (self wdVarint)].
+    t = 8 ifTrue: [^self wdBytesObj: (Lisp at: ''cls-bytearray'') n: (self wdVarint)].
+    t = 5 ifTrue: [n := self wdVarint. (Lisp at: ''wire-sym-b'') = 0 ifTrue: [Lisp at: ''wire-sym-b'' put: (Lisp call: ''sb-new'')]. Memory at: (Lisp at: ''wire-sym-b'') + 8 put: 0. Lisp call: ''sb-putn!'' with: (Lisp at: ''wire-sym-b'') with: (Lisp at: ''wd-base'') + (Lisp at: ''wd-pos'') with: n. Lisp call: ''sb-putc!'' with: (Lisp at: ''wire-sym-b'') with: 0. Lisp at: ''wd-pos'' put: (Lisp at: ''wd-pos'') + n. ^Lisp call: ''st-symbol'' with: (Lisp call: ''sb-str'' with: (Lisp at: ''wire-sym-b''))].
+    t = 7 ifTrue: [^Lisp call: ''st-char'' with: (self wdVarint)].
+    t = 9 ifTrue: [n := self wdVarint. w := Float read: (Lisp at: ''wd-base'') + (Lisp at: ''wd-pos'') count: n. Lisp at: ''wd-pos'' put: (Lisp at: ''wd-pos'') + n. ^Lisp call: ''float-obj'' with: w].
+    t = 10 ifTrue: [n := self wdVarint. o := Lisp call: ''lg-make'' with: (Lisp at: ''wd-base'') + (Lisp at: ''wd-pos'') with: (n quo: 2) with: (n rem: 2) = 1. Lisp at: ''wd-pos'' put: (Lisp at: ''wd-pos'') + (n quo: 2). ^o].
+    n := self wdVarint.
+    a := Lisp call: ''oop-alloc'' with: (Lisp at: ''cls-array'') with: self fmtPtr with: n.
+    [i < n] whileTrue: [Lisp call: ''oop-at-put!'' with: a with: i with: (self wdBuild). i := i + 1].
+    ^a
+  ]
+  SysRtWorld class >> wireTag: b c: c [
+    <lisp: ''wire-tag!''>
+    <arg: #c type: ''Oop''>
+    | k |
+    ((self isInt: c) or: [((self oopClass: c) ~= (Lisp at: ''cls-character'')) or: [(self isInt: (self oopAt: c i: 0)) not]]) ifTrue: [^0].
+    k := self intVal: (self oopAt: c i: 0).
+    (k < 0 or: [k > 127]) ifTrue: [^0].
+    Lisp call: ''sb-putc!'' with: b with: k.
+    ^1
+  ]
+  SysRtWorld class >> wirePrim: n argc: argc [
+    <lisp: ''wire-prim!''>
+    | k s s2 from |
+    n = 284 ifTrue: [(Lisp at: ''wire-buf'') = 0 ifTrue: [Lisp at: ''wire-buf'' put: (Lisp call: ''sb-new'')]. Memory at: (Lisp at: ''wire-buf'') + 8 put: 0. (argc = 2 and: [(self wireTag: (Lisp at: ''wire-buf'') c: (self arg: argc i: 2)) = 0]) ifTrue: [^0]. (self vmwWire: (Lisp at: ''wire-buf'') v: (self arg: argc i: 1) d: 0) = 0 ifTrue: [^0]. k := Lisp call: ''sb-len'' with: (Lisp at: ''wire-buf''). Lisp call: ''gc-ensure!'' with: k + 64. s := Lisp call: ''oop-alloc'' with: (Lisp at: ''cls-string'') with: self fmtBytes with: k. Lisp call: ''memcpy'' with: s + 24 with: (Lisp call: ''sb-str'' with: (Lisp at: ''wire-buf'')) with: k. ^self primReturn: argc v: s].
+    n = 285 ifTrue: [s2 := self arg: argc i: 1. from := argc = 2 ifTrue: [self arg: argc i: 2] ifFalse: [self stInt: 1]. ((self isInt: s2) or: [((self oopClass: s2) ~= (Lisp at: ''cls-string'')) or: [((self isInt: from) not) or: [((self intVal: from) < 1) or: [(self intVal: from) > ((self oopSize: s2) + 1)]]]]) ifTrue: [^0]. Lisp at: ''wd-base'' put: (((s2 + 23) + (self intVal: from)) as: ''Word''). Lisp at: ''wd-pos'' put: 0. Lisp at: ''wd-end'' put: (self oopSize: s2) - ((self intVal: from) - 1). Lisp at: ''wd-count'' put: 0. Lisp at: ''wd-bytes'' put: 0. Lisp at: ''wd-ok'' put: 1. ((self wdScan: 0) = 0 or: [(Lisp at: ''wd-pos'') < (Lisp at: ''wd-end'')]) ifTrue: [^0]. Lisp call: ''gc-ensure!'' with: (Lisp at: ''wd-bytes'') + 64. s2 := self arg: argc i: 1. from := argc = 2 ifTrue: [self arg: argc i: 2] ifFalse: [self stInt: 1]. Lisp at: ''wd-base'' put: (((s2 + 23) + (self intVal: from)) as: ''Word''). Lisp at: ''wd-pos'' put: 0. Lisp at: ''wd-ok'' put: 1. ^self primReturn: argc v: (self wdBuild)].
+    ^(Lisp at: ''prim-unknown'')
+  ]
+  SysRtWorld class >> weakPrim: n argc: argc [
+    <lisp: ''weak-prim!''>
+    | i i2 s old |
+    n = 286 ifTrue: [^self primReturn: argc v: (self stInt: (Lisp call: ''weak-new!'' with: (self arg: argc i: 1)))].
+    n = 287 ifTrue: [i := self arg: argc i: 1. ((self isInt: i) and: [Lisp call: ''weak-valid?'' with: (self intVal: i)]) ifTrue: [^self primReturn: argc v: ((Lisp call: ''weak-get'' with: (self intVal: i)) as: ''Oop'')]. ^0].
+    n = 288 ifTrue: [i2 := self arg: argc i: 1. ((self isInt: i2) and: [Lisp call: ''weak-valid?'' with: (self intVal: i2)]) ifTrue: [Lisp call: ''weak-free!'' with: (self intVal: i2). ^self primReturn: argc v: (Lisp at: ''st-nil'')]. ^0].
+    n = 289 ifTrue: [s := self arg: argc i: 1. old := (Lisp at: ''weak-sem''). (self isImm: s) ifTrue: [^0]. Lisp at: ''weak-sem'' put: (s = (Lisp at: ''st-nil'') ifTrue: [0] ifFalse: [s]). ^self primReturn: argc v: (old ifTrue: [old] ifFalse: [(Lisp at: ''st-nil'')])].
+    n = 290 ifTrue: [^self primReturn: argc v: (self stInt: (Lisp at: ''weak-cleared''))].
+    ^(Lisp at: ''prim-unknown'')
+  ]
+  SysRtWorld class >> runPrim10: n argc: argc [
+    <lisp: ''run-prim10!''>
+    | r v |
+    n = 280 ifTrue: [r := Lisp call: ''region-enter!''. v := 0. v := self runPrim10In: n argc: argc. Lisp call: ''region-leave!'' with: r. ^v].
+    ^self runPrim10In: n argc: argc
+  ]
+  SysRtWorld class >> runPrim10In: n argc: argc [
+    <lisp: ''run-prim10-in!''>
+    | a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b2 e m2 c o2 a2 z items args i bad x src r3 rcv m3 i2 k5 ok mx e2 |
+    n caseOf: {[#(286 287 288 289 290)] -> [^self weakPrim: n argc: argc]. [#(292 293 294 295 296)] -> [^Lisp call: ''step-prim!'' with: n with: argc]. [291] -> [a := self arg: argc i: 1. b := self arg: argc i: 2. ((self isInt: a) not or: [(self isInt: b) not]) ifTrue: [^0]. s := Lisp call: ''sb-new''. Lisp call: ''sb-uint!'' with: s with: (self intVal: a). Lisp call: ''sb-putc!'' with: s with: 32. Lisp call: ''sb-uint!'' with: s with: (self intVal: b). (Sys op: 84 p1: (Lisp call: ''sb-str'' with: s) l1: (Lisp call: ''sb-len'' with: s) p2: 0 l2: 0) < 0 ifTrue: [^self primReturn: argc v: (Lisp at: ''st-nil'')]. k := Sys op: 20 p1: 0 l1: 0 p2: 0 l2: 0. Lisp call: ''gc-ensure!'' with: k + 64. r := Lisp call: ''oop-alloc'' with: (Lisp at: ''cls-string'') with: self fmtBytes with: k. Sys op: 21 p1: r + 24 l1: k p2: 0 l2: 0. ^self primReturn: argc v: r]. [#(284 285)] -> [^self wirePrim: n argc: argc]. [300] -> [op := self arg: argc i: 1. t := self arg: argc i: 2. ((self isInt: op) and: [(self intVal: op) = 91]) ifTrue: [^self primReturn: argc v: (self stInt: (self vmwDigest))]. ((self isInt: op) and: [(self intVal: op) = 93]) ifTrue: [^self vmwSnapshotOp: argc]. ((self isInt: op) not or: [(((self intVal: op) = 86 or: [((self intVal: op) = 87) or: [(self intVal: op) = 92]]) not) or: [(self isVmwStr: t) not]]) ifTrue: [^0]. ^self primReturn: argc v: (self stInt: (Sys op: (self intVal: op) p1: t + 24 l1: (self oopSize: t) p2: 0 l2: 0))]. [272] -> [o := self arg: argc i: 1. (self isVmwStr: o) not ifTrue: [^0]. r2 := self vmwSpawn: (self arg: argc i: 1). ^self primReturn: argc v: (r2 < 0 ifTrue: [(Lisp at: ''st-nil'')] ifFalse: [self stInt: r2])]. [273] -> [id := self arg: argc i: 1. m := self arg: argc i: 2. ((self isInt: id) not or: [((self intVal: id) < 0) or: [(self isVmwStr: m) not]]) ifTrue: [^0]. ^self primReturn: argc v: (self stInt: (self vmwSysId: (Lisp at: ''vmw-op-send'') id: (self intVal: id) p: ((m + 24) as: ''Word'') l: (self oopSize: m)))]. [274] -> [id2 := self arg: argc i: 1. ((self isInt: id2) not or: [(self intVal: id2) < 0]) ifTrue: [^0]. k2 := self vmwSysId: (Lisp at: ''vmw-op-recv'') id: (self intVal: id2) p: 0 l: 0. k2 < 0 ifTrue: [^self primReturn: argc v: (self stInt: k2)]. Lisp call: ''gc-ensure!'' with: k2 + 64. s2 := Lisp call: ''oop-alloc'' with: (Lisp at: ''cls-string'') with: self fmtBytes with: k2. Sys op: (Lisp at: ''vmw-op-fetch'') p1: s2 + 24 l1: k2 p2: 0 l2: 0. ^self primReturn: argc v: s2]. [275] -> [id3 := self arg: argc i: 1. detail := argc = 2 ifTrue: [(self arg: argc i: 2) = (Lisp at: ''st-true'')] ifFalse: [0]. (self isInt: id3) not ifTrue: [^0]. ^self primReturn: argc v: (self stInt: (self vmwSysId: (Lisp at: ''vmw-op-state'') id: (self intVal: id3) p: (detail ifTrue: [''1''] ifFalse: [0]) l: (detail ifTrue: [1] ifFalse: [0])))]. [276] -> [id4 := self arg: argc i: 1. (self isInt: id4) not ifTrue: [^0]. ^self primReturn: argc v: (self stInt: (self vmwSysId: (Lisp at: ''vmw-op-kill'') id: (self intVal: id4) p: 0 l: 0))]. [277] -> [id5 := self arg: argc i: 1. (self isInt: id5) not ifTrue: [^0]. bits := self vmwSysId: (Lisp at: ''vmw-op-state'') id: (self intVal: id5) p: 0 l: 0. (bits < 0 or: [(bits bitAnd: 8) = 0]) ifTrue: [^self primReturn: argc v: (Lisp at: ''st-nil'')]. k3 := Sys op: (Lisp at: ''vmw-op-len'') p1: 0 l1: 0 p2: 0 l2: 0. Lisp call: ''gc-ensure!'' with: k3 + 64. s3 := Lisp call: ''oop-alloc'' with: (Lisp at: ''cls-string'') with: self fmtBytes with: k3. Sys op: (Lisp at: ''vmw-op-fetch'') p1: s3 + 24 l1: k3 p2: 0 l2: 0. ^self primReturn: argc v: s3]. [278] -> [id6 := self arg: argc i: 1. k4 := self arg: argc i: 2. ((self isInt: id6) not or: [k4 ~= (Lisp at: ''st-nil'') and: [((self isInt: k4) and: [(self intVal: k4) >= 0]) not]]) ifTrue: [^0]. b2 := Lisp call: ''sb-new''. Lisp call: ''sb-int!'' with: b2 with: (self intVal: id6). Lisp call: ''sb-putc!'' with: b2 with: 32. k4 = (Lisp at: ''st-nil'') ifTrue: [Lisp call: ''sb-putc!'' with: b2 with: 45] ifFalse: [Lisp call: ''sb-int!'' with: b2 with: (self intVal: k4)]. ^self primReturn: argc v: (self stInt: (Sys op: (Lisp at: ''vmw-op-budget'') p1: (Lisp call: ''sb-str'' with: b2) l1: (Lisp call: ''sb-len'' with: b2) p2: 0 l2: 0))]. [279] -> [Lisp at: ''vmw-sealed'' put: 1. ^self primReturn: argc v: (Lisp at: ''st-true'')]. [280] -> [(self isVmwStr: (self arg: argc i: 1)) ifTrue: [Lisp call: ''gc-ensure!'' with: 65536 + (64 * (self oopSize: (self arg: argc i: 1))). e := Lisp call: ''parse-doit-source'' with: (Lisp call: ''oop-cstr'' with: (self arg: argc i: 1)). e = 0 ifTrue: [^self primReturn: argc v: (Lisp call: ''compile-error-array'' with: (Lisp at: ''pe-line'') with: (Lisp at: ''pe-msg''))]. m2 := Lisp call: ''compile-doit-for!'' with: (Lisp at: ''cls-undefined'') with: (Memory at: e + 8) with: (Memory at: e + 16). m2 = 0 ifTrue: [^self primReturn: argc v: (Lisp call: ''compile-error-array'' with: (Lisp at: ''cg-err-line'') with: (Lisp at: ''cg-msg''))]. Lisp call: ''oop-at-put!'' with: m2 with: self mSource with: (self arg: argc i: 1). ^self primReturn: argc v: m2]. ^0]. [281] -> [^self primReturn: argc v: (self stInt: (Lisp at: ''heap-ptr''))]. [282] -> [c := self arg: argc i: 1. c = (self stInt: 5) ifTrue: [Sys trap: 5. ^0]. Sys trap: 4. ^0]. [283] -> [o2 := self arg: argc i: 1. a2 := self arg: argc i: 2. z := self arg: argc i: 3. ((self isVmwStr: o2) not or: [(self isInt: a2) or: [((self oopClass: a2) ~= (Lisp at: ''cls-array'')) or: [(self isInt: z) not]]]) ifTrue: [^0]. items := Lisp call: ''sb-new''. args := Lisp call: ''sb-new''. i := 0. bad := 0. Lisp call: ''sb-int!'' with: items with: (self intVal: z). [i < (self oopSize: a2)] whileTrue: [x := self oopAt: a2 i: i. ((self isVmwStr: x) and: [(self oopClass: x) = (Lisp at: ''cls-symbol'')]) ifTrue: [src := self kernelSource: (Lisp call: ''oop-cstr'' with: x). src ifTrue: [Lisp call: ''sb-putc!'' with: items with: 0. Lisp call: ''sb-puts!'' with: items with: (Lisp call: ''oop-cstr'' with: x). Lisp call: ''sb-putc!'' with: items with: 0. Lisp call: ''sb-puts!'' with: items with: src] ifFalse: [bad := 1]] ifFalse: [(self isVmwStr: x) ifTrue: [Lisp call: ''sb-putc!'' with: items with: 0. Lisp call: ''sb-putc!'' with: items with: 0. Lisp call: ''sb-putn!'' with: items with: x + 24 with: (self oopSize: x)] ifFalse: [bad := 1]]. i := i + 1]. Lisp call: ''sb-puts!'' with: args with: ''fresh ''. Lisp call: ''sb-putn!'' with: args with: o2 + 24 with: (self oopSize: o2). bad ifTrue: [^0]. r3 := Sys op: (Lisp at: ''vmw-op-spawn'') p1: (Lisp call: ''sb-str'' with: args) l1: (Lisp call: ''sb-len'' with: args) p2: (Lisp call: ''sb-str'' with: items) l2: (Lisp call: ''sb-len'' with: items). ^self primReturn: argc v: (r3 < 0 ifTrue: [(Lisp at: ''st-nil'')] ifFalse: [self stInt: r3])]. [297] -> [rcv := self arg: argc i: 0. m3 := self arg: argc i: 1. ((self isInt: rcv) or: [((self oopClass: rcv) ~= (Lisp at: ''cls-array'')) or: [(self isInt: m3) not]]) ifTrue: [^0]. i2 := 0. k5 := self oopSize: rcv. ok := 1. mx := self intVal: m3. [ok and: [i2 < k5]] whileTrue: [e2 := self oopAt: rcv i: i2. ((self isInt: e2) or: [((self oopClass: e2) ~= (Lisp at: ''cls-string'')) or: [(self oopSize: e2) > mx]]) ifTrue: [ok := 0]. i2 := i2 + 1]. ^self primReturn: argc v: (ok ifTrue: [(Lisp at: ''st-true'')] ifFalse: [(Lisp at: ''st-false'')])]} otherwise: [^(Lisp at: ''prim-unknown'')]
+  ]
+  SysRtWorld class >> isImm: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^o bitAnd: 3
+  ]
+  SysRtWorld class >> oopFmt: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^(Memory at: o + 16) bitAnd: 3
+  ]
+  SysRtWorld class >> oopAt: o i: i [
+    <inline>
+    <arg: #o type: ''Oop''>
+    <returns: ''Oop''>
+    ^(Memory at: o + ((i + 3) * 8)) as: ''Oop''
+  ]
+  SysRtWorld class >> stBool: b [
+    <inline>
+    <returns: ''Oop''>
+    ^b ifTrue: [Lisp at: ''st-true''] ifFalse: [Lisp at: ''st-false'']
+  ]
+  SysRtWorld class >> isPtr: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^(o bitAnd: 3) not
+  ]
+  SysRtWorld class >> isInt: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^o bitAnd: 1
+  ]
+  SysRtWorld class >> oopByteAt: o i: i [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^Memory u8At: (o + 24) + i
+  ]
+  SysRtWorld class >> ctxAtPut: o i: i v: v [
+    <inline>
+    <barrier>
+    <arg: #o type: ''Oop''>
+    <arg: #v type: ''Oop''>
+    ^Memory at: o + ((i + 3) * 8) put: v
+  ]
+  SysRtWorld class >> max: a b: b [
+    <inline>
+    ^a > b ifTrue: [a] ifFalse: [b]
+  ]
+  SysRtWorld class >> intVal: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^o >> 1
+  ]
+  SysRtWorld class >> arg: argc i: i [
+    <inline>
+    <returns: ''Oop''>
+    ^self oopAt: (Lisp at: ''ip-ctx'') i: (self argSlot: argc i: i)
+  ]
+  SysRtWorld class >> argSlot: argc i: i [
+    <inline>
+    ^(Lisp at: ''ip-sp'') - ((argc - i) + 1)
+  ]
+  SysRtWorld class >> push: v [
+    <arg: #v type: ''Oop''>
+    self ctxAtPut: (Lisp at: ''ip-ctx'') i: (Lisp at: ''ip-sp'') v: v.
+    Lisp at: ''ip-sp'' put: (Lisp at: ''ip-sp'') + 1
+  ]
+  SysRtWorld class >> oopSize: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^(Memory at: o + 16) >> 8
+  ]
+  SysRtWorld class >> min: a b: b [
+    <inline>
+    ^a < b ifTrue: [a] ifFalse: [b]
+  ]
+  SysRtWorld class >> isFloat: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^(o bitAnd: 7) = 2
+  ]
+  SysRtWorld class >> oopClass: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    <returns: ''Oop''>
+    ^(o bitAnd: 3) = 0 ifTrue: [(Memory at: o) as: ''Oop''] ifFalse: [(o bitAnd: 1) = 1 ifTrue: [Lisp at: ''cls-smallint''] ifFalse: [Lisp at: ''cls-smallfloat'']]
+  ]
+  SysRtWorld class >> oopByteAtPut: o i: i v: v [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^Memory u8At: (o + 24) + i put: v
+  ]
+  SysRtWorld class >> stInt: n [
+    <inline>
+    <returns: ''Oop''>
+    ^((n << 1) bitOr: 1) as: ''Oop''
+  ]
+  SysRtWorld class >> primReturn: argc v: v [
+    <inline>
+    <arg: #v type: ''Oop''>
+    Lisp at: ''ip-sp'' put: (Lisp at: ''ip-sp'') - (argc + 1).
+    self push: v.
+    ^1
+  ]
+  SysRtWorld class >> bootOpItem [ <constant> ^60 ]
+  SysRtWorld class >> fmtBytes [ <constant> ^1 ]
+  SysRtWorld class >> mSource [ <constant> ^8 ]
+  SysRtWorld class >> bootOpFetch [ <constant> ^21 ]
+  SysRtWorld class >> fmtPtr [ <constant> ^0 ]
 ]' ]
 ]
 "requires: LispEnvironment Object String SysCompileError SysCompiler WriteStream"
