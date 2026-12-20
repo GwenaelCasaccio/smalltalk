@@ -27,7 +27,17 @@ else
   cargo build -q --release --bin st
 fi
 printf 'Eval [ Transcript show: SysRuntime objectText ]\n' > "$tmp/runtime.st"
-./target/release/st --no-image "$tmp/runtime.st" > "$tmp/runtime.sysobj"
+# l'objet en place ne se lie plus aux sources Lisp (une fonction qu'il sert a changé d'arité) : un
+# objet de transition est fait avec ces fonctions en Lisp (ST_BOOT_RELINK=1), puis l'objet définitif
+# par le système démarré sur lui (l'objet dépend de la disposition du runtime qui le fait : pas de
+# l'étage 0)
+if ! ./target/release/st --no-image "$tmp/runtime.st" > "$tmp/runtime.sysobj" 2> "$tmp/runtime.err"; then
+  ST_BOOT_RELINK=1 ./target/release/st --no-image "$tmp/runtime.st" > "$tmp/runtime.sysobj"
+  head -c 9 "$tmp/runtime.sysobj" | grep -q "sysobj 1" || { head -5 "$tmp/runtime.sysobj"; exit 1; }
+  cp "$tmp/runtime.sysobj" st/boot/runtime.sysobj
+  cargo build -q --release --bin st
+  ./target/release/st --no-image "$tmp/runtime.st" > "$tmp/runtime.sysobj"
+fi
 head -c 9 "$tmp/runtime.sysobj" | grep -q "sysobj 1" || { head -5 "$tmp/runtime.sysobj"; exit 1; }
 if cmp -s "$tmp/runtime.sysobj" st/boot/runtime.sysobj; then
   echo "runtime.sysobj inchangé"
