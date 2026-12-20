@@ -707,5 +707,24 @@ Le profil par fonction (`--profile-callgrind`, sans JIT des méthodes) mettait l
 - `testRuntimeScreenAgreesWithTheLisp` reçoit le délai de 300 s des autres tests de comparaison. Chaque test compile ses modules (environ 9 milliards d'instructions pour `SysRtJit`, la lenteur du compilateur de #325), et les compilateurs restent en cache dans le test.
 - Le reste est laissé à la CI de la PR.
 
+
 **Page web.** Le tas de la page (32 Mo) a 24 Mo vivants au repos : chaque module ajouté y met son source (≈ 0,7 Mo en tout à la fin de l'étape 8). `wasm/session-smoke.mjs` voyait un GC emballé dans la page qui envoie l'instantané. Le préchauffage de la page (`99-zzwarmup.st`, sous `Platform current isWeb`) retire ces sources par `SysRuntime discardSources` (retrait brut, `primRemoveSelector:`) : le runtime n'en a pas besoin, car l'objet de l'amorçage est compilé et un invariant rompu passe par une table et le Lisp d'origine. Les outils qui les lisent disent qu'elles sont absentes (`SysRuntime hasSources`).
 
+## Étape 8h (#308) : ramasse-miettes, `15-gc`
+
+**Fait.**
+- `SysRtGc` : les 162 fonctions de `15-gc.lisp` que traduit le traducteur. Les petites, que le Lisp inline (barrière, `wb!`, `gc-check!`…), restent en Lisp comme dans les autres modules.
+- **Module typé en mots.** Le collecteur manipule des adresses d'objets qu'il déplace lui-même ; les effets que vérifie le typage (points sûrs, racines, barrière) n'y ont pas de sens, comme le lint du Lisp l'exemptait par les déclarations de `15-gc`.
+  - Les aides inlinées du module (`oopAt:i:`, `stInt:`, `oopClass:`, `fwd:`, `stBool:`) rendent des mots.
+  - Les racines qui y entrent (`ip-proc`, `ip-ctx`, `st-true`…) sont converties explicitement.
+  - Le typage automatique, qui traitait les adresses en Oop, faisait passer les problèmes de 74 à 160 ; en mots il en reste 0.
+- `probe-gc-move!` était inliné (sans code) dans la copie ; le module l'appelle maintenant par son nom, comme `lookup` et `do-return!` appellent leurs sondes. Une sonde posée le redéfinit toujours.
+
+**Mesures** (instructions par unité, ligne de base entre parenthèses) : gc 1 839 (1 815, +1,3 %), dictionary 12 782 (12 539, +1,9 %), strings 5 381 (5 308, +1,4 %), identity 11 079 (11 010), collection 2 829 (2 813), blocks 2 408 (2 385), accessors 2 126 (2 080, +2,2 %).
+
+**Tests** :
+- `testRuntimeGcAgreesWithTheLisp` : la même charge, avec le module puis avec le Lisp d'origine, donne des résultats identiques. Elle couvre les collectes mineures, les survivants, les collectes complètes par étapes et d'un bloc, un gros objet, `become:` et les références des vieux vers les jeunes.
+- `lispprobes` : `testEmptyPointsLeaveNoCode` devient `testProbePointsAreCalledByTheModules`, puisque les trois points sont appelés par les modules.
+- `syslisp` :
+  - le compilateur de chaque test de comparaison n'est plus gardé en cache : le code des modules vit hors du tas, et les arbres de compilation faisaient déborder le tas du harnais (64 Mo).
+- Variantes du GC lancées sur la PR (`variantes.yml`) ; le reste est laissé à la CI.
