@@ -538,4 +538,6 @@ Les tests qui comparaient les deux compilateurs (`36-stscanner`, `36-float-liter
 
 **Inventaire.** `VmWorld class >> compileRequest:` (7d) nommait `StCompiler` et faisait passer le cliquet `#serviceMethods` à 826 pour un plafond de 825. La méthode est passée dans `StCompiler class` : ses deux appelants nommaient déjà un service, ils ne comptent pas de plus.
 
+**Bancs.** La ligne de base (`bench/baseline.txt`) a été réécrite d'après le job des bancs de #339, une fois la 7e fusionnée. Les bancs ne comptent plus la compilation de leur source (7e). Les écarts vont de −3 % à −26 % (`stcompile` −26 %, `loop` −16 %, `strings` −14 %, `composite` et `gc` −12 %).
+
 **Reste pour l'étape 10.** Un conteneur démarré sur un noyau réduit qui n'a pas `84-st*` n'a pas de `StLoader`. Son `st-compiler` reste à 0 et ses primitives de compilation passent encore par le compilateur Lisp. Avant de retirer le compilateur, les noyaux réduits devront emporter le compilateur Smalltalk, ou ne plus compiler.
