@@ -105563,7 +105563,7 @@ int 2
 sym say:
 end
 endclass
-file 88-jobs.st 18276 17268057
+file 88-jobs.st 18974 641987095
 class extend Object - 2 -
 method i
 cm 0 0 3 -1000002 isJob Object 0 0
@@ -106253,11 +106253,11 @@ code 06060f00000d12
 sym signal
 end
 method i
-cm 0 5 6 0 pull Job 0 24
-src at 7862 8638
-lines 0 3 13 4 17 5 22 6 39 7 80 8 89 9 106 10 134 11 150 12 168 13 201 14 216 15 231 16 258 17 274 18
-temps o e st p more
-code 0604150b00001101140c00010d0209040d050415c7000700040106000f020004030f040309000d05000f050015330001144f00060d021a060915400001144700060705000f07010d060905000f07010d0605155900011485000700040106000f020004080f040309010d05010f050015760001148500060805010f07010d060a05010f07010d0700040906000f0200010f0a0309020d0502040b1a0c0215a60000110114a700010d060d020f0d0115c0000502040e1c0f01040b1a100714c1000309040d141100010d050204111c0f01040b1a10070a0b0d050204121c0f01040b1a10070a0c0d06020f130015fe00050204141c0f01040b1a150614ff00031528010700041606000f0200010f0a0309030d0503040b1a0c02152101041714230105030a02142901010d12
+cm 0 6 6 0 pull Job 0 25
+src at 7940 9336
+lines 0 3 13 4 17 5 21 6 26 7 43 8 88 9 97 10 114 11 146 12 162 13 195 14 228 15 280 16 295 17 310 18 337 19 341 20 357 21 381 26
+temps o e st p more fresh
+code 0604150b00001101140c00010d0309050d0209040d050415e2000700040106000f020004030f040309000d05000f0500153700011457000209050d060d021a060915480001144f00060705000f07010d060905000f07010d0605156100011491000700040106000f020004080f040309010d05010f0500157e00011491000209050d060805010f07010d060a05010f07010d0700040906000f0200010f0a0309020d0502040b1a0c0215c100050515b90006060f0d0014ba00010d00110114c200010d060d020f0e0115db000502040f1c1001040b1a110714dc000309040d141500010d060b050204121c1001040b1a11070f0e01160c01060c050204131c1001040b1a11070f0e01140d0102151601020905141701010d050204121c1001040b1a11070a0b0d050204131c1001040b1a11070a0c0d06020f1400154d01050204151c1001040b1a1606144e0103157b010209050d0700041706000f0200010f0a0309030d0503040b1a0c02157401041814760105030a02147c01010d0505158a0106060f0d00148b01010d12
 global Fs
 int 40
 sym printString
@@ -106271,6 +106271,7 @@ int 41
 sym sys:a:b:
 int 0
 sym <
+sym signal
 sym ~~
 int 6
 sym bitAnd:
@@ -106285,7 +106286,7 @@ int 255
 end
 method i
 cm 0 0 3 0 refresh Job 0 1
-src at 8641 8662
+src at 9339 9360
 lines 0 1
 temps
 code 000f00000d12
@@ -106293,7 +106294,7 @@ sym pull
 end
 method i
 cm 0 0 3 0 isRunning Job 0 2
-src at 8665 8703
+src at 9363 9401
 lines 0 1
 temps
 code 000f00000d06020f01001112
@@ -106302,7 +106303,7 @@ sym isNil
 end
 method i
 cm 0 0 3 0 isDone Job 0 2
-src at 8757 8821
+src at 9455 9519
 lines 0 1
 temps
 code 000f00000d06020f0100151b00060b151700060c14180003141c00031112
@@ -106311,7 +106312,7 @@ sym notNil
 end
 method i
 cm 0 0 3 0 status Job 0 1
-src at 8824 8853
+src at 9522 9551
 lines 0 1
 temps
 code 000f00000d06021112
@@ -106319,7 +106320,7 @@ sym pull
 end
 method i
 cm 0 0 3 0 output Job 0 2
-src at 8989 9027
+src at 9687 9725
 lines 0 1
 temps
 code 000f00000d06070f01001112
@@ -106328,7 +106329,7 @@ sym contents
 end
 method i
 cm 0 0 3 0 errorOutput Job 0 2
-src at 9030 9073
+src at 9728 9771
 lines 0 1
 temps
 code 000f00000d06080f01001112
@@ -106337,7 +106338,7 @@ sym contents
 end
 method i
 cm 0 1 3 0 readAvailable Job 0 3
-src at 9125 9202
+src at 9823 9900
 lines 0 1
 temps s
 code 000f00000d06090f010009000d06090f02000d05001112
@@ -106347,7 +106348,7 @@ sym reset
 end
 method i
 cm 0 1 3 0 errorAvailable Job 0 3
-src at 9205 9283
+src at 9903 9981
 lines 0 1
 temps s
 code 000f00000d060a0f010009000d060a0f02000d05001112
@@ -106357,7 +106358,7 @@ sym reset
 end
 method i
 cm 0 0 3 0 newOutput Job 0 1
-src at 9286 9319
+src at 9984 10017
 lines 0 1
 temps
 code 000f00001112
@@ -106365,7 +106366,7 @@ sym readAvailable
 end
 method i
 cm 1 0 6 0 write: Job 0 10
-src at 9339 9481
+src at 10037 10179
 lines 0 2 41 3
 temps aString
 code 0700040106000f020005000f030304041a05021527000706060104070f08010f09011101142800010d05001112
@@ -106382,7 +106383,7 @@ sym signal:
 end
 method i
 cm 0 0 6 0 closeInput Job 0 4
-src at 9484 9534
+src at 10182 10232
 lines 0 1
 temps
 code 0700040106000f0200010f03030d12
@@ -106393,7 +106394,7 @@ sym sys:a:b:
 end
 method i
 cm 1 0 4 0 waitUntil: Job 0 8
-src at 9953 10170
+src at 10651 10868
 lines 0 2 8 3 16 4 35 5
 temps aBlock
 code 060604000f01010d070217030f04010d05000f050016210006060f06000d140000010d070217070f04010d12
@@ -106431,7 +106432,7 @@ end
 end
 method i
 cm 0 0 4 0 wait Job 0 2
-src at 10173 10218
+src at 10871 10916
 lines 0 1
 temps
 code 0017000f01010d001112
@@ -106447,7 +106448,7 @@ sym waitUntil:
 end
 method i
 cm 1 1 5 0 wait: Job 0 17
-src at 10289 10663
+src at 10987 11361
 lines 0 3 13 4 21 5 29 6 53 7 79 8 87 9
 temps ms end
 code 07000f010005001a020009010d060604030f04010d070517060f07010d000f080016310007000f010005011a090514320002164d000606050107000f01001a0a01040b0f0c010f0d010d140d00010d0705170e0f07010d000f0f000f10001112
@@ -106494,7 +106495,7 @@ sym not
 end
 method i
 cm 0 2 6 0 nextLine Job 0 17
-src at 10736 11210
+src at 11434 11908
 lines 0 4 7 5 15 6 31 7 46 8 52 9 71 10 94 11
 temps s i
 code 0017000f01010d06090f020009000d05000f0300151d00011101141e00010d0500070404050f06010f070109010d06090f08000d050104091a0a0615450005001101144600010d060905000501040b1a0c0005001c0d000f0e020f0f010d0500040b0501040b1a10010f0e021112
@@ -106531,7 +106532,7 @@ sym -
 end
 method i
 cm 0 0 3 0 upToEnd Job 0 2
-src at 11263 11305
+src at 11961 12003
 lines 0 1
 temps
 code 000f00000d000f01001112
@@ -106540,7 +106541,7 @@ sym readAvailable
 end
 method i
 cm 0 1 4 0 nextChunk Job 0 4
-src at 11376 11564
+src at 12074 12262
 lines 0 3 4 4 11 5 18 6
 temps s
 code 020a0d0d0017000f01010d000f020009000d05000f0300151e000114200005001112
@@ -106562,14 +106563,14 @@ sym isEmpty
 end
 method i
 cm 0 0 3 -1000001 isStreamSource Job 0 0
-src at 11620 11644
+src at 12318 12342
 lines 0 1
 temps
 code 021112
 end
 method i
 cm 0 0 5 0 echoUntilDone Job 0 3
-src at 12029 12094
+src at 12727 12792
 lines 0 1
 temps
 code 00070007010f02021112
@@ -106579,7 +106580,7 @@ sym echoUntilDone:bytes:
 end
 method i
 cm 2 5 5 0 echoUntilDone:bytes: Job 0 11
-src at 12097 13435
+src at 12795 14133
 lines 0 3 14 4 29 21 34 22 51 23 63 24 73 25
 temps maxLines maxBytes shown lines cut nl show
 code 040009020d040009030d0309040d0701070204030f04010f050109050d170609060d0506000f07000f04010d000f0800163d000017090f0a010d142200010d0506000f07000f04010d05021112
@@ -106646,7 +106647,7 @@ sym waitUntil:
 end
 method i
 cm 0 0 4 0 follow Job 0 8
-src at 13516 13752
+src at 14214 14450
 lines 0 2 23 3 35 4 51 5
 temps
 code 0700000f01000f02010d07030f04000d000f05001621000017060f07010d140000010d0700000f01000f02010d07030f04000d001112
@@ -106672,7 +106673,7 @@ sym waitUntil:
 end
 method i
 cm 0 0 6 0 kill Job 0 6
-src at 13755 13828
+src at 14453 14526
 lines 0 1
 temps
 code 06020f00001519000701040206000f030004040f0503141a00010d001112
@@ -106685,7 +106686,7 @@ sym sys:a:b:
 end
 method i
 cm 0 0 6 0 forget Job 0 7
-src at 13921 14027
+src at 14619 14725
 lines 0 1
 temps
 code 06040f0000151200000f01000f000014130003152b000702040306000f040004050f06030d020a04142c00010d12
@@ -106699,7 +106700,7 @@ sym sys:a:b:
 end
 method i
 cm 0 0 4 0 succeeded Job 0 4
-src at 14030 14065
+src at 14728 14763
 lines 0 1
 temps
 code 000f00000f010004021a03061112
@@ -106710,7 +106711,7 @@ sym =
 end
 method i
 cm 0 0 6 0 result Job 0 6
-src at 14068 14201
+src at 14766 14899
 lines 0 1
 temps
 code 000f00000d070106070f0200060206010f03030e06080f02000f04010d0f05001112
@@ -106723,7 +106724,7 @@ sym yourself
 end
 method i
 cm 0 0 3 0 lines Job 0 3
-src at 14204 14242
+src at 14902 14940
 lines 0 1
 temps
 code 000f00000f01000f02001112
@@ -106733,7 +106734,7 @@ sym splitLines
 end
 method i
 cm 0 0 3 0 asPipeInput Job 0 2
-src at 14245 14278
+src at 14943 14976
 lines 0 1
 temps
 code 000f00000f01001112
@@ -106742,7 +106743,7 @@ sym output
 end
 method i
 cm 0 0 4 0 statusString Job 0 8
-src at 14281 14418
+src at 14979 15116
 lines 0 2
 temps
 code 000f0000150c000401142500060204021a0306151b000404142500040506020f06000f07011112
@@ -106757,7 +106758,7 @@ sym ,
 end
 method i
 cm 1 0 5 0 printOn: Job 0 8
-src at 14421 14578
+src at 15119 15276
 lines 0 1
 temps aStream
 code 05000e04000f01010d0e06000f02010d0e04030f01010d0e06010f01010d0e04040f01010d0e000f05000f01010d04060f07010d12
@@ -106772,7 +106773,7 @@ sym nextPut:
 end
 method i
 cm 0 1 5 0 shellRow Job 0 13
-src at 14581 14795
+src at 15279 15493
 lines 0 3 7 4
 temps s
 code 000f000009000d040106000f02000f030104040f0301050004051a0606152a00070705000f0801144500050004091a0606153e00070705000f0a01144500070705000f0b010f0301040c0f030106010f03011112
@@ -106792,18 +106793,18 @@ str 2020
 end
 method i
 cm 0 0 3 0 shellString Job 0 1
-src at 14798 14828
+src at 15496 15526
 lines 0 1
 temps
 code 000f00001112
 sym shellRow
 end
 endclass
-class define PipeStage Object 317 -
+class define PipeStage Object 326 -
 ivars job upstream pump
 method c
 cm 1 0 4 0 on: PipeStage 1 2
-src at 15416 15456
+src at 16114 16154
 lines 0 1
 temps aJob
 code 000f000005000f01011112
@@ -106812,49 +106813,49 @@ sym setJob:
 end
 method i
 cm 1 0 3 -1000 setJob: PipeStage 0 0
-src at 15459 15487
+src at 16157 16185
 lines 0 1
 temps aJob
 code 05000a000d12
 end
 method i
 cm 2 0 3 0 upstream:pump: PipeStage 0 0
-src at 15549 15623
+src at 16247 16321
 lines 0 1
 temps aSource aProcess
 code 05000a010d05010a020d12
 end
 method i
 cm 0 0 3 -2 job PipeStage 0 0
-src at 15626 15638
+src at 16324 16336
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -3 upstream PipeStage 0 0
-src at 15641 15663
+src at 16339 16361
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 3 -4 pump PipeStage 0 0
-src at 15666 15680
+src at 16364 16378
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 0 0 3 -1000001 isStreamSource PipeStage 0 0
-src at 15683 15707
+src at 16381 16405
 lines 0 1
 temps
 code 021112
 end
 method i
 cm 0 0 4 0 nextChunk PipeStage 0 3
-src at 15710 15766
+src at 16408 16464
 lines 0 1
 temps
 code 170017010f02011112
@@ -106878,7 +106879,7 @@ sym ifCurtailed:
 end
 method i
 cm 0 1 4 0 result PipeStage 0 4
-src at 15769 15845
+src at 16467 16543
 lines 0 1
 temps r
 code 170017010f020109000d06000f03000d05001112
@@ -106903,7 +106904,7 @@ sym forget
 end
 method i
 cm 0 1 4 0 abort PipeStage 0 7
-src at 15910 16070
+src at 16608 16768
 lines 0 3 9 4 44 5 50 6
 temps p
 code 060209000d010a020d05000f0000151e00050007010f02000f0301141f0003152a0005000f0400142b00010d06000f05000d000f06000d12
@@ -106917,7 +106918,7 @@ sym abortUpstream
 end
 method i
 cm 0 1 3 0 abortUpstream PipeStage 0 2
-src at 16073 16159
+src at 16771 16857
 lines 0 1
 temps u
 code 060109000d010a010d05000f000015150001141a0005000f01000d12
@@ -106926,7 +106927,7 @@ sym abortPipe
 end
 method i
 cm 0 0 3 0 abortPipe PipeStage 0 1
-src at 16162 16186
+src at 16860 16884
 lines 0 1
 temps
 code 000f00000d12
@@ -106934,14 +106935,14 @@ sym abort
 end
 method i
 cm 0 0 3 0 pumpDone PipeStage 0 0
-src at 16209 16233
+src at 16907 16931
 lines 0 1
 temps
 code 010a020d12
 end
 method i
 cm 0 0 3 0 asPipeInput PipeStage 0 2
-src at 16236 16271
+src at 16934 16969
 lines 0 1
 temps
 code 000f00000f01001112
@@ -106950,7 +106951,7 @@ sym output
 end
 method i
 cm 0 0 3 0 output PipeStage 0 2
-src at 16274 16304
+src at 16972 17002
 lines 0 1
 temps
 code 000f00000f01001112
@@ -106959,7 +106960,7 @@ sym output
 end
 method i
 cm 0 0 3 0 status PipeStage 0 2
-src at 16307 16337
+src at 17005 17035
 lines 0 1
 temps
 code 000f00000f01001112
@@ -106968,7 +106969,7 @@ sym status
 end
 method i
 cm 0 0 3 0 lines PipeStage 0 2
-src at 16340 16368
+src at 17038 17066
 lines 0 1
 temps
 code 000f00000f01001112
@@ -106977,7 +106978,7 @@ sym lines
 end
 method i
 cm 0 0 3 0 isSilentResult PipeStage 0 2
-src at 16371 16417
+src at 17069 17115
 lines 0 1
 temps
 code 000f00000f01001112
@@ -106986,7 +106987,7 @@ sym isSilentResult
 end
 method i
 cm 0 0 3 0 shellString PipeStage 0 2
-src at 16420 16460
+src at 17118 17158
 lines 0 1
 temps
 code 000f00000f01001112
@@ -106995,7 +106996,7 @@ sym shellString
 end
 method i
 cm 0 0 3 0 displayString PipeStage 0 1
-src at 16463 16493
+src at 17161 17191
 lines 0 1
 temps
 code 000f00001112
@@ -107003,7 +107004,7 @@ sym output
 end
 method i
 cm 1 0 5 0 printOn: PipeStage 0 5
-src at 16496 16587
+src at 17194 17285
 lines 0 1
 temps aStream
 code 05000e04000f01010d0e06000f02000f01010d04030f04010d12
@@ -107014,10 +107015,10 @@ char 41
 sym nextPut:
 end
 endclass
-class define Jobs Command 351 -
+class define Jobs Command 360 -
 method i
 cm 0 0 3 -1000003 helpText Jobs 0 1
-src at 16618 16699
+src at 17316 17397
 lines 0 1
 temps
 code 04001112
@@ -107025,7 +107026,7 @@ str 6a6f627320202020206c69737420746865206261636b67726f756e64206a6f62732028736565
 end
 method i
 cm 0 0 3 0 value Jobs 0 2
-src at 16702 16720
+src at 17400 17418
 lines 0 1
 temps
 code 07000f01001112
@@ -107033,10 +107034,10 @@ global Job
 sym all
 end
 endclass
-class define JobCmd Command 356 -
+class define JobCmd Command 365 -
 method i
 cm 0 0 3 -1000003 helpText JobCmd 0 1
-src at 16753 17226
+src at 17451 17924
 lines 0 1
 temps
 code 04001112
@@ -107044,7 +107045,7 @@ str 6a6f622061743a206e20202020202020202020746865206a6f62206e756d626572206e0a2020
 end
 method i
 cm 0 0 3 0 value JobCmd 0 1
-src at 17229 17253
+src at 17927 17951
 lines 0 1
 temps
 code 000f00001112
@@ -107052,7 +107053,7 @@ sym helpText
 end
 method i
 cm 1 0 4 0 at: JobCmd 0 2
-src at 17256 17276
+src at 17954 17974
 lines 0 1
 temps n
 code 070005001c01011112
@@ -107061,7 +107062,7 @@ sym at:
 end
 method i
 cm 1 0 4 0 wait: JobCmd 0 3
-src at 17279 17308
+src at 17977 18006
 lines 0 1
 temps n
 code 070005001c01010f02001112
@@ -107071,7 +107072,7 @@ sym wait
 end
 method i
 cm 1 0 4 0 kill: JobCmd 0 3
-src at 17311 17340
+src at 18009 18038
 lines 0 1
 temps n
 code 070005001c01010f02001112
@@ -107081,7 +107082,7 @@ sym kill
 end
 method i
 cm 1 0 4 0 output: JobCmd 0 3
-src at 17343 17376
+src at 18041 18074
 lines 0 1
 temps n
 code 070005001c01010f02001112
@@ -107091,7 +107092,7 @@ sym output
 end
 method i
 cm 1 0 4 0 follow: JobCmd 0 3
-src at 17379 17412
+src at 18077 18110
 lines 0 1
 temps n
 code 070005001c01010f02001112
@@ -107101,7 +107102,7 @@ sym follow
 end
 method i
 cm 0 0 3 0 prune JobCmd 0 2
-src at 17415 17435
+src at 18113 18133
 lines 0 1
 temps
 code 07000f01001112
@@ -107109,10 +107110,10 @@ global Job
 sym prune
 end
 endclass
-class extend Run - 374 -
+class extend Run - 383 -
 method i
 cm 1 0 5 0 background: Run 0 2
-src at 17454 17507
+src at 18152 18205
 lines 0 1
 temps line
 code 00050004000f01021112
@@ -107121,7 +107122,7 @@ sym background:stdin:
 end
 method i
 cm 2 1 5 0 background:stdin: Run 0 7
-src at 17510 17686
+src at 18208 18384
 lines 0 3 9 4 31 5
 temps line text words
 code 0005000f000109020d05020f0100151d00070204030f04011101141e00010d0705050205010f06021112
@@ -107135,7 +107136,7 @@ sym start:stdin:
 end
 method i
 cm 2 1 5 0 background:args: Run 0 8
-src at 17689 17844
+src at 18387 18542
 lines 0 3 16 4 24 5
 temps c list argv
 code 07000f010009020d050205000f02010d050117030f04010d0705050204060f07021112
@@ -107158,8 +107159,8 @@ end
 endclass
 eval
 cm 0 0 5 0 doit UndefinedObject 0 10
-src at 17854 17980
-lines 0 391 13 392 26 393
+src at 18552 18678
+lines 0 400 13 401 26 402
 temps
 code 0700040107020f03001c04020d0700040507060f03001c04020d0700040717080f090211
 global Smalltalk
@@ -107173,7 +107174,7 @@ int 19
 block
 cm 0 0 3 0 . UndefinedObject 0 2
 src -
-lines 0 393
+lines 0 402
 temps
 code 07000f010013
 global Job
