@@ -434,6 +434,11 @@
               (set! st-input-sem 0)
               (st-retune!))))))
 
+; octets alloués par le processus p depuis sa dernière attente, en SmallInteger (0 s'il n'a rien noté)
+(define (proc-allocated p)
+  (let ((a (oop-at p proc-alloc)))
+    (if (int? a) a (st-int 0))))
+
 (define (run-prim3! n argc)
   (let ((rcv (arg! argc 0)))
     (case n
@@ -581,7 +586,7 @@
        (if (and (proc-obj? rcv) (> (oop-size rcv) proc-budget))
            (begin
              (if (= rcv ip-proc) (alloc-attribute!))
-             (prim-return! argc (let ((a (oop-at rcv proc-alloc))) (if (int? a) a (st-int 0)))))
+             (prim-return! argc (proc-allocated rcv)))
            0))
       ((309)
        ; Process>>primSetVat: aVat (nil = l'hôte) : pour un processus neuf (suspendu, jamais

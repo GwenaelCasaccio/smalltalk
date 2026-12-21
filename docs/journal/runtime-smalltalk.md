@@ -861,3 +861,37 @@ Restent en Lisp, hors du compilateur et du chargement :
 - `--opstats` et `tests/profiler.rs` ; programmes `87-prof*`, suite `profil` ;
 - programmes `89-domain`, `88-vatquota`, `88-vatretained-gc`, `24-heapwalks`, `62-db-codec`, `63-db-log`, `99-vmworld*` ;
 - fuzz court (`--features fuzz`), points fixes.
+
+## Étape 10c (#310) : tables de primitives et gestionnaires dans leurs modules
+
+**Fait.** Ces fonctions passent dans `SysRtSched` :
+- `st-retune!` : gestionnaires de la table des bytecodes ;
+- `prim-dispatch-init!` : table des groupes de primitives, rangée par adresses `#runPrim…` et `Lisp addressOf:` ;
+- `run-prim-dispatch!` : chemin de chaque primitive ;
+- `run-prim3!` (3 936 instructions) et `run-prim6!`.
+
+`op-h-jit` passe dans `SysRtJit`.
+
+Deux formes Lisp sont réécrites par des aides, parce que le traducteur introduisait un temporaire au milieu d'une expression :
+- `proc-allocated` : un `let` dans un argument ;
+- `op-h-jit-run` : l'appel indirect `(call ip-jit)`, qui devient `fn value` sur un local.
+
+Dans `op-h-jit`, le contexte `c` n'est gardé que pour une comparaison valable tant que `gc-moves` n'a pas changé : il est déclaré comme un mot.
+
+Les petites `run-prim-group!`, `op-h-jit-run` et `op-h-jit` restent inlinées par le Lisp ; l'étape 10e s'en occupe.
+
+**Mesures** (instructions par unité, écart à la ligne de base, cumulé depuis 8f) :
+
+| Banc | Écart |
+|---|---|
+| `dictionary` | +2,1 % (+0,2 % pour 10c) |
+| `strings` | +1,8 % |
+| `fib` | +0,9 % |
+| `numbers` | +0,4 % |
+| `desktop` | +1,5 % |
+
+**Tests** :
+- lint, programmes `31-process*`, `59-step*`, `82-ports*`, `88-rpc*`, `88-vat*`, `89-vat*` ;
+- suites des processus, des sémaphores et des capacités ;
+- `31-*` sous `ST_JIT_THRESHOLD=1` ;
+- points fixes, `tests/shell.rs`.

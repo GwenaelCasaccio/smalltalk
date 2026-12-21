@@ -50,11 +50,15 @@
   (set! ip-jit (- -2 (int-val (oop-at m m-jit))))
   (set! ip-code stjit-trap))
 
+; appelle le code compilé fn (sans argument) : 0 hors d'une de ses entrées
+(define (op-h-jit-run fn)
+  (call fn))
+
 ; gestionnaire de stjit-op : le code compilé à ip-pc ; hors d'une de ses entrées (contexte arrêté
 ; entre deux bytecodes avant la compilation), un bytecode interprété depuis le vrai code
 (define (op-h-jit)
   (set! ip-pc (- ip-pc 1))
-  (if (= (call ip-jit) 0)
+  (if (= (op-h-jit-run ip-jit) 0)
       (let ((c ip-ctx) (moves gc-moves))
         (set! ip-code (+ (oop-at (oop-at ip-ctx c-method) m-code) 24))
         (call (aref op-table (fetch!)))
