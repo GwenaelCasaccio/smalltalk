@@ -991,3 +991,44 @@ La comparaison est cachée du temps virtuel et des budgets (`CLOCK_HIDE`).
 - programme `tests/stl/43-stjit-asm.st` (voie directe au seuil 1, aucun texte refusé) ;
 - famille `43-` et programmes `85-` (optimiseur à 1) en voie 3 ;
 - suites `kernelunits` et `inventory` ; lint ; `SysLispTest` avec le nouveau module.
+
+## Étape 10f-2 (#310) : émetteur direct par défaut, flot de jetons
+
+**Fait.** La voie directe est maintenant la voie par défaut (`stjit-emit` à 1 ; harnais : `ST_JIT_EMIT` à 1). Un texte refusé par l'émetteur passe encore par le service, mais aucun ne l'a été dans les mesures ni dans les programmes en voie 3.
+
+**Flot de jetons.** L'émetteur ne relit plus le texte. Le générateur l'écrit toujours par fragments (`sj:`, `sjn:`), et `SysRtAsm` reçoit en même temps un flot de jetons : `(`, `)`, case de la table des symboles, entier, nom hors de la table.
+- Chaque fragment littéral est découpé une seule fois. Le découpage est gardé en cache, à correspondance directe par l'adresse du fragment, et son texte est comparé à chaque usage.
+- Un nombre (`sjn:`) et les bouts de nom collés de part et d'autre d'un fragment (`y` puis 3 donnent `y3`) se recollent dans un petit tampon, puis deviennent un jeton.
+- Les noms des fragments et des locaux entrent dans la table et n'en sortent plus (texte copié). Leur nombre est borné : les fragments du générateur et les noms de locaux. Une liaison locale ne fait que changer la valeur de la case et la remettre.
+- Le point de retour du générateur (boucle structurée abandonnée, `sjSloop`) note aussi la position du flot (`stjit-asm-mark` et `stjit-asm-rewind`).
+- `sj!` et `sjn!` sont assez petites pour que le Lisp les inline : elles restent donc en Lisp au lien de l'objet, et le code du module les appelle par leur nom. Les crochets du flot sont dans les deux versions. Le JIT en mode Lisp ouvre le flot coupé (`stjit-asm-begin 0`).
+- Les sauts sont notés à l'émission et résolus à la fin, sans reparcourir le code.
+
+**Mesures.** Comparaison des deux voies au seuil 1, sur `w1`, `collection`, `dictionary`, `strings`, `blocks`, `numbers` et `loop`, puis avec l'optimiseur à 1 sur `numbers` et `ocollection` : aucun écart, aucun texte refusé.
+
+Bancs (instructions par unité, `bench/run.sh`) :
+
+| banc | service | voie directe |
+|---|---|---|
+| loop | 322 | 345 |
+| numbers | 41 993 | 42 837 |
+| ocollection | 1 556 | 1 614 |
+
+Les autres bancs mesurés ne bougent pas : leurs méthodes n'atteignent pas le seuil du JIT pendant le banc.
+
+L'écart n'est pas un ralentissement. C'est la traduction, désormais comptée : l'op 66 la faisait en une instruction, sans facturer le travail du compilateur Rust. Une traduction coûte environ 350 000 instructions, presque toutes dans le pliage, les nœuds et l'assemblage, car un banc court ne traduit qu'une ou deux méthodes et le cache est froid.
+
+En cycles réels (`perf stat -r 5`, cœur fixé), les deux voies se valent :
+
+| banc | écart |
+|---|---|
+| loop | −0,8 % |
+| numbers | −7 % |
+| ocollection | +0,2 % |
+
+La ligne de base des bancs est réécrite pour cette raison.
+
+**Tests** :
+- programmes `43-*`, `4*` et `6*` en voie 3 au seuil 1 (le tampon des noms hors de la table débordait à la première traduction d'une grande méthode dans un conteneur : il s'étend maintenant par morceaux) ;
+- lint ;
+- le reste passe à la CI.

@@ -120,11 +120,11 @@ fn st_jit() -> u64 {
         .map_or(0, |t| t + 1)
 }
 
-/// ST_JIT_EMIT=n : voie de la traduction des méthodes (st/31-stjit.lisp, `stjit-emit`) : 0 (défaut)
-/// service de compilation de la VM, 1 émetteur direct (SysRtAsm), 2 les deux comparés, 3 de même avec
+/// ST_JIT_EMIT=n : voie de la traduction des méthodes (st/31-stjit.lisp, `stjit-emit`) : 0 service de
+/// compilation de la VM, 1 (défaut) émetteur direct (SysRtAsm, le service en repli d'un texte refusé), 2 les deux comparés, 3 de même avec
 /// arrêt au premier écart (job `jit` de la CI, avec `ST_JIT_THRESHOLD=1`).
 fn st_emit() -> u64 {
-    std::env::var("ST_JIT_EMIT").ok().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0)
+    std::env::var("ST_JIT_EMIT").ok().and_then(|s| s.parse::<u64>().ok()).unwrap_or(1)
 }
 
 /// ST_OPT_THRESHOLD=n : optimiseur adaptatif (st/kernel/85-optimizer.st ; une activation de méthode

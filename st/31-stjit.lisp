@@ -73,10 +73,10 @@
 ; mise au point : chemin d'un fichier où ajouter le texte de chaque méthode compilée (0 : aucun)
 (define stjit-dump 0)
 ; voie de la traduction (SysRtJit stjitCompile:) : 0 service de la VM (op 66), 1 émetteur direct
-; (SysRtAsm, st/kernel/99-xsystemzruntime.st), 2 les deux comparés (stjit-asm-diffs : traductions
+; (SysRtAsm, st/kernel/99-xsystemzruntime.st ; voie par défaut, le service en repli d'un texte refusé), 2 les deux comparés (stjit-asm-diffs : traductions
 ; différentes ; stjit-asm-refused : textes que l'émetteur direct refuse), 3 de même, arrêt au premier
 ; écart (harnais : ST_JIT_EMIT)
-(define stjit-emit 0)
+(define stjit-emit 1)
 (define stjit-asm-diffs 0)
 (define stjit-asm-refused 0)
 ; émetteur direct : traduction ajoutée au code (entrée, ou -1 : texte refusé) ; vérification de la
@@ -85,6 +85,12 @@
 ; lien de l'objet de l'amorçage les garderait en Lisp)
 (define (stjit-asm-unit src n) (return -1))
 (define (stjit-asm-check src n e) (return -1))
+; flot de jetons de l'émetteur direct, écrit avec le texte (SysRtJit sj:, sjn:)
+(define (stjit-asm-begin on) (return 0))
+(define (stjit-asm-frag s) (return 0))
+(define (stjit-asm-num n) (return 0))
+(define (stjit-asm-mark) (return 0))
+(define (stjit-asm-rewind m) (return 0))
 (define stjit-failures 0)
 (define stjit-buf 0)
 (define stjit-args 0)
@@ -363,8 +369,9 @@
   (set! ip-sp sp)
   (must-be-boolean! v pc))
 
-(define (sj! s) (sb-puts! stjit-buf s))
-(define (sjn! n) (sb-int! stjit-buf n))
+; texte de la traduction, et flot de jetons de l'émetteur direct quand il sert (SysRtAsm)
+(define (sj! s) (if stjit-emit (stjit-asm-frag s)) (sb-puts! stjit-buf s))
+(define (sjn! n) (if stjit-emit (stjit-asm-num n)) (sb-int! stjit-buf n))
 
 ; --- pile symbolique du bloc en cours : genre et argument de chaque case (genre 0 : la valeur est
 ; dans le contexte) ; les autres genres sont des valeurs qu'aucun bytecode avant leur usage ne peut
@@ -1225,6 +1232,7 @@
     (set! stjit-base (+ c-fixed (+ (meth-nargs m) (meth-ntemps m))))
     (set! stjit-lits (oop-at m m-lits))
     (sb-reset! stjit-buf)
+    (stjit-asm-begin 0)
     (sj! "(define (stjit-f") (sjn! stjit-compiled)
     (set! stjit-sites 0)
     ; blocs atteignables et régions des boucles d'abord (les locaux de l'en-tête en dépendent)
