@@ -961,7 +961,7 @@ Object subclass: SysRuntime [
     ^a < b ifTrue: [a] ifFalse: [b]
   ]
 ]' ]
-  "47-dbcodec.lisp : primitives du codec de la base objet (17 fonctions sur 18 ; db-encode! reste en Lisp : accesseurs de la structure sbuf)"
+  "47-dbcodec.lisp : primitives du codec de la base objet (db-encode! ajoutée à l'étape 10b, #310)"
   SysRuntime class >> dbcodecSource [ ^'SysModule subclass: SysRtDbCodec [
   SysRtDbCodec class >> dbByte [
     <lisp: ''db-byte!''>
@@ -1215,8 +1215,32 @@ Object subclass: SysRuntime [
   SysRtDbCodec class >> clsThis [ <constant> ^5 ]
   SysRtDbCodec class >> fmtWords [ <constant> ^2 ]
   SysRtDbCodec class >> fmtPtr [ <constant> ^0 ]
+  SysRtDbCodec class >> dbEncode: obj id: id slots: slots fmt: fmt oids: oids marker: marker [
+    <lisp: ''db-encode!''>
+    <arg: #obj type: ''Oop''>
+    <arg: #slots type: ''Oop''>
+    <arg: #oids type: ''Oop''>
+    <var: #v type: ''Oop''>
+    <var: #o type: ''Oop''>
+    <var: #v2 type: ''Oop''>
+    <var: #o2 type: ''Oop''>
+    | k r ok i n v o fixed j v2 o2 j2 w |
+    (Lisp at: ''db-out'') = 0 ifTrue: [Lisp at: ''db-out'' put: (Lisp call: ''sb-new'')].
+    Memory at: (Lisp at: ''db-out'') + 8 put: 0.
+    k := self dbIndexedSize: obj.
+    r := 0.
+    ok := 1.
+    i := 0.
+    n := self oopSize: slots.
+    self dbOutVarint: id.
+    self dbOutVarint: k.
+    [ok and: [i < n]] whileTrue: [v := self dbField: obj slots: slots i: i. (self isDbImmediate: v marker: marker) ifTrue: [(self isDbPlainValue: v) ifTrue: [self dbOutValue: v marker: marker] ifFalse: [ok := 0]] ifFalse: [r >= (self oopSize: oids) ifTrue: [ok := 0] ifFalse: [o := self oopAt: oids i: r. (self isInt: o) ifTrue: [self dbOutByte: 7. self dbOutVarint: (self intVal: o)] ifFalse: [ok := 0]. r := r + 1]]. i := i + 1].
+    (ok and: [k > 0]) ifTrue: [fixed := Lisp call: ''fixed-of'' with: obj. fmt = self fmtPtr ifTrue: [j := 0. [ok and: [j < k]] whileTrue: [v2 := self oopAt: obj i: fixed + j. (self isDbImmediate: v2 marker: marker) ifTrue: [(self isDbPlainValue: v2) ifTrue: [self dbOutValue: v2 marker: marker] ifFalse: [ok := 0]] ifFalse: [r >= (self oopSize: oids) ifTrue: [ok := 0] ifFalse: [o2 := self oopAt: oids i: r. (self isInt: o2) ifTrue: [self dbOutByte: 7. self dbOutVarint: (self intVal: o2)] ifFalse: [ok := 0]. r := r + 1]]. j := j + 1]] ifFalse: [fmt = self fmtBytes ifTrue: [Lisp call: ''sb-putn!'' with: (Lisp at: ''db-out'') with: obj + 24 with: k] ifFalse: [j2 := 0. [j2 < k] whileTrue: [w := (self oopAt: obj i: fixed + j2) as: ''Word''. w < 0 ifTrue: [self dbOutByte: 4. self dbOutVarint: -1 - w] ifFalse: [self dbOutByte: 3. self dbOutVarint: w]. j2 := j2 + 1]]]].
+    ^ok and: [r = (self oopSize: oids)]
+  ]
+
 ]' ]
-  "21-primtable.lisp à 26-ports.lisp : table des primitives, vérification des méthodes, sûreté de la structure, symboles des vats, capacités, ports (rt-measure! reste en Lisp : il prend l'adresse de rt-root, hors du module)"
+  "21-primtable.lisp à 26-ports.lisp : table des primitives, vérification des méthodes, sûreté de la structure, symboles des vats, capacités, ports (rt-measure! ajoutée à l'étape 10b, #310 : l'adresse d'une fonction s'écrit #sélecteur)"
   SysRuntime class >> verifySource [ ^'SysModule subclass: SysRtVerify [
   SysRtVerify class >> primTableInit [
     <lisp: ''prim-table-init!''>
@@ -1923,6 +1947,7 @@ Object subclass: SysRuntime [
   SysRtVerify class >> isRtVatProc: p v: v [
     <lisp: ''rt-vat-proc?''>
     <arg: #p type: ''Oop''>
+    <arg: #v type: ''Oop''>
     ^(self isPtr: p) and: [((self oopClass: p) = (self processClass)) and: [((self oopSize: p) > (Lisp at: ''proc-vat'')) and: [(self oopAt: p i: (Lisp at: ''proc-vat'')) = v]]]
   ]
   SysRtVerify class >> rtBound: x k: k [
@@ -2332,6 +2357,40 @@ Object subclass: SysRuntime [
   SysRtVerify class >> opPushBlock [ <constant> ^23 ]
   SysRtVerify class >> clsSuper [ <constant> ^0 ]
   SysRtVerify class >> opPushIvar [ <constant> ^6 ]
+  SysRtVerify class >> primRetire: n name: name [
+    <lisp: ''prim-retire!''>
+    (Lisp at: ''prim-retired'') = 0 ifTrue: [Lisp at: ''prim-retired'' put: (Lisp call: ''vec-new'')].
+    Lisp call: ''vec-push!'' with: (Lisp at: ''prim-retired'') with: n.
+    ^Lisp call: ''vec-push!'' with: (Lisp at: ''prim-retired'') with: name
+  ]
+  SysRtVerify class >> rtMeasure: a [
+    <lisp: ''rt-measure!''>
+    <arg: #a type: ''Oop''>
+    | i sp j i2 sp2 j2 i3 n o |
+    (Lisp at: ''rt-stack'') = 0 ifTrue: [Lisp at: ''rt-stack'' put: (Lisp call: ''vec-new'')].
+    (Lisp at: ''rt-out'') = 0 ifTrue: [Lisp at: ''rt-out'' put: (Lisp call: ''vec-new'')].
+    (Lisp at: ''rt-seen'') = 0 ifTrue: [Lisp at: ''rt-seen'' put: (Lisp call: ''vec-new'')].
+    Memory at: (Lisp at: ''rt-seen'') + 8 put: 0.
+    Lisp at: ''rt-mask'' put: 0.
+    Memory at: (Lisp at: ''rt-stack'') + 8 put: 0.
+    Memory at: (Lisp at: ''rt-out'') + 8 put: 0.
+    Lisp at: ''rt-bound'' put: (Lisp call: ''hash-new'' with: 0).
+    Lisp at: ''rt-lref'' put: (Lisp call: ''find-class'' with: ''LightRef'').
+    i := 0.
+    [i < (self oopSize: a)] whileTrue: [sp := self oopAt: a i: i. j := 0. [j < (self oopSize: sp)] whileTrue: [self rtBound: (self oopAt: sp i: j) k: i + 1. j := j + 1]. j := 0. [j < (self oopSize: (Lisp at: ''st-procs''))] whileTrue: [(self isRtVatProc: (self oopAt: (Lisp at: ''st-procs'') i: j) v: (self oopAt: sp i: 0)) ifTrue: [self rtBound: (self oopAt: (Lisp at: ''st-procs'') i: j) k: i + 1]. j := j + 1]. i := i + 1].
+    Lisp at: ''rt-phase'' put: 1.
+    Lisp call: ''gc-map-roots!'' with: #rtRoot:.
+    self rtDrain.
+    Lisp at: ''rt-phase'' put: 2.
+    i2 := 0.
+    [i2 < (self oopSize: a)] whileTrue: [sp2 := self oopAt: a i: i2. j2 := 0. Lisp at: ''rt-cur'' put: i2 + 1. [j2 < (self oopSize: sp2)] whileTrue: [self rtPush: (self oopAt: sp2 i: j2). j2 := j2 + 1]. j2 := 0. [j2 < (self oopSize: (Lisp at: ''st-procs''))] whileTrue: [(self isRtVatProc: (self oopAt: (Lisp at: ''st-procs'') i: j2) v: (self oopAt: sp2 i: 0)) ifTrue: [self rtPush: (self oopAt: (Lisp at: ''st-procs'') i: j2)]. j2 := j2 + 1]. Lisp call: ''vec-push!'' with: (Lisp at: ''rt-out'') with: (self rtDrain). i2 := i2 + 1].
+    Lisp at: ''rt-bound'' put: 0.
+    i3 := 0.
+    n := Memory at: (Lisp at: ''rt-seen'') + 8.
+    [i3 < n] whileTrue: [o := Lisp call: ''vec-get'' with: (Lisp at: ''rt-seen'') with: i3. Memory at: o + 16 put: ((Memory at: o + 16) bitAnd: (-1 - self metaMark)). i3 := i3 + 1].
+    ^Memory at: (Lisp at: ''rt-seen'') + 8 put: 0
+  ]
+
 ]' ]
   "40-prims.lisp et 45-prims2.lisp : primitives de base (arithmétique, chaînes, tableaux, objets) ; run-prim2! ajoutée à l''étape 10a (#310)"
   SysRuntime class >> primsSource [ ^'SysModule subclass: SysRtPrims [
@@ -2655,7 +2714,7 @@ Object subclass: SysRuntime [
   SysRtPrims class >> gcPauseKinds [ <constant> ^7 ]
 
 ]' ]
-  "48-screen.lisp : écran texte (cellules, texte, remplissage, lignes, coloration)"
+  "48-screen.lisp : écran texte (cellules, texte, remplissage, lignes, coloration) ; screen-text!, screen-lines!, screen-render! et run-prim5! ajoutées à l''étape 10b (#310)"
   SysRuntime class >> screenSource [ ^'SysModule subclass: SysRtScreen [
   SysRtScreen class >> isPtrArray: o [
     <lisp: ''ptr-array?''>
@@ -2715,6 +2774,7 @@ Object subclass: SysRuntime [
   ]
   SysRtScreen class >> scrPut: cells row: row cx: cx cl: cl cr: cr c: c hi: hi [
     <lisp: ''scr-put!''>
+    <arg: #cells type: ''Oop''>
     (cx >= cl and: [cx < cr]) ifTrue: [^Lisp call: ''oop-at-put!'' with: cells with: row + cx with: (self stInt: (c = 0 ifTrue: [65533] ifFalse: [c]) + hi)].
     ^0
   ]
@@ -2765,6 +2825,7 @@ Object subclass: SysRuntime [
   SysRtScreen class >> scrEmit: b cells: cells old: old i: i x: x w: w [
     <lisp: ''scr-emit!''>
     <arg: #cells type: ''Oop''>
+    <arg: #old type: ''Oop''>
     | v code a wide |
     v := self oopAt: cells i: i.
     code := self scrCode: v.
@@ -2995,8 +3056,114 @@ Object subclass: SysRuntime [
   SysRtScreen class >> scrHeight [ <constant> ^1 ]
   SysRtScreen class >> scrWidth [ <constant> ^0 ]
   SysRtScreen class >> fmtPtr [ <constant> ^0 ]
+  SysRtScreen class >> screenText: scr s: s x: x y: y a: a r: r mw: mw pad: pad [
+    <lisp: ''screen-text!''>
+    <arg: #scr type: ''Oop''>
+    <arg: #s type: ''Oop''>
+    <arg: #r type: ''Oop''>
+    ^self screenTextSkip: scr s: s x: x y: y a: a r: r mw: mw pad: pad skip: 0 ell: 1
+  ]
+  SysRtScreen class >> screenTextSkip: scr s: s x: x y: y a: a r: r mw: mw pad: pad skip: skip ell: ell [
+    <lisp: ''screen-text-skip!''>
+    <arg: #scr type: ''Oop''>
+    <arg: #s type: ''Oop''>
+    <arg: #r type: ''Oop''>
+    | w h cells len total i col k lead b cp n cl ct limit hi cr cb tl row b2 cp2 cw cx |
+    w := self intVal: (self oopAt: scr i: self scrWidth).
+    h := self intVal: (self oopAt: scr i: self scrHeight).
+    cells := self oopAt: scr i: self scrCells.
+    len := self oopSize: s.
+    total := Lisp call: ''u8-width-upto'' with: s with: (self oopSize: s).
+    i := 0.
+    col := 0.
+    k := 0.
+    lead := 0.
+    [i < len and: [col < skip]] whileTrue: [b := self oopByteAt: s i: i. b < 128 ifTrue: [i := i + 1. col := col + 1] ifFalse: [cp := Lisp call: ''u8-decode'' with: s with: i. i := (Lisp at: ''u8-next''). col := col + (Lisp call: ''cp-width'' with: cp)]].
+    col > skip ifTrue: [lead := col - skip].
+    n := self max: 0 b: total - skip.
+    cl := self max: 0 b: (self intVal: (self oopAt: r i: 0)).
+    ct := self max: 0 b: (self intVal: (self oopAt: r i: 1)).
+    limit := mw < 0 ifTrue: [n] ifFalse: [pad ifTrue: [mw] ifFalse: [self min: n b: mw]].
+    hi := a * 16777216.
+    cr := self min: w b: (self intVal: (self oopAt: r i: 0)) + (self intVal: (self oopAt: r i: 2)).
+    cb := self min: h b: (self intVal: (self oopAt: r i: 1)) + (self intVal: (self oopAt: r i: 3)).
+    tl := (ell and: [(mw >= 1) and: [n > mw]]) ifTrue: [mw - 1] ifFalse: [limit].
+    row := y * w.
+    (y >= ct and: [y < cb]) ifTrue: [[k < lead and: [k < tl]] whileTrue: [self scrPut: cells row: row cx: x + k cl: cl cr: cr c: 32 hi: hi. k := k + 1]. [k < tl] whileTrue: [i >= len ifTrue: [self scrPut: cells row: row cx: x + k cl: cl cr: cr c: 32 hi: hi. k := k + 1] ifFalse: [b2 := self oopByteAt: s i: i. b2 < 128 ifTrue: [i := i + 1. self scrPut: cells row: row cx: x + k cl: cl cr: cr c: b2 hi: hi. k := k + 1] ifFalse: [cp2 := Lisp call: ''u8-decode'' with: s with: i. i := (Lisp at: ''u8-next''). cw := Lisp call: ''cp-width'' with: cp2. cx := x + k. cw = 0 ifTrue: [0] ifFalse: [cw = 1 ifTrue: [self scrPut: cells row: row cx: cx cl: cl cr: cr c: cp2 hi: hi. k := k + 1] ifFalse: [((k + 1) < tl and: [(cx >= cl) and: [(cx + 1) < cr]]) ifTrue: [self scrPut: cells row: row cx: cx cl: cl cr: cr c: cp2 hi: hi. self oopAtPut: cells i: (row + cx) + 1 v: (self stInt: self scrCont + hi). k := k + 2] ifFalse: [(k + 1) < tl ifTrue: [self scrPut: cells row: row cx: cx cl: cl cr: cr c: 32 hi: hi. self scrPut: cells row: row cx: cx + 1 cl: cl cr: cr c: 32 hi: hi. k := k + 2] ifFalse: [self scrPut: cells row: row cx: cx cl: cl cr: cr c: 32 hi: hi. k := k + 1]]]]]]]. tl < limit ifTrue: [self scrPut: cells row: row cx: x + tl cl: cl cr: cr c: 8230 hi: hi]].
+    ^x + limit
+  ]
+  SysRtScreen class >> screenRender: scr [
+    <lisp: ''screen-render!''>
+    <arg: #scr type: ''Oop''>
+    | b w h cells old atx aty count pc po i n v x y nc oc j end k |
+    (Lisp at: ''scr-sb'') = 0 ifTrue: [Lisp at: ''scr-sb'' put: (Lisp call: ''sb-new'')].
+    Lisp call: ''sb-reset!'' with: (Lisp at: ''scr-sb'').
+    b := (Lisp at: ''scr-sb'').
+    w := self intVal: (self oopAt: scr i: self scrWidth).
+    h := self intVal: (self oopAt: scr i: self scrHeight).
+    cells := self oopAt: scr i: self scrCells.
+    old := self oopAt: scr i: self scrOld.
+    atx := -1.
+    aty := -1.
+    count := 0.
+    Lisp at: ''scr-cur'' put: -1.
+    Lisp call: ''sb-putc!'' with: b with: 27.
+    Lisp call: ''sb-puts!'' with: b with: ''[?25l''.
+    pc := cells + 24.
+    po := old + 24.
+    i := 0.
+    n := w * h.
+    [i < n] whileTrue: [v := Memory at: pc. v ~= (Memory at: po) ifTrue: [x := i rem: w. y := i quo: w. nc := self scrCode: (v as: ''Oop''). oc := self scrCode: ((Memory at: po) as: ''Oop''). (nc = self scrCont or: [(oc = self scrCont) or: [(self isScrWide: nc) or: [self isScrWide: oc]]]) ifTrue: [j := (x > 0 and: [nc = self scrCont or: [oc = self scrCont]]) ifTrue: [i - 1] ifFalse: [i]. end := (y * w) + w. self sbMove: b x: (j rem: w) y: y. [j < end] whileTrue: [k := self scrEmit: b cells: cells old: old i: j x: (j rem: w) w: w. count := count + k. j := j + k]. atx := -1. pc := (cells + 24) + (8 * (end - 1)). po := (old + 24) + (8 * (end - 1)). i := end - 1] ifFalse: [(atx = x and: [aty = y]) not ifTrue: [self sbMove: b x: x y: y]. ((v >> 1) >> 24) ~= (Lisp at: ''scr-cur'') ifTrue: [Lisp at: ''scr-cur'' put: (v >> 1) >> 24. self sbSgr: b a: (Lisp at: ''scr-cur'')]. self sbUtf8: b c: (self screenSafeCp: nc). Memory at: po put: v. count := count + 1. atx := x + 1. aty := y]]. pc := pc + 8. po := po + 8. i := i + 1].
+    (Lisp at: ''scr-cur'') ~= -1 ifTrue: [Lisp call: ''sb-putc!'' with: b with: 27. Lisp call: ''sb-puts!'' with: b with: ''[0m''].
+    (self oopAt: scr i: self scrCon) = (Lisp at: ''st-true'') ifTrue: [self sbMove: b x: (self intVal: (self oopAt: scr i: self scrCx)) y: (self intVal: (self oopAt: scr i: self scrCy)). Lisp call: ''sb-putc!'' with: b with: 27. Lisp call: ''sb-puts!'' with: b with: ''[?25h''].
+    ^count
+  ]
+  SysRtScreen class >> screenLines: scr arr: arr first: first x: x y: y w: w h: h a: a mark: mark ma: ma r: r skip: skip ell: ell [
+    <lisp: ''screen-lines!''>
+    <arg: #scr type: ''Oop''>
+    <arg: #r type: ''Oop''>
+    <arg: #arr type: ''Oop''>
+    | k empty idx s att |
+    k := 0.
+    empty := Lisp call: ''st-string'' with: ''''.
+    [k < h] whileTrue: [idx := first + k. s := (idx >= 1 and: [idx <= (self oopSize: arr)]) ifTrue: [self oopAt: arr i: idx - 1] ifFalse: [empty]. att := idx = mark ifTrue: [ma] ifFalse: [a]. (Lisp call: ''bytes-obj?'' with: s) ifTrue: [self screenTextSkip: scr s: s x: x y: y + k a: att r: r mw: w pad: 1 skip: skip ell: ell] ifFalse: [self screenTextSkip: scr s: empty x: x y: y + k a: att r: r mw: w pad: 1 skip: 0 ell: 0]. k := k + 1]
+  ]
+  SysRtScreen class >> runPrim5: n argc: argc [
+    <lisp: ''run-prim5!''>
+    | rcv a b v i s x y a2 r mw pad count str arr first x2 y2 w h a3 mark ma r2 skip k col i2 d s2 st out a4 i3 sp line attrs x3 y3 skip2 w2 r3 src x4 y4 r4 r5 v2 k2 k3 s3 a5 i4 j arr2 i5 len ok v3 a6 s4 p j2 c k4 s5 d2 k5 c2 kk m o o2 a7 b2 k6 m2 i6 j3 a8 e c3 p2 k7 cnt s6 arr3 p3 w3 k8 i7 c4 k9 |
+    rcv := self arg: argc i: 0.
+    n caseOf: {[150] -> [a := self arg: argc i: 1. b := self arg: argc i: 2. v := self arg: argc i: 3. ((self isPtrArray: rcv) and: [((Lisp call: ''fixed-of'' with: rcv) = 0) and: [(self isInt: a) and: [(self isInt: b) and: [((self isFrozen: rcv) not) and: [((self intVal: a) >= 1) and: [(self intVal: b) <= (self oopSize: rcv)]]]]]]) ifTrue: [i := (self intVal: a) - 1. self barrier: rcv. [i < (self intVal: b)] whileTrue: [self oopAtPut: rcv i: i v: v. i := i + 1]. ^self primReturn: argc v: rcv]. ^0]. [151] -> [s := self arg: argc i: 1. x := self arg: argc i: 2. y := self arg: argc i: 3. a2 := self arg: argc i: 4. r := self arg: argc i: 5. mw := self arg: argc i: 6. pad := self arg: argc i: 7. ((self isScreenOk: rcv) and: [(Lisp call: ''bytes-obj?'' with: s) and: [(self isInt: x) and: [(self isInt: y) and: [(self isInt: a2) and: [((self intVal: a2) >= 0) and: [(self isRectOk: r) and: [self isInt: mw]]]]]]]) ifTrue: [^self primReturn: argc v: (self stInt: (self screenText: rcv s: s x: (self intVal: x) y: (self intVal: y) a: (self intVal: a2) r: r mw: (self intVal: mw) pad: pad = (Lisp at: ''st-true'')))]. ^0]. [152] -> [(self isScreenOk: rcv) ifTrue: [count := self screenRender: rcv. Lisp call: ''gc-ensure!'' with: 64 + (Lisp call: ''sb-len'' with: (Lisp at: ''scr-sb'')). str := Lisp call: ''st-string'' with: (Lisp call: ''sb-str'' with: (Lisp at: ''scr-sb'')). self oopAtPut: (self arg: argc i: 0) i: self scrLast v: (self stInt: count). ^self primReturn: argc v: str]. ^0]. [154] -> [arr := self arg: argc i: 1. first := self arg: argc i: 2. x2 := self arg: argc i: 3. y2 := self arg: argc i: 4. w := self arg: argc i: 5. h := self arg: argc i: 6. a3 := self arg: argc i: 7. mark := self arg: argc i: 8. ma := self arg: argc i: 9. r2 := self arg: argc i: 10. skip := self arg: argc i: 11. ((self isScreenOk: rcv) and: [(self isPtrArray: arr) and: [((Lisp call: ''fixed-of'' with: arr) = 0) and: [(self isInt: first) and: [(self isInt: x2) and: [(self isInt: y2) and: [(self isInt: w) and: [(self isInt: h) and: [(self isInt: a3) and: [(self isInt: mark) and: [(self isInt: ma) and: [(self isInt: skip) and: [((self intVal: a3) >= 0) and: [((self intVal: ma) >= 0) and: [((self intVal: skip) >= 0) and: [self isRectOk: r2]]]]]]]]]]]]]]]) ifTrue: [Lisp call: ''gc-ensure!'' with: 64. first := self arg: argc i: 2. x2 := self arg: argc i: 3. y2 := self arg: argc i: 4. w := self arg: argc i: 5. h := self arg: argc i: 6. a3 := self arg: argc i: 7. mark := self arg: argc i: 8. ma := self arg: argc i: 9. skip := self arg: argc i: 11. self screenLines: (self arg: argc i: 0) arr: (self arg: argc i: 1) first: (self intVal: first) x: (self intVal: x2) y: (self intVal: y2) w: (self intVal: w) h: (self intVal: h) a: (self intVal: a3) mark: (self intVal: mark) ma: (self intVal: ma) r: (self arg: argc i: 10) skip: (self intVal: skip) ell: (self arg: argc i: 12) = (Lisp at: ''st-true''). ^self primReturn: argc v: (self arg: argc i: 0)]. ^0]. [155] -> [k := self arg: argc i: 1. ((Lisp call: ''bytes-obj?'' with: rcv) and: [self isInt: k]) ifTrue: [^self primReturn: argc v: (self stInt: (Lisp call: ''u8-width-upto'' with: rcv with: (self max: (self intVal: k) b: 0)))]. ^0]. [156] -> [col := self arg: argc i: 1. ((Lisp call: ''bytes-obj?'' with: rcv) and: [self isInt: col]) ifTrue: [^self primReturn: argc v: (self stInt: (Lisp call: ''u8-byte-at-column'' with: rcv with: (self intVal: col)))]. ^0]. [261] -> [i2 := self arg: argc i: 1. d := self arg: argc i: 2. ((Lisp call: ''bytes-obj?'' with: rcv) and: [(self isInt: i2) and: [(self isInt: d) and: [((self intVal: i2) >= 0) and: [(self intVal: i2) <= (self oopSize: rcv)]]]]) ifTrue: [^self primReturn: argc v: (self stInt: ((self intVal: d) > 0 ifTrue: [Lisp call: ''u8-next-char'' with: rcv with: (self intVal: i2)] ifFalse: [Lisp call: ''u8-prev-char'' with: rcv with: (self intVal: i2)]))]. ^0]. [179] -> [s2 := self arg: argc i: 1. st := self arg: argc i: 2. ((Lisp call: ''bytes-obj?'' with: s2) and: [(self isInt: st) and: [((self intVal: st) >= 0) and: [(self intVal: st) <= 2]]]) ifTrue: [out := self hlScan: s2 state: (self intVal: st). Lisp call: ''gc-ensure!'' with: 64 + (8 * (Memory at: (Lisp at: ''hl-out'') + 8)). a4 := Lisp call: ''array-new'' with: 1 + (Memory at: (Lisp at: ''hl-out'') + 8). i3 := 0. self oopAtPut: a4 i: 0 v: (self stInt: out). [i3 < (Memory at: (Lisp at: ''hl-out'') + 8)] whileTrue: [self oopAtPut: a4 i: i3 + 1 v: (self stInt: (Lisp call: ''vec-get'' with: (Lisp at: ''hl-out'') with: i3)). i3 := i3 + 1]. ^self primReturn: argc v: a4]. ^0]. [180] -> [sp := self arg: argc i: 1. line := self arg: argc i: 2. attrs := self arg: argc i: 3. x3 := self arg: argc i: 4. y3 := self arg: argc i: 5. skip2 := self arg: argc i: 6. w2 := self arg: argc i: 7. r3 := self arg: argc i: 8. ((self isScreenOk: rcv) and: [(self isPtrArray: sp) and: [((Lisp call: ''fixed-of'' with: sp) = 0) and: [(Lisp call: ''bytes-obj?'' with: line) and: [(self isPtrArray: attrs) and: [((Lisp call: ''fixed-of'' with: attrs) = 0) and: [(self isInt: x3) and: [(self isInt: y3) and: [(self isInt: skip2) and: [(self isInt: w2) and: [self isRectOk: r3]]]]]]]]]]) ifTrue: [self screenRecolor: rcv sp: sp line: line attrs: attrs x: (self intVal: x3) y: (self intVal: y3) skip: (self intVal: skip2) w: (self intVal: w2) r: r3. ^self primReturn: argc v: rcv]. ^0]. [271] -> [src := self arg: argc i: 1. x4 := self arg: argc i: 2. y4 := self arg: argc i: 3. r4 := self arg: argc i: 4. ((self isScreenOk: rcv) and: [(self isScreenOk: src) and: [(self isInt: x4) and: [(self isInt: y4) and: [self isRectOk: r4]]]]) ifTrue: [self screenBlit: rcv src: src x: (self intVal: x4) y: (self intVal: y4) r: r4. ^self primReturn: argc v: rcv]. ^0]. [153] -> [r5 := self arg: argc i: 1. v2 := self arg: argc i: 2. ((self isScreenOk: rcv) and: [(self isRectOk: r5) and: [(self isInt: v2) and: [(self intVal: v2) >= 0]]]) ifTrue: [self screenFill: rcv r: r5 v: (self intVal: v2). ^self primReturn: argc v: rcv]. ^0]. [252] -> [k2 := self arg: argc i: 1. ((Lisp call: ''bytes-obj?'' with: rcv) and: [self isInt: k2]) ifTrue: [(self intVal: k2) = 1 ifTrue: [^self primReturn: argc v: (self stInt: (Lisp call: ''u8-count'' with: rcv))]. (self intVal: k2) = 2 ifTrue: [^self primReturn: argc v: ((Lisp call: ''u8-valid?'' with: rcv) ifTrue: [(Lisp at: ''st-true'')] ifFalse: [(Lisp at: ''st-false'')])]. (self intVal: k2) = 3 ifTrue: [^self primReturn: argc v: ((Lisp call: ''u8-ascii?'' with: rcv) ifTrue: [(Lisp at: ''st-true'')] ifFalse: [(Lisp at: ''st-false'')])]. ^0]. ^0]. [253] -> [(Lisp call: ''bytes-obj?'' with: rcv) ifTrue: [k3 := Lisp call: ''u8-count'' with: rcv. Lisp call: ''gc-ensure!'' with: 64 + (8 * k3). s3 := self arg: argc i: 0. a5 := Lisp call: ''array-new'' with: k3. i4 := 0. j := 0. [j < k3] whileTrue: [self oopAtPut: a5 i: j v: (self stInt: (Lisp call: ''u8-decode'' with: s3 with: i4)). i4 := (Lisp at: ''u8-next''). j := j + 1]. ^self primReturn: argc v: a5]. ^0]. [254] -> [arr2 := self arg: argc i: 1. ((self isPtrArray: arr2) and: [(Lisp call: ''fixed-of'' with: arr2) = 0]) ifTrue: [i5 := 0. len := 0. ok := 1. [ok and: [i5 < (self oopSize: arr2)]] whileTrue: [v3 := self oopAt: arr2 i: i5. ((self isInt: v3) and: [Lisp call: ''cp-valid?'' with: (self intVal: v3)]) ifTrue: [len := len + (Lisp call: ''u8-size'' with: (self intVal: v3))] ifFalse: [ok := 0]. i5 := i5 + 1]. ok ifTrue: [Lisp call: ''gc-ensure!'' with: 64 + len. a6 := self arg: argc i: 1. s4 := Lisp call: ''oop-alloc'' with: (Lisp at: ''cls-string'') with: self fmtBytes with: len. p := 0. j2 := 0. [j2 < (self oopSize: a6)] whileTrue: [c := self intVal: (self oopAt: a6 i: j2). Lisp call: ''u8-store!'' with: (s4 + 24) + p with: c. p := p + (Lisp call: ''u8-size'' with: c). j2 := j2 + 1]. ^self primReturn: argc v: s4]. ^0]. ^0]. [#(255 257)] -> [k4 := n = 255 ifTrue: [self arg: argc i: 1] ifFalse: [self stInt: 3]. ((Lisp call: ''bytes-obj?'' with: rcv) and: [(self isInt: k4) and: [((self intVal: k4) >= 1) and: [(self intVal: k4) <= 3]]]) ifTrue: [Lisp call: ''gc-ensure!'' with: 64 + (self oopSize: rcv). s5 := self arg: argc i: 0. k4 := n = 255 ifTrue: [self arg: argc i: 1] ifFalse: [self stInt: 3]. d2 := Lisp call: ''oop-alloc'' with: (Lisp at: ''cls-string'') with: self fmtBytes with: (self oopSize: s5). n = 255 ifTrue: [Lisp call: ''u8-case-into!'' with: s5 with: d2 with: (self intVal: k4)] ifFalse: [Lisp call: ''u8-reverse-into!'' with: s5 with: d2]. ^self primReturn: argc v: d2]. ^0]. [256] -> [k5 := self arg: argc i: 1. ((self isPtr: rcv) and: [((self oopClass: rcv) = (Lisp at: ''cls-character'')) and: [(self isInt: (self oopAt: rcv i: 0)) and: [self isInt: k5]]]) ifTrue: [c2 := self intVal: (self oopAt: rcv i: 0). kk := self intVal: k5. (kk = 1 or: [kk = 2]) ifTrue: [m := kk = 1 ifTrue: [Lisp call: ''cp-upper'' with: c2] ifFalse: [Lisp call: ''cp-lower'' with: c2]. m = c2 ifTrue: [^self primReturn: argc v: rcv]. Lisp call: ''gc-ensure!'' with: 64. ^self primReturn: argc v: (Lisp call: ''st-char'' with: m)]. kk = 3 ifTrue: [^self primReturn: argc v: ((Lisp call: ''cp-letter?'' with: c2) ifTrue: [(Lisp at: ''st-true'')] ifFalse: [(Lisp at: ''st-false'')])]. kk = 4 ifTrue: [^self primReturn: argc v: ((Lisp call: ''cp-is-upper?'' with: c2) ifTrue: [(Lisp at: ''st-true'')] ifFalse: [(Lisp at: ''st-false'')])]. kk = 5 ifTrue: [^self primReturn: argc v: ((Lisp call: ''cp-is-lower?'' with: c2) ifTrue: [(Lisp at: ''st-true'')] ifFalse: [(Lisp at: ''st-false'')])]. kk = 6 ifTrue: [^self primReturn: argc v: (self stInt: (Lisp call: ''cp-width'' with: c2))]. ^0]. ^0]. [260] -> [o := self arg: argc i: 1. ((self isPtr: rcv) and: [(self oopClass: rcv) = (Lisp at: ''cls-character'')]) ifTrue: [^self primReturn: argc v: ((o = rcv or: [(self isPtr: o) and: [((self oopClass: o) = (Lisp at: ''cls-character'')) and: [(self oopAt: o i: 0) = (self oopAt: rcv i: 0)]]]) ifTrue: [(Lisp at: ''st-true'')] ifFalse: [(Lisp at: ''st-false'')])]. ^0]. [#(262 263)] -> [o2 := self arg: argc i: 1. ((Lisp call: ''bytes-obj?'' with: rcv) and: [Lisp call: ''bytes-obj?'' with: o2]) ifTrue: [a7 := self oopSize: rcv. b2 := self oopSize: o2. k6 := 0. m2 := self min: a7 b: b2. n = 262 ifTrue: [[k6 < m2 and: [(self oopByteAt: rcv i: k6) = (self oopByteAt: o2 i: k6)]] whileTrue: [k6 := k6 + 1]] ifFalse: [[k6 < m2 and: [(self oopByteAt: rcv i: (a7 - k6) - 1) = (self oopByteAt: o2 i: (b2 - k6) - 1)]] whileTrue: [k6 := k6 + 1]]. ^self primReturn: argc v: (self stInt: k6)]. ^0]. [264] -> [i6 := self arg: argc i: 1. j3 := self arg: argc i: 2. ((Lisp call: ''bytes-obj?'' with: rcv) and: [(self isInt: i6) and: [(self isInt: j3) and: [((self intVal: i6) >= 1) and: [(self intVal: j3) <= (self oopSize: rcv)]]]]) ifTrue: [a8 := (self intVal: i6) - 1. e := self intVal: j3. cnt := a8 < e ifTrue: [c3 := 0. p2 := a8. [p2 < e] whileTrue: [k7 := Memory in: (rcv + 24) + p2 count: e - p2 find: ''
+'' count: 1. k7 < 0 ifTrue: [p2 := e] ifFalse: [c3 := c3 + 1. p2 := (p2 + k7) + 1]]. c3] ifFalse: [0]. Lisp call: ''gc-ensure!'' with: 64 + (8 * cnt). s6 := self arg: argc i: 0. arr3 := Lisp call: ''array-new'' with: cnt. p3 := a8. w3 := 0. [w3 < cnt] whileTrue: [k8 := Memory in: (s6 + 24) + p3 count: e - p3 find: ''
+'' count: 1. self oopAtPut: arr3 i: w3 v: (self stInt: p3 + k8). p3 := (p3 + k8) + 1. w3 := w3 + 1]. ^self primReturn: argc v: arr3]. ^0]. [259] -> [i7 := self arg: argc i: 1. ((Lisp call: ''bytes-obj?'' with: rcv) and: [(self isInt: i7) and: [((self intVal: i7) >= 1) and: [(self intVal: i7) <= (self oopSize: rcv)]]]) ifTrue: [c4 := Lisp call: ''u8-decode'' with: rcv with: (self intVal: i7) - 1. ^self primReturn: argc v: (self stInt: (c4 * 8) + ((Lisp at: ''u8-next'') - ((self intVal: i7) - 1)))]. ^0]. [258] -> [k9 := self arg: argc i: 1. ((Lisp call: ''bytes-obj?'' with: rcv) and: [(self isInt: k9) and: [(self intVal: k9) >= 0]]) ifTrue: [^self primReturn: argc v: (self stInt: (Lisp call: ''u8-byte-index'' with: rcv with: (self intVal: k9)))]. ^0]} otherwise: [^(Lisp at: ''prim-unknown'')]
+  ]
+  SysRtScreen class >> isFrozen: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^(self isPtr: o) and: [(Memory at: o + 16) bitAnd: 8]
+  ]
+  SysRtScreen class >> barrier: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^((Memory at: o + 16) bitAnd: 72) ifTrue: [Lisp call: ''barrier-hit!'' with: o] ifFalse: [0]
+  ]
+  SysRtScreen class >> oopAtPut: o i: i v: v [
+    <inline>
+    <barrier>
+    <arg: #o type: ''Oop''>
+    <arg: #v type: ''Oop''>
+    | p |
+    p := o + (24 + (8 * i)).
+    Memory at: p put: v.
+    ^Lisp call: ''wb-at!'' with: o with: p with: v
+  ]
+  SysRtScreen class >> fmtBytes [ <constant> ^1 ]
+  SysRtScreen class >> scrLast [ <constant> ^7 ]
+  SysRtScreen class >> scrCon [ <constant> ^6 ]
+  SysRtScreen class >> scrCy [ <constant> ^5 ]
+  SysRtScreen class >> scrCx [ <constant> ^4 ]
+
 ]' ]
-  "57-opstats.lisp et 57-profile.lisp : statistiques des opcodes et profileur (opst-start! reste en Lisp : adresse de opst-op-h ; prof-counting? et run-prim9! aussi : ils lisent l'invariant inv-no-profiler)"
+  "57-opstats.lisp et 57-profile.lisp : statistiques des opcodes et profileur (prof-counting? et run-prim9! restent en Lisp : ils lisent l'invariant inv-no-profiler ; opst-start!, prof-key-add! et prof-data-array ajoutées à l'étape 10b, #310)"
   SysRuntime class >> statsSource [ ^'SysModule subclass: SysRtStats [
   SysRtStats class >> opstCell: i k: k [
     <lisp: ''opst-cell''>
@@ -3463,8 +3630,64 @@ Object subclass: SysRuntime [
   SysRtStats class >> optDeadOp [ <constant> ^253 ]
   SysRtStats class >> opstNsites [ <constant> ^65536 ]
   SysRtStats class >> opBlockReturn [ <constant> ^19 ]
+  SysRtStats class >> opstStart [
+    <lisp: ''opst-start!''>
+    <var: #o type: ''Oop''>
+    | i o |
+    (Lisp at: ''opst-on'') = 0 ifTrue: [i := 0. o := (0) as: ''Oop''. Lisp at: ''opst-on'' put: 1. Lisp at: ''opst-saved'' put: (Lisp call: ''xmalloc'' with: 2048). Lisp at: ''opst-ops'' put: (Lisp call: ''xmalloc'' with: 2048). Lisp at: ''opst-pairs'' put: (Lisp call: ''xmalloc'' with: 8 * 65536). Lisp at: ''opst-sites'' put: (Lisp call: ''xmalloc'' with: (8 * 7) * self opstNsites). Memory copyTo: (Lisp at: ''opst-saved'') from: (Lisp at: ''op-table'') count: 2048. [i < 256] whileTrue: [Memory at: (Lisp at: ''op-table'') + (i * 8) put: #opstOpH. i := i + 1]. Lisp call: ''op-hook!''. Lisp call: ''stjit-configure!'' with: 1. o := (Lisp call: ''heap-first'') as: ''Oop''. [o ~= 0] whileTrue: [((self isPtr: o) and: [((self oopClass: o) = (Lisp at: ''cls-method'')) and: [(self oopSize: o) > self mJit]]) ifTrue: [self oopAtPut: o i: self mJit v: (Lisp at: ''st-nil'')]. o := (Lisp call: ''heap-after'' with: o) as: ''Oop'']. ^Lisp call: ''ctx-cache!''].
+    ^0
+  ]
+  SysRtStats class >> profKeyAdd: oid o: o [
+    <lisp: ''prof-key-add!''>
+    <arg: #o type: ''Oop''>
+    | a |
+    (Lisp at: ''prof-nobjs'') >= (self oopSize: (Lisp at: ''prof-objs'')) ifTrue: [a := Lisp call: ''array-new'' with: 2 * (self oopSize: (Lisp at: ''prof-objs'')). Lisp call: ''copy-elements!'' with: a with: 0 with: (Lisp at: ''prof-objs'') with: 0 with: (Lisp at: ''prof-nobjs''). Lisp at: ''prof-objs'' put: a].
+    self oopAtPut: (Lisp at: ''prof-objs'') i: (Lisp at: ''prof-nobjs'') v: o.
+    Lisp at: ''prof-nobjs'' put: (Lisp at: ''prof-nobjs'') + 1.
+    Lisp call: ''hash-put!'' with: (Lisp at: ''prof-index'') with: oid with: (Lisp at: ''prof-nobjs'').
+    ^(Lisp at: ''prof-nobjs'')
+  ]
+  SysRtStats class >> profDataArray [
+    <lisp: ''prof-data-array''>
+    <returns: ''Oop''>
+    | r objs nodes edges maxes i b |
+    Lisp call: ''gc-ensure!'' with: 512 + (8 * (((Lisp at: ''prof-nobjs'') + (6 * (Lisp at: ''prof-nnodes''))) + (7 * (Lisp at: ''prof-nedges'')))).
+    r := Lisp call: ''array-new'' with: 8.
+    objs := Lisp call: ''array-new'' with: (Lisp at: ''prof-nobjs'').
+    nodes := Lisp call: ''array-new'' with: 6 * (Lisp at: ''prof-nnodes'').
+    edges := Lisp call: ''array-new'' with: 6 * (Lisp at: ''prof-nedges'').
+    maxes := Lisp call: ''array-new'' with: (Lisp at: ''prof-nedges'').
+    i := 0.
+    [i < (6 * (Lisp at: ''prof-nedges''))] whileTrue: [self ctxAtPut: edges i: i v: (self stInt: (Lisp call: ''vec-get'' with: (Lisp at: ''prof-ev'') with: i)). i := i + 1].
+    i := 0.
+    [i < (Lisp at: ''prof-nedges'')] whileTrue: [self ctxAtPut: maxes i: i v: (self stInt: (Lisp call: ''vec-get'' with: (Lisp at: ''prof-emax'') with: i)). i := i + 1].
+    i := 0.
+    Lisp call: ''copy-elements!'' with: objs with: 0 with: (Lisp at: ''prof-objs'') with: 0 with: (Lisp at: ''prof-nobjs'').
+    [i < (Lisp at: ''prof-nnodes'')] whileTrue: [b := 6 * i. self ctxAtPut: nodes i: b v: (self stInt: (self pnGet: i k: 0)). self ctxAtPut: nodes i: b + 1 v: (self stInt: (self pnGet: i k: 1)). self ctxAtPut: nodes i: b + 2 v: (self stInt: (self pnGet: i k: 2)). self ctxAtPut: nodes i: b + 3 v: (self stInt: (self pnGet: i k: 5)). self ctxAtPut: nodes i: b + 4 v: (self stInt: (self pnGet: i k: 6)). self ctxAtPut: nodes i: b + 5 v: (self stInt: 0). i := i + 1].
+    self oopAtPut: r i: 0 v: objs.
+    self oopAtPut: r i: 1 v: nodes.
+    self oopAtPut: r i: 2 v: (self stInt: (Lisp at: ''prof-samples'')).
+    self oopAtPut: r i: 3 v: (self stInt: (Lisp at: ''prof-total'')).
+    self oopAtPut: r i: 4 v: (self stInt: (Lisp at: ''prof-period'')).
+    self oopAtPut: r i: 5 v: edges.
+    self oopAtPut: r i: 6 v: (self stInt: (Lisp at: ''prof-ovh'')).
+    self oopAtPut: r i: 7 v: maxes.
+    ^r
+  ]
+  SysRtStats class >> oopAtPut: o i: i v: v [
+    <inline>
+    <barrier>
+    <arg: #o type: ''Oop''>
+    <arg: #v type: ''Oop''>
+    | p |
+    p := o + (24 + (8 * i)).
+    Memory at: p put: v.
+    ^Lisp call: ''wb-at!'' with: o with: p with: v
+  ]
+  SysRtStats class >> mJit [ <constant> ^11 ]
+
 ]' ]
-  "59-fuzz.lisp : couverture du fuzz (fuzz-st-cov-on! reste en Lisp : adresse de fuzz-op-h)"
+  "59-fuzz.lisp : couverture du fuzz (fuzz-st-cov-on! ajoutée à l'étape 10b, #310)"
   SysRuntime class >> fuzzSource [ ^'SysModule subclass: SysRtFuzz [
   SysRtFuzz class >> fuzzOpH [
     <lisp: ''fuzz-op-h''>
@@ -3580,6 +3803,25 @@ Object subclass: SysRuntime [
     self push: v.
     ^1
   ]
+  SysRtFuzz class >> fuzzStCovOn [
+    <lisp: ''fuzz-st-cov-on!''>
+    <var: #o type: ''Oop''>
+    | i o |
+    (Lisp at: ''fuzz-map'') = 0 ifTrue: [i := 0. o := (0) as: ''Oop''. Lisp at: ''fuzz-map'' put: (Lisp call: ''xmalloc'' with: 65536). Lisp at: ''fuzz-saved'' put: (Lisp call: ''xmalloc'' with: 2048). Memory copyTo: (Lisp at: ''fuzz-saved'') from: (Lisp at: ''op-table'') count: 2048. [i < 256] whileTrue: [Memory at: (Lisp at: ''op-table'') + (i * 8) put: #fuzzOpH. i := i + 1]. Lisp call: ''op-hook!''. Lisp call: ''stjit-configure!'' with: 1. o := (Lisp call: ''heap-first'') as: ''Oop''. [o ~= 0] whileTrue: [((self isPtr: o) and: [((self oopClass: o) = (Lisp at: ''cls-method'')) and: [(self oopSize: o) > self mJit]]) ifTrue: [self oopAtPut: o i: self mJit v: (Lisp at: ''st-nil'')]. o := (Lisp call: ''heap-after'' with: o) as: ''Oop'']. Lisp call: ''ctx-cache!''].
+    ^(Lisp at: ''fuzz-map'')
+  ]
+  SysRtFuzz class >> oopAtPut: o i: i v: v [
+    <inline>
+    <barrier>
+    <arg: #o type: ''Oop''>
+    <arg: #v type: ''Oop''>
+    | p |
+    p := o + (24 + (8 * i)).
+    Memory at: p put: v.
+    ^Lisp call: ''wb-at!'' with: o with: p with: v
+  ]
+  SysRtFuzz class >> mJit [ <constant> ^11 ]
+
 ]' ]
   "88-image.lisp : import des images préservées"
   SysRuntime class >> imageSource [ ^'SysModule subclass: SysRtImage [
@@ -6061,7 +6303,7 @@ Object subclass: SysRuntime [
   SysRtReflect class >> cOuter [ <constant> ^5 ]
 
 ]' ]
-  "55-world.lisp et 58-vmworld.lisp : mondes, VM enfants (demandes, réponses, Wire en primitives, scellé) ; étape 8 (#308) ; vmw-serve-raw! reste en Lisp (adresse de vmw-on-msg)"
+  "55-world.lisp et 58-vmworld.lisp : mondes, VM enfants (demandes, réponses, Wire en primitives, scellé) ; étape 8 (#308) ; vmw-serve-raw! ajoutée à l'étape 10b (#310)"
   SysRuntime class >> worldSource [ ^'SysModule subclass: SysRtWorld [
   SysRtWorld class >> stPutc: c [
     <lisp: ''st-putc''>
@@ -6715,6 +6957,15 @@ Object subclass: SysRuntime [
   SysRtWorld class >> mSource [ <constant> ^8 ]
   SysRtWorld class >> bootOpFetch [ <constant> ^21 ]
   SysRtWorld class >> fmtPtr [ <constant> ^0 ]
+  SysRtWorld class >> vmwServeRaw [
+    <lisp: ''vmw-serve-raw!''>
+    | n req k text |
+    Sys op: self vmwOpWatch p1: 0 l1: 0 p2: 0 l2: 0.
+    Sys handler: #vmwOnMsg: at: 19.
+    [1] whileTrue: [n := self vmwSysId: (Lisp at: ''vmw-op-recv'') id: 0 p: 0 l: 0. n < 0 ifTrue: [Sys idleQuiet: -1] ifFalse: [req := Lisp call: ''xmalloc'' with: n + 1. Sys op: (Lisp at: ''vmw-op-fetch'') p1: req l1: n p2: 0 l2: 0. Memory u8At: req + n put: 0. Memory at: (Lisp at: ''vmw-out'') + 8 put: 0. k := Memory u8At: req + 0. text := req + 1. k = 101 ifTrue: [self vmwEval: text] ifFalse: [k = 111 ifTrue: [self vmwEvalObject: text] ifFalse: [k = 108 ifTrue: [(Lisp at: ''vmw-sealed'') ifTrue: [self vmwSendError: ''conteneur scellé : chargement refusé''] ifFalse: [self vmwLoad: text]] ifFalse: [k = 115 ifTrue: [Lisp at: ''vmw-sealed'' put: 1. self vmwSendOk: (Lisp at: ''st-true'') ps: (Lisp at: ''st-nil'')] ifFalse: [k = 113 ifTrue: [Lisp at: ''vmw-lisp-mark'' put: (Lisp at: ''heap-ptr''). Lisp at: ''vmw-lisp-quota'' put: (self atoiDec: text). self vmwSendOk: (Lisp at: ''st-true'') ps: (Lisp at: ''st-nil'')] ifFalse: [self vmwSendError: ''demande invalide'']]]]]. 0]]
+  ]
+  SysRtWorld class >> vmwOpWatch [ <constant> ^82 ]
+
 ]' ]
   "46-sched.lisp, 49-irq.lisp et 59-step.lisp : processus, ordonnanceur, sémaphores, appels système, interruptions, pas à pas ; étape 8 (#308) ; restent en Lisp les fonctions qui prennent l'adresse d'une fonction (st-retune!, run-prim6!, prim-dispatch-init!), les tables de primitives (run-prim3!, run-prim-group!, run-prim-dispatch!) et celles de l'invariant inv-no-stepping"
   SysRuntime class >> schedSource [ ^'SysModule subclass: SysRtSched [
