@@ -800,3 +800,15 @@ Le profil par fonction (`--profile-callgrind`, sans JIT des méthodes) mettait l
 - Point posé et suivi dans l'interpréteur : `send-dnu-message!` (`SysRtInterp`), deux passages, leurs arguments (nombre d'arguments, receveur 3), l'appelante `send-dnu!` et sa ligne. Retiré, plus rien n'est noté, et le seuil du JIT est rétabli.
 - Refus : fonction inconnue, aide inlinée.
 - Navigateur : pose, compte dans la ligne d'état, passages, retrait.
+
+## Étape 9d (#309) : profil du runtime par fonction Smalltalk système
+
+**Fait.**
+- `st --profile-callgrind` profile la VM instruction par instruction. Une fonction d'un module du runtime y est maintenant nommée par son sélecteur, `SysRtInterp>>runFast (run-fast!)`.
+  - `profile::system_names` lit, dans le texte du fichier `boot/Module` de l'information de débogage (le source du module), chaque en-tête `Module class >> sélecteur [` suivi de son pragma `<lisp: 'nom'>`.
+- La CLI écrit ce source dans `FICHIER.sources/boot/Module.st` et met son chemin absolu dans le profil (`profile::run_callgrind_with`). `callgrind_annotate` montre le coût par ligne du source Smalltalk système, comme pour les méthodes du profil Smalltalk (`--st-profile`).
+- La bibliothèque n'écrit rien (wasm) : les fichiers sont écrits par la CLI.
+
+**Tests** :
+- `profile_callgrind_profiles_the_lisp_runtime` : `SysRtInterp>>runFast (run-fast!)` dans le profil et dans l'annotation, dont le texte `SysRtInterp class >> runFast [` ; source écrit à côté du profil.
+- Test unitaire `system_names_come_from_the_lisp_pragmas_of_the_module_sources` (une aide sans pragma n'a pas de nom).

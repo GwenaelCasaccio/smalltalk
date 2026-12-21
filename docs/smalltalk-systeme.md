@@ -453,3 +453,7 @@ SysInterp class >> probe: cls selector: sel [
   - `line` et `sourceLine` : pour une appelante servie par un module, la ligne de son source Smalltalk système.
 - Posé, le nom Lisp devient une enveloppe qui note puis appelle la version compilée de la fonction (une mise à jour du texte actuel) ; retiré, il redevient le renvoi vers cette version.
 - Un appel inliné, par le Lisp ou par l'objet de l'amorçage (`old-skip`, petites fonctions), ne passe pas par le point.
+
+**Profil du runtime.** `st --profile-callgrind FICHIER` attribue chaque instruction de la VM à sa fonction.
+- Une fonction d'un module du runtime y est nommée `SysRtInterp>>runFast (run-fast!)`.
+- Le source Smalltalk système de chaque module est écrit dans `FICHIER.sources/boot/Module.st`, avec un chemin absolu dans le profil : `callgrind_annotate` et KCachegrind montrent le coût par ligne du source Smalltalk système.

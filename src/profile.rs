@@ -141,7 +141,53 @@ pub fn run_profiled_window(
 /// coût cumulé ; un appel récursif n'ajoute son coût qu'à l'appel le plus externe). Exécution pas à
 /// pas comme `run_profiled`, comptage à partir du premier passage en `start` s'il est donné.
 pub fn run_callgrind(vm: &mut Vm, debug: &crate::lang::debug::DebugInfo, start: Option<u64>, cmd: &str) -> (Result<(), VmError>, String) {
+    run_callgrind_with(vm, debug, start, cmd, &std::collections::HashMap::new())
+}
+
+/// Noms Smalltalk des fonctions du runtime écrit en Smalltalk système (épique #299, étape 9) :
+/// pour chaque fichier `boot/Module` (module de l'objet de l'amorçage, dont le texte est le source du
+/// module), nom Lisp -> `Module>>sélecteur`, lus dans le source (`Module class >> sélecteur [` puis
+/// `<lisp: 'nom'>`).
+pub fn system_names(debug: &crate::lang::debug::DebugInfo) -> std::collections::HashMap<String, String> {
+    let mut names = std::collections::HashMap::new();
+    for f in debug.files.iter().filter(|f| f.name.starts_with("boot/")) {
+        let module = &f.name[5..];
+        let header = format!("{module} class >> ");
+        let mut selector: Option<String> = None;
+        for line in f.text.lines() {
+            let t = line.trim_start();
+            if let Some(rest) = t.strip_prefix(&header) {
+                let head = rest.split('[').next().unwrap_or("");
+                let words: Vec<&str> = head.split_whitespace().collect();
+                let keywords: String = words.iter().filter(|w| w.ends_with(':')).copied().collect();
+                selector = Some(if keywords.is_empty() {
+                    words.first().unwrap_or(&"").to_string()
+                } else {
+                    keywords
+                });
+            } else if let (Some(sel), Some(rest)) = (&selector, t.strip_prefix("<lisp: '")) {
+                if let Some(end) = rest.find("'>") {
+                    names.insert(rest[..end].to_string(), format!("{module}>>{sel}"));
+                }
+                selector = None;
+            }
+        }
+    }
+    names
+}
+
+/// `run_callgrind`, les fichiers renommés par `paths` (nom des métadonnées -> chemin écrit dans le
+/// profil : la CLI y met les sources des modules du runtime, écrits à côté du profil) ; une fonction
+/// d'un module du runtime est nommée `Module>>sélecteur (nom-lisp)`.
+pub fn run_callgrind_with(
+    vm: &mut Vm,
+    debug: &crate::lang::debug::DebugInfo,
+    start: Option<u64>,
+    cmd: &str,
+    paths: &std::collections::HashMap<String, String>,
+) -> (Result<(), VmError>, String) {
     use std::collections::HashMap;
+    let system = system_names(debug);
     let n = vm.code().len();
     let nf = debug.functions.len();
     // fonction (nf = code sans métadonnées) et ligne de chaque adresse
@@ -211,13 +257,21 @@ pub fn run_callgrind(vm: &mut Vm, debug: &crate::lang::debug::DebugInfo, start: 
         }
     }
     // écriture
-    let name = |f: usize| debug.functions.get(f).map_or("(code ajouté)".to_string(), |x| x.name.clone());
+    let name = |f: usize| {
+        debug
+            .functions
+            .get(f)
+            .map_or("(code ajouté)".to_string(), |x| match system.get(&x.name) {
+                Some(st) => format!("{st} ({})", x.name),
+                None => x.name.clone(),
+            })
+    };
     let file = |f: usize| {
         debug
             .functions
             .get(f)
             .and_then(|x| debug.files.get(x.loc.file as usize))
-            .map_or("???".to_string(), |x| x.name.clone())
+            .map_or("???".to_string(), |x| paths.get(&x.name).cloned().unwrap_or_else(|| x.name.clone()))
     };
     let first = |f: usize| debug.functions.get(f).map_or(0, |x| x.loc.line);
     let mut fl_ids: HashMap<String, usize> = HashMap::new();
@@ -305,6 +359,33 @@ impl fmt::Display for Profile {
 mod tests {
     use super::*;
     use crate::lang::{CompileOptions, compile_many};
+
+    #[test]
+    fn system_names_come_from_the_lisp_pragmas_of_the_module_sources() {
+        let debug = crate::lang::debug::DebugInfo {
+            files: vec![
+                crate::lang::debug::SourceFile {
+                    name: "st/10-object.lisp".into(),
+                    text: "(define (f) 0)".into(),
+                },
+                crate::lang::debug::SourceFile {
+                    name: "boot/SysRtGc".into(),
+                    text: "SysModule subclass: SysRtGc [\n  SysRtGc class >> flLargest [\n    <lisp: 'fl-largest'>\n    ^0\n  ]\n  \
+                           SysRtGc class >> oopAt: o i: i [\n    <inline>\n    ^0\n  ]\n  SysRtGc class >> flTake: n [\n    \
+                           <lisp: 'fl-take!'>\n    ^n\n  ]\n]\n"
+                        .into(),
+                },
+            ],
+            functions: vec![],
+            lines: vec![],
+            globals: vec![],
+            structs: vec![],
+        };
+        let names = system_names(&debug);
+        assert_eq!(names.get("fl-largest").map(String::as_str), Some("SysRtGc>>flLargest"));
+        assert_eq!(names.get("fl-take!").map(String::as_str), Some("SysRtGc>>flTake:"));
+        assert_eq!(names.len(), 2);
+    }
 
     #[test]
     fn counts_own_instructions_and_calls_from_the_start_marker() {

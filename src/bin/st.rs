@@ -76,7 +76,9 @@ Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécu
                  méthodes coupé ; avec --st-opt 0) : opcodes et paires exécutés, classes par site
                  d'envoi, genres de retours ; rapport sur la sortie standard à la fin des FILE
   --profile-callgrind FICHIER
-                 même profil (fonctions Lisp du runtime, lignes de st/*.lisp) au format callgrind
+                 même profil (fonctions Lisp du runtime, lignes de st/*.lisp) au format callgrind ;
+                 les fonctions des modules du runtime en Smalltalk système sont nommées
+                 Module>>sélecteur (nom-lisp), leur source écrit dans FICHIER.sources/boot/
   --st-profile FICHIER
                  profil du code Smalltalk (Profiler) pendant le chargement des FILE, écrit au
                  format callgrind (KCachegrind, callgrind_annotate) avec les sources des méthodes
@@ -807,7 +809,16 @@ fn run() -> Result<ExitCode, String> {
     }
     let result = if let Some(path) = &callgrind {
         let start = compiled.symbols.iter().find(|s| s.0 == "profile-start!").map(|s| s.1);
-        let (r, text) = vm::profile::run_callgrind(&mut vm, &compiled.debug, start, "st");
+        // sources des modules du runtime en Smalltalk système (fichiers boot/Module), à côté du profil
+        let mut paths = std::collections::HashMap::new();
+        for f in compiled.debug.files.iter().filter(|f| f.name.starts_with("boot/")) {
+            let target = std::path::PathBuf::from(format!("{path}.sources/{}.st", f.name));
+            if target.parent().is_some_and(|d| fs::create_dir_all(d).is_ok()) && fs::write(&target, &f.text).is_ok() {
+                let shown = fs::canonicalize(&target).unwrap_or(target);
+                paths.insert(f.name.clone(), shown.to_string_lossy().into_owned());
+            }
+        }
+        let (r, text) = vm::profile::run_callgrind_with(&mut vm, &compiled.debug, start, "st", &paths);
         if let Err(e) = fs::write(path, text) {
             eprintln!("st: {path}: {e}");
         }
