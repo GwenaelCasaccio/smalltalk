@@ -136,6 +136,147 @@ Object subclass: RuntimeFunctionMirror [
   summary [ ^self unitName , ' · ' , (self lispName ifNil: ['(inlinée)']) , ' · ' , self state , ' · ' , self signature ]
 ]
 
+"--- points d'arrêt sur une fonction du runtime. Le runtime ne s'arrête pas dans la VM où tourne
+ l'outil : un point d'arrêt note chaque passage sans arrêter (comme une sonde, 99-lispprobes.st,
+ dans le même tampon, lu par RuntimeProbe drain) : les trois premiers arguments et l'adresse de
+ retour dans l'appelante, rapportée à sa fonction et à sa ligne (une fonction de l'objet de
+ l'amorçage porte les lignes du source de son module : la ligne du source Smalltalk système).
+ Posé, le nom Lisp de la fonction devient une enveloppe qui note puis appelle sa version compilée
+ par une mise à jour (SysRuntimePatch du texte actuel) ; retiré, le renvoi vers cette version.
+   b := RuntimeBreakpoint on: 'send-dnu-message!'.
+   (b during: [3 zork]) first caller     la fonction du runtime qui l'a appelée"
+Object subclass: RuntimeBreakpoint [
+  | function id hits |
+  RuntimeBreakpoint class >> on: aNameOrMirror [
+    | f |
+    f := (aNameOrMirror isKindOf: RuntimeFunctionMirror) ifTrue: [aNameOrMirror] ifFalse: [RuntimeFunctionMirror named: aNameOrMirror].
+    f isNil ifTrue: [^SysCompileError new signal: 'fonction du runtime inconnue : ' , aNameOrMirror printString].
+    f lispName isNil ifTrue: [^SysCompileError new signal: f printString , ' n''a pas de nom Lisp (fonction inlinée)'].
+    ^self new setFunction: f
+  ]
+  setFunction: f [ function := f. hits := OrderedCollection new ]
+  function [ ^function ]
+  id [ ^id ]
+  hits [ ^hits asArray ]
+  count [ ^hits size ]
+  keep [ ^1000 ]
+  isInstalled [ ^id notNil ]
+  printOn: aStream [ aStream nextPutAll: 'RuntimeBreakpoint '; print: function ]
+  params [ ^(LispEnvironment runtime functionNamed: function lispName) params ]
+  "un mot par argument noté : un objet par son oid décalé (pair), un SmallInteger tel quel (impair),
+   un autre immédiat 0 ; un argument Word tel quel"
+  recordOf: aName [
+    | types |
+    types := Dictionary new.
+    function function typePragmas do: [:p | p selector == #arg:type: ifTrue: [types at: p arguments first asString put: (p arguments at: 2)]].
+    ^(types at: aName ifAbsent: ['Word']) = 'Oop'
+      ifTrue: ['(if (ptr? ' , aName , ') (<< (oop-oid ' , aName , ') 1) (if (int? ' , aName , ') ' , aName , ' 0))']
+      ifFalse: [aName]
+  ]
+  isObjectArgument: k [
+    | n |
+    n := function function argumentNames at: k ifAbsent: [^false].
+    function function typePragmas do: [:p | (p selector == #arg:type: and: [p arguments first asString = n asString]) ifTrue: [^(p arguments at: 2) = 'Oop']].
+    ^false
+  ]
+  "(return : l'enveloppe lit son propre cadre, elle ne doit pas être inlinée)"
+  wrapperText [
+    | ps s |
+    ps := self params.
+    s := WriteStream on: String new.
+    s nextPutAll: '(define ('; nextPutAll: function lispName.
+    ps do: [:p | s space; nextPutAll: p].
+    s nextPutAll: ') (probe-record! '; print: id.
+    1 to: 3 do: [:k | s space; nextPutAll: (k <= ps size ifTrue: [self recordOf: (ps at: k)] ifFalse: ['0'])].
+    s nextPutAll: ' (dbg-caller-ip (frame-pointer))) (return ('; nextPutAll: function unitName.
+    ps do: [:p | s space; nextPutAll: p].
+    s nextPutAll: ')))'.
+    ^s contents
+  ]
+  forwarderText [
+    | ps s |
+    ps := self params.
+    s := WriteStream on: String new.
+    s nextPutAll: '(define ('; nextPutAll: function lispName.
+    ps do: [:p | s space; nextPutAll: p].
+    s nextPutAll: ') ('; nextPutAll: function unitName.
+    ps do: [:p | s space; nextPutAll: p].
+    s nextPutAll: '))'.
+    ^s contents
+  ]
+  load: aString [ SysCompiler new load: {function function -> aString} lisp: false ]
+  install [
+    | st |
+    self isInstalled ifTrue: [^self].
+    function state == #patched ifFalse: [(SysRuntimePatch module: function module name method: function source) install].
+    RuntimeProbe drain.
+    st := RuntimeProbe state.
+    id := st at: #nextId.
+    st at: #nextId put: id + 1.
+    (st at: #probes) add: self.
+    self load: self wrapperText.
+    LispEnvironment runtime evaluate: '(run-retune!)'
+  ]
+  "lit les passages en attente, puis la fonction revient au renvoi vers sa version compilée"
+  remove [
+    self isInstalled ifFalse: [^self].
+    RuntimeProbe drain.
+    self load: self forwarderText.
+    LispEnvironment runtime evaluate: '(run-retune!)'.
+    (RuntimeProbe state at: #probes) remove: self ifAbsent: [nil].
+    id := nil
+  ]
+  "pose le point le temps de aBlock ; rend les passages"
+  during: aBlock [
+    self install.
+    [aBlock value] ensure: [self remove].
+    ^self hits
+  ]
+  accept: words [
+    hits add: (RuntimeBreakpointHit breakpoint: self words: words).
+    hits size > self keep ifTrue: [hits removeFirst]
+  ]
+]
+
+"un passage : arguments, appelante et sa ligne"
+Object subclass: RuntimeBreakpointHit [
+  | breakpoint words caller line |
+  RuntimeBreakpointHit class >> breakpoint: b words: anArray [ ^self new setBreakpoint: b words: anArray ]
+  setBreakpoint: b words: anArray [ breakpoint := b. words := anArray ]
+  breakpoint [ ^breakpoint ]
+  rawArguments [ ^words copyFrom: 1 to: 3 ]
+  "un SmallInteger, un objet retrouvé par son oid (classes, sélecteurs, méthodes : RuntimeProbe
+   objectWithOid:), sinon l'oid ; un argument Word : le mot"
+  arguments [
+    ^(1 to: (breakpoint params size min: 3)) asArray collect: [:k | | w |
+      w := words at: k.
+      (breakpoint isObjectArgument: k)
+        ifTrue: [(w bitAnd: 1) = 1 ifTrue: [w bitShift: -1] ifFalse: [(RuntimeProbe objectWithOid: (w bitShift: -1)) ifNil: [w bitShift: -1]]]
+        ifFalse: [w]]
+  ]
+  callerAddress [ ^words at: 4 ]
+  "la fonction appelante : un miroir du runtime si un module la sert, sinon un miroir Lisp"
+  caller [
+    | m |
+    caller isNil ifTrue: [
+      m := LispEnvironment runtime functionAt: self callerAddress.
+      caller := m isNil ifTrue: [nil] ifFalse: [(RuntimeFunctionMirror forLisp: m) ifNil: [m]]].
+    ^caller
+  ]
+  "ligne de l'appel dans le source de l'appelante (module ou fichier Lisp ; 0 si inconnue)"
+  line [ ^line ifNil: [line := LispEnvironment runtime evaluate: '(dbg-line-at ' , self callerAddress printString , ')'] ]
+  "le texte de cette ligne, pour une appelante servie par un module"
+  sourceLine [
+    | lines |
+    (self caller isKindOf: RuntimeFunctionMirror) ifFalse: [^nil].
+    lines := self caller module source splitLines.
+    ^(self line between: 1 and: lines size) ifTrue: [(lines at: self line) trimSeparators] ifFalse: [nil]
+  ]
+  printOn: aStream [
+    aStream print: breakpoint function; nextPutAll: ' '; print: self arguments; nextPutAll: ' depuis '; print: self caller; nextPutAll: ':'; print: self line
+  ]
+]
+
 SysCompiler extend [
   "le parcours d'une fonction du module m (SysCompiler>>scan:)"
   scanOf: f in: m [
@@ -159,7 +300,7 @@ View subclass: RuntimeBrowserStatus [
 ]
 
 Application subclass: RuntimeBrowser [
-  | window modules list text status title current showLisp back validating lastReport |
+  | window modules list text status title current showLisp back validating lastReport breakpoints |
   RuntimeBrowser class >> appName [ ^'Fonctions du runtime' ]
   RuntimeBrowser class >> appDescription [ ^'modules du runtime : fonctions, types, appelants ; mise à jour à chaud validée' ]
   RuntimeBrowser class >> appCategory [ ^'Développement' ]
@@ -172,13 +313,15 @@ Application subclass: RuntimeBrowser [
     act value: #toggleLisp value: 'Lisp d''origine / Smalltalk système' value: 'Fonction' value: [:b | b toggleLisp].
     act value: #callers value: 'Appelantes' value: 'Relations' value: [:b | b relatives: #callers label: 'appelantes de'].
     act value: #callees value: 'Fonctions appelées' value: 'Relations' value: [:b | b relatives: #callees label: 'appelées par'].
+    act value: #toggleBreak value: 'Point d''arrêt (poser / retirer)' value: 'Fonction' value: [:b | b toggleBreak].
+    act value: #showHits value: 'Historique des passages' value: 'Fonction' value: [:b | b showHits].
     act value: #goToFunction value: 'Chercher une fonction…' value: 'Navigation' value: [:b | b promptGoTo].
     act value: #goBack value: 'Retour' value: 'Navigation' value: [:b | b goBack].
     act value: #help value: 'Mode d''emploi' value: 'Aide' value: [:b | b showHelp]
   ]
   RuntimeBrowser class >> defineKeys: k [
     super defineKeys: k.
-    #(#('Ctrl-S' #accept) #('l' #toggleLisp) #('c' #callers) #('e' #callees) #('/' #goToFunction) #('Backspace' #goBack) #('?' #help))
+    #(#('Ctrl-S' #accept) #('b' #toggleBreak) #('h' #showHits) #('l' #toggleLisp) #('c' #callers) #('e' #callees) #('/' #goToFunction) #('Backspace' #goBack) #('?' #help))
       do: [:p | k bind: (p at: 1) to: (p at: 2)]
   ]
   RuntimeBrowser class >> openIn: aDesktop [ ^self runNew: [:app | app openIn: aDesktop] in: aDesktop ]
@@ -214,6 +357,35 @@ Application subclass: RuntimeBrowser [
   listTitle [ ^title ]
   showsLisp [ ^showLisp ]
   lastReport [ ^lastReport ]
+  "points d'arrêt posés depuis l'outil (fonction -> point)"
+  breakpoints [ ^breakpoints ifNil: [breakpoints := Dictionary new] ]
+  breakpointOf: f [ ^self breakpoints at: f ifAbsent: [nil] ]
+  toggleBreak [
+    | b err |
+    (current isKindOf: RuntimeFunctionMirror) ifFalse: [^desktop message: 'Choisir une fonction du runtime'].
+    b := self breakpointOf: current.
+    b notNil ifTrue: [b remove. self breakpoints removeKey: current. ^desktop message: 'Point retiré : ' , current unitName].
+    [b := RuntimeBreakpoint on: current. b install] on: Error do: [:e | err := e messageText].
+    err isNil ifFalse: [^desktop message: 'Erreur : ' , err].
+    self breakpoints at: current put: b.
+    desktop message: 'Point posé : ' , current unitName
+  ]
+  "passages du point de la fonction, lus dans le tampon des sondes"
+  hitsText [
+    | b s |
+    b := self breakpointOf: current.
+    b isNil ifTrue: [^nil].
+    RuntimeProbe drain.
+    s := WriteStream on: String new.
+    b hits do: [:h | s print: h. h sourceLine ifNotNil: [:l | s nextPutAll: '  — '; nextPutAll: l]. s nl].
+    ^s contents
+  ]
+  showHits [
+    | t |
+    t := self hitsText.
+    t isNil ifTrue: [^desktop message: 'Pas de point d''arrêt sur cette fonction'].
+    ResultViewer open: t title: 'Passages' in: desktop
+  ]
   "false : Ctrl-S applique sans la validation dans des VM enfants (tests)"
   validating: aBoolean [ validating := aBoolean ]
   labelOf: x [
@@ -263,7 +435,9 @@ Application subclass: RuntimeBrowser [
   ]
   statusText [
     current isNil ifTrue: [^title , ' · ' , list items size printString , ' éléments · ? aide'].
-    (current isKindOf: RuntimeFunctionMirror) ifTrue: [^current summary , (showLisp ifTrue: [' · Lisp d''origine'] ifFalse: [''])].
+    (current isKindOf: RuntimeFunctionMirror) ifTrue: [
+      ^current summary , (showLisp ifTrue: [' · Lisp d''origine'] ifFalse: [''])
+        , ((self breakpointOf: current) ifNil: [''] ifNotNil: [:b | ' · point d''arrêt : ' , b count printString , ' passages'])].
     (current isKindOf: LispFunctionMirror) ifTrue: [^current summary].
     ^self labelOf: current
   ]
@@ -289,6 +463,8 @@ Application subclass: RuntimeBrowser [
     ^'Fonctions du runtime (Smalltalk système) : modules | fonctions | source
 l Lisp d''origine / source Smalltalk système    c appelantes    e appelées
 / chercher une fonction (nom Lisp ou Module>>sélecteur)    Retour arrière : liste précédente
+b point d''arrêt : chaque passage est noté sans arrêter le runtime (arguments, appelante, ligne) ;
+h passages (un appel inliné ne passe pas par le point)
 Ligne d''état : nom Lisp, ce qui la sert (boot : objet de l''amorçage, patched : mise à jour à
 chaud, lisp : Lisp d''origine, inlined : aide inlinée), types
 Source d''une fonction qui a un nom Lisp : modifiable ; Ctrl-S la vérifie par les types, la valide
@@ -300,5 +476,5 @@ Eval [ Application register: RuntimeBrowser ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Application Array Dictionary Error LispEnvironment LispFunctionMirror ListView Object
-  OrderedCollection ResultViewer RuntimeUpdate SplitView String SysAnalyzer SysCompileError SysCompiler
-  SysProgram SysRuntime TextView View WriteStream"
+  OrderedCollection ResultViewer RuntimeProbe RuntimeUpdate SplitView String SysAnalyzer SysCompileError
+  SysCompiler SysProgram SysRuntime SysRuntimePatch TextView View WriteStream"
