@@ -423,3 +423,23 @@ SysInterp class >> probe: cls selector: sel [
   ^0
 ]
 ```
+
+## Outils sur le runtime
+
+**Changer une fonction à chaud.** `RuntimeUpdate module: #SysRtGc method: 'flLargest [ … ]'` remplace une méthode d'un module du runtime (`SysRuntimePatch`, `99-xsystemzupdate.st`).
+- Le module est réduit à la méthode, aux fonctions qu'elle atteint et à ses constantes, puis vérifié par les types : un problème refuse tout.
+- Il est compilé par `SysCompiler`, et le nom Lisp de la fonction renvoie vers la nouvelle version.
+- `validate`, `apply` et `validateAndApply` passent par des VM enfants, comme les changements en Lisp.
+- Le nouveau texte garde son pragma `<lisp:>`. Une aide sans nom Lisp (inlinée) se change par ses appelantes.
+- L'entrée de l'objet de l'amorçage ne reprend pas son code : remettre le texte d'origine laisse un renvoi vers une unité qui le compile.
+
+**Miroirs.** `RuntimeModuleMirror named: #SysRtGc` et `RuntimeFunctionMirror named: 'fl-largest'` (ou `'SysRtGc>>flHead:'`) sont définis dans `99-xsystemztools.st`. Une fonction donne :
+- `source`, `signature` (types des pragmas) et `lispName` ;
+- `state` : `#boot` (code de l'objet de l'amorçage), `#patched` (renvoi d'une mise à jour), `#lisp` (Lisp d'origine) ou `#inlined` (aide sans nom Lisp) ;
+- `callers` et `callees` : fonctions des modules et fonctions Lisp ;
+- `originalLisp` ;
+- `updateTo:` : la `RuntimeUpdate` qui la remplace.
+
+**Navigateur.** L'application « Fonctions du runtime » (`RuntimeBrowser`, catégorie Développement) affiche les modules, les fonctions et le source.
+- `l` : Lisp d'origine ; `c` : appelantes ; `e` : appelées ; `/` : chercher une fonction.
+- Ctrl-S vérifie le texte modifié par les types, le valide dans des VM enfants, puis l'applique.
