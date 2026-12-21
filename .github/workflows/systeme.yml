@@ -69,10 +69,13 @@ jobs:
       # STL_TIMES=1 : la durée de chaque programme dans le journal (un programme qui ne finit pas
       # est celui qui manque quand le job atteint sa limite ; --nocapture : sinon libtest garde
       # stderr jusqu'à la fin du test)
+      # ST_JIT_EMIT=3 : chaque traduction est aussi faite par l'émetteur direct du runtime (SysRtAsm,
+      # épique #299, étape 10f) et comparée octet pour octet à celle du service de la VM
       - name: Smalltalk, JIT des méthodes à seuil 1 (méthodes traduites puis compilées en natif)
         env:
           STL_SHARD: ${{ matrix.part == 'base' && '0/2' || '1/2' }}
           STL_TIMES: 1
+          ST_JIT_EMIT: 3
         run: ST_JIT_THRESHOLD=1 cargo test --release --test smalltalk smalltalk_programs -- --nocapture
 
   # trois jobs par système, en parallèle : `programmes` (programmes Smalltalk et du runtime,

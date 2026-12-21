@@ -112234,7 +112234,7 @@ locals p
  ret 1
 end
 module SysRtJit
-source 64708
+source 66212
 SysModule subclass: SysRtJit [
   SysRtJit class >> stjitConfigure: n [
     <lisp: 'stjit-configure!'>
@@ -112997,7 +112997,7 @@ SysModule subclass: SysRtJit [
     <indirectSafe>
     "(appel indirect : l'initialisation de l'unité compilée, qui ne fait que poser ses globales et rend
      l'entrée de la traduction ; elle ne collecte pas)"
-    | code len e nb x x2 mlen msg |
+    | code len e nb x x2 mlen msg ok |
     code := self oopAt: m i: self mCode.
     len := 0.
     e := 0.
@@ -113040,9 +113040,29 @@ stjit-f'.
     self sj: '
 '.
     (Lisp at: 'stjit-dump') ifTrue: [Sys op: 13 p1: (Lisp at: 'stjit-dump') l1: (SysRtBase strlen: (Lisp at: 'stjit-dump')) p2: (SysRtBase sbStr: (Lisp at: 'stjit-buf')) l2: (SysRtBase sbLen: (Lisp at: 'stjit-buf'))].
-    e := self stjitUnit: (SysRtBase sbStr: (Lisp at: 'stjit-buf')) n: (SysRtBase sbLen: (Lisp at: 'stjit-buf')).
-    e < 0 ifTrue: [(Lisp at: 'stjit-dump') ifTrue: [mlen := Sys op: 20 p1: 0 l1: 0 p2: 0 l2: 0. msg := 0. msg := SysRtBase xmalloc: mlen + 1. Sys op: 21 p1: msg l1: mlen p2: 0 l2: 0. Sys op: 13 p1: (Lisp at: 'stjit-dump') l1: (SysRtBase strlen: (Lisp at: 'stjit-dump')) p2: msg l2: mlen]. ^self stjitFail: m].
-    e := e value.
+    "voie (stjit-emit) : 0 service de la VM (op 66), 1 émetteur direct (SysRtAsm ; texte refusé :
+     le service), 2 les deux, la traduction du service comparée à celle de l'émetteur direct (écarts
+     comptés), 3 de même, mais le premier écart ou texte refusé arrête tout (texte écrit, trap 9)"
+    e := -1.
+    (Lisp at: 'stjit-emit') = 1 ifTrue: [
+      e := Lisp call: 'stjit-asm-unit' with: (SysRtBase sbStr: (Lisp at: 'stjit-buf')) with: (SysRtBase sbLen: (Lisp at: 'stjit-buf')).
+      e < 0 ifTrue: [Lisp at: 'stjit-asm-refused' put: (Lisp at: 'stjit-asm-refused') + 1]].
+    e < 0 ifTrue: [
+      e := self stjitUnit: (SysRtBase sbStr: (Lisp at: 'stjit-buf')) n: (SysRtBase sbLen: (Lisp at: 'stjit-buf')).
+      e < 0 ifTrue: [(Lisp at: 'stjit-dump') ifTrue: [mlen := Sys op: 20 p1: 0 l1: 0 p2: 0 l2: 0. msg := 0. msg := SysRtBase xmalloc: mlen + 1. Sys op: 21 p1: msg l1: mlen p2: 0 l2: 0. Sys op: 13 p1: (Lisp at: 'stjit-dump') l1: (SysRtBase strlen: (Lisp at: 'stjit-dump')) p2: msg l2: mlen]. ^self stjitFail: m].
+      e := e value.
+      (Lisp at: 'stjit-emit') >= 2 ifTrue: [
+        "(contrôle de mise au point, hors du temps virtuel et des budgets : CLOCK_HIDE)"
+        Sys op: 89 p1: 0 l1: 1 p2: 0 l2: 0.
+        ok := Lisp call: 'stjit-asm-check' with: (SysRtBase sbStr: (Lisp at: 'stjit-buf')) with: (SysRtBase sbLen: (Lisp at: 'stjit-buf')) with: e.
+        Sys op: 89 p1: 0 l1: 0 p2: 0 l2: 0.
+        ok = 0 ifTrue: [Lisp at: 'stjit-asm-diffs' put: (Lisp at: 'stjit-asm-diffs') + 1].
+        ok < 0 ifTrue: [Lisp at: 'stjit-asm-refused' put: (Lisp at: 'stjit-asm-refused') + 1].
+        (ok < 1 and: [(Lisp at: 'stjit-emit') = 3]) ifTrue: [
+          SysRtBase putStr: (ok = 0 ifTrue: ['émetteur direct : traduction différente'] ifFalse: ['émetteur direct : texte refusé']).
+          Sys putChar: 10.
+          SysRtBase putStr: (SysRtBase sbStr: (Lisp at: 'stjit-buf')).
+          Sys trap: 9]]].
     (Lisp at: 'stjit-profiling') ifTrue: [self stjitProfNew: e].
     Lisp at: 'stjit-compiled' put: (Lisp at: 'stjit-compiled') + 1.
     (Lisp at: 'stjit-hint') ifTrue: [Sys op: 71 p1: e l1: 0 p2: 0 l2: 0].
@@ -113367,6 +113387,8 @@ written stjit-ai
 written stjit-arena
 written stjit-arg
 written stjit-args
+written stjit-asm-diffs
+written stjit-asm-refused
 written stjit-base
 written stjit-be
 written stjit-bi
@@ -124268,10 +124290,10 @@ locals i
  push 0
  ret 1
 end
-function stjit-compile! 1 757 814
+function stjit-compile! 1 757 834
 params m
-locals code len e nb x x2 mlen msg sbPuts:s:/b sjn:/n sbPuts:s:/b sbPuts:s:/b sbPuts:s:/b sbPuts:s:/b sbPuts:s:/b sbPuts:s:/b sbPuts:s:/b sbPuts:s:/b sjn:/n sbPuts:s:/b oopAtPut:i:v:/v oopAtPut:i:v:/p
- alloc 22
+locals code len e nb x x2 mlen msg ok sbPuts:s:/b sjn:/n sbPuts:s:/b sbPuts:s:/b sbPuts:s:/b sbPuts:s:/b sbPuts:s:/b sbPuts:s:/b sbPuts:s:/b sbPuts:s:/b sjn:/n sbPuts:s:/b oopAtPut:i:v:/v oopAtPut:i:v:/p
+ alloc 23
  line 764
  loadLocal -1
  push 56
@@ -124365,8 +124387,8 @@ locals code len e nb x x2 mlen msg sbPuts:s:/b sjn:/n sbPuts:s:/b sbPuts:s:/b sb
  line 777
  pushGlobal stjit-buf
  load
- storeLocal 8
- loadLocal 8
+ storeLocal 9
+ loadLocal 9
  pushStr 28646566696e65202873746a69742d66
  pushStr 28646566696e65202873746a69742d66
  strLen
@@ -124375,10 +124397,10 @@ locals code len e nb x x2 mlen msg sbPuts:s:/b sjn:/n sbPuts:s:/b sbPuts:s:/b sb
  line 778
  pushGlobal stjit-compiled
  load
- storeLocal 9
+ storeLocal 10
  pushGlobal stjit-buf
  load
- loadLocal 9
+ loadLocal 10
  call sb-int! 2
  pop
  line 779
@@ -124400,8 +124422,8 @@ locals code len e nb x x2 mlen msg sbPuts:s:/b sjn:/n sbPuts:s:/b sbPuts:s:/b sb
  line 783
  pushGlobal stjit-buf
  load
- storeLocal 10
- loadLocal 10
+ storeLocal 11
+ loadLocal 11
  pushStr 290a2020286c657420282863302069702d6374782920287020302920287120302920286320302920286c203029202873203029202867203029202870632069702d7063290a202020202020202028656a2069702d6a6974290a202020202020202028696220282b2073746a69742d6172656e61202873746a69742d7a6f6e652069702d6a6974292929
  pushStr 290a2020286c657420282863302069702d6374782920287020302920287120302920286320302920286c203029202873203029202867203029202870632069702d7063290a202020202020202028656a2069702d6a6974290a202020202020202028696220282b2073746a69742d6172656e61202873746a69742d7a6f6e652069702d6a6974292929
  strLen
@@ -124426,8 +124448,8 @@ locals code len e nb x x2 mlen msg sbPuts:s:/b sjn:/n sbPuts:s:/b sbPuts:s:/b sb
  line 787
  pushGlobal stjit-buf
  load
- storeLocal 11
- loadLocal 11
+ storeLocal 12
+ loadLocal 12
  pushStr 20287476
  pushStr 20287476
  strLen
@@ -124442,8 +124464,8 @@ locals code len e nb x x2 mlen msg sbPuts:s:/b sjn:/n sbPuts:s:/b sbPuts:s:/b sb
  line 787
  pushGlobal stjit-buf
  load
- storeLocal 12
- loadLocal 12
+ storeLocal 13
+ loadLocal 13
  pushStr 203029
  pushStr 203029
  strLen
@@ -124477,8 +124499,8 @@ locals code len e nb x x2 mlen msg sbPuts:s:/b sjn:/n sbPuts:s:/b sbPuts:s:/b sb
  line 788
  pushGlobal stjit-buf
  load
- storeLocal 13
- loadLocal 13
+ storeLocal 14
+ loadLocal 14
  pushStr 202879
  pushStr 202879
  strLen
@@ -124493,8 +124515,8 @@ locals code len e nb x x2 mlen msg sbPuts:s:/b sjn:/n sbPuts:s:/b sbPuts:s:/b sb
  line 788
  pushGlobal stjit-buf
  load
- storeLocal 14
- loadLocal 14
+ storeLocal 15
+ loadLocal 15
  pushStr 203029
  pushStr 203029
  strLen
@@ -124512,8 +124534,8 @@ locals code len e nb x x2 mlen msg sbPuts:s:/b sjn:/n sbPuts:s:/b sbPuts:s:/b sb
  line 789
  pushGlobal stjit-buf
  load
- storeLocal 15
- loadLocal 15
+ storeLocal 16
+ loadLocal 16
  pushStr 290a20202020287768696c6520310a2020202020
  pushStr 290a20202020287768696c6520310a2020202020
  strLen
@@ -124525,8 +124547,8 @@ locals code len e nb x x2 mlen msg sbPuts:s:/b sjn:/n sbPuts:s:/b sbPuts:s:/b sb
  line 793
  pushGlobal stjit-buf
  load
- storeLocal 16
- loadLocal 16
+ storeLocal 17
+ loadLocal 17
  pushStr 20287365742120672067632d6d6f766573290a202020202020287365742120712030290a
  pushStr 20287365742120672067632d6d6f766573290a202020202020287365742120712030290a
  strLen
@@ -124539,8 +124561,8 @@ locals code len e nb x x2 mlen msg sbPuts:s:/b sjn:/n sbPuts:s:/b sbPuts:s:/b sb
  line 797
  pushGlobal stjit-buf
  load
- storeLocal 17
- loadLocal 17
+ storeLocal 18
+ loadLocal 18
  pushStr 202020202020202028696620286e6f742071292028626567696e2028736574212069702d706320706329202872657475726e20702929290a202020202020287365742120702031290a20202020202028696620286972712d77616e746564292028626567696e2028736574212069702d7063207063292028737469292028636c6929202869662028213d2069702d63747820633029202872657475726e203129292929290a202020203029290a73746a69742d66
  pushStr 202020202020202028696620286e6f742071292028626567696e2028736574212069702d706320706329202872657475726e20702929290a202020202020287365742120702031290a20202020202028696620286972712d77616e746564292028626567696e2028736574212069702d7063207063292028737469292028636c6929202869662028213d2069702d63747820633029202872657475726e203129292929290a202020203029290a73746a69742d66
  strLen
@@ -124549,17 +124571,17 @@ locals code len e nb x x2 mlen msg sbPuts:s:/b sjn:/n sbPuts:s:/b sbPuts:s:/b sb
  line 802
  pushGlobal stjit-compiled
  load
- storeLocal 18
+ storeLocal 19
  pushGlobal stjit-buf
  load
- loadLocal 18
+ loadLocal 19
  call sb-int! 2
  pop
  line 803
  pushGlobal stjit-buf
  load
- storeLocal 19
- loadLocal 19
+ storeLocal 20
+ loadLocal 20
  pushStr 0a
  pushStr 0a
  strLen
@@ -124588,7 +124610,48 @@ locals code len e nb x x2 mlen msg sbPuts:s:/b sjn:/n sbPuts:s:/b sbPuts:s:/b sb
  pop
  label 14
  label 15
- line 806
+ line 809
+ push -1
+ storeLocal 2
+ line 810
+ pushGlobal stjit-emit
+ load
+ push 1
+ eq
+ jf 16
+ line 811
+ pushGlobal stjit-buf
+ load
+ load
+ pushGlobal stjit-buf
+ load
+ push 8
+ add
+ load
+ call stjit-asm-unit 2
+ storeLocal 2
+ line 812
+ loadLocal 2
+ push 0
+ lt
+ jf 18
+ line 812
+ pushGlobal stjit-asm-refused
+ pushGlobal stjit-asm-refused
+ load
+ push 1
+ add
+ store
+ label 18
+ label 19
+ label 16
+ label 17
+ line 813
+ loadLocal 2
+ push 0
+ lt
+ jf 20
+ line 814
  pushGlobal stjit-buf
  load
  load
@@ -124599,16 +124662,16 @@ locals code len e nb x x2 mlen msg sbPuts:s:/b sjn:/n sbPuts:s:/b sbPuts:s:/b sb
  load
  call stjit-unit! 2
  storeLocal 2
- line 807
+ line 815
  loadLocal 2
  push 0
  lt
- jf 16
- line 807
+ jf 22
+ line 815
  pushGlobal stjit-dump
  load
- jf 18
- line 807
+ jf 24
+ line 815
  push 0
  push 0
  push 0
@@ -124616,16 +124679,16 @@ locals code len e nb x x2 mlen msg sbPuts:s:/b sjn:/n sbPuts:s:/b sbPuts:s:/b sb
  push 20
  sys
  storeLocal 6
- line 807
+ line 815
  push 0
  storeLocal 7
- line 807
+ line 815
  loadLocal 6
  push 1
  add
  call xmalloc 1
  storeLocal 7
- line 807
+ line 815
  loadLocal 7
  loadLocal 6
  push 0
@@ -124633,7 +124696,7 @@ locals code len e nb x x2 mlen msg sbPuts:s:/b sjn:/n sbPuts:s:/b sbPuts:s:/b sb
  push 21
  sys
  pop
- line 807
+ line 815
  pushGlobal stjit-dump
  load
  pushGlobal stjit-dump
@@ -124644,40 +124707,143 @@ locals code len e nb x x2 mlen msg sbPuts:s:/b sjn:/n sbPuts:s:/b sbPuts:s:/b sb
  push 13
  sys
  pop
- label 18
- label 19
- line 807
+ label 24
+ label 25
+ line 815
  loadLocal -1
  call stjit-fail! 1
  ret 1
- label 16
- label 17
- line 808
+ label 22
+ label 23
+ line 816
  loadLocal 2
  callIndirect 0
  storeLocal 2
- line 809
+ line 817
+ pushGlobal stjit-emit
+ load
+ push 2
+ gte
+ jf 26
+ line 819
+ push 0
+ push 1
+ push 0
+ push 0
+ push 89
+ sys
+ pop
+ line 820
+ pushGlobal stjit-buf
+ load
+ load
+ pushGlobal stjit-buf
+ load
+ push 8
+ add
+ load
+ loadLocal 2
+ call stjit-asm-check 3
+ storeLocal 8
+ line 821
+ push 0
+ push 0
+ push 0
+ push 0
+ push 89
+ sys
+ pop
+ line 822
+ loadLocal 8
+ push 0
+ eq
+ jf 28
+ line 822
+ pushGlobal stjit-asm-diffs
+ pushGlobal stjit-asm-diffs
+ load
+ push 1
+ add
+ store
+ label 28
+ label 29
+ line 823
+ loadLocal 8
+ push 0
+ lt
+ jf 30
+ line 823
+ pushGlobal stjit-asm-refused
+ pushGlobal stjit-asm-refused
+ load
+ push 1
+ add
+ store
+ label 30
+ label 31
+ line 824
+ loadLocal 8
+ push 1
+ lt
+ jf 32
+ pushGlobal stjit-emit
+ load
+ push 3
+ eq
+ jf 32
+ line 825
+ loadLocal 8
+ push 0
+ eq
+ jf 34
+ line 825
+ pushStr c3a96d65747465757220646972656374203a2074726164756374696f6e2064696666c3a972656e7465
+ jump 35
+ label 34
+ line 825
+ pushStr c3a96d65747465757220646972656374203a207465787465207265667573c3a9
+ label 35
+ call put-str 1
+ pop
+ line 826
+ push 10
+ putChar
+ line 827
+ pushGlobal stjit-buf
+ load
+ load
+ call put-str 1
+ pop
+ line 828
+ trap 9
+ label 32
+ label 33
+ label 26
+ label 27
+ label 20
+ label 21
+ line 829
  pushGlobal stjit-profiling
  load
- jf 20
- line 809
+ jf 36
+ line 829
  loadLocal 2
  call stjit-prof-new! 1
  pop
- label 20
- label 21
- line 810
+ label 36
+ label 37
+ line 830
  pushGlobal stjit-compiled
  pushGlobal stjit-compiled
  load
  push 1
  add
  store
- line 811
+ line 831
  pushGlobal stjit-hint
  load
- jf 22
- line 811
+ jf 38
+ line 831
  loadLocal 2
  push 0
  push 0
@@ -124685,9 +124851,9 @@ locals code len e nb x x2 mlen msg sbPuts:s:/b sjn:/n sbPuts:s:/b sbPuts:s:/b sb
  push 71
  sys
  pop
- label 22
- label 23
- line 812
+ label 38
+ label 39
+ line 832
  push -2
  loadLocal 2
  sub
@@ -124695,39 +124861,39 @@ locals code len e nb x x2 mlen msg sbPuts:s:/b sjn:/n sbPuts:s:/b sbPuts:s:/b sb
  shl
  push 1
  or
- storeLocal 20
- push 0
  storeLocal 21
+ push 0
+ storeLocal 22
  loadLocal -1
  push 112
  add
- storeLocal 21
+ storeLocal 22
+ loadLocal 22
  loadLocal 21
- loadLocal 20
  store
  loadLocal -1
+ loadLocal 22
  loadLocal 21
- loadLocal 20
  call wb-at! 3
  pop
- line 813
+ line 833
  loadLocal 2
  ret 1
 end
-function sj-tlocal-init! 1 815 825
+function sj-tlocal-init! 1 835 845
 params len
 locals pc ok op x
  alloc 4
- line 818
+ line 838
  push 0
  storeLocal 0
- line 819
+ line 839
  pushGlobal stjit-nregions
  load
  push 0
  gt
  jf 2
- line 819
+ line 839
  pushGlobal stjit-base
  load
  push 6
@@ -124739,13 +124905,13 @@ locals pc ok op x
  push 0
  label 1
  storeLocal 1
- line 820
+ line 840
  push 0
  storeLocal 2
- line 821
+ line 841
  push 0
  storeLocal 3
- line 822
+ line 842
  label 3
  loadLocal 1
  jf 4
@@ -124753,14 +124919,14 @@ locals pc ok op x
  loadLocal -1
  lt
  jf 4
- line 822
+ line 842
  pushGlobal stjit-code
  load
  loadLocal 0
  add
  load8
  storeLocal 2
- line 822
+ line 842
  loadLocal 2
  push 23
  eq
@@ -124770,12 +124936,12 @@ locals pc ok op x
  eq
  jf 5
  label 7
- line 822
+ line 842
  push 0
  storeLocal 1
  label 5
  label 6
- line 822
+ line 842
  loadLocal 0
  loadLocal 2
  call op-length 1
@@ -124783,45 +124949,45 @@ locals pc ok op x
  storeLocal 0
  jump 3
  label 4
- line 823
+ line 843
  label 8
  loadLocal 3
  push 256
  lt
  jf 9
- line 823
+ line 843
  pushGlobal stjit-tc
  load
  loadLocal 3
  add
  push 0
  store8
- line 823
+ line 843
  loadLocal 3
  push 1
  add
  storeLocal 3
  jump 8
  label 9
- line 824
+ line 844
  pushGlobal stjit-tlocal
  loadLocal 1
  store
  push 0
  ret 1
 end
-function stjit-fail! 1 826 831
+function stjit-fail! 1 846 851
 params m
 locals oopAtPut:i:v:/v oopAtPut:i:v:/p
  alloc 2
- line 829
+ line 849
  pushGlobal stjit-failures
  pushGlobal stjit-failures
  load
  push 1
  add
  store
- line 830
+ line 850
  push 1
  storeLocal 0
  push 0
@@ -124841,23 +125007,23 @@ locals oopAtPut:i:v:/v oopAtPut:i:v:/p
  push 0
  ret 1
 end
-function stjit-unit! 2 832 841
+function stjit-unit! 2 852 861
 params src n
 locals r sbPuts:s:/b sbPuts:s:/s
  alloc 3
- line 835
+ line 855
  pushGlobal stjit-args
  load
  call sb-reset! 1
  pop
- line 836
+ line 856
  pushGlobal stjit-args
  load
  pushGlobal stjit-strs
  load
  call sb-int! 2
  pop
- line 837
+ line 857
  pushGlobal stjit-args
  load
  storeLocal 1
@@ -124869,7 +125035,7 @@ locals r sbPuts:s:/b sbPuts:s:/s
  strLen
  call sb-putn! 3
  pop
- line 838
+ line 858
  loadLocal -2
  loadLocal -1
  pushGlobal stjit-args
@@ -124883,33 +125049,33 @@ locals r sbPuts:s:/b sbPuts:s:/s
  push 66
  sys
  storeLocal 0
- line 839
+ line 859
  loadLocal 0
  push 0
  lt
  jf 1
- line 839
+ line 859
  push -1
  ret 1
  label 1
  label 2
- line 840
+ line 860
  loadLocal 0
  ret 1
 end
-function stjit-special! 7 842 857
+function stjit-special! 7 862 877
 params lit argc super2 pc sp ic ej
 locals cls p oopClass:/o
  alloc 3
- line 848
+ line 868
  pushGlobal ip-pc
  loadLocal -4
  store
- line 849
+ line 869
  pushGlobal ip-sp
  loadLocal -3
  store
- line 850
+ line 870
  loadLocal -2
  push 0
  eq
@@ -124920,17 +125086,17 @@ locals cls p oopClass:/o
  label 5
  label 4
  label 3
- line 850
+ line 870
  loadLocal -7
  loadLocal -6
  call special-fast! 2
  jf 6
- line 850
+ line 870
  push 0
  ret 1
  label 6
  label 7
- line 850
+ line 870
  loadLocal -7
  loadLocal -6
  loadLocal -5
@@ -124942,7 +125108,7 @@ locals cls p oopClass:/o
  ret 1
  label 1
  label 2
- line 851
+ line 871
  pushGlobal ip-ctx
  load
  loadLocal -3
@@ -124982,7 +125148,7 @@ locals cls p oopClass:/o
  label 11
  label 9
  storeLocal 0
- line 852
+ line 872
  loadLocal 0
  pushGlobal ip-lits
  load
@@ -124996,10 +125162,10 @@ locals cls p oopClass:/o
  loadLocal -6
  call special-cached 3
  storeLocal 1
- line 853
+ line 873
  loadLocal 1
  jf 12
- line 853
+ line 873
  loadLocal 0
  pushGlobal nur-lo
  load
@@ -125023,29 +125189,29 @@ locals cls p oopClass:/o
  push 0
  label 16
  jf 14
- line 853
+ line 873
  pushGlobal mc-young
  push 1
  store
  label 14
  label 15
- line 853
+ line 873
  loadLocal -2
  loadLocal 0
  store
- line 853
+ line 873
  loadLocal -2
  push 8
  add
  loadLocal -1
  store
- line 853
+ line 873
  loadLocal -2
  push 16
  add
  loadLocal 1
  store
- line 853
+ line 873
  loadLocal -2
  push 24
  add
@@ -125054,23 +125220,23 @@ locals cls p oopClass:/o
  store
  label 12
  label 13
- line 854
+ line 874
  loadLocal 1
  jf 20
  loadLocal 1
  loadLocal -6
  call run-prim! 2
  jf 20
- line 854
+ line 874
  push 0
  ret 1
  label 20
  label 21
- line 855
+ line 875
  loadLocal -2
  push 0
  store
- line 856
+ line 876
  loadLocal -7
  loadLocal -6
  loadLocal -5
@@ -125081,10 +125247,10 @@ locals cls p oopClass:/o
  call stjit-send! 7
  ret 1
 end
-function SysRtJit>>methPrim: 1 858 862
+function SysRtJit>>methPrim: 1 878 882
 params m
 locals
- line 861
+ line 881
  loadLocal -1
  push 80
  add
@@ -125093,16 +125259,16 @@ locals
  shr
  ret 1
 end
-function SysRtJit>>isFrozen: 1 863 867
+function SysRtJit>>isFrozen: 1 883 887
 params o
 locals
- line 866
+ line 886
  loadLocal -1
  push 3
  and
  not
  jf 2
- line 866
+ line 886
  loadLocal -1
  push 16
  add
@@ -125115,30 +125281,30 @@ locals
  label 1
  ret 1
 end
-function SysRtJit>>methCode: 1 868 873
+function SysRtJit>>methCode: 1 888 893
 params m
 locals
- line 872
+ line 892
  loadLocal -1
  push 56
  add
  load
  ret 1
 end
-function SysRtJit>>methOwner: 1 874 879
+function SysRtJit>>methOwner: 1 894 899
 params m
 locals
- line 878
+ line 898
  loadLocal -1
  push 72
  add
  load
  ret 1
 end
-function SysRtJit>>argSlot:i: 2 880 883
+function SysRtJit>>argSlot:i: 2 900 903
 params argc i
 locals
- line 882
+ line 902
  pushGlobal ip-sp
  load
  loadLocal -2
@@ -125149,10 +125315,10 @@ locals
  sub
  ret 1
 end
-function SysRtJit>>push: 1 884 888
+function SysRtJit>>push: 1 904 908
 params v
 locals
- line 886
+ line 906
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -125164,7 +125330,7 @@ locals
  add
  loadLocal -1
  store
- line 887
+ line 907
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -125174,10 +125340,10 @@ locals
  push 0
  ret 1
 end
-function SysRtJit>>barrier: 1 889 893
+function SysRtJit>>barrier: 1 909 913
 params o
 locals
- line 892
+ line 912
  loadLocal -1
  push 16
  add
@@ -125185,20 +125351,20 @@ locals
  push 72
  and
  jf 1
- line 892
+ line 912
  loadLocal -1
  call barrier-hit! 1
  jump 2
  label 1
- line 892
+ line 912
  push 0
  label 2
  ret 1
 end
-function SysRtJit>>oopSize: 1 894 898
+function SysRtJit>>oopSize: 1 914 918
 params o
 locals
- line 897
+ line 917
  loadLocal -1
  push 16
  add
@@ -125207,10 +125373,10 @@ locals
  shr
  ret 1
 end
-function SysRtJit>>methNargs: 1 899 903
+function SysRtJit>>methNargs: 1 919 923
 params m
 locals
- line 902
+ line 922
  loadLocal -1
  push 24
  add
@@ -125219,10 +125385,10 @@ locals
  shr
  ret 1
 end
-function SysRtJit>>methNtemps: 1 904 908
+function SysRtJit>>methNtemps: 1 924 928
 params m
 locals
- line 907
+ line 927
  loadLocal -1
  push 32
  add
@@ -125231,22 +125397,22 @@ locals
  shr
  ret 1
 end
-function SysRtJit>>isYoung: 1 909 913
+function SysRtJit>>isYoung: 1 929 933
 params v
 locals
- line 912
+ line 932
  loadLocal -1
  pushGlobal nur-lo
  load
  gte
  jf 2
- line 912
+ line 932
  loadLocal -1
  pushGlobal nur-hi
  load
  lt
  jf 4
- line 912
+ line 932
  loadLocal -1
  push 3
  and
@@ -125261,44 +125427,44 @@ locals
  label 1
  ret 1
 end
-function SysRtJit>>oopClass: 1 914 919
+function SysRtJit>>oopClass: 1 934 939
 params o
 locals
- line 918
+ line 938
  loadLocal -1
  push 3
  and
  push 0
  eq
  jf 1
- line 918
+ line 938
  loadLocal -1
  load
  jump 2
  label 1
- line 918
+ line 938
  loadLocal -1
  push 1
  and
  push 1
  eq
  jf 3
- line 918
+ line 938
  pushGlobal cls-smallint
  load
  jump 4
  label 3
- line 918
+ line 938
  pushGlobal cls-smallfloat
  load
  label 4
  label 2
  ret 1
 end
-function SysRtJit>>oopByteAtPut:i:v: 3 920 924
+function SysRtJit>>oopByteAtPut:i:v: 3 940 944
 params o i v
 locals
- line 923
+ line 943
  loadLocal -3
  push 24
  add
@@ -125309,10 +125475,10 @@ locals
  push 0
  ret 1
 end
-function SysRtJit>>methStack: 1 925 929
+function SysRtJit>>methStack: 1 945 949
 params m
 locals
- line 928
+ line 948
  loadLocal -1
  push 40
  add
@@ -125321,10 +125487,10 @@ locals
  shr
  ret 1
 end
-function SysRtJit>>isFitsInt: 1 930 933
+function SysRtJit>>isFitsInt: 1 950 953
 params r
 locals
- line 932
+ line 952
  loadLocal -1
  push 1
  shl
@@ -125334,19 +125500,19 @@ locals
  eq
  ret 1
 end
-function SysRtJit>>isImm: 1 934 938
+function SysRtJit>>isImm: 1 954 958
 params o
 locals
- line 937
+ line 957
  loadLocal -1
  push 3
  and
  ret 1
 end
-function SysRtJit>>oopFmt: 1 939 943
+function SysRtJit>>oopFmt: 1 959 963
 params o
 locals
- line 942
+ line 962
  loadLocal -1
  push 16
  add
@@ -125355,10 +125521,10 @@ locals
  and
  ret 1
 end
-function SysRtJit>>oopAt:i: 2 944 949
+function SysRtJit>>oopAt:i: 2 964 969
 params o i
 locals
- line 948
+ line 968
  loadLocal -2
  loadLocal -1
  push 3
@@ -125369,21 +125535,21 @@ locals
  load
  ret 1
 end
-function SysRtJit>>methLits: 1 950 955
+function SysRtJit>>methLits: 1 970 975
 params m
 locals
- line 954
+ line 974
  loadLocal -1
  push 48
  add
  load
  ret 1
 end
-function SysRtJit>>oopAtPut:i:v: 3 956 965
+function SysRtJit>>oopAtPut:i:v: 3 976 985
 params o i v
 locals p
  alloc 1
- line 962
+ line 982
  loadLocal -3
  push 24
  push 8
@@ -125392,74 +125558,74 @@ locals p
  add
  add
  storeLocal 0
- line 963
+ line 983
  loadLocal 0
  loadLocal -1
  store
- line 964
+ line 984
  loadLocal -3
  loadLocal 0
  loadLocal -1
  call wb-at! 3
  ret 1
 end
-function SysRtJit>>fwd: 1 966 971
+function SysRtJit>>fwd: 1 986 991
 params v
 locals
- line 970
+ line 990
  pushGlobal fwd-live
  load
  jf 1
- line 970
+ line 990
  loadLocal -1
  call fwd-chase 1
  jump 2
  label 1
- line 970
+ line 990
  loadLocal -1
  label 2
  ret 1
 end
-function SysRtJit>>stBool: 1 972 976
+function SysRtJit>>stBool: 1 992 996
 params b
 locals
- line 975
+ line 995
  loadLocal -1
  jf 1
- line 975
+ line 995
  pushGlobal st-true
  load
  jump 2
  label 1
- line 975
+ line 995
  pushGlobal st-false
  load
  label 2
  ret 1
 end
-function SysRtJit>>isPtr: 1 977 981
+function SysRtJit>>isPtr: 1 997 1001
 params o
 locals
- line 980
+ line 1000
  loadLocal -1
  push 3
  and
  not
  ret 1
 end
-function SysRtJit>>isInt: 1 982 986
+function SysRtJit>>isInt: 1 1002 1006
 params o
 locals
- line 985
+ line 1005
  loadLocal -1
  push 1
  and
  ret 1
 end
-function SysRtJit>>oopByteAt:i: 2 987 991
+function SysRtJit>>oopByteAt:i: 2 1007 1011
 params o i
 locals
- line 990
+ line 1010
  loadLocal -2
  push 24
  add
@@ -125468,10 +125634,10 @@ locals
  load8
  ret 1
 end
-function SysRtJit>>ctxAtPut:i:v: 3 992 998
+function SysRtJit>>ctxAtPut:i:v: 3 1012 1018
 params o i v
 locals
- line 997
+ line 1017
  loadLocal -3
  loadLocal -2
  push 3
@@ -125484,43 +125650,43 @@ locals
  push 0
  ret 1
 end
-function SysRtJit>>methSel: 1 999 1004
+function SysRtJit>>methSel: 1 1019 1024
 params m
 locals
- line 1003
+ line 1023
  loadLocal -1
  push 64
  add
  load
  ret 1
 end
-function SysRtJit>>max:b: 2 1005 1008
+function SysRtJit>>max:b: 2 1025 1028
 params a b
 locals
- line 1007
+ line 1027
  loadLocal -2
  loadLocal -1
  gt
  jf 1
- line 1007
+ line 1027
  loadLocal -2
  jump 2
  label 1
- line 1007
+ line 1027
  loadLocal -1
  label 2
  ret 1
 end
-function SysRtJit>>isFwdReplaced: 1 1009 1013
+function SysRtJit>>isFwdReplaced: 1 1029 1033
 params v
 locals
- line 1012
+ line 1032
  loadLocal -1
  push 3
  and
  not
  jf 2
- line 1012
+ line 1032
  loadLocal -1
  push 16
  add
@@ -125533,19 +125699,19 @@ locals
  label 1
  ret 1
 end
-function SysRtJit>>intVal: 1 1014 1018
+function SysRtJit>>intVal: 1 1034 1038
 params o
 locals
- line 1017
+ line 1037
  loadLocal -1
  push 1
  shr
  ret 1
 end
-function SysRtJit>>arg:i: 2 1019 1023
+function SysRtJit>>arg:i: 2 1039 1043
 params argc i
 locals
- line 1022
+ line 1042
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -125564,27 +125730,27 @@ locals
  load
  ret 1
 end
-function SysRtJit>>min:b: 2 1024 1027
+function SysRtJit>>min:b: 2 1044 1047
 params a b
 locals
- line 1026
+ line 1046
  loadLocal -2
  loadLocal -1
  lt
  jf 1
- line 1026
+ line 1046
  loadLocal -2
  jump 2
  label 1
- line 1026
+ line 1046
  loadLocal -1
  label 2
  ret 1
 end
-function SysRtJit>>isFloat: 1 1028 1032
+function SysRtJit>>isFloat: 1 1048 1052
 params o
 locals
- line 1031
+ line 1051
  loadLocal -1
  push 7
  and
@@ -125592,10 +125758,10 @@ locals
  eq
  ret 1
 end
-function SysRtJit>>stInt: 1 1033 1037
+function SysRtJit>>stInt: 1 1053 1057
 params n
 locals
- line 1036
+ line 1056
  loadLocal -1
  push 1
  shl
@@ -125603,10 +125769,10 @@ locals
  or
  ret 1
 end
-function SysRtJit>>primReturn:v: 2 1038 1044
+function SysRtJit>>primReturn:v: 2 1058 1064
 params argc v
 locals
- line 1041
+ line 1061
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -125615,34 +125781,34 @@ locals
  add
  sub
  store
- line 1042
+ line 1062
  loadLocal -1
  call SysRtJit>>push: 1
  pop
- line 1043
+ line 1063
  push 1
  ret 1
 end
-function op-h-jit-run 1 1108 1111
+function op-h-jit-run 1 1128 1131
 params fn
 locals
- line 1110
+ line 1130
  loadLocal -1
  callIndirect 0
  ret 1
 end
-function op-h-jit 0 1112 1118
+function op-h-jit 0 1132 1138
 params
 locals c moves fn opHJitRun:/fn
  alloc 4
- line 1115
+ line 1135
  pushGlobal ip-pc
  pushGlobal ip-pc
  load
  push 1
  sub
  store
- line 1116
+ line 1136
  pushGlobal ip-jit
  load
  storeLocal 3
@@ -125651,15 +125817,15 @@ locals c moves fn opHJitRun:/fn
  push 0
  eq
  jf 1
- line 1116
+ line 1136
  pushGlobal ip-ctx
  load
  storeLocal 0
- line 1116
+ line 1136
  pushGlobal gc-moves
  load
  storeLocal 1
- line 1116
+ line 1136
  pushGlobal ip-code
  pushGlobal ip-ctx
  load
@@ -125672,7 +125838,7 @@ locals c moves fn opHJitRun:/fn
  push 24
  add
  store
- line 1116
+ line 1136
  pushGlobal op-table
  load
  call fetch! 0
@@ -125681,11 +125847,11 @@ locals c moves fn opHJitRun:/fn
  add
  load
  storeLocal 2
- line 1116
+ line 1136
  loadLocal 2
  callIndirect 0
  pop
- line 1116
+ line 1136
  pushGlobal gc-moves
  load
  loadLocal 1
@@ -125696,22 +125862,22 @@ locals c moves fn opHJitRun:/fn
  loadLocal 0
  eq
  jf 3
- line 1116
+ line 1136
  pushGlobal ip-code
  pushGlobal stjit-trap
  load
  store
- line 1116
+ line 1136
  push 0
  ret 1
  label 3
  label 4
- line 1116
+ line 1136
  push 0
  ret 1
  label 1
  label 2
- line 1117
+ line 1137
  push 0
  ret 1
 end
@@ -153619,5 +153785,7059 @@ locals
  pop
  line 577
  push 1
+ ret 1
+end
+module SysRtAsm
+source 31654
+SysModule subclass: SysRtAsm [
+  "Émetteur direct du JIT des méthodes (épique #299, étape 10f) : le texte d'une traduction
+   (st/31-stjit.lisp, SysRtJit : une fonction stjit-fN, sous-ensemble fixe de formes) est lu,
+   plié et assemblé ici, puis ajouté au code de la VM par CODE_APPEND, sans le service de
+   compilation de la VM (op 66). Même code, octet pour octet, que ce service pour une unité de
+   ligne 0 (ni inlining ni globales pliées : seul le pliage des constantes) : mêmes règles que
+   src/lang/lc (20-analyze, 30-opt, 40-codegen). Tout ce qui sert le temps d'une traduction est
+   dans l'arène ouverte par unit:n: ; une forme ou un nom inconnus rendent -1 (la méthode passe
+   alors par le service)."
+  Src := 0.
+  Pos := 0.
+  End := 0.
+  TokP := 0.
+  TokN := 0.
+  Err := 0.
+  Labels := 0.
+  LabN := 0.
+  LabCap := 0.
+  Binds := 0.
+  BN := 0.
+  Stk := 0.
+  Sp := 0.
+  Heap := 0.
+  HeapEnd := 0.
+  NLocals := 0.
+  Tab := 0.
+  N := 0.
+  Cap := 0.
+  Origin := 0.
+  Body := 0.
+  Code := 0.
+  "--- nœuds : genre, a, b, c, d, liste (genres et champs de src/lang/lc/20-analyze.lisp)"
+  "arène de la traduction : morceaux pris dans l'arène ouverte (ralloc), pointeur qui avance"
+  SysRtAsm class >> alloc: n [
+    | p m |
+    Heap + n > HeapEnd ifTrue: [
+      m := n < 65536 ifTrue: [65536] ifFalse: [n].
+      Heap := SysRtBase ralloc: m.
+      HeapEnd := Heap + m].
+    p := Heap.
+    Heap := Heap + n.
+    ^p
+  ]
+  "liste : [n][éléments…], les éléments empilés depuis mark (pile des listes en cours)"
+  SysRtAsm class >> listFrom: mark [
+    | n v |
+    n := Sp - mark.
+    v := self alloc: 8 * (n + 1).
+    Memory at: v put: n.
+    SysRtBase memcpy: v + 8 src: Stk + (8 * mark) n: 8 * n.
+    Sp := mark.
+    ^v
+  ]
+  SysRtAsm class >> stkPush: x [
+    Sp >= 4096 ifTrue: [^self fail].
+    Memory at: Stk + (8 * Sp) put: x.
+    Sp := Sp + 1.
+    ^0
+  ]
+  SysRtAsm class >> node: k a: a b: b c: c [
+    | e |
+    e := self alloc: 48.
+    Memory at: e put: k.
+    Memory at: e + 8 put: a.
+    Memory at: e + 16 put: b.
+    Memory at: e + 24 put: c.
+    Memory at: e + 32 put: 0.
+    Memory at: e + 40 put: 0.
+    ^e
+  ]
+  SysRtAsm class >> node: k xs: xs [
+    | e |
+    e := self node: k a: 0 b: 0 c: 0.
+    Memory at: e + 40 put: xs.
+    ^e
+  ]
+  SysRtAsm class >> set: e a: v [
+    Memory at: e + 8 put: v.
+    ^e
+  ]
+  SysRtAsm class >> minInt [ ^1 << 63 ]
+  SysRtAsm class >> int: v [ ^self node: 2 a: v b: 0 c: 0 ]
+  SysRtAsm class >> ek: e [ ^Memory at: e ]
+  SysRtAsm class >> ea: e [ ^Memory at: e + 8 ]
+  SysRtAsm class >> eb: e [ ^Memory at: e + 16 ]
+  SysRtAsm class >> ec: e [ ^Memory at: e + 24 ]
+  SysRtAsm class >> ed: e [ ^Memory at: e + 32 ]
+  SysRtAsm class >> exs: e [ ^Memory at: e + 40 ]
+  SysRtAsm class >> len: v [ ^Memory at: v ]
+  SysRtAsm class >> at: v i: i [ ^Memory at: v + 8 + (8 * i) ]
+  SysRtAsm class >> isInt: e v: v [ ^(Memory at: e) = 2 and: [(Memory at: e + 8) = v] ]
+  SysRtAsm class >> isInt: e [ ^(Memory at: e) = 2 ]
+  SysRtAsm class >> fail [
+    Err := 1.
+    ^0
+  ]
+  "--- table des symboles (adressage ouvert, 1024 cases de 3 mots : texte, longueur, valeur) :
+   fonctions du runtime (entrée × 4), globales (adresse × 4 + 1), mots des formes (code × 4 + 2)"
+  SysRtAsm class >> slotOf: p n: n [
+    | i s done |
+    i := (Memory hash: p count: n) bitAnd: 1023.
+    s := 0.
+    done := 0.
+    [done = 0] whileTrue: [
+      s := Tab + (24 * i).
+      ((Memory at: s) = 0 or: [(Memory at: s + 8) = n and: [(Memory compare: (Memory at: s) with: p count: n) = 0]])
+        ifTrue: [done := 1]
+        ifFalse: [i := (i + 1) bitAnd: 1023]].
+    ^s
+  ]
+  SysRtAsm class >> put: str v: v [
+    | s n |
+    n := Memory stringLength: str.
+    s := self slotOf: str n: n.
+    Memory at: s put: str.
+    Memory at: s + 8 put: n.
+    Memory at: s + 16 put: v.
+    ^0
+  ]
+  SysRtAsm class >> fn: str at: a [ ^self put: str v: a * 4 ]
+  SysRtAsm class >> global: str at: a [ ^self put: str v: a * 4 + 1 ]
+  SysRtAsm class >> word: str code: k [ ^self put: str v: k * 4 + 2 ]
+  "codes des mots : 1 set!, 2 if, 3 cond, 4 while, 5 begin, 6 let, 7 and, 8 or, 9 not, 10 return,
+   11 load, 12 store, 13 sti, 14 cli, 15 irq-wanted, 16 define, 17 else, 18 u8 ; 20 + rang d'une
+   opération binaire (lc-binop-syms : + - * / mod & | ^ << >> >>> = != > >= < <=) ; 40 + rang d'une
+   opération avec dépassement (+? -? *?)"
+  SysRtAsm class >> table [
+    Tab ifTrue: [^Tab].
+    Tab := SysRtBase xmalloc: 24 * 1024.
+    Stk := SysRtBase xmalloc: 8 * 4096.
+    Binds := SysRtBase xmalloc: 8 * 4096.
+    self word: 'set!' code: 1.
+    self word: 'if' code: 2.
+    self word: 'cond' code: 3.
+    self word: 'while' code: 4.
+    self word: 'begin' code: 5.
+    self word: 'let' code: 6.
+    self word: 'and' code: 7.
+    self word: 'or' code: 8.
+    self word: 'not' code: 9.
+    self word: 'return' code: 10.
+    self word: 'load' code: 11.
+    self word: 'store' code: 12.
+    self word: 'sti' code: 13.
+    self word: 'cli' code: 14.
+    self word: 'irq-wanted' code: 15.
+    self word: 'define' code: 16.
+    self word: 'else' code: 17.
+    self word: 'u8' code: 18.
+    self word: '+' code: 20.
+    self word: '-' code: 21.
+    self word: '*' code: 22.
+    self word: '/' code: 23.
+    self word: 'mod' code: 24.
+    self word: '&' code: 25.
+    self word: '|' code: 26.
+    self word: '^' code: 27.
+    self word: '<<' code: 28.
+    self word: '>>' code: 29.
+    self word: '>>>' code: 30.
+    self word: '=' code: 31.
+    self word: '!=' code: 32.
+    self word: '>' code: 33.
+    self word: '>=' code: 34.
+    self word: '<' code: 35.
+    self word: '<=' code: 36.
+    self word: '+?' code: 40.
+    self word: '-?' code: 41.
+    self word: '*?' code: 42.
+    self fn: 'stjit-send!' at: (Lisp addressOf: 'stjit-send!').
+    self fn: 'stjit-special!' at: (Lisp addressOf: 'stjit-special!').
+    self fn: 'stjit-nonbool!' at: (Lisp addressOf: 'stjit-nonbool!').
+    self fn: 'stjit-int-slow!' at: (Lisp addressOf: 'stjit-int-slow!').
+    self fn: 'stjit-zone' at: (Lisp addressOf: 'stjit-zone').
+    self fn: 'finish-return!' at: (Lisp addressOf: 'finish-return!').
+    self fn: 'gc-check!' at: (Lisp addressOf: 'gc-check!').
+    self fn: 'oop-alloc' at: (Lisp addressOf: 'oop-alloc').
+    self fn: 'oop-class' at: (Lisp addressOf: 'oop-class').
+    self fn: 'wb-at!' at: (Lisp addressOf: 'wb-at!').
+    self fn: 'fwd-same?' at: (Lisp addressOf: 'fwd-same?').
+    self fn: 'barrier-hit!' at: (Lisp addressOf: 'barrier-hit!').
+    self fn: 'ctx-touch!' at: (Lisp addressOf: 'ctx-touch!').
+    self fn: 'ctx-escape-chain!' at: (Lisp addressOf: 'ctx-escape-chain!').
+    self fn: 'op-h-return-home' at: (Lisp addressOf: 'op-h-return-home').
+    self fn: 'opt-ivar-at' at: (Lisp addressOf: 'opt-ivar-at').
+    self fn: 'opt-ivar-at-put!' at: (Lisp addressOf: 'opt-ivar-at-put!').
+    self fn: 'prim-int' at: (Lisp addressOf: 'prim-int').
+    self global: 'ip-ctx' at: (Lisp addressOf: 'ip-ctx').
+    self global: 'ip-pc' at: (Lisp addressOf: 'ip-pc').
+    self global: 'ip-sp' at: (Lisp addressOf: 'ip-sp').
+    self global: 'ip-lits' at: (Lisp addressOf: 'ip-lits').
+    self global: 'ip-jit' at: (Lisp addressOf: 'ip-jit').
+    self global: 'gc-moves' at: (Lisp addressOf: 'gc-moves').
+    self global: 'stjit-arena' at: (Lisp addressOf: 'stjit-arena').
+    self global: 'prof-on' at: (Lisp addressOf: 'prof-on').
+    self global: 'prof-counting' at: (Lisp addressOf: 'prof-counting').
+    self global: 'step-proc' at: (Lisp addressOf: 'step-proc').
+    self global: 'fwd-live' at: (Lisp addressOf: 'fwd-live').
+    self global: 'mc-epoch' at: (Lisp addressOf: 'mc-epoch').
+    self global: 'sp-cache' at: (Lisp addressOf: 'sp-cache').
+    self global: 'st-nil' at: (Lisp addressOf: 'st-nil').
+    self global: 'st-true' at: (Lisp addressOf: 'st-true').
+    self global: 'st-false' at: (Lisp addressOf: 'st-false').
+    self global: 'cls-smallint' at: (Lisp addressOf: 'cls-smallint').
+    self global: 'cls-smallfloat' at: (Lisp addressOf: 'cls-smallfloat').
+    self global: 'cls-block' at: (Lisp addressOf: 'cls-block').
+    ^Tab
+  ]
+  "valeur du jeton courant dans la table, ou -1"
+  SysRtAsm class >> lookup [
+    | s |
+    s := self slotOf: TokP n: TokN.
+    (Memory at: s) = 0 ifTrue: [^-1].
+    ^Memory at: s + 16
+  ]
+  "code du jeton s'il est un mot des formes, sinon 0"
+  SysRtAsm class >> wordCode [
+    | v |
+    v := self lookup.
+    (v >= 0 and: [(v bitAnd: 3) = 2]) ifTrue: [^v >> 2].
+    ^0
+  ]
+  "--- lecture (le texte finit par un octet nul ; blancs : les octets de 1 à 32)"
+  SysRtAsm class >> skip [
+    | p c |
+    p := Src + Pos.
+    c := Memory u8At: p.
+    [c <= 32 and: [c > 0]] whileTrue: [p := p + 1. c := Memory u8At: p].
+    Pos := p - Src.
+    ^c
+  ]
+  SysRtAsm class >> token [
+    | p c |
+    self skip.
+    TokP := Src + Pos.
+    p := TokP.
+    c := Memory u8At: p.
+    [c > 41 or: [c > 32 and: [c < 40]]] whileTrue: [p := p + 1. c := Memory u8At: p].
+    TokN := p - TokP.
+    Pos := p - Src.
+    ^TokN
+  ]
+  SysRtAsm class >> open [
+    self skip = 40 ifFalse: [^self fail].
+    Pos := Pos + 1.
+    ^0
+  ]
+  SysRtAsm class >> close [
+    self skip = 41 ifFalse: [^self fail].
+    Pos := Pos + 1.
+    ^0
+  ]
+  SysRtAsm class >> isClosing [
+    | c |
+    c := self skip.
+    ^c = 41 or: [c = 0]
+  ]
+  SysRtAsm class >> expr [
+    | c |
+    Err ifTrue: [^0].
+    c := self skip.
+    c = 40 ifTrue: [Pos := Pos + 1. ^self form].
+    (c = 41 or: [c = 0]) ifTrue: [^self fail].
+    self token.
+    ^self atom
+  ]
+  "expressions jusqu'à la parenthèse fermante (consommée)"
+  SysRtAsm class >> exprs [
+    | mark |
+    mark := Sp.
+    [Err = 0 and: [self isClosing not]] whileTrue: [self stkPush: self expr].
+    self close.
+    ^self listFrom: mark
+  ]
+  SysRtAsm class >> isDigit: c [ ^c >= 48 and: [c <= 57] ]
+  SysRtAsm class >> atom [
+    | i n neg c |
+    i := 0.
+    neg := false.
+    ((Memory u8At: TokP) = 45 and: [TokN > 1]) ifTrue: [neg := true. i := 1].
+    (self isDigit: (Memory u8At: TokP + i)) ifFalse: [^self var].
+    n := 0.
+    [i < TokN] whileTrue: [
+      c := Memory u8At: TokP + i.
+      (self isDigit: c) ifFalse: [^self fail].
+      n := neg ifTrue: [n * 10 - (c - 48)] ifFalse: [n * 10 + (c - 48)].
+      i := i + 1].
+    ^self int: n
+  ]
+  "liaisons locales : dans la table (valeur case × 4 + 3) ; chaque liaison note dans Binds la case de
+   la table et son contenu d'avant (4 mots), remis à la sortie de la portée"
+  SysRtAsm class >> var [
+    | v |
+    v := self lookup.
+    v < 0 ifTrue: [^self fail].
+    (v bitAnd: 3) = 3 ifTrue: [^self node: 9 a: 0 b: v >> 2 c: 0].
+    (v bitAnd: 3) = 1 ifTrue: [^self node: 9 a: 1 b: v >> 5 c: 0].
+    ^self fail
+  ]
+  "liaison du nom du jeton dans la portée qui commence à mark (réutilisée si elle y est déjà)"
+  SysRtAsm class >> bind: mark [
+    | s i r |
+    s := self slotOf: TokP n: TokN.
+    i := mark.
+    [i < BN] whileTrue: [
+      (Memory at: Binds + (8 * i)) = s ifTrue: [^(Memory at: s + 16) >> 2].
+      i := i + 4].
+    BN + 4 > 4096 ifTrue: [^self fail].
+    Memory at: Binds + (8 * BN) put: s.
+    Memory at: Binds + (8 * BN) + 8 put: (Memory at: s).
+    Memory at: Binds + (8 * BN) + 16 put: (Memory at: s + 8).
+    Memory at: Binds + (8 * BN) + 24 put: (Memory at: s + 16).
+    BN := BN + 4.
+    r := NLocals.
+    NLocals := NLocals + 1.
+    Memory at: s put: TokP.
+    Memory at: s + 8 put: TokN.
+    Memory at: s + 16 put: r * 4 + 3.
+    ^r
+  ]
+  "liaisons défaites jusqu'à mark, de la dernière à la première"
+  SysRtAsm class >> unbindTo: mark [
+    | s |
+    [BN > mark] whileTrue: [
+      BN := BN - 4.
+      s := Memory at: Binds + (8 * BN).
+      Memory at: s put: (Memory at: Binds + (8 * BN) + 8).
+      Memory at: s + 8 put: (Memory at: Binds + (8 * BN) + 16).
+      Memory at: s + 16 put: (Memory at: Binds + (8 * BN) + 24)].
+    ^0
+  ]
+  "--- formes (après la parenthèse ouvrante)"
+  SysRtAsm class >> form [
+    | v k x c t e |
+    self token = 0 ifTrue: [^self fail].
+    v := self lookup.
+    v < 0 ifTrue: [^self fail].
+    (v bitAnd: 3) = 0 ifTrue: [^self set: (self node: 42 xs: self exprs) a: v >> 2].
+    (v bitAnd: 3) = 2 ifFalse: [^self fail].
+    k := v >> 2.
+    (k >= 20 and: [k <= 36]) ifTrue: [^self binForm: k - 20].
+    (k >= 40 and: [k <= 42]) ifTrue: [
+      x := self expr.
+      t := self expr.
+      e := self expr.
+      self close.
+      c := self node: 20 a: k - 40 b: x c: t.
+      Memory at: c + 32 put: e.
+      ^c].
+    k caseOf: {
+      [1] -> [^self setForm].
+      [11] -> [t := self type. x := self expr. self close. ^self node: 21 a: t b: x c: 0].
+      [2] -> [
+        c := self expr.
+        t := self expr.
+        e := self isClosing ifTrue: [0] ifFalse: [self expr].
+        self close.
+        ^self node: 12 a: c b: t c: e].
+      [5] -> [^self node: 14 xs: self exprs].
+      [12] -> [t := self type. x := self expr. e := self expr. self close. ^self node: 22 a: t b: x c: e].
+      [10] -> [
+        x := self isClosing ifTrue: [0] ifFalse: [self expr].
+        self close.
+        ^self node: 44 a: x b: 0 c: 0].
+      [6] -> [^self letForm].
+      [7] -> [^self node: 15 xs: self exprs].
+      [8] -> [^self node: 16 xs: self exprs].
+      [9] -> [x := self expr. self close. ^self node: 17 a: x b: 0 c: 0].
+      [3] -> [^self condForm].
+      [4] -> [c := self expr. ^self set: (self node: 13 xs: self exprs) a: c].
+      [13] -> [self close. ^self node: 30 a: 0 b: 0 c: 0].
+      [14] -> [self close. ^self node: 31 a: 0 b: 0 c: 0].
+      [15] -> [self close. ^self set: (self node: 41 xs: (self listFrom: Sp)) a: 26]}.
+    ^self fail
+  ]
+  SysRtAsm class >> setForm [
+    | i v |
+    self token.
+    i := self lookup.
+    i < 0 ifTrue: [^self fail].
+    (i bitAnd: 3) = 3 ifTrue: [v := self expr. self close. ^self node: 11 a: 0 b: i >> 2 c: v].
+    (i bitAnd: 3) = 1 ifFalse: [^self fail].
+    v := self expr.
+    self close.
+    ^self node: 11 a: 1 b: i >> 5 c: v
+  ]
+  "(cond (test corps…) … (else corps…)) : des if imbriqués, comme lc-cond"
+  SysRtAsm class >> condForm [
+    | mark p r k acc n |
+    mark := Sp.
+    [Err = 0 and: [self isClosing not]] whileTrue: [
+      self open.
+      p := Pos.
+      r := 0.
+      (self skip ~= 40 and: [self token > 0 and: [self wordCode = 17]]) ifFalse: [Pos := p. r := self expr].
+      self stkPush: r.
+      self stkPush: (self node: 14 xs: self exprs)].
+    self close.
+    Err ifTrue: [^0].
+    n := (Sp - mark) >> 1.
+    n = 0 ifTrue: [^self fail].
+    k := n - 1.
+    acc := 0.
+    [k >= 0] whileTrue: [
+      r := Memory at: Stk + (8 * (mark + (2 * k))).
+      p := Memory at: Stk + (8 * (mark + (2 * k) + 1)).
+      acc := r ~= 0 ifTrue: [self node: 12 a: r b: p c: acc] ifFalse: [p].
+      k := k - 1].
+    Sp := mark.
+    ^acc
+  ]
+  "(let ((nom valeur)…) corps…) : valeurs lues dans la portée englobante, puis liées dans l'ordre"
+  SysRtAsm class >> letForm [
+    | mark mark2 nb i body bmark k |
+    mark := Sp.
+    self open.
+    [Err = 0 and: [self isClosing not]] whileTrue: [
+      self open.
+      self token = 0 ifTrue: [self fail].
+      self stkPush: TokP.
+      self stkPush: TokN.
+      self stkPush: self expr.
+      self close].
+    self close.
+    Err ifTrue: [^0].
+    nb := (Sp - mark) quo: 3.
+    bmark := BN.
+    mark2 := Sp.
+    i := 0.
+    [i < nb] whileTrue: [
+      k := Stk + (8 * (mark + (3 * i))).
+      TokP := Memory at: k.
+      TokN := Memory at: k + 8.
+      self stkPush: (self node: 11 a: 0 b: (self bind: bmark) c: (Memory at: k + 16)).
+      i := i + 1].
+    body := self exprs.
+    i := 0.
+    [i < (self len: body)] whileTrue: [self stkPush: (self at: body i: i). i := i + 1].
+    self unbindTo: bmark.
+    body := self listFrom: mark2.
+    Sp := mark.
+    ^self node: 14 xs: body
+  ]
+  "type facultatif de load et store : u8, sinon un mot (i64)"
+  SysRtAsm class >> type [
+    | p |
+    p := Pos.
+    (self skip ~= 40 and: [self token > 0 and: [self wordCode = 18]]) ifTrue: [^1].
+    Pos := p.
+    ^6
+  ]
+  "(op x…) : de gauche à droite ; sans argument l'élément neutre, (- x) la négation"
+  SysRtAsm class >> binForm: op [
+    | xs n r j |
+    xs := self exprs.
+    n := self len: xs.
+    n = 0 ifTrue: [
+      op = 2 ifTrue: [^self int: 1].
+      op = 5 ifTrue: [^self int: -1].
+      op = 1 ifTrue: [^self fail].
+      ^self int: 0].
+    n = 1 ifTrue: [
+      op = 1 ifTrue: [^self node: 18 a: (self at: xs i: 0) b: 0 c: 0].
+      ^self at: xs i: 0].
+    r := self at: xs i: 0.
+    j := 1.
+    [j < n] whileTrue: [r := self node: 19 a: op b: r c: (self at: xs i: j). j := j + 1].
+    ^r
+  ]
+  "(define (stjit-fN) corps…) suivi du nom : le corps"
+  SysRtAsm class >> read [
+    self open.
+    self token.
+    self wordCode = 16 ifFalse: [^self fail].
+    self open.
+    self token.
+    self close.
+    Body := self exprs.
+    ^Body
+  ]
+  "--- pliage des constantes (src/lang/lc/30-opt.lisp, lc-fold)"
+  "1 et la valeur dans Code, ou 0 (dépassement, division par 0, décalage trop grand : reste une
+   erreur à l'exécution) ; / et mod du Lisp : quo: et rem:"
+  SysRtAsm class >> eval: op a: a b: b [
+    | over |
+    over := 0.
+    op = 0 ifTrue: [Code := (a + b) ifOverflow: [over := 1. 0]. ^over = 0].
+    op = 1 ifTrue: [Code := (a - b) ifOverflow: [over := 1. 0]. ^over = 0].
+    op = 2 ifTrue: [Code := (a * b) ifOverflow: [over := 1. 0]. ^over = 0].
+    (op = 3 or: [op = 4]) ifTrue: [
+      (b = 0 or: [a = self minInt and: [b = -1]]) ifTrue: [^false].
+      Code := op = 3 ifTrue: [a quo: b] ifFalse: [a rem: b].
+      ^true].
+    op = 5 ifTrue: [Code := a bitAnd: b. ^true].
+    op = 6 ifTrue: [Code := a bitOr: b. ^true].
+    op = 7 ifTrue: [Code := a bitXor: b. ^true].
+    (op = 8 or: [op = 9 or: [op = 10]]) ifTrue: [
+      (b < 0 or: [b >= 64]) ifTrue: [^false].
+      Code := op = 8 ifTrue: [a << b] ifFalse: [op = 9 ifTrue: [a >> b] ifFalse: [a >>> b]].
+      ^true].
+    Code := ((op = 11 and: [a = b]) or: [(op = 12 and: [a ~= b]) or: [(op = 13 and: [a > b]) or: [(op = 14 and: [a >= b])
+      or: [(op = 15 and: [a < b]) or: [op = 16 and: [a <= b]]]]]]) ifTrue: [1] ifFalse: [0].
+    ^true
+  ]
+  SysRtAsm class >> isNeutral: op [ ^op = 0 or: [op = 1 or: [op = 6 or: [op = 7 or: [op = 8 or: [op = 9 or: [op = 10]]]]]] ]
+  SysRtAsm class >> foldBin: e [
+    | op x y ia |
+    op := self ea: e.
+    x := self eb: e.
+    y := self ec: e.
+    ((self isInt: x) and: [self isInt: y]) ifTrue: [
+      (self eval: op a: (self ea: x) b: (self ea: y)) ifTrue: [^self int: Code].
+      ^0].
+    ((self isInt: y v: 0) and: [self isNeutral: op]) ifTrue: [^x].
+    ((self isInt: y v: 1) and: [op = 2 or: [op = 3]]) ifTrue: [^x].
+    ((self isInt: x v: 0) and: [op = 0 or: [op = 6 or: [op = 7]]]) ifTrue: [^y].
+    ((self isInt: x v: 1) and: [op = 2]) ifTrue: [^y].
+    ((self isInt: x) and: [op = 0]) ifTrue: [^self node: 19 a: 0 b: y c: (self int: (self ea: x))].
+    ((self isInt: y) and: [op = 1]) ifTrue: [
+      (self ea: y) = self minInt ifTrue: [^0].
+      ^self node: 19 a: 0 b: x c: (self int: 0 - (self ea: y))].
+    ((self ek: x) = 19 and: [(self ea: x) = 0 and: [(self isInt: y) and: [op = 0]]]) ifTrue: [
+      ia := self ec: x.
+      ((self isInt: ia) and: [((self ea: ia) >= 0) = ((self ea: y) >= 0) and: [self eval: 0 a: (self ea: ia) b: (self ea: y)]])
+        ifTrue: [^self node: 19 a: 0 b: (self eb: x) c: (self int: Code)].
+      ^0].
+    ^0
+  ]
+  SysRtAsm class >> foldStep: e [
+    | a |
+    a := self ea: e.
+    (self ek: e) caseOf: {
+      [19] -> [^self foldBin: e].
+      [20] -> [
+        ((self isInt: (self eb: e)) and: [self isInt: (self ec: e)]) ifTrue: [
+          (self eval: a a: (self ea: (self eb: e)) b: (self ea: (self ec: e))) ifTrue: [^self int: Code].
+          ^self ed: e].
+        ^0].
+      [18] -> [((self isInt: a) and: [(self ea: a) ~= self minInt]) ifTrue: [^self int: 0 - (self ea: a)]. ^0].
+      [17] -> [(self isInt: a) ifTrue: [^self int: ((self ea: a) = 0 ifTrue: [1] ifFalse: [0])]. ^0].
+      [12] -> [
+        (self isInt: a v: 0) ifTrue: [(self ec: e) ~= 0 ifTrue: [^self ec: e]. ^self int: 0].
+        (self isInt: a) ifTrue: [^self eb: e].
+        ^0].
+      [13] -> [(self isInt: a v: 0) ifTrue: [^self int: 0]. ^0]}.
+    ^0
+  ]
+  SysRtAsm class >> foldAll: xs [
+    | i |
+    i := 0.
+    [i < (self len: xs)] whileTrue: [Memory at: xs + 8 + (8 * i) put: (self fold: (self at: xs i: i)). i := i + 1].
+    ^xs
+  ]
+  "enfants pliés d'abord (dans l'ordre de lc-nchild), puis le nœud, tant qu'il se replie"
+  SysRtAsm class >> fold: e [
+    | new |
+    (self ek: e) caseOf: {
+      [11] -> [Memory at: e + 24 put: (self fold: (self ec: e))].
+      [#(17 18)] -> [Memory at: e + 8 put: (self fold: (self ea: e))].
+      [44] -> [(self ea: e) ~= 0 ifTrue: [Memory at: e + 8 put: (self fold: (self ea: e))]].
+      [21] -> [Memory at: e + 16 put: (self fold: (self eb: e))].
+      [12] -> [
+        Memory at: e + 8 put: (self fold: (self ea: e)).
+        Memory at: e + 16 put: (self fold: (self eb: e)).
+        (self ec: e) ~= 0 ifTrue: [Memory at: e + 24 put: (self fold: (self ec: e))]].
+      [13] -> [
+        Memory at: e + 8 put: (self fold: (self ea: e)).
+        self foldAll: (self exs: e)].
+      [#(14 15 16 41 42)] -> [self foldAll: (self exs: e)].
+      [#(19 22)] -> [
+        Memory at: e + 16 put: (self fold: (self eb: e)).
+        Memory at: e + 24 put: (self fold: (self ec: e))].
+      [20] -> [
+        Memory at: e + 16 put: (self fold: (self eb: e)).
+        Memory at: e + 24 put: (self fold: (self ec: e)).
+        Memory at: e + 32 put: (self fold: (self ed: e))]}.
+    new := self foldStep: e.
+    new ifTrue: [^self fold: new].
+    ^e
+  ]
+  "--- génération (src/lang/lc/40-codegen.lisp) : code rangé en quatre vecteurs (opcode, a, b,
+   à résoudre : 1 = a est une étiquette)"
+  SysRtAsm class >> here [ ^N ]
+  SysRtAsm class >> emit: op a: a b: b [
+    | p q |
+    24 * (N + 1) > Cap ifTrue: [
+      q := self alloc: 2 * Cap.
+      SysRtBase memcpy: q src: Code n: 24 * N.
+      Code := q.
+      Cap := 2 * Cap].
+    p := Code + (24 * N).
+    Memory at: p put: op.
+    Memory at: p + 8 put: a.
+    Memory at: p + 16 put: b.
+    N := N + 1.
+    ^0
+  ]
+  SysRtAsm class >> emit: op [ ^self emit: op a: 0 b: 0 ]
+  "saut (Jump, JmpIfTrue, JmpIfFalse) : son opérande est une étiquette, résolue à la fin"
+  SysRtAsm class >> emit: op to: label [ ^self emit: op a: label b: 0 ]
+  SysRtAsm class >> push: v [ ^self emit: 2 a: v b: 0 ]
+  SysRtAsm class >> fresh [
+    | q |
+    LabN = LabCap ifTrue: [
+      q := self alloc: 16 * LabCap.
+      SysRtBase memcpy: q src: Labels n: 8 * LabN.
+      Labels := q.
+      LabCap := 2 * LabCap].
+    LabN := LabN + 1.
+    ^LabN - 1
+  ]
+  SysRtAsm class >> place: label [ ^Memory at: Labels + (8 * label) put: N ]
+  "opcodes par rang : opération binaire, avec dépassement, lecture et écriture par type"
+  SysRtAsm class >> binOpcode: op [
+    op <= 4 ifTrue: [^22 + op].
+    op <= 7 ifTrue: [^26 + op].
+    ^27 + op
+  ]
+  SysRtAsm class >> loadOpcode: ty [ ty = 1 ifTrue: [^53]. ^51 ]
+  SysRtAsm class >> storeOpcode: ty [ ty = 1 ifTrue: [^59]. ^52 ]
+  SysRtAsm class >> isVoid: e [
+    | k |
+    k := self ek: e.
+    ^k = 22 or: [k = 30 or: [k = 31]]
+  ]
+  SysRtAsm class >> genVoid: e [
+    | k |
+    k := self ek: e.
+    k = 30 ifTrue: [^self emit: 10].
+    k = 31 ifTrue: [^self emit: 11].
+    self genExpr: (self eb: e).
+    self genExpr: (self ec: e).
+    ^self emit: (self storeOpcode: (self ea: e))
+  ]
+  SysRtAsm class >> genEach: xs [
+    | i |
+    i := 0.
+    [i < (self len: xs)] whileTrue: [self genEffect: (self at: xs i: i). i := i + 1].
+    ^0
+  ]
+  SysRtAsm class >> genAll: xs [
+    | i |
+    i := 0.
+    [i < (self len: xs)] whileTrue: [self genExpr: (self at: xs i: i). i := i + 1].
+    ^0
+  ]
+  SysRtAsm class >> genSeq: xs [
+    | i n |
+    n := self len: xs.
+    n = 0 ifTrue: [^self push: 0].
+    i := 0.
+    [i < (n - 1)] whileTrue: [self genEffect: (self at: xs i: i). i := i + 1].
+    ^self genExpr: (self at: xs i: n - 1)
+  ]
+  "pour le seul effet : rien ne reste sur la pile"
+  SysRtAsm class >> genEffect: e [
+    | end els start |
+    (self ek: e) caseOf: {
+      [2] -> [^0].
+      [11] -> [
+        (self ea: e) = 0 ifTrue: [self genExpr: (self ec: e). ^self emit: 50 a: (self eb: e) b: 0].
+        self push: (self eb: e) * 8.
+        self genExpr: (self ec: e).
+        ^self emit: 52].
+      [12] -> [
+        end := self fresh.
+        (self ec: e) ~= 0
+          ifTrue: [
+            els := self fresh.
+            self jumpIfFalse: (self ea: e) to: els.
+            self genEffect: (self eb: e).
+            self emit: 44 to: end.
+            self place: els.
+            self genEffect: (self ec: e)]
+          ifFalse: [
+            self jumpIfFalse: (self ea: e) to: end.
+            self genEffect: (self eb: e)].
+        ^self place: end].
+      [14] -> [^self genEach: (self exs: e)].
+      [13] -> [
+        start := self fresh.
+        end := self fresh.
+        self place: start.
+        self jumpIfFalse: (self ea: e) to: end.
+        self genEach: (self exs: e).
+        self emit: 44 to: start.
+        ^self place: end].
+      [#(22 30 31)] -> [^self genVoid: e]}.
+    self genExpr: e.
+    ^self emit: 3
+  ]
+  SysRtAsm class >> genExpr: e [
+    | els end |
+    (self ek: e) caseOf: {
+      [2] -> [^self push: (self ea: e)].
+      [9] -> [
+        (self ea: e) = 0 ifTrue: [^self emit: 49 a: (self eb: e) b: 0].
+        self push: (self eb: e) * 8.
+        ^self emit: 51].
+      [#(11 13)] -> [self genEffect: e. ^self push: 0].
+      [12] -> [
+        els := self fresh.
+        end := self fresh.
+        self jumpIfFalse: (self ea: e) to: els.
+        self genExpr: (self eb: e).
+        self emit: 44 to: end.
+        self place: els.
+        (self ec: e) ~= 0 ifTrue: [self genExpr: (self ec: e)] ifFalse: [self push: 0].
+        ^self place: end].
+      [14] -> [^self genSeq: (self exs: e)].
+      [15] -> [^self shortCircuit: (self exs: e) and: true].
+      [16] -> [^self shortCircuit: (self exs: e) and: false].
+      [17] -> [self genExpr: (self ea: e). ^self emit: 34].
+      [18] -> [self genExpr: (self ea: e). ^self emit: 27].
+      [20] -> [
+        "a b op_ovf → résultat drapeau ; drapeau faux : le résultat reste, sinon le repli"
+        self genExpr: (self eb: e).
+        self genExpr: (self ec: e).
+        self emit: 28 + (self ea: e).
+        end := self fresh.
+        self emit: 46 to: end.
+        self emit: 3.
+        self genExpr: (self ed: e).
+        ^self place: end].
+      [19] -> [
+        self genExpr: (self eb: e).
+        self genExpr: (self ec: e).
+        ^self emit: (self binOpcode: (self ea: e))].
+      [21] -> [self genExpr: (self eb: e). ^self emit: (self loadOpcode: (self ea: e))].
+      [#(22 30 31)] -> [self genVoid: e. ^self push: 0].
+      [41] -> [self genAll: (self exs: e). ^self emit: 93].
+      [42] -> [self genAll: (self exs: e). ^self emit: 74 a: (self ea: e) b: (self len: (self exs: e))]}.
+    "return"
+    (self ea: e) ~= 0 ifTrue: [self genExpr: (self ea: e)] ifFalse: [self push: 0].
+    ^self emit: 75 a: 1 b: 0
+  ]
+  "saute à target si c est fausse ; and, or, not et littéraux deviennent des sauts"
+  SysRtAsm class >> jumpIfFalse: c to: target [
+    | k xs i ok n |
+    k := self ek: c.
+    (self isInt: c v: 0) ifTrue: [^self emit: 44 to: target].
+    k = 2 ifTrue: [^0].
+    k = 17 ifTrue: [^self jumpIfTrue: (self ea: c) to: target].
+    k = 15 ifTrue: [
+      xs := self exs: c.
+      i := 0.
+      [i < (self len: xs)] whileTrue: [self jumpIfFalse: (self at: xs i: i) to: target. i := i + 1].
+      ^0].
+    k = 16 ifTrue: [
+      xs := self exs: c.
+      n := self len: xs.
+      n = 0 ifTrue: [^self emit: 44 to: target].
+      ok := self fresh.
+      i := 0.
+      [i < (n - 1)] whileTrue: [self jumpIfTrue: (self at: xs i: i) to: ok. i := i + 1].
+      self jumpIfFalse: (self at: xs i: n - 1) to: target.
+      ^self place: ok].
+    self genExpr: c.
+    ^self emit: 46 to: target
+  ]
+  "saute à target si c est vraie"
+  SysRtAsm class >> jumpIfTrue: c to: target [
+    | k xs i fail n |
+    k := self ek: c.
+    (self isInt: c v: 0) ifTrue: [^0].
+    k = 2 ifTrue: [^self emit: 44 to: target].
+    k = 17 ifTrue: [^self jumpIfFalse: (self ea: c) to: target].
+    k = 16 ifTrue: [
+      xs := self exs: c.
+      i := 0.
+      [i < (self len: xs)] whileTrue: [self jumpIfTrue: (self at: xs i: i) to: target. i := i + 1].
+      ^0].
+    k = 15 ifTrue: [
+      xs := self exs: c.
+      n := self len: xs.
+      n = 0 ifTrue: [^self emit: 44 to: target].
+      fail := self fresh.
+      i := 0.
+      [i < (n - 1)] whileTrue: [self jumpIfFalse: (self at: xs i: i) to: fail. i := i + 1].
+      self jumpIfTrue: (self at: xs i: n - 1) to: target.
+      ^self place: fail].
+    self genExpr: c.
+    ^self emit: 45 to: target
+  ]
+  "and : première valeur nulle, sinon la dernière (1 si vide) ; or : première non nulle, sinon 0"
+  SysRtAsm class >> shortCircuit: xs and: isAnd [
+    | n end i |
+    n := self len: xs.
+    n = 0 ifTrue: [^self push: (isAnd ifTrue: [1] ifFalse: [0])].
+    end := self fresh.
+    i := 0.
+    [i < (n - 1)] whileTrue: [
+      self genExpr: (self at: xs i: i).
+      self emit: 4.
+      self emit: (isAnd ifTrue: [46] ifFalse: [45]) to: end.
+      self emit: 3.
+      i := i + 1].
+    self genExpr: (self at: xs i: n - 1).
+    ^self place: end
+  ]
+  "--- traduction : texte lu, plié, assemblé à l'origine donnée ; Code = instructions encodées
+   (24 octets chacune), rend leur nombre ou -1"
+  SysRtAsm class >> assemble: src n: n at: origin [
+    | i p op |
+    self table.
+    Src := src.
+    Pos := 0.
+    End := n.
+    Err := 0.
+    (Memory u8At: src + n) = 0 ifFalse: [^-1].
+    Heap := 0.
+    HeapEnd := 0.
+    Sp := 0.
+    BN := 0.
+    NLocals := 0.
+    LabN := 0.
+    LabCap := 256.
+    Labels := self alloc: 8 * LabCap.
+    self read.
+    self unbindTo: 0.
+    Err ifTrue: [^-1].
+    self foldAll: Body.
+    N := 0.
+    Cap := 24 * 256.
+    Code := self alloc: Cap.
+    NLocals > 0 ifTrue: [self emit: 47 a: NLocals b: 0].
+    self genSeq: Body.
+    self emit: 75 a: 1 b: 0.
+    i := 0.
+    [i < N] whileTrue: [
+      p := Code + (24 * i).
+      op := Memory at: p.
+      (op = 44 or: [op = 45 or: [op = 46]]) ifTrue: [Memory at: p + 8 put: origin + (Memory at: Labels + (8 * (Memory at: p + 8)))].
+      i := i + 1].
+    ^N
+  ]
+  "traduction ajoutée au code de la VM : son entrée, ou -1"
+  SysRtAsm class >> unit: src n: n [
+    <lisp: 'stjit-asm-unit'>
+    | old origin k r |
+    old := SysRtBase regionEnter.
+    origin := Sys op: 63 p1: 0 l1: 0 p2: 0 l2: 0.
+    k := self assemble: src n: n at: origin.
+    r := -1.
+    k > 0 ifTrue: [r := Sys op: 64 p1: Code l1: 24 * k p2: 0 l2: 0].
+    SysRtBase regionLeave: old.
+    (r >= 0 and: [r ~= origin]) ifTrue: [^-1].
+    ^r
+  ]
+  "vérification : la traduction que donne le service (entrée e) est celle de l'émetteur direct ;
+   1, 0 (différente) ou -1 (texte refusé)"
+  SysRtAsm class >> check: src n: n entry: e [
+    <lisp: 'stjit-asm-check'>
+    | old k r i b |
+    old := SysRtBase regionEnter.
+    k := self assemble: src n: n at: e.
+    r := -1.
+    k > 0 ifTrue: [
+      b := SysRtBase rsbNew.
+      SysRtBase sbInt: b n: e.
+      SysRtBase sbPutc: b c: 32.
+      SysRtBase sbInt: b n: k.
+      r := (Sys op: 62 p1: (SysRtBase sbStr: b) l1: (SysRtBase sbLen: b) p2: 0 l2: 0) = k ifTrue: [1] ifFalse: [0].
+      r = 1 ifTrue: [
+        b := SysRtBase ralloc: 24 * k.
+        Sys op: 21 p1: b l1: 24 * k p2: 0 l2: 0.
+        i := 0.
+        [i < (3 * k)] whileTrue: [(Memory at: b + (8 * i)) = (Memory at: Code + (8 * i)) ifFalse: [r := 0]. i := i + 1]]].
+    SysRtBase regionLeave: old.
+    ^r
+  ]
+]
+global SysRtAsm.BN 0
+global SysRtAsm.Binds 0
+global SysRtAsm.Body 0
+global SysRtAsm.Cap 0
+global SysRtAsm.Code 0
+global SysRtAsm.End 0
+global SysRtAsm.Err 0
+global SysRtAsm.Heap 0
+global SysRtAsm.HeapEnd 0
+global SysRtAsm.LabCap 0
+global SysRtAsm.LabN 0
+global SysRtAsm.Labels 0
+global SysRtAsm.N 0
+global SysRtAsm.NLocals 0
+global SysRtAsm.Origin 0
+global SysRtAsm.Pos 0
+global SysRtAsm.Sp 0
+global SysRtAsm.Src 0
+global SysRtAsm.Stk 0
+global SysRtAsm.Tab 0
+global SysRtAsm.TokN 0
+global SysRtAsm.TokP 0
+function SysRtAsm>>alloc: 1 34 43
+params n
+locals p m
+ alloc 2
+ line 36
+ pushCell SysRtAsm.Heap
+ load
+ loadLocal -1
+ add
+ pushCell SysRtAsm.HeapEnd
+ load
+ gt
+ jf 1
+ line 37
+ loadLocal -1
+ push 65536
+ lt
+ jf 3
+ line 37
+ push 65536
+ jump 4
+ label 3
+ line 37
+ loadLocal -1
+ label 4
+ storeLocal 1
+ line 38
+ pushCell SysRtAsm.Heap
+ loadLocal 1
+ call ralloc 1
+ store
+ line 39
+ pushCell SysRtAsm.HeapEnd
+ pushCell SysRtAsm.Heap
+ load
+ loadLocal 1
+ add
+ store
+ label 1
+ label 2
+ line 40
+ pushCell SysRtAsm.Heap
+ load
+ storeLocal 0
+ line 41
+ pushCell SysRtAsm.Heap
+ pushCell SysRtAsm.Heap
+ load
+ loadLocal -1
+ add
+ store
+ line 42
+ loadLocal 0
+ ret 1
+end
+function SysRtAsm>>listFrom: 1 45 53
+params mark
+locals n v
+ alloc 2
+ line 47
+ pushCell SysRtAsm.Sp
+ load
+ loadLocal -1
+ sub
+ storeLocal 0
+ line 48
+ push 8
+ loadLocal 0
+ push 1
+ add
+ mul
+ call SysRtAsm>>alloc: 1
+ storeLocal 1
+ line 49
+ loadLocal 1
+ loadLocal 0
+ store
+ line 50
+ loadLocal 1
+ push 8
+ add
+ pushCell SysRtAsm.Stk
+ load
+ push 8
+ loadLocal -1
+ mul
+ add
+ push 8
+ loadLocal 0
+ mul
+ call memcpy 3
+ pop
+ line 51
+ pushCell SysRtAsm.Sp
+ loadLocal -1
+ store
+ line 52
+ loadLocal 1
+ ret 1
+end
+function SysRtAsm>>stkPush: 1 54 59
+params x
+locals
+ line 55
+ pushCell SysRtAsm.Sp
+ load
+ push 4096
+ gte
+ jf 1
+ line 55
+ call SysRtAsm>>fail 0
+ ret 1
+ label 1
+ label 2
+ line 56
+ pushCell SysRtAsm.Stk
+ load
+ push 8
+ pushCell SysRtAsm.Sp
+ load
+ mul
+ add
+ loadLocal -1
+ store
+ line 57
+ pushCell SysRtAsm.Sp
+ pushCell SysRtAsm.Sp
+ load
+ push 1
+ add
+ store
+ line 58
+ push 0
+ ret 1
+end
+function SysRtAsm>>node:a:b:c: 4 60 70
+params k a b c
+locals e
+ alloc 1
+ line 62
+ push 48
+ call SysRtAsm>>alloc: 1
+ storeLocal 0
+ line 63
+ loadLocal 0
+ loadLocal -4
+ store
+ line 64
+ loadLocal 0
+ push 8
+ add
+ loadLocal -3
+ store
+ line 65
+ loadLocal 0
+ push 16
+ add
+ loadLocal -2
+ store
+ line 66
+ loadLocal 0
+ push 24
+ add
+ loadLocal -1
+ store
+ line 67
+ loadLocal 0
+ push 32
+ add
+ push 0
+ store
+ line 68
+ loadLocal 0
+ push 40
+ add
+ push 0
+ store
+ line 69
+ loadLocal 0
+ ret 1
+end
+function SysRtAsm>>node:xs: 2 71 76
+params k xs
+locals e
+ alloc 1
+ line 73
+ loadLocal -2
+ push 0
+ push 0
+ push 0
+ call SysRtAsm>>node:a:b:c: 4
+ storeLocal 0
+ line 74
+ loadLocal 0
+ push 40
+ add
+ loadLocal -1
+ store
+ line 75
+ loadLocal 0
+ ret 1
+end
+function SysRtAsm>>set:a: 2 77 80
+params e v
+locals
+ line 78
+ loadLocal -2
+ push 8
+ add
+ loadLocal -1
+ store
+ line 79
+ loadLocal -2
+ ret 1
+end
+function SysRtAsm>>minInt 0 81 81
+params
+locals
+ line 81
+ push 1
+ push 63
+ shl
+ ret 1
+end
+function SysRtAsm>>int: 1 82 82
+params v
+locals
+ line 82
+ push 2
+ loadLocal -1
+ push 0
+ push 0
+ call SysRtAsm>>node:a:b:c: 4
+ ret 1
+end
+function SysRtAsm>>ek: 1 83 83
+params e
+locals
+ line 83
+ loadLocal -1
+ load
+ ret 1
+end
+function SysRtAsm>>ea: 1 84 84
+params e
+locals
+ line 84
+ loadLocal -1
+ push 8
+ add
+ load
+ ret 1
+end
+function SysRtAsm>>eb: 1 85 85
+params e
+locals
+ line 85
+ loadLocal -1
+ push 16
+ add
+ load
+ ret 1
+end
+function SysRtAsm>>ec: 1 86 86
+params e
+locals
+ line 86
+ loadLocal -1
+ push 24
+ add
+ load
+ ret 1
+end
+function SysRtAsm>>ed: 1 87 87
+params e
+locals
+ line 87
+ loadLocal -1
+ push 32
+ add
+ load
+ ret 1
+end
+function SysRtAsm>>exs: 1 88 88
+params e
+locals
+ line 88
+ loadLocal -1
+ push 40
+ add
+ load
+ ret 1
+end
+function SysRtAsm>>len: 1 89 89
+params v
+locals
+ line 89
+ loadLocal -1
+ load
+ ret 1
+end
+function SysRtAsm>>at:i: 2 90 90
+params v i
+locals
+ line 90
+ loadLocal -2
+ push 8
+ add
+ push 8
+ loadLocal -1
+ mul
+ add
+ load
+ ret 1
+end
+function SysRtAsm>>isInt:v: 2 91 91
+params e v
+locals
+ line 91
+ loadLocal -2
+ load
+ push 2
+ eq
+ jf 2
+ line 91
+ loadLocal -2
+ push 8
+ add
+ load
+ loadLocal -1
+ eq
+ jump 1
+ label 2
+ push 0
+ label 1
+ ret 1
+end
+function SysRtAsm>>isInt: 1 92 92
+params e
+locals
+ line 92
+ loadLocal -1
+ load
+ push 2
+ eq
+ ret 1
+end
+function SysRtAsm>>fail 0 93 96
+params
+locals
+ line 94
+ pushCell SysRtAsm.Err
+ push 1
+ store
+ line 95
+ push 0
+ ret 1
+end
+function SysRtAsm>>slotOf:n: 2 99 110
+params p n
+locals i s done
+ alloc 3
+ line 101
+ loadLocal -2
+ loadLocal -1
+ memHash
+ push 1023
+ and
+ storeLocal 0
+ line 102
+ push 0
+ storeLocal 1
+ line 103
+ push 0
+ storeLocal 2
+ line 104
+ label 1
+ loadLocal 2
+ push 0
+ eq
+ jf 2
+ line 105
+ pushCell SysRtAsm.Tab
+ load
+ push 24
+ loadLocal 0
+ mul
+ add
+ storeLocal 1
+ line 106
+ loadLocal 1
+ load
+ push 0
+ eq
+ jt 5
+ loadLocal 1
+ push 8
+ add
+ load
+ loadLocal -1
+ eq
+ jf 3
+ loadLocal 1
+ load
+ loadLocal -2
+ loadLocal -1
+ memCmp
+ push 0
+ eq
+ jf 3
+ label 5
+ line 107
+ push 1
+ storeLocal 2
+ jump 4
+ label 3
+ line 108
+ loadLocal 0
+ push 1
+ add
+ push 1023
+ and
+ storeLocal 0
+ label 4
+ jump 1
+ label 2
+ line 109
+ loadLocal 1
+ ret 1
+end
+function SysRtAsm>>put:v: 2 111 119
+params str v
+locals s n
+ alloc 2
+ line 113
+ loadLocal -2
+ strLen
+ storeLocal 1
+ line 114
+ loadLocal -2
+ loadLocal 1
+ call SysRtAsm>>slotOf:n: 2
+ storeLocal 0
+ line 115
+ loadLocal 0
+ loadLocal -2
+ store
+ line 116
+ loadLocal 0
+ push 8
+ add
+ loadLocal 1
+ store
+ line 117
+ loadLocal 0
+ push 16
+ add
+ loadLocal -1
+ store
+ line 118
+ push 0
+ ret 1
+end
+function SysRtAsm>>fn:at: 2 120 120
+params str a
+locals
+ line 120
+ loadLocal -2
+ loadLocal -1
+ push 4
+ mul
+ call SysRtAsm>>put:v: 2
+ ret 1
+end
+function SysRtAsm>>global:at: 2 121 121
+params str a
+locals
+ line 121
+ loadLocal -2
+ loadLocal -1
+ push 4
+ mul
+ push 1
+ add
+ call SysRtAsm>>put:v: 2
+ ret 1
+end
+function SysRtAsm>>word:code: 2 122 122
+params str k
+locals
+ line 122
+ loadLocal -2
+ loadLocal -1
+ push 4
+ mul
+ push 2
+ add
+ call SysRtAsm>>put:v: 2
+ ret 1
+end
+function SysRtAsm>>table 0 127 208
+params
+locals fn:at:/str fn:at:/a fn:at:/str fn:at:/a fn:at:/str fn:at:/a fn:at:/str fn:at:/a fn:at:/str fn:at:/a fn:at:/str fn:at:/a fn:at:/str fn:at:/a fn:at:/str fn:at:/a fn:at:/str fn:at:/a fn:at:/str fn:at:/a fn:at:/str fn:at:/a fn:at:/str fn:at:/a fn:at:/str fn:at:/a fn:at:/str fn:at:/a fn:at:/str fn:at:/a fn:at:/str fn:at:/a fn:at:/str fn:at:/a fn:at:/str fn:at:/a global:at:/str global:at:/a global:at:/str global:at:/a global:at:/str global:at:/a global:at:/str global:at:/a global:at:/str global:at:/a global:at:/str global:at:/a global:at:/str global:at:/a global:at:/str global:at:/a global:at:/str global:at:/a global:at:/str global:at:/a global:at:/str global:at:/a global:at:/str global:at:/a global:at:/str global:at:/a global:at:/str global:at:/a global:at:/str global:at:/a global:at:/str global:at:/a global:at:/str global:at:/a global:at:/str global:at:/a global:at:/str global:at:/a
+ alloc 74
+ line 128
+ pushCell SysRtAsm.Tab
+ load
+ jf 1
+ line 128
+ pushCell SysRtAsm.Tab
+ load
+ ret 1
+ label 1
+ label 2
+ line 129
+ pushCell SysRtAsm.Tab
+ push 24576
+ call xmalloc 1
+ store
+ line 130
+ pushCell SysRtAsm.Stk
+ push 32768
+ call xmalloc 1
+ store
+ line 131
+ pushCell SysRtAsm.Binds
+ push 32768
+ call xmalloc 1
+ store
+ line 132
+ pushStr 73657421
+ push 6
+ call SysRtAsm>>put:v: 2
+ pop
+ line 133
+ pushStr 6966
+ push 10
+ call SysRtAsm>>put:v: 2
+ pop
+ line 134
+ pushStr 636f6e64
+ push 14
+ call SysRtAsm>>put:v: 2
+ pop
+ line 135
+ pushStr 7768696c65
+ push 18
+ call SysRtAsm>>put:v: 2
+ pop
+ line 136
+ pushStr 626567696e
+ push 22
+ call SysRtAsm>>put:v: 2
+ pop
+ line 137
+ pushStr 6c6574
+ push 26
+ call SysRtAsm>>put:v: 2
+ pop
+ line 138
+ pushStr 616e64
+ push 30
+ call SysRtAsm>>put:v: 2
+ pop
+ line 139
+ pushStr 6f72
+ push 34
+ call SysRtAsm>>put:v: 2
+ pop
+ line 140
+ pushStr 6e6f74
+ push 38
+ call SysRtAsm>>put:v: 2
+ pop
+ line 141
+ pushStr 72657475726e
+ push 42
+ call SysRtAsm>>put:v: 2
+ pop
+ line 142
+ pushStr 6c6f6164
+ push 46
+ call SysRtAsm>>put:v: 2
+ pop
+ line 143
+ pushStr 73746f7265
+ push 50
+ call SysRtAsm>>put:v: 2
+ pop
+ line 144
+ pushStr 737469
+ push 54
+ call SysRtAsm>>put:v: 2
+ pop
+ line 145
+ pushStr 636c69
+ push 58
+ call SysRtAsm>>put:v: 2
+ pop
+ line 146
+ pushStr 6972712d77616e746564
+ push 62
+ call SysRtAsm>>put:v: 2
+ pop
+ line 147
+ pushStr 646566696e65
+ push 66
+ call SysRtAsm>>put:v: 2
+ pop
+ line 148
+ pushStr 656c7365
+ push 70
+ call SysRtAsm>>put:v: 2
+ pop
+ line 149
+ pushStr 7538
+ push 74
+ call SysRtAsm>>put:v: 2
+ pop
+ line 150
+ pushStr 2b
+ push 82
+ call SysRtAsm>>put:v: 2
+ pop
+ line 151
+ pushStr 2d
+ push 86
+ call SysRtAsm>>put:v: 2
+ pop
+ line 152
+ pushStr 2a
+ push 90
+ call SysRtAsm>>put:v: 2
+ pop
+ line 153
+ pushStr 2f
+ push 94
+ call SysRtAsm>>put:v: 2
+ pop
+ line 154
+ pushStr 6d6f64
+ push 98
+ call SysRtAsm>>put:v: 2
+ pop
+ line 155
+ pushStr 26
+ push 102
+ call SysRtAsm>>put:v: 2
+ pop
+ line 156
+ pushStr 7c
+ push 106
+ call SysRtAsm>>put:v: 2
+ pop
+ line 157
+ pushStr 5e
+ push 110
+ call SysRtAsm>>put:v: 2
+ pop
+ line 158
+ pushStr 3c3c
+ push 114
+ call SysRtAsm>>put:v: 2
+ pop
+ line 159
+ pushStr 3e3e
+ push 118
+ call SysRtAsm>>put:v: 2
+ pop
+ line 160
+ pushStr 3e3e3e
+ push 122
+ call SysRtAsm>>put:v: 2
+ pop
+ line 161
+ pushStr 3d
+ push 126
+ call SysRtAsm>>put:v: 2
+ pop
+ line 162
+ pushStr 213d
+ push 130
+ call SysRtAsm>>put:v: 2
+ pop
+ line 163
+ pushStr 3e
+ push 134
+ call SysRtAsm>>put:v: 2
+ pop
+ line 164
+ pushStr 3e3d
+ push 138
+ call SysRtAsm>>put:v: 2
+ pop
+ line 165
+ pushStr 3c
+ push 142
+ call SysRtAsm>>put:v: 2
+ pop
+ line 166
+ pushStr 3c3d
+ push 146
+ call SysRtAsm>>put:v: 2
+ pop
+ line 167
+ pushStr 2b3f
+ push 162
+ call SysRtAsm>>put:v: 2
+ pop
+ line 168
+ pushStr 2d3f
+ push 166
+ call SysRtAsm>>put:v: 2
+ pop
+ line 169
+ pushStr 2a3f
+ push 170
+ call SysRtAsm>>put:v: 2
+ pop
+ line 170
+ pushStr 73746a69742d73656e6421
+ storeLocal 0
+ pushFn stjit-send!
+ storeLocal 1
+ loadLocal 0
+ loadLocal 1
+ push 4
+ mul
+ call SysRtAsm>>put:v: 2
+ pop
+ line 171
+ pushStr 73746a69742d7370656369616c21
+ storeLocal 2
+ pushFn stjit-special!
+ storeLocal 3
+ loadLocal 2
+ loadLocal 3
+ push 4
+ mul
+ call SysRtAsm>>put:v: 2
+ pop
+ line 172
+ pushStr 73746a69742d6e6f6e626f6f6c21
+ storeLocal 4
+ pushFn stjit-nonbool!
+ storeLocal 5
+ loadLocal 4
+ loadLocal 5
+ push 4
+ mul
+ call SysRtAsm>>put:v: 2
+ pop
+ line 173
+ pushStr 73746a69742d696e742d736c6f7721
+ storeLocal 6
+ pushFn stjit-int-slow!
+ storeLocal 7
+ loadLocal 6
+ loadLocal 7
+ push 4
+ mul
+ call SysRtAsm>>put:v: 2
+ pop
+ line 174
+ pushStr 73746a69742d7a6f6e65
+ storeLocal 8
+ pushFn stjit-zone
+ storeLocal 9
+ loadLocal 8
+ loadLocal 9
+ push 4
+ mul
+ call SysRtAsm>>put:v: 2
+ pop
+ line 175
+ pushStr 66696e6973682d72657475726e21
+ storeLocal 10
+ pushFn finish-return!
+ storeLocal 11
+ loadLocal 10
+ loadLocal 11
+ push 4
+ mul
+ call SysRtAsm>>put:v: 2
+ pop
+ line 176
+ pushStr 67632d636865636b21
+ storeLocal 12
+ pushFn gc-check!
+ storeLocal 13
+ loadLocal 12
+ loadLocal 13
+ push 4
+ mul
+ call SysRtAsm>>put:v: 2
+ pop
+ line 177
+ pushStr 6f6f702d616c6c6f63
+ storeLocal 14
+ pushFn oop-alloc
+ storeLocal 15
+ loadLocal 14
+ loadLocal 15
+ push 4
+ mul
+ call SysRtAsm>>put:v: 2
+ pop
+ line 178
+ pushStr 6f6f702d636c617373
+ storeLocal 16
+ pushFn oop-class
+ storeLocal 17
+ loadLocal 16
+ loadLocal 17
+ push 4
+ mul
+ call SysRtAsm>>put:v: 2
+ pop
+ line 179
+ pushStr 77622d617421
+ storeLocal 18
+ pushFn wb-at!
+ storeLocal 19
+ loadLocal 18
+ loadLocal 19
+ push 4
+ mul
+ call SysRtAsm>>put:v: 2
+ pop
+ line 180
+ pushStr 6677642d73616d653f
+ storeLocal 20
+ pushFn fwd-same?
+ storeLocal 21
+ loadLocal 20
+ loadLocal 21
+ push 4
+ mul
+ call SysRtAsm>>put:v: 2
+ pop
+ line 181
+ pushStr 626172726965722d68697421
+ storeLocal 22
+ pushFn barrier-hit!
+ storeLocal 23
+ loadLocal 22
+ loadLocal 23
+ push 4
+ mul
+ call SysRtAsm>>put:v: 2
+ pop
+ line 182
+ pushStr 6374782d746f75636821
+ storeLocal 24
+ pushFn ctx-touch!
+ storeLocal 25
+ loadLocal 24
+ loadLocal 25
+ push 4
+ mul
+ call SysRtAsm>>put:v: 2
+ pop
+ line 183
+ pushStr 6374782d6573636170652d636861696e21
+ storeLocal 26
+ pushFn ctx-escape-chain!
+ storeLocal 27
+ loadLocal 26
+ loadLocal 27
+ push 4
+ mul
+ call SysRtAsm>>put:v: 2
+ pop
+ line 184
+ pushStr 6f702d682d72657475726e2d686f6d65
+ storeLocal 28
+ pushFn op-h-return-home
+ storeLocal 29
+ loadLocal 28
+ loadLocal 29
+ push 4
+ mul
+ call SysRtAsm>>put:v: 2
+ pop
+ line 185
+ pushStr 6f70742d697661722d6174
+ storeLocal 30
+ pushFn opt-ivar-at
+ storeLocal 31
+ loadLocal 30
+ loadLocal 31
+ push 4
+ mul
+ call SysRtAsm>>put:v: 2
+ pop
+ line 186
+ pushStr 6f70742d697661722d61742d70757421
+ storeLocal 32
+ pushFn opt-ivar-at-put!
+ storeLocal 33
+ loadLocal 32
+ loadLocal 33
+ push 4
+ mul
+ call SysRtAsm>>put:v: 2
+ pop
+ line 187
+ pushStr 7072696d2d696e74
+ storeLocal 34
+ pushFn prim-int
+ storeLocal 35
+ loadLocal 34
+ loadLocal 35
+ push 4
+ mul
+ call SysRtAsm>>put:v: 2
+ pop
+ line 188
+ pushStr 69702d637478
+ storeLocal 36
+ pushGlobal ip-ctx
+ storeLocal 37
+ loadLocal 36
+ loadLocal 37
+ push 4
+ mul
+ push 1
+ add
+ call SysRtAsm>>put:v: 2
+ pop
+ line 189
+ pushStr 69702d7063
+ storeLocal 38
+ pushGlobal ip-pc
+ storeLocal 39
+ loadLocal 38
+ loadLocal 39
+ push 4
+ mul
+ push 1
+ add
+ call SysRtAsm>>put:v: 2
+ pop
+ line 190
+ pushStr 69702d7370
+ storeLocal 40
+ pushGlobal ip-sp
+ storeLocal 41
+ loadLocal 40
+ loadLocal 41
+ push 4
+ mul
+ push 1
+ add
+ call SysRtAsm>>put:v: 2
+ pop
+ line 191
+ pushStr 69702d6c697473
+ storeLocal 42
+ pushGlobal ip-lits
+ storeLocal 43
+ loadLocal 42
+ loadLocal 43
+ push 4
+ mul
+ push 1
+ add
+ call SysRtAsm>>put:v: 2
+ pop
+ line 192
+ pushStr 69702d6a6974
+ storeLocal 44
+ pushGlobal ip-jit
+ storeLocal 45
+ loadLocal 44
+ loadLocal 45
+ push 4
+ mul
+ push 1
+ add
+ call SysRtAsm>>put:v: 2
+ pop
+ line 193
+ pushStr 67632d6d6f766573
+ storeLocal 46
+ pushGlobal gc-moves
+ storeLocal 47
+ loadLocal 46
+ loadLocal 47
+ push 4
+ mul
+ push 1
+ add
+ call SysRtAsm>>put:v: 2
+ pop
+ line 194
+ pushStr 73746a69742d6172656e61
+ storeLocal 48
+ pushGlobal stjit-arena
+ storeLocal 49
+ loadLocal 48
+ loadLocal 49
+ push 4
+ mul
+ push 1
+ add
+ call SysRtAsm>>put:v: 2
+ pop
+ line 195
+ pushStr 70726f662d6f6e
+ storeLocal 50
+ pushGlobal prof-on
+ storeLocal 51
+ loadLocal 50
+ loadLocal 51
+ push 4
+ mul
+ push 1
+ add
+ call SysRtAsm>>put:v: 2
+ pop
+ line 196
+ pushStr 70726f662d636f756e74696e67
+ storeLocal 52
+ pushGlobal prof-counting
+ storeLocal 53
+ loadLocal 52
+ loadLocal 53
+ push 4
+ mul
+ push 1
+ add
+ call SysRtAsm>>put:v: 2
+ pop
+ line 197
+ pushStr 737465702d70726f63
+ storeLocal 54
+ pushGlobal step-proc
+ storeLocal 55
+ loadLocal 54
+ loadLocal 55
+ push 4
+ mul
+ push 1
+ add
+ call SysRtAsm>>put:v: 2
+ pop
+ line 198
+ pushStr 6677642d6c697665
+ storeLocal 56
+ pushGlobal fwd-live
+ storeLocal 57
+ loadLocal 56
+ loadLocal 57
+ push 4
+ mul
+ push 1
+ add
+ call SysRtAsm>>put:v: 2
+ pop
+ line 199
+ pushStr 6d632d65706f6368
+ storeLocal 58
+ pushGlobal mc-epoch
+ storeLocal 59
+ loadLocal 58
+ loadLocal 59
+ push 4
+ mul
+ push 1
+ add
+ call SysRtAsm>>put:v: 2
+ pop
+ line 200
+ pushStr 73702d6361636865
+ storeLocal 60
+ pushGlobal sp-cache
+ storeLocal 61
+ loadLocal 60
+ loadLocal 61
+ push 4
+ mul
+ push 1
+ add
+ call SysRtAsm>>put:v: 2
+ pop
+ line 201
+ pushStr 73742d6e696c
+ storeLocal 62
+ pushGlobal st-nil
+ storeLocal 63
+ loadLocal 62
+ loadLocal 63
+ push 4
+ mul
+ push 1
+ add
+ call SysRtAsm>>put:v: 2
+ pop
+ line 202
+ pushStr 73742d74727565
+ storeLocal 64
+ pushGlobal st-true
+ storeLocal 65
+ loadLocal 64
+ loadLocal 65
+ push 4
+ mul
+ push 1
+ add
+ call SysRtAsm>>put:v: 2
+ pop
+ line 203
+ pushStr 73742d66616c7365
+ storeLocal 66
+ pushGlobal st-false
+ storeLocal 67
+ loadLocal 66
+ loadLocal 67
+ push 4
+ mul
+ push 1
+ add
+ call SysRtAsm>>put:v: 2
+ pop
+ line 204
+ pushStr 636c732d736d616c6c696e74
+ storeLocal 68
+ pushGlobal cls-smallint
+ storeLocal 69
+ loadLocal 68
+ loadLocal 69
+ push 4
+ mul
+ push 1
+ add
+ call SysRtAsm>>put:v: 2
+ pop
+ line 205
+ pushStr 636c732d736d616c6c666c6f6174
+ storeLocal 70
+ pushGlobal cls-smallfloat
+ storeLocal 71
+ loadLocal 70
+ loadLocal 71
+ push 4
+ mul
+ push 1
+ add
+ call SysRtAsm>>put:v: 2
+ pop
+ line 206
+ pushStr 636c732d626c6f636b
+ storeLocal 72
+ pushGlobal cls-block
+ storeLocal 73
+ loadLocal 72
+ loadLocal 73
+ push 4
+ mul
+ push 1
+ add
+ call SysRtAsm>>put:v: 2
+ pop
+ line 207
+ pushCell SysRtAsm.Tab
+ load
+ ret 1
+end
+function SysRtAsm>>lookup 0 210 215
+params
+locals s
+ alloc 1
+ line 212
+ pushCell SysRtAsm.TokP
+ load
+ pushCell SysRtAsm.TokN
+ load
+ call SysRtAsm>>slotOf:n: 2
+ storeLocal 0
+ line 213
+ loadLocal 0
+ load
+ push 0
+ eq
+ jf 1
+ line 213
+ push -1
+ ret 1
+ label 1
+ label 2
+ line 214
+ loadLocal 0
+ push 16
+ add
+ load
+ ret 1
+end
+function SysRtAsm>>wordCode 0 217 222
+params
+locals v
+ alloc 1
+ line 219
+ call SysRtAsm>>lookup 0
+ storeLocal 0
+ line 220
+ loadLocal 0
+ push 0
+ gte
+ jf 1
+ loadLocal 0
+ push 3
+ and
+ push 2
+ eq
+ jf 1
+ line 220
+ loadLocal 0
+ push 2
+ shr
+ ret 1
+ label 1
+ label 2
+ line 221
+ push 0
+ ret 1
+end
+function SysRtAsm>>skip 0 224 231
+params
+locals p c
+ alloc 2
+ line 226
+ pushCell SysRtAsm.Src
+ load
+ pushCell SysRtAsm.Pos
+ load
+ add
+ storeLocal 0
+ line 227
+ loadLocal 0
+ load8
+ storeLocal 1
+ line 228
+ label 1
+ loadLocal 1
+ push 32
+ lte
+ jf 2
+ loadLocal 1
+ push 0
+ gt
+ jf 2
+ line 228
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ line 228
+ loadLocal 0
+ load8
+ storeLocal 1
+ jump 1
+ label 2
+ line 229
+ pushCell SysRtAsm.Pos
+ loadLocal 0
+ pushCell SysRtAsm.Src
+ load
+ sub
+ store
+ line 230
+ loadLocal 1
+ ret 1
+end
+function SysRtAsm>>token 0 232 242
+params
+locals p c
+ alloc 2
+ line 234
+ call SysRtAsm>>skip 0
+ pop
+ line 235
+ pushCell SysRtAsm.TokP
+ pushCell SysRtAsm.Src
+ load
+ pushCell SysRtAsm.Pos
+ load
+ add
+ store
+ line 236
+ pushCell SysRtAsm.TokP
+ load
+ storeLocal 0
+ line 237
+ loadLocal 0
+ load8
+ storeLocal 1
+ line 238
+ label 1
+ loadLocal 1
+ push 41
+ gt
+ jt 3
+ loadLocal 1
+ push 32
+ gt
+ jf 2
+ loadLocal 1
+ push 40
+ lt
+ jf 2
+ label 3
+ line 238
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ line 238
+ loadLocal 0
+ load8
+ storeLocal 1
+ jump 1
+ label 2
+ line 239
+ pushCell SysRtAsm.TokN
+ loadLocal 0
+ pushCell SysRtAsm.TokP
+ load
+ sub
+ store
+ line 240
+ pushCell SysRtAsm.Pos
+ loadLocal 0
+ pushCell SysRtAsm.Src
+ load
+ sub
+ store
+ line 241
+ pushCell SysRtAsm.TokN
+ load
+ ret 1
+end
+function SysRtAsm>>open 0 243 247
+params
+locals
+ line 244
+ call SysRtAsm>>skip 0
+ push 40
+ eq
+ jt 1
+ line 244
+ call SysRtAsm>>fail 0
+ ret 1
+ label 1
+ label 2
+ line 245
+ pushCell SysRtAsm.Pos
+ pushCell SysRtAsm.Pos
+ load
+ push 1
+ add
+ store
+ line 246
+ push 0
+ ret 1
+end
+function SysRtAsm>>close 0 248 252
+params
+locals
+ line 249
+ call SysRtAsm>>skip 0
+ push 41
+ eq
+ jt 1
+ line 249
+ call SysRtAsm>>fail 0
+ ret 1
+ label 1
+ label 2
+ line 250
+ pushCell SysRtAsm.Pos
+ pushCell SysRtAsm.Pos
+ load
+ push 1
+ add
+ store
+ line 251
+ push 0
+ ret 1
+end
+function SysRtAsm>>isClosing 0 253 257
+params
+locals c
+ alloc 1
+ line 255
+ call SysRtAsm>>skip 0
+ storeLocal 0
+ line 256
+ loadLocal 0
+ push 41
+ eq
+ dup
+ jt 1
+ pop
+ line 256
+ loadLocal 0
+ push 0
+ eq
+ label 1
+ ret 1
+end
+function SysRtAsm>>expr 0 258 266
+params
+locals c
+ alloc 1
+ line 260
+ pushCell SysRtAsm.Err
+ load
+ jf 1
+ line 260
+ push 0
+ ret 1
+ label 1
+ label 2
+ line 261
+ call SysRtAsm>>skip 0
+ storeLocal 0
+ line 262
+ loadLocal 0
+ push 40
+ eq
+ jf 3
+ line 262
+ pushCell SysRtAsm.Pos
+ pushCell SysRtAsm.Pos
+ load
+ push 1
+ add
+ store
+ line 262
+ call SysRtAsm>>form 0
+ ret 1
+ label 3
+ label 4
+ line 263
+ loadLocal 0
+ push 41
+ eq
+ jt 7
+ loadLocal 0
+ push 0
+ eq
+ jf 5
+ label 7
+ line 263
+ call SysRtAsm>>fail 0
+ ret 1
+ label 5
+ label 6
+ line 264
+ call SysRtAsm>>token 0
+ pop
+ line 265
+ call SysRtAsm>>atom 0
+ ret 1
+end
+function SysRtAsm>>exprs 0 268 274
+params
+locals mark
+ alloc 1
+ line 270
+ pushCell SysRtAsm.Sp
+ load
+ storeLocal 0
+ line 271
+ label 1
+ pushCell SysRtAsm.Err
+ load
+ push 0
+ eq
+ jf 2
+ call SysRtAsm>>isClosing 0
+ jt 2
+ line 271
+ call SysRtAsm>>expr 0
+ call SysRtAsm>>stkPush: 1
+ pop
+ jump 1
+ label 2
+ line 272
+ call SysRtAsm>>close 0
+ pop
+ line 273
+ loadLocal 0
+ call SysRtAsm>>listFrom: 1
+ ret 1
+end
+function SysRtAsm>>isDigit: 1 275 275
+params c
+locals
+ line 275
+ loadLocal -1
+ push 48
+ gte
+ jf 2
+ line 275
+ loadLocal -1
+ push 57
+ lte
+ jump 1
+ label 2
+ push 0
+ label 1
+ ret 1
+end
+function SysRtAsm>>atom 0 276 289
+params
+locals i n neg c isDigit:/c
+ alloc 5
+ line 278
+ push 0
+ storeLocal 0
+ line 279
+ push 0
+ storeLocal 2
+ line 280
+ pushCell SysRtAsm.TokP
+ load
+ load8
+ push 45
+ eq
+ jf 1
+ pushCell SysRtAsm.TokN
+ load
+ push 1
+ gt
+ jf 1
+ line 280
+ push 1
+ storeLocal 2
+ line 280
+ push 1
+ storeLocal 0
+ label 1
+ label 2
+ line 281
+ pushCell SysRtAsm.TokP
+ load
+ loadLocal 0
+ add
+ load8
+ storeLocal 4
+ loadLocal 4
+ push 48
+ gte
+ jf 6
+ loadLocal 4
+ push 57
+ lte
+ jump 5
+ label 6
+ push 0
+ label 5
+ jt 3
+ line 281
+ call SysRtAsm>>var 0
+ ret 1
+ label 3
+ label 4
+ line 282
+ push 0
+ storeLocal 1
+ line 283
+ label 7
+ loadLocal 0
+ pushCell SysRtAsm.TokN
+ load
+ lt
+ jf 8
+ line 284
+ pushCell SysRtAsm.TokP
+ load
+ loadLocal 0
+ add
+ load8
+ storeLocal 3
+ line 285
+ loadLocal 3
+ push 48
+ gte
+ jf 12
+ loadLocal 3
+ push 57
+ lte
+ jump 11
+ label 12
+ push 0
+ label 11
+ jt 9
+ line 285
+ call SysRtAsm>>fail 0
+ ret 1
+ label 9
+ label 10
+ line 286
+ loadLocal 2
+ jf 13
+ line 286
+ loadLocal 1
+ push 10
+ mul
+ loadLocal 3
+ push 48
+ sub
+ sub
+ jump 14
+ label 13
+ line 286
+ loadLocal 1
+ push 10
+ mul
+ loadLocal 3
+ push 48
+ sub
+ add
+ label 14
+ storeLocal 1
+ line 287
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 7
+ label 8
+ line 288
+ push 2
+ loadLocal 1
+ push 0
+ push 0
+ call SysRtAsm>>node:a:b:c: 4
+ ret 1
+end
+function SysRtAsm>>var 0 292 299
+params
+locals v
+ alloc 1
+ line 294
+ call SysRtAsm>>lookup 0
+ storeLocal 0
+ line 295
+ loadLocal 0
+ push 0
+ lt
+ jf 1
+ line 295
+ call SysRtAsm>>fail 0
+ ret 1
+ label 1
+ label 2
+ line 296
+ loadLocal 0
+ push 3
+ and
+ push 3
+ eq
+ jf 3
+ line 296
+ push 9
+ push 0
+ loadLocal 0
+ push 2
+ shr
+ push 0
+ call SysRtAsm>>node:a:b:c: 4
+ ret 1
+ label 3
+ label 4
+ line 297
+ loadLocal 0
+ push 3
+ and
+ push 1
+ eq
+ jf 5
+ line 297
+ push 9
+ push 1
+ loadLocal 0
+ push 5
+ shr
+ push 0
+ call SysRtAsm>>node:a:b:c: 4
+ ret 1
+ label 5
+ label 6
+ line 298
+ call SysRtAsm>>fail 0
+ ret 1
+end
+function SysRtAsm>>bind: 1 301 320
+params mark
+locals s r
+ alloc 2
+ line 303
+ pushCell SysRtAsm.TokP
+ load
+ pushCell SysRtAsm.TokN
+ load
+ call SysRtAsm>>slotOf:n: 2
+ storeLocal 0
+ line 305
+ label 1
+ loadLocal -1
+ pushCell SysRtAsm.BN
+ load
+ lt
+ jf 2
+ line 306
+ pushCell SysRtAsm.Binds
+ load
+ push 8
+ loadLocal -1
+ mul
+ add
+ load
+ loadLocal 0
+ eq
+ jf 3
+ line 306
+ loadLocal 0
+ push 16
+ add
+ load
+ push 2
+ shr
+ ret 1
+ label 3
+ label 4
+ line 307
+ loadLocal -1
+ push 4
+ add
+ storeLocal -1
+ jump 1
+ label 2
+ line 308
+ pushCell SysRtAsm.BN
+ load
+ push 4
+ add
+ push 4096
+ gt
+ jf 5
+ line 308
+ call SysRtAsm>>fail 0
+ ret 1
+ label 5
+ label 6
+ line 309
+ pushCell SysRtAsm.Binds
+ load
+ push 8
+ pushCell SysRtAsm.BN
+ load
+ mul
+ add
+ loadLocal 0
+ store
+ line 310
+ pushCell SysRtAsm.Binds
+ load
+ push 8
+ pushCell SysRtAsm.BN
+ load
+ mul
+ add
+ push 8
+ add
+ loadLocal 0
+ load
+ store
+ line 311
+ pushCell SysRtAsm.Binds
+ load
+ push 8
+ pushCell SysRtAsm.BN
+ load
+ mul
+ add
+ push 16
+ add
+ loadLocal 0
+ push 8
+ add
+ load
+ store
+ line 312
+ pushCell SysRtAsm.Binds
+ load
+ push 8
+ pushCell SysRtAsm.BN
+ load
+ mul
+ add
+ push 24
+ add
+ loadLocal 0
+ push 16
+ add
+ load
+ store
+ line 313
+ pushCell SysRtAsm.BN
+ pushCell SysRtAsm.BN
+ load
+ push 4
+ add
+ store
+ line 314
+ pushCell SysRtAsm.NLocals
+ load
+ storeLocal 1
+ line 315
+ pushCell SysRtAsm.NLocals
+ pushCell SysRtAsm.NLocals
+ load
+ push 1
+ add
+ store
+ line 316
+ loadLocal 0
+ pushCell SysRtAsm.TokP
+ load
+ store
+ line 317
+ loadLocal 0
+ push 8
+ add
+ pushCell SysRtAsm.TokN
+ load
+ store
+ line 318
+ loadLocal 0
+ push 16
+ add
+ loadLocal 1
+ push 4
+ mul
+ push 3
+ add
+ store
+ line 319
+ loadLocal 1
+ ret 1
+end
+function SysRtAsm>>unbindTo: 1 322 331
+params mark
+locals s
+ alloc 1
+ line 324
+ label 1
+ pushCell SysRtAsm.BN
+ load
+ loadLocal -1
+ gt
+ jf 2
+ line 325
+ pushCell SysRtAsm.BN
+ pushCell SysRtAsm.BN
+ load
+ push 4
+ sub
+ store
+ line 326
+ pushCell SysRtAsm.Binds
+ load
+ push 8
+ pushCell SysRtAsm.BN
+ load
+ mul
+ add
+ load
+ storeLocal 0
+ line 327
+ loadLocal 0
+ pushCell SysRtAsm.Binds
+ load
+ push 8
+ pushCell SysRtAsm.BN
+ load
+ mul
+ add
+ push 8
+ add
+ load
+ store
+ line 328
+ loadLocal 0
+ push 8
+ add
+ pushCell SysRtAsm.Binds
+ load
+ push 8
+ pushCell SysRtAsm.BN
+ load
+ mul
+ add
+ push 16
+ add
+ load
+ store
+ line 329
+ loadLocal 0
+ push 16
+ add
+ pushCell SysRtAsm.Binds
+ load
+ push 8
+ pushCell SysRtAsm.BN
+ load
+ mul
+ add
+ push 24
+ add
+ load
+ store
+ jump 1
+ label 2
+ line 330
+ push 0
+ ret 1
+end
+function SysRtAsm>>form 0 333 375
+params
+locals v k x c t e
+ alloc 6
+ line 335
+ call SysRtAsm>>token 0
+ push 0
+ eq
+ jf 1
+ line 335
+ call SysRtAsm>>fail 0
+ ret 1
+ label 1
+ label 2
+ line 336
+ call SysRtAsm>>lookup 0
+ storeLocal 0
+ line 337
+ loadLocal 0
+ push 0
+ lt
+ jf 3
+ line 337
+ call SysRtAsm>>fail 0
+ ret 1
+ label 3
+ label 4
+ line 338
+ loadLocal 0
+ push 3
+ and
+ push 0
+ eq
+ jf 5
+ line 338
+ push 42
+ call SysRtAsm>>exprs 0
+ call SysRtAsm>>node:xs: 2
+ loadLocal 0
+ push 2
+ shr
+ call SysRtAsm>>set:a: 2
+ ret 1
+ label 5
+ label 6
+ line 339
+ loadLocal 0
+ push 3
+ and
+ push 2
+ eq
+ jt 7
+ line 339
+ call SysRtAsm>>fail 0
+ ret 1
+ label 7
+ label 8
+ line 340
+ loadLocal 0
+ push 2
+ shr
+ storeLocal 1
+ line 341
+ loadLocal 1
+ push 20
+ gte
+ jf 9
+ loadLocal 1
+ push 36
+ lte
+ jf 9
+ line 341
+ loadLocal 1
+ push 20
+ sub
+ call SysRtAsm>>binForm: 1
+ ret 1
+ label 9
+ label 10
+ line 342
+ loadLocal 1
+ push 40
+ gte
+ jf 11
+ loadLocal 1
+ push 42
+ lte
+ jf 11
+ line 343
+ call SysRtAsm>>expr 0
+ storeLocal 2
+ line 344
+ call SysRtAsm>>expr 0
+ storeLocal 4
+ line 345
+ call SysRtAsm>>expr 0
+ storeLocal 5
+ line 346
+ call SysRtAsm>>close 0
+ pop
+ line 347
+ push 20
+ loadLocal 1
+ push 40
+ sub
+ loadLocal 2
+ loadLocal 4
+ call SysRtAsm>>node:a:b:c: 4
+ storeLocal 3
+ line 348
+ loadLocal 3
+ push 32
+ add
+ loadLocal 5
+ store
+ line 349
+ loadLocal 3
+ ret 1
+ label 11
+ label 12
+ line 350
+ loadLocal 1
+ jumpTable 16
+ jump 29
+ jump 13
+ jump 15
+ jump 23
+ jump 24
+ jump 16
+ jump 19
+ jump 20
+ jump 21
+ jump 22
+ jump 18
+ jump 14
+ jump 17
+ jump 25
+ jump 26
+ jump 27
+ label 29
+ jump 28
+ label 13
+ line 351
+ call SysRtAsm>>setForm 0
+ ret 1
+ label 14
+ line 352
+ call SysRtAsm>>type 0
+ storeLocal 4
+ line 352
+ call SysRtAsm>>expr 0
+ storeLocal 2
+ line 352
+ call SysRtAsm>>close 0
+ pop
+ line 352
+ push 21
+ loadLocal 4
+ loadLocal 2
+ push 0
+ call SysRtAsm>>node:a:b:c: 4
+ ret 1
+ label 15
+ line 354
+ call SysRtAsm>>expr 0
+ storeLocal 3
+ line 355
+ call SysRtAsm>>expr 0
+ storeLocal 4
+ line 356
+ call SysRtAsm>>isClosing 0
+ jf 30
+ line 356
+ push 0
+ jump 31
+ label 30
+ line 356
+ call SysRtAsm>>expr 0
+ label 31
+ storeLocal 5
+ line 357
+ call SysRtAsm>>close 0
+ pop
+ line 358
+ push 12
+ loadLocal 3
+ loadLocal 4
+ loadLocal 5
+ call SysRtAsm>>node:a:b:c: 4
+ ret 1
+ label 16
+ line 359
+ push 14
+ call SysRtAsm>>exprs 0
+ call SysRtAsm>>node:xs: 2
+ ret 1
+ label 17
+ line 360
+ call SysRtAsm>>type 0
+ storeLocal 4
+ line 360
+ call SysRtAsm>>expr 0
+ storeLocal 2
+ line 360
+ call SysRtAsm>>expr 0
+ storeLocal 5
+ line 360
+ call SysRtAsm>>close 0
+ pop
+ line 360
+ push 22
+ loadLocal 4
+ loadLocal 2
+ loadLocal 5
+ call SysRtAsm>>node:a:b:c: 4
+ ret 1
+ label 18
+ line 362
+ call SysRtAsm>>isClosing 0
+ jf 32
+ line 362
+ push 0
+ jump 33
+ label 32
+ line 362
+ call SysRtAsm>>expr 0
+ label 33
+ storeLocal 2
+ line 363
+ call SysRtAsm>>close 0
+ pop
+ line 364
+ push 44
+ loadLocal 2
+ push 0
+ push 0
+ call SysRtAsm>>node:a:b:c: 4
+ ret 1
+ label 19
+ line 365
+ call SysRtAsm>>letForm 0
+ ret 1
+ label 20
+ line 366
+ push 15
+ call SysRtAsm>>exprs 0
+ call SysRtAsm>>node:xs: 2
+ ret 1
+ label 21
+ line 367
+ push 16
+ call SysRtAsm>>exprs 0
+ call SysRtAsm>>node:xs: 2
+ ret 1
+ label 22
+ line 368
+ call SysRtAsm>>expr 0
+ storeLocal 2
+ line 368
+ call SysRtAsm>>close 0
+ pop
+ line 368
+ push 17
+ loadLocal 2
+ push 0
+ push 0
+ call SysRtAsm>>node:a:b:c: 4
+ ret 1
+ label 23
+ line 369
+ call SysRtAsm>>condForm 0
+ ret 1
+ label 24
+ line 370
+ call SysRtAsm>>expr 0
+ storeLocal 3
+ line 370
+ push 13
+ call SysRtAsm>>exprs 0
+ call SysRtAsm>>node:xs: 2
+ loadLocal 3
+ call SysRtAsm>>set:a: 2
+ ret 1
+ label 25
+ line 371
+ call SysRtAsm>>close 0
+ pop
+ line 371
+ push 30
+ push 0
+ push 0
+ push 0
+ call SysRtAsm>>node:a:b:c: 4
+ ret 1
+ label 26
+ line 372
+ call SysRtAsm>>close 0
+ pop
+ line 372
+ push 31
+ push 0
+ push 0
+ push 0
+ call SysRtAsm>>node:a:b:c: 4
+ ret 1
+ label 27
+ line 373
+ call SysRtAsm>>close 0
+ pop
+ line 373
+ push 41
+ pushCell SysRtAsm.Sp
+ load
+ call SysRtAsm>>listFrom: 1
+ call SysRtAsm>>node:xs: 2
+ push 26
+ call SysRtAsm>>set:a: 2
+ ret 1
+ label 28
+ line 374
+ call SysRtAsm>>fail 0
+ ret 1
+end
+function SysRtAsm>>setForm 0 376 386
+params
+locals i v
+ alloc 2
+ line 378
+ call SysRtAsm>>token 0
+ pop
+ line 379
+ call SysRtAsm>>lookup 0
+ storeLocal 0
+ line 380
+ loadLocal 0
+ push 0
+ lt
+ jf 1
+ line 380
+ call SysRtAsm>>fail 0
+ ret 1
+ label 1
+ label 2
+ line 381
+ loadLocal 0
+ push 3
+ and
+ push 3
+ eq
+ jf 3
+ line 381
+ call SysRtAsm>>expr 0
+ storeLocal 1
+ line 381
+ call SysRtAsm>>close 0
+ pop
+ line 381
+ push 11
+ push 0
+ loadLocal 0
+ push 2
+ shr
+ loadLocal 1
+ call SysRtAsm>>node:a:b:c: 4
+ ret 1
+ label 3
+ label 4
+ line 382
+ loadLocal 0
+ push 3
+ and
+ push 1
+ eq
+ jt 5
+ line 382
+ call SysRtAsm>>fail 0
+ ret 1
+ label 5
+ label 6
+ line 383
+ call SysRtAsm>>expr 0
+ storeLocal 1
+ line 384
+ call SysRtAsm>>close 0
+ pop
+ line 385
+ push 11
+ push 1
+ loadLocal 0
+ push 5
+ shr
+ loadLocal 1
+ call SysRtAsm>>node:a:b:c: 4
+ ret 1
+end
+function SysRtAsm>>condForm 0 388 411
+params
+locals mark p r k acc n
+ alloc 6
+ line 390
+ pushCell SysRtAsm.Sp
+ load
+ storeLocal 0
+ line 391
+ label 1
+ pushCell SysRtAsm.Err
+ load
+ push 0
+ eq
+ jf 2
+ call SysRtAsm>>isClosing 0
+ jt 2
+ line 392
+ call SysRtAsm>>open 0
+ pop
+ line 393
+ pushCell SysRtAsm.Pos
+ load
+ storeLocal 1
+ line 394
+ push 0
+ storeLocal 2
+ line 395
+ call SysRtAsm>>skip 0
+ push 40
+ neq
+ jf 5
+ call SysRtAsm>>token 0
+ push 0
+ gt
+ jf 6
+ call SysRtAsm>>wordCode 0
+ push 17
+ eq
+ jt 3
+ label 6
+ label 5
+ line 395
+ pushCell SysRtAsm.Pos
+ loadLocal 1
+ store
+ line 395
+ call SysRtAsm>>expr 0
+ storeLocal 2
+ label 3
+ label 4
+ line 396
+ loadLocal 2
+ call SysRtAsm>>stkPush: 1
+ pop
+ line 397
+ push 14
+ call SysRtAsm>>exprs 0
+ call SysRtAsm>>node:xs: 2
+ call SysRtAsm>>stkPush: 1
+ pop
+ jump 1
+ label 2
+ line 398
+ call SysRtAsm>>close 0
+ pop
+ line 399
+ pushCell SysRtAsm.Err
+ load
+ jf 7
+ line 399
+ push 0
+ ret 1
+ label 7
+ label 8
+ line 400
+ pushCell SysRtAsm.Sp
+ load
+ loadLocal 0
+ sub
+ push 1
+ shr
+ storeLocal 5
+ line 401
+ loadLocal 5
+ push 0
+ eq
+ jf 9
+ line 401
+ call SysRtAsm>>fail 0
+ ret 1
+ label 9
+ label 10
+ line 402
+ loadLocal 5
+ push 1
+ sub
+ storeLocal 3
+ line 403
+ push 0
+ storeLocal 4
+ line 404
+ label 11
+ loadLocal 3
+ push 0
+ gte
+ jf 12
+ line 405
+ pushCell SysRtAsm.Stk
+ load
+ push 8
+ loadLocal 0
+ push 2
+ loadLocal 3
+ mul
+ add
+ mul
+ add
+ load
+ storeLocal 2
+ line 406
+ pushCell SysRtAsm.Stk
+ load
+ push 8
+ loadLocal 0
+ push 2
+ loadLocal 3
+ mul
+ add
+ push 1
+ add
+ mul
+ add
+ load
+ storeLocal 1
+ line 407
+ loadLocal 2
+ push 0
+ neq
+ jf 13
+ line 407
+ push 12
+ loadLocal 2
+ loadLocal 1
+ loadLocal 4
+ call SysRtAsm>>node:a:b:c: 4
+ jump 14
+ label 13
+ line 407
+ loadLocal 1
+ label 14
+ storeLocal 4
+ line 408
+ loadLocal 3
+ push 1
+ sub
+ storeLocal 3
+ jump 11
+ label 12
+ line 409
+ pushCell SysRtAsm.Sp
+ loadLocal 0
+ store
+ line 410
+ loadLocal 4
+ ret 1
+end
+function SysRtAsm>>letForm 0 413 443
+params
+locals mark mark2 nb i body bmark k
+ alloc 7
+ line 415
+ pushCell SysRtAsm.Sp
+ load
+ storeLocal 0
+ line 416
+ call SysRtAsm>>open 0
+ pop
+ line 417
+ label 1
+ pushCell SysRtAsm.Err
+ load
+ push 0
+ eq
+ jf 2
+ call SysRtAsm>>isClosing 0
+ jt 2
+ line 418
+ call SysRtAsm>>open 0
+ pop
+ line 419
+ call SysRtAsm>>token 0
+ push 0
+ eq
+ jf 3
+ line 419
+ call SysRtAsm>>fail 0
+ pop
+ label 3
+ label 4
+ line 420
+ pushCell SysRtAsm.TokP
+ load
+ call SysRtAsm>>stkPush: 1
+ pop
+ line 421
+ pushCell SysRtAsm.TokN
+ load
+ call SysRtAsm>>stkPush: 1
+ pop
+ line 422
+ call SysRtAsm>>expr 0
+ call SysRtAsm>>stkPush: 1
+ pop
+ line 423
+ call SysRtAsm>>close 0
+ pop
+ jump 1
+ label 2
+ line 424
+ call SysRtAsm>>close 0
+ pop
+ line 425
+ pushCell SysRtAsm.Err
+ load
+ jf 5
+ line 425
+ push 0
+ ret 1
+ label 5
+ label 6
+ line 426
+ pushCell SysRtAsm.Sp
+ load
+ loadLocal 0
+ sub
+ push 3
+ div
+ storeLocal 2
+ line 427
+ pushCell SysRtAsm.BN
+ load
+ storeLocal 5
+ line 428
+ pushCell SysRtAsm.Sp
+ load
+ storeLocal 1
+ line 429
+ push 0
+ storeLocal 3
+ line 430
+ label 7
+ loadLocal 3
+ loadLocal 2
+ lt
+ jf 8
+ line 431
+ pushCell SysRtAsm.Stk
+ load
+ push 8
+ loadLocal 0
+ push 3
+ loadLocal 3
+ mul
+ add
+ mul
+ add
+ storeLocal 6
+ line 432
+ pushCell SysRtAsm.TokP
+ loadLocal 6
+ load
+ store
+ line 433
+ pushCell SysRtAsm.TokN
+ loadLocal 6
+ push 8
+ add
+ load
+ store
+ line 434
+ push 11
+ push 0
+ loadLocal 5
+ call SysRtAsm>>bind: 1
+ loadLocal 6
+ push 16
+ add
+ load
+ call SysRtAsm>>node:a:b:c: 4
+ call SysRtAsm>>stkPush: 1
+ pop
+ line 435
+ loadLocal 3
+ push 1
+ add
+ storeLocal 3
+ jump 7
+ label 8
+ line 436
+ call SysRtAsm>>exprs 0
+ storeLocal 4
+ line 437
+ push 0
+ storeLocal 3
+ line 438
+ label 9
+ loadLocal 3
+ loadLocal 4
+ load
+ lt
+ jf 10
+ line 438
+ loadLocal 4
+ push 8
+ add
+ push 8
+ loadLocal 3
+ mul
+ add
+ load
+ call SysRtAsm>>stkPush: 1
+ pop
+ line 438
+ loadLocal 3
+ push 1
+ add
+ storeLocal 3
+ jump 9
+ label 10
+ line 439
+ loadLocal 5
+ call SysRtAsm>>unbindTo: 1
+ pop
+ line 440
+ loadLocal 1
+ call SysRtAsm>>listFrom: 1
+ storeLocal 4
+ line 441
+ pushCell SysRtAsm.Sp
+ loadLocal 0
+ store
+ line 442
+ push 14
+ loadLocal 4
+ call SysRtAsm>>node:xs: 2
+ ret 1
+end
+function SysRtAsm>>type 0 445 451
+params
+locals p
+ alloc 1
+ line 447
+ pushCell SysRtAsm.Pos
+ load
+ storeLocal 0
+ line 448
+ call SysRtAsm>>skip 0
+ push 40
+ neq
+ jf 1
+ call SysRtAsm>>token 0
+ push 0
+ gt
+ jf 1
+ call SysRtAsm>>wordCode 0
+ push 18
+ eq
+ jf 1
+ line 448
+ push 1
+ ret 1
+ label 1
+ label 2
+ line 449
+ pushCell SysRtAsm.Pos
+ loadLocal 0
+ store
+ line 450
+ push 6
+ ret 1
+end
+function SysRtAsm>>binForm: 1 453 469
+params op
+locals xs n r j
+ alloc 4
+ line 455
+ call SysRtAsm>>exprs 0
+ storeLocal 0
+ line 456
+ loadLocal 0
+ load
+ storeLocal 1
+ line 457
+ loadLocal 1
+ push 0
+ eq
+ jf 1
+ line 458
+ loadLocal -1
+ push 2
+ eq
+ jf 3
+ line 458
+ push 2
+ push 1
+ push 0
+ push 0
+ call SysRtAsm>>node:a:b:c: 4
+ ret 1
+ label 3
+ label 4
+ line 459
+ loadLocal -1
+ push 5
+ eq
+ jf 5
+ line 459
+ push 2
+ push -1
+ push 0
+ push 0
+ call SysRtAsm>>node:a:b:c: 4
+ ret 1
+ label 5
+ label 6
+ line 460
+ loadLocal -1
+ push 1
+ eq
+ jf 7
+ line 460
+ call SysRtAsm>>fail 0
+ ret 1
+ label 7
+ label 8
+ line 461
+ push 2
+ push 0
+ push 0
+ push 0
+ call SysRtAsm>>node:a:b:c: 4
+ ret 1
+ label 1
+ label 2
+ line 462
+ loadLocal 1
+ push 1
+ eq
+ jf 9
+ line 463
+ loadLocal -1
+ push 1
+ eq
+ jf 11
+ line 463
+ push 18
+ loadLocal 0
+ push 8
+ add
+ load
+ push 0
+ push 0
+ call SysRtAsm>>node:a:b:c: 4
+ ret 1
+ label 11
+ label 12
+ line 464
+ loadLocal 0
+ push 8
+ add
+ load
+ ret 1
+ label 9
+ label 10
+ line 465
+ loadLocal 0
+ push 8
+ add
+ load
+ storeLocal 2
+ line 466
+ push 1
+ storeLocal 3
+ line 467
+ label 13
+ loadLocal 3
+ loadLocal 1
+ lt
+ jf 14
+ line 467
+ push 19
+ loadLocal -1
+ loadLocal 2
+ loadLocal 0
+ push 8
+ add
+ push 8
+ loadLocal 3
+ mul
+ add
+ load
+ call SysRtAsm>>node:a:b:c: 4
+ storeLocal 2
+ line 467
+ loadLocal 3
+ push 1
+ add
+ storeLocal 3
+ jump 13
+ label 14
+ line 468
+ loadLocal 2
+ ret 1
+end
+function SysRtAsm>>read 0 471 480
+params
+locals
+ line 472
+ call SysRtAsm>>open 0
+ pop
+ line 473
+ call SysRtAsm>>token 0
+ pop
+ line 474
+ call SysRtAsm>>wordCode 0
+ push 16
+ eq
+ jt 1
+ line 474
+ call SysRtAsm>>fail 0
+ ret 1
+ label 1
+ label 2
+ line 475
+ call SysRtAsm>>open 0
+ pop
+ line 476
+ call SysRtAsm>>token 0
+ pop
+ line 477
+ call SysRtAsm>>close 0
+ pop
+ line 478
+ pushCell SysRtAsm.Body
+ call SysRtAsm>>exprs 0
+ store
+ line 479
+ pushCell SysRtAsm.Body
+ load
+ ret 1
+end
+function SysRtAsm>>eval:a:b: 3 484 504
+params op a b
+locals over
+ alloc 1
+ line 486
+ push 0
+ storeLocal 0
+ line 487
+ loadLocal -3
+ push 0
+ eq
+ jf 1
+ line 487
+ pushCell SysRtAsm.Code
+ loadLocal -2
+ loadLocal -1
+ addOvf
+ jf 3
+ pop
+ line 487
+ push 1
+ storeLocal 0
+ line 487
+ push 0
+ label 3
+ store
+ line 487
+ loadLocal 0
+ push 0
+ eq
+ ret 1
+ label 1
+ label 2
+ line 488
+ loadLocal -3
+ push 1
+ eq
+ jf 4
+ line 488
+ pushCell SysRtAsm.Code
+ loadLocal -2
+ loadLocal -1
+ subOvf
+ jf 6
+ pop
+ line 488
+ push 1
+ storeLocal 0
+ line 488
+ push 0
+ label 6
+ store
+ line 488
+ loadLocal 0
+ push 0
+ eq
+ ret 1
+ label 4
+ label 5
+ line 489
+ loadLocal -3
+ push 2
+ eq
+ jf 7
+ line 489
+ pushCell SysRtAsm.Code
+ loadLocal -2
+ loadLocal -1
+ mulOvf
+ jf 9
+ pop
+ line 489
+ push 1
+ storeLocal 0
+ line 489
+ push 0
+ label 9
+ store
+ line 489
+ loadLocal 0
+ push 0
+ eq
+ ret 1
+ label 7
+ label 8
+ line 490
+ loadLocal -3
+ push 3
+ eq
+ jt 12
+ loadLocal -3
+ push 4
+ eq
+ jf 10
+ label 12
+ line 491
+ loadLocal -1
+ push 0
+ eq
+ jt 15
+ loadLocal -2
+ push 1
+ push 63
+ shl
+ eq
+ jf 13
+ loadLocal -1
+ push -1
+ eq
+ jf 13
+ label 15
+ line 491
+ push 0
+ ret 1
+ label 13
+ label 14
+ line 492
+ pushCell SysRtAsm.Code
+ loadLocal -3
+ push 3
+ eq
+ jf 16
+ line 492
+ loadLocal -2
+ loadLocal -1
+ div
+ jump 17
+ label 16
+ line 492
+ loadLocal -2
+ loadLocal -1
+ mod
+ label 17
+ store
+ line 493
+ push 1
+ ret 1
+ label 10
+ label 11
+ line 494
+ loadLocal -3
+ push 5
+ eq
+ jf 18
+ line 494
+ pushCell SysRtAsm.Code
+ loadLocal -2
+ loadLocal -1
+ and
+ store
+ line 494
+ push 1
+ ret 1
+ label 18
+ label 19
+ line 495
+ loadLocal -3
+ push 6
+ eq
+ jf 20
+ line 495
+ pushCell SysRtAsm.Code
+ loadLocal -2
+ loadLocal -1
+ or
+ store
+ line 495
+ push 1
+ ret 1
+ label 20
+ label 21
+ line 496
+ loadLocal -3
+ push 7
+ eq
+ jf 22
+ line 496
+ pushCell SysRtAsm.Code
+ loadLocal -2
+ loadLocal -1
+ xor
+ store
+ line 496
+ push 1
+ ret 1
+ label 22
+ label 23
+ line 497
+ loadLocal -3
+ push 8
+ eq
+ jt 26
+ loadLocal -3
+ push 9
+ eq
+ jt 27
+ loadLocal -3
+ push 10
+ eq
+ jf 24
+ label 27
+ label 26
+ line 498
+ loadLocal -1
+ push 0
+ lt
+ jt 30
+ loadLocal -1
+ push 64
+ gte
+ jf 28
+ label 30
+ line 498
+ push 0
+ ret 1
+ label 28
+ label 29
+ line 499
+ pushCell SysRtAsm.Code
+ loadLocal -3
+ push 8
+ eq
+ jf 31
+ line 499
+ loadLocal -2
+ loadLocal -1
+ shl
+ jump 32
+ label 31
+ line 499
+ loadLocal -3
+ push 9
+ eq
+ jf 33
+ line 499
+ loadLocal -2
+ loadLocal -1
+ shr
+ jump 34
+ label 33
+ line 499
+ loadLocal -2
+ loadLocal -1
+ shru
+ label 34
+ label 32
+ store
+ line 500
+ push 1
+ ret 1
+ label 24
+ label 25
+ line 501
+ pushCell SysRtAsm.Code
+ loadLocal -3
+ push 11
+ eq
+ jf 38
+ loadLocal -2
+ loadLocal -1
+ eq
+ jt 37
+ label 38
+ loadLocal -3
+ push 12
+ eq
+ jf 40
+ loadLocal -2
+ loadLocal -1
+ neq
+ jt 39
+ label 40
+ loadLocal -3
+ push 13
+ eq
+ jf 42
+ loadLocal -2
+ loadLocal -1
+ gt
+ jt 41
+ label 42
+ loadLocal -3
+ push 14
+ eq
+ jf 44
+ loadLocal -2
+ loadLocal -1
+ gte
+ jt 43
+ label 44
+ loadLocal -3
+ push 15
+ eq
+ jf 46
+ loadLocal -2
+ loadLocal -1
+ lt
+ jt 45
+ label 46
+ loadLocal -3
+ push 16
+ eq
+ jf 35
+ loadLocal -2
+ loadLocal -1
+ lte
+ jf 35
+ label 45
+ label 43
+ label 41
+ label 39
+ label 37
+ line 502
+ push 1
+ jump 36
+ label 35
+ line 502
+ push 0
+ label 36
+ store
+ line 503
+ push 1
+ ret 1
+end
+function SysRtAsm>>isNeutral: 1 505 505
+params op
+locals
+ line 505
+ loadLocal -1
+ push 0
+ eq
+ dup
+ jt 1
+ pop
+ line 505
+ loadLocal -1
+ push 1
+ eq
+ dup
+ jt 2
+ pop
+ line 505
+ loadLocal -1
+ push 6
+ eq
+ dup
+ jt 3
+ pop
+ line 505
+ loadLocal -1
+ push 7
+ eq
+ dup
+ jt 4
+ pop
+ line 505
+ loadLocal -1
+ push 8
+ eq
+ dup
+ jt 5
+ pop
+ line 505
+ loadLocal -1
+ push 9
+ eq
+ dup
+ jt 6
+ pop
+ line 505
+ loadLocal -1
+ push 10
+ eq
+ label 6
+ label 5
+ label 4
+ label 3
+ label 2
+ label 1
+ ret 1
+end
+function SysRtAsm>>foldBin: 1 506 528
+params e
+locals op x y ia int:/v int:/v int:/v int:/v
+ alloc 8
+ line 508
+ loadLocal -1
+ push 8
+ add
+ load
+ storeLocal 0
+ line 509
+ loadLocal -1
+ push 16
+ add
+ load
+ storeLocal 1
+ line 510
+ loadLocal -1
+ push 24
+ add
+ load
+ storeLocal 2
+ line 511
+ loadLocal 1
+ load
+ push 2
+ eq
+ jf 1
+ loadLocal 2
+ load
+ push 2
+ eq
+ jf 1
+ line 512
+ loadLocal 0
+ loadLocal 1
+ push 8
+ add
+ load
+ loadLocal 2
+ push 8
+ add
+ load
+ call SysRtAsm>>eval:a:b: 3
+ jf 3
+ line 512
+ pushCell SysRtAsm.Code
+ load
+ storeLocal 4
+ push 2
+ loadLocal 4
+ push 0
+ push 0
+ call SysRtAsm>>node:a:b:c: 4
+ ret 1
+ label 3
+ label 4
+ line 513
+ push 0
+ ret 1
+ label 1
+ label 2
+ line 514
+ loadLocal 2
+ push 0
+ call SysRtAsm>>isInt:v: 2
+ jf 5
+ loadLocal 0
+ call SysRtAsm>>isNeutral: 1
+ jf 5
+ line 514
+ loadLocal 1
+ ret 1
+ label 5
+ label 6
+ line 515
+ loadLocal 2
+ push 1
+ call SysRtAsm>>isInt:v: 2
+ jf 7
+ loadLocal 0
+ push 2
+ eq
+ jt 9
+ loadLocal 0
+ push 3
+ eq
+ jf 7
+ label 9
+ line 515
+ loadLocal 1
+ ret 1
+ label 7
+ label 8
+ line 516
+ loadLocal 1
+ push 0
+ call SysRtAsm>>isInt:v: 2
+ jf 10
+ loadLocal 0
+ push 0
+ eq
+ jt 12
+ loadLocal 0
+ push 6
+ eq
+ jt 13
+ loadLocal 0
+ push 7
+ eq
+ jf 10
+ label 13
+ label 12
+ line 516
+ loadLocal 2
+ ret 1
+ label 10
+ label 11
+ line 517
+ loadLocal 1
+ push 1
+ call SysRtAsm>>isInt:v: 2
+ jf 14
+ loadLocal 0
+ push 2
+ eq
+ jf 14
+ line 517
+ loadLocal 2
+ ret 1
+ label 14
+ label 15
+ line 518
+ loadLocal 1
+ load
+ push 2
+ eq
+ jf 16
+ loadLocal 0
+ push 0
+ eq
+ jf 16
+ line 518
+ push 19
+ push 0
+ loadLocal 2
+ loadLocal 1
+ push 8
+ add
+ load
+ storeLocal 5
+ push 2
+ loadLocal 5
+ push 0
+ push 0
+ call SysRtAsm>>node:a:b:c: 4
+ call SysRtAsm>>node:a:b:c: 4
+ ret 1
+ label 16
+ label 17
+ line 519
+ loadLocal 2
+ load
+ push 2
+ eq
+ jf 18
+ loadLocal 0
+ push 1
+ eq
+ jf 18
+ line 520
+ loadLocal 2
+ push 8
+ add
+ load
+ push 1
+ push 63
+ shl
+ eq
+ jf 20
+ line 520
+ push 0
+ ret 1
+ label 20
+ label 21
+ line 521
+ push 19
+ push 0
+ loadLocal 1
+ push 0
+ loadLocal 2
+ push 8
+ add
+ load
+ sub
+ storeLocal 6
+ push 2
+ loadLocal 6
+ push 0
+ push 0
+ call SysRtAsm>>node:a:b:c: 4
+ call SysRtAsm>>node:a:b:c: 4
+ ret 1
+ label 18
+ label 19
+ line 522
+ loadLocal 1
+ load
+ push 19
+ eq
+ jf 22
+ loadLocal 1
+ push 8
+ add
+ load
+ push 0
+ eq
+ jf 22
+ loadLocal 2
+ load
+ push 2
+ eq
+ jf 22
+ loadLocal 0
+ push 0
+ eq
+ jf 22
+ line 523
+ loadLocal 1
+ push 24
+ add
+ load
+ storeLocal 3
+ line 524
+ loadLocal 3
+ load
+ push 2
+ eq
+ jf 24
+ loadLocal 3
+ push 8
+ add
+ load
+ push 0
+ gte
+ loadLocal 2
+ push 8
+ add
+ load
+ push 0
+ gte
+ eq
+ jf 24
+ push 0
+ loadLocal 3
+ push 8
+ add
+ load
+ loadLocal 2
+ push 8
+ add
+ load
+ call SysRtAsm>>eval:a:b: 3
+ jf 24
+ line 525
+ push 19
+ push 0
+ loadLocal 1
+ push 16
+ add
+ load
+ pushCell SysRtAsm.Code
+ load
+ storeLocal 7
+ push 2
+ loadLocal 7
+ push 0
+ push 0
+ call SysRtAsm>>node:a:b:c: 4
+ call SysRtAsm>>node:a:b:c: 4
+ ret 1
+ label 24
+ label 25
+ line 526
+ push 0
+ ret 1
+ label 22
+ label 23
+ line 527
+ push 0
+ ret 1
+end
+function SysRtAsm>>foldStep: 1 529 547
+params e
+locals a int:/v int:/v int:/v
+ alloc 4
+ line 531
+ loadLocal -1
+ push 8
+ add
+ load
+ storeLocal 0
+ line 532
+ loadLocal -1
+ load
+ jumpTable 21
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 5
+ jump 6
+ jump 8
+ jump 8
+ jump 8
+ jump 4
+ jump 3
+ jump 1
+ jump 2
+ label 8
+ jump 7
+ label 1
+ line 533
+ loadLocal -1
+ call SysRtAsm>>foldBin: 1
+ ret 1
+ label 2
+ line 535
+ loadLocal -1
+ push 16
+ add
+ load
+ load
+ push 2
+ eq
+ jf 9
+ loadLocal -1
+ push 24
+ add
+ load
+ load
+ push 2
+ eq
+ jf 9
+ line 536
+ loadLocal 0
+ loadLocal -1
+ push 16
+ add
+ load
+ push 8
+ add
+ load
+ loadLocal -1
+ push 24
+ add
+ load
+ push 8
+ add
+ load
+ call SysRtAsm>>eval:a:b: 3
+ jf 11
+ line 536
+ pushCell SysRtAsm.Code
+ load
+ storeLocal 1
+ push 2
+ loadLocal 1
+ push 0
+ push 0
+ call SysRtAsm>>node:a:b:c: 4
+ ret 1
+ label 11
+ label 12
+ line 537
+ loadLocal -1
+ push 32
+ add
+ load
+ ret 1
+ label 9
+ label 10
+ line 538
+ push 0
+ ret 1
+ label 3
+ line 539
+ loadLocal 0
+ load
+ push 2
+ eq
+ jf 13
+ loadLocal 0
+ push 8
+ add
+ load
+ push 1
+ push 63
+ shl
+ neq
+ jf 13
+ line 539
+ push 0
+ loadLocal 0
+ push 8
+ add
+ load
+ sub
+ storeLocal 2
+ push 2
+ loadLocal 2
+ push 0
+ push 0
+ call SysRtAsm>>node:a:b:c: 4
+ ret 1
+ label 13
+ label 14
+ line 539
+ push 0
+ ret 1
+ label 4
+ line 540
+ loadLocal 0
+ load
+ push 2
+ eq
+ jf 15
+ line 540
+ loadLocal 0
+ push 8
+ add
+ load
+ push 0
+ eq
+ jf 17
+ line 540
+ push 1
+ jump 18
+ label 17
+ line 540
+ push 0
+ label 18
+ storeLocal 3
+ push 2
+ loadLocal 3
+ push 0
+ push 0
+ call SysRtAsm>>node:a:b:c: 4
+ ret 1
+ label 15
+ label 16
+ line 540
+ push 0
+ ret 1
+ label 5
+ line 542
+ loadLocal 0
+ push 0
+ call SysRtAsm>>isInt:v: 2
+ jf 19
+ line 542
+ loadLocal -1
+ push 24
+ add
+ load
+ push 0
+ neq
+ jf 21
+ line 542
+ loadLocal -1
+ push 24
+ add
+ load
+ ret 1
+ label 21
+ label 22
+ line 542
+ push 2
+ push 0
+ push 0
+ push 0
+ call SysRtAsm>>node:a:b:c: 4
+ ret 1
+ label 19
+ label 20
+ line 543
+ loadLocal 0
+ load
+ push 2
+ eq
+ jf 23
+ line 543
+ loadLocal -1
+ push 16
+ add
+ load
+ ret 1
+ label 23
+ label 24
+ line 544
+ push 0
+ ret 1
+ label 6
+ line 545
+ loadLocal 0
+ push 0
+ call SysRtAsm>>isInt:v: 2
+ jf 25
+ line 545
+ push 2
+ push 0
+ push 0
+ push 0
+ call SysRtAsm>>node:a:b:c: 4
+ ret 1
+ label 25
+ label 26
+ line 545
+ push 0
+ ret 1
+ label 7
+ line 546
+ push 0
+ ret 1
+end
+function SysRtAsm>>foldAll: 1 548 553
+params xs
+locals i
+ alloc 1
+ line 550
+ push 0
+ storeLocal 0
+ line 551
+ label 1
+ loadLocal 0
+ loadLocal -1
+ load
+ lt
+ jf 2
+ line 551
+ loadLocal -1
+ push 8
+ add
+ push 8
+ loadLocal 0
+ mul
+ add
+ loadLocal -1
+ push 8
+ add
+ push 8
+ loadLocal 0
+ mul
+ add
+ load
+ call SysRtAsm>>fold: 1
+ store
+ line 551
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ line 552
+ loadLocal -1
+ ret 1
+end
+function SysRtAsm>>fold: 1 555 580
+params e
+locals new
+ alloc 1
+ line 557
+ loadLocal -1
+ load
+ jumpTable 45
+ jump 11
+ jump 11
+ jump 11
+ jump 11
+ jump 11
+ jump 11
+ jump 11
+ jump 11
+ jump 11
+ jump 11
+ jump 11
+ jump 1
+ jump 5
+ jump 6
+ jump 7
+ jump 7
+ jump 7
+ jump 2
+ jump 2
+ jump 8
+ jump 9
+ jump 4
+ jump 8
+ jump 11
+ jump 11
+ jump 11
+ jump 11
+ jump 11
+ jump 11
+ jump 11
+ jump 11
+ jump 11
+ jump 11
+ jump 11
+ jump 11
+ jump 11
+ jump 11
+ jump 11
+ jump 11
+ jump 11
+ jump 11
+ jump 7
+ jump 7
+ jump 11
+ jump 3
+ label 11
+ jump 10
+ label 1
+ line 558
+ loadLocal -1
+ push 24
+ add
+ loadLocal -1
+ push 24
+ add
+ load
+ call SysRtAsm>>fold: 1
+ store
+ jump 10
+ label 2
+ line 559
+ loadLocal -1
+ push 8
+ add
+ loadLocal -1
+ push 8
+ add
+ load
+ call SysRtAsm>>fold: 1
+ store
+ jump 10
+ label 3
+ line 560
+ loadLocal -1
+ push 8
+ add
+ load
+ push 0
+ neq
+ jf 12
+ line 560
+ loadLocal -1
+ push 8
+ add
+ loadLocal -1
+ push 8
+ add
+ load
+ call SysRtAsm>>fold: 1
+ store
+ label 12
+ label 13
+ jump 10
+ label 4
+ line 561
+ loadLocal -1
+ push 16
+ add
+ loadLocal -1
+ push 16
+ add
+ load
+ call SysRtAsm>>fold: 1
+ store
+ jump 10
+ label 5
+ line 563
+ loadLocal -1
+ push 8
+ add
+ loadLocal -1
+ push 8
+ add
+ load
+ call SysRtAsm>>fold: 1
+ store
+ line 564
+ loadLocal -1
+ push 16
+ add
+ loadLocal -1
+ push 16
+ add
+ load
+ call SysRtAsm>>fold: 1
+ store
+ line 565
+ loadLocal -1
+ push 24
+ add
+ load
+ push 0
+ neq
+ jf 14
+ line 565
+ loadLocal -1
+ push 24
+ add
+ loadLocal -1
+ push 24
+ add
+ load
+ call SysRtAsm>>fold: 1
+ store
+ label 14
+ label 15
+ jump 10
+ label 6
+ line 567
+ loadLocal -1
+ push 8
+ add
+ loadLocal -1
+ push 8
+ add
+ load
+ call SysRtAsm>>fold: 1
+ store
+ line 568
+ loadLocal -1
+ push 40
+ add
+ load
+ call SysRtAsm>>foldAll: 1
+ pop
+ jump 10
+ label 7
+ line 569
+ loadLocal -1
+ push 40
+ add
+ load
+ call SysRtAsm>>foldAll: 1
+ pop
+ jump 10
+ label 8
+ line 571
+ loadLocal -1
+ push 16
+ add
+ loadLocal -1
+ push 16
+ add
+ load
+ call SysRtAsm>>fold: 1
+ store
+ line 572
+ loadLocal -1
+ push 24
+ add
+ loadLocal -1
+ push 24
+ add
+ load
+ call SysRtAsm>>fold: 1
+ store
+ jump 10
+ label 9
+ line 574
+ loadLocal -1
+ push 16
+ add
+ loadLocal -1
+ push 16
+ add
+ load
+ call SysRtAsm>>fold: 1
+ store
+ line 575
+ loadLocal -1
+ push 24
+ add
+ loadLocal -1
+ push 24
+ add
+ load
+ call SysRtAsm>>fold: 1
+ store
+ line 576
+ loadLocal -1
+ push 32
+ add
+ loadLocal -1
+ push 32
+ add
+ load
+ call SysRtAsm>>fold: 1
+ store
+ label 10
+ line 577
+ loadLocal -1
+ call SysRtAsm>>foldStep: 1
+ storeLocal 0
+ line 578
+ loadLocal 0
+ jf 16
+ line 578
+ loadLocal 0
+ call SysRtAsm>>fold: 1
+ ret 1
+ label 16
+ label 17
+ line 579
+ loadLocal -1
+ ret 1
+end
+function SysRtAsm>>here 0 583 583
+params
+locals
+ line 583
+ pushCell SysRtAsm.N
+ load
+ ret 1
+end
+function SysRtAsm>>emit:a:b: 3 584 597
+params op a b
+locals p q
+ alloc 2
+ line 586
+ push 24
+ pushCell SysRtAsm.N
+ load
+ push 1
+ add
+ mul
+ pushCell SysRtAsm.Cap
+ load
+ gt
+ jf 1
+ line 587
+ push 2
+ pushCell SysRtAsm.Cap
+ load
+ mul
+ call SysRtAsm>>alloc: 1
+ storeLocal 1
+ line 588
+ loadLocal 1
+ pushCell SysRtAsm.Code
+ load
+ push 24
+ pushCell SysRtAsm.N
+ load
+ mul
+ call memcpy 3
+ pop
+ line 589
+ pushCell SysRtAsm.Code
+ loadLocal 1
+ store
+ line 590
+ pushCell SysRtAsm.Cap
+ push 2
+ pushCell SysRtAsm.Cap
+ load
+ mul
+ store
+ label 1
+ label 2
+ line 591
+ pushCell SysRtAsm.Code
+ load
+ push 24
+ pushCell SysRtAsm.N
+ load
+ mul
+ add
+ storeLocal 0
+ line 592
+ loadLocal 0
+ loadLocal -3
+ store
+ line 593
+ loadLocal 0
+ push 8
+ add
+ loadLocal -2
+ store
+ line 594
+ loadLocal 0
+ push 16
+ add
+ loadLocal -1
+ store
+ line 595
+ pushCell SysRtAsm.N
+ pushCell SysRtAsm.N
+ load
+ push 1
+ add
+ store
+ line 596
+ push 0
+ ret 1
+end
+function SysRtAsm>>emit: 1 598 598
+params op
+locals
+ line 598
+ loadLocal -1
+ push 0
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ ret 1
+end
+function SysRtAsm>>emit:to: 2 600 600
+params op label
+locals
+ line 600
+ loadLocal -2
+ loadLocal -1
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ ret 1
+end
+function SysRtAsm>>push: 1 601 601
+params v
+locals
+ line 601
+ push 2
+ loadLocal -1
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ ret 1
+end
+function SysRtAsm>>fresh 0 602 611
+params
+locals q
+ alloc 1
+ line 604
+ pushCell SysRtAsm.LabN
+ load
+ pushCell SysRtAsm.LabCap
+ load
+ eq
+ jf 1
+ line 605
+ push 16
+ pushCell SysRtAsm.LabCap
+ load
+ mul
+ call SysRtAsm>>alloc: 1
+ storeLocal 0
+ line 606
+ loadLocal 0
+ pushCell SysRtAsm.Labels
+ load
+ push 8
+ pushCell SysRtAsm.LabN
+ load
+ mul
+ call memcpy 3
+ pop
+ line 607
+ pushCell SysRtAsm.Labels
+ loadLocal 0
+ store
+ line 608
+ pushCell SysRtAsm.LabCap
+ push 2
+ pushCell SysRtAsm.LabCap
+ load
+ mul
+ store
+ label 1
+ label 2
+ line 609
+ pushCell SysRtAsm.LabN
+ pushCell SysRtAsm.LabN
+ load
+ push 1
+ add
+ store
+ line 610
+ pushCell SysRtAsm.LabN
+ load
+ push 1
+ sub
+ ret 1
+end
+function SysRtAsm>>place: 1 612 612
+params label
+locals
+ line 612
+ pushCell SysRtAsm.Labels
+ load
+ push 8
+ loadLocal -1
+ mul
+ add
+ pushCell SysRtAsm.N
+ load
+ store
+ push 0
+ ret 1
+end
+function SysRtAsm>>binOpcode: 1 614 618
+params op
+locals
+ line 615
+ loadLocal -1
+ push 4
+ lte
+ jf 1
+ line 615
+ push 22
+ loadLocal -1
+ add
+ ret 1
+ label 1
+ label 2
+ line 616
+ loadLocal -1
+ push 7
+ lte
+ jf 3
+ line 616
+ push 26
+ loadLocal -1
+ add
+ ret 1
+ label 3
+ label 4
+ line 617
+ push 27
+ loadLocal -1
+ add
+ ret 1
+end
+function SysRtAsm>>loadOpcode: 1 619 619
+params ty
+locals
+ line 619
+ loadLocal -1
+ push 1
+ eq
+ jf 1
+ line 619
+ push 53
+ ret 1
+ label 1
+ label 2
+ line 619
+ push 51
+ ret 1
+end
+function SysRtAsm>>storeOpcode: 1 620 620
+params ty
+locals
+ line 620
+ loadLocal -1
+ push 1
+ eq
+ jf 1
+ line 620
+ push 59
+ ret 1
+ label 1
+ label 2
+ line 620
+ push 52
+ ret 1
+end
+function SysRtAsm>>isVoid: 1 621 625
+params e
+locals k
+ alloc 1
+ line 623
+ loadLocal -1
+ load
+ storeLocal 0
+ line 624
+ loadLocal 0
+ push 22
+ eq
+ dup
+ jt 1
+ pop
+ line 624
+ loadLocal 0
+ push 30
+ eq
+ dup
+ jt 2
+ pop
+ line 624
+ loadLocal 0
+ push 31
+ eq
+ label 2
+ label 1
+ ret 1
+end
+function SysRtAsm>>genVoid: 1 626 634
+params e
+locals k emit:/op
+ alloc 2
+ line 628
+ loadLocal -1
+ load
+ storeLocal 0
+ line 629
+ loadLocal 0
+ push 30
+ eq
+ jf 1
+ line 629
+ push 10
+ push 0
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ ret 1
+ label 1
+ label 2
+ line 630
+ loadLocal 0
+ push 31
+ eq
+ jf 3
+ line 630
+ push 11
+ push 0
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ ret 1
+ label 3
+ label 4
+ line 631
+ loadLocal -1
+ push 16
+ add
+ load
+ call SysRtAsm>>genExpr: 1
+ pop
+ line 632
+ loadLocal -1
+ push 24
+ add
+ load
+ call SysRtAsm>>genExpr: 1
+ pop
+ line 633
+ loadLocal -1
+ push 8
+ add
+ load
+ call SysRtAsm>>storeOpcode: 1
+ storeLocal 1
+ loadLocal 1
+ push 0
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ ret 1
+end
+function SysRtAsm>>genEach: 1 635 640
+params xs
+locals i
+ alloc 1
+ line 637
+ push 0
+ storeLocal 0
+ line 638
+ label 1
+ loadLocal 0
+ loadLocal -1
+ load
+ lt
+ jf 2
+ line 638
+ loadLocal -1
+ push 8
+ add
+ push 8
+ loadLocal 0
+ mul
+ add
+ load
+ call SysRtAsm>>genEffect: 1
+ pop
+ line 638
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ line 639
+ push 0
+ ret 1
+end
+function SysRtAsm>>genAll: 1 641 646
+params xs
+locals i
+ alloc 1
+ line 643
+ push 0
+ storeLocal 0
+ line 644
+ label 1
+ loadLocal 0
+ loadLocal -1
+ load
+ lt
+ jf 2
+ line 644
+ loadLocal -1
+ push 8
+ add
+ push 8
+ loadLocal 0
+ mul
+ add
+ load
+ call SysRtAsm>>genExpr: 1
+ pop
+ line 644
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ line 645
+ push 0
+ ret 1
+end
+function SysRtAsm>>genSeq: 1 647 654
+params xs
+locals i n
+ alloc 2
+ line 649
+ loadLocal -1
+ load
+ storeLocal 1
+ line 650
+ loadLocal 1
+ push 0
+ eq
+ jf 1
+ line 650
+ push 2
+ push 0
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ ret 1
+ label 1
+ label 2
+ line 651
+ push 0
+ storeLocal 0
+ line 652
+ label 3
+ loadLocal 0
+ loadLocal 1
+ push 1
+ sub
+ lt
+ jf 4
+ line 652
+ loadLocal -1
+ push 8
+ add
+ push 8
+ loadLocal 0
+ mul
+ add
+ load
+ call SysRtAsm>>genEffect: 1
+ pop
+ line 652
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 3
+ label 4
+ line 653
+ loadLocal -1
+ push 8
+ add
+ push 8
+ loadLocal 1
+ push 1
+ sub
+ mul
+ add
+ load
+ call SysRtAsm>>genExpr: 1
+ ret 1
+end
+function SysRtAsm>>genEffect: 1 656 691
+params e
+locals end els start push:/v
+ alloc 4
+ line 658
+ loadLocal -1
+ load
+ jumpTable 32
+ jump 8
+ jump 8
+ jump 1
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 2
+ jump 3
+ jump 5
+ jump 4
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 6
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 6
+ jump 6
+ label 8
+ jump 7
+ label 1
+ line 659
+ push 0
+ ret 1
+ label 2
+ line 661
+ loadLocal -1
+ push 8
+ add
+ load
+ push 0
+ eq
+ jf 9
+ line 661
+ loadLocal -1
+ push 24
+ add
+ load
+ call SysRtAsm>>genExpr: 1
+ pop
+ line 661
+ push 50
+ loadLocal -1
+ push 16
+ add
+ load
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ ret 1
+ label 9
+ label 10
+ line 662
+ loadLocal -1
+ push 16
+ add
+ load
+ push 8
+ mul
+ storeLocal 3
+ push 2
+ loadLocal 3
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ pop
+ line 663
+ loadLocal -1
+ push 24
+ add
+ load
+ call SysRtAsm>>genExpr: 1
+ pop
+ line 664
+ push 52
+ push 0
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ ret 1
+ label 3
+ line 666
+ call SysRtAsm>>fresh 0
+ storeLocal 0
+ line 667
+ loadLocal -1
+ push 24
+ add
+ load
+ push 0
+ neq
+ jf 11
+ line 669
+ call SysRtAsm>>fresh 0
+ storeLocal 1
+ line 670
+ loadLocal -1
+ push 8
+ add
+ load
+ loadLocal 1
+ call SysRtAsm>>jumpIfFalse:to: 2
+ pop
+ line 671
+ loadLocal -1
+ push 16
+ add
+ load
+ call SysRtAsm>>genEffect: 1
+ pop
+ line 672
+ push 44
+ loadLocal 0
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ pop
+ line 673
+ pushCell SysRtAsm.Labels
+ load
+ push 8
+ loadLocal 1
+ mul
+ add
+ pushCell SysRtAsm.N
+ load
+ store
+ line 674
+ loadLocal -1
+ push 24
+ add
+ load
+ call SysRtAsm>>genEffect: 1
+ pop
+ jump 12
+ label 11
+ line 676
+ loadLocal -1
+ push 8
+ add
+ load
+ loadLocal 0
+ call SysRtAsm>>jumpIfFalse:to: 2
+ pop
+ line 677
+ loadLocal -1
+ push 16
+ add
+ load
+ call SysRtAsm>>genEffect: 1
+ pop
+ label 12
+ line 678
+ pushCell SysRtAsm.Labels
+ load
+ push 8
+ loadLocal 0
+ mul
+ add
+ pushCell SysRtAsm.N
+ load
+ store
+ push 0
+ ret 1
+ label 4
+ line 679
+ loadLocal -1
+ push 40
+ add
+ load
+ call SysRtAsm>>genEach: 1
+ ret 1
+ label 5
+ line 681
+ call SysRtAsm>>fresh 0
+ storeLocal 2
+ line 682
+ call SysRtAsm>>fresh 0
+ storeLocal 0
+ line 683
+ pushCell SysRtAsm.Labels
+ load
+ push 8
+ loadLocal 2
+ mul
+ add
+ pushCell SysRtAsm.N
+ load
+ store
+ line 684
+ loadLocal -1
+ push 8
+ add
+ load
+ loadLocal 0
+ call SysRtAsm>>jumpIfFalse:to: 2
+ pop
+ line 685
+ loadLocal -1
+ push 40
+ add
+ load
+ call SysRtAsm>>genEach: 1
+ pop
+ line 686
+ push 44
+ loadLocal 2
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ pop
+ line 687
+ pushCell SysRtAsm.Labels
+ load
+ push 8
+ loadLocal 0
+ mul
+ add
+ pushCell SysRtAsm.N
+ load
+ store
+ push 0
+ ret 1
+ label 6
+ line 688
+ loadLocal -1
+ call SysRtAsm>>genVoid: 1
+ ret 1
+ label 7
+ line 689
+ loadLocal -1
+ call SysRtAsm>>genExpr: 1
+ pop
+ line 690
+ push 3
+ push 0
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ ret 1
+end
+function SysRtAsm>>genExpr: 1 692 736
+params e
+locals els end push:/v push:/v emit:/op emit:/op emit:/op
+ alloc 7
+ line 694
+ loadLocal -1
+ load
+ jumpTable 43
+ jump 17
+ jump 17
+ jump 1
+ jump 17
+ jump 17
+ jump 17
+ jump 17
+ jump 17
+ jump 17
+ jump 2
+ jump 17
+ jump 3
+ jump 4
+ jump 3
+ jump 5
+ jump 6
+ jump 7
+ jump 8
+ jump 9
+ jump 11
+ jump 10
+ jump 12
+ jump 13
+ jump 17
+ jump 17
+ jump 17
+ jump 17
+ jump 17
+ jump 17
+ jump 17
+ jump 13
+ jump 13
+ jump 17
+ jump 17
+ jump 17
+ jump 17
+ jump 17
+ jump 17
+ jump 17
+ jump 17
+ jump 17
+ jump 14
+ jump 15
+ label 17
+ jump 16
+ label 1
+ line 695
+ loadLocal -1
+ push 8
+ add
+ load
+ storeLocal 2
+ push 2
+ loadLocal 2
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ ret 1
+ label 2
+ line 697
+ loadLocal -1
+ push 8
+ add
+ load
+ push 0
+ eq
+ jf 18
+ line 697
+ push 49
+ loadLocal -1
+ push 16
+ add
+ load
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ ret 1
+ label 18
+ label 19
+ line 698
+ loadLocal -1
+ push 16
+ add
+ load
+ push 8
+ mul
+ storeLocal 3
+ push 2
+ loadLocal 3
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ pop
+ line 699
+ push 51
+ push 0
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ ret 1
+ label 3
+ line 700
+ loadLocal -1
+ call SysRtAsm>>genEffect: 1
+ pop
+ line 700
+ push 2
+ push 0
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ ret 1
+ label 4
+ line 702
+ call SysRtAsm>>fresh 0
+ storeLocal 0
+ line 703
+ call SysRtAsm>>fresh 0
+ storeLocal 1
+ line 704
+ loadLocal -1
+ push 8
+ add
+ load
+ loadLocal 0
+ call SysRtAsm>>jumpIfFalse:to: 2
+ pop
+ line 705
+ loadLocal -1
+ push 16
+ add
+ load
+ call SysRtAsm>>genExpr: 1
+ pop
+ line 706
+ push 44
+ loadLocal 1
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ pop
+ line 707
+ pushCell SysRtAsm.Labels
+ load
+ push 8
+ loadLocal 0
+ mul
+ add
+ pushCell SysRtAsm.N
+ load
+ store
+ line 708
+ loadLocal -1
+ push 24
+ add
+ load
+ push 0
+ neq
+ jf 20
+ line 708
+ loadLocal -1
+ push 24
+ add
+ load
+ call SysRtAsm>>genExpr: 1
+ pop
+ jump 21
+ label 20
+ line 708
+ push 2
+ push 0
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ pop
+ label 21
+ line 709
+ pushCell SysRtAsm.Labels
+ load
+ push 8
+ loadLocal 1
+ mul
+ add
+ pushCell SysRtAsm.N
+ load
+ store
+ push 0
+ ret 1
+ label 5
+ line 710
+ loadLocal -1
+ push 40
+ add
+ load
+ call SysRtAsm>>genSeq: 1
+ ret 1
+ label 6
+ line 711
+ loadLocal -1
+ push 40
+ add
+ load
+ push 1
+ call SysRtAsm>>shortCircuit:and: 2
+ ret 1
+ label 7
+ line 712
+ loadLocal -1
+ push 40
+ add
+ load
+ push 0
+ call SysRtAsm>>shortCircuit:and: 2
+ ret 1
+ label 8
+ line 713
+ loadLocal -1
+ push 8
+ add
+ load
+ call SysRtAsm>>genExpr: 1
+ pop
+ line 713
+ push 34
+ push 0
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ ret 1
+ label 9
+ line 714
+ loadLocal -1
+ push 8
+ add
+ load
+ call SysRtAsm>>genExpr: 1
+ pop
+ line 714
+ push 27
+ push 0
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ ret 1
+ label 10
+ line 717
+ loadLocal -1
+ push 16
+ add
+ load
+ call SysRtAsm>>genExpr: 1
+ pop
+ line 718
+ loadLocal -1
+ push 24
+ add
+ load
+ call SysRtAsm>>genExpr: 1
+ pop
+ line 719
+ push 28
+ loadLocal -1
+ push 8
+ add
+ load
+ add
+ storeLocal 4
+ loadLocal 4
+ push 0
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ pop
+ line 720
+ call SysRtAsm>>fresh 0
+ storeLocal 1
+ line 721
+ push 46
+ loadLocal 1
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ pop
+ line 722
+ push 3
+ push 0
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ pop
+ line 723
+ loadLocal -1
+ push 32
+ add
+ load
+ call SysRtAsm>>genExpr: 1
+ pop
+ line 724
+ pushCell SysRtAsm.Labels
+ load
+ push 8
+ loadLocal 1
+ mul
+ add
+ pushCell SysRtAsm.N
+ load
+ store
+ push 0
+ ret 1
+ label 11
+ line 726
+ loadLocal -1
+ push 16
+ add
+ load
+ call SysRtAsm>>genExpr: 1
+ pop
+ line 727
+ loadLocal -1
+ push 24
+ add
+ load
+ call SysRtAsm>>genExpr: 1
+ pop
+ line 728
+ loadLocal -1
+ push 8
+ add
+ load
+ call SysRtAsm>>binOpcode: 1
+ storeLocal 5
+ loadLocal 5
+ push 0
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ ret 1
+ label 12
+ line 729
+ loadLocal -1
+ push 16
+ add
+ load
+ call SysRtAsm>>genExpr: 1
+ pop
+ line 729
+ loadLocal -1
+ push 8
+ add
+ load
+ call SysRtAsm>>loadOpcode: 1
+ storeLocal 6
+ loadLocal 6
+ push 0
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ ret 1
+ label 13
+ line 730
+ loadLocal -1
+ call SysRtAsm>>genVoid: 1
+ pop
+ line 730
+ push 2
+ push 0
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ ret 1
+ label 14
+ line 731
+ loadLocal -1
+ push 40
+ add
+ load
+ call SysRtAsm>>genAll: 1
+ pop
+ line 731
+ push 93
+ push 0
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ ret 1
+ label 15
+ line 732
+ loadLocal -1
+ push 40
+ add
+ load
+ call SysRtAsm>>genAll: 1
+ pop
+ line 732
+ push 74
+ loadLocal -1
+ push 8
+ add
+ load
+ loadLocal -1
+ push 40
+ add
+ load
+ load
+ call SysRtAsm>>emit:a:b: 3
+ ret 1
+ label 16
+ line 734
+ loadLocal -1
+ push 8
+ add
+ load
+ push 0
+ neq
+ jf 22
+ line 734
+ loadLocal -1
+ push 8
+ add
+ load
+ call SysRtAsm>>genExpr: 1
+ pop
+ jump 23
+ label 22
+ line 734
+ push 2
+ push 0
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ pop
+ label 23
+ line 735
+ push 75
+ push 1
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ ret 1
+end
+function SysRtAsm>>jumpIfFalse:to: 2 738 760
+params c target
+locals k xs i ok n
+ alloc 5
+ line 740
+ loadLocal -2
+ load
+ storeLocal 0
+ line 741
+ loadLocal -2
+ push 0
+ call SysRtAsm>>isInt:v: 2
+ jf 1
+ line 741
+ push 44
+ loadLocal -1
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ ret 1
+ label 1
+ label 2
+ line 742
+ loadLocal 0
+ push 2
+ eq
+ jf 3
+ line 742
+ push 0
+ ret 1
+ label 3
+ label 4
+ line 743
+ loadLocal 0
+ push 17
+ eq
+ jf 5
+ line 743
+ loadLocal -2
+ push 8
+ add
+ load
+ loadLocal -1
+ call SysRtAsm>>jumpIfTrue:to: 2
+ ret 1
+ label 5
+ label 6
+ line 744
+ loadLocal 0
+ push 15
+ eq
+ jf 7
+ line 745
+ loadLocal -2
+ push 40
+ add
+ load
+ storeLocal 1
+ line 746
+ push 0
+ storeLocal 2
+ line 747
+ label 9
+ loadLocal 2
+ loadLocal 1
+ load
+ lt
+ jf 10
+ line 747
+ loadLocal 1
+ push 8
+ add
+ push 8
+ loadLocal 2
+ mul
+ add
+ load
+ loadLocal -1
+ call SysRtAsm>>jumpIfFalse:to: 2
+ pop
+ line 747
+ loadLocal 2
+ push 1
+ add
+ storeLocal 2
+ jump 9
+ label 10
+ line 748
+ push 0
+ ret 1
+ label 7
+ label 8
+ line 749
+ loadLocal 0
+ push 16
+ eq
+ jf 11
+ line 750
+ loadLocal -2
+ push 40
+ add
+ load
+ storeLocal 1
+ line 751
+ loadLocal 1
+ load
+ storeLocal 4
+ line 752
+ loadLocal 4
+ push 0
+ eq
+ jf 13
+ line 752
+ push 44
+ loadLocal -1
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ ret 1
+ label 13
+ label 14
+ line 753
+ call SysRtAsm>>fresh 0
+ storeLocal 3
+ line 754
+ push 0
+ storeLocal 2
+ line 755
+ label 15
+ loadLocal 2
+ loadLocal 4
+ push 1
+ sub
+ lt
+ jf 16
+ line 755
+ loadLocal 1
+ push 8
+ add
+ push 8
+ loadLocal 2
+ mul
+ add
+ load
+ loadLocal 3
+ call SysRtAsm>>jumpIfTrue:to: 2
+ pop
+ line 755
+ loadLocal 2
+ push 1
+ add
+ storeLocal 2
+ jump 15
+ label 16
+ line 756
+ loadLocal 1
+ push 8
+ add
+ push 8
+ loadLocal 4
+ push 1
+ sub
+ mul
+ add
+ load
+ loadLocal -1
+ call SysRtAsm>>jumpIfFalse:to: 2
+ pop
+ line 757
+ pushCell SysRtAsm.Labels
+ load
+ push 8
+ loadLocal 3
+ mul
+ add
+ pushCell SysRtAsm.N
+ load
+ store
+ push 0
+ ret 1
+ label 11
+ label 12
+ line 758
+ loadLocal -2
+ call SysRtAsm>>genExpr: 1
+ pop
+ line 759
+ push 46
+ loadLocal -1
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ ret 1
+end
+function SysRtAsm>>jumpIfTrue:to: 2 762 784
+params c target
+locals k xs i fail n
+ alloc 5
+ line 764
+ loadLocal -2
+ load
+ storeLocal 0
+ line 765
+ loadLocal -2
+ push 0
+ call SysRtAsm>>isInt:v: 2
+ jf 1
+ line 765
+ push 0
+ ret 1
+ label 1
+ label 2
+ line 766
+ loadLocal 0
+ push 2
+ eq
+ jf 3
+ line 766
+ push 44
+ loadLocal -1
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ ret 1
+ label 3
+ label 4
+ line 767
+ loadLocal 0
+ push 17
+ eq
+ jf 5
+ line 767
+ loadLocal -2
+ push 8
+ add
+ load
+ loadLocal -1
+ call SysRtAsm>>jumpIfFalse:to: 2
+ ret 1
+ label 5
+ label 6
+ line 768
+ loadLocal 0
+ push 16
+ eq
+ jf 7
+ line 769
+ loadLocal -2
+ push 40
+ add
+ load
+ storeLocal 1
+ line 770
+ push 0
+ storeLocal 2
+ line 771
+ label 9
+ loadLocal 2
+ loadLocal 1
+ load
+ lt
+ jf 10
+ line 771
+ loadLocal 1
+ push 8
+ add
+ push 8
+ loadLocal 2
+ mul
+ add
+ load
+ loadLocal -1
+ call SysRtAsm>>jumpIfTrue:to: 2
+ pop
+ line 771
+ loadLocal 2
+ push 1
+ add
+ storeLocal 2
+ jump 9
+ label 10
+ line 772
+ push 0
+ ret 1
+ label 7
+ label 8
+ line 773
+ loadLocal 0
+ push 15
+ eq
+ jf 11
+ line 774
+ loadLocal -2
+ push 40
+ add
+ load
+ storeLocal 1
+ line 775
+ loadLocal 1
+ load
+ storeLocal 4
+ line 776
+ loadLocal 4
+ push 0
+ eq
+ jf 13
+ line 776
+ push 44
+ loadLocal -1
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ ret 1
+ label 13
+ label 14
+ line 777
+ call SysRtAsm>>fresh 0
+ storeLocal 3
+ line 778
+ push 0
+ storeLocal 2
+ line 779
+ label 15
+ loadLocal 2
+ loadLocal 4
+ push 1
+ sub
+ lt
+ jf 16
+ line 779
+ loadLocal 1
+ push 8
+ add
+ push 8
+ loadLocal 2
+ mul
+ add
+ load
+ loadLocal 3
+ call SysRtAsm>>jumpIfFalse:to: 2
+ pop
+ line 779
+ loadLocal 2
+ push 1
+ add
+ storeLocal 2
+ jump 15
+ label 16
+ line 780
+ loadLocal 1
+ push 8
+ add
+ push 8
+ loadLocal 4
+ push 1
+ sub
+ mul
+ add
+ load
+ loadLocal -1
+ call SysRtAsm>>jumpIfTrue:to: 2
+ pop
+ line 781
+ pushCell SysRtAsm.Labels
+ load
+ push 8
+ loadLocal 3
+ mul
+ add
+ pushCell SysRtAsm.N
+ load
+ store
+ push 0
+ ret 1
+ label 11
+ label 12
+ line 782
+ loadLocal -2
+ call SysRtAsm>>genExpr: 1
+ pop
+ line 783
+ push 45
+ loadLocal -1
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ ret 1
+end
+function SysRtAsm>>shortCircuit:and: 2 786 800
+params xs isAnd
+locals n end i push:/v emit:to:/op
+ alloc 5
+ line 788
+ loadLocal -2
+ load
+ storeLocal 0
+ line 789
+ loadLocal 0
+ push 0
+ eq
+ jf 1
+ line 789
+ loadLocal -1
+ jf 3
+ line 789
+ push 1
+ jump 4
+ label 3
+ line 789
+ push 0
+ label 4
+ storeLocal 3
+ push 2
+ loadLocal 3
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ ret 1
+ label 1
+ label 2
+ line 790
+ call SysRtAsm>>fresh 0
+ storeLocal 1
+ line 791
+ push 0
+ storeLocal 2
+ line 792
+ label 5
+ loadLocal 2
+ loadLocal 0
+ push 1
+ sub
+ lt
+ jf 6
+ line 793
+ loadLocal -2
+ push 8
+ add
+ push 8
+ loadLocal 2
+ mul
+ add
+ load
+ call SysRtAsm>>genExpr: 1
+ pop
+ line 794
+ push 4
+ push 0
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ pop
+ line 795
+ loadLocal -1
+ jf 7
+ line 795
+ push 46
+ jump 8
+ label 7
+ line 795
+ push 45
+ label 8
+ storeLocal 4
+ loadLocal 4
+ loadLocal 1
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ pop
+ line 796
+ push 3
+ push 0
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ pop
+ line 797
+ loadLocal 2
+ push 1
+ add
+ storeLocal 2
+ jump 5
+ label 6
+ line 798
+ loadLocal -2
+ push 8
+ add
+ push 8
+ loadLocal 0
+ push 1
+ sub
+ mul
+ add
+ load
+ call SysRtAsm>>genExpr: 1
+ pop
+ line 799
+ pushCell SysRtAsm.Labels
+ load
+ push 8
+ loadLocal 1
+ mul
+ add
+ pushCell SysRtAsm.N
+ load
+ store
+ push 0
+ ret 1
+end
+function SysRtAsm>>assemble:n:at: 3 803 836
+params src n origin
+locals i p op
+ alloc 3
+ line 805
+ call SysRtAsm>>table 0
+ pop
+ line 806
+ pushCell SysRtAsm.Src
+ loadLocal -3
+ store
+ line 807
+ pushCell SysRtAsm.Pos
+ push 0
+ store
+ line 808
+ pushCell SysRtAsm.End
+ loadLocal -2
+ store
+ line 809
+ pushCell SysRtAsm.Err
+ push 0
+ store
+ line 810
+ loadLocal -3
+ loadLocal -2
+ add
+ load8
+ push 0
+ eq
+ jt 1
+ line 810
+ push -1
+ ret 1
+ label 1
+ label 2
+ line 811
+ pushCell SysRtAsm.Heap
+ push 0
+ store
+ line 812
+ pushCell SysRtAsm.HeapEnd
+ push 0
+ store
+ line 813
+ pushCell SysRtAsm.Sp
+ push 0
+ store
+ line 814
+ pushCell SysRtAsm.BN
+ push 0
+ store
+ line 815
+ pushCell SysRtAsm.NLocals
+ push 0
+ store
+ line 816
+ pushCell SysRtAsm.LabN
+ push 0
+ store
+ line 817
+ pushCell SysRtAsm.LabCap
+ push 256
+ store
+ line 818
+ pushCell SysRtAsm.Labels
+ push 8
+ pushCell SysRtAsm.LabCap
+ load
+ mul
+ call SysRtAsm>>alloc: 1
+ store
+ line 819
+ call SysRtAsm>>read 0
+ pop
+ line 820
+ push 0
+ call SysRtAsm>>unbindTo: 1
+ pop
+ line 821
+ pushCell SysRtAsm.Err
+ load
+ jf 3
+ line 821
+ push -1
+ ret 1
+ label 3
+ label 4
+ line 822
+ pushCell SysRtAsm.Body
+ load
+ call SysRtAsm>>foldAll: 1
+ pop
+ line 823
+ pushCell SysRtAsm.N
+ push 0
+ store
+ line 824
+ pushCell SysRtAsm.Cap
+ push 6144
+ store
+ line 825
+ pushCell SysRtAsm.Code
+ pushCell SysRtAsm.Cap
+ load
+ call SysRtAsm>>alloc: 1
+ store
+ line 826
+ pushCell SysRtAsm.NLocals
+ load
+ push 0
+ gt
+ jf 5
+ line 826
+ push 47
+ pushCell SysRtAsm.NLocals
+ load
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ pop
+ label 5
+ label 6
+ line 827
+ pushCell SysRtAsm.Body
+ load
+ call SysRtAsm>>genSeq: 1
+ pop
+ line 828
+ push 75
+ push 1
+ push 0
+ call SysRtAsm>>emit:a:b: 3
+ pop
+ line 829
+ push 0
+ storeLocal 0
+ line 830
+ label 7
+ loadLocal 0
+ pushCell SysRtAsm.N
+ load
+ lt
+ jf 8
+ line 831
+ pushCell SysRtAsm.Code
+ load
+ push 24
+ loadLocal 0
+ mul
+ add
+ storeLocal 1
+ line 832
+ loadLocal 1
+ load
+ storeLocal 2
+ line 833
+ loadLocal 2
+ push 44
+ eq
+ jt 11
+ loadLocal 2
+ push 45
+ eq
+ jt 12
+ loadLocal 2
+ push 46
+ eq
+ jf 9
+ label 12
+ label 11
+ line 833
+ loadLocal 1
+ push 8
+ add
+ loadLocal -1
+ pushCell SysRtAsm.Labels
+ load
+ push 8
+ loadLocal 1
+ push 8
+ add
+ load
+ mul
+ add
+ load
+ add
+ store
+ label 9
+ label 10
+ line 834
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 7
+ label 8
+ line 835
+ pushCell SysRtAsm.N
+ load
+ ret 1
+end
+function stjit-asm-unit 2 838 849
+params src n
+locals old origin k r
+ alloc 4
+ line 841
+ call region-enter! 0
+ storeLocal 0
+ line 842
+ push 0
+ push 0
+ push 0
+ push 0
+ push 63
+ sys
+ storeLocal 1
+ line 843
+ loadLocal -2
+ loadLocal -1
+ loadLocal 1
+ call SysRtAsm>>assemble:n:at: 3
+ storeLocal 2
+ line 844
+ push -1
+ storeLocal 3
+ line 845
+ loadLocal 2
+ push 0
+ gt
+ jf 1
+ line 845
+ pushCell SysRtAsm.Code
+ load
+ push 24
+ loadLocal 2
+ mul
+ push 0
+ push 0
+ push 64
+ sys
+ storeLocal 3
+ label 1
+ label 2
+ line 846
+ loadLocal 0
+ call region-leave! 1
+ pop
+ line 847
+ loadLocal 3
+ push 0
+ gte
+ jf 3
+ loadLocal 3
+ loadLocal 1
+ neq
+ jf 3
+ line 847
+ push -1
+ ret 1
+ label 3
+ label 4
+ line 848
+ loadLocal 3
+ ret 1
+end
+function stjit-asm-check 3 852 871
+params src n e
+locals old k r i b
+ alloc 5
+ line 855
+ call region-enter! 0
+ storeLocal 0
+ line 856
+ loadLocal -3
+ loadLocal -2
+ loadLocal -1
+ call SysRtAsm>>assemble:n:at: 3
+ storeLocal 1
+ line 857
+ push -1
+ storeLocal 2
+ line 858
+ loadLocal 1
+ push 0
+ gt
+ jf 1
+ line 859
+ call rsb-new 0
+ storeLocal 4
+ line 860
+ loadLocal 4
+ loadLocal -1
+ call sb-int! 2
+ pop
+ line 861
+ loadLocal 4
+ push 32
+ call sb-putc! 2
+ pop
+ line 862
+ loadLocal 4
+ loadLocal 1
+ call sb-int! 2
+ pop
+ line 863
+ loadLocal 4
+ load
+ loadLocal 4
+ push 8
+ add
+ load
+ push 0
+ push 0
+ push 62
+ sys
+ loadLocal 1
+ eq
+ jf 3
+ line 863
+ push 1
+ jump 4
+ label 3
+ line 863
+ push 0
+ label 4
+ storeLocal 2
+ line 864
+ loadLocal 2
+ push 1
+ eq
+ jf 5
+ line 865
+ push 24
+ loadLocal 1
+ mul
+ call ralloc 1
+ storeLocal 4
+ line 866
+ loadLocal 4
+ push 24
+ loadLocal 1
+ mul
+ push 0
+ push 0
+ push 21
+ sys
+ pop
+ line 867
+ push 0
+ storeLocal 3
+ line 868
+ label 7
+ loadLocal 3
+ push 3
+ loadLocal 1
+ mul
+ lt
+ jf 8
+ line 868
+ loadLocal 4
+ push 8
+ loadLocal 3
+ mul
+ add
+ load
+ pushCell SysRtAsm.Code
+ load
+ push 8
+ loadLocal 3
+ mul
+ add
+ load
+ eq
+ jt 9
+ line 868
+ push 0
+ storeLocal 2
+ label 9
+ label 10
+ line 868
+ loadLocal 3
+ push 1
+ add
+ storeLocal 3
+ jump 7
+ label 8
+ label 5
+ label 6
+ label 1
+ label 2
+ line 869
+ loadLocal 0
+ call region-leave! 1
+ pop
+ line 870
+ loadLocal 2
  ret 1
 end

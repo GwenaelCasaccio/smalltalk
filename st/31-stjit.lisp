@@ -72,6 +72,19 @@
 (define stjit-compiled 0)
 ; mise au point : chemin d'un fichier où ajouter le texte de chaque méthode compilée (0 : aucun)
 (define stjit-dump 0)
+; voie de la traduction (SysRtJit stjitCompile:) : 0 service de la VM (op 66), 1 émetteur direct
+; (SysRtAsm, st/kernel/99-xsystemzruntime.st), 2 les deux comparés (stjit-asm-diffs : traductions
+; différentes ; stjit-asm-refused : textes que l'émetteur direct refuse), 3 de même, arrêt au premier
+; écart (harnais : ST_JIT_EMIT)
+(define stjit-emit 0)
+(define stjit-asm-diffs 0)
+(define stjit-asm-refused 0)
+; émetteur direct : traduction ajoutée au code (entrée, ou -1 : texte refusé) ; vérification de la
+; traduction du service (1 même code, 0 différent, -1 refusé). Le Lisp n'a pas d'émetteur direct :
+; ces amorces refusent tout, le module SysRtAsm les remplace (return : pas inlinables, sinon le
+; lien de l'objet de l'amorçage les garderait en Lisp)
+(define (stjit-asm-unit src n) (return -1))
+(define (stjit-asm-check src n e) (return -1))
 (define stjit-failures 0)
 (define stjit-buf 0)
 (define stjit-args 0)
