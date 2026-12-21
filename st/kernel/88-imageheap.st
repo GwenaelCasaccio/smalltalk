@@ -762,8 +762,8 @@ Object subclass: ImageInspector [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association BoxedFloat64 ByteArray Character CompiledMethod Context DbStubHandler
+"requires: Array Association BoxedFloat64 ByteArray CompiledMethod Context DbStubHandler
   Dictionary Float ImageBytes ImageContract ImageFile ImageFormatError ImageHeader ImageSectionWriter
-  ImageStringSource LargePositiveInteger LispEnvironment LiveObjectMirror MembraneRef Metaclass Object
+  ImageStringSource LispEnvironment LiveObjectMirror MembraneRef Metaclass Object
   Optimizer OrderedCollection Process Processor Proxy ProxyHandler SmallFloat64 SmallInteger String WeakRef
   WriteStream"

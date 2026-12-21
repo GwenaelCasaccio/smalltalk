@@ -88776,7 +88776,7 @@ sym asArray
 sym print:
 end
 endclass
-file 88-imageheap.st 37345 308845046
+file 88-imageheap.st 37314 555979325
 class define ImageWords Object 18 -
 method c
 cm 0 0 3 -1000003 two64 ImageWords 1 1
