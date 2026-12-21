@@ -393,3 +393,43 @@ Tout est en Smalltalk, dans `st/kernel/88-imagezsnapshot.st` (guide : `docs/migr
   une collecte complète avant de démarrer l'image. Plus aucun contexte étranger n'est atteint.
 - **Tests** : `88-image*` et les suites `image*` passent ; `88-imagesnapshot` sous
   `ST_GC_VERIFY=1 ST_GC_YOUNG=65536` : job « GC vérifié » des variantes.
+
+## Écriture et lecture des images plus rapides (snapshots du système)
+
+Mesures sur un snapshot du système du harnais, en temps virtuel : 264 000 objets, 21,8 Mo. Ce sont presque tous du code : 30 740 méthodes avec leurs octets, sources et tableaux.
+
+| Étape | Avant | Après |
+|---|---|---|
+| Écriture (`ImageWriter snapshotTo:like:`) | 450 s | 243 s |
+| Liste des classes (`ImageHeap>>classes`, index compris) | 119 s | 52 s |
+| Empreintes des classes (`classesTextOf:`) | 332 s | 118 s |
+
+Le temps réel de `88-imagesnapshot` passe de 114 à 86 s, celui de `88-imagesnapshotopen` de 135 à 114 s.
+
+Changements :
+- **Mots sans grand entier.**
+  - `ImageWords wordIn:at:` et `ImageWordBuffer>>putWord:` passaient par un grand entier par mot (`2^64 + w`, une copie d'octets). Ils lisent et écrivent maintenant les octets par `basicAt:` et `basicAt:put:`.
+  - Rien n'est alloué par mot, sauf pour un mot ≥ 2^62 (rare). C'est l'essentiel du gain sous `ST_GC_VERIFY` avec un petit eden : beaucoup moins de collectes mineures vérifiées.
+  - Le tampon d'écriture est neuf à chaque vidage, donc déjà à zéro. Un mot n'y écrit que ses octets non nuls (deux ou trois pour une adresse, un méta, un petit entier), et le bourrage ne coûte rien.
+- **`ImageAddressTable`.**
+  - `at:` fait la recherche en ligne.
+  - `add:ifAbsent:` cherche une seule fois (`enqueue:` faisait `at:` puis `at:put:`).
+  - `grow` agrandit par 4 et ne compare pas les clés. Une méthode appelée quatre fois n'est jamais compilée par le JIT, et sa boucle sur des centaines de milliers de cases est interprétée.
+- **`ImageWriter`.**
+  - Le format est lu dans la classe à chaque fois, au lieu d'une table de hachage par classe.
+  - Classe et format sont calculés une fois par objet dans `write:on:`.
+  - Les enfants d'un objet sont dans une méthode à part (`enqueueChildrenOf:`), que le JIT compile.
+- **`ImageFileSource`.** Le cache des pages est à accès direct (64 cases, indexées par `k \\ 64`) au lieu d'un `Dictionary`, et `wordAt:` le consulte en ligne.
+- **`ImageHeap` et ses miroirs.**
+  - `index` lit le méta une fois par objet, au lieu de quatre.
+  - `classes` met les métaclasses dans une table : une recherche par objet au lieu d'une dichotomie parmi tous les objets.
+  - Les trois racines des miroirs sont cherchées une fois par leur nom.
+  - Chaque miroir garde son méta (le tas lu est immuable).
+
+Une piste essayée et abandonnée : mettre en blocs les boucles de `classes`, appelées une fois, pour que le JIT les compile. C'était plus lent : 58 s au lieu de 52.
+
+Le reste du coût, ce sont les envois, quelques centaines d'instructions de la VM chacun. Seules deux voies iraient plus loin :
+- une primitive de lecture et d'écriture d'un mot de 64 bits dans des octets ;
+- un système plus petit pour ces tests. Les fichiers d'images tirent la moitié du noyau par leurs `requires:`.
+
+Tests : les suites `image*`, les programmes `88-image*` et `kernel_object_is_a_fixed_point` passent ; `st/boot/kernel.stobj` est refait.

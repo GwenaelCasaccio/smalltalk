@@ -210,17 +210,25 @@ ImageSource subclass: ImageStringSource [
 ]
 
 ImageSource subclass: ImageFileSource [
-  | path size pages |
+  | path size pages keys |
+  "écrits en ligne dans wordAt:"
   ImageFileSource class >> pageSize [ ^65536 ]
   ImageFileSource class >> maxPages [ ^64 ]
   ImageFileSource class >> on: aPath [ ^self new setPath: aPath ]
-  setPath: aPath [ path := aPath. size := ImageFile files size: aPath. pages := Dictionary new ]
+  setPath: aPath [
+    path := aPath. size := ImageFile files size: aPath.
+    pages := Array new: ImageFileSource maxPages. keys := Array new: ImageFileSource maxPages
+  ]
   path [ ^path ]
   size [ ^size ]
+  "cache à accès direct (case k \\ maxPages) : lu à chaque mot, il ne passe pas par un Dictionary"
   page: k [
-    ^pages at: k ifAbsent: [
-      pages size >= ImageFileSource maxPages ifTrue: [pages := Dictionary new].
-      pages at: k put: (ImageFile files read: path at: k * ImageFileSource pageSize size: ImageFileSource pageSize)]
+    | i |
+    i := k \\ ImageFileSource maxPages + 1.
+    (keys at: i) = k ifTrue: [^pages at: i].
+    pages at: i put: (ImageFile files read: path at: k * ImageFileSource pageSize size: ImageFileSource pageSize).
+    keys at: i put: k.
+    ^pages at: i
   ]
   "un appel système lit au plus 16 Mo (READ_AT) : une grande section (le système entier) se lit par
    morceaux"
@@ -239,11 +247,14 @@ ImageSource subclass: ImageFileSource [
       p := p + c size].
     ^s
   ]
+  "en ligne (lu pour chaque mot) : la page cherchée dans le cache sans envoi"
   wordAt: pos [
-    | off |
-    off := pos \\ ImageFileSource pageSize.
-    off + 8 > ImageFileSource pageSize ifTrue: [^super wordAt: pos].
-    ^ImageWords wordIn: (self page: pos // ImageFileSource pageSize) at: off + 1
+    | off k i |
+    off := pos \\ 65536.
+    off > 65528 ifTrue: [^super wordAt: pos].
+    k := pos // 65536.
+    i := k \\ 64 + 1.
+    ^ImageWords wordIn: ((keys at: i) = k ifTrue: [pages at: i] ifFalse: [self page: k]) at: off + 1
   ]
   bytesAt: pos size: n [
     | s p end k off take |
