@@ -440,8 +440,11 @@ TestCase subclass: SysLispTest [
      done := Semaphore new.
      p := [[Semaphore new wait] ensure: [log add: #ensured. done signal]] fork. Processor yield.
      p terminate. done wait. r add: log last.
-     done := 0. 1 to: 5 do: [:i | [(Delay forMilliseconds: i) wait. done := done + 1] fork].
-     (Delay forMilliseconds: 20) wait. r add: done.
+     "chaque délai fini se signale : attendu par un sémaphore, pas par une durée (le rythme
+      changeait avec ce qui avait tourné avant, suite coupée en parts : tests/shard-times.txt)"
+     done := 0. sem := Semaphore new.
+     (1 to: 5) do: [:i | [(Delay forMilliseconds: i) wait. done := done + 1. sem signal] fork].
+     5 timesRepeat: [sem wait]. r add: done.
      r add: (Processor activeProcess priority); add: (Semaphore forMutualExclusion critical: [#crit]).
      r add: ((Fs sys: 99999 a: '' b: '') < 0)]
         ensure: [Processor timeSlice: slice].

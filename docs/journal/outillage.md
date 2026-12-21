@@ -87,3 +87,18 @@ Mesures (run 50756523566, PR) : chaque job attendait une machine de 12 à 24 min
 
 - `./bench/check.sh | tee` tournait sous `bash -e` sans `pipefail` : le statut du pas était celui de `tee`, toujours 0, et une régression des bancs ne faisait jamais échouer le job. `windowmove` était à +80 % sur master depuis `505f495d` (#363) sans que la CI le signale. Le job des bancs tourne maintenant sous `shell: bash` (`-eo pipefail`).
 - `bench/run.sh` lance les bancs en parallèle, un par cœur par défaut (`BENCH_JOBS=n`), et les affiche dans l'ordre des noms. La mesure est un compte d'instructions de la VM, que le rythme ne change pas : `fib`, `loop`, `gc`, `collection` et `strings` donnent en parallèle les mêmes valeurs que la CI en série. Un banc sans profil fait échouer `run.sh`, et donc `check.sh`. Avant, `run.sh | awk` rendait le statut d'awk.
+
+### Variante « GC vérifié » : parts équilibrées par les durées mesurées (2026-12-21)
+
+Les quatre parts des programmes duraient de 20 à 63 min : le tri par durée de `STL_SHARD` lit les durées du lancement précédent (`target/tmp/stl-times.txt`), absentes en CI, donc le tourniquet se faisait dans l'ordre des noms. Le job « suites et le reste » prenait 1 h 45, dont ≈ 50 min pour `sunit/syslisp.st` seul.
+
+Mesures sous `ST_GC_VERIFY=1 ST_GC_YOUNG=65536` (4 fils, local) : programmes 317 min de fil en tout, suites 50 min, scénarios 16 s. Les plus longs : `88-imagesnapshot.st` 64 min, `88-imagecommand.st` 38 min, `88-imagesemantic.st` 30 min, `syslisp.st` 50 min (dont 18 min pour une seule part).
+
+**Changements** :
+- `ST_SHARD=k/n` (`tests/smalltalk.rs`) : programmes, suites et scénarios pris ensemble, répartis en n parts par les durées de `tests/shard-times.txt` (« secondes genre/nom »), le plus long d'abord, chacun dans la part la moins chargée ; une unité absente de la table compte pour la moyenne. `ST_SHARD_TIMES=fichier` écrit les durées mesurées dans ce format. `STL_SHARD` reste pour les jobs JIT et `wasm/test-st.sh`.
+- Une suite peut être coupée en parts : une clé `sunit/f.st#k/m` dans la table, et le harnais lance un test sur m en tourniquet (`suite_part_eval`, même rapport que `harnessRun`). `syslisp.st` est coupé en six (3 à 19 min chacune).
+- `88-imagesnapshot.st` est coupé en deux programmes indépendants (`88-imagesnapshotopen.st` : snapshot ouvert, changé, repris) : 35 et 36 min au lieu de 64.
+- `testRuntimeSchedAgreesWithTheLisp` (`syslisp.st`) attendait ses cinq délais par une attente fixe de 20 ms : le compte dépendait du rythme, donc de ce qui tournait avant dans la VM (4 au lieu de 5 dans une part). Il les attend maintenant par un sémaphore.
+- `variantes.yml` : quatre parts (`ST_SHARD=k/4`, `cargo test … smalltalk_`) et un job pour le reste (`-- --skip smalltalk_`). Simulation sur les durées mesurées : 38, 35, 30 et 29 min, bornées par `88-imagecommand.st` (38 min, un seul enchaînement : sauvegarde, image N-1 fabriquée, migration, démarrage), au lieu de 1 h 45.
+
+Échecs déjà présents sous cette variante, vus en CI avant ce changement et dans la mesure : `calendar.st` (délais et vues de `AgendaToolTest`), délais de `syslisp.st` (`testRuntimeGcAgreesWithTheLisp`), sortie de `88-vathostile.st`, délai de `kernelunits.st`.

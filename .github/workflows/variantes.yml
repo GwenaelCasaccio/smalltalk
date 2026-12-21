@@ -23,6 +23,8 @@ on:
       - "st/80-*.lisp"
       - "st/kernel/84-st*.st"
       - .github/workflows/variantes.yml
+      - tests/smalltalk.rs
+      - tests/shard-times.txt
 
 permissions:
   contents: read
@@ -50,23 +52,27 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # GC vérifié : un seul job prenait de 1 h à 2 h 30 (les programmes : 2 h 23, le reste :
-          # 30 min) ; programmes en quatre parts (STL_SHARD, équilibrées par durée) et le reste à part
-          - name: GC vérifié, jeune génération de 64 Ko, programmes 1/4
-            env: ST_GC_VERIFY=1 ST_GC_YOUNG=65536 STL_SHARD=0/4
-            tests: smalltalk_programs
-          - name: GC vérifié, jeune génération de 64 Ko, programmes 2/4
-            env: ST_GC_VERIFY=1 ST_GC_YOUNG=65536 STL_SHARD=1/4
-            tests: smalltalk_programs
-          - name: GC vérifié, jeune génération de 64 Ko, programmes 3/4
-            env: ST_GC_VERIFY=1 ST_GC_YOUNG=65536 STL_SHARD=2/4
-            tests: smalltalk_programs
-          - name: GC vérifié, jeune génération de 64 Ko, programmes 4/4
-            env: ST_GC_VERIFY=1 ST_GC_YOUNG=65536 STL_SHARD=3/4
-            tests: smalltalk_programs
-          - name: GC vérifié, jeune génération de 64 Ko, suites et le reste
+          # GC vérifié : un seul job prenait de 1 h à 2 h 30 ; puis programmes en quatre parts
+          # (20 à 63 min, faute de durées connues) et suites en un job (1 h 45 : syslisp.st seul,
+          # 50 min). Maintenant programmes, suites et scénarios ensemble en quatre parts
+          # équilibrées par les durées mesurées sous cette variante (ST_SHARD,
+          # tests/shard-times.txt, où syslisp.st est coupé en six), et le reste à part ; le plus
+          # long, 88-imagecommand.st (38 min), borne chaque part
+          - name: GC vérifié, jeune génération de 64 Ko, part 1/4
+            env: ST_GC_VERIFY=1 ST_GC_YOUNG=65536 ST_SHARD=0/4
+            tests: smalltalk_
+          - name: GC vérifié, jeune génération de 64 Ko, part 2/4
+            env: ST_GC_VERIFY=1 ST_GC_YOUNG=65536 ST_SHARD=1/4
+            tests: smalltalk_
+          - name: GC vérifié, jeune génération de 64 Ko, part 3/4
+            env: ST_GC_VERIFY=1 ST_GC_YOUNG=65536 ST_SHARD=2/4
+            tests: smalltalk_
+          - name: GC vérifié, jeune génération de 64 Ko, part 4/4
+            env: ST_GC_VERIFY=1 ST_GC_YOUNG=65536 ST_SHARD=3/4
+            tests: smalltalk_
+          - name: GC vérifié, jeune génération de 64 Ko, le reste
             env: ST_GC_VERIFY=1 ST_GC_YOUNG=65536
-            tests: -- --skip smalltalk_programs
+            tests: -- --skip smalltalk_
           - name: marquage incrémental à petits pas
             env: ST_GC_STEP=200 ST_GC_YOUNG=65536
           - name: optimiseur adaptatif au seuil 1

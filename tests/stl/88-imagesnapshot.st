@@ -1,7 +1,7 @@
 "Snapshots du système entier (épique #70, étape 9 ; st/kernel/88-imagezsnapshot.st) : snapshot du
  système, petit changement, snapshot enfant écrit comme le parent (pages partagées : cliquet),
- différences, puis le premier snapshot ouvert (importé), changé et repris en snapshot : enfant du
- snapshot ouvert, et l'original rend toujours son image octet pour octet."
+ différences. La suite (snapshot ouvert, changé, repris) est dans 88-imagesnapshotopen.st : les
+ deux tournent en parallèle (chacun prend ≈ 30 min sous ST_GC_VERIFY)."
 Object subclass: SnapApp [
   | v |
   v [ ^v ]
@@ -30,17 +30,4 @@ Eval [
   Transcript showCr: 'diff: ' , ((st diff: a id with: b id) select: [:l | (l startsWith: 'meta') not]) asArray printString.
   Transcript showCr: 'tree: ' , (st treeLines collect: [:l | (l startsWith: ' ') ifTrue: ['  child'] ifFalse: ['root']]) asArray printString.
   Transcript showCr: 'current is b ' , ((ImageSnapshotStore current at: 2) = b id) printString.
-  "le premier snapshot, importé : changé puis repris"
-  st exportImage: a id to: '/open.stimage'.
-  ImageLoader install: '/open.stimage' thenEvaluate: 'ImageSnapshotStore opened: ''' , a id , ''' in: ''/store'' file: ''/open.stimage'' then: ''| st r c |
-    st := ImageSnapshotStore on: ''''/store''''.
-    Transcript showCr: ''''opened: v '''' , SnapData v printString , '''' double understood '''' , (SnapData respondsTo: #double) printString.
-    SnapData v: 99.
-    r := st snapshotSystemNamed: ''''branche'''' description: ''''depuis base''''.
-    c := r at: 1.
-    Transcript showCr: ''''c: parent is a '''' , (c parent = ''''' , a id , ''''') printString.
-    st exportImage: ''''' , a id , ''''' to: ''''/again.stimage''''.
-    Transcript showCr: ''''a unchanged: '''' , (SnapApp exported: ''''/again.stimage'''' matches: (st snapshotAt: ''''' , a id , ''''') in: st) printString.
-    Transcript showCr: ''''snapshots: '''' , st snapshots size printString , '''' work files: '''' , (Fs names: ''''/store/work'''') size printString.
-    true'''
 ]
