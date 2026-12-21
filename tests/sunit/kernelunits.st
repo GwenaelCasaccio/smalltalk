@@ -4,9 +4,10 @@ TestCase subclass: KernelUnitsTest [
   "le parse des fichiers est en Smalltalk sous STL_COMPILER=smalltalk"
   KernelUnitsTest class >> defaultTimeoutMs [ ^120000 ]
   "le cliquet : un nom employé sans être déclaré, ou déclaré sans être employé, est une erreur ; le
-   message donne la ligne à corriger (KernelUnit requiresComment écrit le commentaire complet)"
+   message donne la ligne à corriger (KernelUnit requiresComment écrit le commentaire complet) ;
+   parse de tout le noyau : plus de 600 s de temps virtuel sous ST_GC_VERIFY=1 ST_GC_YOUNG=65536"
   testEveryUnitDeclaresExactlyItsFreeNames [
-    <timeout: 600000>
+    <timeout: 1800000>
     | report |
     report := WriteStream on: String new.
     KernelUnit allDo: [:u | | d |

@@ -102,3 +102,9 @@ Mesures sous `ST_GC_VERIFY=1 ST_GC_YOUNG=65536` (4 fils, local) : programmes 317
 - `variantes.yml` : quatre parts (`ST_SHARD=k/4`, `cargo test … smalltalk_`) et un job pour le reste (`-- --skip smalltalk_`). Simulation sur les durées mesurées : 38, 35, 30 et 29 min, bornées par `88-imagecommand.st` (38 min, un seul enchaînement : sauvegarde, image N-1 fabriquée, migration, démarrage), au lieu de 1 h 45.
 
 Échecs déjà présents sous cette variante, vus en CI avant ce changement et dans la mesure : `calendar.st` (délais et vues de `AgendaToolTest`), délais de `syslisp.st` (`testRuntimeGcAgreesWithTheLisp`), sortie de `88-vathostile.st`, délai de `kernelunits.st`.
+
+Ces échecs étaient des délais en temps virtuel trop courts pour cette variante ; le code testé n'était pas en cause.
+- `calendar.st` est corrigé sur master (#378).
+- Les délais de `syslisp.st` disparaissent avec le découpage en parts. Son attente des `Delay` passe par un sémaphore.
+- `88-vathostile.st` : le cas du tableau refusé dans un conteneur remplit le tas en plus de 60 s virtuelles (60000 → 300000 ms, comme le cas de la récursion voisin). Sous la variante : 31 s réelles, sortie attendue.
+- `kernelunits.st` : `testEveryUnitDeclaresExactlyItsFreeNames` passe de 600000 à 1800000 ms. Ce test fait le parse de tout le noyau. Sans la variante, la suite prend 35 s (JIT actif) ; sous la variante, 289 s réelles. La vérification du tas à chaque collecte mineure, sur un eden de 64 Ko, en fait l'essentiel du coût.
