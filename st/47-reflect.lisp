@@ -632,6 +632,12 @@
         v)
       (run-prim4-in! n argc)))
 
+; la classe désignée par la globale `name` (chaîne C), 0 si ce n'est pas une classe (cible du miroir
+; de structure de SystemDictionary>>primRemoveKey:)
+(define (global-class-of name)
+  (let ((a (global-find name)))
+    (if (and a (class-obj? (oop-at a 1))) (oop-at a 1) 0)))
+
 (define (run-prim4-in! n argc)
   (let ((rcv (arg! argc 0)))
     (case n
@@ -1235,8 +1241,7 @@
       ((188)
        ; SystemDictionary>>primRemoveKey: : retire une globale ; vrai si elle existait
        (if (and (bytes-obj? (arg! argc 1))
-                (smirror-ok? argc 2 (let ((a (global-find (oop-cstr (arg! argc 1)))))
-                                      (if (and a (class-obj? (oop-at a 1))) (oop-at a 1) 0))))
+                (smirror-ok? argc 2 (global-class-of (oop-cstr (arg! argc 1)))))
            (prim-return! argc (st-bool (global-remove! (oop-cstr (arg! argc 1)))))
            0))
       ((189)

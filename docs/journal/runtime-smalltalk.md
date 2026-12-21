@@ -812,3 +812,23 @@ Le profil par fonction (`--profile-callgrind`, sans JIT des méthodes) mettait l
 **Tests** :
 - `profile_callgrind_profiles_the_lisp_runtime` : `SysRtInterp>>runFast (run-fast!)` dans le profil et dans l'annotation, dont le texte `SysRtInterp class >> runFast [` ; source écrit à côté du profil.
 - Test unitaire `system_names_come_from_the_lisp_pragmas_of_the_module_sources` (une aide sans pragma n'a pas de nom).
+
+## Étape 10a (#310) : les dernières grosses fonctions du runtime dans leurs modules
+
+**Fait.** L'inventaire du code Lisp encore actif après l'étape 9 montre environ 99 000 instructions, dont 40 % pour le compilateur Smalltalk en Lisp (60-80), qui reste l'amorce. Les trois plus grosses fonctions hors du compilateur passent dans leurs modules :
+- `run-prim4-in!` (11 180 instructions) dans `SysRtReflect` ;
+- `run-prim2!` (4 577) dans `SysRtPrims` ;
+- `lg-prim!` dans `SysRtNumbers`.
+
+Elles restaient en Lisp parce que `Lisp call:` ne prenait que 4 arguments, ou à cause d'une forme `let` dans une condition. Cette forme est réécrite en Lisp par une aide, `global-class-of`.
+
+Typage :
+- les arguments objets des aides appelées sont déclarés `Oop` ;
+- les entiers étiquetés gardés à travers un `gc-ensure!` sont relus depuis la pile ;
+- l'adresse `db-base` passe par `as: 'Word'`.
+
+Faits des points sûrs (`99-xsystemfacts.st`) refaits pour la nouvelle aide.
+
+**Mesures** : `strings` +1,6 %, `dictionary` +2,0 %, `collection` et `identity` stables.
+
+**Tests** : points fixes, `kernelunits`, suites `become`, `heapwalk`, `largeint`, `numbers` et `reshape` en local ; le reste par la CI.

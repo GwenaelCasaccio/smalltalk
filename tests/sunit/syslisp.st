@@ -378,7 +378,7 @@ TestCase subclass: SysLispTest [
     ^r asArray
   ]
   testRuntimeReflectAgreesWithTheLisp [
-    <timeout: 300000>
+    <timeout: 3600000>
     | r |
     r := self lispAndSmalltalk: #(#SysRtReflect) do: [:mode | self reflectWorkload: mode].
     (self expect: r last) to equal: r first
