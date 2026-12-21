@@ -1,4 +1,6 @@
 vm_web.wasm
 st.img
 st.img.gz
+st-64.img
+st-64.img.gz
 config.js

@@ -11,7 +11,7 @@ pas le code. Plan et maquettes : `design/ihm-native/` ; journal : `docs/journal/
 | Où | Comment |
 |---|---|
 | binaire `st` | `st --gui=native`, ou `:gui native` au REPL |
-| page web | `?gui=native` dans l'URL, ou `:gui native` au REPL de la page (`docs/web.md`, « Écran natif ») |
+| page web | dès le chargement de la page, sans choix ; Ctrl-Q montre le REPL et un bouton pour rouvrir le bureau (`docs/web.md`, « Écran natif ») |
 | code | `Desktop openNative` (rend la main à la fermeture) |
 
 Le binaire a besoin de l'**assistant d'affichage** `ffi/st-display` : `make -C ffi st-display`. Il est cherché dans `ST_DISPLAY`, à côté de `st`, puis dans `ffi/` du dépôt. `st-display --headless` garde l'image sans fenêtre (tests). La page n'en a pas besoin : elle dessine dans un `<canvas>`.

@@ -9,16 +9,16 @@
   header { padding: 6px 12px; display: flex; gap: 16px; align-items: center; }
   #term { position: absolute; top: 36px; left: 0; right: 0; bottom: 0; padding: 4px; }
   #status { color: #9cf; }
-  /* écran natif (IHM native) : un canvas à la place du terminal, le temps que la VM l'ouvre */
+  /* écran natif (IHM native) : le bureau de la page ; le terminal (REPL) n'est montré qu'une fois le
+     bureau refermé (Ctrl-Q) ou si le démarrage échoue */
+  #term { visibility: hidden; }
   #screen { position: absolute; top: 36px; left: 0; right: 0; bottom: 0; width: 100%; height: calc(100% - 36px); display: none; outline: none; }
 </style>
 </head>
 <body>
 <header>
   <strong>Smalltalk</strong>
-  <label><input type="radio" name="mode" value="1" checked> REPL</label>
-  <label><input type="radio" name="mode" value="2"> bureau</label>
-  <button id="start">Démarrer</button>
+  <button id="reopen" hidden>Rouvrir le bureau</button>
   <span id="status"></span>
 </header>
 <div id="term"></div>
@@ -35,18 +35,25 @@ term.open(document.getElementById("term"));
 fit.fit();
 const status = document.getElementById("status");
 const worker = new Worker("worker.js", { type: "module" });
-// écran natif (:gui native, ?gui=native) : display.js dessine dans le canvas ce que la VM envoie
-// sur la socket réservée « st-display:0 »
+// écran natif : display.js dessine dans le canvas ce que la VM envoie sur la socket réservée
+// « st-display:0 » ; le bureau refermé (Ctrl-Q), le terminal du REPL et un bouton pour le rouvrir
 const { CanvasDisplay } = await import("./display.js");
 const screenEl = document.getElementById("screen");
 let screenId = null;
+const reopen = document.getElementById("reopen");
+const showTerm = () => { screenEl.style.display = "none"; document.getElementById("term").style.visibility = "visible"; term.focus(); };
 const display = new CanvasDisplay(screenEl,
   (bytes) => worker.postMessage({ displayIn: { id: screenId, data: bytes } }, [bytes.buffer]),
-  () => { document.getElementById("term").style.visibility = "hidden"; screenEl.style.display = "block"; },
-  () => { screenEl.style.display = "none"; document.getElementById("term").style.visibility = ""; term.focus(); });
+  () => { reopen.hidden = true; document.getElementById("term").style.visibility = "hidden"; screenEl.style.display = "block"; },
+  () => { showTerm(); reopen.hidden = false; reopen.disabled = false; });
+reopen.onclick = () => { reopen.disabled = true; worker.postMessage({ input: ":gui native\r" }); };
 worker.onmessage = (e) => {
   if (e.data.output) term.write(e.data.output);
-  if (e.data.status !== undefined) status.textContent = e.data.status;
+  if (e.data.status !== undefined) {
+    status.textContent = e.data.status;
+    // démarrage manqué, VM arrêtée : le terminal montre le message
+    if (["échec du démarrage", "terminé", "erreur"].includes(e.data.status)) { showTerm(); reopen.hidden = true; }
+  }
   const d = e.data.display;
   if (d) {
     if (d.open) screenId = d.id;
@@ -89,22 +96,18 @@ addEventListener("resize", () => {
   fit.fit();
   worker.postMessage({ resize: { cols: term.cols, rows: term.rows } });
 });
-document.getElementById("start").onclick = (ev) => {
-  ev.target.disabled = true;
-  const mode = Number(document.querySelector("input[name=mode]:checked").value);
+// démarrage dès le chargement, toujours sur le bureau natif (le Worker tape :gui native au REPL)
+{
   // relais réseau (wasm/relay.mjs) : ?relay=ws://… dans l'URL, sinon celui du build (null : aucun),
   // sinon celui de la même origine
   const params = new URLSearchParams(location.search);
   const relay = params.get("relay")
     ?? (builtRelay !== undefined ? builtRelay : `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/relay`);
-  // tas de la VM (Mo) : ?heap=, 64 pour l'écran natif (son image est dans le tas), sinon 32 (le
-  // Worker en prend 32 au moins : le noyau vivant en occupe ≈ 16)
-  const heapMb = Number(params.get("heap")) || (params.get("gui") === "native" ? 64 : 32);
-  // ?gui=native : le bureau dans l'écran natif dès le démarrage (le Worker tape :gui native au REPL)
-  const native = params.get("gui") === "native" && mode === 1;
-  worker.postMessage({ boot: { cols: term.cols, rows: term.rows, mode, relay, heapMb, native } });
-  term.focus();
-};
+  // tas de la VM (Mo) : ?heap=, sinon 64 (l'image de l'écran natif est dans le tas ; le Worker en
+  // prend 32 au moins : le noyau vivant en occupe ≈ 16)
+  const heapMb = Number(params.get("heap")) || 64;
+  worker.postMessage({ boot: { cols: term.cols, rows: term.rows, mode: 1, relay, heapMb, native: true } });
+}
 </script>
 </body>
 </html>
