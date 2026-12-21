@@ -10,7 +10,7 @@ TestCase subclass: ImgRoundTripTest [
   testStrings [ (self expect: ('abc' , 'def') reverse) to equal: 'fedcba' ]
 ]
 Eval [
-  | a b j |
+  | a b j same |
   Fs mkdir: '/img'.
   Smalltalk at: #ImgMarker put: 42.
   Smalltalk at: #ImgKept put: (OrderedCollection with: 'kept').
@@ -20,8 +20,17 @@ Eval [
   (ImageRewriter read: '/img/a.stimage') writeTo: '/img/b.stimage'.
   a := ImageFile read: '/img/a.stimage'.
   b := ImageFile read: '/img/b.stimage'.
-  Transcript showCr: 'same objects: ' , ((a section: 'objects') = (b section: 'objects')) printString.
-  Transcript showCr: 'same roots: ' , ((a section: 'roots') = (b section: 'roots')) printString.
+  "sections comparées par blocs de 1 Mo : les deux sections du système entières ne tiennent pas
+   ensemble dans le tas du harnais"
+  same := [:name | | ea eb n p ok |
+    ea := a extentOf: name. eb := b extentOf: name.
+    n := ea at: 2. ok := n = (eb at: 2). p := 0.
+    [ok and: [p < n]] whileTrue: [
+      ok := (a source bytesAt: (ea at: 1) + p size: (1048576 min: n - p)) = (b source bytesAt: (eb at: 1) + p size: (1048576 min: n - p)).
+      p := p + 1048576].
+    ok].
+  Transcript showCr: 'same objects: ' , (same value: 'objects') printString.
+  Transcript showCr: 'same roots: ' , (same value: 'roots') printString.
   Transcript showCr: 'weak cells: ' , ((ImageHeap on: b) weakPairs size > 0) printString.
   j := ImageJournal of: b.
   Transcript showCr: 'journal: ' , (j linesAt: 'migration') asArray printString , ' ' , (j linesAt: 'step') asArray printString , ' ' , (j linesAt: 'contract') asArray printString.
