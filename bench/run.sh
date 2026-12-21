@@ -16,8 +16,24 @@ jit="${BENCH_ST_JIT:+--st-jit $BENCH_ST_JIT} ${BENCH_ST_OPT:+--st-opt $BENCH_ST_
 cd "$(dirname "$0")/.." || exit 1
 cargo build -q --release --bin st || exit 1
 names=${*:-$(ls bench/*.st | sed 's|bench/||; s|\.st$||')}
+# les bancs tournent en parallèle (BENCH_JOBS, par défaut un par cœur) : leur mesure est un compte
+# d'instructions de la VM, que le rythme ne change pas ; la sortie reste dans l'ordre des noms
+jobs=${BENCH_JOBS:-$(nproc 2>/dev/null || echo 1)}
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+export jit out
+printf '%s\n' $names | xargs -P "$jobs" -I{} sh -c '
+  ./target/release/st $jit --profile-evals "bench/$1.st" 2>&1 >/dev/null |
+    sed -n "s/^profil : \([0-9]*\) instructions.*/\1/p" > "$out/$1"' sh {}
+status=0
 for n in $names; do
   units=$(sed -n 's/.*unités: \([0-9]*\).*/\1/p' "bench/$n.st" | head -1)
-  total=$(./target/release/st $jit --profile-evals "bench/$n.st" 2>&1 >/dev/null | sed -n 's/^profil : \([0-9]*\) instructions/\1/p')
+  total=$(cat "$out/$n" 2>/dev/null)
+  if [ -z "$total" ]; then
+    echo "$n : pas de profil (le banc a échoué)" >&2
+    status=1
+    continue
+  fi
   printf '%-12s %12s instructions %8s / unité\n' "$n" "$total" "$((total / units))"
 done
+exit $status

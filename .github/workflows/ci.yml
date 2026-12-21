@@ -123,6 +123,12 @@ jobs:
     name: Bancs d'essai (régressions)
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # bash avec pipefail : `check.sh | tee` rendait le statut de tee (toujours 0), et une
+    # régression des bancs ne faisait jamais échouer le job (windowmove à +80 % sur master,
+    # 2026-12-21)
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master

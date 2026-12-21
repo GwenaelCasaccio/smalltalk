@@ -82,3 +82,8 @@ Mesures (run 50756523566, PR) : chaque job attendait une machine de 12 à 24 min
 - **Moins de petits jobs** : `fmt` est fusionné dans clippy (job `lint`), et le typage dans le job du corpus d'images (même `st` en release ; ses étapes tournent même si une image échoue). Les bancs multicœurs, sans seuil, ne tournent plus sur les PR.
 - Bilan par PR : 13 jobs Linux au lieu de 17 (plus `choix`, quelques secondes), aucun job macOS sans raison. Le chemin critique attendu tombe d'environ 25 min à la moitié du harnais Smalltalk ; à mesurer sur les premières exécutions.
 - `actionlint` (1.7.7) : aucun problème dans les fichiers changés. Il signale `matrix.timeout` dans `variantes.yml`, déjà là avant.
+
+### Bancs : pipefail et lancement en parallèle (2026-12-21)
+
+- `./bench/check.sh | tee` tournait sous `bash -e` sans `pipefail` : le statut du pas était celui de `tee`, toujours 0, et une régression des bancs ne faisait jamais échouer le job. `windowmove` était à +80 % sur master depuis `505f495d` (#363) sans que la CI le signale. Le job des bancs tourne maintenant sous `shell: bash` (`-eo pipefail`).
+- `bench/run.sh` lance les bancs en parallèle, un par cœur par défaut (`BENCH_JOBS=n`), et les affiche dans l'ordre des noms. La mesure est un compte d'instructions de la VM, que le rythme ne change pas : `fib`, `loop`, `gc`, `collection` et `strings` donnent en parallèle les mêmes valeurs que la CI en série. Un banc sans profil fait échouer `run.sh`, et donc `check.sh`. Avant, `run.sh | awk` rendait le statut d'awk.
