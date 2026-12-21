@@ -140,7 +140,10 @@ jobs:
         if: always()
         run: |
           { echo '### Bancs (instructions de la VM par unité)'; echo '```'; cat bench-check.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          { echo '### Multicœur (temps réel, sans seuil)'; echo '```'; cat multicore.txt 2>/dev/null; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          # pas de bancs multicœurs sur une PR : pas de fichier
+          if [ -f multicore.txt ]; then
+            { echo '### Multicœur (temps réel, sans seuil)'; echo '```'; cat multicore.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   ffi:
     name: Assistant du FFI (C, GObject Introspection)
