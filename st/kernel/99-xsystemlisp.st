@@ -359,7 +359,10 @@ Object subclass: SysLispTranslator [
     out nextPutAll: 'SysModule subclass: '; nextPutAll: module; nextPutAll: ' ['; nl.
     definitions do: [:d | out nextPutAll: (self function: d); nl].
     constants keysAndValuesDo: [:sel :v |
-      out nextPutAll: '  '; nextPutAll: module; nextPutAll: ' class >> '; nextPutAll: sel; nextPutAll: ' [ <constant> ^'; print: v; nextPutAll: ' ]'; nl].
+      out nextPutAll: '  '; nextPutAll: module; nextPutAll: ' class >> '; nextPutAll: sel.
+      v isArray
+        ifTrue: [out nextPutAll: ' [ <inline> <invariant: '; print: (v at: 2); nextPutAll: '> ^1 ]'; nl]
+        ifFalse: [out nextPutAll: ' [ <constant> ^'; print: v; nextPutAll: ' ]'; nl]].
     out nextPutAll: ']'; nl.
     ^SysTranslation module: module source: out contents selectors: selectors
   ]
@@ -569,13 +572,14 @@ Object subclass: SysLispTranslator [
     ^self refuse: s because: 'nom inconnu'
   ]
   "une globale pliée par le Lisp devient une fonction <constant> du module"
-  "un invariant du runtime (inv-…, 17-invariants.lisp) est plié par le Lisp tant qu'il tient, et
-   RuntimeInvariant>>break: recompile les fonctions qui l'ont plié : une traduction le garderait
-   plié pour toujours, la fonction reste en Lisp"
+  "un invariant du runtime (inv-…, 17-invariants.lisp) est plié par le Lisp tant qu'il tient : il
+   devient une fonction <inline> <invariant: 'inv-…'> qui rend 1, pliée de même ; à la rupture,
+   RuntimeInvariant>>break: remet ses dépendants (SysRuntime invariantDependents) sur leur Lisp
+   d'origine, qui lit le drapeau"
   constantFor: n [
     | sel |
-    (n asString startsWith: 'inv-') ifTrue: [^SysLispError new signal: 'invariant du runtime : ' , n asString].
     sel := self class identifierFor: n.
+    (n asString startsWith: 'inv-') ifTrue: [constants at: sel put: {#invariant. n asString}. ^sel].
     constants at: sel put: (lispEnv globalNamed: n) value.
     ^sel
   ]
