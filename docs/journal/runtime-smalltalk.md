@@ -767,3 +767,20 @@ Le profil par fonction (`--profile-callgrind`, sans JIT des méthodes) mettait l
 **Tests** (`tests/sunit/runtimepatch.st`) :
 - Une fonction du GC, `fl-largest`, réécrite autrement (même résultat) est validée, appliquée et servie par sa nouvelle version, avec `gcStats` et `heap-verify` après une collecte complète. Le texte d'origine reprend ensuite sa place.
 - Refus : un problème de types (`fl-largest` qui rendrait un objet), un texte sans `<lisp:>`, une fonction ou un module inconnus.
+
+## Étape 9b (#309) : miroirs du runtime et navigateur
+
+**Fait** (`99-xsystemztools.st`, guide : `docs/smalltalk-systeme.md`, « Outils sur le runtime ») :
+- **`RuntimeModuleMirror`** : un module lu dans son source et analysé une fois (le miroir garde l'analyse), avec ses fonctions.
+- **`RuntimeFunctionMirror`** :
+  - source, signature (types des pragmas), nom Lisp, Lisp d'origine ;
+  - état : `boot`, `patched`, `lisp` ou `inlined` ;
+  - appelées : fonctions du module par l'arbre, fonctions Lisp par les appels ;
+  - appelantes : appels dans le code. Une appelante servie par un module, dans l'objet de l'amorçage ou sous son nom d'unité, devient un miroir du runtime ; les autres restent des miroirs Lisp.
+  - `named:` trouve le module d'un nom Lisp par le pragma dans le texte de chaque module, et n'analyse que celui-là : l'analyse de tous les modules coûtait 50 s.
+- **`RuntimeBrowser`**, application « Fonctions du runtime » (le F est libre dans le menu Développement ; « Runtime » prenait le R de « Recette ») : modules | fonctions | source. Ctrl-S passe par `RuntimeUpdate module:method:` (types, VM enfants, application) ; une erreur est rapportée dans la ligne d'état du bureau.
+- Un renvoi de mise à jour est chargé à la place de la définition, donc dans le fichier `boot/Module` : l'état `patched` se lit dans le source du renvoi, avant le fichier.
+
+**Tests** (`tests/sunit/runtimebrowser.st`) :
+- Miroirs : fonctions, état, signature, source, Lisp d'origine, appelées ; appelantes d'`old-skip` (`SysRtGc>>gcMinorInner:`, `SysRtReflect>>heapWalkStep:f:lim:`, `heap-first` en Lisp) ; recherche par nom Lisp ou nom d'unité ; refus.
+- Navigateur au bureau : sélection, ligne d'état, Lisp d'origine, appelées, retour, recherche. Puis `fl-largest` est modifiée dans le texte et appliquée (Ctrl-S, sans les VM enfants, que couvre `runtimepatch`) : elle est servie par sa nouvelle version, puis rétablie. Une erreur de types ne change rien.
