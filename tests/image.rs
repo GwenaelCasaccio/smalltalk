@@ -110,7 +110,10 @@ fn bad_images_are_ignored_and_rebuilt() {
     assert_eq!(out, EXPECTED);
     assert!(err.contains("image ignored") && err.contains("checksum"), "{err}");
     assert!(err.contains("image written"), "{err}");
-    assert_eq!(std::fs::read(&img).unwrap().len(), good.len());
+    // une image entière, pas une copie partielle : la taille au même octet près dépend du moment où
+    // le tas grandit (le modèle des conteneurs se fait dans des VM enfants, en temps réel)
+    let rebuilt = std::fs::read(&img).unwrap().len();
+    assert!(rebuilt.abs_diff(good.len()) * 10 <= good.len(), "{rebuilt} contre {}", good.len());
     // tronquée
     std::fs::write(&img, &good[..good.len() / 3]).unwrap();
     let (out, err) = run(&dir, &[]);
