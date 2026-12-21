@@ -9,6 +9,10 @@ on:
         description: systèmes des exécuteurs, en liste JSON
         type: string
         required: true
+      tests-os:
+        description: systèmes des jobs de tests (liste JSON ; par défaut, ceux de `os`)
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -71,15 +75,16 @@ jobs:
           STL_TIMES: 1
         run: ST_JIT_THRESHOLD=1 cargo test --release --test smalltalk smalltalk_programs -- --nocapture
 
-  # deux jobs par système, en parallèle : `smalltalk` (harnais Smalltalk et bureau réel, les deux
-  # plus longs binaires) et `autres` (tous les autres binaires, puis sans JIT)
+  # trois jobs par système, en parallèle : `programmes` (programmes Smalltalk et du runtime,
+  # scénarios), `suites` (suites SUnit, le reste du harnais, bureau réel, amorçage) et `autres` (tous
+  # les autres binaires, puis sans JIT). Le harnais Smalltalk seul prenait 24 min sur 4 cœurs.
   test:
     name: Tests (${{ matrix.os }}, ${{ matrix.part }})
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.os) }}
-        part: [smalltalk, autres]
+        os: ${{ fromJSON(inputs.tests-os != '' && inputs.tests-os || inputs.os) }}
+        part: [programmes, suites, autres]
     runs-on: ${{ matrix.os }}
     # bloquant sur les trois systèmes : la suite complète (terminal, signaux, sockets, fils) passe
     # sur macOS et Linux aarch64 depuis décembre 2026 (quatre exécutions de suite sur master)
@@ -95,13 +100,18 @@ jobs:
           shared-key: release
       - name: build des tests
         run: cargo test --release --no-run
-      - name: tests (Smalltalk, bureau réel)
-        if: matrix.part == 'smalltalk'
-        run: cargo test --release --no-fail-fast --test smalltalk --test tui
+      - name: tests (programmes Smalltalk et du runtime, scénarios)
+        if: matrix.part == 'programmes'
+        run: cargo test --release --no-fail-fast --test smalltalk -- smalltalk_programs runtime_programs smalltalk_features
+      - name: tests (suites, le reste du harnais Smalltalk, bureau réel)
+        if: matrix.part == 'suites'
+        run: |
+          cargo test --release --no-fail-fast --test smalltalk -- --skip smalltalk_programs --skip runtime_programs --skip smalltalk_features
+          cargo test --release --no-fail-fast --test tui
       # amorçage (épique #299, étapes 6 et 7) : le runtime tout en Lisp et le noyau compilé depuis
       # ses sources (étage 0) reproduisent les deux objets aussi (runtime.sysobj, kernel.stobj)
       - name: amorçage, étage 0
-        if: matrix.part == 'smalltalk'
+        if: matrix.part == 'suites'
         run: ST_BOOT_LISP=1 cargo test --release --test smalltalk is_a_fixed_point
       # toutes les cibles de `cargo test` sauf les deux de l'autre job (tests/fuzz.rs demande la
       # feature fuzz : job fuzz)

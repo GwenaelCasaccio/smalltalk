@@ -1,6 +1,6 @@
 # Intégration continue : formatage (cargo fmt), lint (clippy sans avertissement, règle du projet),
-# compilation (Linux x86_64, Linux aarch64 ; macOS arm64 dans macos.yml, verdict par le job macos ;
-# binaires en artefacts, systeme.yml), JIT (oracle : l'interpréteur ; code natif aarch64 exécuté sur
+# compilation (Linux x86_64, Linux aarch64 ; binaires en artefacts, systeme.yml ; macOS arm64 dans
+# macos.yml, hors du verdict de la CI), JIT (oracle : l'interpréteur ; code natif aarch64 exécuté sur
 # Linux aarch64 et macOS arm64), tests
 # complets (unitaires, intégration, Smalltalk, bureau, REPL, réseau TLS réel sur 127.0.0.1), et suivi
 # des performances (bancs d'essai : instructions de la VM par unité, déterministes, comparées à
@@ -32,21 +32,10 @@ env:
   RUST_TOOLCHAIN: "1.100"
 
 jobs:
-  fmt:
-    name: Formatage
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
-        with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-          components: rustfmt
-      - name: cargo fmt --check
-        run: cargo fmt --all --check
-
-  clippy:
-    name: Clippy
+  # formatage et clippy dans un seul job : chaque job attend une machine (jusqu'à 20 min quand
+  # plusieurs PR sont poussées ensemble), un job d'une minute ne vaut pas cette attente
+  lint:
+    name: Formatage et Clippy
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -54,7 +43,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
-          components: clippy
+          components: rustfmt, clippy
+      - name: cargo fmt --check
+        run: cargo fmt --all --check
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: clippy (aucun avertissement)
         run: cargo clippy --all-targets -- -D warnings
@@ -118,12 +109,15 @@ jobs:
   # (mêmes sorties, mêmes erreurs, même compte d'instructions) ; sur aarch64 le code natif produit
   # par Cranelift est exécuté pour de vrai (tests/jit.rs compile aussi chaque région pour aarch64 et
   # x86_64 sur toutes les machines, sans l'exécuter).
-  # JIT et tests complets sous Linux (x86_64, aarch64) : systeme.yml, partagé avec macos.yml
+  # JIT et tests complets sous Linux (x86_64, aarch64) : systeme.yml, partagé avec macos.yml. Sur
+  # une PR, aarch64 n'a que les jobs du JIT (code natif aarch64 exécuté, programmes Smalltalk à
+  # seuil 1) ; ses tests complets tournent sur master et pour une version.
   systeme:
     name: Linux
     uses: ./.github/workflows/systeme.yml
     with:
       os: '["ubuntu-latest", "ubuntu-24.04-arm"]'
+      tests-os: ${{ github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "ubuntu-24.04-arm"]' }}
 
   bench:
     name: Bancs d'essai (régressions)
@@ -138,45 +132,15 @@ jobs:
       - name: comparaison à bench/baseline.txt (seuil 3 %)
         run: ./bench/check.sh 2>&1 | tee bench-check.txt
       # multicœur (épique #224, étape 0 : #225) : temps réel, rapport sans seuil (référence des étapes suivantes)
+      # sans seuil, donc rien à décider sur une PR : seulement sur master et pour une version
       - name: bancs multicœurs (temps réel, sans seuil)
-        if: always()
+        if: always() && github.event_name != 'pull_request'
         run: MC_WORK=1000000 MC_MSGS=500 ./bench/multicore.sh 1 2 4 2>&1 | tee multicore.txt
       - name: résumé des bancs
         if: always()
         run: |
           { echo '### Bancs (instructions de la VM par unité)'; echo '```'; cat bench-check.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           { echo '### Multicœur (temps réel, sans seuil)'; echo '```'; cat multicore.txt 2>/dev/null; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-
-  types:
-    name: Typage (ligne de base des problèmes)
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
-        with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - name: problèmes de tout le système comparés à tests/types/baseline.txt (nouveaux refusés)
-        shell: bash
-        run: ./bench/types.sh 2>&1 | tee types.txt
-      - name: la ligne de base ne fait que diminuer
-        if: github.event_name == 'pull_request'
-        shell: bash
-        run: |
-          git fetch --depth=1 origin "${{ github.base_ref }}"
-          # la base n'a pas encore de ligne de base (la PR qui la crée) : rien à comparer
-          if ! git cat-file -e FETCH_HEAD:tests/types/baseline.txt 2>/dev/null; then
-            echo "ligne de base : absente de ${{ github.base_ref }}, créée par cette PR"; exit 0
-          fi
-          old=$(git show FETCH_HEAD:tests/types/baseline.txt | wc -l)
-          new=$(wc -l < tests/types/baseline.txt)
-          echo "ligne de base : $old -> $new problèmes"
-          test "$new" -le "$old"
-      - name: résumé du typage
-        if: always()
-        run: |
-          { echo '### Typage'; echo '```'; tail -40 types.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
   ffi:
     name: Assistant du FFI (C, GObject Introspection)
@@ -195,8 +159,10 @@ jobs:
       - name: codec, protocole, GTK 4, fuzz du décodeur (60 s)
         run: FFI_GTK=1 FFI_FUZZ_SECONDS=60 xvfb-run -a ffi/test.sh
 
+  # corpus d'images et typage dans un seul job (même compilation release de st, une seule attente
+  # de machine)
   image-corpus:
-    name: Corpus d'images (écrites par une révision plus ancienne, migrées, démarrées)
+    name: Corpus d'images et typage
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -217,6 +183,28 @@ jobs:
         run: |
           tag=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
           if [ -n "$tag" ]; then tests/image-corpus/run.sh "$tag"; else echo "aucune version publiée"; fi
+      # le typage est vérifié même si une image du corpus échoue (deux verdicts distincts)
+      - name: problèmes de tout le système comparés à tests/types/baseline.txt (nouveaux refusés)
+        if: success() || failure()
+        shell: bash
+        run: ./bench/types.sh 2>&1 | tee types.txt
+      - name: la ligne de base ne fait que diminuer
+        if: (success() || failure()) && github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          git fetch origin "${{ github.base_ref }}"
+          # la base n'a pas encore de ligne de base (la PR qui la crée) : rien à comparer
+          if ! git cat-file -e FETCH_HEAD:tests/types/baseline.txt 2>/dev/null; then
+            echo "ligne de base : absente de ${{ github.base_ref }}, créée par cette PR"; exit 0
+          fi
+          old=$(git show FETCH_HEAD:tests/types/baseline.txt | wc -l)
+          new=$(wc -l < tests/types/baseline.txt)
+          echo "ligne de base : $old -> $new problèmes"
+          test "$new" -le "$old"
+      - name: résumé du typage
+        if: always()
+        run: |
+          { echo '### Typage'; echo '```'; tail -40 types.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
   fuzz:
     name: Fuzz (courtes campagnes, déterministes)
@@ -230,44 +218,3 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: notre fuzzer, chaque cible exécutée dans la VM (graine fixe ; docs/fuzz.md)
         run: cargo test --release --features fuzz --test fuzz
-
-  # verdict de macOS (macos.yml, workflow à part : une machine absente y fait échouer l'exécution
-  # entière). On attend son exécution pour le même commit : un job sans machine (annulé ou en échec
-  # sans aucune étape) est toléré ; une étape en échec, un délai dépassé ou une annulation en cours
-  # de route font échouer la CI. Seulement quand ci.yml est lancé pour lui-même (release.yml
-  # appelle macos.yml directement, sans tolérance).
-  macos:
-    name: macOS (étapes en échec bloquantes, machine absente tolérée)
-    if: github.workflow == 'CI'
-    runs-on: ubuntu-latest
-    timeout-minutes: 180
-    permissions:
-      actions: read
-    steps:
-      - name: attente de macos.yml, puis verdict
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          EVENT: ${{ github.event_name }}
-        run: |
-          run=""; tries=0
-          while :; do
-            tries=$((tries + 1))
-            json=$(gh api "repos/$REPO/actions/workflows/macos.yml/runs?head_sha=$SHA&event=$EVENT&per_page=1" --jq '.workflow_runs[0] // empty')
-            if [ -n "$json" ]; then
-              run=$(jq -r .id <<<"$json"); status=$(jq -r .status <<<"$json")
-              [ "$status" = completed ] && break
-            elif [ "$tries" -ge 15 ]; then
-              echo "aucune exécution de macos.yml pour $SHA ($EVENT)"; exit 1
-            fi
-            sleep 60
-          done
-          attempt=$(gh api "repos/$REPO/actions/runs/$run" --jq .run_attempt)
-          echo "exécution macOS : https://github.com/$REPO/actions/runs/$run (tentative $attempt)"
-          gh api --paginate "repos/$REPO/actions/runs/$run/attempts/$attempt/jobs" \
-            --jq '.jobs[] | [.name, (.conclusion // "aucune"), (.steps | length)] | @tsv' > jobs.tsv
-          cat jobs.tsv
-          awk -F'\t' '$3 == 0 && ($2 == "cancelled" || $2 == "failure") { print "machine absente (toléré) : " $1 }' jobs.tsv
-          bad=$(awk -F'\t' '$2 != "success" && $2 != "skipped" && !($3 == 0 && ($2 == "cancelled" || $2 == "failure"))' jobs.tsv)
-          if [ -n "$bad" ]; then echo "jobs macOS en échec :"; echo "$bad"; exit 1; fi
