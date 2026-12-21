@@ -1,14 +1,16 @@
-# macOS arm64 (JIT, tests complets, écran natif Cocoa), à part de ci.yml : une machine macOS manque
-# parfois (« The job was not acquired by Runner of type hosted even after multiple attempts », job
-# sans aucune étape) et l'exécution entière passe alors en échec, ce que continue-on-error ne couvre
-# pas. Le job `macos` de ci.yml attend la fin de ce workflow pour le même commit et en tire le
-# verdict : machine absente tolérée, étape en échec bloquante. release.yml l'appelle aussi.
+# macOS arm64 (JIT, tests complets, écran natif Cocoa), à part de ci.yml et hors de son verdict :
+# optionnel. Une machine macOS manque souvent ou se fait attendre longtemps (jusqu'à 75 min, ou
+# « The job was not acquired by Runner of type hosted even after multiple attempts »), et la CI ne
+# l'attend plus. Il tourne sur master, à la main (workflow_dispatch, n'importe quelle branche) et,
+# sur une PR, seulement si elle porte l'étiquette `macos` ou touche du code propre à macOS ou aux
+# systèmes (job `choix`). release.yml l'appelle aussi : là, il est bloquant.
 name: macOS
 
 on:
   push:
     branches: [master]
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
   workflow_call:
 
@@ -16,7 +18,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # une étiquette posée a son propre groupe : elle n'annule pas une exécution en cours
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event.action == 'labeled' && github.event.label.name || 'code' }}
   cancel-in-progress: true
 
 env:
@@ -26,14 +29,56 @@ env:
   RUST_TOOLCHAIN: "1.100"
 
 jobs:
+  # sur une PR : étiquette `macos`, ou un fichier propre à macOS ou aux systèmes ; partout ailleurs
+  # (master, à la main, version) : toujours
+  choix:
+    name: macOS nécessaire ?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.choix.outputs.run }}
+    steps:
+      # sur une PR, le commit de fusion et ses deux parents : HEAD^1 est la base
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+      - id: choix
+        env:
+          EVENT: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
+          LABEL: ${{ github.event.label.name }}
+          HAS_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'macos') }}
+        run: |
+          if [ "$EVENT" != pull_request ]; then
+            run=true
+          elif [ "$ACTION" = labeled ]; then
+            # seule l'étiquette `macos` posée relance quelque chose
+            if [ "$LABEL" = macos ]; then run=true; else run=false; fi
+          elif [ "$HAS_LABEL" = true ]; then
+            run=true
+          # code propre à macOS ou aux systèmes : terminal, signaux, mémoire, réseau, fichiers, JIT,
+          # VM enfants et fils, assistants C, workflows des systèmes, dépendances
+          elif git diff --name-only HEAD^1 HEAD | grep -qE '^(src/(signal|term|memory|net|fs)[^/]*\.rs|src/vm/(jit|children|pool|shared)\.rs|ffi/|build\.rs|Cargo\.(toml|lock)|\.github/workflows/(macos|systeme)\.yml)'; then
+            run=true
+          else
+            run=false
+          fi
+          echo "macOS : $run"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   systeme:
     name: macOS
+    needs: choix
+    if: needs.choix.outputs.run == 'true'
     uses: ./.github/workflows/systeme.yml
     with:
       os: '["macos-latest"]'
 
   ffi-macos:
     name: Écran natif sous macOS (assistant Cocoa)
+    needs: choix
+    if: needs.choix.outputs.run == 'true'
     runs-on: macos-latest
     timeout-minutes: 30
     steps:

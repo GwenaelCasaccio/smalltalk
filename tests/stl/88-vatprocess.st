@@ -14,8 +14,10 @@ Eval [
   s := Semaphore new.
   p := [ProcCalc new wait: s] newProcess.
   p name: 'attente'.
-  p resume. Processor yield.
+  "jusqu'à ce qu'il attende (un seul yield dépendait du rythme), borné"
+  p resume.
   m := ProcessMirror on: p.
+  1 to: 100 do: [:i | m status == #waiting ifFalse: [Processor yield]].
   {m name. m status. m isTerminated. m vat} printNl.
   ((m frames collect: [:f | f label]) first: 2) printNl.
   ((m frames detect: [:f | f label = 'ProcCalc>>wait:']) variables collect: [:a | a key]) asArray printNl.

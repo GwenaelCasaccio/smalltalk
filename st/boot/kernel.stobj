@@ -5256,7 +5256,7 @@ str 6261642063686172616374657220636f6465
 sym error:
 end
 endclass
-file 40-collection.st 22458 981015963
+file 40-collection.st 23155 318181451
 class extend Collection - 3 -
 method i
 cm 1 0 3 0 do: Collection 0 1
@@ -5812,16 +5812,27 @@ sym at:
 sym +
 end
 method i
-cm 0 0 3 0 hash SequenceableCollection 0 1
-src at 3720 3739
-lines 0 1
-temps
-code 001c00001112
+cm 0 4 5 0 hash SequenceableCollection 0 12
+src at 4240 4436
+lines 0 3 12 4 27 5 32 6 84 7
+temps n h step i
+code 001c000009000d050009010d050004011c020104031a040009020d040309030d050305001a0504155200050104061a07080005031c08010f09001a0400040a1c0b0109010d050305021a040009030d142000010d05011112
 sym size
+int 16
+sym //
+int 1
+sym +
+sym <=
+int 31
+sym *
+sym at:
+sym hash
+int 1073741823
+sym bitAnd:
 end
 method i
 cm 2 1 7 0 copyFrom:to: SequenceableCollection 0 7
-src at 3742 3917
+src at 4439 4614
 lines 0 3 24 4 47 5
 temps start stop r
 code 00050105001a000104011a020004030f04010f050109020d05020401050105001a000104011a02000005000f06040d05021112
@@ -5835,7 +5846,7 @@ sym primReplaceFrom:to:with:startingAt:
 end
 method i
 cm 1 0 5 0 copyFrom: SequenceableCollection 0 2
-src at 3920 3975
+src at 4617 4672
 lines 0 1
 temps start
 code 000500001c00000f01021112
@@ -5844,7 +5855,7 @@ sym copyFrom:to:
 end
 method i
 cm 1 0 4 0 copyEmpty: SequenceableCollection 0 2
-src at 3978 4013
+src at 4675 4710
 lines 0 1
 temps n
 code 001c000005000f01011112
@@ -5853,7 +5864,7 @@ sym new:
 end
 method i
 cm 4 3 6 96 primReplaceFrom:to:with:startingAt: SequenceableCollection 0 5
-src at 4016 4237
+src at 4713 4934
 lines 0 4 5 5
 temps start stop src srcStart j i
 code 050309040d050009050d050109060d050505061a0004153e00000505050205041c01011c02020d050404031a040009040d050504031a040009050d140f00010d12
@@ -5865,7 +5876,7 @@ sym +
 end
 method i
 cm 1 2 7 0 , SequenceableCollection 0 5
-src at 4240 4465
+src at 4937 5162
 lines 0 3 7 4 24 5 37 6 64 7
 temps other r n
 code 001c000009020d00050205001c00001a01000f020109010d0501040305020004030f04040d0501050204031a0100050205001c00001a0100050004030f04040d05011112
@@ -5877,7 +5888,7 @@ sym primReplaceFrom:to:with:startingAt:
 end
 method i
 cm 0 4 7 0 reverse SequenceableCollection 0 8
-src at 4468 4606
+src at 5165 5303
 lines 0 3 7 4 21 5 75 6
 temps r n i
 code 001c000009010d0005010f010109000d040209020d050109030d050205031a03041549000500050200050105021a040104021a05001c06011c07020d050204021a050009020d141a00010d05001112
@@ -5892,7 +5903,7 @@ sym at:put:
 end
 method i
 cm 0 0 3 0 reversed SequenceableCollection 0 1
-src at 4609 4635
+src at 5306 5332
 lines 0 1
 temps
 code 000f00001112
@@ -5900,7 +5911,7 @@ sym reverse
 end
 method i
 cm 1 3 7 0 collect: SequenceableCollection 0 9
-src at 4638 4781
+src at 5335 5478
 lines 0 3 17 4 68 5
 temps aBlock r i
 code 0700001c01000f020109010d040309020d001c010009030d050205031a04041542000501050205000005021c05010f06011c07020d050204031a080009020d141800010d05011112
@@ -5916,7 +5927,7 @@ sym +
 end
 method i
 cm 0 0 4 0 asArray SequenceableCollection 0 2
-src at 4784 4819
+src at 5481 5516
 lines 0 1
 temps
 code 0017000f01011112
@@ -5931,7 +5942,7 @@ sym collect:
 end
 method i
 cm 0 0 4 0 isEmpty SequenceableCollection 0 3
-src at 4822 4848
+src at 5519 5545
 lines 0 1
 temps
 code 001c000004011a02061112
@@ -5941,7 +5952,7 @@ sym =
 end
 method i
 cm 0 0 4 0 sort SequenceableCollection 0 2
-src at 4851 4888
+src at 5548 5585
 lines 0 1
 temps
 code 0017000f01011112
@@ -5957,7 +5968,7 @@ sym sort:
 end
 method i
 cm 1 15 6 0 sort: SequenceableCollection 0 14
-src at 4963 5778
+src at 5660 6475
 lines 0 3 7 4 25 5 40 6 84 7 94 8 99 9 109 10 114 11 124 12 144 13 169 14 184 15 194 16 244 17 271 18 296 19 311 20 321 21 336 22 356 23
 temps aBlock n src dst width i mid hi a b k tmp x - x
 code 001c000009010d050104011a0202151700001101141800010d070305010f040109020d0405090c0d0501090d0d050c050d1a06041552000502050c00050c1c07011c08020d050c04051a0900090c0d142d00010d070305010f040109030d040509040d050405011a0202155d01040509050d050505011a0604153f01050505041a0900050104051a09000f0a0109060d0505040105041a0b081a0900050104051a09000f0a0109070d050509080d050609090d0505090a0d050a05071a0202153501050805061a020215f000050905071a0c0516ec000500050205081c0701050205091c07010f0d0214ed000214f10003150f010503050a050205081c07011c08020d050804051a090009081427010503050a050205091c07011c08020d050904051a090009090d050a04051a0900090a0d14b800010d050709050d147200010d0502090b0d050309020d050b09030d050404011a0b0809040d146300010d0405090e0d0501090f0d050e050f1a0604158e0100050e0502050e1c07011c08020d050e04051a0900090e0d146901010d12
@@ -5977,10 +5988,10 @@ sym >=
 sym value:value:
 end
 endclass
-class extend ArrayedCollection - 177 -
+class extend ArrayedCollection - 190 -
 method i
 cm 0 0 3 0 size ArrayedCollection 0 1
-src at 5811 5835
+src at 6508 6532
 lines 0 1
 temps
 code 001c00001112
@@ -5988,7 +5999,7 @@ sym basicSize
 end
 method i
 cm 1 0 4 0 at: ArrayedCollection 0 1
-src at 5838 5864
+src at 6535 6561
 lines 0 1
 temps i
 code 0005001c00011112
@@ -5996,7 +6007,7 @@ sym basicAt:
 end
 method i
 cm 2 0 5 0 at:put: ArrayedCollection 0 1
-src at 5867 5907
+src at 6564 6604
 lines 0 1
 temps i v
 code 00050005011c00021112
@@ -6004,17 +6015,17 @@ sym basicAt:put:
 end
 method i
 cm 1 0 3 0 add: ArrayedCollection 0 1
-src at 5910 5945
+src at 6607 6642
 lines 0 1
 temps x
 code 000f00001112
 sym shouldNotImplement
 end
 endclass
-class classExtend ArrayedCollection - 184 -
+class classExtend ArrayedCollection - 197 -
 method c
 cm 2 0 5 0 new:withAll: ArrayedCollection 1 3
-src at 5984 6042
+src at 6681 6739
 lines 0 1
 temps n v
 code 0005000f00010e05010f01010d0f02001112
@@ -6024,7 +6035,7 @@ sym yourself
 end
 method c
 cm 1 0 6 0 with: ArrayedCollection 1 4
-src at 6045 6094
+src at 6742 6791
 lines 0 1
 temps a
 code 0004000f01010e040005000f02020d0f03001112
@@ -6035,7 +6046,7 @@ sym yourself
 end
 method c
 cm 2 0 6 0 with:with: ArrayedCollection 1 5
-src at 6097 6168
+src at 6794 6865
 lines 0 1
 temps a b
 code 0004000f01010e040205000f03020d0e040005010f03020d0f04001112
@@ -6047,7 +6058,7 @@ sym yourself
 end
 method c
 cm 3 0 6 0 with:with:with: ArrayedCollection 1 6
-src at 6171 6264
+src at 6868 6961
 lines 0 1
 temps a b c
 code 0004000f01010e040205000f03020d0e040405010f03020d0e040005020f03020d0f05001112
@@ -6060,7 +6071,7 @@ sym yourself
 end
 method c
 cm 4 0 6 0 with:with:with:with: ArrayedCollection 1 7
-src at 6267 6382
+src at 6964 7079
 lines 0 1
 temps a b c d
 code 0004000f01010e040205000f03020d0e040405010f03020d0e040505020f03020d0e040005030f03020d0f06001112
@@ -6074,7 +6085,7 @@ sym yourself
 end
 method c
 cm 1 2 4 0 withAll: ArrayedCollection 1 5
-src at 6385 6511
+src at 7082 7208
 lines 0 1
 temps aCollection r i
 code 0005001c00000f010109010d040209020d050017030f04010d05011112
@@ -6095,7 +6106,7 @@ sym do:
 end
 method c
 cm 0 0 4 0 new ArrayedCollection 1 2
-src at 6514 6534
+src at 7211 7231
 lines 0 1
 temps
 code 0004000f01011112
@@ -6103,10 +6114,10 @@ int 0
 sym new:
 end
 endclass
-class classExtend Collection - 195 -
+class classExtend Collection - 208 -
 method c
 cm 1 0 5 0 with: Collection 1 3
-src at 6673 6711
+src at 7370 7408
 lines 0 1
 temps a
 code 000f00000e05000f01010d0f02001112
@@ -6116,7 +6127,7 @@ sym yourself
 end
 method c
 cm 2 0 5 0 with:with: Collection 1 3
-src at 6714 6768
+src at 7411 7465
 lines 0 1
 temps a b
 code 000f00000e05000f01010d0e05010f01010d0f02001112
@@ -6126,7 +6137,7 @@ sym yourself
 end
 method c
 cm 3 0 5 0 with:with:with: Collection 1 3
-src at 6771 6841
+src at 7468 7538
 lines 0 1
 temps a b c
 code 000f00000e05000f01010d0e05010f01010d0e05020f01010d0f02001112
@@ -6136,7 +6147,7 @@ sym yourself
 end
 method c
 cm 4 0 5 0 with:with:with:with: Collection 1 3
-src at 6844 6930
+src at 7541 7627
 lines 0 1
 temps a b c d
 code 000f00000e05000f01010d0e05010f01010d0e05020f01010d0e05030f01010d0f02001112
@@ -6146,7 +6157,7 @@ sym yourself
 end
 method c
 cm 1 0 5 0 withAll: Collection 1 3
-src at 6933 6997
+src at 7630 7694
 lines 0 1
 temps aCollection
 code 000f00000e05000f01010d0f02001112
@@ -6155,17 +6166,17 @@ sym addAll:
 sym yourself
 end
 endclass
-class extend Array - 203 -
+class extend Array - 216 -
 method i
 cm 0 0 3 -1000001 isArray Array 0 0
-src at 7018 7035
+src at 7715 7732
 lines 0 1
 temps
 code 021112
 end
 method i
 cm 2 0 4 0 at:ifAbsent: Array 0 7
-src at 7142 7287
+src at 7839 7984
 lines 0 2 38 3 47 4
 temps i aBlock
 code 05000f0000152200050004011a0205151e000500001c03001a0404141f000314230003152f000005001c050114340005010f06001112
@@ -6179,7 +6190,7 @@ sym value
 end
 method i
 cm 3 0 4 150 primFrom:to:put: Array 0 6
-src at 7290 7453
+src at 7987 8150
 lines 0 3 22 4
 temps a b v
 code 000f000015140007010f02000f03001101141500010d0004040f05011112
@@ -6192,7 +6203,7 @@ sym error:
 end
 method i
 cm 3 0 6 0 from:to:put: Array 0 2
-src at 7456 7527
+src at 8153 8224
 lines 0 1
 temps a b v
 code 050105001a0005151700000500050105020f0103141800010d12
@@ -6201,7 +6212,7 @@ sym primFrom:to:put:
 end
 method i
 cm 1 0 6 0 atAllPut: Array 0 3
-src at 7530 7579
+src at 8227 8276
 lines 0 1
 temps v
 code 000400001c010005000f02030d12
@@ -6211,7 +6222,7 @@ sym from:to:put:
 end
 method i
 cm 1 0 4 0 printOn: Array 0 5
-src at 7582 7698
+src at 8279 8395
 lines 0 2 8 3 15 4
 temps aStream
 code 050004000f01010d0017020f03010d050004040f01010d12
@@ -6230,10 +6241,10 @@ sym do:
 char 41
 end
 endclass
-class extend Interval - 225 -
+class extend Interval - 238 -
 method i
 cm 2 0 3 0 at:put: Interval 0 1
-src at 7816 7857
+src at 8513 8554
 lines 0 1
 temps i v
 code 000f00001112
@@ -6241,7 +6252,7 @@ sym shouldNotImplement
 end
 method i
 cm 1 0 4 0 copyEmpty: Interval 0 2
-src at 7933 7963
+src at 8630 8660
 lines 0 1
 temps n
 code 070005000f01011112
@@ -6250,7 +6261,7 @@ sym new:
 end
 method i
 cm 1 1 4 0 collect: Interval 0 5
-src at 7966 8090
+src at 8663 8787
 lines 0 3 8 4 15 5
 temps aBlock r
 code 07000f010009010d0017020f03010d05010f04001112
@@ -6270,7 +6281,7 @@ sym asArray
 end
 method i
 cm 1 0 4 0 printOn: Interval 0 5
-src at 8093 8209
+src at 8790 8906
 lines 0 2 8 3 15 4
 temps aStream
 code 050004000f01010d0017020f03010d050004040f01010d12
@@ -6289,11 +6300,11 @@ sym do:
 char 41
 end
 endclass
-class define OrderedCollection Collection 243 -
+class define OrderedCollection Collection 256 -
 ivars items firstIndex lastIndex
 method c
 cm 0 0 4 0 new OrderedCollection 1 3
-src at 8316 8346
+src at 9013 9043
 lines 0 1
 temps
 code 000f000004010f02011112
@@ -6303,7 +6314,7 @@ sym init:
 end
 method c
 cm 1 0 5 0 new: OrderedCollection 1 4
-src at 8376 8418
+src at 9073 9115
 lines 0 1
 temps n
 code 000f0000050004010f02010f03011112
@@ -6314,7 +6325,7 @@ sym init:
 end
 method c
 cm 1 0 5 0 with: OrderedCollection 1 3
-src at 8448 8486
+src at 9145 9183
 lines 0 1
 temps a
 code 000f00000e05000f01010d0f02001112
@@ -6324,7 +6335,7 @@ sym yourself
 end
 method c
 cm 2 0 5 0 with:with: OrderedCollection 1 3
-src at 8516 8570
+src at 9213 9267
 lines 0 1
 temps a b
 code 000f00000e05000f01010d0e05010f01010d0f02001112
@@ -6334,7 +6345,7 @@ sym yourself
 end
 method c
 cm 3 0 5 0 with:with:with: OrderedCollection 1 3
-src at 8600 8670
+src at 9297 9367
 lines 0 1
 temps a b c
 code 000f00000e05000f01010d0e05010f01010d0e05020f01010d0f02001112
@@ -6344,7 +6355,7 @@ sym yourself
 end
 method i
 cm 1 0 4 0 init: OrderedCollection 0 4
-src at 8673 8739
+src at 9370 9436
 lines 0 1
 temps n
 code 070005000f01010a000d04020a010d04030a020d12
@@ -6355,7 +6366,7 @@ int 0
 end
 method i
 cm 0 0 3 0 postCopy OrderedCollection 0 1
-src at 8742 8774
+src at 9439 9471
 lines 0 1
 temps
 code 06000f00000a000d12
@@ -6363,7 +6374,7 @@ sym copy
 end
 method i
 cm 0 0 4 0 size OrderedCollection 0 3
-src at 8777 8813
+src at 9474 9510
 lines 0 1
 temps
 code 060206011a000104011a02001112
@@ -6373,7 +6384,7 @@ sym +
 end
 method i
 cm 1 0 5 0 at: OrderedCollection 0 7
-src at 8918 9049
+src at 9615 9746
 lines 0 2 47 3
 temps i
 code 050004001a0105151e000500060206011a020104001a03001a0404141f000315260001142e000005000f050111010d0600060105001a030004001a02011c06011112
@@ -6387,7 +6398,7 @@ sym at:
 end
 method i
 cm 2 0 5 0 at:put: OrderedCollection 0 7
-src at 9052 9197
+src at 9749 9894
 lines 0 2 47 3
 temps i v
 code 050004001a0105151e000500060206011a020104001a03001a0404141f000315260001142e000005000f050111010d0600060105001a030004001a020105011c06021112
@@ -6401,7 +6412,7 @@ sym at:put:
 end
 method i
 cm 1 0 5 0 checkIndex: OrderedCollection 0 7
-src at 9200 9324
+src at 9897 10021
 lines 0 1
 temps i
 code 00040005000f01000f020104030f0201001c04000f01000f020104050f02010f06011112
@@ -6415,7 +6426,7 @@ sym error:
 end
 method i
 cm 0 2 7 0 grow OrderedCollection 0 11
-src at 9516 9832
+src at 10213 10529
 lines 0 3 15 4 64 5 78 6 93 7 98 8
 temps n live
 code 060206011a000104011a020009010d0703050104041a050806001c06001a070415300006001c060004010f0801143a0006001c060004041a05080f090109000d050004010501060006010f0a040d060206011a000104011a02000a020d04010a010d05000a000d12
@@ -6433,7 +6444,7 @@ sym primReplaceFrom:to:with:startingAt:
 end
 method i
 cm 1 0 5 0 add: OrderedCollection 0 6
-src at 9835 9966
+src at 10532 10663
 lines 0 2 22 3 32 4 42 5
 temps x
 code 060206001c00001a0106151400000f0200141500010d060204031a04000a020d0600060205001c05020d05001112
@@ -6446,7 +6457,7 @@ sym at:put:
 end
 method i
 cm 1 0 4 0 addLast: OrderedCollection 0 1
-src at 9969 9996
+src at 10666 10693
 lines 0 1
 temps x
 code 0005000f00011112
@@ -6454,7 +6465,7 @@ sym add:
 end
 method i
 cm 1 0 5 0 addFirst: OrderedCollection 0 5
-src at 9999 10135
+src at 10696 10832
 lines 0 2 19 3 29 4 39 5
 temps x
 code 060104001a0106151100000f0200141200010d060104001a03010a010d0600060105001c04020d05001112
@@ -6466,7 +6477,7 @@ sym at:put:
 end
 method i
 cm 0 2 7 0 growFront OrderedCollection 0 9
-src at 10138 10406
+src at 10835 11103
 lines 0 3 8 4 23 5 57 6 77 7 87 8
 temps n k
 code 06001c000009010d0701050104021a03080f040109000d0500050104051a06000501060206011a070104051a06001a0600060006010f08040d0501060206011a070104051a06001a06000a020d050104051a06000a010d05000a000d12
@@ -6482,7 +6493,7 @@ sym primReplaceFrom:to:with:startingAt:
 end
 method i
 cm 1 0 4 0 addAll: OrderedCollection 0 2
-src at 10409 10481
+src at 11106 11178
 lines 0 1
 temps aCollection
 code 050017000f01010d05001112
@@ -6498,7 +6509,7 @@ sym do:
 end
 method i
 cm 2 0 8 0 add:beforeIndex: OrderedCollection 0 11
-src at 10527 10900
+src at 11224 11597
 lines 0 2 32 3 54 4 64 5 84 6 117 7 137 8
 temps x i
 code 05010400001c010004001a02000f030215170001141f000005010f040111010d060206001c01001a0506153400000f0600143500010d060204001a02000a020d060105011a020004001a070106021a08021573000600060105011a020006020600060105011a020004001a07010f0904147400010d0600060105011a020004001a070105001c0a020d05001112
@@ -6516,7 +6527,7 @@ sym at:put:
 end
 method i
 cm 1 1 8 0 removeIndex: OrderedCollection 0 10
-src at 10903 11263
+src at 11600 11960
 lines 0 3 27 4 47 5 67 6 105 7 114 8 124 9
 temps i x
 code 05000400001c01000f020215120001141a000005000f030111010d0600060105001a040004001a05011c060109010d060105001a040004001a050106021a07021567000600060105001a040004001a0501060204001a05010600060105001a04000f0804146800010d06000602011c09020d060204001a05010a020d05011112
@@ -6533,7 +6544,7 @@ sym at:put:
 end
 method i
 cm 0 0 4 0 removeAll OrderedCollection 0 2
-src at 11266 11292
+src at 11963 11989
 lines 0 1
 temps
 code 0004000f01010d12
@@ -6542,7 +6553,7 @@ sym init:
 end
 method i
 cm 0 1 5 0 removeFirst OrderedCollection 0 9
-src at 11295 11615
+src at 11992 12312
 lines 0 3 20 4 30 5 39 6 49 8 73 9
 temps x
 code 000f00001512000004010f02011101141300010d060006011c030109000d06000601011c04020d060104051a06000a010d060106021a070315470004050a010d04080a02144800010d05001112
@@ -6558,7 +6569,7 @@ int 0
 end
 method i
 cm 0 1 5 0 removeLast OrderedCollection 0 7
-src at 11618 11818
+src at 12315 12515
 lines 0 3 20 4 30 5 39 6 49 7
 temps x
 code 000f00001512000004010f02011101141300010d060006021c030109000d06000602011c04020d060204051a06010a020d05001112
@@ -6572,7 +6583,7 @@ sym -
 end
 method i
 cm 2 2 4 0 remove:ifAbsent: OrderedCollection 0 8
-src at 11821 11960
+src at 12518 12657
 lines 0 1 5 2 22 3 67 4
 temps x aBlock i
 code 040009020d001c010009030d050205031a02041541000005021c030105001a04061532000005020f05010d05001101143300010d050204001a060009020d140c00010d05010f07001112
@@ -6587,7 +6598,7 @@ sym value
 end
 method i
 cm 1 0 5 0 remove: OrderedCollection 0 2
-src at 11963 12035
+src at 12660 12732
 lines 0 1
 temps x
 code 00050017000f01021112
@@ -6604,7 +6615,7 @@ sym remove:ifAbsent:
 end
 method i
 cm 1 1 5 0 do: OrderedCollection 0 5
-src at 12038 12159
+src at 12735 12856
 lines 0 3 5 4
 temps aBlock i
 code 060109010d050106021a00041529000500060005011c01010f02010d050104031a040009010d140500010d12
@@ -6616,7 +6627,7 @@ sym +
 end
 method i
 cm 0 0 4 0 first OrderedCollection 0 2
-src at 12162 12183
+src at 12859 12880
 lines 0 1
 temps
 code 0004001c01011112
@@ -6625,7 +6636,7 @@ sym at:
 end
 method i
 cm 0 0 4 0 last OrderedCollection 0 2
-src at 12186 12214
+src at 12883 12911
 lines 0 1
 temps
 code 00001c00001c01011112
@@ -6634,14 +6645,14 @@ sym at:
 end
 method i
 cm 0 0 3 -1 asOrderedCollection OrderedCollection 0 0
-src at 12217 12246
+src at 12914 12943
 lines 0 1
 temps
 code 001112
 end
 method i
 cm 0 1 7 0 asArray OrderedCollection 0 5
-src at 12249 12385
+src at 12946 13082
 lines 0 3 12 4 28 5
 temps r
 code 0700001c01000f020109000d05000403001c0100060006010f04040d05001112
@@ -6653,7 +6664,7 @@ sym primReplaceFrom:to:with:startingAt:
 end
 method i
 cm 1 0 3 0 copyEmpty: OrderedCollection 0 2
-src at 12388 12420
+src at 13085 13117
 lines 0 1
 temps n
 code 001c00000f01001112
@@ -6662,7 +6673,7 @@ sym new
 end
 method i
 cm 4 3 6 0 primReplaceFrom:to:with:startingAt: OrderedCollection 0 8
-src at 12423 12641
+src at 13120 13338
 lines 0 3 5 4 25 5 47 6
 temps start stop src srcStart j i
 code 050309040d050009050d050109060d050505061a00041554000505001c01001a0203152d0000010f0301142e00010d000505050205041c04011c05020d050404061a070009040d050504061a070009050d140f00010d12
@@ -6677,7 +6688,7 @@ sym +
 end
 method i
 cm 2 3 5 0 copyFrom:to: OrderedCollection 0 7
-src at 12644 12774
+src at 13341 13471
 lines 0 3 8 4 55 5
 temps start stop r i
 code 07000f010009020d050009030d050109040d050305041a020415350005020005031c03010f04010d050304051a060009030d141200010d05021112
@@ -6691,7 +6702,7 @@ sym +
 end
 method i
 cm 0 1 4 0 reverse OrderedCollection 0 4
-src at 12777 12858
+src at 13474 13555
 lines 0 1
 temps r
 code 07000f010009000d0017020f03010d05001112
@@ -6709,7 +6720,7 @@ sym reverseDo:
 end
 method i
 cm 1 2 5 0 reverseDo: OrderedCollection 0 7
-src at 12861 12943
+src at 13558 13640
 lines 0 1
 temps aBlock i
 code 001c000009010d040109020d050105021a0205152f0005000005011c03010f04010d050104051a060009010d140c00010d12
@@ -6723,7 +6734,7 @@ sym +
 end
 method i
 cm 1 1 4 0 , OrderedCollection 0 2
-src at 12946 12999
+src at 13643 13696
 lines 0 1
 temps other r
 code 000f000009010d050105000f01010d05011112
@@ -6732,7 +6743,7 @@ sym addAll:
 end
 method i
 cm 0 1 4 0 copy OrderedCollection 0 4
-src at 13002 13073
+src at 13699 13770
 lines 0 1
 temps r
 code 07000f010009000d0017020f03010d05001112
@@ -6750,7 +6761,7 @@ sym do:
 end
 method i
 cm 1 2 4 0 indexOf: OrderedCollection 0 7
-src at 13076 13151
+src at 13773 13848
 lines 0 1
 temps x i
 code 040009010d001c010009020d050105021a0204153a000005011c030105001a0406152b0005011101142c00010d050104001a050009010d140c00010d04061112
@@ -6764,7 +6775,7 @@ int 0
 end
 method i
 cm 1 2 5 0 = OrderedCollection 0 8
-src at 13154 13361
+src at 13851 14058
 lines 0 2 18 3 46 4 105 5
 temps other i
 code 050007000f0101150e00011411000311010d001c020005001c02001a0306152500011428000311010d040409010d001c020009020d050105021a05041567000005011c0601050005011c06011a0306155600011459000311010d050104041a070009010d143500010d021112
@@ -6779,7 +6790,7 @@ sym +
 end
 method i
 cm 1 1 4 0 collect: OrderedCollection 0 4
-src at 13364 13462
+src at 14061 14159
 lines 0 1
 temps aBlock r
 code 07000f010009010d0017020f03010d05011112
@@ -6798,7 +6809,7 @@ sym do:
 end
 method i
 cm 1 3 6 0 sort: OrderedCollection 0 8
-src at 13465 13572
+src at 14162 14269
 lines 0 1
 temps aBlock a i
 code 000f000009010d050105000f01010d040209020d05011c030009030d050205031a0404154100000502050105021c05011c06020d050204021a070009020d141c00010d12
@@ -6813,7 +6824,7 @@ sym +
 end
 method i
 cm 0 0 4 0 sort OrderedCollection 0 2
-src at 13575 13612
+src at 14272 14309
 lines 0 1
 temps
 code 0017000f01011112
@@ -6829,7 +6840,7 @@ sym sort:
 end
 method i
 cm 1 2 5 0 doWithIndex: OrderedCollection 0 6
-src at 13615 13701
+src at 14312 14398
 lines 0 1
 temps aBlock i
 code 040009010d001c010009020d050105021a020415310005000005011c030105010f04020d050104001a050009010d140c00010d12
@@ -6842,7 +6853,7 @@ sym +
 end
 method i
 cm 1 2 6 0 keysAndValuesDo: OrderedCollection 0 6
-src at 13704 13794
+src at 14401 14491
 lines 0 1
 temps aBlock i
 code 040009010d001c010009020d050105021a0204153100050005010005011c03010f04020d050104001a050009010d140c00010d12
@@ -6855,7 +6866,7 @@ sym +
 end
 method i
 cm 2 2 6 0 with:do: OrderedCollection 0 6
-src at 13797 13898
+src at 14494 14595
 lines 0 1
 temps other aBlock i
 code 040009020d001c010009030d050205031a020415360005010005021c0301050005021c03010f04020d050204001a050009020d140c00010d12
@@ -6868,18 +6879,18 @@ sym +
 end
 method i
 cm 0 0 4 0 isEmpty OrderedCollection 0 1
-src at 13901 13936
+src at 14598 14633
 lines 0 1
 temps
 code 060206011a00021112
 sym <
 end
 endclass
-class define SortedCollection OrderedCollection 393 -
+class define SortedCollection OrderedCollection 406 -
 ivars sortBlock
 method c
 cm 1 0 4 0 sortBlock: SortedCollection 1 2
-src at 14316 14368
+src at 15013 15065
 lines 0 1
 temps aBlock
 code 000f000005000f01011112
@@ -6888,7 +6899,7 @@ sym setSortBlock:
 end
 method i
 cm 1 0 4 0 init: SortedCollection 0 3
-src at 14371 14453
+src at 15068 15150
 lines 0 1
 temps n
 code 0005001000010d06030f010015160017020a03141700010d12
@@ -6905,21 +6916,21 @@ end
 end
 method i
 cm 1 0 3 -1003 setSortBlock: SortedCollection 0 0
-src at 14456 14500
+src at 15153 15197
 lines 0 1
 temps aBlock
 code 05000a030d12
 end
 method i
 cm 0 0 3 -5 sortBlock SortedCollection 0 0
-src at 14503 14527
+src at 15200 15224
 lines 0 1
 temps
 code 06031112
 end
 method i
 cm 1 0 3 0 sortBlock: SortedCollection 0 1
-src at 14589 14643
+src at 15286 15340
 lines 0 1
 temps aBlock
 code 05000a030d000f00000d12
@@ -6927,7 +6938,7 @@ sym reSort
 end
 method i
 cm 1 3 6 0 indexForInserting: SortedCollection 0 9
-src at 14732 14988
+src at 15429 15685
 lines 0 3 17 4 27 5 42 6 91 7
 temps x lo hi mid
 code 040009010d001c010004001a020009020d050105021a0302155900050105021a020004041c050109030d06030600060105031a020004001a06011c070105000f0802155100050304001a02000901145500050309020d141100010d05011112
@@ -6943,7 +6954,7 @@ sym value:value:
 end
 method i
 cm 1 0 6 0 add: SortedCollection 0 2
-src at 14991 15056
+src at 15688 15753
 lines 0 1
 temps x
 code 0005000005000f00011001021112
@@ -6952,7 +6963,7 @@ sym add:beforeIndex:
 end
 method i
 cm 1 2 5 0 includes: SortedCollection 0 7
-src at 15230 15464
+src at 15927 16161
 lines 0 3 14 4 24 5 33 6 51 7 71 8 86 9
 temps x i e
 code 0005000f000104011a020109010d050104011a03051554000005011c040109020d050205001a0506153100021101143200010d0603050005020f0602154300011446000311010d050104011a020109010d140e00010d031112
@@ -6966,7 +6977,7 @@ sym value:value:
 end
 method i
 cm 1 0 4 0 addAll: SortedCollection 0 7
-src at 15540 15735
+src at 16237 16432
 lines 0 2 30 3 38 4 43 5
 temps aCollection
 code 05001c000004011a0202151c00050017030f04010d05001101141d00010d050017050f04010d000f06000d05001112
@@ -6994,7 +7005,7 @@ sym reSort
 end
 method i
 cm 1 0 5 0 appendUnsorted: SortedCollection 0 6
-src at 15738 15872
+src at 16435 16569
 lines 0 2 22 3 32 4
 temps x
 code 060206001c00001a0106151400000f0200141500010d060204031a04000a020d0600060205001c05020d12
@@ -7007,7 +7018,7 @@ sym at:put:
 end
 method i
 cm 0 3 6 0 reSort SortedCollection 0 9
-src at 15875 16015
+src at 16572 16712
 lines 0 3 7 4 20 5
 temps a i
 code 000f000009000d050006030f01010d040209010d05001c030009020d050105021a0404154c000600060105011a050004021a0601050005011c07011c08020d050104021a050009010d141c00010d12
@@ -7023,7 +7034,7 @@ sym at:put:
 end
 method i
 cm 1 0 4 0 sort: SortedCollection 0 1
-src at 16018 16057
+src at 16715 16754
 lines 0 1
 temps aBlock
 code 0005000f00010d12
@@ -7031,7 +7042,7 @@ sym sortBlock:
 end
 method i
 cm 0 0 3 0 sort SortedCollection 0 1
-src at 16060 16080
+src at 16757 16777
 lines 0 1
 temps
 code 000f00000d12
@@ -7039,7 +7050,7 @@ sym reSort
 end
 method i
 cm 1 0 3 0 addFirst: SortedCollection 0 1
-src at 16083 16123
+src at 16780 16820
 lines 0 1
 temps x
 code 000f00001112
@@ -7047,7 +7058,7 @@ sym shouldNotImplement
 end
 method i
 cm 1 0 3 0 addLast: SortedCollection 0 1
-src at 16126 16165
+src at 16823 16862
 lines 0 1
 temps x
 code 000f00001112
@@ -7055,7 +7066,7 @@ sym shouldNotImplement
 end
 method i
 cm 2 0 3 0 add:beforeIndex: SortedCollection 0 1
-src at 16168 16218
+src at 16865 16915
 lines 0 1
 temps x i
 code 000f00001112
@@ -7063,7 +7074,7 @@ sym shouldNotImplement
 end
 method i
 cm 2 0 3 0 at:put: SortedCollection 0 1
-src at 16221 16262
+src at 16918 16959
 lines 0 1
 temps i x
 code 000f00001112
@@ -7071,7 +7082,7 @@ sym shouldNotImplement
 end
 method i
 cm 1 0 4 0 copyEmpty: SortedCollection 0 2
-src at 16265 16314
+src at 16962 17011
 lines 0 1
 temps n
 code 001c000006030f01011112
@@ -7080,7 +7091,7 @@ sym sortBlock:
 end
 method i
 cm 0 1 4 0 copy SortedCollection 0 4
-src at 16317 16403
+src at 17014 17100
 lines 0 1
 temps r
 code 00001c00000f010109000d0017020f03010d05001112
@@ -7098,7 +7109,7 @@ sym do:
 end
 method i
 cm 0 0 5 0 median SortedCollection 0 6
-src at 16406 16445
+src at 17103 17142
 lines 0 1
 temps
 code 00001c000004011a020004031c04011c05011112
@@ -7110,10 +7121,10 @@ sym //
 sym at:
 end
 endclass
-class define EmptySlot Object 458 -
+class define EmptySlot Object 471 -
 method i
 cm 1 0 4 0 printOn: EmptySlot 0 2
-src at 16999 17054
+src at 17696 17751
 lines 0 1
 temps aStream
 code 050004000f01010d12
@@ -7121,12 +7132,12 @@ str 616e20456d707479536c6f74
 sym nextPutAll:
 end
 endclass
-class define Dictionary Collection 460 -
+class define Dictionary Collection 473 -
 ivars keys values count
 cvar Empty
 cm 0 0 3 0 doit UndefinedObject 0 2
 src -
-lines 0 462
+lines 0 475
 temps
 code 07000f010011
 global EmptySlot
@@ -7134,7 +7145,7 @@ sym new
 end
 method c
 cm 0 0 4 0 new Dictionary 1 3
-src at 17164 17194
+src at 17861 17891
 lines 0 1
 temps
 code 000f000004010f02011112
@@ -7144,7 +7155,7 @@ sym init:
 end
 method c
 cm 1 1 5 0 new: Dictionary 1 6
-src at 17217 17303
+src at 17914 18000
 lines 0 1
 temps n c
 code 040009010d0501050004011a02081a0302152100050104011a020809010d140500010d000f040005010f05011112
@@ -7157,7 +7168,7 @@ sym init:
 end
 method i
 cm 1 0 5 0 init: Dictionary 0 5
-src at 17306 17389
+src at 18003 18086
 lines 0 1
 temps n
 code 0700050007010f02020a000d070005000f03010a010d04040a020d12
@@ -7169,14 +7180,14 @@ int 0
 end
 method i
 cm 0 0 3 -4 size Dictionary 0 0
-src at 17392 17407
+src at 18089 18104
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 0 0 3 0 capacity Dictionary 0 1
-src at 17410 17433
+src at 18107 18130
 lines 0 1
 temps
 code 06001c00001112
@@ -7184,7 +7195,7 @@ sym size
 end
 method i
 cm 1 0 3 0 hashOf: Dictionary 0 1
-src at 17488 17509
+src at 18185 18206
 lines 0 1
 temps k
 code 05000f00001112
@@ -7192,7 +7203,7 @@ sym hash
 end
 method i
 cm 2 0 4 0 key:matches: Dictionary 0 1
-src at 17512 17540
+src at 18209 18237
 lines 0 1
 temps a b
 code 050005011a00061112
@@ -7200,7 +7211,7 @@ sym =
 end
 method i
 cm 1 0 4 0 homeOf: Dictionary 0 9
-src at 17598 17675
+src at 18295 18372
 lines 0 1
 temps k
 code 0005000f000104011c020104031a040806001c05001c060104071a08001112
@@ -7216,7 +7227,7 @@ sym +
 end
 method i
 cm 1 3 4 0 slotFor: Dictionary 0 13
-src at 17949 18137
+src at 18646 18834
 lines 0 3 8 4 36 5 87 6
 temps k i e n
 code 06001c000009030d05000f010004021c030104041a050805031c060104071a080009010d060005011c09010902070a1a0b09163f00050205001a0c0614400002165500050105031c060104071a080009010d142400010d05011112
@@ -7236,7 +7247,7 @@ sym =
 end
 method i
 cm 0 4 6 0 grow Dictionary 0 11
-src at 18140 18318
+src at 18837 19015
 lines 0 3 10 4 30 5
 temps ok ov i
 code 060009000d060109010d0005001c000004011a02080f03010d040409020d05001c000009030d050205031a0504156300050005021c060107071a08091543000114550000050005021c0601050105021c06011c09020d050204041a0a0009020d142600010d12
@@ -7254,7 +7265,7 @@ sym +
 end
 method i
 cm 0 4 6 0 rehash Dictionary 0 9
-src at 18422 18598
+src at 19119 19295
 lines 0 3 10 4 25 5
 temps ok ov i
 code 060009000d060109010d0005001c00000f01010d040209020d05001c000009030d050205031a0304155e00050005021c040107051a0609153e000114500000050005021c0401050105021c04011c07020d050204021a080009020d142100010d12
@@ -7270,7 +7281,7 @@ sym +
 end
 method i
 cm 1 0 5 0 add: Dictionary 0 3
-src at 18642 18732
+src at 19339 19429
 lines 0 1
 temps anAssociation
 code 0005000f000005000f01001c02020d05001112
@@ -7280,7 +7291,7 @@ sym at:put:
 end
 method i
 cm 2 1 5 0 at:put: Dictionary 0 12
-src at 18735 18944
+src at 19432 19641
 lines 0 3 27 4 36 5 75 6 85 7
 temps k v i
 code 060204001a010806001c02001a0305151900000f0400141a00010d0005000f050109020d060005021c060107071a0809154900060204091a0a000a020d0600050205001c0b02144a00010d0601050205011c0b020d05011112
@@ -7299,7 +7310,7 @@ sym at:put:
 end
 method i
 cm 2 1 4 0 at:ifAbsent: Dictionary 0 5
-src at 18947 19080
+src at 19644 19777
 lines 0 3 9 4 36 5
 temps k aBlock i
 code 0005000f000109020d060005021c010107021a030915220005010f04001101142300010d060105021c01011112
@@ -7311,7 +7322,7 @@ sym value
 end
 method i
 cm 1 1 4 0 at: Dictionary 0 6
-src at 19083 19214
+src at 19780 19911
 lines 0 3 9 4 37 5
 temps k i
 code 0005000f000109010d060005011c010107021a03091523000004040f05011101142400010d060105011c01011112
@@ -7324,7 +7335,7 @@ sym error:
 end
 method i
 cm 2 0 5 0 at:ifAbsentPut: Dictionary 0 2
-src at 19217 19299
+src at 19914 19996
 lines 0 1
 temps k aBlock
 code 00050017000f01021112
@@ -7341,7 +7352,7 @@ sym at:ifAbsent:
 end
 method i
 cm 1 0 5 0 includesKey: Dictionary 0 4
-src at 19302 19391
+src at 19999 20088
 lines 0 1
 temps k
 code 06000005000f00011c010107021a030915170003141800021112
@@ -7352,7 +7363,7 @@ sym ==
 end
 method i
 cm 1 0 5 0 removeKey: Dictionary 0 2
-src at 19394 19469
+src at 20091 20166
 lines 0 1
 temps k
 code 00050017000f01021112
@@ -7369,7 +7380,7 @@ sym removeKey:ifAbsent:
 end
 method i
 cm 2 5 6 0 removeKey:ifAbsent: Dictionary 0 15
-src at 19651 20341
+src at 20348 21038
 lines 0 3 9 4 36 5 46 6 54 7 83 8 88 9 118 10 132 12 190 13 220 14 239 15 253 16
 temps k aBlock i j h r n
 code 0005000f000109020d060005021c010107021a030915220005010f04001101142300010d060105021c010109050d06001c050009060d0600050207021c06020d06010502011c06020d060204071a08010a020d050209030d050305061c090104071a0a0009030d060005031c010107021a030916fb0000060005031c01010f0b0109040d050205031a0c0215a600050405021a0d0416a200050405031a0e0314a3000214bb00050405021a0d0415ba00050405031a0e0314bb000315f60006000502060005031c01011c06020d06010502060105031c01011c06020d0600050307021c06020d06010503011c06020d0503090214f700010d145800010d05051112
@@ -7391,7 +7402,7 @@ sym >
 end
 method i
 cm 1 2 6 0 keysAndValuesDo: Dictionary 0 8
-src at 20344 20486
+src at 21041 21183
 lines 0 1 5 2
 temps aBlock i
 code 040009010d06001c010009020d050105021a0204154b00060005011c030107041a0509152a0001143d000500060005011c0301060105011c03010f06020d050104001a070009010d140d00010d12
@@ -7406,7 +7417,7 @@ sym +
 end
 method i
 cm 1 0 4 0 do: Dictionary 0 2
-src at 20489 20551
+src at 21186 21248
 lines 0 1
 temps aBlock
 code 0017000f01010d12
@@ -7422,7 +7433,7 @@ sym keysAndValuesDo:
 end
 method i
 cm 1 0 4 0 keysDo: Dictionary 0 2
-src at 20554 20620
+src at 21251 21317
 lines 0 1
 temps aBlock
 code 0017000f01010d12
@@ -7438,7 +7449,7 @@ sym keysAndValuesDo:
 end
 method i
 cm 0 1 4 0 keys Dictionary 0 4
-src at 20623 20698
+src at 21320 21395
 lines 0 1
 temps r
 code 07000f010009000d0017020f03010d05001112
@@ -7456,7 +7467,7 @@ sym keysDo:
 end
 method i
 cm 0 1 4 0 values Dictionary 0 4
-src at 20701 20774
+src at 21398 21471
 lines 0 1
 temps r
 code 07000f010009000d0017020f03010d05001112
@@ -7474,7 +7485,7 @@ sym do:
 end
 method i
 cm 1 0 4 0 associationsDo: Dictionary 0 2
-src at 20777 20856
+src at 21474 21553
 lines 0 1
 temps aBlock
 code 0017000f01010d12
@@ -7491,7 +7502,7 @@ sym keysAndValuesDo:
 end
 method i
 cm 1 0 5 0 printOn: Dictionary 0 8
-src at 20859 21053
+src at 21556 21750
 lines 0 2 20 3 27 4
 temps aStream
 code 05000e001c00000f01000f02010d04030f02010d0017040f05010d050004060f07010d12
@@ -7515,11 +7526,11 @@ char 41
 sym nextPut:
 end
 endclass
-class define Set Collection 555 -
+class define Set Collection 568 -
 ivars dict
 method c
 cm 0 0 3 0 new Set 1 2
-src at 21110 21137
+src at 21807 21834
 lines 0 1
 temps
 code 000f00000f01001112
@@ -7528,7 +7539,7 @@ sym init
 end
 method i
 cm 0 0 3 0 dictionaryClass Set 0 1
-src at 21214 21245
+src at 21911 21942
 lines 0 1
 temps
 code 07001112
@@ -7536,7 +7547,7 @@ global Dictionary
 end
 method i
 cm 0 0 3 0 init Set 0 2
-src at 21248 21289
+src at 21945 21986
 lines 0 1
 temps
 code 000f00000f01000a000d12
@@ -7545,7 +7556,7 @@ sym new
 end
 method i
 cm 0 0 3 0 size Set 0 1
-src at 21292 21311
+src at 21989 22008
 lines 0 1
 temps
 code 06001c00001112
@@ -7553,7 +7564,7 @@ sym size
 end
 method i
 cm 1 0 5 0 add: Set 0 1
-src at 21314 21346
+src at 22011 22043
 lines 0 1
 temps x
 code 0600050005001c00020d05001112
@@ -7561,7 +7572,7 @@ sym at:put:
 end
 method i
 cm 1 0 4 0 addAll: Set 0 2
-src at 21349 21391
+src at 22046 22088
 lines 0 1
 temps c
 code 050017000f01010d05001112
@@ -7577,7 +7588,7 @@ sym do:
 end
 method i
 cm 1 0 4 0 includes: Set 0 1
-src at 21394 21430
+src at 22091 22127
 lines 0 1
 temps x
 code 060005000f00011112
@@ -7585,7 +7596,7 @@ sym includesKey:
 end
 method i
 cm 1 0 4 0 remove: Set 0 1
-src at 21433 21465
+src at 22130 22162
 lines 0 1
 temps x
 code 060005000f00011112
@@ -7593,7 +7604,7 @@ sym removeKey:
 end
 method i
 cm 2 0 5 0 remove:ifAbsent: Set 0 1
-src at 21468 21534
+src at 22165 22231
 lines 0 1
 temps x aBlock
 code 0600050005010f00021112
@@ -7601,17 +7612,17 @@ sym removeKey:ifAbsent:
 end
 method i
 cm 1 0 4 0 do: Set 0 1
-src at 21537 21571
+src at 22234 22268
 lines 0 1
 temps aBlock
 code 060005000f00010d12
 sym keysDo:
 end
 endclass
-class define IdentityDictionary Dictionary 573 -
+class define IdentityDictionary Dictionary 586 -
 method i
 cm 1 0 3 0 hashOf: IdentityDictionary 0 1
-src at 21883 21912
+src at 22580 22609
 lines 0 1
 temps k
 code 05000f00001112
@@ -7619,7 +7630,7 @@ sym identityHash
 end
 method i
 cm 2 0 4 0 key:matches: IdentityDictionary 0 1
-src at 21915 21944
+src at 22612 22641
 lines 0 1
 temps a b
 code 050005011a00091112
@@ -7627,7 +7638,7 @@ sym ==
 end
 method i
 cm 1 3 4 0 slotFor: IdentityDictionary 0 12
-src at 21947 22144
+src at 22644 22841
 lines 0 3 8 4 36 5 87 6
 temps k i e n
 code 06001c000009030d05000f010004021c030104041a050805031c060104071a080009010d060005011c09010902070a1a0b09163f00050205001a0b0914400002165500050105031c060104071a080009010d142400010d05011112
@@ -7645,10 +7656,10 @@ cvar Dictionary Empty
 sym ==
 end
 endclass
-class define IdentitySet Set 586 -
+class define IdentitySet Set 599 -
 method i
 cm 0 0 3 0 dictionaryClass IdentitySet 0 1
-src at 22208 22247
+src at 22905 22944
 lines 0 1
 temps
 code 07001112
@@ -173283,7 +173294,7 @@ sym owner
 sym run:
 end
 endclass
-file 91-pixels.st 18155 54539106
+file 91-pixels.st 18510 768324615
 class define PixelCache Object 14 -
 ivars tables limits
 cvar Recent
@@ -174222,11 +174233,11 @@ end
 sym to:by:do:
 end
 method i
-cm 4 13 7 0 copy:rect:toX:y: Form 0 23
-src at 11119 12074
-lines 0 3 13 5 55 6 84 7 100 8 154 9 190 10 219 14 224 15 229 16 282 17 333 18
-temps src srcRect x y s dx dy d srcStride dstStride n rows down i - i
-code 050105000f00000f010109040d050205040f020005010f02001a03011a040009050d050305040f050005010f05001a03011a040009060d07060505050605040f070005040f08000f0904000f00000f010109070d05070f0a00156200001101146300010d070605040f020005070f020005051a03011a040005040f050005070f050005061a03011a040005070f070005070f08000f090409040d05000f0700040b1a0c0809080d0600040b1a0c0809090d05070f0700040b1a0c08090a0d0500001a0d0915d70005070f050005040f05001a0e0314d80003090c0d170f090b0d050c151a0105070f080004101a0301090d0d0411090e0d050d050e1a1205151601050b050d0f13010d050d04141a0400090d0d14f70001144c010411090f0d05070f080004101a030109100d050f05101a1504154b01050b050f0f13010d050f04101a0400090f0d142c01010d0005070f16010d12
+cm 4 12 7 0 copy:rect:toX:y: Form 0 20
+src at 11119 12429
+lines 0 3 13 5 55 6 84 7 100 8 154 9 190 10 219 14 235 15 266 16 297 17 302 18 342 19 366 20 376 21 386 22 405 23 440 24
+temps src srcRect x y s dx dy d srcStride dstStride n rows down sb so do
+code 050105000f00000f010109040d050205040f020005010f02001a03011a040009050d050305040f050005010f05001a03011a040009060d07060505050605040f070005040f08000f0904000f00000f010109070d05070f0a00156200001101146300010d070605040f020005070f020005051a03011a040005040f050005070f050005061a03011a040005070f070005070f08000f090409040d05000f0700040b1a0c0809080d0600040b1a0c0809090d05070f0700040b1a0c08090a0d0500001a0d0915d70005070f050005040f05001a0e0314d80003090c0d05000f0f00090d0d05070f0800090b0d05040f050005081a0c0805040f0200040b1a0c081a040004101a0400090e0d05070f050005091a0c0805070f0200040b1a0c081a040004101a0400090f0d050c156c01050e050b04101a030105081a0c081a0400090e0d050f050b04101a030105091a0c081a0400090f0d041105081a030109080d041105091a03010909146d01010d050a04101a0301090a0d050b04111a0e0315b6010602050f050f050a1a0400050d050e0f12040d050e05081a0400090e0d050f05091a0400090f0d050b04101a0301090b0d147801010d0005070f13010d12
 sym bounds
 sym intersect:
 sym left
@@ -174242,32 +174253,15 @@ int 4
 sym *
 sym ==
 sym >
-block
-cm 1 2 8 0 . Form 0 8
-src -
-lines 0 12 34 13 68 14
-temps i so do
-code 0801040f000005001a01000801081a02080801040f030004041a02081a010009010d0801070f000005001a01000801091a02080801070f030004041a02081a010009020d0602050204051a0100050208010a1a01000801000f0600050104051a01000f070413
-sym top
-sym +
-sym *
-sym left
-int 4
-int 1
 sym bits
-sym primReplaceFrom:to:with:startingAt:
-end
 int 1
 int 0
-sym >=
-sym value:
-int -1
-sym <=
+sym primReplaceFrom:to:with:startingAt:
 sym damaged:
 end
 method i
 cm 3 0 7 0 draw:atX:y: Form 0 2
-src at 12077 12147
+src at 12432 12502
 lines 0 1
 temps src x y
 code 00050005000f0000050105020f01041112
@@ -174276,7 +174270,7 @@ sym copy:rect:toX:y:
 end
 method i
 cm 1 2 7 0 copyRect: Form 0 8
-src at 12189 12353
+src at 12544 12708
 lines 0 3 12 4 30 5 43 6
 temps aRect r f
 code 0500000f00000f010109010d070205010f030005010f04000f050209020d0502000501040604060f07040d05021112
@@ -174291,7 +174285,7 @@ sym copy:rect:toX:y:
 end
 method i
 cm 3 2 8 0 scroll:dx:dy: Form 0 9
-src at 12513 12722
+src at 12868 13077
 lines 0 3 12 4 39 5
 temps aRect dx dy r src
 code 0500000f00000f010109030d0503040205011a0301040205021a03010f040205030f010109040d0000050405040f050005011a060005040f070005021a06000f08040d12
@@ -174307,7 +174301,7 @@ sym copy:rect:toX:y:
 end
 method i
 cm 1 0 4 0 samePixelsAs: Form 0 4
-src at 12762 12860
+src at 13117 13215
 lines 0 1
 temps aForm
 code 060005000f00001a0106152b00060105000f02001a0106152700060205000f03001a010614280003142c00031112
@@ -174318,7 +174312,7 @@ sym bits
 end
 method i
 cm 0 0 4 0 digest Form 0 2
-src at 12928 12964
+src at 13283 13319
 lines 0 1
 temps
 code 070006020f01011112
@@ -174327,7 +174321,7 @@ sym hexDigestOf:
 end
 method i
 cm 1 5 7 0 asciiWith: Form 0 17
-src at 13061 13349
+src at 13416 13704
 lines 0 3 18 4 43 5 99 6 144 7
 temps aDictionary s yy - xx
 code 070007010f02000f030109010d040409020d060104051a060109030d050205031a0704158e00040409040d060004051a060109050d050405051a07041561000501050000050405020f080217090f0a020f0b010d050404051a0c0009040d143500010d0502060104051a06011a0d02157f000501070e0f0f000f0b01148000010d050204051a0c0009020d141c00010d05010f10001112
@@ -174358,7 +174352,7 @@ sym contents
 end
 method i
 cm 0 6 7 0 histogram Form 0 11
-src at 13414 13610
+src at 13769 13965
 lines 0 3 13 4 121 5
 temps d yy - xx - c
 code 07000f010009000d040209010d060104031a040109020d050105021a0504157700040209030d060004031a040109040d050305041a050415680000050305010f060209050d050005050500050517070f080204031a09001c0a020d050304031a090009030d143000010d050104031a090009010d141700010d05001112
@@ -174383,7 +174377,7 @@ sym at:put:
 end
 method i
 cm 1 0 5 0 printOn: Form 0 6
-src at 13613 13716
+src at 13968 14071
 lines 0 1
 temps aStream
 code 05000e04000f01010d0e06000f02010d0e04030f04010d0e06010f02010d04050f04010d12
@@ -174395,11 +174389,11 @@ sym nextPut:
 char 41
 end
 endclass
-class define PixelCanvas Object 298 -
+class define PixelCanvas Object 304 -
 ivars form ox oy clip
 method c
 cm 1 0 7 0 on: PixelCanvas 1 4
-src at 14008 14080
+src at 14363 14435
 lines 0 1
 temps aForm
 code 000f000005000401040105000f02000f03041112
@@ -174410,42 +174404,42 @@ sym setForm:x:y:clip:
 end
 method i
 cm 4 0 3 0 setForm:x:y:clip: PixelCanvas 0 0
-src at 14083 14154
+src at 14438 14509
 lines 0 1
 temps f x y r
 code 05000a000d05010a010d05020a020d05030a030d12
 end
 method i
 cm 0 0 3 -2 form PixelCanvas 0 0
-src at 14157 14171
+src at 14512 14526
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -3 originX PixelCanvas 0 0
-src at 14174 14189
+src at 14529 14544
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 3 -4 originY PixelCanvas 0 0
-src at 14192 14207
+src at 14547 14562
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 0 0 3 -5 clip PixelCanvas 0 0
-src at 14210 14224
+src at 14565 14579
 lines 0 1
 temps
 code 06031112
 end
 method i
 cm 0 0 4 0 width PixelCanvas 0 4
-src at 14227 14262
+src at 14582 14617
 lines 0 1
 temps
 code 06030f000006011a010104020f03011112
@@ -174456,7 +174450,7 @@ sym max:
 end
 method i
 cm 0 0 4 0 height PixelCanvas 0 4
-src at 14265 14302
+src at 14620 14657
 lines 0 1
 temps
 code 06030f000006021a010104020f03011112
@@ -174467,7 +174461,7 @@ sym max:
 end
 method i
 cm 0 0 7 0 bounds PixelCanvas 0 5
-src at 14305 14369
+src at 14660 14724
 lines 0 1
 temps
 code 070004010401000f0200000f03000f04041112
@@ -174479,14 +174473,14 @@ sym x:y:width:height:
 end
 method i
 cm 0 0 3 -1000001 isPixel PixelCanvas 0 0
-src at 14372 14389
+src at 14727 14744
 lines 0 1
 temps
 code 021112
 end
 method i
 cm 1 0 12 0 sub: PixelCanvas 0 11
-src at 14462 14631
+src at 14817 14986
 lines 0 2 27 3
 temps r
 code 07000f01000600060105000f02001a0300060205000f04001a030006030705060105000f02001a0300060205000f04001a030005000f060005000f07000f08040f09010f0a041112
@@ -174504,7 +174498,7 @@ sym setForm:x:y:clip:
 end
 method i
 cm 1 0 5 0 toForm: PixelCanvas 0 2
-src at 14689 14744
+src at 15044 15099
 lines 0 1
 temps r
 code 0500060106020f000206030f01011112
@@ -174513,7 +174507,7 @@ sym intersect:
 end
 method i
 cm 2 0 6 0 visibleX:y: PixelCanvas 0 2
-src at 14747 14801
+src at 15102 15156
 lines 0 1
 temps x y
 code 0603050006011a0000050106021a00000f01021112
@@ -174522,7 +174516,7 @@ sym containsX:y:
 end
 method i
 cm 2 0 5 0 fill:color: PixelCanvas 0 2
-src at 14805 14862
+src at 15160 15217
 lines 0 1
 temps r c
 code 06000005000f000105010f01020d12
@@ -174531,7 +174525,7 @@ sym fill:color:
 end
 method i
 cm 5 0 8 0 fillX:y:width:height:color: PixelCanvas 0 3
-src at 14865 14966
+src at 15220 15321
 lines 0 1
 temps x y w h c
 code 00070005000501050205030f010405040f02020d12
@@ -174541,7 +174535,7 @@ sym fill:color:
 end
 method i
 cm 1 0 5 0 clear: PixelCanvas 0 2
-src at 14969 15013
+src at 15324 15368
 lines 0 1
 temps c
 code 00000f000005000f01020d12
@@ -174550,7 +174544,7 @@ sym fill:color:
 end
 method i
 cm 4 0 8 0 hline:y:width:color: PixelCanvas 0 4
-src at 15016 15107
+src at 15371 15462
 lines 0 1
 temps x y w c
 code 00070005000501050204010f020405030f03020d12
@@ -174561,7 +174555,7 @@ sym fill:color:
 end
 method i
 cm 4 0 8 0 vline:y:height:color: PixelCanvas 0 4
-src at 15110 15202
+src at 15465 15557
 lines 0 1
 temps x y h c
 code 00070005000501040105020f020405030f03020d12
@@ -174572,7 +174566,7 @@ sym fill:color:
 end
 method i
 cm 4 2 8 0 wavyX:y:width:color: PixelCanvas 0 10
-src at 15372 15505
+src at 15727 15860
 lines 0 1 5 2
 temps x y w c i
 code 040009040d050204011a020109050d050405051a030415490000050005041a04000501050404051c060104071c08011a04000401040105030f09050d050404011a040009040d140f00010d12
@@ -174589,7 +174583,7 @@ sym fillX:y:width:height:color:
 end
 method i
 cm 6 1 8 0 dashX:y:width:on:off:color: PixelCanvas 0 5
-src at 15508 15695
+src at 15863 16050
 lines 0 3 5 4
 temps x y w on off c xx
 code 050009060d0506050005021a00001a010215420000050605010503050005021a000005061a02010f030105050f04040d050605031a000005041a000009060d140500010d12
@@ -174601,7 +174595,7 @@ sym hline:y:width:color:
 end
 method i
 cm 2 0 6 0 frame:color: PixelCanvas 0 2
-src at 15749 15802
+src at 16104 16157
 lines 0 1
 temps r c
 code 000500050104000f01030d12
@@ -174610,7 +174604,7 @@ sym frame:color:width:
 end
 method i
 cm 3 1 5 0 frame:color:width: PixelCanvas 0 13
-src at 15805 16100
+src at 16160 16455
 lines 0 3 31 4 45 5 59 6 78 7
 temps r c n k
 code 050205000f000005000f01000f020104031c040104051a06000f020109030d00050005030f070105010f08020d00050005030f090105010f08020d00050005030f0a0105030f0b0105010f08020d00050005030f0c0105030f0b0105010f08020d12
@@ -174630,7 +174624,7 @@ sym rightColumns:
 end
 method i
 cm 3 0 5 0 bevel:light:dark: PixelCanvas 0 10
-src at 16201 16523
+src at 16556 16878
 lines 0 2 16 3 30 4 49 5 68 6
 temps r light dark
 code 05000f0000150e00001101140f00010d00050004010f020105010f03020d00050004010f040104010f050105010f03020d00050004010f060104010f070105020f03020d00050004010f080104010f050104010f090105020f03020d12
@@ -174647,7 +174641,7 @@ sym withoutBottom:
 end
 method i
 cm 3 0 6 0 dither:color:color: PixelCanvas 0 2
-src at 16604 16683
+src at 16959 17038
 lines 0 1
 temps r a b
 code 06000005000f0001050105020f01030d12
@@ -174656,7 +174650,7 @@ sym dither:color:color:
 end
 method i
 cm 3 0 7 0 fill:pattern:phaseY: PixelCanvas 0 3
-src at 16773 16876
+src at 17128 17231
 lines 0 1
 temps r colors py
 code 06000005000f00010501040105020f02040d12
@@ -174666,7 +174660,7 @@ sym fill:pattern:phaseX:phaseY:
 end
 method i
 cm 3 1 8 0 stripes:color:every: PixelCanvas 0 10
-src at 16879 17249
+src at 17234 17604
 lines 0 3 9 5 25 6 56 7 70 8
 temps r c n f
 code 0005000f000109030d05030f0100151700001101141800010d05030f020005000f020006021a03001a040105021c050104061a070615460006000503050105020f080314700006000503050205030f020005000f020006021a03001a040105021c05011a04010f0901050105020f08030d12
@@ -174683,7 +174677,7 @@ sym withoutTop:
 end
 method i
 cm 3 0 7 0 draw:atX:y: PixelCanvas 0 2
-src at 17308 17383
+src at 17663 17738
 lines 0 1
 temps aForm x y
 code 00050005000f0000050105020f01040d12
@@ -174692,7 +174686,7 @@ sym draw:rect:atX:y:
 end
 method i
 cm 4 2 8 0 draw:rect:atX:y: PixelCanvas 0 11
-src at 17386 17727
+src at 17741 18082
 lines 0 3 26 4 42 5 106 6
 temps aForm srcRect x y d s
 code 0007000502050305010f010005010f02000f03040f040109040d05040f0500152800001101142900010d070005010f060005040f0600050206011a07001a08011a070005010f090005040f0900050306021a07001a08011a070005040f010005040f02000f030409050d06000500050505040f060005040f09000f0a040d12
@@ -174710,7 +174704,7 @@ sym copy:rect:toX:y:
 end
 method i
 cm 3 0 6 0 scroll:dx:dy: PixelCanvas 0 2
-src at 17764 17835
+src at 18119 18190
 lines 0 1
 temps r dx dy
 code 06000005000f0001050105020f01030d12
@@ -174719,7 +174713,7 @@ sym scroll:dx:dy:
 end
 method i
 cm 1 0 5 0 printOn: PixelCanvas 0 6
-src at 17838 17939
+src at 18193 18294
 lines 0 1
 temps aStream
 code 05000e04000f01010d0e06000f02010d0e0f03000d0e06030f02010d04040f05010d12
@@ -175638,7 +175632,7 @@ sym <
 int 2
 end
 endclass
-file 91-screen.st 22984 257745986
+file 91-screen.st 23225 167367724
 class extend String - 6 -
 method i
 cm 1 0 5 0 endsWith: String 0 7
@@ -176736,49 +176730,35 @@ code 000500020f00020d12
 sym clearDecorationsIn:overlays:
 end
 method i
-cm 2 1 4 0 clearDecorationsIn:overlays: Screen 0 7
-src at 13964 14478
-lines 0 3 16 4 34 5 42 6 44 9 50 10
-temps r all out
-code 06080f0000150e00001101140f00010d060817010f0201151e00011421000011010d07030f040009020d060817050f06010d05020a080d12
-sym isEmpty
-block
-cm 1 0 4 0 . Screen 0 7
-src -
-lines 0 4
-temps e
-code 050004001c01010801000f0201152a00080101162600070305000f04000f05010f060014270002142b000313
-int 3
+cm 2 7 5 0 clearDecorationsIn:overlays: Screen 0 20
+src at 14151 14719
+lines 0 3 13 4 28 5 38 6 82 8 90 9 110 10 162 11 182 12 217 13
+temps r all out n i - e j
+code 06081c000009030d040109040d050309050d050405051a020415d700060805041c030109060d050604041c030105000f0501154e000501164a00070605060f07000f08010f0900144b0002144f000315b60005020f0a0015a000070b0503040c1a0d000f0e0109020d040109070d050404011a0f0109080d050705081a0204159c000502060805071c03010f10010d050704011a0d0009070d1478000114a100010d050604041c030105000f110117120f130114c90005020f0a0015c2000114c900050205060f10010d050404011a0d0009040d141200010d05020f0a0015e5000114e90005020a080d12
+sym size
+int 1
+sym <=
 sym at:
+int 3
 sym intersects:
 global Screen
 sym first
 sym isOverlay:
 sym not
-end
-sym anySatisfy:
+sym isNil
 global OrderedCollection
-sym new
-block
-cm 1 0 4 0 . Screen 0 11
-src -
-lines 0 7 46 8 67 9
-temps e
-code 050004001c01010801000f0201152a00080101162600070305000f04000f05010f060014270002142b0003154300050004001c01010801000f070117080f0901144b0008010205000f0a0113
-int 3
-sym at:
-sym intersects:
-global Screen
-sym first
-sym isOverlay:
-sym not
+int 4
+sym +
+sym new:
+sym -
+sym add:
 sym without:
 block
 cm 1 0 8 0 . Screen 0 10
 src -
-lines 0 8
+lines 0 11
 temps k
-code 080202070004010f02010e04030801000f04000f05020d0e040608010004061c07010f05020d0e040805000f05020d0e040108010004011c07010f05020d0f090113
+code 080102070004010f02010e04030801060f04000f05020d0e040608010604061c07010f05020d0e040805000f05020d0e040108010604011c07010f05020d0f090113
 global Array
 int 4
 sym basicNew:
@@ -176791,20 +176771,17 @@ int 3
 sym add:
 end
 sym do:
-sym add:
-end
-sym do:
 end
 method i
 cm 0 0 3 -4 cells Screen 0 0
-src at 14660 14676
+src at 14901 14917
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 4 0 7 0 blit:x:y:clip: Screen 0 3
-src at 14679 14855
+src at 14920 15096
 lines 0 2 13 3
 temps aScreen x y aRect
 code 0005000501050205030f00040d06080f0100151900011425000005000501050205030f02040d12
@@ -176814,7 +176791,7 @@ sym blitDecorations:x:y:clip:
 end
 method i
 cm 4 0 7 271 primBlit:x:y:clip: Screen 0 1
-src at 14858 14976
+src at 15099 15217
 lines 0 1
 temps aScreen x y aRect
 code 0005000501050205030f00041112
@@ -176822,7 +176799,7 @@ sym blitSlow:x:y:clip:
 end
 method i
 cm 4 1 7 0 blitDecorations:x:y:clip: Screen 0 12
-src at 15032 15482
+src at 15273 15723
 lines 0 3 34 4 50 5 57 6 73 7 78 8
 temps aScreen x y aRect r
 code 07000501050205000f010005000f02000f030405030f0401000f05000f040109040d05040f0600153000001101143100010d0005040f07010d05000f0800154500011448000011010d05000f0900170a0f0b010d12
@@ -176855,7 +176832,7 @@ sym do:
 end
 method i
 cm 4 7 9 0 blitSlow:x:y:clip: Screen 0 17
-src at 15485 15930
+src at 15726 16171
 lines 0 3 34 4 50 5 74 6 105 7 128 8
 temps aScreen x y aRect r src sw n row - d
 code 07000501050205000f010005000f02000f030405030f0401000f05000f040109040d05040f0600153000001101143100010d05000f070009050d05000f010009060d05040f010009070d05040f080009080d05040f0900040a1a0b0109090d050805091a0c0415c100050806001a0d0805040f0e001a0f00040a1a0f00090a0d0602050a050a05071a0f00040a1a0b010505050805021a0b0105061a0d0805040f0e0005011a0b011a0f00040a1a0f000f10040d0508040a1a0f0009080d145f00010d12
@@ -176879,49 +176856,49 @@ sym primReplaceFrom:to:with:startingAt:
 end
 method i
 cm 0 0 3 -6 cursorX Screen 0 0
-src at 15994 16014
+src at 16235 16255
 lines 0 1
 temps
 code 06041112
 end
 method i
 cm 0 0 3 -7 cursorY Screen 0 0
-src at 16017 16037
+src at 16258 16278
 lines 0 1
 temps
 code 06051112
 end
 method i
 cm 0 0 3 -8 isCursorShown Screen 0 0
-src at 16040 16067
+src at 16281 16308
 lines 0 1
 temps
 code 06061112
 end
 method i
 cm 2 0 3 0 cursorX:y: Screen 0 0
-src at 16070 16116
+src at 16311 16357
 lines 0 1
 temps x y
 code 05000a040d05010a050d12
 end
 method i
 cm 0 0 3 0 showCursor Screen 0 0
-src at 16119 16150
+src at 16360 16391
 lines 0 1
 temps
 code 020a060d12
 end
 method i
 cm 0 0 3 0 hideCursor Screen 0 0
-src at 16153 16185
+src at 16394 16426
 lines 0 1
 temps
 code 030a060d12
 end
 method i
 cm 1 4 6 0 lineAt: Screen 0 15
-src at 16224 16580
+src at 16465 16821
 lines 0 3 15 4 20 5 75 7 145 8
 temps y s n x
 code 0700070106000f02010f030109010d060009020d050204041a050315330000050204061a070105000f080204091a0a0614340003154400050204061a070109020d141400010d040409030d050204061a070109040d050305041a0b04158f0000050305000f080204041a0a06157300011481000000050305000f080205010f0c020d050304061a0d0009030d145500010d05010f0e001112
@@ -176943,7 +176920,7 @@ sym contents
 end
 method i
 cm 0 0 5 0 lines Screen 0 6
-src at 16583 16643
+src at 16824 16884
 lines 0 1
 temps
 code 0400060104011a02010f030117040f05011112
@@ -176963,7 +176940,7 @@ sym collect:
 end
 method i
 cm 0 5 5 0 text Screen 0 19
-src at 16719 16978
+src at 16960 17219
 lines 0 3 7 4 15 5 57 6 77 7 140 8
 temps ls n s i
 code 000f000009000d05001c010009010d050104021a0303152600050005011c04010f050014270003153700050104061a070109010d140f00010d07080709040a0f0b010f0c0109020d040609030d050109040d050305041a0d04158a000502050005031c04010f0e010d050305011a0f02157b0005020f1000147c00010d050304061a110009030d145200010d05020f12001112
@@ -176989,7 +176966,7 @@ sym contents
 end
 method i
 cm 2 0 5 0 put:on: Screen 0 8
-src at 16981 17125
+src at 17222 17366
 lines 0 2
 temps code aStream
 code 050004001a01021519000501070205000f03010f04011425000501070505000f06010f07010d12
@@ -177004,14 +176981,14 @@ sym nextPutAll:
 end
 method i
 cm 0 0 3 -9 lastCells Screen 0 0
-src at 17227 17251
+src at 17468 17492
 lines 0 1
 temps
 code 06071112
 end
 method i
 cm 0 0 3 0 render Screen 0 1
-src at 17254 17281
+src at 17495 17522
 lines 0 1
 temps
 code 000f00001112
@@ -177019,7 +176996,7 @@ sym primRender
 end
 method i
 cm 0 0 4 0 show Screen 0 5
-src at 17309 17362
+src at 17550 17603
 lines 0 1
 temps
 code 0700000f01000f02010d07030f04000d12
@@ -177030,11 +177007,11 @@ global Terminal
 sym flush
 end
 endclass
-class define Canvas Object 353 -
+class define Canvas Object 358 -
 ivars screen ox oy clip
 method c
 cm 1 0 7 0 on: Canvas 1 4
-src at 17571 17651
+src at 17812 17892
 lines 0 1
 temps aScreen
 code 000f000005000401040105000f02000f03041112
@@ -177045,42 +177022,42 @@ sym setScreen:x:y:clip:
 end
 method i
 cm 4 0 3 0 setScreen:x:y:clip: Canvas 0 0
-src at 17654 17729
+src at 17895 17970
 lines 0 1
 temps s x y r
 code 05000a000d05010a010d05020a020d05030a030d12
 end
 method i
 cm 0 0 3 -2 screen Canvas 0 0
-src at 17732 17750
+src at 17973 17991
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -3 originX Canvas 0 0
-src at 17753 17768
+src at 17994 18009
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 3 -4 originY Canvas 0 0
-src at 17771 17786
+src at 18012 18027
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 0 0 3 -5 clip Canvas 0 0
-src at 17789 17803
+src at 18030 18044
 lines 0 1
 temps
 code 06031112
 end
 method i
 cm 0 0 4 0 width Canvas 0 4
-src at 17848 17883
+src at 18089 18124
 lines 0 1
 temps
 code 06030f000006011a010104020f03011112
@@ -177091,7 +177068,7 @@ sym max:
 end
 method i
 cm 0 0 4 0 height Canvas 0 4
-src at 17886 17923
+src at 18127 18164
 lines 0 1
 temps
 code 06030f000006021a010104020f03011112
@@ -177102,7 +177079,7 @@ sym max:
 end
 method i
 cm 0 0 7 0 bounds Canvas 0 5
-src at 17926 17990
+src at 18167 18231
 lines 0 1
 temps
 code 070004010401000f0200000f03000f04041112
@@ -177114,7 +177091,7 @@ sym x:y:width:height:
 end
 method i
 cm 1 1 8 0 sub: Canvas 0 7
-src at 18069 18213
+src at 18310 18454
 lines 0 3 12 4
 temps r abs
 code 0500060106020f000209010d07010f0200060005010f030005010f0400050106030f05010f06041112
@@ -177128,7 +177105,7 @@ sym setScreen:x:y:clip:
 end
 method i
 cm 2 0 6 0 visibleX:y: Canvas 0 2
-src at 18216 18270
+src at 18457 18511
 lines 0 1
 temps x y
 code 0603050006011a0000050106021a00000f01021112
@@ -177137,7 +177114,7 @@ sym containsX:y:
 end
 method i
 cm 4 0 7 0 atX:y:put:attr: Canvas 0 3
-src at 18274 18394
+src at 18515 18635
 lines 0 2
 temps x y code a
 code 00050005010f00021525000600050006011a0100050106021a0100050205030f0204142600010d12
@@ -177147,7 +177124,7 @@ sym atX:y:put:attr:
 end
 method i
 cm 4 0 7 0 atX:y:char:attr: Canvas 0 2
-src at 18397 18484
+src at 18638 18725
 lines 0 1
 temps x y aCharacter a
 code 000500050105020f000005030f01040d12
@@ -177156,7 +177133,7 @@ sym atX:y:put:attr:
 end
 method i
 cm 4 0 10 0 text:x:y:attr: Canvas 0 4
-src at 18553 18681
+src at 18794 18922
 lines 0 2
 temps aString x y a
 code 06000500050106011a0000050206021a0000050306030401030f020706011a03011112
@@ -177167,7 +177144,7 @@ sym -
 end
 method i
 cm 3 0 7 0 text:x:y: Canvas 0 2
-src at 18684 18749
+src at 18925 18990
 lines 0 1
 temps aString x y
 code 0005000501050204000f01041112
@@ -177176,7 +177153,7 @@ sym text:x:y:attr:
 end
 method i
 cm 0 0 3 0 isDecorating Canvas 0 1
-src at 18858 18895
+src at 19099 19136
 lines 0 1
 temps
 code 06000f00001112
@@ -177184,7 +177161,7 @@ sym isDecorating
 end
 method i
 cm 1 0 4 0 ui: Canvas 0 4
-src at 19037 19107
+src at 19278 19348
 lines 0 1
 temps a
 code 06000f0000151500050007010f02001c030114170005001112
@@ -177195,7 +177172,7 @@ sym bitOr:
 end
 method i
 cm 1 0 4 0 system: Canvas 0 4
-src at 19110 19188
+src at 19351 19429
 lines 0 1
 temps a
 code 06000f0000151500050007010f02001c030114170005001112
@@ -177206,7 +177183,7 @@ sym bitOr:
 end
 method i
 cm 1 0 4 0 mark: Canvas 0 4
-src at 19191 19265
+src at 19432 19506
 lines 0 1
 temps a
 code 06000f0000151500050007010f02001c030114170005001112
@@ -177217,7 +177194,7 @@ sym bitOr:
 end
 method i
 cm 3 0 7 0 decorate:rect:data: Canvas 0 3
-src at 19369 19511
+src at 19610 19752
 lines 0 2
 temps kind r d
 code 06000f0000151f00060005000501060106020f0102060305020f0204142000010d12
@@ -177227,7 +177204,7 @@ sym decorate:rect:clip:data:
 end
 method i
 cm 5 0 10 0 text:x:y:width:attr: Canvas 0 4
-src at 19588 19731
+src at 19829 19972
 lines 0 2
 temps aString x y w a
 code 050304001a010315290006000500050106011a0200050206021a0200050406030503020f0307142a00010d12
@@ -177238,7 +177215,7 @@ sym text:x:y:attr:clip:max:pad:
 end
 method i
 cm 3 1 6 0 fill:code:attr: Canvas 0 4
-src at 19734 19894
+src at 19975 20135
 lines 0 3 17 4
 temps r code a abs
 code 0500060106020f000206030f010109030d05030f0200151d000114280006000503050105020f03030d12
@@ -177249,7 +177226,7 @@ sym fill:code:attr:
 end
 method i
 cm 2 0 6 0 fill:attr: Canvas 0 2
-src at 19897 19946
+src at 20138 20187
 lines 0 1
 temps r a
 code 000500040005010f01030d12
@@ -177258,7 +177235,7 @@ sym fill:code:attr:
 end
 method i
 cm 11 0 15 0 lines:from:x:y:width:height:attr:mark:markAttr:skip:ellipsis: Canvas 0 4
-src at 20160 20453
+src at 20401 20694
 lines 0 2 24 3
 temps arr first x y w h a mark ma skip e
 code 050404001a0103151400050504001a010314150003154200060005000501050206011a0200050306021a02000504050505060507050806030509050a0f030c144300010d12
@@ -177269,7 +177246,7 @@ sym primLines:from:x:y:width:height:attr:mark:markAttr:clip:skip:ellipsis:
 end
 method i
 cm 7 0 11 0 recolor:line:attrs:x:y:skip:width: Canvas 0 6
-src at 20456 20682
+src at 20697 20923
 lines 0 2 27 3
 temps spans line attrs x y skip w
 code 050604001a010315170005001c020004031a010314180003153d000600050005010502050306011a0400050406021a04000505050606030f0508143e00010d12
@@ -177282,7 +177259,7 @@ sym primRecolor:line:attrs:x:y:skip:width:clip:
 end
 method i
 cm 1 0 5 0 clear: Canvas 0 2
-src at 20685 20728
+src at 20926 20969
 lines 0 1
 temps a
 code 00000f000005000f01020d12
@@ -177291,7 +177268,7 @@ sym fill:attr:
 end
 method i
 cm 5 0 8 0 hline:y:width:code:attr: Canvas 0 6
-src at 20731 20858
+src at 20972 21099
 lines 0 1
 temps x y w code a
 code 050204001a010315220000070205000501050204030f0404050305040f0503142300010d12
@@ -177304,7 +177281,7 @@ sym fill:code:attr:
 end
 method i
 cm 5 0 8 0 vline:y:height:code:attr: Canvas 0 6
-src at 20861 20989
+src at 21102 21230
 lines 0 1
 temps x y h code a
 code 050204001a010315220000070205000501040305020f0404050305040f0503142300010d12
@@ -177317,7 +177294,7 @@ sym fill:code:attr:
 end
 method c
 cm 1 0 4 0 boxChars: Canvas 1 8
-src at 21127 21384
+src at 21368 21625
 lines 0 2 19 3 38 4 57 5
 temps style
 code 050004001a010915110004021101141200010d050004031a010915240004041101142500010d050004051a010915370004061101143800010d04071112
@@ -177356,7 +177333,7 @@ int 9496
 end
 method i
 cm 2 0 6 0 box:attr: Canvas 0 2
-src at 21387 21440
+src at 21628 21681
 lines 0 1
 temps r a
 code 000500040005010f01030d12
@@ -177365,7 +177342,7 @@ sym box:style:attr:
 end
 method i
 cm 3 5 8 0 box:style:attr: Canvas 0 21
-src at 21443 22124
+src at 21684 22365
 lines 0 3 38 4 48 5 90 6 123 7 156 8 189 9 222 10 240 11 258 12 276 13
 temps r style a b l t rr bb
 code 05000f000004011a0202161a0005000f030004011a0202141b0002152400001101142500010d070405010f050109030d05000f060009040d05000f070009050d05000f080004091a0a0109060d05000f0b0004091a0a0109070d00050404091a0c00050505000f000004011a0a01050304091c0d0105020f0e050d00050404091a0c00050705000f000004011a0a01050304091c0d0105020f0e050d000504050504091a0c0005000f030004011a0a01050304011c0d0105020f0f050d000506050504091a0c0005000f030004011a0a01050304011c0d0105020f0f050d0005040505050304101c0d0105020f11040d0005060505050304121c0d0105020f11040d0005040507050304131c0d0105020f11040d0005060507050304141c0d0105020f11040d12
@@ -177393,7 +177370,7 @@ int 6
 end
 method i
 cm 4 3 8 0 box:style:title:attr: Canvas 0 20
-src at 22173 22603
+src at 22414 22844
 lines 0 3 11 4 27 5 40 6 58 7 76 8 107 9 123 10 146 11
 temps r style aString a n w x0
 code 000500050105030f00030d05020f0100151900001101141a00010d05000f020004031a040109050d050504051a0602153800001101143900010d070705020f08011c090005050f0a0109040d05000f0b0005000f020005041a0401040c1a0401040c1c0d011a0e0009060d00040f050605000f100005030f11040d000502050604051a0e0005000f1000050405030f12050d000413050605041a0e0004051a0e0005000f100005030f11040d12
@@ -177420,7 +177397,7 @@ str 20
 end
 method i
 cm 2 0 7 0 cursorX:y: Canvas 0 4
-src at 22669 22779
+src at 22910 23020
 lines 0 2 11 3
 temps x y
 code 00050005010f000215260006000e050006011a0100050106021a01000f02020d0f0300142700010d12
@@ -177753,7 +177730,7 @@ end
 sym timesRepeat:
 end
 endclass
-file 91-theme.st 35378 752547977
+file 91-theme.st 41033 780733508
 class define UiSettingsError Error 7 -
 method i
 cm 0 0 4 0 messageText UiSettingsError 0 3
@@ -179681,10 +179658,18 @@ sym do:
 end
 endclass
 class define CellPainter Object 319 -
-ivars theme font boldFont cellW cellH form columns rows cursor rowCache rowBytes look lastDecorations
+ivars theme font boldFont cellW cellH form columns rows cursor rowCache rowBytes look lastDecorations movedOverlays
+cvar SpanGap
+cm 0 0 3 0 doit UndefinedObject 0 1
+src -
+lines 0 322
+temps
+code 040011
+int 4
+end
 method c
 cm 1 0 4 0 theme: CellPainter 1 2
-src at 18714 18763
+src at 18837 18886
 lines 0 1
 temps aTheme
 code 000f000005000f01011112
@@ -179693,7 +179678,7 @@ sym setTheme:
 end
 method i
 cm 1 0 6 0 setTheme: CellPainter 0 11
-src at 18766 19089
+src at 18889 19212
 lines 0 2 5 3 25 4 41 5 55 6 68 7 82 8
 temps t
 code 05000a000d050004000f01010a010d050004020f01010a020d06010f03000a030d06010f04000a040d04050a060d04050a070d010a080d07060f07000a090d04050a0a0d07080500060306040f09030a0b0d040a0a0c0d12
@@ -179711,49 +179696,49 @@ array 0
 end
 method i
 cm 0 0 3 -2 theme CellPainter 0 0
-src at 19092 19108
+src at 19215 19231
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -7 form CellPainter 0 0
-src at 19111 19125
+src at 19234 19248
 lines 0 1
 temps
 code 06051112
 end
 method i
 cm 0 0 3 -5 cellWidth CellPainter 0 0
-src at 19128 19148
+src at 19251 19271
 lines 0 1
 temps
 code 06031112
 end
 method i
 cm 0 0 3 -6 cellHeight CellPainter 0 0
-src at 19151 19172
+src at 19274 19295
 lines 0 1
 temps
 code 06041112
 end
 method i
 cm 0 0 3 -8 columns CellPainter 0 0
-src at 19227 19247
+src at 19350 19370
 lines 0 1
 temps
 code 06061112
 end
 method i
 cm 0 0 3 -9 rows CellPainter 0 0
-src at 19250 19264
+src at 19373 19387
 lines 0 1
 temps
 code 06071112
 end
 method i
 cm 1 0 4 0 columnsFor: CellPainter 0 3
-src at 19267 19313
+src at 19390 19436
 lines 0 1
 temps pixels
 code 050006031c000104010f02011112
@@ -179763,7 +179748,7 @@ sym max:
 end
 method i
 cm 1 0 4 0 rowsFor: CellPainter 0 3
-src at 19316 19359
+src at 19439 19482
 lines 0 1
 temps pixels
 code 050006041c000104010f02011112
@@ -179773,7 +179758,7 @@ sym max:
 end
 method i
 cm 2 1 6 0 formColumns:rows: CellPainter 0 6
-src at 19758 20074
+src at 19881 20197
 lines 0 3 11 4 32 5 71 6 87 7 110 8
 temps c r f
 code 010a050d060b010f00010d00050006031a0108050106041a01080f020209020d05020f030015450007040f05000d00050006031a0108050106041a01080f02020902144600010d05020f0300155500031101145600010d05000a060d05010a070d05020a050d060b05020f00010d021112
@@ -179786,7 +179771,7 @@ sym compact
 end
 method i
 cm 2 0 5 0 newFormWidth:height: CellPainter 0 4
-src at 20077 20197
+src at 20200 20320
 lines 0 1
 temps w h
 code 1700070117020f03021112
@@ -179813,17 +179798,26 @@ end
 sym on:do:
 end
 method i
-cm 2 2 4 0 decorations:notIn: CellPainter 0 6
-src at 20440 20821
-lines 0 3 8 4 16 5 24 6 26 8 32 9
-temps aList others index out
-code 07000f010009020d050117020f03010d07040f010009030d050017050f03010d05031112
-global Dictionary
+cm 2 8 6 0 decorations:notIn: CellPainter 0 20
+src at 20563 21345
+lines 0 5 21 6 80 7 88 8 110 9 118 10 126 11 154 12 164 13 181 14 230 15
+temps aList others index out k n i - d same
+code 05001c000005011c00000f010109050d040209040d050405051a0302153d000500050404041a05001c06010501050404041a05001c06011a0706143e0003154e00050404041a050009040d141500010d07080f090009030d050405001c00001a0706156c0005031101146d00010d070a0f090009020d0501170b0f0c010d050404041a050009060d05001c000009070d050605071a0d0415e400050005061c060109080d05020508040e1c0601170f0f100209090d05090f110015c700050905080f120114c8000315cf000114d600050305080f13010d050604041a050009060d149000010d05031112
+sym size
+sym min:
+int 0
+sym <
+int 1
+sym +
+sym at:
+sym =
+global IdentitySet
 sym new
+global Dictionary
 block
 cm 1 0 5 0 . CellPainter 0 5
 src -
-lines 0 4
+lines 0 10
 temps d
 code 080102050004001c010117020f030205000f040113
 int 3
@@ -179831,7 +179825,7 @@ sym at:
 block
 cm 0 0 5 0 . CellPainter 0 5
 src -
-lines 0 4
+lines 0 10
 temps
 code 08020208010004001c010107020f03001c040213
 int 3
@@ -179844,19 +179838,12 @@ sym at:ifAbsent:
 sym add:
 end
 sym do:
-global IdentitySet
-block
-cm 1 1 5 0 . CellPainter 0 7
-src -
-lines 0 7 18 8
-temps d same
-code 080102050004001c010117020f030209010d05010f0400152400050105000f050114250003152c000114340008010305000f060113
+sym <=
 int 3
-sym at:
 block
 cm 0 0 3 0 . CellPainter 0 0
 src -
-lines 0 7
+lines 0 13
 temps
 code 0113
 end
@@ -179865,10 +179852,57 @@ sym notNil
 sym includes:
 sym add:
 end
+method i
+cm 3 1 4 0 repapered:fresh:on: CellPainter 0 4
+src at 21677 22246
+lines 0 3 8 4 10 10 16 11
+temps decos fresh aScreen out
+code 07000f010009030d060d17020f03010d05031112
+global OrderedCollection
+sym new
+block
+cm 1 2 6 0 . CellPainter 0 13
+src -
+lines 0 5 13 6 39 9 52 10
+temps e kc d
+code 05000f000004011c020109010d050004031c02010005010801020f04021a050615270001146300080100170617070f080209020d05020f0900154a0008010105020f0a010f0b00144b000315620008010105020f0c010d08010305020f0c011463000113
+sym first
+int 3
+sym at:
+int 2
+sym paperOf:on:
+sym =
+block
+cm 1 0 5 0 . CellPainter 0 6
+src -
+lines 0 9
+temps x
+code 050004001c01010801000f020004001c01011a0309152800050004041c01010801011a05061429000313
+int 1
+sym at:
+sym first
+sym ==
+int 3
+sym =
+end
+block
+cm 0 0 3 0 . CellPainter 0 0
+src -
+lines 0 9
+temps
+code 0113
+end
+sym detect:ifNone:
+sym notNil
+sym includes:
+sym not
+sym add:
+end
+sym do:
 end
 method i
 cm 2 0 6 0 paperOf:on: CellPainter 0 6
-src at 20883 20974
+src at 22308 22399
 lines 0 1
 temps kc aScreen
 code 0600050105000f000005000f01000f02020f030104041c05011112
@@ -179880,40 +179914,103 @@ int 2
 sym at:
 end
 method i
-cm 2 11 8 0 repaintedIn:spans: CellPainter 0 19
-src at 21203 21971
-lines 0 3 26 4 52 5 77 6 89 7 101 8 134 9 186 10 196 11 204 12 221 13 259 14 283 15 299 16
-temps kc spans top bottom x0 x1 y0 y1 y - span a b
-code 05000f000004011a0202151200040114170005000f000009020d05000f030006071a0403152c00060714310005000f030009030d050209080d050304051a060109090d050805091a07041519010501050817080f0902090a0d050a0f0a0015650001140b01050a0f0b00090b0d05000f0c00050b1a040315840005000f0c00090b148500010d050a0f0d00090c0d0606050c1a0202159f000606090c14a000010d05000f0e00050c1a020215b80005000f0e00090c14b900010d050b050c1a0202150a0105040f0a0015dd00050b09040d050c09050d05080906140201050b05041a020215ee00050b090414ef00010d050c05051a0403150101050c0905140201010d05080907140b01010d050804051a0f0009080d144300010d05040f0a00152901011101142a01010d0710050406031a1108050606041a1108050505041a060106031a1108050705061a060104051a0f0006041a11080f12041112
+cm 2 7 5 0 repaintedIn:spans: CellPainter 0 20
+src at 22864 23917
+lines 0 3 26 4 52 5 60 6 65 7 90 8 98 9 107 16 113 17 121 18 141 19 149 20
+temps kc spans top bottom out open next y
+code 05000f000004011a0202151200040114170005000f000009020d05000f030006071a0403152c00060714310005000f030009030d07050f060009040d040709050d050209070d050304081a090109080d050705081a0a04158b0007050f060009060d05010507170b0f0c02170d0f0e010d0505170f0f0e010d050609050d050704081a100009070d145000010d050405050f11010d050417120f13011112
 sym top
 int 0
 sym <
 sym bottom
 sym >
+global OrderedCollection
+sym new
+array 0
 int 1
 sym -
 sym <=
 block
+cm 0 0 3 0 . CellPainter 0 1
+src -
+lines 0 9
+temps
+code 040013
+array 0
+end
+sym at:ifAbsent:
+block
+cm 1 3 8 0 . CellPainter 0 15
+src -
+lines 0 10 35 11 89 12 99 13 112 14 120 15 144 16
+temps span a b prev
+code 05000f000009010d0801000f010005011a02031521000801000f01000901142200010d05000f030009020d060605021a0402153c0006060902143d00010d0801000f050005021a04021557000801000f05000902145800010d050105021a040215a600080105170617070f080209030d05030f0900159000080106070a050105020801070801070f0b040f0c0114a3000503040d0801071c0e020d08010605030f0c0114a7000113
+sym first
+sym left
+sym >
+sym last
+sym <
+sym right
+block
+cm 1 0 4 0 . CellPainter 0 4
+src -
+lines 0 13
+temps o
+code 050004001c01010801011a0206152000050004031c01010801021a02061421000313
+int 1
+sym at:
+sym =
+int 2
+end
+block
 cm 0 0 3 0 . CellPainter 0 0
 src -
-lines 0 6
+lines 0 13
 temps
 code 0113
 end
-sym at:ifAbsent:
+sym detect:ifNone:
 sym isNil
-sym first
-sym left
-sym last
-sym right
+global Array
+sym with:with:with:with:
+sym add:
+int 4
+sym at:put:
+end
+sym do:
+block
+cm 1 0 4 0 . CellPainter 0 2
+src -
+lines 0 17
+temps o
+code 08010605000f0001150f000114170008010405000f010113
+sym includes:
+sym add:
+end
 sym +
+sym addAll:
+block
+cm 1 0 9 0 . CellPainter 0 10
+src -
+lines 0 20
+temps o
+code 0700050004011c020106031a0308050004041c020106041a0308050004051c0201050004011c02011a060106031a0308050004071c0201050004041c02011a060104011a080006041a03080f090413
 global Rect
+int 1
+sym at:
 sym *
+int 3
+int 2
+sym -
+int 4
+sym +
 sym x:y:width:height:
+end
+sym collect:
 end
 method i
 cm 3 0 7 0 rectX:y:columns: CellPainter 0 3
-src at 21974 22065
+src at 23920 24011
 lines 0 1
 temps x y n
 code 0700050006031a0108050106041a0108050206031a010806040f02041112
@@ -179923,7 +180020,7 @@ sym x:y:width:height:
 end
 method i
 cm 1 0 8 0 pixelsOf: CellPainter 0 7
-src at 22068 22167
+src at 24014 24113
 lines 0 1
 temps r
 code 070005000f010006031a020805000f030006041a020805000f040006031a020805000f050006041a02080f06041112
@@ -179936,11 +180033,11 @@ sym height
 sym x:y:width:height:
 end
 method i
-cm 4 3 7 0 scroll:dx:dy:on: CellPainter 0 23
-src at 22678 23783
-lines 0 3 50 4 63 5 90 6 106 7 132 8 144 9 146 17 154 18 162 20 192 21 222 22
+cm 4 3 7 0 scroll:dx:dy:on: CellPainter 0 24
+src at 24624 26048
+lines 0 3 50 4 63 5 90 6 106 7 132 8 144 9 162 10 164 23 172 24 180 26 210 27 240 28
 temps aRect dx dy aScreen r src kept
-code 06050f000016260005030f010006061a020716220005030f030006071a02071423000214270002153000011101143100010d050005030f04000f050109040d0504040605011a0701040605021a07010f080205040f050109050d05050f0900156800011101146900010d06050005040f0a01050106031a0b08050206041a0b080f0c030d05030504050105020f0d030d060c170e0f0f0109060d05060f10000a0c0d06080f110015bc00050506080f120006080f13000f140214bd000315dc00050306080f120005011a150006080f130005021a15000f160214dd00010d0005040f0a011112
+code 06050f000016260005030f010006061a020716220005030f030006071a02071423000214270002153000011101143100010d050005030f04000f050109040d0504040605011a0701040605021a07010f080205040f050109050d05050f0900156800011101146900010d06050005040f0a01050106031a0b08050206041a0b080f0c030d05030504050105020f0d030d0005040505050105020f080205030f0e030d060c170f0f100109060d05060f11000a0c0d06080f120015ce00050506080f130006080f14000f150214cf000315ee00050306080f130005011a160006080f140005021a16000f170214ef00010d0005040f0a011112
 sym isNil
 sym width
 sym ~=
@@ -179955,12 +180052,13 @@ sym pixelsOf:
 sym *
 sym scroll:dx:dy:
 sym scrollRendered:dx:dy:
+sym invalidate:outside:on:
 block
-cm 1 1 8 0 . CellPainter 0 15
+cm 1 2 9 0 . CellPainter 0 23
 src -
-lines 0 10 10 11 41 12 120 14 131 15 146 16 174 17
-temps d k
-code 050004001c010109010d05010f02000f030015250005010801050f040105011a050614260003157800070604070f08010e0409050004091c01010f0a020d0e040b0500040b1c01010801010801020f0c020f0a020d0e040005010801010801020f0c020f0a020d0e0407050004071c01010f0a020d14b00005010801040f0d0115ac0008010305010801040f04010f0e010d08010305010801010801020f0c020801040f04010f0e0114ad00010d050013
+lines 0 11 10 12 41 14 120 15 133 16 153 17 195 18 200 20 211 21 226 22 254 23
+temps d k moved
+code 050004001c010109010d05010f02000f030015250005010801050f040105011a05061426000315c800070604070f08010e0409050004091c01010f0a020d0e040b0500040b1c01010801010801020f0c020f0a020d0e040005010801010801020f0c020f0a020d0e0407050004071c01010f0a020d09020d070d05000f0e000f0f0115c100060d0f100015970007110f12000a0d149800010d060d0706040b0f08010e040905020f0a020d0e040b0005010801030f13020f0a020d0f140114c200010d050214000105010801040f150115fc0008010305010801040f04010f16010d08010305010801010801020f0c020801040f04010f160114fd00010d050013
 int 3
 sym at:
 sym isEmpty
@@ -179974,6 +180072,14 @@ int 1
 sym basicAt:put:
 int 2
 sym translateX:y:
+global Screen
+sym first
+sym isOverlay:
+sym isNil
+global OrderedCollection
+sym new
+sym paperOf:on:
+sym add:
 sym intersects:
 sym invalidateRect:
 end
@@ -179987,18 +180093,37 @@ sym +
 sym invalidateX:y:
 end
 method i
+cm 3 0 9 0 invalidate:outside:on: CellPainter 0 12
+src at 26344 26924
+lines 0 2 59 3 118 4 177 5
+temps r dest aScreen
+code 05010f000005000f00001a01031539000502070205000f030005000f000005000f040005010f000005000f00001a05010f06040f0701143a00010d05010f080005000f08001a09021574000502070205000f030005010f080005000f040005000f080005010f08001a05010f06040f0701147500010d05010f030005000f03001a010315af000502070205000f030005010f000005010f030005000f03001a050105010f0a000f06040f070114b000010d05010f0b0005000f0b001a090215ea000502070205010f0b0005010f000005000f0b0005010f0b001a050105010f0a000f06040f070114eb00010d12
+sym top
+sym >
+global Rect
+sym left
+sym width
+sym -
+sym x:y:width:height:
+sym invalidateRect:
+sym bottom
+sym <
+sym height
+sym right
+end
+method i
 cm 0 0 3 -13 look CellPainter 0 0
-src at 23786 23800
+src at 26927 26941
 lines 0 1
 temps
 code 060b1112
 end
 method i
-cm 1 7 8 0 paint: CellPainter 0 47
-src at 24095 26950
-lines 0 3 42 4 67 5 76 6 86 7 94 8 103 9 170 12 178 13 210 14 215 15 226 16 248 17 250 19 256 20 264 21 266 25 272 27 276 28 284 29 324 30 358 31 365 32 395 36 403 37 426 38 428 48 434 49 439 50
-temps aScreen out spans damage decos fresh changed extra
-code 06050f000016260005000f010006061a020716220005000f030006071a020714230002142700021554000005000f010005000f03000f0402153f00011442000111010d010a080d04050a0c0d05000f0600145500010d05000f070009010d0005010f080109020d06080f00001573000114a900000709040a0f0b010e040c06080f0d000f0e020d0e040f06080f10000f0e020d0e040a06080f0d00040c1a11000f0e020d05020f12020d05000f130015d20005000f140017150f16010f170005000f140017180f19010f17000f1a0114d400041b09040d000504060c0f1c0209050d05050f170000060c05040f1c020f17000f1a0109060d0506171d0f1e010d071f0f200009030d050217210f22010d010a080d05000f230015890105000f240004250606040c1a26010f270205000f280004250607040c1a26010f27020f29011585010709040f0f0b010e040c05000f24000f0e020d0e040f05000f28000f0e020d0a080d0005000f2a010d05030006080f0d0006080f1000040c0f2b030f2c0114860101148a01010d071f0f200009070d06080f0000159f010114a901050705030f10000f2c010d0504172d0f1e010d05040a0c0d0005030f2e011112
+cm 1 8 8 0 paint: CellPainter 0 51
+src at 27236 30864
+lines 0 3 42 4 67 5 80 6 90 7 98 8 107 9 174 12 182 13 214 14 219 16 229 17 244 19 255 20 277 21 289 22 310 23 314 24 316 26 322 27 330 29 334 30 336 37 342 39 346 40 354 41 394 42 428 43 435 44 465 48 473 49 496 50 498 64 504 65 509 66
+temps aScreen out spans damage decos fresh changed extra reach
+code 06050f000016260005000f010006061a020716220005000f030006071a020714230002142700021558000005000f010005000f03000f0402153f00011442000111010d010a080d04050a0c0d010a0d0d05000f0600145900010d05000f070009010d0005010f080109020d06080f00001577000114ad00000709040a0f0b010e040c06080f0d000f0e020d0e040f06080f10000f0e020d0e040a06080f0d00040c1a11000f0e020d05020f12020d05000f130015d60005000f140017150f16010f170005000f140017180f19010f17000f1a0114d800041b09040d0504060c1a1c0615f400071d0f1e0009050d041f0906141401000504060c0f200209050d05050f170000060c05040f20020f17000f1a0109060d060d0f0000152101011439010506000504050505000f21030f17000f1a0109060d010a0d0d050617220f23010d07240f1e0009030d0109080d050217250f26010d010a080d05000f270015cf0105000f280004290606040c1a2a010f2b0205000f2c0004290607040c1a2a010f2b020f2d0115cb010709040f0f0b010e040c05000f28000f0e020d0e040f05000f2c000f0e020d0a080d0005000f2e010d05030006080f0d0006080f1000040c0f2f030f300114cc010114d001010d07240f1e0009070d06080f000015e5010114ef01050705030f10000f30010d050417310f23010d05040a0c0d0005030f32011112
 sym isNil
 sym width
 sym ~=
@@ -180045,11 +180170,16 @@ end
 sym select:
 sym ,
 array 0
+sym =
+global IdentitySet
+sym new
+array 0
 sym decorations:notIn:
+sym repapered:fresh:on:
 block
 cm 1 3 7 0 . CellPainter 0 15
 src -
-lines 0 18 10 19
+lines 0 25 10 26
 temps d k y
 code 050004001c010109010d05010f020009020d05010f030004041a050109030d050205031a060415660000070704000f08010e040405010f09000f0a020d0e040b05020f0a020d0e040005010f0c000f0a020d0801020f0d020d050204041a0e0009020d141f000113
 int 3
@@ -180070,13 +180200,18 @@ sym +
 end
 sym do:
 global OrderedCollection
-sym new
 block
-cm 2 2 8 0 . CellPainter 0 8
+cm 2 0 4 0 . CellPainter 0 2
 src -
-lines 0 22 21 23 31 24 45 25
-temps y span x0 x1
-code 05010f000009020d05010f010006060f020109030d050205031a0302154500000500050205030801000f04040d0801030005020500050305021a05010f06030f07011446000113
+lines 0 31 2 37
+temps y list
+code 050117000f010113
+block
+cm 1 3 8 0 . CellPainter 0 13
+src -
+lines 0 32 21 33 31 34 46 35 69 36 91 37
+temps span x0 x1 r
+code 05000f000009010d05000f010006060f020109020d050105021a030215770000080100050105020802000f04040d080203000501080100050205011a05010f06030f07010d07080501080100050205011a050104090f0a0409030d0802080f0b00156900050314710008020805030f0c010c02081478000113
 sym first
 sym last
 sym min:
@@ -180085,6 +180220,13 @@ sym paintRow:from:to:of:
 sym -
 sym rectX:y:columns:
 sym add:
+global Rect
+int 1
+sym x:y:width:height:
+sym isNil
+sym merge:
+end
+sym do:
 end
 sym keysAndValuesDo:
 sym isCursorShown
@@ -180098,11 +180240,11 @@ sym drawCursorOn:
 sym rectX:y:columns:
 sym add:
 block
-cm 1 3 8 0 . CellPainter 0 11
+cm 1 4 8 0 . CellPainter 0 16
 src -
-lines 0 39 10 40 19 41 30 42 69 46 81 47 90 48
-temps d kc k box
-code 050004001c010109010d0005010f020109020d08010505000f0301154500060b050005020005010801000f04020f05030d08010305020f06010d08010705020f06011478000005010801020f070209030d08010717080f09010d05030f0a0015660001147800060b050005030005010801000f04020f050313
+lines 0 51 10 52 19 53 30 54 69 58 93 59 105 60 113 61 122 62 134 63 146 64
+temps d kc k boxes paper
+code 050004001c010109010d0005010f020109020d08010505000f0301154500060b050005020005010801000f04020f05030d08010305020f06010d08010705020f06011499000801080f070015590008010805010f0801145a00031569000005010801020f0902146e00070a0f0b0009030d080107170c0f0d010d05030f0e00158600011499000005010801000f040209040d0503170f0f0d0113
 int 3
 sym at:
 sym pixelsOf:
@@ -180110,29 +180252,40 @@ sym includes:
 sym paperOf:on:
 sym draw:clip:paper:
 sym add:
-sym repaintedIn:spans:
-block
-cm 1 0 5 0 . CellPainter 0 4
-src -
-lines 0 47
-temps r
-code 05000801020f00011533000801030f0100151f0005000801020f0201142d0008010305000801020f02010f03010c01031434000113
+sym notNil
 sym intersects:
-sym isNil
+sym repaintedIn:spans:
+global OrderedCollection
+sym new
+block
+cm 1 0 5 0 . CellPainter 0 3
+src -
+lines 0 61
+temps r
+code 05000801020f0001151c0008010305000801020f01010f0201141d000113
+sym intersects:
 sym intersect:
-sym merge:
+sym add:
 end
 sym do:
-sym isNil
+sym isEmpty
+block
+cm 1 0 6 0 . CellPainter 0 1
+src -
+lines 0 64
+temps box
+code 060b08010005000801040f000313
+sym draw:clip:paper:
+end
 end
 sym merge:
 end
 method i
-cm 1 10 9 0 spansIn: CellPainter 0 35
-src at 27294 28191
-lines 0 3 8 4 23 5 44 6 54 7 66 8 90 9 182 10 192 11 221 12 231 13 283 14 305 15 334 16 344 17 369 18 401 19 420 20
-temps out spans i n esc x y j k params sep
-code 07000f010009010d0702070304040f05010f060109040d05001c070009030d040809020d0109050d0109060d050205031a090415a2010500050405020f0a0209070d0507040b1a0c06155800050304081a0d000907145900010d050705021a0e03156c0005050f0f00146d000315b40000071004110f12010e040805050f13020d0e041405060f13020d0e04110505050705021a15011a0d000f13020d05010f16020d0505050705021a15011a0d00090514b500010d050704081a0d0009020d050205031a090415d900050005021c170104181a0c0614da0003159d01050204081a0d0009080d050805031a0904150801050005081c17010f1900041a041b0f1c020f1d0014090103151901050804081a0d0009080d14e700010d0500050204081a0d00050804081a15010f1e0209090d050805031a0904154a01050005081c1701041f1a0c06144b0103158f01050904200f2101090a0d05090408050a04081a15010f1e020f220004081a150109060d0509050a04081a0d0005091c07000f1e020f220004081a15010905149001010d050804081a0d000902149e01010d142c00010d05011112
+cm 1 11 8 0 spansIn: CellPainter 0 36
+src at 31367 32322
+lines 0 3 8 4 23 5 44 6 54 7 66 8 90 9 112 10 132 11 192 12 202 13 231 14 241 15 293 16 315 17 344 18 354 19 379 20 411 21 430 22
+temps out spans i n esc x y j w k params sep
+code 07000f010009010d0702070304040f05010f060109040d05001c070009030d040809020d0109050d0109060d050205031a090415ac010500050405020f0a0209070d0507040b1a0c06155800050304081a0d000907145900010d050705021a0e03156c0005050f0f00146d000315be0005000502050704081a10010f11020f120009080d00071304140f15010e040805050f16020d0e041705060f16020d0e0414050505081a0d000f16020d05010f18020d050505081a0d00090514bf00010d050704081a0d0009020d050205031a090415e300050005021c1901041a1a0c0614e4000315a701050204081a0d0009090d050905031a0904151201050005091c19010f1b00041c041d0f1e020f1f0014130103152301050904081a0d0009090d14f100010d0500050204081a0d00050904081a10010f1102090a0d050905031a0904155401050005091c190104201a0c0614550103159901050a04210f2201090b0d050a0408050b04081a10010f11020f230004081a100109060d050a050b04081a0d00050a1c07000f11020f230004081a10010905149a01010d050904081a0d00090214a801010d142c00010d05011112
 global Dictionary
 sym new
 global String
@@ -180149,12 +180302,14 @@ sym =
 sym +
 sym >
 sym notNil
+sym -
+sym copyFrom:to:
+sym displayWidth
 global Array
 int 3
 sym basicNew:
 sym basicAt:put:
 int 2
-sym -
 sym addSpan:to:
 sym at:
 char 91
@@ -180163,45 +180318,80 @@ int 64
 int 126
 sym between:and:
 sym not
-sym copyFrom:to:
 char 72
 char 59
 sym indexOf:
 sym asInteger
 end
 method i
-cm 2 2 10 0 addSpan:to: CellPainter 0 17
-src at 28194 28514
-lines 0 3 10 4 35 5 47 6 59 7 98 8
-temps xyEnd spans y old
-code 050004001c010109020d05020402060704031a04010f0502151f00011422000011010d0501050217060f070209030d0501050205030f0800156200070904000f0a010e040305000f0b0004020f0c010f0d020d0e040005000f0e000f0d020d149600070904000f0a010e040305030f0b0005000f0b0004020f0c010f0f010f0d020d0e040005030f0e0005000f0e000f0c010f0d020d1c10020d12
+cm 2 6 9 0 addSpan:to: CellPainter 0 31
+src at 32676 33646
+lines 0 3 10 4 35 5 56 6 68 7 104 10 120 11 128 12 179 13 206 14 214 15 222 16 224 19 230 20 261 21
+temps xyEnd spans y a b list out last
+code 050004001c010109020d05020402060704031a04010f0502151f00011422000011010d05000f060004020f070109030d05000f080009040d0501050217090f0a0209050d05050f0b0015660005010502070c070c050305040f0d020f0e011c0f021101146700010d050305050f08000f06001a100515d40005050f080009070d050305070f080007111a12001a130315b100050105020505070c070c050305040f0d020f0e010f14011c0f02110114b200010d050405070f08001a130315cc000507040005041c0f0214cd00010d00110114d500010d07150f160009060d050517170f18010d0506070c04000f19010e040305030f1a020d0e040005040f1a020d0f1b010d0501050205060f1c00171d0f1e011c0f020d12
 int 2
 sym at:
 int 0
 int 1
 sym -
 sym between:and:
+sym first
+sym max:
+sym last
 block
 cm 0 0 3 0 . CellPainter 0 0
 src -
-lines 0 5
+lines 0 6
 temps
 code 0113
 end
 sym at:ifAbsent:
 sym isNil
 global Array
-sym basicNew:
-sym first
-sym max:
-sym basicAt:put:
-sym last
-sym min:
+sym with:with:
+sym with:
 sym at:put:
+sym >=
+cvar CellPainter SpanGap
+sym +
+sym >
+sym ,
+global OrderedCollection
+sym new
+block
+cm 1 0 4 0 . CellPainter 0 8
+src -
+lines 0 17 42 18 53 19
+temps span
+code 05000f000007011a02000801031a030216260008010407011a020005000f04001a03021427000215350008010605000f050114520008010305000f04000f06010c01030d08010405000f00000f07010c010413
+sym last
+cvar CellPainter SpanGap
+sym +
+sym <
+sym first
+sym add:
+sym min:
+sym max:
+end
+sym do:
+sym basicNew:
+sym basicAt:put:
+sym add:
+sym asArray
+block
+cm 2 0 4 0 . CellPainter 0 2
+src -
+lines 0 21
+temps p q
+code 05000f000005010f00001a010413
+sym first
+sym <=
+end
+sym sort:
 end
 method i
 cm 4 7 8 0 paintRow:from:to:of: CellPainter 0 26
-src at 28800 29594
+src at 33932 34726
 lines 0 3 26 4 36 6 95 7 154 8 181 9 193 10 201 11 210 12 226 13 261 14 275 15
 temps y x0 x1 aScreen cells w base x e slice f
 code 05030f000009040d05030f010009050d050005051a020809060d050109070d050209080d050704031a0403154c000504050605071a050004061a05001c070104081c090104031a0a06144d0003155d00050704061a0b0109070d142400010d050805051a0c021587000504050605081a050004061a05001c070104081c090104031a0a0614880003159800050804061a050009080d145f00010d0504050605071a050004061a0500050605081a05000f0d0209090d06090509170e0f0f02090a0d050a0f10001511010005090f1101090a0d060a050a0f12001c13001a05000a0a0d060a000f14001a040315030107150f16000a090d050a0f12001c13000a0a140401010d06090509050a1c1702141201010d0605050a050a0f1800050706031a0208050006041a02080f19040d12
@@ -180240,7 +180430,7 @@ sym copy:rect:toX:y:
 end
 method i
 cm 0 0 4 0 rowBudget CellPainter 0 6
-src at 29703 29749
+src at 34835 34881
 lines 0 1
 temps
 code 06050f00001c010004021a030804040f05011112
@@ -180253,14 +180443,14 @@ sym max:
 end
 method i
 cm 0 0 3 -12 rowCacheBytes CellPainter 0 0
-src at 29752 29779
+src at 34884 34911
 lines 0 1
 temps
 code 060a1112
 end
 method i
 cm 1 6 11 0 rowForm: CellPainter 0 20
-src at 29843 30327
+src at 34975 35459
 lines 0 3 20 4 30 5 43 6 53 7 68 8 78 9 127 10 186 11 196 12
 temps slice r c i n a j
 code 070005001c010006031a020806040f030209010d070405010f050109020d05001c010009040d040609030d050305041a070415c200050005031c080104091c0a0109050d050304061a0b0009060d050605041a0704156c00050005061c080104091c0a0105051a0c06146d0003157d00050604061a0b0009060d144e00010d0005000503050604061a0d010f0e0205050502070f050304061a0d0106031a02080410050605031a0d0106031a020806040f11040f12010f13030d050609030d142b00010d05011112
@@ -180287,7 +180477,7 @@ sym paintRun:attr:on:
 end
 method i
 cm 3 7 9 0 paintRun:attr:on: CellPainter 0 42
-src at 30530 31823
+src at 35662 36955
 lines 0 3 10 4 28 5 48 6 61 7 71 8 79 9 123 10 135 11 145 12 160 13 175 14 200 15 210 16 225 17 291 18 299 19 309 20 348 21 356 22
 temps run a c colors ink paper f codes n st
 code 060005010f000109030d05030f010009040d050304021c030109050d050304041c0301152b000602142d00060109060d050205020f050005050f06020d050017070f080109070d05071c090009080d0508040a1a0b03156800050705081c0301040c1a0d06146900031579000508040e1a0f0109080d144f00010d0507040e05080f100209070d071105010f120109090d050904131c1401040a1a15071529010509040c1c1401040a1a150715c8000600050304041c030115c000041614c20004170f180114cf00060004190f180109060d00050705020506050405050f1a050d0503041b1c03011521010502071c040a060405060f1d001a1e0004021c1f01040e1a1e000604040e1a0f010f200105020f2100040e0f220405040f0602142201010d001101142a01010d050717230f2401155c010508040a1a0b031558010506072505070f26010502040a040a050405050f270614590101146301050717280f29010d0503041b1c0301159a010502071c040a05060f1d00040e1a1e000604040e1a0f010f200105020f2100040e0f220405040f0602149b01010d12
@@ -180364,7 +180554,7 @@ sym doWithIndex:
 end
 method i
 cm 5 5 7 0 paintWords:on:font:ink:paper: CellPainter 0 21
-src at 32129 33132
+src at 37261 38264
 lines 0 3 8 4 21 5 31 6 75 7 85 8 90 9 182 10 213 11 232 12 250 13 252 21
 temps codes c f ink paper i n words y j
 code 07000f010009070d05001c020009060d040309050d050505061a040415e600050505061a0404153800050005051c050104061a070614390003154900050504031a080009050d141f00010d050505061a040415e100050509090d050905061a090215a3000500050904031a08001c050104061a0a07169f000509040b1a080005061a0404159b0005000509040b1a08001c050104061a0a07149c000314a0000214a4000315b400050904031a080009090d145a00010d0507070c040b0f0d010e040305050f0e020d0e040b05090f0e020d0f0f010d050904031a0800090514e200010d141500010d060405020f10001a1101040b1c120109080d050717130f14010d12
@@ -180419,7 +180609,7 @@ sym doWithIndex:
 end
 method i
 cm 4 4 9 0 triangleOn:x:height:ink: CellPainter 0 13
-src at 33209 33409
+src at 38341 38541
 lines 0 3 15 4 30 5
 temps c x h ink s y i
 code 050204001c010104020f030109040d050204021c010109050d040409060d050409070d050605071a0504156d0005000706050105061a0700050505041a080105061a07000409050405061a080104021a0a0804091a07000f0b0405030f0c020d050604091a070009060d142300010d12
@@ -180439,7 +180629,7 @@ sym fill:color:
 end
 method i
 cm 6 2 9 0 paintCell:at:on:font:ink:paper: CellPainter 0 23
-src at 33509 34111
+src at 38641 39243
 lines 0 3 32 4 42 5 68 6 92 7 140 8 181 9
 temps cp i c f ink paper cell wide
 code 050004001a0106161400050004021a030214150002151e00001101141f00010d070405000f0501155a0005020706050106031a07080400060306040f08040f090109060d07040500050606030604050405050f0a061101145b00010d0500040b1a0c05158800070d070e070f04100f11010e041005000f12020d0f13010f140104151a01061489000309070d05020706050106031a07080400050715a300041514a500041006031a070806040f08040f090109060d0503070e070f04100f11010e041005000f12020d0f1301050604000400050405050f16060d12
@@ -180469,7 +180659,7 @@ sym drawGlyphs:on:atX:y:ink:paper:
 end
 method i
 cm 1 2 7 0 drawCursorOn: CellPainter 0 10
-src at 34215 34466
+src at 39347 39598
 lines 0 3 18 4 28 5
 temps aScreen a colors
 code 050006080f000006080f01000f020209010d060005010f030109020d06050006080f000006080f010004040f0503060004060f07010f080105020f00000f09020d12
@@ -180486,49 +180676,51 @@ sym fill:color:
 end
 method i
 cm 1 1 4 0 merge: CellPainter 0 7
-src at 34527 34910
-lines 0 3 8 4 18 7 24 8
+src at 40014 40565
+lines 0 3 8 4 18 11 24 12
 temps rects out
 code 07000f010009010d05000f020017030f040117050f06010d05011112
 global OrderedCollection
 sym new
 sym asArray
 block
-cm 2 0 4 0 . CellPainter 0 5
+cm 2 0 4 0 . CellPainter 0 6
 src -
 lines 0 4
 temps p q
-code 05000f000005010f00001a010216340005000f000005010f00001a020615300005000f030005010f03001a0404143100031435000213
-sym top
+code 05000f000005010f00001a0102165c0005000f000005010f00001a020615580005000f030005010f03001a010216540005000f030005010f03001a020615500005000f040005010f04001a0504145100031455000214590003145d000213
+sym left
 sym <
 sym =
-sym left
+sym width
+sym top
 sym <=
 end
 sym sort:
 block
-cm 1 0 6 0 . CellPainter 0 11
+cm 1 0 6 0 . CellPainter 0 12
 src -
-lines 0 5 81 6 107 7
+lines 0 5 9 6 20 8 43 9 111 10 137 11
 temps r
-code 0801010f0000154d000801010f01000f020005000f02001a03061549000801010f01000f040005000f04001a03061545000801010f01000f050005000f06001a030614460003144a0003144e0003156b000801010801011c07000801010f010005000f08011c090214730008010105000f0a0113
-sym notEmpty
+code 0801010f000015140008010105000f01011491000801010f020005000f030105001a0406152b00011491000801010f02000f050005000f05001a0406156b000801010f02000f060005000f06001a04061567000801010f02000f070005000f08001a040614680003146c00031589000801010801011c09000801010f020005000f0a011c0b0214910008010105000f010113
+sym isEmpty
+sym add:
 sym last
-sym left
+sym intersect:
 sym =
+sym left
 sym width
 sym bottom
 sym top
 sym size
 sym merge:
 sym at:put:
-sym add:
 end
 sym do:
 end
 method i
 cm 1 0 5 0 printOn: CellPainter 0 7
-src at 34913 35073
+src at 40568 40728
 lines 0 1
 temps aStream
 code 05000e04000f01010d0e06060f02010d0e04030f04010d0e06070f02010d0e0f05000d0e06030f02010d0e04030f04010d0e06040f02010d04060f04010d12
@@ -196827,7 +197019,7 @@ str 20
 str 
 end
 endclass
-file 93-desktop.st 84971 143651283
+file 93-desktop.st 85305 794351231
 class classExtend Terminal - 7 -
 method c
 cm 1 0 4 0 write: Terminal 1 1
@@ -200405,11 +200597,11 @@ end
 sym do:
 end
 method i
-cm 2 2 7 0 moved:from: Desktop 0 16
-src at 46301 46742
-lines 0 3 28 4 36 5 66 6 110 7 120 8 149 9
+cm 2 2 8 0 moved:from: Desktop 0 20
+src at 46301 47076
+lines 0 3 28 4 36 5 66 6 110 7 120 8 149 12 187 13
 temps w before after u
-code 06280f000015100006280f01001411000315180001141b000011010d05000f020009020d05010f0300163600050105021a040614370002154000001101144100010d05010f050005020f05001a040615620005010f060005020f06001a040614630003156a0001146d000011010d050105020f070109030d05030f0800040905010f08001a0a081a0b04159100011494000011010d0628050305020f0c0005010f0c001a0d0105020f0e0005010f0e001a0d0106080f0f040d12
+code 06280f000015100006280f01001411000315180001141b000011010d05000f020009020d05010f0300163600050105021a040614370002154000001101144100010d05010f050005020f05001a040615620005010f060005020f06001a040614630003156a0001146d000011010d050105020f070109030d05030f0800040905010f08001a0a081a0b04159100011494000011010d070c05030f0d0005030f0e0005030f0500040f1a100005030f0600040f1a10000f110409030d0628050305020f0d0005010f0d001a120105020f0e0005010f0e001a120106080f13040d12
 sym notNil
 sym isNative
 sym bounds
@@ -200422,14 +200614,18 @@ sym area
 int 2
 sym *
 sym <=
+global Rect
 sym left
-sym -
 sym top
+int 1
+sym +
+sym x:y:width:height:
+sym -
 sym scroll:dx:dy:on:
 end
 method i
 cm 1 0 4 0 mode: Desktop 0 4
-src at 46745 46875
+src at 47079 47209
 lines 0 1
 temps aSymbol
 code 000f0000150b00011413000017010f020111010d05000a0c0d030a0d0d000f03000d12
@@ -200447,7 +200643,7 @@ sym relayout
 end
 method i
 cm 0 0 5 0 toggleMode Desktop 0 4
-src at 46878 46962
+src at 47212 47296
 lines 0 1
 temps
 code 00060c04001a0109151000040214120004000f03010d12
@@ -200458,7 +200654,7 @@ sym mode:
 end
 method i
 cm 0 0 4 0 toggleZoom Desktop 0 5
-src at 46965 47077
+src at 47299 47411
 lines 0 1
 temps
 code 000f0000150b00011413000017010f020111010d060d0f03000a0d0d000f04000d12
@@ -200477,7 +200673,7 @@ sym relayout
 end
 method i
 cm 2 6 7 0 tileInsert:after: Desktop 0 27
-src at 47179 47921
+src at 47513 48255
 lines 0 3 10 4 29 5 51 6 68 7 103 8 113 9 121 10 146 11 156 12 187 13 197 14 205 15 212 16 243 17 255 18
 temps w prev leaf old o split p i
 code 070005000f010109020d060b0f0200151b0005020a0b1101141c00010d05010f020015290001143000060b05010f030109030d05030f0200154200060b0903144300010d0503000f04000f05010f06000503000f04000f05010f070004081a09081a0a05156c00040b146e00040c09040d05030f0d0009060d05060f0e00158e0005060f0f0005041a1009148f000315b900050605030f110109070d0506050205060f120005071c1301050704141a15000f1603110114ba00010d070005040f170109050d05060f020015d40005050a0b14f200050605030f110109070d05060f1800050705051c19020d050505060f1a010d05050503041404140f16030d05050502041404080f16030d12
@@ -200511,7 +200707,7 @@ sym parent:
 end
 method i
 cm 1 5 5 0 tileRemove: Desktop 0 12
-src at 47924 48371
+src at 48258 48705
 lines 0 3 16 4 26 5 42 6 50 7 68 8 76 9 92 10 103 11 111 12 119 13 133 14
 temps w leaf p only gp i
 code 060b0f0000150e00001101140f00010d060b05000f010109010d05010f0000152800001101142900010d05010f020009020d05020f0000154200010a0b1101144300010d050205010f03010d05020f04001c050004061a070615a60005020f04000f080009030d05020f020009040d05040f000015850005030a0b0d0503010f090114a300050405020f0a0109050d05040f0400050505031c0b020d050305040f090114a700010d12
@@ -200530,7 +200726,7 @@ sym at:put:
 end
 method i
 cm 2 2 4 0 swapTiles:with: Desktop 0 4
-src at 48417 48604
+src at 48751 48938
 lines 0 3 20 4 48 5 64 6
 temps w1 w2 a b
 code 060b05000f000109020d060b05010f000109030d05020f010016240005030f010014250002152e00001101142f00010d050205010f02010d050305000f02010d000f03000d12
@@ -200541,7 +200737,7 @@ sym relayout
 end
 method i
 cm 0 1 4 0 rotateSplit Desktop 0 9
-src at 48679 48968
+src at 49013 49302
 lines 0 3 26 4 57 5 84 6
 temps leaf
 code 000f00000f0100150e0001141700060b000f00000f020109000d05000f0100162d0005000f03000f0100142e0002153700001101143800010d05000f030005000f03000f0400154e00040514500004060f07010d000f08000d12
@@ -200557,7 +200753,7 @@ sym relayout
 end
 method i
 cm 2 4 7 0 resizeActive:axis: Desktop 0 26
-src at 49065 49743
+src at 49399 50077
 lines 0 3 7 4 23 5 33 6 46 7 70 8 98 9 109 10 119 11 124 12 168 13 187 14 200 15 210 16 247 17
 temps n axis w leaf t i
 code 000f000009020d05020f0100151500001101141600010d060c04021a0309156b00050200050104041a030915460005020f050005020f05000f060005001a07000f0801145b0005020f050005020f05000f090005001a07000f0a010f0b010f0c010d000f0d001101146c00010d060b05020f0e0109030d050309040d05040f0f000f100015970005040f0f000f110005010f12011498000315a60005040f0f0009040d147c00010d05040f0f000f010015b90000110114ba00010d05040f0f0005040f130109050d0005040f0f000f14010d05040f0f000f1500050505040f0f000f150005051c160105001a070004170f18011c19020d000f0d000d12
@@ -200590,7 +200786,7 @@ sym at:put:
 end
 method i
 cm 1 3 6 0 scaleWeightsOf: Desktop 0 13
-src at 49831 50058
+src at 50165 50392
 lines 0 3 22 4 40 5
 temps aTile rs k
 code 05000500000f00000f01010f020109010d040309020d05011c040009030d050205031a0504155f0005000f0600050205000f0700154400050105021c08010f0900144e00050105021c08010f0a001c0b020d050204031a0c0009020d141e00010d12
@@ -200610,7 +200806,7 @@ sym +
 end
 method i
 cm 2 2 7 0 moveActive:y: Desktop 0 11
-src at 50061 50375
+src at 50395 50709
 lines 0 3 7 4 23 5 33 6 55 7 66 8 79 9
 temps dx dy w n
 code 000f000009020d05020f0100151500001101141600010d060c04021a030915400005020005020f0400050005010f05020f06010f07010d000f08001101144100010d000502050005010f090309030d05030f0100155b000114630000050205030f0a020d12
@@ -200628,7 +200824,7 @@ sym swapTiles:with:
 end
 method i
 cm 3 5 4 0 neighborOf:dx:dy: Desktop 0 4
-src at 50461 51107
+src at 50795 51441
 lines 0 3 8 4 17 5 19 13 25 14
 temps w dx dy b best bestD d r
 code 05000f000009030d0109040d040109050d060917020f03010d05041112
@@ -200661,7 +200857,7 @@ sym do:
 end
 method i
 cm 2 1 6 0 focusDirection:y: Desktop 0 4
-src at 51110 51282
+src at 51444 51616
 lines 0 3 18 4 33 5
 temps dx dy n
 code 000f00000f0100151000001101141100010d00000f0000050005010f020309020d05020f0100152d00011433000005020f03010d12
@@ -200672,7 +200868,7 @@ sym activate:
 end
 method i
 cm 3 0 6 0 prompt:initial:then: Desktop 0 3
-src at 51381 51508
+src at 51715 51842
 lines 0 2
 temps aLabel aString aBlock
 code 000700050005010f010205020f02020d12
@@ -200682,7 +200878,7 @@ sym openPrompt:then:
 end
 method i
 cm 4 0 6 0 prompt:initial:then:else: Desktop 0 3
-src at 51569 51734
+src at 51903 52068
 lines 0 2
 temps aLabel aString aBlock aCancelBlock
 code 000700050005010f0102050205030f02030d12
@@ -200692,7 +200888,7 @@ sym openPrompt:then:else:
 end
 method i
 cm 2 0 6 0 promptSecret:then: Desktop 0 1
-src at 51772 51859
+src at 52106 52193
 lines 0 1
 temps aLabel aBlock
 code 0005000501010f00031112
@@ -200700,7 +200896,7 @@ sym promptSecret:then:else:
 end
 method i
 cm 3 1 6 0 promptSecret:then:else: Desktop 0 6
-src at 51862 52057
+src at 52196 52391
 lines 0 3 12 4 22 5
 temps aLabel aBlock aCancelBlock p
 code 0700050004010f020209030d05030f0300020f04010d000503050105020f05030d12
@@ -200713,7 +200909,7 @@ sym openPrompt:then:else:
 end
 method i
 cm 2 0 5 0 confirm:then: Desktop 0 3
-src at 52131 52221
+src at 52465 52555
 lines 0 1
 temps aLabel aBlock
 code 00070005000f010105010f02020d12
@@ -200723,7 +200919,7 @@ sym openPrompt:then:
 end
 method i
 cm 3 0 6 0 choose:keys:then: Desktop 0 3
-src at 52306 52416
+src at 52640 52750
 lines 0 1
 temps aLabel keys aBlock
 code 000700050005010f010205020f02020d12
@@ -200733,7 +200929,7 @@ sym openPrompt:then:
 end
 method i
 cm 2 0 6 0 openPrompt:then: Desktop 0 1
-src at 52419 52510
+src at 52753 52844
 lines 0 1
 temps aPromptBox aBlock
 code 0005000501010f00031112
@@ -200741,7 +200937,7 @@ sym openPrompt:then:else:
 end
 method i
 cm 3 2 8 0 openPrompt:then:else: Desktop 0 17
-src at 52600 53404
+src at 52934 53738
 lines 0 3 11 4 20 5 41 6 50 7 85 8 87 13 93 15 98 16
 temps aPromptBox aBlock aCancelBlock b c
 code 000f0000150b00011431000005010f010109030d05020f0200152000011426000005020f010109040d0017030f040111010d05000705040606080f070004081a090104060f0a0106080f0b0004080f0c040f0d010d0500170e0f0f010d04100a130d05000a0e0d12
@@ -200786,7 +200982,7 @@ sym all
 end
 method i
 cm 3 3 8 0 openMenu:atX:y: Desktop 0 29
-src at 53407 54234
+src at 53741 54568
 lines 0 3 8 4 28 6 38 7 57 9 92 10 97 11 158 12 173 13 181 14 186 15
 temps entries x y app m d
 code 07000f010009030d000f020015130001141b000017030f040111010d070505000f060109040d06080f07001537000504020f0801143800010d06280f090015580006280f0a0015540006280f0b000f09001455000314590003159c00062809050d0504070c040d0f0e010e040f05050f0b000f10000f11020d0e041205050f0b000f130004140f15010f11020d0e040d17160f11020d0f1701149d00010d05040501050206080f18000f19030d0504171a0f1b010d041c0a130d05040a0e0d12
@@ -200845,7 +201041,7 @@ sym all
 end
 method i
 cm 0 3 9 0 mainMenuEntries Desktop 0 47
-src at 54377 55525
+src at 54711 55859
 lines 0 3 8 4 26 5 39 6 60 7 68 8 76 9 109 10 142 11 156 12 169 13 187 14 205 15 223 16 241 17 292 18 310 19
 temps r apps wins
 code 07000f010009000d0500070204030f040117050f06010f07010d07080f0900170a0f0b0109010d05000702040c0f040105010f0d000f06010f07010d07000f010009020d060a170e0f0f010d05020f100015580001146c000500070204110f040105020f0d000f06010f07010d05000702060c04121a1309158000041414820004150f040117160f06010f07010d000f17000f1800159c000114ba0005000419171a0f06010f07010d05000702041b0f0401171c0f06010f07010d05000702041d0f0401171e0f06010f07010d05000702041f0f040117200f06010f07010d0500070204210f040117220f06010f07010d0500070204230f0401072404250f26010e0427042817290f06010f2a020d0e0425042b172c0f06010f2a020d0f06010f07010d05000702042d0f0401172e0f06010f07010d05001112
@@ -201009,7 +201205,7 @@ end
 end
 method i
 cm 0 0 6 0 openMainMenu Desktop 0 4
-src at 55528 55592
+src at 55862 55926
 lines 0 1
 temps
 code 00000f0000040104020f03030d12
@@ -201020,7 +201216,7 @@ sym openMenu:atX:y:
 end
 method i
 cm 0 0 3 -1000003 helpText Desktop 0 1
-src at 55595 55949
+src at 55929 56283
 lines 0 2
 temps
 code 04001112
@@ -201028,7 +201224,7 @@ str 46312061696465202020463220666c6f7474616e742f7061766167652020204633207a6f6f6d
 end
 method i
 cm 0 2 5 0 showHelp Desktop 0 16
-src at 55952 56333
+src at 56286 56667
 lines 0 3 8 4 24 5 36 6 44 7 55 8 64 9 78 10
 temps t window
 code 07000f010009000d05000e000f02000f03010d020f04010d060a170517060f070209010d05010f0800154c0000050004090f0a0209010d0501040b020f0c020d0501040d040e0f0c02144d00010d0005010f0f010d12
@@ -201066,7 +201262,7 @@ sym activate:
 end
 method i
 cm 0 3 8 0 draw Desktop 0 38
-src at 56352 57455
+src at 56686 57789
 lines 0 3 7 4 13 5 23 6 35 8 58 9 86 10 90 12 137 13 161 14 168 15 175 16 182 17 189 18 197 19 213 21 248 22 280 23
 temps c t x
 code 000f000009010d06080f01000d070206080f030109000d06290f0400152300011459000609060906290f050106091c06000f070217080f09010d060e0f040015460001145500060e0500060e0f0a000f0b010f0c010d0011010d060c040d1a0e09156c0006090f0f00146d0003168100060d157d0006090f0f00147e0003148200021589000114a000050006080f0a000410000f11000f12030d0005000f13010d0005000f14010d0005000f15010d0005000f16010d0005000f17010d06080f180015d5000005000f19010d0005000f1a011417010500071b041c06080f1d00041e1a1f0106080f2000041e0f210405010f22000f23020d0500000f2400041c06080f1d00041e1a1f0106080f200005010f22000f25050d060e0f040015240101143301060e0500060e0f0a000f0b010f0c010d12
@@ -201119,7 +201315,7 @@ sym text:x:y:width:attr:
 end
 method i
 cm 1 1 5 0 drawWindowsOn: Desktop 0 6
-src at 57597 57806
+src at 57931 58140
 lines 0 3 7 4 43 5
 temps c a
 code 000f000009010d060d151600000f01000f02001417000315290000000f010005010f03021101142a00010d060917040f05010d12
@@ -201140,7 +201336,7 @@ sym do:
 end
 method i
 cm 2 2 10 0 decorateUnresponsive:in: Desktop 0 41
-src at 57923 58442
+src at 58257 58776
 lines 0 3 34 4 57 5 75 6 132 7
 temps w anArea c t
 code 05000f00000f010015160005000f00000f020014170003151e00011421000011010d070306080f040105000f050005010f06010f070109020d040805000f09000f0a01040b0f0a0109030d05020503040c040d070e05030f0f0105000f05000f100004111a12010f1301000f1400041504160f17020f180007190f1a001a1b000f1c050d0502041d071e040d040d05000f05000f1000041f0f2004072104220f23010e041f05030f24000f25020d0e040c05000f26000f25020d0e042205000f27000f25020d0f28030d12
@@ -201188,7 +201384,7 @@ sym decorate:rect:data:
 end
 method i
 cm 2 0 5 0 composite:in: Desktop 0 10
-src at 58445 58914
+src at 58779 59248
 lines 0 4 8 5 36 6 42 7 52 8 61 9
 temps w anArea
 code 05000f000015240005000f01000f020015200005000f030017040f05011421000114290005000f06000d0500060805010f07020d00050005010f08020d00050005010f09020d12
@@ -201213,7 +201409,7 @@ sym decorateUnresponsive:in:
 end
 method i
 cm 2 2 10 0 decorateShadowOf:in: Desktop 0 26
-src at 59057 59533
+src at 59391 59867
 lines 0 3 54 4 62 5 81 6 140 7
 temps w anArea b c
 code 06080f0000152a00060c04011a0209152600060d0f030015220006290f04001423000314270003142b0003153200011435000011010d05000f050009020d07060f070006080408040805010f090409030d05020f0a00040b1a0c03158a000503040d070e05020f0f0005020f1000040b1a1100040b05020f0a00040b1a12010f130404140f1503148b00010d0503040d070e05020f160005020f170005020f1800040b1a1100040b0f130404190f15030d12
@@ -201248,7 +201444,7 @@ sym bottom
 end
 method i
 cm 0 0 4 0 refresh Desktop 0 2
-src at 59570 59632
+src at 59904 59966
 lines 0 2 5 3
 temps
 code 000f00000d062806080f01010d12
@@ -201257,7 +201453,7 @@ sym present:
 end
 method i
 cm 0 1 5 0 drawDamaged Desktop 0 16
-src at 59714 60288
+src at 60048 60622
 lines 0 3 30 5 52 6 68 7 75 8 124 10 130 11 136 12 150 13 173 14
 temps w
 code 06121c000006141a010615110001141d0006121c00000a140d04020a130d061304031a0409153200010a130d001101143300010d06130f0500154200001101144300010d000f060009000d061304061a040915780005000f0700157400060e0f050015700005000f08000f090014710003147500031479000315960006080f0a000d05000f0b000d05000608000f0c000f0d0214ac00000f0e000d05000f050015a7000114ac0005000f0f000d010a130d12
@@ -201280,7 +201476,7 @@ sym takeDirty
 end
 method i
 cm 1 0 5 0 handleEvent: Desktop 0 6
-src at 60313 60432
+src at 60647 60766
 lines 0 2 28 3
 temps ev
 code 070005000f0101151a0000070205000f03010f04011101141b00010d0005000f05011112
@@ -201293,7 +201489,7 @@ sym handleKey:
 end
 method i
 cm 0 1 3 0 unresponsiveActive Desktop 0 3
-src at 60500 60620
+src at 60834 60954
 lines 0 1
 temps a
 code 000f000009000d05000f010015170005000f0200141800031520000500142100011112
@@ -201303,7 +201499,7 @@ sym isUnresponsive
 end
 method i
 cm 1 0 4 0 isEmergencyKey: Desktop 0 8
-src at 60623 60732
+src at 60957 61066
 lines 0 1
 temps ev
 code 070005000f010104020f03001a0406152a00070005000f0501152600000f06000f070014270003142b00031112
@@ -201318,7 +201514,7 @@ sym notNil
 end
 method i
 cm 1 0 4 0 interruptApplication: Desktop 0 5
-src at 60735 60868
+src at 61069 61202
 lines 0 2 6 3 19 4
 temps anApp
 code 05000f00000d05000f010004020f03010a110d04040a130d12
@@ -201330,7 +201526,7 @@ sym all
 end
 method i
 cm 1 0 4 0 forceQuitApplication: Desktop 0 5
-src at 60871 60998
+src at 61205 61332
 lines 0 2 6 3 19 4
 temps anApp
 code 05000f00000d05000f010004020f03010a110d04040a130d12
@@ -201342,7 +201538,7 @@ sym all
 end
 method i
 cm 1 0 7 0 unresponsiveMenuFor: Desktop 0 17
-src at 61090 61328
+src at 61424 61662
 lines 0 4 10 2 37 3 66 4
 temps anApp
 code 070004010f02010e0403040405000f05000f060104070f060117080f09010f0a020d0e040b040c05000f05000f0601040d0f0601170e0f09010f0a020d0e0401040f17100f09010f0a020d1112
@@ -201386,7 +201582,7 @@ end
 end
 method i
 cm 1 3 5 0 handlePaste: Desktop 0 31
-src at 61608 62364
+src at 61942 62698
 lines 0 3 18 4 28 5 36 6 57 7 70 8 78 9 95 11 119 12 134 13 161 14 165 15 173 16 177 17 184 18 224 19 232 20 245 21 253 22 258 23
 temps ev c t w
 code 070005000f0101151000031101141100010d070005000f020109010d06250f0300154c00050107000f04001a0506153500011438000311010d070607070f08000f09010a250d021101144d00010d050107000f0a001a0506155f000114a4000501040b1a05061673000501040c1a0506147400021586000625070d040c0f0e010f0f0114a000050104101a1102159f000625071205010f13010f140114a000010d0211010d06250f150009020d010a250d000f160009030d05020f170016d40005030f030016d000060e0f180014d1000214d5000215de0002110114df00010d05030f190015f50005030f1a00171b0f1c0114fc00050305020f1d010d041e0a130d021112
@@ -201431,7 +201627,7 @@ sym all
 end
 method i
 cm 1 6 5 0 handleKey: Desktop 0 31
-src at 62367 63563
+src at 62701 63897
 lines 0 3 17 4 53 5 58 6 80 7 107 8 137 9 151 10 182 11 218 12 228 14 264 15 287 16 295 17 313 18 349 19 366 20
 temps ev c alt ctrl shift r w
 code 0005000f0001150f00021101141000010d060e0f01001522000005000f02011423000315330000000f03000f04011101143400010d000f05000d06110f060015460001144f0004070a110d04080a130d060e0f090015690004080a130d060e05000f0a011101146a00010d070b05000f0c011681000005000f0d010f0e001482000215890001142601061c0500000f0f000f100209050d050504111a120915b400061c0f13000a110d04080a130d02110114b500010d050504141a120915d800061c0f150017160f17010a110d04080a130d02110114d900010d050504181a1209152501061c0f1900001a120916fa00061304081a120914fb00021503010408140501041a0a130d061c0f15000f010015170101141e01061c0f15000a110d021101142601010d000f1a000f0100153701031101143801010d000f1a000f1b00155b01000f1a0009060d05060f1c00171d0f1e010d021101145c01010d06130f0100156c01041a0a13146d01010d000f1a0005000f0a011112
@@ -201483,7 +201679,7 @@ sym post:
 end
 method i
 cm 1 0 4 0 arrowDx: Desktop 0 7
-src at 63566 63639
+src at 63900 63973
 lines 0 1
 temps c
 code 050007000f01001a020615140004031101141500010d050007000f04001a0206152a0004051101142b00010d04061112
@@ -201497,7 +201693,7 @@ int 0
 end
 method i
 cm 1 0 4 0 arrowDy: Desktop 0 7
-src at 63642 63712
+src at 63976 64046
 lines 0 1
 temps c
 code 050007000f01001a020615140004031101141500010d050007000f04001a0206152a0004051101142b00010d04061112
@@ -201511,7 +201707,7 @@ int 0
 end
 method i
 cm 2 4 5 0 windowAtX:y: Desktop 0 15
-src at 63768 64261
+src at 64102 64595
 lines 0 2 12 3 94 4 99 5 150 6 239 7
 temps x y i - i
 code 06290f0000150c000114620006091c010009020d060906290f020104031a040009030d050205031a0505155c00060905021c06010f0700050005010f0802154d00060905021c06011101144e00010d050204091a040009020d142300010d062911010d060d157200000f0a000f0b0014730003159400000f0a000f0700050005010f0802158e00000f0a00148f00011101149500010d06091c010009040d040309050d050405051a050515ed00060905041c06010f0c000f0d0015ce00060905041c0601050005010f0e0214cf000315de00060905041c0601110114df00010d050404091a040009040d14a300010d011112
@@ -201533,7 +201729,7 @@ sym hitsX:y:
 end
 method i
 cm 1 5 7 0 handleMouse: Desktop 0 64
-src at 64264 66994
+src at 64598 67328
 lines 0 3 33 4 38 5 64 6 72 7 77 8 125 9 164 10 195 11 243 12 260 13 281 14 302 15 335 16 358 17 396 18 404 19 427 21 435 22 461 23 493 24 501 25 509 26 511 31 517 32 525 33 558 34 564 35 607 36 646 37 683 38 722 39 746 40 770 41 820 42 844 43 894 44 911 45 961 46
 temps m w lx ly b app
 code 05000f000015100006100f010014110003151f000005000f02011101142000010d000f03000d06100f0400153e0004050a130d0005000f06011101143f00010d060e0f040015a20004050a130d05000f0700156d00060e0f080005000f090005000f0a000f0b020f0c00146e0003157b00010a0e0d021101147c00010d060e0500060e0f08000f09000f0d00060e0f08000f0a000f0d000f0e020f0f01110114a300010d05000f0a0004101a110615c10004050a130d0005000f1201110114c200010d06080f130015e20005000f090006080f1400000f15001a16011a170514e3000315f1000005000f1801110114f200010d0005000f090005000f0a000f190209010d05010f01001517010005000f1a011101141801010d0501000f1b001a1c0915290101142d0104050a130d06130f01001542010501000f1b001a1c0914430103154d01041b0a13144e01010d05000f1d0015640100050005010f1e021101146501010d05000f090005010f08000f09001a160109020d05000f0a0005010f08000f0a001a160109030d05000f070015bf030501000f1b001a1c0915a4010114aa010005010f1f010d05000f2000155d0205010f21000f040015c90105010f21000f220014ca010315eb01000005010f21000f230105000f090005000f0a000f24030d02110114ec01010d05010f2500150b0205010f210009050d050517260f27010d021101140c02010d0501050005010f08000f09000f0d0005010f08000f0a000f0d000f0e020f0f010d05010f28000d05010f29000f2a00154302011456020005010f290005000f090005000f0a000f24030d021101145e02010d05000f2b001573020501050205030f2c02147402031584020005010f2d010d021101148502010d05000f2b00159a020501050205030f2e02149b020315a902000f2f000d02110114aa02010d05000f2b0015bf020501050205030f300214c0020315d0020005010f31010d02110114d102010d05000f2b0015e6020501050205030f320214e70203150003073304340501050205030f35040a100d021101140103010d05000f2b00153003060c04361a1c09152c03060d0f0c001528030501050205030f370214290303142d030314310303154a03073304380501041004100f35040a100d021101144b03010d05000f2b00157a03060c04391a1c09157603060d0f0c001572030501050205030f3a021473030314770303147b030315bb030005000f090005000f0a000f3b0209040d05040f0100159b030114b8030733043c0504043d1c3e010504043f1c3e0104100f35040a100d02110114bc030114c003010d00050005010f1e021112
@@ -201631,7 +201827,7 @@ int 2
 end
 method i
 cm 2 1 5 0 deliverMouse:to: Desktop 0 10
-src at 67086 67286
+src at 67420 67620
 lines 0 3 30 4 57 5
 temps m w lm
 code 050005010f00000f01000f020005010f00000f03000f02000f040209020d05010f050015370005010f060017070f08010d021101143800010d050105020f09011112
@@ -201655,7 +201851,7 @@ sym handleMouse:
 end
 method i
 cm 1 2 8 0 hoverMouse: Desktop 0 22
-src at 67477 67974
+src at 67811 68308
 lines 0 3 5 4 21 5 38 6 90 7 126 8 174 9 194 10 257 11
 temps m w r
 code 04000a130d060e0f0100151300021101141400010d0005000f020005000f03000f040209010d05010f050015320001145700050105000f020005010f06000f02001a070105000f030005010f06000f03001a07010f080209020d05020f0100157200050204091c0a010f0b000f0c0014730003157c00010902147d00010d06170f010015a10005020f0500169d00050204091c0a0106170f0d01149e000214a2000315ac00000f0e0014ad00010d05020f050015c000010a180d02110114c100010d00070f04100f11010e040905010f12020d0e0413050204091c0a010f12020d0e0414050204131c0a010f12020d0e0410050204141c0a010f12020d0f15010d021112
@@ -201684,7 +201880,7 @@ sym scheduleHover:
 end
 method i
 cm 0 2 4 0 hideHoverTip Desktop 0 9
-src at 67977 68223
+src at 68311 68557
 lines 0 3 16 4 21 5 25 6 33 7 70 8
 temps v w
 code 06170f0000150e00001101140f00010d061709000d010a170d05000f010009010d05010f020015310005010f03001432000315440005010f040017050f06011101144500010d05000f070015550004080a13145600010d12
@@ -201707,14 +201903,14 @@ sym all
 end
 method i
 cm 0 0 3 -25 tipView Desktop 0 0
-src at 68226 68246
+src at 68560 68580
 lines 0 1
 temps
 code 06171112
 end
 method i
 cm 1 0 4 0 scheduleHover: Desktop 0 12
-src at 68249 68566
+src at 68583 68900
 lines 0 2 35 3 40 4 48 5 56 6 73 7
 temps h
 code 06160f0000161200070104021a0306141300021521000005000f04011101142200010d05000a180d061b0f000015470007050f06000a1a0d170706160f08000f09010a1b144800010d0619021a0a0915560001145f00020a190d061a0f0b000d12
@@ -201740,7 +201936,7 @@ sym signal
 end
 method i
 cm 0 1 4 0 hoverLoop Desktop 0 8
-src at 68656 68950
+src at 68990 69284
 lines 0 2 5 3 11 4 39 5 43 6
 temps h
 code 060f164a00061a0f00000d061809000d070107020f03010f00000d061805001a0409150b00010d030a190d060f16380005000f050014390002154000011446000017060f07010d140000010d12
@@ -201763,7 +201959,7 @@ sym deferUI:
 end
 method i
 cm 1 2 6 0 applyHover: Desktop 0 17
-src at 68953 69425
+src at 69287 69759
 lines 0 3 10 4 28 5 38 6 69 7 77 8 82 10 94 11 125 12
 temps h v w
 code 050004001c010109020d060905020f020115180001141b000011010d050004031c010109010d06170f0400153800061705010f050114390003154300000f0600144400010d05020f0700155c0005020f080017090f0a011101145d00010d05010500040b1c01010500040c1c01010f0d02157b00040e0a13147c00010d05010f0f000f1000158c0001148e0005010a170d12
@@ -201807,7 +202003,7 @@ sym isNil
 end
 method i
 cm 2 2 8 0 tileBoundaryAtX:y: Desktop 0 3
-src at 69515 69770
+src at 69849 70104
 lines 0 3 16 4 23 5 39 6 67 7
 temps x y r a
 code 060b0f0000150e00011101140f00010d000f010009030d00060b050005010503020f020509020d05020f000015410000060b050005010503030f02050902144200010d05021112
@@ -201817,7 +202013,7 @@ sym boundaryIn:x:y:area:horizontal:
 end
 method i
 cm 5 6 8 0 boundaryIn:x:y:area:horizontal: Desktop 0 22
-src at 69773 70479
+src at 70107 70813
 lines 0 3 16 4 31 5 49 6 72 7 159 8 241 9 281 10 299 11 316 12 341 13 377 14
 temps t x y a h rs r i - i
 code 05000f0000150e00011101140f00010d0500050005030f01010f020109050d05000f030005041a0406151201040509070d05051c060004051a070109080d050705081a0804150e010504159f00050505071c09010f0a0004051a070105011a0406167600050505071c09010f0a0005011a040614770002159b000502050505071c09010f0b00050505071c09010f0c0004051a07010f0d02149c000314ee00050505071c09010f0c0004051a070105021a040616c800050505071c09010f0c0005021a040614c9000215ed000501050505071c09010f0e00050505071c09010f0a0004051a07010f0d0214ee000315ff00070f050005070f10021101140001010d050704051a110009070d143e0001141301010d040509090d05051c0600090a0d0509050a1a0804157701050505091c0901050105020f12021568010005000f130005091c090105010502050305040f140509060d05060f15001561010114650105061101146901010d050904051a110009090d142101010d011112
@@ -201846,7 +202042,7 @@ sym isNil
 end
 method i
 cm 1 5 10 0 dragMouse: Desktop 0 36
-src at 70482 71533
+src at 70816 71867
 lines 0 3 20 4 43 5 51 6 75 7 92 8 131 9 143 10 159 11 169 12 179 13 187 14 235 15 240 16 253 17 261 18 271 19 279 20 340 21 345 22 353 23 363 24 373 25 416 26 425 27
 temps m kind w r t before
 code 061004001c010109010d061004021c010109020d050104031a04091529000005000f05011101142a00010d05000f0600158d00050104071a0409154700060c04081a0409144800031581000005000f090005000f0a000f0b0209040d05040f0c00156e00050405020f0d01146f0003157d0000050205040f0e02147e0001148200010d010a100d021101148e00010d05000f0f00159b0001149e000211010d050104071a0409150301060c04101a040915fb0005020f110009050d05020005020f120005000f0900061004131c01011a140105000f0a00061004151c01011a14010f16020f17010f18010d000f19000d00050205050f1a0214fc00010d021101140401010d0501041b1a0409155f0105020f120009030d050200071c05030f090005030f0a0005000f090005030f09001a140104001a1d0005000f0a0005030f0a001a140104001a1d000f1e040f17010f18010d000f19000d021101146001010d0501041f1a040915a701061004021c010109040d0504061004131c010105040f2000158e0105000f090014930105000f0a000504000f21000f22010f23030d000f190014a801010d021112
@@ -201889,7 +202085,7 @@ sym moveBoundary:to:in:
 end
 method i
 cm 1 0 4 0 topBarMouse: Desktop 0 4
-src at 71536 72003
+src at 71870 72337
 lines 0 2 16 3 20 9 26 10
 temps m
 code 05000f0000150c0001140f000211010d000f010017020f03010d021112
@@ -201927,7 +202123,7 @@ sym do:
 end
 method i
 cm 0 2 5 0 checkResize Desktop 0 9
-src at 72037 72278
+src at 72371 72612
 lines 0 3 16 4 50 5 60 6 65 7 73 8
 temps w h
 code 06280f000009000d06280f010009010d050006080f02001a0306152a00050106080f04001a0306142b000315320001144d000608050005010f05020d04060a130d06080f07000a040d000f08000d12
@@ -201943,7 +202139,7 @@ sym relayout
 end
 method i
 cm 1 0 5 0 dispatch: Desktop 0 4
-src at 72406 72580
+src at 72740 72914
 lines 0 2 4 6
 temps ev
 code 1700070117020f03020d12
@@ -201972,7 +202168,7 @@ sym on:do:
 end
 method i
 cm 1 4 5 0 dispatchPending: Desktop 0 18
-src at 73262 73920
+src at 73596 74254
 lines 0 3 23 4 28 5 36 6 57 7 65 8 125 9 135 10 142 11 192 12 200 13 212 14 235 15
 temps first ev start t next
 code 050004001a01021515000005000f02011101141600010d050009010d07030f040009020d0005010f050115350006280f06001436000315850006280f070009040d050404001a0805156700050407090f0a001a0b0715630000050405010f0c021464000314680003156f0001147c0005040a200d0005010f0d0111010d050409010d142400010d0005010f0d010d060f16b40007030f040005021a0e01070f1a080516b00006280f06000f100014b1000214b5000215be0000110114bf00010d06280f070009040d050405011a1106168700010d050404001a010215e9000005040f0201110114ea00010d05040a200d12
@@ -201997,7 +202193,7 @@ sym =
 end
 method i
 cm 2 0 8 0 log:event: Desktop 0 22
-src at 73923 74283
+src at 74257 74617
 lines 0 2 14 4 24 2 87 3 122 4
 temps aSymbol ev
 code 07000f0100150c00011496000700070204030f04010e040505000f06020d0e040707080f09000f06020d0e040a0501040b1c0c010f06020d0e040d000f0e000f010015490001145000000f0e000f0f000f06020d0e041006220f01001563000114680006220f11000f06020d0e0412000f13000f06020d0e0403000f14000f010015880001148f00000f14000f11000f06020d0f15010d12
@@ -202026,7 +202222,7 @@ sym add:
 end
 method i
 cm 1 0 4 0 endOfInput: Desktop 0 4
-src at 74373 74508
+src at 74707 74842
 lines 0 2 4 3 36 4
 temps ev
 code 020a230d06210f0000151600000f01000f020014170003152200020a0f1101142300010d0005000f03010d12
@@ -202037,7 +202233,7 @@ sym hold:
 end
 method i
 cm 1 0 4 0 hold: Desktop 0 2
-src at 74872 74926
+src at 75206 75260
 lines 0 2 8 3
 temps ev
 code 062105000f00010d000f01000d12
@@ -202046,7 +202242,7 @@ sym wakeWatchdog
 end
 method i
 cm 1 0 5 0 dispatchOne: Desktop 0 6
-src at 74929 75177
+src at 75263 75511
 lines 0 2 9 3 31 5
 temps ev
 code 00040005000f01020d0005000f0201151d000005000f03011101141e00010d00050006210f04000f05020d12
@@ -202059,7 +202255,7 @@ sym deliver:overtaking:
 end
 method i
 cm 1 0 5 0 deliver: Desktop 0 1
-src at 75180 75231
+src at 75514 75565
 lines 0 1
 temps ev
 code 000500030f00021112
@@ -202067,7 +202263,7 @@ sym deliver:overtaking:
 end
 method i
 cm 2 3 5 0 deliver:overtaking: Desktop 0 26
-src at 75234 76263
+src at 75568 76597
 lines 0 3 9 4 29 5 37 6 44 7 53 8 60 9 65 13 77 14 94 15 136 16 141 17 153 18 163 21 192 22
 temps ev overtaking t app comp
 code 00040005000f01020d050004021a0302151b00020a0f1101141c00010d07040f050009020d000f060009030d0005000f070109040d0005000f08010d050415a300000f060005030f0901159f000501155a0006210f0a00145b000315970006211c0b000f0c00040d0f0e0106220f0f001578000410147d0006220f11000f0e0104120f0e010a110d04130a130d07140f15000a21149800010d010a2214a0000114bf0005030f160015b30005030f170014b4000315be0005030a2214bf00010d061f07040f050005021a18010f19010d12
@@ -202100,14 +202296,14 @@ sym noteEvent:
 end
 method i
 cm 0 0 3 -35 held Desktop 0 0
-src at 76760 76774
+src at 77094 77108
 lines 0 1
 temps
 code 06211112
 end
 method i
 cm 0 1 3 0 activeAppBusy Desktop 0 5
-src at 76777 76873
+src at 77111 77207
 lines 0 1
 temps w
 code 000f000009000d05000f010015260005000f020015220005000f03000f040014230003142700031112
@@ -202119,7 +202315,7 @@ sym isBusy
 end
 method i
 cm 0 0 3 0 lastTargetBusy Desktop 0 3
-src at 76929 77017
+src at 77263 77351
 lines 0 1
 temps
 code 06220f0000151c0006220f010015180006220f020014190003141d00031112
@@ -202129,7 +202325,7 @@ sym isBusy
 end
 method i
 cm 0 0 3 0 inputBlocked Desktop 0 2
-src at 77020 77082
+src at 77354 77416
 lines 0 1
 temps
 code 000f0000160e00000f0100140f00021112
@@ -202138,7 +202334,7 @@ sym lastTargetBusy
 end
 method i
 cm 0 3 4 0 blockedMicros Desktop 0 9
-src at 77186 77438
+src at 77520 77772
 lines 0 3 10 4 17 5 67 6 86 7
 temps w a b
 code 040009010d040009020d000f010009000d05000f020015300005000f0300152c0005000f04000f0500142d00031431000315410005000f04000f06000901144200010d000f070015540006220f06000902145500010d050105020f08011112
@@ -202154,7 +202350,7 @@ sym max:
 end
 method i
 cm 1 0 4 0 shouldHold: Desktop 0 7
-src at 77594 77806
+src at 77928 78140
 lines 0 2 30 3 45 4
 temps ev
 code 06210f0000151200000f01000f020014130003151c00031101141d00010d000f010015290001142c000211010d000f030007041a05051542000005000f0601144300030f02001112
@@ -202168,7 +202364,7 @@ sym isCompositorEvent:
 end
 method i
 cm 1 4 5 0 isCompositorEvent: Desktop 0 28
-src at 77809 78591
+src at 78143 78925
 lines 0 4 16 5 33 6 67 7 77 8 110 9 127 10 159 11 217 12 255 13
 temps ev m w lx ly
 code 060e0f0000150e00021101140f00010d0005000f0101151f00021101142000010d070205000f0301152f0001144200000f0400070505000f06010f07010f000011010d070805000f090109010d06100f000016620005010f0a00040b1a0c0614630002156c00021101146d00010d0005010f0d0005010f0a000f0e0209020d05020f0f001693000502000f10000f110114940002159d00021101149e00010d05010f120015cd0005010f130015c90005020f14000f000015c50005020f14000f150014c6000314ca000314ce000315d70002110114d800010d05010f0d0005020f16000f0d001a170109030d05010f0a0005020f16000f0a001a170109040d05010f12001543010502050305040f1802163f010502050305040f1902163b010502050305040f1a021637010502050305040f1b0214380102143c010214400102144401031112
@@ -202203,7 +202399,7 @@ sym isFrameX:y:
 end
 method i
 cm 0 0 4 0 drainHeld Desktop 0 3
-src at 78773 78841
+src at 79107 79175
 lines 0 1
 temps
 code 000f00001513000006210f01000f0201141400010d12
@@ -202213,7 +202409,7 @@ sym deliver:
 end
 method i
 cm 0 0 4 0 canDrain Desktop 0 7
-src at 78844 79021
+src at 79178 79355
 lines 0 2 16 3 31 4
 temps
 code 06210f0000150e00031101140f00010d000f0100151b0001141e000211010d000f020007031a04051537000006210f05000f0601143800031112
@@ -202227,7 +202423,7 @@ sym isCompositorEvent:
 end
 method i
 cm 0 1 5 0 noteUnresponsiveChange Desktop 0 11
-src at 79291 79553
+src at 79625 79887
 lines 0 3 13 4 40 5 49 6
 temps now
 code 061d17000f01010f020009000d05000004030f040117050f06011a0706152600001101142700010d00040305000f08020d0017090f0a010d12
@@ -202266,7 +202462,7 @@ sym deferUI:
 end
 method i
 cm 0 0 4 0 watchdogIdle Desktop 0 7
-src at 79696 79876
+src at 80030 80210
 lines 0 2 16 3 34 4
 temps
 code 06210f0000150c0001140f000311010d061d17010f0201152000031101142100010d0004030f040117050f06010f00001112
@@ -202294,7 +202490,7 @@ sym ifNil:
 end
 method i
 cm 0 0 4 0 watchdogWait Desktop 0 5
-src at 80162 80329
+src at 80496 80663
 lines 0 2 4 3 21 4 25 5
 temps
 code 020a270d000f000015130006260f0100141400010d030a270d070204030f04010f01000d12
@@ -202306,7 +202502,7 @@ sym forMilliseconds:
 end
 method i
 cm 0 0 4 0 wakeWatchdog Desktop 0 2
-src at 80332 80435
+src at 80666 80769
 lines 0 2
 temps
 code 0627021a0009151500030a270d06260f0100141600010d12
@@ -202315,7 +202511,7 @@ sym signal
 end
 method i
 cm 0 0 4 0 isWatchdogSleeping Desktop 0 1
-src at 80438 80486
+src at 80772 80820
 lines 0 1
 temps
 code 0627021a00091112
@@ -202323,7 +202519,7 @@ sym ==
 end
 method i
 cm 0 0 4 0 watchdogLoop Desktop 0 6
-src at 80489 80885
+src at 80823 81219
 lines 0 2 5 3 10 6 18 7 23 8
 temps
 code 060f162c00000f00000d061d17010f02010d000f03000d06210f04001523000114280006280f05000d140000010d12
@@ -202347,7 +202543,7 @@ sym wakeUp
 end
 method i
 cm 1 0 4 0 isPlainMove: Desktop 0 5
-src at 80888 80962
+src at 81222 81296
 lines 0 1
 temps ev
 code 070005000f0101151700070205000f03010f0400141800031112
@@ -202359,7 +202555,7 @@ sym isMove
 end
 method i
 cm 1 0 4 0 isMotion: Desktop 0 5
-src at 81029 81100
+src at 81363 81434
 lines 0 1
 temps ev
 code 070005000f0101151700070205000f03010f0400141800031112
@@ -202371,7 +202567,7 @@ sym isDrag
 end
 method i
 cm 2 2 4 0 motion:continues: Desktop 0 6
-src at 81191 81386
+src at 81525 81720
 lines 0 3 17 4 37 5
 temps next ev m n
 code 0005000f0001150d00011410000311010d070105010f020109020d070105000f020109030d05020f030005030f03001a040615450005020f050005030f05001a0406144600031112
@@ -202384,7 +202580,7 @@ sym mods
 end
 method i
 cm 0 5 5 0 run Desktop 0 36
-src at 81389 83239
+src at 81723 83573
 lines 0 3 5 4 9 5 17 6 25 7 36 8 48 9 61 11 71 13 82 14 92 16 100 17 108 18 112 19 130 20 138 21 140 36
 temps old ev fallback prio slice
 code 070009000d000b000d07010f02000a160d06160f030009030d061607040f05000f06010d06160f07000408021c09020d070107010f0a000f0b0109040d070c170d0f0e0109020d070f0f100017110f12010d1713071417150f16020d061d17170f18010d07190f1a000a260d030a270d171b07040f0500041c1a1d000f1e010a240d0624041f0f20010d172117220f23011112
@@ -202557,7 +202753,7 @@ sym ensure:
 end
 method i
 cm 0 1 4 0 loop Desktop 0 6
-src at 83242 84433
+src at 83576 84767
 lines 0 4 9 5 15 26 17 30
 temps key
 code 0700010f010109000d06280f02000d170317040f05010d12
@@ -202620,8 +202816,8 @@ end
 endclass
 eval
 cm 0 0 3 0 doit UndefinedObject 0 2
-src at 84443 84471
-lines 0 1807
+src at 84777 84805
+lines 0 1811
 temps
 code 07000f010011
 global Desktop

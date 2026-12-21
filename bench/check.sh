@@ -6,8 +6,11 @@
 cd "$(dirname "$0")/.." || exit 1
 threshold=${BENCH_THRESHOLD:-3}
 current=$(mktemp)
-trap 'rm -f "$current"' EXIT
-./bench/run.sh | awk '{ print $1, $(NF-2) }' > "$current" || exit 1
+raw=$(mktemp)
+trap 'rm -f "$current" "$raw"' EXIT
+# un banc sans mesure fait échouer la comparaison (le statut de run.sh, pas celui d'awk)
+./bench/run.sh > "$raw" || { cat "$raw"; exit 1; }
+awk '{ print $1, $(NF-2) }' "$raw" > "$current"
 if [ "$1" = "--update" ]; then
   { echo "# instructions de la VM par unité (./bench/check.sh --update)"; cat "$current"; } > bench/baseline.txt
   echo "référence mise à jour :"; cat bench/baseline.txt

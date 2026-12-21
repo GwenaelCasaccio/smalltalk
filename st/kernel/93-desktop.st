@@ -994,6 +994,10 @@ View subclass: Desktop [
     (before width = after width and: [before height = after height]) ifFalse: [^self].
     u := before merge: after.
     u area <= (2 * before area) ifFalse: [^self].
+    "avec la marge de l'ombre (une cellule à droite et en bas) : décalée avec la fenêtre, elle n'est
+     pas repeinte à ses deux places à chaque pas ; la comparaison des cellules repeint ce que la
+     marge a emporté d'autre (fond, fenêtre voisine)"
+    u := Rect x: u left y: u top width: u width + 1 height: u height + 1.
     device scroll: u dx: after left - before left dy: after top - before top on: screen
   ]
   mode: aSymbol [ self isCompositor ifFalse: [^self syncUI: [self mode: aSymbol]]. mode := aSymbol. zoomed := false. self relayout ]
