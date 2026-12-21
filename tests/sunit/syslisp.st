@@ -15,6 +15,10 @@ TestCase subclass: SysLispTest [
   runtime: names [
     | c |
     Runtime isNil ifTrue: [Runtime := Dictionary new].
+    "en plus de celui de tous les modules, seul le compilateur du dernier sous-ensemble reste en
+     cache : chacun garde ses arbres, et le tas du harnais (64 Mo) ne les tient pas tous"
+    (Runtime includesKey: names asArray) ifFalse: [
+      (Runtime keys reject: [:k | k = SysRuntime moduleNames]) do: [:k | Runtime removeKey: k]].
     ^Runtime at: names asArray ifAbsentPut: [
       c := SysCompiler new.
       names do: [:m | c load: (SysRuntime sourceOf: m) named: m].

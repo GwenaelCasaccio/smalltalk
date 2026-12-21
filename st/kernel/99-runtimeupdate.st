@@ -22,9 +22,14 @@
  u validate.          rapport : accepté ou non, raison, durées
  u apply.             chez l'hôte, seulement après une validation acceptée ; pause en µs"
 Object subclass: RuntimeUpdate [
-  | name lisp workload timeoutMs report pauseMicros |
+  | name lisp patch workload timeoutMs report pauseMicros |
 
   RuntimeUpdate class >> named: aString lisp: lispSource [ ^self new setName: aString lisp: lispSource ]
+  "une méthode d'un module du runtime en Smalltalk système remplacée (SysRuntimePatch, étape 9 de
+   l'épique #299) : vérifiée par les types, compilée par SysCompiler"
+  RuntimeUpdate class >> module: aSymbol method: aString [
+    ^(self named: aSymbol , ' ' , (SysRuntimePatch headerOf: aString) lisp: '') setPatch: (SysRuntimePatch module: aSymbol method: aString)
+  ]
 
   "aString où chaque occurrence de old est remplacée par new"
   RuntimeUpdate class >> text: aString replacing: old with: new [
@@ -138,8 +143,10 @@ Smalltalk gcAtOnce.
     workload := self class defaultWorkload.
     timeoutMs := 120000
   ]
+  setPatch: aPatch [ patch := aPatch ]
   name [ ^name ]
   lisp [ ^lisp ]
+  patch [ ^patch ]
   workload [ ^workload ]
   "texte Smalltalk (corps d'un bloc : temporaires, instructions) qui rend une valeur copiable"
   workload: aString [ workload := aString ]
@@ -157,6 +164,10 @@ Smalltalk gcAtOnce.
   "applique le changement dans la VM où tourne ce code ; LispError s'il ne compile pas"
   install [
     | r |
+    patch notNil ifTrue: [
+      patch install.
+      LispEnvironment runtime evaluate: '(run-retune!)'.
+      ^patch function].
     r := LispEnvironment primCompile: self unitSource name: 'runtime-update ' , name line: 1.
     LispEnvironment runtime reset.
     (r at: 1) ifFalse: [^LispError new signal: (r at: 2)].
@@ -167,10 +178,15 @@ Smalltalk gcAtOnce.
    heap-verify après une collecte complète}"
   replayExpression: installing [
     ^'| t0 t1 w h | t0 := Delay clock. ' ,
-      (installing ifTrue: ['(RuntimeUpdate named: ' , (Changes literal: name) , ' lisp: ' , (Changes literal: lisp) , ') install. '] ifFalse: ['']) ,
+      (installing ifTrue: [self creationExpression , ' install. '] ifFalse: ['']) ,
       't1 := Delay clock. w := [' , workload , '] value. Smalltalk gcAtOnce. h := LispEnvironment runtime evaluate: ''(heap-verify)''. {t1 - t0. w. Delay clock - t1. h}'
   ]
 
+  "expression qui refait ce changement (dans une VM enfant)"
+  creationExpression [
+    patch notNil ifTrue: [^'(RuntimeUpdate module: ' , (Changes literal: patch moduleName) , ' method: ' , (Changes literal: patch methodSource) , ')'].
+    ^'(RuntimeUpdate named: ' , (Changes literal: name) , ' lisp: ' , (Changes literal: lisp) , ')'
+  ]
   "rejoue dans w : la réponse, ou le texte de l'échec (enfant mort, erreur) ; w est détruit ensuite"
   replayIn: w installing: aBoolean [
     ^[[w evaluate: (self replayExpression: aBoolean) timeoutMs: timeoutMs]
@@ -255,4 +271,5 @@ Object subclass: RuntimeUpdateReport [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Changes Character Delay LispEnvironment LispError Object String VmWorld WorldError WriteStream"
+"requires: Changes Character Delay LispEnvironment LispError Object String SysRuntimePatch VmWorld WorldError
+  WriteStream"
