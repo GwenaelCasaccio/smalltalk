@@ -318,6 +318,8 @@ Object subclass: BoxGlyphs [
  caractères larges ou hors du latin). Rend les rectangles changés, en pixels."
 Object subclass: CellPainter [
   | theme font boldFont cellW cellH form columns rows cursor rowCache rowBytes look lastDecorations |
+  "écart (cellules) en dessous duquel deux plages d'une rangée se repeignent en une seule"
+  SpanGap := 4.
   CellPainter class >> theme: aTheme [ ^self basicNew setTheme: aTheme ]
   setTheme: t [
     theme := t.
@@ -373,9 +375,8 @@ Object subclass: CellPainter [
     | top bottom x0 x1 y0 y1 |
     top := kc top < 0 ifTrue: [0] ifFalse: [kc top].
     bottom := kc bottom > rows ifTrue: [rows] ifFalse: [kc bottom].
-    top to: bottom - 1 do: [:y | | span a b |
-      span := spans at: y ifAbsent: [nil].
-      span isNil ifFalse: [
+    top to: bottom - 1 do: [:y |
+      (spans at: y ifAbsent: [#()]) do: [:span | | a b |
         a := span first. kc left > a ifTrue: [a := kc left].
         b := span last. columns < b ifTrue: [b := columns]. kc right < b ifTrue: [b := kc right].
         a < b ifTrue: [
@@ -441,11 +442,12 @@ Object subclass: CellPainter [
       k := d at: 3.
       k top to: k bottom - 1 do: [:y | self addSpan: {k left. y. k right} to: spans]].
     damage := OrderedCollection new.
-    spans keysAndValuesDo: [:y :span | | x0 x1 |
-      x0 := span first. x1 := span last min: columns.
-      x0 < x1 ifTrue: [
-        self paintRow: y from: x0 to: x1 of: aScreen.
-        damage add: (self rectX: x0 y: y columns: x1 - x0)]].
+    spans keysAndValuesDo: [:y :list |
+      list do: [:span | | x0 x1 |
+        x0 := span first. x1 := span last min: columns.
+        x0 < x1 ifTrue: [
+          self paintRow: y from: x0 to: x1 of: aScreen.
+          damage add: (self rectX: x0 y: y columns: x1 - x0)]]].
     "le curseur, puis les décorations : un menu ouvert par-dessus une saisie cache son curseur"
     cursor := nil.
     aScreen isCursorShown ifTrue: [
@@ -472,7 +474,8 @@ Object subclass: CellPainter [
     lastDecorations := decos.
     ^self merge: damage
   ]
-  "plages changées d'après la sortie du rendu : y -> {x0. x1} (x1 exclu). La position suit les
+  "plages changées d'après la sortie du rendu : y -> plages {x0. x1} (x1 exclu) disjointes, dans
+   l'ordre (addSpan:to:). La position suit les
    déplacements ESC[y;xH ; un texte avance d'au plus autant de cellules qu'il a d'octets (un caractère
    large en a trois ou quatre) : l'estimation peut déborder, jamais manquer. Les autres séquences
    (SGR, curseur) ne déplacent rien."
@@ -497,14 +500,23 @@ Object subclass: CellPainter [
         i := k + 1]].
     ^spans
   ]
+  "ajoute à la rangée la plage x0 à x1 (exclu). Deux plages ne se fondent que si elles se touchent
+   ou sont à moins de SpanGap cellules : une seule plage par rangée, de la première à la dernière
+   colonne touchée, repeignait toute une fenêtre déplacée pour sa bande découverte d'un côté et son
+   ombre de l'autre (banc windowmove)"
   addSpan: xyEnd to: spans [
-    | y old |
+    | y a b list out |
     y := xyEnd at: 2.
     (y between: 0 and: rows - 1) ifFalse: [^self].
-    old := spans at: y ifAbsent: [nil].
-    spans at: y put: (old isNil
-      ifTrue: [{xyEnd first max: 0. xyEnd last}]
-      ifFalse: [{old first min: (xyEnd first max: 0). old last max: xyEnd last}])
+    a := xyEnd first max: 0. b := xyEnd last.
+    list := spans at: y ifAbsent: [#()].
+    out := OrderedCollection new.
+    list do: [:span |
+      (span last + SpanGap < a or: [b + SpanGap < span first])
+        ifTrue: [out add: span]
+        ifFalse: [a := a min: span first. b := b max: span last]].
+    out add: {a. b}.
+    spans at: y put: (out asArray sort: [:p :q | p first <= q first])
   ]
   "rangée y, colonnes x0 à x1 (exclu). La plage se reconnaît à ses cellules (copie d'un bloc du
    tableau) : déjà peinte, elle est reposée d'une copie par rangée de pixels (écran redessiné,
