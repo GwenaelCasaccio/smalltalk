@@ -22,6 +22,13 @@ Object subclass: UiSettings [
   UiSettings class >> scrollSides [ ^#(#right #left) ]
   UiSettings class >> menuModes [ ^#(#both #bar #vertical) ]
   UiSettings class >> iconModes [ ^#(#grid #free) ]
+  "thèmes nommés : préréglages de la variante, des menus et du fond (maquettes design/ihm-native/
+   cibles) ; chaque réglage reste modifiable ensuite"
+  UiSettings class >> themes [ ^#(#platine #nuit) ]
+  UiSettings class >> themePresets [
+    ^#(#(#platine #platine #both #gris) #(#nuit #nuit #vertical #gris))
+  ]
+  UiSettings class >> theme: aSymbol [ ^self new theme: aSymbol; yourself ]
   "échelles proposées : {texte. valeur}"
   UiSettings class >> scales [ ^{{'1'. 1}. {'1.25'. 5 / 4}. {'1.5'. 3 / 2}. {'1.75'. 7 / 4}. {'2'. 2}. {'2.5'. 5 / 2}. {'3'. 3}. {'4'. 4}} ]
   UiSettings class >> keys [ ^#('variant' 'desk' 'scrollSide' 'menus' 'icons' 'scale' 'codeSize') ]
@@ -36,6 +43,16 @@ Object subclass: UiSettings [
   scale [ ^scale ]
   codeSize [ ^codeSize ]
   variant: aSymbol [ variant := self pick: aSymbol in: self class variants ]
+  "applique le préréglage du thème nommé (variante, menus, fond)"
+  theme: aSymbol [
+    | e |
+    e := self class themePresets detect: [:p | p first = aSymbol or: [p first asString = aSymbol]] ifNone: [^UiSettingsError signal: 'thème : ' , aSymbol printString].
+    variant := e at: 2. menus := e at: 3. desk := e at: 4
+  ]
+  "le thème dont le préréglage correspond aux réglages, nil s'ils ont été changés à la main"
+  theme [
+    ^(self class themePresets detect: [:p | (p at: 2) == variant and: [(p at: 3) == menus and: [(p at: 4) == desk]]] ifNone: [^nil]) first
+  ]
   desk: aSymbol [ desk := self pick: aSymbol in: self class desks ]
   scrollSide: aSymbol [ scrollSide := self pick: aSymbol in: self class scrollSides ]
   menus: aSymbol [ menus := self pick: aSymbol in: self class menuModes ]
@@ -193,10 +210,12 @@ Object subclass: MonolitheTheme [
     fg := Attr fgOf: attr. bg := Attr bgOf: attr. st := Attr styleOf: attr.
     ink := fg < 0 ifTrue: [self color: #text] ifFalse: [self ansi: fg in: ansiFg].
     paper := bg < 0 ifTrue: [self color: #paper] ifFalse: [self ansi: bg in: ansiBg].
-    (st bitAnd: 8) ~= 0 ifTrue: [
+    (st bitAnd: 128) ~= 0
+      ifTrue: [ink := self color: #text. paper := self color: #textSel]
+      ifFalse: [(st bitAnd: 8) ~= 0 ifTrue: [
       (fg < 0 and: [bg < 0])
         ifTrue: [ink := self color: #selOffText. paper := self color: #selOff]
-        ifFalse: [t := ink. ink := paper. paper := t]].
+        ifFalse: [t := ink. ink := paper. paper := t]]].
     ink := self legible: ink on: paper.
     (st bitAnd: 2) ~= 0 ifTrue: [ink := Color mix: ink with: paper alpha: 110].
     self isMono ifTrue: [
@@ -412,7 +431,10 @@ Object subclass: CellPainter [
     spans := self spansIn: out.
     cursor isNil ifFalse: [self addSpan: {cursor first. cursor last. cursor first + 1} to: spans].
     "décorations apparues, changées ou disparues : leurs cellules sont repeintes"
-    decos := aScreen isDecorating ifTrue: [aScreen decorations asArray] ifFalse: [#()].
+    "les calques (filets, ombres) après les décorations ordinaires"
+    decos := aScreen isDecorating
+      ifTrue: [(aScreen decorations reject: [:d | Screen isOverlay: d first]) asArray , (aScreen decorations select: [:d | Screen isOverlay: d first]) asArray]
+      ifFalse: [#()].
     fresh := self decorations: decos notIn: lastDecorations.
     changed := fresh asArray , (self decorations: lastDecorations notIn: decos) asArray.
     changed do: [:d | | k |
@@ -523,7 +545,7 @@ Object subclass: CellPainter [
   "une suite de cellules de même attribut : fond, texte sans ses blancs de fin (chemin des glyphes
    de la police, ou cellule par cellule : filets, caractères larges, hors du latin), soulignement"
   paintRun: run attr: a on: c [
-    | colors ink paper f codes n |
+    | colors ink paper f codes n st |
     colors := theme cellColors: a.
     ink := colors first. paper := colors at: 2.
     f := (colors at: 3) ifTrue: [boldFont] ifFalse: [font].
@@ -532,10 +554,50 @@ Object subclass: CellPainter [
     n := codes size.
     [n > 0 and: [(codes at: n) = 32]] whileTrue: [n := n - 1].
     codes := codes copyFrom: 1 to: n.
+    st := Attr styleOf: a.
+    (st bitAnd: 96) ~= 0 ifTrue: [
+      f := (st bitAnd: 32) ~= 0
+        ifTrue: [theme font: ((colors at: 3) ifTrue: [#sansBold] ifFalse: [#sans])]
+        ifFalse: [theme font: #system].
+      self paintWords: codes on: c font: f ink: ink paper: paper.
+      (colors at: 4) ifTrue: [c fill: (Rect x: 0 y: (cellH + f ascent // 2 + 1 min: cellH - 1) width: c width height: 1) color: ink].
+      ^self].
     (codes allSatisfy: [:cp | (cp between: 32 and: 126) or: [cp between: 160 and: 767]])
       ifTrue: [n > 0 ifTrue: [f drawGlyphs: (String fromCodePoints: codes) on: c atX: 0 y: 0 ink: ink paper: paper]]
       ifFalse: [codes doWithIndex: [:cp :k | self paintCell: cp at: k - 1 on: c font: f ink: ink paper: paper]].
     (colors at: 4) ifTrue: [c fill: (Rect x: 0 y: (f ascent + 1 min: cellH - 1) width: c width height: 1) color: ink]
+  ]
+  "texte dans une police d'interface (styles ui, system) : les mots séparés par au moins deux blancs
+   gardent leur colonne (repères ▸ et raccourcis alignés comme au terminal), chacun coupé avant le
+   suivant ; ▸ seul est un triangle dessiné (absent de la police) ; centré dans la hauteur"
+  paintWords: codes on: c font: f ink: ink paper: paper [
+    | i n words y |
+    words := OrderedCollection new.
+    n := codes size. i := 1.
+    [i <= n] whileTrue: [ | j |
+      [i <= n and: [(codes at: i) = 32]] whileTrue: [i := i + 1].
+      i <= n ifTrue: [
+        j := i.
+        [j < n and: [(codes at: j + 1) ~= 32 or: [j + 2 <= n and: [(codes at: j + 2) ~= 32]]]] whileTrue: [j := j + 1].
+        words add: {i. j}.
+        i := j + 1]].
+    y := cellH - f height // 2.
+    words doWithIndex: [:w :k | | x limit cps |
+      x := (w first - 1) * cellW.
+      limit := k < words size ifTrue: [((words at: k + 1) first - 1) * cellW - 4] ifFalse: [c width].
+      cps := codes copyFrom: w first to: w last.
+      (cps size = 1 and: [cps first = 16r25B8])
+        ifTrue: [self triangleOn: c x: x + (cellW // 2) - 2 height: cellH ink: ink]
+        ifFalse: [ | t |
+          t := f fit: (String fromCodePoints: cps) width: limit - x.
+          f draw: t on: c atX: x y: y ink: ink paper: paper]]
+  ]
+  "▸ : petit triangle plein pointé à droite, au milieu de la cellule"
+  triangleOn: c x: x height: h ink: ink [
+    | s y |
+    s := h // 5 max: 2.
+    y := h // 2.
+    0 to: s do: [:i | c fill: (Rect x: x + i y: y - s + i width: 1 height: (s - i) * 2 + 1) color: ink]
   ]
   "une cellule hors du chemin des lignes : filet, caractère large (deux cellules), glyphe seul"
   paintCell: cp at: i on: c font: f ink: ink paper: paper [
@@ -569,4 +631,5 @@ Object subclass: CellPainter [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Attr Character Color Dictionary Error Fonts Form IdentityDictionary IdentitySet Object OrderedCollection PixelCanvas PixelLook Platform Rect Smalltalk String Utf8 WriteStream"
+"requires: Array Attr Character Color Dictionary Error Fonts Form IdentityDictionary IdentitySet Object
+  OrderedCollection PixelCanvas PixelLook Platform Rect Screen Smalltalk String Utf8 WriteStream"

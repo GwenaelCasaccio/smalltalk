@@ -118,7 +118,7 @@ Object subclass: KeySequence [
 "Commande nommée. Le bloc reçoit la cible de la couche qui l'exécute (bureau, application,
  fenêtre…) ; enabled / checked : blocs [:cible | booléen] (nil : toujours active, jamais cochée)"
 Object subclass: Action [
-  | name label help block enabled checked category shortcut visible |
+  | name label help block enabled checked category shortcut visible group |
   Action class >> name: aSymbol label: aString do: aBlock [ ^self new setName: aSymbol label: aString do: aBlock ]
   Action class >> name: aSymbol label: aString help: helpString do: aBlock [
     ^(self name: aSymbol label: aString do: aBlock) help: helpString; yourself

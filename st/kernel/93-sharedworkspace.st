@@ -163,8 +163,8 @@ Application subclass: SharedWorkspace [
   SharedWorkspace class >> appCategory [ ^'Développement' ]
   SharedWorkspace class >> defineActions: a [
     super defineActions: a.
-    (a name: #doIt label: 'Do it' do: [:w | w evaluate: false]) category: 'Exécution'.
-    (a name: #printIt label: 'Print it' do: [:w | w evaluate: true]) category: 'Exécution'
+    (a name: #doIt label: 'Faire' do: [:w | w evaluate: false]) category: 'Évaluer'.
+    (a name: #printIt label: 'Afficher' do: [:w | w evaluate: true]) category: 'Évaluer'
   ]
   SharedWorkspace class >> defineKeys: k [
     super defineKeys: k.

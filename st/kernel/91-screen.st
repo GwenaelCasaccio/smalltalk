@@ -37,7 +37,10 @@ Utf8 class extend [
 ]
 
 "Attribut = entier : bits 0-8 avant-plan + 1 (0 = défaut), bits 9-17 fond + 1, bits 18.. styles
- (bold 1, dim 2, underline 4, inverse 8, italic 16). Couleurs 0..255 (palette xterm)."
+ (bold 1, dim 2, underline 4, inverse 8, italic 16, ui 32, system 64, mark 128). Couleurs 0..255 (palette
+ xterm). ui et system ne changent rien au terminal (aucune séquence) : à l'écran natif, le texte de
+ la cellule est dessiné dans la police de l'interface (grotesque proportionnelle) ou la police
+ système (chasse fixe des menus et des lignes d'info) au lieu de celle du code."
 Object subclass: Attr [
   Attr class >> plain [ ^0 ]
   Attr class >> fg: f [ ^f + 1 ]
@@ -48,6 +51,11 @@ Object subclass: Attr [
   Attr class >> underline [ ^4 bitShift: 18 ]
   Attr class >> inverse [ ^8 bitShift: 18 ]
   Attr class >> italic [ ^16 bitShift: 18 ]
+  Attr class >> ui [ ^32 bitShift: 18 ]
+  Attr class >> system [ ^64 bitShift: 18 ]
+  "texte choisi d'un éditeur, à l'écran natif : fond #textSel du thème (jaune des maquettes) ; rien
+   au terminal (aucune séquence)"
+  Attr class >> mark [ ^128 bitShift: 18 ]
   Attr class >> fgOf: a [ ^(a bitAnd: 511) - 1 ]
   Attr class >> bgOf: a [ ^((a bitShift: -9) bitAnd: 511) - 1 ]
   Attr class >> styleOf: a [ ^a bitShift: -18 ]
@@ -79,7 +87,7 @@ Object subclass: Attr [
     sep := ''.
     (self fgOf: a) >= 0 ifTrue: [s nextPutAll: 'fg='; print: (self fgOf: a). sep := ','].
     (self bgOf: a) >= 0 ifTrue: [s nextPutAll: sep; nextPutAll: 'bg='; print: (self bgOf: a). sep := ','].
-    #(1 2 4 8 16) with: #('bold' 'dim' 'underline' 'inverse' 'italic') do: [:bit :name |
+    #(1 2 4 8 16 32 64) with: #('bold' 'dim' 'underline' 'inverse' 'italic' 'ui' 'system') do: [:bit :name |
       ((self styleOf: a) bitAnd: bit) ~= 0 ifTrue: [s nextPutAll: sep; nextPutAll: name. sep := ',']].
     ^s isEmpty ifTrue: ['plain'] ifFalse: [s contents]
   ]
@@ -247,21 +255,27 @@ Object subclass: Screen [
   decorations [ ^decorations ]
   "remplace les décorations (fenêtre distante : celles que l'enfant a notées)"
   decorations: aCollection [ decorations := aCollection asOrderedCollection ]
+  "une décoration ordinaire remplace celles de ses cellules ; un calque (Screen overlayKinds : filet
+   d'un pixel, ombre, soulignement) se pose par-dessus sans rien effacer ni être effacé par elles.
+   Un remplissage ou une composition efface les deux"
   decorate: kind rect: r clip: c data: d [
     | k |
     decorations isNil ifTrue: [^self].
     k := (c intersect: r) intersect: self bounds.
     k isEmpty ifTrue: [^self].
-    self clearDecorationsIn: k.
+    (Screen isOverlay: kind) ifFalse: [self clearDecorationsIn: k overlays: false].
     decorations add: {kind. r. k. d}
   ]
-  clearDecorationsIn: r [
+  Screen class >> overlayKinds [ ^#(#wedge #shadow #squiggle) ]
+  Screen class >> isOverlay: kind [ ^kind == #wedge or: [kind == #shadow or: [kind == #squiggle]] ]
+  clearDecorationsIn: r [ self clearDecorationsIn: r overlays: true ]
+  clearDecorationsIn: r overlays: all [
     | out |
     decorations isEmpty ifTrue: [^self].
-    (decorations anySatisfy: [:e | (e at: 3) intersects: r]) ifFalse: [^self].
+    (decorations anySatisfy: [:e | ((e at: 3) intersects: r) and: [all or: [(Screen isOverlay: e first) not]]]) ifFalse: [^self].
     out := OrderedCollection new.
     decorations do: [:e |
-      ((e at: 3) intersects: r)
+      (((e at: 3) intersects: r) and: [all or: [(Screen isOverlay: e first) not]])
         ifTrue: [((e at: 3) without: r) do: [:k | out add: {e first. e at: 2. k. e at: 4}]]
         ifFalse: [out add: e]].
     decorations := out
@@ -367,6 +381,11 @@ Object subclass: Canvas [
   text: aString x: x y: y [ ^self text: aString x: x y: y attr: 0 ]
   "vrai si l'écran note les décorations (écran natif) : les vues ne calculent leurs données qu'alors"
   isDecorating [ ^screen isDecorating ]
+  "l'attribut a dans la police de l'interface, à l'écran natif seulement (le terminal garde ses
+   attributs : rien ne change pour lui)"
+  ui: a [ ^screen isDecorating ifTrue: [a bitOr: Attr ui] ifFalse: [a] ]
+  system: a [ ^screen isDecorating ifTrue: [a bitOr: Attr system] ifFalse: [a] ]
+  mark: a [ ^screen isDecorating ifTrue: [a bitOr: Attr mark] ifFalse: [a] ]
   "dessin en pixels du composant sur le rectangle r (local), pour l'écran natif ; rien au terminal"
   decorate: kind rect: r data: d [
     screen isDecorating ifTrue: [screen decorate: kind rect: (r translateX: ox y: oy) clip: clip data: d]

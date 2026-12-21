@@ -782,3 +782,205 @@ Référence des bancs mise à jour (`bench/baseline.txt`, valeurs de `./bench/ch
 **Tas par défaut du binaire `st`** : le maximum de l'ancien tas passe de 4 × `--heap` (256 Mo) à 1 Gio, ou 4 × `--heap` si c'est plus (`DEFAULT_HEAP_MAX`, `src/bin/st.rs`). Il n'est que réservé : le tas grandit toujours vers quatre fois son vivant, et sans programme la mémoire résidente est la même (313 Mo dans les deux cas). Le plein écran a ainsi de la marge pour son bloc d'un seul tenant. Le compactage et le retour à l'ancienne grille restent le recours.
 
 La mémoire de la VM est réservée à `heap_max` cellules, soit ≈ 8,6 Gio pour 1 Gio de tas. Elle est désormais projetée avec `MAP_NORESERVE` (`MmapOptions::no_reserve_swap`, `src/memory.rs`) : l'overcommit heuristique de Linux refuse d'un bloc une réservation plus grande que la RAM et le swap réunis. Seules les pages touchées comptent.
+
+## Thèmes conformes aux maquettes (épique #358, 2026-12-20)
+
+Demande : que le bureau natif ressemble aux rendus de `bureau.html` en Platine (barre du GEM) et en Nuit (menus de NeXT), cibles dans `design/ihm-native/cibles/`. Plan : `design/ihm-native/PLAN-theming.md` (étapes 0-10, issues #347-#357). Décisions : texte proportionnel par une décoration `#text` sur la grille de cellules ; deux thèmes = deux préréglages de `UiSettings` ; la liste des fenêtres quitte la barre des menus.
+
+### Étape 0 : scène de référence et écart mesurable (#347)
+
+`design/ihm-native/outils/capture.sh [platine|nuit]` :
+- rend la référence par Chromium sans tête : `bureau.html?theme=…&menus=…&capture=1`. Le paramètre `capture` (nouveau) ne montre que l'écran de 1280 × 800, sans bord ;
+- lance `scene.st` par le binaire `st`. La scène est le bureau natif sur l'écran simulé (`DisplaySession simulated`), avec les applications de l'hôte (`Application placement: #host`) : Navigateur sur `OrderedCollection`, Transcript, Workspace avec le texte de la maquette aux mêmes places en cellules, et le menu « Exécution » ouvert (en menus de NeXT : le menu principal). L'image est écrite en octets B G R x bruts ;
+- `compare.py` (Pillow) en fait un PNG, une image côte à côte (référence | rendu | différence en rouge) et la part des pixels qui diffèrent (seuil 24 sur 255).
+
+Sorties dans `target/ihm-ref/`. C'est un outil de travail : les tests restent sur les empreintes. La CLI écrit sur le vrai système de fichiers : la scène n'est jamais lancée par un harnais.
+
+Écart au départ : **24,0 %** des pixels en Platine, **21,8 %** en Nuit. Environ 15 s pour les deux thèmes.
+
+Écarts relevés, outre le dessin (étapes 2 à 9) :
+- la grille de 7 × 17 px ne couvre que 1274 × 799 sur 1280 × 800 : bandes non peintes à droite et en bas ;
+- barre des tâches en bas (`Lanceur`, fenêtres) et liste des fenêtres dans la barre des menus : absentes des maquettes ;
+- le Dock montre des icônes à étiquette, pas des tuiles de 64 px ; pas d'icônes du bureau à gauche ;
+- les menus du Workspace s'appellent Fichier, Édition, Exécution, Code, Affichage (maquette : Fichier, Édition, Évaluer, Fenêtre, Aide) ; leurs entrées sont en anglais (`Do it`, `Print it`) ;
+- le Navigateur a trois colonnes, avec `instance` / `classe` en liste (maquette : quatre colonnes, onglets de vue) ;
+- le Workspace a un volet « Variables » et une zone de résultat (maquette : résultats `→` dans le texte) ;
+- le Transcript de la scène est vide : `Transcript` écrit sur la sortie de la CLI.
+
+### Étape 1 : deux thèmes nommés (#348)
+
+`UiSettings theme: #platine | #nuit` règle d'un coup la variante, les menus (`bar` pour Platine, `vertical` pour Nuit) et le fond. `theme` rend nil dès qu'un de ces réglages est changé à la main. La rangée « Thème » des Préférences met à jour les autres choix. Ce n'est pas une clé du fichier de réglages : seuls les réglages qu'il fixe sont enregistrés.
+
+### Étape 2 : texte proportionnel (#349)
+
+Deux styles de cellule, `Attr ui` (32) et `Attr system` (64), sans séquence au terminal. `Canvas ui:` / `system:` ne les posent qu'à l'écran natif. `CellPainter` dessine une suite de cellules de ce style dans la police de l'interface (grotesque) ou la police système (chasse fixe du GEM). Chaque mot reste à sa colonne, donc la souris et les colonnes ne changent pas ; ▸ est dessiné en triangle. Les listes (`ListView`) sont en police de l'interface. Plutôt qu'une arborescence de vues en pixels, la grille de cellules reste la vérité : le terminal ne paie rien.
+
+### Étape 3 : cadre des fenêtres (#350)
+
+- **Onglet de BeOS** aussi large que le titre (`Window>>tabColumns`), avec cases et rayures. Une fenêtre inactive a un onglet gris, sans cases.
+- Le reste de la rangée du titre n'est plus la fenêtre : il laisse voir ce qui est dessous, et un clic y va au bureau.
+- Filets d'un pixel et ombre portée en **calques** (`Screen overlayKinds` : `#wedge #shadow`, puis `#squiggle` à l'étape 7). Les autres décorations ne les effacent pas et ils ne les effacent pas ; ils sont peints après elles, dans leur emprise en sous-cellules (`PixelLook footprint:data:in:`).
+- Barre de redimensionnement de NeXT, barres de défilement de deux colonnes avec les flèches groupées en bas.
+
+Écart : 23,0 % / 21,7 %.
+
+### Étape 4 : barre des menus (#351)
+
+À l'écran natif, ni liste des fenêtres ni mode (flottant / pavage). La barre a :
+- le logo, le nom de l'application en grotesque grasse, les menus en chasse fixe grasse ; le titre du menu ouvert est inversé (`#barMenu`) ;
+- à droite, la zone d'état de BeOS : `vat hôte · N processus`, une jauge de l'ancien tas (taille moins libre, à jour sans attendre la fin d'un cycle) et la date.
+
+La zone d'état est relue **une fois par minute**, gardée avec la clé `{jour. heure. minute}`. Sans ce cache, la barre peinte en morceaux et peinte en entier différait : `testWindowMoveByBitBltEqualsFullRepaint` échouait. Test `testMenuBarStatus`.
+
+### Étape 5 : menus (#352)
+
+- **`PopupMenu`** :
+  - séparateurs (`'' -> #separator`, sautés par les flèches) ;
+  - `compact:`, sans rangées de bord ;
+  - `style: #vertical title:` : cascade de NeXT, où le sous-menu s'ouvre à droite de son parent, qui reste montré (`levels`, clic sur un parent pour y revenir).
+- **Raccourcis** :
+  - `PopupMenu class >> isShortcut:` reconnaît `Ctrl-D`, `F3`, `Esc`… et non « (types) » ;
+  - au GEM, `gemShortcutOf:` donne `^D`, `⇧^D`, `◆T` ;
+  - chez NeXT, la lettre du raccourci choisit l'entrée.
+- **Dessin** : le déroulant du GEM a une coche dans la marge, des traits pointillés entre les groupes et une ombre de deux pixels. Chez NeXT, le titre est noir et les rangées en relief. `drawKey:…` prend, glyphe par glyphe, une police qui l'a (`Font>>hasGlyphFor:`).
+- **Groupes** : `Action startsGroup` sépare les groupes. `Application>>entriesOf:commonFrom:` insère les séparateurs ; les menus d'une application d'une autre VM les reçoivent (10e champ de la spécification d'une action).
+- **Menus du bureau** : Fenêtre (Paver, Plein écran, Réduire en tuile, Fermer, Suivante) et Aide.
+- **Workspace** : menus Évaluer (Faire, Afficher, Inspecter, Déboguer, Profiler…, puis les groupes) et Fenêtre, en français (`93-i18nui.st`).
+
+Tests `testMenuSeparatorsAndShortcuts`, `testCascadeMenu`. Écart : 22,4 % / 22,6 %.
+
+### Étape 6 : navigateur de classes (#353)
+
+À l'écran natif, le Navigateur a quatre colonnes : catégories ▸ | classes ▸ | protocoles | méthodes.
+- Les protocoles viennent des pragmas `<category:>` ; « -- tous -- » est en tête.
+- Les onglets Instance, Classe, Commentaire et Historique sont sous les colonnes (décoration `#tab`, filet jaune de l'onglet actif).
+- La ligne d'information donne le chemin catégorie ▸ classe ▸ sélecteur et le nombre de méthodes. Les volets restent dans le menu Affichage.
+
+Au terminal, la disposition ne change pas. Test `testNativeBrowser`.
+
+### Étape 7 : éditeur et Workspace (#354)
+
+- Le texte choisi est peint sur le jaune `#textSel`. C'est le style `Attr mark` (128), posé seulement en natif.
+- Le trait ondulé rouge des problèmes (calque `#squiggle`, 3 px en bas de la cellule) souligne le sélecteur nommé par le message (`#fooo`), sinon la ligne.
+- Le Workspace natif n'a ni volet des variables ni sortie tant qu'elle est vide. Sa ligne d'information donne la ligne, la colonne, le compilateur et l'état du brouillon (enregistré ou non).
+- Print it écrit `→ valeur` sur la ligne suivante.
+
+Tests `testTextSelectionMark`, `testSquiggle`, `testNativeWorkspace`. La scène évalue vraiment les lignes de la maquette.
+
+### Étape 8 : bureau et Dock (#355)
+
+- **Plus de ligne d'état en bas** de l'écran natif. La zone des fenêtres (`Desktop>>area`) va jusqu'en bas, à gauche du Dock. Le message du bureau s'affiche au pied de cette zone, tant qu'il y en a un (`drawMessageOn:`). Le terminal garde sa ligne d'état (`statusLineText`).
+- **Dock de NeXT** : une colonne de 9 cellules (64 px) à droite, des tuiles de 4 rangées (`dockTiles`, une décoration `#dock` par tuile : icône, état, titre, pastille).
+  - Le logo ouvre le lanceur.
+  - Les applications rangées (`Desktop class >> dockedApps`) viennent ensuite, puis les autres qui tournent. Pastille noire si l'application tourne, jaune pour celle du dessus, « … » sinon (un clic la lance), pastille rouge « ! » si elle ne répond pas.
+  - Clic droit : Nouvelle fenêtre, Quitter l'application.
+- **Fenêtres réduites en tuile** (`Desktop>>minimize:`, case de réduction de l'onglet, Fenêtre ▸ Réduire en tuile) :
+  - la fenêtre sort de la pile visible : elle n'est ni dessinée, ni touchée, ni active, et sort du pavage ;
+  - sa tuile, en bas du Dock, porte son titre sur un bandeau noir ;
+  - un clic la rend (`activate:` la remet).
+  - Les tuiles réduites gardent leur place avant celle des applications (au plus la moitié de la colonne).
+- **Icônes de lieux à gauche** : Disque, Base objet, Projets, Conteneurs ; la corbeille est en bas de la première colonne (`alignIcons`).
+
+Tests `testDock`, `testMinimizeBox`, `testIconsOnTheGrid` mis à jour ; empreinte des décorations refaite (tuiles, onglets, trait ondulé). Écart : 20,2 % en Platine.
+
+### Étape 9 : Transcript (#356)
+
+À l'écran natif, `TranscriptView` met devant chaque ligne l'heure de sa première apparition, en gris, et peint en rouge le niveau qui suit (Avertissement, Erreur, Warning, Error). L'heure n'est que dans la vue : le texte du Transcript ne change pas (`stampedText:`). La scène écrit le journal des maquettes dans le Transcript du bureau. Test `testTranscriptStamps`.
+
+### Étape 10 : finitions et mesures (#357)
+
+**Écart final** (`outils/capture.sh`) : 20,9 % des pixels en Platine (24,0 % au départ), 23,1 % en Nuit (21,8 %).
+
+La part des pixels ne mesure pas bien la ressemblance. Ce qui reste vient surtout :
+- du lissage des polices et de leur chasse : nos polices embarquées ne sont pas celles du navigateur, et chaque glyphe décalé d'un pixel compte ;
+- de la grille de 7 × 17 px, qui ne couvre que 1274 × 799 pixels et place les fenêtres à la cellule près ;
+- des contenus qui diffèrent : la vraie liste des catégories, la date, le nombre de processus.
+
+En Nuit, la part a monté parce que les zones noires des menus et de l'éditeur, plus grandes que dans la maquette, comptent beaucoup. Les images côte à côte, seul juge, montrent les mêmes éléments aux mêmes places dans les deux thèmes : barre, menus, Navigateur, Workspace, Transcript, Dock, icônes. Captures : `design/ihm-native/captures/theme-platine.png`, `theme-nuit.png`.
+
+**Bancs** (`./bench/run.sh`, par unité) :
+
+| Banc | Mesure | Ligne de base | Écart |
+|---|---|---|---|
+| `desktop` (terminal) | 1 739 670 | 1 702 304 | +2,2 %, sous le seuil de 3 % |
+| `decorations` | 54,5 M | 169 M | −68 % |
+| `pixels` | 814 966 | 814 325 | inchangé |
+
+- Le `desktop` était à +5,2 % : `Desktop>>active` lisait l'état réduit d'une fenêtre dans ses propriétés (une recherche dans un dictionnaire à chaque appel). L'état est maintenant une variable de `Window`. Le reste vient des tests natifs ajoutés aux chemins communs (`Canvas ui:`, `mark:`, `area`).
+- Le `decorations` baisse parce que le bureau natif peint beaucoup moins : pas de ligne d'état, ni de liste des fenêtres ou de barre des tâches ; les tuiles du Dock sont en cache.
+
+Les lignes de base ne sont pas réécrites ici : c'est à décider à la fusion.
+
+### Après relecture : onglets et menus de NeXT
+
+Deux écarts relevés à la relecture des captures :
+- **Onglets du Navigateur** (`PixelLook tab:…`) :
+  - le libellé est dessiné avant le cadre : sa ligne en cache débordait de sa boîte et coupait le filet du haut et le jaune de l'onglet actif ;
+  - police de 12 px, ligne de base à 4 px du bas, pour tenir dans une rangée de 17 px (24 dans la maquette) ;
+  - onglets accolés, sans colonne vide entre eux.
+- **Menus de NeXT** : sans séparateurs. La maquette n'a pas de trait entre les groupes, et la rangée vide en trop disparaît (`PopupMenu>>style:title:`, `enter:` en cascade).
+
+Écart : 20,9 % en Platine, 22,2 % en Nuit. Scène : `SCENE_MENU=0` pour la rendre sans menu ouvert.
+
+### Menus de NeXT : la feuille de style de la maquette
+
+Comparés à `.vmenu` de `theme.css`, les menus de NeXT avaient plusieurs écarts, maintenant corrigés :
+- **Ombre** : les deux styles ont l'ombre de deux pixels (`box-shadow: 2px 2px 0`).
+- **Rangées** :
+  - chaque rangée est sous un filet d'encre, avec un relief complet (clair en haut et à gauche, moyen en bas et à droite) ;
+  - la rangée choisie garde le filet, sans relief ;
+  - les reliefs sont peints après tous les textes.
+- **Texte** :
+  - le libellé est découpé à sa rangée (`PixelCanvas sub:`) : la ligne en cache d'un libellé accentué de la rangée choisie débordait de 3 px sur la rangée du dessus, ce qui laissait un trait clair ;
+  - ligne de base à 5 px du bas ;
+  - flèches des sous-menus plus petites.
+- **Position** : le menu est à une colonne du bord.
+- **Entrées** : Infos en tête (description de l'application, Préférences…) et Cacher avant Quitter, qui réduit en tuiles les fenêtres de l'application (`Desktop>>hideApplication:`).
+
+Test `testNextInfoAndHide`.
+
+### Rangées de 20 px pour les menus de NeXT, titres des fenêtres
+
+- **Pas propre aux menus de NeXT** : à l'écran natif, leurs rangées ont la hauteur de la maquette (20 px), sans suivre la grille de 17.
+  - `Desktop>>openMenu:atX:y:` donne au menu `pitch: {hauteur d'une cellule. hauteur d'une rangée. bloc du décalage du pointeur}`.
+  - Le menu compte en pixels la hauteur de ses niveaux en cellules (`cellsForRows:`, titre et ombre compris), les rangées visibles et la place de la cascade : le titre du sous-menu est à la cellule la plus proche de l'entrée choisie, puisqu'une décoration commence au bord d'une cellule.
+  - Le clic trouve l'entrée au pixel près : `NativeCellDevice>>lastSubY` donne le décalage du pointeur dans sa cellule, noté quand l'événement arrive.
+  - Le dessin reçoit la hauteur des rangées en 6e champ de la décoration `#menu`, vérifié (entre 4 et 256 px) ; `menu:…pitch:`.
+  - Au terminal, et pour les déroulants du GEM, rien ne change.
+- **Titres des fenêtres** : la ligne en cache du titre débordait au-dessus de l'onglet et coupait son filet du haut. Le titre est découpé à l'intérieur de l'onglet.
+
+Test `testNextMenuPitch` (hauteur, clic au pixel près, place du sous-menu, données vérifiées) ; empreinte refaite.
+
+### Barres de défilement des vues de texte et des listes, sous-menu collé
+
+- **Barres de défilement** : les vues qui défilent seules (`TextView` : Workspace, Transcript, source du Navigateur, éditeur ; `ListView` : colonnes du Navigateur) n'avaient pas de barre, seule la `ScrollView` générique en avait. À l'écran natif, elles ont maintenant la barre de NeXT sur deux colonnes à droite (`View>>vBarOn:top:visible:total:`, décoration `#scroll`) :
+  - toujours pour le texte, comme dans la maquette ; seulement quand elle déborde pour une liste ;
+  - les flèches groupées en bas font défiler d'une rangée, un appui ou un glisser ailleurs sur la barre saute (`vBarTopFor:…`) ;
+  - pas de barre pour une saisie d'une ligne (`LineInput`) ni dans une `ScrollView` ;
+  - `TextView` garde dans une variable si sa barre est montrée, et son texte en tient compte (`textColumns`), car `scrollToCursor` lit cet état à chaque mouvement du curseur ;
+  - au terminal, rien ne change : `drawOn:` ne fait que le texte quand l'écran n'est pas décoré.
+- **Cascade** : à l'écran natif, le sous-menu est collé à son parent, sans colonne d'écart.
+
+Test `testTextAndListScrollBars`.
+
+### Tas de la page : caches du rendu rendus à la mémoire basse
+
+**Constat** : le job `wasm` échouait sur `session-smoke` (deux pages de 32 Mo, une session répliquée) : « GC emballé » dans la page qui reçoit l'instantané, puis dans celle qui l'envoie. Master y était déjà au bord (échec sur 6c383e3, succès sur bda73ee).
+
+**Mesure** (tas vivant de l'image de la page, après deux collectes, sous Node) :
+
+| | master | branche | après |
+|---|---|---|---|
+| tas vivant | 24,07 Mo (71 %) | 25,10 Mo (74 %) | 24,89 Mo |
+| sans les caches du rendu | 20,52 Mo | 20,73 Mo | |
+
+Les thèmes ajoutent ≈ 0,8 Mo, répartis : la police `#system` (IBM Plex Mono, barre du GEM) aux deux échelles ≈ 0,2 Mo, décorations ≈ 0,26 Mo, icônes ≈ 0,1 Mo, code ≈ 0,2 Mo.
+
+**Correction** :
+
+- `NativeCellDevice class>>prewarmScales:` ne garde pas les lignes de texte du bureau d'essai (sorte `#lines`) : elles se refont vite depuis les glyphes en cache.
+- `LowSpaceWatcher` (`81-lowspace.st`) vide les caches qui se refont à la demande (`releaseCaches` : `Color caches`, ≈ 4 Mo dans l'image de la page) à chaque alerte, et n'interrompt personne quand il y avait quelque chose à rendre. L'image de la page démarre déjà au niveau 1 (80 % après le dernier cycle), alerte donnée avant le veilleur et réarmée seulement sous 60 % : à son lancement, il vide les caches si le niveau est au moins 1.
+
+**Résultat** : `session-smoke` passe en local (arrivée par instantané en 12 s, 38 s en tout ; avant : échec après 6 min) ; les autres tests de fumée de la page aussi (`web-smoke`, `worker-smoke`, `display-smoke`, `node-smoke`, `net-smoke`). La page de l'écran natif (64 Mo) n'atteint pas le niveau 1 et garde ses caches.
+
+**Suite `syslisp.st`** : avec l'objet du noyau refait, elle remplissait le tas de 64 Mo du harnais (« tas plein » à la promotion d'un objet jeune : 9 Mo libres, mais en morceaux de 64 Ko au plus), sous macOS comme en local ; elle était déjà au bord (elle passe avec le même code compilé depuis les sources). Elle gardait jusqu'à sa fin un compilateur des modules du runtime par ensemble de modules demandé ; elle ne garde plus que le dernier (`SysLispTest>>runtime:`), sans compilation de plus (une demande répétée l'est de suite) : 139 s, comme avant.

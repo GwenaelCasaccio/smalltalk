@@ -55,16 +55,21 @@ View subclass: EditorStatus [
   editor: aTextEditor [ editor := aTextEditor ]
   canFocus [ ^false ]
   drawOn: c [
-    | t v right |
+    | t v right w ws |
     t := self theme.
     v := editor view.
     c fill: c bounds attr: t status.
-    right := (v caretCount > 1 ifTrue: [v caretCount printString , ' curseurs · '] ifFalse: ['']) ,
-      'ligne ' , (v row + 1) printString , ', col ' , (v cursorColumn + 1) printString ,
-      ' · ' , v lineCount printString , ' lignes' , (editor isBigFile ifTrue: [' · lu à la demande'] ifFalse: ['']) ,
-      (editor isModified ifTrue: [' · modifié'] ifFalse: ['']).
-    c text: ' ' , editor pathString x: 0 y: 0 width: (c width - (Utf8 columnsOf: right) - 1 max: 0) attr: t status.
-    c text: right x: (c width - (Utf8 columnsOf: right) max: 0) y: 0 attr: t status
+    "redessinée à chaque frappe : un flux plutôt qu'une suite de concaténations"
+    ws := WriteStream on: (String new: 64).
+    v caretCount > 1 ifTrue: [ws print: v caretCount; nextPutAll: ' curseurs · '].
+    ws nextPutAll: 'ligne '; print: v row + 1; nextPutAll: ', col '; print: v cursorColumn + 1;
+      nextPutAll: ' · '; print: v lineCount; nextPutAll: ' lignes'.
+    editor isBigFile ifTrue: [ws nextPutAll: ' · lu à la demande'].
+    editor isModified ifTrue: [ws nextPutAll: ' · modifié'].
+    right := ws contents.
+    w := Utf8 columnsOf: right.
+    c text: ' ' , editor pathString x: 0 y: 0 width: (c width - w - 1 max: 0) attr: t status.
+    c text: right x: (c width - w max: 0) y: 0 attr: t status
   ]
 ]
 
@@ -414,4 +419,4 @@ Eval [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Application Array BarFrame Character Command Desktop Error Fs InputBar Key PieceTable RemoteApplication RunError
-  Smalltalk SplitView String TextView ToolJob TypeChecker Utf8 View"
+  Smalltalk SplitView String TextView ToolJob TypeChecker Utf8 View WriteStream"

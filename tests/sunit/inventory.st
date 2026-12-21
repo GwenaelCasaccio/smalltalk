@@ -95,9 +95,11 @@ TestCase subclass: InventoryTest [
    Workers >> worldAt:, les VM du parallélisme de données créées depuis le modèle (multicœur, étape 3) ;
    #writtenClassVariables 207 -> 208 : Workers Default, le groupe de VM partagé des collections ;
    824 -> 825 : SharedBuffer class >> op:data:fetch:, le seul accès à l'op des
-   tampons partagés entre VM (étape 7)"
+   tampons partagés entre VM (étape 7) ; 825 -> 826 (2026-12-20) : Desktop >> statusItemsAt:, la zone
+   d'état de la barre des menus de l'écran natif (thèmes des maquettes, épique #358 : vat actif et
+   nombre de processus, occupation du tas)"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 825) #(#stateMethods 18)
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 826) #(#stateMethods 18)
        #(#writtenClassVariables 208) #(#stateClassVariables 20) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [

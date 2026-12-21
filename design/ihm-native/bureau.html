@@ -12,7 +12,13 @@
   .desk-icons { position: absolute; inset: 0; pointer-events: none; }
   /* menus verticaux : le menu principal prend le coin haut gauche, les icônes descendent */
   [data-menus="next"] .desk-icons { transform: translateY(250px); }
+  /* ?capture=1 : l'écran seul, en haut à gauche, sans bord (référence de design/ihm-native/outils/) */
+  [data-capture] body { margin: 0; }
+  [data-capture] .topnav, [data-capture] h1, [data-capture] .lead { display: none; }
+  [data-capture] .page { margin: 0; padding: 0; max-width: none; }
+  [data-capture] .screen { border: 0; margin: 0; }
 </style>
+<script>if (new URLSearchParams(location.search).has("capture")) document.documentElement.dataset.capture = "1";</script>
 </head>
 <body>
 <div class="page">

@@ -84,6 +84,11 @@ Chaque niveau n'alerte qu'une fois en montant. Sous 60 %, l'alerte est réarmée
 `LowSpaceWatcher` reçoit l'alerte. Il est lancé avec le REPL et le bureau, et un programme peut le
 lancer lui-même (`LowSpaceWatcher start`). C'est un processus de priorité 7 qui :
 
+- vide d'abord les caches qui se refont à la demande (`LowSpaceWatcher releaseCaches` : ceux du
+  rendu natif, `Color caches`) ; s'il y avait quelque chose à rendre, il n'interrompt personne cette
+  fois (le cycle suivant montre la place rendue). Une alerte donnée avant son lancement (l'image de la
+  page démarre au-dessus de 75 %) ne revient qu'une fois l'occupé redescendu sous 60 % : à son
+  lancement, il vide donc les caches si le niveau est déjà au moins 1 ;
 - appelle ses abonnés : `LowSpaceWatcher when: [:level :percent | …]`, retiré par `remove:` ;
 - sans abonné, écrit au Transcript ;
 - au bureau, affiche une notification (`#warning`, ou `#error` à partir du niveau 2) ;

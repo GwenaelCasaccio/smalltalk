@@ -6,20 +6,55 @@
  une grille (réglage icons), application « Préférences » pour les réglages du thème."
 
 Window extend [
-  "le cadre en pixels (rien au terminal) : titre, côtés, barre de redimensionnement"
+  "à l'écran natif (bureau dont l'écran note les décorations) : onglet, filets, ombre"
+  isNativeFrame [ ^desktop notNil and: [desktop screen isDecorating] ]
+  nativeLook [ ^self isNativeFrame ]
+  "largeur de l'onglet du titre en cellules (à l'écran natif ; au terminal, toute la rangée) :
+   cases, rayures et titre en grotesque grasse (≈ une cellule par caractère)"
+  tabColumns [
+    self isNativeFrame ifFalse: [^bounds width].
+    ^((Utf8 columnsOf: self title) + 15 max: 17) min: bounds width
+  ]
+  "le cadre en pixels (rien au terminal) : onglet du titre, filets d'un pixel autour du contenu
+   (calques), barre de redimensionnement"
   decorateFrameOn: c title: caption [
+    | tab |
     c isDecorating ifFalse: [^self].
-    c decorate: #wtitle rect: (Rect x: 0 y: 0 width: c width height: 1) data: {caption. active. self canZoom}.
+    tab := self tabColumns.
+    c decorate: #wtitle rect: (Rect x: 0 y: 0 width: tab height: 1) data: {caption. active. self canZoom}.
     c height > 2 ifTrue: [
-      c decorate: #wframe rect: (Rect x: 0 y: 1 width: 1 height: c height - 2) data: {#left. active}.
-      c decorate: #wframe rect: (Rect x: c width - 1 y: 1 width: 1 height: c height - 2) data: {#right. active}].
+      c decorate: #wedge rect: (Rect x: 0 y: 1 width: 1 height: c height - 2) data: {#left. active}.
+      c decorate: #wedge rect: (Rect x: c width - 1 y: 1 width: 1 height: c height - 2) data: {#right. active}.
+      tab < c width ifTrue: [c decorate: #wedge rect: (Rect x: tab y: 1 width: c width - tab height: 1) data: {#top. active}]].
     c height > 1 ifTrue: [c decorate: #wframe rect: (Rect x: 0 y: c height - 1 width: c width height: 1) data: {#bottom. active}]
   ]
-  canZoom [ ^bounds width >= 12 ]
-  "case plein écran du GEM : seulement à l'écran natif (le terminal n'a que la fermeture)"
-  isZoomX: x y: y [
-    ^y = 0 and: [x = (bounds width - 5) and: [self canZoom and: [buffer notNil and: [buffer isDecorating]]]]
+  "à l'écran natif, la colonne de gauche du cadre prend le fond de sa voisine (marge du contenu :
+   une sélection va jusqu'au filet)"
+  padFrameOn: c [
+    | scr x0 y0 |
+    c isDecorating ifFalse: [^self].
+    scr := c screen. x0 := c originX. y0 := c originY.
+    1 to: c height - 2 do: [:y |
+      (scr bounds containsX: x0 + 1 y: y0 + y) ifTrue: [
+        c atX: 0 y: y put: 32 attr: (scr attrAtX: x0 + 1 y: y0 + y)]]
   ]
+  canZoom [ ^bounds width >= 12 ]
+  "case plein écran : à l'écran natif seulement, au bout de l'onglet (le terminal n'a que la fermeture)"
+  isZoomX: x y: y [
+    | t |
+    (y = 0 and: [self canZoom and: [buffer notNil and: [buffer isDecorating]]]) ifFalse: [^false].
+    t := self tabColumns.
+    ^x >= (t - 3) and: [x < t]
+  ]
+  "case de réduction en tuile du Dock, avant celle du plein écran (écran natif seulement)"
+  isMiniX: x y: y [
+    | t |
+    (y = 0 and: [self canZoom and: [buffer notNil and: [buffer isDecorating]]]) ifFalse: [^false].
+    t := self tabColumns.
+    ^x >= (t - 5) and: [x < (t - 3)]
+  ]
+  isMinimized [ ^minimized == true ]
+  minimized: aBoolean [ minimized := aBoolean ]
 ]
 
 "une icône du bureau : image (Icons), nom, ce qu'elle ouvre (nom d'application, nil : corbeille),
@@ -58,10 +93,12 @@ View subclass: TornMenu [
     es doWithIndex: [:e :i | | a |
       a := (i = selection and: [self hasFocus]) ifTrue: [t menuSelected] ifFalse: [t menu].
       (e value == #disabled and: [a == t menu]) ifTrue: [a := Attr fg: 8 bg: 7].
-      c text: ' ' , e key x: 0 y: i - 1 width: c width attr: a].
+      e value == #separator
+        ifTrue: [c text: (String new: c width withAll: $-) x: 0 y: i - 1 width: c width attr: (Attr fg: 8 bg: 7)]
+        ifFalse: [c text: ' ' , e key x: 0 y: i - 1 width: c width attr: a]].
     c isDecorating ifFalse: [^self].
     c decorate: #menu rect: (Rect x: 0 y: -1 width: c width height: c height + 2) data: {
-      ((1 to: es size) collect: [:i | | e | e := es at: i. {e key. e value == #disabled ifTrue: [#disabled] ifFalse: [#item]. i = selection and: [self hasFocus]}]) asArray.
+      ((1 to: es size) collect: [:i | | e | e := es at: i. {e key. e value == #disabled ifTrue: [#disabled] ifFalse: [e value == #separator ifTrue: [#sep] ifFalse: [#item]]. i = selection and: [self hasFocus]}]) asArray.
       false. false}
   ]
   run: i [
@@ -70,7 +107,7 @@ View subclass: TornMenu [
     (i between: 1 and: e size) ifFalse: [^false].
     selection := i.
     self invalidate.
-    (e at: i) value == #disabled ifFalse: [(e at: i) value value].
+    ((e at: i) value == #disabled or: [(e at: i) value == #separator]) ifFalse: [(e at: i) value value].
     ^true
   ]
   handleKey: ev [
@@ -107,31 +144,113 @@ Desktop extend [
     applications do: [:a | a uiSettingsChanged: aUiSettings]
   ]
 
-  "--- barre des menus du GEM"
+  "--- barre des menus du GEM : logo, application, ses menus (titre du menu ouvert inversé), puis à
+   droite la zone d'état de BeOS (domaine et processus, jauge de mémoire, date)"
   decorateTopBarOn: c [
-    | limit segs |
+    | limit segs open |
     limit := screen width - 10.
+    open := self propertyAt: #barMenu.
+    (open notNil and: [overlay ~~ open first]) ifTrue: [open := nil].
     segs := (self topBarSegments select: [:s | (s at: 1) < limit]) collect: [:s |
-      {s at: 1. (s at: 2) min: limit - (s at: 1). s at: 3. s at: 5. (s at: 3) == #window and: [(s at: 4) isActive]}].
-    c decorate: #menubar rect: (Rect x: 0 y: 0 width: screen width height: 1)
-      data: {segs asArray. I18n ui: (mode == #floating ifTrue: ['flottant'] ifFalse: ['pavage'])}
+      {s at: 1. (s at: 2) min: limit - (s at: 1). s at: 3. s at: 5.
+        ((s at: 3) == #window and: [(s at: 4) isActive]) or: [(s at: 3) == #menu and: [open notNil and: [(s at: 4) = open last]]]}].
+    c decorate: #menubar rect: (Rect x: 0 y: 0 width: screen width height: 1) data: {segs asArray. self statusItems}
   ]
-  "menus verticaux de NeXT : les menus de l'application, chacun en sous-menu"
+  "zone d'état : des éléments {texte} ou {texte. jauge (‰). texte} ; relue une fois par minute (la
+   barre peinte en morceaux et peinte en entier reste la même dans la minute)"
+  statusItems [
+    | d key cache |
+    d := DateTime now.
+    key := {d day. d hour. d minute}.
+    cache := self propertyAt: #statusItems.
+    (cache notNil and: [cache first = key]) ifTrue: [^cache last].
+    cache := {key. self statusItemsAt: d}.
+    self propertyAt: #statusItems put: cache.
+    ^cache last
+  ]
+  statusItemsAt: d [
+    | stats live max vat n days months |
+    stats := Smalltalk gcStats.
+    "occupé de l'ancien tas (sa taille moins le libre : à jour sans attendre la fin d'un cycle)"
+    live := ((stats at: #heapBytes ifAbsent: [0]) - (stats at: #freeBytes ifAbsent: [0]) max: 0) // 1048576.
+    max := (stats at: #heapMaxBytes ifAbsent: [0]) // 1048576 max: 1.
+    vat := Processor activeProcess vat.
+    n := Process allProcesses size.
+    days := #('lun.' 'mar.' 'mer.' 'jeu.' 'ven.' 'sam.' 'dim.').
+    months := #('janv.' 'févr.' 'mars' 'avr.' 'mai' 'juin' 'juil.' 'août' 'sept.' 'oct.' 'nov.' 'déc.').
+    ^{{(I18n ui: 'vat ') , (vat isNil ifTrue: [I18n ui: 'hôte'] ifFalse: [vat name asString]) , ' · ' , n printString , (I18n ui: ' processus')}.
+      {(I18n ui: 'Mém'). live * 1000 // max min: 1000. live printString , '/' , max printString , ' Mo'}.
+      {(days at: d dayOfWeek) , ' ' , d day printString , ' ' , (months at: d month) , ' ' , d hour printString , ':' , (d minute < 10 ifTrue: ['0'] ifFalse: ['']) , d minute printString}}
+  ]
+  "menus de la barre : ceux de l'application, puis à l'écran natif Fenêtre et Aide du bureau"
+  barMenusOf: app [
+    | r |
+    r := app menuBar asOrderedCollection.
+    self isNative ifFalse: [^r asArray].
+    #('Fenêtre' 'Aide') do: [:n | (r includes: n) ifFalse: [r add: n]].
+    ^r asArray
+  ]
+  "entrées du menu aName : celles de l'application, puis (écran natif) celles du bureau pour Fenêtre
+   et Aide, après un trait"
+  menuEntriesFor: aName of: app [
+    | es extra |
+    es := (app menuBar includes: aName) ifTrue: [app menuEntriesFor: aName] ifFalse: [#()].
+    self isNative ifFalse: [^es].
+    extra := aName = 'Fenêtre'
+      ifTrue: [self windowMenuEntries]
+      ifFalse: [aName = 'Aide' ifTrue: [self helpMenuEntries] ifFalse: [#()]].
+    extra isEmpty ifTrue: [^es].
+    ^es isEmpty ifTrue: [extra] ifFalse: [es asArray , {'' -> #separator} , extra]
+  ]
+  windowMenuEntries [
+    | r |
+    r := OrderedCollection new.
+    r add: (I18n ui: (mode == #floating ifTrue: ['Paver (F2)'] ifFalse: ['Fenêtres flottantes (F2)'])) -> [self toggleMode].
+    self active isNil ifFalse: [
+      r add: (I18n ui: 'Plein écran (F3)') -> [self toggleZoom].
+      r add: (I18n ui: 'Réduire en tuile') -> [self minimize: self active].
+      r add: (I18n ui: 'Fermer la fenêtre (F4)') -> [self close: self active]].
+    opened size > 1 ifTrue: [r add: (I18n ui: 'Fenêtre suivante (F8)') -> [self cycleWindows: 1]].
+    ^r asArray
+  ]
+  helpMenuEntries [
+    ^{(I18n ui: 'Aide (F1)') -> [self showHelp].
+      (I18n ui: 'Tutoriels (Shift-F1)') -> [self showTutorials].
+      (I18n ui: 'Commandes… (Alt-X)') -> [self openPalette]}
+  ]
+  "menus verticaux de NeXT : les menus de l'application, chacun en sous-menu, sous un titre ;
+   un sous-menu s'ouvre à droite de son parent (cascade)"
   openVerticalMenu [
     | app |
+    self isCompositor ifFalse: [^self deferUI: [self openVerticalMenu]].
     app := self activeApplication.
     app isNil ifTrue: [^self openMainMenu].
-    self openMenu: (app menuBar collect: [:n | (I18n ui: n) -> (self tearOffEntries: (app menuEntriesFor: n) named: n for: app) asArray]) asArray
-      atX: 0 y: 1
+    "comme NeXT et les maquettes : Infos en tête, Cacher (les fenêtres de l'application en tuiles
+     du Dock) et Quitter à la fin"
+    self openMenu: {(I18n ui: 'Infos') -> (self infoEntriesFor: app)}
+        , ((self barMenusOf: app) collect: [:n | (I18n ui: n) -> (self tearOffEntries: (self menuEntriesFor: n of: app) named: n for: app) asArray]) asArray
+        , {(I18n ui: 'Cacher') -> [self hideApplication: app]. (I18n ui: 'Quitter (Ctrl-Q)') -> [self quit]}
+      atX: 1 y: 1.
+    overlay style: #vertical title: app appName
+  ]
+  "Infos de NeXT : ce qu'est l'application (inactif), les Préférences"
+  infoEntriesFor: app [
+    | d |
+    d := app class appDescription.
+    ^(d isEmpty ifTrue: [#()] ifFalse: [{d -> #disabled}]) , {(I18n ui: 'Préférences…') -> [self launch: 'Préférences']}
+  ]
+  "Cacher : les fenêtres de l'application réduites en tuiles"
+  hideApplication: app [
+    (windows select: [:w | w application == app and: [w isMinimized not]]) do: [:w | self minimize: w]
   ]
   "à l'écran natif, chaque menu finit par « Détacher » (l'initiale » ne cache aucune entrée)"
   tearOffEntries: entries named: aName for: app [
     self isNative ifFalse: [^entries].
-    ^entries asArray , {(I18n ui: '» Détacher') -> [self tearOff: aName for: app]}
+    ^entries asArray , {'' -> #separator. (I18n ui: '» Détacher') -> [self tearOff: aName for: app]}
   ]
   tearOff: aName for: app [
     | w es |
-    es := [app menuEntriesFor: aName].
+    es := [self menuEntriesFor: aName of: app].
     w := self open: (TornMenu on: es) title: (I18n ui: aName).
     w floatBounds: (self clampFloat: (Rect x: 2 y: 2
       width: (es value inject: 12 into: [:m :e | m max: (Utf8 columnsOf: e key) + 4])
@@ -140,52 +259,105 @@ Desktop extend [
     ^w
   ]
 
-  "--- Dock (barre du bas) : le lanceur, puis une tuile par fenêtre ; le message à droite"
+  "--- ligne d'état (terminal) et message (écran natif : pas de ligne d'état, le message dans un
+   cadre en bas de la zone des fenêtres, tant qu'il y en a un)"
+  statusLineText [
+    message isEmpty ifFalse: [^' ' , message].
+    self unresponsiveActive isNil ifTrue: [^self footerText].
+    ^' ' , self unresponsiveActive appName , ' ne répond pas — Ctrl-C : l''interrompre, clic droit : la fermer de force'
+  ]
+  drawMessageOn: c [
+    | t a w |
+    (message isEmpty and: [self unresponsiveActive isNil]) ifTrue: [^self].
+    t := self statusLineText.
+    a := self area.
+    w := (Utf8 columnsOf: t) + 1 min: a width.
+    c fill: (Rect x: a left y: a bottom - 1 width: w height: 1) attr: (c ui: self theme status).
+    c text: t x: a left y: a bottom - 1 width: w attr: (c ui: self theme status)
+  ]
+
+  "--- Dock de NeXT (écran natif) : colonne de tuiles à droite, sous la barre des menus — le logo
+   (lanceur), les applications rangées (pastille si elle tourne, jaune pour celle du dessus ; « … »
+   sinon, un clic la lance), celles qui tournent sans être rangées, puis en bas les fenêtres réduites"
   Desktop class >> iconForAppNamed: aString [
     #(#('Shell' #shell) #('Workspace' #workspace) #('Navigateur' #browser) #('Transcript' #transcript)
       #('Inspecteur' #inspector) #('Débogueur' #debugger) #('Objets' #objects) #('Conteneurs' #worlds)
       #('Lanceur' #logo)) do: [:e | (aString startsWith: e first) ifTrue: [^e last]].
     ^#application
   ]
+  "colonnes du Dock (tuile de 64 pixels des maquettes : 9 cellules de code) et rangées d'une tuile"
+  dockColumns [ ^9 ]
+  dockTileRows [ ^4 ]
+  Desktop class >> dockedApps [
+    ^#('Workspace' 'Navigateur de classes' 'Transcript' 'Shell' 'Objets (base)' 'Conteneurs')
+  ]
+  "tuiles {rangée. icône. état (#logo #front #run #idle #mini). titre (fenêtre réduite) ou nil.
+   pastille (texte) ou nil. objet : #launcher, nom d'application, ou fenêtre réduite}"
   dockTiles [
-    | r x add limit |
+    | r y names front add minis bottom |
     r := OrderedCollection new.
-    x := 0. limit := screen width - 16.
-    add := [:icon :label :obj :act | | w |
-      w := ((Utf8 columnsOf: label) + 4 max: 8) min: 20.
-      x + w <= limit ifTrue: [r add: {x. w. icon. label. act. obj}. x := x + w]].
-    add value: #logo value: (I18n ui: 'Lanceur') value: #launcher value: false.
-    opened do: [:w | | app |
-      app := w application.
-      add value: (self class iconForAppNamed: (app isNil ifTrue: [w title] ifFalse: [app appName])) value: w title value: w value: w isActive].
+    y := 1.
+    "les fenêtres réduites gardent leur place en bas (au plus la moitié de la colonne)"
+    minis := windows select: [:w | w isMinimized].
+    minis := minis copyFrom: 1 to: (minis size min: screen height - 1 // self dockTileRows // 2).
+    bottom := screen height - (minis size * self dockTileRows).
+    "add : {icône. état. titre. pastille. objet}"
+    add := [:t |
+      y + self dockTileRows <= bottom ifTrue: [r add: (Array with: y) , t. y := y + self dockTileRows]].
+    add value: {#logo. #logo. nil. nil. #launcher}.
+    front := self active isNil ifTrue: [nil] ifFalse: [self active application].
+    names := self class dockedApps asOrderedCollection.
+    applications do: [:a | (names includes: a appName) ifFalse: [names add: a appName]].
+    names do: [:n | | apps state badge |
+      apps := applications select: [:a | a appName = n].
+      state := apps isEmpty ifTrue: [#idle] ifFalse: [(apps includes: front) ifTrue: [#front] ifFalse: [#run]].
+      badge := (apps anySatisfy: [:a | a isUnresponsive]) ifTrue: ['!'] ifFalse: [nil].
+      add value: {self class iconForAppNamed: n. state. nil. badge. n}].
+    "les fenêtres réduites : en bas de la colonne"
+    y := bottom.
+    bottom := screen height.
+    minis isEmpty ifFalse: [
+      minis do: [:w | | app |
+        app := w application.
+        add value: {self class iconForAppNamed: (app isNil ifTrue: [w title] ifFalse: [app appName]). #mini. w title. nil. w}]].
     ^r
   ]
   drawDockOn: c [
-    | tiles row |
+    | tiles x |
     tiles := self dockTiles.
-    row := screen height - 1.
-    tiles do: [:t | c text: ' ' , (t at: 4) x: (t at: 1) y: row width: (t at: 2) attr: self theme status].
-    c decorate: #dock rect: (Rect x: 0 y: row width: screen width height: 1)
-      data: {(tiles collect: [:t | {t at: 1. t at: 2. t at: 3. t at: 4. t at: 5}]) asArray. message}
+    x := screen width - self dockColumns.
+    c fill: (Rect x: x y: 1 width: self dockColumns height: screen height - 1) attr: self deskAttr.
+    tiles do: [:t |
+      c decorate: #dock rect: (Rect x: x y: t first width: self dockColumns height: self dockTileRows)
+        data: {t at: 2. t at: 3. (t at: 4) ifNil: ['']. (t at: 5) ifNil: ['']}]
   ]
   dockMouse: m [
-    | t |
+    | t obj apps |
     m isPress ifFalse: [^true].
-    t := self dockTiles detect: [:e | m x >= (e at: 1) and: [m x < ((e at: 1) + (e at: 2))]] ifNone: [nil].
+    t := self dockTiles detect: [:e | m y >= e first and: [m y < (e first + self dockTileRows)]] ifNone: [nil].
     t isNil ifTrue: [^true].
     damage := #all.
-    (t at: 6) == #launcher ifTrue: [^self openLauncher].
+    obj := t at: 6.
+    obj == #launcher ifTrue: [^self openLauncher].
+    obj isString ifFalse: [
+      m isRight ifTrue: [^self openMenu: {(I18n ui: 'Fermer') -> [self close: obj]} atX: screen width - self dockColumns - 12 y: m y].
+      ^self activate: obj].
+    apps := applications select: [:a | a appName = obj].
     m isRight ifTrue: [
-      ^self openMenu: {(I18n ui: 'Plein écran') -> [self activate: (t at: 6). self toggleZoom]. (I18n ui: 'Fermer') -> [self close: (t at: 6)]}
-        atX: (t at: 1) y: screen height - 4].
-    self activate: (t at: 6).
+      ^self openMenu: {(I18n ui: 'Nouvelle fenêtre') -> [self launch: obj]}
+        , (apps isEmpty ifTrue: [#()] ifFalse: [{(I18n ui: 'Quitter l''application') -> [apps do: [:a | a quit]]}])
+        atX: screen width - self dockColumns - 22 y: m y].
+    apps isEmpty ifTrue: [^self launch: obj].
+    "la fenêtre la plus récente de l'application (réduite : rendue)"
+    (windows reverse detect: [:w | apps includes: w application] ifNone: [nil]) ifNotNil: [:w | self activate: w].
     ^true
   ]
 
   "--- icônes du bureau"
+  "icônes du bureau des maquettes : des lieux (les applications sont dans le Dock) ; la corbeille en bas"
   Desktop class >> defaultDeskIcons [
-    ^#(#(#shell 'Shell' 'Shell') #(#workspace 'Workspace' 'Workspace') #(#browser 'Classes' 'Navigateur de classes')
-       #(#objects 'Objets' 'Objets (base)') #(#worlds 'Conteneurs' 'Conteneurs') #(#trash 'Corbeille' nil))
+    ^#(#(#disk 'Disque' 'Shell') #(#objects 'Base objet' 'Objets (base)') #(#folder 'Projets' 'Plans')
+       #(#worlds 'Conteneurs' 'Conteneurs') #(#trash 'Corbeille' nil))
   ]
   deskIcons [
     | icons |
@@ -210,21 +382,27 @@ Desktop extend [
       c text: t x: i column + (DeskIcon width - (Utf8 columnsOf: t) // 2 max: 0) y: i row + 2 width: ((Utf8 columnsOf: t) min: DeskIcon width) attr: self deskAttr.
       c decorate: #deskicon rect: i bounds data: {i icon. t. i == sel}]
   ]
-  "grille : colonnes de 11 cellules depuis la droite de la zone, rangées de 4"
+  "grille : colonnes de 11 cellules depuis la gauche de la zone, rangées de 4"
   gridSlots [
     | a r |
     a := self area.
     r := OrderedCollection new.
-    a right - DeskIcon width - 1 to: a left by: -11 do: [:x |
+    a left + 1 to: a right - DeskIcon width by: 11 do: [:x |
       a top + 1 to: a bottom - DeskIcon height by: 4 do: [:y | r add: {x. y}]].
     ^r
   ]
-  "range les icônes sur la grille, dans leur ordre (commande « Aligner les icônes »)"
+  "range les icônes sur la grille, dans leur ordre (commande « Aligner les icônes ») ; la corbeille
+   en bas de la première colonne"
   alignIcons [
-    | slots |
+    | slots k |
     slots := self gridSlots.
-    self deskIcons doWithIndex: [:i :k | | p |
-      p := k <= slots size ifTrue: [slots at: k] ifFalse: [slots isEmpty ifTrue: [#(0 1)] ifFalse: [slots last]].
+    k := 0.
+    self deskIcons do: [:i | | p |
+      i target isNil
+        ifTrue: [ | a | a := self area. p := {a left + 1. a bottom - DeskIcon height - 1}]
+        ifFalse: [
+          k := k + 1.
+          p := k <= slots size ifTrue: [slots at: k] ifFalse: [slots isEmpty ifTrue: [#(0 1)] ifFalse: [slots last]]].
       i moveToX: p first y: p last].
     damage := #all
   ]
@@ -283,7 +461,8 @@ Application subclass: PreferencesTool [
   PreferencesTool class >> isSingleInstance [ ^true ]
   "{libellé. clé. valeurs. textes}"
   PreferencesTool class >> rows [
-    ^{{'Variante'. 'variant'. UiSettings variants. #('Platine' 'Nuit' 'GEM 1 bit')}.
+    ^{{'Thème'. 'theme'. UiSettings themes. #('Platine' 'Nuit')}.
+      {'Variante'. 'variant'. UiSettings variants. #('Platine' 'Nuit' 'GEM 1 bit')}.
       {'Bureau'. 'desk'. UiSettings desks. #('gris' 'vert' 'ardoise')}.
       {'Défilement'. 'scrollSide'. UiSettings scrollSides. #('à droite' 'à gauche')}.
       {'Menus'. 'menus'. UiSettings menuModes. #('barre et verticaux' 'barre du GEM' 'verticaux de NeXT')}.
@@ -302,6 +481,7 @@ Application subclass: PreferencesTool [
       values := row at: 3.
       radio := RadioSet options: (row at: 4).
       current := settings perform: (row at: 2) asSymbol.
+      current isNil ifTrue: [current := #none].
       (row at: 2) = 'scale' ifTrue: [current := (UiSettings scales detect: [:e | e last = current]) first].
       (row at: 2) = 'codeSize' ifTrue: [current := current printString].
       radio select: ((values indexOf: current) max: 1).
@@ -321,13 +501,32 @@ Application subclass: PreferencesTool [
     window floatBounds: (Rect x: 4 y: 2 width: 52 height: (desktop area height - 2 min: 40)).
     desktop relayout
   ]
-  "un choix : appliqué tout de suite (les valeurs écrites passent par le lecteur du fichier)"
+  "un choix : appliqué tout de suite (les valeurs écrites passent par le lecteur du fichier) ; un
+   thème change d'un coup la variante, les menus et le fond, et les choix montrés suivent"
   choose: aValue for: key [
-    | text |
+    | text before |
     text := aValue isString ifTrue: [aValue] ifFalse: [aValue asString].
+    key = 'theme' ifTrue: [
+      before := settings copy.
+      settings theme: aValue.
+      settings = before ifTrue: [^self].
+      self showChoices.
+      ^desktop applyUiSettings: settings copy].
     (settings copy set: key to: text; yourself) = settings ifTrue: [^self].
     settings set: key to: text.
+    self showChoices.
     desktop applyUiSettings: settings copy
+  ]
+  "les choix montrés d'après les réglages (sans renvoyer d'événement : select: ne prévient pas)"
+  showChoices [
+    self class rows do: [:row | | radio current values |
+      radio := choices at: (row at: 2) ifAbsent: [nil].
+      radio isNil ifFalse: [
+        values := row at: 3.
+        current := settings perform: (row at: 2) asSymbol.
+        (row at: 2) = 'scale' ifTrue: [current := (UiSettings scales detect: [:e | e last = current]) first].
+        (row at: 2) = 'codeSize' ifTrue: [current := current printString].
+        (values includes: current) ifTrue: [radio select: (values indexOf: current)]]]
   ]
   saveSettings [
     desktop message: (settings save
@@ -344,4 +543,6 @@ Application subclass: PreferencesTool [
 Eval [ Application register: PreferencesTool ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Application Array Attr Button Constraint Desktop Dictionary Horizontal I18n Key Label Object OrderedCollection RadioSet Rect ScrollView Theme UiSettings Utf8 Vertical View Window"
+"requires: Application Array Attr Button Constraint DateTime Desktop Dictionary Horizontal I18n Key Label
+  Object OrderedCollection Process Processor RadioSet Rect ScrollView Smalltalk String Theme UiSettings Utf8
+  Vertical View Window"

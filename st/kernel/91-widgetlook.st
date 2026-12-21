@@ -6,7 +6,7 @@
 Object subclass: PixelLook [
   | theme form cellW cellH |
   PixelLook class >> theme: t cellWidth: w height: h [ ^self basicNew setTheme: t cellWidth: w height: h ]
-  PixelLook class >> kinds [ ^#(#button #check #switch #radio #progress #scroll #menu #wtitle #wframe #menubar #dock #deskicon #chart #slidetext #eventblock) ]
+  PixelLook class >> kinds [ ^#(#button #check #switch #radio #progress #scroll #menu #wtitle #wframe #wedge #shadow #menubar #dock #deskicon #chart #slidetext #eventblock #tab #squiggle) ]
   setTheme: t cellWidth: w height: h [ theme := t. cellW := w. cellH := h ]
 
   "--- décorations d'une autre VM (fenêtre distante) : rectangles en tableaux pour le Wire, puis
@@ -56,11 +56,19 @@ Object subclass: PixelLook [
     "bloc d'un événement (agenda) : titre, heure, couleur du calendrier, choisi ?"
     kind == #eventblock ifTrue: [
       ^d size = 4 and: [(str value: d first) and: [(str value: (d at: 2)) and: [(#(#red #green #yellow #blue #magenta #cyan) includes: (d at: 3)) and: [bool value: (d at: 4)]]]]].
+    kind == #tab ifTrue: [^d size = 2 and: [(str value: d first) and: [bool value: (d at: 2)]]].
+    kind == #squiggle ifTrue: [^d isEmpty].
     kind == #wtitle ifTrue: [^d size = 3 and: [(str value: d first) and: [(bool value: (d at: 2)) and: [bool value: (d at: 3)]]]].
     kind == #wframe ifTrue: [^d size = 2 and: [(#(#left #right #bottom) includes: d first) and: [bool value: (d at: 2)]]].
+    kind == #wedge ifTrue: [^d size = 2 and: [(#(#left #right #top #bottom) includes: d first) and: [bool value: (d at: 2)]]].
+    "menu : lignes {libellé. genre. choisi?}, défilement en haut / en bas ; puis (facultatifs) le style
+     (#bar : déroulant du GEM, #vertical : menu de NeXT), le titre du menu de NeXT et la hauteur de
+     ses rangées en pixels (20 dans les maquettes, sans suivre la grille des cellules)"
     kind == #menu ifTrue: [
-      ^d size = 3 and: [(bool value: (d at: 2)) and: [(bool value: (d at: 3)) and: [d first isArray and: [d first size <= 1000 and: [
-        d first allSatisfy: [:row | row isArray and: [row size = 3 and: [(str value: row first) and: [(#(#item #sub #disabled) includes: (row at: 2)) and: [bool value: (row at: 3)]]]]]]]]]]].
+      ^(d size = 3 or: [(d size between: 5 and: 6) and: [(#(#bar #vertical) includes: (d at: 4)) and: [((d at: 5) isNil or: [str value: (d at: 5)]) and: [
+        d size = 5 or: [(d at: 6) isInteger and: [(d at: 6) between: 4 and: 256]]]]]]) and: [
+        (bool value: (d at: 2)) and: [(bool value: (d at: 3)) and: [d first isArray and: [d first size <= 1000 and: [
+        d first allSatisfy: [:row | row isArray and: [row size = 3 and: [(str value: row first) and: [(#(#item #sub #disabled #sep) includes: (row at: 2)) and: [bool value: (row at: 3)]]]]]]]]]]].
     ^false
   ]
   theme [ ^theme ]
@@ -72,9 +80,26 @@ Object subclass: PixelLook [
   "… coupée à pixelClip (en pixels : une part de son clip, la partie à repeindre)"
   draw: deco clip: pixelClip paper: paper [
     | r img |
-    r := self pixels: (deco at: 2).
+    r := self footprint: deco first data: (deco at: 4) in: (self pixels: (deco at: 2)).
     img := self imageOf: deco first width: r width height: r height data: (deco at: 4) paper: paper.
-    (PixelCanvas basicNew setForm: form x: r x y: r y clip: (pixelClip intersect: form bounds)) draw: img atX: 0 y: 0
+    (PixelCanvas basicNew setForm: form x: r x y: r y clip: ((pixelClip intersect: form bounds) intersect: r)) draw: img atX: 0 y: 0
+  ]
+  "pixels que la décoration couvre dans son rectangle r (pixels) : tout, sauf pour un calque (filet
+   d'un pixel sur un bord, ombre portée décalée de --drop)"
+  footprint: kind data: d in: r [
+    | t drop |
+    kind == #wedge ifTrue: [
+      t := theme px: 1.
+      d first == #left ifTrue: [^Rect x: r x y: r y width: t height: r height].
+      d first == #right ifTrue: [^Rect x: r right - t y: r y width: t height: r height].
+      d first == #top ifTrue: [^Rect x: r x y: r y width: r width height: t].
+      ^Rect x: r x y: r bottom - t width: r width height: t].
+    kind == #squiggle ifTrue: [t := theme px: 3. ^Rect x: r x y: r bottom - t - 1 width: r width height: t].
+    kind == #shadow ifTrue: [
+      drop := theme metric: #drop.
+      d first == #right ifTrue: [^Rect x: r x y: r y + drop width: drop height: (r height - drop max: 0)].
+      ^Rect x: r x + drop y: r y width: (r width - drop max: 0) height: drop].
+    ^r
   ]
   "l'image d'une décoration, dessinée une fois pour un genre, une taille, des données, un fond et un
    thème : la redessiner n'est plus qu'une copie (cache #decorations, 128 images)"
@@ -87,11 +112,18 @@ Object subclass: PixelLook [
   render: kind data: d on: c width: w height: h paper: paper [
     kind == #deskicon ifTrue: [^self deskIcon: c width: w height: h icon: d first label: (d at: 2) selected: (d at: 3)].
     kind == #scroll ifTrue: [^self scroll: c width: w height: h position: d first size: (d at: 2)].
-    kind == #menu ifTrue: [^self menu: c width: w height: h rows: d first top: (d at: 2) more: (d at: 3)].
+    kind == #menu ifTrue: [
+      d size = 6 ifTrue: [^self menu: c width: w height: h rows: d first top: (d at: 2) more: (d at: 3) style: (d at: 4) title: (d at: 5) pitch: (d at: 6)].
+      d size = 5 ifTrue: [^self menu: c width: w height: h rows: d first top: (d at: 2) more: (d at: 3) style: (d at: 4) title: (d at: 5)].
+      ^self menu: c width: w height: h rows: d first top: (d at: 2) more: (d at: 3)].
     kind == #wtitle ifTrue: [^self windowTitle: c width: w height: h title: d first active: (d at: 2) zoom: (d at: 3)].
     kind == #wframe ifTrue: [^self windowFrame: c width: w height: h part: d first active: (d at: 2)].
+    kind == #wedge ifTrue: [^c fill: (Rect x: 0 y: 0 width: w height: h) color: (theme color: #ink)].
+    kind == #shadow ifTrue: [^c fill: (Rect x: 0 y: 0 width: w height: h) color: (theme isMono ifTrue: [0] ifFalse: [Color mix: paper with: 0 alpha: 140])].
     kind == #menubar ifTrue: [^self menuBar: c width: w height: h segments: d first right: (d at: 2)].
-    kind == #dock ifTrue: [^self dock: c width: w height: h tiles: d first message: (d at: 2)].
+    kind == #tab ifTrue: [^self tab: c width: w height: h label: d first on: (d at: 2)].
+    kind == #squiggle ifTrue: [^self squiggle: c width: w height: h].
+    kind == #dock ifTrue: [^self dockTile: c width: w height: h icon: d first state: (d at: 2) title: (d at: 3) badge: (d at: 4)].
     kind == #button ifTrue: [^self button: c width: w height: h label: d first state: (d at: 2) kind: (d at: 3)].
     kind == #check ifTrue: [^self check: c width: w height: h on: d first state: (d at: 2) paper: paper].
     kind == #switch ifTrue: [^self switch: c width: w height: h on: d first state: (d at: 2) paper: paper].
@@ -246,24 +278,39 @@ Object subclass: PixelLook [
   ]
   "--- barres de défilement, menus, fenêtres, barre des menus, Dock, icônes du bureau (étape 8)"
 
-  "barre de défilement de NeXT : rainure tramée, ascenseur en relief avec sa prise ; position et
-   taille en rangées"
+  "barre de défilement de NeXT : filet noir à gauche, rainure tramée, ascenseur en relief avec sa
+   prise ; à partir de deux colonnes, les deux flèches groupées en bas ; position et taille de
+   l'ascenseur en rangées"
   scroll: c width: w height: h position: pos size: size [
-    | knob y0 y1 |
-    c fill: (Rect x: 0 y: 0 width: w height: h) pattern: {theme color: #trackA. theme color: #trackB} phaseY: 1.
-    c fill: (Rect x: 0 y: 0 width: 1 height: h) color: (theme color: #shade).
-    c fill: (Rect x: w - 1 y: 0 width: 1 height: h) color: (theme color: #shade).
-    y0 := pos * cellH. y1 := (pos + size) * cellH min: h.
-    knob := Rect x: 1 y: y0 width: w - 2 height: (y1 - y0 max: 4).
-    c frame: knob color: (theme color: #ink).
-    c fill: (knob insetBy: 1) color: (theme color: #face).
-    c bevel: (knob insetBy: 1) light: (theme color: #hi) dark: (theme color: #shade).
-    "prise : trois filets au milieu"
-    knob height > 12 ifTrue: [ | my |
-      my := knob top + (knob height // 2).
-      #(-3 0 3) do: [:dy |
-        c fill: (Rect x: knob left + 3 y: my + dy width: (knob width - 6 max: 1) height: 1) color: (theme color: #shade).
-        c fill: (Rect x: knob left + 3 y: my + dy + 1 width: (knob width - 6 max: 1) height: 1) color: (theme color: #hi)]]
+    | knob y0 y1 th ah rows ink |
+    ink := theme color: #ink.
+    rows := h // cellH max: 1.
+    ah := w > cellW ifTrue: [theme px: 16] ifFalse: [0].
+    (h - (2 * ah)) < (2 * cellH) ifTrue: [ah := 0].
+    th := h - (2 * ah).
+    c fill: (Rect x: 0 y: 0 width: w height: th) pattern: {theme color: #trackA. theme color: #trackB} phaseY: 1.
+    y0 := pos * th // rows. y1 := (pos + size) * th // rows min: th.
+    knob := Rect x: 1 y: y0 width: w - 1 height: (y1 - y0 max: 6).
+    c fill: (Rect x: knob x y: knob y width: knob width height: 1) color: ink.
+    c fill: (Rect x: knob x y: knob bottom - 1 width: knob width height: 1) color: ink.
+    c fill: (Rect x: knob x y: knob y + 1 width: knob width height: knob height - 2) color: (theme color: #face).
+    c bevel: (Rect x: knob x y: knob y + 1 width: knob width height: knob height - 2) light: (theme color: #hi) dark: (theme color: #shade).
+    "prise : trois traits ombre / reflet au milieu"
+    knob height > 12 ifTrue: [ | my gx gw |
+      my := knob top + (knob height // 2) - 2.
+      gw := theme px: 6. gx := knob left + (knob width - gw // 2).
+      0 to: 4 do: [:dy | c fill: (Rect x: gx y: my + dy width: gw height: 1) color: (dy even ifTrue: [theme color: #shade] ifFalse: [theme color: #hi])]].
+    ah > 0 ifTrue: [
+      {th. th + ah} doWithIndex: [:y :k | | r s cx cy |
+        r := Rect x: 1 y: y width: w - 1 height: ah.
+        c fill: r color: (theme color: #face).
+        c fill: (Rect x: 1 y: y width: w - 1 height: 1) color: ink.
+        c bevel: (Rect x: 1 y: y + 1 width: w - 1 height: ah - 1) light: (theme color: #hi) dark: (theme color: #shade).
+        s := theme px: 4. cx := 1 + (w - 1 // 2). cy := y + (ah // 2).
+        0 to: s - 1 do: [:i | | yy |
+          yy := k = 1 ifTrue: [cy - (s // 2) + i] ifFalse: [cy + (s // 2) - i].
+          c fill: (Rect x: cx - i y: yy width: 2 * i + 1 height: 1) color: ink]]].
+    c fill: (Rect x: 0 y: 0 width: 1 height: h) color: ink
   ]
   "menu vertical de NeXT : panneau cerné, entrées en Helvetica, raccourci à droite (« (F2) »),
    triangle des sous-menus ; rows : {libellé. genre (#item #sub #disabled). choisi?}"
@@ -290,6 +337,136 @@ Object subclass: PixelLook [
     up ifTrue: [self triangle: c x: w // 2 y: cellH // 2 size: (cellH // 4 max: 3) up: true color: (theme color: #menuText)].
     down ifTrue: [self triangle: c x: w // 2 y: h - (cellH // 2) size: (cellH // 4 max: 3) up: false color: (theme color: #menuText)]
   ]
+  "menu des maquettes, sans rangées de bord (écran natif) : déroulant du GEM (#bar : chasse fixe,
+   coche ✓ dans la marge de gauche, raccourci à droite en notation du GEM ^D ⇧^D ◆T, trait pointillé,
+   ▸ des sous-menus, ombre portée de deux pixels) ou menu de NeXT (#vertical : titre noir, rangées
+   en relief en grotesque, raccourci en lettre de NeXT d D)"
+  menu: c width: w height: h rows: rows top: up more: down style: style title: title [
+    ^self menu: c width: w height: h rows: rows top: up more: down style: style title: title pitch: cellH
+  ]
+  "ch : hauteur d'une rangée en pixels (celle des cellules, ou 20 pour les menus de NeXT)"
+  menu: c width: w height: h rows: rows top: up more: down style: style title: title pitch: ch [
+    | f fk next ink0 off y0 bw bh bevels |
+    bevels := OrderedCollection new.
+    next := style == #vertical.
+    f := next ifTrue: [theme font: #sans] ifFalse: [theme font: #system].
+    fk := theme font: #system.
+    ink0 := theme color: #menuText. off := theme color: #textOff.
+    "ombre portée de deux pixels, à l'encre, dans les deux styles (maquettes : box-shadow 2px 2px)"
+    bw := w - 2. bh := h - 2.
+    c fill: (Rect x: 0 y: 0 width: w height: h) color: (next ifTrue: [theme color: #face] ifFalse: [theme color: #menu]).
+    c fill: (Rect x: w - 2 y: 2 width: 2 height: h - 2) color: (theme color: #ink).
+    c fill: (Rect x: 2 y: h - 2 width: w - 2 height: 2) color: (theme color: #ink).
+    c frame: (Rect x: 0 y: 0 width: bw height: bh) color: (theme color: #ink).
+    y0 := 0.
+    title isNil ifFalse: [ | tf |
+      tf := theme font: #sansBold.
+      c fill: (Rect x: 1 y: 1 width: bw - 2 height: ch - 1) color: (theme color: #ink).
+      tf draw: (tf fit: title width: bw - 12) on: c atX: 6 y: ch - tf height // 2 ink: ((theme color: #text) = (theme color: #ink) ifTrue: [theme color: #hi] ifFalse: [theme color: #text]) paper: (theme color: #ink).
+      y0 := ch].
+    rows doWithIndex: [:row :k | | label kind sel ink paper r key check ty rc rr |
+      label := row first. kind := row at: 2. sel := row at: 3.
+      r := Rect x: 1 y: y0 + (k - 1 * ch) width: bw - 2 height: (ch min: bh - 1 - (y0 + (k - 1 * ch))).
+      kind == #sep
+        ifTrue: [
+          0 to: r width - 9 by: 4 do: [:i | c fill: (Rect x: r left + 4 + i y: r top + (ch // 2) width: 2 height: 1) color: off]]
+        ifFalse: [
+          paper := sel
+            ifTrue: [next ifTrue: [theme color: #sel] ifFalse: [theme color: #menuSel]]
+            ifFalse: [next ifTrue: [theme color: #face] ifFalse: [theme color: #menu]].
+          ink := sel
+            ifTrue: [next ifTrue: [theme color: #selText] ifFalse: [theme color: #menuSelText]]
+            ifFalse: [kind == #disabled ifTrue: [off] ifFalse: [ink0]].
+          c fill: r color: paper.
+          check := nil.
+          (label startsWith: '✓ ') ifTrue: [check := true. label := label copyFrom: 3 to: label size].
+          (check isNil and: [label startsWith: '  ']) ifTrue: [check := false. label := label copyFrom: 3 to: label size].
+          label := label trimSeparators.
+          key := PopupMenu shortcutOf: label.
+          key isNil ifFalse: [label := PopupMenu labelWithoutShortcut: label].
+          key := next
+            ifTrue: [(PopupMenu nextLetterOf: key) ifNil: [key]]
+            ifFalse: [PopupMenu gemShortcutOf: key].
+          "le texte découpé à sa rangée : la ligne en cache d'un libellé déborde de sa boîte"
+          rc := c sub: r. rr := Rect x: 0 y: 0 width: r width height: r height.
+          "NeXT : la ligne de base à 5 px du bas de la rangée (sous le filet et le relief du haut)"
+          ty := next ifTrue: [rr top + ch - 5 - f ascent] ifFalse: [rr top + (ch - f height // 2)].
+          f draw: (f fit: label width: rr width - (next ifTrue: [30] ifFalse: [56])) on: rc atX: rr left + (next ifTrue: [6] ifFalse: [19]) y: ty ink: ink paper: paper.
+          check == true ifTrue: [f draw: '✓' on: rc atX: rr left + 5 y: ty ink: ink paper: paper].
+          (key notNil and: [kind ~~ #sub]) ifTrue: [ | kf kink |
+            kf := next ifTrue: [fk] ifFalse: [f].
+            kink := (next and: [sel not]) ifTrue: [theme color: #textDim] ifFalse: [ink].
+            self drawKey: key font: kf on: rc right: rr right - 9 top: rr top height: ch ink: kink paper: paper].
+          kind == #sub ifTrue: [self triangle: rc x: rr right - 11 y: rr top + (ch // 2) size: (ch // (next ifTrue: [6] ifFalse: [5]) max: 2) color: ink].
+          next ifTrue: [bevels add: {r. sel}]]].
+    "NeXT : chaque rangée en relief sous un filet d'encre (clair en haut et à gauche, moyen en bas et
+     à droite) ; la rangée choisie garde le filet, sans relief. Après tous les textes : la ligne en
+     cache d'un libellé déborde de sa boîte, sur la rangée voisine"
+    bevels do: [:b | | r |
+      r := b first.
+      c fill: (Rect x: r left y: r top width: r width height: 1) color: (theme color: #ink).
+      (b at: 2) ifFalse: [
+        c fill: (Rect x: r left y: r top + 1 width: r width height: 1) color: (theme color: #hi).
+        c fill: (Rect x: r left y: r top + 1 width: 1 height: r height - 1) color: (theme color: #hi).
+        c fill: (Rect x: r left + 1 y: r bottom - 1 width: r width - 1 height: 1) color: (theme color: #mid).
+        c fill: (Rect x: r right - 1 y: r top + 1 width: 1 height: r height - 1) color: (theme color: #mid)]].
+    up ifTrue: [self triangle: c x: w // 2 y: y0 + (ch // 2) size: (ch // 4 max: 3) up: true color: ink0].
+    down ifTrue: [self triangle: c x: w // 2 y: bh - (ch // 2) size: (ch // 4 max: 3) up: false color: ink0]
+  ]
+  "trait ondulé rouge d'une erreur (calque : posé sur le texte, sans fond)"
+  squiggle: c width: w height: h [
+    | ink |
+    ink := theme color: #danger.
+    "vague de six pixels, sur la hauteur du calque"
+    0 to: w - 1 do: [:x | c fill: (Rect x: x y: (#(2 1 0 0 1 2) at: x \\ 6 + 1) * (h - 1) // 2 width: 1 height: 1) color: ink]
+  ]
+  "onglet de vue (navigateur des maquettes) : l'actif sur toute la hauteur, fond de la face, filet
+   jaune de trois pixels en haut, titre gras ; les autres plus bas, plus clairs, titre atténué, posés
+   sur le filet du bas"
+  tab: c width: w height: h label: aString on: on [
+    | f top ink paper ty |
+    "rangée de 17 px au lieu des 24 des maquettes : une police un peu plus petite tient dans l'onglet"
+    f := Fonts named: (on ifTrue: [#sansBold] ifFalse: [#sans]) size: (theme px: 12).
+    top := on ifTrue: [0] ifFalse: [2].
+    paper := on ifTrue: [theme color: #face] ifFalse: [theme color: #light].
+    ink := on ifTrue: [theme color: #text] ifFalse: [theme color: #textDim].
+    c fill: (Rect x: 0 y: 0 width: w height: h) color: (theme color: #face).
+    c fill: (Rect x: 0 y: top width: w height: h - top) color: paper.
+    "le libellé d'abord : sa ligne en cache déborde de sa boîte (accents), le cadre passe par-dessus"
+    "la ligne de base à 4 px du bas : les jambages tiennent, le haut des lettres sous le filet"
+    ty := h - 4 - f ascent.
+    f draw: (f fit: aString width: w - 8) on: c atX: (w - (f widthOf: (f fit: aString width: w - 8))) // 2 y: ty ink: ink paper: paper.
+    c fill: (Rect x: 0 y: 0 width: w height: top) color: (theme color: #face).
+    c fill: (Rect x: 0 y: top width: w height: 1) color: (theme color: #ink).
+    c fill: (Rect x: 0 y: top width: 1 height: h - top) color: (theme color: #ink).
+    c fill: (Rect x: w - 1 y: top width: 1 height: h - top) color: (theme color: #ink).
+    on
+      ifTrue: [
+        c fill: (Rect x: 1 y: 1 width: w - 2 height: 3) color: (theme color: #focus).
+        c fill: (Rect x: 1 y: 4 width: w - 2 height: 1) color: (theme color: #ink)]
+      ifFalse: [
+        c fill: (Rect x: 1 y: top + 1 width: w - 2 height: 1) color: (theme color: #hi).
+        c fill: (Rect x: 1 y: top + 1 width: 1 height: h - top - 2) color: (theme color: #hi).
+        c fill: (Rect x: 0 y: h - 1 width: w height: 1) color: (theme color: #ink)]
+  ]
+  "raccourci aligné à droite ; un signe absent de la police (⇧ ◆) est pris dans une autre police
+   du thème qui l'a"
+  drawKey: key font: f on: c right: right top: top ink: ink paper: paper [
+    ^self drawKey: key font: f on: c right: right top: top height: cellH ink: ink paper: paper
+  ]
+  drawKey: key font: f on: c right: right top: top height: rh ink: ink paper: paper [
+    | parts x |
+    parts := key codePoints asArray collect: [:cp | | g |
+      g := f.
+      (f hasGlyphFor: cp) ifFalse: [
+        g := #(#code #sans #system) inject: f into: [:found :k | (found == f and: [(theme font: k) hasGlyphFor: cp]) ifTrue: [theme font: k] ifFalse: [found]]].
+      {String fromCodePoints: {cp}. g}].
+    x := right - (parts inject: 0 into: [:w :p | w + ((p at: 2) widthOf: p first)]).
+    parts do: [:p | | g |
+      g := p at: 2.
+      g draw: p first on: c atX: x y: top + (rh - g height // 2) ink: ink paper: paper.
+      x := x + (g widthOf: p first)]
+  ]
   "triangle plein pointé vers la droite (sous-menu), ou vers le haut / le bas (défilement)"
   triangle: c x: x y: y size: s color: ink [
     0 to: s do: [:i | c fill: (Rect x: x + i y: y - s + i width: 1 height: (s - i) * 2 + 1) color: ink]
@@ -297,28 +474,62 @@ Object subclass: PixelLook [
   triangle: c x: x y: y size: s up: up color: ink [
     0 to: s do: [:i | c fill: (Rect x: x - s + i y: (up ifTrue: [y - (s // 2) + (s - i)] ifFalse: [y + (s // 2) - (s - i)]) width: (s - i) * 2 + 1 height: 1) color: ink]
   ]
-  "barre de titre : rayures de la fenêtre active, onglet jaune de BeOS qui porte le titre (gris
-   quand elle est inactive), cases du GEM : plein écran (avant-dernière) et fermeture"
+  "onglet de titre de BeOS (aussi large que son titre, posé sur le cadre) : jaune et rayé du GEM
+   avec ses cases pour la fenêtre active (fermeture à gauche, plein écran à droite), gris, sans
+   rayures ni cases et le titre maigre pour une fenêtre inactive"
   windowTitle: c width: w height: h title: title active: active zoom: zoom [
-    | f t tw tab face ink |
-    face := theme color: #face. ink := theme color: #ink.
+    | f t tw face ink box x0 x1 tx sx |
+    ink := theme color: #ink.
+    face := active ifTrue: [theme color: #focus] ifFalse: [theme color: #tabOff].
     c fill: (Rect x: 0 y: 0 width: w height: h) color: face.
-    c frame: (Rect x: 0 y: 0 width: w height: h) color: ink.
-    c fill: (Rect x: 1 y: 1 width: w - 2 height: 1) color: (theme color: #hi).
+    c fill: (Rect x: 0 y: 0 width: w height: 1) color: ink.
+    c fill: (Rect x: 0 y: 0 width: 1 height: h) color: ink.
+    c fill: (Rect x: w - 1 y: 0 width: 1 height: h) color: ink.
+    c fill: (Rect x: 1 y: 1 width: w - 2 height: 1) color: (active ifTrue: [theme color: #focusHi] ifFalse: [theme color: #hi]).
+    c fill: (Rect x: 1 y: 1 width: 1 height: h - 1) color: (active ifTrue: [theme color: #focusHi] ifFalse: [theme color: #hi]).
+    c fill: (Rect x: w - 2 y: 1 width: 1 height: h - 1) color: (active ifTrue: [theme color: #focusLo] ifFalse: [theme color: #mid]).
+    box := theme px: 13.
+    f := theme font: (active ifTrue: [#sansBold] ifFalse: [#sans]).
+    x0 := (theme px: 4) + box + (theme px: 5).
+    x1 := w - (theme px: 4) - box - (theme px: 5).
+    zoom ifTrue: [x1 := x1 - box - (theme px: 3)].
+    t := f fit: title width: (x1 - x0 - (theme px: 10) max: 8).
+    tw := f widthOf: t.
+    tx := x0 + ((x1 - x0 - tw) // 2 max: 0).
     active ifTrue: [
-      4 to: h - 4 by: 2 do: [:y | c fill: (Rect x: 3 y: y width: w - 6 height: 1) color: (theme color: #stripe)]].
-    f := theme font: #sansBold.
-    t := f fit: title width: w - (8 * cellW).
-    tw := (f widthOf: t) + 16.
-    tab := Rect x: cellW y: 0 width: tw height: h.
-    c fill: tab color: (active ifTrue: [theme color: #focus] ifFalse: [theme color: #tabOff]).
-    c frame: tab color: ink.
-    c fill: (Rect x: tab left + 1 y: 1 width: tab width - 2 height: 1) color: (active ifTrue: [theme color: #focusHi] ifFalse: [theme color: #hi]).
-    f draw: t on: c atX: tab left + 8 y: h - f height // 2
-      ink: (active ifTrue: [theme color: #focusText] ifFalse: [theme color: #tabOffText])
-      paper: (active ifTrue: [theme color: #focus] ifFalse: [theme color: #tabOff]).
-    self gemBox: c x: w - (3 * cellW) width: cellW height: h kind: #close.
-    zoom ifTrue: [self gemBox: c x: w - (5 * cellW) width: cellW height: h kind: #full]
+      "rayures : un trait sur deux, de part et d'autre du titre"
+      sx := h - (theme px: 11) // 2.
+      sx to: sx + (theme px: 11) - 1 by: 2 do: [:y |
+        c fill: (Rect x: x0 y: y width: (tx - (theme px: 5) - x0 max: 0) height: 1) color: (theme color: #stripe).
+        c fill: (Rect x: tx + tw + (theme px: 5) y: y width: (x1 - (tx + tw + (theme px: 5)) max: 0) height: 1) color: (theme color: #stripe)].
+      self tabBox: c x: (theme px: 4) height: h size: box kind: #close.
+      zoom ifTrue: [
+        self tabBox: c x: w - (theme px: 4) - box height: h size: box kind: #full.
+        self tabBox: c x: w - (theme px: 4) - box - (theme px: 3) - box height: h size: box kind: #mini]].
+    "le titre découpé à l'intérieur de l'onglet : sa ligne en cache déborde de sa boîte (accents,
+     approche) et couperait le filet du haut"
+    f draw: t on: (c sub: (Rect x: 2 y: 2 width: (w - 4 max: 0) height: (h - 2 max: 0))) atX: tx - 2 y: (h - f height // 2) - 2
+      ink: (active ifTrue: [theme color: #focusText] ifFalse: [theme color: #tabOffText]) paper: face
+  ]
+  "case de l'onglet : carré jaune en relief cerné de noir ; fermeture : une croix ; plein écran : un
+   carré dans le carré, coin marqué"
+  tabBox: c x: x height: h size: s kind: kind [
+    | tmp |
+    tmp := self mark: {#tabBox. kind} size: s background: (theme color: #focus) build: [:f | | p fc |
+      fc := PixelCanvas on: f.
+      fc frame: f bounds color: (theme color: #ink).
+      fc bevel: (f bounds insetBy: 1) light: (theme color: #focusHi) dark: (theme color: #focusLo).
+      "réduction : un trait en bas"
+      kind == #mini ifTrue: [fc fill: (Rect x: 3 y: s - 5 width: s - 6 height: 2) color: (theme color: #ink)].
+      kind == #close ifTrue: [
+        p := Path new.
+        p lineFromX: 3.5 y: 3.5 toX: s - 3.5 y: s - 3.5 width: 1.1.
+        p lineFromX: s - 3.5 y: 3.5 toX: 3.5 y: s - 3.5 width: 1.1.
+        self blend: p on: f color: (theme color: #ink)].
+      kind == #full ifTrue: [
+        fc frame: (Rect x: 3 y: 3 width: s - 6 height: s - 6) color: (theme color: #ink).
+        fc frame: (Rect x: 3 y: 3 width: (s - 6) * 2 // 3 height: (s - 6) * 2 // 3) color: (theme color: #ink)]].
+    c draw: tmp atX: x y: h - s // 2
   ]
   "case du GEM : carré blanc cerné ; fermeture : une croix ; plein écran : un carré dans le carré"
   gemBox: c x: x width: cw height: h kind: kind [
@@ -336,33 +547,30 @@ Object subclass: PixelLook [
         ifFalse: [(PixelCanvas on: f) frame: (Rect x: 2 y: 2 width: (s - 6 max: 2) height: (s - 6 max: 2)) color: (theme color: #ink)]].
     c draw: tmp atX: r left y: r top
   ]
-  "bords : côtés gris cernés de noir ; bas : barre de redimensionnement de NeXT, coupée près des coins"
+  "bas : barre de redimensionnement de NeXT (trois parties, les coins à part), cernée de noir ; les
+   côtés (fenêtres d'avant les filets #wedge) : un filet noir"
   windowFrame: c width: w height: h part: part active: active [
-    | ink |
+    | ink corner |
     ink := theme color: #ink.
-    part == #left ifTrue: [
-      c fill: (Rect x: 0 y: 0 width: 1 height: h) color: ink.
-      c fill: (Rect x: 1 y: 0 width: 1 height: h) color: (theme color: #hi).
-      c fill: (Rect x: w - 1 y: 0 width: 1 height: h) color: ink].
-    part == #right ifTrue: [
-      c fill: (Rect x: 0 y: 0 width: 1 height: h) color: ink.
-      c fill: (Rect x: w - 2 y: 0 width: 1 height: h) color: (theme color: #shade).
-      c fill: (Rect x: w - 1 y: 0 width: 1 height: h) color: ink].
-    part == #bottom ifTrue: [
-      c frame: (Rect x: 0 y: 0 width: w height: h) color: ink.
-      c bevel: (Rect x: 1 y: 1 width: w - 2 height: h - 2) light: (theme color: #hi) dark: (theme color: #shade).
-      {3 * cellW. w - (3 * cellW)} do: [:x |
-        c fill: (Rect x: x y: 1 width: 1 height: h - 2) color: ink.
-        c fill: (Rect x: x + 1 y: 1 width: 1 height: h - 2) color: (theme color: #hi)]]
+    part == #left ifTrue: [^c fill: (Rect x: 0 y: 0 width: 1 height: h) color: ink].
+    part == #right ifTrue: [^c fill: (Rect x: w - 1 y: 0 width: 1 height: h) color: ink].
+    c fill: (Rect x: 0 y: 0 width: w height: h) color: (theme color: #face).
+    c frame: (Rect x: 0 y: 0 width: w height: h) color: ink.
+    corner := theme px: 24.
+    {Rect x: 1 y: 1 width: corner height: h - 2. Rect x: corner + 2 y: 1 width: (w - (2 * corner) - 4 max: 1) height: h - 2.
+     Rect x: w - corner - 1 y: 1 width: corner height: h - 2} do: [:r |
+      c bevel: r light: (theme color: #hi) dark: (theme color: #mid)].
+    {corner + 1. w - corner - 2} do: [:x | c fill: (Rect x: x y: 1 width: 1 height: h - 2) color: ink]
   ]
-  "barre des menus du GEM : blanche, filet noir ; segments {x. largeur. genre. texte. choisi?} ;
-   à droite, le coin d'état"
-  menuBar: c width: w height: h segments: segs right: rightText [
-    | f fb paper ink |
+  "barre des menus du GEM : blanche, filet noir ; segments {x. largeur. genre. texte. choisi?} : logo,
+   application en grotesque grasse, menus en chasse fixe grasse (titre ouvert inversé) ; à droite la
+   zone d'état ({texte} ou {texte. jauge ‰. texte}), séparée par des filets, en chasse fixe"
+  menuBar: c width: w height: h segments: segs right: status [
+    | fs fb fm paper ink x |
     paper := theme color: #menu. ink := theme color: #menuText.
     c fill: (Rect x: 0 y: 0 width: w height: h) color: paper.
     c fill: (Rect x: 0 y: h - 1 width: w height: 1) color: (theme color: #ink).
-    f := theme font: #sans. fb := theme font: #sansBold.
+    fs := theme font: #system. fb := theme font: #sansBold. fm := theme font: #codeBold.
     segs do: [:s | | r g sel p i t |
       r := Rect x: (s at: 1) * cellW y: 0 width: (s at: 2) * cellW height: h - 1.
       sel := s at: 5.
@@ -371,40 +579,77 @@ Object subclass: PixelLook [
       sel ifTrue: [c fill: r color: p].
       (s at: 3) == #main
         ifTrue: [ | px |
-          px := h - 4 max: 8.
-          c draw: (Icons form: #logo size: px palette: self iconPalette background: p) atX: r left + ((r width - px) // 2) y: 2]
+          px := theme px: 16.
+          px > (h - 2) ifTrue: [px := h - 2].
+          c draw: (Icons form: #logo size: px palette: self iconPalette background: p) atX: r left + ((r width - px) // 2) y: (h - 1 - px) // 2]
         ifFalse: [(s at: 3) == #sep
           ifTrue: [c fill: (Rect x: r left + (r width // 2) y: 3 width: 1 height: h - 7) color: (theme color: #mid)]
           ifFalse: [
-            g := (s at: 3) == #appName ifTrue: [fb] ifFalse: [f].
+            g := (s at: 3) == #appName ifTrue: [fb] ifFalse: [fm].
             t := g fit: (s at: 4) trimSeparators width: r width - 4.
             g draw: t on: c atX: r left + (r width - (g widthOf: t) // 2) y: h - 1 - g height // 2 ink: i paper: p]]].
-    rightText isEmpty ifFalse: [ | t |
-      t := rightText trimSeparators.
-      f draw: t on: c atX: w - (f widthOf: t) - 8 y: h - 1 - f height // 2 ink: (theme color: #textDim) paper: paper]
+    status isString ifTrue: [status isEmpty ifFalse: [
+      fs draw: status trimSeparators on: c atX: w - (fs widthOf: status trimSeparators) - 8 y: h - 1 - fs height // 2 ink: (theme color: #textDim) paper: paper]. ^self].
+    x := w.
+    status reverse doWithIndex: [:item :k | | iw gw y |
+      gw := theme px: 40.
+      iw := (fs widthOf: item first) + (item size > 1 ifTrue: [gw + (theme px: 12) + (fs widthOf: (item at: 3))] ifFalse: [0]) + (theme px: 16).
+      x := x - iw.
+      k > 1 ifTrue: [c fill: (Rect x: x + iw - 1 y: 0 width: 1 height: h - 1) color: (theme color: #ink)].
+      y := h - 1 - fs height // 2.
+      fs draw: item first on: c atX: x + (theme px: 8) y: y ink: ink paper: paper.
+      item size > 1 ifTrue: [ | gx gr filled |
+        gx := x + (theme px: 8) + (fs widthOf: item first) + (theme px: 6).
+        gr := Rect x: gx y: h - 1 - (theme px: 8) // 2 width: gw height: (theme px: 8).
+        c frame: gr color: ink.
+        filled := (gw - 2) * (item at: 2) // 1000.
+        0 to: filled - 1 by: 2 do: [:i | c fill: (Rect x: gr left + 1 + i y: gr top + 1 width: 1 height: gr height - 2) color: ink].
+        fs draw: (item at: 3) on: c atX: gr right + (theme px: 6) y: y ink: ink paper: paper]]
   ]
   iconPalette [ ^theme isMono ifTrue: [IconPalette mono] ifFalse: [IconPalette color] ]
-  "Dock : tuiles {x. largeur. icône. libellé. active?} en relief, message à droite"
-  dock: c width: w height: h tiles: tiles message: msg [
-    | f px |
-    c fill: (Rect x: 0 y: 0 width: w height: h) color: (theme color: #face).
-    c fill: (Rect x: 0 y: 0 width: w height: 1) color: (theme color: #ink).
-    c fill: (Rect x: 0 y: 1 width: w height: 1) color: (theme color: #hi).
-    f := theme font: #sans.
-    px := h - 4 max: 8.
-    tiles do: [:t | | r face txt |
-      r := Rect x: (t at: 1) * cellW + 1 y: 2 width: (t at: 2) * cellW - 2 height: h - 3.
-      face := (t at: 5) ifTrue: [theme color: #focus] ifFalse: [theme color: #face].
-      c fill: r color: face.
-      c frame: r color: (theme color: #ink).
-      c bevel: (r insetBy: 1) light: ((t at: 5) ifTrue: [theme color: #focusHi] ifFalse: [theme color: #hi]) dark: ((t at: 5) ifTrue: [theme color: #focusLo] ifFalse: [theme color: #shade]).
-      c draw: (Icons form: (t at: 3) size: px - 2 palette: self iconPalette background: face) atX: r left + 3 y: r top + 1.
-      txt := f fit: (t at: 4) width: r width - px - 8.
-      f draw: txt on: c atX: r left + px + 4 y: r top + (r height - f height // 2) ink: (theme color: #text) paper: face].
-    msg isEmpty ifFalse: [ | t x |
-      x := tiles isEmpty ifTrue: [8] ifFalse: [(tiles last at: 1) + (tiles last at: 2) * cellW + 12].
-      t := f fit: msg trimSeparators width: w - x - 8.
-      f draw: t on: c atX: x y: 2 + (h - 2 - f height // 2) ink: (theme color: #text) paper: (theme color: #face)]
+  "tuile du Dock de NeXT : face en relief cernée d'encre ; logo sur le gris moyen ; pastille de
+   l'application qui tourne (jaune pour celle du dessus), « … » pour une application rangée qui ne
+   tourne pas ; fenêtre réduite : fond du papier, son titre sur un bandeau noir ; pastille rouge"
+  dockTile: c width: w height: h icon: icon state: state title: title badge: badge [
+    | face px ix iy r f |
+    face := state == #logo ifTrue: [theme color: #mid] ifFalse: [state == #mini ifTrue: [theme color: #paper] ifFalse: [theme color: #face]].
+    r := Rect x: 0 y: 0 width: w height: h.
+    c fill: r color: face.
+    c frame: r color: (theme color: #ink).
+    c fill: (Rect x: 1 y: 1 width: w - 2 height: 1) color: (theme color: #hi).
+    c fill: (Rect x: 1 y: 1 width: 1 height: h - 2) color: (theme color: #hi).
+    c fill: (Rect x: 1 y: h - 2 width: w - 2 height: 1) color: (theme color: #shade).
+    c fill: (Rect x: w - 2 y: 1 width: 1 height: h - 2) color: (theme color: #shade).
+    state == #logo ifFalse: [
+      c fill: (Rect x: 2 y: 2 width: w - 4 height: 1) color: (theme color: #light).
+      c fill: (Rect x: 2 y: 2 width: 1 height: h - 4) color: (theme color: #light)].
+    px := state == #logo ifTrue: [theme px: 48] ifFalse: [theme px: 32].
+    px := px min: (w - 8 min: h - 8).
+    ix := (w - px) // 2.
+    iy := (h - px) // 2.
+    state == #mini ifTrue: [ | tf tb |
+      tb := theme px: 11.
+      c fill: (Rect x: 2 y: 2 width: w - 4 height: tb) color: (theme color: #ink).
+      tf := Fonts named: #sansBold size: (theme px: 9).
+      tf draw: (tf fit: title width: w - 8) on: c atX: (w - (tf widthOf: (tf fit: title width: w - 8))) // 2 y: 2 + (tb - tf height // 2)
+        ink: (theme color: #hi) paper: (theme color: #ink).
+      iy := iy + (theme px: 6)].
+    c draw: (Icons form: icon size: px palette: self iconPalette background: face) atX: ix y: iy.
+    (state == #run or: [state == #front]) ifTrue: [ | d |
+      d := Rect x: (theme px: 4) y: h - (theme px: 4) - (theme px: 7) width: (theme px: 7) height: (theme px: 7).
+      c fill: d color: (state == #front ifTrue: [theme color: #ink] ifFalse: [theme color: #hi]).
+      c fill: (d insetBy: 1) color: (state == #front ifTrue: [theme color: #focus] ifFalse: [theme color: #ink])].
+    state == #idle ifTrue: [
+      f := theme font: #sansBold.
+      f draw: '…' on: c atX: (theme px: 5) y: h - f height - 1 ink: (theme color: #ink) paper: face].
+    badge isEmpty ifFalse: [ | bf br |
+      bf := Fonts named: #sansBold size: (theme px: 10).
+      br := Rect x: w - (theme px: 4) - ((bf widthOf: badge) + (theme px: 8) max: (theme px: 16)) y: (theme px: 4)
+        width: ((bf widthOf: badge) + (theme px: 8) max: (theme px: 16)) height: (theme px: 14).
+      c fill: br color: (theme color: #ink).
+      c fill: (br insetBy: 1) color: (theme color: #danger).
+      bf draw: badge on: c atX: br left + (br width - (bf widthOf: badge) // 2) y: br top + (br height - bf height // 2)
+        ink: 16rFFFFFF paper: (theme color: #danger)]
   ]
   "icône du bureau : l'image sur le bureau (sans fond), son nom sur une étiquette ; choisie : inversée"
   deskIcon: c width: w height: h icon: name label: label selected: sel [
@@ -441,5 +686,5 @@ Object subclass: PixelLook [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Attr Color Fonts Form IconPalette Icons Object OrderedCollection Path PixelCanvas Rasterizer
-  Rect"
+"requires: Array Attr Color Fonts Form IconPalette Icons Object OrderedCollection Path PixelCanvas PopupMenu
+  Rasterizer Rect String"

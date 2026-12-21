@@ -38,6 +38,24 @@ scrollSide left'.
     (self expect: s menus) to equal: #both.
     (self expect: s scrollSide) to equal: #left
   ]
+  "thèmes nommés : Platine = les défauts ; Nuit = variante Nuit et menus de NeXT"
+  testThemePresets [
+    | s |
+    (self expect: UiSettings new theme) to equal: #platine.
+    (self expect: (UiSettings theme: #platine)) to equal: UiSettings new.
+    s := UiSettings theme: #nuit.
+    (self expect: s variant) to equal: #nuit.
+    (self expect: s menus) to equal: #vertical.
+    (self expect: s desk) to equal: #gris.
+    (self expect: s theme) to equal: #nuit.
+    "un réglage changé à la main : plus de thème nommé ; les autres réglages restent"
+    s scale: 2; desk: #vert.
+    (self expect: s theme) to beNil.
+    s theme: 'platine'.
+    (self expect: s theme) to equal: #platine.
+    (self expect: s scale) to equal: 2.
+    (self expect: [s theme: #rose]) to raise: UiSettingsError
+  ]
   testSettersRefuseBadValues [
     (self expect: [UiSettings new variant: #rose]) to raise: UiSettingsError.
     (self expect: [UiSettings new scale: 13 / 10]) to raise: UiSettingsError.
@@ -171,6 +189,33 @@ TestCase subclass: CellPainterTest [
     (self expect: r asArray) to equal: {painter rectX: 4 y: 1 columns: 1}.
     (self expect: (self inkIn: 4 y: 1)) to beGreaterThan: 5.
     (self expect: (painter paint: screen) isEmpty) to beTrue
+  ]
+  "style ui : seulement à l'écran natif (Canvas ui:) ; le terminal garde l'attribut tel quel"
+  testUiStyleIsNativeOnly [
+    | s |
+    (self expect: (canvas ui: 5)) to equal: 5.
+    s := Screen width: 4 height: 1. s collectDecorations.
+    (self expect: ((Canvas on: s) ui: 5)) to equal: (5 bitOr: Attr ui).
+    (self expect: (Attr describe: Attr ui + Attr system)) to equal: 'ui,system'
+  ]
+  "une suite en style ui est dessinée dans la police de l'interface : autres pixels que le code ;
+   un mot après deux blancs garde sa colonne ; ▸ seul est un triangle"
+  testUiRunsUseTheInterfaceFont [
+    | code ui |
+    canvas text: 'Mimi' x: 0 y: 0 attr: Attr plain.
+    painter paint: screen.
+    code := painter form copyRect: (painter rectX: 0 y: 0 columns: 4).
+    canvas text: 'Mimi' x: 0 y: 0 attr: Attr ui.
+    painter paint: screen.
+    ui := painter form copyRect: (painter rectX: 0 y: 0 columns: 4).
+    (self expect: (code samePixelsAs: ui)) to beFalse.
+    canvas text: 'ab        x' x: 0 y: 1 attr: Attr ui.
+    painter paint: screen.
+    #(3 4 5 6 7 8 9) do: [:x | (self expect: (self inkIn: x y: 1)) to equal: 0].
+    (self expect: (self inkIn: 10 y: 1)) to beGreaterThan: 3.
+    canvas text: 'a   ' , (String fromCodePoints: #(16r25B8)) x: 0 y: 2 attr: Attr ui.
+    painter paint: screen.
+    (self expect: (self inkIn: 4 y: 2)) to beGreaterThan: 3
   ]
   "le texte d'une suite est posé par le cache de lignes : mêmes pixels que la police"
   testTextUsesTheCodeFont [

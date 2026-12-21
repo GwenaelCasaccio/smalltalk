@@ -11,14 +11,16 @@ TestCase subclass: SysLispTest [
     ^self runtime: SysRuntime moduleNames
   ]
   "un compilateur qui a installé ces modules seulement (chacun se compile en quelques secondes de
-   temps virtuel)"
+   temps virtuel) ; seul le dernier est gardé (une demande de modules répétée l'est de suite) : tous
+   gardés jusqu'à la fin de la suite, ils remplissaient presque le tas de 64 Mo du harnais"
   runtime: names [
     | c |
-    Runtime isNil ifTrue: [Runtime := Dictionary new].
-    ^Runtime at: names asArray ifAbsentPut: [
-      c := SysCompiler new.
-      names do: [:m | c load: (SysRuntime sourceOf: m) named: m].
-      c]
+    (Runtime notNil and: [Runtime key = names asArray]) ifTrue: [^Runtime value].
+    Runtime := nil.
+    c := SysCompiler new.
+    names do: [:m | c load: (SysRuntime sourceOf: m) named: m].
+    Runtime := names asArray -> c.
+    ^c
   ]
   lisp: aString [ ^LispEnvironment runtime evaluate: aString ]
   "instructions de la VM exécutées par 1000 tours de l'expression (Lisp) e"

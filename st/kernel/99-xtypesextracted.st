@@ -765,7 +765,7 @@ TypeDeclarations subclass: BureauComposantsTypes [
       'drawOn: any -> self'
       'enter: any -> self'
       'fitAtX: Integer y: Integer -> self'
-      'fitAtX: any y: any in: nil -> self'
+      'fitAtX: any y: any in: Rect | nil -> self'
       'handleKey: any -> Boolean'
       'handleMouse: any -> Boolean'
       'mnemonics -> Array<any>'
@@ -1097,6 +1097,55 @@ TypeDeclarations subclass: BureauComposantsTypes [
       'isEnabled -> Boolean'
       'styleState -> Symbol'
       'tooltip: any -> self').
+    "thèmes des maquettes (épique #358), écrites à la main : menus de NeXT en cascade et raccourcis
+     du GEM, barres de défilement des vues de texte et des listes, soulignement des problèmes"
+    env class: 'PopupMenu' ivars: #('compact' 'Boolean'
+      'style' 'Symbol'
+      'title' 'String'
+      'titles' 'OrderedCollection'
+      'pitch' 'Array').
+    env class: 'PopupMenu' sigs: #('border -> Integer'
+      'cellPx -> Integer'
+      'cellsForRows: Integer -> Integer'
+      'compact: Boolean -> self'
+      'compactWidthOf: Array title: any -> Integer'
+      'drawPitchedLevel: Array current: Boolean x: Integer width: Integer on: Canvas -> self'
+      'hasPitch -> Boolean'
+      'isCascade -> Boolean'
+      'isCompact -> Boolean'
+      'isSeparator: any -> Boolean'
+      'keyChoice: Integer ifNone: BlockClosure -> any'
+      'kindOf: any -> Symbol'
+      'levelAtX: Integer y: Integer -> Array | nil'
+      'levels -> Array'
+      'pitch: Array -> self'
+      'rowPx -> Integer'
+      'shortcutLetterOf: String -> String | nil'
+      'skipSeparator: Integer -> self'
+      'style -> Symbol'
+      'style: Symbol title: any -> self'
+      'titleRows -> Integer'
+      'widthOf: Array title: any -> Integer'
+      'withoutSeparators: Array -> Array').
+    env classSide: 'PopupMenu' sigs: #('gemShortcutOf: String | nil -> String | nil'
+      'isShortcut: String -> Boolean'
+      'labelWithoutShortcut: String -> String'
+      'nextLetterOf: String | nil -> String | nil'
+      'shortcutOf: String -> String | nil'
+      'shortcutStartIn: String -> Integer | nil').
+    env class: 'ListView' ivars: #('arrows' 'Boolean').
+    env class: 'ListView' sigs: #('arrows: Boolean -> self').
+    env class: 'TextView' ivars: #('vbar' 'Boolean').
+    env class: 'TextView' sigs: #('drawSquigglesOn: Canvas -> self'
+      'drawTextOn: Canvas -> self'
+      'hasVBar -> Boolean'
+      'noteVBar: Boolean -> self'
+      'squiggleColumnsIn: String message: String -> Array | nil'
+      'textColumns -> Integer'
+      'wantsVBar -> Boolean').
+    env class: 'LineInput' sigs: #('wantsVBar -> Boolean').
+    env class: 'ScrollView' sigs: #('barWidth -> Integer'
+      'isOnBarX: Integer -> Boolean').
   ]
 ]
 

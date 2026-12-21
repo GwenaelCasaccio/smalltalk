@@ -259,13 +259,28 @@ View subclass: WorkspaceHistoryPane [
 ]
 
 "--- cadre à une vue remplaçable (corps du Workspace : avec ou sans le volet des variables)"
+"cadre du Workspace ; à l'écran natif (maquettes), une ligne d'information en haut : position du
+ curseur et compilateur à gauche, état du brouillon à droite"
 View subclass: WorkspaceFrame [
-  | body |
+  | body workspace |
   body [ ^body ]
   body: aView [ body := aView. aView parent: self. bounds isNil ifFalse: [self layout] ]
+  workspace: aWorkspace [ workspace := aWorkspace ]
   children [ ^Array with: body ]
-  layout [ body isNil ifFalse: [body bounds: (Rect x: 0 y: 0 width: bounds width height: bounds height)] ]
-  drawOn: c [ self drawChildrenOn: c ]
+  infoRows [ ^(workspace notNil and: [workspace showsInfoLine]) ifTrue: [1] ifFalse: [0] ]
+  layout [ body isNil ifFalse: [body bounds: (Rect x: 0 y: self infoRows width: bounds width height: (bounds height - self infoRows max: 0))] ]
+  drawOn: c [
+    | a left right |
+    self infoRows > 0 ifTrue: [
+      a := c system: self theme status.
+      c fill: (Rect x: 0 y: 0 width: c width height: 1) attr: a.
+      left := workspace infoText.
+      right := workspace draftText.
+      c text: ' ' , left x: 0 y: 0 width: c width attr: a.
+      (Utf8 columnsOf: left) + (Utf8 columnsOf: right) + 4 <= c width ifTrue: [
+        c text: right x: c width - (Utf8 columnsOf: right) - 1 y: 0 attr: a]].
+    self drawChildrenOn: c
+  ]
 ]
 
 "--- Workspace : éditeur de code + sortie. Ctrl-D do it, Ctrl-P print it, Ctrl-O / Alt-I inspect it ;
@@ -277,30 +292,32 @@ Application subclass: Workspace [
   Workspace class >> appCategory [ ^'Développement' ]
   Workspace class >> defineActions: a [
     super defineActions: a.
-    (a name: #doIt label: 'Do it' do: [:w | w doIt]) category: 'Exécution'.
-    (a name: #printIt label: 'Print it' do: [:w | w printIt]) category: 'Exécution'.
-    (a name: #inspectIt label: 'Inspect it' do: [:w | w inspectIt]) category: 'Exécution'.
-    (a name: #profileIt label: 'Profile it' do: [:w | w profileIt]) category: 'Exécution'.
-    (a name: #debugIt label: 'Déboguer' do: [:w | w debugIt]) category: 'Exécution'.
-    ((a name: #interrupt label: 'Interrompre' do: [:w | w interrupt]) category: 'Exécution'; yourself) enabled: [:w | w isRunning].
-    (a name: #browseClass label: 'Navigateur de la classe' do: [:w | w editor codeNavigation: 98]) category: 'Code'; shortcutText: 'Ctrl-B'.
-    (a name: #implementors label: 'Implementors' do: [:w | w editor codeNavigation: 109]) category: 'Code'; shortcutText: 'Ctrl-M'.
-    (a name: #senders label: 'Senders' do: [:w | w editor codeNavigation: 110]) category: 'Code'; shortcutText: 'Ctrl-N'.
-    (a name: #showVariables label: 'Variables (types)' do: [:w | w showVariables]) category: 'Affichage'.
-    ((a name: #variablesPane label: 'Volet des variables' do: [:w | w toggleVariablesPane])
-      category: 'Affichage'; yourself) checked: [:w | w showsVariablesPane].
-    ((a name: #keepHistory label: 'Garder l''historique' do: [:w | w toggleHistory])
-      category: 'Affichage'; yourself) checked: [:w | EvalHistory enabled].
-    ((a name: #privateWindow label: 'Ne rien garder de cette fenêtre' do: [:w | w togglePrivate])
-      category: 'Affichage'; yourself) checked: [:w | w isPrivate].
-    ((a name: #historyPane label: 'Volet de l''historique' do: [:w | w toggleHistoryPane])
-      category: 'Affichage'; yourself) checked: [:w | w showsHistoryPane].
-    ((a name: #historyScope label: 'Historique de toutes les sessions' do: [:w | w toggleHistoryScope])
-      category: 'Affichage'; yourself) checked: [:w | w showsAllHistory].
-    (a name: #clearOutput label: 'Effacer la sortie' do: [:w | w output text: '']) category: 'Affichage'.
-    ((a name: #sandbox label: 'Bac à sable' do: [:w | w toggleSandbox]) category: 'Exécution'; yourself) checked: [:w | w isSandboxed].
+    "menus des maquettes : Fichier, Édition, Évaluer (évaluation, types et droits, navigation),
+     Fenêtre (volets et historique, puis les actions des fenêtres du bureau natif)"
+    (a name: #doIt label: 'Faire' do: [:w | w doIt]) category: 'Évaluer'.
+    (a name: #printIt label: 'Afficher' do: [:w | w printIt]) category: 'Évaluer'.
+    (a name: #inspectIt label: 'Inspecter' do: [:w | w inspectIt]) category: 'Évaluer'.
+    (a name: #debugIt label: 'Déboguer' do: [:w | w debugIt]) category: 'Évaluer'.
+    (a name: #profileIt label: 'Profiler' do: [:w | w profileIt]) category: 'Évaluer'.
+    ((a name: #interrupt label: 'Interrompre' do: [:w | w interrupt]) category: 'Évaluer'; yourself) enabled: [:w | w isRunning].
+    ((a name: #showVariables label: 'Variables (types)' do: [:w | w showVariables]) category: 'Évaluer'; yourself) startsGroup: true.
+    ((a name: #sandbox label: 'Bac à sable' do: [:w | w toggleSandbox]) category: 'Évaluer'; yourself) checked: [:w | w isSandboxed].
     ((a name: #hostEval label: 'Hôte : évaluer avec ses droits…' do: [:w | w allowHostEvaluation])
-      category: 'Exécution'; yourself) visible: [:w | w canAskHostEvaluation]
+      category: 'Évaluer'; yourself) visible: [:w | w canAskHostEvaluation].
+    ((a name: #browseClass label: 'Navigateur de la classe' do: [:w | w editor codeNavigation: 98]) category: 'Évaluer'; shortcutText: 'Ctrl-B'; yourself) startsGroup: true.
+    (a name: #implementors label: 'Implementors' do: [:w | w editor codeNavigation: 109]) category: 'Évaluer'; shortcutText: 'Ctrl-M'.
+    (a name: #senders label: 'Senders' do: [:w | w editor codeNavigation: 110]) category: 'Évaluer'; shortcutText: 'Ctrl-N'.
+    ((a name: #variablesPane label: 'Volet des variables' do: [:w | w toggleVariablesPane])
+      category: 'Fenêtre'; yourself) checked: [:w | w showsVariablesPane].
+    ((a name: #historyPane label: 'Volet de l''historique' do: [:w | w toggleHistoryPane])
+      category: 'Fenêtre'; yourself) checked: [:w | w showsHistoryPane].
+    ((a name: #keepHistory label: 'Garder l''historique' do: [:w | w toggleHistory])
+      category: 'Fenêtre'; yourself) checked: [:w | EvalHistory enabled].
+    ((a name: #historyScope label: 'Historique de toutes les sessions' do: [:w | w toggleHistoryScope])
+      category: 'Fenêtre'; yourself) checked: [:w | w showsAllHistory].
+    ((a name: #privateWindow label: 'Ne rien garder de cette fenêtre' do: [:w | w togglePrivate])
+      category: 'Fenêtre'; yourself) checked: [:w | w isPrivate].
+    (a name: #clearOutput label: 'Effacer la sortie' do: [:w | w output text: '']) category: 'Fenêtre'
   ]
   Workspace class >> defineKeys: k [
     super defineKeys: k.
@@ -558,7 +575,9 @@ Application subclass: Workspace [
     output readOnly: true.
     split := SplitView vertical: (Array with: editor with: output).
     split weights: #(3 1).
-    main := split.
+    "à l'écran natif (maquettes) : l'éditeur seul, les résultats dans le texte ; la sortie s'ouvre
+     dessous quand elle reçoit du texte"
+    main := self isNativeDesktop ifTrue: [editor] ifFalse: [split].
     varPane := WorkspaceVariablesPane new.
     varPane list onOpen: [:n | Inspector inspect: (self valueOfVariable: n) in: desktop].
     self refreshVariables.
@@ -567,8 +586,9 @@ Application subclass: Workspace [
     histPane list onEvaluate: [:x | self evaluateHistory: x].
     histPane list onToggle: [self toggleHistoryScope].
     histPane filter on: #changed do: [:m | self refreshHistory].
-    showVars := true.
+    showVars := self isNativeDesktop not.
     frame := WorkspaceFrame new.
+    frame workspace: self.
     self rebuildBody.
     window := self open: frame title: (self isSandboxed ifTrue: ['Workspace (bac à sable)'] ifFalse: ['Workspace']).
     window onClose: [:w | job isNil ifFalse: [job abort]. self stopSandbox. self saveDraft].
@@ -616,7 +636,20 @@ Application subclass: Workspace [
     (r at: 1) ifFalse: [
       output appendLine: 'Erreur : ', (r at: 2).
       desktop message: 'Erreur : ', (r at: 2)].
-    output keepLast: 500
+    output keepLast: 500.
+    self showOutputIfNeeded
+  ]
+  "--- écran natif (maquettes)"
+  showsInfoLine [ ^self isNativeDesktop ]
+  infoText [
+    ^'ligne ' , (editor row + 1) printString , ', col ' , (editor cursorColumn + 1) printString , '   compilateur Smalltalk'
+  ]
+  draftText [ ^draftVersion = editor version ifTrue: ['enregistré'] ifFalse: ['non enregistré'] ]
+  "au natif, la sortie (cachée tant qu'elle est vide) s'ouvre sous l'éditeur à son premier texte"
+  showOutputIfNeeded [
+    (main == editor and: [output text notEmpty]) ifFalse: [^self].
+    main := (SplitView vertical: (Array with: editor with: output)) weights: #(3 1); yourself.
+    self rebuildBody
   ]
   doIt [ evalKind := #doIt. self evaluate: [:r | ] ]
   printIt [ evalKind := #printIt. self evaluate: [:r | self printResult: r] ]
@@ -626,7 +659,10 @@ Application subclass: Workspace [
     editor hasSelection
       ifTrue: [| range | range := editor selectionRange. editor clearSelection. editor row: (range at: 3) col: (range at: 4)]
       ifFalse: [editor row: editor row col: editor currentLine size].
-    s := ' ', (ToolEval print: (r at: 2) max: 2000).
+    "au natif (maquettes) : le résultat sur la ligne suivante, « → valeur »"
+    s := self isNativeDesktop
+      ifTrue: [(String with: (Character value: 10)) , '→ ' , (ToolEval print: (r at: 2) max: 2000)]
+      ifFalse: [' ', (ToolEval print: (r at: 2) max: 2000)].
     editor startSelection.
     editor insert: s.
     editor startSelection
@@ -662,18 +698,65 @@ Application subclass: Workspace [
 
 "--- Transcript : affiche la sortie captée par le bureau"
 TextView subclass: TranscriptView [
-  | desktop shown |
+  | desktop shown stamps stamped |
   desktop: aDesktop [ desktop := aDesktop. shown := -1. self readOnly: true ]
   sync [
     | t |
     t := desktop transcript.
     t size = shown ifFalse: [
       shown := t size.
-      self text: t contents.
+      self text: (stamped == true ifTrue: [self stampedText: t contents] ifFalse: [t contents]).
       self keepLast: 1000.
       self moveToEnd]
   ]
-  drawOn: c [ self sync. super drawOn: c ]
+  "à l'écran natif (maquettes), chaque ligne commence par l'heure où elle est apparue, en gris ;
+   le niveau qui la suit (Avertissement, Erreur…) en rouge. Le texte du Transcript ne change pas :
+   l'heure n'est que dans la vue"
+  drawOn: c [
+    c isDecorating = (stamped == true) ifFalse: [stamped := c isDecorating. shown := -1].
+    self sync.
+    super drawOn: c.
+    stamped == true ifTrue: [self drawStampsOn: c]
+  ]
+  TranscriptView class >> levels [ ^#('Avertissement' 'Erreur' 'Warning' 'Error') ]
+  "le texte avec l'heure des lignes (une heure par ligne non vide, notée à sa première apparition ;
+   un Transcript vidé recommence)"
+  stampedText: aString [
+    | lines out now i |
+    lines := OrderedCollection new.
+    i := 1.
+    [i <= aString size] whileTrue: [ | j |
+      j := aString indexOf: Character nl startingAt: i.
+      j = 0 ifTrue: [j := aString size + 1].
+      lines add: (aString copyFrom: i to: j - 1).
+      i := j + 1].
+    (stamps isNil or: [stamps size > lines size]) ifTrue: [stamps := OrderedCollection new].
+    now := nil.
+    [stamps size < lines size] whileTrue: [
+      now isNil ifTrue: [ | d | d := DateTime now. now := (Time pad: d hour) , ':' , (Time pad: d minute) , ':' , (Time pad: d second)].
+      stamps add: now].
+    out := WriteStream on: (String new: aString size + (lines size * 9)).
+    lines doWithIndex: [:l :k |
+      k > 1 ifTrue: [out nl].
+      l isEmpty ifFalse: [out nextPutAll: (stamps at: k); space; nextPutAll: l]].
+    (aString notEmpty and: [aString last = Character nl]) ifTrue: [out nl].
+    ^out contents
+  ]
+  isStampAt: line [
+    ^line size >= 9 and: [(line at: 3) = $: and: [(line at: 6) = $: and: [(line at: 9) = $ ]]]
+  ]
+  drawStampsOn: c [
+    | t |
+    left = 0 ifFalse: [^self].
+    t := self theme.
+    0 to: (c height - 1 min: buffer lineCount - 1 - top) do: [:y | | line |
+      line := buffer lineAt: top + y.
+      (self isStampAt: line) ifTrue: [
+        c text: (line copyFrom: 1 to: 8) x: 0 y: y width: 8 attr: t dim.
+        self class levels do: [:w |
+          ((line size >= (9 + w size)) and: [(line copyFrom: 10 to: 9 + w size) = w]) ifTrue: [
+            c text: w x: 9 y: y width: (Utf8 columnsOf: w) attr: t error]]]]
+  ]
 ]
 
 Application subclass: TranscriptTool [
@@ -958,8 +1041,8 @@ Eval [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Application Array Association Behavior BrokenPromise Browser Capability Character Compiler Delay
-  Desktop Dictionary Edge Error EvalEntry EvalHistory EvalText Fs Input Integer Key LineInput ListView
+"requires: Application Array Association Behavior BrokenPromise Browser Capability Character Compiler DateTime
+  Delay Desktop Dictionary Edge Error EvalEntry EvalHistory EvalText Fs Input Integer Key LineInput ListView
   LiveObjectMirror MirrorError NavList Object OrderedCollection Processor ProxyCore Rect Semaphore ShellSyntax
-  ShellSyntaxError ShellTool Smalltalk SplitView StParser String TextView Transcript UserInterrupt Vat View
-  WriteStream"
+  ShellSyntaxError ShellTool Smalltalk SplitView StParser String TextView Time Transcript UserInterrupt Utf8
+  Vat View WriteStream"

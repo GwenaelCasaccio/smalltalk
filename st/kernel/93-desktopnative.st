@@ -3,7 +3,7 @@
  (DisplaySession), peint l'écran de cellules aux couleurs du thème Monolithe (CellPainter) et
  traduit les événements en ceux du terminal : touches telles quelles, souris en cellules."
 Object subclass: NativeCellDevice [
-  | session settings theme painter columns rows queue pump lastCell prewarm pixelSize |
+  | session settings theme painter columns rows queue pump lastCell prewarm pixelSize lastSubY |
   "fenêtre de 100 × 32 cellules aux réglages de ~/.st/ui-settings"
   NativeCellDevice class >> open [
     | d |
@@ -14,7 +14,9 @@ Object subclass: NativeCellDevice [
   "caches du rendu (glyphes, icônes, décorations) remplis d'avance pour chaque échelle d'écran de
    scales : un bureau natif rendu une fois sur l'écran simulé, aux réglages par défaut (une petite
    grille : l'image de l'écran est dans le tas). Les décorations de taille fixe (icônes du bureau,
-   cases, boutons du cadre) servent ensuite à toute taille de fenêtre"
+   cases, boutons du cadre) servent ensuite à toute taille de fenêtre. Les lignes de texte de ce
+   bureau d'essai (sorte #lines) ne sont pas gardées : elles se refont vite depuis les glyphes en
+   cache, et celles des deux échelles pèsent plus d'un mégaoctet dans le tas de 32 Mo de la page"
   NativeCellDevice class >> prewarmScales: scales [
     scales do: [:s | | dev d |
       dev := self on: DisplaySession simulated settings: UiSettings new.
@@ -26,7 +28,8 @@ Object subclass: NativeCellDevice [
        d invalidate.
        d refresh.
        dev prewarmGlyphs]
-        ensure: [dev close]]
+        ensure: [dev close]].
+    Color caches flush: #lines
   ]
   NativeCellDevice class >> on: aSession settings: aUiSettings [ ^self basicNew setSession: aSession settings: aUiSettings ]
   setSession: s settings: u [
@@ -51,6 +54,9 @@ Object subclass: NativeCellDevice [
   session [ ^session ]
   theme [ ^theme ]
   painter [ ^painter ]
+  "décalage vertical du dernier pointeur dans sa cellule (pixels) : les menus de NeXT, dont les
+   rangées ne suivent pas la grille, s'en servent pour trouver l'entrée sous le pointeur"
+  lastSubY [ ^lastSubY ifNil: [painter isNil ifTrue: [0] ifFalse: [painter cellHeight // 2]] ]
   "ouvre la fenêtre, attend sa taille réelle, puis lit les événements (processus au-dessus du
    compositeur : la saisie n'attend pas une application occupée)"
   openTitle: aString columns: c rows: r [
@@ -76,6 +82,7 @@ Object subclass: NativeCellDevice [
       (Key isMouse: ev) ifFalse: [queue nextPut: ev. ^true].
       m := MouseEvent from: ev.
       cx := m x // painter cellWidth min: columns - 1. cy := m y // painter cellHeight min: rows - 1.
+      lastSubY := m y \\ painter cellHeight.
       "un mouvement qui reste dans la même cellule ne dit rien de plus au bureau"
       (m action = 2 and: [lastCell = {cx. cy. m button}]) ifTrue: [^true].
       lastCell := {cx. cy. m button}.
@@ -139,4 +146,4 @@ Object subclass: NativeCellDevice [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array CellPainter Desktop DisplaySession Key MonolitheTheme MouseEvent Object Screen SharedQueue UiSettings"
+"requires: Array CellPainter Color Desktop DisplaySession Key MonolitheTheme MouseEvent Object Screen SharedQueue UiSettings"

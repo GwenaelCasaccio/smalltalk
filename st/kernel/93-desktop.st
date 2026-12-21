@@ -29,7 +29,7 @@ Object subclass: TerminalDevice [
 ]
 
 View subclass: Window [
-  | title content floatBounds focusView capture onKey onClose active desktop menuBlock closeGuard dirtyBlock keymap actions application buffer bufferCanvas needsFull |
+  | title content floatBounds focusView capture onKey onClose active desktop menuBlock closeGuard dirtyBlock keymap actions application buffer bufferCanvas needsFull minimized |
   Window class >> on: aView title: aString [ ^self new setContent: aView title: aString ]
   setContent: aView title: aString [
     content := aView.
@@ -83,7 +83,15 @@ View subclass: Window [
   closed [ onClose isNil ifFalse: [onClose value: self] ]
   minWidth [ ^12 ]
   minHeight [ ^4 ]
-  layout [ content bounds: (Rect x: 0 y: 0 width: (bounds width - 2 max: 0) height: (bounds height - 2 max: 0)) ]
+  "le contenu va de la colonne 1 à l'avant-dernière ; à l'écran natif, jusqu'au bord droit (un
+   filet d'un pixel, pas une colonne de cadre : 93-desktopmonolithe.st)"
+  layout [ content bounds: (Rect x: 0 y: 0 width: (bounds width - 1 - self rightFrame max: 0) height: (bounds height - 2 max: 0)) ]
+  rightFrame [ ^self isNativeFrame ifTrue: [0] ifFalse: [1] ]
+  drawChildrenOn: aCanvas [
+    | inner |
+    inner := aCanvas sub: (Rect x: 1 y: 1 width: aCanvas width - 1 - self rightFrame height: aCanvas height - 2).
+    content drawOn: (inner sub: content bounds)
+  ]
   "--- processus de l'application : le code des vues y est exécuté (mise en page, focus,
    événements) ; sans processus (ou si on y est déjà) : tout de suite"
   isAsync [ ^application notNil and: [application isAsync and: [application process ~~ Processor activeProcess]] ]
@@ -136,8 +144,9 @@ View subclass: Window [
     caption isEmpty ifFalse: [
       c text: ' ', caption, ' ' x: 2 y: 0 width: ((Utf8 columnsOf: caption) + 2 min: c width - 6) attr: titleAttr].
     c width >= 8 ifTrue: [c text: '×' x: c width - 3 y: 0 attr: frame].
-    self decorateFrameOn: c title: caption.
     self drawChildrenOn: c.
+    self padFrameOn: c.
+    self decorateFrameOn: c title: caption.
     self dialog isNil ifFalse: [self drawDialogOn: c]
   ]
   "--- tampon : la fenêtre (cadre et contenu) est dessinée dans son propre écran, que le bureau
@@ -180,15 +189,26 @@ View subclass: Window [
     "tampon pas encore à la taille de la fenêtre (application occupée) : le reste en blanc"
     self hasBufferOfSize ifFalse: [aScreen fill: (bounds intersect: aRect) code: 32 attr: 0].
     buffer isNil ifTrue: [^self].
-    aScreen blit: buffer x: bounds x y: bounds y clip: aRect.
+    "à l'écran natif, la rangée du titre n'est que l'onglet : le reste montre ce qui est dessous"
+    (buffer isDecorating and: [bounds height > 1])
+      ifTrue: [
+        aScreen blit: buffer x: bounds x y: bounds y clip: (aRect intersect: (Rect x: bounds x y: bounds y width: self tabColumns height: 1)).
+        aScreen blit: buffer x: bounds x y: bounds y clip: (aRect intersect: (Rect x: bounds x y: bounds y + 1 width: bounds width height: bounds height - 1))]
+      ifFalse: [aScreen blit: buffer x: bounds x y: bounds y clip: aRect].
     (active and: [buffer isCursorShown]) ifTrue: [
       (aRect containsX: buffer cursorX + bounds x y: buffer cursorY + bounds y) ifTrue: [
         aScreen cursorX: buffer cursorX + bounds x y: buffer cursorY + bounds y; showCursor]]
   ]
-  isCloseX: x y: y [ ^y = 0 and: [x = (bounds width - 3)] ]
-  isTitleX: x y: y [ ^y = 0 and: [(self isCloseX: x y: y) not and: [(self isZoomX: x y: y) not]] ]
+  isCloseX: x y: y [ ^y = 0 and: [x = (self isNativeFrame ifTrue: [1] ifFalse: [bounds width - 3])] ]
+  isTitleX: x y: y [ ^y = 0 and: [(self isCloseX: x y: y) not and: [(self isZoomX: x y: y) not and: [(self isMiniX: x y: y) not and: [x < self tabColumns]]]] ]
   isCornerX: x y: y [ ^x >= (bounds width - 2) and: [y = (bounds height - 1)] ]
   isFrameX: x y: y [ ^x = 0 or: [y = 0 or: [x = (bounds width - 1) or: [y = (bounds height - 1)]]] ]
+  "le point (coordonnées de l'écran) est sur la fenêtre : à l'écran natif, la rangée du titre
+   n'est à elle que sur son onglet"
+  hitsX: x y: y [
+    (bounds containsX: x y: y) ifFalse: [^false].
+    ^y > bounds y or: [x < (bounds x + self tabColumns)]
+  ]
 
   "--- événements"
   handleKey: ev [
@@ -256,6 +276,7 @@ View subclass: Window [
     (d isNil or: [d isEmpty]) ifTrue: [^false].
     d do: [:v | (v enclosingWindow == self) ifFalse: [^false]].
     d do: [:v | v drawOn: (aCanvas sub: (Rect x: v absoluteX y: v absoluteY width: v width height: v height))].
+    self padFrameOn: (aCanvas sub: bounds).
     ^true
   ]
   "m en coordonnées de la fenêtre"
@@ -264,7 +285,7 @@ View subclass: Window [
     self dialog isNil ifFalse: [^self dialogMouse: m].
     target := capture.
     target isNil ifTrue: [
-      ((m x between: 1 and: bounds width - 2) and: [m y between: 1 and: bounds height - 2]) ifFalse: [^false].
+      ((m x between: 1 and: bounds width - 1 - self rightFrame) and: [m y between: 1 and: bounds height - 2]) ifFalse: [^false].
       target := content viewAtX: m x - 1 y: m y - 1].
     m isPress ifTrue: [
       capture := target.
@@ -277,7 +298,7 @@ View subclass: Window [
   "vue sous le point (coordonnées de la fenêtre) et point local : #(vue x y), ou nil hors du contenu"
   viewAtWindowX: lx y: ly [
     | v |
-    ((lx between: 1 and: bounds width - 2) and: [ly between: 1 and: bounds height - 2]) ifFalse: [^nil].
+    ((lx between: 1 and: bounds width - 1 - self rightFrame) and: [ly between: 1 and: bounds height - 2]) ifFalse: [^nil].
     v := content viewAtX: lx - 1 y: ly - 1.
     v isNil ifTrue: [^nil].
     ^{v. lx + bounds x - v absoluteX. ly + bounds y - v absoluteY}
@@ -813,7 +834,12 @@ View subclass: Desktop [
   "texte écrit sur le Transcript pendant que le bureau tourne"
   transcript [ ^transcript ]
   "zone des fenêtres : sous la barre du haut, au-dessus de la barre d'état"
-  area [ ^Rect x: 0 y: 1 width: screen width height: (screen height - 2 max: 1) ]
+  "zone des fenêtres : sous la barre des menus, au-dessus de la ligne d'état ; à l'écran natif (Dock
+   de NeXT) jusqu'en bas, à gauche du Dock"
+  area [
+    screen isDecorating ifTrue: [^Rect x: 0 y: 1 width: (screen width - self dockColumns max: 1) height: (screen height - 1 max: 1)].
+    ^Rect x: 0 y: 1 width: screen width height: (screen height - 2 max: 1)
+  ]
   "--- plein écran : une seule fenêtre sur tout l'écran, son cadre au-delà des bords (ni barre des
    menus ni ligne d'état) ; les touches du bureau restent actives ; Desktop>>exitFullScreen, ou la
    fermeture de la fenêtre, en sort"
@@ -836,7 +862,29 @@ View subclass: Desktop [
   ]
   "zone où les fenêtres sont composées"
   windowsArea [ ^fullWindow isNil ifTrue: [self area] ifFalse: [screen bounds] ]
-  active [ ^windows isEmpty ifTrue: [nil] ifFalse: [windows last] ]
+  "la fenêtre du dessus (une fenêtre réduite en tuile n'est jamais active)"
+  active [
+    | w |
+    windows isEmpty ifTrue: [^nil].
+    w := windows last.
+    w isMinimized ifFalse: [^w].
+    windows reverseDo: [:x | x isMinimized ifFalse: [^x]].
+    ^nil
+  ]
+  "réduit w en tuile du Dock (écran natif) : ni dessinée ni touchée, en dessous des autres ; activer
+   la fenêtre (tuile, menu) la rend"
+  minimize: w [
+    self isCompositor ifFalse: [^self syncUI: [self minimize: w]].
+    (windows includes: w) ifFalse: [^self].
+    w minimized: true.
+    w active: false.
+    self tileRemove: w.
+    windows remove: w.
+    windows addFirst: w.
+    zoomed := false.
+    self activate: self active.
+    self relayout
+  ]
   "fenêtres dans l'ordre d'ouverture (barre du haut)"
   opened [ ^opened ]
 
@@ -888,6 +936,9 @@ View subclass: Desktop [
     damage := #all.
     windows do: [:x | x active: false].
     w isNil ifTrue: [^self].
+    w isMinimized ifTrue: [
+      w minimized: false.
+      self tileInsert: w after: self active].
     windows remove: w.
     windows add: w.
     w active: true.
@@ -1104,6 +1155,11 @@ View subclass: Desktop [
     self isCompositor ifFalse: [^self deferUI: [self openMenu: (self entries: entries forApp: app) atX: x y: y]].
     "menu complet avant d'être montré : une touche traitée entre-temps (autre processus) le trouve prêt"
     m := PopupMenu entries: entries.
+    screen isDecorating ifTrue: [m compact: true].
+    "écran natif : les menus de NeXT ont des rangées de 20 px (maquettes), hors de la grille"
+    (device notNil and: [device isNative and: [device painter notNil]]) ifTrue: [ | d |
+      d := device.
+      m pitch: {d painter cellHeight. d painter theme px: 20. [d lastSubY]}].
     m fitAtX: x y: y in: screen bounds.
     m onClose: [:e | overlay == m ifTrue: [overlay := nil]. damage := #all].
     damage := #all.
@@ -1168,11 +1224,11 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     self drawWindowsOn: c.
     self drawTooltipOn: c.
     self drawToastsOn: c.
-    c fill: (Rect x: 0 y: screen height - 1 width: screen width height: 1) attr: t status.
-    c text: (message isEmpty ifTrue: [self unresponsiveActive isNil ifTrue: [self footerText] ifFalse: [
-        ' ' , self unresponsiveActive appName , ' ne répond pas — Ctrl-C : l''interrompre, clic droit : la fermer de force']] ifFalse: [' ', message])
-      x: 0 y: screen height - 1 width: screen width attr: t status.
-    screen isDecorating ifTrue: [self drawDockOn: c].
+    screen isDecorating
+      ifTrue: [self drawDockOn: c. self drawMessageOn: c]
+      ifFalse: [
+        c fill: (Rect x: 0 y: screen height - 1 width: screen width height: 1) attr: t status.
+        c text: self statusLineText x: 0 y: screen height - 1 width: screen width attr: t status].
     overlay isNil ifFalse: [overlay drawOn: (c sub: overlay bounds)]
   ]
   "composition : chaque fenêtre (re)dessinée dans son tampon, puis recopiée, de l'arrière vers
@@ -1181,7 +1237,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     | a |
     a := self area.
     (zoomed and: [self active notNil]) ifTrue: [^self composite: self active in: a].
-    windows do: [:w | self composite: w in: a]
+    windows do: [:w | w isMinimized ifFalse: [self composite: w in: a]]
   ]
   "une application qui ne répond pas : son titre le dit (dessiné par le compositeur sur son dernier
    tampon)"
@@ -1200,7 +1256,18 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
       ifTrue: [w buffer isNil ifTrue: [w application post: [w renderDirty. self noteRendered]]]
       ifFalse: [w renderBuffer].
     w compositeOn: screen clip: anArea.
+    self decorateShadowOf: w in: anArea.
     self decorateUnresponsive: w in: anArea
+  ]
+  "ombre portée de --drop pixels (écran natif, fenêtres flottantes) : calques à droite du cadre et
+   sous lui, sur ce qui est dessous"
+  decorateShadowOf: w in: anArea [
+    | b c |
+    (screen isDecorating and: [mode == #floating and: [zoomed not and: [fullWindow isNil]]]) ifFalse: [^self].
+    b := w bounds.
+    c := Canvas basicNew setScreen: screen x: 0 y: 0 clip: anArea.
+    b height > 1 ifTrue: [c decorate: #shadow rect: (Rect x: b right y: b y + 1 width: 1 height: b height - 1) data: #(#right)].
+    c decorate: #shadow rect: (Rect x: b x y: b bottom width: b width + 1 height: 1) data: #(#bottom)
   ]
   "dessine et envoie au terminal"
   refresh [
@@ -1304,7 +1371,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
       windows size to: (windows indexOf: fullWindow) + 1 by: -1 do: [:i | ((windows at: i) bounds containsX: x y: y) ifTrue: [^windows at: i]].
       ^fullWindow].
     (zoomed and: [self active notNil]) ifTrue: [^(self active bounds containsX: x y: y) ifTrue: [self active] ifFalse: [nil]].
-    windows size to: 1 by: -1 do: [:i | ((windows at: i) bounds containsX: x y: y) ifTrue: [^windows at: i]].
+    windows size to: 1 by: -1 do: [:i | ((windows at: i) isMinimized not and: [(windows at: i) hitsX: x y: y]) ifTrue: [^windows at: i]].
     ^nil
   ]
   handleMouse: m [
@@ -1317,7 +1384,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
       (m isPress and: [(overlay bounds containsX: m x y: m y) not]) ifTrue: [overlay := nil. ^true].
       ^overlay handleMouse: (m translatedX: overlay bounds x negated y: overlay bounds y negated)].
     m y = 0 ifTrue: [damage := #all. ^self topBarMouse: m].
-    (m y = (screen height - 1) and: [screen isDecorating]) ifTrue: [^self dockMouse: m].
+    (screen isDecorating and: [m x >= (screen width - self dockColumns)]) ifTrue: [^self dockMouse: m].
     w := self windowAtX: m x y: m y.
     w isNil ifTrue: [^self deskMouse: m].
     w == self active ifFalse: [damage := #all].
@@ -1344,6 +1411,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
         w menuEntries isEmpty ifFalse: [self openMenu: w menuEntries atX: m x y: m y]. ^true].
       (m isLeft and: [w isCloseX: lx y: ly]) ifTrue: [self close: w. ^true].
       (m isLeft and: [w isZoomX: lx y: ly]) ifTrue: [self toggleZoom. ^true].
+      (m isLeft and: [w isMiniX: lx y: ly]) ifTrue: [self minimize: w. ^true].
       (m isLeft and: [w isTitleX: lx y: ly]) ifTrue: [
         drag := Array with: #move with: w with: lx with: ly. ^true].
       (m isLeft and: [mode == #floating and: [zoomed not and: [w isCornerX: lx y: ly]]]) ifTrue: [
@@ -1740,6 +1808,6 @@ Eval [ Desktop initWakeCapability ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: ActionSet Ansi Application Array Attr BlockClosure Canvas Capability Character Delay Error I18n
-  IdentitySet Key KeyChord KeyDispatcher KeyLayer Keymap LineInput LowSpaceWatcher MouseEvent Object OrderedCollection
-  NativeCellDevice PopupMenu Process Processor Rect Screen Semaphore SharedQueue Smalltalk String Terminal TextView Theme Transcript
-  UserInterrupt Utf8 View WriteStream"
+  IdentitySet Key KeyChord KeyDispatcher KeyLayer Keymap LineInput LowSpaceWatcher MouseEvent NativeCellDevice
+  Object OrderedCollection PopupMenu Process Processor Rect Screen Semaphore SharedQueue Smalltalk String
+  Terminal TextView Theme Transcript UserInterrupt Utf8 View WriteStream"
