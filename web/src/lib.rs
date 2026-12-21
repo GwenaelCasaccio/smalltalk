@@ -166,13 +166,13 @@ fn compile_program(heap: u64) -> Result<vm::lang::Compiled, String> {
     let mut srcs: Vec<(&str, &str)> = runtime.iter().map(|(n, s)| (n.as_str(), *s)).collect();
     srcs.extend(vm::lang::LISP_COMPILER);
     srcs.push(("(pilote)", driver));
-    // mémoire Lisp, en cellules : les deux blocs du tas Smalltalk (om-init!, `heap` octets chacun : le
-    // tas de la page ne grandit pas) et 32 Mo pour le reste (runtime, unités Lisp, piece tables de
-    // l'éditeur ; ≈ 8 Mo après le démarrage). La CLI réserve `heap_max` cellules (8 fois plus) par
-    // un mmap paresseux ; ici la mémoire WASM est un Vec, et toute la réserve compte dans la
-    // mémoire du processus (≈ 190 Mo de trop pour un tas de 32 Mo).
+    // mémoire Lisp, en cellules : les deux blocs du tas Smalltalk (om-init!, réservés à la taille
+    // maximale du tas, `heap_max_bytes`, comme la CLI avec --heap-max ; l'ancien tas part de `heap`
+    // et grandit) et 32 Mo pour le reste (runtime, unités Lisp, piece tables de l'éditeur ; ≈ 8 Mo
+    // après le démarrage). Sous wasm32, cette mémoire vient de memory.grow (vm::memory, `pages`) :
+    // seules les pages écrites comptent, la réserve ne coûte rien.
     let opts = CompileOptions {
-        heap_cells: (2 * heap + (32 << 20)) / 8,
+        heap_cells: (2 * heap_max_bytes(heap) + (32 << 20)) / 8,
         prelude: true,
         spare_globals: 1024,
     };
@@ -181,6 +181,13 @@ fn compile_program(heap: u64) -> Result<vm::lang::Compiled, String> {
 
 fn heap_bytes(heap_mb: u32) -> u64 {
     u64::from(heap_mb.clamp(8, 256)) << 20
+}
+
+/// Taille maximale du tas pour un tas de départ de `heap` octets : 8 fois plus, 512 Mo au plus
+/// (le tas de 64 Mo de la page peut grandir jusqu'à 512 Mo ; la mémoire wasm32 de la VM,
+/// 2 × 512 + 32 Mo, tient sous les 4 Go, conteneurs à part : chacun dans son Worker).
+fn heap_max_bytes(heap: u64) -> u64 {
+    (heap * 8).min(512 << 20).max(heap)
 }
 
 fn boot(cols: u32, rows: u32, mode: u32, heap_mb: u32, image: Option<Vec<u8>>) -> Result<State, String> {
@@ -196,8 +203,18 @@ fn boot(cols: u32, rows: u32, mode: u32, heap_mb: u32, image: Option<Vec<u8>>) -
     // réglages (src/bin/st.rs) : tas, pas de modèle de conteneur, mode, taille du noyau, textes
     // d'après le noyau, compilateur du runtime après le démarrage (le compilateur Smalltalk serait
     // cent fois plus lent, interprété), pas de bootstrap, JIT des méthodes coupé (1 : sans JIT de
-    // l'étage 1, sa traduction ne paierait pas)
-    let mut boot: Vec<Vec<u8>> = vec![format!("{heap} 0 {} {} {} 0 0 1", mode.clamp(1, 2), KERNEL.len(), late.len()).into_bytes()];
+    // l'étage 1, sa traduction ne paierait pas), tas maximal (l'ancien tas grandit vers 4 fois ce qui
+    // y vit : heap-grow!), pas d'image chaude du binaire, pas d'optimiseur, pas de mesures
+    let heap_max = heap_max_bytes(heap);
+    let mut boot: Vec<Vec<u8>> = vec![
+        format!(
+            "{heap} 0 {} {} {} 0 0 1 {heap_max} 0 0 0",
+            mode.clamp(1, 2),
+            KERNEL.len(),
+            late.len()
+        )
+        .into_bytes(),
+    ];
     for (name, src) in KERNEL {
         boot.push(name.as_bytes().to_vec());
         boot.push(src.as_bytes().to_vec());
@@ -210,7 +227,7 @@ fn boot(cols: u32, rows: u32, mode: u32, heap_mb: u32, image: Option<Vec<u8>>) -
     // empreinte de l'image (comme la CLI st, sans le mode ni la taille du terminal : l'image est
     // prise avant) : code, réglages, noyau
     let code: Vec<u8> = compiled.code.iter().flat_map(|i| i.encode()).flat_map(u64::to_le_bytes).collect();
-    let cfg = format!("web {} {} {heap} 0 0", env!("CARGO_PKG_VERSION"), compiled.memory_cells);
+    let cfg = format!("web {} {} {heap} {heap_max} 0 0", env!("CARGO_PKG_VERSION"), compiled.memory_cells);
     let mut parts: Vec<&[u8]> = vec![&code, cfg.as_bytes()];
     for (n, s) in KERNEL {
         parts.push(n.as_bytes());
