@@ -399,7 +399,7 @@ Dans le bureau : « Profile it » (Alt-P) du Workspace, et la fenêtre « Profil
 
 ## Dans le navigateur
 
-Le système entier tourne aussi dans une page web (WebAssembly) : REPL ou bureau, image téléchargée
+Le système entier tourne aussi dans une page web (WebAssembly) : bureau natif dès le chargement, image téléchargée
 (démarrage ≈ 0,6 s), fichiers gardés entre deux visites, JIT qui produit du WebAssembly,
 conteneurs dans des Web Workers, réseau par un relais WebSocket.
 

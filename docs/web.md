@@ -1,6 +1,6 @@
 # La VM dans le navigateur
 
-Le Smalltalk entier (REPL ou bureau) tourne dans une page web : la même VM, le même runtime, le
+Le Smalltalk entier (le bureau natif, et le REPL derrière lui) tourne dans une page web : la même VM, le même runtime, le
 même noyau que la CLI `st`, compilés en WebAssembly. Un JIT produit du WebAssembly à partir des
 instructions de la VM ; chaque conteneur (`VmWorld`) tourne dans son propre Web Worker ; le réseau
 passe par un relais WebSocket.
@@ -29,8 +29,8 @@ L'archive publiée `vm-vX-web.tar.gz` (aussi sous le nom stable `vm-web.tar.gz` 
 répertoire. Le workflow `pages.yml` la déploie sur GitHub Pages à chaque version (Pages à activer
 d'abord : Settings → Pages → Source : GitHub Actions) ; sans relais, pas de réseau.
 
-Dans la page : REPL ou bureau au choix avant le démarrage ; `?relay=ws://…` dans l'URL pour un
-autre relais.
+La page démarre dès son chargement sur le bureau natif, sans choix de mode (voir « Écran natif »
+plus bas) ; `?relay=ws://…` dans l'URL pour un autre relais.
 
 ### Relais sur un autre domaine
 
@@ -59,7 +59,9 @@ en-têtes CORS (`Access-Control-Allow-Origin`) pour les mêmes origines. Derriè
 - **Worker de la page** (`worker.js`) : la VM y tourne par tranches de 2 millions d'instructions,
   sans jamais bloquer la page ; garée (elle attend une touche ou un délai), elle reprend à la
   touche suivante ou à l'échéance. Le terminal est xterm.js.
-- **Démarrage** : sur l'image téléchargée (`st.img.gz`, décompressée dans le Worker), en ≈ 0,6 s ;
+- **Démarrage** : sur l'image téléchargée (`st-64.img.gz` pour le tas de 64 Mo de la page,
+  `st.img.gz` pour `?heap=32` : une image ne se reprend que dans un tas de la taille où elle a été
+  écrite ; décompressée dans le Worker), en ≈ 0,6 s ;
   sans image, le noyau est chargé depuis ses sources (≈ 5 s avec le JIT).
 - **Fichiers** : système de fichiers en mémoire (`MemFs`), gardé entre deux visites dans le
   stockage privé de l'origine (OPFS, `fs.bin`), enregistré toutes les 10 s s'il a changé et quand
@@ -131,9 +133,11 @@ est tapé arrive chez toutes.
 
 ## Écran natif (IHM native)
 
-Le bureau natif (thème Monolithe, `docs/bureau.md`) tourne aussi dans la page : `?gui=native` dans
-l'URL (mode REPL : la page tape `:gui native`), ou `:gui native` au REPL. La page cache le terminal
-et montre un `<canvas>` ; Ctrl-Q le referme et rend le terminal.
+La page n'a qu'un mode : le bureau natif (thème Monolithe, `docs/bureau.md`), ouvert dès le
+chargement. Elle démarre la VM en mode REPL et y tape `:gui native` (`worker.js`) ; le terminal reste
+caché, le `<canvas>` est montré dès que la VM ouvre l'écran. Ctrl-Q referme le bureau : la page montre
+alors le terminal (le REPL, toujours là) et un bouton « Rouvrir le bureau » (qui tape `:gui native`).
+Le terminal est aussi montré si le démarrage échoue ou si la VM s'arrête, avec son message.
 
 C'est le même protocole que l'assistant `ffi/st-display` du binaire `st`, sur un autre transport :
 `Platform current displayTransport:` rend, dans une `WebPlatform`, une socket vers l'adresse
@@ -145,9 +149,9 @@ Smalltalk dans la VM WASM : mêmes pixels que la fenêtre native (empreintes ég
 
 Mesures et limites :
 
-- **Tas** : l'image de l'écran est un objet du tas (1280 × 800 pixels : 4 Mo), d'où un tas de 64 Mo pour `?gui=native`. Ailleurs la page prend 32 Mo ; `?heap=N` choisit, 32 au moins.
+- **Tas** : l'image de l'écran est un objet du tas (1280 × 800 pixels : 4 Mo, 16 Mo à l'échelle 2), d'où un tas de 64 Mo par défaut ; `?heap=N` choisit, 32 au moins (seuls 32 et 64 ont une image : une autre taille charge le noyau depuis ses sources, ≈ 20 s).
 - **Pixels** : la page compte en pixels de l'écran (`devicePixelRatio` arrondi).
-- **Première image** : l'image de la page emporte les caches du rendu natif (glyphes, icônes, décorations), remplis aux échelles 1 et 2 avant d'être écrite (`Platform>>warmUpImage`, `st/kernel/99-zzwarmup.st`). Sans eux, la première image du bureau prenait ≈ 10 s sous Node à 1280 × 800, faute de JIT des méthodes ; avec eux, ≈ 0,9 s, et ≈ 2 s dans Chromium entre le clic sur Démarrer et le bureau peint. Les images suivantes ne repeignent que ce qui change.
+- **Première image** : l'image de la page emporte les caches du rendu natif (glyphes, icônes, décorations), remplis aux échelles 1 et 2 avant d'être écrite (`Platform>>warmUpImage`, `st/kernel/99-zzwarmup.st`). Sans eux, la première image du bureau prenait ≈ 10 s sous Node à 1280 × 800, faute de JIT des méthodes ; avec eux, ≈ 0,9 s, et ≈ 2 s dans Chromium entre le chargement de la page et le bureau peint (1,6 à 1,9 s, échelles 1 et 2). Avant `st-64.img`, le tas de 64 Mo ne reprenait pas l'image écrite à 32 Mo : ≈ 23 s. Les images suivantes ne repeignent que ce qui change.
 - **Coût** : l'image passe de 5,6 à 6,4 Mo compressée, et le noyau vivant de ≈ 13 à ≈ 16 Mo. Il ne tient donc plus dans 16 Mo, d'où le tas de 32 Mo.
 
 ## Tests sous Node

@@ -1,5 +1,5 @@
 // Worker de la page (plan WASM, étape 2) : fait tourner la VM par tranches sans jamais bloquer la
-// page ; ses conteneurs tournent chacun dans son Worker (container.js). Messages reçus : {boot: {cols, rows, mode}}, {input: texte}, {resize: {cols, rows}},
+// page ; ses conteneurs tournent chacun dans son Worker (container.js). Messages reçus : {boot: {cols, rows, mode, relay, heapMb, native}}, {input: texte}, {resize: {cols, rows}},
 // {displayIn: {id, data}} (événements du canvas) ;
 // envoyés : {output: Uint8Array}, {status: texte}, {display: {id, open|data|close}} (écran natif,
 // IHM native étape 10 : la socket réservée de net.js).
@@ -91,8 +91,8 @@ onmessage = async (e) => {
   if (m.boot) {
     postMessage({ status: "chargement de la VM…" });
     const module = await WebAssembly.compileStreaming(fetch("vm_web.wasm"));
-    // tas : 32 Mo au moins (choisi par la page : 64 pour l'écran natif, dont l'image est un objet
-    // du tas, 1280 × 800 pixels : 4 Mo) : le noyau vivant en occupe ≈ 16, caches du rendu natif
+    // tas : 32 Mo au moins (choisi par la page : 64 par défaut, pour l'écran natif, dont l'image est
+    // un objet du tas, 1280 × 800 pixels : 4 Mo, 16 à l'échelle 2) : le noyau vivant en occupe ≈ 16, caches du rendu natif
     // compris (emportés par l'image, st/kernel/99-zzwarmup.st)
     const heapMb = Math.max(32, m.boot.heapMb ?? 32);
     // conteneurs (VmWorld) : chacun dans son Worker, sur le même module (même programme, même tas
@@ -110,18 +110,20 @@ onmessage = async (e) => {
     };
     vm = await loadVm(module, (s) => console.log(s), host, m.boot.relay ?? null, () => wake(), display);
     host.attach(vm);
-    // image du système faite à la construction (wasm/web-image.mjs) ; absente ou d'un autre code :
-    // le noyau est chargé depuis ses sources
-    // compressée (≈ 10 Mo au lieu de 55 : st.img.gz, décompressée ici), sinon telle quelle
+    // image du système faite à la construction (wasm/web-image.mjs), une par taille du tas (elle ne
+    // se reprend que dans celle où elle a été écrite) : st-64.img (la page), st.img (32 Mo) ; absente
+    // ou d'un autre code : le noyau est chargé depuis ses sources
+    // compressée (≈ 10 Mo au lieu de 44 : .img.gz, décompressée ici), sinon telle quelle
+    const name = heapMb === 32 ? "st.img" : `st-${heapMb}.img`;
     let image = null;
     try {
       postMessage({ status: "téléchargement de l'image…" });
-      const gz = await fetch("st.img.gz");
+      const gz = await fetch(`${name}.gz`);
       if (gz.ok) {
         const s = gz.body.pipeThrough(new DecompressionStream("gzip"));
         image = new Uint8Array(await new Response(s).arrayBuffer());
       } else {
-        const r = await fetch("st.img");
+        const r = await fetch(name);
         if (r.ok) image = new Uint8Array(await r.arrayBuffer());
       }
     } catch (_) { image = null; /* pas d'image : depuis les sources */ }

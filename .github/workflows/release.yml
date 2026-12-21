@@ -125,7 +125,7 @@ jobs:
         run: |
           name="vm-${GITHUB_REF_NAME}-web"
           mkdir -p "dist/$name"
-          cp web/www/*.html web/www/*.js web/www/vm_web.wasm web/www/st.img.gz "dist/$name/"
+          cp web/www/*.html web/www/*.js web/www/vm_web.wasm web/www/st.img.gz web/www/st-64.img.gz "dist/$name/"
           cp wasm/relay.mjs docs/web.md LICENSE "dist/$name/"
           tar -C dist -czf "dist/$name.tar.gz" "$name"
           # la même sous un nom stable : lien du README (releases/latest/download/vm-web.tar.gz)

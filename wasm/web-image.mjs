@@ -2,16 +2,18 @@
 // la page) démarre depuis les sources sous Node, et l'image qu'elle écrit au point fixe (après le
 // chargement du noyau) est enregistrée ; la page la télécharge (worker.js) : démarrage en quelques
 // secondes au lieu de recharger le noyau.
-//   node wasm/web-image.mjs web/www/vm_web.wasm web/www/st.img
+//   node wasm/web-image.mjs web/www/vm_web.wasm web/www/st.img [tas en Mo, 32 par défaut]
 import { readFile, writeFile } from "node:fs/promises";
 import { loadVm } from "../web/www/wasi.js";
 
-const [wasm = "web/www/vm_web.wasm", out = "web/www/st.img"] = process.argv.slice(2);
+const [wasm = "web/www/vm_web.wasm", out = "web/www/st.img", heapArg = "32"] = process.argv.slice(2);
+const heapMb = Number(heapArg);
 const vm = await loadVm(await readFile(wasm), (s) => console.error(s));
-// tas de 32 Mo, le plus petit de la page (une image ne se reprend pas dans un tas plus petit que
-// celui où elle a été écrite) : le noyau vivant en occupe ≈ 13, les caches du rendu natif remplis
-// avant l'écriture de l'image (st/kernel/99-zzwarmup.st, échelles d'écran 1 et 2) ≈ 3 de plus
-if (vm.boot(80, 24, 1, 32, null) !== 0) {
+// une image ne se reprend que dans un tas de la taille où elle a été écrite (empreinte) : 32 Mo
+// (st.img, tests sous Node, ?heap=32), 64 (st-64.img, la page : bureau natif) ; le noyau vivant en
+// occupe ≈ 13, les caches du rendu natif remplis avant l'écriture de l'image
+// (st/kernel/99-zzwarmup.st, échelles d'écran 1 et 2) ≈ 3 de plus
+if (vm.boot(80, 24, 1, heapMb, null) !== 0) {
   console.error(new TextDecoder().decode(vm.output()));
   process.exit(1);
 }

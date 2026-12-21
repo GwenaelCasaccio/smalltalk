@@ -41,3 +41,13 @@ Une VM de la page avec un tas de 32 Mo prend maintenant moins de mémoire que l'
 **Reste** : ≈ 100 Mo de mémoire WASM ne dépendent pas du tas. Ils viennent du pic du démarrage : ≈ 50 Mo pour la compilation du programme Lisp, faite à chaque démarrage, et ≈ 50 Mo pour la copie de l'image, rendue après la reprise. La mémoire WASM ne rétrécit pas, mais l'allocateur réutilise ce qui a été rendu. Embarquer le programme déjà compilé enlèverait la première moitié.
 
 Tests sous Node : `web-smoke`, `worker-smoke` (conteneurs) et `display-smoke` (écran natif, tas de 64 Mo) passent.
+
+## La page démarre sur le bureau natif, sans choix (2026-12-21)
+
+**Demande** : plus de choix REPL / bureau avant le démarrage ; la page n'offre que le bureau natif, par défaut.
+
+**Changement** (`web/www/index.html`) : boutons radio et bouton « Démarrer » retirés ; la VM démarre au chargement de la page, en mode REPL avec `native: true` (le Worker tape `:gui native`, comme `?gui=native` avant), tas de 64 Mo (`?heap=` reste). Le terminal est caché d'emblée ; il n'est montré que quand le bureau est refermé (Ctrl-Q, avec un bouton « Rouvrir le bureau »), si le démarrage échoue ou si la VM s'arrête. Aucun changement du runtime ni du noyau : un mode de démarrage nouveau (`90-boot.lisp`) aurait demandé de refaire les objets de démarrage pour un gain nul (le REPL ne coûte rien sous le bureau).
+
+**Image à 64 Mo** : l'empreinte de l'image contient la taille du tas, donc l'image de la page, écrite à 32 Mo, n'était pas reprise à 64 Mo : `?gui=native` rechargeait le noyau depuis ses sources (≈ 23 s dans Chromium avant le bureau peint, contre 1,7 s à 32 Mo). `wasm/web-image.mjs` prend maintenant la taille du tas ; `build-web.sh` fait `st.img` (32 Mo : tests sous Node, `?heap=32`) et `st-64.img` (la page) ; le Worker télécharge celle de son tas (`st-<N>.img.gz`, `st.img.gz` pour 32). Même taille compressée (≈ 10,4 Mo) ; `pages.yml` et `release.yml` publient les deux.
+
+**Mesures** (Chromium, page servie en local) : bureau peint 1,9 s après le chargement à l'échelle 1, 1,6 s à l'échelle 2 (au lieu de ≈ 23 s) ; Ctrl-Q montre le terminal et le bouton, le bouton rouvre le bureau. `display-smoke` et `web-smoke` passent.

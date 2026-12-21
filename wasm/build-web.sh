@@ -31,6 +31,11 @@ cargo build -p vm-web --release --target wasm32-wasip1 || exit 1
 cp target/wasm32-wasip1/release/vm_web.wasm web/www/vm_web.wasm
 echo "web/www/vm_web.wasm ($(wc -c < web/www/vm_web.wasm) octets)"
 # image du système (noyau chargé une fois, sous Node) : la page démarre dessus
-node --no-warnings wasm/web-image.mjs web/www/vm_web.wasm web/www/st.img || exit 1
-gzip -9 -c web/www/st.img > web/www/st.img.gz
-echo "web/www/st.img.gz ($(wc -c < web/www/st.img.gz) octets)"
+# deux images, une par tas (une image ne se reprend que dans le tas où elle a été écrite) : st-64.img
+# pour la page (bureau natif, tas de 64 Mo), st.img pour ?heap=32 et les tests sous Node (32 Mo)
+node --no-warnings wasm/web-image.mjs web/www/vm_web.wasm web/www/st.img 32 || exit 1
+node --no-warnings wasm/web-image.mjs web/www/vm_web.wasm web/www/st-64.img 64 || exit 1
+for i in st st-64; do
+  gzip -9 -c web/www/$i.img > web/www/$i.img.gz
+  echo "web/www/$i.img.gz ($(wc -c < web/www/$i.img.gz) octets)"
+done
