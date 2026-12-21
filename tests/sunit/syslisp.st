@@ -216,7 +216,7 @@ TestCase subclass: SysLispTest [
     <timeout: 3600000>
     | c defs before booted other name |
     c := self runtime.
-    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect #SysRtWorld #SysRtSched #SysRtInterp #SysRtJit #SysRtGc).
+    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect #SysRtWorld #SysRtSched #SysRtInterp #SysRtJit #SysRtGc #SysRtMisc).
     booted := SysRuntime isBooted.
     other := booted ifTrue: [#lisp] ifFalse: [#smalltalk].
     SysRuntime moduleNames do: [:m | (self expect: m -> (c modeOf: m)) to equal: m -> (booted ifTrue: [#smalltalk] ifFalse: [#lisp])].
@@ -536,6 +536,34 @@ TestCase subclass: SysLispTest [
     <timeout: 300000>
     | r |
     r := self lispAndSmalltalk: #(#SysRtGc) do: [:mode | self gcWorkload: mode].
+    (self expect: r last) to equal: r first
+  ]
+  "mandataires (33-proxy : envois interceptés, transmis à la cible, primitives sur le mandataire),
+   miroir du Lisp (56-lispmirror : fonctions, globales, structures, pile, mémoire) et journal des
+   sondes (16-probes) : mêmes résultats avec le module et le Lisp"
+  miscWorkload: suffix [
+    | r p q f ev |
+    r := OrderedCollection new.
+    p := Proxy on: (OrderedCollection with: 3 with: 4).
+    p add: 5.
+    r add: p size; add: (p inject: 0 into: [:a :b | a + b]); add: (p includes: 4); add: p first.
+    q := Proxy on: 'abc'.
+    r add: q size; add: (q at: 2); add: q reversed; add: (q , 'de').
+    r add: ([Proxy on: nil] on: Error do: [:e | #refus]) class name.
+    f := Lisp functionNamed: 'gen-send-to!'.
+    r add: f name; add: f params; add: (f source first: 20); add: (f callees collect: [:x | x name]) asSortedCollection asArray.
+    r add: ((Lisp functionNamed: 'emit-send!') callers collect: [:x | x name]) asSortedCollection asArray.
+    r add: (Lisp globalNamed: 'st-nil') object; add: (Lisp structNamed: 'vec') fieldNames.
+    r add: (Lisp read: -8); add: (Lisp functionNamed: 'absente').
+    r add: (Lisp functionsInFile: 'st/70-codegen.lisp') size.
+    ev := (RuntimeProbe on: #lookupMiss) during: [3 perform: #printString].
+    r add: ev isEmpty not.
+    ^r asArray
+  ]
+  testRuntimeMiscAgreesWithTheLisp [
+    <timeout: 300000>
+    | r |
+    r := self lispAndSmalltalk: #(#SysRtMisc) do: [:mode | self miscWorkload: mode].
     (self expect: r last) to equal: r first
   ]
   "les fonctions qui plient un invariant du runtime (<invariant:>) sont déclarées : RuntimeInvariant
