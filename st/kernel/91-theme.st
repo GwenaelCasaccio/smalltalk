@@ -317,7 +317,7 @@ Object subclass: BoxGlyphs [
  attribut : fond, puis texte par les glyphes de la police, ou cellule par cellule (filets,
  caractères larges ou hors du latin). Rend les rectangles changés, en pixels."
 Object subclass: CellPainter [
-  | theme font boldFont cellW cellH form columns rows cursor rowCache rowBytes look lastDecorations |
+  | theme font boldFont cellW cellH form columns rows cursor rowCache rowBytes look lastDecorations movedOverlays |
   "écart (cellules) en dessous duquel deux plages d'une rangée se repeignent en une seule"
   SpanGap := 4.
   CellPainter class >> theme: aTheme [ ^self basicNew setTheme: aTheme ]
@@ -366,26 +366,49 @@ Object subclass: CellPainter [
       (same notNil and: [same includes: d]) ifFalse: [out add: d]].
     ^out
   ]
+  "calques décalés avec l'image (scroll:dx:dy:on:) dont le fond a changé : composés sur le fond de
+   leur première cellule (paperOf:on:), leurs pixels déplacés sont ceux de l'ancien fond (une ombre
+   qui passe du bureau sur une autre fenêtre). Ajoutés à fresh : redessinés en entier, et leurs
+   cellules repeintes"
+  repapered: decos fresh: fresh on: aScreen [
+    | out |
+    out := OrderedCollection new.
+    movedOverlays do: [:e | | kc d |
+      kc := e first at: 3.
+      ((e at: 2) = (self paperOf: kc on: aScreen)) ifFalse: [
+        "la décoration de l'écran à la même place (même genre) : les autres champs, s'ils
+         différaient, l'auraient déjà mise dans fresh"
+        d := decos detect: [:x | (x at: 1) == (e first at: 1) and: [(x at: 3) = kc]] ifNone: [nil].
+        (d notNil and: [(fresh includes: d) not]) ifTrue: [fresh add: d. out add: d]]].
+    ^out
+  ]
   "fond d'une décoration : celui de sa première cellule"
   paperOf: kc on: aScreen [ ^(theme cellColors: (aScreen attrAtX: kc left y: kc top)) at: 2 ]
-  "englobant, en pixels, de ce que les rangées repeintes (spans, comme dans paint:) couvrent des
-   cellules kc, ou nil : une recherche par rangée de kc au lieu d'une intersection par rangée
-   repeinte et par décoration"
+  "rectangles, en pixels, de ce que les rangées repeintes (spans, comme dans paint:) couvrent des
+   cellules kc (rangées voisines de mêmes colonnes réunies) : une recherche par rangée de kc au
+   lieu d'une intersection par rangée repeinte et par décoration. Pas d'englobant : il couvrirait
+   les cellules entre deux plages d'une rangée, non repeintes, où la décoration redessinée
+   recouvrirait un calque (ombre) qui, lui, n'y est pas redessiné"
   repaintedIn: kc spans: spans [
-    | top bottom x0 x1 y0 y1 |
+    | top bottom out open next |
     top := kc top < 0 ifTrue: [0] ifFalse: [kc top].
     bottom := kc bottom > rows ifTrue: [rows] ifFalse: [kc bottom].
+    out := OrderedCollection new.
+    open := #().
     top to: bottom - 1 do: [:y |
-      (spans at: y ifAbsent: [#()]) do: [:span | | a b |
+      next := OrderedCollection new.
+      (spans at: y ifAbsent: [#()]) do: [:span | | a b prev |
         a := span first. kc left > a ifTrue: [a := kc left].
         b := span last. columns < b ifTrue: [b := columns]. kc right < b ifTrue: [b := kc right].
         a < b ifTrue: [
-          x0 isNil
-            ifTrue: [x0 := a. x1 := b. y0 := y]
-            ifFalse: [a < x0 ifTrue: [x0 := a]. b > x1 ifTrue: [x1 := b]].
-          y1 := y]]].
-    x0 isNil ifTrue: [^nil].
-    ^Rect x: x0 * cellW y: y0 * cellH width: x1 - x0 * cellW height: y1 - y0 + 1 * cellH
+          prev := open detect: [:o | (o at: 1) = a and: [(o at: 2) = b]] ifNone: [nil].
+          prev isNil
+            ifTrue: [next add: (Array with: a with: b with: y with: y)]
+            ifFalse: [prev at: 4 put: y. next add: prev]]].
+      open do: [:o | (next includes: o) ifFalse: [out add: o]].
+      open := next].
+    out addAll: open.
+    ^out collect: [:o | Rect x: (o at: 1) * cellW y: (o at: 3) * cellH width: (o at: 2) - (o at: 1) * cellW height: (o at: 4) - (o at: 3) + 1 * cellH]
   ]
   rectX: x y: y columns: n [ ^Rect x: x * cellW y: y * cellH width: n * cellW height: cellH ]
   pixelsOf: r [ ^Rect x: r x * cellW y: r y * cellH width: r width * cellW height: r height * cellH ]
@@ -402,10 +425,16 @@ Object subclass: CellPainter [
     src isEmpty ifTrue: [^nil].
     form scroll: (self pixelsOf: r) dx: dx * cellW dy: dy * cellH.
     aScreen scrollRendered: r dx: dx dy: dy.
+    self invalidate: r outside: (src translateX: dx y: dy) on: aScreen.
     kept := lastDecorations collect: [:d | | k |
       k := d at: 3.
       (k isEmpty not and: [(k intersect: src) = k])
-        ifTrue: [{d at: 1. (d at: 2) translateX: dx y: dy. k translateX: dx y: dy. d at: 4}]
+        ifTrue: [ | moved |
+          moved := {d at: 1. (d at: 2) translateX: dx y: dy. k translateX: dx y: dy. d at: 4}.
+          (Screen isOverlay: d first) ifTrue: [
+            movedOverlays isNil ifTrue: [movedOverlays := OrderedCollection new].
+            movedOverlays add: {moved. self paperOf: k on: aScreen}].
+          moved]
         ifFalse: [
           (k intersects: r) ifTrue: [
             aScreen invalidateRect: (k intersect: r).
@@ -417,6 +446,15 @@ Object subclass: CellPainter [
       aScreen invalidateX: cursor first + dx y: cursor last + dy].
     ^self pixelsOf: r
   ]
+  "la partie de r hors de dest (bande découverte par un décalage) sera repeinte : ses pixels sont
+   restés ceux d'avant, et ses cellules peuvent ne pas différer pour le rendu (un blanc de même fond
+   sous l'ancien cadre, qui est une décoration : il restait un filet de l'ancien bord)"
+  invalidate: r outside: dest on: aScreen [
+    dest top > r top ifTrue: [aScreen invalidateRect: (Rect x: r left y: r top width: r width height: dest top - r top)].
+    dest bottom < r bottom ifTrue: [aScreen invalidateRect: (Rect x: r left y: dest bottom width: r width height: r bottom - dest bottom)].
+    dest left > r left ifTrue: [aScreen invalidateRect: (Rect x: r left y: dest top width: dest left - r left height: dest height)].
+    dest right < r right ifTrue: [aScreen invalidateRect: (Rect x: dest right y: dest top width: r right - dest right height: dest height)]
+  ]
   look [ ^look ]
 
   "peint ce qui a changé dans aScreen depuis le rendu précédent (tout, la première fois ou après un
@@ -426,7 +464,7 @@ Object subclass: CellPainter [
     | out spans damage decos fresh changed extra |
     (form isNil or: [aScreen width ~= columns or: [aScreen height ~= rows]]) ifTrue: [
       (self formColumns: aScreen width rows: aScreen height) ifFalse: [^nil].
-      cursor := nil. lastDecorations := #().
+      cursor := nil. lastDecorations := #(). movedOverlays := nil.
       aScreen invalidate].
     out := aScreen render.
     spans := self spansIn: out.
@@ -438,6 +476,9 @@ Object subclass: CellPainter [
       ifFalse: [#()].
     fresh := self decorations: decos notIn: lastDecorations.
     changed := fresh asArray , (self decorations: lastDecorations notIn: decos) asArray.
+    movedOverlays isNil ifFalse: [
+      changed := changed , (self repapered: decos fresh: fresh on: aScreen) asArray.
+      movedOverlays := nil].
     changed do: [:d | | k |
       k := d at: 3.
       k top to: k bottom - 1 do: [:y | self addSpan: {k left. y. k right} to: spans]].
@@ -465,20 +506,22 @@ Object subclass: CellPainter [
       k := self pixelsOf: kc.
       (fresh includes: d)
         ifTrue: [look draw: d clip: k paper: (self paperOf: kc on: aScreen). damage add: k. extra add: k]
-        ifFalse: [ | box |
-          "une seule fois, sur l'englobant des parties repeintes (dessin opaque : peindre un peu
-           plus de son rectangle redonne les mêmes pixels)"
-          box := self repaintedIn: kc spans: spans.
-          extra do: [:r | (r intersects: k) ifTrue: [box := box isNil ifTrue: [r intersect: k] ifFalse: [box merge: (r intersect: k)]]].
-          box isNil ifFalse: [look draw: d clip: box paper: (self paperOf: kc on: aScreen)]]].
+        ifFalse: [ | boxes |
+          "sur les parties repeintes seulement (dessin opaque : peindre un peu plus de son
+           rectangle redonne les mêmes pixels)"
+          boxes := self repaintedIn: kc spans: spans.
+          extra do: [:r | (r intersects: k) ifTrue: [boxes add: (r intersect: k)]].
+          boxes isEmpty ifFalse: [ | paper |
+            paper := self paperOf: kc on: aScreen.
+            boxes do: [:box | look draw: d clip: box paper: paper]]]].
     lastDecorations := decos.
     ^self merge: damage
   ]
   "plages changées d'après la sortie du rendu : y -> plages {x0. x1} (x1 exclu) disjointes, dans
-   l'ordre (addSpan:to:). La position suit les
-   déplacements ESC[y;xH ; un texte avance d'au plus autant de cellules qu'il a d'octets (un caractère
-   large en a trois ou quatre) : l'estimation peut déborder, jamais manquer. Les autres séquences
-   (SGR, curseur) ne déplacent rien."
+   l'ordre (addSpan:to:). La position suit les déplacements ESC[y;xH ; un texte avance de sa largeur
+   d'affichage (displayWidth : deux colonnes pour un caractère large). Compter un octet par cellule
+   débordait : une rangée de filets (═, trois octets) allait jusqu'au bord de l'écran et se repeignait
+   en entier (banc windowmove). Les autres séquences (SGR, curseur) ne déplacent rien."
   spansIn: out [
     | spans i n esc x y |
     spans := Dictionary new.
@@ -487,7 +530,9 @@ Object subclass: CellPainter [
     [i <= n] whileTrue: [ | j |
       j := out indexOfSubstring: esc startingAt: i.
       j = 0 ifTrue: [j := n + 1].
-      (j > i and: [x notNil]) ifTrue: [self addSpan: {x. y. x + (j - i)} to: spans. x := x + (j - i)].
+      (j > i and: [x notNil]) ifTrue: [ | w |
+        w := (out copyFrom: i to: j - 1) displayWidth.
+        self addSpan: {x. y. x + w} to: spans. x := x + w].
       i := j + 1.
       (i <= n and: [(out at: i) = $[]) ifTrue: [ | k params |
         k := i + 1.
@@ -629,14 +674,21 @@ Object subclass: CellPainter [
     colors := theme cellColors: a.
     form fill: ((self rectX: cursor first y: cursor last columns: 1) withWidth: (theme px: 2)) color: colors first
   ]
-  "rectangles de même largeur l'un sous l'autre réunis"
+  "rectangles de même largeur l'un sous l'autre réunis, un rectangle contenu dans le précédent omis.
+   Triés par colonne, largeur puis rangée : les piles d'une même colonne se suivent même quand une
+   rangée a plusieurs plages (une fenêtre déplacée : bande découverte d'un côté, ombre de l'autre ;
+   triés par rangée, elles alternaient et rien ne se réunissait : 56 rectangles au lieu de 5)"
   merge: rects [
     | out |
     out := OrderedCollection new.
-    (rects asArray sort: [:p :q | p top < q top or: [p top = q top and: [p left <= q left]]]) do: [:r |
-      (out notEmpty and: [out last left = r left and: [out last width = r width and: [out last bottom = r top]]])
-        ifTrue: [out at: out size put: (out last merge: r)]
-        ifFalse: [out add: r]].
+    (rects asArray sort: [:p :q | p left < q left or: [p left = q left and: [p width < q width or: [p width = q width and: [p top <= q top]]]]]) do: [:r |
+      out isEmpty
+        ifTrue: [out add: r]
+        ifFalse: [
+          ((out last intersect: r) = r) ifFalse: [
+            (out last left = r left and: [out last width = r width and: [out last bottom = r top]])
+              ifTrue: [out at: out size put: (out last merge: r)]
+              ifFalse: [out add: r]]]].
     ^out
   ]
   printOn: aStream [ aStream nextPutAll: 'CellPainter('; print: columns; nextPut: $×; print: rows; space; print: cellW; nextPut: $×; print: cellH; nextPut: $) ]

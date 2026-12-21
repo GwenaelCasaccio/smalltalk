@@ -200,6 +200,29 @@ TestCase subclass: NativeDesktopTest [
     (self expect: (DisplaySimulator checksumOf: device painter form)) to equal: self fullRepaintChecksum.
     (self expect: device session remoteChecksum) to equal: (DisplaySimulator checksumOf: device painter form)
   ]
+  "les k premiers pas de testWindowMoveByBitBltEqualsFullRepaint, puis la comparaison avec un
+   repeint complet, sans glisser l'autre fenêtre (qui repeignait ce que le décalage avait laissé faux)"
+  movesThenFullRepaint: k [
+    | dessous dessus moves x y |
+    desktop mode: #floating.
+    dessous := desktop open: (TextView new text: (self texte: 30); yourself) title: 'Dessous'.
+    dessous floatBounds: (Rect x: 4 y: 3 width: 30 height: 12).
+    dessus := desktop open: (TextView new text: (self texte: 30); yourself) title: 'Dessus'.
+    dessus floatBounds: (Rect x: 20 y: 6 width: 28 height: 10).
+    desktop relayout. desktop refresh.
+    moves := #(#(1 0) #(1 1) #(0 1) #(-2 0) #(3 -1) #(-1 -1) #(0 -2) #(5 0)) copyFrom: 1 to: k.
+    x := dessus bounds x + 3. y := dessus bounds y.
+    self mouse: 0 x: x y: y. desktop refresh.
+    moves do: [:d | x := x + d first. y := y + d last. self mouse: 2 x: x y: y. desktop refresh].
+    self mouse: 1 x: x y: y. desktop refresh.
+    (self expect: (DisplaySimulator checksumOf: device painter form)) to equal: self fullRepaintChecksum
+  ]
+  "pas en diagonale : la colonne découverte (blanc sous l'ancien cadre, même fond que le blanc de la
+   fenêtre de dessous) garde le filet de l'ancien bord si le décalage ne l'invalide pas"
+  testWindowMoveDiagonalEqualsFullRepaint [ self movesThenFullRepaint: 2 ]
+  "tous les pas : l'ombre décalée avec la fenêtre, passée du bureau au cadre de l'autre fenêtre, se
+   recompose sur son nouveau fond"
+  testWindowMovesEqualFullRepaint [ self movesThenFullRepaint: 8 ]
   "au terminal (pas d'image), le déplacement ne décale rien"
   testWindowMoveOnTheTerminalRepaints [
     | d w |
