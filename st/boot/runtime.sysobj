@@ -9842,7 +9842,7 @@ locals p
  ret 1
 end
 module SysRtDbCodec
-source 13324
+source 15304
 SysModule subclass: SysRtDbCodec [
   SysRtDbCodec class >> dbByte [
     <lisp: 'db-byte!'>
@@ -10096,11 +10096,36 @@ SysModule subclass: SysRtDbCodec [
   SysRtDbCodec class >> clsThis [ <constant> ^5 ]
   SysRtDbCodec class >> fmtWords [ <constant> ^2 ]
   SysRtDbCodec class >> fmtPtr [ <constant> ^0 ]
+  SysRtDbCodec class >> dbEncode: obj id: id slots: slots fmt: fmt oids: oids marker: marker [
+    <lisp: 'db-encode!'>
+    <arg: #obj type: 'Oop'>
+    <arg: #slots type: 'Oop'>
+    <arg: #oids type: 'Oop'>
+    <var: #v type: 'Oop'>
+    <var: #o type: 'Oop'>
+    <var: #v2 type: 'Oop'>
+    <var: #o2 type: 'Oop'>
+    | k r ok i n v o fixed j v2 o2 j2 w |
+    (Lisp at: 'db-out') = 0 ifTrue: [Lisp at: 'db-out' put: (Lisp call: 'sb-new')].
+    Memory at: (Lisp at: 'db-out') + 8 put: 0.
+    k := self dbIndexedSize: obj.
+    r := 0.
+    ok := 1.
+    i := 0.
+    n := self oopSize: slots.
+    self dbOutVarint: id.
+    self dbOutVarint: k.
+    [ok and: [i < n]] whileTrue: [v := self dbField: obj slots: slots i: i. (self isDbImmediate: v marker: marker) ifTrue: [(self isDbPlainValue: v) ifTrue: [self dbOutValue: v marker: marker] ifFalse: [ok := 0]] ifFalse: [r >= (self oopSize: oids) ifTrue: [ok := 0] ifFalse: [o := self oopAt: oids i: r. (self isInt: o) ifTrue: [self dbOutByte: 7. self dbOutVarint: (self intVal: o)] ifFalse: [ok := 0]. r := r + 1]]. i := i + 1].
+    (ok and: [k > 0]) ifTrue: [fixed := Lisp call: 'fixed-of' with: obj. fmt = self fmtPtr ifTrue: [j := 0. [ok and: [j < k]] whileTrue: [v2 := self oopAt: obj i: fixed + j. (self isDbImmediate: v2 marker: marker) ifTrue: [(self isDbPlainValue: v2) ifTrue: [self dbOutValue: v2 marker: marker] ifFalse: [ok := 0]] ifFalse: [r >= (self oopSize: oids) ifTrue: [ok := 0] ifFalse: [o2 := self oopAt: oids i: r. (self isInt: o2) ifTrue: [self dbOutByte: 7. self dbOutVarint: (self intVal: o2)] ifFalse: [ok := 0]. r := r + 1]]. j := j + 1]] ifFalse: [fmt = self fmtBytes ifTrue: [Lisp call: 'sb-putn!' with: (Lisp at: 'db-out') with: obj + 24 with: k] ifFalse: [j2 := 0. [j2 < k] whileTrue: [w := (self oopAt: obj i: fixed + j2) as: 'Word'. w < 0 ifTrue: [self dbOutByte: 4. self dbOutVarint: -1 - w] ifFalse: [self dbOutByte: 3. self dbOutVarint: w]. j2 := j2 + 1]]]].
+    ^ok and: [r = (self oopSize: oids)]
+  ]
+
 ]
 written db-bad
 written db-kind
 written db-nrefs
 written db-oid
+written db-out
 written db-pos
 written db-refs
 written db-refs-cap
@@ -12282,8 +12307,386 @@ locals
  label 2
  ret 1
 end
+function db-encode! 6 254 276
+params obj id slots fmt oids marker
+locals k r ok i n v o fixed j v2 o2 j2 w
+ alloc 13
+ line 264
+ pushGlobal db-out
+ load
+ push 0
+ eq
+ jf 1
+ line 264
+ pushGlobal db-out
+ call sb-new 0
+ store
+ label 1
+ label 2
+ line 265
+ pushGlobal db-out
+ load
+ push 8
+ add
+ push 0
+ store
+ line 266
+ loadLocal -6
+ push 16
+ add
+ load
+ push 8
+ shr
+ loadLocal -6
+ call fixed-of 1
+ sub
+ storeLocal 0
+ line 267
+ push 0
+ storeLocal 1
+ line 268
+ push 1
+ storeLocal 2
+ line 269
+ push 0
+ storeLocal 3
+ line 270
+ loadLocal -4
+ push 16
+ add
+ load
+ push 8
+ shr
+ storeLocal 4
+ line 271
+ loadLocal -5
+ call db-out-varint! 1
+ pop
+ line 272
+ loadLocal 0
+ call db-out-varint! 1
+ pop
+ line 273
+ label 3
+ loadLocal 2
+ jf 4
+ loadLocal 3
+ loadLocal 4
+ lt
+ jf 4
+ line 273
+ loadLocal -6
+ loadLocal -4
+ loadLocal 3
+ call db-field 3
+ storeLocal 5
+ line 273
+ loadLocal 5
+ loadLocal -1
+ call db-immediate? 2
+ jf 5
+ line 273
+ loadLocal 5
+ call db-plain-value? 1
+ jf 7
+ line 273
+ loadLocal 5
+ loadLocal -1
+ call db-out-value! 2
+ pop
+ jump 8
+ label 7
+ line 273
+ push 0
+ storeLocal 2
+ label 8
+ jump 6
+ label 5
+ line 273
+ loadLocal 1
+ loadLocal -2
+ push 16
+ add
+ load
+ push 8
+ shr
+ gte
+ jf 9
+ line 273
+ push 0
+ storeLocal 2
+ jump 10
+ label 9
+ line 273
+ loadLocal -2
+ loadLocal 1
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 6
+ line 273
+ loadLocal 6
+ push 1
+ and
+ jf 11
+ line 273
+ pushGlobal db-out
+ load
+ push 7
+ call sb-putc! 2
+ pop
+ line 273
+ loadLocal 6
+ push 1
+ shr
+ call db-out-varint! 1
+ pop
+ jump 12
+ label 11
+ line 273
+ push 0
+ storeLocal 2
+ label 12
+ line 273
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ label 10
+ label 6
+ line 273
+ loadLocal 3
+ push 1
+ add
+ storeLocal 3
+ jump 3
+ label 4
+ line 274
+ loadLocal 2
+ jf 13
+ loadLocal 0
+ push 0
+ gt
+ jf 13
+ line 274
+ loadLocal -6
+ call fixed-of 1
+ storeLocal 7
+ line 274
+ loadLocal -3
+ push 0
+ eq
+ jf 15
+ line 274
+ push 0
+ storeLocal 8
+ line 274
+ label 17
+ loadLocal 2
+ jf 18
+ loadLocal 8
+ loadLocal 0
+ lt
+ jf 18
+ line 274
+ loadLocal -6
+ loadLocal 7
+ loadLocal 8
+ add
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 9
+ line 274
+ loadLocal 9
+ loadLocal -1
+ call db-immediate? 2
+ jf 19
+ line 274
+ loadLocal 9
+ call db-plain-value? 1
+ jf 21
+ line 274
+ loadLocal 9
+ loadLocal -1
+ call db-out-value! 2
+ pop
+ jump 22
+ label 21
+ line 274
+ push 0
+ storeLocal 2
+ label 22
+ jump 20
+ label 19
+ line 274
+ loadLocal 1
+ loadLocal -2
+ push 16
+ add
+ load
+ push 8
+ shr
+ gte
+ jf 23
+ line 274
+ push 0
+ storeLocal 2
+ jump 24
+ label 23
+ line 274
+ loadLocal -2
+ loadLocal 1
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 10
+ line 274
+ loadLocal 10
+ push 1
+ and
+ jf 25
+ line 274
+ pushGlobal db-out
+ load
+ push 7
+ call sb-putc! 2
+ pop
+ line 274
+ loadLocal 10
+ push 1
+ shr
+ call db-out-varint! 1
+ pop
+ jump 26
+ label 25
+ line 274
+ push 0
+ storeLocal 2
+ label 26
+ line 274
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ label 24
+ label 20
+ line 274
+ loadLocal 8
+ push 1
+ add
+ storeLocal 8
+ jump 17
+ label 18
+ jump 16
+ label 15
+ line 274
+ loadLocal -3
+ push 1
+ eq
+ jf 27
+ line 274
+ pushGlobal db-out
+ load
+ loadLocal -6
+ push 24
+ add
+ loadLocal 0
+ call sb-putn! 3
+ pop
+ jump 28
+ label 27
+ line 274
+ push 0
+ storeLocal 11
+ line 274
+ label 29
+ loadLocal 11
+ loadLocal 0
+ lt
+ jf 30
+ line 274
+ loadLocal -6
+ loadLocal 7
+ loadLocal 11
+ add
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 12
+ line 274
+ loadLocal 12
+ push 0
+ lt
+ jf 31
+ line 274
+ pushGlobal db-out
+ load
+ push 4
+ call sb-putc! 2
+ pop
+ line 274
+ push -1
+ loadLocal 12
+ sub
+ call db-out-varint! 1
+ pop
+ jump 32
+ label 31
+ line 274
+ pushGlobal db-out
+ load
+ push 3
+ call sb-putc! 2
+ pop
+ line 274
+ loadLocal 12
+ call db-out-varint! 1
+ pop
+ label 32
+ line 274
+ loadLocal 11
+ push 1
+ add
+ storeLocal 11
+ jump 29
+ label 30
+ label 28
+ label 16
+ label 13
+ label 14
+ line 275
+ loadLocal 2
+ jf 34
+ line 275
+ loadLocal 1
+ loadLocal -2
+ push 16
+ add
+ load
+ push 8
+ shr
+ eq
+ jump 33
+ label 34
+ push 0
+ label 33
+ ret 1
+end
 module SysRtVerify
-source 65845
+source 68299
 SysModule subclass: SysRtVerify [
   SysRtVerify class >> primTableInit [
     <lisp: 'prim-table-init!'>
@@ -12990,6 +13393,7 @@ SysModule subclass: SysRtVerify [
   SysRtVerify class >> isRtVatProc: p v: v [
     <lisp: 'rt-vat-proc?'>
     <arg: #p type: 'Oop'>
+    <arg: #v type: 'Oop'>
     ^(self isPtr: p) and: [((self oopClass: p) = (self processClass)) and: [((self oopSize: p) > (Lisp at: 'proc-vat')) and: [(self oopAt: p i: (Lisp at: 'proc-vat')) = v]]]
   ]
   SysRtVerify class >> rtBound: x k: k [
@@ -13399,6 +13803,40 @@ SysModule subclass: SysRtVerify [
   SysRtVerify class >> opPushBlock [ <constant> ^23 ]
   SysRtVerify class >> clsSuper [ <constant> ^0 ]
   SysRtVerify class >> opPushIvar [ <constant> ^6 ]
+  SysRtVerify class >> primRetire: n name: name [
+    <lisp: 'prim-retire!'>
+    (Lisp at: 'prim-retired') = 0 ifTrue: [Lisp at: 'prim-retired' put: (Lisp call: 'vec-new')].
+    Lisp call: 'vec-push!' with: (Lisp at: 'prim-retired') with: n.
+    ^Lisp call: 'vec-push!' with: (Lisp at: 'prim-retired') with: name
+  ]
+  SysRtVerify class >> rtMeasure: a [
+    <lisp: 'rt-measure!'>
+    <arg: #a type: 'Oop'>
+    | i sp j i2 sp2 j2 i3 n o |
+    (Lisp at: 'rt-stack') = 0 ifTrue: [Lisp at: 'rt-stack' put: (Lisp call: 'vec-new')].
+    (Lisp at: 'rt-out') = 0 ifTrue: [Lisp at: 'rt-out' put: (Lisp call: 'vec-new')].
+    (Lisp at: 'rt-seen') = 0 ifTrue: [Lisp at: 'rt-seen' put: (Lisp call: 'vec-new')].
+    Memory at: (Lisp at: 'rt-seen') + 8 put: 0.
+    Lisp at: 'rt-mask' put: 0.
+    Memory at: (Lisp at: 'rt-stack') + 8 put: 0.
+    Memory at: (Lisp at: 'rt-out') + 8 put: 0.
+    Lisp at: 'rt-bound' put: (Lisp call: 'hash-new' with: 0).
+    Lisp at: 'rt-lref' put: (Lisp call: 'find-class' with: 'LightRef').
+    i := 0.
+    [i < (self oopSize: a)] whileTrue: [sp := self oopAt: a i: i. j := 0. [j < (self oopSize: sp)] whileTrue: [self rtBound: (self oopAt: sp i: j) k: i + 1. j := j + 1]. j := 0. [j < (self oopSize: (Lisp at: 'st-procs'))] whileTrue: [(self isRtVatProc: (self oopAt: (Lisp at: 'st-procs') i: j) v: (self oopAt: sp i: 0)) ifTrue: [self rtBound: (self oopAt: (Lisp at: 'st-procs') i: j) k: i + 1]. j := j + 1]. i := i + 1].
+    Lisp at: 'rt-phase' put: 1.
+    Lisp call: 'gc-map-roots!' with: #rtRoot:.
+    self rtDrain.
+    Lisp at: 'rt-phase' put: 2.
+    i2 := 0.
+    [i2 < (self oopSize: a)] whileTrue: [sp2 := self oopAt: a i: i2. j2 := 0. Lisp at: 'rt-cur' put: i2 + 1. [j2 < (self oopSize: sp2)] whileTrue: [self rtPush: (self oopAt: sp2 i: j2). j2 := j2 + 1]. j2 := 0. [j2 < (self oopSize: (Lisp at: 'st-procs'))] whileTrue: [(self isRtVatProc: (self oopAt: (Lisp at: 'st-procs') i: j2) v: (self oopAt: sp2 i: 0)) ifTrue: [self rtPush: (self oopAt: (Lisp at: 'st-procs') i: j2)]. j2 := j2 + 1]. Lisp call: 'vec-push!' with: (Lisp at: 'rt-out') with: (self rtDrain). i2 := i2 + 1].
+    Lisp at: 'rt-bound' put: 0.
+    i3 := 0.
+    n := Memory at: (Lisp at: 'rt-seen') + 8.
+    [i3 < n] whileTrue: [o := Lisp call: 'vec-get' with: (Lisp at: 'rt-seen') with: i3. Memory at: o + 16 put: ((Memory at: o + 16) bitAnd: (-1 - self metaMark)). i3 := i3 + 1].
+    ^Memory at: (Lisp at: 'rt-seen') + 8 put: 0
+  ]
+
 ]
 written class-private
 written cls-capa
@@ -13412,7 +13850,15 @@ written ports-used
 written prim-by-name
 written prim-genres-tab
 written prim-names-tab
+written prim-retired
+written rt-bound
+written rt-cur
+written rt-lref
 written rt-mask
+written rt-out
+written rt-phase
+written rt-seen
+written rt-stack
 written smirror-unsafe-count
 written st-capa
 written st-capa-given
@@ -21704,16 +22150,16 @@ locals total o
  loadLocal 0
  ret 1
 end
-function rt-vat-proc? 2 704 708
+function rt-vat-proc? 2 704 709
 params p v
 locals
- line 707
+ line 708
  loadLocal -2
  push 3
  and
  not
  jf 2
- line 707
+ line 708
  loadLocal -2
  push 3
  and
@@ -21741,7 +22187,7 @@ locals
  call process-class 0
  eq
  jf 4
- line 707
+ line 708
  loadLocal -2
  push 16
  add
@@ -21752,7 +22198,7 @@ locals
  load
  gt
  jf 10
- line 707
+ line 708
  loadLocal -2
  pushGlobal proc-vat
  load
@@ -21778,11 +22224,11 @@ locals
  label 1
  ret 1
 end
-function rt-bound! 2 709 715
+function rt-bound! 2 710 716
 params x k
 locals rtMaskBit:/x
  alloc 1
- line 713
+ line 714
  loadLocal -2
  push 3
  and
@@ -21798,7 +22244,7 @@ locals rtMaskBit:/x
  push 0
  eq
  jf 1
- line 713
+ line 714
  pushGlobal rt-mask
  pushGlobal rt-mask
  load
@@ -21814,7 +22260,7 @@ locals rtMaskBit:/x
  shl
  or
  store
- line 713
+ line 714
  pushGlobal rt-bound
  load
  loadLocal -2
@@ -21824,14 +22270,14 @@ locals rtMaskBit:/x
  ret 1
  label 1
  label 2
- line 714
+ line 715
  push 0
  ret 1
 end
-function proc-note-vat! 0 716 719
+function proc-note-vat! 0 717 720
 params
 locals
- line 718
+ line 719
  pushGlobal st-in-vat
  call proc-vat-of-active 0
  pushGlobal st-nil
@@ -21841,22 +22287,22 @@ locals
  push 0
  ret 1
 end
-function vat-denied? 1 720 723
+function vat-denied? 1 721 724
 params n
 locals
- line 722
+ line 723
  loadLocal -1
  call prim-genre-of 1
  ret 1
 end
-function vat-deny-note! 1 724 728
+function vat-deny-note! 1 725 729
 params n
 locals
- line 726
+ line 727
  pushGlobal vat-deny-logging
  load
  jf 1
- line 726
+ line 727
  pushGlobal vat-deny-counts
  load
  loadLocal -1
@@ -21877,27 +22323,27 @@ locals
  ret 1
  label 1
  label 2
- line 727
+ line 728
  push 0
  ret 1
 end
-function vat-deny-log-prim! 1 729 743
+function vat-deny-log-prim! 1 730 744
 params argc
 locals k i a j ctxAtPut:i:v:/v
  alloc 5
- line 732
- push 0
- storeLocal 0
  line 733
  push 0
- storeLocal 1
+ storeLocal 0
  line 734
+ push 0
+ storeLocal 1
+ line 735
  pushGlobal vat-deny-counts
  load
  push 0
  eq
  jf 1
- line 734
+ line 735
  pushGlobal vat-deny-counts
  push 8
  pushGlobal prim-max
@@ -21905,7 +22351,7 @@ locals k i a j ctxAtPut:i:v:/v
  mul
  call xmalloc 1
  store
- line 734
+ line 735
  pushGlobal vat-deny-counts
  load
  pushGlobal prim-max
@@ -21914,14 +22360,14 @@ locals k i a j ctxAtPut:i:v:/v
  memFill
  label 1
  label 2
- line 735
+ line 736
  label 3
  loadLocal 1
  pushGlobal prim-max
  load
  lt
  jf 4
- line 735
+ line 736
  pushGlobal vat-deny-counts
  load
  loadLocal 1
@@ -21932,21 +22378,21 @@ locals k i a j ctxAtPut:i:v:/v
  push 0
  gt
  jf 5
- line 735
+ line 736
  loadLocal 0
  push 1
  add
  storeLocal 0
  label 5
  label 6
- line 735
+ line 736
  loadLocal 1
  push 1
  add
  storeLocal 1
  jump 3
  label 4
- line 736
+ line 737
  push 64
  push 16
  loadLocal 0
@@ -21954,26 +22400,26 @@ locals k i a j ctxAtPut:i:v:/v
  add
  call gc-ensure! 1
  pop
- line 737
+ line 738
  push 2
  loadLocal 0
  mul
  call array-new 1
  storeLocal 2
- line 738
- push 0
- storeLocal 3
  line 739
  push 0
- storeLocal 1
+ storeLocal 3
  line 740
+ push 0
+ storeLocal 1
+ line 741
  label 7
  loadLocal 1
  pushGlobal prim-max
  load
  lt
  jf 8
- line 740
+ line 741
  pushGlobal vat-deny-counts
  load
  loadLocal 1
@@ -21984,7 +22430,7 @@ locals k i a j ctxAtPut:i:v:/v
  push 0
  gt
  jf 9
- line 740
+ line 741
  loadLocal 2
  loadLocal 3
  push 3
@@ -21998,7 +22444,7 @@ locals k i a j ctxAtPut:i:v:/v
  push 1
  or
  store
- line 740
+ line 741
  pushGlobal vat-deny-counts
  load
  loadLocal 1
@@ -22022,14 +22468,14 @@ locals k i a j ctxAtPut:i:v:/v
  add
  loadLocal 4
  store
- line 740
+ line 741
  loadLocal 3
  push 2
  add
  storeLocal 3
  label 9
  label 10
- line 740
+ line 741
  pushGlobal vat-deny-counts
  load
  loadLocal 1
@@ -22038,14 +22484,14 @@ locals k i a j ctxAtPut:i:v:/v
  add
  push 0
  store
- line 740
+ line 741
  loadLocal 1
  push 1
  add
  storeLocal 1
  jump 7
  label 8
- line 741
+ line 742
  pushGlobal vat-deny-logging
  pushGlobal ip-ctx
  load
@@ -22063,7 +22509,7 @@ locals k i a j ctxAtPut:i:v:/v
  load
  eq
  store
- line 742
+ line 743
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -22078,42 +22524,42 @@ locals k i a j ctxAtPut:i:v:/v
  push 1
  ret 1
 end
-function capa-class 0 744 749
+function capa-class 0 745 750
 params
 locals
- line 747
+ line 748
  pushGlobal cls-capa
  load
  push 0
  eq
  jf 1
- line 747
+ line 748
  pushGlobal cls-capa
  pushStr 4361706162696c697479
  call find-class 1
  store
  label 1
  label 2
- line 748
+ line 749
  pushGlobal cls-capa
  load
  ret 1
 end
-function capa? 1 750 754
+function capa? 1 751 755
 params o
 locals
- line 753
+ line 754
  loadLocal -1
  push 3
  and
  not
  jf 2
- line 753
+ line 754
  call capa-class 0
  push 0
  neq
  jf 4
- line 753
+ line 754
  loadLocal -1
  push 3
  and
@@ -22150,10 +22596,10 @@ locals
  label 1
  ret 1
 end
-function method-vat-code? 1 755 759
+function method-vat-code? 1 756 760
 params m
 locals
- line 758
+ line 759
  loadLocal -1
  push 16
  add
@@ -22162,10 +22608,10 @@ locals
  and
  ret 1
 end
-function method-mark-vat-code! 1 760 764
+function method-mark-vat-code! 1 761 765
 params m
 locals
- line 763
+ line 764
  loadLocal -1
  push 16
  add
@@ -22179,25 +22625,25 @@ locals
  push 0
  ret 1
 end
-function capa-allows? 2 765 778
+function capa-allows? 2 766 779
 params c k
 locals bit ok done n
  alloc 4
- line 771
+ line 772
  push 1
  loadLocal -1
  shl
  storeLocal 0
- line 772
+ line 773
  push 1
  storeLocal 1
- line 773
- push 0
- storeLocal 2
  line 774
  push 0
- storeLocal 3
+ storeLocal 2
  line 775
+ push 0
+ storeLocal 3
+ line 776
  loadLocal -1
  push 1
  lt
@@ -22207,18 +22653,18 @@ locals bit ok done n
  gte
  jf 1
  label 3
- line 775
+ line 776
  push 0
  storeLocal 1
  label 1
  label 2
- line 776
+ line 777
  label 4
  loadLocal 1
  jf 5
  loadLocal 2
  jt 5
- line 776
+ line 777
  loadLocal -2
  call capa? 1
  jf 8
@@ -22227,12 +22673,12 @@ locals bit ok done n
  gt
  jf 6
  label 8
- line 776
+ line 777
  push 0
  storeLocal 1
  jump 7
  label 6
- line 776
+ line 777
  loadLocal -2
  push 40
  add
@@ -22241,12 +22687,12 @@ locals bit ok done n
  load
  eq
  jf 9
- line 776
+ line 777
  push 0
  storeLocal 1
  jump 10
  label 9
- line 776
+ line 777
  loadLocal -2
  push 32
  add
@@ -22265,29 +22711,29 @@ locals bit ok done n
  push 0
  eq
  jf 11
- line 776
+ line 777
  push 0
  storeLocal 1
  jump 12
  label 11
- line 776
+ line 777
  loadLocal -2
  pushGlobal st-capa
  load
  eq
  jf 13
- line 776
+ line 777
  push 1
  storeLocal 2
  jump 14
  label 13
- line 776
+ line 777
  loadLocal -2
  push 24
  add
  load
  storeLocal -2
- line 776
+ line 777
  loadLocal 3
  push 1
  add
@@ -22298,30 +22744,30 @@ locals bit ok done n
  label 7
  jump 4
  label 5
- line 777
+ line 778
  loadLocal 1
  ret 1
 end
-function capa-valid? 1 779 790
+function capa-valid? 1 780 791
 params c
 locals ok done n
  alloc 3
- line 785
+ line 786
  push 1
  storeLocal 0
- line 786
- push 0
- storeLocal 1
  line 787
  push 0
- storeLocal 2
+ storeLocal 1
  line 788
+ push 0
+ storeLocal 2
+ line 789
  label 1
  loadLocal 0
  jf 2
  loadLocal 1
  jt 2
- line 788
+ line 789
  loadLocal -1
  call capa? 1
  jf 5
@@ -22330,12 +22776,12 @@ locals ok done n
  gt
  jf 3
  label 5
- line 788
+ line 789
  push 0
  storeLocal 0
  jump 4
  label 3
- line 788
+ line 789
  loadLocal -1
  push 40
  add
@@ -22344,29 +22790,29 @@ locals ok done n
  load
  eq
  jf 6
- line 788
+ line 789
  push 0
  storeLocal 0
  jump 7
  label 6
- line 788
+ line 789
  loadLocal -1
  pushGlobal st-capa
  load
  eq
  jf 8
- line 788
+ line 789
  push 1
  storeLocal 1
  jump 9
  label 8
- line 788
+ line 789
  loadLocal -1
  push 24
  add
  load
  storeLocal -1
- line 788
+ line 789
  loadLocal 2
  push 1
  add
@@ -22376,24 +22822,24 @@ locals ok done n
  label 4
  jump 1
  label 2
- line 789
+ line 790
  loadLocal 0
  ret 1
 end
-function capa-mask 1 791 802
+function capa-mask 1 792 803
 params c
 locals m done n
  alloc 3
- line 797
+ line 798
  push 1022
  storeLocal 0
- line 798
- push 0
- storeLocal 1
  line 799
  push 0
- storeLocal 2
+ storeLocal 1
  line 800
+ push 0
+ storeLocal 2
+ line 801
  label 1
  loadLocal 0
  push 0
@@ -22401,7 +22847,7 @@ locals m done n
  jf 2
  loadLocal 1
  jt 2
- line 800
+ line 801
  loadLocal -1
  call capa? 1
  jf 5
@@ -22410,12 +22856,12 @@ locals m done n
  gt
  jf 3
  label 5
- line 800
+ line 801
  push 0
  storeLocal 0
  jump 4
  label 3
- line 800
+ line 801
  loadLocal -1
  push 40
  add
@@ -22424,12 +22870,12 @@ locals m done n
  load
  eq
  jf 6
- line 800
+ line 801
  push 0
  storeLocal 0
  jump 7
  label 6
- line 800
+ line 801
  loadLocal -1
  push 32
  add
@@ -22437,7 +22883,7 @@ locals m done n
  push 1
  and
  jf 8
- line 800
+ line 801
  loadLocal 0
  loadLocal -1
  push 32
@@ -22449,24 +22895,24 @@ locals m done n
  storeLocal 0
  label 8
  label 9
- line 800
+ line 801
  loadLocal -1
  pushGlobal st-capa
  load
  eq
  jf 10
- line 800
+ line 801
  push 1
  storeLocal 1
  jump 11
  label 10
- line 800
+ line 801
  loadLocal -1
  push 24
  add
  load
  storeLocal -1
- line 800
+ line 801
  loadLocal 2
  push 1
  add
@@ -22476,15 +22922,15 @@ locals m done n
  label 4
  jump 1
  label 2
- line 801
+ line 802
  loadLocal 0
  ret 1
 end
-function cap-granted? 1 803 811
+function cap-granted? 1 804 812
 params k
 locals c r m
  alloc 3
- line 806
+ line 807
  pushGlobal st-capa
  load
  push 0
@@ -22500,25 +22946,25 @@ locals c r m
  jf 1
  label 4
  label 3
- line 806
+ line 807
  push 0
  ret 1
  label 1
  label 2
- line 807
+ line 808
  pushGlobal ip-ctx
  load
  storeLocal 0
- line 808
+ line 809
  push -1
  storeLocal 1
- line 809
+ line 810
  label 5
  loadLocal 1
  push -1
  eq
  jf 6
- line 809
+ line 810
  loadLocal 0
  push 3
  and
@@ -22553,18 +22999,18 @@ locals c r m
  eq
  jt 7
  label 9
- line 809
+ line 810
  push 0
  storeLocal 1
  jump 8
  label 7
- line 809
+ line 810
  loadLocal 0
  push 48
  add
  load
  storeLocal 2
- line 809
+ line 810
  loadLocal 2
  push 3
  and
@@ -22599,12 +23045,12 @@ locals c r m
  eq
  jt 14
  label 16
- line 809
+ line 810
  push 0
  storeLocal 1
  jump 15
  label 14
- line 809
+ line 810
  loadLocal 2
  push 16
  add
@@ -22612,12 +23058,12 @@ locals c r m
  push 128
  and
  jf 21
- line 809
+ line 810
  push 0
  storeLocal 1
  jump 22
  label 21
- line 809
+ line 810
  loadLocal 2
  push 80
  add
@@ -22632,12 +23078,12 @@ locals c r m
  loadLocal -1
  call capa-allows? 2
  jf 23
- line 809
+ line 810
  push 1
  storeLocal 1
  jump 24
  label 23
- line 809
+ line 810
  loadLocal 0
  push 24
  add
@@ -22649,49 +23095,49 @@ locals c r m
  label 8
  jump 5
  label 6
- line 810
+ line 811
  loadLocal 1
  ret 1
 end
-function capa-new 2 812 823
+function capa-new 2 813 824
 params parent kinds
 locals o
  alloc 1
- line 818
+ line 819
  call capa-class 0
  push 0
  call capa-class 0
  call class-fixed 1
  call oop-alloc 3
  storeLocal 0
- line 819
+ line 820
  loadLocal 0
  push 0
  loadLocal -2
  call oop-at-put! 3
  pop
- line 820
+ line 821
  loadLocal 0
  push 1
  loadLocal -1
  call oop-at-put! 3
  pop
- line 821
+ line 822
  loadLocal 0
  push 2
  pushGlobal st-false
  load
  call oop-at-put! 3
  pop
- line 822
+ line 823
  loadLocal 0
  ret 1
 end
-function capa-prim! 2 824 837
+function capa-prim! 2 825 838
 params n argc
 locals rcv mask k primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/v stInt:/n primReturn:v:/v primReturn:v:/v stBool:/b
  alloc 11
- line 827
+ line 828
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -22707,12 +23153,12 @@ locals rcv mask k primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/
  add
  load
  storeLocal 0
- line 828
+ line 829
  loadLocal -2
  push 319
  eq
  jf 1
- line 828
+ line 829
  loadLocal 0
  call capa-class 0
  neq
@@ -22723,16 +23169,16 @@ locals rcv mask k primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/
  lt
  jf 3
  label 5
- line 828
+ line 829
  push 0
  ret 1
  label 3
  label 4
- line 828
+ line 829
  pushGlobal st-capa-given
  load
  jf 6
- line 828
+ line 829
  pushGlobal st-nil
  load
  storeLocal 3
@@ -22751,11 +23197,11 @@ locals rcv mask k primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/
  ret 1
  label 6
  label 7
- line 828
+ line 829
  push 256
  call gc-ensure! 1
  pop
- line 828
+ line 829
  pushGlobal st-capa
  pushGlobal st-nil
  load
@@ -22763,11 +23209,11 @@ locals rcv mask k primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/
  load
  call capa-new 2
  store
- line 828
+ line 829
  pushGlobal st-capa-given
  push 1
  store
- line 828
+ line 829
  pushGlobal st-capa
  load
  storeLocal 4
@@ -22786,12 +23232,12 @@ locals rcv mask k primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/
  ret 1
  label 1
  label 2
- line 829
+ line 830
  loadLocal -2
  push 342
  eq
  jf 8
- line 829
+ line 830
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -22805,7 +23251,7 @@ locals rcv mask k primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/
  add
  load
  storeLocal 1
- line 829
+ line 830
  loadLocal 0
  call capa? 1
  jf 10
@@ -22816,11 +23262,11 @@ locals rcv mask k primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/
  push 1
  and
  jf 10
- line 829
+ line 830
  push 256
  call gc-ensure! 1
  pop
- line 829
+ line 830
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -22872,17 +23318,17 @@ locals rcv mask k primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/
  ret 1
  label 10
  label 11
- line 829
+ line 830
  push 0
  ret 1
  label 8
  label 9
- line 830
+ line 831
  loadLocal -2
  push 343
  eq
  jf 12
- line 830
+ line 831
  loadLocal 0
  call capa? 1
  jf 14
@@ -22891,14 +23337,14 @@ locals rcv mask k primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/
  load
  neq
  jf 14
- line 830
+ line 831
  loadLocal 0
  push 2
  pushGlobal st-true
  load
  call oop-at-put! 3
  pop
- line 830
+ line 831
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -22914,21 +23360,21 @@ locals rcv mask k primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/
  ret 1
  label 14
  label 15
- line 830
+ line 831
  push 0
  ret 1
  label 12
  label 13
- line 831
+ line 832
  loadLocal -2
  push 344
  eq
  jf 16
- line 831
+ line 832
  loadLocal 0
  call capa? 1
  jf 18
- line 831
+ line 832
  loadLocal 0
  call capa-mask 1
  storeLocal 7
@@ -22953,27 +23399,27 @@ locals rcv mask k primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/
  ret 1
  label 18
  label 19
- line 831
+ line 832
  push 0
  ret 1
  label 16
  label 17
- line 832
+ line 833
  loadLocal -2
  push 345
  eq
  jf 20
- line 832
+ line 833
  push 0
  ret 1
  label 20
  label 21
- line 833
+ line 834
  loadLocal -2
  push 346
  eq
  jf 22
- line 833
+ line 834
  loadLocal 0
  push 3
  and
@@ -23007,11 +23453,11 @@ locals rcv mask k primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/
  load
  eq
  jf 24
- line 833
+ line 834
  loadLocal 0
  call method-mark-vat-code! 1
  pop
- line 833
+ line 834
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -23027,17 +23473,17 @@ locals rcv mask k primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/
  ret 1
  label 24
  label 25
- line 833
+ line 834
  push 0
  ret 1
  label 22
  label 23
- line 834
+ line 835
  loadLocal -2
  push 347
  eq
  jf 30
- line 834
+ line 835
  loadLocal 0
  push 3
  and
@@ -23071,7 +23517,7 @@ locals rcv mask k primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/
  load
  eq
  jf 32
- line 834
+ line 835
  loadLocal 0
  push 16
  add
@@ -23102,17 +23548,17 @@ locals rcv mask k primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/
  ret 1
  label 32
  label 33
- line 834
+ line 835
  push 0
  ret 1
  label 30
  label 31
- line 835
+ line 836
  loadLocal -2
  push 348
  eq
  jf 40
- line 835
+ line 836
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -23126,19 +23572,19 @@ locals rcv mask k primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/
  add
  load
  storeLocal 2
- line 835
+ line 836
  loadLocal 2
  push 1
  and
  jf 42
- line 835
+ line 836
  pushGlobal st-in-vat
  load
  not
  dup
  jt 44
  pop
- line 835
+ line 836
  loadLocal 2
  push 1
  shr
@@ -23170,58 +23616,58 @@ locals rcv mask k primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/
  ret 1
  label 42
  label 43
- line 835
+ line 836
  push 0
  ret 1
  label 40
  label 41
- line 836
+ line 837
  pushGlobal prim-unknown
  load
  ret 1
 end
-function pcell-class 0 838 843
+function pcell-class 0 839 844
 params
 locals
- line 841
+ line 842
  pushGlobal cls-pcell
  load
  push 0
  eq
  jf 1
- line 841
+ line 842
  pushGlobal cls-pcell
  pushStr 506f727443656c6c
  call find-class 1
  store
  label 1
  label 2
- line 842
+ line 843
  pushGlobal cls-pcell
  load
  ret 1
 end
-function pcell? 1 844 848
+function pcell? 1 845 849
 params o
 locals
- line 847
+ line 848
  loadLocal -1
  push 3
  and
  not
  jf 2
- line 847
+ line 848
  loadLocal -1
  pushGlobal st-nil
  load
  neq
  jf 4
- line 847
+ line 848
  call pcell-class 0
  push 0
  neq
  jf 6
- line 847
+ line 848
  loadLocal -1
  push 3
  and
@@ -23262,10 +23708,10 @@ locals
  label 1
  ret 1
 end
-function proc-port-of 1 849 855
+function proc-port-of 1 850 856
 params p
 locals
- line 853
+ line 854
  loadLocal -1
  push 0
  neq
@@ -23279,7 +23725,7 @@ locals
  push 15
  gt
  jf 1
- line 853
+ line 854
  loadLocal -1
  push 144
  add
@@ -23287,28 +23733,28 @@ locals
  ret 1
  label 1
  label 2
- line 854
+ line 855
  pushGlobal st-nil
  load
  ret 1
 end
-function proc-port-cell 0 856 860
+function proc-port-cell 0 857 861
 params
 locals
- line 859
+ line 860
  pushGlobal ip-proc
  load
  call proc-port-of 1
  ret 1
 end
-function pcell-in-chain? 2 861 871
+function pcell-in-chain? 2 862 872
 params cell top
 locals r
  alloc 1
- line 868
+ line 869
  push 0
  storeLocal 0
- line 869
+ line 870
  label 1
  loadLocal 0
  push 0
@@ -23317,17 +23763,17 @@ locals r
  loadLocal -1
  call pcell? 1
  jf 2
- line 869
+ line 870
  loadLocal -1
  loadLocal -2
  eq
  jf 3
- line 869
+ line 870
  push 1
  storeLocal 0
  jump 4
  label 3
- line 869
+ line 870
  loadLocal -1
  push 32
  add
@@ -23336,43 +23782,43 @@ locals r
  label 4
  jump 1
  label 2
- line 870
+ line 871
  loadLocal 0
  ret 1
 end
-function port-effective-cell 0 872 885
+function port-effective-cell 0 873 886
 params
 locals top c r m k
  alloc 5
- line 878
+ line 879
  pushGlobal ip-proc
  load
  call proc-port-of 1
  storeLocal 0
- line 879
+ line 880
  loadLocal 0
  call pcell? 1
  jt 1
- line 879
+ line 880
  pushGlobal st-nil
  load
  ret 1
  label 1
  label 2
- line 880
+ line 881
  pushGlobal ip-ctx
  load
  storeLocal 1
- line 881
+ line 882
  push -1
  storeLocal 2
- line 882
+ line 883
  label 3
  loadLocal 2
  push -1
  eq
  jf 4
- line 882
+ line 883
  loadLocal 1
  push 3
  and
@@ -23407,24 +23853,24 @@ locals top c r m k
  eq
  jt 5
  label 7
- line 882
+ line 883
  loadLocal 0
  storeLocal 2
  jump 6
  label 5
- line 882
+ line 883
  loadLocal 1
  push 48
  add
  load
  storeLocal 3
- line 882
+ line 883
  loadLocal 1
  push 56
  add
  load
  storeLocal 4
- line 882
+ line 883
  loadLocal 3
  push 3
  and
@@ -23472,7 +23918,7 @@ locals top c r m k
  loadLocal 0
  call pcell-in-chain? 2
  jf 12
- line 882
+ line 883
  loadLocal 4
  push 32
  add
@@ -23480,7 +23926,7 @@ locals top c r m k
  storeLocal 2
  jump 13
  label 12
- line 882
+ line 883
  loadLocal 1
  push 24
  add
@@ -23490,43 +23936,43 @@ locals top c r m k
  label 6
  jump 3
  label 4
- line 883
+ line 884
  loadLocal 2
  call pcell? 1
  jf 18
- line 883
+ line 884
  loadLocal 2
  ret 1
  label 18
  label 19
- line 884
+ line 885
  pushGlobal st-nil
  load
  ret 1
 end
-function port-wanted? 1 886 890
+function port-wanted? 1 887 891
 params n
 locals g
  alloc 1
- line 889
+ line 890
  pushGlobal ports-used
  load
  jf 2
- line 889
+ line 890
  loadLocal -1
  call prim-genre-of 1
  storeLocal 0
- line 889
+ line 890
  loadLocal 0
  push 0
  gt
  jf 4
- line 889
+ line 890
  loadLocal 0
  push 10
  lt
  jf 6
- line 889
+ line 890
  pushGlobal ip-proc
  load
  call proc-port-of 1
@@ -23534,7 +23980,7 @@ locals g
  load
  neq
  jf 8
- line 889
+ line 890
  call port-effective-cell 0
  call pcell? 1
  jump 7
@@ -23555,11 +24001,11 @@ locals g
  label 1
  ret 1
 end
-function port-dispatch! 2 891 908
+function port-dispatch! 2 892 909
 params n argc
 locals args i info ctxAtPut:i:v:/v ctxAtPut:i:v:/v
  alloc 5
- line 894
+ line 895
  push 8
  loadLocal -1
  push 16
@@ -23567,20 +24013,20 @@ locals args i info ctxAtPut:i:v:/v ctxAtPut:i:v:/v
  mul
  call gc-ensure! 1
  pop
- line 895
+ line 896
  loadLocal -1
  call array-new 1
  storeLocal 0
- line 896
+ line 897
  push 0
  storeLocal 1
- line 897
+ line 898
  label 1
  loadLocal 1
  loadLocal -1
  lt
  jf 2
- line 897
+ line 898
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -23609,18 +24055,18 @@ locals args i info ctxAtPut:i:v:/v ctxAtPut:i:v:/v
  add
  loadLocal 3
  store
- line 897
+ line 898
  loadLocal 1
  push 1
  add
  storeLocal 1
  jump 1
  label 2
- line 898
+ line 899
  push 4
  call array-new 1
  storeLocal 2
- line 899
+ line 900
  loadLocal 2
  push 24
  add
@@ -23630,14 +24076,14 @@ locals args i info ctxAtPut:i:v:/v ctxAtPut:i:v:/v
  push 1
  or
  store
- line 900
+ line 901
  loadLocal 2
  push 32
  add
  pushGlobal prim-method
  load
  store
- line 901
+ line 902
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -23658,13 +24104,13 @@ locals args i info ctxAtPut:i:v:/v ctxAtPut:i:v:/v
  add
  loadLocal 4
  store
- line 902
+ line 903
  loadLocal 2
  push 48
  add
  loadLocal 0
  store
- line 903
+ line 904
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -23673,53 +24119,53 @@ locals args i info ctxAtPut:i:v:/v ctxAtPut:i:v:/v
  add
  sub
  store
- line 904
+ line 905
  call port-effective-cell 0
  call SysRtVerify>>push: 1
  pop
- line 905
+ line 906
  loadLocal 2
  call SysRtVerify>>push: 1
  pop
- line 906
+ line 907
  pushStr 64697370617463683a
  call st-symbol 1
  push 1
  push 0
  call send! 3
  pop
- line 907
+ line 908
  push 1
  ret 1
 end
-function pcell-new 3 909 921
+function pcell-new 3 910 922
 params port outer imposed
 locals o ctxAtPut:i:v:/v
  alloc 2
- line 915
+ line 916
  pushGlobal ports-used
  push 1
  store
- line 916
+ line 917
  call pcell-class 0
  push 0
  call pcell-class 0
  call class-fixed 1
  call oop-alloc 3
  storeLocal 0
- line 917
+ line 918
  loadLocal 0
  push 24
  add
  loadLocal -3
  store
- line 918
+ line 919
  loadLocal 0
  push 32
  add
  loadLocal -2
  store
- line 919
+ line 920
  loadLocal -1
  jf 1
  pushGlobal st-true
@@ -23735,24 +24181,24 @@ locals o ctxAtPut:i:v:/v
  add
  loadLocal 1
  store
- line 920
+ line 921
  loadLocal 0
  ret 1
 end
-function proc-fresh? 1 922 926
+function proc-fresh? 1 923 927
 params p
 locals
- line 925
+ line 926
  loadLocal -1
  call proc-obj? 1
  jf 2
- line 925
+ line 926
  loadLocal -1
  call proc-state 1
  push 4
  eq
  jf 4
- line 925
+ line 926
  loadLocal -1
  push 24
  add
@@ -23761,7 +24207,7 @@ locals
  and
  not
  jf 6
- line 925
+ line 926
  loadLocal -1
  push 24
  add
@@ -23772,7 +24218,7 @@ locals
  push 1
  eq
  jf 8
- line 925
+ line 926
  loadLocal -1
  push 24
  add
@@ -23801,30 +24247,30 @@ locals
  label 1
  ret 1
 end
-function port-target 1 927 933
+function port-target 1 928 934
 params p
 locals
- line 931
+ line 932
  loadLocal -1
  pushGlobal st-nil
  load
  eq
  jf 1
- line 931
+ line 932
  pushGlobal ip-proc
  load
  ret 1
  label 1
  label 2
- line 932
+ line 933
  loadLocal -1
  ret 1
 end
-function port-prim! 2 934 946
+function port-prim! 2 935 947
 params n argc
 locals rcv p c c2 c3 primReturn:v:/v primReturn:v:/v primReturn:v:/v
  alloc 8
- line 940
+ line 941
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -23840,22 +24286,22 @@ locals rcv p c c2 c3 primReturn:v:/v primReturn:v:/v primReturn:v:/v
  add
  load
  storeLocal 0
- line 941
+ line 942
  loadLocal -2
  push 351
  eq
  jf 1
- line 941
+ line 942
  push 0
  ret 1
  label 1
  label 2
- line 942
+ line 943
  loadLocal -2
  push 352
  eq
  jf 3
- line 942
+ line 943
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -23872,7 +24318,7 @@ locals rcv p c c2 c3 primReturn:v:/v primReturn:v:/v primReturn:v:/v
  load
  call port-target 1
  storeLocal 1
- line 942
+ line 943
  loadLocal 0
  call pcell-class 0
  eq
@@ -23927,11 +24373,11 @@ locals rcv p c c2 c3 primReturn:v:/v primReturn:v:/v primReturn:v:/v
  call proc-fresh? 1
  jf 5
  label 7
- line 942
+ line 943
  push 64
  call gc-ensure! 1
  pop
- line 942
+ line 943
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -23979,7 +24425,7 @@ locals rcv p c c2 c3 primReturn:v:/v primReturn:v:/v primReturn:v:/v
  neq
  call pcell-new 3
  storeLocal 2
- line 942
+ line 943
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -23999,7 +24445,7 @@ locals rcv p c c2 c3 primReturn:v:/v primReturn:v:/v primReturn:v:/v
  loadLocal 2
  call oop-at-put! 3
  pop
- line 942
+ line 943
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -24028,22 +24474,22 @@ locals rcv p c c2 c3 primReturn:v:/v primReturn:v:/v primReturn:v:/v
  ret 1
  label 5
  label 6
- line 942
+ line 943
  push 0
  ret 1
  label 3
  label 4
- line 943
+ line 944
  loadLocal -2
  push 353
  eq
  jf 8
- line 943
+ line 944
  pushGlobal ip-proc
  load
  call proc-port-of 1
  storeLocal 3
- line 943
+ line 944
  loadLocal 0
  call pcell-class 0
  eq
@@ -24077,7 +24523,7 @@ locals rcv p c c2 c3 primReturn:v:/v primReturn:v:/v primReturn:v:/v
  load
  eq
  jf 10
- line 943
+ line 944
  pushGlobal ip-proc
  load
  push 15
@@ -24087,7 +24533,7 @@ locals rcv p c c2 c3 primReturn:v:/v primReturn:v:/v primReturn:v:/v
  load
  call oop-at-put! 3
  pop
- line 943
+ line 944
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -24116,36 +24562,36 @@ locals rcv p c c2 c3 primReturn:v:/v primReturn:v:/v primReturn:v:/v
  ret 1
  label 10
  label 11
- line 943
+ line 944
  push 0
  ret 1
  label 8
  label 9
- line 944
+ line 945
  loadLocal -2
  push 354
  eq
  jf 12
- line 944
+ line 945
  loadLocal 0
  call pcell-class 0
  eq
  jf 14
- line 944
+ line 945
  call port-effective-cell 0
  storeLocal 4
- line 944
+ line 945
  loadLocal 4
  call pcell? 1
  jf 16
- line 944
+ line 945
  loadLocal 4
  push 24
  add
  load
  jump 17
  label 16
- line 944
+ line 945
  pushGlobal st-nil
  load
  label 17
@@ -24165,29 +24611,29 @@ locals rcv p c c2 c3 primReturn:v:/v primReturn:v:/v primReturn:v:/v
  ret 1
  label 14
  label 15
- line 944
+ line 945
  push 0
  ret 1
  label 12
  label 13
- line 945
+ line 946
  pushGlobal prim-unknown
  load
  ret 1
 end
-function SysRtVerify>>isImm: 1 947 951
+function SysRtVerify>>isImm: 1 948 952
 params o
 locals
- line 950
+ line 951
  loadLocal -1
  push 3
  and
  ret 1
 end
-function SysRtVerify>>oopFmt: 1 952 956
+function SysRtVerify>>oopFmt: 1 953 957
 params o
 locals
- line 955
+ line 956
  loadLocal -1
  push 16
  add
@@ -24196,10 +24642,10 @@ locals
  and
  ret 1
 end
-function SysRtVerify>>oopAt:i: 2 957 962
+function SysRtVerify>>oopAt:i: 2 958 963
 params o i
 locals
- line 961
+ line 962
  loadLocal -2
  loadLocal -1
  push 3
@@ -24210,46 +24656,46 @@ locals
  load
  ret 1
 end
-function SysRtVerify>>stBool: 1 963 967
+function SysRtVerify>>stBool: 1 964 968
 params b
 locals
- line 966
+ line 967
  loadLocal -1
  jf 1
- line 966
+ line 967
  pushGlobal st-true
  load
  jump 2
  label 1
- line 966
+ line 967
  pushGlobal st-false
  load
  label 2
  ret 1
 end
-function SysRtVerify>>isPtr: 1 968 972
+function SysRtVerify>>isPtr: 1 969 973
 params o
 locals
- line 971
+ line 972
  loadLocal -1
  push 3
  and
  not
  ret 1
 end
-function SysRtVerify>>isInt: 1 973 977
+function SysRtVerify>>isInt: 1 974 978
 params o
 locals
- line 976
+ line 977
  loadLocal -1
  push 1
  and
  ret 1
 end
-function SysRtVerify>>oopByteAt:i: 2 978 982
+function SysRtVerify>>oopByteAt:i: 2 979 983
 params o i
 locals
- line 981
+ line 982
  loadLocal -2
  push 24
  add
@@ -24258,10 +24704,10 @@ locals
  load8
  ret 1
 end
-function SysRtVerify>>ctxAtPut:i:v: 3 983 989
+function SysRtVerify>>ctxAtPut:i:v: 3 984 990
 params o i v
 locals
- line 988
+ line 989
  loadLocal -3
  loadLocal -2
  push 3
@@ -24274,36 +24720,36 @@ locals
  push 0
  ret 1
 end
-function SysRtVerify>>max:b: 2 990 993
+function SysRtVerify>>max:b: 2 991 994
 params a b
 locals
- line 992
+ line 993
  loadLocal -2
  loadLocal -1
  gt
  jf 1
- line 992
+ line 993
  loadLocal -2
  jump 2
  label 1
- line 992
+ line 993
  loadLocal -1
  label 2
  ret 1
 end
-function SysRtVerify>>intVal: 1 994 998
+function SysRtVerify>>intVal: 1 995 999
 params o
 locals
- line 997
+ line 998
  loadLocal -1
  push 1
  shr
  ret 1
 end
-function SysRtVerify>>arg:i: 2 999 1003
+function SysRtVerify>>arg:i: 2 1000 1004
 params argc i
 locals
- line 1002
+ line 1003
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -24322,10 +24768,10 @@ locals
  load
  ret 1
 end
-function SysRtVerify>>argSlot:i: 2 1004 1007
+function SysRtVerify>>argSlot:i: 2 1005 1008
 params argc i
 locals
- line 1006
+ line 1007
  pushGlobal ip-sp
  load
  loadLocal -2
@@ -24336,10 +24782,10 @@ locals
  sub
  ret 1
 end
-function SysRtVerify>>push: 1 1008 1012
+function SysRtVerify>>push: 1 1009 1013
 params v
 locals
- line 1010
+ line 1011
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -24351,7 +24797,7 @@ locals
  add
  loadLocal -1
  store
- line 1011
+ line 1012
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -24361,10 +24807,10 @@ locals
  push 0
  ret 1
 end
-function SysRtVerify>>oopSize: 1 1013 1017
+function SysRtVerify>>oopSize: 1 1014 1018
 params o
 locals
- line 1016
+ line 1017
  loadLocal -1
  push 16
  add
@@ -24373,27 +24819,27 @@ locals
  shr
  ret 1
 end
-function SysRtVerify>>min:b: 2 1018 1021
+function SysRtVerify>>min:b: 2 1019 1022
 params a b
 locals
- line 1020
+ line 1021
  loadLocal -2
  loadLocal -1
  lt
  jf 1
- line 1020
+ line 1021
  loadLocal -2
  jump 2
  label 1
- line 1020
+ line 1021
  loadLocal -1
  label 2
  ret 1
 end
-function SysRtVerify>>isFloat: 1 1022 1026
+function SysRtVerify>>isFloat: 1 1023 1027
 params o
 locals
- line 1025
+ line 1026
  loadLocal -1
  push 7
  and
@@ -24401,44 +24847,44 @@ locals
  eq
  ret 1
 end
-function SysRtVerify>>oopClass: 1 1027 1032
+function SysRtVerify>>oopClass: 1 1028 1033
 params o
 locals
- line 1031
+ line 1032
  loadLocal -1
  push 3
  and
  push 0
  eq
  jf 1
- line 1031
+ line 1032
  loadLocal -1
  load
  jump 2
  label 1
- line 1031
+ line 1032
  loadLocal -1
  push 1
  and
  push 1
  eq
  jf 3
- line 1031
+ line 1032
  pushGlobal cls-smallint
  load
  jump 4
  label 3
- line 1031
+ line 1032
  pushGlobal cls-smallfloat
  load
  label 4
  label 2
  ret 1
 end
-function SysRtVerify>>oopByteAtPut:i:v: 3 1033 1037
+function SysRtVerify>>oopByteAtPut:i:v: 3 1034 1038
 params o i v
 locals
- line 1036
+ line 1037
  loadLocal -3
  push 24
  add
@@ -24449,10 +24895,10 @@ locals
  push 0
  ret 1
 end
-function SysRtVerify>>stInt: 1 1038 1042
+function SysRtVerify>>stInt: 1 1039 1043
 params n
 locals
- line 1041
+ line 1042
  loadLocal -1
  push 1
  shl
@@ -24460,10 +24906,10 @@ locals
  or
  ret 1
 end
-function SysRtVerify>>primReturn:v: 2 1043 1049
+function SysRtVerify>>primReturn:v: 2 1044 1050
 params argc v
 locals
- line 1046
+ line 1047
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -24472,12 +24918,432 @@ locals
  add
  sub
  store
- line 1047
+ line 1048
  loadLocal -1
  call SysRtVerify>>push: 1
  pop
- line 1048
+ line 1049
  push 1
+ ret 1
+end
+function prim-retire! 2 1117 1122
+params n name
+locals
+ line 1119
+ pushGlobal prim-retired
+ load
+ push 0
+ eq
+ jf 1
+ line 1119
+ pushGlobal prim-retired
+ call vec-new 0
+ store
+ label 1
+ label 2
+ line 1120
+ pushGlobal prim-retired
+ load
+ loadLocal -2
+ call vec-push! 2
+ pop
+ line 1121
+ pushGlobal prim-retired
+ load
+ loadLocal -1
+ call vec-push! 2
+ ret 1
+end
+function rt-measure! 1 1123 1149
+params a
+locals i sp j i2 sp2 j2 i3 n o
+ alloc 9
+ line 1127
+ pushGlobal rt-stack
+ load
+ push 0
+ eq
+ jf 1
+ line 1127
+ pushGlobal rt-stack
+ call vec-new 0
+ store
+ label 1
+ label 2
+ line 1128
+ pushGlobal rt-out
+ load
+ push 0
+ eq
+ jf 3
+ line 1128
+ pushGlobal rt-out
+ call vec-new 0
+ store
+ label 3
+ label 4
+ line 1129
+ pushGlobal rt-seen
+ load
+ push 0
+ eq
+ jf 5
+ line 1129
+ pushGlobal rt-seen
+ call vec-new 0
+ store
+ label 5
+ label 6
+ line 1130
+ pushGlobal rt-seen
+ load
+ push 8
+ add
+ push 0
+ store
+ line 1131
+ pushGlobal rt-mask
+ push 0
+ store
+ line 1132
+ pushGlobal rt-stack
+ load
+ push 8
+ add
+ push 0
+ store
+ line 1133
+ pushGlobal rt-out
+ load
+ push 8
+ add
+ push 0
+ store
+ line 1134
+ pushGlobal rt-bound
+ push 0
+ call hash-new 1
+ store
+ line 1135
+ pushGlobal rt-lref
+ pushStr 4c69676874526566
+ call find-class 1
+ store
+ line 1136
+ push 0
+ storeLocal 0
+ line 1137
+ label 7
+ loadLocal 0
+ loadLocal -1
+ push 16
+ add
+ load
+ push 8
+ shr
+ lt
+ jf 8
+ line 1137
+ loadLocal -1
+ loadLocal 0
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 1
+ line 1137
+ push 0
+ storeLocal 2
+ line 1137
+ label 9
+ loadLocal 2
+ loadLocal 1
+ push 16
+ add
+ load
+ push 8
+ shr
+ lt
+ jf 10
+ line 1137
+ loadLocal 1
+ loadLocal 2
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ loadLocal 0
+ push 1
+ add
+ call rt-bound! 2
+ pop
+ line 1137
+ loadLocal 2
+ push 1
+ add
+ storeLocal 2
+ jump 9
+ label 10
+ line 1137
+ push 0
+ storeLocal 2
+ line 1137
+ label 11
+ loadLocal 2
+ pushGlobal st-procs
+ load
+ push 16
+ add
+ load
+ push 8
+ shr
+ lt
+ jf 12
+ line 1137
+ pushGlobal st-procs
+ load
+ loadLocal 2
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ loadLocal 1
+ push 24
+ add
+ load
+ call rt-vat-proc? 2
+ jf 13
+ line 1137
+ pushGlobal st-procs
+ load
+ loadLocal 2
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ loadLocal 0
+ push 1
+ add
+ call rt-bound! 2
+ pop
+ label 13
+ label 14
+ line 1137
+ loadLocal 2
+ push 1
+ add
+ storeLocal 2
+ jump 11
+ label 12
+ line 1137
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 7
+ label 8
+ line 1138
+ pushGlobal rt-phase
+ push 1
+ store
+ line 1139
+ pushFn rt-root
+ call gc-map-roots! 1
+ pop
+ line 1140
+ call rt-drain! 0
+ pop
+ line 1141
+ pushGlobal rt-phase
+ push 2
+ store
+ line 1142
+ push 0
+ storeLocal 3
+ line 1143
+ label 15
+ loadLocal 3
+ loadLocal -1
+ push 16
+ add
+ load
+ push 8
+ shr
+ lt
+ jf 16
+ line 1143
+ loadLocal -1
+ loadLocal 3
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 4
+ line 1143
+ push 0
+ storeLocal 5
+ line 1143
+ pushGlobal rt-cur
+ loadLocal 3
+ push 1
+ add
+ store
+ line 1143
+ label 17
+ loadLocal 5
+ loadLocal 4
+ push 16
+ add
+ load
+ push 8
+ shr
+ lt
+ jf 18
+ line 1143
+ loadLocal 4
+ loadLocal 5
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ call rt-push! 1
+ pop
+ line 1143
+ loadLocal 5
+ push 1
+ add
+ storeLocal 5
+ jump 17
+ label 18
+ line 1143
+ push 0
+ storeLocal 5
+ line 1143
+ label 19
+ loadLocal 5
+ pushGlobal st-procs
+ load
+ push 16
+ add
+ load
+ push 8
+ shr
+ lt
+ jf 20
+ line 1143
+ pushGlobal st-procs
+ load
+ loadLocal 5
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ loadLocal 4
+ push 24
+ add
+ load
+ call rt-vat-proc? 2
+ jf 21
+ line 1143
+ pushGlobal st-procs
+ load
+ loadLocal 5
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ call rt-push! 1
+ pop
+ label 21
+ label 22
+ line 1143
+ loadLocal 5
+ push 1
+ add
+ storeLocal 5
+ jump 19
+ label 20
+ line 1143
+ pushGlobal rt-out
+ load
+ call rt-drain! 0
+ call vec-push! 2
+ pop
+ line 1143
+ loadLocal 3
+ push 1
+ add
+ storeLocal 3
+ jump 15
+ label 16
+ line 1144
+ pushGlobal rt-bound
+ push 0
+ store
+ line 1145
+ push 0
+ storeLocal 6
+ line 1146
+ pushGlobal rt-seen
+ load
+ push 8
+ add
+ load
+ storeLocal 7
+ line 1147
+ label 23
+ loadLocal 6
+ loadLocal 7
+ lt
+ jf 24
+ line 1147
+ pushGlobal rt-seen
+ load
+ loadLocal 6
+ call vec-get 2
+ storeLocal 8
+ line 1147
+ loadLocal 8
+ push 16
+ add
+ loadLocal 8
+ push 16
+ add
+ load
+ push -17
+ and
+ store
+ line 1147
+ loadLocal 6
+ push 1
+ add
+ storeLocal 6
+ jump 23
+ label 24
+ line 1148
+ pushGlobal rt-seen
+ load
+ push 8
+ add
+ push 0
+ store
+ push 0
  ret 1
 end
 module SysRtPrims
@@ -31415,7 +32281,7 @@ locals p
  ret 1
 end
 module SysRtScreen
-source 17176
+source 36276
 SysModule subclass: SysRtScreen [
   SysRtScreen class >> isPtrArray: o [
     <lisp: 'ptr-array?'>
@@ -31475,6 +32341,7 @@ SysModule subclass: SysRtScreen [
   ]
   SysRtScreen class >> scrPut: cells row: row cx: cx cl: cl cr: cr c: c hi: hi [
     <lisp: 'scr-put!'>
+    <arg: #cells type: 'Oop'>
     (cx >= cl and: [cx < cr]) ifTrue: [^Lisp call: 'oop-at-put!' with: cells with: row + cx with: (self stInt: (c = 0 ifTrue: [65533] ifFalse: [c]) + hi)].
     ^0
   ]
@@ -31525,6 +32392,7 @@ SysModule subclass: SysRtScreen [
   SysRtScreen class >> scrEmit: b cells: cells old: old i: i x: x w: w [
     <lisp: 'scr-emit!'>
     <arg: #cells type: 'Oop'>
+    <arg: #old type: 'Oop'>
     | v code a wide |
     v := self oopAt: cells i: i.
     code := self scrCode: v.
@@ -31755,10 +32623,117 @@ SysModule subclass: SysRtScreen [
   SysRtScreen class >> scrHeight [ <constant> ^1 ]
   SysRtScreen class >> scrWidth [ <constant> ^0 ]
   SysRtScreen class >> fmtPtr [ <constant> ^0 ]
+  SysRtScreen class >> screenText: scr s: s x: x y: y a: a r: r mw: mw pad: pad [
+    <lisp: 'screen-text!'>
+    <arg: #scr type: 'Oop'>
+    <arg: #s type: 'Oop'>
+    <arg: #r type: 'Oop'>
+    ^self screenTextSkip: scr s: s x: x y: y a: a r: r mw: mw pad: pad skip: 0 ell: 1
+  ]
+  SysRtScreen class >> screenTextSkip: scr s: s x: x y: y a: a r: r mw: mw pad: pad skip: skip ell: ell [
+    <lisp: 'screen-text-skip!'>
+    <arg: #scr type: 'Oop'>
+    <arg: #s type: 'Oop'>
+    <arg: #r type: 'Oop'>
+    | w h cells len total i col k lead b cp n cl ct limit hi cr cb tl row b2 cp2 cw cx |
+    w := self intVal: (self oopAt: scr i: self scrWidth).
+    h := self intVal: (self oopAt: scr i: self scrHeight).
+    cells := self oopAt: scr i: self scrCells.
+    len := self oopSize: s.
+    total := Lisp call: 'u8-width-upto' with: s with: (self oopSize: s).
+    i := 0.
+    col := 0.
+    k := 0.
+    lead := 0.
+    [i < len and: [col < skip]] whileTrue: [b := self oopByteAt: s i: i. b < 128 ifTrue: [i := i + 1. col := col + 1] ifFalse: [cp := Lisp call: 'u8-decode' with: s with: i. i := (Lisp at: 'u8-next'). col := col + (Lisp call: 'cp-width' with: cp)]].
+    col > skip ifTrue: [lead := col - skip].
+    n := self max: 0 b: total - skip.
+    cl := self max: 0 b: (self intVal: (self oopAt: r i: 0)).
+    ct := self max: 0 b: (self intVal: (self oopAt: r i: 1)).
+    limit := mw < 0 ifTrue: [n] ifFalse: [pad ifTrue: [mw] ifFalse: [self min: n b: mw]].
+    hi := a * 16777216.
+    cr := self min: w b: (self intVal: (self oopAt: r i: 0)) + (self intVal: (self oopAt: r i: 2)).
+    cb := self min: h b: (self intVal: (self oopAt: r i: 1)) + (self intVal: (self oopAt: r i: 3)).
+    tl := (ell and: [(mw >= 1) and: [n > mw]]) ifTrue: [mw - 1] ifFalse: [limit].
+    row := y * w.
+    (y >= ct and: [y < cb]) ifTrue: [[k < lead and: [k < tl]] whileTrue: [self scrPut: cells row: row cx: x + k cl: cl cr: cr c: 32 hi: hi. k := k + 1]. [k < tl] whileTrue: [i >= len ifTrue: [self scrPut: cells row: row cx: x + k cl: cl cr: cr c: 32 hi: hi. k := k + 1] ifFalse: [b2 := self oopByteAt: s i: i. b2 < 128 ifTrue: [i := i + 1. self scrPut: cells row: row cx: x + k cl: cl cr: cr c: b2 hi: hi. k := k + 1] ifFalse: [cp2 := Lisp call: 'u8-decode' with: s with: i. i := (Lisp at: 'u8-next'). cw := Lisp call: 'cp-width' with: cp2. cx := x + k. cw = 0 ifTrue: [0] ifFalse: [cw = 1 ifTrue: [self scrPut: cells row: row cx: cx cl: cl cr: cr c: cp2 hi: hi. k := k + 1] ifFalse: [((k + 1) < tl and: [(cx >= cl) and: [(cx + 1) < cr]]) ifTrue: [self scrPut: cells row: row cx: cx cl: cl cr: cr c: cp2 hi: hi. self oopAtPut: cells i: (row + cx) + 1 v: (self stInt: self scrCont + hi). k := k + 2] ifFalse: [(k + 1) < tl ifTrue: [self scrPut: cells row: row cx: cx cl: cl cr: cr c: 32 hi: hi. self scrPut: cells row: row cx: cx + 1 cl: cl cr: cr c: 32 hi: hi. k := k + 2] ifFalse: [self scrPut: cells row: row cx: cx cl: cl cr: cr c: 32 hi: hi. k := k + 1]]]]]]]. tl < limit ifTrue: [self scrPut: cells row: row cx: x + tl cl: cl cr: cr c: 8230 hi: hi]].
+    ^x + limit
+  ]
+  SysRtScreen class >> screenRender: scr [
+    <lisp: 'screen-render!'>
+    <arg: #scr type: 'Oop'>
+    | b w h cells old atx aty count pc po i n v x y nc oc j end k |
+    (Lisp at: 'scr-sb') = 0 ifTrue: [Lisp at: 'scr-sb' put: (Lisp call: 'sb-new')].
+    Lisp call: 'sb-reset!' with: (Lisp at: 'scr-sb').
+    b := (Lisp at: 'scr-sb').
+    w := self intVal: (self oopAt: scr i: self scrWidth).
+    h := self intVal: (self oopAt: scr i: self scrHeight).
+    cells := self oopAt: scr i: self scrCells.
+    old := self oopAt: scr i: self scrOld.
+    atx := -1.
+    aty := -1.
+    count := 0.
+    Lisp at: 'scr-cur' put: -1.
+    Lisp call: 'sb-putc!' with: b with: 27.
+    Lisp call: 'sb-puts!' with: b with: '[?25l'.
+    pc := cells + 24.
+    po := old + 24.
+    i := 0.
+    n := w * h.
+    [i < n] whileTrue: [v := Memory at: pc. v ~= (Memory at: po) ifTrue: [x := i rem: w. y := i quo: w. nc := self scrCode: (v as: 'Oop'). oc := self scrCode: ((Memory at: po) as: 'Oop'). (nc = self scrCont or: [(oc = self scrCont) or: [(self isScrWide: nc) or: [self isScrWide: oc]]]) ifTrue: [j := (x > 0 and: [nc = self scrCont or: [oc = self scrCont]]) ifTrue: [i - 1] ifFalse: [i]. end := (y * w) + w. self sbMove: b x: (j rem: w) y: y. [j < end] whileTrue: [k := self scrEmit: b cells: cells old: old i: j x: (j rem: w) w: w. count := count + k. j := j + k]. atx := -1. pc := (cells + 24) + (8 * (end - 1)). po := (old + 24) + (8 * (end - 1)). i := end - 1] ifFalse: [(atx = x and: [aty = y]) not ifTrue: [self sbMove: b x: x y: y]. ((v >> 1) >> 24) ~= (Lisp at: 'scr-cur') ifTrue: [Lisp at: 'scr-cur' put: (v >> 1) >> 24. self sbSgr: b a: (Lisp at: 'scr-cur')]. self sbUtf8: b c: (self screenSafeCp: nc). Memory at: po put: v. count := count + 1. atx := x + 1. aty := y]]. pc := pc + 8. po := po + 8. i := i + 1].
+    (Lisp at: 'scr-cur') ~= -1 ifTrue: [Lisp call: 'sb-putc!' with: b with: 27. Lisp call: 'sb-puts!' with: b with: '[0m'].
+    (self oopAt: scr i: self scrCon) = (Lisp at: 'st-true') ifTrue: [self sbMove: b x: (self intVal: (self oopAt: scr i: self scrCx)) y: (self intVal: (self oopAt: scr i: self scrCy)). Lisp call: 'sb-putc!' with: b with: 27. Lisp call: 'sb-puts!' with: b with: '[?25h'].
+    ^count
+  ]
+  SysRtScreen class >> screenLines: scr arr: arr first: first x: x y: y w: w h: h a: a mark: mark ma: ma r: r skip: skip ell: ell [
+    <lisp: 'screen-lines!'>
+    <arg: #scr type: 'Oop'>
+    <arg: #r type: 'Oop'>
+    <arg: #arr type: 'Oop'>
+    | k empty idx s att |
+    k := 0.
+    empty := Lisp call: 'st-string' with: ''.
+    [k < h] whileTrue: [idx := first + k. s := (idx >= 1 and: [idx <= (self oopSize: arr)]) ifTrue: [self oopAt: arr i: idx - 1] ifFalse: [empty]. att := idx = mark ifTrue: [ma] ifFalse: [a]. (Lisp call: 'bytes-obj?' with: s) ifTrue: [self screenTextSkip: scr s: s x: x y: y + k a: att r: r mw: w pad: 1 skip: skip ell: ell] ifFalse: [self screenTextSkip: scr s: empty x: x y: y + k a: att r: r mw: w pad: 1 skip: 0 ell: 0]. k := k + 1]
+  ]
+  SysRtScreen class >> runPrim5: n argc: argc [
+    <lisp: 'run-prim5!'>
+    | rcv a b v i s x y a2 r mw pad count str arr first x2 y2 w h a3 mark ma r2 skip k col i2 d s2 st out a4 i3 sp line attrs x3 y3 skip2 w2 r3 src x4 y4 r4 r5 v2 k2 k3 s3 a5 i4 j arr2 i5 len ok v3 a6 s4 p j2 c k4 s5 d2 k5 c2 kk m o o2 a7 b2 k6 m2 i6 j3 a8 e c3 p2 k7 cnt s6 arr3 p3 w3 k8 i7 c4 k9 |
+    rcv := self arg: argc i: 0.
+    n caseOf: {[150] -> [a := self arg: argc i: 1. b := self arg: argc i: 2. v := self arg: argc i: 3. ((self isPtrArray: rcv) and: [((Lisp call: 'fixed-of' with: rcv) = 0) and: [(self isInt: a) and: [(self isInt: b) and: [((self isFrozen: rcv) not) and: [((self intVal: a) >= 1) and: [(self intVal: b) <= (self oopSize: rcv)]]]]]]) ifTrue: [i := (self intVal: a) - 1. self barrier: rcv. [i < (self intVal: b)] whileTrue: [self oopAtPut: rcv i: i v: v. i := i + 1]. ^self primReturn: argc v: rcv]. ^0]. [151] -> [s := self arg: argc i: 1. x := self arg: argc i: 2. y := self arg: argc i: 3. a2 := self arg: argc i: 4. r := self arg: argc i: 5. mw := self arg: argc i: 6. pad := self arg: argc i: 7. ((self isScreenOk: rcv) and: [(Lisp call: 'bytes-obj?' with: s) and: [(self isInt: x) and: [(self isInt: y) and: [(self isInt: a2) and: [((self intVal: a2) >= 0) and: [(self isRectOk: r) and: [self isInt: mw]]]]]]]) ifTrue: [^self primReturn: argc v: (self stInt: (self screenText: rcv s: s x: (self intVal: x) y: (self intVal: y) a: (self intVal: a2) r: r mw: (self intVal: mw) pad: pad = (Lisp at: 'st-true')))]. ^0]. [152] -> [(self isScreenOk: rcv) ifTrue: [count := self screenRender: rcv. Lisp call: 'gc-ensure!' with: 64 + (Lisp call: 'sb-len' with: (Lisp at: 'scr-sb')). str := Lisp call: 'st-string' with: (Lisp call: 'sb-str' with: (Lisp at: 'scr-sb')). self oopAtPut: (self arg: argc i: 0) i: self scrLast v: (self stInt: count). ^self primReturn: argc v: str]. ^0]. [154] -> [arr := self arg: argc i: 1. first := self arg: argc i: 2. x2 := self arg: argc i: 3. y2 := self arg: argc i: 4. w := self arg: argc i: 5. h := self arg: argc i: 6. a3 := self arg: argc i: 7. mark := self arg: argc i: 8. ma := self arg: argc i: 9. r2 := self arg: argc i: 10. skip := self arg: argc i: 11. ((self isScreenOk: rcv) and: [(self isPtrArray: arr) and: [((Lisp call: 'fixed-of' with: arr) = 0) and: [(self isInt: first) and: [(self isInt: x2) and: [(self isInt: y2) and: [(self isInt: w) and: [(self isInt: h) and: [(self isInt: a3) and: [(self isInt: mark) and: [(self isInt: ma) and: [(self isInt: skip) and: [((self intVal: a3) >= 0) and: [((self intVal: ma) >= 0) and: [((self intVal: skip) >= 0) and: [self isRectOk: r2]]]]]]]]]]]]]]]) ifTrue: [Lisp call: 'gc-ensure!' with: 64. first := self arg: argc i: 2. x2 := self arg: argc i: 3. y2 := self arg: argc i: 4. w := self arg: argc i: 5. h := self arg: argc i: 6. a3 := self arg: argc i: 7. mark := self arg: argc i: 8. ma := self arg: argc i: 9. skip := self arg: argc i: 11. self screenLines: (self arg: argc i: 0) arr: (self arg: argc i: 1) first: (self intVal: first) x: (self intVal: x2) y: (self intVal: y2) w: (self intVal: w) h: (self intVal: h) a: (self intVal: a3) mark: (self intVal: mark) ma: (self intVal: ma) r: (self arg: argc i: 10) skip: (self intVal: skip) ell: (self arg: argc i: 12) = (Lisp at: 'st-true'). ^self primReturn: argc v: (self arg: argc i: 0)]. ^0]. [155] -> [k := self arg: argc i: 1. ((Lisp call: 'bytes-obj?' with: rcv) and: [self isInt: k]) ifTrue: [^self primReturn: argc v: (self stInt: (Lisp call: 'u8-width-upto' with: rcv with: (self max: (self intVal: k) b: 0)))]. ^0]. [156] -> [col := self arg: argc i: 1. ((Lisp call: 'bytes-obj?' with: rcv) and: [self isInt: col]) ifTrue: [^self primReturn: argc v: (self stInt: (Lisp call: 'u8-byte-at-column' with: rcv with: (self intVal: col)))]. ^0]. [261] -> [i2 := self arg: argc i: 1. d := self arg: argc i: 2. ((Lisp call: 'bytes-obj?' with: rcv) and: [(self isInt: i2) and: [(self isInt: d) and: [((self intVal: i2) >= 0) and: [(self intVal: i2) <= (self oopSize: rcv)]]]]) ifTrue: [^self primReturn: argc v: (self stInt: ((self intVal: d) > 0 ifTrue: [Lisp call: 'u8-next-char' with: rcv with: (self intVal: i2)] ifFalse: [Lisp call: 'u8-prev-char' with: rcv with: (self intVal: i2)]))]. ^0]. [179] -> [s2 := self arg: argc i: 1. st := self arg: argc i: 2. ((Lisp call: 'bytes-obj?' with: s2) and: [(self isInt: st) and: [((self intVal: st) >= 0) and: [(self intVal: st) <= 2]]]) ifTrue: [out := self hlScan: s2 state: (self intVal: st). Lisp call: 'gc-ensure!' with: 64 + (8 * (Memory at: (Lisp at: 'hl-out') + 8)). a4 := Lisp call: 'array-new' with: 1 + (Memory at: (Lisp at: 'hl-out') + 8). i3 := 0. self oopAtPut: a4 i: 0 v: (self stInt: out). [i3 < (Memory at: (Lisp at: 'hl-out') + 8)] whileTrue: [self oopAtPut: a4 i: i3 + 1 v: (self stInt: (Lisp call: 'vec-get' with: (Lisp at: 'hl-out') with: i3)). i3 := i3 + 1]. ^self primReturn: argc v: a4]. ^0]. [180] -> [sp := self arg: argc i: 1. line := self arg: argc i: 2. attrs := self arg: argc i: 3. x3 := self arg: argc i: 4. y3 := self arg: argc i: 5. skip2 := self arg: argc i: 6. w2 := self arg: argc i: 7. r3 := self arg: argc i: 8. ((self isScreenOk: rcv) and: [(self isPtrArray: sp) and: [((Lisp call: 'fixed-of' with: sp) = 0) and: [(Lisp call: 'bytes-obj?' with: line) and: [(self isPtrArray: attrs) and: [((Lisp call: 'fixed-of' with: attrs) = 0) and: [(self isInt: x3) and: [(self isInt: y3) and: [(self isInt: skip2) and: [(self isInt: w2) and: [self isRectOk: r3]]]]]]]]]]) ifTrue: [self screenRecolor: rcv sp: sp line: line attrs: attrs x: (self intVal: x3) y: (self intVal: y3) skip: (self intVal: skip2) w: (self intVal: w2) r: r3. ^self primReturn: argc v: rcv]. ^0]. [271] -> [src := self arg: argc i: 1. x4 := self arg: argc i: 2. y4 := self arg: argc i: 3. r4 := self arg: argc i: 4. ((self isScreenOk: rcv) and: [(self isScreenOk: src) and: [(self isInt: x4) and: [(self isInt: y4) and: [self isRectOk: r4]]]]) ifTrue: [self screenBlit: rcv src: src x: (self intVal: x4) y: (self intVal: y4) r: r4. ^self primReturn: argc v: rcv]. ^0]. [153] -> [r5 := self arg: argc i: 1. v2 := self arg: argc i: 2. ((self isScreenOk: rcv) and: [(self isRectOk: r5) and: [(self isInt: v2) and: [(self intVal: v2) >= 0]]]) ifTrue: [self screenFill: rcv r: r5 v: (self intVal: v2). ^self primReturn: argc v: rcv]. ^0]. [252] -> [k2 := self arg: argc i: 1. ((Lisp call: 'bytes-obj?' with: rcv) and: [self isInt: k2]) ifTrue: [(self intVal: k2) = 1 ifTrue: [^self primReturn: argc v: (self stInt: (Lisp call: 'u8-count' with: rcv))]. (self intVal: k2) = 2 ifTrue: [^self primReturn: argc v: ((Lisp call: 'u8-valid?' with: rcv) ifTrue: [(Lisp at: 'st-true')] ifFalse: [(Lisp at: 'st-false')])]. (self intVal: k2) = 3 ifTrue: [^self primReturn: argc v: ((Lisp call: 'u8-ascii?' with: rcv) ifTrue: [(Lisp at: 'st-true')] ifFalse: [(Lisp at: 'st-false')])]. ^0]. ^0]. [253] -> [(Lisp call: 'bytes-obj?' with: rcv) ifTrue: [k3 := Lisp call: 'u8-count' with: rcv. Lisp call: 'gc-ensure!' with: 64 + (8 * k3). s3 := self arg: argc i: 0. a5 := Lisp call: 'array-new' with: k3. i4 := 0. j := 0. [j < k3] whileTrue: [self oopAtPut: a5 i: j v: (self stInt: (Lisp call: 'u8-decode' with: s3 with: i4)). i4 := (Lisp at: 'u8-next'). j := j + 1]. ^self primReturn: argc v: a5]. ^0]. [254] -> [arr2 := self arg: argc i: 1. ((self isPtrArray: arr2) and: [(Lisp call: 'fixed-of' with: arr2) = 0]) ifTrue: [i5 := 0. len := 0. ok := 1. [ok and: [i5 < (self oopSize: arr2)]] whileTrue: [v3 := self oopAt: arr2 i: i5. ((self isInt: v3) and: [Lisp call: 'cp-valid?' with: (self intVal: v3)]) ifTrue: [len := len + (Lisp call: 'u8-size' with: (self intVal: v3))] ifFalse: [ok := 0]. i5 := i5 + 1]. ok ifTrue: [Lisp call: 'gc-ensure!' with: 64 + len. a6 := self arg: argc i: 1. s4 := Lisp call: 'oop-alloc' with: (Lisp at: 'cls-string') with: self fmtBytes with: len. p := 0. j2 := 0. [j2 < (self oopSize: a6)] whileTrue: [c := self intVal: (self oopAt: a6 i: j2). Lisp call: 'u8-store!' with: (s4 + 24) + p with: c. p := p + (Lisp call: 'u8-size' with: c). j2 := j2 + 1]. ^self primReturn: argc v: s4]. ^0]. ^0]. [#(255 257)] -> [k4 := n = 255 ifTrue: [self arg: argc i: 1] ifFalse: [self stInt: 3]. ((Lisp call: 'bytes-obj?' with: rcv) and: [(self isInt: k4) and: [((self intVal: k4) >= 1) and: [(self intVal: k4) <= 3]]]) ifTrue: [Lisp call: 'gc-ensure!' with: 64 + (self oopSize: rcv). s5 := self arg: argc i: 0. k4 := n = 255 ifTrue: [self arg: argc i: 1] ifFalse: [self stInt: 3]. d2 := Lisp call: 'oop-alloc' with: (Lisp at: 'cls-string') with: self fmtBytes with: (self oopSize: s5). n = 255 ifTrue: [Lisp call: 'u8-case-into!' with: s5 with: d2 with: (self intVal: k4)] ifFalse: [Lisp call: 'u8-reverse-into!' with: s5 with: d2]. ^self primReturn: argc v: d2]. ^0]. [256] -> [k5 := self arg: argc i: 1. ((self isPtr: rcv) and: [((self oopClass: rcv) = (Lisp at: 'cls-character')) and: [(self isInt: (self oopAt: rcv i: 0)) and: [self isInt: k5]]]) ifTrue: [c2 := self intVal: (self oopAt: rcv i: 0). kk := self intVal: k5. (kk = 1 or: [kk = 2]) ifTrue: [m := kk = 1 ifTrue: [Lisp call: 'cp-upper' with: c2] ifFalse: [Lisp call: 'cp-lower' with: c2]. m = c2 ifTrue: [^self primReturn: argc v: rcv]. Lisp call: 'gc-ensure!' with: 64. ^self primReturn: argc v: (Lisp call: 'st-char' with: m)]. kk = 3 ifTrue: [^self primReturn: argc v: ((Lisp call: 'cp-letter?' with: c2) ifTrue: [(Lisp at: 'st-true')] ifFalse: [(Lisp at: 'st-false')])]. kk = 4 ifTrue: [^self primReturn: argc v: ((Lisp call: 'cp-is-upper?' with: c2) ifTrue: [(Lisp at: 'st-true')] ifFalse: [(Lisp at: 'st-false')])]. kk = 5 ifTrue: [^self primReturn: argc v: ((Lisp call: 'cp-is-lower?' with: c2) ifTrue: [(Lisp at: 'st-true')] ifFalse: [(Lisp at: 'st-false')])]. kk = 6 ifTrue: [^self primReturn: argc v: (self stInt: (Lisp call: 'cp-width' with: c2))]. ^0]. ^0]. [260] -> [o := self arg: argc i: 1. ((self isPtr: rcv) and: [(self oopClass: rcv) = (Lisp at: 'cls-character')]) ifTrue: [^self primReturn: argc v: ((o = rcv or: [(self isPtr: o) and: [((self oopClass: o) = (Lisp at: 'cls-character')) and: [(self oopAt: o i: 0) = (self oopAt: rcv i: 0)]]]) ifTrue: [(Lisp at: 'st-true')] ifFalse: [(Lisp at: 'st-false')])]. ^0]. [#(262 263)] -> [o2 := self arg: argc i: 1. ((Lisp call: 'bytes-obj?' with: rcv) and: [Lisp call: 'bytes-obj?' with: o2]) ifTrue: [a7 := self oopSize: rcv. b2 := self oopSize: o2. k6 := 0. m2 := self min: a7 b: b2. n = 262 ifTrue: [[k6 < m2 and: [(self oopByteAt: rcv i: k6) = (self oopByteAt: o2 i: k6)]] whileTrue: [k6 := k6 + 1]] ifFalse: [[k6 < m2 and: [(self oopByteAt: rcv i: (a7 - k6) - 1) = (self oopByteAt: o2 i: (b2 - k6) - 1)]] whileTrue: [k6 := k6 + 1]]. ^self primReturn: argc v: (self stInt: k6)]. ^0]. [264] -> [i6 := self arg: argc i: 1. j3 := self arg: argc i: 2. ((Lisp call: 'bytes-obj?' with: rcv) and: [(self isInt: i6) and: [(self isInt: j3) and: [((self intVal: i6) >= 1) and: [(self intVal: j3) <= (self oopSize: rcv)]]]]) ifTrue: [a8 := (self intVal: i6) - 1. e := self intVal: j3. cnt := a8 < e ifTrue: [c3 := 0. p2 := a8. [p2 < e] whileTrue: [k7 := Memory in: (rcv + 24) + p2 count: e - p2 find: '
+' count: 1. k7 < 0 ifTrue: [p2 := e] ifFalse: [c3 := c3 + 1. p2 := (p2 + k7) + 1]]. c3] ifFalse: [0]. Lisp call: 'gc-ensure!' with: 64 + (8 * cnt). s6 := self arg: argc i: 0. arr3 := Lisp call: 'array-new' with: cnt. p3 := a8. w3 := 0. [w3 < cnt] whileTrue: [k8 := Memory in: (s6 + 24) + p3 count: e - p3 find: '
+' count: 1. self oopAtPut: arr3 i: w3 v: (self stInt: p3 + k8). p3 := (p3 + k8) + 1. w3 := w3 + 1]. ^self primReturn: argc v: arr3]. ^0]. [259] -> [i7 := self arg: argc i: 1. ((Lisp call: 'bytes-obj?' with: rcv) and: [(self isInt: i7) and: [((self intVal: i7) >= 1) and: [(self intVal: i7) <= (self oopSize: rcv)]]]) ifTrue: [c4 := Lisp call: 'u8-decode' with: rcv with: (self intVal: i7) - 1. ^self primReturn: argc v: (self stInt: (c4 * 8) + ((Lisp at: 'u8-next') - ((self intVal: i7) - 1)))]. ^0]. [258] -> [k9 := self arg: argc i: 1. ((Lisp call: 'bytes-obj?' with: rcv) and: [(self isInt: k9) and: [(self intVal: k9) >= 0]]) ifTrue: [^self primReturn: argc v: (self stInt: (Lisp call: 'u8-byte-index' with: rcv with: (self intVal: k9)))]. ^0]} otherwise: [^(Lisp at: 'prim-unknown')]
+  ]
+  SysRtScreen class >> isFrozen: o [
+    <inline>
+    <arg: #o type: 'Oop'>
+    ^(self isPtr: o) and: [(Memory at: o + 16) bitAnd: 8]
+  ]
+  SysRtScreen class >> barrier: o [
+    <inline>
+    <arg: #o type: 'Oop'>
+    ^((Memory at: o + 16) bitAnd: 72) ifTrue: [Lisp call: 'barrier-hit!' with: o] ifFalse: [0]
+  ]
+  SysRtScreen class >> oopAtPut: o i: i v: v [
+    <inline>
+    <barrier>
+    <arg: #o type: 'Oop'>
+    <arg: #v type: 'Oop'>
+    | p |
+    p := o + (24 + (8 * i)).
+    Memory at: p put: v.
+    ^Lisp call: 'wb-at!' with: o with: p with: v
+  ]
+  SysRtScreen class >> fmtBytes [ <constant> ^1 ]
+  SysRtScreen class >> scrLast [ <constant> ^7 ]
+  SysRtScreen class >> scrCon [ <constant> ^6 ]
+  SysRtScreen class >> scrCy [ <constant> ^5 ]
+  SysRtScreen class >> scrCx [ <constant> ^4 ]
+
 ]
 written hl-out
 written ip-sp
 written scr-cur
+written scr-sb
 function ptr-array? 1 2 6
 params o
 locals
@@ -32417,11 +33392,11 @@ locals
  call sb-putc! 2
  ret 1
 end
-function scr-put! 7 58 62
+function scr-put! 7 58 63
 params cells row cx cl cr c hi
 locals stInt:/n
  alloc 1
- line 60
+ line 61
  loadLocal -5
  loadLocal -4
  gte
@@ -32430,7 +33405,7 @@ locals stInt:/n
  loadLocal -3
  lt
  jf 1
- line 60
+ line 61
  loadLocal -7
  loadLocal -6
  loadLocal -5
@@ -32439,11 +33414,11 @@ locals stInt:/n
  push 0
  eq
  jf 3
- line 60
+ line 61
  push 65533
  jump 4
  label 3
- line 60
+ line 61
  loadLocal -2
  label 4
  loadLocal -1
@@ -32458,15 +33433,15 @@ locals stInt:/n
  ret 1
  label 1
  label 2
- line 61
+ line 62
  push 0
  ret 1
 end
-function screen-blit! 5 63 81
+function screen-blit! 5 64 82
 params dst src x y r
 locals w h sw sh dc sc l t rr bb row max:b:/b max:b:/b max:b:/b max:b:/b min:b:/b min:b:/a min:b:/b min:b:/b min:b:/a min:b:/b
  alloc 21
- line 69
+ line 70
  loadLocal -5
  push 24
  add
@@ -32474,7 +33449,7 @@ locals w h sw sh dc sc l t rr bb row max:b:/b max:b:/b max:b:/b max:b:/b min:b:/
  push 1
  shr
  storeLocal 0
- line 70
+ line 71
  loadLocal -5
  push 32
  add
@@ -32482,7 +33457,7 @@ locals w h sw sh dc sc l t rr bb row max:b:/b max:b:/b max:b:/b max:b:/b min:b:/
  push 1
  shr
  storeLocal 1
- line 71
+ line 72
  loadLocal -4
  push 24
  add
@@ -32490,7 +33465,7 @@ locals w h sw sh dc sc l t rr bb row max:b:/b max:b:/b max:b:/b max:b:/b min:b:/
  push 1
  shr
  storeLocal 2
- line 72
+ line 73
  loadLocal -4
  push 32
  add
@@ -32498,19 +33473,19 @@ locals w h sw sh dc sc l t rr bb row max:b:/b max:b:/b max:b:/b max:b:/b min:b:/
  push 1
  shr
  storeLocal 3
- line 73
+ line 74
  loadLocal -5
  push 40
  add
  load
  storeLocal 4
- line 74
+ line 75
  loadLocal -4
  push 40
  add
  load
  storeLocal 5
- line 75
+ line 76
  loadLocal -1
  push 24
  add
@@ -32538,7 +33513,7 @@ locals w h sw sh dc sc l t rr bb row max:b:/b max:b:/b max:b:/b max:b:/b min:b:/
  loadLocal 11
  label 4
  storeLocal 6
- line 76
+ line 77
  loadLocal -1
  push 32
  add
@@ -32566,7 +33541,7 @@ locals w h sw sh dc sc l t rr bb row max:b:/b max:b:/b max:b:/b max:b:/b min:b:/
  loadLocal 13
  label 8
  storeLocal 7
- line 77
+ line 78
  loadLocal -3
  loadLocal 2
  add
@@ -32605,7 +33580,7 @@ locals w h sw sh dc sc l t rr bb row max:b:/b max:b:/b max:b:/b max:b:/b min:b:/
  loadLocal 15
  label 12
  storeLocal 8
- line 78
+ line 79
  loadLocal -2
  loadLocal 3
  add
@@ -32644,21 +33619,21 @@ locals w h sw sh dc sc l t rr bb row max:b:/b max:b:/b max:b:/b max:b:/b min:b:/
  loadLocal 18
  label 16
  storeLocal 9
- line 79
+ line 80
  loadLocal 6
  loadLocal 8
  lt
  jf 17
- line 79
+ line 80
  loadLocal 7
  storeLocal 10
- line 79
+ line 80
  label 19
  loadLocal 10
  loadLocal 9
  lt
  jf 20
- line 79
+ line 80
  loadLocal 4
  push 24
  add
@@ -32691,27 +33666,27 @@ locals w h sw sh dc sc l t rr bb row max:b:/b max:b:/b max:b:/b max:b:/b min:b:/
  sub
  mul
  memCopy
- line 79
+ line 80
  loadLocal 10
  push 1
  add
  storeLocal 10
  jump 19
  label 20
- line 79
+ line 80
  push 0
  ret 1
  label 17
  label 18
- line 80
+ line 81
  push 0
  ret 1
 end
-function screen-fill! 3 82 97
+function screen-fill! 3 83 98
 params scr r v
 locals w h cells sv l t rr bb y p end max:b:/b max:b:/b min:b:/b min:b:/b
  alloc 15
- line 87
+ line 88
  loadLocal -3
  push 24
  add
@@ -32719,7 +33694,7 @@ locals w h cells sv l t rr bb y p end max:b:/b max:b:/b min:b:/b min:b:/b
  push 1
  shr
  storeLocal 0
- line 88
+ line 89
  loadLocal -3
  push 32
  add
@@ -32727,20 +33702,20 @@ locals w h cells sv l t rr bb y p end max:b:/b max:b:/b min:b:/b min:b:/b
  push 1
  shr
  storeLocal 1
- line 89
+ line 90
  loadLocal -3
  push 40
  add
  load
  storeLocal 2
- line 90
+ line 91
  loadLocal -1
  push 1
  shl
  push 1
  or
  storeLocal 3
- line 91
+ line 92
  loadLocal -2
  push 24
  add
@@ -32758,7 +33733,7 @@ locals w h cells sv l t rr bb y p end max:b:/b max:b:/b min:b:/b min:b:/b
  loadLocal 11
  label 2
  storeLocal 4
- line 92
+ line 93
  loadLocal -2
  push 32
  add
@@ -32776,7 +33751,7 @@ locals w h cells sv l t rr bb y p end max:b:/b max:b:/b min:b:/b min:b:/b
  loadLocal 12
  label 4
  storeLocal 5
- line 93
+ line 94
  loadLocal -2
  push 24
  add
@@ -32801,7 +33776,7 @@ locals w h cells sv l t rr bb y p end max:b:/b max:b:/b min:b:/b min:b:/b
  loadLocal 13
  label 6
  storeLocal 6
- line 94
+ line 95
  loadLocal -2
  push 32
  add
@@ -32826,16 +33801,16 @@ locals w h cells sv l t rr bb y p end max:b:/b max:b:/b min:b:/b min:b:/b
  loadLocal 14
  label 8
  storeLocal 7
- line 95
+ line 96
  loadLocal 5
  storeLocal 8
- line 96
+ line 97
  label 9
  loadLocal 8
  loadLocal 7
  lt
  jf 10
- line 96
+ line 97
  loadLocal 2
  push 24
  add
@@ -32848,7 +33823,7 @@ locals w h cells sv l t rr bb y p end max:b:/b max:b:/b min:b:/b min:b:/b
  mul
  add
  storeLocal 9
- line 96
+ line 97
  loadLocal 2
  push 24
  add
@@ -32861,24 +33836,24 @@ locals w h cells sv l t rr bb y p end max:b:/b max:b:/b min:b:/b min:b:/b
  mul
  add
  storeLocal 10
- line 96
+ line 97
  label 11
  loadLocal 9
  loadLocal 10
  lt
  jf 12
- line 96
+ line 97
  loadLocal 9
  loadLocal 3
  store
- line 96
+ line 97
  loadLocal 9
  push 8
  add
  storeLocal 9
  jump 11
  label 12
- line 96
+ line 97
  loadLocal 8
  push 1
  add
@@ -32888,10 +33863,10 @@ locals w h cells sv l t rr bb y p end max:b:/b max:b:/b min:b:/b min:b:/b
  push 0
  ret 1
 end
-function scr-code 1 98 102
+function scr-code 1 99 103
 params v
 locals
- line 101
+ line 102
  loadLocal -1
  push 1
  shr
@@ -32899,15 +33874,15 @@ locals
  and
  ret 1
 end
-function scr-wide? 1 103 106
+function scr-wide? 1 104 107
 params code
 locals
- line 105
+ line 106
  loadLocal -1
  push 4352
  gte
  jf 2
- line 105
+ line 106
  loadLocal -1
  call cp-width 1
  push 2
@@ -32918,11 +33893,11 @@ locals
  label 1
  ret 1
 end
-function scr-emit! 6 107 121
+function scr-emit! 6 108 123
 params b cells old i x w
 locals v code a wide
  alloc 4
- line 111
+ line 113
  loadLocal -5
  loadLocal -3
  push 3
@@ -32932,21 +33907,21 @@ locals v code a wide
  add
  load
  storeLocal 0
- line 112
+ line 114
  loadLocal 0
  push 1
  shr
  push 16777215
  and
  storeLocal 1
- line 113
+ line 115
  loadLocal 0
  push 1
  shr
  push 24
  shr
  storeLocal 2
- line 114
+ line 116
  loadLocal 1
  push 4352
  gte
@@ -32960,24 +33935,24 @@ locals v code a wide
  push 0
  label 1
  storeLocal 3
- line 115
+ line 117
  loadLocal 2
  pushGlobal scr-cur
  load
  neq
  jf 3
- line 115
+ line 117
  pushGlobal scr-cur
  loadLocal 2
  store
- line 115
+ line 117
  loadLocal -6
  loadLocal 2
  call sb-sgr! 2
  pop
  label 3
  label 4
- line 116
+ line 118
  loadLocal 3
  jf 5
  loadLocal -2
@@ -33003,19 +33978,19 @@ locals v code a wide
  push 0
  eq
  jf 5
- line 116
+ line 118
  loadLocal -6
  loadLocal 1
  call screen-safe-cp 1
  call sb-utf8! 2
  pop
- line 116
+ line 118
  loadLocal -4
  loadLocal -3
  loadLocal 0
  call oop-at-put! 3
  pop
- line 116
+ line 118
  loadLocal -4
  loadLocal -3
  push 1
@@ -33032,12 +34007,12 @@ locals v code a wide
  load
  call oop-at-put! 3
  pop
- line 116
+ line 118
  push 2
  ret 1
  label 5
  label 6
- line 117
+ line 119
  loadLocal 3
  jt 9
  loadLocal 1
@@ -33055,27 +34030,10 @@ locals v code a wide
  jf 7
  label 10
  label 9
- line 117
+ line 119
  loadLocal -6
  push 32
  call sb-putc! 2
- pop
- line 117
- loadLocal -4
- loadLocal -3
- loadLocal 0
- call oop-at-put! 3
- pop
- line 117
- push 1
- ret 1
- label 7
- label 8
- line 118
- loadLocal -6
- loadLocal 1
- call screen-safe-cp 1
- call sb-utf8! 2
  pop
  line 119
  loadLocal -4
@@ -33083,14 +34041,31 @@ locals v code a wide
  loadLocal 0
  call oop-at-put! 3
  pop
+ line 119
+ push 1
+ ret 1
+ label 7
+ label 8
  line 120
+ loadLocal -6
+ loadLocal 1
+ call screen-safe-cp 1
+ call sb-utf8! 2
+ pop
+ line 121
+ loadLocal -4
+ loadLocal -3
+ loadLocal 0
+ call oop-at-put! 3
+ pop
+ line 122
  push 1
  ret 1
 end
-function hl-at 2 122 126
+function hl-at 2 124 128
 params s j
 locals
- line 125
+ line 127
  loadLocal -2
  push 24
  add
@@ -33101,15 +34076,15 @@ locals
  load8
  ret 1
 end
-function hl-letter? 1 127 130
+function hl-letter? 1 129 132
 params b
 locals
- line 129
+ line 131
  loadLocal -1
  push 97
  gte
  jf 3
- line 129
+ line 131
  loadLocal -1
  push 122
  lte
@@ -33120,12 +34095,12 @@ locals
  dup
  jt 1
  pop
- line 129
+ line 131
  loadLocal -1
  push 65
  gte
  jf 6
- line 129
+ line 131
  loadLocal -1
  push 90
  lte
@@ -33136,7 +34111,7 @@ locals
  dup
  jt 4
  pop
- line 129
+ line 131
  loadLocal -1
  push 95
  eq
@@ -33144,15 +34119,15 @@ locals
  label 1
  ret 1
 end
-function hl-digit? 1 131 134
+function hl-digit? 1 133 136
 params b
 locals
- line 133
+ line 135
  loadLocal -1
  push 48
  gte
  jf 2
- line 133
+ line 135
  loadLocal -1
  push 57
  lte
@@ -33162,16 +34137,16 @@ locals
  label 1
  ret 1
 end
-function hl-word? 1 135 138
+function hl-word? 1 137 140
 params b
 locals
- line 137
+ line 139
  loadLocal -1
  call hl-letter? 1
  dup
  jt 1
  pop
- line 137
+ line 139
  loadLocal -1
  push 48
  gte
@@ -33186,11 +34161,11 @@ locals
  label 1
  ret 1
 end
-function hl-close-string 2 139 148
+function hl-close-string 2 141 150
 params s i
 locals n j r
  alloc 3
- line 143
+ line 145
  loadLocal -2
  push 16
  add
@@ -33198,15 +34173,15 @@ locals n j r
  push 8
  shr
  storeLocal 0
- line 144
+ line 146
  loadLocal -1
  push 1
  add
  storeLocal 1
- line 145
+ line 147
  push 0
  storeLocal 2
- line 146
+ line 148
  label 1
  loadLocal 2
  push 0
@@ -33216,7 +34191,7 @@ locals n j r
  loadLocal 0
  lte
  jf 2
- line 146
+ line 148
  loadLocal -2
  push 24
  add
@@ -33228,7 +34203,7 @@ locals n j r
  push 39
  eq
  jf 3
- line 146
+ line 148
  loadLocal 1
  loadLocal 0
  lt
@@ -33246,20 +34221,20 @@ locals n j r
  push 39
  eq
  jf 5
- line 146
+ line 148
  loadLocal 1
  push 2
  add
  storeLocal 1
  jump 6
  label 5
- line 146
+ line 148
  loadLocal 1
  storeLocal 2
  label 6
  jump 4
  label 3
- line 146
+ line 148
  loadLocal 1
  push 1
  add
@@ -33267,15 +34242,15 @@ locals n j r
  label 4
  jump 1
  label 2
- line 147
+ line 149
  loadLocal 2
  ret 1
 end
-function hl-close-comment 2 149 158
+function hl-close-comment 2 151 160
 params s i
 locals n j r
  alloc 3
- line 153
+ line 155
  loadLocal -2
  push 16
  add
@@ -33283,15 +34258,15 @@ locals n j r
  push 8
  shr
  storeLocal 0
- line 154
+ line 156
  loadLocal -1
  push 1
  add
  storeLocal 1
- line 155
+ line 157
  push 0
  storeLocal 2
- line 156
+ line 158
  label 1
  loadLocal 2
  push 0
@@ -33301,7 +34276,7 @@ locals n j r
  loadLocal 0
  lte
  jf 2
- line 156
+ line 158
  loadLocal -2
  push 24
  add
@@ -33313,12 +34288,12 @@ locals n j r
  push 34
  eq
  jf 3
- line 156
+ line 158
  loadLocal 1
  storeLocal 2
  jump 4
  label 3
- line 156
+ line 158
  loadLocal 1
  push 1
  add
@@ -33326,15 +34301,15 @@ locals n j r
  label 4
  jump 1
  label 2
- line 157
+ line 159
  loadLocal 2
  ret 1
 end
-function hl-word-end 2 159 167
+function hl-word-end 2 161 169
 params s i
 locals n isHlWord:/b
  alloc 2
- line 163
+ line 165
  loadLocal -2
  push 16
  add
@@ -33342,7 +34317,7 @@ locals n isHlWord:/b
  push 8
  shr
  storeLocal 0
- line 165
+ line 167
  label 1
  loadLocal -1
  loadLocal 0
@@ -33377,22 +34352,22 @@ locals n isHlWord:/b
  label 4
  label 3
  jf 2
- line 165
+ line 167
  loadLocal -1
  push 1
  add
  storeLocal -1
  jump 1
  label 2
- line 166
+ line 168
  loadLocal -1
  ret 1
 end
-function hl-number-end 2 168 177
+function hl-number-end 2 170 179
 params s i
 locals n go b isHlDigit:/b isHlDigit:/b
  alloc 5
- line 172
+ line 174
  loadLocal -2
  push 16
  add
@@ -33400,10 +34375,10 @@ locals n go b isHlDigit:/b isHlDigit:/b
  push 8
  shr
  storeLocal 0
- line 174
+ line 176
  push 1
  storeLocal 1
- line 175
+ line 177
  label 1
  loadLocal 1
  jf 2
@@ -33411,7 +34386,7 @@ locals n go b isHlDigit:/b isHlDigit:/b
  loadLocal 0
  lt
  jf 2
- line 175
+ line 177
  loadLocal -2
  push 24
  add
@@ -33423,7 +34398,7 @@ locals n go b isHlDigit:/b isHlDigit:/b
  add
  load8
  storeLocal 2
- line 175
+ line 177
  loadLocal 2
  call hl-letter? 1
  dup
@@ -33442,14 +34417,14 @@ locals n go b isHlDigit:/b isHlDigit:/b
  label 6
  label 5
  jf 3
- line 175
+ line 177
  loadLocal -1
  push 1
  add
  storeLocal -1
  jump 4
  label 3
- line 175
+ line 177
  loadLocal 2
  push 46
  eq
@@ -33483,14 +34458,14 @@ locals n go b isHlDigit:/b isHlDigit:/b
  push 0
  label 10
  jf 8
- line 175
+ line 177
  loadLocal -1
  push 1
  add
  storeLocal -1
  jump 9
  label 8
- line 175
+ line 177
  loadLocal 2
  push 45
  eq
@@ -33535,14 +34510,14 @@ locals n go b isHlDigit:/b isHlDigit:/b
  push 0
  label 14
  jf 12
- line 175
+ line 177
  loadLocal -1
  push 1
  add
  storeLocal -1
  jump 13
  label 12
- line 175
+ line 177
  push 0
  storeLocal 1
  label 13
@@ -33550,15 +34525,15 @@ locals n go b isHlDigit:/b isHlDigit:/b
  label 4
  jump 1
  label 2
- line 176
+ line 178
  loadLocal -1
  ret 1
 end
-function hl-same? 4 178 183
+function hl-same? 4 180 185
 params s i j w
 locals k ok
  alloc 2
- line 182
+ line 184
  loadLocal -2
  loadLocal -3
  sub
@@ -33568,13 +34543,13 @@ locals k ok
  call strlen 1
  eq
  jf 2
- line 182
+ line 184
  push 0
  storeLocal 0
- line 182
+ line 184
  push 1
  storeLocal 1
- line 182
+ line 184
  label 3
  loadLocal 1
  jf 4
@@ -33584,7 +34559,7 @@ locals k ok
  loadLocal -2
  lte
  jf 4
- line 182
+ line 184
  loadLocal -4
  push 24
  add
@@ -33601,19 +34576,19 @@ locals k ok
  load8
  neq
  jf 5
- line 182
+ line 184
  push 0
  storeLocal 1
  label 5
  label 6
- line 182
+ line 184
  loadLocal 0
  push 1
  add
  storeLocal 0
  jump 3
  label 4
- line 182
+ line 184
  loadLocal 1
  jump 1
  label 2
@@ -33621,10 +34596,10 @@ locals k ok
  label 1
  ret 1
 end
-function hl-pseudo? 3 184 188
+function hl-pseudo? 3 186 190
 params s i j
 locals
- line 187
+ line 189
  loadLocal -3
  loadLocal -2
  loadLocal -1
@@ -33633,7 +34608,7 @@ locals
  dup
  jt 1
  pop
- line 187
+ line 189
  loadLocal -3
  loadLocal -2
  loadLocal -1
@@ -33642,7 +34617,7 @@ locals
  dup
  jt 2
  pop
- line 187
+ line 189
  loadLocal -3
  loadLocal -2
  loadLocal -1
@@ -33651,7 +34626,7 @@ locals
  dup
  jt 3
  pop
- line 187
+ line 189
  loadLocal -3
  loadLocal -2
  loadLocal -1
@@ -33660,7 +34635,7 @@ locals
  dup
  jt 4
  pop
- line 187
+ line 189
  loadLocal -3
  loadLocal -2
  loadLocal -1
@@ -33669,7 +34644,7 @@ locals
  dup
  jt 5
  pop
- line 187
+ line 189
  loadLocal -3
  loadLocal -2
  loadLocal -1
@@ -33682,52 +34657,52 @@ locals
  label 1
  ret 1
 end
-function hl-emit! 3 189 194
+function hl-emit! 3 191 196
 params i j k
 locals
- line 191
+ line 193
  pushGlobal hl-out
  load
  loadLocal -3
  call vec-push! 2
  pop
- line 192
+ line 194
  pushGlobal hl-out
  load
  loadLocal -2
  call vec-push! 2
  pop
- line 193
+ line 195
  pushGlobal hl-out
  load
  loadLocal -1
  call vec-push! 2
  ret 1
 end
-function hl-scan! 2 195 208
+function hl-scan! 2 197 210
 params s state
 locals n i out stop c k b j k2 c2 c3 c4 c5
  alloc 13
- line 199
+ line 201
  pushGlobal hl-out
  load
  push 0
  eq
  jf 1
- line 199
+ line 201
  pushGlobal hl-out
  call vec-new 0
  store
  label 1
  label 2
- line 200
+ line 202
  pushGlobal hl-out
  load
  push 8
  add
  push 0
  store
- line 201
+ line 203
  loadLocal -2
  push 16
  add
@@ -33735,61 +34710,61 @@ locals n i out stop c k b j k2 c2 c3 c4 c5
  push 8
  shr
  storeLocal 0
- line 202
+ line 204
  push 1
  storeLocal 1
- line 203
+ line 205
  push 0
  storeLocal 2
- line 204
+ line 206
  push 0
  storeLocal 3
- line 205
+ line 207
  loadLocal -1
  push 0
  gt
  jf 3
- line 205
+ line 207
  loadLocal -1
  push 1
  eq
  jf 5
- line 205
+ line 207
  loadLocal -2
  push 0
  call hl-close-comment 2
  jump 6
  label 5
- line 205
+ line 207
  loadLocal -2
  push 0
  call hl-close-string 2
  label 6
  storeLocal 4
- line 205
+ line 207
  loadLocal -1
  push 1
  eq
  jf 7
- line 205
+ line 207
  push 2
  jump 8
  label 7
- line 205
+ line 207
  push 1
  label 8
  storeLocal 5
- line 205
+ line 207
  loadLocal 4
  push 0
  eq
  jf 9
- line 205
+ line 207
  loadLocal 0
  push 0
  gt
  jf 11
- line 205
+ line 207
  push 1
  loadLocal 0
  loadLocal 5
@@ -33797,21 +34772,21 @@ locals n i out stop c k b j k2 c2 c3 c4 c5
  pop
  label 11
  label 12
- line 205
+ line 207
  loadLocal -1
  storeLocal 2
- line 205
+ line 207
  push 1
  storeLocal 3
  jump 10
  label 9
- line 205
+ line 207
  push 1
  loadLocal 4
  loadLocal 5
  call hl-emit! 3
  pop
- line 205
+ line 207
  loadLocal 4
  push 1
  add
@@ -33819,7 +34794,7 @@ locals n i out stop c k b j k2 c2 c3 c4 c5
  label 10
  label 3
  label 4
- line 206
+ line 208
  label 13
  loadLocal 3
  jt 14
@@ -33827,7 +34802,7 @@ locals n i out stop c k b j k2 c2 c3 c4 c5
  loadLocal 0
  lte
  jf 14
- line 206
+ line 208
  loadLocal -2
  push 24
  add
@@ -33837,87 +34812,87 @@ locals n i out stop c k b j k2 c2 c3 c4 c5
  add
  load8
  storeLocal 6
- line 206
+ line 208
  loadLocal 1
  storeLocal 7
- line 206
+ line 208
  push 0
  storeLocal 8
- line 206
+ line 208
  loadLocal 6
  push 39
  eq
  jf 15
- line 206
+ line 208
  loadLocal -2
  loadLocal 1
  call hl-close-string 2
  storeLocal 9
- line 206
+ line 208
  loadLocal 9
  push 0
  eq
  jf 17
- line 206
+ line 208
  loadLocal 0
  storeLocal 7
- line 206
+ line 208
  push 2
  storeLocal 2
  jump 18
  label 17
- line 206
+ line 208
  loadLocal 9
  storeLocal 7
  label 18
- line 206
+ line 208
  push 1
  storeLocal 8
  jump 16
  label 15
- line 206
+ line 208
  loadLocal 6
  push 34
  eq
  jf 19
- line 206
+ line 208
  loadLocal -2
  loadLocal 1
  call hl-close-comment 2
  storeLocal 10
- line 206
+ line 208
  loadLocal 10
  push 0
  eq
  jf 21
- line 206
+ line 208
  loadLocal 0
  storeLocal 7
- line 206
+ line 208
  push 1
  storeLocal 2
  jump 22
  label 21
- line 206
+ line 208
  loadLocal 10
  storeLocal 7
  label 22
- line 206
+ line 208
  push 2
  storeLocal 8
  jump 20
  label 19
- line 206
+ line 208
  loadLocal 6
  push 36
  eq
  jf 23
- line 206
+ line 208
  loadLocal 1
  push 1
  add
  storeLocal 7
- line 206
+ line 208
  label 25
  loadLocal 7
  loadLocal 0
@@ -33942,34 +34917,34 @@ locals n i out stop c k b j k2 c2 c3 c4 c5
  push 192
  lt
  jf 26
- line 206
+ line 208
  loadLocal 7
  push 1
  add
  storeLocal 7
  jump 25
  label 26
- line 206
+ line 208
  loadLocal 7
  loadLocal 0
  gt
  jf 27
- line 206
+ line 208
  loadLocal 0
  storeLocal 7
  label 27
  label 28
- line 206
+ line 208
  push 3
  storeLocal 8
  jump 24
  label 23
- line 206
+ line 208
  loadLocal 6
  push 35
  eq
  jf 29
- line 206
+ line 208
  label 31
  loadLocal 7
  loadLocal 0
@@ -34009,19 +34984,19 @@ locals n i out stop c k b j k2 c2 c3 c4 c5
  eq
  jf 32
  label 33
- line 206
+ line 208
  loadLocal 7
  push 1
  add
  storeLocal 7
  jump 31
  label 32
- line 206
+ line 208
  push 4
  storeLocal 8
  jump 30
  label 29
- line 206
+ line 208
  loadLocal 6
  push 48
  gte
@@ -34034,26 +35009,26 @@ locals n i out stop c k b j k2 c2 c3 c4 c5
  push 0
  label 39
  jf 37
- line 206
+ line 208
  loadLocal -2
  loadLocal 1
  call hl-number-end 2
  storeLocal 7
- line 206
+ line 208
  push 5
  storeLocal 8
  jump 38
  label 37
- line 206
+ line 208
  loadLocal 6
  call hl-letter? 1
  jf 41
- line 206
+ line 208
  loadLocal -2
  loadLocal 1
  call hl-word-end 2
  storeLocal 7
- line 206
+ line 208
  loadLocal 7
  loadLocal 0
  lt
@@ -34091,28 +35066,28 @@ locals n i out stop c k b j k2 c2 c3 c4 c5
  neq
  jf 43
  label 45
- line 206
+ line 208
  loadLocal 7
  push 1
  add
  storeLocal 7
- line 206
+ line 208
  push 6
  storeLocal 8
  jump 44
  label 43
- line 206
+ line 208
  loadLocal -2
  loadLocal 1
  loadLocal 7
  call hl-pseudo? 3
  jf 46
- line 206
+ line 208
  push 7
  storeLocal 8
  jump 47
  label 46
- line 206
+ line 208
  loadLocal 6
  push 65
  gte
@@ -34121,7 +35096,7 @@ locals n i out stop c k b j k2 c2 c3 c4 c5
  push 90
  lte
  jf 48
- line 206
+ line 208
  push 8
  storeLocal 8
  label 48
@@ -34130,17 +35105,17 @@ locals n i out stop c k b j k2 c2 c3 c4 c5
  label 44
  jump 42
  label 41
- line 206
+ line 208
  loadLocal 6
  push 94
  eq
  jf 50
- line 206
+ line 208
  push 9
  storeLocal 8
  jump 51
  label 50
- line 206
+ line 208
  loadLocal 6
  push 61
  eq
@@ -34177,17 +35152,17 @@ locals n i out stop c k b j k2 c2 c3 c4 c5
  push 62
  eq
  jf 52
- line 206
+ line 208
  loadLocal 1
  push 2
  add
  storeLocal 7
- line 206
+ line 208
  push 9
  storeLocal 8
  jump 53
  label 52
- line 206
+ line 208
  loadLocal 6
  push 58
  eq
@@ -34209,22 +35184,22 @@ locals n i out stop c k b j k2 c2 c3 c4 c5
  push 61
  eq
  jf 54
- line 206
+ line 208
  loadLocal 1
  push 1
  add
  storeLocal 7
- line 206
+ line 208
  push 9
  storeLocal 8
  jump 55
  label 54
- line 206
+ line 208
  loadLocal 6
  push 10
  eq
  jf 56
- line 206
+ line 208
  push 10
  storeLocal 8
  label 56
@@ -34238,12 +35213,12 @@ locals n i out stop c k b j k2 c2 c3 c4 c5
  label 24
  label 20
  label 16
- line 206
+ line 208
  loadLocal 8
  push 0
  gt
  jf 58
- line 206
+ line 208
  loadLocal 1
  loadLocal 7
  loadLocal 8
@@ -34251,22 +35226,22 @@ locals n i out stop c k b j k2 c2 c3 c4 c5
  pop
  label 58
  label 59
- line 206
+ line 208
  loadLocal 7
  push 1
  add
  storeLocal 1
  jump 13
  label 14
- line 207
+ line 209
  loadLocal 2
  ret 1
 end
-function screen-recolor! 9 209 230
+function screen-recolor! 9 211 232
 params scr sp line attrs x y skip w r
 locals sw sh cells rx ry n k pos col len rx2 i j kind att a c cp c2 cp2 c3 e hi px idx min:b:/b min:b:/b
  alloc 27
- line 217
+ line 219
  loadLocal -9
  push 24
  add
@@ -34274,7 +35249,7 @@ locals sw sh cells rx ry n k pos col len rx2 i j kind att a c cp c2 cp2 c3 e hi 
  push 1
  shr
  storeLocal 0
- line 218
+ line 220
  loadLocal -9
  push 32
  add
@@ -34282,13 +35257,13 @@ locals sw sh cells rx ry n k pos col len rx2 i j kind att a c cp c2 cp2 c3 e hi 
  push 1
  shr
  storeLocal 1
- line 219
+ line 221
  loadLocal -9
  push 40
  add
  load
  storeLocal 2
- line 220
+ line 222
  loadLocal -1
  push 24
  add
@@ -34296,7 +35271,7 @@ locals sw sh cells rx ry n k pos col len rx2 i j kind att a c cp c2 cp2 c3 e hi 
  push 1
  shr
  storeLocal 3
- line 221
+ line 223
  loadLocal -1
  push 32
  add
@@ -34304,7 +35279,7 @@ locals sw sh cells rx ry n k pos col len rx2 i j kind att a c cp c2 cp2 c3 e hi 
  push 1
  shr
  storeLocal 4
- line 222
+ line 224
  loadLocal -8
  push 16
  add
@@ -34312,16 +35287,16 @@ locals sw sh cells rx ry n k pos col len rx2 i j kind att a c cp c2 cp2 c3 e hi 
  push 8
  shr
  storeLocal 5
- line 223
+ line 225
  push 1
  storeLocal 6
- line 224
+ line 226
  push 0
  storeLocal 7
- line 225
+ line 227
  push 0
  storeLocal 8
- line 226
+ line 228
  loadLocal -7
  push 16
  add
@@ -34329,7 +35304,7 @@ locals sw sh cells rx ry n k pos col len rx2 i j kind att a c cp c2 cp2 c3 e hi 
  push 8
  shr
  storeLocal 9
- line 227
+ line 229
  loadLocal 3
  loadLocal -1
  push 40
@@ -34349,7 +35324,7 @@ locals sw sh cells rx ry n k pos col len rx2 i j kind att a c cp c2 cp2 c3 e hi 
  loadLocal 25
  label 2
  storeLocal 10
- line 228
+ line 230
  loadLocal -4
  loadLocal 4
  gte
@@ -34373,7 +35348,7 @@ locals sw sh cells rx ry n k pos col len rx2 i j kind att a c cp c2 cp2 c3 e hi 
  loadLocal 1
  lt
  jf 3
- line 228
+ line 230
  label 5
  loadLocal 6
  push 2
@@ -34381,7 +35356,7 @@ locals sw sh cells rx ry n k pos col len rx2 i j kind att a c cp c2 cp2 c3 e hi 
  loadLocal 5
  lt
  jf 6
- line 228
+ line 230
  loadLocal -8
  loadLocal 6
  push 3
@@ -34391,7 +35366,7 @@ locals sw sh cells rx ry n k pos col len rx2 i j kind att a c cp c2 cp2 c3 e hi 
  add
  load
  storeLocal 11
- line 228
+ line 230
  loadLocal -8
  loadLocal 6
  push 1
@@ -34403,7 +35378,7 @@ locals sw sh cells rx ry n k pos col len rx2 i j kind att a c cp c2 cp2 c3 e hi 
  add
  load
  storeLocal 12
- line 228
+ line 230
  loadLocal -8
  loadLocal 6
  push 2
@@ -34415,7 +35390,7 @@ locals sw sh cells rx ry n k pos col len rx2 i j kind att a c cp c2 cp2 c3 e hi 
  add
  load
  storeLocal 13
- line 228
+ line 230
  loadLocal 11
  push 1
  and
@@ -34465,7 +35440,7 @@ locals sw sh cells rx ry n k pos col len rx2 i j kind att a c cp c2 cp2 c3 e hi 
  loadLocal 7
  gte
  jf 7
- line 228
+ line 230
  loadLocal -6
  loadLocal 13
  push 1
@@ -34479,10 +35454,10 @@ locals sw sh cells rx ry n k pos col len rx2 i j kind att a c cp c2 cp2 c3 e hi 
  add
  load
  storeLocal 14
- line 228
+ line 230
  push 0
  storeLocal 15
- line 228
+ line 230
  label 9
  loadLocal 7
  loadLocal 11
@@ -34492,7 +35467,7 @@ locals sw sh cells rx ry n k pos col len rx2 i j kind att a c cp c2 cp2 c3 e hi 
  sub
  lt
  jf 10
- line 228
+ line 230
  loadLocal -7
  push 24
  add
@@ -34500,45 +35475,45 @@ locals sw sh cells rx ry n k pos col len rx2 i j kind att a c cp c2 cp2 c3 e hi 
  add
  load8
  storeLocal 16
- line 228
+ line 230
  loadLocal 16
  push 128
  lt
  jf 11
- line 228
+ line 230
  loadLocal 8
  push 1
  add
  storeLocal 8
- line 228
+ line 230
  loadLocal 7
  push 1
  add
  storeLocal 7
  jump 12
  label 11
- line 228
+ line 230
  loadLocal -7
  loadLocal 7
  call u8-decode 2
  storeLocal 17
- line 228
+ line 230
  loadLocal 8
  loadLocal 17
  call cp-width 1
  add
  storeLocal 8
- line 228
+ line 230
  pushGlobal u8-next
  load
  storeLocal 7
  label 12
  jump 9
  label 10
- line 228
+ line 230
  loadLocal 8
  storeLocal 15
- line 228
+ line 230
  label 13
  loadLocal 7
  loadLocal 12
@@ -34546,7 +35521,7 @@ locals sw sh cells rx ry n k pos col len rx2 i j kind att a c cp c2 cp2 c3 e hi 
  shr
  lt
  jf 14
- line 228
+ line 230
  loadLocal -7
  push 24
  add
@@ -34554,42 +35529,42 @@ locals sw sh cells rx ry n k pos col len rx2 i j kind att a c cp c2 cp2 c3 e hi 
  add
  load8
  storeLocal 18
- line 228
+ line 230
  loadLocal 18
  push 128
  lt
  jf 15
- line 228
+ line 230
  loadLocal 8
  push 1
  add
  storeLocal 8
- line 228
+ line 230
  loadLocal 7
  push 1
  add
  storeLocal 7
  jump 16
  label 15
- line 228
+ line 230
  loadLocal -7
  loadLocal 7
  call u8-decode 2
  storeLocal 19
- line 228
+ line 230
  loadLocal 8
  loadLocal 19
  call cp-width 1
  add
  storeLocal 8
- line 228
+ line 230
  pushGlobal u8-next
  load
  storeLocal 7
  label 16
  jump 13
  label 14
- line 228
+ line 230
  loadLocal 14
  push 1
  and
@@ -34606,7 +35581,7 @@ locals sw sh cells rx ry n k pos col len rx2 i j kind att a c cp c2 cp2 c3 e hi 
  push 1073741824
  lt
  jf 17
- line 228
+ line 230
  loadLocal 15
  loadLocal -3
  gt
@@ -34617,7 +35592,7 @@ locals sw sh cells rx ry n k pos col len rx2 i j kind att a c cp c2 cp2 c3 e hi 
  loadLocal -3
  label 20
  storeLocal 20
- line 228
+ line 230
  loadLocal -3
  loadLocal -2
  add
@@ -34632,27 +35607,27 @@ locals sw sh cells rx ry n k pos col len rx2 i j kind att a c cp c2 cp2 c3 e hi 
  loadLocal 26
  label 22
  storeLocal 21
- line 228
+ line 230
  loadLocal 14
  push 1
  shr
  push 16777216
  mul
  storeLocal 22
- line 228
+ line 230
  label 23
  loadLocal 20
  loadLocal 21
  lt
  jf 24
- line 228
+ line 230
  loadLocal -5
  loadLocal 20
  loadLocal -3
  sub
  add
  storeLocal 23
- line 228
+ line 230
  loadLocal 23
  loadLocal 3
  gte
@@ -34665,14 +35640,14 @@ locals sw sh cells rx ry n k pos col len rx2 i j kind att a c cp c2 cp2 c3 e hi 
  loadLocal 10
  lt
  jf 25
- line 228
+ line 230
  loadLocal -4
  loadLocal 0
  mul
  loadLocal 23
  add
  storeLocal 24
- line 228
+ line 230
  loadLocal 2
  loadLocal 24
  loadLocal 2
@@ -34697,7 +35672,7 @@ locals sw sh cells rx ry n k pos col len rx2 i j kind att a c cp c2 cp2 c3 e hi 
  pop
  label 25
  label 26
- line 228
+ line 230
  loadLocal 20
  push 1
  add
@@ -34708,35 +35683,35 @@ locals sw sh cells rx ry n k pos col len rx2 i j kind att a c cp c2 cp2 c3 e hi 
  label 18
  label 7
  label 8
- line 228
+ line 230
  loadLocal 6
  push 3
  add
  storeLocal 6
  jump 5
  label 6
- line 228
+ line 230
  push 0
  ret 1
  label 3
  label 4
- line 229
+ line 231
  push 0
  ret 1
 end
-function SysRtScreen>>isImm: 1 231 235
+function SysRtScreen>>isImm: 1 233 237
 params o
 locals
- line 234
+ line 236
  loadLocal -1
  push 3
  and
  ret 1
 end
-function SysRtScreen>>oopFmt: 1 236 240
+function SysRtScreen>>oopFmt: 1 238 242
 params o
 locals
- line 239
+ line 241
  loadLocal -1
  push 16
  add
@@ -34745,10 +35720,10 @@ locals
  and
  ret 1
 end
-function SysRtScreen>>oopAt:i: 2 241 246
+function SysRtScreen>>oopAt:i: 2 243 248
 params o i
 locals
- line 245
+ line 247
  loadLocal -2
  loadLocal -1
  push 3
@@ -34759,46 +35734,46 @@ locals
  load
  ret 1
 end
-function SysRtScreen>>stBool: 1 247 251
+function SysRtScreen>>stBool: 1 249 253
 params b
 locals
- line 250
+ line 252
  loadLocal -1
  jf 1
- line 250
+ line 252
  pushGlobal st-true
  load
  jump 2
  label 1
- line 250
+ line 252
  pushGlobal st-false
  load
  label 2
  ret 1
 end
-function SysRtScreen>>isPtr: 1 252 256
+function SysRtScreen>>isPtr: 1 254 258
 params o
 locals
- line 255
+ line 257
  loadLocal -1
  push 3
  and
  not
  ret 1
 end
-function SysRtScreen>>isInt: 1 257 261
+function SysRtScreen>>isInt: 1 259 263
 params o
 locals
- line 260
+ line 262
  loadLocal -1
  push 1
  and
  ret 1
 end
-function SysRtScreen>>oopByteAt:i: 2 262 266
+function SysRtScreen>>oopByteAt:i: 2 264 268
 params o i
 locals
- line 265
+ line 267
  loadLocal -2
  push 24
  add
@@ -34807,10 +35782,10 @@ locals
  load8
  ret 1
 end
-function SysRtScreen>>ctxAtPut:i:v: 3 267 273
+function SysRtScreen>>ctxAtPut:i:v: 3 269 275
 params o i v
 locals
- line 272
+ line 274
  loadLocal -3
  loadLocal -2
  push 3
@@ -34823,36 +35798,36 @@ locals
  push 0
  ret 1
 end
-function SysRtScreen>>max:b: 2 274 277
+function SysRtScreen>>max:b: 2 276 279
 params a b
 locals
- line 276
+ line 278
  loadLocal -2
  loadLocal -1
  gt
  jf 1
- line 276
+ line 278
  loadLocal -2
  jump 2
  label 1
- line 276
+ line 278
  loadLocal -1
  label 2
  ret 1
 end
-function SysRtScreen>>intVal: 1 278 282
+function SysRtScreen>>intVal: 1 280 284
 params o
 locals
- line 281
+ line 283
  loadLocal -1
  push 1
  shr
  ret 1
 end
-function SysRtScreen>>arg:i: 2 283 287
+function SysRtScreen>>arg:i: 2 285 289
 params argc i
 locals
- line 286
+ line 288
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -34871,10 +35846,10 @@ locals
  load
  ret 1
 end
-function SysRtScreen>>argSlot:i: 2 288 291
+function SysRtScreen>>argSlot:i: 2 290 293
 params argc i
 locals
- line 290
+ line 292
  pushGlobal ip-sp
  load
  loadLocal -2
@@ -34885,10 +35860,10 @@ locals
  sub
  ret 1
 end
-function SysRtScreen>>push: 1 292 296
+function SysRtScreen>>push: 1 294 298
 params v
 locals
- line 294
+ line 296
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -34900,7 +35875,7 @@ locals
  add
  loadLocal -1
  store
- line 295
+ line 297
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -34910,10 +35885,10 @@ locals
  push 0
  ret 1
 end
-function SysRtScreen>>oopSize: 1 297 301
+function SysRtScreen>>oopSize: 1 299 303
 params o
 locals
- line 300
+ line 302
  loadLocal -1
  push 16
  add
@@ -34922,27 +35897,27 @@ locals
  shr
  ret 1
 end
-function SysRtScreen>>min:b: 2 302 305
+function SysRtScreen>>min:b: 2 304 307
 params a b
 locals
- line 304
+ line 306
  loadLocal -2
  loadLocal -1
  lt
  jf 1
- line 304
+ line 306
  loadLocal -2
  jump 2
  label 1
- line 304
+ line 306
  loadLocal -1
  label 2
  ret 1
 end
-function SysRtScreen>>isFloat: 1 306 310
+function SysRtScreen>>isFloat: 1 308 312
 params o
 locals
- line 309
+ line 311
  loadLocal -1
  push 7
  and
@@ -34950,44 +35925,44 @@ locals
  eq
  ret 1
 end
-function SysRtScreen>>oopClass: 1 311 316
+function SysRtScreen>>oopClass: 1 313 318
 params o
 locals
- line 315
+ line 317
  loadLocal -1
  push 3
  and
  push 0
  eq
  jf 1
- line 315
+ line 317
  loadLocal -1
  load
  jump 2
  label 1
- line 315
+ line 317
  loadLocal -1
  push 1
  and
  push 1
  eq
  jf 3
- line 315
+ line 317
  pushGlobal cls-smallint
  load
  jump 4
  label 3
- line 315
+ line 317
  pushGlobal cls-smallfloat
  load
  label 4
  label 2
  ret 1
 end
-function SysRtScreen>>oopByteAtPut:i:v: 3 317 321
+function SysRtScreen>>oopByteAtPut:i:v: 3 319 323
 params o i v
 locals
- line 320
+ line 322
  loadLocal -3
  push 24
  add
@@ -34998,10 +35973,10 @@ locals
  push 0
  ret 1
 end
-function SysRtScreen>>stInt: 1 322 326
+function SysRtScreen>>stInt: 1 324 328
 params n
 locals
- line 325
+ line 327
  loadLocal -1
  push 1
  shl
@@ -35009,10 +35984,10 @@ locals
  or
  ret 1
 end
-function SysRtScreen>>primReturn:v: 2 327 333
+function SysRtScreen>>primReturn:v: 2 329 335
 params argc v
 locals
- line 330
+ line 332
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -35021,16 +35996,4871 @@ locals
  add
  sub
  store
- line 331
+ line 333
  loadLocal -1
  call SysRtScreen>>push: 1
  pop
- line 332
+ line 334
  push 1
  ret 1
 end
+function screen-text! 8 342 348
+params scr s x y a r mw pad
+locals
+ line 347
+ loadLocal -8
+ loadLocal -7
+ loadLocal -6
+ loadLocal -5
+ loadLocal -4
+ loadLocal -3
+ loadLocal -2
+ loadLocal -1
+ push 0
+ push 1
+ call screen-text-skip! 10
+ ret 1
+end
+function screen-text-skip! 10 349 377
+params scr s x y a r mw pad skip ell
+locals w h cells len total i col k lead b cp n cl ct limit hi cr cb tl row b2 cp2 cw cx max:b:/b max:b:/b max:b:/b min:b:/b min:b:/b oopAtPut:i:v:/v oopAtPut:i:v:/p
+ alloc 31
+ line 355
+ loadLocal -10
+ push 24
+ add
+ load
+ push 1
+ shr
+ storeLocal 0
+ line 356
+ loadLocal -10
+ push 32
+ add
+ load
+ push 1
+ shr
+ storeLocal 1
+ line 357
+ loadLocal -10
+ push 40
+ add
+ load
+ storeLocal 2
+ line 358
+ loadLocal -9
+ push 16
+ add
+ load
+ push 8
+ shr
+ storeLocal 3
+ line 359
+ loadLocal -9
+ loadLocal -9
+ push 16
+ add
+ load
+ push 8
+ shr
+ call u8-width-upto 2
+ storeLocal 4
+ line 360
+ push 0
+ storeLocal 5
+ line 361
+ push 0
+ storeLocal 6
+ line 362
+ push 0
+ storeLocal 7
+ line 363
+ push 0
+ storeLocal 8
+ line 364
+ label 1
+ loadLocal 5
+ loadLocal 3
+ lt
+ jf 2
+ loadLocal 6
+ loadLocal -2
+ lt
+ jf 2
+ line 364
+ loadLocal -9
+ push 24
+ add
+ loadLocal 5
+ add
+ load8
+ storeLocal 9
+ line 364
+ loadLocal 9
+ push 128
+ lt
+ jf 3
+ line 364
+ loadLocal 5
+ push 1
+ add
+ storeLocal 5
+ line 364
+ loadLocal 6
+ push 1
+ add
+ storeLocal 6
+ jump 4
+ label 3
+ line 364
+ loadLocal -9
+ loadLocal 5
+ call u8-decode 2
+ storeLocal 10
+ line 364
+ pushGlobal u8-next
+ load
+ storeLocal 5
+ line 364
+ loadLocal 6
+ loadLocal 10
+ call cp-width 1
+ add
+ storeLocal 6
+ label 4
+ jump 1
+ label 2
+ line 365
+ loadLocal 6
+ loadLocal -2
+ gt
+ jf 5
+ line 365
+ loadLocal 6
+ loadLocal -2
+ sub
+ storeLocal 8
+ label 5
+ label 6
+ line 366
+ loadLocal 4
+ loadLocal -2
+ sub
+ storeLocal 24
+ push 0
+ loadLocal 24
+ gt
+ jf 7
+ push 0
+ jump 8
+ label 7
+ loadLocal 24
+ label 8
+ storeLocal 11
+ line 367
+ loadLocal -5
+ push 24
+ add
+ load
+ push 1
+ shr
+ storeLocal 25
+ push 0
+ loadLocal 25
+ gt
+ jf 9
+ push 0
+ jump 10
+ label 9
+ loadLocal 25
+ label 10
+ storeLocal 12
+ line 368
+ loadLocal -5
+ push 32
+ add
+ load
+ push 1
+ shr
+ storeLocal 26
+ push 0
+ loadLocal 26
+ gt
+ jf 11
+ push 0
+ jump 12
+ label 11
+ loadLocal 26
+ label 12
+ storeLocal 13
+ line 369
+ loadLocal -4
+ push 0
+ lt
+ jf 13
+ line 369
+ loadLocal 11
+ jump 14
+ label 13
+ line 369
+ loadLocal -3
+ jf 15
+ line 369
+ loadLocal -4
+ jump 16
+ label 15
+ line 369
+ loadLocal 11
+ loadLocal -4
+ lt
+ jf 17
+ loadLocal 11
+ jump 18
+ label 17
+ loadLocal -4
+ label 18
+ label 16
+ label 14
+ storeLocal 14
+ line 370
+ loadLocal -6
+ push 16777216
+ mul
+ storeLocal 15
+ line 371
+ loadLocal -5
+ push 24
+ add
+ load
+ push 1
+ shr
+ loadLocal -5
+ push 40
+ add
+ load
+ push 1
+ shr
+ add
+ storeLocal 27
+ loadLocal 0
+ loadLocal 27
+ lt
+ jf 19
+ loadLocal 0
+ jump 20
+ label 19
+ loadLocal 27
+ label 20
+ storeLocal 16
+ line 372
+ loadLocal -5
+ push 32
+ add
+ load
+ push 1
+ shr
+ loadLocal -5
+ push 48
+ add
+ load
+ push 1
+ shr
+ add
+ storeLocal 28
+ loadLocal 1
+ loadLocal 28
+ lt
+ jf 21
+ loadLocal 1
+ jump 22
+ label 21
+ loadLocal 28
+ label 22
+ storeLocal 17
+ line 373
+ loadLocal -1
+ jf 23
+ loadLocal -4
+ push 1
+ gte
+ jf 23
+ loadLocal 11
+ loadLocal -4
+ gt
+ jf 23
+ line 373
+ loadLocal -4
+ push 1
+ sub
+ jump 24
+ label 23
+ line 373
+ loadLocal 14
+ label 24
+ storeLocal 18
+ line 374
+ loadLocal -7
+ loadLocal 0
+ mul
+ storeLocal 19
+ line 375
+ loadLocal -7
+ loadLocal 13
+ gte
+ jf 25
+ loadLocal -7
+ loadLocal 17
+ lt
+ jf 25
+ line 375
+ label 27
+ loadLocal 7
+ loadLocal 8
+ lt
+ jf 28
+ loadLocal 7
+ loadLocal 18
+ lt
+ jf 28
+ line 375
+ loadLocal 2
+ loadLocal 19
+ loadLocal -8
+ loadLocal 7
+ add
+ loadLocal 12
+ loadLocal 16
+ push 32
+ loadLocal 15
+ call scr-put! 7
+ pop
+ line 375
+ loadLocal 7
+ push 1
+ add
+ storeLocal 7
+ jump 27
+ label 28
+ line 375
+ label 29
+ loadLocal 7
+ loadLocal 18
+ lt
+ jf 30
+ line 375
+ loadLocal 5
+ loadLocal 3
+ gte
+ jf 31
+ line 375
+ loadLocal 2
+ loadLocal 19
+ loadLocal -8
+ loadLocal 7
+ add
+ loadLocal 12
+ loadLocal 16
+ push 32
+ loadLocal 15
+ call scr-put! 7
+ pop
+ line 375
+ loadLocal 7
+ push 1
+ add
+ storeLocal 7
+ jump 32
+ label 31
+ line 375
+ loadLocal -9
+ push 24
+ add
+ loadLocal 5
+ add
+ load8
+ storeLocal 20
+ line 375
+ loadLocal 20
+ push 128
+ lt
+ jf 33
+ line 375
+ loadLocal 5
+ push 1
+ add
+ storeLocal 5
+ line 375
+ loadLocal 2
+ loadLocal 19
+ loadLocal -8
+ loadLocal 7
+ add
+ loadLocal 12
+ loadLocal 16
+ loadLocal 20
+ loadLocal 15
+ call scr-put! 7
+ pop
+ line 375
+ loadLocal 7
+ push 1
+ add
+ storeLocal 7
+ jump 34
+ label 33
+ line 375
+ loadLocal -9
+ loadLocal 5
+ call u8-decode 2
+ storeLocal 21
+ line 375
+ pushGlobal u8-next
+ load
+ storeLocal 5
+ line 375
+ loadLocal 21
+ call cp-width 1
+ storeLocal 22
+ line 375
+ loadLocal -8
+ loadLocal 7
+ add
+ storeLocal 23
+ line 375
+ loadLocal 22
+ push 0
+ eq
+ jf 35
+ line 375
+ jump 36
+ label 35
+ line 375
+ loadLocal 22
+ push 1
+ eq
+ jf 37
+ line 375
+ loadLocal 2
+ loadLocal 19
+ loadLocal 23
+ loadLocal 12
+ loadLocal 16
+ loadLocal 21
+ loadLocal 15
+ call scr-put! 7
+ pop
+ line 375
+ loadLocal 7
+ push 1
+ add
+ storeLocal 7
+ jump 38
+ label 37
+ line 375
+ loadLocal 7
+ push 1
+ add
+ loadLocal 18
+ lt
+ jf 39
+ loadLocal 23
+ loadLocal 12
+ gte
+ jf 39
+ loadLocal 23
+ push 1
+ add
+ loadLocal 16
+ lt
+ jf 39
+ line 375
+ loadLocal 2
+ loadLocal 19
+ loadLocal 23
+ loadLocal 12
+ loadLocal 16
+ loadLocal 21
+ loadLocal 15
+ call scr-put! 7
+ pop
+ line 375
+ push 0
+ loadLocal 15
+ add
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 29
+ push 0
+ storeLocal 30
+ loadLocal 2
+ push 24
+ push 8
+ loadLocal 19
+ loadLocal 23
+ add
+ push 1
+ add
+ mul
+ add
+ add
+ storeLocal 30
+ loadLocal 30
+ loadLocal 29
+ store
+ loadLocal 2
+ loadLocal 30
+ loadLocal 29
+ call wb-at! 3
+ pop
+ line 375
+ loadLocal 7
+ push 2
+ add
+ storeLocal 7
+ jump 40
+ label 39
+ line 375
+ loadLocal 7
+ push 1
+ add
+ loadLocal 18
+ lt
+ jf 41
+ line 375
+ loadLocal 2
+ loadLocal 19
+ loadLocal 23
+ loadLocal 12
+ loadLocal 16
+ push 32
+ loadLocal 15
+ call scr-put! 7
+ pop
+ line 375
+ loadLocal 2
+ loadLocal 19
+ loadLocal 23
+ push 1
+ add
+ loadLocal 12
+ loadLocal 16
+ push 32
+ loadLocal 15
+ call scr-put! 7
+ pop
+ line 375
+ loadLocal 7
+ push 2
+ add
+ storeLocal 7
+ jump 42
+ label 41
+ line 375
+ loadLocal 2
+ loadLocal 19
+ loadLocal 23
+ loadLocal 12
+ loadLocal 16
+ push 32
+ loadLocal 15
+ call scr-put! 7
+ pop
+ line 375
+ loadLocal 7
+ push 1
+ add
+ storeLocal 7
+ label 42
+ label 40
+ label 38
+ label 36
+ label 34
+ label 32
+ jump 29
+ label 30
+ line 375
+ loadLocal 18
+ loadLocal 14
+ lt
+ jf 43
+ line 375
+ loadLocal 2
+ loadLocal 19
+ loadLocal -8
+ loadLocal 18
+ add
+ loadLocal 12
+ loadLocal 16
+ push 8230
+ loadLocal 15
+ call scr-put! 7
+ pop
+ label 43
+ label 44
+ label 25
+ label 26
+ line 376
+ loadLocal -8
+ loadLocal 14
+ add
+ ret 1
+end
+function screen-render! 1 378 403
+params scr
+locals b w h cells old atx aty count pc po i n v x y nc oc j end k
+ alloc 20
+ line 382
+ pushGlobal scr-sb
+ load
+ push 0
+ eq
+ jf 1
+ line 382
+ pushGlobal scr-sb
+ call sb-new 0
+ store
+ label 1
+ label 2
+ line 383
+ pushGlobal scr-sb
+ load
+ call sb-reset! 1
+ pop
+ line 384
+ pushGlobal scr-sb
+ load
+ storeLocal 0
+ line 385
+ loadLocal -1
+ push 24
+ add
+ load
+ push 1
+ shr
+ storeLocal 1
+ line 386
+ loadLocal -1
+ push 32
+ add
+ load
+ push 1
+ shr
+ storeLocal 2
+ line 387
+ loadLocal -1
+ push 40
+ add
+ load
+ storeLocal 3
+ line 388
+ loadLocal -1
+ push 48
+ add
+ load
+ storeLocal 4
+ line 389
+ push -1
+ storeLocal 5
+ line 390
+ push -1
+ storeLocal 6
+ line 391
+ push 0
+ storeLocal 7
+ line 392
+ pushGlobal scr-cur
+ push -1
+ store
+ line 393
+ loadLocal 0
+ push 27
+ call sb-putc! 2
+ pop
+ line 394
+ loadLocal 0
+ pushStr 5b3f32356c
+ call sb-puts! 2
+ pop
+ line 395
+ loadLocal 3
+ push 24
+ add
+ storeLocal 8
+ line 396
+ loadLocal 4
+ push 24
+ add
+ storeLocal 9
+ line 397
+ push 0
+ storeLocal 10
+ line 398
+ loadLocal 1
+ loadLocal 2
+ mul
+ storeLocal 11
+ line 399
+ label 3
+ loadLocal 10
+ loadLocal 11
+ lt
+ jf 4
+ line 399
+ loadLocal 8
+ load
+ storeLocal 12
+ line 399
+ loadLocal 12
+ loadLocal 9
+ load
+ neq
+ jf 5
+ line 399
+ loadLocal 10
+ loadLocal 1
+ mod
+ storeLocal 13
+ line 399
+ loadLocal 10
+ loadLocal 1
+ div
+ storeLocal 14
+ line 399
+ loadLocal 12
+ push 1
+ shr
+ push 16777215
+ and
+ storeLocal 15
+ line 399
+ loadLocal 9
+ load
+ push 1
+ shr
+ push 16777215
+ and
+ storeLocal 16
+ line 399
+ loadLocal 15
+ push 0
+ eq
+ jt 9
+ loadLocal 16
+ push 0
+ eq
+ jt 10
+ loadLocal 15
+ push 4352
+ gte
+ jf 13
+ loadLocal 15
+ call cp-width 1
+ push 2
+ eq
+ jump 12
+ label 13
+ push 0
+ label 12
+ jt 11
+ loadLocal 16
+ push 4352
+ gte
+ jf 15
+ loadLocal 16
+ call cp-width 1
+ push 2
+ eq
+ jump 14
+ label 15
+ push 0
+ label 14
+ jf 7
+ label 11
+ label 10
+ label 9
+ line 399
+ loadLocal 13
+ push 0
+ gt
+ jf 16
+ loadLocal 15
+ push 0
+ eq
+ jt 18
+ loadLocal 16
+ push 0
+ eq
+ jf 16
+ label 18
+ line 399
+ loadLocal 10
+ push 1
+ sub
+ jump 17
+ label 16
+ line 399
+ loadLocal 10
+ label 17
+ storeLocal 17
+ line 399
+ loadLocal 14
+ loadLocal 1
+ mul
+ loadLocal 1
+ add
+ storeLocal 18
+ line 399
+ loadLocal 0
+ loadLocal 17
+ loadLocal 1
+ mod
+ loadLocal 14
+ call sb-move! 3
+ pop
+ line 399
+ label 19
+ loadLocal 17
+ loadLocal 18
+ lt
+ jf 20
+ line 399
+ loadLocal 0
+ loadLocal 3
+ loadLocal 4
+ loadLocal 17
+ loadLocal 17
+ loadLocal 1
+ mod
+ loadLocal 1
+ call scr-emit! 6
+ storeLocal 19
+ line 399
+ loadLocal 7
+ loadLocal 19
+ add
+ storeLocal 7
+ line 399
+ loadLocal 17
+ loadLocal 19
+ add
+ storeLocal 17
+ jump 19
+ label 20
+ line 399
+ push -1
+ storeLocal 5
+ line 399
+ loadLocal 3
+ push 24
+ add
+ push 8
+ loadLocal 18
+ push 1
+ sub
+ mul
+ add
+ storeLocal 8
+ line 399
+ loadLocal 4
+ push 24
+ add
+ push 8
+ loadLocal 18
+ push 1
+ sub
+ mul
+ add
+ storeLocal 9
+ line 399
+ loadLocal 18
+ push 1
+ sub
+ storeLocal 10
+ jump 8
+ label 7
+ line 399
+ loadLocal 5
+ loadLocal 13
+ eq
+ jf 23
+ loadLocal 6
+ loadLocal 14
+ eq
+ jt 21
+ label 23
+ line 399
+ loadLocal 0
+ loadLocal 13
+ loadLocal 14
+ call sb-move! 3
+ pop
+ label 21
+ label 22
+ line 399
+ loadLocal 12
+ push 1
+ shr
+ push 24
+ shr
+ pushGlobal scr-cur
+ load
+ neq
+ jf 24
+ line 399
+ pushGlobal scr-cur
+ loadLocal 12
+ push 1
+ shr
+ push 24
+ shr
+ store
+ line 399
+ loadLocal 0
+ pushGlobal scr-cur
+ load
+ call sb-sgr! 2
+ pop
+ label 24
+ label 25
+ line 399
+ loadLocal 0
+ loadLocal 15
+ call screen-safe-cp 1
+ call sb-utf8! 2
+ pop
+ line 399
+ loadLocal 9
+ loadLocal 12
+ store
+ line 399
+ loadLocal 7
+ push 1
+ add
+ storeLocal 7
+ line 399
+ loadLocal 13
+ push 1
+ add
+ storeLocal 5
+ line 399
+ loadLocal 14
+ storeLocal 6
+ label 8
+ label 5
+ label 6
+ line 399
+ loadLocal 8
+ push 8
+ add
+ storeLocal 8
+ line 399
+ loadLocal 9
+ push 8
+ add
+ storeLocal 9
+ line 399
+ loadLocal 10
+ push 1
+ add
+ storeLocal 10
+ jump 3
+ label 4
+ line 400
+ pushGlobal scr-cur
+ load
+ push -1
+ neq
+ jf 26
+ line 400
+ loadLocal 0
+ push 27
+ call sb-putc! 2
+ pop
+ line 400
+ loadLocal 0
+ pushStr 5b306d
+ call sb-puts! 2
+ pop
+ label 26
+ label 27
+ line 401
+ loadLocal -1
+ push 72
+ add
+ load
+ pushGlobal st-true
+ load
+ eq
+ jf 28
+ line 401
+ loadLocal 0
+ loadLocal -1
+ push 56
+ add
+ load
+ push 1
+ shr
+ loadLocal -1
+ push 64
+ add
+ load
+ push 1
+ shr
+ call sb-move! 3
+ pop
+ line 401
+ loadLocal 0
+ push 27
+ call sb-putc! 2
+ pop
+ line 401
+ loadLocal 0
+ pushStr 5b3f323568
+ call sb-puts! 2
+ pop
+ label 28
+ label 29
+ line 402
+ loadLocal 7
+ ret 1
+end
+function screen-lines! 13 404 413
+params scr arr first x y w h a mark ma r skip ell
+locals k empty idx s att
+ alloc 5
+ line 410
+ push 0
+ storeLocal 0
+ line 411
+ pushStr 
+ call st-string 1
+ storeLocal 1
+ line 412
+ label 1
+ loadLocal 0
+ loadLocal -7
+ lt
+ jf 2
+ line 412
+ loadLocal -11
+ loadLocal 0
+ add
+ storeLocal 2
+ line 412
+ loadLocal 2
+ push 1
+ gte
+ jf 3
+ loadLocal 2
+ loadLocal -12
+ push 16
+ add
+ load
+ push 8
+ shr
+ lte
+ jf 3
+ line 412
+ loadLocal -12
+ loadLocal 2
+ push 1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ jump 4
+ label 3
+ line 412
+ loadLocal 1
+ label 4
+ storeLocal 3
+ line 412
+ loadLocal 2
+ loadLocal -5
+ eq
+ jf 5
+ line 412
+ loadLocal -4
+ jump 6
+ label 5
+ line 412
+ loadLocal -6
+ label 6
+ storeLocal 4
+ line 412
+ loadLocal 3
+ call bytes-obj? 1
+ jf 7
+ line 412
+ loadLocal -13
+ loadLocal 3
+ loadLocal -10
+ loadLocal -9
+ loadLocal 0
+ add
+ loadLocal 4
+ loadLocal -3
+ loadLocal -8
+ push 1
+ loadLocal -2
+ loadLocal -1
+ call screen-text-skip! 10
+ pop
+ jump 8
+ label 7
+ line 412
+ loadLocal -13
+ loadLocal 1
+ loadLocal -10
+ loadLocal -9
+ loadLocal 0
+ add
+ loadLocal 4
+ loadLocal -3
+ loadLocal -8
+ push 1
+ push 0
+ push 0
+ call screen-text-skip! 10
+ pop
+ label 8
+ line 412
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ push 0
+ ret 1
+end
+function run-prim5! 2 414 421
+params n argc
+locals rcv a b v i s x y a2 r mw pad count str arr first x2 y2 w h a3 mark ma r2 skip k col i2 d s2 st out a4 i3 sp line attrs x3 y3 skip2 w2 r3 src x4 y4 r4 r5 v2 k2 k3 s3 a5 i4 j arr2 i5 len ok v3 a6 s4 p j2 c k4 s5 d2 k5 c2 kk m o o2 a7 b2 k6 m2 i6 j3 a8 e c3 p2 k7 cnt s6 arr3 p3 w3 k8 i7 c4 k9 oopAtPut:i:v:/p primReturn:v:/v stInt:/n oopAtPut:i:v:/o oopAtPut:i:v:/v oopAtPut:i:v:/p primReturn:v:/v primReturn:v:/v stInt:/n max:b:/a primReturn:v:/v stInt:/n primReturn:v:/v stInt:/n oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/i oopAtPut:i:v:/v stInt:/n oopAtPut:i:v:/p primReturn:v:/v stInt:/n primReturn:v:/v primReturn:v:/v oopAtPut:i:v:/v stInt:/n oopAtPut:i:v:/p primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/v stInt:/n primReturn:v:/v oopAtPut:i:v:/v oopAtPut:i:v:/p primReturn:v:/v primReturn:v:/v stInt:/n
+ alloc 132
+ line 417
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 0
+ line 418
+ loadLocal -2
+ jumpTable 272
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 1
+ jump 2
+ jump 3
+ jump 11
+ jump 4
+ jump 5
+ jump 6
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 8
+ jump 9
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 12
+ jump 13
+ jump 14
+ jump 15
+ jump 16
+ jump 15
+ jump 21
+ jump 20
+ jump 17
+ jump 7
+ jump 18
+ jump 18
+ jump 19
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 23
+ jump 10
+ label 23
+ line 420
+ pushGlobal prim-unknown
+ load
+ ret 1
+ label 1
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 1
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 2
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 2
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 3
+ line 418
+ loadLocal 0
+ push 3
+ and
+ not
+ jf 27
+ loadLocal 0
+ push 16
+ add
+ load
+ push 3
+ and
+ push 0
+ eq
+ jump 26
+ label 27
+ push 0
+ label 26
+ jf 24
+ loadLocal 0
+ call fixed-of 1
+ push 0
+ eq
+ jf 24
+ loadLocal 1
+ push 1
+ and
+ jf 24
+ loadLocal 2
+ push 1
+ and
+ jf 24
+ loadLocal 0
+ push 3
+ and
+ not
+ jf 29
+ loadLocal 0
+ push 16
+ add
+ load
+ push 8
+ and
+ jump 28
+ label 29
+ push 0
+ label 28
+ jt 24
+ loadLocal 1
+ push 1
+ shr
+ push 1
+ gte
+ jf 24
+ loadLocal 2
+ push 1
+ shr
+ loadLocal 0
+ push 16
+ add
+ load
+ push 8
+ shr
+ lte
+ jf 24
+ line 418
+ loadLocal 1
+ push 1
+ shr
+ push 1
+ sub
+ storeLocal 4
+ line 418
+ loadLocal 0
+ push 16
+ add
+ load
+ push 72
+ and
+ jf 30
+ loadLocal 0
+ call barrier-hit! 1
+ pop
+ jump 31
+ label 30
+ label 31
+ line 418
+ label 32
+ loadLocal 4
+ loadLocal 2
+ push 1
+ shr
+ lt
+ jf 33
+ line 418
+ push 0
+ storeLocal 93
+ loadLocal 0
+ push 24
+ push 8
+ loadLocal 4
+ mul
+ add
+ add
+ storeLocal 93
+ loadLocal 93
+ loadLocal 3
+ store
+ loadLocal 0
+ loadLocal 93
+ loadLocal 3
+ call wb-at! 3
+ pop
+ line 418
+ loadLocal 4
+ push 1
+ add
+ storeLocal 4
+ jump 32
+ label 33
+ line 418
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 0
+ call SysRtScreen>>push: 1
+ pop
+ push 1
+ ret 1
+ label 24
+ label 25
+ line 418
+ push 0
+ ret 1
+ label 2
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 5
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 6
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 2
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 7
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 3
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 8
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 4
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 9
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 5
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 10
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 6
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 11
+ line 418
+ loadLocal 0
+ call screen-ok? 1
+ jf 34
+ loadLocal 5
+ call bytes-obj? 1
+ jf 34
+ loadLocal 6
+ push 1
+ and
+ jf 34
+ loadLocal 7
+ push 1
+ and
+ jf 34
+ loadLocal 8
+ push 1
+ and
+ jf 34
+ loadLocal 8
+ push 1
+ shr
+ push 0
+ gte
+ jf 34
+ loadLocal 9
+ call rect-ok? 1
+ jf 34
+ loadLocal 10
+ push 1
+ and
+ jf 34
+ line 418
+ loadLocal 0
+ loadLocal 5
+ loadLocal 6
+ push 1
+ shr
+ loadLocal 7
+ push 1
+ shr
+ loadLocal 8
+ push 1
+ shr
+ loadLocal 9
+ loadLocal 10
+ push 1
+ shr
+ loadLocal 11
+ pushGlobal st-true
+ load
+ eq
+ call screen-text! 8
+ storeLocal 95
+ loadLocal 95
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 94
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 94
+ call SysRtScreen>>push: 1
+ pop
+ push 1
+ ret 1
+ label 34
+ label 35
+ line 418
+ push 0
+ ret 1
+ label 3
+ line 418
+ loadLocal 0
+ call screen-ok? 1
+ jf 36
+ line 418
+ loadLocal 0
+ call screen-render! 1
+ storeLocal 12
+ line 418
+ push 64
+ pushGlobal scr-sb
+ load
+ call sb-len 1
+ add
+ call gc-ensure! 1
+ pop
+ line 418
+ pushGlobal scr-sb
+ load
+ call sb-str 1
+ call st-string 1
+ storeLocal 13
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 96
+ loadLocal 12
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 97
+ push 0
+ storeLocal 98
+ loadLocal 96
+ push 80
+ add
+ storeLocal 98
+ loadLocal 98
+ loadLocal 97
+ store
+ loadLocal 96
+ loadLocal 98
+ loadLocal 97
+ call wb-at! 3
+ pop
+ line 418
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 13
+ call SysRtScreen>>push: 1
+ pop
+ push 1
+ ret 1
+ label 36
+ label 37
+ line 418
+ push 0
+ ret 1
+ label 4
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 14
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 15
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 2
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 16
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 3
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 17
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 4
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 18
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 5
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 19
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 6
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 20
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 7
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 21
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 8
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 22
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 9
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 23
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 10
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 24
+ line 418
+ loadLocal 0
+ call screen-ok? 1
+ jf 38
+ loadLocal 14
+ push 3
+ and
+ not
+ jf 41
+ loadLocal 14
+ push 16
+ add
+ load
+ push 3
+ and
+ push 0
+ eq
+ jump 40
+ label 41
+ push 0
+ label 40
+ jf 38
+ loadLocal 14
+ call fixed-of 1
+ push 0
+ eq
+ jf 38
+ loadLocal 15
+ push 1
+ and
+ jf 38
+ loadLocal 16
+ push 1
+ and
+ jf 38
+ loadLocal 17
+ push 1
+ and
+ jf 38
+ loadLocal 18
+ push 1
+ and
+ jf 38
+ loadLocal 19
+ push 1
+ and
+ jf 38
+ loadLocal 20
+ push 1
+ and
+ jf 38
+ loadLocal 21
+ push 1
+ and
+ jf 38
+ loadLocal 22
+ push 1
+ and
+ jf 38
+ loadLocal 24
+ push 1
+ and
+ jf 38
+ loadLocal 20
+ push 1
+ shr
+ push 0
+ gte
+ jf 38
+ loadLocal 22
+ push 1
+ shr
+ push 0
+ gte
+ jf 38
+ loadLocal 24
+ push 1
+ shr
+ push 0
+ gte
+ jf 38
+ loadLocal 23
+ call rect-ok? 1
+ jf 38
+ line 418
+ push 64
+ call gc-ensure! 1
+ pop
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 15
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 2
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 16
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 3
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 17
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 4
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 18
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 5
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 19
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 6
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 20
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 7
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 21
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 8
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 22
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 10
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 24
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ loadLocal 15
+ push 1
+ shr
+ loadLocal 16
+ push 1
+ shr
+ loadLocal 17
+ push 1
+ shr
+ loadLocal 18
+ push 1
+ shr
+ loadLocal 19
+ push 1
+ shr
+ loadLocal 20
+ push 1
+ shr
+ loadLocal 21
+ push 1
+ shr
+ loadLocal 22
+ push 1
+ shr
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 9
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ loadLocal 24
+ push 1
+ shr
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 11
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ pushGlobal st-true
+ load
+ eq
+ call screen-lines! 13
+ pop
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 99
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 99
+ call SysRtScreen>>push: 1
+ pop
+ push 1
+ ret 1
+ label 38
+ label 39
+ line 418
+ push 0
+ ret 1
+ label 5
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 25
+ line 418
+ loadLocal 0
+ call bytes-obj? 1
+ jf 42
+ loadLocal 25
+ push 1
+ and
+ jf 42
+ line 418
+ loadLocal 0
+ loadLocal 25
+ push 1
+ shr
+ storeLocal 102
+ loadLocal 102
+ push 0
+ gt
+ jf 44
+ loadLocal 102
+ jump 45
+ label 44
+ push 0
+ label 45
+ call u8-width-upto 2
+ storeLocal 101
+ loadLocal 101
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 100
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 100
+ call SysRtScreen>>push: 1
+ pop
+ push 1
+ ret 1
+ label 42
+ label 43
+ line 418
+ push 0
+ ret 1
+ label 6
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 26
+ line 418
+ loadLocal 0
+ call bytes-obj? 1
+ jf 46
+ loadLocal 26
+ push 1
+ and
+ jf 46
+ line 418
+ loadLocal 0
+ loadLocal 26
+ push 1
+ shr
+ call u8-byte-at-column 2
+ storeLocal 104
+ loadLocal 104
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 103
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 103
+ call SysRtScreen>>push: 1
+ pop
+ push 1
+ ret 1
+ label 46
+ label 47
+ line 418
+ push 0
+ ret 1
+ label 7
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 27
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 28
+ line 418
+ loadLocal 0
+ call bytes-obj? 1
+ jf 48
+ loadLocal 27
+ push 1
+ and
+ jf 48
+ loadLocal 28
+ push 1
+ and
+ jf 48
+ loadLocal 27
+ push 1
+ shr
+ push 0
+ gte
+ jf 48
+ loadLocal 27
+ push 1
+ shr
+ loadLocal 0
+ push 16
+ add
+ load
+ push 8
+ shr
+ lte
+ jf 48
+ line 418
+ loadLocal 28
+ push 1
+ shr
+ push 0
+ gt
+ jf 50
+ line 418
+ loadLocal 0
+ loadLocal 27
+ push 1
+ shr
+ call u8-next-char 2
+ jump 51
+ label 50
+ line 418
+ loadLocal 0
+ loadLocal 27
+ push 1
+ shr
+ call u8-prev-char 2
+ label 51
+ storeLocal 106
+ loadLocal 106
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 105
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 105
+ call SysRtScreen>>push: 1
+ pop
+ push 1
+ ret 1
+ label 48
+ label 49
+ line 418
+ push 0
+ ret 1
+ label 8
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 29
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 30
+ line 418
+ loadLocal 29
+ call bytes-obj? 1
+ jf 52
+ loadLocal 30
+ push 1
+ and
+ jf 52
+ loadLocal 30
+ push 1
+ shr
+ push 0
+ gte
+ jf 52
+ loadLocal 30
+ push 1
+ shr
+ push 2
+ lte
+ jf 52
+ line 418
+ loadLocal 29
+ loadLocal 30
+ push 1
+ shr
+ call hl-scan! 2
+ storeLocal 31
+ line 418
+ push 64
+ push 8
+ pushGlobal hl-out
+ load
+ push 8
+ add
+ load
+ mul
+ add
+ call gc-ensure! 1
+ pop
+ line 418
+ push 1
+ pushGlobal hl-out
+ load
+ push 8
+ add
+ load
+ add
+ call array-new 1
+ storeLocal 32
+ line 418
+ push 0
+ storeLocal 33
+ line 418
+ loadLocal 31
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 107
+ push 0
+ storeLocal 108
+ loadLocal 32
+ push 24
+ add
+ storeLocal 108
+ loadLocal 108
+ loadLocal 107
+ store
+ loadLocal 32
+ loadLocal 108
+ loadLocal 107
+ call wb-at! 3
+ pop
+ line 418
+ label 54
+ loadLocal 33
+ pushGlobal hl-out
+ load
+ push 8
+ add
+ load
+ lt
+ jf 55
+ line 418
+ loadLocal 33
+ push 1
+ add
+ storeLocal 109
+ pushGlobal hl-out
+ load
+ loadLocal 33
+ call vec-get 2
+ storeLocal 111
+ loadLocal 111
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 110
+ push 0
+ storeLocal 112
+ loadLocal 32
+ push 24
+ push 8
+ loadLocal 109
+ mul
+ add
+ add
+ storeLocal 112
+ loadLocal 112
+ loadLocal 110
+ store
+ loadLocal 32
+ loadLocal 112
+ loadLocal 110
+ call wb-at! 3
+ pop
+ line 418
+ loadLocal 33
+ push 1
+ add
+ storeLocal 33
+ jump 54
+ label 55
+ line 418
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 32
+ call SysRtScreen>>push: 1
+ pop
+ push 1
+ ret 1
+ label 52
+ label 53
+ line 418
+ push 0
+ ret 1
+ label 9
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 34
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 35
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 2
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 36
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 3
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 37
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 4
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 38
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 5
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 39
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 6
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 40
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 7
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 41
+ line 418
+ loadLocal 0
+ call screen-ok? 1
+ jf 56
+ loadLocal 34
+ push 3
+ and
+ not
+ jf 59
+ loadLocal 34
+ push 16
+ add
+ load
+ push 3
+ and
+ push 0
+ eq
+ jump 58
+ label 59
+ push 0
+ label 58
+ jf 56
+ loadLocal 34
+ call fixed-of 1
+ push 0
+ eq
+ jf 56
+ loadLocal 35
+ call bytes-obj? 1
+ jf 56
+ loadLocal 36
+ push 3
+ and
+ not
+ jf 61
+ loadLocal 36
+ push 16
+ add
+ load
+ push 3
+ and
+ push 0
+ eq
+ jump 60
+ label 61
+ push 0
+ label 60
+ jf 56
+ loadLocal 36
+ call fixed-of 1
+ push 0
+ eq
+ jf 56
+ loadLocal 37
+ push 1
+ and
+ jf 56
+ loadLocal 38
+ push 1
+ and
+ jf 56
+ loadLocal 39
+ push 1
+ and
+ jf 56
+ loadLocal 40
+ push 1
+ and
+ jf 56
+ loadLocal 41
+ call rect-ok? 1
+ jf 56
+ line 418
+ loadLocal 0
+ loadLocal 34
+ loadLocal 35
+ loadLocal 36
+ loadLocal 37
+ push 1
+ shr
+ loadLocal 38
+ push 1
+ shr
+ loadLocal 39
+ push 1
+ shr
+ loadLocal 40
+ push 1
+ shr
+ loadLocal 41
+ call screen-recolor! 9
+ pop
+ line 418
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 0
+ call SysRtScreen>>push: 1
+ pop
+ push 1
+ ret 1
+ label 56
+ label 57
+ line 418
+ push 0
+ ret 1
+ label 10
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 42
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 43
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 2
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 44
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 3
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 45
+ line 418
+ loadLocal 0
+ call screen-ok? 1
+ jf 62
+ loadLocal 42
+ call screen-ok? 1
+ jf 62
+ loadLocal 43
+ push 1
+ and
+ jf 62
+ loadLocal 44
+ push 1
+ and
+ jf 62
+ loadLocal 45
+ call rect-ok? 1
+ jf 62
+ line 418
+ loadLocal 0
+ loadLocal 42
+ loadLocal 43
+ push 1
+ shr
+ loadLocal 44
+ push 1
+ shr
+ loadLocal 45
+ call screen-blit! 5
+ pop
+ line 418
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 0
+ call SysRtScreen>>push: 1
+ pop
+ push 1
+ ret 1
+ label 62
+ label 63
+ line 418
+ push 0
+ ret 1
+ label 11
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 46
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 47
+ line 418
+ loadLocal 0
+ call screen-ok? 1
+ jf 64
+ loadLocal 46
+ call rect-ok? 1
+ jf 64
+ loadLocal 47
+ push 1
+ and
+ jf 64
+ loadLocal 47
+ push 1
+ shr
+ push 0
+ gte
+ jf 64
+ line 418
+ loadLocal 0
+ loadLocal 46
+ loadLocal 47
+ push 1
+ shr
+ call screen-fill! 3
+ pop
+ line 418
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 0
+ call SysRtScreen>>push: 1
+ pop
+ push 1
+ ret 1
+ label 64
+ label 65
+ line 418
+ push 0
+ ret 1
+ label 12
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 48
+ line 418
+ loadLocal 0
+ call bytes-obj? 1
+ jf 66
+ loadLocal 48
+ push 1
+ and
+ jf 66
+ line 418
+ loadLocal 48
+ push 1
+ shr
+ push 1
+ eq
+ jf 68
+ line 418
+ loadLocal 0
+ call u8-count 1
+ storeLocal 114
+ loadLocal 114
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 113
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 113
+ call SysRtScreen>>push: 1
+ pop
+ push 1
+ ret 1
+ label 68
+ label 69
+ line 418
+ loadLocal 48
+ push 1
+ shr
+ push 2
+ eq
+ jf 70
+ line 418
+ loadLocal 0
+ call u8-valid? 1
+ jf 72
+ line 418
+ pushGlobal st-true
+ load
+ jump 73
+ label 72
+ line 418
+ pushGlobal st-false
+ load
+ label 73
+ storeLocal 115
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 115
+ call SysRtScreen>>push: 1
+ pop
+ push 1
+ ret 1
+ label 70
+ label 71
+ line 418
+ loadLocal 48
+ push 1
+ shr
+ push 3
+ eq
+ jf 74
+ line 418
+ loadLocal 0
+ call u8-ascii? 1
+ jf 76
+ line 418
+ pushGlobal st-true
+ load
+ jump 77
+ label 76
+ line 418
+ pushGlobal st-false
+ load
+ label 77
+ storeLocal 116
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 116
+ call SysRtScreen>>push: 1
+ pop
+ push 1
+ ret 1
+ label 74
+ label 75
+ line 418
+ push 0
+ ret 1
+ label 66
+ label 67
+ line 418
+ push 0
+ ret 1
+ label 13
+ line 418
+ loadLocal 0
+ call bytes-obj? 1
+ jf 78
+ line 418
+ loadLocal 0
+ call u8-count 1
+ storeLocal 49
+ line 418
+ push 64
+ push 8
+ loadLocal 49
+ mul
+ add
+ call gc-ensure! 1
+ pop
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 50
+ line 418
+ loadLocal 49
+ call array-new 1
+ storeLocal 51
+ line 418
+ push 0
+ storeLocal 52
+ line 418
+ push 0
+ storeLocal 53
+ line 418
+ label 80
+ loadLocal 53
+ loadLocal 49
+ lt
+ jf 81
+ line 418
+ loadLocal 50
+ loadLocal 52
+ call u8-decode 2
+ storeLocal 118
+ loadLocal 118
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 117
+ push 0
+ storeLocal 119
+ loadLocal 51
+ push 24
+ push 8
+ loadLocal 53
+ mul
+ add
+ add
+ storeLocal 119
+ loadLocal 119
+ loadLocal 117
+ store
+ loadLocal 51
+ loadLocal 119
+ loadLocal 117
+ call wb-at! 3
+ pop
+ line 418
+ pushGlobal u8-next
+ load
+ storeLocal 52
+ line 418
+ loadLocal 53
+ push 1
+ add
+ storeLocal 53
+ jump 80
+ label 81
+ line 418
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 51
+ call SysRtScreen>>push: 1
+ pop
+ push 1
+ ret 1
+ label 78
+ label 79
+ line 418
+ push 0
+ ret 1
+ label 14
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 54
+ line 418
+ loadLocal 54
+ push 3
+ and
+ not
+ jf 85
+ loadLocal 54
+ push 16
+ add
+ load
+ push 3
+ and
+ push 0
+ eq
+ jump 84
+ label 85
+ push 0
+ label 84
+ jf 82
+ loadLocal 54
+ call fixed-of 1
+ push 0
+ eq
+ jf 82
+ line 418
+ push 0
+ storeLocal 55
+ line 418
+ push 0
+ storeLocal 56
+ line 418
+ push 1
+ storeLocal 57
+ line 418
+ label 86
+ loadLocal 57
+ jf 87
+ loadLocal 55
+ loadLocal 54
+ push 16
+ add
+ load
+ push 8
+ shr
+ lt
+ jf 87
+ line 418
+ loadLocal 54
+ loadLocal 55
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 58
+ line 418
+ loadLocal 58
+ push 1
+ and
+ jf 88
+ loadLocal 58
+ push 1
+ shr
+ call cp-valid? 1
+ jf 88
+ line 418
+ loadLocal 56
+ loadLocal 58
+ push 1
+ shr
+ call u8-size 1
+ add
+ storeLocal 56
+ jump 89
+ label 88
+ line 418
+ push 0
+ storeLocal 57
+ label 89
+ line 418
+ loadLocal 55
+ push 1
+ add
+ storeLocal 55
+ jump 86
+ label 87
+ line 418
+ loadLocal 57
+ jf 90
+ line 418
+ push 64
+ loadLocal 56
+ add
+ call gc-ensure! 1
+ pop
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 59
+ line 418
+ pushGlobal cls-string
+ load
+ push 1
+ loadLocal 56
+ call oop-alloc 3
+ storeLocal 60
+ line 418
+ push 0
+ storeLocal 61
+ line 418
+ push 0
+ storeLocal 62
+ line 418
+ label 92
+ loadLocal 62
+ loadLocal 59
+ push 16
+ add
+ load
+ push 8
+ shr
+ lt
+ jf 93
+ line 418
+ loadLocal 59
+ loadLocal 62
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ push 1
+ shr
+ storeLocal 63
+ line 418
+ loadLocal 60
+ push 24
+ add
+ loadLocal 61
+ add
+ loadLocal 63
+ call u8-store! 2
+ pop
+ line 418
+ loadLocal 61
+ loadLocal 63
+ call u8-size 1
+ add
+ storeLocal 61
+ line 418
+ loadLocal 62
+ push 1
+ add
+ storeLocal 62
+ jump 92
+ label 93
+ line 418
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 60
+ call SysRtScreen>>push: 1
+ pop
+ push 1
+ ret 1
+ label 90
+ label 91
+ line 418
+ push 0
+ ret 1
+ label 82
+ label 83
+ line 418
+ push 0
+ ret 1
+ label 15
+ line 418
+ loadLocal -2
+ push 255
+ eq
+ jf 94
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ jump 95
+ label 94
+ line 418
+ push 7
+ label 95
+ storeLocal 64
+ line 418
+ loadLocal 0
+ call bytes-obj? 1
+ jf 96
+ loadLocal 64
+ push 1
+ and
+ jf 96
+ loadLocal 64
+ push 1
+ shr
+ push 1
+ gte
+ jf 96
+ loadLocal 64
+ push 1
+ shr
+ push 3
+ lte
+ jf 96
+ line 418
+ push 64
+ loadLocal 0
+ push 16
+ add
+ load
+ push 8
+ shr
+ add
+ call gc-ensure! 1
+ pop
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 65
+ line 418
+ loadLocal -2
+ push 255
+ eq
+ jf 98
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ jump 99
+ label 98
+ line 418
+ push 7
+ label 99
+ storeLocal 64
+ line 418
+ pushGlobal cls-string
+ load
+ push 1
+ loadLocal 65
+ push 16
+ add
+ load
+ push 8
+ shr
+ call oop-alloc 3
+ storeLocal 66
+ line 418
+ loadLocal -2
+ push 255
+ eq
+ jf 100
+ line 418
+ loadLocal 65
+ loadLocal 66
+ loadLocal 64
+ push 1
+ shr
+ call u8-case-into! 3
+ pop
+ jump 101
+ label 100
+ line 418
+ loadLocal 65
+ loadLocal 66
+ call u8-reverse-into! 2
+ pop
+ label 101
+ line 418
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 66
+ call SysRtScreen>>push: 1
+ pop
+ push 1
+ ret 1
+ label 96
+ label 97
+ line 418
+ push 0
+ ret 1
+ label 16
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 67
+ line 418
+ loadLocal 0
+ push 3
+ and
+ not
+ jf 102
+ loadLocal 0
+ push 3
+ and
+ push 0
+ eq
+ jf 104
+ loadLocal 0
+ load
+ jump 105
+ label 104
+ loadLocal 0
+ push 1
+ and
+ push 1
+ eq
+ jf 106
+ pushGlobal cls-smallint
+ load
+ jump 107
+ label 106
+ pushGlobal cls-smallfloat
+ load
+ label 107
+ label 105
+ pushGlobal cls-character
+ load
+ eq
+ jf 102
+ loadLocal 0
+ push 24
+ add
+ load
+ push 1
+ and
+ jf 102
+ loadLocal 67
+ push 1
+ and
+ jf 102
+ line 418
+ loadLocal 0
+ push 24
+ add
+ load
+ push 1
+ shr
+ storeLocal 68
+ line 418
+ loadLocal 67
+ push 1
+ shr
+ storeLocal 69
+ line 418
+ loadLocal 69
+ push 1
+ eq
+ jt 110
+ loadLocal 69
+ push 2
+ eq
+ jf 108
+ label 110
+ line 418
+ loadLocal 69
+ push 1
+ eq
+ jf 111
+ line 418
+ loadLocal 68
+ call cp-upper 1
+ jump 112
+ label 111
+ line 418
+ loadLocal 68
+ call cp-lower 1
+ label 112
+ storeLocal 70
+ line 418
+ loadLocal 70
+ loadLocal 68
+ eq
+ jf 113
+ line 418
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 0
+ call SysRtScreen>>push: 1
+ pop
+ push 1
+ ret 1
+ label 113
+ label 114
+ line 418
+ push 64
+ call gc-ensure! 1
+ pop
+ line 418
+ loadLocal 70
+ call st-char 1
+ storeLocal 120
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 120
+ call SysRtScreen>>push: 1
+ pop
+ push 1
+ ret 1
+ label 108
+ label 109
+ line 418
+ loadLocal 69
+ push 3
+ eq
+ jf 115
+ line 418
+ loadLocal 68
+ call cp-letter? 1
+ jf 117
+ line 418
+ pushGlobal st-true
+ load
+ jump 118
+ label 117
+ line 418
+ pushGlobal st-false
+ load
+ label 118
+ storeLocal 121
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 121
+ call SysRtScreen>>push: 1
+ pop
+ push 1
+ ret 1
+ label 115
+ label 116
+ line 418
+ loadLocal 69
+ push 4
+ eq
+ jf 119
+ line 418
+ loadLocal 68
+ call cp-is-upper? 1
+ jf 121
+ line 418
+ pushGlobal st-true
+ load
+ jump 122
+ label 121
+ line 418
+ pushGlobal st-false
+ load
+ label 122
+ storeLocal 122
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 122
+ call SysRtScreen>>push: 1
+ pop
+ push 1
+ ret 1
+ label 119
+ label 120
+ line 418
+ loadLocal 69
+ push 5
+ eq
+ jf 123
+ line 418
+ loadLocal 68
+ call cp-is-lower? 1
+ jf 125
+ line 418
+ pushGlobal st-true
+ load
+ jump 126
+ label 125
+ line 418
+ pushGlobal st-false
+ load
+ label 126
+ storeLocal 123
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 123
+ call SysRtScreen>>push: 1
+ pop
+ push 1
+ ret 1
+ label 123
+ label 124
+ line 418
+ loadLocal 69
+ push 6
+ eq
+ jf 127
+ line 418
+ loadLocal 68
+ call cp-width 1
+ storeLocal 125
+ loadLocal 125
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 124
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 124
+ call SysRtScreen>>push: 1
+ pop
+ push 1
+ ret 1
+ label 127
+ label 128
+ line 418
+ push 0
+ ret 1
+ label 102
+ label 103
+ line 418
+ push 0
+ ret 1
+ label 17
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 71
+ line 418
+ loadLocal 0
+ push 3
+ and
+ not
+ jf 129
+ loadLocal 0
+ push 3
+ and
+ push 0
+ eq
+ jf 131
+ loadLocal 0
+ load
+ jump 132
+ label 131
+ loadLocal 0
+ push 1
+ and
+ push 1
+ eq
+ jf 133
+ pushGlobal cls-smallint
+ load
+ jump 134
+ label 133
+ pushGlobal cls-smallfloat
+ load
+ label 134
+ label 132
+ pushGlobal cls-character
+ load
+ eq
+ jf 129
+ line 418
+ loadLocal 71
+ loadLocal 0
+ eq
+ jt 137
+ loadLocal 71
+ push 3
+ and
+ not
+ jf 135
+ loadLocal 71
+ push 3
+ and
+ push 0
+ eq
+ jf 138
+ loadLocal 71
+ load
+ jump 139
+ label 138
+ loadLocal 71
+ push 1
+ and
+ push 1
+ eq
+ jf 140
+ pushGlobal cls-smallint
+ load
+ jump 141
+ label 140
+ pushGlobal cls-smallfloat
+ load
+ label 141
+ label 139
+ pushGlobal cls-character
+ load
+ eq
+ jf 135
+ loadLocal 71
+ push 24
+ add
+ load
+ loadLocal 0
+ push 24
+ add
+ load
+ eq
+ jf 135
+ label 137
+ line 418
+ pushGlobal st-true
+ load
+ jump 136
+ label 135
+ line 418
+ pushGlobal st-false
+ load
+ label 136
+ storeLocal 126
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 126
+ call SysRtScreen>>push: 1
+ pop
+ push 1
+ ret 1
+ label 129
+ label 130
+ line 418
+ push 0
+ ret 1
+ label 18
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 72
+ line 418
+ loadLocal 0
+ call bytes-obj? 1
+ jf 142
+ loadLocal 72
+ call bytes-obj? 1
+ jf 142
+ line 418
+ loadLocal 0
+ push 16
+ add
+ load
+ push 8
+ shr
+ storeLocal 73
+ line 418
+ loadLocal 72
+ push 16
+ add
+ load
+ push 8
+ shr
+ storeLocal 74
+ line 418
+ push 0
+ storeLocal 75
+ line 418
+ loadLocal 73
+ loadLocal 74
+ lt
+ jf 144
+ loadLocal 73
+ jump 145
+ label 144
+ loadLocal 74
+ label 145
+ storeLocal 76
+ line 418
+ loadLocal -2
+ push 262
+ eq
+ jf 146
+ line 418
+ label 148
+ loadLocal 75
+ loadLocal 76
+ lt
+ jf 149
+ loadLocal 0
+ push 24
+ add
+ loadLocal 75
+ add
+ load8
+ loadLocal 72
+ push 24
+ add
+ loadLocal 75
+ add
+ load8
+ eq
+ jf 149
+ line 418
+ loadLocal 75
+ push 1
+ add
+ storeLocal 75
+ jump 148
+ label 149
+ jump 147
+ label 146
+ line 418
+ label 150
+ loadLocal 75
+ loadLocal 76
+ lt
+ jf 151
+ loadLocal 0
+ push 24
+ add
+ loadLocal 73
+ loadLocal 75
+ sub
+ push 1
+ sub
+ add
+ load8
+ loadLocal 72
+ push 24
+ add
+ loadLocal 74
+ loadLocal 75
+ sub
+ push 1
+ sub
+ add
+ load8
+ eq
+ jf 151
+ line 418
+ loadLocal 75
+ push 1
+ add
+ storeLocal 75
+ jump 150
+ label 151
+ label 147
+ line 418
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 75
+ push 1
+ shl
+ push 1
+ or
+ call SysRtScreen>>push: 1
+ pop
+ push 1
+ ret 1
+ label 142
+ label 143
+ line 418
+ push 0
+ ret 1
+ label 19
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 77
+ line 418
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 78
+ line 418
+ loadLocal 0
+ call bytes-obj? 1
+ jf 152
+ loadLocal 77
+ push 1
+ and
+ jf 152
+ loadLocal 78
+ push 1
+ and
+ jf 152
+ loadLocal 77
+ push 1
+ shr
+ push 1
+ gte
+ jf 152
+ loadLocal 78
+ push 1
+ shr
+ loadLocal 0
+ push 16
+ add
+ load
+ push 8
+ shr
+ lte
+ jf 152
+ line 418
+ loadLocal 77
+ push 1
+ shr
+ push 1
+ sub
+ storeLocal 79
+ line 418
+ loadLocal 78
+ push 1
+ shr
+ storeLocal 80
+ line 418
+ loadLocal 79
+ loadLocal 80
+ lt
+ jf 154
+ line 418
+ push 0
+ storeLocal 81
+ line 418
+ loadLocal 79
+ storeLocal 82
+ line 418
+ label 156
+ loadLocal 82
+ loadLocal 80
+ lt
+ jf 157
+ line 418
+ loadLocal 0
+ push 24
+ add
+ loadLocal 82
+ add
+ loadLocal 80
+ loadLocal 82
+ sub
+ pushStr 0a
+ push 1
+ memFind
+ storeLocal 83
+ line 419
+ loadLocal 83
+ push 0
+ lt
+ jf 158
+ line 419
+ loadLocal 80
+ storeLocal 82
+ jump 159
+ label 158
+ line 419
+ loadLocal 81
+ push 1
+ add
+ storeLocal 81
+ line 419
+ loadLocal 82
+ loadLocal 83
+ add
+ push 1
+ add
+ storeLocal 82
+ label 159
+ jump 156
+ label 157
+ line 419
+ loadLocal 81
+ jump 155
+ label 154
+ line 419
+ push 0
+ label 155
+ storeLocal 84
+ line 419
+ push 64
+ push 8
+ loadLocal 84
+ mul
+ add
+ call gc-ensure! 1
+ pop
+ line 419
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 85
+ line 419
+ loadLocal 84
+ call array-new 1
+ storeLocal 86
+ line 419
+ loadLocal 79
+ storeLocal 87
+ line 419
+ push 0
+ storeLocal 88
+ line 419
+ label 160
+ loadLocal 88
+ loadLocal 84
+ lt
+ jf 161
+ line 419
+ loadLocal 85
+ push 24
+ add
+ loadLocal 87
+ add
+ loadLocal 80
+ loadLocal 87
+ sub
+ pushStr 0a
+ push 1
+ memFind
+ storeLocal 89
+ line 420
+ loadLocal 87
+ loadLocal 89
+ add
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 127
+ push 0
+ storeLocal 128
+ loadLocal 86
+ push 24
+ push 8
+ loadLocal 88
+ mul
+ add
+ add
+ storeLocal 128
+ loadLocal 128
+ loadLocal 127
+ store
+ loadLocal 86
+ loadLocal 128
+ loadLocal 127
+ call wb-at! 3
+ pop
+ line 420
+ loadLocal 87
+ loadLocal 89
+ add
+ push 1
+ add
+ storeLocal 87
+ line 420
+ loadLocal 88
+ push 1
+ add
+ storeLocal 88
+ jump 160
+ label 161
+ line 420
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 86
+ call SysRtScreen>>push: 1
+ pop
+ push 1
+ ret 1
+ label 152
+ label 153
+ line 420
+ push 0
+ ret 1
+ label 20
+ line 420
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 90
+ line 420
+ loadLocal 0
+ call bytes-obj? 1
+ jf 162
+ loadLocal 90
+ push 1
+ and
+ jf 162
+ loadLocal 90
+ push 1
+ shr
+ push 1
+ gte
+ jf 162
+ loadLocal 90
+ push 1
+ shr
+ loadLocal 0
+ push 16
+ add
+ load
+ push 8
+ shr
+ lte
+ jf 162
+ line 420
+ loadLocal 0
+ loadLocal 90
+ push 1
+ shr
+ push 1
+ sub
+ call u8-decode 2
+ storeLocal 91
+ line 420
+ loadLocal 91
+ push 8
+ mul
+ pushGlobal u8-next
+ load
+ loadLocal 90
+ push 1
+ shr
+ push 1
+ sub
+ sub
+ add
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 129
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 129
+ call SysRtScreen>>push: 1
+ pop
+ push 1
+ ret 1
+ label 162
+ label 163
+ line 420
+ push 0
+ ret 1
+ label 21
+ line 420
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 92
+ line 420
+ loadLocal 0
+ call bytes-obj? 1
+ jf 164
+ loadLocal 92
+ push 1
+ and
+ jf 164
+ loadLocal 92
+ push 1
+ shr
+ push 0
+ gte
+ jf 164
+ line 420
+ loadLocal 0
+ loadLocal 92
+ push 1
+ shr
+ call u8-byte-index 2
+ storeLocal 131
+ loadLocal 131
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 130
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 130
+ call SysRtScreen>>push: 1
+ pop
+ push 1
+ ret 1
+ label 164
+ label 165
+ line 420
+ push 0
+ ret 1
+ label 22
+ push 0
+ ret 1
+end
+function SysRtScreen>>isFrozen: 1 422 426
+params o
+locals
+ line 425
+ loadLocal -1
+ push 3
+ and
+ not
+ jf 2
+ line 425
+ loadLocal -1
+ push 16
+ add
+ load
+ push 8
+ and
+ jump 1
+ label 2
+ push 0
+ label 1
+ ret 1
+end
+function SysRtScreen>>barrier: 1 427 431
+params o
+locals
+ line 430
+ loadLocal -1
+ push 16
+ add
+ load
+ push 72
+ and
+ jf 1
+ line 430
+ loadLocal -1
+ call barrier-hit! 1
+ jump 2
+ label 1
+ line 430
+ push 0
+ label 2
+ ret 1
+end
+function SysRtScreen>>oopAtPut:i:v: 3 432 441
+params o i v
+locals p
+ alloc 1
+ line 438
+ loadLocal -3
+ push 24
+ push 8
+ loadLocal -2
+ mul
+ add
+ add
+ storeLocal 0
+ line 439
+ loadLocal 0
+ loadLocal -1
+ store
+ line 440
+ loadLocal -3
+ loadLocal 0
+ loadLocal -1
+ call wb-at! 3
+ ret 1
+end
 module SysRtStats
-source 25403
+source 29352
 SysModule subclass: SysRtStats [
   SysRtStats class >> opstCell: i k: k [
     <lisp: 'opst-cell'>
@@ -35497,16 +41327,77 @@ SysModule subclass: SysRtStats [
   SysRtStats class >> optDeadOp [ <constant> ^253 ]
   SysRtStats class >> opstNsites [ <constant> ^65536 ]
   SysRtStats class >> opBlockReturn [ <constant> ^19 ]
+  SysRtStats class >> opstStart [
+    <lisp: 'opst-start!'>
+    <var: #o type: 'Oop'>
+    | i o |
+    (Lisp at: 'opst-on') = 0 ifTrue: [i := 0. o := (0) as: 'Oop'. Lisp at: 'opst-on' put: 1. Lisp at: 'opst-saved' put: (Lisp call: 'xmalloc' with: 2048). Lisp at: 'opst-ops' put: (Lisp call: 'xmalloc' with: 2048). Lisp at: 'opst-pairs' put: (Lisp call: 'xmalloc' with: 8 * 65536). Lisp at: 'opst-sites' put: (Lisp call: 'xmalloc' with: (8 * 7) * self opstNsites). Memory copyTo: (Lisp at: 'opst-saved') from: (Lisp at: 'op-table') count: 2048. [i < 256] whileTrue: [Memory at: (Lisp at: 'op-table') + (i * 8) put: #opstOpH. i := i + 1]. Lisp call: 'op-hook!'. Lisp call: 'stjit-configure!' with: 1. o := (Lisp call: 'heap-first') as: 'Oop'. [o ~= 0] whileTrue: [((self isPtr: o) and: [((self oopClass: o) = (Lisp at: 'cls-method')) and: [(self oopSize: o) > self mJit]]) ifTrue: [self oopAtPut: o i: self mJit v: (Lisp at: 'st-nil')]. o := (Lisp call: 'heap-after' with: o) as: 'Oop']. ^Lisp call: 'ctx-cache!'].
+    ^0
+  ]
+  SysRtStats class >> profKeyAdd: oid o: o [
+    <lisp: 'prof-key-add!'>
+    <arg: #o type: 'Oop'>
+    | a |
+    (Lisp at: 'prof-nobjs') >= (self oopSize: (Lisp at: 'prof-objs')) ifTrue: [a := Lisp call: 'array-new' with: 2 * (self oopSize: (Lisp at: 'prof-objs')). Lisp call: 'copy-elements!' with: a with: 0 with: (Lisp at: 'prof-objs') with: 0 with: (Lisp at: 'prof-nobjs'). Lisp at: 'prof-objs' put: a].
+    self oopAtPut: (Lisp at: 'prof-objs') i: (Lisp at: 'prof-nobjs') v: o.
+    Lisp at: 'prof-nobjs' put: (Lisp at: 'prof-nobjs') + 1.
+    Lisp call: 'hash-put!' with: (Lisp at: 'prof-index') with: oid with: (Lisp at: 'prof-nobjs').
+    ^(Lisp at: 'prof-nobjs')
+  ]
+  SysRtStats class >> profDataArray [
+    <lisp: 'prof-data-array'>
+    <returns: 'Oop'>
+    | r objs nodes edges maxes i b |
+    Lisp call: 'gc-ensure!' with: 512 + (8 * (((Lisp at: 'prof-nobjs') + (6 * (Lisp at: 'prof-nnodes'))) + (7 * (Lisp at: 'prof-nedges')))).
+    r := Lisp call: 'array-new' with: 8.
+    objs := Lisp call: 'array-new' with: (Lisp at: 'prof-nobjs').
+    nodes := Lisp call: 'array-new' with: 6 * (Lisp at: 'prof-nnodes').
+    edges := Lisp call: 'array-new' with: 6 * (Lisp at: 'prof-nedges').
+    maxes := Lisp call: 'array-new' with: (Lisp at: 'prof-nedges').
+    i := 0.
+    [i < (6 * (Lisp at: 'prof-nedges'))] whileTrue: [self ctxAtPut: edges i: i v: (self stInt: (Lisp call: 'vec-get' with: (Lisp at: 'prof-ev') with: i)). i := i + 1].
+    i := 0.
+    [i < (Lisp at: 'prof-nedges')] whileTrue: [self ctxAtPut: maxes i: i v: (self stInt: (Lisp call: 'vec-get' with: (Lisp at: 'prof-emax') with: i)). i := i + 1].
+    i := 0.
+    Lisp call: 'copy-elements!' with: objs with: 0 with: (Lisp at: 'prof-objs') with: 0 with: (Lisp at: 'prof-nobjs').
+    [i < (Lisp at: 'prof-nnodes')] whileTrue: [b := 6 * i. self ctxAtPut: nodes i: b v: (self stInt: (self pnGet: i k: 0)). self ctxAtPut: nodes i: b + 1 v: (self stInt: (self pnGet: i k: 1)). self ctxAtPut: nodes i: b + 2 v: (self stInt: (self pnGet: i k: 2)). self ctxAtPut: nodes i: b + 3 v: (self stInt: (self pnGet: i k: 5)). self ctxAtPut: nodes i: b + 4 v: (self stInt: (self pnGet: i k: 6)). self ctxAtPut: nodes i: b + 5 v: (self stInt: 0). i := i + 1].
+    self oopAtPut: r i: 0 v: objs.
+    self oopAtPut: r i: 1 v: nodes.
+    self oopAtPut: r i: 2 v: (self stInt: (Lisp at: 'prof-samples')).
+    self oopAtPut: r i: 3 v: (self stInt: (Lisp at: 'prof-total')).
+    self oopAtPut: r i: 4 v: (self stInt: (Lisp at: 'prof-period')).
+    self oopAtPut: r i: 5 v: edges.
+    self oopAtPut: r i: 6 v: (self stInt: (Lisp at: 'prof-ovh')).
+    self oopAtPut: r i: 7 v: maxes.
+    ^r
+  ]
+  SysRtStats class >> oopAtPut: o i: i v: v [
+    <inline>
+    <barrier>
+    <arg: #o type: 'Oop'>
+    <arg: #v type: 'Oop'>
+    | p |
+    p := o + (24 + (8 * i)).
+    Memory at: p put: v.
+    ^Lisp call: 'wb-at!' with: o with: p with: v
+  ]
+  SysRtStats class >> mJit [ <constant> ^11 ]
+
 ]
 written ip-sp
 written opst-arith-fast
 written opst-lost
+written opst-on
+written opst-ops
+written opst-pairs
 written opst-prev
 written opst-ret
 written opst-ret-base
 written opst-ret-keep
 written opst-ret-old
 written opst-ret-same
+written opst-saved
+written opst-sites
 written opst-total
 written opst-used
 written prof-counting
@@ -38929,8 +44820,748 @@ locals
  push 1
  ret 1
 end
+function opst-start! 0 467 473
+params
+locals i o oopAtPut:i:v:/v oopAtPut:i:v:/p
+ alloc 4
+ line 471
+ pushGlobal opst-on
+ load
+ push 0
+ eq
+ jf 1
+ line 471
+ push 0
+ storeLocal 0
+ line 471
+ push 0
+ storeLocal 1
+ line 471
+ pushGlobal opst-on
+ push 1
+ store
+ line 471
+ pushGlobal opst-saved
+ push 2048
+ call xmalloc 1
+ store
+ line 471
+ pushGlobal opst-ops
+ push 2048
+ call xmalloc 1
+ store
+ line 471
+ pushGlobal opst-pairs
+ push 524288
+ call xmalloc 1
+ store
+ line 471
+ pushGlobal opst-sites
+ push 3670016
+ call xmalloc 1
+ store
+ line 471
+ pushGlobal opst-saved
+ load
+ pushGlobal op-table
+ load
+ push 2048
+ memCopy
+ line 471
+ label 3
+ loadLocal 0
+ push 256
+ lt
+ jf 4
+ line 471
+ pushGlobal op-table
+ load
+ loadLocal 0
+ push 8
+ mul
+ add
+ pushFn opst-op-h
+ store
+ line 471
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 3
+ label 4
+ line 471
+ call op-hook! 0
+ pop
+ line 471
+ push 1
+ call stjit-configure! 1
+ pop
+ line 471
+ call heap-first 0
+ storeLocal 1
+ line 471
+ label 5
+ loadLocal 1
+ push 0
+ neq
+ jf 6
+ line 471
+ loadLocal 1
+ push 3
+ and
+ not
+ jf 7
+ loadLocal 1
+ push 3
+ and
+ push 0
+ eq
+ jf 9
+ loadLocal 1
+ load
+ jump 10
+ label 9
+ loadLocal 1
+ push 1
+ and
+ push 1
+ eq
+ jf 11
+ pushGlobal cls-smallint
+ load
+ jump 12
+ label 11
+ pushGlobal cls-smallfloat
+ load
+ label 12
+ label 10
+ pushGlobal cls-method
+ load
+ eq
+ jf 7
+ loadLocal 1
+ push 16
+ add
+ load
+ push 8
+ shr
+ push 11
+ gt
+ jf 7
+ line 471
+ pushGlobal st-nil
+ load
+ storeLocal 2
+ push 0
+ storeLocal 3
+ loadLocal 1
+ push 112
+ add
+ storeLocal 3
+ loadLocal 3
+ loadLocal 2
+ store
+ loadLocal 1
+ loadLocal 3
+ loadLocal 2
+ call wb-at! 3
+ pop
+ label 7
+ label 8
+ line 471
+ loadLocal 1
+ call heap-after 1
+ storeLocal 1
+ jump 5
+ label 6
+ line 471
+ call ctx-cache! 0
+ ret 1
+ label 1
+ label 2
+ line 472
+ push 0
+ ret 1
+end
+function prof-key-add! 2 474 483
+params oid o
+locals a oopAtPut:i:v:/o oopAtPut:i:v:/i oopAtPut:i:v:/p
+ alloc 4
+ line 478
+ pushGlobal prof-nobjs
+ load
+ pushGlobal prof-objs
+ load
+ push 16
+ add
+ load
+ push 8
+ shr
+ gte
+ jf 1
+ line 478
+ push 2
+ pushGlobal prof-objs
+ load
+ push 16
+ add
+ load
+ push 8
+ shr
+ mul
+ call array-new 1
+ storeLocal 0
+ line 478
+ loadLocal 0
+ push 0
+ pushGlobal prof-objs
+ load
+ push 0
+ pushGlobal prof-nobjs
+ load
+ call copy-elements! 5
+ pop
+ line 478
+ pushGlobal prof-objs
+ loadLocal 0
+ store
+ label 1
+ label 2
+ line 479
+ pushGlobal prof-objs
+ load
+ storeLocal 1
+ pushGlobal prof-nobjs
+ load
+ storeLocal 2
+ push 0
+ storeLocal 3
+ loadLocal 1
+ push 24
+ push 8
+ loadLocal 2
+ mul
+ add
+ add
+ storeLocal 3
+ loadLocal 3
+ loadLocal -1
+ store
+ loadLocal 1
+ loadLocal 3
+ loadLocal -1
+ call wb-at! 3
+ pop
+ line 480
+ pushGlobal prof-nobjs
+ pushGlobal prof-nobjs
+ load
+ push 1
+ add
+ store
+ line 481
+ pushGlobal prof-index
+ load
+ loadLocal -2
+ pushGlobal prof-nobjs
+ load
+ call hash-put! 3
+ pop
+ line 482
+ pushGlobal prof-nobjs
+ load
+ ret 1
+end
+function prof-data-array 0 484 510
+params
+locals r objs nodes edges maxes i b ctxAtPut:i:v:/v stInt:/n ctxAtPut:i:v:/v stInt:/n ctxAtPut:i:v:/v stInt:/n ctxAtPut:i:v:/i ctxAtPut:i:v:/v stInt:/n ctxAtPut:i:v:/i ctxAtPut:i:v:/v stInt:/n ctxAtPut:i:v:/i ctxAtPut:i:v:/v stInt:/n ctxAtPut:i:v:/i ctxAtPut:i:v:/v stInt:/n oopAtPut:i:v:/p oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/p
+ alloc 37
+ line 488
+ push 512
+ push 8
+ pushGlobal prof-nobjs
+ load
+ push 6
+ pushGlobal prof-nnodes
+ load
+ mul
+ add
+ push 7
+ pushGlobal prof-nedges
+ load
+ mul
+ add
+ mul
+ add
+ call gc-ensure! 1
+ pop
+ line 489
+ push 8
+ call array-new 1
+ storeLocal 0
+ line 490
+ pushGlobal prof-nobjs
+ load
+ call array-new 1
+ storeLocal 1
+ line 491
+ push 6
+ pushGlobal prof-nnodes
+ load
+ mul
+ call array-new 1
+ storeLocal 2
+ line 492
+ push 6
+ pushGlobal prof-nedges
+ load
+ mul
+ call array-new 1
+ storeLocal 3
+ line 493
+ pushGlobal prof-nedges
+ load
+ call array-new 1
+ storeLocal 4
+ line 494
+ push 0
+ storeLocal 5
+ line 495
+ label 1
+ loadLocal 5
+ push 6
+ pushGlobal prof-nedges
+ load
+ mul
+ lt
+ jf 2
+ line 495
+ pushGlobal prof-ev
+ load
+ loadLocal 5
+ call vec-get 2
+ storeLocal 8
+ loadLocal 8
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 7
+ loadLocal 3
+ loadLocal 5
+ push 3
+ add
+ push 8
+ mul
+ add
+ loadLocal 7
+ store
+ line 495
+ loadLocal 5
+ push 1
+ add
+ storeLocal 5
+ jump 1
+ label 2
+ line 496
+ push 0
+ storeLocal 5
+ line 497
+ label 3
+ loadLocal 5
+ pushGlobal prof-nedges
+ load
+ lt
+ jf 4
+ line 497
+ pushGlobal prof-emax
+ load
+ loadLocal 5
+ call vec-get 2
+ storeLocal 10
+ loadLocal 10
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 9
+ loadLocal 4
+ loadLocal 5
+ push 3
+ add
+ push 8
+ mul
+ add
+ loadLocal 9
+ store
+ line 497
+ loadLocal 5
+ push 1
+ add
+ storeLocal 5
+ jump 3
+ label 4
+ line 498
+ push 0
+ storeLocal 5
+ line 499
+ loadLocal 1
+ push 0
+ pushGlobal prof-objs
+ load
+ push 0
+ pushGlobal prof-nobjs
+ load
+ call copy-elements! 5
+ pop
+ line 500
+ label 5
+ loadLocal 5
+ pushGlobal prof-nnodes
+ load
+ lt
+ jf 6
+ line 500
+ push 6
+ loadLocal 5
+ mul
+ storeLocal 6
+ line 500
+ pushGlobal prof-nodes
+ load
+ push 7
+ loadLocal 5
+ mul
+ call vec-get 2
+ storeLocal 12
+ loadLocal 12
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 11
+ loadLocal 2
+ loadLocal 6
+ push 3
+ add
+ push 8
+ mul
+ add
+ loadLocal 11
+ store
+ line 500
+ loadLocal 6
+ push 1
+ add
+ storeLocal 13
+ pushGlobal prof-nodes
+ load
+ push 7
+ loadLocal 5
+ mul
+ push 1
+ add
+ call vec-get 2
+ storeLocal 15
+ loadLocal 15
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 14
+ loadLocal 2
+ loadLocal 13
+ push 3
+ add
+ push 8
+ mul
+ add
+ loadLocal 14
+ store
+ line 500
+ loadLocal 6
+ push 2
+ add
+ storeLocal 16
+ pushGlobal prof-nodes
+ load
+ push 7
+ loadLocal 5
+ mul
+ push 2
+ add
+ call vec-get 2
+ storeLocal 18
+ loadLocal 18
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 17
+ loadLocal 2
+ loadLocal 16
+ push 3
+ add
+ push 8
+ mul
+ add
+ loadLocal 17
+ store
+ line 500
+ loadLocal 6
+ push 3
+ add
+ storeLocal 19
+ pushGlobal prof-nodes
+ load
+ push 7
+ loadLocal 5
+ mul
+ push 5
+ add
+ call vec-get 2
+ storeLocal 21
+ loadLocal 21
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 20
+ loadLocal 2
+ loadLocal 19
+ push 3
+ add
+ push 8
+ mul
+ add
+ loadLocal 20
+ store
+ line 500
+ loadLocal 6
+ push 4
+ add
+ storeLocal 22
+ pushGlobal prof-nodes
+ load
+ push 7
+ loadLocal 5
+ mul
+ push 6
+ add
+ call vec-get 2
+ storeLocal 24
+ loadLocal 24
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 23
+ loadLocal 2
+ loadLocal 22
+ push 3
+ add
+ push 8
+ mul
+ add
+ loadLocal 23
+ store
+ line 500
+ loadLocal 2
+ loadLocal 6
+ push 5
+ add
+ push 3
+ add
+ push 8
+ mul
+ add
+ push 1
+ store
+ line 500
+ loadLocal 5
+ push 1
+ add
+ storeLocal 5
+ jump 5
+ label 6
+ line 501
+ push 0
+ storeLocal 25
+ loadLocal 0
+ push 24
+ add
+ storeLocal 25
+ loadLocal 25
+ loadLocal 1
+ store
+ loadLocal 0
+ loadLocal 25
+ loadLocal 1
+ call wb-at! 3
+ pop
+ line 502
+ push 0
+ storeLocal 26
+ loadLocal 0
+ push 32
+ add
+ storeLocal 26
+ loadLocal 26
+ loadLocal 2
+ store
+ loadLocal 0
+ loadLocal 26
+ loadLocal 2
+ call wb-at! 3
+ pop
+ line 503
+ pushGlobal prof-samples
+ load
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 27
+ push 0
+ storeLocal 28
+ loadLocal 0
+ push 40
+ add
+ storeLocal 28
+ loadLocal 28
+ loadLocal 27
+ store
+ loadLocal 0
+ loadLocal 28
+ loadLocal 27
+ call wb-at! 3
+ pop
+ line 504
+ pushGlobal prof-total
+ load
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 29
+ push 0
+ storeLocal 30
+ loadLocal 0
+ push 48
+ add
+ storeLocal 30
+ loadLocal 30
+ loadLocal 29
+ store
+ loadLocal 0
+ loadLocal 30
+ loadLocal 29
+ call wb-at! 3
+ pop
+ line 505
+ pushGlobal prof-period
+ load
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 31
+ push 0
+ storeLocal 32
+ loadLocal 0
+ push 56
+ add
+ storeLocal 32
+ loadLocal 32
+ loadLocal 31
+ store
+ loadLocal 0
+ loadLocal 32
+ loadLocal 31
+ call wb-at! 3
+ pop
+ line 506
+ push 0
+ storeLocal 33
+ loadLocal 0
+ push 64
+ add
+ storeLocal 33
+ loadLocal 33
+ loadLocal 3
+ store
+ loadLocal 0
+ loadLocal 33
+ loadLocal 3
+ call wb-at! 3
+ pop
+ line 507
+ pushGlobal prof-ovh
+ load
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 34
+ push 0
+ storeLocal 35
+ loadLocal 0
+ push 72
+ add
+ storeLocal 35
+ loadLocal 35
+ loadLocal 34
+ store
+ loadLocal 0
+ loadLocal 35
+ loadLocal 34
+ call wb-at! 3
+ pop
+ line 508
+ push 0
+ storeLocal 36
+ loadLocal 0
+ push 80
+ add
+ storeLocal 36
+ loadLocal 36
+ loadLocal 4
+ store
+ loadLocal 0
+ loadLocal 36
+ loadLocal 4
+ call wb-at! 3
+ pop
+ line 509
+ loadLocal 0
+ ret 1
+end
+function SysRtStats>>oopAtPut:i:v: 3 511 520
+params o i v
+locals p
+ alloc 1
+ line 517
+ loadLocal -3
+ push 24
+ push 8
+ loadLocal -2
+ mul
+ add
+ add
+ storeLocal 0
+ line 518
+ loadLocal 0
+ loadLocal -1
+ store
+ line 519
+ loadLocal -3
+ loadLocal 0
+ loadLocal -1
+ call wb-at! 3
+ ret 1
+end
 module SysRtFuzz
-source 3043
+source 4202
 SysModule subclass: SysRtFuzz [
   SysRtFuzz class >> fuzzOpH [
     <lisp: 'fuzz-op-h'>
@@ -39046,8 +45677,29 @@ SysModule subclass: SysRtFuzz [
     self push: v.
     ^1
   ]
+  SysRtFuzz class >> fuzzStCovOn [
+    <lisp: 'fuzz-st-cov-on!'>
+    <var: #o type: 'Oop'>
+    | i o |
+    (Lisp at: 'fuzz-map') = 0 ifTrue: [i := 0. o := (0) as: 'Oop'. Lisp at: 'fuzz-map' put: (Lisp call: 'xmalloc' with: 65536). Lisp at: 'fuzz-saved' put: (Lisp call: 'xmalloc' with: 2048). Memory copyTo: (Lisp at: 'fuzz-saved') from: (Lisp at: 'op-table') count: 2048. [i < 256] whileTrue: [Memory at: (Lisp at: 'op-table') + (i * 8) put: #fuzzOpH. i := i + 1]. Lisp call: 'op-hook!'. Lisp call: 'stjit-configure!' with: 1. o := (Lisp call: 'heap-first') as: 'Oop'. [o ~= 0] whileTrue: [((self isPtr: o) and: [((self oopClass: o) = (Lisp at: 'cls-method')) and: [(self oopSize: o) > self mJit]]) ifTrue: [self oopAtPut: o i: self mJit v: (Lisp at: 'st-nil')]. o := (Lisp call: 'heap-after' with: o) as: 'Oop']. Lisp call: 'ctx-cache!'].
+    ^(Lisp at: 'fuzz-map')
+  ]
+  SysRtFuzz class >> oopAtPut: o i: i v: v [
+    <inline>
+    <barrier>
+    <arg: #o type: 'Oop'>
+    <arg: #v type: 'Oop'>
+    | p |
+    p := o + (24 + (8 * i)).
+    Memory at: p put: v.
+    ^Lisp call: 'wb-at!' with: o with: p with: v
+  ]
+  SysRtFuzz class >> mJit [ <constant> ^11 ]
+
 ]
+written fuzz-map
 written fuzz-prev
+written fuzz-saved
 written ip-sp
 function fuzz-op-h 0 2 12
 params
@@ -39421,6 +46073,180 @@ locals
  pop
  line 114
  push 1
+ ret 1
+end
+function fuzz-st-cov-on! 0 116 122
+params
+locals i o oopAtPut:i:v:/v oopAtPut:i:v:/p
+ alloc 4
+ line 120
+ pushGlobal fuzz-map
+ load
+ push 0
+ eq
+ jf 1
+ line 120
+ push 0
+ storeLocal 0
+ line 120
+ push 0
+ storeLocal 1
+ line 120
+ pushGlobal fuzz-map
+ push 65536
+ call xmalloc 1
+ store
+ line 120
+ pushGlobal fuzz-saved
+ push 2048
+ call xmalloc 1
+ store
+ line 120
+ pushGlobal fuzz-saved
+ load
+ pushGlobal op-table
+ load
+ push 2048
+ memCopy
+ line 120
+ label 3
+ loadLocal 0
+ push 256
+ lt
+ jf 4
+ line 120
+ pushGlobal op-table
+ load
+ loadLocal 0
+ push 8
+ mul
+ add
+ pushFn fuzz-op-h
+ store
+ line 120
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 3
+ label 4
+ line 120
+ call op-hook! 0
+ pop
+ line 120
+ push 1
+ call stjit-configure! 1
+ pop
+ line 120
+ call heap-first 0
+ storeLocal 1
+ line 120
+ label 5
+ loadLocal 1
+ push 0
+ neq
+ jf 6
+ line 120
+ loadLocal 1
+ push 3
+ and
+ not
+ jf 7
+ loadLocal 1
+ push 3
+ and
+ push 0
+ eq
+ jf 9
+ loadLocal 1
+ load
+ jump 10
+ label 9
+ loadLocal 1
+ push 1
+ and
+ push 1
+ eq
+ jf 11
+ pushGlobal cls-smallint
+ load
+ jump 12
+ label 11
+ pushGlobal cls-smallfloat
+ load
+ label 12
+ label 10
+ pushGlobal cls-method
+ load
+ eq
+ jf 7
+ loadLocal 1
+ push 16
+ add
+ load
+ push 8
+ shr
+ push 11
+ gt
+ jf 7
+ line 120
+ pushGlobal st-nil
+ load
+ storeLocal 2
+ push 0
+ storeLocal 3
+ loadLocal 1
+ push 112
+ add
+ storeLocal 3
+ loadLocal 3
+ loadLocal 2
+ store
+ loadLocal 1
+ loadLocal 3
+ loadLocal 2
+ call wb-at! 3
+ pop
+ label 7
+ label 8
+ line 120
+ loadLocal 1
+ call heap-after 1
+ storeLocal 1
+ jump 5
+ label 6
+ line 120
+ call ctx-cache! 0
+ pop
+ label 1
+ label 2
+ line 121
+ pushGlobal fuzz-map
+ load
+ ret 1
+end
+function SysRtFuzz>>oopAtPut:i:v: 3 123 132
+params o i v
+locals p
+ alloc 1
+ line 129
+ loadLocal -3
+ push 24
+ push 8
+ loadLocal -2
+ mul
+ add
+ add
+ storeLocal 0
+ line 130
+ loadLocal 0
+ loadLocal -1
+ store
+ line 131
+ loadLocal -3
+ loadLocal 0
+ loadLocal -1
+ call wb-at! 3
  ret 1
 end
 module SysRtImage
@@ -69053,7 +75879,7 @@ locals p
  ret 1
 end
 module SysRtWorld
-source 45729
+source 46920
 SysModule subclass: SysRtWorld [
   SysRtWorld class >> stPutc: c [
     <lisp: 'st-putc'>
@@ -69707,6 +76533,15 @@ SysModule subclass: SysRtWorld [
   SysRtWorld class >> mSource [ <constant> ^8 ]
   SysRtWorld class >> bootOpFetch [ <constant> ^21 ]
   SysRtWorld class >> fmtPtr [ <constant> ^0 ]
+  SysRtWorld class >> vmwServeRaw [
+    <lisp: 'vmw-serve-raw!'>
+    | n req k text |
+    Sys op: self vmwOpWatch p1: 0 l1: 0 p2: 0 l2: 0.
+    Sys handler: #vmwOnMsg: at: 19.
+    [1] whileTrue: [n := self vmwSysId: (Lisp at: 'vmw-op-recv') id: 0 p: 0 l: 0. n < 0 ifTrue: [Sys idleQuiet: -1] ifFalse: [req := Lisp call: 'xmalloc' with: n + 1. Sys op: (Lisp at: 'vmw-op-fetch') p1: req l1: n p2: 0 l2: 0. Memory u8At: req + n put: 0. Memory at: (Lisp at: 'vmw-out') + 8 put: 0. k := Memory u8At: req + 0. text := req + 1. k = 101 ifTrue: [self vmwEval: text] ifFalse: [k = 111 ifTrue: [self vmwEvalObject: text] ifFalse: [k = 108 ifTrue: [(Lisp at: 'vmw-sealed') ifTrue: [self vmwSendError: 'conteneur scellé : chargement refusé'] ifFalse: [self vmwLoad: text]] ifFalse: [k = 115 ifTrue: [Lisp at: 'vmw-sealed' put: 1. self vmwSendOk: (Lisp at: 'st-true') ps: (Lisp at: 'st-nil')] ifFalse: [k = 113 ifTrue: [Lisp at: 'vmw-lisp-mark' put: (Lisp at: 'heap-ptr'). Lisp at: 'vmw-lisp-quota' put: (self atoiDec: text). self vmwSendOk: (Lisp at: 'st-true') ps: (Lisp at: 'st-nil')] ifFalse: [self vmwSendError: 'demande invalide']]]]]. 0]]
+  ]
+  SysRtWorld class >> vmwOpWatch [ <constant> ^82 ]
+
 ]
 written gc-runaway-fatal
 written gc-trigger
@@ -69736,6 +76571,8 @@ written sth-max
 written stjit-profiling
 written vmw-booted
 written vmw-child
+written vmw-lisp-mark
+written vmw-lisp-quota
 written vmw-num
 written vmw-out
 written vmw-reply
@@ -78058,6 +84895,182 @@ locals
  pop
  line 647
  push 1
+ ret 1
+end
+function vmw-serve-raw! 0 654 660
+params
+locals n req k text
+ alloc 4
+ line 657
+ push 0
+ push 0
+ push 0
+ push 0
+ push 82
+ sys
+ pop
+ line 658
+ push 19
+ pushFn vmw-on-msg
+ setHandler
+ line 659
+ label 1
+ line 659
+ pushGlobal vmw-op-recv
+ load
+ push 0
+ push 0
+ push 0
+ call vmw-sys-id 4
+ storeLocal 0
+ line 659
+ loadLocal 0
+ push 0
+ lt
+ jf 3
+ line 659
+ push -1
+ idleQuiet
+ pop
+ jump 4
+ label 3
+ line 659
+ loadLocal 0
+ push 1
+ add
+ call xmalloc 1
+ storeLocal 1
+ line 659
+ loadLocal 1
+ loadLocal 0
+ push 0
+ push 0
+ pushGlobal vmw-op-fetch
+ load
+ sys
+ pop
+ line 659
+ loadLocal 1
+ loadLocal 0
+ add
+ push 0
+ store8
+ line 659
+ pushGlobal vmw-out
+ load
+ push 8
+ add
+ push 0
+ store
+ line 659
+ loadLocal 1
+ load8
+ storeLocal 2
+ line 659
+ loadLocal 1
+ push 1
+ add
+ storeLocal 3
+ line 659
+ loadLocal 2
+ push 101
+ eq
+ jf 5
+ line 659
+ loadLocal 3
+ call vmw-eval! 1
+ pop
+ jump 6
+ label 5
+ line 659
+ loadLocal 2
+ push 111
+ eq
+ jf 7
+ line 659
+ loadLocal 3
+ call vmw-eval-object! 1
+ pop
+ jump 8
+ label 7
+ line 659
+ loadLocal 2
+ push 108
+ eq
+ jf 9
+ line 659
+ pushGlobal vmw-sealed
+ load
+ jf 11
+ line 659
+ pushStr 636f6e74656e657572207363656c6cc3a9203a206368617267656d656e74207265667573c3a9
+ call vmw-send-error! 1
+ pop
+ jump 12
+ label 11
+ line 659
+ loadLocal 3
+ call vmw-load! 1
+ pop
+ label 12
+ jump 10
+ label 9
+ line 659
+ loadLocal 2
+ push 115
+ eq
+ jf 13
+ line 659
+ pushGlobal vmw-sealed
+ push 1
+ store
+ line 659
+ pushGlobal st-true
+ load
+ pushGlobal st-nil
+ load
+ call vmw-send-ok! 2
+ pop
+ jump 14
+ label 13
+ line 659
+ loadLocal 2
+ push 113
+ eq
+ jf 15
+ line 659
+ pushGlobal vmw-lisp-mark
+ pushGlobal heap-ptr
+ load
+ store
+ line 659
+ pushGlobal vmw-lisp-quota
+ loadLocal 3
+ call atoi-dec 1
+ store
+ line 659
+ pushGlobal st-true
+ load
+ pushGlobal st-nil
+ load
+ call vmw-send-ok! 2
+ pop
+ jump 16
+ label 15
+ line 659
+ pushStr 64656d616e646520696e76616c696465
+ call vmw-send-error! 1
+ pop
+ label 16
+ label 14
+ label 10
+ label 8
+ label 6
+ line 659
+ label 4
+ jump 1
+ label 2
+ push 0
  ret 1
 end
 module SysRtSched
