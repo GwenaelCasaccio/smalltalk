@@ -214,7 +214,7 @@ TestCase subclass: SysLispTest [
     <timeout: 3600000>
     | c defs before booted other name |
     c := self runtime.
-    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect #SysRtWorld #SysRtSched #SysRtInterp #SysRtJit).
+    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect #SysRtWorld #SysRtSched #SysRtInterp #SysRtJit #SysRtGc).
     booted := SysRuntime isBooted.
     other := booted ifTrue: [#lisp] ifFalse: [#smalltalk].
     SysRuntime moduleNames do: [:m | (self expect: m -> (c modeOf: m)) to equal: m -> (booted ifTrue: [#smalltalk] ifFalse: [#lisp])].
@@ -504,6 +504,38 @@ TestCase subclass: SysLispTest [
     r := self lispAndSmalltalk: #(#SysRtJit) do: [:mode | self jitWorkload: mode].
     (self expect: r last) to equal: r first
   ]
+  "ramasse-miettes (15-gc) : collectes mineures (beaucoup de jeunes), objets qui survivent et
+   vieillissent, collectes complètes par étapes et d'un bloc, gros objets, become:, références des
+   vieux vers les jeunes (barrière), compactage absent ; mêmes résultats avec le module et le Lisp"
+  gcWorkload: suffix [
+    | r keep old a b big sum |
+    r := OrderedCollection new.
+    keep := OrderedCollection new.
+    1 to: 3000 do: [:i | | x | x := Array new: 8. x at: 1 put: i. i \\ 10 = 0 ifTrue: [keep add: x]].
+    r add: keep size; add: (keep inject: 0 into: [:acc :x | acc + (x at: 1)]).
+    old := Array new: 100.
+    Smalltalk gcAtOnce.
+    1 to: 100 do: [:i | old at: i put: (OrderedCollection with: i with: i printString)].
+    Smalltalk gc.
+    r add: ((old collect: [:c | c last size]) inject: 0 into: [:x :y | x + y]).
+    big := ByteArray new: 200000.
+    big at: 199999 put: 7.
+    Smalltalk gcAtOnce.
+    r add: (big at: 199999).
+    a := 'avant' copy. b := 'après' copy.
+    a become: b.
+    r add: a; add: b.
+    sum := 0.
+    1 to: 20 do: [:k | sum := sum + (((1 to: 500) collect: [:i | i printString]) inject: 0 into: [:x :s | x + s size])].
+    r add: sum.
+    ^r asArray
+  ]
+  testRuntimeGcAgreesWithTheLisp [
+    <timeout: 300000>
+    | r |
+    r := self lispAndSmalltalk: #(#SysRtGc) do: [:mode | self gcWorkload: mode].
+    (self expect: r last) to equal: r first
+  ]
   "les fonctions qui plient un invariant du runtime (<invariant:>) sont déclarées : RuntimeInvariant
    >>break: les remet sur leur Lisp d'origine"
   testInvariantDependentsAreDeclared [
@@ -582,7 +614,11 @@ TestCase subclass: SysLispTest [
     c := self runtime: modules.
     initial := modules collect: [:m | c modeOf: m].
     ^[modules do: [:m | c use: mode for: m]. aBlock value]
-      ensure: [1 to: modules size do: [:k | c use: (initial at: k) for: (modules at: k)]]
+      ensure: [
+        1 to: modules size do: [:k | c use: (initial at: k) for: (modules at: k)].
+        "le compilateur d'un test (ses arbres) n'est plus utile : le code des modules est hors du tas ;
+         seul celui de tous les modules reste en cache (sinon le tas du harnais déborde)"
+        modules asArray = SysRuntime moduleNames ifFalse: [Runtime removeKey: modules asArray ifAbsent: [nil]]]
   ]
   "la source Lisp d'origine, sous le nom tl-orig-NOM"
   original: aName [

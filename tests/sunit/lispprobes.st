@@ -21,15 +21,14 @@ TestCase subclass: RuntimeProbeTest [
     (self expect: [RuntimeProbe on: #nope]) to raise: Error.
     (self expect: [(RuntimeProbe on: #gcMove) where: #nope is: 1]) to raise: Error
   ]
-  "sans sonde, un point inliné ne laisse aucune instruction : aucun appel dans le code qui l'inline"
-  testEmptyPointsLeaveNoCode [
-    "probe-lookup-miss! et probe-context-refused! ne sont plus inlinés : lookup et do-return! sont
-     servies par les modules SysRtObject et SysRtInterp de l'objet de l'amorçage (épique #299, étapes
-     8a et 8e), qui les appellent"
-    #('probe-gc-move!') do: [:n | | users |
+  "les trois points de sonde sont appelés, pas inlinés : mn-copy, lookup et do-return! sont servies
+   par les modules SysRtGc, SysRtObject et SysRtInterp de l'objet de l'amorçage (épique #299, étapes
+   8a, 8e, 8h), qui appellent le point par son nom (une sonde posée le redéfinit) ; aucune fonction
+   Lisp actuelle ne les inline donc plus"
+  testProbePointsAreCalledByTheModules [
+    #('probe-gc-move!' 'probe-lookup-miss!' 'probe-context-refused!') do: [:n | | users |
       users := (self env functionNamed: n) inlinedInto select: [:f | f isCurrent].
-      (self expect: users isEmpty) to beFalse.
-      users do: [:f | (self expect: (f disassembly includesSubstring: n)) to beFalse]]
+      (self expect: n -> users isEmpty) to equal: n -> true]
   ]
   "un échec du cache sur un sélecteur : un événement (l'appel suivant trouve le cache) ; classe et
    sélecteur retrouvés par leur oid"

@@ -29,7 +29,7 @@ Object subclass: SysRuntime [
   ]
   "le runtime a été construit avec l'objet de l'amorçage (pas sous ST_BOOT_LISP=1)"
   SysRuntime class >> isBooted [ ^LispEnvironment runtime fileNames anySatisfy: [:n | n startsWith: 'boot/'] ]
-  SysRuntime class >> moduleNames [ ^#(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect #SysRtWorld #SysRtSched #SysRtInterp #SysRtJit) ]
+  SysRuntime class >> moduleNames [ ^#(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect #SysRtWorld #SysRtSched #SysRtInterp #SysRtJit #SysRtGc) ]
   "sources des modules retirées de l'image (page web : son tas de 32 Mo, 99-zzwarmup.st) ; retrait brut,
    sans historique ni journal ; le runtime n'en a pas besoin (objet de l'amorçage déjà compilé, invariants rompus par une table et le
    Lisp d'origine) : seuls les outils (mise à jour, navigateur, régénération) le disent"
@@ -57,6 +57,7 @@ Object subclass: SysRuntime [
     aModuleName = #SysRtSched ifTrue: [^self schedSource].
     aModuleName = #SysRtInterp ifTrue: [^self interpSource].
     aModuleName = #SysRtJit ifTrue: [^self jitSource].
+    aModuleName = #SysRtGc ifTrue: [^self gcSource].
     ^SysCompileError new signal: 'module du runtime inconnu : ' , aModuleName
   ]
   "invariants du runtime (17-invariants.lisp) dont dépend le code des modules : invariant -> noms des
@@ -9718,6 +9719,1514 @@ stjit-f''.
   SysRtJit class >> opPushIvar [ <constant> ^6 ]
   SysRtJit class >> opJumpFalse [ <constant> ^21 ]
   SysRtJit class >> opPushIvarOf [ <constant> ^30 ]
+]' ]
+  "15-gc.lisp : ramasse-miettes (eden et survivants copiés, ancien tas marqué et balayé par étapes, cartes, segment commun, compactage) ; étape 8 (#308), en dernier ; le module est typé en mots : le collecteur manipule des adresses que lui-même déplace, comme le lint du Lisp l'exemptait (déclarations de 15-gc) ; les petites fonctions que le Lisp inline (barrière, wb!, gc-check!) restent en Lisp"
+  SysRuntime class >> gcSource [ ^'SysModule subclass: SysRtGc [
+  SysRtGc class >> rootAdd: o [
+    <lisp: ''root-add!''>
+    ^Lisp call: ''vec-push!'' with: (Lisp at: ''st-roots'') with: o
+  ]
+  SysRtGc class >> rootGet: i [
+    <lisp: ''root-get''>
+    ^Lisp call: ''vec-get'' with: (Lisp at: ''st-roots'') with: i
+  ]
+  SysRtGc class >> rootPop [
+    <lisp: ''root-pop!''>
+    ^Lisp call: ''vec-pop!'' with: (Lisp at: ''st-roots'')
+  ]
+  SysRtGc class >> copyWords: dst src: src n: n [
+    <lisp: ''copy-words''>
+    n > 0 ifTrue: [^Memory copyTo: dst from: src count: 8 * n].
+    ^0
+  ]
+  SysRtGc class >> fwdChase: v [
+    <lisp: ''fwd-chase''>
+    | v2 |
+    v2 := v.
+    [self isFwdReplaced: v2] whileTrue: [v2 := Memory at: v2].
+    ^v2
+  ]
+  SysRtGc class >> isFwdSame: a b: b [
+    <lisp: ''fwd-same?''>
+    ^(self fwdChase: a) = (self fwdChase: b)
+  ]
+  SysRtGc class >> gcShadeAt: o p: p v: v [
+    <lisp: ''gc-shade-at!''>
+    | x |
+    ((Lisp at: ''fwd-live'') and: [(self isPtr: v) and: [(v >= (Lisp at: ''sth-base'')) and: [(v < (Lisp at: ''sth-end'')) and: [(Memory at: v + 16) bitAnd: self metaReplaced]]]]) ifTrue: [x := self fwdChase: v. Memory at: p put: x. ^Lisp call: ''wb-at!'' with: o with: p with: x].
+    ^self gcShade: v
+  ]
+  SysRtGc class >> markReplaced: old new: new [
+    <lisp: ''mark-replaced!''>
+    Lisp call: ''opt-replaced!'' with: old.
+    Memory at: old + 16 put: ((Memory at: old + 16) bitOr: self metaReplaced).
+    Memory at: old put: new.
+    ^Lisp call: ''wb!'' with: old with: new
+  ]
+  SysRtGc class >> allocTotal [
+    <lisp: ''alloc-total''>
+    ^(Lisp at: ''gc-alloc-acc'') + ((Lisp at: ''om-free'') - (Lisp at: ''eden-base''))
+  ]
+  SysRtGc class >> flBin: w [
+    <lisp: ''fl-bin''>
+    | k x |
+    k := 0.
+    x := w.
+    [x > 1] whileTrue: [x := x >> 1. k := k + 1].
+    ^self min: k b: self flNbins - 1
+  ]
+  SysRtGc class >> flHead: k [
+    <lisp: ''fl-head''>
+    ^Memory at: (Lisp at: ''fl-bins'') + (8 * k)
+  ]
+  SysRtGc class >> flSetHead: k v: v [
+    <lisp: ''fl-set-head!''>
+    ^Memory at: (Lisp at: ''fl-bins'') + (8 * k) put: v
+  ]
+  SysRtGc class >> flClear [
+    <lisp: ''fl-clear!''>
+    | k |
+    k := 0.
+    [k < self flNbins] whileTrue: [self flSetHead: k v: 0. k := k + 1].
+    Lisp at: ''fl-total'' put: 0
+  ]
+  SysRtGc class >> flFree: p n: n [
+    <lisp: ''fl-free!''>
+    | w k |
+    n >= 24 ifTrue: [w := n quo: 8. Memory at: p + 8 put: 0. Memory at: p + 16 put: (((w - 3) << 8) bitOr: self fmtFree). k := self flBin: w. Memory at: p put: (self flHead: k). self flSetHead: k v: p. Lisp at: ''fl-total'' put: (Lisp at: ''fl-total'') + n. ^0].
+    n > 0 ifTrue: [Memory at: p put: 1. n = 16 ifTrue: [^Memory at: p + 8 put: 1]. ^0].
+    ^0
+  ]
+  SysRtGc class >> flFormat: p n: n [
+    <lisp: ''fl-format!''>
+    n >= 24 ifTrue: [Memory at: p put: 0. Memory at: p + 8 put: 0. ^Memory at: p + 16 put: ((((n quo: 8) - 3) << 8) bitOr: self fmtFree)].
+    n > 0 ifTrue: [Memory at: p put: 1. n = 16 ifTrue: [^Memory at: p + 8 put: 1]. ^0].
+    ^0
+  ]
+  SysRtGc class >> flTake: n [
+    <lisp: ''fl-take!''>
+    | k r prev b |
+    k := self flBin: (n quo: 8).
+    r := 0.
+    [r = 0 and: [k < self flNbins]] whileTrue: [prev := 0. b := self flHead: k. [b ~= 0 and: [r = 0]] whileTrue: [(8 * (3 + (self oopSize: b))) >= n ifTrue: [prev ifTrue: [Memory at: prev put: (Memory at: b)] ifFalse: [self flSetHead: k v: (Memory at: b)]. r := b] ifFalse: [prev := b. b := Memory at: b]]. k := k + 1].
+    r ifTrue: [Lisp at: ''fl-total'' put: (Lisp at: ''fl-total'') - (8 * (3 + (self oopSize: r)))].
+    ^r
+  ]
+  SysRtGc class >> flLargest [
+    <lisp: ''fl-largest''>
+    | k r b |
+    k := self flNbins - 1.
+    r := (Lisp at: ''ol-limit'') - (Lisp at: ''ol-free'').
+    [k >= 0 and: [(self flHead: k) = 0]] whileTrue: [k := k - 1].
+    k >= 0 ifTrue: [b := self flHead: k. [b] whileTrue: [r := self max: r b: 8 * (3 + (self oopSize: b)). b := Memory at: b]].
+    ^r
+  ]
+  SysRtGc class >> oldFreeBytes [
+    <lisp: ''old-free-bytes''>
+    ^(Lisp at: ''fl-total'') + ((Lisp at: ''ol-limit'') - (Lisp at: ''ol-free''))
+  ]
+  SysRtGc class >> gcFreeBytes [
+    <lisp: ''gc-free-bytes''>
+    ^(self oldFreeBytes) + ((Lisp at: ''om-limit'') - (Lisp at: ''om-free''))
+  ]
+  SysRtGc class >> oldRetire [
+    <lisp: ''old-retire!''>
+    ((Lisp at: ''gc-phase'') = 2 and: [(Lisp at: ''ol-free'') >= (Lisp at: ''sw-pos'')]) ifTrue: [self flFormat: (Lisp at: ''ol-free'') n: (Lisp at: ''ol-limit'') - (Lisp at: ''ol-free'')] ifFalse: [self flFree: (Lisp at: ''ol-free'') n: (Lisp at: ''ol-limit'') - (Lisp at: ''ol-free'')].
+    Lisp at: ''ol-free'' put: 0.
+    Lisp at: ''ol-limit'' put: 0
+  ]
+  SysRtGc class >> oldRefill: n [
+    <lisp: ''old-refill!''>
+    | b |
+    self oldRetire.
+    b := self flTake: (self max: n b: self regionMin).
+    b = 0 ifTrue: [b := self flTake: n].
+    b = 0 ifTrue: [^0].
+    Lisp at: ''ol-free'' put: b.
+    Lisp at: ''ol-limit'' put: b + (8 * (3 + (self oopSize: b))).
+    ^1
+  ]
+  SysRtGc class >> oldGrowFor: n [
+    <lisp: ''old-grow-for!''>
+    ((self heapGrow: (self max: n b: (((Lisp at: ''sth-end'') - (Lisp at: ''sth-base'')) quo: 4))) and: [self oldRefill: n]) ifTrue: [^1].
+    ((self lowSpaceSpareTake) and: [(self heapGrow: n) and: [self oldRefill: n]]) ifTrue: [^1].
+    ^0
+  ]
+  SysRtGc class >> oldAllocRaw: n [
+    <lisp: ''old-alloc-raw''>
+    | o |
+    (((Lisp at: ''ol-free'') + n) > (Lisp at: ''ol-limit'') and: [((self oldRefill: n) = 0) and: [((Lisp at: ''gc-phase'') ~= 2 or: [self gcSweepStep: (Lisp at: ''sth-end''). (self oldRefill: n) = 0]) and: [(self oldGrowFor: n) = 0]]]) ifTrue: [^0].
+    o := (Lisp at: ''ol-free'').
+    Lisp at: ''ol-free'' put: o + n.
+    Lisp at: ''gc-old-alloc'' put: (Lisp at: ''gc-old-alloc'') + n.
+    ^o
+  ]
+  SysRtGc class >> gcColorNew: o [
+    <lisp: ''gc-color-new!''>
+    (Lisp at: ''gc-phase'') ifTrue: [(Lisp at: ''gc-phase'') = 1 ifTrue: [((Memory at: o + 16) bitAnd: self metaMark) not ifTrue: [Memory at: o + 16 put: ((Memory at: o + 16) bitOr: self metaMark). ^Lisp call: ''vec-push!'' with: (Lisp at: ''gc-stack'') with: o]. ^0]. o >= (Lisp at: ''sw-pos'') ifTrue: [^Memory at: o + 16 put: ((Memory at: o + 16) bitOr: self metaMark)]. ^0].
+    ^0
+  ]
+  SysRtGc class >> gcShade: v [
+    <lisp: ''gc-shade!''>
+    | m |
+    ((self isPtr: v) and: [(v >= (Lisp at: ''perm-hi'')) and: [(v >= (Lisp at: ''sth-base'')) and: [v < (Lisp at: ''sth-end'')]]]) ifTrue: [m := Memory at: v + 16. (m bitAnd: self metaMark) not ifTrue: [Memory at: v + 16 put: (m bitOr: self metaMark). ^Lisp call: ''vec-push!'' with: (Lisp at: ''gc-stack'') with: v]. ^0].
+    ^0
+  ]
+  SysRtGc class >> gcRegray: o [
+    <lisp: ''gc-regray!''>
+    (o < (Lisp at: ''perm-hi'') and: [o >= (Lisp at: ''sth-base'')]) ifTrue: [self permDirty: o. (Lisp at: ''gc-marking'') ifTrue: [^Lisp call: ''vec-push!'' with: (Lisp at: ''gc-stack'') with: o]. ^0].
+    ((Lisp at: ''gc-marking'') and: [(o >= (Lisp at: ''sth-base'')) and: [o < (Lisp at: ''sth-end'')]]) ifTrue: [Memory at: o + 16 put: ((Memory at: o + 16) bitOr: self metaMark). ^Lisp call: ''vec-push!'' with: (Lisp at: ''gc-stack'') with: o].
+    ^0
+  ]
+  SysRtGc class >> oldAlloc: n [
+    <lisp: ''old-alloc''>
+    ^self oldAllocRaw: n
+  ]
+  SysRtGc class >> permDirty: o [
+    <lisp: ''perm-dirty!''>
+    ^Memory u8At: (Lisp at: ''perm-cards'') + ((o - (Lisp at: ''sth-base'')) >> 9) put: 1
+  ]
+  SysRtGc class >> permNote: o v: v [
+    <lisp: ''perm-note!''>
+    o >= (Lisp at: ''sth-base'') ifTrue: [v >= (Lisp at: ''perm-hi'') ifTrue: [(self isPtr: v) ifTrue: [^self permDirty: o]. ^0]. ^0].
+    ^0
+  ]
+  SysRtGc class >> permOff [
+    <lisp: ''perm-off!''>
+    Lisp at: ''perm-hi'' put: 0.
+    Lisp at: ''gc-perm-pos'' put: -1
+  ]
+  SysRtGc class >> isPermEscapes: o [
+    <lisp: ''perm-escapes?''>
+    | i n c r v |
+    ^(Memory u8At: (Lisp at: ''perm-cards'') + ((o - (Lisp at: ''sth-base'')) >> 9)) = 0 and: [i := 0. n := (self oopFmt: o) = self fmtPtr ifTrue: [self oopSize: o] ifFalse: [0]. c := Memory at: o. r := 0. ((self isPtr: c) and: [c >= (Lisp at: ''perm-hi'')]) ifTrue: [r := 1]. [r not and: [i < n]] whileTrue: [v := self oopAt: o i: i. ((self isPtr: v) and: [v >= (Lisp at: ''perm-hi'')]) ifTrue: [r := 1]. i := i + 1]. r]
+  ]
+  SysRtGc class >> isGcMarked: o [
+    <lisp: ''gc-marked?''>
+    ^o < (Lisp at: ''perm-hi'') or: [(Memory at: o + 16) bitAnd: self metaMark]
+  ]
+  SysRtGc class >> gcPermStep: n [
+    <lisp: ''gc-perm-step!''>
+    | c e k o ce |
+    (Lisp at: ''gc-perm-pos'') < 0 ifTrue: [^0].
+    c := (Lisp at: ''gc-perm-pos'').
+    e := self min: (Lisp at: ''perm-ncards'') b: (Lisp at: ''gc-perm-pos'') + n.
+    k := 0.
+    [c < e] whileTrue: [(Memory u8At: (Lisp at: ''perm-cards'') + c) ~= 0 ifTrue: [o := Memory at: (Lisp at: ''perm-first'') + (8 * c). ce := (Lisp at: ''sth-base'') + ((c + 1) << 9). [o ~= 0 and: [(o < ce) and: [o < (Lisp at: ''perm-hi'')]]] whileTrue: [k := k + (self gcMarkFields: o). o := self heapNext: o]]. c := c + 1].
+    k := (k + 1) + ((e - (Lisp at: ''gc-perm-pos'')) quo: 64).
+    Lisp at: ''gc-perm-pos'' put: (e >= (Lisp at: ''perm-ncards'') ifTrue: [-1] ifFalse: [e]).
+    ^k
+  ]
+  SysRtGc class >> permFixReplaced [
+    <lisp: ''perm-fix-replaced!''>
+    | c o ce |
+    c := 0.
+    [c < (Lisp at: ''perm-ncards'')] whileTrue: [o := Memory at: (Lisp at: ''perm-first'') + (8 * c). ce := (Lisp at: ''sth-base'') + ((c + 1) << 9). [o ~= 0 and: [(o < ce) and: [o < (Lisp at: ''perm-hi'')]]] whileTrue: [((Memory at: o + 16) bitAnd: self metaReplaced) not ifTrue: [self permFixObject: o]. o := self heapNext: o]. c := c + 1]
+  ]
+  SysRtGc class >> permFixObject: o [
+    <lisp: ''perm-fix-object!''>
+    | k k2 i n v |
+    k := Memory at: o.
+    k2 := self fwdChase: k.
+    k2 ~= k ifTrue: [Memory at: o put: k2. Lisp call: ''wb!'' with: o with: k2].
+    (self oopFmt: o) = self fmtPtr ifTrue: [i := 0. n := self oopSize: o. [i < n] whileTrue: [v := self oopAt: o i: i. (self isFwdReplaced: v) ifTrue: [self oopAtPut: o i: i v: (self fwdChase: v)]. i := i + 1]. ^0].
+    ^0
+  ]
+  SysRtGc class >> gcShare [
+    <lisp: ''gc-share!''>
+    | n o a |
+    self gcCompact.
+    n := 1 + (((Lisp at: ''ol-free'') - (Lisp at: ''sth-base'')) >> 9).
+    Lisp at: ''perm-cards'' put: (Lisp call: ''xmalloc'' with: n).
+    Lisp at: ''perm-first'' put: (Lisp call: ''xmalloc'' with: 8 * n).
+    o := (Lisp at: ''sth-base'').
+    [o < (Lisp at: ''ol-free'')] whileTrue: [a := (Lisp at: ''perm-first'') + (8 * ((o - (Lisp at: ''sth-base'')) >> 9)). (Memory at: a) = 0 ifTrue: [Memory at: a put: o]. (self isGcCtx: o) ifTrue: [Memory u8At: (Lisp at: ''perm-cards'') + ((o - (Lisp at: ''sth-base'')) >> 9) put: 1]. o := self heapNext: o].
+    Lisp at: ''perm-ncards'' put: n.
+    Lisp at: ''perm-hi'' put: (Lisp at: ''ol-free'')
+  ]
+  SysRtGc class >> remember: o [
+    <lisp: ''remember!''>
+    self rsAdd: o.
+    (self isCtBig: o) ifTrue: [^self ctMarkRange: o + 24 n: 8 * (self oopSize: o)].
+    ^0
+  ]
+  SysRtGc class >> rememberAt: o p: p [
+    <lisp: ''remember-at!''>
+    Memory u8At: (Lisp at: ''ct-base'') + ((p - (Lisp at: ''sth-base'')) >> 9) put: 1.
+    ^self rsAdd: o
+  ]
+  SysRtGc class >> isCtBig: o [
+    <lisp: ''ct-big?''>
+    ^(self oopFmt: o) = self fmtPtr and: [((self oopSize: o) >= self ctMin) and: [(self isGcCtx: o) not]]
+  ]
+  SysRtGc class >> ctMarkRange: p n: n [
+    <lisp: ''ct-mark-range!''>
+    | c ce |
+    n > 0 ifTrue: [c := (p - (Lisp at: ''sth-base'')) >> 9. ce := (((p + n) + -1) - (Lisp at: ''sth-base'')) >> 9. [c <= ce] whileTrue: [Memory u8At: (Lisp at: ''ct-base'') + c put: 1. c := c + 1]. ^0].
+    ^0
+  ]
+  SysRtGc class >> rememberRange: o p: p n: n [
+    <lisp: ''remember-range!''>
+    self ctMarkRange: p n: n.
+    ^self rsAdd: o
+  ]
+  SysRtGc class >> rsAdd: o [
+    <lisp: ''rs-add!''>
+    | k p m |
+    k := (o - (Lisp at: ''sth-base'')) >> 3.
+    p := (Lisp at: ''rs-bits'') + (k >> 3).
+    m := 1 << (k bitAnd: 7).
+    ((Memory u8At: p) bitAnd: m) = 0 ifTrue: [Memory u8At: p put: ((Memory u8At: p) bitOr: m). (Lisp at: ''rs-len'') < (Lisp at: ''rs-cap'') ifTrue: [Memory at: (Lisp at: ''rs-data'') + (8 * (Lisp at: ''rs-len'')) put: o. Lisp at: ''rs-len'' put: (Lisp at: ''rs-len'') + 1. ^0]. Lisp at: ''rs-overflow'' put: 1. ^0].
+    ^0
+  ]
+  SysRtGc class >> isRemembered: o [
+    <lisp: ''remembered?''>
+    | k |
+    k := (o - (Lisp at: ''sth-base'')) >> 3.
+    ^((Memory u8At: (Lisp at: ''rs-bits'') + (k >> 3)) bitAnd: (1 << (k bitAnd: 7))) ~= 0
+  ]
+  SysRtGc class >> forget: o [
+    <lisp: ''forget!''>
+    | k p |
+    k := (o - (Lisp at: ''sth-base'')) >> 3.
+    p := (Lisp at: ''rs-bits'') + (k >> 3).
+    ^Memory u8At: p put: ((Memory u8At: p) bitAnd: (255 bitXor: (1 << (k bitAnd: 7))))
+  ]
+  SysRtGc class >> rsAt: i [
+    <lisp: ''rs-at''>
+    ^Memory at: (Lisp at: ''rs-data'') + (8 * i)
+  ]
+  SysRtGc class >> rsClearBits [
+    <lisp: ''rs-clear-bits!''>
+    Memory fill: (Lisp at: ''rs-bits'') words: ((((Lisp at: ''sth-end'') - (Lisp at: ''sth-base'')) >> 6) + 7) >> 3 with: 0.
+    ^Memory fill: (Lisp at: ''ct-base'') words: (Lisp at: ''ct-len'') >> 3 with: 0
+  ]
+  SysRtGc class >> isGcCtx: o [
+    <lisp: ''gc-ctx?''>
+    ^(Memory at: o) = (Lisp at: ''cls-context'')
+  ]
+  SysRtGc class >> isBy: v [
+    <lisp: ''by?''>
+    ^(self isPtr: v) and: [(v >= (Lisp at: ''sth-base'')) and: [(v < (Lisp at: ''sth-end'')) and: [((Memory at: v + 16) bitAnd: self metaEscaped) and: [((Memory at: v) ~= (Lisp at: ''cls-context'')) and: [(Memory at: v) ~= (Lisp at: ''cls-method'')]]]]]
+  ]
+  SysRtGc class >> byNew: o total: total [
+    <lisp: ''by-new!''>
+    ((Lisp at: ''gc-phase'') = 0 and: [((Memory at: o) ~= (Lisp at: ''cls-context'')) and: [(Memory at: o) ~= (Lisp at: ''cls-method'')]]) ifTrue: [(Lisp at: ''by-vec'') = 0 ifTrue: [Lisp at: ''by-vec'' put: (Lisp call: ''vec-new'')]. Memory at: o + 16 put: ((Memory at: o + 16) bitOr: self metaEscaped). Lisp call: ''vec-push!'' with: (Lisp at: ''by-vec'') with: o. Lisp at: ''by-n'' put: (Lisp at: ''by-n'') + 1. Lisp at: ''by-bytes'' put: (Lisp at: ''by-bytes'') + total. ^0].
+    ^0
+  ]
+  SysRtGc class >> byKeep: v [
+    <lisp: ''by-keep!''>
+    Memory at: v + 16 put: ((Memory at: v + 16) bitAnd: (-1 bitXor: self metaEscaped)).
+    (Lisp at: ''by-kept'') = 0 ifTrue: [Lisp at: ''by-kept'' put: (Lisp call: ''vec-new'')].
+    ^Lisp call: ''vec-push!'' with: (Lisp at: ''by-kept'') with: v
+  ]
+  SysRtGc class >> byScanKept [
+    <lisp: ''by-scan-kept!''>
+    | p |
+    [(Memory at: (Lisp at: ''by-kept'') + 8) > 0] whileTrue: [p := Lisp call: ''vec-pop!'' with: (Lisp at: ''by-kept''). (self isCtBig: p) ifTrue: [self mnScanCards: p] ifFalse: [self mnScan: p]. (Lisp at: ''mn-young'') ifTrue: [self remember: p]]
+  ]
+  SysRtGc class >> bySettle [
+    <lisp: ''by-settle!''>
+    | i n v |
+    (Lisp at: ''by-n'') ifTrue: [i := 0. n := Memory at: (Lisp at: ''by-vec'') + 8. [i < n] whileTrue: [v := Lisp call: ''vec-get'' with: (Lisp at: ''by-vec'') with: i. (self isBy: v) ifTrue: [Memory at: v + 16 put: ((Memory at: v + 16) bitAnd: (-1 bitXor: self metaEscaped))]. i := i + 1]. ^self byReset].
+    ^0
+  ]
+  SysRtGc class >> byReset [
+    <lisp: ''by-reset!''>
+    Memory at: (Lisp at: ''by-vec'') + 8 put: 0.
+    Lisp at: ''by-n'' put: 0.
+    Lisp at: ''by-bytes'' put: 0
+  ]
+  SysRtGc class >> bySweep [
+    <lisp: ''by-sweep!''>
+    | i n f0 total v size |
+    (Lisp at: ''by-n'') ifTrue: [i := 0. n := Memory at: (Lisp at: ''by-vec'') + 8. f0 := (Lisp at: ''by-freed''). total := (Lisp at: ''by-bytes''). [i < n] whileTrue: [v := Lisp call: ''vec-get'' with: (Lisp at: ''by-vec'') with: i. (self isBy: v) ifTrue: [size := 8 * (3 + (Lisp call: ''data-words'' with: (self oopFmt: v) with: (self oopSize: v))). self forget: v. Lisp at: ''by-freed'' put: (Lisp at: ''by-freed'') + size. self flFree: v n: size]. i := i + 1]. Lisp at: ''by-threshold'' put: ((2 * ((Lisp at: ''by-freed'') - f0)) < total ifTrue: [self min: (((Lisp at: ''sth-end'') - (Lisp at: ''sth-base'')) quo: 4) b: 2 * (self max: (Lisp at: ''by-threshold'') b: (Lisp at: ''eden-end'') - (Lisp at: ''eden-base''))] ifFalse: [(Lisp at: ''eden-end'') - (Lisp at: ''eden-base'')]). ^self byReset].
+    ^0
+  ]
+  SysRtGc class >> ctxTouch: c [
+    <lisp: ''ctx-touch!''>
+    c < (Lisp at: ''sth-end'') ifTrue: [c >= (Lisp at: ''sth-base'') ifTrue: [^self rsAdd: c]. ^0].
+    ^0
+  ]
+  SysRtGc class >> isGcCtxKeep: o [
+    <lisp: ''gc-ctx-keep?''>
+    ^(self isGcCtx: o) and: [(Lisp at: ''gc-marking'') or: [o = ((Lisp at: ''ip-ctx'') as: ''Word'')]]
+  ]
+  SysRtGc class >> ctxOldAdd: c [
+    <lisp: ''ctx-old-add!''>
+    (Lisp at: ''ctx-old'') = 0 ifTrue: [Lisp at: ''ctx-old'' put: (Lisp call: ''vec-new'')].
+    ^Lisp call: ''vec-push!'' with: (Lisp at: ''ctx-old'') with: c
+  ]
+  SysRtGc class >> ctxOldRebuild [
+    <lisp: ''ctx-old-rebuild!''>
+    | o |
+    (Lisp at: ''ctx-old'') ifTrue: [Memory at: (Lisp at: ''ctx-old'') + 8 put: 0].
+    o := self oldSkip: (Lisp at: ''sth-base'').
+    [o] whileTrue: [(self isGcCtx: o) ifTrue: [self ctxOldAdd: o]. o := self oldSkip: (self heapNext: o)]
+  ]
+  SysRtGc class >> ctxOldKeepMarked [
+    <lisp: ''ctx-old-keep-marked!''>
+    | i j n c |
+    (Lisp at: ''ctx-old'') ifTrue: [i := 0. j := 0. n := Memory at: (Lisp at: ''ctx-old'') + 8. [i < n] whileTrue: [c := Lisp call: ''vec-get'' with: (Lisp at: ''ctx-old'') with: i. (self isGcMarked: c) ifTrue: [Lisp call: ''vec-set!'' with: (Lisp at: ''ctx-old'') with: j with: c. j := j + 1]. i := i + 1]. ^Memory at: (Lisp at: ''ctx-old'') + 8 put: j].
+    ^0
+  ]
+  SysRtGc class >> ctxOldRemember [
+    <lisp: ''ctx-old-remember!''>
+    | i n |
+    (Lisp at: ''ctx-old'') ifTrue: [i := 0. n := Memory at: (Lisp at: ''ctx-old'') + 8. [i < n] whileTrue: [self rsAdd: (Lisp call: ''vec-get'' with: (Lisp at: ''ctx-old'') with: i). i := i + 1]. ^0].
+    ^0
+  ]
+  SysRtGc class >> heapSetup: base size: size top: top [
+    <lisp: ''heap-setup!''>
+    | p bits |
+    self permOff.
+    Lisp at: ''sth-base'' put: base.
+    Lisp at: ''sth-max'' put: base + size.
+    Lisp at: ''sth-end'' put: (((Lisp at: ''gc-heap-initial'') > 0 and: [(Lisp at: ''gc-heap-initial'') < size]) ifTrue: [self max: base + (8 * ((Lisp at: ''gc-heap-initial'') quo: 8)) b: top] ifFalse: [(Lisp at: ''sth-max'')]).
+    Lisp at: ''fl-bins'' put: (Lisp at: ''om-other'').
+    self flClear.
+    Lisp at: ''ol-free'' put: top.
+    Lisp at: ''ol-limit'' put: (Lisp at: ''sth-end'').
+    self gcReserveSetup.
+    Lisp at: ''gc-trigger'' put: (((Lisp at: ''sth-end'') - (Lisp at: ''sth-base'')) quo: 2).
+    Lisp at: ''gc-phase'' put: 0.
+    Lisp at: ''gc-marking'' put: 0.
+    p := (Lisp at: ''om-other'') + (8 * self flNbins).
+    bits := 8 * (((size >> 6) + 7) >> 3).
+    Lisp at: ''rs-bits'' put: p.
+    p := p + bits.
+    Lisp at: ''rs-data'' put: p.
+    Lisp at: ''rs-cap'' put: (self max: 1024 b: size >> 9).
+    p := p + (8 * (Lisp at: ''rs-cap'')).
+    Lisp at: ''ct-base'' put: p.
+    Lisp at: ''ct-len'' put: 8 * (((size >> 9) + 8) >> 3).
+    p := p + (Lisp at: ''ct-len'').
+    Lisp at: ''rs-len'' put: 0.
+    Lisp at: ''rs-overflow'' put: 0.
+    self rsClearBits.
+    ^self nurserySetup: p
+  ]
+  SysRtGc class >> gcReserveSetup [
+    <lisp: ''gc-reserve-setup!''>
+    Lisp at: ''gc-reserve'' put: (self max: 8192 b: (((Lisp at: ''sth-end'') - (Lisp at: ''sth-base'')) quo: 8)).
+    Lisp at: ''gc-want'' put: (Lisp at: ''gc-reserve'')
+  ]
+  SysRtGc class >> nurserySetup: p [
+    <lisp: ''nursery-setup!''>
+    | h e |
+    e := (Lisp at: ''gc-young-size'') > 0 ifTrue: [(Lisp at: ''gc-young-size'')] ifFalse: [h := (Lisp at: ''gc-heap-initial'') > 0 ifTrue: [self min: (Lisp at: ''gc-heap-initial'') b: (Lisp at: ''om-size'')] ifFalse: [(Lisp at: ''om-size'')]. self max: 4096 b: (self min: 2097152 b: (self max: (h quo: 16) b: (self min: (h quo: 2) b: 262144)))].
+    e := 8 * ((self min: e b: ((Lisp at: ''om-size'') quo: 2)) quo: 8).
+    Lisp at: ''surv-size'' put: 8 * ((self max: 1024 b: (e quo: 8)) quo: 8).
+    Lisp at: ''eden-base'' put: p.
+    Lisp at: ''eden-end'' put: p + e.
+    Lisp at: ''young-max'' put: (e quo: 8).
+    Lisp at: ''surv-a'' put: (Lisp at: ''eden-end'').
+    Lisp at: ''surv-b'' put: (Lisp at: ''surv-a'') + (Lisp at: ''surv-size'').
+    Lisp at: ''nur-lo'' put: (Lisp at: ''eden-base'').
+    Lisp at: ''nur-hi'' put: (Lisp at: ''surv-b'') + (Lisp at: ''surv-size'').
+    Lisp at: ''surv-from'' put: (Lisp at: ''surv-a'').
+    Lisp at: ''surv-free'' put: (Lisp at: ''surv-a'').
+    Lisp at: ''om-free'' put: (Lisp at: ''eden-base'').
+    Lisp at: ''om-limit'' put: (Lisp at: ''eden-end'').
+    ^self gcSetMark
+  ]
+  SysRtGc class >> gcSetMark [
+    <lisp: ''gc-set-mark!''>
+    Lisp at: ''om-mark'' put: (Lisp at: ''eden-end'') - (((Lisp at: ''eden-end'') - (Lisp at: ''eden-base'')) quo: 16)
+  ]
+  SysRtGc class >> gcConfigure: verify young: young step: step [
+    <lisp: ''gc-configure!''>
+    Lisp at: ''gc-verify'' put: verify.
+    step > 0 ifTrue: [Lisp at: ''gc-mark-budget'' put: step. Lisp at: ''gc-sweep-budget'' put: 64 * step. Lisp at: ''gc-eager'' put: 1. Lisp at: ''gc-trigger'' put: (Lisp at: ''sth-end'')].
+    (young > 0 and: [young ~= (Lisp at: ''gc-young-size'')]) ifTrue: [self gc. Lisp at: ''gc-young-size'' put: young. ^self nurserySetup: (Lisp at: ''eden-base'')].
+    ^0
+  ]
+  SysRtGc class >> heapNext: o [
+    <lisp: ''heap-next''>
+    ^o + (8 * (3 + (Lisp call: ''data-words'' with: (self oopFmt: o) with: (self oopSize: o))))
+  ]
+  SysRtGc class >> oldSkip: o [
+    <lisp: ''old-skip''>
+    | o2 r |
+    o2 := o.
+    r := 0.
+    [r = 0 and: [o2 < (Lisp at: ''sth-end'')]] whileTrue: [(o2 = (Lisp at: ''ol-free'') and: [(Lisp at: ''ol-free'') < (Lisp at: ''ol-limit'')]) ifTrue: [o2 := (Lisp at: ''ol-limit'')] ifFalse: [(Memory at: o2) = 1 ifTrue: [o2 := o2 + 8] ifFalse: [(self oopFmt: o2) = self fmtFree ifTrue: [o2 := self heapNext: o2] ifFalse: [r := o2]]]].
+    ^r
+  ]
+  SysRtGc class >> survFirst [
+    <lisp: ''surv-first''>
+    (Lisp at: ''surv-from'') < (Lisp at: ''surv-free'') ifTrue: [^(Lisp at: ''surv-from'')].
+    ^0
+  ]
+  SysRtGc class >> edenFirst [
+    <lisp: ''eden-first''>
+    (Lisp at: ''eden-base'') < (Lisp at: ''om-free'') ifTrue: [^(Lisp at: ''eden-base'')].
+    ^self survFirst
+  ]
+  SysRtGc class >> heapFirst [
+    <lisp: ''heap-first''>
+    | r |
+    r := self oldSkip: (Lisp at: ''sth-base'').
+    r ifTrue: [^r].
+    ^self edenFirst
+  ]
+  SysRtGc class >> heapAfter: o [
+    <lisp: ''heap-after''>
+    | n r |
+    n := self heapNext: o.
+    o < (Lisp at: ''sth-end'') ifTrue: [r := self oldSkip: n. r ifTrue: [^r]. ^self edenFirst].
+    o < (Lisp at: ''eden-end'') ifTrue: [n < (Lisp at: ''om-free'') ifTrue: [^n]. ^self survFirst].
+    n < (Lisp at: ''surv-free'') ifTrue: [^n].
+    ^0
+  ]
+  SysRtGc class >> isHeapContains: p [
+    <lisp: ''heap-contains?''>
+    ^(p >= (Lisp at: ''sth-base'') and: [p < (Lisp at: ''sth-end'')]) or: [(p >= (Lisp at: ''eden-base'') and: [p < (Lisp at: ''om-free'')]) or: [p >= (Lisp at: ''surv-from'') and: [p < (Lisp at: ''surv-free'')]]]
+  ]
+  SysRtGc class >> gcFull [
+    <lisp: ''gc-full!''>
+    ^self gc
+  ]
+  SysRtGc class >> heapLo [
+    <lisp: ''heap-lo''>
+    ^(Lisp at: ''sth-base'')
+  ]
+  SysRtGc class >> heapHi [
+    <lisp: ''heap-hi''>
+    ^(Lisp at: ''ol-free'')
+  ]
+  SysRtGc class >> gcImageSkips: b [
+    <lisp: ''gc-image-skips!''>
+    Lisp call: ''sb-putc!'' with: b with: 32.
+    Lisp call: ''sb-int!'' with: b with: (Lisp at: ''nur-lo'').
+    Lisp call: ''sb-putc!'' with: b with: 32.
+    Lisp call: ''sb-int!'' with: b with: (Lisp at: ''om-other'') + (Lisp at: ''om-size'').
+    Lisp call: ''sb-putc!'' with: b with: 32.
+    Lisp call: ''sb-int!'' with: b with: (Lisp at: ''ol-free'').
+    Lisp call: ''sb-putc!'' with: b with: 32.
+    Lisp call: ''sb-int!'' with: b with: (Lisp at: ''ol-limit'').
+    ^self heapReservedSkip: b
+  ]
+  SysRtGc class >> heapReservedSkip: b [
+    <lisp: ''heap-reserved-skip!''>
+    (Lisp at: ''sth-end'') < (Lisp at: ''sth-max'') ifTrue: [Lisp call: ''sb-putc!'' with: b with: 32. Lisp call: ''sb-int!'' with: b with: (Lisp at: ''sth-end''). Lisp call: ''sb-putc!'' with: b with: 32. ^Lisp call: ''sb-int!'' with: b with: (Lisp at: ''sth-max'')].
+    ^0
+  ]
+  SysRtGc class >> heapGrow: n [
+    <lisp: ''heap-grow!''>
+    | o ne w r |
+    o := (Lisp at: ''sth-end'').
+    ne := self min: (Lisp at: ''sth-max'') - (self lowSpaceSpare) b: (Lisp at: ''sth-end'') + (65536 * ((n + 65535) quo: 65536)).
+    ne <= o ifTrue: [^0].
+    Lisp at: ''sth-end'' put: ne.
+    (Lisp at: ''ol-limit'') = o ifTrue: [Lisp at: ''ol-limit'' put: ne] ifFalse: [(Lisp at: ''gc-phase'') = 2 ifTrue: [self flFormat: o n: ne - o] ifFalse: [self flFree: o n: ne - o]].
+    Lisp at: ''gc-grows'' put: (Lisp at: ''gc-grows'') + 1.
+    w := (Lisp at: ''gc-want'').
+    r := (Lisp at: ''gc-reserve'').
+    self gcReserveSetup.
+    w < r ifTrue: [Lisp at: ''gc-want'' put: w].
+    ^1
+  ]
+  SysRtGc class >> heapGrowToGoal [
+    <lisp: ''heap-grow-to-goal!''>
+    | goal |
+    (Lisp at: ''sth-end'') < (Lisp at: ''sth-max'') ifTrue: [goal := self gcGoalFactor * (((Lisp at: ''sth-end'') - (Lisp at: ''sth-base'')) - (self oldFreeBytes)). goal > ((Lisp at: ''sth-end'') - (Lisp at: ''sth-base'')) ifTrue: [^self heapGrow: goal - ((Lisp at: ''sth-end'') - (Lisp at: ''sth-base''))]. ^0].
+    ^0
+  ]
+  SysRtGc class >> rsRememberContexts [
+    <lisp: ''rs-remember-contexts!''>
+    self ctxOldRebuild.
+    ^self ctxOldRemember
+  ]
+  SysRtGc class >> mnFwd: v [
+    <lisp: ''mn-fwd''>
+    ((self isPtr: v) and: [(v >= (Lisp at: ''eden-base'') and: [v < (Lisp at: ''eden-end'')]) or: [v >= (Lisp at: ''surv-from'') and: [v < (Lisp at: ''mn-from-end'')]]]) ifTrue: [^self mnCopy: v].
+    ((Lisp at: ''mn-fix'') and: [(self isPtr: v) and: [(v >= (Lisp at: ''sth-base'')) and: [(v < (Lisp at: ''sth-end'')) and: [(Memory at: v + 16) bitAnd: self metaReplaced]]]]) ifTrue: [^self mnFwd: (Memory at: v)].
+    (Lisp at: ''by-n'') ifTrue: [(self isBy: v) ifTrue: [self byKeep: v]].
+    ^v
+  ]
+  SysRtGc class >> mnCopy: o [
+    <lisp: ''mn-copy''>
+    | meta size new |
+    meta := Memory at: o + 16.
+    (meta bitAnd: self metaMark) ifTrue: [^Memory at: o].
+    (meta bitAnd: self metaReplaced) ifTrue: [^self mnFwd: (Memory at: o)].
+    size := 8 * (3 + (Lisp call: ''data-words'' with: (meta bitAnd: 3) with: meta >> 8)).
+    new := 0.
+    ((Lisp at: ''mn-tenure'') not and: [(o < (Lisp at: ''eden-end'')) and: [((Lisp at: ''mn-to-free'') + size) <= (Lisp at: ''mn-to-end'')]]) ifTrue: [new := (Lisp at: ''mn-to-free''). Lisp at: ''mn-to-free'' put: (Lisp at: ''mn-to-free'') + size] ifFalse: [new := self oldAllocRaw: size. (new = 0 and: [((Lisp at: ''mn-tenure'') ~= 1) and: [((Lisp at: ''mn-to-free'') + size) <= (Lisp at: ''mn-to-end'')]]) ifTrue: [new := (Lisp at: ''mn-to-free''). Lisp at: ''mn-to-free'' put: (Lisp at: ''mn-to-free'') + size] ifFalse: [new = 0 ifTrue: [self gcHeapFull]. new ifTrue: [Lisp call: ''vec-push!'' with: (Lisp at: ''mn-promoted'') with: new. Lisp at: ''gc-promoted-total'' put: (Lisp at: ''gc-promoted-total'') + size]]].
+    new = 0 ifTrue: [^o].
+    Memory copyTo: new from: o count: size.
+    Lisp call: ''probe-gc-move!'' with: new with: o.
+    Memory at: o + 16 put: (meta bitOr: self metaMark).
+    Memory at: o put: new.
+    new < (Lisp at: ''nur-lo'') ifTrue: [self gcColorNew: new].
+    Lisp at: ''mn-moved'' put: (Lisp at: ''mn-moved'') + size.
+    ^new
+  ]
+  SysRtGc class >> gcHeapFull [
+    <lisp: ''gc-heap-full!''>
+    Lisp call: ''st-puts'' with: ''GC : tas plein (phase ''.
+    Lisp call: ''put-int'' with: (Lisp at: ''gc-phase'').
+    Lisp call: ''st-puts'' with: '', listes ''.
+    Lisp call: ''put-int'' with: (Lisp at: ''fl-total'').
+    Lisp call: ''st-puts'' with: '', plus grand bloc ''.
+    Lisp call: ''put-int'' with: (self flLargest).
+    Lisp call: ''st-puts'' with: '', zone ''.
+    Lisp call: ''put-int'' with: (Lisp at: ''ol-limit'') - (Lisp at: ''ol-free'').
+    Lisp call: ''st-puts'' with: '', tas ''.
+    Lisp call: ''put-int'' with: (Lisp at: ''sth-end'') - (Lisp at: ''sth-base'').
+    Lisp call: ''st-puts'' with: '')''.
+    Sys putChar: 10.
+    Sys trap: 2
+  ]
+  SysRtGc class >> mnScan: o [
+    <lisp: ''mn-scan!''>
+    | c c2 i n v v2 |
+    Lisp at: ''mn-young'' put: 0.
+    c := Memory at: o.
+    c2 := self mnFwd: c.
+    c2 ~= c ifTrue: [Memory at: o put: c2. o < (Lisp at: ''perm-hi'') ifTrue: [self permDirty: o]].
+    (self isYoung: c2) ifTrue: [Lisp at: ''mn-young'' put: 1].
+    (self oopFmt: o) = self fmtPtr ifTrue: [i := 0. n := self oopSize: o. [i < n] whileTrue: [v := self oopAt: o i: i. (self isPtr: v) ifTrue: [v2 := self mnFwd: v. v2 ~= v ifTrue: [Memory at: o + ((i + 3) * 8) put: v2. o < (Lisp at: ''perm-hi'') ifTrue: [self permDirty: o]]. (v2 >= (Lisp at: ''nur-lo'') and: [v2 < (Lisp at: ''nur-hi'')]) ifTrue: [Lisp at: ''mn-young'' put: 1]]. i := i + 1]. ^0].
+    ^0
+  ]
+  SysRtGc class >> mnScanCards: o [
+    <lisp: ''mn-scan-cards!''>
+    | c c2 lo hi c3 ce cs y a b v v2 |
+    Lisp at: ''mn-young'' put: 0.
+    c := Memory at: o.
+    c2 := self mnFwd: c.
+    c2 ~= c ifTrue: [Memory at: o put: c2. o < (Lisp at: ''perm-hi'') ifTrue: [self permDirty: o]].
+    (self isYoung: c2) ifTrue: [Lisp at: ''mn-young'' put: 1].
+    lo := o + 24.
+    hi := (o + 24) + (8 * (self oopSize: o)).
+    c3 := (lo - (Lisp at: ''sth-base'')) >> 9.
+    ce := ((hi - 1) - (Lisp at: ''sth-base'')) >> 9.
+    [c3 <= ce] whileTrue: [((c3 bitAnd: 7) = 0 and: [((c3 + 8) <= ce) and: [(Memory at: (Lisp at: ''ct-base'') + c3) = 0]]) ifTrue: [c3 := c3 + 8] ifFalse: [(Memory u8At: (Lisp at: ''ct-base'') + c3) ifTrue: [cs := (Lisp at: ''sth-base'') + (c3 << 9). y := 0. a := self max: lo b: cs. b := self min: hi b: cs + 512. [a < b] whileTrue: [v := Memory at: a. (self isPtr: v) ifTrue: [v2 := self mnFwd: v. v2 ~= v ifTrue: [Memory at: a put: v2. o < (Lisp at: ''perm-hi'') ifTrue: [self permDirty: o]]. (v2 >= (Lisp at: ''nur-lo'') and: [v2 < (Lisp at: ''nur-hi'')]) ifTrue: [y := 1]]. a := a + 8]. y ifTrue: [Lisp at: ''mn-young'' put: 1] ifFalse: [(cs >= lo and: [(cs + 512) <= hi]) ifTrue: [Memory u8At: (Lisp at: ''ct-base'') + c3 put: 0]]]. c3 := c3 + 1]]
+  ]
+  SysRtGc class >> isGcHasYoungAny: o [
+    <lisp: ''gc-has-young-any?''>
+    | r lo hi c ce cs a b |
+    (self isCtBig: o) ifTrue: [r := self isYoung: (Memory at: o). lo := o + 24. hi := (o + 24) + (8 * (self oopSize: o)). c := (lo - (Lisp at: ''sth-base'')) >> 9. ce := ((hi - 1) - (Lisp at: ''sth-base'')) >> 9. [r not and: [c <= ce]] whileTrue: [(Memory u8At: (Lisp at: ''ct-base'') + c) ifTrue: [cs := (Lisp at: ''sth-base'') + (c << 9). a := self max: lo b: cs. b := self min: hi b: cs + 512. [r not and: [a < b]] whileTrue: [(self isYoung: (Memory at: a)) ifTrue: [r := 1]. a := a + 8]]. c := c + 1]. ^r].
+    ^self isGcHasYoung: o
+  ]
+  SysRtGc class >> isCtMissing: o [
+    <lisp: ''ct-missing?''>
+    | r i n |
+    r := 0.
+    (self isCtBig: o) ifTrue: [i := 0. n := self oopSize: o. [i < n] whileTrue: [((self isYoung: (self oopAt: o i: i)) and: [(Memory u8At: (Lisp at: ''ct-base'') + ((((o + 24) + (8 * i)) - (Lisp at: ''sth-base'')) >> 9)) = 0]) ifTrue: [r := 1]. i := i + 1]].
+    ^r
+  ]
+  SysRtGc class >> isGcHasYoung: o [
+    <lisp: ''gc-has-young?''>
+    | r i n |
+    r := self isYoung: (Memory at: o).
+    (self oopFmt: o) = self fmtPtr ifTrue: [i := 0. n := self oopSize: o. [r not and: [i < n]] whileTrue: [((self isYoung: (self oopAt: o i: i)) or: [(Lisp at: ''by-n'') and: [self isBy: (self oopAt: o i: i)]]) ifTrue: [r := 1]. i := i + 1]].
+    ^r
+  ]
+  SysRtGc class >> gcMinorRoom [
+    <lisp: ''gc-minor-room!''>
+    | need |
+    need := ((Lisp at: ''om-free'') - (Lisp at: ''eden-base'')) + ((Lisp at: ''surv-free'') - (Lisp at: ''surv-from'')).
+    ((Lisp at: ''low-space-spare-on'') and: [((((self oldFreeBytes) + ((Lisp at: ''sth-max'') - (Lisp at: ''sth-end''))) - (self lowSpaceSpareSize)) < need) and: [self lowSpaceSpareTake]]) ifTrue: [^self heapGrow: (Lisp at: ''nur-hi'') - (Lisp at: ''nur-lo'')].
+    ^0
+  ]
+  SysRtGc class >> gcPause: k t0: t0 [
+    <lisp: ''gc-pause!''>
+    | d a |
+    d := (Lisp call: ''instr-count'') - t0.
+    a := (Lisp at: ''gc-pause-max'') + (8 * k).
+    d > (Memory at: a) ifTrue: [^Memory at: a put: d].
+    ^0
+  ]
+  SysRtGc class >> gcPauseMaxAt: k [
+    <lisp: ''gc-pause-max-at''>
+    ^Memory at: (Lisp at: ''gc-pause-max'') + (8 * k)
+  ]
+  SysRtGc class >> gcPauseReset [
+    <lisp: ''gc-pause-reset!''>
+    | k |
+    k := 0.
+    [k < self gcPauseKinds] whileTrue: [Memory at: (Lisp at: ''gc-pause-max'') + (8 * k) put: 0. k := k + 1].
+    Lisp at: ''gc-rs-max'' put: 0
+  ]
+  SysRtGc class >> gcMinorInner: tenure [
+    <lisp: ''gc-minor-inner!''>
+    | n0 over o i e scan p i2 j n e2 |
+    Lisp at: ''gc-pt-minor'' put: (Lisp call: ''instr-count'').
+    Lisp at: ''ctx-touched'' put: 0.
+    (Lisp at: ''rs-len'') > (Lisp at: ''gc-rs-max'') ifTrue: [Lisp at: ''gc-rs-max'' put: (Lisp at: ''rs-len'')].
+    self gcMinorRoom.
+    Lisp at: ''gc-moves'' put: (Lisp at: ''gc-moves'') + 1.
+    (Lisp at: ''ctx-free'') ifTrue: [Lisp call: ''ctx-free-clear!''].
+    (Lisp at: ''gc-verify'') ifTrue: [self gcVerifyRemembered].
+    Lisp at: ''mn-tenure'' put: tenure.
+    Lisp at: ''mn-from-end'' put: (Lisp at: ''surv-free'').
+    Lisp at: ''mn-to'' put: ((Lisp at: ''surv-from'') = (Lisp at: ''surv-a'') ifTrue: [(Lisp at: ''surv-b'')] ifFalse: [(Lisp at: ''surv-a'')]).
+    Lisp at: ''mn-to-free'' put: (Lisp at: ''mn-to'').
+    Lisp at: ''mn-to-end'' put: (Lisp at: ''mn-to'') + (Lisp at: ''surv-size'').
+    Lisp at: ''mn-moved'' put: 0.
+    (Lisp at: ''mn-promoted'') = 0 ifTrue: [Lisp at: ''mn-promoted'' put: (Lisp call: ''vec-new'')].
+    Memory at: (Lisp at: ''mn-promoted'') + 8 put: 0.
+    self gcMapRoots: #mnFwd:.
+    n0 := (Lisp at: ''rs-len'').
+    over := (Lisp at: ''rs-overflow'').
+    over ifTrue: [o := self oldSkip: (Lisp at: ''sth-base''). self rsClearBits. Lisp at: ''rs-len'' put: 0. Lisp at: ''rs-overflow'' put: 0. n0 := 0. [o] whileTrue: [self mnScan: o. ((Lisp at: ''mn-young'') or: [self isGcCtxKeep: o]) ifTrue: [self remember: o]. o := self oldSkip: (self heapNext: o)]] ifFalse: [i := 0. [i < n0] whileTrue: [e := self rsAt: i. ((Lisp at: ''by-n'') and: [self isBy: e]) not ifTrue: [(self isCtBig: e) ifTrue: [self mnScanCards: e] ifFalse: [self mnScan: e]. ((Lisp at: ''mn-young'') or: [self isGcCtxKeep: e]) not ifTrue: [self forget: e. Memory at: (Lisp at: ''rs-data'') + (8 * i) put: 0]]. i := i + 1]].
+    (Lisp at: ''by-kept'') = 0 ifTrue: [Lisp at: ''by-kept'' put: (Lisp call: ''vec-new'')].
+    scan := (Lisp at: ''mn-to'').
+    [scan < (Lisp at: ''mn-to-free'') or: [((Memory at: (Lisp at: ''mn-promoted'') + 8) > 0) or: [(Memory at: (Lisp at: ''by-kept'') + 8) > 0]]] whileTrue: [self byScanKept. [scan < (Lisp at: ''mn-to-free'')] whileTrue: [self mnScan: scan. scan := self heapNext: scan]. [(Memory at: (Lisp at: ''mn-promoted'') + 8) > 0] whileTrue: [p := Lisp call: ''vec-pop!'' with: (Lisp at: ''mn-promoted''). self mnScan: p. (self isGcCtx: p) ifTrue: [self ctxOldAdd: p]. ((Lisp at: ''mn-young'') or: [self isGcCtxKeep: p]) ifTrue: [self remember: p]]].
+    i2 := 0.
+    j := 0.
+    n := (Lisp at: ''rs-len'').
+    [i2 < n] whileTrue: [e2 := self rsAt: i2. (e2 and: [((Lisp at: ''by-n'') and: [self isBy: e2]) not]) ifTrue: [Memory at: (Lisp at: ''rs-data'') + (8 * j) put: e2. j := j + 1]. i2 := i2 + 1].
+    Lisp at: ''rs-len'' put: j.
+    self weakMinor.
+    self bySweep.
+    Lisp at: ''surv-from'' put: (Lisp at: ''mn-to'').
+    Lisp at: ''surv-free'' put: (Lisp at: ''mn-to-free'').
+    Lisp at: ''gc-alloc-acc'' put: (Lisp at: ''gc-alloc-acc'') + ((Lisp at: ''om-free'') - (Lisp at: ''eden-base'')).
+    Lisp at: ''om-free'' put: (Lisp at: ''eden-base'').
+    Lisp at: ''om-limit'' put: (Lisp at: ''eden-end'').
+    (Lisp at: ''mc-young'') ifTrue: [Lisp at: ''mc-young'' put: 0. Lisp call: ''mc-flush!''].
+    self gcPause: 1 t0: (Lisp at: ''gc-pt-minor'').
+    ((Lisp at: ''ip-ctx'') as: ''Word'') ifTrue: [^Lisp call: ''ctx-cache!''].
+    ^0
+  ]
+  SysRtGc class >> gcClock [
+    <lisp: ''gc-clock''>
+    ^Sys op: 74 p1: 0 l1: 3 p2: 0 l2: 0
+  ]
+  SysRtGc class >> gcMinor [
+    <lisp: ''gc-minor!''>
+    | d |
+    Lisp at: ''gc-t0'' put: (self gcClock).
+    self gcMinorInner: 0.
+    Lisp at: ''gc-count'' put: (Lisp at: ''gc-count'') + 1.
+    Lisp at: ''gc-minor-count'' put: (Lisp at: ''gc-minor-count'') + 1.
+    d := (self gcClock) - (Lisp at: ''gc-t0'').
+    Lisp at: ''gc-minor-total'' put: (Lisp at: ''gc-minor-total'') + d.
+    d > (Lisp at: ''gc-minor-max'') ifTrue: [Lisp at: ''gc-minor-max'' put: d].
+    self gcNoteTime: (Lisp at: ''mn-moved'').
+    ^(Lisp at: ''gc-count'')
+  ]
+  SysRtGc class >> gcMarkVal: v [
+    <lisp: ''gc-mark-val''>
+    | x m |
+    ((self isImm: v) or: [(v = 0) or: [v >= (Lisp at: ''nur-lo'') and: [v < (Lisp at: ''nur-hi'')]]]) ifTrue: [^v].
+    x := v.
+    [(Memory at: x + 16) bitAnd: self metaReplaced] whileTrue: [x := Memory at: x].
+    ((x >= (Lisp at: ''nur-lo'') and: [x < (Lisp at: ''nur-hi'')]) or: [x < (Lisp at: ''perm-hi'')]) ifTrue: [^x].
+    m := Memory at: x + 16.
+    (m bitAnd: self metaMark) not ifTrue: [Memory at: x + 16 put: (m bitOr: self metaMark). Lisp call: ''vec-push!'' with: (Lisp at: ''gc-stack'') with: x].
+    ^x
+  ]
+  SysRtGc class >> gcMarkFields: o [
+    <lisp: ''gc-mark-fields!''>
+    | c c2 |
+    c := Memory at: o.
+    c2 := self gcMarkVal: c.
+    c2 ~= c ifTrue: [Memory at: o put: c2. Lisp call: ''wb!'' with: o with: c2].
+    (self oopFmt: o) = self fmtPtr ifTrue: [^self gcMarkRange: o i: 0].
+    ^1
+  ]
+  SysRtGc class >> gcMarkRange: o i: i [
+    <lisp: ''gc-mark-range!''>
+    | n k e v v2 |
+    n := self oopSize: o.
+    k := i.
+    e := (self isYoung: o) ifTrue: [n] ifFalse: [self min: n b: i + self gcMarkChunk].
+    [k < e] whileTrue: [v := self oopAt: o i: k. (self isPtr: v) ifTrue: [v2 := self gcMarkVal: v. v2 ~= v ifTrue: [Memory at: o + ((k + 3) * 8) put: v2. Lisp call: ''wb-at!'' with: o with: (o + 24) + (8 * k) with: v2]]. k := k + 1].
+    e < n ifTrue: [Lisp call: ''vec-push!'' with: (Lisp at: ''gc-stack'') with: o. Lisp call: ''vec-push!'' with: (Lisp at: ''gc-stack'') with: (2 * e) + 1].
+    ^1 + ((e - i) quo: 8)
+  ]
+  SysRtGc class >> gcMarkPop [
+    <lisp: ''gc-mark-pop!''>
+    | e |
+    e := Lisp call: ''vec-pop!'' with: (Lisp at: ''gc-stack'').
+    (e bitAnd: 1) ifTrue: [^self gcMarkRange: (Lisp call: ''vec-pop!'' with: (Lisp at: ''gc-stack'')) i: ((e - 1) quo: 2)].
+    ^self gcMarkFields: e
+  ]
+  SysRtGc class >> gcMarkAll [
+    <lisp: ''gc-mark-all!''>
+    | o n |
+    (Lisp at: ''gc-stack'') = 0 ifTrue: [Lisp at: ''gc-stack'' put: (Lisp call: ''vec-new'')].
+    Memory at: (Lisp at: ''gc-stack'') + 8 put: 0.
+    self gcMapRoots: #gcMarkVal:.
+    o := self survFirst.
+    [o] whileTrue: [self gcMarkFields: o. n := self heapNext: o. o := n < (Lisp at: ''surv-free'') ifTrue: [n] ifFalse: [0]].
+    [(Memory at: (Lisp at: ''gc-stack'') + 8) > 0] whileTrue: [self gcMarkPop]
+  ]
+  SysRtGc class >> rsKeepMarked [
+    <lisp: ''rs-keep-marked!''>
+    | i j e |
+    self ctxOldKeepMarked.
+    i := 0.
+    j := 0.
+    [i < (Lisp at: ''rs-len'')] whileTrue: [e := self rsAt: i. ((self isGcMarked: e) and: [(self isGcCtxKeep: e) or: [self isGcHasYoungAny: e]]) ifTrue: [Memory at: (Lisp at: ''rs-data'') + (8 * j) put: e. j := j + 1] ifFalse: [self forget: e]. i := i + 1].
+    Lisp at: ''rs-len'' put: j
+  ]
+  SysRtGc class >> hpKind: o rs: rs re: re [
+    <lisp: ''hp-kind''>
+    | m |
+    (o = rs and: [rs < re]) ifTrue: [Lisp at: ''hp-next'' put: re. ^0].
+    (Memory at: o) = 1 ifTrue: [Lisp at: ''hp-next'' put: o + 8. ^0].
+    m := Memory at: o + 16.
+    Lisp at: ''hp-next'' put: (self heapNext: o).
+    (m bitAnd: 3) = self fmtFree ifTrue: [^0].
+    (m bitAnd: self metaMark) ifTrue: [^1].
+    ^2
+  ]
+  SysRtGc class >> gcSymStep: n [
+    <lisp: ''gc-sym-step!''>
+    | i e k cases |
+    (Lisp at: ''gc-sym-pos'') < 0 ifTrue: [^0].
+    i := (Lisp at: ''gc-sym-pos'').
+    e := self min: (Memory at: (Lisp at: ''sym-table'') + 16) b: (Lisp at: ''gc-sym-pos'') + n.
+    k := 0.
+    [i < e] whileTrue: [(Memory at: (Memory at: (Lisp at: ''sym-table'') + 0) + (i * 8)) ifTrue: [Memory at: (Memory at: (Lisp at: ''sym-table'') + 8) + (i * 8) put: (self gcMarkVal: (Memory at: (Memory at: (Lisp at: ''sym-table'') + 8) + (i * 8))). k := k + 1]. i := i + 1].
+    cases := e - (Lisp at: ''gc-sym-pos'').
+    Lisp at: ''gc-sym-pos'' put: (e >= (Memory at: (Lisp at: ''sym-table'') + 16) ifTrue: [-1] ifFalse: [e]).
+    ^(1 + k) + (cases quo: 8)
+  ]
+  SysRtGc class >> gcStartCycle [
+    <lisp: ''gc-start-cycle!''>
+    | o n |
+    self bySettle.
+    self gcPaceStart.
+    (Lisp at: ''gc-stack'') = 0 ifTrue: [Lisp at: ''gc-stack'' put: (Lisp call: ''vec-new'')].
+    Memory at: (Lisp at: ''gc-stack'') + 8 put: 0.
+    Lisp at: ''gc-phase'' put: 1.
+    Lisp at: ''gc-marking'' put: 1.
+    Lisp at: ''fwd-cycle-base'' put: (Lisp at: ''fwd-count'').
+    self gcMapRootsButSymbols: #gcMarkVal:.
+    Lisp at: ''gc-sym-pos'' put: ((Lisp at: ''sym-table'') ifTrue: [0] ifFalse: [-1]).
+    Lisp at: ''gc-perm-pos'' put: ((Lisp at: ''perm-hi'') > 0 ifTrue: [0] ifFalse: [-1]).
+    o := self survFirst.
+    [o] whileTrue: [self gcMarkFields: o. n := self heapNext: o. o := n < (Lisp at: ''surv-free'') ifTrue: [n] ifFalse: [0]]
+  ]
+  SysRtGc class >> gcMarkStep: budget [
+    <lisp: ''gc-mark-step!''>
+    | k |
+    k := (self gcSymStep: 8 * budget) + (self gcPermStep: 64 * budget).
+    [k < budget and: [(Memory at: (Lisp at: ''gc-stack'') + 8) > 0]] whileTrue: [k := k + (self gcMarkPop)].
+    Lisp at: ''gc-marked-cycle'' put: (Lisp at: ''gc-marked-cycle'') + k.
+    ((Memory at: (Lisp at: ''gc-stack'') + 8) = 0 and: [((Lisp at: ''gc-sym-pos'') < 0) and: [(Lisp at: ''gc-perm-pos'') < 0]]) ifTrue: [^self gcRemark].
+    ^0
+  ]
+  SysRtGc class >> gcRemark [
+    <lisp: ''gc-remark!''>
+    | t i e o o2 n d |
+    Lisp at: ''gc-pt-remark'' put: (Lisp call: ''instr-count'').
+    Lisp at: ''gc-sym-pos'' put: -1.
+    t := self gcClock.
+    self gcMinorInner: 0.
+    self gcMapRoots: #gcMarkVal:.
+    (Lisp at: ''gc-perm-pos'') >= 0 ifTrue: [self gcPermStep: (Lisp at: ''perm-ncards'')].
+    i := 0.
+    [i < (Lisp at: ''rs-len'')] whileTrue: [e := self rsAt: i. ((self isGcMarked: e) and: [(self isCtBig: e) not]) ifTrue: [self gcMarkFields: e]. i := i + 1].
+    (Lisp at: ''rs-overflow'') ifTrue: [o := self oldSkip: (Lisp at: ''sth-base''). [o] whileTrue: [((self isGcCtx: o) and: [self isGcMarked: o]) ifTrue: [self gcMarkFields: o]. o := self oldSkip: (self heapNext: o)]].
+    o2 := self survFirst.
+    [o2] whileTrue: [self gcMarkFields: o2. n := self heapNext: o2. o2 := n < (Lisp at: ''surv-free'') ifTrue: [n] ifFalse: [0]].
+    [(Memory at: (Lisp at: ''gc-stack'') + 8) > 0] whileTrue: [self gcMarkPop].
+    self weakOld.
+    self rsKeepMarked.
+    Lisp call: ''mc-flush!''.
+    (Lisp at: ''fwd-count'') = (Lisp at: ''fwd-cycle-base'') ifTrue: [Lisp at: ''fwd-live'' put: 0].
+    Lisp at: ''gc-marking'' put: 0.
+    Lisp at: ''gc-phase'' put: 2.
+    self flClear.
+    Lisp at: ''sw-pos'' put: (self max: (Lisp at: ''sth-base'') b: (Lisp at: ''perm-hi'')).
+    Lisp at: ''sw-run'' put: 0.
+    d := (self gcClock) - t.
+    d > (Lisp at: ''gc-remark-max'') ifTrue: [Lisp at: ''gc-remark-max'' put: d].
+    ^self gcPause: 2 t0: (Lisp at: ''gc-pt-remark'')
+  ]
+  SysRtGc class >> sweepFlush: p [
+    <lisp: ''sweep-flush!''>
+    (Lisp at: ''sw-run'') ifTrue: [self flFree: (Lisp at: ''sw-run'') n: p - (Lisp at: ''sw-run''). Lisp at: ''sw-run'' put: 0. ^0].
+    ^0
+  ]
+  SysRtGc class >> gcSweepStep: budget [
+    <lisp: ''gc-sweep-step!''>
+    | o end k nx |
+    o := (Lisp at: ''sw-pos'').
+    end := self min: (Lisp at: ''sth-end'') b: (Lisp at: ''sw-pos'') + budget.
+    [o < end] whileTrue: [(o = (Lisp at: ''ol-free'') and: [(Lisp at: ''ol-free'') < (Lisp at: ''ol-limit'')]) ifTrue: [self sweepFlush: o. o := (Lisp at: ''ol-limit'')] ifFalse: [k := self hpKind: o rs: 0 re: 0. nx := (Lisp at: ''hp-next''). k = 1 ifTrue: [Memory at: o + 16 put: ((Memory at: o + 16) bitXor: self metaMark). self sweepFlush: o] ifFalse: [k = 2 ifTrue: [Lisp at: ''gc-freed-cycle'' put: (Lisp at: ''gc-freed-cycle'') + (nx - o)]. (Lisp at: ''sw-run'') = 0 ifTrue: [Lisp at: ''sw-run'' put: o]]. o := nx]].
+    Lisp at: ''sw-pos'' put: o.
+    o >= (Lisp at: ''sth-end'') ifTrue: [^self gcSweepDone].
+    ^0
+  ]
+  SysRtGc class >> gcSweepDone [
+    <lisp: ''gc-sweep-done!''>
+    self sweepFlush: (Lisp at: ''sth-end'').
+    Lisp at: ''gc-marked-last'' put: (Lisp at: ''gc-marked-cycle'').
+    Lisp at: ''gc-marked-cycle'' put: 0.
+    Lisp at: ''gc-freed-last'' put: (Lisp at: ''gc-freed-cycle'').
+    Lisp at: ''gc-freed-cycle'' put: 0.
+    Lisp at: ''gc-phase'' put: 0.
+    Lisp at: ''sw-pos'' put: 0.
+    Lisp at: ''gc-cycles'' put: (Lisp at: ''gc-cycles'') + 1.
+    self heapGrowToGoal.
+    self lowSpaceCheck.
+    Lisp at: ''gc-trigger'' put: ((Lisp at: ''gc-eager'') ifTrue: [(Lisp at: ''sth-end'')] ifFalse: [self max: (Lisp at: ''gc-want'') + (2 * ((Lisp at: ''nur-hi'') - (Lisp at: ''nur-lo''))) b: ((self oldFreeBytes) quo: 2)])
+  ]
+  SysRtGc class >> runawayCheck: size [
+    <lisp: ''runaway-check!''>
+    | now w a freed di dw da |
+    now := Lisp call: ''instr-count''.
+    w := (Lisp at: ''gc-work-total'') + (Lisp at: ''gc-fallback-work'').
+    a := self allocTotal.
+    freed := (Lisp at: ''gc-freed-last'') + ((Lisp at: ''by-freed'') - (Lisp at: ''runaway-b0'')).
+    Lisp at: ''runaway-b0'' put: (Lisp at: ''by-freed'').
+    di := now - (Lisp at: ''runaway-t0'').
+    dw := w - (Lisp at: ''runaway-w0'').
+    da := a - (Lisp at: ''runaway-a0'').
+    ((Lisp at: ''sth-end'') < ((Lisp at: ''sth-max'') - (self lowSpaceSpare)) or: [((10 * freed) >= size) or: [(Lisp at: ''low-space-pct'') < 75]]) ifTrue: [Lisp at: ''runaway-count'' put: 0. ^0].
+    (100 * da) >= size ifTrue: [Lisp at: ''runaway-t0'' put: now. Lisp at: ''runaway-w0'' put: w. Lisp at: ''runaway-a0'' put: a. (di > 0 and: [(2 * dw) >= di]) ifTrue: [Lisp at: ''runaway-count'' put: (Lisp at: ''runaway-count'') + 1. ^0]. Lisp at: ''runaway-count'' put: 0. ^0].
+    ^0
+  ]
+  SysRtGc class >> lowSpaceCheck [
+    <lisp: ''low-space-check!''>
+    | size |
+    size := (Lisp at: ''sth-max'') - (Lisp at: ''sth-base'').
+    Lisp at: ''low-space-pct'' put: (size > 0 ifTrue: [(100 * (((Lisp at: ''sth-end'') - (Lisp at: ''sth-base'')) - (self oldFreeBytes))) quo: size] ifFalse: [0]).
+    self runawayCheck: size.
+    Lisp at: ''low-space-level'' put: ((Lisp at: ''low-space-spare-taken'') ifTrue: [4] ifFalse: [(Lisp at: ''runaway-count'') >= 3 ifTrue: [3] ifFalse: [(Lisp at: ''low-space-pct'') >= 90 ifTrue: [2] ifFalse: [(Lisp at: ''low-space-pct'') >= 75 ifTrue: [1] ifFalse: [0]]]]).
+    (Lisp at: ''low-space-pct'') < 60 ifTrue: [Lisp at: ''low-space-signaled'' put: 0].
+    ((Lisp at: ''low-space-signaled'') = 3 and: [(Lisp at: ''low-space-level'') < 3]) ifTrue: [Lisp at: ''low-space-signaled'' put: (Lisp at: ''low-space-level'')].
+    (Lisp at: ''low-space-level'') > (Lisp at: ''low-space-signaled'') ifTrue: [Lisp at: ''low-space-signaled'' put: (Lisp at: ''low-space-level''). Lisp at: ''low-space-due'' put: 1].
+    ((Lisp at: ''low-space-spare-taken'') and: [(Lisp at: ''low-space-pct'') < 60]) ifTrue: [Lisp at: ''low-space-spare-taken'' put: 0. Lisp at: ''low-space-spare-on'' put: 1. Lisp at: ''low-space-level'' put: ((Lisp at: ''runaway-count'') >= 3 ifTrue: [3] ifFalse: [(Lisp at: ''low-space-pct'') >= 90 ifTrue: [2] ifFalse: [(Lisp at: ''low-space-pct'') >= 75 ifTrue: [1] ifFalse: [0]]]). ^0].
+    ^0
+  ]
+  SysRtGc class >> lowSpaceNotify [
+    <lisp: ''low-space-notify!''>
+    (Lisp at: ''low-space-due'') ifTrue: [Lisp at: ''low-space-due'' put: 0. ((Lisp at: ''gc-runaway-fatal'') and: [(Lisp at: ''low-space-level'') = 3]) ifTrue: [Lisp call: ''st-puts'' with: ''GC : emballement (tas au maximum, le GC prend presque tout pour presque rien)''. Sys putChar: 10. self gcHeapFull]. (Lisp at: ''low-space-sem'') ifTrue: [^Lisp call: ''sem-signal!'' with: (Lisp at: ''low-space-sem'')]. ^0].
+    ^0
+  ]
+  SysRtGc class >> lowSpaceSpareSize [
+    <lisp: ''low-space-spare-size''>
+    (Lisp at: ''gc-heap-initial'') ifTrue: [^self max: (self max: 1048576 b: (((Lisp at: ''sth-max'') - (Lisp at: ''sth-base'')) quo: 32)) b: 2 * ((Lisp at: ''nur-hi'') - (Lisp at: ''nur-lo''))].
+    ^0
+  ]
+  SysRtGc class >> lowSpaceSpare [
+    <lisp: ''low-space-spare''>
+    (Lisp at: ''low-space-spare-on'') ifTrue: [^self lowSpaceSpareSize].
+    ^0
+  ]
+  SysRtGc class >> lowSpaceSpareTake [
+    <lisp: ''low-space-spare-take!''>
+    ((Lisp at: ''low-space-spare-on'') and: [(self lowSpaceSpareSize) > 0]) ifTrue: [Lisp at: ''low-space-spare-on'' put: 0. Lisp at: ''low-space-spare-taken'' put: 1. Lisp at: ''low-space-level'' put: 4. Lisp at: ''low-space-signaled'' put: 4. Lisp at: ''low-space-due'' put: 1. ^1].
+    ^0
+  ]
+  SysRtGc class >> gcFinishCycle [
+    <lisp: ''gc-finish-cycle!''>
+    (Lisp at: ''gc-phase'') = 1 ifTrue: [[(Memory at: (Lisp at: ''gc-stack'') + 8) > 0] whileTrue: [self gcMarkPop]. self gcRemark].
+    (Lisp at: ''gc-phase'') = 2 ifTrue: [^self gcSweepStep: (Lisp at: ''sth-end'')].
+    ^0
+  ]
+  SysRtGc class >> gcFullStepTime: c0 [
+    <lisp: ''gc-full-step-time!''>
+    Lisp at: ''gc-full-steps-time'' put: (Lisp at: ''gc-full-steps-time'') + ((self gcClock) - c0)
+  ]
+  SysRtGc class >> gcFullStep [
+    <lisp: ''gc-full-step!''>
+    | t0 |
+    t0 := Lisp call: ''instr-count''.
+    (Lisp at: ''gc-phase'') = 1 ifTrue: [self gcMarkStep: self gcFullMarkBudget] ifFalse: [(Lisp at: ''gc-phase'') = 2 ifTrue: [self gcSweepStep: self gcFullSweepBudget]].
+    self gcPause: 6 t0: t0.
+    (Lisp at: ''gc-alloc-retries'') ifTrue: [Lisp at: ''gc-fallback-work'' put: (Lisp at: ''gc-fallback-work'') + ((Lisp call: ''instr-count'') - t0)].
+    ^self lowSpaceNotify
+  ]
+  SysRtGc class >> gcPaceStart [
+    <lisp: ''gc-pace-start!''>
+    Lisp at: ''gc-pace-mark'' put: (Lisp at: ''gc-old-alloc'').
+    Lisp at: ''gc-pace-room'' put: (self max: 4 * ((Lisp at: ''nur-hi'') - (Lisp at: ''nur-lo'')) b: (((self oldFreeBytes) + (self max: 0 b: ((Lisp at: ''sth-max'') - (self lowSpaceSpare)) - (Lisp at: ''sth-end''))) quo: 2))
+  ]
+  SysRtGc class >> gcPaceBudget: base work: work [
+    <lisp: ''gc-pace-budget''>
+    | d |
+    d := (Lisp at: ''gc-old-alloc'') - (Lisp at: ''gc-pace-mark'').
+    Lisp at: ''gc-pace-mark'' put: (Lisp at: ''gc-old-alloc'').
+    ^self max: base b: ((2 * work) quo: (self max: 1 b: ((Lisp at: ''gc-pace-room'') quo: (self max: 1 b: d))))
+  ]
+  SysRtGc class >> gcIncrementalWork [
+    <lisp: ''gc-incremental-work!''>
+    | t0 |
+    t0 := Lisp call: ''instr-count''.
+    (Lisp at: ''gc-phase'') = 0 ifTrue: [(self oldFreeBytes) < (Lisp at: ''gc-trigger'') ifTrue: [self gcStartCycle]] ifFalse: [(Lisp at: ''gc-phase'') = 1 ifTrue: [self gcMarkStep: (self gcPaceBudget: (Lisp at: ''gc-mark-budget'') work: (self max: (Lisp at: ''gc-marked-last'') b: ((((Lisp at: ''sth-end'') - (Lisp at: ''sth-base'')) - (self oldFreeBytes)) quo: 64)))] ifFalse: [self gcSweepStep: (self gcPaceBudget: (Lisp at: ''gc-sweep-budget'') work: (Lisp at: ''sth-end'') - (Lisp at: ''sth-base''))]].
+    ^self gcPause: 3 t0: t0
+  ]
+  SysRtGc class >> gcIdleWork [
+    <lisp: ''gc-idle-work!''>
+    | k |
+    (Lisp at: ''gc-phase'') = 1 ifTrue: [k := self gcSymStep: 8 * (Lisp at: ''gc-mark-budget''). [k < (Lisp at: ''gc-mark-budget'') and: [(Memory at: (Lisp at: ''gc-stack'') + 8) > 0]] whileTrue: [k := k + (self gcMarkPop)]. ^0].
+    (Lisp at: ''gc-phase'') = 2 ifTrue: [^self gcSweepStep: (Lisp at: ''gc-sweep-budget'')].
+    ^0
+  ]
+  SysRtGc class >> weakNew: v [
+    <lisp: ''weak-new!''>
+    | i |
+    (Lisp at: ''weak-cells'') = 0 ifTrue: [Lisp at: ''weak-cells'' put: (Lisp call: ''vec-new''). Lisp at: ''weak-free'' put: (Lisp call: ''vec-new'')].
+    (Memory at: (Lisp at: ''weak-free'') + 8) > 0 ifTrue: [i := Lisp call: ''vec-pop!'' with: (Lisp at: ''weak-free''). Lisp call: ''vec-set!'' with: (Lisp at: ''weak-cells'') with: i with: v. ^i].
+    Lisp call: ''vec-push!'' with: (Lisp at: ''weak-cells'') with: v.
+    ^(Memory at: (Lisp at: ''weak-cells'') + 8) - 1
+  ]
+  SysRtGc class >> isWeakValid: i [
+    <lisp: ''weak-valid?''>
+    ^(Lisp at: ''weak-cells'') and: [(i >= 0) and: [(i < (Memory at: (Lisp at: ''weak-cells'') + 8)) and: [(Lisp call: ''vec-get'' with: (Lisp at: ''weak-cells'') with: i) ~= 0]]]
+  ]
+  SysRtGc class >> weakGet: i [
+    <lisp: ''weak-get''>
+    | v |
+    v := Lisp call: ''vec-get'' with: (Lisp at: ''weak-cells'') with: i.
+    (Lisp at: ''gc-marking'') ifTrue: [self gcShade: v].
+    ^v
+  ]
+  SysRtGc class >> weakFree: i [
+    <lisp: ''weak-free!''>
+    Lisp call: ''vec-set!'' with: (Lisp at: ''weak-cells'') with: i with: 0.
+    ^Lisp call: ''vec-push!'' with: (Lisp at: ''weak-free'') with: i
+  ]
+  SysRtGc class >> weakDead: i [
+    <lisp: ''weak-dead!''>
+    Lisp call: ''vec-set!'' with: (Lisp at: ''weak-cells'') with: i with: (Lisp at: ''st-nil'').
+    Lisp at: ''weak-cleared'' put: (Lisp at: ''weak-cleared'') + 1.
+    Lisp at: ''weak-signal'' put: 1
+  ]
+  SysRtGc class >> weakMinor [
+    <lisp: ''weak-minor!''>
+    | i n v x done m |
+    (Lisp at: ''weak-cells'') ifTrue: [i := 0. n := Memory at: (Lisp at: ''weak-cells'') + 8. [i < n] whileTrue: [v := Lisp call: ''vec-get'' with: (Lisp at: ''weak-cells'') with: i. (v ~= 0 and: [(self isPtr: v) and: [(v >= (Lisp at: ''eden-base'') and: [v < (Lisp at: ''eden-end'')]) or: [v >= (Lisp at: ''surv-from'') and: [v < (Lisp at: ''mn-from-end'')]]]]) ifTrue: [x := v. done := 0. [done not] whileTrue: [m := Memory at: x + 16. (m bitAnd: self metaMark) ifTrue: [x := Memory at: x. done := 1] ifFalse: [(m bitAnd: self metaReplaced) ifTrue: [x := Memory at: x. ((x >= (Lisp at: ''eden-base'') and: [x < (Lisp at: ''eden-end'')]) or: [x >= (Lisp at: ''surv-from'') and: [x < (Lisp at: ''mn-from-end'')]]) not ifTrue: [done := 1]] ifFalse: [x := 0. done := 1]]]. x = 0 ifTrue: [self weakDead: i] ifFalse: [Lisp call: ''vec-set!'' with: (Lisp at: ''weak-cells'') with: i with: x]] ifFalse: [((Lisp at: ''by-n'') and: [self isBy: v]) ifTrue: [self weakDead: i]]. i := i + 1]. ^0].
+    ^0
+  ]
+  SysRtGc class >> weakOld [
+    <lisp: ''weak-old!''>
+    | i n v x |
+    (Lisp at: ''weak-cells'') ifTrue: [i := 0. n := Memory at: (Lisp at: ''weak-cells'') + 8. [i < n] whileTrue: [v := Lisp call: ''vec-get'' with: (Lisp at: ''weak-cells'') with: i. (v ~= 0 and: [(self isPtr: v) and: [(v >= (Lisp at: ''sth-base'')) and: [v < (Lisp at: ''sth-end'')]]]) ifTrue: [x := v. [x >= (Lisp at: ''sth-base'') and: [(x < (Lisp at: ''sth-end'')) and: [(Memory at: x + 16) bitAnd: self metaReplaced]]] whileTrue: [x := Memory at: x]. (x >= (Lisp at: ''nur-lo'') and: [x < (Lisp at: ''nur-hi'')]) ifTrue: [Lisp call: ''vec-set!'' with: (Lisp at: ''weak-cells'') with: i with: x] ifFalse: [(self isGcMarked: x) ifTrue: [Lisp call: ''vec-set!'' with: (Lisp at: ''weak-cells'') with: i with: x] ifFalse: [self weakDead: i]]]. i := i + 1]. ^0].
+    ^0
+  ]
+  SysRtGc class >> weakReloc [
+    <lisp: ''weak-reloc!''>
+    | i n v |
+    (Lisp at: ''weak-cells'') ifTrue: [i := 0. n := Memory at: (Lisp at: ''weak-cells'') + 8. [i < n] whileTrue: [v := Lisp call: ''vec-get'' with: (Lisp at: ''weak-cells'') with: i. (v ~= 0 and: [self isPtr: v]) ifTrue: [Lisp call: ''vec-set!'' with: (Lisp at: ''weak-cells'') with: i with: (self cgNew: v)]. i := i + 1]. ^0].
+    ^0
+  ]
+  SysRtGc class >> weakNotify [
+    <lisp: ''weak-notify!''>
+    ((Lisp at: ''weak-signal'') and: [(Lisp at: ''weak-sem'')]) ifTrue: [Lisp at: ''weak-signal'' put: 0. ^Lisp call: ''sem-signal!'' with: (Lisp at: ''weak-sem'')].
+    ^0
+  ]
+  SysRtGc class >> cgNew: p [
+    <lisp: ''cg-new''>
+    | lo hi mid |
+    ((self isImm: p) or: [(p = 0) or: [(p < (Lisp at: ''sth-base'')) or: [p >= (Lisp at: ''sth-end'')]]]) ifTrue: [^p].
+    lo := 0.
+    hi := (Memory at: (Lisp at: ''cg-gaps'') + 8) quo: 2.
+    [lo < hi] whileTrue: [mid := (lo + hi) quo: 2. (Lisp call: ''vec-get'' with: (Lisp at: ''cg-gaps'') with: 2 * mid) <= p ifTrue: [lo := mid + 1] ifFalse: [hi := mid]].
+    lo = 0 ifTrue: [^p].
+    ^p - (Lisp call: ''vec-get'' with: (Lisp at: ''cg-gaps'') with: (2 * lo) - 1)
+  ]
+  SysRtGc class >> gcCompact [
+    <lisp: ''gc-compact!''>
+    ^self gcCompactInner: 1
+  ]
+  SysRtGc class >> gcCompactOld [
+    <lisp: ''gc-compact-old!''>
+    ^self gcCompactInner: 0
+  ]
+  SysRtGc class >> cgRelocFields: o [
+    <lisp: ''cg-reloc-fields!''>
+    | i n v |
+    Memory at: o put: (self cgNew: (Memory at: o)).
+    (self oopFmt: o) = self fmtPtr ifTrue: [i := 0. n := self oopSize: o. [i < n] whileTrue: [v := self oopAt: o i: i. (self isPtr: v) ifTrue: [Memory at: o + ((i + 3) * 8) put: (self cgNew: v)]. i := i + 1]. ^0].
+    ^0
+  ]
+  SysRtGc class >> gcCompactInner: tenure [
+    <lisp: ''gc-compact-inner!''>
+    | o run cum live rs re k nx y n i k2 nx2 k3 nx3 d i2 n2 |
+    self bySettle.
+    Lisp at: ''ctx-touched'' put: 0.
+    Lisp at: ''gc-pt-compact'' put: (Lisp call: ''instr-count'').
+    Lisp at: ''gc-t0'' put: (self gcClock).
+    self gcFinishCycle.
+    self permOff.
+    self gcMinorInner: tenure.
+    self gcMarkAll.
+    self weakOld.
+    self rsKeepMarked.
+    (Lisp at: ''cg-gaps'') = 0 ifTrue: [Lisp at: ''cg-gaps'' put: (Lisp call: ''vec-new'')].
+    Memory at: (Lisp at: ''cg-gaps'') + 8 put: 0.
+    o := (Lisp at: ''sth-base'').
+    run := 0.
+    cum := 0.
+    live := 0.
+    rs := (Lisp at: ''ol-free'').
+    re := (Lisp at: ''ol-limit'').
+    [o < (Lisp at: ''sth-end'')] whileTrue: [k := self hpKind: o rs: rs re: re. nx := (Lisp at: ''hp-next''). k = 1 ifTrue: [run ifTrue: [cum := cum + (o - run). Lisp call: ''vec-push!'' with: (Lisp at: ''cg-gaps'') with: o. Lisp call: ''vec-push!'' with: (Lisp at: ''cg-gaps'') with: cum. run := 0]. live := live + (nx - o)] ifFalse: [run = 0 ifTrue: [run := o]]. o := nx].
+    self gcMapRoots: #cgNew:.
+    self weakReloc.
+    y := self survFirst.
+    [y] whileTrue: [self cgRelocFields: y. n := self heapNext: y. y := n < (Lisp at: ''surv-free'') ifTrue: [n] ifFalse: [0]].
+    i := 0.
+    [i < (Lisp at: ''rs-len'')] whileTrue: [Memory at: (Lisp at: ''rs-data'') + (8 * i) put: (self cgNew: (self rsAt: i)). i := i + 1].
+    o := (Lisp at: ''sth-base'').
+    [o < (Lisp at: ''sth-end'')] whileTrue: [k2 := self hpKind: o rs: rs re: re. nx2 := (Lisp at: ''hp-next''). k2 = 1 ifTrue: [self cgRelocFields: o]. o := nx2].
+    o := (Lisp at: ''sth-base'').
+    [o < (Lisp at: ''sth-end'')] whileTrue: [k3 := self hpKind: o rs: rs re: re. nx3 := (Lisp at: ''hp-next''). k3 = 1 ifTrue: [d := self cgNew: o. Memory at: o + 16 put: ((Memory at: o + 16) bitXor: self metaMark). d ~= o ifTrue: [Memory copyTo: d from: o count: nx3 - o]]. o := nx3].
+    self flClear.
+    Lisp at: ''ol-free'' put: (Lisp at: ''sth-base'') + live.
+    Lisp at: ''ol-limit'' put: (Lisp at: ''sth-end'').
+    self rsClearBits.
+    self ctxOldRebuild.
+    (Lisp at: ''rs-overflow'') ifTrue: [tenure ifTrue: [Lisp at: ''rs-len'' put: 0. Lisp at: ''rs-overflow'' put: 0. self rsRememberContexts]] ifFalse: [i2 := 0. n2 := (Lisp at: ''rs-len''). Lisp at: ''rs-len'' put: 0. [i2 < n2] whileTrue: [self remember: (self rsAt: i2). i2 := i2 + 1]].
+    Lisp at: ''gc-count'' put: (Lisp at: ''gc-count'') + 1.
+    Lisp at: ''gc-compactions'' put: (Lisp at: ''gc-compactions'') + 1.
+    self gcNoteTime: live.
+    self gcAfter.
+    self gcPause: 5 t0: (Lisp at: ''gc-pt-compact'').
+    ^(Lisp at: ''gc-count'')
+  ]
+  SysRtGc class >> rootsMap: f [
+    <lisp: ''roots-map!''>
+    Lisp at: ''st-nil'' put: (f value: (Lisp at: ''st-nil'')).
+    Lisp at: ''st-true'' put: (f value: (Lisp at: ''st-true'')).
+    Lisp at: ''st-false'' put: (f value: (Lisp at: ''st-false'')).
+    Lisp at: ''cls-object'' put: (f value: (Lisp at: ''cls-object'')).
+    Lisp at: ''cls-class'' put: (f value: (Lisp at: ''cls-class'')).
+    Lisp at: ''cls-metaclass'' put: (f value: (Lisp at: ''cls-metaclass'')).
+    Lisp at: ''cls-undefined'' put: (f value: (Lisp at: ''cls-undefined'')).
+    Lisp at: ''cls-boolean'' put: (f value: (Lisp at: ''cls-boolean'')).
+    Lisp at: ''cls-true'' put: (f value: (Lisp at: ''cls-true'')).
+    Lisp at: ''cls-false'' put: (f value: (Lisp at: ''cls-false'')).
+    Lisp at: ''cls-smallint'' put: (f value: (Lisp at: ''cls-smallint'')).
+    Lisp at: ''cls-float'' put: (f value: (Lisp at: ''cls-float'')).
+    Lisp at: ''cls-smallfloat'' put: (f value: (Lisp at: ''cls-smallfloat'')).
+    Lisp at: ''cls-boxedfloat'' put: (f value: (Lisp at: ''cls-boxedfloat'')).
+    Lisp at: ''cls-lpi'' put: (f value: (Lisp at: ''cls-lpi'')).
+    Lisp at: ''cls-lni'' put: (f value: (Lisp at: ''cls-lni'')).
+    Lisp at: ''cls-array'' put: (f value: (Lisp at: ''cls-array'')).
+    Lisp at: ''cls-string'' put: (f value: (Lisp at: ''cls-string'')).
+    Lisp at: ''cls-symbol'' put: (f value: (Lisp at: ''cls-symbol'')).
+    Lisp at: ''cls-bytearray'' put: (f value: (Lisp at: ''cls-bytearray'')).
+    Lisp at: ''cls-method'' put: (f value: (Lisp at: ''cls-method'')).
+    Lisp at: ''cls-context'' put: (f value: (Lisp at: ''cls-context'')).
+    Lisp at: ''cls-block'' put: (f value: (Lisp at: ''cls-block'')).
+    Lisp at: ''cls-assoc'' put: (f value: (Lisp at: ''cls-assoc'')).
+    Lisp at: ''cls-character'' put: (f value: (Lisp at: ''cls-character'')).
+    (Lisp at: ''cls-process'') ifTrue: [Lisp at: ''cls-process'' put: (f value: (Lisp at: ''cls-process''))].
+    (Lisp at: ''cls-smirror'') ifTrue: [Lisp at: ''cls-smirror'' put: (f value: (Lisp at: ''cls-smirror''))].
+    (Lisp at: ''cls-vatsyms'') ifTrue: [Lisp at: ''cls-vatsyms'' put: (f value: (Lisp at: ''cls-vatsyms''))].
+    (Lisp at: ''cls-vat'') ifTrue: [Lisp at: ''cls-vat'' put: (f value: (Lisp at: ''cls-vat''))].
+    (Lisp at: ''st-smirror'') ifTrue: [Lisp at: ''st-smirror'' put: (f value: (Lisp at: ''st-smirror''))].
+    (Lisp at: ''cls-capa'') ifTrue: [Lisp at: ''cls-capa'' put: (f value: (Lisp at: ''cls-capa''))].
+    (Lisp at: ''cls-pcell'') ifTrue: [Lisp at: ''cls-pcell'' put: (f value: (Lisp at: ''cls-pcell''))].
+    (Lisp at: ''st-capa'') ifTrue: [Lisp at: ''st-capa'' put: (f value: (Lisp at: ''st-capa''))].
+    Lisp at: ''st-chartab'' put: (f value: (Lisp at: ''st-chartab'')).
+    Lisp at: ''st-globals'' put: (f value: (Lisp at: ''st-globals'')).
+    ((Lisp at: ''ip-ctx'') as: ''Word'') ifTrue: [Lisp at: ''ip-ctx'' put: (f value: ((Lisp at: ''ip-ctx'') as: ''Word''))].
+    (Lisp at: ''prim-method'') ifTrue: [Lisp at: ''prim-method'' put: (f value: (Lisp at: ''prim-method''))].
+    (Lisp at: ''st-result'') ifTrue: [Lisp at: ''st-result'' put: (f value: (Lisp at: ''st-result''))].
+    (Lisp at: ''st-procs'') ifTrue: [Lisp at: ''st-procs'' put: (f value: (Lisp at: ''st-procs''))].
+    (Lisp at: ''st-ready'') ifTrue: [Lisp at: ''st-ready'' put: (f value: (Lisp at: ''st-ready''))].
+    (Lisp at: ''weak-sem'') ifTrue: [Lisp at: ''weak-sem'' put: (f value: (Lisp at: ''weak-sem''))].
+    (Lisp at: ''low-space-sem'') ifTrue: [Lisp at: ''low-space-sem'' put: (f value: (Lisp at: ''low-space-sem''))].
+    (Lisp at: ''step-proc'') ifTrue: [Lisp at: ''step-proc'' put: (f value: (Lisp at: ''step-proc''))].
+    (Lisp at: ''step-ctx'') ifTrue: [Lisp at: ''step-ctx'' put: (f value: (Lisp at: ''step-ctx''))].
+    (Lisp at: ''step-home'') ifTrue: [Lisp at: ''step-home'' put: (f value: (Lisp at: ''step-home''))].
+    (Lisp at: ''step-target'') ifTrue: [Lisp at: ''step-target'' put: (f value: (Lisp at: ''step-target''))].
+    (Lisp at: ''step-last'') ifTrue: [Lisp at: ''step-last'' put: (f value: (Lisp at: ''step-last''))].
+    (Lisp at: ''step-block'') ifTrue: [Lisp at: ''step-block'' put: (f value: (Lisp at: ''step-block''))].
+    (Lisp at: ''step-stop-ctx'') ifTrue: [Lisp at: ''step-stop-ctx'' put: (f value: (Lisp at: ''step-stop-ctx''))].
+    ((Lisp at: ''ip-proc'') as: ''Word'') ifTrue: [Lisp at: ''ip-proc'' put: (f value: ((Lisp at: ''ip-proc'') as: ''Word''))].
+    (Lisp at: ''st-irq-rcv'') ifTrue: [Lisp at: ''st-irq-rcv'' put: (f value: (Lisp at: ''st-irq-rcv''))].
+    (Lisp at: ''st-irq-method'') ifTrue: [Lisp at: ''st-irq-method'' put: (f value: (Lisp at: ''st-irq-method''))].
+    (Lisp at: ''st-idle-proc'') ifTrue: [Lisp at: ''st-idle-proc'' put: (f value: (Lisp at: ''st-idle-proc''))].
+    (Lisp at: ''st-inject-method'') ifTrue: [Lisp at: ''st-inject-method'' put: (f value: (Lisp at: ''st-inject-method''))].
+    (Lisp at: ''st-input-sem'') ifTrue: [Lisp at: ''st-input-sem'' put: (f value: (Lisp at: ''st-input-sem''))].
+    (Lisp at: ''st-sys-early'') ifTrue: [Lisp at: ''st-sys-early'' put: (f value: (Lisp at: ''st-sys-early''))].
+    (Lisp at: ''st-dirty'') ifTrue: [Lisp at: ''st-dirty'' put: (f value: (Lisp at: ''st-dirty''))].
+    (Lisp at: ''prof-objs'') ifTrue: [Lisp at: ''prof-objs'' put: (f value: (Lisp at: ''prof-objs''))].
+    (Lisp at: ''stjit-profiles'') ifTrue: [Lisp at: ''stjit-profiles'' put: (f value: (Lisp at: ''stjit-profiles''))].
+    (Lisp at: ''opt-entries'') ifTrue: [Lisp at: ''opt-entries'' put: (f value: (Lisp at: ''opt-entries''))].
+    (Lisp at: ''opt-queue'') ifTrue: [Lisp at: ''opt-queue'' put: (f value: (Lisp at: ''opt-queue''))].
+    (Lisp at: ''opt-sem'') ifTrue: [Lisp at: ''opt-sem'' put: (f value: (Lisp at: ''opt-sem''))].
+    (Lisp at: ''opt-map-class'') ifTrue: [Lisp at: ''opt-map-class'' put: (f value: (Lisp at: ''opt-map-class''))].
+    (Lisp at: ''cls-proxy'') ifTrue: [Lisp at: ''cls-proxy'' put: (f value: (Lisp at: ''cls-proxy''))].
+    (Lisp at: ''proxy-sels'') ifTrue: [Lisp at: ''proxy-sels'' put: (f value: (Lisp at: ''proxy-sels'')). ^0].
+    ^0
+  ]
+  SysRtGc class >> gcMapRoots: f [
+    <lisp: ''gc-map-roots!''>
+    | i |
+    self gcMapRootsButSymbols: f.
+    (Lisp at: ''sym-table'') ifTrue: [i := 0. [i < (Memory at: (Lisp at: ''sym-table'') + 16)] whileTrue: [(Memory at: (Memory at: (Lisp at: ''sym-table'') + 0) + (i * 8)) ifTrue: [Memory at: (Memory at: (Lisp at: ''sym-table'') + 8) + (i * 8) put: (f value: (Memory at: (Memory at: (Lisp at: ''sym-table'') + 8) + (i * 8)))]. i := i + 1]. ^0].
+    ^0
+  ]
+  SysRtGc class >> gcMapRootsButSymbols: f [
+    <lisp: ''gc-map-roots-but-symbols!''>
+    | i |
+    self rootsMap: f.
+    i := 0.
+    [i < (Memory at: (Lisp at: ''st-roots'') + 8)] whileTrue: [Lisp call: ''vec-set!'' with: (Lisp at: ''st-roots'') with: i with: (f value: (Lisp call: ''vec-get'' with: (Lisp at: ''st-roots'') with: i)). i := i + 1]
+  ]
+  SysRtGc class >> gcNoteTime: live [
+    <lisp: ''gc-note-time!''>
+    | d |
+    d := (self gcClock) - (Lisp at: ''gc-t0'').
+    Lisp at: ''gc-time-last'' put: d.
+    Lisp at: ''gc-time-total'' put: (Lisp at: ''gc-time-total'') + d.
+    d > (Lisp at: ''gc-time-max'') ifTrue: [Lisp at: ''gc-time-max'' put: d].
+    Lisp at: ''gc-bytes-total'' put: (Lisp at: ''gc-bytes-total'') + live.
+    Lisp at: ''gc-live-last'' put: live.
+    self weakNotify.
+    ^self lowSpaceNotify
+  ]
+  SysRtGc class >> gc [
+    <lisp: ''gc!''>
+    Lisp at: ''gc-t0'' put: (self gcClock).
+    Lisp at: ''gc-pt-full'' put: (Lisp call: ''instr-count'').
+    self gcFinishCycle.
+    self gcMinorInner: 2.
+    self gcStartCycle.
+    self gcFinishCycle.
+    Lisp at: ''gc-count'' put: (Lisp at: ''gc-count'') + 1.
+    self gcNoteTime: ((Lisp at: ''sth-end'') - (Lisp at: ''sth-base'')) - (self oldFreeBytes).
+    self gcAfter.
+    Lisp at: ''gc-trigger'' put: ((Lisp at: ''gc-eager'') ifTrue: [(Lisp at: ''sth-end'')] ifFalse: [self max: (Lisp at: ''gc-want'') + (2 * ((Lisp at: ''nur-hi'') - (Lisp at: ''nur-lo''))) b: ((self oldFreeBytes) quo: 2)]).
+    self gcPause: 4 t0: (Lisp at: ''gc-pt-full'').
+    ^(Lisp at: ''gc-count'')
+  ]
+  SysRtGc class >> gcAfter [
+    <lisp: ''gc-after!''>
+    Lisp call: ''mc-flush!''.
+    Lisp at: ''gc-want'' put: (Lisp at: ''gc-reserve'').
+    (self oldFreeBytes) < (Lisp at: ''gc-reserve'') ifTrue: [Lisp at: ''gc-want'' put: ((self oldFreeBytes) quo: 2)].
+    ((Lisp at: ''ip-ctx'') as: ''Word'') ifTrue: [^Lisp call: ''ctx-cache!''].
+    ^0
+  ]
+  SysRtGc class >> gcCheck [
+    <lisp: ''gc-check!''>
+    (Lisp at: ''om-free'') > (Lisp at: ''om-mark'') ifTrue: [^self gcCheckSlow].
+    ^0
+  ]
+  SysRtGc class >> gcCheckSlow [
+    <lisp: ''gc-check-slow!''>
+    | t0 |
+    Lisp call: ''alloc-attribute!''.
+    Lisp call: ''alloc-check!''.
+    t0 := Lisp call: ''instr-count''.
+    (Lisp at: ''prof-on'') ifTrue: [Lisp call: ''prof-gc-check!''] ifFalse: [self gcCheckSlowRun].
+    ^self gcWorkNote: t0
+  ]
+  SysRtGc class >> gcEnsureSlow: bytes [
+    <lisp: ''gc-ensure-slow!''>
+    | t0 |
+    Lisp call: ''alloc-attribute!''.
+    Lisp call: ''alloc-check!''.
+    t0 := Lisp call: ''instr-count''.
+    (Lisp at: ''prof-on'') ifTrue: [Lisp call: ''prof-gc-ensure!'' with: bytes] ifFalse: [self gcEnsureSlowRun: bytes].
+    ^self gcWorkNote: t0
+  ]
+  SysRtGc class >> gcWorkNote: t0 [
+    <lisp: ''gc-work-note!''>
+    | d w v x |
+    self lowSpaceNotify.
+    self gcPause: 0 t0: t0.
+    d := (Lisp call: ''instr-count'') - t0.
+    Lisp at: ''gc-work-total'' put: (Lisp at: ''gc-work-total'') + d.
+    (((Lisp at: ''ip-proc'') as: ''Word'') ~= 0 and: [(self oopSize: ((Lisp at: ''ip-proc'') as: ''Word'')) > (Lisp at: ''proc-gcwork'')]) ifTrue: [w := self oopAt: ((Lisp at: ''ip-proc'') as: ''Word'') i: (Lisp at: ''proc-gcwork''). v := self oopAt: ((Lisp at: ''ip-proc'') as: ''Word'') i: (Lisp at: ''proc-vat''). self oopAtPut: ((Lisp at: ''ip-proc'') as: ''Word'') i: (Lisp at: ''proc-gcwork'') v: (self stInt: ((self isInt: w) ifTrue: [self intVal: w] ifFalse: [0]) + d). ((self isPtr: v) and: [(v ~= (Lisp at: ''st-nil'')) and: [((self oopFmt: v) = self fmtPtr) and: [(self oopSize: v) > self vatGcwork]]]) ifTrue: [x := self oopAt: v i: self vatGcwork. ^self oopAtPut: v i: self vatGcwork v: (self stInt: ((self isInt: x) ifTrue: [self intVal: x] ifFalse: [0]) + d)]. ^0].
+    ^0
+  ]
+  SysRtGc class >> gcCheckSlowRun [
+    <lisp: ''gc-check-slow-run!''>
+    ((Lisp at: ''gc-reserve-due'') and: [(Lisp at: ''om-free'') <= ((Lisp at: ''eden-end'') - (((Lisp at: ''eden-end'') - (Lisp at: ''eden-base'')) quo: 16))]) ifTrue: [^self gcReserveRun].
+    ^self gcCheckSlowRunEden
+  ]
+  SysRtGc class >> gcCheckSlowRunEden [
+    <lisp: ''gc-check-slow-run-eden!''>
+    (Lisp at: ''gc-reserve-due'') ifTrue: [Lisp at: ''gc-reserve-due'' put: 0. self gcSetMark].
+    (self oldFreeBytes) < ((Lisp at: ''gc-want'') + ((Lisp at: ''nur-hi'') - (Lisp at: ''nur-lo''))) ifTrue: [(self heapGrow: ((((Lisp at: ''gc-want'') + ((Lisp at: ''nur-hi'') - (Lisp at: ''nur-lo''))) - (self oldFreeBytes)) + (((Lisp at: ''sth-end'') - (Lisp at: ''sth-base'')) quo: 8)) + (4 * ((Lisp at: ''nur-hi'') - (Lisp at: ''nur-lo'')))) ifTrue: [(Lisp at: ''gc-phase'') ~= 0 ifTrue: [self gcIncrementalWork]]].
+    ((self oldFreeBytes) < ((Lisp at: ''gc-want'') + ((Lisp at: ''nur-hi'') - (Lisp at: ''nur-lo''))) or: [self isGcFragmented]) ifTrue: [(self oldFreeBytes) < ((Lisp at: ''gc-want'') + ((Lisp at: ''nur-hi'') - (Lisp at: ''nur-lo''))) ifTrue: [self gcFinishCycle. (self oldFreeBytes) < ((Lisp at: ''gc-want'') + ((Lisp at: ''nur-hi'') - (Lisp at: ''nur-lo''))) ifTrue: [self gc] ifFalse: [self gcMinor]]. (self isGcFragmented) ifTrue: [^self gcCompactOld]. ^0].
+    self gcMinor.
+    ^self gcIncrementalWork
+  ]
+  SysRtGc class >> isGcFragmented [
+    <lisp: ''gc-fragmented?''>
+    ^(Lisp at: ''gc-phase'') = 0 and: [(((Lisp at: ''ol-limit'') - (Lisp at: ''ol-free'')) < ((Lisp at: ''young-max'') + 24)) and: [((self oldFreeBytes) >= ((Lisp at: ''gc-want'') + ((Lisp at: ''nur-hi'') - (Lisp at: ''nur-lo'')))) and: [(self flLargest) < ((Lisp at: ''young-max'') + 24)]]]
+  ]
+  SysRtGc class >> gcEnsure: bytes [
+    <lisp: ''gc-ensure!''>
+    bytes > (Lisp at: ''young-max'') ifTrue: [self gcReserveCheck: bytes].
+    (((Lisp at: ''om-free'') + bytes) > (Lisp at: ''om-limit'') or: [bytes > (Lisp at: ''young-max'') and: [((Lisp at: ''ol-limit'') - (Lisp at: ''ol-free'')) < bytes]]) ifTrue: [^self gcEnsureSlow: bytes].
+    ^0
+  ]
+  SysRtGc class >> gcReserveCheck: bytes [
+    <lisp: ''gc-reserve-check!''>
+    Lisp at: ''gc-reserve-spent'' put: (Lisp at: ''gc-reserve-spent'') + bytes.
+    ((Lisp at: ''gc-phase'') ~= 0 and: [((Lisp at: ''gc-reserve-spent'') >= ((Lisp at: ''gc-want'') + ((Lisp at: ''nur-hi'') - (Lisp at: ''nur-lo'')))) and: [((self oldFreeBytes) - bytes) < (2 * ((Lisp at: ''gc-want'') + ((Lisp at: ''nur-hi'') - (Lisp at: ''nur-lo''))))]]) ifTrue: [Lisp at: ''gc-reserve-due'' put: 1. Lisp at: ''om-mark'' put: 0. ^0].
+    ^0
+  ]
+  SysRtGc class >> gcReserveRun [
+    <lisp: ''gc-reserve-run!''>
+    Lisp at: ''gc-reserve-due'' put: 0.
+    Lisp at: ''gc-reserve-spent'' put: 0.
+    self gcSetMark.
+    ((Lisp at: ''gc-phase'') ~= 0 and: [(self oldFreeBytes) < (2 * ((Lisp at: ''gc-want'') + ((Lisp at: ''nur-hi'') - (Lisp at: ''nur-lo''))))]) ifTrue: [^self gcFinishCycle].
+    ^0
+  ]
+  SysRtGc class >> gcEnsureBounded: bytes [
+    <lisp: ''gc-ensure-bounded!''>
+    Lisp at: ''gc-bounded'' put: 1.
+    Lisp at: ''gc-ensure-ok'' put: ((bytes > (Lisp at: ''young-max'') and: [((Lisp at: ''low-space-spare-on'')) and: [(((self oldFreeBytes) + ((Lisp at: ''sth-max'') - (Lisp at: ''sth-end''))) - (self lowSpaceSpareSize)) < bytes]]) ifTrue: [0] ifFalse: [1]).
+    (Lisp at: ''gc-ensure-ok'') ifTrue: [self gcEnsure: bytes].
+    Lisp at: ''gc-bounded'' put: 0.
+    ((Lisp at: ''gc-ensure-ok'') and: [(bytes > (Lisp at: ''young-max'')) and: [((Lisp at: ''ol-limit'') - (Lisp at: ''ol-free'')) < bytes]]) ifTrue: [Lisp at: ''gc-ensure-ok'' put: 0].
+    (Lisp at: ''gc-ensure-ok'') ifTrue: [((Lisp at: ''gc-alloc-retries'') and: [((Lisp at: ''ip-proc'') as: ''Word'') = 0 or: [(self intVal: (self oopAt: ((Lisp at: ''ip-proc'') as: ''Word'') i: 4)) = (Lisp at: ''gc-alloc-seq'')]]) ifTrue: [Lisp at: ''gc-alloc-retries'' put: 0]. ^1].
+    Lisp at: ''gc-ensure-ok'' put: 1.
+    Lisp at: ''gc-alloc-failed'' put: 1.
+    ^0
+  ]
+  SysRtGc class >> gcAllocRetry [
+    <lisp: ''gc-alloc-retry!''>
+    | f |
+    f := (Lisp at: ''gc-alloc-failed'').
+    Lisp at: ''gc-alloc-failed'' put: 0.
+    Lisp at: ''gc-alloc-seq'' put: (((Lisp at: ''ip-proc'') as: ''Word'') ifTrue: [self intVal: (self oopAt: ((Lisp at: ''ip-proc'') as: ''Word'') i: 4)] ifFalse: [0]).
+    (f and: [(Lisp at: ''gc-alloc-retries'') < 2 or: [(Lisp at: ''gc-alloc-retries'') = 2 and: [self lowSpaceSpareTake]]]) ifTrue: [(Lisp at: ''gc-alloc-retries'') = 2 ifTrue: [self lowSpaceNotify]. Lisp at: ''gc-alloc-retries'' put: (Lisp at: ''gc-alloc-retries'') + 1. ^1].
+    (f and: [(Lisp at: ''gc-alloc-retries'') < 4]) ifTrue: [Lisp at: ''gc-alloc-retries'' put: 4. ^2].
+    Lisp at: ''gc-alloc-retries'' put: 0.
+    f ifTrue: [^-1].
+    ^0
+  ]
+  SysRtGc class >> gcPromoteRoom [
+    <lisp: ''gc-promote-room!''>
+    | need |
+    need := (Lisp at: ''gc-want'') + ((Lisp at: ''nur-hi'') - (Lisp at: ''nur-lo'')).
+    (self oldFreeBytes) < need ifTrue: [self heapGrow: need - (self oldFreeBytes)].
+    (self isGcFragmented) ifTrue: [self heapGrow: (Lisp at: ''young-max'') + 24].
+    ^(self oldFreeBytes) >= ((Lisp at: ''nur-hi'') - (Lisp at: ''nur-lo'')) and: [(self isGcFragmented) not]
+  ]
+  SysRtGc class >> gcBigRoom: bytes [
+    <lisp: ''gc-big-room!''>
+    ((Lisp at: ''by-n'') and: [((Lisp at: ''gc-phase'') = 0) and: [((Lisp at: ''by-bytes'') >= (self max: (Lisp at: ''by-threshold'') b: (Lisp at: ''eden-end'') - (Lisp at: ''eden-base''))) and: [(self oldFreeBytes) >= (((Lisp at: ''om-free'') - (Lisp at: ''eden-base'')) + ((Lisp at: ''surv-free'') - (Lisp at: ''surv-from'')))]]]) ifTrue: [self gcMinor. (((Lisp at: ''ol-limit'') - (Lisp at: ''ol-free'')) >= bytes or: [self oldRefill: bytes]) ifTrue: [^1]].
+    (Lisp at: ''gc-phase'') = 0 ifTrue: [self gcStartCycle] ifFalse: [self gcIncrementalWork].
+    (((Lisp at: ''ol-limit'') - (Lisp at: ''ol-free'')) >= bytes or: [self oldRefill: bytes]) ifTrue: [^1].
+    ((self heapGrow: bytes) and: [self oldRefill: bytes]) ifTrue: [^1].
+    ^0
+  ]
+  SysRtGc class >> gcEnsureSlowRun: bytes [
+    <lisp: ''gc-ensure-slow-run!''>
+    (bytes <= ((Lisp at: ''eden-end'') - (Lisp at: ''eden-base'')) and: [((Lisp at: ''om-free'') + bytes) > (Lisp at: ''om-limit'')]) ifTrue: [(self gcPromoteRoom) ifTrue: [self gcMinor. self gcIncrementalWork] ifFalse: [(Lisp at: ''gc-bounded'') ifTrue: [Lisp at: ''gc-ensure-ok'' put: 0] ifFalse: [self gcCheckSlow]]].
+    ((Lisp at: ''gc-ensure-ok'') and: [(bytes > (Lisp at: ''young-max'')) and: [(((Lisp at: ''ol-limit'') - (Lisp at: ''ol-free'')) < bytes) and: [((self oldRefill: bytes) = 0) and: [(self gcBigRoom: bytes) = 0]]]]) ifTrue: [(Lisp at: ''gc-bounded'') ifTrue: [Lisp at: ''gc-ensure-ok'' put: 0. ^0]. self gc. ((self oldRefill: bytes) = 0 and: [(self oldFreeBytes) >= bytes]) ifTrue: [self gcCompactOld. ((Lisp at: ''ol-limit'') - (Lisp at: ''ol-free'')) < bytes ifTrue: [^self oldRefill: bytes]. ^0]. ^0].
+    ^0
+  ]
+  SysRtGc class >> heapVerify [
+    <lisp: ''heap-verify''>
+    | starts o bad free k kind i n v b |
+    self gcFinishCycle.
+    starts := Lisp call: ''hash-new'' with: 0.
+    o := (Lisp at: ''sth-base'').
+    bad := 0.
+    free := 0.
+    k := 0.
+    [o < (Lisp at: ''sth-end'')] whileTrue: [kind := self hpKind: o rs: (Lisp at: ''ol-free'') re: (Lisp at: ''ol-limit''). (kind ~= 0 and: [(Memory at: o) ~= 1]) ifTrue: [Lisp call: ''hash-put!'' with: starts with: o with: 1]. (kind ~= 0 and: [(Memory at: o + 16) bitAnd: self metaMark]) ifTrue: [Sys print: -3. Sys print: o. bad := bad + 1]. o := (Lisp at: ''hp-next'')].
+    o ~= (Lisp at: ''sth-end'') ifTrue: [Sys print: -2. Sys print: o - (Lisp at: ''sth-end''). bad := bad + 1].
+    o := (Lisp at: ''sth-base'').
+    [o < (Lisp at: ''perm-hi'')] whileTrue: [(self isPermEscapes: o) ifTrue: [Sys print: -4. Sys print: o. bad := bad + 1]. o := self heapNext: o].
+    o := self edenFirst.
+    [o and: [o >= (Lisp at: ''nur-lo'')]] whileTrue: [Lisp call: ''hash-put!'' with: starts with: o with: 1. o := self heapAfter: o].
+    o := self heapFirst.
+    [o] whileTrue: [i := 0. n := (self oopFmt: o) = self fmtPtr ifTrue: [self oopSize: o] ifFalse: [0]. ((Memory at: o) ~= 0 and: [(((Memory at: o + 16) bitAnd: self metaReplaced) not) and: [(Lisp call: ''hash-has'' with: starts with: (Memory at: o)) not]]) ifTrue: [Sys print: -1. Sys print: o. Sys print: (Memory at: o). bad := bad + 1]. [i < n] whileTrue: [v := self oopAt: o i: i. ((self isPtr: v) and: [(Lisp call: ''hash-has'' with: starts with: v) not]) ifTrue: [Sys print: o. Sys print: i. Sys print: v. bad := bad + 1] ifFalse: [((Lisp at: ''fwd-live'') not and: [(((Memory at: o + 16) bitAnd: self metaReplaced) not) and: [self isFwdReplaced: v]]) ifTrue: [Sys print: -8. Sys print: o. Sys print: i. bad := bad + 1]]. i := i + 1]. (o < (Lisp at: ''nur-lo'') and: [((Lisp at: ''rs-overflow'') not) and: [((self isGcHasYoung: o) or: [o = ((Lisp at: ''ip-ctx'') as: ''Word'') and: [self isGcCtx: o]]) and: [(self isRemembered: o) not]]]) ifTrue: [Sys print: -6. Sys print: o. bad := bad + 1]. (o < (Lisp at: ''nur-lo'') and: [((Lisp at: ''rs-overflow'') not) and: [self isCtMissing: o]]) ifTrue: [Sys print: -7. Sys print: o. bad := bad + 1]. o := self heapAfter: o].
+    [k < self flNbins] whileTrue: [b := self flHead: k. [b] whileTrue: [(self oopFmt: b) ~= self fmtFree ifTrue: [Sys print: -4. Sys print: b. bad := bad + 1]. free := free + (8 * (3 + (self oopSize: b))). b := Memory at: b]. k := k + 1].
+    free ~= (Lisp at: ''fl-total'') ifTrue: [Sys print: -5. Sys print: free - (Lisp at: ''fl-total''). bad := bad + 1].
+    ^bad
+  ]
+  SysRtGc class >> gcVerifyRemembered [
+    <lisp: ''gc-verify-remembered!''>
+    Sys op: 89 p1: 0 l1: 1 p2: 0 l2: 0.
+    self gcVerifyScan.
+    ^Sys op: 89 p1: 0 l1: 0 p2: 0 l2: 0
+  ]
+  SysRtGc class >> gcVerifyScan [
+    <lisp: ''gc-verify-scan!''>
+    | o bad i n |
+    (Lisp at: ''rs-overflow'') not ifTrue: [o := self oldSkip: (Lisp at: ''sth-base''). bad := 0. [o] whileTrue: [((Lisp at: ''gc-phase'') = 2 and: [(o >= (Lisp at: ''sw-pos'') and: [((Memory at: o + 16) bitAnd: self metaMark) not]) or: [(Lisp at: ''sw-run'') and: [(o >= (Lisp at: ''sw-run'')) and: [o < (Lisp at: ''sw-pos'')]]]]) not ifTrue: [((self isGcHasYoung: o) and: [(self isRemembered: o) not]) ifTrue: [bad := bad + 1. Lisp call: ''st-puts'' with: ''GC : barrière manquante, objet de classe ''. self gcVerifyName: (Memory at: o). Lisp call: ''st-puts'' with: '' ; champs jeunes :''. i := 0. n := (self oopFmt: o) = self fmtPtr ifTrue: [self oopSize: o] ifFalse: [0]. (self isYoung: (Memory at: o)) ifTrue: [Lisp call: ''st-puts'' with: '' classe'']. [i < n] whileTrue: [(self isYoung: (self oopAt: o i: i)) ifTrue: [Lisp call: ''st-putc'' with: 32. self gcPutInt: i]. i := i + 1]. Lisp call: ''st-putc'' with: 10]. (self isCtMissing: o) ifTrue: [bad := bad + 1. Lisp call: ''st-puts'' with: ''GC : carte non marquée, objet de classe ''. self gcVerifyName: (Memory at: o). Lisp call: ''st-putc'' with: 10]. (o = ((Lisp at: ''ip-ctx'') as: ''Word'') and: [(self isGcCtx: o) and: [(self isRemembered: o) not]]) ifTrue: [bad := bad + 1. Lisp call: ''st-puts'' with: ''GC : contexte actif non mémorisé''. Lisp call: ''st-putc'' with: 10]. (o < (Lisp at: ''perm-hi'') and: [self isPermEscapes: o]) ifTrue: [bad := bad + 1. Lisp call: ''st-puts'' with: ''GC : objet du segment commun non noté, de classe ''. self gcVerifyName: (Memory at: o). Lisp call: ''st-putc'' with: 10]]. o := self oldSkip: (self heapNext: o)]. bad > 0 ifTrue: [Sys trap: 9. ^0]. ^0].
+    ^0
+  ]
+  SysRtGc class >> gcVerifyName: c [
+    <lisp: ''gc-verify-name!''>
+    ((self isPtr: c) and: [(self isHeapContains: c) and: [Lisp call: ''bytes-obj?'' with: (self oopAt: c i: self clsName)]]) ifTrue: [^Lisp call: ''st-puts'' with: (Lisp call: ''oop-cstr'' with: (self oopAt: c i: self clsName))].
+    ^Lisp call: ''st-puts'' with: ''?''
+  ]
+  SysRtGc class >> gcPutInt: n [
+    <lisp: ''gc-put-int!''>
+    (Lisp at: ''gc-sb'') = 0 ifTrue: [Lisp at: ''gc-sb'' put: (Lisp call: ''sb-new'')].
+    Lisp call: ''sb-reset!'' with: (Lisp at: ''gc-sb'').
+    Lisp call: ''sb-int!'' with: (Lisp at: ''gc-sb'') with: n.
+    ^Lisp call: ''st-puts'' with: (Lisp call: ''sb-str'' with: (Lisp at: ''gc-sb''))
+  ]
+  SysRtGc class >> methPrim: m [
+    <inline>
+    ^self intVal: (self oopAt: m i: 7)
+  ]
+  SysRtGc class >> isFrozen: o [
+    <inline>
+    ^(self isPtr: o) and: [(Memory at: o + 16) bitAnd: 8]
+  ]
+  SysRtGc class >> methCode: m [
+    <inline>
+    ^self oopAt: m i: 4
+  ]
+  SysRtGc class >> methOwner: m [
+    <inline>
+    ^self oopAt: m i: 6
+  ]
+  SysRtGc class >> argSlot: argc i: i [
+    <inline>
+    ^(Lisp at: ''ip-sp'') - ((argc - i) + 1)
+  ]
+  SysRtGc class >> push: v [
+    self ctxAtPut: ((Lisp at: ''ip-ctx'') as: ''Word'') i: (Lisp at: ''ip-sp'') v: v.
+    Lisp at: ''ip-sp'' put: (Lisp at: ''ip-sp'') + 1
+  ]
+  SysRtGc class >> barrier: o [
+    <inline>
+    ^((Memory at: o + 16) bitAnd: 72) ifTrue: [Lisp call: ''barrier-hit!'' with: o] ifFalse: [0]
+  ]
+  SysRtGc class >> oopSize: o [
+    <inline>
+    ^(Memory at: o + 16) >> 8
+  ]
+  SysRtGc class >> methNargs: m [
+    <inline>
+    ^self intVal: (self oopAt: m i: 0)
+  ]
+  SysRtGc class >> methNtemps: m [
+    <inline>
+    ^self intVal: (self oopAt: m i: 1)
+  ]
+  SysRtGc class >> isYoung: v [
+    <inline>
+    ^(v >= (Lisp at: ''nur-lo'')) and: [(v < (Lisp at: ''nur-hi'')) and: [self isPtr: v]]
+  ]
+  SysRtGc class >> oopClass: o [
+    <inline>
+    ^(o bitAnd: 3) = 0 ifTrue: [(Memory at: o)] ifFalse: [(o bitAnd: 1) = 1 ifTrue: [(Lisp at: ''cls-smallint'') as: ''Word''] ifFalse: [(Lisp at: ''cls-smallfloat'') as: ''Word'']]
+  ]
+  SysRtGc class >> oopByteAtPut: o i: i v: v [
+    <inline>
+    ^Memory u8At: (o + 24) + i put: v
+  ]
+  SysRtGc class >> methStack: m [
+    <inline>
+    ^self intVal: (self oopAt: m i: 2)
+  ]
+  SysRtGc class >> isFitsInt: r [
+    <inline>
+    ^((r << 1) >> 1) = r
+  ]
+  SysRtGc class >> isImm: o [
+    <inline>
+    ^o bitAnd: 3
+  ]
+  SysRtGc class >> oopFmt: o [
+    <inline>
+    ^(Memory at: o + 16) bitAnd: 3
+  ]
+  SysRtGc class >> oopAt: o i: i [
+    <inline>
+    ^Memory at: o + ((i + 3) * 8)
+  ]
+  SysRtGc class >> methLits: m [
+    <inline>
+    ^self oopAt: m i: 3
+  ]
+  SysRtGc class >> oopAtPut: o i: i v: v [
+    <inline>
+    <barrier>
+    | p |
+    p := o + (24 + (8 * i)).
+    Memory at: p put: v.
+    ^Lisp call: ''wb-at!'' with: o with: p with: v
+  ]
+  SysRtGc class >> fwd: v [
+    <inline>
+    ^(Lisp at: ''fwd-live'') ifTrue: [(Lisp call: ''fwd-chase'' with: v) as: ''Word''] ifFalse: [v]
+  ]
+  SysRtGc class >> stBool: b [
+    <inline>
+    ^b ifTrue: [(Lisp at: ''st-true'') as: ''Word''] ifFalse: [(Lisp at: ''st-false'') as: ''Word'']
+  ]
+  SysRtGc class >> isPtr: o [
+    <inline>
+    ^(o bitAnd: 3) not
+  ]
+  SysRtGc class >> isInt: o [
+    <inline>
+    ^o bitAnd: 1
+  ]
+  SysRtGc class >> oopByteAt: o i: i [
+    <inline>
+    ^Memory u8At: (o + 24) + i
+  ]
+  SysRtGc class >> ctxAtPut: o i: i v: v [
+    <inline>
+    <barrier>
+    ^Memory at: o + ((i + 3) * 8) put: v
+  ]
+  SysRtGc class >> methSel: m [
+    <inline>
+    ^self oopAt: m i: 5
+  ]
+  SysRtGc class >> max: a b: b [
+    <inline>
+    ^a > b ifTrue: [a] ifFalse: [b]
+  ]
+  SysRtGc class >> isFwdReplaced: v [
+    <inline>
+    ^(self isPtr: v) and: [(Memory at: v + 16) bitAnd: 32]
+  ]
+  SysRtGc class >> intVal: o [
+    <inline>
+    ^o >> 1
+  ]
+  SysRtGc class >> arg: argc i: i [
+    <inline>
+    ^self oopAt: ((Lisp at: ''ip-ctx'') as: ''Word'') i: (self argSlot: argc i: i)
+  ]
+  SysRtGc class >> min: a b: b [
+    <inline>
+    ^a < b ifTrue: [a] ifFalse: [b]
+  ]
+  SysRtGc class >> isFloat: o [
+    <inline>
+    ^(o bitAnd: 7) = 2
+  ]
+  SysRtGc class >> stInt: n [
+    <inline>
+    ^(n << 1) bitOr: 1
+  ]
+  SysRtGc class >> primReturn: argc v: v [
+    <inline>
+    Lisp at: ''ip-sp'' put: (Lisp at: ''ip-sp'') - (argc + 1).
+    self push: v.
+    ^1
+  ]
+  SysRtGc class >> ctMin [ <constant> ^256 ]
+  SysRtGc class >> fmtFree [ <constant> ^3 ]
+  SysRtGc class >> flNbins [ <constant> ^40 ]
+  SysRtGc class >> gcGoalFactor [ <constant> ^4 ]
+  SysRtGc class >> gcPauseKinds [ <constant> ^7 ]
+  SysRtGc class >> regionMin [ <constant> ^65536 ]
+  SysRtGc class >> fmtPtr [ <constant> ^0 ]
+  SysRtGc class >> metaMark [ <constant> ^16 ]
+  SysRtGc class >> metaReplaced [ <constant> ^32 ]
+  SysRtGc class >> gcMarkChunk [ <constant> ^4096 ]
+  SysRtGc class >> metaEscaped [ <constant> ^128 ]
+  SysRtGc class >> gcFullMarkBudget [ <constant> ^2500 ]
+  SysRtGc class >> gcFullSweepBudget [ <constant> ^524288 ]
+  SysRtGc class >> clsName [ <constant> ^4 ]
+  SysRtGc class >> vatGcwork [ <constant> ^12 ]
 ]' ]
 ]
 "requires: Array Character Dictionary LispEnvironment Object OrderedCollection Set SortedCollection String SysCompileError SysCompiler WriteStream"
