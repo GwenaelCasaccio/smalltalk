@@ -750,3 +750,20 @@ Le profil par fonction (`--profile-callgrind`, sans JIT des méthodes) mettait l
 - `testRuntimeMiscAgreesWithTheLisp` : mandataires d'une collection et d'une chaîne, miroir du Lisp, un événement de sonde ; résultats identiques avec le module et avec le Lisp.
 - `44-lisp-mirror` prend `gen-send-to!` (compilateur Lisp, en Lisp jusqu'à l'étape 10) à la place de `proxy-send-handler!`.
 - Le reste est laissé à la CI.
+
+## Étape 9a (#309) : mise à jour à chaud d'une fonction en Smalltalk système
+
+**Fait.** `SysRuntimePatch` (`99-xsystemzupdate.st`) remplace une méthode d'un module du runtime par un nouveau texte.
+- **Module réduit.** Le module est réduit à la méthode, aux fonctions qu'elle atteint par ses appels (`self`) et à ses constantes et expansions. L'analyse plie ces dernières en littéraux, mais le texte les nomme encore.
+  - Un module n'appelle les autres fichiers que par `Lisp call:` : la réduction reste dans le module.
+  - Le compilateur ne refait pas tout le module (#325) : pour `fl-largest` du GC, 1 950 caractères au lieu de 600 000. L'installation coûte 0,17 s virtuelle ; l'analyse qui réduit le module, 7 s.
+- **Typage.** Le module réduit est vérifié par les types : un problème refuse tout, et rien n'est changé.
+- **Installation.** Le module est compilé en une unité (`runtime-update SysRtGc>>flLargest`). Le nom Lisp de la fonction devient le renvoi vers la nouvelle version : l'ancienne entrée de l'objet de l'amorçage saute au renvoi, et les fonctions Lisp qui l'inlinaient sont recompilées. Les fonctions atteintes sont copiées dans l'unité.
+- **`RuntimeUpdate module:method:`** passe par la même validation que les changements en Lisp : deux VM enfants, la même charge rejouée, un tas cohérent, puis l'application chez l'hôte et `run-retune!`. L'enfant refait le changement à partir du module et du texte (`creationExpression`).
+- **Limites.**
+  - Une fonction sans nom Lisp (aide inlinée) est refusée : il faut changer ses appelantes.
+  - Le nouveau texte doit garder son pragma `<lisp:>`.
+
+**Tests** (`tests/sunit/runtimepatch.st`) :
+- Une fonction du GC, `fl-largest`, réécrite autrement (même résultat) est validée, appliquée et servie par sa nouvelle version, avec `gcStats` et `heap-verify` après une collecte complète. Le texte d'origine reprend ensuite sa place.
+- Refus : un problème de types (`fl-largest` qui rendrait un objet), un texte sans `<lisp:>`, une fonction ou un module inconnus.
