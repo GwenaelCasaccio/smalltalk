@@ -107,4 +107,4 @@ Ces échecs étaient des délais en temps virtuel trop courts pour cette variant
 - `calendar.st` est corrigé sur master (#378).
 - Les délais de `syslisp.st` disparaissent avec le découpage en parts. Son attente des `Delay` passe par un sémaphore.
 - `88-vathostile.st` : le cas du tableau refusé dans un conteneur remplit le tas en plus de 60 s virtuelles (60000 → 300000 ms, comme le cas de la récursion voisin). Sous la variante : 31 s réelles, sortie attendue.
-- `kernelunits.st` : `testEveryUnitDeclaresExactlyItsFreeNames` passe de 600000 à 1800000 ms. Ce test fait le parse de tout le noyau. Sans la variante, la suite prend 35 s (JIT actif) ; sous la variante, 289 s réelles. La vérification du tas à chaque collecte mineure, sur un eden de 64 Ko, en fait l'essentiel du coût.
+- `kernelunits.st` : `testEveryUnitDeclaresExactlyItsFreeNames` passe de 600000 à 3600000 ms (valeur venue de master, #367). Ce test fait le parse de tout le noyau. Sans la variante, la suite prend 35 s (JIT actif) ; sous la variante, 289 s réelles. La vérification du tas à chaque collecte mineure, sur un eden de 64 Ko, en fait l'essentiel du coût.

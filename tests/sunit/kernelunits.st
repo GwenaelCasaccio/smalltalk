@@ -7,7 +7,7 @@ TestCase subclass: KernelUnitsTest [
    message donne la ligne à corriger (KernelUnit requiresComment écrit le commentaire complet) ;
    parse de tout le noyau : plus de 600 s de temps virtuel sous ST_GC_VERIFY=1 ST_GC_YOUNG=65536"
   testEveryUnitDeclaresExactlyItsFreeNames [
-    <timeout: 1800000>
+    <timeout: 3600000>
     | report |
     report := WriteStream on: String new.
     KernelUnit allDo: [:u | | d |

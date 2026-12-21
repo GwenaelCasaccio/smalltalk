@@ -812,3 +812,52 @@ Le profil par fonction (`--profile-callgrind`, sans JIT des méthodes) mettait l
 **Tests** :
 - `profile_callgrind_profiles_the_lisp_runtime` : `SysRtInterp>>runFast (run-fast!)` dans le profil et dans l'annotation, dont le texte `SysRtInterp class >> runFast [` ; source écrit à côté du profil.
 - Test unitaire `system_names_come_from_the_lisp_pragmas_of_the_module_sources` (une aide sans pragma n'a pas de nom).
+
+## Étape 10a (#310) : les dernières grosses fonctions du runtime dans leurs modules
+
+**Fait.** L'inventaire du code Lisp encore actif après l'étape 9 montre environ 99 000 instructions, dont 40 % pour le compilateur Smalltalk en Lisp (60-80), qui reste l'amorce. Les trois plus grosses fonctions hors du compilateur passent dans leurs modules :
+- `run-prim4-in!` (11 180 instructions) dans `SysRtReflect` ;
+- `run-prim2!` (4 577) dans `SysRtPrims` ;
+- `lg-prim!` dans `SysRtNumbers`.
+
+Elles restaient en Lisp parce que `Lisp call:` ne prenait que 4 arguments, ou à cause d'une forme `let` dans une condition. Cette forme est réécrite en Lisp par une aide, `global-class-of`.
+
+Typage :
+- les arguments objets des aides appelées sont déclarés `Oop` ;
+- les entiers étiquetés gardés à travers un `gc-ensure!` sont relus depuis la pile ;
+- l'adresse `db-base` passe par `as: 'Word'`.
+
+Faits des points sûrs (`99-xsystemfacts.st`) refaits pour la nouvelle aide.
+
+**Mesures** : `strings` +1,6 %, `dictionary` +2,0 %, `collection` et `identity` stables.
+
+**Tests** : points fixes, `kernelunits`, suites `become`, `heapwalk`, `largeint`, `numbers` et `reshape` en local ; le reste par la CI.
+
+## Étape 10b (#310) : l'écran texte dans son module
+
+**Fait.** `run-prim5!` (4 067 instructions), `screen-text!`, `screen-text-skip!`, `screen-lines!` et `screen-render!` sont servies par `SysRtScreen`. Elles avaient été refusées parce que l'outil de traduction essayait chaque fonction seule : ses appels à une autre fonction du fichier passaient alors par `Lisp call:`, qui prend 6 arguments au plus. Traduites ensemble, ces fonctions s'appellent par `self`.
+
+Typage :
+- les cellules de l'écran sont des entiers étiquetés, donc des mots, et non des objets ;
+- dans les primitives 154 et 255, les entiers gardés à travers un `gc-ensure!` sont relus depuis la pile.
+
+**Mesures** : `desktop` 1 726 670 instructions par unité, +1,4 % sur la ligne de base.
+
+**Aussi dans 10b** : ces fonctions étaient gardées en Lisp parce qu'elles prenaient l'adresse d'une fonction ou lisaient une structure. Le traducteur rend maintenant ces formes : `#sélecteur` pour une fonction du module, `Lisp addressOf:` pour une fonction du Lisp.
+- `opst-start!`, `prof-key-add!` et `prof-data-array` dans `SysRtStats`.
+- `db-encode!` dans `SysRtDbCodec`.
+- `rt-measure!` dans `SysRtVerify`.
+- `fuzz-st-cov-on!` dans `SysRtFuzz`.
+- `vmw-serve-raw!` dans `SysRtWorld`.
+
+Restent en Lisp, hors du compilateur et du chargement :
+- celles des invariants (`prof-counting?`, `run-prim9!`, `stepping?`, `step-prim!`) ;
+- `finish-return!` et `run!` ;
+- les tables de primitives et les fonctions qui rangent des gestionnaires (`run-prim3!`, `run-prim6!`, `run-prim-dispatch!`, `st-retune!`) ;
+- `op-h-jit` (appel par une adresse rangée dans une globale).
+
+**Tests** :
+- écran : lint, programmes `66-screen`, `91-highlight`, `93-sharedscreen`, bureau réel (`tests/tui.rs`) ;
+- `--opstats` et `tests/profiler.rs` ; programmes `87-prof*`, suite `profil` ;
+- programmes `89-domain`, `88-vatquota`, `88-vatretained-gc`, `24-heapwalks`, `62-db-codec`, `63-db-log`, `99-vmworld*` ;
+- fuzz court (`--features fuzz`), points fixes.

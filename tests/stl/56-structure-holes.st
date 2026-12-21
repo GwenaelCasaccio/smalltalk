@@ -20,7 +20,7 @@ Eval [
       (r startsWith: p) ifTrue: [r := 'refusé : ' , (r copyFrom: p size + 1 to: r size)]].
     r size > 70 ifTrue: [r := (r copyFrom: 1 to: 70) , '…'].
     hv := heap not ifTrue: ['(non montré)'] ifFalse: [w isAlive
-      ifTrue: [[ | v | v := w evaluate: 'Lisp evaluate: ''(heap-verify)''' timeoutMs: 5000. v = 0 ifTrue: ['cohérent'] ifFalse: ['INCOHÉRENT (heap-verify ≠ 0)']] on: Error do: [:e | 'erreur : ' , e messageText]]
+      ifTrue: [[ | v | v := w evaluate: 'Lisp evaluate: ''(heap-verify)''' timeoutMs: 30000. v = 0 ifTrue: ['cohérent'] ifFalse: ['INCOHÉRENT (heap-verify ≠ 0)']] on: Error do: [:e | 'erreur : ' , e messageText]]
       ifFalse: ['(conteneur mort : ' , (w deathReason ifNil: ['détruit']) , ')']].
     w isAlive ifTrue: [w kill].
     (label , ' → ' , r , ' ; tas : ' , hv) displayNl.

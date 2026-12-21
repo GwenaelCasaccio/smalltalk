@@ -254,15 +254,22 @@
 
 ; rangs (sans doublon, dans l'ordre) des fonctions dont une instruction d'opcode `op` a pour
 ; opérande `a` = `target`, dans les instructions [start, end)
+; (le code se lit par tranches : avec le JIT des méthodes, il compte des millions d'instructions, et
+;  le tampon de dbg-read-code!, 24 octets par instruction, n'est jamais rendu)
+(define lm-scan-chunk 65536)
 (define (lm-scan start end op target)
-  (let ((n (dbg-read-code! start (- end start))) (i 0) (seen (hash-new 0)) (out (vec-new)) (k 0))
-    (while (< i n)
-      (if (and (= (dbg-code-op i) op) (= (dbg-code-a i) target))
-          (begin
-            (set! k (lm-index-at (+ start i)))
-            (if (and (>= k 0) (not (hash-has seen (+ k 1))))
-                (begin (hash-put! seen (+ k 1) 1) (vec-push! out k)))))
-      (set! i (+ i 1)))
+  (let ((p start) (n 0) (i 0) (seen (hash-new 0)) (out (vec-new)) (k 0))
+    (while (< p end)
+      (set! n (dbg-read-code! p (if (< (- end p) lm-scan-chunk) (- end p) lm-scan-chunk)))
+      (set! i 0)
+      (while (< i n)
+        (if (and (= (dbg-code-op i) op) (= (dbg-code-a i) target))
+            (begin
+              (set! k (lm-index-at (+ p i)))
+              (if (and (>= k 0) (not (hash-has seen (+ k 1))))
+                  (begin (hash-put! seen (+ k 1) 1) (vec-push! out k)))))
+        (set! i (+ i 1)))
+      (set! p (if (> n 0) (+ p n) end)))
     out))
 
 ; appelés : cibles des Call du code de la fonction

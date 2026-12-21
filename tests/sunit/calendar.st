@@ -449,6 +449,9 @@ TestCase subclass: PlannerViewTest [
 "--- étape 6 : l'application Agenda avec ses calendriers (99-plannertool.st)"
 TestCase subclass: AgendaToolTest [
   | screen desktop app dir |
+  "le premier test paie l ouverture de l outil (4,3 s virtuelles sur 5) : sous les variantes du GC
+   il dépassait le délai, et son arrêt en plein travail faisait échouer les suivants"
+  AgendaToolTest class >> defaultTimeoutMs [ ^30000 ]
   setUp [
     dir := AgendaTool calendarDirectory.
     self cleanUp.
