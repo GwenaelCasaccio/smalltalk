@@ -6,32 +6,32 @@ Eval [
   (Lisp functionCount > 500) printNl.
   (Lisp function: 0) isMain printNl.
   (Lisp function: 0) location printNl.
-  "(send! et stjit-send! sont servies par les modules SysRtInterp et SysRtJit de l'objet de l'amorçage,
-   épique #299, étapes 8e et 8g : l'exemple est une fonction encore en Lisp)"
-  f := Lisp functionNamed: 'proxy-send-handler!'.
+  "(les fonctions du runtime sont servies par les modules de l'objet de l'amorçage, épique #299,
+   étape 8 : l'exemple est une fonction du compilateur Lisp, qui reste en Lisp jusqu'à l'étape 10)"
+  f := Lisp functionNamed: 'gen-send-to!'.
   f name printNl.
   f fileName printNl.
-  (f printString = ('proxy-send-handler! (st/33-proxy.lisp:' , f line printString , ')')) printNl.
+  (f printString = ('gen-send-to! (st/70-codegen.lisp:' , f line printString , ')')) printNl.
   f params printNl.
-  (f locals includes: 'm') printNl.
-  (f source startsWith: '(define (proxy-send-handler! h isel sel argc rcv)') printNl.
-  (f source endsWith: '(if (> argc 3) 1 argc)))))))') printNl.
-  (f disassembly startsWith: 'proxy-send-handler!:') printNl.
+  (f locals includes: 'k') printNl.
+  (f source startsWith: '(define (gen-send-to! rcv sel args)') printNl.
+  (f source endsWith: '(vec-len args) super)))') printNl.
+  (f disassembly startsWith: 'gen-send-to!:') printNl.
   ((Lisp functionAt: f entry) = f) printNl.
   ((Lisp functionAt: f end - 1) = f) printNl.
   (Lisp functionAt: 1000000000) printNl.
   (Lisp functionNamed: 'absente') printNl.
   "appelants, appelés, références (adresse prise dans la table des opcodes), inlining"
-  ((Lisp functionNamed: 'lookup') callers includes: f) printNl.
-  ((f callees collect: [:x | x name]) includes: 'lookup') printNl.
+  ((Lisp functionNamed: 'emit-send!') callers includes: f) printNl.
+  ((f callees collect: [:x | x name]) includes: 'emit-send!') printNl.
   "(références : empilements de l'adresse d'entrée ; une constante égale par hasard compte aussi)"
   (((Lisp functionNamed: 'op-h-push-self') referencers collect: [:x | x name]) includes: 'op-table-init!') printNl.
   ((Lisp functionNamed: 'op-h-push-self') inlinedNames includes: 'push!') printNl.
   (((Lisp functionNamed: 'push!') inlinedInto) includes: (Lisp functionNamed: 'op-h-push-self')) printNl.
   ((Lisp functionNamed: 'op-h-push-self') folded allSatisfy: [:x | x isFolded]) printNl.
   "fonctions d'une source, triées par ligne"
-  names := (Lisp functionsInFile: 'st/33-proxy.lisp') collect: [:x | x name].
-  ((names indexOf: 'proxy-send!') < (names indexOf: 'proxy-send-handler!')) printNl.
+  names := (Lisp functionsInFile: 'st/70-codegen.lisp') collect: [:x | x name].
+  ((names indexOf: 'gen-expr!') < (names indexOf: 'gen-send-to!')) printNl.
   "le dernier fichier est un module de l'objet de l'amorçage (son nom dépend des modules migrés)"
   ((Lisp fileNames first: 2) , {(Lisp fileNames last startsWith: 'boot/SysRt')}) printNl.
   "--- globales : valeur actuelle, objet Smalltalk désigné"
@@ -74,17 +74,17 @@ Eval [
   scr := Screen width: 100 height: 30.
   d := Desktop on: scr.
   b := LispBrowser openIn: d.
-  b files selectItem: 'st/33-proxy.lisp'.
+  b files selectItem: 'st/70-codegen.lisp'.
   b listTitle printNl.
   b list selectItem: f.
-  (b text text startsWith: '(define (proxy-send-handler! h isel sel argc rcv)') printNl.
-  (b statusText startsWith: 'proxy-send-handler! · st/33-proxy.lisp:') printNl.
+  (b text text startsWith: '(define (gen-send-to! rcv sel args)') printNl.
+  (b statusText startsWith: 'gen-send-to! · st/70-codegen.lisp:') printNl.
   d handleEvent: $d value.
   b showsDisassembly printNl.
-  (b text text startsWith: 'proxy-send-handler!:') printNl.
+  (b text text startsWith: 'gen-send-to!:') printNl.
   d handleEvent: $c value.
   b listTitle printNl.
-  ((b list items collect: [:x | x name]) includes: 'proxy-send!') printNl.
+  ((b list items collect: [:x | x name]) includes: 'gen-send!') printNl.
   d handleEvent: Key backspace.
   b listTitle printNl.
   b goTo: 'lookup'.

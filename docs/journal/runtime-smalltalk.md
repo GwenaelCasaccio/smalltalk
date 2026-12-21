@@ -728,3 +728,25 @@ Le profil par fonction (`--profile-callgrind`, sans JIT des méthodes) mettait l
 - `syslisp` :
   - le compilateur de chaque test de comparaison n'est plus gardé en cache : le code des modules vit hors du tas, et les arbres de compilation faisaient déborder le tas du harnais (64 Mo).
 - Variantes du GC lancées sur la PR (`variantes.yml`) ; le reste est laissé à la CI.
+
+## Étape 8i (#308) : sondes, mandataires et miroir du Lisp
+
+**Fait.**
+- `SysRtMisc` regroupe 58 fonctions de `16-probes.lisp`, `33-proxy.lisp` et `56-lispmirror.lisp` : journal des sondes, envois interceptés des mandataires, miroir du Lisp (fonctions, globales, structures, pile, traces, compilation à chaud, statistiques).
+- **Restent en Lisp :**
+  - les trois points de sonde (`probe-gc-move!`, `probe-lookup-miss!`, `probe-context-refused!`) : une sonde posée les redéfinit par leur nom, et les modules les appellent par ce nom ;
+  - `lm-sys-env` et `lm-sys-install` : ils lisent une structure par ses accesseurs.
+- **Typage.** Le typage automatique a réglé 176 des 178 problèmes.
+  - Les deux derniers venaient de deux requêtes de `lm-query` qui collectent (`gc-ensure!`) puis rendent une valeur, alors que l'argument est encore lu par d'autres branches. Elles sont sorties dans `lmGlobalValue:` et `lmPeek:`, qui reçoivent un entier.
+  - `stat-number` lit des octets à une adresse : son argument est un mot, pas un Oop comme le proposait le typage automatique.
+- **Fin de l'étape 8.** Tout le runtime est servi par des modules, à trois exceptions près :
+  - le compilateur Smalltalk écrit en Lisp (`60-lexer` à `80-loader`), le REPL et l'amorçage (`85-repl`, `90-boot`), qui partent à l'étape 10 ;
+  - les tables de `20-bytecode` ;
+  - les fonctions isolées notées dans le commentaire de chaque module (adresses de fonctions prises, appels à plus de 6 arguments, invariants).
+
+**Mesures** : accessors 2 126, inchangé (les mandataires et le miroir ne sont pas sur les chemins des bancs).
+
+**Tests** :
+- `testRuntimeMiscAgreesWithTheLisp` : mandataires d'une collection et d'une chaîne, miroir du Lisp, un événement de sonde ; résultats identiques avec le module et avec le Lisp.
+- `44-lisp-mirror` prend `gen-send-to!` (compilateur Lisp, en Lisp jusqu'à l'étape 10) à la place de `proxy-send-handler!`.
+- Le reste est laissé à la CI.
