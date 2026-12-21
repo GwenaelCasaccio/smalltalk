@@ -357,11 +357,17 @@ Object subclass: CellPainter [
   "les décorations de aList qui ne sont (égales à aucune) dans others, dans un IdentitySet : others
    rangées par rectangle, au lieu d'une recherche linéaire par décoration"
   decorations: aList notIn: others [
-    | index out |
+    | index out k n |
+    "le plus souvent, les mêmes dans le même ordre (le bureau redessine tout dans le même ordre) :
+     comparées place par place jusqu'au premier écart, l'index seulement pour la suite"
+    n := aList size min: others size. k := 0.
+    [k < n and: [(aList at: k + 1) = (others at: k + 1)]] whileTrue: [k := k + 1].
+    out := IdentitySet new.
+    k = aList size ifTrue: [^out].
     index := Dictionary new.
     others do: [:d | (index at: (d at: 3) ifAbsent: [index at: (d at: 3) put: OrderedCollection new]) add: d].
-    out := IdentitySet new.
-    aList do: [:d | | same |
+    k + 1 to: aList size do: [:i | | d same |
+      d := aList at: i.
       same := index at: (d at: 3) ifAbsent: [nil].
       (same notNil and: [same includes: d]) ifFalse: [out add: d]].
     ^out
@@ -461,7 +467,7 @@ Object subclass: CellPainter [
    changement de taille) ; rend les rectangles changés (pixels), nil quand l'image de la nouvelle
    taille n'a pas de place (rien n'est peint : l'appareil revient à columns × rows)"
   paint: aScreen [
-    | out spans damage decos fresh changed extra |
+    | out spans damage decos fresh changed extra reach |
     (form isNil or: [aScreen width ~= columns or: [aScreen height ~= rows]]) ifTrue: [
       (self formColumns: aScreen width rows: aScreen height) ifFalse: [^nil].
       cursor := nil. lastDecorations := #(). movedOverlays := nil.
@@ -474,8 +480,12 @@ Object subclass: CellPainter [
     decos := aScreen isDecorating
       ifTrue: [(aScreen decorations reject: [:d | Screen isOverlay: d first]) asArray , (aScreen decorations select: [:d | Screen isOverlay: d first]) asArray]
       ifFalse: [#()].
-    fresh := self decorations: decos notIn: lastDecorations.
-    changed := fresh asArray , (self decorations: lastDecorations notIn: decos) asArray.
+    "le plus souvent, les mêmes décorations dans le même ordre : comparées une fois"
+    decos = lastDecorations
+      ifTrue: [fresh := IdentitySet new. changed := #()]
+      ifFalse: [
+        fresh := self decorations: decos notIn: lastDecorations.
+        changed := fresh asArray , (self decorations: lastDecorations notIn: decos) asArray].
     movedOverlays isNil ifFalse: [
       changed := changed , (self repapered: decos fresh: fresh on: aScreen) asArray.
       movedOverlays := nil].
@@ -483,12 +493,16 @@ Object subclass: CellPainter [
       k := d at: 3.
       k top to: k bottom - 1 do: [:y | self addSpan: {k left. y. k right} to: spans]].
     damage := OrderedCollection new.
+    "englobant des plages (cellules) : une décoration qui ne le touche pas n'a rien de repeint"
+    reach := nil.
     spans keysAndValuesDo: [:y :list |
       list do: [:span | | x0 x1 |
         x0 := span first. x1 := span last min: columns.
-        x0 < x1 ifTrue: [
+        x0 < x1 ifTrue: [ | r |
           self paintRow: y from: x0 to: x1 of: aScreen.
-          damage add: (self rectX: x0 y: y columns: x1 - x0)]]].
+          damage add: (self rectX: x0 y: y columns: x1 - x0).
+          r := Rect x: x0 y: y width: x1 - x0 height: 1.
+          reach := reach isNil ifTrue: [r] ifFalse: [reach merge: r]]]].
     "le curseur, puis les décorations : un menu ouvert par-dessus une saisie cache son curseur"
     cursor := nil.
     aScreen isCursorShown ifTrue: [
@@ -509,7 +523,9 @@ Object subclass: CellPainter [
         ifFalse: [ | boxes |
           "sur les parties repeintes seulement (dessin opaque : peindre un peu plus de son
            rectangle redonne les mêmes pixels)"
-          boxes := self repaintedIn: kc spans: spans.
+          boxes := (reach notNil and: [reach intersects: kc])
+            ifTrue: [self repaintedIn: kc spans: spans]
+            ifFalse: [OrderedCollection new].
           extra do: [:r | (r intersects: k) ifTrue: [boxes add: (r intersect: k)]].
           boxes isEmpty ifFalse: [ | paper |
             paper := self paperOf: kc on: aScreen.
@@ -554,7 +570,15 @@ Object subclass: CellPainter [
     y := xyEnd at: 2.
     (y between: 0 and: rows - 1) ifFalse: [^self].
     a := xyEnd first max: 0. b := xyEnd last.
-    list := spans at: y ifAbsent: [#()].
+    list := spans at: y ifAbsent: [nil].
+    list isNil ifTrue: [^spans at: y put: (Array with: (Array with: a with: b))].
+    "cas courant (sortie du rendu de gauche à droite) : après la première plage, rien que la
+     dernière n'est touché"
+    a >= list last first ifTrue: [ | last |
+      last := list last.
+      a > (last last + SpanGap) ifTrue: [^spans at: y put: (list , (Array with: (Array with: a with: b)))].
+      b > last last ifTrue: [last at: 2 put: b].
+      ^self].
     out := OrderedCollection new.
     list do: [:span |
       (span last + SpanGap < a or: [b + SpanGap < span first])

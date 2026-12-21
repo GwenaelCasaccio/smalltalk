@@ -107,14 +107,16 @@ SequenceableCollection extend [
     1 to: self size do: [:i | (self at: i) = (other at: i) ifFalse: [^false]].
     ^true
   ]
-  "cohérent avec = (mêmes éléments aux mêmes places) : la taille et les éléments, tous jusqu'à 256,
-   au-delà un échantillon régulier (un grand Interval ne se parcourt pas en entier). La taille seule
-   mettait toutes les clés de même longueur dans la même alvéole : les plages de cellules du rendu
-   natif (CellPainter>>paintRow:…, banc windowmove) se cherchaient par comparaisons successives"
+  "cohérent avec = (mêmes éléments aux mêmes places) : la taille et un échantillon régulier d'au
+   plus seize éléments (tous en dessous de seize ; un grand Interval ne se parcourt pas en entier).
+   La taille seule mettait toutes les clés de même longueur dans la même alvéole : les plages de
+   cellules du rendu natif (CellPainter>>paintRow:…, banc windowmove) se cherchaient par
+   comparaisons successives ; tous les éléments (jusqu'à 256) coûtaient plus que la recherche
+   (banc cells : +5 %)"
   hash [
     | n h step i |
     n := self size. h := n.
-    step := n // 256 + 1.
+    step := n // 16 + 1.
     i := 1.
     [i <= n] whileTrue: [h := (h * 31 + (self at: i) hash) bitAnd: 1073741823. i := i + step].
     ^h

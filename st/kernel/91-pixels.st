@@ -234,7 +234,7 @@ Object subclass: Form [
   "--- copies entre images (srcRect dans src, posé en x y dans self ; découpé des deux côtés).
    src peut être self : l'ordre des lignes suit le sens du déplacement (défilement)"
   copy: src rect: srcRect toX: x y: y [
-    | s dx dy d srcStride dstStride n rows down |
+    | s dx dy d srcStride dstStride n rows down sb so do |
     s := srcRect intersect: src bounds.
     "décalage dû à la découpe de la source"
     dx := x + (s left - srcRect left). dy := y + (s top - srcRect top).
@@ -243,13 +243,19 @@ Object subclass: Form [
     s := Rect x: s left + (d left - dx) y: s top + (d top - dy) width: d width height: d height.
     srcStride := src width * 4. dstStride := width * 4. n := d width * 4.
     down := src == self and: [d top > s top].
-    rows := [:i | | so do |
-      so := (s top + i) * srcStride + (s left * 4).
-      do := (d top + i) * dstStride + (d left * 4).
-      bits primReplaceFrom: do + 1 to: do + n with: src bits startingAt: so + 1].
-    down
-      ifTrue: [d height - 1 to: 0 by: -1 do: [:i | rows value: i]]
-      ifFalse: [0 to: d height - 1 do: [:i | rows value: i]].
+    "une copie par rangée, sans bloc ni produit par rangée : les décalages avancent d'une rangée
+     (vers le haut quand la source est au-dessus dans la même image, pour ne pas écraser ce qui
+     reste à copier)"
+    sb := src bits. rows := d height.
+    so := s top * srcStride + (s left * 4) + 1.
+    do := d top * dstStride + (d left * 4) + 1.
+    down ifTrue: [
+      so := so + ((rows - 1) * srcStride). do := do + ((rows - 1) * dstStride).
+      srcStride := 0 - srcStride. dstStride := 0 - dstStride].
+    n := n - 1.
+    [rows > 0] whileTrue: [
+      bits primReplaceFrom: do to: do + n with: sb startingAt: so.
+      so := so + srcStride. do := do + dstStride. rows := rows - 1].
     self damaged: d
   ]
   draw: src atX: x y: y [ ^self copy: src rect: src bounds toX: x y: y ]

@@ -269,16 +269,21 @@ Object subclass: Screen [
   Screen class >> overlayKinds [ ^#(#wedge #shadow #squiggle) ]
   Screen class >> isOverlay: kind [ ^kind == #wedge or: [kind == #shadow or: [kind == #squiggle]] ]
   clearDecorationsIn: r [ self clearDecorationsIn: r overlays: true ]
+  "un seul parcours : la liste n'est recopiée qu'à partir de la première décoration touchée (le plus
+   souvent aucune : un remplissage du bureau sur des cellules sans décoration)"
   clearDecorationsIn: r overlays: all [
-    | out |
-    decorations isEmpty ifTrue: [^self].
-    (decorations anySatisfy: [:e | ((e at: 3) intersects: r) and: [all or: [(Screen isOverlay: e first) not]]]) ifFalse: [^self].
-    out := OrderedCollection new.
-    decorations do: [:e |
+    | out n |
+    n := decorations size.
+    1 to: n do: [:i | | e |
+      e := decorations at: i.
       (((e at: 3) intersects: r) and: [all or: [(Screen isOverlay: e first) not]])
-        ifTrue: [((e at: 3) without: r) do: [:k | out add: {e first. e at: 2. k. e at: 4}]]
-        ifFalse: [out add: e]].
-    decorations := out
+        ifTrue: [
+          out isNil ifTrue: [
+            out := OrderedCollection new: n + 4.
+            1 to: i - 1 do: [:j | out add: (decorations at: j)]].
+          ((e at: 3) without: r) do: [:k | out add: {e first. e at: 2. k. e at: 4}]]
+        ifFalse: [out isNil ifFalse: [out add: e]]].
+    out isNil ifFalse: [decorations := out]
   ]
 
   "--- composition (bureau) : cellules d'un autre écran (le tampon d'une fenêtre) recopiées en (x, y),
