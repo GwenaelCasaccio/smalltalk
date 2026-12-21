@@ -74,3 +74,52 @@ TestCase subclass: RuntimeBrowserTest [
     (self expect: (LispEnvironment runtime evaluate: '(fl-largest)') > 0) to beTrue
   ]
 ]
+
+"points d'arrêt sur une fonction du runtime (chaque passage noté sans arrêter le runtime)"
+TestCase subclass: RuntimeBreakpointTest [
+  RuntimeBreakpointTest class >> defaultTimeoutMs [ ^600000 ]
+  dnu [
+    [3 zorkBlah] on: MessageNotUnderstood do: [:e | e return: 0].
+    [nil zork: 4] on: MessageNotUnderstood do: [:e | e return: 0]
+  ]
+  "un point posé et suivi dans l'interpréteur : send-dnu-message! (SysRtInterp), deux passages,
+   leurs arguments et l'appelante ; retiré, la fonction revient au renvoi et ne note plus rien"
+  testBreakpointInTheInterpreter [
+    | b hits |
+    b := RuntimeBreakpoint on: 'send-dnu-message!'.
+    (self expect: b function printString) to equal: 'SysRtInterp>>sendDnuMessage:argc:rcv:'.
+    hits := b during: [self dnu].
+    (self expect: hits size) to equal: 2.
+    (self expect: (hits collect: [:h | h arguments at: 2])) to equal: #(0 1).
+    (self expect: hits first arguments last) to equal: 3.
+    (self expect: hits first caller name) to equal: 'send-dnu!'.
+    (self expect: hits first line > 0) to beTrue.
+    (self expect: b isInstalled) to beFalse.
+    (self expect: (LispEnvironment runtime functionNamed: 'send-dnu-message!') source)
+      to equal: '(define (send-dnu-message! sel argc rcv) (SysRtInterp>>sendDnuMessage:argc:rcv: sel argc rcv))'.
+    self dnu.
+    RuntimeProbe drain.
+    (self expect: b count) to equal: 2.
+    (self expect: (LispEnvironment runtime evaluate: 'stjit-threshold') > 0) to beTrue
+  ]
+  testRefusals [
+    (self expect: [RuntimeBreakpoint on: 'absente']) to raise: SysCompileError.
+    (self expect: [RuntimeBreakpoint on: 'SysRtGc>>oopAt:i:']) to raise: SysCompileError
+  ]
+  "depuis le navigateur : b pose le point, la ligne d'état compte les passages, h les montre"
+  testBrowserBreakpoint [
+    | d b f |
+    d := Desktop on: (Screen width: 120 height: 30).
+    b := RuntimeBrowser openIn: d.
+    b goTo: 'send-dnu-message!'.
+    f := b current.
+    b toggleBreak.
+    (self expect: (b breakpointOf: f) isInstalled) to beTrue.
+    self dnu.
+    (self expect: (b hitsText lines select: [:w | w = 'send-dnu!']) size) to equal: 2.
+    (self expect: (b statusText includesSubstring: 'point d''arrêt : 2 passages')) to beTrue.
+    b toggleBreak.
+    (self expect: (b breakpointOf: f)) to beNil.
+    (self expect: f state) to equal: #patched
+  ]
+]

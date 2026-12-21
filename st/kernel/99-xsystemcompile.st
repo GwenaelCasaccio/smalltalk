@@ -129,7 +129,16 @@ Object subclass: SysUnit [
     ^w contents
   ]
   "installe l'unité : code, patchs, métadonnées, puis l'initialisation ; rend sa valeur"
+  "le JIT des méthodes est suspendu le temps de la disposition et de l'installation : la disposition
+   d'une grosse unité dure assez pour que des traductions ajoutent du code et déplacent l'origine à
+   chaque essai (épique #299, étape 9 : une mise à jour de l'interpréteur ne s'installait jamais)"
   install [
+    | old |
+    old := LispEnvironment runtime evaluate: 'stjit-threshold'.
+    LispEnvironment runtime evaluate: '(set! stjit-threshold 0)'.
+    ^[self installAttempts] ensure: [LispEnvironment runtime evaluate: '(set! stjit-threshold ' , old printString , ')']
+  ]
+  installAttempts [
     | ps ss r |
     1 to: 8 do: [:attempt |
       compiler layout: self.

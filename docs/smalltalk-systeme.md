@@ -443,3 +443,13 @@ SysInterp class >> probe: cls selector: sel [
 **Navigateur.** L'application « Fonctions du runtime » (`RuntimeBrowser`, catégorie Développement) affiche les modules, les fonctions et le source.
 - `l` : Lisp d'origine ; `c` : appelantes ; `e` : appelées ; `/` : chercher une fonction.
 - Ctrl-S vérifie le texte modifié par les types, le valide dans des VM enfants, puis l'applique.
+- `b` : point d'arrêt sur la fonction ; `h` : ses passages.
+
+**Points d'arrêt.** `RuntimeBreakpoint on: 'send-dnu-message!'` (ou un miroir) ; `install` et `remove`, ou `during: [ … ]` qui rend les passages.
+- Le runtime ne s'arrête pas dans la VM où tourne l'outil : chaque passage est noté sans arrêter, dans le tampon des sondes, puis lu par `RuntimeProbe drain`.
+- Un passage (`RuntimeBreakpointHit`) donne :
+  - `arguments` : les trois premiers ; un objet est retrouvé par son oid parmi les classes, les sélecteurs et les méthodes ;
+  - `caller` : un miroir du runtime ou un miroir Lisp ;
+  - `line` et `sourceLine` : pour une appelante servie par un module, la ligne de son source Smalltalk système.
+- Posé, le nom Lisp devient une enveloppe qui note puis appelle la version compilée de la fonction (une mise à jour du texte actuel) ; retiré, il redevient le renvoi vers cette version.
+- Un appel inliné, par le Lisp ou par l'objet de l'amorçage (`old-skip`, petites fonctions), ne passe pas par le point.

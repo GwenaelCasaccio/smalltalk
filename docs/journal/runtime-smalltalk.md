@@ -784,3 +784,19 @@ Le profil par fonction (`--profile-callgrind`, sans JIT des méthodes) mettait l
 **Tests** (`tests/sunit/runtimebrowser.st`) :
 - Miroirs : fonctions, état, signature, source, Lisp d'origine, appelées ; appelantes d'`old-skip` (`SysRtGc>>gcMinorInner:`, `SysRtReflect>>heapWalkStep:f:lim:`, `heap-first` en Lisp) ; recherche par nom Lisp ou nom d'unité ; refus.
 - Navigateur au bureau : sélection, ligne d'état, Lisp d'origine, appelées, retour, recherche. Puis `fl-largest` est modifiée dans le texte et appliquée (Ctrl-S, sans les VM enfants, que couvre `runtimepatch`) : elle est servie par sa nouvelle version, puis rétablie. Une erreur de types ne change rien.
+
+## Étape 9c (#309) : points d'arrêt sur le runtime
+
+**Fait** (`RuntimeBreakpoint`, `RuntimeBreakpointHit` dans `99-xsystemztools.st` ; guide : `docs/smalltalk-systeme.md`).
+- **Pas d'arrêt réel.** Le runtime ne peut pas s'arrêter dans la VM où tourne l'outil. Un point d'arrêt note donc chaque passage, comme une sonde et dans son tampon (`probe-record!`, lu par `RuntimeProbe drain`, où le point se range parmi les sondes) : trois arguments, et l'adresse de retour (`dbg-caller-ip (frame-pointer)`), rapportée à l'appelante et à sa ligne. Une fonction de l'objet de l'amorçage porte les lignes du source de son module : c'est la ligne du source Smalltalk système.
+- **Pose.** Le nom Lisp devient une enveloppe (`return` : elle lit son cadre, elle ne doit pas être inlinée) qui note puis appelle la version de la fonction compilée par une mise à jour du texte actuel (9a). Retiré, il redevient le renvoi.
+- **Navigateur** : `b` pose ou retire le point de la fonction choisie, `h` montre ses passages, et la ligne d'état les compte.
+- **`SysUnit>>install` suspend le JIT des méthodes** pendant la disposition et l'installation. Une mise à jour de l'interpréteur (une fermeture de 101 fonctions) ne s'installait jamais : sa disposition dure assez pour que des traductions du JIT ajoutent du code et déplacent l'origine à chacun des 8 essais.
+- **Limites.**
+  - Un appel inliné ne passe pas par le point : `old-skip`, inlinée par les modules et le Lisp, n'a noté aucun passage pendant une collecte.
+  - Un point sur une fonction très appelée (`mn-copy`, à chaque objet copié) coûte cher : essai abandonné en temps réel.
+
+**Tests** (`RuntimeBreakpointTest`, dans `tests/sunit/runtimebrowser.st`) :
+- Point posé et suivi dans l'interpréteur : `send-dnu-message!` (`SysRtInterp`), deux passages, leurs arguments (nombre d'arguments, receveur 3), l'appelante `send-dnu!` et sa ligne. Retiré, plus rien n'est noté, et le seuil du JIT est rétabli.
+- Refus : fonction inconnue, aide inlinée.
+- Navigateur : pose, compte dans la ligne d'état, passages, retrait.
