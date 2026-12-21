@@ -216,7 +216,7 @@ TestCase subclass: SysLispTest [
     <timeout: 3600000>
     | c defs before booted other name |
     c := self runtime.
-    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect #SysRtWorld #SysRtSched #SysRtInterp #SysRtJit #SysRtGc #SysRtMisc).
+    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect #SysRtWorld #SysRtSched #SysRtInterp #SysRtJit #SysRtGc #SysRtMisc #SysRtBase).
     booted := SysRuntime isBooted.
     other := booted ifTrue: [#lisp] ifFalse: [#smalltalk].
     SysRuntime moduleNames do: [:m | (self expect: m -> (c modeOf: m)) to equal: m -> (booted ifTrue: [#smalltalk] ifFalse: [#lisp])].
@@ -805,6 +805,14 @@ TestCase subclass: SysLispTest [
     c := SysCompiler new.
     c compile: src named: #SysTrInv.
     (self expect: (c invariantDependents at: 'inv-no-profiler') asArray) to equal: #('tl-inv')
+  ]
+  "(sizeof s) : la taille de la structure du Lisp, un littéral (prélude, étape 10e)"
+  testSizeofIsALiteral [
+    | src |
+    src := (SysLispTranslator translateSource: '(define (tl-sz) (sizeof vec))' module: #SysTrSz) source.
+    (self expect: (src includesSubstring: '^24')) to beTrue.
+    (self expect: ([SysLispTranslator translateSource: '(define (tl-sz) (sizeof zork))' module: #SysTrSz. nil]
+      on: SysLispError do: [:e | e return: e messageText]) notNil) to beTrue
   ]
   "--- refus : une forme non traduite est désignée, jamais traduite à moitié"
   testRefusals [

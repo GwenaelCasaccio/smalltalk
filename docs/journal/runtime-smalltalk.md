@@ -912,3 +912,19 @@ Fonctions concernées :
 - `tests/profiler.rs`, points fixes, lint.
 
 **Délai d'un test.** Depuis 10a, `SysRtReflect` contient `run-prim4-in!`, et son chargement par `testRuntimeReflectAgreesWithTheLisp` prend ≈ 8 s en natif. Le délai du test passe à une heure virtuelle, comme `testRuntimeModulesSwitch` en 8f. La correction est faite dans 10a.
+
+## Étape 10e, première partie (#310) : le prélude du langage Lisp dans un module
+
+**Fait.** Nouveau module `SysRtBase`. Il traduit 56 des 58 fonctions de `src/lang/stdlib.lisp`, le prélude du langage Lisp : vecteurs, tampons de chaînes, tables de hachage, allocation dans l'arène. Il n'a aucun problème de types.
+
+Le traducteur sait maintenant écrire `(sizeof structure)`, rendu comme un littéral : la taille de la structure du Lisp (`vec`, `sbuf`, `htab`).
+
+Comme les autres fonctions inlinables, la plupart restent servies par le Lisp tant que des appelants Lisp les inlinent ; `vec-push!` est déjà servie par le module.
+
+**Reste pour 10e** : l'inlining des fonctions de `SysRtBase` dans les autres modules. Chaque module est compilé seul et appelle le prélude par son nom Lisp ; une fois le Lisp parti, ces appels coûteraient ce que l'inlining épargne.
+
+**Tests** :
+- `SysLispTest>>testSizeofIsALiteral` ; `testRuntimeModulesSwitch` avec le nouveau module ;
+- suites `syslisp`, `kernelunits`, `lispmirror` et `runtimebrowser` ;
+- programmes `44-lisp*`, `62-db-codec`, `66-screen`, `10-*` ;
+- `tests/lisptest.rs`, points fixes, lint.
