@@ -37,9 +37,9 @@ Object subclass: SysTypeChecker [
     lispStale := Set withAll: SysLispFacts staleOk.
     lispRoots := Set withAll: SysLispFacts roots.
     lispTransients := Set withAll: SysLispFacts transients.
-    program modules do: [:m | self checkModule: m].
+    program ownModules do: [:m | self checkModule: m].
     self computeCollects.
-    program modules do: [:m | m functions do: [:f |
+    program ownModules do: [:m | m functions do: [:f |
       ((f hasPragma: #safepoint) or: [f isConstant or: [f isExpand]]) ifFalse: [self checkFunction: f]]].
     ^(problems asSortedCollection: [:a :b | a line < b line or: [a line = b line and: [a column <= b column]]]) asArray
   ]
@@ -251,6 +251,12 @@ Object subclass: SysTypeChecker [
   call: t [
     | f types |
     f := self functionCalledBy: t in: function module.
+    "fonction d'un module inclus (SysRtBase, étape 10e) : typée comme le Lisp call: qu'elle remplace"
+    (program isIncluded: f module) ifTrue: [ | name |
+      name := f lispName.
+      self operands: (t at: 4) staleOk: (lispStale includes: name).
+      (lispCollects includes: name) ifTrue: [self collectAt: t last because: name].
+      ^(lispOop includes: name) ifTrue: [SysType oop] ifFalse: [SysType word]].
     types := self operands: (t at: 4) staleOk: (f hasPragma: #staleOk).
     types doWithIndex: [:ty :k |
       ((f argumentTypes at: k) canReceive: ty) ifFalse: [

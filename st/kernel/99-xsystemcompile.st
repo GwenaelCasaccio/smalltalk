@@ -191,7 +191,7 @@ label(l) = {#label :m} ?[m = l]
 ]
 
 Object subclass: SysCompiler [
-  | program env unit source lineStarts installed loadedModules cells
+  | program env unit source lineStarts installed loadedModules baseProgram cells
     fn code slots slotNames labelCount frames noLines ops inlinable scans aliases originals pureBodies effects invariants |
   "compile, vérifie et installe : l'unité installée"
   SysCompiler class >> load: aString [ ^self new load: aString named: 'smalltalk-systeme' ]
@@ -221,7 +221,7 @@ Object subclass: SysCompiler [
   "analyse, vérification des types (un problème refuse tout), puis compilation contre le runtime"
   compile: aString named: aName [
     | p problems |
-    p := SysAnalyzer analyze: aString.
+    p := SysAnalyzer analyze: aString including: ((SysAnalyzer includesBase: aString) ifTrue: [self baseProgram]).
     problems := SysTypeChecker check: p.
     problems isEmpty ifFalse: [^SysCompileError new signal: problems first description].
     ^self compileProgram: p named: aName
@@ -255,7 +255,7 @@ Object subclass: SysCompiler [
     w nextPutAll: 'module '; nextPutAll: aName asString; nl.
     w nextPutAll: 'source '; print: source size; nl; nextPutAll: source; nl.
     globals := OrderedCollection new.
-    program modules do: [:m | m globals keysAndValuesDo: [:g :v | globals add: {self globalName: g in: m. self wordOf: v}]].
+    program ownModules do: [:m | m globals keysAndValuesDo: [:g :v | globals add: {self globalName: g in: m. self wordOf: v}]].
     (globals asSortedCollection: [:a :b | a first <= b first]) do: [:g |
       w nextPutAll: 'global '; nextPutAll: g first; space; print: (g at: 2); nl].
     (u writtenNames asSortedCollection: [:a :b | a <= b]) do: [:n | w nextPutAll: 'written '; nextPutAll: n; nl].
@@ -284,7 +284,7 @@ Object subclass: SysCompiler [
   installed [ ^installed ifNil: [installed := Dictionary new] ]
   noteInstalled: u [
     u compiled do: [:k | self installed at: k first put: (k at: 2)].
-    program modules do: [:m | self loadedModules at: m name put: m]
+    program ownModules do: [:m | self loadedModules at: m name put: m]
   ]
   "modules installés par ce compilateur, de tous ses programmes (nom -> module)"
   loadedModules [ ^loadedModules ifNil: [loadedModules := Dictionary new] ]
@@ -292,17 +292,25 @@ Object subclass: SysCompiler [
   "--- noms"
   lispName: f [ ^f module name asString , '>>' , f selector asString ]
   globalName: g in: m [ ^m name asString , '.' , g asString ]
+  "SysRtBase analysé une fois par compilateur (≈ 1,5 s), pour tous les modules qu'il charge"
+  baseProgram [ ^baseProgram ifNil: [baseProgram := SysAnalyzer analyzeBase] ]
+  "nom d'appel de g : celui de son unité (Module>>sélecteur), ou son nom Lisp s'il vient d'un module inclus"
+  callNameOf: g [
+    (program isIncluded: g module) ifFalse: [^self lispName: g].
+    ^g lispName ifNil: [SysCompileError new signal: (self lispName: g) , ' : fonction d''un module inclus, sans nom Lisp ni inlinable']
+  ]
   compiledFunctions [
     | r |
     r := OrderedCollection new.
-    program modules do: [:m | m functions do: [:f | (f isConstant or: [f isExpand]) ifFalse: [r add: f]]].
+    program ownModules do: [:m | m functions do: [:f | (f isConstant or: [f isExpand]) ifFalse: [r add: f]]].
     ^(r asSortedCollection: [:a :b | a module name < b module name or: [a module name = b module name and: [a node start <= b node start]]]) asArray
   ]
   functionNames [
     | r |
     r := Set new.
     self compiledFunctions do: [:f | r add: (self lispName: f)].
-    program modules do: [:m | m functions do: [:f | r addAll: ((self scanOf: f) at: 1)]].
+    program ownModules do: [:m | m functions do: [:f | r addAll: ((self scanOf: f) at: 1)]].
+    program modules do: [:m | (program isIncluded: m) ifTrue: [m functions do: [:f | f lispName notNil ifTrue: [r add: f lispName]]]].
     program structs isEmpty ifFalse: [r add: 'xmalloc'].
     ^r asArray
   ]
@@ -385,7 +393,7 @@ Object subclass: SysCompiler [
   generate [
     | pieces |
     cells := OrderedCollection new.
-    program modules do: [:m | (m globals keys asSortedCollection: [:a :b | a <= b]) do: [:g | | n |
+    program ownModules do: [:m | (m globals keys asSortedCollection: [:a :b | a <= b]) do: [:g | | n |
       n := self globalName: g in: m.
       (env addressOf: n) isNil ifTrue: [cells add: n]]].
     env firstCell + cells size > env cellLimit ifTrue: [^SysCompileError new signal: 'plus de cellules libres pour les globales'].
@@ -434,8 +442,8 @@ Object subclass: SysCompiler [
   fingerprintOf: f [
     | s |
     s := WriteStream on: String new.
-    s nextPutAll: (f node sourceIn: source).
-    ((self scanOf: f) at: 3) do: [:g | (g isExpand or: [self canInline: g]) ifTrue: [s nextPutAll: (g node sourceIn: source)]].
+    s nextPutAll: (program sourceOfFunction: f).
+    ((self scanOf: f) at: 3) do: [:g | (g isExpand or: [self canInline: g]) ifTrue: [s nextPutAll: (program sourceOfFunction: g)]].
     ^s contents
   ]
   sizeOf: instrs [ ^(instrs reject: [:i | i first == #label or: [i first == #line]]) size ]
@@ -973,7 +981,7 @@ Object subclass: SysCompiler [
     ((self canInline: g) and: [(frames anySatisfy: [:fr | fr first == g]) not])
       ifTrue: [^self inline: g args: (t at: 4) value: v expand: false].
     (t at: 4) do: [:a | self value: a].
-    self emit: #call with: (self lispName: g) with: g numArgs.
+    self emit: #call with: (self callNameOf: g) with: g numArgs.
     v ifFalse: [self emit: #pop]
   ]
   "inlinée : <inline>, ou petite (une instruction ^e de peu de nœuds) ; jamais <noinline> ;

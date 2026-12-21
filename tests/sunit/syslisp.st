@@ -806,6 +806,19 @@ TestCase subclass: SysLispTest [
     c compile: src named: #SysTrInv.
     (self expect: (c invariantDependents at: 'inv-no-profiler') asArray) to equal: #('tl-inv')
   ]
+  "un module qui appelle SysRtBase l'inclut : une petite fonction est inlinée, une autre appelée par
+   son nom Lisp (servie par l'objet de SysRtBase), jamais recompilée avec lui (étape 10e)"
+  testBaseModuleIsIncluded [
+    | o |
+    o := SysCompiler new objectOf: 'SysModule subclass: SysTrInc [
+  SysTrInc class >> first: v [ ^SysRtBase vecGet: v i: 0 ]
+  SysTrInc class >> grow: h [ SysRtBase hashGrow: h. ^0 ]
+]' named: #SysTrInc.
+    (self expect: (o includesSubstring: 'call hash-grow! 1')) to beTrue.
+    (self expect: (o includesSubstring: 'vec-get')) to beFalse.
+    (self expect: (o includesSubstring: 'SysRtBase>>')) to beFalse.
+    (self expect: (o includesSubstring: 'function SysRtBase')) to beFalse
+  ]
   "(sizeof s) : la taille de la structure du Lisp, un littéral (prélude, étape 10e)"
   testSizeofIsALiteral [
     | src |

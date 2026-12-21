@@ -8,7 +8,7 @@
  d'origine. Le navigateur modifie une fonction par RuntimeUpdate module:method: (99-xsystemzupdate.st :
  vérifiée par les types, validée dans des VM enfants, puis appliquée)."
 Object subclass: RuntimeModuleMirror [
-  | name source info functions |
+  | name source info functions program |
   RuntimeModuleMirror class >> named: aSymbol [
     (SysRuntime moduleNames includes: aSymbol asSymbol) ifFalse: [^SysCompileError new signal: 'module du runtime inconnu : ' , aSymbol].
     ^self new setName: aSymbol asSymbol
@@ -21,7 +21,9 @@ Object subclass: RuntimeModuleMirror [
   printOn: aStream [ aStream nextPutAll: name ]
   source [ ^source ifNil: [source := SysRuntime sourceOf: name] ]
   "l'analyse du module (SysModuleInfo : fonctions, arbres, pragmas)"
-  info [ ^info ifNil: [info := (SysAnalyzer analyze: self source) moduleNamed: name] ]
+  info [ ^info ifNil: [program := SysAnalyzer analyze: self source. info := program moduleNamed: name] ]
+  "le programme analysé : le module, et les modules qu'il inclut (SysRtBase)"
+  program [ self info. ^program ]
   "les fonctions, par sélecteur"
   functions [
     functions isNil ifTrue: [
@@ -35,7 +37,7 @@ Object subclass: RuntimeModuleMirror [
     ^self functions detect: [:f | f lispName = aString or: [f unitName = aString]] ifNone: [nil]
   ]
   "{fonctions Lisp appelées. globales. fonctions du module appelées. …} (SysCompiler>>scan:)"
-  scanOf: aSysFunction [ ^SysCompiler new scanOf: aSysFunction in: self info ]
+  scanOf: aSysFunction [ ^SysCompiler new scanOf: aSysFunction program: self program ]
 ]
 
 Object subclass: RuntimeFunctionMirror [
@@ -112,7 +114,7 @@ Object subclass: RuntimeFunctionMirror [
     | env r |
     env := LispEnvironment runtime.
     r := OrderedCollection new.
-    (self scan at: 3) do: [:g | r add: (module functionAt: g selector)].
+    (self scan at: 3) do: [:g | r add: ((g module name = module name ifTrue: [module] ifFalse: [RuntimeModuleMirror named: g module name]) functionAt: g selector)].
     ((self scan at: 1) asSortedCollection: [:a :b | a <= b]) do: [:n | (env functionNamed: n) ifNotNil: [:m | r add: m]].
     ^r asArray
   ]
@@ -278,10 +280,9 @@ Object subclass: RuntimeBreakpointHit [
 ]
 
 SysCompiler extend [
-  "le parcours d'une fonction du module m (SysCompiler>>scan:)"
-  scanOf: f in: m [
-    program := SysProgram source: ''.
-    program modules at: m name put: m.
+  "le parcours d'une fonction de aProgram (SysCompiler>>scan:)"
+  scanOf: f program: aProgram [
+    program := aProgram.
     ^self scanOf: f
   ]
 ]
@@ -477,4 +478,4 @@ Eval [ Application register: RuntimeBrowser ]
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Application Array Dictionary Error LispEnvironment LispFunctionMirror ListView Object
   OrderedCollection ResultViewer RuntimeProbe RuntimeUpdate SplitView String SysAnalyzer SysCompileError
-  SysCompiler SysProgram SysRuntime SysRuntimePatch TextView View WriteStream"
+  SysCompiler SysRuntime SysRuntimePatch TextView View WriteStream"

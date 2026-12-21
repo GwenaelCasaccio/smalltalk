@@ -112,9 +112,22 @@ Object subclass: SysStructInfo [
 
 "résultat de l'analyse : modules et structures par nom"
 Object subclass: SysProgram [
-  | modules structs source lineStarts |
+  | modules structs source lineStarts included includedSources |
   SysProgram class >> source: aString [ ^self new setSource: aString ]
-  setSource: aString [ source := aString. modules := Dictionary new. structs := Dictionary new ]
+  setSource: aString [ source := aString. modules := Dictionary new. structs := Dictionary new. included := Set new ]
+  "modules d'un autre programme, déjà analysé (module de base SysRtBase, étape 10e) : connus pour les
+   appels, l'inlining et les types, mais ni réanalysés ni compilés avec ce programme"
+  include: aProgram [
+    includedSources isNil ifTrue: [includedSources := Dictionary new].
+    aProgram modules keysAndValuesDo: [:k :m | modules at: k put: m. included add: k. includedSources at: k put: aProgram source].
+    aProgram structs keysAndValuesDo: [:k :st | structs at: k put: st]
+  ]
+  isIncluded: aModule [ ^included includes: aModule name ]
+  "texte d'une fonction : dans le source de son programme (un module inclus a le sien)"
+  sourceOfFunction: f [
+    ^f node sourceIn: ((included includes: f module name) ifTrue: [includedSources at: f module name] ifFalse: [source])
+  ]
+  ownModules [ ^modules reject: [:m | included includes: m name] ]
   source [ ^source ]
   modules [ ^modules ]
   structs [ ^structs ]
@@ -217,7 +230,16 @@ Object subclass: SysType [
 "lecture et vérification ; SysAnalyzer analyze: source -> SysProgram, ou SysDialectError"
 Object subclass: SysAnalyzer [
   | program module function scopes temps builtins |
-  SysAnalyzer class >> analyze: aString [ ^self new analyze: aString ]
+  SysAnalyzer class >> analyze: aString [
+    ^self new analyze: aString including: ((self includesBase: aString) ifTrue: [self analyzeBase])
+  ]
+  "module de base (SysRtBase, étape 10e) : inclus dans tout autre programme qui le nomme ; ses fonctions
+   y sont inlinées, ou appelées par leur nom Lisp (servies par son propre objet), jamais recompilées"
+  SysAnalyzer class >> includesBase: aString [
+    ^(aString includesSubstring: 'SysRtBase ') and: [(aString startsWith: 'SysModule subclass: SysRtBase ') not]
+  ]
+  SysAnalyzer class >> analyzeBase [ ^self new analyze: (SysRuntime sourceOf: #SysRtBase) including: nil ]
+  SysAnalyzer class >> analyze: aString including: aProgram [ ^self new analyze: aString including: aProgram ]
   "pragmas permis sur une fonction"
   SysAnalyzer class >> functionPragmas [
     ^#(#inline #noinline #expand #constant #safepoint #noCollect #oopResult #barrier #staleOk #indirectSafe)
@@ -243,16 +265,19 @@ Object subclass: SysAnalyzer [
   ]
   isBuiltin: aSymbol [ ^builtins includesKey: aSymbol ]
 
-  analyze: aString [
+  analyze: aString [ ^self analyze: aString including: nil ]
+  "aProgram (ou nil) : programme déjà analysé dont les modules sont inclus (SysProgram>>include:)"
+  analyze: aString including: aProgram [
     | ast |
     program := SysProgram source: aString.
+    aProgram notNil ifTrue: [program include: aProgram].
     builtins := self class builtins.
     ast := [StParser parseProgram: aString] on: Error do: [:e |
       ^SysDialectError signal: 'syntaxe : ' , e messageText line: 1 column: 1].
     ast items do: [:item | self declare: item].
     self resolveTypes.
-    program modules do: [:m | m functions do: [:f | self convert: f]].
-    program modules do: [:m | m functions do: [:f | self check: f]].
+    program ownModules do: [:m | m functions do: [:f | self convert: f]].
+    program ownModules do: [:m | m functions do: [:f | self check: f]].
     ^program
   ]
 
@@ -344,7 +369,7 @@ Object subclass: SysAnalyzer [
   resolveTypes [
     program structs do: [:s |
       s typePragmas do: [:p | s fieldTypes at: p arguments first put: (self type: (p arguments at: 2) at: p)]].
-    program modules do: [:m |
+    program ownModules do: [:m |
       (m roots , m transients) do: [:g |
         (m globals includesKey: g) ifFalse: [^SysDialectError signal: m name , ' : racine ou transitoire inconnue : ' , g line: 1 column: 1]].
       m typePragmas do: [:p |
@@ -726,4 +751,4 @@ case       = {#send #"->" {#block {end} {{#lit :k :m}} :b} {block0} :n} ?[analyz
 
 Eval [ SysDialect compileGrammar ]
 
-"requires: Array Dictionary Error Grammar Object OrderedCollection Set StClassNode StClassVariableNode StInstanceVariablesNode StParser"
+"requires: Array Dictionary Error Grammar Object OrderedCollection Set StClassNode StClassVariableNode StInstanceVariablesNode StParser SysRuntime"
