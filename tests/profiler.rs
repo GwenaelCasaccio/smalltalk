@@ -142,8 +142,20 @@ fn profile_callgrind_profiles_the_lisp_runtime() {
     assert!(text.contains(") run!\n"), "{}", &text[..text.len().min(2000)]);
     if let Some(a) = annotate(&file) {
         // la boucle de l'interpréteur est servie par le module SysRtInterp de l'objet de l'amorçage
-        // (épique #299, étape 8e) : ses fonctions sont nommées par leur module
-        assert!(a.contains("boot/SysRtInterp:run-fast!"), "{}", &a[..a.len().min(3000)]);
+        // (épique #299, étape 8e) : nommée par son sélecteur (étape 9), son source Smalltalk système
+        // écrit à côté du profil
+        assert!(
+            a.contains("boot/SysRtInterp.st:SysRtInterp>>runFast (run-fast!)"),
+            "{}",
+            &a[..a.len().min(3000)]
+        );
+        assert!(a.contains("SysRtInterp class >> runFast ["), "{}", &a[..a.len().min(3000)]);
     }
+    assert!(
+        text.contains("SysRtInterp>>runFast (run-fast!)"),
+        "{}",
+        &text[..text.len().min(2000)]
+    );
+    assert!(dir.join("rt.cg.sources/boot/SysRtInterp.st").is_file());
     let _ = std::fs::remove_dir_all(&dir);
 }
