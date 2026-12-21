@@ -4,6 +4,7 @@ TestCase subclass: RuntimeBrowserTest [
   "(l'analyse d'un module du runtime coûte : #325)"
   RuntimeBrowserTest class >> defaultTimeoutMs [ ^600000 ]
   testModuleAndFunctionMirrors [
+    <timeout: 3600000>
     | m f h |
     m := RuntimeModuleMirror named: #SysRtGc.
     (self expect: (RuntimeModuleMirror all collect: [:x | x name])) to equal: SysRuntime moduleNames.

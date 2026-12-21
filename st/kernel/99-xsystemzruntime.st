@@ -11773,13 +11773,17 @@ stjit-f''.
   ]
   SysRtMisc class >> lmScan: start end: end op: op target: target [
     <lisp: ''lm-scan''>
-    | n i seen out k |
-    n := Lisp call: ''dbg-read-code!'' with: start with: end - start.
-    i := 0.
+    | p n i seen out k |
+    "(par tranches de 65536 : le tampon de dbg-read-code!, 24 octets par instruction, jamais rendu)"
+    p := start.
     seen := Lisp call: ''hash-new'' with: 0.
     out := Lisp call: ''vec-new''.
     k := 0.
-    [i < n] whileTrue: [((Lisp call: ''dbg-code-op'' with: i) = op and: [(Lisp call: ''dbg-code-a'' with: i) = target]) ifTrue: [k := self lmIndexAt: start + i. (k >= 0 and: [(Lisp call: ''hash-has'' with: seen with: k + 1) not]) ifTrue: [Lisp call: ''hash-put!'' with: seen with: k + 1 with: 1. Lisp call: ''vec-push!'' with: out with: k]]. i := i + 1].
+    [p < end] whileTrue: [
+      n := Lisp call: ''dbg-read-code!'' with: p with: ((end - p) < 65536 ifTrue: [end - p] ifFalse: [65536]).
+      i := 0.
+      [i < n] whileTrue: [((Lisp call: ''dbg-code-op'' with: i) = op and: [(Lisp call: ''dbg-code-a'' with: i) = target]) ifTrue: [k := self lmIndexAt: p + i. (k >= 0 and: [(Lisp call: ''hash-has'' with: seen with: k + 1) not]) ifTrue: [Lisp call: ''hash-put!'' with: seen with: k + 1 with: 1. Lisp call: ''vec-push!'' with: out with: k]]. i := i + 1].
+      p := n > 0 ifTrue: [p + n] ifFalse: [end]].
     ^out
   ]
   SysRtMisc class >> lmCallees: f [

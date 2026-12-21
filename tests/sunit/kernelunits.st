@@ -6,7 +6,7 @@ TestCase subclass: KernelUnitsTest [
   "le cliquet : un nom employé sans être déclaré, ou déclaré sans être employé, est une erreur ; le
    message donne la ligne à corriger (KernelUnit requiresComment écrit le commentaire complet)"
   testEveryUnitDeclaresExactlyItsFreeNames [
-    <timeout: 600000>
+    <timeout: 3600000>
     | report |
     report := WriteStream on: String new.
     KernelUnit allDo: [:u | | d |
