@@ -5,8 +5,10 @@
  le réglage par module passe le runtime de l'une à l'autre version et revient."
 TestCase subclass: SysLispTest [
   SysLispTest class >> defaultTimeoutMs [ ^120000 ]
-  "compilateur des modules du runtime migrés (étape 5), compilés une fois"
+  "compilateurs des modules du runtime migrés (étape 5), le temps d'un test : chacun garde ses
+   arbres, et le tas du harnais (64 Mo) ne les tient pas d'un test à l'autre (optimiseur au seuil 1)"
   Runtime := nil.
+  tearDown [ Runtime := nil ]
   runtime [
     ^self runtime: SysRuntime moduleNames
   ]
@@ -15,10 +17,6 @@ TestCase subclass: SysLispTest [
   runtime: names [
     | c |
     Runtime isNil ifTrue: [Runtime := Dictionary new].
-    "en plus de celui de tous les modules, seul le compilateur du dernier sous-ensemble reste en
-     cache : chacun garde ses arbres, et le tas du harnais (64 Mo) ne les tient pas tous"
-    (Runtime includesKey: names asArray) ifFalse: [
-      (Runtime keys reject: [:k | k = SysRuntime moduleNames]) do: [:k | Runtime removeKey: k]].
     ^Runtime at: names asArray ifAbsentPut: [
       c := SysCompiler new.
       names do: [:m | c load: (SysRuntime sourceOf: m) named: m].
@@ -305,7 +303,7 @@ TestCase subclass: SysLispTest [
     ^r asArray
   ]
   testRuntimeCoreAgreesWithTheLisp [
-    <timeout: 300000>
+    <timeout: 3600000>
     | r |
     r := self lispAndSmalltalk: #(#SysRtVerify) do: [:mode | self coreWorkload: mode].
     (self expect: r last) to equal: r first
@@ -342,7 +340,7 @@ TestCase subclass: SysLispTest [
     ^r asArray
   ]
   testRuntimeObjectAgreesWithTheLisp [
-    <timeout: 300000>
+    <timeout: 3600000>
     | r |
     r := self lispAndSmalltalk: #(#SysRtObject) do: [:mode | self objectWorkload: mode].
     (self expect: r last) to equal: r first
@@ -378,7 +376,7 @@ TestCase subclass: SysLispTest [
     ^r asArray
   ]
   testRuntimeReflectAgreesWithTheLisp [
-    <timeout: 300000>
+    <timeout: 3600000>
     | r |
     r := self lispAndSmalltalk: #(#SysRtReflect) do: [:mode | self reflectWorkload: mode].
     (self expect: r last) to equal: r first
@@ -402,7 +400,7 @@ TestCase subclass: SysLispTest [
     ^r asArray
   ]
   testRuntimeWorldAgreesWithTheLisp [
-    <timeout: 300000>
+    <timeout: 3600000>
     | r |
     r := self lispAndSmalltalk: #(#SysRtWorld) do: [:mode | self worldWorkload: mode].
     (self expect: r last) to equal: r first
@@ -448,7 +446,7 @@ TestCase subclass: SysLispTest [
     ^r asArray
   ]
   testRuntimeSchedAgreesWithTheLisp [
-    <timeout: 300000>
+    <timeout: 3600000>
     | r |
     r := self lispAndSmalltalk: #(#SysRtSched) do: [:mode | self schedWorkload: mode].
     (self expect: r last) to equal: r first
@@ -480,7 +478,7 @@ TestCase subclass: SysLispTest [
   ]
   firstEvenIn: c [ c do: [:x | x even ifTrue: [^x]]. ^#none ]
   testRuntimeInterpAgreesWithTheLisp [
-    <timeout: 300000>
+    <timeout: 3600000>
     | r |
     r := self lispAndSmalltalk: #(#SysRtInterp) do: [:mode | self interpWorkload: mode].
     (self expect: r last) to equal: r first
@@ -503,7 +501,7 @@ TestCase subclass: SysLispTest [
       r asArray] ensure: [Lisp evaluate: '(set! stjit-threshold ' , old printString , ')']
   ]
   testRuntimeJitAgreesWithTheLisp [
-    <timeout: 300000>
+    <timeout: 3600000>
     | r |
     r := self lispAndSmalltalk: #(#SysRtJit) do: [:mode | self jitWorkload: mode].
     (self expect: r last) to equal: r first
@@ -535,7 +533,7 @@ TestCase subclass: SysLispTest [
     ^r asArray
   ]
   testRuntimeGcAgreesWithTheLisp [
-    <timeout: 300000>
+    <timeout: 3600000>
     | r |
     r := self lispAndSmalltalk: #(#SysRtGc) do: [:mode | self gcWorkload: mode].
     (self expect: r last) to equal: r first
@@ -563,7 +561,7 @@ TestCase subclass: SysLispTest [
     ^r asArray
   ]
   testRuntimeMiscAgreesWithTheLisp [
-    <timeout: 300000>
+    <timeout: 3600000>
     | r |
     r := self lispAndSmalltalk: #(#SysRtMisc) do: [:mode | self miscWorkload: mode].
     (self expect: r last) to equal: r first
@@ -571,7 +569,7 @@ TestCase subclass: SysLispTest [
   "les fonctions qui plient un invariant du runtime (<invariant:>) sont déclarées : RuntimeInvariant
    >>break: les remet sur leur Lisp d'origine"
   testInvariantDependentsAreDeclared [
-    <timeout: 300000>
+    <timeout: 3600000>
     (self expect: SysRuntime computedInvariantDependents) to equal: SysRuntime invariantDependents
   ]
   "primitives de base appelées par perform: (les chemins rapides des bytecodes ne passent pas par elles)"
@@ -591,6 +589,7 @@ TestCase subclass: SysLispTest [
     ^r asArray
   ]
   testRuntimePrimsAgreeWithTheLisp [
+    <timeout: 3600000>
     | c r a b |
     c := self runtime: #(#SysRtPrims).
     #('prim-int' 'floor-div' 'floor-mod' 'int-mul' 'fits-int?') do: [:n | self original: n].
@@ -627,7 +626,7 @@ TestCase subclass: SysLispTest [
     ^out asArray
   ]
   testRuntimeScreenAgreesWithTheLisp [
-    <timeout: 300000>
+    <timeout: 3600000>
     | r |
     r := self lispAndSmalltalk: #(#SysRtScreen #SysRtUnicode) do: [:mode | self screenWorkload].
     (self expect: r last) to equal: r first
