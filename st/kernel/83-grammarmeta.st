@@ -74,7 +74,5 @@ codeChunk  = "''" ("''''" | ~"''" .)* "''"
   MetaGrammar class >> parseGrammarText: aString [ ^GrammarBootParser parse: aString ]
 ]
 
-Eval [ MetaGrammar compileGrammar ]
-
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Grammar GrammarBootParser"

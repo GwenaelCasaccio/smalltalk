@@ -1175,3 +1175,36 @@ Comme avant, une petite fonction que le Lisp inlinerait reste servie par le Lisp
 **Mesures** : `compile` et `stcompile` −2,2 % (aides inlinées dans `SysRtVerify`) ; `blocks`, `gc`, `collection`, `fib` inchangés.
 
 **Tests** : points fixes des deux objets, lint, suites `syslisp` (bascule de chaque module, `SysRtDebug` compris), `syscompile`, `kernelunits`, `inventory`, `lispprobes`, `runtimebrowser`, `runtimeupdate`, `runtimeinvariants`, `runtimepatch`, `profil` ; programmes `44-lisp*`, `59-step*`, `87-prof*`, `82-debugger*`, `30-process*`, `43-stjit*`, `10-*`.
+
+## Étape 10h-3 : le runtime sur ses objets sans le compilateur Smalltalk écrit en Lisp
+
+**Avant.** Le compilateur écrit en Lisp (`60-lexer`, `62-parser`, `70-codegen`, `80-loader`) servait encore hors de l'étage 0, par trois chemins :
+- au chargement de l'objet du noyau, tout ce qui se compilait avant la fin du chargement : les grammaires (`MetaGrammar`, `RegexGrammar`, `TypeGrammar`), parce que `st-compiler` ne passait à 1 qu'après le dernier fichier ;
+- le chargement d'un source dans une VM enfant (`vmw-load!`, `st-load!`) et l'évaluation dans une VM enfant sans `StCompiler` ;
+- les primitives du compilateur Lisp (140, 143, 181, 182, 183, 200, 205 et 280), en repli des méthodes du noyau.
+
+**Fait.**
+- `Compiler usesSmalltalk` (prim 241 en lecture), que vérifie le repli des primitives du compilateur, répond vrai dès que le compilateur Smalltalk est chargé en entier (`StScanner`, de `84-stscanner.st`, le dernier de ses fichiers), même pendant le chargement du noyau. `st-compiler` ne change pas : il dit seulement quel chargeur prend les fichiers.
+  Passer `st-compiler` à 1 dès ce moment ne marche pas pour un noyau chargé par ses sources (`st --kernel`, page web) : `StLoader` se sert de méthodes des fichiers suivants. La liaison de `StScanner` existe à nil avant la classe (référence en avant) : seule sa valeur compte.
+- Les grammaires de la méta-grammaire et des expressions régulières se compilent dans un nouveau fichier du noyau, `84-syntaxes.st` (catégorie `Langages-Grammaires`), après le compilateur Smalltalk. Jusqu'ici, elles se compilaient dans `83-grammarmeta.st` et `84-regex.st`, avant lui.
+- Dans les modules :
+  - les primitives du compilateur Lisp échouent toujours, et leur repli passe par `StCompiler` ;
+  - `Compiler primUseSmalltalk: false` est refusé ;
+  - `st-load!` ne passe plus que par `StLoader`, et refuse sans lui (« no Smalltalk compiler in this kernel ») ;
+  - l'évaluation dans une VM enfant sans `StCompiler` est refusée.
+- Traduits dans leurs modules :
+  - l'assembleur des méthodes (`asm-new`, `asm-op!`, `asm-lit!`, `asm-finish!`, `asm-reserve!`, `asm-pc`) dans `SysRtVerify` ; il construit les trampolines et les méthodes des primitives ;
+  - la création des classes (`class-define!`, `class-add-ivars!`, `class-add-cvar!`, `class-cvar-own`, `class-grow!`…) dans `SysRtObject` ;
+  - `st-run-method` dans `SysRtInterp` ;
+  - `st-load-by-smalltalk!` dans `SysRtWorld` ;
+  - `lx-digit-fits?` dans `SysRtReflect`.
+- Retirés des modules, faute d'appelant : les fonctions qui lisaient les arbres du parseur Lisp (`command-*`, `parse-doit-source`).
+- `st/boot/regen.sh` : quand le système sur l'objet du runtime en place ne démarre plus sur le nouvel objet du noyau, l'objet de transition est fait par l'étage 0, puis l'objet définitif par le système démarré sur lui. Ici, l'objet de l'étage 0 était déjà le point fixe.
+
+L'objet de l'amorçage n'appelle plus aucune fonction du compilateur Lisp. Restent hors de lui :
+- les fonctions du langage Lisp (sessions et traces du débogueur Lisp, `dbg-compile-at!`, `lc-use!`) ;
+- `lm-sys-install` et `lm-sys-env`.
+
+L'étage 0 garde son Lisp, compilateur compris.
+
+**Tests** : points fixes des deux objets, `kernel_object_*`, `tests/bootstrap.rs` (noyau démarré par ses sources), suites `kernelunits`, `inventory`, `grammar`, `types`, `shell`, programmes `9*`, `83-*`, `84-*`, `88-vat*`, `54-outline*`.
