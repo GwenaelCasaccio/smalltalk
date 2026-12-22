@@ -51,9 +51,9 @@ TestCase subclass: OptimizerProofTest [
   ]
   instructionsOf: aBlock [
     | e c0 c1 |
-    e := Lisp evaluate: '(instr-count)'. e := (Lisp evaluate: '(instr-count)') - e.
+    e := Lisp call: 'instr-count'. e := (Lisp call: 'instr-count') - e.
     Smalltalk gcAtOnce.
-    c0 := Lisp evaluate: '(instr-count)'. aBlock value. c1 := Lisp evaluate: '(instr-count)'.
+    c0 := Lisp call: 'instr-count'. aBlock value. c1 := Lisp call: 'instr-count'.
     ^c1 - c0 - e
   ]
   testProvenSites [

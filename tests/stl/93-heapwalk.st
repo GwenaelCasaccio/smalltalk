@@ -83,7 +83,7 @@ Eval [
     junk := (1 to: 40) collect: [:i | Array new: 30].
     o n isNil ifTrue: [n := n - 1000000]].
   HeapWalker step: 4096.
-  {n >= 2000. ((Smalltalk gcStats at: #minorCollections) - gcs0) > 0. (Lisp evaluate: '(heap-verify)')} printNl.
-  {HwA allInstances size >= 2000. (Lisp evaluate: '(heap-verify)')} printNl.
+  {n >= 2000. ((Smalltalk gcStats at: #minorCollections) - gcs0) > 0. (Lisp call: 'heap-verify')} printNl.
+  {HwA allInstances size >= 2000. (Lisp call: 'heap-verify')} printNl.
   keep size printNl
 ]

@@ -11,11 +11,11 @@ Eval [
   "cycle de marquage ouvert, vat et frontière encore jeunes"
   n := 0.
   1 to: 5 do: [:i |
-    Lisp evaluate: '(if (= gc-phase 0) (gc-start-cycle!))'.
-    (Lisp evaluate: 'gc-phase') = 1 ifTrue: [n := n + 1].
+    (Lisp globalNamed: 'gc-phase') value = 0 ifTrue: [Lisp call: 'gc-start-cycle!'].
+    ((Lisp globalNamed: 'gc-phase') value) = 1 ifTrue: [n := n + 1].
     (v retainedBytes = base) ifFalse: [('mesure ' , i printString , ' : ' , v retainedBytes printString) displayNl]].
   (n > 0) printNl.
-  (Lisp evaluate: 'gc-phase') printNl.
-  (Lisp evaluate: '(heap-verify)') printNl.
+  ((Lisp globalNamed: 'gc-phase') value) printNl.
+  (Lisp call: 'heap-verify') printNl.
   (v retainedBytes = base) printNl
 ]

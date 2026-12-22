@@ -29,8 +29,8 @@ AsmCell subclass: AsmSub [
 Eval [
   | c log before refused n p old |
   old := (Lisp globalNamed: 'stjit-emit') value.
-  Lisp evaluate: '(set! stjit-threshold 1)'.
-  Lisp evaluate: '(set! stjit-emit 1)'.
+  Lisp swapGlobal: 'stjit-threshold' with: 1.
+  Lisp swapGlobal: 'stjit-emit' with: 1.
   before := (Lisp globalNamed: 'stjit-compiled') value.
   refused := (Lisp globalNamed: 'stjit-asm-refused') value.
   c := AsmCell new.
@@ -61,6 +61,6 @@ Eval [
   (((Lisp globalNamed: 'stjit-compiled') value - before) > 15) printNl.
   ((Lisp globalNamed: 'stjit-asm-refused') value - refused) printNl.
   ((Lisp globalNamed: 'stjit-failures') value) printNl.
-  Lisp evaluate: '(set! stjit-emit ' , old printString , ')'.
-  Lisp evaluate: '(set! stjit-threshold stjit-default-threshold)'
+  Lisp swapGlobal: 'stjit-emit' with: old.
+  Lisp swapGlobal: 'stjit-threshold' with: (Lisp globalNamed: 'stjit-default-threshold') value
 ]

@@ -186,7 +186,7 @@ TestCase subclass: RemoteAppTest [
   ]
   kill [
     | t |
-    [app domain world evaluate: 'Lisp evaluate: ''(trap 9)'''] on: Error do: [:e | nil].
+    [app domain world evaluate: 'Lisp call: ''st-fatal!'' with: 9'] on: Error do: [:e | nil].
     t := 0.
     [(desktop windows anySatisfy: [:w | w isDead]) or: [t > 1000]] whileFalse: [(Delay forMilliseconds: 10) wait. t := t + 1]
   ]

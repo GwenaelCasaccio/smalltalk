@@ -94,7 +94,7 @@ Eval [
   (w2 retainedBytes < 300000) printNl.
   sizes := Vat retainedBytesOf: {v. w2}.
   "aucune marque ne reste après une mesure"
-  (Lisp evaluate: '(heap-verify)') printNl.
+  (Lisp call: 'heap-verify') printNl.
   ((sizes first - base) > 790000) printNl.
   "ce que l'hôte garde aussi ne compte pas pour le vat"
   keep := r value: (v evaluate: 'Array new: 100000').

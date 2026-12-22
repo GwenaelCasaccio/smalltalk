@@ -6,16 +6,16 @@ Eval [ | a n v |
   n := (Lisp globalNamed: 'st-true') value.
   (Lisp objectAt: n) printNl.
   (Lisp objectAt: n + 8) printNl.
-  a := Lisp evaluate: '(array-new 3)'.
+  a := Lisp call: 'array-new' with: 3.
   (Lisp objectAt: a) printNl.
   (Lisp objectAt: a + 8) printNl.
   (Lisp objectAt: 8) printNl.
   (Lisp objectAt: 3) printNl.
   "cycle en cours fini, sans collecte complète de plus"
-  Lisp evaluate: '(begin (if (= gc-phase 0) (gc-start-cycle!)) 0)'.
+  (Lisp globalNamed: 'gc-phase') value = 0 ifTrue: [Lisp call: 'gc-start-cycle!'].
   n := Smalltalk gcStats at: #collections.
   Smalltalk finishGcCycle.
-  (Lisp evaluate: 'gc-phase') printNl.
+  ((Lisp globalNamed: 'gc-phase') value) printNl.
   ((Smalltalk gcStats at: #collections) = n) printNl.
   "sans cycle en cours : rien (pas de collecte mineure non plus)"
   n := Smalltalk gcStats at: #minorCollections.

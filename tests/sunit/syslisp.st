@@ -496,8 +496,7 @@ TestCase subclass: SysLispTest [
    récursion ; les mêmes résultats avec le module et avec le Lisp d'origine"
   jitWorkload: suffix [
     | old r |
-    old := Lisp evaluate: 'stjit-threshold'.
-    Lisp evaluate: '(set! stjit-threshold 1)'.
+    old := Lisp swapGlobal: 'stjit-threshold' with: 1.
     ^[r := OrderedCollection new.
       r add: (self firstEvenIn: #(1 3 4 5)); add: (self firstEvenIn: #(1 3)).
       r add: ([nil foo] on: MessageNotUnderstood do: [:e | e message selector]).
@@ -506,7 +505,7 @@ TestCase subclass: SysLispTest [
       r add: ((1 to: 200) inject: 0 into: [:a :b | a + (b \\ 7)]).
       r add: (((1 to: 50) collect: [:i | i * i]) select: [:x | x even]) size.
       r add: ((1 to: 30) asOrderedCollection removeFirst; removeLast; yourself) size.
-      r asArray] ensure: [Lisp evaluate: '(set! stjit-threshold ' , old printString , ')']
+      r asArray] ensure: [Lisp swapGlobal: 'stjit-threshold' with: old]
   ]
   testRuntimeJitAgreesWithTheLisp [
     <timeout: 3600000>
@@ -566,7 +565,7 @@ TestCase subclass: SysLispTest [
     r add: (Lisp functionsInFile: 'st/70-codegen.lisp') size.
     "cache vidé d'abord : sinon l'envoi le trouve rempli par le passage de l'autre version, selon le
      rythme (un faux écart sous la variante GC vérifié)"
-    ev := (RuntimeProbe on: #lookupMiss) during: [Lisp evaluate: '(mc-flush!)'. 3 perform: #printString].
+    ev := (RuntimeProbe on: #lookupMiss) during: [Lisp call: 'mc-flush!'. 3 perform: #printString].
     r add: ev isEmpty not.
     ^r asArray
   ]

@@ -32,7 +32,7 @@ TestCase subclass: DeoptimizationTest [
   "links : rempli aussi par les processus de testOracleWithPreemptedProcesses (exclusion mutuelle)"
   setUp [ links := OrderedCollection new. lock := Semaphore forMutualExclusion ]
   tearDown [ links do: [:m | StructureMirror system linkOptimized: nil for: m dependencies: #()] ]
-  deopts [ ^Lisp evaluate: 'opt-deopts' ]
+  deopts [ ^(Lisp globalNamed: 'opt-deopts') value ]
   "copie de m avec, avant l'instruction à p, PUSH_CONTEXT PUSH_LIT point SEND #deoptimize: RETURN_TOP"
   optimized: m deoptAt: p point: aPoint [
     | code out lits cm seq |

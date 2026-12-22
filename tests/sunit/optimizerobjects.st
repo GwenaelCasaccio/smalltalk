@@ -114,12 +114,12 @@ TestCase subclass: OptimizerObjectsTest [
     (self expect: opt notNil) to beTrue.
     (self expect: (self replaced: opt)) to beTrue.
     (self expect: (b poked: 10)) to equal: 65.
-    before := Lisp evaluate: 'opt-deopts'.
+    before := (Lisp globalNamed: 'opt-deopts') value.
     b hook: [b tick = 5 ifTrue: [OzoP compile: 'sum [ ^(x * 10) + y ]']].
     "tours 1 à 4 : x + 1 ; 5 à 10 : 10 x + 1"
     (self expect: (b poked: 10)) to equal: (2 + 3 + 4 + 5) + (51 + 61 + 71 + 81 + 91 + 101).
     (self expect: (OzoBench >> #poked:) optimizedVersion) to beNil.
-    (self expect: (Lisp evaluate: 'opt-deopts') > before) to beTrue
+    (self expect: ((Lisp globalNamed: 'opt-deopts') value) > before) to beTrue
   ]
   "l'objet de la cascade est à la fois sur la pile de la méthode et receveur de bump: : recréé une seule
    fois, les deux bump: changent le même objet"

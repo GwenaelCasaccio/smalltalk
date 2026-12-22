@@ -29,7 +29,7 @@ Eval [ | w running saw p r c0 sem n |
   2 timesRepeat: [[Smalltalk gc. n := n + 1. sem signal] fork].
   sem wait. sem wait.
   {n. ((Smalltalk gcStats at: #collections) - c0) >= 2} printNl.
-  (Lisp evaluate: '(heap-verify)') printNl.
+  (Lisp call: 'heap-verify') printNl.
   "d'un seul bloc"
   c0 := Smalltalk gcStats at: #collections.
   Smalltalk gcAtOnce.

@@ -63,7 +63,7 @@ TestCase subclass: RuntimeBrowserTest [
     [b accept.
      (self expect: f state) to equal: #patched.
      (self expect: (b statusText includesSubstring: ' · patched · ')) to beTrue.
-     (self expect: (LispEnvironment runtime evaluate: '(fl-largest)') > 0) to beTrue]
+     (self expect: (LispEnvironment runtime call: 'fl-largest') > 0) to beTrue]
       ensure: [(SysRuntimePatch module: #SysRtGc method: original) install].
     "une erreur de types est rapportée, rien n'est changé"
     b text text: 'flLargest [
@@ -71,7 +71,7 @@ TestCase subclass: RuntimeBrowserTest [
     ^Lisp at: ''st-nil''
   ]'.
     b accept.
-    (self expect: (LispEnvironment runtime evaluate: '(fl-largest)') > 0) to beTrue
+    (self expect: (LispEnvironment runtime call: 'fl-largest') > 0) to beTrue
   ]
 ]
 
@@ -100,7 +100,7 @@ TestCase subclass: RuntimeBreakpointTest [
     self dnu.
     RuntimeProbe drain.
     (self expect: b count) to equal: 2.
-    (self expect: (LispEnvironment runtime evaluate: 'stjit-threshold') > 0) to beTrue
+    (self expect: ((LispEnvironment runtime globalNamed: 'stjit-threshold') value) > 0) to beTrue
   ]
   testRefusals [
     (self expect: [RuntimeBreakpoint on: 'absente']) to raise: SysCompileError.

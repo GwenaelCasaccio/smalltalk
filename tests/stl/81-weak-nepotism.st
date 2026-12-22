@@ -55,7 +55,7 @@ Eval [
   (w value isKindOf: Array) printNl.
   Smalltalk gc.
   w value printNl.
-  (Lisp evaluate: '(heap-verify)') printNl
+  (Lisp call: 'heap-verify') printNl
 ]
 "finalisation (Evals à part, comme dans 81-weak.st : la pile d'un do-it fini ne garde rien) :
  l'action est exécutée après une seule collecte complète"

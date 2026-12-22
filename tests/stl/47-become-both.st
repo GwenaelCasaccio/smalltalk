@@ -76,5 +76,5 @@ Eval [
   bb do: [:o | (aa at: (tag value: o)) == o ifFalse: [ok := false]].
   ok printNl.
   Smalltalk gc.
-  (Lisp evaluate: '(heap-verify)') printNl
+  (Lisp call: 'heap-verify') printNl
 ]

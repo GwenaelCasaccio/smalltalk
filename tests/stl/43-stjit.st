@@ -53,7 +53,7 @@ JitCell extend [
 
 Eval [
   | c log before f p n e frames g g2 |
-  Lisp evaluate: '(set! stjit-threshold 1)'.
+  Lisp swapGlobal: 'stjit-threshold' with: 1.
   before := (Lisp globalNamed: 'stjit-compiled') value.
   c := JitCell new.
   "chaque cas deux fois : la première activation compte, la deuxième passe par le code compilé"
@@ -107,5 +107,5 @@ Eval [
   2 timesRepeat: [(c readAll: {g. g}) printNl].
   (((Lisp globalNamed: 'stjit-compiled') value - before) > 15) printNl.
   ((Lisp globalNamed: 'stjit-failures') value) printNl.
-  Lisp evaluate: '(set! stjit-threshold stjit-default-threshold)'
+  Lisp swapGlobal: 'stjit-threshold' with: (Lisp globalNamed: 'stjit-default-threshold') value
 ]
