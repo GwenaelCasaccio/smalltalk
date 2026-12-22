@@ -29,7 +29,7 @@ Object subclass: SysRuntime [
   ]
   "le runtime a été construit avec l'objet de l'amorçage (pas sous ST_BOOT_LISP=1)"
   SysRuntime class >> isBooted [ ^LispEnvironment runtime fileNames anySatisfy: [:n | n startsWith: 'boot/'] ]
-  SysRuntime class >> moduleNames [ ^#(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect #SysRtWorld #SysRtSched #SysRtInterp #SysRtJit #SysRtGc #SysRtMisc #SysRtBase) ]
+  SysRuntime class >> moduleNames [ ^#(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect #SysRtWorld #SysRtSched #SysRtInterp #SysRtJit #SysRtGc #SysRtMisc #SysRtBase #SysRtAsm) ]
   "sources des modules retirées de l'image (page web : son tas de 32 Mo, 99-zzwarmup.st) ; retrait brut,
    sans historique ni journal ; le runtime n'en a pas besoin (objet de l'amorçage déjà compilé, invariants rompus par une table et le
    Lisp d'origine) : seuls les outils (mise à jour, navigateur, régénération) le disent"
@@ -60,6 +60,7 @@ Object subclass: SysRuntime [
     aModuleName = #SysRtGc ifTrue: [^self gcSource].
     aModuleName = #SysRtMisc ifTrue: [^self miscSource].
     aModuleName = #SysRtBase ifTrue: [^self baseSource].
+    aModuleName = #SysRtAsm ifTrue: [^self asmSource].
     ^SysCompileError new signal: 'module du runtime inconnu : ' , aModuleName
   ]
   "invariants du runtime (17-invariants.lisp) dont dépend le code des modules : invariant -> noms des
@@ -6485,20 +6486,27 @@ Object subclass: SysRuntime [
   SysRtWorld class >> vmwSpawn: opts [
     <lisp: ''vmw-spawn!''>
     <arg: #opts type: ''Oop''>
-    | b shared r |
+    | b shared r h |
     b := SysRtBase sbNew.
     shared := self isVmwOpt: opts w: ''shared''.
-    SysRtBase sbPutn: b p: opts + 24 k: (self oopSize: opts).
-    SysRtBase sbPutc: b c: 32.
-    SysRtBase sbInt: b n: (Lisp at: ''heap-ptr'').
-    SysRtBase sbPutc: b c: 32.
-    SysRtBase sbInt: b n: (Memory heapEnd).
-    SysRtBase sbPutc: b c: 32.
-    SysRtBase sbInt: b n: (Lisp at: ''om-free'').
-    SysRtBase sbPutc: b c: 32.
-    SysRtBase sbInt: b n: (Lisp at: ''om-limit'').
-    (Lisp at: ''ol-free'') < (Lisp at: ''ol-limit'') ifTrue: [SysRtBase sbPutc: b c: 32. SysRtBase sbInt: b n: (Lisp at: ''ol-free''). SysRtBase sbPutc: b c: 32. SysRtBase sbInt: b n: (Lisp at: ''ol-limit'')].
-    Lisp call: ''heap-reserved-skip!'' with: b.
+    "le texte est refait tant que heap-ptr a bougé en l écrivant : un tampon qui grandit après la
+     valeur notée prend un bloc au-delà, que la copie n a pas ; son free dans la copie (en-tête à 0)
+     écrivait avant mfree-heads, dans la dernière chaîne du programme"
+    h := -1.
+    [h = (Lisp at: ''heap-ptr'')] whileFalse: [
+      h := Lisp at: ''heap-ptr''.
+      Lisp call: ''sb-reset!'' with: b.
+      SysRtBase sbPutn: b p: opts + 24 k: (self oopSize: opts).
+      SysRtBase sbPutc: b c: 32.
+      SysRtBase sbInt: b n: h.
+      SysRtBase sbPutc: b c: 32.
+      SysRtBase sbInt: b n: (Memory heapEnd).
+      SysRtBase sbPutc: b c: 32.
+      SysRtBase sbInt: b n: (Lisp at: ''om-free'').
+      SysRtBase sbPutc: b c: 32.
+      SysRtBase sbInt: b n: (Lisp at: ''om-limit'').
+      (Lisp at: ''ol-free'') < (Lisp at: ''ol-limit'') ifTrue: [SysRtBase sbPutc: b c: 32. SysRtBase sbInt: b n: (Lisp at: ''ol-free''). SysRtBase sbPutc: b c: 32. SysRtBase sbInt: b n: (Lisp at: ''ol-limit'')].
+      Lisp call: ''heap-reserved-skip!'' with: b].
     r := Sys op: (Lisp at: ''vmw-op-spawn'') p1: (SysRtBase sbStr: b) l1: (SysRtBase sbLen: b) p2: 0 l2: 0.
     SysRtBase sbFree: b.
     r = 0 ifTrue: [self vmwChildReset. shared ifTrue: [Lisp call: ''gc-share!'']].
@@ -9921,7 +9929,7 @@ Object subclass: SysRuntime [
     <indirectSafe>
     "(appel indirect : l''initialisation de l''unité compilée, qui ne fait que poser ses globales et rend
      l''entrée de la traduction ; elle ne collecte pas)"
-    | code len e nb x x2 mlen msg |
+    | code len e nb x x2 mlen msg ok |
     code := self oopAt: m i: self mCode.
     len := 0.
     e := 0.
@@ -9964,9 +9972,29 @@ stjit-f''.
     self sj: ''
 ''.
     (Lisp at: ''stjit-dump'') ifTrue: [Sys op: 13 p1: (Lisp at: ''stjit-dump'') l1: (SysRtBase strlen: (Lisp at: ''stjit-dump'')) p2: (SysRtBase sbStr: (Lisp at: ''stjit-buf'')) l2: (SysRtBase sbLen: (Lisp at: ''stjit-buf''))].
-    e := self stjitUnit: (SysRtBase sbStr: (Lisp at: ''stjit-buf'')) n: (SysRtBase sbLen: (Lisp at: ''stjit-buf'')).
-    e < 0 ifTrue: [(Lisp at: ''stjit-dump'') ifTrue: [mlen := Sys op: 20 p1: 0 l1: 0 p2: 0 l2: 0. msg := 0. msg := SysRtBase xmalloc: mlen + 1. Sys op: 21 p1: msg l1: mlen p2: 0 l2: 0. Sys op: 13 p1: (Lisp at: ''stjit-dump'') l1: (SysRtBase strlen: (Lisp at: ''stjit-dump'')) p2: msg l2: mlen]. ^self stjitFail: m].
-    e := e value.
+    "voie (stjit-emit) : 0 service de la VM (op 66), 1 émetteur direct (SysRtAsm ; texte refusé :
+     le service), 2 les deux, la traduction du service comparée à celle de l''émetteur direct (écarts
+     comptés), 3 de même, mais le premier écart ou texte refusé arrête tout (texte écrit, trap 9)"
+    e := -1.
+    (Lisp at: ''stjit-emit'') = 1 ifTrue: [
+      e := Lisp call: ''stjit-asm-unit'' with: (SysRtBase sbStr: (Lisp at: ''stjit-buf'')) with: (SysRtBase sbLen: (Lisp at: ''stjit-buf'')).
+      e < 0 ifTrue: [Lisp at: ''stjit-asm-refused'' put: (Lisp at: ''stjit-asm-refused'') + 1]].
+    e < 0 ifTrue: [
+      e := self stjitUnit: (SysRtBase sbStr: (Lisp at: ''stjit-buf'')) n: (SysRtBase sbLen: (Lisp at: ''stjit-buf'')).
+      e < 0 ifTrue: [(Lisp at: ''stjit-dump'') ifTrue: [mlen := Sys op: 20 p1: 0 l1: 0 p2: 0 l2: 0. msg := 0. msg := SysRtBase xmalloc: mlen + 1. Sys op: 21 p1: msg l1: mlen p2: 0 l2: 0. Sys op: 13 p1: (Lisp at: ''stjit-dump'') l1: (SysRtBase strlen: (Lisp at: ''stjit-dump'')) p2: msg l2: mlen]. ^self stjitFail: m].
+      e := e value.
+      (Lisp at: ''stjit-emit'') >= 2 ifTrue: [
+        "(contrôle de mise au point, hors du temps virtuel et des budgets : CLOCK_HIDE)"
+        Sys op: 89 p1: 0 l1: 1 p2: 0 l2: 0.
+        ok := Lisp call: ''stjit-asm-check'' with: (SysRtBase sbStr: (Lisp at: ''stjit-buf'')) with: (SysRtBase sbLen: (Lisp at: ''stjit-buf'')) with: e.
+        Sys op: 89 p1: 0 l1: 0 p2: 0 l2: 0.
+        ok = 0 ifTrue: [Lisp at: ''stjit-asm-diffs'' put: (Lisp at: ''stjit-asm-diffs'') + 1].
+        ok < 0 ifTrue: [Lisp at: ''stjit-asm-refused'' put: (Lisp at: ''stjit-asm-refused'') + 1].
+        (ok < 1 and: [(Lisp at: ''stjit-emit'') = 3]) ifTrue: [
+          SysRtBase putStr: (ok = 0 ifTrue: [''émetteur direct : traduction différente''] ifFalse: [''émetteur direct : texte refusé'']).
+          Sys putChar: 10.
+          SysRtBase putStr: (SysRtBase sbStr: (Lisp at: ''stjit-buf'')).
+          Sys trap: 9]]].
     (Lisp at: ''stjit-profiling'') ifTrue: [self stjitProfNew: e].
     Lisp at: ''stjit-compiled'' put: (Lisp at: ''stjit-compiled'') + 1.
     (Lisp at: ''stjit-hint'') ifTrue: [Sys op: 71 p1: e l1: 0 p2: 0 l2: 0].
@@ -13203,6 +13231,891 @@ stjit-f''.
     ^1
   ]
   SysRtBase class >> regionChunk [ <constant> ^65536 ]
+]' ]
+  "émetteur direct du JIT des méthodes (étape 10f) : texte d'une traduction lu, plié, assemblé, ajouté par CODE_APPEND"
+  SysRuntime class >> asmSource [ ^'SysModule subclass: SysRtAsm [
+  "Émetteur direct du JIT des méthodes (épique #299, étape 10f) : le texte d''une traduction
+   (st/31-stjit.lisp, SysRtJit : une fonction stjit-fN, sous-ensemble fixe de formes) est lu,
+   plié et assemblé ici, puis ajouté au code de la VM par CODE_APPEND, sans le service de
+   compilation de la VM (op 66). Même code, octet pour octet, que ce service pour une unité de
+   ligne 0 (ni inlining ni globales pliées : seul le pliage des constantes) : mêmes règles que
+   src/lang/lc (20-analyze, 30-opt, 40-codegen). Tout ce qui sert le temps d''une traduction est
+   dans l''arène ouverte par unit:n: ; une forme ou un nom inconnus rendent -1 (la méthode passe
+   alors par le service)."
+  Src := 0.
+  Pos := 0.
+  End := 0.
+  TokP := 0.
+  TokN := 0.
+  Err := 0.
+  Labels := 0.
+  LabN := 0.
+  LabCap := 0.
+  Binds := 0.
+  BN := 0.
+  Stk := 0.
+  Sp := 0.
+  Heap := 0.
+  HeapEnd := 0.
+  NLocals := 0.
+  Tab := 0.
+  N := 0.
+  Cap := 0.
+  Origin := 0.
+  Body := 0.
+  Code := 0.
+  "--- nœuds : genre, a, b, c, d, liste (genres et champs de src/lang/lc/20-analyze.lisp)"
+  "arène de la traduction : morceaux pris dans l''arène ouverte (ralloc), pointeur qui avance"
+  SysRtAsm class >> alloc: n [
+    | p m |
+    Heap + n > HeapEnd ifTrue: [
+      m := n < 65536 ifTrue: [65536] ifFalse: [n].
+      Heap := SysRtBase ralloc: m.
+      HeapEnd := Heap + m].
+    p := Heap.
+    Heap := Heap + n.
+    ^p
+  ]
+  "liste : [n][éléments…], les éléments empilés depuis mark (pile des listes en cours)"
+  SysRtAsm class >> listFrom: mark [
+    | n v |
+    n := Sp - mark.
+    v := self alloc: 8 * (n + 1).
+    Memory at: v put: n.
+    SysRtBase memcpy: v + 8 src: Stk + (8 * mark) n: 8 * n.
+    Sp := mark.
+    ^v
+  ]
+  SysRtAsm class >> stkPush: x [
+    Sp >= 4096 ifTrue: [^self fail].
+    Memory at: Stk + (8 * Sp) put: x.
+    Sp := Sp + 1.
+    ^0
+  ]
+  SysRtAsm class >> node: k a: a b: b c: c [
+    | e |
+    e := self alloc: 48.
+    Memory at: e put: k.
+    Memory at: e + 8 put: a.
+    Memory at: e + 16 put: b.
+    Memory at: e + 24 put: c.
+    Memory at: e + 32 put: 0.
+    Memory at: e + 40 put: 0.
+    ^e
+  ]
+  SysRtAsm class >> node: k xs: xs [
+    | e |
+    e := self node: k a: 0 b: 0 c: 0.
+    Memory at: e + 40 put: xs.
+    ^e
+  ]
+  SysRtAsm class >> set: e a: v [
+    Memory at: e + 8 put: v.
+    ^e
+  ]
+  SysRtAsm class >> minInt [ ^1 << 63 ]
+  SysRtAsm class >> int: v [ ^self node: 2 a: v b: 0 c: 0 ]
+  SysRtAsm class >> ek: e [ ^Memory at: e ]
+  SysRtAsm class >> ea: e [ ^Memory at: e + 8 ]
+  SysRtAsm class >> eb: e [ ^Memory at: e + 16 ]
+  SysRtAsm class >> ec: e [ ^Memory at: e + 24 ]
+  SysRtAsm class >> ed: e [ ^Memory at: e + 32 ]
+  SysRtAsm class >> exs: e [ ^Memory at: e + 40 ]
+  SysRtAsm class >> len: v [ ^Memory at: v ]
+  SysRtAsm class >> at: v i: i [ ^Memory at: v + 8 + (8 * i) ]
+  SysRtAsm class >> isInt: e v: v [ ^(Memory at: e) = 2 and: [(Memory at: e + 8) = v] ]
+  SysRtAsm class >> isInt: e [ ^(Memory at: e) = 2 ]
+  SysRtAsm class >> fail [
+    Err := 1.
+    ^0
+  ]
+  "--- table des symboles (adressage ouvert, 1024 cases de 3 mots : texte, longueur, valeur) :
+   fonctions du runtime (entrée × 4), globales (adresse × 4 + 1), mots des formes (code × 4 + 2)"
+  SysRtAsm class >> slotOf: p n: n [
+    | i s done |
+    i := (Memory hash: p count: n) bitAnd: 1023.
+    s := 0.
+    done := 0.
+    [done = 0] whileTrue: [
+      s := Tab + (24 * i).
+      ((Memory at: s) = 0 or: [(Memory at: s + 8) = n and: [(Memory compare: (Memory at: s) with: p count: n) = 0]])
+        ifTrue: [done := 1]
+        ifFalse: [i := (i + 1) bitAnd: 1023]].
+    ^s
+  ]
+  SysRtAsm class >> put: str v: v [
+    | s n |
+    n := Memory stringLength: str.
+    s := self slotOf: str n: n.
+    Memory at: s put: str.
+    Memory at: s + 8 put: n.
+    Memory at: s + 16 put: v.
+    ^0
+  ]
+  SysRtAsm class >> fn: str at: a [ ^self put: str v: a * 4 ]
+  SysRtAsm class >> global: str at: a [ ^self put: str v: a * 4 + 1 ]
+  SysRtAsm class >> word: str code: k [ ^self put: str v: k * 4 + 2 ]
+  "codes des mots : 1 set!, 2 if, 3 cond, 4 while, 5 begin, 6 let, 7 and, 8 or, 9 not, 10 return,
+   11 load, 12 store, 13 sti, 14 cli, 15 irq-wanted, 16 define, 17 else, 18 u8 ; 20 + rang d''une
+   opération binaire (lc-binop-syms : + - * / mod & | ^ << >> >>> = != > >= < <=) ; 40 + rang d''une
+   opération avec dépassement (+? -? *?)"
+  SysRtAsm class >> table [
+    Tab ifTrue: [^Tab].
+    Tab := SysRtBase xmalloc: 24 * 1024.
+    Stk := SysRtBase xmalloc: 8 * 4096.
+    Binds := SysRtBase xmalloc: 8 * 4096.
+    self word: ''set!'' code: 1.
+    self word: ''if'' code: 2.
+    self word: ''cond'' code: 3.
+    self word: ''while'' code: 4.
+    self word: ''begin'' code: 5.
+    self word: ''let'' code: 6.
+    self word: ''and'' code: 7.
+    self word: ''or'' code: 8.
+    self word: ''not'' code: 9.
+    self word: ''return'' code: 10.
+    self word: ''load'' code: 11.
+    self word: ''store'' code: 12.
+    self word: ''sti'' code: 13.
+    self word: ''cli'' code: 14.
+    self word: ''irq-wanted'' code: 15.
+    self word: ''define'' code: 16.
+    self word: ''else'' code: 17.
+    self word: ''u8'' code: 18.
+    self word: ''+'' code: 20.
+    self word: ''-'' code: 21.
+    self word: ''*'' code: 22.
+    self word: ''/'' code: 23.
+    self word: ''mod'' code: 24.
+    self word: ''&'' code: 25.
+    self word: ''|'' code: 26.
+    self word: ''^'' code: 27.
+    self word: ''<<'' code: 28.
+    self word: ''>>'' code: 29.
+    self word: ''>>>'' code: 30.
+    self word: ''='' code: 31.
+    self word: ''!='' code: 32.
+    self word: ''>'' code: 33.
+    self word: ''>='' code: 34.
+    self word: ''<'' code: 35.
+    self word: ''<='' code: 36.
+    self word: ''+?'' code: 40.
+    self word: ''-?'' code: 41.
+    self word: ''*?'' code: 42.
+    self fn: ''stjit-send!'' at: (Lisp addressOf: ''stjit-send!'').
+    self fn: ''stjit-special!'' at: (Lisp addressOf: ''stjit-special!'').
+    self fn: ''stjit-nonbool!'' at: (Lisp addressOf: ''stjit-nonbool!'').
+    self fn: ''stjit-int-slow!'' at: (Lisp addressOf: ''stjit-int-slow!'').
+    self fn: ''stjit-zone'' at: (Lisp addressOf: ''stjit-zone'').
+    self fn: ''finish-return!'' at: (Lisp addressOf: ''finish-return!'').
+    self fn: ''gc-check!'' at: (Lisp addressOf: ''gc-check!'').
+    self fn: ''oop-alloc'' at: (Lisp addressOf: ''oop-alloc'').
+    self fn: ''oop-class'' at: (Lisp addressOf: ''oop-class'').
+    self fn: ''wb-at!'' at: (Lisp addressOf: ''wb-at!'').
+    self fn: ''fwd-same?'' at: (Lisp addressOf: ''fwd-same?'').
+    self fn: ''barrier-hit!'' at: (Lisp addressOf: ''barrier-hit!'').
+    self fn: ''ctx-touch!'' at: (Lisp addressOf: ''ctx-touch!'').
+    self fn: ''ctx-escape-chain!'' at: (Lisp addressOf: ''ctx-escape-chain!'').
+    self fn: ''op-h-return-home'' at: (Lisp addressOf: ''op-h-return-home'').
+    self fn: ''opt-ivar-at'' at: (Lisp addressOf: ''opt-ivar-at'').
+    self fn: ''opt-ivar-at-put!'' at: (Lisp addressOf: ''opt-ivar-at-put!'').
+    self fn: ''prim-int'' at: (Lisp addressOf: ''prim-int'').
+    self global: ''ip-ctx'' at: (Lisp addressOf: ''ip-ctx'').
+    self global: ''ip-pc'' at: (Lisp addressOf: ''ip-pc'').
+    self global: ''ip-sp'' at: (Lisp addressOf: ''ip-sp'').
+    self global: ''ip-lits'' at: (Lisp addressOf: ''ip-lits'').
+    self global: ''ip-jit'' at: (Lisp addressOf: ''ip-jit'').
+    self global: ''gc-moves'' at: (Lisp addressOf: ''gc-moves'').
+    self global: ''stjit-arena'' at: (Lisp addressOf: ''stjit-arena'').
+    self global: ''prof-on'' at: (Lisp addressOf: ''prof-on'').
+    self global: ''prof-counting'' at: (Lisp addressOf: ''prof-counting'').
+    self global: ''step-proc'' at: (Lisp addressOf: ''step-proc'').
+    self global: ''fwd-live'' at: (Lisp addressOf: ''fwd-live'').
+    self global: ''mc-epoch'' at: (Lisp addressOf: ''mc-epoch'').
+    self global: ''sp-cache'' at: (Lisp addressOf: ''sp-cache'').
+    self global: ''st-nil'' at: (Lisp addressOf: ''st-nil'').
+    self global: ''st-true'' at: (Lisp addressOf: ''st-true'').
+    self global: ''st-false'' at: (Lisp addressOf: ''st-false'').
+    self global: ''cls-smallint'' at: (Lisp addressOf: ''cls-smallint'').
+    self global: ''cls-smallfloat'' at: (Lisp addressOf: ''cls-smallfloat'').
+    self global: ''cls-block'' at: (Lisp addressOf: ''cls-block'').
+    ^Tab
+  ]
+  "valeur du jeton courant dans la table, ou -1 ; une fonction redéfinie à chaud depuis la table
+   (dépendants d un invariant rompu : le profileur recompile stjit-send!) a son ancienne entrée
+   changée en saut vers la nouvelle : le service appelle la nouvelle, l émetteur direct aussi"
+  SysRtAsm class >> lookup [
+    | s v b |
+    s := self slotOf: TokP n: TokN.
+    (Memory at: s) = 0 ifTrue: [^-1].
+    v := Memory at: s + 16.
+    (v bitAnd: 3) = 0 ifFalse: [^v].
+    b := SysRtBase rsbNew.
+    SysRtBase sbInt: b n: (v quo: 4).
+    SysRtBase sbPutc: b c: 32.
+    SysRtBase sbInt: b n: 1.
+    (Sys op: 62 p1: (SysRtBase sbStr: b) l1: (SysRtBase sbLen: b) p2: 0 l2: 0) = 1 ifFalse: [^v].
+    b := SysRtBase ralloc: 24.
+    Sys op: 21 p1: b l1: 24 p2: 0 l2: 0.
+    (Memory at: b) = 44 ifTrue: [^(Memory at: b + 8) * 4].
+    ^v
+  ]
+  "code du jeton s''il est un mot des formes, sinon 0"
+  SysRtAsm class >> wordCode [
+    | v |
+    v := self lookup.
+    (v >= 0 and: [(v bitAnd: 3) = 2]) ifTrue: [^v >> 2].
+    ^0
+  ]
+  "--- lecture (le texte finit par un octet nul ; blancs : les octets de 1 à 32)"
+  SysRtAsm class >> skip [
+    | p c |
+    p := Src + Pos.
+    c := Memory u8At: p.
+    [c <= 32 and: [c > 0]] whileTrue: [p := p + 1. c := Memory u8At: p].
+    Pos := p - Src.
+    ^c
+  ]
+  SysRtAsm class >> token [
+    | p c |
+    self skip.
+    TokP := Src + Pos.
+    p := TokP.
+    c := Memory u8At: p.
+    [c > 41 or: [c > 32 and: [c < 40]]] whileTrue: [p := p + 1. c := Memory u8At: p].
+    TokN := p - TokP.
+    Pos := p - Src.
+    ^TokN
+  ]
+  SysRtAsm class >> open [
+    self skip = 40 ifFalse: [^self fail].
+    Pos := Pos + 1.
+    ^0
+  ]
+  SysRtAsm class >> close [
+    self skip = 41 ifFalse: [^self fail].
+    Pos := Pos + 1.
+    ^0
+  ]
+  SysRtAsm class >> isClosing [
+    | c |
+    c := self skip.
+    ^c = 41 or: [c = 0]
+  ]
+  SysRtAsm class >> expr [
+    | c |
+    Err ifTrue: [^0].
+    c := self skip.
+    c = 40 ifTrue: [Pos := Pos + 1. ^self form].
+    (c = 41 or: [c = 0]) ifTrue: [^self fail].
+    self token.
+    ^self atom
+  ]
+  "expressions jusqu''à la parenthèse fermante (consommée)"
+  SysRtAsm class >> exprs [
+    | mark |
+    mark := Sp.
+    [Err = 0 and: [self isClosing not]] whileTrue: [self stkPush: self expr].
+    self close.
+    ^self listFrom: mark
+  ]
+  SysRtAsm class >> isDigit: c [ ^c >= 48 and: [c <= 57] ]
+  SysRtAsm class >> atom [
+    | i n neg c |
+    i := 0.
+    neg := false.
+    ((Memory u8At: TokP) = 45 and: [TokN > 1]) ifTrue: [neg := true. i := 1].
+    (self isDigit: (Memory u8At: TokP + i)) ifFalse: [^self var].
+    n := 0.
+    [i < TokN] whileTrue: [
+      c := Memory u8At: TokP + i.
+      (self isDigit: c) ifFalse: [^self fail].
+      n := neg ifTrue: [n * 10 - (c - 48)] ifFalse: [n * 10 + (c - 48)].
+      i := i + 1].
+    ^self int: n
+  ]
+  "liaisons locales : dans la table (valeur case × 4 + 3) ; chaque liaison note dans Binds la case de
+   la table et son contenu d''avant (4 mots), remis à la sortie de la portée"
+  SysRtAsm class >> var [
+    | v |
+    v := self lookup.
+    v < 0 ifTrue: [^self fail].
+    (v bitAnd: 3) = 3 ifTrue: [^self node: 9 a: 0 b: v >> 2 c: 0].
+    (v bitAnd: 3) = 1 ifTrue: [^self node: 9 a: 1 b: v >> 5 c: 0].
+    ^self fail
+  ]
+  "liaison du nom du jeton dans la portée qui commence à mark (réutilisée si elle y est déjà)"
+  SysRtAsm class >> bind: mark [
+    | s i r |
+    s := self slotOf: TokP n: TokN.
+    i := mark.
+    [i < BN] whileTrue: [
+      (Memory at: Binds + (8 * i)) = s ifTrue: [^(Memory at: s + 16) >> 2].
+      i := i + 4].
+    BN + 4 > 4096 ifTrue: [^self fail].
+    Memory at: Binds + (8 * BN) put: s.
+    Memory at: Binds + (8 * BN) + 8 put: (Memory at: s).
+    Memory at: Binds + (8 * BN) + 16 put: (Memory at: s + 8).
+    Memory at: Binds + (8 * BN) + 24 put: (Memory at: s + 16).
+    BN := BN + 4.
+    r := NLocals.
+    NLocals := NLocals + 1.
+    Memory at: s put: TokP.
+    Memory at: s + 8 put: TokN.
+    Memory at: s + 16 put: r * 4 + 3.
+    ^r
+  ]
+  "liaisons défaites jusqu''à mark, de la dernière à la première"
+  SysRtAsm class >> unbindTo: mark [
+    | s |
+    [BN > mark] whileTrue: [
+      BN := BN - 4.
+      s := Memory at: Binds + (8 * BN).
+      Memory at: s put: (Memory at: Binds + (8 * BN) + 8).
+      Memory at: s + 8 put: (Memory at: Binds + (8 * BN) + 16).
+      Memory at: s + 16 put: (Memory at: Binds + (8 * BN) + 24)].
+    ^0
+  ]
+  "--- formes (après la parenthèse ouvrante)"
+  SysRtAsm class >> form [
+    | v k x c t e |
+    self token = 0 ifTrue: [^self fail].
+    v := self lookup.
+    v < 0 ifTrue: [^self fail].
+    (v bitAnd: 3) = 0 ifTrue: [^self set: (self node: 42 xs: self exprs) a: v >> 2].
+    (v bitAnd: 3) = 2 ifFalse: [^self fail].
+    k := v >> 2.
+    (k >= 20 and: [k <= 36]) ifTrue: [^self binForm: k - 20].
+    (k >= 40 and: [k <= 42]) ifTrue: [
+      x := self expr.
+      t := self expr.
+      e := self expr.
+      self close.
+      c := self node: 20 a: k - 40 b: x c: t.
+      Memory at: c + 32 put: e.
+      ^c].
+    k caseOf: {
+      [1] -> [^self setForm].
+      [11] -> [t := self type. x := self expr. self close. ^self node: 21 a: t b: x c: 0].
+      [2] -> [
+        c := self expr.
+        t := self expr.
+        e := self isClosing ifTrue: [0] ifFalse: [self expr].
+        self close.
+        ^self node: 12 a: c b: t c: e].
+      [5] -> [^self node: 14 xs: self exprs].
+      [12] -> [t := self type. x := self expr. e := self expr. self close. ^self node: 22 a: t b: x c: e].
+      [10] -> [
+        x := self isClosing ifTrue: [0] ifFalse: [self expr].
+        self close.
+        ^self node: 44 a: x b: 0 c: 0].
+      [6] -> [^self letForm].
+      [7] -> [^self node: 15 xs: self exprs].
+      [8] -> [^self node: 16 xs: self exprs].
+      [9] -> [x := self expr. self close. ^self node: 17 a: x b: 0 c: 0].
+      [3] -> [^self condForm].
+      [4] -> [c := self expr. ^self set: (self node: 13 xs: self exprs) a: c].
+      [13] -> [self close. ^self node: 30 a: 0 b: 0 c: 0].
+      [14] -> [self close. ^self node: 31 a: 0 b: 0 c: 0].
+      [15] -> [self close. ^self set: (self node: 41 xs: (self listFrom: Sp)) a: 26]}.
+    ^self fail
+  ]
+  SysRtAsm class >> setForm [
+    | i v |
+    self token.
+    i := self lookup.
+    i < 0 ifTrue: [^self fail].
+    (i bitAnd: 3) = 3 ifTrue: [v := self expr. self close. ^self node: 11 a: 0 b: i >> 2 c: v].
+    (i bitAnd: 3) = 1 ifFalse: [^self fail].
+    v := self expr.
+    self close.
+    ^self node: 11 a: 1 b: i >> 5 c: v
+  ]
+  "(cond (test corps…) … (else corps…)) : des if imbriqués, comme lc-cond"
+  SysRtAsm class >> condForm [
+    | mark p r k acc n |
+    mark := Sp.
+    [Err = 0 and: [self isClosing not]] whileTrue: [
+      self open.
+      p := Pos.
+      r := 0.
+      (self skip ~= 40 and: [self token > 0 and: [self wordCode = 17]]) ifFalse: [Pos := p. r := self expr].
+      self stkPush: r.
+      self stkPush: (self node: 14 xs: self exprs)].
+    self close.
+    Err ifTrue: [^0].
+    n := (Sp - mark) >> 1.
+    n = 0 ifTrue: [^self fail].
+    k := n - 1.
+    acc := 0.
+    [k >= 0] whileTrue: [
+      r := Memory at: Stk + (8 * (mark + (2 * k))).
+      p := Memory at: Stk + (8 * (mark + (2 * k) + 1)).
+      acc := r ~= 0 ifTrue: [self node: 12 a: r b: p c: acc] ifFalse: [p].
+      k := k - 1].
+    Sp := mark.
+    ^acc
+  ]
+  "(let ((nom valeur)…) corps…) : valeurs lues dans la portée englobante, puis liées dans l''ordre"
+  SysRtAsm class >> letForm [
+    | mark mark2 nb i body bmark k |
+    mark := Sp.
+    self open.
+    [Err = 0 and: [self isClosing not]] whileTrue: [
+      self open.
+      self token = 0 ifTrue: [self fail].
+      self stkPush: TokP.
+      self stkPush: TokN.
+      self stkPush: self expr.
+      self close].
+    self close.
+    Err ifTrue: [^0].
+    nb := (Sp - mark) quo: 3.
+    bmark := BN.
+    mark2 := Sp.
+    i := 0.
+    [i < nb] whileTrue: [
+      k := Stk + (8 * (mark + (3 * i))).
+      TokP := Memory at: k.
+      TokN := Memory at: k + 8.
+      self stkPush: (self node: 11 a: 0 b: (self bind: bmark) c: (Memory at: k + 16)).
+      i := i + 1].
+    body := self exprs.
+    i := 0.
+    [i < (self len: body)] whileTrue: [self stkPush: (self at: body i: i). i := i + 1].
+    self unbindTo: bmark.
+    body := self listFrom: mark2.
+    Sp := mark.
+    ^self node: 14 xs: body
+  ]
+  "type facultatif de load et store : u8, sinon un mot (i64)"
+  SysRtAsm class >> type [
+    | p |
+    p := Pos.
+    (self skip ~= 40 and: [self token > 0 and: [self wordCode = 18]]) ifTrue: [^1].
+    Pos := p.
+    ^6
+  ]
+  "(op x…) : de gauche à droite ; sans argument l''élément neutre, (- x) la négation"
+  SysRtAsm class >> binForm: op [
+    | xs n r j |
+    xs := self exprs.
+    n := self len: xs.
+    n = 0 ifTrue: [
+      op = 2 ifTrue: [^self int: 1].
+      op = 5 ifTrue: [^self int: -1].
+      op = 1 ifTrue: [^self fail].
+      ^self int: 0].
+    n = 1 ifTrue: [
+      op = 1 ifTrue: [^self node: 18 a: (self at: xs i: 0) b: 0 c: 0].
+      ^self at: xs i: 0].
+    r := self at: xs i: 0.
+    j := 1.
+    [j < n] whileTrue: [r := self node: 19 a: op b: r c: (self at: xs i: j). j := j + 1].
+    ^r
+  ]
+  "(define (stjit-fN) corps…) suivi du nom : le corps"
+  SysRtAsm class >> read [
+    self open.
+    self token.
+    self wordCode = 16 ifFalse: [^self fail].
+    self open.
+    self token.
+    self close.
+    Body := self exprs.
+    ^Body
+  ]
+  "--- pliage des constantes (src/lang/lc/30-opt.lisp, lc-fold)"
+  "1 et la valeur dans Code, ou 0 (dépassement, division par 0, décalage trop grand : reste une
+   erreur à l''exécution) ; / et mod du Lisp : quo: et rem:"
+  SysRtAsm class >> eval: op a: a b: b [
+    | over |
+    over := 0.
+    op = 0 ifTrue: [Code := (a + b) ifOverflow: [over := 1. 0]. ^over = 0].
+    op = 1 ifTrue: [Code := (a - b) ifOverflow: [over := 1. 0]. ^over = 0].
+    op = 2 ifTrue: [Code := (a * b) ifOverflow: [over := 1. 0]. ^over = 0].
+    (op = 3 or: [op = 4]) ifTrue: [
+      (b = 0 or: [a = self minInt and: [b = -1]]) ifTrue: [^false].
+      Code := op = 3 ifTrue: [a quo: b] ifFalse: [a rem: b].
+      ^true].
+    op = 5 ifTrue: [Code := a bitAnd: b. ^true].
+    op = 6 ifTrue: [Code := a bitOr: b. ^true].
+    op = 7 ifTrue: [Code := a bitXor: b. ^true].
+    (op = 8 or: [op = 9 or: [op = 10]]) ifTrue: [
+      (b < 0 or: [b >= 64]) ifTrue: [^false].
+      Code := op = 8 ifTrue: [a << b] ifFalse: [op = 9 ifTrue: [a >> b] ifFalse: [a >>> b]].
+      ^true].
+    Code := ((op = 11 and: [a = b]) or: [(op = 12 and: [a ~= b]) or: [(op = 13 and: [a > b]) or: [(op = 14 and: [a >= b])
+      or: [(op = 15 and: [a < b]) or: [op = 16 and: [a <= b]]]]]]) ifTrue: [1] ifFalse: [0].
+    ^true
+  ]
+  SysRtAsm class >> isNeutral: op [ ^op = 0 or: [op = 1 or: [op = 6 or: [op = 7 or: [op = 8 or: [op = 9 or: [op = 10]]]]]] ]
+  SysRtAsm class >> foldBin: e [
+    | op x y ia |
+    op := self ea: e.
+    x := self eb: e.
+    y := self ec: e.
+    ((self isInt: x) and: [self isInt: y]) ifTrue: [
+      (self eval: op a: (self ea: x) b: (self ea: y)) ifTrue: [^self int: Code].
+      ^0].
+    ((self isInt: y v: 0) and: [self isNeutral: op]) ifTrue: [^x].
+    ((self isInt: y v: 1) and: [op = 2 or: [op = 3]]) ifTrue: [^x].
+    ((self isInt: x v: 0) and: [op = 0 or: [op = 6 or: [op = 7]]]) ifTrue: [^y].
+    ((self isInt: x v: 1) and: [op = 2]) ifTrue: [^y].
+    ((self isInt: x) and: [op = 0]) ifTrue: [^self node: 19 a: 0 b: y c: (self int: (self ea: x))].
+    ((self isInt: y) and: [op = 1]) ifTrue: [
+      (self ea: y) = self minInt ifTrue: [^0].
+      ^self node: 19 a: 0 b: x c: (self int: 0 - (self ea: y))].
+    ((self ek: x) = 19 and: [(self ea: x) = 0 and: [(self isInt: y) and: [op = 0]]]) ifTrue: [
+      ia := self ec: x.
+      ((self isInt: ia) and: [((self ea: ia) >= 0) = ((self ea: y) >= 0) and: [self eval: 0 a: (self ea: ia) b: (self ea: y)]])
+        ifTrue: [^self node: 19 a: 0 b: (self eb: x) c: (self int: Code)].
+      ^0].
+    ^0
+  ]
+  SysRtAsm class >> foldStep: e [
+    | a |
+    a := self ea: e.
+    (self ek: e) caseOf: {
+      [19] -> [^self foldBin: e].
+      [20] -> [
+        ((self isInt: (self eb: e)) and: [self isInt: (self ec: e)]) ifTrue: [
+          (self eval: a a: (self ea: (self eb: e)) b: (self ea: (self ec: e))) ifTrue: [^self int: Code].
+          ^self ed: e].
+        ^0].
+      [18] -> [((self isInt: a) and: [(self ea: a) ~= self minInt]) ifTrue: [^self int: 0 - (self ea: a)]. ^0].
+      [17] -> [(self isInt: a) ifTrue: [^self int: ((self ea: a) = 0 ifTrue: [1] ifFalse: [0])]. ^0].
+      [12] -> [
+        (self isInt: a v: 0) ifTrue: [(self ec: e) ~= 0 ifTrue: [^self ec: e]. ^self int: 0].
+        (self isInt: a) ifTrue: [^self eb: e].
+        ^0].
+      [13] -> [(self isInt: a v: 0) ifTrue: [^self int: 0]. ^0]}.
+    ^0
+  ]
+  SysRtAsm class >> foldAll: xs [
+    | i |
+    i := 0.
+    [i < (self len: xs)] whileTrue: [Memory at: xs + 8 + (8 * i) put: (self fold: (self at: xs i: i)). i := i + 1].
+    ^xs
+  ]
+  "enfants pliés d''abord (dans l''ordre de lc-nchild), puis le nœud, tant qu''il se replie"
+  SysRtAsm class >> fold: e [
+    | new |
+    (self ek: e) caseOf: {
+      [11] -> [Memory at: e + 24 put: (self fold: (self ec: e))].
+      [#(17 18)] -> [Memory at: e + 8 put: (self fold: (self ea: e))].
+      [44] -> [(self ea: e) ~= 0 ifTrue: [Memory at: e + 8 put: (self fold: (self ea: e))]].
+      [21] -> [Memory at: e + 16 put: (self fold: (self eb: e))].
+      [12] -> [
+        Memory at: e + 8 put: (self fold: (self ea: e)).
+        Memory at: e + 16 put: (self fold: (self eb: e)).
+        (self ec: e) ~= 0 ifTrue: [Memory at: e + 24 put: (self fold: (self ec: e))]].
+      [13] -> [
+        Memory at: e + 8 put: (self fold: (self ea: e)).
+        self foldAll: (self exs: e)].
+      [#(14 15 16 41 42)] -> [self foldAll: (self exs: e)].
+      [#(19 22)] -> [
+        Memory at: e + 16 put: (self fold: (self eb: e)).
+        Memory at: e + 24 put: (self fold: (self ec: e))].
+      [20] -> [
+        Memory at: e + 16 put: (self fold: (self eb: e)).
+        Memory at: e + 24 put: (self fold: (self ec: e)).
+        Memory at: e + 32 put: (self fold: (self ed: e))]}.
+    new := self foldStep: e.
+    new ifTrue: [^self fold: new].
+    ^e
+  ]
+  "--- génération (src/lang/lc/40-codegen.lisp) : code rangé en quatre vecteurs (opcode, a, b,
+   à résoudre : 1 = a est une étiquette)"
+  SysRtAsm class >> here [ ^N ]
+  SysRtAsm class >> emit: op a: a b: b [
+    | p q |
+    24 * (N + 1) > Cap ifTrue: [
+      q := self alloc: 2 * Cap.
+      SysRtBase memcpy: q src: Code n: 24 * N.
+      Code := q.
+      Cap := 2 * Cap].
+    p := Code + (24 * N).
+    Memory at: p put: op.
+    Memory at: p + 8 put: a.
+    Memory at: p + 16 put: b.
+    N := N + 1.
+    ^0
+  ]
+  SysRtAsm class >> emit: op [ ^self emit: op a: 0 b: 0 ]
+  "saut (Jump, JmpIfTrue, JmpIfFalse) : son opérande est une étiquette, résolue à la fin"
+  SysRtAsm class >> emit: op to: label [ ^self emit: op a: label b: 0 ]
+  SysRtAsm class >> push: v [ ^self emit: 2 a: v b: 0 ]
+  SysRtAsm class >> fresh [
+    | q |
+    LabN = LabCap ifTrue: [
+      q := self alloc: 16 * LabCap.
+      SysRtBase memcpy: q src: Labels n: 8 * LabN.
+      Labels := q.
+      LabCap := 2 * LabCap].
+    LabN := LabN + 1.
+    ^LabN - 1
+  ]
+  SysRtAsm class >> place: label [ ^Memory at: Labels + (8 * label) put: N ]
+  "opcodes par rang : opération binaire, avec dépassement, lecture et écriture par type"
+  SysRtAsm class >> binOpcode: op [
+    op <= 4 ifTrue: [^22 + op].
+    op <= 7 ifTrue: [^26 + op].
+    ^27 + op
+  ]
+  SysRtAsm class >> loadOpcode: ty [ ty = 1 ifTrue: [^53]. ^51 ]
+  SysRtAsm class >> storeOpcode: ty [ ty = 1 ifTrue: [^59]. ^52 ]
+  SysRtAsm class >> isVoid: e [
+    | k |
+    k := self ek: e.
+    ^k = 22 or: [k = 30 or: [k = 31]]
+  ]
+  SysRtAsm class >> genVoid: e [
+    | k |
+    k := self ek: e.
+    k = 30 ifTrue: [^self emit: 10].
+    k = 31 ifTrue: [^self emit: 11].
+    self genExpr: (self eb: e).
+    self genExpr: (self ec: e).
+    ^self emit: (self storeOpcode: (self ea: e))
+  ]
+  SysRtAsm class >> genEach: xs [
+    | i |
+    i := 0.
+    [i < (self len: xs)] whileTrue: [self genEffect: (self at: xs i: i). i := i + 1].
+    ^0
+  ]
+  SysRtAsm class >> genAll: xs [
+    | i |
+    i := 0.
+    [i < (self len: xs)] whileTrue: [self genExpr: (self at: xs i: i). i := i + 1].
+    ^0
+  ]
+  SysRtAsm class >> genSeq: xs [
+    | i n |
+    n := self len: xs.
+    n = 0 ifTrue: [^self push: 0].
+    i := 0.
+    [i < (n - 1)] whileTrue: [self genEffect: (self at: xs i: i). i := i + 1].
+    ^self genExpr: (self at: xs i: n - 1)
+  ]
+  "pour le seul effet : rien ne reste sur la pile"
+  SysRtAsm class >> genEffect: e [
+    | end els start |
+    (self ek: e) caseOf: {
+      [2] -> [^0].
+      [11] -> [
+        (self ea: e) = 0 ifTrue: [self genExpr: (self ec: e). ^self emit: 50 a: (self eb: e) b: 0].
+        self push: (self eb: e) * 8.
+        self genExpr: (self ec: e).
+        ^self emit: 52].
+      [12] -> [
+        end := self fresh.
+        (self ec: e) ~= 0
+          ifTrue: [
+            els := self fresh.
+            self jumpIfFalse: (self ea: e) to: els.
+            self genEffect: (self eb: e).
+            self emit: 44 to: end.
+            self place: els.
+            self genEffect: (self ec: e)]
+          ifFalse: [
+            self jumpIfFalse: (self ea: e) to: end.
+            self genEffect: (self eb: e)].
+        ^self place: end].
+      [14] -> [^self genEach: (self exs: e)].
+      [13] -> [
+        start := self fresh.
+        end := self fresh.
+        self place: start.
+        self jumpIfFalse: (self ea: e) to: end.
+        self genEach: (self exs: e).
+        self emit: 44 to: start.
+        ^self place: end].
+      [#(22 30 31)] -> [^self genVoid: e]}.
+    self genExpr: e.
+    ^self emit: 3
+  ]
+  SysRtAsm class >> genExpr: e [
+    | els end |
+    (self ek: e) caseOf: {
+      [2] -> [^self push: (self ea: e)].
+      [9] -> [
+        (self ea: e) = 0 ifTrue: [^self emit: 49 a: (self eb: e) b: 0].
+        self push: (self eb: e) * 8.
+        ^self emit: 51].
+      [#(11 13)] -> [self genEffect: e. ^self push: 0].
+      [12] -> [
+        els := self fresh.
+        end := self fresh.
+        self jumpIfFalse: (self ea: e) to: els.
+        self genExpr: (self eb: e).
+        self emit: 44 to: end.
+        self place: els.
+        (self ec: e) ~= 0 ifTrue: [self genExpr: (self ec: e)] ifFalse: [self push: 0].
+        ^self place: end].
+      [14] -> [^self genSeq: (self exs: e)].
+      [15] -> [^self shortCircuit: (self exs: e) and: true].
+      [16] -> [^self shortCircuit: (self exs: e) and: false].
+      [17] -> [self genExpr: (self ea: e). ^self emit: 34].
+      [18] -> [self genExpr: (self ea: e). ^self emit: 27].
+      [20] -> [
+        "a b op_ovf → résultat drapeau ; drapeau faux : le résultat reste, sinon le repli"
+        self genExpr: (self eb: e).
+        self genExpr: (self ec: e).
+        self emit: 28 + (self ea: e).
+        end := self fresh.
+        self emit: 46 to: end.
+        self emit: 3.
+        self genExpr: (self ed: e).
+        ^self place: end].
+      [19] -> [
+        self genExpr: (self eb: e).
+        self genExpr: (self ec: e).
+        ^self emit: (self binOpcode: (self ea: e))].
+      [21] -> [self genExpr: (self eb: e). ^self emit: (self loadOpcode: (self ea: e))].
+      [#(22 30 31)] -> [self genVoid: e. ^self push: 0].
+      [41] -> [self genAll: (self exs: e). ^self emit: 93].
+      [42] -> [self genAll: (self exs: e). ^self emit: 74 a: (self ea: e) b: (self len: (self exs: e))]}.
+    "return"
+    (self ea: e) ~= 0 ifTrue: [self genExpr: (self ea: e)] ifFalse: [self push: 0].
+    ^self emit: 75 a: 1 b: 0
+  ]
+  "saute à target si c est fausse ; and, or, not et littéraux deviennent des sauts"
+  SysRtAsm class >> jumpIfFalse: c to: target [
+    | k xs i ok n |
+    k := self ek: c.
+    (self isInt: c v: 0) ifTrue: [^self emit: 44 to: target].
+    k = 2 ifTrue: [^0].
+    k = 17 ifTrue: [^self jumpIfTrue: (self ea: c) to: target].
+    k = 15 ifTrue: [
+      xs := self exs: c.
+      i := 0.
+      [i < (self len: xs)] whileTrue: [self jumpIfFalse: (self at: xs i: i) to: target. i := i + 1].
+      ^0].
+    k = 16 ifTrue: [
+      xs := self exs: c.
+      n := self len: xs.
+      n = 0 ifTrue: [^self emit: 44 to: target].
+      ok := self fresh.
+      i := 0.
+      [i < (n - 1)] whileTrue: [self jumpIfTrue: (self at: xs i: i) to: ok. i := i + 1].
+      self jumpIfFalse: (self at: xs i: n - 1) to: target.
+      ^self place: ok].
+    self genExpr: c.
+    ^self emit: 46 to: target
+  ]
+  "saute à target si c est vraie"
+  SysRtAsm class >> jumpIfTrue: c to: target [
+    | k xs i fail n |
+    k := self ek: c.
+    (self isInt: c v: 0) ifTrue: [^0].
+    k = 2 ifTrue: [^self emit: 44 to: target].
+    k = 17 ifTrue: [^self jumpIfFalse: (self ea: c) to: target].
+    k = 16 ifTrue: [
+      xs := self exs: c.
+      i := 0.
+      [i < (self len: xs)] whileTrue: [self jumpIfTrue: (self at: xs i: i) to: target. i := i + 1].
+      ^0].
+    k = 15 ifTrue: [
+      xs := self exs: c.
+      n := self len: xs.
+      n = 0 ifTrue: [^self emit: 44 to: target].
+      fail := self fresh.
+      i := 0.
+      [i < (n - 1)] whileTrue: [self jumpIfFalse: (self at: xs i: i) to: fail. i := i + 1].
+      self jumpIfTrue: (self at: xs i: n - 1) to: target.
+      ^self place: fail].
+    self genExpr: c.
+    ^self emit: 45 to: target
+  ]
+  "and : première valeur nulle, sinon la dernière (1 si vide) ; or : première non nulle, sinon 0"
+  SysRtAsm class >> shortCircuit: xs and: isAnd [
+    | n end i |
+    n := self len: xs.
+    n = 0 ifTrue: [^self push: (isAnd ifTrue: [1] ifFalse: [0])].
+    end := self fresh.
+    i := 0.
+    [i < (n - 1)] whileTrue: [
+      self genExpr: (self at: xs i: i).
+      self emit: 4.
+      self emit: (isAnd ifTrue: [46] ifFalse: [45]) to: end.
+      self emit: 3.
+      i := i + 1].
+    self genExpr: (self at: xs i: n - 1).
+    ^self place: end
+  ]
+  "--- traduction : texte lu, plié, assemblé à l''origine donnée ; Code = instructions encodées
+   (24 octets chacune), rend leur nombre ou -1"
+  SysRtAsm class >> assemble: src n: n at: origin [
+    | i p op |
+    self table.
+    Src := src.
+    Pos := 0.
+    End := n.
+    Err := 0.
+    (Memory u8At: src + n) = 0 ifFalse: [^-1].
+    Heap := 0.
+    HeapEnd := 0.
+    Sp := 0.
+    BN := 0.
+    NLocals := 0.
+    LabN := 0.
+    LabCap := 256.
+    Labels := self alloc: 8 * LabCap.
+    self read.
+    self unbindTo: 0.
+    Err ifTrue: [^-1].
+    self foldAll: Body.
+    N := 0.
+    Cap := 24 * 256.
+    Code := self alloc: Cap.
+    NLocals > 0 ifTrue: [self emit: 47 a: NLocals b: 0].
+    self genSeq: Body.
+    self emit: 75 a: 1 b: 0.
+    i := 0.
+    [i < N] whileTrue: [
+      p := Code + (24 * i).
+      op := Memory at: p.
+      (op = 44 or: [op = 45 or: [op = 46]]) ifTrue: [Memory at: p + 8 put: origin + (Memory at: Labels + (8 * (Memory at: p + 8)))].
+      i := i + 1].
+    ^N
+  ]
+  "traduction ajoutée au code de la VM : son entrée, ou -1"
+  SysRtAsm class >> unit: src n: n [
+    <lisp: ''stjit-asm-unit''>
+    | old origin k r |
+    old := SysRtBase regionEnter.
+    origin := Sys op: 63 p1: 0 l1: 0 p2: 0 l2: 0.
+    k := self assemble: src n: n at: origin.
+    r := -1.
+    k > 0 ifTrue: [r := Sys op: 64 p1: Code l1: 24 * k p2: 0 l2: 0].
+    SysRtBase regionLeave: old.
+    (r >= 0 and: [r ~= origin]) ifTrue: [^-1].
+    ^r
+  ]
+  "vérification : la traduction que donne le service (entrée e) est celle de l''émetteur direct ;
+   1, 0 (différente) ou -1 (texte refusé)"
+  SysRtAsm class >> check: src n: n entry: e [
+    <lisp: ''stjit-asm-check''>
+    | old k r i b |
+    old := SysRtBase regionEnter.
+    k := self assemble: src n: n at: e.
+    r := -1.
+    k > 0 ifTrue: [
+      b := SysRtBase rsbNew.
+      SysRtBase sbInt: b n: e.
+      SysRtBase sbPutc: b c: 32.
+      SysRtBase sbInt: b n: k.
+      r := (Sys op: 62 p1: (SysRtBase sbStr: b) l1: (SysRtBase sbLen: b) p2: 0 l2: 0) = k ifTrue: [1] ifFalse: [0].
+      r = 1 ifTrue: [
+        b := SysRtBase ralloc: 24 * k.
+        Sys op: 21 p1: b l1: 24 * k p2: 0 l2: 0.
+        i := 0.
+        [i < (3 * k)] whileTrue: [(Memory at: b + (8 * i)) = (Memory at: Code + (8 * i)) ifFalse: [r := 0]. i := i + 1]]].
+    SysRtBase regionLeave: old.
+    ^r
+  ]
 ]' ]
 ]
 "requires: Array Character Dictionary LispEnvironment Object OrderedCollection Set SortedCollection String SysCompileError SysCompiler WriteStream"

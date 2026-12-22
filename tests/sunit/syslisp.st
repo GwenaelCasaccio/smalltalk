@@ -3,9 +3,6 @@
  traduite est défini dans le runtime, traduit, compilé, puis comparé à lui-même par l'oracle ; les
  fonctions de la feuille Unicode du runtime sont traduites et comparées sur toutes leurs entrées ;
  le réglage par module passe le runtime de l'une à l'autre version et revient."
-"cible de la sonde lookupMiss de miscWorkload:"
-Object subclass: SysLispProbeTarget [ ]
-
 TestCase subclass: SysLispTest [
   SysLispTest class >> defaultTimeoutMs [ ^120000 ]
   "compilateurs des modules du runtime migrés (étape 5), le temps d'un test : chacun garde ses
@@ -219,7 +216,7 @@ TestCase subclass: SysLispTest [
     <timeout: 3600000>
     | c defs before booted other name |
     c := self runtime.
-    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect #SysRtWorld #SysRtSched #SysRtInterp #SysRtJit #SysRtGc #SysRtMisc #SysRtBase).
+    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect #SysRtWorld #SysRtSched #SysRtInterp #SysRtJit #SysRtGc #SysRtMisc #SysRtBase #SysRtAsm).
     booted := SysRuntime isBooted.
     other := booted ifTrue: [#lisp] ifFalse: [#smalltalk].
     SysRuntime moduleNames do: [:m | (self expect: m -> (c modeOf: m)) to equal: m -> (booted ifTrue: [#smalltalk] ifFalse: [#lisp])].
@@ -562,10 +559,9 @@ TestCase subclass: SysLispTest [
     r add: (Lisp globalNamed: 'st-nil') object; add: (Lisp structNamed: 'vec') fieldNames.
     r add: (Lisp read: -8); add: (Lisp functionNamed: 'absente').
     r add: (Lisp functionsInFile: 'st/70-codegen.lisp') size.
-    "une méthode installée vide le cache des méthodes : la recherche qui suit manque toujours le cache
-     (3 printString y serait ou non selon les tests lancés avant, et les collectes)"
-    SysLispProbeTarget compile: 'probed ^3'.
-    ev := (RuntimeProbe on: #lookupMiss) during: [SysLispProbeTarget new perform: #probed].
+    "cache vidé d'abord : sinon l'envoi le trouve rempli par le passage de l'autre version, selon le
+     rythme (un faux écart sous la variante GC vérifié)"
+    ev := (RuntimeProbe on: #lookupMiss) during: [Lisp evaluate: '(mc-flush!)'. 3 perform: #printString].
     r add: ev isEmpty not.
     ^r asArray
   ]
@@ -733,6 +729,7 @@ TestCase subclass: SysLispTest [
     self lisp: '(define (tl-mix p n) (let ((x 0) (k 0)) (while (< k n) (set! x (^ (* 31 (& x 4294967295)) (load (+ p (* 8 k))))) (set! k (+ k 1))) x))'
   ]
   testRuntimeNumbersAgreeWithTheLisp [
+    <timeout: 3600000>
     | na nb cases |
     self setUpNumbers.
     na := '(+ 1 (mod i 24))'. nb := '(+ 1 (mod (>> i 5) 20))'.

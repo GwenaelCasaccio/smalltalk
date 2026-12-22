@@ -339,7 +339,9 @@ Object subclass: SysCompiler [
       tag == #send ifTrue: [| rcv |
         rcv := t at: 3.
         (rcv first == #builtin and: [(rcv at: 2) == #Lisp]) ifTrue: [
-          (((t at: 2) startsWith: 'call:') or: [(t at: 2) == #addressOf:]) ifTrue: [calls add: ((t at: 4) first at: 2)] ifFalse: [globals add: ((t at: 4) first at: 2)]].
+          "addressOf: : une fonction ou une globale"
+          (t at: 2) == #addressOf: ifTrue: [calls add: ((t at: 4) first at: 2). globals add: ((t at: 4) first at: 2)]
+            ifFalse: [((t at: 2) startsWith: 'call:') ifTrue: [calls add: ((t at: 4) first at: 2)] ifFalse: [globals add: ((t at: 4) first at: 2)]]].
         (rcv first == #self or: [rcv first == #module]) ifTrue: [| g |
           g := self functionCalledBy: t in: f module.
           (g notNil and: [(callees includes: g) not]) ifTrue: [callees add: g]]].
@@ -1271,10 +1273,12 @@ Object subclass: SysCompiler [
       a = (args size - 1) ifFalse: [^SysCompileError new signal: name , ' prend ' , a printString , ' arguments'].
       (args copyFrom: 2 to: args size) do: [:x | self value: x].
       ^self result: [self emit: #call with: name with: a] value: v].
-    "adresse d'une fonction du Lisp : pushFn par son nom, résolu au lien comme un appel"
+    "adresse d'une fonction du Lisp : pushFn par son nom, résolu au lien comme un appel ; d'une
+     globale : l'adresse de sa cellule (émetteur direct du JIT, SysRtAsm)"
     sel == #addressOf: ifTrue: [
-      (env arityOf: name) isNil ifTrue: [^SysCompileError new signal: 'fonction Lisp inconnue : ' , name].
-      v ifTrue: [self emit: #pushFn with: name]. ^self].
+      (env arityOf: name) notNil ifTrue: [v ifTrue: [self emit: #pushFn with: name]. ^self].
+      (env addressOf: name) isNil ifTrue: [^SysCompileError new signal: 'fonction ou globale Lisp inconnue : ' , name].
+      v ifTrue: [self emit: #pushGlobal with: name]. ^self].
     (env addressOf: name) isNil ifTrue: [^SysCompileError new signal: 'globale Lisp inconnue : ' , name].
     sel == #at: ifTrue: [v ifTrue: [self emit: #pushGlobal with: name; emit: #load]. ^self].
     (env isFolded: name) ifTrue: [^SysCompileError new signal: 'la globale Lisp ' , name , ' est pliée en constante dans le code Lisp'].
