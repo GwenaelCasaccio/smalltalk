@@ -1,12 +1,16 @@
 "un processus créé pendant une capture du Transcript (Workspace : ToolEval) n'en hérite pas : la
  capture n'est plus lue une fois finie ; il écrit là où l'on écrivait avant elle"
 Eval [
-  | done out w inner |
+  | done go out w inner |
   done := Semaphore new.
+  "le processus forké n'écrit qu'une fois la capture finie (go) : pas d'un délai, qu'une traduction
+   du JIT des méthodes (comptée en instructions) peut dépasser"
+  go := Semaphore new.
   "sans redirection : le terminal"
   out := Transcript capture: [
     'dans la capture' displayNl.
-    [(Delay forMilliseconds: 5) wait. 'du processus forké' displayNl. done signal] fork].
+    [go wait. 'du processus forké' displayNl. done signal] fork].
+  go signal.
   done wait.
   out printNl.
   "sous une redirection ordinaire, captures imbriquées : la redirection d'avant la première capture"
@@ -14,9 +18,10 @@ Eval [
   Transcript redirectTo: w during: [
     out := Transcript capture: [
       inner := Transcript capture: [
-        [(Delay forMilliseconds: 5) wait. 'vers w' displayNl. done signal] fork.
+        [go wait. 'vers w' displayNl. done signal] fork.
         'interne' displayNl].
       'externe' displayNl].
+    go signal.
     done wait].
   inner printNl.
   out printNl.

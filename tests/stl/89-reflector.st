@@ -16,7 +16,9 @@ Eval [
   bad printNl.
   "--- une salle, trois participants"
   r := Reflector new.
-  r tickMs: 50.
+  "(tops espacés : aucun ne tombe entre deux connexions, même quand chaque méthode est traduite au
+   premier appel)"
+  r tickMs: 500.
   r listenOn: 47600.
   ev1 := OrderedCollection new. ev2 := OrderedCollection new. ev3 := OrderedCollection new.
   c1 := ReflectorClient connect: 'localhost:47600' room: 'a'.
@@ -45,8 +47,9 @@ Eval [
   ((msgs value: ev3) collect: [:e | e first]) printNl.
   ((ev3 asArray collect: [:e | e at: 2]) = (1 to: ev3 size) asArray) printNl.
   "--- tops quand rien ne se passe : l'heure avance"
-  (Delay forMilliseconds: 300) wait.
-  f := (ev1 select: [:e | e first = #tick]) collect: [:e | e at: 3].
+  (Delay forMilliseconds: 2000) wait.
+  "(les tops d'après le dernier message : un top peut tomber entre deux messages)"
+  f := (ev1 select: [:e | e first = #tick and: [(e at: 2) > ((msgs value: ev1) last at: 2)]]) collect: [:e | e at: 3].
   (f size >= 3) printNl.
   (f first >= times last) printNl.
   ((1 to: f size - 1) allSatisfy: [:i | (f at: i) < (f at: i + 1)]) printNl.
