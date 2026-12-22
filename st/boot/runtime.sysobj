@@ -85074,7 +85074,7 @@ locals n req k text
  ret 1
 end
 module SysRtSched
-source 30768
+source 47902
 SysModule subclass: SysRtSched [
   SysRtSched class >> procState: p [
     <lisp: 'proc-state'>
@@ -85452,6 +85452,8 @@ SysModule subclass: SysRtSched [
   SysRtSched class >> stIrqUnwinding: from to: to [
     <lisp: 'st-irq-unwinding!'>
     <var: #c type: 'Oop'>
+    <arg: #to type: 'Oop'>
+    <arg: #from type: 'Oop'>
     | c |
     c := (from) as: 'Oop'.
     [c ~= to and: [c ~= (Lisp at: 'st-nil')]] whileTrue: [(self oopAt: c i: self cMethod) = (Lisp at: 'st-irq-method') ifTrue: [self stIrqUnmask]. c := self oopAt: c i: self cSender]
@@ -85681,32 +85683,124 @@ SysModule subclass: SysRtSched [
   SysRtSched class >> opPushTemp [ <constant> ^5 ]
   SysRtSched class >> mSel [ <constant> ^5 ]
   SysRtSched class >> timerVector [ <constant> ^31 ]
+  SysRtSched class >> stRetune [
+    <lisp: 'st-retune!'>
+    | p |
+    p := (((Lisp at: 'st-next-deadline') or: [(Lisp at: 'st-input-sem')]) and: [(Lisp at: 'st-quantum') = 0 or: [(Lisp at: 'st-quantum') > self timerPeriod]]) ifTrue: [self timerPeriod] ifFalse: [(Lisp at: 'st-quantum')].
+    ((Lisp at: 'prof-on') and: [p = 0 or: [p > (Lisp at: 'prof-period')]]) ifTrue: [p := (Lisp at: 'prof-period')].
+    p ~= (Lisp at: 'st-tick-period') ifTrue: [Lisp at: 'st-tick-period' put: p. p > 0 ifTrue: [Sys handler: #stOnTick: at: self tickVector] ifFalse: [Sys handler: -1 at: self tickVector]. ^Sys quantum: p].
+    ^0
+  ]
+  SysRtSched class >> procAllocated: p [
+    <lisp: 'proc-allocated'>
+    <returns: 'Oop'>
+    <arg: #p type: 'Oop'>
+    | a |
+    a := self oopAt: p i: (Lisp at: 'proc-alloc').
+    (self isInt: a) ifTrue: [^a].
+    ^self stInt: 0
+  ]
+  SysRtSched class >> runPrim3: n argc: argc [
+    <lisp: 'run-prim3!'>
+    | rcv c pc ctx p k m blk c2 b v vc k2 old t r s t2 v2 v3 arr i s2 |
+    rcv := self arg: argc i: 0.
+    n caseOf: {[110] -> [Lisp call: 'gc-ensure!' with: 16384. c := self arg: argc i: 0. pc := Lisp call: 'find-class' with: 'Process'. (pc ~= 0 and: [(self isPtr: c) and: [((self oopClass: c) = (Lisp at: 'cls-block')) and: [((self methNargs: (self oopAt: c i: 1)) = 0) and: [self schedEnsureMain]]]]) ifTrue: [ctx := Lisp call: 'new-context' with: (self oopAt: c i: 1) with: (self oopAt: c i: 2) with: (Lisp at: 'st-nil') with: (self oopAt: c i: 0). p := Lisp call: 'new-instance' with: pc. self oopAtPut: p i: 0 v: ctx. self oopAtPut: p i: 1 v: (self stInt: (self curPrio)). self oopAtPut: p i: 2 v: (self stInt: 4). self oopAtPut: p i: 4 v: (self stInt: 0). self oopAtPut: p i: 6 v: (self stInt: 0). ((Lisp at: 'ip-proc') ~= 0 and: [((self oopSize: p) > (Lisp at: 'proc-vat')) and: [(self oopSize: (Lisp at: 'ip-proc')) > (Lisp at: 'proc-vat')]]) ifTrue: [self oopAtPut: p i: (Lisp at: 'proc-vat') v: (self oopAt: (Lisp at: 'ip-proc') i: (Lisp at: 'proc-vat'))]. ((Lisp at: 'ip-proc') ~= 0 and: [((self oopSize: p) > (Lisp at: 'proc-budget')) and: [(self oopSize: (Lisp at: 'ip-proc')) > (Lisp at: 'proc-budget')]]) ifTrue: [self oopAtPut: p i: (Lisp at: 'proc-budget') v: (self oopAt: (Lisp at: 'ip-proc') i: (Lisp at: 'proc-budget'))]. ((Lisp at: 'ip-proc') ~= 0 and: [((self oopSize: p) > self procPort) and: [(self oopSize: (Lisp at: 'ip-proc')) > self procPort]]) ifTrue: [self oopAtPut: p i: self procPort v: (self oopAt: (Lisp at: 'ip-proc') i: self procPort)]. self procsAdd: p. ^self primReturn: argc v: p]. ^0]. [111] -> [((self isProcObj: rcv) and: [(Lisp at: 'ip-proc') ~= 0]) ifTrue: [(self procState: rcv) = 4 ifTrue: [self procReady: rcv]. self primReturn: argc v: rcv. self schedPreempt. ^1]. ^0]. [112] -> [((self isProcObj: rcv) and: [(Lisp at: 'ip-proc') ~= 0]) ifTrue: [self primReturn: argc v: rcv. rcv = (Lisp at: 'ip-proc') ifTrue: [self procSetState: rcv s: 4. self schedReschedule] ifFalse: [((self procState: rcv) = 1 or: [(self procState: rcv) = 3]) ifTrue: [self oopAtPut: rcv i: 5 v: (Lisp at: 'st-nil'). self procSetState: rcv s: 4]]. ^1]. ^0]. [113] -> [((self isProcObj: rcv) and: [((Lisp at: 'ip-proc') ~= 0) and: [(self oopAt: rcv i: 6) ~= (self stInt: 1)]]) ifTrue: [self primReturn: argc v: rcv. self procSetState: rcv s: 5. self procsRemove: rcv. rcv = (Lisp at: 'ip-proc') ifTrue: [self schedReschedule]. ^1]. ^0]. [115] -> [k := self arg: argc i: 1. ((self isProcObj: rcv) and: [(self isInt: k) and: [((self intVal: k) >= 1) and: [(self intVal: k) <= 9]]]) ifTrue: [self oopAtPut: rcv i: 1 v: k. self primReturn: argc v: rcv. (Lisp at: 'ip-proc') ~= 0 ifTrue: [self schedPreempt]. ^1]. ^0]. [116] -> [Lisp call: 'gc-ensure!' with: 16384. (self schedEnsureMain) ifTrue: [self primReturn: argc v: (self arg: argc i: 0). self procReady: (Lisp at: 'ip-proc'). self schedReschedule. ^1]. ^0]. [117] -> [Lisp call: 'gc-ensure!' with: 16384. (self schedEnsureMain) ifTrue: [^self primReturn: argc v: (Lisp at: 'ip-proc')]. ^0]. [118] -> [Lisp call: 'gc-ensure!' with: 16384. rcv := self arg: argc i: 0. (self schedEnsureMain) ifTrue: [self semSignal: rcv. self primReturn: argc v: rcv. self schedPreempt. ^1]. ^0]. [119] -> [Lisp call: 'gc-ensure!' with: 16384. rcv := self arg: argc i: 0. (self schedEnsureMain) ifTrue: [self primReturn: argc v: rcv. (self semSignals: rcv) > 0 ifTrue: [self oopAtPut: rcv i: 0 v: (self stInt: (self semSignals: rcv) - 1)] ifFalse: [self oopAtPut: (Lisp at: 'ip-proc') i: 5 v: rcv. self procSetState: (Lisp at: 'ip-proc') s: 3. self schedReschedule]. ^1]. ^0]. [168] -> [Lisp call: 'gc-ensure!' with: 4096. rcv := self arg: argc i: 0. ((self isProcObj: rcv) and: [((Lisp at: 'ip-proc') ~= 0) and: [(rcv ~= (Lisp at: 'ip-proc')) and: [((self oopAt: rcv i: 6) ~= (self stInt: 1)) and: [(self procState: rcv) < 5]]]]) ifTrue: [m := Lisp call: 'lookup' with: (self oopClass: rcv) with: (Lisp call: 'st-symbol' with: 'terminateActive'). m = 0 ifTrue: [^0]. self oopAtPut: rcv i: 0 v: (Lisp call: 'new-context' with: m with: rcv with: (self oopAt: rcv i: 0) with: (Lisp at: 'st-nil')). self oopAtPut: rcv i: 5 v: (Lisp at: 'st-nil'). (self procPrio: rcv) < (self curPrio) ifTrue: [self oopAtPut: rcv i: 1 v: (self stInt: (self curPrio))]. self procReadyFront: rcv. self primReturn: argc v: rcv. ^1]. ^0]. [171] -> [Lisp call: 'gc-ensure!' with: 4096. self stInjectTrampoline. rcv := self arg: argc i: 0. blk := self arg: argc i: 1. ((self isProcObj: rcv) and: [((Lisp at: 'ip-proc') ~= 0) and: [(rcv ~= (Lisp at: 'ip-proc')) and: [((self procState: rcv) < 5) and: [(self isPtr: blk) and: [((self oopClass: blk) = (Lisp at: 'cls-block')) and: [(self methNargs: (self oopAt: blk i: 1)) = 0]]]]]]) ifTrue: [c2 := Lisp call: 'new-context' with: (Lisp at: 'st-inject-method') with: rcv with: (self oopAt: rcv i: 0) with: (Lisp at: 'st-nil'). self oopAtPut: c2 i: self cFixed v: blk. self oopAtPut: rcv i: 0 v: c2. (self procState: rcv) = 3 ifTrue: [self oopAtPut: rcv i: 5 v: (Lisp at: 'st-nil'). self procReady: rcv]. self primReturn: argc v: rcv. self schedPreempt. ^1]. ^0]. [315] -> [b := self arg: argc i: 1. ((self isProcObj: rcv) and: [((self oopSize: rcv) > (Lisp at: 'proc-budget')) and: [((self procVatOfActive) = (Lisp at: 'st-nil')) and: [b = (Lisp at: 'st-nil') or: [(self isInt: b) and: [(self intVal: b) >= 0]]]]]) ifTrue: [b ~= (Lisp at: 'st-nil') ifTrue: [Lisp at: 'budgets-on' put: 1]. self oopAtPut: rcv i: (Lisp at: 'proc-budget') v: b. ^self primReturn: argc v: rcv]. ^0]. [316] -> [((self isProcObj: rcv) and: [(self oopSize: rcv) > (Lisp at: 'proc-budget')]) ifTrue: [rcv = (Lisp at: 'ip-proc') ifTrue: [self allocAttribute]. ^self primReturn: argc v: (self procAllocated: rcv)]. ^0]. [309] -> [v := self arg: argc i: 1. vc := Lisp call: 'find-class' with: 'Vat'. ((self isProcObj: rcv) and: [((self oopSize: rcv) > (Lisp at: 'proc-vat')) and: [(vc ~= 0) and: [(v = (Lisp at: 'st-nil') or: [(self isPtr: v) and: [(self oopClass: v) = vc]]) and: [((self procVatOfActive) = (Lisp at: 'st-nil') or: [v ~= (Lisp at: 'st-nil') and: [((self oopSize: v) > 0) and: [Lisp call: 'vsym-may-use?' with: (self oopAt: v i: 0)]]]) and: [((self procState: rcv) = 4) and: [(self isPtr: (self oopAt: rcv i: 0)) and: [((self oopAt: (self oopAt: rcv i: 0) i: self cPc) = (self stInt: 0)) and: [(self oopAt: (self oopAt: rcv i: 0) i: 0) = (Lisp at: 'st-nil')]]]]]]]]) ifTrue: [self oopAtPut: rcv i: (Lisp at: 'proc-vat') v: v. ^self primReturn: argc v: rcv]. ^0]. [164] -> [k2 := self arg: argc i: 1. old := (Lisp at: 'st-quantum'). ((self isInt: k2) and: [(self intVal: k2) >= 0]) ifTrue: [Lisp at: 'st-quantum' put: (self intVal: k2). Lisp at: 'st-slice-used' put: 0. self stRetune. ^self primReturn: argc v: (self stInt: old)]. ^0]. [165] -> [((Lisp at: 'gc-phase') and: [(Lisp at: 'st-idle-gc-done') not]) ifTrue: [Lisp at: 'st-idle-gc-done' put: 1. Lisp call: 'gc-idle-work!']. t := (Lisp at: 'st-next-deadline') ifTrue: [self max: 0 b: (Lisp at: 'st-next-deadline') - (Sys clock)] ifFalse: [-1]. r := (Lisp at: 'st-input-sem') ifTrue: [Sys idle: t] ifFalse: [Sys idleQuiet: t]. self stCheckDeadline. r = 1 ifTrue: [self stInputWake]. r = 3 ifTrue: [^Lisp call: 'st-fail!' with: 'deadlock: no runnable process']. self primReturn: argc v: rcv. self schedPreempt. ^1]. [172] -> [^self primReturn: argc v: (self stBool: (Sys inputReady))]. [173] -> [s := self arg: argc i: 1. ((self isPtr: s) and: [(self oopClass: s) = (Lisp call: 'find-class' with: 'Semaphore')]) ifTrue: [Lisp at: 'st-input-sem' put: s. self stRetune. ^self primReturn: argc v: rcv]. ^0]. [174] -> [Lisp call: 'gc-ensure!' with: 16384. (self schedEnsureMain) ifTrue: [^self primReturn: argc v: (self schedMainProc)]. ^0]. [175] -> [self stInputWake. self primReturn: argc v: (self arg: argc i: 0). self schedPreempt. ^1]. [166] -> [t2 := self arg: argc i: 1. t2 = (Lisp at: 'st-nil') ifTrue: [Lisp at: 'st-next-deadline' put: 0. self stRetune. ^self primReturn: argc v: rcv]. (self isInt: t2) ifTrue: [Lisp at: 'st-next-deadline' put: (self max: 1 b: (self intVal: t2)). self stRetune. self stCheckDeadline. ^self primReturn: argc v: rcv]. ^0]. [167] -> [^self primReturn: argc v: (self stInt: (Sys clock))]. [122] -> [((self isPtr: rcv) and: [(self oopClass: rcv) = (Lisp at: 'cls-context')]) ifTrue: [v2 := self arg: argc i: 1. self stIrqUnwinding: (Lisp at: 'ip-ctx') to: rcv. Lisp at: 'ip-ctx' put: rcv. Lisp call: 'ctx-cache!'. (Lisp call: 'do-return!' with: v2) ifTrue: [Lisp call: 'st-abort!' with: 2]. ^1]. ^0]. [126] -> [((self isPtr: rcv) and: [(self oopClass: rcv) = (Lisp at: 'cls-context')]) ifTrue: [v3 := self arg: argc i: 1. self stIrqUnwinding: (Lisp at: 'ip-ctx') to: rcv. Lisp at: 'ip-ctx' put: rcv. Lisp call: 'ctx-cache!'. Lisp call: 'finish-return!' with: v3. ^1]. ^0]. [125] -> [Lisp call: 'ctx-escape-chain!' with: (Lisp at: 'ip-ctx'). ^self primReturn: argc v: (Lisp at: 'ip-ctx')]. [133] -> [Lisp call: 'gc-ensure!' with: (Lisp at: 'glob-count') * 16. arr := Lisp call: 'array-new' with: (Lisp at: 'glob-count'). i := 0. [i < (Lisp at: 'glob-count')] whileTrue: [self oopAtPut: arr i: i v: (Lisp call: 'st-string' with: (Lisp call: 'vec-get' with: (Lisp at: 'glob-names') with: i)). i := i + 1]. ^self primReturn: argc v: arr]. [134] -> [(self isStSysArgsOk: argc k: 3) ifTrue: [^self stSysPrim: argc dir: (0 as: 'Oop')]. ^0]. [169] -> [((self isStSysArgsOk: argc k: 3) and: [Lisp call: 'bytes-obj?' with: (self arg: argc i: 4)]) ifTrue: [^self stSysPrim: argc dir: (self arg: argc i: 4)]. ^0]. [177] -> [((self isStSysArgsOk: argc k: 3) and: [(Lisp call: 'bytes-obj?' with: (self arg: argc i: 4)) and: [Lisp call: 'bytes-obj?' with: (self arg: argc i: 5)]]) ifTrue: [Sys op: 42 p1: (self sysPtr: (self arg: argc i: 5)) l1: (self sysLen: (self arg: argc i: 5)) p2: 0 l2: 0. ^self stSysPrim: argc dir: (self arg: argc i: 4)]. ^0]. [170] -> [((Lisp call: 'bytes-obj?' with: rcv) and: [((self oopSize: rcv) > 0) and: [(self oopByteAt: rcv i: 0) = 47]]) ifTrue: [^self primReturn: argc v: (self normalizePath: argc)]. ^0]. [135] -> [s2 := self stSysResult. s2 = (Lisp at: 'st-nil') ifTrue: [Lisp call: 'gc-ensure!' with: 64. ^self primReturn: argc v: (Lisp call: 'oop-alloc' with: (Lisp at: 'cls-string') with: self fmtBytes with: 0)]. ^self primReturn: argc v: s2]. [136] -> [Lisp call: 'repl-color!' with: '31'. Lisp call: 'st-puts' with: 'Error: '. (Lisp call: 'bytes-obj?' with: (self arg: argc i: 1)) ifTrue: [Lisp call: 'st-put-str' with: (self arg: argc i: 1)]. Lisp call: 'st-putc' with: 10. Lisp call: 'repl-color!' with: '0'. (Lisp at: 'repl-mode') ifTrue: [Lisp call: 'st-abort!' with: 1. ^self primReturn: argc v: (Lisp at: 'st-nil')]. ^Lisp call: 'st-fatal!' with: 9]. [130] -> [^self primReturn: argc v: (self stInt: (Sys readKey))]. [131] -> [Sys flush. ^self primReturn: argc v: rcv]. [132] -> [^self primReturn: argc v: (self stInt: (Sys terminalSize))]} otherwise: [^(Lisp at: 'prim-unknown')]
+  ]
+  SysRtSched class >> runPrim6: n argc: argc [
+    <lisp: 'run-prim6!'>
+    | rcv v on on2 old k old2 v2 |
+    rcv := self arg: argc i: 0.
+    n caseOf: {[158] -> [v := self arg: argc i: 1. on := self arg: argc i: 2. ((self isIrqVector: v) and: [on = (Lisp at: 'st-true') or: [on = (Lisp at: 'st-false')]]) ifTrue: [self stIrqTrampoline. Lisp at: 'st-irq-rcv' put: rcv. on = (Lisp at: 'st-true') ifTrue: [Sys handler: #stOnIrq: at: (self intVal: v)] ifFalse: [Sys handler: -1 at: (self intVal: v)]. ^self primReturn: argc v: rcv]. ^0]. [159] -> [on2 := self arg: argc i: 1. old := (Lisp at: 'st-irq-mask'). (on2 = (Lisp at: 'st-true') or: [on2 = (Lisp at: 'st-false')]) ifTrue: [on2 = (Lisp at: 'st-true') ifTrue: [Lisp at: 'st-irq-mask' put: 1] ifFalse: [self stIrqUnmask]. self primReturn: argc v: (self stBool: old). on2 = (Lisp at: 'st-false') ifTrue: [self stIrqUnmaskPreempt]. ^1]. ^0]. [160] -> [k := self arg: argc i: 1. old2 := (Lisp at: 'st-irq-key') ifTrue: [self stInt: (Lisp at: 'st-irq-key')] ifFalse: [(Lisp at: 'st-nil')]. k = (Lisp at: 'st-nil') ifTrue: [self stIrqKey: 0. ^self primReturn: argc v: old2]. ((self isInt: k) and: [(self intVal: k) > 0]) ifTrue: [self stIrqKey: (self intVal: k). ^self primReturn: argc v: old2]. ^0]. [161] -> [v2 := self arg: argc i: 1. (self isIrqVector: v2) ifTrue: [Sys raise: (self intVal: v2). ^self primReturn: argc v: rcv]. ^0]. [162] -> [Lisp call: 'repl-color!' with: '33'. Lisp call: 'st-puts' with: ((Lisp at: 'repl-mode') ifTrue: ['^C Interrupted'] ifFalse: ['Interrupted']). Lisp call: 'st-putc' with: 10. (Lisp at: 'repl-mode') not ifTrue: [Lisp call: 'st-backtrace']. Lisp call: 'repl-color!' with: '0'. (Lisp at: 'repl-mode') ifTrue: [Lisp call: 'st-abort!' with: 1. Lisp at: 'st-interrupted' put: 1. ^self primReturn: argc v: (Lisp at: 'st-nil')]. ^Lisp call: 'st-fatal!' with: 9]. [163] -> [Lisp at: 'st-quit' put: 1. ^self primReturn: argc v: (Lisp at: 'st-nil')]} otherwise: [^(Lisp at: 'prim-unknown')]
+  ]
+  SysRtSched class >> primDispatchInit [
+    <lisp: 'prim-dispatch-init!'>
+    Lisp at: 'prim-groups' put: (Lisp call: 'malloc' with: 8 * 12).
+    Memory at: (Lisp at: 'prim-groups') + (1 * 8) put: (Lisp addressOf: 'run-prim!').
+    Memory at: (Lisp at: 'prim-groups') + (2 * 8) put: (Lisp addressOf: 'run-prim2!').
+    Memory at: (Lisp at: 'prim-groups') + (3 * 8) put: #runPrim3:argc:.
+    Memory at: (Lisp at: 'prim-groups') + (4 * 8) put: (Lisp addressOf: 'run-prim4!').
+    Memory at: (Lisp at: 'prim-groups') + (5 * 8) put: (Lisp addressOf: 'run-prim5!').
+    Memory at: (Lisp at: 'prim-groups') + (6 * 8) put: #runPrim6:argc:.
+    Memory at: (Lisp at: 'prim-groups') + (7 * 8) put: (Lisp addressOf: 'run-prim7!').
+    Memory at: (Lisp at: 'prim-groups') + (8 * 8) put: (Lisp addressOf: 'run-prim8!').
+    Memory at: (Lisp at: 'prim-groups') + (9 * 8) put: (Lisp addressOf: 'run-prim9!').
+    Memory at: (Lisp at: 'prim-groups') + (10 * 8) put: (Lisp addressOf: 'run-prim10!').
+    ^Memory at: (Lisp at: 'prim-groups') + (11 * 8) put: (Lisp addressOf: 'run-prim11!')
+  ]
+  SysRtSched class >> runPrimGroup: n argc: argc [
+    <lisp: 'run-prim-group!'>
+    | g fn |
+    g := (n > 0 and: [n < (Lisp at: 'prim-max')]) ifTrue: [Memory u8At: (Lisp at: 'prim-group') + n] ifFalse: [0].
+    g > 0 ifTrue: [fn := Memory at: (Lisp at: 'prim-groups') + (g * 8). ^fn value: n value: argc].
+    ^0
+  ]
+  SysRtSched class >> runPrimDispatch: n argc: argc [
+    <lisp: 'run-prim-dispatch!'>
+    | g fn fn2 |
+    (Lisp at: 'fwd-live') ifTrue: [Lisp call: 'fwd-fix-stack!' with: argc + 1].
+    g := (n > 0 and: [n < (Lisp at: 'prim-max')]) ifTrue: [Memory u8At: (Lisp at: 'prim-group') + n] ifFalse: [0].
+    ((Lisp at: 'vmw-sealed') and: [Lisp call: 'vmw-sealed-denied?' with: n]) ifTrue: [^0].
+    (g > 0 and: [(Lisp call: 'prim-genre-of' with: n) = 0]) ifTrue: [fn := Memory at: (Lisp at: 'prim-groups') + (g * 8). ^fn value: n value: argc].
+    (Lisp call: 'port-wanted?' with: n) ifTrue: [^Lisp call: 'port-dispatch!' with: n with: argc].
+    ((Lisp call: 'prim-genre-of' with: n) > 0 and: [(argc > 0) and: [Lisp call: 'capa?' with: (self arg: argc i: argc)]]) ifTrue: [(Lisp call: 'capa-allows?' with: (self arg: argc i: argc) with: (Lisp call: 'prim-genre-of' with: n)) ifTrue: [^self runPrimWithCapa: n argc: argc]. ^0].
+    ((Lisp at: 'st-in-vat') and: [(Lisp call: 'vat-denied?' with: n) and: [(Lisp call: 'cap-granted?' with: (Lisp call: 'vat-denied?' with: n)) not]]) ifTrue: [Lisp call: 'vat-deny-note!' with: n. ^0].
+    g > 0 ifTrue: [fn2 := Memory at: (Lisp at: 'prim-groups') + (g * 8). ^fn2 value: n value: argc].
+    ^0
+  ]
+  SysRtSched class >> methNargs: m [
+    <inline>
+    <arg: #m type: 'Oop'>
+    ^self intVal: (self oopAt: m i: 0)
+  ]
+  SysRtSched class >> oopAtPut: o i: i v: v [
+    <inline>
+    <barrier>
+    <arg: #o type: 'Oop'>
+    <arg: #v type: 'Oop'>
+    | p |
+    p := o + (24 + (8 * i)).
+    Memory at: p put: v.
+    ^Lisp call: 'wb-at!' with: o with: p with: v
+  ]
+  SysRtSched class >> procPort [ <constant> ^15 ]
+  SysRtSched class >> cPc [ <constant> ^1 ]
+  SysRtSched class >> tickVector [ <constant> ^30 ]
+  SysRtSched class >> timerPeriod [ <constant> ^100000 ]
+
 ]
 written alloc-mark
+written budgets-on
 written ip-code
+written ip-ctx
 written ip-pc
 written ip-proc
 written ip-sp
 written path-buf
 written path-buf-cap
+written prim-groups
 written proc-front
 written proc-seq
 written st-idle-gc-done
 written st-idle-proc
 written st-inject-method
 written st-input-sem
+written st-interrupted
 written st-irq-key
 written st-irq-mask
 written st-irq-method
 written st-irq-pending
+written st-irq-rcv
 written st-next-deadline
 written st-preempt-due
 written st-procs
+written st-quantum
+written st-quit
 written st-ready
 written st-ready-n
 written st-slice-due
 written st-slice-used
 written st-sys-early
+written st-tick-period
 written step-entered
 written step-last
 written step-last-kind
@@ -88801,14 +88895,14 @@ locals sender
  call st-irq-unmask-preempt! 0
  ret 1
 end
-function st-irq-unwinding! 2 375 381
+function st-irq-unwinding! 2 375 383
 params from to
 locals c
  alloc 1
- line 379
+ line 381
  loadLocal -2
  storeLocal 0
- line 380
+ line 382
  label 1
  loadLocal 0
  loadLocal -1
@@ -88819,7 +88913,7 @@ locals c
  load
  neq
  jf 2
- line 380
+ line 382
  loadLocal 0
  push 48
  add
@@ -88828,12 +88922,12 @@ locals c
  load
  eq
  jf 3
- line 380
+ line 382
  call st-irq-unmask! 0
  pop
  label 3
  label 4
- line 380
+ line 382
  loadLocal 0
  push 24
  add
@@ -88844,22 +88938,22 @@ locals c
  push 0
  ret 1
 end
-function irq-vector? 1 382 386
+function irq-vector? 1 384 388
 params v
 locals
- line 385
+ line 387
  loadLocal -1
  push 1
  and
  jf 2
- line 385
+ line 387
  loadLocal -1
  push 1
  shr
  push 0
  gte
  jf 4
- line 385
+ line 387
  loadLocal -1
  push 1
  shr
@@ -88876,30 +88970,30 @@ locals
  label 1
  ret 1
 end
-function run-prim-with-capa! 2 387 394
+function run-prim-with-capa! 2 389 396
 params n argc
 locals r
  alloc 1
- line 390
+ line 392
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
  push 1
  sub
  store
- line 391
+ line 393
  loadLocal -2
  loadLocal -1
  push 1
  sub
  call run-prim-group! 2
  storeLocal 0
- line 392
+ line 394
  loadLocal 0
  push 0
  eq
  jf 1
- line 392
+ line 394
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -88908,27 +89002,27 @@ locals r
  store
  label 1
  label 2
- line 393
+ line 395
  loadLocal 0
  ret 1
 end
-function step-line-at 2 395 405
+function step-line-at 2 397 407
 params m pc
 locals a best i
  alloc 3
- line 399
+ line 401
  loadLocal -2
  push 96
  add
  load
  storeLocal 0
- line 400
+ line 402
  push 0
  storeLocal 1
- line 401
+ line 403
  push 0
  storeLocal 2
- line 402
+ line 404
  loadLocal 0
  push 1
  and
@@ -88968,12 +89062,12 @@ locals a best i
  jf 1
  label 4
  label 3
- line 402
+ line 404
  push 0
  ret 1
  label 1
  label 2
- line 403
+ line 405
  label 9
  loadLocal 2
  push 1
@@ -88986,7 +89080,7 @@ locals a best i
  shr
  lt
  jf 10
- line 403
+ line 405
  loadLocal 0
  loadLocal 2
  push 3
@@ -89000,7 +89094,7 @@ locals a best i
  loadLocal -1
  lte
  jf 11
- line 403
+ line 405
  loadLocal 0
  loadLocal 2
  push 1
@@ -89016,25 +89110,25 @@ locals a best i
  storeLocal 1
  label 11
  label 12
- line 403
+ line 405
  loadLocal 2
  push 2
  add
  storeLocal 2
  jump 9
  label 10
- line 404
+ line 406
  loadLocal 1
  ret 1
 end
-function step-home-of 1 406 415
+function step-home-of 1 408 417
 params c
 locals c2
  alloc 1
- line 412
+ line 414
  loadLocal -1
  storeLocal 0
- line 413
+ line 415
  label 1
  loadLocal 0
  push 48
@@ -89063,7 +89157,7 @@ locals c2
  load
  neq
  jf 2
- line 413
+ line 415
  loadLocal 0
  push 64
  add
@@ -89071,21 +89165,21 @@ locals c2
  storeLocal 0
  jump 1
  label 2
- line 414
+ line 416
  loadLocal 0
  ret 1
 end
-function step-depth-of 1 416 425
+function step-depth-of 1 418 427
 params c
 locals c2 n
  alloc 2
- line 421
+ line 423
  loadLocal -1
  storeLocal 0
- line 422
+ line 424
  push 0
  storeLocal 1
- line 423
+ line 425
  label 1
  loadLocal 0
  push 3
@@ -89097,12 +89191,12 @@ locals c2 n
  load
  neq
  jf 2
- line 423
+ line 425
  loadLocal 1
  push 1
  add
  storeLocal 1
- line 423
+ line 425
  loadLocal 0
  push 24
  add
@@ -89110,51 +89204,51 @@ locals c2 n
  storeLocal 0
  jump 1
  label 2
- line 424
+ line 426
  loadLocal 1
  ret 1
 end
-function step-kind 1 426 437
+function step-kind 1 428 439
 params c
 locals d k oopAt:i:/o
  alloc 3
- line 430
+ line 432
  loadLocal -1
  pushGlobal step-last
  load
  eq
  jf 1
- line 430
+ line 432
  pushGlobal step-last-kind
  load
  ret 1
  label 1
  label 2
- line 431
+ line 433
  loadLocal -1
  call step-depth-of 1
  storeLocal 0
- line 432
+ line 434
  push 0
  storeLocal 1
- line 433
+ line 435
  loadLocal 0
  pushGlobal step-floor
  load
  lte
  jf 3
- line 433
+ line 435
  push 3
  storeLocal 1
  jump 4
  label 3
- line 433
+ line 435
  pushGlobal step-mode
  load
  push 4
  eq
  jf 5
- line 433
+ line 435
  loadLocal -1
  call step-home-of 1
  storeLocal 2
@@ -89166,32 +89260,32 @@ locals d k oopAt:i:/o
  load
  eq
  jf 7
- line 433
+ line 435
  push 1
  storeLocal 1
  label 7
  label 8
  jump 6
  label 5
- line 433
+ line 435
  loadLocal 0
  pushGlobal step-depth
  load
  lt
  jf 9
- line 433
+ line 435
  push 2
  storeLocal 1
  jump 10
  label 9
- line 433
+ line 435
  loadLocal -1
  call step-home-of 1
  pushGlobal step-home
  load
  eq
  jf 11
- line 433
+ line 435
  push 1
  storeLocal 1
  label 11
@@ -89199,71 +89293,71 @@ locals d k oopAt:i:/o
  label 10
  label 6
  label 4
- line 434
+ line 436
  pushGlobal step-last
  loadLocal -1
  store
- line 435
+ line 437
  pushGlobal step-last-kind
  loadLocal 1
  store
- line 436
+ line 438
  loadLocal 1
  ret 1
 end
-function step-decide 0 438 455
+function step-decide 0 440 457
 params
 locals c k
  alloc 2
- line 441
+ line 443
  pushGlobal ip-ctx
  load
  storeLocal 0
- line 442
+ line 444
  pushGlobal st-irq-mask
  load
  push 0
  neq
  jf 1
- line 442
+ line 444
  push 0
  ret 1
  label 1
  label 2
- line 443
+ line 445
  pushGlobal step-wait
  load
  jf 3
- line 443
+ line 445
  loadLocal 0
  pushGlobal step-ctx
  load
  eq
  jf 5
- line 443
+ line 445
  pushGlobal step-wait
  push 0
  store
- line 443
+ line 445
  pushGlobal step-arrive
  load
  jf 7
- line 443
+ line 445
  push 1
  ret 1
  label 7
  label 8
- line 443
+ line 445
  push 0
  ret 1
  label 5
  label 6
- line 443
+ line 445
  push 0
  ret 1
  label 3
  label 4
- line 444
+ line 446
  pushGlobal step-mode
  load
  push 1
@@ -89274,7 +89368,7 @@ locals c k
  load
  eq
  jf 9
- line 444
+ line 446
  loadLocal 0
  push 48
  add
@@ -89286,17 +89380,17 @@ locals c k
  load
  neq
  jf 11
- line 444
+ line 446
  push 1
  ret 1
  label 11
  label 12
- line 444
+ line 446
  push 0
  ret 1
  label 9
  label 10
- line 445
+ line 447
  pushGlobal step-mode
  load
  push 2
@@ -89307,7 +89401,7 @@ locals c k
  load
  eq
  jf 13
- line 445
+ line 447
  loadLocal 0
  push 48
  add
@@ -89319,17 +89413,17 @@ locals c k
  load
  neq
  jf 15
- line 445
+ line 447
  push 1
  ret 1
  label 15
  label 16
- line 445
+ line 447
  push 0
  ret 1
  label 13
  label 14
- line 446
+ line 448
  pushGlobal step-mode
  load
  push 3
@@ -89340,63 +89434,63 @@ locals c k
  load
  eq
  jf 17
- line 446
+ line 448
  push 0
  ret 1
  label 17
  label 18
- line 447
+ line 449
  loadLocal 0
  call step-kind 1
  storeLocal 1
- line 448
+ line 450
  loadLocal 1
  push 3
  neq
  jf 19
- line 448
+ line 450
  pushGlobal step-entered
  push 1
  store
  label 19
  label 20
- line 449
+ line 451
  loadLocal 1
  push 3
  eq
  jf 21
- line 449
+ line 451
  pushGlobal step-entered
  load
  jf 23
- line 449
+ line 451
  push -1
  ret 1
  label 23
  label 24
- line 449
+ line 451
  push 0
  ret 1
  label 21
  label 22
- line 450
+ line 452
  pushGlobal step-mode
  load
  push 1
  eq
  jf 25
- line 450
+ line 452
  push 1
  ret 1
  label 25
  label 26
- line 451
+ line 453
  pushGlobal step-mode
  load
  push 4
  eq
  jf 27
- line 451
+ line 453
  loadLocal 1
  push 1
  eq
@@ -89412,27 +89506,27 @@ locals c k
  load
  eq
  jf 29
- line 451
+ line 453
  push 1
  ret 1
  label 29
  label 30
- line 451
+ line 453
  push 0
  ret 1
  label 27
  label 28
- line 452
+ line 454
  loadLocal 1
  push 2
  eq
  jf 31
- line 452
+ line 454
  push 1
  ret 1
  label 31
  label 32
- line 453
+ line 455
  loadLocal 1
  push 1
  eq
@@ -89442,7 +89536,7 @@ locals c k
  push 2
  eq
  jf 33
- line 453
+ line 455
  loadLocal 0
  push 48
  add
@@ -89454,32 +89548,32 @@ locals c k
  load
  neq
  jf 35
- line 453
+ line 455
  push 1
  ret 1
  label 35
  label 36
- line 453
+ line 455
  push 0
  ret 1
  label 33
  label 34
- line 454
+ line 456
  push 0
  ret 1
 end
-function step-off! 0 456 461
+function step-off! 0 458 463
 params
 locals
- line 458
+ line 460
  pushGlobal step-proc
  push 0
  store
- line 459
+ line 461
  pushGlobal step-last
  push 0
  store
- line 460
+ line 462
  pushGlobal ip-code
  pushGlobal ip-ctx
  load
@@ -89495,40 +89589,40 @@ locals
  push 0
  ret 1
 end
-function step-stop! 0 462 470
+function step-stop! 0 464 472
 params
 locals c
  alloc 1
- line 465
+ line 467
  call step-off! 0
  pop
- line 466
+ line 468
  pushGlobal step-stop-ctx
  pushGlobal ip-ctx
  load
  store
- line 467
+ line 469
  pushGlobal step-stops
  pushGlobal step-stops
  load
  push 1
  add
  store
- line 468
+ line 470
  pushGlobal step-block
  load
  jf 1
- line 468
+ line 470
  call ctx-save! 0
  pop
- line 468
+ line 470
  push 4096
  call gc-ensure! 1
  pop
- line 468
+ line 470
  call st-inject-trampoline! 0
  pop
- line 468
+ line 470
  pushGlobal st-inject-method
  load
  pushGlobal ip-ctx
@@ -89542,40 +89636,40 @@ locals c
  load
  call new-context 4
  storeLocal 0
- line 468
+ line 470
  loadLocal 0
  push 72
  add
  pushGlobal step-block
  load
  store
- line 468
+ line 470
  pushGlobal ip-ctx
  load
  call ctx-escape-chain! 1
  pop
- line 468
+ line 470
  loadLocal 0
  call ctx-load! 1
  ret 1
  label 1
  label 2
- line 469
+ line 471
  push 0
  ret 1
 end
-function op-h-step 0 471 486
+function op-h-step 0 473 488
 params
 locals d c moves fn
  alloc 4
- line 474
+ line 476
  pushGlobal ip-pc
  pushGlobal ip-pc
  load
  push 1
  sub
  store
- line 475
+ line 477
  pushGlobal ip-code
  pushGlobal ip-ctx
  load
@@ -89588,38 +89682,38 @@ locals d c moves fn
  push 24
  add
  store
- line 476
+ line 478
  call step-decide 0
  storeLocal 0
- line 477
+ line 479
  loadLocal 0
  push 1
  eq
  jf 1
- line 477
+ line 479
  call step-stop! 0
  ret 1
  label 1
  label 2
- line 478
+ line 480
  loadLocal 0
  push -1
  eq
  jf 3
- line 478
+ line 480
  call step-off! 0
  pop
  label 3
  label 4
- line 480
+ line 482
  pushGlobal ip-ctx
  load
  storeLocal 1
- line 481
+ line 483
  pushGlobal gc-moves
  load
  storeLocal 2
- line 482
+ line 484
  pushGlobal op-table
  load
  call fetch! 0
@@ -89628,11 +89722,11 @@ locals d c moves fn
  add
  load
  storeLocal 3
- line 483
+ line 485
  loadLocal 3
  callIndirect 0
  pop
- line 484
+ line 486
  pushGlobal step-proc
  load
  jf 5
@@ -89653,33 +89747,33 @@ locals d c moves fn
  load
  eq
  jf 5
- line 484
+ line 486
  pushGlobal ip-code
  pushGlobal step-trap
  load
  store
- line 484
+ line 486
  push 0
  ret 1
  label 5
  label 6
- line 485
+ line 487
  push 0
  ret 1
 end
-function SysRtSched>>isImm: 1 487 491
+function SysRtSched>>isImm: 1 489 493
 params o
 locals
- line 490
+ line 492
  loadLocal -1
  push 3
  and
  ret 1
 end
-function SysRtSched>>oopFmt: 1 492 496
+function SysRtSched>>oopFmt: 1 494 498
 params o
 locals
- line 495
+ line 497
  loadLocal -1
  push 16
  add
@@ -89688,10 +89782,10 @@ locals
  and
  ret 1
 end
-function SysRtSched>>oopAt:i: 2 497 502
+function SysRtSched>>oopAt:i: 2 499 504
 params o i
 locals
- line 501
+ line 503
  loadLocal -2
  loadLocal -1
  push 3
@@ -89702,46 +89796,46 @@ locals
  load
  ret 1
 end
-function SysRtSched>>stBool: 1 503 507
+function SysRtSched>>stBool: 1 505 509
 params b
 locals
- line 506
+ line 508
  loadLocal -1
  jf 1
- line 506
+ line 508
  pushGlobal st-true
  load
  jump 2
  label 1
- line 506
+ line 508
  pushGlobal st-false
  load
  label 2
  ret 1
 end
-function SysRtSched>>isPtr: 1 508 512
+function SysRtSched>>isPtr: 1 510 514
 params o
 locals
- line 511
+ line 513
  loadLocal -1
  push 3
  and
  not
  ret 1
 end
-function SysRtSched>>isInt: 1 513 517
+function SysRtSched>>isInt: 1 515 519
 params o
 locals
- line 516
+ line 518
  loadLocal -1
  push 1
  and
  ret 1
 end
-function SysRtSched>>oopByteAt:i: 2 518 522
+function SysRtSched>>oopByteAt:i: 2 520 524
 params o i
 locals
- line 521
+ line 523
  loadLocal -2
  push 24
  add
@@ -89750,10 +89844,10 @@ locals
  load8
  ret 1
 end
-function SysRtSched>>ctxAtPut:i:v: 3 523 529
+function SysRtSched>>ctxAtPut:i:v: 3 525 531
 params o i v
 locals
- line 528
+ line 530
  loadLocal -3
  loadLocal -2
  push 3
@@ -89766,36 +89860,36 @@ locals
  push 0
  ret 1
 end
-function SysRtSched>>max:b: 2 530 533
+function SysRtSched>>max:b: 2 532 535
 params a b
 locals
- line 532
+ line 534
  loadLocal -2
  loadLocal -1
  gt
  jf 1
- line 532
+ line 534
  loadLocal -2
  jump 2
  label 1
- line 532
+ line 534
  loadLocal -1
  label 2
  ret 1
 end
-function SysRtSched>>intVal: 1 534 538
+function SysRtSched>>intVal: 1 536 540
 params o
 locals
- line 537
+ line 539
  loadLocal -1
  push 1
  shr
  ret 1
 end
-function SysRtSched>>arg:i: 2 539 543
+function SysRtSched>>arg:i: 2 541 545
 params argc i
 locals
- line 542
+ line 544
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -89814,10 +89908,10 @@ locals
  load
  ret 1
 end
-function SysRtSched>>argSlot:i: 2 544 547
+function SysRtSched>>argSlot:i: 2 546 549
 params argc i
 locals
- line 546
+ line 548
  pushGlobal ip-sp
  load
  loadLocal -2
@@ -89828,10 +89922,10 @@ locals
  sub
  ret 1
 end
-function SysRtSched>>push: 1 548 552
+function SysRtSched>>push: 1 550 554
 params v
 locals
- line 550
+ line 552
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -89843,7 +89937,7 @@ locals
  add
  loadLocal -1
  store
- line 551
+ line 553
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -89853,10 +89947,10 @@ locals
  push 0
  ret 1
 end
-function SysRtSched>>oopSize: 1 553 557
+function SysRtSched>>oopSize: 1 555 559
 params o
 locals
- line 556
+ line 558
  loadLocal -1
  push 16
  add
@@ -89865,27 +89959,27 @@ locals
  shr
  ret 1
 end
-function SysRtSched>>min:b: 2 558 561
+function SysRtSched>>min:b: 2 560 563
 params a b
 locals
- line 560
+ line 562
  loadLocal -2
  loadLocal -1
  lt
  jf 1
- line 560
+ line 562
  loadLocal -2
  jump 2
  label 1
- line 560
+ line 562
  loadLocal -1
  label 2
  ret 1
 end
-function SysRtSched>>isFloat: 1 562 566
+function SysRtSched>>isFloat: 1 564 568
 params o
 locals
- line 565
+ line 567
  loadLocal -1
  push 7
  and
@@ -89893,44 +89987,44 @@ locals
  eq
  ret 1
 end
-function SysRtSched>>oopClass: 1 567 572
+function SysRtSched>>oopClass: 1 569 574
 params o
 locals
- line 571
+ line 573
  loadLocal -1
  push 3
  and
  push 0
  eq
  jf 1
- line 571
+ line 573
  loadLocal -1
  load
  jump 2
  label 1
- line 571
+ line 573
  loadLocal -1
  push 1
  and
  push 1
  eq
  jf 3
- line 571
+ line 573
  pushGlobal cls-smallint
  load
  jump 4
  label 3
- line 571
+ line 573
  pushGlobal cls-smallfloat
  load
  label 4
  label 2
  ret 1
 end
-function SysRtSched>>oopByteAtPut:i:v: 3 573 577
+function SysRtSched>>oopByteAtPut:i:v: 3 575 579
 params o i v
 locals
- line 576
+ line 578
  loadLocal -3
  push 24
  add
@@ -89941,10 +90035,10 @@ locals
  push 0
  ret 1
 end
-function SysRtSched>>stInt: 1 578 582
+function SysRtSched>>stInt: 1 580 584
 params n
 locals
- line 581
+ line 583
  loadLocal -1
  push 1
  shl
@@ -89952,10 +90046,10 @@ locals
  or
  ret 1
 end
-function SysRtSched>>primReturn:v: 2 583 589
+function SysRtSched>>primReturn:v: 2 585 591
 params argc v
 locals
- line 586
+ line 588
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -89964,12 +90058,4169 @@ locals
  add
  sub
  store
- line 587
+ line 589
  loadLocal -1
  call SysRtSched>>push: 1
  pop
- line 588
+ line 590
  push 1
+ ret 1
+end
+function st-retune! 0 609 616
+params
+locals p
+ alloc 1
+ line 612
+ pushGlobal st-next-deadline
+ load
+ jt 3
+ pushGlobal st-input-sem
+ load
+ jf 1
+ label 3
+ pushGlobal st-quantum
+ load
+ push 0
+ eq
+ jt 4
+ pushGlobal st-quantum
+ load
+ push 100000
+ gt
+ jf 1
+ label 4
+ line 612
+ push 100000
+ jump 2
+ label 1
+ line 612
+ pushGlobal st-quantum
+ load
+ label 2
+ storeLocal 0
+ line 613
+ pushGlobal prof-on
+ load
+ jf 5
+ loadLocal 0
+ push 0
+ eq
+ jt 7
+ loadLocal 0
+ pushGlobal prof-period
+ load
+ gt
+ jf 5
+ label 7
+ line 613
+ pushGlobal prof-period
+ load
+ storeLocal 0
+ label 5
+ label 6
+ line 614
+ loadLocal 0
+ pushGlobal st-tick-period
+ load
+ neq
+ jf 8
+ line 614
+ pushGlobal st-tick-period
+ loadLocal 0
+ store
+ line 614
+ loadLocal 0
+ push 0
+ gt
+ jf 10
+ line 614
+ push 30
+ pushFn st-on-tick
+ setHandler
+ jump 11
+ label 10
+ line 614
+ push 30
+ push -1
+ setHandler
+ label 11
+ line 614
+ loadLocal 0
+ setQuantum
+ push 0
+ ret 1
+ label 8
+ label 9
+ line 615
+ push 0
+ ret 1
+end
+function proc-allocated 1 617 625
+params p
+locals a
+ alloc 1
+ line 622
+ loadLocal -1
+ pushGlobal proc-alloc
+ load
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 0
+ line 623
+ loadLocal 0
+ push 1
+ and
+ jf 1
+ line 623
+ loadLocal 0
+ ret 1
+ label 1
+ label 2
+ line 624
+ push 1
+ ret 1
+end
+function run-prim3! 2 626 631
+params n argc
+locals rcv c pc ctx p k m blk c2 b v vc k2 old t r s t2 v2 v3 arr i s2 oopAtPut:i:v:/p oopAtPut:i:v:/v stInt:/n oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/i oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/i oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/p primReturn:v:/v primReturn:v:/v oopAtPut:i:v:/v stInt:/n oopAtPut:i:v:/p oopAtPut:i:v:/o oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v stInt:/n oopAtPut:i:v:/p oopAtPut:i:v:/p oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/i oopAtPut:i:v:/p primReturn:v:/v oopAtPut:i:v:/i oopAtPut:i:v:/p max:b:/b primReturn:v:/v stBool:/b primReturn:v:/v primReturn:v:/v max:b:/b primReturn:v:/v stInt:/n primReturn:v:/v oopAtPut:i:v:/v oopAtPut:i:v:/p primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/v stInt:/n primReturn:v:/v stInt:/n
+ alloc 85
+ line 629
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 0
+ line 630
+ loadLocal -2
+ jumpTable 317
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 1
+ jump 2
+ jump 3
+ jump 4
+ jump 37
+ jump 5
+ jump 6
+ jump 7
+ jump 8
+ jump 9
+ jump 37
+ jump 37
+ jump 23
+ jump 37
+ jump 37
+ jump 25
+ jump 24
+ jump 37
+ jump 37
+ jump 37
+ jump 33
+ jump 34
+ jump 35
+ jump 26
+ jump 27
+ jump 31
+ jump 32
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 15
+ jump 16
+ jump 21
+ jump 22
+ jump 10
+ jump 28
+ jump 30
+ jump 11
+ jump 17
+ jump 18
+ jump 19
+ jump 20
+ jump 37
+ jump 29
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 14
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 37
+ jump 12
+ jump 13
+ label 37
+ line 630
+ pushGlobal prim-unknown
+ load
+ ret 1
+ label 1
+ line 630
+ push 16384
+ call gc-ensure! 1
+ pop
+ line 630
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 1
+ line 630
+ pushStr 50726f63657373
+ call find-class 1
+ storeLocal 2
+ line 630
+ loadLocal 2
+ push 0
+ neq
+ jf 38
+ loadLocal 1
+ push 3
+ and
+ not
+ jf 38
+ loadLocal 1
+ push 3
+ and
+ push 0
+ eq
+ jf 40
+ loadLocal 1
+ load
+ jump 41
+ label 40
+ loadLocal 1
+ push 1
+ and
+ push 1
+ eq
+ jf 42
+ pushGlobal cls-smallint
+ load
+ jump 43
+ label 42
+ pushGlobal cls-smallfloat
+ load
+ label 43
+ label 41
+ pushGlobal cls-block
+ load
+ eq
+ jf 38
+ loadLocal 1
+ push 32
+ add
+ load
+ push 24
+ add
+ load
+ push 1
+ shr
+ push 0
+ eq
+ jf 38
+ call sched-ensure-main! 0
+ jf 38
+ line 630
+ loadLocal 1
+ push 32
+ add
+ load
+ loadLocal 1
+ push 40
+ add
+ load
+ pushGlobal st-nil
+ load
+ loadLocal 1
+ push 24
+ add
+ load
+ call new-context 4
+ storeLocal 3
+ line 630
+ loadLocal 2
+ call new-instance 1
+ storeLocal 4
+ line 630
+ push 0
+ storeLocal 23
+ loadLocal 4
+ push 24
+ add
+ storeLocal 23
+ loadLocal 23
+ loadLocal 3
+ store
+ loadLocal 4
+ loadLocal 23
+ loadLocal 3
+ call wb-at! 3
+ pop
+ line 630
+ call cur-prio 0
+ storeLocal 25
+ loadLocal 25
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 24
+ push 0
+ storeLocal 26
+ loadLocal 4
+ push 32
+ add
+ storeLocal 26
+ loadLocal 26
+ loadLocal 24
+ store
+ loadLocal 4
+ loadLocal 26
+ loadLocal 24
+ call wb-at! 3
+ pop
+ line 630
+ push 9
+ storeLocal 27
+ push 0
+ storeLocal 28
+ loadLocal 4
+ push 40
+ add
+ storeLocal 28
+ loadLocal 28
+ loadLocal 27
+ store
+ loadLocal 4
+ loadLocal 28
+ loadLocal 27
+ call wb-at! 3
+ pop
+ line 630
+ push 1
+ storeLocal 29
+ push 0
+ storeLocal 30
+ loadLocal 4
+ push 56
+ add
+ storeLocal 30
+ loadLocal 30
+ loadLocal 29
+ store
+ loadLocal 4
+ loadLocal 30
+ loadLocal 29
+ call wb-at! 3
+ pop
+ line 630
+ push 1
+ storeLocal 31
+ push 0
+ storeLocal 32
+ loadLocal 4
+ push 72
+ add
+ storeLocal 32
+ loadLocal 32
+ loadLocal 31
+ store
+ loadLocal 4
+ loadLocal 32
+ loadLocal 31
+ call wb-at! 3
+ pop
+ line 630
+ pushGlobal ip-proc
+ load
+ push 0
+ neq
+ jf 44
+ loadLocal 4
+ push 16
+ add
+ load
+ push 8
+ shr
+ pushGlobal proc-vat
+ load
+ gt
+ jf 44
+ pushGlobal ip-proc
+ load
+ push 16
+ add
+ load
+ push 8
+ shr
+ pushGlobal proc-vat
+ load
+ gt
+ jf 44
+ line 630
+ pushGlobal proc-vat
+ load
+ storeLocal 33
+ pushGlobal ip-proc
+ load
+ pushGlobal proc-vat
+ load
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 34
+ push 0
+ storeLocal 35
+ loadLocal 4
+ push 24
+ push 8
+ loadLocal 33
+ mul
+ add
+ add
+ storeLocal 35
+ loadLocal 35
+ loadLocal 34
+ store
+ loadLocal 4
+ loadLocal 35
+ loadLocal 34
+ call wb-at! 3
+ pop
+ label 44
+ label 45
+ line 630
+ pushGlobal ip-proc
+ load
+ push 0
+ neq
+ jf 46
+ loadLocal 4
+ push 16
+ add
+ load
+ push 8
+ shr
+ pushGlobal proc-budget
+ load
+ gt
+ jf 46
+ pushGlobal ip-proc
+ load
+ push 16
+ add
+ load
+ push 8
+ shr
+ pushGlobal proc-budget
+ load
+ gt
+ jf 46
+ line 630
+ pushGlobal proc-budget
+ load
+ storeLocal 36
+ pushGlobal ip-proc
+ load
+ pushGlobal proc-budget
+ load
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 37
+ push 0
+ storeLocal 38
+ loadLocal 4
+ push 24
+ push 8
+ loadLocal 36
+ mul
+ add
+ add
+ storeLocal 38
+ loadLocal 38
+ loadLocal 37
+ store
+ loadLocal 4
+ loadLocal 38
+ loadLocal 37
+ call wb-at! 3
+ pop
+ label 46
+ label 47
+ line 630
+ pushGlobal ip-proc
+ load
+ push 0
+ neq
+ jf 48
+ loadLocal 4
+ push 16
+ add
+ load
+ push 8
+ shr
+ push 15
+ gt
+ jf 48
+ pushGlobal ip-proc
+ load
+ push 16
+ add
+ load
+ push 8
+ shr
+ push 15
+ gt
+ jf 48
+ line 630
+ pushGlobal ip-proc
+ load
+ push 144
+ add
+ load
+ storeLocal 39
+ push 0
+ storeLocal 40
+ loadLocal 4
+ push 144
+ add
+ storeLocal 40
+ loadLocal 40
+ loadLocal 39
+ store
+ loadLocal 4
+ loadLocal 40
+ loadLocal 39
+ call wb-at! 3
+ pop
+ label 48
+ label 49
+ line 630
+ loadLocal 4
+ call procs-add! 1
+ pop
+ line 630
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 4
+ call SysRtSched>>push: 1
+ pop
+ push 1
+ ret 1
+ label 38
+ label 39
+ line 630
+ push 0
+ ret 1
+ label 2
+ line 630
+ loadLocal 0
+ call proc-obj? 1
+ jf 50
+ pushGlobal ip-proc
+ load
+ push 0
+ neq
+ jf 50
+ line 630
+ loadLocal 0
+ push 40
+ add
+ load
+ push 1
+ shr
+ push 4
+ eq
+ jf 52
+ line 630
+ loadLocal 0
+ call proc-ready! 1
+ pop
+ label 52
+ label 53
+ line 630
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 0
+ call SysRtSched>>push: 1
+ pop
+ line 630
+ call sched-preempt! 0
+ pop
+ line 630
+ push 1
+ ret 1
+ label 50
+ label 51
+ line 630
+ push 0
+ ret 1
+ label 3
+ line 630
+ loadLocal 0
+ call proc-obj? 1
+ jf 54
+ pushGlobal ip-proc
+ load
+ push 0
+ neq
+ jf 54
+ line 630
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 0
+ call SysRtSched>>push: 1
+ pop
+ line 630
+ loadLocal 0
+ pushGlobal ip-proc
+ load
+ eq
+ jf 56
+ line 630
+ loadLocal 0
+ push 4
+ call proc-set-state! 2
+ pop
+ line 630
+ call sched-reschedule! 0
+ pop
+ jump 57
+ label 56
+ line 630
+ loadLocal 0
+ push 40
+ add
+ load
+ push 1
+ shr
+ push 1
+ eq
+ jt 60
+ loadLocal 0
+ push 40
+ add
+ load
+ push 1
+ shr
+ push 3
+ eq
+ jf 58
+ label 60
+ line 630
+ pushGlobal st-nil
+ load
+ storeLocal 41
+ push 0
+ storeLocal 42
+ loadLocal 0
+ push 64
+ add
+ storeLocal 42
+ loadLocal 42
+ loadLocal 41
+ store
+ loadLocal 0
+ loadLocal 42
+ loadLocal 41
+ call wb-at! 3
+ pop
+ line 630
+ loadLocal 0
+ push 4
+ call proc-set-state! 2
+ pop
+ label 58
+ label 59
+ label 57
+ line 630
+ push 1
+ ret 1
+ label 54
+ label 55
+ line 630
+ push 0
+ ret 1
+ label 4
+ line 630
+ loadLocal 0
+ call proc-obj? 1
+ jf 61
+ pushGlobal ip-proc
+ load
+ push 0
+ neq
+ jf 61
+ loadLocal 0
+ push 72
+ add
+ load
+ push 3
+ neq
+ jf 61
+ line 630
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 0
+ call SysRtSched>>push: 1
+ pop
+ line 630
+ loadLocal 0
+ push 5
+ call proc-set-state! 2
+ pop
+ line 630
+ loadLocal 0
+ call procs-remove! 1
+ pop
+ line 630
+ loadLocal 0
+ pushGlobal ip-proc
+ load
+ eq
+ jf 63
+ line 630
+ call sched-reschedule! 0
+ pop
+ label 63
+ label 64
+ line 630
+ push 1
+ ret 1
+ label 61
+ label 62
+ line 630
+ push 0
+ ret 1
+ label 5
+ line 630
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 5
+ line 630
+ loadLocal 0
+ call proc-obj? 1
+ jf 65
+ loadLocal 5
+ push 1
+ and
+ jf 65
+ loadLocal 5
+ push 1
+ shr
+ push 1
+ gte
+ jf 65
+ loadLocal 5
+ push 1
+ shr
+ push 9
+ lte
+ jf 65
+ line 630
+ push 0
+ storeLocal 43
+ loadLocal 0
+ push 32
+ add
+ storeLocal 43
+ loadLocal 43
+ loadLocal 5
+ store
+ loadLocal 0
+ loadLocal 43
+ loadLocal 5
+ call wb-at! 3
+ pop
+ line 630
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 0
+ call SysRtSched>>push: 1
+ pop
+ line 630
+ pushGlobal ip-proc
+ load
+ push 0
+ neq
+ jf 67
+ line 630
+ call sched-preempt! 0
+ pop
+ label 67
+ label 68
+ line 630
+ push 1
+ ret 1
+ label 65
+ label 66
+ line 630
+ push 0
+ ret 1
+ label 6
+ line 630
+ push 16384
+ call gc-ensure! 1
+ pop
+ line 630
+ call sched-ensure-main! 0
+ jf 69
+ line 630
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 44
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 44
+ call SysRtSched>>push: 1
+ pop
+ line 630
+ pushGlobal ip-proc
+ load
+ call proc-ready! 1
+ pop
+ line 630
+ call sched-reschedule! 0
+ pop
+ line 630
+ push 1
+ ret 1
+ label 69
+ label 70
+ line 630
+ push 0
+ ret 1
+ label 7
+ line 630
+ push 16384
+ call gc-ensure! 1
+ pop
+ line 630
+ call sched-ensure-main! 0
+ jf 71
+ line 630
+ pushGlobal ip-proc
+ load
+ storeLocal 45
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 45
+ call SysRtSched>>push: 1
+ pop
+ push 1
+ ret 1
+ label 71
+ label 72
+ line 630
+ push 0
+ ret 1
+ label 8
+ line 630
+ push 16384
+ call gc-ensure! 1
+ pop
+ line 630
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 0
+ line 630
+ call sched-ensure-main! 0
+ jf 73
+ line 630
+ loadLocal 0
+ call sem-signal! 1
+ pop
+ line 630
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 0
+ call SysRtSched>>push: 1
+ pop
+ line 630
+ call sched-preempt! 0
+ pop
+ line 630
+ push 1
+ ret 1
+ label 73
+ label 74
+ line 630
+ push 0
+ ret 1
+ label 9
+ line 630
+ push 16384
+ call gc-ensure! 1
+ pop
+ line 630
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 0
+ line 630
+ call sched-ensure-main! 0
+ jf 75
+ line 630
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 0
+ call SysRtSched>>push: 1
+ pop
+ line 630
+ loadLocal 0
+ call sem-signals 1
+ push 0
+ gt
+ jf 77
+ line 630
+ loadLocal 0
+ call sem-signals 1
+ push 1
+ sub
+ storeLocal 47
+ loadLocal 47
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 46
+ push 0
+ storeLocal 48
+ loadLocal 0
+ push 24
+ add
+ storeLocal 48
+ loadLocal 48
+ loadLocal 46
+ store
+ loadLocal 0
+ loadLocal 48
+ loadLocal 46
+ call wb-at! 3
+ pop
+ jump 78
+ label 77
+ line 630
+ pushGlobal ip-proc
+ load
+ storeLocal 49
+ push 0
+ storeLocal 50
+ loadLocal 49
+ push 64
+ add
+ storeLocal 50
+ loadLocal 50
+ loadLocal 0
+ store
+ loadLocal 49
+ loadLocal 50
+ loadLocal 0
+ call wb-at! 3
+ pop
+ line 630
+ pushGlobal ip-proc
+ load
+ push 3
+ call proc-set-state! 2
+ pop
+ line 630
+ call sched-reschedule! 0
+ pop
+ label 78
+ line 630
+ push 1
+ ret 1
+ label 75
+ label 76
+ line 630
+ push 0
+ ret 1
+ label 10
+ line 630
+ push 4096
+ call gc-ensure! 1
+ pop
+ line 630
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 0
+ line 630
+ loadLocal 0
+ call proc-obj? 1
+ jf 79
+ pushGlobal ip-proc
+ load
+ push 0
+ neq
+ jf 79
+ loadLocal 0
+ pushGlobal ip-proc
+ load
+ neq
+ jf 79
+ loadLocal 0
+ push 72
+ add
+ load
+ push 3
+ neq
+ jf 79
+ loadLocal 0
+ push 40
+ add
+ load
+ push 1
+ shr
+ push 5
+ lt
+ jf 79
+ line 630
+ loadLocal 0
+ push 3
+ and
+ push 0
+ eq
+ jf 81
+ loadLocal 0
+ load
+ jump 82
+ label 81
+ loadLocal 0
+ push 1
+ and
+ push 1
+ eq
+ jf 83
+ pushGlobal cls-smallint
+ load
+ jump 84
+ label 83
+ pushGlobal cls-smallfloat
+ load
+ label 84
+ label 82
+ pushStr 7465726d696e617465416374697665
+ call st-symbol 1
+ call lookup 2
+ storeLocal 6
+ line 630
+ loadLocal 6
+ push 0
+ eq
+ jf 85
+ line 630
+ push 0
+ ret 1
+ label 85
+ label 86
+ line 630
+ loadLocal 6
+ loadLocal 0
+ loadLocal 0
+ push 24
+ add
+ load
+ pushGlobal st-nil
+ load
+ call new-context 4
+ storeLocal 51
+ push 0
+ storeLocal 52
+ loadLocal 0
+ push 24
+ add
+ storeLocal 52
+ loadLocal 52
+ loadLocal 51
+ store
+ loadLocal 0
+ loadLocal 52
+ loadLocal 51
+ call wb-at! 3
+ pop
+ line 630
+ pushGlobal st-nil
+ load
+ storeLocal 53
+ push 0
+ storeLocal 54
+ loadLocal 0
+ push 64
+ add
+ storeLocal 54
+ loadLocal 54
+ loadLocal 53
+ store
+ loadLocal 0
+ loadLocal 54
+ loadLocal 53
+ call wb-at! 3
+ pop
+ line 630
+ loadLocal 0
+ push 32
+ add
+ load
+ push 1
+ shr
+ call cur-prio 0
+ lt
+ jf 87
+ line 630
+ call cur-prio 0
+ storeLocal 56
+ loadLocal 56
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 55
+ push 0
+ storeLocal 57
+ loadLocal 0
+ push 32
+ add
+ storeLocal 57
+ loadLocal 57
+ loadLocal 55
+ store
+ loadLocal 0
+ loadLocal 57
+ loadLocal 55
+ call wb-at! 3
+ pop
+ label 87
+ label 88
+ line 630
+ loadLocal 0
+ call proc-ready-front! 1
+ pop
+ line 630
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 0
+ call SysRtSched>>push: 1
+ pop
+ line 630
+ push 1
+ ret 1
+ label 79
+ label 80
+ line 630
+ push 0
+ ret 1
+ label 11
+ line 630
+ push 4096
+ call gc-ensure! 1
+ pop
+ line 630
+ call st-inject-trampoline! 0
+ pop
+ line 630
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 0
+ line 630
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 7
+ line 630
+ loadLocal 0
+ call proc-obj? 1
+ jf 89
+ pushGlobal ip-proc
+ load
+ push 0
+ neq
+ jf 89
+ loadLocal 0
+ pushGlobal ip-proc
+ load
+ neq
+ jf 89
+ loadLocal 0
+ push 40
+ add
+ load
+ push 1
+ shr
+ push 5
+ lt
+ jf 89
+ loadLocal 7
+ push 3
+ and
+ not
+ jf 89
+ loadLocal 7
+ push 3
+ and
+ push 0
+ eq
+ jf 91
+ loadLocal 7
+ load
+ jump 92
+ label 91
+ loadLocal 7
+ push 1
+ and
+ push 1
+ eq
+ jf 93
+ pushGlobal cls-smallint
+ load
+ jump 94
+ label 93
+ pushGlobal cls-smallfloat
+ load
+ label 94
+ label 92
+ pushGlobal cls-block
+ load
+ eq
+ jf 89
+ loadLocal 7
+ push 32
+ add
+ load
+ push 24
+ add
+ load
+ push 1
+ shr
+ push 0
+ eq
+ jf 89
+ line 630
+ pushGlobal st-inject-method
+ load
+ loadLocal 0
+ loadLocal 0
+ push 24
+ add
+ load
+ pushGlobal st-nil
+ load
+ call new-context 4
+ storeLocal 8
+ line 630
+ push 0
+ storeLocal 58
+ loadLocal 8
+ push 72
+ add
+ storeLocal 58
+ loadLocal 58
+ loadLocal 7
+ store
+ loadLocal 8
+ loadLocal 58
+ loadLocal 7
+ call wb-at! 3
+ pop
+ line 630
+ push 0
+ storeLocal 59
+ loadLocal 0
+ push 24
+ add
+ storeLocal 59
+ loadLocal 59
+ loadLocal 8
+ store
+ loadLocal 0
+ loadLocal 59
+ loadLocal 8
+ call wb-at! 3
+ pop
+ line 630
+ loadLocal 0
+ push 40
+ add
+ load
+ push 1
+ shr
+ push 3
+ eq
+ jf 95
+ line 630
+ pushGlobal st-nil
+ load
+ storeLocal 60
+ push 0
+ storeLocal 61
+ loadLocal 0
+ push 64
+ add
+ storeLocal 61
+ loadLocal 61
+ loadLocal 60
+ store
+ loadLocal 0
+ loadLocal 61
+ loadLocal 60
+ call wb-at! 3
+ pop
+ line 630
+ loadLocal 0
+ call proc-ready! 1
+ pop
+ label 95
+ label 96
+ line 630
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 0
+ call SysRtSched>>push: 1
+ pop
+ line 630
+ call sched-preempt! 0
+ pop
+ line 630
+ push 1
+ ret 1
+ label 89
+ label 90
+ line 630
+ push 0
+ ret 1
+ label 12
+ line 630
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 9
+ line 630
+ loadLocal 0
+ call proc-obj? 1
+ jf 97
+ loadLocal 0
+ push 16
+ add
+ load
+ push 8
+ shr
+ pushGlobal proc-budget
+ load
+ gt
+ jf 97
+ call proc-vat-of-active 0
+ pushGlobal st-nil
+ load
+ eq
+ jf 97
+ loadLocal 9
+ pushGlobal st-nil
+ load
+ eq
+ jt 99
+ loadLocal 9
+ push 1
+ and
+ jf 97
+ loadLocal 9
+ push 1
+ shr
+ push 0
+ gte
+ jf 97
+ label 99
+ line 630
+ loadLocal 9
+ pushGlobal st-nil
+ load
+ neq
+ jf 100
+ line 630
+ pushGlobal budgets-on
+ push 1
+ store
+ label 100
+ label 101
+ line 630
+ pushGlobal proc-budget
+ load
+ storeLocal 62
+ push 0
+ storeLocal 63
+ loadLocal 0
+ push 24
+ push 8
+ loadLocal 62
+ mul
+ add
+ add
+ storeLocal 63
+ loadLocal 63
+ loadLocal 9
+ store
+ loadLocal 0
+ loadLocal 63
+ loadLocal 9
+ call wb-at! 3
+ pop
+ line 630
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 0
+ call SysRtSched>>push: 1
+ pop
+ push 1
+ ret 1
+ label 97
+ label 98
+ line 630
+ push 0
+ ret 1
+ label 13
+ line 630
+ loadLocal 0
+ call proc-obj? 1
+ jf 102
+ loadLocal 0
+ push 16
+ add
+ load
+ push 8
+ shr
+ pushGlobal proc-budget
+ load
+ gt
+ jf 102
+ line 630
+ loadLocal 0
+ pushGlobal ip-proc
+ load
+ eq
+ jf 104
+ line 630
+ call alloc-attribute! 0
+ pop
+ label 104
+ label 105
+ line 630
+ loadLocal 0
+ call proc-allocated 1
+ storeLocal 64
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 64
+ call SysRtSched>>push: 1
+ pop
+ push 1
+ ret 1
+ label 102
+ label 103
+ line 630
+ push 0
+ ret 1
+ label 14
+ line 630
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 10
+ line 630
+ pushStr 566174
+ call find-class 1
+ storeLocal 11
+ line 630
+ loadLocal 0
+ call proc-obj? 1
+ jf 106
+ loadLocal 0
+ push 16
+ add
+ load
+ push 8
+ shr
+ pushGlobal proc-vat
+ load
+ gt
+ jf 106
+ loadLocal 11
+ push 0
+ neq
+ jf 106
+ loadLocal 10
+ pushGlobal st-nil
+ load
+ eq
+ jt 108
+ loadLocal 10
+ push 3
+ and
+ not
+ jf 106
+ loadLocal 10
+ push 3
+ and
+ push 0
+ eq
+ jf 109
+ loadLocal 10
+ load
+ jump 110
+ label 109
+ loadLocal 10
+ push 1
+ and
+ push 1
+ eq
+ jf 111
+ pushGlobal cls-smallint
+ load
+ jump 112
+ label 111
+ pushGlobal cls-smallfloat
+ load
+ label 112
+ label 110
+ loadLocal 11
+ eq
+ jf 106
+ label 108
+ call proc-vat-of-active 0
+ pushGlobal st-nil
+ load
+ eq
+ jt 113
+ loadLocal 10
+ pushGlobal st-nil
+ load
+ neq
+ jf 106
+ loadLocal 10
+ push 16
+ add
+ load
+ push 8
+ shr
+ push 0
+ gt
+ jf 106
+ loadLocal 10
+ push 24
+ add
+ load
+ call vsym-may-use? 1
+ jf 106
+ label 113
+ loadLocal 0
+ push 40
+ add
+ load
+ push 1
+ shr
+ push 4
+ eq
+ jf 106
+ loadLocal 0
+ push 24
+ add
+ load
+ push 3
+ and
+ not
+ jf 106
+ loadLocal 0
+ push 24
+ add
+ load
+ push 32
+ add
+ load
+ push 1
+ eq
+ jf 106
+ loadLocal 0
+ push 24
+ add
+ load
+ push 24
+ add
+ load
+ pushGlobal st-nil
+ load
+ eq
+ jf 106
+ line 630
+ pushGlobal proc-vat
+ load
+ storeLocal 65
+ push 0
+ storeLocal 66
+ loadLocal 0
+ push 24
+ push 8
+ loadLocal 65
+ mul
+ add
+ add
+ storeLocal 66
+ loadLocal 66
+ loadLocal 10
+ store
+ loadLocal 0
+ loadLocal 66
+ loadLocal 10
+ call wb-at! 3
+ pop
+ line 630
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 0
+ call SysRtSched>>push: 1
+ pop
+ push 1
+ ret 1
+ label 106
+ label 107
+ line 630
+ push 0
+ ret 1
+ label 15
+ line 630
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 12
+ line 630
+ pushGlobal st-quantum
+ load
+ storeLocal 13
+ line 630
+ loadLocal 12
+ push 1
+ and
+ jf 114
+ loadLocal 12
+ push 1
+ shr
+ push 0
+ gte
+ jf 114
+ line 630
+ pushGlobal st-quantum
+ loadLocal 12
+ push 1
+ shr
+ store
+ line 630
+ pushGlobal st-slice-used
+ push 0
+ store
+ line 630
+ call st-retune! 0
+ pop
+ line 630
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 13
+ push 1
+ shl
+ push 1
+ or
+ call SysRtSched>>push: 1
+ pop
+ push 1
+ ret 1
+ label 114
+ label 115
+ line 630
+ push 0
+ ret 1
+ label 16
+ line 630
+ pushGlobal gc-phase
+ load
+ jf 116
+ pushGlobal st-idle-gc-done
+ load
+ jt 116
+ line 630
+ pushGlobal st-idle-gc-done
+ push 1
+ store
+ line 630
+ call gc-idle-work! 0
+ pop
+ label 116
+ label 117
+ line 630
+ pushGlobal st-next-deadline
+ load
+ jf 118
+ line 630
+ pushGlobal st-next-deadline
+ load
+ clock
+ sub
+ storeLocal 67
+ push 0
+ loadLocal 67
+ gt
+ jf 120
+ push 0
+ jump 121
+ label 120
+ loadLocal 67
+ label 121
+ jump 119
+ label 118
+ line 630
+ push -1
+ label 119
+ storeLocal 14
+ line 630
+ pushGlobal st-input-sem
+ load
+ jf 122
+ line 630
+ loadLocal 14
+ idle
+ jump 123
+ label 122
+ line 630
+ loadLocal 14
+ idleQuiet
+ label 123
+ storeLocal 15
+ line 630
+ call st-check-deadline! 0
+ pop
+ line 630
+ loadLocal 15
+ push 1
+ eq
+ jf 124
+ line 630
+ call st-input-wake! 0
+ pop
+ label 124
+ label 125
+ line 630
+ loadLocal 15
+ push 3
+ eq
+ jf 126
+ line 630
+ pushStr 646561646c6f636b3a206e6f2072756e6e61626c652070726f63657373
+ call st-fail! 1
+ ret 1
+ label 126
+ label 127
+ line 630
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 0
+ call SysRtSched>>push: 1
+ pop
+ line 630
+ call sched-preempt! 0
+ pop
+ line 630
+ push 1
+ ret 1
+ label 17
+ line 630
+ inputReady
+ storeLocal 69
+ loadLocal 69
+ jf 128
+ pushGlobal st-true
+ load
+ jump 129
+ label 128
+ pushGlobal st-false
+ load
+ label 129
+ storeLocal 68
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 68
+ call SysRtSched>>push: 1
+ pop
+ push 1
+ ret 1
+ label 18
+ line 630
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 16
+ line 630
+ loadLocal 16
+ push 3
+ and
+ not
+ jf 130
+ loadLocal 16
+ push 3
+ and
+ push 0
+ eq
+ jf 132
+ loadLocal 16
+ load
+ jump 133
+ label 132
+ loadLocal 16
+ push 1
+ and
+ push 1
+ eq
+ jf 134
+ pushGlobal cls-smallint
+ load
+ jump 135
+ label 134
+ pushGlobal cls-smallfloat
+ load
+ label 135
+ label 133
+ pushStr 53656d6170686f7265
+ call find-class 1
+ eq
+ jf 130
+ line 630
+ pushGlobal st-input-sem
+ loadLocal 16
+ store
+ line 630
+ call st-retune! 0
+ pop
+ line 630
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 0
+ call SysRtSched>>push: 1
+ pop
+ push 1
+ ret 1
+ label 130
+ label 131
+ line 630
+ push 0
+ ret 1
+ label 19
+ line 630
+ push 16384
+ call gc-ensure! 1
+ pop
+ line 630
+ call sched-ensure-main! 0
+ jf 136
+ line 630
+ call sched-main-proc 0
+ storeLocal 70
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 70
+ call SysRtSched>>push: 1
+ pop
+ push 1
+ ret 1
+ label 136
+ label 137
+ line 630
+ push 0
+ ret 1
+ label 20
+ line 630
+ call st-input-wake! 0
+ pop
+ line 630
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 71
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 71
+ call SysRtSched>>push: 1
+ pop
+ line 630
+ call sched-preempt! 0
+ pop
+ line 630
+ push 1
+ ret 1
+ label 21
+ line 630
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 17
+ line 630
+ loadLocal 17
+ pushGlobal st-nil
+ load
+ eq
+ jf 138
+ line 630
+ pushGlobal st-next-deadline
+ push 0
+ store
+ line 630
+ call st-retune! 0
+ pop
+ line 630
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 0
+ call SysRtSched>>push: 1
+ pop
+ push 1
+ ret 1
+ label 138
+ label 139
+ line 630
+ loadLocal 17
+ push 1
+ and
+ jf 140
+ line 630
+ pushGlobal st-next-deadline
+ loadLocal 17
+ push 1
+ shr
+ storeLocal 72
+ push 1
+ loadLocal 72
+ gt
+ jf 142
+ push 1
+ jump 143
+ label 142
+ loadLocal 72
+ label 143
+ store
+ line 630
+ call st-retune! 0
+ pop
+ line 630
+ call st-check-deadline! 0
+ pop
+ line 630
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 0
+ call SysRtSched>>push: 1
+ pop
+ push 1
+ ret 1
+ label 140
+ label 141
+ line 630
+ push 0
+ ret 1
+ label 22
+ line 630
+ clock
+ storeLocal 74
+ loadLocal 74
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 73
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 73
+ call SysRtSched>>push: 1
+ pop
+ push 1
+ ret 1
+ label 23
+ line 630
+ loadLocal 0
+ push 3
+ and
+ not
+ jf 144
+ loadLocal 0
+ push 3
+ and
+ push 0
+ eq
+ jf 146
+ loadLocal 0
+ load
+ jump 147
+ label 146
+ loadLocal 0
+ push 1
+ and
+ push 1
+ eq
+ jf 148
+ pushGlobal cls-smallint
+ load
+ jump 149
+ label 148
+ pushGlobal cls-smallfloat
+ load
+ label 149
+ label 147
+ pushGlobal cls-context
+ load
+ eq
+ jf 144
+ line 630
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 18
+ line 630
+ pushGlobal ip-ctx
+ load
+ loadLocal 0
+ call st-irq-unwinding! 2
+ pop
+ line 630
+ pushGlobal ip-ctx
+ loadLocal 0
+ store
+ line 630
+ call ctx-cache! 0
+ pop
+ line 630
+ loadLocal 18
+ call do-return! 1
+ jf 150
+ line 630
+ push 2
+ call st-abort! 1
+ pop
+ label 150
+ label 151
+ line 630
+ push 1
+ ret 1
+ label 144
+ label 145
+ line 630
+ push 0
+ ret 1
+ label 24
+ line 630
+ loadLocal 0
+ push 3
+ and
+ not
+ jf 152
+ loadLocal 0
+ push 3
+ and
+ push 0
+ eq
+ jf 154
+ loadLocal 0
+ load
+ jump 155
+ label 154
+ loadLocal 0
+ push 1
+ and
+ push 1
+ eq
+ jf 156
+ pushGlobal cls-smallint
+ load
+ jump 157
+ label 156
+ pushGlobal cls-smallfloat
+ load
+ label 157
+ label 155
+ pushGlobal cls-context
+ load
+ eq
+ jf 152
+ line 630
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 19
+ line 630
+ pushGlobal ip-ctx
+ load
+ loadLocal 0
+ call st-irq-unwinding! 2
+ pop
+ line 630
+ pushGlobal ip-ctx
+ loadLocal 0
+ store
+ line 630
+ call ctx-cache! 0
+ pop
+ line 630
+ loadLocal 19
+ call finish-return! 1
+ pop
+ line 630
+ push 1
+ ret 1
+ label 152
+ label 153
+ line 630
+ push 0
+ ret 1
+ label 25
+ line 630
+ pushGlobal ip-ctx
+ load
+ call ctx-escape-chain! 1
+ pop
+ line 630
+ pushGlobal ip-ctx
+ load
+ storeLocal 75
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 75
+ call SysRtSched>>push: 1
+ pop
+ push 1
+ ret 1
+ label 26
+ line 630
+ pushGlobal glob-count
+ load
+ push 16
+ mul
+ call gc-ensure! 1
+ pop
+ line 630
+ pushGlobal glob-count
+ load
+ call array-new 1
+ storeLocal 20
+ line 630
+ push 0
+ storeLocal 21
+ line 630
+ label 158
+ loadLocal 21
+ pushGlobal glob-count
+ load
+ lt
+ jf 159
+ line 630
+ pushGlobal glob-names
+ load
+ loadLocal 21
+ call vec-get 2
+ call st-string 1
+ storeLocal 76
+ push 0
+ storeLocal 77
+ loadLocal 20
+ push 24
+ push 8
+ loadLocal 21
+ mul
+ add
+ add
+ storeLocal 77
+ loadLocal 77
+ loadLocal 76
+ store
+ loadLocal 20
+ loadLocal 77
+ loadLocal 76
+ call wb-at! 3
+ pop
+ line 630
+ loadLocal 21
+ push 1
+ add
+ storeLocal 21
+ jump 158
+ label 159
+ line 630
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 20
+ call SysRtSched>>push: 1
+ pop
+ push 1
+ ret 1
+ label 27
+ line 630
+ loadLocal -1
+ push 3
+ call st-sys-args-ok? 2
+ jf 160
+ line 630
+ loadLocal -1
+ push 0
+ call st-sys-prim! 2
+ ret 1
+ label 160
+ label 161
+ line 630
+ push 0
+ ret 1
+ label 28
+ line 630
+ loadLocal -1
+ push 3
+ call st-sys-args-ok? 2
+ jf 162
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 3
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ call bytes-obj? 1
+ jf 162
+ line 630
+ loadLocal -1
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 3
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ call st-sys-prim! 2
+ ret 1
+ label 162
+ label 163
+ line 630
+ push 0
+ ret 1
+ label 29
+ line 630
+ loadLocal -1
+ push 3
+ call st-sys-args-ok? 2
+ jf 164
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 3
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ call bytes-obj? 1
+ jf 164
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 4
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ call bytes-obj? 1
+ jf 164
+ line 630
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 4
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ call sys-ptr 1
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 4
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ call sys-len 1
+ push 0
+ push 0
+ push 42
+ sys
+ pop
+ line 630
+ loadLocal -1
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 3
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ call st-sys-prim! 2
+ ret 1
+ label 164
+ label 165
+ line 630
+ push 0
+ ret 1
+ label 30
+ line 630
+ loadLocal 0
+ call bytes-obj? 1
+ jf 166
+ loadLocal 0
+ push 16
+ add
+ load
+ push 8
+ shr
+ push 0
+ gt
+ jf 166
+ loadLocal 0
+ push 24
+ add
+ load8
+ push 47
+ eq
+ jf 166
+ line 630
+ loadLocal -1
+ call normalize-path! 1
+ storeLocal 78
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 78
+ call SysRtSched>>push: 1
+ pop
+ push 1
+ ret 1
+ label 166
+ label 167
+ line 630
+ push 0
+ ret 1
+ label 31
+ line 630
+ call st-sys-result 0
+ storeLocal 22
+ line 630
+ loadLocal 22
+ pushGlobal st-nil
+ load
+ eq
+ jf 168
+ line 630
+ push 64
+ call gc-ensure! 1
+ pop
+ line 630
+ pushGlobal cls-string
+ load
+ push 1
+ push 0
+ call oop-alloc 3
+ storeLocal 79
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 79
+ call SysRtSched>>push: 1
+ pop
+ push 1
+ ret 1
+ label 168
+ label 169
+ line 630
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 22
+ call SysRtSched>>push: 1
+ pop
+ push 1
+ ret 1
+ label 32
+ line 630
+ pushStr 3331
+ call repl-color! 1
+ pop
+ line 630
+ pushStr 4572726f723a20
+ call st-puts 1
+ pop
+ line 630
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ call bytes-obj? 1
+ jf 170
+ line 630
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ call st-put-str 1
+ pop
+ label 170
+ label 171
+ line 630
+ push 10
+ call st-putc 1
+ pop
+ line 630
+ pushStr 30
+ call repl-color! 1
+ pop
+ line 630
+ pushGlobal repl-mode
+ load
+ jf 172
+ line 630
+ push 1
+ call st-abort! 1
+ pop
+ line 630
+ pushGlobal st-nil
+ load
+ storeLocal 80
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 80
+ call SysRtSched>>push: 1
+ pop
+ push 1
+ ret 1
+ label 172
+ label 173
+ line 630
+ push 9
+ call st-fatal! 1
+ ret 1
+ label 33
+ line 630
+ readKey
+ storeLocal 82
+ loadLocal 82
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 81
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 81
+ call SysRtSched>>push: 1
+ pop
+ push 1
+ ret 1
+ label 34
+ line 630
+ flush
+ line 630
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 0
+ call SysRtSched>>push: 1
+ pop
+ push 1
+ ret 1
+ label 35
+ line 630
+ termSize
+ storeLocal 84
+ loadLocal 84
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 83
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 83
+ call SysRtSched>>push: 1
+ pop
+ push 1
+ ret 1
+ label 36
+ push 0
+ ret 1
+end
+function run-prim6! 2 632 637
+params n argc
+locals rcv v on on2 old k old2 v2 primReturn:v:/v primReturn:v:/v primReturn:v:/v
+ alloc 11
+ line 635
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 0
+ line 636
+ loadLocal -2
+ jumpTable 164
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 8
+ jump 1
+ jump 2
+ jump 3
+ jump 4
+ jump 5
+ jump 6
+ label 8
+ line 636
+ pushGlobal prim-unknown
+ load
+ ret 1
+ label 1
+ line 636
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 1
+ line 636
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 2
+ line 636
+ loadLocal 1
+ call irq-vector? 1
+ jf 9
+ loadLocal 2
+ pushGlobal st-true
+ load
+ eq
+ jt 11
+ loadLocal 2
+ pushGlobal st-false
+ load
+ eq
+ jf 9
+ label 11
+ line 636
+ call st-irq-trampoline! 0
+ pop
+ line 636
+ pushGlobal st-irq-rcv
+ loadLocal 0
+ store
+ line 636
+ loadLocal 2
+ pushGlobal st-true
+ load
+ eq
+ jf 12
+ line 636
+ loadLocal 1
+ push 1
+ shr
+ pushFn st-on-irq
+ setHandler
+ jump 13
+ label 12
+ line 636
+ loadLocal 1
+ push 1
+ shr
+ push -1
+ setHandler
+ label 13
+ line 636
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 0
+ call SysRtSched>>push: 1
+ pop
+ push 1
+ ret 1
+ label 9
+ label 10
+ line 636
+ push 0
+ ret 1
+ label 2
+ line 636
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 3
+ line 636
+ pushGlobal st-irq-mask
+ load
+ storeLocal 4
+ line 636
+ loadLocal 3
+ pushGlobal st-true
+ load
+ eq
+ jt 16
+ loadLocal 3
+ pushGlobal st-false
+ load
+ eq
+ jf 14
+ label 16
+ line 636
+ loadLocal 3
+ pushGlobal st-true
+ load
+ eq
+ jf 17
+ line 636
+ pushGlobal st-irq-mask
+ push 1
+ store
+ jump 18
+ label 17
+ line 636
+ call st-irq-unmask! 0
+ pop
+ label 18
+ line 636
+ loadLocal 4
+ jf 19
+ pushGlobal st-true
+ load
+ jump 20
+ label 19
+ pushGlobal st-false
+ load
+ label 20
+ storeLocal 8
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 8
+ call SysRtSched>>push: 1
+ pop
+ line 636
+ loadLocal 3
+ pushGlobal st-false
+ load
+ eq
+ jf 21
+ line 636
+ call st-irq-unmask-preempt! 0
+ pop
+ label 21
+ label 22
+ line 636
+ push 1
+ ret 1
+ label 14
+ label 15
+ line 636
+ push 0
+ ret 1
+ label 3
+ line 636
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 5
+ line 636
+ pushGlobal st-irq-key
+ load
+ jf 23
+ line 636
+ pushGlobal st-irq-key
+ load
+ push 1
+ shl
+ push 1
+ or
+ jump 24
+ label 23
+ line 636
+ pushGlobal st-nil
+ load
+ label 24
+ storeLocal 6
+ line 636
+ loadLocal 5
+ pushGlobal st-nil
+ load
+ eq
+ jf 25
+ line 636
+ push 0
+ call st-irq-key! 1
+ pop
+ line 636
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 6
+ call SysRtSched>>push: 1
+ pop
+ push 1
+ ret 1
+ label 25
+ label 26
+ line 636
+ loadLocal 5
+ push 1
+ and
+ jf 27
+ loadLocal 5
+ push 1
+ shr
+ push 0
+ gt
+ jf 27
+ line 636
+ loadLocal 5
+ push 1
+ shr
+ call st-irq-key! 1
+ pop
+ line 636
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 6
+ call SysRtSched>>push: 1
+ pop
+ push 1
+ ret 1
+ label 27
+ label 28
+ line 636
+ push 0
+ ret 1
+ label 4
+ line 636
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 7
+ line 636
+ loadLocal 7
+ call irq-vector? 1
+ jf 29
+ line 636
+ loadLocal 7
+ push 1
+ shr
+ raise
+ line 636
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 0
+ call SysRtSched>>push: 1
+ pop
+ push 1
+ ret 1
+ label 29
+ label 30
+ line 636
+ push 0
+ ret 1
+ label 5
+ line 636
+ pushStr 3333
+ call repl-color! 1
+ pop
+ line 636
+ pushGlobal repl-mode
+ load
+ jf 31
+ line 636
+ pushStr 5e4320496e746572727570746564
+ jump 32
+ label 31
+ line 636
+ pushStr 496e746572727570746564
+ label 32
+ call st-puts 1
+ pop
+ line 636
+ push 10
+ call st-putc 1
+ pop
+ line 636
+ pushGlobal repl-mode
+ load
+ jt 33
+ line 636
+ call st-backtrace 0
+ pop
+ label 33
+ label 34
+ line 636
+ pushStr 30
+ call repl-color! 1
+ pop
+ line 636
+ pushGlobal repl-mode
+ load
+ jf 35
+ line 636
+ push 1
+ call st-abort! 1
+ pop
+ line 636
+ pushGlobal st-interrupted
+ push 1
+ store
+ line 636
+ pushGlobal st-nil
+ load
+ storeLocal 9
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 9
+ call SysRtSched>>push: 1
+ pop
+ push 1
+ ret 1
+ label 35
+ label 36
+ line 636
+ push 9
+ call st-fatal! 1
+ ret 1
+ label 6
+ line 636
+ pushGlobal st-quit
+ push 1
+ store
+ line 636
+ pushGlobal st-nil
+ load
+ storeLocal 10
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 10
+ call SysRtSched>>push: 1
+ pop
+ push 1
+ ret 1
+ label 7
+ push 0
+ ret 1
+end
+function prim-dispatch-init! 0 638 652
+params
+locals
+ line 640
+ pushGlobal prim-groups
+ push 96
+ call malloc 1
+ store
+ line 641
+ pushGlobal prim-groups
+ load
+ push 8
+ add
+ pushFn run-prim!
+ store
+ line 642
+ pushGlobal prim-groups
+ load
+ push 16
+ add
+ pushFn run-prim2!
+ store
+ line 643
+ pushGlobal prim-groups
+ load
+ push 24
+ add
+ pushFn run-prim3!
+ store
+ line 644
+ pushGlobal prim-groups
+ load
+ push 32
+ add
+ pushFn run-prim4!
+ store
+ line 645
+ pushGlobal prim-groups
+ load
+ push 40
+ add
+ pushFn run-prim5!
+ store
+ line 646
+ pushGlobal prim-groups
+ load
+ push 48
+ add
+ pushFn run-prim6!
+ store
+ line 647
+ pushGlobal prim-groups
+ load
+ push 56
+ add
+ pushFn run-prim7!
+ store
+ line 648
+ pushGlobal prim-groups
+ load
+ push 64
+ add
+ pushFn run-prim8!
+ store
+ line 649
+ pushGlobal prim-groups
+ load
+ push 72
+ add
+ pushFn run-prim9!
+ store
+ line 650
+ pushGlobal prim-groups
+ load
+ push 80
+ add
+ pushFn run-prim10!
+ store
+ line 651
+ pushGlobal prim-groups
+ load
+ push 88
+ add
+ pushFn run-prim11!
+ store
+ push 0
+ ret 1
+end
+function run-prim-group! 2 653 659
+params n argc
+locals g fn
+ alloc 2
+ line 656
+ loadLocal -2
+ push 0
+ gt
+ jf 1
+ loadLocal -2
+ pushGlobal prim-max
+ load
+ lt
+ jf 1
+ line 656
+ pushGlobal prim-group
+ load
+ loadLocal -2
+ add
+ load8
+ jump 2
+ label 1
+ line 656
+ push 0
+ label 2
+ storeLocal 0
+ line 657
+ loadLocal 0
+ push 0
+ gt
+ jf 3
+ line 657
+ pushGlobal prim-groups
+ load
+ loadLocal 0
+ push 8
+ mul
+ add
+ load
+ storeLocal 1
+ line 657
+ loadLocal -2
+ loadLocal -1
+ loadLocal 1
+ callIndirect 2
+ ret 1
+ label 3
+ label 4
+ line 658
+ push 0
+ ret 1
+end
+function run-prim-dispatch! 2 660 672
+params n argc
+locals g fn fn2
+ alloc 3
+ line 663
+ pushGlobal fwd-live
+ load
+ jf 1
+ line 663
+ loadLocal -1
+ push 1
+ add
+ call fwd-fix-stack! 1
+ pop
+ label 1
+ label 2
+ line 664
+ loadLocal -2
+ push 0
+ gt
+ jf 3
+ loadLocal -2
+ pushGlobal prim-max
+ load
+ lt
+ jf 3
+ line 664
+ pushGlobal prim-group
+ load
+ loadLocal -2
+ add
+ load8
+ jump 4
+ label 3
+ line 664
+ push 0
+ label 4
+ storeLocal 0
+ line 665
+ pushGlobal vmw-sealed
+ load
+ jf 5
+ loadLocal -2
+ call vmw-sealed-denied? 1
+ jf 5
+ line 665
+ push 0
+ ret 1
+ label 5
+ label 6
+ line 666
+ loadLocal 0
+ push 0
+ gt
+ jf 7
+ loadLocal -2
+ call prim-genre-of 1
+ push 0
+ eq
+ jf 7
+ line 666
+ pushGlobal prim-groups
+ load
+ loadLocal 0
+ push 8
+ mul
+ add
+ load
+ storeLocal 1
+ line 666
+ loadLocal -2
+ loadLocal -1
+ loadLocal 1
+ callIndirect 2
+ ret 1
+ label 7
+ label 8
+ line 667
+ loadLocal -2
+ call port-wanted? 1
+ jf 9
+ line 667
+ loadLocal -2
+ loadLocal -1
+ call port-dispatch! 2
+ ret 1
+ label 9
+ label 10
+ line 668
+ loadLocal -2
+ call prim-genre-of 1
+ push 0
+ gt
+ jf 11
+ loadLocal -1
+ push 0
+ gt
+ jf 11
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ loadLocal -1
+ sub
+ push 1
+ add
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ call capa? 1
+ jf 11
+ line 668
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ loadLocal -1
+ sub
+ push 1
+ add
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ loadLocal -2
+ call prim-genre-of 1
+ call capa-allows? 2
+ jf 13
+ line 668
+ loadLocal -2
+ loadLocal -1
+ call run-prim-with-capa! 2
+ ret 1
+ label 13
+ label 14
+ line 668
+ push 0
+ ret 1
+ label 11
+ label 12
+ line 669
+ pushGlobal st-in-vat
+ load
+ jf 15
+ loadLocal -2
+ call vat-denied? 1
+ jf 15
+ loadLocal -2
+ call vat-denied? 1
+ call cap-granted? 1
+ jt 15
+ line 669
+ loadLocal -2
+ call vat-deny-note! 1
+ pop
+ line 669
+ push 0
+ ret 1
+ label 15
+ label 16
+ line 670
+ loadLocal 0
+ push 0
+ gt
+ jf 17
+ line 670
+ pushGlobal prim-groups
+ load
+ loadLocal 0
+ push 8
+ mul
+ add
+ load
+ storeLocal 2
+ line 670
+ loadLocal -2
+ loadLocal -1
+ loadLocal 2
+ callIndirect 2
+ ret 1
+ label 17
+ label 18
+ line 671
+ push 0
+ ret 1
+end
+function SysRtSched>>methNargs: 1 673 677
+params m
+locals
+ line 676
+ loadLocal -1
+ push 24
+ add
+ load
+ push 1
+ shr
+ ret 1
+end
+function SysRtSched>>oopAtPut:i:v: 3 678 687
+params o i v
+locals p
+ alloc 1
+ line 684
+ loadLocal -3
+ push 24
+ push 8
+ loadLocal -2
+ mul
+ add
+ add
+ storeLocal 0
+ line 685
+ loadLocal 0
+ loadLocal -1
+ store
+ line 686
+ loadLocal -3
+ loadLocal 0
+ loadLocal -1
+ call wb-at! 3
  ret 1
 end
 module SysRtInterp
@@ -106186,7 +110437,7 @@ locals p
  ret 1
 end
 module SysRtJit
-source 64386
+source 65056
 SysModule subclass: SysRtJit [
   SysRtJit class >> stjitConfigure: n [
     <lisp: 'stjit-configure!'>
@@ -107294,6 +111545,18 @@ stjit-f'.
   SysRtJit class >> opPushIvar [ <constant> ^6 ]
   SysRtJit class >> opJumpFalse [ <constant> ^21 ]
   SysRtJit class >> opPushIvarOf [ <constant> ^30 ]
+  SysRtJit class >> opHJitRun: fn [
+    <lisp: 'op-h-jit-run'>
+    ^fn value
+  ]
+  SysRtJit class >> opHJit [
+    <lisp: 'op-h-jit'>
+    | c moves fn |
+    Lisp at: 'ip-pc' put: (Lisp at: 'ip-pc') - 1.
+    (self opHJitRun: (Lisp at: 'ip-jit')) = 0 ifTrue: [c := (Lisp at: 'ip-ctx') as: 'Word'. moves := (Lisp at: 'gc-moves'). Lisp at: 'ip-code' put: (self oopAt: (self oopAt: (Lisp at: 'ip-ctx') i: self cMethod) i: self mCode) + 24. fn := Memory at: (Lisp at: 'op-table') + ((Lisp call: 'fetch!') * 8). fn value. ((Lisp at: 'gc-moves') = moves and: [((Lisp at: 'ip-ctx') as: 'Word') = c]) ifTrue: [Lisp at: 'ip-code' put: (Lisp at: 'stjit-trap'). ^0]. ^0].
+    ^0
+  ]
+
 ]
 written ip-code
 written ip-ctx
@@ -118206,6 +122469,98 @@ locals
  pop
  line 1043
  push 1
+ ret 1
+end
+function op-h-jit-run 1 1108 1111
+params fn
+locals
+ line 1110
+ loadLocal -1
+ callIndirect 0
+ ret 1
+end
+function op-h-jit 0 1112 1118
+params
+locals c moves fn opHJitRun:/fn
+ alloc 4
+ line 1115
+ pushGlobal ip-pc
+ pushGlobal ip-pc
+ load
+ push 1
+ sub
+ store
+ line 1116
+ pushGlobal ip-jit
+ load
+ storeLocal 3
+ loadLocal 3
+ callIndirect 0
+ push 0
+ eq
+ jf 1
+ line 1116
+ pushGlobal ip-ctx
+ load
+ storeLocal 0
+ line 1116
+ pushGlobal gc-moves
+ load
+ storeLocal 1
+ line 1116
+ pushGlobal ip-code
+ pushGlobal ip-ctx
+ load
+ push 48
+ add
+ load
+ push 56
+ add
+ load
+ push 24
+ add
+ store
+ line 1116
+ pushGlobal op-table
+ load
+ call fetch! 0
+ push 8
+ mul
+ add
+ load
+ storeLocal 2
+ line 1116
+ loadLocal 2
+ callIndirect 0
+ pop
+ line 1116
+ pushGlobal gc-moves
+ load
+ loadLocal 1
+ eq
+ jf 3
+ pushGlobal ip-ctx
+ load
+ loadLocal 0
+ eq
+ jf 3
+ line 1116
+ pushGlobal ip-code
+ pushGlobal stjit-trap
+ load
+ store
+ line 1116
+ push 0
+ ret 1
+ label 3
+ label 4
+ line 1116
+ push 0
+ ret 1
+ label 1
+ label 2
+ line 1117
+ push 0
  ret 1
 end
 module SysRtGc
