@@ -29,7 +29,7 @@ Object subclass: SysRuntime [
   ]
   "le runtime a été construit avec l'objet de l'amorçage (pas sous ST_BOOT_LISP=1)"
   SysRuntime class >> isBooted [ ^LispEnvironment runtime fileNames anySatisfy: [:n | n startsWith: 'boot/'] ]
-  SysRuntime class >> moduleNames [ ^#(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect #SysRtWorld #SysRtSched #SysRtInterp #SysRtJit #SysRtGc #SysRtMisc #SysRtBase #SysRtAsm) ]
+  SysRuntime class >> moduleNames [ ^#(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect #SysRtWorld #SysRtSched #SysRtInterp #SysRtJit #SysRtGc #SysRtMisc #SysRtBase #SysRtAsm #SysRtDebug) ]
   "sources des modules retirées de l'image (page web : son tas de 32 Mo, 99-zzwarmup.st) ; retrait brut,
    sans historique ni journal ; le runtime n'en a pas besoin (objet de l'amorçage déjà compilé, invariants rompus par une table et le
    Lisp d'origine) : seuls les outils (mise à jour, navigateur, régénération) le disent"
@@ -61,6 +61,7 @@ Object subclass: SysRuntime [
     aModuleName = #SysRtMisc ifTrue: [^self miscSource].
     aModuleName = #SysRtBase ifTrue: [^self baseSource].
     aModuleName = #SysRtAsm ifTrue: [^self asmSource].
+    aModuleName = #SysRtDebug ifTrue: [^self debugSource].
     ^SysCompileError new signal: 'module du runtime inconnu : ' , aModuleName
   ]
   "invariants du runtime (17-invariants.lisp) dont dépend le code des modules : invariant -> noms des
@@ -434,7 +435,7 @@ Object subclass: SysRuntime [
     k := 0.
     (len > 0 and: [(Memory u8At: s + 0) = 45]) ifTrue: [Lisp at: ''lg-pneg'' put: 1. i := 1].
     i >= len ifTrue: [ok := 0].
-    [ok and: [i < len]] whileTrue: [d := Lisp call: ''digit-value'' with: (Memory u8At: s + i). d >= base ifTrue: [ok := 0] ifFalse: [acc := (acc * base) + d. k := k + 1. k = c ifTrue: [n := self lgMulAdd: (Lisp at: ''lg-a'') n: n m: (self lgPow: base c: c) d: acc. acc := 0. k := 0]]. i := i + 1].
+    [ok and: [i < len]] whileTrue: [d := SysRtBase digitValue: (Memory u8At: s + i). d >= base ifTrue: [ok := 0] ifFalse: [acc := (acc * base) + d. k := k + 1. k = c ifTrue: [n := self lgMulAdd: (Lisp at: ''lg-a'') n: n m: (self lgPow: base c: c) d: acc. acc := 0. k := 0]]. i := i + 1].
     k > 0 ifTrue: [n := self lgMulAdd: (Lisp at: ''lg-a'') n: n m: (self lgPow: base c: k) d: acc].
     ok ifTrue: [^n].
     ^-1
@@ -996,7 +997,7 @@ Object subclass: SysRuntime [
     n := self dbVarint.
     ((Lisp at: ''db-bad'') or: [((Lisp at: ''db-pos'') + n) > (Lisp at: ''db-lim'')]) ifTrue: [Lisp at: ''db-bad'' put: 1. ^(Lisp at: ''st-nil'')].
     (Lisp at: ''db-sym'') = 0 ifTrue: [Lisp at: ''db-sym'' put: (SysRtBase sbNew)].
-    Lisp call: ''sb-reset!'' with: (Lisp at: ''db-sym'').
+    SysRtBase sbReset: (Lisp at: ''db-sym'').
     SysRtBase sbPutn: (Lisp at: ''db-sym'') p: (Lisp at: ''db-base'') + (Lisp at: ''db-pos'') k: n.
     Lisp at: ''db-pos'' put: (Lisp at: ''db-pos'') + n.
     ^Lisp call: ''st-symbol'' with: (SysRtBase sbStr: (Lisp at: ''db-sym''))
@@ -1419,12 +1420,12 @@ Object subclass: SysRuntime [
     ((self isInt: m) or: [((self oopClass: m) ~= (Lisp at: ''cls-method'')) or: [((self oopFmt: m) ~= self fmtPtr) or: [(self oopSize: m) < self mSize]]]) ifTrue: [^self vfFail: ''not a CompiledMethod''].
     (Lisp call: ''class-obj?'' with: cls) not ifTrue: [^self vfFail: ''no class''].
     ((self isVfInt: (self oopAt: m i: self mNargs)) and: [(self isVfInt: (self oopAt: m i: self mNtemps)) and: [(self isVfInt: (self oopAt: m i: self mStack)) and: [self isVfInt: (self oopAt: m i: self mPrim)]]]) not ifTrue: [^self vfFail: ''numArgs, numTemps, stackSize and primitive must be integers''].
-    ((self isVfIn: (Lisp call: ''meth-nargs'' with: m) lo: 0 hi: 255) and: [(self isVfIn: (Lisp call: ''meth-ntemps'' with: m) lo: 0 hi: 255) and: [self isVfIn: (Lisp call: ''meth-stack'' with: m) lo: 0 hi: 1000]]) not ifTrue: [^self vfFail: ''numArgs, numTemps or stackSize out of range''].
-    (Lisp call: ''bytes-obj?'' with: (Lisp call: ''meth-code'' with: m)) not ifTrue: [^self vfFail: ''bytecodes must be a byte object''].
-    (self isVfIn: (self oopSize: (Lisp call: ''meth-code'' with: m)) lo: 1 hi: 65535) not ifTrue: [^self vfFail: ''bad bytecode size''].
-    (self isVfArrayOrNil: (Lisp call: ''meth-lits'' with: m)) not ifTrue: [^self vfFail: ''literals must be an Array''].
-    ((Lisp call: ''meth-sel'' with: m) = (Lisp at: ''st-nil'') or: [self isVfSym: (Lisp call: ''meth-sel'' with: m)]) not ifTrue: [^self vfFail: ''selector must be a Symbol''].
-    ((Lisp call: ''meth-owner'' with: m) = (Lisp at: ''st-nil'') or: [Lisp call: ''class-obj?'' with: (Lisp call: ''meth-owner'' with: m)]) not ifTrue: [^self vfFail: ''methodClass must be a class''].
+    ((self isVfIn: (self methNargs: m) lo: 0 hi: 255) and: [(self isVfIn: (self methNtemps: m) lo: 0 hi: 255) and: [self isVfIn: (self methStack: m) lo: 0 hi: 1000]]) not ifTrue: [^self vfFail: ''numArgs, numTemps or stackSize out of range''].
+    (Lisp call: ''bytes-obj?'' with: (self methCode: m)) not ifTrue: [^self vfFail: ''bytecodes must be a byte object''].
+    (self isVfIn: (self oopSize: (self methCode: m)) lo: 1 hi: 65535) not ifTrue: [^self vfFail: ''bad bytecode size''].
+    (self isVfArrayOrNil: (self methLits: m)) not ifTrue: [^self vfFail: ''literals must be an Array''].
+    ((self methSel: m) = (Lisp at: ''st-nil'') or: [self isVfSym: (self methSel: m)]) not ifTrue: [^self vfFail: ''selector must be a Symbol''].
+    ((self methOwner: m) = (Lisp at: ''st-nil'') or: [Lisp call: ''class-obj?'' with: (self methOwner: m)]) not ifTrue: [^self vfFail: ''methodClass must be a class''].
     (self isVfArrayOrNil: (self oopAt: m i: self mLines)) not ifTrue: [^self vfFail: ''lines must be an Array''].
     (self isVfArrayOrNil: (self oopAt: m i: self mNames)) not ifTrue: [^self vfFail: ''tempNames must be an Array''].
     (self vfFixed: cls) < 0 ifTrue: [^self vfFail: ''bad class''].
@@ -1434,8 +1435,8 @@ Object subclass: SysRuntime [
     (self isVfBlocksOk: m cls: cls) not ifTrue: [^0].
     (self isFrozen: m) not ifTrue: [Lisp call: ''oop-at-put!'' with: m with: self mJit with: (Lisp at: ''st-nil'')].
     self freeze: m.
-    self freeze: (Lisp call: ''meth-code'' with: m).
-    self freeze: (Lisp call: ''meth-lits'' with: m).
+    self freeze: (self methCode: m).
+    self freeze: (self methLits: m).
     self freeze: (self oopAt: m i: self mLines).
     self freeze: (self oopAt: m i: self mNames).
     ^1
@@ -1444,7 +1445,7 @@ Object subclass: SysRuntime [
     <lisp: ''vf-prim-ok?''>
     <arg: #m type: ''Oop''>
     | p |
-    p := Lisp call: ''meth-prim'' with: m.
+    p := self methPrim: m.
     p <= 0 ifTrue: [^1].
     (self primNameOf: p) = 0 ifTrue: [^self vfFail: ''undeclared primitive''].
     ((self primGenreOf: p) ~= 0 and: [(Lisp at: ''install-authority'') = 0]) ifTrue: [^self vfFail: ''authority primitive needs the root structure mirror''].
@@ -1455,12 +1456,12 @@ Object subclass: SysRuntime [
     <arg: #m type: ''Oop''>
     <arg: #cls type: ''Oop''>
     | p fixed k |
-    p := Lisp call: ''meth-prim'' with: m.
+    p := self methPrim: m.
     fixed := self vfFixed: cls.
     p >= -1 ifTrue: [^1].
     p <= -1000000 ifTrue: [k := -1000000 - p. k < 3 ifTrue: [^1]. (k - 3) < (self vfNlits: m) ifTrue: [^1]. ^self vfFail: ''quick constant: literal index out of range''].
     p > -1000 ifTrue: [(-2 - p) < fixed ifTrue: [^1]. ^self vfFail: ''quick getter: instance variable out of range''].
-    (Lisp call: ''meth-nargs'' with: m) ~= 1 ifTrue: [^self vfFail: ''quick setter needs one argument''].
+    (self methNargs: m) ~= 1 ifTrue: [^self vfFail: ''quick setter needs one argument''].
     (-1000 - p) >= fixed ifTrue: [^self vfFail: ''quick setter: instance variable out of range''].
     (self isVfRo: (self vfRoKind: cls) i: -1000 - p) ifTrue: [^self vfFail: ''assignment to a runtime field (read-only)''].
     ^1
@@ -1469,32 +1470,32 @@ Object subclass: SysRuntime [
     <lisp: ''vf-lit''>
     <returns: ''Oop''>
     <arg: #m type: ''Oop''>
-    ^self oopAt: (Lisp call: ''meth-lits'' with: m) i: k
+    ^self oopAt: (self methLits: m) i: k
   ]
   SysRtVerify class >> vfNlits: m [
     <lisp: ''vf-nlits''>
     <arg: #m type: ''Oop''>
-    (Lisp call: ''meth-lits'' with: m) = (Lisp at: ''st-nil'') ifTrue: [^0].
-    ^self oopSize: (Lisp call: ''meth-lits'' with: m)
+    (self methLits: m) = (Lisp at: ''st-nil'') ifTrue: [^0].
+    ^self oopSize: (self methLits: m)
   ]
   SysRtVerify class >> isVfCodeOk: m cls: cls block: block [
     <lisp: ''vf-code-ok?''>
     <arg: #m type: ''Oop''>
     <arg: #cls type: ''Oop''>
     | code len ok pc nlits nslots fixed rokind op op2 x y t |
-    code := Lisp call: ''meth-code'' with: m.
-    len := self oopSize: (Lisp call: ''meth-code'' with: m).
+    code := self methCode: m.
+    len := self oopSize: (self methCode: m).
     ok := 1.
     pc := 0.
     nlits := self vfNlits: m.
-    nslots := (Lisp call: ''meth-nargs'' with: m) + (Lisp call: ''meth-ntemps'' with: m).
+    nslots := (self methNargs: m) + (self methNtemps: m).
     fixed := self vfFixed: cls.
     rokind := self vfRoKind: cls.
     self vfEnsure: len + 1.
     Memory fill: (Lisp at: ''vf-start'') words: ((len + 8) quo: 8) with: 0.
     [ok and: [pc < len]] whileTrue: [op := self oopByteAt: code i: pc. (op >= self opCount or: [(op = self opIrqReturn) or: [op = self opDiscardReturn]]) ifTrue: [ok := self vfFail: ''invalid opcode''] ifFalse: [(op >= self opFirstOptimized and: [(Lisp at: ''vf-allow-optimized'') not]) ifTrue: [ok := self vfFail: ''optimized-method opcode outside an optimized method''] ifFalse: [(pc + (Lisp call: ''op-length'' with: op)) > len ifTrue: [ok := self vfFail: ''truncated instruction''] ifFalse: [Memory u8At: (Lisp at: ''vf-start'') + pc put: 1. pc := pc + (Lisp call: ''op-length'' with: op)]]]].
     pc := 0.
-    [ok and: [pc < len]] whileTrue: [op2 := self oopByteAt: code i: pc. x := (Lisp call: ''op-length'' with: op2) > 1 ifTrue: [self oopByteAt: code i: pc + 1] ifFalse: [0]. y := (Lisp call: ''op-length'' with: op2) > 2 ifTrue: [self oopByteAt: code i: pc + 2] ifFalse: [0]. (op2 = self opPushLit or: [op2 = self opPushBlock]) ifTrue: [x >= nlits ifTrue: [ok := self vfFail: ''literal index out of range''] ifFalse: [(op2 = self opPushBlock and: [(self isInt: (self vfLit: m k: x)) or: [(self oopClass: (self vfLit: m k: x)) ~= (Lisp at: ''cls-method'')]]) ifTrue: [ok := self vfFail: ''PUSH_BLOCK literal must be a CompiledMethod'']]] ifFalse: [(op2 = self opPushGlobal or: [op2 = self opStoreGlobal]) ifTrue: [(x >= nlits or: [(self isVfAssoc: (self vfLit: m k: x)) not]) ifTrue: [ok := self vfFail: ''global literal must be an Association'']] ifFalse: [(op2 = self opPushTemp or: [(op2 = self opStoreTemp) or: [(op2 = self opPushIvarOf) or: [op2 = self opStoreIvarOf]]]) ifTrue: [x >= nslots ifTrue: [ok := self vfFail: ''temporary index out of range'']] ifFalse: [op2 = self opTestClass ifTrue: [(x >= nlits or: [(Lisp call: ''class-obj?'' with: (self vfLit: m k: x)) not]) ifTrue: [ok := self vfFail: ''TEST_CLASS literal must be a class'']] ifFalse: [op2 = self opPushIvar ifTrue: [x >= fixed ifTrue: [ok := self vfFail: ''instance variable index out of range'']] ifFalse: [op2 = self opStoreIvar ifTrue: [x >= fixed ifTrue: [ok := self vfFail: ''instance variable index out of range''] ifFalse: [(self isVfRo: rokind i: x) ifTrue: [ok := self vfFail: ''assignment to a runtime field (read-only)'']]] ifFalse: [(op2 = self opPushOuter or: [op2 = self opStoreOuter]) ifTrue: [x > (Lisp at: ''vf-chain-n'') ifTrue: [ok := self vfFail: ''outer context out of range''] ifFalse: [x = 0 ifTrue: [y >= nslots ifTrue: [ok := self vfFail: ''outer variable out of range'']] ifFalse: [y >= (Memory at: (Lisp at: ''vf-chain'') + ((x - 1) * 8)) ifTrue: [ok := self vfFail: ''outer variable out of range'']]]] ifFalse: [(op2 = self opSend or: [(op2 = self opSuperSend) or: [(op2 = self opSendArith) or: [(op2 = self opSendSpecial) or: [op2 = self opIntArith]]]]) ifTrue: [(x >= nlits or: [(self isVfSym: (self vfLit: m k: x)) not]) ifTrue: [ok := self vfFail: ''selector literal must be a Symbol''] ifFalse: [((op2 = self opSendArith or: [op2 = self opIntArith]) and: [y >= (Memory at: (Lisp at: ''arith-ops'') + 8)]) ifTrue: [ok := self vfFail: ''bad SEND_ARITH operation''] ifFalse: [(op2 = self opSuperSend and: [(Lisp call: ''class-obj?'' with: (Lisp call: ''meth-owner'' with: m)) not]) ifTrue: [ok := self vfFail: ''super send without methodClass'']]]] ifFalse: [(op2 = self opJump or: [(op2 = self opJumpFalse) or: [op2 = self opJumpTrue]]) ifTrue: [t := x + (y << 8). (t >= len or: [(Memory u8At: (Lisp at: ''vf-start'') + t) not]) ifTrue: [ok := self vfFail: ''bad jump target'']] ifFalse: [(op2 = self opBlockReturn or: [op2 = self opReturnHome]) ifTrue: [block not ifTrue: [ok := self vfFail: ''block return outside a block''] ifFalse: [(op2 = self opReturnHome and: [(pc + 1) >= len or: [(self oopByteAt: code i: pc + 1) ~= self opBlockReturn]]) ifTrue: [ok := self vfFail: ''RETURN_HOME must be followed by BLOCK_RETURN'']]]]]]]]]]]]. pc := pc + (Lisp call: ''op-length'' with: op2)].
+    [ok and: [pc < len]] whileTrue: [op2 := self oopByteAt: code i: pc. x := (Lisp call: ''op-length'' with: op2) > 1 ifTrue: [self oopByteAt: code i: pc + 1] ifFalse: [0]. y := (Lisp call: ''op-length'' with: op2) > 2 ifTrue: [self oopByteAt: code i: pc + 2] ifFalse: [0]. (op2 = self opPushLit or: [op2 = self opPushBlock]) ifTrue: [x >= nlits ifTrue: [ok := self vfFail: ''literal index out of range''] ifFalse: [(op2 = self opPushBlock and: [(self isInt: (self vfLit: m k: x)) or: [(self oopClass: (self vfLit: m k: x)) ~= (Lisp at: ''cls-method'')]]) ifTrue: [ok := self vfFail: ''PUSH_BLOCK literal must be a CompiledMethod'']]] ifFalse: [(op2 = self opPushGlobal or: [op2 = self opStoreGlobal]) ifTrue: [(x >= nlits or: [(self isVfAssoc: (self vfLit: m k: x)) not]) ifTrue: [ok := self vfFail: ''global literal must be an Association'']] ifFalse: [(op2 = self opPushTemp or: [(op2 = self opStoreTemp) or: [(op2 = self opPushIvarOf) or: [op2 = self opStoreIvarOf]]]) ifTrue: [x >= nslots ifTrue: [ok := self vfFail: ''temporary index out of range'']] ifFalse: [op2 = self opTestClass ifTrue: [(x >= nlits or: [(Lisp call: ''class-obj?'' with: (self vfLit: m k: x)) not]) ifTrue: [ok := self vfFail: ''TEST_CLASS literal must be a class'']] ifFalse: [op2 = self opPushIvar ifTrue: [x >= fixed ifTrue: [ok := self vfFail: ''instance variable index out of range'']] ifFalse: [op2 = self opStoreIvar ifTrue: [x >= fixed ifTrue: [ok := self vfFail: ''instance variable index out of range''] ifFalse: [(self isVfRo: rokind i: x) ifTrue: [ok := self vfFail: ''assignment to a runtime field (read-only)'']]] ifFalse: [(op2 = self opPushOuter or: [op2 = self opStoreOuter]) ifTrue: [x > (Lisp at: ''vf-chain-n'') ifTrue: [ok := self vfFail: ''outer context out of range''] ifFalse: [x = 0 ifTrue: [y >= nslots ifTrue: [ok := self vfFail: ''outer variable out of range'']] ifFalse: [y >= (Memory at: (Lisp at: ''vf-chain'') + ((x - 1) * 8)) ifTrue: [ok := self vfFail: ''outer variable out of range'']]]] ifFalse: [(op2 = self opSend or: [(op2 = self opSuperSend) or: [(op2 = self opSendArith) or: [(op2 = self opSendSpecial) or: [op2 = self opIntArith]]]]) ifTrue: [(x >= nlits or: [(self isVfSym: (self vfLit: m k: x)) not]) ifTrue: [ok := self vfFail: ''selector literal must be a Symbol''] ifFalse: [((op2 = self opSendArith or: [op2 = self opIntArith]) and: [y >= (Memory at: (Lisp at: ''arith-ops'') + 8)]) ifTrue: [ok := self vfFail: ''bad SEND_ARITH operation''] ifFalse: [(op2 = self opSuperSend and: [(Lisp call: ''class-obj?'' with: (self methOwner: m)) not]) ifTrue: [ok := self vfFail: ''super send without methodClass'']]]] ifFalse: [(op2 = self opJump or: [(op2 = self opJumpFalse) or: [op2 = self opJumpTrue]]) ifTrue: [t := x + (y << 8). (t >= len or: [(Memory u8At: (Lisp at: ''vf-start'') + t) not]) ifTrue: [ok := self vfFail: ''bad jump target'']] ifFalse: [(op2 = self opBlockReturn or: [op2 = self opReturnHome]) ifTrue: [block not ifTrue: [ok := self vfFail: ''block return outside a block''] ifFalse: [(op2 = self opReturnHome and: [(pc + 1) >= len or: [(self oopByteAt: code i: pc + 1) ~= self opBlockReturn]]) ifTrue: [ok := self vfFail: ''RETURN_HOME must be followed by BLOCK_RETURN'']]]]]]]]]]]]. pc := pc + (Lisp call: ''op-length'' with: op2)].
     ok ifTrue: [^self isVfDepthOk: m code: code len: len].
     ^0
   ]
@@ -1513,7 +1514,7 @@ Object subclass: SysRuntime [
     | ok again limit i pc d known op n y need t r |
     ok := 1.
     again := 1.
-    limit := (Lisp call: ''meth-stack'' with: m) - 2.
+    limit := (self methStack: m) - 2.
     i := 0.
     [i < len] whileTrue: [Memory at: (Lisp at: ''vf-depth'') + (i * 8) put: -1. i := i + 1].
     Memory at: (Lisp at: ''vf-depth'') + (0 * 8) put: 0.
@@ -1525,11 +1526,11 @@ Object subclass: SysRuntime [
     <arg: #m type: ''Oop''>
     <arg: #cls type: ''Oop''>
     | code len pc ok op b |
-    code := Lisp call: ''meth-code'' with: m.
-    len := self oopSize: (Lisp call: ''meth-code'' with: m).
+    code := self methCode: m.
+    len := self oopSize: (self methCode: m).
     pc := 0.
     ok := 1.
-    [ok and: [pc < len]] whileTrue: [op := self oopByteAt: code i: pc. op = self opPushBlock ifTrue: [(Lisp at: ''vf-chain-n'') >= self vfChainMax ifTrue: [ok := self vfFail: ''blocks nested too deeply''] ifFalse: [b := self vfLit: m k: (self oopByteAt: code i: pc + 1). self vfChainPush: (Lisp call: ''meth-nargs'' with: m) + (Lisp call: ''meth-ntemps'' with: m). ok := self methodVerify: b cls: cls block: 1. self vfChainPop]]. pc := pc + (Lisp call: ''op-length'' with: op)].
+    [ok and: [pc < len]] whileTrue: [op := self oopByteAt: code i: pc. op = self opPushBlock ifTrue: [(Lisp at: ''vf-chain-n'') >= self vfChainMax ifTrue: [ok := self vfFail: ''blocks nested too deeply''] ifFalse: [b := self vfLit: m k: (self oopByteAt: code i: pc + 1). self vfChainPush: (self methNargs: m) + (self methNtemps: m). ok := self methodVerify: b cls: cls block: 1. self vfChainPop]]. pc := pc + (Lisp call: ''op-length'' with: op)].
     ^ok
   ]
   SysRtVerify class >> vfChainPush: n [
@@ -1560,7 +1561,7 @@ Object subclass: SysRuntime [
     <arg: #c type: ''Oop''>
     | old |
     old := Lisp call: ''lookup'' with: c with: sel.
-    ^(self isPtr: old) and: [((self oopClass: old) = (Lisp at: ''cls-method'')) and: [(self isPrimFast: (Lisp call: ''meth-prim'' with: old)) and: [(Lisp call: ''meth-prim'' with: m) ~= (Lisp call: ''meth-prim'' with: old)]]]
+    ^(self isPtr: old) and: [((self oopClass: old) = (Lisp at: ''cls-method'')) and: [(self isPrimFast: (self methPrim: old)) and: [(self methPrim: m) ~= (self methPrim: old)]]]
   ]
   SysRtVerify class >> methodInstall: c sel: sel m: m [
     <lisp: ''method-install!''>
@@ -1583,10 +1584,10 @@ Object subclass: SysRuntime [
     <var: #b type: ''Oop''>
     <arg: #m type: ''Oop''>
     | p r code pc len op b |
-    p := Lisp call: ''meth-prim'' with: m.
+    p := self methPrim: m.
     r := 0.
     (p < -1 and: [p > -1000]) ifTrue: [r := -1 - p] ifFalse: [(p <= -1000 and: [p > -1000000]) ifTrue: [r := -999 - p]].
-    code := Lisp call: ''meth-code'' with: m.
+    code := self methCode: m.
     pc := 0.
     (self isPtr: code) ifTrue: [len := self oopSize: code. [pc < len] whileTrue: [op := self oopByteAt: code i: pc. (op = self opPushIvar or: [op = self opStoreIvar]) ifTrue: [r := self max: r b: 1 + (self oopByteAt: code i: pc + 1)] ifFalse: [op = self opPushBlock ifTrue: [b := self vfLit: m k: (self oopByteAt: code i: pc + 1). ((self isPtr: b) and: [(self oopClass: b) = (Lisp at: ''cls-method'')]) ifTrue: [r := self max: r b: (self methIvarsNeeded: b)]]]. pc := pc + (Lisp call: ''op-length'' with: op)]].
     ^r
@@ -1628,7 +1629,7 @@ Object subclass: SysRuntime [
     i := 0.
     [ok and: [i < (self oopSize: specs)]] whileTrue: [sp := self oopAt: specs i: i. s := (self oopAt: sp i: 3) = (Lisp at: ''st-nil'') ifTrue: [Lisp call: ''class-super'' with: (self oopAt: sp i: 0)] ifFalse: [self oopAt: sp i: 3]. (s ~= (Lisp at: ''st-nil'') and: [(self oopSize: (self oopAt: sp i: 1)) < (self reshapeNewFixed: specs c: s)]) ifTrue: [ok := 0]. i := i + 1].
     o := (Lisp call: ''heap-first'') as: ''Oop''.
-    [ok and: [o]] whileTrue: [((Lisp call: ''class-obj?'' with: o) and: [((self oopClass: o) ~= (Lisp at: ''cls-metaclass'')) and: [((Lisp call: ''reshape-index'' with: specs with: o) < 0) and: [(Lisp call: ''class-obj?'' with: (Lisp call: ''class-super'' with: o)) and: [((Lisp call: ''reshape-index'' with: specs with: (Lisp call: ''class-super'' with: o)) >= 0) and: [(Lisp call: ''class-fixed'' with: o) < (self reshapeNewFixed: specs c: (Lisp call: ''class-super'' with: o))]]]]]) ifTrue: [ok := 0] ifFalse: [((self oopClass: o) = (Lisp at: ''cls-context'') or: [(self oopClass: o) = (Lisp at: ''cls-block'')]) ifTrue: [m := self oopAt: o i: ((self oopClass: o) = (Lisp at: ''cls-context'') ifTrue: [self cMethod] ifFalse: [1]). ((self isPtr: m) and: [((self oopClass: m) = (Lisp at: ''cls-method'')) and: [(Lisp call: ''class-obj?'' with: (Lisp call: ''meth-owner'' with: m)) and: [((Lisp call: ''reshape-index'' with: specs with: (Lisp call: ''meth-owner'' with: m)) >= 0) and: [(self methIvarsNeeded: m) > (self reshapeNewFixed: specs c: (Lisp call: ''meth-owner'' with: m))]]]]) ifTrue: [ok := 0]]]. o := (Lisp call: ''heap-after'' with: o) as: ''Oop''].
+    [ok and: [o]] whileTrue: [((Lisp call: ''class-obj?'' with: o) and: [((self oopClass: o) ~= (Lisp at: ''cls-metaclass'')) and: [((Lisp call: ''reshape-index'' with: specs with: o) < 0) and: [(Lisp call: ''class-obj?'' with: (Lisp call: ''class-super'' with: o)) and: [((Lisp call: ''reshape-index'' with: specs with: (Lisp call: ''class-super'' with: o)) >= 0) and: [(Lisp call: ''class-fixed'' with: o) < (self reshapeNewFixed: specs c: (Lisp call: ''class-super'' with: o))]]]]]) ifTrue: [ok := 0] ifFalse: [((self oopClass: o) = (Lisp at: ''cls-context'') or: [(self oopClass: o) = (Lisp at: ''cls-block'')]) ifTrue: [m := self oopAt: o i: ((self oopClass: o) = (Lisp at: ''cls-context'') ifTrue: [self cMethod] ifFalse: [1]). ((self isPtr: m) and: [((self oopClass: m) = (Lisp at: ''cls-method'')) and: [(Lisp call: ''class-obj?'' with: (self methOwner: m)) and: [((Lisp call: ''reshape-index'' with: specs with: (self methOwner: m)) >= 0) and: [(self methIvarsNeeded: m) > (self reshapeNewFixed: specs c: (self methOwner: m))]]]]) ifTrue: [ok := 0]]]. o := (Lisp call: ''heap-after'' with: o) as: ''Oop''].
     ^ok
   ]
   SysRtVerify class >> reshapeDropStale: argc [
@@ -2393,6 +2394,89 @@ Object subclass: SysRuntime [
     ^Memory at: (Lisp at: ''rt-seen'') + 8 put: 0
   ]
 
+  SysRtVerify class >> methLit: m i: i [
+    <lisp: ''meth-lit''>
+    <arg: #m type: ''Oop''>
+    <returns: ''Oop''>
+    ^self oopAt: (self methLits: m) i: i
+  ]
+  SysRtVerify class >> opDelta: op y: y [
+    <lisp: ''op-delta''>
+    op <= self opPushOuter ifTrue: [^1].
+    op = self opPushBlock ifTrue: [^1].
+    (op = self opTestClass or: [(op = self opPushIvarOf) or: [op = self opPushContext]]) ifTrue: [^1].
+    op = self opPop ifTrue: [^-1].
+    op = self opDup ifTrue: [^1].
+    (op = self opSend or: [(op = self opSuperSend) or: [op = self opSendSpecial]]) ifTrue: [^0 - y].
+    (op = self opSendArith or: [op = self opIntArith]) ifTrue: [^-1].
+    (op = self opReturnTop or: [op = self opBlockReturn]) ifTrue: [^-1].
+    (op = self opJumpFalse or: [op = self opJumpTrue]) ifTrue: [^-1].
+    ^0
+  ]
+  SysRtVerify class >> opKind: op [
+    <lisp: ''op-kind''>
+    ^SysRtBase vecGet: (Lisp at: ''op-kinds'') i: op
+  ]
+  SysRtVerify class >> opLength: op [
+    <lisp: ''op-length''>
+    | k |
+    k := self opKind: op.
+    k = self kNone ifTrue: [^1].
+    k = self kByte ifTrue: [^2].
+    ^3
+  ]
+  SysRtVerify class >> opName: op [
+    <lisp: ''op-name''>
+    ^SysRtBase vecGet: (Lisp at: ''op-names'') i: op
+  ]
+  SysRtVerify class >> kNone [ <constant> ^0 ]
+  SysRtVerify class >> kByte [ <constant> ^1 ]
+  SysRtVerify class >> opPushContext [ <constant> ^32 ]
+  SysRtVerify class >> methLits: m [
+    <inline>
+    <arg: #m type: ''Oop''>
+    <returns: ''Oop''>
+    ^self oopAt: m i: 3
+  ]
+
+  SysRtVerify class >> methCode: m [
+    <inline>
+    <arg: #m type: ''Oop''>
+    <returns: ''Oop''>
+    ^self oopAt: m i: 4
+  ]
+  SysRtVerify class >> methNargs: m [
+    <inline>
+    <arg: #m type: ''Oop''>
+    ^self intVal: (self oopAt: m i: 0)
+  ]
+  SysRtVerify class >> methNtemps: m [
+    <inline>
+    <arg: #m type: ''Oop''>
+    ^self intVal: (self oopAt: m i: 1)
+  ]
+  SysRtVerify class >> methOwner: m [
+    <inline>
+    <arg: #m type: ''Oop''>
+    <returns: ''Oop''>
+    ^self oopAt: m i: 6
+  ]
+  SysRtVerify class >> methPrim: m [
+    <inline>
+    <arg: #m type: ''Oop''>
+    ^self intVal: (self oopAt: m i: 7)
+  ]
+  SysRtVerify class >> methSel: m [
+    <inline>
+    <arg: #m type: ''Oop''>
+    <returns: ''Oop''>
+    ^self oopAt: m i: 5
+  ]
+  SysRtVerify class >> methStack: m [
+    <inline>
+    <arg: #m type: ''Oop''>
+    ^self intVal: (self oopAt: m i: 2)
+  ]
 ]' ]
   "40-prims.lisp et 45-prims2.lisp : primitives de base (arithmétique, chaînes, tableaux, objets) ; run-prim2! ajoutée à l''étape 10a (#310)"
   SysRuntime class >> primsSource [ ^'SysModule subclass: SysRtPrims [
@@ -2532,7 +2616,7 @@ Object subclass: SysRuntime [
     <lisp: ''oop-cstr''>
     <arg: #o type: ''Oop''>
     (Lisp at: ''tmp-sb'') = 0 ifTrue: [Lisp at: ''tmp-sb'' put: (SysRtBase sbNew)].
-    Lisp call: ''sb-reset!'' with: (Lisp at: ''tmp-sb'').
+    SysRtBase sbReset: (Lisp at: ''tmp-sb'').
     SysRtBase sbPutn: (Lisp at: ''tmp-sb'') p: o + 24 k: (self oopSize: o).
     ^SysRtBase sbStr: (Lisp at: ''tmp-sb'')
   ]
@@ -2576,8 +2660,8 @@ Object subclass: SysRuntime [
     v := SysRtBase vecNew.
     b := SysRtBase sbNew.
     i := 0.
-    [Memory u8At: s + i] whileTrue: [(Memory u8At: s + i) = 32 ifTrue: [(SysRtBase sbLen: b) > 0 ifTrue: [SysRtBase vecPush: v x: (Lisp call: ''strdup'' with: (Lisp call: ''sb-str'' with: b)). Lisp call: ''sb-reset!'' with: b]] ifFalse: [SysRtBase sbPutc: b c: (Memory u8At: s + i)]. i := i + 1].
-    (SysRtBase sbLen: b) > 0 ifTrue: [SysRtBase vecPush: v x: (Lisp call: ''strdup'' with: (Lisp call: ''sb-str'' with: b))].
+    [Memory u8At: s + i] whileTrue: [(Memory u8At: s + i) = 32 ifTrue: [(SysRtBase sbLen: b) > 0 ifTrue: [SysRtBase vecPush: v x: (SysRtBase strdup: (Lisp call: ''sb-str'' with: b)). SysRtBase sbReset: b]] ifFalse: [SysRtBase sbPutc: b c: (Memory u8At: s + i)]. i := i + 1].
+    (SysRtBase sbLen: b) > 0 ifTrue: [SysRtBase vecPush: v x: (SysRtBase strdup: (Lisp call: ''sb-str'' with: b))].
     ^v
   ]
   SysRtPrims class >> isImm: o [
@@ -3099,7 +3183,7 @@ Object subclass: SysRuntime [
     <arg: #scr type: ''Oop''>
     | b w h cells old atx aty count pc po i n v x y nc oc j end k |
     (Lisp at: ''scr-sb'') = 0 ifTrue: [Lisp at: ''scr-sb'' put: (SysRtBase sbNew)].
-    Lisp call: ''sb-reset!'' with: (Lisp at: ''scr-sb'').
+    SysRtBase sbReset: (Lisp at: ''scr-sb'').
     b := (Lisp at: ''scr-sb'').
     w := self intVal: (self oopAt: scr i: self scrWidth).
     h := self intVal: (self oopAt: scr i: self scrHeight).
@@ -3858,7 +3942,7 @@ Object subclass: SysRuntime [
   SysRtImage class >> imageWord: b s: s k: k [
     <lisp: ''image-word!''>
     | i n |
-    Lisp call: ''sb-reset!'' with: b.
+    SysRtBase sbReset: b.
     i := 0.
     n := 0.
     [(Memory u8At: s + i) and: [n <= k]] whileTrue: [(Memory u8At: s + i) = 32 ifTrue: [n := n + 1] ifFalse: [n = k ifTrue: [SysRtBase sbPutc: b c: (Memory u8At: s + i)]]. i := i + 1].
@@ -3961,17 +4045,17 @@ Object subclass: SysRuntime [
     i := 0.
     [i < (self imageWords: (Lisp at: ''image-contract-classes''))] whileTrue: [self imageWord: w s: (Lisp at: ''image-contract-classes'') k: i. self imageContractClass: b name: (SysRtBase sbStr: w) c: (Lisp call: ''find-class'' with: (SysRtBase sbStr: w)). i := i + 1].
     i := 0.
-    [i < (self imageWords: (Lisp at: ''image-root-names''))] whileTrue: [self imageWord: w s: (Lisp at: ''image-root-names'') k: i. SysRtBase sbPuts: b s: ''root ''. SysRtBase sbInt: b n: i. SysRtBase sbPutc: b c: 32. SysRtBase sbPuts: b s: (Lisp call: ''sb-str'' with: w). (self isImageWordIn: (Lisp at: ''image-transient-roots'') w: (SysRtBase sbStr: w)) ifTrue: [SysRtBase sbPuts: b s: '' transient'']. (self isImageWordIn: (Lisp at: ''image-required-roots'') w: (SysRtBase sbStr: w)) ifTrue: [SysRtBase sbPuts: b s: '' required'']. SysRtBase sbPutc: b c: 10. i := i + 1].
+    [i < (self imageWords: (Lisp at: ''image-root-names''))] whileTrue: [self imageWord: w s: (Lisp at: ''image-root-names'') k: i. SysRtBase sbPuts: b s: ''root ''. SysRtBase sbInt: b n: i. SysRtBase sbPutc: b c: 32. SysRtBase sbPuts: b s: (SysRtBase sbStr: w). (self isImageWordIn: (Lisp at: ''image-transient-roots'') w: (SysRtBase sbStr: w)) ifTrue: [SysRtBase sbPuts: b s: '' transient'']. (self isImageWordIn: (Lisp at: ''image-required-roots'') w: (SysRtBase sbStr: w)) ifTrue: [SysRtBase sbPuts: b s: '' required'']. SysRtBase sbPutc: b c: 10. i := i + 1].
     i := 0.
     [i < self opCount] whileTrue: [SysRtBase sbPuts: b s: ''opcode ''. SysRtBase sbInt: b n: i. SysRtBase sbPutc: b c: 32. SysRtBase sbPuts: b s: (Lisp call: ''op-name'' with: i). SysRtBase sbPutc: b c: 32. SysRtBase sbInt: b n: (Lisp call: ''op-kind'' with: i). SysRtBase sbPutc: b c: 10. i := i + 1].
     i := 0.
-    [i < (Memory at: (Lisp at: ''arith-ops'') + 8)] whileTrue: [SysRtBase sbPuts: b s: ''arith ''. SysRtBase sbInt: b n: i. SysRtBase sbPutc: b c: 32. SysRtBase sbPuts: b s: (Lisp call: ''vec-get'' with: (Lisp at: ''arith-ops'') with: i). SysRtBase sbPutc: b c: 10. i := i + 1].
+    [i < (Memory at: (Lisp at: ''arith-ops'') + 8)] whileTrue: [SysRtBase sbPuts: b s: ''arith ''. SysRtBase sbInt: b n: i. SysRtBase sbPutc: b c: 32. SysRtBase sbPuts: b s: (SysRtBase vecGet: (Lisp at: ''arith-ops'') i: i). SysRtBase sbPutc: b c: 10. i := i + 1].
     i := 0.
-    [i < (Memory at: (Lisp at: ''special-sels'') + 8)] whileTrue: [SysRtBase sbPuts: b s: ''special ''. SysRtBase sbInt: b n: i. SysRtBase sbPutc: b c: 32. SysRtBase sbPuts: b s: (Lisp call: ''vec-get'' with: (Lisp at: ''special-sels'') with: i). SysRtBase sbPutc: b c: 10. i := i + 1].
+    [i < (Memory at: (Lisp at: ''special-sels'') + 8)] whileTrue: [SysRtBase sbPuts: b s: ''special ''. SysRtBase sbInt: b n: i. SysRtBase sbPutc: b c: 32. SysRtBase sbPuts: b s: (SysRtBase vecGet: (Lisp at: ''special-sels'') i: i). SysRtBase sbPutc: b c: 10. i := i + 1].
     i := 1.
     [i < self primTableSize] whileTrue: [(Lisp call: ''prim-name-of'' with: i) ifTrue: [SysRtBase sbPuts: b s: ''primitive ''. SysRtBase sbInt: b n: i. SysRtBase sbPutc: b c: 32. SysRtBase sbPuts: b s: (Lisp call: ''prim-name-of'' with: i). SysRtBase sbPutc: b c: 32. SysRtBase sbInt: b n: (Lisp call: ''prim-genre-of'' with: i). (Lisp call: ''prim-fast?'' with: i) ifTrue: [SysRtBase sbPuts: b s: '' fast'']. SysRtBase sbPutc: b c: 10]. i := i + 1].
     i := 0.
-    [(Lisp at: ''prim-retired'') ~= 0 and: [i < (Memory at: (Lisp at: ''prim-retired'') + 8)]] whileTrue: [SysRtBase sbPuts: b s: ''retired ''. SysRtBase sbInt: b n: (Lisp call: ''vec-get'' with: (Lisp at: ''prim-retired'') with: i). SysRtBase sbPutc: b c: 32. SysRtBase sbPuts: b s: (Lisp call: ''vec-get'' with: (Lisp at: ''prim-retired'') with: i + 1). SysRtBase sbPutc: b c: 10. i := i + 2].
+    [(Lisp at: ''prim-retired'') ~= 0 and: [i < (Memory at: (Lisp at: ''prim-retired'') + 8)]] whileTrue: [SysRtBase sbPuts: b s: ''retired ''. SysRtBase sbInt: b n: (SysRtBase vecGet: (Lisp at: ''prim-retired'') i: i). SysRtBase sbPutc: b c: 32. SysRtBase sbPuts: b s: (SysRtBase vecGet: (Lisp at: ''prim-retired'') i: i + 1). SysRtBase sbPutc: b c: 10. i := i + 2].
     ^b
   ]
   SysRtImage class >> imageBit: off [
@@ -4019,7 +4103,7 @@ Object subclass: SysRuntime [
     | i a |
     i := 0.
     a := 0.
-    [a = 0 and: [i < (Memory at: (Lisp at: ''dbg-globals'') + 8)]] whileTrue: [(SysRtBase strcmp: (Memory at: (Lisp call: ''vec-get'' with: (Lisp at: ''dbg-globals'') with: i) + 0) b: name) = 0 ifTrue: [a := Memory at: (SysRtBase vecGet: (Lisp at: ''dbg-globals'') i: i) + 8]. i := i + 1].
+    [a = 0 and: [i < (Memory at: (Lisp at: ''dbg-globals'') + 8)]] whileTrue: [(SysRtBase strcmp: (Memory at: (SysRtBase vecGet: (Lisp at: ''dbg-globals'') i: i) + 0) b: name) = 0 ifTrue: [a := Memory at: (SysRtBase vecGet: (Lisp at: ''dbg-globals'') i: i) + 8]. i := i + 1].
     ^a
   ]
   SysRtImage class >> isImageRootsOk: r n: n [
@@ -4047,7 +4131,7 @@ Object subclass: SysRuntime [
     | i k |
     i := 0.
     k := -1.
-    [k < 0 and: [i < (self imageWords: (Lisp at: ''image-root-names''))]] whileTrue: [self imageWord: (Lisp at: ''image-root-sb'') s: (Lisp at: ''image-root-names'') k: i. (SysRtBase strcmp: (Lisp call: ''sb-str'' with: (Lisp at: ''image-root-sb'')) b: name) = 0 ifTrue: [k := i]. i := i + 1].
+    [k < 0 and: [i < (self imageWords: (Lisp at: ''image-root-names''))]] whileTrue: [self imageWord: (Lisp at: ''image-root-sb'') s: (Lisp at: ''image-root-names'') k: i. (SysRtBase strcmp: (SysRtBase sbStr: (Lisp at: ''image-root-sb'')) b: name) = 0 ifTrue: [k := i]. i := i + 1].
     ^Memory at: (r + 24) + (8 * k)
   ]
   SysRtImage class >> imageReloc: w p: p [
@@ -4083,11 +4167,11 @@ Object subclass: SysRuntime [
     | off o name i pr |
     Lisp at: ''sym-table'' put: (SysRtBase hashNew: 1).
     off := 0.
-    [off < n] whileTrue: [o := p + off. ((Memory at: o) = (Lisp at: ''cls-symbol'') and: [(self oopFmt: o) = self fmtBytes]) ifTrue: [SysRtBase hashPut: (Lisp at: ''sym-table'') k: (Lisp call: ''strdup'' with: (Lisp call: ''oop-cstr'' with: o)) v: o]. off := off + ((Lisp call: ''heap-next'' with: o) - (o as: ''Word''))].
+    [off < n] whileTrue: [o := p + off. ((Memory at: o) = (Lisp at: ''cls-symbol'') and: [(self oopFmt: o) = self fmtBytes]) ifTrue: [SysRtBase hashPut: (Lisp at: ''sym-table'') k: (SysRtBase strdup: (Lisp call: ''oop-cstr'' with: o)) v: o]. off := off + ((Lisp call: ''heap-next'' with: o) - (o as: ''Word''))].
     Lisp at: ''glob-index'' put: (SysRtBase hashNew: 1).
     Lisp at: ''glob-names'' put: (SysRtBase vecNew).
     Lisp at: ''glob-count'' put: 0.
-    [(Lisp at: ''glob-count'') < (self oopSize: (Lisp at: ''st-globals'')) and: [(self isPtr: (self oopAt: (Lisp at: ''st-globals'') i: (Lisp at: ''glob-count''))) and: [(self oopAt: (Lisp at: ''st-globals'') i: (Lisp at: ''glob-count'')) ~= (Lisp at: ''st-nil'')]]] whileTrue: [name := Lisp call: ''oop-cstr'' with: (self oopAt: (self oopAt: (Lisp at: ''st-globals'') i: (Lisp at: ''glob-count'')) i: 0). Lisp at: ''glob-count'' put: (Lisp at: ''glob-count'') + 1. SysRtBase hashPut: (Lisp at: ''glob-index'') k: (Lisp call: ''strdup'' with: name) v: (Lisp at: ''glob-count''). SysRtBase vecPush: (Lisp at: ''glob-names'') x: (Lisp call: ''strdup'' with: name)].
+    [(Lisp at: ''glob-count'') < (self oopSize: (Lisp at: ''st-globals'')) and: [(self isPtr: (self oopAt: (Lisp at: ''st-globals'') i: (Lisp at: ''glob-count''))) and: [(self oopAt: (Lisp at: ''st-globals'') i: (Lisp at: ''glob-count'')) ~= (Lisp at: ''st-nil'')]]] whileTrue: [name := Lisp call: ''oop-cstr'' with: (self oopAt: (self oopAt: (Lisp at: ''st-globals'') i: (Lisp at: ''glob-count'')) i: 0). Lisp at: ''glob-count'' put: (Lisp at: ''glob-count'') + 1. SysRtBase hashPut: (Lisp at: ''glob-index'') k: (SysRtBase strdup: name) v: (Lisp at: ''glob-count''). SysRtBase vecPush: (Lisp at: ''glob-names'') x: (SysRtBase strdup: name)].
     Lisp at: ''st-ready-n'' put: 0.
     (Lisp at: ''st-ready'') ifTrue: [[(Lisp at: ''st-ready-n'') < (self oopSize: (Lisp at: ''st-ready'')) and: [(self oopAt: (Lisp at: ''st-ready'') i: (Lisp at: ''st-ready-n'')) ~= (Lisp at: ''st-nil'')]] whileTrue: [Lisp at: ''st-ready-n'' put: (Lisp at: ''st-ready-n'') + 1]].
     (Lisp at: ''st-procs'') ifTrue: [i := 0. [i < (self oopSize: (Lisp at: ''st-procs''))] whileTrue: [pr := self oopAt: (Lisp at: ''st-procs'') i: i. ((self isPtr: pr) and: [(pr ~= (Lisp at: ''st-nil'')) and: [(self isInt: (self oopAt: pr i: 2)) and: [(Lisp call: ''proc-state'' with: pr) >= 5]]]) ifTrue: [Lisp call: ''oop-at-put!'' with: (Lisp at: ''st-procs'') with: i with: (Lisp at: ''st-nil'')]. i := i + 1]. ^0].
@@ -4114,7 +4198,7 @@ Object subclass: SysRuntime [
     r := self arg: argc i: 2.
     w := self arg: argc i: 3.
     s := self arg: argc i: 4.
-    ((Lisp call: ''bytes-obj?'' with: s) and: [(self isImageAcceptable: b r: r w: w) and: [((Lisp call: ''young?'' with: b) not) and: [(Lisp call: ''frozen?'' with: b) not]]]) not ifTrue: [^0].
+    ((Lisp call: ''bytes-obj?'' with: s) and: [(self isImageAcceptable: b r: r w: w) and: [((self isYoung: b) not) and: [(Lisp call: ''frozen?'' with: b) not]]]) not ifTrue: [^0].
     p := b + 24.
     n := self oopSize: b.
     src := SysRtBase strdup: (Lisp call: ''oop-cstr'' with: s).
@@ -4321,6 +4405,17 @@ Object subclass: SysRuntime [
   SysRtImage class >> clsSuper [ <constant> ^0 ]
   SysRtImage class >> clsMcount [ <constant> ^8 ]
   SysRtImage class >> quickSetter [ <constant> ^-1000 ]
+  SysRtImage class >> sbOop: b o: o [
+    <lisp: ''sb-oop!''>
+    <arg: #o type: ''Oop''>
+    ^SysRtBase sbPutn: b p: o + 24 k: (self oopSize: o)
+  ]
+
+  SysRtImage class >> isYoung: v [
+    <inline>
+    <arg: #v type: ''Oop''>
+    ^(v >= (Lisp at: ''nur-lo'')) and: [(v < (Lisp at: ''nur-hi'')) and: [self isPtr: v]]
+  ]
 ]' ]
   "objet du noyau compilé (épique #299, étape 7) : chargé au démarrage à la place des sources du noyau"
   SysRuntime class >> kernelSource [ ^'SysModule subclass: SysRtKernel [
@@ -4517,7 +4612,7 @@ Object subclass: SysRuntime [
               m := self topMethod.
               target := Lisp call: ''find-class'' with: name.
               target = 0 ifTrue: [^self fail: ''unknown class''].
-              side ifTrue: [target := Lisp call: ''oop-class'' with: target].
+              side ifTrue: [target := self oopClass: target].
               (Lisp call: ''method-install!'' with: target with: (self oop: m at: 5) with: m) ifFalse: [^self fail: (Lisp at: ''vf-msg'')]]
             ifFalse: [self skipMethod]]
         ifFalse: [
@@ -4531,7 +4626,7 @@ Object subclass: SysRuntime [
       kind = 2 ifTrue: [^self fail: ''class-side instance variables are not supported''].
       self skipWord.
       v := SysRtBase vecNew.
-      [(Memory u8At: Pos) > 32] whileTrue: [SysRtBase vecPush: v x: (Lisp call: ''strdup'' with: self readName)].
+      [(Memory u8At: Pos) > 32] whileTrue: [SysRtBase vecPush: v x: (SysRtBase strdup: self readName)].
       self skipLine.
       (Lisp call: ''class-add-ivars!'' with: (Lisp call: ''find-class'' with: name) with: v) ifFalse: [
         ^self fail: ''cannot add instance variables: shape fixed by the runtime''].
@@ -4542,7 +4637,7 @@ Object subclass: SysRuntime [
       self skipLine.
       m := self topMethod.
       target := Lisp call: ''find-class'' with: name.
-      side ifTrue: [target := Lisp call: ''oop-class'' with: target].
+      side ifTrue: [target := self oopClass: target].
       (Lisp call: ''method-install!'' with: target with: (self oop: m at: 5) with: m) ifFalse: [^self fail: (Lisp at: ''vf-msg'')].
       ^1].
     (self isWord: ''cvar'') ifTrue: [
@@ -4650,7 +4745,7 @@ Object subclass: SysRuntime [
     Lisp call: ''oop-at-put!'' with: m with: 4 with: (Lisp call: ''root-get'' with: ri + 5).
     Lisp call: ''oop-at-put!'' with: m with: 5 with: (Lisp call: ''root-get'' with: ri).
     Lisp call: ''oop-at-put!'' with: m with: 6 with: (meta = 1
-      ifTrue: [Lisp call: ''oop-class'' with: (Lisp call: ''root-get'' with: ri + 1)]
+      ifTrue: [self oopClass: (Lisp call: ''root-get'' with: ri + 1)]
       ifFalse: [Lisp call: ''root-get'' with: ri + 1]).
     Lisp call: ''oop-at-put!'' with: m with: 7 with: (prim << 1) + 1.
     Lisp call: ''oop-at-put!'' with: m with: 8 with: (Lisp call: ''root-get'' with: ri + 2).
@@ -4834,6 +4929,33 @@ Object subclass: SysRuntime [
     ^o
   ]
   SysRtKernel class >> oop: o at: i [ <args: #(''Oop'' ''Word'') returns: ''Oop''> ^(Memory at: o + 24 + (8 * i)) as: ''Oop'' ]
+  SysRtKernel class >> catNote: name cat: cat unit: unit [
+    <lisp: ''cat-note!''>
+    (cat or: [unit]) ifTrue: [(Lisp at: ''cat-loaded'') = 0 ifTrue: [Lisp at: ''cat-loaded'' put: (SysRtBase vecNew)]. SysRtBase vecPush: (Lisp at: ''cat-loaded'') x: name. SysRtBase vecPush: (Lisp at: ''cat-loaded'') x: (cat ifTrue: [Lisp call: ''strdup'' with: cat] ifFalse: [0]). ^SysRtBase vecPush: (Lisp at: ''cat-loaded'') x: unit].
+    ^0
+  ]
+  SysRtKernel class >> loadError: line msg: msg [
+    <lisp: ''load-error!''>
+    (Lisp at: ''load-capture'') ifTrue: [SysRtBase sbPuts: (Lisp at: ''load-capture'') s: ''error line ''. SysRtBase sbInt: (Lisp at: ''load-capture'') n: line. SysRtBase sbPuts: (Lisp at: ''load-capture'') s: '': ''. SysRtBase sbPuts: (Lisp at: ''load-capture'') s: msg. SysRtBase sbPutc: (Lisp at: ''load-capture'') c: 10] ifFalse: [self loadErrorOut: line msg: msg].
+    Lisp at: ''load-ok'' put: 0
+  ]
+  SysRtKernel class >> loadErrorOut: line msg: msg [
+    <lisp: ''load-error-out!''>
+    Lisp call: ''repl-color!'' with: ''31''.
+    Lisp call: ''st-puts'' with: ''error line ''.
+    Lisp call: ''put-int'' with: line.
+    Lisp call: ''st-puts'' with: '': ''.
+    Lisp call: ''st-puts'' with: msg.
+    Lisp call: ''st-putc'' with: 10.
+    Lisp call: ''repl-color!'' with: ''0''.
+    Lisp at: ''load-ok'' put: 0
+  ]
+  SysRtKernel class >> oopClass: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    <returns: ''Oop''>
+    ^(o bitAnd: 3) = 0 ifTrue: [(Memory at: o) as: ''Oop''] ifFalse: [(o bitAnd: 1) = 1 ifTrue: [Lisp at: ''cls-smallint''] ifFalse: [Lisp at: ''cls-smallfloat'']]
+  ]
 ]' ]
   "10-object.lisp : modèle objet (allocation, classes, globales, symboles, recherche des méthodes, création des classes de l'amorçage) ; étape 8 (#308)"
   SysRuntime class >> objectSource [ ^'SysModule subclass: SysRtObject [
@@ -4962,7 +5084,7 @@ Object subclass: SysRuntime [
     Lisp at: ''next-oid'' put: (Lisp at: ''next-oid'') + 1.
     Memory at: o + 16 put: ((n << 8) bitOr: fmt).
     self fillWords: o + 24 end: o + total v: (fmt = self fmtPtr ifTrue: [(Lisp at: ''st-nil'') as: ''Word''] ifFalse: [0]).
-    o < (Lisp at: ''nur-lo'') ifTrue: [((Lisp call: ''ct-big?'' with: o) not or: [(Lisp call: ''young?'' with: class) or: [Lisp call: ''young?'' with: (Lisp at: ''st-nil'')]]) ifTrue: [Lisp call: ''remember!'' with: o]. Lisp call: ''gc-color-new!'' with: o. total > (Lisp at: ''young-max'') ifTrue: [Lisp call: ''by-new!'' with: o with: total]].
+    o < (Lisp at: ''nur-lo'') ifTrue: [((Lisp call: ''ct-big?'' with: o) not or: [(self isYoung: class) or: [self isYoung: (Lisp at: ''st-nil'')]]) ifTrue: [Lisp call: ''remember!'' with: o]. Lisp call: ''gc-color-new!'' with: o. total > (Lisp at: ''young-max'') ifTrue: [Lisp call: ''by-new!'' with: o with: total]].
     ^o as: ''Oop''
   ]
   SysRtObject class >> fillWords: p end: end v: v [
@@ -5034,7 +5156,7 @@ Object subclass: SysRuntime [
     o := self oopAlloc: (Lisp at: ''cls-symbol'') fmt: self fmtBytes n: n.
     SysRtBase memcpy: o + 24 src: s n: n.
     Lisp call: ''freeze!'' with: o.
-    SysRtBase hashPut: (Lisp at: ''sym-table'') k: (Lisp call: ''strdup'' with: s) v: o.
+    SysRtBase hashPut: (Lisp at: ''sym-table'') k: (SysRtBase strdup: s) v: o.
     ^o
   ]
   SysRtObject class >> stPutStr: o [
@@ -5079,8 +5201,8 @@ Object subclass: SysRuntime [
     na := (self stAssoc: (self stSymbol: name) value: value) as: ''Oop''.
     self oopAtPut: (Lisp at: ''st-globals'') i: (Lisp at: ''glob-count'') v: na.
     Lisp at: ''glob-count'' put: (Lisp at: ''glob-count'') + 1.
-    SysRtBase hashPut: (Lisp at: ''glob-index'') k: (Lisp call: ''strdup'' with: name) v: (Lisp at: ''glob-count'').
-    SysRtBase vecPush: (Lisp at: ''glob-names'') x: (Lisp call: ''strdup'' with: name).
+    SysRtBase hashPut: (Lisp at: ''glob-index'') k: (SysRtBase strdup: name) v: (Lisp at: ''glob-count'').
+    SysRtBase vecPush: (Lisp at: ''glob-names'') x: (SysRtBase strdup: name).
     ^na
   ]
   SysRtObject class >> globalRemove: name [
@@ -5246,7 +5368,7 @@ Object subclass: SysRuntime [
     <arg: #class type: ''Oop''>
     <arg: #sel type: ''Oop''>
     | i base b2 |
-    ((Lisp call: ''young?'' with: class) or: [(Lisp call: ''young?'' with: sel) or: [Lisp call: ''young?'' with: method]]) ifTrue: [Lisp at: ''mc-young'' put: 1].
+    ((self isYoung: class) or: [(self isYoung: sel) or: [self isYoung: method]]) ifTrue: [Lisp at: ''mc-young'' put: 1].
     i := ((class bitXor: sel) >> 4) bitAnd: (self mcSize - 1).
     base := (Lisp at: ''mc-data'') + (i << 5).
     ((Memory at: base + 24) = (Lisp at: ''mc-epoch'') and: [(Memory at: base) ~= class or: [(Memory at: base + 8) ~= sel]]) ifTrue: [b2 := (Lisp at: ''mc-data'') + ((i bitXor: 1) << 5). Memory at: b2 put: (Memory at: base). Memory at: b2 + 8 put: (Memory at: base + 8). Memory at: b2 + 16 put: (Memory at: base + 16). Memory at: b2 + 24 put: (Lisp at: ''mc-epoch'')].
@@ -5513,6 +5635,32 @@ Object subclass: SysRuntime [
   SysRtObject class >> clsSuper [ <constant> ^0 ]
   SysRtObject class >> clsMcount [ <constant> ^8 ]
   SysRtObject class >> omPresetOther [ <constant> ^0 ]
+  SysRtObject class >> findClass: name [
+    <lisp: ''find-class''>
+    <returns: ''Oop''>
+    | a v |
+    a := Lisp call: ''global-find'' with: name.
+    a ifTrue: [v := self oopAt: a i: 1. ((self isPtr: v) and: [(self oopClass: (self oopClass: v)) = (Lisp at: ''cls-metaclass'')]) ifTrue: [^v]. ^(0) as: ''Oop''].
+    ^(0) as: ''Oop''
+  ]
+  SysRtObject class >> probeLookupMiss: _class _sel: _sel _method: _method [
+    <lisp: ''probe-lookup-miss!''>
+    <noinline>
+    "point de sonde (16-probes.lisp) : appelé, jamais inliné ; une sonde change son entrée en saut"
+    ^0
+  ]
+  SysRtObject class >> oopClassOf: o [
+    <lisp: ''oop-class''>
+    <arg: #o type: ''Oop''>
+    <returns: ''Oop''>
+    ^self oopClass: o
+  ]
+
+  SysRtObject class >> isYoung: v [
+    <inline>
+    <arg: #v type: ''Oop''>
+    ^(v >= (Lisp at: ''nur-lo'')) and: [(v < (Lisp at: ''nur-hi'')) and: [self isPtr: v]]
+  ]
 ]' ]
   "47-reflect.lisp : réflexion (changement de forme, become, retrait de méthodes, parcours du tas, primitives atomiques et de la base objet) ; étape 8 (#308) ; become-copy, activate-from-array! et run-prim4-in! ajoutées à l''étape 10a (#310)"
   SysRuntime class >> reflectSource [ ^'SysModule subclass: SysRtReflect [
@@ -5606,7 +5754,7 @@ Object subclass: SysRuntime [
     cvars := SysRtBase vecNew.
     meths := SysRtBase vecNew.
     i := 0.
-    [i < (Memory at: items + 8)] whileTrue: [it := SysRtBase vecGet: items i: i. (Memory at: it + 0) = (Lisp at: ''n-ivars'') ifTrue: [j := 0. [j < (Memory at: (Memory at: it + 8) + 8)] whileTrue: [SysRtBase vecPush: ivars x: (Lisp call: ''vec-get'' with: (Memory at: it + 8) with: j). j := j + 1]] ifFalse: [(Memory at: it + 0) = (Lisp at: ''n-cvar'') ifTrue: [SysRtBase vecPush: cvars x: it] ifFalse: [(Memory at: it + 0) = (Lisp at: ''n-method'') ifTrue: [SysRtBase vecPush: meths x: it]]]. i := i + 1].
+    [i < (Memory at: items + 8)] whileTrue: [it := SysRtBase vecGet: items i: i. (Memory at: it + 0) = (Lisp at: ''n-ivars'') ifTrue: [j := 0. [j < (Memory at: (Memory at: it + 8) + 8)] whileTrue: [SysRtBase vecPush: ivars x: (SysRtBase vecGet: (Memory at: it + 8) i: j). j := j + 1]] ifFalse: [(Memory at: it + 0) = (Lisp at: ''n-cvar'') ifTrue: [SysRtBase vecPush: cvars x: it] ifFalse: [(Memory at: it + 0) = (Lisp at: ''n-method'') ifTrue: [SysRtBase vecPush: meths x: it]]]. i := i + 1].
     r := Lisp call: ''array-new'' with: 8.
     ca := Lisp call: ''array-new'' with: (Memory at: cvars + 8).
     ma := Lisp call: ''array-new'' with: (Memory at: meths + 8).
@@ -5751,7 +5899,7 @@ Object subclass: SysRuntime [
     allYoung := 1.
     lazy := self isFwdLazyOk: olds news: news.
     inPerm := 0.
-    [i < (self oopSize: olds)] whileTrue: [((Memory at: (self oopAt: olds i: i) + 16) bitAnd: self metaReplaced) not ifTrue: [(Lisp call: ''young?'' with: (self oopAt: olds i: i)) not ifTrue: [allYoung := 0]. ((self oopAt: olds i: i) < (Lisp at: ''perm-hi'') and: [(self oopAt: olds i: i) >= (Lisp at: ''sth-base'')]) ifTrue: [inPerm := 1]. (self isHashCopyable: (self oopAt: news i: i)) ifTrue: [Memory at: (self oopAt: news i: i) + 8 put: (Memory at: (self oopAt: olds i: i) + 8)]. Lisp call: ''mark-replaced!'' with: (self oopAt: olds i: i) with: (self oopAt: news i: i)]. i := i + 1].
+    [i < (self oopSize: olds)] whileTrue: [((Memory at: (self oopAt: olds i: i) + 16) bitAnd: self metaReplaced) not ifTrue: [(self isYoung: (self oopAt: olds i: i)) not ifTrue: [allYoung := 0]. ((self oopAt: olds i: i) < (Lisp at: ''perm-hi'') and: [(self oopAt: olds i: i) >= (Lisp at: ''sth-base'')]) ifTrue: [inPerm := 1]. (self isHashCopyable: (self oopAt: news i: i)) ifTrue: [Memory at: (self oopAt: news i: i) + 8 put: (Memory at: (self oopAt: olds i: i) + 8)]. Lisp call: ''mark-replaced!'' with: (self oopAt: olds i: i) with: (self oopAt: news i: i)]. i := i + 1].
     inPerm ifTrue: [Lisp call: ''perm-fix-replaced!''].
     allYoung ifTrue: [Lisp call: ''gc-minor!''] ifFalse: [lazy ifTrue: [self fwdForwardLazily] ifFalse: [Lisp call: ''gc-full!'']].
     ^Lisp call: ''mc-flush!''
@@ -5776,7 +5924,7 @@ Object subclass: SysRuntime [
   SysRtReflect class >> isBecomeSwappable: o [
     <lisp: ''become-swappable?''>
     <arg: #o type: ''Oop''>
-    ^(self isPtr: o) and: [(o ~= (Lisp at: ''st-nil'')) and: [(o ~= (Lisp at: ''st-true'')) and: [(o ~= (Lisp at: ''st-false'')) and: [((Lisp call: ''class-obj?'' with: o) not) and: [((Lisp call: ''fwd-replaced?'' with: o) not) and: [((Lisp call: ''frozen?'' with: o) not) and: [self isFwdClassOk: ((Memory at: o) as: ''Oop'') pc: (Lisp at: ''bec-proc'') sc: (Lisp at: ''bec-sem'')]]]]]]]
+    ^(self isPtr: o) and: [(o ~= (Lisp at: ''st-nil'')) and: [(o ~= (Lisp at: ''st-true'')) and: [(o ~= (Lisp at: ''st-false'')) and: [((Lisp call: ''class-obj?'' with: o) not) and: [((self isFwdReplaced: o) not) and: [((Lisp call: ''frozen?'' with: o) not) and: [self isFwdClassOk: ((Memory at: o) as: ''Oop'') pc: (Lisp at: ''bec-proc'') sc: (Lisp at: ''bec-sem'')]]]]]]]
   ]
   SysRtReflect class >> isBecomeSameShape: a b: b [
     <lisp: ''become-same-shape?''>
@@ -5865,7 +6013,7 @@ Object subclass: SysRuntime [
     <arg: #rcv type: ''Oop''>
     <arg: #m type: ''Oop''>
     | owner |
-    owner := Lisp call: ''meth-owner'' with: m.
+    owner := self methOwner: m.
     ^(Lisp call: ''class-obj?'' with: owner) and: [(Lisp call: ''vf-inherits?'' with: (self valueClass: rcv) with: owner) and: [Lisp call: ''method-verify-top!'' with: m with: owner]]
   ]
   SysRtReflect class >> isReplaceable: o [
@@ -6259,7 +6407,7 @@ Object subclass: SysRuntime [
     <lisp: ''run-prim4-in!''>
     | rcv e r m sub from size m2 i found k old a i2 k2 cells a2 old2 i3 on old3 k3 r2 i4 ok h l obj sl f c a3 r3 i5 marker v j k4 fixed v2 obj2 id sl2 f2 oids len r4 s pos nf k5 f3 a4 i6 tbl m3 i7 j2 k6 stop mask tb src b i8 j3 k7 stop2 c2 src2 r5 i9 j4 r6 c3 name a5 p r7 i10 ns b2 site k8 cs j5 k9 n2 a6 str o m4 sel ok2 b3 old4 idx r8 epoch s2 b4 len2 base i11 neg v3 ok3 big d r9 b5 key cnt inner lo hi ok4 mid k10 sub2 m5 na nt i12 m6 m7 node r10 m8 items r11 i13 it p2 m9 r12 src3 iv cv gl m10 r13 m11 a7 i14 ok5 x r14 a8 i15 ok6 a9 k11 w f4 lim r15 k12 i16 r16 j6 items2 i17 bad r17 i18 o2 i19 k13 i20 arr j7 v4 v5 need i21 x2 arr2 o3 n1 n22 r18 |
     rcv := self arg: argc i: 0.
-    n caseOf: {[#(361 362 363)] -> [^Lisp call: ''proxy-prim!'' with: n with: argc]. [140] -> [(Lisp at: ''st-compiler'') = 1 ifTrue: [^0]. ((Lisp call: ''bytes-obj?'' with: (self arg: argc i: 1)) and: [(argc = 2 or: [(argc = 3 and: [self isViewArray: (self arg: argc i: 3)]) or: [argc = 4 and: [(self isViewArray: (self arg: argc i: 3)) and: [Lisp call: ''vatsyms?'' with: (self arg: argc i: 4)]]]]) and: [(Lisp at: ''st-in-vat'') not or: [(argc = 4 and: [Lisp call: ''vsym-may-use?'' with: (self arg: argc i: 4)]) or: [Lisp call: ''cap-granted?'' with: 3]]]]) ifTrue: [Lisp call: ''gc-ensure!'' with: 65536 + (64 * (self oopSize: (self arg: argc i: 1))). e := self parseDoitSource: (Lisp call: ''oop-cstr'' with: (self arg: argc i: 1)). e = 0 ifTrue: [^self primReturn: argc v: (self compileErrorArray: (Lisp at: ''pe-line'') msg: (Lisp at: ''pe-msg''))]. Lisp at: ''cg-view'' put: (argc >= 3 ifTrue: [self arg: argc i: 3] ifFalse: [0]). Lisp at: ''cg-syms'' put: (argc = 4 ifTrue: [self arg: argc i: 4] ifFalse: [0]). r := Lisp call: ''compile-doit-for!'' with: (self valueClass: (self arg: argc i: 2)) with: (Memory at: e + 8) with: (Memory at: e + 16). Lisp at: ''cg-view'' put: 0. Lisp at: ''cg-syms'' put: 0. m := r. m = 0 ifTrue: [^self primReturn: argc v: (self compileErrorArray: (Lisp at: ''cg-err-line'') msg: (Lisp at: ''cg-msg''))]. self oopAtPut: m i: self mSource v: (self arg: argc i: 1). ^self primReturn: argc v: m]. ^0]. [178] -> [sub := self arg: argc i: 1. from := self arg: argc i: 2. ((Lisp call: ''bytes-obj?'' with: rcv) and: [(Lisp call: ''bytes-obj?'' with: sub) and: [(self isInt: from) and: [(self oopSize: sub) > 0]]]) ifTrue: [size := self oopSize: rcv. m2 := self oopSize: sub. i := self max: 0 b: (self intVal: from) - 1. found := 0. (i + m2) <= size ifTrue: [k := Memory in: (rcv + 24) + i count: size - i find: sub + 24 count: m2. k >= 0 ifTrue: [found := (i + k) + 1]]. ^self primReturn: argc v: (self stInt: found)]. ^0]. [213] -> [((self isImm: rcv) or: [((self arg: argc i: 1) = (Lisp at: ''st-true'') or: [(self arg: argc i: 1) = (Lisp at: ''st-false'')]) not]) ifTrue: [^0]. old := (Memory at: rcv + 16) bitAnd: self metaWatched. Memory at: rcv + 16 put: ((self arg: argc i: 1) = (Lisp at: ''st-true'') ifTrue: [(Memory at: rcv + 16) bitOr: self metaWatched] ifFalse: [(Memory at: rcv + 16) bitAnd: (-1 - self metaWatched)]). ^self primReturn: argc v: (self stBool: old)]. [214] -> [^self primReturn: argc v: (self stBool: ((self isPtr: rcv) and: [(Memory at: rcv + 16) bitAnd: self metaWatched]))]. [215] -> [Lisp call: ''gc-ensure!'' with: 64 + (8 * (Lisp at: ''st-dirty-count'')). (Lisp at: ''st-dirty-overflow'') ifTrue: [self dirtyClear. Lisp at: ''st-dirty-overflow'' put: 0. ^self primReturn: argc v: (self stInt: -1)]. a := Lisp call: ''oop-alloc'' with: (Lisp at: ''cls-array'') with: self fmtPtr with: (Lisp at: ''st-dirty-count''). i2 := 0. [i2 < (Lisp at: ''st-dirty-count'')] whileTrue: [self oopAtPut: a i: i2 v: (self oopAt: (Lisp at: ''st-dirty'') i: i2). i2 := i2 + 1]. self dirtyClear. ^self primReturn: argc v: a]. [216] -> [k2 := self arg: argc i: 1. ((self isInt: k2) and: [(self intVal: k2) = -1]) ifTrue: [^self primReturn: argc v: (self stInt: ((Lisp at: ''st-dirty'') ifTrue: [(self oopSize: (Lisp at: ''st-dirty'')) quo: 2] ifFalse: [0]))]. ((self isInt: k2) and: [((self intVal: k2) >= 0) and: [(self intVal: k2) <= 8388608]]) ifTrue: [cells := 2 * (self intVal: k2). Lisp call: ''gc-ensure!'' with: 64 + (8 * cells). a2 := Lisp call: ''oop-alloc'' with: (Lisp at: ''cls-array'') with: self fmtPtr with: cells. old2 := (Lisp at: ''st-dirty'') ifTrue: [(self oopSize: (Lisp at: ''st-dirty'')) quo: 2] ifFalse: [0]. i3 := 0. [i3 < (Lisp at: ''st-dirty-count'') and: [i3 < cells]] whileTrue: [self oopAtPut: a2 i: i3 v: (self oopAt: (Lisp at: ''st-dirty'') i: i3). i3 := i3 + 1]. cells < (Lisp at: ''st-dirty-count'') ifTrue: [Lisp at: ''st-dirty-overflow'' put: 1]. Lisp at: ''st-dirty-count'' put: i3. Lisp at: ''st-dirty'' put: a2. ^self primReturn: argc v: (self stInt: old2)]. ^0]. [217] -> [on := self arg: argc i: 1. old3 := (Lisp at: ''st-dirty-raise''). (on = (Lisp at: ''st-true'') or: [on = (Lisp at: ''st-false'')]) ifTrue: [Lisp at: ''st-dirty-raise'' put: on = (Lisp at: ''st-true''). ^self primReturn: argc v: (self stBool: old3)]. ^0]. [218] -> [((Lisp call: ''bytes-obj?'' with: rcv) and: [((self oopSize: rcv) bitAnd: 1) = 0]) ifTrue: [k3 := (self oopSize: rcv) quo: 2. Lisp call: ''gc-ensure!'' with: 64 + k3. rcv := self arg: argc i: 0. r2 := Lisp call: ''oop-alloc'' with: (Lisp at: ''cls-string'') with: self fmtBytes with: k3. i4 := 0. ok := 1. [ok and: [i4 < k3]] whileTrue: [h := self hexDigit: (self oopByteAt: rcv i: 2 * i4). l := self hexDigit: (self oopByteAt: rcv i: 1 + (2 * i4)). (h < 0 or: [l < 0]) ifTrue: [ok := 0] ifFalse: [self oopByteAtPut: r2 i: i4 v: (16 * h) + l]. i4 := i4 + 1]. ok ifTrue: [^self primReturn: argc v: r2]. ^0]. ^0]. [219] -> [((self isDbFillArgsOk: argc) and: [((self isFrozen: (self arg: argc i: 1)) not) and: [(Lisp call: ''runtime-field?'' with: (self arg: argc i: 1) with: 0 with: -1) not]]) ifTrue: [Lisp call: ''gc-ensure!'' with: 1024 + (48 * (self oopSize: (self arg: argc i: 2))). Lisp at: ''db-base'' put: ((self arg: argc i: 2) as: ''Word'') + 24. Lisp at: ''db-pos'' put: (self intVal: (self arg: argc i: 3)) - 1. Lisp at: ''db-lim'' put: (self oopSize: (self arg: argc i: 2)). Lisp at: ''db-bad'' put: 0. (Lisp call: ''db-fill!'' with: (self arg: argc i: 1) with: (self arg: argc i: 5) with: (self intVal: (self arg: argc i: 4)) with: (self intVal: (self arg: argc i: 6)) with: (self arg: argc i: 7)) ifTrue: [^self primReturn: argc v: (Lisp call: ''db-refs-array'')]. ^0]. ^0]. [220] -> [obj := self arg: argc i: 1. sl := self arg: argc i: 2. f := self arg: argc i: 3. ((self isPtr: obj) and: [(Lisp call: ''ptr-array?'' with: sl) and: [(self isInt: f) and: [((self oopFmt: obj) = (self intVal: f)) and: [self isDbSlotsOk: sl obj: obj]]]]) ifTrue: [c := Lisp call: ''db-count-refs'' with: obj with: sl with: (self intVal: f) with: (self arg: argc i: 4). Lisp call: ''gc-ensure!'' with: 64 + (8 * c). obj := self arg: argc i: 1. sl := self arg: argc i: 2. f := self arg: argc i: 3. a3 := Lisp call: ''oop-alloc'' with: (Lisp at: ''cls-array'') with: self fmtPtr with: c. r3 := 0. i5 := 0. marker := self arg: argc i: 4. [i5 < (self oopSize: sl)] whileTrue: [v := Lisp call: ''db-field'' with: obj with: sl with: i5. (Lisp call: ''db-immediate?'' with: v with: marker) not ifTrue: [self oopAtPut: a3 i: r3 v: v. r3 := r3 + 1]. i5 := i5 + 1]. (self intVal: f) = self fmtPtr ifTrue: [j := 0. k4 := Lisp call: ''db-indexed-size'' with: obj. fixed := Lisp call: ''fixed-of'' with: obj. [j < k4] whileTrue: [v2 := self oopAt: obj i: fixed + j. (Lisp call: ''db-immediate?'' with: v2 with: marker) not ifTrue: [self oopAtPut: a3 i: r3 v: v2. r3 := r3 + 1]. j := j + 1]]. ^self primReturn: argc v: a3]. ^0]. [221] -> [obj2 := self arg: argc i: 1. id := self arg: argc i: 2. sl2 := self arg: argc i: 3. f2 := self arg: argc i: 4. oids := self arg: argc i: 5. ((self isPtr: obj2) and: [(self isInt: id) and: [(Lisp call: ''ptr-array?'' with: sl2) and: [(self isInt: f2) and: [(Lisp call: ''ptr-array?'' with: oids) and: [((self oopFmt: obj2) = (self intVal: f2)) and: [(self isDbSlotsOk: sl2 obj: obj2) and: [Lisp call: ''db-encode!'' with: obj2 with: (self intVal: id) with: sl2 with: (self intVal: f2) with: oids with: (self arg: argc i: 6)]]]]]]]) ifTrue: [len := SysRtBase sbLen: (Lisp at: ''db-out''). Lisp call: ''gc-ensure!'' with: 64 + len. r4 := Lisp call: ''oop-alloc'' with: (Lisp at: ''cls-string'') with: self fmtBytes with: len. SysRtBase memcpy: r4 + 24 src: (Lisp call: ''sb-str'' with: (Lisp at: ''db-out'')) n: len. ^self primReturn: argc v: r4]. ^0]. [222] -> [s := self arg: argc i: 1. pos := self arg: argc i: 2. nf := self arg: argc i: 3. k5 := self arg: argc i: 4. f3 := self arg: argc i: 5. ((Lisp call: ''bytes-obj?'' with: s) and: [(self isInt: pos) and: [(self isInt: nf) and: [(self isInt: k5) and: [(self isInt: f3) and: [(self intVal: pos) >= 1]]]]]) ifTrue: [Lisp at: ''db-base'' put: (s as: ''Word'') + 24. Lisp at: ''db-pos'' put: (self intVal: pos) - 1. Lisp at: ''db-lim'' put: (self oopSize: s). Lisp at: ''db-bad'' put: 0. (Lisp call: ''db-scan-refs!'' with: (self intVal: nf) with: (self intVal: k5) with: (self intVal: f3)) ifTrue: [Lisp call: ''gc-ensure!'' with: 64 + (4 * (Lisp at: ''db-nrefs'')). a4 := Lisp call: ''oop-alloc'' with: (Lisp at: ''cls-array'') with: self fmtPtr with: ((Lisp at: ''db-nrefs'') quo: 2). i6 := 0. [i6 < ((Lisp at: ''db-nrefs'') quo: 2)] whileTrue: [self oopAtPut: a4 i: i6 v: (self stInt: (Memory at: (Lisp at: ''db-refs'') + ((1 + (2 * i6)) * 8))). i6 := i6 + 1]. ^self primReturn: argc v: a4]. ^0]. ^0]. [#(226 227 228 229 230 231)] -> [^self atomPrim: argc indexed: (n bitAnd: 1) = 1 op: ((n - 226) quo: 2)]. [233] -> [tbl := self arg: argc i: 1. m3 := self arg: argc i: 2. i7 := self arg: argc i: 3. j2 := self arg: argc i: 4. ((Lisp call: ''bytes-obj?'' with: rcv) and: [(Lisp call: ''bytes-obj?'' with: tbl) and: [((self oopSize: tbl) = 256) and: [(self isInt: m3) and: [(self isInt: i7) and: [(self isInt: j2) and: [((self intVal: i7) >= 1) and: [(self intVal: j2) <= (self oopSize: rcv)]]]]]]]) ifTrue: [k6 := (self intVal: i7) - 1. stop := self intVal: j2. mask := self intVal: m3. tb := tbl + 24. src := rcv + 24. [k6 < stop and: [(Memory u8At: tb + (Memory u8At: src + k6)) bitAnd: mask]] whileTrue: [k6 := k6 + 1]. ^self primReturn: argc v: (self stInt: k6 + 1)]. ^0]. [234] -> [b := self arg: argc i: 1. i8 := self arg: argc i: 2. j3 := self arg: argc i: 3. ((Lisp call: ''bytes-obj?'' with: rcv) and: [(self isInt: b) and: [(self isInt: i8) and: [(self isInt: j3) and: [((self intVal: i8) >= 1) and: [(self intVal: j3) <= (self oopSize: rcv)]]]]]) ifTrue: [k7 := (self intVal: i8) - 1. stop2 := self intVal: j3. c2 := self intVal: b. src2 := rcv + 24. r5 := 0. [k7 < stop2] whileTrue: [(Memory u8At: src2 + k7) = c2 ifTrue: [r5 := r5 + 1]. k7 := k7 + 1]. ^self primReturn: argc v: (self stInt: r5)]. ^0]. [235] -> [i9 := self arg: argc i: 1. j4 := self arg: argc i: 2. ((Lisp call: ''bytes-obj?'' with: rcv) and: [(self isInt: i9) and: [(self isInt: j4) and: [((self intVal: i9) >= 1) and: [((self intVal: j4) <= (self oopSize: rcv)) and: [((self intVal: i9) <= ((self intVal: j4) + 1)) and: [(Memory in: (rcv + 24) + ((self intVal: i9) - 1) count: ((self intVal: j4) - (self intVal: i9)) + 1 find: '''' count: 1) < 0]]]]]]) ifTrue: [Lisp call: ''gc-ensure!'' with: 256 + ((self intVal: j4) - (self intVal: i9)). i9 := self arg: argc i: 1. j4 := self arg: argc i: 2. r6 := self arg: argc i: 0. (Lisp at: ''tmp-sb'') = 0 ifTrue: [Lisp at: ''tmp-sb'' put: (SysRtBase sbNew)]. Lisp call: ''sb-reset!'' with: (Lisp at: ''tmp-sb''). SysRtBase sbPutn: (Lisp at: ''tmp-sb'') p: (r6 + 24) + ((self intVal: i9) - 1) k: ((self intVal: j4) - (self intVal: i9)) + 1. ^self primReturn: argc v: (Lisp call: ''st-symbol'' with: (SysRtBase sbStr: (Lisp at: ''tmp-sb'')))]. ^0]. [237] -> [c3 := self arg: argc i: 2. ((Lisp call: ''bytes-obj?'' with: (self arg: argc i: 1)) and: [((self oopSize: (self arg: argc i: 1)) > 0) and: [(c3 = (Lisp at: ''st-true'') or: [c3 = (Lisp at: ''st-false'')]) and: [(Lisp at: ''st-in-vat'') not or: [(c3 = (Lisp at: ''st-false'')) or: [Lisp call: ''cap-granted?'' with: 3]]]]]) ifTrue: [Lisp call: ''gc-ensure!'' with: 4096 + (16 * (self oopSize: (Lisp at: ''st-globals''))). name := Lisp call: ''oop-cstr'' with: (self arg: argc i: 1). a5 := Lisp call: ''global-find'' with: name. ^self primReturn: argc v: (a5 ifTrue: [a5] ifFalse: [((self arg: argc i: 2) = (Lisp at: ''st-true'') and: [(Lisp at: ''vmw-sealed'')]) ifTrue: [^0] ifFalse: [(self arg: argc i: 2) = (Lisp at: ''st-true'') ifTrue: [Lisp call: ''global-ref'' with: name] ifFalse: [(Lisp at: ''st-nil'')]]])]. ^0]. [301] -> [(Lisp call: ''method-verify-top!'' with: rcv with: (self arg: argc i: 1)) ifTrue: [^self primReturn: argc v: (Lisp at: ''st-nil'')]. Lisp call: ''gc-ensure!'' with: 256. ^self primReturn: argc v: (Lisp call: ''st-string'' with: (Lisp at: ''vf-msg''))]. [#(303 304 305 306 307 308)] -> [^Lisp call: ''smirror-prim!'' with: n with: argc]. [#(310 311 312 313 314 317)] -> [^Lisp call: ''vsym-prim!'' with: n with: argc]. [318] -> [(Lisp call: ''proc-vat-of-active'') = (Lisp at: ''st-nil'') ifTrue: [^Lisp call: ''vat-deny-log-prim!'' with: argc]. ^0]. [#(319 342 343 344 345 346 347 348)] -> [^Lisp call: ''capa-prim!'' with: n with: argc]. [#(351 352 353 354)] -> [^Lisp call: ''port-prim!'' with: n with: argc]. [#(356 357 358 359)] -> [^Lisp call: ''opt-prim!'' with: n with: argc]. [360] -> [argc = 4 ifTrue: [^Lisp call: ''image-install-prim!'' with: argc]. ^0]. [355] -> [(Lisp call: ''stjit-profile-of'' with: rcv) = 0 ifTrue: [^self primReturn: argc v: (Lisp at: ''st-nil'')]. Lisp call: ''gc-ensure!'' with: 128 * (2 + (self intVal: (self oopAt: (Lisp call: ''stjit-profile-of'' with: rcv) i: 1))). p := Lisp call: ''stjit-profile-of'' with: (self arg: argc i: 0). r7 := 0. i10 := 0. ns := 0. ns := self intVal: (self oopAt: p i: 1). r7 := Lisp call: ''array-new'' with: ns. [i10 < ns] whileTrue: [b2 := 2 + ((Lisp at: ''stjit-prof-site'') * i10). site := Lisp call: ''array-new'' with: 3. k8 := 0. cs := 0. j5 := 0. k8 := self intVal: (self oopAt: p i: b2 + 1). cs := Lisp call: ''array-new'' with: (k8 > 4 ifTrue: [4] ifFalse: [k8]). [j5 < (self oopSize: cs)] whileTrue: [self ctxAtPut: cs i: j5 v: (self oopAt: p i: b2 + (2 + j5)). j5 := j5 + 1]. self ctxAtPut: site i: 0 v: (self oopAt: p i: b2). self ctxAtPut: site i: 1 v: cs. self ctxAtPut: site i: 2 v: (self stBool: k8 > 4). self oopAtPut: r7 i: i10 v: site. i10 := i10 + 1]. ^self primReturn: argc v: r7]. [350] -> [k9 := self arg: argc i: 1. n2 := 0. (self isInt: k9) ifTrue: [n2 := self intVal: k9] ifFalse: [(Lisp call: ''bytes-obj?'' with: k9) ifTrue: [n2 := Lisp call: ''prim-number-of'' with: (Lisp call: ''oop-cstr'' with: k9)]]. (Lisp call: ''prim-name-of'' with: n2) = 0 ifTrue: [^self primReturn: argc v: (Lisp at: ''st-nil'')]. Lisp call: ''gc-ensure!'' with: 512. a6 := Lisp call: ''array-new'' with: 4. str := Lisp call: ''st-string'' with: (Lisp call: ''prim-name-of'' with: n2). self ctxAtPut: a6 i: 0 v: (self stInt: n2). self ctxAtPut: a6 i: 1 v: str. self ctxAtPut: a6 i: 2 v: (self stInt: (Lisp call: ''prim-genre-of'' with: n2)). self ctxAtPut: a6 i: 3 v: (self stBool: (Lisp call: ''prim-fast?'' with: n2)). ^self primReturn: argc v: a6]. [302] -> [o := argc = 1 ifTrue: [self arg: argc i: 1] ifFalse: [rcv]. ^self primReturn: argc v: (self stBool: ((self isPtr: o) and: [self isFrozen: o]))]. [238] -> [m4 := self arg: argc i: 1. sel := self arg: argc i: 2. ((Lisp call: ''smirror-ok?'' with: argc with: 3 with: rcv) and: [(Lisp call: ''class-obj?'' with: rcv) and: [(self isPtr: m4) and: [((self oopClass: m4) = (Lisp at: ''cls-method'')) and: [(self isPtr: sel) and: [(self oopClass: sel) = (Lisp at: ''cls-symbol'')]]]]]) ifTrue: [Lisp call: ''gc-ensure!'' with: 1024 + (32 * ((self oopAt: rcv i: self clsMethods) = (Lisp at: ''st-nil'') ifTrue: [16] ifFalse: [self oopSize: (self oopAt: rcv i: self clsMethods)])). Lisp at: ''install-authority'' put: ((self arg: argc i: 3) = (Lisp at: ''st-smirror'') ifTrue: [1] ifFalse: [0]). ok2 := Lisp call: ''method-install!'' with: (self arg: argc i: 0) with: (self arg: argc i: 2) with: (self arg: argc i: 1). Lisp at: ''install-authority'' put: 1. ok2 ifTrue: [^self primReturn: argc v: (self arg: argc i: 1)]. ^0]. ^0]. [244] -> [^self primReturn: argc v: (self stInt: 0)]. [243] -> [^self primReturn: argc v: (self stBool: (Lisp at: ''st-quit''))]. [240] -> [((self isInt: (self arg: argc i: 1)) and: [Lisp call: ''bytes-obj?'' with: (self arg: argc i: 2)]) ifTrue: [Lisp call: ''load-error!'' with: (self intVal: (self arg: argc i: 1)) with: (Lisp call: ''oop-cstr'' with: (self arg: argc i: 2)). ^self primReturn: argc v: rcv]. ^0]. [241] -> [b3 := self arg: argc i: 1. old4 := self stBool: (Lisp at: ''st-compiler'') = 1. ((Lisp at: ''st-in-vat'') and: [b3 ~= (Lisp at: ''st-nil'')]) ifTrue: [^0]. b3 = (Lisp at: ''st-true'') ifTrue: [Lisp at: ''st-compiler'' put: 1. ^self primReturn: argc v: old4]. b3 = (Lisp at: ''st-false'') ifTrue: [Lisp at: ''st-compiler'' put: 0. ^self primReturn: argc v: old4]. b3 = (Lisp at: ''st-nil'') ifTrue: [^self primReturn: argc v: old4]. ^0]. [242] -> [((self isPtr: rcv) and: [((self oopClass: rcv) = (Lisp at: ''cls-method'')) and: [((self methNargs: rcv) = 0) and: [self isRunnableDoit: rcv rcv: (self arg: argc i: 1)]]]) ifTrue: [Lisp call: ''gc-ensure!'' with: 1024 + (8 * ((self cFixed + (self methNtemps: rcv)) + (self methStack: rcv))). idx := 0. r8 := 0. epoch := (Lisp at: ''run-epoch''). Lisp call: ''ctx-save!''. idx := Memory at: (Lisp at: ''st-roots'') + 8. Lisp call: ''root-add!'' with: (Lisp at: ''ip-ctx''). r8 := Lisp call: ''st-run-method'' with: (self arg: argc i: 0) with: (self arg: argc i: 1). epoch = (Lisp at: ''run-epoch'') ifTrue: [Lisp call: ''ctx-load!'' with: (Lisp call: ''root-get'' with: idx). Memory at: (Lisp at: ''st-roots'') + 8 put: idx. ^self primReturn: argc v: r8]. Memory at: (Lisp at: ''st-roots'') + 8 put: idx. ^1]. ^0]. [225] -> [s2 := self arg: argc i: 1. b4 := self arg: argc i: 2. ((Lisp call: ''bytes-obj?'' with: s2) and: [(self isInt: b4) and: [((self intVal: b4) >= 2) and: [(self intVal: b4) <= 36]]]) ifTrue: [len2 := self oopSize: s2. base := self intVal: b4. i11 := 0. neg := 0. v3 := 0. ok3 := 1. big := 0. (len2 > 0 and: [(self oopByteAt: s2 i: 0) = 45]) ifTrue: [neg := 1. i11 := 1]. i11 >= len2 ifTrue: [ok3 := 0]. [ok3 and: [i11 < len2]] whileTrue: [d := Lisp call: ''digit-value'' with: (self oopByteAt: s2 i: i11). d >= base ifTrue: [ok3 := 0] ifFalse: [(Lisp call: ''lx-digit-fits?'' with: v3 with: d with: base with: neg) ifTrue: [v3 := (v3 * base) + d] ifFalse: [big := 1]]. i11 := i11 + 1]. ok3 not ifTrue: [^self primReturn: argc v: (Lisp at: ''st-nil'')]. (big and: [len2 > (Lisp at: ''lg-read-max'')]) ifTrue: [^0]. big ifTrue: [r9 := Lisp call: ''lg-read'' with: (self arg: argc i: 1) with: base. r9 ifTrue: [^self primReturn: argc v: r9]. ^0]. ^self primReturn: argc v: (self stInt: (neg ifTrue: [0 - v3] ifFalse: [v3]))]. ^0]. [223] -> [b5 := self arg: argc i: 1. ((self isInt: b5) and: [((self intVal: b5) >= 2) and: [(self intVal: b5) <= 36]]) not ifTrue: [^0]. (self isInt: rcv) ifTrue: [Lisp call: ''gc-ensure!'' with: 128. ^self primReturn: argc v: (self intString: (self intVal: (self arg: argc i: 0)) b: (self intVal: (self arg: argc i: 1)))]. ((Lisp call: ''large?'' with: rcv) and: [(self oopSize: rcv) <= (Lisp at: ''lg-print-max'')]) ifTrue: [^self primReturn: argc v: (Lisp call: ''lg-print-string'' with: rcv with: (self intVal: b5))]. ^0]. [224] -> [key := self arg: argc i: 1. cnt := self arg: argc i: 2. inner := self arg: argc i: 3. ((Lisp call: ''ptr-array?'' with: rcv) and: [(self isInt: cnt) and: [(inner = (Lisp at: ''st-true'') or: [inner = (Lisp at: ''st-false'')]) and: [(self isDbKeyOk: key) and: [(self intVal: cnt) <= (self oopSize: rcv)]]]]) ifTrue: [lo := 1. hi := inner = (Lisp at: ''st-true'') ifTrue: [self intVal: cnt] ifFalse: [(self intVal: cnt) + 1]. ok4 := 1. [ok4 and: [lo < hi]] whileTrue: [mid := (lo + hi) quo: 2. k10 := self oopAt: rcv i: mid - 1. (self isDbSameKind: k10 b: key) not ifTrue: [ok4 := 0] ifFalse: [inner = (Lisp at: ''st-true'') ifTrue: [(self dbKeyCmp: key b: k10) < 0 ifTrue: [hi := mid] ifFalse: [lo := mid + 1]] ifFalse: [(self dbKeyCmp: k10 b: key) < 0 ifTrue: [lo := mid + 1] ifFalse: [hi := mid]]]]. ok4 ifTrue: [^self primReturn: argc v: (self stInt: lo)]. ^0]. ^0]. [212] -> [sub2 := self arg: argc i: 1. ((Lisp call: ''bytes-obj?'' with: rcv) and: [(Lisp call: ''bytes-obj?'' with: sub2) and: [(self oopSize: sub2) > 0]]) ifTrue: [^self primReturn: argc v: (self stInt: (((Lisp call: ''u8-ascii?'' with: rcv) and: [Lisp call: ''u8-ascii?'' with: sub2]) ifTrue: [self ciFind: rcv + 24 n: (self oopSize: rcv) b: sub2 + 24 m: (self oopSize: sub2)] ifFalse: [Lisp call: ''ci-find-u'' with: rcv with: sub2]))]. ^0]. [176] -> [((self isPtr: rcv) and: [((self oopClass: rcv) = (Lisp at: ''cls-context'')) and: [Lisp call: ''smirror-ok?'' with: argc with: 1 with: ((Lisp call: ''class-obj?'' with: (self methOwner: (self oopAt: rcv i: self cMethod))) ifTrue: [self methOwner: (self oopAt: rcv i: self cMethod)] ifFalse: [0])]]) ifTrue: [m5 := self oopAt: rcv i: self cMethod. na := self methNargs: m5. nt := self methNtemps: m5. i12 := self methNargs: m5. Lisp call: ''st-irq-unwinding!'' with: (Lisp at: ''ip-ctx'') with: rcv. [i12 < (na + nt)] whileTrue: [self oopAtPut: rcv i: self cFixed + i12 v: (Lisp at: ''st-nil''). i12 := i12 + 1]. self oopAtPut: rcv i: self cPc v: (self stInt: 0). self oopAtPut: rcv i: self cSp v: (self stInt: (self cFixed + na) + nt). Lisp call: ''ctx-load!'' with: rcv. ^1]. ^0]. [141] -> [(argc = 1 and: [(self isPtr: rcv) and: [((self oopClass: rcv) = (Lisp at: ''cls-method'')) and: [((self methNargs: rcv) = 0) and: [self isRunnableDoit: rcv rcv: (self arg: argc i: 1)]]]]) ifTrue: [Lisp call: ''gc-ensure!'' with: 1024 + (8 * ((self cFixed + (self methNtemps: rcv)) + (self methStack: rcv))). m6 := self arg: argc i: 0. self oopAtPut: (Lisp at: ''ip-ctx'') i: (self argSlot: argc i: 0) v: (self arg: argc i: 1). Lisp at: ''ip-sp'' put: (Lisp at: ''ip-sp'') - 1. Lisp call: ''activate!'' with: m6 with: 0 with: (Lisp at: ''st-nil''). ^1]. (argc = 2 and: [(self isPtr: rcv) and: [((self oopClass: rcv) = (Lisp at: ''cls-method'')) and: [(self isPtr: (self arg: argc i: 2)) and: [((self oopClass: (self arg: argc i: 2)) = (Lisp at: ''cls-array'')) and: [((self oopSize: (self arg: argc i: 2)) = (self methNargs: rcv)) and: [self isRunnableDoit: rcv rcv: (self arg: argc i: 1)]]]]]]) ifTrue: [Lisp call: ''gc-ensure!'' with: 1024 + (8 * (((self cFixed + (self methNargs: rcv)) + (self methNtemps: rcv)) + (self methStack: rcv))). m7 := self arg: argc i: 0. self oopAtPut: (Lisp at: ''ip-ctx'') i: (self argSlot: argc i: 0) v: (self arg: argc i: 1). self oopAtPut: (Lisp at: ''ip-ctx'') i: (self argSlot: argc i: 1) v: (self arg: argc i: 2). Lisp at: ''ip-sp'' put: (Lisp at: ''ip-sp'') - 1. self activateFromArray: m7. ^1]. ^0]. [142] -> [((Lisp call: ''smirror-ok?'' with: argc with: 2 with: rcv) and: [Lisp call: ''class-obj?'' with: rcv]) ifTrue: [Lisp call: ''gc-ensure!'' with: 1024 + (16 * (self oopSize: (self oopAt: rcv i: self clsMethods))). ^self primReturn: argc v: (self stBool: (self classRemoveMethod: (self arg: argc i: 0) sel: (self arg: argc i: 1)))]. ^0]. [143] -> [(Lisp at: ''st-compiler'') = 1 ifTrue: [^0]. ((Lisp call: ''class-obj?'' with: rcv) and: [(Lisp call: ''bytes-obj?'' with: (self arg: argc i: 1)) and: [(Lisp call: ''smirror-ok?'' with: argc with: 2 with: rcv) or: [((Lisp call: ''smirror-ok?'' with: argc with: 3 with: rcv) and: [self isScopeOk: rcv sc: (self arg: argc i: 2)]) or: [(Lisp call: ''smirror-ok?'' with: argc with: 4 with: rcv) and: [(self isViewArray: (self arg: argc i: 2)) and: [Lisp call: ''vatsyms?'' with: (self arg: argc i: 3)]]]]]]) ifTrue: [Lisp call: ''gc-ensure!'' with: 65536 + (64 * (self oopSize: (self arg: argc i: 1))). node := Lisp call: ''parse-method-source'' with: (Lisp call: ''oop-cstr'' with: (self arg: argc i: 1)). node = 0 ifTrue: [^self primReturn: argc v: (self compileErrorArray: (Lisp at: ''pe-line'') msg: (Lisp at: ''pe-msg''))]. Lisp at: ''cg-view'' put: (argc = 4 ifTrue: [self arg: argc i: 2] ifFalse: [0]). Lisp at: ''cg-syms'' put: (argc = 4 ifTrue: [self arg: argc i: 3] ifFalse: [0]). Lisp at: ''cg-scope'' put: (argc = 3 ifTrue: [self arg: argc i: 2] ifFalse: [0]). Lisp at: ''install-authority'' put: ((self arg: argc i: argc) = (Lisp at: ''st-smirror'') ifTrue: [1] ifFalse: [0]). r10 := Lisp call: ''compile-method!'' with: (self arg: argc i: 0) with: node. Lisp at: ''install-authority'' put: 1. Lisp at: ''cg-view'' put: 0. Lisp at: ''cg-syms'' put: 0. Lisp at: ''cg-scope'' put: 0. m8 := r10. m8 = 0 ifTrue: [^self primReturn: argc v: (self compileErrorArray: (Lisp at: ''cg-err-line'') msg: (Lisp at: ''cg-msg''))]. ^self primReturn: argc v: m8]. ^0]. [181] -> [(Lisp at: ''st-compiler'') = 1 ifTrue: [^0]. (Lisp call: ''bytes-obj?'' with: (self arg: argc i: 1)) ifTrue: [Lisp call: ''gc-ensure!'' with: 131072 + (8 * (self oopSize: (self arg: argc i: 1))). Lisp at: ''parse-keep-source'' put: 1. items := Lisp call: ''parse-program'' with: (Lisp call: ''oop-cstr'' with: (self arg: argc i: 1)). Lisp at: ''parse-keep-source'' put: 0. items = 0 ifTrue: [^self primReturn: argc v: (self modelErrorArray: (Lisp at: ''pe-line'') msg: (Lisp at: ''pe-msg''))]. r11 := Lisp call: ''array-new'' with: (Memory at: items + 8). i13 := 0. [i13 < (Memory at: items + 8)] whileTrue: [it := SysRtBase vecGet: items i: i13. (Memory at: it + 0) = (Lisp at: ''n-class'') ifTrue: [self oopAtPut: r11 i: i13 v: (self modelClassItem: it)] ifFalse: [p2 := Lisp call: ''array-new'' with: 2. self oopAtPut: p2 i: 0 v: (Lisp call: ''st-symbol'' with: ((Memory at: it + 0) = (Lisp at: ''n-eval'') ifTrue: [''eval''] ifFalse: [''doit''])). self oopAtPut: p2 i: 1 v: (Lisp call: ''st-string'' with: ((Memory at: it + 56) ifTrue: [Memory at: it + 56] ifFalse: [''''])). self oopAtPut: r11 i: i13 v: p2]. i13 := i13 + 1]. ^self primReturn: argc v: r11]. ^0]. [182] -> [(Lisp at: ''st-compiler'') = 1 ifTrue: [^0]. (Lisp call: ''bytes-obj?'' with: (self arg: argc i: 1)) ifTrue: [Lisp call: ''gc-ensure!'' with: 65536 + (4 * (self oopSize: (self arg: argc i: 1))). m9 := Lisp call: ''parse-method-source'' with: (Lisp call: ''oop-cstr'' with: (self arg: argc i: 1)). m9 = 0 ifTrue: [^self primReturn: argc v: (self modelErrorArray: (Lisp at: ''pe-line'') msg: (Lisp at: ''pe-msg''))]. r12 := Lisp call: ''array-new'' with: 2. self oopAtPut: r12 i: 0 v: (Lisp call: ''st-symbol'' with: (Memory at: m9 + 8)). self oopAtPut: r12 i: 1 v: (self stStringOrNil: (Memory at: m9 + 56)). ^self primReturn: argc v: r12]. ^0]. [183] -> [(Lisp at: ''st-compiler'') = 1 ifTrue: [^0]. src3 := self arg: argc i: 1. iv := self arg: argc i: 2. cv := self arg: argc i: 3. gl := self arg: argc i: 4. ((Lisp call: ''bytes-obj?'' with: src3) and: [(Lisp call: ''ptr-array?'' with: iv) and: [(Lisp call: ''ptr-array?'' with: cv) and: [Lisp call: ''ptr-array?'' with: gl]]]) ifTrue: [Lisp call: ''gc-ensure!'' with: 65536 + (64 * (self oopSize: (self arg: argc i: 1))). m10 := Lisp call: ''parse-method-source'' with: (Lisp call: ''oop-cstr'' with: (self arg: argc i: 1)). m10 = 0 ifTrue: [^self primReturn: argc v: (self modelErrorArray: (Lisp at: ''pe-line'') msg: (Lisp at: ''pe-msg''))]. (Lisp call: ''check-method!'' with: m10 with: (self arg: argc i: 2) with: (self arg: argc i: 3) with: (self arg: argc i: 4)) ifTrue: [r13 := Lisp call: ''array-new'' with: 4. self oopAtPut: r13 i: 0 v: (Lisp call: ''st-symbol'' with: ''ok''). self oopAtPut: r13 i: 1 v: (Lisp call: ''st-symbol'' with: (Memory at: m10 + 8)). self oopAtPut: r13 i: 2 v: (self stStringOrNil: (Memory at: m10 + 56)). self oopAtPut: r13 i: 3 v: (self stNamesArray: (Lisp at: ''cg-warnings'')). ^self primReturn: argc v: r13]. ^self primReturn: argc v: (self modelErrorArray: (Lisp at: ''cg-err-line'') msg: (Lisp at: ''cg-msg''))]. ^0]. [184] -> [(Lisp call: ''class-obj?'' with: rcv) ifTrue: [m11 := Lisp call: ''class-own-method'' with: rcv with: (self arg: argc i: 1). ^self primReturn: argc v: (m11 ifTrue: [m11] ifFalse: [(Lisp at: ''st-nil'')])]. ^0]. [185] -> [a7 := self arg: argc i: 1. ((Lisp call: ''smirror-ok?'' with: argc with: 2 with: rcv) and: [(Lisp call: ''class-obj?'' with: rcv) and: [((self oopClass: rcv) ~= (Lisp at: ''cls-metaclass'')) and: [(Lisp call: ''ptr-array?'' with: a7) and: [i14 := 0. ok5 := 1. [i14 < (self oopSize: a7)] whileTrue: [x := self oopAt: a7 i: i14. ((self isPtr: x) and: [((self oopClass: x) = (Lisp at: ''cls-assoc'')) and: [Lisp call: ''bytes-obj?'' with: (self oopAt: x i: 0)]]) not ifTrue: [ok5 := 0]. i14 := i14 + 1]. ok5]]]]) ifTrue: [self oopAtPut: rcv i: self clsCvars v: (Lisp call: ''frozen-table'' with: a7). Lisp call: ''mc-flush!''. ^self primReturn: argc v: rcv]. ^0]. [186] -> [(argc = 2 and: [(Lisp call: ''smirror-allows-specs?'' with: (self arg: argc i: 2) with: (self arg: argc i: 1)) and: [(self isReshapeSpecsOk: (self arg: argc i: 1)) and: [Lisp call: ''reshape-safe?'' with: argc]]]) ifTrue: [r14 := self reshape: (self arg: argc i: 1). r14 >= 0 ifTrue: [Lisp call: ''reshape-drop-stale!'' with: argc]. ^self primReturn: argc v: (self stInt: r14)]. ^0]. [187] -> [a8 := self arg: argc i: 1. ((Lisp call: ''ptr-array?'' with: rcv) and: [(Lisp call: ''ptr-array?'' with: a8) and: [((self oopSize: rcv) = (self oopSize: a8)) and: [i15 := 0. ok6 := 1. [i15 < (self oopSize: rcv)] whileTrue: [((self isReplaceable: (self oopAt: rcv i: i15)) not or: [(self isImm: (self oopAt: a8 i: i15)) or: [(self oopAt: rcv i: i15) = (self oopAt: a8 i: i15)]]) ifTrue: [ok6 := 0]. i15 := i15 + 1]. ok6]]]) ifTrue: [self becomeForward: rcv news: a8. ^self primReturn: argc v: (self arg: argc i: 0)]. ^0]. [298] -> [a9 := self arg: argc i: 1. ((Lisp call: ''ptr-array?'' with: rcv) and: [(Lisp call: ''ptr-array?'' with: a9) and: [(self oopSize: rcv) = (self oopSize: a9)]]) ifTrue: [k11 := self becomeCheck: rcv bs: a9. k11 >= 0 ifTrue: [self becomeBoth: argc k: k11. ^self primReturn: argc v: (self arg: argc i: 0)]. ^0]. ^0]. [188] -> [((Lisp call: ''bytes-obj?'' with: (self arg: argc i: 1)) and: [Lisp call: ''smirror-ok?'' with: argc with: 2 with: (self globalClassOf: (Lisp call: ''oop-cstr'' with: (self arg: argc i: 1)))]) ifTrue: [^self primReturn: argc v: (self stBool: (Lisp call: ''global-remove!'' with: (Lisp call: ''oop-cstr'' with: (self arg: argc i: 1))))]. ^0]. [189] -> [w := rcv. f4 := self arg: argc i: 1. lim := self arg: argc i: 2. ((self isPtr: w) and: [((self oopFmt: w) = 0) and: [((self oopSize: w) >= 3) and: [(f4 = (Lisp at: ''st-nil'') or: [Lisp call: ''class-obj?'' with: f4]) and: [(self isInt: lim) and: [((self intVal: lim) > 0) and: [(self intVal: lim) <= 1000000]]]]]]) ifTrue: [r15 := self heapWalkStep: w f: f4 lim: (self intVal: lim). r15 < 0 ifTrue: [^0]. ^self primReturn: argc v: (self stBool: r15 = 1)]. ^0]. [190] -> [Lisp call: ''gc-ensure!'' with: 64 + (8 * ((Lisp at: ''st-procs'') ifTrue: [self oopSize: (Lisp at: ''st-procs'')] ifFalse: [0])). k12 := 0. i16 := 0. (Lisp at: ''st-procs'') ifTrue: [[i16 < (self oopSize: (Lisp at: ''st-procs''))] whileTrue: [(self oopAt: (Lisp at: ''st-procs'') i: i16) ~= (Lisp at: ''st-nil'') ifTrue: [k12 := k12 + 1]. i16 := i16 + 1]]. r16 := Lisp call: ''array-new'' with: k12. j6 := 0. i16 := 0. (Lisp at: ''st-procs'') ifTrue: [[i16 < (self oopSize: (Lisp at: ''st-procs''))] whileTrue: [(self oopAt: (Lisp at: ''st-procs'') i: i16) ~= (Lisp at: ''st-nil'') ifTrue: [self oopAtPut: r16 i: j6 v: (self oopAt: (Lisp at: ''st-procs'') i: i16). j6 := j6 + 1]. i16 := i16 + 1]]. ^self primReturn: argc v: r16]. [200] -> [(Lisp at: ''st-compiler'') = 1 ifTrue: [^0]. (Lisp call: ''bytes-obj?'' with: (self arg: argc i: 1)) ifTrue: [Lisp call: ''gc-ensure!'' with: 131072 + (16 * (self oopSize: (self arg: argc i: 1))). items2 := Lisp call: ''parse-program'' with: (Lisp call: ''oop-cstr'' with: (self arg: argc i: 1)). items2 = 0 ifTrue: [^self primReturn: argc v: (self modelErrorArray: (Lisp at: ''pe-line'') msg: (Lisp at: ''pe-msg''))]. i17 := 0. bad := 0. [bad not and: [i17 < (Memory at: items2 + 8)]] whileTrue: [(self isCommandItemOk: (SysRtBase vecGet: items2 i: i17)) not ifTrue: [bad := SysRtBase vecGet: items2 i: i17]. i17 := i17 + 1]. bad ifTrue: [^self primReturn: argc v: (self modelErrorArray: (Memory at: bad + 64) msg: ''not a Changes command (Eval [ Changes ... ] with literal arguments)'')]. r17 := Lisp call: ''array-new'' with: (Memory at: items2 + 8). i17 := 0. [i17 < (Memory at: items2 + 8)] whileTrue: [self oopAtPut: r17 i: i17 v: (self commandArray: (SysRtBase vecGet: items2 i: i17)). i17 := i17 + 1]. ^self primReturn: argc v: r17]. ^0]. [144] -> [i18 := self arg: argc i: 1. o2 := argc = 2 ifTrue: [self arg: argc i: 2] ifFalse: [rcv]. ((self isInt: i18) and: [((self intVal: i18) >= 1) and: [((self intVal: i18) <= (self instSize: o2)) and: [(Lisp call: ''proxy?'' with: o2) not]]]) ifTrue: [^self primReturn: argc v: (self oopAt: o2 i: (self intVal: i18) - 1)]. ^0]. [145] -> [i19 := self arg: argc i: 1. ((self isInt: i19) and: [((self intVal: i19) >= 1) and: [((self intVal: i19) <= (self instSize: rcv)) and: [((self isFrozen: rcv) not) and: [(Lisp call: ''runtime-field?'' with: rcv with: (self intVal: i19) - 1 with: (self arg: argc i: 2)) not]]]]) ifTrue: [self barrier: rcv. self oopAtPut: rcv i: (self intVal: i19) - 1 v: (self arg: argc i: 2). ^self primReturn: argc v: (self arg: argc i: 2)]. ^0]. [146] -> [^self primReturn: argc v: (self stInt: (self instSize: (argc = 1 ifTrue: [self arg: argc i: 1] ifFalse: [rcv])))]. [148] -> [Lisp call: ''gc-ensure!'' with: 64 + (8 * (Lisp at: ''glob-count'')). k13 := 0. i20 := 0. [i20 < (Lisp at: ''glob-count'')] whileTrue: [(self isGlobalClass: (self oopAt: (self oopAt: (Lisp at: ''st-globals'') i: i20) i: 1)) ifTrue: [k13 := k13 + 1]. i20 := i20 + 1]. arr := Lisp call: ''array-new'' with: k13. j7 := 0. i20 := 0. [i20 < (Lisp at: ''glob-count'')] whileTrue: [v4 := self oopAt: (self oopAt: (Lisp at: ''st-globals'') i: i20) i: 1. (self isGlobalClass: v4) ifTrue: [self oopAtPut: arr i: j7 v: v4. j7 := j7 + 1]. i20 := i20 + 1]. ^self primReturn: argc v: arr]. [149] -> [^self primReturn: argc v: (self stInt: (Lisp at: ''class-gen''))]. [299] -> [v5 := (Lisp at: ''cat-loaded''). need := 64. i21 := 0. v5 = 0 ifTrue: [^self primReturn: argc v: (Lisp call: ''array-new'' with: 0)]. [i21 < (Memory at: v5 + 8)] whileTrue: [x2 := SysRtBase vecGet: v5 i: i21. x2 ifTrue: [need := (need + 40) + (Memory stringLength: x2)]. need := need + 8. i21 := i21 + 1]. Lisp call: ''gc-ensure!'' with: need. arr2 := Lisp call: ''array-new'' with: (Memory at: v5 + 8). i21 := 0. [i21 < (Memory at: v5 + 8)] whileTrue: [self oopAtPut: arr2 i: i21 v: (self stStringOrNil: (SysRtBase vecGet: v5 i: i21)). i21 := i21 + 1]. Lisp at: ''cat-loaded'' put: 0. ^self primReturn: argc v: arr2]. [157] -> [o3 := self arg: argc i: 1. ((Lisp call: ''bytes-obj?'' with: rcv) and: [Lisp call: ''bytes-obj?'' with: o3]) ifTrue: [n1 := self oopSize: rcv. n22 := self oopSize: o3. r18 := 0. r18 := Memory compare: rcv + 24 with: o3 + 24 count: (self min: n1 b: n22). r18 < 0 ifTrue: [r18 := -1] ifFalse: [r18 > 0 ifTrue: [r18 := 1]]. r18 = 0 ifTrue: [r18 := n1 < n22 ifTrue: [-1] ifFalse: [n1 > n22 ifTrue: [1] ifFalse: [0]]]. ^self primReturn: argc v: (self stInt: r18)]. ^0]} otherwise: [^(Lisp at: ''prim-unknown'')]
+    n caseOf: {[#(361 362 363)] -> [^Lisp call: ''proxy-prim!'' with: n with: argc]. [140] -> [(Lisp at: ''st-compiler'') = 1 ifTrue: [^0]. ((Lisp call: ''bytes-obj?'' with: (self arg: argc i: 1)) and: [(argc = 2 or: [(argc = 3 and: [self isViewArray: (self arg: argc i: 3)]) or: [argc = 4 and: [(self isViewArray: (self arg: argc i: 3)) and: [Lisp call: ''vatsyms?'' with: (self arg: argc i: 4)]]]]) and: [(Lisp at: ''st-in-vat'') not or: [(argc = 4 and: [Lisp call: ''vsym-may-use?'' with: (self arg: argc i: 4)]) or: [Lisp call: ''cap-granted?'' with: 3]]]]) ifTrue: [Lisp call: ''gc-ensure!'' with: 65536 + (64 * (self oopSize: (self arg: argc i: 1))). e := self parseDoitSource: (Lisp call: ''oop-cstr'' with: (self arg: argc i: 1)). e = 0 ifTrue: [^self primReturn: argc v: (self compileErrorArray: (Lisp at: ''pe-line'') msg: (Lisp at: ''pe-msg''))]. Lisp at: ''cg-view'' put: (argc >= 3 ifTrue: [self arg: argc i: 3] ifFalse: [0]). Lisp at: ''cg-syms'' put: (argc = 4 ifTrue: [self arg: argc i: 4] ifFalse: [0]). r := Lisp call: ''compile-doit-for!'' with: (self valueClass: (self arg: argc i: 2)) with: (Memory at: e + 8) with: (Memory at: e + 16). Lisp at: ''cg-view'' put: 0. Lisp at: ''cg-syms'' put: 0. m := r. m = 0 ifTrue: [^self primReturn: argc v: (self compileErrorArray: (Lisp at: ''cg-err-line'') msg: (Lisp at: ''cg-msg''))]. self oopAtPut: m i: self mSource v: (self arg: argc i: 1). ^self primReturn: argc v: m]. ^0]. [178] -> [sub := self arg: argc i: 1. from := self arg: argc i: 2. ((Lisp call: ''bytes-obj?'' with: rcv) and: [(Lisp call: ''bytes-obj?'' with: sub) and: [(self isInt: from) and: [(self oopSize: sub) > 0]]]) ifTrue: [size := self oopSize: rcv. m2 := self oopSize: sub. i := self max: 0 b: (self intVal: from) - 1. found := 0. (i + m2) <= size ifTrue: [k := Memory in: (rcv + 24) + i count: size - i find: sub + 24 count: m2. k >= 0 ifTrue: [found := (i + k) + 1]]. ^self primReturn: argc v: (self stInt: found)]. ^0]. [213] -> [((self isImm: rcv) or: [((self arg: argc i: 1) = (Lisp at: ''st-true'') or: [(self arg: argc i: 1) = (Lisp at: ''st-false'')]) not]) ifTrue: [^0]. old := (Memory at: rcv + 16) bitAnd: self metaWatched. Memory at: rcv + 16 put: ((self arg: argc i: 1) = (Lisp at: ''st-true'') ifTrue: [(Memory at: rcv + 16) bitOr: self metaWatched] ifFalse: [(Memory at: rcv + 16) bitAnd: (-1 - self metaWatched)]). ^self primReturn: argc v: (self stBool: old)]. [214] -> [^self primReturn: argc v: (self stBool: ((self isPtr: rcv) and: [(Memory at: rcv + 16) bitAnd: self metaWatched]))]. [215] -> [Lisp call: ''gc-ensure!'' with: 64 + (8 * (Lisp at: ''st-dirty-count'')). (Lisp at: ''st-dirty-overflow'') ifTrue: [self dirtyClear. Lisp at: ''st-dirty-overflow'' put: 0. ^self primReturn: argc v: (self stInt: -1)]. a := Lisp call: ''oop-alloc'' with: (Lisp at: ''cls-array'') with: self fmtPtr with: (Lisp at: ''st-dirty-count''). i2 := 0. [i2 < (Lisp at: ''st-dirty-count'')] whileTrue: [self oopAtPut: a i: i2 v: (self oopAt: (Lisp at: ''st-dirty'') i: i2). i2 := i2 + 1]. self dirtyClear. ^self primReturn: argc v: a]. [216] -> [k2 := self arg: argc i: 1. ((self isInt: k2) and: [(self intVal: k2) = -1]) ifTrue: [^self primReturn: argc v: (self stInt: ((Lisp at: ''st-dirty'') ifTrue: [(self oopSize: (Lisp at: ''st-dirty'')) quo: 2] ifFalse: [0]))]. ((self isInt: k2) and: [((self intVal: k2) >= 0) and: [(self intVal: k2) <= 8388608]]) ifTrue: [cells := 2 * (self intVal: k2). Lisp call: ''gc-ensure!'' with: 64 + (8 * cells). a2 := Lisp call: ''oop-alloc'' with: (Lisp at: ''cls-array'') with: self fmtPtr with: cells. old2 := (Lisp at: ''st-dirty'') ifTrue: [(self oopSize: (Lisp at: ''st-dirty'')) quo: 2] ifFalse: [0]. i3 := 0. [i3 < (Lisp at: ''st-dirty-count'') and: [i3 < cells]] whileTrue: [self oopAtPut: a2 i: i3 v: (self oopAt: (Lisp at: ''st-dirty'') i: i3). i3 := i3 + 1]. cells < (Lisp at: ''st-dirty-count'') ifTrue: [Lisp at: ''st-dirty-overflow'' put: 1]. Lisp at: ''st-dirty-count'' put: i3. Lisp at: ''st-dirty'' put: a2. ^self primReturn: argc v: (self stInt: old2)]. ^0]. [217] -> [on := self arg: argc i: 1. old3 := (Lisp at: ''st-dirty-raise''). (on = (Lisp at: ''st-true'') or: [on = (Lisp at: ''st-false'')]) ifTrue: [Lisp at: ''st-dirty-raise'' put: on = (Lisp at: ''st-true''). ^self primReturn: argc v: (self stBool: old3)]. ^0]. [218] -> [((Lisp call: ''bytes-obj?'' with: rcv) and: [((self oopSize: rcv) bitAnd: 1) = 0]) ifTrue: [k3 := (self oopSize: rcv) quo: 2. Lisp call: ''gc-ensure!'' with: 64 + k3. rcv := self arg: argc i: 0. r2 := Lisp call: ''oop-alloc'' with: (Lisp at: ''cls-string'') with: self fmtBytes with: k3. i4 := 0. ok := 1. [ok and: [i4 < k3]] whileTrue: [h := self hexDigit: (self oopByteAt: rcv i: 2 * i4). l := self hexDigit: (self oopByteAt: rcv i: 1 + (2 * i4)). (h < 0 or: [l < 0]) ifTrue: [ok := 0] ifFalse: [self oopByteAtPut: r2 i: i4 v: (16 * h) + l]. i4 := i4 + 1]. ok ifTrue: [^self primReturn: argc v: r2]. ^0]. ^0]. [219] -> [((self isDbFillArgsOk: argc) and: [((self isFrozen: (self arg: argc i: 1)) not) and: [(Lisp call: ''runtime-field?'' with: (self arg: argc i: 1) with: 0 with: -1) not]]) ifTrue: [Lisp call: ''gc-ensure!'' with: 1024 + (48 * (self oopSize: (self arg: argc i: 2))). Lisp at: ''db-base'' put: ((self arg: argc i: 2) as: ''Word'') + 24. Lisp at: ''db-pos'' put: (self intVal: (self arg: argc i: 3)) - 1. Lisp at: ''db-lim'' put: (self oopSize: (self arg: argc i: 2)). Lisp at: ''db-bad'' put: 0. (Lisp call: ''db-fill!'' with: (self arg: argc i: 1) with: (self arg: argc i: 5) with: (self intVal: (self arg: argc i: 4)) with: (self intVal: (self arg: argc i: 6)) with: (self arg: argc i: 7)) ifTrue: [^self primReturn: argc v: (Lisp call: ''db-refs-array'')]. ^0]. ^0]. [220] -> [obj := self arg: argc i: 1. sl := self arg: argc i: 2. f := self arg: argc i: 3. ((self isPtr: obj) and: [(Lisp call: ''ptr-array?'' with: sl) and: [(self isInt: f) and: [((self oopFmt: obj) = (self intVal: f)) and: [self isDbSlotsOk: sl obj: obj]]]]) ifTrue: [c := Lisp call: ''db-count-refs'' with: obj with: sl with: (self intVal: f) with: (self arg: argc i: 4). Lisp call: ''gc-ensure!'' with: 64 + (8 * c). obj := self arg: argc i: 1. sl := self arg: argc i: 2. f := self arg: argc i: 3. a3 := Lisp call: ''oop-alloc'' with: (Lisp at: ''cls-array'') with: self fmtPtr with: c. r3 := 0. i5 := 0. marker := self arg: argc i: 4. [i5 < (self oopSize: sl)] whileTrue: [v := Lisp call: ''db-field'' with: obj with: sl with: i5. (Lisp call: ''db-immediate?'' with: v with: marker) not ifTrue: [self oopAtPut: a3 i: r3 v: v. r3 := r3 + 1]. i5 := i5 + 1]. (self intVal: f) = self fmtPtr ifTrue: [j := 0. k4 := Lisp call: ''db-indexed-size'' with: obj. fixed := Lisp call: ''fixed-of'' with: obj. [j < k4] whileTrue: [v2 := self oopAt: obj i: fixed + j. (Lisp call: ''db-immediate?'' with: v2 with: marker) not ifTrue: [self oopAtPut: a3 i: r3 v: v2. r3 := r3 + 1]. j := j + 1]]. ^self primReturn: argc v: a3]. ^0]. [221] -> [obj2 := self arg: argc i: 1. id := self arg: argc i: 2. sl2 := self arg: argc i: 3. f2 := self arg: argc i: 4. oids := self arg: argc i: 5. ((self isPtr: obj2) and: [(self isInt: id) and: [(Lisp call: ''ptr-array?'' with: sl2) and: [(self isInt: f2) and: [(Lisp call: ''ptr-array?'' with: oids) and: [((self oopFmt: obj2) = (self intVal: f2)) and: [(self isDbSlotsOk: sl2 obj: obj2) and: [Lisp call: ''db-encode!'' with: obj2 with: (self intVal: id) with: sl2 with: (self intVal: f2) with: oids with: (self arg: argc i: 6)]]]]]]]) ifTrue: [len := SysRtBase sbLen: (Lisp at: ''db-out''). Lisp call: ''gc-ensure!'' with: 64 + len. r4 := Lisp call: ''oop-alloc'' with: (Lisp at: ''cls-string'') with: self fmtBytes with: len. SysRtBase memcpy: r4 + 24 src: (SysRtBase sbStr: (Lisp at: ''db-out'')) n: len. ^self primReturn: argc v: r4]. ^0]. [222] -> [s := self arg: argc i: 1. pos := self arg: argc i: 2. nf := self arg: argc i: 3. k5 := self arg: argc i: 4. f3 := self arg: argc i: 5. ((Lisp call: ''bytes-obj?'' with: s) and: [(self isInt: pos) and: [(self isInt: nf) and: [(self isInt: k5) and: [(self isInt: f3) and: [(self intVal: pos) >= 1]]]]]) ifTrue: [Lisp at: ''db-base'' put: (s as: ''Word'') + 24. Lisp at: ''db-pos'' put: (self intVal: pos) - 1. Lisp at: ''db-lim'' put: (self oopSize: s). Lisp at: ''db-bad'' put: 0. (Lisp call: ''db-scan-refs!'' with: (self intVal: nf) with: (self intVal: k5) with: (self intVal: f3)) ifTrue: [Lisp call: ''gc-ensure!'' with: 64 + (4 * (Lisp at: ''db-nrefs'')). a4 := Lisp call: ''oop-alloc'' with: (Lisp at: ''cls-array'') with: self fmtPtr with: ((Lisp at: ''db-nrefs'') quo: 2). i6 := 0. [i6 < ((Lisp at: ''db-nrefs'') quo: 2)] whileTrue: [self oopAtPut: a4 i: i6 v: (self stInt: (Memory at: (Lisp at: ''db-refs'') + ((1 + (2 * i6)) * 8))). i6 := i6 + 1]. ^self primReturn: argc v: a4]. ^0]. ^0]. [#(226 227 228 229 230 231)] -> [^self atomPrim: argc indexed: (n bitAnd: 1) = 1 op: ((n - 226) quo: 2)]. [233] -> [tbl := self arg: argc i: 1. m3 := self arg: argc i: 2. i7 := self arg: argc i: 3. j2 := self arg: argc i: 4. ((Lisp call: ''bytes-obj?'' with: rcv) and: [(Lisp call: ''bytes-obj?'' with: tbl) and: [((self oopSize: tbl) = 256) and: [(self isInt: m3) and: [(self isInt: i7) and: [(self isInt: j2) and: [((self intVal: i7) >= 1) and: [(self intVal: j2) <= (self oopSize: rcv)]]]]]]]) ifTrue: [k6 := (self intVal: i7) - 1. stop := self intVal: j2. mask := self intVal: m3. tb := tbl + 24. src := rcv + 24. [k6 < stop and: [(Memory u8At: tb + (Memory u8At: src + k6)) bitAnd: mask]] whileTrue: [k6 := k6 + 1]. ^self primReturn: argc v: (self stInt: k6 + 1)]. ^0]. [234] -> [b := self arg: argc i: 1. i8 := self arg: argc i: 2. j3 := self arg: argc i: 3. ((Lisp call: ''bytes-obj?'' with: rcv) and: [(self isInt: b) and: [(self isInt: i8) and: [(self isInt: j3) and: [((self intVal: i8) >= 1) and: [(self intVal: j3) <= (self oopSize: rcv)]]]]]) ifTrue: [k7 := (self intVal: i8) - 1. stop2 := self intVal: j3. c2 := self intVal: b. src2 := rcv + 24. r5 := 0. [k7 < stop2] whileTrue: [(Memory u8At: src2 + k7) = c2 ifTrue: [r5 := r5 + 1]. k7 := k7 + 1]. ^self primReturn: argc v: (self stInt: r5)]. ^0]. [235] -> [i9 := self arg: argc i: 1. j4 := self arg: argc i: 2. ((Lisp call: ''bytes-obj?'' with: rcv) and: [(self isInt: i9) and: [(self isInt: j4) and: [((self intVal: i9) >= 1) and: [((self intVal: j4) <= (self oopSize: rcv)) and: [((self intVal: i9) <= ((self intVal: j4) + 1)) and: [(Memory in: (rcv + 24) + ((self intVal: i9) - 1) count: ((self intVal: j4) - (self intVal: i9)) + 1 find: '''' count: 1) < 0]]]]]]) ifTrue: [Lisp call: ''gc-ensure!'' with: 256 + ((self intVal: j4) - (self intVal: i9)). i9 := self arg: argc i: 1. j4 := self arg: argc i: 2. r6 := self arg: argc i: 0. (Lisp at: ''tmp-sb'') = 0 ifTrue: [Lisp at: ''tmp-sb'' put: (SysRtBase sbNew)]. SysRtBase sbReset: (Lisp at: ''tmp-sb''). SysRtBase sbPutn: (Lisp at: ''tmp-sb'') p: (r6 + 24) + ((self intVal: i9) - 1) k: ((self intVal: j4) - (self intVal: i9)) + 1. ^self primReturn: argc v: (Lisp call: ''st-symbol'' with: (SysRtBase sbStr: (Lisp at: ''tmp-sb'')))]. ^0]. [237] -> [c3 := self arg: argc i: 2. ((Lisp call: ''bytes-obj?'' with: (self arg: argc i: 1)) and: [((self oopSize: (self arg: argc i: 1)) > 0) and: [(c3 = (Lisp at: ''st-true'') or: [c3 = (Lisp at: ''st-false'')]) and: [(Lisp at: ''st-in-vat'') not or: [(c3 = (Lisp at: ''st-false'')) or: [Lisp call: ''cap-granted?'' with: 3]]]]]) ifTrue: [Lisp call: ''gc-ensure!'' with: 4096 + (16 * (self oopSize: (Lisp at: ''st-globals''))). name := Lisp call: ''oop-cstr'' with: (self arg: argc i: 1). a5 := Lisp call: ''global-find'' with: name. ^self primReturn: argc v: (a5 ifTrue: [a5] ifFalse: [((self arg: argc i: 2) = (Lisp at: ''st-true'') and: [(Lisp at: ''vmw-sealed'')]) ifTrue: [^0] ifFalse: [(self arg: argc i: 2) = (Lisp at: ''st-true'') ifTrue: [Lisp call: ''global-ref'' with: name] ifFalse: [(Lisp at: ''st-nil'')]]])]. ^0]. [301] -> [(Lisp call: ''method-verify-top!'' with: rcv with: (self arg: argc i: 1)) ifTrue: [^self primReturn: argc v: (Lisp at: ''st-nil'')]. Lisp call: ''gc-ensure!'' with: 256. ^self primReturn: argc v: (Lisp call: ''st-string'' with: (Lisp at: ''vf-msg''))]. [#(303 304 305 306 307 308)] -> [^Lisp call: ''smirror-prim!'' with: n with: argc]. [#(310 311 312 313 314 317)] -> [^Lisp call: ''vsym-prim!'' with: n with: argc]. [318] -> [(Lisp call: ''proc-vat-of-active'') = (Lisp at: ''st-nil'') ifTrue: [^Lisp call: ''vat-deny-log-prim!'' with: argc]. ^0]. [#(319 342 343 344 345 346 347 348)] -> [^Lisp call: ''capa-prim!'' with: n with: argc]. [#(351 352 353 354)] -> [^Lisp call: ''port-prim!'' with: n with: argc]. [#(356 357 358 359)] -> [^Lisp call: ''opt-prim!'' with: n with: argc]. [360] -> [argc = 4 ifTrue: [^Lisp call: ''image-install-prim!'' with: argc]. ^0]. [355] -> [(Lisp call: ''stjit-profile-of'' with: rcv) = 0 ifTrue: [^self primReturn: argc v: (Lisp at: ''st-nil'')]. Lisp call: ''gc-ensure!'' with: 128 * (2 + (self intVal: (self oopAt: (Lisp call: ''stjit-profile-of'' with: rcv) i: 1))). p := Lisp call: ''stjit-profile-of'' with: (self arg: argc i: 0). r7 := 0. i10 := 0. ns := 0. ns := self intVal: (self oopAt: p i: 1). r7 := Lisp call: ''array-new'' with: ns. [i10 < ns] whileTrue: [b2 := 2 + ((Lisp at: ''stjit-prof-site'') * i10). site := Lisp call: ''array-new'' with: 3. k8 := 0. cs := 0. j5 := 0. k8 := self intVal: (self oopAt: p i: b2 + 1). cs := Lisp call: ''array-new'' with: (k8 > 4 ifTrue: [4] ifFalse: [k8]). [j5 < (self oopSize: cs)] whileTrue: [self ctxAtPut: cs i: j5 v: (self oopAt: p i: b2 + (2 + j5)). j5 := j5 + 1]. self ctxAtPut: site i: 0 v: (self oopAt: p i: b2). self ctxAtPut: site i: 1 v: cs. self ctxAtPut: site i: 2 v: (self stBool: k8 > 4). self oopAtPut: r7 i: i10 v: site. i10 := i10 + 1]. ^self primReturn: argc v: r7]. [350] -> [k9 := self arg: argc i: 1. n2 := 0. (self isInt: k9) ifTrue: [n2 := self intVal: k9] ifFalse: [(Lisp call: ''bytes-obj?'' with: k9) ifTrue: [n2 := Lisp call: ''prim-number-of'' with: (Lisp call: ''oop-cstr'' with: k9)]]. (Lisp call: ''prim-name-of'' with: n2) = 0 ifTrue: [^self primReturn: argc v: (Lisp at: ''st-nil'')]. Lisp call: ''gc-ensure!'' with: 512. a6 := Lisp call: ''array-new'' with: 4. str := Lisp call: ''st-string'' with: (Lisp call: ''prim-name-of'' with: n2). self ctxAtPut: a6 i: 0 v: (self stInt: n2). self ctxAtPut: a6 i: 1 v: str. self ctxAtPut: a6 i: 2 v: (self stInt: (Lisp call: ''prim-genre-of'' with: n2)). self ctxAtPut: a6 i: 3 v: (self stBool: (Lisp call: ''prim-fast?'' with: n2)). ^self primReturn: argc v: a6]. [302] -> [o := argc = 1 ifTrue: [self arg: argc i: 1] ifFalse: [rcv]. ^self primReturn: argc v: (self stBool: ((self isPtr: o) and: [self isFrozen: o]))]. [238] -> [m4 := self arg: argc i: 1. sel := self arg: argc i: 2. ((Lisp call: ''smirror-ok?'' with: argc with: 3 with: rcv) and: [(Lisp call: ''class-obj?'' with: rcv) and: [(self isPtr: m4) and: [((self oopClass: m4) = (Lisp at: ''cls-method'')) and: [(self isPtr: sel) and: [(self oopClass: sel) = (Lisp at: ''cls-symbol'')]]]]]) ifTrue: [Lisp call: ''gc-ensure!'' with: 1024 + (32 * ((self oopAt: rcv i: self clsMethods) = (Lisp at: ''st-nil'') ifTrue: [16] ifFalse: [self oopSize: (self oopAt: rcv i: self clsMethods)])). Lisp at: ''install-authority'' put: ((self arg: argc i: 3) = (Lisp at: ''st-smirror'') ifTrue: [1] ifFalse: [0]). ok2 := Lisp call: ''method-install!'' with: (self arg: argc i: 0) with: (self arg: argc i: 2) with: (self arg: argc i: 1). Lisp at: ''install-authority'' put: 1. ok2 ifTrue: [^self primReturn: argc v: (self arg: argc i: 1)]. ^0]. ^0]. [244] -> [^self primReturn: argc v: (self stInt: 0)]. [243] -> [^self primReturn: argc v: (self stBool: (Lisp at: ''st-quit''))]. [240] -> [((self isInt: (self arg: argc i: 1)) and: [Lisp call: ''bytes-obj?'' with: (self arg: argc i: 2)]) ifTrue: [Lisp call: ''load-error!'' with: (self intVal: (self arg: argc i: 1)) with: (Lisp call: ''oop-cstr'' with: (self arg: argc i: 2)). ^self primReturn: argc v: rcv]. ^0]. [241] -> [b3 := self arg: argc i: 1. old4 := self stBool: (Lisp at: ''st-compiler'') = 1. ((Lisp at: ''st-in-vat'') and: [b3 ~= (Lisp at: ''st-nil'')]) ifTrue: [^0]. b3 = (Lisp at: ''st-true'') ifTrue: [Lisp at: ''st-compiler'' put: 1. ^self primReturn: argc v: old4]. b3 = (Lisp at: ''st-false'') ifTrue: [Lisp at: ''st-compiler'' put: 0. ^self primReturn: argc v: old4]. b3 = (Lisp at: ''st-nil'') ifTrue: [^self primReturn: argc v: old4]. ^0]. [242] -> [((self isPtr: rcv) and: [((self oopClass: rcv) = (Lisp at: ''cls-method'')) and: [((self methNargs: rcv) = 0) and: [self isRunnableDoit: rcv rcv: (self arg: argc i: 1)]]]) ifTrue: [Lisp call: ''gc-ensure!'' with: 1024 + (8 * ((self cFixed + (self methNtemps: rcv)) + (self methStack: rcv))). idx := 0. r8 := 0. epoch := (Lisp at: ''run-epoch''). Lisp call: ''ctx-save!''. idx := Memory at: (Lisp at: ''st-roots'') + 8. Lisp call: ''root-add!'' with: (Lisp at: ''ip-ctx''). r8 := Lisp call: ''st-run-method'' with: (self arg: argc i: 0) with: (self arg: argc i: 1). epoch = (Lisp at: ''run-epoch'') ifTrue: [Lisp call: ''ctx-load!'' with: (Lisp call: ''root-get'' with: idx). Memory at: (Lisp at: ''st-roots'') + 8 put: idx. ^self primReturn: argc v: r8]. Memory at: (Lisp at: ''st-roots'') + 8 put: idx. ^1]. ^0]. [225] -> [s2 := self arg: argc i: 1. b4 := self arg: argc i: 2. ((Lisp call: ''bytes-obj?'' with: s2) and: [(self isInt: b4) and: [((self intVal: b4) >= 2) and: [(self intVal: b4) <= 36]]]) ifTrue: [len2 := self oopSize: s2. base := self intVal: b4. i11 := 0. neg := 0. v3 := 0. ok3 := 1. big := 0. (len2 > 0 and: [(self oopByteAt: s2 i: 0) = 45]) ifTrue: [neg := 1. i11 := 1]. i11 >= len2 ifTrue: [ok3 := 0]. [ok3 and: [i11 < len2]] whileTrue: [d := SysRtBase digitValue: (self oopByteAt: s2 i: i11). d >= base ifTrue: [ok3 := 0] ifFalse: [(Lisp call: ''lx-digit-fits?'' with: v3 with: d with: base with: neg) ifTrue: [v3 := (v3 * base) + d] ifFalse: [big := 1]]. i11 := i11 + 1]. ok3 not ifTrue: [^self primReturn: argc v: (Lisp at: ''st-nil'')]. (big and: [len2 > (Lisp at: ''lg-read-max'')]) ifTrue: [^0]. big ifTrue: [r9 := Lisp call: ''lg-read'' with: (self arg: argc i: 1) with: base. r9 ifTrue: [^self primReturn: argc v: r9]. ^0]. ^self primReturn: argc v: (self stInt: (neg ifTrue: [0 - v3] ifFalse: [v3]))]. ^0]. [223] -> [b5 := self arg: argc i: 1. ((self isInt: b5) and: [((self intVal: b5) >= 2) and: [(self intVal: b5) <= 36]]) not ifTrue: [^0]. (self isInt: rcv) ifTrue: [Lisp call: ''gc-ensure!'' with: 128. ^self primReturn: argc v: (self intString: (self intVal: (self arg: argc i: 0)) b: (self intVal: (self arg: argc i: 1)))]. ((Lisp call: ''large?'' with: rcv) and: [(self oopSize: rcv) <= (Lisp at: ''lg-print-max'')]) ifTrue: [^self primReturn: argc v: (Lisp call: ''lg-print-string'' with: rcv with: (self intVal: b5))]. ^0]. [224] -> [key := self arg: argc i: 1. cnt := self arg: argc i: 2. inner := self arg: argc i: 3. ((Lisp call: ''ptr-array?'' with: rcv) and: [(self isInt: cnt) and: [(inner = (Lisp at: ''st-true'') or: [inner = (Lisp at: ''st-false'')]) and: [(self isDbKeyOk: key) and: [(self intVal: cnt) <= (self oopSize: rcv)]]]]) ifTrue: [lo := 1. hi := inner = (Lisp at: ''st-true'') ifTrue: [self intVal: cnt] ifFalse: [(self intVal: cnt) + 1]. ok4 := 1. [ok4 and: [lo < hi]] whileTrue: [mid := (lo + hi) quo: 2. k10 := self oopAt: rcv i: mid - 1. (self isDbSameKind: k10 b: key) not ifTrue: [ok4 := 0] ifFalse: [inner = (Lisp at: ''st-true'') ifTrue: [(self dbKeyCmp: key b: k10) < 0 ifTrue: [hi := mid] ifFalse: [lo := mid + 1]] ifFalse: [(self dbKeyCmp: k10 b: key) < 0 ifTrue: [lo := mid + 1] ifFalse: [hi := mid]]]]. ok4 ifTrue: [^self primReturn: argc v: (self stInt: lo)]. ^0]. ^0]. [212] -> [sub2 := self arg: argc i: 1. ((Lisp call: ''bytes-obj?'' with: rcv) and: [(Lisp call: ''bytes-obj?'' with: sub2) and: [(self oopSize: sub2) > 0]]) ifTrue: [^self primReturn: argc v: (self stInt: (((Lisp call: ''u8-ascii?'' with: rcv) and: [Lisp call: ''u8-ascii?'' with: sub2]) ifTrue: [self ciFind: rcv + 24 n: (self oopSize: rcv) b: sub2 + 24 m: (self oopSize: sub2)] ifFalse: [Lisp call: ''ci-find-u'' with: rcv with: sub2]))]. ^0]. [176] -> [((self isPtr: rcv) and: [((self oopClass: rcv) = (Lisp at: ''cls-context'')) and: [Lisp call: ''smirror-ok?'' with: argc with: 1 with: ((Lisp call: ''class-obj?'' with: (self methOwner: (self oopAt: rcv i: self cMethod))) ifTrue: [self methOwner: (self oopAt: rcv i: self cMethod)] ifFalse: [0])]]) ifTrue: [m5 := self oopAt: rcv i: self cMethod. na := self methNargs: m5. nt := self methNtemps: m5. i12 := self methNargs: m5. Lisp call: ''st-irq-unwinding!'' with: (Lisp at: ''ip-ctx'') with: rcv. [i12 < (na + nt)] whileTrue: [self oopAtPut: rcv i: self cFixed + i12 v: (Lisp at: ''st-nil''). i12 := i12 + 1]. self oopAtPut: rcv i: self cPc v: (self stInt: 0). self oopAtPut: rcv i: self cSp v: (self stInt: (self cFixed + na) + nt). Lisp call: ''ctx-load!'' with: rcv. ^1]. ^0]. [141] -> [(argc = 1 and: [(self isPtr: rcv) and: [((self oopClass: rcv) = (Lisp at: ''cls-method'')) and: [((self methNargs: rcv) = 0) and: [self isRunnableDoit: rcv rcv: (self arg: argc i: 1)]]]]) ifTrue: [Lisp call: ''gc-ensure!'' with: 1024 + (8 * ((self cFixed + (self methNtemps: rcv)) + (self methStack: rcv))). m6 := self arg: argc i: 0. self oopAtPut: (Lisp at: ''ip-ctx'') i: (self argSlot: argc i: 0) v: (self arg: argc i: 1). Lisp at: ''ip-sp'' put: (Lisp at: ''ip-sp'') - 1. Lisp call: ''activate!'' with: m6 with: 0 with: (Lisp at: ''st-nil''). ^1]. (argc = 2 and: [(self isPtr: rcv) and: [((self oopClass: rcv) = (Lisp at: ''cls-method'')) and: [(self isPtr: (self arg: argc i: 2)) and: [((self oopClass: (self arg: argc i: 2)) = (Lisp at: ''cls-array'')) and: [((self oopSize: (self arg: argc i: 2)) = (self methNargs: rcv)) and: [self isRunnableDoit: rcv rcv: (self arg: argc i: 1)]]]]]]) ifTrue: [Lisp call: ''gc-ensure!'' with: 1024 + (8 * (((self cFixed + (self methNargs: rcv)) + (self methNtemps: rcv)) + (self methStack: rcv))). m7 := self arg: argc i: 0. self oopAtPut: (Lisp at: ''ip-ctx'') i: (self argSlot: argc i: 0) v: (self arg: argc i: 1). self oopAtPut: (Lisp at: ''ip-ctx'') i: (self argSlot: argc i: 1) v: (self arg: argc i: 2). Lisp at: ''ip-sp'' put: (Lisp at: ''ip-sp'') - 1. self activateFromArray: m7. ^1]. ^0]. [142] -> [((Lisp call: ''smirror-ok?'' with: argc with: 2 with: rcv) and: [Lisp call: ''class-obj?'' with: rcv]) ifTrue: [Lisp call: ''gc-ensure!'' with: 1024 + (16 * (self oopSize: (self oopAt: rcv i: self clsMethods))). ^self primReturn: argc v: (self stBool: (self classRemoveMethod: (self arg: argc i: 0) sel: (self arg: argc i: 1)))]. ^0]. [143] -> [(Lisp at: ''st-compiler'') = 1 ifTrue: [^0]. ((Lisp call: ''class-obj?'' with: rcv) and: [(Lisp call: ''bytes-obj?'' with: (self arg: argc i: 1)) and: [(Lisp call: ''smirror-ok?'' with: argc with: 2 with: rcv) or: [((Lisp call: ''smirror-ok?'' with: argc with: 3 with: rcv) and: [self isScopeOk: rcv sc: (self arg: argc i: 2)]) or: [(Lisp call: ''smirror-ok?'' with: argc with: 4 with: rcv) and: [(self isViewArray: (self arg: argc i: 2)) and: [Lisp call: ''vatsyms?'' with: (self arg: argc i: 3)]]]]]]) ifTrue: [Lisp call: ''gc-ensure!'' with: 65536 + (64 * (self oopSize: (self arg: argc i: 1))). node := Lisp call: ''parse-method-source'' with: (Lisp call: ''oop-cstr'' with: (self arg: argc i: 1)). node = 0 ifTrue: [^self primReturn: argc v: (self compileErrorArray: (Lisp at: ''pe-line'') msg: (Lisp at: ''pe-msg''))]. Lisp at: ''cg-view'' put: (argc = 4 ifTrue: [self arg: argc i: 2] ifFalse: [0]). Lisp at: ''cg-syms'' put: (argc = 4 ifTrue: [self arg: argc i: 3] ifFalse: [0]). Lisp at: ''cg-scope'' put: (argc = 3 ifTrue: [self arg: argc i: 2] ifFalse: [0]). Lisp at: ''install-authority'' put: ((self arg: argc i: argc) = (Lisp at: ''st-smirror'') ifTrue: [1] ifFalse: [0]). r10 := Lisp call: ''compile-method!'' with: (self arg: argc i: 0) with: node. Lisp at: ''install-authority'' put: 1. Lisp at: ''cg-view'' put: 0. Lisp at: ''cg-syms'' put: 0. Lisp at: ''cg-scope'' put: 0. m8 := r10. m8 = 0 ifTrue: [^self primReturn: argc v: (self compileErrorArray: (Lisp at: ''cg-err-line'') msg: (Lisp at: ''cg-msg''))]. ^self primReturn: argc v: m8]. ^0]. [181] -> [(Lisp at: ''st-compiler'') = 1 ifTrue: [^0]. (Lisp call: ''bytes-obj?'' with: (self arg: argc i: 1)) ifTrue: [Lisp call: ''gc-ensure!'' with: 131072 + (8 * (self oopSize: (self arg: argc i: 1))). Lisp at: ''parse-keep-source'' put: 1. items := Lisp call: ''parse-program'' with: (Lisp call: ''oop-cstr'' with: (self arg: argc i: 1)). Lisp at: ''parse-keep-source'' put: 0. items = 0 ifTrue: [^self primReturn: argc v: (self modelErrorArray: (Lisp at: ''pe-line'') msg: (Lisp at: ''pe-msg''))]. r11 := Lisp call: ''array-new'' with: (Memory at: items + 8). i13 := 0. [i13 < (Memory at: items + 8)] whileTrue: [it := SysRtBase vecGet: items i: i13. (Memory at: it + 0) = (Lisp at: ''n-class'') ifTrue: [self oopAtPut: r11 i: i13 v: (self modelClassItem: it)] ifFalse: [p2 := Lisp call: ''array-new'' with: 2. self oopAtPut: p2 i: 0 v: (Lisp call: ''st-symbol'' with: ((Memory at: it + 0) = (Lisp at: ''n-eval'') ifTrue: [''eval''] ifFalse: [''doit''])). self oopAtPut: p2 i: 1 v: (Lisp call: ''st-string'' with: ((Memory at: it + 56) ifTrue: [Memory at: it + 56] ifFalse: [''''])). self oopAtPut: r11 i: i13 v: p2]. i13 := i13 + 1]. ^self primReturn: argc v: r11]. ^0]. [182] -> [(Lisp at: ''st-compiler'') = 1 ifTrue: [^0]. (Lisp call: ''bytes-obj?'' with: (self arg: argc i: 1)) ifTrue: [Lisp call: ''gc-ensure!'' with: 65536 + (4 * (self oopSize: (self arg: argc i: 1))). m9 := Lisp call: ''parse-method-source'' with: (Lisp call: ''oop-cstr'' with: (self arg: argc i: 1)). m9 = 0 ifTrue: [^self primReturn: argc v: (self modelErrorArray: (Lisp at: ''pe-line'') msg: (Lisp at: ''pe-msg''))]. r12 := Lisp call: ''array-new'' with: 2. self oopAtPut: r12 i: 0 v: (Lisp call: ''st-symbol'' with: (Memory at: m9 + 8)). self oopAtPut: r12 i: 1 v: (self stStringOrNil: (Memory at: m9 + 56)). ^self primReturn: argc v: r12]. ^0]. [183] -> [(Lisp at: ''st-compiler'') = 1 ifTrue: [^0]. src3 := self arg: argc i: 1. iv := self arg: argc i: 2. cv := self arg: argc i: 3. gl := self arg: argc i: 4. ((Lisp call: ''bytes-obj?'' with: src3) and: [(Lisp call: ''ptr-array?'' with: iv) and: [(Lisp call: ''ptr-array?'' with: cv) and: [Lisp call: ''ptr-array?'' with: gl]]]) ifTrue: [Lisp call: ''gc-ensure!'' with: 65536 + (64 * (self oopSize: (self arg: argc i: 1))). m10 := Lisp call: ''parse-method-source'' with: (Lisp call: ''oop-cstr'' with: (self arg: argc i: 1)). m10 = 0 ifTrue: [^self primReturn: argc v: (self modelErrorArray: (Lisp at: ''pe-line'') msg: (Lisp at: ''pe-msg''))]. (Lisp call: ''check-method!'' with: m10 with: (self arg: argc i: 2) with: (self arg: argc i: 3) with: (self arg: argc i: 4)) ifTrue: [r13 := Lisp call: ''array-new'' with: 4. self oopAtPut: r13 i: 0 v: (Lisp call: ''st-symbol'' with: ''ok''). self oopAtPut: r13 i: 1 v: (Lisp call: ''st-symbol'' with: (Memory at: m10 + 8)). self oopAtPut: r13 i: 2 v: (self stStringOrNil: (Memory at: m10 + 56)). self oopAtPut: r13 i: 3 v: (self stNamesArray: (Lisp at: ''cg-warnings'')). ^self primReturn: argc v: r13]. ^self primReturn: argc v: (self modelErrorArray: (Lisp at: ''cg-err-line'') msg: (Lisp at: ''cg-msg''))]. ^0]. [184] -> [(Lisp call: ''class-obj?'' with: rcv) ifTrue: [m11 := Lisp call: ''class-own-method'' with: rcv with: (self arg: argc i: 1). ^self primReturn: argc v: (m11 ifTrue: [m11] ifFalse: [(Lisp at: ''st-nil'')])]. ^0]. [185] -> [a7 := self arg: argc i: 1. ((Lisp call: ''smirror-ok?'' with: argc with: 2 with: rcv) and: [(Lisp call: ''class-obj?'' with: rcv) and: [((self oopClass: rcv) ~= (Lisp at: ''cls-metaclass'')) and: [(Lisp call: ''ptr-array?'' with: a7) and: [i14 := 0. ok5 := 1. [i14 < (self oopSize: a7)] whileTrue: [x := self oopAt: a7 i: i14. ((self isPtr: x) and: [((self oopClass: x) = (Lisp at: ''cls-assoc'')) and: [Lisp call: ''bytes-obj?'' with: (self oopAt: x i: 0)]]) not ifTrue: [ok5 := 0]. i14 := i14 + 1]. ok5]]]]) ifTrue: [self oopAtPut: rcv i: self clsCvars v: (Lisp call: ''frozen-table'' with: a7). Lisp call: ''mc-flush!''. ^self primReturn: argc v: rcv]. ^0]. [186] -> [(argc = 2 and: [(Lisp call: ''smirror-allows-specs?'' with: (self arg: argc i: 2) with: (self arg: argc i: 1)) and: [(self isReshapeSpecsOk: (self arg: argc i: 1)) and: [Lisp call: ''reshape-safe?'' with: argc]]]) ifTrue: [r14 := self reshape: (self arg: argc i: 1). r14 >= 0 ifTrue: [Lisp call: ''reshape-drop-stale!'' with: argc]. ^self primReturn: argc v: (self stInt: r14)]. ^0]. [187] -> [a8 := self arg: argc i: 1. ((Lisp call: ''ptr-array?'' with: rcv) and: [(Lisp call: ''ptr-array?'' with: a8) and: [((self oopSize: rcv) = (self oopSize: a8)) and: [i15 := 0. ok6 := 1. [i15 < (self oopSize: rcv)] whileTrue: [((self isReplaceable: (self oopAt: rcv i: i15)) not or: [(self isImm: (self oopAt: a8 i: i15)) or: [(self oopAt: rcv i: i15) = (self oopAt: a8 i: i15)]]) ifTrue: [ok6 := 0]. i15 := i15 + 1]. ok6]]]) ifTrue: [self becomeForward: rcv news: a8. ^self primReturn: argc v: (self arg: argc i: 0)]. ^0]. [298] -> [a9 := self arg: argc i: 1. ((Lisp call: ''ptr-array?'' with: rcv) and: [(Lisp call: ''ptr-array?'' with: a9) and: [(self oopSize: rcv) = (self oopSize: a9)]]) ifTrue: [k11 := self becomeCheck: rcv bs: a9. k11 >= 0 ifTrue: [self becomeBoth: argc k: k11. ^self primReturn: argc v: (self arg: argc i: 0)]. ^0]. ^0]. [188] -> [((Lisp call: ''bytes-obj?'' with: (self arg: argc i: 1)) and: [Lisp call: ''smirror-ok?'' with: argc with: 2 with: (self globalClassOf: (Lisp call: ''oop-cstr'' with: (self arg: argc i: 1)))]) ifTrue: [^self primReturn: argc v: (self stBool: (Lisp call: ''global-remove!'' with: (Lisp call: ''oop-cstr'' with: (self arg: argc i: 1))))]. ^0]. [189] -> [w := rcv. f4 := self arg: argc i: 1. lim := self arg: argc i: 2. ((self isPtr: w) and: [((self oopFmt: w) = 0) and: [((self oopSize: w) >= 3) and: [(f4 = (Lisp at: ''st-nil'') or: [Lisp call: ''class-obj?'' with: f4]) and: [(self isInt: lim) and: [((self intVal: lim) > 0) and: [(self intVal: lim) <= 1000000]]]]]]) ifTrue: [r15 := self heapWalkStep: w f: f4 lim: (self intVal: lim). r15 < 0 ifTrue: [^0]. ^self primReturn: argc v: (self stBool: r15 = 1)]. ^0]. [190] -> [Lisp call: ''gc-ensure!'' with: 64 + (8 * ((Lisp at: ''st-procs'') ifTrue: [self oopSize: (Lisp at: ''st-procs'')] ifFalse: [0])). k12 := 0. i16 := 0. (Lisp at: ''st-procs'') ifTrue: [[i16 < (self oopSize: (Lisp at: ''st-procs''))] whileTrue: [(self oopAt: (Lisp at: ''st-procs'') i: i16) ~= (Lisp at: ''st-nil'') ifTrue: [k12 := k12 + 1]. i16 := i16 + 1]]. r16 := Lisp call: ''array-new'' with: k12. j6 := 0. i16 := 0. (Lisp at: ''st-procs'') ifTrue: [[i16 < (self oopSize: (Lisp at: ''st-procs''))] whileTrue: [(self oopAt: (Lisp at: ''st-procs'') i: i16) ~= (Lisp at: ''st-nil'') ifTrue: [self oopAtPut: r16 i: j6 v: (self oopAt: (Lisp at: ''st-procs'') i: i16). j6 := j6 + 1]. i16 := i16 + 1]]. ^self primReturn: argc v: r16]. [200] -> [(Lisp at: ''st-compiler'') = 1 ifTrue: [^0]. (Lisp call: ''bytes-obj?'' with: (self arg: argc i: 1)) ifTrue: [Lisp call: ''gc-ensure!'' with: 131072 + (16 * (self oopSize: (self arg: argc i: 1))). items2 := Lisp call: ''parse-program'' with: (Lisp call: ''oop-cstr'' with: (self arg: argc i: 1)). items2 = 0 ifTrue: [^self primReturn: argc v: (self modelErrorArray: (Lisp at: ''pe-line'') msg: (Lisp at: ''pe-msg''))]. i17 := 0. bad := 0. [bad not and: [i17 < (Memory at: items2 + 8)]] whileTrue: [(self isCommandItemOk: (SysRtBase vecGet: items2 i: i17)) not ifTrue: [bad := SysRtBase vecGet: items2 i: i17]. i17 := i17 + 1]. bad ifTrue: [^self primReturn: argc v: (self modelErrorArray: (Memory at: bad + 64) msg: ''not a Changes command (Eval [ Changes ... ] with literal arguments)'')]. r17 := Lisp call: ''array-new'' with: (Memory at: items2 + 8). i17 := 0. [i17 < (Memory at: items2 + 8)] whileTrue: [self oopAtPut: r17 i: i17 v: (self commandArray: (SysRtBase vecGet: items2 i: i17)). i17 := i17 + 1]. ^self primReturn: argc v: r17]. ^0]. [144] -> [i18 := self arg: argc i: 1. o2 := argc = 2 ifTrue: [self arg: argc i: 2] ifFalse: [rcv]. ((self isInt: i18) and: [((self intVal: i18) >= 1) and: [((self intVal: i18) <= (self instSize: o2)) and: [(Lisp call: ''proxy?'' with: o2) not]]]) ifTrue: [^self primReturn: argc v: (self oopAt: o2 i: (self intVal: i18) - 1)]. ^0]. [145] -> [i19 := self arg: argc i: 1. ((self isInt: i19) and: [((self intVal: i19) >= 1) and: [((self intVal: i19) <= (self instSize: rcv)) and: [((self isFrozen: rcv) not) and: [(Lisp call: ''runtime-field?'' with: rcv with: (self intVal: i19) - 1 with: (self arg: argc i: 2)) not]]]]) ifTrue: [self barrier: rcv. self oopAtPut: rcv i: (self intVal: i19) - 1 v: (self arg: argc i: 2). ^self primReturn: argc v: (self arg: argc i: 2)]. ^0]. [146] -> [^self primReturn: argc v: (self stInt: (self instSize: (argc = 1 ifTrue: [self arg: argc i: 1] ifFalse: [rcv])))]. [148] -> [Lisp call: ''gc-ensure!'' with: 64 + (8 * (Lisp at: ''glob-count'')). k13 := 0. i20 := 0. [i20 < (Lisp at: ''glob-count'')] whileTrue: [(self isGlobalClass: (self oopAt: (self oopAt: (Lisp at: ''st-globals'') i: i20) i: 1)) ifTrue: [k13 := k13 + 1]. i20 := i20 + 1]. arr := Lisp call: ''array-new'' with: k13. j7 := 0. i20 := 0. [i20 < (Lisp at: ''glob-count'')] whileTrue: [v4 := self oopAt: (self oopAt: (Lisp at: ''st-globals'') i: i20) i: 1. (self isGlobalClass: v4) ifTrue: [self oopAtPut: arr i: j7 v: v4. j7 := j7 + 1]. i20 := i20 + 1]. ^self primReturn: argc v: arr]. [149] -> [^self primReturn: argc v: (self stInt: (Lisp at: ''class-gen''))]. [299] -> [v5 := (Lisp at: ''cat-loaded''). need := 64. i21 := 0. v5 = 0 ifTrue: [^self primReturn: argc v: (Lisp call: ''array-new'' with: 0)]. [i21 < (Memory at: v5 + 8)] whileTrue: [x2 := SysRtBase vecGet: v5 i: i21. x2 ifTrue: [need := (need + 40) + (Memory stringLength: x2)]. need := need + 8. i21 := i21 + 1]. Lisp call: ''gc-ensure!'' with: need. arr2 := Lisp call: ''array-new'' with: (Memory at: v5 + 8). i21 := 0. [i21 < (Memory at: v5 + 8)] whileTrue: [self oopAtPut: arr2 i: i21 v: (self stStringOrNil: (SysRtBase vecGet: v5 i: i21)). i21 := i21 + 1]. Lisp at: ''cat-loaded'' put: 0. ^self primReturn: argc v: arr2]. [157] -> [o3 := self arg: argc i: 1. ((Lisp call: ''bytes-obj?'' with: rcv) and: [Lisp call: ''bytes-obj?'' with: o3]) ifTrue: [n1 := self oopSize: rcv. n22 := self oopSize: o3. r18 := 0. r18 := Memory compare: rcv + 24 with: o3 + 24 count: (self min: n1 b: n22). r18 < 0 ifTrue: [r18 := -1] ifFalse: [r18 > 0 ifTrue: [r18 := 1]]. r18 = 0 ifTrue: [r18 := n1 < n22 ifTrue: [-1] ifFalse: [n1 > n22 ifTrue: [1] ifFalse: [0]]]. ^self primReturn: argc v: (self stInt: r18)]. ^0]} otherwise: [^(Lisp at: ''prim-unknown'')]
   ]
   SysRtReflect class >> isFrozen: o [
     <inline>
@@ -6316,6 +6464,16 @@ Object subclass: SysRuntime [
   SysRtReflect class >> mCode [ <constant> ^4 ]
   SysRtReflect class >> cOuter [ <constant> ^5 ]
 
+  SysRtReflect class >> isFwdReplaced: v [
+    <inline>
+    <arg: #v type: ''Oop''>
+    ^(self isPtr: v) and: [(Memory at: v + 16) bitAnd: 32]
+  ]
+  SysRtReflect class >> isYoung: v [
+    <inline>
+    <arg: #v type: ''Oop''>
+    ^(v >= (Lisp at: ''nur-lo'')) and: [(v < (Lisp at: ''nur-hi'')) and: [self isPtr: v]]
+  ]
 ]' ]
   "55-world.lisp et 58-vmworld.lisp : mondes, VM enfants (demandes, réponses, Wire en primitives, scellé) ; étape 8 (#308) ; vmw-serve-raw! ajoutée à l'étape 10b (#310)"
   SysRuntime class >> worldSource [ ^'SysModule subclass: SysRtWorld [
@@ -6418,7 +6576,7 @@ Object subclass: SysRuntime [
     | i r |
     i := 0.
     r := 0.
-    [r = 0 and: [((Lisp at: ''kernel-sources'')) and: [i < (Memory at: (Lisp at: ''kernel-sources'') + 8)]]] whileTrue: [(SysRtBase strcmp: (Lisp call: ''vec-get'' with: (Lisp at: ''kernel-sources'') with: i) b: name) = 0 ifTrue: [r := SysRtBase vecGet: (Lisp at: ''kernel-sources'') i: i + 1]. i := i + 2].
+    [r = 0 and: [((Lisp at: ''kernel-sources'')) and: [i < (Memory at: (Lisp at: ''kernel-sources'') + 8)]]] whileTrue: [(SysRtBase strcmp: (SysRtBase vecGet: (Lisp at: ''kernel-sources'') i: i) b: name) = 0 ifTrue: [r := SysRtBase vecGet: (Lisp at: ''kernel-sources'') i: i + 1]. i := i + 2].
     ^r
   ]
   SysRtWorld class >> runPrim7: n argc: argc [
@@ -6495,7 +6653,7 @@ Object subclass: SysRuntime [
     h := -1.
     [h = (Lisp at: ''heap-ptr'')] whileFalse: [
       h := Lisp at: ''heap-ptr''.
-      Lisp call: ''sb-reset!'' with: b.
+      SysRtBase sbReset: b.
       SysRtBase sbPutn: b p: opts + 24 k: (self oopSize: opts).
       SysRtBase sbPutc: b c: 32.
       SysRtBase sbInt: b n: h.
@@ -6741,7 +6899,7 @@ Object subclass: SysRuntime [
     ok := self stLoadNotedKernel.
     Lisp at: ''load-capture'' put: 0.
     (Lisp call: ''global-find'' with: ''StLoader'') ifTrue: [Lisp at: ''st-compiler'' put: 1].
-    (ok = 1 and: [(SysRtBase sbLen: errs) = 0]) ifTrue: [self vmwSendOk: (Lisp at: ''st-nil'') ps: (Lisp at: ''st-nil'')] ifFalse: [m := SysRtBase sbNew. SysRtBase sbPutc: m c: 64. SysRtBase sbInt: m n: ((Lisp at: ''kernel-load-rank'') ifTrue: [(Lisp at: ''kernel-load-rank'')] ifFalse: [1]). SysRtBase sbPutc: m c: 32. SysRtBase sbPutn: m p: (Lisp call: ''sb-str'' with: errs) k: (Lisp call: ''sb-len'' with: errs). self vmwSendError: (SysRtBase sbStr: m)].
+    (ok = 1 and: [(SysRtBase sbLen: errs) = 0]) ifTrue: [self vmwSendOk: (Lisp at: ''st-nil'') ps: (Lisp at: ''st-nil'')] ifFalse: [m := SysRtBase sbNew. SysRtBase sbPutc: m c: 64. SysRtBase sbInt: m n: ((Lisp at: ''kernel-load-rank'') ifTrue: [(Lisp at: ''kernel-load-rank'')] ifFalse: [1]). SysRtBase sbPutc: m c: 32. SysRtBase sbPutn: m p: (SysRtBase sbStr: errs) k: (SysRtBase sbLen: errs). self vmwSendError: (SysRtBase sbStr: m)].
     ^Lisp call: ''vmw-serve-raw!''
   ]
   SysRtWorld class >> wdByte [
@@ -6845,7 +7003,7 @@ Object subclass: SysRuntime [
   SysRtWorld class >> wirePrim: n argc: argc [
     <lisp: ''wire-prim!''>
     | k s s2 from |
-    n = 284 ifTrue: [(Lisp at: ''wire-buf'') = 0 ifTrue: [Lisp at: ''wire-buf'' put: (SysRtBase sbNew)]. Memory at: (Lisp at: ''wire-buf'') + 8 put: 0. (argc = 2 and: [(self wireTag: (Lisp at: ''wire-buf'') c: (self arg: argc i: 2)) = 0]) ifTrue: [^0]. (self vmwWire: (Lisp at: ''wire-buf'') v: (self arg: argc i: 1) d: 0) = 0 ifTrue: [^0]. k := SysRtBase sbLen: (Lisp at: ''wire-buf''). Lisp call: ''gc-ensure!'' with: k + 64. s := Lisp call: ''oop-alloc'' with: (Lisp at: ''cls-string'') with: self fmtBytes with: k. SysRtBase memcpy: s + 24 src: (Lisp call: ''sb-str'' with: (Lisp at: ''wire-buf'')) n: k. ^self primReturn: argc v: s].
+    n = 284 ifTrue: [(Lisp at: ''wire-buf'') = 0 ifTrue: [Lisp at: ''wire-buf'' put: (SysRtBase sbNew)]. Memory at: (Lisp at: ''wire-buf'') + 8 put: 0. (argc = 2 and: [(self wireTag: (Lisp at: ''wire-buf'') c: (self arg: argc i: 2)) = 0]) ifTrue: [^0]. (self vmwWire: (Lisp at: ''wire-buf'') v: (self arg: argc i: 1) d: 0) = 0 ifTrue: [^0]. k := SysRtBase sbLen: (Lisp at: ''wire-buf''). Lisp call: ''gc-ensure!'' with: k + 64. s := Lisp call: ''oop-alloc'' with: (Lisp at: ''cls-string'') with: self fmtBytes with: k. SysRtBase memcpy: s + 24 src: (SysRtBase sbStr: (Lisp at: ''wire-buf'')) n: k. ^self primReturn: argc v: s].
     n = 285 ifTrue: [s2 := self arg: argc i: 1. from := argc = 2 ifTrue: [self arg: argc i: 2] ifFalse: [self stInt: 1]. ((self isInt: s2) or: [((self oopClass: s2) ~= (Lisp at: ''cls-string'')) or: [((self isInt: from) not) or: [((self intVal: from) < 1) or: [(self intVal: from) > ((self oopSize: s2) + 1)]]]]) ifTrue: [^0]. Lisp at: ''wd-base'' put: (((s2 + 23) + (self intVal: from)) as: ''Word''). Lisp at: ''wd-pos'' put: 0. Lisp at: ''wd-end'' put: (self oopSize: s2) - ((self intVal: from) - 1). Lisp at: ''wd-count'' put: 0. Lisp at: ''wd-bytes'' put: 0. Lisp at: ''wd-ok'' put: 1. ((self wdScan: 0) = 0 or: [(Lisp at: ''wd-pos'') < (Lisp at: ''wd-end'')]) ifTrue: [^0]. Lisp call: ''gc-ensure!'' with: (Lisp at: ''wd-bytes'') + 64. s2 := self arg: argc i: 1. from := argc = 2 ifTrue: [self arg: argc i: 2] ifFalse: [self stInt: 1]. Lisp at: ''wd-base'' put: (((s2 + 23) + (self intVal: from)) as: ''Word''). Lisp at: ''wd-pos'' put: 0. Lisp at: ''wd-ok'' put: 1. ^self primReturn: argc v: (self wdBuild)].
     ^(Lisp at: ''prim-unknown'')
   ]
@@ -6986,6 +7144,35 @@ Object subclass: SysRuntime [
     [1] whileTrue: [n := self vmwSysId: (Lisp at: ''vmw-op-recv'') id: 0 p: 0 l: 0. n < 0 ifTrue: [Sys idleQuiet: -1] ifFalse: [req := SysRtBase xmalloc: n + 1. Sys op: (Lisp at: ''vmw-op-fetch'') p1: req l1: n p2: 0 l2: 0. Memory u8At: req + n put: 0. Memory at: (Lisp at: ''vmw-out'') + 8 put: 0. k := Memory u8At: req + 0. text := req + 1. k = 101 ifTrue: [self vmwEval: text] ifFalse: [k = 111 ifTrue: [self vmwEvalObject: text] ifFalse: [k = 108 ifTrue: [(Lisp at: ''vmw-sealed'') ifTrue: [self vmwSendError: ''conteneur scellé : chargement refusé''] ifFalse: [self vmwLoad: text]] ifFalse: [k = 115 ifTrue: [Lisp at: ''vmw-sealed'' put: 1. self vmwSendOk: (Lisp at: ''st-true'') ps: (Lisp at: ''st-nil'')] ifFalse: [k = 113 ifTrue: [Lisp at: ''vmw-lisp-mark'' put: (Lisp at: ''heap-ptr''). Lisp at: ''vmw-lisp-quota'' put: (self atoiDec: text). self vmwSendOk: (Lisp at: ''st-true'') ps: (Lisp at: ''st-nil'')] ifFalse: [self vmwSendError: ''demande invalide'']]]]]. 0]]
   ]
   SysRtWorld class >> vmwOpWatch [ <constant> ^82 ]
+
+  SysRtWorld class >> bootInt: s k: k [
+    <lisp: ''boot-int''>
+    | i n v neg in r done c |
+    i := 0.
+    n := 0.
+    v := 0.
+    neg := 0.
+    in := 0.
+    r := 0.
+    done := 0.
+    [done not and: [(Memory u8At: s + i) ~= 0]] whileTrue: [c := Memory u8At: s + i. (c = 32 or: [(c = 9) or: [c = 10]]) ifTrue: [in ifTrue: [n = k ifTrue: [r := neg ifTrue: [0 - v] ifFalse: [v]. done := 1]. n := n + 1. in := 0. v := 0. neg := 0]] ifFalse: [in := 1. c = 45 ifTrue: [neg := 1] ifFalse: [v := (v * 10) + (c - 48)]]. i := i + 1].
+    (done not and: [(in) and: [n = k]]) ifTrue: [r := neg ifTrue: [0 - v] ifFalse: [v]].
+    ^r
+  ]
+  SysRtWorld class >> bootItem: n [
+    <lisp: ''boot-item''>
+    | b len buf |
+    (Lisp at: ''vmw-fresh-checked'') = 0 ifTrue: [Lisp at: ''vmw-fresh-checked'' put: 1. (Sys op: self vmwOpFresh p1: 0 l1: 0 p2: 0 l2: 0) = 1 ifTrue: [Lisp call: ''vmw-fresh-main!'']].
+    b := SysRtBase sbNew.
+    SysRtBase sbInt: b n: n.
+    len := Sys op: self bootOpItem p1: (SysRtBase sbStr: b) l1: (SysRtBase sbLen: b) p2: 0 l2: 0.
+    len < 0 ifTrue: [^0].
+    buf := SysRtBase xmalloc: len + 1.
+    Sys op: self bootOpFetch p1: buf l1: len p2: 0 l2: 0.
+    Memory u8At: buf + len put: 0.
+    ^buf
+  ]
+  SysRtWorld class >> vmwOpFresh [ <constant> ^83 ]
 
 ]' ]
   "46-sched.lisp, 49-irq.lisp et 59-step.lisp : processus, ordonnanceur, sémaphores, appels système, interruptions, pas à pas ; étape 8 (#308) ; tables de primitives et gestionnaires (st-retune!, run-prim3!, run-prim6!, prim-dispatch-init!, run-prim-group!, run-prim-dispatch!) ajoutés à l'étape 10c (#310) ; stepping? et step-prim! (invariant inv-no-stepping) à l'étape 10d"
@@ -9165,6 +9352,47 @@ Object subclass: SysRuntime [
     Memory at: p put: v.
     ^Lisp call: ''wb-at!'' with: o with: p with: v
   ]
+  SysRtInterp class >> run [
+    <lisp: ''run!''>
+    <returns: ''Oop''>
+    | savedDone result epoch |
+    Lisp at: ''run-level'' put: (Lisp at: ''run-level'') + 1.
+    Lisp call: ''root-add!'' with: (Lisp at: ''run-result'').
+    savedDone := (Lisp at: ''run-done'').
+    result := 0.
+    epoch := (Lisp at: ''run-epoch'').
+    Lisp at: ''run-done'' put: (Lisp at: ''st-abort'') ~= 0.
+    Lisp at: ''run-result'' put: 0.
+    [(Lisp at: ''run-done'') not] whileTrue: [Lisp at: ''run-break'' put: 0. ((Lisp at: ''op-hooked'') or: [(Lisp at: ''prof-on'')]) ifTrue: [Lisp call: ''run-hooked!''] ifFalse: [Lisp call: ''run-fast!'']].
+    result := self takeRunResult.
+    Lisp at: ''run-done'' put: (savedDone or: [((Lisp at: ''st-abort'') ~= 0) or: [epoch ~= (Lisp at: ''run-epoch'')]]).
+    Lisp at: ''run-break'' put: ((Lisp at: ''run-done'') or: [((Lisp at: ''op-hooked'')) or: [(Lisp at: ''prof-on'')]]).
+    Lisp at: ''run-result'' put: (Lisp call: ''root-pop!'').
+    epoch ~= (Lisp at: ''run-epoch'') ifTrue: [Lisp at: ''run-result'' put: result].
+    (Lisp at: ''st-abort'') = 2 ifTrue: [Lisp at: ''st-abort'' put: 0. result := (Lisp at: ''st-nil'')].
+    Lisp at: ''run-level'' put: (Lisp at: ''run-level'') - 1.
+    ^result
+  ]
+  "résultat de la boucle, relu hors de run : finish-return! l''écrit juste avant d''arrêter la boucle,
+   sans point sûr entre les deux (Lisp : declare gc-transient) ; relu dans run, le vérificateur le
+   tiendrait pour périmé après run-fast!"
+  SysRtInterp class >> finishReturn: v [
+    <lisp: ''finish-return!''>
+    (Lisp call: ''do-return!'' with: v) ifTrue: [Lisp at: ''run-result'' put: v. Lisp at: ''run-done'' put: 1. Lisp at: ''run-break'' put: 1. ^0].
+    ^0
+  ]
+  SysRtInterp class >> probeContextRefused: _ctx _meta: _meta [
+    <lisp: ''probe-context-refused!''>
+    <noinline>
+    "point de sonde (16-probes.lisp) : appelé, jamais inliné ; une sonde change son entrée en saut"
+    ^0
+  ]
+  SysRtInterp class >> takeRunResult [
+    <noinline>
+    <returns: ''Oop''>
+    ^Lisp at: ''run-result''
+  ]
+
 ]' ]
   "31-stjit.lisp : JIT des méthodes (traduction des méthodes en texte Lisp compilé par le service, cache en ligne, profils des envois) ; étape 8 (#308) ; op-h-jit ajoutée à l'étape 10c (#310 : appel indirect par un local) ; le texte produit reste du Lisp jusqu'à l'étape 10"
   SysRuntime class >> jitSource [ ^'SysModule subclass: SysRtJit [
@@ -10028,7 +10256,7 @@ stjit-f''.
     <lisp: ''stjit-unit!''>
     | r |
     (Lisp at: ''stjit-args'') = 0 ifTrue: [Lisp at: ''stjit-args'' put: (SysRtBase sbNew). Lisp at: ''stjit-strs'' put: (SysRtBase xmalloc: 64)].
-    Lisp call: ''sb-reset!'' with: (Lisp at: ''stjit-args'').
+    SysRtBase sbReset: (Lisp at: ''stjit-args'').
     SysRtBase sbInt: (Lisp at: ''stjit-args'') n: (Lisp at: ''stjit-strs'').
     SysRtBase sbPuts: (Lisp at: ''stjit-args'') s: '' 64 0 (stjit)''.
     r := Sys op: 66 p1: src l1: n p2: (SysRtBase sbStr: (Lisp at: ''stjit-args'')) l2: (SysRtBase sbLen: (Lisp at: ''stjit-args'')).
@@ -11461,7 +11689,7 @@ stjit-f''.
     | i |
     self rootsMap: f.
     i := 0.
-    [i < (Memory at: (Lisp at: ''st-roots'') + 8)] whileTrue: [SysRtBase vecSet: (Lisp at: ''st-roots'') i: i x: (f value: (Lisp call: ''vec-get'' with: (Lisp at: ''st-roots'') with: i)). i := i + 1]
+    [i < (Memory at: (Lisp at: ''st-roots'') + 8)] whileTrue: [SysRtBase vecSet: (Lisp at: ''st-roots'') i: i x: (f value: (SysRtBase vecGet: (Lisp at: ''st-roots'') i: i)). i := i + 1]
   ]
   SysRtGc class >> gcNoteTime: live [
     <lisp: ''gc-note-time!''>
@@ -11655,7 +11883,7 @@ stjit-f''.
   SysRtGc class >> gcPutInt: n [
     <lisp: ''gc-put-int!''>
     (Lisp at: ''gc-sb'') = 0 ifTrue: [Lisp at: ''gc-sb'' put: (SysRtBase sbNew)].
-    Lisp call: ''sb-reset!'' with: (Lisp at: ''gc-sb'').
+    SysRtBase sbReset: (Lisp at: ''gc-sb'').
     SysRtBase sbInt: (Lisp at: ''gc-sb'') n: n.
     ^Lisp call: ''st-puts'' with: (SysRtBase sbStr: (Lisp at: ''gc-sb''))
   ]
@@ -11821,6 +12049,13 @@ stjit-f''.
   SysRtGc class >> gcFullSweepBudget [ <constant> ^524288 ]
   SysRtGc class >> clsName [ <constant> ^4 ]
   SysRtGc class >> vatGcwork [ <constant> ^12 ]
+  SysRtGc class >> probeGcMove: _obj _old: _old [
+    <lisp: ''probe-gc-move!''>
+    <noinline>
+    "point de sonde (16-probes.lisp) : appelé, jamais inliné ; une sonde change son entrée en saut"
+    ^0
+  ]
+
 ]' ]
   "16-probes.lisp, 33-proxy.lisp et 56-lispmirror.lisp : journal des sondes, mandataires (interception des envois, gestionnaires, cœurs), miroir du Lisp (fonctions, globales, structures, pile, traces, compilation à chaud) ; étape 8 (#308) ; restent en Lisp les trois points de sonde (une sonde change leur entrée en saut vers son module) et lm-sys-env, lm-sys-install (accesseurs de structure)"
   SysRuntime class >> miscSource [ ^'SysModule subclass: SysRtMisc [
@@ -11992,7 +12227,7 @@ stjit-f''.
     | i n |
     i := 0.
     n := 32 + (8 * (Memory at: v + 8)).
-    [i < (Memory at: v + 8)] whileTrue: [n := n + (self lmStrBytes: (SysRtBase strlen: (Lisp call: ''vec-get'' with: v with: i))). i := i + 1].
+    [i < (Memory at: v + 8)] whileTrue: [n := n + (self lmStrBytes: (SysRtBase strlen: (SysRtBase vecGet: v i: i))). i := i + 1].
     ^n
   ]
   SysRtMisc class >> lmStrs: v [
@@ -12017,7 +12252,7 @@ stjit-f''.
     | i n |
     i := 0.
     n := 32 + (8 * (Memory at: v + 8)).
-    [i < (Memory at: v + 8)] whileTrue: [n := n + (self lmStrBytes: (SysRtBase strlen: (global ifTrue: [self lmGlobalName: (Lisp call: ''vec-get'' with: v with: i)] ifFalse: [self lmFnName: (Lisp call: ''vec-get'' with: v with: i)]))). i := i + 1].
+    [i < (Memory at: v + 8)] whileTrue: [n := n + (self lmStrBytes: (SysRtBase strlen: (global ifTrue: [self lmGlobalName: (SysRtBase vecGet: v i: i)] ifFalse: [self lmFnName: (SysRtBase vecGet: v i: i)]))). i := i + 1].
     ^n
   ]
   SysRtMisc class >> lmNames: v global: global [
@@ -12048,7 +12283,7 @@ stjit-f''.
     | i r |
     i := (Memory at: (Lisp at: ''dbg-fns'') + 8) - 1.
     r := -1.
-    [r < 0 and: [i >= 0]] whileTrue: [(SysRtBase strcmp: (Memory at: (Lisp call: ''vec-get'' with: (Lisp at: ''dbg-fns'') with: i) + 0) b: s) = 0 ifTrue: [r := i]. i := i - 1].
+    [r < 0 and: [i >= 0]] whileTrue: [(SysRtBase strcmp: (Memory at: (SysRtBase vecGet: (Lisp at: ''dbg-fns'') i: i) + 0) b: s) = 0 ifTrue: [r := i]. i := i - 1].
     ^r
   ]
   SysRtMisc class >> lmFunctionInfo: i [
@@ -12415,7 +12650,7 @@ stjit-f''.
     | i r |
     i := (Memory at: (Lisp at: ''dbg-globals'') + 8) - 1.
     r := -1.
-    [r < 0 and: [i >= 0]] whileTrue: [(SysRtBase strcmp: (Memory at: (Lisp call: ''vec-get'' with: (Lisp at: ''dbg-globals'') with: i) + 0) b: s) = 0 ifTrue: [r := i]. i := i - 1].
+    [r < 0 and: [i >= 0]] whileTrue: [(SysRtBase strcmp: (Memory at: (SysRtBase vecGet: (Lisp at: ''dbg-globals'') i: i) + 0) b: s) = 0 ifTrue: [r := i]. i := i - 1].
     ^r
   ]
   SysRtMisc class >> isLmSysUnit: x [
@@ -12435,7 +12670,7 @@ stjit-f''.
     v := Memory at: f + 72.
     i := 0.
     r := 0.
-    [r not and: [i < (Memory at: v + 8)]] whileTrue: [(SysRtBase strcmp: (self lmGlobalName: (Lisp call: ''vec-get'' with: v with: i)) b: g) = 0 ifTrue: [r := 1]. i := i + 1].
+    [r not and: [i < (Memory at: v + 8)]] whileTrue: [(SysRtBase strcmp: (self lmGlobalName: (SysRtBase vecGet: v i: i)) b: g) = 0 ifTrue: [r := 1]. i := i + 1].
     ^r
   ]
   SysRtMisc class >> lmFolding: g [
@@ -13342,6 +13577,32 @@ stjit-f''.
     ^1
   ]
   SysRtBase class >> regionChunk [ <constant> ^65536 ]
+  SysRtBase class >> sbReset: b [
+    <lisp: ''sb-reset!''>
+    Memory at: b + 8 put: 0.
+    Memory u8At: (Memory at: b + 0) + 0 put: 0.
+    ^b
+  ]
+  SysRtBase class >> digitValue: c [
+    <lisp: ''digit-value''>
+    (self isDigit: c) ifTrue: [^c - 48].
+    (self isUpper: c) ifTrue: [^10 + (c - 65)].
+    (self isLower: c) ifTrue: [^10 + (c - 97)].
+    ^99
+  ]
+  SysRtBase class >> isDigit: c [
+    <lisp: ''digit?''>
+    ^c >= 48 and: [c <= 57]
+  ]
+  SysRtBase class >> isUpper: c [
+    <lisp: ''upper?''>
+    ^c >= 65 and: [c <= 90]
+  ]
+  SysRtBase class >> isLower: c [
+    <lisp: ''lower?''>
+    ^c >= 97 and: [c <= 122]
+  ]
+
 ]' ]
   "émetteur direct du JIT des méthodes (étape 10f) : texte d'une traduction lu, plié, assemblé, ajouté par CODE_APPEND"
   SysRuntime class >> asmSource [ ^'SysModule subclass: SysRtAsm [
@@ -14463,6 +14724,480 @@ stjit-f''.
     SysRtBase regionLeave: old.
     ^r
   ]
+]' ]
+  "lecture des métadonnées de débogage du code de la VM (étape 10h-2, src/lang/debug.lisp) : fonctions,
+   lignes, sources, globales, structures, désassemblage, piles d''appels ; pour les miroirs du runtime"
+  SysRuntime class >> debugSource [ ^'SysModule subclass: SysRtDebug [
+  SysRtDebug class >> dbgCallerFp: fp [
+    <lisp: ''dbg-caller-fp''>
+    ^Memory at: 8 * (fp - 2)
+  ]
+  SysRtDebug class >> dbgCallerIp: fp [
+    <lisp: ''dbg-caller-ip''>
+    ^(Memory at: 8 * (fp - 3)) - 1
+  ]
+  SysRtDebug class >> dbgCallerLimit: fp [
+    <lisp: ''dbg-caller-limit''>
+    ^(fp - 3) - (self dbgFrameNargs: fp)
+  ]
+  SysRtDebug class >> dbgCodeA: i [
+    <lisp: ''dbg-code-a''>
+    ^Memory at: (Lisp at: ''dbg-code'') + (((3 * i) + 1) * 8)
+  ]
+  SysRtDebug class >> dbgCodeOp: i [
+    <lisp: ''dbg-code-op''>
+    ^Memory at: (Lisp at: ''dbg-code'') + ((3 * i) * 8)
+  ]
+  SysRtDebug class >> dbgCodeSize [
+    <lisp: ''dbg-code-size''>
+    ^Sys op: self dbgOpCodeSize p1: 0 l1: 0 p2: 0 l2: 0
+  ]
+  SysRtDebug class >> dbgDescribeInto: b p: p sname: sname [
+    <lisp: ''dbg-describe-into!''>
+    | s i fl |
+    s := self dbgStructNamed: sname.
+    i := 0.
+    fl := 0.
+    SysRtBase sbPuts: b s: sname.
+    s ifTrue: [SysRtBase sbPutc: b c: 123. [i < (Memory at: (Memory at: s + 40) + 8)] whileTrue: [fl := SysRtBase vecGet: (Memory at: s + 40) i: i. i > 0 ifTrue: [SysRtBase sbPutc: b c: 32]. SysRtBase sbPuts: b s: (Memory at: fl + 0). SysRtBase sbPutc: b c: 61. (Memory at: fl + 16) = 7 ifTrue: [self dbgDescribeInto: b p: p + (Memory at: fl + 8) sname: (Memory at: fl + 24)] ifFalse: [self dbgSbInt: b n: (self dbgFieldValue: p + (Memory at: fl + 8) kind: (Memory at: fl + 16))]. i := i + 1]. SysRtBase sbPutc: b c: 125] ifFalse: [SysRtBase sbPuts: b s: ''?''].
+    ^b
+  ]
+  SysRtDebug class >> dbgDisasmInto: b f: f [
+    <lisp: ''dbg-disasm-into!''>
+    ^self dbgDisasmRangeInto: b start: (Memory at: f + 8) end: (Memory at: f + 16)
+  ]
+  SysRtDebug class >> dbgFunctionAt: ip [
+    <lisp: ''dbg-function-at''>
+    | lo hi f mid |
+    (self dbgLoad) ifTrue: [lo := 0. hi := Memory at: (Lisp at: ''dbg-fns'') + 8. f := 0. [lo < hi] whileTrue: [mid := (lo + hi) >> 1. (Memory at: (SysRtBase vecGet: (Lisp at: ''dbg-fns'') i: mid) + 8) <= ip ifTrue: [lo := mid + 1] ifFalse: [hi := mid]]. lo > 0 ifTrue: [f := SysRtBase vecGet: (Lisp at: ''dbg-fns'') i: lo - 1. ip < (Memory at: f + 16) ifTrue: [^f]. ^0]. ^0].
+    ^0
+  ]
+  SysRtDebug class >> dbgFunction: i [
+    <lisp: ''dbg-function''>
+    ^SysRtBase vecGet: (Lisp at: ''dbg-fns'') i: i
+  ]
+  SysRtDebug class >> dbgGlobalValue: g [
+    <lisp: ''dbg-global-value''>
+    ^Memory at: (Memory at: g + 8)
+  ]
+  SysRtDebug class >> dbgLineAt: ip [
+    <lisp: ''dbg-line-at''>
+    | e |
+    e := self dbgLineEntry: ip.
+    e < 0 ifTrue: [^0].
+    ^SysRtBase vecGet: (Lisp at: ''dbg-lines'') i: (3 * e) + 2
+  ]
+  SysRtDebug class >> dbgLocalValue: fp k: k [
+    <lisp: ''dbg-local-value''>
+    ^Memory at: 8 * (fp + k)
+  ]
+  SysRtDebug class >> dbgParamValue: f fp: fp i: i [
+    <lisp: ''dbg-param-value''>
+    ^Memory at: 8 * (((fp - 3) - (Memory at: (Memory at: f + 24) + 8)) + i)
+  ]
+  SysRtDebug class >> dbgReadCode: start n: n [
+    <lisp: ''dbg-read-code!''>
+    | got |
+    got := 0.
+    (Lisp at: ''dbg-arg'') = 0 ifTrue: [Lisp at: ''dbg-arg'' put: (SysRtBase sbNew)].
+    Memory at: (Lisp at: ''dbg-arg'') + 8 put: 0.
+    self dbgSbInt: (Lisp at: ''dbg-arg'') n: start.
+    SysRtBase sbPutc: (Lisp at: ''dbg-arg'') c: 32.
+    self dbgSbInt: (Lisp at: ''dbg-arg'') n: n.
+    got := Sys op: self dbgOpCodeRead p1: (SysRtBase sbStr: (Lisp at: ''dbg-arg'')) l1: (SysRtBase sbLen: (Lisp at: ''dbg-arg'')) p2: 0 l2: 0.
+    (24 * got) > (Lisp at: ''dbg-code-cap'') ifTrue: [Lisp at: ''dbg-code-cap'' put: 24 * got. Lisp at: ''dbg-code'' put: (SysRtBase xmalloc: (Lisp at: ''dbg-code-cap''))].
+    Sys op: self dbgOpFetch p1: (Lisp at: ''dbg-code'') l1: 24 * got p2: 0 l2: 0.
+    ^got
+  ]
+  SysRtDebug class >> dbgSbInt: b n: n [
+    <lisp: ''dbg-sb-int!''>
+    n < 0 ifTrue: [SysRtBase sbPutc: b c: 45. self dbgSbNeg: b n: n] ifFalse: [self dbgSbNeg: b n: n negated].
+    ^b
+  ]
+  SysRtDebug class >> dbgSourceAt: ip [
+    <lisp: ''dbg-source-at''>
+    | e |
+    e := self dbgLineEntry: ip.
+    e < 0 ifTrue: [^0].
+    ^Memory at: (SysRtBase vecGet: (Lisp at: ''dbg-files'') i: (Lisp call: ''vec-get'' with: (Lisp at: ''dbg-lines'') with: (3 * e) + 1)) + 0
+  ]
+  SysRtDebug class >> dbgSourceInto: b f: f [
+    <lisp: ''dbg-source-into!''>
+    | file p end line stop |
+    file := SysRtBase vecGet: (Lisp at: ''dbg-files'') i: (Memory at: f + 40).
+    p := 0.
+    end := 0.
+    line := 1.
+    stop := 0.
+    p := Memory at: file + 8.
+    end := p + (Memory at: file + 16).
+    [p < end and: [line < (Memory at: f + 48)]] whileTrue: [(Memory u8At: p) = 10 ifTrue: [line := line + 1]. p := p + 1].
+    stop := p.
+    [stop < end and: [line <= (Memory at: f + 56)]] whileTrue: [(Memory u8At: stop) = 10 ifTrue: [line := line + 1]. stop := stop + 1].
+    (stop > p and: [(Memory u8At: stop - 1) = 10]) ifTrue: [stop := stop - 1].
+    (Memory at: f + 48) > 0 ifTrue: [SysRtBase sbPutn: b p: p k: stop - p].
+    ^b
+  ]
+  SysRtDebug class >> dbgStructNamed: s [
+    <lisp: ''dbg-struct-named''>
+    | i n r |
+    i := 0.
+    n := (self dbgLoad) ifTrue: [Memory at: (Lisp at: ''dbg-structs'') + 8] ifFalse: [0].
+    r := 0.
+    [r = 0 and: [i < n]] whileTrue: [(SysRtBase strcmp: (Memory at: (Lisp call: ''vec-get'' with: (Lisp at: ''dbg-structs'') with: i) + 0) b: s) = 0 ifTrue: [r := SysRtBase vecGet: (Lisp at: ''dbg-structs'') i: i]. i := i + 1].
+    ^r
+  ]
+  SysRtDebug class >> dbgFrameNargs: fp [
+    <lisp: ''dbg-frame-nargs''>
+    ^Memory at: 8 * (fp - 1)
+  ]
+  SysRtDebug class >> dbgFieldValue: p kind: kind [
+    <lisp: ''dbg-field-value''>
+    kind = 0 ifTrue: [^Memory i8At: p].
+    kind = 1 ifTrue: [^Memory u8At: p].
+    kind = 2 ifTrue: [^Memory i16At: p].
+    kind = 3 ifTrue: [^Memory u16At: p].
+    kind = 4 ifTrue: [^Memory i32At: p].
+    kind = 5 ifTrue: [^Memory u32At: p].
+    ^Memory at: p
+  ]
+  SysRtDebug class >> dbgDisasmRangeInto: b start: start end: end [
+    <lisp: ''dbg-disasm-range-into!''>
+    | n targets i ip op f |
+    n := self dbgReadCode: start n: end - start.
+    targets := SysRtBase hashNew: 0.
+    i := 0.
+    ip := 0.
+    op := 0.
+    f := 0.
+    [i < n] whileTrue: [op := self dbgCodeOp: i. (self dbgOperandKind: op) = 3 ifTrue: [SysRtBase hashPut: targets k: (self dbgCodeA: i) + 1 v: 1]. i := i + 1].
+    i := 0.
+    [i < n] whileTrue: [ip := start + i. f := self dbgFunctionAt: ip. (f and: [(Memory at: f + 8) = ip]) ifTrue: [SysRtBase sbPuts: b s: (Memory at: f + 0). SysRtBase sbPuts: b s: '':
+''] ifFalse: [(SysRtBase hashHas: targets k: ip + 1) ifTrue: [SysRtBase sbPutc: b c: 76. self dbgSbPad4: b n: ip. SysRtBase sbPuts: b s: '':
+'']]. SysRtBase sbPuts: b s: ''  ''. self dbgSbPad4: b n: ip. SysRtBase sbPuts: b s: ''  ''. self dbgInstrInto: b op: (self dbgCodeOp: i) x: (self dbgCodeA: i) y: (self dbgCodeB: i) symbolic: 1. SysRtBase sbPutc: b c: 10. i := i + 1].
+    ^b
+  ]
+  SysRtDebug class >> dbgLoad [
+    <lisp: ''dbg-load!''>
+    | n |
+    (Lisp at: ''dbg-ready'') = 0 ifTrue: [n := Sys op: self dbgOpInfo p1: 0 l1: 0 p2: 0 l2: 0. n < 0 ifTrue: [Lisp at: ''dbg-ready'' put: -1] ifFalse: [Lisp at: ''dbg-buf'' put: (SysRtBase xmalloc: n). Sys op: self dbgOpFetch p1: (Lisp at: ''dbg-buf'') l1: n p2: 0 l2: 0. Lisp at: ''dbg-pos'' put: 6. Lisp at: ''dbg-files'' put: (SysRtBase vecNew). Lisp at: ''dbg-fns'' put: (SysRtBase vecNew). Lisp at: ''dbg-lines'' put: (SysRtBase vecNew). Lisp at: ''dbg-globals'' put: (SysRtBase vecNew). Lisp at: ''dbg-structs'' put: (SysRtBase vecNew). self dbgReadFiles. self dbgReadFunctions. self dbgReadLines. self dbgReadGlobals. self dbgReadStructs. Lisp at: ''dbg-ready'' put: 1]].
+    ^(Lisp at: ''dbg-ready'') = 1
+  ]
+  SysRtDebug class >> dbgLineEntry: ip [
+    <lisp: ''dbg-line-entry''>
+    | f lo hi i mid |
+    f := self dbgFunctionAt: ip.
+    lo := 0.
+    hi := 0.
+    i := -1.
+    f ifTrue: [hi := (Memory at: (Lisp at: ''dbg-lines'') + 8) quo: 3. [lo < hi] whileTrue: [mid := (lo + hi) >> 1. (SysRtBase vecGet: (Lisp at: ''dbg-lines'') i: 3 * mid) <= ip ifTrue: [lo := mid + 1] ifFalse: [hi := mid]]. (lo > 0 and: [(SysRtBase vecGet: (Lisp at: ''dbg-lines'') i: 3 * (lo - 1)) >= (Memory at: f + 8)]) ifTrue: [i := lo - 1]].
+    ^i
+  ]
+  SysRtDebug class >> dbgSbNeg: b n: n [
+    <lisp: ''dbg-sb-neg!''>
+    n <= -10 ifTrue: [self dbgSbNeg: b n: (n quo: 10)].
+    ^SysRtBase sbPutc: b c: 48 - (n rem: 10)
+  ]
+  SysRtDebug class >> dbgOperandKind: op [
+    <lisp: ''dbg-operand-kind''>
+    ^(Memory u8At: (Lisp at: ''dbg-operand-kinds'') + op) - 48
+  ]
+  SysRtDebug class >> dbgSbPad4: b n: n [
+    <lisp: ''dbg-sb-pad4!''>
+    n < 1000 ifTrue: [SysRtBase sbPutc: b c: 48].
+    n < 100 ifTrue: [SysRtBase sbPutc: b c: 48].
+    n < 10 ifTrue: [SysRtBase sbPutc: b c: 48].
+    ^self dbgSbInt: b n: n
+  ]
+  SysRtDebug class >> dbgInstrInto: b op: op x: x y: y symbolic: symbolic [
+    <lisp: ''dbg-instr-into!''>
+    | k |
+    k := self dbgOperandKind: op.
+    SysRtBase sbPuts: b s: (self dbgMnemonic: op).
+    k = 1 ifTrue: [SysRtBase sbPutc: b c: 32. self dbgSbInt: b n: x] ifFalse: [k = 2 ifTrue: [SysRtBase sbPutc: b c: 32. self dbgSbInt: b n: x] ifFalse: [k = 3 ifTrue: [SysRtBase sbPutc: b c: 32. symbolic ifTrue: [self dbgTargetInto: b a: x] ifFalse: [self dbgSbInt: b n: x]] ifFalse: [k = 4 ifTrue: [SysRtBase sbPutc: b c: 32. symbolic ifTrue: [self dbgTargetInto: b a: x] ifFalse: [self dbgSbInt: b n: x]. SysRtBase sbPutc: b c: 32. self dbgSbInt: b n: y]]]].
+    ^b
+  ]
+  SysRtDebug class >> dbgCodeB: i [
+    <lisp: ''dbg-code-b''>
+    ^Memory at: (Lisp at: ''dbg-code'') + (((3 * i) + 2) * 8)
+  ]
+  SysRtDebug class >> dbgReadFiles [
+    <lisp: ''dbg-read-files!''>
+    | n f len |
+    n := self dbgUint.
+    [n > 0] whileTrue: [f := SysRtBase xmalloc: 24. len := 0. Memory at: f + 0 put: (self dbgStr). len := self dbgUint. Memory at: f + 8 put: (Lisp at: ''dbg-buf'') + (Lisp at: ''dbg-pos''). Memory at: f + 16 put: len. Lisp at: ''dbg-pos'' put: (Lisp at: ''dbg-pos'') + len. SysRtBase vecPush: (Lisp at: ''dbg-files'') x: f. n := n - 1]
+  ]
+  SysRtDebug class >> dbgReadFunctions [
+    <lisp: ''dbg-read-functions!''>
+    | n f |
+    n := self dbgUint.
+    [n > 0] whileTrue: [f := SysRtBase xmalloc: 80. Memory at: f + 0 put: (self dbgStr). Memory at: f + 8 put: (self dbgUint). Memory at: f + 16 put: (self dbgUint). Memory at: f + 24 put: (self dbgStrs). Memory at: f + 32 put: (self dbgStrs). Memory at: f + 40 put: (self dbgUint). Memory at: f + 48 put: (self dbgUint). Memory at: f + 56 put: (self dbgUint). Memory at: f + 64 put: (self dbgUints). Memory at: f + 72 put: (self dbgUints). SysRtBase vecPush: (Lisp at: ''dbg-fns'') x: f. n := n - 1]
+  ]
+  SysRtDebug class >> dbgReadLines [
+    <lisp: ''dbg-read-lines!''>
+    | n |
+    n := self dbgUint.
+    [n > 0] whileTrue: [SysRtBase vecPush: (Lisp at: ''dbg-lines'') x: (self dbgUint). SysRtBase vecPush: (Lisp at: ''dbg-lines'') x: (self dbgUint). SysRtBase vecPush: (Lisp at: ''dbg-lines'') x: (self dbgUint). n := n - 1]
+  ]
+  SysRtDebug class >> dbgReadGlobals [
+    <lisp: ''dbg-read-globals!''>
+    | n g |
+    n := self dbgUint.
+    [n > 0] whileTrue: [g := SysRtBase xmalloc: 24. Memory at: g + 0 put: (self dbgStr). Memory at: g + 8 put: (self dbgUint). Memory at: g + 16 put: (self dbgUint). SysRtBase vecPush: (Lisp at: ''dbg-globals'') x: g. n := n - 1]
+  ]
+  SysRtDebug class >> dbgReadStructs [
+    <lisp: ''dbg-read-structs!''>
+    | n s nf fields fl |
+    n := self dbgUint.
+    [n > 0] whileTrue: [s := SysRtBase xmalloc: 48. nf := 0. fields := SysRtBase vecNew. Memory at: s + 0 put: (self dbgStr). Memory at: s + 8 put: (self dbgUint). Memory at: s + 16 put: (self dbgUint). Memory at: s + 24 put: (self dbgUint). Memory at: s + 32 put: (self dbgUint). nf := self dbgUint. [nf > 0] whileTrue: [fl := SysRtBase xmalloc: 32. Memory at: fl + 0 put: (self dbgStr). Memory at: fl + 8 put: (self dbgUint). Memory at: fl + 16 put: (self dbgUint). Memory at: fl + 24 put: ((Memory at: fl + 16) = 7 ifTrue: [self dbgStr] ifFalse: [0]). SysRtBase vecPush: fields x: fl. nf := nf - 1]. Memory at: s + 40 put: fields. SysRtBase vecPush: (Lisp at: ''dbg-structs'') x: s. n := n - 1]
+  ]
+  SysRtDebug class >> dbgMnemonic: op [
+    <lisp: ''dbg-mnemonic''>
+    | s i start |
+    (Lisp at: ''dbg-mnemonics'') = 0 ifTrue: [s := SysRtBase strdup: (Lisp at: ''dbg-mnemonics-text''). i := 0. start := 0. Lisp at: ''dbg-mnemonics'' put: (SysRtBase vecNew). [Memory u8At: s + i] whileTrue: [(Memory u8At: s + i) = 32 ifTrue: [Memory u8At: s + i put: 0. SysRtBase vecPush: (Lisp at: ''dbg-mnemonics'') x: s + start. start := i + 1]. i := i + 1]. SysRtBase vecPush: (Lisp at: ''dbg-mnemonics'') x: s + start].
+    ^SysRtBase vecGet: (Lisp at: ''dbg-mnemonics'') i: op
+  ]
+  SysRtDebug class >> dbgTargetInto: b a: a [
+    <lisp: ''dbg-target-into!''>
+    | f |
+    f := self dbgFunctionAt: a.
+    (f and: [(Memory at: f + 8) = a]) ifTrue: [SysRtBase sbPuts: b s: (Memory at: f + 0)] ifFalse: [SysRtBase sbPutc: b c: 76. self dbgSbPad4: b n: a].
+    ^b
+  ]
+  SysRtDebug class >> dbgUint [
+    <lisp: ''dbg-uint''>
+    | v shift b |
+    v := 0.
+    shift := 0.
+    b := 128.
+    [b >= 128] whileTrue: [b := self dbgByte. v := v bitOr: ((b bitAnd: 127) << shift). shift := shift + 7].
+    ^v
+  ]
+  SysRtDebug class >> dbgStr [
+    <lisp: ''dbg-str''>
+    | n p |
+    n := self dbgUint.
+    p := 0.
+    p := SysRtBase xmalloc: n + 1.
+    Memory copyTo: p from: (Lisp at: ''dbg-buf'') + (Lisp at: ''dbg-pos'') count: n.
+    Memory u8At: p + n put: 0.
+    Lisp at: ''dbg-pos'' put: (Lisp at: ''dbg-pos'') + n.
+    ^p
+  ]
+  SysRtDebug class >> dbgStrs [
+    <lisp: ''dbg-strs''>
+    | n v |
+    n := self dbgUint.
+    v := SysRtBase vecNew.
+    [n > 0] whileTrue: [SysRtBase vecPush: v x: (self dbgStr). n := n - 1].
+    ^v
+  ]
+  SysRtDebug class >> dbgUints [
+    <lisp: ''dbg-uints''>
+    | n v |
+    n := self dbgUint.
+    v := SysRtBase vecNew.
+    [n > 0] whileTrue: [SysRtBase vecPush: v x: (self dbgUint). n := n - 1].
+    ^v
+  ]
+  SysRtDebug class >> dbgByte [
+    <lisp: ''dbg-byte''>
+    | b |
+    b := Memory u8At: (Lisp at: ''dbg-buf'') + (Lisp at: ''dbg-pos'').
+    Lisp at: ''dbg-pos'' put: (Lisp at: ''dbg-pos'') + 1.
+    ^b
+  ]
+  SysRtDebug class >> methPrim: m [
+    <inline>
+    <arg: #m type: ''Oop''>
+    ^self intVal: (self oopAt: m i: 7)
+  ]
+  SysRtDebug class >> isFrozen: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^(self isPtr: o) and: [(Memory at: o + 16) bitAnd: 8]
+  ]
+  SysRtDebug class >> methCode: m [
+    <inline>
+    <arg: #m type: ''Oop''>
+    <returns: ''Oop''>
+    ^self oopAt: m i: 4
+  ]
+  SysRtDebug class >> methOwner: m [
+    <inline>
+    <arg: #m type: ''Oop''>
+    <returns: ''Oop''>
+    ^self oopAt: m i: 6
+  ]
+  SysRtDebug class >> argSlot: argc i: i [
+    <inline>
+    ^(Lisp at: ''ip-sp'') - ((argc - i) + 1)
+  ]
+  SysRtDebug class >> push: v [
+    <arg: #v type: ''Oop''>
+    self ctxAtPut: (Lisp at: ''ip-ctx'') i: (Lisp at: ''ip-sp'') v: v.
+    Lisp at: ''ip-sp'' put: (Lisp at: ''ip-sp'') + 1
+  ]
+  SysRtDebug class >> barrier: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^((Memory at: o + 16) bitAnd: 72) ifTrue: [Lisp call: ''barrier-hit!'' with: o] ifFalse: [0]
+  ]
+  SysRtDebug class >> oopSize: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^(Memory at: o + 16) >> 8
+  ]
+  SysRtDebug class >> methNargs: m [
+    <inline>
+    <arg: #m type: ''Oop''>
+    ^self intVal: (self oopAt: m i: 0)
+  ]
+  SysRtDebug class >> methNtemps: m [
+    <inline>
+    <arg: #m type: ''Oop''>
+    ^self intVal: (self oopAt: m i: 1)
+  ]
+  SysRtDebug class >> isYoung: v [
+    <inline>
+    <arg: #v type: ''Oop''>
+    ^(v >= (Lisp at: ''nur-lo'')) and: [(v < (Lisp at: ''nur-hi'')) and: [self isPtr: v]]
+  ]
+  SysRtDebug class >> oopClass: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    <returns: ''Oop''>
+    ^(o bitAnd: 3) = 0 ifTrue: [(Memory at: o) as: ''Oop''] ifFalse: [(o bitAnd: 1) = 1 ifTrue: [Lisp at: ''cls-smallint''] ifFalse: [Lisp at: ''cls-smallfloat'']]
+  ]
+  SysRtDebug class >> oopByteAtPut: o i: i v: v [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^Memory u8At: (o + 24) + i put: v
+  ]
+  SysRtDebug class >> methStack: m [
+    <inline>
+    <arg: #m type: ''Oop''>
+    ^self intVal: (self oopAt: m i: 2)
+  ]
+  SysRtDebug class >> isFitsInt: r [
+    <inline>
+    ^((r << 1) >> 1) = r
+  ]
+  SysRtDebug class >> isImm: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^o bitAnd: 3
+  ]
+  SysRtDebug class >> oopFmt: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^(Memory at: o + 16) bitAnd: 3
+  ]
+  SysRtDebug class >> oopAt: o i: i [
+    <inline>
+    <arg: #o type: ''Oop''>
+    <returns: ''Oop''>
+    ^(Memory at: o + ((i + 3) * 8)) as: ''Oop''
+  ]
+  SysRtDebug class >> methLits: m [
+    <inline>
+    <arg: #m type: ''Oop''>
+    <returns: ''Oop''>
+    ^self oopAt: m i: 3
+  ]
+  SysRtDebug class >> oopAtPut: o i: i v: v [
+    <inline>
+    <barrier>
+    <arg: #o type: ''Oop''>
+    <arg: #v type: ''Oop''>
+    | p |
+    p := o + (24 + (8 * i)).
+    Memory at: p put: v.
+    ^Lisp call: ''wb-at!'' with: o with: p with: v
+  ]
+  SysRtDebug class >> fwd: v [
+    <inline>
+    <arg: #v type: ''Oop''>
+    <returns: ''Oop''>
+    ^(Lisp at: ''fwd-live'') ifTrue: [(Lisp call: ''fwd-chase'' with: v) as: ''Oop''] ifFalse: [v]
+  ]
+  SysRtDebug class >> stBool: b [
+    <inline>
+    <returns: ''Oop''>
+    ^b ifTrue: [Lisp at: ''st-true''] ifFalse: [Lisp at: ''st-false'']
+  ]
+  SysRtDebug class >> isPtr: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^(o bitAnd: 3) not
+  ]
+  SysRtDebug class >> isInt: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^o bitAnd: 1
+  ]
+  SysRtDebug class >> oopByteAt: o i: i [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^Memory u8At: (o + 24) + i
+  ]
+  SysRtDebug class >> ctxAtPut: o i: i v: v [
+    <inline>
+    <barrier>
+    <arg: #o type: ''Oop''>
+    <arg: #v type: ''Oop''>
+    ^Memory at: o + ((i + 3) * 8) put: v
+  ]
+  SysRtDebug class >> methSel: m [
+    <inline>
+    <arg: #m type: ''Oop''>
+    <returns: ''Oop''>
+    ^self oopAt: m i: 5
+  ]
+  SysRtDebug class >> max: a b: b [
+    <inline>
+    ^a > b ifTrue: [a] ifFalse: [b]
+  ]
+  SysRtDebug class >> isFwdReplaced: v [
+    <inline>
+    <arg: #v type: ''Oop''>
+    ^(self isPtr: v) and: [(Memory at: v + 16) bitAnd: 32]
+  ]
+  SysRtDebug class >> intVal: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^o >> 1
+  ]
+  SysRtDebug class >> arg: argc i: i [
+    <inline>
+    <returns: ''Oop''>
+    ^self oopAt: (Lisp at: ''ip-ctx'') i: (self argSlot: argc i: i)
+  ]
+  SysRtDebug class >> min: a b: b [
+    <inline>
+    ^a < b ifTrue: [a] ifFalse: [b]
+  ]
+  SysRtDebug class >> isFloat: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^(o bitAnd: 7) = 2
+  ]
+  SysRtDebug class >> stInt: n [
+    <inline>
+    <returns: ''Oop''>
+    ^((n << 1) bitOr: 1) as: ''Oop''
+  ]
+  SysRtDebug class >> primReturn: argc v: v [
+    <inline>
+    <arg: #v type: ''Oop''>
+    Lisp at: ''ip-sp'' put: (Lisp at: ''ip-sp'') - (argc + 1).
+    self push: v.
+    ^1
+  ]
+  SysRtDebug class >> dbgOpCodeSize [ <constant> ^63 ]
+  SysRtDebug class >> dbgOpCodeRead [ <constant> ^62 ]
+  SysRtDebug class >> dbgOpInfo [ <constant> ^61 ]
+  SysRtDebug class >> dbgOpFetch [ <constant> ^21 ]
 ]' ]
 ]
 "requires: Array Character Dictionary LispEnvironment Object OrderedCollection Set SortedCollection String SysCompileError SysCompiler WriteStream"

@@ -1147,3 +1147,31 @@ Découpage de 10g sur #310 (commentaire 7956808385) : 10g-1 évaluation et appel
 - L'objet du runtime était déjà fait par le système démarré sur le nouvel objet du noyau, sauf l'objet de transition (`ST_BOOT_RELINK`), qui partira avec le lieur Rust (10h-4).
 
 **Tests** : `kernel_object_is_remade_by_the_system_on_its_objects` (`tests/smalltalk.rs`) ajoute une méthode à `84-stcompiler.st`. Au démarrage, la méthode est recompilée. Sa section dans l'objet porte la nouvelle source (taille) et la méthode. La section d'un autre fichier ne change pas. `st/boot/regen.sh` laisse les deux objets inchangés. `kernel_object_is_a_fixed_point` reste le point fixe.
+
+## Étape 10h-2 : ce que l'objet appelle sans le définir
+
+**Avant.** L'objet de l'amorçage appelait par leur nom 84 fonctions qu'il ne définissait pas. Un lieur sans Lisp ne pourrait pas les résoudre.
+
+**Fait.**
+- Nouveau module `SysRtDebug` : les 41 fonctions de `src/lang/debug.lisp` qui lisent les métadonnées de débogage du code de la VM. Il couvre les fonctions, les lignes, les sources, les globales, les structures, le désassemblage et les piles d'appels, dont se servent les miroirs du runtime (`lm-*`). Le traducteur les écrit sans refus ni problème de types.
+- Petites fonctions placées dans le module de leurs appelants :
+  - `SysRtVerify` : `meth-lit`, `op-delta`, `op-kind`, `op-length`, `op-name` ;
+  - `SysRtObject` : `find-class`, `oop-class` (appelée par son adresse depuis la table du JIT des méthodes) ;
+  - `SysRtBase` : `sb-reset!`, `digit-value`, `digit?`, `upper?`, `lower?` ;
+  - `SysRtImage` : `sb-oop!` ; `SysRtWorld` : `boot-int`, `boot-item` ;
+  - `SysRtKernel` : `cat-note!`, `load-error!`, `load-error-out!` ;
+  - `SysRtInterp` : `run!`, `finish-return!`.
+- Les trois points de sonde (`probe-gc-move!`, `probe-lookup-miss!`, `probe-context-refused!`) sont dans leurs modules, `<noinline>` : une sonde change leur entrée en saut.
+- 48 appels `Lisp call:` vers une aide typée (`meth-code`, `meth-lits`, `oop-class`, `young?`, `fwd-replaced?`…) deviennent l'aide du module, que `SysCompiler` inline.
+- `run!` relit le résultat de sa boucle par `takeRunResult` (`<noinline>`). `finish-return!` l'écrit juste avant d'arrêter la boucle, sans point sûr entre les deux ; en Lisp, c'est une déclaration `gc-transient`. Relu dans `run!`, le vérificateur des types le tiendrait pour périmé après `run-fast!`.
+
+Comme avant, une petite fonction que le Lisp inlinerait reste servie par le Lisp tant que des appelants Lisp existent. L'objet en garde sa version, que prendra le lieur.
+
+**Restent hors de l'objet** (40 noms) :
+- le compilateur Smalltalk en Lisp, que seul l'étage 0 appelle (`parse-*`, `compile-method!`, `asm-*`, `class-define!`…) : 10h-3 ;
+- les fonctions du langage Lisp lui-même (sessions et traces du débogueur Lisp, `dbg-compile-at!`, `lc-use!`) : avec lui ;
+- `lm-sys-install` et `lm-sys-env`, qui installent les unités de `SysCompiler`. Elles lisent la disposition de la mémoire (`spare-base`), une intrinsèque du compilateur Lisp que le dialecte n'a pas encore : avec les globales (10h-4).
+
+**Mesures** : `compile` et `stcompile` −2,2 % (aides inlinées dans `SysRtVerify`) ; `blocks`, `gc`, `collection`, `fib` inchangés.
+
+**Tests** : points fixes des deux objets, lint, suites `syslisp` (bascule de chaque module, `SysRtDebug` compris), `syscompile`, `kernelunits`, `inventory`, `lispprobes`, `runtimebrowser`, `runtimeupdate`, `runtimeinvariants`, `runtimepatch`, `profil` ; programmes `44-lisp*`, `59-step*`, `87-prof*`, `82-debugger*`, `30-process*`, `43-stjit*`, `10-*`.

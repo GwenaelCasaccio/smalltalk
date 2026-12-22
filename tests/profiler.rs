@@ -139,7 +139,8 @@ fn profile_callgrind_profiles_the_lisp_runtime() {
         "{}",
         &text[..text.len().min(2000)]
     );
-    assert!(text.contains(") run!\n"), "{}", &text[..text.len().min(2000)]);
+    // run! est servi par SysRtInterp (étape 10h-2) : nommé par son sélecteur
+    assert!(text.contains("SysRtInterp>>run (run!)"), "{}", &text[..text.len().min(2000)]);
     if let Some(a) = annotate(&file) {
         // la boucle de l'interpréteur est servie par le module SysRtInterp de l'objet de l'amorçage
         // (épique #299, étape 8e) : nommée par son sélecteur (étape 9), son source Smalltalk système
