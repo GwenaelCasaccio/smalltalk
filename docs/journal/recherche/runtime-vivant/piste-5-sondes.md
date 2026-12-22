@@ -46,6 +46,7 @@ Il reste une sonde dont l'effet est **exactement mesurable** dans une exécution
 - `RuntimeProbe drain` lit le tampon par `Lisp read:` (aucune primitive nouvelle) et rend chaque événement à sa sonde. Les mots sont d'abord tous copiés : la lecture alloue, et des sondes posées sur la collecte écrivent pendant ce temps. Un événement écrasé avant d'être copié est compté dans `RuntimeProbe lost`.
 - `RuntimeProbeEvent>>objectAt:` retrouve une classe, un sélecteur ou une méthode par son oid.
 - Poser une sonde recompile le point avec le code de toutes les sondes de ce point (`LispEnvironment primCompile:name:line:`, même fichier et même ligne, sans passer par le journal des modifications). Le service des unités recompile ses dépendants. Retirer la dernière sonde d'un point remet sa source d'origine.
+- Depuis l'épique #299 (étape 10g-2), le code des sondes est écrit dans le dialecte du runtime et compilé par `SysCompiler` (un module par point, `SysProbeGcMove`…) ; l'entrée du point devient un saut vers sa fonction, et le retrait remet l'instruction d'origine. Voir `docs/journal/runtime-smalltalk.md`.
 
 **Tests** : `tests/sunit/lispprobes.st` (8 tests, aussi avec `STL_COMPILER=smalltalk`) :
 - points et champs, erreurs ;

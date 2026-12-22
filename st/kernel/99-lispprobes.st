@@ -1,9 +1,9 @@
 "Sondes dans le runtime, posées depuis l'image (épique « runtime vivant », piste 5, #121). Le runtime
  a des points de sonde nommés (st/16-probes.lisp) : des fonctions vides, inlinées là où elles sont
  appelées, qui ne coûtent rien. Une RuntimeProbe choisit un point, des filtres et ce qu'il faut en
- faire ; l'installer recompile le point avec le code des sondes posées (le service des unités
- recompile ses dépendants), la retirer remet la source d'origine : même code, mêmes comptes
- d'instructions.
+ faire ; l'installer compile le code des sondes posées dans le dialecte du runtime (SysCompiler,
+ un module par point, sans compiler de Lisp : épique #299, étape 10g) et change l'entrée du point en
+ saut vers lui ; la retirer remet l'instruction d'origine : même code, mêmes comptes d'instructions.
 
  Le code posé dans le runtime est restreint : il tourne pendant une collecte ou dans une section
  critique, il n'alloue rien et n'envoie aucun message. Il compare des champs (des oid, stables, et
@@ -25,18 +25,19 @@ Object subclass: RuntimeProbe [
   State := nil.
   RuntimeProbe class >> sharedVariables [ ^#(#State) ]
 
-  "--- points du runtime : nom, fonction Lisp, ses paramètres, champs (nom, expression Lisp, genre)"
+  "--- points du runtime : nom, fonction, ses paramètres, champs (nom, expression du dialecte, genre) ;
+   un oid est le mot 1 de l'objet (oop-oid)"
   RuntimeProbe class >> pointTable [
-    ^#(#(#gcMove 'probe-gc-move!' 'obj old'
-         #(#(#object '(oop-oid obj)' #object) #(#class '(oop-oid (load obj))' #object)
-           #(#bytes '(* 8 (+ 3 (data-words (oop-fmt obj) (oop-size obj))))' #integer)
-           #(#promoted '(if (< obj nur-lo) 1 0)' #boolean)))
-       #(#lookupMiss 'probe-lookup-miss!' 'class sel method'
-         #(#(#class '(oop-oid class)' #object) #(#selector '(oop-oid sel)' #object)
-           #(#found '(if method 1 0)' #boolean)))
-       #(#contextRefused 'probe-context-refused!' 'ctx meta'
-         #(#(#method '(if (= (load ctx) cls-context) (oop-oid (oop-at ctx c-method)) 0)' #object)
-           #(#reason '(probe-refusal ctx meta)' #reason) #(#size '(>> meta 8)' #integer))))
+    ^#(#(#gcMove 'probe-gc-move!' #(#obj #old)
+         #(#(#object 'Memory at: obj + 8' #object) #(#class 'Memory at: (Memory at: obj) + 8' #object)
+           #(#bytes '8 * (3 + (Lisp call: ''data-words'' with: (Lisp call: ''oop-fmt'' with: obj) with: (Lisp call: ''oop-size'' with: obj)))' #integer)
+           #(#promoted 'obj < (Lisp at: ''nur-lo'') ifTrue: [1] ifFalse: [0]' #boolean)))
+       #(#lookupMiss 'probe-lookup-miss!' #(#cls #sel #method)
+         #(#(#class 'Memory at: cls + 8' #object) #(#selector 'Memory at: sel + 8' #object)
+           #(#found 'method = 0 ifTrue: [0] ifFalse: [1]' #boolean)))
+       #(#contextRefused 'probe-context-refused!' #(#ctx #meta)
+         #(#(#method '(Memory at: ctx) = (Lisp at: ''cls-context'') ifTrue: [Memory at: (Lisp call: ''oop-at'' with: ctx with: 3) + 8] ifFalse: [0]' #object)
+           #(#reason 'Lisp call: ''probe-refusal'' with: ctx with: meta' #reason) #(#size 'meta >> 8' #integer))))
   ]
   "raisons d'un contexte non recyclé, dans l'ordre des codes de probe-refusal"
   RuntimeProbe class >> reasons [ ^#(#escaped #stepping #notContext #old #tooBig) ]
@@ -47,7 +48,7 @@ Object subclass: RuntimeProbe [
   RuntimeProbe class >> fieldsOf: aSymbol [ ^((self descriptionOf: aSymbol) at: 4) collect: [:f | f first] ]
   RuntimeProbe class >> on: aSymbol [ ^self new setPoint: (self descriptionOf: aSymbol) ]
 
-  "--- état partagé : sondes posées, événements déjà lus, sources d'origine des points"
+  "--- état partagé : sondes posées, événements déjà lus, instructions d'origine des entrées des points"
   RuntimeProbe class >> state [
     State isNil ifTrue: [
       State := Dictionary new.
@@ -132,8 +133,8 @@ Object subclass: RuntimeProbe [
   field: aSymbol [ ^(point at: 4) detect: [:f | f first == aSymbol] ifNone: [self error: 'no field ' , aSymbol printString , ' at ' , self point printString] ]
   fieldIndex: aSymbol [ ^((point at: 4) collect: [:f | f first]) indexOf: aSymbol ]
   "filtres : champ égal à un objet (son oid), un entier, un booléen ou une raison ; au moins n"
-  where: aSymbol is: aValue [ filters add: '(= ' , ((self field: aSymbol) at: 2) , ' ' , (self word: aValue for: aSymbol) printString , ')' ]
-  where: aSymbol atLeast: anInteger [ filters add: '(>= ' , ((self field: aSymbol) at: 2) , ' ' , anInteger asInteger printString , ')' ]
+  where: aSymbol is: aValue [ filters add: '(' , ((self field: aSymbol) at: 2) , ') = ' , (self word: aValue for: aSymbol) printString ]
+  where: aSymbol atLeast: anInteger [ filters add: '(' , ((self field: aSymbol) at: 2) , ') >= ' , anInteger asInteger printString ]
   word: aValue for: aSymbol [
     | kind |
     kind := (self field: aSymbol) at: 3.
@@ -152,15 +153,14 @@ Object subclass: RuntimeProbe [
     events size > self keep ifTrue: [events removeFirst].
     action isNil ifFalse: [action value: e]
   ]
-  "code de la sonde dans le point (une forme Lisp)"
-  lispCode [
+  "code de la sonde dans le point (une instruction du dialecte) : les filtres, puis l'écriture d'un
+   événement"
+  probeCode [
     | record |
     record := WriteStream on: String new.
-    record nextPutAll: '(probe-record! '; print: id.
-    1 to: 4 do: [:i | record nextPut: $ ; nextPutAll: (i <= (point at: 4) size ifTrue: [((point at: 4) at: i) at: 2] ifFalse: ['0'])].
-    record nextPut: $).
-    filters isEmpty ifTrue: [^record contents].
-    ^'(if (and ' , (filters inject: '' into: [:a :f | a , f , ' ']) , ') ' , record contents , ')'
+    record nextPutAll: 'Lisp call: ''probe-record!'' with: '; print: id.
+    1 to: 4 do: [:i | record nextPutAll: ' with: ('; nextPutAll: (i <= (point at: 4) size ifTrue: [((point at: 4) at: i) at: 2] ifFalse: ['0']); nextPut: $)].
+    ^filters reverse inject: record contents into: [:code :f | '(' , f , ') ifTrue: [' , code , ']']
   ]
 
   "--- pose et retrait"
@@ -189,22 +189,37 @@ Object subclass: RuntimeProbe [
     ^self events
   ]
 
-  "le point recompilé avec le code des sondes posées, ou sa source d'origine s'il n'en a plus"
+  "module du dialecte qui sert un point : une fonction aux paramètres du point, le code des sondes
+   posées sur lui ; nil s'il n'en a plus"
+  RuntimeProbe class >> moduleNameOf: aSymbol [ ^'SysProbe' , (String with: aSymbol first asUppercase) , (aSymbol copyFrom: 2 to: aSymbol size) ]
+  RuntimeProbe class >> selectorOf: aSymbol [ ^((self descriptionOf: aSymbol) at: 3) inject: '' into: [:a :p | a , p , ':'] ]
   RuntimeProbe class >> sourceOfPoint: aSymbol [
-    | d probes |
+    | d probes m s |
     d := self descriptionOf: aSymbol.
     probes := (self state at: #probes) select: [:p | p point == aSymbol].
-    probes isEmpty ifTrue: [^(self state at: #originals) at: aSymbol].
-    ^'(define (' , (d at: 2) , ' ' , (d at: 3) , ')' , (probes inject: '' into: [:a :p | a , ' ' , p lispCode]) , ' 0)'
+    probes isEmpty ifTrue: [^nil].
+    m := self moduleNameOf: aSymbol.
+    s := WriteStream on: String new.
+    s nextPutAll: 'SysModule subclass: '; nextPutAll: m; nextPutAll: ' ['; nl; nextPutAll: '  '; nextPutAll: m; nextPutAll: ' class >>'.
+    (d at: 3) do: [:p | s space; nextPutAll: p; nextPutAll: ': '; nextPutAll: p].
+    s nextPutAll: ' ['; nl.
+    probes do: [:p | s nextPutAll: '    '; nextPutAll: p probeCode; nextPut: $.; nl].
+    s nextPutAll: '    ^0'; nl; nextPutAll: '  ]'; nl; nextPut: $].
+    ^s contents
   ]
+  "l'entrée du point devient un saut vers le module compilé, ou reprend son instruction d'origine
+   quand il n'a plus de sonde (même code, mêmes comptes d'instructions)"
   RuntimeProbe class >> compilePoint: aSymbol [
-    | m r |
-    m := LispEnvironment runtime functionNamed: ((self descriptionOf: aSymbol) at: 2).
+    | env m entry src u |
+    env := LispEnvironment runtime.
+    m := env functionNamed: ((self descriptionOf: aSymbol) at: 2).
     m isNil ifTrue: [^self error: 'runtime without probes'].
-    (self state at: #originals) at: aSymbol ifAbsent: [(self state at: #originals) at: aSymbol put: m source].
-    r := LispEnvironment primCompile: (self sourceOfPoint: aSymbol) name: m fileName line: m line.
-    LispEnvironment runtime reset.
-    (r at: 1) ifFalse: [^LispError new signal: (r at: 2)]
+    entry := m entry.
+    (self state at: #originals) at: aSymbol ifAbsent: [(self state at: #originals) at: aSymbol put: (env instructionAt: entry)].
+    src := self sourceOfPoint: aSymbol.
+    src isNil ifTrue: [^env instructionAt: entry put: ((self state at: #originals) at: aSymbol)].
+    u := SysCompiler new load: src named: 'sonde ' , aSymbol.
+    env instructionAt: entry put: {SysCompiler opcodes at: #jump. u entryOf: (self moduleNameOf: aSymbol) , '>>' , (self selectorOf: aSymbol). 0}
   ]
   printOn: aStream [
     aStream nextPutAll: 'RuntimeProbe '; print: self point.
@@ -238,4 +253,4 @@ Object subclass: RuntimeProbeEvent [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Dictionary LispEnvironment LispError Metaclass Object OrderedCollection String WriteStream"
+"requires: Array Dictionary LispEnvironment Metaclass Object OrderedCollection String SysCompiler WriteStream"

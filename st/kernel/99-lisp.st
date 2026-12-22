@@ -133,6 +133,20 @@ Object subclass: LispEnvironment [
     r isNil ifTrue: [^LispError new signal: aName asString , ': unknown or folded global'].
     ^r
   ]
+  "instruction du code de la VM à une adresse, {opcode. a. b} (SysCompiler opcodes), et son
+   écriture (CODE_PATCH : le code natif est jeté) : une sonde change l'entrée d'un point en saut,
+   puis la remet (épique #299, étape 10g, sans compiler de Lisp) ; LispError hors du code"
+  instructionAt: anAddress [
+    | r |
+    r := (0 to: 2) collect: [:i | self query: 30 with: {anAddress. i}].
+    (r includes: nil) ifTrue: [^LispError new signal: anAddress printString , ': outside the code'].
+    ^r asArray
+  ]
+  instructionAt: anAddress put: anArray [
+    (self query: 31 with: {anAddress} , anArray asArray) isNil
+      ifTrue: [^LispError new signal: anAddress printString , ': instruction refused'].
+    ^anArray
+  ]
 
   "structures"
   structCount [ ^self query: 7 with: nil ]
