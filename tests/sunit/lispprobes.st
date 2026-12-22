@@ -11,7 +11,7 @@ TestCase subclass: RuntimeProbeTest [
   RuntimeProbeTest class >> defaultTimeoutMs [ ^600000 ]
   tearDown [ RuntimeProbe removeAll ]
   env [ ^LispEnvironment runtime ]
-  pointSource: aName [ ^(self env functionNamed: aName) source ]
+  pointEntry: aName [ ^self env instructionAt: (self env functionNamed: aName) entry ]
   allocate: n [ | keep | keep := OrderedCollection new. 1 to: n do: [:i | keep add: (ProbeTarget new a: i)]. Smalltalk gcAtOnce. ^keep ]
 
   testPointsAndFields [
@@ -42,15 +42,15 @@ TestCase subclass: RuntimeProbeTest [
     (self expect: (ev first objectAt: #selector)) to beIdenticalTo: #probedSelector.
     (self expect: (ev first at: #found)) to beTrue
   ]
-  "le point retrouve sa source d'origine une fois la dernière sonde retirée ; deux sondes au même
-   point voient chacune ce qu'elles filtrent"
+  "l'entrée du point devient un saut vers le module des sondes, puis reprend son instruction d'origine
+   une fois la dernière sonde retirée ; deux sondes au même point voient chacune ce qu'elles filtrent"
   testRemoveRestoresThePoint [
     | before p q n |
-    before := self pointSource: 'probe-lookup-miss!'.
+    before := self pointEntry: 'probe-lookup-miss!'.
     p := RuntimeProbe on: #lookupMiss. p where: #selector is: #probedSelector.
     q := RuntimeProbe on: #lookupMiss. q where: #selector is: #otherSelector.
     p install. q install.
-    (self expect: (self pointSource: 'probe-lookup-miss!') = before) to beFalse.
+    (self expect: (self pointEntry: 'probe-lookup-miss!') first) to equal: (SysCompiler opcodes at: #jump).
     (self expect: RuntimeProbe installed size) to equal: 2.
     ProbeTarget new probedSelector; otherSelector.
     p remove.
@@ -61,7 +61,7 @@ TestCase subclass: RuntimeProbeTest [
     (self expect: p count) to equal: 1.
     (self expect: q count) to equal: n + 1.
     q remove.
-    (self expect: (self pointSource: 'probe-lookup-miss!')) to equal: before.
+    (self expect: (self pointEntry: 'probe-lookup-miss!')) to equal: before.
     (self expect: RuntimeProbe installed isEmpty) to beTrue
   ]
   "la collecte mineure : chaque copie d'une instance, et rien d'autre ; tas cohérent ensuite"
@@ -73,7 +73,7 @@ TestCase subclass: RuntimeProbeTest [
     (self expect: p count) to beAtLeast: 300.
     (self expect: (ev allSatisfy: [:e | (e objectAt: #class) == ProbeTarget])) to beTrue.
     (self expect: (ev first at: #bytes)) to equal: 32.
-    (self expect: (self env evaluate: '(heap-verify)')) to equal: 0
+    (self expect: (self env call: 'heap-verify')) to equal: 0
   ]
   "deux filtres (oid, entier) ; plus d'événements que le tampon entre deux lectures : les plus anciens sont
    comptés perdus"
@@ -95,12 +95,24 @@ TestCase subclass: RuntimeProbeTest [
     (self expect: ev isEmpty) to beFalse.
     (self expect: (ev allSatisfy: [:e | (e at: #reason) == #escaped])) to beTrue
   ]
-  "le code de la sonde : filtres, puis l'écriture d'un événement"
-  testLispCode [
+  "le code de la sonde, dans le dialecte du runtime : filtres, puis l'écriture d'un événement"
+  testProbeCode [
     | p |
     p := RuntimeProbe on: #lookupMiss.
     p where: #found is: false.
-    (self expect: (p lispCode includesSubstring: '(= (if method 1 0) 0)')) to beTrue.
-    (self expect: (p lispCode includesSubstring: '(probe-record! ')) to beTrue
+    (self expect: (p probeCode includesSubstring: '(method = 0 ifTrue: [0] ifFalse: [1]) = 0')) to beTrue.
+    (self expect: (p probeCode includesSubstring: 'Lisp call: ''probe-record!''')) to beTrue
+  ]
+  "lecture et écriture d'une instruction du code de la VM ; hors du code : LispError"
+  testInstructionAt [
+    | e i |
+    e := (self env functionNamed: 'probe-gc-move!') entry.
+    i := self env instructionAt: e.
+    (self expect: i size) to equal: 3.
+    (self expect: (self env instructionAt: e put: i)) to equal: i.
+    (self expect: (self env instructionAt: e)) to equal: i.
+    (self expect: [self env instructionAt: -1]) to raise: LispError.
+    (self expect: [self env instructionAt: SmallInteger maxVal]) to raise: LispError.
+    (self expect: [self env instructionAt: SmallInteger maxVal put: i]) to raise: LispError
   ]
 ]

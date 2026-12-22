@@ -11822,7 +11822,7 @@ stjit-f''.
   SysRtGc class >> clsName [ <constant> ^4 ]
   SysRtGc class >> vatGcwork [ <constant> ^12 ]
 ]' ]
-  "16-probes.lisp, 33-proxy.lisp et 56-lispmirror.lisp : journal des sondes, mandataires (interception des envois, gestionnaires, cœurs), miroir du Lisp (fonctions, globales, structures, pile, traces, compilation à chaud) ; étape 8 (#308) ; restent en Lisp les trois points de sonde (une sonde les redéfinit par leur nom) et lm-sys-env, lm-sys-install (accesseurs de structure)"
+  "16-probes.lisp, 33-proxy.lisp et 56-lispmirror.lisp : journal des sondes, mandataires (interception des envois, gestionnaires, cœurs), miroir du Lisp (fonctions, globales, structures, pile, traces, compilation à chaud) ; étape 8 (#308) ; restent en Lisp les trois points de sonde (une sonde change leur entrée en saut vers son module) et lm-sys-env, lm-sys-install (accesseurs de structure)"
   SysRuntime class >> miscSource [ ^'SysModule subclass: SysRtMisc [
   SysRtMisc class >> probeRecord: id a: a b: b c: c d: d [
     <lisp: ''probe-record!''>
@@ -12310,7 +12310,55 @@ stjit-f''.
       ((self isPtr: x) and: [((self oopClass: x) = (Lisp at: ''cls-array'')) and: [((self oopSize: x) = 2) and: [(Lisp call: ''bytes-obj?'' with: (self oopAt: x i: 0)) and: [(self isPtr: (self oopAt: x i: 1)) and: [((self oopClass: (self oopAt: x i: 1)) = (Lisp at: ''cls-array'')) and: [(self oopSize: (self oopAt: x i: 1)) <= 4]]]]]]) ifTrue: [
         ^self lmCall: (Lisp call: ''oop-cstr'' with: (self oopAt: x i: 0)) args: (self oopAt: x i: 1)].
       ^(0) as: ''Oop''].
+    "instruction du code de la VM, {adresse. mot} : le mot (0 opcode, 1 et 2 opérandes) ; nil hors du
+     code (LispEnvironment instructionAt:, étape 10g : sondes)"
+    k = 30 ifTrue: [
+      ((self isPtr: x) and: [((self oopClass: x) = (Lisp at: ''cls-array'')) and: [((self oopSize: x) = 2) and: [(self isInt: (self oopAt: x i: 0)) and: [(self isInt: (self oopAt: x i: 1)) and: [((self intVal: (self oopAt: x i: 0)) >= 0) and: [((self intVal: (self oopAt: x i: 1)) >= 0) and: [(self intVal: (self oopAt: x i: 1)) <= 2]]]]]]]) ifTrue: [
+        ^self lmCodeWord: (self intVal: (self oopAt: x i: 0)) i: (self intVal: (self oopAt: x i: 1))].
+      ^(0) as: ''Oop''].
+    "instruction écrite dans le code de la VM, {adresse. opcode. a. b} (CODE_PATCH : le code natif est
+     jeté) : true, ou nil si la VM la refuse (LispEnvironment instructionAt:put:, étape 10g : sondes)"
+    k = 31 ifTrue: [
+      ((self isPtr: x) and: [((self oopClass: x) = (Lisp at: ''cls-array'')) and: [((self oopSize: x) = 4) and: [(self isInt: (self oopAt: x i: 0)) and: [(self isInt: (self oopAt: x i: 1)) and: [(self isInt: (self oopAt: x i: 2)) and: [(self isInt: (self oopAt: x i: 3)) and: [(self intVal: (self oopAt: x i: 0)) >= 0]]]]]]]) ifTrue: [
+        ^self lmCodePatch: (self intVal: (self oopAt: x i: 0)) op: (self intVal: (self oopAt: x i: 1)) a: (self intVal: (self oopAt: x i: 2)) b: (self intVal: (self oopAt: x i: 3))].
+      ^(0) as: ''Oop''].
     ^(0) as: ''Oop''
+  ]
+  "requête 30 de lm-query : le mot i de l''instruction à l''adresse a (CODE_READ), nil hors du code"
+  SysRtMisc class >> lmCodeWord: a i: i [
+    <returns: ''Oop''>
+    | old b r w |
+    old := SysRtBase regionEnter.
+    b := SysRtBase rsbNew.
+    SysRtBase sbInt: b n: a.
+    SysRtBase sbPutc: b c: 32.
+    SysRtBase sbInt: b n: 1.
+    r := Sys op: 62 p1: (SysRtBase sbStr: b) l1: (SysRtBase sbLen: b) p2: 0 l2: 0.
+    w := 0.
+    r = 1 ifTrue: [
+      b := SysRtBase ralloc: 24.
+      Sys op: 21 p1: b l1: 24 p2: 0 l2: 0.
+      w := Memory at: b + (8 * i)].
+    SysRtBase regionLeave: old.
+    r = 1 ifFalse: [^Lisp at: ''st-nil''].
+    Lisp call: ''gc-ensure!'' with: 256.
+    ^self lmWord: w
+  ]
+  "requête 31 de lm-query : l''instruction {op a b} écrite à l''adresse p (CODE_PATCH) ; true, ou nil"
+  SysRtMisc class >> lmCodePatch: p op: op a: a b: b [
+    <returns: ''Oop''>
+    | old pa pb r |
+    old := SysRtBase regionEnter.
+    pa := SysRtBase rsbNew.
+    SysRtBase sbInt: pa n: p.
+    pb := SysRtBase ralloc: 24.
+    Memory at: pb put: op.
+    Memory at: pb + 8 put: a.
+    Memory at: pb + 16 put: b.
+    r := Sys op: 65 p1: (SysRtBase sbStr: pa) l1: (SysRtBase sbLen: pa) p2: pb l2: 24.
+    SysRtBase regionLeave: old.
+    r = 0 ifFalse: [^Lisp at: ''st-nil''].
+    ^Lisp at: ''st-true''
   ]
   "requête 29 de lm-query : la fonction name appelée avec les entiers de args (lus avant l''appel)
    ; nil si inconnue, d''une autre arité ou si un argument n''est pas un SmallInteger"

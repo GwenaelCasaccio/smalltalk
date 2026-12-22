@@ -1081,3 +1081,21 @@ Découpage de 10g sur #310 (commentaire 7956808385) : 10g-1 évaluation et appel
 **Mesures.** Une évaluation par `SysCompiler evaluate:` coûte environ 13 millions d'instructions : analyse 2,4 M, types 6,7 M, compilation 2,6 M, installation 1,4 M. Le service en coûtait 40 000. D'où `call:with:` pour les simples appels, qui ne compile rien. Une première version de `install` qui lisait la globale par `globalNamed:` refaisait la table des 1 085 globales à chaque installation (10,8 M) : la requête 28 cherche par le nom dans le runtime.
 
 **Tests** : `SysCompileTest` (`testEvaluate`, `testCallByName`, `testSwapGlobal`), `kernelunits`, `inventory`, `lispprobes`, `runtimebrowser`, `fuzzregressions`.
+
+## Étape 10g-2 : sondes dans le dialecte
+
+**Fait.**
+- Le code d'une sonde `RuntimeProbe` s'écrit dans le dialecte du runtime : champs et filtres sont des expressions du dialecte (`Memory at: obj + 8` pour un oid, `Lisp call: 'probe-refusal' with: ctx with: meta`…) au lieu de formes Lisp (`probeCode` remplace `lispCode`).
+- Poser une sonde compile, par `SysCompiler`, un module par point (`SysProbeGcMove`, `SysProbeLookupMiss`, `SysProbeContextRefused`) : une fonction aux paramètres du point, avec le code de toutes les sondes posées sur lui. L'entrée du point (`probe-gc-move!`…) devient un saut vers cette fonction.
+- Retirer la dernière sonde d'un point remet l'instruction d'origine de son entrée : même code, mêmes comptes d'instructions qu'avant la pose.
+- Requêtes 30 et 31 du miroir (`SysRtMisc`) : `LispEnvironment instructionAt:` lit une instruction du code de la VM (`CODE_READ`), `instructionAt:put:` l'écrit (`CODE_PATCH`, qui jette le code natif). Aucune primitive nouvelle.
+
+**Pourquoi un saut à l'entrée.** Une unité de `SysCompiler` nomme ses fonctions `Module>>sélecteur`. Le renvoi d'un nom Lisp vers elles (`forward:`, `RuntimeBreakpoint`) se fait encore par un texte Lisp compilé. Les trois points de sonde sont appelés, jamais inlinés : les modules de l'objet de l'amorçage les appellent par leur nom (`testProbePointsAreCalledByTheModules`). Changer leur première instruction suffit donc, comme le faisait déjà le service pour l'ancienne entrée d'une fonction redéfinie.
+
+**Mesures** (une pose et un retrait d'une sonde sur `#lookupMiss`) : la pose coûte 50,5 millions d'instructions, contre 6,9 millions par le service Lisp. Le détail : analyse 14,5 M, types 10,5 M, le reste à la compilation et à l'installation. L'analyseur coûte 2,6 M pour un module vide et 1 à 4 M par expression : c'est le coût ordinaire de `SysCompiler`, pas celui des sondes. La pose prend environ 0,1 s de temps réel. Le retrait coûte 0,43 M, contre 0,29 M.
+
+**Reste pour 10g-3.** `RuntimeBreakpoint` et `forward:` (mise à jour par module, `SysRuntimePatch`) posent encore un renvoi ou une enveloppe en texte Lisp sur le nom de la fonction. Ils passeront au même saut d'entrée.
+
+**Tests** :
+- `RuntimeProbeTest` : `testRemoveRestoresThePoint` compare l'instruction d'entrée ; nouveaux `testProbeCode` et `testInstructionAt` ;
+- `kernelunits`, `inventory`, `runtimebrowser`, `syscompile`.

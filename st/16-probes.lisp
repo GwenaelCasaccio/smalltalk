@@ -1,9 +1,9 @@
 ;  Sondes dans le runtime (épique « runtime vivant », piste 5, #121). Un point de sonde est une
 ; fonction vide appelée à un endroit du runtime (collecte mineure, recherche des méthodes, recyclage
 ; des contextes) : inlinée, elle ne laisse aucune instruction (coût nul, comptes d'instructions
-; inchangés). RuntimeProbe (st/kernel/99-lispprobes.st) recompile le point avec le code des sondes
-; posées depuis l'image (filtres comparés à des oid, stables), puis le remet vide : ses dépendants
-; inlinés sont recompilés par le service des unités.
+; inchangés). RuntimeProbe (st/kernel/99-lispprobes.st) compile le code des sondes posées depuis
+; l'image dans le dialecte du runtime (filtres comparés à des oid, stables) et change l'entrée du
+; point en saut vers lui, puis lui rend son instruction d'origine (épique #299, étape 10g-2).
 ;  Code d'une sonde : il tourne là où est le point (pendant une collecte, dans une section critique) ;
 ; il n'alloue rien, n'envoie aucun message, ne garde aucun objet : il écrit des mots (oid, tailles,
 ; codes) dans le tampon circulaire ci-dessous, lu plus tard depuis l'image (Lisp read:). Un événement
