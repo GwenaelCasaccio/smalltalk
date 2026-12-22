@@ -513,3 +513,14 @@ Un envoi coûte de l'ordre de 5 à 10 µs virtuelles. Coût par appel, mesuré :
 | Second snapshot | 394 s | 296 s |
 
 En temps réel, mesurés seuls : `88-imagesnapshot` passe de 92 à 80 s, `88-imagesnapshotopen` de 121 à 115 s.
+
+### Vérification à l'import d'une image
+
+Sur `88-imagesnapshotopen`, l'import (213 s virtuelles) est surtout la vérification Smalltalk de l'image (`ImageVerifier`), dont 87 % dans le contrôle des champs de chaque objet (`checkObjects`, 157 s).
+- La classe de l'objet précédent est gardée avec ses informations : il n'y a plus de recherche quand elle revient.
+- Les en-têtes et le mot de classe sont lus par `word64At:`.
+- Le contrôle des champs est dans une méthode à part, `checkFieldsOf:at:size:`.
+
+`checkObjects` passe de 157 à 137 s virtuelles. Essais non gardés :
+- lire l'étiquette dans le mot entier plutôt que dans son octet : plus lent ;
+- `ST_JIT_THRESHOLD=1` (tout traduit dès le premier appel, une approximation d'une compilation d'avance) : 118 s virtuelles, mais `88-imagesnapshot` passe de 80 à 149 s réelles, à cause de la traduction de toutes les méthodes.

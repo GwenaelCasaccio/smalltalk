@@ -16,7 +16,7 @@ Error subclass: ImageVerifierDone [
  présentes, et de la classe attendue. Chaque problème a un message précis (adresse, oid, classe,
  champ). Le runtime refait à l'import les seuls contrôles qui gardent sa mémoire (88-image.lisp)."
 Object subclass: ImageVerifier [
-  | heap contract base limit starts classes problems max count formatIndex fixedIndex nameIndex thisIndex metaclassAddr nilAddr methodClass contextClass processClass symbolClass arrayClass byteArrayClass assocClass characterClass symbols methodFields contextFields processFields window wstart wend |
+  | heap contract base limit starts classes problems max count formatIndex fixedIndex nameIndex thisIndex metaclassAddr nilAddr methodClass contextClass processClass symbolClass arrayClass byteArrayClass assocClass characterClass symbols methodFields contextFields processFields window wstart wend lastClass lastInfo |
   ImageVerifier class >> on: anImageHeap [ ^self new setHeap: anImageHeap ]
   setHeap: anImageHeap [
     heap := anImageHeap. contract := heap contract.
@@ -106,7 +106,7 @@ Object subclass: ImageVerifier [
     | k m f n w |
     a + 24 > limit ifTrue: [self problem: 'image: truncated object header at ' , a printString. ^limit].
     k := self window: a size: 24.
-    m := ImageWords wordIn: window at: k + 16.
+    m := window word64At: k + 16.
     f := m \\ 4.
     f = 3 ifTrue: [self problem: (self describe: a) , ': a free block among the objects'. ^limit].
     (m // 16) \\ 8 = 0 ifFalse: [self problem: (self describe: a) , ': collector bits in its header (mark, replaced or watched)'. ^limit].
@@ -178,31 +178,24 @@ Object subclass: ImageVerifier [
   ]
   "objet en a : adresse du suivant"
   checkObjectAt: a [
-    | k m f n w c info b p x |
+    | k m f n w c info b |
     k := self window: a size: 24.
-    m := ImageWords wordIn: window at: k + 16.
+    m := window word64At: k + 16.
     f := m \\ 4. n := m // 256.
     w := f = 1 ifTrue: [n + 7 // 8] ifFalse: [n].
     f = 0 ifTrue: [k := self window: a size: 24 + (8 * n)].
-    c := ImageWords wordIn: window at: k.
-    info := self classInfoAt: c of: a.
+    c := window word64At: k.
+    "la classe de l'objet précédent revient souvent : sans recherche"
+    (c = lastClass and: [lastInfo notNil])
+      ifTrue: [info := lastInfo]
+      ifFalse: [info := self classInfoAt: c of: a. lastClass := c. lastInfo := info].
     info isNil ifFalse: [
       (info at: 1) = f ifFalse: [
         self problem: (self describe: a) , ': format ' , f printString , ', its class has format ' , (info at: 1) printString].
       (f = 0 and: [n < (info at: 2)]) ifTrue: [
         self problem: (self describe: a) , ': ' , n printString , ' fields, its class declares ' , (info at: 2) printString]].
     f = 0 ifTrue: [
-      "en ligne (un envoi coûte des centaines d'instructions de la VM) : étiquette, puis début d'objet"
-      1 to: n do: [:i |
-        p := k + 16 + (8 * i).
-        b := (window at: p) bitAnd: 7.
-        b = 0
-          ifTrue: [
-            x := window word64At: p.
-            (x >= base and: [x < limit and: [(starts at: x - base // 8 + 1) = 1]]) ifFalse: [
-              self problem: (self describe: a) , ': field ' , i printString , ' does not designate an object']]
-          ifFalse: [(b odd or: [b = 2]) ifFalse: [
-            self problem: (self describe: a) , ': field ' , i printString , ' is not a valid immediate']]].
+      self checkFieldsOf: a at: k size: n.
       c = methodClass ifTrue: [self checkMethod: a at: k size: n].
       c = contextClass ifTrue: [self checkContext: a at: k size: n].
       c = processClass ifTrue: [self checkProcess: a at: k]].
@@ -210,6 +203,22 @@ Object subclass: ImageVerifier [
       b := heap bytesAt: a.
       (symbols includes: b) ifTrue: [self problem: (self describe: a) , ': the symbol #' , b , ' appears twice'] ifFalse: [symbols add: b]].
     ^a + 24 + (8 * w)
+  ]
+  "champs de l'objet en a (en-tête à l'indice k de la fenêtre), en ligne (un envoi coûte des centaines
+   d'instructions de la VM) : étiquette, puis début d'objet ; une méthode à part, plus courte, que le
+   JIT traduit mieux que checkObjectAt: entier"
+  checkFieldsOf: a at: k size: n [
+    | p b x |
+    1 to: n do: [:i |
+      p := k + 16 + (8 * i).
+      b := (window at: p) bitAnd: 7.
+      b = 0
+        ifTrue: [
+          x := window word64At: p.
+          (x >= base and: [x < limit and: [(starts at: x - base // 8 + 1) = 1]]) ifFalse: [
+            self problem: (self describe: a) , ': field ' , i printString , ' does not designate an object']]
+        ifFalse: [(b odd or: [b = 2]) ifFalse: [
+          self problem: (self describe: a) , ': field ' , i printString , ' is not a valid immediate']]]
   ]
   "#(format champsFixes) de la classe à l'adresse c, nil (problème noté) si ce n'en est pas une"
   classInfoAt: c of: a [
