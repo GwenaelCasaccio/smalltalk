@@ -64,7 +64,7 @@ Object subclass: SystemOrganizer [
       #('80-exception' 'Noyau-Exceptions') #('81-atomic' 'Noyau-Processus') #('81-interrupt' 'Noyau-Processus') #('81-lowspace' 'Noyau-Mémoire')
       #('81-objectmirror' 'Noyau-Réflexion') #('81-proxy' 'Noyau-Réflexion') #('81-weak' 'Noyau-Mémoire') #('82-categories' 'Noyau-Réflexion') #('82-classhash' 'Noyau-Réflexion')
       #('82-datareg' 'Données-Registre') #('82-inventory' 'Noyau-Réflexion') #('82-units' 'Noyau-Réflexion') #('82-domainlocal' 'Noyau-Réflexion') #('82-reflect' 'Noyau-Réflexion') #('83-changes' 'Code-Changements') #('83-composite' 'Code-Composition')
-      #('83-delay' 'Noyau-Processus') #('83-grammar' 'Langages-Grammaires') #('84-regex' 'Texte-Regex') #('84-types' 'Types') #('84-st' 'Compilateur')
+      #('83-delay' 'Noyau-Processus') #('83-grammar' 'Langages-Grammaires') #('84-regex' 'Texte-Regex') #('84-types' 'Types') #('84-syntaxes' 'Langages-Grammaires') #('84-st' 'Compilateur')
       #('85-files' 'Système-Fichiers') #('85-optimizer' 'Compilateur-Optimiseur') #('86-files2' 'Système-Fichiers') #('86-trash' 'Système-Fichiers') #('86-date' 'Noyau-Dates')
       #('87-alias' 'Shell') #('87-profile' 'Outils-Profileur') #('88-clipboard' 'Bureau-Presse-papiers') #('88-platform' 'Système-Plateforme') #('88-image' 'Système-Images')
       #('88-i18n' 'Bureau-Traductions') #('88-jobs' 'Système-Programmes') #('88-open' 'Système-Programmes') #('88-net' 'Réseau')

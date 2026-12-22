@@ -47,8 +47,13 @@ printf 'Eval [ Transcript show: SysRuntime objectText ]\n' > "$tmp/runtime.st"
 # objet de transition est fait avec ces fonctions en Lisp (ST_BOOT_RELINK=1), puis l'objet définitif
 # par le système démarré sur lui (l'objet dépend de la disposition du runtime qui le fait : pas de
 # l'étage 0)
+# le système sur l'objet du runtime en place ne démarre plus sur le nouvel objet du noyau (le noyau
+# compte sur un changement du runtime, étape 10h-3) : objet de transition fait par l'étage 0
 if ! ./target/release/st --no-image "$tmp/runtime.st" > "$tmp/runtime.sysobj" 2> "$tmp/runtime.err"; then
-  ST_BOOT_RELINK=1 ./target/release/st --no-image "$tmp/runtime.st" > "$tmp/runtime.sysobj"
+  if ! ST_BOOT_RELINK=1 ./target/release/st --no-image "$tmp/runtime.st" > "$tmp/runtime.sysobj" 2>> "$tmp/runtime.err"; then
+    echo "objet du runtime de transition : étage 0"
+    ST_BOOT_LISP=1 ./target/release/st --no-image "$tmp/runtime.st" > "$tmp/runtime.sysobj"
+  fi
   head -c 9 "$tmp/runtime.sysobj" | grep -q "sysobj 1" || { head -5 "$tmp/runtime.sysobj"; exit 1; }
   cp "$tmp/runtime.sysobj" st/boot/runtime.sysobj
   cargo build -q --release --bin st

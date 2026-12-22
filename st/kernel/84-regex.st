@@ -89,7 +89,6 @@ elem(first) = "\\" :c -> [self setEscape: c value]
     ^{c. c}
   ]
 ]
-Eval [ RegexGrammar compileGrammar ]
 
 Object subclass: Regex [
   | source alts ignoreCase |
