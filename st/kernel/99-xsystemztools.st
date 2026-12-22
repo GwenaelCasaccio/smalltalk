@@ -217,14 +217,14 @@ Object subclass: RuntimeBreakpoint [
     st at: #nextId put: id + 1.
     (st at: #probes) add: self.
     self load: self wrapperText.
-    LispEnvironment runtime evaluate: '(run-retune!)'
+    LispEnvironment runtime call: 'run-retune!'
   ]
   "lit les passages en attente, puis la fonction revient au renvoi vers sa version compilée"
   remove [
     self isInstalled ifFalse: [^self].
     RuntimeProbe drain.
     self load: self forwarderText.
-    LispEnvironment runtime evaluate: '(run-retune!)'.
+    LispEnvironment runtime call: 'run-retune!'.
     (RuntimeProbe state at: #probes) remove: self ifAbsent: [nil].
     id := nil
   ]
@@ -266,7 +266,7 @@ Object subclass: RuntimeBreakpointHit [
     ^caller
   ]
   "ligne de l'appel dans le source de l'appelante (module ou fichier Lisp ; 0 si inconnue)"
-  line [ ^line ifNil: [line := LispEnvironment runtime evaluate: '(dbg-line-at ' , self callerAddress printString , ')'] ]
+  line [ ^line ifNil: [line := LispEnvironment runtime call: 'dbg-line-at' with: {self callerAddress}] ]
   "le texte de cette ligne, pour une appelante servie par un module"
   sourceLine [
     | lines |

@@ -282,4 +282,38 @@ SysModule subclass: SysCtl [
       #(#jump 4) #(#label 4) #(#push 1) #(#jf 5) #(#push 0) #(#jf 6) #(#ret 1) #(#jump 7) #(#label 5))) asArray)
       to equal: #(#(#storeLocal 2) #(#label 4) #(#jump 6) #(#ret 1) #(#label 5))
   ]
+  "évaluation dans le dialecte, sans le Lisp ni le service (épique #299, étape 10g) : le corps d'une
+   méthode, sa valeur rendue par ^ ; un nom inconnu ou un problème de types est refusé"
+  testEvaluate [
+    (self expect: (SysCompiler evaluate: '^3 + 4')) to equal: 7.
+    (self expect: (SysCompiler evaluate: '| t | t := 5. ^t * t - 1')) to equal: 24.
+    (self expect: (SysCompiler evaluate: '^Lisp call: ''heap-verify''')) to equal: 0.
+    (self expect: (SysCompiler evaluate: '^' , SmallInteger maxVal printString)) to equal: SmallInteger maxVal.
+    (self expect: (SysCompiler evaluate: '^-1')) to equal: -1.
+    (self expect: [SysCompiler evaluate: '^x + 1']) to raise: Error.
+    "redéfinie à chaque fois : la seconde rend sa propre valeur"
+    (self expect: (SysCompiler evaluate: '^1')) to equal: 1.
+    (self expect: (SysCompiler evaluate: '^2')) to equal: 2
+  ]
+  "appel d'une fonction du runtime par son nom, sans compilation (requête 29 du miroir)"
+  testCallByName [
+    (self expect: (Lisp call: 'heap-verify')) to equal: 0.
+    (self expect: (Lisp call: 'int-val' with: #(15))) to equal: 7.
+    (self expect: [Lisp call: 'heap-verify' with: #(1)]) to raise: LispError.
+    (self expect: [Lisp call: 'pas-une-fonction']) to raise: LispError.
+    (self expect: [Lisp call: 'int-val' with: #('x')]) to raise: LispError
+  ]
+  "écriture d'une globale par son nom, l'ancienne valeur rendue (requête 28) ; une globale pliée,
+   lue comme une constante, n'est pas écrite"
+  testSwapGlobal [
+    | old folded |
+    old := Lisp swapGlobal: 'stjit-threshold' with: 123.
+    [(self expect: (Lisp globalNamed: 'stjit-threshold') value) to equal: 123.
+     (self expect: (Lisp swapGlobal: 'stjit-threshold' with: old)) to equal: 123]
+      ensure: [(Lisp globalNamed: 'stjit-threshold') value = 123 ifTrue: [Lisp swapGlobal: 'stjit-threshold' with: old]].
+    (self expect: (Lisp globalNamed: 'stjit-threshold') value) to equal: old.
+    (self expect: [Lisp swapGlobal: 'pas-une-globale' with: 1]) to raise: LispError.
+    folded := Lisp globals detect: [:g | g isFolded] ifNone: [nil].
+    folded isNil ifFalse: [(self expect: [Lisp swapGlobal: folded name with: 1]) to raise: LispError]
+  ]
 ]
