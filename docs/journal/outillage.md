@@ -100,6 +100,17 @@ Mesures sous `ST_GC_VERIFY=1 ST_GC_YOUNG=65536` (4 fils, local) : programmes 317
 - `88-imagesnapshot.st` est coupé en deux programmes indépendants (`88-imagesnapshotopen.st` : snapshot ouvert, changé, repris) : 35 et 36 min au lieu de 64.
 - `testRuntimeSchedAgreesWithTheLisp` (`syslisp.st`) attendait ses cinq délais par une attente fixe de 20 ms : le compte dépendait du rythme, donc de ce qui tournait avant dans la VM (4 au lieu de 5 dans une part). Il les attend maintenant par un sémaphore.
 - `variantes.yml` : quatre parts (`ST_SHARD=k/4`, `cargo test … smalltalk_`) et un job pour le reste (`-- --skip smalltalk_`). Simulation sur les durées mesurées : 38, 35, 30 et 29 min, bornées par `88-imagecommand.st` (38 min, un seul enchaînement : sauvegarde, image N-1 fabriquée, migration, démarrage), au lieu de 1 h 45.
+- Durées de la CI : chaque part écrit les siennes (`ST_SHARD_TIMES`), les imprime triées (étape « durées des unités ») et les publie (artefact `shard-times-k`). `tests/shard-times.txt` est refait d'après le premier run (parts 1 à 3 ; la part 4 annulée).
+  - Les durées de la CI valent environ 1,9 fois celles de la table d'avant, mesurées en local. Les 129 unités sans mesure (part 4) ont été mises à cette échelle.
+  - Charges des parts (somme des durées, en secondes), avec les durées de la CI :
+
+    | Parts | 1 | 2 | 3 | 4 |
+    |---|---|---|---|---|
+    | Anciennes | 14 163 | 9 005 | 12 030 | 12 432 |
+    | Nouvelles | 11 907 | 11 907 | 11 907 | 11 907 |
+
+  - Les jobs avaient pris 25, 44, 50 et 49 min ; la part la plus longue devrait perdre environ 16 %.
+  - Les artefacts ne se téléchargent pas depuis une session dont le réseau n'autorise pas le stockage de GitHub : les durées se relisent alors dans le journal du job.
 
 Échecs déjà présents sous cette variante, vus en CI avant ce changement et dans la mesure : `calendar.st` (délais et vues de `AgendaToolTest`), délais de `syslisp.st` (`testRuntimeGcAgreesWithTheLisp`), sortie de `88-vathostile.st`, délai de `kernelunits.st`.
 
