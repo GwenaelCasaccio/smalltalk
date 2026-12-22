@@ -47,12 +47,13 @@ Object subclass: SysRuntimePatch [
   ]
   "le module réduit à la méthode et aux fonctions qu'elle atteint"
   source [
-    | src m keep header cuts |
+    | src p m keep header cuts |
     source notNil ifTrue: [^source].
     src := self replacedSource.
-    m := (SysAnalyzer analyze: src) moduleNamed: moduleName.
+    p := SysAnalyzer analyze: src.
+    m := p moduleNamed: moduleName.
     (m functionAt: self selector) lispName isNil ifTrue: [^SysCompileError new signal: 'le nouveau texte de ' , self printString , ' doit garder son pragma <lisp:>'].
-    keep := SysCompiler new reachableFrom: (m functionAt: self selector) in: m.
+    keep := SysCompiler new reachableFrom: (m functionAt: self selector) in: m program: p.
     header := moduleName , ' class >> '.
     cuts := ((m functions values reject: [:f | keep includes: f]) collect: [:f | | start |
       start := f node start - header size.
@@ -77,17 +78,17 @@ Object subclass: SysRuntimePatch [
 
 SysCompiler extend [
   "les fonctions du module m atteintes depuis f par ses appels (f comprise), et ses constantes et
-   expansions (l'analyse les plie en littéraux : l'arbre ne les appelle pas, le texte si)"
-  reachableFrom: f in: m [
+   expansions (l'analyse les plie en littéraux : l'arbre ne les appelle pas, le texte si) ; aProgram :
+   le programme analysé (avec les modules inclus, dont les fonctions ne sont pas gardées)"
+  reachableFrom: f in: m program: aProgram [
     | seen todo |
-    program := SysProgram source: ''.
-    program modules at: m name put: m.
+    program := aProgram.
     seen := OrderedCollection with: f.
     m functions do: [:g | ((g isConstant or: [g isExpand]) and: [(seen includes: g) not]) ifTrue: [seen add: g]].
     todo := seen copy.
     [todo isEmpty] whileFalse: [
       ((self scanOf: todo removeFirst) at: 3) do: [:g |
-        (seen includes: g) ifFalse: [seen add: g. todo add: g]]].
+        (g module == m and: [(seen includes: g) not]) ifTrue: [seen add: g. todo add: g]]].
     ^seen
   ]
   "le nom Lisp de f devient le renvoi vers la version que ce compilateur a installée"
@@ -98,5 +99,5 @@ SysCompiler extend [
   ]
 ]
 
-"requires: Array Dictionary Object OrderedCollection SysAnalyzer SysCompileError SysCompiler SysProgram
+"requires: Array Dictionary Object OrderedCollection SysAnalyzer SysCompileError SysCompiler
   SysRuntime"

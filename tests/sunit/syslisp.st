@@ -216,7 +216,7 @@ TestCase subclass: SysLispTest [
     <timeout: 3600000>
     | c defs before booted other name |
     c := self runtime.
-    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect #SysRtWorld #SysRtSched #SysRtInterp #SysRtJit #SysRtGc #SysRtMisc).
+    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect #SysRtWorld #SysRtSched #SysRtInterp #SysRtJit #SysRtGc #SysRtMisc #SysRtBase).
     booted := SysRuntime isBooted.
     other := booted ifTrue: [#lisp] ifFalse: [#smalltalk].
     SysRuntime moduleNames do: [:m | (self expect: m -> (c modeOf: m)) to equal: m -> (booted ifTrue: [#smalltalk] ifFalse: [#lisp])].
@@ -805,6 +805,27 @@ TestCase subclass: SysLispTest [
     c := SysCompiler new.
     c compile: src named: #SysTrInv.
     (self expect: (c invariantDependents at: 'inv-no-profiler') asArray) to equal: #('tl-inv')
+  ]
+  "un module qui appelle SysRtBase l'inclut : une petite fonction est inlinée, une autre appelée par
+   son nom Lisp (servie par l'objet de SysRtBase), jamais recompilée avec lui (étape 10e)"
+  testBaseModuleIsIncluded [
+    | o |
+    o := SysCompiler new objectOf: 'SysModule subclass: SysTrInc [
+  SysTrInc class >> first: v [ ^SysRtBase vecGet: v i: 0 ]
+  SysTrInc class >> grow: h [ SysRtBase hashGrow: h. ^0 ]
+]' named: #SysTrInc.
+    (self expect: (o includesSubstring: 'call hash-grow! 1')) to beTrue.
+    (self expect: (o includesSubstring: 'vec-get')) to beFalse.
+    (self expect: (o includesSubstring: 'SysRtBase>>')) to beFalse.
+    (self expect: (o includesSubstring: 'function SysRtBase')) to beFalse
+  ]
+  "(sizeof s) : la taille de la structure du Lisp, un littéral (prélude, étape 10e)"
+  testSizeofIsALiteral [
+    | src |
+    src := (SysLispTranslator translateSource: '(define (tl-sz) (sizeof vec))' module: #SysTrSz) source.
+    (self expect: (src includesSubstring: '^24')) to beTrue.
+    (self expect: ([SysLispTranslator translateSource: '(define (tl-sz) (sizeof zork))' module: #SysTrSz. nil]
+      on: SysLispError do: [:e | e return: e messageText]) notNil) to beTrue
   ]
   "--- refus : une forme non traduite est désignée, jamais traduite à moitié"
   testRefusals [

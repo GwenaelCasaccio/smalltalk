@@ -606,6 +606,11 @@ Object subclass: SysLispTranslator [
     h == #not ifTrue: [^{#not. self resolve: args first}].
     h == #return ifTrue: [^{#ret. args isEmpty ifTrue: [{#lit. 0}] ifFalse: [self resolve: args first]}].
     h == #case ifTrue: [^self case: x].
+    "(sizeof s) : taille en octets de la structure s du Lisp, un littéral"
+    h == #sizeof ifTrue: [ | st |
+      st := (args size = 1 and: [args first isSymbol]) ifTrue: [lispEnv structNamed: args first asString].
+      st isNil ifTrue: [^self refuse: x because: 'structure inconnue'].
+      ^{#lit. st size}].
     h == #trap ifTrue: [(args size = 1 and: [args first isInteger]) ifFalse: [^self refuse: x because: 'trap demande un entier littéral']. ^{#trap. args first}].
     h == #call ifTrue: [^self indirect: x].
     (#(#'+?' #'-?' #'*?') includes: h) ifTrue: [
