@@ -1043,3 +1043,26 @@ La ligne de base des bancs est réécrite pour cette raison, d'après les mesure
 - programmes `43-*`, `4*` et `6*` en voie 3 au seuil 1 (le tampon des noms hors de la table débordait à la première traduction d'une grande méthode dans un conteneur : il s'étend maintenant par morceaux) ;
 - lint ;
 - le reste passe à la CI.
+
+## Étape 10f-3 (#310) : traduction sans texte ni service
+
+**Fait.** Le JIT des méthodes ne passe plus par le service de compilation de la VM (op 66) ni par un texte :
+- le générateur (`sj:`, `sjn:` et leur Lisp, qui sert encore les petites fonctions du générateur) ne nourrit que le flot de jetons de `SysRtAsm` ; `stjit-buf` n'est plus écrit par le module ;
+- la traduction est toujours celle de l'émetteur direct (`stjit-asm-run`) ; un texte qu'il refuse laisse la méthode à l'interpréteur (`stjit-fail!`, compté dans `stjit-asm-refused`) au lieu de passer par le service ;
+- le texte n'est gardé, par `SysRtAsm` lui-même (`Txt`, `stjit-asm-text`), que pour la vérification (voies 2 et 3) et la mise au point (`stjit-dump`) ; le point de retour du générateur (`stjit-asm-mark`) note alors aussi la longueur du texte ;
+- en voie 2 ou 3, la traduction du service est faite en plus sur ce texte, sous `CLOCK_HIDE`, et comparée à celle de l'émetteur direct (`stjit-asm-verify`) : l'oracle du job `jit` de la CI reste entier. `stjit-unit!` (seul appel à l'op 66) ne sert plus qu'à cela et au `stjit-compile!` en Lisp de l'amorce ; ses tampons (`stjit-args`, `stjit-strs`) sont faits à son premier appel ;
+- le `stjit-compile!` en Lisp de l'amorce garde son texte (`stjit-text`, posée le temps de son générateur) et le service.
+
+**Écart avec le plan.** Le générateur ne construit pas les nœuds lui-même : il garde ses fragments, découpés une fois en jetons (10f-2). La lecture des jetons reste ; seuls le texte et le service disparaissent du chemin ordinaire.
+
+**Piège.** Les petites fonctions du générateur (`sj!`, `sjn!`, `sj-flush1!`, `sj-flush!` et une cinquantaine d'autres) restent servies par leur Lisp au lien de l'objet, et `stjit-unit!` aussi : un tampon que le module ne fait plus doit l'être aussi dans le Lisp (sinon le Lisp écrit au tampon d'adresse 0 et abîme la mémoire basse, `mfree-heads` d'abord). Les nouvelles amorces ont des noms neufs (`stjit-asm-run`, `stjit-asm-verify`) : l'objet en place, qui appelle les anciennes avec d'autres arités, se relie encore pendant la régénération.
+
+**Temps virtuel.** L'appel de l'émetteur direct (`stjit-asm-run`) reste sous `CLOCK_HIDE`, comme en 10f-2 : une traduction n'entame ni le temps virtuel, ni les tranches, ni les budgets ; ses instructions restent comptées.
+
+**Bancs** (instructions par unité, `bench/run.sh`, 10f-2 à la CI → 10f-3) : loop 345 → 343, numbers 42 692 → 42 642, ocollection 1 611 → 1 648 (aucun texte refusé, aucun échec : l'optimiseur adaptatif du banc réagit à un rythme différent ; sous le seuil de 3 %).
+
+**Tests** :
+- programmes `43-stjit-asm`, `15-gcsteps`, `60-datareg`, `87-profiler`, `37-karatsuba`, `99-vmworld`, `89-replica`, `72-billed`, `30-process-transcript`, `89-reflector` en voie 3 au seuil 1 ;
+- `43-stjit-asm` par défaut ;
+- lint ;
+- le reste passe à la CI.

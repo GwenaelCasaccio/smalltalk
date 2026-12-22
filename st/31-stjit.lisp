@@ -72,10 +72,11 @@
 (define stjit-compiled 0)
 ; mise au point : chemin d'un fichier où ajouter le texte de chaque méthode compilée (0 : aucun)
 (define stjit-dump 0)
-; voie de la traduction (SysRtJit stjitCompile:) : 0 service de la VM (op 66), 1 émetteur direct
-; (SysRtAsm, st/kernel/99-xsystemzruntime.st ; voie par défaut, le service en repli d'un texte refusé), 2 les deux comparés (stjit-asm-diffs : traductions
-; différentes ; stjit-asm-refused : textes que l'émetteur direct refuse), 3 de même, arrêt au premier
-; écart (harnais : ST_JIT_EMIT)
+; voie de la traduction (SysRtJit stjitCompile:) : 0 ou 1 émetteur direct (SysRtAsm,
+; st/kernel/99-xsystemzruntime.st ; un texte refusé laisse la méthode à l'interpréteur), 2 la
+; traduction du service de la VM (op 66) faite en plus et comparée (stjit-asm-diffs : traductions
+; différentes ; stjit-asm-refused : textes refusés), 3 de même, arrêt au premier écart (harnais :
+; ST_JIT_EMIT). Le Lisp ci-dessous (amorce) passe toujours par le service
 (define stjit-emit 1)
 (define stjit-asm-diffs 0)
 (define stjit-asm-refused 0)
@@ -83,9 +84,10 @@
 ; traduction du service (1 même code, 0 différent, -1 refusé). Le Lisp n'a pas d'émetteur direct :
 ; ces amorces refusent tout, le module SysRtAsm les remplace (return : pas inlinables, sinon le
 ; lien de l'objet de l'amorçage les garderait en Lisp)
-(define (stjit-asm-unit src n) (return -1))
-(define (stjit-asm-check src n e) (return -1))
-; flot de jetons de l'émetteur direct, écrit avec le texte (SysRtJit sj:, sjn:)
+(define (stjit-asm-run) (return -1))
+(define (stjit-asm-verify e) (return -1))
+(define (stjit-asm-text) (return 0))
+; flot de jetons de l'émetteur direct (SysRtJit sj:, sjn: ; begin : 0 coupé, 1 jetons, 2 jetons et texte)
 (define (stjit-asm-begin on) (return 0))
 (define (stjit-asm-frag s) (return 0))
 (define (stjit-asm-num n) (return 0))
@@ -93,6 +95,7 @@
 (define (stjit-asm-rewind m) (return 0))
 (define stjit-failures 0)
 (define stjit-buf 0)
+(define stjit-text 0)
 (define stjit-args 0)
 (define stjit-strs 0)
 (define stjit-lits 0)
@@ -369,9 +372,11 @@
   (set! ip-sp sp)
   (must-be-boolean! v pc))
 
-; texte de la traduction, et flot de jetons de l'émetteur direct quand il sert (SysRtAsm)
-(define (sj! s) (if stjit-emit (stjit-asm-frag s)) (sb-puts! stjit-buf s))
-(define (sjn! n) (if stjit-emit (stjit-asm-num n)) (sb-int! stjit-buf n))
+; fragment de la traduction : au flot de jetons de l'émetteur direct (SysRtAsm, qui en garde le
+; texte s'il le faut), et au texte de stjit-buf pour le stjit-compile! en Lisp de l'amorce
+; (stjit-text), seul à passer par le service
+(define (sj! s) (stjit-asm-frag s) (if stjit-text (sb-puts! stjit-buf s)))
+(define (sjn! n) (stjit-asm-num n) (if stjit-text (sb-int! stjit-buf n)))
 
 ; --- pile symbolique du bloc en cours : genre et argument de chaque case (genre 0 : la valeur est
 ; dans le contexte) ; les autres genres sont des valeurs qu'aucun bytecode avant leur usage ne peut
@@ -1233,6 +1238,7 @@
     (set! stjit-lits (oop-at m m-lits))
     (sb-reset! stjit-buf)
     (stjit-asm-begin 0)
+    (set! stjit-text 1)
     (sj! "(define (stjit-f") (sjn! stjit-compiled)
     (set! stjit-sites 0)
     ; blocs atteignables et régions des boucles d'abord (les locaux de l'en-tête en dépendent)
@@ -1251,6 +1257,7 @@
     (sj! "        (if (not q) (begin (set! ip-pc pc) (return p)))\n      (set! p 1)\n      (if (irq-wanted) (begin (set! ip-pc pc) (sti) (cli) (if (!= ip-ctx c0) (return 1)))))\n    0))\nstjit-f")
     (sjn! stjit-compiled)
     (sj! "\n")
+    (set! stjit-text 0)
     (if stjit-dump (sys 13 stjit-dump (strlen stjit-dump) (sb-str stjit-buf) (sb-len stjit-buf)))
     (set! e (stjit-unit! (sb-str stjit-buf) (sb-len stjit-buf)))
     (if (< e 0)
@@ -1289,7 +1296,10 @@
 ; LISP_COMPILE de l'unité (sans chaîne : tampon de 64 octets) ; ligne 0 = code seulement, rien
 ; dans les métadonnées de débogage (les outils du Lisp ne voient pas les méthodes traduites, qui ne
 ; changent donc pas sous leurs yeux) ; entrée de l'initialisation ou -1
+; service de compilation de la VM : le stjit-compile! en Lisp de l'amorce, et la vérification de
+; l'émetteur direct (voies 2 et 3 de stjit-emit) ; tampons faits au premier appel
 (define (stjit-unit! src n)
+  (if (= stjit-args 0) (begin (set! stjit-args (sb-new)) (set! stjit-strs (xmalloc 64))))
   (sb-reset! stjit-args)
   (sb-int! stjit-args stjit-strs)
   (sb-puts! stjit-args " 64 0 (stjit)")
