@@ -85,4 +85,13 @@ TestCase subclass: FuzzRegressionTest [
       font := Font face: f size: 11.
       0 to: (f numGlyphs min: 5) - 1 do: [:g | font glyph: g]]) to raise: FontError
   ]
+  "cible ics : un UID échappé (\;) était relu tel quel, et chaque réécriture doublait les \"
+  testICalendarUidEscapesRoundTrip [
+    | nl c t |
+    nl := String with: (Character value: 10).
+    c := EventCalendar fromICalendar: 'BEGIN:VCALENDAR' , nl , 'BEGIN:VEVENT' , nl , 'UID:;' , nl , 'DTSTART:20260131' , nl , 'END:VEVENT' , nl , 'END:VCALENDAR'.
+    t := c asICalendar.
+    (self expect: (EventCalendar fromICalendar: t) asICalendar) to equal: t.
+    (self expect: (EventCalendar fromICalendar: t) events first uid) to equal: ';'
+  ]
 ]

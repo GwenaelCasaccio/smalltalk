@@ -45,7 +45,8 @@ Eval [
   "interrompre depuis le vat : servi par la capacité du vat (le processus du vat abandonne son attente)"
   (v newProcess: [r := try value: [(Vat current processMirrors detect: [:x | x status == #waiting]) interrupt. #ok]. done signal]) resume.
   done wait. r printNl.
-  Processor yield.
+  "le processus interrompu finit : attendu par une boucle bornée, pas par un seul yield"
+  100 timesRepeat: [v processMirrors isEmpty ifFalse: [Processor yield]].
   (v processMirrors collect: [:x | x status]) printNl.
   "sans la capacité (miroir fabriqué dans le vat) : refusé"
   (v newProcess: [| q | q := [s wait] fork. Processor yield. r := try value: [(ProcessMirror on: q vat: Vat current capability: nil) interrupt. #ok]. done signal]) resume.
