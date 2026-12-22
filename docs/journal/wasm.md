@@ -51,3 +51,15 @@ Tests sous Node : `web-smoke`, `worker-smoke` (conteneurs) et `display-smoke` (�
 **Image à 64 Mo** : l'empreinte de l'image contient la taille du tas, donc l'image de la page, écrite à 32 Mo, n'était pas reprise à 64 Mo : `?gui=native` rechargeait le noyau depuis ses sources (≈ 23 s dans Chromium avant le bureau peint, contre 1,7 s à 32 Mo). `wasm/web-image.mjs` prend maintenant la taille du tas ; `build-web.sh` fait `st.img` (32 Mo : tests sous Node, `?heap=32`) et `st-64.img` (la page) ; le Worker télécharge celle de son tas (`st-<N>.img.gz`, `st.img.gz` pour 32). Même taille compressée (≈ 10,4 Mo) ; `pages.yml` et `release.yml` publient les deux.
 
 **Mesures** (Chromium, page servie en local) : bureau peint 1,9 s après le chargement à l'échelle 1, 1,6 s à l'échelle 2 (au lieu de ≈ 23 s) ; Ctrl-Q montre le terminal et le bouton, le bouton rouvre le bureau. `display-smoke` et `web-smoke` passent.
+
+## Tas de la page qui grandit (2026-12-21)
+
+**Demande** : le bureau de la page manquait de mémoire (tas fixe de 64 Mo).
+
+**Cause** : la page réservait les deux blocs du tas à leur taille de départ (`compile_program`), sans tas maximal (élément 8 des réglages de démarrage, `--heap-max` de la CLI). Le réserver plus grand aurait coûté pour de bon : sans la feature `native`, la mémoire de la VM était un `vec![0u8; n]`, et `calloc` met toute la zone à zéro, donc prend toutes ses pages. Mesure sous Node (programme d'essai wasm32-wasip1) : 256 Mo réservés par `vec!` occupent 308 Mo de mémoire réelle, contre 47 Mo par `memory.grow`, dont les pages neuves sont à zéro et ne sont prises qu'à l'écriture.
+
+**Changements** :
+- `src/memory.rs` : sans `native`, la mémoire est un `pages::Pages` ; sous wasm32, à partir de 16 Mo, elle vient directement de `memory.grow`. Une telle zone ne se rend pas à la mémoire wasm : rendue, elle va dans une liste et resert, remise à zéro, à la mémoire suivante qui y tient.
+- `web/src/lib.rs` : tas maximal `heap_max_bytes` = 8 fois le tas de départ, 512 Mo au plus. La mémoire Lisp réserve les deux blocs à cette taille, l'ancien tas grandit par `heap-grow!` comme dans la CLI, et l'empreinte de l'image comprend le tas maximal. Les conteneurs, qui prennent le même programme, ont la même réserve, payée de la même façon.
+
+**Mesures** (Node, `st-64.img`) : démarrage 1,9 s, processus de 413 Mo (≈ 434 Mo avant, avec un tas fixe de 64 Mo) ; 150 Mo d'objets gardés dans un tas parti de 64 Mo (refusé avant), processus de 578 Mo. `display-smoke`, `web-smoke`, `worker-smoke` passent ; la page dans Chromium peint le bureau en 2,7 s.

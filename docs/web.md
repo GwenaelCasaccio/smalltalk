@@ -149,7 +149,7 @@ Smalltalk dans la VM WASM : mêmes pixels que la fenêtre native (empreintes ég
 
 Mesures et limites :
 
-- **Tas** : l'image de l'écran est un objet du tas (1280 × 800 pixels : 4 Mo, 16 Mo à l'échelle 2), d'où un tas de 64 Mo par défaut ; `?heap=N` choisit, 32 au moins (seuls 32 et 64 ont une image : une autre taille charge le noyau depuis ses sources, ≈ 20 s).
+- **Tas** : l'image de l'écran est un objet du tas (1280 × 800 pixels : 4 Mo, 16 Mo à l'échelle 2), d'où un tas de 64 Mo par défaut, qui grandit à la demande jusqu'à 8 fois sa taille de départ, 512 Mo au plus : la réserve ne coûte que les pages écrites (mémoire de la VM prise par `memory.grow`) ; `?heap=N` choisit le tas de départ, 32 au moins (seuls 32 et 64 ont une image : une autre taille charge le noyau depuis ses sources, ≈ 20 s).
 - **Pixels** : la page compte en pixels de l'écran (`devicePixelRatio` arrondi).
 - **Première image** : l'image de la page emporte les caches du rendu natif (glyphes, icônes, décorations), remplis aux échelles 1 et 2 avant d'être écrite (`Platform>>warmUpImage`, `st/kernel/99-zzwarmup.st`). Sans eux, la première image du bureau prenait ≈ 10 s sous Node à 1280 × 800, faute de JIT des méthodes ; avec eux, ≈ 0,9 s, et ≈ 2 s dans Chromium entre le chargement de la page et le bureau peint (1,6 à 1,9 s, échelles 1 et 2). Avant `st-64.img`, le tas de 64 Mo ne reprenait pas l'image écrite à 32 Mo : ≈ 23 s. Les images suivantes ne repeignent que ce qui change.
 - **Coût** : l'image passe de 5,6 à 6,4 Mo compressée, et le noyau vivant de ≈ 13 à ≈ 16 Mo. Il ne tient donc plus dans 16 Mo, d'où le tas de 32 Mo.
@@ -188,4 +188,4 @@ Exécuteur des tests : `CARGO_TARGET_WASM32_WASIP1_RUNNER="node --no-warnings $P
 - Une primitive longue bloque son Worker (comme la CLI bloque sa VM).
 - Pas de programmes (`run`, jobs) ni de vrai système de fichiers : ceux de `MemFs` (simulés).
 - Le menu « Coller » du bureau ne lit pas le presse-papiers du navigateur (Ctrl-V, si).
-- Mémoire : chaque conteneur réserve la mémoire de la VM copiée, avec le même tas que la page (il part d'un instantané de sa mémoire). La mémoire WASM d'une VM est ≈ 2 fois son tas plus ≈ 130 Mo (32 Mo de mémoire Lisp en plus des deux blocs du tas, plus le pic du démarrage : compilation du programme, copie de l'image). Sous Node, un processus avec une VM occupe ≈ 360 Mo à 32 Mo de tas, et ≈ 430 Mo à 64.
+- Mémoire : chaque conteneur réserve la mémoire de la VM copiée, avec le même tas que la page (il part d'un instantané de sa mémoire). La mémoire WASM réservée d'une VM est ≈ 2 fois son tas maximal plus ≈ 130 Mo, dont seules les pages écrites sont prises (32 Mo de mémoire Lisp en plus des deux blocs du tas, plus le pic du démarrage : compilation du programme, copie de l'image). Sous Node, un processus avec une VM occupe ≈ 360 Mo à 32 Mo de tas, et ≈ 430 Mo à 64.

@@ -69,8 +69,9 @@ Eval [
   '--- dans un conteneur : ce qui épuiserait le tas partagé' displayNl.
   w := VmWorld new.
   "le tableau qui ne tient plus est refusé (erreur ordinaire, la promesse est rompue) : le conteneur
-   survit, quel que soit le moment des collectes"
-  (try value: [w evaluate: '| v | v := Vat light: ''mem''. (v evaluate: ''| c | c := OrderedCollection new. [c add: (Array new: 100000)] repeat'') waitMs: 60000' timeoutMs: 60000]) displayNl.
+   survit, quel que soit le moment des collectes ; avec un eden de 64 Ko et la vérification du tas
+   (ST_GC_YOUNG, ST_GC_VERIFY), remplir le tas prend plus de 60 s de temps virtuel : délai large"
+  (try value: [w evaluate: '| v | v := Vat light: ''mem''. (v evaluate: ''| c | c := OrderedCollection new. [c add: (Array new: 100000)] repeat'') waitMs: 300000' timeoutMs: 300000]) displayNl.
   {w isAlive. w deathReason} printNl.
   w := VmWorld new.
   "récursion sans fin : le tas se remplit de contextes vivants ; ≈ 12 s de temps virtuel, ≈ 80 s avec

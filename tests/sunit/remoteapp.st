@@ -88,6 +88,14 @@ TestCase subclass: RemoteAppTest [
     [desktop windows size = n or: [t > 1000]] whileFalse: [(Delay forMilliseconds: 10) wait. t := t + 1]
   ]
   screenText [ desktop invalidate. desktop drawDamaged. ^desktop screen text ]
+  "le texte attendu à l'écran, attendu (borné) : après une relance, la première image de la fenêtre
+   (isIdle) peut arriver avant le contenu de l'application"
+  waitScreen: aString [
+    | t |
+    t := 0.
+    [(self screenText includesSubstring: aString) or: [t > 1000]] whileFalse: [(Delay forMilliseconds: 10) wait. t := t + 1].
+    ^self screenText includesSubstring: aString
+  ]
   window [ ^desktop windows first ]
   testOpensARemoteWindow [
     (self expect: desktop windows size) to equal: 1.
@@ -203,7 +211,7 @@ TestCase subclass: RemoteAppTest [
      (self expect: other == app) to beFalse.
      (self expect: other isRemoteAlive) to beTrue.
      (self expect: (other waitIdle: 10000)) to beTrue.
-     (self expect: (self screenText includesSubstring: 'n=0')) to beTrue] ensure: [other forceQuit]
+     (self expect: (self waitScreen: 'n=0')) to beTrue] ensure: [other forceQuit]
   ]
   "placement #vm (ou préréglage container) : launchIn: (lanceur, menus) lance dans une VM"
   testPlacementVm [

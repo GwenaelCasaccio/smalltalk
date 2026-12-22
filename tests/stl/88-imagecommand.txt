@@ -2,9 +2,9 @@ save: (0 OrderedCollection ('saved /cmd/a.stimage' ) )
 verify: (0 OrderedCollection ('ok' ) )
 unknown: 1 OrderedCollection ('usage: st [FICHIERS.st] image COMMANDE' )
 policy: (#direct #migrate #refuse )
-old contract: 2
+old contract: 3
 migrate: 0
-  from contract 2 schema 0 to contract 3
+  from contract 3 schema 0 to contract 4
   translated code
   rehashed tables
   objects

@@ -1,8 +1,101 @@
 #[cfg(feature = "native")]
 use memmap2::MmapMut;
 #[cfg(not(feature = "native"))]
-/// Sans la feature `native` (wasm32) : un tableau d'octets ordinaire.
-type MmapMut = Vec<u8>;
+/// Sans la feature `native` (wasm32) : des octets ordinaires, pris à l'écriture pour une grande
+/// mémoire sous wasm32 (`pages`).
+type MmapMut = pages::Pages;
+
+/// Mémoire d'une VM sans la feature `native`. Un `vec![0; n]` passe par `calloc`, qui met toute la
+/// zone à zéro et prend donc toutes ses pages (sous Node, 308 Mo de mémoire réelle pour 256 Mo
+/// réservés) ; sous wasm32, une grande mémoire est prise directement par `memory.grow`, dont les
+/// pages neuves sont à zéro et ne sont prises qu'à la première écriture (47 Mo pour les mêmes
+/// 256 Mo) : la page réserve un tas maximal sans le payer. Une zone de `memory.grow` ne se rend
+/// pas à la mémoire wasm : rendue, elle va dans une liste et resert (remise à zéro) à la mémoire
+/// suivante qui y tient.
+#[cfg(not(feature = "native"))]
+mod pages {
+    /// Taille à partir de laquelle la mémoire vient de `memory.grow` (sous wasm32).
+    #[cfg(target_arch = "wasm32")]
+    const GROW_MIN: usize = 16 << 20;
+
+    pub enum Pages {
+        Vec(Vec<u8>),
+        /// zone `[ptr, ptr + len)` prise par `memory.grow` (`cap` octets en tout)
+        #[allow(dead_code)]
+        Grown {
+            ptr: *mut u8,
+            len: usize,
+            cap: usize,
+        },
+    }
+
+    // SAFETY: la zone n'appartient qu'à cette valeur (comme un Vec) ; sous wasm32, un seul fil.
+    unsafe impl Send for Pages {}
+    // SAFETY: lecture partagée d'octets, comme pour un Vec.
+    unsafe impl Sync for Pages {}
+
+    #[cfg(target_arch = "wasm32")]
+    static FREE: std::sync::Mutex<Vec<(usize, usize)>> = std::sync::Mutex::new(Vec::new());
+
+    impl Pages {
+        /// `n` octets à zéro, ou None si la mémoire wasm ne peut plus grandir.
+        pub fn zeroed(n: usize) -> Option<Pages> {
+            #[cfg(target_arch = "wasm32")]
+            if n >= GROW_MIN {
+                let mut free = FREE.lock().unwrap();
+                // la plus petite zone rendue qui suffit, remise à zéro ; sinon des pages neuves
+                if let Some(i) = (0..free.len()).filter(|&i| free[i].1 >= n).min_by_key(|&i| free[i].1) {
+                    let (ptr, cap) = free.swap_remove(i);
+                    let ptr = ptr as *mut u8;
+                    // SAFETY: zone de memory.grow rendue par un Drop, à personne d'autre
+                    unsafe { std::ptr::write_bytes(ptr, 0, n) };
+                    return Some(Pages::Grown { ptr, len: n, cap });
+                }
+                let pages = n.div_ceil(65536);
+                let old = core::arch::wasm32::memory_grow(0, pages);
+                if old == usize::MAX {
+                    return None;
+                }
+                return Some(Pages::Grown {
+                    ptr: (old * 65536) as *mut u8,
+                    len: n,
+                    cap: pages * 65536,
+                });
+            }
+            Some(Pages::Vec(vec![0u8; n]))
+        }
+    }
+
+    impl Drop for Pages {
+        fn drop(&mut self) {
+            #[cfg(target_arch = "wasm32")]
+            if let Pages::Grown { ptr, cap, .. } = *self {
+                FREE.lock().unwrap().push((ptr as usize, cap));
+            }
+        }
+    }
+
+    impl std::ops::Deref for Pages {
+        type Target = [u8];
+        fn deref(&self) -> &[u8] {
+            match self {
+                Pages::Vec(v) => v,
+                // SAFETY: zone de memory.grow de len octets, à cette valeur seule
+                Pages::Grown { ptr, len, .. } => unsafe { std::slice::from_raw_parts(*ptr, *len) },
+            }
+        }
+    }
+
+    impl std::ops::DerefMut for Pages {
+        fn deref_mut(&mut self) -> &mut [u8] {
+            match self {
+                Pages::Vec(v) => v,
+                // SAFETY: zone de memory.grow de len octets, à cette valeur seule
+                Pages::Grown { ptr, len, .. } => unsafe { std::slice::from_raw_parts_mut(*ptr, *len) },
+            }
+        }
+    }
+}
 
 use crate::error::VmError;
 
@@ -50,7 +143,7 @@ impl Memory {
             .map_anon()
             .map_err(|e| VmError::Memory(e.to_string()))?;
         #[cfg(not(feature = "native"))]
-        let map = vec![0u8; bytes];
+        let map = pages::Pages::zeroed(bytes).ok_or_else(|| VmError::Memory("out of wasm memory".into()))?;
         Ok(Memory {
             map,
             cells,

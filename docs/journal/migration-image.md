@@ -393,3 +393,171 @@ Tout est en Smalltalk, dans `st/kernel/88-imagezsnapshot.st` (guide : `docs/migr
   une collecte complète avant de démarrer l'image. Plus aucun contexte étranger n'est atteint.
 - **Tests** : `88-image*` et les suites `image*` passent ; `88-imagesnapshot` sous
   `ST_GC_VERIFY=1 ST_GC_YOUNG=65536` : job « GC vérifié » des variantes.
+
+## Écriture et lecture des images plus rapides (snapshots du système)
+
+Mesures sur un snapshot du système du harnais, en temps virtuel : 264 000 objets, 21,8 Mo. Ce sont presque tous du code : 30 740 méthodes avec leurs octets, sources et tableaux.
+
+| Étape | Avant | Après |
+|---|---|---|
+| Écriture (`ImageWriter snapshotTo:like:`) | 450 s | 243 s |
+| Liste des classes (`ImageHeap>>classes`, index compris) | 119 s | 52 s |
+| Empreintes des classes (`classesTextOf:`) | 332 s | 118 s |
+
+Le temps réel de `88-imagesnapshot` passe de 114 à 86 s, celui de `88-imagesnapshotopen` de 135 à 114 s.
+
+Changements :
+- **Mots sans grand entier.**
+  - `ImageWords wordIn:at:` et `ImageWordBuffer>>putWord:` passaient par un grand entier par mot (`2^64 + w`, une copie d'octets). Ils lisent et écrivent maintenant les octets par `basicAt:` et `basicAt:put:`.
+  - Rien n'est alloué par mot, sauf pour un mot ≥ 2^62 (rare). C'est l'essentiel du gain sous `ST_GC_VERIFY` avec un petit eden : beaucoup moins de collectes mineures vérifiées.
+  - Le tampon d'écriture est neuf à chaque vidage, donc déjà à zéro. Un mot n'y écrit que ses octets non nuls (deux ou trois pour une adresse, un méta, un petit entier), et le bourrage ne coûte rien.
+- **`ImageAddressTable`.**
+  - `at:` fait la recherche en ligne.
+  - `add:ifAbsent:` cherche une seule fois (`enqueue:` faisait `at:` puis `at:put:`).
+  - `grow` agrandit par 4 et ne compare pas les clés. Une méthode appelée quatre fois n'est jamais compilée par le JIT, et sa boucle sur des centaines de milliers de cases est interprétée.
+- **`ImageWriter`.**
+  - Le format est lu dans la classe à chaque fois, au lieu d'une table de hachage par classe.
+  - Classe et format sont calculés une fois par objet dans `write:on:`.
+  - Les enfants d'un objet sont dans une méthode à part (`enqueueChildrenOf:`), que le JIT compile.
+- **`ImageFileSource`.** Le cache des pages est à accès direct (64 cases, indexées par `k \\ 64`) au lieu d'un `Dictionary`, et `wordAt:` le consulte en ligne.
+- **`ImageHeap` et ses miroirs.**
+  - `index` lit le méta une fois par objet, au lieu de quatre.
+  - `classes` met les métaclasses dans une table : une recherche par objet au lieu d'une dichotomie parmi tous les objets.
+  - Les trois racines des miroirs sont cherchées une fois par leur nom.
+  - Chaque miroir garde son méta (le tas lu est immuable).
+
+Une piste essayée et abandonnée : mettre en blocs les boucles de `classes`, appelées une fois, pour que le JIT les compile. C'était plus lent : 58 s au lieu de 52.
+
+Le reste du coût, ce sont les envois, quelques centaines d'instructions de la VM chacun. Seules deux voies iraient plus loin :
+- une primitive de lecture et d'écriture d'un mot de 64 bits dans des octets ;
+- un système plus petit pour ces tests. Les fichiers d'images tirent la moitié du noyau par leurs `requires:`.
+
+Tests : les suites `image*`, les programmes `88-image*` et `kernel_object_is_a_fixed_point` passent ; `st/boot/kernel.stobj` est refait.
+
+### Primitive des mots de 64 bits (contrat 4)
+
+Deux primitives sans autorité, demandées explicitement (exception à la règle « pas de nouvelle primitive d'accélération »), dans `run-prim2!` (`st/45-prims2.lisp`, et le module `SysRtPrims` de `runtime.sysobj`) :
+- `bytesWord64At` (364) : `ArrayedCollection>>word64At:` lit le mot petit-boutiste des octets i à i+7 d'un objet d'octets.
+- `bytesWord64AtPut` (365) : `word64At:put:` l'écrit.
+
+Chacune échoue au-delà d'un `SmallInteger` positif. Le repli fait le même calcul octet par octet : il rend un grand entier pour un mot ≥ 2^62, ou signale une erreur (indice hors des bornes, valeur négative ou ≥ 2^64, objet gelé).
+
+Elles servent à `ImageWords wordIn:at:`, `ImageWordBuffer>>putWord:`, au vérificateur (`88-imageverify.st`) et à l'éditeur de migration (`put:at:`). La table des primitives fait partie du contrat : il passe à 4 (`st/contract/4.txt`, qui n'ajoute que ces deux lignes). La migration d'une image de contrat 3 traduit par les noms, et ses méthodes ne portent pas ces primitives.
+
+Mesures, en temps virtuel :
+
+| Étape | Sans la primitive | Avec |
+|---|---|---|
+| Écriture | 243 s | 217 s |
+| `classes` | 52 s | 46 s |
+| Empreintes des classes | 118 s | 110 s |
+
+Le gain n'est que d'environ 10 % : depuis la version octet par octet, les octets ne pesaient plus beaucoup. Le reste, ce sont les envois autour de chaque mot, une dizaine : classe, table des adresses, tampon.
+
+Tests : `tests/sunit/word64.st` couvre le cas nominal, les positions non alignées, les mots ≥ 2^62 par le repli, 2^64 − 1, les bornes, les refus, un symbole gelé, et l'écriture puis la relecture par `ImageWordBuffer` et `ImageWords`. Passent aussi `primgroups`, `primitivetable`, `38-typesprims`, `kernelunits`, le lint, `explicit_ratchet`, les deux points fixes et le contrat.
+
+### Snapshots du système : mémoire, placement et empreintes
+
+Objectif demandé : rapprocher de la minute les programmes `88-imagesnapshot` et `88-imagesnapshotopen`, qui font chacun deux snapshots du système entier (264 000 objets, 22 Mo). Mesures en temps virtuel, sauf mention contraire.
+
+**Collectes complètes près du maximum du tas.** Dans les harnais, le tas est plafonné à 64 Mo, et l'écrivain s'en approchait. Écrire une image laissait plusieurs Mo de déchets par Mo écrit : `ImageSink` copiait dans un flux qui doublait de 4 Ko à 1 Mo, puis appelait `contents` et des `copyFrom:`, et `ImageWordBuffer` allouait une chaîne neuve de 64 Ko à chaque vidage.
+- Résultat : jusqu'à 65 collectes complètes par écriture, et 255 s de GC sur 370.
+- Maintenant, les deux gardent un seul tampon réutilisé. Le bourrage des objets d'octets écrit ses zéros, puisque le tampon n'est plus neuf.
+- `ImageAddressTable` grandit par 2 et se remplit aux trois quarts : le système tient dans 2^19 cases (8 Mo de moins).
+- L'écriture des objets passe de 235 à 117 s, et son GC de 121 à 3 s.
+
+**Placement de l'enfant.** Il coûtait 131 s.
+- `isHash:` vérifiait chaque caractère par un bloc et deux envois : 3,7 ms par hash, deux fois par page de 4 Ko (environ 5 400 pages). C'est maintenant une boucle en ligne sur `basicAt:`, à 0,4 ms.
+- `ImageLayout` lit les en-têtes dans des blocs d'1 Mio avec `word64At:`, et son corps de boucle est une méthode appelée pour chaque objet.
+- Résultat : 56 s.
+- Après un snapshot du système fait dans la session, le placement est donné par l'écrivain (`ImageWriter>>writtenLayout`) et gardé en troisième élément de `ImageSnapshotStore current`. L'enfant ne relit donc pas l'image du parent.
+- Ce placement n'est jamais écrit dans une image : `ImageWriter>>snapshotDuring:` appelle `ImageSnapshotStore forgetSystemLayout`.
+
+**Empreintes des classes et nombre de processus.** Ils se calculent sur le système vivant, dans le bloc de `snapshotDuring:`, à la priorité la plus haute juste après l'écriture.
+- L'écrivain note les classes écrites (instances d'une métaclasse) et compte les processus.
+- `ImageLiveClasses` lit leurs champs comme les miroirs, sans message aux objets lus, et donne le même texte que `classesTextOf:`. Ce dernier est factorisé en `classLineOf:` et `classesTextOfLines:`.
+- On évite ainsi la relecture de l'image : 46 s pour la liste des classes, 110 s pour les empreintes.
+- `88-imagesnapshot.st` vérifie l'accord sur un échantillon de 51 classes, à l'adresse donnée par le placement : même oid, même ligne que les miroirs. Il vérifie aussi que le placement a le même nombre d'objets et la même fin que l'image.
+
+**Résultats.**
+
+| | Avant | Après |
+|---|---|---|
+| Premier snapshot (virtuel) | 274 s | 251 s |
+| Second snapshot (virtuel) | 678 s | environ 300 s |
+| `88-imagesnapshot` (réel, seul) | 136 s | 92 s |
+| `88-imagesnapshotopen` (réel, seul) | 190 s | 121 s |
+
+La minute n'est pas atteinte. Le reste, c'est le parcours (environ 85 s) et l'écriture des mots (environ 117 s) de chaque snapshot : de l'ordre de six envois par mot écrit, pour 2,7 millions de mots.
+
+**Système réduit, évalué puis écarté.** La fermeture des `requires:` des fichiers des snapshots compte 120 fichiers du noyau sur 237, bureau, outils et base objet compris. Il y manque en plus les fichiers qui n'ajoutent que des méthodes d'extension. Une VM réduite ne gagnerait qu'environ 40 % des objets, et le test ne photographierait plus le système réel.
+
+### Moins d'envois par mot écrit
+
+Un envoi coûte de l'ordre de 5 à 10 µs virtuelles. Coût par appel, mesuré : recherche dans la table des adresses 28 µs, `putWord:` 20 µs (dont 4,7 pour la primitive), `smallInteger:` 10 µs.
+- **Table des adresses :** capacité en puissance de 2 avec un masque, et le multiplicateur d'`ImageLayout` à la place de trois divisions.
+- **`putWord:` :** la taille du tampon est une constante, ce qui retire un envoi à la classe par mot.
+- **Écriture d'un objet de pointeurs** (`write:on:`), hors processus qui écrit et mandataires :
+  - champs nommés et indexés en une seule boucle ;
+  - le mot de chaque champ est calculé en ligne : `nil` (mot gardé), petit entier, ou adresse cherchée directement dans les tableaux de la table, qui ne change plus après le placement ;
+  - il est rangé dans le tampon d'`ImageWordBuffer` sans envoi (`buffer`, `pos:`).
+- **Parcours :** `nil` (racine 0, déjà rangé) et les immédiats ne passent plus par `enqueue:`, et un objet déjà rangé non plus. Seul un objet neuf passe par `enqueued:class:`.
+  - La recherche en ligne dans le parcours a été essayée, puis retirée : la méthode, plus longue, était plus lente (71 → 85 s).
+- **Placement de l'enfant :** l'écriture note l'oid et l'adresse de chaque objet, puisqu'elle les parcourt déjà dans l'ordre des adresses (`writtenLayout`). On évite ainsi un second parcours de 26 s. Le placement est pris avant de ranger l'image, et l'écrivain est lâché : `addFile:` passait 65 s sur 73 en collectes complètes.
+
+| Étape (virtuel) | Avant | Après |
+|---|---|---|
+| Parcours | 84 s | 71 s |
+| Écriture des objets | 120 s | 82 s |
+| Premier snapshot | 251 s | 216 s |
+| Second snapshot | 394 s | 296 s |
+
+En temps réel, mesurés seuls : `88-imagesnapshot` passe de 92 à 80 s, `88-imagesnapshotopen` de 121 à 115 s.
+
+### Vérification à l'import d'une image
+
+Sur `88-imagesnapshotopen`, l'import (213 s virtuelles) est surtout la vérification Smalltalk de l'image (`ImageVerifier`), dont 87 % dans le contrôle des champs de chaque objet (`checkObjects`, 157 s).
+- La classe de l'objet précédent est gardée avec ses informations : il n'y a plus de recherche quand elle revient.
+- Les en-têtes et le mot de classe sont lus par `word64At:`.
+- Le contrôle des champs est dans une méthode à part, `checkFieldsOf:at:size:`.
+
+`checkObjects` passe de 157 à 137 s virtuelles. Essais non gardés :
+- lire l'étiquette dans le mot entier plutôt que dans son octet : plus lent ;
+- `ST_JIT_THRESHOLD=1` (tout traduit dès le premier appel, une approximation d'une compilation d'avance) : 118 s virtuelles, mais `88-imagesnapshot` passe de 80 à 149 s réelles, à cause de la traduction de toutes les méthodes.
+
+### Snapshot dans une image ouverte
+
+Dans `88-imagesnapshotopen`, le snapshot fait dans l'image importée prenait 294 s virtuelles, export compris.
+
+| Étape | Avant | Après | Changement |
+|---|---|---|---|
+| Relecture du placement du parent | 56 s | 31 s | voir ci-dessous |
+| Placement | 41 s | 28 s | `slotOf:` et `place:bytes:slot:resized:` |
+| Export | 32 s | 10 s | lecture des pages (voir ci-dessous) |
+
+- **Relecture du placement :**
+  - `String>>substrings` coûtait 60 µs par caractère (bloc, `Character`, flot), soit 21 s pour la ligne de 350 Ko de l'index. Il lit maintenant les octets et copie chaque mot d'un coup (2 s). Testé contre l'ancienne écriture par `tests/sunit/substrings.st`, sur des textes choisis et pseudo-aléatoires.
+  - Une page d'un index déjà validé se lit en une seule lecture (`validPageAt:`) : plus de second contrôle du hash, plus de `exists:` avant `read:`. Coût par page : 1,7 → environ 0,9 ms.
+  - `ImageStoreSource>>bytesAt:size:` copie chaque page directement dans le résultat.
+- **Placement :** la taille d'un objet est l'écart entre son adresse provisoire et celle du suivant. Le hash passe par le hasher, et l'adresse est rangée directement dans la case de la table.
+  - Une liste des tailles notées au parcours, essayée d'abord, coûtait autant au parcours (72 → 81 s) qu'elle faisait gagner au placement.
+
+### Image synthétique à la place du second programme du système entier
+
+`88-imagesnapshotopen` faisait deux snapshots du système entier et un import : environ 2 minutes réelles, refaites 3 fois par push sur une PR, et 36 min sous GC vérifié. Ce qu'il vérifiait en propre ne demande pas le système entier :
+- le snapshot ouvert (`ImageSnapshotStore opened:in:file:then:`) devient le snapshot courant, et le suivant est son enfant ;
+- le placement est relu depuis les pages du magasin (`layoutOf:`, pris par `systemLayoutOf:` quand le placement de la session n'est pas là) ;
+- l'original rend toujours son image, et le répertoire de travail reste vide.
+
+Ces vérifications passent maintenant sur une image synthétique de quelques objets (`ImageSnapshotTest>>graphImage:`, construite par `ImageBuilder`). Elle couvre :
+- le graphe : cycle, boucle sur soi, objet partagé, champs à `nil` ;
+- chaque format : pointeurs à champs nommés et indexés, octets (toutes les valeurs), mots (flottant en boîte) ;
+- les immédiats : entier négatif, plus grand entier, flottant ;
+- un objet de 10 000 octets à cheval sur plusieurs pages.
+
+Trois tests dans `tests/sunit/imagesnapshot.st`, quelques secondes en tout :
+- `testGraphImageKeepsEveryFormat` : l'image se vérifie, chaque objet se relit tel qu'il a été construit ;
+- `testLayoutReadBackFromTheStore` : image rendue octet pour octet, placement relu (oid et adresse de chaque objet, fin, recherche par oid) ;
+- `testOpenedSnapshotIsTheParentOfTheNext`.
+
+L'écrivain sur le système vivant (placement comme le parent, texte des classes calculé sur le système vivant, pages partagées) garde un seul programme, `88-imagesnapshot`. L'import d'une image complète reste couvert par `88-imageinstall`.

@@ -37,6 +37,7 @@ TypeDeclarations subclass: PrimitiveTypes [
       'primBecome: Array -> self' 'primBecomeForward: Array -> self' 'primFrom: Integer to: Integer put: any -> self').
     env class: 'SequenceableCollection' sigs: #('primReplaceFrom: Integer to: Integer with: any startingAt: Integer -> self').
     env class: 'LargePositiveInteger' sigs: #('primBytesFrom: Integer to: Integer with: Integer startingAt: Integer -> self').
+    env class: 'ArrayedCollection' sigs: #('word64At: Integer -> Integer' 'word64At: Integer put: Integer -> Integer').
     "mandataires : messages auxquels leur gestionnaire répond lui-même"
     #('MembraneRef' 'Mock') do: [:n |
       env class: n sigs: #('class -> any' 'basicClass -> any' 'identityHash -> Integer')].

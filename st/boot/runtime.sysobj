@@ -25353,7 +25353,7 @@ locals i sp j i2 sp2 j2 i3 n o
  ret 1
 end
 module SysRtPrims
-source 27156
+source 27914
 SysModule subclass: SysRtPrims [
   SysRtPrims class >> isFitsInt: r [
     <lisp: 'fits-int?'>
@@ -25647,9 +25647,9 @@ SysModule subclass: SysRtPrims [
   SysRtPrims class >> fmtPtr [ <constant> ^0 ]
   SysRtPrims class >> runPrim2: n argc: argc [
     <lisp: 'run-prim2!'>
-    | rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r old a2 k |
+    | rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r old a2 k i3 w3 v3 |
     rcv := self arg: argc i: 0.
-    n caseOf: {[30] -> [(self isBytesObj: rcv) ifTrue: [^self primReturn: argc v: (self stInt: (self bytesHash: rcv))]. ^0]. [31] -> [o := self arg: argc i: 1. (Lisp call: 'proxy?' with: o) ifTrue: [^0]. ^self primReturn: argc v: (self stBool: ((self isBytesObj: rcv) and: [(self isBytesObj: o) and: [self isBytesEqual: rcv b: o]]))]. [34] -> [(self isBytesObj: rcv) ifTrue: [Lisp call: 'gc-ensure!' with: 64 + (self oopSize: rcv). tb := Lisp call: 'active-vat-symbols'. tb = 0 ifTrue: [^self primReturn: argc v: (Lisp call: 'st-symbol' with: (self oopCstr: (self arg: argc i: 0)))]. Lisp call: 'gc-ensure!' with: (Lisp call: 'vsym-room' with: tb with: (self oopSize: (self arg: argc i: 0))). tb := Lisp call: 'active-vat-symbols'. ^self primReturn: argc v: (Lisp call: 'vsym-intern' with: tb with: (self oopCstr: (self arg: argc i: 0)))]. ^0]. [35] -> [(self isBytesObj: rcv) ifTrue: [Lisp call: 'gc-ensure!' with: 64 + (self oopSize: rcv). src := self arg: argc i: 0. s := Lisp call: 'new-sized' with: (Lisp at: 'cls-string') with: (self oopSize: src). self copyElements: s d0: 0 src: (self arg: argc i: 0) s0: 0 n: (self oopSize: (self arg: argc i: 0)). ^self primReturn: argc v: s]. ^0]. [52] -> [(self isBytesObj: (self arg: argc i: 1)) ifTrue: [Lisp call: 'st-put-str' with: (self arg: argc i: 1). ^self primReturn: argc v: rcv]. ^0]. [60] -> [v := self arg: argc i: 1. ((self isInt: v) and: [((self intVal: v) >= 0) and: [(self intVal: v) < 1114112]]) ifTrue: [Lisp call: 'gc-ensure!' with: 64. ^self primReturn: argc v: (Lisp call: 'st-char' with: (self intVal: (self arg: argc i: 1)))]. ^0]. [71] -> [(self isClassObj: rcv) ifTrue: [^self primReturn: argc v: (Lisp call: 'class-super' with: rcv)]. ^0]. [72] -> [(self isClassObj: rcv) ifTrue: [^self primReturn: argc v: (Lisp call: 'class-name' with: rcv)]. ^0]. [73] -> [(self isClassObj: rcv) ifTrue: [^self primReturn: argc v: (self oopAt: rcv i: self clsThis)]. ^0]. [74] -> [((Lisp call: 'smirror-ok?' with: argc with: 2 with: rcv) and: [(self isClassObj: rcv) and: [(self isBytesObj: (self arg: argc i: 1)) and: [((Lisp call: 'vf-inherits?' with: rcv with: (Lisp at: 'cls-context')) not) and: [((Lisp call: 'vf-inherits?' with: rcv with: (Lisp call: 'process-class')) not) and: [(((Lisp call: 'smirror-class') ~= 0 and: [Lisp call: 'vf-inherits?' with: rcv with: (Lisp call: 'smirror-class')]) not) and: [(((Lisp call: 'vatsyms-class') ~= 0 and: [Lisp call: 'vf-inherits?' with: rcv with: (Lisp call: 'vatsyms-class')]) not) and: [(((Lisp call: 'capa-class') ~= 0 and: [Lisp call: 'vf-inherits?' with: rcv with: (Lisp call: 'capa-class')]) not) and: [((Lisp call: 'pcell-class') ~= 0 and: [Lisp call: 'vf-inherits?' with: rcv with: (Lisp call: 'pcell-class')]) not]]]]]]]]) ifTrue: [Lisp call: 'gc-ensure!' with: 4096. name := self oopCstr: (self arg: argc i: 1). super2 := self arg: argc i: 0. c := Lisp call: 'find-class' with: name. (c ~= 0 and: [((Lisp call: 'class-super' with: c) ~= super2) and: [Lisp call: 'shape-fixed?' with: c]]) ifTrue: [^0]. (c = 0 or: [(Lisp call: 'class-super' with: c) ~= super2]) ifTrue: [c := Lisp call: 'class-define!' with: name with: super2]. ^self primReturn: argc v: c]. ^0]. [75] -> [((self isClassObj: rcv) and: [self isBytesObj: (self arg: argc i: 1)]) ifTrue: [^self primReturn: argc v: (self stBool: ((Lisp call: 'lookup' with: rcv with: (self arg: argc i: 1)) as: 'Word'))]. ^0]. [77] -> [((Lisp call: 'smirror-ok?' with: argc with: 2 with: rcv) and: [(self isClassObj: rcv) and: [self isBytesObj: (self arg: argc i: 1)]]) ifTrue: [Lisp call: 'gc-ensure!' with: 4096. (Lisp call: 'class-add-ivars!' with: (self arg: argc i: 0) with: (self splitWords: (self oopCstr: (self arg: argc i: 1)))) ifTrue: [^self primReturn: argc v: (self arg: argc i: 0)]. ^0]. ^0]. [80] -> [(self isBytesObj: (self arg: argc i: 1)) ifTrue: [Lisp call: 'gc-ensure!' with: 4096. Lisp call: 'global-define!' with: (self oopCstr: (self arg: argc i: 1)) with: (self arg: argc i: 2). ^self primReturn: argc v: (self arg: argc i: 2)]. ^0]. [81] -> [(self isBytesObj: (self arg: argc i: 1)) ifTrue: [a := Lisp call: 'global-find' with: (self oopCstr: (self arg: argc i: 1)). a ifTrue: [^self primReturn: argc v: (self oopAt: a i: 1)]. ^0]. ^0]. [82] -> [(self isBytesObj: (self arg: argc i: 1)) ifTrue: [^self primReturn: argc v: (self stBool: ((Lisp call: 'global-find' with: (self oopCstr: (self arg: argc i: 1))) as: 'Word'))]. ^0]. [90] -> [Lisp call: 'repl-color!' with: '31'. Lisp call: 'st-puts' with: 'Error: '. (self isBytesObj: (self arg: argc i: 1)) ifTrue: [Lisp call: 'st-put-str' with: (self arg: argc i: 1)]. Lisp call: 'st-putc' with: 10. Lisp call: 'st-backtrace'. Lisp call: 'repl-color!' with: '0'. (Lisp at: 'repl-mode') ifTrue: [Lisp call: 'st-abort!' with: 1. ^self primReturn: argc v: (Lisp at: 'st-nil')]. ^Lisp call: 'st-fatal!' with: 9]. [91] -> [Lisp call: 'repl-color!' with: '31'. Lisp call: 'st-puts' with: 'doesNotUnderstand: '. Lisp call: 'put-class-name!' with: (self oopClass: rcv). Lisp call: 'st-puts' with: '>>'. Lisp call: 'st-put-str' with: (self oopAt: (self arg: argc i: 1) i: 0). Lisp call: 'st-putc' with: 10. Lisp call: 'st-backtrace'. Lisp call: 'repl-color!' with: '0'. (Lisp at: 'repl-mode') ifTrue: [Lisp call: 'st-abort!' with: 1. ^self primReturn: argc v: (Lisp at: 'st-nil')]. ^Lisp call: 'st-fatal!' with: 3]. [92] -> [Lisp call: 'st-backtrace'. ^self primReturn: argc v: rcv]. [95] -> [(self isImm: rcv) ifTrue: [^self primReturn: argc v: rcv]. (Lisp call: 'runtime-made?' with: rcv) ifTrue: [^0]. bytes := 24 + (8 * (Lisp call: 'data-words' with: (self oopFmt: rcv) with: (self oopSize: rcv))). bytes > ((Lisp at: 'sth-max') - (Lisp at: 'sth-base')) ifTrue: [^0]. (Lisp call: 'gc-ensure-bounded!' with: bytes) = 0 ifTrue: [^0]. o2 := self arg: argc i: 0. c2 := Lisp call: 'oop-alloc' with: (self oopClass: o2) with: (self oopFmt: o2) with: (self oopSize: o2). self copyElements: c2 d0: 0 src: (self arg: argc i: 0) s0: 0 n: (self oopSize: (self arg: argc i: 0)). ^self primReturn: argc v: c2]. [96] -> [s2 := self arg: argc i: 1. e := self arg: argc i: 2. src2 := self arg: argc i: 3. ss := self arg: argc i: 4. ((self isPtr: rcv) and: [(self isPtr: src2) and: [(self isInt: s2) and: [(self isInt: e) and: [(self isInt: ss) and: [((self isFrozen: rcv) not) and: [((self oopFmt: rcv) = (self oopFmt: src2)) and: [(self oopFmt: rcv) ~= self fmtWords]]]]]]]) ifTrue: [cnt := 1 + ((self intVal: e) - (self intVal: s2)). (cnt >= 0 and: [((self intVal: s2) >= 1) and: [((self intVal: ss) >= 1) and: [(((self intVal: e) - 0) <= ((self oopSize: rcv) - (self fixedOf: rcv))) and: [((self intVal: ss) + (cnt - 1)) <= ((self oopSize: src2) - (self fixedOf: src2))]]]]) ifTrue: [self barrier: rcv. self copyElements: rcv d0: (self fixedOf: rcv) + ((self intVal: s2) - 1) src: src2 s0: (self fixedOf: src2) + ((self intVal: ss) - 1) n: cnt. ^self primReturn: argc v: rcv]. ^0]. ^0]. [97] -> [o3 := argc = 1 ifTrue: [self arg: argc i: 1] ifFalse: [rcv]. (self isImm: o3) ifTrue: [^self primReturn: argc v: (self stInt: ((self isInt: o3) ifTrue: [self intVal: o3] ifFalse: [o3 >>> 3]))]. ^self primReturn: argc v: (self stInt: (Lisp call: 'oop-oid' with: o3))]. [93] -> [Lisp call: 'gc-full!'. ^self primReturn: argc v: (self arg: argc i: 0)]. [349] -> [t := self arg: argc i: 1. c0 := Lisp call: 'gc-clock'. t = (Lisp at: 'st-nil') ifTrue: [(Lisp at: 'gc-phase') = 0 ifTrue: [Lisp at: 'gc-full-steps-time' put: 0. Lisp call: 'gc-minor-inner!' with: 2. Lisp call: 'gc-full-step-time!' with: c0. ^self primReturn: argc v: (self stInt: -1)]. Lisp call: 'gc-full-step!'. ^self primReturn: argc v: (Lisp at: 'st-nil')]. t = (self stInt: -3) ifTrue: [r := Lisp call: 'gc-alloc-retry!'. ^self primReturn: argc v: (r = 1 ifTrue: [(Lisp at: 'st-true')] ifFalse: [r = 2 ifTrue: [self stInt: 2] ifFalse: [r = 0 ifTrue: [(Lisp at: 'st-false')] ifFalse: [(Lisp at: 'st-nil')]]])]. (t = (self stInt: -4) or: [(self isPtr: t) and: [(self oopClass: t) = (Lisp call: 'find-class' with: 'Semaphore')]]) ifTrue: [old := (Lisp at: 'low-space-sem'). Lisp at: 'low-space-sem' put: (t = (self stInt: -4) ifTrue: [0] ifFalse: [t]). ^self primReturn: argc v: (old ifTrue: [old] ifFalse: [(Lisp at: 'st-nil')])]. t = (self stInt: -5) ifTrue: [Lisp call: 'gc-pause-reset!'. ^self primReturn: argc v: (Lisp at: 'st-true')]. t = (self stInt: -6) ifTrue: [Lisp call: 'gc-share!'. ^self primReturn: argc v: (Lisp at: 'st-true')]. t = (self stInt: -2) ifTrue: [(Lisp at: 'gc-phase') = 0 ifTrue: [^self primReturn: argc v: (Lisp at: 'st-true')]. Lisp call: 'gc-full-step!'. ^self primReturn: argc v: (self stInt: -2)]. t = (self stInt: -1) ifTrue: [(Lisp at: 'gc-phase') = 0 ifTrue: [Lisp call: 'gc-start-cycle!'. Lisp call: 'gc-full-step-time!' with: c0. ^self primReturn: argc v: (self stInt: (Lisp at: 'gc-cycles'))]. Lisp call: 'gc-full-step!'. ^self primReturn: argc v: (Lisp at: 'st-nil')]. (self isInt: t) not ifTrue: [^0]. ((Lisp at: 'gc-cycles') > (self intVal: t) or: [(Lisp at: 'gc-phase') = 0]) ifTrue: [Lisp at: 'gc-count' put: (Lisp at: 'gc-count') + 1. Lisp at: 'gc-t0' put: (Lisp call: 'gc-clock') - (Lisp at: 'gc-full-steps-time'). Lisp call: 'gc-note-time!' with: ((Lisp at: 'sth-end') - (Lisp at: 'sth-base')) - (Lisp call: 'old-free-bytes'). Lisp call: 'gc-after!'. ^self primReturn: argc v: (Lisp at: 'st-true')]. Lisp call: 'gc-full-step!'. Lisp call: 'gc-full-step-time!' with: c0. ^self primReturn: argc v: (self arg: argc i: 1)]. [266] -> [Lisp call: 'gc-compact-old!'. ^self primReturn: argc v: (self arg: argc i: 0)]. [265] -> [Lisp call: 'gc-ensure!' with: 512. a2 := Lisp call: 'array-new' with: 33. self oopAtPut: a2 i: 32 v: (self stInt: (Lisp at: 'by-freed')). k := 0. [k < self gcPauseKinds] whileTrue: [self oopAtPut: a2 i: 24 + k v: (self stInt: (Lisp call: 'gc-pause-max-at' with: k)). k := k + 1]. self oopAtPut: a2 i: 31 v: (self stInt: (Lisp at: 'gc-rs-max')). self oopAtPut: a2 i: 23 v: (self stInt: (Lisp call: 'low-space-spare')). self oopAtPut: a2 i: 21 v: (self stInt: (Lisp at: 'low-space-pct')). self oopAtPut: a2 i: 22 v: (self stInt: (Lisp at: 'low-space-level')). self oopAtPut: a2 i: 17 v: (self stInt: (Lisp at: 'gc-work-total')). self oopAtPut: a2 i: 18 v: (self stInt: (Lisp at: 'gc-freed-last')). self oopAtPut: a2 i: 19 v: (self stInt: (Lisp at: 'sth-max') - (Lisp at: 'sth-base')). self oopAtPut: a2 i: 20 v: (self stInt: (Lisp at: 'gc-grows')). self oopAtPut: a2 i: 15 v: (self stInt: (Lisp at: 'gc-compactions')). self oopAtPut: a2 i: 16 v: (self stInt: (self max: (Lisp call: 'fl-largest') b: (Lisp at: 'om-limit') - (Lisp at: 'om-free'))). self oopAtPut: a2 i: 13 v: (self stInt: (Lisp at: 'gc-cycles')). self oopAtPut: a2 i: 14 v: (self stInt: (Lisp at: 'gc-remark-max')). self oopAtPut: a2 i: 8 v: (self stInt: (Lisp at: 'gc-minor-count')). self oopAtPut: a2 i: 9 v: (self stInt: (Lisp at: 'gc-minor-total')). self oopAtPut: a2 i: 10 v: (self stInt: (Lisp at: 'gc-minor-max')). self oopAtPut: a2 i: 11 v: (self stInt: (Lisp at: 'gc-promoted-total')). self oopAtPut: a2 i: 12 v: (self stInt: (Lisp at: 'eden-end') - (Lisp at: 'eden-base')). self oopAtPut: a2 i: 0 v: (self stInt: (Lisp at: 'gc-count')). self oopAtPut: a2 i: 1 v: (self stInt: (Lisp at: 'gc-time-total')). self oopAtPut: a2 i: 2 v: (self stInt: (Lisp at: 'gc-time-max')). self oopAtPut: a2 i: 3 v: (self stInt: (Lisp at: 'gc-time-last')). self oopAtPut: a2 i: 4 v: (self stInt: (Lisp at: 'gc-bytes-total')). self oopAtPut: a2 i: 5 v: (self stInt: (Lisp at: 'gc-live-last')). self oopAtPut: a2 i: 6 v: (self stInt: (Lisp at: 'sth-end') - (Lisp at: 'sth-base')). self oopAtPut: a2 i: 7 v: (self stInt: (Lisp call: 'gc-free-bytes')). ^self primReturn: argc v: a2]} otherwise: [^(Lisp at: 'prim-unknown')]
+    n caseOf: {[30] -> [(self isBytesObj: rcv) ifTrue: [^self primReturn: argc v: (self stInt: (self bytesHash: rcv))]. ^0]. [31] -> [o := self arg: argc i: 1. (Lisp call: 'proxy?' with: o) ifTrue: [^0]. ^self primReturn: argc v: (self stBool: ((self isBytesObj: rcv) and: [(self isBytesObj: o) and: [self isBytesEqual: rcv b: o]]))]. [34] -> [(self isBytesObj: rcv) ifTrue: [Lisp call: 'gc-ensure!' with: 64 + (self oopSize: rcv). tb := Lisp call: 'active-vat-symbols'. tb = 0 ifTrue: [^self primReturn: argc v: (Lisp call: 'st-symbol' with: (self oopCstr: (self arg: argc i: 0)))]. Lisp call: 'gc-ensure!' with: (Lisp call: 'vsym-room' with: tb with: (self oopSize: (self arg: argc i: 0))). tb := Lisp call: 'active-vat-symbols'. ^self primReturn: argc v: (Lisp call: 'vsym-intern' with: tb with: (self oopCstr: (self arg: argc i: 0)))]. ^0]. [35] -> [(self isBytesObj: rcv) ifTrue: [Lisp call: 'gc-ensure!' with: 64 + (self oopSize: rcv). src := self arg: argc i: 0. s := Lisp call: 'new-sized' with: (Lisp at: 'cls-string') with: (self oopSize: src). self copyElements: s d0: 0 src: (self arg: argc i: 0) s0: 0 n: (self oopSize: (self arg: argc i: 0)). ^self primReturn: argc v: s]. ^0]. [52] -> [(self isBytesObj: (self arg: argc i: 1)) ifTrue: [Lisp call: 'st-put-str' with: (self arg: argc i: 1). ^self primReturn: argc v: rcv]. ^0]. [60] -> [v := self arg: argc i: 1. ((self isInt: v) and: [((self intVal: v) >= 0) and: [(self intVal: v) < 1114112]]) ifTrue: [Lisp call: 'gc-ensure!' with: 64. ^self primReturn: argc v: (Lisp call: 'st-char' with: (self intVal: (self arg: argc i: 1)))]. ^0]. [71] -> [(self isClassObj: rcv) ifTrue: [^self primReturn: argc v: (Lisp call: 'class-super' with: rcv)]. ^0]. [72] -> [(self isClassObj: rcv) ifTrue: [^self primReturn: argc v: (Lisp call: 'class-name' with: rcv)]. ^0]. [73] -> [(self isClassObj: rcv) ifTrue: [^self primReturn: argc v: (self oopAt: rcv i: self clsThis)]. ^0]. [74] -> [((Lisp call: 'smirror-ok?' with: argc with: 2 with: rcv) and: [(self isClassObj: rcv) and: [(self isBytesObj: (self arg: argc i: 1)) and: [((Lisp call: 'vf-inherits?' with: rcv with: (Lisp at: 'cls-context')) not) and: [((Lisp call: 'vf-inherits?' with: rcv with: (Lisp call: 'process-class')) not) and: [(((Lisp call: 'smirror-class') ~= 0 and: [Lisp call: 'vf-inherits?' with: rcv with: (Lisp call: 'smirror-class')]) not) and: [(((Lisp call: 'vatsyms-class') ~= 0 and: [Lisp call: 'vf-inherits?' with: rcv with: (Lisp call: 'vatsyms-class')]) not) and: [(((Lisp call: 'capa-class') ~= 0 and: [Lisp call: 'vf-inherits?' with: rcv with: (Lisp call: 'capa-class')]) not) and: [((Lisp call: 'pcell-class') ~= 0 and: [Lisp call: 'vf-inherits?' with: rcv with: (Lisp call: 'pcell-class')]) not]]]]]]]]) ifTrue: [Lisp call: 'gc-ensure!' with: 4096. name := self oopCstr: (self arg: argc i: 1). super2 := self arg: argc i: 0. c := Lisp call: 'find-class' with: name. (c ~= 0 and: [((Lisp call: 'class-super' with: c) ~= super2) and: [Lisp call: 'shape-fixed?' with: c]]) ifTrue: [^0]. (c = 0 or: [(Lisp call: 'class-super' with: c) ~= super2]) ifTrue: [c := Lisp call: 'class-define!' with: name with: super2]. ^self primReturn: argc v: c]. ^0]. [75] -> [((self isClassObj: rcv) and: [self isBytesObj: (self arg: argc i: 1)]) ifTrue: [^self primReturn: argc v: (self stBool: ((Lisp call: 'lookup' with: rcv with: (self arg: argc i: 1)) as: 'Word'))]. ^0]. [77] -> [((Lisp call: 'smirror-ok?' with: argc with: 2 with: rcv) and: [(self isClassObj: rcv) and: [self isBytesObj: (self arg: argc i: 1)]]) ifTrue: [Lisp call: 'gc-ensure!' with: 4096. (Lisp call: 'class-add-ivars!' with: (self arg: argc i: 0) with: (self splitWords: (self oopCstr: (self arg: argc i: 1)))) ifTrue: [^self primReturn: argc v: (self arg: argc i: 0)]. ^0]. ^0]. [80] -> [(self isBytesObj: (self arg: argc i: 1)) ifTrue: [Lisp call: 'gc-ensure!' with: 4096. Lisp call: 'global-define!' with: (self oopCstr: (self arg: argc i: 1)) with: (self arg: argc i: 2). ^self primReturn: argc v: (self arg: argc i: 2)]. ^0]. [81] -> [(self isBytesObj: (self arg: argc i: 1)) ifTrue: [a := Lisp call: 'global-find' with: (self oopCstr: (self arg: argc i: 1)). a ifTrue: [^self primReturn: argc v: (self oopAt: a i: 1)]. ^0]. ^0]. [82] -> [(self isBytesObj: (self arg: argc i: 1)) ifTrue: [^self primReturn: argc v: (self stBool: ((Lisp call: 'global-find' with: (self oopCstr: (self arg: argc i: 1))) as: 'Word'))]. ^0]. [90] -> [Lisp call: 'repl-color!' with: '31'. Lisp call: 'st-puts' with: 'Error: '. (self isBytesObj: (self arg: argc i: 1)) ifTrue: [Lisp call: 'st-put-str' with: (self arg: argc i: 1)]. Lisp call: 'st-putc' with: 10. Lisp call: 'st-backtrace'. Lisp call: 'repl-color!' with: '0'. (Lisp at: 'repl-mode') ifTrue: [Lisp call: 'st-abort!' with: 1. ^self primReturn: argc v: (Lisp at: 'st-nil')]. ^Lisp call: 'st-fatal!' with: 9]. [91] -> [Lisp call: 'repl-color!' with: '31'. Lisp call: 'st-puts' with: 'doesNotUnderstand: '. Lisp call: 'put-class-name!' with: (self oopClass: rcv). Lisp call: 'st-puts' with: '>>'. Lisp call: 'st-put-str' with: (self oopAt: (self arg: argc i: 1) i: 0). Lisp call: 'st-putc' with: 10. Lisp call: 'st-backtrace'. Lisp call: 'repl-color!' with: '0'. (Lisp at: 'repl-mode') ifTrue: [Lisp call: 'st-abort!' with: 1. ^self primReturn: argc v: (Lisp at: 'st-nil')]. ^Lisp call: 'st-fatal!' with: 3]. [92] -> [Lisp call: 'st-backtrace'. ^self primReturn: argc v: rcv]. [95] -> [(self isImm: rcv) ifTrue: [^self primReturn: argc v: rcv]. (Lisp call: 'runtime-made?' with: rcv) ifTrue: [^0]. bytes := 24 + (8 * (Lisp call: 'data-words' with: (self oopFmt: rcv) with: (self oopSize: rcv))). bytes > ((Lisp at: 'sth-max') - (Lisp at: 'sth-base')) ifTrue: [^0]. (Lisp call: 'gc-ensure-bounded!' with: bytes) = 0 ifTrue: [^0]. o2 := self arg: argc i: 0. c2 := Lisp call: 'oop-alloc' with: (self oopClass: o2) with: (self oopFmt: o2) with: (self oopSize: o2). self copyElements: c2 d0: 0 src: (self arg: argc i: 0) s0: 0 n: (self oopSize: (self arg: argc i: 0)). ^self primReturn: argc v: c2]. [96] -> [s2 := self arg: argc i: 1. e := self arg: argc i: 2. src2 := self arg: argc i: 3. ss := self arg: argc i: 4. ((self isPtr: rcv) and: [(self isPtr: src2) and: [(self isInt: s2) and: [(self isInt: e) and: [(self isInt: ss) and: [((self isFrozen: rcv) not) and: [((self oopFmt: rcv) = (self oopFmt: src2)) and: [(self oopFmt: rcv) ~= self fmtWords]]]]]]]) ifTrue: [cnt := 1 + ((self intVal: e) - (self intVal: s2)). (cnt >= 0 and: [((self intVal: s2) >= 1) and: [((self intVal: ss) >= 1) and: [(((self intVal: e) - 0) <= ((self oopSize: rcv) - (self fixedOf: rcv))) and: [((self intVal: ss) + (cnt - 1)) <= ((self oopSize: src2) - (self fixedOf: src2))]]]]) ifTrue: [self barrier: rcv. self copyElements: rcv d0: (self fixedOf: rcv) + ((self intVal: s2) - 1) src: src2 s0: (self fixedOf: src2) + ((self intVal: ss) - 1) n: cnt. ^self primReturn: argc v: rcv]. ^0]. ^0]. [364] -> [i3 := self arg: argc i: 1. ((self isBytesObj: rcv) and: [(self isInt: i3) and: [((self intVal: i3) >= 1) and: [((self intVal: i3) + 7) <= (self oopSize: rcv)]]]) ifTrue: [w3 := Memory at: rcv + (23 + (self intVal: i3)). (w3 >= 0 and: [self isFitsInt: w3]) ifTrue: [^self primReturn: argc v: (self stInt: w3)]. ^0]. ^0]. [365] -> [i3 := self arg: argc i: 1. v3 := self arg: argc i: 2. ((self isBytesObj: rcv) and: [((self isFrozen: rcv) not) and: [(self isInt: i3) and: [(self isInt: v3) and: [((self intVal: v3) >= 0) and: [((self intVal: i3) >= 1) and: [((self intVal: i3) + 7) <= (self oopSize: rcv)]]]]]]) ifTrue: [self barrier: rcv. Memory at: rcv + (23 + (self intVal: i3)) put: (self intVal: v3). ^self primReturn: argc v: v3]. ^0]. [97] -> [o3 := argc = 1 ifTrue: [self arg: argc i: 1] ifFalse: [rcv]. (self isImm: o3) ifTrue: [^self primReturn: argc v: (self stInt: ((self isInt: o3) ifTrue: [self intVal: o3] ifFalse: [o3 >>> 3]))]. ^self primReturn: argc v: (self stInt: (Lisp call: 'oop-oid' with: o3))]. [93] -> [Lisp call: 'gc-full!'. ^self primReturn: argc v: (self arg: argc i: 0)]. [349] -> [t := self arg: argc i: 1. c0 := Lisp call: 'gc-clock'. t = (Lisp at: 'st-nil') ifTrue: [(Lisp at: 'gc-phase') = 0 ifTrue: [Lisp at: 'gc-full-steps-time' put: 0. Lisp call: 'gc-minor-inner!' with: 2. Lisp call: 'gc-full-step-time!' with: c0. ^self primReturn: argc v: (self stInt: -1)]. Lisp call: 'gc-full-step!'. ^self primReturn: argc v: (Lisp at: 'st-nil')]. t = (self stInt: -3) ifTrue: [r := Lisp call: 'gc-alloc-retry!'. ^self primReturn: argc v: (r = 1 ifTrue: [(Lisp at: 'st-true')] ifFalse: [r = 2 ifTrue: [self stInt: 2] ifFalse: [r = 0 ifTrue: [(Lisp at: 'st-false')] ifFalse: [(Lisp at: 'st-nil')]]])]. (t = (self stInt: -4) or: [(self isPtr: t) and: [(self oopClass: t) = (Lisp call: 'find-class' with: 'Semaphore')]]) ifTrue: [old := (Lisp at: 'low-space-sem'). Lisp at: 'low-space-sem' put: (t = (self stInt: -4) ifTrue: [0] ifFalse: [t]). ^self primReturn: argc v: (old ifTrue: [old] ifFalse: [(Lisp at: 'st-nil')])]. t = (self stInt: -5) ifTrue: [Lisp call: 'gc-pause-reset!'. ^self primReturn: argc v: (Lisp at: 'st-true')]. t = (self stInt: -6) ifTrue: [Lisp call: 'gc-share!'. ^self primReturn: argc v: (Lisp at: 'st-true')]. t = (self stInt: -2) ifTrue: [(Lisp at: 'gc-phase') = 0 ifTrue: [^self primReturn: argc v: (Lisp at: 'st-true')]. Lisp call: 'gc-full-step!'. ^self primReturn: argc v: (self stInt: -2)]. t = (self stInt: -1) ifTrue: [(Lisp at: 'gc-phase') = 0 ifTrue: [Lisp call: 'gc-start-cycle!'. Lisp call: 'gc-full-step-time!' with: c0. ^self primReturn: argc v: (self stInt: (Lisp at: 'gc-cycles'))]. Lisp call: 'gc-full-step!'. ^self primReturn: argc v: (Lisp at: 'st-nil')]. (self isInt: t) not ifTrue: [^0]. ((Lisp at: 'gc-cycles') > (self intVal: t) or: [(Lisp at: 'gc-phase') = 0]) ifTrue: [Lisp at: 'gc-count' put: (Lisp at: 'gc-count') + 1. Lisp at: 'gc-t0' put: (Lisp call: 'gc-clock') - (Lisp at: 'gc-full-steps-time'). Lisp call: 'gc-note-time!' with: ((Lisp at: 'sth-end') - (Lisp at: 'sth-base')) - (Lisp call: 'old-free-bytes'). Lisp call: 'gc-after!'. ^self primReturn: argc v: (Lisp at: 'st-true')]. Lisp call: 'gc-full-step!'. Lisp call: 'gc-full-step-time!' with: c0. ^self primReturn: argc v: (self arg: argc i: 1)]. [266] -> [Lisp call: 'gc-compact-old!'. ^self primReturn: argc v: (self arg: argc i: 0)]. [265] -> [Lisp call: 'gc-ensure!' with: 512. a2 := Lisp call: 'array-new' with: 33. self oopAtPut: a2 i: 32 v: (self stInt: (Lisp at: 'by-freed')). k := 0. [k < self gcPauseKinds] whileTrue: [self oopAtPut: a2 i: 24 + k v: (self stInt: (Lisp call: 'gc-pause-max-at' with: k)). k := k + 1]. self oopAtPut: a2 i: 31 v: (self stInt: (Lisp at: 'gc-rs-max')). self oopAtPut: a2 i: 23 v: (self stInt: (Lisp call: 'low-space-spare')). self oopAtPut: a2 i: 21 v: (self stInt: (Lisp at: 'low-space-pct')). self oopAtPut: a2 i: 22 v: (self stInt: (Lisp at: 'low-space-level')). self oopAtPut: a2 i: 17 v: (self stInt: (Lisp at: 'gc-work-total')). self oopAtPut: a2 i: 18 v: (self stInt: (Lisp at: 'gc-freed-last')). self oopAtPut: a2 i: 19 v: (self stInt: (Lisp at: 'sth-max') - (Lisp at: 'sth-base')). self oopAtPut: a2 i: 20 v: (self stInt: (Lisp at: 'gc-grows')). self oopAtPut: a2 i: 15 v: (self stInt: (Lisp at: 'gc-compactions')). self oopAtPut: a2 i: 16 v: (self stInt: (self max: (Lisp call: 'fl-largest') b: (Lisp at: 'om-limit') - (Lisp at: 'om-free'))). self oopAtPut: a2 i: 13 v: (self stInt: (Lisp at: 'gc-cycles')). self oopAtPut: a2 i: 14 v: (self stInt: (Lisp at: 'gc-remark-max')). self oopAtPut: a2 i: 8 v: (self stInt: (Lisp at: 'gc-minor-count')). self oopAtPut: a2 i: 9 v: (self stInt: (Lisp at: 'gc-minor-total')). self oopAtPut: a2 i: 10 v: (self stInt: (Lisp at: 'gc-minor-max')). self oopAtPut: a2 i: 11 v: (self stInt: (Lisp at: 'gc-promoted-total')). self oopAtPut: a2 i: 12 v: (self stInt: (Lisp at: 'eden-end') - (Lisp at: 'eden-base')). self oopAtPut: a2 i: 0 v: (self stInt: (Lisp at: 'gc-count')). self oopAtPut: a2 i: 1 v: (self stInt: (Lisp at: 'gc-time-total')). self oopAtPut: a2 i: 2 v: (self stInt: (Lisp at: 'gc-time-max')). self oopAtPut: a2 i: 3 v: (self stInt: (Lisp at: 'gc-time-last')). self oopAtPut: a2 i: 4 v: (self stInt: (Lisp at: 'gc-bytes-total')). self oopAtPut: a2 i: 5 v: (self stInt: (Lisp at: 'gc-live-last')). self oopAtPut: a2 i: 6 v: (self stInt: (Lisp at: 'sth-end') - (Lisp at: 'sth-base')). self oopAtPut: a2 i: 7 v: (self stInt: (Lisp call: 'gc-free-bytes')). ^self primReturn: argc v: a2]} otherwise: [^(Lisp at: 'prim-unknown')]
   ]
   SysRtPrims class >> isFrozen: o [
     <inline>
@@ -28613,8 +28613,8 @@ locals
 end
 function run-prim2! 2 292 297
 params n argc
-locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r old a2 k primReturn:v:/v stInt:/n primReturn:v:/v stBool:/b primReturn:v:/v primReturn:v:/v isBytesObj:/o primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/v isBytesObj:/o isBytesObj:/o primReturn:v:/v stBool:/b isBytesObj:/o primReturn:v:/v isBytesObj:/o primReturn:v:/v isBytesObj:/o primReturn:v:/v isBytesObj:/o primReturn:v:/v stBool:/b isBytesObj:/o primReturn:v:/v primReturn:v:/v primReturn:v:/v stInt:/n primReturn:v:/v stInt:/n primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/v oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/i oopAtPut:i:v:/v stInt:/n oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v stInt:/n oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v stInt:/n max:b:/a max:b:/b oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v stInt:/n oopAtPut:i:v:/p
- alloc 129
+locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r old a2 k i3 w3 v3 primReturn:v:/v stInt:/n primReturn:v:/v stBool:/b primReturn:v:/v primReturn:v:/v isBytesObj:/o primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/v isBytesObj:/o isBytesObj:/o primReturn:v:/v stBool:/b isBytesObj:/o primReturn:v:/v isBytesObj:/o primReturn:v:/v isBytesObj:/o primReturn:v:/v isBytesObj:/o primReturn:v:/v stBool:/b isBytesObj:/o primReturn:v:/v primReturn:v:/v primReturn:v:/v stInt:/n primReturn:v:/v stInt:/n primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/v oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/i oopAtPut:i:v:/v stInt:/n oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v stInt:/n oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v stInt:/n max:b:/a max:b:/b oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v stInt:/n oopAtPut:i:v:/p
+ alloc 132
  line 295
  pushGlobal ip-ctx
  load
@@ -28633,358 +28633,374 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  storeLocal 0
  line 296
  loadLocal -2
- jumpTable 350
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
+ jumpTable 366
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
  jump 1
  jump 2
- jump 27
- jump 27
+ jump 29
+ jump 29
  jump 3
  jump 4
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
  jump 5
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
  jump 6
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
  jump 7
  jump 8
  jump 9
  jump 10
  jump 11
- jump 27
+ jump 29
  jump 12
- jump 27
- jump 27
+ jump 29
+ jump 29
  jump 13
  jump 14
  jump 15
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
  jump 16
  jump 17
  jump 18
- jump 22
- jump 27
+ jump 24
+ jump 29
  jump 19
  jump 20
- jump 21
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 25
- jump 24
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
- jump 27
  jump 23
- label 27
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 27
+ jump 26
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 25
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 29
+ jump 21
+ jump 22
+ label 29
  line 296
  pushGlobal prim-unknown
  load
@@ -28995,7 +29011,7 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  push 3
  and
  not
- jf 31
+ jf 33
  loadLocal 0
  push 16
  add
@@ -29004,11 +29020,11 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  and
  push 1
  eq
- jump 30
- label 31
+ jump 32
+ label 33
  push 0
- label 30
- jf 28
+ label 32
+ jf 30
  line 296
  loadLocal 0
  push 24
@@ -29022,13 +29038,13 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  memHash
  push 1073741823
  and
- storeLocal 26
- loadLocal 26
+ storeLocal 29
+ loadLocal 29
  push 1
  shl
  push 1
  or
- storeLocal 25
+ storeLocal 28
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -29037,13 +29053,13 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  add
  sub
  store
- loadLocal 25
+ loadLocal 28
  call SysRtPrims>>push: 1
  pop
  push 1
  ret 1
- label 28
- label 29
+ label 30
+ label 31
  line 296
  push 0
  ret 1
@@ -29065,73 +29081,73 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  line 296
  loadLocal 1
  call proxy? 1
- jf 32
+ jf 34
  line 296
  push 0
  ret 1
- label 32
- label 33
+ label 34
+ label 35
  line 296
  loadLocal 0
  push 3
  and
  not
- jf 37
- loadLocal 0
- push 16
- add
- load
- push 3
- and
- push 1
- eq
- jump 36
- label 37
- push 0
- label 36
- jf 35
- line 296
- loadLocal 1
- push 3
- and
- not
- jf 41
- loadLocal 1
- push 16
- add
- load
- push 3
- and
- push 1
- eq
- jump 40
- label 41
- push 0
- label 40
  jf 39
- line 296
  loadLocal 0
- loadLocal 1
- call bytes-equal? 2
+ push 16
+ add
+ load
+ push 3
+ and
+ push 1
+ eq
  jump 38
  label 39
  push 0
  label 38
- jump 34
- label 35
+ jf 37
+ line 296
+ loadLocal 1
+ push 3
+ and
+ not
+ jf 43
+ loadLocal 1
+ push 16
+ add
+ load
+ push 3
+ and
+ push 1
+ eq
+ jump 42
+ label 43
  push 0
- label 34
- storeLocal 28
- loadLocal 28
- jf 42
+ label 42
+ jf 41
+ line 296
+ loadLocal 0
+ loadLocal 1
+ call bytes-equal? 2
+ jump 40
+ label 41
+ push 0
+ label 40
+ jump 36
+ label 37
+ push 0
+ label 36
+ storeLocal 31
+ loadLocal 31
+ jf 44
  pushGlobal st-true
  load
- jump 43
- label 42
+ jump 45
+ label 44
  pushGlobal st-false
  load
- label 43
- storeLocal 27
+ label 45
+ storeLocal 30
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -29140,7 +29156,7 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  add
  sub
  store
- loadLocal 27
+ loadLocal 30
  call SysRtPrims>>push: 1
  pop
  push 1
@@ -29151,7 +29167,7 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  push 3
  and
  not
- jf 47
+ jf 49
  loadLocal 0
  push 16
  add
@@ -29160,11 +29176,11 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  and
  push 1
  eq
- jump 46
- label 47
+ jump 48
+ label 49
  push 0
- label 46
- jf 44
+ label 48
+ jf 46
  line 296
  push 64
  loadLocal 0
@@ -29183,7 +29199,7 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  loadLocal 2
  push 0
  eq
- jf 48
+ jf 50
  line 296
  pushGlobal ip-ctx
  load
@@ -29201,7 +29217,7 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  load
  call oop-cstr 1
  call st-symbol 1
- storeLocal 29
+ storeLocal 32
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -29210,13 +29226,13 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  add
  sub
  store
- loadLocal 29
+ loadLocal 32
  call SysRtPrims>>push: 1
  pop
  push 1
  ret 1
- label 48
- label 49
+ label 50
+ label 51
  line 296
  loadLocal 2
  pushGlobal ip-ctx
@@ -29262,7 +29278,7 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  load
  call oop-cstr 1
  call vsym-intern 2
- storeLocal 30
+ storeLocal 33
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -29271,13 +29287,13 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  add
  sub
  store
- loadLocal 30
+ loadLocal 33
  call SysRtPrims>>push: 1
  pop
  push 1
  ret 1
- label 44
- label 45
+ label 46
+ label 47
  line 296
  push 0
  ret 1
@@ -29287,7 +29303,7 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  push 3
  and
  not
- jf 53
+ jf 55
  loadLocal 0
  push 16
  add
@@ -29296,11 +29312,11 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  and
  push 1
  eq
- jump 52
- label 53
+ jump 54
+ label 55
  push 0
- label 52
- jf 50
+ label 54
+ jf 52
  line 296
  push 64
  loadLocal 0
@@ -29392,8 +29408,8 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  pop
  push 1
  ret 1
- label 50
- label 51
+ label 52
+ label 53
  line 296
  push 0
  ret 1
@@ -29411,13 +29427,13 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  mul
  add
  load
- storeLocal 31
- loadLocal 31
+ storeLocal 34
+ loadLocal 34
  push 3
  and
  not
- jf 57
- loadLocal 31
+ jf 59
+ loadLocal 34
  push 16
  add
  load
@@ -29425,11 +29441,11 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  and
  push 1
  eq
- jump 56
- label 57
+ jump 58
+ label 59
  push 0
- label 56
- jf 54
+ label 58
+ jf 56
  line 296
  pushGlobal ip-ctx
  load
@@ -29459,8 +29475,8 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  pop
  push 1
  ret 1
- label 54
- label 55
+ label 56
+ label 57
  line 296
  push 0
  ret 1
@@ -29483,19 +29499,19 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  loadLocal 5
  push 1
  and
- jf 58
+ jf 60
  loadLocal 5
  push 1
  shr
  push 0
  gte
- jf 58
+ jf 60
  loadLocal 5
  push 1
  shr
  push 1114112
  lt
- jf 58
+ jf 60
  line 296
  push 64
  call gc-ensure! 1
@@ -29516,89 +29532,6 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  push 1
  shr
  call st-char 1
- storeLocal 32
- pushGlobal ip-sp
- pushGlobal ip-sp
- load
- loadLocal -1
- push 1
- add
- sub
- store
- loadLocal 32
- call SysRtPrims>>push: 1
- pop
- push 1
- ret 1
- label 58
- label 59
- line 296
- push 0
- ret 1
- label 7
- line 296
- loadLocal 0
- call class-obj? 1
- jf 60
- line 296
- loadLocal 0
- call class-super 1
- storeLocal 33
- pushGlobal ip-sp
- pushGlobal ip-sp
- load
- loadLocal -1
- push 1
- add
- sub
- store
- loadLocal 33
- call SysRtPrims>>push: 1
- pop
- push 1
- ret 1
- label 60
- label 61
- line 296
- push 0
- ret 1
- label 8
- line 296
- loadLocal 0
- call class-obj? 1
- jf 62
- line 296
- loadLocal 0
- call class-name 1
- storeLocal 34
- pushGlobal ip-sp
- pushGlobal ip-sp
- load
- loadLocal -1
- push 1
- add
- sub
- store
- loadLocal 34
- call SysRtPrims>>push: 1
- pop
- push 1
- ret 1
- label 62
- label 63
- line 296
- push 0
- ret 1
- label 9
- line 296
- loadLocal 0
- call class-obj? 1
- jf 64
- line 296
- loadLocal 0
- push 64
- add
- load
  storeLocal 35
  pushGlobal ip-sp
  pushGlobal ip-sp
@@ -29613,8 +29546,91 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  pop
  push 1
  ret 1
+ label 60
+ label 61
+ line 296
+ push 0
+ ret 1
+ label 7
+ line 296
+ loadLocal 0
+ call class-obj? 1
+ jf 62
+ line 296
+ loadLocal 0
+ call class-super 1
+ storeLocal 36
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 36
+ call SysRtPrims>>push: 1
+ pop
+ push 1
+ ret 1
+ label 62
+ label 63
+ line 296
+ push 0
+ ret 1
+ label 8
+ line 296
+ loadLocal 0
+ call class-obj? 1
+ jf 64
+ line 296
+ loadLocal 0
+ call class-name 1
+ storeLocal 37
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 37
+ call SysRtPrims>>push: 1
+ pop
+ push 1
+ ret 1
  label 64
  label 65
+ line 296
+ push 0
+ ret 1
+ label 9
+ line 296
+ loadLocal 0
+ call class-obj? 1
+ jf 66
+ line 296
+ loadLocal 0
+ push 64
+ add
+ load
+ storeLocal 38
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 38
+ call SysRtPrims>>push: 1
+ pop
+ push 1
+ ret 1
+ label 66
+ label 67
  line 296
  push 0
  ret 1
@@ -29624,10 +29640,10 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  push 2
  loadLocal 0
  call smirror-ok? 3
- jf 66
+ jf 68
  loadLocal 0
  call class-obj? 1
- jf 66
+ jf 68
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -29640,13 +29656,13 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  mul
  add
  load
- storeLocal 36
- loadLocal 36
+ storeLocal 39
+ loadLocal 39
  push 3
  and
  not
- jf 69
- loadLocal 36
+ jf 71
+ loadLocal 39
  push 16
  add
  load
@@ -29654,56 +29670,56 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  and
  push 1
  eq
- jump 68
- label 69
+ jump 70
+ label 71
  push 0
- label 68
- jf 66
+ label 70
+ jf 68
  loadLocal 0
  pushGlobal cls-context
  load
  call vf-inherits? 2
- jt 66
+ jt 68
  loadLocal 0
  call process-class 0
  call vf-inherits? 2
- jt 66
+ jt 68
  call smirror-class 0
- push 0
- neq
- jf 70
- loadLocal 0
- call smirror-class 0
- call vf-inherits? 2
- jt 66
- label 70
- call vatsyms-class 0
- push 0
- neq
- jf 71
- loadLocal 0
- call vatsyms-class 0
- call vf-inherits? 2
- jt 66
- label 71
- call capa-class 0
  push 0
  neq
  jf 72
  loadLocal 0
- call capa-class 0
+ call smirror-class 0
  call vf-inherits? 2
- jt 66
+ jt 68
  label 72
- call pcell-class 0
+ call vatsyms-class 0
  push 0
  neq
  jf 73
  loadLocal 0
+ call vatsyms-class 0
+ call vf-inherits? 2
+ jt 68
+ label 73
+ call capa-class 0
+ push 0
+ neq
+ jf 74
+ loadLocal 0
+ call capa-class 0
+ call vf-inherits? 2
+ jt 68
+ label 74
+ call pcell-class 0
+ push 0
+ neq
+ jf 75
+ loadLocal 0
  call pcell-class 0
  call vf-inherits? 2
- jt 66
- label 73
+ jt 68
+ label 75
  line 296
  push 4096
  call gc-ensure! 1
@@ -29747,38 +29763,38 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  loadLocal 8
  push 0
  neq
- jf 74
- loadLocal 8
- call class-super 1
- loadLocal 7
- neq
- jf 74
- loadLocal 8
- call shape-fixed? 1
- jf 74
- line 296
- push 0
- ret 1
- label 74
- label 75
- line 296
- loadLocal 8
- push 0
- eq
- jt 78
+ jf 76
  loadLocal 8
  call class-super 1
  loadLocal 7
  neq
  jf 76
- label 78
+ loadLocal 8
+ call shape-fixed? 1
+ jf 76
+ line 296
+ push 0
+ ret 1
+ label 76
+ label 77
+ line 296
+ loadLocal 8
+ push 0
+ eq
+ jt 80
+ loadLocal 8
+ call class-super 1
+ loadLocal 7
+ neq
+ jf 78
+ label 80
  line 296
  loadLocal 6
  loadLocal 7
  call class-define! 2
  storeLocal 8
- label 76
- label 77
+ label 78
+ label 79
  line 296
  pushGlobal ip-sp
  pushGlobal ip-sp
@@ -29793,8 +29809,8 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  pop
  push 1
  ret 1
- label 66
- label 67
+ label 68
+ label 69
  line 296
  push 0
  ret 1
@@ -29802,92 +29818,7 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  line 296
  loadLocal 0
  call class-obj? 1
- jf 79
- pushGlobal ip-ctx
- load
- pushGlobal ip-sp
- load
- loadLocal -1
- sub
- push 3
- add
- push 8
- mul
- add
- load
- storeLocal 37
- loadLocal 37
- push 3
- and
- not
- jf 82
- loadLocal 37
- push 16
- add
- load
- push 3
- and
- push 1
- eq
- jump 81
- label 82
- push 0
- label 81
- jf 79
- line 296
- loadLocal 0
- pushGlobal ip-ctx
- load
- pushGlobal ip-sp
- load
- loadLocal -1
- sub
- push 3
- add
- push 8
- mul
- add
- load
- call lookup 2
- storeLocal 39
- loadLocal 39
- jf 83
- pushGlobal st-true
- load
- jump 84
- label 83
- pushGlobal st-false
- load
- label 84
- storeLocal 38
- pushGlobal ip-sp
- pushGlobal ip-sp
- load
- loadLocal -1
- push 1
- add
- sub
- store
- loadLocal 38
- call SysRtPrims>>push: 1
- pop
- push 1
- ret 1
- label 79
- label 80
- line 296
- push 0
- ret 1
- label 12
- line 296
- loadLocal -1
- push 2
- loadLocal 0
- call smirror-ok? 3
- jf 85
- loadLocal 0
- call class-obj? 1
- jf 85
+ jf 81
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -29905,7 +29836,7 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  push 3
  and
  not
- jf 88
+ jf 84
  loadLocal 40
  push 16
  add
@@ -29914,11 +29845,96 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  and
  push 1
  eq
- jump 87
- label 88
+ jump 83
+ label 84
  push 0
- label 87
+ label 83
+ jf 81
+ line 296
+ loadLocal 0
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ call lookup 2
+ storeLocal 42
+ loadLocal 42
  jf 85
+ pushGlobal st-true
+ load
+ jump 86
+ label 85
+ pushGlobal st-false
+ load
+ label 86
+ storeLocal 41
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 41
+ call SysRtPrims>>push: 1
+ pop
+ push 1
+ ret 1
+ label 81
+ label 82
+ line 296
+ push 0
+ ret 1
+ label 12
+ line 296
+ loadLocal -1
+ push 2
+ loadLocal 0
+ call smirror-ok? 3
+ jf 87
+ loadLocal 0
+ call class-obj? 1
+ jf 87
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 43
+ loadLocal 43
+ push 3
+ and
+ not
+ jf 90
+ loadLocal 43
+ push 16
+ add
+ load
+ push 3
+ and
+ push 1
+ eq
+ jump 89
+ label 90
+ push 0
+ label 89
+ jf 87
  line 296
  push 4096
  call gc-ensure! 1
@@ -29953,7 +29969,7 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  call oop-cstr 1
  call split-words 1
  call class-add-ivars! 2
- jf 89
+ jf 91
  line 296
  pushGlobal ip-ctx
  load
@@ -29969,7 +29985,7 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  mul
  add
  load
- storeLocal 41
+ storeLocal 44
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -29978,18 +29994,18 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  add
  sub
  store
- loadLocal 41
+ loadLocal 44
  call SysRtPrims>>push: 1
  pop
  push 1
  ret 1
- label 89
- label 90
+ label 91
+ label 92
  line 296
  push 0
  ret 1
- label 85
- label 86
+ label 87
+ label 88
  line 296
  push 0
  ret 1
@@ -30007,13 +30023,13 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  mul
  add
  load
- storeLocal 42
- loadLocal 42
+ storeLocal 45
+ loadLocal 45
  push 3
  and
  not
- jf 94
- loadLocal 42
+ jf 96
+ loadLocal 45
  push 16
  add
  load
@@ -30021,11 +30037,11 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  and
  push 1
  eq
- jump 93
- label 94
+ jump 95
+ label 96
  push 0
- label 93
- jf 91
+ label 95
+ jf 93
  line 296
  push 4096
  call gc-ensure! 1
@@ -30075,7 +30091,7 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  mul
  add
  load
- storeLocal 43
+ storeLocal 46
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -30084,13 +30100,13 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  add
  sub
  store
- loadLocal 43
+ loadLocal 46
  call SysRtPrims>>push: 1
  pop
  push 1
  ret 1
- label 91
- label 92
+ label 93
+ label 94
  line 296
  push 0
  ret 1
@@ -30108,13 +30124,13 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  mul
  add
  load
- storeLocal 44
- loadLocal 44
+ storeLocal 47
+ loadLocal 47
  push 3
  and
  not
- jf 98
- loadLocal 44
+ jf 100
+ loadLocal 47
  push 16
  add
  load
@@ -30122,11 +30138,11 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  and
  push 1
  eq
- jump 97
- label 98
+ jump 99
+ label 100
  push 0
- label 97
- jf 95
+ label 99
+ jf 97
  line 296
  pushGlobal ip-ctx
  load
@@ -30145,13 +30161,13 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  storeLocal 9
  line 296
  loadLocal 9
- jf 99
+ jf 101
  line 296
  loadLocal 9
  push 32
  add
  load
- storeLocal 45
+ storeLocal 48
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -30160,18 +30176,18 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  add
  sub
  store
- loadLocal 45
+ loadLocal 48
  call SysRtPrims>>push: 1
  pop
  push 1
  ret 1
- label 99
- label 100
+ label 101
+ label 102
  line 296
  push 0
  ret 1
- label 95
- label 96
+ label 97
+ label 98
  line 296
  push 0
  ret 1
@@ -30189,13 +30205,13 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  mul
  add
  load
- storeLocal 46
- loadLocal 46
+ storeLocal 49
+ loadLocal 49
  push 3
  and
  not
- jf 104
- loadLocal 46
+ jf 106
+ loadLocal 49
  push 16
  add
  load
@@ -30203,11 +30219,11 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  and
  push 1
  eq
- jump 103
- label 104
+ jump 105
+ label 106
  push 0
- label 103
- jf 101
+ label 105
+ jf 103
  line 296
  pushGlobal ip-ctx
  load
@@ -30223,17 +30239,17 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  load
  call oop-cstr 1
  call global-find 1
- storeLocal 48
- loadLocal 48
- jf 105
+ storeLocal 51
+ loadLocal 51
+ jf 107
  pushGlobal st-true
  load
- jump 106
- label 105
+ jump 108
+ label 107
  pushGlobal st-false
  load
- label 106
- storeLocal 47
+ label 108
+ storeLocal 50
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -30242,13 +30258,13 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  add
  sub
  store
- loadLocal 47
+ loadLocal 50
  call SysRtPrims>>push: 1
  pop
  push 1
  ret 1
- label 101
- label 102
+ label 103
+ label 104
  line 296
  push 0
  ret 1
@@ -30274,13 +30290,13 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  mul
  add
  load
- storeLocal 49
- loadLocal 49
+ storeLocal 52
+ loadLocal 52
  push 3
  and
  not
- jf 110
- loadLocal 49
+ jf 112
+ loadLocal 52
  push 16
  add
  load
@@ -30288,11 +30304,11 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  and
  push 1
  eq
- jump 109
- label 110
+ jump 111
+ label 112
  push 0
- label 109
- jf 107
+ label 111
+ jf 109
  line 296
  pushGlobal ip-ctx
  load
@@ -30308,8 +30324,8 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  load
  call st-put-str 1
  pop
- label 107
- label 108
+ label 109
+ label 110
  line 296
  push 10
  call st-putc 1
@@ -30324,7 +30340,7 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  line 296
  pushGlobal repl-mode
  load
- jf 111
+ jf 113
  line 296
  push 1
  call st-abort! 1
@@ -30332,7 +30348,7 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  line 296
  pushGlobal st-nil
  load
- storeLocal 50
+ storeLocal 53
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -30341,13 +30357,13 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  add
  sub
  store
- loadLocal 50
+ loadLocal 53
  call SysRtPrims>>push: 1
  pop
  push 1
  ret 1
- label 111
- label 112
+ label 113
+ label 114
  line 296
  push 9
  call st-fatal! 1
@@ -30367,25 +30383,25 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  and
  push 0
  eq
- jf 113
+ jf 115
  loadLocal 0
  load
- jump 114
- label 113
+ jump 116
+ label 115
  loadLocal 0
  push 1
  and
  push 1
  eq
- jf 115
+ jf 117
  pushGlobal cls-smallint
  load
- jump 116
- label 115
+ jump 118
+ label 117
  pushGlobal cls-smallfloat
  load
+ label 118
  label 116
- label 114
  call put-class-name! 1
  pop
  line 296
@@ -30424,7 +30440,7 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  line 296
  pushGlobal repl-mode
  load
- jf 117
+ jf 119
  line 296
  push 1
  call st-abort! 1
@@ -30432,7 +30448,7 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  line 296
  pushGlobal st-nil
  load
- storeLocal 51
+ storeLocal 54
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -30441,13 +30457,13 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  add
  sub
  store
- loadLocal 51
+ loadLocal 54
  call SysRtPrims>>push: 1
  pop
  push 1
  ret 1
- label 117
- label 118
+ label 119
+ label 120
  line 296
  push 3
  call st-fatal! 1
@@ -30475,7 +30491,7 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  loadLocal 0
  push 3
  and
- jf 119
+ jf 121
  line 296
  pushGlobal ip-sp
  pushGlobal ip-sp
@@ -30490,17 +30506,17 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  pop
  push 1
  ret 1
- label 119
- label 120
+ label 121
+ label 122
  line 296
  loadLocal 0
  call runtime-made? 1
- jf 121
+ jf 123
  line 296
  push 0
  ret 1
- label 121
- label 122
+ label 123
+ label 124
  line 296
  push 24
  push 8
@@ -30528,23 +30544,23 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  load
  sub
  gt
- jf 123
- line 296
- push 0
- ret 1
- label 123
- label 124
- line 296
- loadLocal 10
- call gc-ensure-bounded! 1
- push 0
- eq
  jf 125
  line 296
  push 0
  ret 1
  label 125
  label 126
+ line 296
+ loadLocal 10
+ call gc-ensure-bounded! 1
+ push 0
+ eq
+ jf 127
+ line 296
+ push 0
+ ret 1
+ label 127
+ label 128
  line 296
  pushGlobal ip-ctx
  load
@@ -30567,25 +30583,25 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  and
  push 0
  eq
- jf 127
+ jf 129
  loadLocal 11
  load
- jump 128
- label 127
+ jump 130
+ label 129
  loadLocal 11
  push 1
  and
  push 1
  eq
- jf 129
+ jf 131
  pushGlobal cls-smallint
  load
- jump 130
- label 129
+ jump 132
+ label 131
  pushGlobal cls-smallfloat
  load
+ label 132
  label 130
- label 128
  loadLocal 11
  push 16
  add
@@ -30721,40 +30737,40 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  push 3
  and
  not
- jf 131
+ jf 133
  loadLocal 15
  push 3
  and
  not
- jf 131
+ jf 133
  loadLocal 13
  push 1
  and
- jf 131
+ jf 133
  loadLocal 14
  push 1
  and
- jf 131
+ jf 133
  loadLocal 16
  push 1
  and
- jf 131
+ jf 133
  loadLocal 0
  push 3
  and
  not
- jf 134
+ jf 136
  loadLocal 0
  push 16
  add
  load
  push 8
  and
- jump 133
- label 134
+ jump 135
+ label 136
  push 0
- label 133
- jt 131
+ label 135
+ jt 133
  loadLocal 0
  push 16
  add
@@ -30768,7 +30784,7 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  push 3
  and
  eq
- jf 131
+ jf 133
  loadLocal 0
  push 16
  add
@@ -30777,7 +30793,7 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  and
  push 2
  neq
- jf 131
+ jf 133
  line 296
  push 1
  loadLocal 14
@@ -30793,19 +30809,19 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  loadLocal 17
  push 0
  gte
- jf 135
+ jf 137
  loadLocal 13
  push 1
  shr
  push 1
  gte
- jf 135
+ jf 137
  loadLocal 16
  push 1
  shr
  push 1
  gte
- jf 135
+ jf 137
  loadLocal 14
  push 1
  shr
@@ -30819,7 +30835,7 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  call fixed-of 1
  sub
  lte
- jf 135
+ jf 137
  loadLocal 16
  push 1
  shr
@@ -30837,7 +30853,7 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  call fixed-of 1
  sub
  lte
- jf 135
+ jf 137
  line 296
  loadLocal 0
  push 16
@@ -30845,13 +30861,13 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  load
  push 72
  and
- jf 137
+ jf 139
  loadLocal 0
  call barrier-hit! 1
  pop
- jump 138
- label 137
- label 138
+ jump 140
+ label 139
+ label 140
  line 296
  loadLocal 0
  loadLocal 0
@@ -30888,22 +30904,17 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  pop
  push 1
  ret 1
- label 135
- label 136
+ label 137
+ label 138
  line 296
  push 0
  ret 1
- label 131
- label 132
+ label 133
+ label 134
  line 296
  push 0
  ret 1
  label 21
- line 296
- loadLocal -1
- push 1
- eq
- jf 139
  line 296
  pushGlobal ip-ctx
  load
@@ -30917,40 +30928,297 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  mul
  add
  load
- jump 140
- label 139
+ storeLocal 25
  line 296
  loadLocal 0
- label 140
+ push 3
+ and
+ not
+ jf 144
+ loadLocal 0
+ push 16
+ add
+ load
+ push 3
+ and
+ push 1
+ eq
+ jump 143
+ label 144
+ push 0
+ label 143
+ jf 141
+ loadLocal 25
+ push 1
+ and
+ jf 141
+ loadLocal 25
+ push 1
+ shr
+ push 1
+ gte
+ jf 141
+ loadLocal 25
+ push 1
+ shr
+ push 7
+ add
+ loadLocal 0
+ push 16
+ add
+ load
+ push 8
+ shr
+ lte
+ jf 141
+ line 296
+ loadLocal 0
+ push 23
+ loadLocal 25
+ push 1
+ shr
+ add
+ add
+ load
+ storeLocal 26
+ line 296
+ loadLocal 26
+ push 0
+ gte
+ jf 145
+ loadLocal 26
+ push 1
+ shl
+ push 1
+ shr
+ loadLocal 26
+ eq
+ jf 145
+ line 296
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 26
+ push 1
+ shl
+ push 1
+ or
+ call SysRtPrims>>push: 1
+ pop
+ push 1
+ ret 1
+ label 145
+ label 146
+ line 296
+ push 0
+ ret 1
+ label 141
+ label 142
+ line 296
+ push 0
+ ret 1
+ label 22
+ line 296
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 25
+ line 296
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 27
+ line 296
+ loadLocal 0
+ push 3
+ and
+ not
+ jf 150
+ loadLocal 0
+ push 16
+ add
+ load
+ push 3
+ and
+ push 1
+ eq
+ jump 149
+ label 150
+ push 0
+ label 149
+ jf 147
+ loadLocal 0
+ push 3
+ and
+ not
+ jf 152
+ loadLocal 0
+ push 16
+ add
+ load
+ push 8
+ and
+ jump 151
+ label 152
+ push 0
+ label 151
+ jt 147
+ loadLocal 25
+ push 1
+ and
+ jf 147
+ loadLocal 27
+ push 1
+ and
+ jf 147
+ loadLocal 27
+ push 1
+ shr
+ push 0
+ gte
+ jf 147
+ loadLocal 25
+ push 1
+ shr
+ push 1
+ gte
+ jf 147
+ loadLocal 25
+ push 1
+ shr
+ push 7
+ add
+ loadLocal 0
+ push 16
+ add
+ load
+ push 8
+ shr
+ lte
+ jf 147
+ line 296
+ loadLocal 0
+ push 16
+ add
+ load
+ push 72
+ and
+ jf 153
+ loadLocal 0
+ call barrier-hit! 1
+ pop
+ jump 154
+ label 153
+ label 154
+ line 296
+ loadLocal 0
+ push 23
+ loadLocal 25
+ push 1
+ shr
+ add
+ add
+ loadLocal 27
+ push 1
+ shr
+ store
+ line 296
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 27
+ call SysRtPrims>>push: 1
+ pop
+ push 1
+ ret 1
+ label 147
+ label 148
+ line 296
+ push 0
+ ret 1
+ label 23
+ line 296
+ loadLocal -1
+ push 1
+ eq
+ jf 155
+ line 296
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ jump 156
+ label 155
+ line 296
+ loadLocal 0
+ label 156
  storeLocal 18
  line 296
  loadLocal 18
  push 3
  and
- jf 141
+ jf 157
  line 296
  loadLocal 18
  push 1
  and
- jf 143
+ jf 159
  line 296
  loadLocal 18
  push 1
  shr
- jump 144
- label 143
+ jump 160
+ label 159
  line 296
  loadLocal 18
  push 3
  shru
- label 144
- storeLocal 53
- loadLocal 53
+ label 160
+ storeLocal 56
+ loadLocal 56
  push 1
  shl
  push 1
  or
- storeLocal 52
+ storeLocal 55
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -30959,23 +31227,23 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  add
  sub
  store
- loadLocal 52
+ loadLocal 55
  call SysRtPrims>>push: 1
  pop
  push 1
  ret 1
- label 141
- label 142
+ label 157
+ label 158
  line 296
  loadLocal 18
  call oop-oid 1
- storeLocal 55
- loadLocal 55
+ storeLocal 58
+ loadLocal 58
  push 1
  shl
  push 1
  or
- storeLocal 54
+ storeLocal 57
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -30984,12 +31252,12 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  add
  sub
  store
- loadLocal 54
+ loadLocal 57
  call SysRtPrims>>push: 1
  pop
  push 1
  ret 1
- label 22
+ label 24
  line 296
  call gc-full! 0
  pop
@@ -31008,7 +31276,7 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  mul
  add
  load
- storeLocal 56
+ storeLocal 59
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -31017,12 +31285,12 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  add
  sub
  store
- loadLocal 56
+ loadLocal 59
  call SysRtPrims>>push: 1
  pop
  push 1
  ret 1
- label 23
+ label 25
  line 296
  pushGlobal ip-ctx
  load
@@ -31045,13 +31313,13 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  pushGlobal st-nil
  load
  eq
- jf 145
+ jf 161
  line 296
  pushGlobal gc-phase
  load
  push 0
  eq
- jf 147
+ jf 163
  line 296
  pushGlobal gc-full-steps-time
  push 0
@@ -31078,183 +31346,13 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  pop
  push 1
  ret 1
- label 147
- label 148
+ label 163
+ label 164
  line 296
  call gc-full-step! 0
  pop
  line 296
  pushGlobal st-nil
- load
- storeLocal 57
- pushGlobal ip-sp
- pushGlobal ip-sp
- load
- loadLocal -1
- push 1
- add
- sub
- store
- loadLocal 57
- call SysRtPrims>>push: 1
- pop
- push 1
- ret 1
- label 145
- label 146
- line 296
- loadLocal 19
- push -5
- eq
- jf 149
- line 296
- call gc-alloc-retry! 0
- storeLocal 21
- line 296
- loadLocal 21
- push 1
- eq
- jf 151
- line 296
- pushGlobal st-true
- load
- jump 152
- label 151
- line 296
- loadLocal 21
- push 2
- eq
- jf 153
- line 296
- push 5
- jump 154
- label 153
- line 296
- loadLocal 21
- push 0
- eq
- jf 155
- line 296
- pushGlobal st-false
- load
- jump 156
- label 155
- line 296
- pushGlobal st-nil
- load
- label 156
- label 154
- label 152
- storeLocal 58
- pushGlobal ip-sp
- pushGlobal ip-sp
- load
- loadLocal -1
- push 1
- add
- sub
- store
- loadLocal 58
- call SysRtPrims>>push: 1
- pop
- push 1
- ret 1
- label 149
- label 150
- line 296
- loadLocal 19
- push -7
- eq
- jt 159
- loadLocal 19
- push 3
- and
- not
- jf 157
- loadLocal 19
- push 3
- and
- push 0
- eq
- jf 160
- loadLocal 19
- load
- jump 161
- label 160
- loadLocal 19
- push 1
- and
- push 1
- eq
- jf 162
- pushGlobal cls-smallint
- load
- jump 163
- label 162
- pushGlobal cls-smallfloat
- load
- label 163
- label 161
- pushStr 53656d6170686f7265
- call find-class 1
- eq
- jf 157
- label 159
- line 296
- pushGlobal low-space-sem
- load
- storeLocal 22
- line 296
- pushGlobal low-space-sem
- loadLocal 19
- push -7
- eq
- jf 164
- line 296
- push 0
- jump 165
- label 164
- line 296
- loadLocal 19
- label 165
- store
- line 296
- loadLocal 22
- jf 166
- line 296
- loadLocal 22
- jump 167
- label 166
- line 296
- pushGlobal st-nil
- load
- label 167
- storeLocal 59
- pushGlobal ip-sp
- pushGlobal ip-sp
- load
- loadLocal -1
- push 1
- add
- sub
- store
- loadLocal 59
- call SysRtPrims>>push: 1
- pop
- push 1
- ret 1
- label 157
- label 158
- line 296
- loadLocal 19
- push -9
- eq
- jf 168
- line 296
- call gc-pause-reset! 0
- pop
- line 296
- pushGlobal st-true
  load
  storeLocal 60
  pushGlobal ip-sp
@@ -31270,19 +31368,51 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  pop
  push 1
  ret 1
- label 168
- label 169
+ label 161
+ label 162
  line 296
  loadLocal 19
- push -11
+ push -5
  eq
- jf 170
+ jf 165
  line 296
- call gc-share! 0
- pop
+ call gc-alloc-retry! 0
+ storeLocal 21
+ line 296
+ loadLocal 21
+ push 1
+ eq
+ jf 167
  line 296
  pushGlobal st-true
  load
+ jump 168
+ label 167
+ line 296
+ loadLocal 21
+ push 2
+ eq
+ jf 169
+ line 296
+ push 5
+ jump 170
+ label 169
+ line 296
+ loadLocal 21
+ push 0
+ eq
+ jf 171
+ line 296
+ pushGlobal st-false
+ load
+ jump 172
+ label 171
+ line 296
+ pushGlobal st-nil
+ load
+ label 172
+ label 170
+ label 168
  storeLocal 61
  pushGlobal ip-sp
  pushGlobal ip-sp
@@ -31297,22 +31427,76 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  pop
  push 1
  ret 1
- label 170
- label 171
+ label 165
+ label 166
  line 296
  loadLocal 19
- push -3
+ push -7
  eq
- jf 172
- line 296
- pushGlobal gc-phase
- load
+ jt 175
+ loadLocal 19
+ push 3
+ and
+ not
+ jf 173
+ loadLocal 19
+ push 3
+ and
  push 0
  eq
- jf 174
- line 296
- pushGlobal st-true
+ jf 176
+ loadLocal 19
  load
+ jump 177
+ label 176
+ loadLocal 19
+ push 1
+ and
+ push 1
+ eq
+ jf 178
+ pushGlobal cls-smallint
+ load
+ jump 179
+ label 178
+ pushGlobal cls-smallfloat
+ load
+ label 179
+ label 177
+ pushStr 53656d6170686f7265
+ call find-class 1
+ eq
+ jf 173
+ label 175
+ line 296
+ pushGlobal low-space-sem
+ load
+ storeLocal 22
+ line 296
+ pushGlobal low-space-sem
+ loadLocal 19
+ push -7
+ eq
+ jf 180
+ line 296
+ push 0
+ jump 181
+ label 180
+ line 296
+ loadLocal 19
+ label 181
+ store
+ line 296
+ loadLocal 22
+ jf 182
+ line 296
+ loadLocal 22
+ jump 183
+ label 182
+ line 296
+ pushGlobal st-nil
+ load
+ label 183
  storeLocal 62
  pushGlobal ip-sp
  pushGlobal ip-sp
@@ -31327,52 +31511,19 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  pop
  push 1
  ret 1
- label 174
- label 175
- line 296
- call gc-full-step! 0
- pop
- line 296
- pushGlobal ip-sp
- pushGlobal ip-sp
- load
- loadLocal -1
- push 1
- add
- sub
- store
- push -3
- call SysRtPrims>>push: 1
- pop
- push 1
- ret 1
- label 172
  label 173
+ label 174
  line 296
  loadLocal 19
- push -1
+ push -9
  eq
- jf 176
+ jf 184
  line 296
- pushGlobal gc-phase
- load
- push 0
- eq
- jf 178
- line 296
- call gc-start-cycle! 0
+ call gc-pause-reset! 0
  pop
  line 296
- loadLocal 20
- call gc-full-step-time! 1
- pop
- line 296
- pushGlobal gc-cycles
+ pushGlobal st-true
  load
- push 1
- shl
- push 1
- or
  storeLocal 63
  pushGlobal ip-sp
  pushGlobal ip-sp
@@ -31387,13 +31538,18 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  pop
  push 1
  ret 1
- label 178
- label 179
+ label 184
+ label 185
  line 296
- call gc-full-step! 0
+ loadLocal 19
+ push -11
+ eq
+ jf 186
+ line 296
+ call gc-share! 0
  pop
  line 296
- pushGlobal st-nil
+ pushGlobal st-true
  load
  storeLocal 64
  pushGlobal ip-sp
@@ -31409,18 +31565,130 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  pop
  push 1
  ret 1
- label 176
- label 177
+ label 186
+ label 187
+ line 296
+ loadLocal 19
+ push -3
+ eq
+ jf 188
+ line 296
+ pushGlobal gc-phase
+ load
+ push 0
+ eq
+ jf 190
+ line 296
+ pushGlobal st-true
+ load
+ storeLocal 65
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 65
+ call SysRtPrims>>push: 1
+ pop
+ push 1
+ ret 1
+ label 190
+ label 191
+ line 296
+ call gc-full-step! 0
+ pop
+ line 296
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ push -3
+ call SysRtPrims>>push: 1
+ pop
+ push 1
+ ret 1
+ label 188
+ label 189
+ line 296
+ loadLocal 19
+ push -1
+ eq
+ jf 192
+ line 296
+ pushGlobal gc-phase
+ load
+ push 0
+ eq
+ jf 194
+ line 296
+ call gc-start-cycle! 0
+ pop
+ line 296
+ loadLocal 20
+ call gc-full-step-time! 1
+ pop
+ line 296
+ pushGlobal gc-cycles
+ load
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 66
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 66
+ call SysRtPrims>>push: 1
+ pop
+ push 1
+ ret 1
+ label 194
+ label 195
+ line 296
+ call gc-full-step! 0
+ pop
+ line 296
+ pushGlobal st-nil
+ load
+ storeLocal 67
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 67
+ call SysRtPrims>>push: 1
+ pop
+ push 1
+ ret 1
+ label 192
+ label 193
  line 296
  loadLocal 19
  push 1
  and
- jt 180
+ jt 196
  line 296
  push 0
  ret 1
- label 180
- label 181
+ label 196
+ label 197
  line 296
  pushGlobal gc-cycles
  load
@@ -31428,13 +31696,13 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  push 1
  shr
  gt
- jt 184
+ jt 200
  pushGlobal gc-phase
  load
  push 0
  eq
- jf 182
- label 184
+ jf 198
+ label 200
  line 296
  pushGlobal gc-count
  pushGlobal gc-count
@@ -31465,7 +31733,7 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  line 296
  pushGlobal st-true
  load
- storeLocal 65
+ storeLocal 68
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -31474,13 +31742,13 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  add
  sub
  store
- loadLocal 65
+ loadLocal 68
  call SysRtPrims>>push: 1
  pop
  push 1
  ret 1
- label 182
- label 183
+ label 198
+ label 199
  line 296
  call gc-full-step! 0
  pop
@@ -31501,7 +31769,7 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  mul
  add
  load
- storeLocal 66
+ storeLocal 69
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -31510,12 +31778,12 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  add
  sub
  store
- loadLocal 66
+ loadLocal 69
  call SysRtPrims>>push: 1
  pop
  push 1
  ret 1
- label 24
+ label 26
  line 296
  call gc-compact-old! 0
  pop
@@ -31534,7 +31802,7 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  mul
  add
  load
- storeLocal 67
+ storeLocal 70
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -31543,12 +31811,12 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  add
  sub
  store
- loadLocal 67
+ loadLocal 70
  call SysRtPrims>>push: 1
  pop
  push 1
  ret 1
- label 25
+ label 27
  line 296
  push 512
  call gc-ensure! 1
@@ -31564,60 +31832,60 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  shl
  push 1
  or
- storeLocal 68
+ storeLocal 71
  push 0
- storeLocal 69
+ storeLocal 72
  loadLocal 23
  push 280
  add
- storeLocal 69
- loadLocal 69
- loadLocal 68
+ storeLocal 72
+ loadLocal 72
+ loadLocal 71
  store
  loadLocal 23
- loadLocal 69
- loadLocal 68
+ loadLocal 72
+ loadLocal 71
  call wb-at! 3
  pop
  line 296
  push 0
  storeLocal 24
  line 296
- label 185
+ label 201
  loadLocal 24
  push 7
  lt
- jf 186
+ jf 202
  line 296
  push 24
  loadLocal 24
  add
- storeLocal 70
+ storeLocal 73
  loadLocal 24
  call gc-pause-max-at 1
- storeLocal 72
- loadLocal 72
+ storeLocal 75
+ loadLocal 75
  push 1
  shl
  push 1
  or
- storeLocal 71
+ storeLocal 74
  push 0
- storeLocal 73
+ storeLocal 76
  loadLocal 23
  push 24
  push 8
- loadLocal 70
+ loadLocal 73
  mul
  add
  add
- storeLocal 73
- loadLocal 73
- loadLocal 71
+ storeLocal 76
+ loadLocal 76
+ loadLocal 74
  store
  loadLocal 23
- loadLocal 73
- loadLocal 71
+ loadLocal 76
+ loadLocal 74
  call wb-at! 3
  pop
  line 296
@@ -31625,8 +31893,8 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  push 1
  add
  storeLocal 24
- jump 185
- label 186
+ jump 201
+ label 202
  line 296
  pushGlobal gc-rs-max
  load
@@ -31634,42 +31902,42 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  shl
  push 1
  or
- storeLocal 74
+ storeLocal 77
  push 0
- storeLocal 75
+ storeLocal 78
  loadLocal 23
  push 272
  add
- storeLocal 75
- loadLocal 75
- loadLocal 74
+ storeLocal 78
+ loadLocal 78
+ loadLocal 77
  store
  loadLocal 23
- loadLocal 75
- loadLocal 74
+ loadLocal 78
+ loadLocal 77
  call wb-at! 3
  pop
  line 296
  call low-space-spare 0
- storeLocal 77
- loadLocal 77
+ storeLocal 80
+ loadLocal 80
  push 1
  shl
  push 1
  or
- storeLocal 76
+ storeLocal 79
  push 0
- storeLocal 78
+ storeLocal 81
  loadLocal 23
  push 208
  add
- storeLocal 78
- loadLocal 78
- loadLocal 76
+ storeLocal 81
+ loadLocal 81
+ loadLocal 79
  store
  loadLocal 23
- loadLocal 78
- loadLocal 76
+ loadLocal 81
+ loadLocal 79
  call wb-at! 3
  pop
  line 296
@@ -31679,19 +31947,19 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  shl
  push 1
  or
- storeLocal 79
+ storeLocal 82
  push 0
- storeLocal 80
+ storeLocal 83
  loadLocal 23
  push 192
  add
- storeLocal 80
- loadLocal 80
- loadLocal 79
+ storeLocal 83
+ loadLocal 83
+ loadLocal 82
  store
  loadLocal 23
- loadLocal 80
- loadLocal 79
+ loadLocal 83
+ loadLocal 82
  call wb-at! 3
  pop
  line 296
@@ -31701,19 +31969,19 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  shl
  push 1
  or
- storeLocal 81
+ storeLocal 84
  push 0
- storeLocal 82
+ storeLocal 85
  loadLocal 23
  push 200
  add
- storeLocal 82
- loadLocal 82
- loadLocal 81
+ storeLocal 85
+ loadLocal 85
+ loadLocal 84
  store
  loadLocal 23
- loadLocal 82
- loadLocal 81
+ loadLocal 85
+ loadLocal 84
  call wb-at! 3
  pop
  line 296
@@ -31723,19 +31991,19 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  shl
  push 1
  or
- storeLocal 83
+ storeLocal 86
  push 0
- storeLocal 84
+ storeLocal 87
  loadLocal 23
  push 160
  add
- storeLocal 84
- loadLocal 84
- loadLocal 83
+ storeLocal 87
+ loadLocal 87
+ loadLocal 86
  store
  loadLocal 23
- loadLocal 84
- loadLocal 83
+ loadLocal 87
+ loadLocal 86
  call wb-at! 3
  pop
  line 296
@@ -31745,19 +32013,19 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  shl
  push 1
  or
- storeLocal 85
+ storeLocal 88
  push 0
- storeLocal 86
+ storeLocal 89
  loadLocal 23
  push 168
  add
- storeLocal 86
- loadLocal 86
- loadLocal 85
+ storeLocal 89
+ loadLocal 89
+ loadLocal 88
  store
  loadLocal 23
- loadLocal 86
- loadLocal 85
+ loadLocal 89
+ loadLocal 88
  call wb-at! 3
  pop
  line 296
@@ -31770,19 +32038,19 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  shl
  push 1
  or
- storeLocal 87
+ storeLocal 90
  push 0
- storeLocal 88
+ storeLocal 91
  loadLocal 23
  push 176
  add
- storeLocal 88
- loadLocal 88
- loadLocal 87
+ storeLocal 91
+ loadLocal 91
+ loadLocal 90
  store
  loadLocal 23
- loadLocal 88
- loadLocal 87
+ loadLocal 91
+ loadLocal 90
  call wb-at! 3
  pop
  line 296
@@ -31792,19 +32060,19 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  shl
  push 1
  or
- storeLocal 89
+ storeLocal 92
  push 0
- storeLocal 90
+ storeLocal 93
  loadLocal 23
  push 184
  add
- storeLocal 90
- loadLocal 90
- loadLocal 89
+ storeLocal 93
+ loadLocal 93
+ loadLocal 92
  store
  loadLocal 23
- loadLocal 90
- loadLocal 89
+ loadLocal 93
+ loadLocal 92
  call wb-at! 3
  pop
  line 296
@@ -31814,58 +32082,58 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  shl
  push 1
  or
- storeLocal 91
+ storeLocal 94
  push 0
- storeLocal 92
+ storeLocal 95
  loadLocal 23
  push 144
  add
- storeLocal 92
- loadLocal 92
- loadLocal 91
+ storeLocal 95
+ loadLocal 95
+ loadLocal 94
  store
  loadLocal 23
- loadLocal 92
- loadLocal 91
+ loadLocal 95
+ loadLocal 94
  call wb-at! 3
  pop
  line 296
  call fl-largest 0
- storeLocal 95
+ storeLocal 98
  pushGlobal om-limit
  load
  pushGlobal om-free
  load
  sub
- storeLocal 96
- loadLocal 95
- loadLocal 96
+ storeLocal 99
+ loadLocal 98
+ loadLocal 99
  gt
- jf 187
- loadLocal 95
- jump 188
- label 187
- loadLocal 96
- label 188
- storeLocal 94
- loadLocal 94
+ jf 203
+ loadLocal 98
+ jump 204
+ label 203
+ loadLocal 99
+ label 204
+ storeLocal 97
+ loadLocal 97
  push 1
  shl
  push 1
  or
- storeLocal 93
+ storeLocal 96
  push 0
- storeLocal 97
+ storeLocal 100
  loadLocal 23
  push 152
  add
- storeLocal 97
- loadLocal 97
- loadLocal 93
+ storeLocal 100
+ loadLocal 100
+ loadLocal 96
  store
  loadLocal 23
- loadLocal 97
- loadLocal 93
+ loadLocal 100
+ loadLocal 96
  call wb-at! 3
  pop
  line 296
@@ -31875,19 +32143,19 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  shl
  push 1
  or
- storeLocal 98
+ storeLocal 101
  push 0
- storeLocal 99
+ storeLocal 102
  loadLocal 23
  push 128
  add
- storeLocal 99
- loadLocal 99
- loadLocal 98
+ storeLocal 102
+ loadLocal 102
+ loadLocal 101
  store
  loadLocal 23
- loadLocal 99
- loadLocal 98
+ loadLocal 102
+ loadLocal 101
  call wb-at! 3
  pop
  line 296
@@ -31897,19 +32165,19 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  shl
  push 1
  or
- storeLocal 100
+ storeLocal 103
  push 0
- storeLocal 101
+ storeLocal 104
  loadLocal 23
  push 136
  add
- storeLocal 101
- loadLocal 101
- loadLocal 100
+ storeLocal 104
+ loadLocal 104
+ loadLocal 103
  store
  loadLocal 23
- loadLocal 101
- loadLocal 100
+ loadLocal 104
+ loadLocal 103
  call wb-at! 3
  pop
  line 296
@@ -31919,19 +32187,19 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  shl
  push 1
  or
- storeLocal 102
+ storeLocal 105
  push 0
- storeLocal 103
+ storeLocal 106
  loadLocal 23
  push 88
  add
- storeLocal 103
- loadLocal 103
- loadLocal 102
+ storeLocal 106
+ loadLocal 106
+ loadLocal 105
  store
  loadLocal 23
- loadLocal 103
- loadLocal 102
+ loadLocal 106
+ loadLocal 105
  call wb-at! 3
  pop
  line 296
@@ -31941,19 +32209,19 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  shl
  push 1
  or
- storeLocal 104
+ storeLocal 107
  push 0
- storeLocal 105
+ storeLocal 108
  loadLocal 23
  push 96
  add
- storeLocal 105
- loadLocal 105
- loadLocal 104
+ storeLocal 108
+ loadLocal 108
+ loadLocal 107
  store
  loadLocal 23
- loadLocal 105
- loadLocal 104
+ loadLocal 108
+ loadLocal 107
  call wb-at! 3
  pop
  line 296
@@ -31963,19 +32231,19 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  shl
  push 1
  or
- storeLocal 106
+ storeLocal 109
  push 0
- storeLocal 107
+ storeLocal 110
  loadLocal 23
  push 104
  add
- storeLocal 107
- loadLocal 107
- loadLocal 106
+ storeLocal 110
+ loadLocal 110
+ loadLocal 109
  store
  loadLocal 23
- loadLocal 107
- loadLocal 106
+ loadLocal 110
+ loadLocal 109
  call wb-at! 3
  pop
  line 296
@@ -31985,19 +32253,19 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  shl
  push 1
  or
- storeLocal 108
+ storeLocal 111
  push 0
- storeLocal 109
+ storeLocal 112
  loadLocal 23
  push 112
  add
- storeLocal 109
- loadLocal 109
- loadLocal 108
+ storeLocal 112
+ loadLocal 112
+ loadLocal 111
  store
  loadLocal 23
- loadLocal 109
- loadLocal 108
+ loadLocal 112
+ loadLocal 111
  call wb-at! 3
  pop
  line 296
@@ -32010,19 +32278,19 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  shl
  push 1
  or
- storeLocal 110
+ storeLocal 113
  push 0
- storeLocal 111
+ storeLocal 114
  loadLocal 23
  push 120
  add
- storeLocal 111
- loadLocal 111
- loadLocal 110
+ storeLocal 114
+ loadLocal 114
+ loadLocal 113
  store
  loadLocal 23
- loadLocal 111
- loadLocal 110
+ loadLocal 114
+ loadLocal 113
  call wb-at! 3
  pop
  line 296
@@ -32032,19 +32300,19 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  shl
  push 1
  or
- storeLocal 112
+ storeLocal 115
  push 0
- storeLocal 113
+ storeLocal 116
  loadLocal 23
  push 24
  add
- storeLocal 113
- loadLocal 113
- loadLocal 112
+ storeLocal 116
+ loadLocal 116
+ loadLocal 115
  store
  loadLocal 23
- loadLocal 113
- loadLocal 112
+ loadLocal 116
+ loadLocal 115
  call wb-at! 3
  pop
  line 296
@@ -32054,19 +32322,19 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  shl
  push 1
  or
- storeLocal 114
+ storeLocal 117
  push 0
- storeLocal 115
+ storeLocal 118
  loadLocal 23
  push 32
  add
- storeLocal 115
- loadLocal 115
- loadLocal 114
+ storeLocal 118
+ loadLocal 118
+ loadLocal 117
  store
  loadLocal 23
- loadLocal 115
- loadLocal 114
+ loadLocal 118
+ loadLocal 117
  call wb-at! 3
  pop
  line 296
@@ -32076,19 +32344,19 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  shl
  push 1
  or
- storeLocal 116
+ storeLocal 119
  push 0
- storeLocal 117
+ storeLocal 120
  loadLocal 23
  push 40
  add
- storeLocal 117
- loadLocal 117
- loadLocal 116
+ storeLocal 120
+ loadLocal 120
+ loadLocal 119
  store
  loadLocal 23
- loadLocal 117
- loadLocal 116
+ loadLocal 120
+ loadLocal 119
  call wb-at! 3
  pop
  line 296
@@ -32098,19 +32366,19 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  shl
  push 1
  or
- storeLocal 118
+ storeLocal 121
  push 0
- storeLocal 119
+ storeLocal 122
  loadLocal 23
  push 48
  add
- storeLocal 119
- loadLocal 119
- loadLocal 118
+ storeLocal 122
+ loadLocal 122
+ loadLocal 121
  store
  loadLocal 23
- loadLocal 119
- loadLocal 118
+ loadLocal 122
+ loadLocal 121
  call wb-at! 3
  pop
  line 296
@@ -32120,19 +32388,19 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  shl
  push 1
  or
- storeLocal 120
+ storeLocal 123
  push 0
- storeLocal 121
+ storeLocal 124
  loadLocal 23
  push 56
  add
- storeLocal 121
- loadLocal 121
- loadLocal 120
+ storeLocal 124
+ loadLocal 124
+ loadLocal 123
  store
  loadLocal 23
- loadLocal 121
- loadLocal 120
+ loadLocal 124
+ loadLocal 123
  call wb-at! 3
  pop
  line 296
@@ -32142,19 +32410,19 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  shl
  push 1
  or
- storeLocal 122
+ storeLocal 125
  push 0
- storeLocal 123
+ storeLocal 126
  loadLocal 23
  push 64
  add
- storeLocal 123
- loadLocal 123
- loadLocal 122
+ storeLocal 126
+ loadLocal 126
+ loadLocal 125
  store
  loadLocal 23
- loadLocal 123
- loadLocal 122
+ loadLocal 126
+ loadLocal 125
  call wb-at! 3
  pop
  line 296
@@ -32167,42 +32435,42 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  shl
  push 1
  or
- storeLocal 124
+ storeLocal 127
  push 0
- storeLocal 125
+ storeLocal 128
  loadLocal 23
  push 72
  add
- storeLocal 125
- loadLocal 125
- loadLocal 124
+ storeLocal 128
+ loadLocal 128
+ loadLocal 127
  store
  loadLocal 23
- loadLocal 125
- loadLocal 124
+ loadLocal 128
+ loadLocal 127
  call wb-at! 3
  pop
  line 296
  call gc-free-bytes 0
- storeLocal 127
- loadLocal 127
+ storeLocal 130
+ loadLocal 130
  push 1
  shl
  push 1
  or
- storeLocal 126
+ storeLocal 129
  push 0
- storeLocal 128
+ storeLocal 131
  loadLocal 23
  push 80
  add
- storeLocal 128
- loadLocal 128
- loadLocal 126
+ storeLocal 131
+ loadLocal 131
+ loadLocal 129
  store
  loadLocal 23
- loadLocal 128
- loadLocal 126
+ loadLocal 131
+ loadLocal 129
  call wb-at! 3
  pop
  line 296
@@ -32219,7 +32487,7 @@ locals rcv o tb src s v name super2 c a bytes o2 c2 s2 e src2 ss cnt o3 t c0 r o
  pop
  push 1
  ret 1
- label 26
+ label 28
  push 0
  ret 1
 end

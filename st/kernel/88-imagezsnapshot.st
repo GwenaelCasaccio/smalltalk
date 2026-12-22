@@ -19,27 +19,49 @@
 "place des objets d'une image : oid et adresse de chacun, dans l'ordre ; table oid -> rang
  (adressage ouvert, un seul tableau : le système entier a plus de 200 000 objets)"
 Object subclass: ImageLayout [
-  | oids addrs end maxOid table mask |
+  | oids addrs end maxOid table mask src pos n count i chunk cbase |
   "section des objets [pos, pos + n) d'une source (ImageSource), count objets annoncés"
   ImageLayout class >> of: aSource at: pos size: n count: count [ ^self new scan: aSource at: pos size: n count: count ]
-  scan: src at: pos size: n count: count [
-    | a m k w i |
+  "placement donné (ImageWriter>>writtenLayout)"
+  ImageLayout class >> oids: anArray addresses: addrArray end: e [ ^self new setOids: anArray addresses: addrArray end: e ]
+  setOids: anArray addresses: addrArray end: e [
+    oids := anArray. addrs := addrArray. end := e.
+    maxOid := 0.
+    oids do: [:o | maxOid := maxOid max: o].
+    self buildTable
+  ]
+  "les en-têtes sont lus dans des blocs d'1 Mio de la section (une lecture de la source par bloc, pas
+   par mot : la source d'un magasin cherche morceau et page à chaque lecture)"
+  scan: aSource at: aPos size: aSize count: aCount [
+    | a |
+    src := aSource. pos := aPos. n := aSize. count := aCount.
     (count isInteger and: [count >= 0 and: [count <= (n // 24)]]) ifFalse: [^ImageFormatError new signal: 'image: bad object count in the layout'].
     oids := Array new: count. addrs := Array new: count.
-    a := 0. i := 0. maxOid := 0.
-    [a < n] whileTrue: [
-      (a + 24 > n or: [i >= count]) ifTrue: [^ImageFormatError new signal: 'image: objects do not match the layout'].
-      m := src wordAt: pos + a + 16.
-      k := m // 256.
-      w := 24 + (8 * (m \\ 4 = 1 ifTrue: [k + 7 // 8] ifFalse: [k])).
-      a + w > n ifTrue: [^ImageFormatError new signal: 'image: truncated object in the layout'].
-      i := i + 1.
-      oids at: i put: (src wordAt: pos + a + 8). addrs at: i put: ImageWriter base + a.
-      maxOid := maxOid max: (oids at: i).
-      a := a + w].
+    a := 0. i := 0. maxOid := 0. cbase := 0. chunk := ''.
+    [a < n] whileTrue: [a := self scanObjectAt: a].
     i = count ifFalse: [^ImageFormatError new signal: 'image: objects do not match the layout'].
     end := ImageWriter base + a.
+    src := nil. chunk := nil.
     self buildTable
+  ]
+  "un objet (méthode appelée pour chacun : le JIT la compile ; une boucle écrite dans scan:, appelée
+   une fois, resterait interprétée) ; rend la position de l'objet suivant"
+  scanObjectAt: a [
+    | m k w off |
+    (a + 24 > n or: [i >= count]) ifTrue: [^ImageFormatError new signal: 'image: objects do not match the layout'].
+    a + 24 > (cbase + chunk size) ifTrue: [
+      cbase := a.
+      chunk := src bytesAt: pos + a size: (1048576 min: n - a).
+      chunk size < 24 ifTrue: [^ImageFormatError new signal: 'image: truncated object in the layout']].
+    off := a - cbase.
+    m := chunk word64At: off + 17.
+    k := m // 256.
+    w := 24 + (8 * (m \\ 4 = 1 ifTrue: [k + 7 // 8] ifFalse: [k])).
+    a + w > n ifTrue: [^ImageFormatError new signal: 'image: truncated object in the layout'].
+    i := i + 1.
+    oids at: i put: (chunk word64At: off + 9). addrs at: i put: ImageWriter base + a.
+    maxOid := maxOid max: (oids at: i).
+    ^a + w
   ]
   buildTable [
     | cap h |
@@ -47,10 +69,13 @@ Object subclass: ImageLayout [
     [cap < (oids size * 2)] whileTrue: [cap := cap * 2].
     table := Array new: cap.
     mask := cap - 1.
-    1 to: oids size do: [:r |
-      h := (oids at: r) * 40503 bitAnd: mask.
-      [(table at: h + 1) isNil] whileFalse: [h := h + 1 bitAnd: mask].
-      table at: h + 1 put: r]
+    1 to: oids size do: [:r | self insert: r]
+  ]
+  insert: r [
+    | h |
+    h := (oids at: r) * 40503 bitAnd: mask.
+    [(table at: h + 1) isNil] whileFalse: [h := h + 1 bitAnd: mask].
+    table at: h + 1 put: r
   ]
   "rang de l'objet d'oid donné, nil s'il n'y est pas"
   rankOfOid: oid [
@@ -91,26 +116,31 @@ ImageSource subclass: ImageStoreSource [
   page: h [
     ^cache at: h ifAbsent: [
       cache size >= 64 ifTrue: [cache := Dictionary new].
-      cache at: h put: (store pageAt: h)]
+      cache at: h put: (store validPageAt: h)]
   ]
+  "les octets sont copiés de chaque page (4096 octets : ImageSnapshotStore pageSize) dans le résultat,
+   sans flot ni copie intermédiaire"
   bytesAt: pos size: n [
-    | s p e i off k take pg |
-    s := WriteStream on: (String new: (n max: 0)).
+    | s p e i off k take pg o d |
     p := pos max: 0. e := pos + n min: size.
     pos + n > size ifTrue: [
       e <= p ifTrue: [e := p].
       ^(self bytesAt: p size: e - p) , (tail copyFrom: ((pos max: size) - size + 1) to: (pos + n - size min: tail size))].
+    s := String new: (e - p max: 0).
+    d := 0.
     i := 1.
     [p < e] whileTrue: [
       [i < pieces size and: [(starts at: i + 1) <= p]] whileTrue: [i := i + 1].
       off := p - (starts at: i).
-      k := off // ImageSnapshotStore pageSize.
+      k := off // 4096.
+      o := off \\ 4096.
       pg := self page: (((pieces at: i) at: 2) at: k + 1).
-      take := (pg size - (off \\ ImageSnapshotStore pageSize)) min: e - p.
+      take := (pg size - o) min: e - p.
       take <= 0 ifTrue: [^ImageFormatError new signal: 'image: short page in the store'].
-      s nextPutAll: (pg copyFrom: off \\ ImageSnapshotStore pageSize + 1 to: off \\ ImageSnapshotStore pageSize + take).
+      s primReplaceFrom: d + 1 to: d + take with: pg startingAt: o + 1.
+      d := d + take.
       p := p + take].
-    ^s contents
+    ^s
   ]
   wordAt: pos [
     | i off k pg o |
@@ -127,7 +157,7 @@ ImageSource subclass: ImageStoreSource [
   ]
   "écrit les octets dans un puits (ImageSink), page par page"
   writeOn: aSink [
-    pieces do: [:pc | (pc at: 2) do: [:h | aSink nextPutAll: (store pageAt: h)]]
+    pieces do: [:pc | (pc at: 2) do: [:h | aSink nextPutAll: (store validPageAt: h)]]
   ]
 ]
 
@@ -165,9 +195,15 @@ Object subclass: ImageSnapshot [
       i := i + 1].
     ^s contents
   ]
+  "chiffres minuscules lus par basicAt: dans une boucle en ligne (une page d'un snapshot du système
+   en vérifie des milliers : un bloc et deux envois par caractère coûtaient des dizaines de secondes)"
   ImageSnapshot class >> isHex: aString size: n [
-    aString size = n ifFalse: [^false].
-    ^aString allSatisfy: [:c | c isDigit or: [c >= $a and: [c <= $f]]]
+    | b |
+    (aString isString and: [aString size = n]) ifFalse: [^false].
+    1 to: n do: [:i |
+      b := aString basicAt: i.
+      ((b >= 48 and: [b <= 57]) or: [b >= 97 and: [b <= 102]]) ifFalse: [^false]].
+    ^true
   ]
   ImageSnapshot class >> isId: aString [ ^self isHex: aString size: 16 ]
   ImageSnapshot class >> isHash: aString [ ^self isHex: aString size: 64 ]
@@ -264,9 +300,97 @@ Object subclass: ImageSnapshot [
 ]
 
 "le magasin des snapshots (un répertoire, voir le commentaire du fichier)"
+"Empreintes des classes calculées sur les classes vivantes (celles qu'un ImageWriter vient d'écrire) :
+ le même texte que ImageSnapshotStore>>classesTextOf: sur l'image écrite, lu champ par champ comme les
+ miroirs le lisent (ImageClassMirror, ImageMethodMirror), sans message aux objets lus"
+Object subclass: ImageLiveClasses [
+  | store raw formatIndex nameIndex superIndex ivarsIndex methodsIndex thisIndex sourceIndex bytecodesIndex |
+  ImageLiveClasses class >> store: aStore [ ^self new setStore: aStore ]
+  setStore: aStore [
+    | c l |
+    store := aStore.
+    raw := LiveObjectMirror on: nil.
+    c := ImageContract current.
+    formatIndex := (c classField: 'format') + 1.
+    nameIndex := (c classField: 'name') + 1.
+    superIndex := (c classField: 'superclass') + 1.
+    ivarsIndex := (c classField: 'ivars') + 1.
+    methodsIndex := (c classField: 'methods') + 1.
+    thisIndex := (c classField: 'this') + 1.
+    l := c layoutOf: 'CompiledMethod'.
+    l isNil ifTrue: [^ImageFormatError new signal: 'image: no layout for CompiledMethod'].
+    l := l at: 3.
+    sourceIndex := l indexOf: 'source'.
+    bytecodesIndex := l indexOf: 'bytecodes'
+  ]
+  classesTextOf: classes [ ^store classesTextOfLines: (classes collect: [:x | self classLineOf: x]) ]
+  "même texte que classLineOf: d'un miroir"
+  classLineOf: x [
+    | s sup iv |
+    s := WriteStream on: (String new: 4096).
+    s nextPutAll: (self nameOf: x); nl.
+    sup := self field: superIndex of: x.
+    (self isClass: sup) ifTrue: [s nextPutAll: (self nameOf: sup)]. s nl.
+    iv := self field: ivarsIndex of: x.
+    iv isNil ifFalse: [1 to: (self sizeOf: iv) do: [:i | s nextPutAll: (self text: (self field: i of: iv)); space]]. s nl.
+    self methodsOf: x on: s.
+    self methodsOf: (raw primClassOf: x) on: s.
+    ^(self nameOf: x) , ' ' , ((Sha256 hexDigestOf: s contents) copyFrom: 1 to: 16)
+  ]
+  methodsOf: x on: s [
+    | d pairs k v src |
+    d := self field: methodsIndex of: x.
+    d isNil ifTrue: [^self].
+    pairs := OrderedCollection new.
+    1 to: (self sizeOf: d) by: 2 do: [:i |
+      k := self field: i of: d.
+      k isNil ifFalse: [pairs add: (Association key: (self text: k) value: (self field: i + 1 of: d))]].
+    pairs := pairs asArray.
+    pairs sort: [:a :b | a key <= b key].
+    pairs do: [:p |
+      s nextPutAll: p key; nl.
+      v := p value.
+      (raw primClassOf: v) == CompiledMethod ifTrue: [
+        src := self field: sourceIndex of: v.
+        (self isBytes: src)
+          ifTrue: [s nextPutAll: (self text: src)]
+          ifFalse: [s nextPutAll: (store hex: (self text: (self field: bytecodesIndex of: v)))]].
+      s nl]
+  ]
+  "nom comme ImageClassMirror>>name"
+  nameOf: x [
+    | n |
+    (raw primClassOf: x) == Metaclass ifTrue: [
+      n := self field: thisIndex of: x.
+      ^((self isClass: n) and: [((raw primClassOf: n) == Metaclass) not]) ifTrue: [(self nameOf: n) , ' class'] ifFalse: ['? class']].
+    n := self field: nameIndex of: x.
+    ^n isNil ifTrue: ['?'] ifFalse: [self text: n]
+  ]
+  "une classe ou une métaclasse (ImageHeap>>isClassAt:)"
+  isClass: x [ | c | c := raw primClassOf: x. ^c == Metaclass or: [(raw primClassOf: c) == Metaclass] ]
+  "objet d'octets (ni immédiat, ni nil, true, false : leur classe n'est pas de format 1)"
+  isBytes: x [ ^(raw primInstVarAt: formatIndex of: (raw primClassOf: x)) = 1 ]
+  "champ i comme ImageObjectMirror>>at: (champs nommés, puis indexés)"
+  field: i of: o [ | n | n := raw primInstSizeOf: o. ^i <= n ifTrue: [raw primInstVarAt: i of: o] ifFalse: [raw primBasicAt: i - n of: o] ]
+  sizeOf: o [ ^(raw primInstSizeOf: o) + (raw primBasicSizeOf: o) ]
+  "texte d'un objet d'octets (ImageObjectMirror>>asString)"
+  text: x [
+    | c r |
+    c := raw primClassOf: x.
+    (c == String or: [c == Symbol]) ifTrue: [^x].
+    (self isBytes: x) ifFalse: [^ImageFormatError new signal: 'image: not a bytes object'].
+    r := String new: (raw primBasicSizeOf: x).
+    r primReplaceFrom: 1 to: r size with: x startingAt: 1.
+    ^r
+  ]
+]
+
 Object subclass: ImageSnapshotStore [
   | dir pageCache |
   "#(répertoire ID) : le snapshot dont vient le système en cours (ouvert ou pris en dernier), nil"
+  "#(répertoire ID) du snapshot courant ; après un snapshot du système fait ici, aussi son placement
+   (ImageLayout donné par son écrivain : le snapshot suivant, son enfant, se place comme lui sans
+   relire son image), retiré avant chaque écriture (jamais dans une image)"
   Current := nil.
   ImageSnapshotStore class >> sharedVariables [ ^#(#Current) ]
   ImageSnapshotStore class >> pageSize [ ^4096 ]
@@ -280,6 +404,8 @@ Object subclass: ImageSnapshotStore [
   ]
   ImageSnapshotStore class >> current [ ^Current ]
   ImageSnapshotStore class >> current: anArrayOrNil [ Current := anArrayOrNil ]
+  "le placement gardé n'est jamais écrit dans une image (ImageWriter>>snapshotDuring:)"
+  ImageSnapshotStore class >> forgetSystemLayout [ (Current notNil and: [Current size > 2]) ifTrue: [Current := Current copyFrom: 1 to: 2] ]
   "dans le monde importé par open : le snapshot ouvert devient le parent du suivant, le fichier de
    passage est retiré, puis le texte donné est évalué"
   ImageSnapshotStore class >> opened: anId in: aDir file: aPath then: aString [
@@ -328,11 +454,16 @@ Object subclass: ImageSnapshotStore [
   ]
   "page ou blob rangé (non fiable : sa taille est bornée par le fichier, son hash vérifié)"
   pageAt: h [
-    | p b |
     (ImageSnapshot isHash: h) ifFalse: [^ImageFormatError new signal: 'snapshot: bad page hash'].
-    p := self pagePath: h.
-    (self fs exists: p) ifFalse: [^ImageFormatError new signal: 'snapshot: missing page ' , h].
-    b := self fs read: p.
+    ^self validPageAt: h
+  ]
+  "page d'un hash déjà vérifié (celles d'un index lu par indexFromText:) : une seule lecture, un
+   fichier absent est l'erreur de la lecture (exists: puis read: calculaient deux fois le chemin et
+   faisaient deux appels système)"
+  validPageAt: h [
+    | b |
+    b := [self fs read: (self pagePath: h)] on: FileError do: [:e | e return: nil].
+    b isNil ifTrue: [^ImageFormatError new signal: 'snapshot: missing page ' , h].
     (Sha256 hexDigestOf: b) = h ifFalse: [^ImageFormatError new signal: 'snapshot: corrupt page ' , h].
     ^b
   ]
@@ -470,35 +601,43 @@ Object subclass: ImageSnapshotStore [
   ]
   "méta-informations lues dans l'image (sans la démarrer) : en-tête, puis classes, processus,
    migrations ; empreintes des classes rangées à part"
-  describe: anImageFile in: s [
+  describe: anImageFile in: s [ ^self describe: anImageFile in: s live: nil ]
+  "live : nil, ou #(texte des classes, nombre de processus) calculés sur le système vivant au moment
+   où il a été écrit (snapshotSystemNamed:description:) : l'image n'est pas relue pour eux"
+  describe: anImageFile in: s live: live [
     | heap j text |
     anImageFile header fields do: [:a | a key = ImageHeader contractTextKey ifFalse: [s metaAt: 'image.' , a key put: a value]].
     s metaAt: 'heap-bytes' put: ((anImageFile sections detect: [:a | a key = 'objects'] ifNone: [nil])
       ifNil: ['0'] ifNotNil: [:a | (a value at: 2) printString]).
     heap := ImageHeap on: anImageFile contract: (anImageFile header contract ifNil: [ImageContract current]).
-    text := self classesTextOf: heap.
+    text := live isNil ifTrue: [self classesTextOf: heap] ifFalse: [live at: 1].
     s metaAt: 'classes' put: (text splitLines size - 1) printString.
     "une image sans classe Process (image construite) : aucun processus"
-    s metaAt: 'processes' put: (([heap rootNamed: 'cls-process'] on: ImageFormatError do: [:e | e return: 0]) = 0
-      ifTrue: ['0']
-      ifFalse: [(ImageInspector new setHeap: heap) processes size printString]).
+    s metaAt: 'processes' put: (live notNil
+      ifTrue: [(live at: 2) printString]
+      ifFalse: [([heap rootNamed: 'cls-process'] on: ImageFormatError do: [:e | e return: 0]) = 0
+        ifTrue: ['0']
+        ifFalse: [(ImageInspector new setHeap: heap) processes size printString]]).
     j := ImageJournal of: anImageFile.
     s metaAt: 'migrations' put: j migrationCount printString.
     s classes: ((self put: text) at: 1)
   ]
   "empreinte de chaque classe : nom, superclasse, variables, méthodes (source, ou bytecodes) de la
    classe et de sa métaclasse"
-  classesTextOf: heap [
-    | lines s |
-    lines := OrderedCollection new.
-    heap classes do: [:c |
-      s := WriteStream on: (String new: 4096).
-      s nextPutAll: c name; nl.
-      (c superclass isKindOf: ImageClassMirror) ifTrue: [s nextPutAll: c superclass name]. s nl.
-      c instVarNames do: [:v | s nextPutAll: v; space]. s nl.
-      self methodsOf: c on: s.
-      (c metaclass isKindOf: ImageClassMirror) ifTrue: [self methodsOf: c metaclass on: s].
-      lines add: c name , ' ' , ((Sha256 hexDigestOf: s contents) copyFrom: 1 to: 16)].
+  classesTextOf: heap [ ^self classesTextOfLines: (heap classes collect: [:c | self classLineOf: c]) ]
+  "ligne d'une classe de l'image (miroir) : nom et début de l'empreinte"
+  classLineOf: c [
+    | s |
+    s := WriteStream on: (String new: 4096).
+    s nextPutAll: c name; nl.
+    (c superclass isKindOf: ImageClassMirror) ifTrue: [s nextPutAll: c superclass name]. s nl.
+    c instVarNames do: [:v | s nextPutAll: v; space]. s nl.
+    self methodsOf: c on: s.
+    (c metaclass isKindOf: ImageClassMirror) ifTrue: [self methodsOf: c metaclass on: s].
+    ^c name , ' ' , ((Sha256 hexDigestOf: s contents) copyFrom: 1 to: 16)
+  ]
+  classesTextOfLines: lines [
+    | s |
     s := WriteStream on: (String new: lines size * 32).
     s nextPutAll: 'stclasses 1'; nl.
     (lines asArray sort) do: [:l | s nextPutAll: l; nl].
@@ -519,6 +658,9 @@ Object subclass: ImageSnapshotStore [
   "range un fichier image comme snapshot (parent donné ou nil) ; rend #(snapshot pages neuves)"
   addFile: aPath parent: aParentId name: aName description: aText [ ^self addFile: aPath parent: aParentId name: aName description: aText meta: #() ]
   addFile: aPath parent: aParentId name: aName description: aText meta: pairs [
+    ^self addFile: aPath parent: aParentId name: aName description: aText meta: pairs live: nil
+  ]
+  addFile: aPath parent: aParentId name: aName description: aText meta: pairs live: live [
     | f s |
     f := ImageFile fromSource: (ImageFileSource on: aPath) checked: true.
     s := ImageSnapshot new.
@@ -526,7 +668,7 @@ Object subclass: ImageSnapshotStore [
     s date: ([self fs localSeconds] on: Error do: [:e | e return: nil]).
     s session: ([ImageSession current id] on: Error do: [:e | e return: nil]).
     pairs do: [:a | s metaAt: a key put: a value].
-    self describe: f in: s.
+    self describe: f in: s live: live.
     ^self addPieces: (self piecesOf: f) digest: (self hex: (f source bytesAt: f source size - 32 size: 32)) snapshot: s
   ]
   "--- le système vivant : écrit en plaçant ses objets comme dans son snapshot parent"
@@ -538,15 +680,31 @@ Object subclass: ImageSnapshotStore [
     obj := (f sections detect: [:a | a key = 'objects'] ifNone: [^nil]) value.
     ^ImageLayout of: src at: (obj at: 1) size: (obj at: 2) count: (f header integerAt: 'objects')
   ]
+  "les empreintes des classes et le nombre de processus se calculent sur le système vivant, juste
+   après l'écriture et toujours à la priorité la plus haute (rien n'a changé entre les deux) : même
+   texte que classesTextOf: sur l'image écrite, sans la relire (vérifié par 88-imagesnapshot.st)"
   snapshotSystemNamed: aName description: aText [
-    | parent tmp r |
+    | parent tmp r w live lay |
     parent := self currentId.
     tmp := self workPath: 'system.stimage'.
     (self fs exists: tmp) ifTrue: [self fs unlink: tmp].
-    ImageWriter snapshotTo: tmp like: (parent isNil ifTrue: [nil] ifFalse: [self layoutOf: parent]).
-    r := [self addFile: tmp parent: parent name: aName description: aText] ensure: [(self fs exists: tmp) ifTrue: [self fs unlink: tmp]].
-    Current := {dir. (r at: 1) id}.
+    w := ImageWriter new layout: (parent isNil ifTrue: [nil] ifFalse: [self systemLayoutOf: parent]).
+    w snapshotDuring: [:f |
+      f writeTo: tmp.
+      live := {(ImageLiveClasses store: self) classesTextOf: w writtenClasses. w writtenProcessCount}].
+    "placement noté par l'écriture ; l'écrivain (tables de plusieurs Mo) est lâché avant de ranger
+     l'image : près du maximum du tas, il faisait faire des collectes complètes à addFile:"
+    lay := w writtenLayout.
+    w := nil.
+    r := [self addFile: tmp parent: parent name: aName description: aText meta: #() live: live]
+      ensure: [(self fs exists: tmp) ifTrue: [self fs unlink: tmp]].
+    Current := {dir. (r at: 1) id. lay}.
     ^r
+  ]
+  "placement du snapshot anId : celui que son écrivain a donné s'il vient d'être fait ici, sinon relu"
+  systemLayoutOf: anId [
+    (Current notNil and: [Current size > 2 and: [(Current at: 1) = dir and: [(Current at: 2) = anId]]]) ifTrue: [^Current at: 3].
+    ^self layoutOf: anId
   ]
   "--- sortie : l'image telle qu'elle a été rangée (somme vérifiée)"
   exportImage: anId to: aPath [
@@ -826,4 +984,4 @@ ImageCommand extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association Character Date Dictionary Error ImageChangelog ImageClassMirror ImageCommand ImageContract ImageFile ImageFileSource ImageFormatError ImageHeader ImageHeap ImageInspector ImageJournal ImageLoader ImageMethodMirror ImageMigrationChain ImageSectionWriter ImageSession ImageSink ImageSource ImageWords ImageWriter Integer Object OrderedCollection Set Sha256 String WriteStream"
+"requires: Array Association Character CompiledMethod Date Dictionary Error FileError ImageChangelog ImageClassMirror ImageCommand ImageContract ImageFile ImageFileSource ImageFormatError ImageHeader ImageHeap ImageInspector ImageJournal ImageLoader ImageMethodMirror ImageMigrationChain ImageSectionWriter ImageSession ImageSink ImageSource ImageWords ImageWriter Integer LiveObjectMirror Metaclass Object OrderedCollection Set Sha256 String Symbol WriteStream"

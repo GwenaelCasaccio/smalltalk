@@ -137,6 +137,133 @@ fn run_runtime_suite(t: &Path, name: &str, runtime: &[String], source: &str) -> 
 
 /// Chaque `tests/stl/*.st` est chargé par le chargeur Smalltalk après le noyau (`st/kernel/*.st`).
 /// `.txt` = texte écrit exactement ; `.err` = l'exécution doit échouer et son texte contenir ce contenu.
+/// Durées de `tests/shard-times.txt` (« secondes genre/nom », mesurées sous `ST_GC_VERIFY=1
+/// ST_GC_YOUNG=65536`, par `ST_SHARD_TIMES`) ; une clé `sunit/f.st#k/m` coupe la suite `f.st` en
+/// m parts (ses tests en tourniquet, `suite_part_eval`).
+fn shard_table() -> &'static std::collections::HashMap<String, f64> {
+    static TABLE: std::sync::OnceLock<std::collections::HashMap<String, f64>> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| {
+        fs::read_to_string(root().join("tests/shard-times.txt"))
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|l| l.split_once(' ').and_then(|(t, n)| Some((n.to_string(), t.parse().ok()?))))
+            .collect()
+    })
+}
+
+/// Unité de travail du harnais : un fichier entier, ou la part `k` de `m` d'une suite coupée.
+struct Unit {
+    path: std::path::PathBuf,
+    key: String,
+    part: Option<(usize, usize)>,
+}
+
+/// Les unités d'un genre (`stl`, `sunit`, `features`), dans l'ordre des fichiers.
+fn units(kind: &str) -> Vec<Unit> {
+    let (dir, ext) = match kind {
+        "stl" => ("tests/stl", "st"),
+        "sunit" => ("tests/sunit", "st"),
+        _ => ("tests/features", "feature"),
+    };
+    let mut out = Vec::new();
+    for path in common::files(dir, ext) {
+        let key = format!("{kind}/{}", path.file_name().unwrap().to_string_lossy());
+        let split = shard_table()
+            .keys()
+            .filter_map(|k| k.strip_prefix(&format!("{key}#"))?.split_once('/')?.1.parse::<usize>().ok())
+            .max()
+            .filter(|&m| m > 1);
+        match split {
+            Some(m) => out.extend((0..m).map(|k| Unit {
+                path: path.clone(),
+                key: format!("{key}#{k}/{m}"),
+                part: Some((k, m)),
+            })),
+            None => out.push(Unit { path, key, part: None }),
+        }
+    }
+    out
+}
+
+/// Un fichier entier (programmes, scénarios : jamais coupés).
+fn whole(kind: &str, path: &Path) -> Unit {
+    Unit {
+        path: path.to_path_buf(),
+        key: format!("{kind}/{}", path.file_name().unwrap().to_string_lossy()),
+        part: None,
+    }
+}
+
+/// `ST_SHARD=k/n` : seulement la k-ième part (0 <= k < n) des programmes, des suites et des
+/// scénarios pris ensemble (`smalltalk_programs`, `smalltalk_suites`, `smalltalk_features`), pour
+/// les variantes lentes de la CI (`variantes.yml`). Les parts sont équilibrées par les durées de
+/// `shard_table` : la plus longue unité d'abord, chacune dans la part la moins chargée ; une unité
+/// absente de la table compte pour la durée moyenne. Toutes les parts font le même calcul, chacune
+/// garde les siennes.
+fn in_shard(u: &Unit) -> bool {
+    static PARTS: std::sync::OnceLock<Option<(usize, std::collections::HashMap<String, usize>)>> = std::sync::OnceLock::new();
+    let parts = PARTS.get_or_init(|| {
+        let v = std::env::var("ST_SHARD").ok()?;
+        let (k, n) = v.split_once('/')?;
+        let (k, n) = (k.parse::<usize>().ok()?, n.parse::<usize>().ok()?.max(1));
+        let known = shard_table();
+        let mean = if known.is_empty() {
+            1.0
+        } else {
+            known.values().sum::<f64>() / known.len() as f64
+        };
+        let mut items: Vec<(f64, String)> = ["stl", "sunit", "features"]
+            .iter()
+            .flat_map(|kind| units(kind))
+            .map(|u| (known.get(&u.key).copied().unwrap_or(mean), u.key))
+            .collect();
+        items.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        let mut load = vec![0.0f64; n];
+        let mut of = std::collections::HashMap::new();
+        for (t, key) in items {
+            let j = (0..n).min_by(|&a, &b| load[a].total_cmp(&load[b])).unwrap();
+            load[j] += t;
+            of.insert(key, j);
+        }
+        Some((k, of))
+    });
+    match parts {
+        None => true,
+        Some((k, of)) => of.get(&u.key) == Some(k),
+    }
+}
+
+/// `ST_SHARD_TIMES=fichier` : la durée de chaque unité y est ajoutée (« secondes clé », le format
+/// de `tests/shard-times.txt`).
+fn note_shard_time(u: &Unit, secs: f64) {
+    if let Some(f) = std::env::var_os("ST_SHARD_TIMES") {
+        use std::io::Write as _;
+        if let Ok(mut out) = fs::OpenOptions::new().create(true).append(true).open(f) {
+            let _ = writeln!(out, "{secs:.1} {}", u.key);
+        }
+    }
+}
+
+/// Lance les tests chargés depuis `TestRunner noteExisting` : tous (`harnessRun`), ou la part `k`
+/// de `m` (un test sur m, en tourniquet dans l'ordre de la suite), avec le même rapport.
+fn suite_part_eval(part: Option<(usize, usize)>) -> String {
+    match part {
+        None => "Eval [ TestRunner harnessRun ]".into(),
+        Some((k, m)) => format!(
+            "Eval [ | i s r |
+  i := 0.
+  s := (TestRunner newSuiteMatching: nil) select: [:t | i := i + 1. (i - 1) \\\\ {m} = {k}].
+  s isEmpty
+    ifTrue: [TestRunner exitStatus: 0. Transcript showCr: 'SUNIT 0 0']
+    ifFalse: [
+      r := TestRunner run: s.
+      Transcript showCr: r report.
+      TestRunner exitStatus: (r isSuccess ifTrue: [0] ifFalse: [1]).
+      Transcript showCr: 'SUNIT ' , r runCount printString , ' ' , r problems size printString] ]"
+        ),
+    }
+}
+
 #[test]
 fn smalltalk_programs() {
     let mut tests: Vec<_> = fs::read_dir(root().join("tests/stl"))
@@ -150,6 +277,7 @@ fn smalltalk_programs() {
     if let Ok(only) = std::env::var("STL_ONLY") {
         tests.retain(|t| t.to_string_lossy().contains(&only));
     }
+    tests.retain(|t| in_shard(&whole("stl", t)));
     // noyau chargé une seule fois (image, voir tests/common) ; 256 Mo de mémoire Lisp (allouée
     // paresseusement) : tas Smalltalk de 2 × 16 Mo, noyau, et quelques conteneurs (tests des mondes ;
     // la mémoire Lisp n'est jamais rendue)
@@ -207,6 +335,7 @@ fn smalltalk_programs() {
             if std::env::var_os("STL_TIMES").is_some() {
                 eprintln!("{secs:8.2} s  {}", name_of(t));
             }
+            note_shard_time(&whole("stl", t), secs);
             times.lock().unwrap().push((name_of(t), secs));
         }
     });
@@ -227,15 +356,15 @@ fn smalltalk_programs() {
 /// `SUNIT_VERBOSE=1` : rapport de chaque fichier.
 #[test]
 fn smalltalk_suites() {
-    let mut files: Vec<_> = fs::read_dir(root().join("tests/sunit"))
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|e| e == "st"))
-        .collect();
-    files.sort();
+    // une suite coupée en parts (shard_table) : une unité par part
+    let mut files = units("sunit");
     assert!(!files.is_empty());
     if let Ok(only) = std::env::var("SUNIT_ONLY") {
-        files.retain(|t| t.to_string_lossy().contains(&only));
+        files.retain(|u| u.path.to_string_lossy().contains(&only));
+    }
+    files.retain(in_shard);
+    if files.is_empty() {
+        return;
     }
     let img = common::st_image(1 << 25, || Some(Box::new(stl_fs())));
     let next = std::sync::atomic::AtomicUsize::new(0);
@@ -244,16 +373,18 @@ fn smalltalk_suites() {
     common::run_workers(workers, || {
         loop {
             let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            let Some(t) = files.get(i) else { break };
-            let name = t.file_name().unwrap().to_string_lossy().into_owned();
+            let Some(u) = files.get(i) else { break };
+            let name = u.key.strip_prefix("sunit/").unwrap_or(&u.key).to_string();
             let mut vm = img.vm(&[
                 Step::Load("Eval [ TestRunner noteExisting ]".into()),
-                Step::Load(fs::read_to_string(t).unwrap()),
-                Step::Load("Eval [ TestRunner harnessRun ]".into()),
+                Step::Load(fs::read_to_string(&u.path).unwrap()),
+                Step::Load(suite_part_eval(u.part)),
             ]);
             vm.set_fs(Box::new(stl_fs()));
             vm.set_virtual_clock();
+            let start = std::time::Instant::now();
             let result = vm.run();
+            note_shard_time(u, start.elapsed().as_secs_f64());
             let text = String::from_utf8_lossy(&vm.text()).into_owned();
             let problem = match result {
                 Err(e) => Some(format!("{e}\n{text}\n{}", img.compiled.backtrace(&vm).join("\n"))),
@@ -289,6 +420,10 @@ fn smalltalk_features() {
     if let Ok(only) = std::env::var("FEATURE_ONLY") {
         features.retain(|t| t.to_string_lossy().contains(&only));
     }
+    features.retain(|t| in_shard(&whole("features", t)));
+    if features.is_empty() {
+        return;
+    }
     let steps: Vec<String> = common::files("tests/features", "st")
         .iter()
         .map(|p| fs::read_to_string(p).unwrap())
@@ -312,7 +447,9 @@ fn smalltalk_features() {
             let mut vm = img.vm(&items);
             vm.set_fs(Box::new(stl_fs()));
             vm.set_virtual_clock();
+            let start = std::time::Instant::now();
             let result = vm.run();
+            note_shard_time(&whole("features", t), start.elapsed().as_secs_f64());
             let text = String::from_utf8_lossy(&vm.text()).into_owned();
             if std::env::var_os("SUNIT_VERBOSE").is_some() {
                 eprintln!("{name}: {}", text.trim_end());
