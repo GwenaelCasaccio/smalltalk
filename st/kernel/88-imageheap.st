@@ -71,14 +71,9 @@ Object subclass: ImageWords [
     ^self floatFromBits: (rot // 2) + (rot \\ 2 * self two63)
   ]
   ImageWords class >> put: w on: s [ ImageBytes u64: w on: s ]
-  "mot (0 ≤ w < 2^64) lu à la position i (à partir de 1) d'une chaîne d'octets, petit-boutiste :
-   octets lus par basicAt:, sans rien allouer (un grand entier seulement pour un mot ≥ 2^62, rare) ;
-   aussi rapide qu'une copie dans un grand entier, et pas de collecte mineure par mot lu"
-  ImageWords class >> wordIn: aString at: i [
-    ^((((((aString basicAt: i + 7) * 256 + (aString basicAt: i + 6)) * 256 + (aString basicAt: i + 5)) * 256
-      + (aString basicAt: i + 4)) * 256 + (aString basicAt: i + 3)) * 256 + (aString basicAt: i + 2)) * 256
-      + (aString basicAt: i + 1) * 256 + (aString basicAt: i)
-  ]
+  "mot (0 ≤ w < 2^64) lu à la position i (à partir de 1) d'une chaîne d'octets, petit-boutiste
+   (primitive, sans rien allouer sauf un grand entier pour un mot ≥ 2^62)"
+  ImageWords class >> wordIn: aString at: i [ ^aString word64At: i ]
 ]
 
 "Tampon d'écriture de mots (petit-boutistes) ; les octets d'un objet d'octets en une copie"
@@ -86,16 +81,12 @@ Object subclass: ImageWordBuffer [
   | sink buffer pos |
   ImageWordBuffer class >> on: aSink [ ^self new setSink: aSink ]
   ImageWordBuffer class >> size [ ^65536 ]
-  "le tampon est toujours neuf (à zéro) : un mot n'y écrit que ses octets non nuls"
+  "le tampon est toujours neuf (à zéro) : le bourrage des objets d'octets n'y écrit rien"
   setSink: aSink [ sink := aSink. buffer := String new: ImageWordBuffer size. pos := 0 ]
-  "octets non nuls écrits un à un par basicAt:put: (la plupart des mots, adresses, métas, petits
-   entiers, n'en ont que deux ou trois) : rien d'alloué par mot ; un mot négatif est pris modulo 2^64"
+  "8 octets petit-boutistes écrits d'un coup (primitive) ; un mot négatif est pris modulo 2^64"
   putWord: w [
-    | v p |
     pos + 8 > ImageWordBuffer size ifTrue: [self flush].
-    v := w < 0 ifTrue: [ImageWords two64 + w] ifFalse: [w].
-    p := pos.
-    [v = 0] whileFalse: [p := p + 1. buffer basicAt: p put: (v bitAnd: 255). v := v bitShift: -8].
+    buffer word64At: pos + 1 put: (w < 0 ifTrue: [ImageWords two64 + w] ifFalse: [w]).
     pos := pos + 8
   ]
   "n octets de l'objet d'octets x, puis des zéros jusqu'au mot"

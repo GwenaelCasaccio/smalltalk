@@ -194,6 +194,25 @@
                      (prim-return! argc rcv))
                    0))
              0)))
+      ((364)
+       ; primWord64At: i (objet d'octets) : le mot de 64 bits petit-boutiste des octets i à i+7 ;
+       ; échoue (repli : le même mot, en grand entier) s'il ne tient pas dans un SmallInteger positif
+       (let ((i (arg! argc 1)))
+         (if (and (bytes-obj? rcv) (int? i) (>= (int-val i) 1) (<= (+ (int-val i) 7) (oop-size rcv)))
+             (let ((v (load (+ rcv (+ 23 (int-val i))))))
+               (if (and (>= v 0) (fits-int? v)) (prim-return! argc (st-int v)) 0))
+             0)))
+      ((365)
+       ; primWord64At: i put: v : écrit les 8 octets petit-boutistes de v (SmallInteger positif ou nul ;
+       ; sinon échoue, le repli écrit un grand entier ou refuse) ; rend v
+       (let ((i (arg! argc 1)) (v (arg! argc 2)))
+         (if (and (bytes-obj? rcv) (not (frozen? rcv)) (int? i) (int? v) (>= (int-val v) 0)
+                  (>= (int-val i) 1) (<= (+ (int-val i) 7) (oop-size rcv)))
+             (begin
+               (barrier! rcv)
+               (store (+ rcv (+ 23 (int-val i))) (int-val v))
+               (prim-return! argc v))
+             0)))
       ((97)
        ; avec un argument (ProxyHandler>>identityHashOf:) : celui de l'argument, sans lui envoyer de
        ; message (un mandataire, 33-proxy)

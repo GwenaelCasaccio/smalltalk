@@ -192,6 +192,25 @@ ArrayedCollection extend [
   at: i [ ^self basicAt: i ]
   at: i put: v [ ^self basicAt: i put: v ]
   add: x [ ^self shouldNotImplement ]
+  "mot de 64 bits non signé, petit-boutiste, des octets i à i+7 d'un objet d'octets (images) ; la
+   primitive rend un SmallInteger, le repli fait le même calcul octet par octet (un grand entier pour
+   un mot ≥ 2^62, une erreur d'indice hors des bornes)"
+  word64At: i [
+    <primitive: #bytesWord64At>
+    ^((((((self basicAt: i + 7) * 256 + (self basicAt: i + 6)) * 256 + (self basicAt: i + 5)) * 256
+      + (self basicAt: i + 4)) * 256 + (self basicAt: i + 3)) * 256 + (self basicAt: i + 2)) * 256
+      + (self basicAt: i + 1) * 256 + (self basicAt: i)
+  ]
+  "écrit les 8 octets petit-boutistes de v (0 ≤ v < 2^64) aux octets i à i+7 ; rend v"
+  word64At: i put: v [
+    <primitive: #bytesWord64AtPut>
+    | w |
+    (v isInteger and: [v >= 0 and: [v < 18446744073709551616]]) ifFalse: [^self error: 'word64At:put: needs 0 <= v < 2^64'].
+    (i isInteger and: [i >= 1 and: [i + 7 <= self basicSize]]) ifFalse: [^self error: 'word64At:put: index out of bounds'].
+    w := v.
+    0 to: 7 do: [:k | self basicAt: i + k put: (w bitAnd: 255). w := w bitShift: -8].
+    ^v
+  ]
 ]
 
 ArrayedCollection class extend [

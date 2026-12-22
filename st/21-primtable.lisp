@@ -359,6 +359,9 @@
 (prim-def! 361 "proxyNew" 0 4)  ; Proxy class>>primTarget:handler:
 (prim-def! 362 "proxyTargetOf" 0 4)  ; ProxyHandler>>targetOf: (seulement ses propres mandataires)
 (prim-def! 363 "proxyHandlerOf" 10 4)  ; Proxy class>>handlerOf:
+; mots de 64 bits dans des octets (images : lecture et écriture des mots sans grand entier)
+(prim-def! 364 "bytesWord64At" 0 2)  ; ArrayedCollection>>primWord64At:
+(prim-def! 365 "bytesWord64AtPut" 0 2)  ; ArrayedCollection>>primWord64At:put:
 
 ; chemins rapides de SEND_ARITH : SmallInteger + - * < > <= >= = ~=, Object ==
 (prim-fast! 1)

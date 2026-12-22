@@ -433,3 +433,25 @@ Le reste du coût, ce sont les envois, quelques centaines d'instructions de la V
 - un système plus petit pour ces tests. Les fichiers d'images tirent la moitié du noyau par leurs `requires:`.
 
 Tests : les suites `image*`, les programmes `88-image*` et `kernel_object_is_a_fixed_point` passent ; `st/boot/kernel.stobj` est refait.
+
+### Primitive des mots de 64 bits (contrat 4)
+
+Deux primitives sans autorité, demandées explicitement (exception à la règle « pas de nouvelle primitive d'accélération »), dans `run-prim2!` (`st/45-prims2.lisp`, et le module `SysRtPrims` de `runtime.sysobj`) :
+- `bytesWord64At` (364) : `ArrayedCollection>>word64At:` lit le mot petit-boutiste des octets i à i+7 d'un objet d'octets.
+- `bytesWord64AtPut` (365) : `word64At:put:` l'écrit.
+
+Chacune échoue au-delà d'un `SmallInteger` positif. Le repli fait le même calcul octet par octet : il rend un grand entier pour un mot ≥ 2^62, ou signale une erreur (indice hors des bornes, valeur négative ou ≥ 2^64, objet gelé).
+
+Elles servent à `ImageWords wordIn:at:`, `ImageWordBuffer>>putWord:`, au vérificateur (`88-imageverify.st`) et à l'éditeur de migration (`put:at:`). La table des primitives fait partie du contrat : il passe à 4 (`st/contract/4.txt`, qui n'ajoute que ces deux lignes). La migration d'une image de contrat 3 traduit par les noms, et ses méthodes ne portent pas ces primitives.
+
+Mesures, en temps virtuel :
+
+| Étape | Sans la primitive | Avec |
+|---|---|---|
+| Écriture | 243 s | 217 s |
+| `classes` | 52 s | 46 s |
+| Empreintes des classes | 118 s | 110 s |
+
+Le gain n'est que d'environ 10 % : depuis la version octet par octet, les octets ne pesaient plus beaucoup. Le reste, ce sont les envois autour de chaque mot, une dizaine : classe, table des adresses, tampon.
+
+Tests : `tests/sunit/word64.st` couvre le cas nominal, les positions non alignées, les mots ≥ 2^62 par le repli, 2^64 − 1, les bornes, les refus, un symbole gelé, et l'écriture puis la relecture par `ImageWordBuffer` et `ImageWords`. Passent aussi `primgroups`, `primitivetable`, `38-typesprims`, `kernelunits`, le lint, `explicit_ratchet`, les deux points fixes et le contrat.

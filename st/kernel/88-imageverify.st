@@ -198,9 +198,7 @@ Object subclass: ImageVerifier [
         b := (window at: p) bitAnd: 7.
         b = 0
           ifTrue: [
-            x := LargePositiveInteger basicNew: 8.
-            x primBytesFrom: 1 to: 8 with: window startingAt: p.
-            x := x primDigitAdd: 0 negative: false.
+            x := window word64At: p.
             (x >= base and: [x < limit and: [(starts at: x - base // 8 + 1) = 1]]) ifFalse: [
               self problem: (self describe: a) , ': field ' , i printString , ' does not designate an object']]
           ifFalse: [(b odd or: [b = 2]) ifFalse: [
@@ -838,5 +836,5 @@ Object subclass: ImageLoader [
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array ByteArray Character Compiler Dictionary Error ImageAddressTable ImageContract ImageDeferred
   ImageFile ImageFileSource ImageFormatError ImageHeap ImageSectionWriter ImageSink ImageWordBuffer
-  ImageWords ImageWriter LargePositiveInteger LispEnvironment Object Optimizer OrderedCollection Set
+  ImageWords ImageWriter LispEnvironment Object Optimizer OrderedCollection Set
   SmallInteger String WriteStream"

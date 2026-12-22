@@ -595,7 +595,7 @@ ImageRewriter subclass: ImageEditor [
     ^p
   ]
   endAt: p [ | m n | m := ImageWords wordIn: window at: p - wstart + 17. n := m // 256. ^p + 24 + (8 * (m \\ 4 = 1 ifTrue: [n + 7 // 8] ifFalse: [n])) ]
-  put: w at: k [ window primReplaceFrom: k to: k + 7 with: ImageWords two64 + w startingAt: 1 ]
+  put: w at: k [ window word64At: k put: (w < 0 ifTrue: [ImageWords two64 + w] ifFalse: [w]) ]
   patchAt: a [
     | k m f n p bp |
     k := a - wstart + 1.
