@@ -277,7 +277,8 @@ Object subclass: ICalendar [
     ifFalse: [e := CalendarEvent title: title at: start for: dur].
     (ev includesKey: 'LOCATION') ifTrue: [e location: (self unescape: (ev at: 'LOCATION') last)].
     (ev includesKey: 'DESCRIPTION') ifTrue: [e notes: (self unescape: (ev at: 'DESCRIPTION') last)].
-    (ev includesKey: 'UID') ifTrue: [e uid: ((ev at: 'UID') last copyFrom: 1 to: ((ev at: 'UID') last size min: 255))].
+    "(texte échappé comme les autres : sinon chaque réécriture double les \ de \; et \,)"
+    (ev includesKey: 'UID') ifTrue: [[:u | e uid: (u copyFrom: 1 to: (u size min: 255))] value: (self unescape: (ev at: 'UID') last)].
     (ev includesKey: 'CATEGORIES') ifTrue: [| ts |
       ts := ((self unescape: (ev at: 'CATEGORIES') last) splitOn: $,) collect: [:t | t trimSeparators].
       ts := (ts reject: [:t | t isEmpty]) asArray.

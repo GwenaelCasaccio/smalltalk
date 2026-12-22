@@ -1059,6 +1059,8 @@ La ligne de base des bancs est réécrite pour cette raison, d'après les mesure
 
 **Temps virtuel.** L'appel de l'émetteur direct (`stjit-asm-run`) reste sous `CLOCK_HIDE`, comme en 10f-2 : une traduction n'entame ni le temps virtuel, ni les tranches, ni les budgets ; ses instructions restent comptées.
 
+**CI.** Deux échecs sans rapport avec le JIT. `88-vatprocess` attendait la fin d'un processus interrompu par un seul `Processor yield` : c'est maintenant une boucle bornée. Le fuzz `ics`, dont l'exploration dépend de la disposition du code, a trouvé un défaut ancien : l'UID d'un événement, échappé à l'écriture, n'était pas déséchappé à la lecture, et chaque réécriture doublait les `\`. Il est corrigé dans `ICalendar`, avec un test dans `fuzzregressions`. L'entrée de `dbindex` qui dépassait 200 millions d'instructions n'en coûte que 79 millions rejouée seule ; elle ne se reproduit plus.
+
 **Bancs** (instructions par unité, `bench/run.sh`, 10f-2 à la CI → 10f-3) : loop 345 → 343, numbers 42 692 → 42 642, ocollection 1 611 → 1 648 (aucun texte refusé, aucun échec : l'optimiseur adaptatif du banc réagit à un rythme différent ; sous le seuil de 3 %).
 
 **Tests** :
