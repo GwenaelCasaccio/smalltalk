@@ -273,35 +273,37 @@ ImageSource subclass: ImageFileSource [
 
 "Écriture d'une image par blocs de 1 Mio (fichier temporaire, ou chaîne) : chaque bloc est écrit puis
  haché ; la somme finale est le SHA-256 des sommes des blocs (une image n'est jamais tenue entière
- en mémoire pour être écrite ni vérifiée)"
+ en mémoire pour être écrite ni vérifiée). Un seul tampon d'un bloc, réutilisé : écrire une image
+ ne laisse presque rien à collecter (près du maximum du tas, chaque Mio de déchets coûtait des
+ collectes complètes). Les octets reçus sont copiés : l'appelant peut réutiliser sa chaîne."
 Object subclass: ImageSink [
-  | path out buffer digests |
+  | path out buffer pos digests |
   ImageSink class >> blockSize [ ^1048576 ]
   ImageSink class >> toFile: aPath [ ^self new setPath: aPath ]
   ImageSink class >> toString [ ^self new setPath: nil ]
   setPath: aPath [
     path := aPath.
     path isNil ifTrue: [out := WriteStream on: (String new: 4096)] ifFalse: [ImageFile files write: path with: ''].
-    buffer := WriteStream on: (String new: 4096).
+    buffer := String new: ImageSink blockSize.
+    pos := 0.
     digests := WriteStream on: (String new: 64)
   ]
   nextPutAll: aString [
-    | room |
-    room := ImageSink blockSize - buffer size.
-    aString size < room ifTrue: [^buffer nextPutAll: aString].
-    buffer nextPutAll: (aString copyFrom: 1 to: room).
-    self flushBlock.
-    room + 1 to: aString size by: ImageSink blockSize do: [:i |
-      buffer nextPutAll: (aString copyFrom: i to: (i + ImageSink blockSize - 1 min: aString size)).
-      buffer size = ImageSink blockSize ifTrue: [self flushBlock]]
+    | n p k |
+    n := aString size. p := 0.
+    [p < n] whileTrue: [
+      k := n - p min: ImageSink blockSize - pos.
+      buffer primReplaceFrom: pos + 1 to: pos + k with: aString startingAt: p + 1.
+      pos := pos + k. p := p + k.
+      pos = ImageSink blockSize ifTrue: [self flushBlock]]
   ]
   flushBlock [
     | b |
-    b := buffer contents.
-    b isEmpty ifTrue: [^self].
+    pos = 0 ifTrue: [^self].
+    b := pos = buffer size ifTrue: [buffer] ifFalse: [buffer copyFrom: 1 to: pos].
     digests nextPutAll: (ImageFile digest: b).
     path isNil ifTrue: [out nextPutAll: b] ifFalse: [ImageFile files append: path with: b].
-    buffer := WriteStream on: (String new: 4096)
+    pos := 0
   ]
   "écrit la somme ; rend la chaîne écrite (en mémoire) ou le chemin"
   close [

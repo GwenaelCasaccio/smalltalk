@@ -13,6 +13,24 @@ Object subclass: SnapApp [
     d := src bytesAt: src size - 32 size: 32.
     ^(ImageFile digestOf: src size: src size - 32) = d and: [(st hex: d) = aSnapshot digest]
   ]
+  "empreintes des classes calculées sur le système vivant (ImageLiveClasses) et placement donné par
+   l'écrivain (ImageWriter>>writtenLayout) : pour un échantillon de classes, l'adresse donnée désigne
+   dans l'image rangée un objet de même oid, dont les miroirs donnent la même ligne ; même nombre
+   d'objets et même fin que l'image"
+  SnapApp class >> liveClassesAgree: aSnapshot in: st [
+    | f heap layout lines sample obj |
+    f := ImageFile fromSource: (st sourceOf: aSnapshot) checked: false.
+    heap := ImageHeap on: f contract: (f header contract ifNil: [ImageContract current]).
+    layout := st systemLayoutOf: aSnapshot id.
+    obj := (f sections detect: [:a | a key = 'objects']) value.
+    (layout size = (f header integerAt: 'objects') and: [layout end = (ImageWriter base + (obj at: 2))]) ifFalse: [^false].
+    lines := (st pageAt: aSnapshot classes) splitLines asSet.
+    sample := (Object allSubclasses asArray copyFrom: 1 to: 40) ,
+      {Object. SnapApp. Metaclass. Class. ImageWriter. String. Symbol. CompiledMethod. SmallInteger. Process. ImageLiveClasses}.
+    ^sample allSatisfy: [:c | | a |
+      a := layout addressAt: (layout rankOfOid: c identityHash).
+      (heap oidAt: a) = c identityHash and: [lines includes: (st classLineOf: (ImageClassMirror heap: heap address: a))]]
+  ]
 ]
 Eval [
   | st r a b shared |
@@ -21,6 +39,7 @@ Eval [
   r := st snapshotSystemNamed: 'base' description: 'premier'.
   a := r at: 1.
   Transcript showCr: 'a: parent ' , a parent printString , ' new = total ' , ((r at: 3) * 100 // (r at: 2) >= 95) printString.
+  Transcript showCr: 'live classes agree: ' , (SnapApp liveClassesAgree: a in: st) printString.
   SnapApp compile: 'double ^v * 2'.
   SnapData v: 21.
   r := st snapshotSystemNamed: nil description: 'second'.

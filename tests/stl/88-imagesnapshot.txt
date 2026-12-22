@@ -1,4 +1,5 @@
 a: parent nil new = total true
+live classes agree: true
 b: parent is a true, shared pages >= 85% true
 diff: ('~ SnapApp' )
 tree: ('root' '  child' )

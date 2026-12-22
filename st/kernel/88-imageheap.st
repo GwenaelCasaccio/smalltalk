@@ -81,7 +81,8 @@ Object subclass: ImageWordBuffer [
   | sink buffer pos |
   ImageWordBuffer class >> on: aSink [ ^self new setSink: aSink ]
   ImageWordBuffer class >> size [ ^65536 ]
-  "le tampon est toujours neuf (à zéro) : le bourrage des objets d'octets n'y écrit rien"
+  "un seul tampon, réutilisé (le puits copie ce qu'il reçoit : ImageSink, un flux)"
+  ImageWordBuffer class >> zeros [ ^#[0 0 0 0 0 0 0 0] ]
   setSink: aSink [ sink := aSink. buffer := String new: ImageWordBuffer size. pos := 0 ]
   "8 octets petit-boutistes écrits d'un coup (primitive) ; un mot négatif est pris modulo 2^64"
   putWord: w [
@@ -98,15 +99,16 @@ Object subclass: ImageWordBuffer [
       k := n - p min: ImageWordBuffer size - pos.
       buffer primReplaceFrom: pos + 1 to: pos + k with: x startingAt: p + 1.
       pos := pos + k. p := p + k].
-    "zéros jusqu'au mot : déjà dans le tampon neuf (un objet commence sur un mot, le tampon fait un
-     nombre entier de mots : le bourrage ne déborde jamais)"
+    "zéros jusqu'au mot (un objet commence sur un mot, le tampon fait un nombre entier de mots : le
+     bourrage ne déborde jamais)"
     k := n \\ 8.
-    k = 0 ifFalse: [pos := pos + 8 - k]
+    k = 0 ifFalse: [
+      buffer primReplaceFrom: pos + 1 to: pos + 8 - k with: ImageWordBuffer zeros startingAt: 1.
+      pos := pos + 8 - k]
   ]
   flush [
     pos = 0 ifTrue: [^self].
     sink nextPutAll: (pos = buffer size ifTrue: [buffer] ifFalse: [buffer copyFrom: 1 to: pos]).
-    buffer := String new: ImageWordBuffer size.
     pos := 0
   ]
 ]
@@ -139,7 +141,7 @@ Object subclass: ImageAddressTable [
   "range v sous x s'il n'y est pas : true ; sinon false, sans rien changer (une seule recherche)"
   add: x ifAbsent: v [
     | n i |
-    count * 2 >= keys size ifTrue: [self grow].
+    count * 4 >= (keys size * 3) ifTrue: [self grow].
     n := keys size.
     i := ((hasher identityHashOf: x) \\ 1073741824) * 2654435769 // 65536 \\ n + 1.
     [(values at: i) isNil] whileFalse: [
@@ -153,7 +155,7 @@ Object subclass: ImageAddressTable [
   hashOf: x [ ^hasher identityHashOf: x ]
   at: x put: v [
     | i |
-    count * 2 >= keys size ifTrue: [self grow].
+    count * 4 >= (keys size * 3) ifTrue: [self grow].
     i := self slotOf: x.
     (values at: i) isNil ifTrue: [count := count + 1].
     keys at: i put: x.
@@ -161,11 +163,12 @@ Object subclass: ImageAddressTable [
     ^v
   ]
   "les clés sont distinctes : chacune va dans la première case vide de sa suite, sans comparaison ;
-   par 4 (méthode rare, donc interprétée : moins d'agrandissements, moins de cases parcourues)"
+   par 2, rempli aux trois quarts (le système entier, 264 000 objets, tient dans 2^19 cases : 8 Mo de
+   moins qu'un agrandissement par 4, où tout l'écrivain tenait à peine dans le tas des harnais)"
   grow [
     | ok ov c n j x |
     ok := keys. ov := values. c := count.
-    self setCapacity: keys size * 4.
+    self setCapacity: keys size * 2.
     count := c. n := keys size.
     1 to: ok size do: [:i |
       (ov at: i) isNil ifFalse: [
@@ -178,7 +181,7 @@ Object subclass: ImageAddressTable [
 ]
 
 Object subclass: ImageWriter [
-  | contract addresses order next roots excluded processClass ctxIndex stateIndex formatIndex weakRefs layout placed extra fresh raw |
+  | contract addresses order next roots excluded processClass ctxIndex stateIndex formatIndex weakRefs layout placed extra fresh raw classes processCount |
   "adresse du premier objet dans l'image (un pointeur n'est jamais 0)"
   ImageWriter class >> base [ ^4096 ]
   "image préservée du système vivant"
@@ -201,6 +204,8 @@ Object subclass: ImageWriter [
     | old |
     "méthodes optimisées et leurs profils, pour le démarrage à chaud (les liens ne sont pas gardés)"
     Optimizer rememberForImage.
+    "le placement du dernier snapshot du système (gros, propre à cette session) n'est pas écrit"
+    ImageSnapshotStore forgetSystemLayout.
     excluded := self processor activeProcess.
     "son environnement et son répertoire courant sont notés à la première demande (Fs, un chemin
      relatif) : avant le parcours, sinon ils apparaîtraient pendant l'écriture"
@@ -239,6 +244,8 @@ Object subclass: ImageWriter [
     formatIndex := (contract classField: 'format') + 1.
     processClass := Process.
     weakRefs := OrderedCollection new.
+    classes := OrderedCollection new.
+    processCount := 0.
     ctxIndex := (processClass allInstVarNames indexOf: 'ctx').
     stateIndex := (processClass allInstVarNames indexOf: 'state').
     next := ImageWriter base.
@@ -259,6 +266,10 @@ Object subclass: ImageWriter [
     c := raw primClassOf: o.
     self enqueue: c.
     c == WeakRef ifTrue: [weakRefs add: o].
+    "classes (instances d'une métaclasse) et processus écrits : les méta-informations d'un snapshot
+     se calculent sur eux, sans relire l'image (ImageLiveClasses)"
+    (raw primClassOf: c) == Metaclass ifTrue: [classes add: o].
+    c == processClass ifTrue: [processCount := processCount + 1].
     (raw primInstVarAt: formatIndex of: c) = 0 ifFalse: [^self].
     (o == excluded or: [c == Proxy])
       ifTrue: [1 to: (self instSizeOf: o) do: [:k | self enqueue: (self field: k of: o)]]
@@ -279,6 +290,28 @@ Object subclass: ImageWriter [
           ifTrue: [0]
           ifFalse: [(self isImmediate: target) ifTrue: [self wordOf: target] ifFalse: [(self addressOf: target) ifNil: [0]]]) on: s]].
     ^s contents
+  ]
+  "classes écrites (instances d'une métaclasse), nombre de processus écrits"
+  writtenClasses [ ^classes ]
+  writtenProcessCount [ ^processCount ]
+  "placement des objets écrits (oid et adresse de chacun, dans l'ordre des adresses) : le même que
+   ImageLayout lit dans l'image écrite (bourrages compris), sans la relire"
+  writtenLayout [
+    | oids addrs i x |
+    oids := Array new: (placed isNil ifTrue: [order size] ifFalse: [placed size + extra size]).
+    addrs := Array new: oids size.
+    i := 0.
+    placed isNil ifFalse: [
+      1 to: placed size do: [:r |
+        x := placed at: r.
+        i := i + 1.
+        oids at: i put: (x isNil ifTrue: [fresh at: r ifAbsent: [layout oidAt: r]] ifFalse: [addresses hashOf: x]).
+        addrs at: i put: (layout addressAt: r)]].
+    (placed isNil ifTrue: [order] ifFalse: [extra]) do: [:o |
+      i := i + 1.
+      oids at: i put: (addresses hashOf: o).
+      addrs at: i put: (addresses at: o)].
+    ^ImageLayout oids: oids addresses: addrs end: next
   ]
   isImmediate: x [ | c | c := raw primClassOf: x. ^c == SmallInteger or: [c == SmallFloat64] ]
   "adresse déjà donnée à x, ou nil"
@@ -366,24 +399,29 @@ Object subclass: ImageWriter [
    de même taille (son oid s'il est mort, un oid neuf si l'objet a changé de taille), que plus rien
    ne désigne (rendu par la première collecte après l'import)"
   relayout [
-    | r top resized |
+    | top resized |
     placed := Array new: layout size.
     resized := OrderedCollection new.
     extra := OrderedCollection new.
     top := 0.
-    order do: [:o |
-      top := top max: o identityHash.
-      r := layout rankOfOid: o identityHash.
-      (r notNil and: [(placed at: r) isNil and: [(layout bytesAt: r) = (24 + (8 * (self wordsOf: o)))]])
-        ifTrue: [placed at: r put: o. addresses at: o put: (layout addressAt: r)]
-        ifFalse: [
-          r isNil ifFalse: [resized add: r].
-          extra add: o]].
+    order do: [:o | top := top max: (self place: o resized: resized)].
     next := layout end.
     extra do: [:o | addresses at: o put: next. next := next + 24 + (8 * (self wordsOf: o))].
     top := top max: layout maxOid.
     fresh := Dictionary new.
     resized do: [:i | top := top + 1. fresh at: i put: top]
+  ]
+  "place de l'objet o (méthode appelée pour chacun : le JIT la compile) ; rend son oid"
+  place: o resized: resized [
+    | h r |
+    h := o identityHash.
+    r := layout rankOfOid: h.
+    (r notNil and: [(placed at: r) isNil and: [(layout bytesAt: r) = (24 + (8 * (self wordsOf: o)))]])
+      ifTrue: [placed at: r put: o. addresses at: o put: (layout addressAt: r)]
+      ifFalse: [
+        r isNil ifFalse: [resized add: r].
+        extra add: o].
+    ^h
   ]
   writeFiller: r on: b [
     | n |
@@ -753,8 +791,8 @@ Object subclass: ImageInspector [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association BoxedFloat64 ByteArray CompiledMethod Context DbStubHandler
-  Dictionary Float ImageBytes ImageContract ImageFile ImageFormatError ImageHeader ImageSectionWriter
-  ImageStringSource LispEnvironment LiveObjectMirror MembraneRef Metaclass Object
-  Optimizer OrderedCollection Process Processor Proxy ProxyHandler SmallFloat64 SmallInteger String WeakRef
-  WriteStream"
+"requires: Array Association BoxedFloat64 ByteArray CompiledMethod Context DbStubHandler Dictionary
+  Float ImageBytes ImageContract ImageFile ImageFormatError ImageHeader ImageLayout
+  ImageSectionWriter ImageSnapshotStore ImageStringSource LispEnvironment LiveObjectMirror
+  MembraneRef Metaclass Object Optimizer OrderedCollection Process Processor Proxy ProxyHandler
+  SmallFloat64 SmallInteger String WeakRef WriteStream"

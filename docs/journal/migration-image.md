@@ -455,3 +455,39 @@ Mesures, en temps virtuel :
 Le gain n'est que d'environ 10 % : depuis la version octet par octet, les octets ne pesaient plus beaucoup. Le reste, ce sont les envois autour de chaque mot, une dizaine : classe, table des adresses, tampon.
 
 Tests : `tests/sunit/word64.st` couvre le cas nominal, les positions non alignées, les mots ≥ 2^62 par le repli, 2^64 − 1, les bornes, les refus, un symbole gelé, et l'écriture puis la relecture par `ImageWordBuffer` et `ImageWords`. Passent aussi `primgroups`, `primitivetable`, `38-typesprims`, `kernelunits`, le lint, `explicit_ratchet`, les deux points fixes et le contrat.
+
+### Snapshots du système : mémoire, placement et empreintes
+
+Objectif demandé : rapprocher de la minute les programmes `88-imagesnapshot` et `88-imagesnapshotopen`, qui font chacun deux snapshots du système entier (264 000 objets, 22 Mo). Mesures en temps virtuel, sauf mention contraire.
+
+**Collectes complètes près du maximum du tas.** Dans les harnais, le tas est plafonné à 64 Mo, et l'écrivain s'en approchait. Écrire une image laissait plusieurs Mo de déchets par Mo écrit : `ImageSink` copiait dans un flux qui doublait de 4 Ko à 1 Mo, puis appelait `contents` et des `copyFrom:`, et `ImageWordBuffer` allouait une chaîne neuve de 64 Ko à chaque vidage.
+- Résultat : jusqu'à 65 collectes complètes par écriture, et 255 s de GC sur 370.
+- Maintenant, les deux gardent un seul tampon réutilisé. Le bourrage des objets d'octets écrit ses zéros, puisque le tampon n'est plus neuf.
+- `ImageAddressTable` grandit par 2 et se remplit aux trois quarts : le système tient dans 2^19 cases (8 Mo de moins).
+- L'écriture des objets passe de 235 à 117 s, et son GC de 121 à 3 s.
+
+**Placement de l'enfant.** Il coûtait 131 s.
+- `isHash:` vérifiait chaque caractère par un bloc et deux envois : 3,7 ms par hash, deux fois par page de 4 Ko (environ 5 400 pages). C'est maintenant une boucle en ligne sur `basicAt:`, à 0,4 ms.
+- `ImageLayout` lit les en-têtes dans des blocs d'1 Mio avec `word64At:`, et son corps de boucle est une méthode appelée pour chaque objet.
+- Résultat : 56 s.
+- Après un snapshot du système fait dans la session, le placement est donné par l'écrivain (`ImageWriter>>writtenLayout`) et gardé en troisième élément de `ImageSnapshotStore current`. L'enfant ne relit donc pas l'image du parent.
+- Ce placement n'est jamais écrit dans une image : `ImageWriter>>snapshotDuring:` appelle `ImageSnapshotStore forgetSystemLayout`.
+
+**Empreintes des classes et nombre de processus.** Ils se calculent sur le système vivant, dans le bloc de `snapshotDuring:`, à la priorité la plus haute juste après l'écriture.
+- L'écrivain note les classes écrites (instances d'une métaclasse) et compte les processus.
+- `ImageLiveClasses` lit leurs champs comme les miroirs, sans message aux objets lus, et donne le même texte que `classesTextOf:`. Ce dernier est factorisé en `classLineOf:` et `classesTextOfLines:`.
+- On évite ainsi la relecture de l'image : 46 s pour la liste des classes, 110 s pour les empreintes.
+- `88-imagesnapshot.st` vérifie l'accord sur un échantillon de 51 classes, à l'adresse donnée par le placement : même oid, même ligne que les miroirs. Il vérifie aussi que le placement a le même nombre d'objets et la même fin que l'image.
+
+**Résultats.**
+
+| | Avant | Après |
+|---|---|---|
+| Premier snapshot (virtuel) | 274 s | 251 s |
+| Second snapshot (virtuel) | 678 s | environ 300 s |
+| `88-imagesnapshot` (réel, seul) | 136 s | 92 s |
+| `88-imagesnapshotopen` (réel, seul) | 190 s | 121 s |
+
+La minute n'est pas atteinte. Le reste, c'est le parcours (environ 85 s) et l'écriture des mots (environ 117 s) de chaque snapshot : de l'ordre de six envois par mot écrit, pour 2,7 millions de mots.
+
+**Système réduit, évalué puis écarté.** La fermeture des `requires:` des fichiers des snapshots compte 120 fichiers du noyau sur 237, bureau, outils et base objet compris. Il y manque en plus les fichiers qui n'ajoutent que des méthodes d'extension. Une VM réduite ne gagnerait qu'environ 40 % des objets, et le test ne photographierait plus le système réel.
