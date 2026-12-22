@@ -415,6 +415,7 @@
 2.0 stl/61-identity.st
 2.0 stl/77-signal-queue.st
 2.0 stl/99-plans-base.st
+2.0 sunit/substrings.st
 1.9 stl/22-array-at-ifabsent.st
 1.9 stl/89-modulewire.st
 1.9 stl/91-wide.st

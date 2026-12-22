@@ -421,25 +421,47 @@ Object subclass: ImageWriter [
    de même taille (son oid s'il est mort, un oid neuf si l'objet a changé de taille), que plus rien
    ne désigne (rendu par la première collecte après l'import)"
   relayout [
-    | top resized |
+    | top resized o i pv po pp ps |
     placed := Array new: layout size.
     resized := OrderedCollection new.
     extra := OrderedCollection new.
     top := 0.
-    order do: [:o | top := top max: (self place: o resized: resized)].
+    "la table des adresses a déjà tous les objets : ses tableaux ne changent plus"
+    tkeys := addresses keys. tvals := addresses values. tmask := addresses mask. thasher := addresses hasher.
+    "la taille d'un objet : l'écart entre son adresse provisoire (donnée au parcours, dans l'ordre) et
+     celle du suivant ; chaque objet est donc placé au tour d'après, avec la case de la table trouvée
+     à son tour"
+    po := nil.
+    1 to: order size do: [:k |
+      o := order at: k.
+      i := self slotOf: o.
+      pv := tvals at: i + 1.
+      po isNil ifFalse: [top := top max: (self place: po bytes: pv - pp slot: ps resized: resized)].
+      po := o. pp := pv. ps := i].
+    po isNil ifFalse: [top := top max: (self place: po bytes: next - pp slot: ps resized: resized)].
     next := layout end.
     extra do: [:o | addresses at: o put: next. next := next + 24 + (8 * (self wordsOf: o))].
     top := top max: layout maxOid.
     fresh := Dictionary new.
     resized do: [:i | top := top + 1. fresh at: i put: top]
   ]
-  "place de l'objet o (méthode appelée pour chacun : le JIT la compile) ; rend son oid"
-  place: o resized: resized [
+  "case (0…) de l'objet o, qui est dans la table des adresses (relayout)"
+  slotOf: o [
+    | i |
+    i := ((thasher identityHashOf: o) bitAnd: 1073741823) * 40503 bitAnd: tmask.
+    [(tkeys at: i + 1) == o] whileFalse: [i := i + 1 bitAnd: tmask].
+    ^i
+  ]
+  "place de l'objet o, de b octets, à la case i de la table des adresses (méthode appelée pour
+   chacun : le JIT la compile) ; rend son oid"
+  place: o bytes: b slot: i resized: resized [
     | h r |
-    h := o identityHash.
+    h := thasher identityHashOf: o.
     r := layout rankOfOid: h.
-    (r notNil and: [(placed at: r) isNil and: [(layout bytesAt: r) = (24 + (8 * (self wordsOf: o)))]])
-      ifTrue: [placed at: r put: o. addresses at: o put: (layout addressAt: r)]
+    (r notNil and: [(placed at: r) isNil and: [(layout bytesAt: r) = b]])
+      ifTrue: [
+        placed at: r put: o.
+        tvals at: i + 1 put: (layout addressAt: r)]
       ifFalse: [
         r isNil ifFalse: [resized add: r].
         extra add: o].

@@ -524,3 +524,20 @@ Sur `88-imagesnapshotopen`, l'import (213 s virtuelles) est surtout la vérifica
 `checkObjects` passe de 157 à 137 s virtuelles. Essais non gardés :
 - lire l'étiquette dans le mot entier plutôt que dans son octet : plus lent ;
 - `ST_JIT_THRESHOLD=1` (tout traduit dès le premier appel, une approximation d'une compilation d'avance) : 118 s virtuelles, mais `88-imagesnapshot` passe de 80 à 149 s réelles, à cause de la traduction de toutes les méthodes.
+
+### Snapshot dans une image ouverte
+
+Dans `88-imagesnapshotopen`, le snapshot fait dans l'image importée prenait 294 s virtuelles, export compris.
+
+| Étape | Avant | Après | Changement |
+|---|---|---|---|
+| Relecture du placement du parent | 56 s | 31 s | voir ci-dessous |
+| Placement | 41 s | 28 s | `slotOf:` et `place:bytes:slot:resized:` |
+| Export | 32 s | 10 s | lecture des pages (voir ci-dessous) |
+
+- **Relecture du placement :**
+  - `String>>substrings` coûtait 60 µs par caractère (bloc, `Character`, flot), soit 21 s pour la ligne de 350 Ko de l'index. Il lit maintenant les octets et copie chaque mot d'un coup (2 s). Testé contre l'ancienne écriture par `tests/sunit/substrings.st`, sur des textes choisis et pseudo-aléatoires.
+  - Une page d'un index déjà validé se lit en une seule lecture (`validPageAt:`) : plus de second contrôle du hash, plus de `exists:` avant `read:`. Coût par page : 1,7 → environ 0,9 ms.
+  - `ImageStoreSource>>bytesAt:size:` copie chaque page directement dans le résultat.
+- **Placement :** la taille d'un objet est l'écart entre son adresse provisoire et celle du suivant. Le hash passe par le hasher, et l'adresse est rangée directement dans la case de la table.
+  - Une liste des tailles notées au parcours, essayée d'abord, coûtait autant au parcours (72 → 81 s) qu'elle faisait gagner au placement.

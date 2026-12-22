@@ -105,15 +105,23 @@ String extend [
     (neg and: [body notEmpty and: [(body at: 1) = $-]]) ifTrue: [^nil].
     ^Integer readFrom: (neg ifTrue: ['-' , body] ifFalse: [body]) radix: base
   ]
+  "mots séparés par des blancs (espace, tabulation, LF, CR : Character>>isSeparator) ; lus sur les
+   octets et copiés d'un coup (un caractère à la fois par un flot coûtait environ 60 µs virtuelles par
+   caractère : 21 s pour une ligne de 350 Ko de l'index d'un snapshot)"
   substrings [
-    | r s |
+    | r n i j b w |
     r := OrderedCollection new.
-    s := WriteStream on: (String new: 8).
-    self do: [:c |
-      c isSeparator
-        ifTrue: [s isEmpty ifFalse: [r add: s contents. s reset]]
-        ifFalse: [s nextPut: c]].
-    s isEmpty ifFalse: [r add: s contents].
+    n := self size.
+    i := 1.
+    [i <= n] whileTrue: [
+      [i <= n and: [(b := self basicAt: i) = 32 or: [b = 10 or: [b = 9 or: [b = 13]]]]] whileTrue: [i := i + 1].
+      i <= n ifTrue: [
+        j := i.
+        [j <= n and: [((b := self basicAt: j) = 32 or: [b = 10 or: [b = 9 or: [b = 13]]]) not]] whileTrue: [j := j + 1].
+        w := String new: j - i.
+        w primReplaceFrom: 1 to: j - i with: self startingAt: i.
+        r add: w.
+        i := j]].
     ^r
   ]
   lines [ ^self substrings ]

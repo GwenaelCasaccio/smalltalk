@@ -116,26 +116,31 @@ ImageSource subclass: ImageStoreSource [
   page: h [
     ^cache at: h ifAbsent: [
       cache size >= 64 ifTrue: [cache := Dictionary new].
-      cache at: h put: (store pageAt: h)]
+      cache at: h put: (store validPageAt: h)]
   ]
+  "les octets sont copiés de chaque page (4096 octets : ImageSnapshotStore pageSize) dans le résultat,
+   sans flot ni copie intermédiaire"
   bytesAt: pos size: n [
-    | s p e i off k take pg |
-    s := WriteStream on: (String new: (n max: 0)).
+    | s p e i off k take pg o d |
     p := pos max: 0. e := pos + n min: size.
     pos + n > size ifTrue: [
       e <= p ifTrue: [e := p].
       ^(self bytesAt: p size: e - p) , (tail copyFrom: ((pos max: size) - size + 1) to: (pos + n - size min: tail size))].
+    s := String new: (e - p max: 0).
+    d := 0.
     i := 1.
     [p < e] whileTrue: [
       [i < pieces size and: [(starts at: i + 1) <= p]] whileTrue: [i := i + 1].
       off := p - (starts at: i).
-      k := off // ImageSnapshotStore pageSize.
+      k := off // 4096.
+      o := off \\ 4096.
       pg := self page: (((pieces at: i) at: 2) at: k + 1).
-      take := (pg size - (off \\ ImageSnapshotStore pageSize)) min: e - p.
+      take := (pg size - o) min: e - p.
       take <= 0 ifTrue: [^ImageFormatError new signal: 'image: short page in the store'].
-      s nextPutAll: (pg copyFrom: off \\ ImageSnapshotStore pageSize + 1 to: off \\ ImageSnapshotStore pageSize + take).
+      s primReplaceFrom: d + 1 to: d + take with: pg startingAt: o + 1.
+      d := d + take.
       p := p + take].
-    ^s contents
+    ^s
   ]
   wordAt: pos [
     | i off k pg o |
@@ -152,7 +157,7 @@ ImageSource subclass: ImageStoreSource [
   ]
   "écrit les octets dans un puits (ImageSink), page par page"
   writeOn: aSink [
-    pieces do: [:pc | (pc at: 2) do: [:h | aSink nextPutAll: (store pageAt: h)]]
+    pieces do: [:pc | (pc at: 2) do: [:h | aSink nextPutAll: (store validPageAt: h)]]
   ]
 ]
 
@@ -449,11 +454,16 @@ Object subclass: ImageSnapshotStore [
   ]
   "page ou blob rangé (non fiable : sa taille est bornée par le fichier, son hash vérifié)"
   pageAt: h [
-    | p b |
     (ImageSnapshot isHash: h) ifFalse: [^ImageFormatError new signal: 'snapshot: bad page hash'].
-    p := self pagePath: h.
-    (self fs exists: p) ifFalse: [^ImageFormatError new signal: 'snapshot: missing page ' , h].
-    b := self fs read: p.
+    ^self validPageAt: h
+  ]
+  "page d'un hash déjà vérifié (celles d'un index lu par indexFromText:) : une seule lecture, un
+   fichier absent est l'erreur de la lecture (exists: puis read: calculaient deux fois le chemin et
+   faisaient deux appels système)"
+  validPageAt: h [
+    | b |
+    b := [self fs read: (self pagePath: h)] on: FileError do: [:e | e return: nil].
+    b isNil ifTrue: [^ImageFormatError new signal: 'snapshot: missing page ' , h].
     (Sha256 hexDigestOf: b) = h ifFalse: [^ImageFormatError new signal: 'snapshot: corrupt page ' , h].
     ^b
   ]
@@ -974,4 +984,4 @@ ImageCommand extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association Character CompiledMethod Date Dictionary Error ImageChangelog ImageClassMirror ImageCommand ImageContract ImageFile ImageFileSource ImageFormatError ImageHeader ImageHeap ImageInspector ImageJournal ImageLoader ImageMethodMirror ImageMigrationChain ImageSectionWriter ImageSession ImageSink ImageSource ImageWords ImageWriter Integer LiveObjectMirror Metaclass Object OrderedCollection Set Sha256 String Symbol WriteStream"
+"requires: Array Association Character CompiledMethod Date Dictionary Error FileError ImageChangelog ImageClassMirror ImageCommand ImageContract ImageFile ImageFileSource ImageFormatError ImageHeader ImageHeap ImageInspector ImageJournal ImageLoader ImageMethodMirror ImageMigrationChain ImageSectionWriter ImageSession ImageSink ImageSource ImageWords ImageWriter Integer LiveObjectMirror Metaclass Object OrderedCollection Set Sha256 String Symbol WriteStream"
