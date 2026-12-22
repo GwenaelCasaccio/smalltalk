@@ -7,7 +7,6 @@
 1593.1 sunit/syslisp.st#5/6
 1401.7 stl/37-largeint-steps.st
 1323.1 sunit/kernelunits.st
-1322.0 stl/88-imagesnapshotopen.st
 1314.7 stl/88-imagerecompile.st
 1014.1 sunit/imageheap.st
 975.9 sunit/runtimepatch.st

@@ -3,7 +3,10 @@
  adressé par contenu (image rendue octet pour octet, pages partagées), résolution des références,
  arbre et méta-informations sans aucune page (des centaines de snapshots), export puis import
  (snapshot identique), différences, migration en enfant, suppression et ramasse-miettes (propriété :
- aucune page encore désignée n'est retirée). Le système entier : tests/stl/88-imagesnapshot.st."
+ aucune page encore désignée n'est retirée). Une image synthétique (grapheImage:) couvre le graphe et
+ chaque format d'objet : relue telle quelle, placement relu depuis le magasin, snapshot ouvert parent
+ du suivant (à la place d'un second programme du système entier). Le système entier, une fois :
+ tests/stl/88-imagesnapshot.st."
 TestCase subclass: ImageSnapshotTest [
   | dir st |
   Count := 0.
@@ -23,6 +26,99 @@ TestCase subclass: ImageSnapshotTest [
   ]
   image: n classes: k [ ^self image: n classes: k ivars: #('a') ]
   add: aPath parent: anId [ ^(st addFile: aPath parent: anId name: nil description: nil) at: 1 ]
+  "--- image synthétique : le graphe et chaque format d'objet, en quelques objets ; rend
+   #(chemin builder objets) (objets : Dictionary nom -> adresse)"
+  graphImage: n [
+    | b node o s big p chars |
+    b := ImageBuilder minimal.
+    node := b defineClass: 'SnapNode' , n superclass: (b rootNamed: 'cls-object') ivars: #('next' 'value' 'other').
+    o := Dictionary new.
+    "octets : chaîne partagée par deux objets, toutes les valeurs d'octet, grand objet sur plusieurs pages"
+    s := b string: 'partagée'.
+    o at: #shared put: s.
+    o at: #bytes put: (b bytes: (b rootNamed: 'cls-bytearray') string: ((0 to: 255) inject: '' into: [:a :i | a , (String with: (Character value: i))])).
+    big := String new: 10000.
+    1 to: big size do: [:i | big at: i put: (Character value: i \\ 26 + 97)].
+    o at: #big put: (b string: big).
+    "pointeurs à champs nommés : cycle, boucle sur soi, champs nil, immédiats (entier négatif, plus grand
+     entier, flottant)"
+    o at: #a put: (b object: node fields: {b nilWord. b int: -5. s}).
+    o at: #b put: (b object: node fields: {o at: #a. ImageWords immediateFloat: (ImageWords bitsOf: 1.5). s}).
+    b at: (o at: #a) field: 1 put: (o at: #b).
+    o at: #self put: (b object: node fields: {b nilWord. b int: SmallInteger maxVal. b nilWord}).
+    b at: (o at: #self) field: 1 put: (o at: #self).
+    "pointeurs indexés : tableau qui désigne les autres, un caractère et nil"
+    chars := b rootNamed: 'st-chartab'.
+    o at: #array put: (b array: {o at: #a. o at: #self. b field: 66 of: chars. b nilWord. o at: #bytes. b int: n size}).
+    "mots : un flottant en boîte (format 2)"
+    o at: #words put: (b allocate: 1 format: 2).
+    b classOf: (o at: #words) put: (b rootNamed: 'cls-boxedfloat').
+    b at: (o at: #words) field: 1 put: (ImageWords bitsOf: 1.0e300).
+    p := dir , '/' , n , '.stimage'.
+    Fs write: p with: b contents.
+    ^{p. b. o}
+  ]
+  "l'image synthétique se vérifie, et chaque objet se relit tel qu'il a été construit"
+  testGraphImageKeepsEveryFormat [
+    | g heap o b |
+    g := self graphImage: 'G'.
+    b := g at: 2. o := g at: 3.
+    heap := ImageHeap read: (g at: 1).
+    self assert: (ImageVerifier on: heap) check.
+    self assert: (heap formatAt: (o at: #a)) = 0.
+    self assert: (heap slotWordAt: (o at: #a) index: 1) = (o at: #b).
+    self assert: (heap slotWordAt: (o at: #b) index: 1) = (o at: #a).
+    self assert: (heap slotWordAt: (o at: #self) index: 1) = (o at: #self).
+    self assert: (heap slotWordAt: (o at: #a) index: 3) = (heap slotWordAt: (o at: #b) index: 3).
+    self assert: (ImageWords smallIntegerValue: (heap slotWordAt: (o at: #a) index: 2)) = -5.
+    self assert: (ImageWords smallIntegerValue: (heap slotWordAt: (o at: #self) index: 2)) = SmallInteger maxVal.
+    self assert: (ImageWords floatOfImmediate: (heap slotWordAt: (o at: #b) index: 2)) = 1.5.
+    self assert: (heap sizeAt: (o at: #array)) = 6.
+    self assert: (heap slotWordAt: (o at: #array) index: 4) = b nilWord.
+    self assert: (heap formatAt: (o at: #bytes)) = 1.
+    self assert: ((heap bytesAt: (o at: #bytes)) collect: [:c | c value]) asArray = (0 to: 255) asArray.
+    self assert: (heap bytesAt: (o at: #big)) size = 10000.
+    self assert: (heap formatAt: (o at: #words)) = 2.
+    self assert: (ImageWords floatFromBits: (heap slotWordAt: (o at: #words) index: 1)) = 1.0e300.
+    self assert: (b addresses allSatisfy: [:a | (heap oidAt: a) = (b oidOf: a)])
+  ]
+  "rangée dans le magasin : rendue octet pour octet, et le placement relu depuis ses pages (celui d'un
+   snapshot ouvert, ImageLayout) donne l'oid et l'adresse de chaque objet, dans l'ordre, et la fin"
+  testLayoutReadBackFromTheStore [
+    | g a lay b addrs |
+    g := self graphImage: 'L'.
+    b := g at: 2.
+    a := self add: (g at: 1) parent: nil.
+    st exportImage: a id to: dir , '/l2.stimage'.
+    self assert: (Fs read: dir , '/l2.stimage') = (Fs read: (g at: 1)).
+    lay := st layoutOf: a id.
+    addrs := b addresses.
+    self assert: lay size = addrs size.
+    self assert: lay end = (ImageWriter base + b objectsSize).
+    self assert: ((1 to: lay size) allSatisfy: [:r | (lay addressAt: r) = (addrs at: r) and: [(lay oidAt: r) = (b oidOf: (addrs at: r))]]).
+    self assert: ((1 to: lay size) allSatisfy: [:r | (lay rankOfOid: (lay oidAt: r)) = r]).
+    self assert: (lay rankOfOid: lay maxOid + 1) isNil
+  ]
+  "snapshot ouvert (importé) : il devient le snapshot courant, son placement est relu depuis le magasin,
+   le suivant est son enfant, et l'original rend toujours son image"
+  testOpenedSnapshotIsTheParentOfTheNext [
+    | old a c path before |
+    old := ImageSnapshotStore current.
+    [a := self add: (self graphImage: 'O') first parent: nil.
+     before := Fs read: (self graphImage: 'O') first.
+     path := dir , '/open.stimage'.
+     st exportImage: a id to: path.
+     self assert: (ImageSnapshotStore opened: a id in: dir file: path then: '3 + 4') = 7.
+     self deny: (Fs exists: path).
+     self assert: st currentId = a id.
+     self assert: (st systemLayoutOf: a id) size = (st layoutOf: a id) size.
+     c := (st addFile: (self graphImage: 'P') first parent: st currentId name: 'branche' description: 'depuis O') at: 1.
+     self assert: c parent = a id.
+     st exportImage: a id to: dir , '/again.stimage'.
+     self assert: (Fs read: dir , '/again.stimage') = before.
+     self assert: (Fs names: dir , '/work') isEmpty]
+      ensure: [ImageSnapshotStore current: old]
+  ]
   "--- manifestes"
   sample [
     | s |

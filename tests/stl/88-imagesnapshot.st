@@ -1,7 +1,8 @@
 "Snapshots du système entier (épique #70, étape 9 ; st/kernel/88-imagezsnapshot.st) : snapshot du
  système, petit changement, snapshot enfant écrit comme le parent (pages partagées : cliquet),
- différences. La suite (snapshot ouvert, changé, repris) est dans 88-imagesnapshotopen.st : les
- deux tournent en parallèle (chacun prend ≈ 30 min sous ST_GC_VERIFY)."
+ différences. Seul test de l'écrivain sur le système vivant ; le snapshot ouvert (parent du suivant,
+ placement relu depuis le magasin) et chaque format d'objet sont vérifiés sur une image synthétique
+ dans tests/sunit/imagesnapshot.st."
 Object subclass: SnapApp [
   | v |
   v [ ^v ]

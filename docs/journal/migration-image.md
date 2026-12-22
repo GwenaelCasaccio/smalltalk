@@ -541,3 +541,23 @@ Dans `88-imagesnapshotopen`, le snapshot fait dans l'image importée prenait 294
   - `ImageStoreSource>>bytesAt:size:` copie chaque page directement dans le résultat.
 - **Placement :** la taille d'un objet est l'écart entre son adresse provisoire et celle du suivant. Le hash passe par le hasher, et l'adresse est rangée directement dans la case de la table.
   - Une liste des tailles notées au parcours, essayée d'abord, coûtait autant au parcours (72 → 81 s) qu'elle faisait gagner au placement.
+
+### Image synthétique à la place du second programme du système entier
+
+`88-imagesnapshotopen` faisait deux snapshots du système entier et un import : environ 2 minutes réelles, refaites 3 fois par push sur une PR, et 36 min sous GC vérifié. Ce qu'il vérifiait en propre ne demande pas le système entier :
+- le snapshot ouvert (`ImageSnapshotStore opened:in:file:then:`) devient le snapshot courant, et le suivant est son enfant ;
+- le placement est relu depuis les pages du magasin (`layoutOf:`, pris par `systemLayoutOf:` quand le placement de la session n'est pas là) ;
+- l'original rend toujours son image, et le répertoire de travail reste vide.
+
+Ces vérifications passent maintenant sur une image synthétique de quelques objets (`ImageSnapshotTest>>graphImage:`, construite par `ImageBuilder`). Elle couvre :
+- le graphe : cycle, boucle sur soi, objet partagé, champs à `nil` ;
+- chaque format : pointeurs à champs nommés et indexés, octets (toutes les valeurs), mots (flottant en boîte) ;
+- les immédiats : entier négatif, plus grand entier, flottant ;
+- un objet de 10 000 octets à cheval sur plusieurs pages.
+
+Trois tests dans `tests/sunit/imagesnapshot.st`, quelques secondes en tout :
+- `testGraphImageKeepsEveryFormat` : l'image se vérifie, chaque objet se relit tel qu'il a été construit ;
+- `testLayoutReadBackFromTheStore` : image rendue octet pour octet, placement relu (oid et adresse de chaque objet, fin, recherche par oid) ;
+- `testOpenedSnapshotIsTheParentOfTheNext`.
+
+L'écrivain sur le système vivant (placement comme le parent, texte des classes calculé sur le système vivant, pages partagées) garde un seul programme, `88-imagesnapshot`. L'import d'une image complète reste couvert par `88-imageinstall`.
