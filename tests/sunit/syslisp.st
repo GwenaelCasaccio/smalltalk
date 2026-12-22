@@ -219,7 +219,7 @@ TestCase subclass: SysLispTest [
     <timeout: 3600000>
     | c defs before booted other name |
     c := self runtime.
-    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect #SysRtWorld #SysRtSched #SysRtInterp #SysRtJit #SysRtGc #SysRtMisc).
+    (self expect: SysRuntime moduleNames) to equal: #(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect #SysRtWorld #SysRtSched #SysRtInterp #SysRtJit #SysRtGc #SysRtMisc #SysRtBase).
     booted := SysRuntime isBooted.
     other := booted ifTrue: [#lisp] ifFalse: [#smalltalk].
     SysRuntime moduleNames do: [:m | (self expect: m -> (c modeOf: m)) to equal: m -> (booted ifTrue: [#smalltalk] ifFalse: [#lisp])].
@@ -805,6 +805,37 @@ TestCase subclass: SysLispTest [
     (self expect: (t source includesSubstring: 'Memory at: v + 8 put: (Memory at: v + 8) + 1')) to beTrue.
     (self expect: (t source includesSubstring: '^Memory at: v')) to beTrue
   ]
+  "un invariant du runtime (inv-…) devient une fonction <inline> <invariant:> qui rend 1, pliée tant
+   qu'il tient ; la fonction traduite en dépend (étape 10d, #310)"
+  testInvariantBecomesAnInvariantFunction [
+    | src c |
+    src := (SysLispTranslator translateSource: '(define (tl-inv x) (if inv-no-profiler 0 x))' module: #SysTrInv) source.
+    (self expect: (src includesSubstring: 'SysTrInv class >> invNoProfiler [ <inline> <invariant: ''inv-no-profiler''> ^1 ]')) to beTrue.
+    c := SysCompiler new.
+    c compile: src named: #SysTrInv.
+    (self expect: (c invariantDependents at: 'inv-no-profiler') asArray) to equal: #('tl-inv')
+  ]
+  "un module qui appelle SysRtBase l'inclut : une petite fonction est inlinée, une autre appelée par
+   son nom Lisp (servie par l'objet de SysRtBase), jamais recompilée avec lui (étape 10e)"
+  testBaseModuleIsIncluded [
+    | o |
+    o := SysCompiler new objectOf: 'SysModule subclass: SysTrInc [
+  SysTrInc class >> first: v [ ^SysRtBase vecGet: v i: 0 ]
+  SysTrInc class >> grow: h [ SysRtBase hashGrow: h. ^0 ]
+]' named: #SysTrInc.
+    (self expect: (o includesSubstring: 'call hash-grow! 1')) to beTrue.
+    (self expect: (o includesSubstring: 'vec-get')) to beFalse.
+    (self expect: (o includesSubstring: 'SysRtBase>>')) to beFalse.
+    (self expect: (o includesSubstring: 'function SysRtBase')) to beFalse
+  ]
+  "(sizeof s) : la taille de la structure du Lisp, un littéral (prélude, étape 10e)"
+  testSizeofIsALiteral [
+    | src |
+    src := (SysLispTranslator translateSource: '(define (tl-sz) (sizeof vec))' module: #SysTrSz) source.
+    (self expect: (src includesSubstring: '^24')) to beTrue.
+    (self expect: ([SysLispTranslator translateSource: '(define (tl-sz) (sizeof zork))' module: #SysTrSz. nil]
+      on: SysLispError do: [:e | e return: e messageText]) notNil) to beTrue
+  ]
   "--- refus : une forme non traduite est désignée, jamais traduite à moitié"
   testRefusals [
     #(#('(define (tl-r x) (vec-zork x))' 'fonction inconnue')
@@ -816,8 +847,7 @@ TestCase subclass: SysLispTest [
       #('(define (tl-r x) (frob))' 'fonction inconnue')
       #('(define (tl-r x) (+ x unknown-name))' 'nom inconnu')
       #('(define (tl-r x) (u8-size x x))' 'prend 1')
-      #('(define (tl-r x) (let (x) x))' 'liaison')
-      #('(define (tl-r x) (if inv-no-profiler 0 x))' 'invariant du runtime')) do: [:c | | msg |
+      #('(define (tl-r x) (let (x) x))' 'liaison')) do: [:c | | msg |
       msg := [SysLispTranslator translateSource: c first module: #SysTrRefused. nil] on: SysLispError do: [:e | e return: e messageText].
       (self expect: c first -> (msg notNil and: [msg includesSubstring: (c at: 2)])) to equal: c first -> true]
   ]

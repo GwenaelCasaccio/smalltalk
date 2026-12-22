@@ -164,24 +164,33 @@ Object subclass: Job [
   "--- état : récupère sans attendre ce que le système a reçu"
   "par morceaux de 64 Ko : tout ce qui est disponible, ou un seul morceau pour un job lu en flux
    (nextChunk : pas d'historique, la mémoire reste bornée même pour un programme bavard)"
+  "(ce qui est reçu réveille le processus qui attend ce job : voir la fin)"
   pull [
-    | o e st p more |
+    | o e st p more fresh |
     gone ifTrue: [^self].
+    fresh := false.
     more := true.
     [more] whileTrue: [
       o := Fs data: 40 a: id printString b: '1 65536'.
-      o isEmpty ifFalse: [streamed == true ifFalse: [outAll nextPutAll: o]. outFresh nextPutAll: o].
+      o isEmpty ifFalse: [fresh := true. streamed == true ifFalse: [outAll nextPutAll: o]. outFresh nextPutAll: o].
       merged ifFalse: [
         e := Fs data: 40 a: id printString b: '2 65536'.
-        e isEmpty ifFalse: [errAll nextPutAll: e. errFresh nextPutAll: e]].
+        e isEmpty ifFalse: [fresh := true. errAll nextPutAll: e. errFresh nextPutAll: e]].
       st := Fs sys: 41 a: id printString b: nil.
-      st < 0 ifTrue: [^self].
+      st < 0 ifTrue: [fresh ifTrue: [sem signal]. ^self].
       more := streamed ~~ true and: [(st bitAnd: 6) ~= 0]].
+    (outEof ~~ ((st bitAnd: 8) ~= 0) or: [errEof ~~ ((st bitAnd: 16) ~= 0)]) ifTrue: [fresh := true].
     outEof := (st bitAnd: 8) ~= 0.
     errEof := (st bitAnd: 16) ~= 0.
     (status isNil and: [(st bitAnd: 1) = 0]) ifTrue: [
+      fresh := true.
       p := Fs sys: 32 a: id printString b: nil.
-      status := p < 0 ifTrue: [255] ifFalse: [p]]
+      status := p < 0 ifTrue: [255] ifFalse: [p]].
+    "deux processus peuvent tirer le même job (isRunning d'une boucle pendant qu'une pompe attend
+     nextChunk) : celui qui attend a pu tester sa condition entre la lecture du système et l'ajout
+     ci-dessus, après l'événement du job ; il est réveillé pour la tester à nouveau (au pire un tour
+     de plus : waitUntil: oublie les signaux restés avant de s'inscrire)"
+    fresh ifTrue: [sem signal]
   ]
   refresh [ self pull ]
   isRunning [ self pull. ^status isNil ]

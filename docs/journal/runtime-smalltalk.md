@@ -861,3 +861,77 @@ Restent en Lisp, hors du compilateur et du chargement :
 - `--opstats` et `tests/profiler.rs` ; programmes `87-prof*`, suite `profil` ;
 - programmes `89-domain`, `88-vatquota`, `88-vatretained-gc`, `24-heapwalks`, `62-db-codec`, `63-db-log`, `99-vmworld*` ;
 - fuzz court (`--features fuzz`), points fixes.
+
+## Étape 10c (#310) : tables de primitives et gestionnaires dans leurs modules
+
+**Fait.** Ces fonctions passent dans `SysRtSched` :
+- `st-retune!` : gestionnaires de la table des bytecodes ;
+- `prim-dispatch-init!` : table des groupes de primitives, rangée par adresses `#runPrim…` et `Lisp addressOf:` ;
+- `run-prim-dispatch!` : chemin de chaque primitive ;
+- `run-prim3!` (3 936 instructions) et `run-prim6!`.
+
+`op-h-jit` passe dans `SysRtJit`.
+
+Deux formes Lisp sont réécrites par des aides, parce que le traducteur introduisait un temporaire au milieu d'une expression :
+- `proc-allocated` : un `let` dans un argument ;
+- `op-h-jit-run` : l'appel indirect `(call ip-jit)`, qui devient `fn value` sur un local.
+
+Dans `op-h-jit`, le contexte `c` n'est gardé que pour une comparaison valable tant que `gc-moves` n'a pas changé : il est déclaré comme un mot.
+
+Les petites `run-prim-group!`, `op-h-jit-run` et `op-h-jit` restent inlinées par le Lisp ; l'étape 10e s'en occupe.
+
+**Mesures** (instructions par unité, écart à la ligne de base, cumulé depuis 8f) :
+
+| Banc | Écart |
+|---|---|
+| `dictionary` | +2,1 % (+0,2 % pour 10c) |
+| `strings` | +1,8 % |
+| `fib` | +0,9 % |
+| `numbers` | +0,4 % |
+| `desktop` | +1,5 % |
+
+**Tests** :
+- lint, programmes `31-process*`, `59-step*`, `82-ports*`, `88-rpc*`, `88-vat*`, `89-vat*` ;
+- suites des processus, des sémaphores et des capacités ;
+- `31-*` sous `ST_JIT_THRESHOLD=1` ;
+- points fixes, `tests/shell.rs`.
+
+## Étape 10d (#310) : les fonctions des invariants dans leurs modules
+
+**Fait.** Le traducteur ne refuse plus une lecture d'invariant (`inv-no-profiler`, `inv-no-stepping`). Il génère dans le module une fonction `<inline> <invariant: 'inv-…'>` qui rend 1, pliée tant que l'invariant tient. `SysCompiler` en connaît les dépendants, que `RuntimeInvariant>>break:` remet sur leur Lisp d'origine à la rupture.
+
+Fonctions concernées :
+- `step-prim!` et `stepping?` dans `SysRtSched` ;
+- `run-prim9!` et `prof-counting?` dans `SysRtStats`.
+
+`SysRuntime invariantDependents` est complétée. `stepping?` rend le processus suivi comme un mot : il ne sert qu'à un test de vérité. Les deux prédicats restent inlinés par le Lisp (étape 10e).
+
+**Tests** :
+- `SysLispTest>>testInvariantBecomesAnInvariantFunction`, qui remplace le cas de refus de `testRefusals` ;
+- suites `runtimeinvariants`, `syslisp` et `profil` ; programmes `87-prof*`, `59-step*`, `99-debug*` ;
+- `tests/profiler.rs`, points fixes, lint.
+
+**Délai d'un test.** Depuis 10a, `SysRtReflect` contient `run-prim4-in!`, et son chargement par `testRuntimeReflectAgreesWithTheLisp` prend ≈ 8 s en natif. Le délai du test passe à une heure virtuelle, comme `testRuntimeModulesSwitch` en 8f. La correction est faite dans 10a.
+
+## Étape 10e, première partie (#310) : le prélude du langage Lisp dans un module
+
+**Fait.** Nouveau module `SysRtBase`. Il traduit 56 des 58 fonctions de `src/lang/stdlib.lisp`, le prélude du langage Lisp : vecteurs, tampons de chaînes, tables de hachage, allocation dans l'arène. Il n'a aucun problème de types.
+
+Le traducteur sait maintenant écrire `(sizeof structure)`, rendu comme un littéral : la taille de la structure du Lisp (`vec`, `sbuf`, `htab`).
+
+Comme les autres fonctions inlinables, la plupart restent servies par le Lisp tant que des appelants Lisp les inlinent ; `vec-push!` est déjà servie par le module.
+
+**Inclusion.** Un programme qui nomme `SysRtBase` l'inclut (`SysProgram>>include:`, `SysAnalyzer class >> analyze:`) :
+- ses fonctions sont connues pour les appels, l'inlining et les types, mais ni réanalysées ni compilées avec lui ;
+- une petite fonction est inlinée (`vecGet:i:` devient deux `load`), les autres sont appelées par leur nom Lisp (servies par l'objet de `SysRtBase`) ;
+- un appel à une fonction incluse est typé comme le `Lisp call:` qu'il remplace (arguments non contrôlés, résultat `Oop` pour les noms de `lispOop`) : le prélude ne connaît que des mots, et les modules lui passent des objets ; affiner ses types reste à faire ;
+- le compilateur garde l'analyse de `SysRtBase` (≈ 1,5 s, 580 Ko) pour tous les modules qu'il charge, et ne retient que ses propres modules (`ownModules`) ;
+- le texte d'une fonction incluse se lit dans son propre source (empreintes : `SysProgram>>sourceOfFunction:`) ; les miroirs, les points d'arrêt et la mise à jour du runtime analysent le programme complet.
+
+747 appels `Lisp call:` vers le prélude, dans 17 modules, sont devenus des appels directs `SysRtBase sélecteur…`. L'objet grandit de 25 Ko (code inliné). Les bancs ne bougent pas : leurs chemins chauds passent encore par le Lisp inliné.
+
+**Tests** :
+- `SysLispTest>>testSizeofIsALiteral`, `testBaseModuleIsIncluded` ; `testRuntimeModulesSwitch` avec le nouveau module ;
+- suites `syslisp`, `kernelunits`, `lispmirror` et `runtimebrowser` ;
+- programmes `44-lisp*`, `62-db-codec`, `66-screen`, `10-*` ;
+- `tests/lisptest.rs`, points fixes, lint.
