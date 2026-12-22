@@ -62,6 +62,10 @@ TestCase subclass: RuntimePatchTest [
     | u r f |
     u := RuntimeUpdate module: #SysRtGc method: self variant.
     (self expect: u name) to equal: 'SysRtGc flLargest'.
+    "rejeu dans deux VM enfants : 98 s virtuelles en tout, 135 s sous ST_GC_STEP=200 ST_GC_YOUNG=65536
+     depuis que le runtime est servi par ses modules (étapes 10c à 10e) ; le délai par défaut, 120 s
+     par rejeu, était dépassé sous cette variante"
+    u timeoutMs: 600000.
     [r := u validate.
      (self expect: r accepted) to beTrue.
      u apply.
