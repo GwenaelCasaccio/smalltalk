@@ -9348,12 +9348,15 @@ Object subclass: SysRuntime [
     Lisp at: ''ip-sp'' put: sp.
     ^Lisp call: ''must-be-boolean!'' with: v with: pc
   ]
+  "texte de la traduction, et flot de jetons de l''émetteur direct (SysRtAsm) quand il sert"
   SysRtJit class >> sj: s [
     <lisp: ''sj!''>
+    (Lisp at: ''stjit-emit'') ifTrue: [Lisp call: ''stjit-asm-frag'' with: s].
     ^SysRtBase sbPuts: (Lisp at: ''stjit-buf'') s: s
   ]
   SysRtJit class >> sjn: n [
     <lisp: ''sjn!''>
+    (Lisp at: ''stjit-emit'') ifTrue: [Lisp call: ''stjit-asm-num'' with: n].
     ^SysRtBase sbInt: (Lisp at: ''stjit-buf'') n: n
   ]
   SysRtJit class >> sjKind: i [
@@ -9878,14 +9881,15 @@ Object subclass: SysRuntime [
   ]
   SysRtJit class >> sjStructured: r [
     <lisp: ''sj-structured!''>
-    | h e mark sites |
+    | h e mark sites smark |
     h := Memory at: (Lisp at: ''stjit-rh'') + (r * 8).
     e := Memory at: (Lisp at: ''stjit-rend'') + (r * 8).
     mark := SysRtBase sbLen: (Lisp at: ''stjit-buf'').
+    smark := (Lisp at: ''stjit-emit'') ifTrue: [Lisp call: ''stjit-asm-mark''] ifFalse: [0].
     sites := (Lisp at: ''stjit-sites'').
     ((e - h) <= (Lisp at: ''stjit-max-structured'') and: [(self sjDepthAt: e) >= 0]) ifTrue: [Lisp at: ''stjit-structured'' put: 1. Lisp at: ''stjit-sfail'' put: 0. self sj: ''
 (if (and (= pc ''. self sjn: h. self sj: '') (not prof-on)) (begin (set! q 1)''. self sjResetStack: (self sjDepthAt: h). self sjSloop: 0 h: h e: e. self sj: ''))
-''. Lisp at: ''stjit-structured'' put: 0. (Lisp at: ''stjit-sfail'') ifTrue: [Memory at: (Lisp at: ''stjit-buf'') + 8 put: mark. Memory u8At: (Memory at: (Lisp at: ''stjit-buf'') + 0) + mark put: 0. [(Lisp at: ''stjit-sites'') > sites] whileTrue: [Lisp at: ''stjit-sites'' put: (Lisp at: ''stjit-sites'') - 1. Memory at: (Lisp at: ''stjit-sitex'') + ((Memory at: (Lisp at: ''stjit-site-pcs'') + ((Lisp at: ''stjit-sites'') * 8)) * 8) put: 0]. ^0]. ^0].
+''. Lisp at: ''stjit-structured'' put: 0. (Lisp at: ''stjit-sfail'') ifTrue: [(Lisp at: ''stjit-emit'') ifTrue: [Lisp call: ''stjit-asm-rewind'' with: smark]. Memory at: (Lisp at: ''stjit-buf'') + 8 put: mark. Memory u8At: (Memory at: (Lisp at: ''stjit-buf'') + 0) + mark put: 0. [(Lisp at: ''stjit-sites'') > sites] whileTrue: [Lisp at: ''stjit-sites'' put: (Lisp at: ''stjit-sites'') - 1. Memory at: (Lisp at: ''stjit-sitex'') + ((Memory at: (Lisp at: ''stjit-site-pcs'') + ((Lisp at: ''stjit-sites'') * 8)) * 8) put: 0]. ^0]. ^0].
     ^0
   ]
   SysRtJit class >> sjEmitBlocks: nb [
@@ -9943,6 +9947,7 @@ Object subclass: SysRuntime [
     Lisp at: ''stjit-base'' put: self cFixed + ((self methNargs: m) + (self methNtemps: m)).
     Lisp at: ''stjit-lits'' put: (self oopAt: m i: self mLits).
     Lisp call: ''sb-reset!'' with: (Lisp at: ''stjit-buf'').
+    Lisp call: ''stjit-asm-begin'' with: (Lisp at: ''stjit-emit'').
     self sj: ''(define (stjit-f''.
     self sjn: (Lisp at: ''stjit-compiled'').
     Lisp at: ''stjit-sites'' put: 0.
@@ -9977,7 +9982,11 @@ stjit-f''.
      comptés), 3 de même, mais le premier écart ou texte refusé arrête tout (texte écrit, trap 9)"
     e := -1.
     (Lisp at: ''stjit-emit'') = 1 ifTrue: [
+      "(hors du temps virtuel, des tranches et des budgets, CLOCK_HIDE : une traduction du service ne
+       les entamait pas, l''émetteur direct ne le fait pas davantage ; ses instructions restent comptées)"
+      Sys op: 89 p1: 0 l1: 1 p2: 0 l2: 0.
       e := Lisp call: ''stjit-asm-unit'' with: (SysRtBase sbStr: (Lisp at: ''stjit-buf'')) with: (SysRtBase sbLen: (Lisp at: ''stjit-buf'')).
+      Sys op: 89 p1: 0 l1: 0 p2: 0 l2: 0.
       e < 0 ifTrue: [Lisp at: ''stjit-asm-refused'' put: (Lisp at: ''stjit-asm-refused'') + 1]].
     e < 0 ifTrue: [
       e := self stjitUnit: (SysRtBase sbStr: (Lisp at: ''stjit-buf'')) n: (SysRtBase sbLen: (Lisp at: ''stjit-buf'')).
@@ -13234,19 +13243,37 @@ stjit-f''.
 ]' ]
   "émetteur direct du JIT des méthodes (étape 10f) : texte d'une traduction lu, plié, assemblé, ajouté par CODE_APPEND"
   SysRuntime class >> asmSource [ ^'SysModule subclass: SysRtAsm [
-  "Émetteur direct du JIT des méthodes (épique #299, étape 10f) : le texte d''une traduction
-   (st/31-stjit.lisp, SysRtJit : une fonction stjit-fN, sous-ensemble fixe de formes) est lu,
-   plié et assemblé ici, puis ajouté au code de la VM par CODE_APPEND, sans le service de
+  "Émetteur direct du JIT des méthodes (épique #299, étape 10f) : la traduction (st/31-stjit.lisp,
+   SysRtJit : une fonction stjit-fN, sous-ensemble fixe de formes), reçue en flot de jetons pendant
+   que le générateur l''écrit, est lue, pliée et assemblée ici, puis ajouté au code de la VM par CODE_APPEND, sans le service de
    compilation de la VM (op 66). Même code, octet pour octet, que ce service pour une unité de
    ligne 0 (ni inlining ni globales pliées : seul le pliage des constantes) : mêmes règles que
    src/lang/lc (20-analyze, 30-opt, 40-codegen). Tout ce qui sert le temps d''une traduction est
    dans l''arène ouverte par unit:n: ; une forme ou un nom inconnus rendent -1 (la méthode passe
    alors par le service)."
-  Src := 0.
-  Pos := 0.
-  End := 0.
+  TokS := 0.
   TokP := 0.
   TokN := 0.
+  Cur := 0.
+  Frags := 0.
+  Tb := 0.
+  TN := 0.
+  TCap := 0.
+  Pend := 0.
+  PendN := 0.
+  PI := 0.
+  PV := 0.
+  UBuf := 0.
+  UN := 0.
+  Pool := 0.
+  PoolN := 0.
+  SOn := 0.
+  SErr := 0.
+  Jmps := 0.
+  UBase := 0.
+  UList := 0.
+  UK := 0.
+  JN := 0.
   Err := 0.
   Labels := 0.
   LabN := 0.
@@ -13329,27 +13356,38 @@ stjit-f''.
     Err := 1.
     ^0
   ]
-  "--- table des symboles (adressage ouvert, 1024 cases de 3 mots : texte, longueur, valeur) :
-   fonctions du runtime (entrée × 4), globales (adresse × 4 + 1), mots des formes (code × 4 + 2)"
+  "--- table des symboles (adressage ouvert, 2048 cases de 3 mots : texte, longueur, valeur) :
+   fonctions du runtime (entrée × 4), globales (adresse × 4 + 1), mots des formes (code × 4 + 2),
+   locaux liés (case × 4 + 3), noms connus sans liaison (-1) ; un nom entré n''en sort plus (texte
+   copié dans Pool) : les noms des fragments et des locaux, en nombre borné"
   SysRtAsm class >> slotOf: p n: n [
-    | i s done |
-    i := (Memory hash: p count: n) bitAnd: 1023.
-    s := 0.
-    done := 0.
-    [done = 0] whileTrue: [
+    | i s k |
+    i := (Memory hash: p count: n) bitAnd: 2047.
+    k := 0.
+    [k < 2048] whileTrue: [
       s := Tab + (24 * i).
-      ((Memory at: s) = 0 or: [(Memory at: s + 8) = n and: [(Memory compare: (Memory at: s) with: p count: n) = 0]])
-        ifTrue: [done := 1]
-        ifFalse: [i := (i + 1) bitAnd: 1023]].
+      ((Memory at: s) = 0 or: [(Memory at: s + 8) = n and: [(Memory compare: (Memory at: s) with: p count: n) = 0]]) ifTrue: [^s].
+      i := (i + 1) bitAnd: 2047.
+      k := k + 1].
+    ^0
+  ]
+  "case du nom, entrée sans liaison s''il le faut (texte copié) ; 0 : table pleine"
+  SysRtAsm class >> intern: p n: n [
+    | s q |
+    s := self slotOf: p n: n.
+    s = 0 ifTrue: [^0].
+    (Memory at: s) = 0 ifTrue: [
+      PoolN + n > 4096 ifTrue: [Pool := SysRtBase xmalloc: 4096. PoolN := 0].
+      q := Pool + PoolN.
+      Memory copyTo: q from: p count: n.
+      PoolN := PoolN + n.
+      Memory at: s put: q.
+      Memory at: s + 8 put: n.
+      Memory at: s + 16 put: -1].
     ^s
   ]
   SysRtAsm class >> put: str v: v [
-    | s n |
-    n := Memory stringLength: str.
-    s := self slotOf: str n: n.
-    Memory at: s put: str.
-    Memory at: s + 8 put: n.
-    Memory at: s + 16 put: v.
+    Memory at: (self intern: str n: (Memory stringLength: str)) + 16 put: v.
     ^0
   ]
   SysRtAsm class >> fn: str at: a [ ^self put: str v: a * 4 ]
@@ -13361,9 +13399,19 @@ stjit-f''.
    opération avec dépassement (+? -? *?)"
   SysRtAsm class >> table [
     Tab ifTrue: [^Tab].
-    Tab := SysRtBase xmalloc: 24 * 1024.
+    Tab := SysRtBase xmalloc: 24 * 2048.
     Stk := SysRtBase xmalloc: 8 * 4096.
     Binds := SysRtBase xmalloc: 8 * 4096.
+    Jmps := SysRtBase xmalloc: 8 * 4096.
+    Frags := SysRtBase xmalloc: 8 * 4096.
+    TCap := 4096.
+    Tb := SysRtBase xmalloc: 8 * TCap.
+    Pend := SysRtBase xmalloc: 64.
+    UBase := SysRtBase xmalloc: 4096.
+    UBuf := UBase.
+    UList := SysRtBase xmalloc: 8 * 64.
+    Pool := SysRtBase xmalloc: 4096.
+    PoolN := 0.
     self word: ''set!'' code: 1.
     self word: ''if'' code: 2.
     self word: ''cond'' code: 3.
@@ -13441,75 +13489,263 @@ stjit-f''.
     self global: ''cls-block'' at: (Lisp addressOf: ''cls-block'').
     ^Tab
   ]
-  "valeur du jeton courant dans la table, ou -1 ; une fonction redéfinie à chaud depuis la table
-   (dépendants d un invariant rompu : le profileur recompile stjit-send!) a son ancienne entrée
-   changée en saut vers la nouvelle : le service appelle la nouvelle, l émetteur direct aussi"
+  "--- flot de jetons : SysRtJit écrit la traduction par fragments (sj:, sjn:) ; chaque fragment
+   littéral est découpé en jetons une seule fois (cache par adresse, texte comparé), le nombre et
+   les bouts de nom collés de part et d''autre d''un fragment se recollent ici. Jeton (mot) : 0 fin,
+   1 (, 2 ), case de la table (adresse alignée), n << 3 + 4 entier, p + 5 nom hors de la table
+   ([n][octets] dans UBuf), p + 6 grand entier ([valeur] dans UBuf)"
+  SysRtAsm class >> isSym: c [ ^c > 41 or: [c > 32 and: [c < 40]] ]
+  "texte d''un nom ou d''un nombre : son jeton ; 0 et SErr si un tampon déborde"
+  SysRtAsm class >> atomToken: p n: n [
+    | i neg v c s u |
+    i := 0.
+    neg := 0.
+    ((Memory u8At: p) = 45 and: [n > 1]) ifTrue: [neg := 1. i := 1].
+    ((Memory u8At: p + i) >= 48 and: [(Memory u8At: p + i) <= 57]) ifTrue: [
+      v := 0.
+      [i < n] whileTrue: [
+        c := Memory u8At: p + i.
+        (c >= 48 and: [c <= 57]) ifFalse: [SErr := 1. ^0].
+        v := neg ifTrue: [v * 10 - (c - 48)] ifFalse: [v * 10 + (c - 48)].
+        i := i + 1].
+      ^self intToken: v].
+    s := self slotOf: p n: n.
+    (s ~= 0 and: [(Memory at: s) ~= 0]) ifTrue: [^s].
+    UN + n + 16 > 4096 ifTrue: [self moreU].
+    SErr ifTrue: [^0].
+    u := UBuf + UN.
+    Memory at: u put: n.
+    Memory copyTo: u + 8 from: p count: n.
+    UN := UN + (((n + 15) >> 3) << 3).
+    ^u + 5
+  ]
+  SysRtAsm class >> intToken: v [
+    | u |
+    (v < (1 << 59) and: [v > (0 - (1 << 59))]) ifTrue: [^(v << 3) + 4].
+    UN + 8 > 4096 ifTrue: [self moreU].
+    SErr ifTrue: [^0].
+    u := UBuf + UN.
+    Memory at: u put: v.
+    UN := UN + 8.
+    ^u + 6
+  ]
+  SysRtAsm class >> grow [
+    | nb |
+    nb := SysRtBase xmalloc: 16 * TCap.
+    Memory copyTo: nb from: Tb count: 8 * TCap.
+    SysRtBase free: Tb.
+    Tb := nb.
+    TCap := 2 * TCap.
+    ^0
+  ]
+  "nouveau morceau de UBuf (les noms hors de la table de la traduction en cours y restent), rendu
+   au début de la suivante"
+  SysRtAsm class >> moreU [
+    UK >= 64 ifTrue: [SErr := 1. ^0].
+    UBuf := SysRtBase xmalloc: 4096.
+    Memory at: UList + (8 * UK) put: UBuf.
+    UK := UK + 1.
+    UN := 0.
+    ^0
+  ]
+  SysRtAsm class >> emitToken: t [
+    TN >= TCap ifTrue: [self grow].
+    Memory at: Tb + (8 * TN) put: t.
+    TN := TN + 1.
+    ^0
+  ]
+  "jeton du nom ou du nombre en attente"
+  SysRtAsm class >> flush [
+    PI ifTrue: [PI := 0. ^self emitToken: (self intToken: PV)].
+    PendN > 0 ifTrue: [self emitToken: (self atomToken: Pend n: PendN). PendN := 0].
+    ^0
+  ]
+  "octets collés au nom en attente"
+  SysRtAsm class >> pend: p n: n [
+    PI ifTrue: [PI := 0. self pendInt: PV].
+    PendN + n > 64 ifTrue: [SErr := 1. ^0].
+    Memory copyTo: Pend + PendN from: p count: n.
+    PendN := PendN + n.
+    ^0
+  ]
+  SysRtAsm class >> pendInt: v [
+    | d q i r |
+    v < 0 ifTrue: [PendN + 1 > 64 ifTrue: [SErr := 1. ^0]. Memory u8At: Pend + PendN put: 45. PendN := PendN + 1].
+    d := 0.
+    q := v.
+    [d = 0 or: [q ~= 0]] whileTrue: [d := d + 1. q := q quo: 10].
+    PendN + d > 64 ifTrue: [SErr := 1. ^0].
+    q := v.
+    i := d - 1.
+    [i >= 0] whileTrue: [r := q rem: 10. r < 0 ifTrue: [r := 0 - r]. Memory u8At: Pend + PendN + i put: 48 + r. q := q quo: 10. i := i - 1].
+    PendN := PendN + d.
+    ^0
+  ]
+  "découpage d''un fragment : [adresse][longueur][copie][gauche][début droite][droite][tout][n][jetons…]"
+  SysRtAsm class >> cut: s n: n [
+    | f cp i a l t m |
+    m := 0.
+    i := 0.
+    [i < n] whileTrue: [(Memory u8At: s + i) <= 41 ifTrue: [m := m + 1]. i := i + 1].
+    f := SysRtBase xmalloc: 64 + (8 * m) + n + 1.
+    cp := f + 64 + (8 * m).
+    Memory copyTo: cp from: s count: n.
+    Memory at: f put: s.
+    Memory at: f + 8 put: n.
+    Memory at: f + 16 put: cp.
+    i := 0.
+    [i < n and: [self isSym: (Memory u8At: cp + i)]] whileTrue: [i := i + 1].
+    Memory at: f + 24 put: i.
+    i = n ifTrue: [Memory at: f + 48 put: 1. ^f].
+    t := 0.
+    [i < n] whileTrue: [
+      l := Memory u8At: cp + i.
+      l <= 32
+        ifTrue: [i := i + 1]
+        ifFalse: [
+          l = 40 ifTrue: [Memory at: f + 64 + (8 * t) put: 1. t := t + 1. i := i + 1] ifFalse: [
+          l = 41 ifTrue: [Memory at: f + 64 + (8 * t) put: 2. t := t + 1. i := i + 1] ifFalse: [
+            a := i.
+            [i < n and: [self isSym: (Memory u8At: cp + i)]] whileTrue: [i := i + 1].
+            i = n
+              ifTrue: [Memory at: f + 32 put: a. Memory at: f + 40 put: i - a]
+              ifFalse: [
+                ((Memory u8At: cp + a) >= 48 and: [(Memory u8At: cp + a) <= 57])
+                  ifTrue: [Memory at: f + 64 + (8 * t) put: (self atomToken: cp + a n: i - a)]
+                  ifFalse: [
+                    ((Memory u8At: cp + a) = 45 and: [i - a > 1 and: [(Memory u8At: cp + a + 1) >= 48 and: [(Memory u8At: cp + a + 1) <= 57]]])
+                      ifTrue: [Memory at: f + 64 + (8 * t) put: (self atomToken: cp + a n: i - a)]
+                      ifFalse: [Memory at: f + 64 + (8 * t) put: (self intern: cp + a n: i - a)]].
+                (Memory at: f + 64 + (8 * t)) = 0 ifTrue: [Memory at: f + 48 put: 2].
+                ((Memory at: f + 64 + (8 * t)) bitAnd: 7) >= 5 ifTrue: [Memory at: f + 48 put: 2].
+                t := t + 1]]]]].
+    Memory at: f + 56 put: t.
+    ^f
+  ]
+  "fragment écrit par SysRtJit sj:"
+  SysRtAsm class >> frag: s [
+    <lisp: ''stjit-asm-frag''>
+    | n h f |
+    SOn ifFalse: [^0].
+    n := Memory stringLength: s.
+    h := Frags + (8 * (((s >> 3) bitXor: (s >> 12)) bitAnd: 4095)).
+    f := Memory at: h.
+    (f ~= 0 and: [(Memory at: f) = s and: [(Memory at: f + 8) = n and: [(Memory compare: (Memory at: f + 16) with: s count: n) = 0]]]) ifFalse: [
+      f ~= 0 ifTrue: [SysRtBase free: f].
+      Memory at: h put: 0.
+      f := self cut: s n: n.
+      (Memory at: f + 48) = 2 ifTrue: [SysRtBase free: f. SErr := 1. ^0].
+      Memory at: h put: f].
+    (Memory at: f + 48) ifTrue: [^self pend: s n: n].
+    (Memory at: f + 24) > 0 ifTrue: [self pend: s n: (Memory at: f + 24)].
+    self flush.
+    n := Memory at: f + 56.
+    [TN + n > TCap] whileTrue: [self grow].
+    Memory copyTo: Tb + (8 * TN) from: f + 64 count: 8 * n.
+    TN := TN + n.
+    (Memory at: f + 40) > 0 ifTrue: [self pend: (Memory at: f + 16) + (Memory at: f + 32) n: (Memory at: f + 40)].
+    ^0
+  ]
+  "nombre écrit par SysRtJit sjn:"
+  SysRtAsm class >> num: v [
+    <lisp: ''stjit-asm-num''>
+    SOn ifFalse: [^0].
+    (PendN = 0 and: [PI = 0]) ifTrue: [PI := 1. PV := v. ^0].
+    PI ifTrue: [PI := 0. self pendInt: PV].
+    ^self pendInt: v
+  ]
+  "début d''une traduction (on : la voie directe sert)"
+  SysRtAsm class >> begin: on [
+    <lisp: ''stjit-asm-begin''>
+    self table.
+    SOn := on.
+    TN := 0.
+    PendN := 0.
+    PI := 0.
+    UN := 0.
+    [UK > 0] whileTrue: [UK := UK - 1. SysRtBase free: (Memory at: UList + (8 * UK))].
+    UBuf := UBase.
+    SErr := 0.
+    ^0
+  ]
+  "point de retour du générateur (boucle structurée abandonnée) : nombre de jetons"
+  SysRtAsm class >> mark [
+    <lisp: ''stjit-asm-mark''>
+    self flush.
+    ^TN
+  ]
+  SysRtAsm class >> rewind: m [
+    <lisp: ''stjit-asm-rewind''>
+    TN := m.
+    PendN := 0.
+    PI := 0.
+    ^0
+  ]
+  "--- lecture du flot de jetons (Cur : jeton courant)"
+  "valeur du nom lu (TokS : sa case, ou 0 et son texte TokP, TokN), ou -1"
   SysRtAsm class >> lookup [
-    | s v b |
+    | s |
+    TokS ifTrue: [^Memory at: TokS + 16].
     s := self slotOf: TokP n: TokN.
-    (Memory at: s) = 0 ifTrue: [^-1].
-    v := Memory at: s + 16.
-    (v bitAnd: 3) = 0 ifFalse: [^v].
+    (s = 0 or: [(Memory at: s) = 0]) ifTrue: [^-1].
+    ^Memory at: s + 16
+  ]
+  "entrée d une fonction de la table : une fonction redéfinie à chaud depuis (dépendants d un
+   invariant rompu : le profileur recompile stjit-send!) a son ancienne entrée changée en saut vers
+   la nouvelle ; le service appelle la nouvelle, l émetteur direct aussi"
+  SysRtAsm class >> entry: a [
+    | b |
     b := SysRtBase rsbNew.
-    SysRtBase sbInt: b n: (v quo: 4).
+    SysRtBase sbInt: b n: a.
     SysRtBase sbPutc: b c: 32.
     SysRtBase sbInt: b n: 1.
-    (Sys op: 62 p1: (SysRtBase sbStr: b) l1: (SysRtBase sbLen: b) p2: 0 l2: 0) = 1 ifFalse: [^v].
+    (Sys op: 62 p1: (SysRtBase sbStr: b) l1: (SysRtBase sbLen: b) p2: 0 l2: 0) = 1 ifFalse: [^a].
     b := SysRtBase ralloc: 24.
     Sys op: 21 p1: b l1: 24 p2: 0 l2: 0.
-    (Memory at: b) = 44 ifTrue: [^(Memory at: b + 8) * 4].
-    ^v
+    (Memory at: b) = 44 ifTrue: [^Memory at: b + 8].
+    ^a
   ]
-  "code du jeton s''il est un mot des formes, sinon 0"
+  "code du nom lu s''il est un mot des formes, sinon 0"
   SysRtAsm class >> wordCode [
     | v |
     v := self lookup.
     (v >= 0 and: [(v bitAnd: 3) = 2]) ifTrue: [^v >> 2].
     ^0
   ]
-  "--- lecture (le texte finit par un octet nul ; blancs : les octets de 1 à 32)"
-  SysRtAsm class >> skip [
-    | p c |
-    p := Src + Pos.
-    c := Memory u8At: p.
-    [c <= 32 and: [c > 0]] whileTrue: [p := p + 1. c := Memory u8At: p].
-    Pos := p - Src.
-    ^c
-  ]
+  "nom suivant consommé (1), sinon 0 sans rien consommer"
   SysRtAsm class >> token [
-    | p c |
-    self skip.
-    TokP := Src + Pos.
-    p := TokP.
-    c := Memory u8At: p.
-    [c > 41 or: [c > 32 and: [c < 40]]] whileTrue: [p := p + 1. c := Memory u8At: p].
-    TokN := p - TokP.
-    Pos := p - Src.
-    ^TokN
+    | t |
+    t := Memory at: Cur.
+    t = 0 ifTrue: [^0].
+    (t bitAnd: 7) = 0 ifTrue: [TokS := t. Cur := Cur + 8. ^1].
+    (t bitAnd: 7) = 5 ifTrue: [TokS := 0. TokN := Memory at: t - 5. TokP := t + 3. Cur := Cur + 8. ^1].
+    ^0
   ]
   SysRtAsm class >> open [
-    self skip = 40 ifFalse: [^self fail].
-    Pos := Pos + 1.
+    (Memory at: Cur) = 1 ifFalse: [^self fail].
+    Cur := Cur + 8.
     ^0
   ]
   SysRtAsm class >> close [
-    self skip = 41 ifFalse: [^self fail].
-    Pos := Pos + 1.
+    (Memory at: Cur) = 2 ifFalse: [^self fail].
+    Cur := Cur + 8.
     ^0
   ]
   SysRtAsm class >> isClosing [
-    | c |
-    c := self skip.
-    ^c = 41 or: [c = 0]
+    | t |
+    t := Memory at: Cur.
+    ^t = 2 or: [t = 0]
   ]
   SysRtAsm class >> expr [
-    | c |
+    | t |
     Err ifTrue: [^0].
-    c := self skip.
-    c = 40 ifTrue: [Pos := Pos + 1. ^self form].
-    (c = 41 or: [c = 0]) ifTrue: [^self fail].
+    t := Memory at: Cur.
+    t = 1 ifTrue: [Cur := Cur + 8. ^self form].
+    (t = 2 or: [t = 0]) ifTrue: [^self fail].
+    (t bitAnd: 7) = 4 ifTrue: [Cur := Cur + 8. ^self int: t >> 3].
+    (t bitAnd: 7) = 6 ifTrue: [Cur := Cur + 8. ^self int: (Memory at: t - 6)].
     self token.
-    ^self atom
+    ^self var
   ]
   "expressions jusqu''à la parenthèse fermante (consommée)"
   SysRtAsm class >> exprs [
@@ -13519,23 +13755,8 @@ stjit-f''.
     self close.
     ^self listFrom: mark
   ]
-  SysRtAsm class >> isDigit: c [ ^c >= 48 and: [c <= 57] ]
-  SysRtAsm class >> atom [
-    | i n neg c |
-    i := 0.
-    neg := false.
-    ((Memory u8At: TokP) = 45 and: [TokN > 1]) ifTrue: [neg := true. i := 1].
-    (self isDigit: (Memory u8At: TokP + i)) ifFalse: [^self var].
-    n := 0.
-    [i < TokN] whileTrue: [
-      c := Memory u8At: TokP + i.
-      (self isDigit: c) ifFalse: [^self fail].
-      n := neg ifTrue: [n * 10 - (c - 48)] ifFalse: [n * 10 + (c - 48)].
-      i := i + 1].
-    ^self int: n
-  ]
   "liaisons locales : dans la table (valeur case × 4 + 3) ; chaque liaison note dans Binds la case de
-   la table et son contenu d''avant (4 mots), remis à la sortie de la portée"
+   la table et sa valeur d''avant, remise à la sortie de la portée"
   SysRtAsm class >> var [
     | v |
     v := self lookup.
@@ -13544,36 +13765,29 @@ stjit-f''.
     (v bitAnd: 3) = 1 ifTrue: [^self node: 9 a: 1 b: v >> 5 c: 0].
     ^self fail
   ]
-  "liaison du nom du jeton dans la portée qui commence à mark (réutilisée si elle y est déjà)"
+  "liaison du nom lu dans la portée qui commence à mark (réutilisée si elle y est déjà)"
   SysRtAsm class >> bind: mark [
     | s i r |
-    s := self slotOf: TokP n: TokN.
+    s := TokS ifTrue: [TokS] ifFalse: [self intern: TokP n: TokN].
+    s = 0 ifTrue: [^self fail].
     i := mark.
     [i < BN] whileTrue: [
       (Memory at: Binds + (8 * i)) = s ifTrue: [^(Memory at: s + 16) >> 2].
-      i := i + 4].
-    BN + 4 > 4096 ifTrue: [^self fail].
+      i := i + 2].
+    BN + 2 > 4096 ifTrue: [^self fail].
     Memory at: Binds + (8 * BN) put: s.
-    Memory at: Binds + (8 * BN) + 8 put: (Memory at: s).
-    Memory at: Binds + (8 * BN) + 16 put: (Memory at: s + 8).
-    Memory at: Binds + (8 * BN) + 24 put: (Memory at: s + 16).
-    BN := BN + 4.
+    Memory at: Binds + (8 * BN) + 8 put: (Memory at: s + 16).
+    BN := BN + 2.
     r := NLocals.
     NLocals := NLocals + 1.
-    Memory at: s put: TokP.
-    Memory at: s + 8 put: TokN.
     Memory at: s + 16 put: r * 4 + 3.
     ^r
   ]
   "liaisons défaites jusqu''à mark, de la dernière à la première"
   SysRtAsm class >> unbindTo: mark [
-    | s |
     [BN > mark] whileTrue: [
-      BN := BN - 4.
-      s := Memory at: Binds + (8 * BN).
-      Memory at: s put: (Memory at: Binds + (8 * BN) + 8).
-      Memory at: s + 8 put: (Memory at: Binds + (8 * BN) + 16).
-      Memory at: s + 16 put: (Memory at: Binds + (8 * BN) + 24)].
+      BN := BN - 2.
+      Memory at: (Memory at: Binds + (8 * BN)) + 16 put: (Memory at: Binds + (8 * BN) + 8)].
     ^0
   ]
   "--- formes (après la parenthèse ouvrante)"
@@ -13582,7 +13796,7 @@ stjit-f''.
     self token = 0 ifTrue: [^self fail].
     v := self lookup.
     v < 0 ifTrue: [^self fail].
-    (v bitAnd: 3) = 0 ifTrue: [^self set: (self node: 42 xs: self exprs) a: v >> 2].
+    (v bitAnd: 3) = 0 ifTrue: [^self set: (self node: 42 xs: self exprs) a: (self entry: v >> 2)].
     (v bitAnd: 3) = 2 ifFalse: [^self fail].
     k := v >> 2.
     (k >= 20 and: [k <= 36]) ifTrue: [^self binForm: k - 20].
@@ -13622,7 +13836,7 @@ stjit-f''.
   ]
   SysRtAsm class >> setForm [
     | i v |
-    self token.
+    self token = 0 ifTrue: [^self fail].
     i := self lookup.
     i < 0 ifTrue: [^self fail].
     (i bitAnd: 3) = 3 ifTrue: [v := self expr. self close. ^self node: 11 a: 0 b: i >> 2 c: v].
@@ -13637,9 +13851,9 @@ stjit-f''.
     mark := Sp.
     [Err = 0 and: [self isClosing not]] whileTrue: [
       self open.
-      p := Pos.
+      p := Cur.
       r := 0.
-      (self skip ~= 40 and: [self token > 0 and: [self wordCode = 17]]) ifFalse: [Pos := p. r := self expr].
+      (self token > 0 and: [self wordCode = 17]) ifFalse: [Cur := p. r := self expr].
       self stkPush: r.
       self stkPush: (self node: 14 xs: self exprs)].
     self close.
@@ -13664,21 +13878,23 @@ stjit-f''.
     [Err = 0 and: [self isClosing not]] whileTrue: [
       self open.
       self token = 0 ifTrue: [self fail].
+      self stkPush: TokS.
       self stkPush: TokP.
       self stkPush: TokN.
       self stkPush: self expr.
       self close].
     self close.
     Err ifTrue: [^0].
-    nb := (Sp - mark) quo: 3.
+    nb := (Sp - mark) >> 2.
     bmark := BN.
     mark2 := Sp.
     i := 0.
     [i < nb] whileTrue: [
-      k := Stk + (8 * (mark + (3 * i))).
-      TokP := Memory at: k.
-      TokN := Memory at: k + 8.
-      self stkPush: (self node: 11 a: 0 b: (self bind: bmark) c: (Memory at: k + 16)).
+      k := Stk + (8 * (mark + (4 * i))).
+      TokS := Memory at: k.
+      TokP := Memory at: k + 8.
+      TokN := Memory at: k + 16.
+      self stkPush: (self node: 11 a: 0 b: (self bind: bmark) c: (Memory at: k + 24)).
       i := i + 1].
     body := self exprs.
     i := 0.
@@ -13691,9 +13907,9 @@ stjit-f''.
   "type facultatif de load et store : u8, sinon un mot (i64)"
   SysRtAsm class >> type [
     | p |
-    p := Pos.
-    (self skip ~= 40 and: [self token > 0 and: [self wordCode = 18]]) ifTrue: [^1].
-    Pos := p.
+    p := Cur.
+    (self token > 0 and: [self wordCode = 18]) ifTrue: [^1].
+    Cur := p.
     ^6
   ]
   "(op x…) : de gauche à droite ; sans argument l''élément neutre, (- x) la négation"
@@ -13844,7 +14060,13 @@ stjit-f''.
   ]
   SysRtAsm class >> emit: op [ ^self emit: op a: 0 b: 0 ]
   "saut (Jump, JmpIfTrue, JmpIfFalse) : son opérande est une étiquette, résolue à la fin"
-  SysRtAsm class >> emit: op to: label [ ^self emit: op a: label b: 0 ]
+  "saut vers une étiquette, noté pour être résolu à la fin"
+  SysRtAsm class >> emit: op to: label [
+    JN >= 4096 ifTrue: [^self fail].
+    Memory at: Jmps + (8 * JN) put: N.
+    JN := JN + 1.
+    ^self emit: op a: label b: 0
+  ]
   SysRtAsm class >> push: v [ ^self emit: 2 a: v b: 0 ]
   SysRtAsm class >> fresh [
     | q |
@@ -14045,16 +14267,18 @@ stjit-f''.
     self genExpr: (self at: xs i: n - 1).
     ^self place: end
   ]
-  "--- traduction : texte lu, plié, assemblé à l''origine donnée ; Code = instructions encodées
-   (24 octets chacune), rend leur nombre ou -1"
+  "--- traduction : flot lu, plié, assemblé à l''origine donnée ; Code = instructions encodées
+   (24 octets chacune), rend leur nombre ou -1 (le texte src n''est pas relu : il sert au service)"
   SysRtAsm class >> assemble: src n: n at: origin [
-    | i p op |
+    | i p |
     self table.
-    Src := src.
-    Pos := 0.
-    End := n.
     Err := 0.
-    (Memory u8At: src + n) = 0 ifFalse: [^-1].
+    SOn ifFalse: [^-1].
+    self flush.
+    SErr ifTrue: [^-1].
+    self emitToken: 0.
+    TN := TN - 1.
+    Cur := Tb.
     Heap := 0.
     HeapEnd := 0.
     Sp := 0.
@@ -14068,16 +14292,17 @@ stjit-f''.
     Err ifTrue: [^-1].
     self foldAll: Body.
     N := 0.
+    JN := 0.
     Cap := 24 * 256.
     Code := self alloc: Cap.
     NLocals > 0 ifTrue: [self emit: 47 a: NLocals b: 0].
     self genSeq: Body.
     self emit: 75 a: 1 b: 0.
+    Err ifTrue: [^-1].
     i := 0.
-    [i < N] whileTrue: [
-      p := Code + (24 * i).
-      op := Memory at: p.
-      (op = 44 or: [op = 45 or: [op = 46]]) ifTrue: [Memory at: p + 8 put: origin + (Memory at: Labels + (8 * (Memory at: p + 8)))].
+    [i < JN] whileTrue: [
+      p := Code + (24 * (Memory at: Jmps + (8 * i))).
+      Memory at: p + 8 put: origin + (Memory at: Labels + (8 * (Memory at: p + 8))).
       i := i + 1].
     ^N
   ]

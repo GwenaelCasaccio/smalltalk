@@ -8,7 +8,10 @@ TestCase subclass: SysLispTest [
   "compilateurs des modules du runtime migrés (étape 5), le temps d'un test : chacun garde ses
    arbres, et le tas du harnais (64 Mo) ne les tient pas d'un test à l'autre (optimiseur au seuil 1)"
   Runtime := nil.
-  tearDown [ Runtime := nil ]
+  "collecte complète entre deux tests : les compilations des modules (gros arbres, textes) laissent
+   des déchets que le marquage incrémental n'a pas encore rendus quand le test suivant de la même part
+   demande un grand objet (tas du harnais à son maximum, 64 Mo)"
+  tearDown [ Runtime := nil. Smalltalk gcAtOnce ]
   runtime [
     ^self runtime: SysRuntime moduleNames
   ]
@@ -408,6 +411,8 @@ TestCase subclass: SysLispTest [
   "chaque fonction du Lisp est remplacée par un seul module : deux définitions de même nom dans
    l'objet de l'amorçage empêchent le runtime de démarrer (le lien les refuse)"
   testModulesReplaceEachFunctionOnce [
+    "(analyse les sources de tous les modules, plus de 120 s virtuelles sous les petits pas du GC)"
+    <timeout: 3600000>
     | seen dups |
     seen := Dictionary new. dups := OrderedCollection new.
     SysRuntime moduleNames do: [:m |

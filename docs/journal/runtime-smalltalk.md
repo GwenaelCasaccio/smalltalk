@@ -991,3 +991,55 @@ La comparaison est cachée du temps virtuel et des budgets (`CLOCK_HIDE`).
 - programme `tests/stl/43-stjit-asm.st` (voie directe au seuil 1, aucun texte refusé) ;
 - famille `43-` et programmes `85-` (optimiseur à 1) en voie 3 ;
 - suites `kernelunits` et `inventory` ; lint ; `SysLispTest` avec le nouveau module.
+
+## Étape 10f-2 (#310) : émetteur direct par défaut, flot de jetons
+
+**Fait.** La voie directe est maintenant la voie par défaut (`stjit-emit` à 1 ; harnais : `ST_JIT_EMIT` à 1). Un texte refusé par l'émetteur passe encore par le service, mais aucun ne l'a été dans les mesures ni dans les programmes en voie 3.
+
+**Flot de jetons.** L'émetteur ne relit plus le texte. Le générateur l'écrit toujours par fragments (`sj:`, `sjn:`), et `SysRtAsm` reçoit en même temps un flot de jetons : `(`, `)`, case de la table des symboles, entier, nom hors de la table.
+- Chaque fragment littéral est découpé une seule fois. Le découpage est gardé en cache, à correspondance directe par l'adresse du fragment, et son texte est comparé à chaque usage.
+- Un nombre (`sjn:`) et les bouts de nom collés de part et d'autre d'un fragment (`y` puis 3 donnent `y3`) se recollent dans un petit tampon, puis deviennent un jeton.
+- Les noms des fragments et des locaux entrent dans la table et n'en sortent plus (texte copié). Leur nombre est borné : les fragments du générateur et les noms de locaux. Une liaison locale ne fait que changer la valeur de la case et la remettre.
+- Le point de retour du générateur (boucle structurée abandonnée, `sjSloop`) note aussi la position du flot (`stjit-asm-mark` et `stjit-asm-rewind`).
+- `sj!` et `sjn!` sont assez petites pour que le Lisp les inline : elles restent donc en Lisp au lien de l'objet, et le code du module les appelle par leur nom. Les crochets du flot sont dans les deux versions. Le JIT en mode Lisp ouvre le flot coupé (`stjit-asm-begin 0`).
+- Les sauts sont notés à l'émission et résolus à la fin, sans reparcourir le code.
+
+**Mesures.** Comparaison des deux voies au seuil 1, sur `w1`, `collection`, `dictionary`, `strings`, `blocks`, `numbers` et `loop`, puis avec l'optimiseur à 1 sur `numbers` et `ocollection` : aucun écart, aucun texte refusé.
+
+Bancs (instructions par unité, `bench/run.sh`) :
+
+| banc | service | voie directe |
+|---|---|---|
+| loop | 322 | 345 |
+| numbers | 41 993 | 42 837 |
+| ocollection | 1 556 | 1 614 |
+
+Les autres bancs mesurés ne bougent pas : leurs méthodes n'atteignent pas le seuil du JIT pendant le banc.
+
+L'écart n'est pas un ralentissement. C'est la traduction, désormais comptée : l'op 66 la faisait en une instruction, sans facturer le travail du compilateur Rust. Une traduction coûte environ 350 000 instructions, presque toutes dans le pliage, les nœuds et l'assemblage, car un banc court ne traduit qu'une ou deux méthodes et le cache est froid.
+
+En cycles réels (`perf stat -r 5`, cœur fixé), les deux voies se valent :
+
+| banc | écart |
+|---|---|
+| loop | −0,8 % |
+| numbers | −7 % |
+| ocollection | +0,2 % |
+
+La ligne de base des bancs est réécrite pour cette raison, d'après les mesures de la CI. `pixels` y monte aussi (+7,4 %) pour la même raison.
+
+**Programmes sensibles au rythme.** Une traduction compte maintenant des millisecondes virtuelles (environ 4 ms pour une méthode moyenne, davantage pour un grand do-it traduit au milieu d'une boucle). Cinq tests supposaient qu'elle ne coûtait rien et sont réécrits sans changer ce qu'ils vérifient :
+- `72-billed` : les copies mesurées sont dans des méthodes appelées une fois à blanc, traduites avant la mesure ;
+- `30-process-transcript` : le processus forké attend que la capture soit finie (sémaphore), au lieu de 5 ms ;
+- `89-reflector` : tops du réflecteur à 500 ms (aucun ne tombe entre deux connexions), et seuls les tops postérieurs au dernier message sont comparés à son heure ;
+- `73-delay` : échéances des trois processus espacées de 200 ms (10, 30 et 50 ms : les traductions des blocs au seuil 1 inversaient l'ordre) ;
+- `optimizertypes` (`instructionsOf:`) : le coût de la mesure est pris au troisième tour ; au premier, sous la variante de l'optimiseur au seuil 1, les traductions du chemin de `Lisp evaluate:` le gonflaient (mesure « avant » négative).
+
+**Traduction hors du temps virtuel.** Après le rebasage sur #379, trois autres tests de rythme ont échoué sous la variante de l'optimiseur (`date`, `88-vatextensions`, `88-vathostile`). Plutôt que de les réécrire un par un, l'appel de l'émetteur direct (voie 1) est encadré par `CLOCK_HIDE` (op 89) : comme le service, qui ne facturait rien, une traduction n'entame plus le temps virtuel, les tranches ni les budgets des conteneurs ; ses instructions restent comptées, donc les bancs ne changent pas (loop 345). Les réécritures précédentes restent : elles ne dépendent plus du coût d'une traduction.
+
+**`syslisp` en parts.** Depuis #379, la suite est coupée en six parts ; la part 1 enchaîne les tests qui compilent beaucoup de modules (Corpus, RuntimeCore, RuntimeModulesSwitch, RuntimeScreen) et, avec le module de l'assembleur en plus, un grand objet ne trouvait plus de place dans le tas de 64 Mo. `SysLispTest>>tearDown` fait une collecte complète entre deux tests ; `testModulesReplaceEachFunctionOnce`, qui analyse les sources de tous les modules, a le délai des autres tests lourds (plus de 120 s virtuelles sous les petits pas du GC).
+
+**Tests** :
+- programmes `43-*`, `4*` et `6*` en voie 3 au seuil 1 (le tampon des noms hors de la table débordait à la première traduction d'une grande méthode dans un conteneur : il s'étend maintenant par morceaux) ;
+- lint ;
+- le reste passe à la CI.
