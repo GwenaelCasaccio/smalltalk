@@ -76858,7 +76858,7 @@ locals p
  ret 1
 end
 module SysRtWorld
-source 45145
+source 45559
 SysModule subclass: SysRtWorld [
   SysRtWorld class >> stPutc: c [
     <lisp: 'st-putc'>
@@ -77027,20 +77027,27 @@ SysModule subclass: SysRtWorld [
   SysRtWorld class >> vmwSpawn: opts [
     <lisp: 'vmw-spawn!'>
     <arg: #opts type: 'Oop'>
-    | b shared r |
+    | b shared r h |
     b := SysRtBase sbNew.
     shared := self isVmwOpt: opts w: 'shared'.
-    SysRtBase sbPutn: b p: opts + 24 k: (self oopSize: opts).
-    SysRtBase sbPutc: b c: 32.
-    SysRtBase sbInt: b n: (Lisp at: 'heap-ptr').
-    SysRtBase sbPutc: b c: 32.
-    SysRtBase sbInt: b n: (Memory heapEnd).
-    SysRtBase sbPutc: b c: 32.
-    SysRtBase sbInt: b n: (Lisp at: 'om-free').
-    SysRtBase sbPutc: b c: 32.
-    SysRtBase sbInt: b n: (Lisp at: 'om-limit').
-    (Lisp at: 'ol-free') < (Lisp at: 'ol-limit') ifTrue: [SysRtBase sbPutc: b c: 32. SysRtBase sbInt: b n: (Lisp at: 'ol-free'). SysRtBase sbPutc: b c: 32. SysRtBase sbInt: b n: (Lisp at: 'ol-limit')].
-    Lisp call: 'heap-reserved-skip!' with: b.
+    "le texte est refait tant que heap-ptr a bougé en l écrivant : un tampon qui grandit après la
+     valeur notée prend un bloc au-delà, que la copie n a pas ; son free dans la copie (en-tête à 0)
+     écrivait avant mfree-heads, dans la dernière chaîne du programme"
+    h := -1.
+    [h = (Lisp at: 'heap-ptr')] whileFalse: [
+      h := Lisp at: 'heap-ptr'.
+      Lisp call: 'sb-reset!' with: b.
+      SysRtBase sbPutn: b p: opts + 24 k: (self oopSize: opts).
+      SysRtBase sbPutc: b c: 32.
+      SysRtBase sbInt: b n: h.
+      SysRtBase sbPutc: b c: 32.
+      SysRtBase sbInt: b n: (Memory heapEnd).
+      SysRtBase sbPutc: b c: 32.
+      SysRtBase sbInt: b n: (Lisp at: 'om-free').
+      SysRtBase sbPutc: b c: 32.
+      SysRtBase sbInt: b n: (Lisp at: 'om-limit').
+      (Lisp at: 'ol-free') < (Lisp at: 'ol-limit') ifTrue: [SysRtBase sbPutc: b c: 32. SysRtBase sbInt: b n: (Lisp at: 'ol-free'). SysRtBase sbPutc: b c: 32. SysRtBase sbInt: b n: (Lisp at: 'ol-limit')].
+      Lisp call: 'heap-reserved-skip!' with: b].
     r := Sys op: (Lisp at: 'vmw-op-spawn') p1: (SysRtBase sbStr: b) l1: (SysRtBase sbLen: b) p2: 0 l2: 0.
     SysRtBase sbFree: b.
     r = 0 ifTrue: [self vmwChildReset. shared ifTrue: [Lisp call: 'gc-share!']].
@@ -79592,10 +79599,10 @@ locals n k i found j
  loadLocal 3
  ret 1
 end
-function vmw-spawn! 1 166 187
+function vmw-spawn! 1 166 194
 params opts
-locals b shared r
- alloc 3
+locals b shared r h
+ alloc 4
  line 170
  call sb-new 0
  storeLocal 0
@@ -79604,7 +79611,25 @@ locals b shared r
  pushStr 736861726564
  call vmw-opt? 2
  storeLocal 1
- line 172
+ line 175
+ push -1
+ storeLocal 3
+ line 176
+ label 1
+ loadLocal 3
+ pushGlobal heap-ptr
+ load
+ eq
+ jt 2
+ line 177
+ pushGlobal heap-ptr
+ load
+ storeLocal 3
+ line 178
+ loadLocal 0
+ call sb-reset! 1
+ pop
+ line 179
  loadLocal 0
  loadLocal -1
  push 24
@@ -79617,85 +79642,86 @@ locals b shared r
  shr
  call sb-putn! 3
  pop
- line 173
+ line 180
  loadLocal 0
  push 32
  call sb-putc! 2
  pop
- line 174
+ line 181
  loadLocal 0
- pushGlobal heap-ptr
- load
+ loadLocal 3
  call sb-int! 2
  pop
- line 175
+ line 182
  loadLocal 0
  push 32
  call sb-putc! 2
  pop
- line 176
+ line 183
  loadLocal 0
  pushHeap end
  call sb-int! 2
  pop
- line 177
+ line 184
  loadLocal 0
  push 32
  call sb-putc! 2
  pop
- line 178
+ line 185
  loadLocal 0
  pushGlobal om-free
  load
  call sb-int! 2
  pop
- line 179
+ line 186
  loadLocal 0
  push 32
  call sb-putc! 2
  pop
- line 180
+ line 187
  loadLocal 0
  pushGlobal om-limit
  load
  call sb-int! 2
  pop
- line 181
+ line 188
  pushGlobal ol-free
  load
  pushGlobal ol-limit
  load
  lt
- jf 1
- line 181
+ jf 3
+ line 188
  loadLocal 0
  push 32
  call sb-putc! 2
  pop
- line 181
+ line 188
  loadLocal 0
  pushGlobal ol-free
  load
  call sb-int! 2
  pop
- line 181
+ line 188
  loadLocal 0
  push 32
  call sb-putc! 2
  pop
- line 181
+ line 188
  loadLocal 0
  pushGlobal ol-limit
  load
  call sb-int! 2
  pop
- label 1
- label 2
- line 182
+ label 3
+ label 4
+ line 189
  loadLocal 0
  call heap-reserved-skip! 1
  pop
- line 183
+ jump 1
+ label 2
+ line 190
  loadLocal 0
  load
  loadLocal 0
@@ -79708,101 +79734,101 @@ locals b shared r
  load
  sys
  storeLocal 2
- line 184
+ line 191
  loadLocal 0
  call sb-free! 1
  pop
- line 185
+ line 192
  loadLocal 2
  push 0
  eq
- jf 3
- line 185
+ jf 5
+ line 192
  call vmw-child-reset! 0
  pop
- line 185
+ line 192
  loadLocal 1
- jf 5
- line 185
+ jf 7
+ line 192
  call gc-share! 0
  pop
+ label 7
+ label 8
  label 5
  label 6
- label 3
- label 4
- line 186
+ line 193
  loadLocal 2
  ret 1
 end
-function vmw-digest! 0 188 204
+function vmw-digest! 0 195 211
 params
 locals b r
  alloc 2
- line 191
+ line 198
  call sb-new 0
  storeLocal 0
- line 192
+ line 199
  loadLocal 0
  pushGlobal heap-ptr
  load
  call sb-int! 2
  pop
- line 193
+ line 200
  loadLocal 0
  push 32
  call sb-putc! 2
  pop
- line 194
+ line 201
  loadLocal 0
  pushHeap end
  call sb-int! 2
  pop
- line 195
+ line 202
  loadLocal 0
  push 32
  call sb-putc! 2
  pop
- line 196
+ line 203
  loadLocal 0
  pushGlobal om-free
  load
  call sb-int! 2
  pop
- line 197
+ line 204
  loadLocal 0
  push 32
  call sb-putc! 2
  pop
- line 198
+ line 205
  loadLocal 0
  pushGlobal om-limit
  load
  call sb-int! 2
  pop
- line 199
+ line 206
  pushGlobal ol-free
  load
  pushGlobal ol-limit
  load
  lt
  jf 1
- line 199
+ line 206
  loadLocal 0
  push 32
  call sb-putc! 2
  pop
- line 199
+ line 206
  loadLocal 0
  pushGlobal ol-free
  load
  call sb-int! 2
  pop
- line 199
+ line 206
  loadLocal 0
  push 32
  call sb-putc! 2
  pop
- line 199
+ line 206
  loadLocal 0
  pushGlobal ol-limit
  load
@@ -79810,11 +79836,11 @@ locals b r
  pop
  label 1
  label 2
- line 200
+ line 207
  loadLocal 0
  call heap-reserved-skip! 1
  pop
- line 201
+ line 208
  loadLocal 0
  load
  loadLocal 0
@@ -79826,24 +79852,24 @@ locals b r
  push 91
  sys
  storeLocal 1
- line 202
+ line 209
  loadLocal 0
  call sb-free! 1
  pop
- line 203
+ line 210
  loadLocal 1
  ret 1
 end
-function vmw-str? 1 205 209
+function vmw-str? 1 212 216
 params o
 locals
- line 208
+ line 215
  loadLocal -1
  push 3
  and
  not
  jf 2
- line 208
+ line 215
  loadLocal -1
  push 16
  add
@@ -79858,11 +79884,11 @@ locals
  label 1
  ret 1
 end
-function vmw-snapshot-op! 1 210 222
+function vmw-snapshot-op! 1 217 229
 params argc
 locals t d r s
  alloc 4
- line 213
+ line 220
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -79878,12 +79904,12 @@ locals t d r s
  add
  load
  storeLocal 0
- line 214
+ line 221
  loadLocal -1
  push 3
  eq
  jf 1
- line 214
+ line 221
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -79900,12 +79926,12 @@ locals t d r s
  load
  jump 2
  label 1
- line 214
+ line 221
  pushGlobal st-nil
  load
  label 2
  storeLocal 1
- line 215
+ line 222
  loadLocal 0
  push 3
  and
@@ -79958,18 +79984,18 @@ locals t d r s
  jt 3
  label 8
  label 5
- line 215
+ line 222
  push 0
  ret 1
  label 3
  label 4
- line 216
+ line 223
  loadLocal 1
  pushGlobal st-nil
  load
  neq
  jf 11
- line 216
+ line 223
  loadLocal 0
  push 24
  add
@@ -79992,7 +80018,7 @@ locals t d r s
  sys
  jump 12
  label 11
- line 216
+ line 223
  loadLocal 0
  push 24
  add
@@ -80008,7 +80034,7 @@ locals t d r s
  sys
  label 12
  storeLocal 2
- line 217
+ line 224
  loadLocal 2
  push 0
  lt
@@ -80021,7 +80047,7 @@ locals t d r s
  neq
  jf 13
  label 15
- line 217
+ line 224
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -80041,20 +80067,20 @@ locals t d r s
  ret 1
  label 13
  label 14
- line 218
+ line 225
  loadLocal 2
  push 64
  add
  call gc-ensure! 1
  pop
- line 219
+ line 226
  pushGlobal cls-string
  load
  push 1
  loadLocal 2
  call oop-alloc 3
  storeLocal 3
- line 220
+ line 227
  loadLocal 3
  push 24
  add
@@ -80065,7 +80091,7 @@ locals t d r s
  load
  sys
  pop
- line 221
+ line 228
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -80080,16 +80106,16 @@ locals t d r s
  push 1
  ret 1
 end
-function vmw-varint! 2 223 229
+function vmw-varint! 2 230 236
 params b n
 locals
- line 227
+ line 234
  label 1
  loadLocal -1
  push 128
  gte
  jf 2
- line 227
+ line 234
  loadLocal -2
  loadLocal -1
  push 128
@@ -80098,40 +80124,40 @@ locals
  add
  call sb-putc! 2
  pop
- line 227
+ line 234
  loadLocal -1
  push 128
  div
  storeLocal -1
  jump 1
  label 2
- line 228
+ line 235
  loadLocal -2
  loadLocal -1
  call sb-putc! 2
  ret 1
 end
-function vmw-zigzag! 2 230 239
+function vmw-zigzag! 2 237 246
 params b v
 locals u first r
  alloc 3
- line 233
+ line 240
  loadLocal -1
  push 0
  lt
  jf 1
- line 233
+ line 240
  loadLocal -1
  push 1
  add
  neg
  jump 2
  label 1
- line 233
+ line 240
  loadLocal -1
  label 2
  storeLocal 0
- line 234
+ line 241
  loadLocal 0
  push 64
  mod
@@ -80141,69 +80167,69 @@ locals u first r
  push 0
  lt
  jf 3
- line 234
+ line 241
  push 1
  jump 4
  label 3
- line 234
+ line 241
  push 0
  label 4
  add
  storeLocal 1
- line 235
+ line 242
  loadLocal 0
  push 64
  div
  storeLocal 2
- line 236
+ line 243
  loadLocal 2
  push 0
  eq
  jf 5
- line 236
+ line 243
  loadLocal -2
  loadLocal 1
  call sb-putc! 2
  ret 1
  label 5
  label 6
- line 237
+ line 244
  loadLocal -2
  loadLocal 1
  push 128
  add
  call sb-putc! 2
  pop
- line 238
+ line 245
  loadLocal -2
  loadLocal 2
  call vmw-varint! 2
  ret 1
 end
-function vmw-wire-bytes! 4 240 245
+function vmw-wire-bytes! 4 247 252
 params b tag p n
 locals
- line 242
+ line 249
  loadLocal -4
  loadLocal -3
  call sb-putc! 2
  pop
- line 243
+ line 250
  loadLocal -4
  loadLocal -1
  call vmw-varint! 2
  pop
- line 244
+ line 251
  loadLocal -4
  loadLocal -2
  loadLocal -1
  call sb-putn! 3
  ret 1
 end
-function vmw-wire-cstr! 2 246 249
+function vmw-wire-cstr! 2 253 256
 params b s
 locals
- line 248
+ line 255
  loadLocal -2
  push 4
  loadLocal -1
@@ -80212,110 +80238,110 @@ locals
  call vmw-wire-bytes! 4
  ret 1
 end
-function vmw-wire! 3 250 267
+function vmw-wire! 3 257 274
 params b v d
 locals k i ok
  alloc 3
- line 254
+ line 261
  loadLocal -1
  push 64
  gt
  jf 1
- line 254
+ line 261
  push 0
  ret 1
  label 1
  label 2
- line 255
+ line 262
  loadLocal -2
  pushGlobal st-nil
  load
  eq
  jf 3
- line 255
+ line 262
  loadLocal -3
  push 0
  call sb-putc! 2
  pop
- line 255
+ line 262
  push 1
  ret 1
  label 3
  label 4
- line 256
+ line 263
  loadLocal -2
  pushGlobal st-true
  load
  eq
  jf 5
- line 256
+ line 263
  loadLocal -3
  push 1
  call sb-putc! 2
  pop
- line 256
+ line 263
  push 1
  ret 1
  label 5
  label 6
- line 257
+ line 264
  loadLocal -2
  pushGlobal st-false
  load
  eq
  jf 7
- line 257
+ line 264
  loadLocal -3
  push 2
  call sb-putc! 2
  pop
- line 257
+ line 264
  push 1
  ret 1
  label 7
  label 8
- line 258
+ line 265
  loadLocal -2
  push 1
  and
  jf 9
- line 258
+ line 265
  loadLocal -3
  push 3
  call sb-putc! 2
  pop
- line 258
+ line 265
  loadLocal -3
  loadLocal -2
  push 1
  shr
  call vmw-zigzag! 2
  pop
- line 258
+ line 265
  push 1
  ret 1
  label 9
  label 10
- line 259
+ line 266
  loadLocal -2
  call float-value? 1
  jf 11
- line 259
+ line 266
  loadLocal -2
  call float-bits 1
  call fl-text! 1
  storeLocal 0
- line 259
+ line 266
  loadLocal -3
  push 9
  call sb-putc! 2
  pop
- line 259
+ line 266
  loadLocal -3
  loadLocal 0
  call vmw-varint! 2
  pop
- line 259
+ line 266
  loadLocal -3
  pushGlobal fl-buf
  load
@@ -80324,21 +80350,21 @@ locals k i ok
  loadLocal 0
  call sb-putn! 3
  pop
- line 259
+ line 266
  push 1
  ret 1
  label 11
  label 12
- line 260
+ line 267
  loadLocal -2
  call large? 1
  jf 13
- line 260
+ line 267
  loadLocal -3
  push 10
  call sb-putc! 2
  pop
- line 260
+ line 267
  loadLocal -3
  push 2
  loadLocal -2
@@ -80351,17 +80377,17 @@ locals k i ok
  loadLocal -2
  call lg-neg? 1
  jf 15
- line 260
+ line 267
  push 1
  jump 16
  label 15
- line 260
+ line 267
  push 0
  label 16
  add
  call vmw-varint! 2
  pop
- line 260
+ line 267
  loadLocal -3
  loadLocal -2
  push 24
@@ -80374,12 +80400,12 @@ locals k i ok
  shr
  call sb-putn! 3
  pop
- line 260
+ line 267
  push 1
  ret 1
  label 13
  label 14
- line 261
+ line 268
  loadLocal -2
  push 3
  and
@@ -80408,11 +80434,11 @@ locals k i ok
  load
  eq
  jf 17
- line 261
+ line 268
  loadLocal -2
  call global-symbol? 1
  jf 23
- line 261
+ line 268
  loadLocal -3
  push 5
  loadLocal -2
@@ -80426,17 +80452,17 @@ locals k i ok
  shr
  call vmw-wire-bytes! 4
  pop
- line 261
+ line 268
  push 1
  ret 1
  label 23
  label 24
- line 261
+ line 268
  push 0
  ret 1
  label 17
  label 18
- line 262
+ line 269
  loadLocal -2
  push 3
  and
@@ -80465,7 +80491,7 @@ locals k i ok
  load
  eq
  jf 25
- line 262
+ line 269
  loadLocal -3
  push 4
  loadLocal -2
@@ -80479,12 +80505,12 @@ locals k i ok
  shr
  call vmw-wire-bytes! 4
  pop
- line 262
+ line 269
  push 1
  ret 1
  label 25
  label 26
- line 263
+ line 270
  loadLocal -2
  push 3
  and
@@ -80513,7 +80539,7 @@ locals k i ok
  load
  eq
  jf 31
- line 263
+ line 270
  loadLocal -3
  push 8
  loadLocal -2
@@ -80527,12 +80553,12 @@ locals k i ok
  shr
  call vmw-wire-bytes! 4
  pop
- line 263
+ line 270
  push 1
  ret 1
  label 31
  label 32
- line 264
+ line 271
  loadLocal -2
  push 3
  and
@@ -80561,12 +80587,12 @@ locals k i ok
  load
  eq
  jf 37
- line 264
+ line 271
  loadLocal -3
  push 7
  call sb-putc! 2
  pop
- line 264
+ line 271
  loadLocal -3
  loadLocal -2
  push 24
@@ -80576,12 +80602,12 @@ locals k i ok
  shr
  call vmw-varint! 2
  pop
- line 264
+ line 271
  push 1
  ret 1
  label 37
  label 38
- line 265
+ line 272
  loadLocal -2
  push 3
  and
@@ -80610,12 +80636,12 @@ locals k i ok
  load
  eq
  jf 43
- line 265
+ line 272
  loadLocal -3
  push 6
  call sb-putc! 2
  pop
- line 265
+ line 272
  loadLocal -3
  loadLocal -2
  push 16
@@ -80625,13 +80651,13 @@ locals k i ok
  shr
  call vmw-varint! 2
  pop
- line 265
+ line 272
  push 0
  storeLocal 1
- line 265
+ line 272
  push 1
  storeLocal 2
- line 265
+ line 272
  label 49
  loadLocal 2
  jf 50
@@ -80644,7 +80670,7 @@ locals k i ok
  shr
  lt
  jf 50
- line 265
+ line 272
  loadLocal -3
  loadLocal -2
  loadLocal 1
@@ -80659,57 +80685,57 @@ locals k i ok
  add
  call vmw-wire! 3
  storeLocal 2
- line 265
+ line 272
  loadLocal 1
  push 1
  add
  storeLocal 1
  jump 49
  label 50
- line 265
+ line 272
  loadLocal 2
  ret 1
  label 43
  label 44
- line 266
+ line 273
  push 0
  ret 1
 end
-function vmw-reply-begin! 2 268 275
+function vmw-reply-begin! 2 275 282
 params n kind
 locals
- line 270
+ line 277
  pushGlobal vmw-reply
  load
  push 0
  eq
  jf 1
- line 270
+ line 277
  pushGlobal vmw-reply
  call sb-new 0
  store
  label 1
  label 2
- line 271
+ line 278
  pushGlobal vmw-reply
  load
  push 8
  add
  push 0
  store
- line 272
+ line 279
  pushGlobal vmw-reply
  load
  push 6
  call sb-putc! 2
  pop
- line 273
+ line 280
  pushGlobal vmw-reply
  load
  loadLocal -2
  call vmw-varint! 2
  pop
- line 274
+ line 281
  pushGlobal vmw-reply
  load
  push 5
@@ -80719,10 +80745,10 @@ locals
  call vmw-wire-bytes! 4
  ret 1
 end
-function vmw-reply-send! 0 276 280
+function vmw-reply-send! 0 283 287
 params
 locals
- line 278
+ line 285
  pushGlobal vmw-lisp-quota
  load
  push 0
@@ -80737,11 +80763,11 @@ locals
  load
  gt
  jf 1
- line 278
+ line 285
  trap 4
  label 1
  label 2
- line 279
+ line 286
  pushGlobal vmw-op-send
  load
  push 0
@@ -80756,16 +80782,16 @@ locals
  call vmw-sys-id 4
  ret 1
 end
-function vmw-out-cstr 0 281 286
+function vmw-out-cstr 0 288 293
 params
 locals
- line 283
+ line 290
  pushGlobal vmw-out
  load
  push 0
  call sb-putc! 2
  pop
- line 284
+ line 291
  pushGlobal vmw-out
  load
  push 8
@@ -80778,22 +80804,22 @@ locals
  push 1
  sub
  store
- line 285
+ line 292
  pushGlobal vmw-out
  load
  load
  ret 1
 end
-function vmw-send-error! 1 287 293
+function vmw-send-error! 1 294 300
 params msg
 locals vmwWireCstr:s:/b
  alloc 1
- line 289
+ line 296
  push 3
  pushStr 6572726f72
  call vmw-reply-begin! 2
  pop
- line 290
+ line 297
  pushGlobal vmw-reply
  load
  storeLocal 0
@@ -80804,7 +80830,7 @@ locals vmwWireCstr:s:/b
  strLen
  call vmw-wire-bytes! 4
  pop
- line 291
+ line 298
  pushGlobal vmw-reply
  load
  push 4
@@ -80818,27 +80844,27 @@ locals vmwWireCstr:s:/b
  load
  call vmw-wire-bytes! 4
  pop
- line 292
+ line 299
  call vmw-reply-send! 0
  ret 1
 end
-function vmw-send-ok! 2 294 305
+function vmw-send-ok! 2 301 312
 params v ps
 locals mark vmwWireCstr:s:/b vmwWireCstr:s:/s
  alloc 3
- line 299
+ line 306
  push 4
  pushStr 6f6b
  call vmw-reply-begin! 2
  pop
- line 300
+ line 307
  pushGlobal vmw-reply
  load
  push 8
  add
  load
  storeLocal 0
- line 301
+ line 308
  pushGlobal vmw-reply
  load
  loadLocal -2
@@ -80847,14 +80873,14 @@ locals mark vmwWireCstr:s:/b vmwWireCstr:s:/s
  push 0
  eq
  jf 1
- line 301
+ line 308
  pushGlobal vmw-reply
  load
  push 8
  add
  loadLocal 0
  store
- line 301
+ line 308
  pushGlobal vmw-reply
  load
  push 0
@@ -80862,13 +80888,13 @@ locals mark vmwWireCstr:s:/b vmwWireCstr:s:/s
  pop
  label 1
  label 2
- line 302
+ line 309
  loadLocal -1
  pushGlobal st-nil
  load
  eq
  jf 3
- line 302
+ line 309
  pushGlobal vmw-reply
  load
  storeLocal 1
@@ -80883,7 +80909,7 @@ locals mark vmwWireCstr:s:/b vmwWireCstr:s:/s
  pop
  jump 4
  label 3
- line 302
+ line 309
  pushGlobal vmw-reply
  load
  push 4
@@ -80899,7 +80925,7 @@ locals mark vmwWireCstr:s:/b vmwWireCstr:s:/s
  call vmw-wire-bytes! 4
  pop
  label 4
- line 303
+ line 310
  pushGlobal vmw-reply
  load
  push 4
@@ -80913,18 +80939,18 @@ locals mark vmwWireCstr:s:/b vmwWireCstr:s:/s
  load
  call vmw-wire-bytes! 4
  pop
- line 304
+ line 311
  call vmw-reply-send! 0
  ret 1
 end
-function vmw-send-compile-error! 1 306 313
+function vmw-send-compile-error! 1 313 320
 params msg
 locals b sbPuts:s:/s
  alloc 2
- line 309
+ line 316
  call sb-new 0
  storeLocal 0
- line 310
+ line 317
  pushStr 65727265757220646520636f6d70696c6174696f6e203a20
  storeLocal 1
  loadLocal 0
@@ -80933,41 +80959,41 @@ locals b sbPuts:s:/s
  strLen
  call sb-putn! 3
  pop
- line 311
+ line 318
  loadLocal 0
  loadLocal -1
  loadLocal -1
  strLen
  call sb-putn! 3
  pop
- line 312
+ line 319
  loadLocal 0
  load
  call vmw-send-error! 1
  ret 1
 end
-function vmw-eval! 1 314 318
+function vmw-eval! 1 321 325
 params src
 locals r
  alloc 1
- line 317
+ line 324
  pushStr 5374436f6d70696c6572
  call global-find 1
  jf 1
- line 317
+ line 324
  loadLocal -1
  call vmw-eval-in! 1
  pop
  jump 2
  label 1
- line 317
+ line 324
  call region-enter! 0
  storeLocal 0
- line 317
+ line 324
  loadLocal -1
  call vmw-eval-in! 1
  pop
- line 317
+ line 324
  loadLocal 0
  call region-leave! 1
  pop
@@ -80975,14 +81001,14 @@ locals r
  push 0
  ret 1
 end
-function vmw-eval-in! 1 319 340
+function vmw-eval-in! 1 326 347
 params src
 locals b node m sbPuts:s:/s sbPuts:s:/s sbPuts:s:/s sbPuts:s:/s
  alloc 7
- line 322
+ line 329
  call sb-new 0
  storeLocal 0
- line 323
+ line 330
  pushStr 7c20776f726c6456616c756520776f726c644572726f72207c
  storeLocal 3
  loadLocal 0
@@ -80991,12 +81017,12 @@ locals b node m sbPuts:s:/s sbPuts:s:/s sbPuts:s:/s sbPuts:s:/s
  strLen
  call sb-putn! 3
  pop
- line 324
+ line 331
  loadLocal 0
  push 10
  call sb-putc! 2
  pop
- line 325
+ line 332
  pushStr 776f726c6456616c7565203a3d205b5b
  storeLocal 4
  loadLocal 0
@@ -81005,24 +81031,24 @@ locals b node m sbPuts:s:/s sbPuts:s:/s sbPuts:s:/s sbPuts:s:/s
  strLen
  call sb-putn! 3
  pop
- line 326
+ line 333
  loadLocal 0
  push 10
  call sb-putc! 2
  pop
- line 327
+ line 334
  loadLocal 0
  loadLocal -1
  loadLocal -1
  strLen
  call sb-putn! 3
  pop
- line 328
+ line 335
  loadLocal 0
  push 10
  call sb-putc! 2
  pop
- line 329
+ line 336
  pushStr 5d2076616c75655d206f6e3a204572726f7220646f3a205b3a65207c20776f726c644572726f72203a3d2065206d657373616765546578742e206e696c5d2e
  storeLocal 5
  loadLocal 0
@@ -81031,12 +81057,12 @@ locals b node m sbPuts:s:/s sbPuts:s:/s sbPuts:s:/s sbPuts:s:/s
  strLen
  call sb-putn! 3
  pop
- line 330
+ line 337
  loadLocal 0
  push 10
  call sb-putc! 2
  pop
- line 331
+ line 338
  pushStr 7b776f726c6456616c75652e205b776f726c6456616c7565207072696e74537472696e675d206f6e3a204572726f7220646f3a205b3a65207c2027616e206f626a656374275d2e20776f726c644572726f727d
  storeLocal 6
  loadLocal 0
@@ -81045,11 +81071,11 @@ locals b node m sbPuts:s:/s sbPuts:s:/s sbPuts:s:/s sbPuts:s:/s
  strLen
  call sb-putn! 3
  pop
- line 332
+ line 339
  pushGlobal st-abort
  push 0
  store
- line 333
+ line 340
  push 65536
  push 64
  loadLocal 0
@@ -81060,47 +81086,47 @@ locals b node m sbPuts:s:/s sbPuts:s:/s sbPuts:s:/s sbPuts:s:/s
  add
  call gc-ensure! 1
  pop
- line 334
+ line 341
  pushStr 5374436f6d70696c6572
  call global-find 1
  jf 1
- line 334
+ line 341
  loadLocal 0
  load
  call vmw-eval-by-smalltalk! 1
  pop
- line 334
+ line 341
  push 0
  ret 1
  label 1
  label 2
- line 335
+ line 342
  loadLocal 0
  load
  call parse-doit-source 1
  storeLocal 1
- line 336
+ line 343
  loadLocal 1
  push 0
  eq
  jf 3
- line 336
+ line 343
  pushGlobal pe-msg
  load
  jf 5
- line 336
+ line 343
  pushGlobal pe-msg
  load
  jump 6
  label 5
- line 336
+ line 343
  pushStr 73796e746178206572726f72
  label 6
  call vmw-send-compile-error! 1
  ret 1
  label 3
  label 4
- line 337
+ line 344
  pushGlobal cls-undefined
  load
  loadLocal 1
@@ -81113,28 +81139,28 @@ locals b node m sbPuts:s:/s sbPuts:s:/s sbPuts:s:/s sbPuts:s:/s
  load
  call compile-doit-for! 3
  storeLocal 2
- line 338
+ line 345
  loadLocal 2
  push 0
  eq
  jf 7
- line 338
+ line 345
  pushGlobal cg-msg
  load
  jf 9
- line 338
+ line 345
  pushGlobal cg-msg
  load
  jump 10
  label 9
- line 338
+ line 345
  pushStr 636f6d70696c65206572726f72
  label 10
  call vmw-send-compile-error! 1
  ret 1
  label 7
  label 8
- line 339
+ line 346
  loadLocal 2
  pushGlobal st-nil
  load
@@ -81142,11 +81168,11 @@ locals b node m sbPuts:s:/s sbPuts:s:/s sbPuts:s:/s sbPuts:s:/s
  call vmw-eval-result! 1
  ret 1
 end
-function vmw-eval-by-smalltalk! 1 341 349
+function vmw-eval-by-smalltalk! 1 348 356
 params src
 locals m t oopAt:i:/o
  alloc 3
- line 344
+ line 351
  pushStr 5374436f6d70696c6572
  call global-find 1
  storeLocal 2
@@ -81162,19 +81188,19 @@ locals m t oopAt:i:/o
  load
  call st-send2 4
  storeLocal 0
- line 345
+ line 352
  pushGlobal st-abort
  load
  push 0
  neq
  jf 1
- line 345
+ line 352
  pushStr c3a976616c756174696f6e206162616e646f6e6ec3a965
  call vmw-send-error! 1
  ret 1
  label 1
  label 2
- line 346
+ line 353
  loadLocal 0
  push 3
  and
@@ -81208,13 +81234,13 @@ locals m t oopAt:i:/o
  load
  eq
  jf 3
- line 346
+ line 353
  loadLocal 0
  pushGlobal cls-undefined
  load
  call method-verify-top! 2
  jf 9
- line 346
+ line 353
  loadLocal 0
  pushGlobal st-nil
  load
@@ -81223,20 +81249,20 @@ locals m t oopAt:i:/o
  ret 1
  label 9
  label 10
- line 346
+ line 353
  pushGlobal vf-msg
  load
  call vmw-send-compile-error! 1
  ret 1
  label 3
  label 4
- line 347
+ line 354
  loadLocal 0
  pushStr 6d65737361676554657874
  call st-symbol 1
  call st-send0 2
  storeLocal 1
- line 348
+ line 355
  loadLocal 1
  push 3
  and
@@ -81255,22 +81281,22 @@ locals m t oopAt:i:/o
  push 0
  label 13
  jf 11
- line 348
+ line 355
  loadLocal 1
  call oop-cstr 1
  jump 12
  label 11
- line 348
+ line 355
  pushStr 636f6d70696c65206572726f72
  label 12
  call vmw-send-compile-error! 1
  ret 1
 end
-function vmw-eval-result! 1 350 357
+function vmw-eval-result! 1 357 364
 params r
 locals e
  alloc 1
- line 354
+ line 361
  loadLocal -1
  push 1
  and
@@ -81314,13 +81340,13 @@ locals e
  jf 1
  label 4
  label 3
- line 354
+ line 361
  pushStr c3a976616c756174696f6e206162616e646f6e6ec3a965
  call vmw-send-error! 1
  ret 1
  label 1
  label 2
- line 355
+ line 362
  loadLocal -1
  push 40
  add
@@ -81329,13 +81355,13 @@ locals e
  load
  neq
  jf 9
- line 355
+ line 362
  loadLocal -1
  push 40
  add
  load
  storeLocal 0
- line 355
+ line 362
  loadLocal 0
  push 3
  and
@@ -81354,19 +81380,19 @@ locals e
  push 0
  label 13
  jf 11
- line 355
+ line 362
  loadLocal 0
  call oop-cstr 1
  jump 12
  label 11
- line 355
+ line 362
  pushStr 6572726f72
  label 12
  call vmw-send-error! 1
  ret 1
  label 9
  label 10
- line 356
+ line 363
  loadLocal -1
  push 24
  add
@@ -81378,17 +81404,17 @@ locals e
  call vmw-send-ok! 2
  ret 1
 end
-function vmw-eval-object! 1 358 373
+function vmw-eval-object! 1 365 380
 params text
 locals errs saved ok
  alloc 3
- line 361
+ line 368
  loadLocal -1
  load8
  push 33
  eq
  jf 1
- line 361
+ line 368
  loadLocal -1
  push 1
  add
@@ -81396,43 +81422,43 @@ locals errs saved ok
  ret 1
  label 1
  label 2
- line 362
+ line 369
  call sb-new 0
  storeLocal 0
- line 363
+ line 370
  pushGlobal load-capture
  load
  storeLocal 1
- line 364
+ line 371
  push 0
  storeLocal 2
- line 365
+ line 372
  pushGlobal load-capture
  loadLocal 0
  store
- line 366
+ line 373
  pushGlobal st-abort
  push 0
  store
- line 367
+ line 374
  pushGlobal st-result
  pushGlobal st-nil
  load
  store
- line 368
+ line 375
  loadLocal -1
  call kernel-object-doit! 1
  storeLocal 2
- line 369
+ line 376
  pushGlobal load-capture
  loadLocal 1
  store
- line 370
+ line 377
  loadLocal 2
  push 0
  lt
  jf 3
- line 370
+ line 377
  loadLocal -1
  loadLocal -1
  strLen
@@ -81443,7 +81469,7 @@ locals errs saved ok
  ret 1
  label 3
  label 4
- line 371
+ line 378
  loadLocal 2
  push 1
  neq
@@ -81456,55 +81482,55 @@ locals errs saved ok
  gt
  jf 5
  label 7
- line 371
+ line 378
  loadLocal 0
  push 0
  call sb-putc! 2
  pop
- line 371
+ line 378
  loadLocal 0
  load
  call vmw-send-compile-error! 1
  ret 1
  label 5
  label 6
- line 372
+ line 379
  pushGlobal st-result
  load
  call vmw-eval-result! 1
  ret 1
 end
-function vmw-load! 1 374 387
+function vmw-load! 1 381 394
 params src
 locals errs saved ok
  alloc 3
- line 377
+ line 384
  call sb-new 0
  storeLocal 0
- line 378
+ line 385
  pushGlobal load-capture
  load
  storeLocal 1
- line 379
+ line 386
  push 0
  storeLocal 2
- line 380
+ line 387
  pushGlobal load-capture
  loadLocal 0
  store
- line 381
+ line 388
  pushGlobal st-abort
  push 0
  store
- line 382
+ line 389
  loadLocal -1
  call st-load! 1
  storeLocal 2
- line 383
+ line 390
  pushGlobal load-capture
  loadLocal 1
  store
- line 384
+ line 391
  loadLocal 2
  jf 1
  loadLocal 0
@@ -81514,7 +81540,7 @@ locals errs saved ok
  push 0
  eq
  jf 1
- line 384
+ line 391
  pushGlobal st-nil
  load
  pushGlobal st-nil
@@ -81523,34 +81549,34 @@ locals errs saved ok
  ret 1
  label 1
  label 2
- line 385
+ line 392
  loadLocal 0
  push 0
  call sb-putc! 2
  pop
- line 386
+ line 393
  loadLocal 0
  load
  call vmw-send-error! 1
  ret 1
 end
-function vmw-on-msg 1 388 391
+function vmw-on-msg 1 395 398
 params n
 locals
  push 0
  ret 1
 end
-function atoi-dec 1 392 399
+function atoi-dec 1 399 406
 params s
 locals v i
  alloc 2
- line 395
+ line 402
  push 0
  storeLocal 0
- line 396
+ line 403
  push 0
  storeLocal 1
- line 397
+ line 404
  label 1
  loadLocal -1
  loadLocal 1
@@ -81566,7 +81592,7 @@ locals v i
  push 57
  lte
  jf 2
- line 397
+ line 404
  loadLocal 0
  push 10
  mul
@@ -81578,50 +81604,50 @@ locals v i
  sub
  add
  storeLocal 0
- line 397
+ line 404
  loadLocal 1
  push 1
  add
  storeLocal 1
  jump 1
  label 2
- line 398
+ line 405
  loadLocal 0
  ret 1
 end
-function vmw-fresh-main! 0 400 419
+function vmw-fresh-main! 0 407 426
 params
 locals n ok errs m
  alloc 4
- line 403
+ line 410
  pushGlobal vmw-booted
  push 1
  store
- line 404
+ line 411
  pushGlobal vmw-child
  push 1
  store
- line 405
+ line 412
  pushGlobal vmw-out
  call sb-new 0
  store
- line 406
+ line 413
  push 0
  call boot-item 1
  push 0
  call boot-int 2
  call om-init! 1
  pop
- line 407
+ line 414
  push 0
  storeLocal 0
- line 408
+ line 415
  push 1
  storeLocal 1
- line 409
+ line 416
  call sb-new 0
  storeLocal 2
- line 410
+ line 417
  label 1
  push 1
  push 2
@@ -81630,7 +81656,7 @@ locals n ok errs m
  add
  call boot-item 1
  jf 2
- line 410
+ line 417
  push 1
  push 2
  loadLocal 0
@@ -81645,43 +81671,43 @@ locals n ok errs m
  call boot-item 1
  call kernel-source-note! 2
  pop
- line 410
+ line 417
  loadLocal 0
  push 1
  add
  storeLocal 0
  jump 1
  label 2
- line 411
+ line 418
  pushGlobal load-capture
  loadLocal 2
  store
- line 412
+ line 419
  pushGlobal st-abort
  push 0
  store
- line 413
+ line 420
  pushGlobal kernel-object-only
  push 1
  store
- line 414
+ line 421
  call st-load-noted-kernel! 0
  storeLocal 1
- line 415
+ line 422
  pushGlobal load-capture
  push 0
  store
- line 416
+ line 423
  pushStr 53744c6f61646572
  call global-find 1
  jf 3
- line 416
+ line 423
  pushGlobal st-compiler
  push 1
  store
  label 3
  label 4
- line 417
+ line 424
  loadLocal 1
  push 1
  eq
@@ -81693,7 +81719,7 @@ locals n ok errs m
  push 0
  eq
  jf 5
- line 417
+ line 424
  pushGlobal st-nil
  load
  pushGlobal st-nil
@@ -81702,35 +81728,35 @@ locals n ok errs m
  pop
  jump 6
  label 5
- line 417
+ line 424
  call sb-new 0
  storeLocal 3
- line 417
+ line 424
  loadLocal 3
  push 64
  call sb-putc! 2
  pop
- line 417
+ line 424
  loadLocal 3
  pushGlobal kernel-load-rank
  load
  jf 7
- line 417
+ line 424
  pushGlobal kernel-load-rank
  load
  jump 8
  label 7
- line 417
+ line 424
  push 1
  label 8
  call sb-int! 2
  pop
- line 417
+ line 424
  loadLocal 3
  push 32
  call sb-putc! 2
  pop
- line 417
+ line 424
  loadLocal 3
  loadLocal 2
  call sb-str 1
@@ -81738,33 +81764,33 @@ locals n ok errs m
  call sb-len 1
  call sb-putn! 3
  pop
- line 417
+ line 424
  loadLocal 3
  load
  call vmw-send-error! 1
  pop
  label 6
- line 418
+ line 425
  call vmw-serve-raw! 0
  ret 1
 end
-function wd-byte 0 420 427
+function wd-byte 0 427 434
 params
 locals b
  alloc 1
- line 423
+ line 430
  pushGlobal wd-pos
  load
  pushGlobal wd-end
  load
  gte
  jf 1
- line 423
+ line 430
  push -1
  ret 1
  label 1
  label 2
- line 424
+ line 431
  pushGlobal wd-base
  load
  pushGlobal wd-pos
@@ -81772,37 +81798,37 @@ locals b
  add
  load8
  storeLocal 0
- line 425
+ line 432
  pushGlobal wd-pos
  pushGlobal wd-pos
  load
  push 1
  add
  store
- line 426
+ line 433
  loadLocal 0
  ret 1
 end
-function wd-varint 0 428 439
+function wd-varint 0 435 446
 params
 locals n m k b bad
  alloc 5
- line 431
+ line 438
  push 0
  storeLocal 0
- line 432
+ line 439
  push 1
  storeLocal 1
- line 433
+ line 440
  push 0
  storeLocal 2
- line 434
+ line 441
  push 128
  storeLocal 3
- line 435
+ line 442
  push 0
  storeLocal 4
- line 436
+ line 443
  label 1
  loadLocal 4
  jt 2
@@ -81810,15 +81836,15 @@ locals n m k b bad
  push 128
  gte
  jf 2
- line 436
+ line 443
  call wd-byte 0
  storeLocal 3
- line 436
+ line 443
  loadLocal 2
  push 1
  add
  storeLocal 2
- line 436
+ line 443
  loadLocal 3
  push 0
  lt
@@ -81828,12 +81854,12 @@ locals n m k b bad
  gt
  jf 3
  label 5
- line 436
+ line 443
  push 1
  storeLocal 4
  jump 4
  label 3
- line 436
+ line 443
  loadLocal 0
  loadLocal 3
  push 128
@@ -81842,7 +81868,7 @@ locals n m k b bad
  mul
  add
  storeLocal 0
- line 436
+ line 443
  loadLocal 1
  push 128
  mul
@@ -81850,70 +81876,70 @@ locals n m k b bad
  label 4
  jump 1
  label 2
- line 437
+ line 444
  loadLocal 4
  jf 6
- line 437
+ line 444
  push -1
  ret 1
  label 6
  label 7
- line 438
+ line 445
  loadLocal 0
  ret 1
 end
-function wd-zigzag 0 440 456
+function wd-zigzag 0 447 463
 params
 locals f u n m k b r
  alloc 7
- line 443
+ line 450
  call wd-byte 0
  storeLocal 0
- line 444
+ line 451
  push 0
  storeLocal 1
- line 445
+ line 452
  push 0
  storeLocal 2
- line 446
+ line 453
  push 1
  storeLocal 3
- line 447
+ line 454
  push 0
  storeLocal 4
- line 448
+ line 455
  push 128
  storeLocal 5
- line 449
+ line 456
  push 0
  storeLocal 6
- line 450
+ line 457
  loadLocal 0
  push 0
  lt
  jf 1
- line 450
+ line 457
  pushGlobal wd-ok
  push 0
  store
- line 450
+ line 457
  push 0
  ret 1
  label 1
  label 2
- line 451
+ line 458
  loadLocal 0
  push 128
  mod
  push 2
  div
  storeLocal 1
- line 452
+ line 459
  loadLocal 0
  push 128
  gte
  jf 3
- line 452
+ line 459
  label 5
  pushGlobal wd-ok
  load
@@ -81922,15 +81948,15 @@ locals f u n m k b r
  push 128
  gte
  jf 6
- line 452
+ line 459
  call wd-byte 0
  storeLocal 5
- line 452
+ line 459
  loadLocal 4
  push 1
  add
  storeLocal 4
- line 452
+ line 459
  loadLocal 5
  push 0
  lt
@@ -81940,13 +81966,13 @@ locals f u n m k b r
  gt
  jf 7
  label 9
- line 452
+ line 459
  pushGlobal wd-ok
  push 0
  store
  jump 8
  label 7
- line 452
+ line 459
  loadLocal 2
  loadLocal 5
  push 128
@@ -81955,28 +81981,28 @@ locals f u n m k b r
  mulOvf
  jf 10
  pop
- line 452
+ line 459
  push 0
  label 10
  addOvf
  jf 11
  pop
- line 452
+ line 459
  push 0
  label 11
  storeLocal 2
- line 452
+ line 459
  loadLocal 5
  push 128
  gte
  jf 12
- line 452
+ line 459
  loadLocal 3
  push 128
  mulOvf
  jf 14
  pop
- line 452
+ line 459
  push 0
  label 14
  storeLocal 3
@@ -81985,29 +82011,29 @@ locals f u n m k b r
  label 8
  jump 5
  label 6
- line 452
+ line 459
  loadLocal 1
  loadLocal 2
  push 64
  mulOvf
  jf 15
  pop
- line 452
+ line 459
  push -1
  label 15
  addOvf
  jf 16
  pop
- line 452
+ line 459
  push -1
  label 16
  storeLocal 1
- line 452
+ line 459
  loadLocal 1
  push 0
  lt
  jf 17
- line 452
+ line 459
  pushGlobal wd-ok
  push 0
  store
@@ -82015,25 +82041,25 @@ locals f u n m k b r
  label 18
  label 3
  label 4
- line 453
+ line 460
  loadLocal 0
  push 2
  mod
  push 1
  eq
  jf 19
- line 453
+ line 460
  loadLocal 1
  neg
  push 1
  sub
  jump 20
  label 19
- line 453
+ line 460
  loadLocal 1
  label 20
  storeLocal 6
- line 454
+ line 461
  loadLocal 6
  push 4611686018427387903
  gt
@@ -82043,28 +82069,28 @@ locals f u n m k b r
  lt
  jf 21
  label 23
- line 454
+ line 461
  pushGlobal wd-ok
  push 0
  store
  label 21
  label 22
- line 455
+ line 462
  loadLocal 6
  ret 1
 end
-function wd-scan 1 457 475
+function wd-scan 1 464 482
 params d
 locals t n i ok
  alloc 4
- line 460
+ line 467
  pushGlobal wd-count
  pushGlobal wd-count
  load
  push 1
  add
  store
- line 461
+ line 468
  loadLocal -1
  push 64
  gt
@@ -82075,58 +82101,58 @@ locals t n i ok
  gt
  jf 1
  label 3
- line 461
+ line 468
  push 0
  ret 1
  label 1
  label 2
- line 462
+ line 469
  call wd-byte 0
  storeLocal 0
- line 463
+ line 470
  push 0
  storeLocal 1
- line 464
+ line 471
  push 0
  storeLocal 2
- line 465
+ line 472
  push 1
  storeLocal 3
- line 466
+ line 473
  loadLocal 0
  push 0
  lt
  jf 4
- line 466
+ line 473
  push 0
  ret 1
  label 4
  label 5
- line 467
+ line 474
  loadLocal 0
  push 2
  lte
  jf 6
- line 467
+ line 474
  push 1
  ret 1
  label 6
  label 7
- line 468
+ line 475
  loadLocal 0
  push 3
  eq
  jf 8
- line 468
+ line 475
  call wd-zigzag 0
  pop
- line 468
+ line 475
  pushGlobal wd-ok
  load
  ret 1
  label 8
  label 9
- line 469
+ line 476
  loadLocal 0
  push 4
  eq
@@ -82141,10 +82167,10 @@ locals t n i ok
  jf 10
  label 13
  label 12
- line 469
+ line 476
  call wd-varint 0
  storeLocal 1
- line 469
+ line 476
  loadLocal 1
  push 0
  lt
@@ -82158,23 +82184,23 @@ locals t n i ok
  gt
  jf 14
  label 16
- line 469
+ line 476
  push 0
  ret 1
  label 14
  label 15
- line 469
+ line 476
  loadLocal 0
  push 5
  eq
  jf 17
- line 469
+ line 476
  label 19
  loadLocal 2
  loadLocal 1
  lt
  jf 20
- line 469
+ line 476
  pushGlobal wd-base
  load
  pushGlobal wd-pos
@@ -82186,12 +82212,12 @@ locals t n i ok
  push 0
  eq
  jf 21
- line 469
+ line 476
  push 0
  storeLocal 3
  label 21
  label 22
- line 469
+ line 476
  loadLocal 2
  push 1
  add
@@ -82200,14 +82226,14 @@ locals t n i ok
  label 20
  label 17
  label 18
- line 469
+ line 476
  pushGlobal wd-pos
  pushGlobal wd-pos
  load
  loadLocal 1
  add
  store
- line 469
+ line 476
  pushGlobal wd-bytes
  pushGlobal wd-bytes
  load
@@ -82216,20 +82242,20 @@ locals t n i ok
  loadLocal 1
  add
  store
- line 469
+ line 476
  loadLocal 3
  ret 1
  label 10
  label 11
- line 470
+ line 477
  loadLocal 0
  push 7
  eq
  jf 23
- line 470
+ line 477
  call wd-varint 0
  storeLocal 1
- line 470
+ line 477
  loadLocal 1
  push 0
  lt
@@ -82239,32 +82265,32 @@ locals t n i ok
  gt
  jf 25
  label 27
- line 470
+ line 477
  push 0
  ret 1
  label 25
  label 26
- line 470
+ line 477
  pushGlobal wd-bytes
  pushGlobal wd-bytes
  load
  push 32
  add
  store
- line 470
+ line 477
  push 1
  ret 1
  label 23
  label 24
- line 471
+ line 478
  loadLocal 0
  push 9
  eq
  jf 28
- line 471
+ line 478
  call wd-varint 0
  storeLocal 1
- line 471
+ line 478
  loadLocal 1
  push 0
  lt
@@ -82283,12 +82309,12 @@ locals t n i ok
  jf 30
  label 33
  label 32
- line 471
+ line 478
  push 0
  ret 1
  label 30
  label 31
- line 471
+ line 478
  pushGlobal wd-base
  load
  pushGlobal wd-pos
@@ -82299,39 +82325,39 @@ locals t n i ok
  push -1
  eq
  jf 34
- line 471
+ line 478
  push 0
  ret 1
  label 34
  label 35
- line 471
+ line 478
  pushGlobal wd-pos
  pushGlobal wd-pos
  load
  loadLocal 1
  add
  store
- line 471
+ line 478
  pushGlobal wd-bytes
  pushGlobal wd-bytes
  load
  push 32
  add
  store
- line 471
+ line 478
  push 1
  ret 1
  label 28
  label 29
- line 472
+ line 479
  loadLocal 0
  push 10
  eq
  jf 36
- line 472
+ line 479
  call wd-varint 0
  storeLocal 1
- line 472
+ line 479
  loadLocal 1
  push 0
  lt
@@ -82355,12 +82381,12 @@ locals t n i ok
  jf 38
  label 41
  label 40
- line 472
+ line 479
  push 0
  ret 1
  label 38
  label 39
- line 472
+ line 479
  pushGlobal wd-pos
  pushGlobal wd-pos
  load
@@ -82369,7 +82395,7 @@ locals t n i ok
  div
  add
  store
- line 472
+ line 479
  pushGlobal wd-bytes
  pushGlobal wd-bytes
  load
@@ -82379,20 +82405,20 @@ locals t n i ok
  call lg-room 1
  add
  store
- line 472
+ line 479
  push 1
  ret 1
  label 36
  label 37
- line 473
+ line 480
  loadLocal 0
  push 6
  eq
  jf 42
- line 473
+ line 480
  call wd-varint 0
  storeLocal 1
- line 473
+ line 480
  loadLocal 1
  push 0
  lt
@@ -82406,12 +82432,12 @@ locals t n i ok
  gt
  jf 44
  label 46
- line 473
+ line 480
  push 0
  ret 1
  label 44
  label 45
- line 473
+ line 480
  pushGlobal wd-bytes
  pushGlobal wd-bytes
  load
@@ -82422,7 +82448,7 @@ locals t n i ok
  mul
  add
  store
- line 473
+ line 480
  label 47
  loadLocal 3
  jf 48
@@ -82430,39 +82456,39 @@ locals t n i ok
  loadLocal 1
  lt
  jf 48
- line 473
+ line 480
  loadLocal -1
  push 1
  add
  call wd-scan 1
  storeLocal 3
- line 473
+ line 480
  loadLocal 2
  push 1
  add
  storeLocal 2
  jump 47
  label 48
- line 473
+ line 480
  loadLocal 3
  ret 1
  label 42
  label 43
- line 474
+ line 481
  push 0
  ret 1
 end
-function wd-bytes-obj 2 476 485
+function wd-bytes-obj 2 483 492
 params cls n
 locals o
  alloc 1
- line 481
+ line 488
  loadLocal -2
  push 1
  loadLocal -1
  call oop-alloc 3
  storeLocal 0
- line 482
+ line 489
  loadLocal 0
  push 24
  add
@@ -82474,69 +82500,69 @@ locals o
  loadLocal -1
  call memcpy 3
  pop
- line 483
+ line 490
  pushGlobal wd-pos
  pushGlobal wd-pos
  load
  loadLocal -1
  add
  store
- line 484
+ line 491
  loadLocal 0
  ret 1
 end
-function wd-build 0 486 507
+function wd-build 0 493 514
 params
 locals t n i w o a stInt:/n
  alloc 7
- line 490
+ line 497
  call wd-byte 0
  storeLocal 0
- line 491
+ line 498
  push 0
  storeLocal 1
- line 492
+ line 499
  push 0
  storeLocal 2
- line 493
+ line 500
  loadLocal 0
  push 0
  eq
  jf 1
- line 493
+ line 500
  pushGlobal st-nil
  load
  ret 1
  label 1
  label 2
- line 494
+ line 501
  loadLocal 0
  push 1
  eq
  jf 3
- line 494
+ line 501
  pushGlobal st-true
  load
  ret 1
  label 3
  label 4
- line 495
+ line 502
  loadLocal 0
  push 2
  eq
  jf 5
- line 495
+ line 502
  pushGlobal st-false
  load
  ret 1
  label 5
  label 6
- line 496
+ line 503
  loadLocal 0
  push 3
  eq
  jf 7
- line 496
+ line 503
  call wd-zigzag 0
  storeLocal 6
  loadLocal 6
@@ -82547,12 +82573,12 @@ locals t n i w o a stInt:/n
  ret 1
  label 7
  label 8
- line 497
+ line 504
  loadLocal 0
  push 4
  eq
  jf 9
- line 497
+ line 504
  pushGlobal cls-string
  load
  call wd-varint 0
@@ -82560,12 +82586,12 @@ locals t n i w o a stInt:/n
  ret 1
  label 9
  label 10
- line 498
+ line 505
  loadLocal 0
  push 8
  eq
  jf 11
- line 498
+ line 505
  pushGlobal cls-bytearray
  load
  call wd-varint 0
@@ -82573,34 +82599,34 @@ locals t n i w o a stInt:/n
  ret 1
  label 11
  label 12
- line 499
+ line 506
  loadLocal 0
  push 5
  eq
  jf 13
- line 499
+ line 506
  call wd-varint 0
  storeLocal 1
- line 499
+ line 506
  pushGlobal wire-sym-b
  load
  push 0
  eq
  jf 15
- line 499
+ line 506
  pushGlobal wire-sym-b
  call sb-new 0
  store
  label 15
  label 16
- line 499
+ line 506
  pushGlobal wire-sym-b
  load
  push 8
  add
  push 0
  store
- line 499
+ line 506
  pushGlobal wire-sym-b
  load
  pushGlobal wd-base
@@ -82611,20 +82637,20 @@ locals t n i w o a stInt:/n
  loadLocal 1
  call sb-putn! 3
  pop
- line 499
+ line 506
  pushGlobal wire-sym-b
  load
  push 0
  call sb-putc! 2
  pop
- line 499
+ line 506
  pushGlobal wd-pos
  pushGlobal wd-pos
  load
  loadLocal 1
  add
  store
- line 499
+ line 506
  pushGlobal wire-sym-b
  load
  load
@@ -82632,26 +82658,26 @@ locals t n i w o a stInt:/n
  ret 1
  label 13
  label 14
- line 500
+ line 507
  loadLocal 0
  push 7
  eq
  jf 17
- line 500
+ line 507
  call wd-varint 0
  call st-char 1
  ret 1
  label 17
  label 18
- line 501
+ line 508
  loadLocal 0
  push 9
  eq
  jf 19
- line 501
+ line 508
  call wd-varint 0
  storeLocal 1
- line 501
+ line 508
  pushGlobal wd-base
  load
  pushGlobal wd-pos
@@ -82660,28 +82686,28 @@ locals t n i w o a stInt:/n
  loadLocal 1
  textToF
  storeLocal 3
- line 501
+ line 508
  pushGlobal wd-pos
  pushGlobal wd-pos
  load
  loadLocal 1
  add
  store
- line 501
+ line 508
  loadLocal 3
  call float-obj 1
  ret 1
  label 19
  label 20
- line 502
+ line 509
  loadLocal 0
  push 10
  eq
  jf 21
- line 502
+ line 509
  call wd-varint 0
  storeLocal 1
- line 502
+ line 509
  pushGlobal wd-base
  load
  pushGlobal wd-pos
@@ -82697,7 +82723,7 @@ locals t n i w o a stInt:/n
  eq
  call lg-make 3
  storeLocal 4
- line 502
+ line 509
  pushGlobal wd-pos
  pushGlobal wd-pos
  load
@@ -82706,49 +82732,49 @@ locals t n i w o a stInt:/n
  div
  add
  store
- line 502
+ line 509
  loadLocal 4
  ret 1
  label 21
  label 22
- line 503
+ line 510
  call wd-varint 0
  storeLocal 1
- line 504
+ line 511
  pushGlobal cls-array
  load
  push 0
  loadLocal 1
  call oop-alloc 3
  storeLocal 5
- line 505
+ line 512
  label 23
  loadLocal 2
  loadLocal 1
  lt
  jf 24
- line 505
+ line 512
  loadLocal 5
  loadLocal 2
  call wd-build 0
  call oop-at-put! 3
  pop
- line 505
+ line 512
  loadLocal 2
  push 1
  add
  storeLocal 2
  jump 23
  label 24
- line 506
+ line 513
  loadLocal 5
  ret 1
 end
-function wire-tag! 2 508 517
+function wire-tag! 2 515 524
 params b c
 locals k
  alloc 1
- line 512
+ line 519
  loadLocal -1
  push 1
  and
@@ -82790,12 +82816,12 @@ locals k
  jt 1
  label 4
  label 3
- line 512
+ line 519
  push 0
  ret 1
  label 1
  label 2
- line 513
+ line 520
  loadLocal -1
  push 24
  add
@@ -82803,7 +82829,7 @@ locals k
  push 1
  shr
  storeLocal 0
- line 514
+ line 521
  loadLocal 0
  push 0
  lt
@@ -82813,49 +82839,49 @@ locals k
  gt
  jf 9
  label 11
- line 514
+ line 521
  push 0
  ret 1
  label 9
  label 10
- line 515
+ line 522
  loadLocal -2
  loadLocal 0
  call sb-putc! 2
  pop
- line 516
+ line 523
  push 1
  ret 1
 end
-function wire-prim! 2 518 524
+function wire-prim! 2 525 531
 params n argc
 locals k s s2 from primReturn:v:/v
  alloc 5
- line 521
+ line 528
  loadLocal -2
  push 284
  eq
  jf 1
- line 521
+ line 528
  pushGlobal wire-buf
  load
  push 0
  eq
  jf 3
- line 521
+ line 528
  pushGlobal wire-buf
  call sb-new 0
  store
  label 3
  label 4
- line 521
+ line 528
  pushGlobal wire-buf
  load
  push 8
  add
  push 0
  store
- line 521
+ line 528
  loadLocal -1
  push 2
  eq
@@ -82880,12 +82906,12 @@ locals k s s2 from primReturn:v:/v
  push 0
  eq
  jf 5
- line 521
+ line 528
  push 0
  ret 1
  label 5
  label 6
- line 521
+ line 528
  pushGlobal wire-buf
  load
  pushGlobal ip-ctx
@@ -82905,32 +82931,32 @@ locals k s s2 from primReturn:v:/v
  push 0
  eq
  jf 7
- line 521
+ line 528
  push 0
  ret 1
  label 7
  label 8
- line 521
+ line 528
  pushGlobal wire-buf
  load
  push 8
  add
  load
  storeLocal 0
- line 521
+ line 528
  loadLocal 0
  push 64
  add
  call gc-ensure! 1
  pop
- line 521
+ line 528
  pushGlobal cls-string
  load
  push 1
  loadLocal 0
  call oop-alloc 3
  storeLocal 1
- line 521
+ line 528
  loadLocal 1
  push 24
  add
@@ -82940,7 +82966,7 @@ locals k s s2 from primReturn:v:/v
  loadLocal 0
  call memcpy 3
  pop
- line 521
+ line 528
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -82956,12 +82982,12 @@ locals k s s2 from primReturn:v:/v
  ret 1
  label 1
  label 2
- line 522
+ line 529
  loadLocal -2
  push 285
  eq
  jf 9
- line 522
+ line 529
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -82975,12 +83001,12 @@ locals k s s2 from primReturn:v:/v
  add
  load
  storeLocal 2
- line 522
+ line 529
  loadLocal -1
  push 2
  eq
  jf 11
- line 522
+ line 529
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -82997,11 +83023,11 @@ locals k s s2 from primReturn:v:/v
  load
  jump 12
  label 11
- line 522
+ line 529
  push 3
  label 12
  storeLocal 3
- line 522
+ line 529
  loadLocal 2
  push 1
  and
@@ -83061,12 +83087,12 @@ locals k s s2 from primReturn:v:/v
  label 21
  label 16
  label 15
- line 522
+ line 529
  push 0
  ret 1
  label 13
  label 14
- line 522
+ line 529
  pushGlobal wd-base
  loadLocal 2
  push 23
@@ -83076,11 +83102,11 @@ locals k s s2 from primReturn:v:/v
  shr
  add
  store
- line 522
+ line 529
  pushGlobal wd-pos
  push 0
  store
- line 522
+ line 529
  pushGlobal wd-end
  loadLocal 2
  push 16
@@ -83095,19 +83121,19 @@ locals k s s2 from primReturn:v:/v
  sub
  sub
  store
- line 522
+ line 529
  pushGlobal wd-count
  push 0
  store
- line 522
+ line 529
  pushGlobal wd-bytes
  push 0
  store
- line 522
+ line 529
  pushGlobal wd-ok
  push 1
  store
- line 522
+ line 529
  push 0
  call wd-scan 1
  push 0
@@ -83120,19 +83146,19 @@ locals k s s2 from primReturn:v:/v
  lt
  jf 23
  label 25
- line 522
+ line 529
  push 0
  ret 1
  label 23
  label 24
- line 522
+ line 529
  pushGlobal wd-bytes
  load
  push 64
  add
  call gc-ensure! 1
  pop
- line 522
+ line 529
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -83146,12 +83172,12 @@ locals k s s2 from primReturn:v:/v
  add
  load
  storeLocal 2
- line 522
+ line 529
  loadLocal -1
  push 2
  eq
  jf 26
- line 522
+ line 529
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -83168,11 +83194,11 @@ locals k s s2 from primReturn:v:/v
  load
  jump 27
  label 26
- line 522
+ line 529
  push 3
  label 27
  storeLocal 3
- line 522
+ line 529
  pushGlobal wd-base
  loadLocal 2
  push 23
@@ -83182,15 +83208,15 @@ locals k s s2 from primReturn:v:/v
  shr
  add
  store
- line 522
+ line 529
  pushGlobal wd-pos
  push 0
  store
- line 522
+ line 529
  pushGlobal wd-ok
  push 1
  store
- line 522
+ line 529
  call wd-build 0
  storeLocal 4
  pushGlobal ip-sp
@@ -83208,21 +83234,21 @@ locals k s s2 from primReturn:v:/v
  ret 1
  label 9
  label 10
- line 523
+ line 530
  pushGlobal prim-unknown
  load
  ret 1
 end
-function weak-prim! 2 525 534
+function weak-prim! 2 532 541
 params n argc
 locals i i2 s old primReturn:v:/v stInt:/n primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/v
  alloc 10
- line 528
+ line 535
  loadLocal -2
  push 286
  eq
  jf 1
- line 528
+ line 535
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -83258,12 +83284,12 @@ locals i i2 s old primReturn:v:/v stInt:/n primReturn:v:/v primReturn:v:/v primR
  ret 1
  label 1
  label 2
- line 529
+ line 536
  loadLocal -2
  push 287
  eq
  jf 3
- line 529
+ line 536
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -83277,7 +83303,7 @@ locals i i2 s old primReturn:v:/v stInt:/n primReturn:v:/v primReturn:v:/v primR
  add
  load
  storeLocal 0
- line 529
+ line 536
  loadLocal 0
  push 1
  and
@@ -83287,7 +83313,7 @@ locals i i2 s old primReturn:v:/v stInt:/n primReturn:v:/v primReturn:v:/v primR
  shr
  call weak-valid? 1
  jf 5
- line 529
+ line 536
  loadLocal 0
  push 1
  shr
@@ -83308,17 +83334,17 @@ locals i i2 s old primReturn:v:/v stInt:/n primReturn:v:/v primReturn:v:/v primR
  ret 1
  label 5
  label 6
- line 529
+ line 536
  push 0
  ret 1
  label 3
  label 4
- line 530
+ line 537
  loadLocal -2
  push 288
  eq
  jf 7
- line 530
+ line 537
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -83332,7 +83358,7 @@ locals i i2 s old primReturn:v:/v stInt:/n primReturn:v:/v primReturn:v:/v primR
  add
  load
  storeLocal 1
- line 530
+ line 537
  loadLocal 1
  push 1
  and
@@ -83342,13 +83368,13 @@ locals i i2 s old primReturn:v:/v stInt:/n primReturn:v:/v primReturn:v:/v primR
  shr
  call weak-valid? 1
  jf 9
- line 530
+ line 537
  loadLocal 1
  push 1
  shr
  call weak-free! 1
  pop
- line 530
+ line 537
  pushGlobal st-nil
  load
  storeLocal 7
@@ -83367,17 +83393,17 @@ locals i i2 s old primReturn:v:/v stInt:/n primReturn:v:/v primReturn:v:/v primR
  ret 1
  label 9
  label 10
- line 530
+ line 537
  push 0
  ret 1
  label 7
  label 8
- line 531
+ line 538
  loadLocal -2
  push 289
  eq
  jf 11
- line 531
+ line 538
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -83391,43 +83417,43 @@ locals i i2 s old primReturn:v:/v stInt:/n primReturn:v:/v primReturn:v:/v primR
  add
  load
  storeLocal 2
- line 531
+ line 538
  pushGlobal weak-sem
  load
  storeLocal 3
- line 531
+ line 538
  loadLocal 2
  push 3
  and
  jf 13
- line 531
+ line 538
  push 0
  ret 1
  label 13
  label 14
- line 531
+ line 538
  pushGlobal weak-sem
  loadLocal 2
  pushGlobal st-nil
  load
  eq
  jf 15
- line 531
+ line 538
  push 0
  jump 16
  label 15
- line 531
+ line 538
  loadLocal 2
  label 16
  store
- line 531
+ line 538
  loadLocal 3
  jf 17
- line 531
+ line 538
  loadLocal 3
  jump 18
  label 17
- line 531
+ line 538
  pushGlobal st-nil
  load
  label 18
@@ -83447,12 +83473,12 @@ locals i i2 s old primReturn:v:/v stInt:/n primReturn:v:/v primReturn:v:/v primR
  ret 1
  label 11
  label 12
- line 532
+ line 539
  loadLocal -2
  push 290
  eq
  jf 19
- line 532
+ line 539
  pushGlobal weak-cleared
  load
  push 1
@@ -83475,51 +83501,51 @@ locals i i2 s old primReturn:v:/v stInt:/n primReturn:v:/v primReturn:v:/v primR
  ret 1
  label 19
  label 20
- line 533
+ line 540
  pushGlobal prim-unknown
  load
  ret 1
 end
-function run-prim10! 2 535 540
+function run-prim10! 2 542 547
 params n argc
 locals r v
  alloc 2
- line 538
+ line 545
  loadLocal -2
  push 280
  eq
  jf 1
- line 538
+ line 545
  call region-enter! 0
  storeLocal 0
- line 538
+ line 545
  push 0
  storeLocal 1
- line 538
+ line 545
  loadLocal -2
  loadLocal -1
  call run-prim10-in! 2
  storeLocal 1
- line 538
+ line 545
  loadLocal 0
  call region-leave! 1
  pop
- line 538
+ line 545
  loadLocal 1
  ret 1
  label 1
  label 2
- line 539
+ line 546
  loadLocal -2
  loadLocal -1
  call run-prim10-in! 2
  ret 1
 end
-function run-prim10-in! 2 541 545
+function run-prim10-in! 2 548 552
 params n argc
 locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b2 e m2 c o2 a2 z items args i bad x src r3 rcv m3 i2 k5 ok mx e2 primReturn:v:/v primReturn:v:/v stInt:/n primReturn:v:/v stInt:/n primReturn:v:/v primReturn:v:/v stInt:/n primReturn:v:/v stInt:/n primReturn:v:/v stInt:/n primReturn:v:/v primReturn:v:/v stInt:/n primReturn:v:/v isVmwStr:/o primReturn:v:/v primReturn:v:/v primReturn:v:/v sbPuts:s:/s sbPuts:s:/s primReturn:v:/v primReturn:v:/v
  alloc 68
- line 544
+ line 551
  loadLocal -2
  jumpTable 301
  jump 20
@@ -83824,24 +83850,24 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  jump 20
  jump 5
  label 20
- line 544
+ line 551
  pushGlobal prim-unknown
  load
  ret 1
  label 1
- line 544
+ line 551
  loadLocal -2
  loadLocal -1
  call weak-prim! 2
  ret 1
  label 2
- line 544
+ line 551
  loadLocal -2
  loadLocal -1
  call step-prim! 2
  ret 1
  label 3
- line 544
+ line 551
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -83855,7 +83881,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  add
  load
  storeLocal 0
- line 544
+ line 551
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -83871,7 +83897,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  add
  load
  storeLocal 1
- line 544
+ line 551
  loadLocal 0
  push 1
  and
@@ -83881,34 +83907,34 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  and
  jt 21
  label 23
- line 544
+ line 551
  push 0
  ret 1
  label 21
  label 22
- line 544
+ line 551
  call sb-new 0
  storeLocal 2
- line 544
+ line 551
  loadLocal 2
  loadLocal 0
  push 1
  shr
  call sb-uint! 2
  pop
- line 544
+ line 551
  loadLocal 2
  push 32
  call sb-putc! 2
  pop
- line 544
+ line 551
  loadLocal 2
  loadLocal 1
  push 1
  shr
  call sb-uint! 2
  pop
- line 544
+ line 551
  loadLocal 2
  load
  loadLocal 2
@@ -83922,7 +83948,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  push 0
  lt
  jf 24
- line 544
+ line 551
  pushGlobal st-nil
  load
  storeLocal 44
@@ -83941,7 +83967,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  ret 1
  label 24
  label 25
- line 544
+ line 551
  push 0
  push 0
  push 0
@@ -83949,20 +83975,20 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  push 20
  sys
  storeLocal 3
- line 544
+ line 551
  loadLocal 3
  push 64
  add
  call gc-ensure! 1
  pop
- line 544
+ line 551
  pushGlobal cls-string
  load
  push 1
  loadLocal 3
  call oop-alloc 3
  storeLocal 4
- line 544
+ line 551
  loadLocal 4
  push 24
  add
@@ -83972,7 +83998,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  push 21
  sys
  pop
- line 544
+ line 551
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -83987,13 +84013,13 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  push 1
  ret 1
  label 4
- line 544
+ line 551
  loadLocal -2
  loadLocal -1
  call wire-prim! 2
  ret 1
  label 5
- line 544
+ line 551
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -84007,7 +84033,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  add
  load
  storeLocal 5
- line 544
+ line 551
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -84023,7 +84049,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  add
  load
  storeLocal 6
- line 544
+ line 551
  loadLocal 5
  push 1
  and
@@ -84034,7 +84060,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  push 91
  eq
  jf 26
- line 544
+ line 551
  call vmw-digest! 0
  storeLocal 46
  loadLocal 46
@@ -84058,7 +84084,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  ret 1
  label 26
  label 27
- line 544
+ line 551
  loadLocal 5
  push 1
  and
@@ -84069,13 +84095,13 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  push 93
  eq
  jf 28
- line 544
+ line 551
  loadLocal -1
  call vmw-snapshot-op! 1
  ret 1
  label 28
  label 29
- line 544
+ line 551
  loadLocal 5
  push 1
  and
@@ -84120,12 +84146,12 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  jt 30
  label 33
  label 32
- line 544
+ line 551
  push 0
  ret 1
  label 30
  label 31
- line 544
+ line 551
  loadLocal 6
  push 24
  add
@@ -84162,7 +84188,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  push 1
  ret 1
  label 6
- line 544
+ line 551
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -84176,7 +84202,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  add
  load
  storeLocal 7
- line 544
+ line 551
  loadLocal 7
  push 3
  and
@@ -84195,12 +84221,12 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  push 0
  label 40
  jt 38
- line 544
+ line 551
  push 0
  ret 1
  label 38
  label 39
- line 544
+ line 551
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -84215,17 +84241,17 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  load
  call vmw-spawn! 1
  storeLocal 8
- line 544
+ line 551
  loadLocal 8
  push 0
  lt
  jf 42
- line 544
+ line 551
  pushGlobal st-nil
  load
  jump 43
  label 42
- line 544
+ line 551
  loadLocal 8
  push 1
  shl
@@ -84247,7 +84273,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  push 1
  ret 1
  label 7
- line 544
+ line 551
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -84261,7 +84287,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  add
  load
  storeLocal 9
- line 544
+ line 551
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -84277,7 +84303,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  add
  load
  storeLocal 10
- line 544
+ line 551
  loadLocal 9
  push 1
  and
@@ -84308,12 +84334,12 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  jt 44
  label 47
  label 46
- line 544
+ line 551
  push 0
  ret 1
  label 44
  label 45
- line 544
+ line 551
  pushGlobal vmw-op-send
  load
  loadLocal 9
@@ -84350,7 +84376,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  push 1
  ret 1
  label 8
- line 544
+ line 551
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -84364,7 +84390,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  add
  load
  storeLocal 11
- line 544
+ line 551
  loadLocal 11
  push 1
  and
@@ -84376,12 +84402,12 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  lt
  jf 50
  label 52
- line 544
+ line 551
  push 0
  ret 1
  label 50
  label 51
- line 544
+ line 551
  pushGlobal vmw-op-recv
  load
  loadLocal 11
@@ -84391,12 +84417,12 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  push 0
  call vmw-sys-id 4
  storeLocal 12
- line 544
+ line 551
  loadLocal 12
  push 0
  lt
  jf 53
- line 544
+ line 551
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -84416,20 +84442,20 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  ret 1
  label 53
  label 54
- line 544
+ line 551
  loadLocal 12
  push 64
  add
  call gc-ensure! 1
  pop
- line 544
+ line 551
  pushGlobal cls-string
  load
  push 1
  loadLocal 12
  call oop-alloc 3
  storeLocal 13
- line 544
+ line 551
  loadLocal 13
  push 24
  add
@@ -84440,7 +84466,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  load
  sys
  pop
- line 544
+ line 551
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -84455,7 +84481,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  push 1
  ret 1
  label 9
- line 544
+ line 551
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -84469,12 +84495,12 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  add
  load
  storeLocal 14
- line 544
+ line 551
  loadLocal -1
  push 2
  eq
  jf 55
- line 544
+ line 551
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -84494,21 +84520,21 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  eq
  jump 56
  label 55
- line 544
+ line 551
  push 0
  label 56
  storeLocal 15
- line 544
+ line 551
  loadLocal 14
  push 1
  and
  jt 57
- line 544
+ line 551
  push 0
  ret 1
  label 57
  label 58
- line 544
+ line 551
  pushGlobal vmw-op-state
  load
  loadLocal 14
@@ -84516,20 +84542,20 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  shr
  loadLocal 15
  jf 59
- line 544
+ line 551
  pushStr 31
  jump 60
  label 59
- line 544
+ line 551
  push 0
  label 60
  loadLocal 15
  jf 61
- line 544
+ line 551
  push 1
  jump 62
  label 61
- line 544
+ line 551
  push 0
  label 62
  call vmw-sys-id 4
@@ -84554,7 +84580,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  push 1
  ret 1
  label 10
- line 544
+ line 551
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -84568,17 +84594,17 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  add
  load
  storeLocal 16
- line 544
+ line 551
  loadLocal 16
  push 1
  and
  jt 63
- line 544
+ line 551
  push 0
  ret 1
  label 63
  label 64
- line 544
+ line 551
  pushGlobal vmw-op-kill
  load
  loadLocal 16
@@ -84608,7 +84634,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  push 1
  ret 1
  label 11
- line 544
+ line 551
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -84622,17 +84648,17 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  add
  load
  storeLocal 17
- line 544
+ line 551
  loadLocal 17
  push 1
  and
  jt 65
- line 544
+ line 551
  push 0
  ret 1
  label 65
  label 66
- line 544
+ line 551
  pushGlobal vmw-op-state
  load
  loadLocal 17
@@ -84642,7 +84668,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  push 0
  call vmw-sys-id 4
  storeLocal 18
- line 544
+ line 551
  loadLocal 18
  push 0
  lt
@@ -84654,7 +84680,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  eq
  jf 67
  label 69
- line 544
+ line 551
  pushGlobal st-nil
  load
  storeLocal 56
@@ -84673,7 +84699,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  ret 1
  label 67
  label 68
- line 544
+ line 551
  push 0
  push 0
  push 0
@@ -84682,20 +84708,20 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  load
  sys
  storeLocal 19
- line 544
+ line 551
  loadLocal 19
  push 64
  add
  call gc-ensure! 1
  pop
- line 544
+ line 551
  pushGlobal cls-string
  load
  push 1
  loadLocal 19
  call oop-alloc 3
  storeLocal 20
- line 544
+ line 551
  loadLocal 20
  push 24
  add
@@ -84706,7 +84732,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  load
  sys
  pop
- line 544
+ line 551
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -84721,7 +84747,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  push 1
  ret 1
  label 12
- line 544
+ line 551
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -84735,7 +84761,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  add
  load
  storeLocal 21
- line 544
+ line 551
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -84751,7 +84777,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  add
  load
  storeLocal 22
- line 544
+ line 551
  loadLocal 21
  push 1
  and
@@ -84773,40 +84799,40 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  jt 70
  label 73
  label 72
- line 544
+ line 551
  push 0
  ret 1
  label 70
  label 71
- line 544
+ line 551
  call sb-new 0
  storeLocal 23
- line 544
+ line 551
  loadLocal 23
  loadLocal 21
  push 1
  shr
  call sb-int! 2
  pop
- line 544
+ line 551
  loadLocal 23
  push 32
  call sb-putc! 2
  pop
- line 544
+ line 551
  loadLocal 22
  pushGlobal st-nil
  load
  eq
  jf 74
- line 544
+ line 551
  loadLocal 23
  push 45
  call sb-putc! 2
  pop
  jump 75
  label 74
- line 544
+ line 551
  loadLocal 23
  loadLocal 22
  push 1
@@ -84814,7 +84840,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  call sb-int! 2
  pop
  label 75
- line 544
+ line 551
  loadLocal 23
  load
  loadLocal 23
@@ -84847,11 +84873,11 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  push 1
  ret 1
  label 13
- line 544
+ line 551
  pushGlobal vmw-sealed
  push 1
  store
- line 544
+ line 551
  pushGlobal st-true
  load
  storeLocal 59
@@ -84869,7 +84895,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  push 1
  ret 1
  label 14
- line 544
+ line 551
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -84901,7 +84927,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  push 0
  label 78
  jf 76
- line 544
+ line 551
  push 65536
  push 64
  pushGlobal ip-ctx
@@ -84925,7 +84951,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  add
  call gc-ensure! 1
  pop
- line 544
+ line 551
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -84941,12 +84967,12 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  call oop-cstr 1
  call parse-doit-source 1
  storeLocal 24
- line 544
+ line 551
  loadLocal 24
  push 0
  eq
  jf 80
- line 544
+ line 551
  pushGlobal pe-line
  load
  pushGlobal pe-msg
@@ -84968,7 +84994,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  ret 1
  label 80
  label 81
- line 544
+ line 551
  pushGlobal cls-undefined
  load
  loadLocal 24
@@ -84981,12 +85007,12 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  load
  call compile-doit-for! 3
  storeLocal 25
- line 544
+ line 551
  loadLocal 25
  push 0
  eq
  jf 82
- line 544
+ line 551
  pushGlobal cg-err-line
  load
  pushGlobal cg-msg
@@ -85008,7 +85034,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  ret 1
  label 82
  label 83
- line 544
+ line 551
  loadLocal 25
  push 8
  pushGlobal ip-ctx
@@ -85025,7 +85051,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  load
  call oop-at-put! 3
  pop
- line 544
+ line 551
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -85041,11 +85067,11 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  ret 1
  label 76
  label 77
- line 544
+ line 551
  push 0
  ret 1
  label 15
- line 544
+ line 551
  pushGlobal heap-ptr
  load
  push 1
@@ -85067,7 +85093,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  push 1
  ret 1
  label 16
- line 544
+ line 551
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -85081,25 +85107,25 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  add
  load
  storeLocal 26
- line 544
+ line 551
  loadLocal 26
  push 11
  eq
  jf 84
- line 544
+ line 551
  trap 5
- line 544
+ line 551
  push 0
  ret 1
  label 84
  label 85
- line 544
+ line 551
  trap 4
- line 544
+ line 551
  push 0
  ret 1
  label 17
- line 544
+ line 551
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -85113,7 +85139,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  add
  load
  storeLocal 27
- line 544
+ line 551
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -85129,7 +85155,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  add
  load
  storeLocal 28
- line 544
+ line 551
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -85145,7 +85171,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  add
  load
  storeLocal 29
- line 544
+ line 551
  loadLocal 27
  push 3
  and
@@ -85203,31 +85229,31 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  label 92
  label 91
  label 88
- line 544
+ line 551
  push 0
  ret 1
  label 86
  label 87
- line 544
+ line 551
  call sb-new 0
  storeLocal 30
- line 544
+ line 551
  call sb-new 0
  storeLocal 31
- line 544
+ line 551
  push 0
  storeLocal 32
- line 544
+ line 551
  push 0
  storeLocal 33
- line 544
+ line 551
  loadLocal 30
  loadLocal 29
  push 1
  shr
  call sb-int! 2
  pop
- line 544
+ line 551
  label 97
  loadLocal 32
  loadLocal 28
@@ -85238,7 +85264,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  shr
  lt
  jf 98
- line 544
+ line 551
  loadLocal 28
  loadLocal 32
  push 3
@@ -85248,7 +85274,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  add
  load
  storeLocal 34
- line 544
+ line 551
  loadLocal 34
  push 3
  and
@@ -85295,20 +85321,20 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  load
  eq
  jf 99
- line 544
+ line 551
  loadLocal 34
  call oop-cstr 1
  call kernel-source 1
  storeLocal 35
- line 544
+ line 551
  loadLocal 35
  jf 107
- line 544
+ line 551
  loadLocal 30
  push 0
  call sb-putc! 2
  pop
- line 544
+ line 551
  loadLocal 34
  call oop-cstr 1
  storeLocal 64
@@ -85318,12 +85344,12 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  strLen
  call sb-putn! 3
  pop
- line 544
+ line 551
  loadLocal 30
  push 0
  call sb-putc! 2
  pop
- line 544
+ line 551
  loadLocal 30
  loadLocal 35
  loadLocal 35
@@ -85332,13 +85358,13 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  pop
  jump 108
  label 107
- line 544
+ line 551
  push 1
  storeLocal 33
  label 108
  jump 100
  label 99
- line 544
+ line 551
  loadLocal 34
  push 3
  and
@@ -85357,17 +85383,17 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  push 0
  label 111
  jf 109
- line 544
+ line 551
  loadLocal 30
  push 0
  call sb-putc! 2
  pop
- line 544
+ line 551
  loadLocal 30
  push 0
  call sb-putc! 2
  pop
- line 544
+ line 551
  loadLocal 30
  loadLocal 34
  push 24
@@ -85382,19 +85408,19 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  pop
  jump 110
  label 109
- line 544
+ line 551
  push 1
  storeLocal 33
  label 110
  label 100
- line 544
+ line 551
  loadLocal 32
  push 1
  add
  storeLocal 32
  jump 97
  label 98
- line 544
+ line 551
  pushStr 667265736820
  storeLocal 65
  loadLocal 31
@@ -85403,7 +85429,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  strLen
  call sb-putn! 3
  pop
- line 544
+ line 551
  loadLocal 31
  loadLocal 27
  push 24
@@ -85416,15 +85442,15 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  shr
  call sb-putn! 3
  pop
- line 544
+ line 551
  loadLocal 33
  jf 113
- line 544
+ line 551
  push 0
  ret 1
  label 113
  label 114
- line 544
+ line 551
  loadLocal 31
  load
  loadLocal 31
@@ -85441,17 +85467,17 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  load
  sys
  storeLocal 36
- line 544
+ line 551
  loadLocal 36
  push 0
  lt
  jf 115
- line 544
+ line 551
  pushGlobal st-nil
  load
  jump 116
  label 115
- line 544
+ line 551
  loadLocal 36
  push 1
  shl
@@ -85473,7 +85499,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  push 1
  ret 1
  label 18
- line 544
+ line 551
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -85489,7 +85515,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  add
  load
  storeLocal 37
- line 544
+ line 551
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -85503,7 +85529,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  add
  load
  storeLocal 38
- line 544
+ line 551
  loadLocal 37
  push 1
  and
@@ -85542,15 +85568,15 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  jt 117
  label 120
  label 119
- line 544
+ line 551
  push 0
  ret 1
  label 117
  label 118
- line 544
+ line 551
  push 0
  storeLocal 39
- line 544
+ line 551
  loadLocal 37
  push 16
  add
@@ -85558,15 +85584,15 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  push 8
  shr
  storeLocal 40
- line 544
+ line 551
  push 1
  storeLocal 41
- line 544
+ line 551
  loadLocal 38
  push 1
  shr
  storeLocal 42
- line 544
+ line 551
  label 125
  loadLocal 41
  jf 126
@@ -85574,7 +85600,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  loadLocal 40
  lt
  jf 126
- line 544
+ line 551
  loadLocal 37
  loadLocal 39
  push 3
@@ -85584,7 +85610,7 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  add
  load
  storeLocal 43
- line 544
+ line 551
  loadLocal 43
  push 1
  and
@@ -85628,27 +85654,27 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  jf 127
  label 130
  label 129
- line 544
+ line 551
  push 0
  storeLocal 41
  label 127
  label 128
- line 544
+ line 551
  loadLocal 39
  push 1
  add
  storeLocal 39
  jump 125
  label 126
- line 544
+ line 551
  loadLocal 41
  jf 135
- line 544
+ line 551
  pushGlobal st-true
  load
  jump 136
  label 135
- line 544
+ line 551
  pushGlobal st-false
  load
  label 136
@@ -85670,19 +85696,19 @@ locals a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b
  push 0
  ret 1
 end
-function SysRtWorld>>isImm: 1 546 550
+function SysRtWorld>>isImm: 1 553 557
 params o
 locals
- line 549
+ line 556
  loadLocal -1
  push 3
  and
  ret 1
 end
-function SysRtWorld>>oopFmt: 1 551 555
+function SysRtWorld>>oopFmt: 1 558 562
 params o
 locals
- line 554
+ line 561
  loadLocal -1
  push 16
  add
@@ -85691,10 +85717,10 @@ locals
  and
  ret 1
 end
-function SysRtWorld>>oopAt:i: 2 556 561
+function SysRtWorld>>oopAt:i: 2 563 568
 params o i
 locals
- line 560
+ line 567
  loadLocal -2
  loadLocal -1
  push 3
@@ -85705,46 +85731,46 @@ locals
  load
  ret 1
 end
-function SysRtWorld>>stBool: 1 562 566
+function SysRtWorld>>stBool: 1 569 573
 params b
 locals
- line 565
+ line 572
  loadLocal -1
  jf 1
- line 565
+ line 572
  pushGlobal st-true
  load
  jump 2
  label 1
- line 565
+ line 572
  pushGlobal st-false
  load
  label 2
  ret 1
 end
-function SysRtWorld>>isPtr: 1 567 571
+function SysRtWorld>>isPtr: 1 574 578
 params o
 locals
- line 570
+ line 577
  loadLocal -1
  push 3
  and
  not
  ret 1
 end
-function SysRtWorld>>isInt: 1 572 576
+function SysRtWorld>>isInt: 1 579 583
 params o
 locals
- line 575
+ line 582
  loadLocal -1
  push 1
  and
  ret 1
 end
-function SysRtWorld>>oopByteAt:i: 2 577 581
+function SysRtWorld>>oopByteAt:i: 2 584 588
 params o i
 locals
- line 580
+ line 587
  loadLocal -2
  push 24
  add
@@ -85753,10 +85779,10 @@ locals
  load8
  ret 1
 end
-function SysRtWorld>>ctxAtPut:i:v: 3 582 588
+function SysRtWorld>>ctxAtPut:i:v: 3 589 595
 params o i v
 locals
- line 587
+ line 594
  loadLocal -3
  loadLocal -2
  push 3
@@ -85769,36 +85795,36 @@ locals
  push 0
  ret 1
 end
-function SysRtWorld>>max:b: 2 589 592
+function SysRtWorld>>max:b: 2 596 599
 params a b
 locals
- line 591
+ line 598
  loadLocal -2
  loadLocal -1
  gt
  jf 1
- line 591
+ line 598
  loadLocal -2
  jump 2
  label 1
- line 591
+ line 598
  loadLocal -1
  label 2
  ret 1
 end
-function SysRtWorld>>intVal: 1 593 597
+function SysRtWorld>>intVal: 1 600 604
 params o
 locals
- line 596
+ line 603
  loadLocal -1
  push 1
  shr
  ret 1
 end
-function SysRtWorld>>arg:i: 2 598 602
+function SysRtWorld>>arg:i: 2 605 609
 params argc i
 locals
- line 601
+ line 608
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -85817,10 +85843,10 @@ locals
  load
  ret 1
 end
-function SysRtWorld>>argSlot:i: 2 603 606
+function SysRtWorld>>argSlot:i: 2 610 613
 params argc i
 locals
- line 605
+ line 612
  pushGlobal ip-sp
  load
  loadLocal -2
@@ -85831,10 +85857,10 @@ locals
  sub
  ret 1
 end
-function SysRtWorld>>push: 1 607 611
+function SysRtWorld>>push: 1 614 618
 params v
 locals
- line 609
+ line 616
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -85846,7 +85872,7 @@ locals
  add
  loadLocal -1
  store
- line 610
+ line 617
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -85856,10 +85882,10 @@ locals
  push 0
  ret 1
 end
-function SysRtWorld>>oopSize: 1 612 616
+function SysRtWorld>>oopSize: 1 619 623
 params o
 locals
- line 615
+ line 622
  loadLocal -1
  push 16
  add
@@ -85868,27 +85894,27 @@ locals
  shr
  ret 1
 end
-function SysRtWorld>>min:b: 2 617 620
+function SysRtWorld>>min:b: 2 624 627
 params a b
 locals
- line 619
+ line 626
  loadLocal -2
  loadLocal -1
  lt
  jf 1
- line 619
+ line 626
  loadLocal -2
  jump 2
  label 1
- line 619
+ line 626
  loadLocal -1
  label 2
  ret 1
 end
-function SysRtWorld>>isFloat: 1 621 625
+function SysRtWorld>>isFloat: 1 628 632
 params o
 locals
- line 624
+ line 631
  loadLocal -1
  push 7
  and
@@ -85896,44 +85922,44 @@ locals
  eq
  ret 1
 end
-function SysRtWorld>>oopClass: 1 626 631
+function SysRtWorld>>oopClass: 1 633 638
 params o
 locals
- line 630
+ line 637
  loadLocal -1
  push 3
  and
  push 0
  eq
  jf 1
- line 630
+ line 637
  loadLocal -1
  load
  jump 2
  label 1
- line 630
+ line 637
  loadLocal -1
  push 1
  and
  push 1
  eq
  jf 3
- line 630
+ line 637
  pushGlobal cls-smallint
  load
  jump 4
  label 3
- line 630
+ line 637
  pushGlobal cls-smallfloat
  load
  label 4
  label 2
  ret 1
 end
-function SysRtWorld>>oopByteAtPut:i:v: 3 632 636
+function SysRtWorld>>oopByteAtPut:i:v: 3 639 643
 params o i v
 locals
- line 635
+ line 642
  loadLocal -3
  push 24
  add
@@ -85944,10 +85970,10 @@ locals
  push 0
  ret 1
 end
-function SysRtWorld>>stInt: 1 637 641
+function SysRtWorld>>stInt: 1 644 648
 params n
 locals
- line 640
+ line 647
  loadLocal -1
  push 1
  shl
@@ -85955,10 +85981,10 @@ locals
  or
  ret 1
 end
-function SysRtWorld>>primReturn:v: 2 642 648
+function SysRtWorld>>primReturn:v: 2 649 655
 params argc v
 locals
- line 645
+ line 652
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -85967,19 +85993,19 @@ locals
  add
  sub
  store
- line 646
+ line 653
  loadLocal -1
  call SysRtWorld>>push: 1
  pop
- line 647
+ line 654
  push 1
  ret 1
 end
-function vmw-serve-raw! 0 654 660
+function vmw-serve-raw! 0 661 667
 params
 locals n req k text
  alloc 4
- line 657
+ line 664
  push 0
  push 0
  push 0
@@ -85987,13 +86013,13 @@ locals n req k text
  push 82
  sys
  pop
- line 658
+ line 665
  push 19
  pushFn vmw-on-msg
  setHandler
- line 659
+ line 666
  label 1
- line 659
+ line 666
  pushGlobal vmw-op-recv
  load
  push 0
@@ -86001,24 +86027,24 @@ locals n req k text
  push 0
  call vmw-sys-id 4
  storeLocal 0
- line 659
+ line 666
  loadLocal 0
  push 0
  lt
  jf 3
- line 659
+ line 666
  push -1
  idleQuiet
  pop
  jump 4
  label 3
- line 659
+ line 666
  loadLocal 0
  push 1
  add
  call xmalloc 1
  storeLocal 1
- line 659
+ line 666
  loadLocal 1
  loadLocal 0
  push 0
@@ -86027,82 +86053,82 @@ locals n req k text
  load
  sys
  pop
- line 659
+ line 666
  loadLocal 1
  loadLocal 0
  add
  push 0
  store8
- line 659
+ line 666
  pushGlobal vmw-out
  load
  push 8
  add
  push 0
  store
- line 659
+ line 666
  loadLocal 1
  load8
  storeLocal 2
- line 659
+ line 666
  loadLocal 1
  push 1
  add
  storeLocal 3
- line 659
+ line 666
  loadLocal 2
  push 101
  eq
  jf 5
- line 659
+ line 666
  loadLocal 3
  call vmw-eval! 1
  pop
  jump 6
  label 5
- line 659
+ line 666
  loadLocal 2
  push 111
  eq
  jf 7
- line 659
+ line 666
  loadLocal 3
  call vmw-eval-object! 1
  pop
  jump 8
  label 7
- line 659
+ line 666
  loadLocal 2
  push 108
  eq
  jf 9
- line 659
+ line 666
  pushGlobal vmw-sealed
  load
  jf 11
- line 659
+ line 666
  pushStr 636f6e74656e657572207363656c6cc3a9203a206368617267656d656e74207265667573c3a9
  call vmw-send-error! 1
  pop
  jump 12
  label 11
- line 659
+ line 666
  loadLocal 3
  call vmw-load! 1
  pop
  label 12
  jump 10
  label 9
- line 659
+ line 666
  loadLocal 2
  push 115
  eq
  jf 13
- line 659
+ line 666
  pushGlobal vmw-sealed
  push 1
  store
- line 659
+ line 666
  pushGlobal st-true
  load
  pushGlobal st-nil
@@ -86111,22 +86137,22 @@ locals n req k text
  pop
  jump 14
  label 13
- line 659
+ line 666
  loadLocal 2
  push 113
  eq
  jf 15
- line 659
+ line 666
  pushGlobal vmw-lisp-mark
  pushGlobal heap-ptr
  load
  store
- line 659
+ line 666
  pushGlobal vmw-lisp-quota
  loadLocal 3
  call atoi-dec 1
  store
- line 659
+ line 666
  pushGlobal st-true
  load
  pushGlobal st-nil
@@ -86135,7 +86161,7 @@ locals n req k text
  pop
  jump 16
  label 15
- line 659
+ line 666
  pushStr 64656d616e646520696e76616c696465
  call vmw-send-error! 1
  pop
@@ -86144,7 +86170,7 @@ locals n req k text
  label 10
  label 8
  label 6
- line 659
+ line 666
  label 4
  jump 1
  label 2
@@ -153788,7 +153814,7 @@ locals
  ret 1
 end
 module SysRtAsm
-source 31654
+source 32306
 SysModule subclass: SysRtAsm [
   "Émetteur direct du JIT des méthodes (épique #299, étape 10f) : le texte d'une traduction
    (st/31-stjit.lisp, SysRtJit : une fonction stjit-fN, sous-ensemble fixe de formes) est lu,
@@ -153997,12 +154023,24 @@ SysModule subclass: SysRtAsm [
     self global: 'cls-block' at: (Lisp addressOf: 'cls-block').
     ^Tab
   ]
-  "valeur du jeton courant dans la table, ou -1"
+  "valeur du jeton courant dans la table, ou -1 ; une fonction redéfinie à chaud depuis la table
+   (dépendants d un invariant rompu : le profileur recompile stjit-send!) a son ancienne entrée
+   changée en saut vers la nouvelle : le service appelle la nouvelle, l émetteur direct aussi"
   SysRtAsm class >> lookup [
-    | s |
+    | s v b |
     s := self slotOf: TokP n: TokN.
     (Memory at: s) = 0 ifTrue: [^-1].
-    ^Memory at: s + 16
+    v := Memory at: s + 16.
+    (v bitAnd: 3) = 0 ifFalse: [^v].
+    b := SysRtBase rsbNew.
+    SysRtBase sbInt: b n: (v quo: 4).
+    SysRtBase sbPutc: b c: 32.
+    SysRtBase sbInt: b n: 1.
+    (Sys op: 62 p1: (SysRtBase sbStr: b) l1: (SysRtBase sbLen: b) p2: 0 l2: 0) = 1 ifFalse: [^v].
+    b := SysRtBase ralloc: 24.
+    Sys op: 21 p1: b l1: 24 p2: 0 l2: 0.
+    (Memory at: b) = 44 ifTrue: [^(Memory at: b + 8) * 4].
+    ^v
   ]
   "code du jeton s'il est un mot des formes, sinon 0"
   SysRtAsm class >> wordCode [
@@ -155852,43 +155890,125 @@ locals fn:at:/str fn:at:/a fn:at:/str fn:at:/a fn:at:/str fn:at:/a fn:at:/str fn
  load
  ret 1
 end
-function SysRtAsm>>lookup 0 210 215
+function SysRtAsm>>lookup 0 212 227
 params
-locals s
- alloc 1
- line 212
+locals s v b
+ alloc 3
+ line 214
  pushCell SysRtAsm.TokP
  load
  pushCell SysRtAsm.TokN
  load
  call SysRtAsm>>slotOf:n: 2
  storeLocal 0
- line 213
+ line 215
  loadLocal 0
  load
  push 0
  eq
  jf 1
- line 213
+ line 215
  push -1
  ret 1
  label 1
  label 2
- line 214
+ line 216
  loadLocal 0
  push 16
  add
  load
+ storeLocal 1
+ line 217
+ loadLocal 1
+ push 3
+ and
+ push 0
+ eq
+ jt 3
+ line 217
+ loadLocal 1
+ ret 1
+ label 3
+ label 4
+ line 218
+ call rsb-new 0
+ storeLocal 2
+ line 219
+ loadLocal 2
+ loadLocal 1
+ push 4
+ div
+ call sb-int! 2
+ pop
+ line 220
+ loadLocal 2
+ push 32
+ call sb-putc! 2
+ pop
+ line 221
+ loadLocal 2
+ push 1
+ call sb-int! 2
+ pop
+ line 222
+ loadLocal 2
+ load
+ loadLocal 2
+ push 8
+ add
+ load
+ push 0
+ push 0
+ push 62
+ sys
+ push 1
+ eq
+ jt 5
+ line 222
+ loadLocal 1
+ ret 1
+ label 5
+ label 6
+ line 223
+ push 24
+ call ralloc 1
+ storeLocal 2
+ line 224
+ loadLocal 2
+ push 24
+ push 0
+ push 0
+ push 21
+ sys
+ pop
+ line 225
+ loadLocal 2
+ load
+ push 44
+ eq
+ jf 7
+ line 225
+ loadLocal 2
+ push 8
+ add
+ load
+ push 4
+ mul
+ ret 1
+ label 7
+ label 8
+ line 226
+ loadLocal 1
  ret 1
 end
-function SysRtAsm>>wordCode 0 217 222
+function SysRtAsm>>wordCode 0 229 234
 params
 locals v
  alloc 1
- line 219
+ line 231
  call SysRtAsm>>lookup 0
  storeLocal 0
- line 220
+ line 232
  loadLocal 0
  push 0
  gte
@@ -155899,33 +156019,33 @@ locals v
  push 2
  eq
  jf 1
- line 220
+ line 232
  loadLocal 0
  push 2
  shr
  ret 1
  label 1
  label 2
- line 221
+ line 233
  push 0
  ret 1
 end
-function SysRtAsm>>skip 0 224 231
+function SysRtAsm>>skip 0 236 243
 params
 locals p c
  alloc 2
- line 226
+ line 238
  pushCell SysRtAsm.Src
  load
  pushCell SysRtAsm.Pos
  load
  add
  storeLocal 0
- line 227
+ line 239
  loadLocal 0
  load8
  storeLocal 1
- line 228
+ line 240
  label 1
  loadLocal 1
  push 32
@@ -155935,36 +156055,36 @@ locals p c
  push 0
  gt
  jf 2
- line 228
+ line 240
  loadLocal 0
  push 1
  add
  storeLocal 0
- line 228
+ line 240
  loadLocal 0
  load8
  storeLocal 1
  jump 1
  label 2
- line 229
+ line 241
  pushCell SysRtAsm.Pos
  loadLocal 0
  pushCell SysRtAsm.Src
  load
  sub
  store
- line 230
+ line 242
  loadLocal 1
  ret 1
 end
-function SysRtAsm>>token 0 232 242
+function SysRtAsm>>token 0 244 254
 params
 locals p c
  alloc 2
- line 234
+ line 246
  call SysRtAsm>>skip 0
  pop
- line 235
+ line 247
  pushCell SysRtAsm.TokP
  pushCell SysRtAsm.Src
  load
@@ -155972,15 +156092,15 @@ locals p c
  load
  add
  store
- line 236
+ line 248
  pushCell SysRtAsm.TokP
  load
  storeLocal 0
- line 237
+ line 249
  loadLocal 0
  load8
  storeLocal 1
- line 238
+ line 250
  label 1
  loadLocal 1
  push 41
@@ -155995,139 +156115,139 @@ locals p c
  lt
  jf 2
  label 3
- line 238
+ line 250
  loadLocal 0
  push 1
  add
  storeLocal 0
- line 238
+ line 250
  loadLocal 0
  load8
  storeLocal 1
  jump 1
  label 2
- line 239
+ line 251
  pushCell SysRtAsm.TokN
  loadLocal 0
  pushCell SysRtAsm.TokP
  load
  sub
  store
- line 240
+ line 252
  pushCell SysRtAsm.Pos
  loadLocal 0
  pushCell SysRtAsm.Src
  load
  sub
  store
- line 241
+ line 253
  pushCell SysRtAsm.TokN
  load
  ret 1
 end
-function SysRtAsm>>open 0 243 247
+function SysRtAsm>>open 0 255 259
 params
 locals
- line 244
+ line 256
  call SysRtAsm>>skip 0
  push 40
  eq
  jt 1
- line 244
+ line 256
  call SysRtAsm>>fail 0
  ret 1
  label 1
  label 2
- line 245
+ line 257
  pushCell SysRtAsm.Pos
  pushCell SysRtAsm.Pos
  load
  push 1
  add
  store
- line 246
+ line 258
  push 0
  ret 1
 end
-function SysRtAsm>>close 0 248 252
+function SysRtAsm>>close 0 260 264
 params
 locals
- line 249
+ line 261
  call SysRtAsm>>skip 0
  push 41
  eq
  jt 1
- line 249
+ line 261
  call SysRtAsm>>fail 0
  ret 1
  label 1
  label 2
- line 250
+ line 262
  pushCell SysRtAsm.Pos
  pushCell SysRtAsm.Pos
  load
  push 1
  add
  store
- line 251
+ line 263
  push 0
  ret 1
 end
-function SysRtAsm>>isClosing 0 253 257
+function SysRtAsm>>isClosing 0 265 269
 params
 locals c
  alloc 1
- line 255
+ line 267
  call SysRtAsm>>skip 0
  storeLocal 0
- line 256
+ line 268
  loadLocal 0
  push 41
  eq
  dup
  jt 1
  pop
- line 256
+ line 268
  loadLocal 0
  push 0
  eq
  label 1
  ret 1
 end
-function SysRtAsm>>expr 0 258 266
+function SysRtAsm>>expr 0 270 278
 params
 locals c
  alloc 1
- line 260
+ line 272
  pushCell SysRtAsm.Err
  load
  jf 1
- line 260
+ line 272
  push 0
  ret 1
  label 1
  label 2
- line 261
+ line 273
  call SysRtAsm>>skip 0
  storeLocal 0
- line 262
+ line 274
  loadLocal 0
  push 40
  eq
  jf 3
- line 262
+ line 274
  pushCell SysRtAsm.Pos
  pushCell SysRtAsm.Pos
  load
  push 1
  add
  store
- line 262
+ line 274
  call SysRtAsm>>form 0
  ret 1
  label 3
  label 4
- line 263
+ line 275
  loadLocal 0
  push 41
  eq
@@ -156137,27 +156257,27 @@ locals c
  eq
  jf 5
  label 7
- line 263
+ line 275
  call SysRtAsm>>fail 0
  ret 1
  label 5
  label 6
- line 264
+ line 276
  call SysRtAsm>>token 0
  pop
- line 265
+ line 277
  call SysRtAsm>>atom 0
  ret 1
 end
-function SysRtAsm>>exprs 0 268 274
+function SysRtAsm>>exprs 0 280 286
 params
 locals mark
  alloc 1
- line 270
+ line 282
  pushCell SysRtAsm.Sp
  load
  storeLocal 0
- line 271
+ line 283
  label 1
  pushCell SysRtAsm.Err
  load
@@ -156166,29 +156286,29 @@ locals mark
  jf 2
  call SysRtAsm>>isClosing 0
  jt 2
- line 271
+ line 283
  call SysRtAsm>>expr 0
  call SysRtAsm>>stkPush: 1
  pop
  jump 1
  label 2
- line 272
+ line 284
  call SysRtAsm>>close 0
  pop
- line 273
+ line 285
  loadLocal 0
  call SysRtAsm>>listFrom: 1
  ret 1
 end
-function SysRtAsm>>isDigit: 1 275 275
+function SysRtAsm>>isDigit: 1 287 287
 params c
 locals
- line 275
+ line 287
  loadLocal -1
  push 48
  gte
  jf 2
- line 275
+ line 287
  loadLocal -1
  push 57
  lte
@@ -156198,17 +156318,17 @@ locals
  label 1
  ret 1
 end
-function SysRtAsm>>atom 0 276 289
+function SysRtAsm>>atom 0 288 301
 params
 locals i n neg c isDigit:/c
  alloc 5
- line 278
+ line 290
  push 0
  storeLocal 0
- line 279
+ line 291
  push 0
  storeLocal 2
- line 280
+ line 292
  pushCell SysRtAsm.TokP
  load
  load8
@@ -156220,15 +156340,15 @@ locals i n neg c isDigit:/c
  push 1
  gt
  jf 1
- line 280
+ line 292
  push 1
  storeLocal 2
- line 280
+ line 292
  push 1
  storeLocal 0
  label 1
  label 2
- line 281
+ line 293
  pushCell SysRtAsm.TokP
  load
  loadLocal 0
@@ -156247,29 +156367,29 @@ locals i n neg c isDigit:/c
  push 0
  label 5
  jt 3
- line 281
+ line 293
  call SysRtAsm>>var 0
  ret 1
  label 3
  label 4
- line 282
+ line 294
  push 0
  storeLocal 1
- line 283
+ line 295
  label 7
  loadLocal 0
  pushCell SysRtAsm.TokN
  load
  lt
  jf 8
- line 284
+ line 296
  pushCell SysRtAsm.TokP
  load
  loadLocal 0
  add
  load8
  storeLocal 3
- line 285
+ line 297
  loadLocal 3
  push 48
  gte
@@ -156282,15 +156402,15 @@ locals i n neg c isDigit:/c
  push 0
  label 11
  jt 9
- line 285
+ line 297
  call SysRtAsm>>fail 0
  ret 1
  label 9
  label 10
- line 286
+ line 298
  loadLocal 2
  jf 13
- line 286
+ line 298
  loadLocal 1
  push 10
  mul
@@ -156300,7 +156420,7 @@ locals i n neg c isDigit:/c
  sub
  jump 14
  label 13
- line 286
+ line 298
  loadLocal 1
  push 10
  mul
@@ -156310,14 +156430,14 @@ locals i n neg c isDigit:/c
  add
  label 14
  storeLocal 1
- line 287
+ line 299
  loadLocal 0
  push 1
  add
  storeLocal 0
  jump 7
  label 8
- line 288
+ line 300
  push 2
  loadLocal 1
  push 0
@@ -156325,31 +156445,31 @@ locals i n neg c isDigit:/c
  call SysRtAsm>>node:a:b:c: 4
  ret 1
 end
-function SysRtAsm>>var 0 292 299
+function SysRtAsm>>var 0 304 311
 params
 locals v
  alloc 1
- line 294
+ line 306
  call SysRtAsm>>lookup 0
  storeLocal 0
- line 295
+ line 307
  loadLocal 0
  push 0
  lt
  jf 1
- line 295
+ line 307
  call SysRtAsm>>fail 0
  ret 1
  label 1
  label 2
- line 296
+ line 308
  loadLocal 0
  push 3
  and
  push 3
  eq
  jf 3
- line 296
+ line 308
  push 9
  push 0
  loadLocal 0
@@ -156360,14 +156480,14 @@ locals v
  ret 1
  label 3
  label 4
- line 297
+ line 309
  loadLocal 0
  push 3
  and
  push 1
  eq
  jf 5
- line 297
+ line 309
  push 9
  push 1
  loadLocal 0
@@ -156378,29 +156498,29 @@ locals v
  ret 1
  label 5
  label 6
- line 298
+ line 310
  call SysRtAsm>>fail 0
  ret 1
 end
-function SysRtAsm>>bind: 1 301 320
+function SysRtAsm>>bind: 1 313 332
 params mark
 locals s r
  alloc 2
- line 303
+ line 315
  pushCell SysRtAsm.TokP
  load
  pushCell SysRtAsm.TokN
  load
  call SysRtAsm>>slotOf:n: 2
  storeLocal 0
- line 305
+ line 317
  label 1
  loadLocal -1
  pushCell SysRtAsm.BN
  load
  lt
  jf 2
- line 306
+ line 318
  pushCell SysRtAsm.Binds
  load
  push 8
@@ -156411,7 +156531,7 @@ locals s r
  loadLocal 0
  eq
  jf 3
- line 306
+ line 318
  loadLocal 0
  push 16
  add
@@ -156421,14 +156541,14 @@ locals s r
  ret 1
  label 3
  label 4
- line 307
+ line 319
  loadLocal -1
  push 4
  add
  storeLocal -1
  jump 1
  label 2
- line 308
+ line 320
  pushCell SysRtAsm.BN
  load
  push 4
@@ -156436,12 +156556,12 @@ locals s r
  push 4096
  gt
  jf 5
- line 308
+ line 320
  call SysRtAsm>>fail 0
  ret 1
  label 5
  label 6
- line 309
+ line 321
  pushCell SysRtAsm.Binds
  load
  push 8
@@ -156451,7 +156571,7 @@ locals s r
  add
  loadLocal 0
  store
- line 310
+ line 322
  pushCell SysRtAsm.Binds
  load
  push 8
@@ -156464,7 +156584,7 @@ locals s r
  loadLocal 0
  load
  store
- line 311
+ line 323
  pushCell SysRtAsm.Binds
  load
  push 8
@@ -156479,7 +156599,7 @@ locals s r
  add
  load
  store
- line 312
+ line 324
  pushCell SysRtAsm.Binds
  load
  push 8
@@ -156494,37 +156614,37 @@ locals s r
  add
  load
  store
- line 313
+ line 325
  pushCell SysRtAsm.BN
  pushCell SysRtAsm.BN
  load
  push 4
  add
  store
- line 314
+ line 326
  pushCell SysRtAsm.NLocals
  load
  storeLocal 1
- line 315
+ line 327
  pushCell SysRtAsm.NLocals
  pushCell SysRtAsm.NLocals
  load
  push 1
  add
  store
- line 316
+ line 328
  loadLocal 0
  pushCell SysRtAsm.TokP
  load
  store
- line 317
+ line 329
  loadLocal 0
  push 8
  add
  pushCell SysRtAsm.TokN
  load
  store
- line 318
+ line 330
  loadLocal 0
  push 16
  add
@@ -156534,29 +156654,29 @@ locals s r
  push 3
  add
  store
- line 319
+ line 331
  loadLocal 1
  ret 1
 end
-function SysRtAsm>>unbindTo: 1 322 331
+function SysRtAsm>>unbindTo: 1 334 343
 params mark
 locals s
  alloc 1
- line 324
+ line 336
  label 1
  pushCell SysRtAsm.BN
  load
  loadLocal -1
  gt
  jf 2
- line 325
+ line 337
  pushCell SysRtAsm.BN
  pushCell SysRtAsm.BN
  load
  push 4
  sub
  store
- line 326
+ line 338
  pushCell SysRtAsm.Binds
  load
  push 8
@@ -156566,7 +156686,7 @@ locals s
  add
  load
  storeLocal 0
- line 327
+ line 339
  loadLocal 0
  pushCell SysRtAsm.Binds
  load
@@ -156579,7 +156699,7 @@ locals s
  add
  load
  store
- line 328
+ line 340
  loadLocal 0
  push 8
  add
@@ -156594,7 +156714,7 @@ locals s
  add
  load
  store
- line 329
+ line 341
  loadLocal 0
  push 16
  add
@@ -156611,45 +156731,45 @@ locals s
  store
  jump 1
  label 2
- line 330
+ line 342
  push 0
  ret 1
 end
-function SysRtAsm>>form 0 333 375
+function SysRtAsm>>form 0 345 387
 params
 locals v k x c t e
  alloc 6
- line 335
+ line 347
  call SysRtAsm>>token 0
  push 0
  eq
  jf 1
- line 335
+ line 347
  call SysRtAsm>>fail 0
  ret 1
  label 1
  label 2
- line 336
+ line 348
  call SysRtAsm>>lookup 0
  storeLocal 0
- line 337
+ line 349
  loadLocal 0
  push 0
  lt
  jf 3
- line 337
+ line 349
  call SysRtAsm>>fail 0
  ret 1
  label 3
  label 4
- line 338
+ line 350
  loadLocal 0
  push 3
  and
  push 0
  eq
  jf 5
- line 338
+ line 350
  push 42
  call SysRtAsm>>exprs 0
  call SysRtAsm>>node:xs: 2
@@ -156660,24 +156780,24 @@ locals v k x c t e
  ret 1
  label 5
  label 6
- line 339
+ line 351
  loadLocal 0
  push 3
  and
  push 2
  eq
  jt 7
- line 339
+ line 351
  call SysRtAsm>>fail 0
  ret 1
  label 7
  label 8
- line 340
+ line 352
  loadLocal 0
  push 2
  shr
  storeLocal 1
- line 341
+ line 353
  loadLocal 1
  push 20
  gte
@@ -156686,7 +156806,7 @@ locals v k x c t e
  push 36
  lte
  jf 9
- line 341
+ line 353
  loadLocal 1
  push 20
  sub
@@ -156694,7 +156814,7 @@ locals v k x c t e
  ret 1
  label 9
  label 10
- line 342
+ line 354
  loadLocal 1
  push 40
  gte
@@ -156703,19 +156823,19 @@ locals v k x c t e
  push 42
  lte
  jf 11
- line 343
+ line 355
  call SysRtAsm>>expr 0
  storeLocal 2
- line 344
+ line 356
  call SysRtAsm>>expr 0
  storeLocal 4
- line 345
+ line 357
  call SysRtAsm>>expr 0
  storeLocal 5
- line 346
+ line 358
  call SysRtAsm>>close 0
  pop
- line 347
+ line 359
  push 20
  loadLocal 1
  push 40
@@ -156724,18 +156844,18 @@ locals v k x c t e
  loadLocal 4
  call SysRtAsm>>node:a:b:c: 4
  storeLocal 3
- line 348
+ line 360
  loadLocal 3
  push 32
  add
  loadLocal 5
  store
- line 349
+ line 361
  loadLocal 3
  ret 1
  label 11
  label 12
- line 350
+ line 362
  loadLocal 1
  jumpTable 16
  jump 29
@@ -156757,20 +156877,20 @@ locals v k x c t e
  label 29
  jump 28
  label 13
- line 351
+ line 363
  call SysRtAsm>>setForm 0
  ret 1
  label 14
- line 352
+ line 364
  call SysRtAsm>>type 0
  storeLocal 4
- line 352
+ line 364
  call SysRtAsm>>expr 0
  storeLocal 2
- line 352
+ line 364
  call SysRtAsm>>close 0
  pop
- line 352
+ line 364
  push 21
  loadLocal 4
  loadLocal 2
@@ -156778,27 +156898,27 @@ locals v k x c t e
  call SysRtAsm>>node:a:b:c: 4
  ret 1
  label 15
- line 354
+ line 366
  call SysRtAsm>>expr 0
  storeLocal 3
- line 355
+ line 367
  call SysRtAsm>>expr 0
  storeLocal 4
- line 356
+ line 368
  call SysRtAsm>>isClosing 0
  jf 30
- line 356
+ line 368
  push 0
  jump 31
  label 30
- line 356
+ line 368
  call SysRtAsm>>expr 0
  label 31
  storeLocal 5
- line 357
+ line 369
  call SysRtAsm>>close 0
  pop
- line 358
+ line 370
  push 12
  loadLocal 3
  loadLocal 4
@@ -156806,25 +156926,25 @@ locals v k x c t e
  call SysRtAsm>>node:a:b:c: 4
  ret 1
  label 16
- line 359
+ line 371
  push 14
  call SysRtAsm>>exprs 0
  call SysRtAsm>>node:xs: 2
  ret 1
  label 17
- line 360
+ line 372
  call SysRtAsm>>type 0
  storeLocal 4
- line 360
+ line 372
  call SysRtAsm>>expr 0
  storeLocal 2
- line 360
+ line 372
  call SysRtAsm>>expr 0
  storeLocal 5
- line 360
+ line 372
  call SysRtAsm>>close 0
  pop
- line 360
+ line 372
  push 22
  loadLocal 4
  loadLocal 2
@@ -156832,21 +156952,21 @@ locals v k x c t e
  call SysRtAsm>>node:a:b:c: 4
  ret 1
  label 18
- line 362
+ line 374
  call SysRtAsm>>isClosing 0
  jf 32
- line 362
+ line 374
  push 0
  jump 33
  label 32
- line 362
+ line 374
  call SysRtAsm>>expr 0
  label 33
  storeLocal 2
- line 363
+ line 375
  call SysRtAsm>>close 0
  pop
- line 364
+ line 376
  push 44
  loadLocal 2
  push 0
@@ -156854,29 +156974,29 @@ locals v k x c t e
  call SysRtAsm>>node:a:b:c: 4
  ret 1
  label 19
- line 365
+ line 377
  call SysRtAsm>>letForm 0
  ret 1
  label 20
- line 366
+ line 378
  push 15
  call SysRtAsm>>exprs 0
  call SysRtAsm>>node:xs: 2
  ret 1
  label 21
- line 367
+ line 379
  push 16
  call SysRtAsm>>exprs 0
  call SysRtAsm>>node:xs: 2
  ret 1
  label 22
- line 368
+ line 380
  call SysRtAsm>>expr 0
  storeLocal 2
- line 368
+ line 380
  call SysRtAsm>>close 0
  pop
- line 368
+ line 380
  push 17
  loadLocal 2
  push 0
@@ -156884,14 +157004,14 @@ locals v k x c t e
  call SysRtAsm>>node:a:b:c: 4
  ret 1
  label 23
- line 369
+ line 381
  call SysRtAsm>>condForm 0
  ret 1
  label 24
- line 370
+ line 382
  call SysRtAsm>>expr 0
  storeLocal 3
- line 370
+ line 382
  push 13
  call SysRtAsm>>exprs 0
  call SysRtAsm>>node:xs: 2
@@ -156899,10 +157019,10 @@ locals v k x c t e
  call SysRtAsm>>set:a: 2
  ret 1
  label 25
- line 371
+ line 383
  call SysRtAsm>>close 0
  pop
- line 371
+ line 383
  push 30
  push 0
  push 0
@@ -156910,10 +157030,10 @@ locals v k x c t e
  call SysRtAsm>>node:a:b:c: 4
  ret 1
  label 26
- line 372
+ line 384
  call SysRtAsm>>close 0
  pop
- line 372
+ line 384
  push 31
  push 0
  push 0
@@ -156921,10 +157041,10 @@ locals v k x c t e
  call SysRtAsm>>node:a:b:c: 4
  ret 1
  label 27
- line 373
+ line 385
  call SysRtAsm>>close 0
  pop
- line 373
+ line 385
  push 41
  pushCell SysRtAsm.Sp
  load
@@ -156934,44 +157054,44 @@ locals v k x c t e
  call SysRtAsm>>set:a: 2
  ret 1
  label 28
- line 374
+ line 386
  call SysRtAsm>>fail 0
  ret 1
 end
-function SysRtAsm>>setForm 0 376 386
+function SysRtAsm>>setForm 0 388 398
 params
 locals i v
  alloc 2
- line 378
+ line 390
  call SysRtAsm>>token 0
  pop
- line 379
+ line 391
  call SysRtAsm>>lookup 0
  storeLocal 0
- line 380
+ line 392
  loadLocal 0
  push 0
  lt
  jf 1
- line 380
+ line 392
  call SysRtAsm>>fail 0
  ret 1
  label 1
  label 2
- line 381
+ line 393
  loadLocal 0
  push 3
  and
  push 3
  eq
  jf 3
- line 381
+ line 393
  call SysRtAsm>>expr 0
  storeLocal 1
- line 381
+ line 393
  call SysRtAsm>>close 0
  pop
- line 381
+ line 393
  push 11
  push 0
  loadLocal 0
@@ -156982,25 +157102,25 @@ locals i v
  ret 1
  label 3
  label 4
- line 382
+ line 394
  loadLocal 0
  push 3
  and
  push 1
  eq
  jt 5
- line 382
+ line 394
  call SysRtAsm>>fail 0
  ret 1
  label 5
  label 6
- line 383
+ line 395
  call SysRtAsm>>expr 0
  storeLocal 1
- line 384
+ line 396
  call SysRtAsm>>close 0
  pop
- line 385
+ line 397
  push 11
  push 1
  loadLocal 0
@@ -157010,15 +157130,15 @@ locals i v
  call SysRtAsm>>node:a:b:c: 4
  ret 1
 end
-function SysRtAsm>>condForm 0 388 411
+function SysRtAsm>>condForm 0 400 423
 params
 locals mark p r k acc n
  alloc 6
- line 390
+ line 402
  pushCell SysRtAsm.Sp
  load
  storeLocal 0
- line 391
+ line 403
  label 1
  pushCell SysRtAsm.Err
  load
@@ -157027,17 +157147,17 @@ locals mark p r k acc n
  jf 2
  call SysRtAsm>>isClosing 0
  jt 2
- line 392
+ line 404
  call SysRtAsm>>open 0
  pop
- line 393
+ line 405
  pushCell SysRtAsm.Pos
  load
  storeLocal 1
- line 394
+ line 406
  push 0
  storeLocal 2
- line 395
+ line 407
  call SysRtAsm>>skip 0
  push 40
  neq
@@ -157052,20 +157172,20 @@ locals mark p r k acc n
  jt 3
  label 6
  label 5
- line 395
+ line 407
  pushCell SysRtAsm.Pos
  loadLocal 1
  store
- line 395
+ line 407
  call SysRtAsm>>expr 0
  storeLocal 2
  label 3
  label 4
- line 396
+ line 408
  loadLocal 2
  call SysRtAsm>>stkPush: 1
  pop
- line 397
+ line 409
  push 14
  call SysRtAsm>>exprs 0
  call SysRtAsm>>node:xs: 2
@@ -157073,19 +157193,19 @@ locals mark p r k acc n
  pop
  jump 1
  label 2
- line 398
+ line 410
  call SysRtAsm>>close 0
  pop
- line 399
+ line 411
  pushCell SysRtAsm.Err
  load
  jf 7
- line 399
+ line 411
  push 0
  ret 1
  label 7
  label 8
- line 400
+ line 412
  pushCell SysRtAsm.Sp
  load
  loadLocal 0
@@ -157093,31 +157213,31 @@ locals mark p r k acc n
  push 1
  shr
  storeLocal 5
- line 401
+ line 413
  loadLocal 5
  push 0
  eq
  jf 9
- line 401
+ line 413
  call SysRtAsm>>fail 0
  ret 1
  label 9
  label 10
- line 402
+ line 414
  loadLocal 5
  push 1
  sub
  storeLocal 3
- line 403
+ line 415
  push 0
  storeLocal 4
- line 404
+ line 416
  label 11
  loadLocal 3
  push 0
  gte
  jf 12
- line 405
+ line 417
  pushCell SysRtAsm.Stk
  load
  push 8
@@ -157130,7 +157250,7 @@ locals mark p r k acc n
  add
  load
  storeLocal 2
- line 406
+ line 418
  pushCell SysRtAsm.Stk
  load
  push 8
@@ -157145,12 +157265,12 @@ locals mark p r k acc n
  add
  load
  storeLocal 1
- line 407
+ line 419
  loadLocal 2
  push 0
  neq
  jf 13
- line 407
+ line 419
  push 12
  loadLocal 2
  loadLocal 1
@@ -157158,37 +157278,37 @@ locals mark p r k acc n
  call SysRtAsm>>node:a:b:c: 4
  jump 14
  label 13
- line 407
+ line 419
  loadLocal 1
  label 14
  storeLocal 4
- line 408
+ line 420
  loadLocal 3
  push 1
  sub
  storeLocal 3
  jump 11
  label 12
- line 409
+ line 421
  pushCell SysRtAsm.Sp
  loadLocal 0
  store
- line 410
+ line 422
  loadLocal 4
  ret 1
 end
-function SysRtAsm>>letForm 0 413 443
+function SysRtAsm>>letForm 0 425 455
 params
 locals mark mark2 nb i body bmark k
  alloc 7
- line 415
+ line 427
  pushCell SysRtAsm.Sp
  load
  storeLocal 0
- line 416
+ line 428
  call SysRtAsm>>open 0
  pop
- line 417
+ line 429
  label 1
  pushCell SysRtAsm.Err
  load
@@ -157197,51 +157317,51 @@ locals mark mark2 nb i body bmark k
  jf 2
  call SysRtAsm>>isClosing 0
  jt 2
- line 418
+ line 430
  call SysRtAsm>>open 0
  pop
- line 419
+ line 431
  call SysRtAsm>>token 0
  push 0
  eq
  jf 3
- line 419
+ line 431
  call SysRtAsm>>fail 0
  pop
  label 3
  label 4
- line 420
+ line 432
  pushCell SysRtAsm.TokP
  load
  call SysRtAsm>>stkPush: 1
  pop
- line 421
+ line 433
  pushCell SysRtAsm.TokN
  load
  call SysRtAsm>>stkPush: 1
  pop
- line 422
+ line 434
  call SysRtAsm>>expr 0
  call SysRtAsm>>stkPush: 1
  pop
- line 423
+ line 435
  call SysRtAsm>>close 0
  pop
  jump 1
  label 2
- line 424
+ line 436
  call SysRtAsm>>close 0
  pop
- line 425
+ line 437
  pushCell SysRtAsm.Err
  load
  jf 5
- line 425
+ line 437
  push 0
  ret 1
  label 5
  label 6
- line 426
+ line 438
  pushCell SysRtAsm.Sp
  load
  loadLocal 0
@@ -157249,24 +157369,24 @@ locals mark mark2 nb i body bmark k
  push 3
  div
  storeLocal 2
- line 427
+ line 439
  pushCell SysRtAsm.BN
  load
  storeLocal 5
- line 428
+ line 440
  pushCell SysRtAsm.Sp
  load
  storeLocal 1
- line 429
+ line 441
  push 0
  storeLocal 3
- line 430
+ line 442
  label 7
  loadLocal 3
  loadLocal 2
  lt
  jf 8
- line 431
+ line 443
  pushCell SysRtAsm.Stk
  load
  push 8
@@ -157278,19 +157398,19 @@ locals mark mark2 nb i body bmark k
  mul
  add
  storeLocal 6
- line 432
+ line 444
  pushCell SysRtAsm.TokP
  loadLocal 6
  load
  store
- line 433
+ line 445
  pushCell SysRtAsm.TokN
  loadLocal 6
  push 8
  add
  load
  store
- line 434
+ line 446
  push 11
  push 0
  loadLocal 5
@@ -157302,27 +157422,27 @@ locals mark mark2 nb i body bmark k
  call SysRtAsm>>node:a:b:c: 4
  call SysRtAsm>>stkPush: 1
  pop
- line 435
+ line 447
  loadLocal 3
  push 1
  add
  storeLocal 3
  jump 7
  label 8
- line 436
+ line 448
  call SysRtAsm>>exprs 0
  storeLocal 4
- line 437
+ line 449
  push 0
  storeLocal 3
- line 438
+ line 450
  label 9
  loadLocal 3
  loadLocal 4
  load
  lt
  jf 10
- line 438
+ line 450
  loadLocal 4
  push 8
  add
@@ -157333,40 +157453,40 @@ locals mark mark2 nb i body bmark k
  load
  call SysRtAsm>>stkPush: 1
  pop
- line 438
+ line 450
  loadLocal 3
  push 1
  add
  storeLocal 3
  jump 9
  label 10
- line 439
+ line 451
  loadLocal 5
  call SysRtAsm>>unbindTo: 1
  pop
- line 440
+ line 452
  loadLocal 1
  call SysRtAsm>>listFrom: 1
  storeLocal 4
- line 441
+ line 453
  pushCell SysRtAsm.Sp
  loadLocal 0
  store
- line 442
+ line 454
  push 14
  loadLocal 4
  call SysRtAsm>>node:xs: 2
  ret 1
 end
-function SysRtAsm>>type 0 445 451
+function SysRtAsm>>type 0 457 463
 params
 locals p
  alloc 1
- line 447
+ line 459
  pushCell SysRtAsm.Pos
  load
  storeLocal 0
- line 448
+ line 460
  call SysRtAsm>>skip 0
  push 40
  neq
@@ -157379,41 +157499,41 @@ locals p
  push 18
  eq
  jf 1
- line 448
+ line 460
  push 1
  ret 1
  label 1
  label 2
- line 449
+ line 461
  pushCell SysRtAsm.Pos
  loadLocal 0
  store
- line 450
+ line 462
  push 6
  ret 1
 end
-function SysRtAsm>>binForm: 1 453 469
+function SysRtAsm>>binForm: 1 465 481
 params op
 locals xs n r j
  alloc 4
- line 455
+ line 467
  call SysRtAsm>>exprs 0
  storeLocal 0
- line 456
+ line 468
  loadLocal 0
  load
  storeLocal 1
- line 457
+ line 469
  loadLocal 1
  push 0
  eq
  jf 1
- line 458
+ line 470
  loadLocal -1
  push 2
  eq
  jf 3
- line 458
+ line 470
  push 2
  push 1
  push 0
@@ -157422,12 +157542,12 @@ locals xs n r j
  ret 1
  label 3
  label 4
- line 459
+ line 471
  loadLocal -1
  push 5
  eq
  jf 5
- line 459
+ line 471
  push 2
  push -1
  push 0
@@ -157436,17 +157556,17 @@ locals xs n r j
  ret 1
  label 5
  label 6
- line 460
+ line 472
  loadLocal -1
  push 1
  eq
  jf 7
- line 460
+ line 472
  call SysRtAsm>>fail 0
  ret 1
  label 7
  label 8
- line 461
+ line 473
  push 2
  push 0
  push 0
@@ -157455,17 +157575,17 @@ locals xs n r j
  ret 1
  label 1
  label 2
- line 462
+ line 474
  loadLocal 1
  push 1
  eq
  jf 9
- line 463
+ line 475
  loadLocal -1
  push 1
  eq
  jf 11
- line 463
+ line 475
  push 18
  loadLocal 0
  push 8
@@ -157477,7 +157597,7 @@ locals xs n r j
  ret 1
  label 11
  label 12
- line 464
+ line 476
  loadLocal 0
  push 8
  add
@@ -157485,22 +157605,22 @@ locals xs n r j
  ret 1
  label 9
  label 10
- line 465
+ line 477
  loadLocal 0
  push 8
  add
  load
  storeLocal 2
- line 466
+ line 478
  push 1
  storeLocal 3
- line 467
+ line 479
  label 13
  loadLocal 3
  loadLocal 1
  lt
  jf 14
- line 467
+ line 479
  push 19
  loadLocal -1
  loadLocal 2
@@ -157514,140 +157634,140 @@ locals xs n r j
  load
  call SysRtAsm>>node:a:b:c: 4
  storeLocal 2
- line 467
+ line 479
  loadLocal 3
  push 1
  add
  storeLocal 3
  jump 13
  label 14
- line 468
+ line 480
  loadLocal 2
  ret 1
 end
-function SysRtAsm>>read 0 471 480
+function SysRtAsm>>read 0 483 492
 params
 locals
- line 472
+ line 484
  call SysRtAsm>>open 0
  pop
- line 473
+ line 485
  call SysRtAsm>>token 0
  pop
- line 474
+ line 486
  call SysRtAsm>>wordCode 0
  push 16
  eq
  jt 1
- line 474
+ line 486
  call SysRtAsm>>fail 0
  ret 1
  label 1
  label 2
- line 475
+ line 487
  call SysRtAsm>>open 0
  pop
- line 476
+ line 488
  call SysRtAsm>>token 0
  pop
- line 477
+ line 489
  call SysRtAsm>>close 0
  pop
- line 478
+ line 490
  pushCell SysRtAsm.Body
  call SysRtAsm>>exprs 0
  store
- line 479
+ line 491
  pushCell SysRtAsm.Body
  load
  ret 1
 end
-function SysRtAsm>>eval:a:b: 3 484 504
+function SysRtAsm>>eval:a:b: 3 496 516
 params op a b
 locals over
  alloc 1
- line 486
+ line 498
  push 0
  storeLocal 0
- line 487
+ line 499
  loadLocal -3
  push 0
  eq
  jf 1
- line 487
+ line 499
  pushCell SysRtAsm.Code
  loadLocal -2
  loadLocal -1
  addOvf
  jf 3
  pop
- line 487
+ line 499
  push 1
  storeLocal 0
- line 487
+ line 499
  push 0
  label 3
  store
- line 487
+ line 499
  loadLocal 0
  push 0
  eq
  ret 1
  label 1
  label 2
- line 488
+ line 500
  loadLocal -3
  push 1
  eq
  jf 4
- line 488
+ line 500
  pushCell SysRtAsm.Code
  loadLocal -2
  loadLocal -1
  subOvf
  jf 6
  pop
- line 488
+ line 500
  push 1
  storeLocal 0
- line 488
+ line 500
  push 0
  label 6
  store
- line 488
+ line 500
  loadLocal 0
  push 0
  eq
  ret 1
  label 4
  label 5
- line 489
+ line 501
  loadLocal -3
  push 2
  eq
  jf 7
- line 489
+ line 501
  pushCell SysRtAsm.Code
  loadLocal -2
  loadLocal -1
  mulOvf
  jf 9
  pop
- line 489
+ line 501
  push 1
  storeLocal 0
- line 489
+ line 501
  push 0
  label 9
  store
- line 489
+ line 501
  loadLocal 0
  push 0
  eq
  ret 1
  label 7
  label 8
- line 490
+ line 502
  loadLocal -3
  push 3
  eq
@@ -157657,7 +157777,7 @@ locals over
  eq
  jf 10
  label 12
- line 491
+ line 503
  loadLocal -1
  push 0
  eq
@@ -157673,83 +157793,83 @@ locals over
  eq
  jf 13
  label 15
- line 491
+ line 503
  push 0
  ret 1
  label 13
  label 14
- line 492
+ line 504
  pushCell SysRtAsm.Code
  loadLocal -3
  push 3
  eq
  jf 16
- line 492
+ line 504
  loadLocal -2
  loadLocal -1
  div
  jump 17
  label 16
- line 492
+ line 504
  loadLocal -2
  loadLocal -1
  mod
  label 17
  store
- line 493
+ line 505
  push 1
  ret 1
  label 10
  label 11
- line 494
+ line 506
  loadLocal -3
  push 5
  eq
  jf 18
- line 494
+ line 506
  pushCell SysRtAsm.Code
  loadLocal -2
  loadLocal -1
  and
  store
- line 494
+ line 506
  push 1
  ret 1
  label 18
  label 19
- line 495
+ line 507
  loadLocal -3
  push 6
  eq
  jf 20
- line 495
+ line 507
  pushCell SysRtAsm.Code
  loadLocal -2
  loadLocal -1
  or
  store
- line 495
+ line 507
  push 1
  ret 1
  label 20
  label 21
- line 496
+ line 508
  loadLocal -3
  push 7
  eq
  jf 22
- line 496
+ line 508
  pushCell SysRtAsm.Code
  loadLocal -2
  loadLocal -1
  xor
  store
- line 496
+ line 508
  push 1
  ret 1
  label 22
  label 23
- line 497
+ line 509
  loadLocal -3
  push 8
  eq
@@ -157764,7 +157884,7 @@ locals over
  jf 24
  label 27
  label 26
- line 498
+ line 510
  loadLocal -1
  push 0
  lt
@@ -157774,47 +157894,47 @@ locals over
  gte
  jf 28
  label 30
- line 498
+ line 510
  push 0
  ret 1
  label 28
  label 29
- line 499
+ line 511
  pushCell SysRtAsm.Code
  loadLocal -3
  push 8
  eq
  jf 31
- line 499
+ line 511
  loadLocal -2
  loadLocal -1
  shl
  jump 32
  label 31
- line 499
+ line 511
  loadLocal -3
  push 9
  eq
  jf 33
- line 499
+ line 511
  loadLocal -2
  loadLocal -1
  shr
  jump 34
  label 33
- line 499
+ line 511
  loadLocal -2
  loadLocal -1
  shru
  label 34
  label 32
  store
- line 500
+ line 512
  push 1
  ret 1
  label 24
  label 25
- line 501
+ line 513
  pushCell SysRtAsm.Code
  loadLocal -3
  push 11
@@ -157874,64 +157994,64 @@ locals over
  label 41
  label 39
  label 37
- line 502
+ line 514
  push 1
  jump 36
  label 35
- line 502
+ line 514
  push 0
  label 36
  store
- line 503
+ line 515
  push 1
  ret 1
 end
-function SysRtAsm>>isNeutral: 1 505 505
+function SysRtAsm>>isNeutral: 1 517 517
 params op
 locals
- line 505
+ line 517
  loadLocal -1
  push 0
  eq
  dup
  jt 1
  pop
- line 505
+ line 517
  loadLocal -1
  push 1
  eq
  dup
  jt 2
  pop
- line 505
+ line 517
  loadLocal -1
  push 6
  eq
  dup
  jt 3
  pop
- line 505
+ line 517
  loadLocal -1
  push 7
  eq
  dup
  jt 4
  pop
- line 505
+ line 517
  loadLocal -1
  push 8
  eq
  dup
  jt 5
  pop
- line 505
+ line 517
  loadLocal -1
  push 9
  eq
  dup
  jt 6
  pop
- line 505
+ line 517
  loadLocal -1
  push 10
  eq
@@ -157943,29 +158063,29 @@ locals
  label 1
  ret 1
 end
-function SysRtAsm>>foldBin: 1 506 528
+function SysRtAsm>>foldBin: 1 518 540
 params e
 locals op x y ia int:/v int:/v int:/v int:/v
  alloc 8
- line 508
+ line 520
  loadLocal -1
  push 8
  add
  load
  storeLocal 0
- line 509
+ line 521
  loadLocal -1
  push 16
  add
  load
  storeLocal 1
- line 510
+ line 522
  loadLocal -1
  push 24
  add
  load
  storeLocal 2
- line 511
+ line 523
  loadLocal 1
  load
  push 2
@@ -157976,7 +158096,7 @@ locals op x y ia int:/v int:/v int:/v int:/v
  push 2
  eq
  jf 1
- line 512
+ line 524
  loadLocal 0
  loadLocal 1
  push 8
@@ -157988,7 +158108,7 @@ locals op x y ia int:/v int:/v int:/v int:/v
  load
  call SysRtAsm>>eval:a:b: 3
  jf 3
- line 512
+ line 524
  pushCell SysRtAsm.Code
  load
  storeLocal 4
@@ -158000,12 +158120,12 @@ locals op x y ia int:/v int:/v int:/v int:/v
  ret 1
  label 3
  label 4
- line 513
+ line 525
  push 0
  ret 1
  label 1
  label 2
- line 514
+ line 526
  loadLocal 2
  push 0
  call SysRtAsm>>isInt:v: 2
@@ -158013,12 +158133,12 @@ locals op x y ia int:/v int:/v int:/v int:/v
  loadLocal 0
  call SysRtAsm>>isNeutral: 1
  jf 5
- line 514
+ line 526
  loadLocal 1
  ret 1
  label 5
  label 6
- line 515
+ line 527
  loadLocal 2
  push 1
  call SysRtAsm>>isInt:v: 2
@@ -158032,12 +158152,12 @@ locals op x y ia int:/v int:/v int:/v int:/v
  eq
  jf 7
  label 9
- line 515
+ line 527
  loadLocal 1
  ret 1
  label 7
  label 8
- line 516
+ line 528
  loadLocal 1
  push 0
  call SysRtAsm>>isInt:v: 2
@@ -158056,12 +158176,12 @@ locals op x y ia int:/v int:/v int:/v int:/v
  jf 10
  label 13
  label 12
- line 516
+ line 528
  loadLocal 2
  ret 1
  label 10
  label 11
- line 517
+ line 529
  loadLocal 1
  push 1
  call SysRtAsm>>isInt:v: 2
@@ -158070,12 +158190,12 @@ locals op x y ia int:/v int:/v int:/v int:/v
  push 2
  eq
  jf 14
- line 517
+ line 529
  loadLocal 2
  ret 1
  label 14
  label 15
- line 518
+ line 530
  loadLocal 1
  load
  push 2
@@ -158085,7 +158205,7 @@ locals op x y ia int:/v int:/v int:/v int:/v
  push 0
  eq
  jf 16
- line 518
+ line 530
  push 19
  push 0
  loadLocal 2
@@ -158103,7 +158223,7 @@ locals op x y ia int:/v int:/v int:/v int:/v
  ret 1
  label 16
  label 17
- line 519
+ line 531
  loadLocal 2
  load
  push 2
@@ -158113,7 +158233,7 @@ locals op x y ia int:/v int:/v int:/v int:/v
  push 1
  eq
  jf 18
- line 520
+ line 532
  loadLocal 2
  push 8
  add
@@ -158123,12 +158243,12 @@ locals op x y ia int:/v int:/v int:/v int:/v
  shl
  eq
  jf 20
- line 520
+ line 532
  push 0
  ret 1
  label 20
  label 21
- line 521
+ line 533
  push 19
  push 0
  loadLocal 1
@@ -158148,7 +158268,7 @@ locals op x y ia int:/v int:/v int:/v int:/v
  ret 1
  label 18
  label 19
- line 522
+ line 534
  loadLocal 1
  load
  push 19
@@ -158170,13 +158290,13 @@ locals op x y ia int:/v int:/v int:/v int:/v
  push 0
  eq
  jf 22
- line 523
+ line 535
  loadLocal 1
  push 24
  add
  load
  storeLocal 3
- line 524
+ line 536
  loadLocal 3
  load
  push 2
@@ -158207,7 +158327,7 @@ locals op x y ia int:/v int:/v int:/v int:/v
  load
  call SysRtAsm>>eval:a:b: 3
  jf 24
- line 525
+ line 537
  push 19
  push 0
  loadLocal 1
@@ -158226,26 +158346,26 @@ locals op x y ia int:/v int:/v int:/v int:/v
  ret 1
  label 24
  label 25
- line 526
+ line 538
  push 0
  ret 1
  label 22
  label 23
- line 527
+ line 539
  push 0
  ret 1
 end
-function SysRtAsm>>foldStep: 1 529 547
+function SysRtAsm>>foldStep: 1 541 559
 params e
 locals a int:/v int:/v int:/v
  alloc 4
- line 531
+ line 543
  loadLocal -1
  push 8
  add
  load
  storeLocal 0
- line 532
+ line 544
  loadLocal -1
  load
  jumpTable 21
@@ -158273,12 +158393,12 @@ locals a int:/v int:/v int:/v
  label 8
  jump 7
  label 1
- line 533
+ line 545
  loadLocal -1
  call SysRtAsm>>foldBin: 1
  ret 1
  label 2
- line 535
+ line 547
  loadLocal -1
  push 16
  add
@@ -158295,7 +158415,7 @@ locals a int:/v int:/v int:/v
  push 2
  eq
  jf 9
- line 536
+ line 548
  loadLocal 0
  loadLocal -1
  push 16
@@ -158313,7 +158433,7 @@ locals a int:/v int:/v int:/v
  load
  call SysRtAsm>>eval:a:b: 3
  jf 11
- line 536
+ line 548
  pushCell SysRtAsm.Code
  load
  storeLocal 1
@@ -158325,7 +158445,7 @@ locals a int:/v int:/v int:/v
  ret 1
  label 11
  label 12
- line 537
+ line 549
  loadLocal -1
  push 32
  add
@@ -158333,11 +158453,11 @@ locals a int:/v int:/v int:/v
  ret 1
  label 9
  label 10
- line 538
+ line 550
  push 0
  ret 1
  label 3
- line 539
+ line 551
  loadLocal 0
  load
  push 2
@@ -158352,7 +158472,7 @@ locals a int:/v int:/v int:/v
  shl
  neq
  jf 13
- line 539
+ line 551
  push 0
  loadLocal 0
  push 8
@@ -158368,17 +158488,17 @@ locals a int:/v int:/v int:/v
  ret 1
  label 13
  label 14
- line 539
+ line 551
  push 0
  ret 1
  label 4
- line 540
+ line 552
  loadLocal 0
  load
  push 2
  eq
  jf 15
- line 540
+ line 552
  loadLocal 0
  push 8
  add
@@ -158386,11 +158506,11 @@ locals a int:/v int:/v int:/v
  push 0
  eq
  jf 17
- line 540
+ line 552
  push 1
  jump 18
  label 17
- line 540
+ line 552
  push 0
  label 18
  storeLocal 3
@@ -158402,16 +158522,16 @@ locals a int:/v int:/v int:/v
  ret 1
  label 15
  label 16
- line 540
+ line 552
  push 0
  ret 1
  label 5
- line 542
+ line 554
  loadLocal 0
  push 0
  call SysRtAsm>>isInt:v: 2
  jf 19
- line 542
+ line 554
  loadLocal -1
  push 24
  add
@@ -158419,7 +158539,7 @@ locals a int:/v int:/v int:/v
  push 0
  neq
  jf 21
- line 542
+ line 554
  loadLocal -1
  push 24
  add
@@ -158427,7 +158547,7 @@ locals a int:/v int:/v int:/v
  ret 1
  label 21
  label 22
- line 542
+ line 554
  push 2
  push 0
  push 0
@@ -158436,13 +158556,13 @@ locals a int:/v int:/v int:/v
  ret 1
  label 19
  label 20
- line 543
+ line 555
  loadLocal 0
  load
  push 2
  eq
  jf 23
- line 543
+ line 555
  loadLocal -1
  push 16
  add
@@ -158450,16 +158570,16 @@ locals a int:/v int:/v int:/v
  ret 1
  label 23
  label 24
- line 544
+ line 556
  push 0
  ret 1
  label 6
- line 545
+ line 557
  loadLocal 0
  push 0
  call SysRtAsm>>isInt:v: 2
  jf 25
- line 545
+ line 557
  push 2
  push 0
  push 0
@@ -158468,29 +158588,29 @@ locals a int:/v int:/v int:/v
  ret 1
  label 25
  label 26
- line 545
+ line 557
  push 0
  ret 1
  label 7
- line 546
+ line 558
  push 0
  ret 1
 end
-function SysRtAsm>>foldAll: 1 548 553
+function SysRtAsm>>foldAll: 1 560 565
 params xs
 locals i
  alloc 1
- line 550
+ line 562
  push 0
  storeLocal 0
- line 551
+ line 563
  label 1
  loadLocal 0
  loadLocal -1
  load
  lt
  jf 2
- line 551
+ line 563
  loadLocal -1
  push 8
  add
@@ -158508,22 +158628,22 @@ locals i
  load
  call SysRtAsm>>fold: 1
  store
- line 551
+ line 563
  loadLocal 0
  push 1
  add
  storeLocal 0
  jump 1
  label 2
- line 552
+ line 564
  loadLocal -1
  ret 1
 end
-function SysRtAsm>>fold: 1 555 580
+function SysRtAsm>>fold: 1 567 592
 params e
 locals new
  alloc 1
- line 557
+ line 569
  loadLocal -1
  load
  jumpTable 45
@@ -158575,7 +158695,7 @@ locals new
  label 11
  jump 10
  label 1
- line 558
+ line 570
  loadLocal -1
  push 24
  add
@@ -158587,7 +158707,7 @@ locals new
  store
  jump 10
  label 2
- line 559
+ line 571
  loadLocal -1
  push 8
  add
@@ -158599,7 +158719,7 @@ locals new
  store
  jump 10
  label 3
- line 560
+ line 572
  loadLocal -1
  push 8
  add
@@ -158607,7 +158727,7 @@ locals new
  push 0
  neq
  jf 12
- line 560
+ line 572
  loadLocal -1
  push 8
  add
@@ -158621,7 +158741,7 @@ locals new
  label 13
  jump 10
  label 4
- line 561
+ line 573
  loadLocal -1
  push 16
  add
@@ -158633,7 +158753,7 @@ locals new
  store
  jump 10
  label 5
- line 563
+ line 575
  loadLocal -1
  push 8
  add
@@ -158643,7 +158763,7 @@ locals new
  load
  call SysRtAsm>>fold: 1
  store
- line 564
+ line 576
  loadLocal -1
  push 16
  add
@@ -158653,7 +158773,7 @@ locals new
  load
  call SysRtAsm>>fold: 1
  store
- line 565
+ line 577
  loadLocal -1
  push 24
  add
@@ -158661,7 +158781,7 @@ locals new
  push 0
  neq
  jf 14
- line 565
+ line 577
  loadLocal -1
  push 24
  add
@@ -158675,7 +158795,7 @@ locals new
  label 15
  jump 10
  label 6
- line 567
+ line 579
  loadLocal -1
  push 8
  add
@@ -158685,7 +158805,7 @@ locals new
  load
  call SysRtAsm>>fold: 1
  store
- line 568
+ line 580
  loadLocal -1
  push 40
  add
@@ -158694,7 +158814,7 @@ locals new
  pop
  jump 10
  label 7
- line 569
+ line 581
  loadLocal -1
  push 40
  add
@@ -158703,7 +158823,7 @@ locals new
  pop
  jump 10
  label 8
- line 571
+ line 583
  loadLocal -1
  push 16
  add
@@ -158713,7 +158833,7 @@ locals new
  load
  call SysRtAsm>>fold: 1
  store
- line 572
+ line 584
  loadLocal -1
  push 24
  add
@@ -158725,7 +158845,7 @@ locals new
  store
  jump 10
  label 9
- line 574
+ line 586
  loadLocal -1
  push 16
  add
@@ -158735,7 +158855,7 @@ locals new
  load
  call SysRtAsm>>fold: 1
  store
- line 575
+ line 587
  loadLocal -1
  push 24
  add
@@ -158745,7 +158865,7 @@ locals new
  load
  call SysRtAsm>>fold: 1
  store
- line 576
+ line 588
  loadLocal -1
  push 32
  add
@@ -158756,36 +158876,36 @@ locals new
  call SysRtAsm>>fold: 1
  store
  label 10
- line 577
+ line 589
  loadLocal -1
  call SysRtAsm>>foldStep: 1
  storeLocal 0
- line 578
+ line 590
  loadLocal 0
  jf 16
- line 578
+ line 590
  loadLocal 0
  call SysRtAsm>>fold: 1
  ret 1
  label 16
  label 17
- line 579
+ line 591
  loadLocal -1
  ret 1
 end
-function SysRtAsm>>here 0 583 583
+function SysRtAsm>>here 0 595 595
 params
 locals
- line 583
+ line 595
  pushCell SysRtAsm.N
  load
  ret 1
 end
-function SysRtAsm>>emit:a:b: 3 584 597
+function SysRtAsm>>emit:a:b: 3 596 609
 params op a b
 locals p q
  alloc 2
- line 586
+ line 598
  push 24
  pushCell SysRtAsm.N
  load
@@ -158796,14 +158916,14 @@ locals p q
  load
  gt
  jf 1
- line 587
+ line 599
  push 2
  pushCell SysRtAsm.Cap
  load
  mul
  call SysRtAsm>>alloc: 1
  storeLocal 1
- line 588
+ line 600
  loadLocal 1
  pushCell SysRtAsm.Code
  load
@@ -158813,11 +158933,11 @@ locals p q
  mul
  call memcpy 3
  pop
- line 589
+ line 601
  pushCell SysRtAsm.Code
  loadLocal 1
  store
- line 590
+ line 602
  pushCell SysRtAsm.Cap
  push 2
  pushCell SysRtAsm.Cap
@@ -158826,7 +158946,7 @@ locals p q
  store
  label 1
  label 2
- line 591
+ line 603
  pushCell SysRtAsm.Code
  load
  push 24
@@ -158835,82 +158955,82 @@ locals p q
  mul
  add
  storeLocal 0
- line 592
+ line 604
  loadLocal 0
  loadLocal -3
  store
- line 593
+ line 605
  loadLocal 0
  push 8
  add
  loadLocal -2
  store
- line 594
+ line 606
  loadLocal 0
  push 16
  add
  loadLocal -1
  store
- line 595
+ line 607
  pushCell SysRtAsm.N
  pushCell SysRtAsm.N
  load
  push 1
  add
  store
- line 596
+ line 608
  push 0
  ret 1
 end
-function SysRtAsm>>emit: 1 598 598
+function SysRtAsm>>emit: 1 610 610
 params op
 locals
- line 598
+ line 610
  loadLocal -1
  push 0
  push 0
  call SysRtAsm>>emit:a:b: 3
  ret 1
 end
-function SysRtAsm>>emit:to: 2 600 600
+function SysRtAsm>>emit:to: 2 612 612
 params op label
 locals
- line 600
+ line 612
  loadLocal -2
  loadLocal -1
  push 0
  call SysRtAsm>>emit:a:b: 3
  ret 1
 end
-function SysRtAsm>>push: 1 601 601
+function SysRtAsm>>push: 1 613 613
 params v
 locals
- line 601
+ line 613
  push 2
  loadLocal -1
  push 0
  call SysRtAsm>>emit:a:b: 3
  ret 1
 end
-function SysRtAsm>>fresh 0 602 611
+function SysRtAsm>>fresh 0 614 623
 params
 locals q
  alloc 1
- line 604
+ line 616
  pushCell SysRtAsm.LabN
  load
  pushCell SysRtAsm.LabCap
  load
  eq
  jf 1
- line 605
+ line 617
  push 16
  pushCell SysRtAsm.LabCap
  load
  mul
  call SysRtAsm>>alloc: 1
  storeLocal 0
- line 606
+ line 618
  loadLocal 0
  pushCell SysRtAsm.Labels
  load
@@ -158920,11 +159040,11 @@ locals q
  mul
  call memcpy 3
  pop
- line 607
+ line 619
  pushCell SysRtAsm.Labels
  loadLocal 0
  store
- line 608
+ line 620
  pushCell SysRtAsm.LabCap
  push 2
  pushCell SysRtAsm.LabCap
@@ -158933,24 +159053,24 @@ locals q
  store
  label 1
  label 2
- line 609
+ line 621
  pushCell SysRtAsm.LabN
  pushCell SysRtAsm.LabN
  load
  push 1
  add
  store
- line 610
+ line 622
  pushCell SysRtAsm.LabN
  load
  push 1
  sub
  ret 1
 end
-function SysRtAsm>>place: 1 612 612
+function SysRtAsm>>place: 1 624 624
 params label
 locals
- line 612
+ line 624
  pushCell SysRtAsm.Labels
  load
  push 8
@@ -158963,96 +159083,96 @@ locals
  push 0
  ret 1
 end
-function SysRtAsm>>binOpcode: 1 614 618
+function SysRtAsm>>binOpcode: 1 626 630
 params op
 locals
- line 615
+ line 627
  loadLocal -1
  push 4
  lte
  jf 1
- line 615
+ line 627
  push 22
  loadLocal -1
  add
  ret 1
  label 1
  label 2
- line 616
+ line 628
  loadLocal -1
  push 7
  lte
  jf 3
- line 616
+ line 628
  push 26
  loadLocal -1
  add
  ret 1
  label 3
  label 4
- line 617
+ line 629
  push 27
  loadLocal -1
  add
  ret 1
 end
-function SysRtAsm>>loadOpcode: 1 619 619
+function SysRtAsm>>loadOpcode: 1 631 631
 params ty
 locals
- line 619
+ line 631
  loadLocal -1
  push 1
  eq
  jf 1
- line 619
+ line 631
  push 53
  ret 1
  label 1
  label 2
- line 619
+ line 631
  push 51
  ret 1
 end
-function SysRtAsm>>storeOpcode: 1 620 620
+function SysRtAsm>>storeOpcode: 1 632 632
 params ty
 locals
- line 620
+ line 632
  loadLocal -1
  push 1
  eq
  jf 1
- line 620
+ line 632
  push 59
  ret 1
  label 1
  label 2
- line 620
+ line 632
  push 52
  ret 1
 end
-function SysRtAsm>>isVoid: 1 621 625
+function SysRtAsm>>isVoid: 1 633 637
 params e
 locals k
  alloc 1
- line 623
+ line 635
  loadLocal -1
  load
  storeLocal 0
- line 624
+ line 636
  loadLocal 0
  push 22
  eq
  dup
  jt 1
  pop
- line 624
+ line 636
  loadLocal 0
  push 30
  eq
  dup
  jt 2
  pop
- line 624
+ line 636
  loadLocal 0
  push 31
  eq
@@ -159060,20 +159180,20 @@ locals k
  label 1
  ret 1
 end
-function SysRtAsm>>genVoid: 1 626 634
+function SysRtAsm>>genVoid: 1 638 646
 params e
 locals k emit:/op
  alloc 2
- line 628
+ line 640
  loadLocal -1
  load
  storeLocal 0
- line 629
+ line 641
  loadLocal 0
  push 30
  eq
  jf 1
- line 629
+ line 641
  push 10
  push 0
  push 0
@@ -159081,12 +159201,12 @@ locals k emit:/op
  ret 1
  label 1
  label 2
- line 630
+ line 642
  loadLocal 0
  push 31
  eq
  jf 3
- line 630
+ line 642
  push 11
  push 0
  push 0
@@ -159094,21 +159214,21 @@ locals k emit:/op
  ret 1
  label 3
  label 4
- line 631
+ line 643
  loadLocal -1
  push 16
  add
  load
  call SysRtAsm>>genExpr: 1
  pop
- line 632
+ line 644
  loadLocal -1
  push 24
  add
  load
  call SysRtAsm>>genExpr: 1
  pop
- line 633
+ line 645
  loadLocal -1
  push 8
  add
@@ -159121,21 +159241,21 @@ locals k emit:/op
  call SysRtAsm>>emit:a:b: 3
  ret 1
 end
-function SysRtAsm>>genEach: 1 635 640
+function SysRtAsm>>genEach: 1 647 652
 params xs
 locals i
  alloc 1
- line 637
+ line 649
  push 0
  storeLocal 0
- line 638
+ line 650
  label 1
  loadLocal 0
  loadLocal -1
  load
  lt
  jf 2
- line 638
+ line 650
  loadLocal -1
  push 8
  add
@@ -159146,32 +159266,32 @@ locals i
  load
  call SysRtAsm>>genEffect: 1
  pop
- line 638
+ line 650
  loadLocal 0
  push 1
  add
  storeLocal 0
  jump 1
  label 2
- line 639
+ line 651
  push 0
  ret 1
 end
-function SysRtAsm>>genAll: 1 641 646
+function SysRtAsm>>genAll: 1 653 658
 params xs
 locals i
  alloc 1
- line 643
+ line 655
  push 0
  storeLocal 0
- line 644
+ line 656
  label 1
  loadLocal 0
  loadLocal -1
  load
  lt
  jf 2
- line 644
+ line 656
  loadLocal -1
  push 8
  add
@@ -159182,31 +159302,31 @@ locals i
  load
  call SysRtAsm>>genExpr: 1
  pop
- line 644
+ line 656
  loadLocal 0
  push 1
  add
  storeLocal 0
  jump 1
  label 2
- line 645
+ line 657
  push 0
  ret 1
 end
-function SysRtAsm>>genSeq: 1 647 654
+function SysRtAsm>>genSeq: 1 659 666
 params xs
 locals i n
  alloc 2
- line 649
+ line 661
  loadLocal -1
  load
  storeLocal 1
- line 650
+ line 662
  loadLocal 1
  push 0
  eq
  jf 1
- line 650
+ line 662
  push 2
  push 0
  push 0
@@ -159214,10 +159334,10 @@ locals i n
  ret 1
  label 1
  label 2
- line 651
+ line 663
  push 0
  storeLocal 0
- line 652
+ line 664
  label 3
  loadLocal 0
  loadLocal 1
@@ -159225,7 +159345,7 @@ locals i n
  sub
  lt
  jf 4
- line 652
+ line 664
  loadLocal -1
  push 8
  add
@@ -159236,14 +159356,14 @@ locals i n
  load
  call SysRtAsm>>genEffect: 1
  pop
- line 652
+ line 664
  loadLocal 0
  push 1
  add
  storeLocal 0
  jump 3
  label 4
- line 653
+ line 665
  loadLocal -1
  push 8
  add
@@ -159257,11 +159377,11 @@ locals i n
  call SysRtAsm>>genExpr: 1
  ret 1
 end
-function SysRtAsm>>genEffect: 1 656 691
+function SysRtAsm>>genEffect: 1 668 703
 params e
 locals end els start push:/v
  alloc 4
- line 658
+ line 670
  loadLocal -1
  load
  jumpTable 32
@@ -159300,11 +159420,11 @@ locals end els start push:/v
  label 8
  jump 7
  label 1
- line 659
+ line 671
  push 0
  ret 1
  label 2
- line 661
+ line 673
  loadLocal -1
  push 8
  add
@@ -159312,14 +159432,14 @@ locals end els start push:/v
  push 0
  eq
  jf 9
- line 661
+ line 673
  loadLocal -1
  push 24
  add
  load
  call SysRtAsm>>genExpr: 1
  pop
- line 661
+ line 673
  push 50
  loadLocal -1
  push 16
@@ -159330,7 +159450,7 @@ locals end els start push:/v
  ret 1
  label 9
  label 10
- line 662
+ line 674
  loadLocal -1
  push 16
  add
@@ -159343,24 +159463,24 @@ locals end els start push:/v
  push 0
  call SysRtAsm>>emit:a:b: 3
  pop
- line 663
+ line 675
  loadLocal -1
  push 24
  add
  load
  call SysRtAsm>>genExpr: 1
  pop
- line 664
+ line 676
  push 52
  push 0
  push 0
  call SysRtAsm>>emit:a:b: 3
  ret 1
  label 3
- line 666
+ line 678
  call SysRtAsm>>fresh 0
  storeLocal 0
- line 667
+ line 679
  loadLocal -1
  push 24
  add
@@ -159368,10 +159488,10 @@ locals end els start push:/v
  push 0
  neq
  jf 11
- line 669
+ line 681
  call SysRtAsm>>fresh 0
  storeLocal 1
- line 670
+ line 682
  loadLocal -1
  push 8
  add
@@ -159379,20 +159499,20 @@ locals end els start push:/v
  loadLocal 1
  call SysRtAsm>>jumpIfFalse:to: 2
  pop
- line 671
+ line 683
  loadLocal -1
  push 16
  add
  load
  call SysRtAsm>>genEffect: 1
  pop
- line 672
+ line 684
  push 44
  loadLocal 0
  push 0
  call SysRtAsm>>emit:a:b: 3
  pop
- line 673
+ line 685
  pushCell SysRtAsm.Labels
  load
  push 8
@@ -159402,7 +159522,7 @@ locals end els start push:/v
  pushCell SysRtAsm.N
  load
  store
- line 674
+ line 686
  loadLocal -1
  push 24
  add
@@ -159411,7 +159531,7 @@ locals end els start push:/v
  pop
  jump 12
  label 11
- line 676
+ line 688
  loadLocal -1
  push 8
  add
@@ -159419,7 +159539,7 @@ locals end els start push:/v
  loadLocal 0
  call SysRtAsm>>jumpIfFalse:to: 2
  pop
- line 677
+ line 689
  loadLocal -1
  push 16
  add
@@ -159427,7 +159547,7 @@ locals end els start push:/v
  call SysRtAsm>>genEffect: 1
  pop
  label 12
- line 678
+ line 690
  pushCell SysRtAsm.Labels
  load
  push 8
@@ -159440,7 +159560,7 @@ locals end els start push:/v
  push 0
  ret 1
  label 4
- line 679
+ line 691
  loadLocal -1
  push 40
  add
@@ -159448,13 +159568,13 @@ locals end els start push:/v
  call SysRtAsm>>genEach: 1
  ret 1
  label 5
- line 681
+ line 693
  call SysRtAsm>>fresh 0
  storeLocal 2
- line 682
+ line 694
  call SysRtAsm>>fresh 0
  storeLocal 0
- line 683
+ line 695
  pushCell SysRtAsm.Labels
  load
  push 8
@@ -159464,7 +159584,7 @@ locals end els start push:/v
  pushCell SysRtAsm.N
  load
  store
- line 684
+ line 696
  loadLocal -1
  push 8
  add
@@ -159472,20 +159592,20 @@ locals end els start push:/v
  loadLocal 0
  call SysRtAsm>>jumpIfFalse:to: 2
  pop
- line 685
+ line 697
  loadLocal -1
  push 40
  add
  load
  call SysRtAsm>>genEach: 1
  pop
- line 686
+ line 698
  push 44
  loadLocal 2
  push 0
  call SysRtAsm>>emit:a:b: 3
  pop
- line 687
+ line 699
  pushCell SysRtAsm.Labels
  load
  push 8
@@ -159498,27 +159618,27 @@ locals end els start push:/v
  push 0
  ret 1
  label 6
- line 688
+ line 700
  loadLocal -1
  call SysRtAsm>>genVoid: 1
  ret 1
  label 7
- line 689
+ line 701
  loadLocal -1
  call SysRtAsm>>genExpr: 1
  pop
- line 690
+ line 702
  push 3
  push 0
  push 0
  call SysRtAsm>>emit:a:b: 3
  ret 1
 end
-function SysRtAsm>>genExpr: 1 692 736
+function SysRtAsm>>genExpr: 1 704 748
 params e
 locals els end push:/v push:/v emit:/op emit:/op emit:/op
  alloc 7
- line 694
+ line 706
  loadLocal -1
  load
  jumpTable 43
@@ -159568,7 +159688,7 @@ locals els end push:/v push:/v emit:/op emit:/op emit:/op
  label 17
  jump 16
  label 1
- line 695
+ line 707
  loadLocal -1
  push 8
  add
@@ -159580,7 +159700,7 @@ locals els end push:/v push:/v emit:/op emit:/op emit:/op
  call SysRtAsm>>emit:a:b: 3
  ret 1
  label 2
- line 697
+ line 709
  loadLocal -1
  push 8
  add
@@ -159588,7 +159708,7 @@ locals els end push:/v push:/v emit:/op emit:/op emit:/op
  push 0
  eq
  jf 18
- line 697
+ line 709
  push 49
  loadLocal -1
  push 16
@@ -159599,7 +159719,7 @@ locals els end push:/v push:/v emit:/op emit:/op emit:/op
  ret 1
  label 18
  label 19
- line 698
+ line 710
  loadLocal -1
  push 16
  add
@@ -159612,31 +159732,31 @@ locals els end push:/v push:/v emit:/op emit:/op emit:/op
  push 0
  call SysRtAsm>>emit:a:b: 3
  pop
- line 699
+ line 711
  push 51
  push 0
  push 0
  call SysRtAsm>>emit:a:b: 3
  ret 1
  label 3
- line 700
+ line 712
  loadLocal -1
  call SysRtAsm>>genEffect: 1
  pop
- line 700
+ line 712
  push 2
  push 0
  push 0
  call SysRtAsm>>emit:a:b: 3
  ret 1
  label 4
- line 702
+ line 714
  call SysRtAsm>>fresh 0
  storeLocal 0
- line 703
+ line 715
  call SysRtAsm>>fresh 0
  storeLocal 1
- line 704
+ line 716
  loadLocal -1
  push 8
  add
@@ -159644,20 +159764,20 @@ locals els end push:/v push:/v emit:/op emit:/op emit:/op
  loadLocal 0
  call SysRtAsm>>jumpIfFalse:to: 2
  pop
- line 705
+ line 717
  loadLocal -1
  push 16
  add
  load
  call SysRtAsm>>genExpr: 1
  pop
- line 706
+ line 718
  push 44
  loadLocal 1
  push 0
  call SysRtAsm>>emit:a:b: 3
  pop
- line 707
+ line 719
  pushCell SysRtAsm.Labels
  load
  push 8
@@ -159667,7 +159787,7 @@ locals els end push:/v push:/v emit:/op emit:/op emit:/op
  pushCell SysRtAsm.N
  load
  store
- line 708
+ line 720
  loadLocal -1
  push 24
  add
@@ -159675,7 +159795,7 @@ locals els end push:/v push:/v emit:/op emit:/op emit:/op
  push 0
  neq
  jf 20
- line 708
+ line 720
  loadLocal -1
  push 24
  add
@@ -159684,14 +159804,14 @@ locals els end push:/v push:/v emit:/op emit:/op emit:/op
  pop
  jump 21
  label 20
- line 708
+ line 720
  push 2
  push 0
  push 0
  call SysRtAsm>>emit:a:b: 3
  pop
  label 21
- line 709
+ line 721
  pushCell SysRtAsm.Labels
  load
  push 8
@@ -159704,7 +159824,7 @@ locals els end push:/v push:/v emit:/op emit:/op emit:/op
  push 0
  ret 1
  label 5
- line 710
+ line 722
  loadLocal -1
  push 40
  add
@@ -159712,7 +159832,7 @@ locals els end push:/v push:/v emit:/op emit:/op emit:/op
  call SysRtAsm>>genSeq: 1
  ret 1
  label 6
- line 711
+ line 723
  loadLocal -1
  push 40
  add
@@ -159721,7 +159841,7 @@ locals els end push:/v push:/v emit:/op emit:/op emit:/op
  call SysRtAsm>>shortCircuit:and: 2
  ret 1
  label 7
- line 712
+ line 724
  loadLocal -1
  push 40
  add
@@ -159730,49 +159850,49 @@ locals els end push:/v push:/v emit:/op emit:/op emit:/op
  call SysRtAsm>>shortCircuit:and: 2
  ret 1
  label 8
- line 713
+ line 725
  loadLocal -1
  push 8
  add
  load
  call SysRtAsm>>genExpr: 1
  pop
- line 713
+ line 725
  push 34
  push 0
  push 0
  call SysRtAsm>>emit:a:b: 3
  ret 1
  label 9
- line 714
+ line 726
  loadLocal -1
  push 8
  add
  load
  call SysRtAsm>>genExpr: 1
  pop
- line 714
+ line 726
  push 27
  push 0
  push 0
  call SysRtAsm>>emit:a:b: 3
  ret 1
  label 10
- line 717
+ line 729
  loadLocal -1
  push 16
  add
  load
  call SysRtAsm>>genExpr: 1
  pop
- line 718
+ line 730
  loadLocal -1
  push 24
  add
  load
  call SysRtAsm>>genExpr: 1
  pop
- line 719
+ line 731
  push 28
  loadLocal -1
  push 8
@@ -159785,29 +159905,29 @@ locals els end push:/v push:/v emit:/op emit:/op emit:/op
  push 0
  call SysRtAsm>>emit:a:b: 3
  pop
- line 720
+ line 732
  call SysRtAsm>>fresh 0
  storeLocal 1
- line 721
+ line 733
  push 46
  loadLocal 1
  push 0
  call SysRtAsm>>emit:a:b: 3
  pop
- line 722
+ line 734
  push 3
  push 0
  push 0
  call SysRtAsm>>emit:a:b: 3
  pop
- line 723
+ line 735
  loadLocal -1
  push 32
  add
  load
  call SysRtAsm>>genExpr: 1
  pop
- line 724
+ line 736
  pushCell SysRtAsm.Labels
  load
  push 8
@@ -159820,21 +159940,21 @@ locals els end push:/v push:/v emit:/op emit:/op emit:/op
  push 0
  ret 1
  label 11
- line 726
+ line 738
  loadLocal -1
  push 16
  add
  load
  call SysRtAsm>>genExpr: 1
  pop
- line 727
+ line 739
  loadLocal -1
  push 24
  add
  load
  call SysRtAsm>>genExpr: 1
  pop
- line 728
+ line 740
  loadLocal -1
  push 8
  add
@@ -159847,14 +159967,14 @@ locals els end push:/v push:/v emit:/op emit:/op emit:/op
  call SysRtAsm>>emit:a:b: 3
  ret 1
  label 12
- line 729
+ line 741
  loadLocal -1
  push 16
  add
  load
  call SysRtAsm>>genExpr: 1
  pop
- line 729
+ line 741
  loadLocal -1
  push 8
  add
@@ -159867,39 +159987,39 @@ locals els end push:/v push:/v emit:/op emit:/op emit:/op
  call SysRtAsm>>emit:a:b: 3
  ret 1
  label 13
- line 730
+ line 742
  loadLocal -1
  call SysRtAsm>>genVoid: 1
  pop
- line 730
+ line 742
  push 2
  push 0
  push 0
  call SysRtAsm>>emit:a:b: 3
  ret 1
  label 14
- line 731
+ line 743
  loadLocal -1
  push 40
  add
  load
  call SysRtAsm>>genAll: 1
  pop
- line 731
+ line 743
  push 93
  push 0
  push 0
  call SysRtAsm>>emit:a:b: 3
  ret 1
  label 15
- line 732
+ line 744
  loadLocal -1
  push 40
  add
  load
  call SysRtAsm>>genAll: 1
  pop
- line 732
+ line 744
  push 74
  loadLocal -1
  push 8
@@ -159913,7 +160033,7 @@ locals els end push:/v push:/v emit:/op emit:/op emit:/op
  call SysRtAsm>>emit:a:b: 3
  ret 1
  label 16
- line 734
+ line 746
  loadLocal -1
  push 8
  add
@@ -159921,7 +160041,7 @@ locals els end push:/v push:/v emit:/op emit:/op emit:/op
  push 0
  neq
  jf 22
- line 734
+ line 746
  loadLocal -1
  push 8
  add
@@ -159930,34 +160050,34 @@ locals els end push:/v push:/v emit:/op emit:/op emit:/op
  pop
  jump 23
  label 22
- line 734
+ line 746
  push 2
  push 0
  push 0
  call SysRtAsm>>emit:a:b: 3
  pop
  label 23
- line 735
+ line 747
  push 75
  push 1
  push 0
  call SysRtAsm>>emit:a:b: 3
  ret 1
 end
-function SysRtAsm>>jumpIfFalse:to: 2 738 760
+function SysRtAsm>>jumpIfFalse:to: 2 750 772
 params c target
 locals k xs i ok n
  alloc 5
- line 740
+ line 752
  loadLocal -2
  load
  storeLocal 0
- line 741
+ line 753
  loadLocal -2
  push 0
  call SysRtAsm>>isInt:v: 2
  jf 1
- line 741
+ line 753
  push 44
  loadLocal -1
  push 0
@@ -159965,22 +160085,22 @@ locals k xs i ok n
  ret 1
  label 1
  label 2
- line 742
+ line 754
  loadLocal 0
  push 2
  eq
  jf 3
- line 742
+ line 754
  push 0
  ret 1
  label 3
  label 4
- line 743
+ line 755
  loadLocal 0
  push 17
  eq
  jf 5
- line 743
+ line 755
  loadLocal -2
  push 8
  add
@@ -159990,28 +160110,28 @@ locals k xs i ok n
  ret 1
  label 5
  label 6
- line 744
+ line 756
  loadLocal 0
  push 15
  eq
  jf 7
- line 745
+ line 757
  loadLocal -2
  push 40
  add
  load
  storeLocal 1
- line 746
+ line 758
  push 0
  storeLocal 2
- line 747
+ line 759
  label 9
  loadLocal 2
  loadLocal 1
  load
  lt
  jf 10
- line 747
+ line 759
  loadLocal 1
  push 8
  add
@@ -160023,39 +160143,39 @@ locals k xs i ok n
  loadLocal -1
  call SysRtAsm>>jumpIfFalse:to: 2
  pop
- line 747
+ line 759
  loadLocal 2
  push 1
  add
  storeLocal 2
  jump 9
  label 10
- line 748
+ line 760
  push 0
  ret 1
  label 7
  label 8
- line 749
+ line 761
  loadLocal 0
  push 16
  eq
  jf 11
- line 750
+ line 762
  loadLocal -2
  push 40
  add
  load
  storeLocal 1
- line 751
+ line 763
  loadLocal 1
  load
  storeLocal 4
- line 752
+ line 764
  loadLocal 4
  push 0
  eq
  jf 13
- line 752
+ line 764
  push 44
  loadLocal -1
  push 0
@@ -160063,13 +160183,13 @@ locals k xs i ok n
  ret 1
  label 13
  label 14
- line 753
+ line 765
  call SysRtAsm>>fresh 0
  storeLocal 3
- line 754
+ line 766
  push 0
  storeLocal 2
- line 755
+ line 767
  label 15
  loadLocal 2
  loadLocal 4
@@ -160077,7 +160197,7 @@ locals k xs i ok n
  sub
  lt
  jf 16
- line 755
+ line 767
  loadLocal 1
  push 8
  add
@@ -160089,14 +160209,14 @@ locals k xs i ok n
  loadLocal 3
  call SysRtAsm>>jumpIfTrue:to: 2
  pop
- line 755
+ line 767
  loadLocal 2
  push 1
  add
  storeLocal 2
  jump 15
  label 16
- line 756
+ line 768
  loadLocal 1
  push 8
  add
@@ -160110,7 +160230,7 @@ locals k xs i ok n
  loadLocal -1
  call SysRtAsm>>jumpIfFalse:to: 2
  pop
- line 757
+ line 769
  pushCell SysRtAsm.Labels
  load
  push 8
@@ -160124,41 +160244,41 @@ locals k xs i ok n
  ret 1
  label 11
  label 12
- line 758
+ line 770
  loadLocal -2
  call SysRtAsm>>genExpr: 1
  pop
- line 759
+ line 771
  push 46
  loadLocal -1
  push 0
  call SysRtAsm>>emit:a:b: 3
  ret 1
 end
-function SysRtAsm>>jumpIfTrue:to: 2 762 784
+function SysRtAsm>>jumpIfTrue:to: 2 774 796
 params c target
 locals k xs i fail n
  alloc 5
- line 764
+ line 776
  loadLocal -2
  load
  storeLocal 0
- line 765
+ line 777
  loadLocal -2
  push 0
  call SysRtAsm>>isInt:v: 2
  jf 1
- line 765
+ line 777
  push 0
  ret 1
  label 1
  label 2
- line 766
+ line 778
  loadLocal 0
  push 2
  eq
  jf 3
- line 766
+ line 778
  push 44
  loadLocal -1
  push 0
@@ -160166,12 +160286,12 @@ locals k xs i fail n
  ret 1
  label 3
  label 4
- line 767
+ line 779
  loadLocal 0
  push 17
  eq
  jf 5
- line 767
+ line 779
  loadLocal -2
  push 8
  add
@@ -160181,28 +160301,28 @@ locals k xs i fail n
  ret 1
  label 5
  label 6
- line 768
+ line 780
  loadLocal 0
  push 16
  eq
  jf 7
- line 769
+ line 781
  loadLocal -2
  push 40
  add
  load
  storeLocal 1
- line 770
+ line 782
  push 0
  storeLocal 2
- line 771
+ line 783
  label 9
  loadLocal 2
  loadLocal 1
  load
  lt
  jf 10
- line 771
+ line 783
  loadLocal 1
  push 8
  add
@@ -160214,39 +160334,39 @@ locals k xs i fail n
  loadLocal -1
  call SysRtAsm>>jumpIfTrue:to: 2
  pop
- line 771
+ line 783
  loadLocal 2
  push 1
  add
  storeLocal 2
  jump 9
  label 10
- line 772
+ line 784
  push 0
  ret 1
  label 7
  label 8
- line 773
+ line 785
  loadLocal 0
  push 15
  eq
  jf 11
- line 774
+ line 786
  loadLocal -2
  push 40
  add
  load
  storeLocal 1
- line 775
+ line 787
  loadLocal 1
  load
  storeLocal 4
- line 776
+ line 788
  loadLocal 4
  push 0
  eq
  jf 13
- line 776
+ line 788
  push 44
  loadLocal -1
  push 0
@@ -160254,13 +160374,13 @@ locals k xs i fail n
  ret 1
  label 13
  label 14
- line 777
+ line 789
  call SysRtAsm>>fresh 0
  storeLocal 3
- line 778
+ line 790
  push 0
  storeLocal 2
- line 779
+ line 791
  label 15
  loadLocal 2
  loadLocal 4
@@ -160268,7 +160388,7 @@ locals k xs i fail n
  sub
  lt
  jf 16
- line 779
+ line 791
  loadLocal 1
  push 8
  add
@@ -160280,14 +160400,14 @@ locals k xs i fail n
  loadLocal 3
  call SysRtAsm>>jumpIfFalse:to: 2
  pop
- line 779
+ line 791
  loadLocal 2
  push 1
  add
  storeLocal 2
  jump 15
  label 16
- line 780
+ line 792
  loadLocal 1
  push 8
  add
@@ -160301,7 +160421,7 @@ locals k xs i fail n
  loadLocal -1
  call SysRtAsm>>jumpIfTrue:to: 2
  pop
- line 781
+ line 793
  pushCell SysRtAsm.Labels
  load
  push 8
@@ -160315,38 +160435,38 @@ locals k xs i fail n
  ret 1
  label 11
  label 12
- line 782
+ line 794
  loadLocal -2
  call SysRtAsm>>genExpr: 1
  pop
- line 783
+ line 795
  push 45
  loadLocal -1
  push 0
  call SysRtAsm>>emit:a:b: 3
  ret 1
 end
-function SysRtAsm>>shortCircuit:and: 2 786 800
+function SysRtAsm>>shortCircuit:and: 2 798 812
 params xs isAnd
 locals n end i push:/v emit:to:/op
  alloc 5
- line 788
+ line 800
  loadLocal -2
  load
  storeLocal 0
- line 789
+ line 801
  loadLocal 0
  push 0
  eq
  jf 1
- line 789
+ line 801
  loadLocal -1
  jf 3
- line 789
+ line 801
  push 1
  jump 4
  label 3
- line 789
+ line 801
  push 0
  label 4
  storeLocal 3
@@ -160357,13 +160477,13 @@ locals n end i push:/v emit:to:/op
  ret 1
  label 1
  label 2
- line 790
+ line 802
  call SysRtAsm>>fresh 0
  storeLocal 1
- line 791
+ line 803
  push 0
  storeLocal 2
- line 792
+ line 804
  label 5
  loadLocal 2
  loadLocal 0
@@ -160371,7 +160491,7 @@ locals n end i push:/v emit:to:/op
  sub
  lt
  jf 6
- line 793
+ line 805
  loadLocal -2
  push 8
  add
@@ -160382,20 +160502,20 @@ locals n end i push:/v emit:to:/op
  load
  call SysRtAsm>>genExpr: 1
  pop
- line 794
+ line 806
  push 4
  push 0
  push 0
  call SysRtAsm>>emit:a:b: 3
  pop
- line 795
+ line 807
  loadLocal -1
  jf 7
- line 795
+ line 807
  push 46
  jump 8
  label 7
- line 795
+ line 807
  push 45
  label 8
  storeLocal 4
@@ -160404,20 +160524,20 @@ locals n end i push:/v emit:to:/op
  push 0
  call SysRtAsm>>emit:a:b: 3
  pop
- line 796
+ line 808
  push 3
  push 0
  push 0
  call SysRtAsm>>emit:a:b: 3
  pop
- line 797
+ line 809
  loadLocal 2
  push 1
  add
  storeLocal 2
  jump 5
  label 6
- line 798
+ line 810
  loadLocal -2
  push 8
  add
@@ -160430,7 +160550,7 @@ locals n end i push:/v emit:to:/op
  load
  call SysRtAsm>>genExpr: 1
  pop
- line 799
+ line 811
  pushCell SysRtAsm.Labels
  load
  push 8
@@ -160443,30 +160563,30 @@ locals n end i push:/v emit:to:/op
  push 0
  ret 1
 end
-function SysRtAsm>>assemble:n:at: 3 803 836
+function SysRtAsm>>assemble:n:at: 3 815 848
 params src n origin
 locals i p op
  alloc 3
- line 805
+ line 817
  call SysRtAsm>>table 0
  pop
- line 806
+ line 818
  pushCell SysRtAsm.Src
  loadLocal -3
  store
- line 807
+ line 819
  pushCell SysRtAsm.Pos
  push 0
  store
- line 808
+ line 820
  pushCell SysRtAsm.End
  loadLocal -2
  store
- line 809
+ line 821
  pushCell SysRtAsm.Err
  push 0
  store
- line 810
+ line 822
  loadLocal -3
  loadLocal -2
  add
@@ -160474,40 +160594,40 @@ locals i p op
  push 0
  eq
  jt 1
- line 810
+ line 822
  push -1
  ret 1
  label 1
  label 2
- line 811
+ line 823
  pushCell SysRtAsm.Heap
  push 0
  store
- line 812
+ line 824
  pushCell SysRtAsm.HeapEnd
  push 0
  store
- line 813
+ line 825
  pushCell SysRtAsm.Sp
  push 0
  store
- line 814
+ line 826
  pushCell SysRtAsm.BN
  push 0
  store
- line 815
+ line 827
  pushCell SysRtAsm.NLocals
  push 0
  store
- line 816
+ line 828
  pushCell SysRtAsm.LabN
  push 0
  store
- line 817
+ line 829
  pushCell SysRtAsm.LabCap
  push 256
  store
- line 818
+ line 830
  pushCell SysRtAsm.Labels
  push 8
  pushCell SysRtAsm.LabCap
@@ -160515,48 +160635,48 @@ locals i p op
  mul
  call SysRtAsm>>alloc: 1
  store
- line 819
+ line 831
  call SysRtAsm>>read 0
  pop
- line 820
+ line 832
  push 0
  call SysRtAsm>>unbindTo: 1
  pop
- line 821
+ line 833
  pushCell SysRtAsm.Err
  load
  jf 3
- line 821
+ line 833
  push -1
  ret 1
  label 3
  label 4
- line 822
+ line 834
  pushCell SysRtAsm.Body
  load
  call SysRtAsm>>foldAll: 1
  pop
- line 823
+ line 835
  pushCell SysRtAsm.N
  push 0
  store
- line 824
+ line 836
  pushCell SysRtAsm.Cap
  push 6144
  store
- line 825
+ line 837
  pushCell SysRtAsm.Code
  pushCell SysRtAsm.Cap
  load
  call SysRtAsm>>alloc: 1
  store
- line 826
+ line 838
  pushCell SysRtAsm.NLocals
  load
  push 0
  gt
  jf 5
- line 826
+ line 838
  push 47
  pushCell SysRtAsm.NLocals
  load
@@ -160565,28 +160685,28 @@ locals i p op
  pop
  label 5
  label 6
- line 827
+ line 839
  pushCell SysRtAsm.Body
  load
  call SysRtAsm>>genSeq: 1
  pop
- line 828
+ line 840
  push 75
  push 1
  push 0
  call SysRtAsm>>emit:a:b: 3
  pop
- line 829
+ line 841
  push 0
  storeLocal 0
- line 830
+ line 842
  label 7
  loadLocal 0
  pushCell SysRtAsm.N
  load
  lt
  jf 8
- line 831
+ line 843
  pushCell SysRtAsm.Code
  load
  push 24
@@ -160594,11 +160714,11 @@ locals i p op
  mul
  add
  storeLocal 1
- line 832
+ line 844
  loadLocal 1
  load
  storeLocal 2
- line 833
+ line 845
  loadLocal 2
  push 44
  eq
@@ -160613,7 +160733,7 @@ locals i p op
  jf 9
  label 12
  label 11
- line 833
+ line 845
  loadLocal 1
  push 8
  add
@@ -160632,26 +160752,26 @@ locals i p op
  store
  label 9
  label 10
- line 834
+ line 846
  loadLocal 0
  push 1
  add
  storeLocal 0
  jump 7
  label 8
- line 835
+ line 847
  pushCell SysRtAsm.N
  load
  ret 1
 end
-function stjit-asm-unit 2 838 849
+function stjit-asm-unit 2 850 861
 params src n
 locals old origin k r
  alloc 4
- line 841
+ line 853
  call region-enter! 0
  storeLocal 0
- line 842
+ line 854
  push 0
  push 0
  push 0
@@ -160659,21 +160779,21 @@ locals old origin k r
  push 63
  sys
  storeLocal 1
- line 843
+ line 855
  loadLocal -2
  loadLocal -1
  loadLocal 1
  call SysRtAsm>>assemble:n:at: 3
  storeLocal 2
- line 844
+ line 856
  push -1
  storeLocal 3
- line 845
+ line 857
  loadLocal 2
  push 0
  gt
  jf 1
- line 845
+ line 857
  pushCell SysRtAsm.Code
  load
  push 24
@@ -160686,11 +160806,11 @@ locals old origin k r
  storeLocal 3
  label 1
  label 2
- line 846
+ line 858
  loadLocal 0
  call region-leave! 1
  pop
- line 847
+ line 859
  loadLocal 3
  push 0
  gte
@@ -160699,55 +160819,55 @@ locals old origin k r
  loadLocal 1
  neq
  jf 3
- line 847
+ line 859
  push -1
  ret 1
  label 3
  label 4
- line 848
+ line 860
  loadLocal 3
  ret 1
 end
-function stjit-asm-check 3 852 871
+function stjit-asm-check 3 864 883
 params src n e
 locals old k r i b
  alloc 5
- line 855
+ line 867
  call region-enter! 0
  storeLocal 0
- line 856
+ line 868
  loadLocal -3
  loadLocal -2
  loadLocal -1
  call SysRtAsm>>assemble:n:at: 3
  storeLocal 1
- line 857
+ line 869
  push -1
  storeLocal 2
- line 858
+ line 870
  loadLocal 1
  push 0
  gt
  jf 1
- line 859
+ line 871
  call rsb-new 0
  storeLocal 4
- line 860
+ line 872
  loadLocal 4
  loadLocal -1
  call sb-int! 2
  pop
- line 861
+ line 873
  loadLocal 4
  push 32
  call sb-putc! 2
  pop
- line 862
+ line 874
  loadLocal 4
  loadLocal 1
  call sb-int! 2
  pop
- line 863
+ line 875
  loadLocal 4
  load
  loadLocal 4
@@ -160761,26 +160881,26 @@ locals old k r i b
  loadLocal 1
  eq
  jf 3
- line 863
+ line 875
  push 1
  jump 4
  label 3
- line 863
+ line 875
  push 0
  label 4
  storeLocal 2
- line 864
+ line 876
  loadLocal 2
  push 1
  eq
  jf 5
- line 865
+ line 877
  push 24
  loadLocal 1
  mul
  call ralloc 1
  storeLocal 4
- line 866
+ line 878
  loadLocal 4
  push 24
  loadLocal 1
@@ -160790,10 +160910,10 @@ locals old k r i b
  push 21
  sys
  pop
- line 867
+ line 879
  push 0
  storeLocal 3
- line 868
+ line 880
  label 7
  loadLocal 3
  push 3
@@ -160801,7 +160921,7 @@ locals old k r i b
  mul
  lt
  jf 8
- line 868
+ line 880
  loadLocal 4
  push 8
  loadLocal 3
@@ -160817,12 +160937,12 @@ locals old k r i b
  load
  eq
  jt 9
- line 868
+ line 880
  push 0
  storeLocal 2
  label 9
  label 10
- line 868
+ line 880
  loadLocal 3
  push 1
  add
@@ -160833,11 +160953,11 @@ locals old k r i b
  label 6
  label 1
  label 2
- line 869
+ line 881
  loadLocal 0
  call region-leave! 1
  pop
- line 870
+ line 882
  loadLocal 2
  ret 1
 end

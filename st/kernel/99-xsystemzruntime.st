@@ -6486,20 +6486,27 @@ Object subclass: SysRuntime [
   SysRtWorld class >> vmwSpawn: opts [
     <lisp: ''vmw-spawn!''>
     <arg: #opts type: ''Oop''>
-    | b shared r |
+    | b shared r h |
     b := SysRtBase sbNew.
     shared := self isVmwOpt: opts w: ''shared''.
-    SysRtBase sbPutn: b p: opts + 24 k: (self oopSize: opts).
-    SysRtBase sbPutc: b c: 32.
-    SysRtBase sbInt: b n: (Lisp at: ''heap-ptr'').
-    SysRtBase sbPutc: b c: 32.
-    SysRtBase sbInt: b n: (Memory heapEnd).
-    SysRtBase sbPutc: b c: 32.
-    SysRtBase sbInt: b n: (Lisp at: ''om-free'').
-    SysRtBase sbPutc: b c: 32.
-    SysRtBase sbInt: b n: (Lisp at: ''om-limit'').
-    (Lisp at: ''ol-free'') < (Lisp at: ''ol-limit'') ifTrue: [SysRtBase sbPutc: b c: 32. SysRtBase sbInt: b n: (Lisp at: ''ol-free''). SysRtBase sbPutc: b c: 32. SysRtBase sbInt: b n: (Lisp at: ''ol-limit'')].
-    Lisp call: ''heap-reserved-skip!'' with: b.
+    "le texte est refait tant que heap-ptr a bougé en l écrivant : un tampon qui grandit après la
+     valeur notée prend un bloc au-delà, que la copie n a pas ; son free dans la copie (en-tête à 0)
+     écrivait avant mfree-heads, dans la dernière chaîne du programme"
+    h := -1.
+    [h = (Lisp at: ''heap-ptr'')] whileFalse: [
+      h := Lisp at: ''heap-ptr''.
+      Lisp call: ''sb-reset!'' with: b.
+      SysRtBase sbPutn: b p: opts + 24 k: (self oopSize: opts).
+      SysRtBase sbPutc: b c: 32.
+      SysRtBase sbInt: b n: h.
+      SysRtBase sbPutc: b c: 32.
+      SysRtBase sbInt: b n: (Memory heapEnd).
+      SysRtBase sbPutc: b c: 32.
+      SysRtBase sbInt: b n: (Lisp at: ''om-free'').
+      SysRtBase sbPutc: b c: 32.
+      SysRtBase sbInt: b n: (Lisp at: ''om-limit'').
+      (Lisp at: ''ol-free'') < (Lisp at: ''ol-limit'') ifTrue: [SysRtBase sbPutc: b c: 32. SysRtBase sbInt: b n: (Lisp at: ''ol-free''). SysRtBase sbPutc: b c: 32. SysRtBase sbInt: b n: (Lisp at: ''ol-limit'')].
+      Lisp call: ''heap-reserved-skip!'' with: b].
     r := Sys op: (Lisp at: ''vmw-op-spawn'') p1: (SysRtBase sbStr: b) l1: (SysRtBase sbLen: b) p2: 0 l2: 0.
     SysRtBase sbFree: b.
     r = 0 ifTrue: [self vmwChildReset. shared ifTrue: [Lisp call: ''gc-share!'']].
@@ -13434,12 +13441,24 @@ stjit-f''.
     self global: ''cls-block'' at: (Lisp addressOf: ''cls-block'').
     ^Tab
   ]
-  "valeur du jeton courant dans la table, ou -1"
+  "valeur du jeton courant dans la table, ou -1 ; une fonction redéfinie à chaud depuis la table
+   (dépendants d un invariant rompu : le profileur recompile stjit-send!) a son ancienne entrée
+   changée en saut vers la nouvelle : le service appelle la nouvelle, l émetteur direct aussi"
   SysRtAsm class >> lookup [
-    | s |
+    | s v b |
     s := self slotOf: TokP n: TokN.
     (Memory at: s) = 0 ifTrue: [^-1].
-    ^Memory at: s + 16
+    v := Memory at: s + 16.
+    (v bitAnd: 3) = 0 ifFalse: [^v].
+    b := SysRtBase rsbNew.
+    SysRtBase sbInt: b n: (v quo: 4).
+    SysRtBase sbPutc: b c: 32.
+    SysRtBase sbInt: b n: 1.
+    (Sys op: 62 p1: (SysRtBase sbStr: b) l1: (SysRtBase sbLen: b) p2: 0 l2: 0) = 1 ifFalse: [^v].
+    b := SysRtBase ralloc: 24.
+    Sys op: 21 p1: b l1: 24 p2: 0 l2: 0.
+    (Memory at: b) = 44 ifTrue: [^(Memory at: b + 8) * 4].
+    ^v
   ]
   "code du jeton s''il est un mot des formes, sinon 0"
   SysRtAsm class >> wordCode [

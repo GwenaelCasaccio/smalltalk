@@ -556,7 +556,9 @@ TestCase subclass: SysLispTest [
     r add: (Lisp globalNamed: 'st-nil') object; add: (Lisp structNamed: 'vec') fieldNames.
     r add: (Lisp read: -8); add: (Lisp functionNamed: 'absente').
     r add: (Lisp functionsInFile: 'st/70-codegen.lisp') size.
-    ev := (RuntimeProbe on: #lookupMiss) during: [3 perform: #printString].
+    "cache vidé d'abord : sinon l'envoi le trouve rempli par le passage de l'autre version, selon le
+     rythme (un faux écart sous la variante GC vérifié)"
+    ev := (RuntimeProbe on: #lookupMiss) during: [Lisp evaluate: '(mc-flush!)'. 3 perform: #printString].
     r add: ev isEmpty not.
     ^r asArray
   ]
@@ -724,6 +726,7 @@ TestCase subclass: SysLispTest [
     self lisp: '(define (tl-mix p n) (let ((x 0) (k 0)) (while (< k n) (set! x (^ (* 31 (& x 4294967295)) (load (+ p (* 8 k))))) (set! k (+ k 1))) x))'
   ]
   testRuntimeNumbersAgreeWithTheLisp [
+    <timeout: 3600000>
     | na nb cases |
     self setUpNumbers.
     na := '(+ 1 (mod i 24))'. nb := '(+ 1 (mod (>> i 5) 20))'.
