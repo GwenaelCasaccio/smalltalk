@@ -1119,3 +1119,5 @@ Découpage de 10g sur #310 (commentaire 7956808385) : 10g-1 évaluation et appel
 - `RuntimeUpdateTest` : `testACompileErrorIsRefused` (un transfert qui ne compile pas, refusé dans l'enfant) et `testTransferAndArguments` remplacent `testALispErrorIsRefused` et `testUnitSourceAndArguments` ;
 - `runtimepatch`, `runtimebrowser` : l'entrée du nom Lisp saute à la nouvelle version (`state` vaut `#patched`), au lieu d'un texte de renvoi ;
 - `runtimeinvariants` (`breaking:`), `kernelunits`, `inventory`, `lispprobes`.
+
+**CI.** Le fuzz `dbindex` (campagne courte) a signalé une « boucle » au-delà de 200 millions d'instructions, que l'entrée minimisée ne refait ni seule ni répétée. Une entrée de cette cible coûte ≈ 137 millions d'instructions, autant sur master. Le budget laissait trop peu de marge pour une étape du GC de l'ancien tas comptée à l'entrée en cours : il passe à 400 millions pour cette cible.

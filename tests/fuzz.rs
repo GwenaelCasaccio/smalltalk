@@ -260,7 +260,10 @@ Eval [
         &[0xff; 9],
     ],
     max_len: 1024,
-    budget: 200_000_000,
+    // une entrée coûte déjà ≈ 137 millions d'instructions (pilote : fichiers recopiés, somme, ouverture
+    // et parcours de la base), une étape du GC de l'ancien tas tombée pendant elle en ajoute : à 200
+    // millions, la campagne courte signalait une « boucle » que l'entrée seule ne refait pas
+    budget: 400_000_000,
 };
 
 const PARSER: Target = Target {
