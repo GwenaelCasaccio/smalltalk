@@ -40860,7 +40860,7 @@ locals p
  ret 1
 end
 module SysRtStats
-source 29352
+source 30339
 SysModule subclass: SysRtStats [
   SysRtStats class >> opstCell: i k: k [
     <lisp: 'opst-cell'>
@@ -41382,6 +41382,18 @@ SysModule subclass: SysRtStats [
     ^Lisp call: 'wb-at!' with: o with: p with: v
   ]
   SysRtStats class >> mJit [ <constant> ^11 ]
+
+  SysRtStats class >> isProfCounting [
+    <lisp: 'prof-counting?'>
+    self invNoProfiler ifTrue: [^0].
+    ^(Lisp at: 'prof-counting')
+  ]
+  SysRtStats class >> runPrim9: n argc: argc [
+    <lisp: 'run-prim9!'>
+    | p c |
+    n caseOf: {[267] -> [p := self arg: argc i: 1. c := self arg: argc i: 2. ((self isInt: p) not or: [((self intVal: p) < 1) or: [(c ~= (Lisp at: 'st-true') and: [c ~= (Lisp at: 'st-false')]) or: [self invNoProfiler and: [c = (Lisp at: 'st-true')]]]]) ifTrue: [^0]. self profStart: (self intVal: p) counts: c = (Lisp at: 'st-true'). ^self primReturn: argc v: (self arg: argc i: 0)]. [268] -> [self profStop. ^self primReturn: argc v: (self arg: argc i: 0)]. [269] -> [(Lisp at: 'prof-nodes') = 0 ifTrue: [^0]. ^self primReturn: argc v: (self profDataArray)]. [270] -> [^self primReturn: argc v: (self stBool: (Lisp at: 'prof-on'))]} otherwise: [^(Lisp at: 'prim-unknown')]
+  ]
+  SysRtStats class >> invNoProfiler [ <inline> <invariant: 'inv-no-profiler'> ^1 ]
 
 ]
 written ip-sp
@@ -45558,6 +45570,504 @@ locals p
  loadLocal 0
  loadLocal -1
  call wb-at! 3
+ ret 1
+end
+function prof-counting? 0 523 527
+params
+locals
+ line 525
+ line 525
+ push 0
+ ret 1
+ line 526
+ pushGlobal prof-counting
+ load
+ ret 1
+end
+function run-prim9! 2 528 532
+params n argc
+locals p c primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/v
+ alloc 6
+ line 531
+ loadLocal -2
+ jumpTable 271
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 1
+ jump 2
+ jump 3
+ jump 4
+ label 6
+ line 531
+ pushGlobal prim-unknown
+ load
+ ret 1
+ label 1
+ line 531
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 0
+ line 531
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 1
+ line 531
+ loadLocal 0
+ push 1
+ and
+ jf 9
+ loadLocal 0
+ push 1
+ shr
+ push 1
+ lt
+ jt 10
+ loadLocal 1
+ pushGlobal st-true
+ load
+ neq
+ jf 12
+ loadLocal 1
+ pushGlobal st-false
+ load
+ neq
+ jt 11
+ label 12
+ loadLocal 1
+ pushGlobal st-true
+ load
+ eq
+ jf 7
+ label 11
+ label 10
+ label 9
+ line 531
+ push 0
+ ret 1
+ label 7
+ label 8
+ line 531
+ loadLocal 0
+ push 1
+ shr
+ loadLocal 1
+ pushGlobal st-true
+ load
+ eq
+ call prof-start! 2
+ pop
+ line 531
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 2
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 2
+ call SysRtStats>>push: 1
+ pop
+ push 1
+ ret 1
+ label 2
+ line 531
+ call prof-stop! 0
+ pop
+ line 531
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 3
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 3
+ call SysRtStats>>push: 1
+ pop
+ push 1
+ ret 1
+ label 3
+ line 531
+ pushGlobal prof-nodes
+ load
+ push 0
+ eq
+ jf 13
+ line 531
+ push 0
+ ret 1
+ label 13
+ label 14
+ line 531
+ call prof-data-array 0
+ storeLocal 4
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 4
+ call SysRtStats>>push: 1
+ pop
+ push 1
+ ret 1
+ label 4
+ line 531
+ pushGlobal prof-on
+ load
+ jf 15
+ pushGlobal st-true
+ load
+ jump 16
+ label 15
+ pushGlobal st-false
+ load
+ label 16
+ storeLocal 5
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 5
+ call SysRtStats>>push: 1
+ pop
+ push 1
+ ret 1
+ label 5
+ push 0
+ ret 1
+end
+function SysRtStats>>invNoProfiler 0 533 533
+params
+locals
+ line 533
+ push 1
  ret 1
 end
 module SysRtFuzz
@@ -85074,7 +85584,7 @@ locals n req k text
  ret 1
 end
 module SysRtSched
-source 47902
+source 50870
 SysModule subclass: SysRtSched [
   SysRtSched class >> procState: p [
     <lisp: 'proc-state'>
@@ -85767,6 +86277,23 @@ SysModule subclass: SysRtSched [
   SysRtSched class >> tickVector [ <constant> ^30 ]
   SysRtSched class >> timerPeriod [ <constant> ^100000 ]
 
+  SysRtSched class >> isStepping [
+    <lisp: 'stepping?'>
+    self invNoStepping ifTrue: [^0].
+    ^(Lisp at: 'step-proc') as: 'Word'
+  ]
+  SysRtSched class >> stepPrim: n argc: argc [
+    <lisp: 'step-prim!'>
+    | b old m c fl f l m2 fl2 |
+    n = 292 ifTrue: [b := self arg: argc i: 1. old := (Lisp at: 'step-block'). (b = (Lisp at: 'st-nil') or: [(self isPtr: b) and: [(self oopClass: b) = (Lisp at: 'cls-block')]]) ifTrue: [Lisp at: 'step-block' put: (b = (Lisp at: 'st-nil') ifTrue: [0] ifFalse: [b]). ^self primReturn: argc v: (old ifTrue: [old] ifFalse: [(Lisp at: 'st-nil')])]. ^0].
+    n = 293 ifTrue: [m := self arg: argc i: 1. c := self arg: argc i: 2. fl := self arg: argc i: 3. f := self arg: argc i: 4. (self invNoStepping or: [((Lisp at: 'ip-proc') = 0) or: [((self isInt: m) not) or: [((self intVal: m) < 1) or: [((self intVal: m) > 3) or: [(self isInt: c) or: [((self oopClass: c) ~= (Lisp at: 'cls-context')) or: [(self isInt: fl) or: [((self oopClass: fl) ~= (Lisp at: 'cls-context')) or: [(self isInt: f) not]]]]]]]]]) ifTrue: [^0]. Lisp at: 'step-proc' put: (Lisp at: 'ip-proc'). Lisp call: 'mc-flush!'. Lisp at: 'step-mode' put: (self intVal: m). Lisp at: 'step-ctx' put: c. Lisp at: 'step-home' put: (self stepHomeOf: c). Lisp at: 'step-depth' put: (self stepDepthOf: ((self intVal: m) = 2 ifTrue: [(Lisp at: 'step-home')] ifFalse: [c])). Lisp at: 'step-line' put: (self stepLineAt: (self oopAt: c i: self cMethod) pc: (self intVal: (self oopAt: c i: self cPc))). Lisp at: 'step-floor' put: (self stepDepthOf: fl). Lisp at: 'step-wait' put: ((self intVal: f) bitAnd: 1). Lisp at: 'step-arrive' put: ((self intVal: f) bitAnd: 2) >> 1. Lisp at: 'step-entered' put: 1. Lisp at: 'step-last' put: 0. ^self primReturn: argc v: (Lisp at: 'st-true')].
+    n = 294 ifTrue: [l := self arg: argc i: 1. m2 := self arg: argc i: 2. fl2 := self arg: argc i: 3. (self invNoStepping or: [((Lisp at: 'ip-proc') = 0) or: [((self isInt: l) not) or: [(self isInt: m2) or: [((self oopClass: m2) ~= (Lisp at: 'cls-method')) or: [(self isInt: fl2) or: [(self oopClass: fl2) ~= (Lisp at: 'cls-context')]]]]]]) ifTrue: [^0]. Lisp at: 'step-proc' put: (Lisp at: 'ip-proc'). Lisp call: 'mc-flush!'. Lisp at: 'step-mode' put: 4. Lisp at: 'step-ctx' put: 0. Lisp at: 'step-target' put: m2. Lisp at: 'step-target-line' put: (self intVal: l). Lisp at: 'step-floor' put: (self stepDepthOf: fl2). Lisp at: 'step-wait' put: 0. Lisp at: 'step-arrive' put: 0. Lisp at: 'step-entered' put: 0. Lisp at: 'step-last' put: 0. ^self primReturn: argc v: (Lisp at: 'st-true')].
+    n = 295 ifTrue: [^self primReturn: argc v: ((Lisp at: 'step-stop-ctx') ifTrue: [(Lisp at: 'step-stop-ctx')] ifFalse: [(Lisp at: 'st-nil')])].
+    n = 296 ifTrue: [Lisp at: 'step-proc' put: 0. Lisp at: 'step-last' put: 0. ^self primReturn: argc v: (self stInt: (Lisp at: 'step-stops'))].
+    ^(Lisp at: 'prim-unknown')
+  ]
+  SysRtSched class >> invNoStepping [ <inline> <invariant: 'inv-no-stepping'> ^1 ]
+
 ]
 written alloc-mark
 written budgets-on
@@ -85801,12 +86328,22 @@ written st-slice-due
 written st-slice-used
 written st-sys-early
 written st-tick-period
+written step-arrive
+written step-block
+written step-ctx
+written step-depth
 written step-entered
+written step-floor
+written step-home
 written step-last
 written step-last-kind
+written step-line
+written step-mode
 written step-proc
 written step-stop-ctx
 written step-stops
+written step-target
+written step-target-line
 written step-wait
 function proc-state 1 2 6
 params p
@@ -94221,6 +94758,694 @@ locals p
  loadLocal 0
  loadLocal -1
  call wb-at! 3
+ ret 1
+end
+function stepping? 0 693 697
+params
+locals
+ line 695
+ line 695
+ push 0
+ ret 1
+ line 696
+ pushGlobal step-proc
+ load
+ ret 1
+end
+function step-prim! 2 698 707
+params n argc
+locals b old m c fl f l m2 fl2 primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/v primReturn:v:/v
+ alloc 14
+ line 701
+ loadLocal -2
+ push 292
+ eq
+ jf 1
+ line 701
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 0
+ line 701
+ pushGlobal step-block
+ load
+ storeLocal 1
+ line 701
+ loadLocal 0
+ pushGlobal st-nil
+ load
+ eq
+ jt 5
+ loadLocal 0
+ push 3
+ and
+ not
+ jf 3
+ loadLocal 0
+ push 3
+ and
+ push 0
+ eq
+ jf 6
+ loadLocal 0
+ load
+ jump 7
+ label 6
+ loadLocal 0
+ push 1
+ and
+ push 1
+ eq
+ jf 8
+ pushGlobal cls-smallint
+ load
+ jump 9
+ label 8
+ pushGlobal cls-smallfloat
+ load
+ label 9
+ label 7
+ pushGlobal cls-block
+ load
+ eq
+ jf 3
+ label 5
+ line 701
+ pushGlobal step-block
+ loadLocal 0
+ pushGlobal st-nil
+ load
+ eq
+ jf 10
+ line 701
+ push 0
+ jump 11
+ label 10
+ line 701
+ loadLocal 0
+ label 11
+ store
+ line 701
+ loadLocal 1
+ jf 12
+ line 701
+ loadLocal 1
+ jump 13
+ label 12
+ line 701
+ pushGlobal st-nil
+ load
+ label 13
+ storeLocal 9
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 9
+ call SysRtSched>>push: 1
+ pop
+ push 1
+ ret 1
+ label 3
+ label 4
+ line 701
+ push 0
+ ret 1
+ label 1
+ label 2
+ line 702
+ loadLocal -2
+ push 293
+ eq
+ jf 14
+ line 702
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 2
+ line 702
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 3
+ line 702
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 2
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 4
+ line 702
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 3
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 5
+ line 702
+ jump 18
+ pushGlobal ip-proc
+ load
+ push 0
+ eq
+ jt 19
+ loadLocal 2
+ push 1
+ and
+ jf 20
+ loadLocal 2
+ push 1
+ shr
+ push 1
+ lt
+ jt 21
+ loadLocal 2
+ push 1
+ shr
+ push 3
+ gt
+ jt 22
+ loadLocal 3
+ push 1
+ and
+ jt 23
+ loadLocal 3
+ push 3
+ and
+ push 0
+ eq
+ jf 25
+ loadLocal 3
+ load
+ jump 26
+ label 25
+ loadLocal 3
+ push 1
+ and
+ push 1
+ eq
+ jf 27
+ pushGlobal cls-smallint
+ load
+ jump 28
+ label 27
+ pushGlobal cls-smallfloat
+ load
+ label 28
+ label 26
+ pushGlobal cls-context
+ load
+ neq
+ jt 24
+ loadLocal 4
+ push 1
+ and
+ jt 29
+ loadLocal 4
+ push 3
+ and
+ push 0
+ eq
+ jf 31
+ loadLocal 4
+ load
+ jump 32
+ label 31
+ loadLocal 4
+ push 1
+ and
+ push 1
+ eq
+ jf 33
+ pushGlobal cls-smallint
+ load
+ jump 34
+ label 33
+ pushGlobal cls-smallfloat
+ load
+ label 34
+ label 32
+ pushGlobal cls-context
+ load
+ neq
+ jt 30
+ loadLocal 5
+ push 1
+ and
+ jt 16
+ label 30
+ label 29
+ label 24
+ label 23
+ label 22
+ label 21
+ label 20
+ label 19
+ label 18
+ line 702
+ push 0
+ ret 1
+ label 16
+ label 17
+ line 702
+ pushGlobal step-proc
+ pushGlobal ip-proc
+ load
+ store
+ line 702
+ call mc-flush! 0
+ pop
+ line 702
+ pushGlobal step-mode
+ loadLocal 2
+ push 1
+ shr
+ store
+ line 702
+ pushGlobal step-ctx
+ loadLocal 3
+ store
+ line 702
+ pushGlobal step-home
+ loadLocal 3
+ call step-home-of 1
+ store
+ line 702
+ pushGlobal step-depth
+ loadLocal 2
+ push 1
+ shr
+ push 2
+ eq
+ jf 35
+ line 702
+ pushGlobal step-home
+ load
+ jump 36
+ label 35
+ line 702
+ loadLocal 3
+ label 36
+ call step-depth-of 1
+ store
+ line 702
+ pushGlobal step-line
+ loadLocal 3
+ push 48
+ add
+ load
+ loadLocal 3
+ push 32
+ add
+ load
+ push 1
+ shr
+ call step-line-at 2
+ store
+ line 702
+ pushGlobal step-floor
+ loadLocal 4
+ call step-depth-of 1
+ store
+ line 702
+ pushGlobal step-wait
+ loadLocal 5
+ push 1
+ shr
+ push 1
+ and
+ store
+ line 702
+ pushGlobal step-arrive
+ loadLocal 5
+ push 1
+ shr
+ push 2
+ and
+ push 1
+ shr
+ store
+ line 702
+ pushGlobal step-entered
+ push 1
+ store
+ line 702
+ pushGlobal step-last
+ push 0
+ store
+ line 702
+ pushGlobal st-true
+ load
+ storeLocal 10
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 10
+ call SysRtSched>>push: 1
+ pop
+ push 1
+ ret 1
+ label 14
+ label 15
+ line 703
+ loadLocal -2
+ push 294
+ eq
+ jf 37
+ line 703
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 6
+ line 703
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 7
+ line 703
+ pushGlobal ip-ctx
+ load
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 2
+ sub
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ storeLocal 8
+ line 703
+ jump 41
+ pushGlobal ip-proc
+ load
+ push 0
+ eq
+ jt 42
+ loadLocal 6
+ push 1
+ and
+ jf 43
+ loadLocal 7
+ push 1
+ and
+ jt 44
+ loadLocal 7
+ push 3
+ and
+ push 0
+ eq
+ jf 46
+ loadLocal 7
+ load
+ jump 47
+ label 46
+ loadLocal 7
+ push 1
+ and
+ push 1
+ eq
+ jf 48
+ pushGlobal cls-smallint
+ load
+ jump 49
+ label 48
+ pushGlobal cls-smallfloat
+ load
+ label 49
+ label 47
+ pushGlobal cls-method
+ load
+ neq
+ jt 45
+ loadLocal 8
+ push 1
+ and
+ jt 50
+ loadLocal 8
+ push 3
+ and
+ push 0
+ eq
+ jf 51
+ loadLocal 8
+ load
+ jump 52
+ label 51
+ loadLocal 8
+ push 1
+ and
+ push 1
+ eq
+ jf 53
+ pushGlobal cls-smallint
+ load
+ jump 54
+ label 53
+ pushGlobal cls-smallfloat
+ load
+ label 54
+ label 52
+ pushGlobal cls-context
+ load
+ neq
+ jf 39
+ label 50
+ label 45
+ label 44
+ label 43
+ label 42
+ label 41
+ line 703
+ push 0
+ ret 1
+ label 39
+ label 40
+ line 703
+ pushGlobal step-proc
+ pushGlobal ip-proc
+ load
+ store
+ line 703
+ call mc-flush! 0
+ pop
+ line 703
+ pushGlobal step-mode
+ push 4
+ store
+ line 703
+ pushGlobal step-ctx
+ push 0
+ store
+ line 703
+ pushGlobal step-target
+ loadLocal 7
+ store
+ line 703
+ pushGlobal step-target-line
+ loadLocal 6
+ push 1
+ shr
+ store
+ line 703
+ pushGlobal step-floor
+ loadLocal 8
+ call step-depth-of 1
+ store
+ line 703
+ pushGlobal step-wait
+ push 0
+ store
+ line 703
+ pushGlobal step-arrive
+ push 0
+ store
+ line 703
+ pushGlobal step-entered
+ push 0
+ store
+ line 703
+ pushGlobal step-last
+ push 0
+ store
+ line 703
+ pushGlobal st-true
+ load
+ storeLocal 11
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 11
+ call SysRtSched>>push: 1
+ pop
+ push 1
+ ret 1
+ label 37
+ label 38
+ line 704
+ loadLocal -2
+ push 295
+ eq
+ jf 55
+ line 704
+ pushGlobal step-stop-ctx
+ load
+ jf 57
+ line 704
+ pushGlobal step-stop-ctx
+ load
+ jump 58
+ label 57
+ line 704
+ pushGlobal st-nil
+ load
+ label 58
+ storeLocal 12
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 12
+ call SysRtSched>>push: 1
+ pop
+ push 1
+ ret 1
+ label 55
+ label 56
+ line 705
+ loadLocal -2
+ push 296
+ eq
+ jf 59
+ line 705
+ pushGlobal step-proc
+ push 0
+ store
+ line 705
+ pushGlobal step-last
+ push 0
+ store
+ line 705
+ pushGlobal step-stops
+ load
+ push 1
+ shl
+ push 1
+ or
+ storeLocal 13
+ pushGlobal ip-sp
+ pushGlobal ip-sp
+ load
+ loadLocal -1
+ push 1
+ add
+ sub
+ store
+ loadLocal 13
+ call SysRtSched>>push: 1
+ pop
+ push 1
+ ret 1
+ label 59
+ label 60
+ line 706
+ pushGlobal prim-unknown
+ load
+ ret 1
+end
+function SysRtSched>>invNoStepping 0 708 708
+params
+locals
+ line 708
+ push 1
  ret 1
 end
 module SysRtInterp

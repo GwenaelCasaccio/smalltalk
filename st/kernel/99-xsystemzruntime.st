@@ -65,8 +65,8 @@ Object subclass: SysRuntime [
    fonctions qui emploient sa valeur pliée (<invariant:>), directement ou par inlining. Vérifié par
    SysLispTest>>testInvariantDependentsAreDeclared, qui donne la liste à écrire"
   SysRuntime class >> invariantDependents [
-    ^#(#('inv-no-profiler' #('activate!' 'send!' 'special-fast!' 'special-inline!' 'stjit-activate!' 'stjit-send!' 'stjit-special!'))
-       #('inv-no-stepping' #('activate!' 'ctx-cache!' 'do-return!' 'special-fast!' 'special-inline!' 'stjit-special!')))
+    ^#(#('inv-no-profiler' #('activate!' 'prof-counting?' 'run-prim9!' 'send!' 'special-fast!' 'special-inline!' 'stjit-activate!' 'stjit-send!' 'stjit-special!'))
+       #('inv-no-stepping' #('activate!' 'ctx-cache!' 'do-return!' 'special-fast!' 'special-inline!' 'step-prim!' 'stepping?' 'stjit-special!')))
   ]
   "dépendants d'un invariant rompu (sa globale n'est plus 1) : ils restent sur leur Lisp d'origine"
   SysRuntime class >> brokenInvariantDependents [
@@ -3163,7 +3163,7 @@ Object subclass: SysRuntime [
   SysRtScreen class >> scrCx [ <constant> ^4 ]
 
 ]' ]
-  "57-opstats.lisp et 57-profile.lisp : statistiques des opcodes et profileur (prof-counting? et run-prim9! restent en Lisp : ils lisent l'invariant inv-no-profiler ; opst-start!, prof-key-add! et prof-data-array ajoutées à l'étape 10b, #310)"
+  "57-opstats.lisp et 57-profile.lisp : statistiques des opcodes et profileur (prof-counting? et run-prim9!, qui lisent l'invariant inv-no-profiler, ajoutées à l'étape 10d ; opst-start!, prof-key-add! et prof-data-array ajoutées à l'étape 10b, #310)"
   SysRuntime class >> statsSource [ ^'SysModule subclass: SysRtStats [
   SysRtStats class >> opstCell: i k: k [
     <lisp: ''opst-cell''>
@@ -3685,6 +3685,18 @@ Object subclass: SysRuntime [
     ^Lisp call: ''wb-at!'' with: o with: p with: v
   ]
   SysRtStats class >> mJit [ <constant> ^11 ]
+
+  SysRtStats class >> isProfCounting [
+    <lisp: ''prof-counting?''>
+    self invNoProfiler ifTrue: [^0].
+    ^(Lisp at: ''prof-counting'')
+  ]
+  SysRtStats class >> runPrim9: n argc: argc [
+    <lisp: ''run-prim9!''>
+    | p c |
+    n caseOf: {[267] -> [p := self arg: argc i: 1. c := self arg: argc i: 2. ((self isInt: p) not or: [((self intVal: p) < 1) or: [(c ~= (Lisp at: ''st-true'') and: [c ~= (Lisp at: ''st-false'')]) or: [self invNoProfiler and: [c = (Lisp at: ''st-true'')]]]]) ifTrue: [^0]. self profStart: (self intVal: p) counts: c = (Lisp at: ''st-true''). ^self primReturn: argc v: (self arg: argc i: 0)]. [268] -> [self profStop. ^self primReturn: argc v: (self arg: argc i: 0)]. [269] -> [(Lisp at: ''prof-nodes'') = 0 ifTrue: [^0]. ^self primReturn: argc v: (self profDataArray)]. [270] -> [^self primReturn: argc v: (self stBool: (Lisp at: ''prof-on''))]} otherwise: [^(Lisp at: ''prim-unknown'')]
+  ]
+  SysRtStats class >> invNoProfiler [ <inline> <invariant: ''inv-no-profiler''> ^1 ]
 
 ]' ]
   "59-fuzz.lisp : couverture du fuzz (fuzz-st-cov-on! ajoutée à l'étape 10b, #310)"
@@ -6967,7 +6979,7 @@ Object subclass: SysRuntime [
   SysRtWorld class >> vmwOpWatch [ <constant> ^82 ]
 
 ]' ]
-  "46-sched.lisp, 49-irq.lisp et 59-step.lisp : processus, ordonnanceur, sémaphores, appels système, interruptions, pas à pas ; étape 8 (#308) ; tables de primitives et gestionnaires (st-retune!, run-prim3!, run-prim6!, prim-dispatch-init!, run-prim-group!, run-prim-dispatch!) ajoutés à l'étape 10c (#310) ; restent en Lisp celles de l'invariant inv-no-stepping"
+  "46-sched.lisp, 49-irq.lisp et 59-step.lisp : processus, ordonnanceur, sémaphores, appels système, interruptions, pas à pas ; étape 8 (#308) ; tables de primitives et gestionnaires (st-retune!, run-prim3!, run-prim6!, prim-dispatch-init!, run-prim-group!, run-prim-dispatch!) ajoutés à l'étape 10c (#310) ; stepping? et step-prim! (invariant inv-no-stepping) à l'étape 10d"
   SysRuntime class >> schedSource [ ^'SysModule subclass: SysRtSched [
   SysRtSched class >> procState: p [
     <lisp: ''proc-state''>
@@ -7659,6 +7671,23 @@ Object subclass: SysRuntime [
   SysRtSched class >> cPc [ <constant> ^1 ]
   SysRtSched class >> tickVector [ <constant> ^30 ]
   SysRtSched class >> timerPeriod [ <constant> ^100000 ]
+
+  SysRtSched class >> isStepping [
+    <lisp: ''stepping?''>
+    self invNoStepping ifTrue: [^0].
+    ^(Lisp at: ''step-proc'') as: ''Word''
+  ]
+  SysRtSched class >> stepPrim: n argc: argc [
+    <lisp: ''step-prim!''>
+    | b old m c fl f l m2 fl2 |
+    n = 292 ifTrue: [b := self arg: argc i: 1. old := (Lisp at: ''step-block''). (b = (Lisp at: ''st-nil'') or: [(self isPtr: b) and: [(self oopClass: b) = (Lisp at: ''cls-block'')]]) ifTrue: [Lisp at: ''step-block'' put: (b = (Lisp at: ''st-nil'') ifTrue: [0] ifFalse: [b]). ^self primReturn: argc v: (old ifTrue: [old] ifFalse: [(Lisp at: ''st-nil'')])]. ^0].
+    n = 293 ifTrue: [m := self arg: argc i: 1. c := self arg: argc i: 2. fl := self arg: argc i: 3. f := self arg: argc i: 4. (self invNoStepping or: [((Lisp at: ''ip-proc'') = 0) or: [((self isInt: m) not) or: [((self intVal: m) < 1) or: [((self intVal: m) > 3) or: [(self isInt: c) or: [((self oopClass: c) ~= (Lisp at: ''cls-context'')) or: [(self isInt: fl) or: [((self oopClass: fl) ~= (Lisp at: ''cls-context'')) or: [(self isInt: f) not]]]]]]]]]) ifTrue: [^0]. Lisp at: ''step-proc'' put: (Lisp at: ''ip-proc''). Lisp call: ''mc-flush!''. Lisp at: ''step-mode'' put: (self intVal: m). Lisp at: ''step-ctx'' put: c. Lisp at: ''step-home'' put: (self stepHomeOf: c). Lisp at: ''step-depth'' put: (self stepDepthOf: ((self intVal: m) = 2 ifTrue: [(Lisp at: ''step-home'')] ifFalse: [c])). Lisp at: ''step-line'' put: (self stepLineAt: (self oopAt: c i: self cMethod) pc: (self intVal: (self oopAt: c i: self cPc))). Lisp at: ''step-floor'' put: (self stepDepthOf: fl). Lisp at: ''step-wait'' put: ((self intVal: f) bitAnd: 1). Lisp at: ''step-arrive'' put: ((self intVal: f) bitAnd: 2) >> 1. Lisp at: ''step-entered'' put: 1. Lisp at: ''step-last'' put: 0. ^self primReturn: argc v: (Lisp at: ''st-true'')].
+    n = 294 ifTrue: [l := self arg: argc i: 1. m2 := self arg: argc i: 2. fl2 := self arg: argc i: 3. (self invNoStepping or: [((Lisp at: ''ip-proc'') = 0) or: [((self isInt: l) not) or: [(self isInt: m2) or: [((self oopClass: m2) ~= (Lisp at: ''cls-method'')) or: [(self isInt: fl2) or: [(self oopClass: fl2) ~= (Lisp at: ''cls-context'')]]]]]]) ifTrue: [^0]. Lisp at: ''step-proc'' put: (Lisp at: ''ip-proc''). Lisp call: ''mc-flush!''. Lisp at: ''step-mode'' put: 4. Lisp at: ''step-ctx'' put: 0. Lisp at: ''step-target'' put: m2. Lisp at: ''step-target-line'' put: (self intVal: l). Lisp at: ''step-floor'' put: (self stepDepthOf: fl2). Lisp at: ''step-wait'' put: 0. Lisp at: ''step-arrive'' put: 0. Lisp at: ''step-entered'' put: 0. Lisp at: ''step-last'' put: 0. ^self primReturn: argc v: (Lisp at: ''st-true'')].
+    n = 295 ifTrue: [^self primReturn: argc v: ((Lisp at: ''step-stop-ctx'') ifTrue: [(Lisp at: ''step-stop-ctx'')] ifFalse: [(Lisp at: ''st-nil'')])].
+    n = 296 ifTrue: [Lisp at: ''step-proc'' put: 0. Lisp at: ''step-last'' put: 0. ^self primReturn: argc v: (self stInt: (Lisp at: ''step-stops''))].
+    ^(Lisp at: ''prim-unknown'')
+  ]
+  SysRtSched class >> invNoStepping [ <inline> <invariant: ''inv-no-stepping''> ^1 ]
 
 ]' ]
   "30-interp.lisp et 32-optimized.lisp : interpréteur (contextes, envois, retours, boucle run-fast!, gestionnaires des bytecodes, envois spéciaux) et versions optimisées liées (désoptimisation) ; étape 8 (#308) ; finish-return! et run! restent en Lisp (une valeur gardée sur le seul chemin qui ne collecte pas)"

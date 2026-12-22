@@ -895,3 +895,20 @@ Les petites `run-prim-group!`, `op-h-jit-run` et `op-h-jit` restent inlinées pa
 - suites des processus, des sémaphores et des capacités ;
 - `31-*` sous `ST_JIT_THRESHOLD=1` ;
 - points fixes, `tests/shell.rs`.
+
+## Étape 10d (#310) : les fonctions des invariants dans leurs modules
+
+**Fait.** Le traducteur ne refuse plus une lecture d'invariant (`inv-no-profiler`, `inv-no-stepping`). Il génère dans le module une fonction `<inline> <invariant: 'inv-…'>` qui rend 1, pliée tant que l'invariant tient. `SysCompiler` en connaît les dépendants, que `RuntimeInvariant>>break:` remet sur leur Lisp d'origine à la rupture.
+
+Fonctions concernées :
+- `step-prim!` et `stepping?` dans `SysRtSched` ;
+- `run-prim9!` et `prof-counting?` dans `SysRtStats`.
+
+`SysRuntime invariantDependents` est complétée. `stepping?` rend le processus suivi comme un mot : il ne sert qu'à un test de vérité. Les deux prédicats restent inlinés par le Lisp (étape 10e).
+
+**Tests** :
+- `SysLispTest>>testInvariantBecomesAnInvariantFunction`, qui remplace le cas de refus de `testRefusals` ;
+- suites `runtimeinvariants`, `syslisp` et `profil` ; programmes `87-prof*`, `59-step*`, `99-debug*` ;
+- `tests/profiler.rs`, points fixes, lint.
+
+**Délai d'un test.** Depuis 10a, `SysRtReflect` contient `run-prim4-in!`, et son chargement par `testRuntimeReflectAgreesWithTheLisp` prend ≈ 8 s en natif. Le délai du test passe à une heure virtuelle, comme `testRuntimeModulesSwitch` en 8f. La correction est faite dans 10a.
