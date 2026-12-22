@@ -312,7 +312,9 @@ Object subclass: ImageLiveClasses [
     ivarsIndex := (c classField: 'ivars') + 1.
     methodsIndex := (c classField: 'methods') + 1.
     thisIndex := (c classField: 'this') + 1.
-    l := (c layoutOf: 'CompiledMethod') at: 3.
+    l := c layoutOf: 'CompiledMethod'.
+    l isNil ifTrue: [^ImageFormatError new signal: 'image: no layout for CompiledMethod'].
+    l := l at: 3.
     sourceIndex := l indexOf: 'source'.
     bytecodesIndex := l indexOf: 'bytecodes'
   ]
