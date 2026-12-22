@@ -411,6 +411,8 @@ TestCase subclass: SysLispTest [
   "chaque fonction du Lisp est remplacée par un seul module : deux définitions de même nom dans
    l'objet de l'amorçage empêchent le runtime de démarrer (le lien les refuse)"
   testModulesReplaceEachFunctionOnce [
+    "(analyse les sources de tous les modules, plus de 120 s virtuelles sous les petits pas du GC)"
+    <timeout: 3600000>
     | seen dups |
     seen := Dictionary new. dups := OrderedCollection new.
     SysRuntime moduleNames do: [:m |
