@@ -5,9 +5,10 @@
  Le module est réduit à la méthode et aux fonctions du module qu'elle atteint par ses appels (un
  module n'appelle les autres fichiers que par Lisp call:, ses propres fonctions par self) : le
  compilateur ne refait pas tout le module (#325). Le module réduit est vérifié par les types (un
- problème refuse le changement) et compilé en une unité ; puis le nom Lisp de la fonction devient
- le renvoi vers sa nouvelle version (l'ancienne entrée saute au renvoi, les fonctions Lisp qui
- l'inlinaient sont recompilées). Les fonctions atteintes sont copiées dans l'unité du changement.
+ problème refuse le changement) et compilé en une unité ; puis l'entrée du nom Lisp de la fonction
+ devient un saut vers sa nouvelle version (sans compiler de Lisp, épique #299, étape 10g-3 ; une
+ fonction encore servie par son Lisp et inlinée par d'autres est refusée). Les fonctions atteintes
+ sont copiées dans l'unité du changement.
 
  Une telle mise à jour passe par RuntimeUpdate comme une autre (validation dans des VM enfants,
  même charge rejouée, puis application chez l'hôte) :
@@ -66,11 +67,11 @@ Object subclass: SysRuntimePatch [
   "compile le module réduit (vérifié par les types), puis le nom Lisp renvoie à la nouvelle version ;
    rend la fonction installée"
   install [
-    | c |
+    | c u |
     c := SysCompiler new.
-    c load: self source named: 'runtime-update ' , self printString.
+    u := c load: self source named: 'runtime-update ' , self printString.
     function := (c loadedModules at: moduleName) functionAt: self selector.
-    c forward: function.
+    c forward: function entry: (u entryOf: (c lispName: function)).
     ^function
   ]
   function [ ^function ]
@@ -91,13 +92,22 @@ SysCompiler extend [
         (g module == m and: [(seen includes: g) not]) ifTrue: [seen add: g. todo add: g]]].
     ^seen
   ]
-  "le nom Lisp de f devient le renvoi vers la version que ce compilateur a installée"
-  forward: f [
-    originals isNil ifTrue: [originals := Dictionary new].
+  "l'entrée du nom Lisp de f devient un saut vers anEntry, la version que ce compilateur a installée
+   (CODE_PATCH, aucun Lisp compilé) ; une fonction servie par l'objet de l'amorçage n'est inlinée
+   par aucun Lisp, une fonction encore servie par son Lisp et inlinée ailleurs est refusée (ses
+   copies garderaient l'ancien corps)"
+  forward: f entry: anEntry [
+    | env m |
     self checkForwarding: {f}.
-    self load: {f -> (self forwarderOf: f)} lisp: false
+    env := LispEnvironment runtime.
+    m := env functionNamed: f lispName.
+    m isNil ifTrue: [^SysCompileError new signal: 'fonction Lisp inconnue : ' , f lispName].
+    (m fileName = ('boot/' , f module name asString) or: [(m inlinedInto select: [:g | g isCurrent]) isEmpty])
+      ifFalse: [^SysCompileError new signal: f lispName , ' est inlinée par des fonctions Lisp : changer ses appelantes'].
+    env instructionAt: m entry put: {SysCompiler opcodes at: #jump. anEntry. 0}.
+    env reset
   ]
 ]
 
-"requires: Array Dictionary Object OrderedCollection SysAnalyzer SysCompileError SysCompiler
+"requires: Array LispEnvironment Object OrderedCollection SysAnalyzer SysCompileError SysCompiler
   SysRuntime"

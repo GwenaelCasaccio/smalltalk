@@ -94,10 +94,18 @@ Object subclass: RuntimeFunctionMirror [
     m isNil ifTrue: [^#inlined].
     "(le renvoi est chargé à la place de la définition : dans le fichier de l'objet de l'amorçage)"
     (m source notNil and: [m source endsWith: '(' , self unitName , (self argumentsText) , '))']) ifTrue: [^#patched].
+    "(l'entrée du nom Lisp saute à une version de cette fonction : SysCompiler forward:entry:)"
+    (self jumpTargetOf: m) ifNotNil: [:t | ((LispEnvironment runtime functionAt: t) ifNil: [nil] ifNotNil: [:g | g name]) = self unitName ifTrue: [^#patched]].
     m fileName = ('boot/' , module name) ifTrue: [^self lispName isNil ifTrue: [#inlined] ifFalse: [#boot]].
     ^#lisp
   ]
   argumentsText [ ^function argumentNames inject: '' into: [:a :n | a , ' ' , n] ]
+  "la cible du saut à l'entrée de la fonction Lisp m, ou nil"
+  jumpTargetOf: m [
+    | i |
+    i := LispEnvironment runtime instructionAt: m entry.
+    ^i first = (SysCompiler opcodes at: #jump) ifTrue: [i at: 2] ifFalse: [nil]
+  ]
   "le Lisp que cette fonction a remplacé (nil pour une aide sans nom Lisp)"
   originalLisp [
     | env m |
@@ -166,13 +174,13 @@ Object subclass: RuntimeBreakpoint [
   printOn: aStream [ aStream nextPutAll: 'RuntimeBreakpoint '; print: function ]
   params [ ^(LispEnvironment runtime functionNamed: function lispName) params ]
   "un mot par argument noté : un objet par son oid décalé (pair), un SmallInteger tel quel (impair),
-   un autre immédiat 0 ; un argument Word tel quel"
+   un autre immédiat 0 ; un argument Word tel quel (expression du dialecte)"
   recordOf: aName [
     | types |
     types := Dictionary new.
     function function typePragmas do: [:p | p selector == #arg:type: ifTrue: [types at: p arguments first asString put: (p arguments at: 2)]].
     ^(types at: aName ifAbsent: ['Word']) = 'Oop'
-      ifTrue: ['(if (ptr? ' , aName , ') (<< (oop-oid ' , aName , ') 1) (if (int? ' , aName , ') ' , aName , ' 0))']
+      ifTrue: ['((Lisp call: ''ptr?'' with: ' , aName , ') ifTrue: [(Memory at: ' , aName , ' + 8) << 1] ifFalse: [(' , aName , ' bitAnd: 1) = 1 ifTrue: [' , aName , '] ifFalse: [0]])']
       ifFalse: [aName]
   ]
   isObjectArgument: k [
@@ -181,34 +189,42 @@ Object subclass: RuntimeBreakpoint [
     function function typePragmas do: [:p | (p selector == #arg:type: and: [p arguments first asString = n asString]) ifTrue: [^(p arguments at: 2) = 'Oop']].
     ^false
   ]
-  "(return : l'enveloppe lit son propre cadre, elle ne doit pas être inlinée)"
+  "l'enveloppe, un module du dialecte : note le passage (les trois premiers arguments, l'appelante :
+   le cadre est celui de l'appel du nom Lisp, dont l'entrée saute ici), puis appelle la version
+   compilée de la fonction"
+  wrapperModule [ ^'SysBreakpoint' , id printString ]
+  wrapperSelector [
+    | ns |
+    ns := function function argumentNames.
+    ^ns isEmpty ifTrue: ['run'] ifFalse: [ns inject: '' into: [:a :n | a , n , ':']]
+  ]
   wrapperText [
-    | ps s |
-    ps := self params.
+    | ns s |
+    ns := function function argumentNames collect: [:n | n asString].
     s := WriteStream on: String new.
-    s nextPutAll: '(define ('; nextPutAll: function lispName.
-    ps do: [:p | s space; nextPutAll: p].
-    s nextPutAll: ') (probe-record! '; print: id.
-    1 to: 3 do: [:k | s space; nextPutAll: (k <= ps size ifTrue: [self recordOf: (ps at: k)] ifFalse: ['0'])].
-    s nextPutAll: ' (dbg-caller-ip (frame-pointer))) (return ('; nextPutAll: function unitName.
-    ps do: [:p | s space; nextPutAll: p].
-    s nextPutAll: ')))'.
+    s nextPutAll: 'SysModule subclass: '; nextPutAll: self wrapperModule; nextPutAll: ' ['; nl.
+    s nextPutAll: '  '; nextPutAll: self wrapperModule; nextPutAll: ' class >>'.
+    ns isEmpty ifTrue: [s nextPutAll: ' run'].
+    ns do: [:n | s space; nextPutAll: n; nextPutAll: ': '; nextPutAll: n].
+    s nextPutAll: ' ['; nl; nextPutAll: '    Lisp call: ''probe-record!'' with: '; print: id.
+    1 to: 3 do: [:k | s nextPutAll: ' with: ('; nextPutAll: (k <= ns size ifTrue: [self recordOf: (ns at: k)] ifFalse: ['0']); nextPut: $)].
+    s nextPutAll: ' with: (Lisp call: ''dbg-caller-ip'' with: Memory framePointer).'; nl.
+    s nextPutAll: '    ^Lisp call: '''; nextPutAll: function unitName; nextPutAll: ''''.
+    ns do: [:n | s nextPutAll: ' with: '; nextPutAll: n].
+    s nl; nextPutAll: '  ]'; nl; nextPut: $].
     ^s contents
   ]
-  forwarderText [
-    | ps s |
-    ps := self params.
-    s := WriteStream on: String new.
-    s nextPutAll: '(define ('; nextPutAll: function lispName.
-    ps do: [:p | s space; nextPutAll: p].
-    s nextPutAll: ') ('; nextPutAll: function unitName.
-    ps do: [:p | s space; nextPutAll: p].
-    s nextPutAll: '))'.
-    ^s contents
+  "l'entrée du nom Lisp saute à anEntry (CODE_PATCH, aucun Lisp compilé)"
+  jumpTo: anEntry [
+    | env m |
+    env := LispEnvironment runtime.
+    m := env functionNamed: function lispName.
+    m isNil ifTrue: [^SysCompileError new signal: 'fonction Lisp inconnue : ' , function lispName].
+    env instructionAt: m entry put: {SysCompiler opcodes at: #jump. anEntry. 0}.
+    env reset
   ]
-  load: aString [ SysCompiler new load: {function function -> aString} lisp: false ]
   install [
-    | st |
+    | st u |
     self isInstalled ifTrue: [^self].
     function state == #patched ifFalse: [(SysRuntimePatch module: function module name method: function source) install].
     RuntimeProbe drain.
@@ -216,14 +232,16 @@ Object subclass: RuntimeBreakpoint [
     id := st at: #nextId.
     st at: #nextId put: id + 1.
     (st at: #probes) add: self.
-    self load: self wrapperText.
+    u := [SysCompiler new load: self wrapperText named: 'point d''arrêt ' , function unitName]
+      ifCurtailed: [(st at: #probes) remove: self ifAbsent: [nil]. id := nil].
+    self jumpTo: (u entryOf: self wrapperModule , '>>' , self wrapperSelector).
     LispEnvironment runtime call: 'run-retune!'
   ]
-  "lit les passages en attente, puis la fonction revient au renvoi vers sa version compilée"
+  "lit les passages en attente, puis l'entrée du nom Lisp saute de nouveau à la version compilée"
   remove [
     self isInstalled ifFalse: [^self].
     RuntimeProbe drain.
-    self load: self forwarderText.
+    self jumpTo: (LispEnvironment runtime functionNamed: function unitName) entry.
     LispEnvironment runtime call: 'run-retune!'.
     (RuntimeProbe state at: #probes) remove: self ifAbsent: [nil].
     id := nil

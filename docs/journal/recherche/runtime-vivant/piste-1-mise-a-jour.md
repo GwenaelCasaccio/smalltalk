@@ -144,3 +144,5 @@ Deux services, chacun avec transfert d'état :
 - **Coût des copies.** Il domine la validation. Copier un enfant coûte trois à quatre fois plus que copier l'hôte (`clone_vm`) : piste d'amélioration.
 
 Tests : `tests/sunit/runtimeupdate.st` (8 tests, aussi avec `STL_COMPILER=smalltalk`, `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1` et les deux variantes du GC).
+
+**Depuis l'épique #299 (étape 10g-3).** La forme Lisp (`named:lisp:`) n'existe plus. Un changement est une méthode d'un module (`module:method:`), un transfert écrit dans le dialecte et exécuté par `SysCompiler evaluate:` (`named:transfer:`, comme `methodCacheSize:`), ou des invariants rompus (`breaking:`). `contextFreeLists:` a été retiré : le nombre de listes est une constante du module `SysRtInterp` depuis l'étape 8h, et écrire la globale ne changeait plus le code qui sert le runtime. Voir `docs/journal/runtime-smalltalk.md`.

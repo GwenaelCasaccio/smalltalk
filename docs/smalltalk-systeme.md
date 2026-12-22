@@ -429,8 +429,9 @@ SysInterp class >> probe: cls selector: sel [
 
 **Changer une fonction à chaud.** `RuntimeUpdate module: #SysRtGc method: 'flLargest [ … ]'` remplace une méthode d'un module du runtime (`SysRuntimePatch`, `99-xsystemzupdate.st`).
 - Le module est réduit à la méthode, aux fonctions qu'elle atteint et à ses constantes, puis vérifié par les types : un problème refuse tout.
-- Il est compilé par `SysCompiler`, et le nom Lisp de la fonction renvoie vers la nouvelle version.
-- `validate`, `apply` et `validateAndApply` passent par des VM enfants, comme les changements en Lisp.
+- Il est compilé par `SysCompiler`, et l'entrée du nom Lisp de la fonction devient un saut vers la nouvelle version (`LispEnvironment instructionAt:put:`, aucun Lisp compilé). Une fonction encore servie par son Lisp et inlinée par d'autres fonctions Lisp est refusée.
+- `validate`, `apply` et `validateAndApply` passent par des VM enfants.
+- Les autres formes : `RuntimeUpdate named: 'nom' transfer: 'corps'` (transfert de l'état d'un service, corps d'une méthode du dialecte exécuté par `SysCompiler evaluate:`) et `RuntimeUpdate breaking: #(#noProfiler)` (invariants rompus). La forme Lisp (`named:lisp:`) n'existe plus.
 - Le nouveau texte garde son pragma `<lisp:>`. Une aide sans nom Lisp (inlinée) se change par ses appelantes.
 - L'entrée de l'objet de l'amorçage ne reprend pas son code : remettre le texte d'origine laisse un renvoi vers une unité qui le compile.
 
@@ -452,7 +453,7 @@ SysInterp class >> probe: cls selector: sel [
   - `arguments` : les trois premiers ; un objet est retrouvé par son oid parmi les classes, les sélecteurs et les méthodes ;
   - `caller` : un miroir du runtime ou un miroir Lisp ;
   - `line` et `sourceLine` : pour une appelante servie par un module, la ligne de son source Smalltalk système.
-- Posé, le nom Lisp devient une enveloppe qui note puis appelle la version compilée de la fonction (une mise à jour du texte actuel) ; retiré, il redevient le renvoi vers cette version.
+- Posé, l'entrée du nom Lisp saute à une enveloppe, un module du dialecte (`SysBreakpointN`) qui note puis appelle la version compilée de la fonction (une mise à jour du texte actuel) ; retiré, elle saute de nouveau à cette version.
 - Un appel inliné, par le Lisp ou par l'objet de l'amorçage (`old-skip`, petites fonctions), ne passe pas par le point.
 
 **Profil du runtime.** `st --profile-callgrind FICHIER` attribue chaque instruction de la VM à sa fonction.

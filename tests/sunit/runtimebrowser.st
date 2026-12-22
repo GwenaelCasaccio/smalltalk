@@ -61,7 +61,6 @@ TestCase subclass: RuntimeBrowserTest [
     b validating: false.
     b text text: (RuntimeUpdate text: original replacing: 'k := self flNbins - 1.' with: 'k := self flNbins - 1 + 0.').
     [b accept.
-     (self expect: (LispEnvironment runtime functionNamed: 'fl-largest') source) to equal: '(define (fl-largest) (SysRtGc>>flLargest))'.
      (self expect: f state) to equal: #patched.
      (self expect: (b statusText includesSubstring: ' · patched · ')) to beTrue.
      (self expect: (LispEnvironment runtime evaluate: '(fl-largest)') > 0) to beTrue]
@@ -96,8 +95,8 @@ TestCase subclass: RuntimeBreakpointTest [
     (self expect: hits first caller name) to equal: 'send-dnu!'.
     (self expect: hits first line > 0) to beTrue.
     (self expect: b isInstalled) to beFalse.
-    (self expect: (LispEnvironment runtime functionNamed: 'send-dnu-message!') source)
-      to equal: '(define (send-dnu-message! sel argc rcv) (SysRtInterp>>sendDnuMessage:argc:rcv: sel argc rcv))'.
+    "retiré : l'entrée du nom Lisp saute de nouveau à la version compilée"
+    (self expect: (RuntimeFunctionMirror named: 'send-dnu-message!') state) to equal: #patched.
     self dnu.
     RuntimeProbe drain.
     (self expect: b count) to equal: 2.
