@@ -84,9 +84,14 @@ Object subclass: ImageWordBuffer [
   "un seul tampon, réutilisé (le puits copie ce qu'il reçoit : ImageSink, un flux)"
   ImageWordBuffer class >> zeros [ ^#[0 0 0 0 0 0 0 0] ]
   setSink: aSink [ sink := aSink. buffer := String new: ImageWordBuffer size. pos := 0 ]
+  "tampon et position, pour un écrivain qui y range ses mots lui-même (ImageWriter>>write:on:)"
+  buffer [ ^buffer ]
+  pos [ ^pos ]
+  pos: n [ pos := n ]
   "8 octets petit-boutistes écrits d'un coup (primitive) ; un mot négatif est pris modulo 2^64"
   putWord: w [
-    pos + 8 > ImageWordBuffer size ifTrue: [self flush].
+    "65536 : ImageWordBuffer size, écrit en ligne (un envoi de moins par mot)"
+    pos > 65528 ifTrue: [self flush].
     buffer word64At: pos + 1 put: (w < 0 ifTrue: [ImageWords two64 + w] ifFalse: [w]).
     pos := pos + 8
   ]
@@ -117,42 +122,47 @@ Object subclass: ImageWordBuffer [
  qu'un IdentityDictionary pour des centaines de milliers d'objets ; n'importe quel objet peut être une
  clé (la marque des cases vides des dictionnaires aussi)"
 Object subclass: ImageAddressTable [
-  | keys values count hasher |
+  | keys values count hasher mask |
   ImageAddressTable class >> new [ ^self basicNew setCapacity: 65536 ]
   "hachage d'identité lu par la primitive, sans message à l'objet (un mandataire, 81-proxy.st)"
-  setCapacity: n [ keys := Array new: n. values := Array new: n. count := 0. hasher := ProxyHandler new ]
+  "capacité : une puissance de 2 (masque)"
+  setCapacity: n [ keys := Array new: n. values := Array new: n. count := 0. mask := n - 1. hasher := ProxyHandler new ]
   size [ ^count ]
+  "case (à partir de 1) de x, ou la case vide où il irait ; oids consécutifs dispersés par le
+   multiplicateur (sinon de longues grappes pour le sondage linéaire), un masque plutôt que des
+   divisions (lu pour chaque mot écrit)"
   slotOf: x [
-    | n i k |
-    n := keys size.
-    "oids consécutifs dispersés (sinon de longues grappes pour le sondage linéaire)"
-    i := ((hasher identityHashOf: x) \\ 1073741824) * 2654435769 // 65536 \\ n + 1.
-    [(k := values at: i) isNil or: [(keys at: i) == x]] whileFalse: [i := i = n ifTrue: [1] ifFalse: [i + 1]].
-    ^i
+    | i |
+    i := ((hasher identityHashOf: x) bitAnd: 1073741823) * 40503 bitAnd: mask.
+    [((values at: i + 1) isNil or: [(keys at: i + 1) == x])] whileFalse: [i := i + 1 bitAnd: mask].
+    ^i + 1
   ]
   "en ligne (lu pour chaque mot écrit) : slotOf: sans l'envoi"
   at: x [
-    | n i v |
-    n := keys size.
-    i := ((hasher identityHashOf: x) \\ 1073741824) * 2654435769 // 65536 \\ n + 1.
-    [(v := values at: i) isNil ifTrue: [^nil]. (keys at: i) == x] whileFalse: [i := i = n ifTrue: [1] ifFalse: [i + 1]].
+    | i v |
+    i := ((hasher identityHashOf: x) bitAnd: 1073741823) * 40503 bitAnd: mask.
+    [(v := values at: i + 1) isNil ifTrue: [^nil]. (keys at: i + 1) == x] whileFalse: [i := i + 1 bitAnd: mask].
     ^v
   ]
   "range v sous x s'il n'y est pas : true ; sinon false, sans rien changer (une seule recherche)"
   add: x ifAbsent: v [
-    | n i |
+    | i |
     count * 4 >= (keys size * 3) ifTrue: [self grow].
-    n := keys size.
-    i := ((hasher identityHashOf: x) \\ 1073741824) * 2654435769 // 65536 \\ n + 1.
-    [(values at: i) isNil] whileFalse: [
-      (keys at: i) == x ifTrue: [^false].
-      i := i = n ifTrue: [1] ifFalse: [i + 1]].
+    i := ((hasher identityHashOf: x) bitAnd: 1073741823) * 40503 bitAnd: mask.
+    [(values at: i + 1) isNil] whileFalse: [
+      (keys at: i + 1) == x ifTrue: [^false].
+      i := i + 1 bitAnd: mask].
     count := count + 1.
-    keys at: i put: x.
-    values at: i put: v.
+    keys at: i + 1 put: x.
+    values at: i + 1 put: v.
     ^true
   ]
   hashOf: x [ ^hasher identityHashOf: x ]
+  "tableaux et masque, pour une recherche écrite en ligne (ImageWriter>>write:on:, table qui ne change plus)"
+  keys [ ^keys ]
+  values [ ^values ]
+  mask [ ^mask ]
+  hasher [ ^hasher ]
   at: x put: v [
     | i |
     count * 4 >= (keys size * 3) ifTrue: [self grow].
@@ -166,22 +176,22 @@ Object subclass: ImageAddressTable [
    par 2, rempli aux trois quarts (le système entier, 264 000 objets, tient dans 2^19 cases : 8 Mo de
    moins qu'un agrandissement par 4, où tout l'écrivain tenait à peine dans le tas des harnais)"
   grow [
-    | ok ov c n j x |
+    | ok ov c j x |
     ok := keys. ov := values. c := count.
     self setCapacity: keys size * 2.
-    count := c. n := keys size.
+    count := c.
     1 to: ok size do: [:i |
       (ov at: i) isNil ifFalse: [
         x := ok at: i.
-        j := ((hasher identityHashOf: x) \\ 1073741824) * 2654435769 // 65536 \\ n + 1.
-        [(values at: j) isNil] whileFalse: [j := j = n ifTrue: [1] ifFalse: [j + 1]].
-        keys at: j put: x.
-        values at: j put: (ov at: i)]]
+        j := ((hasher identityHashOf: x) bitAnd: 1073741823) * 40503 bitAnd: mask.
+        [(values at: j + 1) isNil] whileFalse: [j := j + 1 bitAnd: mask].
+        keys at: j + 1 put: x.
+        values at: j + 1 put: (ov at: i)]]
   ]
 ]
 
 Object subclass: ImageWriter [
-  | contract addresses order next roots excluded processClass ctxIndex stateIndex formatIndex weakRefs layout placed extra fresh raw classes processCount |
+  | contract addresses order next roots excluded processClass ctxIndex stateIndex formatIndex weakRefs layout placed extra fresh raw classes processCount nilWord tkeys tvals tmask thasher woids waddrs wi wa |
   "adresse du premier objet dans l'image (un pointeur n'est jamais 0)"
   ImageWriter class >> base [ ^4096 ]
   "image préservée du système vivant"
@@ -256,13 +266,15 @@ Object subclass: ImageWriter [
           g := lisp globalNamed: name.
           (g isNil or: [g value = 0]) ifTrue: [0] ifFalse: [Association key: name value: g object]]].
     roots do: [:r | r == 0 ifFalse: [self enqueue: r value]].
+    "nil (la racine 0) est rangé : les champs nil ne sont plus envoyés à enqueue: (le plus courant)"
+    self enqueue: nil.
     i := 1.
     [i <= order size] whileTrue: [self enqueueChildrenOf: (order at: i). i := i + 1]
   ]
   "enfants d'un objet : une méthode à part (appelée pour chaque objet, le JIT la compile ; une boucle
    écrite dans collect, appelée une fois, resterait interprétée)"
   enqueueChildrenOf: o [
-    | c |
+    | c v ni n cv |
     c := raw primClassOf: o.
     self enqueue: c.
     c == WeakRef ifTrue: [weakRefs add: o].
@@ -271,10 +283,20 @@ Object subclass: ImageWriter [
     (raw primClassOf: c) == Metaclass ifTrue: [classes add: o].
     c == processClass ifTrue: [processCount := processCount + 1].
     (raw primInstVarAt: formatIndex of: c) = 0 ifFalse: [^self].
-    (o == excluded or: [c == Proxy])
-      ifTrue: [1 to: (self instSizeOf: o) do: [:k | self enqueue: (self field: k of: o)]]
-      ifFalse: [1 to: (raw primInstSizeOf: o) do: [:k | self enqueue: (raw primInstVarAt: k of: o)]].
-    1 to: (raw primBasicSizeOf: o) do: [:k | self enqueue: (raw primBasicAt: k of: o)]
+    (o == excluded or: [c == Proxy]) ifTrue: [
+      1 to: (self instSizeOf: o) do: [:k | self enqueue: (self field: k of: o)].
+      1 to: (raw primBasicSizeOf: o) do: [:k | self enqueue: (raw primBasicAt: k of: o)].
+      ^self].
+    "champs nommés puis indexés en une boucle, sans envoi pour nil, un immédiat ou un objet déjà
+     rangé : seul un objet neuf passe par enqueued:class:"
+    ni := raw primInstSizeOf: o.
+    n := ni + (raw primBasicSizeOf: o).
+    1 to: n do: [:k |
+      v := k <= ni ifTrue: [raw primInstVarAt: k of: o] ifFalse: [raw primBasicAt: k - ni of: o].
+      v == nil ifFalse: [
+        cv := raw primClassOf: v.
+        (cv == SmallInteger or: [cv == SmallFloat64]) ifFalse: [
+          (addresses add: v ifAbsent: next) ifTrue: [self enqueued: v class: cv]]]]
   ]
   "cellules des WeakRef écrites : paires (rang de la cellule, cible) ; une cible que l'image ne
    contient pas (tenue seulement par des WeakRef) est morte (0)"
@@ -296,22 +318,10 @@ Object subclass: ImageWriter [
   writtenProcessCount [ ^processCount ]
   "placement des objets écrits (oid et adresse de chacun, dans l'ordre des adresses) : le même que
    ImageLayout lit dans l'image écrite (bourrages compris), sans la relire"
+  "(noté par l'écriture elle-même, qui parcourt les objets dans l'ordre des adresses)"
   writtenLayout [
-    | oids addrs i x |
-    oids := Array new: (placed isNil ifTrue: [order size] ifFalse: [placed size + extra size]).
-    addrs := Array new: oids size.
-    i := 0.
-    placed isNil ifFalse: [
-      1 to: placed size do: [:r |
-        x := placed at: r.
-        i := i + 1.
-        oids at: i put: (x isNil ifTrue: [fresh at: r ifAbsent: [layout oidAt: r]] ifFalse: [addresses hashOf: x]).
-        addrs at: i put: (layout addressAt: r)]].
-    (placed isNil ifTrue: [order] ifFalse: [extra]) do: [:o |
-      i := i + 1.
-      oids at: i put: (addresses hashOf: o).
-      addrs at: i put: (addresses at: o)].
-    ^ImageLayout oids: oids addresses: addrs end: next
+    (woids notNil and: [wi = woids size and: [wa = next]]) ifFalse: [^ImageFormatError new signal: 'image: no layout written'].
+    ^ImageLayout oids: woids addresses: waddrs end: wa
   ]
   isImmediate: x [ | c | c := raw primClassOf: x. ^c == SmallInteger or: [c == SmallFloat64] ]
   "adresse déjà donnée à x, ou nil"
@@ -322,6 +332,11 @@ Object subclass: ImageWriter [
     (c == SmallInteger or: [c == SmallFloat64]) ifTrue: [^self].
     "une seule recherche : rangé s'il est neuf (une erreur ensuite abandonne l'écriture entière)"
     (addresses add: x ifAbsent: next) ifFalse: [^self].
+    self enqueued: x class: c
+  ]
+  "x vient d'être rangé dans la table (à l'adresse next) : refusé s'il ne peut pas être écrit, sinon
+   mis dans l'ordre"
+  enqueued: x class: c [
     (c == Proxy and: [(Proxy handlerOf: x) == DbStubHandler default])
       ifTrue: [^ImageFormatError new signal: 'image: a database stub cannot be written (close the database first)'].
     c == MembraneRef ifTrue: [^ImageFormatError new signal: 'image: a membrane reference cannot be written'].
@@ -361,7 +376,7 @@ Object subclass: ImageWriter [
   wordOf: v [
     | c |
     c := raw primClassOf: v.
-    c == SmallInteger ifTrue: [^ImageWords smallInteger: v].
+    c == SmallInteger ifTrue: [^v >= 0 ifTrue: [v * 2 + 1] ifFalse: [ImageWords smallInteger: v]].
     c == SmallFloat64 ifTrue: [^ImageWords immediateFloat: (ImageWords bitsOf: v)].
     ^(addresses at: v) ifNil: [ImageFormatError new signal: 'image: the system changed during the snapshot (a ' , c name , ' appeared)']
   ]
@@ -387,6 +402,13 @@ Object subclass: ImageWriter [
   writeObjectsOn: aSink [
     | b x |
     b := ImageWordBuffer on: aSink.
+    nilWord := self wordOf: nil.
+    "la table des adresses ne change plus : ses tableaux, lus en ligne pour chaque champ"
+    tkeys := addresses keys. tvals := addresses values. tmask := addresses mask. thasher := addresses hasher.
+    "placement écrit (writtenLayout) : oid et adresse de chaque objet, dans l'ordre"
+    woids := Array new: (placed isNil ifTrue: [order size] ifFalse: [placed size + extra size]).
+    waddrs := Array new: woids size.
+    wi := 0. wa := ImageWriter base.
     placed isNil ifTrue: [order do: [:o | self write: o on: b]. ^b flush].
     1 to: placed size do: [:r |
       x := placed at: r.
@@ -424,24 +446,57 @@ Object subclass: ImageWriter [
     ^h
   ]
   writeFiller: r on: b [
-    | n |
+    | n oid |
     n := (layout bytesAt: r) - 24.
+    oid := fresh at: r ifAbsent: [layout oidAt: r].
+    wi := wi + 1. woids at: wi put: oid. waddrs at: wi put: wa. wa := wa + 24 + n.
     b putWord: (self wordOf: ByteArray).
-    b putWord: (fresh at: r ifAbsent: [layout oidAt: r]).
+    b putWord: oid.
     b putWord: n * 256 + 1.
     1 to: n // 8 do: [:i | b putWord: 0]
   ]
   "classe et format lus une seule fois (un envoi coûte des centaines d'instructions de la VM)"
   write: x on: b [
-    | f c |
+    | f c v ni n buf p w cv i h |
     c := raw primClassOf: x.
     f := raw primInstVarAt: formatIndex of: c.
+    h := addresses hashOf: x.
+    wi := wi + 1. woids at: wi put: h. waddrs at: wi put: wa. wa := wa + 24 + (8 * (self wordsOf: x)).
     b putWord: (self wordOf: c).
-    b putWord: (addresses hashOf: x).
+    b putWord: h.
     b putWord: (self metaOf: x class: c format: f).
     f = 0 ifTrue: [
-      1 to: (self instSizeOf: x) do: [:i | b putWord: (self wordOf: (self field: i of: x))].
-      1 to: (raw primBasicSizeOf: x) do: [:i | b putWord: (self wordOf: (raw primBasicAt: i of: x))].
+      "champs lus directement (sauf le processus qui écrit et un mandataire : field:of:), nil en ligne"
+      (x == excluded or: [c == Proxy]) ifTrue: [
+        1 to: (self instSizeOf: x) do: [:k | b putWord: (self wordOf: (self field: k of: x))].
+        1 to: (raw primBasicSizeOf: x) do: [:k | b putWord: (self wordOf: (raw primBasicAt: k of: x))].
+        ^self].
+      "champs nommés puis indexés en une boucle ; le mot de chacun calculé en ligne (nil, petit entier,
+       adresse lue dans la table) et rangé dans le tampon sans envoi (wordOf: et putWord: coûtaient
+       deux envois de plus par mot) ; un objet absent de la table : l'erreur de wordOf:"
+      ni := raw primInstSizeOf: x.
+      n := ni + (raw primBasicSizeOf: x).
+      buf := b buffer. p := b pos.
+      1 to: n do: [:k |
+        v := k <= ni ifTrue: [raw primInstVarAt: k of: x] ifFalse: [raw primBasicAt: k - ni of: x].
+        v == nil
+          ifTrue: [w := nilWord]
+          ifFalse: [
+            cv := raw primClassOf: v.
+            cv == SmallInteger
+              ifTrue: [w := v * 2 + 1]
+              ifFalse: [
+                cv == SmallFloat64
+                  ifTrue: [w := self wordOf: v]
+                  ifFalse: [
+                    i := ((thasher identityHashOf: v) bitAnd: 1073741823) * 40503 bitAnd: tmask.
+                    [(w := tvals at: i + 1) notNil and: [(tkeys at: i + 1) ~~ v]] whileTrue: [i := i + 1 bitAnd: tmask].
+                    w isNil ifTrue: [w := self wordOf: v]]]].
+        w < 0 ifTrue: [w := ImageWords two64 + w].
+        p > 65528 ifTrue: [b pos: p. b flush. p := 0].
+        buf word64At: p + 1 put: w.
+        p := p + 8].
+      b pos: p.
       ^self].
     f = 2 ifTrue: [
       c == BoxedFloat64

@@ -674,7 +674,7 @@ Object subclass: ImageSnapshotStore [
    après l'écriture et toujours à la priorité la plus haute (rien n'a changé entre les deux) : même
    texte que classesTextOf: sur l'image écrite, sans la relire (vérifié par 88-imagesnapshot.st)"
   snapshotSystemNamed: aName description: aText [
-    | parent tmp r w live |
+    | parent tmp r w live lay |
     parent := self currentId.
     tmp := self workPath: 'system.stimage'.
     (self fs exists: tmp) ifTrue: [self fs unlink: tmp].
@@ -682,9 +682,13 @@ Object subclass: ImageSnapshotStore [
     w snapshotDuring: [:f |
       f writeTo: tmp.
       live := {(ImageLiveClasses store: self) classesTextOf: w writtenClasses. w writtenProcessCount}].
+    "placement noté par l'écriture ; l'écrivain (tables de plusieurs Mo) est lâché avant de ranger
+     l'image : près du maximum du tas, il faisait faire des collectes complètes à addFile:"
+    lay := w writtenLayout.
+    w := nil.
     r := [self addFile: tmp parent: parent name: aName description: aText meta: #() live: live]
       ensure: [(self fs exists: tmp) ifTrue: [self fs unlink: tmp]].
-    Current := {dir. (r at: 1) id. w writtenLayout}.
+    Current := {dir. (r at: 1) id. lay}.
     ^r
   ]
   "placement du snapshot anId : celui que son écrivain a donné s'il vient d'être fait ici, sinon relu"

@@ -491,3 +491,25 @@ Objectif demandé : rapprocher de la minute les programmes `88-imagesnapshot` et
 La minute n'est pas atteinte. Le reste, c'est le parcours (environ 85 s) et l'écriture des mots (environ 117 s) de chaque snapshot : de l'ordre de six envois par mot écrit, pour 2,7 millions de mots.
 
 **Système réduit, évalué puis écarté.** La fermeture des `requires:` des fichiers des snapshots compte 120 fichiers du noyau sur 237, bureau, outils et base objet compris. Il y manque en plus les fichiers qui n'ajoutent que des méthodes d'extension. Une VM réduite ne gagnerait qu'environ 40 % des objets, et le test ne photographierait plus le système réel.
+
+### Moins d'envois par mot écrit
+
+Un envoi coûte de l'ordre de 5 à 10 µs virtuelles. Coût par appel, mesuré : recherche dans la table des adresses 28 µs, `putWord:` 20 µs (dont 4,7 pour la primitive), `smallInteger:` 10 µs.
+- **Table des adresses :** capacité en puissance de 2 avec un masque, et le multiplicateur d'`ImageLayout` à la place de trois divisions.
+- **`putWord:` :** la taille du tampon est une constante, ce qui retire un envoi à la classe par mot.
+- **Écriture d'un objet de pointeurs** (`write:on:`), hors processus qui écrit et mandataires :
+  - champs nommés et indexés en une seule boucle ;
+  - le mot de chaque champ est calculé en ligne : `nil` (mot gardé), petit entier, ou adresse cherchée directement dans les tableaux de la table, qui ne change plus après le placement ;
+  - il est rangé dans le tampon d'`ImageWordBuffer` sans envoi (`buffer`, `pos:`).
+- **Parcours :** `nil` (racine 0, déjà rangé) et les immédiats ne passent plus par `enqueue:`, et un objet déjà rangé non plus. Seul un objet neuf passe par `enqueued:class:`.
+  - La recherche en ligne dans le parcours a été essayée, puis retirée : la méthode, plus longue, était plus lente (71 → 85 s).
+- **Placement de l'enfant :** l'écriture note l'oid et l'adresse de chaque objet, puisqu'elle les parcourt déjà dans l'ordre des adresses (`writtenLayout`). On évite ainsi un second parcours de 26 s. Le placement est pris avant de ranger l'image, et l'écrivain est lâché : `addFile:` passait 65 s sur 73 en collectes complètes.
+
+| Étape (virtuel) | Avant | Après |
+|---|---|---|
+| Parcours | 84 s | 71 s |
+| Écriture des objets | 120 s | 82 s |
+| Premier snapshot | 251 s | 216 s |
+| Second snapshot | 394 s | 296 s |
+
+En temps réel, mesurés seuls : `88-imagesnapshot` passe de 92 à 80 s, `88-imagesnapshotopen` de 121 à 115 s.
