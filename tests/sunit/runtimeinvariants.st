@@ -53,8 +53,7 @@ TestCase subclass: RuntimeInvariantTest [
    sans spécialisation donne les mêmes résultats"
   testDeoptimizedRuntimeGivesTheSameResults [
     | r |
-    r := (RuntimeUpdate named: 'invariants rompus' lisp: '(set! inv-no-profiler 0)
-(set! inv-no-stepping 0)') validate.
+    r := (RuntimeUpdate breaking: #(#noProfiler #noStepping)) validate.
     (self expect: r accepted) to beTrue.
     (self expect: (RuntimeInvariant holds: #noStepping)) to beTrue
   ]

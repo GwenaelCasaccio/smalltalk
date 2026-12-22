@@ -1099,3 +1099,23 @@ Découpage de 10g sur #310 (commentaire 7956808385) : 10g-1 évaluation et appel
 **Tests** :
 - `RuntimeProbeTest` : `testRemoveRestoresThePoint` compare l'instruction d'entrée ; nouveaux `testProbeCode` et `testInstructionAt` ;
 - `kernelunits`, `inventory`, `runtimebrowser`, `syscompile`.
+
+## Étape 10g-3 : mises à jour du runtime sans Lisp
+
+**Fait.**
+- `RuntimeUpdate` perd sa forme Lisp (`named:lisp:`, `unitSource`). Trois formes restent :
+  - une méthode d'un module (`module:method:`, `SysRuntimePatch`) ;
+  - un transfert de l'état d'un service, écrit dans le dialecte et exécuté une fois par `SysCompiler evaluate:` (`named:transfer:`) ;
+  - des invariants rompus (`breaking:`, par `RuntimeInvariant break:`).
+- `SysCompiler forward:entry:` : l'entrée du nom Lisp d'une fonction mise à jour devient un saut vers sa nouvelle version (`instructionAt:put:`). Il n'y a plus de renvoi en texte Lisp. Une fonction servie par l'objet de l'amorçage n'est inlinée par aucun Lisp ; une fonction encore servie par son Lisp et inlinée ailleurs est refusée, car ses copies garderaient l'ancien corps. `RuntimeFunctionMirror>>state` reconnaît ce saut (`#patched`).
+- `RuntimeBreakpoint` : l'enveloppe est un module du dialecte (`SysBreakpointN`). Elle note les trois premiers arguments et l'appelante (`dbg-caller-ip` de `Memory framePointer` : le cadre reste celui de l'appel du nom Lisp, dont l'entrée saute à l'enveloppe), puis appelle la version compilée. Au retrait, l'entrée saute de nouveau à cette version.
+- Changements préparés : `methodCacheSize:` et sa mutation deviennent des transferts dans le dialecte. `mutatedContextRecycling` et `fatalLookup` deviennent des méthodes de module (`do-return!` sans le test d'échappement, `lookup` qui rend 0). Le test des invariants valide `breaking: #(#noProfiler #noStepping)`.
+
+**Retiré.** `contextFreeLists:` et son test. Depuis l'étape 8h, le nombre de listes libres est une constante du module `SysRtInterp` (`ctxFreeMax`), pliée dans `do-return!` et l'allocation des contextes. La globale `ctx-free-max` n'est plus lue que par du Lisp qui la plie (`ctx-free-clear!`, `main`). Le dialecte refuse de l'écrire, et l'écrire ne changeait déjà plus le code qui sert le runtime.
+
+**Reste en Lisp jusqu'en 10i.** `RuntimeInvariant break:` écrit encore la globale de l'invariant par une unité Lisp : le service recompile les fonctions Lisp qui l'avaient pliée. `use: #lisp` / `#smalltalk` (coexistence par module) passe aussi par du Lisp. Les deux partent avec le langage.
+
+**Tests** :
+- `RuntimeUpdateTest` : `testACompileErrorIsRefused` (un transfert qui ne compile pas, refusé dans l'enfant) et `testTransferAndArguments` remplacent `testALispErrorIsRefused` et `testUnitSourceAndArguments` ;
+- `runtimepatch`, `runtimebrowser` : l'entrée du nom Lisp saute à la nouvelle version (`state` vaut `#patched`), au lieu d'un texte de renvoi ;
+- `runtimeinvariants` (`breaking:`), `kernelunits`, `inventory`, `lispprobes`.

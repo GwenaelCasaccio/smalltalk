@@ -69,8 +69,8 @@ TestCase subclass: RuntimePatchTest [
     [r := u validate.
      (self expect: r accepted) to beTrue.
      u apply.
-     f := LispEnvironment runtime functionNamed: 'fl-largest'.
-     (self expect: f source) to equal: '(define (fl-largest) (SysRtGc>>flLargest))'.
+     "l'entrée du nom Lisp saute à la nouvelle version (aucun renvoi en Lisp)"
+     (self expect: (RuntimeFunctionMirror named: 'fl-largest') state) to equal: #patched.
      (self expect: (LispEnvironment runtime functionNamed: 'SysRtGc>>flLargest') fileName) to equal: 'runtime-update SysRtGc>>flLargest'.
      Smalltalk gcAtOnce.
      (self expect: (Smalltalk gcStats at: #largestFreeBytes) > 0) to beTrue.

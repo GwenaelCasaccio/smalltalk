@@ -33,18 +33,6 @@ TestCase subclass: RuntimeUpdateTest [
     (self expect: (self global: 'mc-size')) to equal: 2048.
     self checkHost
   ]
-  "deuxième service : les listes libres des contextes recyclés, recopiées dans un vecteur plus grand"
-  testContextFreeListsAreValidatedThenApplied [
-    | u |
-    u := RuntimeUpdate contextFreeLists: 128.
-    (self expect: u validate accepted) to beTrue.
-    u apply.
-    (self expect: (self global: 'ctx-free-max')) to equal: 128.
-    self checkHost.
-    (RuntimeUpdate contextFreeLists: 64) install.
-    (self expect: (self global: 'ctx-free-max')) to equal: 64.
-    self checkHost
-  ]
   "mutation volontaire (H1) : un transfert du cache qui range de mauvaises méthodes est refusé,
    l'hôte n'est pas touché"
   testAWrongCacheTransferIsRefused [
@@ -77,10 +65,10 @@ TestCase subclass: RuntimeUpdateTest [
     (self expect: (self env functionNamed: 'lookup') source) to equal: before.
     self checkHost
   ]
-  "un changement qui ne compile pas : refusé dans l'enfant"
-  testALispErrorIsRefused [
+  "un transfert qui ne compile pas : refusé dans l'enfant"
+  testACompileErrorIsRefused [
     | r |
-    r := (RuntimeUpdate named: 'faux' lisp: '(define (lookup c sel) (+ c') validate.
+    r := (RuntimeUpdate named: 'faux' transfer: '^inconnue +') validate.
     (self expect: r accepted) to beFalse.
     (self expect: r reason) to startWith: 'candidat en échec'.
     self checkHost
@@ -89,12 +77,15 @@ TestCase subclass: RuntimeUpdateTest [
     (self expect: [(RuntimeUpdate methodCacheSize: 4096) apply]) to raise: Error.
     (self expect: (self global: 'mc-size')) to equal: 2048
   ]
-  "le changement relance la boucle de l'interpréteur (son ancien code s'arrête au prochain
-   gestionnaire) ; tailles refusées"
-  testUnitSourceAndArguments [
-    (self expect: ((RuntimeUpdate methodCacheSize: 4096) unitSource endsWith: '(run-retune!)')) to beTrue.
+  "le transfert est du dialecte du runtime (aucun Lisp) ; l'enfant le refait par la même
+   expression ; tailles refusées"
+  testTransferAndArguments [
+    | u |
+    u := RuntimeUpdate methodCacheSize: 4096.
+    (self expect: (u transfer includesSubstring: 'Lisp at: ''mc-size'' put: 4096')) to beTrue.
+    (self expect: (u creationExpression includesSubstring: 'transfer:')) to beTrue.
+    (self expect: (RuntimeUpdate breaking: #(#noProfiler)) creationExpression) to equal: '(RuntimeUpdate breaking: #(#noProfiler))'.
     (self expect: [RuntimeUpdate methodCacheSize: 1000]) to raise: Error.
-    (self expect: [RuntimeUpdate contextFreeLists: 3]) to raise: Error.
     (self expect: (RuntimeUpdate text: 'a-N-N' replacing: 'N' with: '12')) to equal: 'a-12-12'
   ]
 ]
