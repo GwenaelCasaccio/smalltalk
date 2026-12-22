@@ -1136,3 +1136,14 @@ Découpage de 10g sur #310 (commentaire 7956808385) : 10g-1 évaluation et appel
 **Écart avec le plan.** `syslisp.st` et `SysLispOracle` restent en Lisp. Tous leurs usages comparent une fonction Lisp d'origine, définie ou rappelée par `self lisp:`, à sa traduction dans le dialecte. Ils n'ont plus d'objet sans le Lisp et partiront avec lui en 10i, comme `44-lisp-*` et `tests/extensions.rs` (extensions Lisp).
 
 **Tests** : les 15 programmes touchés, `syscompile`, `optimizer*`, `deoptimization`, `primgroups`, `remoteapp`, `runtimepatch`, `runtimebrowser`, et le test `tui` `an_application_whose_vm_dies_can_be_relaunched`.
+
+## Étape 10h-1 : régénération auto-hébergée de l'objet du noyau
+
+**Constat.** Le système démarré sur les objets en place, sans `ST_BOOT_LISP`, produit déjà le même `kernel.stobj` que l'étage 0, octet pour octet, en 20 s au lieu de 96 s. C'est vrai aussi quand un fichier du noyau change, compilateur compris : vérifié avec une méthode ajoutée à `StCompiler`, les deux textes sont identiques. Au démarrage, le chargeur prend l'objet et recompile par `StLoader` les fichiers changés. `KernelObject text` recompile ensuite chaque fichier contre ce noyau, avec le compilateur rechargé.
+
+**Fait.**
+- `st/boot/regen.sh` fait l'objet du noyau par ce système.
+- L'étage 0 ne sert plus que de recours : `--stage0`, ou automatiquement quand le système ne démarre plus sur l'objet en place (bytecodes ou disposition changés). Il partira en 10h-5.
+- L'objet du runtime était déjà fait par le système démarré sur le nouvel objet du noyau, sauf l'objet de transition (`ST_BOOT_RELINK`), qui partira avec le lieur Rust (10h-4).
+
+**Tests** : `kernel_object_is_remade_by_the_system_on_its_objects` (`tests/smalltalk.rs`) ajoute une méthode à `84-stcompiler.st`. Au démarrage, la méthode est recompilée. Sa section dans l'objet porte la nouvelle source (taille) et la méthode. La section d'un autre fichier ne change pas. `st/boot/regen.sh` laisse les deux objets inchangés. `kernel_object_is_a_fixed_point` reste le point fixe.
