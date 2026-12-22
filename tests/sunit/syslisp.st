@@ -3,6 +3,9 @@
  traduite est défini dans le runtime, traduit, compilé, puis comparé à lui-même par l'oracle ; les
  fonctions de la feuille Unicode du runtime sont traduites et comparées sur toutes leurs entrées ;
  le réglage par module passe le runtime de l'une à l'autre version et revient."
+"cible de la sonde lookupMiss de miscWorkload:"
+Object subclass: SysLispProbeTarget [ ]
+
 TestCase subclass: SysLispTest [
   SysLispTest class >> defaultTimeoutMs [ ^120000 ]
   "compilateurs des modules du runtime migrés (étape 5), le temps d'un test : chacun garde ses
@@ -559,7 +562,10 @@ TestCase subclass: SysLispTest [
     r add: (Lisp globalNamed: 'st-nil') object; add: (Lisp structNamed: 'vec') fieldNames.
     r add: (Lisp read: -8); add: (Lisp functionNamed: 'absente').
     r add: (Lisp functionsInFile: 'st/70-codegen.lisp') size.
-    ev := (RuntimeProbe on: #lookupMiss) during: [3 perform: #printString].
+    "une méthode installée vide le cache des méthodes : la recherche qui suit manque toujours le cache
+     (3 printString y serait ou non selon les tests lancés avant, et les collectes)"
+    SysLispProbeTarget compile: 'probed ^3'.
+    ev := (RuntimeProbe on: #lookupMiss) during: [SysLispProbeTarget new perform: #probed].
     r add: ev isEmpty not.
     ^r asArray
   ]
