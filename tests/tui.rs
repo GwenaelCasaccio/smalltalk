@@ -2014,7 +2014,7 @@ fn an_application_whose_vm_dies_can_be_relaunched() {
     // l'application dans une VM neuve, qui reçoit les touches
     let setup = st_eval(
         "View subclass: CrashVue [ | n | initView [ super initView. n := 0 ] canFocus [ ^true ]
-  handleKey: ev [ (Key code: ev) = $x value ifTrue: [Lisp evaluate: '(trap 9)']. n := n + 1. ^true ]
+  handleKey: ev [ (Key code: ev) = $x value ifTrue: [Lisp call: 'st-fatal!' with: 9]. n := n + 1. ^true ]
   drawOn: c [ c fill: c bounds attr: 0. c text: 'frappes=' , n printString x: 0 y: 0 attr: 0 ] ]
 Application subclass: CrashVm [ CrashVm class >> appName [ ^'Fragile' ]
   CrashVm class >> defaultPlacement [ ^#vm ]

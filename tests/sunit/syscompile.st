@@ -1,16 +1,17 @@
 "Smalltalk système, compilateur vers les instructions de la VM (épique #299, étape 3 ;
  st/kernel/99-xsystemcompile.st, docs/smalltalk-systeme.md). Les fonctions compilées sont installées
- dans le runtime et appelées depuis le Lisp par leur nom (Lisp evaluate:) : même comportement que
+ dans le runtime et appelées par leur nom (Lisp call:with:, ou depuis le dialecte par SysCompiler evaluate:) : même comportement que
  leur version Lisp (tests différentiels), comptes d'instructions égaux ou meilleurs, contrôle,
  inlining, structures, globales, redéfinition, compilation incrémentale, erreurs. Chaque test installe
  ses propres modules (noms distincts)."
 TestCase subclass: SysCompileTest [
   "chaque test analyse, vérifie et compile des modules (de l'ordre de 10^8 instructions pour quelques Ko)"
   SysCompileTest class >> defaultTimeoutMs [ ^60000 ]
-  lisp: aString [ ^Lisp evaluate: aString ]
-  "instructions de la VM exécutées par 1000 tours de l'expression (Lisp) e"
+  "corps d'une méthode du dialecte, évalué par SysCompiler evaluate: (aucun Lisp compilé)"
+  evaluate: aString [ ^SysCompiler evaluate: aString ]
+  "instructions de la VM exécutées par 1000 tours de l'instruction e (dialecte), après s"
   count: e setup: s [
-    ^self lisp: '(let ((a (xmalloc 8)) (e 0) (i 0) (n0 0) (k 0)) ' , s , ' (set! n0 (sys 74 0 0 0 0)) (while (< k 1000) ' , e , ' (set! k (+ k 1))) (- (sys 74 0 0 0 0) n0))'
+    ^self evaluate: '| a e i n0 k | a := Lisp call: ''xmalloc'' with: 8. e := 0. i := 0. k := 0. ' , s , '. n0 := Sys op: 74 p1: 0 l1: 0 p2: 0 l2: 0. [k < 1000] whileTrue: [' , e , '. k := k + 1]. ^(Sys op: 74 p1: 0 l1: 0 p2: 0 l2: 0) - n0'
   ]
   "mnémoniques du code installé d'une fonction (désassembleur du Lisp), sans adresses ni étiquettes"
   mnemonicsOf: aName [
@@ -60,91 +61,103 @@ SysModule subclass: SysCtl [
   SysCtl class >> nothing [ Count := Count ]
 ]' ]
 
-  "--- les exemples de l'étape 1, contre leur version Lisp"
+  "--- les exemples de l'étape 1, contre leur version Lisp (appelée par son nom depuis le dialecte)"
   testUnicodeAgreesWithLisp [
     SysCompiler load: SysExamples unicodeSource named: 'test-unicode'.
-    (self expect: (self lisp: '(SysUnicode>>size: 70000)')) to equal: 4.
+    (self expect: (Lisp call: 'SysUnicode>>size:' with: 70000)) to equal: 4.
     "points de code de 37 en 37, et les bornes de chaque longueur"
-    (self expect: (self lisp: '(let ((a (xmalloc 8)) (b (xmalloc 8)) (c 0) (bad 0) (k 0) (cs (xmalloc 128)))
-      (store cs 0) (store (+ cs 8) 127) (store (+ cs 16) 128) (store (+ cs 24) 2047) (store (+ cs 32) 2048) (store (+ cs 40) 55295)
-      (store (+ cs 48) 57344) (store (+ cs 56) 65535) (store (+ cs 64) 65536) (store (+ cs 72) 1114111)
-      (while (< k 30120)
-        (set! c (if (< k 10) (load (+ cs (* 8 k))) (* 37 (- k 10))))
-        (store a 0) (store b 0)
-        (u8-store! a c) (SysUnicode>>store:at: c b)
-        (if (!= (load a) (load b)) (set! bad (+ bad 1)))
-        (if (!= (u8-decode-raw a 4 0) (SysUnicode>>decode:size:at: b 4 0)) (set! bad (+ bad 1)))
-        (if (!= u8-next SysUnicode.Next) (set! bad (+ bad 1)))
-        (if (!= (u8-decode-raw a 1 0) (SysUnicode>>decode:size:at: b 1 0)) (set! bad (+ bad 1)))
-        (if (!= (u8-size c) (SysUnicode>>size: c)) (set! bad (+ bad 1)))
-        (set! k (+ k 1)))
-      bad)')) to equal: 0.
+    (self expect: (self evaluate: '| a b c bad k cs |
+      a := Lisp call: ''xmalloc'' with: 8. b := Lisp call: ''xmalloc'' with: 8. cs := Lisp call: ''xmalloc'' with: 128.
+      bad := 0. k := 0.
+      Memory at: cs put: 0. Memory at: cs + 8 put: 127. Memory at: cs + 16 put: 128. Memory at: cs + 24 put: 2047. Memory at: cs + 32 put: 2048.
+      Memory at: cs + 40 put: 55295. Memory at: cs + 48 put: 57344. Memory at: cs + 56 put: 65535. Memory at: cs + 64 put: 65536. Memory at: cs + 72 put: 1114111.
+      [k < 30120] whileTrue: [
+        c := k < 10 ifTrue: [Memory at: cs + (8 * k)] ifFalse: [37 * (k - 10)].
+        Memory at: a put: 0. Memory at: b put: 0.
+        Lisp call: ''u8-store!'' with: a with: c. Lisp call: ''SysUnicode>>store:at:'' with: c with: b.
+        (Memory at: a) ~= (Memory at: b) ifTrue: [bad := bad + 1].
+        (Lisp call: ''u8-decode-raw'' with: a with: 4 with: 0) ~= (Lisp call: ''SysUnicode>>decode:size:at:'' with: b with: 4 with: 0) ifTrue: [bad := bad + 1].
+        (Lisp at: ''u8-next'') ~= (Lisp at: ''SysUnicode.Next'') ifTrue: [bad := bad + 1].
+        (Lisp call: ''u8-decode-raw'' with: a with: 1 with: 0) ~= (Lisp call: ''SysUnicode>>decode:size:at:'' with: b with: 1 with: 0) ifTrue: [bad := bad + 1].
+        (Lisp call: ''u8-size'' with: c) ~= (Lisp call: ''SysUnicode>>size:'' with: c) ifTrue: [bad := bad + 1].
+        k := k + 1].
+      ^bad')) to equal: 0.
     "séquences invalides : octets au hasard"
-    (self expect: (self lisp: '(let ((a (xmalloc 8)) (x 12345) (bad 0) (k 0))
-      (while (< k 20000)
-        (set! x (& (+ (* x 1103515245) 12345) 2147483647))
-        (store a x)
-        (if (!= (u8-decode-raw a 4 0) (SysUnicode>>decode:size:at: a 4 0)) (set! bad (+ bad 1)))
-        (set! k (+ k 1)))
-      bad)')) to equal: 0
+    (self expect: (self evaluate: '| a x bad k |
+      a := Lisp call: ''xmalloc'' with: 8. x := 12345. bad := 0. k := 0.
+      [k < 20000] whileTrue: [
+        x := ((x * 1103515245) + 12345) bitAnd: 2147483647.
+        Memory at: a put: x.
+        (Lisp call: ''u8-decode-raw'' with: a with: 4 with: 0) ~= (Lisp call: ''SysUnicode>>decode:size:at:'' with: a with: 4 with: 0) ifTrue: [bad := bad + 1].
+        k := k + 1].
+      ^bad')) to equal: 0
   ]
   testUnicodeInstructionCounts [
     SysCompiler load: SysExamples unicodeSource named: 'test-unicode-counts'.
-    #(#('(u8-store! a 233)' '(SysUnicode>>store:at: 233 a)') #('(u8-store! a 70000)' '(SysUnicode>>store:at: 70000 a)')
-      #('(u8-decode-raw a 4 0)' '(SysUnicode>>decode:size:at: a 4 0)') #('(u8-size 70000)' '(SysUnicode>>size: 70000)')) do: [:pair |
-      (self expect: (self count: (pair at: 2) setup: '(u8-store! a 233)')) to beAtMost: (self count: pair first setup: '(u8-store! a 233)')]
+    #(#('Lisp call: ''u8-store!'' with: a with: 233' 'Lisp call: ''SysUnicode>>store:at:'' with: 233 with: a')
+      #('Lisp call: ''u8-store!'' with: a with: 70000' 'Lisp call: ''SysUnicode>>store:at:'' with: 70000 with: a')
+      #('Lisp call: ''u8-decode-raw'' with: a with: 4 with: 0' 'Lisp call: ''SysUnicode>>decode:size:at:'' with: a with: 4 with: 0')
+      #('Lisp call: ''u8-size'' with: 70000' 'Lisp call: ''SysUnicode>>size:'' with: 70000')) do: [:pair |
+      (self expect: (self count: (pair at: 2) setup: 'Lisp call: ''u8-store!'' with: a with: 233'))
+        to beAtMost: (self count: pair first setup: 'Lisp call: ''u8-store!'' with: a with: 233')]
   ]
   testInterpreterAgreesWithLisp [
     SysCompiler load: SysExamples interpreterSource named: 'test-interp'.
-    self lisp: '(begin (set! SysInterp.McData mc-data) (set! SysInterp.McEpoch mc-epoch) 0)'.
     "chaque entrée du cache, et autant de couples absents"
-    (self expect: (self lisp: '(let ((i 0) (bad 0) (e 0))
-      (while (< i mc-size)
-        (set! e (+ mc-data (<< i 5)))
-        (if (!= (mc-probe (load e) (load (+ e 8))) (SysInterp>>probe:selector: (load e) (load (+ e 8)))) (set! bad (+ bad 1)))
-        (if (!= (mc-probe i (+ i 8)) (SysInterp>>probe:selector: i (+ i 8))) (set! bad (+ bad 1)))
-        (set! i (+ i 1)))
-      bad)')) to equal: 0.
-    self lisp: '(begin (set! SysInterp.IpCtx ip-ctx) (set! SysInterp.IpSp ip-sp) 0)'.
-    (self expect: (self lisp: '(- (outer-ctx 0) (SysInterp>>outerContext: 0))')) to equal: 0.
-    (self expect: (self lisp: '(- (outer-ctx 1) (SysInterp>>outerContext: 1))')) to equal: 0
+    (self expect: (self evaluate: '| i bad e |
+      Lisp at: ''SysInterp.McData'' put: (Lisp at: ''mc-data''). Lisp at: ''SysInterp.McEpoch'' put: (Lisp at: ''mc-epoch'').
+      i := 0. bad := 0.
+      [i < (Lisp at: ''mc-size'')] whileTrue: [
+        e := (Lisp at: ''mc-data'') + (i << 5).
+        (Lisp call: ''mc-probe'' with: (Memory at: e) with: (Memory at: e + 8)) ~= (Lisp call: ''SysInterp>>probe:selector:'' with: (Memory at: e) with: (Memory at: e + 8)) ifTrue: [bad := bad + 1].
+        (Lisp call: ''mc-probe'' with: i with: i + 8) ~= (Lisp call: ''SysInterp>>probe:selector:'' with: i with: i + 8) ifTrue: [bad := bad + 1].
+        i := i + 1].
+      ^bad')) to equal: 0.
+    #(0 1) do: [:k |
+      (self expect: (self evaluate: 'Lisp at: ''SysInterp.IpCtx'' put: ((Lisp at: ''ip-ctx'') as: ''Word''). Lisp at: ''SysInterp.IpSp'' put: (Lisp at: ''ip-sp'').
+        ^(Lisp call: ''outer-ctx'' with: ' , k printString , ') = (Lisp call: ''SysInterp>>outerContext:'' with: ' , k printString , ') ifTrue: [0] ifFalse: [1]')) to equal: 0]
   ]
   testInterpreterInstructionCounts [
     | setup |
     SysCompiler load: SysExamples interpreterSource named: 'test-interp-counts'.
-    self lisp: '(begin (set! SysInterp.McData mc-data) (set! SysInterp.McEpoch mc-epoch) (set! SysInterp.IpCtx ip-ctx) 0)'.
-    setup := '(while (= (load (+ mc-data (<< i 5))) 0) (set! i (+ i 1))) (set! e (+ mc-data (<< i 5)))'.
-    (self expect: (self count: '(SysInterp>>probe:selector: (load e) (load (+ e 8)))' setup: setup))
-      to beAtMost: (self count: '(mc-probe (load e) (load (+ e 8)))' setup: setup).
-    (self expect: (self count: '(SysInterp>>probe:selector: 8 16)' setup: setup)) to beAtMost: (self count: '(mc-probe 8 16)' setup: setup).
-    (self expect: (self count: '(SysInterp>>outerContext: 3)' setup: setup)) to beAtMost: (self count: '(outer-ctx 3)' setup: setup)
+    setup := 'Lisp at: ''SysInterp.McData'' put: (Lisp at: ''mc-data''). Lisp at: ''SysInterp.McEpoch'' put: (Lisp at: ''mc-epoch''). Lisp at: ''SysInterp.IpCtx'' put: ((Lisp at: ''ip-ctx'') as: ''Word'').
+      [(Memory at: (Lisp at: ''mc-data'') + (i << 5)) = 0] whileTrue: [i := i + 1]. e := (Lisp at: ''mc-data'') + (i << 5)'.
+    (self expect: (self count: 'Lisp call: ''SysInterp>>probe:selector:'' with: (Memory at: e) with: (Memory at: e + 8)' setup: setup))
+      to beAtMost: (self count: 'Lisp call: ''mc-probe'' with: (Memory at: e) with: (Memory at: e + 8)' setup: setup).
+    (self expect: (self count: 'Lisp call: ''SysInterp>>probe:selector:'' with: 8 with: 16' setup: setup)) to beAtMost: (self count: 'Lisp call: ''mc-probe'' with: 8 with: 16' setup: setup).
+    (self expect: (self count: 'Lisp call: ''SysInterp>>outerContext:'' with: 3' setup: setup)) to beAtMost: (self count: 'Lisp call: ''outer-ctx'' with: 3' setup: setup)
   ]
   testBarrierStores [
     SysCompiler load: SysExamples barrierSource named: 'test-barrier'.
     "objet factice hors du tas : la barrière ne fait rien (globales du module à 0)"
-    (self expect: (self lisp: '(let ((o (xmalloc 64))) (SysBarrier>>store:in:at: 77 o 2) (load (+ o 40)))')) to equal: 77
+    (self expect: (self evaluate: '| o | o := Lisp call: ''xmalloc'' with: 64. Lisp call: ''SysBarrier>>store:in:at:'' with: 77 with: o with: 2. ^Memory at: o + 40')) to equal: 77
   ]
 
   "--- contrôle, opérateurs, inlining, structures"
   testControl [
     SysCompiler load: self ctlSource named: 'test-control'.
-    #(#('(SysCtl>>max:with: 3 9)' 9) #('(SysCtl>>sign: -5)' -1) #('(SysCtl>>sign: 0)' 0) #('(SysCtl>>sign: 7)' 1)
-      #('(SysCtl>>and:with: 5 6)' 6) #('(SysCtl>>and:with: 0 6)' 0) #('(SysCtl>>or:with: 0 8)' 8) #('(SysCtl>>or:with: 4 8)' 4)
-      #('(SysCtl>>sumTo: 10)' 55) #('(SysCtl>>sumTo: 0)' 0) #('(SysCtl>>sumDown: 9)' 25) #('(SysCtl>>times: 4)' 12)
-      #('(SysCtl>>collatz: 27)' 111) #('(SysCtl>>doWhile: 5)' 5) #('(SysCtl>>doWhile: 0)' 1)
-      #('(SysCtl>>kind: 0)' 10) #('(SysCtl>>kind: 2)' 20) #('(SysCtl>>kind: 7)' 70) #('(SysCtl>>kind: 4)' -1)
-      #('(SysCtl>>kind: 5000)' -1) #('(SysCtl>>kind: -3)' -1) #('(SysCtl>>kindNoDefault: 5)' 50) #('(SysCtl>>kindNoDefault: 3)' 0)
-      #('(SysCtl>>add:to: 9223372036854775807 1)' -1) #('(SysCtl>>add:to: 2 3)' 5)
-      #('(SysCtl>>quad: 5)' 20) #('(SysCtl>>useBump)' 42) #('(SysCtl>>apply: 21)' 42)
-      #('(load u8 (SysCtl>>text))' 97) #('(strlen (SysCtl>>text))' 3) #('(SysCtl>>shifts: 4)' 49)
-      #('(SysCtl>>divs:by: -7 2)' -3001) #('(SysCtl>>nested: 4)' 20) #('(SysCtl>>lispSize: 70000)' 4)
-      #('(SysCtl>>fold)' -2) #('(SysCtl>>point)' 50) #('(SysCtl>>nothing)' 0)) do: [:c |
-      (self expect: (self lisp: c first) -> c first) to equal: (c at: 2) -> c first]
+    "fonction, arguments (appel par son nom, sans compilation), valeur attendue"
+    #(#('SysCtl>>max:with:' #(3 9) 9) #('SysCtl>>sign:' #(-5) -1) #('SysCtl>>sign:' #(0) 0) #('SysCtl>>sign:' #(7) 1)
+      #('SysCtl>>and:with:' #(5 6) 6) #('SysCtl>>and:with:' #(0 6) 0) #('SysCtl>>or:with:' #(0 8) 8) #('SysCtl>>or:with:' #(4 8) 4)
+      #('SysCtl>>sumTo:' #(10) 55) #('SysCtl>>sumTo:' #(0) 0) #('SysCtl>>sumDown:' #(9) 25) #('SysCtl>>times:' #(4) 12)
+      #('SysCtl>>collatz:' #(27) 111) #('SysCtl>>doWhile:' #(5) 5) #('SysCtl>>doWhile:' #(0) 1)
+      #('SysCtl>>kind:' #(0) 10) #('SysCtl>>kind:' #(2) 20) #('SysCtl>>kind:' #(7) 70) #('SysCtl>>kind:' #(4) -1)
+      #('SysCtl>>kind:' #(5000) -1) #('SysCtl>>kind:' #(-3) -1) #('SysCtl>>kindNoDefault:' #(5) 50) #('SysCtl>>kindNoDefault:' #(3) 0)
+      #('SysCtl>>add:to:' #(2 3) 5)
+      #('SysCtl>>quad:' #(5) 20) #('SysCtl>>useBump' #() 42) #('SysCtl>>apply:' #(21) 42) #('SysCtl>>shifts:' #(4) 49)
+      #('SysCtl>>divs:by:' #(-7 2) -3001) #('SysCtl>>nested:' #(4) 20) #('SysCtl>>lispSize:' #(70000) 4)
+      #('SysCtl>>fold' #() -2) #('SysCtl>>point' #() 50) #('SysCtl>>nothing' #() 0)) do: [:c |
+      (self expect: (Lisp call: c first with: (c at: 2)) -> c) to equal: (c at: 3) -> c].
+    "un mot hors des SmallInteger, la chaîne rendue : par le dialecte"
+    (self expect: (self evaluate: '^Lisp call: ''SysCtl>>add:to:'' with: 9223372036854775807 with: 1')) to equal: -1.
+    (self expect: (self evaluate: '^Memory u8At: (Lisp call: ''SysCtl>>text'')')) to equal: 97.
+    (self expect: (self evaluate: '^Lisp call: ''strlen'' with: (Lisp call: ''SysCtl>>text'')')) to equal: 3
   ]
   testGlobalsAndTheirLispNames [
     SysCompiler load: self ctlSource named: 'test-globals'.
-    (self expect: (self lisp: '(begin (SysCtl>>count) (SysCtl>>count))')) to equal: 2.
-    (self expect: (self lisp: 'SysCtl.Count')) to equal: 2.
+    Lisp call: 'SysCtl>>count'.
+    (self expect: (Lisp call: 'SysCtl>>count')) to equal: 2.
+    (self expect: (Lisp globalNamed: 'SysCtl.Count') value) to equal: 2.
     (self expect: (Lisp globalNamed: 'SysCtl.Count') notNil) to beTrue
   ]
   testConstantsAreFolded [
@@ -194,9 +207,9 @@ SysModule subclass: SysCtl [
     SysCompiler load: 'SysModule subclass: SysRedef [ SysRedef class >> f: x [ ^x + 1 ] ]' named: 'test-redef-1'.
     old := (Lisp functionNamed: 'SysRedef>>f:') entry.
     SysCompiler load: 'SysModule subclass: SysRedef [ SysRedef class >> f: x [ ^x + 100 ] ]' named: 'test-redef-2'.
-    (self expect: (self lisp: '(SysRedef>>f: 1)')) to equal: 101.
+    (self expect: (Lisp call: 'SysRedef>>f:' with: 1)) to equal: 101.
     "l'ancienne entrée saute à la nouvelle"
-    (self expect: (self lisp: '(call ' , old printString , ' 1)')) to equal: 101
+    (self expect: (Lisp instructionAt: old)) to equal: {SysCompiler opcodes at: #jump. (Lisp functionNamed: 'SysRedef>>f:') entry. 0}
   ]
   testIncrementalRecompilesOnlyWhatChanged [
     | c u |
@@ -209,7 +222,7 @@ SysModule subclass: SysCtl [
   SysIncr class >> bump [ N := N + 1. ^N ]
 ]' named: 'test-incr-1'.
     (self expect: (u compiled collect: [:k | k first]) asArray) to equal: #('SysIncr>>a' 'SysIncr>>b' 'SysIncr>>small' 'SysIncr>>bump').
-    self lisp: '(SysIncr>>bump)'.
+    Lisp call: 'SysIncr>>bump'.
     u := c load: 'SysModule subclass: SysIncr [
   N := 5.
   SysIncr class >> a [ ^1 ]
@@ -219,8 +232,8 @@ SysModule subclass: SysCtl [
 ]' named: 'test-incr-2'.
     "small a changé, et b qui l'inline ; a et bump gardent leur code, N sa valeur"
     (self expect: (u compiled collect: [:k | k first]) asArray) to equal: #('SysIncr>>b' 'SysIncr>>small').
-    (self expect: (self lisp: '(SysIncr>>b)')) to equal: 26.
-    (self expect: (self lisp: '(SysIncr>>a)')) to equal: 1
+    (self expect: (Lisp call: 'SysIncr>>b')) to equal: 26.
+    (self expect: (Lisp call: 'SysIncr>>a')) to equal: 1
   ]
   testLispSeesTheFunctions [
     | f |

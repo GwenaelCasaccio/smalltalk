@@ -42,6 +42,6 @@ Eval [
     Transcript showCr: ''promise: '' , ([Wire encode: {Smalltalk at: #ImgPromise}] on: WireError do: [:e | e messageText]).
     Transcript showCr: ''mock: '' , ([Wire encode: {Smalltalk at: #ImgMock}] on: WireError do: [:e | e messageText]).
     Smalltalk gcAtOnce. Smalltalk gcAtOnce.
-    Transcript showCr: ''heap: '' , (Lisp evaluate: ''(heap-verify)'') printString.
+    Transcript showCr: ''heap: '' , (Lisp call: ''heap-verify'') printString.
     true'
 ]

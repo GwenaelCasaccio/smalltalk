@@ -40,5 +40,5 @@ Eval [
   {full value - f0. RsLz allInstVarNames size. (holder at: 7) x. (holder at: 7) w. (holder at: 51) z. (holder at: 51) x} printNl.
   (holder allSatisfy: [:o | o instSize = o class allInstVarNames size]) printNl.
   Smalltalk gc.
-  {(Lisp globalNamed: 'fwd-live') value. (Lisp evaluate: '(heap-verify)'). (holder at: 7) == (olds at: 7)} printNl
+  {(Lisp globalNamed: 'fwd-live') value. (Lisp call: 'heap-verify'). (holder at: 7) == (olds at: 7)} printNl
 ]

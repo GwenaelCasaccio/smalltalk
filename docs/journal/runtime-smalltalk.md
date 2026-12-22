@@ -1121,3 +1121,18 @@ Découpage de 10g sur #310 (commentaire 7956808385) : 10g-1 évaluation et appel
 - `runtimeinvariants` (`breaking:`), `kernelunits`, `inventory`, `lispprobes`.
 
 **CI.** Le fuzz `dbindex` (campagne courte) a signalé une « boucle » au-delà de 200 millions d'instructions, que l'entrée minimisée ne refait ni seule ni répétée. Une entrée de cette cible coûte ≈ 137 millions d'instructions, autant sur master. Le budget laissait trop peu de marge pour une étape du GC de l'ancien tas comptée à l'entrée en cours : il passe à 400 millions pour cette cible.
+
+## Étape 10g-4 : tests sans Lisp évalué
+
+**Fait.**
+- Les programmes et suites qui évaluaient du Lisp comme outil passent aux services du miroir :
+  - `heap-verify`, `instr-count`, `mc-flush!`, `gc-start-cycle!`, `fl-largest` et `array-new` par `Lisp call:with:` ;
+  - les globales lues (`opt-deopts`, `gc-phase`, `perm-hi`, `stjit-threshold`) par `globalNamed:` ;
+  - les globales écrites (`stjit-threshold`, `stjit-emit`) par `swapGlobal:with:` ;
+  - la table des groupes de primitives par `Lisp read:` ;
+  - l'arrêt fatal voulu (`remoteapp`, `tui`) par `Lisp call: 'st-fatal!' with: 9`.
+- `SysCompileTest` : les comparaisons avec les fonctions Lisp d'origine (Unicode, cache des méthodes, contextes, barrière) sont des corps du dialecte exécutés par `SysCompiler evaluate:`, qui appellent les deux versions par leur nom. Les comptes d'instructions sont mesurés dans le dialecte (op 74). Le test de redéfinition vérifie que l'ancienne entrée est un saut vers la nouvelle (`instructionAt:`).
+
+**Écart avec le plan.** `syslisp.st` et `SysLispOracle` restent en Lisp. Tous leurs usages comparent une fonction Lisp d'origine, définie ou rappelée par `self lisp:`, à sa traduction dans le dialecte. Ils n'ont plus d'objet sans le Lisp et partiront avec lui en 10i, comme `44-lisp-*` et `tests/extensions.rs` (extensions Lisp).
+
+**Tests** : les 15 programmes touchés, `syscompile`, `optimizer*`, `deoptimization`, `primgroups`, `remoteapp`, `runtimepatch`, `runtimebrowser`, et le test `tui` `an_application_whose_vm_dies_can_be_relaunched`.

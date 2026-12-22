@@ -74,8 +74,8 @@ TestCase subclass: RuntimePatchTest [
      (self expect: (LispEnvironment runtime functionNamed: 'SysRtGc>>flLargest') fileName) to equal: 'runtime-update SysRtGc>>flLargest'.
      Smalltalk gcAtOnce.
      (self expect: (Smalltalk gcStats at: #largestFreeBytes) > 0) to beTrue.
-     (self expect: (LispEnvironment runtime evaluate: '(heap-verify)')) to equal: 0]
+     (self expect: (LispEnvironment runtime call: 'heap-verify')) to equal: 0]
       ensure: [(SysRuntimePatch module: #SysRtGc method: self original) install].
-    (self expect: (LispEnvironment runtime evaluate: '(fl-largest)') > 0) to beTrue
+    (self expect: (LispEnvironment runtime call: 'fl-largest') > 0) to beTrue
   ]
 ]

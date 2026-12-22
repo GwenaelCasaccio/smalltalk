@@ -57,9 +57,9 @@ Eval [
     sem signal.
     Processor yield.
     "après le premier tour, chaque méthode est traduite dès sa deuxième activation"
-    Lisp evaluate: '(set! stjit-threshold 1)'].
-  Lisp evaluate: '(set! stjit-threshold stjit-default-threshold)'.
+    Lisp swapGlobal: 'stjit-threshold' with: 1].
+  Lisp swapGlobal: 'stjit-threshold' with: (Lisp globalNamed: 'stjit-default-threshold') value.
   "le tas est cohérent"
   Smalltalk gc.
-  (Lisp evaluate: '(heap-verify)') printNl
+  (Lisp call: 'heap-verify') printNl
 ]

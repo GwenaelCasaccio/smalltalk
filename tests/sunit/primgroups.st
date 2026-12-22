@@ -74,7 +74,7 @@ TestCase subclass: PrimGroupsTest [
     ^r
   ]
   groupNames [ ^#('run-prim!' 'run-prim2!' 'run-prim3!' 'run-prim4!' 'run-prim5!' 'run-prim6!' 'run-prim7!' 'run-prim8!' 'run-prim9!' 'run-prim10!' 'run-prim11!') ]
-  declaredGroupOf: n [ ^Lisp evaluate: '(aref u8 prim-group ' , n printString , ')' ]
+  declaredGroupOf: n [ ^(Lisp read: (Lisp globalNamed: 'prim-group') value + n) bitAnd: 255 ]
 
   testEachPrimitiveHasTheGroupThatDoesIt [
     <timeout: 120000>

@@ -72,7 +72,7 @@ Eval [
   bb do: [:x | | i | i := x a // 10000. (x a \\ 10000 = (gen at: i) and: [(aa at: i) == x]) ifFalse: [ok := false]].
   ok printNl.
   Smalltalk gc.
-  (Lisp evaluate: '(heap-verify)') printNl.
+  (Lisp call: 'heap-verify') printNl.
   (Lisp globalNamed: 'fwd-live') value printNl
 ]
 "remplaçant partagé (symbole gelé, nil, classe) : il garde son hachage ; les sélecteurs restent
@@ -91,5 +91,5 @@ Eval [
   a becomeForward: k.
   (s includes: k) printNl.
   Smalltalk gc.
-  (Lisp evaluate: '(heap-verify)') printNl
+  (Lisp call: 'heap-verify') printNl
 ]

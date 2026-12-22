@@ -93,11 +93,11 @@ TestCase subclass: OptimizerTest [
   "instructions de la VM d'un bloc (le compteur lui-même déduit)"
   instructionsOf: aBlock [
     | e c0 c1 |
-    e := Lisp evaluate: '(instr-count)'. e := (Lisp evaluate: '(instr-count)') - e.
+    e := Lisp call: 'instr-count'. e := (Lisp call: 'instr-count') - e.
     "collecte finie avant : un marquage incrémental en cours (laissé par les tests d'avant) ferait compter
      ses pas dans la mesure (ST_GC_STEP=200 : refus mesuré à 2,5 millions au lieu de 0,24)"
     Smalltalk gcAtOnce.
-    c0 := Lisp evaluate: '(instr-count)'. aBlock value. c1 := Lisp evaluate: '(instr-count)'.
+    c0 := Lisp call: 'instr-count'. aBlock value. c1 := Lisp call: 'instr-count'.
     ^c1 - c0 - e
   ]
   "méthodes inlinées dans opt (portées de sa carte) et nombre de portées de la plus longue chaîne"
@@ -216,13 +216,13 @@ TestCase subclass: OptimizerTest [
     (self expect: opt notNil) to beTrue.
     (self expect: (self scopeDepthOf: opt)) to beAtLeast: 4.
     (self expect: (b deeps: p n: 10)) to equal: 20.
-    before := Lisp evaluate: 'opt-deopts'.
+    before := (Lisp globalNamed: 'opt-deopts') value.
     b hook: [:i | i = 5 ifTrue: [OptzPoint compile: 'deeper: b [ b tick. ^x + 100 ]']].
     "le tour 5 finit l'ancien deeper: (activation en cours, cadre recréé par la désoptimisation) : la
      nouvelle méthode répond à partir du tour 6"
     (self expect: (b deeps: p n: 10)) to equal: (5 * 2) + (5 * 102).
     (self expect: (OptzBench >> #deeps:n:) optimizedVersion) to beNil.
-    (self expect: (Lisp evaluate: 'opt-deopts') > before) to beTrue.
+    (self expect: ((Lisp globalNamed: 'opt-deopts') value) > before) to beTrue.
     OptzPoint compile: 'deeper: b [ b tick. ^x ]'
   ]
   "SEND_SPECIAL (size) vers des méthodes du programme"
@@ -251,11 +251,11 @@ TestCase subclass: OptimizerTest [
     b := OptzBench new. p := self pt: 2 y: 0.
     b hook: [:i | nil].
     (self expect: (self optimize: #hooked:n: warm: [b hooked: p n: 3]) notNil) to beTrue.
-    before := Lisp evaluate: 'opt-deopts'.
+    before := (Lisp globalNamed: 'opt-deopts') value.
     b hook: [:i | i = 5 ifTrue: [OptzPoint compile: 'x [ ^x + 100 ]']].
     (self expect: (b hooked: p n: 10)) to equal: (4 * 2) + (6 * 102).
     (self expect: (OptzBench >> #hooked:n:) optimizedVersion) to beNil.
-    (self expect: (Lisp evaluate: 'opt-deopts') > before) to beTrue
+    (self expect: ((Lisp globalNamed: 'opt-deopts') value) > before) to beTrue
   ]
   "la redéfinition vient d'un envoi du corps inliné (poke:with:) : au retour, la version défaite se
    désoptimise en deux cadres (l'originale et poke:with:), et la suite voit la nouvelle méthode"

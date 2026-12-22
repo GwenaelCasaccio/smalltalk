@@ -54,9 +54,9 @@ TestCase subclass: OptimizerTypesTest [
     | e c0 c1 |
     "coût de la mesure, pris au troisième tour : au premier, les méthodes du chemin peuvent être
      traduites (au seuil 1), et une traduction compte ses instructions"
-    3 timesRepeat: [e := Lisp evaluate: '(instr-count)'. e := (Lisp evaluate: '(instr-count)') - e].
+    3 timesRepeat: [e := Lisp call: 'instr-count'. e := (Lisp call: 'instr-count') - e].
     Smalltalk gcAtOnce.
-    c0 := Lisp evaluate: '(instr-count)'. aBlock value. c1 := Lisp evaluate: '(instr-count)'.
+    c0 := Lisp call: 'instr-count'. aBlock value. c1 := Lisp call: 'instr-count'.
     ^c1 - c0 - e
   ]
   warmed [
