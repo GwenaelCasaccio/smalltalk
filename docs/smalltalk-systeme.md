@@ -245,7 +245,8 @@ Les modules du runtime sont compilés une fois pour toutes en un **objet de l'am
   - l'étage 1 est le runtime construit avec l'objet ;
   - **point fixe** : les deux produisent le même objet, octet pour octet (test `boot_object_is_a_fixed_point` de `tests/smalltalk.rs`, sous les deux étages en CI).
 - **Mise à jour** : un module changé fait échouer ce test, qui écrit l'objet obtenu à côté (`runtime.sysobj.new`). On le met à la place, on reconstruit, et le test doit repasser.
-  - Un objet abîmé (le runtime construit avec lui ne démarre plus) se refait à l'étage 0, qui ne dépend que du Lisp. Le dépôt garde aussi l'objet précédent.
+  - `st/boot/regen.sh` refait l'objet du noyau par le système démarré sur les objets en place (étape 10h-1) : le chargeur recompile les fichiers du noyau changés depuis l'objet, compilateur compris, puis `KernelObject text` recompile chaque fichier. Le texte est le même, octet pour octet, que celui de l'étage 0 (20 s au lieu de 96 s).
+  - Un objet abîmé (le runtime construit avec lui ne démarre plus) se refait à l'étage 0, qui ne dépend que du Lisp : `st/boot/regen.sh --stage0`, ou automatiquement quand le système ne démarre plus. Le dépôt garde aussi l'objet précédent.
   - Une fonction Lisp remplacée se change dans son module, plus dans le Lisp.
 
 Avec les neuf modules, l'objet compte 468 fonctions :

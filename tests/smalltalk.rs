@@ -603,6 +603,42 @@ fn kernel_object_is_a_fixed_point() {
     assert!(text.starts_with(b"stobj 1\n"));
 }
 
+/// Régénération auto-hébergée de l'objet du noyau (étape 10h-1, `st/boot/regen.sh`) : un fichier du
+/// compilateur changé depuis l'objet est recompilé au démarrage par le compilateur Smalltalk, puis le
+/// système le recompile pour l'objet ; sa section porte la nouvelle source (taille, hachage) et la
+/// méthode ajoutée, et celles des autres fichiers ne changent pas
+#[test]
+fn kernel_object_is_remade_by_the_system_on_its_objects() {
+    let img = common::st_image(1 << 25, || Some(Box::new(stl_fs())));
+    let mut vm = img.kernel_vm_with(
+        &[("84-stcompiler.st", "\nStCompiler class extend [ selfHostedProbe [ ^#(1 2 3) inject: 0 into: [:a :b | a + b] ] ]\n")],
+        "Eval [ | t | t := KernelObject textOfFiles: #('84-stcompiler.st' '10-object.st').\n\
+         Transcript showCr: 'probe ' , StCompiler selfHostedProbe printString;\n\
+         showCr: 'section ' , (t includesSubstring: 'selfHostedProbe') printString;\n\
+         showCr: 'size ' , (t includesSubstring: 'file 84-stcompiler.st ' , (World kernelSource: '84-stcompiler.st') size printString , ' ') printString ]\n",
+    );
+    vm.set_fs(Box::new(stl_fs()));
+    vm.set_virtual_clock();
+    vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
+    let text = String::from_utf8_lossy(&vm.text()).into_owned();
+    assert!(text.contains("probe 6"), "{text}");
+    assert!(text.contains("section true"), "{text}");
+    assert!(text.contains("size true"), "{text}");
+    let object = String::from_utf8_lossy(vm::lang::bootobj::KERNEL_OBJECT);
+    let start = object.find("file 10-object.st ").unwrap();
+    let end = object[start + 1..].find("\nfile ").map_or(object.len(), |i| start + 1 + i);
+    let vm2 = {
+        let mut v = img.vm(&[Step::Load(
+            "Eval [ Transcript show: (KernelObject textOfFiles: #('10-object.st')) ]".into(),
+        )]);
+        v.set_fs(Box::new(stl_fs()));
+        v.set_virtual_clock();
+        v.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&v.text())));
+        String::from_utf8_lossy(&v.text()).into_owned()
+    };
+    assert!(vm2.contains(&object[start..end]), "section de 10-object.st changée");
+}
+
 /// Un fichier du noyau changé depuis l'objet (étape 7b) : l'objet est chargé, puis la nouvelle source
 /// recompilée par le compilateur Smalltalk ; les redéfinitions des fichiers suivants restent
 /// (`Object>>error:` de 80-exception.st), les variables de classe existantes gardent leur valeur (la
