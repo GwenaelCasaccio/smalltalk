@@ -52,7 +52,9 @@ TestCase subclass: OptimizerTypesTest [
   ]
   instructionsOf: aBlock [
     | e c0 c1 |
-    e := Lisp evaluate: '(instr-count)'. e := (Lisp evaluate: '(instr-count)') - e.
+    "coût de la mesure, pris au troisième tour : au premier, les méthodes du chemin peuvent être
+     traduites (au seuil 1), et une traduction compte ses instructions"
+    3 timesRepeat: [e := Lisp evaluate: '(instr-count)'. e := (Lisp evaluate: '(instr-count)') - e].
     Smalltalk gcAtOnce.
     c0 := Lisp evaluate: '(instr-count)'. aBlock value. c1 := Lisp evaluate: '(instr-count)'.
     ^c1 - c0 - e

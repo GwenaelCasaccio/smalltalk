@@ -3,10 +3,11 @@
 Eval [
   | log t0 done r |
   log := OrderedCollection new.
-  [(Delay forMilliseconds: 50) wait. log add: #b] fork.
-  [(Delay forMilliseconds: 10) wait. log add: #a] fork.
-  [(Delay forMilliseconds: 30) wait. log add: #m] fork.
-  (Delay forMilliseconds: 100) wait.
+  "échéances espacées : une traduction (au seuil 1, chaque bloc) coûte quelques millisecondes virtuelles"
+  [(Delay forMilliseconds: 600) wait. log add: #b] fork.
+  [(Delay forMilliseconds: 200) wait. log add: #a] fork.
+  [(Delay forMilliseconds: 400) wait. log add: #m] fork.
+  (Delay forMilliseconds: 1000) wait.
   log asArray printNl.
 
   "tout le monde dort : le temps saute à l'échéance (horloge virtuelle)"

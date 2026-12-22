@@ -1028,10 +1028,12 @@ En cycles réels (`perf stat -r 5`, cœur fixé), les deux voies se valent :
 
 La ligne de base des bancs est réécrite pour cette raison, d'après les mesures de la CI. `pixels` y monte aussi (+7,4 %) pour la même raison.
 
-**Programmes sensibles au rythme.** Une traduction compte maintenant des millisecondes virtuelles (environ 4 ms pour une méthode moyenne, davantage pour un grand do-it traduit au milieu d'une boucle). Trois programmes supposaient qu'elle ne coûtait rien et sont réécrits sans changer ce qu'ils vérifient :
+**Programmes sensibles au rythme.** Une traduction compte maintenant des millisecondes virtuelles (environ 4 ms pour une méthode moyenne, davantage pour un grand do-it traduit au milieu d'une boucle). Cinq tests supposaient qu'elle ne coûtait rien et sont réécrits sans changer ce qu'ils vérifient :
 - `72-billed` : les copies mesurées sont dans des méthodes appelées une fois à blanc, traduites avant la mesure ;
 - `30-process-transcript` : le processus forké attend que la capture soit finie (sémaphore), au lieu de 5 ms ;
-- `89-reflector` : tops du réflecteur à 500 ms (aucun ne tombe entre deux connexions), et seuls les tops postérieurs au dernier message sont comparés à son heure.
+- `89-reflector` : tops du réflecteur à 500 ms (aucun ne tombe entre deux connexions), et seuls les tops postérieurs au dernier message sont comparés à son heure ;
+- `73-delay` : échéances des trois processus espacées de 200 ms (10, 30 et 50 ms : les traductions des blocs au seuil 1 inversaient l'ordre) ;
+- `optimizertypes` (`instructionsOf:`) : le coût de la mesure est pris au troisième tour ; au premier, sous la variante de l'optimiseur au seuil 1, les traductions du chemin de `Lisp evaluate:` le gonflaient (mesure « avant » négative).
 
 **Tests** :
 - programmes `43-*`, `4*` et `6*` en voie 3 au seuil 1 (le tampon des noms hors de la table débordait à la première traduction d'une grande méthode dans un conteneur : il s'étend maintenant par morceaux) ;
