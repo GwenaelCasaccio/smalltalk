@@ -8,7 +8,10 @@ TestCase subclass: SysLispTest [
   "compilateurs des modules du runtime migrés (étape 5), le temps d'un test : chacun garde ses
    arbres, et le tas du harnais (64 Mo) ne les tient pas d'un test à l'autre (optimiseur au seuil 1)"
   Runtime := nil.
-  tearDown [ Runtime := nil ]
+  "collecte complète entre deux tests : les compilations des modules (gros arbres, textes) laissent
+   des déchets que le marquage incrémental n'a pas encore rendus quand le test suivant de la même part
+   demande un grand objet (tas du harnais à son maximum, 64 Mo)"
+  tearDown [ Runtime := nil. Smalltalk gcAtOnce ]
   runtime [
     ^self runtime: SysRuntime moduleNames
   ]

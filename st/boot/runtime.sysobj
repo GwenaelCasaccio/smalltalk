@@ -112528,7 +112528,7 @@ locals p
  ret 1
 end
 module SysRtJit
-source 66690
+source 66984
 SysModule subclass: SysRtJit [
   SysRtJit class >> stjitConfigure: n [
     <lisp: 'stjit-configure!'>
@@ -113344,7 +113344,11 @@ stjit-f'.
      comptés), 3 de même, mais le premier écart ou texte refusé arrête tout (texte écrit, trap 9)"
     e := -1.
     (Lisp at: 'stjit-emit') = 1 ifTrue: [
+      "(hors du temps virtuel, des tranches et des budgets, CLOCK_HIDE : une traduction du service ne
+       les entamait pas, l'émetteur direct ne le fait pas davantage ; ses instructions restent comptées)"
+      Sys op: 89 p1: 0 l1: 1 p2: 0 l2: 0.
       e := Lisp call: 'stjit-asm-unit' with: (SysRtBase sbStr: (Lisp at: 'stjit-buf')) with: (SysRtBase sbLen: (Lisp at: 'stjit-buf')).
+      Sys op: 89 p1: 0 l1: 0 p2: 0 l2: 0.
       e < 0 ifTrue: [Lisp at: 'stjit-asm-refused' put: (Lisp at: 'stjit-asm-refused') + 1]].
     e < 0 ifTrue: [
       e := self stjitUnit: (SysRtBase sbStr: (Lisp at: 'stjit-buf')) n: (SysRtBase sbLen: (Lisp at: 'stjit-buf')).
@@ -122475,7 +122479,7 @@ locals i
  push 0
  ret 1
 end
-function stjit-compile! 1 761 839
+function stjit-compile! 1 761 843
 params m
 locals code len e nb x x2 mlen msg ok oopAtPut:i:v:/v oopAtPut:i:v:/p
  alloc 11
@@ -122737,7 +122741,15 @@ locals code len e nb x x2 mlen msg ok oopAtPut:i:v:/v oopAtPut:i:v:/p
  push 1
  eq
  jf 16
- line 816
+ line 818
+ push 0
+ push 1
+ push 0
+ push 0
+ push 89
+ sys
+ pop
+ line 819
  pushGlobal stjit-buf
  load
  load
@@ -122748,12 +122760,20 @@ locals code len e nb x x2 mlen msg ok oopAtPut:i:v:/v oopAtPut:i:v:/p
  load
  call stjit-asm-unit 2
  storeLocal 2
- line 817
+ line 820
+ push 0
+ push 0
+ push 0
+ push 0
+ push 89
+ sys
+ pop
+ line 821
  loadLocal 2
  push 0
  lt
  jf 18
- line 817
+ line 821
  pushGlobal stjit-asm-refused
  pushGlobal stjit-asm-refused
  load
@@ -122764,12 +122784,12 @@ locals code len e nb x x2 mlen msg ok oopAtPut:i:v:/v oopAtPut:i:v:/p
  label 19
  label 16
  label 17
- line 818
+ line 822
  loadLocal 2
  push 0
  lt
  jf 20
- line 819
+ line 823
  pushGlobal stjit-buf
  load
  load
@@ -122780,16 +122800,16 @@ locals code len e nb x x2 mlen msg ok oopAtPut:i:v:/v oopAtPut:i:v:/p
  load
  call stjit-unit! 2
  storeLocal 2
- line 820
+ line 824
  loadLocal 2
  push 0
  lt
  jf 22
- line 820
+ line 824
  pushGlobal stjit-dump
  load
  jf 24
- line 820
+ line 824
  push 0
  push 0
  push 0
@@ -122797,16 +122817,16 @@ locals code len e nb x x2 mlen msg ok oopAtPut:i:v:/v oopAtPut:i:v:/p
  push 20
  sys
  storeLocal 6
- line 820
+ line 824
  push 0
  storeLocal 7
- line 820
+ line 824
  loadLocal 6
  push 1
  add
  call xmalloc 1
  storeLocal 7
- line 820
+ line 824
  loadLocal 7
  loadLocal 6
  push 0
@@ -122814,7 +122834,7 @@ locals code len e nb x x2 mlen msg ok oopAtPut:i:v:/v oopAtPut:i:v:/p
  push 21
  sys
  pop
- line 820
+ line 824
  pushGlobal stjit-dump
  load
  pushGlobal stjit-dump
@@ -122827,23 +122847,23 @@ locals code len e nb x x2 mlen msg ok oopAtPut:i:v:/v oopAtPut:i:v:/p
  pop
  label 24
  label 25
- line 820
+ line 824
  loadLocal -1
  call stjit-fail! 1
  ret 1
  label 22
  label 23
- line 821
+ line 825
  loadLocal 2
  callIndirect 0
  storeLocal 2
- line 822
+ line 826
  pushGlobal stjit-emit
  load
  push 2
  gte
  jf 26
- line 824
+ line 828
  push 0
  push 1
  push 0
@@ -122851,7 +122871,7 @@ locals code len e nb x x2 mlen msg ok oopAtPut:i:v:/v oopAtPut:i:v:/p
  push 89
  sys
  pop
- line 825
+ line 829
  pushGlobal stjit-buf
  load
  load
@@ -122863,7 +122883,7 @@ locals code len e nb x x2 mlen msg ok oopAtPut:i:v:/v oopAtPut:i:v:/p
  loadLocal 2
  call stjit-asm-check 3
  storeLocal 8
- line 826
+ line 830
  push 0
  push 0
  push 0
@@ -122871,12 +122891,12 @@ locals code len e nb x x2 mlen msg ok oopAtPut:i:v:/v oopAtPut:i:v:/p
  push 89
  sys
  pop
- line 827
+ line 831
  loadLocal 8
  push 0
  eq
  jf 28
- line 827
+ line 831
  pushGlobal stjit-asm-diffs
  pushGlobal stjit-asm-diffs
  load
@@ -122885,12 +122905,12 @@ locals code len e nb x x2 mlen msg ok oopAtPut:i:v:/v oopAtPut:i:v:/p
  store
  label 28
  label 29
- line 828
+ line 832
  loadLocal 8
  push 0
  lt
  jf 30
- line 828
+ line 832
  pushGlobal stjit-asm-refused
  pushGlobal stjit-asm-refused
  load
@@ -122899,7 +122919,7 @@ locals code len e nb x x2 mlen msg ok oopAtPut:i:v:/v oopAtPut:i:v:/p
  store
  label 30
  label 31
- line 829
+ line 833
  loadLocal 8
  push 1
  lt
@@ -122909,30 +122929,30 @@ locals code len e nb x x2 mlen msg ok oopAtPut:i:v:/v oopAtPut:i:v:/p
  push 3
  eq
  jf 32
- line 830
+ line 834
  loadLocal 8
  push 0
  eq
  jf 34
- line 830
+ line 834
  pushStr c3a96d65747465757220646972656374203a2074726164756374696f6e2064696666c3a972656e7465
  jump 35
  label 34
- line 830
+ line 834
  pushStr c3a96d65747465757220646972656374203a207465787465207265667573c3a9
  label 35
  call put-str 1
  pop
- line 831
+ line 835
  push 10
  putChar
- line 832
+ line 836
  pushGlobal stjit-buf
  load
  load
  call put-str 1
  pop
- line 833
+ line 837
  trap 9
  label 32
  label 33
@@ -122940,28 +122960,28 @@ locals code len e nb x x2 mlen msg ok oopAtPut:i:v:/v oopAtPut:i:v:/p
  label 27
  label 20
  label 21
- line 834
+ line 838
  pushGlobal stjit-profiling
  load
  jf 36
- line 834
+ line 838
  loadLocal 2
  call stjit-prof-new! 1
  pop
  label 36
  label 37
- line 835
+ line 839
  pushGlobal stjit-compiled
  pushGlobal stjit-compiled
  load
  push 1
  add
  store
- line 836
+ line 840
  pushGlobal stjit-hint
  load
  jf 38
- line 836
+ line 840
  loadLocal 2
  push 0
  push 0
@@ -122971,7 +122991,7 @@ locals code len e nb x x2 mlen msg ok oopAtPut:i:v:/v oopAtPut:i:v:/p
  pop
  label 38
  label 39
- line 837
+ line 841
  push -2
  loadLocal 2
  sub
@@ -122994,24 +123014,24 @@ locals code len e nb x x2 mlen msg ok oopAtPut:i:v:/v oopAtPut:i:v:/p
  loadLocal 9
  call wb-at! 3
  pop
- line 838
+ line 842
  loadLocal 2
  ret 1
 end
-function sj-tlocal-init! 1 840 850
+function sj-tlocal-init! 1 844 854
 params len
 locals pc ok op x
  alloc 4
- line 843
+ line 847
  push 0
  storeLocal 0
- line 844
+ line 848
  pushGlobal stjit-nregions
  load
  push 0
  gt
  jf 2
- line 844
+ line 848
  pushGlobal stjit-base
  load
  push 6
@@ -123023,13 +123043,13 @@ locals pc ok op x
  push 0
  label 1
  storeLocal 1
- line 845
+ line 849
  push 0
  storeLocal 2
- line 846
+ line 850
  push 0
  storeLocal 3
- line 847
+ line 851
  label 3
  loadLocal 1
  jf 4
@@ -123037,14 +123057,14 @@ locals pc ok op x
  loadLocal -1
  lt
  jf 4
- line 847
+ line 851
  pushGlobal stjit-code
  load
  loadLocal 0
  add
  load8
  storeLocal 2
- line 847
+ line 851
  loadLocal 2
  push 23
  eq
@@ -123054,12 +123074,12 @@ locals pc ok op x
  eq
  jf 5
  label 7
- line 847
+ line 851
  push 0
  storeLocal 1
  label 5
  label 6
- line 847
+ line 851
  loadLocal 0
  loadLocal 2
  call op-length 1
@@ -123067,45 +123087,45 @@ locals pc ok op x
  storeLocal 0
  jump 3
  label 4
- line 848
+ line 852
  label 8
  loadLocal 3
  push 256
  lt
  jf 9
- line 848
+ line 852
  pushGlobal stjit-tc
  load
  loadLocal 3
  add
  push 0
  store8
- line 848
+ line 852
  loadLocal 3
  push 1
  add
  storeLocal 3
  jump 8
  label 9
- line 849
+ line 853
  pushGlobal stjit-tlocal
  loadLocal 1
  store
  push 0
  ret 1
 end
-function stjit-fail! 1 851 856
+function stjit-fail! 1 855 860
 params m
 locals oopAtPut:i:v:/v oopAtPut:i:v:/p
  alloc 2
- line 854
+ line 858
  pushGlobal stjit-failures
  pushGlobal stjit-failures
  load
  push 1
  add
  store
- line 855
+ line 859
  push 1
  storeLocal 0
  push 0
@@ -123125,23 +123145,23 @@ locals oopAtPut:i:v:/v oopAtPut:i:v:/p
  push 0
  ret 1
 end
-function stjit-unit! 2 857 866
+function stjit-unit! 2 861 870
 params src n
 locals r sbPuts:s:/b sbPuts:s:/s
  alloc 3
- line 860
+ line 864
  pushGlobal stjit-args
  load
  call sb-reset! 1
  pop
- line 861
+ line 865
  pushGlobal stjit-args
  load
  pushGlobal stjit-strs
  load
  call sb-int! 2
  pop
- line 862
+ line 866
  pushGlobal stjit-args
  load
  storeLocal 1
@@ -123153,7 +123173,7 @@ locals r sbPuts:s:/b sbPuts:s:/s
  strLen
  call sb-putn! 3
  pop
- line 863
+ line 867
  loadLocal -2
  loadLocal -1
  pushGlobal stjit-args
@@ -123167,33 +123187,33 @@ locals r sbPuts:s:/b sbPuts:s:/s
  push 66
  sys
  storeLocal 0
- line 864
+ line 868
  loadLocal 0
  push 0
  lt
  jf 1
- line 864
+ line 868
  push -1
  ret 1
  label 1
  label 2
- line 865
+ line 869
  loadLocal 0
  ret 1
 end
-function stjit-special! 7 867 882
+function stjit-special! 7 871 886
 params lit argc super2 pc sp ic ej
 locals cls p oopClass:/o
  alloc 3
- line 873
+ line 877
  pushGlobal ip-pc
  loadLocal -4
  store
- line 874
+ line 878
  pushGlobal ip-sp
  loadLocal -3
  store
- line 875
+ line 879
  loadLocal -2
  push 0
  eq
@@ -123204,17 +123224,17 @@ locals cls p oopClass:/o
  label 5
  label 4
  label 3
- line 875
+ line 879
  loadLocal -7
  loadLocal -6
  call special-fast! 2
  jf 6
- line 875
+ line 879
  push 0
  ret 1
  label 6
  label 7
- line 875
+ line 879
  loadLocal -7
  loadLocal -6
  loadLocal -5
@@ -123226,7 +123246,7 @@ locals cls p oopClass:/o
  ret 1
  label 1
  label 2
- line 876
+ line 880
  pushGlobal ip-ctx
  load
  loadLocal -3
@@ -123266,7 +123286,7 @@ locals cls p oopClass:/o
  label 11
  label 9
  storeLocal 0
- line 877
+ line 881
  loadLocal 0
  pushGlobal ip-lits
  load
@@ -123280,10 +123300,10 @@ locals cls p oopClass:/o
  loadLocal -6
  call special-cached 3
  storeLocal 1
- line 878
+ line 882
  loadLocal 1
  jf 12
- line 878
+ line 882
  loadLocal 0
  pushGlobal nur-lo
  load
@@ -123307,29 +123327,29 @@ locals cls p oopClass:/o
  push 0
  label 16
  jf 14
- line 878
+ line 882
  pushGlobal mc-young
  push 1
  store
  label 14
  label 15
- line 878
+ line 882
  loadLocal -2
  loadLocal 0
  store
- line 878
+ line 882
  loadLocal -2
  push 8
  add
  loadLocal -1
  store
- line 878
+ line 882
  loadLocal -2
  push 16
  add
  loadLocal 1
  store
- line 878
+ line 882
  loadLocal -2
  push 24
  add
@@ -123338,23 +123358,23 @@ locals cls p oopClass:/o
  store
  label 12
  label 13
- line 879
+ line 883
  loadLocal 1
  jf 20
  loadLocal 1
  loadLocal -6
  call run-prim! 2
  jf 20
- line 879
+ line 883
  push 0
  ret 1
  label 20
  label 21
- line 880
+ line 884
  loadLocal -2
  push 0
  store
- line 881
+ line 885
  loadLocal -7
  loadLocal -6
  loadLocal -5
@@ -123365,10 +123385,10 @@ locals cls p oopClass:/o
  call stjit-send! 7
  ret 1
 end
-function SysRtJit>>methPrim: 1 883 887
+function SysRtJit>>methPrim: 1 887 891
 params m
 locals
- line 886
+ line 890
  loadLocal -1
  push 80
  add
@@ -123377,16 +123397,16 @@ locals
  shr
  ret 1
 end
-function SysRtJit>>isFrozen: 1 888 892
+function SysRtJit>>isFrozen: 1 892 896
 params o
 locals
- line 891
+ line 895
  loadLocal -1
  push 3
  and
  not
  jf 2
- line 891
+ line 895
  loadLocal -1
  push 16
  add
@@ -123399,30 +123419,30 @@ locals
  label 1
  ret 1
 end
-function SysRtJit>>methCode: 1 893 898
+function SysRtJit>>methCode: 1 897 902
 params m
 locals
- line 897
+ line 901
  loadLocal -1
  push 56
  add
  load
  ret 1
 end
-function SysRtJit>>methOwner: 1 899 904
+function SysRtJit>>methOwner: 1 903 908
 params m
 locals
- line 903
+ line 907
  loadLocal -1
  push 72
  add
  load
  ret 1
 end
-function SysRtJit>>argSlot:i: 2 905 908
+function SysRtJit>>argSlot:i: 2 909 912
 params argc i
 locals
- line 907
+ line 911
  pushGlobal ip-sp
  load
  loadLocal -2
@@ -123433,10 +123453,10 @@ locals
  sub
  ret 1
 end
-function SysRtJit>>push: 1 909 913
+function SysRtJit>>push: 1 913 917
 params v
 locals
- line 911
+ line 915
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -123448,7 +123468,7 @@ locals
  add
  loadLocal -1
  store
- line 912
+ line 916
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -123458,10 +123478,10 @@ locals
  push 0
  ret 1
 end
-function SysRtJit>>barrier: 1 914 918
+function SysRtJit>>barrier: 1 918 922
 params o
 locals
- line 917
+ line 921
  loadLocal -1
  push 16
  add
@@ -123469,20 +123489,20 @@ locals
  push 72
  and
  jf 1
- line 917
+ line 921
  loadLocal -1
  call barrier-hit! 1
  jump 2
  label 1
- line 917
+ line 921
  push 0
  label 2
  ret 1
 end
-function SysRtJit>>oopSize: 1 919 923
+function SysRtJit>>oopSize: 1 923 927
 params o
 locals
- line 922
+ line 926
  loadLocal -1
  push 16
  add
@@ -123491,10 +123511,10 @@ locals
  shr
  ret 1
 end
-function SysRtJit>>methNargs: 1 924 928
+function SysRtJit>>methNargs: 1 928 932
 params m
 locals
- line 927
+ line 931
  loadLocal -1
  push 24
  add
@@ -123503,10 +123523,10 @@ locals
  shr
  ret 1
 end
-function SysRtJit>>methNtemps: 1 929 933
+function SysRtJit>>methNtemps: 1 933 937
 params m
 locals
- line 932
+ line 936
  loadLocal -1
  push 32
  add
@@ -123515,22 +123535,22 @@ locals
  shr
  ret 1
 end
-function SysRtJit>>isYoung: 1 934 938
+function SysRtJit>>isYoung: 1 938 942
 params v
 locals
- line 937
+ line 941
  loadLocal -1
  pushGlobal nur-lo
  load
  gte
  jf 2
- line 937
+ line 941
  loadLocal -1
  pushGlobal nur-hi
  load
  lt
  jf 4
- line 937
+ line 941
  loadLocal -1
  push 3
  and
@@ -123545,44 +123565,44 @@ locals
  label 1
  ret 1
 end
-function SysRtJit>>oopClass: 1 939 944
+function SysRtJit>>oopClass: 1 943 948
 params o
 locals
- line 943
+ line 947
  loadLocal -1
  push 3
  and
  push 0
  eq
  jf 1
- line 943
+ line 947
  loadLocal -1
  load
  jump 2
  label 1
- line 943
+ line 947
  loadLocal -1
  push 1
  and
  push 1
  eq
  jf 3
- line 943
+ line 947
  pushGlobal cls-smallint
  load
  jump 4
  label 3
- line 943
+ line 947
  pushGlobal cls-smallfloat
  load
  label 4
  label 2
  ret 1
 end
-function SysRtJit>>oopByteAtPut:i:v: 3 945 949
+function SysRtJit>>oopByteAtPut:i:v: 3 949 953
 params o i v
 locals
- line 948
+ line 952
  loadLocal -3
  push 24
  add
@@ -123593,10 +123613,10 @@ locals
  push 0
  ret 1
 end
-function SysRtJit>>methStack: 1 950 954
+function SysRtJit>>methStack: 1 954 958
 params m
 locals
- line 953
+ line 957
  loadLocal -1
  push 40
  add
@@ -123605,10 +123625,10 @@ locals
  shr
  ret 1
 end
-function SysRtJit>>isFitsInt: 1 955 958
+function SysRtJit>>isFitsInt: 1 959 962
 params r
 locals
- line 957
+ line 961
  loadLocal -1
  push 1
  shl
@@ -123618,19 +123638,19 @@ locals
  eq
  ret 1
 end
-function SysRtJit>>isImm: 1 959 963
+function SysRtJit>>isImm: 1 963 967
 params o
 locals
- line 962
+ line 966
  loadLocal -1
  push 3
  and
  ret 1
 end
-function SysRtJit>>oopFmt: 1 964 968
+function SysRtJit>>oopFmt: 1 968 972
 params o
 locals
- line 967
+ line 971
  loadLocal -1
  push 16
  add
@@ -123639,10 +123659,10 @@ locals
  and
  ret 1
 end
-function SysRtJit>>oopAt:i: 2 969 974
+function SysRtJit>>oopAt:i: 2 973 978
 params o i
 locals
- line 973
+ line 977
  loadLocal -2
  loadLocal -1
  push 3
@@ -123653,21 +123673,21 @@ locals
  load
  ret 1
 end
-function SysRtJit>>methLits: 1 975 980
+function SysRtJit>>methLits: 1 979 984
 params m
 locals
- line 979
+ line 983
  loadLocal -1
  push 48
  add
  load
  ret 1
 end
-function SysRtJit>>oopAtPut:i:v: 3 981 990
+function SysRtJit>>oopAtPut:i:v: 3 985 994
 params o i v
 locals p
  alloc 1
- line 987
+ line 991
  loadLocal -3
  push 24
  push 8
@@ -123676,74 +123696,74 @@ locals p
  add
  add
  storeLocal 0
- line 988
+ line 992
  loadLocal 0
  loadLocal -1
  store
- line 989
+ line 993
  loadLocal -3
  loadLocal 0
  loadLocal -1
  call wb-at! 3
  ret 1
 end
-function SysRtJit>>fwd: 1 991 996
+function SysRtJit>>fwd: 1 995 1000
 params v
 locals
- line 995
+ line 999
  pushGlobal fwd-live
  load
  jf 1
- line 995
+ line 999
  loadLocal -1
  call fwd-chase 1
  jump 2
  label 1
- line 995
+ line 999
  loadLocal -1
  label 2
  ret 1
 end
-function SysRtJit>>stBool: 1 997 1001
+function SysRtJit>>stBool: 1 1001 1005
 params b
 locals
- line 1000
+ line 1004
  loadLocal -1
  jf 1
- line 1000
+ line 1004
  pushGlobal st-true
  load
  jump 2
  label 1
- line 1000
+ line 1004
  pushGlobal st-false
  load
  label 2
  ret 1
 end
-function SysRtJit>>isPtr: 1 1002 1006
+function SysRtJit>>isPtr: 1 1006 1010
 params o
 locals
- line 1005
+ line 1009
  loadLocal -1
  push 3
  and
  not
  ret 1
 end
-function SysRtJit>>isInt: 1 1007 1011
+function SysRtJit>>isInt: 1 1011 1015
 params o
 locals
- line 1010
+ line 1014
  loadLocal -1
  push 1
  and
  ret 1
 end
-function SysRtJit>>oopByteAt:i: 2 1012 1016
+function SysRtJit>>oopByteAt:i: 2 1016 1020
 params o i
 locals
- line 1015
+ line 1019
  loadLocal -2
  push 24
  add
@@ -123752,10 +123772,10 @@ locals
  load8
  ret 1
 end
-function SysRtJit>>ctxAtPut:i:v: 3 1017 1023
+function SysRtJit>>ctxAtPut:i:v: 3 1021 1027
 params o i v
 locals
- line 1022
+ line 1026
  loadLocal -3
  loadLocal -2
  push 3
@@ -123768,43 +123788,43 @@ locals
  push 0
  ret 1
 end
-function SysRtJit>>methSel: 1 1024 1029
+function SysRtJit>>methSel: 1 1028 1033
 params m
 locals
- line 1028
+ line 1032
  loadLocal -1
  push 64
  add
  load
  ret 1
 end
-function SysRtJit>>max:b: 2 1030 1033
+function SysRtJit>>max:b: 2 1034 1037
 params a b
 locals
- line 1032
+ line 1036
  loadLocal -2
  loadLocal -1
  gt
  jf 1
- line 1032
+ line 1036
  loadLocal -2
  jump 2
  label 1
- line 1032
+ line 1036
  loadLocal -1
  label 2
  ret 1
 end
-function SysRtJit>>isFwdReplaced: 1 1034 1038
+function SysRtJit>>isFwdReplaced: 1 1038 1042
 params v
 locals
- line 1037
+ line 1041
  loadLocal -1
  push 3
  and
  not
  jf 2
- line 1037
+ line 1041
  loadLocal -1
  push 16
  add
@@ -123817,19 +123837,19 @@ locals
  label 1
  ret 1
 end
-function SysRtJit>>intVal: 1 1039 1043
+function SysRtJit>>intVal: 1 1043 1047
 params o
 locals
- line 1042
+ line 1046
  loadLocal -1
  push 1
  shr
  ret 1
 end
-function SysRtJit>>arg:i: 2 1044 1048
+function SysRtJit>>arg:i: 2 1048 1052
 params argc i
 locals
- line 1047
+ line 1051
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -123848,27 +123868,27 @@ locals
  load
  ret 1
 end
-function SysRtJit>>min:b: 2 1049 1052
+function SysRtJit>>min:b: 2 1053 1056
 params a b
 locals
- line 1051
+ line 1055
  loadLocal -2
  loadLocal -1
  lt
  jf 1
- line 1051
+ line 1055
  loadLocal -2
  jump 2
  label 1
- line 1051
+ line 1055
  loadLocal -1
  label 2
  ret 1
 end
-function SysRtJit>>isFloat: 1 1053 1057
+function SysRtJit>>isFloat: 1 1057 1061
 params o
 locals
- line 1056
+ line 1060
  loadLocal -1
  push 7
  and
@@ -123876,10 +123896,10 @@ locals
  eq
  ret 1
 end
-function SysRtJit>>stInt: 1 1058 1062
+function SysRtJit>>stInt: 1 1062 1066
 params n
 locals
- line 1061
+ line 1065
  loadLocal -1
  push 1
  shl
@@ -123887,10 +123907,10 @@ locals
  or
  ret 1
 end
-function SysRtJit>>primReturn:v: 2 1063 1069
+function SysRtJit>>primReturn:v: 2 1067 1073
 params argc v
 locals
- line 1066
+ line 1070
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -123899,34 +123919,34 @@ locals
  add
  sub
  store
- line 1067
+ line 1071
  loadLocal -1
  call SysRtJit>>push: 1
  pop
- line 1068
+ line 1072
  push 1
  ret 1
 end
-function op-h-jit-run 1 1133 1136
+function op-h-jit-run 1 1137 1140
 params fn
 locals
- line 1135
+ line 1139
  loadLocal -1
  callIndirect 0
  ret 1
 end
-function op-h-jit 0 1137 1143
+function op-h-jit 0 1141 1147
 params
 locals c moves fn opHJitRun:/fn
  alloc 4
- line 1140
+ line 1144
  pushGlobal ip-pc
  pushGlobal ip-pc
  load
  push 1
  sub
  store
- line 1141
+ line 1145
  pushGlobal ip-jit
  load
  storeLocal 3
@@ -123935,15 +123955,15 @@ locals c moves fn opHJitRun:/fn
  push 0
  eq
  jf 1
- line 1141
+ line 1145
  pushGlobal ip-ctx
  load
  storeLocal 0
- line 1141
+ line 1145
  pushGlobal gc-moves
  load
  storeLocal 1
- line 1141
+ line 1145
  pushGlobal ip-code
  pushGlobal ip-ctx
  load
@@ -123956,7 +123976,7 @@ locals c moves fn opHJitRun:/fn
  push 24
  add
  store
- line 1141
+ line 1145
  pushGlobal op-table
  load
  call fetch! 0
@@ -123965,11 +123985,11 @@ locals c moves fn opHJitRun:/fn
  add
  load
  storeLocal 2
- line 1141
+ line 1145
  loadLocal 2
  callIndirect 0
  pop
- line 1141
+ line 1145
  pushGlobal gc-moves
  load
  loadLocal 1
@@ -123980,22 +124000,22 @@ locals c moves fn opHJitRun:/fn
  loadLocal 0
  eq
  jf 3
- line 1141
+ line 1145
  pushGlobal ip-code
  pushGlobal stjit-trap
  load
  store
- line 1141
+ line 1145
  push 0
  ret 1
  label 3
  label 4
- line 1141
+ line 1145
  push 0
  ret 1
  label 1
  label 2
- line 1142
+ line 1146
  push 0
  ret 1
 end

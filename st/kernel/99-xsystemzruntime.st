@@ -9982,7 +9982,11 @@ stjit-f''.
      comptés), 3 de même, mais le premier écart ou texte refusé arrête tout (texte écrit, trap 9)"
     e := -1.
     (Lisp at: ''stjit-emit'') = 1 ifTrue: [
+      "(hors du temps virtuel, des tranches et des budgets, CLOCK_HIDE : une traduction du service ne
+       les entamait pas, l''émetteur direct ne le fait pas davantage ; ses instructions restent comptées)"
+      Sys op: 89 p1: 0 l1: 1 p2: 0 l2: 0.
       e := Lisp call: ''stjit-asm-unit'' with: (SysRtBase sbStr: (Lisp at: ''stjit-buf'')) with: (SysRtBase sbLen: (Lisp at: ''stjit-buf'')).
+      Sys op: 89 p1: 0 l1: 0 p2: 0 l2: 0.
       e < 0 ifTrue: [Lisp at: ''stjit-asm-refused'' put: (Lisp at: ''stjit-asm-refused'') + 1]].
     e < 0 ifTrue: [
       e := self stjitUnit: (SysRtBase sbStr: (Lisp at: ''stjit-buf'')) n: (SysRtBase sbLen: (Lisp at: ''stjit-buf'')).
