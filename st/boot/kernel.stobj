@@ -322764,7 +322764,7 @@ class define RuntimePolicyViolation Error 150 -
 endclass
 class define RuntimePolicyConflict Error 151 -
 endclass
-file 99-runtimeupdate.st 13841 705504543
+file 99-runtimeupdate.st 14027 359733203
 class define RuntimeUpdate Object 24 -
 ivars name lisp patch workload timeoutMs report pauseMicros
 method c
@@ -322932,80 +322932,80 @@ str 7c2064207320736f72746564206164646572732073756d206f626a7320746578747320666f75
 end
 method i
 cm 2 0 3 0 setName:lisp: RuntimeUpdate 0 3
-src at 7718 7870
-lines 0 2 5 3 10 4 20 5
+src at 7718 8056
+lines 0 2 5 3 10 4 20 7
 temps aString lispSource
 code 05000a000d05010a010d001c00000f01000a030d04020a040d12
 sym class
 sym defaultWorkload
-int 120000
+int 600000
 end
 method i
 cm 1 0 3 -1002 setPatch: RuntimeUpdate 0 0
-src at 7873 7909
+src at 8059 8095
 lines 0 1
 temps aPatch
 code 05000a020d12
 end
 method i
 cm 0 0 3 -2 name RuntimeUpdate 0 0
-src at 7912 7926
+src at 8098 8112
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -3 lisp RuntimeUpdate 0 0
-src at 7929 7943
+src at 8115 8129
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 3 -4 patch RuntimeUpdate 0 0
-src at 7946 7962
+src at 8132 8148
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 0 0 3 -5 workload RuntimeUpdate 0 0
-src at 7965 7987
+src at 8151 8173
 lines 0 1
 temps
 code 06031112
 end
 method i
 cm 1 0 3 -1003 workload: RuntimeUpdate 0 0
-src at 8085 8126
+src at 8271 8312
 lines 0 1
 temps aString
 code 05000a030d12
 end
 method i
 cm 1 0 3 -1004 timeoutMs: RuntimeUpdate 0 0
-src at 8129 8162
+src at 8315 8348
 lines 0 1
 temps ms
 code 05000a040d12
 end
 method i
 cm 0 0 3 -7 report RuntimeUpdate 0 0
-src at 8165 8183
+src at 8351 8369
 lines 0 1
 temps
 code 06051112
 end
 method i
 cm 0 0 3 -8 pauseMicros RuntimeUpdate 0 0
-src at 8186 8214
+src at 8372 8400
 lines 0 1
 temps
 code 06061112
 end
 method i
 cm 1 0 5 0 printOn: RuntimeUpdate 0 3
-src at 8217 8287
+src at 8403 8473
 lines 0 1
 temps aStream
 code 05000e04000f01010d06000f02010d12
@@ -323015,7 +323015,7 @@ sym print:
 end
 method i
 cm 0 0 5 0 unitSource RuntimeUpdate 0 6
-src at 8461 8529
+src at 8647 8715
 lines 0 1
 temps
 code 0601070007010f02000f03010f040104050f04011112
@@ -323028,7 +323028,7 @@ str 2872756e2d726574756e652129
 end
 method i
 cm 0 1 6 0 install RuntimeUpdate 0 18
-src at 8622 8975
+src at 8808 9161
 lines 0 3 8 4 14 5 25 6 37 7 58 8 67 9 99 10
 temps r
 code 06020f000015230006020f01000d07020f030004040f05010d06020f06001101142400010d0702000f0700040806000f0901040a0f0b0309000d07020f03000f0c000d0500040a1c0d0115510001146200070e0f0f00050004101c0d010f110111010d050004101c0d011112
@@ -323053,7 +323053,7 @@ sym signal:
 end
 method i
 cm 1 0 5 0 replayExpression: RuntimeUpdate 0 7
-src at 9129 9460
+src at 9315 9646
 lines 0 2 2 3 29 4
 temps installing
 code 04000500151300000f010004020f030114150004040f030104050f030106030f030104060f03011112
@@ -323067,7 +323067,7 @@ str 5d2076616c75652e20536d616c6c74616c6b20676341744f6e63652e2068203a3d204c697370
 end
 method i
 cm 0 0 5 0 creationExpression RuntimeUpdate 0 12
-src at 9525 9802
+src at 9711 9988
 lines 0 2 53 3
 temps
 code 06020f00001533000401070206020f03000f04010f050104060f0501070206020f07000f04010f050104080f05011101143400010d0409070206000f04010f0501040a0f0501070206010f04010f0501040b0f05011112
@@ -323086,7 +323086,7 @@ str 29
 end
 method i
 cm 2 0 4 0 replayIn:installing: RuntimeUpdate 0 3
-src at 9909 10094
+src at 10095 10280
 lines 0 3 2 4
 temps w aBoolean
 code 170017010f02011112
@@ -323128,7 +323128,7 @@ sym ensure:
 end
 method i
 cm 0 5 7 0 validate RuntimeUpdate 0 12
-src at 10322 10787
+src at 10508 10973
 lines 0 3 8 4 20 5 28 8 30 9 36 10 46 11 56 12 76 13
 temps t0 ref cand refResult candResult
 code 07000f010009000d07020f0300000f04010a050d07050f030009010d170617070f08010d000502020f090209040d000501030f090209030d06050503050407000f010005001a0a010f0b030d06051112
@@ -323165,7 +323165,7 @@ sym reference:candidate:micros:
 end
 method i
 cm 0 1 7 0 apply RuntimeUpdate 0 13
-src at 10873 11201
+src at 11059 11387
 lines 0 3 45 4 53 5 58 6 71 7 79 8
 temps t0
 code 06050f000015100006050f01001411000315180001142c000004020605170317040f05020f06010f070111010d07080f090009000d000f0a000d07080f090005001a0b010a060d060506060f0c010d06061112
@@ -323199,7 +323199,7 @@ sym pauseMicros:
 end
 method i
 cm 0 0 3 0 validateAndApply RuntimeUpdate 0 3
-src at 11268 11351
+src at 11454 11537
 lines 0 2 19 3
 temps
 code 000f00000f0100151100000f0200141200010d06051112
@@ -323208,11 +323208,11 @@ sym accepted
 sym apply
 end
 endclass
-class define RuntimeUpdateReport Object 235 -
+class define RuntimeUpdateReport Object 237 -
 ivars update accepted reason reference candidate validationMicros pauseMicros
 method i
 cm 1 0 3 0 update: RuntimeUpdateReport 0 1
-src at 11642 11732
+src at 11828 11918
 lines 0 1
 temps anUpdate
 code 05000a000d030a010d04000a020d12
@@ -323220,42 +323220,42 @@ str 70617320656e636f72652076616c6964c3a9
 end
 method i
 cm 0 0 3 -2 update RuntimeUpdateReport 0 0
-src at 11735 11753
+src at 11921 11939
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -3 accepted RuntimeUpdateReport 0 0
-src at 11756 11778
+src at 11942 11964
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 3 -4 reason RuntimeUpdateReport 0 0
-src at 11781 11799
+src at 11967 11985
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 0 0 3 -5 reference RuntimeUpdateReport 0 0
-src at 11802 11826
+src at 11988 12012
 lines 0 1
 temps
 code 06031112
 end
 method i
 cm 0 0 3 -6 candidate RuntimeUpdateReport 0 0
-src at 11829 11853
+src at 12015 12039
 lines 0 1
 temps
 code 06041112
 end
 method i
 cm 0 0 4 0 referenceResult RuntimeUpdateReport 0 3
-src at 11908 11987
+src at 12094 12173
 lines 0 1
 temps
 code 06030f0000151200060304011c0201141300011112
@@ -323265,7 +323265,7 @@ sym at:
 end
 method i
 cm 0 0 4 0 candidateResult RuntimeUpdateReport 0 3
-src at 11990 12069
+src at 12176 12255
 lines 0 1
 temps
 code 06040f0000151200060404011c0201141300011112
@@ -323275,14 +323275,14 @@ sym at:
 end
 method i
 cm 0 0 3 -7 validationMicros RuntimeUpdateReport 0 0
-src at 12143 12181
+src at 12329 12367
 lines 0 1
 temps
 code 06051112
 end
 method i
 cm 0 0 3 0 installMicros RuntimeUpdateReport 0 2
-src at 12286 12363
+src at 12472 12549
 lines 0 1
 temps
 code 06040f000015100006040f0100141100011112
@@ -323291,7 +323291,7 @@ sym first
 end
 method i
 cm 0 0 4 0 referenceReplayMicros RuntimeUpdateReport 0 3
-src at 12366 12451
+src at 12552 12637
 lines 0 1
 temps
 code 06030f0000151200060304011c0201141300011112
@@ -323301,7 +323301,7 @@ sym at:
 end
 method i
 cm 0 0 4 0 candidateReplayMicros RuntimeUpdateReport 0 3
-src at 12454 12539
+src at 12640 12725
 lines 0 1
 temps
 code 06040f0000151200060404011c0201141300011112
@@ -323311,21 +323311,21 @@ sym at:
 end
 method i
 cm 0 0 3 -8 pauseMicros RuntimeUpdateReport 0 0
-src at 12592 12620
+src at 12778 12806
 lines 0 1
 temps
 code 06061112
 end
 method i
 cm 1 0 3 -1006 pauseMicros: RuntimeUpdateReport 0 0
-src at 12623 12658
+src at 12809 12844
 lines 0 1
 temps n
 code 05000a060d12
 end
 method i
 cm 3 0 5 0 reference:candidate:micros: RuntimeUpdateReport 0 15
-src at 12661 13485
+src at 12847 13671
 lines 0 2 5 3 10 4 15 5 19 6 46 7 85 8 112 9 174 10 213 11 217 12
 temps r c n
 code 05000a030d05010a040d05020a050d030a010d06030f0000151f0001142d00040106030f02000f03010a0211010d060304041c050104061a0706154100011454000408060304041c05010f02000f03010a0211010d06040f000015610001146f00040906040f02000f03010a0211010d0604040a1c05010603040a1c05011a07061588000114ad00040b0604040a1c05010f02000f0301040c0f03010603040a1c05010f02000f03010a0211010d060404041c050104061a070615c1000114d400040d060404041c05010f02000f03010a0211010d020a010d040e0a020d12
@@ -323347,7 +323347,7 @@ str 6dc3aa6d65732072c3a973756c746174732c2074617320636f68c3a972656e74
 end
 method i
 cm 1 0 5 0 printOn: RuntimeUpdateReport 0 3
-src at 13488 13613
+src at 13674 13799
 lines 0 2
 temps aStream
 code 05000e0601150d000400140f0004010f02010d06020f02010d12
