@@ -12243,6 +12243,22 @@ stjit-f''.
     ^self lmWord: (Lisp call: ''dbg-global-value'' with: (SysRtBase vecGet: (Lisp at: ''dbg-globals'') i: i))
   ]
   "mot à l''adresse p (requête 18 de lm-query)"
+  "requête 28 de lm-query : ancien mot de la globale name (SmallInteger, ou son écriture), v écrit ;
+   nil pour une globale inconnue, pliée ou cachée (lue comme une constante par du code)"
+  SysRtMisc class >> lmSwapGlobal: name v: v [
+    <returns: ''Oop''>
+    | i g old |
+    i := 0.
+    g := 0.
+    [g = 0 and: [i < (Memory at: (Lisp at: ''dbg-globals'') + 8)]] whileTrue: [
+      (SysRtBase strcmp: (Memory at: (SysRtBase vecGet: (Lisp at: ''dbg-globals'') i: i) + 0) b: name) = 0 ifTrue: [g := SysRtBase vecGet: (Lisp at: ''dbg-globals'') i: i].
+      i := i + 1].
+    (g = 0 or: [((Memory at: g + 16) bitAnd: 3) ~= 0]) ifTrue: [^Lisp at: ''st-nil''].
+    old := Memory at: (Memory at: g + 8).
+    Memory at: (Memory at: g + 8) put: v.
+    Lisp call: ''gc-ensure!'' with: 256.
+    ^self lmWord: old
+  ]
   SysRtMisc class >> lmPeek: p [
     <returns: ''Oop''>
     (self isLmReadable: p n: 8) ifFalse: [^Lisp at: ''st-nil''].
@@ -12281,7 +12297,47 @@ stjit-f''.
     k = 25 ifTrue: [(Lisp call: ''bytes-obj?'' with: x) ifTrue: [^(self lmFolding: (SysRtBase strdup: (Lisp call: ''oop-cstr'' with: x))) as: ''Oop'']. ^(0) as: ''Oop''].
     k = 26 ifTrue: [(self isLmStrings2: x) ifTrue: [^Lisp call: ''lm-sys-env'' with: x]. ^(0) as: ''Oop''].
     k = 27 ifTrue: [(self isLmSysUnit: x) ifTrue: [^Lisp call: ''lm-sys-install'' with: x]. ^(0) as: ''Oop''].
+    "échange du mot d''une globale nommée, {nom. SmallInteger} : l''ancien mot (LispEnvironment
+     swapGlobal:with:, étape 10g) ; une globale inconnue, pliée ou cachée n''est pas écrite"
+    k = 28 ifTrue: [
+      ((self isPtr: x) and: [((self oopClass: x) = (Lisp at: ''cls-array'')) and: [((self oopSize: x) = 2) and: [(Lisp call: ''bytes-obj?'' with: (self oopAt: x i: 0)) and: [self isInt: (self oopAt: x i: 1)]]]]) ifTrue: [
+        ^self lmSwapGlobal: (Lisp call: ''oop-cstr'' with: (self oopAt: x i: 0)) v: (self intVal: (self oopAt: x i: 1))].
+      ^(0) as: ''Oop''].
+    "appel d''une fonction nommée, {nom. arguments (0 à 4 SmallInteger)} : son mot rendu
+     (LispEnvironment call:with:, étape 10g, au lieu d''évaluer (f a b)) ; nil si elle est inconnue
+     ou d''une autre arité"
+    k = 29 ifTrue: [
+      ((self isPtr: x) and: [((self oopClass: x) = (Lisp at: ''cls-array'')) and: [((self oopSize: x) = 2) and: [(Lisp call: ''bytes-obj?'' with: (self oopAt: x i: 0)) and: [(self isPtr: (self oopAt: x i: 1)) and: [((self oopClass: (self oopAt: x i: 1)) = (Lisp at: ''cls-array'')) and: [(self oopSize: (self oopAt: x i: 1)) <= 4]]]]]]) ifTrue: [
+        ^self lmCall: (Lisp call: ''oop-cstr'' with: (self oopAt: x i: 0)) args: (self oopAt: x i: 1)].
+      ^(0) as: ''Oop''].
     ^(0) as: ''Oop''
+  ]
+  "requête 29 de lm-query : la fonction name appelée avec les entiers de args (lus avant l''appel)
+   ; nil si inconnue, d''une autre arité ou si un argument n''est pas un SmallInteger"
+  SysRtMisc class >> lmCall: name args: args [
+    <returns: ''Oop''>
+    <arg: #args type: ''Oop''>
+    | i f n e a0 a1 a2 a3 r |
+    i := self lmIndexNamed: name.
+    i < 0 ifTrue: [^Lisp at: ''st-nil''].
+    f := SysRtBase vecGet: (Lisp at: ''dbg-fns'') i: i.
+    n := self oopSize: args.
+    (Memory at: (Memory at: f + 24) + 8) = n ifFalse: [^Lisp at: ''st-nil''].
+    i := 0.
+    [i < n] whileTrue: [(self isInt: (self oopAt: args i: i)) ifFalse: [^Lisp at: ''st-nil'']. i := i + 1].
+    e := Memory at: f + 8.
+    a0 := n > 0 ifTrue: [self intVal: (self oopAt: args i: 0)] ifFalse: [0].
+    a1 := n > 1 ifTrue: [self intVal: (self oopAt: args i: 1)] ifFalse: [0].
+    a2 := n > 2 ifTrue: [self intVal: (self oopAt: args i: 2)] ifFalse: [0].
+    a3 := n > 3 ifTrue: [self intVal: (self oopAt: args i: 3)] ifFalse: [0].
+    r := 0.
+    n = 0 ifTrue: [r := e value].
+    n = 1 ifTrue: [r := e value: a0].
+    n = 2 ifTrue: [r := e value: a0 value: a1].
+    n = 3 ifTrue: [r := e value: a0 value: a1 value: a2].
+    n = 4 ifTrue: [r := e value: a0 value: a1 value: a2 value: a3].
+    Lisp call: ''gc-ensure!'' with: 256.
+    ^self lmWord: r
   ]
   SysRtMisc class >> isLmStrings: a [
     <lisp: ''lm-strings?''>

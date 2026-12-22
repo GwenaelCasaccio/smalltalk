@@ -168,7 +168,7 @@ Smalltalk gcAtOnce.
     | r |
     patch notNil ifTrue: [
       patch install.
-      LispEnvironment runtime evaluate: '(run-retune!)'.
+      LispEnvironment runtime call: 'run-retune!'.
       ^patch function].
     r := LispEnvironment primCompile: self unitSource name: 'runtime-update ' , name line: 1.
     LispEnvironment runtime reset.
@@ -181,7 +181,7 @@ Smalltalk gcAtOnce.
   replayExpression: installing [
     ^'| t0 t1 w h | t0 := Delay clock. ' ,
       (installing ifTrue: [self creationExpression , ' install. '] ifFalse: ['']) ,
-      't1 := Delay clock. w := [' , workload , '] value. Smalltalk gcAtOnce. h := LispEnvironment runtime evaluate: ''(heap-verify)''. {t1 - t0. w. Delay clock - t1. h}'
+      't1 := Delay clock. w := [' , workload , '] value. Smalltalk gcAtOnce. h := LispEnvironment runtime call: ''heap-verify''. {t1 - t0. w. Delay clock - t1. h}'
   ]
 
   "expression qui refait ce changement (dans une VM enfant)"

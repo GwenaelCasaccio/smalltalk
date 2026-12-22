@@ -358,7 +358,8 @@ SysCompiler load: source named: 'unicode'.        "analyse, vérifie les types, 
 Lisp call: 'SysUnicode>>size:' with: 70000.       "4"
 ```
 
-- **Noms vus du Lisp** : une fonction s'appelle `Module>>sélecteur`, une globale `Module.Nom`. Le Lisp les appelle et les lit comme les siennes (`Lisp evaluate: '(SysUnicode>>size: 70000)'`), le débogueur Lisp les montre avec leurs lignes.
+- **Noms vus du Lisp** : une fonction s'appelle `Module>>sélecteur`, une globale `Module.Nom`. Le Lisp les appelle et les lit comme les siennes, le débogueur Lisp les montre avec leurs lignes.
+- **Depuis le Smalltalk, sans compiler de Lisp** (étape 10g) : `Lisp call: 'nom' with: args` appelle une fonction du runtime avec 0 à 4 `SmallInteger` et rend son mot ; `Lisp swapGlobal: 'nom' with: n` écrit une globale et rend l'ancienne valeur (refusé pour une globale pliée) ; `SysCompiler evaluate: '^Lisp call: ''heap-verify'''` compile le corps d'une méthode du dialecte en une unité courte, l'exécute et rend sa valeur. Une évaluation coûte une compilation, environ 13 millions d'instructions : pour un simple appel, `call:with:`.
 - **Convention d'appel** du Lisp : arguments empilés, `Call`, locaux par `Alloc`, `Ret 1`. Une fonction sans `^` final rend 0. `and:` et `or:` rendent les valeurs du Lisp : 0 ou la valeur du bloc, la première valeur non nulle.
 - **Installation** : le code est ajouté à la fin de celui de la VM, l'ancienne entrée d'une fonction redéfinie devient un saut vers la nouvelle (comme une unité Lisp), les métadonnées de débogage sont fusionnées. Les globales reçoivent des cases libres ; rechargé, un module garde la valeur de ses globales.
 - **Compilation incrémentale** : un compilateur garde l'empreinte de chaque fonction installée (son source et ceux des fonctions qu'elle inline) ; un nouveau `load:named:` ne recompile que celles qui ont changé.

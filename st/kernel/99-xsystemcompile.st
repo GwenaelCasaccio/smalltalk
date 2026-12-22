@@ -134,9 +134,8 @@ Object subclass: SysUnit [
    chaque essai (épique #299, étape 9 : une mise à jour de l'interpréteur ne s'installait jamais)"
   install [
     | old |
-    old := LispEnvironment runtime evaluate: 'stjit-threshold'.
-    LispEnvironment runtime evaluate: '(set! stjit-threshold 0)'.
-    ^[self installAttempts] ensure: [LispEnvironment runtime evaluate: '(set! stjit-threshold ' , old printString , ')']
+    old := LispEnvironment runtime swapGlobal: 'stjit-threshold' with: 0.
+    ^[self installAttempts] ensure: [LispEnvironment runtime swapGlobal: 'stjit-threshold' with: old]
   ]
   installAttempts [
     | ps ss r |
@@ -192,10 +191,17 @@ label(l) = {#label :m} ?[m = l]
 
 Object subclass: SysCompiler [
   | program env unit source lineStarts installed loadedModules baseProgram cells
-    fn code slots slotNames labelCount frames noLines ops inlinable scans aliases originals pureBodies effects invariants |
+    fn code slots slotNames labelCount frames noLines ops inlinable scans aliases originals pureBodies effects invariants
+    evaluating |
   "compile, vérifie et installe : l'unité installée"
   SysCompiler class >> load: aString [ ^self new load: aString named: 'smalltalk-systeme' ]
   SysCompiler class >> load: aString named: aName [ ^self new load: aString named: aName ]
+  "évaluation (épique #299, étape 10g) : aString, corps d'une méthode du dialecte (une valeur se rend
+   par ^), compilé en une unité courte (module SysDoIt, redéfini à chaque fois) et exécuté à son
+   installation ; rend le mot rendu (entier), comme Lisp evaluate: rendait la valeur de sa dernière
+   forme. Sans le Lisp ni le service de compilation de la VM :
+     SysCompiler evaluate: '^Lisp call: ''heap-verify'''"
+  SysCompiler class >> evaluate: aString [ ^self new evaluate: aString ]
   "numéros des instructions de la VM (ordre de déclaration de src/instr.rs, jamais changé)"
   SysCompiler class >> opcodes [
     | d |
@@ -217,6 +223,14 @@ Object subclass: SysCompiler [
     u install.
     self noteInstalled: u.
     ^u
+  ]
+  evaluate: aString [
+    evaluating := true.
+    ^(self compile: 'SysModule subclass: SysDoIt [
+  SysDoIt class >> doIt [
+' , aString , '
+  ]
+]' named: 'evaluate') install
   ]
   "analyse, vérification des types (un problème refuse tout), puis compilation contre le runtime"
   compile: aString named: aName [
@@ -456,7 +470,11 @@ Object subclass: SysCompiler [
       n := self globalName: g in: m.
       (cells includes: n) ifTrue: [
         self emit: #pushCell with: n; emit: #push with: (self wordOf: v); emit: #store]]].
-    self emit: #push with: 0; emit: #ret with: 1.
+    "unité d'une évaluation : l'initialisation rend la valeur de SysDoIt doIt"
+    evaluating == true
+      ifTrue: [self emit: #call with: 'SysDoIt>>doIt' with: 0]
+      ifFalse: [self emit: #push with: 0].
+    self emit: #ret with: 1.
     ^code
   ]
   wordOf: v [

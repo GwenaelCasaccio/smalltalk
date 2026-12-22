@@ -114,6 +114,25 @@ Object subclass: LispEnvironment [
     ^i isNil ifTrue: [nil] ifFalse: [self global: i]
   ]
   globalValueOf: i [ ^self query: 6 with: i ]
+  "écrit le mot n (SmallInteger) dans la globale nommée et rend l'ancien (épique #299, étape 10g : au
+   lieu d'évaluer (set! g n)) ; refusé pour une globale inconnue, pliée ou cachée (lue comme une
+   constante par du code). Sans table des noms : n'oublie pas les descriptions gardées"
+  "appelle la fonction nommée avec des SmallInteger (0 à 4) et rend son mot (épique #299, étape
+   10g : au lieu d'évaluer (f a b), sans compilation) ; LispError si elle est inconnue ou d'une
+   autre arité. args : un SmallInteger, ou un tableau de 0 à 4"
+  call: aName [ ^self call: aName with: #() ]
+  call: aName with: args [
+    | r |
+    r := self query: 29 with: {aName asString. (args isKindOf: Array) ifTrue: [args] ifFalse: [{args}]}.
+    r isNil ifTrue: [^LispError new signal: aName asString , ': unknown function, or other arity'].
+    ^r
+  ]
+  swapGlobal: aName with: n [
+    | r |
+    r := self query: 28 with: {aName asString. n}.
+    r isNil ifTrue: [^LispError new signal: aName asString , ': unknown or folded global'].
+    ^r
+  ]
 
   "structures"
   structCount [ ^self query: 7 with: nil ]

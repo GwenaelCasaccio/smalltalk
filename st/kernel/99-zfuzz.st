@@ -12,7 +12,7 @@ Object subclass: Fuzz [
   Fuzz class >> run: aBlock [
     | verdict input spec n |
     verdict := ''.
-    spec := (Lisp evaluate: '(fuzz-st-cov-on!)') printString , ' 65536'.
+    spec := (LispEnvironment runtime call: 'fuzz-st-cov-on!') printString , ' 65536'.
     [n := Fs sys: 88 a: verdict b: spec.
      n >= 0] whileTrue: [
       input := Fs primFetch.
@@ -23,10 +23,10 @@ Object subclass: Fuzz [
   "tous les n tours : le tas est-il cohérent ? (nil, ou le texte d'un constat)"
   Fuzz class >> heapCheck [
     | r |
-    r := Lisp evaluate: '(heap-verify)'.
+    r := LispEnvironment runtime call: 'heap-verify'.
     ^r = 0 ifTrue: [nil] ifFalse: ['heap-verify : ' , r printString]
   ]
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Error Fs Lisp Object"
+"requires: Error Fs LispEnvironment Object"

@@ -1068,3 +1068,16 @@ La ligne de base des bancs est réécrite pour cette raison, d'après les mesure
 - `43-stjit-asm` par défaut ;
 - lint ;
 - le reste passe à la CI.
+
+## Étape 10g-1 : évaluer, appeler et écrire sans compiler de Lisp
+
+Découpage de 10g sur #310 (commentaire 7956808385) : 10g-1 évaluation et appels du noyau, 10g-2 sondes, 10g-3 `RuntimeUpdate` sous sa forme Lisp, 10g-4 tests.
+
+**Fait.**
+- `SysCompiler evaluate: corps` : le corps d'une méthode du dialecte, compilé en une unité courte (module `SysDoIt`, redéfini à chaque fois) dont l'initialisation appelle `SysDoIt doIt` ; la requête 27 du miroir rend déjà la valeur de l'initialisation. Ni le Lisp ni le service de compilation de la VM.
+- Requêtes 28 et 29 du miroir (`lm-query`, module `SysRtMisc`) : `Lisp swapGlobal: nom with: n` écrit une globale nommée et rend l'ancienne valeur (refusé pour une globale inconnue, pliée ou cachée) ; `Lisp call: nom with: args` appelle une fonction du runtime avec 0 à 4 `SmallInteger` (refusé pour une fonction inconnue ou d'une autre arité). Aucune primitive nouvelle : la primitive du miroir (245) fait déjà ces services.
+- Noyau : `run-retune!` (sondes, mises à jour validées), `heap-verify` (fuzz, expression rejouée dans un enfant par `RuntimeUpdate`), `fuzz-st-cov-on!`, `dbg-line-at` (outils du runtime) passent par `call:with:` ; `SysUnit>>install` coupe le JIT par `swapGlobal:with:`.
+
+**Mesures.** Une évaluation par `SysCompiler evaluate:` coûte environ 13 millions d'instructions : analyse 2,4 M, types 6,7 M, compilation 2,6 M, installation 1,4 M. Le service en coûtait 40 000. D'où `call:with:` pour les simples appels, qui ne compile rien. Une première version de `install` qui lisait la globale par `globalNamed:` refaisait la table des 1 085 globales à chaque installation (10,8 M) : la requête 28 cherche par le nom dans le runtime.
+
+**Tests** : `SysCompileTest` (`testEvaluate`, `testCallByName`, `testSwapGlobal`), `kernelunits`, `inventory`, `lispprobes`, `runtimebrowser`, `fuzzregressions`.
