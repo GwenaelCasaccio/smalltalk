@@ -935,3 +935,59 @@ Comme les autres fonctions inlinables, la plupart restent servies par le Lisp ta
 - suites `syslisp`, `kernelunits`, `lispmirror` et `runtimebrowser` ;
 - programmes `44-lisp*`, `62-db-codec`, `66-screen`, `10-*` ;
 - `tests/lisptest.rs`, points fixes, lint.
+
+## Étape 10f-1 (#310) : émetteur direct du JIT des méthodes
+
+**Ce que le JIT des méthodes rapporte.** Instructions de la VM par unité de banc, selon le seuil du JIT des méthodes (`--st-jit`). Sans JIT, chaque méthode est interprétée. Au seuil par défaut (10 000), le JIT traduit les méthodes chaudes. Au seuil 1, il traduit presque tout dès la première entrée (régime établi, optimiseur coupé).
+
+| banc | sans JIT | défaut | régime établi |
+|---|---|---|---|
+| fib | 2 066 | 2 066 | 1 666 |
+| strings | 6 546 | 5 407 | 4 840 |
+| dictionary | 20 737 | 12 803 | 11 591 |
+| collection | 3 533 | 2 830 | 1 863 |
+| numbers | 44 101 | 42 178 | 30 522 |
+| loop | 575 | 322 | 65 |
+| blocks | 2 408 | 2 408 | 1 746 |
+
+Le JIT compte : jusqu'à 9 fois moins d'instructions sur `loop`, de 1,2 à 1,9 fois moins ailleurs. Son dernier lien avec le compilateur Lisp de la VM (op 66, `lang::incremental`) est la traduction elle-même. C'est ce lien que cette étape commence à défaire.
+
+**Fait.** Nouveau module `SysRtAsm` dans le runtime. Il prend le texte d'une traduction, tel que `SysRtJit` l'écrit :
+- il le lit ;
+- il le plie (pliage des constantes) ;
+- il l'assemble, et l'ajoute au code de la VM par `CODE_APPEND` (op 64), sans passer par le service de compilation.
+
+Ce texte est une seule fonction `stjit-fN`, écrite dans un petit sous-ensemble fixe : `let`, `set!`, `if`, `cond`, `while`, `begin`, `return`, `and`, `or`, `not`, opérations binaires, `+?`, `load` et `store`, `sti` et `cli`, `irq-wanted`, une vingtaine de globales et dix-huit fonctions du runtime.
+
+Pour une unité de ligne 0, le service ne fait ni inlining ni pliage des globales, seulement le pliage des constantes. L'émetteur reprend les règles de `src/lang/lc` (`20-analyze`, `30-opt`, `40-codegen`) pour ce sous-ensemble. Il donne donc le même code, octet pour octet, que le service : c'est l'oracle.
+
+**Le texte reste la forme intermédiaire du JIT.** Le générateur écrit ses formes par morceaux : une parenthèse ouverte par un émetteur est souvent fermée par un autre. Lire ce texte permet de changer la voie sans réécrire les 63 émetteurs du générateur.
+
+**Détails de l'émetteur** :
+- une table des symboles à adressage ouvert sert à la fois aux mots des formes, aux fonctions, aux globales et aux locaux ; une liaison locale masque l'entrée et la remet à la sortie de sa portée ;
+- les nœuds, les listes et le code vont dans une arène à pointeur qui avance, prise dans l'arène ouverte (`region-enter!`) ;
+- une forme ou un nom inconnus rendent -1, et la méthode passe alors par le service.
+
+**Voies** (`stjit-emit`, `st/31-stjit.lisp` ; dans les harnais, `ST_JIT_EMIT`) :
+- 0 : le service, comme avant (voie par défaut) ;
+- 1 : l'émetteur direct ;
+- 2 : les deux, et la traduction du service est relue (`CODE_READ`) et comparée à celle de l'émetteur (`stjit-asm-diffs`, `stjit-asm-refused`) ;
+- 3 : comme 2, mais le premier écart arrête tout (texte écrit, trap 9). Le job `jit` de la CI tourne dans cette voie, au seuil 1.
+
+La comparaison est cachée du temps virtuel et des budgets (`CLOCK_HIDE`).
+
+**Écarts trouvés en chemin** :
+- `Lisp addressOf:` rend maintenant aussi l'adresse de la cellule d'une globale, pour la table de l'émetteur. Ses noms sont relevés comme fonctions et comme globales par le parcours d'un module.
+- Les deux points d'entrée sont appelés par leur nom Lisp (`stjit-asm-unit`, `stjit-asm-check`), parce que chaque module est compilé à part. Leurs amorces Lisp contiennent un `return` : sans lui, elles seraient inlinables, et le lien de l'objet de l'amorçage les garderait en Lisp au lieu de les remplacer.
+
+**Mesures** :
+- Au seuil 1, sur les bancs `collection`, `dictionary`, `strings`, `numbers`, `blocks`, `fib`, `loop`, `identity`, `accessors`, `ocollection`, `sheet` et `grammar`, puis avec l'optimiseur adaptatif à 1 : aucun écart, aucun texte refusé.
+- Une traduction coûte environ 300 000 instructions de la VM à l'émetteur, dont les trois quarts pour la lecture du texte. Le générateur coûte bien moins, parce qu'il copie surtout des morceaux littéraux. Le service, lui, ne comptait qu'une instruction.
+- En voie 1 au seuil par défaut, `loop` prend 1,6 million d'instructions de plus, et `numbers` 1,9 million (avant les optimisations de la lecture). La voie par défaut reste donc celle du service.
+
+**Suite.** Le générateur construira les nœuds lui-même, sans passer par le texte. La voie directe deviendra alors la voie par défaut, et les bancs seront mis à jour.
+
+**Tests** :
+- programme `tests/stl/43-stjit-asm.st` (voie directe au seuil 1, aucun texte refusé) ;
+- famille `43-` et programmes `85-` (optimiseur à 1) en voie 3 ;
+- suites `kernelunits` et `inventory` ; lint ; `SysLispTest` avec le nouveau module.

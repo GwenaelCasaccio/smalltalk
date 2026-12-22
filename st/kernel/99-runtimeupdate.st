@@ -141,7 +141,9 @@ Smalltalk gcAtOnce.
     name := aString.
     lisp := lispSource.
     workload := self class defaultWorkload.
-    timeoutMs := 120000
+    "délai de chaque rejeu : un correctif de module recompile en analysant tout le programme du
+     runtime (85 s virtuelles déjà, bien plus sous les variantes du GC à petits pas)"
+    timeoutMs := 600000
   ]
   setPatch: aPatch [ patch := aPatch ]
   name [ ^name ]

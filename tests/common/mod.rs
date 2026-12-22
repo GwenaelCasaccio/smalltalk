@@ -60,8 +60,9 @@ pub enum Step {
     Gui,
 }
 
-/// Pilote fixe (le même code pour tous les tests). Élément 0 : « nk compilateur n seuil » (seuil du
-/// JIT des méthodes Smalltalk + 1, 0 = défaut : `ST_JIT_THRESHOLD`) ; 1 .. 2nk : nom
+/// Pilote fixe (le même code pour tous les tests). Élément 0 : « nk compilateur n seuil gc… opt voie »
+/// (seuil du JIT des méthodes Smalltalk + 1, 0 = défaut : `ST_JIT_THRESHOLD` ; voie de sa traduction :
+/// `ST_JIT_EMIT`) ; 1 .. 2nk : nom
 /// puis source des fichiers du noyau (seulement pour construire l'image) ; puis n étapes, chacune
 /// préfixée par une lettre : L texte, R, G.
 const DRIVER: &str = "
@@ -79,6 +80,7 @@ const DRIVER: &str = "
       (set! st-compiler after)
       ; l'image garde le seuil du chargement du noyau : réglage du test
       (stjit-configure! stjit)
+      (set! stjit-emit (boot-int cfg 8))
       (gc-configure! (boot-int cfg 4) (boot-int cfg 5) (boot-int cfg 6))
       (opt-start! (boot-int cfg 7))
       (let ((i 0))
@@ -116,6 +118,13 @@ fn st_jit() -> u64 {
         .ok()
         .and_then(|s| s.parse::<u64>().ok())
         .map_or(0, |t| t + 1)
+}
+
+/// ST_JIT_EMIT=n : voie de la traduction des méthodes (st/31-stjit.lisp, `stjit-emit`) : 0 (défaut)
+/// service de compilation de la VM, 1 émetteur direct (SysRtAsm), 2 les deux comparés, 3 de même avec
+/// arrêt au premier écart (job `jit` de la CI, avec `ST_JIT_THRESHOLD=1`).
+fn st_emit() -> u64 {
+    std::env::var("ST_JIT_EMIT").ok().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0)
 }
 
 /// ST_OPT_THRESHOLD=n : optimiseur adaptatif (st/kernel/85-optimizer.st ; une activation de méthode
@@ -196,7 +205,7 @@ pub fn st_image(heap_cells: u64, boot_fs: impl FnOnce() -> Option<Box<dyn vm::fs
             fingerprint,
             clock_us: 0,
         };
-        let mut items = vec![format!("{} {} 0 {} {}", kernel.len(), compiler_after(), st_jit(), st_gc()).into_bytes()];
+        let mut items = vec![format!("{} {} 0 {} {} 0 {}", kernel.len(), compiler_after(), st_jit(), st_gc(), st_emit()).into_bytes()];
         for (n, k) in kernel {
             items.push(n.into_bytes());
             items.push(k);
@@ -228,7 +237,18 @@ impl StImage {
     /// noyau ; rien n'est écrit
     pub fn kernel_vm_with(&self, appends: &[(&str, &str)], load: &str) -> vm::Vm {
         let kernel = kernel_files();
-        let mut items = vec![format!("{} {} 1 {} {} {}", kernel.len(), compiler_after(), st_jit(), st_gc(), st_opt()).into_bytes()];
+        let mut items = vec![
+            format!(
+                "{} {} 1 {} {} {} {}",
+                kernel.len(),
+                compiler_after(),
+                st_jit(),
+                st_gc(),
+                st_opt(),
+                st_emit()
+            )
+            .into_bytes(),
+        ];
         let last = kernel.last().map(|(n, _)| n.clone()).unwrap_or_default();
         for (n, mut k) in kernel {
             for (name, append) in appends {
@@ -266,7 +286,18 @@ impl StImage {
     /// VM qui repart de l'image du noyau puis fait ces étapes (sans système de fichiers ni horloge
     /// virtuelle : à poser par l'appelant).
     pub fn vm(&self, steps: &[Step]) -> vm::Vm {
-        let mut items = vec![format!("0 {} {} {} {} {}", compiler_after(), steps.len(), st_jit(), st_gc(), st_opt()).into_bytes()];
+        let mut items = vec![
+            format!(
+                "0 {} {} {} {} {} {}",
+                compiler_after(),
+                steps.len(),
+                st_jit(),
+                st_gc(),
+                st_opt(),
+                st_emit()
+            )
+            .into_bytes(),
+        ];
         for s in steps {
             items.push(match s {
                 Step::Load(t) => [b"L", t.as_bytes()].concat(),
