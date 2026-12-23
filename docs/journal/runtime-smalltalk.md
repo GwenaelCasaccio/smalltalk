@@ -1352,3 +1352,20 @@ Le cache du code de `st` distingue maintenant les deux liens : avant, la clé ne
 | fib | 2065 | 2081 | 2057 | 2057 |
 | accessors | 2105 | 2128 | 2092 | 2093 |
 | dictionary | 12754 | 12756 | 12683 | 12704 |
+
+## Étape 10h-7 : plus d'étage 0
+
+Le runtime tout en Lisp (`ST_BOOT_LISP=1`) n'existe plus. Il reproduisait aussi les deux objets et servait de recours quand le système ne démarrait plus. Depuis 10h-6, le runtime se construit depuis son objet seul, et les noyaux construits depuis des sources passent par l'objet du noyau et le chargeur Smalltalk. L'étage 0 était le dernier usage du compilateur Smalltalk écrit en Lisp (`st/60-80`) ; ses fichiers restent, pour l'ancien lien (`ST_BOOT_LINK=lisp`), et partent avec `st/*.lisp` en 10i.
+
+**Code**
+- `bootobj` : plus de `stage0()` ni de `relink()`. `kernel_object()` et `runtime_object()` rendent toujours l'objet.
+- L'analyse ne garde plus en Lisp une fonction de l'objet dont la source Lisp a changé d'arité (`ST_BOOT_RELINK`) : sous l'ancien lien, c'est une erreur.
+- Le cache du code de `st` ne distingue plus que les deux liens.
+- Le job de la CI « amorçage, étage 0 » (`systeme.yml`) est retiré.
+
+**`st/boot/regen.sh`**, entièrement auto-hébergé :
+- **Objet du noyau** : refait par le système démarré sur les objets en place, qui recompile au démarrage les fichiers changés.
+- **Objet du runtime de transition** : quand le runtime en place ne démarre pas sur le nouvel objet du noyau, il est fait par le runtime en place démarré sur l'**ancien** objet du noyau, où le chargeur recompile les fichiers changés, modules compris. L'objet définitif est fait ensuite par le système reconstruit avec lui. C'est l'équivalent auto-hébergé de l'ancien recours à l'étage 0.
+- **Recours** quand le système ne démarre plus du tout sur les objets en place (bytecodes, disposition) : le script s'arrête et l'indique. On reprend alors les objets précédents (`git checkout <rév> -- st/boot`), ou on recompile une image préservée vers le nouveau runtime (recompilation croisée, `docs/migration-image.md`).
+
+**Documentation** : AGENTS.md (amorçage ; un seul compilateur Smalltalk), `docs/smalltalk-systeme.md`.

@@ -8,7 +8,7 @@
  Branchement : après l'amorçage (st-compiler à 1, posé par l'hôte), les primitives de
  compilation du runtime (140 143 181-183 200 205) échouent : leur code de repli appelle ce
  compilateur ; st-load! et st-eval! du runtime passent par StLoader class>>load: / evaluate:.
- Le compilateur du runtime ne sert plus qu'à l'étage 0 de l'amorçage (ST_BOOT_LISP=1).
+ Le runtime n'a plus d'étage 0 compilé par son compilateur Lisp (épique #299, étape 10h-7).
  StSourceItems : les structures que rendaient ces primitives (modèles, changesets), calculées
  depuis l'arbre de StParser."
 Object subclass: StLoader [

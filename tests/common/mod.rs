@@ -274,18 +274,14 @@ impl StImage {
         items.push(format!("L{load}").into_bytes());
         let mut vm = self.compiled.vm(1 << 16).unwrap();
         vm.set_boot_items(items);
-        if let Some(k) = vm::lang::bootobj::kernel_object() {
-            vm.set_kernel_object(k);
-        }
+        vm.set_kernel_object(vm::lang::bootobj::kernel_object());
         vm
     }
 
     fn raw_vm(&self, items: Vec<Vec<u8>>, save: bool) -> vm::Vm {
         let mut vm = self.compiled.vm(1 << 16).unwrap();
         vm.set_boot_items(items);
-        if let Some(k) = vm::lang::bootobj::kernel_object() {
-            vm.set_kernel_object(k);
-        }
+        vm.set_kernel_object(vm::lang::bootobj::kernel_object());
         vm.set_image(vm::vm::ImageConfig {
             path: self.image.clone(),
             fingerprint: self.fingerprint,

@@ -242,23 +242,21 @@ pub fn compile_named(srcs: &[(&str, &str)], opts: &CompileOptions) -> Result<Com
     compile_full(srcs, opts, true, None)
 }
 
-/// Compile le runtime Smalltalk (`st/*.lisp` et ce qui suit) avec son objet de l'amorçage
-/// (`bootobj::runtime_object`), ou tout en Lisp sous `ST_BOOT_LISP=1`.
+/// Le runtime Smalltalk : lié depuis son objet de l'amorçage (`bootobj::runtime_object`) et le
+/// pilote, la dernière des sources ; sous `ST_BOOT_LINK=lisp`, depuis les sources Lisp (`st/*.lisp`
+/// et ce qui suit, `compile_runtime_from_lisp`).
 pub fn compile_runtime(srcs: &[(&str, &str)], opts: &CompileOptions) -> Result<Compiled, LangError> {
-    if let (true, Some(obj), Some(driver)) = (bootobj::link_from_object(), bootobj::runtime_object(), srcs.last()) {
-        return link_object(obj, driver, opts);
+    if let (true, Some(driver)) = (bootobj::link_from_object(), srcs.last()) {
+        return link_object(bootobj::runtime_object(), driver, opts);
     }
     compile_runtime_from_lisp(srcs, opts)
 }
 
 /// Le runtime lié depuis ses sources Lisp, les fonctions de l'objet de l'amorçage remplaçant leurs
 /// définitions (lien d'avant l'étape 10h-6 ; programmes Lisp qui s'ajoutent au runtime, comparaison
-/// avec le lien depuis l'objet seul), ou tout en Lisp sous `ST_BOOT_LISP=1`.
+/// avec le lien depuis l'objet seul, jusqu'à l'étape 10i).
 pub fn compile_runtime_from_lisp(srcs: &[(&str, &str)], opts: &CompileOptions) -> Result<Compiled, LangError> {
-    match bootobj::runtime_object() {
-        Some(obj) => compile_named_with_boot(srcs, opts, obj),
-        None => compile_named(srcs, opts),
-    }
+    compile_named_with_boot(srcs, opts, bootobj::runtime_object())
 }
 
 /// Runtime lié depuis l'objet seul (étape 10h-6) : les formes de son en-tête

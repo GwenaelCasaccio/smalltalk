@@ -24,7 +24,7 @@ Object subclass: SysRuntime [
     self moduleNames do: [:m | SysCompiler new writeObjectOf: (self sourceOf: m) named: m on: w].
     ^w contents
   ]
-  "le runtime a été construit avec l'objet de l'amorçage (pas sous ST_BOOT_LISP=1)"
+  "le runtime a été construit avec l'objet de l'amorçage (toujours depuis l'étape 10h-7)"
   SysRuntime class >> isBooted [ ^LispEnvironment runtime fileNames anySatisfy: [:n | n startsWith: 'boot/'] ]
   SysRuntime class >> moduleNames [ ^#(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect #SysRtWorld #SysRtSched #SysRtInterp #SysRtJit #SysRtGc #SysRtMisc #SysRtBase #SysRtAsm #SysRtDebug #SysRtCli #SysRtInit) ]
   "sources des modules retirées de l'image (page web : son tas de 32 Mo, 99-zzwarmup.st) ; retrait brut,

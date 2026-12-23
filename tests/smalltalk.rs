@@ -562,7 +562,7 @@ fn object_link_matches_lisp_link() {
         prelude: true,
         spare_globals: 1024,
     };
-    let obj = vm::lang::bootobj::runtime_object().expect("objet de l'amorçage");
+    let obj = vm::lang::bootobj::runtime_object();
     let o = vm::lang::link_object(obj, named.last().unwrap(), &opts).expect("lien depuis l'objet");
     let l = vm::lang::compile_runtime_from_lisp(&named, &opts).expect("lien depuis le Lisp");
     let lisp_fns: std::collections::HashSet<&str> = l.symbols.iter().map(|(n, _)| n.as_str()).collect();
@@ -603,9 +603,9 @@ fn object_link_matches_lisp_link() {
 
 /// Amorçage du runtime (épique #299, étape 6 ; `docs/smalltalk-systeme.md`) : le runtime construit
 /// avec l'objet de l'amorçage (`st/boot/runtime.sysobj`) compile les modules du runtime écrits en
-/// Smalltalk système et doit reproduire l'objet octet pour octet (point fixe). Lancé sous
-/// `ST_BOOT_LISP=1`, le runtime tout en Lisp (étage 0) doit le reproduire aussi. Un module changé
-/// sans objet refait échoue ici ; l'objet obtenu est écrit à côté (`runtime.sysobj.new`).
+/// Smalltalk système et doit reproduire l'objet octet pour octet (point fixe). Un module changé
+/// sans objet refait échoue ici ; l'objet obtenu est écrit à côté (`runtime.sysobj.new`). Il n'y a
+/// plus d'étage 0 (étape 10h-7) : `st/boot/regen.sh` refait les objets par le système lui-même.
 #[test]
 fn boot_object_is_a_fixed_point() {
     let img = common::st_image(1 << 25, || Some(Box::new(stl_fs())));
@@ -620,7 +620,7 @@ fn boot_object_is_a_fixed_point() {
         fs::write(&new, &text).unwrap();
         panic!(
             "l'objet de l'amorçage n'est plus celui des modules du runtime : le remplacer par l'objet obtenu ({}), \
-             reconstruire, puis relancer ce test (point fixe) ; un objet abîmé se refait sous ST_BOOT_LISP=1",
+             reconstruire, puis relancer ce test (point fixe), ou refaire les objets par st/boot/regen.sh",
             new.display()
         );
     }
@@ -630,7 +630,7 @@ fn boot_object_is_a_fixed_point() {
 }
 
 /// Point fixe de l'objet du noyau compilé (épique #299, étape 7 : `st/boot/kernel.stobj`) : le
-/// noyau chargé depuis lui (ou, à l'étage 0, compilé par le Lisp depuis ses sources) et recompilé par
+/// noyau chargé depuis lui (les fichiers changés recompilés au démarrage par le chargeur) et recompilé par
 /// le compilateur Smalltalk redonne le même objet. Un fichier du noyau changé fait réécrire l'objet à
 /// côté (`kernel.stobj.new`, à mettre à la place).
 #[test]

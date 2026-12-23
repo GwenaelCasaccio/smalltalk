@@ -35,18 +35,6 @@ pub static RUNTIME_OBJECT: &str = include_str!("../../st/boot/runtime.sysobj");
 /// chargeur du runtime (`SysRtKernel`) au lieu de compiler les sources du noyau.
 pub static KERNEL_OBJECT: &[u8] = include_bytes!("../../st/boot/kernel.stobj");
 
-/// Étage 0 de l'amorçage (`ST_BOOT_LISP=1`) : runtime tout en Lisp et noyau compilé depuis ses sources.
-pub fn stage0() -> bool {
-    std::env::var_os("ST_BOOT_LISP").is_some_and(|v| v != "0")
-}
-
-/// Transition de l'objet (`ST_BOOT_RELINK=1`, posé par `st/boot/regen.sh` seulement) : une fonction de
-/// l'objet dont la source Lisp a changé d'arité reste en Lisp au lieu d'arrêter le lien, le temps de
-/// refaire l'objet depuis les sources.
-pub fn relink() -> bool {
-    std::env::var_os("ST_BOOT_RELINK").is_some_and(|v| v != "0")
-}
-
 /// Runtime lié depuis l'objet seul (par défaut depuis l'étape 10h-6) : ni prélude ni sources
 /// `st/*.lisp`, seulement l'objet et le pilote (`lang::link_object`). `ST_BOOT_LINK=lisp` : lié
 /// depuis le Lisp avec les fonctions de l'objet, comme avant (comparaison, jusqu'à l'étape 10i).
@@ -55,8 +43,8 @@ pub fn link_from_object() -> bool {
 }
 
 /// Fonctions que le code de l'objet appelle encore sans les définir (chemin du compilateur
-/// Smalltalk écrit en Lisp, retiré à l'étape 10h-7) : lié depuis l'objet seul, leur appel arrête le
-/// programme (trap 9).
+/// Smalltalk écrit en Lisp, qui part avec `st/*.lisp` à l'étape 10i) : lié depuis l'objet seul, leur
+/// appel arrête le programme (trap 9).
 pub const OUTSIDE_FUNCTIONS: [(&str, usize); 1] = [("st-eval-lisp!", 1)];
 
 impl BootObject {
@@ -82,24 +70,18 @@ impl BootObject {
     }
 }
 
-/// L'objet du noyau à donner à la VM (`Vm::set_kernel_object`), sauf à l'étage 0.
-pub fn kernel_object() -> Option<std::sync::Arc<[u8]>> {
+/// L'objet du noyau à donner à la VM (`Vm::set_kernel_object`). Depuis l'étape 10h-7, il n'y a plus
+/// d'étage 0 (runtime tout en Lisp, noyau compilé par le compilateur du runtime) : le système démarre
+/// toujours sur les objets en place.
+pub fn kernel_object() -> std::sync::Arc<[u8]> {
     static OBJECT: OnceLock<std::sync::Arc<[u8]>> = OnceLock::new();
-    (!stage0()).then(|| OBJECT.get_or_init(|| std::sync::Arc::from(KERNEL_OBJECT)).clone())
+    OBJECT.get_or_init(|| std::sync::Arc::from(KERNEL_OBJECT)).clone()
 }
 
-/// L'objet de l'amorçage du runtime, lu une fois ; None sous `ST_BOOT_LISP=1` (étage 0 : le runtime
-/// tout en Lisp, pour reconstruire un objet abîmé ou comparer).
-pub fn runtime_object() -> Option<&'static BootObject> {
-    static OBJECT: OnceLock<Option<BootObject>> = OnceLock::new();
-    OBJECT
-        .get_or_init(|| {
-            if stage0() {
-                return None;
-            }
-            Some(BootObject::parse(RUNTIME_OBJECT).unwrap_or_else(|e| panic!("st/boot/runtime.sysobj : {e}")))
-        })
-        .as_ref()
+/// L'objet de l'amorçage du runtime, lu une fois.
+pub fn runtime_object() -> &'static BootObject {
+    static OBJECT: OnceLock<BootObject> = OnceLock::new();
+    OBJECT.get_or_init(|| BootObject::parse(RUNTIME_OBJECT).unwrap_or_else(|e| panic!("st/boot/runtime.sysobj : {e}")))
 }
 
 /// Une instruction symbolique de l'objet.

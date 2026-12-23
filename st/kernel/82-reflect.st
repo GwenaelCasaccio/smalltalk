@@ -432,7 +432,7 @@ Object subclass: TranscriptCapture [
 Compiler class extend [
   "(ici plutôt que dans 84-stloader.st : le chargeur se charge sans cette classe, noyau réduit des
    conteneurs, OutlineSandbox kernelFiles)
-   vrai si le compilateur Smalltalk sert ici (prim 241 en lecture) : faux à l'étage 0 de l'amorçage
+   vrai si le compilateur Smalltalk sert ici (prim 241 en lecture) : faux avant la fin de l'amorçage
    et dans un monde scellé, où la primitive est refusée (aucune compilation : le repli n'appelle
    pas ce compilateur) ; à remplacer par une question sur le scellé à l'étape 10 de l'épique #299"
   usesSmalltalk [ ^self primUseSmalltalk: nil ]
