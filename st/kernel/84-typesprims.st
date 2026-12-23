@@ -192,7 +192,7 @@ TypeDeclarations subclass: PrimitiveTypes [
     env classSide: 'World' sigs: #('bootTemplateWanted -> Boolean' 'primKernelNames -> Array' 'primKernelSource: String -> String | nil')
   ]
   tools: env [
-    env classSide: 'LispEnvironment' sigs: #('primQuery: Integer with: any -> any' 'primCompile: String name: String line: Integer -> any').
+    env classSide: 'LispEnvironment' sigs: #('primQuery: Integer with: any -> any').
   ]
 ]
 

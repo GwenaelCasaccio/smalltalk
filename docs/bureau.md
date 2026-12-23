@@ -571,7 +571,7 @@ Au premier lancement de l'outil, sans aucune base et avec des plans dans le rép
 
 ## Lisp (runtime)
 
-**Présentation** : un navigateur du **Lisp qui fait tourner le Smalltalk**. On y voit les fonctions, globales et structures du runtime, avec leur source, leur désassemblage, leurs appelants et appelés, et la pile Lisp. On peut y modifier une fonction à chaud et la tracer.
+**Présentation** : un navigateur du **Lisp qui fait tourner le Smalltalk**. On y voit les fonctions, globales et structures du runtime, avec leur source, leur désassemblage, leurs appelants et appelés, et la pile Lisp. Il est en lecture seule : le runtime se change par ses modules (outil « Fonctions du runtime », `RuntimeUpdate`, sondes `RuntimeProbe`).
 
 **Ouvrir** : menu (L).
 
@@ -583,20 +583,13 @@ Au premier lancement de l'outil, sans aucune base et avec des plans dans le rép
 | c / e | appelants / appelés |
 | r | références (endroits qui prennent l'adresse de la fonction) |
 | i | fonctions où elle a été inlinée |
-| t | tracer / ne plus tracer (nombre d'appels dans la ligne d'état) |
 | / | aller à une fonction |
 | p | pile Lisp |
 | Entrée | inspecter (pour une globale : l'objet qu'elle désigne) |
 | Retour arrière | liste précédente |
-| Ctrl-S | dans le source d'une fonction : compiler et installer la nouvelle version |
-
-Quand une fonction est redéfinie, tous ses appels passent par la nouvelle version, et les fonctions qui l'avaient inlinée sont recompilées. La modification est notée dans le journal des sessions interactives et rejouée au démarrage suivant.
 
 **Limites** :
 
-- On travaille sur le runtime **en marche** : une fonction cassée peut arrêter la session.
-- Une structure déjà déclarée ne peut pas être redéfinie.
-- La réserve de globales du runtime est limitée (1024 cellules).
 - Refusé dans un conteneur.
 
 ## Conteneurs

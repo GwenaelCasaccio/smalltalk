@@ -236,7 +236,6 @@
 (prim-def! 243 "stLoaderQuitting" 0 4)  ; StLoader class>>primQuitting
 (prim-def! 244 "compilerSourceLimit" 0 4)  ; Compiler class>>primSourceLimit
 (prim-def! 245 "lispEnvironmentQueryWith" 8 8)  ; LispEnvironment class>>primQuery:with:
-(prim-def! 246 "lispEnvironmentCompileNameLine" 8 8)  ; LispEnvironment class>>primCompile:name:line:
 (prim-def! 250 "stringSplitNul" 0 8)  ; String>>primSplitNul
 (prim-def! 251 "stringStatFieldsAtNamed" 0 8)  ; String>>primStatFieldsAt:named:
 (prim-def! 252 "stringUtf8Info" 0 5)  ; String>>primUtf8Info:
@@ -387,3 +386,6 @@
 (prim-retire! 247 "lispLocalDebuggeeOpenNameHeap")
 (prim-retire! 248 "lispLocalDebuggeeCommandText")
 (prim-retire! 249 "lispLocalDebuggeeClose")
+; contrat 6 (épique #299, étape 10h-4b-2) : compilation d'unités Lisp à chaud retirée avec le langage
+; (Lisp evaluate:, load:named:, LispBrowser, extensions .lisp) ; le repli signale une erreur
+(prim-retire! 246 "lispEnvironmentCompileNameLine")

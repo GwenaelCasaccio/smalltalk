@@ -157,14 +157,13 @@ pub unsafe extern "C" fn web_boot(cols: u32, rows: u32, mode: u32, heap_mb: u32,
     }
 }
 
-/// Le programme de la page (runtime, compilateur Lisp, pilote), compilé pour un tas de `heap`
+/// Le programme de la page (runtime, pilote), compilé pour un tas de `heap`
 /// octets : le même dans le Worker de la page et dans ceux des conteneurs (un instantané ne se
 /// reprend que dans le même programme).
 fn compile_program(heap: u64) -> Result<vm::lang::Compiled, String> {
     let runtime: Vec<(String, &str)> = RUNTIME.iter().map(|(n, s)| (format!("st/{n}"), *s)).collect();
     let driver = "(st-cli-main!)\n";
     let mut srcs: Vec<(&str, &str)> = runtime.iter().map(|(n, s)| (n.as_str(), *s)).collect();
-    srcs.extend(vm::lang::LISP_COMPILER);
     srcs.push(("(pilote)", driver));
     // mémoire Lisp, en cellules : les deux blocs du tas Smalltalk (om-init!, réservés à la taille
     // maximale du tas, `heap_max_bytes`, comme la CLI avec --heap-max ; l'ancien tas part de `heap`
@@ -198,7 +197,7 @@ fn boot(cols: u32, rows: u32, mode: u32, heap_mb: u32, image: Option<Vec<u8>>) -
             "Smalltalk at: #StExecutable put: {}.\nSmalltalk at: #KernelDirectory put: nil.\n",
             st_string("st-web")
         ),
-        "Smalltalk at: #ExtensionFiles put: {}.\nSmalltalk at: #LispExtensionFiles put: {}.\n".to_string(),
+        "Smalltalk at: #ExtensionFiles put: {}.\n".to_string(),
     ];
     // réglages (src/bin/st.rs) : tas, pas de modèle de conteneur, mode, taille du noyau, textes
     // d'après le noyau, compilateur du runtime après le démarrage (le compilateur Smalltalk serait

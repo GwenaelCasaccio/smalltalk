@@ -1,7 +1,7 @@
 same objects: true
 same roots: true
 weak cells: true
-journal: ('1' ) ('copy' ) ('5 5' )
+journal: ('1' ) ('copy' ) ('6 6' )
 journal file: 64 hex digits
 imported, marker: 42
 weak: OrderedCollection ('kept' )

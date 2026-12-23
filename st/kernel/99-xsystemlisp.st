@@ -1,4 +1,4 @@
-"Smalltalk système, étape 4 (#304) : coexistence avec le Lisp du runtime et traduction assistée.
+"Smalltalk système, étape 4 (#304) : traduction assistée du Lisp du runtime.
 
  Traduction Lisp -> Smalltalk système, en trois temps :
  - lecture : la grammaire de texte SysLispReader lit le Lisp en tableaux (une liste est un Array, un
@@ -11,11 +11,9 @@
    est refusée (SysLispError, avec la forme), jamais traduite à moitié.
  Le source produit se relit et se type à la main ; il porte <lisp: 'nom'> sur chaque fonction.
 
- Coexistence (SysCompiler >> use:for:) : une fonction existe en Lisp ou en Smalltalk système, et le
- réglage par module passe de l'une à l'autre. En mode smalltalk, la fonction Lisp est redéfinie à
- chaud en un renvoi vers sa traduction (le Lisp recompile les fonctions qui l'avaient inlinée) ; en
- mode lisp, son source d'origine est recompilé. L'oracle (SysLispOracle) compare les deux versions
- sur des entrées générées : résultats, globales et effets sur la mémoire."
+ La coexistence par module (SysCompiler >> use:for:) et l'oracle qui comparait une fonction Lisp à sa
+ traduction (SysLispOracle) sont partis avec la compilation Lisp à chaud (épique #299, étape 10h-4b-2) :
+ le code de l'objet de l'amorçage est la référence."
 
 Error subclass: SysLispError [
 ]
@@ -859,155 +857,5 @@ Object subclass: SysLispTranslator [
   ]
 ]
 
-"--- coexistence : réglage par module"
-SysCompiler extend [
-  "mode d'un module : #lisp (les fonctions Lisp d'origine) ou #smalltalk (renvois vers les
-   traductions installées) ; les fonctions qui ont <lisp: 'nom'>"
-  "le mode se lit dans le runtime (la fonction Lisp est-elle le renvoi ?), pas dans ce compilateur :
-   un autre compilateur peut défaire un réglage posé au chargement du noyau"
-  use: aSymbol for: aModuleName [
-    | fs todo |
-    (aSymbol == #lisp or: [aSymbol == #smalltalk]) ifFalse: [^SysCompileError new signal: 'mode : #lisp ou #smalltalk'].
-    fs := self switchableFunctionsOf: aModuleName.
-    "tout est vérifié avant de rien changer : un réglage se fait en entier ou pas du tout"
-    self checkForwarding: fs.
-    originals isNil ifTrue: [originals := Dictionary new].
-    todo := fs reject: [:f | (self isForwarding: f) = (aSymbol == #smalltalk)].
-    todo isEmpty ifTrue: [^self].
-    self load: (todo collect: [:f | f -> (aSymbol == #smalltalk ifTrue: [self forwarderOf: f] ifFalse: [self lispSourceOf: f])]) lisp: aSymbol == #lisp
-  ]
-  forwarderOf: f [
-    | mirror |
-    mirror := LispEnvironment runtime functionNamed: f lispName.
-    (originals includesKey: f lispName) ifFalse: [originals at: f lispName put: mirror source].
-    ^self forwarderFor: f named: f lispName params: mirror params
-  ]
-  lispSourceOf: f [
-    ^originals at: f lispName ifAbsent: [self bootSourceOf: f lispName forwarder: (LispEnvironment runtime functionNamed: f lispName) source]
-  ]
-  "une unité par fichier, chaque définition à la ligne de celle qu'elle remplace : une seule
-   compilation, et les fonctions qui en inlinaient plusieurs ne sont recompilées qu'une fois"
-  "(le Lisp d'origine d'une fonction de l'objet de l'amorçage reprend la position de sa définition
-   remplacée, (lisp) NOM, dans son fichier Lisp)"
-  load: pairs lisp: toLisp [
-    | byFile env |
-    env := LispEnvironment runtime.
-    byFile := Dictionary new.
-    pairs do: [:p | | m |
-      m := env functionNamed: p key lispName.
-      m isNil ifTrue: [^SysCompileError new signal: 'fonction Lisp inconnue : ' , p key lispName].
-      toLisp ifTrue: [m := (env functionNamed: '(lisp) ' , p key lispName) ifNil: [m]].
-      (byFile at: m fileName ifAbsentPut: [OrderedCollection new]) add: m line -> p value].
-    byFile keysAndValuesDo: [:file :defs | | sorted text line first |
-      sorted := defs asSortedCollection: [:a :b | a key <= b key].
-      first := sorted first key.
-      text := WriteStream on: String new.
-      line := first.
-      sorted do: [:d |
-        [line < d key] whileTrue: [text nl. line := line + 1].
-        text nextPutAll: d value; nl.
-        line := line + (d value count: [:ch | ch = Character nl]) + 1].
-      env load: text contents named: file line: first]
-  ]
-  "les fonctions qu'un réglage change : pas une petite fonction d'un module du runtime que l'objet
-   de l'amorçage laisse en Lisp (le Lisp l'inline : un appel coûterait ce que l'inlining épargnait)"
-  switchableFunctionsOf: aModuleName [
-    | env |
-    (SysRuntime isBooted and: [SysRuntime moduleNames includes: aModuleName asSymbol])
-      ifFalse: [^self forwardedFunctionsOf: aModuleName].
-    env := LispEnvironment runtime.
-    ^(self forwardedFunctionsOf: aModuleName) select: [:f |
-      (env functionNamed: '(lisp) ' , f lispName) notNil or: [(self isForwarding: f)]]
-  ]
-  forwardedFunctionsOf: aModuleName [
-    | m |
-    m := self loadedModules at: aModuleName asSymbol ifAbsent: [nil].
-    m isNil ifTrue: [^SysCompileError new signal: 'module non installé : ' , aModuleName].
-    ^((m functions values select: [:f | f lispName notNil]) asSortedCollection: [:a :b | a selector <= b selector]) asArray
-  ]
-  checkForwarding: fs [
-    | seen |
-    seen := Set new.
-    fs do: [:f | | mirror |
-      (seen includes: f lispName) ifTrue: [^SysCompileError new signal: f lispName , ' est remplacée par deux fonctions'].
-      seen add: f lispName.
-      mirror := LispEnvironment runtime functionNamed: f lispName.
-      mirror isNil ifTrue: [^SysCompileError new signal: 'fonction Lisp inconnue : ' , f lispName].
-      mirror params size = f numArgs ifFalse: [
-        ^SysCompileError new signal: f lispName , ' : ' , mirror params size printString , ' paramètres en Lisp, ' , f numArgs printString , ' en Smalltalk système']]
-  ]
-  "#smalltalk quand chaque fonction Lisp du module est le renvoi vers sa traduction"
-  modeOf: aModuleName [
-    | fs |
-    fs := self switchableFunctionsOf: aModuleName.
-    ^(fs notEmpty and: [fs allSatisfy: [:f | self isForwarding: f]]) ifTrue: [#smalltalk] ifFalse: [#lisp]
-  ]
-  "en Smalltalk : le transfert vers le module, ou le code de l'objet de l'amorçage (étape 6), dont
-   la fonction est définie dans le source de son module (boot/Module)"
-  isForwarding: f [
-    | mirror |
-    mirror := LispEnvironment runtime functionNamed: f lispName.
-    mirror isNil ifTrue: [^false].
-    mirror fileName = ('boot/' , f module name asString) ifTrue: [^true].
-    ^mirror source = (self forwarderFor: f named: f lispName params: mirror params)
-  ]
-  "la plus ancienne définition du nom qui n'est pas le renvoi (celle du runtime au démarrage)"
-  "la définition Lisp d'origine : celle que l'objet de l'amorçage a remplacée ((lisp) NOM, sans code),
-   sinon la plus ancienne qui n'est pas le transfert"
-  bootSourceOf: name forwarder: aString [
-    | replaced |
-    replaced := LispEnvironment runtime functionNamed: '(lisp) ' , name.
-    replaced notNil ifTrue: [^replaced source].
-    LispEnvironment runtime functions do: [:g | (g name = name and: [g source ~= aString]) ifTrue: [^g source]].
-    ^SysCompileError new signal: 'source Lisp d''origine introuvable : ' , name
-  ]
-  "(define (u8-size c) (SysUnicode>>size: c)) : le Lisp recompile aussi les fonctions qui l'inlinaient"
-  forwarderFor: f named: name params: params [
-    | s |
-    s := WriteStream on: String new.
-    s nextPutAll: '(define ('; nextPutAll: name.
-    params do: [:p | s space; nextPutAll: p].
-    s nextPutAll: ') ('; nextPutAll: f module name; nextPutAll: '>>'; nextPutAll: f selector.
-    params do: [:p | s space; nextPutAll: p].
-    s nextPutAll: '))'.
-    ^s contents
-  ]
-  "source Lisp d'origine d'une fonction passée en Smalltalk système par ce compilateur (nil sinon)"
-  originalSourceOf: aLispName [ ^originals isNil ifTrue: [nil] ifFalse: [originals at: aLispName ifAbsent: [nil]] ]
-]
-
-"oracle : la fonction Lisp et sa traduction comparées sur des entrées générées par une expression
- Lisp de l'indice i ; après chaque appel, le résultat, les globales nommées et une expression des
- effets (lecture de la mémoire écrite) sont comparés. Rend nil, ou le premier indice en écart."
-Object subclass: SysLispOracle [
-  SysLispOracle class >> compare: aLispName with: aFunctionName count: n arguments: argExprs [
-    ^self compare: aLispName with: aFunctionName count: n arguments: argExprs globals: #() effect: '0' setup: '0'
-  ]
-  "setup : expression Lisp évaluée avant chaque appel (remise de l'état) ; effect : valeur comparée
-   après chaque appel"
-  SysLispOracle class >> compare: aLispName with: aFunctionName count: n arguments: argExprs globals: globalNames effect: effectExpr setup: setupExpr [
-    | s args r |
-    s := WriteStream on: String new.
-    args := WriteStream on: String new.
-    argExprs doWithIndex: [:e :k | args nextPutAll: ' a'; print: k].
-    s nextPutAll: '(let ((i 0) (bad -1) (r1 0) (r2 0) (e1 0) (e2 0)'.
-    argExprs doWithIndex: [:e :k | s nextPutAll: ' (a'; print: k; nextPutAll: ' 0)'].
-    globalNames doWithIndex: [:g :k | s nextPutAll: ' (g'; print: k; nextPutAll: ' 0)'].
-    s nextPutAll: ') (while (and (< i '; print: n; nextPutAll: ') (< bad 0))'.
-    argExprs doWithIndex: [:e :k | s nextPutAll: ' (set! a'; print: k; nextPutAll: ' '; nextPutAll: e; nextPutAll: ')'].
-    s nextPutAll: ' '; nextPutAll: setupExpr.
-    s nextPutAll: ' (set! r1 ('; nextPutAll: aLispName; nextPutAll: args contents; nextPutAll: '))'.
-    s nextPutAll: ' (set! e1 '; nextPutAll: effectExpr; nextPutAll: ')'.
-    globalNames doWithIndex: [:g :k | s nextPutAll: ' (set! g'; print: k; nextPutAll: ' '; nextPutAll: g; nextPutAll: ')'].
-    s nextPutAll: ' '; nextPutAll: setupExpr.
-    s nextPutAll: ' (set! r2 ('; nextPutAll: aFunctionName; nextPutAll: args contents; nextPutAll: '))'.
-    s nextPutAll: ' (set! e2 '; nextPutAll: effectExpr; nextPutAll: ')'.
-    s nextPutAll: ' (if (or (!= r1 r2) (!= e1 e2)'.
-    globalNames doWithIndex: [:g :k | s nextPutAll: ' (!= g'; print: k; nextPutAll: ' '; nextPutAll: g; nextPutAll: ')'].
-    s nextPutAll: ') (set! bad i)) (set! i (+ i 1))) bad)'.
-    r := LispEnvironment runtime evaluate: s contents.
-    ^r < 0 ifTrue: [nil] ifFalse: [r]
-  ]
-]
-"requires: Array Character Dictionary Error Grammar LispEnvironment Object OrderedCollection Set String SysCompileError SysCompiler SysEnvironment SysRuntime WriteStream"
+"requires: Array Character Dictionary Error Grammar LispEnvironment Object OrderedCollection Set String SysEnvironment WriteStream"
 Eval [ SysLispReader compileGrammar. SysLispWriter compileGrammar ]

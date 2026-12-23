@@ -1254,3 +1254,19 @@ Le langage Lisp part (décision du 2026-12-20). Ses outils côté système parte
 **Tests.**
 - Supprimés : `tests/lispdebug.rs`, `tests/sunit/lisptests.st`, `tests/stl/44-lisp-debug.st`.
 - `99-worldtool-ui` et `99-xunit-tool` perdent leur partie Lisp. `69-tools`, `93-menubar` et `99-appvat-probe` perdent l'entrée du lanceur ; les initiales des autres entrées sont inchangées.
+
+## Étape 10h-4b-2 : compilation Lisp à chaud retirée (contrat 6)
+
+Le runtime ne compile plus de Lisp à chaud. Tout ce qui le faisait côté système est retiré.
+
+**Retiré.**
+- **Évaluation.** `LispEnvironment>>evaluate:`, `load:named:` et `load:named:line:`, avec la note dans le journal des changements. La prim 246 (`lm-compile`, en Lisp et dans `SysRtMisc`) est déclarée retirée : contrat 6.
+- **Traces et choix du compilateur.** Requêtes 19 à 23 de `lm-query` : `trace:verbose:`, `untrace:`, `traceCountOf:`, `resetTrace:`, `useLispCompiler:`.
+- **LispBrowser en lecture seule.** Plus de Ctrl-S ni de trace : le runtime se change par ses modules (outil « Fonctions du runtime », `RuntimeUpdate`, sondes).
+- **`st` et la page.** Les extensions `$HOME/.st/extensions/*.lisp`, la globale `LispExtensionFiles` et l'option `--lisp-compiler` de `st` partent. Le compilateur Lisp écrit en Lisp (`src/lang/lc`) n'est plus embarqué dans le programme de `st` ni dans celui de la page ; `lm-sys-install` a son propre `lm-sb-word!`.
+- **Coexistence.** `SysCompiler>>use:for:` (réglage par module), `modeOf:` et les renvois Lisp, `SysRuntime install`, l'oracle `SysLispOracle`. `checkForwarding:` passe dans `99-xsystemzupdate.st`, qui s'en sert pour `forward:entry:`.
+
+**Tests.**
+- Supprimés : `44-lisp-compile`, `44-lisp-compile-lc`, `44-lisp-live`, et le test des extensions Lisp (`tests/extensions.rs`).
+- `syslisp.st` perd tous les tests qui comparaient un module à sa source Lisp recompilée à chaud (oracle, coexistence, charges `…AgreesWithTheLisp`). Restent 14 tests : lecture, traduction, compilation des modules, codec de la base objet, dépendants des invariants. Sa ligne de `tests/shard-times.txt` n'est plus coupée en six.
+- Les tests du langage Lisp lui-même (`lc.rs`, `lisptest.rs`, `golden.rs`, `introspect.rs`, sous le binaire `lisp`) restent jusqu'à 10i.
