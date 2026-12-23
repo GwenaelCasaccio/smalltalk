@@ -1,0 +1,1560 @@
+sysobj 2
+module prio_counts
+source 8577
+"Bibliothèque des programmes des VM enfants (tests/vmchildren.rs, vmpool.rs, vmpriority.rs ;
+ épique #299, étape 10i-3c) : mise devant un programme dont la première ligne est avec kids entre
+ guillemets doubles. Options d'un fork : l'élément de démarrage k (0 à 7) pour le site k, green
+ s'il manque ; paramètres entiers : éléments 8 à 11. Tout est lu par Kids init, avant le premier
+ fork : les copies l'ont dans leur mémoire."
+SysModule subclass: Kids [
+  "zones du tas : messages (4096), nombre (64), texte d'un fork (512), éléments (12 x 256 : la
+   longueur, ou -1, puis les octets)"
+  Kids class >> buf [
+    <inline>
+    ^Memory heapBase
+  ]
+  Kids class >> num [
+    <inline>
+    ^Memory heapBase + 4096
+  ]
+  Kids class >> txt [
+    <inline>
+    ^Memory heapBase + 4160
+  ]
+  Kids class >> item: k [
+    <inline>
+    ^Memory heapBase + 4672 + (256 * k)
+  ]
+  "mémoire libre pour le programme"
+  Kids class >> free [ ^Memory heapBase + 8192 ]
+  Kids class >> onMsg: n [ ^0 ]
+  Kids class >> init [
+    | k n d |
+    k := 0.
+    [k < 12] whileTrue: [
+      d := self item: k.
+      n := self decimal: k into: self num.
+      n := Sys op: 60 p1: self num l1: n p2: 0 l2: 0.
+      (n >= 0 and: [n < 240]) ifTrue: [Sys op: 21 p1: d + 8 l1: n p2: 0 l2: 0] ifFalse: [n := -1].
+      Memory at: d put: n.
+      k := k + 1].
+    Sys handler: #onMsg: at: 19.
+    ^0
+  ]
+  "n en décimal à b (signé) ; rend le nombre d'octets"
+  Kids class >> decimal: n into: b [
+    | k v t i neg |
+    neg := n < 0.
+    neg ifTrue: [Memory u8At: b put: 45. ^1 + (self decimal: n negated into: b + 1)].
+    k := 0.
+    v := n.
+    [v > 0 or: [k = 0]] whileTrue: [k := k + 1. v := v quo: 10].
+    v := n.
+    i := k.
+    [i > 0] whileTrue: [
+      i := i - 1.
+      t := v quo: 10.
+      Memory u8At: b + i put: $0 + (v - (t * 10)).
+      v := t].
+    ^k
+  ]
+  "entier écrit en décimal (signé) aux n octets de p"
+  Kids class >> parse: p count: n [
+    | i v neg |
+    i := 0.
+    v := 0.
+    neg := (n > 0) and: [(Memory u8At: p) = 45].
+    neg ifTrue: [i := 1].
+    [i < n] whileTrue: [v := v * 10 + ((Memory u8At: p + i) - $0). i := i + 1].
+    neg ifTrue: [^v negated].
+    ^v
+  ]
+  "copie la chaîne s (terminée par 0) à d ; rend sa longueur"
+  Kids class >> put: s at: d [
+    | n |
+    n := Memory stringLength: s.
+    Memory copyTo: d from: s count: n.
+    ^n
+  ]
+  "copie l'élément k à d, ou la chaîne s s'il manque ; rend la longueur"
+  Kids class >> item: k or: s at: d [
+    | n |
+    n := Memory at: (self item: k).
+    n < 0 ifTrue: [^self put: s at: d].
+    Memory copyTo: d from: (self item: k) + 8 count: n.
+    ^n
+  ]
+  "élément k en entier, ou v s'il manque"
+  Kids class >> param: k or: v [
+    | n |
+    n := Memory at: (self item: k).
+    n < 0 ifTrue: [^v].
+    ^self parse: (self item: k) + 8 count: n
+  ]
+  Kids class >> spawnText: p count: n [ ^Sys op: 76 p1: p l1: n p2: 0 l2: 0 ]
+  "op sur le texte s (chaîne)"
+  Kids class >> op: op text: s [ ^Sys op: op p1: s l1: (Memory stringLength: s) p2: 0 l2: 0 ]
+  "op sur le texte du nombre id"
+  Kids class >> op: op id: id [
+    | n |
+    n := self decimal: id into: self num.
+    ^Sys op: op p1: self num l1: n p2: 0 l2: 0
+  ]
+  "op sur le texte id puis s"
+  Kids class >> op: op id: id then: s [
+    | n |
+    n := self decimal: id into: self txt.
+    Memory u8At: self txt + n put: 32.
+    n := n + 1 + (self put: s at: self txt + n + 1).
+    ^Sys op: op p1: self txt l1: n p2: 0 l2: 0
+  ]
+  "op sur le texte a b (deux nombres)"
+  Kids class >> op: op id: a and: b [
+    | n |
+    n := self decimal: a into: self txt.
+    Memory u8At: self txt + n put: 32.
+    n := n + 1 + (self decimal: b into: self txt + n + 1).
+    ^Sys op: op p1: self txt l1: n p2: 0 l2: 0
+  ]
+  "fork : options du site k, puis les zones copiées [0, fin du tas)"
+  Kids class >> spawn: k [
+    | n |
+    n := self item: k or: 'green' at: self txt.
+    n := self zonesAt: n.
+    ^self spawnText: self txt count: n
+  ]
+  "fork avec les options s (chaîne)"
+  Kids class >> spawnWith: s [
+    | n |
+    n := self put: s at: self txt.
+    n := self zonesAt: n.
+    ^self spawnText: self txt count: n
+  ]
+  Kids class >> zonesAt: n0 [
+    | n |
+    n := n0.
+    Memory u8At: self txt + n put: 32.
+    n := n + 1 + (self decimal: Memory heapEnd into: self txt + n + 1).
+    Memory u8At: self txt + n put: 32.
+    ^n + 1 + (self decimal: Memory heapEnd into: self txt + n + 1)
+  ]
+  "copie de la VM id : options de l'élément k (from= s'il manque) suivies du numéro"
+  Kids class >> spawnFrom: id site: k [
+    | n |
+    n := self item: k or: 'from=' at: self txt.
+    n := n + (self decimal: id into: self txt + n).
+    ^self spawnText: self txt count: n
+  ]
+  Kids class >> send: id at: s count: n [
+    | k |
+    k := self decimal: id into: self num.
+    ^Sys op: 77 p1: self num l1: k p2: s l2: n
+  ]
+  "message de id dans buf : sa longueur, ou < 0"
+  Kids class >> recv: id [
+    | n |
+    n := self op: 78 id: id.
+    n >= 0 ifTrue: [Sys op: 21 p1: self buf l1: 4096 p2: 0 l2: 0].
+    ^n
+  ]
+  Kids class >> state: id [ ^self op: 79 id: id ]
+  Kids class >> kill: id [ ^self op: 80 id: id ]
+  Kids class >> priority: id [ ^self op: 86 id: id ]
+  "attend un message de id (sans échéance : la VM est garée)"
+  Kids class >> wait: id [
+    | n |
+    n := self recv: id.
+    [n < 0] whileTrue: [
+      Sys idle: -1.
+      Sys enableInterrupts.
+      Sys disableInterrupts.
+      n := self recv: id].
+    ^n
+  ]
+  Kids class >> pause: us [
+    Sys idle: us.
+    Sys enableInterrupts.
+    Sys disableInterrupts.
+    ^0
+  ]
+  Kids class >> sendInt: id value: v [
+    | n b |
+    b := self txt + 256.
+    n := self decimal: v into: b.
+    ^self send: id at: b count: n
+  ]
+  Kids class >> recvInt: id [ ^self parse: self buf count: (self wait: id) ]
+  "entier de id avant us microsecondes, ou -1"
+  Kids class >> recvInt: id before: us [
+    | n end |
+    end := Sys clock + us.
+    n := self recv: id.
+    [n < 0 and: [Sys clock < end]] whileTrue: [self pause: 1000. n := self recv: id].
+    n < 0 ifTrue: [^-1].
+    ^self parse: self buf count: n
+  ]
+  "enfant : compte jusqu'au premier message du parent, puis rend son compte"
+  Kids class >> countUntilAsked [
+    | c |
+    c := 0.
+    [(self recv: 0) < 0] whileTrue: [c := c + 1].
+    ^self sendInt: 0 value: c
+  ]
+]
+"avec kids"
+"Priorités : deux enfants (sites 0 et 1) font chacun un travail (éléments 8 et 9) pendant que le
+ parent attend (élément 10, en µs), puis rendent leur compte : 0 compter jusqu'à la demande ;
+ 1 compter jusqu'à une échéance de sa propre horloge ; 2 ne rien faire ; 3 dormir 200 ms puis
+ compter ; 4 compter avec un enfant (site 2), les deux comptes ; 5 compter avec 20 enfants (site 2)"
+SysModule subclass: PrioCounts [
+  PrioCounts class >> timed [
+    | c end |
+    c := 0.
+    end := Sys clock + 100000.
+    [Sys clock < end] whileTrue: [c := c + 1].
+    Kids recvInt: 0.
+    ^Kids sendInt: 0 value: c
+  ]
+  PrioCounts class >> family [
+    | g c |
+    g := Kids spawn: 2.
+    g = 0 ifTrue: [^Kids countUntilAsked].
+    c := 0.
+    [(Kids recv: 0) < 0] whileTrue: [c := c + 1].
+    Kids sendInt: g value: 0.
+    ^Kids sendInt: 0 value: c + (Kids recvInt: g)
+  ]
+  PrioCounts class >> family20 [
+    | ids i k child c j t |
+    ids := Kids free.
+    i := 0.
+    child := false.
+    [i < 20] whileTrue: [
+      k := Kids spawn: 2.
+      k = 0 ifTrue: [child := true. i := 20] ifFalse: [Memory at: ids + (8 * i) put: k. i := i + 1]].
+    child ifTrue: [^Kids countUntilAsked].
+    c := 0.
+    [(Kids recv: 0) < 0] whileTrue: [c := c + 1].
+    j := 0.
+    [j < 20] whileTrue: [Kids sendInt: (Memory at: ids + (8 * j)) value: 0. j := j + 1].
+    t := 0.
+    j := 0.
+    [j < 20] whileTrue: [t := t + (Kids recvInt: (Memory at: ids + (8 * j))). j := j + 1].
+    ^Kids sendInt: 0 value: c + t
+  ]
+  PrioCounts class >> work: k [
+    k caseOf: {
+      [0] -> [Kids countUntilAsked].
+      [1] -> [self timed].
+      [2] -> [Kids recvInt: 0. Kids sendInt: 0 value: 0].
+      [3] -> [Sys idle: 200000. Kids countUntilAsked].
+      [4] -> [self family].
+      [5] -> [self family20]} otherwise: [Sys trap: 7].
+    ^0
+  ]
+  PrioCounts class >> main [
+    <lisp: 'main!'>
+    | a b |
+    Kids init.
+    a := Kids spawn: 0.
+    a = 0 ifTrue: [^self work: (Kids param: 8 or: 0)].
+    b := Kids spawn: 1.
+    b = 0 ifTrue: [^self work: (Kids param: 9 or: 0)].
+    Sys idle: (Kids param: 10 or: 0).
+    Kids sendInt: a value: 0.
+    Kids sendInt: b value: 0.
+    Sys print: (Kids recvInt: a).
+    Sys print: (Kids recvInt: b).
+    ^0
+  ]
+]
+
+function Kids>>buf 0 9 12
+params
+locals
+ line 11
+ pushHeap base
+ ret 1
+end
+function Kids>>num 0 13 16
+params
+locals
+ line 15
+ pushHeap base
+ push 4096
+ add
+ ret 1
+end
+function Kids>>txt 0 17 20
+params
+locals
+ line 19
+ pushHeap base
+ push 4160
+ add
+ ret 1
+end
+function Kids>>item: 1 21 24
+params k
+locals
+ line 23
+ pushHeap base
+ push 4672
+ add
+ push 256
+ loadLocal -1
+ mul
+ add
+ ret 1
+end
+function Kids>>free 0 26 26
+params
+locals
+ line 26
+ pushHeap base
+ push 8192
+ add
+ ret 1
+end
+function Kids>>onMsg: 1 27 27
+params n
+locals
+ line 27
+ push 0
+ ret 1
+end
+function Kids>>init 0 28 40
+params
+locals k n d
+ alloc 3
+ line 30
+ push 0
+ storeLocal 0
+ line 31
+ label 1
+ loadLocal 0
+ push 12
+ lt
+ jf 2
+ line 32
+ pushHeap base
+ push 4672
+ add
+ push 256
+ loadLocal 0
+ mul
+ add
+ storeLocal 2
+ line 33
+ loadLocal 0
+ pushHeap base
+ push 4096
+ add
+ call Kids>>decimal:into: 2
+ storeLocal 1
+ line 34
+ pushHeap base
+ push 4096
+ add
+ loadLocal 1
+ push 0
+ push 0
+ push 60
+ sys
+ storeLocal 1
+ line 35
+ loadLocal 1
+ push 0
+ gte
+ jf 3
+ loadLocal 1
+ push 240
+ lt
+ jf 3
+ line 35
+ loadLocal 2
+ push 8
+ add
+ loadLocal 1
+ push 0
+ push 0
+ push 21
+ sys
+ pop
+ jump 4
+ label 3
+ line 35
+ push -1
+ storeLocal 1
+ label 4
+ line 36
+ loadLocal 2
+ loadLocal 1
+ store
+ line 37
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ line 38
+ push 19
+ pushFn Kids>>onMsg:
+ setHandler
+ line 39
+ push 0
+ ret 1
+end
+function Kids>>decimal:into: 2 42 57
+params n b
+locals k v t i neg
+ alloc 5
+ line 44
+ loadLocal -2
+ push 0
+ lt
+ storeLocal 4
+ line 45
+ loadLocal 4
+ jf 1
+ line 45
+ loadLocal -1
+ push 45
+ store8
+ line 45
+ push 1
+ loadLocal -2
+ neg
+ loadLocal -1
+ push 1
+ add
+ call Kids>>decimal:into: 2
+ add
+ ret 1
+ label 1
+ label 2
+ line 46
+ push 0
+ storeLocal 0
+ line 47
+ loadLocal -2
+ storeLocal 1
+ line 48
+ label 3
+ loadLocal 1
+ push 0
+ gt
+ jt 5
+ loadLocal 0
+ push 0
+ eq
+ jf 4
+ label 5
+ line 48
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ line 48
+ loadLocal 1
+ push 10
+ div
+ storeLocal 1
+ jump 3
+ label 4
+ line 49
+ loadLocal -2
+ storeLocal 1
+ line 50
+ loadLocal 0
+ storeLocal 3
+ line 51
+ label 6
+ loadLocal 3
+ push 0
+ gt
+ jf 7
+ line 52
+ loadLocal 3
+ push 1
+ sub
+ storeLocal 3
+ line 53
+ loadLocal 1
+ push 10
+ div
+ storeLocal 2
+ line 54
+ loadLocal -1
+ loadLocal 3
+ add
+ push 48
+ loadLocal 1
+ loadLocal 2
+ push 10
+ mul
+ sub
+ add
+ store8
+ line 55
+ loadLocal 2
+ storeLocal 1
+ jump 6
+ label 7
+ line 56
+ loadLocal 0
+ ret 1
+end
+function Kids>>parse:count: 2 59 68
+params p n
+locals i v neg
+ alloc 3
+ line 61
+ push 0
+ storeLocal 0
+ line 62
+ push 0
+ storeLocal 1
+ line 63
+ loadLocal -1
+ push 0
+ gt
+ jf 2
+ line 63
+ loadLocal -2
+ load8
+ push 45
+ eq
+ jump 1
+ label 2
+ push 0
+ label 1
+ storeLocal 2
+ line 64
+ loadLocal 2
+ jf 3
+ line 64
+ push 1
+ storeLocal 0
+ label 3
+ label 4
+ line 65
+ label 5
+ loadLocal 0
+ loadLocal -1
+ lt
+ jf 6
+ line 65
+ loadLocal 1
+ push 10
+ mul
+ loadLocal -2
+ loadLocal 0
+ add
+ load8
+ push 48
+ sub
+ add
+ storeLocal 1
+ line 65
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 5
+ label 6
+ line 66
+ loadLocal 2
+ jf 7
+ line 66
+ loadLocal 1
+ neg
+ ret 1
+ label 7
+ label 8
+ line 67
+ loadLocal 1
+ ret 1
+end
+function Kids>>put:at: 2 70 75
+params s d
+locals n
+ alloc 1
+ line 72
+ loadLocal -2
+ strLen
+ storeLocal 0
+ line 73
+ loadLocal -1
+ loadLocal -2
+ loadLocal 0
+ memCopy
+ line 74
+ loadLocal 0
+ ret 1
+end
+function Kids>>item:or:at: 3 77 83
+params k s d
+locals n
+ alloc 1
+ line 79
+ pushHeap base
+ push 4672
+ add
+ push 256
+ loadLocal -3
+ mul
+ add
+ load
+ storeLocal 0
+ line 80
+ loadLocal 0
+ push 0
+ lt
+ jf 1
+ line 80
+ loadLocal -2
+ loadLocal -1
+ call Kids>>put:at: 2
+ ret 1
+ label 1
+ label 2
+ line 81
+ loadLocal -1
+ pushHeap base
+ push 4672
+ add
+ push 256
+ loadLocal -3
+ mul
+ add
+ push 8
+ add
+ loadLocal 0
+ memCopy
+ line 82
+ loadLocal 0
+ ret 1
+end
+function Kids>>param:or: 2 85 90
+params k v
+locals n
+ alloc 1
+ line 87
+ pushHeap base
+ push 4672
+ add
+ push 256
+ loadLocal -2
+ mul
+ add
+ load
+ storeLocal 0
+ line 88
+ loadLocal 0
+ push 0
+ lt
+ jf 1
+ line 88
+ loadLocal -1
+ ret 1
+ label 1
+ label 2
+ line 89
+ pushHeap base
+ push 4672
+ add
+ push 256
+ loadLocal -2
+ mul
+ add
+ push 8
+ add
+ loadLocal 0
+ call Kids>>parse:count: 2
+ ret 1
+end
+function Kids>>spawnText:count: 2 91 91
+params p n
+locals
+ line 91
+ loadLocal -2
+ loadLocal -1
+ push 0
+ push 0
+ push 76
+ sys
+ ret 1
+end
+function Kids>>op:text: 2 93 93
+params op s
+locals
+ line 93
+ loadLocal -1
+ loadLocal -1
+ strLen
+ push 0
+ push 0
+ loadLocal -2
+ sys
+ ret 1
+end
+function Kids>>op:id: 2 95 99
+params op id
+locals n
+ alloc 1
+ line 97
+ loadLocal -1
+ pushHeap base
+ push 4096
+ add
+ call Kids>>decimal:into: 2
+ storeLocal 0
+ line 98
+ pushHeap base
+ push 4096
+ add
+ loadLocal 0
+ push 0
+ push 0
+ loadLocal -2
+ sys
+ ret 1
+end
+function Kids>>op:id:then: 3 101 107
+params op id s
+locals n
+ alloc 1
+ line 103
+ loadLocal -2
+ pushHeap base
+ push 4160
+ add
+ call Kids>>decimal:into: 2
+ storeLocal 0
+ line 104
+ pushHeap base
+ push 4160
+ add
+ loadLocal 0
+ add
+ push 32
+ store8
+ line 105
+ loadLocal 0
+ push 1
+ add
+ loadLocal -1
+ pushHeap base
+ push 4160
+ add
+ loadLocal 0
+ add
+ push 1
+ add
+ call Kids>>put:at: 2
+ add
+ storeLocal 0
+ line 106
+ pushHeap base
+ push 4160
+ add
+ loadLocal 0
+ push 0
+ push 0
+ loadLocal -3
+ sys
+ ret 1
+end
+function Kids>>op:id:and: 3 109 115
+params op a b
+locals n
+ alloc 1
+ line 111
+ loadLocal -2
+ pushHeap base
+ push 4160
+ add
+ call Kids>>decimal:into: 2
+ storeLocal 0
+ line 112
+ pushHeap base
+ push 4160
+ add
+ loadLocal 0
+ add
+ push 32
+ store8
+ line 113
+ loadLocal 0
+ push 1
+ add
+ loadLocal -1
+ pushHeap base
+ push 4160
+ add
+ loadLocal 0
+ add
+ push 1
+ add
+ call Kids>>decimal:into: 2
+ add
+ storeLocal 0
+ line 114
+ pushHeap base
+ push 4160
+ add
+ loadLocal 0
+ push 0
+ push 0
+ loadLocal -3
+ sys
+ ret 1
+end
+function Kids>>spawn: 1 117 122
+params k
+locals n spawnText:count:/p
+ alloc 2
+ line 119
+ loadLocal -1
+ pushStr 677265656e
+ pushHeap base
+ push 4160
+ add
+ call Kids>>item:or:at: 3
+ storeLocal 0
+ line 120
+ loadLocal 0
+ call Kids>>zonesAt: 1
+ storeLocal 0
+ line 121
+ pushHeap base
+ push 4160
+ add
+ storeLocal 1
+ loadLocal 1
+ loadLocal 0
+ push 0
+ push 0
+ push 76
+ sys
+ ret 1
+end
+function Kids>>spawnWith: 1 124 129
+params s
+locals n spawnText:count:/p
+ alloc 2
+ line 126
+ loadLocal -1
+ pushHeap base
+ push 4160
+ add
+ call Kids>>put:at: 2
+ storeLocal 0
+ line 127
+ loadLocal 0
+ call Kids>>zonesAt: 1
+ storeLocal 0
+ line 128
+ pushHeap base
+ push 4160
+ add
+ storeLocal 1
+ loadLocal 1
+ loadLocal 0
+ push 0
+ push 0
+ push 76
+ sys
+ ret 1
+end
+function Kids>>zonesAt: 1 130 137
+params n0
+locals
+ line 133
+ pushHeap base
+ push 4160
+ add
+ loadLocal -1
+ add
+ push 32
+ store8
+ line 134
+ loadLocal -1
+ push 1
+ add
+ pushHeap end
+ pushHeap base
+ push 4160
+ add
+ loadLocal -1
+ add
+ push 1
+ add
+ call Kids>>decimal:into: 2
+ add
+ storeLocal -1
+ line 135
+ pushHeap base
+ push 4160
+ add
+ loadLocal -1
+ add
+ push 32
+ store8
+ line 136
+ loadLocal -1
+ push 1
+ add
+ pushHeap end
+ pushHeap base
+ push 4160
+ add
+ loadLocal -1
+ add
+ push 1
+ add
+ call Kids>>decimal:into: 2
+ add
+ ret 1
+end
+function Kids>>spawnFrom:site: 2 139 144
+params id k
+locals n spawnText:count:/p
+ alloc 2
+ line 141
+ loadLocal -1
+ pushStr 66726f6d3d
+ pushHeap base
+ push 4160
+ add
+ call Kids>>item:or:at: 3
+ storeLocal 0
+ line 142
+ loadLocal 0
+ loadLocal -2
+ pushHeap base
+ push 4160
+ add
+ loadLocal 0
+ add
+ call Kids>>decimal:into: 2
+ add
+ storeLocal 0
+ line 143
+ pushHeap base
+ push 4160
+ add
+ storeLocal 1
+ loadLocal 1
+ loadLocal 0
+ push 0
+ push 0
+ push 76
+ sys
+ ret 1
+end
+function Kids>>send:at:count: 3 145 149
+params id s n
+locals k
+ alloc 1
+ line 147
+ loadLocal -3
+ pushHeap base
+ push 4096
+ add
+ call Kids>>decimal:into: 2
+ storeLocal 0
+ line 148
+ pushHeap base
+ push 4096
+ add
+ loadLocal 0
+ loadLocal -2
+ loadLocal -1
+ push 77
+ sys
+ ret 1
+end
+function Kids>>recv: 1 151 156
+params id
+locals n
+ alloc 1
+ line 153
+ push 78
+ loadLocal -1
+ call Kids>>op:id: 2
+ storeLocal 0
+ line 154
+ loadLocal 0
+ push 0
+ gte
+ jf 1
+ line 154
+ pushHeap base
+ push 4096
+ push 0
+ push 0
+ push 21
+ sys
+ pop
+ label 1
+ label 2
+ line 155
+ loadLocal 0
+ ret 1
+end
+function Kids>>state: 1 157 157
+params id
+locals
+ line 157
+ push 79
+ loadLocal -1
+ call Kids>>op:id: 2
+ ret 1
+end
+function Kids>>kill: 1 158 158
+params id
+locals
+ line 158
+ push 80
+ loadLocal -1
+ call Kids>>op:id: 2
+ ret 1
+end
+function Kids>>priority: 1 159 159
+params id
+locals
+ line 159
+ push 86
+ loadLocal -1
+ call Kids>>op:id: 2
+ ret 1
+end
+function Kids>>wait: 1 161 170
+params id
+locals n
+ alloc 1
+ line 163
+ loadLocal -1
+ call Kids>>recv: 1
+ storeLocal 0
+ line 164
+ label 1
+ loadLocal 0
+ push 0
+ lt
+ jf 2
+ line 165
+ push -1
+ idle
+ pop
+ line 166
+ sti
+ line 167
+ cli
+ line 168
+ loadLocal -1
+ call Kids>>recv: 1
+ storeLocal 0
+ jump 1
+ label 2
+ line 169
+ loadLocal 0
+ ret 1
+end
+function Kids>>pause: 1 171 176
+params us
+locals
+ line 172
+ loadLocal -1
+ idle
+ pop
+ line 173
+ sti
+ line 174
+ cli
+ line 175
+ push 0
+ ret 1
+end
+function Kids>>sendInt:value: 2 177 182
+params id v
+locals n b
+ alloc 2
+ line 179
+ pushHeap base
+ push 4160
+ add
+ push 256
+ add
+ storeLocal 1
+ line 180
+ loadLocal -1
+ loadLocal 1
+ call Kids>>decimal:into: 2
+ storeLocal 0
+ line 181
+ loadLocal -2
+ loadLocal 1
+ loadLocal 0
+ call Kids>>send:at:count: 3
+ ret 1
+end
+function Kids>>recvInt: 1 183 183
+params id
+locals
+ line 183
+ pushHeap base
+ loadLocal -1
+ call Kids>>wait: 1
+ call Kids>>parse:count: 2
+ ret 1
+end
+function Kids>>recvInt:before: 2 185 192
+params id us
+locals n end
+ alloc 2
+ line 187
+ clock
+ loadLocal -1
+ add
+ storeLocal 1
+ line 188
+ loadLocal -2
+ call Kids>>recv: 1
+ storeLocal 0
+ line 189
+ label 1
+ loadLocal 0
+ push 0
+ lt
+ jf 2
+ clock
+ loadLocal 1
+ lt
+ jf 2
+ line 189
+ push 1000
+ call Kids>>pause: 1
+ pop
+ line 189
+ loadLocal -2
+ call Kids>>recv: 1
+ storeLocal 0
+ jump 1
+ label 2
+ line 190
+ loadLocal 0
+ push 0
+ lt
+ jf 3
+ line 190
+ push -1
+ ret 1
+ label 3
+ label 4
+ line 191
+ pushHeap base
+ loadLocal 0
+ call Kids>>parse:count: 2
+ ret 1
+end
+function Kids>>countUntilAsked 0 194 199
+params
+locals c
+ alloc 1
+ line 196
+ push 0
+ storeLocal 0
+ line 197
+ label 1
+ push 0
+ call Kids>>recv: 1
+ push 0
+ lt
+ jf 2
+ line 197
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ line 198
+ push 0
+ loadLocal 0
+ call Kids>>sendInt:value: 2
+ ret 1
+end
+function PrioCounts>>timed 0 207 214
+params
+locals c end
+ alloc 2
+ line 209
+ push 0
+ storeLocal 0
+ line 210
+ clock
+ push 100000
+ add
+ storeLocal 1
+ line 211
+ label 1
+ clock
+ loadLocal 1
+ lt
+ jf 2
+ line 211
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ line 212
+ pushHeap base
+ push 0
+ call Kids>>wait: 1
+ call Kids>>parse:count: 2
+ pop
+ line 213
+ push 0
+ loadLocal 0
+ call Kids>>sendInt:value: 2
+ ret 1
+end
+function PrioCounts>>family 0 215 223
+params
+locals g c
+ alloc 2
+ line 217
+ push 2
+ call Kids>>spawn: 1
+ storeLocal 0
+ line 218
+ loadLocal 0
+ push 0
+ eq
+ jf 1
+ line 218
+ call Kids>>countUntilAsked 0
+ ret 1
+ label 1
+ label 2
+ line 219
+ push 0
+ storeLocal 1
+ line 220
+ label 3
+ push 0
+ call Kids>>recv: 1
+ push 0
+ lt
+ jf 4
+ line 220
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ jump 3
+ label 4
+ line 221
+ loadLocal 0
+ push 0
+ call Kids>>sendInt:value: 2
+ pop
+ line 222
+ push 0
+ loadLocal 1
+ pushHeap base
+ loadLocal 0
+ call Kids>>wait: 1
+ call Kids>>parse:count: 2
+ add
+ call Kids>>sendInt:value: 2
+ ret 1
+end
+function PrioCounts>>family20 0 224 241
+params
+locals ids i k child c j t recvInt:/id
+ alloc 8
+ line 226
+ pushHeap base
+ push 8192
+ add
+ storeLocal 0
+ line 227
+ push 0
+ storeLocal 1
+ line 228
+ push 0
+ storeLocal 3
+ line 229
+ label 1
+ loadLocal 1
+ push 20
+ lt
+ jf 2
+ line 230
+ push 2
+ call Kids>>spawn: 1
+ storeLocal 2
+ line 231
+ loadLocal 2
+ push 0
+ eq
+ jf 3
+ line 231
+ push 1
+ storeLocal 3
+ line 231
+ push 20
+ storeLocal 1
+ jump 4
+ label 3
+ line 231
+ loadLocal 0
+ push 8
+ loadLocal 1
+ mul
+ add
+ loadLocal 2
+ store
+ line 231
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ label 4
+ jump 1
+ label 2
+ line 232
+ loadLocal 3
+ jf 5
+ line 232
+ call Kids>>countUntilAsked 0
+ ret 1
+ label 5
+ label 6
+ line 233
+ push 0
+ storeLocal 4
+ line 234
+ label 7
+ push 0
+ call Kids>>recv: 1
+ push 0
+ lt
+ jf 8
+ line 234
+ loadLocal 4
+ push 1
+ add
+ storeLocal 4
+ jump 7
+ label 8
+ line 235
+ push 0
+ storeLocal 5
+ line 236
+ label 9
+ loadLocal 5
+ push 20
+ lt
+ jf 10
+ line 236
+ loadLocal 0
+ push 8
+ loadLocal 5
+ mul
+ add
+ load
+ push 0
+ call Kids>>sendInt:value: 2
+ pop
+ line 236
+ loadLocal 5
+ push 1
+ add
+ storeLocal 5
+ jump 9
+ label 10
+ line 237
+ push 0
+ storeLocal 6
+ line 238
+ push 0
+ storeLocal 5
+ line 239
+ label 11
+ loadLocal 5
+ push 20
+ lt
+ jf 12
+ line 239
+ loadLocal 6
+ loadLocal 0
+ push 8
+ loadLocal 5
+ mul
+ add
+ load
+ storeLocal 7
+ pushHeap base
+ loadLocal 7
+ call Kids>>wait: 1
+ call Kids>>parse:count: 2
+ add
+ storeLocal 6
+ line 239
+ loadLocal 5
+ push 1
+ add
+ storeLocal 5
+ jump 11
+ label 12
+ line 240
+ push 0
+ loadLocal 4
+ loadLocal 6
+ add
+ call Kids>>sendInt:value: 2
+ ret 1
+end
+function PrioCounts>>work: 1 242 251
+params k
+locals
+ line 243
+ loadLocal -1
+ jumpTable 6
+ jump 1
+ jump 2
+ jump 3
+ jump 4
+ jump 5
+ jump 6
+ label 8
+ line 249
+ trap 7
+ jump 7
+ label 1
+ line 244
+ call Kids>>countUntilAsked 0
+ pop
+ jump 7
+ label 2
+ line 245
+ call PrioCounts>>timed 0
+ pop
+ jump 7
+ label 3
+ line 246
+ pushHeap base
+ push 0
+ call Kids>>wait: 1
+ call Kids>>parse:count: 2
+ pop
+ line 246
+ push 0
+ push 0
+ call Kids>>sendInt:value: 2
+ pop
+ jump 7
+ label 4
+ line 247
+ push 200000
+ idle
+ pop
+ line 247
+ call Kids>>countUntilAsked 0
+ pop
+ jump 7
+ label 5
+ line 248
+ call PrioCounts>>family 0
+ pop
+ jump 7
+ label 6
+ line 249
+ call PrioCounts>>family20 0
+ pop
+ label 7
+ line 250
+ push 0
+ ret 1
+end
+function main! 0 252 266
+params
+locals a b
+ alloc 2
+ line 255
+ call Kids>>init 0
+ pop
+ line 256
+ push 0
+ call Kids>>spawn: 1
+ storeLocal 0
+ line 257
+ loadLocal 0
+ push 0
+ eq
+ jf 1
+ line 257
+ push 8
+ push 0
+ call Kids>>param:or: 2
+ call PrioCounts>>work: 1
+ ret 1
+ label 1
+ label 2
+ line 258
+ push 1
+ call Kids>>spawn: 1
+ storeLocal 1
+ line 259
+ loadLocal 1
+ push 0
+ eq
+ jf 3
+ line 259
+ push 9
+ push 0
+ call Kids>>param:or: 2
+ call PrioCounts>>work: 1
+ ret 1
+ label 3
+ label 4
+ line 260
+ push 10
+ push 0
+ call Kids>>param:or: 2
+ idle
+ pop
+ line 261
+ loadLocal 0
+ push 0
+ call Kids>>sendInt:value: 2
+ pop
+ line 262
+ loadLocal 1
+ push 0
+ call Kids>>sendInt:value: 2
+ pop
+ line 263
+ pushHeap base
+ loadLocal 0
+ call Kids>>wait: 1
+ call Kids>>parse:count: 2
+ print
+ line 264
+ pushHeap base
+ loadLocal 1
+ call Kids>>wait: 1
+ call Kids>>parse:count: 2
+ print
+ line 265
+ push 0
+ ret 1
+end
