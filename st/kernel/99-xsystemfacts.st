@@ -2,59 +2,55 @@
  système (SysTypeChecker) en tire les effets de ses appels (Lisp call:) sans les redéclarer. Écrits
  jusqu'à l'étape 10i-3d par l'analyse du lint du Lisp, retiré avec lui ; depuis, tenus à jour avec
  les modules du runtime : une fonction qui se met à collecter, à rendre un objet, ou une racine
- nouvelle s'y note dans le même changement."
+ nouvelle s'y note dans le même changement ; un nom qui n'est plus une fonction ou une globale du
+ runtime fait échouer SysRuntimeTest>>testFactsNameRuntimeFunctions."
 Object subclass: SysLispFacts [
   "fonctions dont un appel peut collecter"
   SysLispFacts class >> collects [ ^#(
-      'become-both!' 'become-forward!' 'boot-image-save!' 'boot-item' 'capa-prim!' 'class-add-ivars!' 'class-grow!' 'dbg-compile!'
-      'dbg-compile-at!' 'dbg-eval' 'dbg-eval-at' 'dbg-trace!' 'dbg-untrace!' 'do-prim!' 'do-return!' 'expect-error'
-      'expect-property' 'finish-return!' 'fuzz-op-h' 'fwd-forward-lazily!' 'gc!' 'gc-big-room!' 'gc-check!' 'gc-check-slow!'
-      'gc-check-slow-run!' 'gc-check-slow-run-eden!' 'gc-compact!' 'gc-compact-inner!' 'gc-compact-old!' 'gc-configure!'
-      'gc-ensure!' 'gc-ensure-bounded!' 'gc-ensure-slow!' 'gc-ensure-slow-run!' 'gc-finish-cycle!' 'gc-full!' 'gc-full-step!'
-      'gc-incremental-work!' 'gc-mark-step!' 'gc-minor!' 'gc-minor-inner!' 'gc-remark!' 'gc-reserve-run!' 'gc-share!'
-      'heap-verify' 'image-install-prim!' 'image-start!' 'kernel-reload!' 'lg-prim!' 'lg-print-string' 'lg-read' 'lg-result'
-      'lm-backtrace' 'lm-call' 'lm-code-word' 'lm-folding' 'lm-function-info' 'lm-global-info' 'lm-ints' 'lm-query' 'lm-sb-string'
-      'lm-struct-info' 'lm-swap-global' 'lm-sys-env' 'lm-sys-error' 'lm-sys-install' 'load-class!' 'load-class-plain!'
-      'load-composite!' 'load-cvar!' 'load-item!' 'must-be-boolean!' 'normalize-path!' 'op-h-jit' 'op-h-jit-run' 'op-h-jump-false'
-      'op-h-jump-true' 'op-h-opt-dead' 'op-h-push-block' 'op-h-return-home' 'op-h-return-self' 'op-h-return-top' 'op-h-send'
-      'op-h-send-arith' 'op-h-send-special' 'op-h-step' 'op-h-super-send' 'opst-op-h' 'opt-control-prim!' 'opt-deopt-prim!'
-      'opt-prim!' 'opt-report!' 'opt-start!' 'port-dispatch!' 'port-prim!' 'prim-failed!' 'prim-split-nul' 'prim-stat-fields'
-      'proc-finish-current!' 'prof-data-array' 'prof-gc-check!' 'prof-gc-ensure!' 'prof-prim!' 'proxy-prim!' 'proxy-send!'
-      'proxy-send-handler!' 'reshape!' 'reshape-collected!' 'reshape-drop-one!' 'reshape-drop-stale!' 'reshape-safe?'
-      'return-home-send!' 'run!' 'run-doit!' 'run-doit-source!' 'run-fast!' 'run-hooked!' 'run-prim!' 'run-prim-dispatch!'
-      'run-prim-group!' 'run-prim-with-capa!' 'run-prim10!' 'run-prim10-in!' 'run-prim11!' 'run-prim2!' 'run-prim3!' 'run-prim4!'
-      'run-prim4-in!' 'run-prim5!' 'run-prim7!' 'run-prim8!' 'run-prim9!' 'sched-idle-proc!' 'sched-reschedule!' 'send!'
-      'send-dnu!' 'send-dnu-message!' 'smirror-prim!' 'special-fast!' 'spy!' 'st-cli-main!' 'st-eval!' 'st-eval-by-smalltalk!'
-      'st-eval-lisp!' 'st-eval-lisp-in!' 'st-float' 'st-gui!' 'st-kernel-loaded!' 'st-load!' 'st-load-by-smalltalk!'
-      'st-load-kernel!' 'st-load-kernel-items!' 'st-load-kernel-source!' 'st-load-lisp!' 'st-load-lisp-in!'
-      'st-load-noted-kernel!' 'st-log-class-item!' 'st-on-irq' 'st-repl!' 'st-replay-changes!' 'st-run-method' 'st-send'
-      'st-send0' 'st-send1' 'st-send2' 'st-sys-capture!' 'st-sys-prim!' 'step-stop!' 'stjit-int-slow!' 'stjit-nonbool!'
-      'stjit-prim!' 'stjit-send!' 'stjit-special!' 'stub!' 'stub-value!' 'test-run!' 'tr-call!' 'tr-double-compile!'
-      'tr-run-isolated!' 'unstub!' 'unstub-all!' 'vat-deny-log-prim!' 'vmw-eval!' 'vmw-eval-by-smalltalk!' 'vmw-eval-in!'
-      'vmw-eval-object!' 'vmw-fresh-main!' 'vmw-load!' 'vmw-serve-raw!' 'vmw-snapshot-op!' 'vmw-spawn!' 'vsym-prim!' 'wire-prim!') ]
+      'become-both!' 'become-forward!' 'boot-image-save!' 'boot-item' 'capa-prim!' 'class-add-ivars!' 'class-grow!'
+      'do-prim!' 'do-return!' 'finish-return!' 'fuzz-op-h' 'fwd-forward-lazily!' 'gc!' 'gc-big-room!' 'gc-check!'
+      'gc-check-slow!' 'gc-check-slow-run!' 'gc-check-slow-run-eden!' 'gc-compact!' 'gc-compact-inner!' 'gc-compact-old!'
+      'gc-configure!' 'gc-ensure!' 'gc-ensure-bounded!' 'gc-ensure-slow!' 'gc-ensure-slow-run!' 'gc-finish-cycle!' 'gc-full!'
+      'gc-full-step!' 'gc-incremental-work!' 'gc-mark-step!' 'gc-minor!' 'gc-minor-inner!' 'gc-remark!' 'gc-reserve-run!'
+      'gc-share!' 'heap-verify' 'image-install-prim!' 'image-start!' 'kernel-reload!' 'lg-prim!' 'lg-print-string' 'lg-read'
+      'lg-result' 'lm-backtrace' 'lm-folding' 'lm-function-info' 'lm-global-info' 'lm-ints' 'lm-query' 'lm-sb-string'
+      'lm-struct-info' 'lm-sys-env' 'lm-sys-error' 'lm-sys-install' 'must-be-boolean!' 'normalize-path!' 'op-h-jit'
+      'op-h-jit-run' 'op-h-jump-false' 'op-h-jump-true' 'op-h-opt-dead' 'op-h-push-block' 'op-h-return-home'
+      'op-h-return-self' 'op-h-return-top' 'op-h-send' 'op-h-send-arith' 'op-h-send-special' 'op-h-step' 'op-h-super-send'
+      'opst-op-h' 'opt-control-prim!' 'opt-deopt-prim!' 'opt-prim!' 'opt-report!' 'opt-start!' 'port-dispatch!' 'port-prim!'
+      'prim-failed!' 'prim-split-nul' 'prim-stat-fields' 'proc-finish-current!' 'prof-data-array' 'prof-gc-check!'
+      'prof-gc-ensure!' 'prof-prim!' 'proxy-prim!' 'proxy-send!' 'proxy-send-handler!' 'reshape!' 'reshape-collected!'
+      'reshape-drop-one!' 'reshape-drop-stale!' 'reshape-safe?' 'return-home-send!' 'run!' 'run-fast!' 'run-hooked!'
+      'run-prim!' 'run-prim-dispatch!' 'run-prim-group!' 'run-prim-with-capa!' 'run-prim10!' 'run-prim10-in!' 'run-prim11!'
+      'run-prim2!' 'run-prim3!' 'run-prim4!' 'run-prim4-in!' 'run-prim5!' 'run-prim7!' 'run-prim8!' 'run-prim9!'
+      'sched-idle-proc!' 'sched-reschedule!' 'send!' 'send-dnu!' 'send-dnu-message!' 'smirror-prim!' 'special-fast!'
+      'st-cli-main!' 'st-eval!' 'st-eval-by-smalltalk!' 'st-float' 'st-gui!' 'st-kernel-loaded!' 'st-load!'
+      'st-load-by-smalltalk!' 'st-load-kernel!' 'st-load-kernel-items!' 'st-load-kernel-source!' 'st-load-noted-kernel!'
+      'st-on-irq' 'st-repl!' 'st-replay-changes!' 'st-run-method' 'st-send' 'st-send0' 'st-send1' 'st-send2'
+      'st-sys-capture!' 'st-sys-prim!' 'step-stop!' 'stjit-int-slow!' 'stjit-nonbool!' 'stjit-prim!' 'stjit-send!'
+      'stjit-special!' 'vat-deny-log-prim!' 'vmw-eval!' 'vmw-eval-by-smalltalk!' 'vmw-eval-in!' 'vmw-eval-object!'
+      'vmw-fresh-main!' 'vmw-load!' 'vmw-serve-raw!' 'vmw-snapshot-op!' 'vmw-spawn!' 'vsym-prim!' 'wire-prim!') ]
   "fonctions qui rendent un objet"
   SysLispFacts class >> oopResults [ ^#(
       'active-vat-symbols' 'arg!' 'arith-fast' 'array-new' 'asm-finish!' 'atom-raw' 'become-copy' 'capa-class' 'capa-new'
-      'cg-mark!' 'cg-new' 'cg-sym' 'check-assoc-for' 'class-add-cvar!' 'class-add-method!' 'class-cvar-own' 'class-define!'
-      'class-name' 'class-own-method' 'class-super' 'command-arg' 'command-array' 'compile-doit!' 'compile-doit-for!'
-      'compile-error-array' 'compile-method!' 'ctx-alloc' 'cur-lit' 'cur-method' 'cur-rcv' 'cvar-class' 'cvar-find' 'db-field'
-      'db-refs-array' 'db-symbol!' 'eval-body-string' 'find-class' 'float-obj' 'frozen-table' 'fwd' 'fwd-chase' 'gc-mark-val'
-      'global-assoc-for' 'global-assoc-live' 'global-class-of' 'global-define!' 'global-find' 'global-ref' 'hash-put!'
-      'int-string' 'kernel-loader' 'lc-install-struct!' 'lg-literal' 'lg-make' 'lg-print-string' 'lg-read' 'lg-result'
-      'literal-of' 'lm-backtrace' 'lm-call' 'lm-code-patch' 'lm-code-word' 'lm-cstr' 'lm-folding' 'lm-function-info'
-      'lm-global-info' 'lm-ints' 'lm-names' 'lm-object-at' 'lm-query' 'lm-sb-string' 'lm-strs' 'lm-struct-info' 'lm-swap-global'
-      'lm-sys-env' 'lm-sys-error' 'lm-sys-install' 'lm-word' 'lookup' 'make-class' 'make-prim-method' 'meth-code' 'meth-lit'
-      'meth-lits' 'meth-owner' 'meth-sel' 'method-selector' 'mn-copy' 'mn-fwd' 'model-class-item' 'model-error-array'
-      'new-context' 'new-instance' 'new-sized' 'normalize-path!' 'om-init!' 'oop-alloc' 'oop-at' 'oop-class' 'opt-entry-of'
-      'opt-hit!' 'opt-home-method' 'opt-ivar-at' 'opt-redirect' 'opt-sample!' 'opt-start!' 'opt-validity' 'outer-ctx'
-      'pcell-class' 'pcell-new' 'pop!' 'port-effective-cell' 'port-target' 'prim-def!' 'prim-int' 'prim-stat-string'
-      'proc-allocated' 'proc-port-cell' 'proc-port-of' 'proc-vat-of-active' 'process-class' 'prof-data-array' 'proxy-class'
-      'proxy-intercept-selector' 'quick-const-value' 'root-get' 'root-pop!' 'rt-bound!' 'rt-follow' 'run!' 'sched-idle-proc!'
-      'sched-main-proc' 'sched-pick' 'sched-waiter' 'scope-refs' 'scope-selector' 'smirror-class' 'smirror-new' 'smirror-target'
-      'special-forward' 'st-assoc' 'st-bool' 'st-char' 'st-class-name' 'st-float' 'st-kernel-loaded!' 'st-names-array'
-      'st-run-method' 'st-send' 'st-send0' 'st-send1' 'st-send2' 'st-string' 'st-string-or-nil' 'st-symbol' 'st-symbol-n'
-      'st-sys-result' 'step-home-of' 'stepping?' 'stjit-profile-at' 'stjit-profile-of' 'top!' 'value-class' 'vat-class'
-      'vatsyms-class' 'vf-lit' 'view-assoc-for' 'view-find' 'vsym-import' 'vsym-intern' 'vsym-new' 'wd-build' 'wd-bytes-obj') ]
+      'cg-new' 'class-add-cvar!' 'class-add-method!' 'class-cvar-own' 'class-define!' 'class-name' 'class-own-method'
+      'class-super' 'compile-error-array' 'ctx-alloc' 'cur-lit' 'cur-method' 'cur-rcv' 'db-field' 'db-refs-array'
+      'db-symbol!' 'find-class' 'float-obj' 'frozen-table' 'fwd' 'fwd-chase' 'gc-mark-val' 'global-class-of' 'global-define!'
+      'global-find' 'global-ref' 'hash-put!' 'int-string' 'kernel-loader' 'lg-literal' 'lg-make' 'lg-print-string' 'lg-read'
+      'lg-result' 'lm-backtrace' 'lm-cstr' 'lm-folding' 'lm-function-info' 'lm-global-info' 'lm-ints' 'lm-names'
+      'lm-object-at' 'lm-query' 'lm-sb-string' 'lm-strs' 'lm-struct-info' 'lm-sys-env' 'lm-sys-error' 'lm-sys-install'
+      'lm-word' 'lookup' 'make-class' 'make-prim-method' 'meth-code' 'meth-lit' 'meth-lits' 'meth-owner' 'meth-sel' 'mn-copy'
+      'mn-fwd' 'model-class-item' 'model-error-array' 'new-context' 'new-instance' 'new-sized' 'normalize-path!' 'om-init!'
+      'oop-alloc' 'oop-at' 'oop-class' 'opt-entry-of' 'opt-hit!' 'opt-home-method' 'opt-ivar-at' 'opt-redirect' 'opt-sample!'
+      'opt-start!' 'opt-validity' 'outer-ctx' 'pcell-class' 'pcell-new' 'pop!' 'port-effective-cell' 'port-target'
+      'prim-def!' 'prim-int' 'prim-stat-string' 'proc-allocated' 'proc-port-cell' 'proc-port-of' 'proc-vat-of-active'
+      'process-class' 'prof-data-array' 'proxy-class' 'proxy-intercept-selector' 'quick-const-value' 'root-get' 'root-pop!'
+      'rt-bound!' 'rt-follow' 'run!' 'sched-idle-proc!' 'sched-main-proc' 'sched-pick' 'sched-waiter' 'smirror-class'
+      'smirror-new' 'smirror-target' 'special-forward' 'st-assoc' 'st-bool' 'st-char' 'st-class-name' 'st-float'
+      'st-kernel-loaded!' 'st-names-array' 'st-run-method' 'st-send' 'st-send0' 'st-send1' 'st-send2' 'st-string'
+      'st-string-or-nil' 'st-symbol' 'st-symbol-n' 'st-sys-result' 'step-home-of' 'stepping?' 'stjit-profile-at'
+      'stjit-profile-of' 'top!' 'value-class' 'vat-class' 'vatsyms-class' 'vf-lit' 'vsym-import' 'vsym-intern' 'vsym-new'
+      'wd-build' 'wd-bytes-obj') ]
   "fonctions qui acceptent une valeur peut-être déplacée"
   SysLispFacts class >> staleOk [ ^#(
       'float?' 'imm?' 'int-val' 'int?' 'ptr?') ]
@@ -65,7 +61,6 @@ Object subclass: SysLispFacts [
      #('alloc-reset!' 1)
      #('asm-finish!' 2 3)
      #('asm-lit!' 2)
-     #('assoc-key-is?' 1)
      #('atom-addr' 1 2)
      #('atom-raw' 1)
      #('barrier!' 1)
@@ -89,10 +84,7 @@ Object subclass: SysLispFacts [
      #('capa-new' 1 2)
      #('capa-valid?' 1)
      #('capa?' 1)
-     #('cg-mark!' 1)
      #('cg-new' 1)
-     #('cg-reset!' 1)
-     #('check-method!' 2 3 4)
      #('ci-find-u' 1 2)
      #('class-add-cvar!' 1)
      #('class-add-ivars!' 1)
@@ -111,9 +103,6 @@ Object subclass: SysLispFacts [
      #('class-some-subclass' 1)
      #('class-super' 1)
      #('class-used?' 1)
-     #('compile-doit-for!' 1)
-     #('compile-method!' 1)
-     #('component-class?' 1)
      #('copy-elements!' 1 3)
      #('ct-big?' 1)
      #('ctx-at-put!' 1 3)
@@ -140,7 +129,6 @@ Object subclass: SysLispFacts [
      #('def-prim!' 1)
      #('dnu!' 1 2)
      #('do-return!' 1)
-     #('emit-lit!' 1)
      #('fill-words!' 3)
      #('finish-return!' 1)
      #('fixed-of' 1)
@@ -204,8 +192,6 @@ Object subclass: SysLispFacts [
      #('lg-print-string' 1)
      #('lg-read' 1)
      #('lg-size' 1)
-     #('lit!' 1)
-     #('lm-call' 2)
      #('lm-ints?' 1)
      #('lm-query' 2)
      #('lm-strings2?' 1)
@@ -252,7 +238,6 @@ Object subclass: SysLispFacts [
      #('oop-class' 1)
      #('oop-cstr' 1)
      #('oop-fmt' 1)
-     #('oop-names-has?' 1)
      #('oop-oid' 1)
      #('oop-size' 1)
      #('opt-block-depth-at' 1)
@@ -327,7 +312,6 @@ Object subclass: SysLispFacts [
      #('put-class-name!' 1)
      #('quick!' 3 4)
      #('quick-const-value' 1)
-     #('quick-kind' 1)
      #('ready-add!' 1)
      #('ready-remove!' 1)
      #('rect-ok?' 1)
@@ -362,7 +346,6 @@ Object subclass: SysLispFacts [
      #('runtime-field?' 1 3)
      #('runtime-made-class?' 1)
      #('runtime-made?' 1)
-     #('sb-literal!' 2)
      #('sb-oop!' 2)
      #('sb-putc!' 2)
      #('sched-switch!' 1)
@@ -496,8 +479,7 @@ Object subclass: SysLispFacts [
       'st-smirror' 'st-sys-early' 'st-true' 'step-block' 'step-ctx' 'step-home' 'step-last' 'step-proc' 'step-stop-ctx'
       'step-target' 'stjit-profiles' 'weak-sem') ]
   SysLispFacts class >> transients [ ^#(
-      'bec-proc' 'bec-sem' 'cg-check-cvars' 'cg-check-globals' 'cg-class' 'cg-ivars' 'cg-scope' 'cg-syms' 'cg-view' 'db-val'
-      'rt-lref' 'run-result' 'stjit-lits') ]
+      'bec-proc' 'bec-sem' 'db-val' 'rt-lref' 'run-result' 'stjit-lits') ]
 ]
 
 "requires: Object"

@@ -61,6 +61,26 @@ TestCase subclass: SysRuntimeTest [
   ]
   "les fonctions qui plient un invariant du runtime (<invariant:>) sont déclarées : RuntimeInvariant
    >>break: les renvoie vers leur version sans le pli"
+  "faits des points sûrs (99-xsystemfacts.st, tenus à la main) : chaque fonction nommée est une
+   fonction d'un module du runtime, chaque racine ou transitoire une globale de l'en-tête ; le message
+   donne les noms à retirer"
+  testFactsNameRuntimeFunctions [
+    | names globals stale |
+    <timeout: 3600000>
+    names := Set new.
+    SysRuntime moduleNames do: [:n | | src p |
+      src := SysRuntime sourceOf: n.
+      p := SysAnalyzer analyze: src including: ((SysAnalyzer includesBase: src) ifTrue: [SysAnalyzer analyzeBase]).
+      p ownModules do: [:m | m functions do: [:f | f lispName ifNotNil: [:l | names add: l]]]].
+    globals := Set new.
+    SysRuntime globalsSource splitLines do: [:l | | w |
+      w := l lines. (w notEmpty and: [w first = 'global']) ifTrue: [globals add: (w at: 2)]].
+    stale := OrderedCollection new.
+    (SysLispFacts collects , SysLispFacts oopResults , SysLispFacts staleOk , (SysLispFacts oopParameters collect: [:a | a first]))
+      do: [:x | (names includes: x) ifFalse: [stale add: x]].
+    (SysLispFacts roots , SysLispFacts transients) do: [:x | (globals includes: x) ifFalse: [stale add: x]].
+    (self expect: stale asArray) to equal: #()
+  ]
   testInvariantDependentsAreDeclared [
     <timeout: 3600000>
     (self expect: SysRuntime computedInvariantDependents) to equal: SysRuntime invariantDependents
