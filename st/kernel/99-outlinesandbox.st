@@ -58,7 +58,7 @@ Object subclass: OutlineSandbox [
   OutlineSandbox class >> kernelFiles [
     ^#('10-object.st' '30-number.st' '40-collection.st' '50-string.st' '60-stream.st' '70-process.st'
       '80-exception.st' '81-atomic.st' '81-objectmirror.st' '82-classhash.st' '82-datareg.st'
-      '84-stast.st' '84-stscanner.st' '84-stparser.st' '84-stcompiler.st'
+      '84-stast.st' '84-stscanner.st' '84-stparser.st' '84-stcompiler.st' '84-stloader.st'
       '86-date.st' '99-outline.st' '99-outlinedsl.st' '99-outlinesandbox.st')
   ]
   "le conteneur (créé au premier usage depuis le modèle, puis remis à zéro à chaque chargement)"

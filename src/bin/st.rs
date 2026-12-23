@@ -717,11 +717,10 @@ fn run() -> Result<ExitCode, String> {
         vm.set_jit(false);
     }
     vm.set_boot_items(boot);
-    // objet du noyau compilé (étape 7 de #299) : seulement pour le noyau embarqué ; sinon, ou s'il ne
-    // correspond pas aux sources, le noyau est compilé depuis elles
-    if kernel_dir_given.is_none()
-        && let Some(k) = vm::lang::bootobj::kernel_object()
-    {
+    // objet du noyau compilé (étape 7 de #299), aussi pour un noyau --kernel (essais de bootstrap) :
+    // les fichiers inchangés en viennent, ceux qui diffèrent sont recompilés par le chargeur Smalltalk
+    // (depuis l'étape 10h-6, le runtime n'a plus de compilateur écrit en Lisp pour tout compiler)
+    if let Some(k) = vm::lang::bootobj::kernel_object() {
         vm.set_kernel_object(k);
     }
     // image : seulement pour le noyau embarqué (un noyau --kernel sert aux essais de bootstrap)

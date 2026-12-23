@@ -22,13 +22,16 @@ Eval [
   "rien de la session"
   Smalltalk at: #SessionSecret put: 'motdepasse'.
   (small evaluate: 'Smalltalk includesKey: #SessionSecret') printNl.
-  "une classe définie dans le monde n'existe pas dans l'hôte, et inversement"
-  small load: 'Object subclass: OnlyThere [ v [ ^7 ] ]'.
-  (small evaluate: 'OnlyThere new v') printNl.
+  "sans compilateur Smalltalk dans ce sous-ensemble, un fichier ne se charge pas (le runtime n'a plus
+   de compilateur écrit en Lisp depuis l'étape 10h-6 de l'épique #299 : 99-vmworld-boot charge des
+   classes dans un noyau qui a le compilateur) ; une globale posée dans le monde n'existe pas dans l'hôte"
+  ([small load: 'Object subclass: OnlyThere [ v [ ^7 ] ]'] on: WorldError do: [:e | e messageText]) printNl.
+  small evaluate: 'Smalltalk at: #OnlyThere put: 7'.
+  (small evaluate: 'Smalltalk at: #OnlyThere') printNl.
   (Smalltalk includesKey: #OnlyThere) printNl.
   "cloner et remettre à zéro un monde démarré à vide"
   r := World cloneOf: small size: 2097152.
-  (r evaluate: 'OnlyThere new v') printNl.
+  (r evaluate: 'Smalltalk at: #OnlyThere') printNl.
   r evaluate: 'Smalltalk at: #Trace put: 1'.
   r resetFrom: small.
   (r evaluate: 'Smalltalk includesKey: #Trace') printNl.

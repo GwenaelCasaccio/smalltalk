@@ -21,7 +21,9 @@ Eval [ | r d churn gc quiet minors call |
   call := churn calls detect: [:c | c callee == gc].
   (call count > 0 and: [(minors - call count) between: 0 and: 2]) printNl.
   ((call costs at: 1) > 0) printNl.
-  ((gc selfTotal at: 1) = (call costs at: 1)) printNl.
+  "le coût de <GC mineure> est celui de ses appels, de churn: et de la mesure (petit eden)"
+  ((gc selfTotal at: 1) = (d functions inject: 0 into: [:t :f |
+    (f calls select: [:c | c callee == gc]) inject: t into: [:u :c | u + (c costs at: 1)]])) printNl.
   "60 000 tableaux de 30 cases : 256 octets chacun (en-tête, champs) au moins"
   ((churn inclusiveTotal at: 2) >= (60000 * 264)) printNl.
   ((churn inclusiveTotal at: 2) < (60000 * 400)) printNl.
