@@ -1,4 +1,4 @@
-# Publication : à chaque étiquette v* (ex. v0.1.0), binaires vm, lisp et st pour Linux x86_64,
+# Publication : à chaque étiquette v* (ex. v0.1.0), binaires vm et st pour Linux x86_64,
 # Linux aarch64 et macOS (arm64), empaquetés en tar.gz avec les exemples et la documentation,
 # attachés à une release GitHub. Le runtime et le noyau Smalltalk sont embarqués dans `st`
 # (build.rs) : l'archive fonctionne hors du dépôt. Et la page web (vm-vX-web.tar.gz : module wasm,
@@ -93,7 +93,7 @@ jobs:
         run: |
           name="vm-${GITHUB_REF_NAME}-${{ matrix.target }}"
           mkdir -p "dist/$name"
-          cp target/release/vm target/release/lisp target/release/st "dist/$name/"
+          cp target/release/vm target/release/st "dist/$name/"
           cp -R shipped/native "dist/$name/"
           cp -R docs README.md AGENTS.md LICENSE "dist/$name/"
           tar -C dist -czf "dist/$name.tar.gz" "$name"

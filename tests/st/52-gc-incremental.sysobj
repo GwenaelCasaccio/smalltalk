@@ -1,0 +1,2419 @@
+module 52-gc-incremental
+source 18722
+"Bibliothèque des tests du runtime (tests/st, épique #299, étape 10i-3d) : mise devant un test dont
+ la première ligne est avec rt entre guillemets doubles. Un écart écrit les deux valeurs (Sys print:)
+ puis arrête la VM (trap 7) : le harnais montre la sortie et la pile d'appels."
+SysModule subclass: Rt [
+  "a = b"
+  Rt class >> eq: a to: b [
+    a = b ifFalse: [Sys print: a. Sys print: b. Sys trap: 7].
+    ^0
+  ]
+  "a ~= b"
+  Rt class >> ne: a to: b [
+    a = b ifTrue: [Sys print: a. Sys trap: 7].
+    ^0
+  ]
+  "même objet"
+  Rt class >> same: a as: b [
+    <args: #('Oop' 'Oop')>
+    a = b ifFalse: [Sys print: (a as: 'Word'). Sys print: (b as: 'Word'). Sys trap: 7].
+    ^0
+  ]
+  "objets différents"
+  Rt class >> differ: a from: b [
+    <args: #('Oop' 'Oop')>
+    a = b ifTrue: [Sys print: (a as: 'Word'). Sys trap: 7].
+    ^0
+  ]
+  "c vrai (non nul)"
+  Rt class >> true: c [
+    c = 0 ifTrue: [Sys trap: 7].
+    ^0
+  ]
+  "c faux (nul)"
+  Rt class >> false: c [
+    c = 0 ifFalse: [Sys print: c. Sys trap: 7].
+    ^0
+  ]
+  "numéro du test demandé (élément de démarrage 0, en décimal), ou -1 : le lanceur demande alors le
+   nombre de tests"
+  Rt class >> requested [
+    | buf n v i |
+    buf := Memory spareBase.
+    Memory u8At: buf put: $0.
+    n := Sys op: 60 p1: buf l1: 1 p2: 0 l2: 0.
+    n < 0 ifTrue: [^-1].
+    Sys op: 21 p1: buf l1: n p2: 0 l2: 0.
+    v := 0.
+    i := 0.
+    [i < n] whileTrue: [v := v * 10 + ((Memory u8At: buf + i) - $0). i := i + 1].
+    ^v
+  ]
+]
+"avec rt"
+"Cycle incrémental de l'ancien tas : barrière pendant le marquage, allocations pendant le cycle,
+ marquage par tranches entrelacé avec des mutations. Vivant ou mort se lit par une cellule faible
+ (vidée, st-nil, quand l'objet meurt). Un objet ancien ne bouge plus (marquage et balayage, sans
+ compactage ici) : son adresse se garde en mot à travers les collectes ; un jeune se relit par sa
+ racine."
+SysModule subclass: RtGcIncremental [
+  RtGcIncremental class >> setUp [
+    Lisp call: 'om-init!' with: 65536.
+    ^0
+  ]
+  "objet enraciné rendu ancien (recopié dans un survivant, puis promu), son adresse"
+  RtGcIncremental class >> aged: r [
+    Lisp call: 'gc-minor!'.
+    Lisp call: 'gc-minor!'.
+    ^(Lisp call: 'root-get' with: r) as: 'Word'
+  ]
+  RtGcIncremental class >> weak: w [ ^(Lisp call: 'vec-get' with: (Lisp at: 'weak-cells') with: w) as: 'Word' ]
+  RtGcIncremental class >> alive: w [ ^(self weak: w) ~= ((Lisp at: 'st-nil') as: 'Word') ]
+  RtGcIncremental class >> unroot: r [ ^Lisp call: 'vec-set!' with: (Lisp at: 'st-roots') with: r with: (Lisp at: 'st-nil') ]
+  RtGcIncremental class >> rootOf: r [ ^(Lisp call: 'root-get' with: r) as: 'Word' ]
+  RtGcIncremental class >> at: o i: i [ ^(Lisp call: 'oop-at' with: o with: i) as: 'Word' ]
+  RtGcIncremental class >> nilWord [ ^(Lisp at: 'st-nil') as: 'Word' ]
+  RtGcIncremental class >> marked: o [ ^((Memory at: o + 16) bitAnd: (Lisp at: 'meta-mark')) ~= 0 ]
+  RtGcIncremental class >> stackSize [ ^Memory at: (Lisp at: 'gc-stack') + 8 ]
+  "tout ce qui est gris parcouru : les objets atteignables sont noirs, le cycle reste en marquage"
+  RtGcIncremental class >> drain [
+    [self stackSize > 0] whileTrue: [Lisp call: 'gc-mark-fields!' with: (Lisp call: 'vec-pop!' with: (Lisp at: 'gc-stack'))].
+    ^0
+  ]
+  "ancien objet que seule une cellule faible désigne : rend la cellule"
+  RtGcIncremental class >> oldWeak: text [
+    | r s w |
+    r := Lisp call: 'root-add!' with: (Lisp call: 'array-new' with: 1).
+    s := Lisp call: 'st-string' with: text.
+    Lisp call: 'oop-at-put!' with: (Lisp call: 'root-get' with: r) with: 0 with: s.
+    Lisp call: 'gc-minor!'.
+    Lisp call: 'gc-minor!'.
+    w := Lisp call: 'weak-new!' with: (Lisp call: 'root-get' with: r).
+    self unroot: r.
+    ^w
+  ]
+  RtGcIncremental class >> testHelpers [
+    Lisp call: 'gc-finish-cycle!'.
+    Rt eq: (Lisp at: 'gc-phase') to: 0.
+    ^0
+  ]
+  RtGcIncremental class >> testBlackAndWhites [
+    | br b wd wx x wg g wr cxr cx wi s wy |
+    br := Lisp call: 'root-add!' with: (Lisp call: 'array-new' with: 4).
+    b := self aged: br.
+    "un blanc inaccessible au début du cycle meurt"
+    wd := self oldWeak: 'inaccessible'.
+    Lisp call: 'gc-start-cycle!'.
+    self drain.
+    Rt eq: (self marked: (self weak: wd)) to: 0.
+    Lisp call: 'gc-finish-cycle!'.
+    Rt eq: (self alive: wd) to: 0.
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    "barrière d'une case : un blanc (lu sans griser) écrit dans un noir est grisé et survit"
+    wx := self oldWeak: 'par la barrière'.
+    Lisp call: 'gc-start-cycle!'.
+    self drain.
+    Rt eq: (self marked: b) to: 1.
+    x := self weak: wx.
+    Rt eq: (self marked: x) to: 0.
+    Lisp call: 'oop-at-put!' with: b with: 0 with: x.
+    Rt eq: (self marked: x) to: 1.
+    Lisp call: 'gc-finish-cycle!'.
+    Rt eq: (self alive: wx) to: 1.
+    Rt eq: (Lisp call: 'st-str=' with: (self at: (self at: b i: 0) i: 0) with: 'par la barrière') to: 1.
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    Lisp call: 'oop-at-put!' with: b with: 0 with: (Lisp at: 'st-nil').
+    "lecture d'une cellule faible pendant le marquage : la valeur est grisée (elle pourrait finir dans
+     un contexte, sans barrière)"
+    wg := self oldWeak: 'lu pendant le marquage'.
+    Lisp call: 'gc-start-cycle!'.
+    self drain.
+    Rt eq: (self marked: (self weak: wg)) to: 0.
+    g := (Lisp call: 'weak-get' with: wg) as: 'Word'.
+    Rt eq: (self marked: g) to: 1.
+    Lisp call: 'gc-finish-cycle!'.
+    Rt eq: (self alive: wg) to: 1.
+    "hors marquage, la lecture ne marque rien"
+    Rt eq: (self marked: ((Lisp call: 'weak-get' with: wg) as: 'Word')) to: 0.
+    "copie en bloc sans barrière (prim 96) : l'objet est regrisé et reparcouru"
+    wr := self oldWeak: 'copié en bloc'.
+    Lisp call: 'gc-start-cycle!'.
+    self drain.
+    Memory at: b + 32 put: (self weak: wr).
+    Lisp call: 'gc-regray!' with: b.
+    Lisp call: 'gc-finish-cycle!'.
+    Rt eq: (self alive: wr) to: 1.
+    Rt eq: (self at: b i: 1) to: (self weak: wr).
+    Rt eq: (Lisp call: 'st-str=' with: (self at: (self at: b i: 1) i: 0) with: 'copié en bloc') to: 1.
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    Lisp call: 'oop-at-put!' with: b with: 1 with: (Lisp at: 'st-nil').
+    "contexte ancien (mémorisé quand il devient actif : ctx-touch!) déjà parcouru, qui reçoit sans
+     barrière une valeur blanche (empilement, ctx-at-put!) : la remarque relit les objets mémorisés
+     déjà marqués"
+    cxr := Lisp call: 'root-add!' with: (Lisp call: 'oop-alloc' with: (Lisp at: 'cls-context') with: (Lisp at: 'fmt-ptr') with: 12).
+    cx := self aged: cxr.
+    Rt eq: (Lisp call: 'young?' with: cx) to: 0.
+    wi := self oldWeak: 'empilé sans barrière'.
+    "contexte qui devient actif (les collectes mineures de oldWeak: ont oublié le contexte propre)"
+    Lisp call: 'ctx-touch!' with: cx.
+    Rt eq: (Lisp call: 'remembered?' with: cx) to: 1.
+    Lisp call: 'gc-start-cycle!'.
+    self drain.
+    Rt eq: (self marked: cx) to: 1.
+    Lisp call: 'ctx-at-put!' with: cx with: 10 with: (self weak: wi).
+    Rt eq: (self marked: (self weak: wi)) to: 0.
+    Lisp call: 'gc-finish-cycle!'.
+    Rt eq: (self alive: wi) to: 1.
+    Rt eq: (Lisp call: 'st-str=' with: (self at: (self at: cx i: 10) i: 0) with: 'empilé sans barrière') to: 1.
+    Lisp call: 'ctx-at-put!' with: cx with: 10 with: (Lisp at: 'st-nil').
+    self unroot: cxr.
+    "un jeune écrit dans un noir pendant le marquage : mémorisé, gardé par la remarque"
+    Lisp call: 'gc-start-cycle!'.
+    self drain.
+    s := Lisp call: 'st-string' with: 'jeune dans un noir'.
+    Lisp call: 'oop-at-put!' with: b with: 2 with: s.
+    Rt eq: (Lisp call: 'remembered?' with: b) to: 1.
+    wy := Lisp call: 'weak-new!' with: (self at: b i: 2).
+    Lisp call: 'gc-finish-cycle!'.
+    Rt eq: (self alive: wy) to: 1.
+    Rt eq: (self at: b i: 2) to: (self weak: wy).
+    Rt eq: (Lisp call: 'st-str=' with: (self at: b i: 2) with: 'jeune dans un noir') to: 1.
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    Lisp call: 'oop-at-put!' with: b with: 2 with: (Lisp at: 'st-nil').
+    ^0
+  ]
+  "marqué puis détaché pendant le cycle : survit à ce cycle (déchet flottant), meurt au suivant"
+  RtGcIncremental class >> testFloatingGarbage [
+    | fr a s wf |
+    fr := Lisp call: 'root-add!' with: (Lisp call: 'array-new' with: 1).
+    a := self aged: fr.
+    s := Lisp call: 'st-string' with: 'flottant'.
+    Lisp call: 'oop-at-put!' with: a with: 0 with: s.
+    Lisp call: 'gc-minor!'.
+    Lisp call: 'gc-minor!'.
+    wf := Lisp call: 'weak-new!' with: (Lisp call: 'root-get' with: fr).
+    Lisp call: 'gc-start-cycle!'.
+    self drain.
+    self unroot: fr.
+    Lisp call: 'gc-finish-cycle!'.
+    Rt eq: (self alive: wf) to: 1.
+    Lisp call: 'gc-start-cycle!'.
+    Lisp call: 'gc-finish-cycle!'.
+    Rt eq: (self alive: wf) to: 0.
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    ^0
+  ]
+  "allocation dans l'ancien tas pendant le cycle (gros objet) : grise pendant le marquage, noire
+   devant le curseur du balayage ; elle survit à ce cycle même sans référence, meurt au suivant"
+  RtGcIncremental class >> testOldAllocationDuringCycle [
+    | n g1 wg1 g2 wg2 |
+    n := ((Lisp at: 'young-max') quo: 8) + 1.
+    Lisp call: 'gc-start-cycle!'.
+    self drain.
+    g1 := (Lisp call: 'array-new' with: n) as: 'Word'.
+    Rt eq: (Lisp call: 'young?' with: g1) to: 0.
+    Rt eq: (self marked: g1) to: 1.
+    wg1 := Lisp call: 'weak-new!' with: g1.
+    Lisp call: 'gc-remark!'.
+    Rt eq: (Lisp at: 'gc-phase') to: 2.
+    g2 := (Lisp call: 'array-new' with: n) as: 'Word'.
+    Rt eq: (Lisp call: 'young?' with: g2) to: 0.
+    Rt eq: (self marked: g2) to: g2 >= (Lisp at: 'sw-pos').
+    wg2 := Lisp call: 'weak-new!' with: g2.
+    Lisp call: 'gc-finish-cycle!'.
+    Rt eq: (self alive: wg1) to: 1.
+    Rt eq: (self alive: wg2) to: 1.
+    "balayé : plus aucune marque"
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    Lisp call: 'gc-start-cycle!'.
+    Lisp call: 'gc-finish-cycle!'.
+    Rt eq: (self alive: wg1) to: 0.
+    Rt eq: (self alive: wg2) to: 0.
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    ^0
+  ]
+  "maillon (v, suite) en tête de la liste de la racine r"
+  RtGcIncremental class >> link: v root: r [
+    | l |
+    l := Lisp call: 'array-new' with: 2.
+    Lisp call: 'oop-at-put!' with: l with: 0 with: (Lisp call: 'st-int' with: v).
+    Lisp call: 'oop-at-put!' with: l with: 1 with: (Lisp call: 'root-get' with: r).
+    ^Lisp call: 'vec-set!' with: (Lisp at: 'st-roots') with: r with: l
+  ]
+  RtGcIncremental class >> valueOf: l [ ^Lisp call: 'int-val' with: (Lisp call: 'oop-at' with: l with: 0) ]
+  "retire les maillons d'indice pair de la liste ancienne l ; leurs cellules faibles dans dead"
+  RtGcIncremental class >> stripEven: l0 into: dead [
+    | l nx |
+    l := l0.
+    [l ~= self nilWord and: [(self at: l i: 1) ~= self nilWord]] whileTrue: [
+      nx := self at: l i: 1.
+      ((self valueOf: nx) bitAnd: 1) = 0
+        ifTrue: [
+          Lisp call: 'vec-push!' with: dead with: (Lisp call: 'weak-new!' with: nx).
+          Lisp call: 'oop-at-put!' with: l with: 1 with: (self at: nx i: 1)]
+        ifFalse: [l := nx]].
+    ^0
+  ]
+  RtGcIncremental class >> lengthOf: l0 [
+    | l k |
+    l := l0.
+    k := 0.
+    [l ~= self nilWord] whileTrue: [k := k + 1. l := self at: l i: 1].
+    ^k
+  ]
+  RtGcIncremental class >> allOdd: l0 [
+    | l ok |
+    l := l0.
+    ok := 1.
+    [l ~= self nilWord] whileTrue: [((self valueOf: l) bitAnd: 1) = 0 ifTrue: [ok := 0]. l := self at: l i: 1].
+    ^ok
+  ]
+  "marquage par tranches d'un objet, entrelacé avec des mutations : deux listes anciennes, des
+   maillons passent de l'une à l'autre, d'autres sont détachés ; au bout, les listes sont intactes
+   et les maillons détachés avant le cycle sont morts"
+  RtGcIncremental class >> testSlicedMarking [
+    | lr mr i dead total moved h j |
+    lr := Lisp call: 'root-add!' with: (Lisp at: 'st-nil').
+    mr := Lisp call: 'root-add!' with: (Lisp at: 'st-nil').
+    i := 0.
+    [i < 60] whileTrue: [self link: i root: lr. i := i + 1].
+    Lisp call: 'gc-minor!'.
+    Lisp call: 'gc-minor!'.
+    Rt eq: (Lisp call: 'young?' with: (self rootOf: lr)) to: 0.
+    "maillons d'indice pair retirés de la première liste avant le cycle : morts (cellules faibles)"
+    dead := Lisp call: 'vec-new'.
+    self stripEven: (self rootOf: lr) into: dead.
+    "pendant le marquage : une tranche d'un objet, puis un maillon déplacé de tête de la première
+     liste en tête de la seconde (écritures par la barrière), jusqu'à épuisement"
+    total := (self lengthOf: (self rootOf: lr)) + (self lengthOf: (self rootOf: mr)).
+    Lisp call: 'gc-start-cycle!'.
+    moved := 0.
+    [(Lisp at: 'gc-phase') = 1] whileTrue: [
+      Lisp call: 'gc-mark-step!' with: 1.
+      ((Lisp at: 'gc-phase') = 1 and: [(self rootOf: lr) ~= self nilWord]) ifTrue: [
+        h := self rootOf: lr.
+        Lisp call: 'vec-set!' with: (Lisp at: 'st-roots') with: lr with: (self at: h i: 1).
+        Lisp call: 'oop-at-put!' with: h with: 1 with: (Lisp call: 'root-get' with: mr).
+        Lisp call: 'vec-set!' with: (Lisp at: 'st-roots') with: mr with: h.
+        moved := moved + 1]].
+    Rt true: moved > 10.
+    Lisp call: 'gc-finish-cycle!'.
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    Rt eq: (self lengthOf: (self rootOf: lr)) + (self lengthOf: (self rootOf: mr)) to: total.
+    "aucun maillon gardé n'est d'indice pair, tous les retirés sont morts"
+    Rt eq: (self allOdd: (self rootOf: lr)) to: 1.
+    Rt eq: (self allOdd: (self rootOf: mr)) to: 1.
+    j := 0.
+    [j < (Memory at: dead + 8)] whileTrue: [
+      Rt eq: (self alive: (Lisp call: 'vec-get' with: dead with: j)) to: 0.
+      j := j + 1].
+    Rt true: (Memory at: dead + 8) > 20.
+    ^0
+  ]
+  "étape 8.3 : contexte ancien actif pendant le marquage, qui reçoit sans barrière une valeur
+   blanche, puis devient appelant (plus le contexte actif) avant une collecte mineure : il n'est pas
+   oublié tant que le marquage dure, la remarque le relit. Hors du marquage, propre et inactif, une
+   collecte mineure l'oublie"
+  RtGcIncremental class >> testOldActiveContext [
+    | cyr cy wj |
+    Lisp call: 'gc-finish-cycle!'.
+    cyr := Lisp call: 'root-add!' with: (Lisp call: 'oop-alloc' with: (Lisp at: 'cls-context') with: (Lisp at: 'fmt-ptr') with: 12).
+    cy := self aged: cyr.
+    Rt eq: (Lisp call: 'remembered?' with: cy) to: 0.
+    wj := self oldWeak: 'empilé puis appelant'.
+    Lisp call: 'ctx-touch!' with: cy.
+    Lisp call: 'gc-start-cycle!'.
+    self drain.
+    Lisp call: 'ctx-at-put!' with: cy with: 10 with: (self weak: wj).
+    Lisp call: 'gc-minor!'.
+    Rt eq: (Lisp call: 'remembered?' with: cy) to: 1.
+    Lisp call: 'gc-finish-cycle!'.
+    Rt eq: (self alive: wj) to: 1.
+    Rt eq: (Lisp call: 'st-str=' with: (self at: (self at: cy i: 10) i: 0) with: 'empilé puis appelant') to: 1.
+    Lisp call: 'gc-finish-cycle!'.
+    Lisp call: 'gc-minor!'.
+    Rt eq: (Lisp call: 'remembered?' with: cy) to: 0.
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    ^0
+  ]
+  RtGcIncremental class >> youngEntries [
+    | j n |
+    j := 0.
+    n := 0.
+    [j < self stackSize] whileTrue: [
+      (Lisp call: 'young?' with: (Lisp call: 'vec-get' with: (Lisp at: 'gc-stack') with: j)) = 1 ifTrue: [n := n + 1].
+      j := j + 1].
+    ^n
+  ]
+  "survivant jeune plus grand qu'une tranche de marquage : parcouru d'un bloc. Découpé, sa suite
+   restait sur la pile du marquage avec son adresse jeune ; la collecte mineure suivante le
+   déplaçait, et la fin du marquage lisait son ancienne place, réutilisée (faux pointeurs). Tranche
+   réduite à 16 champs pour un petit tableau"
+  RtGcIncremental class >> testYoungSurvivorMarkedAtOnce [
+    | chunk sjr i s young |
+    Lisp call: 'gc-finish-cycle!'.
+    chunk := Lisp at: 'gc-mark-chunk'.
+    Lisp at: 'gc-mark-chunk' put: 16.
+    sjr := Lisp call: 'root-add!' with: (Lisp call: 'array-new' with: 40).
+    i := 0.
+    [i < 40] whileTrue: [
+      s := Lisp call: 'st-string' with: 'champ jeune'.
+      Lisp call: 'oop-at-put!' with: (Lisp call: 'root-get' with: sjr) with: i with: s.
+      i := i + 1].
+    Lisp call: 'gc-minor!'.
+    Rt eq: (Lisp call: 'young?' with: (self rootOf: sjr)) to: 1.
+    Lisp call: 'gc-start-cycle!'.
+    "aucune entrée jeune sur la pile (ni objet gris, ni suite d'un objet découpé)"
+    Rt eq: self youngEntries to: 0.
+    "le tableau bouge, son ancienne place est réutilisée par d'autres jeunes"
+    young := self rootOf: sjr.
+    Lisp call: 'gc-minor!'.
+    Rt ne: (self rootOf: sjr) to: young.
+    i := 0.
+    [i < 200] whileTrue: [Lisp call: 'array-new' with: 8. i := i + 1].
+    Lisp call: 'gc-finish-cycle!'.
+    Lisp at: 'gc-mark-chunk' put: chunk.
+    Rt eq: (Lisp call: 'st-str=' with: (self at: (self rootOf: sjr) i: 39) with: 'champ jeune') to: 1.
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    ^0
+  ]
+  "table des symboles marquée par tranches : pas au début du cycle (pause qui grandissait avec le
+   nombre de symboles), mais par les pas du marquage ; un symbole que seule la table désigne survit"
+  RtGcIncremental class >> testSymbolTableMarkedInSlices [
+    | sy w |
+    Lisp call: 'gc-finish-cycle!'.
+    Lisp call: 'st-symbol' with: 'symboleSeulementDansLaTable'.
+    Lisp call: 'gc-minor!'.
+    Lisp call: 'gc-minor!'.
+    sy := (Lisp call: 'st-symbol' with: 'symboleSeulementDansLaTable') as: 'Word'.
+    Rt eq: (Lisp call: 'young?' with: sy) to: 0.
+    w := Lisp call: 'weak-new!' with: sy.
+    Lisp call: 'gc-start-cycle!'.
+    Rt eq: (Lisp at: 'gc-sym-pos') to: 0.
+    Rt eq: (self marked: sy) to: 0.
+    "pas de 16 objets : la table est parcourue en plusieurs pas, la remarque attend la fin"
+    Lisp call: 'gc-mark-step!' with: 16.
+    Rt eq: (Lisp at: 'gc-phase') to: 1.
+    Rt true: (Lisp at: 'gc-sym-pos') > 0.
+    [(Lisp at: 'gc-phase') = 1] whileTrue: [Lisp call: 'gc-mark-step!' with: 16].
+    Rt eq: (Lisp at: 'gc-sym-pos') to: -1.
+    Lisp call: 'gc-finish-cycle!'.
+    Rt eq: (self alive: w) to: 1.
+    Rt eq: ((Lisp call: 'st-symbol' with: 'symboleSeulementDansLaTable') as: 'Word') to: sy.
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    ^0
+  ]
+  RtGcIncremental class >> main [
+    <lisp: 'rt-test!'>
+    | k |
+    k := Rt requested.
+    k < 0 ifTrue: [Sys print: 8. ^0].
+    self setUp.
+    k caseOf: {
+      [0] -> [self testHelpers].
+      [1] -> [self testBlackAndWhites].
+      [2] -> [self testFloatingGarbage].
+      [3] -> [self testOldAllocationDuringCycle].
+      [4] -> [self testSlicedMarking].
+      [5] -> [self testOldActiveContext].
+      [6] -> [self testYoungSurvivorMarkedAtOnce].
+      [7] -> [self testSymbolTableMarkedInSlices]} otherwise: [Sys trap: 7].
+    ^0
+  ]
+]
+
+written gc-mark-chunk
+function Rt>>eq:to: 2 6 9
+params a b
+locals
+ line 7
+ loadLocal -2
+ loadLocal -1
+ eq
+ jt 1
+ line 7
+ loadLocal -2
+ print
+ line 7
+ loadLocal -1
+ print
+ line 7
+ trap 7
+ label 1
+ label 2
+ line 8
+ push 0
+ ret 1
+end
+function Rt>>ne:to: 2 11 14
+params a b
+locals
+ line 12
+ loadLocal -2
+ loadLocal -1
+ eq
+ jf 1
+ line 12
+ loadLocal -2
+ print
+ line 12
+ trap 7
+ label 1
+ label 2
+ line 13
+ push 0
+ ret 1
+end
+function Rt>>same:as: 2 16 20
+params a b
+locals
+ line 18
+ loadLocal -2
+ loadLocal -1
+ eq
+ jt 1
+ line 18
+ loadLocal -2
+ print
+ line 18
+ loadLocal -1
+ print
+ line 18
+ trap 7
+ label 1
+ label 2
+ line 19
+ push 0
+ ret 1
+end
+function Rt>>differ:from: 2 22 26
+params a b
+locals
+ line 24
+ loadLocal -2
+ loadLocal -1
+ eq
+ jf 1
+ line 24
+ loadLocal -2
+ print
+ line 24
+ trap 7
+ label 1
+ label 2
+ line 25
+ push 0
+ ret 1
+end
+function Rt>>true: 1 28 31
+params c
+locals
+ line 29
+ loadLocal -1
+ push 0
+ eq
+ jf 1
+ line 29
+ trap 7
+ label 1
+ label 2
+ line 30
+ push 0
+ ret 1
+end
+function Rt>>false: 1 33 36
+params c
+locals
+ line 34
+ loadLocal -1
+ push 0
+ eq
+ jt 1
+ line 34
+ loadLocal -1
+ print
+ line 34
+ trap 7
+ label 1
+ label 2
+ line 35
+ push 0
+ ret 1
+end
+function Rt>>requested 0 39 50
+params
+locals buf n v i
+ alloc 4
+ line 41
+ pushHeap spareBase
+ storeLocal 0
+ line 42
+ loadLocal 0
+ push 48
+ store8
+ line 43
+ loadLocal 0
+ push 1
+ push 0
+ push 0
+ push 60
+ sys
+ storeLocal 1
+ line 44
+ loadLocal 1
+ push 0
+ lt
+ jf 1
+ line 44
+ push -1
+ ret 1
+ label 1
+ label 2
+ line 45
+ loadLocal 0
+ loadLocal 1
+ push 0
+ push 0
+ push 21
+ sys
+ pop
+ line 46
+ push 0
+ storeLocal 2
+ line 47
+ push 0
+ storeLocal 3
+ line 48
+ label 3
+ loadLocal 3
+ loadLocal 1
+ lt
+ jf 4
+ line 48
+ loadLocal 2
+ push 10
+ mul
+ loadLocal 0
+ loadLocal 3
+ add
+ load8
+ push 48
+ sub
+ add
+ storeLocal 2
+ line 48
+ loadLocal 3
+ push 1
+ add
+ storeLocal 3
+ jump 3
+ label 4
+ line 49
+ loadLocal 2
+ ret 1
+end
+function RtGcIncremental>>setUp 0 59 62
+params
+locals
+ line 60
+ push 65536
+ call om-init! 1
+ pop
+ line 61
+ push 0
+ ret 1
+end
+function RtGcIncremental>>aged: 1 64 68
+params r
+locals
+ line 65
+ call gc-minor! 0
+ pop
+ line 66
+ call gc-minor! 0
+ pop
+ line 67
+ loadLocal -1
+ call root-get 1
+ ret 1
+end
+function RtGcIncremental>>weak: 1 69 69
+params w
+locals
+ line 69
+ pushGlobal weak-cells
+ load
+ loadLocal -1
+ call vec-get 2
+ ret 1
+end
+function RtGcIncremental>>alive: 1 70 70
+params w
+locals
+ line 70
+ pushGlobal weak-cells
+ load
+ loadLocal -1
+ call vec-get 2
+ pushGlobal st-nil
+ load
+ neq
+ ret 1
+end
+function RtGcIncremental>>unroot: 1 71 71
+params r
+locals
+ line 71
+ pushGlobal st-roots
+ load
+ loadLocal -1
+ pushGlobal st-nil
+ load
+ call vec-set! 3
+ ret 1
+end
+function RtGcIncremental>>rootOf: 1 72 72
+params r
+locals
+ line 72
+ loadLocal -1
+ call root-get 1
+ ret 1
+end
+function RtGcIncremental>>at:i: 2 73 73
+params o i
+locals
+ line 73
+ loadLocal -2
+ loadLocal -1
+ call oop-at 2
+ ret 1
+end
+function RtGcIncremental>>nilWord 0 74 74
+params
+locals
+ line 74
+ pushGlobal st-nil
+ load
+ ret 1
+end
+function RtGcIncremental>>marked: 1 75 75
+params o
+locals
+ line 75
+ loadLocal -1
+ push 16
+ add
+ load
+ pushGlobal meta-mark
+ load
+ and
+ push 0
+ neq
+ ret 1
+end
+function RtGcIncremental>>stackSize 0 76 76
+params
+locals
+ line 76
+ pushGlobal gc-stack
+ load
+ push 8
+ add
+ load
+ ret 1
+end
+function RtGcIncremental>>drain 0 78 81
+params
+locals
+ line 79
+ label 1
+ pushGlobal gc-stack
+ load
+ push 8
+ add
+ load
+ push 0
+ gt
+ jf 2
+ line 79
+ pushGlobal gc-stack
+ load
+ call vec-pop! 1
+ call gc-mark-fields! 1
+ pop
+ jump 1
+ label 2
+ line 80
+ push 0
+ ret 1
+end
+function RtGcIncremental>>oldWeak: 1 83 93
+params text
+locals r s w
+ alloc 3
+ line 85
+ push 1
+ call array-new 1
+ call root-add! 1
+ storeLocal 0
+ line 86
+ loadLocal -1
+ call st-string 1
+ storeLocal 1
+ line 87
+ loadLocal 0
+ call root-get 1
+ push 0
+ loadLocal 1
+ call oop-at-put! 3
+ pop
+ line 88
+ call gc-minor! 0
+ pop
+ line 89
+ call gc-minor! 0
+ pop
+ line 90
+ loadLocal 0
+ call root-get 1
+ call weak-new! 1
+ storeLocal 2
+ line 91
+ pushGlobal st-roots
+ load
+ loadLocal 0
+ pushGlobal st-nil
+ load
+ call vec-set! 3
+ pop
+ line 92
+ loadLocal 2
+ ret 1
+end
+function RtGcIncremental>>testHelpers 0 94 98
+params
+locals
+ line 95
+ call gc-finish-cycle! 0
+ pop
+ line 96
+ pushGlobal gc-phase
+ load
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 97
+ push 0
+ ret 1
+end
+function RtGcIncremental>>testBlackAndWhites 0 99 183
+params
+locals br b wd wx x wg g wr cxr cx wi s wy marked:/o at:i:/o marked:/o marked:/o at:i:/o marked:/o at:i:/o
+ alloc 20
+ line 101
+ push 4
+ call array-new 1
+ call root-add! 1
+ storeLocal 0
+ line 102
+ loadLocal 0
+ call RtGcIncremental>>aged: 1
+ storeLocal 1
+ line 104
+ pushStr 696e61636365737369626c65
+ call RtGcIncremental>>oldWeak: 1
+ storeLocal 2
+ line 105
+ call gc-start-cycle! 0
+ pop
+ line 106
+ call RtGcIncremental>>drain 0
+ pop
+ line 107
+ pushGlobal weak-cells
+ load
+ loadLocal 2
+ call vec-get 2
+ storeLocal 13
+ loadLocal 13
+ push 16
+ add
+ load
+ pushGlobal meta-mark
+ load
+ and
+ push 0
+ neq
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 108
+ call gc-finish-cycle! 0
+ pop
+ line 109
+ pushGlobal weak-cells
+ load
+ loadLocal 2
+ call vec-get 2
+ pushGlobal st-nil
+ load
+ neq
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 110
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 112
+ pushStr 706172206c61206261727269c3a87265
+ call RtGcIncremental>>oldWeak: 1
+ storeLocal 3
+ line 113
+ call gc-start-cycle! 0
+ pop
+ line 114
+ call RtGcIncremental>>drain 0
+ pop
+ line 115
+ loadLocal 1
+ push 16
+ add
+ load
+ pushGlobal meta-mark
+ load
+ and
+ push 0
+ neq
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 116
+ pushGlobal weak-cells
+ load
+ loadLocal 3
+ call vec-get 2
+ storeLocal 4
+ line 117
+ loadLocal 4
+ push 16
+ add
+ load
+ pushGlobal meta-mark
+ load
+ and
+ push 0
+ neq
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 118
+ loadLocal 1
+ push 0
+ loadLocal 4
+ call oop-at-put! 3
+ pop
+ line 119
+ loadLocal 4
+ push 16
+ add
+ load
+ pushGlobal meta-mark
+ load
+ and
+ push 0
+ neq
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 120
+ call gc-finish-cycle! 0
+ pop
+ line 121
+ pushGlobal weak-cells
+ load
+ loadLocal 3
+ call vec-get 2
+ pushGlobal st-nil
+ load
+ neq
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 122
+ loadLocal 1
+ push 0
+ call oop-at 2
+ storeLocal 14
+ loadLocal 14
+ push 0
+ call oop-at 2
+ pushStr 706172206c61206261727269c3a87265
+ call st-str= 2
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 123
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 124
+ loadLocal 1
+ push 0
+ pushGlobal st-nil
+ load
+ call oop-at-put! 3
+ pop
+ line 127
+ pushStr 6c752070656e64616e74206c65206d61727175616765
+ call RtGcIncremental>>oldWeak: 1
+ storeLocal 5
+ line 128
+ call gc-start-cycle! 0
+ pop
+ line 129
+ call RtGcIncremental>>drain 0
+ pop
+ line 130
+ pushGlobal weak-cells
+ load
+ loadLocal 5
+ call vec-get 2
+ storeLocal 15
+ loadLocal 15
+ push 16
+ add
+ load
+ pushGlobal meta-mark
+ load
+ and
+ push 0
+ neq
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 131
+ loadLocal 5
+ call weak-get 1
+ storeLocal 6
+ line 132
+ loadLocal 6
+ push 16
+ add
+ load
+ pushGlobal meta-mark
+ load
+ and
+ push 0
+ neq
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 133
+ call gc-finish-cycle! 0
+ pop
+ line 134
+ pushGlobal weak-cells
+ load
+ loadLocal 5
+ call vec-get 2
+ pushGlobal st-nil
+ load
+ neq
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 136
+ loadLocal 5
+ call weak-get 1
+ storeLocal 16
+ loadLocal 16
+ push 16
+ add
+ load
+ pushGlobal meta-mark
+ load
+ and
+ push 0
+ neq
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 138
+ pushStr 636f7069c3a920656e20626c6f63
+ call RtGcIncremental>>oldWeak: 1
+ storeLocal 7
+ line 139
+ call gc-start-cycle! 0
+ pop
+ line 140
+ call RtGcIncremental>>drain 0
+ pop
+ line 141
+ loadLocal 1
+ push 32
+ add
+ pushGlobal weak-cells
+ load
+ loadLocal 7
+ call vec-get 2
+ store
+ line 142
+ loadLocal 1
+ call gc-regray! 1
+ pop
+ line 143
+ call gc-finish-cycle! 0
+ pop
+ line 144
+ pushGlobal weak-cells
+ load
+ loadLocal 7
+ call vec-get 2
+ pushGlobal st-nil
+ load
+ neq
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 145
+ loadLocal 1
+ push 1
+ call oop-at 2
+ pushGlobal weak-cells
+ load
+ loadLocal 7
+ call vec-get 2
+ call Rt>>eq:to: 2
+ pop
+ line 146
+ loadLocal 1
+ push 1
+ call oop-at 2
+ storeLocal 17
+ loadLocal 17
+ push 0
+ call oop-at 2
+ pushStr 636f7069c3a920656e20626c6f63
+ call st-str= 2
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 147
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 148
+ loadLocal 1
+ push 1
+ pushGlobal st-nil
+ load
+ call oop-at-put! 3
+ pop
+ line 152
+ pushGlobal cls-context
+ load
+ pushGlobal fmt-ptr
+ load
+ push 12
+ call oop-alloc 3
+ call root-add! 1
+ storeLocal 8
+ line 153
+ loadLocal 8
+ call RtGcIncremental>>aged: 1
+ storeLocal 9
+ line 154
+ loadLocal 9
+ call young? 1
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 155
+ pushStr 656d70696cc3a92073616e73206261727269c3a87265
+ call RtGcIncremental>>oldWeak: 1
+ storeLocal 10
+ line 157
+ loadLocal 9
+ call ctx-touch! 1
+ pop
+ line 158
+ loadLocal 9
+ call remembered? 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 159
+ call gc-start-cycle! 0
+ pop
+ line 160
+ call RtGcIncremental>>drain 0
+ pop
+ line 161
+ loadLocal 9
+ push 16
+ add
+ load
+ pushGlobal meta-mark
+ load
+ and
+ push 0
+ neq
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 162
+ loadLocal 9
+ push 10
+ pushGlobal weak-cells
+ load
+ loadLocal 10
+ call vec-get 2
+ call ctx-at-put! 3
+ pop
+ line 163
+ pushGlobal weak-cells
+ load
+ loadLocal 10
+ call vec-get 2
+ storeLocal 18
+ loadLocal 18
+ push 16
+ add
+ load
+ pushGlobal meta-mark
+ load
+ and
+ push 0
+ neq
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 164
+ call gc-finish-cycle! 0
+ pop
+ line 165
+ pushGlobal weak-cells
+ load
+ loadLocal 10
+ call vec-get 2
+ pushGlobal st-nil
+ load
+ neq
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 166
+ loadLocal 9
+ push 10
+ call oop-at 2
+ storeLocal 19
+ loadLocal 19
+ push 0
+ call oop-at 2
+ pushStr 656d70696cc3a92073616e73206261727269c3a87265
+ call st-str= 2
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 167
+ loadLocal 9
+ push 10
+ pushGlobal st-nil
+ load
+ call ctx-at-put! 3
+ pop
+ line 168
+ pushGlobal st-roots
+ load
+ loadLocal 8
+ pushGlobal st-nil
+ load
+ call vec-set! 3
+ pop
+ line 170
+ call gc-start-cycle! 0
+ pop
+ line 171
+ call RtGcIncremental>>drain 0
+ pop
+ line 172
+ pushStr 6a65756e652064616e7320756e206e6f6972
+ call st-string 1
+ storeLocal 11
+ line 173
+ loadLocal 1
+ push 2
+ loadLocal 11
+ call oop-at-put! 3
+ pop
+ line 174
+ loadLocal 1
+ call remembered? 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 175
+ loadLocal 1
+ push 2
+ call oop-at 2
+ call weak-new! 1
+ storeLocal 12
+ line 176
+ call gc-finish-cycle! 0
+ pop
+ line 177
+ pushGlobal weak-cells
+ load
+ loadLocal 12
+ call vec-get 2
+ pushGlobal st-nil
+ load
+ neq
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 178
+ loadLocal 1
+ push 2
+ call oop-at 2
+ pushGlobal weak-cells
+ load
+ loadLocal 12
+ call vec-get 2
+ call Rt>>eq:to: 2
+ pop
+ line 179
+ loadLocal 1
+ push 2
+ call oop-at 2
+ pushStr 6a65756e652064616e7320756e206e6f6972
+ call st-str= 2
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 180
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 181
+ loadLocal 1
+ push 2
+ pushGlobal st-nil
+ load
+ call oop-at-put! 3
+ pop
+ line 182
+ push 0
+ ret 1
+end
+function RtGcIncremental>>testFloatingGarbage 0 185 204
+params
+locals fr a s wf
+ alloc 4
+ line 187
+ push 1
+ call array-new 1
+ call root-add! 1
+ storeLocal 0
+ line 188
+ loadLocal 0
+ call RtGcIncremental>>aged: 1
+ storeLocal 1
+ line 189
+ pushStr 666c6f7474616e74
+ call st-string 1
+ storeLocal 2
+ line 190
+ loadLocal 1
+ push 0
+ loadLocal 2
+ call oop-at-put! 3
+ pop
+ line 191
+ call gc-minor! 0
+ pop
+ line 192
+ call gc-minor! 0
+ pop
+ line 193
+ loadLocal 0
+ call root-get 1
+ call weak-new! 1
+ storeLocal 3
+ line 194
+ call gc-start-cycle! 0
+ pop
+ line 195
+ call RtGcIncremental>>drain 0
+ pop
+ line 196
+ pushGlobal st-roots
+ load
+ loadLocal 0
+ pushGlobal st-nil
+ load
+ call vec-set! 3
+ pop
+ line 197
+ call gc-finish-cycle! 0
+ pop
+ line 198
+ pushGlobal weak-cells
+ load
+ loadLocal 3
+ call vec-get 2
+ pushGlobal st-nil
+ load
+ neq
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 199
+ call gc-start-cycle! 0
+ pop
+ line 200
+ call gc-finish-cycle! 0
+ pop
+ line 201
+ pushGlobal weak-cells
+ load
+ loadLocal 3
+ call vec-get 2
+ pushGlobal st-nil
+ load
+ neq
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 202
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 203
+ push 0
+ ret 1
+end
+function RtGcIncremental>>testOldAllocationDuringCycle 0 207 233
+params
+locals n g1 wg1 g2 wg2
+ alloc 5
+ line 209
+ pushGlobal young-max
+ load
+ push 8
+ div
+ push 1
+ add
+ storeLocal 0
+ line 210
+ call gc-start-cycle! 0
+ pop
+ line 211
+ call RtGcIncremental>>drain 0
+ pop
+ line 212
+ loadLocal 0
+ call array-new 1
+ storeLocal 1
+ line 213
+ loadLocal 1
+ call young? 1
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 214
+ loadLocal 1
+ push 16
+ add
+ load
+ pushGlobal meta-mark
+ load
+ and
+ push 0
+ neq
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 215
+ loadLocal 1
+ call weak-new! 1
+ storeLocal 2
+ line 216
+ call gc-remark! 0
+ pop
+ line 217
+ pushGlobal gc-phase
+ load
+ push 2
+ call Rt>>eq:to: 2
+ pop
+ line 218
+ loadLocal 0
+ call array-new 1
+ storeLocal 3
+ line 219
+ loadLocal 3
+ call young? 1
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 220
+ loadLocal 3
+ push 16
+ add
+ load
+ pushGlobal meta-mark
+ load
+ and
+ push 0
+ neq
+ loadLocal 3
+ pushGlobal sw-pos
+ load
+ gte
+ call Rt>>eq:to: 2
+ pop
+ line 221
+ loadLocal 3
+ call weak-new! 1
+ storeLocal 4
+ line 222
+ call gc-finish-cycle! 0
+ pop
+ line 223
+ pushGlobal weak-cells
+ load
+ loadLocal 2
+ call vec-get 2
+ pushGlobal st-nil
+ load
+ neq
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 224
+ pushGlobal weak-cells
+ load
+ loadLocal 4
+ call vec-get 2
+ pushGlobal st-nil
+ load
+ neq
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 226
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 227
+ call gc-start-cycle! 0
+ pop
+ line 228
+ call gc-finish-cycle! 0
+ pop
+ line 229
+ pushGlobal weak-cells
+ load
+ loadLocal 2
+ call vec-get 2
+ pushGlobal st-nil
+ load
+ neq
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 230
+ pushGlobal weak-cells
+ load
+ loadLocal 4
+ call vec-get 2
+ pushGlobal st-nil
+ load
+ neq
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 231
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 232
+ push 0
+ ret 1
+end
+function RtGcIncremental>>link:root: 2 235 241
+params v r
+locals l
+ alloc 1
+ line 237
+ push 2
+ call array-new 1
+ storeLocal 0
+ line 238
+ loadLocal 0
+ push 0
+ loadLocal -2
+ call st-int 1
+ call oop-at-put! 3
+ pop
+ line 239
+ loadLocal 0
+ push 1
+ loadLocal -1
+ call root-get 1
+ call oop-at-put! 3
+ pop
+ line 240
+ pushGlobal st-roots
+ load
+ loadLocal -1
+ loadLocal 0
+ call vec-set! 3
+ ret 1
+end
+function RtGcIncremental>>valueOf: 1 242 242
+params l
+locals
+ line 242
+ loadLocal -1
+ push 0
+ call oop-at 2
+ call int-val 1
+ ret 1
+end
+function RtGcIncremental>>stripEven:into: 2 244 255
+params l0 dead
+locals nx
+ alloc 1
+ line 247
+ label 1
+ loadLocal -2
+ pushGlobal st-nil
+ load
+ neq
+ jf 2
+ loadLocal -2
+ push 1
+ call oop-at 2
+ pushGlobal st-nil
+ load
+ neq
+ jf 2
+ line 248
+ loadLocal -2
+ push 1
+ call oop-at 2
+ storeLocal 0
+ line 249
+ loadLocal 0
+ push 0
+ call oop-at 2
+ call int-val 1
+ push 1
+ and
+ push 0
+ eq
+ jf 3
+ line 251
+ loadLocal -1
+ loadLocal 0
+ call weak-new! 1
+ call vec-push! 2
+ pop
+ line 252
+ loadLocal -2
+ push 1
+ loadLocal 0
+ push 1
+ call oop-at 2
+ call oop-at-put! 3
+ pop
+ jump 4
+ label 3
+ line 253
+ loadLocal 0
+ storeLocal -2
+ label 4
+ jump 1
+ label 2
+ line 254
+ push 0
+ ret 1
+end
+function RtGcIncremental>>lengthOf: 1 256 262
+params l0
+locals k
+ alloc 1
+ line 259
+ push 0
+ storeLocal 0
+ line 260
+ label 1
+ loadLocal -1
+ pushGlobal st-nil
+ load
+ neq
+ jf 2
+ line 260
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ line 260
+ loadLocal -1
+ push 1
+ call oop-at 2
+ storeLocal -1
+ jump 1
+ label 2
+ line 261
+ loadLocal 0
+ ret 1
+end
+function RtGcIncremental>>allOdd: 1 263 269
+params l0
+locals ok
+ alloc 1
+ line 266
+ push 1
+ storeLocal 0
+ line 267
+ label 1
+ loadLocal -1
+ pushGlobal st-nil
+ load
+ neq
+ jf 2
+ line 267
+ loadLocal -1
+ push 0
+ call oop-at 2
+ call int-val 1
+ push 1
+ and
+ push 0
+ eq
+ jf 3
+ line 267
+ push 0
+ storeLocal 0
+ label 3
+ label 4
+ line 267
+ loadLocal -1
+ push 1
+ call oop-at 2
+ storeLocal -1
+ jump 1
+ label 2
+ line 268
+ loadLocal 0
+ ret 1
+end
+function RtGcIncremental>>testSlicedMarking 0 273 311
+params
+locals lr mr i dead total moved h j alive:/w
+ alloc 9
+ line 275
+ pushGlobal st-nil
+ load
+ call root-add! 1
+ storeLocal 0
+ line 276
+ pushGlobal st-nil
+ load
+ call root-add! 1
+ storeLocal 1
+ line 277
+ push 0
+ storeLocal 2
+ line 278
+ label 1
+ loadLocal 2
+ push 60
+ lt
+ jf 2
+ line 278
+ loadLocal 2
+ loadLocal 0
+ call RtGcIncremental>>link:root: 2
+ pop
+ line 278
+ loadLocal 2
+ push 1
+ add
+ storeLocal 2
+ jump 1
+ label 2
+ line 279
+ call gc-minor! 0
+ pop
+ line 280
+ call gc-minor! 0
+ pop
+ line 281
+ loadLocal 0
+ call root-get 1
+ call young? 1
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 283
+ call vec-new 0
+ storeLocal 3
+ line 284
+ loadLocal 0
+ call root-get 1
+ loadLocal 3
+ call RtGcIncremental>>stripEven:into: 2
+ pop
+ line 287
+ loadLocal 0
+ call root-get 1
+ call RtGcIncremental>>lengthOf: 1
+ loadLocal 1
+ call root-get 1
+ call RtGcIncremental>>lengthOf: 1
+ add
+ storeLocal 4
+ line 288
+ call gc-start-cycle! 0
+ pop
+ line 289
+ push 0
+ storeLocal 5
+ line 290
+ label 3
+ pushGlobal gc-phase
+ load
+ push 1
+ eq
+ jf 4
+ line 291
+ push 1
+ call gc-mark-step! 1
+ pop
+ line 292
+ pushGlobal gc-phase
+ load
+ push 1
+ eq
+ jf 5
+ loadLocal 0
+ call root-get 1
+ pushGlobal st-nil
+ load
+ neq
+ jf 5
+ line 293
+ loadLocal 0
+ call root-get 1
+ storeLocal 6
+ line 294
+ pushGlobal st-roots
+ load
+ loadLocal 0
+ loadLocal 6
+ push 1
+ call oop-at 2
+ call vec-set! 3
+ pop
+ line 295
+ loadLocal 6
+ push 1
+ loadLocal 1
+ call root-get 1
+ call oop-at-put! 3
+ pop
+ line 296
+ pushGlobal st-roots
+ load
+ loadLocal 1
+ loadLocal 6
+ call vec-set! 3
+ pop
+ line 297
+ loadLocal 5
+ push 1
+ add
+ storeLocal 5
+ label 5
+ label 6
+ jump 3
+ label 4
+ line 298
+ loadLocal 5
+ push 10
+ gt
+ call Rt>>true: 1
+ pop
+ line 299
+ call gc-finish-cycle! 0
+ pop
+ line 300
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 301
+ loadLocal 0
+ call root-get 1
+ call RtGcIncremental>>lengthOf: 1
+ loadLocal 1
+ call root-get 1
+ call RtGcIncremental>>lengthOf: 1
+ add
+ loadLocal 4
+ call Rt>>eq:to: 2
+ pop
+ line 303
+ loadLocal 0
+ call root-get 1
+ call RtGcIncremental>>allOdd: 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 304
+ loadLocal 1
+ call root-get 1
+ call RtGcIncremental>>allOdd: 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 305
+ push 0
+ storeLocal 7
+ line 306
+ label 7
+ loadLocal 7
+ loadLocal 3
+ push 8
+ add
+ load
+ lt
+ jf 8
+ line 307
+ loadLocal 3
+ loadLocal 7
+ call vec-get 2
+ storeLocal 8
+ pushGlobal weak-cells
+ load
+ loadLocal 8
+ call vec-get 2
+ pushGlobal st-nil
+ load
+ neq
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 308
+ loadLocal 7
+ push 1
+ add
+ storeLocal 7
+ jump 7
+ label 8
+ line 309
+ loadLocal 3
+ push 8
+ add
+ load
+ push 20
+ gt
+ call Rt>>true: 1
+ pop
+ line 310
+ push 0
+ ret 1
+end
+function RtGcIncremental>>testOldActiveContext 0 316 337
+params
+locals cyr cy wj at:i:/o
+ alloc 4
+ line 318
+ call gc-finish-cycle! 0
+ pop
+ line 319
+ pushGlobal cls-context
+ load
+ pushGlobal fmt-ptr
+ load
+ push 12
+ call oop-alloc 3
+ call root-add! 1
+ storeLocal 0
+ line 320
+ loadLocal 0
+ call RtGcIncremental>>aged: 1
+ storeLocal 1
+ line 321
+ loadLocal 1
+ call remembered? 1
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 322
+ pushStr 656d70696cc3a9207075697320617070656c616e74
+ call RtGcIncremental>>oldWeak: 1
+ storeLocal 2
+ line 323
+ loadLocal 1
+ call ctx-touch! 1
+ pop
+ line 324
+ call gc-start-cycle! 0
+ pop
+ line 325
+ call RtGcIncremental>>drain 0
+ pop
+ line 326
+ loadLocal 1
+ push 10
+ pushGlobal weak-cells
+ load
+ loadLocal 2
+ call vec-get 2
+ call ctx-at-put! 3
+ pop
+ line 327
+ call gc-minor! 0
+ pop
+ line 328
+ loadLocal 1
+ call remembered? 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 329
+ call gc-finish-cycle! 0
+ pop
+ line 330
+ pushGlobal weak-cells
+ load
+ loadLocal 2
+ call vec-get 2
+ pushGlobal st-nil
+ load
+ neq
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 331
+ loadLocal 1
+ push 10
+ call oop-at 2
+ storeLocal 3
+ loadLocal 3
+ push 0
+ call oop-at 2
+ pushStr 656d70696cc3a9207075697320617070656c616e74
+ call st-str= 2
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 332
+ call gc-finish-cycle! 0
+ pop
+ line 333
+ call gc-minor! 0
+ pop
+ line 334
+ loadLocal 1
+ call remembered? 1
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 335
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 336
+ push 0
+ ret 1
+end
+function RtGcIncremental>>youngEntries 0 338 346
+params
+locals j n
+ alloc 2
+ line 340
+ push 0
+ storeLocal 0
+ line 341
+ push 0
+ storeLocal 1
+ line 342
+ label 1
+ loadLocal 0
+ pushGlobal gc-stack
+ load
+ push 8
+ add
+ load
+ lt
+ jf 2
+ line 343
+ pushGlobal gc-stack
+ load
+ loadLocal 0
+ call vec-get 2
+ call young? 1
+ push 1
+ eq
+ jf 3
+ line 343
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ label 3
+ label 4
+ line 344
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ line 345
+ loadLocal 1
+ ret 1
+end
+function RtGcIncremental>>testYoungSurvivorMarkedAtOnce 0 351 378
+params
+locals chunk sjr i s young at:i:/o
+ alloc 6
+ line 353
+ call gc-finish-cycle! 0
+ pop
+ line 354
+ pushGlobal gc-mark-chunk
+ load
+ storeLocal 0
+ line 355
+ pushGlobal gc-mark-chunk
+ push 16
+ store
+ line 356
+ push 40
+ call array-new 1
+ call root-add! 1
+ storeLocal 1
+ line 357
+ push 0
+ storeLocal 2
+ line 358
+ label 1
+ loadLocal 2
+ push 40
+ lt
+ jf 2
+ line 359
+ pushStr 6368616d70206a65756e65
+ call st-string 1
+ storeLocal 3
+ line 360
+ loadLocal 1
+ call root-get 1
+ loadLocal 2
+ loadLocal 3
+ call oop-at-put! 3
+ pop
+ line 361
+ loadLocal 2
+ push 1
+ add
+ storeLocal 2
+ jump 1
+ label 2
+ line 362
+ call gc-minor! 0
+ pop
+ line 363
+ loadLocal 1
+ call root-get 1
+ call young? 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 364
+ call gc-start-cycle! 0
+ pop
+ line 366
+ call RtGcIncremental>>youngEntries 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 368
+ loadLocal 1
+ call root-get 1
+ storeLocal 4
+ line 369
+ call gc-minor! 0
+ pop
+ line 370
+ loadLocal 1
+ call root-get 1
+ loadLocal 4
+ call Rt>>ne:to: 2
+ pop
+ line 371
+ push 0
+ storeLocal 2
+ line 372
+ label 3
+ loadLocal 2
+ push 200
+ lt
+ jf 4
+ line 372
+ push 8
+ call array-new 1
+ pop
+ line 372
+ loadLocal 2
+ push 1
+ add
+ storeLocal 2
+ jump 3
+ label 4
+ line 373
+ call gc-finish-cycle! 0
+ pop
+ line 374
+ pushGlobal gc-mark-chunk
+ loadLocal 0
+ store
+ line 375
+ loadLocal 1
+ call root-get 1
+ storeLocal 5
+ loadLocal 5
+ push 39
+ call oop-at 2
+ pushStr 6368616d70206a65756e65
+ call st-str= 2
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 376
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 377
+ push 0
+ ret 1
+end
+function RtGcIncremental>>testSymbolTableMarkedInSlices 0 381 404
+params
+locals sy w
+ alloc 2
+ line 383
+ call gc-finish-cycle! 0
+ pop
+ line 384
+ pushStr 73796d626f6c655365756c656d656e7444616e734c615461626c65
+ call st-symbol 1
+ pop
+ line 385
+ call gc-minor! 0
+ pop
+ line 386
+ call gc-minor! 0
+ pop
+ line 387
+ pushStr 73796d626f6c655365756c656d656e7444616e734c615461626c65
+ call st-symbol 1
+ storeLocal 0
+ line 388
+ loadLocal 0
+ call young? 1
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 389
+ loadLocal 0
+ call weak-new! 1
+ storeLocal 1
+ line 390
+ call gc-start-cycle! 0
+ pop
+ line 391
+ pushGlobal gc-sym-pos
+ load
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 392
+ loadLocal 0
+ push 16
+ add
+ load
+ pushGlobal meta-mark
+ load
+ and
+ push 0
+ neq
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 394
+ push 16
+ call gc-mark-step! 1
+ pop
+ line 395
+ pushGlobal gc-phase
+ load
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 396
+ pushGlobal gc-sym-pos
+ load
+ push 0
+ gt
+ call Rt>>true: 1
+ pop
+ line 397
+ label 1
+ pushGlobal gc-phase
+ load
+ push 1
+ eq
+ jf 2
+ line 397
+ push 16
+ call gc-mark-step! 1
+ pop
+ jump 1
+ label 2
+ line 398
+ pushGlobal gc-sym-pos
+ load
+ push -1
+ call Rt>>eq:to: 2
+ pop
+ line 399
+ call gc-finish-cycle! 0
+ pop
+ line 400
+ pushGlobal weak-cells
+ load
+ loadLocal 1
+ call vec-get 2
+ pushGlobal st-nil
+ load
+ neq
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 401
+ pushStr 73796d626f6c655365756c656d656e7444616e734c615461626c65
+ call st-symbol 1
+ loadLocal 0
+ call Rt>>eq:to: 2
+ pop
+ line 402
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 403
+ push 0
+ ret 1
+end
+function rt-test! 0 405 421
+params
+locals k
+ alloc 1
+ line 408
+ call Rt>>requested 0
+ storeLocal 0
+ line 409
+ loadLocal 0
+ push 0
+ lt
+ jf 1
+ line 409
+ push 8
+ print
+ line 409
+ push 0
+ ret 1
+ label 1
+ label 2
+ line 410
+ call RtGcIncremental>>setUp 0
+ pop
+ line 411
+ loadLocal 0
+ jumpTable 8
+ jump 3
+ jump 4
+ jump 5
+ jump 6
+ jump 7
+ jump 8
+ jump 9
+ jump 10
+ label 12
+ line 419
+ trap 7
+ jump 11
+ label 3
+ line 412
+ call RtGcIncremental>>testHelpers 0
+ pop
+ jump 11
+ label 4
+ line 413
+ call RtGcIncremental>>testBlackAndWhites 0
+ pop
+ jump 11
+ label 5
+ line 414
+ call RtGcIncremental>>testFloatingGarbage 0
+ pop
+ jump 11
+ label 6
+ line 415
+ call RtGcIncremental>>testOldAllocationDuringCycle 0
+ pop
+ jump 11
+ label 7
+ line 416
+ call RtGcIncremental>>testSlicedMarking 0
+ pop
+ jump 11
+ label 8
+ line 417
+ call RtGcIncremental>>testOldActiveContext 0
+ pop
+ jump 11
+ label 9
+ line 418
+ call RtGcIncremental>>testYoungSurvivorMarkedAtOnce 0
+ pop
+ jump 11
+ label 10
+ line 419
+ call RtGcIncremental>>testSymbolTableMarkedInSlices 0
+ pop
+ label 11
+ line 420
+ push 0
+ ret 1
+end

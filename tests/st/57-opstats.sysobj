@@ -1,0 +1,967 @@
+module 57-opstats
+source 6989
+"Bibliothèque des tests du runtime (tests/st, épique #299, étape 10i-3d) : mise devant un test dont
+ la première ligne est avec rt entre guillemets doubles. Un écart écrit les deux valeurs (Sys print:)
+ puis arrête la VM (trap 7) : le harnais montre la sortie et la pile d'appels."
+SysModule subclass: Rt [
+  "a = b"
+  Rt class >> eq: a to: b [
+    a = b ifFalse: [Sys print: a. Sys print: b. Sys trap: 7].
+    ^0
+  ]
+  "a ~= b"
+  Rt class >> ne: a to: b [
+    a = b ifTrue: [Sys print: a. Sys trap: 7].
+    ^0
+  ]
+  "même objet"
+  Rt class >> same: a as: b [
+    <args: #('Oop' 'Oop')>
+    a = b ifFalse: [Sys print: (a as: 'Word'). Sys print: (b as: 'Word'). Sys trap: 7].
+    ^0
+  ]
+  "objets différents"
+  Rt class >> differ: a from: b [
+    <args: #('Oop' 'Oop')>
+    a = b ifTrue: [Sys print: (a as: 'Word'). Sys trap: 7].
+    ^0
+  ]
+  "c vrai (non nul)"
+  Rt class >> true: c [
+    c = 0 ifTrue: [Sys trap: 7].
+    ^0
+  ]
+  "c faux (nul)"
+  Rt class >> false: c [
+    c = 0 ifFalse: [Sys print: c. Sys trap: 7].
+    ^0
+  ]
+  "numéro du test demandé (élément de démarrage 0, en décimal), ou -1 : le lanceur demande alors le
+   nombre de tests"
+  Rt class >> requested [
+    | buf n v i |
+    buf := Memory spareBase.
+    Memory u8At: buf put: $0.
+    n := Sys op: 60 p1: buf l1: 1 p2: 0 l2: 0.
+    n < 0 ifTrue: [^-1].
+    Sys op: 21 p1: buf l1: n p2: 0 l2: 0.
+    v := 0.
+    i := 0.
+    [i < n] whileTrue: [v := v * 10 + ((Memory u8At: buf + i) - $0). i := i + 1].
+    ^v
+  ]
+]
+"avec rt"
+"Mesures de l'interpréteur : opcodes, paires, classes par site, retours"
+SysModule subclass: RtOpstats [
+  <global: #A type: 'Oop'>
+  <global: #B type: 'Oop'>
+  <transients: #(#A #B)>
+  A := 0.
+  B := 0.
+  "instances de A et de B : numéros de leurs racines"
+  RA := 0.
+  RB := 0.
+  RtOpstats class >> sym: s [
+    <returns: 'Oop'>
+    ^Lisp call: 'st-symbol' with: s
+  ]
+  "assemble une méthode qui rend le littéral lit"
+  RtOpstats class >> methodRetLit: nargs lit: lit owner: owner sel: sel [
+    <args: #('Word' 'Word' 'Oop' 'Word') returns: 'Oop'>
+    | a |
+    a := Lisp call: 'asm-new' with: nargs with: 0.
+    Lisp call: 'asm-op!' with: a with: (Lisp at: 'op-push-lit') with: (Lisp call: 'asm-lit!' with: a with: lit) with: 0.
+    Lisp call: 'asm-op!' with: a with: (Lisp at: 'op-return-top') with: 0 with: 0.
+    ^Lisp call: 'asm-finish!' with: a with: (self sym: sel) with: owner
+  ]
+  RtOpstats class >> setUp [
+    | cm |
+    Lisp call: 'om-init!' with: 262144.
+    A := Lisp call: 'make-class' with: 'A' with: (Lisp at: 'cls-object') with: (Lisp at: 'fmt-ptr') with: 0.
+    B := Lisp call: 'make-class' with: 'B' with: (Lisp at: 'cls-object') with: (Lisp at: 'fmt-ptr') with: 0.
+    "A>>m ^1 ; B>>m ^2"
+    Lisp call: 'method-install!' with: A with: (self sym: 'm') with: (self methodRetLit: 0 lit: (Lisp call: 'st-int' with: 1) owner: A sel: 'm').
+    Lisp call: 'method-install!' with: B with: (self sym: 'm') with: (self methodRetLit: 0 lit: (Lisp call: 'st-int' with: 2) owner: B sel: 'm').
+    "A>>call: x ^x m : un seul site d'envoi, qui verra deux classes"
+    cm := Lisp call: 'asm-new' with: 1 with: 0.
+    Lisp call: 'asm-op!' with: cm with: (Lisp at: 'op-push-temp') with: 0 with: 0.
+    Lisp call: 'asm-op!' with: cm with: (Lisp at: 'op-send') with: (Lisp call: 'asm-lit!' with: cm with: (self sym: 'm')) with: 0.
+    Lisp call: 'asm-op!' with: cm with: (Lisp at: 'op-return-top') with: 0 with: 0.
+    Lisp call: 'method-install!' with: A with: (self sym: 'call:') with: (Lisp call: 'asm-finish!' with: cm with: (self sym: 'call:') with: A).
+    RA := Lisp call: 'root-add!' with: (Lisp call: 'new-instance' with: A).
+    RB := Lisp call: 'root-add!' with: (Lisp call: 'new-instance' with: B).
+    ^0
+  ]
+  "sites qui ont vu n classes"
+  RtOpstats class >> sitesWith: n [
+    | i k |
+    i := 0.
+    k := 0.
+    [i < (Lisp at: 'opst-nsites')] whileTrue: [
+      ((Memory at: (Lisp call: 'opst-cell' with: i with: 0)) ~= 0 and: [(Memory at: (Lisp call: 'opst-cell' with: i with: 6)) = n])
+        ifTrue: [k := k + 1].
+      i := i + 1].
+    ^k
+  ]
+  RtOpstats class >> a [
+    <returns: 'Oop'>
+    ^Lisp call: 'root-get' with: RA
+  ]
+  RtOpstats class >> b [
+    <returns: 'Oop'>
+    ^Lisp call: 'root-get' with: RB
+  ]
+  RtOpstats class >> handler: op [ ^Memory at: (Lisp at: 'op-table') + (8 * op) ]
+  RtOpstats class >> count: op [ ^Memory at: (Lisp at: 'opst-ops') + (8 * op) ]
+  RtOpstats class >> pair: a then: b [ ^Memory at: (Lisp at: 'opst-pairs') + (8 * ((256 * a) + b)) ]
+  "x call: y, en entier"
+  RtOpstats class >> call: x with: y [
+    <args: #('Oop' 'Oop')>
+    ^Lisp call: 'int-val' with: (Lisp call: 'st-send1' with: x with: (self sym: 'call:') with: y)
+  ]
+  "aucun coût tant que ce n'est pas posé : la table garde les vrais gestionnaires (le gestionnaire
+   de mesure est le même pour tous les opcodes)"
+  RtOpstats class >> testCoupeParDefaut [
+    Rt eq: (Lisp at: 'opst-on') to: 0.
+    Rt ne: (self handler: (Lisp at: 'op-send')) to: (self handler: (Lisp at: 'op-push-lit')).
+    Rt eq: (self call: self a with: self a) to: 1.
+    ^0
+  ]
+  RtOpstats class >> testOpcodesPairesSitesRetours [
+    Lisp call: 'opst-start!'.
+    Rt eq: (self handler: (Lisp at: 'op-send')) to: (self handler: (Lisp at: 'op-push-lit')).
+    Rt eq: (self call: self a with: self a) to: 1.
+    Rt eq: (self call: self a with: self b) to: 2.
+    "par appel depuis le runtime : la méthode d'appel (SEND, RETURN_TOP : receveur et argument
+     empilés par st-send), call: (PUSH_TEMP, SEND, RETURN_TOP), m (PUSH_LIT, RETURN_TOP)"
+    Rt eq: (self count: (Lisp at: 'op-send')) to: 4.
+    Rt eq: (self count: (Lisp at: 'op-push-temp')) to: 2.
+    Rt eq: (self count: (Lisp at: 'op-return-top')) to: 6.
+    Rt eq: (Lisp at: 'opst-total') to: 14.
+    Rt eq: (self pair: (Lisp at: 'op-push-temp') then: (Lisp at: 'op-send')) to: 2.
+    Rt eq: (self pair: (Lisp at: 'op-send') then: (Lisp at: 'op-push-lit')) to: 2.
+    "le site de call: a vu A et B ; les méthodes d'appel, une par appel, une classe chacune"
+    Rt eq: (self sitesWith: 2) to: 1.
+    Rt eq: (self sitesWith: 1) to: 2.
+    Rt eq: (Lisp at: 'opst-used') to: 3.
+    "retours : m vers call:, call: vers la méthode d'appel, celle-ci sans appelant"
+    Rt eq: (Lisp at: 'opst-ret') to: 6.
+    Rt eq: (Lisp at: 'opst-ret-base') to: 2.
+    Rt eq: (Lisp at: 'opst-ret-same') to: 0.
+    Rt eq: (Lisp at: 'opst-ret-old') to: 0.
+    "une seconde mise en route ne change rien"
+    Lisp call: 'opst-start!'.
+    Rt eq: (self handler: (Lisp at: 'op-send')) to: (self handler: (Lisp at: 'op-push-lit')).
+    Rt eq: (self call: self a with: self a) to: 1.
+    Rt eq: (self count: (Lisp at: 'op-send')) to: 6.
+    ^0
+  ]
+  RtOpstats class >> main [
+    <lisp: 'rt-test!'>
+    | k |
+    k := Rt requested.
+    k < 0 ifTrue: [Sys print: 2. ^0].
+    self setUp.
+    k caseOf: {
+      [0] -> [self testCoupeParDefaut].
+      [1] -> [self testOpcodesPairesSitesRetours]} otherwise: [Sys trap: 7].
+    ^0
+  ]
+]
+
+global RtOpstats.A 0
+global RtOpstats.B 0
+global RtOpstats.RA 0
+global RtOpstats.RB 0
+function Rt>>eq:to: 2 6 9
+params a b
+locals
+ line 7
+ loadLocal -2
+ loadLocal -1
+ eq
+ jt 1
+ line 7
+ loadLocal -2
+ print
+ line 7
+ loadLocal -1
+ print
+ line 7
+ trap 7
+ label 1
+ label 2
+ line 8
+ push 0
+ ret 1
+end
+function Rt>>ne:to: 2 11 14
+params a b
+locals
+ line 12
+ loadLocal -2
+ loadLocal -1
+ eq
+ jf 1
+ line 12
+ loadLocal -2
+ print
+ line 12
+ trap 7
+ label 1
+ label 2
+ line 13
+ push 0
+ ret 1
+end
+function Rt>>same:as: 2 16 20
+params a b
+locals
+ line 18
+ loadLocal -2
+ loadLocal -1
+ eq
+ jt 1
+ line 18
+ loadLocal -2
+ print
+ line 18
+ loadLocal -1
+ print
+ line 18
+ trap 7
+ label 1
+ label 2
+ line 19
+ push 0
+ ret 1
+end
+function Rt>>differ:from: 2 22 26
+params a b
+locals
+ line 24
+ loadLocal -2
+ loadLocal -1
+ eq
+ jf 1
+ line 24
+ loadLocal -2
+ print
+ line 24
+ trap 7
+ label 1
+ label 2
+ line 25
+ push 0
+ ret 1
+end
+function Rt>>true: 1 28 31
+params c
+locals
+ line 29
+ loadLocal -1
+ push 0
+ eq
+ jf 1
+ line 29
+ trap 7
+ label 1
+ label 2
+ line 30
+ push 0
+ ret 1
+end
+function Rt>>false: 1 33 36
+params c
+locals
+ line 34
+ loadLocal -1
+ push 0
+ eq
+ jt 1
+ line 34
+ loadLocal -1
+ print
+ line 34
+ trap 7
+ label 1
+ label 2
+ line 35
+ push 0
+ ret 1
+end
+function Rt>>requested 0 39 50
+params
+locals buf n v i
+ alloc 4
+ line 41
+ pushHeap spareBase
+ storeLocal 0
+ line 42
+ loadLocal 0
+ push 48
+ store8
+ line 43
+ loadLocal 0
+ push 1
+ push 0
+ push 0
+ push 60
+ sys
+ storeLocal 1
+ line 44
+ loadLocal 1
+ push 0
+ lt
+ jf 1
+ line 44
+ push -1
+ ret 1
+ label 1
+ label 2
+ line 45
+ loadLocal 0
+ loadLocal 1
+ push 0
+ push 0
+ push 21
+ sys
+ pop
+ line 46
+ push 0
+ storeLocal 2
+ line 47
+ push 0
+ storeLocal 3
+ line 48
+ label 3
+ loadLocal 3
+ loadLocal 1
+ lt
+ jf 4
+ line 48
+ loadLocal 2
+ push 10
+ mul
+ loadLocal 0
+ loadLocal 3
+ add
+ load8
+ push 48
+ sub
+ add
+ storeLocal 2
+ line 48
+ loadLocal 3
+ push 1
+ add
+ storeLocal 3
+ jump 3
+ label 4
+ line 49
+ loadLocal 2
+ ret 1
+end
+function RtOpstats>>sym: 1 63 66
+params s
+locals
+ line 65
+ loadLocal -1
+ call st-symbol 1
+ ret 1
+end
+function RtOpstats>>methodRetLit:lit:owner:sel: 4 68 75
+params nargs lit owner sel
+locals a
+ alloc 1
+ line 71
+ loadLocal -4
+ push 0
+ call asm-new 2
+ storeLocal 0
+ line 72
+ loadLocal 0
+ pushGlobal op-push-lit
+ load
+ loadLocal 0
+ loadLocal -3
+ call asm-lit! 2
+ push 0
+ call asm-op! 4
+ pop
+ line 73
+ loadLocal 0
+ pushGlobal op-return-top
+ load
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 74
+ loadLocal 0
+ loadLocal -1
+ call st-symbol 1
+ loadLocal -2
+ call asm-finish! 3
+ ret 1
+end
+function RtOpstats>>setUp 0 76 93
+params
+locals cm
+ alloc 1
+ line 78
+ push 262144
+ call om-init! 1
+ pop
+ line 79
+ pushCell RtOpstats.A
+ pushStr 41
+ pushGlobal cls-object
+ load
+ pushGlobal fmt-ptr
+ load
+ push 0
+ call make-class 4
+ store
+ line 80
+ pushCell RtOpstats.B
+ pushStr 42
+ pushGlobal cls-object
+ load
+ pushGlobal fmt-ptr
+ load
+ push 0
+ call make-class 4
+ store
+ line 82
+ pushCell RtOpstats.A
+ load
+ pushStr 6d
+ call st-symbol 1
+ push 0
+ push 1
+ call st-int 1
+ pushCell RtOpstats.A
+ load
+ pushStr 6d
+ call RtOpstats>>methodRetLit:lit:owner:sel: 4
+ call method-install! 3
+ pop
+ line 83
+ pushCell RtOpstats.B
+ load
+ pushStr 6d
+ call st-symbol 1
+ push 0
+ push 2
+ call st-int 1
+ pushCell RtOpstats.B
+ load
+ pushStr 6d
+ call RtOpstats>>methodRetLit:lit:owner:sel: 4
+ call method-install! 3
+ pop
+ line 85
+ push 1
+ push 0
+ call asm-new 2
+ storeLocal 0
+ line 86
+ loadLocal 0
+ pushGlobal op-push-temp
+ load
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 87
+ loadLocal 0
+ pushGlobal op-send
+ load
+ loadLocal 0
+ pushStr 6d
+ call st-symbol 1
+ call asm-lit! 2
+ push 0
+ call asm-op! 4
+ pop
+ line 88
+ loadLocal 0
+ pushGlobal op-return-top
+ load
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 89
+ pushCell RtOpstats.A
+ load
+ pushStr 63616c6c3a
+ call st-symbol 1
+ loadLocal 0
+ pushStr 63616c6c3a
+ call st-symbol 1
+ pushCell RtOpstats.A
+ load
+ call asm-finish! 3
+ call method-install! 3
+ pop
+ line 90
+ pushCell RtOpstats.RA
+ pushCell RtOpstats.A
+ load
+ call new-instance 1
+ call root-add! 1
+ store
+ line 91
+ pushCell RtOpstats.RB
+ pushCell RtOpstats.B
+ load
+ call new-instance 1
+ call root-add! 1
+ store
+ line 92
+ push 0
+ ret 1
+end
+function RtOpstats>>sitesWith: 1 95 104
+params n
+locals i k
+ alloc 2
+ line 97
+ push 0
+ storeLocal 0
+ line 98
+ push 0
+ storeLocal 1
+ line 99
+ label 1
+ loadLocal 0
+ pushGlobal opst-nsites
+ load
+ lt
+ jf 2
+ line 100
+ loadLocal 0
+ push 0
+ call opst-cell 2
+ load
+ push 0
+ neq
+ jf 3
+ loadLocal 0
+ push 6
+ call opst-cell 2
+ load
+ loadLocal -1
+ eq
+ jf 3
+ line 101
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ label 3
+ label 4
+ line 102
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ line 103
+ loadLocal 1
+ ret 1
+end
+function RtOpstats>>a 0 105 108
+params
+locals
+ line 107
+ pushCell RtOpstats.RA
+ load
+ call root-get 1
+ ret 1
+end
+function RtOpstats>>b 0 109 112
+params
+locals
+ line 111
+ pushCell RtOpstats.RB
+ load
+ call root-get 1
+ ret 1
+end
+function RtOpstats>>handler: 1 113 113
+params op
+locals
+ line 113
+ pushGlobal op-table
+ load
+ push 8
+ loadLocal -1
+ mul
+ add
+ load
+ ret 1
+end
+function RtOpstats>>count: 1 114 114
+params op
+locals
+ line 114
+ pushGlobal opst-ops
+ load
+ push 8
+ loadLocal -1
+ mul
+ add
+ load
+ ret 1
+end
+function RtOpstats>>pair:then: 2 115 115
+params a b
+locals
+ line 115
+ pushGlobal opst-pairs
+ load
+ push 8
+ push 256
+ loadLocal -2
+ mul
+ loadLocal -1
+ add
+ mul
+ add
+ load
+ ret 1
+end
+function RtOpstats>>call:with: 2 117 120
+params x y
+locals
+ line 119
+ loadLocal -2
+ pushStr 63616c6c3a
+ call st-symbol 1
+ loadLocal -1
+ call st-send1 3
+ call int-val 1
+ ret 1
+end
+function RtOpstats>>testCoupeParDefaut 0 123 128
+params
+locals call:with:/x call:with:/y
+ alloc 2
+ line 124
+ pushGlobal opst-on
+ load
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 125
+ pushGlobal op-table
+ load
+ push 8
+ pushGlobal op-send
+ load
+ mul
+ add
+ load
+ pushGlobal op-table
+ load
+ push 8
+ pushGlobal op-push-lit
+ load
+ mul
+ add
+ load
+ call Rt>>ne:to: 2
+ pop
+ line 126
+ pushCell RtOpstats.RA
+ load
+ call root-get 1
+ storeLocal 0
+ pushCell RtOpstats.RA
+ load
+ call root-get 1
+ storeLocal 1
+ loadLocal 0
+ pushStr 63616c6c3a
+ call st-symbol 1
+ loadLocal 1
+ call st-send1 3
+ call int-val 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 127
+ push 0
+ ret 1
+end
+function RtOpstats>>testOpcodesPairesSitesRetours 0 129 157
+params
+locals call:with:/x call:with:/y call:with:/x call:with:/y call:with:/x call:with:/y
+ alloc 6
+ line 130
+ call opst-start! 0
+ pop
+ line 131
+ pushGlobal op-table
+ load
+ push 8
+ pushGlobal op-send
+ load
+ mul
+ add
+ load
+ pushGlobal op-table
+ load
+ push 8
+ pushGlobal op-push-lit
+ load
+ mul
+ add
+ load
+ call Rt>>eq:to: 2
+ pop
+ line 132
+ pushCell RtOpstats.RA
+ load
+ call root-get 1
+ storeLocal 0
+ pushCell RtOpstats.RA
+ load
+ call root-get 1
+ storeLocal 1
+ loadLocal 0
+ pushStr 63616c6c3a
+ call st-symbol 1
+ loadLocal 1
+ call st-send1 3
+ call int-val 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 133
+ pushCell RtOpstats.RA
+ load
+ call root-get 1
+ storeLocal 2
+ pushCell RtOpstats.RB
+ load
+ call root-get 1
+ storeLocal 3
+ loadLocal 2
+ pushStr 63616c6c3a
+ call st-symbol 1
+ loadLocal 3
+ call st-send1 3
+ call int-val 1
+ push 2
+ call Rt>>eq:to: 2
+ pop
+ line 136
+ pushGlobal opst-ops
+ load
+ push 8
+ pushGlobal op-send
+ load
+ mul
+ add
+ load
+ push 4
+ call Rt>>eq:to: 2
+ pop
+ line 137
+ pushGlobal opst-ops
+ load
+ push 8
+ pushGlobal op-push-temp
+ load
+ mul
+ add
+ load
+ push 2
+ call Rt>>eq:to: 2
+ pop
+ line 138
+ pushGlobal opst-ops
+ load
+ push 8
+ pushGlobal op-return-top
+ load
+ mul
+ add
+ load
+ push 6
+ call Rt>>eq:to: 2
+ pop
+ line 139
+ pushGlobal opst-total
+ load
+ push 14
+ call Rt>>eq:to: 2
+ pop
+ line 140
+ pushGlobal op-push-temp
+ load
+ pushGlobal op-send
+ load
+ call RtOpstats>>pair:then: 2
+ push 2
+ call Rt>>eq:to: 2
+ pop
+ line 141
+ pushGlobal op-send
+ load
+ pushGlobal op-push-lit
+ load
+ call RtOpstats>>pair:then: 2
+ push 2
+ call Rt>>eq:to: 2
+ pop
+ line 143
+ push 2
+ call RtOpstats>>sitesWith: 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 144
+ push 1
+ call RtOpstats>>sitesWith: 1
+ push 2
+ call Rt>>eq:to: 2
+ pop
+ line 145
+ pushGlobal opst-used
+ load
+ push 3
+ call Rt>>eq:to: 2
+ pop
+ line 147
+ pushGlobal opst-ret
+ load
+ push 6
+ call Rt>>eq:to: 2
+ pop
+ line 148
+ pushGlobal opst-ret-base
+ load
+ push 2
+ call Rt>>eq:to: 2
+ pop
+ line 149
+ pushGlobal opst-ret-same
+ load
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 150
+ pushGlobal opst-ret-old
+ load
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 152
+ call opst-start! 0
+ pop
+ line 153
+ pushGlobal op-table
+ load
+ push 8
+ pushGlobal op-send
+ load
+ mul
+ add
+ load
+ pushGlobal op-table
+ load
+ push 8
+ pushGlobal op-push-lit
+ load
+ mul
+ add
+ load
+ call Rt>>eq:to: 2
+ pop
+ line 154
+ pushCell RtOpstats.RA
+ load
+ call root-get 1
+ storeLocal 4
+ pushCell RtOpstats.RA
+ load
+ call root-get 1
+ storeLocal 5
+ loadLocal 4
+ pushStr 63616c6c3a
+ call st-symbol 1
+ loadLocal 5
+ call st-send1 3
+ call int-val 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 155
+ pushGlobal opst-ops
+ load
+ push 8
+ pushGlobal op-send
+ load
+ mul
+ add
+ load
+ push 6
+ call Rt>>eq:to: 2
+ pop
+ line 156
+ push 0
+ ret 1
+end
+function rt-test! 0 158 168
+params
+locals k
+ alloc 1
+ line 161
+ call Rt>>requested 0
+ storeLocal 0
+ line 162
+ loadLocal 0
+ push 0
+ lt
+ jf 1
+ line 162
+ push 2
+ print
+ line 162
+ push 0
+ ret 1
+ label 1
+ label 2
+ line 163
+ call RtOpstats>>setUp 0
+ pop
+ line 164
+ loadLocal 0
+ jumpTable 2
+ jump 3
+ jump 4
+ label 6
+ line 166
+ trap 7
+ jump 5
+ label 3
+ line 165
+ call RtOpstats>>testCoupeParDefaut 0
+ pop
+ jump 5
+ label 4
+ line 166
+ call RtOpstats>>testOpcodesPairesSitesRetours 0
+ pop
+ label 5
+ line 167
+ push 0
+ ret 1
+end

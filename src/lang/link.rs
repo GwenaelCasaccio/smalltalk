@@ -12,14 +12,14 @@
 
 use std::collections::HashMap;
 
-use super::ast::{FieldTy, HeapWord, Loc, StructDef, Ty};
 use super::bootobj::{self, BootObject, SymInstr};
 use super::debug::{DebugInfo, FunctionInfo, GlobalInfo, SourceFile};
+use super::types::{FieldTy, HeapWord, Loc, StructDef, Ty};
 use super::{CompileOptions, Compiled, LangError};
 use crate::asm::Asm;
 
 fn err(msg: String) -> LangError {
-    LangError { msg, span: None }
+    LangError { msg }
 }
 
 /// Lie le runtime depuis `obj` ; le pilote `driver` est `(nom, texte)`, où le texte est un appel sans
@@ -307,23 +307,24 @@ pub fn program(text: &str, opts: &CompileOptions) -> Result<Compiled, LangError>
 mod tests {
     use super::*;
 
-    /// Le lieur donne le programme que le compilateur Lisp construisait depuis l'objet seul
-    /// (`link_object`, étape 10h-6), octet pour octet : code, disposition, symboles, métadonnées.
+    /// Lier deux fois donne le même programme (code, disposition, symboles, métadonnées) : la clé du
+    /// cache du runtime compilé de la CLI et les instantanés en dépendent.
     #[test]
-    fn the_linker_matches_the_lisp_compiler() {
+    fn the_linker_is_deterministic() {
         let obj = bootobj::runtime_object();
         let opts = CompileOptions {
             spare_globals: 100,
             ..Default::default()
         };
         let driver = ("(pilote)", "(st-cli-main!)\n");
-        let a = super::super::link_object(obj, &driver, &opts).unwrap();
+        let a = link(obj, &driver, &opts).unwrap();
         let b = link(obj, &driver, &opts).unwrap();
         assert!(a.code == b.code, "code");
         assert_eq!(
             (a.memory_cells, a.spare_base, a.globals_end, a.heap_base, a.heap_end),
             (b.memory_cells, b.spare_base, b.globals_end, b.heap_base, b.heap_end)
         );
+        assert!(a.spare_base < a.globals_end && a.globals_end <= a.heap_base && a.heap_base < a.heap_end);
         assert_eq!(a.symbols, b.symbols);
         assert!(a.debug.encode() == b.debug.encode(), "métadonnées");
     }

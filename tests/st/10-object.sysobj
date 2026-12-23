@@ -1,0 +1,1157 @@
+module 10-object
+source 8599
+"Bibliothèque des tests du runtime (tests/st, épique #299, étape 10i-3d) : mise devant un test dont
+ la première ligne est avec rt entre guillemets doubles. Un écart écrit les deux valeurs (Sys print:)
+ puis arrête la VM (trap 7) : le harnais montre la sortie et la pile d'appels."
+SysModule subclass: Rt [
+  "a = b"
+  Rt class >> eq: a to: b [
+    a = b ifFalse: [Sys print: a. Sys print: b. Sys trap: 7].
+    ^0
+  ]
+  "a ~= b"
+  Rt class >> ne: a to: b [
+    a = b ifTrue: [Sys print: a. Sys trap: 7].
+    ^0
+  ]
+  "même objet"
+  Rt class >> same: a as: b [
+    <args: #('Oop' 'Oop')>
+    a = b ifFalse: [Sys print: (a as: 'Word'). Sys print: (b as: 'Word'). Sys trap: 7].
+    ^0
+  ]
+  "objets différents"
+  Rt class >> differ: a from: b [
+    <args: #('Oop' 'Oop')>
+    a = b ifTrue: [Sys print: (a as: 'Word'). Sys trap: 7].
+    ^0
+  ]
+  "c vrai (non nul)"
+  Rt class >> true: c [
+    c = 0 ifTrue: [Sys trap: 7].
+    ^0
+  ]
+  "c faux (nul)"
+  Rt class >> false: c [
+    c = 0 ifFalse: [Sys print: c. Sys trap: 7].
+    ^0
+  ]
+  "numéro du test demandé (élément de démarrage 0, en décimal), ou -1 : le lanceur demande alors le
+   nombre de tests"
+  Rt class >> requested [
+    | buf n v i |
+    buf := Memory spareBase.
+    Memory u8At: buf put: $0.
+    n := Sys op: 60 p1: buf l1: 1 p2: 0 l2: 0.
+    n < 0 ifTrue: [^-1].
+    Sys op: 21 p1: buf l1: n p2: 0 l2: 0.
+    v := 0.
+    i := 0.
+    [i < n] whileTrue: [v := v * 10 + ((Memory u8At: buf + i) - $0). i := i + 1].
+    ^v
+  ]
+]
+"avec rt"
+"Modèle objet : entiers tagués, nil/true/false, hiérarchie et métaclasses, symboles et chaînes,
+ tableaux, classes utilisateur, méthodes et lookup"
+SysModule subclass: RtObject [
+  <global: #Point type: 'Oop'>
+  <global: #M1 type: 'Oop'>
+  <global: #M2 type: 'Oop'>
+  <global: #M3 type: 'Oop'>
+  <transients: #(#Point #M1 #M2 #M3)>
+  Point := 0.
+  M1 := 0.
+  M2 := 0.
+  M3 := 0.
+  RtObject class >> setUp [
+    Lisp call: 'om-init!' with: 65536.
+    "classe utilisateur à champs fixes, pour les tests suivants"
+    Point := Lisp call: 'make-class' with: 'Point' with: (Lisp at: 'cls-object') with: (Lisp at: 'fmt-ptr') with: 2.
+    M1 := Lisp call: 'array-new' with: 1.
+    M2 := Lisp call: 'array-new' with: 2.
+    M3 := Lisp call: 'array-new' with: 3.
+    Lisp call: 'class-add-method!' with: (Lisp at: 'cls-object') with: (self sym: 'printOn:') with: M1.
+    Lisp call: 'class-add-method!' with: Point with: (self sym: 'x') with: M2.
+    ^0
+  ]
+  RtObject class >> sym: s [
+    <returns: 'Oop'>
+    ^Lisp call: 'st-symbol' with: s
+  ]
+  RtObject class >> int: v [
+    ^Lisp call: 'st-int' with: v
+  ]
+  RtObject class >> super: c [
+    <args: #('Oop') returns: 'Oop'>
+    ^Lisp call: 'class-super' with: c
+  ]
+  RtObject class >> testTaggedIntegers [
+    Rt eq: (Lisp call: 'int?' with: (self int: 5)) to: 1.
+    Rt eq: (Lisp call: 'int-val' with: (self int: -7)) to: -7.
+    Rt eq: (Lisp call: 'int?' with: (Lisp at: 'st-nil')) to: 0.
+    Rt same: (Lisp call: 'oop-class' with: (self int: 3)) as: (Lisp at: 'cls-smallint').
+    ^0
+  ]
+  RtObject class >> testNilTrueFalse [
+    Rt same: (Lisp call: 'oop-class' with: (Lisp at: 'st-nil')) as: (Lisp at: 'cls-undefined').
+    Rt same: (Lisp call: 'oop-class' with: (Lisp at: 'st-true')) as: (Lisp at: 'cls-true').
+    Rt same: (Lisp call: 'oop-class' with: (Lisp at: 'st-false')) as: (Lisp at: 'cls-false').
+    Rt differ: (Lisp at: 'st-true') from: (Lisp at: 'st-false').
+    ^0
+  ]
+  RtObject class >> testHierarchyAndMetaclasses [
+    | si obj cl mc |
+    si := Lisp at: 'cls-smallint'.
+    obj := Lisp at: 'cls-object'.
+    cl := Lisp at: 'cls-class'.
+    mc := Lisp at: 'cls-metaclass'.
+    Rt same: (self super: (self super: (self super: (self super: si)))) as: obj.
+    Rt same: (self super: (Lisp at: 'cls-symbol')) as: (Lisp at: 'cls-string').
+    Rt same: (self super: obj) as: (Lisp at: 'st-nil').
+    Rt same: (self super: (Lisp at: 'cls-true')) as: (Lisp at: 'cls-boolean').
+    Rt same: (self super: (Lisp call: 'oop-class' with: obj)) as: cl.
+    Rt same: (self super: (Lisp call: 'oop-class' with: si)) as: (Lisp call: 'oop-class' with: (self super: si)).
+    Rt same: (Lisp call: 'oop-class' with: (Lisp call: 'oop-class' with: si)) as: mc.
+    Rt same: (Lisp call: 'oop-class' with: (Lisp call: 'oop-class' with: mc)) as: mc.
+    Rt eq: (Lisp call: 'st-str=' with: (Lisp call: 'class-name' with: (self super: cl)) with: 'Behavior') to: 1.
+    Rt same: (self super: mc) as: (self super: cl).
+    Rt same: (self super: (self super: cl)) as: obj.
+    Rt eq: (Lisp call: 'st-str=' with: (Lisp call: 'class-name' with: (Lisp at: 'cls-symbol')) with: 'Symbol') to: 1.
+    Rt eq: (Lisp call: 'kind-of?' with: (Lisp at: 'st-true') with: (Lisp at: 'cls-boolean')) to: 1.
+    Rt eq: (Lisp call: 'kind-of?' with: (Lisp at: 'st-true') with: obj) to: 1.
+    Rt eq: (Lisp call: 'kind-of?' with: (Lisp at: 'st-true') with: (Lisp at: 'cls-false')) to: 0.
+    Rt eq: (Lisp call: 'kind-of?' with: (self int: 1) with: obj) to: 1.
+    ^0
+  ]
+  RtObject class >> testSymbolsAndStrings [
+    Rt same: (self sym: 'foo') as: (self sym: 'foo').
+    Rt differ: (self sym: 'foo') from: (self sym: 'bar').
+    Rt same: (Lisp call: 'oop-class' with: (self sym: 'x')) as: (Lisp at: 'cls-symbol').
+    Rt differ: (Lisp call: 'st-string' with: 'foo') from: (Lisp call: 'st-string' with: 'foo').
+    Rt eq: (Lisp call: 'oop-size' with: (Lisp call: 'st-string' with: 'hello')) to: 5.
+    Rt eq: (Lisp call: 'st-str=' with: (Lisp call: 'st-string' with: 'hello') with: 'hello') to: 1.
+    Rt eq: (Lisp call: 'st-str=' with: (Lisp call: 'st-string' with: 'hello') with: 'help') to: 0.
+    Rt eq: (Lisp call: 'oop-fmt' with: (Lisp call: 'st-string' with: 'abc')) to: (Lisp at: 'fmt-bytes').
+    ^0
+  ]
+  RtObject class >> testArraysAndInstances [
+    | a s ba |
+    a := Lisp call: 'array-new' with: 3.
+    Rt eq: (Lisp call: 'oop-size' with: a) to: 3.
+    Rt same: (Lisp call: 'oop-at' with: a with: 2) as: (Lisp at: 'st-nil').
+    Lisp call: 'oop-at-put!' with: a with: 1 with: (self int: 42).
+    Rt eq: (Lisp call: 'int-val' with: (Lisp call: 'oop-at' with: a with: 1)) to: 42.
+    s := Lisp call: 'new-sized' with: (Lisp at: 'cls-string') with: 10.
+    Rt eq: (Lisp call: 'oop-size' with: s) to: 10.
+    Rt eq: (Lisp call: 'oop-byte-at' with: s with: 9) to: 0.
+    ba := Lisp call: 'new-sized' with: (Lisp at: 'cls-bytearray') with: 3.
+    Lisp call: 'oop-byte-at-put!' with: ba with: 2 with: 200.
+    Rt eq: (Lisp call: 'oop-byte-at' with: ba with: 2) to: 200.
+    ^0
+  ]
+  RtObject class >> testUserClasses [
+    | p |
+    p := Lisp call: 'new-instance' with: Point.
+    Rt eq: (Lisp call: 'oop-size' with: p) to: 2.
+    Rt same: (Lisp call: 'oop-class' with: p) as: Point.
+    Rt same: (Lisp call: 'oop-at' with: p with: 0) as: (Lisp at: 'st-nil').
+    ^0
+  ]
+  RtObject class >> lookup: c sel: s [
+    <args: #('Oop' 'Word') returns: 'Oop'>
+    ^Lisp call: 'lookup' with: c with: (self sym: s)
+  ]
+  RtObject class >> testMethodsAndLookup [
+    Rt same: (self lookup: Point sel: 'x') as: M2.
+    Rt same: (self lookup: Point sel: 'printOn:') as: M1.
+    Rt eq: ((self lookup: (Lisp call: 'oop-class' with: Point) sel: 'x') as: 'Word') to: 0.
+    Rt eq: ((self lookup: Point sel: 'zork') as: 'Word') to: 0.
+    Lisp call: 'class-add-method!' with: Point with: (self sym: 'printOn:') with: M3.
+    Rt same: (self lookup: Point sel: 'printOn:') as: M3.
+    Rt same: (self lookup: (Lisp at: 'cls-object') sel: 'printOn:') as: M1.
+    ^0
+  ]
+  RtObject class >> testTheMethodDictionaryGrows [
+    | i b |
+    i := 0.
+    [i < 40] whileTrue: [
+      b := Lisp call: 'sb-int!' with: (Lisp call: 'sb-puts!' with: (Lisp call: 'sb-new') with: 'm') with: i.
+      Lisp call: 'class-add-method!' with: Point with: (self sym: (Lisp call: 'sb-str' with: b)) with: (self int: i).
+      i := i + 1].
+    Rt eq: (Lisp call: 'int-val' with: (self lookup: Point sel: 'm39')) to: 39.
+    Rt eq: (Lisp call: 'int-val' with: (self lookup: Point sel: 'm0')) to: 0.
+    Rt same: (self lookup: Point sel: 'x') as: M2.
+    ^0
+  ]
+  RtObject class >> main [
+    <lisp: 'rt-test!'>
+    | k |
+    k := Rt requested.
+    k < 0 ifTrue: [Sys print: 8. ^0].
+    self setUp.
+    k caseOf: {
+      [0] -> [self testTaggedIntegers].
+      [1] -> [self testNilTrueFalse].
+      [2] -> [self testHierarchyAndMetaclasses].
+      [3] -> [self testSymbolsAndStrings].
+      [4] -> [self testArraysAndInstances].
+      [5] -> [self testUserClasses].
+      [6] -> [self testMethodsAndLookup].
+      [7] -> [self testTheMethodDictionaryGrows]} otherwise: [Sys trap: 7].
+    ^0
+  ]
+]
+
+global RtObject.M1 0
+global RtObject.M2 0
+global RtObject.M3 0
+global RtObject.Point 0
+function Rt>>eq:to: 2 6 9
+params a b
+locals
+ line 7
+ loadLocal -2
+ loadLocal -1
+ eq
+ jt 1
+ line 7
+ loadLocal -2
+ print
+ line 7
+ loadLocal -1
+ print
+ line 7
+ trap 7
+ label 1
+ label 2
+ line 8
+ push 0
+ ret 1
+end
+function Rt>>ne:to: 2 11 14
+params a b
+locals
+ line 12
+ loadLocal -2
+ loadLocal -1
+ eq
+ jf 1
+ line 12
+ loadLocal -2
+ print
+ line 12
+ trap 7
+ label 1
+ label 2
+ line 13
+ push 0
+ ret 1
+end
+function Rt>>same:as: 2 16 20
+params a b
+locals
+ line 18
+ loadLocal -2
+ loadLocal -1
+ eq
+ jt 1
+ line 18
+ loadLocal -2
+ print
+ line 18
+ loadLocal -1
+ print
+ line 18
+ trap 7
+ label 1
+ label 2
+ line 19
+ push 0
+ ret 1
+end
+function Rt>>differ:from: 2 22 26
+params a b
+locals
+ line 24
+ loadLocal -2
+ loadLocal -1
+ eq
+ jf 1
+ line 24
+ loadLocal -2
+ print
+ line 24
+ trap 7
+ label 1
+ label 2
+ line 25
+ push 0
+ ret 1
+end
+function Rt>>true: 1 28 31
+params c
+locals
+ line 29
+ loadLocal -1
+ push 0
+ eq
+ jf 1
+ line 29
+ trap 7
+ label 1
+ label 2
+ line 30
+ push 0
+ ret 1
+end
+function Rt>>false: 1 33 36
+params c
+locals
+ line 34
+ loadLocal -1
+ push 0
+ eq
+ jt 1
+ line 34
+ loadLocal -1
+ print
+ line 34
+ trap 7
+ label 1
+ label 2
+ line 35
+ push 0
+ ret 1
+end
+function Rt>>requested 0 39 50
+params
+locals buf n v i
+ alloc 4
+ line 41
+ pushHeap spareBase
+ storeLocal 0
+ line 42
+ loadLocal 0
+ push 48
+ store8
+ line 43
+ loadLocal 0
+ push 1
+ push 0
+ push 0
+ push 60
+ sys
+ storeLocal 1
+ line 44
+ loadLocal 1
+ push 0
+ lt
+ jf 1
+ line 44
+ push -1
+ ret 1
+ label 1
+ label 2
+ line 45
+ loadLocal 0
+ loadLocal 1
+ push 0
+ push 0
+ push 21
+ sys
+ pop
+ line 46
+ push 0
+ storeLocal 2
+ line 47
+ push 0
+ storeLocal 3
+ line 48
+ label 3
+ loadLocal 3
+ loadLocal 1
+ lt
+ jf 4
+ line 48
+ loadLocal 2
+ push 10
+ mul
+ loadLocal 0
+ loadLocal 3
+ add
+ load8
+ push 48
+ sub
+ add
+ storeLocal 2
+ line 48
+ loadLocal 3
+ push 1
+ add
+ storeLocal 3
+ jump 3
+ label 4
+ line 49
+ loadLocal 2
+ ret 1
+end
+function RtObject>>setUp 0 65 75
+params
+locals
+ line 66
+ push 65536
+ call om-init! 1
+ pop
+ line 68
+ pushCell RtObject.Point
+ pushStr 506f696e74
+ pushGlobal cls-object
+ load
+ pushGlobal fmt-ptr
+ load
+ push 2
+ call make-class 4
+ store
+ line 69
+ pushCell RtObject.M1
+ push 1
+ call array-new 1
+ store
+ line 70
+ pushCell RtObject.M2
+ push 2
+ call array-new 1
+ store
+ line 71
+ pushCell RtObject.M3
+ push 3
+ call array-new 1
+ store
+ line 72
+ pushGlobal cls-object
+ load
+ pushStr 7072696e744f6e3a
+ call st-symbol 1
+ pushCell RtObject.M1
+ load
+ call class-add-method! 3
+ pop
+ line 73
+ pushCell RtObject.Point
+ load
+ pushStr 78
+ call st-symbol 1
+ pushCell RtObject.M2
+ load
+ call class-add-method! 3
+ pop
+ line 74
+ push 0
+ ret 1
+end
+function RtObject>>sym: 1 76 79
+params s
+locals
+ line 78
+ loadLocal -1
+ call st-symbol 1
+ ret 1
+end
+function RtObject>>int: 1 80 82
+params v
+locals
+ line 81
+ loadLocal -1
+ call st-int 1
+ ret 1
+end
+function RtObject>>super: 1 83 86
+params c
+locals
+ line 85
+ loadLocal -1
+ call class-super 1
+ ret 1
+end
+function RtObject>>testTaggedIntegers 0 87 93
+params
+locals
+ line 88
+ push 5
+ call st-int 1
+ call int? 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 89
+ push -7
+ call st-int 1
+ call int-val 1
+ push -7
+ call Rt>>eq:to: 2
+ pop
+ line 90
+ pushGlobal st-nil
+ load
+ call int? 1
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 91
+ push 3
+ call st-int 1
+ call oop-class 1
+ pushGlobal cls-smallint
+ load
+ call Rt>>same:as: 2
+ pop
+ line 92
+ push 0
+ ret 1
+end
+function RtObject>>testNilTrueFalse 0 94 100
+params
+locals
+ line 95
+ pushGlobal st-nil
+ load
+ call oop-class 1
+ pushGlobal cls-undefined
+ load
+ call Rt>>same:as: 2
+ pop
+ line 96
+ pushGlobal st-true
+ load
+ call oop-class 1
+ pushGlobal cls-true
+ load
+ call Rt>>same:as: 2
+ pop
+ line 97
+ pushGlobal st-false
+ load
+ call oop-class 1
+ pushGlobal cls-false
+ load
+ call Rt>>same:as: 2
+ pop
+ line 98
+ pushGlobal st-true
+ load
+ pushGlobal st-false
+ load
+ call Rt>>differ:from: 2
+ pop
+ line 99
+ push 0
+ ret 1
+end
+function RtObject>>testHierarchyAndMetaclasses 0 101 124
+params
+locals si obj cl mc super:/c super:/c super:/c super:/c super:/c super:/c super:/c super:/c
+ alloc 12
+ line 103
+ pushGlobal cls-smallint
+ load
+ storeLocal 0
+ line 104
+ pushGlobal cls-object
+ load
+ storeLocal 1
+ line 105
+ pushGlobal cls-class
+ load
+ storeLocal 2
+ line 106
+ pushGlobal cls-metaclass
+ load
+ storeLocal 3
+ line 107
+ loadLocal 0
+ call class-super 1
+ storeLocal 6
+ loadLocal 6
+ call class-super 1
+ storeLocal 5
+ loadLocal 5
+ call class-super 1
+ storeLocal 4
+ loadLocal 4
+ call class-super 1
+ loadLocal 1
+ call Rt>>same:as: 2
+ pop
+ line 108
+ pushGlobal cls-symbol
+ load
+ storeLocal 7
+ loadLocal 7
+ call class-super 1
+ pushGlobal cls-string
+ load
+ call Rt>>same:as: 2
+ pop
+ line 109
+ loadLocal 1
+ call class-super 1
+ pushGlobal st-nil
+ load
+ call Rt>>same:as: 2
+ pop
+ line 110
+ pushGlobal cls-true
+ load
+ storeLocal 8
+ loadLocal 8
+ call class-super 1
+ pushGlobal cls-boolean
+ load
+ call Rt>>same:as: 2
+ pop
+ line 111
+ loadLocal 1
+ call oop-class 1
+ storeLocal 9
+ loadLocal 9
+ call class-super 1
+ loadLocal 2
+ call Rt>>same:as: 2
+ pop
+ line 112
+ loadLocal 0
+ call oop-class 1
+ storeLocal 10
+ loadLocal 10
+ call class-super 1
+ loadLocal 0
+ call class-super 1
+ call oop-class 1
+ call Rt>>same:as: 2
+ pop
+ line 113
+ loadLocal 0
+ call oop-class 1
+ call oop-class 1
+ loadLocal 3
+ call Rt>>same:as: 2
+ pop
+ line 114
+ loadLocal 3
+ call oop-class 1
+ call oop-class 1
+ loadLocal 3
+ call Rt>>same:as: 2
+ pop
+ line 115
+ loadLocal 2
+ call class-super 1
+ call class-name 1
+ pushStr 4265686176696f72
+ call st-str= 2
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 116
+ loadLocal 3
+ call class-super 1
+ loadLocal 2
+ call class-super 1
+ call Rt>>same:as: 2
+ pop
+ line 117
+ loadLocal 2
+ call class-super 1
+ storeLocal 11
+ loadLocal 11
+ call class-super 1
+ loadLocal 1
+ call Rt>>same:as: 2
+ pop
+ line 118
+ pushGlobal cls-symbol
+ load
+ call class-name 1
+ pushStr 53796d626f6c
+ call st-str= 2
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 119
+ pushGlobal st-true
+ load
+ pushGlobal cls-boolean
+ load
+ call kind-of? 2
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 120
+ pushGlobal st-true
+ load
+ loadLocal 1
+ call kind-of? 2
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 121
+ pushGlobal st-true
+ load
+ pushGlobal cls-false
+ load
+ call kind-of? 2
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 122
+ push 1
+ call st-int 1
+ loadLocal 1
+ call kind-of? 2
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 123
+ push 0
+ ret 1
+end
+function RtObject>>testSymbolsAndStrings 0 125 135
+params
+locals
+ line 126
+ pushStr 666f6f
+ call st-symbol 1
+ pushStr 666f6f
+ call st-symbol 1
+ call Rt>>same:as: 2
+ pop
+ line 127
+ pushStr 666f6f
+ call st-symbol 1
+ pushStr 626172
+ call st-symbol 1
+ call Rt>>differ:from: 2
+ pop
+ line 128
+ pushStr 78
+ call st-symbol 1
+ call oop-class 1
+ pushGlobal cls-symbol
+ load
+ call Rt>>same:as: 2
+ pop
+ line 129
+ pushStr 666f6f
+ call st-string 1
+ pushStr 666f6f
+ call st-string 1
+ call Rt>>differ:from: 2
+ pop
+ line 130
+ pushStr 68656c6c6f
+ call st-string 1
+ call oop-size 1
+ push 5
+ call Rt>>eq:to: 2
+ pop
+ line 131
+ pushStr 68656c6c6f
+ call st-string 1
+ pushStr 68656c6c6f
+ call st-str= 2
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 132
+ pushStr 68656c6c6f
+ call st-string 1
+ pushStr 68656c70
+ call st-str= 2
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 133
+ pushStr 616263
+ call st-string 1
+ call oop-fmt 1
+ pushGlobal fmt-bytes
+ load
+ call Rt>>eq:to: 2
+ pop
+ line 134
+ push 0
+ ret 1
+end
+function RtObject>>testArraysAndInstances 0 136 150
+params
+locals a s ba
+ alloc 3
+ line 138
+ push 3
+ call array-new 1
+ storeLocal 0
+ line 139
+ loadLocal 0
+ call oop-size 1
+ push 3
+ call Rt>>eq:to: 2
+ pop
+ line 140
+ loadLocal 0
+ push 2
+ call oop-at 2
+ pushGlobal st-nil
+ load
+ call Rt>>same:as: 2
+ pop
+ line 141
+ loadLocal 0
+ push 1
+ push 42
+ call st-int 1
+ call oop-at-put! 3
+ pop
+ line 142
+ loadLocal 0
+ push 1
+ call oop-at 2
+ call int-val 1
+ push 42
+ call Rt>>eq:to: 2
+ pop
+ line 143
+ pushGlobal cls-string
+ load
+ push 10
+ call new-sized 2
+ storeLocal 1
+ line 144
+ loadLocal 1
+ call oop-size 1
+ push 10
+ call Rt>>eq:to: 2
+ pop
+ line 145
+ loadLocal 1
+ push 9
+ call oop-byte-at 2
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 146
+ pushGlobal cls-bytearray
+ load
+ push 3
+ call new-sized 2
+ storeLocal 2
+ line 147
+ loadLocal 2
+ push 2
+ push 200
+ call oop-byte-at-put! 3
+ pop
+ line 148
+ loadLocal 2
+ push 2
+ call oop-byte-at 2
+ push 200
+ call Rt>>eq:to: 2
+ pop
+ line 149
+ push 0
+ ret 1
+end
+function RtObject>>testUserClasses 0 151 158
+params
+locals p
+ alloc 1
+ line 153
+ pushCell RtObject.Point
+ load
+ call new-instance 1
+ storeLocal 0
+ line 154
+ loadLocal 0
+ call oop-size 1
+ push 2
+ call Rt>>eq:to: 2
+ pop
+ line 155
+ loadLocal 0
+ call oop-class 1
+ pushCell RtObject.Point
+ load
+ call Rt>>same:as: 2
+ pop
+ line 156
+ loadLocal 0
+ push 0
+ call oop-at 2
+ pushGlobal st-nil
+ load
+ call Rt>>same:as: 2
+ pop
+ line 157
+ push 0
+ ret 1
+end
+function RtObject>>lookup:sel: 2 159 162
+params c s
+locals
+ line 161
+ loadLocal -2
+ loadLocal -1
+ call st-symbol 1
+ call lookup 2
+ ret 1
+end
+function RtObject>>testMethodsAndLookup 0 163 172
+params
+locals lookup:sel:/c lookup:sel:/c lookup:sel:/c lookup:sel:/c lookup:sel:/c lookup:sel:/c
+ alloc 6
+ line 164
+ pushCell RtObject.Point
+ load
+ storeLocal 0
+ loadLocal 0
+ pushStr 78
+ call st-symbol 1
+ call lookup 2
+ pushCell RtObject.M2
+ load
+ call Rt>>same:as: 2
+ pop
+ line 165
+ pushCell RtObject.Point
+ load
+ storeLocal 1
+ loadLocal 1
+ pushStr 7072696e744f6e3a
+ call st-symbol 1
+ call lookup 2
+ pushCell RtObject.M1
+ load
+ call Rt>>same:as: 2
+ pop
+ line 166
+ pushCell RtObject.Point
+ load
+ call oop-class 1
+ storeLocal 2
+ loadLocal 2
+ pushStr 78
+ call st-symbol 1
+ call lookup 2
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 167
+ pushCell RtObject.Point
+ load
+ storeLocal 3
+ loadLocal 3
+ pushStr 7a6f726b
+ call st-symbol 1
+ call lookup 2
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 168
+ pushCell RtObject.Point
+ load
+ pushStr 7072696e744f6e3a
+ call st-symbol 1
+ pushCell RtObject.M3
+ load
+ call class-add-method! 3
+ pop
+ line 169
+ pushCell RtObject.Point
+ load
+ storeLocal 4
+ loadLocal 4
+ pushStr 7072696e744f6e3a
+ call st-symbol 1
+ call lookup 2
+ pushCell RtObject.M3
+ load
+ call Rt>>same:as: 2
+ pop
+ line 170
+ pushGlobal cls-object
+ load
+ storeLocal 5
+ loadLocal 5
+ pushStr 7072696e744f6e3a
+ call st-symbol 1
+ call lookup 2
+ pushCell RtObject.M1
+ load
+ call Rt>>same:as: 2
+ pop
+ line 171
+ push 0
+ ret 1
+end
+function RtObject>>testTheMethodDictionaryGrows 0 173 184
+params
+locals i b sym:/s lookup:sel:/c lookup:sel:/c lookup:sel:/c
+ alloc 6
+ line 175
+ push 0
+ storeLocal 0
+ line 176
+ label 1
+ loadLocal 0
+ push 40
+ lt
+ jf 2
+ line 177
+ call sb-new 0
+ pushStr 6d
+ call sb-puts! 2
+ loadLocal 0
+ call sb-int! 2
+ storeLocal 1
+ line 178
+ pushCell RtObject.Point
+ load
+ loadLocal 1
+ call sb-str 1
+ storeLocal 2
+ loadLocal 2
+ call st-symbol 1
+ loadLocal 0
+ call st-int 1
+ call class-add-method! 3
+ pop
+ line 179
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ line 180
+ pushCell RtObject.Point
+ load
+ storeLocal 3
+ loadLocal 3
+ pushStr 6d3339
+ call st-symbol 1
+ call lookup 2
+ call int-val 1
+ push 39
+ call Rt>>eq:to: 2
+ pop
+ line 181
+ pushCell RtObject.Point
+ load
+ storeLocal 4
+ loadLocal 4
+ pushStr 6d30
+ call st-symbol 1
+ call lookup 2
+ call int-val 1
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 182
+ pushCell RtObject.Point
+ load
+ storeLocal 5
+ loadLocal 5
+ pushStr 78
+ call st-symbol 1
+ call lookup 2
+ pushCell RtObject.M2
+ load
+ call Rt>>same:as: 2
+ pop
+ line 183
+ push 0
+ ret 1
+end
+function rt-test! 0 185 201
+params
+locals k
+ alloc 1
+ line 188
+ call Rt>>requested 0
+ storeLocal 0
+ line 189
+ loadLocal 0
+ push 0
+ lt
+ jf 1
+ line 189
+ push 8
+ print
+ line 189
+ push 0
+ ret 1
+ label 1
+ label 2
+ line 190
+ call RtObject>>setUp 0
+ pop
+ line 191
+ loadLocal 0
+ jumpTable 8
+ jump 3
+ jump 4
+ jump 5
+ jump 6
+ jump 7
+ jump 8
+ jump 9
+ jump 10
+ label 12
+ line 199
+ trap 7
+ jump 11
+ label 3
+ line 192
+ call RtObject>>testTaggedIntegers 0
+ pop
+ jump 11
+ label 4
+ line 193
+ call RtObject>>testNilTrueFalse 0
+ pop
+ jump 11
+ label 5
+ line 194
+ call RtObject>>testHierarchyAndMetaclasses 0
+ pop
+ jump 11
+ label 6
+ line 195
+ call RtObject>>testSymbolsAndStrings 0
+ pop
+ jump 11
+ label 7
+ line 196
+ call RtObject>>testArraysAndInstances 0
+ pop
+ jump 11
+ label 8
+ line 197
+ call RtObject>>testUserClasses 0
+ pop
+ jump 11
+ label 9
+ line 198
+ call RtObject>>testMethodsAndLookup 0
+ pop
+ jump 11
+ label 10
+ line 199
+ call RtObject>>testTheMethodDictionaryGrows 0
+ pop
+ label 11
+ line 200
+ push 0
+ ret 1
+end

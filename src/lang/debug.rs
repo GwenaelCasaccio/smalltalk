@@ -4,7 +4,7 @@
 //! (entiers LEB128, chaînes préfixées par leur longueur) destiné à être relu par le programme
 //! lui-même (Lisp, puis Smalltalk par des miroirs).
 
-use super::ast::{FieldTy, Loc, StructDef, Ty};
+use super::types::{FieldTy, Loc, StructDef, Ty};
 use crate::Vm;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -419,18 +419,20 @@ impl Reader<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lang::{CompileOptions, Compiled, compile_named};
+    use crate::lang::{CompileOptions, Compiled, bootobj, link};
 
-    fn opts() -> CompileOptions {
-        CompileOptions {
-            heap_cells: 256,
-            prelude: false,
-            spare_globals: 0,
-        }
+    /// Programme `tests/vm/frames.st` : leaf (a b, local q) appelée par node (n, local m), trap 7.
+    fn frames() -> Compiled {
+        link::program(include_str!("../../tests/vm/frames.sysobj"), &CompileOptions::default()).unwrap()
     }
 
-    fn compiled(src: &str) -> Compiled {
-        compile_named(&[("prog.lisp", src)], &opts()).unwrap()
+    fn runtime() -> Compiled {
+        link::link(
+            bootobj::runtime_object(),
+            &("(pilote)", "(st-cli-main!)"),
+            &CompileOptions::default(),
+        )
+        .unwrap()
     }
 
     fn func<'a>(d: &'a DebugInfo, name: &str) -> &'a FunctionInfo {
@@ -438,175 +440,75 @@ mod tests {
     }
 
     #[test]
-    fn positions_do_not_change_the_code() {
-        let a = compiled("(define (f x) (let ((y (* x 2))) (while (< y 9) (set! y (+ y 1))) y)) (print (f 2))");
-        let b = compiled(
-            "; commentaire\n\n(define (f x)\n  (let ((y (* x 2)))\n    (while (< y 9)\n      (set! y (+ y 1)))\n    y))\n\n(print (f 2))\n",
-        );
-        assert_eq!(a.code, b.code);
-        assert_ne!(a.debug.lines, b.debug.lines);
-        // même code avec le prélude, plusieurs sources : compile_many et compile_named
-        let src = "(define (g) (strlen \"abc\")) (print (g))";
-        let many = crate::lang::compile_many(&[src], &CompileOptions::default()).unwrap();
-        let named = compile_named(&[("x.lisp", src)], &CompileOptions::default()).unwrap();
-        assert_eq!(many.code, named.code);
-        assert_eq!(named.debug.files[0].name, crate::lang::PRELUDE_NAME);
-        assert_eq!(named.debug.files[1].name, crate::lang::DEBUGLIB_NAME);
-        assert_eq!(named.debug.files[2].name, "x.lisp");
-    }
-
-    #[test]
     fn functions_lines_and_sources() {
-        let src = "(define (add a b)\n  (return (+ a b)))\n(define (f x)\n  (let ((t (add x 1)))\n    (print t)\n    t))\n(f 4)\n";
-        let c = compiled(src);
+        for c in [frames(), runtime()] {
+            let d = &c.debug;
+            assert_eq!(d.functions.len(), c.symbols.len());
+            for (f, (name, entry)) in d.functions.iter().zip(&c.symbols) {
+                assert_eq!((&f.name, f.entry), (name, *entry));
+                assert!(f.entry < f.end, "{}", f.name);
+            }
+            // fonctions contiguës, la dernière va jusqu'au bout du code
+            for w in d.functions.windows(2) {
+                assert_eq!(w[0].end, w[1].entry);
+            }
+            assert_eq!(d.functions.last().unwrap().end, c.code.len() as u64);
+            assert_eq!(d.function_at(c.code.len() as u64), None);
+        }
+        let c = frames();
         let d = &c.debug;
-        assert_eq!(d.functions.len(), c.symbols.len());
-        for (f, (name, entry)) in d.functions.iter().zip(&c.symbols) {
-            assert_eq!((&f.name, f.entry), (name, *entry));
-            assert!(f.entry < f.end);
+        let f = func(d, "leaf");
+        assert_eq!(f.params, ["a", "b"]);
+        assert_eq!(f.locals, ["q"]);
+        assert_eq!(d.function_at(f.entry), d.functions.iter().position(|g| g.name == "leaf"));
+        // la source de leaf : sa méthode dans le module (fichier de l'objet)
+        let src = d.source_of(d.function_at(f.entry).unwrap()).unwrap();
+        assert!(src.starts_with("  VmFrames class >> leaf: a with: b ["), "{src}");
+        assert!(src.trim_end().ends_with(']'), "{src}");
+        // chaque instruction notée de leaf est à une ligne de sa méthode
+        let (first, last) = (f.loc.line, f.end_line);
+        for ip in f.entry..f.end {
+            if let Some(l) = d.loc_at(ip) {
+                assert!((first..=last).contains(&l.line), "{ip} : {l:?}");
+            }
         }
-        // fonctions contiguës, la dernière va jusqu'au bout du code
-        for w in d.functions.windows(2) {
-            assert_eq!(w[0].end, w[1].entry);
-        }
-        assert_eq!(d.functions.last().unwrap().end, c.code.len() as u64);
-        let f = func(d, "f");
-        assert_eq!(f.params, ["x"]);
-        assert_eq!(f.locals, ["t"]);
-        assert_eq!((f.loc.line, f.end_line), (3, 6));
-        assert_eq!(
-            d.source_of(d.function_at(f.entry).unwrap()).unwrap(),
-            "(define (f x)\n  (let ((t (add x 1)))\n    (print t)\n    t))"
-        );
-        assert_eq!(func(d, "add").params, ["a", "b"]);
-        // chaque instruction de f est à une ligne de f (l'entrée : celle du define) ; l'appel à
-        // add est à la ligne 4
-        let lines: Vec<u32> = (f.entry..f.end).map(|ip| d.loc_at(ip).unwrap().line).collect();
-        assert!(lines.iter().all(|l| (3..=6).contains(l)), "{lines:?}");
-        assert_eq!(lines[0], 3);
-        let call = (f.entry..f.end)
-            .find(|&ip| matches!(c.code[ip as usize], crate::Instr::Call { .. }))
-            .unwrap();
-        assert_eq!(d.loc_at(call).map(|l| l.line), Some(4));
-        assert_eq!(d.describe(d.loc_at(call).unwrap()), "prog.lisp:4");
-        // le niveau principal : ligne 7 ; hors du code : rien
-        let main_call = (0..d.functions[0].end)
-            .rev()
-            .find(|&ip| matches!(c.code[ip as usize], crate::Instr::Call { .. }))
-            .unwrap();
-        assert_eq!(d.loc_at(main_call).map(|l| l.line), Some(7));
-        assert_eq!(d.function_at(c.code.len() as u64), None);
-    }
-
-    #[test]
-    fn globals_structs_and_dependencies() {
-        let src = "(struct pt x (y i32)) (struct seg (a pt) (b pt) (tag u8))
-                   (define k 10) (define v 1) (set! v 2)
-                   (let ((h 5)) (print h))
-                   (define (base n) (+ n k))
-                   (define (mid n) (* (base n) n))
-                   (define (top n) (mid (+ n 1)))
-                   (print (top 1))";
-        let c = compiled(src);
-        let d = &c.debug;
-        let names: Vec<(&str, bool, bool)> = d.globals.iter().map(|g| (g.name.as_str(), g.hidden, g.folded)).collect();
-        assert_eq!(names, [("k", false, true), ("v", false, false), ("h", true, false)]);
-        assert_eq!(d.globals.iter().map(|g| g.addr).collect::<Vec<_>>(), [0, 8, 16]);
-        let seg = d.structs.iter().find(|s| s.name == "seg").unwrap();
-        assert_eq!((seg.size, seg.align), (40, 8));
-        assert_eq!(
-            seg.fields,
-            [
-                ("a".into(), 0, FieldTy::Struct("pt".into())),
-                ("b".into(), 16, FieldTy::Struct("pt".into())),
-                ("tag".into(), 32, FieldTy::Prim(Ty::U8))
-            ]
-        );
-        assert_eq!(d.structs[0].fields[1], ("y".into(), 8, FieldTy::Prim(Ty::I32)));
-        // inlining transitif : top a recopié mid, qui avait recopié base (qui avait plié k)
-        let ix = |n: &str| d.functions.iter().position(|f| f.name == n).unwrap();
-        assert_eq!(func(d, "mid").inlined, [ix("base")]);
-        let mut top = func(d, "top").inlined.clone();
-        top.sort();
-        let mut want = vec![ix("base"), ix("mid")];
-        want.sort();
-        assert_eq!(top, want);
-        for f in ["base", "mid", "top"] {
-            assert_eq!(func(d, f).folded, [0], "{f}");
-        }
-        // locaux ajoutés par l'inlining : nommés d'après l'appelé (n lu deux fois par mid : un local)
-        assert!(
-            func(d, "top").locals.iter().any(|l| l == "mid/arg:n"),
-            "{:?}",
-            func(d, "top").locals
-        );
     }
 
     #[test]
     fn frames_show_parameters_and_locals() {
-        let src = "(define (leaf a b)\n  (let ((q (+ a b)))\n    (trap 7)\n    (return q)))\n(define (node n)\n  (let ((m (* n 3)))\n    (return (leaf n m))))\n(node 5)\n";
-        let c = compiled(src);
+        let c = frames();
         let mut vm = c.vm(4096).unwrap();
         assert_eq!(vm.run(), Err(crate::VmError::Trap(7)));
         let fr = c.debug.frames(&vm);
-        assert_eq!(fr.len(), 3);
+        // leaf, node, main!, puis le niveau principal du lieur
         let d = &c.debug;
+        let names: Vec<&str> = fr
+            .iter()
+            .map(|f| f.function.map_or("?", |i| d.functions[i].name.as_str()))
+            .collect();
+        assert_eq!(&names[..3], ["leaf", "node", "main!"]);
         assert_eq!(d.functions[fr[0].function.unwrap()].name, "leaf");
         assert_eq!(fr[0].vars, [("a".into(), Some(5)), ("b".into(), Some(15)), ("q".into(), Some(20))]);
-        assert_eq!(fr[0].loc.map(|l| l.line), Some(3));
+        assert_eq!(d.functions[fr[1].function.unwrap()].name, "node");
         assert_eq!(fr[1].vars, [("n".into(), Some(5)), ("m".into(), Some(15))]);
-        assert_eq!(fr[1].loc.map(|l| l.line), Some(7));
-        assert_eq!(fr[2].function, Some(0));
         assert!(d.frame_line(&fr[0]).starts_with("leaf+"), "{}", d.frame_line(&fr[0]));
-        assert!(
-            d.frame_line(&fr[0]).ends_with("(prog.lisp:3) a=5 b=15 q=20"),
-            "{}",
-            d.frame_line(&fr[0])
-        );
-        assert_eq!(c.detailed_backtrace(&vm).len(), 3);
-    }
-
-    #[test]
-    fn locals_not_yet_reserved_have_no_value() {
-        // erreur dans un argument, avant l'appel : le cadre appelé n'existe pas encore ; erreur
-        // pendant le calcul d'un local : les cases réservées sont lisibles
-        let c = compiled("(define (f x)\n  (let ((a (/ x 0)) (b 2))\n    (return (+ a b))))\n(f 1)\n");
-        let mut vm = c.vm(4096).unwrap();
-        assert_eq!(vm.run(), Err(crate::VmError::DivByZero));
-        let fr = c.debug.frames(&vm);
-        assert_eq!(fr[0].vars[0], ("x".into(), Some(1)));
-        assert_eq!(fr[0].vars.len(), 3);
-        // au plus FRAME_VARS variables affichées
-        let many: Vec<String> = (0..20).map(|i| format!("(v{i} {i})")).collect();
-        let c = compiled(&format!(
-            "(define (g)\n  (let ({})\n    (trap 1)\n    (return 0)))\n(g)\n",
-            many.join(" ")
-        ));
-        let mut vm = c.vm(4096).unwrap();
-        assert!(vm.run().is_err());
-        let line = c.debug.frame_line(&c.debug.frames(&vm)[0]);
-        assert!(line.ends_with("v15=15 …(+4)"), "{line}");
+        assert!(d.frame_line(&fr[0]).ends_with("a=5 b=15 q=20"), "{}", d.frame_line(&fr[0]));
+        assert_eq!(c.detailed_backtrace(&vm).len(), fr.len());
     }
 
     #[test]
     fn encoding_round_trips_and_rejects_bad_data() {
-        let c = compile_named(
-            &[
-                ("a.lisp", "(struct s (x u16) (y i8)) (define (f p) (s-x p)) (print 1)"),
-                ("b.lisp", "(let ((z 1)) (print z))"),
-            ],
-            &CompileOptions::default(),
-        )
-        .unwrap();
-        let bytes = c.debug.encode();
-        assert_eq!(DebugInfo::decode(&bytes).unwrap(), c.debug);
-        assert!(DebugInfo::decode(b"nope").is_err());
-        for cut in [7, bytes.len() / 2, bytes.len() - 1] {
-            assert!(DebugInfo::decode(&bytes[..cut]).is_err(), "{cut}");
+        for c in [frames(), runtime()] {
+            let bytes = c.debug.encode();
+            assert_eq!(DebugInfo::decode(&bytes).unwrap(), c.debug);
+            assert!(DebugInfo::decode(b"nope").is_err());
+            for cut in [7, bytes.len() / 2, bytes.len() - 1] {
+                assert!(DebugInfo::decode(&bytes[..cut]).is_err(), "{cut}");
+            }
+            let mut longer = bytes.clone();
+            longer.push(0);
+            assert_eq!(DebugInfo::decode(&longer), Err("trailing bytes".into()));
         }
-        let mut longer = bytes.clone();
-        longer.push(0);
-        assert_eq!(DebugInfo::decode(&longer), Err("trailing bytes".into()));
         // un compte énorme est refusé sans allouer
         let mut huge = b"LDBG1\n".to_vec();
         huge.extend([0xff, 0xff, 0xff, 0xff, 0x0f]);

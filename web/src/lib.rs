@@ -161,10 +161,7 @@ pub unsafe extern "C" fn web_boot(cols: u32, rows: u32, mode: u32, heap_mb: u32,
 /// octets : le même dans le Worker de la page et dans ceux des conteneurs (un instantané ne se
 /// reprend que dans le même programme).
 fn compile_program(heap: u64) -> Result<vm::lang::Compiled, String> {
-    let runtime: Vec<(String, &str)> = RUNTIME.iter().map(|(n, s)| (format!("st/{n}"), *s)).collect();
-    let driver = "(st-cli-main!)\n";
-    let mut srcs: Vec<(&str, &str)> = runtime.iter().map(|(n, s)| (n.as_str(), *s)).collect();
-    srcs.push(("(pilote)", driver));
+    let driver = ("(pilote)", "(st-cli-main!)\n");
     // mémoire Lisp, en cellules : les deux blocs du tas Smalltalk (om-init!, réservés à la taille
     // maximale du tas, `heap_max_bytes`, comme la CLI avec --heap-max ; l'ancien tas part de `heap`
     // et grandit) et 32 Mo pour le reste (runtime, unités Lisp, piece tables de l'éditeur ; ≈ 8 Mo
@@ -172,10 +169,9 @@ fn compile_program(heap: u64) -> Result<vm::lang::Compiled, String> {
     // seules les pages écrites comptent, la réserve ne coûte rien.
     let opts = CompileOptions {
         heap_cells: (2 * heap_max_bytes(heap) + (32 << 20)) / 8,
-        prelude: true,
         spare_globals: 1024,
     };
-    compile_runtime(&srcs, &opts).map_err(|e| e.to_string())
+    compile_runtime(&driver, &opts).map_err(|e| e.to_string())
 }
 
 fn heap_bytes(heap_mb: u32) -> u64 {
@@ -222,7 +218,7 @@ fn boot(cols: u32, rows: u32, mode: u32, heap_mb: u32, image: Option<Vec<u8>>) -
         boot.push(s.clone().into_bytes());
     }
     let compiled = compile_program(heap)?;
-    let mut vm = compiled.runtime_vm(1 << 16).map_err(|e| e.to_string())?;
+    let mut vm = compiled.vm(1 << 16).map_err(|e| e.to_string())?;
     // empreinte de l'image (comme la CLI st, sans le mode ni la taille du terminal : l'image est
     // prise avant) : code, réglages, noyau
     let code: Vec<u8> = compiled.code.iter().flat_map(|i| i.encode()).flat_map(u64::to_le_bytes).collect();
@@ -535,9 +531,7 @@ thread_local! {
 }
 
 fn fresh_child(heap_mb: u32) -> Result<Vm, String> {
-    let mut vm = compile_program(heap_bytes(heap_mb))?
-        .runtime_vm(1 << 16)
-        .map_err(|e| e.to_string())?;
+    let mut vm = compile_program(heap_bytes(heap_mb))?.vm(1 << 16).map_err(|e| e.to_string())?;
     // objet du noyau, comme pour la VM de la page : un conteneur démarré à vide (noyau réduit du bac
     // à sable) charge ses fichiers depuis lui (le runtime n'a plus de compilateur écrit en Lisp
     // depuis l'étape 10h-6 de l'épique #299)

@@ -1513,3 +1513,39 @@ Les programmes des VM enfants ne se lancent pas seuls dans le corpus (`vmprog::C
 **Vérification** : les 26 tests des trois fichiers passent en local, avec les mêmes sorties attendues que les tests Lisp, parts du processeur comprises.
 
 Plus aucun test de la VM ne compile de Lisp. Restent les tests du langage lui-même (`tests/lang*.rs`, `lc.rs`, `lisptest`) et `runtime_programs` (`tests/st/*.lisp`), qui partent ou sont portés en 10i-3d.
+
+## Étape 10i-3d : retrait du langage Lisp
+
+Le langage Lisp quitte le dépôt (décision du 2026-12-20 ; « retire tout et réécris en smalltalk ») :
+- `src/lang` perd le lecteur, les macros, l'analyse, l'optimiseur, le générateur, le compilateur incrémental, le lint, le débogueur Lisp, le prélude (`stdlib.lisp`, `debug.lisp`, `test.lisp`) et le compilateur Lisp écrit en Lisp (`lc/`) ;
+- restent le lieur (`link.rs`), l'objet de l'amorçage (`bootobj.rs`), les métadonnées (`metadata.rs`, `debug.rs`) et `Compiled` ; les types partagés (`Ty`, `Loc`, `StructDef`…) passent dans `types.rs` ;
+- le binaire `lisp` et sa cible de fuzz sont retirés, ainsi que `st/*.lisp` (39 fichiers : `build.rs` n'embarque plus que le noyau, le runtime vient de son objet) et `ST_BOOT_LINK` ;
+- `CompileOptions` perd `prelude` ; `compile_runtime` ne prend plus que le pilote ; `Compiled::runtime_vm` devient `vm` ;
+- la VM ne sert plus de débogué Lisp (`DBG_OPEN`, `DBG_COMMAND`, `DBG_CLOSE` rendent `ENOSYS`).
+
+**Tests retirés** : `tests/lang` (programmes golden), `lang.rs`, `lang_golden.rs`, `golden.rs`, `lc.rs`, `lint.rs`, `lisptest/`, et dans `tests/smalltalk.rs` `runtime_programs` et `object_link_matches_lisp_link`. Ils testaient le langage, qui n'existe plus.
+
+**Tests du runtime réécrits** : `tests/st/*.lisp` devient `tests/st/*.st`, 14 modules du Smalltalk système, 74 tests :
+- modèle objet, flottants immédiats, bytecodes, interpréteur, primitives ;
+- GC (mineure, complète, incrémentale, limites, aléatoire, doubles) ;
+- statistiques des opcodes, changement de forme, caches.
+
+Chaque test est une méthode de classe `test…`. La bibliothèque `tests/st/lib/rt.st` fournit les vérifications. `tests/st/regen.sh` compile contre le runtime ; `runtime_tests` lie et lance chaque test dans une VM neuve ; `runtime_tests_are_fixed_points` vérifie les objets. Un écart volontaire (38 contre 39) donne bien « trap 7, sortie [39, 38] ».
+
+Ne sont pas portés :
+- `60-lexer`, `62-parser`, `70-codegen` : le compilateur Smalltalk en Lisp n'est plus dans le runtime, et `84-st*.st` a ses suites ;
+- `49-irq` : il compilait du Smalltalk par ce compilateur ; couvert par `tests/stl/70-interrupt.st` et `71-err-interrupt` ;
+- `31-err-dnu` : programme à erreur attendue, couvert par les programmes `.err` de `tests/stl`.
+
+**Autres tests** :
+- les tests des métadonnées de débogage (`src/lang/debug.rs`) passent sur le programme `tests/vm/frames.st` et sur le runtime lié ;
+- le test du lieur comparé au compilateur Lisp devient un test de déterminisme ;
+- `image_contract_matches_its_version` lit les racines dans `SysRtGc class >> rootsMap:`.
+
+**Faits des points sûrs** : `st/kernel/99-xsystemfacts.st` était écrit par l'analyse du lint (`the_gc_facts_of_the_runtime_are_up_to_date`, `tests/lint.rs`). Ce fichier devient la référence, tenue à jour avec les modules dans le même changement. Les dériver des modules eux-mêmes reste à faire.
+
+**Outillage** :
+- `bench/handlers.sh` compte les instructions de chaque fonction dans `st/boot/runtime.sysobj` ;
+- `bench/image-inventory.sh` compte globales, fonctions et racines dans l'objet et les modules ;
+- les workflows ne lancent plus les tests Lisp ni le binaire `lisp` ; le job du JIT synchrone et celui sans JIT passent sur `programs` et `vmprograms` ;
+- `variantes.yml` se déclenche sur les modules du runtime et son objet.

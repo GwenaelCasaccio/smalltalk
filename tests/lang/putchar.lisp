@@ -1,5 +1,0 @@
-(put-str "Bonjour !")
-(putchar 10)
-(print 42)
-(putchar #\Z)
-(putchar 10)

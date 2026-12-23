@@ -1,0 +1,717 @@
+module cache
+source 5026
+"Bibliothèque des tests du runtime (tests/st, épique #299, étape 10i-3d) : mise devant un test dont
+ la première ligne est avec rt entre guillemets doubles. Un écart écrit les deux valeurs (Sys print:)
+ puis arrête la VM (trap 7) : le harnais montre la sortie et la pile d'appels."
+SysModule subclass: Rt [
+  "a = b"
+  Rt class >> eq: a to: b [
+    a = b ifFalse: [Sys print: a. Sys print: b. Sys trap: 7].
+    ^0
+  ]
+  "a ~= b"
+  Rt class >> ne: a to: b [
+    a = b ifTrue: [Sys print: a. Sys trap: 7].
+    ^0
+  ]
+  "même objet"
+  Rt class >> same: a as: b [
+    <args: #('Oop' 'Oop')>
+    a = b ifFalse: [Sys print: (a as: 'Word'). Sys print: (b as: 'Word'). Sys trap: 7].
+    ^0
+  ]
+  "objets différents"
+  Rt class >> differ: a from: b [
+    <args: #('Oop' 'Oop')>
+    a = b ifTrue: [Sys print: (a as: 'Word'). Sys trap: 7].
+    ^0
+  ]
+  "c vrai (non nul)"
+  Rt class >> true: c [
+    c = 0 ifTrue: [Sys trap: 7].
+    ^0
+  ]
+  "c faux (nul)"
+  Rt class >> false: c [
+    c = 0 ifFalse: [Sys print: c. Sys trap: 7].
+    ^0
+  ]
+  "numéro du test demandé (élément de démarrage 0, en décimal), ou -1 : le lanceur demande alors le
+   nombre de tests"
+  Rt class >> requested [
+    | buf n v i |
+    buf := Memory spareBase.
+    Memory u8At: buf put: $0.
+    n := Sys op: 60 p1: buf l1: 1 p2: 0 l2: 0.
+    n < 0 ifTrue: [^-1].
+    Sys op: 21 p1: buf l1: n p2: 0 l2: 0.
+    v := 0.
+    i := 0.
+    [i < n] whileTrue: [v := v * 10 + ((Memory u8At: buf + i) - $0). i := i + 1].
+    ^v
+  ]
+]
+"avec rt"
+"Cache global de méthodes : héritage, échec, polymorphisme, invalidation et vidage"
+SysModule subclass: RtCache [
+  <global: #Animal type: 'Oop'>
+  <global: #Dog type: 'Oop'>
+  <global: #MSpeak type: 'Oop'>
+  <global: #MEat type: 'Oop'>
+  <global: #MBark type: 'Oop'>
+  <transients: #(#Animal #Dog #MSpeak #MEat #MBark)>
+  Animal := 0.
+  Dog := 0.
+  MSpeak := 0.
+  MEat := 0.
+  MBark := 0.
+  "préparation : deux classes, quelques méthodes"
+  RtCache class >> setUp [
+    Lisp call: 'om-init!' with: 65536.
+    Animal := Lisp call: 'make-class' with: 'Animal' with: (Lisp at: 'cls-object') with: (Lisp at: 'fmt-ptr') with: 0.
+    Dog := Lisp call: 'make-class' with: 'Dog' with: Animal with: (Lisp at: 'fmt-ptr') with: 0.
+    MSpeak := Lisp call: 'array-new' with: 1.
+    MEat := Lisp call: 'array-new' with: 2.
+    MBark := Lisp call: 'array-new' with: 3.
+    Lisp call: 'class-add-method!' with: Animal with: (self sym: 'speak') with: MSpeak.
+    Lisp call: 'class-add-method!' with: Animal with: (self sym: 'eat') with: MEat.
+    Lisp call: 'class-add-method!' with: Dog with: (self sym: 'bark') with: MBark.
+    ^0
+  ]
+  RtCache class >> sym: s [
+    <returns: 'Oop'>
+    ^Lisp call: 'st-symbol' with: s
+  ]
+  RtCache class >> lookup: c sel: s [
+    <args: #('Oop' 'Word') returns: 'Oop'>
+    ^Lisp call: 'lookup' with: c with: (self sym: s)
+  ]
+  RtCache class >> testLookupInherits [
+    Rt same: (self lookup: Dog sel: 'speak') as: MSpeak.
+    Rt same: (self lookup: Dog sel: 'eat') as: MEat.
+    Rt same: (self lookup: Dog sel: 'bark') as: MBark.
+    "deuxième lookup identique (dans le cache)"
+    Rt same: (self lookup: Dog sel: 'speak') as: MSpeak.
+    Rt same: (self lookup: Dog sel: 'bark') as: MBark.
+    ^0
+  ]
+  "échec : sélecteur inconnu"
+  RtCache class >> testMiss [
+    Rt eq: ((self lookup: Dog sel: 'fly') as: 'Word') to: 0.
+    ^0
+  ]
+  "polymorphisme : même sélecteur, classes différentes"
+  RtCache class >> testPolymorphism [
+    | cat mPurr r |
+    r := Lisp call: 'root-add!' with: (Lisp call: 'array-new' with: 4).
+    cat := Lisp call: 'make-class' with: 'Cat' with: Animal with: (Lisp at: 'fmt-ptr') with: 0.
+    mPurr := Lisp call: 'root-get' with: r.
+    Lisp call: 'class-add-method!' with: cat with: (self sym: 'bark') with: mPurr.
+    Rt same: (self lookup: cat sel: 'bark') as: mPurr.
+    Rt same: (self lookup: Dog sel: 'bark') as: MBark.
+    Rt same: (self lookup: cat sel: 'speak') as: MSpeak.
+    ^0
+  ]
+  "invalidation : ajouter une méthode vide le cache ; après un vidage explicite, lookup refonctionne"
+  RtCache class >> testInvalidationAndFlush [
+    | mSpeak2 |
+    mSpeak2 := Lisp call: 'array-new' with: 5.
+    Rt same: (self lookup: Dog sel: 'speak') as: MSpeak.
+    "Dog hérite speak d'Animal ; on la redéfinit"
+    Lisp call: 'class-add-method!' with: Dog with: (self sym: 'speak') with: mSpeak2.
+    Rt same: (self lookup: Dog sel: 'speak') as: mSpeak2.
+    "Animal garde sa propre version"
+    Rt same: (self lookup: Animal sel: 'speak') as: MSpeak.
+    Lisp call: 'mc-flush!'.
+    Rt same: (self lookup: Dog sel: 'bark') as: MBark.
+    Rt same: (self lookup: Dog sel: 'speak') as: mSpeak2.
+    ^0
+  ]
+  RtCache class >> main [
+    <lisp: 'rt-test!'>
+    | k |
+    k := Rt requested.
+    k < 0 ifTrue: [Sys print: 4. ^0].
+    self setUp.
+    k caseOf: {
+      [0] -> [self testLookupInherits].
+      [1] -> [self testMiss].
+      [2] -> [self testPolymorphism].
+      [3] -> [self testInvalidationAndFlush]} otherwise: [Sys trap: 7].
+    ^0
+  ]
+]
+
+global RtCache.Animal 0
+global RtCache.Dog 0
+global RtCache.MBark 0
+global RtCache.MEat 0
+global RtCache.MSpeak 0
+function Rt>>eq:to: 2 6 9
+params a b
+locals
+ line 7
+ loadLocal -2
+ loadLocal -1
+ eq
+ jt 1
+ line 7
+ loadLocal -2
+ print
+ line 7
+ loadLocal -1
+ print
+ line 7
+ trap 7
+ label 1
+ label 2
+ line 8
+ push 0
+ ret 1
+end
+function Rt>>ne:to: 2 11 14
+params a b
+locals
+ line 12
+ loadLocal -2
+ loadLocal -1
+ eq
+ jf 1
+ line 12
+ loadLocal -2
+ print
+ line 12
+ trap 7
+ label 1
+ label 2
+ line 13
+ push 0
+ ret 1
+end
+function Rt>>same:as: 2 16 20
+params a b
+locals
+ line 18
+ loadLocal -2
+ loadLocal -1
+ eq
+ jt 1
+ line 18
+ loadLocal -2
+ print
+ line 18
+ loadLocal -1
+ print
+ line 18
+ trap 7
+ label 1
+ label 2
+ line 19
+ push 0
+ ret 1
+end
+function Rt>>differ:from: 2 22 26
+params a b
+locals
+ line 24
+ loadLocal -2
+ loadLocal -1
+ eq
+ jf 1
+ line 24
+ loadLocal -2
+ print
+ line 24
+ trap 7
+ label 1
+ label 2
+ line 25
+ push 0
+ ret 1
+end
+function Rt>>true: 1 28 31
+params c
+locals
+ line 29
+ loadLocal -1
+ push 0
+ eq
+ jf 1
+ line 29
+ trap 7
+ label 1
+ label 2
+ line 30
+ push 0
+ ret 1
+end
+function Rt>>false: 1 33 36
+params c
+locals
+ line 34
+ loadLocal -1
+ push 0
+ eq
+ jt 1
+ line 34
+ loadLocal -1
+ print
+ line 34
+ trap 7
+ label 1
+ label 2
+ line 35
+ push 0
+ ret 1
+end
+function Rt>>requested 0 39 50
+params
+locals buf n v i
+ alloc 4
+ line 41
+ pushHeap spareBase
+ storeLocal 0
+ line 42
+ loadLocal 0
+ push 48
+ store8
+ line 43
+ loadLocal 0
+ push 1
+ push 0
+ push 0
+ push 60
+ sys
+ storeLocal 1
+ line 44
+ loadLocal 1
+ push 0
+ lt
+ jf 1
+ line 44
+ push -1
+ ret 1
+ label 1
+ label 2
+ line 45
+ loadLocal 0
+ loadLocal 1
+ push 0
+ push 0
+ push 21
+ sys
+ pop
+ line 46
+ push 0
+ storeLocal 2
+ line 47
+ push 0
+ storeLocal 3
+ line 48
+ label 3
+ loadLocal 3
+ loadLocal 1
+ lt
+ jf 4
+ line 48
+ loadLocal 2
+ push 10
+ mul
+ loadLocal 0
+ loadLocal 3
+ add
+ load8
+ push 48
+ sub
+ add
+ storeLocal 2
+ line 48
+ loadLocal 3
+ push 1
+ add
+ storeLocal 3
+ jump 3
+ label 4
+ line 49
+ loadLocal 2
+ ret 1
+end
+function RtCache>>setUp 0 67 78
+params
+locals
+ line 68
+ push 65536
+ call om-init! 1
+ pop
+ line 69
+ pushCell RtCache.Animal
+ pushStr 416e696d616c
+ pushGlobal cls-object
+ load
+ pushGlobal fmt-ptr
+ load
+ push 0
+ call make-class 4
+ store
+ line 70
+ pushCell RtCache.Dog
+ pushStr 446f67
+ pushCell RtCache.Animal
+ load
+ pushGlobal fmt-ptr
+ load
+ push 0
+ call make-class 4
+ store
+ line 71
+ pushCell RtCache.MSpeak
+ push 1
+ call array-new 1
+ store
+ line 72
+ pushCell RtCache.MEat
+ push 2
+ call array-new 1
+ store
+ line 73
+ pushCell RtCache.MBark
+ push 3
+ call array-new 1
+ store
+ line 74
+ pushCell RtCache.Animal
+ load
+ pushStr 737065616b
+ call st-symbol 1
+ pushCell RtCache.MSpeak
+ load
+ call class-add-method! 3
+ pop
+ line 75
+ pushCell RtCache.Animal
+ load
+ pushStr 656174
+ call st-symbol 1
+ pushCell RtCache.MEat
+ load
+ call class-add-method! 3
+ pop
+ line 76
+ pushCell RtCache.Dog
+ load
+ pushStr 6261726b
+ call st-symbol 1
+ pushCell RtCache.MBark
+ load
+ call class-add-method! 3
+ pop
+ line 77
+ push 0
+ ret 1
+end
+function RtCache>>sym: 1 79 82
+params s
+locals
+ line 81
+ loadLocal -1
+ call st-symbol 1
+ ret 1
+end
+function RtCache>>lookup:sel: 2 83 86
+params c s
+locals
+ line 85
+ loadLocal -2
+ loadLocal -1
+ call st-symbol 1
+ call lookup 2
+ ret 1
+end
+function RtCache>>testLookupInherits 0 87 95
+params
+locals lookup:sel:/c lookup:sel:/c lookup:sel:/c lookup:sel:/c lookup:sel:/c
+ alloc 5
+ line 88
+ pushCell RtCache.Dog
+ load
+ storeLocal 0
+ loadLocal 0
+ pushStr 737065616b
+ call st-symbol 1
+ call lookup 2
+ pushCell RtCache.MSpeak
+ load
+ call Rt>>same:as: 2
+ pop
+ line 89
+ pushCell RtCache.Dog
+ load
+ storeLocal 1
+ loadLocal 1
+ pushStr 656174
+ call st-symbol 1
+ call lookup 2
+ pushCell RtCache.MEat
+ load
+ call Rt>>same:as: 2
+ pop
+ line 90
+ pushCell RtCache.Dog
+ load
+ storeLocal 2
+ loadLocal 2
+ pushStr 6261726b
+ call st-symbol 1
+ call lookup 2
+ pushCell RtCache.MBark
+ load
+ call Rt>>same:as: 2
+ pop
+ line 92
+ pushCell RtCache.Dog
+ load
+ storeLocal 3
+ loadLocal 3
+ pushStr 737065616b
+ call st-symbol 1
+ call lookup 2
+ pushCell RtCache.MSpeak
+ load
+ call Rt>>same:as: 2
+ pop
+ line 93
+ pushCell RtCache.Dog
+ load
+ storeLocal 4
+ loadLocal 4
+ pushStr 6261726b
+ call st-symbol 1
+ call lookup 2
+ pushCell RtCache.MBark
+ load
+ call Rt>>same:as: 2
+ pop
+ line 94
+ push 0
+ ret 1
+end
+function RtCache>>testMiss 0 97 100
+params
+locals lookup:sel:/c
+ alloc 1
+ line 98
+ pushCell RtCache.Dog
+ load
+ storeLocal 0
+ loadLocal 0
+ pushStr 666c79
+ call st-symbol 1
+ call lookup 2
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 99
+ push 0
+ ret 1
+end
+function RtCache>>testPolymorphism 0 102 112
+params
+locals cat mPurr r lookup:sel:/c
+ alloc 4
+ line 104
+ push 4
+ call array-new 1
+ call root-add! 1
+ storeLocal 2
+ line 105
+ pushStr 436174
+ pushCell RtCache.Animal
+ load
+ pushGlobal fmt-ptr
+ load
+ push 0
+ call make-class 4
+ storeLocal 0
+ line 106
+ loadLocal 2
+ call root-get 1
+ storeLocal 1
+ line 107
+ loadLocal 0
+ pushStr 6261726b
+ call st-symbol 1
+ loadLocal 1
+ call class-add-method! 3
+ pop
+ line 108
+ loadLocal 0
+ pushStr 6261726b
+ call st-symbol 1
+ call lookup 2
+ loadLocal 1
+ call Rt>>same:as: 2
+ pop
+ line 109
+ pushCell RtCache.Dog
+ load
+ storeLocal 3
+ loadLocal 3
+ pushStr 6261726b
+ call st-symbol 1
+ call lookup 2
+ pushCell RtCache.MBark
+ load
+ call Rt>>same:as: 2
+ pop
+ line 110
+ loadLocal 0
+ pushStr 737065616b
+ call st-symbol 1
+ call lookup 2
+ pushCell RtCache.MSpeak
+ load
+ call Rt>>same:as: 2
+ pop
+ line 111
+ push 0
+ ret 1
+end
+function RtCache>>testInvalidationAndFlush 0 114 127
+params
+locals mSpeak2 lookup:sel:/c lookup:sel:/c lookup:sel:/c lookup:sel:/c lookup:sel:/c
+ alloc 6
+ line 116
+ push 5
+ call array-new 1
+ storeLocal 0
+ line 117
+ pushCell RtCache.Dog
+ load
+ storeLocal 1
+ loadLocal 1
+ pushStr 737065616b
+ call st-symbol 1
+ call lookup 2
+ pushCell RtCache.MSpeak
+ load
+ call Rt>>same:as: 2
+ pop
+ line 119
+ pushCell RtCache.Dog
+ load
+ pushStr 737065616b
+ call st-symbol 1
+ loadLocal 0
+ call class-add-method! 3
+ pop
+ line 120
+ pushCell RtCache.Dog
+ load
+ storeLocal 2
+ loadLocal 2
+ pushStr 737065616b
+ call st-symbol 1
+ call lookup 2
+ loadLocal 0
+ call Rt>>same:as: 2
+ pop
+ line 122
+ pushCell RtCache.Animal
+ load
+ storeLocal 3
+ loadLocal 3
+ pushStr 737065616b
+ call st-symbol 1
+ call lookup 2
+ pushCell RtCache.MSpeak
+ load
+ call Rt>>same:as: 2
+ pop
+ line 123
+ call mc-flush! 0
+ pop
+ line 124
+ pushCell RtCache.Dog
+ load
+ storeLocal 4
+ loadLocal 4
+ pushStr 6261726b
+ call st-symbol 1
+ call lookup 2
+ pushCell RtCache.MBark
+ load
+ call Rt>>same:as: 2
+ pop
+ line 125
+ pushCell RtCache.Dog
+ load
+ storeLocal 5
+ loadLocal 5
+ pushStr 737065616b
+ call st-symbol 1
+ call lookup 2
+ loadLocal 0
+ call Rt>>same:as: 2
+ pop
+ line 126
+ push 0
+ ret 1
+end
+function rt-test! 0 128 140
+params
+locals k
+ alloc 1
+ line 131
+ call Rt>>requested 0
+ storeLocal 0
+ line 132
+ loadLocal 0
+ push 0
+ lt
+ jf 1
+ line 132
+ push 4
+ print
+ line 132
+ push 0
+ ret 1
+ label 1
+ label 2
+ line 133
+ call RtCache>>setUp 0
+ pop
+ line 134
+ loadLocal 0
+ jumpTable 4
+ jump 3
+ jump 4
+ jump 5
+ jump 6
+ label 8
+ line 138
+ trap 7
+ jump 7
+ label 3
+ line 135
+ call RtCache>>testLookupInherits 0
+ pop
+ jump 7
+ label 4
+ line 136
+ call RtCache>>testMiss 0
+ pop
+ jump 7
+ label 5
+ line 137
+ call RtCache>>testPolymorphism 0
+ pop
+ jump 7
+ label 6
+ line 138
+ call RtCache>>testInvalidationAndFlush 0
+ pop
+ label 7
+ line 139
+ push 0
+ ret 1
+end

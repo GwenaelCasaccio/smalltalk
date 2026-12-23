@@ -1,0 +1,69 @@
+sysobj 2
+module frames
+source 526
+"Métadonnées de débogage (src/lang/debug.rs) : la VM s'arrête (trap 7) dans leaf, appelée par
+ node ; les cadres montrent les paramètres et les locaux"
+SysModule subclass: VmFrames [
+  VmFrames class >> leaf: a with: b [
+    <lisp: 'leaf'>
+    <noinline>
+    | q |
+    q := a + b.
+    Sys trap: 7.
+    ^q
+  ]
+  VmFrames class >> node: n [
+    <lisp: 'node'>
+    <noinline>
+    | m |
+    m := n * 3.
+    ^self leaf: n with: m
+  ]
+  VmFrames class >> main [
+    <lisp: 'main!'>
+    Sys print: (self node: 5).
+    ^0
+  ]
+]
+
+function leaf 2 4 11
+params a b
+locals q
+ alloc 1
+ line 8
+ loadLocal -2
+ loadLocal -1
+ add
+ storeLocal 0
+ line 9
+ trap 7
+ line 10
+ loadLocal 0
+ ret 1
+end
+function node 1 12 18
+params n
+locals m
+ alloc 1
+ line 16
+ loadLocal -1
+ push 3
+ mul
+ storeLocal 0
+ line 17
+ loadLocal -1
+ loadLocal 0
+ call leaf 2
+ ret 1
+end
+function main! 0 19 23
+params
+locals
+ line 21
+ push 5
+ call node 1
+ print
+ line 22
+ push 0
+ ret 1
+end

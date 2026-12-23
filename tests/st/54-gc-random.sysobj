@@ -1,0 +1,1836 @@
+module 54-gc-random
+source 10967
+"Bibliothèque des tests du runtime (tests/st, épique #299, étape 10i-3d) : mise devant un test dont
+ la première ligne est avec rt entre guillemets doubles. Un écart écrit les deux valeurs (Sys print:)
+ puis arrête la VM (trap 7) : le harnais montre la sortie et la pile d'appels."
+SysModule subclass: Rt [
+  "a = b"
+  Rt class >> eq: a to: b [
+    a = b ifFalse: [Sys print: a. Sys print: b. Sys trap: 7].
+    ^0
+  ]
+  "a ~= b"
+  Rt class >> ne: a to: b [
+    a = b ifTrue: [Sys print: a. Sys trap: 7].
+    ^0
+  ]
+  "même objet"
+  Rt class >> same: a as: b [
+    <args: #('Oop' 'Oop')>
+    a = b ifFalse: [Sys print: (a as: 'Word'). Sys print: (b as: 'Word'). Sys trap: 7].
+    ^0
+  ]
+  "objets différents"
+  Rt class >> differ: a from: b [
+    <args: #('Oop' 'Oop')>
+    a = b ifTrue: [Sys print: (a as: 'Word'). Sys trap: 7].
+    ^0
+  ]
+  "c vrai (non nul)"
+  Rt class >> true: c [
+    c = 0 ifTrue: [Sys trap: 7].
+    ^0
+  ]
+  "c faux (nul)"
+  Rt class >> false: c [
+    c = 0 ifFalse: [Sys print: c. Sys trap: 7].
+    ^0
+  ]
+  "numéro du test demandé (élément de démarrage 0, en décimal), ou -1 : le lanceur demande alors le
+   nombre de tests"
+  Rt class >> requested [
+    | buf n v i |
+    buf := Memory spareBase.
+    Memory u8At: buf put: $0.
+    n := Sys op: 60 p1: buf l1: 1 p2: 0 l2: 0.
+    n < 0 ifTrue: [^-1].
+    Sys op: 21 p1: buf l1: n p2: 0 l2: 0.
+    v := 0.
+    i := 0.
+    [i < n] whileTrue: [v := v * 10 + ((Memory u8At: buf + i) - $0). i := i + 1].
+    ^v
+  ]
+]
+"avec rt"
+"Test différentiel du GC : un mutateur pseudo-aléatoire (déterministe) alloue, relie, déplace et
+ détache des objets (de taille variable), entrelacé avec des collectes mineures, des tranches du
+ cycle incrémental et des collectes complètes ; à côté, un modèle du graphe (identifiants). Vérifié :
+ toujours, le graphe atteignable dans le tas est celui du modèle (identifiants, arêtes), et la
+ cellule faible de chaque objet atteignable le désigne ; après une collecte complète, les objets
+ morts sont exactement ceux que le modèle n'atteint pas (ni fuite, ni objet vivant libéré),
+ heap-verify."
+SysModule subclass: RtGcRandom [
+  Seed := 1.
+  "le tas : NSlots racines, cases d'un tableau enraciné (gros objet à cartes : la remarque ne le
+   relit pas, seule la barrière y protège une valeur écrite pendant le marquage) ; objet = [id][a][b]"
+  NSlots := 16.
+  Rr := 0.
+  "le modèle (vecteurs hors du tas) : racines et arêtes par identifiant (-1 = nil), cellule faible
+   de chaque objet, objets déjà comptés morts ; marques par numéro de passe"
+  MaxIds := 40000.
+  MRoot := 0.
+  MEdge := 0.
+  MWeak := 0.
+  MGone := 0.
+  Seen := 0.
+  Stack := 0.
+  HStack := 0.
+  NIds := 0.
+  Pass := 0.
+  NDead := 0.
+  NMinor := 0.
+  NFull := 0.
+  "hasard déterministe (31 bits : le produit tient dans un mot)"
+  RtGcRandom class >> rnd: n [
+    Seed := (Seed * 1103515245) + 12345 bitAnd: 2147483647.
+    ^(Seed >> 8) rem: n
+  ]
+  RtGcRandom class >> r [
+    <returns: 'Oop'>
+    ^Lisp call: 'root-get' with: Rr
+  ]
+  RtGcRandom class >> slot: s [
+    <returns: 'Oop'>
+    ^Lisp call: 'oop-at' with: self r with: s
+  ]
+  RtGcRandom class >> nilWord [ ^(Lisp at: 'st-nil') as: 'Word' ]
+  RtGcRandom class >> isNilSlot: s [ ^((self slot: s) as: 'Word') = self nilWord ]
+  RtGcRandom class >> get: v at: i [ ^Lisp call: 'vec-get' with: v with: i ]
+  RtGcRandom class >> set: v at: i to: x [
+    Lisp call: 'vec-set!' with: v with: i with: x.
+    ^0
+  ]
+  RtGcRandom class >> push: x on: v [
+    Lisp call: 'vec-push!' with: v with: x.
+    ^0
+  ]
+  RtGcRandom class >> vecLen: v [ ^Memory at: v + 8 ]
+  RtGcRandom class >> edge: id f: f [ ^self get: MEdge at: (2 * id) + (f - 1) ]
+  RtGcRandom class >> setEdge: id f: f to: v [ ^self set: MEdge at: (2 * id) + (f - 1) to: v ]
+  RtGcRandom class >> weakOf: id [ ^Lisp call: 'vec-get' with: (Lisp at: 'weak-cells') with: (self get: MWeak at: id) ]
+  "atteignabilité dans le modèle"
+  RtGcRandom class >> mReach [
+    | s id |
+    Pass := Pass + 1.
+    Memory at: Stack + 8 put: 0.
+    s := 0.
+    [s < NSlots] whileTrue: [
+      (self get: MRoot at: s) >= 0 ifTrue: [self push: (self get: MRoot at: s) on: Stack].
+      s := s + 1].
+    [(self vecLen: Stack) > 0] whileTrue: [
+      id := Lisp call: 'vec-pop!' with: Stack.
+      (self get: Seen at: id) ~= Pass ifTrue: [
+        self set: Seen at: id to: Pass.
+        (self edge: id f: 1) >= 0 ifTrue: [self push: (self edge: id f: 1) on: Stack].
+        (self edge: id f: 2) >= 0 ifTrue: [self push: (self edge: id f: 2) on: Stack]]].
+    ^0
+  ]
+  "le tas comparé au modèle, depuis chaque racine (parcours en profondeur, chaque objet une fois) ;
+   aucune allocation pendant le parcours : les objets peuvent attendre sur la pile du parcours"
+  RtGcRandom class >> hCompare [
+    | s id o |
+    self mReach.
+    Pass := Pass + 1.
+    Memory at: HStack + 8 put: 0.
+    s := 0.
+    [s < NSlots] whileTrue: [
+      self push: ((self slot: s) as: 'Word') on: HStack.
+      self push: (self get: MRoot at: s) on: HStack.
+      s := s + 1].
+    [(self vecLen: HStack) > 0] whileTrue: [
+      id := Lisp call: 'vec-pop!' with: HStack.
+      o := Lisp call: 'vec-pop!' with: HStack.
+      id < 0
+        ifTrue: [Rt eq: o to: self nilWord]
+        ifFalse: [
+          Rt eq: (Lisp call: 'ptr?' with: o) to: 1.
+          Rt eq: (Lisp call: 'int-val' with: (Lisp call: 'oop-at' with: o with: 0)) to: id.
+          (self get: Seen at: id) ~= Pass ifTrue: [
+            self set: Seen at: id to: Pass.
+            Rt eq: (self weakOf: id) to: o.
+            self push: ((Lisp call: 'oop-at' with: o with: 1) as: 'Word') on: HStack.
+            self push: (self edge: id f: 1) on: HStack.
+            self push: ((Lisp call: 'oop-at' with: o with: 2) as: 'Word') on: HStack.
+            self push: (self edge: id f: 2) on: HStack]]].
+    ^0
+  ]
+  "après une collecte complète : morts exactement les inatteignables ; leurs cellules rendues"
+  RtGcRandom class >> exactCheck [
+    | id alive |
+    Rt eq: (Lisp at: 'gc-phase') to: 0.
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    self mReach.
+    id := 0.
+    [id < NIds] whileTrue: [
+      (self get: MGone at: id) = 0 ifTrue: [
+        alive := (self weakOf: id) ~= self nilWord.
+        Rt eq: alive to: (self get: Seen at: id) = Pass.
+        alive ifFalse: [
+          Lisp call: 'weak-free!' with: (self get: MWeak at: id).
+          self set: MGone at: id to: 1.
+          NDead := NDead + 1]].
+      id := id + 1].
+    ^self hCompare
+  ]
+  "point sûr, comme gc-check! : collecte mineure et tranche du cycle quand l'eden est presque plein"
+  RtGcRandom class >> safePoint [
+    (Lisp at: 'om-free') > (Lisp at: 'om-mark') ifTrue: [
+      Lisp call: 'gc-minor!'.
+      Lisp call: 'gc-incremental-work!'.
+      NMinor := NMinor + 1].
+    ^0
+  ]
+  "opérations du mutateur"
+  RtGcRandom class >> opAlloc [
+    | s o id s2 n |
+    self safePoint.
+    s := self rnd: NSlots.
+    n := 3 + (self rnd: 24).
+    o := Lisp call: 'array-new' with: n.
+    id := NIds.
+    Lisp call: 'ctx-at-put!' with: o with: 0 with: (Lisp call: 'st-int' with: id).
+    self push: -1 on: MEdge.
+    self push: -1 on: MEdge.
+    self push: (Lisp call: 'weak-new!' with: o) on: MWeak.
+    self push: 0 on: MGone.
+    self push: 0 on: Seen.
+    NIds := NIds + 1.
+    "parfois directement relié à l'objet d'une racine"
+    ((self rnd: 2) = 0 and: [(self isNilSlot: (self rnd: NSlots)) not]) ifTrue: [
+      s2 := self rnd: NSlots.
+      (self isNilSlot: s2) ifFalse: [
+        Lisp call: 'oop-at-put!' with: o with: 1 with: (self slot: s2).
+        self setEdge: id f: 1 to: (self get: MRoot at: s2)]].
+    Lisp call: 'oop-at-put!' with: self r with: s with: o.
+    ^self set: MRoot at: s to: id
+  ]
+  "src.f := objet de la racine s2 (ou nil)"
+  RtGcRandom class >> opLink [
+    | s1 f s2 cut |
+    s1 := self rnd: NSlots.
+    f := 1 + (self rnd: 2).
+    s2 := self rnd: NSlots.
+    cut := (self rnd: 5) = 0.
+    (self get: MRoot at: s1) >= 0 ifTrue: [
+      cut
+        ifTrue: [
+          Lisp call: 'oop-at-put!' with: (self slot: s1) with: f with: (Lisp at: 'st-nil').
+          self setEdge: (self get: MRoot at: s1) f: f to: -1]
+        ifFalse: [
+          Lisp call: 'oop-at-put!' with: (self slot: s1) with: f with: (self slot: s2).
+          self setEdge: (self get: MRoot at: s1) f: f to: (self get: MRoot at: s2)]].
+    ^0
+  ]
+  "racine s2 := src.f (descente dans le graphe)"
+  RtGcRandom class >> opWalk [
+    | s1 f s2 id |
+    s1 := self rnd: NSlots.
+    f := 1 + (self rnd: 2).
+    s2 := self rnd: NSlots.
+    (self get: MRoot at: s1) >= 0 ifTrue: [
+      id := self edge: (self get: MRoot at: s1) f: f.
+      Lisp call: 'oop-at-put!' with: self r with: s2 with: (Lisp call: 'oop-at' with: (self slot: s1) with: f).
+      self set: MRoot at: s2 to: id].
+    ^0
+  ]
+  RtGcRandom class >> opClear [
+    | s |
+    s := self rnd: NSlots.
+    Lisp call: 'oop-at-put!' with: self r with: s with: (Lisp at: 'st-nil').
+    ^self set: MRoot at: s to: -1
+  ]
+  RtGcRandom class >> step [
+    | r |
+    r := self rnd: 1000.
+    r < 350 ifTrue: [^self opAlloc].
+    r < 600 ifTrue: [^self opLink].
+    r < 780 ifTrue: [^self opWalk].
+    r < 850 ifTrue: [^self opClear].
+    r < 855 ifTrue: [Lisp call: 'gc-minor!'. Lisp call: 'gc-incremental-work!'. ^0].
+    r < 965 ifTrue: [Lisp call: 'gc-incremental-work!'. ^0].
+    r < 980 ifTrue: [Lisp call: 'gc!'. NFull := NFull + 1. ^self exactCheck].
+    ^self hCompare
+  ]
+  RtGcRandom class >> runSeed: sd steps: n [
+    | i |
+    Seed := sd.
+    i := 0.
+    [i < n] whileTrue: [self step. i := i + 1].
+    Lisp call: 'gc!'.
+    ^self exactCheck
+  ]
+  RtGcRandom class >> setUp [
+    | k |
+    Lisp call: 'om-init!' with: 1048576.
+    "petite nursery (beaucoup de collectes mineures), petites tranches, cycles enchaînés"
+    Lisp call: 'gc-configure!' with: 0 with: 8192 with: 4.
+    Rr := Lisp call: 'root-add!' with: (Lisp call: 'array-new' with: (Lisp at: 'ct-min')).
+    MRoot := Lisp call: 'vec-new'.
+    MEdge := Lisp call: 'vec-new'.
+    MWeak := Lisp call: 'vec-new'.
+    MGone := Lisp call: 'vec-new'.
+    Seen := Lisp call: 'vec-new'.
+    Stack := Lisp call: 'vec-new'.
+    HStack := Lisp call: 'vec-new'.
+    k := 0.
+    [k < NSlots] whileTrue: [self push: -1 on: MRoot. k := k + 1].
+    ^0
+  ]
+  RtGcRandom class >> testRacineDescenteDansLeGraphe [
+    self runSeed: 1 steps: 10000.
+    self runSeed: 2 steps: 10000.
+    self runSeed: 12345 steps: 10000.
+    Rt true: NIds < MaxIds.
+    "le test a bien travaillé : des collectes de chaque sorte, des morts, des cycles finis"
+    Rt true: NFull > 30.
+    Rt true: (Lisp at: 'gc-cycles') > 30.
+    Rt true: NDead > 1000.
+    Rt true: NMinor > 10.
+    ^0
+  ]
+  RtGcRandom class >> main [
+    <lisp: 'rt-test!'>
+    | k |
+    k := Rt requested.
+    k < 0 ifTrue: [Sys print: 1. ^0].
+    self setUp.
+    k caseOf: {
+      [0] -> [self testRacineDescenteDansLeGraphe]} otherwise: [Sys trap: 7].
+    ^0
+  ]
+]
+
+global RtGcRandom.HStack 0
+global RtGcRandom.MEdge 0
+global RtGcRandom.MGone 0
+global RtGcRandom.MRoot 0
+global RtGcRandom.MWeak 0
+global RtGcRandom.MaxIds 40000
+global RtGcRandom.NDead 0
+global RtGcRandom.NFull 0
+global RtGcRandom.NIds 0
+global RtGcRandom.NMinor 0
+global RtGcRandom.NSlots 16
+global RtGcRandom.Pass 0
+global RtGcRandom.Rr 0
+global RtGcRandom.Seed 1
+global RtGcRandom.Seen 0
+global RtGcRandom.Stack 0
+function Rt>>eq:to: 2 6 9
+params a b
+locals
+ line 7
+ loadLocal -2
+ loadLocal -1
+ eq
+ jt 1
+ line 7
+ loadLocal -2
+ print
+ line 7
+ loadLocal -1
+ print
+ line 7
+ trap 7
+ label 1
+ label 2
+ line 8
+ push 0
+ ret 1
+end
+function Rt>>ne:to: 2 11 14
+params a b
+locals
+ line 12
+ loadLocal -2
+ loadLocal -1
+ eq
+ jf 1
+ line 12
+ loadLocal -2
+ print
+ line 12
+ trap 7
+ label 1
+ label 2
+ line 13
+ push 0
+ ret 1
+end
+function Rt>>same:as: 2 16 20
+params a b
+locals
+ line 18
+ loadLocal -2
+ loadLocal -1
+ eq
+ jt 1
+ line 18
+ loadLocal -2
+ print
+ line 18
+ loadLocal -1
+ print
+ line 18
+ trap 7
+ label 1
+ label 2
+ line 19
+ push 0
+ ret 1
+end
+function Rt>>differ:from: 2 22 26
+params a b
+locals
+ line 24
+ loadLocal -2
+ loadLocal -1
+ eq
+ jf 1
+ line 24
+ loadLocal -2
+ print
+ line 24
+ trap 7
+ label 1
+ label 2
+ line 25
+ push 0
+ ret 1
+end
+function Rt>>true: 1 28 31
+params c
+locals
+ line 29
+ loadLocal -1
+ push 0
+ eq
+ jf 1
+ line 29
+ trap 7
+ label 1
+ label 2
+ line 30
+ push 0
+ ret 1
+end
+function Rt>>false: 1 33 36
+params c
+locals
+ line 34
+ loadLocal -1
+ push 0
+ eq
+ jt 1
+ line 34
+ loadLocal -1
+ print
+ line 34
+ trap 7
+ label 1
+ label 2
+ line 35
+ push 0
+ ret 1
+end
+function Rt>>requested 0 39 50
+params
+locals buf n v i
+ alloc 4
+ line 41
+ pushHeap spareBase
+ storeLocal 0
+ line 42
+ loadLocal 0
+ push 48
+ store8
+ line 43
+ loadLocal 0
+ push 1
+ push 0
+ push 0
+ push 60
+ sys
+ storeLocal 1
+ line 44
+ loadLocal 1
+ push 0
+ lt
+ jf 1
+ line 44
+ push -1
+ ret 1
+ label 1
+ label 2
+ line 45
+ loadLocal 0
+ loadLocal 1
+ push 0
+ push 0
+ push 21
+ sys
+ pop
+ line 46
+ push 0
+ storeLocal 2
+ line 47
+ push 0
+ storeLocal 3
+ line 48
+ label 3
+ loadLocal 3
+ loadLocal 1
+ lt
+ jf 4
+ line 48
+ loadLocal 2
+ push 10
+ mul
+ loadLocal 0
+ loadLocal 3
+ add
+ load8
+ push 48
+ sub
+ add
+ storeLocal 2
+ line 48
+ loadLocal 3
+ push 1
+ add
+ storeLocal 3
+ jump 3
+ label 4
+ line 49
+ loadLocal 2
+ ret 1
+end
+function RtGcRandom>>rnd: 1 82 85
+params n
+locals
+ line 83
+ pushCell RtGcRandom.Seed
+ pushCell RtGcRandom.Seed
+ load
+ push 1103515245
+ mul
+ push 12345
+ add
+ push 2147483647
+ and
+ store
+ line 84
+ pushCell RtGcRandom.Seed
+ load
+ push 8
+ shr
+ loadLocal -1
+ mod
+ ret 1
+end
+function RtGcRandom>>r 0 86 89
+params
+locals
+ line 88
+ pushCell RtGcRandom.Rr
+ load
+ call root-get 1
+ ret 1
+end
+function RtGcRandom>>slot: 1 90 93
+params s
+locals
+ line 92
+ pushCell RtGcRandom.Rr
+ load
+ call root-get 1
+ loadLocal -1
+ call oop-at 2
+ ret 1
+end
+function RtGcRandom>>nilWord 0 94 94
+params
+locals
+ line 94
+ pushGlobal st-nil
+ load
+ ret 1
+end
+function RtGcRandom>>isNilSlot: 1 95 95
+params s
+locals
+ line 95
+ pushCell RtGcRandom.Rr
+ load
+ call root-get 1
+ loadLocal -1
+ call oop-at 2
+ pushGlobal st-nil
+ load
+ eq
+ ret 1
+end
+function RtGcRandom>>get:at: 2 96 96
+params v i
+locals
+ line 96
+ loadLocal -2
+ loadLocal -1
+ call vec-get 2
+ ret 1
+end
+function RtGcRandom>>set:at:to: 3 97 100
+params v i x
+locals
+ line 98
+ loadLocal -3
+ loadLocal -2
+ loadLocal -1
+ call vec-set! 3
+ pop
+ line 99
+ push 0
+ ret 1
+end
+function RtGcRandom>>push:on: 2 101 104
+params x v
+locals
+ line 102
+ loadLocal -1
+ loadLocal -2
+ call vec-push! 2
+ pop
+ line 103
+ push 0
+ ret 1
+end
+function RtGcRandom>>vecLen: 1 105 105
+params v
+locals
+ line 105
+ loadLocal -1
+ push 8
+ add
+ load
+ ret 1
+end
+function RtGcRandom>>edge:f: 2 106 106
+params id f
+locals get:at:/v
+ alloc 1
+ line 106
+ pushCell RtGcRandom.MEdge
+ load
+ storeLocal 0
+ loadLocal 0
+ push 2
+ loadLocal -2
+ mul
+ loadLocal -1
+ push 1
+ sub
+ add
+ call vec-get 2
+ ret 1
+end
+function RtGcRandom>>setEdge:f:to: 3 107 107
+params id f v
+locals
+ line 107
+ pushCell RtGcRandom.MEdge
+ load
+ push 2
+ loadLocal -3
+ mul
+ loadLocal -2
+ push 1
+ sub
+ add
+ loadLocal -1
+ call RtGcRandom>>set:at:to: 3
+ ret 1
+end
+function RtGcRandom>>weakOf: 1 108 108
+params id
+locals get:at:/v
+ alloc 1
+ line 108
+ pushGlobal weak-cells
+ load
+ pushCell RtGcRandom.MWeak
+ load
+ storeLocal 0
+ loadLocal 0
+ loadLocal -1
+ call vec-get 2
+ call vec-get 2
+ ret 1
+end
+function RtGcRandom>>mReach 0 110 125
+params
+locals s id get:at:/v get:at:/v get:at:/v get:at:/v get:at:/v get:at:/v get:at:/v
+ alloc 9
+ line 112
+ pushCell RtGcRandom.Pass
+ pushCell RtGcRandom.Pass
+ load
+ push 1
+ add
+ store
+ line 113
+ pushCell RtGcRandom.Stack
+ load
+ push 8
+ add
+ push 0
+ store
+ line 114
+ push 0
+ storeLocal 0
+ line 115
+ label 1
+ loadLocal 0
+ pushCell RtGcRandom.NSlots
+ load
+ lt
+ jf 2
+ line 116
+ pushCell RtGcRandom.MRoot
+ load
+ storeLocal 2
+ loadLocal 2
+ loadLocal 0
+ call vec-get 2
+ push 0
+ gte
+ jf 3
+ line 116
+ pushCell RtGcRandom.MRoot
+ load
+ storeLocal 3
+ loadLocal 3
+ loadLocal 0
+ call vec-get 2
+ pushCell RtGcRandom.Stack
+ load
+ call RtGcRandom>>push:on: 2
+ pop
+ label 3
+ label 4
+ line 117
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ line 118
+ label 5
+ pushCell RtGcRandom.Stack
+ load
+ push 8
+ add
+ load
+ push 0
+ gt
+ jf 6
+ line 119
+ pushCell RtGcRandom.Stack
+ load
+ call vec-pop! 1
+ storeLocal 1
+ line 120
+ pushCell RtGcRandom.Seen
+ load
+ storeLocal 4
+ loadLocal 4
+ loadLocal 1
+ call vec-get 2
+ pushCell RtGcRandom.Pass
+ load
+ neq
+ jf 7
+ line 121
+ pushCell RtGcRandom.Seen
+ load
+ loadLocal 1
+ pushCell RtGcRandom.Pass
+ load
+ call RtGcRandom>>set:at:to: 3
+ pop
+ line 122
+ pushCell RtGcRandom.MEdge
+ load
+ storeLocal 5
+ loadLocal 5
+ push 2
+ loadLocal 1
+ mul
+ call vec-get 2
+ push 0
+ gte
+ jf 9
+ line 122
+ pushCell RtGcRandom.MEdge
+ load
+ storeLocal 6
+ loadLocal 6
+ push 2
+ loadLocal 1
+ mul
+ call vec-get 2
+ pushCell RtGcRandom.Stack
+ load
+ call RtGcRandom>>push:on: 2
+ pop
+ label 9
+ label 10
+ line 123
+ pushCell RtGcRandom.MEdge
+ load
+ storeLocal 7
+ loadLocal 7
+ push 2
+ loadLocal 1
+ mul
+ push 1
+ add
+ call vec-get 2
+ push 0
+ gte
+ jf 11
+ line 123
+ pushCell RtGcRandom.MEdge
+ load
+ storeLocal 8
+ loadLocal 8
+ push 2
+ loadLocal 1
+ mul
+ push 1
+ add
+ call vec-get 2
+ pushCell RtGcRandom.Stack
+ load
+ call RtGcRandom>>push:on: 2
+ pop
+ label 11
+ label 12
+ label 7
+ label 8
+ jump 5
+ label 6
+ line 124
+ push 0
+ ret 1
+end
+function RtGcRandom>>hCompare 0 128 154
+params
+locals s id o get:at:/v get:at:/v get:at:/v get:at:/v get:at:/v
+ alloc 8
+ line 130
+ call RtGcRandom>>mReach 0
+ pop
+ line 131
+ pushCell RtGcRandom.Pass
+ pushCell RtGcRandom.Pass
+ load
+ push 1
+ add
+ store
+ line 132
+ pushCell RtGcRandom.HStack
+ load
+ push 8
+ add
+ push 0
+ store
+ line 133
+ push 0
+ storeLocal 0
+ line 134
+ label 1
+ loadLocal 0
+ pushCell RtGcRandom.NSlots
+ load
+ lt
+ jf 2
+ line 135
+ pushCell RtGcRandom.Rr
+ load
+ call root-get 1
+ loadLocal 0
+ call oop-at 2
+ pushCell RtGcRandom.HStack
+ load
+ call RtGcRandom>>push:on: 2
+ pop
+ line 136
+ pushCell RtGcRandom.MRoot
+ load
+ storeLocal 3
+ loadLocal 3
+ loadLocal 0
+ call vec-get 2
+ pushCell RtGcRandom.HStack
+ load
+ call RtGcRandom>>push:on: 2
+ pop
+ line 137
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ line 138
+ label 3
+ pushCell RtGcRandom.HStack
+ load
+ push 8
+ add
+ load
+ push 0
+ gt
+ jf 4
+ line 139
+ pushCell RtGcRandom.HStack
+ load
+ call vec-pop! 1
+ storeLocal 1
+ line 140
+ pushCell RtGcRandom.HStack
+ load
+ call vec-pop! 1
+ storeLocal 2
+ line 141
+ loadLocal 1
+ push 0
+ lt
+ jf 5
+ line 142
+ loadLocal 2
+ pushGlobal st-nil
+ load
+ call Rt>>eq:to: 2
+ pop
+ jump 6
+ label 5
+ line 144
+ loadLocal 2
+ call ptr? 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 145
+ loadLocal 2
+ push 0
+ call oop-at 2
+ call int-val 1
+ loadLocal 1
+ call Rt>>eq:to: 2
+ pop
+ line 146
+ pushCell RtGcRandom.Seen
+ load
+ storeLocal 4
+ loadLocal 4
+ loadLocal 1
+ call vec-get 2
+ pushCell RtGcRandom.Pass
+ load
+ neq
+ jf 7
+ line 147
+ pushCell RtGcRandom.Seen
+ load
+ loadLocal 1
+ pushCell RtGcRandom.Pass
+ load
+ call RtGcRandom>>set:at:to: 3
+ pop
+ line 148
+ pushGlobal weak-cells
+ load
+ pushCell RtGcRandom.MWeak
+ load
+ storeLocal 5
+ loadLocal 5
+ loadLocal 1
+ call vec-get 2
+ call vec-get 2
+ loadLocal 2
+ call Rt>>eq:to: 2
+ pop
+ line 149
+ loadLocal 2
+ push 1
+ call oop-at 2
+ pushCell RtGcRandom.HStack
+ load
+ call RtGcRandom>>push:on: 2
+ pop
+ line 150
+ pushCell RtGcRandom.MEdge
+ load
+ storeLocal 6
+ loadLocal 6
+ push 2
+ loadLocal 1
+ mul
+ call vec-get 2
+ pushCell RtGcRandom.HStack
+ load
+ call RtGcRandom>>push:on: 2
+ pop
+ line 151
+ loadLocal 2
+ push 2
+ call oop-at 2
+ pushCell RtGcRandom.HStack
+ load
+ call RtGcRandom>>push:on: 2
+ pop
+ line 152
+ pushCell RtGcRandom.MEdge
+ load
+ storeLocal 7
+ loadLocal 7
+ push 2
+ loadLocal 1
+ mul
+ push 1
+ add
+ call vec-get 2
+ pushCell RtGcRandom.HStack
+ load
+ call RtGcRandom>>push:on: 2
+ pop
+ label 7
+ label 8
+ label 6
+ jump 3
+ label 4
+ line 153
+ push 0
+ ret 1
+end
+function RtGcRandom>>exactCheck 0 156 172
+params
+locals id alive get:at:/v get:at:/v get:at:/v get:at:/v
+ alloc 6
+ line 158
+ pushGlobal gc-phase
+ load
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 159
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 160
+ call RtGcRandom>>mReach 0
+ pop
+ line 161
+ push 0
+ storeLocal 0
+ line 162
+ label 1
+ loadLocal 0
+ pushCell RtGcRandom.NIds
+ load
+ lt
+ jf 2
+ line 163
+ pushCell RtGcRandom.MGone
+ load
+ storeLocal 2
+ loadLocal 2
+ loadLocal 0
+ call vec-get 2
+ push 0
+ eq
+ jf 3
+ line 164
+ pushGlobal weak-cells
+ load
+ pushCell RtGcRandom.MWeak
+ load
+ storeLocal 3
+ loadLocal 3
+ loadLocal 0
+ call vec-get 2
+ call vec-get 2
+ pushGlobal st-nil
+ load
+ neq
+ storeLocal 1
+ line 165
+ loadLocal 1
+ pushCell RtGcRandom.Seen
+ load
+ storeLocal 4
+ loadLocal 4
+ loadLocal 0
+ call vec-get 2
+ pushCell RtGcRandom.Pass
+ load
+ eq
+ call Rt>>eq:to: 2
+ pop
+ line 166
+ loadLocal 1
+ jt 5
+ line 167
+ pushCell RtGcRandom.MWeak
+ load
+ storeLocal 5
+ loadLocal 5
+ loadLocal 0
+ call vec-get 2
+ call weak-free! 1
+ pop
+ line 168
+ pushCell RtGcRandom.MGone
+ load
+ loadLocal 0
+ push 1
+ call RtGcRandom>>set:at:to: 3
+ pop
+ line 169
+ pushCell RtGcRandom.NDead
+ pushCell RtGcRandom.NDead
+ load
+ push 1
+ add
+ store
+ label 5
+ label 6
+ label 3
+ label 4
+ line 170
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ line 171
+ call RtGcRandom>>hCompare 0
+ ret 1
+end
+function RtGcRandom>>safePoint 0 174 180
+params
+locals
+ line 175
+ pushGlobal om-free
+ load
+ pushGlobal om-mark
+ load
+ gt
+ jf 1
+ line 176
+ call gc-minor! 0
+ pop
+ line 177
+ call gc-incremental-work! 0
+ pop
+ line 178
+ pushCell RtGcRandom.NMinor
+ pushCell RtGcRandom.NMinor
+ load
+ push 1
+ add
+ store
+ label 1
+ label 2
+ line 179
+ push 0
+ ret 1
+end
+function RtGcRandom>>opAlloc 0 182 204
+params
+locals s o id s2 n isNilSlot:/s setEdge:f:to:/v get:at:/v
+ alloc 8
+ line 184
+ call RtGcRandom>>safePoint 0
+ pop
+ line 185
+ pushCell RtGcRandom.NSlots
+ load
+ call RtGcRandom>>rnd: 1
+ storeLocal 0
+ line 186
+ push 3
+ push 24
+ call RtGcRandom>>rnd: 1
+ add
+ storeLocal 4
+ line 187
+ loadLocal 4
+ call array-new 1
+ storeLocal 1
+ line 188
+ pushCell RtGcRandom.NIds
+ load
+ storeLocal 2
+ line 189
+ loadLocal 1
+ push 0
+ loadLocal 2
+ call st-int 1
+ call ctx-at-put! 3
+ pop
+ line 190
+ push -1
+ pushCell RtGcRandom.MEdge
+ load
+ call RtGcRandom>>push:on: 2
+ pop
+ line 191
+ push -1
+ pushCell RtGcRandom.MEdge
+ load
+ call RtGcRandom>>push:on: 2
+ pop
+ line 192
+ loadLocal 1
+ call weak-new! 1
+ pushCell RtGcRandom.MWeak
+ load
+ call RtGcRandom>>push:on: 2
+ pop
+ line 193
+ push 0
+ pushCell RtGcRandom.MGone
+ load
+ call RtGcRandom>>push:on: 2
+ pop
+ line 194
+ push 0
+ pushCell RtGcRandom.Seen
+ load
+ call RtGcRandom>>push:on: 2
+ pop
+ line 195
+ pushCell RtGcRandom.NIds
+ pushCell RtGcRandom.NIds
+ load
+ push 1
+ add
+ store
+ line 197
+ push 2
+ call RtGcRandom>>rnd: 1
+ push 0
+ eq
+ jf 1
+ pushCell RtGcRandom.NSlots
+ load
+ call RtGcRandom>>rnd: 1
+ storeLocal 5
+ pushCell RtGcRandom.Rr
+ load
+ call root-get 1
+ loadLocal 5
+ call oop-at 2
+ pushGlobal st-nil
+ load
+ eq
+ jt 1
+ line 198
+ pushCell RtGcRandom.NSlots
+ load
+ call RtGcRandom>>rnd: 1
+ storeLocal 3
+ line 199
+ pushCell RtGcRandom.Rr
+ load
+ call root-get 1
+ loadLocal 3
+ call oop-at 2
+ pushGlobal st-nil
+ load
+ eq
+ jt 3
+ line 200
+ loadLocal 1
+ push 1
+ pushCell RtGcRandom.Rr
+ load
+ call root-get 1
+ loadLocal 3
+ call oop-at 2
+ call oop-at-put! 3
+ pop
+ line 201
+ pushCell RtGcRandom.MRoot
+ load
+ storeLocal 7
+ loadLocal 7
+ loadLocal 3
+ call vec-get 2
+ storeLocal 6
+ pushCell RtGcRandom.MEdge
+ load
+ push 2
+ loadLocal 2
+ mul
+ loadLocal 6
+ call RtGcRandom>>set:at:to: 3
+ pop
+ label 3
+ label 4
+ label 1
+ label 2
+ line 202
+ pushCell RtGcRandom.Rr
+ load
+ call root-get 1
+ loadLocal 0
+ loadLocal 1
+ call oop-at-put! 3
+ pop
+ line 203
+ pushCell RtGcRandom.MRoot
+ load
+ loadLocal 0
+ loadLocal 2
+ call RtGcRandom>>set:at:to: 3
+ ret 1
+end
+function RtGcRandom>>opLink 0 206 221
+params
+locals s1 f s2 cut get:at:/v setEdge:f:to:/id get:at:/v setEdge:f:to:/id get:at:/v setEdge:f:to:/v get:at:/v
+ alloc 11
+ line 208
+ pushCell RtGcRandom.NSlots
+ load
+ call RtGcRandom>>rnd: 1
+ storeLocal 0
+ line 209
+ push 1
+ push 2
+ call RtGcRandom>>rnd: 1
+ add
+ storeLocal 1
+ line 210
+ pushCell RtGcRandom.NSlots
+ load
+ call RtGcRandom>>rnd: 1
+ storeLocal 2
+ line 211
+ push 5
+ call RtGcRandom>>rnd: 1
+ push 0
+ eq
+ storeLocal 3
+ line 212
+ pushCell RtGcRandom.MRoot
+ load
+ storeLocal 4
+ loadLocal 4
+ loadLocal 0
+ call vec-get 2
+ push 0
+ gte
+ jf 1
+ line 213
+ loadLocal 3
+ jf 3
+ line 215
+ pushCell RtGcRandom.Rr
+ load
+ call root-get 1
+ loadLocal 0
+ call oop-at 2
+ loadLocal 1
+ pushGlobal st-nil
+ load
+ call oop-at-put! 3
+ pop
+ line 216
+ pushCell RtGcRandom.MRoot
+ load
+ storeLocal 6
+ loadLocal 6
+ loadLocal 0
+ call vec-get 2
+ storeLocal 5
+ pushCell RtGcRandom.MEdge
+ load
+ push 2
+ loadLocal 5
+ mul
+ loadLocal 1
+ push 1
+ sub
+ add
+ push -1
+ call RtGcRandom>>set:at:to: 3
+ pop
+ jump 4
+ label 3
+ line 218
+ pushCell RtGcRandom.Rr
+ load
+ call root-get 1
+ loadLocal 0
+ call oop-at 2
+ loadLocal 1
+ pushCell RtGcRandom.Rr
+ load
+ call root-get 1
+ loadLocal 2
+ call oop-at 2
+ call oop-at-put! 3
+ pop
+ line 219
+ pushCell RtGcRandom.MRoot
+ load
+ storeLocal 8
+ loadLocal 8
+ loadLocal 0
+ call vec-get 2
+ storeLocal 7
+ pushCell RtGcRandom.MRoot
+ load
+ storeLocal 10
+ loadLocal 10
+ loadLocal 2
+ call vec-get 2
+ storeLocal 9
+ pushCell RtGcRandom.MEdge
+ load
+ push 2
+ loadLocal 7
+ mul
+ loadLocal 1
+ push 1
+ sub
+ add
+ loadLocal 9
+ call RtGcRandom>>set:at:to: 3
+ pop
+ label 4
+ label 1
+ label 2
+ line 220
+ push 0
+ ret 1
+end
+function RtGcRandom>>opWalk 0 223 233
+params
+locals s1 f s2 id get:at:/v edge:f:/id get:at:/v get:at:/v
+ alloc 8
+ line 225
+ pushCell RtGcRandom.NSlots
+ load
+ call RtGcRandom>>rnd: 1
+ storeLocal 0
+ line 226
+ push 1
+ push 2
+ call RtGcRandom>>rnd: 1
+ add
+ storeLocal 1
+ line 227
+ pushCell RtGcRandom.NSlots
+ load
+ call RtGcRandom>>rnd: 1
+ storeLocal 2
+ line 228
+ pushCell RtGcRandom.MRoot
+ load
+ storeLocal 4
+ loadLocal 4
+ loadLocal 0
+ call vec-get 2
+ push 0
+ gte
+ jf 1
+ line 229
+ pushCell RtGcRandom.MRoot
+ load
+ storeLocal 6
+ loadLocal 6
+ loadLocal 0
+ call vec-get 2
+ storeLocal 5
+ pushCell RtGcRandom.MEdge
+ load
+ storeLocal 7
+ loadLocal 7
+ push 2
+ loadLocal 5
+ mul
+ loadLocal 1
+ push 1
+ sub
+ add
+ call vec-get 2
+ storeLocal 3
+ line 230
+ pushCell RtGcRandom.Rr
+ load
+ call root-get 1
+ loadLocal 2
+ pushCell RtGcRandom.Rr
+ load
+ call root-get 1
+ loadLocal 0
+ call oop-at 2
+ loadLocal 1
+ call oop-at 2
+ call oop-at-put! 3
+ pop
+ line 231
+ pushCell RtGcRandom.MRoot
+ load
+ loadLocal 2
+ loadLocal 3
+ call RtGcRandom>>set:at:to: 3
+ pop
+ label 1
+ label 2
+ line 232
+ push 0
+ ret 1
+end
+function RtGcRandom>>opClear 0 234 239
+params
+locals s
+ alloc 1
+ line 236
+ pushCell RtGcRandom.NSlots
+ load
+ call RtGcRandom>>rnd: 1
+ storeLocal 0
+ line 237
+ pushCell RtGcRandom.Rr
+ load
+ call root-get 1
+ loadLocal 0
+ pushGlobal st-nil
+ load
+ call oop-at-put! 3
+ pop
+ line 238
+ pushCell RtGcRandom.MRoot
+ load
+ loadLocal 0
+ push -1
+ call RtGcRandom>>set:at:to: 3
+ ret 1
+end
+function RtGcRandom>>step 0 240 251
+params
+locals r
+ alloc 1
+ line 242
+ push 1000
+ call RtGcRandom>>rnd: 1
+ storeLocal 0
+ line 243
+ loadLocal 0
+ push 350
+ lt
+ jf 1
+ line 243
+ call RtGcRandom>>opAlloc 0
+ ret 1
+ label 1
+ label 2
+ line 244
+ loadLocal 0
+ push 600
+ lt
+ jf 3
+ line 244
+ call RtGcRandom>>opLink 0
+ ret 1
+ label 3
+ label 4
+ line 245
+ loadLocal 0
+ push 780
+ lt
+ jf 5
+ line 245
+ call RtGcRandom>>opWalk 0
+ ret 1
+ label 5
+ label 6
+ line 246
+ loadLocal 0
+ push 850
+ lt
+ jf 7
+ line 246
+ call RtGcRandom>>opClear 0
+ ret 1
+ label 7
+ label 8
+ line 247
+ loadLocal 0
+ push 855
+ lt
+ jf 9
+ line 247
+ call gc-minor! 0
+ pop
+ line 247
+ call gc-incremental-work! 0
+ pop
+ line 247
+ push 0
+ ret 1
+ label 9
+ label 10
+ line 248
+ loadLocal 0
+ push 965
+ lt
+ jf 11
+ line 248
+ call gc-incremental-work! 0
+ pop
+ line 248
+ push 0
+ ret 1
+ label 11
+ label 12
+ line 249
+ loadLocal 0
+ push 980
+ lt
+ jf 13
+ line 249
+ call gc! 0
+ pop
+ line 249
+ pushCell RtGcRandom.NFull
+ pushCell RtGcRandom.NFull
+ load
+ push 1
+ add
+ store
+ line 249
+ call RtGcRandom>>exactCheck 0
+ ret 1
+ label 13
+ label 14
+ line 250
+ call RtGcRandom>>hCompare 0
+ ret 1
+end
+function RtGcRandom>>runSeed:steps: 2 252 259
+params sd n
+locals i
+ alloc 1
+ line 254
+ pushCell RtGcRandom.Seed
+ loadLocal -2
+ store
+ line 255
+ push 0
+ storeLocal 0
+ line 256
+ label 1
+ loadLocal 0
+ loadLocal -1
+ lt
+ jf 2
+ line 256
+ call RtGcRandom>>step 0
+ pop
+ line 256
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ line 257
+ call gc! 0
+ pop
+ line 258
+ call RtGcRandom>>exactCheck 0
+ ret 1
+end
+function RtGcRandom>>setUp 0 260 276
+params
+locals k
+ alloc 1
+ line 262
+ push 1048576
+ call om-init! 1
+ pop
+ line 264
+ push 0
+ push 8192
+ push 4
+ call gc-configure! 3
+ pop
+ line 265
+ pushCell RtGcRandom.Rr
+ pushGlobal ct-min
+ load
+ call array-new 1
+ call root-add! 1
+ store
+ line 266
+ pushCell RtGcRandom.MRoot
+ call vec-new 0
+ store
+ line 267
+ pushCell RtGcRandom.MEdge
+ call vec-new 0
+ store
+ line 268
+ pushCell RtGcRandom.MWeak
+ call vec-new 0
+ store
+ line 269
+ pushCell RtGcRandom.MGone
+ call vec-new 0
+ store
+ line 270
+ pushCell RtGcRandom.Seen
+ call vec-new 0
+ store
+ line 271
+ pushCell RtGcRandom.Stack
+ call vec-new 0
+ store
+ line 272
+ pushCell RtGcRandom.HStack
+ call vec-new 0
+ store
+ line 273
+ push 0
+ storeLocal 0
+ line 274
+ label 1
+ loadLocal 0
+ pushCell RtGcRandom.NSlots
+ load
+ lt
+ jf 2
+ line 274
+ push -1
+ pushCell RtGcRandom.MRoot
+ load
+ call RtGcRandom>>push:on: 2
+ pop
+ line 274
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ line 275
+ push 0
+ ret 1
+end
+function RtGcRandom>>testRacineDescenteDansLeGraphe 0 277 288
+params
+locals
+ line 278
+ push 1
+ push 10000
+ call RtGcRandom>>runSeed:steps: 2
+ pop
+ line 279
+ push 2
+ push 10000
+ call RtGcRandom>>runSeed:steps: 2
+ pop
+ line 280
+ push 12345
+ push 10000
+ call RtGcRandom>>runSeed:steps: 2
+ pop
+ line 281
+ pushCell RtGcRandom.NIds
+ load
+ pushCell RtGcRandom.MaxIds
+ load
+ lt
+ call Rt>>true: 1
+ pop
+ line 283
+ pushCell RtGcRandom.NFull
+ load
+ push 30
+ gt
+ call Rt>>true: 1
+ pop
+ line 284
+ pushGlobal gc-cycles
+ load
+ push 30
+ gt
+ call Rt>>true: 1
+ pop
+ line 285
+ pushCell RtGcRandom.NDead
+ load
+ push 1000
+ gt
+ call Rt>>true: 1
+ pop
+ line 286
+ pushCell RtGcRandom.NMinor
+ load
+ push 10
+ gt
+ call Rt>>true: 1
+ pop
+ line 287
+ push 0
+ ret 1
+end
+function rt-test! 0 289 298
+params
+locals k
+ alloc 1
+ line 292
+ call Rt>>requested 0
+ storeLocal 0
+ line 293
+ loadLocal 0
+ push 0
+ lt
+ jf 1
+ line 293
+ push 1
+ print
+ line 293
+ push 0
+ ret 1
+ label 1
+ label 2
+ line 294
+ call RtGcRandom>>setUp 0
+ pop
+ line 295
+ loadLocal 0
+ jumpTable 1
+ jump 3
+ label 5
+ line 296
+ trap 7
+ jump 4
+ label 3
+ line 296
+ call RtGcRandom>>testRacineDescenteDansLeGraphe 0
+ pop
+ label 4
+ line 297
+ push 0
+ ret 1
+end

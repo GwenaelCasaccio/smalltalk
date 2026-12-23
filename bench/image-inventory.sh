@@ -22,9 +22,9 @@ ST
 echo "--- image du binaire st"
 ST_IMAGE_DIR="$tmp/images" ST_IMAGE_VERBOSE=1 ./target/release/st --st-jit 0 --st-opt 0 "$tmp/inv.st" 2>&1 | sed 's/^st: //'
 echo "--- runtime"
-echo "globales Lisp $(cat st/*.lisp | grep -cE '^\(define [a-z][^ ()]* ')"
-echo "fonctions Lisp $(cat st/*.lisp | grep -cE '^\(define \(')"
-echo "racines du GC $(sed -n '/^(define (roots-map! f)/,/^$/p' st/15-gc.lisp | grep -c '(call f')"
+echo "globales du runtime $(grep -c '^global ' st/boot/runtime.sysobj)"
+echo "fonctions du runtime $(grep -c '^function ' st/boot/runtime.sysobj)"
+echo "racines du GC $(sed -n '/SysRtGc class >> rootsMap: f \[/,/^  \]$/p' st/kernel/99-xsystemzruntime.st | grep -c '(f value:')"
 echo "--- commits qui touchent chaque couche (depuis $(git log --reverse --format=%ad --date=short | head -1), $(git rev-list --count HEAD) commits)"
 layer() { printf '%-36s %s\n' "$1" "$(shift; git log --oneline -- "$@" | wc -l)"; }
 layer "runtime Lisp" 'st/*.lisp'

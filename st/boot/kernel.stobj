@@ -346506,11 +346506,11 @@ code 07000f010011
 global SysPeephole
 sym compileGrammar
 end
-file 99-xsystemfacts.st 18507 300311714
-class define SysLispFacts Object 5 -
+file 99-xsystemfacts.st 18588 674593100
+class define SysLispFacts Object 6 -
 method c
 cm 0 0 3 -1000003 collects SysLispFacts 1 1
-src at 474 3686
+src at 555 3767
 lines 0 27
 temps
 code 04001112
@@ -346711,7 +346711,7 @@ str 776972652d7072696d21
 end
 method c
 cm 0 0 3 -1000003 oopResults SysLispFacts 1 1
-src at 3746 6333
+src at 3827 6414
 lines 0 22
 temps
 code 04001112
@@ -346892,7 +346892,7 @@ str 77642d62797465732d6f626a
 end
 method c
 cm 0 0 3 -1000003 staleOk SysLispFacts 1 1
-src at 6419 6481
+src at 6500 6562
 lines 0 2
 temps
 code 04001112
@@ -346905,7 +346905,7 @@ str 7074723f
 end
 method c
 cm 0 0 3 -1000003 oopParameters SysLispFacts 1 1
-src at 6564 17271
+src at 6645 17352
 lines 0 426
 temps
 code 04001112
@@ -348332,7 +348332,7 @@ int 1
 end
 method c
 cm 0 0 3 -1000003 roots SysLispFacts 1 1
-src at 17333 18273
+src at 17414 18354
 lines 0 9
 temps
 code 04001112
@@ -348408,7 +348408,7 @@ str 7765616b2d73656d
 end
 method c
 cm 0 0 3 -1000003 transients SysLispFacts 1 1
-src at 18298 18484
+src at 18379 18565
 lines 0 3
 temps
 code 04001112

@@ -1,4 +1,5 @@
-//! Embarque le runtime Smalltalk (st/*.lisp) et le noyau (st/kernel/*.st) dans les binaires :
+//! Embarque le noyau Smalltalk (st/kernel/*.st) dans les binaires (le runtime vient de son objet,
+//! st/boot/runtime.sysobj, inclus par `lang::bootobj`) :
 //! `st` fonctionne alors hors du dépôt (archives publiées). Recompilé quand ces fichiers changent.
 
 use std::fmt::Write as _;
@@ -29,10 +30,8 @@ fn main() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let st = root.join("st");
     let kernel = st.join("kernel");
-    println!("cargo:rerun-if-changed={}", st.display());
     println!("cargo:rerun-if-changed={}", kernel.display());
-    let mut out = String::from("// généré par build.rs : runtime et noyau Smalltalk embarqués\n");
-    out.push_str(&table("RUNTIME", &list(&st, "lisp")));
+    let mut out = String::from("// généré par build.rs : noyau Smalltalk embarqué\n");
     out.push_str(&table("KERNEL", &list(&kernel, "st")));
     let dest = Path::new(&std::env::var("OUT_DIR").unwrap()).join("embedded.rs");
     std::fs::write(dest, out).unwrap();

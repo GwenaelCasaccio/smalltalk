@@ -1,0 +1,2492 @@
+module 50-gc
+source 19312
+"Bibliothèque des tests du runtime (tests/st, épique #299, étape 10i-3d) : mise devant un test dont
+ la première ligne est avec rt entre guillemets doubles. Un écart écrit les deux valeurs (Sys print:)
+ puis arrête la VM (trap 7) : le harnais montre la sortie et la pile d'appels."
+SysModule subclass: Rt [
+  "a = b"
+  Rt class >> eq: a to: b [
+    a = b ifFalse: [Sys print: a. Sys print: b. Sys trap: 7].
+    ^0
+  ]
+  "a ~= b"
+  Rt class >> ne: a to: b [
+    a = b ifTrue: [Sys print: a. Sys trap: 7].
+    ^0
+  ]
+  "même objet"
+  Rt class >> same: a as: b [
+    <args: #('Oop' 'Oop')>
+    a = b ifFalse: [Sys print: (a as: 'Word'). Sys print: (b as: 'Word'). Sys trap: 7].
+    ^0
+  ]
+  "objets différents"
+  Rt class >> differ: a from: b [
+    <args: #('Oop' 'Oop')>
+    a = b ifTrue: [Sys print: (a as: 'Word'). Sys trap: 7].
+    ^0
+  ]
+  "c vrai (non nul)"
+  Rt class >> true: c [
+    c = 0 ifTrue: [Sys trap: 7].
+    ^0
+  ]
+  "c faux (nul)"
+  Rt class >> false: c [
+    c = 0 ifFalse: [Sys print: c. Sys trap: 7].
+    ^0
+  ]
+  "numéro du test demandé (élément de démarrage 0, en décimal), ou -1 : le lanceur demande alors le
+   nombre de tests"
+  Rt class >> requested [
+    | buf n v i |
+    buf := Memory spareBase.
+    Memory u8At: buf put: $0.
+    n := Sys op: 60 p1: buf l1: 1 p2: 0 l2: 0.
+    n < 0 ifTrue: [^-1].
+    Sys op: 21 p1: buf l1: n p2: 0 l2: 0.
+    v := 0.
+    i := 0.
+    [i < n] whileTrue: [v := v * 10 + ((Memory u8At: buf + i) - $0). i := i + 1].
+    ^v
+  ]
+]
+"avec rt"
+"GC : le graphe d'objets survit aux collectes (partage, cycles, octets, entiers), symboles et
+ classes restent cohérents, une méthode qui alloue en boucle, compactage, cycle incrémental de
+ l'ancien tas, cartes des gros objets, cache des méthodes, compactage de l'ancien tas seul. Un objet
+ ancien ne bouge plus hors des compactages : son adresse se garde en mot ; un jeune se relit par sa
+ racine ; une adresse gardée en mot avant une collecte sert à voir qu'un objet a bougé."
+SysModule subclass: RtGc [
+  RtGc class >> setUp [
+    Lisp call: 'om-init!' with: 65536.
+    ^0
+  ]
+  RtGc class >> rootOf: r [ ^(Lisp call: 'root-get' with: r) as: 'Word' ]
+  RtGc class >> at: o i: i [ ^(Lisp call: 'oop-at' with: o with: i) as: 'Word' ]
+  RtGc class >> w: o [
+    <args: #('Oop')>
+    ^o as: 'Word'
+  ]
+  RtGc class >> sym: s [ ^(Lisp call: 'st-symbol' with: s) as: 'Word' ]
+  RtGc class >> int: v [ ^Lisp call: 'st-int' with: v ]
+  RtGc class >> nilWord [ ^(Lisp at: 'st-nil') as: 'Word' ]
+  RtGc class >> stackSize [ ^Memory at: (Lisp at: 'gc-stack') + 8 ]
+  RtGc class >> drain [
+    [self stackSize > 0] whileTrue: [Lisp call: 'gc-mark-fields!' with: (Lisp call: 'vec-pop!' with: (Lisp at: 'gc-stack'))].
+    ^0
+  ]
+  RtGc class >> mark: o [ ^(Memory at: o + 16) bitAnd: (Lisp at: 'meta-mark') ]
+  "carte de la case i du gros objet ancien a"
+  RtGc class >> card: a i: i [ ^Memory u8At: (Lisp at: 'ct-base') + ((a + 24 + (8 * i) - (Lisp at: 'sth-base')) >> 9) ]
+  "3 + 4 envoyé au SmallInteger"
+  RtGc class >> threePlusFour [ ^(Lisp call: 'st-send1' with: (self int: 3) with: (self sym: '+') with: (self int: 4)) as: 'Word' ]
+  RtGc class >> a [ ^(Lisp call: 'find-class' with: 'A') as: 'Word' ]
+  RtGc class >> lit: a o: o [ ^Lisp call: 'asm-lit!' with: a with: o ]
+  RtGc class >> op: a o: op x: x y: y [ ^Lisp call: 'asm-op!' with: a with: op with: x with: y ]
+  "fait pointer le saut dont l'opérande est en pos vers la position courante"
+  RtGc class >> patch: a at: pos [
+    | here d |
+    here := Lisp call: 'asm-pc' with: a.
+    d := Memory at: (Memory at: a + 16).
+    Memory u8At: d + pos put: (here bitAnd: 255).
+    Memory u8At: d + pos + 1 put: here >> 8.
+    ^here
+  ]
+  "A>>id: x ^x"
+  RtGc class >> installId [
+    | id |
+    id := Lisp call: 'asm-new' with: 1 with: 0.
+    self op: id o: (Lisp at: 'op-push-temp') x: 0 y: 0.
+    self op: id o: (Lisp at: 'op-return-top') x: 0 y: 0.
+    Lisp call: 'method-install!' with: self a with: (self sym: 'id:') with: (Lisp call: 'asm-finish!' with: id with: (self sym: 'id:') with: self a).
+    ^0
+  ]
+  "A>>churn: n | k first last | first := Array basicNew: 3. k := n.
+     [k > 0] whileTrue: [last := Array basicNew: 20. last basicAt: 1 put: k. first basicAt: 1 put: last.
+       self id: k. k := k - 1]. ^first basicAt: 1"
+  RtGc class >> installChurn [
+    | ch loop done |
+    ch := Lisp call: 'asm-new' with: 1 with: 3.
+    self op: ch o: (Lisp at: 'op-push-lit') x: (self lit: ch o: (self w: (Lisp at: 'cls-array'))) y: 0.
+    self op: ch o: (Lisp at: 'op-push-lit') x: (self lit: ch o: (self int: 3)) y: 0.
+    self op: ch o: (Lisp at: 'op-send') x: (self lit: ch o: (self sym: 'basicNew:')) y: 1.
+    self op: ch o: (Lisp at: 'op-store-temp') x: 2 y: 0.
+    self op: ch o: (Lisp at: 'op-pop') x: 0 y: 0.
+    self op: ch o: (Lisp at: 'op-push-temp') x: 0 y: 0.
+    self op: ch o: (Lisp at: 'op-store-temp') x: 1 y: 0.
+    self op: ch o: (Lisp at: 'op-pop') x: 0 y: 0.
+    loop := Lisp call: 'asm-pc' with: ch.
+    self op: ch o: (Lisp at: 'op-push-temp') x: 1 y: 0.
+    self op: ch o: (Lisp at: 'op-push-lit') x: (self lit: ch o: (self int: 0)) y: 0.
+    self op: ch o: (Lisp at: 'op-send') x: (self lit: ch o: (self sym: '>')) y: 1.
+    done := self op: ch o: (Lisp at: 'op-jump-false') x: 0 y: 0.
+    self op: ch o: (Lisp at: 'op-push-lit') x: (self lit: ch o: (self w: (Lisp at: 'cls-array'))) y: 0.
+    self op: ch o: (Lisp at: 'op-push-lit') x: (self lit: ch o: (self int: 20)) y: 0.
+    self op: ch o: (Lisp at: 'op-send') x: (self lit: ch o: (self sym: 'basicNew:')) y: 1.
+    self op: ch o: (Lisp at: 'op-store-temp') x: 3 y: 0.
+    self op: ch o: (Lisp at: 'op-pop') x: 0 y: 0.
+    self op: ch o: (Lisp at: 'op-push-temp') x: 3 y: 0.
+    self op: ch o: (Lisp at: 'op-push-lit') x: (self lit: ch o: (self int: 1)) y: 0.
+    self op: ch o: (Lisp at: 'op-push-temp') x: 1 y: 0.
+    self op: ch o: (Lisp at: 'op-send') x: (self lit: ch o: (self sym: 'basicAt:put:')) y: 2.
+    self op: ch o: (Lisp at: 'op-pop') x: 0 y: 0.
+    self op: ch o: (Lisp at: 'op-push-temp') x: 2 y: 0.
+    self op: ch o: (Lisp at: 'op-push-lit') x: (self lit: ch o: (self int: 1)) y: 0.
+    self op: ch o: (Lisp at: 'op-push-temp') x: 3 y: 0.
+    self op: ch o: (Lisp at: 'op-send') x: (self lit: ch o: (self sym: 'basicAt:put:')) y: 2.
+    self op: ch o: (Lisp at: 'op-pop') x: 0 y: 0.
+    self op: ch o: (Lisp at: 'op-push-self') x: 0 y: 0.
+    self op: ch o: (Lisp at: 'op-push-temp') x: 1 y: 0.
+    self op: ch o: (Lisp at: 'op-send') x: (self lit: ch o: (self sym: 'id:')) y: 1.
+    self op: ch o: (Lisp at: 'op-pop') x: 0 y: 0.
+    self op: ch o: (Lisp at: 'op-push-temp') x: 1 y: 0.
+    self op: ch o: (Lisp at: 'op-push-lit') x: (self lit: ch o: (self int: 1)) y: 0.
+    self op: ch o: (Lisp at: 'op-send') x: (self lit: ch o: (self sym: '-')) y: 1.
+    self op: ch o: (Lisp at: 'op-store-temp') x: 1 y: 0.
+    self op: ch o: (Lisp at: 'op-pop') x: 0 y: 0.
+    self op: ch o: (Lisp at: 'op-jump') x: loop y: 0.
+    self patch: ch at: done.
+    self op: ch o: (Lisp at: 'op-push-temp') x: 2 y: 0.
+    self op: ch o: (Lisp at: 'op-push-lit') x: (self lit: ch o: (self int: 1)) y: 0.
+    self op: ch o: (Lisp at: 'op-send') x: (self lit: ch o: (self sym: 'basicAt:')) y: 1.
+    self op: ch o: (Lisp at: 'op-return-top') x: 0 y: 0.
+    Lisp call: 'method-install!' with: self a with: (self sym: 'churn:') with: (Lisp call: 'asm-finish!' with: ch with: (self sym: 'churn:') with: self a).
+    ^0
+  ]
+  "le tas amorcé est cohérent : tous les pointeurs visent un début d'objet"
+  RtGc class >> testBootHeapIsConsistent [
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    ^0
+  ]
+  RtGc class >> testGraphSurvives [
+    | shared arr ar old i before a2 a3 sy n last keep keepAddr xr x kr big big2 n8 cr ca s ep dead tgt tgtAddr sv nc |
+    "le graphe d'objets survit, en conservant partage, cycles, octets et entiers"
+    shared := Lisp call: 'st-string' with: 'shared'.
+    arr := Lisp call: 'array-new' with: 4.
+    Lisp call: 'oop-at-put!' with: arr with: 0 with: shared.
+    Lisp call: 'oop-at-put!' with: arr with: 1 with: shared.
+    Lisp call: 'oop-at-put!' with: arr with: 2 with: (self int: 123).
+    Lisp call: 'oop-at-put!' with: arr with: 3 with: arr.
+    ar := Lisp call: 'root-add!' with: arr.
+    old := self w: arr.
+    i := 0.
+    [i < 100] whileTrue: [Lisp call: 'array-new' with: 10. i := i + 1].
+    before := Lisp call: 'gc-free-bytes'.
+    Lisp call: 'gc!'.
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    Rt eq: (Lisp at: 'gc-count') to: 1.
+    Rt true: (Lisp call: 'gc-free-bytes') > before.
+    a2 := self rootOf: ar.
+    "l'objet était jeune : la collecte complète fait deux collectes mineures (avant le marquage et à
+     la remarque) : recopié dans un espace survivant, puis promu dans l'ancien tas"
+    Rt ne: a2 to: old.
+    Rt true: a2 < (Lisp at: 'nur-lo').
+    Rt eq: (self at: a2 i: 0) to: (self at: a2 i: 1).
+    Rt eq: (Lisp call: 'st-str=' with: (self at: a2 i: 0) with: 'shared') to: 1.
+    Rt eq: (self w: (Lisp call: 'oop-class' with: (self at: a2 i: 0))) to: (self w: (Lisp at: 'cls-string')).
+    Rt eq: (Lisp call: 'int-val' with: (self at: a2 i: 2)) to: 123.
+    Rt eq: (self at: a2 i: 3) to: a2.
+    Rt eq: (self w: (Lisp call: 'oop-class' with: a2)) to: (self w: (Lisp at: 'cls-array')).
+    "symboles, classes et lookup restent cohérents"
+    Rt eq: (self sym: 'printOn:') to: (self sym: 'printOn:').
+    Rt eq: (Lisp call: 'st-str=' with: (Lisp call: 'class-name' with: (Lisp at: 'cls-symbol')) with: 'Symbol') to: 1.
+    Rt eq: (self w: (Lisp call: 'class-super' with: (Lisp at: 'cls-symbol'))) to: (self w: (Lisp at: 'cls-string')).
+    Rt eq: (self w: (Lisp call: 'oop-class' with: (Lisp call: 'oop-class' with: (Lisp at: 'cls-object')))) to: (self w: (Lisp at: 'cls-metaclass')).
+    Rt eq: (self w: (Lisp call: 'oop-class' with: (Lisp at: 'st-nil'))) to: (self w: (Lisp at: 'cls-undefined')).
+    Rt eq: self threePlusFour to: (self int: 7).
+    "deux collectes de suite : tout reste valide ; promu dans l'ancien tas, il n'y bouge plus"
+    Lisp call: 'gc!'.
+    Lisp call: 'gc!'.
+    Rt true: (self rootOf: ar) < (Lisp at: 'nur-lo').
+    a3 := self rootOf: ar.
+    Lisp call: 'gc!'.
+    Rt eq: (self rootOf: ar) to: a3.
+    Rt eq: (self at: (self rootOf: ar) i: 3) to: (self rootOf: ar).
+    Rt eq: (Lisp call: 'st-str=' with: (self at: (self rootOf: ar) i: 1) with: 'shared') to: 1.
+    "les symboles ne sont pas dupliqués par la copie"
+    sy := Lisp call: 'root-add!' with: (Lisp call: 'st-symbol' with: 'zork').
+    Lisp call: 'gc!'.
+    Rt eq: (self rootOf: sy) to: (self sym: 'zork').
+    "stress : méthode qui alloue en boucle pendant que des contextes se succèdent"
+    Lisp call: 'make-class' with: 'A' with: (Lisp at: 'cls-object') with: (Lisp at: 'fmt-ptr') with: 0.
+    self installId.
+    self installChurn.
+    n := Lisp at: 'gc-count'.
+    last := (Lisp call: 'st-send1' with: (Lisp call: 'new-instance' with: self a) with: (self sym: 'churn:') with: (self int: 3000)) as: 'Word'.
+    Rt true: (Lisp at: 'gc-count') > (n + 3).
+    Rt eq: (self w: (Lisp call: 'oop-class' with: last)) to: (self w: (Lisp at: 'cls-array')).
+    Rt eq: (Lisp call: 'int-val' with: (self at: last i: 0)) to: 1.
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    "le graphe enraciné a survécu à toutes ces collectes"
+    Rt eq: (self at: (self rootOf: ar) i: 3) to: (self rootOf: ar).
+    Rt eq: (Lisp call: 'st-str=' with: (self at: (self rootOf: ar) i: 0) with: 'shared') to: 1.
+    "compactage : les objets vivants reculent, le graphe et les racines suivent"
+    Lisp call: 'array-new' with: 50.
+    keep := Lisp call: 'root-add!' with: (Lisp call: 'st-string' with: 'après les déchets').
+    keepAddr := self rootOf: keep.
+    Lisp call: 'gc!'.
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    Lisp call: 'gc-compact!'.
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    Rt true: (self rootOf: keep) < keepAddr.
+    Rt eq: (Lisp call: 'st-str=' with: (self rootOf: keep) with: 'après les déchets') to: 1.
+    Rt eq: (self at: (self rootOf: ar) i: 3) to: (self rootOf: ar).
+    Rt eq: (Lisp call: 'st-str=' with: (self at: (self rootOf: ar) i: 0) with: 'shared') to: 1.
+    "après le compactage, tout est dans [heap-lo, heap-hi) et la place libre suit d'un seul tenant"
+    Rt eq: (Lisp call: 'old-free-bytes') to: (Lisp at: 'ol-limit') - (Lisp at: 'ol-free').
+    Rt eq: (Lisp call: 'heap-hi') to: (Lisp at: 'ol-free').
+    "la classe A a bougé : relue par son nom"
+    Rt eq: self threePlusFour to: (self int: 7).
+    Rt eq: ((Lisp call: 'st-send1' with: (Lisp call: 'new-instance' with: self a) with: (self sym: 'id:') with: (self int: 5)) as: 'Word') to: (self int: 5).
+    "blocs libres réutilisés : après une collecte, l'allocation reprend la place des morts"
+    i := 0.
+    [i < 5] whileTrue: [
+      Lisp call: 'st-send1' with: (Lisp call: 'new-instance' with: self a) with: (self sym: 'churn:') with: (self int: 500).
+      i := i + 1].
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    "cycle incrémental de l'ancien tas ; un objet ancien (promu) que plus rien ne désigne"
+    xr := Lisp call: 'root-add!' with: (Lisp call: 'array-new' with: 2).
+    s := Lisp call: 'st-string' with: 'seulement par la barrière'.
+    Lisp call: 'oop-at-put!' with: (Lisp call: 'root-get' with: xr) with: 0 with: s.
+    Lisp call: 'gc-minor!'.
+    Lisp call: 'gc-minor!'.
+    x := self rootOf: xr.
+    Rt true: x < (Lisp at: 'nur-lo').
+    Lisp call: 'vec-set!' with: (Lisp at: 'st-roots') with: xr with: (Lisp at: 'st-nil').
+    "un tableau ancien enraciné"
+    kr := Lisp call: 'root-add!' with: (Lisp call: 'array-new' with: 3).
+    Lisp call: 'gc-minor!'.
+    Lisp call: 'gc-minor!'.
+    Rt true: (self rootOf: kr) < (Lisp at: 'nur-lo').
+    Lisp call: 'gc-start-cycle!'.
+    Rt eq: (Lisp at: 'gc-phase') to: 1.
+    "tout ce qui est atteignable est parcouru (noir), le cycle reste en marquage"
+    self drain.
+    Rt eq: (self mark: (self rootOf: kr)) to: (Lisp at: 'meta-mark').
+    Rt eq: (self mark: x) to: 0.
+    "x (blanc) écrit dans un objet noir : la barrière le grise, il n'est pas libéré"
+    Lisp call: 'oop-at-put!' with: (self rootOf: kr) with: 0 with: x.
+    Rt eq: (self mark: x) to: (Lisp at: 'meta-mark').
+    Lisp call: 'gc-finish-cycle!'.
+    Rt eq: (Lisp at: 'gc-phase') to: 0.
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    Rt eq: (Lisp call: 'st-str=' with: (self at: (self at: (self rootOf: kr) i: 0) i: 0) with: 'seulement par la barrière') to: 1.
+    "balayage par tranches pendant qu'on alloue dans l'ancien tas (gros objets)"
+    Lisp call: 'gc-start-cycle!'.
+    self drain.
+    Lisp call: 'gc-remark!'.
+    Rt eq: (Lisp at: 'gc-phase') to: 2.
+    n8 := ((Lisp at: 'young-max') quo: 8) + 1.
+    big := Lisp call: 'root-add!' with: (Lisp call: 'array-new' with: n8).
+    Rt true: (self rootOf: big) < (Lisp at: 'nur-lo').
+    Lisp call: 'gc-sweep-step!' with: 4096.
+    big2 := Lisp call: 'root-add!' with: (Lisp call: 'array-new' with: n8).
+    [(Lisp at: 'gc-phase') = 2] whileTrue: [Lisp call: 'gc-sweep-step!' with: 4096].
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    Rt eq: (Lisp call: 'oop-size' with: (self rootOf: big)) to: n8.
+    Rt eq: (Lisp call: 'oop-size' with: (self rootOf: big2)) to: n8.
+    "cartes : un gros objet ancien mémorisé n'est relu que dans ses cartes marquées"
+    cr := Lisp call: 'root-add!' with: (Lisp call: 'array-new' with: 400).
+    Lisp call: 'gc-minor!'.
+    Lisp call: 'gc-minor!'.
+    ca := self rootOf: cr.
+    Rt true: ca < (Lisp at: 'nur-lo').
+    Rt eq: (Lisp call: 'ct-big?' with: ca) to: 1.
+    "promu : mémorisé, cartes toutes marquées ; la collecte suivante n'y trouve aucun jeune et l'oublie"
+    Lisp call: 'gc-minor!'.
+    Rt eq: (Lisp call: 'remembered?' with: ca) to: 0.
+    Rt eq: (self card: ca i: 200) to: 0.
+    "un jeune écrit en case 300 : seule sa carte est marquée"
+    s := Lisp call: 'st-string' with: 'dans une carte'.
+    Lisp call: 'oop-at-put!' with: ca with: 300 with: s.
+    Rt eq: (Lisp call: 'remembered?' with: ca) to: 1.
+    Rt eq: (self card: ca i: 300) to: 1.
+    Rt eq: (self card: ca i: 100) to: 0.
+    Lisp call: 'gc-minor!'.
+    "recopié dans un espace survivant : la case suit, l'objet reste mémorisé"
+    Rt eq: (Lisp call: 'young?' with: (self at: ca i: 300)) to: 1.
+    Rt eq: (Lisp call: 'st-str=' with: (self at: ca i: 300) with: 'dans une carte') to: 1.
+    Rt eq: (Lisp call: 'remembered?' with: ca) to: 1.
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    Lisp call: 'gc-minor!'.
+    "promu : plus de jeune, la carte effacée et l'objet oublié"
+    Rt eq: (Lisp call: 'young?' with: (self at: ca i: 300)) to: 0.
+    Rt eq: (Lisp call: 'st-str=' with: (self at: ca i: 300) with: 'dans une carte') to: 1.
+    Rt eq: (Lisp call: 'remembered?' with: ca) to: 0.
+    Rt eq: (self card: ca i: 300) to: 0.
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    "cache de méthodes : une collecte mineure ne le vide que s'il désigne un jeune"
+    self threePlusFour.
+    Lisp call: 'gc-minor!'.
+    ep := Lisp at: 'mc-epoch'.
+    self threePlusFour.
+    Lisp call: 'gc-minor!'.
+    Rt eq: (Lisp at: 'mc-epoch') to: ep.
+    s := Lisp call: 'st-string' with: 'jeune'.
+    Lisp call: 'mc-store!' with: (Lisp at: 'cls-smallint') with: (Lisp call: 'st-symbol' with: '+') with: s.
+    Rt eq: (Lisp at: 'mc-young') to: 1.
+    Lisp call: 'gc-minor!'.
+    Rt true: (Lisp at: 'mc-epoch') > ep.
+    Rt eq: (Lisp at: 'mc-young') to: 0.
+    "compactage de l'ancien tas seul : les survivants restent jeunes, leurs références suivent"
+    dead := Lisp call: 'root-add!' with: (Lisp call: 'array-new' with: 60).
+    Lisp call: 'gc-minor!'.
+    Lisp call: 'gc-minor!'.
+    tgt := Lisp call: 'root-add!' with: (Lisp call: 'st-string' with: 'visé par un survivant').
+    Lisp call: 'gc-minor!'.
+    Lisp call: 'gc-minor!'.
+    tgtAddr := self rootOf: tgt.
+    Rt true: tgtAddr < (Lisp at: 'nur-lo').
+    Lisp call: 'vec-set!' with: (Lisp at: 'st-roots') with: dead with: (Lisp at: 'st-nil').
+    Lisp call: 'vec-set!' with: (Lisp at: 'st-roots') with: tgt with: (Lisp at: 'st-nil').
+    sv := Lisp call: 'root-add!' with: (Lisp call: 'array-new' with: 1).
+    Lisp call: 'oop-at-put!' with: (Lisp call: 'root-get' with: sv) with: 0 with: tgtAddr.
+    nc := Lisp at: 'gc-compactions'.
+    Lisp call: 'gc-compact-old!'.
+    Rt eq: (Lisp at: 'gc-compactions') to: nc + 1.
+    Rt eq: (Lisp call: 'young?' with: (self rootOf: sv)) to: 1.
+    Rt true: (self at: (self rootOf: sv) i: 0) < tgtAddr.
+    Rt eq: (Lisp call: 'st-str=' with: (self at: (self rootOf: sv) i: 0) with: 'visé par un survivant') to: 1.
+    Rt eq: (Lisp call: 'old-free-bytes') to: (Lisp at: 'ol-limit') - (Lisp at: 'ol-free').
+    Rt eq: (Lisp call: 'fl-largest') to: (Lisp at: 'ol-limit') - (Lisp at: 'ol-free').
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    Rt eq: ((Lisp call: 'st-send1' with: (Lisp call: 'new-instance' with: self a) with: (self sym: 'id:') with: (self int: 6)) as: 'Word') to: (self int: 6).
+    ^0
+  ]
+  RtGc class >> main [
+    <lisp: 'rt-test!'>
+    | k |
+    k := Rt requested.
+    k < 0 ifTrue: [Sys print: 2. ^0].
+    self setUp.
+    k caseOf: {
+      [0] -> [self testBootHeapIsConsistent].
+      [1] -> [self testGraphSurvives]} otherwise: [Sys trap: 7].
+    ^0
+  ]
+]
+
+function Rt>>eq:to: 2 6 9
+params a b
+locals
+ line 7
+ loadLocal -2
+ loadLocal -1
+ eq
+ jt 1
+ line 7
+ loadLocal -2
+ print
+ line 7
+ loadLocal -1
+ print
+ line 7
+ trap 7
+ label 1
+ label 2
+ line 8
+ push 0
+ ret 1
+end
+function Rt>>ne:to: 2 11 14
+params a b
+locals
+ line 12
+ loadLocal -2
+ loadLocal -1
+ eq
+ jf 1
+ line 12
+ loadLocal -2
+ print
+ line 12
+ trap 7
+ label 1
+ label 2
+ line 13
+ push 0
+ ret 1
+end
+function Rt>>same:as: 2 16 20
+params a b
+locals
+ line 18
+ loadLocal -2
+ loadLocal -1
+ eq
+ jt 1
+ line 18
+ loadLocal -2
+ print
+ line 18
+ loadLocal -1
+ print
+ line 18
+ trap 7
+ label 1
+ label 2
+ line 19
+ push 0
+ ret 1
+end
+function Rt>>differ:from: 2 22 26
+params a b
+locals
+ line 24
+ loadLocal -2
+ loadLocal -1
+ eq
+ jf 1
+ line 24
+ loadLocal -2
+ print
+ line 24
+ trap 7
+ label 1
+ label 2
+ line 25
+ push 0
+ ret 1
+end
+function Rt>>true: 1 28 31
+params c
+locals
+ line 29
+ loadLocal -1
+ push 0
+ eq
+ jf 1
+ line 29
+ trap 7
+ label 1
+ label 2
+ line 30
+ push 0
+ ret 1
+end
+function Rt>>false: 1 33 36
+params c
+locals
+ line 34
+ loadLocal -1
+ push 0
+ eq
+ jt 1
+ line 34
+ loadLocal -1
+ print
+ line 34
+ trap 7
+ label 1
+ label 2
+ line 35
+ push 0
+ ret 1
+end
+function Rt>>requested 0 39 50
+params
+locals buf n v i
+ alloc 4
+ line 41
+ pushHeap spareBase
+ storeLocal 0
+ line 42
+ loadLocal 0
+ push 48
+ store8
+ line 43
+ loadLocal 0
+ push 1
+ push 0
+ push 0
+ push 60
+ sys
+ storeLocal 1
+ line 44
+ loadLocal 1
+ push 0
+ lt
+ jf 1
+ line 44
+ push -1
+ ret 1
+ label 1
+ label 2
+ line 45
+ loadLocal 0
+ loadLocal 1
+ push 0
+ push 0
+ push 21
+ sys
+ pop
+ line 46
+ push 0
+ storeLocal 2
+ line 47
+ push 0
+ storeLocal 3
+ line 48
+ label 3
+ loadLocal 3
+ loadLocal 1
+ lt
+ jf 4
+ line 48
+ loadLocal 2
+ push 10
+ mul
+ loadLocal 0
+ loadLocal 3
+ add
+ load8
+ push 48
+ sub
+ add
+ storeLocal 2
+ line 48
+ loadLocal 3
+ push 1
+ add
+ storeLocal 3
+ jump 3
+ label 4
+ line 49
+ loadLocal 2
+ ret 1
+end
+function RtGc>>setUp 0 59 62
+params
+locals
+ line 60
+ push 65536
+ call om-init! 1
+ pop
+ line 61
+ push 0
+ ret 1
+end
+function RtGc>>rootOf: 1 63 63
+params r
+locals
+ line 63
+ loadLocal -1
+ call root-get 1
+ ret 1
+end
+function RtGc>>at:i: 2 64 64
+params o i
+locals
+ line 64
+ loadLocal -2
+ loadLocal -1
+ call oop-at 2
+ ret 1
+end
+function RtGc>>w: 1 65 68
+params o
+locals
+ line 67
+ loadLocal -1
+ ret 1
+end
+function RtGc>>sym: 1 69 69
+params s
+locals
+ line 69
+ loadLocal -1
+ call st-symbol 1
+ ret 1
+end
+function RtGc>>int: 1 70 70
+params v
+locals
+ line 70
+ loadLocal -1
+ call st-int 1
+ ret 1
+end
+function RtGc>>nilWord 0 71 71
+params
+locals
+ line 71
+ pushGlobal st-nil
+ load
+ ret 1
+end
+function RtGc>>stackSize 0 72 72
+params
+locals
+ line 72
+ pushGlobal gc-stack
+ load
+ push 8
+ add
+ load
+ ret 1
+end
+function RtGc>>drain 0 73 76
+params
+locals
+ line 74
+ label 1
+ pushGlobal gc-stack
+ load
+ push 8
+ add
+ load
+ push 0
+ gt
+ jf 2
+ line 74
+ pushGlobal gc-stack
+ load
+ call vec-pop! 1
+ call gc-mark-fields! 1
+ pop
+ jump 1
+ label 2
+ line 75
+ push 0
+ ret 1
+end
+function RtGc>>mark: 1 77 77
+params o
+locals
+ line 77
+ loadLocal -1
+ push 16
+ add
+ load
+ pushGlobal meta-mark
+ load
+ and
+ ret 1
+end
+function RtGc>>card:i: 2 79 79
+params a i
+locals
+ line 79
+ pushGlobal ct-base
+ load
+ loadLocal -2
+ push 24
+ add
+ push 8
+ loadLocal -1
+ mul
+ add
+ pushGlobal sth-base
+ load
+ sub
+ push 9
+ shr
+ add
+ load8
+ ret 1
+end
+function RtGc>>threePlusFour 0 81 81
+params
+locals
+ line 81
+ push 3
+ call st-int 1
+ pushStr 2b
+ call st-symbol 1
+ push 4
+ call st-int 1
+ call st-send1 3
+ ret 1
+end
+function RtGc>>a 0 82 82
+params
+locals
+ line 82
+ pushStr 41
+ call find-class 1
+ ret 1
+end
+function RtGc>>lit:o: 2 83 83
+params a o
+locals
+ line 83
+ loadLocal -2
+ loadLocal -1
+ call asm-lit! 2
+ ret 1
+end
+function RtGc>>op:o:x:y: 4 84 84
+params a op x y
+locals
+ line 84
+ loadLocal -4
+ loadLocal -3
+ loadLocal -2
+ loadLocal -1
+ call asm-op! 4
+ ret 1
+end
+function RtGc>>patch:at: 2 86 93
+params a pos
+locals here d
+ alloc 2
+ line 88
+ loadLocal -2
+ call asm-pc 1
+ storeLocal 0
+ line 89
+ loadLocal -2
+ push 16
+ add
+ load
+ load
+ storeLocal 1
+ line 90
+ loadLocal 1
+ loadLocal -1
+ add
+ loadLocal 0
+ push 255
+ and
+ store8
+ line 91
+ loadLocal 1
+ loadLocal -1
+ add
+ push 1
+ add
+ loadLocal 0
+ push 8
+ shr
+ store8
+ line 92
+ loadLocal 0
+ ret 1
+end
+function RtGc>>installId 0 95 102
+params
+locals id op:o:x:y:/op op:o:x:y:/op
+ alloc 3
+ line 97
+ push 1
+ push 0
+ call asm-new 2
+ storeLocal 0
+ line 98
+ pushGlobal op-push-temp
+ load
+ storeLocal 1
+ loadLocal 0
+ loadLocal 1
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 99
+ pushGlobal op-return-top
+ load
+ storeLocal 2
+ loadLocal 0
+ loadLocal 2
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 100
+ pushStr 41
+ call find-class 1
+ pushStr 69643a
+ call st-symbol 1
+ loadLocal 0
+ pushStr 69643a
+ call st-symbol 1
+ pushStr 41
+ call find-class 1
+ call asm-finish! 3
+ call method-install! 3
+ pop
+ line 101
+ push 0
+ ret 1
+end
+function RtGc>>installChurn 0 106 154
+params
+locals ch loop done op:o:x:y:/op op:o:x:y:/x lit:o:/o op:o:x:y:/op op:o:x:y:/x lit:o:/o op:o:x:y:/op op:o:x:y:/x lit:o:/o op:o:x:y:/op op:o:x:y:/op op:o:x:y:/op op:o:x:y:/op op:o:x:y:/op op:o:x:y:/op op:o:x:y:/op op:o:x:y:/x lit:o:/o op:o:x:y:/op op:o:x:y:/x lit:o:/o op:o:x:y:/op op:o:x:y:/op op:o:x:y:/x lit:o:/o op:o:x:y:/op op:o:x:y:/x lit:o:/o op:o:x:y:/op op:o:x:y:/x lit:o:/o op:o:x:y:/op op:o:x:y:/op op:o:x:y:/op op:o:x:y:/op op:o:x:y:/x lit:o:/o op:o:x:y:/op op:o:x:y:/op op:o:x:y:/x lit:o:/o op:o:x:y:/op op:o:x:y:/op op:o:x:y:/op op:o:x:y:/x lit:o:/o op:o:x:y:/op op:o:x:y:/op op:o:x:y:/x lit:o:/o op:o:x:y:/op op:o:x:y:/op op:o:x:y:/op op:o:x:y:/op op:o:x:y:/x lit:o:/o op:o:x:y:/op op:o:x:y:/op op:o:x:y:/op op:o:x:y:/x lit:o:/o op:o:x:y:/op op:o:x:y:/x lit:o:/o op:o:x:y:/op op:o:x:y:/op op:o:x:y:/op op:o:x:y:/op op:o:x:y:/op op:o:x:y:/x lit:o:/o op:o:x:y:/op op:o:x:y:/x lit:o:/o op:o:x:y:/op
+ alloc 78
+ line 108
+ push 1
+ push 3
+ call asm-new 2
+ storeLocal 0
+ line 109
+ pushGlobal op-push-lit
+ load
+ storeLocal 3
+ pushGlobal cls-array
+ load
+ storeLocal 5
+ loadLocal 0
+ loadLocal 5
+ call asm-lit! 2
+ storeLocal 4
+ loadLocal 0
+ loadLocal 3
+ loadLocal 4
+ push 0
+ call asm-op! 4
+ pop
+ line 110
+ pushGlobal op-push-lit
+ load
+ storeLocal 6
+ push 3
+ call st-int 1
+ storeLocal 8
+ loadLocal 0
+ loadLocal 8
+ call asm-lit! 2
+ storeLocal 7
+ loadLocal 0
+ loadLocal 6
+ loadLocal 7
+ push 0
+ call asm-op! 4
+ pop
+ line 111
+ pushGlobal op-send
+ load
+ storeLocal 9
+ pushStr 62617369634e65773a
+ call st-symbol 1
+ storeLocal 11
+ loadLocal 0
+ loadLocal 11
+ call asm-lit! 2
+ storeLocal 10
+ loadLocal 0
+ loadLocal 9
+ loadLocal 10
+ push 1
+ call asm-op! 4
+ pop
+ line 112
+ pushGlobal op-store-temp
+ load
+ storeLocal 12
+ loadLocal 0
+ loadLocal 12
+ push 2
+ push 0
+ call asm-op! 4
+ pop
+ line 113
+ pushGlobal op-pop
+ load
+ storeLocal 13
+ loadLocal 0
+ loadLocal 13
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 114
+ pushGlobal op-push-temp
+ load
+ storeLocal 14
+ loadLocal 0
+ loadLocal 14
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 115
+ pushGlobal op-store-temp
+ load
+ storeLocal 15
+ loadLocal 0
+ loadLocal 15
+ push 1
+ push 0
+ call asm-op! 4
+ pop
+ line 116
+ pushGlobal op-pop
+ load
+ storeLocal 16
+ loadLocal 0
+ loadLocal 16
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 117
+ loadLocal 0
+ call asm-pc 1
+ storeLocal 1
+ line 118
+ pushGlobal op-push-temp
+ load
+ storeLocal 17
+ loadLocal 0
+ loadLocal 17
+ push 1
+ push 0
+ call asm-op! 4
+ pop
+ line 119
+ pushGlobal op-push-lit
+ load
+ storeLocal 18
+ push 0
+ call st-int 1
+ storeLocal 20
+ loadLocal 0
+ loadLocal 20
+ call asm-lit! 2
+ storeLocal 19
+ loadLocal 0
+ loadLocal 18
+ loadLocal 19
+ push 0
+ call asm-op! 4
+ pop
+ line 120
+ pushGlobal op-send
+ load
+ storeLocal 21
+ pushStr 3e
+ call st-symbol 1
+ storeLocal 23
+ loadLocal 0
+ loadLocal 23
+ call asm-lit! 2
+ storeLocal 22
+ loadLocal 0
+ loadLocal 21
+ loadLocal 22
+ push 1
+ call asm-op! 4
+ pop
+ line 121
+ pushGlobal op-jump-false
+ load
+ storeLocal 24
+ loadLocal 0
+ loadLocal 24
+ push 0
+ push 0
+ call asm-op! 4
+ storeLocal 2
+ line 122
+ pushGlobal op-push-lit
+ load
+ storeLocal 25
+ pushGlobal cls-array
+ load
+ storeLocal 27
+ loadLocal 0
+ loadLocal 27
+ call asm-lit! 2
+ storeLocal 26
+ loadLocal 0
+ loadLocal 25
+ loadLocal 26
+ push 0
+ call asm-op! 4
+ pop
+ line 123
+ pushGlobal op-push-lit
+ load
+ storeLocal 28
+ push 20
+ call st-int 1
+ storeLocal 30
+ loadLocal 0
+ loadLocal 30
+ call asm-lit! 2
+ storeLocal 29
+ loadLocal 0
+ loadLocal 28
+ loadLocal 29
+ push 0
+ call asm-op! 4
+ pop
+ line 124
+ pushGlobal op-send
+ load
+ storeLocal 31
+ pushStr 62617369634e65773a
+ call st-symbol 1
+ storeLocal 33
+ loadLocal 0
+ loadLocal 33
+ call asm-lit! 2
+ storeLocal 32
+ loadLocal 0
+ loadLocal 31
+ loadLocal 32
+ push 1
+ call asm-op! 4
+ pop
+ line 125
+ pushGlobal op-store-temp
+ load
+ storeLocal 34
+ loadLocal 0
+ loadLocal 34
+ push 3
+ push 0
+ call asm-op! 4
+ pop
+ line 126
+ pushGlobal op-pop
+ load
+ storeLocal 35
+ loadLocal 0
+ loadLocal 35
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 127
+ pushGlobal op-push-temp
+ load
+ storeLocal 36
+ loadLocal 0
+ loadLocal 36
+ push 3
+ push 0
+ call asm-op! 4
+ pop
+ line 128
+ pushGlobal op-push-lit
+ load
+ storeLocal 37
+ push 1
+ call st-int 1
+ storeLocal 39
+ loadLocal 0
+ loadLocal 39
+ call asm-lit! 2
+ storeLocal 38
+ loadLocal 0
+ loadLocal 37
+ loadLocal 38
+ push 0
+ call asm-op! 4
+ pop
+ line 129
+ pushGlobal op-push-temp
+ load
+ storeLocal 40
+ loadLocal 0
+ loadLocal 40
+ push 1
+ push 0
+ call asm-op! 4
+ pop
+ line 130
+ pushGlobal op-send
+ load
+ storeLocal 41
+ pushStr 626173696341743a7075743a
+ call st-symbol 1
+ storeLocal 43
+ loadLocal 0
+ loadLocal 43
+ call asm-lit! 2
+ storeLocal 42
+ loadLocal 0
+ loadLocal 41
+ loadLocal 42
+ push 2
+ call asm-op! 4
+ pop
+ line 131
+ pushGlobal op-pop
+ load
+ storeLocal 44
+ loadLocal 0
+ loadLocal 44
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 132
+ pushGlobal op-push-temp
+ load
+ storeLocal 45
+ loadLocal 0
+ loadLocal 45
+ push 2
+ push 0
+ call asm-op! 4
+ pop
+ line 133
+ pushGlobal op-push-lit
+ load
+ storeLocal 46
+ push 1
+ call st-int 1
+ storeLocal 48
+ loadLocal 0
+ loadLocal 48
+ call asm-lit! 2
+ storeLocal 47
+ loadLocal 0
+ loadLocal 46
+ loadLocal 47
+ push 0
+ call asm-op! 4
+ pop
+ line 134
+ pushGlobal op-push-temp
+ load
+ storeLocal 49
+ loadLocal 0
+ loadLocal 49
+ push 3
+ push 0
+ call asm-op! 4
+ pop
+ line 135
+ pushGlobal op-send
+ load
+ storeLocal 50
+ pushStr 626173696341743a7075743a
+ call st-symbol 1
+ storeLocal 52
+ loadLocal 0
+ loadLocal 52
+ call asm-lit! 2
+ storeLocal 51
+ loadLocal 0
+ loadLocal 50
+ loadLocal 51
+ push 2
+ call asm-op! 4
+ pop
+ line 136
+ pushGlobal op-pop
+ load
+ storeLocal 53
+ loadLocal 0
+ loadLocal 53
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 137
+ pushGlobal op-push-self
+ load
+ storeLocal 54
+ loadLocal 0
+ loadLocal 54
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 138
+ pushGlobal op-push-temp
+ load
+ storeLocal 55
+ loadLocal 0
+ loadLocal 55
+ push 1
+ push 0
+ call asm-op! 4
+ pop
+ line 139
+ pushGlobal op-send
+ load
+ storeLocal 56
+ pushStr 69643a
+ call st-symbol 1
+ storeLocal 58
+ loadLocal 0
+ loadLocal 58
+ call asm-lit! 2
+ storeLocal 57
+ loadLocal 0
+ loadLocal 56
+ loadLocal 57
+ push 1
+ call asm-op! 4
+ pop
+ line 140
+ pushGlobal op-pop
+ load
+ storeLocal 59
+ loadLocal 0
+ loadLocal 59
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 141
+ pushGlobal op-push-temp
+ load
+ storeLocal 60
+ loadLocal 0
+ loadLocal 60
+ push 1
+ push 0
+ call asm-op! 4
+ pop
+ line 142
+ pushGlobal op-push-lit
+ load
+ storeLocal 61
+ push 1
+ call st-int 1
+ storeLocal 63
+ loadLocal 0
+ loadLocal 63
+ call asm-lit! 2
+ storeLocal 62
+ loadLocal 0
+ loadLocal 61
+ loadLocal 62
+ push 0
+ call asm-op! 4
+ pop
+ line 143
+ pushGlobal op-send
+ load
+ storeLocal 64
+ pushStr 2d
+ call st-symbol 1
+ storeLocal 66
+ loadLocal 0
+ loadLocal 66
+ call asm-lit! 2
+ storeLocal 65
+ loadLocal 0
+ loadLocal 64
+ loadLocal 65
+ push 1
+ call asm-op! 4
+ pop
+ line 144
+ pushGlobal op-store-temp
+ load
+ storeLocal 67
+ loadLocal 0
+ loadLocal 67
+ push 1
+ push 0
+ call asm-op! 4
+ pop
+ line 145
+ pushGlobal op-pop
+ load
+ storeLocal 68
+ loadLocal 0
+ loadLocal 68
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 146
+ pushGlobal op-jump
+ load
+ storeLocal 69
+ loadLocal 0
+ loadLocal 69
+ loadLocal 1
+ push 0
+ call asm-op! 4
+ pop
+ line 147
+ loadLocal 0
+ loadLocal 2
+ call RtGc>>patch:at: 2
+ pop
+ line 148
+ pushGlobal op-push-temp
+ load
+ storeLocal 70
+ loadLocal 0
+ loadLocal 70
+ push 2
+ push 0
+ call asm-op! 4
+ pop
+ line 149
+ pushGlobal op-push-lit
+ load
+ storeLocal 71
+ push 1
+ call st-int 1
+ storeLocal 73
+ loadLocal 0
+ loadLocal 73
+ call asm-lit! 2
+ storeLocal 72
+ loadLocal 0
+ loadLocal 71
+ loadLocal 72
+ push 0
+ call asm-op! 4
+ pop
+ line 150
+ pushGlobal op-send
+ load
+ storeLocal 74
+ pushStr 626173696341743a
+ call st-symbol 1
+ storeLocal 76
+ loadLocal 0
+ loadLocal 76
+ call asm-lit! 2
+ storeLocal 75
+ loadLocal 0
+ loadLocal 74
+ loadLocal 75
+ push 1
+ call asm-op! 4
+ pop
+ line 151
+ pushGlobal op-return-top
+ load
+ storeLocal 77
+ loadLocal 0
+ loadLocal 77
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 152
+ pushStr 41
+ call find-class 1
+ pushStr 636875726e3a
+ call st-symbol 1
+ loadLocal 0
+ pushStr 636875726e3a
+ call st-symbol 1
+ pushStr 41
+ call find-class 1
+ call asm-finish! 3
+ call method-install! 3
+ pop
+ line 153
+ push 0
+ ret 1
+end
+function RtGc>>testBootHeapIsConsistent 0 156 159
+params
+locals
+ line 157
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 158
+ push 0
+ ret 1
+end
+function RtGc>>testGraphSurvives 0 160 354
+params
+locals shared arr ar old i before a2 a3 sy n last keep keepAddr xr x kr big big2 n8 cr ca s ep dead tgt tgtAddr sv nc w:/o w:/o w:/o w:/o w:/o at:i:/o at:i:/o w:/o at:i:/o at:i:/o at:i:/o at:i:/o mark:/o at:i:/o at:i:/o at:i:/o at:i:/o
+ alloc 45
+ line 163
+ pushStr 736861726564
+ call st-string 1
+ storeLocal 0
+ line 164
+ push 4
+ call array-new 1
+ storeLocal 1
+ line 165
+ loadLocal 1
+ push 0
+ loadLocal 0
+ call oop-at-put! 3
+ pop
+ line 166
+ loadLocal 1
+ push 1
+ loadLocal 0
+ call oop-at-put! 3
+ pop
+ line 167
+ loadLocal 1
+ push 2
+ push 123
+ call st-int 1
+ call oop-at-put! 3
+ pop
+ line 168
+ loadLocal 1
+ push 3
+ loadLocal 1
+ call oop-at-put! 3
+ pop
+ line 169
+ loadLocal 1
+ call root-add! 1
+ storeLocal 2
+ line 170
+ loadLocal 1
+ storeLocal 3
+ line 171
+ push 0
+ storeLocal 4
+ line 172
+ label 1
+ loadLocal 4
+ push 100
+ lt
+ jf 2
+ line 172
+ push 10
+ call array-new 1
+ pop
+ line 172
+ loadLocal 4
+ push 1
+ add
+ storeLocal 4
+ jump 1
+ label 2
+ line 173
+ call gc-free-bytes 0
+ storeLocal 5
+ line 174
+ call gc! 0
+ pop
+ line 175
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 176
+ pushGlobal gc-count
+ load
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 177
+ call gc-free-bytes 0
+ loadLocal 5
+ gt
+ call Rt>>true: 1
+ pop
+ line 178
+ loadLocal 2
+ call root-get 1
+ storeLocal 6
+ line 181
+ loadLocal 6
+ loadLocal 3
+ call Rt>>ne:to: 2
+ pop
+ line 182
+ loadLocal 6
+ pushGlobal nur-lo
+ load
+ lt
+ call Rt>>true: 1
+ pop
+ line 183
+ loadLocal 6
+ push 0
+ call oop-at 2
+ loadLocal 6
+ push 1
+ call oop-at 2
+ call Rt>>eq:to: 2
+ pop
+ line 184
+ loadLocal 6
+ push 0
+ call oop-at 2
+ pushStr 736861726564
+ call st-str= 2
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 185
+ loadLocal 6
+ push 0
+ call oop-at 2
+ call oop-class 1
+ storeLocal 28
+ loadLocal 28
+ pushGlobal cls-string
+ load
+ call Rt>>eq:to: 2
+ pop
+ line 186
+ loadLocal 6
+ push 2
+ call oop-at 2
+ call int-val 1
+ push 123
+ call Rt>>eq:to: 2
+ pop
+ line 187
+ loadLocal 6
+ push 3
+ call oop-at 2
+ loadLocal 6
+ call Rt>>eq:to: 2
+ pop
+ line 188
+ loadLocal 6
+ call oop-class 1
+ storeLocal 29
+ loadLocal 29
+ pushGlobal cls-array
+ load
+ call Rt>>eq:to: 2
+ pop
+ line 190
+ pushStr 7072696e744f6e3a
+ call st-symbol 1
+ pushStr 7072696e744f6e3a
+ call st-symbol 1
+ call Rt>>eq:to: 2
+ pop
+ line 191
+ pushGlobal cls-symbol
+ load
+ call class-name 1
+ pushStr 53796d626f6c
+ call st-str= 2
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 192
+ pushGlobal cls-symbol
+ load
+ call class-super 1
+ storeLocal 30
+ loadLocal 30
+ pushGlobal cls-string
+ load
+ call Rt>>eq:to: 2
+ pop
+ line 193
+ pushGlobal cls-object
+ load
+ call oop-class 1
+ call oop-class 1
+ storeLocal 31
+ loadLocal 31
+ pushGlobal cls-metaclass
+ load
+ call Rt>>eq:to: 2
+ pop
+ line 194
+ pushGlobal st-nil
+ load
+ call oop-class 1
+ storeLocal 32
+ loadLocal 32
+ pushGlobal cls-undefined
+ load
+ call Rt>>eq:to: 2
+ pop
+ line 195
+ call RtGc>>threePlusFour 0
+ push 7
+ call st-int 1
+ call Rt>>eq:to: 2
+ pop
+ line 197
+ call gc! 0
+ pop
+ line 198
+ call gc! 0
+ pop
+ line 199
+ loadLocal 2
+ call root-get 1
+ pushGlobal nur-lo
+ load
+ lt
+ call Rt>>true: 1
+ pop
+ line 200
+ loadLocal 2
+ call root-get 1
+ storeLocal 7
+ line 201
+ call gc! 0
+ pop
+ line 202
+ loadLocal 2
+ call root-get 1
+ loadLocal 7
+ call Rt>>eq:to: 2
+ pop
+ line 203
+ loadLocal 2
+ call root-get 1
+ storeLocal 33
+ loadLocal 33
+ push 3
+ call oop-at 2
+ loadLocal 2
+ call root-get 1
+ call Rt>>eq:to: 2
+ pop
+ line 204
+ loadLocal 2
+ call root-get 1
+ storeLocal 34
+ loadLocal 34
+ push 1
+ call oop-at 2
+ pushStr 736861726564
+ call st-str= 2
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 206
+ pushStr 7a6f726b
+ call st-symbol 1
+ call root-add! 1
+ storeLocal 8
+ line 207
+ call gc! 0
+ pop
+ line 208
+ loadLocal 8
+ call root-get 1
+ pushStr 7a6f726b
+ call st-symbol 1
+ call Rt>>eq:to: 2
+ pop
+ line 210
+ pushStr 41
+ pushGlobal cls-object
+ load
+ pushGlobal fmt-ptr
+ load
+ push 0
+ call make-class 4
+ pop
+ line 211
+ call RtGc>>installId 0
+ pop
+ line 212
+ call RtGc>>installChurn 0
+ pop
+ line 213
+ pushGlobal gc-count
+ load
+ storeLocal 9
+ line 214
+ pushStr 41
+ call find-class 1
+ call new-instance 1
+ pushStr 636875726e3a
+ call st-symbol 1
+ push 3000
+ call st-int 1
+ call st-send1 3
+ storeLocal 10
+ line 215
+ pushGlobal gc-count
+ load
+ loadLocal 9
+ push 3
+ add
+ gt
+ call Rt>>true: 1
+ pop
+ line 216
+ loadLocal 10
+ call oop-class 1
+ storeLocal 35
+ loadLocal 35
+ pushGlobal cls-array
+ load
+ call Rt>>eq:to: 2
+ pop
+ line 217
+ loadLocal 10
+ push 0
+ call oop-at 2
+ call int-val 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 218
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 220
+ loadLocal 2
+ call root-get 1
+ storeLocal 36
+ loadLocal 36
+ push 3
+ call oop-at 2
+ loadLocal 2
+ call root-get 1
+ call Rt>>eq:to: 2
+ pop
+ line 221
+ loadLocal 2
+ call root-get 1
+ storeLocal 37
+ loadLocal 37
+ push 0
+ call oop-at 2
+ pushStr 736861726564
+ call st-str= 2
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 223
+ push 50
+ call array-new 1
+ pop
+ line 224
+ pushStr 617072c3a873206c65732064c3a96368657473
+ call st-string 1
+ call root-add! 1
+ storeLocal 11
+ line 225
+ loadLocal 11
+ call root-get 1
+ storeLocal 12
+ line 226
+ call gc! 0
+ pop
+ line 227
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 228
+ call gc-compact! 0
+ pop
+ line 229
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 230
+ loadLocal 11
+ call root-get 1
+ loadLocal 12
+ lt
+ call Rt>>true: 1
+ pop
+ line 231
+ loadLocal 11
+ call root-get 1
+ pushStr 617072c3a873206c65732064c3a96368657473
+ call st-str= 2
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 232
+ loadLocal 2
+ call root-get 1
+ storeLocal 38
+ loadLocal 38
+ push 3
+ call oop-at 2
+ loadLocal 2
+ call root-get 1
+ call Rt>>eq:to: 2
+ pop
+ line 233
+ loadLocal 2
+ call root-get 1
+ storeLocal 39
+ loadLocal 39
+ push 0
+ call oop-at 2
+ pushStr 736861726564
+ call st-str= 2
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 235
+ call old-free-bytes 0
+ pushGlobal ol-limit
+ load
+ pushGlobal ol-free
+ load
+ sub
+ call Rt>>eq:to: 2
+ pop
+ line 236
+ call heap-hi 0
+ pushGlobal ol-free
+ load
+ call Rt>>eq:to: 2
+ pop
+ line 238
+ call RtGc>>threePlusFour 0
+ push 7
+ call st-int 1
+ call Rt>>eq:to: 2
+ pop
+ line 239
+ pushStr 41
+ call find-class 1
+ call new-instance 1
+ pushStr 69643a
+ call st-symbol 1
+ push 5
+ call st-int 1
+ call st-send1 3
+ push 5
+ call st-int 1
+ call Rt>>eq:to: 2
+ pop
+ line 241
+ push 0
+ storeLocal 4
+ line 242
+ label 3
+ loadLocal 4
+ push 5
+ lt
+ jf 4
+ line 243
+ pushStr 41
+ call find-class 1
+ call new-instance 1
+ pushStr 636875726e3a
+ call st-symbol 1
+ push 500
+ call st-int 1
+ call st-send1 3
+ pop
+ line 244
+ loadLocal 4
+ push 1
+ add
+ storeLocal 4
+ jump 3
+ label 4
+ line 245
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 247
+ push 2
+ call array-new 1
+ call root-add! 1
+ storeLocal 13
+ line 248
+ pushStr 7365756c656d656e7420706172206c61206261727269c3a87265
+ call st-string 1
+ storeLocal 21
+ line 249
+ loadLocal 13
+ call root-get 1
+ push 0
+ loadLocal 21
+ call oop-at-put! 3
+ pop
+ line 250
+ call gc-minor! 0
+ pop
+ line 251
+ call gc-minor! 0
+ pop
+ line 252
+ loadLocal 13
+ call root-get 1
+ storeLocal 14
+ line 253
+ loadLocal 14
+ pushGlobal nur-lo
+ load
+ lt
+ call Rt>>true: 1
+ pop
+ line 254
+ pushGlobal st-roots
+ load
+ loadLocal 13
+ pushGlobal st-nil
+ load
+ call vec-set! 3
+ pop
+ line 256
+ push 3
+ call array-new 1
+ call root-add! 1
+ storeLocal 15
+ line 257
+ call gc-minor! 0
+ pop
+ line 258
+ call gc-minor! 0
+ pop
+ line 259
+ loadLocal 15
+ call root-get 1
+ pushGlobal nur-lo
+ load
+ lt
+ call Rt>>true: 1
+ pop
+ line 260
+ call gc-start-cycle! 0
+ pop
+ line 261
+ pushGlobal gc-phase
+ load
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 263
+ call RtGc>>drain 0
+ pop
+ line 264
+ loadLocal 15
+ call root-get 1
+ storeLocal 40
+ loadLocal 40
+ push 16
+ add
+ load
+ pushGlobal meta-mark
+ load
+ and
+ pushGlobal meta-mark
+ load
+ call Rt>>eq:to: 2
+ pop
+ line 265
+ loadLocal 14
+ push 16
+ add
+ load
+ pushGlobal meta-mark
+ load
+ and
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 267
+ loadLocal 15
+ call root-get 1
+ push 0
+ loadLocal 14
+ call oop-at-put! 3
+ pop
+ line 268
+ loadLocal 14
+ push 16
+ add
+ load
+ pushGlobal meta-mark
+ load
+ and
+ pushGlobal meta-mark
+ load
+ call Rt>>eq:to: 2
+ pop
+ line 269
+ call gc-finish-cycle! 0
+ pop
+ line 270
+ pushGlobal gc-phase
+ load
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 271
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 272
+ loadLocal 15
+ call root-get 1
+ storeLocal 42
+ loadLocal 42
+ push 0
+ call oop-at 2
+ storeLocal 41
+ loadLocal 41
+ push 0
+ call oop-at 2
+ pushStr 7365756c656d656e7420706172206c61206261727269c3a87265
+ call st-str= 2
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 274
+ call gc-start-cycle! 0
+ pop
+ line 275
+ call RtGc>>drain 0
+ pop
+ line 276
+ call gc-remark! 0
+ pop
+ line 277
+ pushGlobal gc-phase
+ load
+ push 2
+ call Rt>>eq:to: 2
+ pop
+ line 278
+ pushGlobal young-max
+ load
+ push 8
+ div
+ push 1
+ add
+ storeLocal 18
+ line 279
+ loadLocal 18
+ call array-new 1
+ call root-add! 1
+ storeLocal 16
+ line 280
+ loadLocal 16
+ call root-get 1
+ pushGlobal nur-lo
+ load
+ lt
+ call Rt>>true: 1
+ pop
+ line 281
+ push 4096
+ call gc-sweep-step! 1
+ pop
+ line 282
+ loadLocal 18
+ call array-new 1
+ call root-add! 1
+ storeLocal 17
+ line 283
+ label 5
+ pushGlobal gc-phase
+ load
+ push 2
+ eq
+ jf 6
+ line 283
+ push 4096
+ call gc-sweep-step! 1
+ pop
+ jump 5
+ label 6
+ line 284
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 285
+ loadLocal 16
+ call root-get 1
+ call oop-size 1
+ loadLocal 18
+ call Rt>>eq:to: 2
+ pop
+ line 286
+ loadLocal 17
+ call root-get 1
+ call oop-size 1
+ loadLocal 18
+ call Rt>>eq:to: 2
+ pop
+ line 288
+ push 400
+ call array-new 1
+ call root-add! 1
+ storeLocal 19
+ line 289
+ call gc-minor! 0
+ pop
+ line 290
+ call gc-minor! 0
+ pop
+ line 291
+ loadLocal 19
+ call root-get 1
+ storeLocal 20
+ line 292
+ loadLocal 20
+ pushGlobal nur-lo
+ load
+ lt
+ call Rt>>true: 1
+ pop
+ line 293
+ loadLocal 20
+ call ct-big? 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 295
+ call gc-minor! 0
+ pop
+ line 296
+ loadLocal 20
+ call remembered? 1
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 297
+ loadLocal 20
+ push 200
+ call RtGc>>card:i: 2
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 299
+ pushStr 64616e7320756e65206361727465
+ call st-string 1
+ storeLocal 21
+ line 300
+ loadLocal 20
+ push 300
+ loadLocal 21
+ call oop-at-put! 3
+ pop
+ line 301
+ loadLocal 20
+ call remembered? 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 302
+ loadLocal 20
+ push 300
+ call RtGc>>card:i: 2
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 303
+ loadLocal 20
+ push 100
+ call RtGc>>card:i: 2
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 304
+ call gc-minor! 0
+ pop
+ line 306
+ loadLocal 20
+ push 300
+ call oop-at 2
+ call young? 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 307
+ loadLocal 20
+ push 300
+ call oop-at 2
+ pushStr 64616e7320756e65206361727465
+ call st-str= 2
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 308
+ loadLocal 20
+ call remembered? 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 309
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 310
+ call gc-minor! 0
+ pop
+ line 312
+ loadLocal 20
+ push 300
+ call oop-at 2
+ call young? 1
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 313
+ loadLocal 20
+ push 300
+ call oop-at 2
+ pushStr 64616e7320756e65206361727465
+ call st-str= 2
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 314
+ loadLocal 20
+ call remembered? 1
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 315
+ loadLocal 20
+ push 300
+ call RtGc>>card:i: 2
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 316
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 318
+ call RtGc>>threePlusFour 0
+ pop
+ line 319
+ call gc-minor! 0
+ pop
+ line 320
+ pushGlobal mc-epoch
+ load
+ storeLocal 22
+ line 321
+ call RtGc>>threePlusFour 0
+ pop
+ line 322
+ call gc-minor! 0
+ pop
+ line 323
+ pushGlobal mc-epoch
+ load
+ loadLocal 22
+ call Rt>>eq:to: 2
+ pop
+ line 324
+ pushStr 6a65756e65
+ call st-string 1
+ storeLocal 21
+ line 325
+ pushGlobal cls-smallint
+ load
+ pushStr 2b
+ call st-symbol 1
+ loadLocal 21
+ call mc-store! 3
+ pop
+ line 326
+ pushGlobal mc-young
+ load
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 327
+ call gc-minor! 0
+ pop
+ line 328
+ pushGlobal mc-epoch
+ load
+ loadLocal 22
+ gt
+ call Rt>>true: 1
+ pop
+ line 329
+ pushGlobal mc-young
+ load
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 331
+ push 60
+ call array-new 1
+ call root-add! 1
+ storeLocal 23
+ line 332
+ call gc-minor! 0
+ pop
+ line 333
+ call gc-minor! 0
+ pop
+ line 334
+ pushStr 766973c3a92070617220756e20737572766976616e74
+ call st-string 1
+ call root-add! 1
+ storeLocal 24
+ line 335
+ call gc-minor! 0
+ pop
+ line 336
+ call gc-minor! 0
+ pop
+ line 337
+ loadLocal 24
+ call root-get 1
+ storeLocal 25
+ line 338
+ loadLocal 25
+ pushGlobal nur-lo
+ load
+ lt
+ call Rt>>true: 1
+ pop
+ line 339
+ pushGlobal st-roots
+ load
+ loadLocal 23
+ pushGlobal st-nil
+ load
+ call vec-set! 3
+ pop
+ line 340
+ pushGlobal st-roots
+ load
+ loadLocal 24
+ pushGlobal st-nil
+ load
+ call vec-set! 3
+ pop
+ line 341
+ push 1
+ call array-new 1
+ call root-add! 1
+ storeLocal 26
+ line 342
+ loadLocal 26
+ call root-get 1
+ push 0
+ loadLocal 25
+ call oop-at-put! 3
+ pop
+ line 343
+ pushGlobal gc-compactions
+ load
+ storeLocal 27
+ line 344
+ call gc-compact-old! 0
+ pop
+ line 345
+ pushGlobal gc-compactions
+ load
+ loadLocal 27
+ push 1
+ add
+ call Rt>>eq:to: 2
+ pop
+ line 346
+ loadLocal 26
+ call root-get 1
+ call young? 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 347
+ loadLocal 26
+ call root-get 1
+ storeLocal 43
+ loadLocal 43
+ push 0
+ call oop-at 2
+ loadLocal 25
+ lt
+ call Rt>>true: 1
+ pop
+ line 348
+ loadLocal 26
+ call root-get 1
+ storeLocal 44
+ loadLocal 44
+ push 0
+ call oop-at 2
+ pushStr 766973c3a92070617220756e20737572766976616e74
+ call st-str= 2
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 349
+ call old-free-bytes 0
+ pushGlobal ol-limit
+ load
+ pushGlobal ol-free
+ load
+ sub
+ call Rt>>eq:to: 2
+ pop
+ line 350
+ call fl-largest 0
+ pushGlobal ol-limit
+ load
+ pushGlobal ol-free
+ load
+ sub
+ call Rt>>eq:to: 2
+ pop
+ line 351
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 352
+ pushStr 41
+ call find-class 1
+ call new-instance 1
+ pushStr 69643a
+ call st-symbol 1
+ push 6
+ call st-int 1
+ call st-send1 3
+ push 6
+ call st-int 1
+ call Rt>>eq:to: 2
+ pop
+ line 353
+ push 0
+ ret 1
+end
+function rt-test! 0 355 365
+params
+locals k
+ alloc 1
+ line 358
+ call Rt>>requested 0
+ storeLocal 0
+ line 359
+ loadLocal 0
+ push 0
+ lt
+ jf 1
+ line 359
+ push 2
+ print
+ line 359
+ push 0
+ ret 1
+ label 1
+ label 2
+ line 360
+ call RtGc>>setUp 0
+ pop
+ line 361
+ loadLocal 0
+ jumpTable 2
+ jump 3
+ jump 4
+ label 6
+ line 363
+ trap 7
+ jump 5
+ label 3
+ line 362
+ call RtGc>>testBootHeapIsConsistent 0
+ pop
+ jump 5
+ label 4
+ line 363
+ call RtGc>>testGraphSurvives 0
+ pop
+ label 5
+ line 364
+ push 0
+ ret 1
+end

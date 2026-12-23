@@ -57,15 +57,14 @@ jobs:
           name: binaries-${{ matrix.os }}
           path: |
             target/release/vm
-            target/release/lisp
             target/release/st
           retention-days: 14
       - name: oracle du JIT, portabilité, exécuteurs, VM enfants
         if: matrix.part == 'base'
         run: cargo test --release --test jit --test executor --test vmchildren
-      - name: programmes Lisp sous JIT synchrone à seuil 2 (presque tout en natif)
+      - name: programmes de la VM sous JIT synchrone à seuil 2 (presque tout en natif)
         if: matrix.part == 'base'
-        run: VM_JIT=1 VM_JIT_SYNC=1 VM_JIT_THRESHOLD=2 cargo test --release --test lang --test golden --test programs --test vmprograms
+        run: VM_JIT=1 VM_JIT_SYNC=1 VM_JIT_THRESHOLD=2 cargo test --release --test programs --test vmprograms
       # STL_TIMES=1 : la durée de chaque programme dans le journal (un programme qui ne finit pas
       # est celui qui manque quand le job atteint sa limite ; --nocapture : sinon libtest garde
       # stderr jusqu'à la fin du test)
@@ -105,11 +104,11 @@ jobs:
         run: cargo test --release --no-run
       - name: tests (programmes Smalltalk et du runtime, scénarios)
         if: matrix.part == 'programmes'
-        run: cargo test --release --no-fail-fast --test smalltalk -- smalltalk_programs runtime_programs smalltalk_features
+        run: cargo test --release --no-fail-fast --test smalltalk -- smalltalk_programs runtime_tests smalltalk_features
       - name: tests (suites, le reste du harnais Smalltalk, bureau réel)
         if: matrix.part == 'suites'
         run: |
-          cargo test --release --no-fail-fast --test smalltalk -- --skip smalltalk_programs --skip runtime_programs --skip smalltalk_features
+          cargo test --release --no-fail-fast --test smalltalk -- --skip smalltalk_programs --skip runtime_tests --skip smalltalk_features
           cargo test --release --no-fail-fast --test tui
       # toutes les cibles de `cargo test` sauf les deux de l'autre job (tests/fuzz.rs demande la
       # feature fuzz : job fuzz)
@@ -123,7 +122,7 @@ jobs:
           done
           cargo test --release --no-fail-fast --lib --bins "${args[@]}"
           cargo test --release --doc
-      # le JIT est actif par défaut : l'interpréteur seul est vérifié aussi (Lisp et VM)
+      # le JIT est actif par défaut : l'interpréteur seul est vérifié aussi
       - name: tests sans JIT
         if: matrix.part == 'autres'
-        run: VM_JIT=0 cargo test --release --no-fail-fast --lib --test golden --test lang --test jit --test programs
+        run: VM_JIT=0 cargo test --release --no-fail-fast --lib --test jit --test programs --test vmprograms

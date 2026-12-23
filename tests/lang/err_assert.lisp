@@ -1,6 +1,0 @@
-(define (check x)
-  (assert (> x 0)))
-(check 1)
-(print 5)
-(check 0)
-(print 6)
