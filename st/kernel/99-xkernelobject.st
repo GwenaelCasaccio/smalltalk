@@ -159,6 +159,7 @@ Object subclass: KernelObject [
         side := n kind == #classExtend or: [it classSide].
         target := side ifTrue: [cls class] ifFalse: [cls].
         c := StCompiler new.
+        (self scopeFor: target) ifNotNil: [:sc | c scope: sc].
         cm := c compileMethod: it in: target install: false.
         cm isNil ifTrue: [^self error: n name , ' : ' , c errorMessage].
         out nextPutAll: 'method '; nextPutAll: (side ifTrue: ['c'] ifFalse: ['i']); nl.
@@ -167,6 +168,28 @@ Object subclass: KernelObject [
         out nextPutAll: 'cvar '; nextPutAll: it name; nl.
         self doItTemporaries: #() statements: {it value} source: nil near: nil]].
     out nextPutAll: 'endclass'; nl
+  ]
+  "variables d'instance (toutes, héritées comprises) que l'objet donnera à aClass : celles de la
+   classe vivante, sauf pour une classe de sa chaîne rechargée au démarrage depuis une source qui en
+   déclare d'autres (StLoader reloadedShapeOf: ; une variable retirée reste dans la classe vivante)"
+  ivarsOf: aClass [
+    | own |
+    aClass isNil ifTrue: [^#()].
+    own := StLoader reloadedShapeOf: aClass name.
+    own isNil ifTrue: [own := aClass instVarNames].
+    ^(self ivarsOf: aClass superclass) , (own collect: [:v | v asSymbol]) asArray
+  ]
+  "portée du compilateur (StCompiler>>scope:) quand la forme que l'objet donnera à aClass n'est pas
+   celle de la classe vivante : les indices des variables sont ceux du démarrage suivant ; nil sinon
+   (côté classe, classe par composition : portée déjà réglée par le compilateur)"
+  scopeFor: aClass [
+    | want have |
+    aClass class == Metaclass ifTrue: [^nil].
+    (StCompiler new isComponentClass: aClass) ifTrue: [^nil].
+    want := self ivarsOf: aClass.
+    have := aClass allInstVarNames.
+    (want size = have size and: [(1 to: want size) allSatisfy: [:i | (want at: i) asString = (have at: i) asString]]) ifTrue: [^nil].
+    ^{want. nil. nil. false}
   ]
   "intervalle [début, fin) du texte d'une méthode dans le source du fichier, ramené à la marge
    comme le fait StParser>>sliceFrom:to: ; nil si le texte n'en vient pas"
@@ -310,4 +333,4 @@ StCompiler subclass: KernelObjectCompiler [
 
 "requires: Array Association ByteArray Character CompiledMethod Dictionary Error Exception ImageWords Metaclass Object
   OrderedCollection Semaphore SmallInteger StClassNode StClassVariableNode StCompileError StCompiler StDoItNode
-  StEvalNode StInstanceVariablesNode StParseError StParser String Symbol UndefinedObject VmWorld World WriteStream"
+  StEvalNode StInstanceVariablesNode StLoader StParseError StParser String Symbol UndefinedObject VmWorld World WriteStream"

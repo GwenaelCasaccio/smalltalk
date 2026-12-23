@@ -1,0 +1,9 @@
+('code 06021112' 'code 06031112' 'code 06001112' )
+('a' 'c' )
+nil
+('code 06011112' 'code 06021112' 'code 06001112' )
+false
+(#a #c )
+(#a #c #d )
+nil
+nil

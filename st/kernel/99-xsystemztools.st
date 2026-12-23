@@ -312,7 +312,7 @@ View subclass: RuntimeBrowserStatus [
 ]
 
 Application subclass: RuntimeBrowser [
-  | window modules list text status title current showLisp back validating lastReport breakpoints |
+  | window modules list text status title current back validating lastReport breakpoints |
   RuntimeBrowser class >> appName [ ^'Fonctions du runtime' ]
   RuntimeBrowser class >> appDescription [ ^'modules du runtime : fonctions, types, appelants ; mise à jour à chaud validée' ]
   RuntimeBrowser class >> appCategory [ ^'Développement' ]
