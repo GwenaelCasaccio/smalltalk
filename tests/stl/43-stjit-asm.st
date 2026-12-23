@@ -3,7 +3,7 @@
  CODE_APPEND, sans le service de compilation de la VM ; mêmes résultats que l'interpréteur
  (arithmétique et débordement, comparaisons, blocs et variables englobantes, variables d'instance,
  super, exceptions et ensure:, retours non locaux, collectes, préemption), aucun texte refusé. Le
- job jit de la CI compare en plus chaque traduction à celle du service (ST_JIT_EMIT=3)"
+ job jit de la CI arrête au premier texte refusé (ST_JIT_EMIT=3)"
 Object subclass: AsmCell [
   | a b |
   sum: n [ | s | s := 0. 1 to: n do: [:i | s := s + i]. ^s ]

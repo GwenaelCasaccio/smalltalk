@@ -10360,7 +10360,7 @@ Object subclass: SysRuntime [
     <indirectSafe>
     "(appel indirect : l''initialisation de l''unité compilée, qui ne fait que poser ses globales et rend
      l''entrée de la traduction ; elle ne collecte pas)"
-    | code len e nb x x2 ok t |
+    | code len e nb x x2 t |
     code := self oopAt: m i: self mCode.
     len := 0.
     e := 0.
@@ -10373,8 +10373,8 @@ Object subclass: SysRuntime [
     (self sjAnalyze: len) not ifTrue: [^self stjitFail: m].
     Lisp at: ''stjit-base'' put: self cFixed + ((self methNargs: m) + (self methNtemps: m)).
     Lisp at: ''stjit-lits'' put: (self oopAt: m i: self mLits).
-    "flot de jetons, avec son texte pour la vérification (voies 2 et 3) et la mise au point"
-    Lisp call: ''stjit-asm-begin'' with: (((Lisp at: ''stjit-emit'') >= 2 or: [(Lisp at: ''stjit-dump'') ~= 0]) ifTrue: [2] ifFalse: [1]).
+    "flot de jetons, avec son texte pour la mise au point (stjit-dump) et le texte refusé de la voie 3"
+    Lisp call: ''stjit-asm-begin'' with: (((Lisp at: ''stjit-emit'') = 3 or: [(Lisp at: ''stjit-dump'') ~= 0]) ifTrue: [2] ifFalse: [1]).
     self sj: ''(define (stjit-f''.
     self sjn: (Lisp at: ''stjit-compiled'').
     Lisp at: ''stjit-sites'' put: 0.
@@ -10405,27 +10405,17 @@ stjit-f''.
 ''.
     (Lisp at: ''stjit-dump'') ifTrue: [t := Lisp call: ''stjit-asm-text''. Sys op: 13 p1: (Lisp at: ''stjit-dump'') l1: (SysRtBase strlen: (Lisp at: ''stjit-dump'')) p2: (SysRtBase sbStr: t) l2: (SysRtBase sbLen: t)].
     "traduction par l''émetteur direct (SysRtAsm) ; un texte qu''il refuse laisse la méthode à
-     l''interpréteur. Voie (stjit-emit) : 2, la traduction du service de compilation de la VM (op 66)
-     faite en plus sur le même texte et comparée (écarts comptés) ; 3 de même, mais le premier écart
-     ou texte refusé arrête tout (texte écrit, trap 9)"
+     l''interpréteur. Voie (stjit-emit) 3 : un texte refusé arrête tout (texte écrit, trap 9 ; job jit
+     de la CI). La comparaison avec le service de compilation de la VM (op 66) est retirée avec lui
+     (épique #299, étape 10i-1)"
     "(hors du temps virtuel, des tranches et des budgets, CLOCK_HIDE : une traduction du service ne
      les entamait pas, l''émetteur direct ne le fait pas davantage ; ses instructions restent comptées)"
     Sys op: 89 p1: 0 l1: 1 p2: 0 l2: 0.
     e := Lisp call: ''stjit-asm-run''.
     Sys op: 89 p1: 0 l1: 0 p2: 0 l2: 0.
-    ok := 1.
-    (e >= 0 and: [(Lisp at: ''stjit-emit'') >= 2]) ifTrue: [
-      "(contrôle de mise au point, hors du temps virtuel et des budgets : CLOCK_HIDE)"
-      Sys op: 89 p1: 0 l1: 1 p2: 0 l2: 0.
-      t := Lisp call: ''stjit-asm-text''.
-      x := self stjitUnit: (SysRtBase sbStr: t) n: (SysRtBase sbLen: t).
-      ok := x < 0 ifTrue: [-1] ifFalse: [Lisp call: ''stjit-asm-verify'' with: x value].
-      Sys op: 89 p1: 0 l1: 0 p2: 0 l2: 0.
-      ok = 0 ifTrue: [Lisp at: ''stjit-asm-diffs'' put: (Lisp at: ''stjit-asm-diffs'') + 1]].
-    ok < 0 ifTrue: [Lisp at: ''stjit-asm-refused'' put: (Lisp at: ''stjit-asm-refused'') + 1].
     e < 0 ifTrue: [Lisp at: ''stjit-asm-refused'' put: (Lisp at: ''stjit-asm-refused'') + 1].
-    ((ok < 1 or: [e < 0]) and: [(Lisp at: ''stjit-emit'') = 3]) ifTrue: [
-      SysRtBase putStr: (e < 0 ifTrue: [''émetteur direct : texte refusé''] ifFalse: [ok = 0 ifTrue: [''émetteur direct : traduction différente''] ifFalse: [''service : texte refusé'']]).
+    (e < 0 and: [(Lisp at: ''stjit-emit'') = 3]) ifTrue: [
+      SysRtBase putStr: ''émetteur direct : texte refusé''.
       Sys putChar: 10.
       SysRtBase putStr: (SysRtBase sbStr: (Lisp call: ''stjit-asm-text'')).
       Sys trap: 9].
@@ -10452,18 +10442,6 @@ stjit-f''.
     <arg: #m type: ''Oop''>
     Lisp at: ''stjit-failures'' put: (Lisp at: ''stjit-failures'') + 1.
     self oopAtPut: m i: self mJit v: (self stInt: 0)
-  ]
-  "service de compilation de la VM (op 66) : seulement pour vérifier l''émetteur direct (voies 2, 3)"
-  SysRtJit class >> stjitUnit: src n: n [
-    <lisp: ''stjit-unit!''>
-    | r |
-    (Lisp at: ''stjit-args'') = 0 ifTrue: [Lisp at: ''stjit-args'' put: (SysRtBase sbNew). Lisp at: ''stjit-strs'' put: (SysRtBase xmalloc: 64)].
-    SysRtBase sbReset: (Lisp at: ''stjit-args'').
-    SysRtBase sbInt: (Lisp at: ''stjit-args'') n: (Lisp at: ''stjit-strs'').
-    SysRtBase sbPuts: (Lisp at: ''stjit-args'') s: '' 64 0 (stjit)''.
-    r := Sys op: 66 p1: src l1: n p2: (SysRtBase sbStr: (Lisp at: ''stjit-args'')) l2: (SysRtBase sbLen: (Lisp at: ''stjit-args'')).
-    r < 0 ifTrue: [^-1].
-    ^r
   ]
   SysRtJit class >> stjitSpecial: lit argc: argc super: super2 pc: pc sp: sp ic: ic ej: ej [
     <lisp: ''stjit-special!''>
@@ -13942,8 +13920,8 @@ stjit-f''.
    ligne 0 (ni inlining ni globales pliées : seul le pliage des constantes) : mêmes règles que
    src/lang/lc (20-analyze, 30-opt, 40-codegen). Tout ce qui sert le temps d''une traduction est
    dans l''arène ouverte par unit ; une forme ou un nom inconnus rendent -1 (la méthode reste
-   alors à l''interpréteur). Le texte n''est gardé (Txt) que pour la vérification contre le service
-   (voies 2 et 3 de stjit-emit) et la mise au point (stjit-dump)."
+   alors à l''interpréteur). Le texte n''est gardé (Txt) que pour la mise au point (stjit-dump) et
+   le texte refusé de la voie 3."
   Txt := 0.
   TxtOn := 0.
   TokS := 0.
@@ -15039,28 +15017,6 @@ stjit-f''.
     (r >= 0 and: [r ~= origin]) ifTrue: [^-1].
     ^r
   ]
-  "vérification : la traduction que donne le service (entrée e) est celle de l''émetteur direct ;
-   1, 0 (différente) ou -1 (texte refusé)"
-  SysRtAsm class >> check: e [
-    <lisp: ''stjit-asm-verify''>
-    | old k r i b |
-    old := SysRtBase regionEnter.
-    k := self assembleAt: e.
-    r := -1.
-    k > 0 ifTrue: [
-      b := SysRtBase rsbNew.
-      SysRtBase sbInt: b n: e.
-      SysRtBase sbPutc: b c: 32.
-      SysRtBase sbInt: b n: k.
-      r := (Sys op: 62 p1: (SysRtBase sbStr: b) l1: (SysRtBase sbLen: b) p2: 0 l2: 0) = k ifTrue: [1] ifFalse: [0].
-      r = 1 ifTrue: [
-        b := SysRtBase ralloc: 24 * k.
-        Sys op: 21 p1: b l1: 24 * k p2: 0 l2: 0.
-        i := 0.
-        [i < (3 * k)] whileTrue: [(Memory at: b + (8 * i)) = (Memory at: Code + (8 * i)) ifFalse: [r := 0]. i := i + 1]]].
-    SysRtBase regionLeave: old.
-    ^r
-  ]
 ]' ]
   "lecture des métadonnées de débogage du code de la VM (étape 10h-2, src/lang/debug.lisp) : fonctions,
    lignes, sources, globales, structures, désassemblage, piles d''appels ; pour les miroirs du runtime"
@@ -15538,8 +15494,8 @@ stjit-f''.
 ]' ]
   SysRuntime class >> cliSource [ ^'SysModule subclass: SysRtCli [
   "démarrage de la CLI et boucle interactive (90-boot.lisp, 85-repl.lisp), installation des unités du
-   Smalltalk système (56-lispmirror.lisp) : objet fermé, étape 10h-5 ; le chemin du compilateur
-   Smalltalk écrit en Lisp (st-eval-lisp!) reste appelé par son nom (retiré avec lui, étape 10h-7)"
+   Smalltalk système (56-lispmirror.lisp) : objet fermé, étape 10h-5 ; plus d''appel au compilateur
+   Smalltalk écrit en Lisp (st-eval-lisp!) depuis l''étape 10i-1"
   SysRtCli class >> lmSbWord: b w: w [
     <lisp: ''lm-sb-word!''>
     | i |
@@ -15637,8 +15593,11 @@ stjit-f''.
   ]
   SysRtCli class >> stEval: src [
     <lisp: ''st-eval!''>
+    "sans compilateur Smalltalk (noyau qui n''en a pas, avant la fin de l''amorçage) : arrêt, comme
+     l''appel du compilateur Smalltalk écrit en Lisp retiré (épique #299, étape 10i-1)"
     (Lisp at: ''st-compiler'') = 1 ifTrue: [^self stEvalBySmalltalk: src].
-    ^Lisp call: ''st-eval-lisp!'' with: src
+    Sys trap: 9.
+    ^0
   ]
   SysRtCli class >> stEvalBySmalltalk: src [
     <lisp: ''st-eval-by-smalltalk!''>
@@ -16609,7 +16568,6 @@ global stjit-max-bytes 1500
 global stjit-compiled 0
 global stjit-dump 0
 global stjit-emit 1
-global stjit-asm-diffs 0
 global stjit-asm-refused 0
 global stjit-failures 0
 global stjit-buf 0

@@ -1369,3 +1369,22 @@ Le runtime tout en Lisp (`ST_BOOT_LISP=1`) n'existe plus. Il reproduisait aussi 
 - **Recours** quand le système ne démarre plus du tout sur les objets en place (bytecodes, disposition) : le script s'arrête et l'indique. On reprend alors les objets précédents (`git checkout <rév> -- st/boot`), ou on recompile une image préservée vers le nouveau runtime (recompilation croisée, `docs/migration-image.md`).
 
 **Documentation** : AGENTS.md (amorçage ; un seul compilateur Smalltalk), `docs/smalltalk-systeme.md`.
+
+## Étape 10i-1 : plus de compilation de Lisp à l'exécution
+
+10i, qui retire le langage Lisp, se fait en trois temps :
+1. retirer ce qui demande encore au compilateur Lisp de travailler à l'exécution ;
+2. lier le runtime depuis l'objet sans le compilateur Lisp ;
+3. retirer `st/*.lisp`, `src/lang`, le binaire `lisp` et les tests Lisp.
+
+Voici le premier. Le runtime lié depuis l'objet ne demandait plus le compilateur Lisp qu'à deux endroits :
+
+- **Vérification de l'émetteur direct du JIT des méthodes** (voies 2 et 3 de `stjit-emit`, `ST_JIT_EMIT=3` dans le job `jit` de la CI). Chaque traduction était aussi compilée par le service de la VM (op 66, `LISP_COMPILE`) et comparée octet pour octet.
+  - Le service part avec `src/lang` : la comparaison est retirée (`SysRtJit>>stjitUnit:n:`, `SysRtAsm class>>check:`, `stjit-asm-diffs`).
+  - La voie 3 garde l'arrêt au premier texte refusé (texte écrit, trap 9), ce que vérifie toujours le job `jit`.
+  - L'émetteur reste vérifié par ses résultats, identiques à ceux de l'interpréteur (`tests/stl/43-stjit-asm.st`, programmes au seuil 1).
+- **`st-eval!` sans compilateur Smalltalk** (noyau qui n'en a pas, avant la fin de l'amorçage). Il appelait `st-eval-lisp!`, le compilateur Smalltalk écrit en Lisp, déjà remplacé par un arrêt quand le runtime est lié depuis l'objet seul. L'arrêt est maintenant écrit dans le module (`Sys trap: 9`), et `OUTSIDE_FUNCTIONS` disparaît : l'objet est fermé.
+
+**Refaire les objets** : l'objet en place appelait encore `st-eval-lisp!`. Les objets ont donc été refaits d'abord avec la fonction d'arrêt du lieur, puis sans elle (deux passages de `st/boot/regen.sh`).
+
+L'op 66 n'a plus d'appelant dans le runtime. Le service de la VM sert encore aux métadonnées des unités du Smalltalk système (`DEBUG_APPEND`) et au débogueur Lisp (`DBG_*`, binaire `lisp`). C'est l'objet de 10i-2.
