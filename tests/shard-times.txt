@@ -6,7 +6,7 @@
 1401.7 stl/37-largeint-steps.st
 1323.1 sunit/kernelunits.st
 1314.7 stl/88-imagerecompile.st
-1100.0 sunit/syslisp.st
+1100.0 sunit/sysruntime.st
 1014.1 sunit/imageheap.st
 975.9 sunit/runtimepatch.st
 959.5 stl/66-db-gem.st

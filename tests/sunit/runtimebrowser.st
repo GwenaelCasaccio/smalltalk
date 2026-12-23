@@ -16,10 +16,6 @@ TestCase subclass: RuntimeBrowserTest [
     (self expect: (m functionAt: #flTake:) state) to equal: #boot.
     (self expect: f signature) to equal: 'flLargest → Word'.
     (self expect: (f source startsWith: 'flLargest [')) to beTrue.
-    "le Lisp d'origine n'existe que sous le lien depuis le Lisp (ST_BOOT_LINK=lisp, étape 10h-6)"
-    SysLispTranslator hasRuntimeSources
-      ifTrue: [(self expect: (f originalLisp startsWith: '(define (fl-largest)')) to beTrue]
-      ifFalse: [(self expect: f originalLisp) to beNil].
     (self expect: (f callees collect: [:x | x printString])) to equal: #('SysRtGc>>flHead:' 'SysRtGc>>max:b:' 'SysRtGc>>oopSize:').
     "appelantes : fonctions des modules (miroirs du runtime) et fonctions Lisp"
     (self expect: ((m functionAt: #oldSkip:) callers includes: (m functionAt: #gcMinorInner:))) to beTrue.
@@ -51,10 +47,6 @@ TestCase subclass: RuntimeBrowserTest [
     (self expect: (b text text startsWith: 'flLargest [')) to beTrue.
     (self expect: b statusText) to equal: 'SysRtGc>>flLargest · fl-largest · boot · flLargest → Word'.
     (self expect: b isEditable) to beTrue.
-    b toggleLisp.
-    (self expect: (b text text startsWith: (SysLispTranslator hasRuntimeSources ifTrue: ['(define (fl-largest)'] ifFalse: ['; (pas de Lisp d''origine']))) to beTrue.
-    (self expect: b isEditable) to beFalse.
-    b toggleLisp.
     b relatives: #callees label: 'appelées par'.
     (self expect: b listTitle) to equal: 'appelées par SysRtGc>>flLargest'.
     (self expect: b list items size) to equal: 3.

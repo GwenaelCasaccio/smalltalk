@@ -800,14 +800,15 @@ Object subclass: ChatServer [
   ]
   "--- une connexion"
   "une erreur avant la session (trame illisible, forme du registre différente : client d'une autre
-   version…) est notée et renvoyée au client dans un SRefused ; après, seulement notée"
+   version…) est notée puis renvoyée au client dans un SRefused ; après, seulement notée. Notée
+   avant le refus : le journal a l'erreur avant toute connexion qui suit la réponse"
   serve: aSocket [
-    | ch msg nick peer why refused |
+    | ch msg nick peer refused |
     ch := ChatProtocol channel: aSocket.
     peer := '?'.
     refused := false.
     "trame invalide : la raison part avant que le canal ferme la connexion"
-    ch onInvalid: [:e | nick isNil ifTrue: [refused := true. self refuse: e on: ch]].
+    ch onInvalid: [:e | nick isNil ifTrue: [refused := true. self trace: peer error: e nick: nil. self refuse: e on: ch]].
     [aSocket waitConnectedMs: 30000.
      peer := [aSocket peer ifNil: ['?']] on: Error do: [:e | '?'].
      self trace: peer , ' : connexion'.
@@ -821,10 +822,13 @@ Object subclass: ChatServer [
            ensure: [self logout: nick channel: ch].
          self trace: peer , ' : départ de ' , nick]]
       on: Error do: [:e |
-        why := e class name asString , ' : ' , (e messageText ifNil: ['']).
-        self trace: peer , (nick isNil ifTrue: [' : erreur avant la session, '] ifFalse: [' : erreur dans la session de ' , nick , ', ']) , why.
+        (nick isNil and: [refused]) ifFalse: [self trace: peer error: e nick: nick].
         (nick isNil and: [refused not]) ifTrue: [self refuse: e on: ch]].
     aSocket close
+  ]
+  trace: peer error: e nick: nick [
+    self trace: peer , (nick isNil ifTrue: [' : erreur avant la session, '] ifFalse: [' : erreur dans la session de ' , nick , ', '])
+      , e class name asString , ' : ' , (e messageText ifNil: [''])
   ]
   refuse: anError on: ch [
     | why |

@@ -264,11 +264,8 @@ SysModule subclass: SysCtl [
     (self expect: e) to equal: 'u8-size prend 1 arguments'.
     e := [SysCompiler new compile: 'SysModule subclass: SysErr [ SysErr class >> f [ ^Lisp at: ''fl-nbins'' put: 1 ] ]' named: 'e'. nil]
       on: SysCompileError do: [:x | x return: x messageText].
-    "pliée seulement quand le runtime est lié depuis ses sources Lisp (ST_BOOT_LINK=lisp) : lié depuis
-     l'objet seul (étape 10h-6), aucun code ne la lit comme une constante"
-    SysLispTranslator hasRuntimeSources
-      ifTrue: [(self expect: e) to equal: 'la globale Lisp fl-nbins est pliée en constante dans le code Lisp']
-      ifFalse: [(self expect: e) to equal: nil].
+    "aucun code ne lit fl-nbins comme une constante : l'écrire est permis"
+    (self expect: e) to equal: nil.
     e := [SysCompiler new compile: 'SysModule subclass: SysErr [
   SysErr class >> g: x [ <inline> x > 0 ifTrue: [^1]. ^2 ]
   SysErr class >> f [ ^self g: 3 ]
