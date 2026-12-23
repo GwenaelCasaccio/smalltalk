@@ -1584,3 +1584,53 @@ Seules les classes d'un fichier rechargé peuvent avoir une forme périmée : le
 **Vérification.**
 - `RuntimeBrowser` perd la variable `showLisp`, gardée à l'étape 10i-3e. `st/boot/regen.sh` refait l'objet du noyau, le système démarre dessus sans la variable, et un second passage donne le même objet.
 - Programme `tests/stl/99-kernelobject-shape.st` : sans rechargement noté, les indices sont ceux de la classe vivante ; avec, ceux de la déclaration, pour la classe et sa sous-classe ; une classe hors de la chaîne n'a pas de portée.
+
+## Étape 11 : bilan des performances et de la validation (#311)
+
+Comparaison de master avant l'épique (8e0a078, runtime en Lisp) et de master après 10i-3e et #405 (6846f60), sur la même machine. Mesures courtes, un lancement par mesure (les comptes d'instructions sont déterministes).
+
+**Bancs (instructions de la VM).** Avant : `st --compiler lisp --profile`, qui compte aussi la compilation du fichier du banc par le compilateur du runtime (quelques millions d'instructions). Après : `st --profile-evals`, qui ne la compte plus (7e). Pour un petit banc, l'écart réel est donc un peu moins bon que celui du tableau.
+
+| banc | avant | après | écart |
+|---|---:|---:|---:|
+| decorations | 839 732 517 | 267 137 826 | −68,2 % |
+| stcompile | 62 638 340 | 43 575 199 | −30,4 % |
+| pixels | 162 468 070 | 123 211 029 | −24,2 % |
+| composite | 723 164 440 | 653 926 952 | −9,6 % |
+| collection | 16 927 189 | 15 608 469 | −7,8 % |
+| deck | 1 594 303 628 | 1 497 714 046 | −6,1 % |
+| blocks, calendar, raster, editor | | | −2,3 à −3,4 % |
+| accessors, cells, fib, fonts, icons, strings | | | −0,1 à −1,6 % |
+| desktop, identity | | | +0,4 à +0,6 % |
+| sheet, dictionary, numbers, dbcodec | | | +1,4 à +2,4 % |
+| gc, grammar, gcpause, dbtree, loop, ocollection | | | +2,8 à +4,1 % |
+| windowmove | 2 296 232 306 | 2 571 855 586 | +12,0 % |
+| edge | 185 403 389 | 215 868 511 | +16,4 % |
+| compile | 106 008 724 | 443 592 219 | +318,4 % |
+
+Explication des écarts :
+- **compile (+318 %)** : le banc mesure `Behavior>>compile:`. Avant, c'était le compilateur du runtime (en Lisp, compilé en code natif par le JIT de la VM) ; depuis 7f, c'est le compilateur Smalltalk du noyau, interprété puis traduit par le JIT des méthodes. C'est le coût accepté du retrait du compilateur Lisp (7e, 7f). Son propre banc, `stcompile`, gagne 30,6 % (#325). Compiler une méthode coûte maintenant environ 4,4 millions d'instructions.
+- **edge (+16,4 %)** : la création du mandataire compile ses méthodes à l'exécution. Mesurée seule, elle passe de 7,3 à 17,2 millions d'instructions : c'est l'écart de compile, à la création. Le reste (+11 % sur les 6 000 envois par le bord) se répartit sur l'interpréteur (`stjit-send!`, `do-return!`) et le code traduit.
+- **windowmove (+12,0 %)** : surtout l'épique des thèmes (#358, 505f495), pas celle-ci. La ligne de base de la CI était à 39,4 M par tour à 7f (b62a924). Les thèmes l'ont portée vers 71 M, puis d3edc45 l'a ramenée à 43,25 M. Le seul pas de cette épique est 10f-2 (émetteur direct du JIT des méthodes, 85b8662) : +2,3 %. À part, le marquage de l'ancien tas compte pour environ 60 M sur ce banc après, et pour rien avant. Le noyau est plus gros (modules du runtime en Smalltalk dans l'image), donc un cycle de marquage tombe pendant le banc.
+- **gc, grammar, gcpause, dbtree, loop, ocollection (+3 à +4 %)** : l'interpréteur et les primitives sont du code compilé par le compilateur du runtime en Smalltalk système. Ce compilateur inline moins que celui du Lisp : une seule instruction `^e` de 12 nœuds au plus, ou `<inline>`, contre 40 nœuds et plusieurs instructions pour le Lisp. Essai : la règle du Lisp (40 nœuds, 6 paramètres, appels `Lisp call:` compris) fait grossir le runtime de 18 % (137 068 → 161 757 instructions) pour moins de 1 % de gain sur tous les bancs (−0,1 à −0,9 %, ocollection −0,9 %, gc −0,5 %), et en perd sur deux (composite +2,2 %, windowmove +0,7 %). Elle n'est pas gardée. Deux pièges notés pour un nouvel essai : les repères vides du profileur (`profile-run-enter!`, `profile-run-leave!`) doivent être `<noinline>` ; les invariants et les empreintes doivent suivre les corps recopiés par `Lisp call:`.
+
+**Démarrage** (temps réel, `ST_IMAGE_DIR` neuf, programme d'une ligne) :
+
+| | avant | après | écart |
+|---|---:|---:|---:|
+| avec l'image | 0,23 s | 0,27 s | +17 % |
+| sans image (`--no-image`) | 4,67 s | 6,25 s | +34 % |
+| sans image, sans JIT (`VM_JIT=0`) | 59,8 s | 63,1 s | +5 % |
+| premier lancement (écrit l'image) | 7,44 s | 9,24 s | +24 % |
+| image | 43,9 Mo | 53,5 Mo | +22 % |
+| code du runtime (`.code`) | 2,44 Mo | 1,69 Mo | −31 % |
+| code natif des régions (`.native`) | 35,0 Mo | 45,5 Mo | +30 % |
+
+Sans JIT, l'écart du démarrage sans image n'est que de 5 %, et le travail grossit avec le noyau (l'image emporte les sources et les méthodes des modules `SysRt*`). Avec le JIT, il monte à 34 % : l'écart est dans le code natif. Le code du runtime produit par le compilateur en Smalltalk système est moins bien traduit par Cranelift, ou plus de régions sont compilées pendant le démarrage (le `.native` grossit de 30 %). L'écriture de l'image (premier lancement moins démarrage sans image) passe de 2,8 à 3,0 s. Le lien du runtime depuis l'objet a remplacé la compilation du Lisp, et son code (`.code`) est 31 % plus petit.
+
+**Validation.**
+- Variantes de la CI (`VM_JIT=0`, `ST_JIT_THRESHOLD=1`, `ST_OPT_THRESHOLD=1`, `ST_GC_VERIFY=1`, `ST_GC_STEP=200 ST_GC_YOUNG=65536`, compilateur Smalltalk, aarch64, wasm) : vertes sur chaque PR de 10i (#399 à #405), macOS compris quand il a tourné.
+- Oracle du JIT (`tests/jit.rs`, `tests/wasmjit.rs`) : dans le job `jit` bloquant, vert.
+- Fuzz : campagnes courtes (90 s) sur `dbcodec`, `wire`, `image` et `imageheap`, les formats non fiables lus par les modules migrés (codec, Wire, images) : aucun constat.
+
+**Acceptés** : compile et la part d'edge qui en vient (retrait du compilateur Lisp), les +2 à +4 % de l'inlining plus court (essai fait, gain trop petit pour le code ajouté), le démarrage sans image (rare : l'image sert d'ordinaire). **Suite** : l'écart du démarrage sous JIT (code natif des fonctions du runtime compilées depuis le Smalltalk système) est suivi par #406.
