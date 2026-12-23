@@ -811,7 +811,7 @@ TestCase subclass: SysLispTest [
   testInvariantBecomesAnInvariantFunction [
     | src c |
     src := (SysLispTranslator translateSource: '(define (tl-inv x) (if inv-no-profiler 0 x))' module: #SysTrInv) source.
-    (self expect: (src includesSubstring: 'SysTrInv class >> invNoProfiler [ <inline> <invariant: ''inv-no-profiler''> ^1 ]')) to beTrue.
+    (self expect: (src includesSubstring: 'SysTrInv class >> invNoProfiler [ <inline> <invariant: ''inv-no-profiler''> ^Lisp at: ''inv-no-profiler'' ]')) to beTrue.
     c := SysCompiler new.
     c compile: src named: #SysTrInv.
     (self expect: (c invariantDependents at: 'inv-no-profiler') asArray) to equal: #('tl-inv')

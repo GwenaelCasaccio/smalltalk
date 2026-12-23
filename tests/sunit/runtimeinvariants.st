@@ -28,10 +28,13 @@ TestCase subclass: RuntimeInvariantTest [
    notée avec sa raison, son coût et les fonctions recompilées"
   testBreakingDeoptimizesItsDependents [
     | r |
-    r := self inChild: '| i b | i := RuntimeInvariant named: #noProfiler. b := i break: ''essai''.
+    "l'entrée d'activate! renvoie à sa version recompilée par SysCompiler, qui lit le drapeau : elle
+     appelle le profileur"
+    r := self inChild: '| i b e t | i := RuntimeInvariant named: #noProfiler. b := i break: ''essai''.
+      e := LispEnvironment runtime. t := (e instructionAt: (e functionNamed: ''activate!'') entry) at: 2.
       {i holds. i dependents size. b functions includes: ''activate!''. b reason. b micros >= 0.
        (RuntimeInvariant whyDeoptimized: ''activate!'') size.
-       ((LispEnvironment runtime functionNamed: ''activate!'') disassembly includesSubstring: ''prof-call!''). i break: ''encore''}'.
+       ((e functions detect: [:f | f entry = t]) disassembly includesSubstring: ''prof-call!''). i break: ''encore''}'.
     (self expect: r) to equal: #(false 0 true 'essai' true 1 true nil).
     (self expect: (RuntimeInvariant holds: #noProfiler)) to beTrue
   ]

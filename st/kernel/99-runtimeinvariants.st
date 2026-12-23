@@ -7,8 +7,10 @@
  interroge : le fait tient-il, quel code en dépend, quand et pourquoi il a été rompu, quel code a été
  désoptimisé et ce que la rupture a coûté.
 
- Rompre un invariant (break:) écrit sa globale à 0 par une unité : les fonctions qui l'avaient pliée
- sont recompilées (désoptimisées) et la boucle de l'interpréteur relancée. Les écrivains du fait
+ Rompre un invariant (break:) écrit sa globale à 0 par la fonction du runtime invariant-break! :
+ l'entrée de chaque fonction des modules qui l'avait pliée renvoie à sa version désoptimisée, compilée
+ d'avance dans l'objet de l'amorçage (nom@deopt), et la boucle de l'interpréteur est relancée
+ (épique #299, étape 10h-4a : plus d'unité Lisp ni de compilation). Les écrivains du fait
  (primitives) échouent tant qu'il tient ; leur repli le rompt, puis les rappelle.
 
  Une politique (RuntimePolicy) est un ensemble d'exigences sur ces invariants : tenu, ou libre de
@@ -45,20 +47,14 @@ Object subclass: RuntimeInvariant [
 
   env [ ^LispEnvironment runtime ]
   holds [ ^(self env globalNamed: global) value = 1 ]
-  "fonctions actuelles spécialisées sur ce fait (elles ont plié sa globale) : celles du Lisp, et
-   celles des modules de l'objet de l'amorçage tant qu'il tient"
+  "fonctions actuelles spécialisées sur ce fait (elles ont plié sa globale) : celles des modules de
+   l'objet de l'amorçage (SysRuntime invariantDependents), tant qu'il tient"
   dependents [
-    | r |
-    r := (self env query: 25 with: global) asOrderedCollection.
-    self moduleDependents do: [:n | (r includes: n) ifFalse: [r add: n]].
-    ^r
-  ]
-  "fonctions de l'objet de l'amorçage (Smalltalk système) qui ont plié ce fait (SysRuntime
-   invariantDependents) : elles reprennent leur Lisp d'origine à la rupture"
-  moduleDependents [
     (self holds and: [SysRuntime isBooted]) ifFalse: [^#()].
-    ^(SysRuntime invariantDependentsOf: global) select: [:n | (self env functionNamed: '(lisp) ' , n) notNil]
+    ^(SysRuntime invariantDependentsOf: global) asOrderedCollection
   ]
+  "rang du fait pour invariant-break! (ordre de la table)"
+  index [ ^(self class table collect: [:t | t at: 2]) indexOf: global ]
   "ruptures de cet invariant (au plus une : une globale écrite n'est plus pliée)"
   breaks [ ^self class breaks select: [:b | b invariant == name] ]
 
@@ -66,23 +62,13 @@ Object subclass: RuntimeInvariant [
    (RuntimePolicyViolation) ; sinon les fonctions qui en dépendent sont recompilées. Rend la
    rupture notée, ou nil s'il était déjà rompu"
   break: reason [
-    | deps mods t0 r b |
+    | deps t0 b |
     self holds ifFalse: [^nil].
     (RuntimePolicy current requires: name) ifTrue: [
       ^RuntimePolicyViolation new signal: 'invariant ' , name printString , ' exigé par la politique ' , RuntimePolicy current name printString , ' : ' , reason].
     deps := self dependents.
-    mods := self moduleDependents.
     t0 := Delay clock.
-    r := LispEnvironment primCompile: '(set! ' , global , ' 0)' , (String with: Character lf) , '(run-retune!)' name: 'invariant ' , name line: 1.
-    self env reset.
-    (r at: 1) ifFalse: [^LispError new signal: (r at: 2)].
-    "le code des modules a plié le fait : ses dépendants reprennent leur Lisp d'origine, compilé
-     maintenant que la globale est écrite (il lit le drapeau), puis la boucle est relancée"
-    mods isEmpty ifFalse: [
-      SysRuntime restoreLispOf: mods.
-      r := LispEnvironment primCompile: '(run-retune!)' name: 'invariant ' , name line: 1.
-      self env reset.
-      (r at: 1) ifFalse: [^LispError new signal: (r at: 2)]].
+    SysRuntime breakInvariant: global index: self index - 1 dependents: deps.
     t0 := Delay clock - t0.
     b := RuntimeInvariantBreak new invariant: name reason: reason micros: t0 functions: deps.
     Breaks isNil ifTrue: [Breaks := OrderedCollection new].
@@ -151,4 +137,4 @@ Error subclass: RuntimePolicyViolation [ ]
 Error subclass: RuntimePolicyConflict [ ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Character Delay Dictionary Error LispEnvironment LispError Object OrderedCollection String SysRuntime Vat"
+"requires: Delay Dictionary Error LispEnvironment Object OrderedCollection SysRuntime Vat"

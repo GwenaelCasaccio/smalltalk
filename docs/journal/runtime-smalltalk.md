@@ -1208,3 +1208,32 @@ L'objet de l'amorçage n'appelle plus aucune fonction du compilateur Lisp. Reste
 L'étage 0 garde son Lisp, compilateur compris.
 
 **Tests** : points fixes des deux objets, `kernel_object_*`, `tests/bootstrap.rs` (noyau démarré par ses sources), suites `kernelunits`, `inventory`, `grammar`, `types`, `shell`, programmes `9*`, `83-*`, `84-*`, `88-vat*`, `54-outline*`.
+
+## Étape 10h-4a : invariants sans unité Lisp
+
+**Avant.** `RuntimeInvariant>>break:` compilait deux unités Lisp :
+- `(set! inv-… 0)`, qui écrivait le fait ;
+- la remise des fonctions des modules qui l'avaient plié sur leur Lisp d'origine (`SysRuntime restoreLispOf:`).
+
+Le Lisp pliait la globale, parce qu'il ne l'écrivait jamais.
+
+**Fait.**
+- **Écriture du fait.** `invariant-break!` (17-invariants, et `SysRtStats>>invariantBreak:` dans l'objet) est le seul écrivain du fait. Le Lisp ne plie donc plus ces globales ; aucun chemin chaud n'est plus servi par lui.
+- **Pli conditionnel.** `SysCompiler` plie à 1 la lecture `Lisp at: 'inv-…'` d'un invariant déclaré dans le module (`<invariant:>`), tant qu'il tient (`invariantFolded:`). Une fois le fait rompu, la lecture est compilée : toute compilation qui suit la rupture lit le drapeau (correctif de module, sonde…).
+- **Corps des fonctions d'invariant.** Ils sont écrits comme leur Lisp. Exemple : `^(Lisp at: 'inv-no-stepping') ifTrue: [0] ifFalse: [(Lisp at: 'step-proc') as: 'Word']`, au lieu de `^0`.
+- **Pli à travers l'inlining.** `constantOf:` plie une conditionnelle dont la condition est constante et dont la branche prise est une seule expression constante. Sans cela, les appelants inlinés gardaient un `push 0 ; jt`. Le code compilé des 1 759 fonctions de l'objet est identique à celui d'avant ; seule `invariant-break!` est nouvelle.
+- **Versions désoptimisées dans l'objet.** Pour chaque module qui déclare un invariant, `writeObjectOf:named:on:` compile une seconde fois le module sans aucun pli (`assumeInvariantsBroken`). Il écrit les versions de ses dépendants sous le nom `nom@deopt` : 13 fonctions.
+- **Nouveau `break:`.** Il écrit le fait, renvoie l'entrée de chaque dépendant vers sa version `@deopt` (un saut, `CODE_PATCH`), puis relance la boucle (`run-retune!`) : rien n'est compilé (`SysRuntime breakInvariant:index:dependents:`).
+- **Pourquoi d'avance.** Une première version recompilait les modules à la rupture. Elle échouait de deux façons :
+  - sur la page web, qui n'emporte pas les sources des modules ;
+  - sous `ST_JIT_EMIT=3` : l'émetteur direct suivait le renvoi vers la nouvelle version, que le service ne connaissait pas sous ce nom.
+  La rupture coûtait aussi plusieurs secondes : un tutoriel du profileur dépassait son délai.
+- **Émetteur direct du JIT.** `SysRtAsm entry:` suivait le saut posé à l'entrée d'une fonction, pour appeler la nouvelle définition d'une fonction redéfinie à chaud, comme le fait le service. Il ne le suit plus que si la cible porte le même nom. Une version `@deopt`, une mise à jour du runtime ou une sonde sont des renvois que le service ne connaît pas : il appelle l'entrée, et l'émetteur direct fait maintenant de même (sinon, écart sous `ST_JIT_EMIT=3`).
+- **Retiré.** `SysRuntime restoreLispOf:`, `brokenInvariantDependents`, et le filtre des dépendants rompus dans `use:for:`. Ce dernier est inutile maintenant que le code compilé respecte un fait rompu.
+
+**Mesures.** Bancs `fib`, `blocks`, `collection`, `accessors`, `strings`, `dictionary` : dans les 3 % de la ligne de base (`collection` −7 %).
+
+**Tests.**
+- `runtimeinvariants` : la version recompilée d'`activate!`, celle où mène son entrée, appelle le profileur.
+- Programmes `87-prof*`, `59-step*`, `82-debugger*` (le profileur et le pas à pas rompent leur invariant).
+- `syslisp`, `runtimeupdate`, `lispprobes`, cliquets, lint, points fixes.

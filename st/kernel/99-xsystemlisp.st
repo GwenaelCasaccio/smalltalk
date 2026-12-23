@@ -361,7 +361,7 @@ Object subclass: SysLispTranslator [
     constants keysAndValuesDo: [:sel :v |
       out nextPutAll: '  '; nextPutAll: module; nextPutAll: ' class >> '; nextPutAll: sel.
       v isArray
-        ifTrue: [out nextPutAll: ' [ <inline> <invariant: '; print: (v at: 2); nextPutAll: '> ^1 ]'; nl]
+        ifTrue: [out nextPutAll: ' [ <inline> <invariant: '; print: (v at: 2); nextPutAll: '> ^Lisp at: '; print: (v at: 2); nextPutAll: ' ]'; nl]
         ifFalse: [out nextPutAll: ' [ <constant> ^'; print: v; nextPutAll: ' ]'; nl]].
     out nextPutAll: ']'; nl.
     ^SysTranslation module: module source: out contents selectors: selectors
@@ -566,16 +566,15 @@ Object subclass: SysLispTranslator [
     (scope includesKey: s) ifTrue: [^{#var. scope at: s}].
     n := s asString.
     (selectors includesKey: n) ifTrue: [^{#fn. selectors at: n}].
-    (folded includes: n) ifTrue: [^{#const. self constantFor: n}].
+    ((folded includes: n) or: [n startsWith: 'inv-']) ifTrue: [^{#const. self constantFor: n}].
     (lispEnv globalNamed: n) notNil ifTrue: [^{#lglobal. n}].
     (lispEnv functionNamed: n) notNil ifTrue: [^{#lfn. n}].
     ^self refuse: s because: 'nom inconnu'
   ]
   "une globale pliée par le Lisp devient une fonction <constant> du module"
-  "un invariant du runtime (inv-…, 17-invariants.lisp) est plié par le Lisp tant qu'il tient : il
-   devient une fonction <inline> <invariant: 'inv-…'> qui rend 1, pliée de même ; à la rupture,
-   RuntimeInvariant>>break: remet ses dépendants (SysRuntime invariantDependents) sur leur Lisp
-   d'origine, qui lit le drapeau"
+  "un invariant du runtime (inv-…, 17-invariants.lisp) devient une fonction <inline> <invariant:
+   'inv-…'> qui lit sa globale : SysCompiler plie la lecture à 1 tant qu'il tient ; à la rupture,
+   RuntimeInvariant>>break: renvoie ses dépendants vers leur version désoptimisée (nom@deopt)"
   constantFor: n [
     | sel |
     sel := self class identifierFor: n.
@@ -874,10 +873,6 @@ SysCompiler extend [
     self checkForwarding: fs.
     originals isNil ifTrue: [originals := Dictionary new].
     todo := fs reject: [:f | (self isForwarding: f) = (aSymbol == #smalltalk)].
-    "le code d'un module qui a plié un invariant rompu ne revient pas : ses dépendants restent en Lisp"
-    aSymbol == #smalltalk ifTrue: [| broken |
-      broken := SysRuntime brokenInvariantDependents.
-      todo := todo reject: [:f | broken includes: f lispName]].
     todo isEmpty ifTrue: [^self].
     self load: (todo collect: [:f | f -> (aSymbol == #smalltalk ifTrue: [self forwarderOf: f] ifFalse: [self lispSourceOf: f])]) lisp: aSymbol == #lisp
   ]
