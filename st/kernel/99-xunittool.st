@@ -25,7 +25,7 @@ Application subclass: TestRunnerTool [
   | window tree detail filter progress status outcomes lastResult job running featurePaths featureSuites watching watchVersion watchTimer lastSuite |
   "initiale du menu des applications : R (T est pris par Transcript, B par Bloc-notes dans les tests)"
   TestRunnerTool class >> appName [ ^'Recette (tests)' ]
-  TestRunnerTool class >> appDescription [ ^'tests du système (TestCase), scénarios Gherkin et tests Lisp : lancer, résultats, pile, déboguer' ]
+  TestRunnerTool class >> appDescription [ ^'tests du système (TestCase), scénarios Gherkin : lancer, résultats, pile, déboguer' ]
   TestRunnerTool class >> appCategory [ ^'Développement' ]
   TestRunnerTool class >> isSingleInstance [ ^true ]
   TestRunnerTool class >> defineActions: a [
@@ -42,7 +42,6 @@ Application subclass: TestRunnerTool [
     (act value: #watch value: 'Surveiller (relancer quand le code change)' value: 'Tests' value: [:t | t toggleWatch])
       checked: [:t | t isWatching].
     act value: #addFeatures value: 'Ajouter des fonctionnalités…' value: 'Fichiers' value: [:t | t addFeatures].
-    act value: #addLispTests value: 'Lisp : fichier de tests…' value: 'Fichiers' value: [:t | t addLispTests].
     act value: #exportJunit value: 'Exporter en JUnit…' value: 'Fichiers' value: [:t | t exportJunit].
     act value: #reload value: 'Recharger la liste' value: 'Affichage' value: [:t | t reload].
     act value: #typeCoverage value: 'Couverture des types' value: 'Affichage' value: [:t | t showTypeCoverage].
@@ -128,9 +127,7 @@ Application subclass: TestRunnerTool [
   ]
   loadFeature: aPath [
     | s |
-    s := [(aPath endsWith: '.lisp')
-        ifTrue: [LispTestRunner new suiteForFile: aPath]
-        ifFalse: [FeatureRunner new suiteForFile: aPath]]
+    s := [FeatureRunner new suiteForFile: aPath]
       on: Error do: [:e | self message: aPath , ' : ' , e messageText. nil].
     s isNil ifFalse: [featureSuites at: aPath put: s]
   ]
@@ -156,7 +153,6 @@ Application subclass: TestRunnerTool [
     ^r asArray
   ]
   testLabelOf: aTest [
-    (aTest isKindOf: LispTest) ifTrue: [^aTest lispName].
     ^(aTest isKindOf: ScenarioTest)
       ifTrue: [aTest pickle name , (aTest argumentText isNil ifTrue: [''] ifFalse: [' (' , aTest argumentText , ')'])]
       ifFalse: [aTest selector , (aTest argumentText isNil ifTrue: [''] ifFalse: [' ' , aTest argumentText])]
@@ -330,7 +326,6 @@ Application subclass: TestRunnerTool [
     n kind == #class ifTrue: [b := Browser openIn: desktop. ^b selectClass: n object].
     t := n object.
     (t isKindOf: ScenarioTest) ifTrue: [^TextEditor openIn: desktop file: (t pickle uri ifNil: [^self])].
-    (t isKindOf: LispTest) ifTrue: [^self browseLispTest: t].
     b := Browser openIn: desktop.
     b navigateTo: (BrowserLocation env: b environment className: t class name asString meta: false selector: t selector)
   ]
@@ -340,33 +335,13 @@ Application subclass: TestRunnerTool [
     n := tree selectedNode.
     (n isNil or: [n isTest not]) ifTrue: [^self message: 'choisir un test'].
     t := n object.
-    (t isKindOf: LispTest) ifTrue: [^self debugLispTest: t].
     ToolJob run: [
       [t runCase] on: Error do: [:e | (Debugger handle: e) == #abandon ifTrue: [e return: nil] ifFalse: [e pass]].
       nil] in: desktop grace: 0 then: [:r | self message: 'débogage de ' , t testName , ' terminé']
   ]
 
-  "test Lisp : le fichier, à l'endroit de l'échec s'il y en a un (sinon à la définition du test)"
-  browseLispTest: aTest [
-    | e loc line |
-    loc := (outcomes at: aTest testName ifAbsent: [nil]) ifNotNil: [:o | o location].
-    line := loc isNil
-      ifTrue: [(aTest source splitLines findFirst: [:l | l startsWith: '(define (' , aTest lispName , ')']) max: 1]
-      ifFalse: [((loc splitOn: $:) last) asNumber].
-    e := TextEditor openIn: desktop file: aTest fileName.
-    e sync: [e view goToLine: line]
-  ]
-  "test Lisp : session de débogage (VM imbriquée, le test sans copie), menée jusqu'à son erreur"
-  debugLispTest: aTest [
-    | s |
-    s := [LispSession source: aTest source named: aTest debugName] on: LispError do: [:e | ^self message: e messageText].
-    s debuggee continue.
-    LispSessionsTool openDebuggerOn: s in: desktop
-  ]
-
   "--- fichiers"
   addFeatures [ self chooseTestFile: 'Fonctionnalité (.feature)' filter: '*.feature' ]
-  addLispTests [ self chooseTestFile: 'Tests Lisp (.lisp)' filter: '*.lisp' ]
   chooseTestFile: aTitle filter: aPattern [
     desktop chooseFile: aTitle in: Fs cwd filter: aPattern then: [:p | self addFeaturePath: p]
   ]
@@ -433,7 +408,6 @@ Eval [ Application register: TestRunnerTool ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Application Array Behavior Block Browser BrowserLocation Character CodeChanges Constraint Debugger
-  Desktop Dictionary Error FeatureRunner Fs Horizontal Input Label LispError LispSession LispSessionsTool
-  LispTest LispTestRunner Object OrderedCollection ProgressBar ScenarioTest String TestCase TestResult
+  Desktop Dictionary Error FeatureRunner Fs Horizontal Input Label Object OrderedCollection ProgressBar ScenarioTest String TestCase TestResult
   TestRunner TestSuite TextEditor TextView ToolJob Tree TypeCoverage UserInterrupt Vertical Workspace
   WriteStream"

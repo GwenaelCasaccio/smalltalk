@@ -10,7 +10,7 @@
 ; version. Changer l'une de ces choses : incrémenter image-contract-version et ajouter le fichier de
 ; la version suivante (le test donne le texte attendu).
 
-(define image-contract-version 4)
+(define image-contract-version 5)
 
 ; racines du GC, dans l'ordre de roots-map! (vérifié par tests/image_contract.rs)
 (define image-root-names

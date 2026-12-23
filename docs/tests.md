@@ -477,19 +477,6 @@ variantes du GC et du JIT (`ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, `ST_GC_STEP=200 S
 Les doublures y servent à atteindre les chemins d'erreur : `tests/st/55-gc-doubles.lisp` empêche
 l'ancien tas de grandir (`stub-value! "heap-grow!" 0`) et attend le tas plein (`trap 2`).
 
-### Depuis Smalltalk et le bureau
-
-```smalltalk
-(Lisp runTests: 'tests/lisptest/stdlib.lisp') summary.
-Lisp runTests: '(define (test-a) (expect-eq 1 1))' named: 'essai.lisp'.
-```
-
-Chaque test devient un `LispTest` (un test du framework) qui tourne dans une VM imbriquée ; son issue
-vient du rapport : passé, échec (endroit `fichier:ligne`, détails), erreur de la VM (message, pile
-Lisp), ignoré. Dans **Recette (tests)**, « Lisp : fichier de tests… » ajoute un fichier `.lisp` à
-l'arbre ; « Aller au code » ouvre l'éditeur à la ligne de l'échec ; « Déboguer » ouvre la session Lisp
-du test, lancé sans copie et arrêté sur son erreur (Mise au point Lisp).
-
 ## Tests golden ou framework ?
 
 Les programmes `tests/stl/*.st` comparent leur sortie à un `.txt` : ils restent la bonne forme pour

@@ -1237,3 +1237,20 @@ Le Lisp pliait la globale, parce qu'il ne l'écrivait jamais.
 - `runtimeinvariants` : la version recompilée d'`activate!`, celle où mène son entrée, appelle le profileur.
 - Programmes `87-prof*`, `59-step*`, `82-debugger*` (le profileur et le pas à pas rompent leur invariant).
 - `syslisp`, `runtimeupdate`, `lispprobes`, cliquets, lint, points fixes.
+
+## Étape 10h-4b-1 : débogueur de programmes Lisp et tests Lisp retirés (contrat 5)
+
+Le langage Lisp part (décision du 2026-12-20). Ses outils côté système partent avec lui, sans remplaçant : ils déboguaient et testaient des programmes Lisp, pas le runtime.
+
+**Retiré.**
+- **Sessions du débogueur Lisp.** `LispDebuggee`, `LispLocalDebuggee` et `LispRemoteDebuggee` (`lisp --debug-server`), la fenêtre `LispDebugger`, `LispSession` et l'outil « Mise au point Lisp ». Fichiers `99-lispdebug.st` et `99-lispsessions.st`.
+- **Entrée de l'éditeur.** « Déboguer ce fichier Lisp ».
+- **Tests Lisp.** `LispTest` et `LispTestRunner` (`99-xunitlisp.st`, `Lisp runTests:`), et la partie Lisp de Recette : fichier `.lisp`, aller au code, déboguer.
+- **Primitives 247-249.** `lm-debug` en Lisp et dans `SysRtMisc`, les fonctions `dbg-session-*` de `debug.lisp`, et la globale `LispExecutable` posée par `st` et la page.
+- **Ce qui reste.** Les ops `Sys` `DBG_OPEN`/`DBG_COMMAND`/`DBG_CLOSE` de la VM restent jusqu'au retrait de `src/lang` (10i).
+
+**Contrat 5.** Les trois primitives sont déclarées retirées (`prim-retire!`) : le repli des méthodes d'une image de contrat 4 signale une erreur.
+
+**Tests.**
+- Supprimés : `tests/lispdebug.rs`, `tests/sunit/lisptests.st`, `tests/stl/44-lisp-debug.st`.
+- `99-worldtool-ui` et `99-xunit-tool` perdent leur partie Lisp. `69-tools`, `93-menubar` et `99-appvat-probe` perdent l'entrée du lanceur ; les initiales des autres entrées sont inchangées.

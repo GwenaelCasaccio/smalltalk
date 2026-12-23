@@ -237,9 +237,6 @@
 (prim-def! 244 "compilerSourceLimit" 0 4)  ; Compiler class>>primSourceLimit
 (prim-def! 245 "lispEnvironmentQueryWith" 8 8)  ; LispEnvironment class>>primQuery:with:
 (prim-def! 246 "lispEnvironmentCompileNameLine" 8 8)  ; LispEnvironment class>>primCompile:name:line:
-(prim-def! 247 "lispLocalDebuggeeOpenNameHeap" 8 8)  ; LispLocalDebuggee class>>primOpen:name:heap:stack:
-(prim-def! 248 "lispLocalDebuggeeCommandText" 8 8)  ; LispLocalDebuggee class>>primCommand:text:
-(prim-def! 249 "lispLocalDebuggeeClose" 8 8)  ; LispLocalDebuggee class>>primClose:
 (prim-def! 250 "stringSplitNul" 0 8)  ; String>>primSplitNul
 (prim-def! 251 "stringStatFieldsAtNamed" 0 8)  ; String>>primStatFieldsAt:named:
 (prim-def! 252 "stringUtf8Info" 0 5)  ; String>>primUtf8Info:
@@ -385,3 +382,8 @@
 (prim-retire! 232 "stScannerLispTokens")
 (prim-retire! 236 "stParserLispDumpKindFlags")
 (prim-retire! 239 "stCompilerLispCompileIn")
+; contrat 5 (épique #299, étape 10h-4b-1) : sessions du débogueur Lisp (programme Lisp dans une VM
+; imbriquée) retirées avec le langage ; le repli des méthodes d'une image d'avant signale une erreur
+(prim-retire! 247 "lispLocalDebuggeeOpenNameHeap")
+(prim-retire! 248 "lispLocalDebuggeeCommandText")
+(prim-retire! 249 "lispLocalDebuggeeClose")
