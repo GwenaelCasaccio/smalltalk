@@ -1290,3 +1290,23 @@ Première moitié de l'objet fermé. Toute fonction que le code de l'objet appel
 - Les globales du runtime avec leur valeur, et les structures : 545 globales lues par l'objet n'y sont pas déclarées.
 - Le niveau principal, en une fonction d'initialisation par fichier (dont `def-op!`).
 - Le format `sysobj 2` et le test de l'objet fermé en entier.
+
+## Étape 10h-5b : objet fermé, globales et niveau principal (`sysobj 2`)
+
+Seconde moitié de l'objet fermé : l'objet porte maintenant tout ce dont le lieur Rust aura besoin pour construire le runtime sans le Lisp (étape 10h-6).
+
+**En tête de l'objet (`sysobj 2`)**
+- **708 globales du runtime avec leur valeur initiale.** Elles viennent du prélude et des fichiers `st/*.lisp`, sauf le compilateur Smalltalk écrit en Lisp (`60`, `62`, `70`), dont seules sont gardées les constantes que l'objet lit. Une valeur faite d'arithmétique sur des constantes (`(+ 99 (<< 4 24))`) est calculée d'avance. Une valeur calculée (tampon alloué, chaîne, vecteur) vaut 0 dans la déclaration et est posée par la fonction d'initialisation de son fichier.
+- **10 structures** (nom et champs) : prélude et assembleur.
+- **15 fonctions d'initialisation, dans l'ordre** (`init init@fichier`).
+
+**Module `SysRtInit`.** Une fonction par fichier, traduite par `SysLispTranslator` depuis ses formes du niveau principal : globales calculées, `prim-def!`, `def-op!`, `vec-push!` des tables, cases de `op-table`. `def-op!` y est aussi défini. Les formes `declare` (pour le lint seulement) ne sont pas reprises.
+
+**Source de vérité.** `SysRuntime globalsSource` (texte, une ligne par élément ; retiré de l'image de la page avec les autres sources) et `initSource`. Elles ont été produites une fois depuis le Lisp. Jusqu'à 10i, un changement d'une globale ou du niveau principal se fait des deux côtés.
+
+**Lieur.** `BootObject` lit l'en-tête (`runtime_globals`, `structs`, `inits`). Le lieur actuel l'ignore : le runtime se construit encore depuis le Lisp, et le code produit ne change pas (bancs identiques). Les fonctions `init@` sont ajoutées sans être appelées.
+
+**Tests**
+- `runtime_object_declares_every_global_it_uses` : toute globale que l'objet lit, écrit ou dont il prend l'adresse est déclarée, une seule fois.
+- `runtime_object_defines_every_function_it_calls` vérifie aussi les fonctions d'initialisation.
+- `SysLispTest>>testRuntimeGlobalsAgreeWithTheLisp` : chaque globale déclarée existe dans le runtime, et les 112 que le Lisp plie ont la valeur déclarée.

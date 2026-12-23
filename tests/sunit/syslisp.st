@@ -149,6 +149,27 @@ TestCase subclass: SysLispTest [
     <timeout: 3600000>
     (self expect: SysRuntime computedInvariantDependents) to equal: SysRuntime invariantDependents
   ]
+  "en-tête de l'objet (étape 10h-5b) : chaque globale déclarée existe dans le runtime, et celles que le
+   Lisp plie (jamais écrites) ont la valeur déclarée ; chaque fonction d'initialisation est dans SysRtInit"
+  testRuntimeGlobalsAgreeWithTheLisp [
+    | decl env inits wrong src |
+    decl := OrderedCollection new. inits := OrderedCollection new.
+    SysRuntime globalsSource splitLines do: [:l | | w |
+      w := l lines.
+      (w notEmpty and: [w first = 'global']) ifTrue: [decl add: (w at: 2) -> (w at: 3) asNumber].
+      (w notEmpty and: [w first = 'init']) ifTrue: [inits add: (w at: 2)]].
+    (self expect: decl size > 500) to beTrue.
+    env := SysEnvironment functions: inits asArray globals: (decl collect: [:a | a key]) asArray.
+    wrong := OrderedCollection new.
+    decl do: [:a |
+      (env addressOf: a key) isNil
+        ifTrue: [wrong add: a key , ' absente']
+        ifFalse: [| v | v := (Lisp globalNamed: a key) value.
+          ((env isFolded: a key) and: [v ~= a value]) ifTrue: [wrong add: a key , ' vaut ' , v printString]]].
+    (self expect: wrong asArray) to equal: #().
+    src := SysRuntime sourceOf: #SysRtInit.
+    (self expect: (inits reject: [:n | src includesSubstring: '<lisp: ''' , n , '''>']) asArray) to equal: #()
+  ]
   "accesseurs des structures du Lisp : accès à la mémoire au décalage du champ"
   testStructAccessors [
     | t |
