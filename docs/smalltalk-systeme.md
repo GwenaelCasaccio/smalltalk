@@ -241,13 +241,11 @@ Les modules du runtime sont compilés une fois pour toutes en un **objet de l'am
   - Les globales Lisp que l'objet écrit ne sont jamais pliées en constantes.
   - Une définition remplacée reste dans les métadonnées sous le nom `(lisp) NOM`, sans code : sa source sert d'oracle et de retour au Lisp (`use: #lisp for:`).
 - **Les petites fonctions restent en Lisp** : quand le Lisp inlinerait la définition (prédicats et accesseurs : `bytes-obj?`, `frozen?`, `instr-count`…), elle est gardée. Un appel coûterait ce que l'inlining épargnait. Le code de l'objet l'appelle par son nom. Ces fonctions changeront de langage avec leurs appelants.
-- **Étages** :
-  - l'étage 0 est le runtime tout en Lisp (`ST_BOOT_LISP=1`, aussi dans le cache du code de `st`) ;
-  - l'étage 1 est le runtime construit avec l'objet ;
-  - **point fixe** : les deux produisent le même objet, octet pour octet (test `boot_object_is_a_fixed_point` de `tests/smalltalk.rs`, sous les deux étages en CI).
+- **Plus d'étage 0** (étape 10h-7) : jusque-là, le runtime tout en Lisp (`ST_BOOT_LISP=1`) reproduisait aussi l'objet et servait de recours. Le runtime est maintenant toujours construit avec l'objet, et le **point fixe** est celui du système démarré sur lui (test `boot_object_is_a_fixed_point` de `tests/smalltalk.rs`).
 - **Mise à jour** : un module changé fait échouer ce test, qui écrit l'objet obtenu à côté (`runtime.sysobj.new`). On le met à la place, on reconstruit, et le test doit repasser.
-  - `st/boot/regen.sh` refait l'objet du noyau par le système démarré sur les objets en place (étape 10h-1) : le chargeur recompile les fichiers du noyau changés depuis l'objet, compilateur compris, puis `KernelObject text` recompile chaque fichier. Le texte est le même, octet pour octet, que celui de l'étage 0 (20 s au lieu de 96 s).
-  - Un objet abîmé (le runtime construit avec lui ne démarre plus) se refait à l'étage 0, qui ne dépend que du Lisp : `st/boot/regen.sh --stage0`, ou automatiquement quand le système ne démarre plus. Le dépôt garde aussi l'objet précédent.
+  - `st/boot/regen.sh` refait l'objet du noyau par le système démarré sur les objets en place (étape 10h-1) : le chargeur recompile les fichiers du noyau changés depuis l'objet, compilateur compris, puis `KernelObject text` recompile chaque fichier (20 s).
+  - Quand le runtime en place ne démarre pas sur le nouvel objet du noyau (le noyau compte sur un changement du runtime), l'objet du runtime de transition est fait par le runtime en place démarré sur l'ancien objet du noyau, dont le chargeur recompile les fichiers changés ; puis l'objet définitif par le système reconstruit avec lui.
+  - Un objet abîmé (le système ne démarre plus du tout sur lui : bytecodes, disposition) se reprend dans git (`git checkout <rév> -- st/boot`), ou une image préservée se recompile vers le nouveau runtime (recompilation croisée, `docs/migration-image.md`).
   - Une fonction Lisp remplacée se change dans son module, plus dans le Lisp.
 
 Avec les neuf modules, l'objet compte 468 fonctions :
@@ -276,8 +274,8 @@ Le noyau Smalltalk n'est plus compilé à chaque démarrage. Il est chargé depu
   - L'objet arrive dans la VM comme l'élément de démarrage nommé `k` (`Vm::set_kernel_object`), que les VM enfants reprennent.
   - Une méthode est construite avec ses objets gardés dans les racines du runtime, puis installée par `method-install!` (vérifiée et gelée) ; un do-it est vérifié puis exécuté.
   - Un fichier changé depuis l'objet (taille, hachage), ou nouveau, est recompilé après le chargement par le compilateur Smalltalk du noyau chargé (`StLoader class >> reloadKernelFile:` : les variables de classe existantes gardent leur valeur). Les méthodes des fichiers inchangés qui le suivent sont ensuite réinstallées depuis l'objet, pour que leurs redéfinitions restent. L'objet est alors à refaire.
-  - À l'étage 0 et avec `--kernel DIR`, le noyau est encore compilé depuis ses sources par le compilateur Lisp, jusqu'à son retrait.
-- **Point fixe** : le noyau chargé depuis l'objet, ou compilé par le Lisp à l'étage 0, redonne le même objet (`kernel_object_is_a_fixed_point`, sous les deux étages en CI). Un fichier du noyau changé fait réécrire l'objet à côté (`kernel.stobj.new`).
+  - Avec `--kernel DIR` aussi (étape 10h-6) : les fichiers inchangés viennent de l'objet, les autres sont recompilés.
+- **Point fixe** : le noyau chargé depuis l'objet redonne le même objet (`kernel_object_is_a_fixed_point`). Un fichier du noyau changé fait réécrire l'objet à côté (`kernel.stobj.new`).
 - **Génération répartie** : `KernelObject text` partage les fichiers en 4 parts de taille de source voisine (`names:parts:`). Chaque part est faite dans une copie du système (`VmWorld new`), puis les sections sont remises dans l'ordre du chargement : le texte est le même qu'en un seul tenant (`textOfFiles:jobs:`, `99-kernelobject-jobs`). Cela fait 36 s au lieu de 96 sur une machine de 16 cœurs ; avec 8 parts, c'est 41 s, car les copies coûtent.
 - **Dans git, sans fusion** : les deux objets sont les graines du démarrage quand le compilateur Lisp n'existe plus, donc ils restent versionnés. Le pilote `boot-object` (`.gitattributes`, déclaré par `st/boot/regen.sh --git`) garde notre côté à une fusion. `st/boot/regen.sh` refait ensuite les deux objets, et les points fixes de la CI signalent un objet oublié.
 

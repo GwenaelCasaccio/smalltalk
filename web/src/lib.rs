@@ -234,9 +234,7 @@ fn boot(cols: u32, rows: u32, mode: u32, heap_mb: u32, image: Option<Vec<u8>>) -
     }
     vm.set_image_memory(vm::image::fingerprint(&parts), image);
     vm.set_boot_items(boot);
-    if let Some(k) = vm::lang::bootobj::kernel_object() {
-        vm.set_kernel_object(k);
-    }
+    vm.set_kernel_object(vm::lang::bootobj::kernel_object());
     let fs = Arc::new(Mutex::new(MemFs::default()));
     // heure de la page (MemFs a sinon une heure fixe, celle des tests)
     if let Ok(d) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
@@ -541,9 +539,7 @@ fn fresh_child(heap_mb: u32) -> Result<Vm, String> {
     // objet du noyau, comme pour la VM de la page : un conteneur démarré à vide (noyau réduit du bac
     // à sable) charge ses fichiers depuis lui (le runtime n'a plus de compilateur écrit en Lisp
     // depuis l'étape 10h-6 de l'épique #299)
-    if let Some(k) = vm::lang::bootobj::kernel_object() {
-        vm.set_kernel_object(k);
-    }
+    vm.set_kernel_object(vm::lang::bootobj::kernel_object());
     Ok(vm)
 }
 

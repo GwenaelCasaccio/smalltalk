@@ -517,10 +517,6 @@ impl Analyzer {
                         self.func_ix.insert(name.to_string(), ix);
                         // remplacée par la fonction de même nom de l'objet de l'amorçage
                         match self.boot_ix.get(name) {
-                            // transition (st/boot/regen.sh) : la source a changé d'arité, elle reste en Lisp
-                            Some(&k) if self.boot[k].1.nparams != sig.len() - 1 && super::bootobj::relink() => {
-                                items.push(Item::Func(ix, form))
-                            }
                             Some(&k) if self.boot[k].1.nparams != sig.len() - 1 => {
                                 return Err(LangError::new(
                                     format!(
