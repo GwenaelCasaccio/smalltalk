@@ -1,6 +1,8 @@
 //! Entrées trouvées par cargo-fuzz (`fuzz/`, plan du fuzz partie B), une par défaut corrigé :
 //! rejouées ici sur stable, par les mêmes appels que les cibles. Les entrées des cibles exécutées
 //! dans la VM sont dans `tests/sunit/fuzzregressions.st`.
+mod vmprog;
+
 use std::path::Path;
 
 fn crash(name: &str) -> Vec<u8> {
@@ -20,13 +22,18 @@ fn image_with_a_huge_segment_length_is_refused() {
 /// `source_of` (métadonnées forgées, par exemple dans une image).
 #[test]
 fn debug_info_with_an_end_line_before_the_start_does_not_panic() {
-    let c = vm::lang::compile("(define (f x)\n  (* x 2))\n(print (f 3))").unwrap();
+    let c = vmprog::program("arith");
     let mut info = c.debug.clone();
-    let k = info.functions.iter().position(|f| f.name == "f").unwrap();
+    let k = info
+        .functions
+        .iter()
+        .position(|f| f.loc.line > 0 && f.end_line > f.loc.line)
+        .expect("une fonction de plusieurs lignes");
+    let first = info.source_of(k).unwrap().lines().next().unwrap().to_string();
     info.functions[k].end_line = 0;
     let back = vm::lang::debug::DebugInfo::decode(&info.encode()).unwrap();
     // une seule ligne (sans la correction : débordement, ou tout le reste du fichier en --release)
-    assert_eq!(back.source_of(k).as_deref(), Some("(define (f x)"));
+    assert_eq!(back.source_of(k), Some(first));
 }
 
 /// MemFs (fichiers de la page gardés dans l'OPFS, #19) : écrire sur un lien créait un fichier à

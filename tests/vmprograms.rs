@@ -11,7 +11,7 @@ fn every_vm_program_gives_its_expected_output() {
     let bless = std::env::var_os("VM_BLESS").is_some();
     let names = vmprog::names();
     assert!(names.len() >= 14, "{names:?}");
-    for name in names.into_iter().filter(|n| !vmprog::WITH_ITEMS.contains(&n.as_str())) {
+    for name in vmprog::alone() {
         let c = vmprog::program(&name);
         let mut m = c.vm(1 << 16).unwrap();
         let r = m.run();

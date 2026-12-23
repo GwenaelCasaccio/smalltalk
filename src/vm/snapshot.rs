@@ -216,18 +216,18 @@ impl Vm {
 
 #[cfg(test)]
 mod tests {
-    use crate::lang::{CompileOptions, compile_named};
+    use crate::lang::{CompileOptions, Compiled, link};
+
+    /// Programme de `tests/vm` (Smalltalk système).
+    fn program(obj: &str) -> Compiled {
+        link::program(obj, &CompileOptions::default()).unwrap()
+    }
 
     /// Une VM arrêtée au milieu d'un programme (pile, cadres, tas, sorties en cours) puis reprise
     /// ailleurs finit exactement comme celle qui a continué.
     #[test]
     fn a_snapshot_resumes_exactly_where_the_vm_was() {
-        let src = "(define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))
-                   (let ((v (malloc 64)) (i 0))
-                     (while (< i 8) (store (+ v (* 8 i)) (fib (+ i 10))) (set! i (+ i 1)))
-                     (set! i 0)
-                     (while (< i 8) (print (load (+ v (* 8 i)))) (set! i (+ i 1))))";
-        let c = compile_named(&[("t", src)], &CompileOptions::default()).unwrap();
+        let c = program(include_str!("../../tests/vm/snap_fib.sysobj"));
         let mut whole = c.vm(1 << 12).unwrap();
         whole.set_jit(false);
         whole.run().unwrap();
@@ -246,13 +246,13 @@ mod tests {
         }
         assert!(c.vm(1 << 12).unwrap().restore_snapshot(b"autre chose").is_err());
         // garée dans une attente (argument dépilé) : la copie reprend l'attente puis la suite
-        let c = compile_named(&[("t", "(print 1) (print (idle 5000)) (print 3)")], &CompileOptions::default()).unwrap();
+        let c = program(include_str!("../../tests/vm/exec_wait.sysobj"));
         let mut a = c.vm(1 << 12).unwrap();
         assert_eq!(a.run_slice(1_000_000).unwrap(), crate::vm::Status::Parked);
         let snap = a.snapshot().unwrap();
         let mut b = c.vm(1 << 12).unwrap();
         b.restore_snapshot(&snap).unwrap();
         b.run().unwrap();
-        assert_eq!(b.log(), &[crate::vm::Out::Int(0), crate::vm::Out::Int(3)]);
+        assert_eq!(b.log(), &[crate::vm::Out::Int(0), crate::vm::Out::Int(7)]);
     }
 }

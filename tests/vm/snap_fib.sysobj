@@ -1,0 +1,108 @@
+sysobj 2
+module snap_fib
+source 515
+"Instantanés (src/vm/snapshot.rs) : pile, cadres, tas et sorties en cours au moment de la coupure"
+SysModule subclass: VmSnapFib [
+  VmSnapFib class >> fib: n [
+    n < 2 ifTrue: [^n].
+    ^(self fib: n - 1) + (self fib: n - 2)
+  ]
+  VmSnapFib class >> main [
+    <lisp: 'main!'>
+    | v i |
+    v := Memory heapBase.
+    i := 0.
+    [i < 8] whileTrue: [Memory at: v + (8 * i) put: (self fib: i + 10). i := i + 1].
+    i := 0.
+    [i < 8] whileTrue: [Sys print: (Memory at: v + (8 * i)). i := i + 1].
+    ^0
+  ]
+]
+
+function VmSnapFib>>fib: 1 3 6
+params n
+locals
+ line 4
+ loadLocal -1
+ push 2
+ lt
+ jf 1
+ line 4
+ loadLocal -1
+ ret 1
+ label 1
+ label 2
+ line 5
+ loadLocal -1
+ push 1
+ sub
+ call VmSnapFib>>fib: 1
+ loadLocal -1
+ push 2
+ sub
+ call VmSnapFib>>fib: 1
+ add
+ ret 1
+end
+function main! 0 7 16
+params
+locals v i
+ alloc 2
+ line 10
+ pushHeap base
+ storeLocal 0
+ line 11
+ push 0
+ storeLocal 1
+ line 12
+ label 1
+ loadLocal 1
+ push 8
+ lt
+ jf 2
+ line 12
+ loadLocal 0
+ push 8
+ loadLocal 1
+ mul
+ add
+ loadLocal 1
+ push 10
+ add
+ call VmSnapFib>>fib: 1
+ store
+ line 12
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ jump 1
+ label 2
+ line 13
+ push 0
+ storeLocal 1
+ line 14
+ label 3
+ loadLocal 1
+ push 8
+ lt
+ jf 4
+ line 14
+ loadLocal 0
+ push 8
+ loadLocal 1
+ mul
+ add
+ load
+ print
+ line 14
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ jump 3
+ label 4
+ line 15
+ push 0
+ ret 1
+end

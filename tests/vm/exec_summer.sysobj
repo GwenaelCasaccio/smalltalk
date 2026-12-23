@@ -1,0 +1,55 @@
+sysobj 2
+module exec_summer
+source 302
+"Exécuteur : calcule peu (somme de 0 à 19 999) puis écrit l'heure"
+SysModule subclass: VmExecSummer [
+  VmExecSummer class >> main [
+    <lisp: 'main!'>
+    | s i |
+    s := 0.
+    i := 0.
+    [i < 20000] whileTrue: [s := s + i. i := i + 1].
+    Sys print: s.
+    Sys print: Sys clock.
+    ^0
+  ]
+]
+
+function main! 0 3 12
+params
+locals s i
+ alloc 2
+ line 6
+ push 0
+ storeLocal 0
+ line 7
+ push 0
+ storeLocal 1
+ line 8
+ label 1
+ loadLocal 1
+ push 20000
+ lt
+ jf 2
+ line 8
+ loadLocal 0
+ loadLocal 1
+ add
+ storeLocal 0
+ line 8
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ jump 1
+ label 2
+ line 9
+ loadLocal 0
+ print
+ line 10
+ clock
+ print
+ line 11
+ push 0
+ ret 1
+end
