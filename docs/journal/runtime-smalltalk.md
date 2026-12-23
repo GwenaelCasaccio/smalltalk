@@ -1564,3 +1564,7 @@ La suite `tests/sunit/syslisp.st` devient `tests/sunit/sysruntime.st` (`SysRunti
 - codec de la base objet.
 
 **Piège** : une variable d'instance retirée d'une classe du noyau casse `st/boot/regen.sh`. Le système démarré sur l'ancien objet recompile le fichier changé, mais la classe vivante garde son ancienne variable (la syntaxe à crochets ajoute des variables, n'en retire pas). Les méthodes sont donc compilées avec les anciens indices, alors que l'objet écrit déclare la nouvelle forme ; au démarrage suivant : « instance variable index out of range ». `RuntimeBrowser` garde donc sa variable `showLisp`, inutilisée. Pour retirer une variable, il faudrait que l'objet du noyau écrive la forme de la classe vivante, ou que le chargeur change la forme d'une classe recompilée.
+
+**Défauts latents révélés par la CI de 10i-3e** (le fichier retiré du noyau déplace les hachages et le rythme) :
+- `ImageWriter>>write:on:` sondait sa table par `(tkeys at: i + 1) ~~ v`. `~~` est un envoi ordinaire : quand la clé est un mandataire (une `Promise`), il part vers le gestionnaire et rend une promesse, refusée par `whileTrue:`. Ce chemin ne sert qu'aux collisions, d'où `88-imageproxies` en échec. La comparaison passe maintenant par `==`, scellé.
+- `ChatServer>>serve:` envoyait le refus au client avant de noter l'erreur. Sous le JIT, la connexion suivante pouvait être notée avant l'erreur (`82-chat-server`). L'erreur est maintenant notée avant le refus, une seule fois (`trace:error:nick:`).

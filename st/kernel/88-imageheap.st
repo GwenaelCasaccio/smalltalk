@@ -512,7 +512,8 @@ Object subclass: ImageWriter [
                   ifTrue: [w := self wordOf: v]
                   ifFalse: [
                     i := ((thasher identityHashOf: v) bitAnd: 1073741823) * 40503 bitAnd: tmask.
-                    [(w := tvals at: i + 1) notNil and: [(tkeys at: i + 1) ~~ v]] whileTrue: [i := i + 1 bitAnd: tmask].
+                    "(== et pas ~~ : une clé peut être un mandataire, à qui ~~ serait envoyé)"
+                    [(w := tvals at: i + 1) notNil and: [((tkeys at: i + 1) == v) not]] whileTrue: [i := i + 1 bitAnd: tmask].
                     w isNil ifTrue: [w := self wordOf: v]]]].
         w < 0 ifTrue: [w := ImageWords two64 + w].
         p > 65528 ifTrue: [b pos: p. b flush. p := 0].
