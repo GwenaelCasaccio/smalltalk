@@ -16,9 +16,27 @@ pub fn dir() -> PathBuf {
 /// ou écrivent l'heure réelle.
 pub const NOT_ALONE: [&str; 5] = ["exec_scaled", "exec_sleeper", "exec_summer", "jit_append", "jit_redefine"];
 
+/// Préfixes des programmes des VM enfants (`kids_`, `pool_`, `prio_` : bibliothèque
+/// `tests/vm/lib/kids.st`) : menés par leurs tests (placements, temps réel), pas lancés seuls.
+pub const CHILDREN: [&str; 3] = ["kids_", "pool_", "prio_"];
+
 /// Programmes qui se lancent seuls, dans l'ordre.
 pub fn alone() -> Vec<String> {
-    names().into_iter().filter(|n| !NOT_ALONE.contains(&n.as_str())).collect()
+    names()
+        .into_iter()
+        .filter(|n| !NOT_ALONE.contains(&n.as_str()) && !CHILDREN.iter().any(|p| n.starts_with(p)))
+        .collect()
+}
+
+/// Éléments de démarrage d'un programme des VM enfants : options d'un fork par site (0 à 7 ;
+/// `green` pour un site sans valeur avant le dernier donné), puis les paramètres entiers (8 à 11).
+pub fn kids_items(sites: &[&str], params: &[i64]) -> Vec<Vec<u8>> {
+    let mut v: Vec<Vec<u8>> = sites.iter().map(|s| s.as_bytes().to_vec()).collect();
+    if !params.is_empty() {
+        v.resize(8, b"green".to_vec());
+        v.extend(params.iter().map(|p| p.to_string().into_bytes()));
+    }
+    v
 }
 
 /// Noms des programmes, dans l'ordre.

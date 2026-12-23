@@ -6,6 +6,8 @@
 # (tests/smalltalk.rs) vérifie que les objets sont ceux de leurs sources.
 #   tests/vm/regen.sh          refait tous les objets
 #   tests/vm/regen.sh NOM…     seulement ceux-là
+# Un programme dont la première ligne est "avec NOM" (entre guillemets doubles) a devant lui la
+# bibliothèque tests/vm/lib/NOM.st (étape 10i-3c).
 set -e
 cd "$(dirname "$0")/../.."
 tmp=$(mktemp -d)
@@ -18,6 +20,8 @@ fi
   printf 'Eval [\n'
   for n in "$@"; do
     printf "  Transcript show: '=== %s'; cr; show: (SysCompiler programObjectOf: '" "$n"
+    lib=$(head -1 "tests/vm/$n.st" | sed -n 's/^"avec \([a-z]*\)"$/\1/p')
+    if [ -n "$lib" ]; then sed "s/'/''/g" "tests/vm/lib/$lib.st"; fi
     sed "s/'/''/g" "tests/vm/$n.st"
     printf "' named: '%s')\n.\n" "$n"
   done

@@ -1484,3 +1484,32 @@ Suite de 10i-3a : les autres tests de la VM qui compilaient des programmes Lisp 
 - `metadata_queries_from_the_runtime` : fonction et ligne d'une adresse, structures.
 
 Le code ajouté et remplacé à l'exécution est couvert par `jit_append` et `jit_redefine`. Les autres tests du fichier portaient sur le compilateur Lisp lui-même (unités compilées à l'exécution, redéfinitions, inlining, globales de réserve, traces) et partent avec lui.
+
+## Étape 10i-3c : VM enfants
+
+Les tests des VM enfants (`tests/vmchildren.rs`, `vmpool.rs`, `vmpriority.rs`) passent sur des programmes du Smalltalk système. Ces programmes partagent une bibliothèque, `tests/vm/lib/kids.st` (module `Kids`) :
+- fork par op 76, messages par les ops 77 et 78, état, destruction, priorité ;
+- attente garée (vecteur 19) ;
+- entiers en texte ;
+- `countUntilAsked`.
+
+Un programme dont la première ligne est `"avec kids"` a cette bibliothèque devant lui. `tests/vm/regen.sh` et le test de point fixe l'ajoutent tous les deux.
+
+**Options des forks.** Ce qui variait dans les sources Lisp (texte remplacé : placement `green`, `native`, `pool`, `det`, limites, `nospawn`, `from=`…) devient un élément de démarrage :
+- l'élément k (0 à 7) donne les options du fork au site k (`Kids spawn: k`, `green` s'il manque) ;
+- les éléments 8 à 11 sont des paramètres entiers (`vmprog::kids_items`) ;
+- `Kids init` les lit avant le premier fork, donc chaque copie les a dans sa mémoire.
+
+Un programme compilé une fois sert ainsi à tous ses placements. `kids_chain3`, par exemple, couvre les dix arbres de placements mêlés.
+
+**Programmes**
+- `kids_*` : 20 programmes.
+- `pool_many`, `pool_stuck` : 200 enfants sur 2 fils ; tranche coincée relevée.
+- `prio_*` : priorités, copie, quotas, allers-retours.
+- `prio_counts` : les parts du processeur. Le travail de chaque enfant est un code : compter, compter jusqu'à une échéance, rien, dormir puis compter, en famille avec 1 ou 20 enfants.
+
+Les programmes des VM enfants ne se lancent pas seuls dans le corpus (`vmprog::CHILDREN`) : leurs attentes sont en temps réel et leur placement vient du test.
+
+**Vérification** : les 26 tests des trois fichiers passent en local, avec les mêmes sorties attendues que les tests Lisp, parts du processeur comprises.
+
+Plus aucun test de la VM ne compile de Lisp. Restent les tests du langage lui-même (`tests/lang*.rs`, `lc.rs`, `lisptest`) et `runtime_programs` (`tests/st/*.lisp`), qui partent ou sont portés en 10i-3d.

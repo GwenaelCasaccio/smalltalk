@@ -756,7 +756,16 @@ fn vm_programs_are_fixed_points() {
     assert!(names.len() >= 14, "{names:?}");
     let mut eval = String::from("Eval [\n");
     for n in &names {
-        let src = fs::read_to_string(dir.join(format!("{n}.st"))).unwrap();
+        let mut src = fs::read_to_string(dir.join(format!("{n}.st"))).unwrap();
+        // première ligne "avec NOM" : la bibliothèque tests/vm/lib/NOM.st devant (regen.sh)
+        if let Some(lib) = src
+            .lines()
+            .next()
+            .and_then(|l| l.strip_prefix("\"avec "))
+            .and_then(|l| l.strip_suffix('"'))
+        {
+            src = fs::read_to_string(dir.join(format!("lib/{lib}.st"))).unwrap() + &src;
+        }
         eval.push_str(&format!(
             "  Transcript show: '=== {n}'; cr; show: (SysCompiler programObjectOf: '{}' named: '{n}').\n",
             src.replace('\'', "''")
