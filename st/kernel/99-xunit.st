@@ -301,20 +301,49 @@ Object subclass: TestCase [
   "setUp, test, tearDown puis les nettoyages (addCleanup:, dans l'ordre inverse), même après un
    échec ; les processus créés par le test et encore vivants sont terminés"
   runCase [
-    | before leaked |
+    | before leaked finished |
     before := Process allProcesses.
-    [[self setUp. self performTest] ensure: [[self tearDown] ensure: [self runCleanups]]]
+    finished := false.
+    [[self setUp. self performTest. finished := true]
+      ensure: [finished ifTrue: [self tearDownAndCleanups] ifFalse: [self tearDownAfterError]]]
       ensure: [leaked := self stopProcessesCreatedSince: before].
     (leaked notEmpty and: [self class checksProcesses]) ifTrue: [
       self fail: 'processus laissés par le test : ' , (self namesOf: leaked)]
   ]
-  "à faire après le test (rétablir un stub, fermer une ressource) ; le dernier ajouté d'abord"
-  addCleanup: aBlock [ cleanups isNil ifTrue: [cleanups := OrderedCollection new]. cleanups addFirst: aBlock ]
-  runCleanups [
+  "tearDown et nettoyages après une erreur ou un échec du test : ils tournent pendant le déroulement
+   vers le gestionnaire de runProtected, qui est actif ; une erreur levée là ne trouverait aucun
+   gestionnaire et suspendrait le processus du test (rapporté comme délai dépassé, sans l'erreur du
+   test). Chacune est notée dans la sortie du test, la première erreur reste celle qui est rapportée"
+  tearDownAfterError [
+    [self tearDown] on: Error, TestFailure, TestSkipped do: [:e | self noteUnwindError: e in: 'tearDown'. e return: nil].
+    self cleanupsAfterError
+  ]
+  cleanupsAfterError [
     | c |
     [cleanups notNil and: [cleanups notEmpty]] whileTrue: [
       c := cleanups removeFirst.
-      [c value] ensure: [self runCleanups]]
+      [c value] on: Error, TestFailure, TestSkipped do: [:e | self noteUnwindError: e in: 'nettoyage'. e return: nil]]
+  ]
+  "après un test réussi : une erreur de tearDown est celle du test, les nettoyages tournent ensuite
+   pendant le déroulement"
+  tearDownAndCleanups [
+    | done |
+    done := false.
+    [self tearDown. done := true] ensure: [done ifTrue: [self runCleanups] ifFalse: [self cleanupsAfterError]]
+  ]
+  noteUnwindError: anException in: aString [
+    Transcript showCr: aString , ' après l''erreur du test : ' , ([anException messageText] on: Error do: [:e | nil]) printString
+  ]
+  "à faire après le test (rétablir un stub, fermer une ressource) ; le dernier ajouté d'abord"
+  addCleanup: aBlock [ cleanups isNil ifTrue: [cleanups := OrderedCollection new]. cleanups addFirst: aBlock ]
+  "une erreur levée par l'un est rapportée ; ceux qui restent tournent pendant le déroulement qui
+   suit (cleanupsAfterError)"
+  runCleanups [
+    | c done |
+    [cleanups notNil and: [cleanups notEmpty]] whileTrue: [
+      c := cleanups removeFirst.
+      done := false.
+      [c value. done := true] ensure: [done ifFalse: [self cleanupsAfterError]]]
   ]
   namesOf: processes [
     | w |

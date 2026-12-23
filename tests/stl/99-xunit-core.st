@@ -56,6 +56,18 @@ TestCase subclass: XuIsolatedTest [
   testNotIsolated [ self assert: (Smalltalk includesKey: #XuLeak) not ]
 ]
 
+"tearDown qui lève : après une erreur ou un échec du test, cette erreur est notée dans la sortie et
+ celle du test est rapportée (et non un délai dépassé : elle ne trouvait aucun gestionnaire)"
+TestCase subclass: XuTearDownTest [
+  XuTearDownTest class >> defaultTimeoutMs [ ^2000 ]
+  setUp [ self addCleanup: [self error: 'boom in cleanup'] ]
+  tearDown [ self error: 'boom in tearDown' ]
+  testFails [ self assert: 1 equals: 2 ]
+  testRaises [ self error: 'boom in test' ]
+  testPasses [ self assert: true ]
+  testPassesWithCleanup [ self addCleanup: [self error: 'second cleanup'] ]
+]
+
 Eval [ | r o |
   XuBasicTest testSelectors printNl.
   (XuBasicTest selector: #testTagged) tags printNl.
@@ -107,5 +119,9 @@ Eval [ | r o |
   (XuArrayTest suite) run: r.
   o asArray printNl.
   (TestCase allTestClasses includes: XuDataTest) printNl.
-  (TestCase allTestClasses includes: XuAbstractTest) printNl
+  (TestCase allTestClasses includes: XuAbstractTest) printNl.
+  "tearDown et nettoyage qui lèvent"
+  r := XuTearDownTest run.
+  r report displayNl.
+  (r outcomeFor: 'XuTearDownTest>>testFails') output displayNl
 ]
