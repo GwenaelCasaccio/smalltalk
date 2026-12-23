@@ -1270,3 +1270,23 @@ Le runtime ne compile plus de Lisp à chaud. Tout ce qui le faisait côté syst�
 - Supprimés : `44-lisp-compile`, `44-lisp-compile-lc`, `44-lisp-live`, et le test des extensions Lisp (`tests/extensions.rs`).
 - `syslisp.st` perd tous les tests qui comparaient un module à sa source Lisp recompilée à chaud (oracle, coexistence, charges `…AgreesWithTheLisp`). Restent 14 tests : lecture, traduction, compilation des modules, codec de la base objet, dépendants des invariants. Sa ligne de `tests/shard-times.txt` n'est plus coupée en six.
 - Les tests du langage Lisp lui-même (`lc.rs`, `lisptest.rs`, `golden.rs`, `introspect.rs`, sous le binaire `lisp`) restent jusqu'à 10i.
+
+## Étape 10h-5a : toutes les fonctions appelées par l'objet y sont définies
+
+Première moitié de l'objet fermé. Toute fonction que le code de l'objet appelle, ou dont il prend l'adresse, y est maintenant définie. Le seul nom extérieur restant est `st-eval-lisp!`, qui part avec le compilateur Smalltalk écrit en Lisp à l'étape 10h-7.
+
+**Ajouté à l'objet**
+- **Petites fonctions inlinées par le Lisp.** `int?`, `st-int`, `oop-at`, `arg!`, `push!`, `fwd`, les accesseurs `meth-*`, `max`, etc. Ce sont de vraies fonctions de `SysRtBase`, sous des sélecteurs distincts des copies `<inline>` de chaque module. Le lieur garde la version Lisp pour l'inlining, donc le code du runtime ne change pas (bancs identiques).
+- **Module `SysRtCli`.** Il regroupe :
+  - le démarrage de la CLI (`st-cli-main!`, `boot-image-load!`, `boot-image-save!`) ;
+  - le repère du profileur, `profile-start!`, déclaré `<noinline>` : le banc compte à partir de son premier appel, et l'inlining de son corps vide faisait compter 0 instruction ;
+  - la boucle interactive (`st-repl!`, `st-gui!`, `st-eval!`, `st-replay-changes!`) ;
+  - l'installation des unités du Smalltalk système (`lm-sys-env`, `lm-sys-install`, `dbg-merge!`).
+- **Dialecte.** `Memory spareBase` et `Memory spareEnd` donnent les bornes de la réserve des globales (`spare-base`, `spare-end`). Dans l'objet, ils s'écrivent `pushHeap spareBase|spareEnd`, et le Rust les lit en `HeapWord`. Pour une unité installée à chaud, `lm-sys-env` rend aussi le début de la réserve (onzième élément).
+
+**Test.** `runtime_object_defines_every_function_it_calls` (`src/lang/bootobj.rs`) lit l'objet et refuse un appel vers une fonction qu'il ne définit pas.
+
+**Reste pour 10h-5b**
+- Les globales du runtime avec leur valeur, et les structures : 545 globales lues par l'objet n'y sont pas déclarées.
+- Le niveau principal, en une fonction d'initialisation par fichier (dont `def-op!`).
+- Le format `sysobj 2` et le test de l'objet fermé en entier.

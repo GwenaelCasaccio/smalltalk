@@ -262,9 +262,19 @@ pub enum PreInstr {
     PushFn(usize),
     /// cellule d'une globale
     PushCell(u64),
-    /// début (`true`) ou fin du tas
-    PushHeap(bool),
+    /// bornes du tas Lisp et de la réserve des globales
+    PushHeap(HeapWord),
     Call(usize, u64),
+}
+
+/// Bornes connues seulement de la disposition du programme : tas Lisp (`heap-base`, `heap-end`) et
+/// réserve des globales (`spare-base`, `spare-end`), en octets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HeapWord {
+    Base,
+    End,
+    SpareBase,
+    SpareEnd,
 }
 
 /// Code d'une fonction de l'objet de l'amorçage et ce qu'elle désigne (pliage des globales).

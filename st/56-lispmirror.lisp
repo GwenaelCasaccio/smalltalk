@@ -476,7 +476,7 @@
 
 ; x = #(noms de fonctions, noms de globales) → #(taille du code, première cellule libre, fin de la
 ; réserve des globales (cellules), nombre de sources, heap-base, heap-end, entrées (-1 : inconnue),
-; arités, adresses des globales (-1), globales pliées (1/0))
+; arités, adresses des globales (-1), globales pliées (1/0), début de la réserve des globales (octets))
 (define (lm-sys-env x)
   (let ((nf (oop-size (oop-at x 0))) (ng (oop-size (oop-at x 1))) (v (vec-new)) (i 0) (f 0) (g 0) (r 0) (a 0))
     (while (< i nf)
@@ -491,8 +491,9 @@
       (vec-push! v (if (< g 0) 0 (& (dbg-global-flags (vec-get dbg-globals g)) 2)))
       (set! i (+ i 1)))
     (gc-ensure! (+ 256 (* 8 (vec-len v)) (* 4 32 (+ nf ng))))
-    (set! r (array-new 10))
+    (set! r (array-new 11))
     (oop-at-put! r 0 (st-int (dbg-code-size)))
+    (oop-at-put! r 10 (st-int (spare-base)))
     (oop-at-put! r 1 (st-int (max (/ (spare-base) 8) (vec-len dbg-globals))))
     (oop-at-put! r 2 (st-int (/ (spare-end) 8)))
     (oop-at-put! r 3 (st-int (vec-len dbg-files)))
