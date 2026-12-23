@@ -1,4 +1,737 @@
-sysobj 1
+sysobj 2
+global heap-ptr 0
+global mfree-heads 0
+global mfree-bytes 0
+global cur-region 0
+global region-chunk 65536
+struct vec data len cap
+struct sbuf data len cap
+struct htab keys vals cap count mode hashes
+global hash-last 0
+global symtab 0
+global dbg-op-fetch 21
+global dbg-op-info 61
+global dbg-op-code-read 62
+global dbg-op-code-size 63
+struct dbg-file name text len
+struct dbg-fn name entry end params locals file line end-line inlined folded
+struct dbg-global name addr flags
+struct dbg-field name offset kind type
+struct dbg-struct name size align file line fields
+global dbg-ready 0
+global dbg-buf 0
+global dbg-pos 0
+global dbg-files 0
+global dbg-fns 0
+global dbg-lines 0
+global dbg-globals 0
+global dbg-structs 0
+global dbg-out 0
+global dbg-code 0
+global dbg-code-cap 0
+global dbg-arg 0
+global dbg-mnemonics-text 0
+global dbg-operand-kinds 0
+global dbg-mnemonics 0
+global dbg-op-code-append 64
+global dbg-op-code-patch 65
+global dbg-op-lisp-compile 66
+global dbg-op-len 20
+global dbg-compile-message 0
+global dbg-compiler 0
+global dbg-eval-ok 0
+struct dbg-trace name source count verbose entry file line
+global dbg-traces 0
+global dbg-in-trace 0
+global dbg-never 0
+global fmt-ptr 0
+global fmt-bytes 1
+global fmt-words 2
+global next-oid 1
+global float-low-mask 9007199254740991
+global om-base 0
+global om-free 0
+global om-limit 0
+global om-other 0
+global om-size 0
+global om-mark 0
+global gc-count 0
+global gc-time-total 0
+global gc-time-max 0
+global gc-time-last 0
+global gc-bytes-total 0
+global gc-live-last 0
+global gc-free 0
+global gc-scan 0
+global st-roots 0
+global st-nil 0
+global st-true 0
+global st-false 0
+global cls-object 0
+global cls-class 0
+global cls-metaclass 0
+global cls-undefined 0
+global cls-boolean 0
+global cls-true 0
+global cls-false 0
+global cls-smallint 0
+global cls-float 0
+global cls-smallfloat 0
+global cls-boxedfloat 0
+global cls-array 0
+global cls-string 0
+global cls-symbol 0
+global cls-bytearray 0
+global cls-method 0
+global cls-context 0
+global cls-block 0
+global cls-assoc 0
+global cls-character 0
+global st-chartab 0
+global st-globals 0
+global glob-index 0
+global glob-count 0
+global st-result 0
+global st-compiler 0
+global st-procs 0
+global ip-proc 0
+global meta-watched 64
+global st-dirty 0
+global st-dirty-count 0
+global st-dirty-overflow 0
+global st-dirty-raise 0
+global db-vector 9
+global cls-super 0
+global cls-methods 1
+global cls-format 2
+global cls-fixed 3
+global cls-name 4
+global cls-this 5
+global cls-ivars 6
+global cls-cvars 7
+global cls-mcount 8
+global cls-slots 9
+global class-private 0
+global sym-table 0
+global glob-names 0
+global mc-size 2048
+global mc-data 0
+global mc-epoch 1
+global class-gen 0
+global om-preset-base 0
+global om-preset-other 0
+global om-preset-mc 0
+global prim-method 0
+global gc-moves 0
+global meta-replaced 32
+global meta-mark 16
+global fmt-free 3
+global fwd-live 0
+global fwd-count 0
+global fwd-cycle-base 0
+global mn-fix 0
+global sth-base 0
+global sth-end 0
+global sth-max 0
+global gc-heap-initial 0
+global gc-goal-factor 4
+global gc-grows 0
+global fl-nbins 40
+global fl-bins 0
+global fl-total 0
+global ol-free 0
+global ol-limit 0
+global region-min 65536
+global gc-reserve 0
+global gc-want 0
+global gc-stack 0
+global nur-lo 0
+global nur-hi 0
+global eden-base 0
+global eden-end 0
+global surv-a 0
+global surv-b 0
+global surv-size 0
+global surv-from 0
+global surv-free 0
+global gc-young-size 0
+global young-max 0
+global gc-verify 0
+global rs-bits 0
+global rs-data 0
+global rs-cap 0
+global rs-len 0
+global rs-overflow 0
+global ct-base 0
+global ct-len 0
+global ct-min 256
+global gc-phase 0
+global gc-marking 0
+global sw-pos 0
+global sw-run 0
+global gc-trigger 0
+global gc-mark-budget 20000
+global gc-sweep-budget 4194304
+global gc-cycles 0
+global gc-eager 0
+global gc-remark-max 0
+global gc-minor-count 0
+global gc-minor-total 0
+global gc-minor-max 0
+global gc-promoted-total 0
+global gc-compactions 0
+global gc-alloc-acc 0
+global mc-young 0
+global perm-hi 0
+global perm-cards 0
+global perm-first 0
+global perm-ncards 0
+global gc-perm-pos -1
+global by-vec 0
+global by-n 0
+global by-bytes 0
+global by-freed 0
+global by-threshold 0
+global by-kept 0
+global ctx-touched 0
+global ctx-old 0
+global mn-tenure 0
+global mn-to 0
+global mn-to-free 0
+global mn-to-end 0
+global mn-promoted 0
+global mn-moved 0
+global mn-young 0
+global mn-from-end 0
+global gc-pause-kinds 7
+global gc-pause-max 0
+global gc-rs-max 0
+global gc-pt-minor 0
+global gc-pt-remark 0
+global gc-pt-full 0
+global gc-pt-compact 0
+global gc-mark-chunk 4096
+global hp-next 0
+global gc-sym-pos -1
+global gc-freed-cycle 0
+global gc-freed-last 0
+global low-space-sem 0
+global low-space-due 0
+global low-space-pct 0
+global low-space-level 0
+global low-space-signaled 0
+global runaway-t0 0
+global runaway-w0 0
+global runaway-a0 0
+global runaway-count 0
+global runaway-b0 0
+global gc-runaway-fatal 0
+global low-space-spare-on 1
+global low-space-spare-taken 0
+global gc-full-mark-budget 2500
+global gc-full-sweep-budget 524288
+global gc-full-steps-time 0
+global gc-fallback-work 0
+global gc-old-alloc 0
+global gc-pace-mark 0
+global gc-pace-room 1
+global gc-marked-cycle 0
+global gc-marked-last 0
+global weak-cells 0
+global weak-free 0
+global weak-cleared 0
+global weak-signal 0
+global weak-sem 0
+global cg-gaps 0
+global gc-t0 0
+global gc-work-total 0
+global vat-gcwork 12
+global gc-reserve-due 0
+global gc-reserve-spent 0
+global gc-bounded 0
+global gc-ensure-ok 1
+global gc-alloc-failed 0
+global gc-alloc-retries 0
+global gc-alloc-seq 0
+global gc-sb 0
+global probe-cap 4096
+global probe-width 5
+global probe-buf 0
+global probe-count 0
+global inv-no-profiler 1
+global inv-no-stepping 1
+global op-names 0
+global op-kinds 0
+global k-none 0
+global k-byte 1
+global k-pair 2
+global k-addr 3
+global op-push-self 0
+global op-push-nil 1
+global op-push-true 2
+global op-push-false 3
+global op-push-lit 4
+global op-push-temp 5
+global op-push-ivar 6
+global op-push-global 7
+global op-push-outer 8
+global op-store-temp 9
+global op-store-ivar 10
+global op-store-global 11
+global op-store-outer 12
+global op-pop 13
+global op-dup 14
+global op-send 15
+global op-super-send 16
+global op-return-top 17
+global op-return-self 18
+global op-block-return 19
+global op-jump 20
+global op-jump-false 21
+global op-jump-true 22
+global op-push-block 23
+global op-irq-return 24
+global op-discard-return 25
+global op-send-arith 26
+global op-return-home 27
+global op-send-special 28
+global op-test-class 29
+global op-push-ivar-of 30
+global op-store-ivar-of 31
+global op-push-context 32
+global op-int-arith 33
+global op-count 34
+global op-first-optimized 29
+global arith-ops 0
+global special-sels 0
+global m-nargs 0
+global m-ntemps 1
+global m-stack 2
+global m-lits 3
+global m-code 4
+global m-sel 5
+global m-owner 6
+global m-prim 7
+global m-source 8
+global m-lines 9
+global m-names 10
+global m-jit 11
+global m-size 12
+struct asm nargs ntemps code lits depth maxd lines names
+global prim-table-size 512
+global prim-names-tab 0
+global prim-genres-tab 0
+global prim-by-name 0
+global prim-group 0
+global prim-direct 0
+global prim-retired 0
+global meta-frozen 8
+global vf-msg 0
+global vf-cap 0
+global vf-depth 0
+global vf-start 0
+global vf-chain-max 64
+global vf-chain 0
+global vf-chain-n 0
+global cls-process 0
+global install-authority 1
+global vf-allow-optimized 0
+global meta-used 4
+global st-smirror 0
+global st-smirror-given 0
+global cls-smirror 0
+global smirror-unsafe-count 0
+global cls-vatsyms 0
+global cls-vat 0
+global rt-stack 0
+global rt-out 0
+global rt-bound 0
+global rt-phase 1
+global rt-cur 0
+global rt-lref 0
+global rt-seen 0
+global rt-mask 0
+global st-in-vat 0
+global vat-deny-counts 0
+global vat-deny-logging 0
+global st-capa 0
+global st-capa-given 0
+global cls-capa 0
+global capa-kind-never 10
+global capa-all-kinds 1022
+global meta-vatcode 128
+global proc-port 15
+global ports-used 0
+global pcell-marker 351
+global cls-pcell 0
+global c-sender 0
+global c-pc 1
+global c-sp 2
+global c-method 3
+global c-rcv 4
+global c-outer 5
+global c-fixed 6
+global ip-ctx 0
+global ip-pc 0
+global ip-sp 0
+global ip-code 0
+global ip-lits 0
+global meta-escaped 128
+global ctx-free-max 64
+global ctx-free 0
+global prim-block-value 100
+global quick-self -1
+global quick-getter -2
+global quick-setter -1000
+global quick-const -1000000
+global st-abort 0
+global repl-mode 0
+global run-done 0
+global run-result 0
+global run-epoch 0
+global sp-cache-size 256
+global sp-cache 0
+global op-table 0
+global run-break 0
+global op-hooked 0
+global stjit-default-threshold 10000
+global stjit-threshold 10000
+global stjit-op 255
+global stjit-trap 0
+global stjit-arena 0
+global stjit-orig 0
+global stjit-arena-mask 1048575
+global stjit-sites 0
+global stjit-max-bytes 1500
+global stjit-compiled 0
+global stjit-dump 0
+global stjit-emit 1
+global stjit-asm-diffs 0
+global stjit-asm-refused 0
+global stjit-failures 0
+global stjit-buf 0
+global stjit-text 0
+global stjit-args 0
+global stjit-strs 0
+global stjit-lits 0
+global stjit-depth 0
+global stjit-lead 0
+global stjit-cap 0
+global stjit-bs 0
+global stjit-be 0
+global stjit-bidx 0
+global stjit-rb 0
+global stjit-rs 0
+global stjit-re 0
+global stjit-base 0
+global stjit-code 0
+global ip-jit 0
+global stjit-nest 0
+global stjit-hint 1
+global stjit-max-nest 100
+global stjit-profiling 0
+global stjit-profiles 0
+global stjit-nprofiles 0
+global stjit-prof-index 0
+global stjit-site-pcs 0
+global stjit-prof-site 6
+global sk-mem 0
+global sk-self 1
+global sk-int 2
+global sk-nil 3
+global sk-true 4
+global sk-false 5
+global sk-lit 6
+global sk-temp 7
+global sk-ivar 8
+global sk-global 9
+global sk-reg 10
+global stjit-nregs 16
+global stjit-kind 0
+global stjit-arg 0
+global stjit-tlocal 0
+global stjit-sitex 0
+global stjit-tc 0
+global stjit-treads 0
+global stjit-ai -1
+global stjit-bi -1
+global stjit-nregions 0
+global stjit-structured 0
+global stjit-sfail 0
+global stjit-rh 0
+global stjit-rend 0
+global stjit-nloops 0
+global stjit-max-structured 800
+global stjit-fusedv 0
+global opt-entries 0
+global opt-nentries 0
+global opt-index 0
+global opt-live 0
+global opt-links-made 0
+global opt-links-undone 0
+global opt-dead-jit -1
+global opt-dead-op 253
+global opt-dead-trap 0
+global opt-map-class 0
+global opt-threshold 0
+global opt-countdown 0
+global opt-hits 0
+global opt-queue 0
+global opt-qn 0
+global opt-sem 0
+global opt-queued 0
+global opt-queue-max 64
+global opt-deopt-max-frames 64
+global opt-deopts 0
+global opt-deopt-ctxs 0
+global cls-proxy 0
+global proxy-target 0
+global proxy-handler 1
+global proxy-unwrap 2
+global proxy-sels 0
+global prim-unknown -7777
+global tmp-sb 0
+global proc-seq 0
+global proc-front 0
+global default-priority 4
+global st-ready 0
+global st-ready-n 0
+global st-idle-gc-done 0
+global st-sys-early 0
+global path-buf 0
+global path-buf-cap 0
+global st-inject-method 0
+global st-idle-proc 0
+global st-quantum 0
+global st-next-deadline 0
+global st-tick-period 0
+global st-slice-used 0
+global st-slice-due 0
+global tick-vector 30
+global timer-vector 31
+global timer-period 100000
+global st-input-sem 0
+global st-preempt-due 0
+global proc-vat 11
+global proc-alloc 12
+global proc-budget 13
+global proc-gcwork 14
+global quota-vector 7
+global alloc-mark 0
+global budgets-on 0
+global db-base 0
+global db-pos 0
+global db-lim 0
+global db-bad 0
+global db-kind 0
+global db-val 0
+global db-oid 0
+global db-sym 0
+global db-out 0
+global db-refs 0
+global db-refs-cap 0
+global db-nrefs 0
+global reshape-found 0
+global bec-proc 0
+global bec-sem 0
+global s-changes 0
+global s-arrow 0
+global atom-ok 0
+global int-digits 0
+global u8-next 0
+global scr-width 0
+global scr-height 1
+global scr-cells 2
+global scr-old 3
+global scr-cx 4
+global scr-cy 5
+global scr-con 6
+global scr-last 7
+global scr-sb 0
+global scr-cont 0
+global scr-cur -1
+global hl-out 0
+global irq-vectors 32
+global st-irq-rcv 0
+global st-irq-method 0
+global st-irq-mask 0
+global st-irq-pending 0
+global st-irq-key 0
+global st-interrupted 0
+global st-quit 0
+global ctrl-c-key 67108963
+global prim-max 512
+global prim-groups 0
+global fl-ok 1
+global fl-two62 0
+global fl-buf 0
+global cls-lpi 0
+global cls-lni 0
+global lg-max 32768
+global lg-cap 0
+global lg-a 0
+global lg-b 0
+global lg-r 0
+global lg-q 0
+global lg-qn 0
+global lg-rn 0
+global lg-pneg 0
+global lg-mul-work 30000
+global lg-div-work 20000
+global lg-print-max 512
+global lg-read-max 1200
+global st-boot-template 1
+global kernel-sources 0
+global kernel-recompile 0
+global kernel-object-only 0
+global kernel-load-rank 0
+global lm-sb 0
+global lm-type-names 0
+global lm-opcode-push 2
+global lm-opcode-call 74
+global lm-scan-chunk 65536
+global split-nul-byte 0
+global stat-at 0
+global stat-len 0
+global opst-on 0
+global opst-saved 0
+global opst-ops 0
+global opst-pairs 0
+global opst-prev 0
+global opst-total 0
+global opst-nsites 65536
+global opst-sites 0
+global opst-used 0
+global opst-lost 0
+global opst-arith-fast 0
+global opst-ret 0
+global opst-ret-base 0
+global opst-ret-same 0
+global opst-ret-old 0
+global opst-ret-keep 0
+global prof-on 0
+global prof-period 10000
+global prof-last 0
+global prof-samples 0
+global prof-total 0
+global prof-nodes 0
+global prof-nnodes 0
+global prof-max-nodes 200000
+global prof-objs 0
+global prof-nobjs 0
+global prof-index 0
+global prof-frames 0
+global prof-key-root -9
+global prof-key-main -6
+global run-level 0
+global run-outer 0
+global prof-counting 0
+global prof-edges 0
+global prof-ev 0
+global prof-nedges 0
+global prof-excl 0
+global prof-ovh 0
+global prof-emax 0
+global prof-last-alloc 0
+global prof-total-alloc 0
+global prof-gc-total 0
+global prof-key-gc-minor -1
+global prof-key-gc-full -2
+global prof-key-idle -7
+global prof-max-depth 5000
+global vmw-op-spawn 76
+global vmw-op-send 77
+global vmw-op-recv 78
+global vmw-op-state 79
+global vmw-op-kill 80
+global vmw-op-len 20
+global vmw-op-fetch 21
+global vmw-op-budget 81
+global vmw-sealed 0
+global vmw-num 0
+global vmw-child 0
+global vmw-out 0
+global vmw-booted 0
+global vmw-op-watch 82
+global vmw-lisp-mark 0
+global vmw-lisp-quota 0
+global vmw-reply 0
+global vmw-op-fresh 83
+global wire-buf 0
+global wire-sym-b 0
+global wd-base 0
+global wd-pos 0
+global wd-end 0
+global wd-count 0
+global wd-bytes 0
+global wd-ok 1
+global fuzz-map 0
+global fuzz-prev 0
+global fuzz-saved 0
+global step-op 254
+global step-trap 0
+global step-proc 0
+global step-mode 0
+global step-ctx 0
+global step-home 0
+global step-line 0
+global step-depth 0
+global step-floor 0
+global step-wait 0
+global step-arrive 0
+global step-target 0
+global step-target-line 0
+global step-entered 0
+global step-last 0
+global step-last-kind 0
+global step-block 0
+global step-stop-ctx 0
+global step-stops 0
+global t-ident 1
+global t-keyword 2
+global t-binary 3
+global t-string 5
+global t-symbol 6
+global t-error 23
+global tok-kind 0
+global lx-int-max 4611686018427387903
+global n-method 14
+global n-ivars 15
+global n-cvar 16
+global load-ok 1
+global load-capture 0
+global cat-loaded 0
+global load-unit 0
+global image-contract-version 6
+global image-root-names 0
+global image-transient-roots 0
+global image-contract-classes 0
+global image-contract-sb 0
+global image-required-roots 0
+global image-base 4096
+global image-bits 0
+global image-bits-n 0
+global image-root-sb 0
+global boot-op-load 58
+global boot-op-save 59
+global boot-op-item 60
+global boot-op-fetch 21
+global vmw-fresh-checked 0
+init init@stdlib
+init init@debug
+init init@15-gc
+init init@16-probes
+init init@20-bytecode
+init init@21-primtable
+init init@22-verify
+init init@30-interp
+init init@31-stjit
+init init@32-optimized
+init init@47-reflect
+init init@49-irq
+init init@56-lispmirror
+init init@59-step
+init init@88-image
 module SysRtUnicode
 source 14351
 SysModule subclass: SysRtUnicode [
@@ -171389,6 +172122,3148 @@ locals cfg heap tmpl mode nk nl after amorce stjit heapMax warm opt opstats i
  label 23
  label 24
  line 197
+ push 0
+ ret 1
+end
+module SysRtInit
+source 33962
+SysModule subclass: SysRtInit [
+  "niveau principal du runtime, une fonction par fichier dans l ordre du chargement (étape 10h-5b) :
+   les globales calculées et les formes du niveau principal de chaque fichier Lisp (hors compilateur
+   Smalltalk écrit en Lisp) ; leurs valeurs constantes sont dans SysRuntime globalsSource"
+  SysRtInit class >> defOp: name kind: kind [
+    <lisp: 'def-op!'>
+    Lisp call: 'vec-push!' with: (Lisp at: 'op-names') with: name.
+    ^Lisp call: 'vec-push!' with: (Lisp at: 'op-kinds') with: kind
+  ]
+  SysRtInit class >> initstdlib [
+    <lisp: 'init@stdlib'>
+    Lisp at: 'heap-ptr' put: (Memory heapBase)
+  ]
+  SysRtInit class >> initdebug [
+    <lisp: 'init@debug'>
+    Lisp at: 'dbg-mnemonics-text' put: 'nop halt push pop dup print putchar readkey flush termsize sti cli set_handler raise set_irq_key set_quantum clock idle idle_quiet input_ready sys trap add sub mul div mod neg add_ovf sub_ovf mul_ovf and or xor not shl shr shru eq neq gt gte lt lte jump jmp_if_true jmp_if_false alloc free load_local store_local load store load8 load16 load32 load8s load16s load32s store8 store16 store32 mem_copy mem_fill mem_cmp str_len mem_find mem_hash cas xchg fetch_add fetch_and fetch_or fetch_xor call ret call_indirect fp fadd fsub fmul fdiv fneg flt flte feq itof ftoi fmath fbin ftotext texttof jump_table irq_wanted'.
+    Lisp at: 'dbg-operand-kinds' put: '0010000000000000000002000000000000000000000033322110000000000000000000000042200000000000000020'.
+    Lisp at: 'dbg-never' put: 0
+  ]
+  SysRtInit class >> init15Gc [
+    <lisp: 'init@15-gc'>
+    Lisp at: 'gc-pause-max' put: (Lisp call: 'xmalloc' with: 8 * self gcPauseKinds)
+  ]
+  SysRtInit class >> init16Probes [
+    <lisp: 'init@16-probes'>
+    Lisp at: 'probe-buf' put: (Lisp call: 'xmalloc' with: (8 * self probeCap) * self probeWidth)
+  ]
+  SysRtInit class >> init20Bytecode [
+    <lisp: 'init@20-bytecode'>
+    Lisp at: 'op-names' put: (Lisp call: 'vec-new').
+    Lisp at: 'op-kinds' put: (Lisp call: 'vec-new').
+    Lisp call: 'def-op!' with: 'PUSH_SELF' with: 0.
+    Lisp call: 'def-op!' with: 'PUSH_NIL' with: 0.
+    Lisp call: 'def-op!' with: 'PUSH_TRUE' with: 0.
+    Lisp call: 'def-op!' with: 'PUSH_FALSE' with: 0.
+    Lisp call: 'def-op!' with: 'PUSH_LIT' with: 1.
+    Lisp call: 'def-op!' with: 'PUSH_TEMP' with: 1.
+    Lisp call: 'def-op!' with: 'PUSH_IVAR' with: 1.
+    Lisp call: 'def-op!' with: 'PUSH_GLOBAL' with: 1.
+    Lisp call: 'def-op!' with: 'PUSH_OUTER' with: 2.
+    Lisp call: 'def-op!' with: 'STORE_TEMP' with: 1.
+    Lisp call: 'def-op!' with: 'STORE_IVAR' with: 1.
+    Lisp call: 'def-op!' with: 'STORE_GLOBAL' with: 1.
+    Lisp call: 'def-op!' with: 'STORE_OUTER' with: 2.
+    Lisp call: 'def-op!' with: 'POP' with: 0.
+    Lisp call: 'def-op!' with: 'DUP' with: 0.
+    Lisp call: 'def-op!' with: 'SEND' with: 2.
+    Lisp call: 'def-op!' with: 'SUPER_SEND' with: 2.
+    Lisp call: 'def-op!' with: 'RETURN_TOP' with: 0.
+    Lisp call: 'def-op!' with: 'RETURN_SELF' with: 0.
+    Lisp call: 'def-op!' with: 'BLOCK_RETURN' with: 0.
+    Lisp call: 'def-op!' with: 'JUMP' with: 3.
+    Lisp call: 'def-op!' with: 'JUMP_FALSE' with: 3.
+    Lisp call: 'def-op!' with: 'JUMP_TRUE' with: 3.
+    Lisp call: 'def-op!' with: 'PUSH_BLOCK' with: 1.
+    Lisp call: 'def-op!' with: 'IRQ_RETURN' with: 0.
+    Lisp call: 'def-op!' with: 'DISCARD_RETURN' with: 0.
+    Lisp call: 'def-op!' with: 'SEND_ARITH' with: 2.
+    Lisp call: 'def-op!' with: 'RETURN_HOME' with: 0.
+    Lisp call: 'def-op!' with: 'SEND_SPECIAL' with: 2.
+    Lisp call: 'def-op!' with: 'TEST_CLASS' with: 1.
+    Lisp call: 'def-op!' with: 'PUSH_IVAR_OF' with: 2.
+    Lisp call: 'def-op!' with: 'STORE_IVAR_OF' with: 2.
+    Lisp call: 'def-op!' with: 'PUSH_CONTEXT' with: 0.
+    Lisp call: 'def-op!' with: 'INT_ARITH' with: 2.
+    Lisp at: 'arith-ops' put: (Lisp call: 'vec-new').
+    Lisp call: 'vec-push!' with: (Lisp at: 'arith-ops') with: '+'.
+    Lisp call: 'vec-push!' with: (Lisp at: 'arith-ops') with: '-'.
+    Lisp call: 'vec-push!' with: (Lisp at: 'arith-ops') with: '<'.
+    Lisp call: 'vec-push!' with: (Lisp at: 'arith-ops') with: '>'.
+    Lisp call: 'vec-push!' with: (Lisp at: 'arith-ops') with: '<='.
+    Lisp call: 'vec-push!' with: (Lisp at: 'arith-ops') with: '>='.
+    Lisp call: 'vec-push!' with: (Lisp at: 'arith-ops') with: '='.
+    Lisp call: 'vec-push!' with: (Lisp at: 'arith-ops') with: '~='.
+    Lisp call: 'vec-push!' with: (Lisp at: 'arith-ops') with: '*'.
+    Lisp call: 'vec-push!' with: (Lisp at: 'arith-ops') with: '=='.
+    Lisp at: 'special-sels' put: (Lisp call: 'vec-new').
+    Lisp call: 'vec-push!' with: (Lisp at: 'special-sels') with: 'at:'.
+    Lisp call: 'vec-push!' with: (Lisp at: 'special-sels') with: 'at:put:'.
+    Lisp call: 'vec-push!' with: (Lisp at: 'special-sels') with: 'size'.
+    Lisp call: 'vec-push!' with: (Lisp at: 'special-sels') with: 'basicAt:'.
+    Lisp call: 'vec-push!' with: (Lisp at: 'special-sels') with: 'basicAt:put:'.
+    Lisp call: 'vec-push!' with: (Lisp at: 'special-sels') with: 'basicSize'.
+    Lisp call: 'vec-push!' with: (Lisp at: 'special-sels') with: 'class'.
+    Lisp call: 'vec-push!' with: (Lisp at: 'special-sels') with: '\\'.
+    Lisp call: 'vec-push!' with: (Lisp at: 'special-sels') with: '//'.
+    Lisp call: 'vec-push!' with: (Lisp at: 'special-sels') with: 'bitAnd:'.
+    Lisp call: 'vec-push!' with: (Lisp at: 'special-sels') with: 'bitOr:'.
+    Lisp call: 'vec-push!' with: (Lisp at: 'special-sels') with: 'bitXor:'.
+    Lisp call: 'vec-push!' with: (Lisp at: 'special-sels') with: 'bitShift:'
+  ]
+  SysRtInit class >> init21Primtable [
+    <lisp: 'init@21-primtable'>
+    Lisp call: 'prim-table-init!'.
+    Lisp at: 'prim-group' put: (Lisp call: 'xmalloc' with: self primTableSize).
+    Lisp at: 'prim-direct' put: (Lisp call: 'xmalloc' with: self primTableSize).
+    Lisp call: 'prim-def!' with: 1 with: 'smallIntegerAdd' with: 0 with: 1.
+    Lisp call: 'prim-def!' with: 2 with: 'smallIntegerSub' with: 0 with: 1.
+    Lisp call: 'prim-def!' with: 3 with: 'smallIntegerMul' with: 0 with: 1.
+    Lisp call: 'prim-def!' with: 4 with: 'smallIntegerFloorDiv' with: 0 with: 1.
+    Lisp call: 'prim-def!' with: 5 with: 'smallIntegerRem' with: 0 with: 1.
+    Lisp call: 'prim-def!' with: 6 with: 'smallIntegerLt' with: 0 with: 1.
+    Lisp call: 'prim-def!' with: 7 with: 'smallIntegerGt' with: 0 with: 1.
+    Lisp call: 'prim-def!' with: 8 with: 'smallIntegerLe' with: 0 with: 1.
+    Lisp call: 'prim-def!' with: 9 with: 'smallIntegerGe' with: 0 with: 1.
+    Lisp call: 'prim-def!' with: 10 with: 'smallIntegerEq' with: 0 with: 1.
+    Lisp call: 'prim-def!' with: 11 with: 'smallIntegerNe' with: 0 with: 1.
+    Lisp call: 'prim-def!' with: 12 with: 'smallIntegerBitAnd' with: 0 with: 1.
+    Lisp call: 'prim-def!' with: 13 with: 'smallIntegerBitOr' with: 0 with: 1.
+    Lisp call: 'prim-def!' with: 14 with: 'smallIntegerBitXor' with: 0 with: 1.
+    Lisp call: 'prim-def!' with: 15 with: 'smallIntegerBitShift' with: 0 with: 1.
+    Lisp call: 'prim-def!' with: 16 with: 'smallIntegerQuo' with: 0 with: 1.
+    Lisp call: 'prim-def!' with: 20 with: 'objectIdentical' with: 0 with: 1.
+    Lisp call: 'prim-def!' with: 21 with: 'objectClass' with: 0 with: 1.
+    Lisp call: 'prim-def!' with: 22 with: 'objectBasicSize' with: 0 with: 1.
+    Lisp call: 'prim-def!' with: 23 with: 'objectBasicAt' with: 0 with: 1.
+    Lisp call: 'prim-def!' with: 24 with: 'objectBasicAtPut' with: 0 with: 1.
+    Lisp call: 'prim-def!' with: 27 with: 'objectPerform' with: 0 with: 1.
+    Lisp call: 'prim-def!' with: 28 with: 'objectPerformWith' with: 0 with: 1.
+    Lisp call: 'prim-def!' with: 29 with: 'objectPerformWithWith' with: 0 with: 1.
+    Lisp call: 'prim-def!' with: 30 with: 'stringHash' with: 0 with: 2.
+    Lisp call: 'prim-def!' with: 31 with: 'stringEq' with: 0 with: 2.
+    Lisp call: 'prim-def!' with: 34 with: 'stringAsSymbol' with: 0 with: 2.
+    Lisp call: 'prim-def!' with: 35 with: 'symbolAsString' with: 0 with: 2.
+    Lisp call: 'prim-def!' with: 40 with: 'classBasicNew' with: 0 with: 1.
+    Lisp call: 'prim-def!' with: 41 with: 'classBasicNewSized' with: 0 with: 1.
+    Lisp call: 'prim-def!' with: 50 with: 'objectPutChar' with: 1 with: 1.
+    Lisp call: 'prim-def!' with: 51 with: 'objectPrintInt' with: 1 with: 1.
+    Lisp call: 'prim-def!' with: 52 with: 'objectPutString' with: 1 with: 2.
+    Lisp call: 'prim-def!' with: 60 with: 'characterValue' with: 0 with: 2.
+    Lisp call: 'prim-def!' with: 71 with: 'classSuperclass' with: 0 with: 2.
+    Lisp call: 'prim-def!' with: 72 with: 'className' with: 0 with: 2.
+    Lisp call: 'prim-def!' with: 73 with: 'metaclassSoleInstance' with: 0 with: 2.
+    Lisp call: 'prim-def!' with: 74 with: 'behaviorSubclassMirror' with: 3 with: 2.
+    Lisp call: 'prim-def!' with: 75 with: 'classCanUnderstand' with: 0 with: 2.
+    Lisp call: 'prim-def!' with: 77 with: 'behaviorAddInstVarNamesMirror' with: 3 with: 2.
+    Lisp call: 'prim-def!' with: 80 with: 'systemDictionaryAtPut' with: 2 with: 2.
+    Lisp call: 'prim-def!' with: 81 with: 'systemDictionaryAt' with: 2 with: 2.
+    Lisp call: 'prim-def!' with: 82 with: 'systemDictionaryIncludesKey' with: 2 with: 2.
+    Lisp call: 'prim-def!' with: 90 with: 'objectError' with: 0 with: 2.
+    Lisp call: 'prim-def!' with: 91 with: 'objectDnu' with: 0 with: 2.
+    Lisp call: 'prim-def!' with: 92 with: 'objectBacktrace' with: 0 with: 2.
+    Lisp call: 'prim-def!' with: 93 with: 'systemDictionaryGcAtOnce' with: 0 with: 2.
+    Lisp call: 'prim-def!' with: 95 with: 'objectShallowCopy' with: 0 with: 2.
+    Lisp call: 'prim-def!' with: 96 with: 'largePositiveIntegerBytesFromToWith' with: 0 with: 2.
+    Lisp call: 'prim-def!' with: 97 with: 'objectIdentityHash' with: 0 with: 2.
+    Lisp call: 'prim-def!' with: 100 with: 'blockValue0' with: 0 with: 0.
+    Lisp call: 'prim-def!' with: 101 with: 'blockValue1' with: 0 with: 0.
+    Lisp call: 'prim-def!' with: 102 with: 'blockValue2' with: 0 with: 0.
+    Lisp call: 'prim-def!' with: 103 with: 'blockValue3' with: 0 with: 0.
+    Lisp call: 'prim-def!' with: 104 with: 'blockValue4' with: 0 with: 0.
+    Lisp call: 'prim-def!' with: 110 with: 'blockClosureNewProcess' with: 0 with: 3.
+    Lisp call: 'prim-def!' with: 111 with: 'processResume' with: 0 with: 3.
+    Lisp call: 'prim-def!' with: 112 with: 'processSuspend' with: 0 with: 3.
+    Lisp call: 'prim-def!' with: 113 with: 'processTerminate' with: 0 with: 3.
+    Lisp call: 'prim-def!' with: 115 with: 'processPriority' with: 0 with: 3.
+    Lisp call: 'prim-def!' with: 116 with: 'processSchedulerYield' with: 0 with: 3.
+    Lisp call: 'prim-def!' with: 117 with: 'processSchedulerActiveProcess' with: 0 with: 3.
+    Lisp call: 'prim-def!' with: 118 with: 'semaphoreSignal' with: 0 with: 3.
+    Lisp call: 'prim-def!' with: 119 with: 'semaphoreWait' with: 0 with: 3.
+    Lisp call: 'prim-def!' with: 120 with: 'blockClosureOnDoHandler' with: 0 with: 0.
+    Lisp call: 'prim-def!' with: 122 with: 'contextUnwindValue' with: 0 with: 3.
+    Lisp call: 'prim-def!' with: 123 with: 'blockClosureEnsure' with: 0 with: 0.
+    Lisp call: 'prim-def!' with: 124 with: 'blockClosureIfCurtailed' with: 0 with: 0.
+    Lisp call: 'prim-def!' with: 125 with: 'objectContext' with: 0 with: 3.
+    Lisp call: 'prim-def!' with: 126 with: 'contextReturnValue' with: 0 with: 3.
+    Lisp call: 'prim-def!' with: 130 with: 'terminalReadEvent' with: 7 with: 3.
+    Lisp call: 'prim-def!' with: 131 with: 'terminalFlush' with: 7 with: 3.
+    Lisp call: 'prim-def!' with: 132 with: 'terminalSizeCode' with: 7 with: 3.
+    Lisp call: 'prim-def!' with: 133 with: 'systemDictionaryGlobalNames' with: 2 with: 3.
+    Lisp call: 'prim-def!' with: 134 with: 'fsSys' with: 6 with: 3.
+    Lisp call: 'prim-def!' with: 135 with: 'fsFetch' with: 0 with: 3.
+    Lisp call: 'prim-def!' with: 136 with: 'objectFail' with: 0 with: 3.
+    Lisp call: 'prim-def!' with: 140 with: 'compilerCompileFor' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 141 with: 'compiledMethodValueWithReceiver' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 142 with: 'behaviorRemoveSelectorMirror' with: 3 with: 4.
+    Lisp call: 'prim-def!' with: 143 with: 'behaviorCompileMirror' with: 3 with: 4.
+    Lisp call: 'prim-def!' with: 144 with: 'objectInstVarAt' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 145 with: 'objectInstVarAtPut' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 146 with: 'objectInstSize' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 148 with: 'systemDictionaryAllClasses' with: 2 with: 4.
+    Lisp call: 'prim-def!' with: 149 with: 'systemDictionaryClassGeneration' with: 2 with: 4.
+    Lisp call: 'prim-def!' with: 150 with: 'arrayFromToPut' with: 0 with: 5.
+    Lisp call: 'prim-def!' with: 151 with: 'screenTextAttrClip' with: 0 with: 5.
+    Lisp call: 'prim-def!' with: 152 with: 'screenRender' with: 0 with: 5.
+    Lisp call: 'prim-def!' with: 153 with: 'screenFillValue' with: 0 with: 5.
+    Lisp call: 'prim-def!' with: 154 with: 'screenLinesFromWidth' with: 0 with: 5.
+    Lisp call: 'prim-def!' with: 155 with: 'stringColumnsUpTo' with: 0 with: 5.
+    Lisp call: 'prim-def!' with: 156 with: 'stringByteIndexOfColumn' with: 0 with: 5.
+    Lisp call: 'prim-def!' with: 157 with: 'stringCompare' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 158 with: 'systemDictionaryInterruptEnable' with: 7 with: 6.
+    Lisp call: 'prim-def!' with: 159 with: 'objectAtomicMask' with: 0 with: 6.
+    Lisp call: 'prim-def!' with: 160 with: 'systemDictionaryInterruptKey' with: 7 with: 6.
+    Lisp call: 'prim-def!' with: 161 with: 'systemDictionaryRaise' with: 7 with: 6.
+    Lisp call: 'prim-def!' with: 162 with: 'userInterruptInterrupted' with: 7 with: 6.
+    Lisp call: 'prim-def!' with: 163 with: 'systemExitQuit' with: 7 with: 6.
+    Lisp call: 'prim-def!' with: 164 with: 'processSchedulerTimeSlice' with: 7 with: 3.
+    Lisp call: 'prim-def!' with: 165 with: 'processSchedulerIdle' with: 7 with: 3.
+    Lisp call: 'prim-def!' with: 166 with: 'delaySchedule' with: 0 with: 3.
+    Lisp call: 'prim-def!' with: 167 with: 'delayClock' with: 0 with: 3.
+    Lisp call: 'prim-def!' with: 168 with: 'processPrepareTermination' with: 0 with: 3.
+    Lisp call: 'prim-def!' with: 169 with: 'fsSysDir' with: 6 with: 3.
+    Lisp call: 'prim-def!' with: 170 with: 'stringNormalizePath' with: 0 with: 3.
+    Lisp call: 'prim-def!' with: 171 with: 'processInject' with: 4 with: 3.
+    Lisp call: 'prim-def!' with: 172 with: 'terminalInputReady' with: 0 with: 3.
+    Lisp call: 'prim-def!' with: 173 with: 'terminalWaitInput' with: 7 with: 3.
+    Lisp call: 'prim-def!' with: 174 with: 'processSchedulerMainProcess' with: 0 with: 3.
+    Lisp call: 'prim-def!' with: 175 with: 'terminalWakeInput' with: 7 with: 3.
+    Lisp call: 'prim-def!' with: 176 with: 'contextRestart' with: 4 with: 4.
+    Lisp call: 'prim-def!' with: 177 with: 'fsSysDirEnv' with: 6 with: 3.
+    Lisp call: 'prim-def!' with: 178 with: 'stringIndexOfSubstringStartingAt' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 179 with: 'highlighterScanState' with: 0 with: 5.
+    Lisp call: 'prim-def!' with: 180 with: 'screenRecolorLineAttrs' with: 0 with: 5.
+    Lisp call: 'prim-def!' with: 181 with: 'modelEnvironmentParse' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 182 with: 'modelEnvironmentParseMethod' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 183 with: 'modelClassMirrorCheckIvarsClassVars' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 184 with: 'behaviorOwnMethodAt' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 185 with: 'behaviorClassVariablesMirror' with: 3 with: 4.
+    Lisp call: 'prim-def!' with: 186 with: 'behaviorReshapeMirror' with: 3 with: 4.
+    Lisp call: 'prim-def!' with: 187 with: 'arrayBecomeForward' with: 5 with: 4.
+    Lisp call: 'prim-def!' with: 188 with: 'systemDictionaryRemoveKeyMirror' with: 3 with: 4.
+    Lisp call: 'prim-def!' with: 189 with: 'heapWalkerWalkLimit' with: 5 with: 4.
+    Lisp call: 'prim-def!' with: 190 with: 'processAllProcesses' with: 4 with: 4.
+    Lisp call: 'prim-def!' with: 200 with: 'changesParseCommands' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 205 with: 'systemDictionaryLoadSourceMirror' with: 3 with: 7.
+    Lisp call: 'prim-def!' with: 207 with: 'worldKernelSource' with: 0 with: 7.
+    Lisp call: 'prim-def!' with: 208 with: 'worldKernelNames' with: 0 with: 7.
+    Lisp call: 'prim-def!' with: 209 with: 'systemDictionaryIsInContainer' with: 0 with: 7.
+    Lisp call: 'prim-def!' with: 210 with: 'systemDictionaryLispMemory' with: 0 with: 7.
+    Lisp call: 'prim-def!' with: 211 with: 'worldBootTemplateWanted' with: 0 with: 7.
+    Lisp call: 'prim-def!' with: 212 with: 'stringIndexOfSubstringIgnoringCase' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 213 with: 'objectDbWatch' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 214 with: 'objectDbIsWatched' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 215 with: 'objectDBTakeDirty' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 216 with: 'objectDBDirtyCapacity' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 217 with: 'objectDBDirtyRaise' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 218 with: 'stringHexToBytes' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 219 with: 'dbCodecFillBytesAt' with: 5 with: 4.
+    Lisp call: 'prim-def!' with: 220 with: 'dbCodecRefsOfSlotsFormat' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 221 with: 'dbCodecEncodeIdSlots' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 222 with: 'dbCodecRefsInAtFields' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 223 with: 'integerPrintString' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 224 with: 'arrayBSearchCountInner' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 225 with: 'integerReadFromRadix' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 226 with: 'objectInstVarAtCompareAndSwapWith' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 227 with: 'objectBasicAtCompareAndSwapWith' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 228 with: 'objectInstVarAtSwap' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 229 with: 'objectBasicAtSwap' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 230 with: 'objectInstVarAtFetchAdd' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 231 with: 'objectBasicAtFetchAdd' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 233 with: 'stringSpanMaskFrom' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 234 with: 'stringCountFromTo' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 235 with: 'stringSymbolFromTo' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 237 with: 'stCompilerGlobalAtCreate' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 238 with: 'behaviorInstallSelectorMirror' with: 3 with: 4.
+    Lisp call: 'prim-def!' with: 240 with: 'stLoaderLoadErrorMessage' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 241 with: 'compilerUseSmalltalk' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 242 with: 'compiledMethodRunWithReceiver' with: 3 with: 4.
+    Lisp call: 'prim-def!' with: 243 with: 'stLoaderQuitting' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 244 with: 'compilerSourceLimit' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 245 with: 'lispEnvironmentQueryWith' with: 8 with: 8.
+    Lisp call: 'prim-def!' with: 250 with: 'stringSplitNul' with: 0 with: 8.
+    Lisp call: 'prim-def!' with: 251 with: 'stringStatFieldsAtNamed' with: 0 with: 8.
+    Lisp call: 'prim-def!' with: 252 with: 'stringUtf8Info' with: 0 with: 5.
+    Lisp call: 'prim-def!' with: 253 with: 'stringCodePoints' with: 0 with: 5.
+    Lisp call: 'prim-def!' with: 254 with: 'stringFromCodePoints' with: 0 with: 5.
+    Lisp call: 'prim-def!' with: 255 with: 'stringUtf8Case' with: 0 with: 5.
+    Lisp call: 'prim-def!' with: 256 with: 'characterUnicode' with: 0 with: 5.
+    Lisp call: 'prim-def!' with: 257 with: 'stringUtf8Reverse' with: 0 with: 5.
+    Lisp call: 'prim-def!' with: 258 with: 'stringByteIndexOfCodePoint' with: 0 with: 5.
+    Lisp call: 'prim-def!' with: 259 with: 'stringCodePointAt' with: 0 with: 5.
+    Lisp call: 'prim-def!' with: 260 with: 'characterEq' with: 0 with: 5.
+    Lisp call: 'prim-def!' with: 261 with: 'stringCharStepBy' with: 0 with: 5.
+    Lisp call: 'prim-def!' with: 262 with: 'stringCommonPrefix' with: 0 with: 5.
+    Lisp call: 'prim-def!' with: 263 with: 'stringCommonSuffix' with: 0 with: 5.
+    Lisp call: 'prim-def!' with: 264 with: 'stringNewlinesFromTo' with: 0 with: 5.
+    Lisp call: 'prim-def!' with: 265 with: 'systemDictionaryGcStats' with: 0 with: 2.
+    Lisp call: 'prim-def!' with: 266 with: 'systemDictionaryCompact' with: 0 with: 2.
+    Lisp call: 'prim-def!' with: 267 with: 'profilerStartCounts' with: 8 with: 9.
+    Lisp call: 'prim-def!' with: 268 with: 'profilerStop' with: 8 with: 9.
+    Lisp call: 'prim-def!' with: 269 with: 'profilerData' with: 8 with: 9.
+    Lisp call: 'prim-def!' with: 270 with: 'profilerIsRunning' with: 8 with: 9.
+    Lisp call: 'prim-def!' with: 271 with: 'screenBlitClip' with: 0 with: 5.
+    Lisp call: 'prim-def!' with: 272 with: 'vmWorldSpawn' with: 9 with: 10.
+    Lisp call: 'prim-def!' with: 273 with: 'vmWorldSendBytes' with: 0 with: 10.
+    Lisp call: 'prim-def!' with: 274 with: 'vmWorldReceive' with: 0 with: 10.
+    Lisp call: 'prim-def!' with: 275 with: 'vmWorldState' with: 0 with: 10.
+    Lisp call: 'prim-def!' with: 276 with: 'vmWorldKill' with: 0 with: 10.
+    Lisp call: 'prim-def!' with: 277 with: 'vmWorldFailure' with: 0 with: 10.
+    Lisp call: 'prim-def!' with: 278 with: 'vmWorldBudget' with: 0 with: 10.
+    Lisp call: 'prim-def!' with: 279 with: 'vmWorldSeal' with: 9 with: 10.
+    Lisp call: 'prim-def!' with: 280 with: 'vmWorldCompileRequest' with: 9 with: 10.
+    Lisp call: 'prim-def!' with: 281 with: 'vmWorldLispUsed' with: 0 with: 10.
+    Lisp call: 'prim-def!' with: 282 with: 'vmWorldDie' with: 9 with: 10.
+    Lisp call: 'prim-def!' with: 283 with: 'vmWorldBootSourcesSize' with: 9 with: 10.
+    Lisp call: 'prim-def!' with: 284 with: 'wireEncode' with: 0 with: 10.
+    Lisp call: 'prim-def!' with: 285 with: 'wireDecode' with: 0 with: 10.
+    Lisp call: 'prim-def!' with: 286 with: 'weakRefNew' with: 0 with: 10.
+    Lisp call: 'prim-def!' with: 287 with: 'weakRefGet' with: 0 with: 10.
+    Lisp call: 'prim-def!' with: 288 with: 'weakRefFree' with: 0 with: 10.
+    Lisp call: 'prim-def!' with: 289 with: 'weakRefFinalizer' with: 0 with: 10.
+    Lisp call: 'prim-def!' with: 290 with: 'weakRefClearedCount' with: 0 with: 10.
+    Lisp call: 'prim-def!' with: 291 with: 'vmWorldLinkWith' with: 9 with: 10.
+    Lisp call: 'prim-def!' with: 292 with: 'debugSessionStopBlock' with: 0 with: 10.
+    Lisp call: 'prim-def!' with: 293 with: 'debugSessionStepContextFloor' with: 0 with: 10.
+    Lisp call: 'prim-def!' with: 294 with: 'debugSessionRunToMethodFloor' with: 0 with: 10.
+    Lisp call: 'prim-def!' with: 295 with: 'debugSessionStopContext' with: 0 with: 10.
+    Lisp call: 'prim-def!' with: 296 with: 'debugSessionStepOff' with: 0 with: 10.
+    Lisp call: 'prim-def!' with: 297 with: 'arrayAllStringsMax' with: 0 with: 10.
+    Lisp call: 'prim-def!' with: 298 with: 'arrayBecome' with: 5 with: 4.
+    Lisp call: 'prim-def!' with: 299 with: 'systemOrganizerTakeLoaded' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 300 with: 'vmWorldVmOpArgs' with: 9 with: 10.
+    Lisp call: 'prim-def!' with: 301 with: 'compiledMethodVerifyIn' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 302 with: 'objectIsReadOnlyObject' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 303 with: 'structureMirrorSystem' with: 10 with: 4.
+    Lisp call: 'prim-def!' with: 304 with: 'structureMirrorAttenuateTo' with: 10 with: 4.
+    Lisp call: 'prim-def!' with: 305 with: 'structureMirrorRevoke' with: 10 with: 4.
+    Lisp call: 'prim-def!' with: 306 with: 'structureMirrorAllows' with: 3 with: 4.
+    Lisp call: 'prim-def!' with: 307 with: 'structureMirrorUnsafeAtOfPut' with: 10 with: 4.
+    Lisp call: 'prim-def!' with: 308 with: 'structureMirrorUnsafeWriteCount' with: 10 with: 4.
+    Lisp call: 'prim-def!' with: 309 with: 'processSetVat' with: 0 with: 3.
+    Lisp call: 'prim-def!' with: 310 with: 'vatSymbolsImports' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 311 with: 'vatSymbolsIntern' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 312 with: 'vatSetSymbols' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 313 with: 'symbolGlobalNamed' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 314 with: 'behaviorPrivateSubclassMirror' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 315 with: 'processAllocBudget' with: 0 with: 3.
+    Lisp call: 'prim-def!' with: 316 with: 'processAllocatedBytes' with: 0 with: 3.
+    Lisp call: 'prim-def!' with: 317 with: 'vatRetained' with: 10 with: 4.
+    Lisp call: 'prim-def!' with: 318 with: 'vatDenialLog' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 319 with: 'capabilitySystem' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 320 with: 'floatAdd' with: 0 with: 11.
+    Lisp call: 'prim-def!' with: 321 with: 'floatSub' with: 0 with: 11.
+    Lisp call: 'prim-def!' with: 322 with: 'floatMul' with: 0 with: 11.
+    Lisp call: 'prim-def!' with: 323 with: 'floatDiv' with: 0 with: 11.
+    Lisp call: 'prim-def!' with: 324 with: 'floatLt' with: 0 with: 11.
+    Lisp call: 'prim-def!' with: 325 with: 'floatGt' with: 0 with: 11.
+    Lisp call: 'prim-def!' with: 326 with: 'floatLe' with: 0 with: 11.
+    Lisp call: 'prim-def!' with: 327 with: 'floatGe' with: 0 with: 11.
+    Lisp call: 'prim-def!' with: 328 with: 'floatEq' with: 0 with: 11.
+    Lisp call: 'prim-def!' with: 329 with: 'floatNe' with: 0 with: 11.
+    Lisp call: 'prim-def!' with: 330 with: 'floatTruncated' with: 0 with: 11.
+    Lisp call: 'prim-def!' with: 331 with: 'integerAsFloat' with: 0 with: 11.
+    Lisp call: 'prim-def!' with: 332 with: 'floatPrintString' with: 0 with: 11.
+    Lisp call: 'prim-def!' with: 333 with: 'floatMath' with: 0 with: 11.
+    Lisp call: 'prim-def!' with: 334 with: 'floatReadFrom' with: 0 with: 11.
+    Lisp call: 'prim-def!' with: 335 with: 'floatBinWith' with: 0 with: 11.
+    Lisp call: 'prim-def!' with: 336 with: 'floatHash' with: 0 with: 11.
+    Lisp call: 'prim-def!' with: 337 with: 'integerDigitAddNegative' with: 0 with: 11.
+    Lisp call: 'prim-def!' with: 338 with: 'integerDigitSubtractNegative' with: 0 with: 11.
+    Lisp call: 'prim-def!' with: 339 with: 'integerDigitMultiplyNegative' with: 0 with: 11.
+    Lisp call: 'prim-def!' with: 340 with: 'integerDigitDivideNegative' with: 0 with: 11.
+    Lisp call: 'prim-def!' with: 341 with: 'integerDigitCompare' with: 0 with: 11.
+    Lisp call: 'prim-def!' with: 342 with: 'capabilityAttenuate' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 343 with: 'capabilityRevoke' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 344 with: 'capabilityMask' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 345 with: 'capabilityGrant' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 346 with: 'compiledMethodMarkVatCode' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 347 with: 'compiledMethodIsVatCode' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 348 with: 'capabilityGranted' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 349 with: 'systemDictionaryGcStep' with: 0 with: 2.
+    Lisp call: 'prim-def!' with: 350 with: 'primitiveInfo' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 351 with: 'portCellDispatch' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 352 with: 'portCellPush' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 353 with: 'portCellPop' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 354 with: 'portCellCurrent' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 355 with: 'compiledMethodSendProfile' with: 8 with: 4.
+    Lisp call: 'prim-def!' with: 356 with: 'structureMirrorLinkOptimized' with: 10 with: 4.
+    Lisp call: 'prim-def!' with: 357 with: 'compiledMethodOptimizedVersion' with: 3 with: 4.
+    Lisp call: 'prim-def!' with: 358 with: 'structureMirrorDeoptimize' with: 10 with: 4.
+    Lisp call: 'prim-def!' with: 359 with: 'structureMirrorOptimizerControl' with: 10 with: 4.
+    Lisp call: 'prim-def!' with: 360 with: 'imageInstall' with: 10 with: 4.
+    Lisp call: 'prim-def!' with: 361 with: 'proxyNew' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 362 with: 'proxyTargetOf' with: 0 with: 4.
+    Lisp call: 'prim-def!' with: 363 with: 'proxyHandlerOf' with: 10 with: 4.
+    Lisp call: 'prim-def!' with: 364 with: 'bytesWord64At' with: 0 with: 2.
+    Lisp call: 'prim-def!' with: 365 with: 'bytesWord64AtPut' with: 0 with: 2.
+    Lisp call: 'prim-fast!' with: 1.
+    Lisp call: 'prim-fast!' with: 2.
+    Lisp call: 'prim-fast!' with: 3.
+    Lisp call: 'prim-fast!' with: 6.
+    Lisp call: 'prim-fast!' with: 7.
+    Lisp call: 'prim-fast!' with: 8.
+    Lisp call: 'prim-fast!' with: 9.
+    Lisp call: 'prim-fast!' with: 10.
+    Lisp call: 'prim-fast!' with: 11.
+    Lisp call: 'prim-fast!' with: 20.
+    Lisp call: 'prim-retire!' with: 232 with: 'stScannerLispTokens'.
+    Lisp call: 'prim-retire!' with: 236 with: 'stParserLispDumpKindFlags'.
+    Lisp call: 'prim-retire!' with: 239 with: 'stCompilerLispCompileIn'.
+    Lisp call: 'prim-retire!' with: 247 with: 'lispLocalDebuggeeOpenNameHeap'.
+    Lisp call: 'prim-retire!' with: 248 with: 'lispLocalDebuggeeCommandText'.
+    Lisp call: 'prim-retire!' with: 249 with: 'lispLocalDebuggeeClose'.
+    Lisp call: 'prim-retire!' with: 246 with: 'lispEnvironmentCompileNameLine'
+  ]
+  SysRtInit class >> init22Verify [
+    <lisp: 'init@22-verify'>
+    Lisp at: 'vf-msg' put: ''.
+    Lisp at: 'vf-chain' put: (Lisp call: 'xmalloc' with: 8 * self vfChainMax)
+  ]
+  SysRtInit class >> init30Interp [
+    <lisp: 'init@30-interp'>
+    Lisp at: 'ctx-free' put: (Lisp call: 'xmalloc' with: 8 * self ctxFreeMax).
+    Memory fill: (Lisp at: 'ctx-free') words: self ctxFreeMax with: 0.
+    Lisp at: 'sp-cache' put: (Lisp call: 'xmalloc' with: 64 * self spCacheSize).
+    Memory fill: (Lisp at: 'sp-cache') words: 8 * self spCacheSize with: 0.
+    Lisp call: 'op-table-init!'
+  ]
+  SysRtInit class >> init31Stjit [
+    <lisp: 'init@31-stjit'>
+    Lisp call: 'stjit-trap-init!'.
+    Memory at: (Lisp at: 'op-table') + (self stjitOp * 8) put: (Lisp addressOf: 'op-h-jit')
+  ]
+  SysRtInit class >> init32Optimized [
+    <lisp: 'init@32-optimized'>
+    Lisp at: 'opt-dead-trap' put: (Lisp call: 'xmalloc' with: 65536).
+    Memory fill: (Lisp at: 'opt-dead-trap') words: 8192 with: -144680345676153347.
+    Memory at: (Lisp at: 'op-table') + (self optDeadOp * 8) put: (Lisp addressOf: 'op-h-opt-dead').
+    Lisp at: 'opt-deopt-ctxs' put: (Lisp call: 'xmalloc' with: 8 * 64)
+  ]
+  SysRtInit class >> init47Reflect [
+    <lisp: 'init@47-reflect'>
+    Lisp at: 's-changes' put: (Lisp call: 'intern' with: 'Changes').
+    Lisp at: 's-arrow' put: (Lisp call: 'intern' with: '->')
+  ]
+  SysRtInit class >> init49Irq [
+    <lisp: 'init@49-irq'>
+    Lisp call: 'prim-dispatch-init!'
+  ]
+  SysRtInit class >> init56Lispmirror [
+    <lisp: 'init@56-lispmirror'>
+    Lisp at: 'lm-type-names' put: 'i8 u8 i16 u16 i32 u32 i64'.
+    Lisp at: 'split-nul-byte' put: (Lisp call: 'xmalloc' with: 8).
+    Memory fill: (Lisp at: 'split-nul-byte') words: 1 with: 0.
+    Lisp at: 'stat-at' put: (Lisp call: 'xmalloc' with: 8 * 10).
+    Lisp at: 'stat-len' put: (Lisp call: 'xmalloc' with: 8 * 10)
+  ]
+  SysRtInit class >> init59Step [
+    <lisp: 'init@59-step'>
+    Lisp at: 'step-trap' put: (Lisp call: 'xmalloc' with: 65536).
+    Memory fill: (Lisp at: 'step-trap') words: 8192 with: -72340172838076674.
+    Memory at: (Lisp at: 'op-table') + (self stepOp * 8) put: (Lisp addressOf: 'op-h-step')
+  ]
+  SysRtInit class >> init88Image [
+    <lisp: 'init@88-image'>
+    Lisp at: 'image-root-names' put: 'st-nil st-true st-false cls-object cls-class cls-metaclass cls-undefined cls-boolean cls-true cls-false cls-smallint cls-float cls-smallfloat cls-boxedfloat cls-lpi cls-lni cls-array cls-string cls-symbol cls-bytearray cls-method cls-context cls-block cls-assoc cls-character cls-process cls-smirror cls-vatsyms cls-vat st-smirror cls-capa cls-pcell st-capa st-chartab st-globals ip-ctx prim-method st-result st-procs st-ready weak-sem low-space-sem step-proc step-ctx step-home step-target step-last step-block step-stop-ctx ip-proc st-irq-rcv st-irq-method st-idle-proc st-inject-method st-input-sem st-sys-early st-dirty prof-objs stjit-profiles opt-entries opt-queue opt-sem opt-map-class cls-proxy proxy-sels'.
+    Lisp at: 'image-transient-roots' put: 'ip-ctx prim-method st-result step-proc step-ctx step-home step-target step-last step-block step-stop-ctx ip-proc st-sys-early st-dirty prof-objs stjit-profiles opt-entries opt-queue opt-map-class proxy-sels'.
+    Lisp at: 'image-contract-classes' put: 'Object Behavior Class Metaclass UndefinedObject Boolean True False Magnitude Number Integer SmallInteger Float SmallFloat64 BoxedFloat64 LargePositiveInteger LargeNegativeInteger Collection SequenceableCollection ArrayedCollection Array String Symbol ByteArray CompiledMethod Context BlockClosure Association Character Process Semaphore Message Screen Rect'.
+    Lisp at: 'image-required-roots' put: 'st-nil st-true st-false cls-object cls-class cls-metaclass cls-undefined cls-boolean cls-true cls-false cls-smallint cls-float cls-smallfloat cls-boxedfloat cls-lpi cls-lni cls-array cls-string cls-symbol cls-bytearray cls-method cls-context cls-block cls-assoc cls-character st-chartab st-globals'
+  ]
+  SysRtInit class >> primTableSize [ <constant> ^512 ]
+  SysRtInit class >> stepOp [ <constant> ^254 ]
+  SysRtInit class >> ctxFreeMax [ <constant> ^64 ]
+  SysRtInit class >> vfChainMax [ <constant> ^64 ]
+  SysRtInit class >> probeCap [ <constant> ^4096 ]
+  SysRtInit class >> gcPauseKinds [ <constant> ^7 ]
+  SysRtInit class >> spCacheSize [ <constant> ^256 ]
+  SysRtInit class >> optDeadOp [ <constant> ^253 ]
+  SysRtInit class >> probeWidth [ <constant> ^5 ]
+  SysRtInit class >> stjitOp [ <constant> ^255 ]
+]
+written arith-ops
+written ctx-free
+written dbg-mnemonics-text
+written dbg-never
+written dbg-operand-kinds
+written gc-pause-max
+written heap-ptr
+written image-contract-classes
+written image-required-roots
+written image-root-names
+written image-transient-roots
+written lm-type-names
+written op-kinds
+written op-names
+written opt-dead-trap
+written opt-deopt-ctxs
+written prim-direct
+written prim-group
+written probe-buf
+written s-arrow
+written s-changes
+written sp-cache
+written special-sels
+written split-nul-byte
+written stat-at
+written stat-len
+written step-trap
+written vf-chain
+written vf-msg
+function def-op! 2 5 9
+params name kind
+locals
+ line 7
+ pushGlobal op-names
+ load
+ loadLocal -2
+ call vec-push! 2
+ pop
+ line 8
+ pushGlobal op-kinds
+ load
+ loadLocal -1
+ call vec-push! 2
+ ret 1
+end
+function init@stdlib 0 10 13
+params
+locals
+ line 12
+ pushGlobal heap-ptr
+ pushHeap base
+ store
+ push 0
+ ret 1
+end
+function init@debug 0 14 19
+params
+locals
+ line 16
+ pushGlobal dbg-mnemonics-text
+ pushStr 6e6f702068616c74207075736820706f7020647570207072696e74207075746368617220726561646b657920666c757368207465726d73697a652073746920636c69207365745f68616e646c6572207261697365207365745f6972715f6b6579207365745f7175616e74756d20636c6f636b2069646c652069646c655f717569657420696e7075745f72656164792073797320747261702061646420737562206d756c20646976206d6f64206e6567206164645f6f7666207375625f6f7666206d756c5f6f766620616e64206f7220786f72206e6f742073686c207368722073687275206571206e657120677420677465206c74206c7465206a756d70206a6d705f69665f74727565206a6d705f69665f66616c736520616c6c6f632066726565206c6f61645f6c6f63616c2073746f72655f6c6f63616c206c6f61642073746f7265206c6f616438206c6f61643136206c6f61643332206c6f61643873206c6f6164313673206c6f61643332732073746f7265382073746f726531362073746f72653332206d656d5f636f7079206d656d5f66696c6c206d656d5f636d70207374725f6c656e206d656d5f66696e64206d656d5f686173682063617320786368672066657463685f6164642066657463685f616e642066657463685f6f722066657463685f786f722063616c6c207265742063616c6c5f696e6469726563742066702066616464206673756220666d756c206664697620666e656720666c7420666c7465206665712069746f662066746f6920666d617468206662696e2066746f746578742074657874746f66206a756d705f7461626c65206972715f77616e746564
+ store
+ line 17
+ pushGlobal dbg-operand-kinds
+ pushStr 30303130303030303030303030303030303030303032303030303030303030303030303030303030303030303333333232313130303030303030303030303030303030303030303030303432323030303030303030303030303030303230
+ store
+ line 18
+ pushGlobal dbg-never
+ push 0
+ store
+ push 0
+ ret 1
+end
+function init@15-gc 0 20 23
+params
+locals
+ line 22
+ pushGlobal gc-pause-max
+ push 56
+ call xmalloc 1
+ store
+ push 0
+ ret 1
+end
+function init@16-probes 0 24 27
+params
+locals
+ line 26
+ pushGlobal probe-buf
+ push 163840
+ call xmalloc 1
+ store
+ push 0
+ ret 1
+end
+function init@20-bytecode 0 28 91
+params
+locals
+ line 30
+ pushGlobal op-names
+ call vec-new 0
+ store
+ line 31
+ pushGlobal op-kinds
+ call vec-new 0
+ store
+ line 32
+ pushStr 505553485f53454c46
+ push 0
+ call def-op! 2
+ pop
+ line 33
+ pushStr 505553485f4e494c
+ push 0
+ call def-op! 2
+ pop
+ line 34
+ pushStr 505553485f54525545
+ push 0
+ call def-op! 2
+ pop
+ line 35
+ pushStr 505553485f46414c5345
+ push 0
+ call def-op! 2
+ pop
+ line 36
+ pushStr 505553485f4c4954
+ push 1
+ call def-op! 2
+ pop
+ line 37
+ pushStr 505553485f54454d50
+ push 1
+ call def-op! 2
+ pop
+ line 38
+ pushStr 505553485f49564152
+ push 1
+ call def-op! 2
+ pop
+ line 39
+ pushStr 505553485f474c4f42414c
+ push 1
+ call def-op! 2
+ pop
+ line 40
+ pushStr 505553485f4f55544552
+ push 2
+ call def-op! 2
+ pop
+ line 41
+ pushStr 53544f52455f54454d50
+ push 1
+ call def-op! 2
+ pop
+ line 42
+ pushStr 53544f52455f49564152
+ push 1
+ call def-op! 2
+ pop
+ line 43
+ pushStr 53544f52455f474c4f42414c
+ push 1
+ call def-op! 2
+ pop
+ line 44
+ pushStr 53544f52455f4f55544552
+ push 2
+ call def-op! 2
+ pop
+ line 45
+ pushStr 504f50
+ push 0
+ call def-op! 2
+ pop
+ line 46
+ pushStr 445550
+ push 0
+ call def-op! 2
+ pop
+ line 47
+ pushStr 53454e44
+ push 2
+ call def-op! 2
+ pop
+ line 48
+ pushStr 53555045525f53454e44
+ push 2
+ call def-op! 2
+ pop
+ line 49
+ pushStr 52455455524e5f544f50
+ push 0
+ call def-op! 2
+ pop
+ line 50
+ pushStr 52455455524e5f53454c46
+ push 0
+ call def-op! 2
+ pop
+ line 51
+ pushStr 424c4f434b5f52455455524e
+ push 0
+ call def-op! 2
+ pop
+ line 52
+ pushStr 4a554d50
+ push 3
+ call def-op! 2
+ pop
+ line 53
+ pushStr 4a554d505f46414c5345
+ push 3
+ call def-op! 2
+ pop
+ line 54
+ pushStr 4a554d505f54525545
+ push 3
+ call def-op! 2
+ pop
+ line 55
+ pushStr 505553485f424c4f434b
+ push 1
+ call def-op! 2
+ pop
+ line 56
+ pushStr 4952515f52455455524e
+ push 0
+ call def-op! 2
+ pop
+ line 57
+ pushStr 444953434152445f52455455524e
+ push 0
+ call def-op! 2
+ pop
+ line 58
+ pushStr 53454e445f4152495448
+ push 2
+ call def-op! 2
+ pop
+ line 59
+ pushStr 52455455524e5f484f4d45
+ push 0
+ call def-op! 2
+ pop
+ line 60
+ pushStr 53454e445f5350454349414c
+ push 2
+ call def-op! 2
+ pop
+ line 61
+ pushStr 544553545f434c415353
+ push 1
+ call def-op! 2
+ pop
+ line 62
+ pushStr 505553485f495641525f4f46
+ push 2
+ call def-op! 2
+ pop
+ line 63
+ pushStr 53544f52455f495641525f4f46
+ push 2
+ call def-op! 2
+ pop
+ line 64
+ pushStr 505553485f434f4e54455854
+ push 0
+ call def-op! 2
+ pop
+ line 65
+ pushStr 494e545f4152495448
+ push 2
+ call def-op! 2
+ pop
+ line 66
+ pushGlobal arith-ops
+ call vec-new 0
+ store
+ line 67
+ pushGlobal arith-ops
+ load
+ pushStr 2b
+ call vec-push! 2
+ pop
+ line 68
+ pushGlobal arith-ops
+ load
+ pushStr 2d
+ call vec-push! 2
+ pop
+ line 69
+ pushGlobal arith-ops
+ load
+ pushStr 3c
+ call vec-push! 2
+ pop
+ line 70
+ pushGlobal arith-ops
+ load
+ pushStr 3e
+ call vec-push! 2
+ pop
+ line 71
+ pushGlobal arith-ops
+ load
+ pushStr 3c3d
+ call vec-push! 2
+ pop
+ line 72
+ pushGlobal arith-ops
+ load
+ pushStr 3e3d
+ call vec-push! 2
+ pop
+ line 73
+ pushGlobal arith-ops
+ load
+ pushStr 3d
+ call vec-push! 2
+ pop
+ line 74
+ pushGlobal arith-ops
+ load
+ pushStr 7e3d
+ call vec-push! 2
+ pop
+ line 75
+ pushGlobal arith-ops
+ load
+ pushStr 2a
+ call vec-push! 2
+ pop
+ line 76
+ pushGlobal arith-ops
+ load
+ pushStr 3d3d
+ call vec-push! 2
+ pop
+ line 77
+ pushGlobal special-sels
+ call vec-new 0
+ store
+ line 78
+ pushGlobal special-sels
+ load
+ pushStr 61743a
+ call vec-push! 2
+ pop
+ line 79
+ pushGlobal special-sels
+ load
+ pushStr 61743a7075743a
+ call vec-push! 2
+ pop
+ line 80
+ pushGlobal special-sels
+ load
+ pushStr 73697a65
+ call vec-push! 2
+ pop
+ line 81
+ pushGlobal special-sels
+ load
+ pushStr 626173696341743a
+ call vec-push! 2
+ pop
+ line 82
+ pushGlobal special-sels
+ load
+ pushStr 626173696341743a7075743a
+ call vec-push! 2
+ pop
+ line 83
+ pushGlobal special-sels
+ load
+ pushStr 626173696353697a65
+ call vec-push! 2
+ pop
+ line 84
+ pushGlobal special-sels
+ load
+ pushStr 636c617373
+ call vec-push! 2
+ pop
+ line 85
+ pushGlobal special-sels
+ load
+ pushStr 5c5c
+ call vec-push! 2
+ pop
+ line 86
+ pushGlobal special-sels
+ load
+ pushStr 2f2f
+ call vec-push! 2
+ pop
+ line 87
+ pushGlobal special-sels
+ load
+ pushStr 626974416e643a
+ call vec-push! 2
+ pop
+ line 88
+ pushGlobal special-sels
+ load
+ pushStr 6269744f723a
+ call vec-push! 2
+ pop
+ line 89
+ pushGlobal special-sels
+ load
+ pushStr 626974586f723a
+ call vec-push! 2
+ pop
+ line 90
+ pushGlobal special-sels
+ load
+ pushStr 62697453686966743a
+ call vec-push! 2
+ pop
+ push 0
+ ret 1
+end
+function init@21-primtable 0 92 395
+params
+locals
+ line 94
+ call prim-table-init! 0
+ pop
+ line 95
+ pushGlobal prim-group
+ push 512
+ call xmalloc 1
+ store
+ line 96
+ pushGlobal prim-direct
+ push 512
+ call xmalloc 1
+ store
+ line 97
+ push 1
+ pushStr 736d616c6c496e7465676572416464
+ push 0
+ push 1
+ call prim-def! 4
+ pop
+ line 98
+ push 2
+ pushStr 736d616c6c496e7465676572537562
+ push 0
+ push 1
+ call prim-def! 4
+ pop
+ line 99
+ push 3
+ pushStr 736d616c6c496e74656765724d756c
+ push 0
+ push 1
+ call prim-def! 4
+ pop
+ line 100
+ push 4
+ pushStr 736d616c6c496e7465676572466c6f6f72446976
+ push 0
+ push 1
+ call prim-def! 4
+ pop
+ line 101
+ push 5
+ pushStr 736d616c6c496e746567657252656d
+ push 0
+ push 1
+ call prim-def! 4
+ pop
+ line 102
+ push 6
+ pushStr 736d616c6c496e74656765724c74
+ push 0
+ push 1
+ call prim-def! 4
+ pop
+ line 103
+ push 7
+ pushStr 736d616c6c496e74656765724774
+ push 0
+ push 1
+ call prim-def! 4
+ pop
+ line 104
+ push 8
+ pushStr 736d616c6c496e74656765724c65
+ push 0
+ push 1
+ call prim-def! 4
+ pop
+ line 105
+ push 9
+ pushStr 736d616c6c496e74656765724765
+ push 0
+ push 1
+ call prim-def! 4
+ pop
+ line 106
+ push 10
+ pushStr 736d616c6c496e74656765724571
+ push 0
+ push 1
+ call prim-def! 4
+ pop
+ line 107
+ push 11
+ pushStr 736d616c6c496e74656765724e65
+ push 0
+ push 1
+ call prim-def! 4
+ pop
+ line 108
+ push 12
+ pushStr 736d616c6c496e7465676572426974416e64
+ push 0
+ push 1
+ call prim-def! 4
+ pop
+ line 109
+ push 13
+ pushStr 736d616c6c496e74656765724269744f72
+ push 0
+ push 1
+ call prim-def! 4
+ pop
+ line 110
+ push 14
+ pushStr 736d616c6c496e7465676572426974586f72
+ push 0
+ push 1
+ call prim-def! 4
+ pop
+ line 111
+ push 15
+ pushStr 736d616c6c496e74656765724269745368696674
+ push 0
+ push 1
+ call prim-def! 4
+ pop
+ line 112
+ push 16
+ pushStr 736d616c6c496e746567657251756f
+ push 0
+ push 1
+ call prim-def! 4
+ pop
+ line 113
+ push 20
+ pushStr 6f626a6563744964656e746963616c
+ push 0
+ push 1
+ call prim-def! 4
+ pop
+ line 114
+ push 21
+ pushStr 6f626a656374436c617373
+ push 0
+ push 1
+ call prim-def! 4
+ pop
+ line 115
+ push 22
+ pushStr 6f626a656374426173696353697a65
+ push 0
+ push 1
+ call prim-def! 4
+ pop
+ line 116
+ push 23
+ pushStr 6f626a65637442617369634174
+ push 0
+ push 1
+ call prim-def! 4
+ pop
+ line 117
+ push 24
+ pushStr 6f626a65637442617369634174507574
+ push 0
+ push 1
+ call prim-def! 4
+ pop
+ line 118
+ push 27
+ pushStr 6f626a656374506572666f726d
+ push 0
+ push 1
+ call prim-def! 4
+ pop
+ line 119
+ push 28
+ pushStr 6f626a656374506572666f726d57697468
+ push 0
+ push 1
+ call prim-def! 4
+ pop
+ line 120
+ push 29
+ pushStr 6f626a656374506572666f726d5769746857697468
+ push 0
+ push 1
+ call prim-def! 4
+ pop
+ line 121
+ push 30
+ pushStr 737472696e6748617368
+ push 0
+ push 2
+ call prim-def! 4
+ pop
+ line 122
+ push 31
+ pushStr 737472696e674571
+ push 0
+ push 2
+ call prim-def! 4
+ pop
+ line 123
+ push 34
+ pushStr 737472696e67417353796d626f6c
+ push 0
+ push 2
+ call prim-def! 4
+ pop
+ line 124
+ push 35
+ pushStr 73796d626f6c4173537472696e67
+ push 0
+ push 2
+ call prim-def! 4
+ pop
+ line 125
+ push 40
+ pushStr 636c61737342617369634e6577
+ push 0
+ push 1
+ call prim-def! 4
+ pop
+ line 126
+ push 41
+ pushStr 636c61737342617369634e657753697a6564
+ push 0
+ push 1
+ call prim-def! 4
+ pop
+ line 127
+ push 50
+ pushStr 6f626a65637450757443686172
+ push 1
+ push 1
+ call prim-def! 4
+ pop
+ line 128
+ push 51
+ pushStr 6f626a6563745072696e74496e74
+ push 1
+ push 1
+ call prim-def! 4
+ pop
+ line 129
+ push 52
+ pushStr 6f626a656374507574537472696e67
+ push 1
+ push 2
+ call prim-def! 4
+ pop
+ line 130
+ push 60
+ pushStr 63686172616374657256616c7565
+ push 0
+ push 2
+ call prim-def! 4
+ pop
+ line 131
+ push 71
+ pushStr 636c6173735375706572636c617373
+ push 0
+ push 2
+ call prim-def! 4
+ pop
+ line 132
+ push 72
+ pushStr 636c6173734e616d65
+ push 0
+ push 2
+ call prim-def! 4
+ pop
+ line 133
+ push 73
+ pushStr 6d657461636c617373536f6c65496e7374616e6365
+ push 0
+ push 2
+ call prim-def! 4
+ pop
+ line 134
+ push 74
+ pushStr 6265686176696f72537562636c6173734d6972726f72
+ push 3
+ push 2
+ call prim-def! 4
+ pop
+ line 135
+ push 75
+ pushStr 636c61737343616e556e6465727374616e64
+ push 0
+ push 2
+ call prim-def! 4
+ pop
+ line 136
+ push 77
+ pushStr 6265686176696f72416464496e73745661724e616d65734d6972726f72
+ push 3
+ push 2
+ call prim-def! 4
+ pop
+ line 137
+ push 80
+ pushStr 73797374656d44696374696f6e6172794174507574
+ push 2
+ push 2
+ call prim-def! 4
+ pop
+ line 138
+ push 81
+ pushStr 73797374656d44696374696f6e6172794174
+ push 2
+ push 2
+ call prim-def! 4
+ pop
+ line 139
+ push 82
+ pushStr 73797374656d44696374696f6e617279496e636c756465734b6579
+ push 2
+ push 2
+ call prim-def! 4
+ pop
+ line 140
+ push 90
+ pushStr 6f626a6563744572726f72
+ push 0
+ push 2
+ call prim-def! 4
+ pop
+ line 141
+ push 91
+ pushStr 6f626a656374446e75
+ push 0
+ push 2
+ call prim-def! 4
+ pop
+ line 142
+ push 92
+ pushStr 6f626a6563744261636b7472616365
+ push 0
+ push 2
+ call prim-def! 4
+ pop
+ line 143
+ push 93
+ pushStr 73797374656d44696374696f6e617279476341744f6e6365
+ push 0
+ push 2
+ call prim-def! 4
+ pop
+ line 144
+ push 95
+ pushStr 6f626a6563745368616c6c6f77436f7079
+ push 0
+ push 2
+ call prim-def! 4
+ pop
+ line 145
+ push 96
+ pushStr 6c61726765506f736974697665496e7465676572427974657346726f6d546f57697468
+ push 0
+ push 2
+ call prim-def! 4
+ pop
+ line 146
+ push 97
+ pushStr 6f626a6563744964656e7469747948617368
+ push 0
+ push 2
+ call prim-def! 4
+ pop
+ line 147
+ push 100
+ pushStr 626c6f636b56616c756530
+ push 0
+ push 0
+ call prim-def! 4
+ pop
+ line 148
+ push 101
+ pushStr 626c6f636b56616c756531
+ push 0
+ push 0
+ call prim-def! 4
+ pop
+ line 149
+ push 102
+ pushStr 626c6f636b56616c756532
+ push 0
+ push 0
+ call prim-def! 4
+ pop
+ line 150
+ push 103
+ pushStr 626c6f636b56616c756533
+ push 0
+ push 0
+ call prim-def! 4
+ pop
+ line 151
+ push 104
+ pushStr 626c6f636b56616c756534
+ push 0
+ push 0
+ call prim-def! 4
+ pop
+ line 152
+ push 110
+ pushStr 626c6f636b436c6f737572654e657750726f63657373
+ push 0
+ push 3
+ call prim-def! 4
+ pop
+ line 153
+ push 111
+ pushStr 70726f63657373526573756d65
+ push 0
+ push 3
+ call prim-def! 4
+ pop
+ line 154
+ push 112
+ pushStr 70726f6365737353757370656e64
+ push 0
+ push 3
+ call prim-def! 4
+ pop
+ line 155
+ push 113
+ pushStr 70726f636573735465726d696e617465
+ push 0
+ push 3
+ call prim-def! 4
+ pop
+ line 156
+ push 115
+ pushStr 70726f636573735072696f72697479
+ push 0
+ push 3
+ call prim-def! 4
+ pop
+ line 157
+ push 116
+ pushStr 70726f636573735363686564756c65725969656c64
+ push 0
+ push 3
+ call prim-def! 4
+ pop
+ line 158
+ push 117
+ pushStr 70726f636573735363686564756c657241637469766550726f63657373
+ push 0
+ push 3
+ call prim-def! 4
+ pop
+ line 159
+ push 118
+ pushStr 73656d6170686f72655369676e616c
+ push 0
+ push 3
+ call prim-def! 4
+ pop
+ line 160
+ push 119
+ pushStr 73656d6170686f726557616974
+ push 0
+ push 3
+ call prim-def! 4
+ pop
+ line 161
+ push 120
+ pushStr 626c6f636b436c6f737572654f6e446f48616e646c6572
+ push 0
+ push 0
+ call prim-def! 4
+ pop
+ line 162
+ push 122
+ pushStr 636f6e74657874556e77696e6456616c7565
+ push 0
+ push 3
+ call prim-def! 4
+ pop
+ line 163
+ push 123
+ pushStr 626c6f636b436c6f73757265456e73757265
+ push 0
+ push 0
+ call prim-def! 4
+ pop
+ line 164
+ push 124
+ pushStr 626c6f636b436c6f7375726549664375727461696c6564
+ push 0
+ push 0
+ call prim-def! 4
+ pop
+ line 165
+ push 125
+ pushStr 6f626a656374436f6e74657874
+ push 0
+ push 3
+ call prim-def! 4
+ pop
+ line 166
+ push 126
+ pushStr 636f6e7465787452657475726e56616c7565
+ push 0
+ push 3
+ call prim-def! 4
+ pop
+ line 167
+ push 130
+ pushStr 7465726d696e616c526561644576656e74
+ push 7
+ push 3
+ call prim-def! 4
+ pop
+ line 168
+ push 131
+ pushStr 7465726d696e616c466c757368
+ push 7
+ push 3
+ call prim-def! 4
+ pop
+ line 169
+ push 132
+ pushStr 7465726d696e616c53697a65436f6465
+ push 7
+ push 3
+ call prim-def! 4
+ pop
+ line 170
+ push 133
+ pushStr 73797374656d44696374696f6e617279476c6f62616c4e616d6573
+ push 2
+ push 3
+ call prim-def! 4
+ pop
+ line 171
+ push 134
+ pushStr 6673537973
+ push 6
+ push 3
+ call prim-def! 4
+ pop
+ line 172
+ push 135
+ pushStr 66734665746368
+ push 0
+ push 3
+ call prim-def! 4
+ pop
+ line 173
+ push 136
+ pushStr 6f626a6563744661696c
+ push 0
+ push 3
+ call prim-def! 4
+ pop
+ line 174
+ push 140
+ pushStr 636f6d70696c6572436f6d70696c65466f72
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 175
+ push 141
+ pushStr 636f6d70696c65644d6574686f6456616c7565576974685265636569766572
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 176
+ push 142
+ pushStr 6265686176696f7252656d6f766553656c6563746f724d6972726f72
+ push 3
+ push 4
+ call prim-def! 4
+ pop
+ line 177
+ push 143
+ pushStr 6265686176696f72436f6d70696c654d6972726f72
+ push 3
+ push 4
+ call prim-def! 4
+ pop
+ line 178
+ push 144
+ pushStr 6f626a656374496e73745661724174
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 179
+ push 145
+ pushStr 6f626a656374496e73745661724174507574
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 180
+ push 146
+ pushStr 6f626a656374496e737453697a65
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 181
+ push 148
+ pushStr 73797374656d44696374696f6e617279416c6c436c6173736573
+ push 2
+ push 4
+ call prim-def! 4
+ pop
+ line 182
+ push 149
+ pushStr 73797374656d44696374696f6e617279436c61737347656e65726174696f6e
+ push 2
+ push 4
+ call prim-def! 4
+ pop
+ line 183
+ push 150
+ pushStr 617272617946726f6d546f507574
+ push 0
+ push 5
+ call prim-def! 4
+ pop
+ line 184
+ push 151
+ pushStr 73637265656e5465787441747472436c6970
+ push 0
+ push 5
+ call prim-def! 4
+ pop
+ line 185
+ push 152
+ pushStr 73637265656e52656e646572
+ push 0
+ push 5
+ call prim-def! 4
+ pop
+ line 186
+ push 153
+ pushStr 73637265656e46696c6c56616c7565
+ push 0
+ push 5
+ call prim-def! 4
+ pop
+ line 187
+ push 154
+ pushStr 73637265656e4c696e657346726f6d5769647468
+ push 0
+ push 5
+ call prim-def! 4
+ pop
+ line 188
+ push 155
+ pushStr 737472696e67436f6c756d6e735570546f
+ push 0
+ push 5
+ call prim-def! 4
+ pop
+ line 189
+ push 156
+ pushStr 737472696e6742797465496e6465784f66436f6c756d6e
+ push 0
+ push 5
+ call prim-def! 4
+ pop
+ line 190
+ push 157
+ pushStr 737472696e67436f6d70617265
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 191
+ push 158
+ pushStr 73797374656d44696374696f6e617279496e74657272757074456e61626c65
+ push 7
+ push 6
+ call prim-def! 4
+ pop
+ line 192
+ push 159
+ pushStr 6f626a65637441746f6d69634d61736b
+ push 0
+ push 6
+ call prim-def! 4
+ pop
+ line 193
+ push 160
+ pushStr 73797374656d44696374696f6e617279496e746572727570744b6579
+ push 7
+ push 6
+ call prim-def! 4
+ pop
+ line 194
+ push 161
+ pushStr 73797374656d44696374696f6e6172795261697365
+ push 7
+ push 6
+ call prim-def! 4
+ pop
+ line 195
+ push 162
+ pushStr 75736572496e74657272757074496e746572727570746564
+ push 7
+ push 6
+ call prim-def! 4
+ pop
+ line 196
+ push 163
+ pushStr 73797374656d4578697451756974
+ push 7
+ push 6
+ call prim-def! 4
+ pop
+ line 197
+ push 164
+ pushStr 70726f636573735363686564756c657254696d65536c696365
+ push 7
+ push 3
+ call prim-def! 4
+ pop
+ line 198
+ push 165
+ pushStr 70726f636573735363686564756c657249646c65
+ push 7
+ push 3
+ call prim-def! 4
+ pop
+ line 199
+ push 166
+ pushStr 64656c61795363686564756c65
+ push 0
+ push 3
+ call prim-def! 4
+ pop
+ line 200
+ push 167
+ pushStr 64656c6179436c6f636b
+ push 0
+ push 3
+ call prim-def! 4
+ pop
+ line 201
+ push 168
+ pushStr 70726f63657373507265706172655465726d696e6174696f6e
+ push 0
+ push 3
+ call prim-def! 4
+ pop
+ line 202
+ push 169
+ pushStr 6673537973446972
+ push 6
+ push 3
+ call prim-def! 4
+ pop
+ line 203
+ push 170
+ pushStr 737472696e674e6f726d616c697a6550617468
+ push 0
+ push 3
+ call prim-def! 4
+ pop
+ line 204
+ push 171
+ pushStr 70726f63657373496e6a656374
+ push 4
+ push 3
+ call prim-def! 4
+ pop
+ line 205
+ push 172
+ pushStr 7465726d696e616c496e7075745265616479
+ push 0
+ push 3
+ call prim-def! 4
+ pop
+ line 206
+ push 173
+ pushStr 7465726d696e616c57616974496e707574
+ push 7
+ push 3
+ call prim-def! 4
+ pop
+ line 207
+ push 174
+ pushStr 70726f636573735363686564756c65724d61696e50726f63657373
+ push 0
+ push 3
+ call prim-def! 4
+ pop
+ line 208
+ push 175
+ pushStr 7465726d696e616c57616b65496e707574
+ push 7
+ push 3
+ call prim-def! 4
+ pop
+ line 209
+ push 176
+ pushStr 636f6e7465787452657374617274
+ push 4
+ push 4
+ call prim-def! 4
+ pop
+ line 210
+ push 177
+ pushStr 6673537973446972456e76
+ push 6
+ push 3
+ call prim-def! 4
+ pop
+ line 211
+ push 178
+ pushStr 737472696e67496e6465784f66537562737472696e675374617274696e674174
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 212
+ push 179
+ pushStr 686967686c6967687465725363616e5374617465
+ push 0
+ push 5
+ call prim-def! 4
+ pop
+ line 213
+ push 180
+ pushStr 73637265656e5265636f6c6f724c696e654174747273
+ push 0
+ push 5
+ call prim-def! 4
+ pop
+ line 214
+ push 181
+ pushStr 6d6f64656c456e7669726f6e6d656e745061727365
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 215
+ push 182
+ pushStr 6d6f64656c456e7669726f6e6d656e7450617273654d6574686f64
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 216
+ push 183
+ pushStr 6d6f64656c436c6173734d6972726f72436865636b4976617273436c61737356617273
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 217
+ push 184
+ pushStr 6265686176696f724f776e4d6574686f644174
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 218
+ push 185
+ pushStr 6265686176696f72436c6173735661726961626c65734d6972726f72
+ push 3
+ push 4
+ call prim-def! 4
+ pop
+ line 219
+ push 186
+ pushStr 6265686176696f72526573686170654d6972726f72
+ push 3
+ push 4
+ call prim-def! 4
+ pop
+ line 220
+ push 187
+ pushStr 61727261794265636f6d65466f7277617264
+ push 5
+ push 4
+ call prim-def! 4
+ pop
+ line 221
+ push 188
+ pushStr 73797374656d44696374696f6e61727952656d6f76654b65794d6972726f72
+ push 3
+ push 4
+ call prim-def! 4
+ pop
+ line 222
+ push 189
+ pushStr 6865617057616c6b657257616c6b4c696d6974
+ push 5
+ push 4
+ call prim-def! 4
+ pop
+ line 223
+ push 190
+ pushStr 70726f63657373416c6c50726f636573736573
+ push 4
+ push 4
+ call prim-def! 4
+ pop
+ line 224
+ push 200
+ pushStr 6368616e6765735061727365436f6d6d616e6473
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 225
+ push 205
+ pushStr 73797374656d44696374696f6e6172794c6f6164536f757263654d6972726f72
+ push 3
+ push 7
+ call prim-def! 4
+ pop
+ line 226
+ push 207
+ pushStr 776f726c644b65726e656c536f75726365
+ push 0
+ push 7
+ call prim-def! 4
+ pop
+ line 227
+ push 208
+ pushStr 776f726c644b65726e656c4e616d6573
+ push 0
+ push 7
+ call prim-def! 4
+ pop
+ line 228
+ push 209
+ pushStr 73797374656d44696374696f6e6172794973496e436f6e7461696e6572
+ push 0
+ push 7
+ call prim-def! 4
+ pop
+ line 229
+ push 210
+ pushStr 73797374656d44696374696f6e6172794c6973704d656d6f7279
+ push 0
+ push 7
+ call prim-def! 4
+ pop
+ line 230
+ push 211
+ pushStr 776f726c64426f6f7454656d706c61746557616e746564
+ push 0
+ push 7
+ call prim-def! 4
+ pop
+ line 231
+ push 212
+ pushStr 737472696e67496e6465784f66537562737472696e6749676e6f72696e6743617365
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 232
+ push 213
+ pushStr 6f626a65637444625761746368
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 233
+ push 214
+ pushStr 6f626a6563744462497357617463686564
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 234
+ push 215
+ pushStr 6f626a656374444254616b654469727479
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 235
+ push 216
+ pushStr 6f626a656374444244697274794361706163697479
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 236
+ push 217
+ pushStr 6f626a656374444244697274795261697365
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 237
+ push 218
+ pushStr 737472696e67486578546f4279746573
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 238
+ push 219
+ pushStr 6462436f64656346696c6c42797465734174
+ push 5
+ push 4
+ call prim-def! 4
+ pop
+ line 239
+ push 220
+ pushStr 6462436f646563526566734f66536c6f7473466f726d6174
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 240
+ push 221
+ pushStr 6462436f646563456e636f64654964536c6f7473
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 241
+ push 222
+ pushStr 6462436f64656352656673496e41744669656c6473
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 242
+ push 223
+ pushStr 696e74656765725072696e74537472696e67
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 243
+ push 224
+ pushStr 617272617942536561726368436f756e74496e6e6572
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 244
+ push 225
+ pushStr 696e74656765725265616446726f6d5261646978
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 245
+ push 226
+ pushStr 6f626a656374496e73745661724174436f6d70617265416e645377617057697468
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 246
+ push 227
+ pushStr 6f626a65637442617369634174436f6d70617265416e645377617057697468
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 247
+ push 228
+ pushStr 6f626a656374496e7374566172417453776170
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 248
+ push 229
+ pushStr 6f626a6563744261736963417453776170
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 249
+ push 230
+ pushStr 6f626a656374496e737456617241744665746368416464
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 250
+ push 231
+ pushStr 6f626a656374426173696341744665746368416464
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 251
+ push 233
+ pushStr 737472696e675370616e4d61736b46726f6d
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 252
+ push 234
+ pushStr 737472696e67436f756e7446726f6d546f
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 253
+ push 235
+ pushStr 737472696e6753796d626f6c46726f6d546f
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 254
+ push 237
+ pushStr 7374436f6d70696c6572476c6f62616c4174437265617465
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 255
+ push 238
+ pushStr 6265686176696f72496e7374616c6c53656c6563746f724d6972726f72
+ push 3
+ push 4
+ call prim-def! 4
+ pop
+ line 256
+ push 240
+ pushStr 73744c6f616465724c6f61644572726f724d657373616765
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 257
+ push 241
+ pushStr 636f6d70696c6572557365536d616c6c74616c6b
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 258
+ push 242
+ pushStr 636f6d70696c65644d6574686f6452756e576974685265636569766572
+ push 3
+ push 4
+ call prim-def! 4
+ pop
+ line 259
+ push 243
+ pushStr 73744c6f616465725175697474696e67
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 260
+ push 244
+ pushStr 636f6d70696c6572536f757263654c696d6974
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 261
+ push 245
+ pushStr 6c697370456e7669726f6e6d656e74517565727957697468
+ push 8
+ push 8
+ call prim-def! 4
+ pop
+ line 262
+ push 250
+ pushStr 737472696e6753706c69744e756c
+ push 0
+ push 8
+ call prim-def! 4
+ pop
+ line 263
+ push 251
+ pushStr 737472696e67537461744669656c647341744e616d6564
+ push 0
+ push 8
+ call prim-def! 4
+ pop
+ line 264
+ push 252
+ pushStr 737472696e6755746638496e666f
+ push 0
+ push 5
+ call prim-def! 4
+ pop
+ line 265
+ push 253
+ pushStr 737472696e67436f6465506f696e7473
+ push 0
+ push 5
+ call prim-def! 4
+ pop
+ line 266
+ push 254
+ pushStr 737472696e6746726f6d436f6465506f696e7473
+ push 0
+ push 5
+ call prim-def! 4
+ pop
+ line 267
+ push 255
+ pushStr 737472696e675574663843617365
+ push 0
+ push 5
+ call prim-def! 4
+ pop
+ line 268
+ push 256
+ pushStr 636861726163746572556e69636f6465
+ push 0
+ push 5
+ call prim-def! 4
+ pop
+ line 269
+ push 257
+ pushStr 737472696e675574663852657665727365
+ push 0
+ push 5
+ call prim-def! 4
+ pop
+ line 270
+ push 258
+ pushStr 737472696e6742797465496e6465784f66436f6465506f696e74
+ push 0
+ push 5
+ call prim-def! 4
+ pop
+ line 271
+ push 259
+ pushStr 737472696e67436f6465506f696e744174
+ push 0
+ push 5
+ call prim-def! 4
+ pop
+ line 272
+ push 260
+ pushStr 6368617261637465724571
+ push 0
+ push 5
+ call prim-def! 4
+ pop
+ line 273
+ push 261
+ pushStr 737472696e6743686172537465704279
+ push 0
+ push 5
+ call prim-def! 4
+ pop
+ line 274
+ push 262
+ pushStr 737472696e67436f6d6d6f6e507265666978
+ push 0
+ push 5
+ call prim-def! 4
+ pop
+ line 275
+ push 263
+ pushStr 737472696e67436f6d6d6f6e537566666978
+ push 0
+ push 5
+ call prim-def! 4
+ pop
+ line 276
+ push 264
+ pushStr 737472696e674e65776c696e657346726f6d546f
+ push 0
+ push 5
+ call prim-def! 4
+ pop
+ line 277
+ push 265
+ pushStr 73797374656d44696374696f6e61727947635374617473
+ push 0
+ push 2
+ call prim-def! 4
+ pop
+ line 278
+ push 266
+ pushStr 73797374656d44696374696f6e617279436f6d70616374
+ push 0
+ push 2
+ call prim-def! 4
+ pop
+ line 279
+ push 267
+ pushStr 70726f66696c65725374617274436f756e7473
+ push 8
+ push 9
+ call prim-def! 4
+ pop
+ line 280
+ push 268
+ pushStr 70726f66696c657253746f70
+ push 8
+ push 9
+ call prim-def! 4
+ pop
+ line 281
+ push 269
+ pushStr 70726f66696c657244617461
+ push 8
+ push 9
+ call prim-def! 4
+ pop
+ line 282
+ push 270
+ pushStr 70726f66696c6572497352756e6e696e67
+ push 8
+ push 9
+ call prim-def! 4
+ pop
+ line 283
+ push 271
+ pushStr 73637265656e426c6974436c6970
+ push 0
+ push 5
+ call prim-def! 4
+ pop
+ line 284
+ push 272
+ pushStr 766d576f726c64537061776e
+ push 9
+ push 10
+ call prim-def! 4
+ pop
+ line 285
+ push 273
+ pushStr 766d576f726c6453656e644279746573
+ push 0
+ push 10
+ call prim-def! 4
+ pop
+ line 286
+ push 274
+ pushStr 766d576f726c6452656365697665
+ push 0
+ push 10
+ call prim-def! 4
+ pop
+ line 287
+ push 275
+ pushStr 766d576f726c645374617465
+ push 0
+ push 10
+ call prim-def! 4
+ pop
+ line 288
+ push 276
+ pushStr 766d576f726c644b696c6c
+ push 0
+ push 10
+ call prim-def! 4
+ pop
+ line 289
+ push 277
+ pushStr 766d576f726c644661696c757265
+ push 0
+ push 10
+ call prim-def! 4
+ pop
+ line 290
+ push 278
+ pushStr 766d576f726c64427564676574
+ push 0
+ push 10
+ call prim-def! 4
+ pop
+ line 291
+ push 279
+ pushStr 766d576f726c645365616c
+ push 9
+ push 10
+ call prim-def! 4
+ pop
+ line 292
+ push 280
+ pushStr 766d576f726c64436f6d70696c6552657175657374
+ push 9
+ push 10
+ call prim-def! 4
+ pop
+ line 293
+ push 281
+ pushStr 766d576f726c644c69737055736564
+ push 0
+ push 10
+ call prim-def! 4
+ pop
+ line 294
+ push 282
+ pushStr 766d576f726c64446965
+ push 9
+ push 10
+ call prim-def! 4
+ pop
+ line 295
+ push 283
+ pushStr 766d576f726c64426f6f74536f757263657353697a65
+ push 9
+ push 10
+ call prim-def! 4
+ pop
+ line 296
+ push 284
+ pushStr 77697265456e636f6465
+ push 0
+ push 10
+ call prim-def! 4
+ pop
+ line 297
+ push 285
+ pushStr 776972654465636f6465
+ push 0
+ push 10
+ call prim-def! 4
+ pop
+ line 298
+ push 286
+ pushStr 7765616b5265664e6577
+ push 0
+ push 10
+ call prim-def! 4
+ pop
+ line 299
+ push 287
+ pushStr 7765616b526566476574
+ push 0
+ push 10
+ call prim-def! 4
+ pop
+ line 300
+ push 288
+ pushStr 7765616b52656646726565
+ push 0
+ push 10
+ call prim-def! 4
+ pop
+ line 301
+ push 289
+ pushStr 7765616b52656646696e616c697a6572
+ push 0
+ push 10
+ call prim-def! 4
+ pop
+ line 302
+ push 290
+ pushStr 7765616b526566436c6561726564436f756e74
+ push 0
+ push 10
+ call prim-def! 4
+ pop
+ line 303
+ push 291
+ pushStr 766d576f726c644c696e6b57697468
+ push 9
+ push 10
+ call prim-def! 4
+ pop
+ line 304
+ push 292
+ pushStr 646562756753657373696f6e53746f70426c6f636b
+ push 0
+ push 10
+ call prim-def! 4
+ pop
+ line 305
+ push 293
+ pushStr 646562756753657373696f6e53746570436f6e74657874466c6f6f72
+ push 0
+ push 10
+ call prim-def! 4
+ pop
+ line 306
+ push 294
+ pushStr 646562756753657373696f6e52756e546f4d6574686f64466c6f6f72
+ push 0
+ push 10
+ call prim-def! 4
+ pop
+ line 307
+ push 295
+ pushStr 646562756753657373696f6e53746f70436f6e74657874
+ push 0
+ push 10
+ call prim-def! 4
+ pop
+ line 308
+ push 296
+ pushStr 646562756753657373696f6e537465704f6666
+ push 0
+ push 10
+ call prim-def! 4
+ pop
+ line 309
+ push 297
+ pushStr 6172726179416c6c537472696e67734d6178
+ push 0
+ push 10
+ call prim-def! 4
+ pop
+ line 310
+ push 298
+ pushStr 61727261794265636f6d65
+ push 5
+ push 4
+ call prim-def! 4
+ pop
+ line 311
+ push 299
+ pushStr 73797374656d4f7267616e697a657254616b654c6f61646564
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 312
+ push 300
+ pushStr 766d576f726c64566d4f7041726773
+ push 9
+ push 10
+ call prim-def! 4
+ pop
+ line 313
+ push 301
+ pushStr 636f6d70696c65644d6574686f64566572696679496e
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 314
+ push 302
+ pushStr 6f626a6563744973526561644f6e6c794f626a656374
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 315
+ push 303
+ pushStr 7374727563747572654d6972726f7253797374656d
+ push 10
+ push 4
+ call prim-def! 4
+ pop
+ line 316
+ push 304
+ pushStr 7374727563747572654d6972726f72417474656e75617465546f
+ push 10
+ push 4
+ call prim-def! 4
+ pop
+ line 317
+ push 305
+ pushStr 7374727563747572654d6972726f725265766f6b65
+ push 10
+ push 4
+ call prim-def! 4
+ pop
+ line 318
+ push 306
+ pushStr 7374727563747572654d6972726f72416c6c6f7773
+ push 3
+ push 4
+ call prim-def! 4
+ pop
+ line 319
+ push 307
+ pushStr 7374727563747572654d6972726f72556e7361666541744f66507574
+ push 10
+ push 4
+ call prim-def! 4
+ pop
+ line 320
+ push 308
+ pushStr 7374727563747572654d6972726f72556e736166655772697465436f756e74
+ push 10
+ push 4
+ call prim-def! 4
+ pop
+ line 321
+ push 309
+ pushStr 70726f63657373536574566174
+ push 0
+ push 3
+ call prim-def! 4
+ pop
+ line 322
+ push 310
+ pushStr 76617453796d626f6c73496d706f727473
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 323
+ push 311
+ pushStr 76617453796d626f6c73496e7465726e
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 324
+ push 312
+ pushStr 76617453657453796d626f6c73
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 325
+ push 313
+ pushStr 73796d626f6c476c6f62616c4e616d6564
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 326
+ push 314
+ pushStr 6265686176696f7250726976617465537562636c6173734d6972726f72
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 327
+ push 315
+ pushStr 70726f63657373416c6c6f63427564676574
+ push 0
+ push 3
+ call prim-def! 4
+ pop
+ line 328
+ push 316
+ pushStr 70726f63657373416c6c6f63617465644279746573
+ push 0
+ push 3
+ call prim-def! 4
+ pop
+ line 329
+ push 317
+ pushStr 76617452657461696e6564
+ push 10
+ push 4
+ call prim-def! 4
+ pop
+ line 330
+ push 318
+ pushStr 76617444656e69616c4c6f67
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 331
+ push 319
+ pushStr 6361706162696c69747953797374656d
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 332
+ push 320
+ pushStr 666c6f6174416464
+ push 0
+ push 11
+ call prim-def! 4
+ pop
+ line 333
+ push 321
+ pushStr 666c6f6174537562
+ push 0
+ push 11
+ call prim-def! 4
+ pop
+ line 334
+ push 322
+ pushStr 666c6f61744d756c
+ push 0
+ push 11
+ call prim-def! 4
+ pop
+ line 335
+ push 323
+ pushStr 666c6f6174446976
+ push 0
+ push 11
+ call prim-def! 4
+ pop
+ line 336
+ push 324
+ pushStr 666c6f61744c74
+ push 0
+ push 11
+ call prim-def! 4
+ pop
+ line 337
+ push 325
+ pushStr 666c6f61744774
+ push 0
+ push 11
+ call prim-def! 4
+ pop
+ line 338
+ push 326
+ pushStr 666c6f61744c65
+ push 0
+ push 11
+ call prim-def! 4
+ pop
+ line 339
+ push 327
+ pushStr 666c6f61744765
+ push 0
+ push 11
+ call prim-def! 4
+ pop
+ line 340
+ push 328
+ pushStr 666c6f61744571
+ push 0
+ push 11
+ call prim-def! 4
+ pop
+ line 341
+ push 329
+ pushStr 666c6f61744e65
+ push 0
+ push 11
+ call prim-def! 4
+ pop
+ line 342
+ push 330
+ pushStr 666c6f61745472756e6361746564
+ push 0
+ push 11
+ call prim-def! 4
+ pop
+ line 343
+ push 331
+ pushStr 696e74656765724173466c6f6174
+ push 0
+ push 11
+ call prim-def! 4
+ pop
+ line 344
+ push 332
+ pushStr 666c6f61745072696e74537472696e67
+ push 0
+ push 11
+ call prim-def! 4
+ pop
+ line 345
+ push 333
+ pushStr 666c6f61744d617468
+ push 0
+ push 11
+ call prim-def! 4
+ pop
+ line 346
+ push 334
+ pushStr 666c6f61745265616446726f6d
+ push 0
+ push 11
+ call prim-def! 4
+ pop
+ line 347
+ push 335
+ pushStr 666c6f617442696e57697468
+ push 0
+ push 11
+ call prim-def! 4
+ pop
+ line 348
+ push 336
+ pushStr 666c6f617448617368
+ push 0
+ push 11
+ call prim-def! 4
+ pop
+ line 349
+ push 337
+ pushStr 696e746567657244696769744164644e65676174697665
+ push 0
+ push 11
+ call prim-def! 4
+ pop
+ line 350
+ push 338
+ pushStr 696e7465676572446967697453756274726163744e65676174697665
+ push 0
+ push 11
+ call prim-def! 4
+ pop
+ line 351
+ push 339
+ pushStr 696e746567657244696769744d756c7469706c794e65676174697665
+ push 0
+ push 11
+ call prim-def! 4
+ pop
+ line 352
+ push 340
+ pushStr 696e746567657244696769744469766964654e65676174697665
+ push 0
+ push 11
+ call prim-def! 4
+ pop
+ line 353
+ push 341
+ pushStr 696e74656765724469676974436f6d70617265
+ push 0
+ push 11
+ call prim-def! 4
+ pop
+ line 354
+ push 342
+ pushStr 6361706162696c697479417474656e75617465
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 355
+ push 343
+ pushStr 6361706162696c6974795265766f6b65
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 356
+ push 344
+ pushStr 6361706162696c6974794d61736b
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 357
+ push 345
+ pushStr 6361706162696c6974794772616e74
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 358
+ push 346
+ pushStr 636f6d70696c65644d6574686f644d61726b566174436f6465
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 359
+ push 347
+ pushStr 636f6d70696c65644d6574686f644973566174436f6465
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 360
+ push 348
+ pushStr 6361706162696c6974794772616e746564
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 361
+ push 349
+ pushStr 73797374656d44696374696f6e617279476353746570
+ push 0
+ push 2
+ call prim-def! 4
+ pop
+ line 362
+ push 350
+ pushStr 7072696d6974697665496e666f
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 363
+ push 351
+ pushStr 706f727443656c6c4469737061746368
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 364
+ push 352
+ pushStr 706f727443656c6c50757368
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 365
+ push 353
+ pushStr 706f727443656c6c506f70
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 366
+ push 354
+ pushStr 706f727443656c6c43757272656e74
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 367
+ push 355
+ pushStr 636f6d70696c65644d6574686f6453656e6450726f66696c65
+ push 8
+ push 4
+ call prim-def! 4
+ pop
+ line 368
+ push 356
+ pushStr 7374727563747572654d6972726f724c696e6b4f7074696d697a6564
+ push 10
+ push 4
+ call prim-def! 4
+ pop
+ line 369
+ push 357
+ pushStr 636f6d70696c65644d6574686f644f7074696d697a656456657273696f6e
+ push 3
+ push 4
+ call prim-def! 4
+ pop
+ line 370
+ push 358
+ pushStr 7374727563747572654d6972726f7244656f7074696d697a65
+ push 10
+ push 4
+ call prim-def! 4
+ pop
+ line 371
+ push 359
+ pushStr 7374727563747572654d6972726f724f7074696d697a6572436f6e74726f6c
+ push 10
+ push 4
+ call prim-def! 4
+ pop
+ line 372
+ push 360
+ pushStr 696d616765496e7374616c6c
+ push 10
+ push 4
+ call prim-def! 4
+ pop
+ line 373
+ push 361
+ pushStr 70726f78794e6577
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 374
+ push 362
+ pushStr 70726f78795461726765744f66
+ push 0
+ push 4
+ call prim-def! 4
+ pop
+ line 375
+ push 363
+ pushStr 70726f787948616e646c65724f66
+ push 10
+ push 4
+ call prim-def! 4
+ pop
+ line 376
+ push 364
+ pushStr 6279746573576f726436344174
+ push 0
+ push 2
+ call prim-def! 4
+ pop
+ line 377
+ push 365
+ pushStr 6279746573576f726436344174507574
+ push 0
+ push 2
+ call prim-def! 4
+ pop
+ line 378
+ push 1
+ call prim-fast! 1
+ pop
+ line 379
+ push 2
+ call prim-fast! 1
+ pop
+ line 380
+ push 3
+ call prim-fast! 1
+ pop
+ line 381
+ push 6
+ call prim-fast! 1
+ pop
+ line 382
+ push 7
+ call prim-fast! 1
+ pop
+ line 383
+ push 8
+ call prim-fast! 1
+ pop
+ line 384
+ push 9
+ call prim-fast! 1
+ pop
+ line 385
+ push 10
+ call prim-fast! 1
+ pop
+ line 386
+ push 11
+ call prim-fast! 1
+ pop
+ line 387
+ push 20
+ call prim-fast! 1
+ pop
+ line 388
+ push 232
+ pushStr 73745363616e6e65724c697370546f6b656e73
+ call prim-retire! 2
+ pop
+ line 389
+ push 236
+ pushStr 73745061727365724c69737044756d704b696e64466c616773
+ call prim-retire! 2
+ pop
+ line 390
+ push 239
+ pushStr 7374436f6d70696c65724c697370436f6d70696c65496e
+ call prim-retire! 2
+ pop
+ line 391
+ push 247
+ pushStr 6c6973704c6f63616c44656275676765654f70656e4e616d6548656170
+ call prim-retire! 2
+ pop
+ line 392
+ push 248
+ pushStr 6c6973704c6f63616c4465627567676565436f6d6d616e6454657874
+ call prim-retire! 2
+ pop
+ line 393
+ push 249
+ pushStr 6c6973704c6f63616c4465627567676565436c6f7365
+ call prim-retire! 2
+ pop
+ line 394
+ push 246
+ pushStr 6c697370456e7669726f6e6d656e74436f6d70696c654e616d654c696e65
+ call prim-retire! 2
+ pop
+ push 0
+ ret 1
+end
+function init@22-verify 0 396 400
+params
+locals
+ line 398
+ pushGlobal vf-msg
+ pushStr 
+ store
+ line 399
+ pushGlobal vf-chain
+ push 512
+ call xmalloc 1
+ store
+ push 0
+ ret 1
+end
+function init@30-interp 0 401 408
+params
+locals
+ line 403
+ pushGlobal ctx-free
+ push 512
+ call xmalloc 1
+ store
+ line 404
+ pushGlobal ctx-free
+ load
+ push 64
+ push 0
+ memFill
+ line 405
+ pushGlobal sp-cache
+ push 16384
+ call xmalloc 1
+ store
+ line 406
+ pushGlobal sp-cache
+ load
+ push 2048
+ push 0
+ memFill
+ line 407
+ call op-table-init! 0
+ pop
+ push 0
+ ret 1
+end
+function init@31-stjit 0 409 413
+params
+locals
+ line 411
+ call stjit-trap-init! 0
+ pop
+ line 412
+ pushGlobal op-table
+ load
+ push 2040
+ add
+ pushFn op-h-jit
+ store
+ push 0
+ ret 1
+end
+function init@32-optimized 0 414 420
+params
+locals
+ line 416
+ pushGlobal opt-dead-trap
+ push 65536
+ call xmalloc 1
+ store
+ line 417
+ pushGlobal opt-dead-trap
+ load
+ push 8192
+ push -144680345676153347
+ memFill
+ line 418
+ pushGlobal op-table
+ load
+ push 2024
+ add
+ pushFn op-h-opt-dead
+ store
+ line 419
+ pushGlobal opt-deopt-ctxs
+ push 512
+ call xmalloc 1
+ store
+ push 0
+ ret 1
+end
+function init@47-reflect 0 421 425
+params
+locals
+ line 423
+ pushGlobal s-changes
+ pushStr 4368616e676573
+ call intern 1
+ store
+ line 424
+ pushGlobal s-arrow
+ pushStr 2d3e
+ call intern 1
+ store
+ push 0
+ ret 1
+end
+function init@49-irq 0 426 429
+params
+locals
+ line 428
+ call prim-dispatch-init! 0
+ pop
+ push 0
+ ret 1
+end
+function init@56-lispmirror 0 430 437
+params
+locals
+ line 432
+ pushGlobal lm-type-names
+ pushStr 69382075382069313620753136206933322075333220693634
+ store
+ line 433
+ pushGlobal split-nul-byte
+ push 8
+ call xmalloc 1
+ store
+ line 434
+ pushGlobal split-nul-byte
+ load
+ push 1
+ push 0
+ memFill
+ line 435
+ pushGlobal stat-at
+ push 80
+ call xmalloc 1
+ store
+ line 436
+ pushGlobal stat-len
+ push 80
+ call xmalloc 1
+ store
+ push 0
+ ret 1
+end
+function init@59-step 0 438 443
+params
+locals
+ line 440
+ pushGlobal step-trap
+ push 65536
+ call xmalloc 1
+ store
+ line 441
+ pushGlobal step-trap
+ load
+ push 8192
+ push -72340172838076674
+ memFill
+ line 442
+ pushGlobal op-table
+ load
+ push 2032
+ add
+ pushFn op-h-step
+ store
+ push 0
+ ret 1
+end
+function init@88-image 0 444 450
+params
+locals
+ line 446
+ pushGlobal image-root-names
+ pushStr 73742d6e696c2073742d747275652073742d66616c736520636c732d6f626a65637420636c732d636c61737320636c732d6d657461636c61737320636c732d756e646566696e656420636c732d626f6f6c65616e20636c732d7472756520636c732d66616c736520636c732d736d616c6c696e7420636c732d666c6f617420636c732d736d616c6c666c6f617420636c732d626f786564666c6f617420636c732d6c706920636c732d6c6e6920636c732d617272617920636c732d737472696e6720636c732d73796d626f6c20636c732d62797465617272617920636c732d6d6574686f6420636c732d636f6e7465787420636c732d626c6f636b20636c732d6173736f6320636c732d63686172616374657220636c732d70726f6365737320636c732d736d6972726f7220636c732d76617473796d7320636c732d7661742073742d736d6972726f7220636c732d6361706120636c732d7063656c6c2073742d636170612073742d636861727461622073742d676c6f62616c732069702d637478207072696d2d6d6574686f642073742d726573756c742073742d70726f63732073742d7265616479207765616b2d73656d206c6f772d73706163652d73656d20737465702d70726f6320737465702d63747820737465702d686f6d6520737465702d74617267657420737465702d6c61737420737465702d626c6f636b20737465702d73746f702d6374782069702d70726f632073742d6972712d7263762073742d6972712d6d6574686f642073742d69646c652d70726f632073742d696e6a6563742d6d6574686f642073742d696e7075742d73656d2073742d7379732d6561726c792073742d64697274792070726f662d6f626a732073746a69742d70726f66696c6573206f70742d656e7472696573206f70742d7175657565206f70742d73656d206f70742d6d61702d636c61737320636c732d70726f78792070726f78792d73656c73
+ store
+ line 447
+ pushGlobal image-transient-roots
+ pushStr 69702d637478207072696d2d6d6574686f642073742d726573756c7420737465702d70726f6320737465702d63747820737465702d686f6d6520737465702d74617267657420737465702d6c61737420737465702d626c6f636b20737465702d73746f702d6374782069702d70726f632073742d7379732d6561726c792073742d64697274792070726f662d6f626a732073746a69742d70726f66696c6573206f70742d656e7472696573206f70742d7175657565206f70742d6d61702d636c6173732070726f78792d73656c73
+ store
+ line 448
+ pushGlobal image-contract-classes
+ pushStr 4f626a656374204265686176696f7220436c617373204d657461636c61737320556e646566696e65644f626a65637420426f6f6c65616e20547275652046616c7365204d61676e6974756465204e756d62657220496e746567657220536d616c6c496e746567657220466c6f617420536d616c6c466c6f6174363420426f786564466c6f61743634204c61726765506f736974697665496e7465676572204c617267654e65676174697665496e746567657220436f6c6c656374696f6e2053657175656e636561626c65436f6c6c656374696f6e2041727261796564436f6c6c656374696f6e20417272617920537472696e672053796d626f6c2042797465417272617920436f6d70696c65644d6574686f6420436f6e7465787420426c6f636b436c6f73757265204173736f63696174696f6e204368617261637465722050726f636573732053656d6170686f7265204d6573736167652053637265656e2052656374
+ store
+ line 449
+ pushGlobal image-required-roots
+ pushStr 73742d6e696c2073742d747275652073742d66616c736520636c732d6f626a65637420636c732d636c61737320636c732d6d657461636c61737320636c732d756e646566696e656420636c732d626f6f6c65616e20636c732d7472756520636c732d66616c736520636c732d736d616c6c696e7420636c732d666c6f617420636c732d736d616c6c666c6f617420636c732d626f786564666c6f617420636c732d6c706920636c732d6c6e6920636c732d617272617920636c732d737472696e6720636c732d73796d626f6c20636c732d62797465617272617920636c732d6d6574686f6420636c732d636f6e7465787420636c732d626c6f636b20636c732d6173736f6320636c732d6368617261637465722073742d636861727461622073742d676c6f62616c73
+ store
  push 0
  ret 1
 end

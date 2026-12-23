@@ -19,13 +19,14 @@ Object subclass: SysRuntime [
   SysRuntime class >> objectText [
     | w |
     w := WriteStream on: String new.
-    w nextPutAll: 'sysobj 1'; nl.
+    w nextPutAll: 'sysobj 2'; nl.
+    w nextPutAll: self globalsSource.
     self moduleNames do: [:m | SysCompiler new writeObjectOf: (self sourceOf: m) named: m on: w].
     ^w contents
   ]
   "le runtime a été construit avec l'objet de l'amorçage (pas sous ST_BOOT_LISP=1)"
   SysRuntime class >> isBooted [ ^LispEnvironment runtime fileNames anySatisfy: [:n | n startsWith: 'boot/'] ]
-  SysRuntime class >> moduleNames [ ^#(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect #SysRtWorld #SysRtSched #SysRtInterp #SysRtJit #SysRtGc #SysRtMisc #SysRtBase #SysRtAsm #SysRtDebug #SysRtCli) ]
+  SysRuntime class >> moduleNames [ ^#(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect #SysRtWorld #SysRtSched #SysRtInterp #SysRtJit #SysRtGc #SysRtMisc #SysRtBase #SysRtAsm #SysRtDebug #SysRtCli #SysRtInit) ]
   "sources des modules retirées de l'image (page web : son tas de 32 Mo, 99-zzwarmup.st) ; retrait brut,
    sans historique ni journal ; le runtime n'en a pas besoin (objet de l'amorçage déjà compilé, invariants rompus par une table et le
    Lisp d'origine) : seuls les outils (mise à jour, navigateur, régénération) le disent"
@@ -59,6 +60,7 @@ Object subclass: SysRuntime [
     aModuleName = #SysRtAsm ifTrue: [^self asmSource].
     aModuleName = #SysRtDebug ifTrue: [^self debugSource].
     aModuleName = #SysRtCli ifTrue: [^self cliSource].
+    aModuleName = #SysRtInit ifTrue: [^self initSource].
     ^SysCompileError new signal: 'module du runtime inconnu : ' , aModuleName
   ]
   "invariants du runtime (17-invariants.lisp) dont dépend le code des modules : invariant -> noms des
@@ -15732,5 +15734,1203 @@ stjit-f''.
   SysRtCli class >> bootOpSave [ <constant> ^59 ]
   SysRtCli class >> ctrlCKey [ <constant> ^67108963 ]
 ]' ]
+  SysRuntime class >> initSource [ ^'SysModule subclass: SysRtInit [
+  "niveau principal du runtime, une fonction par fichier dans l ordre du chargement (étape 10h-5b) :
+   les globales calculées et les formes du niveau principal de chaque fichier Lisp (hors compilateur
+   Smalltalk écrit en Lisp) ; leurs valeurs constantes sont dans SysRuntime globalsSource"
+  SysRtInit class >> defOp: name kind: kind [
+    <lisp: ''def-op!''>
+    Lisp call: ''vec-push!'' with: (Lisp at: ''op-names'') with: name.
+    ^Lisp call: ''vec-push!'' with: (Lisp at: ''op-kinds'') with: kind
+  ]
+  SysRtInit class >> initstdlib [
+    <lisp: ''init@stdlib''>
+    Lisp at: ''heap-ptr'' put: (Memory heapBase)
+  ]
+  SysRtInit class >> initdebug [
+    <lisp: ''init@debug''>
+    Lisp at: ''dbg-mnemonics-text'' put: ''nop halt push pop dup print putchar readkey flush termsize sti cli set_handler raise set_irq_key set_quantum clock idle idle_quiet input_ready sys trap add sub mul div mod neg add_ovf sub_ovf mul_ovf and or xor not shl shr shru eq neq gt gte lt lte jump jmp_if_true jmp_if_false alloc free load_local store_local load store load8 load16 load32 load8s load16s load32s store8 store16 store32 mem_copy mem_fill mem_cmp str_len mem_find mem_hash cas xchg fetch_add fetch_and fetch_or fetch_xor call ret call_indirect fp fadd fsub fmul fdiv fneg flt flte feq itof ftoi fmath fbin ftotext texttof jump_table irq_wanted''.
+    Lisp at: ''dbg-operand-kinds'' put: ''0010000000000000000002000000000000000000000033322110000000000000000000000042200000000000000020''.
+    Lisp at: ''dbg-never'' put: 0
+  ]
+  SysRtInit class >> init15Gc [
+    <lisp: ''init@15-gc''>
+    Lisp at: ''gc-pause-max'' put: (Lisp call: ''xmalloc'' with: 8 * self gcPauseKinds)
+  ]
+  SysRtInit class >> init16Probes [
+    <lisp: ''init@16-probes''>
+    Lisp at: ''probe-buf'' put: (Lisp call: ''xmalloc'' with: (8 * self probeCap) * self probeWidth)
+  ]
+  SysRtInit class >> init20Bytecode [
+    <lisp: ''init@20-bytecode''>
+    Lisp at: ''op-names'' put: (Lisp call: ''vec-new'').
+    Lisp at: ''op-kinds'' put: (Lisp call: ''vec-new'').
+    Lisp call: ''def-op!'' with: ''PUSH_SELF'' with: 0.
+    Lisp call: ''def-op!'' with: ''PUSH_NIL'' with: 0.
+    Lisp call: ''def-op!'' with: ''PUSH_TRUE'' with: 0.
+    Lisp call: ''def-op!'' with: ''PUSH_FALSE'' with: 0.
+    Lisp call: ''def-op!'' with: ''PUSH_LIT'' with: 1.
+    Lisp call: ''def-op!'' with: ''PUSH_TEMP'' with: 1.
+    Lisp call: ''def-op!'' with: ''PUSH_IVAR'' with: 1.
+    Lisp call: ''def-op!'' with: ''PUSH_GLOBAL'' with: 1.
+    Lisp call: ''def-op!'' with: ''PUSH_OUTER'' with: 2.
+    Lisp call: ''def-op!'' with: ''STORE_TEMP'' with: 1.
+    Lisp call: ''def-op!'' with: ''STORE_IVAR'' with: 1.
+    Lisp call: ''def-op!'' with: ''STORE_GLOBAL'' with: 1.
+    Lisp call: ''def-op!'' with: ''STORE_OUTER'' with: 2.
+    Lisp call: ''def-op!'' with: ''POP'' with: 0.
+    Lisp call: ''def-op!'' with: ''DUP'' with: 0.
+    Lisp call: ''def-op!'' with: ''SEND'' with: 2.
+    Lisp call: ''def-op!'' with: ''SUPER_SEND'' with: 2.
+    Lisp call: ''def-op!'' with: ''RETURN_TOP'' with: 0.
+    Lisp call: ''def-op!'' with: ''RETURN_SELF'' with: 0.
+    Lisp call: ''def-op!'' with: ''BLOCK_RETURN'' with: 0.
+    Lisp call: ''def-op!'' with: ''JUMP'' with: 3.
+    Lisp call: ''def-op!'' with: ''JUMP_FALSE'' with: 3.
+    Lisp call: ''def-op!'' with: ''JUMP_TRUE'' with: 3.
+    Lisp call: ''def-op!'' with: ''PUSH_BLOCK'' with: 1.
+    Lisp call: ''def-op!'' with: ''IRQ_RETURN'' with: 0.
+    Lisp call: ''def-op!'' with: ''DISCARD_RETURN'' with: 0.
+    Lisp call: ''def-op!'' with: ''SEND_ARITH'' with: 2.
+    Lisp call: ''def-op!'' with: ''RETURN_HOME'' with: 0.
+    Lisp call: ''def-op!'' with: ''SEND_SPECIAL'' with: 2.
+    Lisp call: ''def-op!'' with: ''TEST_CLASS'' with: 1.
+    Lisp call: ''def-op!'' with: ''PUSH_IVAR_OF'' with: 2.
+    Lisp call: ''def-op!'' with: ''STORE_IVAR_OF'' with: 2.
+    Lisp call: ''def-op!'' with: ''PUSH_CONTEXT'' with: 0.
+    Lisp call: ''def-op!'' with: ''INT_ARITH'' with: 2.
+    Lisp at: ''arith-ops'' put: (Lisp call: ''vec-new'').
+    Lisp call: ''vec-push!'' with: (Lisp at: ''arith-ops'') with: ''+''.
+    Lisp call: ''vec-push!'' with: (Lisp at: ''arith-ops'') with: ''-''.
+    Lisp call: ''vec-push!'' with: (Lisp at: ''arith-ops'') with: ''<''.
+    Lisp call: ''vec-push!'' with: (Lisp at: ''arith-ops'') with: ''>''.
+    Lisp call: ''vec-push!'' with: (Lisp at: ''arith-ops'') with: ''<=''.
+    Lisp call: ''vec-push!'' with: (Lisp at: ''arith-ops'') with: ''>=''.
+    Lisp call: ''vec-push!'' with: (Lisp at: ''arith-ops'') with: ''=''.
+    Lisp call: ''vec-push!'' with: (Lisp at: ''arith-ops'') with: ''~=''.
+    Lisp call: ''vec-push!'' with: (Lisp at: ''arith-ops'') with: ''*''.
+    Lisp call: ''vec-push!'' with: (Lisp at: ''arith-ops'') with: ''==''.
+    Lisp at: ''special-sels'' put: (Lisp call: ''vec-new'').
+    Lisp call: ''vec-push!'' with: (Lisp at: ''special-sels'') with: ''at:''.
+    Lisp call: ''vec-push!'' with: (Lisp at: ''special-sels'') with: ''at:put:''.
+    Lisp call: ''vec-push!'' with: (Lisp at: ''special-sels'') with: ''size''.
+    Lisp call: ''vec-push!'' with: (Lisp at: ''special-sels'') with: ''basicAt:''.
+    Lisp call: ''vec-push!'' with: (Lisp at: ''special-sels'') with: ''basicAt:put:''.
+    Lisp call: ''vec-push!'' with: (Lisp at: ''special-sels'') with: ''basicSize''.
+    Lisp call: ''vec-push!'' with: (Lisp at: ''special-sels'') with: ''class''.
+    Lisp call: ''vec-push!'' with: (Lisp at: ''special-sels'') with: ''\\''.
+    Lisp call: ''vec-push!'' with: (Lisp at: ''special-sels'') with: ''//''.
+    Lisp call: ''vec-push!'' with: (Lisp at: ''special-sels'') with: ''bitAnd:''.
+    Lisp call: ''vec-push!'' with: (Lisp at: ''special-sels'') with: ''bitOr:''.
+    Lisp call: ''vec-push!'' with: (Lisp at: ''special-sels'') with: ''bitXor:''.
+    Lisp call: ''vec-push!'' with: (Lisp at: ''special-sels'') with: ''bitShift:''
+  ]
+  SysRtInit class >> init21Primtable [
+    <lisp: ''init@21-primtable''>
+    Lisp call: ''prim-table-init!''.
+    Lisp at: ''prim-group'' put: (Lisp call: ''xmalloc'' with: self primTableSize).
+    Lisp at: ''prim-direct'' put: (Lisp call: ''xmalloc'' with: self primTableSize).
+    Lisp call: ''prim-def!'' with: 1 with: ''smallIntegerAdd'' with: 0 with: 1.
+    Lisp call: ''prim-def!'' with: 2 with: ''smallIntegerSub'' with: 0 with: 1.
+    Lisp call: ''prim-def!'' with: 3 with: ''smallIntegerMul'' with: 0 with: 1.
+    Lisp call: ''prim-def!'' with: 4 with: ''smallIntegerFloorDiv'' with: 0 with: 1.
+    Lisp call: ''prim-def!'' with: 5 with: ''smallIntegerRem'' with: 0 with: 1.
+    Lisp call: ''prim-def!'' with: 6 with: ''smallIntegerLt'' with: 0 with: 1.
+    Lisp call: ''prim-def!'' with: 7 with: ''smallIntegerGt'' with: 0 with: 1.
+    Lisp call: ''prim-def!'' with: 8 with: ''smallIntegerLe'' with: 0 with: 1.
+    Lisp call: ''prim-def!'' with: 9 with: ''smallIntegerGe'' with: 0 with: 1.
+    Lisp call: ''prim-def!'' with: 10 with: ''smallIntegerEq'' with: 0 with: 1.
+    Lisp call: ''prim-def!'' with: 11 with: ''smallIntegerNe'' with: 0 with: 1.
+    Lisp call: ''prim-def!'' with: 12 with: ''smallIntegerBitAnd'' with: 0 with: 1.
+    Lisp call: ''prim-def!'' with: 13 with: ''smallIntegerBitOr'' with: 0 with: 1.
+    Lisp call: ''prim-def!'' with: 14 with: ''smallIntegerBitXor'' with: 0 with: 1.
+    Lisp call: ''prim-def!'' with: 15 with: ''smallIntegerBitShift'' with: 0 with: 1.
+    Lisp call: ''prim-def!'' with: 16 with: ''smallIntegerQuo'' with: 0 with: 1.
+    Lisp call: ''prim-def!'' with: 20 with: ''objectIdentical'' with: 0 with: 1.
+    Lisp call: ''prim-def!'' with: 21 with: ''objectClass'' with: 0 with: 1.
+    Lisp call: ''prim-def!'' with: 22 with: ''objectBasicSize'' with: 0 with: 1.
+    Lisp call: ''prim-def!'' with: 23 with: ''objectBasicAt'' with: 0 with: 1.
+    Lisp call: ''prim-def!'' with: 24 with: ''objectBasicAtPut'' with: 0 with: 1.
+    Lisp call: ''prim-def!'' with: 27 with: ''objectPerform'' with: 0 with: 1.
+    Lisp call: ''prim-def!'' with: 28 with: ''objectPerformWith'' with: 0 with: 1.
+    Lisp call: ''prim-def!'' with: 29 with: ''objectPerformWithWith'' with: 0 with: 1.
+    Lisp call: ''prim-def!'' with: 30 with: ''stringHash'' with: 0 with: 2.
+    Lisp call: ''prim-def!'' with: 31 with: ''stringEq'' with: 0 with: 2.
+    Lisp call: ''prim-def!'' with: 34 with: ''stringAsSymbol'' with: 0 with: 2.
+    Lisp call: ''prim-def!'' with: 35 with: ''symbolAsString'' with: 0 with: 2.
+    Lisp call: ''prim-def!'' with: 40 with: ''classBasicNew'' with: 0 with: 1.
+    Lisp call: ''prim-def!'' with: 41 with: ''classBasicNewSized'' with: 0 with: 1.
+    Lisp call: ''prim-def!'' with: 50 with: ''objectPutChar'' with: 1 with: 1.
+    Lisp call: ''prim-def!'' with: 51 with: ''objectPrintInt'' with: 1 with: 1.
+    Lisp call: ''prim-def!'' with: 52 with: ''objectPutString'' with: 1 with: 2.
+    Lisp call: ''prim-def!'' with: 60 with: ''characterValue'' with: 0 with: 2.
+    Lisp call: ''prim-def!'' with: 71 with: ''classSuperclass'' with: 0 with: 2.
+    Lisp call: ''prim-def!'' with: 72 with: ''className'' with: 0 with: 2.
+    Lisp call: ''prim-def!'' with: 73 with: ''metaclassSoleInstance'' with: 0 with: 2.
+    Lisp call: ''prim-def!'' with: 74 with: ''behaviorSubclassMirror'' with: 3 with: 2.
+    Lisp call: ''prim-def!'' with: 75 with: ''classCanUnderstand'' with: 0 with: 2.
+    Lisp call: ''prim-def!'' with: 77 with: ''behaviorAddInstVarNamesMirror'' with: 3 with: 2.
+    Lisp call: ''prim-def!'' with: 80 with: ''systemDictionaryAtPut'' with: 2 with: 2.
+    Lisp call: ''prim-def!'' with: 81 with: ''systemDictionaryAt'' with: 2 with: 2.
+    Lisp call: ''prim-def!'' with: 82 with: ''systemDictionaryIncludesKey'' with: 2 with: 2.
+    Lisp call: ''prim-def!'' with: 90 with: ''objectError'' with: 0 with: 2.
+    Lisp call: ''prim-def!'' with: 91 with: ''objectDnu'' with: 0 with: 2.
+    Lisp call: ''prim-def!'' with: 92 with: ''objectBacktrace'' with: 0 with: 2.
+    Lisp call: ''prim-def!'' with: 93 with: ''systemDictionaryGcAtOnce'' with: 0 with: 2.
+    Lisp call: ''prim-def!'' with: 95 with: ''objectShallowCopy'' with: 0 with: 2.
+    Lisp call: ''prim-def!'' with: 96 with: ''largePositiveIntegerBytesFromToWith'' with: 0 with: 2.
+    Lisp call: ''prim-def!'' with: 97 with: ''objectIdentityHash'' with: 0 with: 2.
+    Lisp call: ''prim-def!'' with: 100 with: ''blockValue0'' with: 0 with: 0.
+    Lisp call: ''prim-def!'' with: 101 with: ''blockValue1'' with: 0 with: 0.
+    Lisp call: ''prim-def!'' with: 102 with: ''blockValue2'' with: 0 with: 0.
+    Lisp call: ''prim-def!'' with: 103 with: ''blockValue3'' with: 0 with: 0.
+    Lisp call: ''prim-def!'' with: 104 with: ''blockValue4'' with: 0 with: 0.
+    Lisp call: ''prim-def!'' with: 110 with: ''blockClosureNewProcess'' with: 0 with: 3.
+    Lisp call: ''prim-def!'' with: 111 with: ''processResume'' with: 0 with: 3.
+    Lisp call: ''prim-def!'' with: 112 with: ''processSuspend'' with: 0 with: 3.
+    Lisp call: ''prim-def!'' with: 113 with: ''processTerminate'' with: 0 with: 3.
+    Lisp call: ''prim-def!'' with: 115 with: ''processPriority'' with: 0 with: 3.
+    Lisp call: ''prim-def!'' with: 116 with: ''processSchedulerYield'' with: 0 with: 3.
+    Lisp call: ''prim-def!'' with: 117 with: ''processSchedulerActiveProcess'' with: 0 with: 3.
+    Lisp call: ''prim-def!'' with: 118 with: ''semaphoreSignal'' with: 0 with: 3.
+    Lisp call: ''prim-def!'' with: 119 with: ''semaphoreWait'' with: 0 with: 3.
+    Lisp call: ''prim-def!'' with: 120 with: ''blockClosureOnDoHandler'' with: 0 with: 0.
+    Lisp call: ''prim-def!'' with: 122 with: ''contextUnwindValue'' with: 0 with: 3.
+    Lisp call: ''prim-def!'' with: 123 with: ''blockClosureEnsure'' with: 0 with: 0.
+    Lisp call: ''prim-def!'' with: 124 with: ''blockClosureIfCurtailed'' with: 0 with: 0.
+    Lisp call: ''prim-def!'' with: 125 with: ''objectContext'' with: 0 with: 3.
+    Lisp call: ''prim-def!'' with: 126 with: ''contextReturnValue'' with: 0 with: 3.
+    Lisp call: ''prim-def!'' with: 130 with: ''terminalReadEvent'' with: 7 with: 3.
+    Lisp call: ''prim-def!'' with: 131 with: ''terminalFlush'' with: 7 with: 3.
+    Lisp call: ''prim-def!'' with: 132 with: ''terminalSizeCode'' with: 7 with: 3.
+    Lisp call: ''prim-def!'' with: 133 with: ''systemDictionaryGlobalNames'' with: 2 with: 3.
+    Lisp call: ''prim-def!'' with: 134 with: ''fsSys'' with: 6 with: 3.
+    Lisp call: ''prim-def!'' with: 135 with: ''fsFetch'' with: 0 with: 3.
+    Lisp call: ''prim-def!'' with: 136 with: ''objectFail'' with: 0 with: 3.
+    Lisp call: ''prim-def!'' with: 140 with: ''compilerCompileFor'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 141 with: ''compiledMethodValueWithReceiver'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 142 with: ''behaviorRemoveSelectorMirror'' with: 3 with: 4.
+    Lisp call: ''prim-def!'' with: 143 with: ''behaviorCompileMirror'' with: 3 with: 4.
+    Lisp call: ''prim-def!'' with: 144 with: ''objectInstVarAt'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 145 with: ''objectInstVarAtPut'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 146 with: ''objectInstSize'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 148 with: ''systemDictionaryAllClasses'' with: 2 with: 4.
+    Lisp call: ''prim-def!'' with: 149 with: ''systemDictionaryClassGeneration'' with: 2 with: 4.
+    Lisp call: ''prim-def!'' with: 150 with: ''arrayFromToPut'' with: 0 with: 5.
+    Lisp call: ''prim-def!'' with: 151 with: ''screenTextAttrClip'' with: 0 with: 5.
+    Lisp call: ''prim-def!'' with: 152 with: ''screenRender'' with: 0 with: 5.
+    Lisp call: ''prim-def!'' with: 153 with: ''screenFillValue'' with: 0 with: 5.
+    Lisp call: ''prim-def!'' with: 154 with: ''screenLinesFromWidth'' with: 0 with: 5.
+    Lisp call: ''prim-def!'' with: 155 with: ''stringColumnsUpTo'' with: 0 with: 5.
+    Lisp call: ''prim-def!'' with: 156 with: ''stringByteIndexOfColumn'' with: 0 with: 5.
+    Lisp call: ''prim-def!'' with: 157 with: ''stringCompare'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 158 with: ''systemDictionaryInterruptEnable'' with: 7 with: 6.
+    Lisp call: ''prim-def!'' with: 159 with: ''objectAtomicMask'' with: 0 with: 6.
+    Lisp call: ''prim-def!'' with: 160 with: ''systemDictionaryInterruptKey'' with: 7 with: 6.
+    Lisp call: ''prim-def!'' with: 161 with: ''systemDictionaryRaise'' with: 7 with: 6.
+    Lisp call: ''prim-def!'' with: 162 with: ''userInterruptInterrupted'' with: 7 with: 6.
+    Lisp call: ''prim-def!'' with: 163 with: ''systemExitQuit'' with: 7 with: 6.
+    Lisp call: ''prim-def!'' with: 164 with: ''processSchedulerTimeSlice'' with: 7 with: 3.
+    Lisp call: ''prim-def!'' with: 165 with: ''processSchedulerIdle'' with: 7 with: 3.
+    Lisp call: ''prim-def!'' with: 166 with: ''delaySchedule'' with: 0 with: 3.
+    Lisp call: ''prim-def!'' with: 167 with: ''delayClock'' with: 0 with: 3.
+    Lisp call: ''prim-def!'' with: 168 with: ''processPrepareTermination'' with: 0 with: 3.
+    Lisp call: ''prim-def!'' with: 169 with: ''fsSysDir'' with: 6 with: 3.
+    Lisp call: ''prim-def!'' with: 170 with: ''stringNormalizePath'' with: 0 with: 3.
+    Lisp call: ''prim-def!'' with: 171 with: ''processInject'' with: 4 with: 3.
+    Lisp call: ''prim-def!'' with: 172 with: ''terminalInputReady'' with: 0 with: 3.
+    Lisp call: ''prim-def!'' with: 173 with: ''terminalWaitInput'' with: 7 with: 3.
+    Lisp call: ''prim-def!'' with: 174 with: ''processSchedulerMainProcess'' with: 0 with: 3.
+    Lisp call: ''prim-def!'' with: 175 with: ''terminalWakeInput'' with: 7 with: 3.
+    Lisp call: ''prim-def!'' with: 176 with: ''contextRestart'' with: 4 with: 4.
+    Lisp call: ''prim-def!'' with: 177 with: ''fsSysDirEnv'' with: 6 with: 3.
+    Lisp call: ''prim-def!'' with: 178 with: ''stringIndexOfSubstringStartingAt'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 179 with: ''highlighterScanState'' with: 0 with: 5.
+    Lisp call: ''prim-def!'' with: 180 with: ''screenRecolorLineAttrs'' with: 0 with: 5.
+    Lisp call: ''prim-def!'' with: 181 with: ''modelEnvironmentParse'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 182 with: ''modelEnvironmentParseMethod'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 183 with: ''modelClassMirrorCheckIvarsClassVars'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 184 with: ''behaviorOwnMethodAt'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 185 with: ''behaviorClassVariablesMirror'' with: 3 with: 4.
+    Lisp call: ''prim-def!'' with: 186 with: ''behaviorReshapeMirror'' with: 3 with: 4.
+    Lisp call: ''prim-def!'' with: 187 with: ''arrayBecomeForward'' with: 5 with: 4.
+    Lisp call: ''prim-def!'' with: 188 with: ''systemDictionaryRemoveKeyMirror'' with: 3 with: 4.
+    Lisp call: ''prim-def!'' with: 189 with: ''heapWalkerWalkLimit'' with: 5 with: 4.
+    Lisp call: ''prim-def!'' with: 190 with: ''processAllProcesses'' with: 4 with: 4.
+    Lisp call: ''prim-def!'' with: 200 with: ''changesParseCommands'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 205 with: ''systemDictionaryLoadSourceMirror'' with: 3 with: 7.
+    Lisp call: ''prim-def!'' with: 207 with: ''worldKernelSource'' with: 0 with: 7.
+    Lisp call: ''prim-def!'' with: 208 with: ''worldKernelNames'' with: 0 with: 7.
+    Lisp call: ''prim-def!'' with: 209 with: ''systemDictionaryIsInContainer'' with: 0 with: 7.
+    Lisp call: ''prim-def!'' with: 210 with: ''systemDictionaryLispMemory'' with: 0 with: 7.
+    Lisp call: ''prim-def!'' with: 211 with: ''worldBootTemplateWanted'' with: 0 with: 7.
+    Lisp call: ''prim-def!'' with: 212 with: ''stringIndexOfSubstringIgnoringCase'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 213 with: ''objectDbWatch'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 214 with: ''objectDbIsWatched'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 215 with: ''objectDBTakeDirty'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 216 with: ''objectDBDirtyCapacity'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 217 with: ''objectDBDirtyRaise'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 218 with: ''stringHexToBytes'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 219 with: ''dbCodecFillBytesAt'' with: 5 with: 4.
+    Lisp call: ''prim-def!'' with: 220 with: ''dbCodecRefsOfSlotsFormat'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 221 with: ''dbCodecEncodeIdSlots'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 222 with: ''dbCodecRefsInAtFields'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 223 with: ''integerPrintString'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 224 with: ''arrayBSearchCountInner'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 225 with: ''integerReadFromRadix'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 226 with: ''objectInstVarAtCompareAndSwapWith'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 227 with: ''objectBasicAtCompareAndSwapWith'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 228 with: ''objectInstVarAtSwap'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 229 with: ''objectBasicAtSwap'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 230 with: ''objectInstVarAtFetchAdd'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 231 with: ''objectBasicAtFetchAdd'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 233 with: ''stringSpanMaskFrom'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 234 with: ''stringCountFromTo'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 235 with: ''stringSymbolFromTo'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 237 with: ''stCompilerGlobalAtCreate'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 238 with: ''behaviorInstallSelectorMirror'' with: 3 with: 4.
+    Lisp call: ''prim-def!'' with: 240 with: ''stLoaderLoadErrorMessage'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 241 with: ''compilerUseSmalltalk'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 242 with: ''compiledMethodRunWithReceiver'' with: 3 with: 4.
+    Lisp call: ''prim-def!'' with: 243 with: ''stLoaderQuitting'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 244 with: ''compilerSourceLimit'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 245 with: ''lispEnvironmentQueryWith'' with: 8 with: 8.
+    Lisp call: ''prim-def!'' with: 250 with: ''stringSplitNul'' with: 0 with: 8.
+    Lisp call: ''prim-def!'' with: 251 with: ''stringStatFieldsAtNamed'' with: 0 with: 8.
+    Lisp call: ''prim-def!'' with: 252 with: ''stringUtf8Info'' with: 0 with: 5.
+    Lisp call: ''prim-def!'' with: 253 with: ''stringCodePoints'' with: 0 with: 5.
+    Lisp call: ''prim-def!'' with: 254 with: ''stringFromCodePoints'' with: 0 with: 5.
+    Lisp call: ''prim-def!'' with: 255 with: ''stringUtf8Case'' with: 0 with: 5.
+    Lisp call: ''prim-def!'' with: 256 with: ''characterUnicode'' with: 0 with: 5.
+    Lisp call: ''prim-def!'' with: 257 with: ''stringUtf8Reverse'' with: 0 with: 5.
+    Lisp call: ''prim-def!'' with: 258 with: ''stringByteIndexOfCodePoint'' with: 0 with: 5.
+    Lisp call: ''prim-def!'' with: 259 with: ''stringCodePointAt'' with: 0 with: 5.
+    Lisp call: ''prim-def!'' with: 260 with: ''characterEq'' with: 0 with: 5.
+    Lisp call: ''prim-def!'' with: 261 with: ''stringCharStepBy'' with: 0 with: 5.
+    Lisp call: ''prim-def!'' with: 262 with: ''stringCommonPrefix'' with: 0 with: 5.
+    Lisp call: ''prim-def!'' with: 263 with: ''stringCommonSuffix'' with: 0 with: 5.
+    Lisp call: ''prim-def!'' with: 264 with: ''stringNewlinesFromTo'' with: 0 with: 5.
+    Lisp call: ''prim-def!'' with: 265 with: ''systemDictionaryGcStats'' with: 0 with: 2.
+    Lisp call: ''prim-def!'' with: 266 with: ''systemDictionaryCompact'' with: 0 with: 2.
+    Lisp call: ''prim-def!'' with: 267 with: ''profilerStartCounts'' with: 8 with: 9.
+    Lisp call: ''prim-def!'' with: 268 with: ''profilerStop'' with: 8 with: 9.
+    Lisp call: ''prim-def!'' with: 269 with: ''profilerData'' with: 8 with: 9.
+    Lisp call: ''prim-def!'' with: 270 with: ''profilerIsRunning'' with: 8 with: 9.
+    Lisp call: ''prim-def!'' with: 271 with: ''screenBlitClip'' with: 0 with: 5.
+    Lisp call: ''prim-def!'' with: 272 with: ''vmWorldSpawn'' with: 9 with: 10.
+    Lisp call: ''prim-def!'' with: 273 with: ''vmWorldSendBytes'' with: 0 with: 10.
+    Lisp call: ''prim-def!'' with: 274 with: ''vmWorldReceive'' with: 0 with: 10.
+    Lisp call: ''prim-def!'' with: 275 with: ''vmWorldState'' with: 0 with: 10.
+    Lisp call: ''prim-def!'' with: 276 with: ''vmWorldKill'' with: 0 with: 10.
+    Lisp call: ''prim-def!'' with: 277 with: ''vmWorldFailure'' with: 0 with: 10.
+    Lisp call: ''prim-def!'' with: 278 with: ''vmWorldBudget'' with: 0 with: 10.
+    Lisp call: ''prim-def!'' with: 279 with: ''vmWorldSeal'' with: 9 with: 10.
+    Lisp call: ''prim-def!'' with: 280 with: ''vmWorldCompileRequest'' with: 9 with: 10.
+    Lisp call: ''prim-def!'' with: 281 with: ''vmWorldLispUsed'' with: 0 with: 10.
+    Lisp call: ''prim-def!'' with: 282 with: ''vmWorldDie'' with: 9 with: 10.
+    Lisp call: ''prim-def!'' with: 283 with: ''vmWorldBootSourcesSize'' with: 9 with: 10.
+    Lisp call: ''prim-def!'' with: 284 with: ''wireEncode'' with: 0 with: 10.
+    Lisp call: ''prim-def!'' with: 285 with: ''wireDecode'' with: 0 with: 10.
+    Lisp call: ''prim-def!'' with: 286 with: ''weakRefNew'' with: 0 with: 10.
+    Lisp call: ''prim-def!'' with: 287 with: ''weakRefGet'' with: 0 with: 10.
+    Lisp call: ''prim-def!'' with: 288 with: ''weakRefFree'' with: 0 with: 10.
+    Lisp call: ''prim-def!'' with: 289 with: ''weakRefFinalizer'' with: 0 with: 10.
+    Lisp call: ''prim-def!'' with: 290 with: ''weakRefClearedCount'' with: 0 with: 10.
+    Lisp call: ''prim-def!'' with: 291 with: ''vmWorldLinkWith'' with: 9 with: 10.
+    Lisp call: ''prim-def!'' with: 292 with: ''debugSessionStopBlock'' with: 0 with: 10.
+    Lisp call: ''prim-def!'' with: 293 with: ''debugSessionStepContextFloor'' with: 0 with: 10.
+    Lisp call: ''prim-def!'' with: 294 with: ''debugSessionRunToMethodFloor'' with: 0 with: 10.
+    Lisp call: ''prim-def!'' with: 295 with: ''debugSessionStopContext'' with: 0 with: 10.
+    Lisp call: ''prim-def!'' with: 296 with: ''debugSessionStepOff'' with: 0 with: 10.
+    Lisp call: ''prim-def!'' with: 297 with: ''arrayAllStringsMax'' with: 0 with: 10.
+    Lisp call: ''prim-def!'' with: 298 with: ''arrayBecome'' with: 5 with: 4.
+    Lisp call: ''prim-def!'' with: 299 with: ''systemOrganizerTakeLoaded'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 300 with: ''vmWorldVmOpArgs'' with: 9 with: 10.
+    Lisp call: ''prim-def!'' with: 301 with: ''compiledMethodVerifyIn'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 302 with: ''objectIsReadOnlyObject'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 303 with: ''structureMirrorSystem'' with: 10 with: 4.
+    Lisp call: ''prim-def!'' with: 304 with: ''structureMirrorAttenuateTo'' with: 10 with: 4.
+    Lisp call: ''prim-def!'' with: 305 with: ''structureMirrorRevoke'' with: 10 with: 4.
+    Lisp call: ''prim-def!'' with: 306 with: ''structureMirrorAllows'' with: 3 with: 4.
+    Lisp call: ''prim-def!'' with: 307 with: ''structureMirrorUnsafeAtOfPut'' with: 10 with: 4.
+    Lisp call: ''prim-def!'' with: 308 with: ''structureMirrorUnsafeWriteCount'' with: 10 with: 4.
+    Lisp call: ''prim-def!'' with: 309 with: ''processSetVat'' with: 0 with: 3.
+    Lisp call: ''prim-def!'' with: 310 with: ''vatSymbolsImports'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 311 with: ''vatSymbolsIntern'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 312 with: ''vatSetSymbols'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 313 with: ''symbolGlobalNamed'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 314 with: ''behaviorPrivateSubclassMirror'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 315 with: ''processAllocBudget'' with: 0 with: 3.
+    Lisp call: ''prim-def!'' with: 316 with: ''processAllocatedBytes'' with: 0 with: 3.
+    Lisp call: ''prim-def!'' with: 317 with: ''vatRetained'' with: 10 with: 4.
+    Lisp call: ''prim-def!'' with: 318 with: ''vatDenialLog'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 319 with: ''capabilitySystem'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 320 with: ''floatAdd'' with: 0 with: 11.
+    Lisp call: ''prim-def!'' with: 321 with: ''floatSub'' with: 0 with: 11.
+    Lisp call: ''prim-def!'' with: 322 with: ''floatMul'' with: 0 with: 11.
+    Lisp call: ''prim-def!'' with: 323 with: ''floatDiv'' with: 0 with: 11.
+    Lisp call: ''prim-def!'' with: 324 with: ''floatLt'' with: 0 with: 11.
+    Lisp call: ''prim-def!'' with: 325 with: ''floatGt'' with: 0 with: 11.
+    Lisp call: ''prim-def!'' with: 326 with: ''floatLe'' with: 0 with: 11.
+    Lisp call: ''prim-def!'' with: 327 with: ''floatGe'' with: 0 with: 11.
+    Lisp call: ''prim-def!'' with: 328 with: ''floatEq'' with: 0 with: 11.
+    Lisp call: ''prim-def!'' with: 329 with: ''floatNe'' with: 0 with: 11.
+    Lisp call: ''prim-def!'' with: 330 with: ''floatTruncated'' with: 0 with: 11.
+    Lisp call: ''prim-def!'' with: 331 with: ''integerAsFloat'' with: 0 with: 11.
+    Lisp call: ''prim-def!'' with: 332 with: ''floatPrintString'' with: 0 with: 11.
+    Lisp call: ''prim-def!'' with: 333 with: ''floatMath'' with: 0 with: 11.
+    Lisp call: ''prim-def!'' with: 334 with: ''floatReadFrom'' with: 0 with: 11.
+    Lisp call: ''prim-def!'' with: 335 with: ''floatBinWith'' with: 0 with: 11.
+    Lisp call: ''prim-def!'' with: 336 with: ''floatHash'' with: 0 with: 11.
+    Lisp call: ''prim-def!'' with: 337 with: ''integerDigitAddNegative'' with: 0 with: 11.
+    Lisp call: ''prim-def!'' with: 338 with: ''integerDigitSubtractNegative'' with: 0 with: 11.
+    Lisp call: ''prim-def!'' with: 339 with: ''integerDigitMultiplyNegative'' with: 0 with: 11.
+    Lisp call: ''prim-def!'' with: 340 with: ''integerDigitDivideNegative'' with: 0 with: 11.
+    Lisp call: ''prim-def!'' with: 341 with: ''integerDigitCompare'' with: 0 with: 11.
+    Lisp call: ''prim-def!'' with: 342 with: ''capabilityAttenuate'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 343 with: ''capabilityRevoke'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 344 with: ''capabilityMask'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 345 with: ''capabilityGrant'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 346 with: ''compiledMethodMarkVatCode'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 347 with: ''compiledMethodIsVatCode'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 348 with: ''capabilityGranted'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 349 with: ''systemDictionaryGcStep'' with: 0 with: 2.
+    Lisp call: ''prim-def!'' with: 350 with: ''primitiveInfo'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 351 with: ''portCellDispatch'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 352 with: ''portCellPush'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 353 with: ''portCellPop'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 354 with: ''portCellCurrent'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 355 with: ''compiledMethodSendProfile'' with: 8 with: 4.
+    Lisp call: ''prim-def!'' with: 356 with: ''structureMirrorLinkOptimized'' with: 10 with: 4.
+    Lisp call: ''prim-def!'' with: 357 with: ''compiledMethodOptimizedVersion'' with: 3 with: 4.
+    Lisp call: ''prim-def!'' with: 358 with: ''structureMirrorDeoptimize'' with: 10 with: 4.
+    Lisp call: ''prim-def!'' with: 359 with: ''structureMirrorOptimizerControl'' with: 10 with: 4.
+    Lisp call: ''prim-def!'' with: 360 with: ''imageInstall'' with: 10 with: 4.
+    Lisp call: ''prim-def!'' with: 361 with: ''proxyNew'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 362 with: ''proxyTargetOf'' with: 0 with: 4.
+    Lisp call: ''prim-def!'' with: 363 with: ''proxyHandlerOf'' with: 10 with: 4.
+    Lisp call: ''prim-def!'' with: 364 with: ''bytesWord64At'' with: 0 with: 2.
+    Lisp call: ''prim-def!'' with: 365 with: ''bytesWord64AtPut'' with: 0 with: 2.
+    Lisp call: ''prim-fast!'' with: 1.
+    Lisp call: ''prim-fast!'' with: 2.
+    Lisp call: ''prim-fast!'' with: 3.
+    Lisp call: ''prim-fast!'' with: 6.
+    Lisp call: ''prim-fast!'' with: 7.
+    Lisp call: ''prim-fast!'' with: 8.
+    Lisp call: ''prim-fast!'' with: 9.
+    Lisp call: ''prim-fast!'' with: 10.
+    Lisp call: ''prim-fast!'' with: 11.
+    Lisp call: ''prim-fast!'' with: 20.
+    Lisp call: ''prim-retire!'' with: 232 with: ''stScannerLispTokens''.
+    Lisp call: ''prim-retire!'' with: 236 with: ''stParserLispDumpKindFlags''.
+    Lisp call: ''prim-retire!'' with: 239 with: ''stCompilerLispCompileIn''.
+    Lisp call: ''prim-retire!'' with: 247 with: ''lispLocalDebuggeeOpenNameHeap''.
+    Lisp call: ''prim-retire!'' with: 248 with: ''lispLocalDebuggeeCommandText''.
+    Lisp call: ''prim-retire!'' with: 249 with: ''lispLocalDebuggeeClose''.
+    Lisp call: ''prim-retire!'' with: 246 with: ''lispEnvironmentCompileNameLine''
+  ]
+  SysRtInit class >> init22Verify [
+    <lisp: ''init@22-verify''>
+    Lisp at: ''vf-msg'' put: ''''.
+    Lisp at: ''vf-chain'' put: (Lisp call: ''xmalloc'' with: 8 * self vfChainMax)
+  ]
+  SysRtInit class >> init30Interp [
+    <lisp: ''init@30-interp''>
+    Lisp at: ''ctx-free'' put: (Lisp call: ''xmalloc'' with: 8 * self ctxFreeMax).
+    Memory fill: (Lisp at: ''ctx-free'') words: self ctxFreeMax with: 0.
+    Lisp at: ''sp-cache'' put: (Lisp call: ''xmalloc'' with: 64 * self spCacheSize).
+    Memory fill: (Lisp at: ''sp-cache'') words: 8 * self spCacheSize with: 0.
+    Lisp call: ''op-table-init!''
+  ]
+  SysRtInit class >> init31Stjit [
+    <lisp: ''init@31-stjit''>
+    Lisp call: ''stjit-trap-init!''.
+    Memory at: (Lisp at: ''op-table'') + (self stjitOp * 8) put: (Lisp addressOf: ''op-h-jit'')
+  ]
+  SysRtInit class >> init32Optimized [
+    <lisp: ''init@32-optimized''>
+    Lisp at: ''opt-dead-trap'' put: (Lisp call: ''xmalloc'' with: 65536).
+    Memory fill: (Lisp at: ''opt-dead-trap'') words: 8192 with: -144680345676153347.
+    Memory at: (Lisp at: ''op-table'') + (self optDeadOp * 8) put: (Lisp addressOf: ''op-h-opt-dead'').
+    Lisp at: ''opt-deopt-ctxs'' put: (Lisp call: ''xmalloc'' with: 8 * 64)
+  ]
+  SysRtInit class >> init47Reflect [
+    <lisp: ''init@47-reflect''>
+    Lisp at: ''s-changes'' put: (Lisp call: ''intern'' with: ''Changes'').
+    Lisp at: ''s-arrow'' put: (Lisp call: ''intern'' with: ''->'')
+  ]
+  SysRtInit class >> init49Irq [
+    <lisp: ''init@49-irq''>
+    Lisp call: ''prim-dispatch-init!''
+  ]
+  SysRtInit class >> init56Lispmirror [
+    <lisp: ''init@56-lispmirror''>
+    Lisp at: ''lm-type-names'' put: ''i8 u8 i16 u16 i32 u32 i64''.
+    Lisp at: ''split-nul-byte'' put: (Lisp call: ''xmalloc'' with: 8).
+    Memory fill: (Lisp at: ''split-nul-byte'') words: 1 with: 0.
+    Lisp at: ''stat-at'' put: (Lisp call: ''xmalloc'' with: 8 * 10).
+    Lisp at: ''stat-len'' put: (Lisp call: ''xmalloc'' with: 8 * 10)
+  ]
+  SysRtInit class >> init59Step [
+    <lisp: ''init@59-step''>
+    Lisp at: ''step-trap'' put: (Lisp call: ''xmalloc'' with: 65536).
+    Memory fill: (Lisp at: ''step-trap'') words: 8192 with: -72340172838076674.
+    Memory at: (Lisp at: ''op-table'') + (self stepOp * 8) put: (Lisp addressOf: ''op-h-step'')
+  ]
+  SysRtInit class >> init88Image [
+    <lisp: ''init@88-image''>
+    Lisp at: ''image-root-names'' put: ''st-nil st-true st-false cls-object cls-class cls-metaclass cls-undefined cls-boolean cls-true cls-false cls-smallint cls-float cls-smallfloat cls-boxedfloat cls-lpi cls-lni cls-array cls-string cls-symbol cls-bytearray cls-method cls-context cls-block cls-assoc cls-character cls-process cls-smirror cls-vatsyms cls-vat st-smirror cls-capa cls-pcell st-capa st-chartab st-globals ip-ctx prim-method st-result st-procs st-ready weak-sem low-space-sem step-proc step-ctx step-home step-target step-last step-block step-stop-ctx ip-proc st-irq-rcv st-irq-method st-idle-proc st-inject-method st-input-sem st-sys-early st-dirty prof-objs stjit-profiles opt-entries opt-queue opt-sem opt-map-class cls-proxy proxy-sels''.
+    Lisp at: ''image-transient-roots'' put: ''ip-ctx prim-method st-result step-proc step-ctx step-home step-target step-last step-block step-stop-ctx ip-proc st-sys-early st-dirty prof-objs stjit-profiles opt-entries opt-queue opt-map-class proxy-sels''.
+    Lisp at: ''image-contract-classes'' put: ''Object Behavior Class Metaclass UndefinedObject Boolean True False Magnitude Number Integer SmallInteger Float SmallFloat64 BoxedFloat64 LargePositiveInteger LargeNegativeInteger Collection SequenceableCollection ArrayedCollection Array String Symbol ByteArray CompiledMethod Context BlockClosure Association Character Process Semaphore Message Screen Rect''.
+    Lisp at: ''image-required-roots'' put: ''st-nil st-true st-false cls-object cls-class cls-metaclass cls-undefined cls-boolean cls-true cls-false cls-smallint cls-float cls-smallfloat cls-boxedfloat cls-lpi cls-lni cls-array cls-string cls-symbol cls-bytearray cls-method cls-context cls-block cls-assoc cls-character st-chartab st-globals''
+  ]
+  SysRtInit class >> primTableSize [ <constant> ^512 ]
+  SysRtInit class >> stepOp [ <constant> ^254 ]
+  SysRtInit class >> ctxFreeMax [ <constant> ^64 ]
+  SysRtInit class >> vfChainMax [ <constant> ^64 ]
+  SysRtInit class >> probeCap [ <constant> ^4096 ]
+  SysRtInit class >> gcPauseKinds [ <constant> ^7 ]
+  SysRtInit class >> spCacheSize [ <constant> ^256 ]
+  SysRtInit class >> optDeadOp [ <constant> ^253 ]
+  SysRtInit class >> probeWidth [ <constant> ^5 ]
+  SysRtInit class >> stjitOp [ <constant> ^255 ]
+]' ]
+  "globales du runtime avec leur valeur initiale (0 : calculée par la fonction d initialisation de son
+   fichier), structures (nom, champs) et fonctions d initialisation dans l ordre : écrites en tête de
+   l objet (sysobj 2, étape 10h-5b) ; une ligne par élément"
+  SysRuntime class >> globalsSource [ ^'global heap-ptr 0
+global mfree-heads 0
+global mfree-bytes 0
+global cur-region 0
+global region-chunk 65536
+struct vec data len cap
+struct sbuf data len cap
+struct htab keys vals cap count mode hashes
+global hash-last 0
+global symtab 0
+global dbg-op-fetch 21
+global dbg-op-info 61
+global dbg-op-code-read 62
+global dbg-op-code-size 63
+struct dbg-file name text len
+struct dbg-fn name entry end params locals file line end-line inlined folded
+struct dbg-global name addr flags
+struct dbg-field name offset kind type
+struct dbg-struct name size align file line fields
+global dbg-ready 0
+global dbg-buf 0
+global dbg-pos 0
+global dbg-files 0
+global dbg-fns 0
+global dbg-lines 0
+global dbg-globals 0
+global dbg-structs 0
+global dbg-out 0
+global dbg-code 0
+global dbg-code-cap 0
+global dbg-arg 0
+global dbg-mnemonics-text 0
+global dbg-operand-kinds 0
+global dbg-mnemonics 0
+global dbg-op-code-append 64
+global dbg-op-code-patch 65
+global dbg-op-lisp-compile 66
+global dbg-op-len 20
+global dbg-compile-message 0
+global dbg-compiler 0
+global dbg-eval-ok 0
+struct dbg-trace name source count verbose entry file line
+global dbg-traces 0
+global dbg-in-trace 0
+global dbg-never 0
+global fmt-ptr 0
+global fmt-bytes 1
+global fmt-words 2
+global next-oid 1
+global float-low-mask 9007199254740991
+global om-base 0
+global om-free 0
+global om-limit 0
+global om-other 0
+global om-size 0
+global om-mark 0
+global gc-count 0
+global gc-time-total 0
+global gc-time-max 0
+global gc-time-last 0
+global gc-bytes-total 0
+global gc-live-last 0
+global gc-free 0
+global gc-scan 0
+global st-roots 0
+global st-nil 0
+global st-true 0
+global st-false 0
+global cls-object 0
+global cls-class 0
+global cls-metaclass 0
+global cls-undefined 0
+global cls-boolean 0
+global cls-true 0
+global cls-false 0
+global cls-smallint 0
+global cls-float 0
+global cls-smallfloat 0
+global cls-boxedfloat 0
+global cls-array 0
+global cls-string 0
+global cls-symbol 0
+global cls-bytearray 0
+global cls-method 0
+global cls-context 0
+global cls-block 0
+global cls-assoc 0
+global cls-character 0
+global st-chartab 0
+global st-globals 0
+global glob-index 0
+global glob-count 0
+global st-result 0
+global st-compiler 0
+global st-procs 0
+global ip-proc 0
+global meta-watched 64
+global st-dirty 0
+global st-dirty-count 0
+global st-dirty-overflow 0
+global st-dirty-raise 0
+global db-vector 9
+global cls-super 0
+global cls-methods 1
+global cls-format 2
+global cls-fixed 3
+global cls-name 4
+global cls-this 5
+global cls-ivars 6
+global cls-cvars 7
+global cls-mcount 8
+global cls-slots 9
+global class-private 0
+global sym-table 0
+global glob-names 0
+global mc-size 2048
+global mc-data 0
+global mc-epoch 1
+global class-gen 0
+global om-preset-base 0
+global om-preset-other 0
+global om-preset-mc 0
+global prim-method 0
+global gc-moves 0
+global meta-replaced 32
+global meta-mark 16
+global fmt-free 3
+global fwd-live 0
+global fwd-count 0
+global fwd-cycle-base 0
+global mn-fix 0
+global sth-base 0
+global sth-end 0
+global sth-max 0
+global gc-heap-initial 0
+global gc-goal-factor 4
+global gc-grows 0
+global fl-nbins 40
+global fl-bins 0
+global fl-total 0
+global ol-free 0
+global ol-limit 0
+global region-min 65536
+global gc-reserve 0
+global gc-want 0
+global gc-stack 0
+global nur-lo 0
+global nur-hi 0
+global eden-base 0
+global eden-end 0
+global surv-a 0
+global surv-b 0
+global surv-size 0
+global surv-from 0
+global surv-free 0
+global gc-young-size 0
+global young-max 0
+global gc-verify 0
+global rs-bits 0
+global rs-data 0
+global rs-cap 0
+global rs-len 0
+global rs-overflow 0
+global ct-base 0
+global ct-len 0
+global ct-min 256
+global gc-phase 0
+global gc-marking 0
+global sw-pos 0
+global sw-run 0
+global gc-trigger 0
+global gc-mark-budget 20000
+global gc-sweep-budget 4194304
+global gc-cycles 0
+global gc-eager 0
+global gc-remark-max 0
+global gc-minor-count 0
+global gc-minor-total 0
+global gc-minor-max 0
+global gc-promoted-total 0
+global gc-compactions 0
+global gc-alloc-acc 0
+global mc-young 0
+global perm-hi 0
+global perm-cards 0
+global perm-first 0
+global perm-ncards 0
+global gc-perm-pos -1
+global by-vec 0
+global by-n 0
+global by-bytes 0
+global by-freed 0
+global by-threshold 0
+global by-kept 0
+global ctx-touched 0
+global ctx-old 0
+global mn-tenure 0
+global mn-to 0
+global mn-to-free 0
+global mn-to-end 0
+global mn-promoted 0
+global mn-moved 0
+global mn-young 0
+global mn-from-end 0
+global gc-pause-kinds 7
+global gc-pause-max 0
+global gc-rs-max 0
+global gc-pt-minor 0
+global gc-pt-remark 0
+global gc-pt-full 0
+global gc-pt-compact 0
+global gc-mark-chunk 4096
+global hp-next 0
+global gc-sym-pos -1
+global gc-freed-cycle 0
+global gc-freed-last 0
+global low-space-sem 0
+global low-space-due 0
+global low-space-pct 0
+global low-space-level 0
+global low-space-signaled 0
+global runaway-t0 0
+global runaway-w0 0
+global runaway-a0 0
+global runaway-count 0
+global runaway-b0 0
+global gc-runaway-fatal 0
+global low-space-spare-on 1
+global low-space-spare-taken 0
+global gc-full-mark-budget 2500
+global gc-full-sweep-budget 524288
+global gc-full-steps-time 0
+global gc-fallback-work 0
+global gc-old-alloc 0
+global gc-pace-mark 0
+global gc-pace-room 1
+global gc-marked-cycle 0
+global gc-marked-last 0
+global weak-cells 0
+global weak-free 0
+global weak-cleared 0
+global weak-signal 0
+global weak-sem 0
+global cg-gaps 0
+global gc-t0 0
+global gc-work-total 0
+global vat-gcwork 12
+global gc-reserve-due 0
+global gc-reserve-spent 0
+global gc-bounded 0
+global gc-ensure-ok 1
+global gc-alloc-failed 0
+global gc-alloc-retries 0
+global gc-alloc-seq 0
+global gc-sb 0
+global probe-cap 4096
+global probe-width 5
+global probe-buf 0
+global probe-count 0
+global inv-no-profiler 1
+global inv-no-stepping 1
+global op-names 0
+global op-kinds 0
+global k-none 0
+global k-byte 1
+global k-pair 2
+global k-addr 3
+global op-push-self 0
+global op-push-nil 1
+global op-push-true 2
+global op-push-false 3
+global op-push-lit 4
+global op-push-temp 5
+global op-push-ivar 6
+global op-push-global 7
+global op-push-outer 8
+global op-store-temp 9
+global op-store-ivar 10
+global op-store-global 11
+global op-store-outer 12
+global op-pop 13
+global op-dup 14
+global op-send 15
+global op-super-send 16
+global op-return-top 17
+global op-return-self 18
+global op-block-return 19
+global op-jump 20
+global op-jump-false 21
+global op-jump-true 22
+global op-push-block 23
+global op-irq-return 24
+global op-discard-return 25
+global op-send-arith 26
+global op-return-home 27
+global op-send-special 28
+global op-test-class 29
+global op-push-ivar-of 30
+global op-store-ivar-of 31
+global op-push-context 32
+global op-int-arith 33
+global op-count 34
+global op-first-optimized 29
+global arith-ops 0
+global special-sels 0
+global m-nargs 0
+global m-ntemps 1
+global m-stack 2
+global m-lits 3
+global m-code 4
+global m-sel 5
+global m-owner 6
+global m-prim 7
+global m-source 8
+global m-lines 9
+global m-names 10
+global m-jit 11
+global m-size 12
+struct asm nargs ntemps code lits depth maxd lines names
+global prim-table-size 512
+global prim-names-tab 0
+global prim-genres-tab 0
+global prim-by-name 0
+global prim-group 0
+global prim-direct 0
+global prim-retired 0
+global meta-frozen 8
+global vf-msg 0
+global vf-cap 0
+global vf-depth 0
+global vf-start 0
+global vf-chain-max 64
+global vf-chain 0
+global vf-chain-n 0
+global cls-process 0
+global install-authority 1
+global vf-allow-optimized 0
+global meta-used 4
+global st-smirror 0
+global st-smirror-given 0
+global cls-smirror 0
+global smirror-unsafe-count 0
+global cls-vatsyms 0
+global cls-vat 0
+global rt-stack 0
+global rt-out 0
+global rt-bound 0
+global rt-phase 1
+global rt-cur 0
+global rt-lref 0
+global rt-seen 0
+global rt-mask 0
+global st-in-vat 0
+global vat-deny-counts 0
+global vat-deny-logging 0
+global st-capa 0
+global st-capa-given 0
+global cls-capa 0
+global capa-kind-never 10
+global capa-all-kinds 1022
+global meta-vatcode 128
+global proc-port 15
+global ports-used 0
+global pcell-marker 351
+global cls-pcell 0
+global c-sender 0
+global c-pc 1
+global c-sp 2
+global c-method 3
+global c-rcv 4
+global c-outer 5
+global c-fixed 6
+global ip-ctx 0
+global ip-pc 0
+global ip-sp 0
+global ip-code 0
+global ip-lits 0
+global meta-escaped 128
+global ctx-free-max 64
+global ctx-free 0
+global prim-block-value 100
+global quick-self -1
+global quick-getter -2
+global quick-setter -1000
+global quick-const -1000000
+global st-abort 0
+global repl-mode 0
+global run-done 0
+global run-result 0
+global run-epoch 0
+global sp-cache-size 256
+global sp-cache 0
+global op-table 0
+global run-break 0
+global op-hooked 0
+global stjit-default-threshold 10000
+global stjit-threshold 10000
+global stjit-op 255
+global stjit-trap 0
+global stjit-arena 0
+global stjit-orig 0
+global stjit-arena-mask 1048575
+global stjit-sites 0
+global stjit-max-bytes 1500
+global stjit-compiled 0
+global stjit-dump 0
+global stjit-emit 1
+global stjit-asm-diffs 0
+global stjit-asm-refused 0
+global stjit-failures 0
+global stjit-buf 0
+global stjit-text 0
+global stjit-args 0
+global stjit-strs 0
+global stjit-lits 0
+global stjit-depth 0
+global stjit-lead 0
+global stjit-cap 0
+global stjit-bs 0
+global stjit-be 0
+global stjit-bidx 0
+global stjit-rb 0
+global stjit-rs 0
+global stjit-re 0
+global stjit-base 0
+global stjit-code 0
+global ip-jit 0
+global stjit-nest 0
+global stjit-hint 1
+global stjit-max-nest 100
+global stjit-profiling 0
+global stjit-profiles 0
+global stjit-nprofiles 0
+global stjit-prof-index 0
+global stjit-site-pcs 0
+global stjit-prof-site 6
+global sk-mem 0
+global sk-self 1
+global sk-int 2
+global sk-nil 3
+global sk-true 4
+global sk-false 5
+global sk-lit 6
+global sk-temp 7
+global sk-ivar 8
+global sk-global 9
+global sk-reg 10
+global stjit-nregs 16
+global stjit-kind 0
+global stjit-arg 0
+global stjit-tlocal 0
+global stjit-sitex 0
+global stjit-tc 0
+global stjit-treads 0
+global stjit-ai -1
+global stjit-bi -1
+global stjit-nregions 0
+global stjit-structured 0
+global stjit-sfail 0
+global stjit-rh 0
+global stjit-rend 0
+global stjit-nloops 0
+global stjit-max-structured 800
+global stjit-fusedv 0
+global opt-entries 0
+global opt-nentries 0
+global opt-index 0
+global opt-live 0
+global opt-links-made 0
+global opt-links-undone 0
+global opt-dead-jit -1
+global opt-dead-op 253
+global opt-dead-trap 0
+global opt-map-class 0
+global opt-threshold 0
+global opt-countdown 0
+global opt-hits 0
+global opt-queue 0
+global opt-qn 0
+global opt-sem 0
+global opt-queued 0
+global opt-queue-max 64
+global opt-deopt-max-frames 64
+global opt-deopts 0
+global opt-deopt-ctxs 0
+global cls-proxy 0
+global proxy-target 0
+global proxy-handler 1
+global proxy-unwrap 2
+global proxy-sels 0
+global prim-unknown -7777
+global tmp-sb 0
+global proc-seq 0
+global proc-front 0
+global default-priority 4
+global st-ready 0
+global st-ready-n 0
+global st-idle-gc-done 0
+global st-sys-early 0
+global path-buf 0
+global path-buf-cap 0
+global st-inject-method 0
+global st-idle-proc 0
+global st-quantum 0
+global st-next-deadline 0
+global st-tick-period 0
+global st-slice-used 0
+global st-slice-due 0
+global tick-vector 30
+global timer-vector 31
+global timer-period 100000
+global st-input-sem 0
+global st-preempt-due 0
+global proc-vat 11
+global proc-alloc 12
+global proc-budget 13
+global proc-gcwork 14
+global quota-vector 7
+global alloc-mark 0
+global budgets-on 0
+global db-base 0
+global db-pos 0
+global db-lim 0
+global db-bad 0
+global db-kind 0
+global db-val 0
+global db-oid 0
+global db-sym 0
+global db-out 0
+global db-refs 0
+global db-refs-cap 0
+global db-nrefs 0
+global reshape-found 0
+global bec-proc 0
+global bec-sem 0
+global s-changes 0
+global s-arrow 0
+global atom-ok 0
+global int-digits 0
+global u8-next 0
+global scr-width 0
+global scr-height 1
+global scr-cells 2
+global scr-old 3
+global scr-cx 4
+global scr-cy 5
+global scr-con 6
+global scr-last 7
+global scr-sb 0
+global scr-cont 0
+global scr-cur -1
+global hl-out 0
+global irq-vectors 32
+global st-irq-rcv 0
+global st-irq-method 0
+global st-irq-mask 0
+global st-irq-pending 0
+global st-irq-key 0
+global st-interrupted 0
+global st-quit 0
+global ctrl-c-key 67108963
+global prim-max 512
+global prim-groups 0
+global fl-ok 1
+global fl-two62 0
+global fl-buf 0
+global cls-lpi 0
+global cls-lni 0
+global lg-max 32768
+global lg-cap 0
+global lg-a 0
+global lg-b 0
+global lg-r 0
+global lg-q 0
+global lg-qn 0
+global lg-rn 0
+global lg-pneg 0
+global lg-mul-work 30000
+global lg-div-work 20000
+global lg-print-max 512
+global lg-read-max 1200
+global st-boot-template 1
+global kernel-sources 0
+global kernel-recompile 0
+global kernel-object-only 0
+global kernel-load-rank 0
+global lm-sb 0
+global lm-type-names 0
+global lm-opcode-push 2
+global lm-opcode-call 74
+global lm-scan-chunk 65536
+global split-nul-byte 0
+global stat-at 0
+global stat-len 0
+global opst-on 0
+global opst-saved 0
+global opst-ops 0
+global opst-pairs 0
+global opst-prev 0
+global opst-total 0
+global opst-nsites 65536
+global opst-sites 0
+global opst-used 0
+global opst-lost 0
+global opst-arith-fast 0
+global opst-ret 0
+global opst-ret-base 0
+global opst-ret-same 0
+global opst-ret-old 0
+global opst-ret-keep 0
+global prof-on 0
+global prof-period 10000
+global prof-last 0
+global prof-samples 0
+global prof-total 0
+global prof-nodes 0
+global prof-nnodes 0
+global prof-max-nodes 200000
+global prof-objs 0
+global prof-nobjs 0
+global prof-index 0
+global prof-frames 0
+global prof-key-root -9
+global prof-key-main -6
+global run-level 0
+global run-outer 0
+global prof-counting 0
+global prof-edges 0
+global prof-ev 0
+global prof-nedges 0
+global prof-excl 0
+global prof-ovh 0
+global prof-emax 0
+global prof-last-alloc 0
+global prof-total-alloc 0
+global prof-gc-total 0
+global prof-key-gc-minor -1
+global prof-key-gc-full -2
+global prof-key-idle -7
+global prof-max-depth 5000
+global vmw-op-spawn 76
+global vmw-op-send 77
+global vmw-op-recv 78
+global vmw-op-state 79
+global vmw-op-kill 80
+global vmw-op-len 20
+global vmw-op-fetch 21
+global vmw-op-budget 81
+global vmw-sealed 0
+global vmw-num 0
+global vmw-child 0
+global vmw-out 0
+global vmw-booted 0
+global vmw-op-watch 82
+global vmw-lisp-mark 0
+global vmw-lisp-quota 0
+global vmw-reply 0
+global vmw-op-fresh 83
+global wire-buf 0
+global wire-sym-b 0
+global wd-base 0
+global wd-pos 0
+global wd-end 0
+global wd-count 0
+global wd-bytes 0
+global wd-ok 1
+global fuzz-map 0
+global fuzz-prev 0
+global fuzz-saved 0
+global step-op 254
+global step-trap 0
+global step-proc 0
+global step-mode 0
+global step-ctx 0
+global step-home 0
+global step-line 0
+global step-depth 0
+global step-floor 0
+global step-wait 0
+global step-arrive 0
+global step-target 0
+global step-target-line 0
+global step-entered 0
+global step-last 0
+global step-last-kind 0
+global step-block 0
+global step-stop-ctx 0
+global step-stops 0
+global t-ident 1
+global t-keyword 2
+global t-binary 3
+global t-string 5
+global t-symbol 6
+global t-error 23
+global tok-kind 0
+global lx-int-max 4611686018427387903
+global n-method 14
+global n-ivars 15
+global n-cvar 16
+global load-ok 1
+global load-capture 0
+global cat-loaded 0
+global load-unit 0
+global image-contract-version 6
+global image-root-names 0
+global image-transient-roots 0
+global image-contract-classes 0
+global image-contract-sb 0
+global image-required-roots 0
+global image-base 4096
+global image-bits 0
+global image-bits-n 0
+global image-root-sb 0
+global boot-op-load 58
+global boot-op-save 59
+global boot-op-item 60
+global boot-op-fetch 21
+global vmw-fresh-checked 0
+init init@stdlib
+init init@debug
+init init@15-gc
+init init@16-probes
+init init@20-bytecode
+init init@21-primtable
+init init@22-verify
+init init@30-interp
+init init@31-stjit
+init init@32-optimized
+init init@47-reflect
+init init@49-irq
+init init@56-lispmirror
+init init@59-step
+init init@88-image
+' ]
 ]
 "requires: Array Dictionary LispEnvironment Object SortedCollection String SysCompileError SysCompiler WriteStream"

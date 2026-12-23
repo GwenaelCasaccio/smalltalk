@@ -8,7 +8,10 @@
 //!
 //! Format, texte, une ligne par élément :
 //! ```text
-//! sysobj 1
+//! sysobj 2
+//! global GLOBALE-LISP VALEUR (en tête : globales du runtime, 0 si calculée par une initialisation)
+//! struct NOM CHAMP…        (structures du runtime)
+//! init NOM                 (fonctions d'initialisation des fichiers, dans l'ordre)
 //! module NOM
 //! source OCTETS            (puis le source du module, et un saut de ligne)
 //! global Module.Nom VALEUR
@@ -109,6 +112,13 @@ pub struct BootModule {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct BootObject {
     pub modules: Vec<BootModule>,
+    /// globales du runtime et leur valeur initiale (0 : calculée par une fonction d'initialisation),
+    /// en tête de l'objet (`sysobj 2`, étape 10h-5b)
+    pub runtime_globals: Vec<(String, i64)>,
+    /// structures du runtime : nom, champs
+    pub structs: Vec<(String, Vec<String>)>,
+    /// fonctions d'initialisation des fichiers du runtime, dans l'ordre
+    pub inits: Vec<String>,
 }
 
 /// Noms des opcodes dans `SysCompiler class >> opcodes` (`st/kernel/99-xsystemcompile.st`), dans
@@ -242,8 +252,8 @@ impl BootObject {
         };
         let err = |n: usize, m: &str| format!("objet de l'amorçage, ligne {n} : {m}");
         match next_line(&mut rest, &mut lineno).as_deref() {
-            Some("sysobj 1") => {}
-            _ => return Err(err(1, "en-tête « sysobj 1 » attendu")),
+            Some("sysobj 1") | Some("sysobj 2") => {}
+            _ => return Err(err(1, "en-tête « sysobj 1 » ou « sysobj 2 » attendu")),
         }
         let mut func: Option<BootFunction> = None;
         while let Some(line) = next_line(&mut rest, &mut lineno) {
@@ -296,12 +306,18 @@ impl BootObject {
                 "global" => {
                     let (name, v) = arg.split_once(' ').ok_or_else(|| err(n, "globale sans valeur"))?;
                     let v: i64 = v.parse().map_err(|_| err(n, "valeur illisible"))?;
-                    obj.modules
-                        .last_mut()
-                        .ok_or_else(|| err(n, "globale hors d'un module"))?
-                        .globals
-                        .push((name.to_string(), v));
+                    // avant le premier module : globale du runtime (en-tête de sysobj 2)
+                    match obj.modules.last_mut() {
+                        Some(m) => m.globals.push((name.to_string(), v)),
+                        None => obj.runtime_globals.push((name.to_string(), v)),
+                    }
                 }
+                "struct" if obj.modules.is_empty() => {
+                    let mut w = arg.split(' ').map(str::to_string);
+                    let name = w.next().filter(|s| !s.is_empty()).ok_or_else(|| err(n, "structure sans nom"))?;
+                    obj.structs.push((name, w.collect()));
+                }
+                "init" if obj.modules.is_empty() => obj.inits.push(arg.to_string()),
                 "written" => obj
                     .modules
                     .last_mut()
@@ -385,6 +401,11 @@ mod tests {
         let obj = BootObject::parse(RUNTIME_OBJECT).unwrap();
         let defined: std::collections::HashSet<&str> = obj.functions().map(|(_, f)| f.name.as_str()).collect();
         let mut missing = std::collections::BTreeSet::new();
+        for n in &obj.inits {
+            if !defined.contains(n.as_str()) {
+                missing.insert(format!("{n} (initialisation)"));
+            }
+        }
         for (_, f) in obj.functions() {
             for i in &f.code {
                 if let SymInstr::Call(n, _) | SymInstr::PushFn(n) = i
@@ -399,6 +420,42 @@ mod tests {
             missing.is_empty(),
             "fonctions appelées par l'objet sans y être définies : {missing:?}"
         );
+    }
+
+    /// Objet fermé pour les globales (étape 10h-5b) : toute globale Lisp que le code de l'objet lit,
+    /// écrit ou dont il prend l'adresse est déclarée en tête de l'objet, une seule fois.
+    #[test]
+    fn runtime_object_declares_every_global_it_uses() {
+        let obj = BootObject::parse(RUNTIME_OBJECT).unwrap();
+        let mut declared = std::collections::HashSet::new();
+        for (g, _) in &obj.runtime_globals {
+            assert!(declared.insert(g.as_str()), "globale {g} déclarée deux fois");
+        }
+        let module_globals: std::collections::HashSet<&str> =
+            obj.modules.iter().flat_map(|m| m.globals.iter().map(|(g, _)| g.as_str())).collect();
+        let mut missing = std::collections::BTreeSet::new();
+        for (_, f) in obj.functions() {
+            for i in &f.code {
+                if let SymInstr::PushGlobal(g) | SymInstr::PushCell(g) = i
+                    && !declared.contains(g.as_str())
+                    && !module_globals.contains(g.as_str())
+                {
+                    missing.insert(format!("{g} (dans {})", f.name));
+                }
+            }
+        }
+        for m in &obj.modules {
+            for g in &m.written {
+                if !declared.contains(g.as_str()) && !module_globals.contains(g.as_str()) {
+                    missing.insert(format!("{g} (écrite par {})", m.name));
+                }
+            }
+        }
+        assert!(
+            missing.is_empty(),
+            "globales employées par l'objet sans y être déclarées : {missing:?}"
+        );
+        assert!(!obj.inits.is_empty() && !obj.structs.is_empty());
     }
 
     #[test]
@@ -432,7 +489,7 @@ mod tests {
     fn refuses_malformed_objects() {
         for bad in [
             "",
-            "sysobj 2\n",
+            "sysobj 3\n",
             "sysobj 1\nfunction f 1 1 1\nend\n",
             "sysobj 1\nmodule M\nsource 99\nab\n",
             "sysobj 1\nmodule M\nfunction f 1 1 1\n zork\nend\n",

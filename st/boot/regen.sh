@@ -54,12 +54,12 @@ if ! ./target/release/st --no-image "$tmp/runtime.st" > "$tmp/runtime.sysobj" 2>
     echo "objet du runtime de transition : étage 0"
     ST_BOOT_LISP=1 ./target/release/st --no-image "$tmp/runtime.st" > "$tmp/runtime.sysobj"
   fi
-  head -c 9 "$tmp/runtime.sysobj" | grep -q "sysobj 1" || { head -5 "$tmp/runtime.sysobj"; exit 1; }
+  head -c 9 "$tmp/runtime.sysobj" | grep -q "sysobj [12]" || { head -5 "$tmp/runtime.sysobj"; exit 1; }
   cp "$tmp/runtime.sysobj" st/boot/runtime.sysobj
   cargo build -q --release --bin st
   ./target/release/st --no-image "$tmp/runtime.st" > "$tmp/runtime.sysobj"
 fi
-head -c 9 "$tmp/runtime.sysobj" | grep -q "sysobj 1" || { head -5 "$tmp/runtime.sysobj"; exit 1; }
+head -c 9 "$tmp/runtime.sysobj" | grep -q "sysobj [12]" || { head -5 "$tmp/runtime.sysobj"; exit 1; }
 if cmp -s "$tmp/runtime.sysobj" st/boot/runtime.sysobj; then
   echo "runtime.sysobj inchangé"
 else
