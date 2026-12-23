@@ -192,7 +192,7 @@ label(l) = {#label :m} ?[m = l]
 Object subclass: SysCompiler [
   | program env unit source lineStarts installed loadedModules baseProgram cells
     fn code slots slotNames labelCount frames noLines ops inlinable scans aliases originals pureBodies effects invariants
-    evaluating |
+    evaluating heldInvariants |
   "compile, vérifie et installe : l'unité installée"
   SysCompiler class >> load: aString [ ^self new load: aString named: 'smalltalk-systeme' ]
   SysCompiler class >> load: aString named: aName [ ^self new load: aString named: aName ]
@@ -273,10 +273,27 @@ Object subclass: SysCompiler [
     (globals asSortedCollection: [:a :b | a first <= b first]) do: [:g |
       w nextPutAll: 'global '; nextPutAll: g first; space; print: (g at: 2); nl].
     (u writtenNames asSortedCollection: [:a :b | a <= b]) do: [:n | w nextPutAll: 'written '; nextPutAll: n; nl].
+    self writePieces: u names: names only: nil suffix: '' on: w.
+    "versions désoptimisées des dépendants d'un invariant (nom@deopt), compilées sans le pli : la
+     rupture renvoie l'entrée de chaque dépendant vers elles, sans compiler (RuntimeInvariant>>break:)"
+    (aString includesSubstring: '<invariant: ') ifTrue: [| deps d du dnames |
+      deps := Set new.
+      self invariantDependents do: [:l | deps addAll: l].
+      d := SysCompiler new assumeInvariantsBroken; yourself.
+      du := d compile: aString named: aName.
+      dnames := Dictionary new.
+      d compiledFunctions do: [:f | dnames at: (d lispName: f) put: (f lispName ifNil: [d lispName: f])].
+      d writePieces: du names: dnames only: deps suffix: self class deoptSuffix on: w]
+  ]
+  "suffixe du nom de la version désoptimisée d'un dépendant d'invariant"
+  SysCompiler class >> deoptSuffix [ ^'@deopt' ]
+  "pièces de l'unité u (fonctions compilées) ; only : noms à écrire (nil : toutes), suffix ajouté au nom
+   de la définition (les appels gardent leurs noms)"
+  writePieces: u names: names only: aSet suffix: aSuffix on: w [
     u pieces do: [:p | | f |
       f := p at: 2.
-      f isNil ifFalse: [
-        w nextPutAll: 'function '; nextPutAll: (names at: p first); space; print: f numArgs;
+      (f notNil and: [aSet isNil or: [aSet includes: (names at: p first)]]) ifTrue: [
+        w nextPutAll: 'function '; nextPutAll: (names at: p first) , aSuffix; space; print: f numArgs;
           space; print: (self lineOf: f node); space; print: (self endLineOf: f node); nl.
         w nextPutAll: 'params'. f argumentNames do: [:x | w space; nextPutAll: x asString]. w nl.
         w nextPutAll: 'locals'. (p at: 4) do: [:x | w space; nextPutAll: (x isEmpty ifTrue: ['-'] ifFalse: [x asString])]. w nl.
@@ -629,6 +646,15 @@ Object subclass: SysCompiler [
       ^(f notNil and: [f invariant notNil and: [(f tree at: 2) size = 1 and: [((f tree at: 2) first) first == #return]]])
         ifTrue: [self constantOf: ((f tree at: 2) first at: 2)]
         ifFalse: [nil]].
+    "conditionnelle dont la condition est constante et la branche prise une seule expression
+     constante (prédicat d'un invariant : (Lisp at: 'inv-…') ifTrue: [0] ifFalse: […])"
+    ((sel == #ifTrue:ifFalse: or: [sel == #ifFalse:ifTrue:]) and: [(t at: 4) size = 2]) ifTrue: [| k branch |
+      k := self constantOf: (t at: 3).
+      k isNil ifTrue: [^nil].
+      branch := (t at: 4) at: (((k ~= 0) = (sel == #ifTrue:ifFalse:)) ifTrue: [1] ifFalse: [2]).
+      ^(branch first == #block and: [(branch at: 3) size = 1]) ifTrue: [self constantOf: ((branch at: 3) first)] ifFalse: [nil]].
+    "fait d'un invariant du runtime qui tient : 1 (voir invariantFolded:)"
+    ((t at: 3) first == #builtin and: [((t at: 3) at: 2) == #Lisp and: [sel == #at: and: [self invariantFolded: ((t at: 4) first at: 2)]]]) ifTrue: [^1].
     ((t at: 3) first == #builtin or: [(t at: 3) first == #self or: [(t at: 3) first == #module or: [(t at: 3) first == #struct]]]) ifTrue: [^nil].
     (self isControl: sel) ifTrue: [^nil].
     a := self constantOf: (t at: 3).
@@ -1032,6 +1058,26 @@ Object subclass: SysCompiler [
   nodeCount: t [ | n | n := 0. self tree: t do: [:x | n := n + 1]. ^n ]
   "invariants du runtime dont dépend le code compilé de f : f emploie leur valeur pliée (<invariant:>),
    directement ou dans une fonction qu'elle inline"
+  invariantFolded: aName [
+    "la globale aName est le fait d'un invariant du runtime déclaré dans le module en cours
+     (<invariant: 'inv-…'>) et il tient (sa globale vaut 1) : sa lecture vaut la constante 1, et la
+     branche qu'il ferme disparaît. Rompu (RuntimeInvariant>>break:), la lecture est compilée : toute
+     compilation qui suit la rupture lit le drapeau (épique #299, étape 10h-4a)"
+    | m |
+    (aName isString and: [aName startsWith: 'inv-']) ifFalse: [^false].
+    frames isNil ifTrue: [^false].
+    frames isEmpty ifTrue: [^false].
+    m := self current module.
+    (m functions values anySatisfy: [:f | f invariant = aName]) ifFalse: [^false].
+    ^self invariantHolds: aName
+  ]
+  "compilation pour les versions désoptimisées : aucun invariant ne tient"
+  assumeInvariantsBroken [ heldInvariants := #broken ]
+  invariantHolds: aName [
+    heldInvariants == #broken ifTrue: [^false].
+    heldInvariants isNil ifTrue: [heldInvariants := Dictionary new].
+    ^heldInvariants at: aName ifAbsentPut: [| g | g := LispEnvironment runtime globalNamed: aName. g notNil and: [g value = 1]]
+  ]
   invariantsOf: f [
     invariants isNil ifTrue: [invariants := IdentityDictionary new].
     f invariant notNil ifTrue: [^Set with: f invariant].
@@ -1298,6 +1344,7 @@ Object subclass: SysCompiler [
       (env addressOf: name) isNil ifTrue: [^SysCompileError new signal: 'fonction ou globale Lisp inconnue : ' , name].
       v ifTrue: [self emit: #pushGlobal with: name]. ^self].
     (env addressOf: name) isNil ifTrue: [^SysCompileError new signal: 'globale Lisp inconnue : ' , name].
+    (sel == #at: and: [self invariantFolded: name]) ifTrue: [v ifTrue: [self emit: #push with: 1]. ^self].
     sel == #at: ifTrue: [v ifTrue: [self emit: #pushGlobal with: name; emit: #load]. ^self].
     (env isFolded: name) ifTrue: [^SysCompileError new signal: 'la globale Lisp ' , name , ' est pliée en constante dans le code Lisp'].
     (unit written includes: (env addressOf: name) // 8) ifFalse: [unit written add: (env addressOf: name) // 8].

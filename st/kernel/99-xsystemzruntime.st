@@ -71,17 +71,26 @@ Object subclass: SysRuntime [
     ^#(#('inv-no-profiler' #('activate!' 'prof-counting?' 'run-prim9!' 'send!' 'special-fast!' 'special-inline!' 'stjit-activate!' 'stjit-send!' 'stjit-special!'))
        #('inv-no-stepping' #('activate!' 'ctx-cache!' 'do-return!' 'special-fast!' 'special-inline!' 'step-prim!' 'stepping?' 'stjit-special!')))
   ]
-  "dépendants d'un invariant rompu (sa globale n'est plus 1) : ils restent sur leur Lisp d'origine"
-  SysRuntime class >> brokenInvariantDependents [
-    | r |
-    r := Set new.
-    self invariantDependents do: [:p |
-      (LispEnvironment runtime globalNamed: p first) value = 1 ifFalse: [r addAll: p last]].
-    ^r
-  ]
   SysRuntime class >> invariantDependentsOf: aGlobal [
     self invariantDependents do: [:p | p first = aGlobal ifTrue: [^p last]].
     ^#()
+  ]
+  "rompt l'invariant aGlobal (rang k pour invariant-break!) : le fait écrit à 0, puis l'entrée de chaque
+   fonction qui en dépendait (names) renvoyée à sa version désoptimisée, compilée d'avance dans l'objet
+   de l'amorçage sans le pli (nom@deopt, SysCompiler>>writeObjectOf:named:on:) : rien n'est compilé,
+   ce qui marche aussi sans les sources des modules (page web) ; la boucle de l'interpréteur est
+   relancée (épique #299, étape 10h-4a)"
+  SysRuntime class >> breakInvariant: aGlobal index: k dependents: names [
+    | env |
+    env := LispEnvironment runtime.
+    env call: 'invariant-break!' with: k.
+    names do: [:n | | f g |
+      f := env functionNamed: n.
+      g := env functionNamed: n , SysCompiler deoptSuffix.
+      (f isNil or: [g isNil]) ifTrue: [^SysCompileError new signal: 'version désoptimisée absente : ' , n].
+      env instructionAt: f entry put: {SysCompiler opcodes at: #jump. g entry. 0}].
+    env reset.
+    env call: 'run-retune!'
   ]
   "la même table, calculée en compilant les modules (lent : pour le test)"
   SysRuntime class >> computedInvariantDependents [
@@ -93,29 +102,6 @@ Object subclass: SysRuntime [
       c compile: (self sourceOf: m) named: m.
       c invariantDependents keysAndValuesDo: [:k :v | (d at: k ifAbsentPut: [SortedCollection new]) addAll: v]].
     ^((d keys asSortedCollection: [:a :b | a <= b]) collect: [:k | {k. (d at: k) asArray}]) asArray
-  ]
-  "remet les fonctions nommées, servies par l'objet de l'amorçage, sur leur Lisp d'origine ((lisp) NOM) :
-   une unité par fichier, chaque définition à sa ligne ; l'ancien code (celui du module) saute vers le
-   nouveau. Rend les noms remis"
-  SysRuntime class >> restoreLispOf: names [
-    | env byFile done |
-    env := LispEnvironment runtime.
-    byFile := Dictionary new. done := OrderedCollection new.
-    names do: [:n | | m |
-      m := env functionNamed: '(lisp) ' , n.
-      m notNil ifTrue: [(byFile at: m fileName ifAbsentPut: [OrderedCollection new]) add: m line -> m source. done add: n]].
-    byFile keysAndValuesDo: [:file :defs | | sorted text line first |
-      sorted := defs asSortedCollection: [:a :b | a key <= b key].
-      first := sorted first key.
-      text := WriteStream on: String new.
-      line := first.
-      sorted do: [:d |
-        [line < d key] whileTrue: [text nl. line := line + 1].
-        text nextPutAll: d value; nl.
-        line := line + (d value count: [:ch | ch = Character nl]) + 1].
-      env load: text contents named: file line: first].
-    env reset.
-    ^done asArray
   ]
   "un compilateur qui a installé les modules (pour en changer le mode)"
   SysRuntime class >> compiler [
@@ -3875,7 +3861,15 @@ Object subclass: SysRuntime [
     | p c |
     n caseOf: {[267] -> [p := self arg: argc i: 1. c := self arg: argc i: 2. ((self isInt: p) not or: [((self intVal: p) < 1) or: [(c ~= (Lisp at: ''st-true'') and: [c ~= (Lisp at: ''st-false'')]) or: [self invNoProfiler and: [c = (Lisp at: ''st-true'')]]]]) ifTrue: [^0]. self profStart: (self intVal: p) counts: c = (Lisp at: ''st-true''). ^self primReturn: argc v: (self arg: argc i: 0)]. [268] -> [self profStop. ^self primReturn: argc v: (self arg: argc i: 0)]. [269] -> [(Lisp at: ''prof-nodes'') = 0 ifTrue: [^0]. ^self primReturn: argc v: (self profDataArray)]. [270] -> [^self primReturn: argc v: (self stBool: (Lisp at: ''prof-on''))]} otherwise: [^(Lisp at: ''prim-unknown'')]
   ]
-  SysRtStats class >> invNoProfiler [ <inline> <invariant: ''inv-no-profiler''> ^1 ]
+  "fait de l''invariant inv-no-profiler (17-invariants) : 1, plié par SysCompiler tant qu''il tient"
+  SysRtStats class >> invNoProfiler [ <inline> <invariant: ''inv-no-profiler''> ^Lisp at: ''inv-no-profiler'' ]
+  "rompt l''invariant k (0 : inv-no-profiler, 1 : inv-no-stepping), seul écrivain des deux faits ;
+   RuntimeInvariant>>break: recompile ensuite leurs dépendants"
+  SysRtStats class >> invariantBreak: k [
+    <lisp: ''invariant-break!''>
+    k = 0 ifTrue: [Lisp at: ''inv-no-profiler'' put: 0] ifFalse: [Lisp at: ''inv-no-stepping'' put: 0].
+    ^0
+  ]
 
 ]' ]
   "59-fuzz.lisp : couverture du fuzz (fuzz-st-cov-on! ajoutée à l'étape 10b, #310)"
@@ -8075,7 +8069,8 @@ Object subclass: SysRuntime [
     n = 296 ifTrue: [Lisp at: ''step-proc'' put: 0. Lisp at: ''step-last'' put: 0. ^self primReturn: argc v: (self stInt: (Lisp at: ''step-stops''))].
     ^(Lisp at: ''prim-unknown'')
   ]
-  SysRtSched class >> invNoStepping [ <inline> <invariant: ''inv-no-stepping''> ^1 ]
+  "fait de l''invariant inv-no-stepping (17-invariants) : 1, plié par SysCompiler tant qu''il tient"
+  SysRtSched class >> invNoStepping [ <inline> <invariant: ''inv-no-stepping''> ^Lisp at: ''inv-no-stepping'' ]
 
 ]' ]
   "30-interp.lisp et 32-optimized.lisp : interpréteur (contextes, envois, retours, boucle run-fast!, gestionnaires des bytecodes, envois spéciaux) et versions optimisées liées (désoptimisation) ; étape 8 (#308) ; finish-return! et run! restent en Lisp (une valeur gardée sur le seul chemin qui ne collecte pas)"
@@ -9447,18 +9442,18 @@ Object subclass: SysRuntime [
   SysRtInterp class >> opJumpFalse [ <constant> ^21 ]
   SysRtInterp class >> opPushIvarOf [ <constant> ^30 ]
   "stepping? et prof-counting? (59-step, 57-profile) : 0 tant que tiennent les invariants
-   inv-no-stepping et inv-no-profiler (17-invariants), plié comme le Lisp le plie ; à la rupture,
-   RuntimeInvariant>>break: remet les fonctions qui en dépendent sur leur Lisp d''origine, qui lit le
-   drapeau (SysRuntime invariantDependents)"
+   inv-no-stepping et inv-no-profiler (17-invariants), écrits comme le Lisp ; SysCompiler plie le fait
+   tant qu''il tient ; à la rupture, RuntimeInvariant>>break: renvoie les fonctions qui en dépendent vers leur version désoptimisée (nom@deopt)
+   (SysRuntime invariantDependents), qui lisent alors le drapeau"
   SysRtInterp class >> stepping [
     <inline>
     <invariant: ''inv-no-stepping''>
-    ^0
+    ^(Lisp at: ''inv-no-stepping'') ifTrue: [0] ifFalse: [(Lisp at: ''step-proc'') as: ''Word'']
   ]
   SysRtInterp class >> profCounting [
     <inline>
     <invariant: ''inv-no-profiler''>
-    ^0
+    ^(Lisp at: ''inv-no-profiler'') ifTrue: [0] ifFalse: [Lisp at: ''prof-counting'']
   ]
   SysRtInterp class >> methNargs: m [
     <inline>
@@ -9725,16 +9720,16 @@ Object subclass: SysRuntime [
     ^(Lisp at: ''run-done'') or: [((Lisp at: ''ip-ctx'') ~= c) or: [((Lisp at: ''ip-pc'') ~= pc) or: [((Lisp at: ''gc-moves'') ~= moves) or: [(Lisp at: ''ip-code'') ~= (Lisp at: ''stjit-trap'')]]]]
   ]
   "prof-counting? (57-profile) : 0 tant que tient l''invariant inv-no-profiler (17-invariants), comme dans
-   SysRtInterp ; RuntimeInvariant>>break: remet ses dépendants sur leur Lisp d''origine"
+   SysRtInterp ; RuntimeInvariant>>break: renvoie ses dépendants vers leur version désoptimisée"
   SysRtJit class >> profCounting [
     <inline>
     <invariant: ''inv-no-profiler''>
-    ^0
+    ^(Lisp at: ''inv-no-profiler'') ifTrue: [0] ifFalse: [Lisp at: ''prof-counting'']
   ]
   SysRtJit class >> stepping [
     <inline>
     <invariant: ''inv-no-stepping''>
-    ^0
+    ^(Lisp at: ''inv-no-stepping'') ifTrue: [0] ifFalse: [(Lisp at: ''step-proc'') as: ''Word'']
   ]
   SysRtJit class >> stjitActivate: m argc: argc [
     <lisp: ''stjit-activate!''>
@@ -14282,11 +14277,13 @@ stjit-f''.
     (s = 0 or: [(Memory at: s) = 0]) ifTrue: [^-1].
     ^Memory at: s + 16
   ]
-  "entrée d une fonction de la table : une fonction redéfinie à chaud depuis (dépendants d un
-   invariant rompu : le profileur recompile stjit-send!) a son ancienne entrée changée en saut vers
-   la nouvelle ; le service appelle la nouvelle, l émetteur direct aussi"
+  "entrée d une fonction de la table : une fonction redéfinie à chaud depuis sous le même nom (unité
+   Lisp) a son ancienne entrée changée en saut vers la nouvelle ; le service appelle la nouvelle,
+   l émetteur direct aussi. Un saut vers une fonction d un autre nom (version désoptimisée d un
+   dépendant d invariant, nom@deopt ; mise à jour du runtime ; sonde) est un renvoi que le service
+   ne connaît pas : l émetteur direct appelle l entrée, comme lui"
   SysRtAsm class >> entry: a [
-    | b |
+    | b t f g |
     b := SysRtBase rsbNew.
     SysRtBase sbInt: b n: a.
     SysRtBase sbPutc: b c: 32.
@@ -14294,7 +14291,13 @@ stjit-f''.
     (Sys op: 62 p1: (SysRtBase sbStr: b) l1: (SysRtBase sbLen: b) p2: 0 l2: 0) = 1 ifFalse: [^a].
     b := SysRtBase ralloc: 24.
     Sys op: 21 p1: b l1: 24 p2: 0 l2: 0.
-    (Memory at: b) = 44 ifTrue: [^Memory at: b + 8].
+    (Memory at: b) = 44 ifFalse: [^a].
+    t := Memory at: b + 8.
+    (Lisp call: ''dbg-load!'') ifFalse: [^a].
+    f := Lisp call: ''dbg-function-at'' with: a.
+    g := Lisp call: ''dbg-function-at'' with: t.
+    (f = 0 or: [g = 0]) ifTrue: [^a].
+    ((Memory at: g + 8) = t and: [(SysRtBase strcmp: (Memory at: f) b: (Memory at: g)) = 0]) ifTrue: [^t].
     ^a
   ]
   "code du nom lu s''il est un mot des formes, sinon 0"
@@ -15414,4 +15417,4 @@ stjit-f''.
   SysRtDebug class >> dbgOpFetch [ <constant> ^21 ]
 ]' ]
 ]
-"requires: Array Character Dictionary LispEnvironment Object OrderedCollection Set SortedCollection String SysCompileError SysCompiler WriteStream"
+"requires: Array Dictionary LispEnvironment Object SortedCollection String SysCompileError SysCompiler WriteStream"
