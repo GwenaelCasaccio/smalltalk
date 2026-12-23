@@ -1549,3 +1549,18 @@ Ne sont pas portés :
 - `bench/image-inventory.sh` compte globales, fonctions et racines dans l'objet et les modules ;
 - les workflows ne lancent plus les tests Lisp ni le binaire `lisp` ; le job du JIT synchrone et celui sans JIT passent sur `programs` et `vmprograms` ;
 - `variantes.yml` se déclenche sur les modules du runtime et son objet.
+
+## Étape 10i-3e : le noyau sans le Lisp
+
+Le côté noyau du retrait :
+- le traducteur Lisp → Smalltalk système (`st/kernel/99-xsystemlisp.st` : `SysLispReader`, `SysLispWriter`, `SysLispTranslator`, `SysTranslation`, `SysLispError`) est retiré. Il ne servait plus qu'à ses tests : les modules se changent dans leur source depuis l'étape 10h ;
+- le « Lisp d'origine » quitte les miroirs et l'outil du runtime (`RuntimeFunctionMirror>>originalLisp`, touche `l` et action de `RuntimeBrowser`), ainsi que les branches `hasRuntimeSources` des suites.
+
+La suite `tests/sunit/syslisp.st` devient `tests/sunit/sysruntime.st` (`SysRuntimeTest`). Elle garde les tests des modules :
+- un module par nom de fonction ;
+- dépendants des invariants, et une fonction `<invariant:>` qui a un dépendant, compilée directement au lieu d'être traduite ;
+- en-tête de l'objet de l'amorçage ;
+- inclusion de `SysRtBase` ;
+- codec de la base objet.
+
+**Piège** : une variable d'instance retirée d'une classe du noyau casse `st/boot/regen.sh`. Le système démarré sur l'ancien objet recompile le fichier changé, mais la classe vivante garde son ancienne variable (la syntaxe à crochets ajoute des variables, n'en retire pas). Les méthodes sont donc compilées avec les anciens indices, alors que l'objet écrit déclare la nouvelle forme ; au démarrage suivant : « instance variable index out of range ». `RuntimeBrowser` garde donc sa variable `showLisp`, inutilisée. Pour retirer une variable, il faudrait que l'objet du noyau écrive la forme de la classe vivante, ou que le chargeur change la forme d'une classe recompilée.

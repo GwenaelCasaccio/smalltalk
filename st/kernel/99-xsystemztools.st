@@ -109,16 +109,6 @@ Object subclass: RuntimeFunctionMirror [
     i := LispEnvironment runtime instructionAt: m entry.
     ^i first = (SysCompiler opcodes at: #jump) ifTrue: [i at: 2] ifFalse: [nil]
   ]
-  "le Lisp que cette fonction a remplacé (nil pour une aide sans nom Lisp)"
-  originalLisp [
-    | env m |
-    self lispName isNil ifTrue: [^nil].
-    env := LispEnvironment runtime.
-    m := env functionNamed: '(lisp) ' , self lispName.
-    m notNil ifTrue: [^m source].
-    m := env functionNamed: self lispName.
-    ^(m notNil and: [((m fileName ifNil: ['']) startsWith: 'boot/') not]) ifTrue: [m source] ifFalse: [nil]
-  ]
   scan [ ^scan ifNil: [scan := module scanOf: function] ]
   "fonctions du module appelées, puis fonctions Lisp appelées (miroirs Lisp)"
   callees [
@@ -332,7 +322,6 @@ Application subclass: RuntimeBrowser [
     browsing := [:b | b isEditing not].
     act := [:n :l :cat :blk | ((a name: n label: l do: blk) category: cat; yourself) enabled: browsing; yourself].
     (a name: #accept label: 'Valider et appliquer' do: [:b | b accept]) category: 'Fonction'.
-    act value: #toggleLisp value: 'Lisp d''origine / Smalltalk système' value: 'Fonction' value: [:b | b toggleLisp].
     act value: #callers value: 'Appelantes' value: 'Relations' value: [:b | b relatives: #callers label: 'appelantes de'].
     act value: #callees value: 'Fonctions appelées' value: 'Relations' value: [:b | b relatives: #callees label: 'appelées par'].
     act value: #toggleBreak value: 'Point d''arrêt (poser / retirer)' value: 'Fonction' value: [:b | b toggleBreak].
@@ -343,7 +332,7 @@ Application subclass: RuntimeBrowser [
   ]
   RuntimeBrowser class >> defineKeys: k [
     super defineKeys: k.
-    #(#('Ctrl-S' #accept) #('b' #toggleBreak) #('h' #showHits) #('l' #toggleLisp) #('c' #callers) #('e' #callees) #('/' #goToFunction) #('Backspace' #goBack) #('?' #help))
+    #(#('Ctrl-S' #accept) #('b' #toggleBreak) #('h' #showHits) #('c' #callers) #('e' #callees) #('/' #goToFunction) #('Backspace' #goBack) #('?' #help))
       do: [:p | k bind: (p at: 1) to: (p at: 2)]
   ]
   RuntimeBrowser class >> openIn: aDesktop [ ^self runNew: [:app | app openIn: aDesktop] in: aDesktop ]
@@ -352,7 +341,6 @@ Application subclass: RuntimeBrowser [
   showHelp [ ResultViewer open: self helpText title: 'Aide' in: desktop ]
   openIn: aDesktop [
     self attachTo: aDesktop.
-    showLisp := false.
     validating := true.
     title := ''.
     modules := ListView new.
@@ -377,7 +365,6 @@ Application subclass: RuntimeBrowser [
   text [ ^text ]
   current [ ^current ]
   listTitle [ ^title ]
-  showsLisp [ ^showLisp ]
   lastReport [ ^lastReport ]
   "points d'arrêt posés depuis l'outil (fonction -> point)"
   breakpoints [ ^breakpoints ifNil: [breakpoints := Dictionary new] ]
@@ -430,15 +417,12 @@ Application subclass: RuntimeBrowser [
     desktop invalidate
   ]
   textOf: x [
-    (x isKindOf: RuntimeFunctionMirror) ifTrue: [
-      ^showLisp
-        ifTrue: [x originalLisp ifNil: ['; (pas de Lisp d''origine : ' , x unitName , ')']]
-        ifFalse: [x source]].
+    (x isKindOf: RuntimeFunctionMirror) ifTrue: [^x source].
     (x isKindOf: LispFunctionMirror) ifTrue: [^x source ifNil: ['; (pas de source : ' , x name , ')']].
     ^x printString
   ]
   "le source Smalltalk système d'une fonction qui a un nom Lisp : modifiable"
-  isEditable [ ^(current isKindOf: RuntimeFunctionMirror) and: [showLisp not and: [current lispName notNil]] ]
+  isEditable [ ^(current isKindOf: RuntimeFunctionMirror) and: [current lispName notNil] ]
   isEditing [ ^self isEditable and: [window focusView == text] ]
   "le texte devient la nouvelle version de la fonction : vérifié par les types, validé dans des VM
    enfants (sauf validating: false), puis appliqué"
@@ -458,12 +442,11 @@ Application subclass: RuntimeBrowser [
   statusText [
     current isNil ifTrue: [^title , ' · ' , list items size printString , ' éléments · ? aide'].
     (current isKindOf: RuntimeFunctionMirror) ifTrue: [
-      ^current summary , (showLisp ifTrue: [' · Lisp d''origine'] ifFalse: [''])
+      ^current summary
         , ((self breakpointOf: current) ifNil: [''] ifNotNil: [:b | ' · point d''arrêt : ' , b count printString , ' passages'])].
     (current isKindOf: LispFunctionMirror) ifTrue: [^current summary].
     ^self labelOf: current
   ]
-  toggleLisp [ showLisp := showLisp not. current isNil ifFalse: [self show: current] ]
   relatives: aSymbol label: aString [
     | f |
     (current isKindOf: RuntimeFunctionMirror) ifFalse: [^desktop message: 'Choisir une fonction du runtime'].

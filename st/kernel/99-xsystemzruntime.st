@@ -1,6 +1,6 @@
 "Smalltalk système, étape 5 (#305) : modules du runtime migrés du Lisp.
 
- Chaque module est le source d'un module du Smalltalk système (traduit par SysLispTranslator, relu
+ Chaque module est le source d'un module du Smalltalk système (traduit à l'origine du Lisp, relu
  et typé à la main). SysRuntime compiler le compile et l'installe ; SysRuntime objectText écrit l'objet
  de l'amorçage (st/boot/runtime.sysobj), qui sert le runtime.
 
@@ -65,7 +65,7 @@ Object subclass: SysRuntime [
   ]
   "invariants du runtime (17-invariants.lisp) dont dépend le code des modules : invariant -> noms des
    fonctions qui emploient sa valeur pliée (<invariant:>), directement ou par inlining. Vérifié par
-   SysLispTest>>testInvariantDependentsAreDeclared, qui donne la liste à écrire"
+   SysRuntimeTest>>testInvariantDependentsAreDeclared, qui donne la liste à écrire"
   SysRuntime class >> invariantDependents [
     ^#(#('inv-no-profiler' #('activate!' 'prof-counting?' 'run-prim9!' 'send!' 'special-fast!' 'special-inline!' 'stjit-activate!' 'stjit-send!' 'stjit-special!'))
        #('inv-no-stepping' #('activate!' 'ctx-cache!' 'do-return!' 'special-fast!' 'special-inline!' 'step-prim!' 'stepping?' 'stjit-special!')))

@@ -48,7 +48,7 @@ jobs:
       matrix:
         include:
           # GC vérifié : un seul job prenait de 1 h à 2 h 30 ; puis programmes en quatre parts
-          # (20 à 63 min, faute de durées connues) et suites en un job (1 h 45 : syslisp.st seul,
+          # (20 à 63 min, faute de durées connues) et suites en un job (1 h 45 : sysruntime.st seul,
           # 50 min). Maintenant programmes, suites et scénarios ensemble en quatre parts
           # équilibrées par les durées mesurées sous cette variante (ST_SHARD,
           # tests/shard-times.txt), et le reste à part ; le plus
