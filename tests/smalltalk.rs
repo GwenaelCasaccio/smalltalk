@@ -1,7 +1,6 @@
-//! Tests du runtime Smalltalk écrit en Lisp : chaque `tests/st/*.lisp` est compilé avec les
-//! fichiers de `st/` (par ordre alphabétique) puis exécuté ; la sortie doit égaler `.out`.
-//! Si un `.txt` existe, le texte écrit par `putchar` doit lui être égal.
-//! Si un `.err` existe, l'exécution doit échouer et son texte contenir le contenu du `.err`.
+//! Tests du runtime Smalltalk : `runtime_tests` (`tests/st/*.st`, modules du Smalltalk système liés
+//! avec le runtime), programmes `tests/stl`, suites `tests/sunit`, scénarios `tests/features`,
+//! points fixes des objets de l'amorçage et des programmes de test.
 //! `smalltalk_suites` : chaque `tests/sunit/*.st` définit des tests du framework de tests
 //! (sous-classes de `TestCase`) ; ils doivent tous passer.
 mod common;
@@ -9,130 +8,63 @@ mod common;
 use std::fs;
 use std::path::Path;
 
-use common::{Step, compile_runtime_from_lisp, root};
+use common::{Step, root};
 use vm::lang::CompileOptions;
 
-fn sorted(dir: &Path) -> Vec<std::path::PathBuf> {
-    let mut v: Vec<_> = fs::read_dir(dir)
+/// Tests du runtime en Smalltalk système (`tests/st/NOM.st`, épique #299, étape 10i-3d) : l'objet
+/// du module de test (`NOM.sysobj`, compilé contre le runtime par `tests/st/regen.sh`) est lié avec
+/// l'objet du runtime, pilote `rt-test!` ; sans élément de démarrage il écrit son nombre de tests,
+/// avec l'élément k il prépare le tas (`setUp`) puis fait le test k, chacun dans sa propre VM. Un
+/// écart arrête la VM (trap 7, `Rt` de `tests/st/lib/rt.st`) : la sortie et la pile sont montrées.
+#[test]
+fn runtime_tests() {
+    let runtime = fs::read_to_string(root().join("st/boot/runtime.sysobj")).unwrap();
+    let dir = root().join("tests/st");
+    let mut names: Vec<String> = fs::read_dir(&dir)
         .unwrap()
         .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|e| e == "lisp"))
+        .filter(|p| p.extension().is_some_and(|e| e == "sysobj"))
+        .map(|p| p.file_stem().unwrap().to_string_lossy().into_owned())
         .collect();
-    v.sort();
-    v
-}
-
-#[test]
-fn runtime_programs() {
-    let runtime: Vec<String> = sorted(&root().join("st")).iter().map(|p| fs::read_to_string(p).unwrap()).collect();
-    let tests = sorted(&root().join("tests/st"));
-    assert!(!tests.is_empty());
+    names.sort();
+    assert!(!names.is_empty());
+    let opts = CompileOptions {
+        heap_cells: 1 << 22,
+        spare_globals: 1024,
+    };
     let next = std::sync::atomic::AtomicUsize::new(0);
     let failures = std::sync::Mutex::new(Vec::new());
-    let workers = common::workers(tests.len());
-    common::run_workers(workers, || {
+    let total = std::sync::atomic::AtomicUsize::new(0);
+    common::run_workers(common::workers(names.len()), || {
         loop {
             let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            let Some(t) = tests.get(i) else { break };
-            if let Err(msg) = run_runtime_test(t, &runtime) {
-                failures.lock().unwrap().push(msg);
+            let Some(name) = names.get(i) else { break };
+            let module = fs::read_to_string(dir.join(format!("{name}.sysobj"))).unwrap();
+            let obj = vm::lang::bootobj::BootObject::parse(&format!("{runtime}{module}")).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let shown = format!("tests/st/{name}");
+            let c = vm::lang::link::link(&obj, &(shown.as_str(), "(rt-test!)\n"), &opts).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let mut vm = c.vm(1 << 16).unwrap();
+            vm.run().unwrap_or_else(|e| panic!("{name} (nombre de tests) : {e}"));
+            let count = vm.output().first().copied().unwrap_or(0);
+            assert!(count > 0, "{name} : aucun test");
+            for k in 0..count {
+                let mut vm = c.vm(1 << 16).unwrap();
+                vm.set_boot_items(vec![k.to_string().into_bytes()]);
+                if let Err(e) = vm.run() {
+                    failures.lock().unwrap().push(format!(
+                        "{name} test {k} : {e}\nsortie {:?}\ntexte {}\n{}",
+                        vm.output(),
+                        String::from_utf8_lossy(&vm.text()),
+                        c.detailed_backtrace(&vm).join("\n")
+                    ));
+                }
+                total.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             }
         }
     });
     let failures = failures.into_inner().unwrap();
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
-}
-
-fn run_runtime_test(t: &Path, runtime: &[String]) -> Result<(), String> {
-    let name = t.file_name().unwrap().to_string_lossy().into_owned();
-    let source = fs::read_to_string(t).unwrap();
-    if source.contains("(define (test-") {
-        return run_runtime_suite(t, &name, runtime, &source);
-    }
-    let mut srcs: Vec<String> = runtime.to_vec();
-    srcs.push(source);
-    let refs: Vec<&str> = srcs.iter().map(String::as_str).collect();
-    let opts = CompileOptions {
-        heap_cells: 1 << 22,
-        prelude: true,
-        // réserve de globales du runtime (code ajouté à l'exécution), comme la CLI st
-        spare_globals: 1024,
-    };
-    let compiled = compile_runtime_from_lisp(&refs, &name, &opts).map_err(|e| format!("{name}: {e}"))?;
-    let mut vm = compiled.vm(1 << 16).unwrap();
-    let failure = t.with_extension("err");
-    if failure.exists() {
-        let expected = fs::read_to_string(failure).unwrap();
-        if vm.run().is_ok() {
-            return Err(format!("{name}: une erreur était attendue"));
-        }
-        let text = String::from_utf8_lossy(&vm.text()).into_owned();
-        if !text.contains(expected.trim()) {
-            return Err(format!("{name}: texte = {text:?}"));
-        }
-        return Ok(());
-    }
-    if let Err(e) = vm.run() {
-        return Err(format!(
-            "{name}: {e}\noutput {:?}\ntext {}\n{}",
-            vm.output(),
-            String::from_utf8_lossy(&vm.text()),
-            compiled.backtrace(&vm).join("\n")
-        ));
-    }
-    let expected = fs::read_to_string(t.with_extension("out")).unwrap_or_default();
-    let mut got = String::new();
-    for o in vm.output() {
-        got.push_str(&format!("{o}\n"));
-    }
-    if got.trim() != expected.trim() {
-        return Err(format!("{name}: sortie {got:?}, attendu {expected:?}"));
-    }
-    if let Ok(text) = fs::read_to_string(t.with_extension("txt"))
-        && String::from_utf8_lossy(&vm.text()) != text
-    {
-        return Err(format!("{name}: texte"));
-    }
-    Ok(())
-}
-
-/// Suite de tests Lisp dans le runtime (`tests/st/*.lisp` qui définit des `test-…`) : le runtime,
-/// le compilateur Lisp, le lanceur (`lang::TESTLIB`), le fichier, puis `(test-run!)` ; chaque test
-/// tourne dans une copie de la VM (état du programme après ses formes du niveau principal) ; le
-/// bilan (dernière ligne du texte) doit être `… expectations: ok`. Compilé avec l'inlining (le
-/// runtime tel qu'il tourne) : une doublure n'atteint pas ce que le test lui-même a inliné.
-fn run_runtime_suite(t: &Path, name: &str, runtime: &[String], source: &str) -> Result<(), String> {
-    let names = common::source_names(runtime.len(), name);
-    let mut named: Vec<(&str, &str)> = names.iter().map(String::as_str).zip(runtime.iter().map(String::as_str)).collect();
-    named.extend(vm::lang::LISP_COMPILER);
-    named.push(vm::lang::TESTLIB);
-    let shown = format!("tests/st/{name}");
-    named.push((&shown, source));
-    named.push(("<lisp-test-run>", "(test-run!)\n"));
-    let opts = CompileOptions {
-        heap_cells: 1 << 22,
-        prelude: true,
-        spare_globals: 1024,
-    };
-    let compiled = vm::lang::compile_named(&named, &opts).map_err(|e| format!("{name}: {e}"))?;
-    let mut vm = compiled.vm(1 << 16).unwrap();
-    let r = vm.run();
-    let text = String::from_utf8_lossy(&vm.text()).into_owned();
-    if let Err(e) = r {
-        return Err(format!("{name}: {e}\ntext {text}\n{}", compiled.backtrace(&vm).join("\n")));
-    }
-    let last = text.lines().last().unwrap_or("");
-    let ok = last.ends_with("expectations: ok") || last.contains("expectations: ok, ");
-    if !ok || last.starts_with("0 tests") {
-        return Err(format!("{name}:\n{text}"));
-    }
-    // ce que les formes du niveau principal écrivent (avant le lanceur)
-    if let Ok(before) = fs::read_to_string(t.with_extension("txt"))
-        && !text.starts_with(&before)
-    {
-        return Err(format!("{name}: texte {text:?}, attendu au début {before:?}"));
-    }
-    Ok(())
+    eprintln!("{} tests du runtime", total.into_inner());
 }
 
 /// Chaque `tests/stl/*.st` est chargé par le chargeur Smalltalk après le noyau (`st/kernel/*.st`).
@@ -530,82 +462,36 @@ fn image_contract_matches_its_version() {
         let new = file.with_extension("txt.new");
         fs::write(&new, &text).unwrap();
         panic!(
-            "le contrat du runtime ne correspond plus à {} : incrémenter image-contract-version (st/88-image.lisp) \
+            "le contrat du runtime ne correspond plus à {} : incrémenter image-contract-version (SysRtImage) \
              et ajouter la description suivante (texte obtenu : {})",
             file.display(),
             new.display()
         );
     }
-    // les racines décrites sont celles du GC, dans l'ordre de roots-map! (st/15-gc.lisp)
-    let gc = fs::read_to_string(root().join("st/15-gc.lisp")).unwrap();
-    let body = gc.split("(define (roots-map! f)").nth(1).unwrap().split("\n\n").next().unwrap();
-    let roots: Vec<&str> = body.split("(call f ").skip(1).map(|r| r.split(')').next().unwrap()).collect();
+    // les racines décrites sont celles du GC, dans l'ordre de roots-map! (SysRtGc class >> rootsMap:,
+    // st/kernel/99-xsystemzruntime.st)
+    let gc = fs::read_to_string(root().join("st/kernel/99-xsystemzruntime.st")).unwrap();
+    let body = gc
+        .split("SysRtGc class >> rootsMap: f [")
+        .nth(1)
+        .unwrap()
+        .split("\n  ]\n")
+        .next()
+        .unwrap();
+    // chaque racine : `Lisp at: 'nom' put: (f value: …)` (nom doublé dans la source du module)
+    let roots: Vec<&str> = body
+        .split("Lisp at: ''")
+        .skip(1)
+        .filter_map(|r| r.split_once("'' put: (f value:").map(|(n, _)| n))
+        .collect();
     let described: Vec<&str> = text
         .lines()
         .filter_map(|l| l.strip_prefix("root "))
         .map(|l| l.split(' ').nth(1).unwrap())
         .collect();
-    assert_eq!(roots, described, "racines de roots-map! et image-root-names (st/88-image.lisp)");
+    assert_eq!(roots, described, "racines de roots-map! et image-root-names (SysRtImage)");
 }
 
-/// Étape 10h-6 : le runtime lié depuis l'objet seul (le défaut) a les fonctions et les globales du
-/// lien depuis le Lisp (comparaison le temps de la transition, jusqu'au retrait du Lisp, 10i) ; seules
-/// en plus, les fonctions de l'objet et du pilote, toutes présentes aussi dans le lien depuis le Lisp.
-#[test]
-fn object_link_matches_lisp_link() {
-    let runtime: Vec<String> = common::files("st", "lisp").iter().map(|p| fs::read_to_string(p).unwrap()).collect();
-    let mut named: Vec<(&str, &str)> = runtime.iter().map(|s| ("(runtime)", s.as_str())).collect();
-    named.extend(vm::lang::LISP_COMPILER);
-    named.push(("(pilote)", "(define (essai!) (st-cli-main!))\n(essai!)\n"));
-    let opts = CompileOptions {
-        heap_cells: 1 << 22,
-        prelude: true,
-        spare_globals: 1024,
-    };
-    let obj = vm::lang::bootobj::runtime_object();
-    let o = vm::lang::link_object(obj, named.last().unwrap(), &opts).expect("lien depuis l'objet");
-    let l = vm::lang::compile_runtime_from_lisp(&named, &opts).expect("lien depuis le Lisp");
-    let lisp_fns: std::collections::HashSet<&str> = l.symbols.iter().map(|(n, _)| n.as_str()).collect();
-    let missing: Vec<&str> = o
-        .symbols
-        .iter()
-        .map(|(n, _)| n.as_str())
-        .filter(|n| !lisp_fns.contains(n))
-        .collect();
-    assert!(
-        missing.is_empty(),
-        "fonctions du lien depuis l'objet absentes du lien depuis le Lisp : {missing:?}"
-    );
-    let obj_fns: std::collections::HashSet<&str> = o.symbols.iter().map(|(n, _)| n.as_str()).collect();
-    for m in &obj.modules {
-        for f in &m.functions {
-            assert!(obj_fns.contains(f.name.as_str()), "fonction de l'objet non liée : {}", f.name);
-        }
-    }
-    let lisp_globals: std::collections::HashSet<&str> = l.debug.globals.iter().filter(|g| !g.hidden).map(|g| g.name.as_str()).collect();
-    let extra: Vec<&str> = o
-        .debug
-        .globals
-        .iter()
-        .filter(|g| !g.hidden && !lisp_globals.contains(g.name.as_str()))
-        .map(|g| g.name.as_str())
-        .collect();
-    assert!(
-        extra.is_empty(),
-        "globales du lien depuis l'objet inconnues du lien depuis le Lisp : {extra:?}"
-    );
-    for (g, _) in &obj.runtime_globals {
-        assert!(o.debug.globals.iter().any(|x| &x.name == g), "globale déclarée non liée : {g}");
-    }
-    // le lien depuis l'objet ne garde aucune source Lisp du runtime
-    assert!(o.debug.files.iter().all(|f| !f.name.ends_with(".lisp")));
-}
-
-/// Amorçage du runtime (épique #299, étape 6 ; `docs/smalltalk-systeme.md`) : le runtime construit
-/// avec l'objet de l'amorçage (`st/boot/runtime.sysobj`) compile les modules du runtime écrits en
-/// Smalltalk système et doit reproduire l'objet octet pour octet (point fixe). Un module changé
-/// sans objet refait échoue ici ; l'objet obtenu est écrit à côté (`runtime.sysobj.new`). Il n'y a
-/// plus d'étage 0 (étape 10h-7) : `st/boot/regen.sh` refait les objets par le système lui-même.
 #[test]
 fn boot_object_is_a_fixed_point() {
     let img = common::st_image(1 << 25, || Some(Box::new(stl_fs())));
@@ -745,7 +631,20 @@ fn metadata_queries_from_the_runtime() {
 /// écrit à côté (`NOM.sysobj.new`), à mettre à la place (ou `tests/vm/regen.sh`).
 #[test]
 fn vm_programs_are_fixed_points() {
-    let dir = root().join("tests/vm");
+    objects_are_fixed_points("tests/vm", "SysCompiler programObjectOf:", 14);
+}
+
+/// Tests du runtime (`tests/st`, étape 10i-3d) : chaque objet de module est celui que
+/// `SysCompiler >> objectOf:named:` donne de sa source (`tests/st/regen.sh`).
+#[test]
+fn runtime_tests_are_fixed_points() {
+    objects_are_fixed_points("tests/st", "SysCompiler new objectOf:", 10);
+}
+
+/// Les objets `DIR/NOM.sysobj` sont ceux que `compile` (`… '<source>' named: 'NOM'`) donne de
+/// `DIR/NOM.st` ; une première ligne `"avec NOM"` met `DIR/lib/NOM.st` devant la source.
+fn objects_are_fixed_points(subdir: &str, compile: &str, at_least: usize) {
+    let dir = root().join(subdir);
     let mut names: Vec<String> = fs::read_dir(&dir)
         .unwrap()
         .map(|e| e.unwrap().path())
@@ -753,11 +652,11 @@ fn vm_programs_are_fixed_points() {
         .map(|p| p.file_stem().unwrap().to_string_lossy().into_owned())
         .collect();
     names.sort();
-    assert!(names.len() >= 14, "{names:?}");
+    assert!(names.len() >= at_least, "{names:?}");
     let mut eval = String::from("Eval [\n");
     for n in &names {
         let mut src = fs::read_to_string(dir.join(format!("{n}.st"))).unwrap();
-        // première ligne "avec NOM" : la bibliothèque tests/vm/lib/NOM.st devant (regen.sh)
+        // première ligne "avec NOM" : la bibliothèque DIR/lib/NOM.st devant (regen.sh)
         if let Some(lib) = src
             .lines()
             .next()
@@ -767,7 +666,7 @@ fn vm_programs_are_fixed_points() {
             src = fs::read_to_string(dir.join(format!("lib/{lib}.st"))).unwrap() + &src;
         }
         eval.push_str(&format!(
-            "  Transcript show: '=== {n}'; cr; show: (SysCompiler programObjectOf: '{}' named: '{n}').\n",
+            "  Transcript show: '=== {n}'; cr; show: ({compile} '{}' named: '{n}').\n",
             src.replace('\'', "''")
         ));
     }
@@ -791,44 +690,8 @@ fn vm_programs_are_fixed_points() {
     }
     assert!(
         stale.is_empty(),
-        "objets à refaire (tests/vm/regen.sh, ou NOM.sysobj.new à mettre à la place) : {stale:?}"
+        "objets à refaire ({subdir}/regen.sh, ou NOM.sysobj.new à mettre à la place) : {stale:?}"
     );
-}
-
-/// Régénération auto-hébergée de l'objet du noyau (étape 10h-1, `st/boot/regen.sh`) : un fichier du
-/// compilateur changé depuis l'objet est recompilé au démarrage par le compilateur Smalltalk, puis le
-/// système le recompile pour l'objet ; sa section porte la nouvelle source (taille, hachage) et la
-/// méthode ajoutée, et celles des autres fichiers ne changent pas
-#[test]
-fn kernel_object_is_remade_by_the_system_on_its_objects() {
-    let img = common::st_image(1 << 25, || Some(Box::new(stl_fs())));
-    let mut vm = img.kernel_vm_with(
-        &[("84-stcompiler.st", "\nStCompiler class extend [ selfHostedProbe [ ^#(1 2 3) inject: 0 into: [:a :b | a + b] ] ]\n")],
-        "Eval [ | t | t := KernelObject textOfFiles: #('84-stcompiler.st' '10-object.st').\n\
-         Transcript showCr: 'probe ' , StCompiler selfHostedProbe printString;\n\
-         showCr: 'section ' , (t includesSubstring: 'selfHostedProbe') printString;\n\
-         showCr: 'size ' , (t includesSubstring: 'file 84-stcompiler.st ' , (World kernelSource: '84-stcompiler.st') size printString , ' ') printString ]\n",
-    );
-    vm.set_fs(Box::new(stl_fs()));
-    vm.set_virtual_clock();
-    vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
-    let text = String::from_utf8_lossy(&vm.text()).into_owned();
-    assert!(text.contains("probe 6"), "{text}");
-    assert!(text.contains("section true"), "{text}");
-    assert!(text.contains("size true"), "{text}");
-    let object = String::from_utf8_lossy(vm::lang::bootobj::KERNEL_OBJECT);
-    let start = object.find("file 10-object.st ").unwrap();
-    let end = object[start + 1..].find("\nfile ").map_or(object.len(), |i| start + 1 + i);
-    let vm2 = {
-        let mut v = img.vm(&[Step::Load(
-            "Eval [ Transcript show: (KernelObject textOfFiles: #('10-object.st')) ]".into(),
-        )]);
-        v.set_fs(Box::new(stl_fs()));
-        v.set_virtual_clock();
-        v.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&v.text())));
-        String::from_utf8_lossy(&v.text()).into_owned()
-    };
-    assert!(vm2.contains(&object[start..end]), "section de 10-object.st changée");
 }
 
 /// Un fichier du noyau changé depuis l'objet (étape 7b) : l'objet est chargé, puis la nouvelle source

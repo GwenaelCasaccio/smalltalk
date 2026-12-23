@@ -140,9 +140,6 @@ pub struct Vm {
     term_size: (u16, u16),
     fs: Option<Box<dyn Fs>>,
     code_service: Option<Box<dyn CodeService>>,
-    /// Programmes débogués dans des VM imbriquées (`fs::DBG_OPEN`), par numéro.
-    debuggees: std::collections::BTreeMap<u64, Box<dyn Debuggee>>,
-    next_debuggee: u64,
     sys_result: Vec<u8>,
     /// Mode fuzz (feature `fuzz`, `src/fuzz.rs`) : couverture des `ip` et pourvoyeur des entrées
     /// (op `FUZZ_NEXT`).
@@ -287,15 +284,11 @@ pub struct Vm {
     peers: std::collections::BTreeMap<u64, (std::sync::Arc<children::Peer>, usize)>,
 }
 
-/// Service de compilation à l'exécution (`fs::LISP_COMPILE`, mis en place par `Compiled::vm`,
-/// voir `lang::incremental`) : compile une unité contre le programme en cours. `compile` ne
+/// Service du code de la VM (`fs::LISP_COMPILE`, mis en place par `Compiled::vm` : depuis l'étape
+/// 10i-3d le seul est `lang::metadata`, qui tient les métadonnées et ne compile rien) : compilerait
+/// une unité contre le programme en cours. `compile` ne
 /// change pas son état visible : la VM applique le changement (validé en entier d'abord) puis
 /// appelle `accept`, ou `reject` s'il est refusé. Son état (métadonnées, globales allouées…) est gardé par l'image.
-/// Taille maximale (cellules) du tas et de la pile d'un programme débogué dans une VM imbriquée.
-pub const DEBUGGEE_MAX_CELLS: u64 = 1 << 23;
-/// Instructions au plus d'un test lancé dans une VM imbriquée (`DBG_OPEN` avec `test=`).
-pub const DEBUGGEE_TEST_BUDGET: u64 = 200_000_000;
-
 pub trait CodeService: Send {
     /// `args` : texte des arguments de l'op (voir `fs::LISP_COMPILE`), `code` : code actuel,
     /// `mem` : lecture d'un mot de la mémoire (adresse en octets ; valeur des globales constantes).
@@ -312,20 +305,11 @@ pub trait CodeService: Send {
     /// appliquée (`fs::DEBUG_APPEND`) : ses métadonnées (`delta`, LDBG1) et les cellules des
     /// globales qu'elle écrit (plus pliées) deviennent l'état du service.
     fn merge(&mut self, delta: &[u8], written: &[u64]) -> Result<(), String>;
-    /// Programme débogué dans une VM imbriquée (`fs::DBG_OPEN`) : `src` compilé seul, mémoire et
-    /// code à lui (rien de partagé avec cette VM).
-    fn open_debuggee(&self, srcs: &[(&str, &str)], heap_cells: u64, stack_cells: usize) -> Result<Box<dyn Debuggee>, String>;
     /// Copie indépendante de l'état (VM enfant, `fs::VM_SPAWN`) ; `None` : l'enfant n'a pas de
     /// service de compilation.
     fn fork(&self) -> Option<Box<dyn CodeService>> {
         None
     }
-}
-
-/// Session de débogage (`lang::debugger::Session`) : une commande texte → les lignes de la
-/// réponse.
-pub trait Debuggee: Send {
-    fn command(&mut self, line: &str) -> Vec<String>;
 }
 
 /// Changement produit par une compilation : instructions ajoutées à la fin du code, instructions
@@ -377,8 +361,6 @@ impl Vm {
             term_size: (80, 24),
             fs: None,
             code_service: None,
-            debuggees: std::collections::BTreeMap::new(),
-            next_debuggee: 1,
             sys_result: Vec::new(),
             #[cfg(feature = "fuzz")]
             fuzz: None,
@@ -1873,72 +1855,6 @@ impl Vm {
         }
     }
 
-    /// `DBG_OPEN` : `args` = `tas pile [test=NOM | debug-test=NOM] [test-budget=N] nom` (cellules ;
-    /// bornés par `DEBUGGEE_MAX_CELLS`). Avec `test=` : le lanceur de tests (`lang::TESTLIB`) est
-    /// ajouté au programme, qui lance le test NOM (`*` : tous) dans une copie de la VM, au plus N
-    /// instructions (défaut `DEBUGGEE_TEST_BUDGET`), et écrit `PASS nom` pour un test passé ; avec
-    /// `debug-test=` : sans copie (le débogueur s'arrête sur l'erreur du test).
-    fn debug_open(&mut self, src: &str, args: &str) -> i64 {
-        let mut it = args.splitn(3, ' ');
-        let num = |x: Option<&str>| x.and_then(|v| v.parse::<u64>().ok());
-        let (Some(heap), Some(stack)) = (num(it.next()), num(it.next())) else {
-            self.sys_result = b"bad arguments (expected `heap stack name`)".to_vec();
-            return -fs::EINVAL;
-        };
-        let mut name = it.next().unwrap_or("debuggee");
-        let mut test: Option<&str> = None;
-        let mut isolate = true;
-        let mut budget = DEBUGGEE_TEST_BUDGET;
-        loop {
-            let (w, rest) = name.split_once(' ').unwrap_or((name, ""));
-            if let Some(t) = w.strip_prefix("test=") {
-                test = Some(t);
-            } else if let Some(t) = w.strip_prefix("debug-test=") {
-                test = Some(t);
-                isolate = false;
-            } else if let Some(n) = w.strip_prefix("test-budget=") {
-                let Ok(n) = n.parse::<u64>() else { return -fs::EINVAL };
-                budget = n;
-            } else {
-                break;
-            }
-            name = if rest.is_empty() { "debuggee" } else { rest };
-        }
-        // un nom de test : un mot sans guillemet ni barre oblique inverse (écrit dans une chaîne)
-        if test.is_some_and(|t| t.is_empty() || t.contains(['"', '\\'])) {
-            self.sys_result = b"bad test name".to_vec();
-            return -fs::EINVAL;
-        }
-        let run = test.map(|t| {
-            let only = if t == "*" {
-                String::new()
-            } else {
-                format!("(set! tr-exact \"{t}\")")
-            };
-            let iso = if isolate { "" } else { "(set! tr-isolate 0)" };
-            format!("(set! tr-verbose 1)(set! tr-budget {budget}){iso}{only}(test-run!)\n")
-        });
-        // comme `lisp --test` : le lanceur d'abord (ses globales sont prêtes pour le niveau principal)
-        let mut srcs = vec![(name, src)];
-        if let Some(r) = &run {
-            srcs.insert(0, crate::lang::TESTLIB);
-            srcs.push(("<lisp-test-run>", r.as_str()));
-        }
-        let Some(service) = &self.code_service else { return -fs::ENOSYS };
-        match service.open_debuggee(&srcs, heap.min(DEBUGGEE_MAX_CELLS), stack.min(DEBUGGEE_MAX_CELLS) as usize) {
-            Ok(d) => {
-                let id = self.next_debuggee;
-                self.next_debuggee += 1;
-                self.debuggees.insert(id, d);
-                id as i64
-            }
-            Err(msg) => {
-                self.sys_result = msg.into_bytes();
-                -fs::EINVAL
-            }
-        }
-    }
-
     /// `LISP_COMPILE` : compile par le service, applique le changement en entier ou rien.
     fn lisp_compile(&mut self, src: &str, args: &str) -> i64 {
         let Some(mut service) = self.code_service.take() else {
@@ -2309,34 +2225,8 @@ impl Vm {
                 self.sys_result = info;
                 Ok(self.sys_result.len() as i64)
             }
-            fs::DBG_OPEN => {
-                let src = String::from_utf8_lossy(&self.mem.read_bytes(p1, l1)?).into_owned();
-                let args = String::from_utf8_lossy(&self.mem.read_bytes(p2, l2)?).into_owned();
-                Ok(pool::blocking(|| self.debug_open(&src, &args)))
-            }
-            fs::DBG_COMMAND => {
-                let id = String::from_utf8_lossy(&self.mem.read_bytes(p1, l1)?)
-                    .trim()
-                    .parse::<u64>()
-                    .unwrap_or(0);
-                let cmd = String::from_utf8_lossy(&self.mem.read_bytes(p2, l2)?).into_owned();
-                Ok(match self.debuggees.get_mut(&id) {
-                    Some(d) => {
-                        let mut text = pool::blocking(|| d.command(&cmd)).join("\n");
-                        text.push('\n');
-                        self.sys_result = text.into_bytes();
-                        self.sys_result.len() as i64
-                    }
-                    None => -fs::ENOENT,
-                })
-            }
-            fs::DBG_CLOSE => {
-                let id = String::from_utf8_lossy(&self.mem.read_bytes(p1, l1)?)
-                    .trim()
-                    .parse::<u64>()
-                    .unwrap_or(0);
-                Ok(if self.debuggees.remove(&id).is_some() { 0 } else { -fs::ENOENT })
-            }
+            // débogueur Lisp dans une VM imbriquée : retiré avec le langage (épique #299, 10i-3d)
+            fs::DBG_OPEN | fs::DBG_COMMAND | fs::DBG_CLOSE => Ok(-fs::ENOSYS),
             fs::JIT_HINT => Ok(self.jit_hint(p1) as i64),
             fs::DEBUG_APPEND => {
                 let delta = self.mem.read_bytes(p1, l1)?;

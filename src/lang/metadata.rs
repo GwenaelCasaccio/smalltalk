@@ -9,10 +9,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::Compiled;
-use super::codegen::UNIT_INIT;
+/// Nom de la fonction d'initialisation d'une unité dans ses symboles (code ajouté).
+const UNIT_INIT: &str = "(init)";
 use super::debug::{DebugInfo, Reader, Writer};
 use crate::instr::Instr;
-use crate::vm::{CodeChange, CodeService, Debuggee};
+use crate::vm::{CodeChange, CodeService};
 
 #[derive(Clone)]
 struct State {
@@ -139,10 +140,6 @@ impl CodeService for Service {
         Ok(())
     }
 
-    fn open_debuggee(&self, _srcs: &[(&str, &str)], _heap_cells: u64, _stack_cells: usize) -> Result<Box<dyn Debuggee>, String> {
-        Err(NO_COMPILER.into())
-    }
-
     fn fork(&self) -> Option<Box<dyn CodeService>> {
         Some(Box::new(Service { st: self.st.clone() }))
     }
@@ -162,18 +159,15 @@ mod tests {
         .unwrap()
     }
 
-    /// Même état, même format que le service du compilateur Lisp : une image écrite avec l'un se
-    /// relit avec l'autre.
+    /// L'état se relit tel qu'il a été écrit (image).
     #[test]
-    fn the_state_is_the_one_of_the_lisp_service() {
+    fn the_state_survives_save_and_load() {
         let c = runtime();
         let a = Service::new(&c);
-        let b = super::super::incremental::Service::new(&c);
-        assert!(a.save() == b.save());
-        assert!(a.debug_info() == b.debug_info());
         let mut a2 = Service::new(&c);
-        a2.load(&b.save()).unwrap();
+        a2.load(&a.save()).unwrap();
         assert!(a2.save() == a.save());
+        assert!(a2.debug_info() == a.debug_info());
     }
 
     #[test]
@@ -181,7 +175,6 @@ mod tests {
         let c = runtime();
         let mut s = Service::new(&c);
         assert!(s.compile("(define x 1)", "0 0 1 u", &c.code, &|_| None).is_err());
-        assert!(s.open_debuggee(&[("p", "(print 1)")], 1024, 1024).is_err());
         assert!(s.load(b"autre chose").is_err());
     }
 }

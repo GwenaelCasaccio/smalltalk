@@ -1,0 +1,1356 @@
+module 20-bytecode
+source 10312
+"Bibliothèque des tests du runtime (tests/st, épique #299, étape 10i-3d) : mise devant un test dont
+ la première ligne est avec rt entre guillemets doubles. Un écart écrit les deux valeurs (Sys print:)
+ puis arrête la VM (trap 7) : le harnais montre la sortie et la pile d'appels."
+SysModule subclass: Rt [
+  "a = b"
+  Rt class >> eq: a to: b [
+    a = b ifFalse: [Sys print: a. Sys print: b. Sys trap: 7].
+    ^0
+  ]
+  "a ~= b"
+  Rt class >> ne: a to: b [
+    a = b ifTrue: [Sys print: a. Sys trap: 7].
+    ^0
+  ]
+  "même objet"
+  Rt class >> same: a as: b [
+    <args: #('Oop' 'Oop')>
+    a = b ifFalse: [Sys print: (a as: 'Word'). Sys print: (b as: 'Word'). Sys trap: 7].
+    ^0
+  ]
+  "objets différents"
+  Rt class >> differ: a from: b [
+    <args: #('Oop' 'Oop')>
+    a = b ifTrue: [Sys print: (a as: 'Word'). Sys trap: 7].
+    ^0
+  ]
+  "c vrai (non nul)"
+  Rt class >> true: c [
+    c = 0 ifTrue: [Sys trap: 7].
+    ^0
+  ]
+  "c faux (nul)"
+  Rt class >> false: c [
+    c = 0 ifFalse: [Sys print: c. Sys trap: 7].
+    ^0
+  ]
+  "numéro du test demandé (élément de démarrage 0, en décimal), ou -1 : le lanceur demande alors le
+   nombre de tests"
+  Rt class >> requested [
+    | buf n v i |
+    buf := Memory spareBase.
+    Memory u8At: buf put: $0.
+    n := Sys op: 60 p1: buf l1: 1 p2: 0 l2: 0.
+    n < 0 ifTrue: [^-1].
+    Sys op: 21 p1: buf l1: n p2: 0 l2: 0.
+    v := 0.
+    i := 0.
+    [i < n] whileTrue: [v := v * 10 + ((Memory u8At: buf + i) - $0). i := i + 1].
+    ^v
+  ]
+]
+"avec rt"
+"Bytecode du runtime Smalltalk : opcodes, assembleur (littéraux, sauts), désassemblage (le
+ désassembleur d'une méthode, disasm-method! du runtime en Lisp, est repris ici : le runtime en
+ Smalltalk système ne l'a plus)"
+SysModule subclass: RtBytecode [
+  RtBytecode class >> setUp [
+    Lisp call: 'om-init!' with: 65536.
+    ^0
+  ]
+  RtBytecode class >> sym: s [
+    <returns: 'Oop'>
+    ^Lisp call: 'st-symbol' with: s
+  ]
+  "chaînes C égales"
+  RtBytecode class >> str: a is: b [
+    | n |
+    n := Memory stringLength: a.
+    (n = (Memory stringLength: b) and: [(Memory compare: a with: b count: n) = 0]) ifFalse: [
+      SysRtBase putStr: a. Sys putChar: 10. SysRtBase putStr: b. Sys putChar: 10. Sys trap: 7].
+    ^0
+  ]
+  "fait pointer le saut dont l'opérande est en pos vers la position courante (asm-patch!)"
+  RtBytecode class >> patch: a at: pos [
+    | here d |
+    here := Lisp call: 'asm-pc' with: a.
+    d := Memory at: (Memory at: a + 16).
+    Memory u8At: d + pos put: (here bitAnd: 255).
+    Memory u8At: d + pos + 1 put: here >> 8.
+    ^here
+  ]
+  RtBytecode class >> pad: b n: n width: width [
+    | d x |
+    d := 1.
+    x := n.
+    [x >= 10] whileTrue: [d := d + 1. x := x quo: 10].
+    [d < width] whileTrue: [Lisp call: 'sb-putc!' with: b with: 48. d := d + 1].
+    ^Lisp call: 'sb-uint!' with: b with: n
+  ]
+  RtBytecode class >> literal: o into: b [
+    <args: #('Oop' 'Word')>
+    (Lisp call: 'int?' with: o) ~= 0 ifTrue: [^Lisp call: 'sb-int!' with: b with: (Lisp call: 'int-val' with: o)].
+    (Lisp call: 'oop-class' with: o) = (Lisp at: 'cls-symbol') ifTrue: [
+      Lisp call: 'sb-putc!' with: b with: 35.
+      ^Lisp call: 'sb-oop!' with: b with: o].
+    (Lisp call: 'oop-class' with: o) = (Lisp at: 'cls-string') ifTrue: [
+      Lisp call: 'sb-putc!' with: b with: 39.
+      Lisp call: 'sb-oop!' with: b with: o.
+      ^Lisp call: 'sb-putc!' with: b with: 39].
+    (Lisp call: 'oop-class' with: o) = (Lisp at: 'cls-method') ifTrue: [^Lisp call: 'sb-puts!' with: b with: '<block>'].
+    ^Lisp call: 'sb-puts!' with: b with: '<obj>'
+  ]
+  RtBytecode class >> hasLiteral: op [
+    ^op = (Lisp at: 'op-push-lit') or: [op = (Lisp at: 'op-push-global') or: [op = (Lisp at: 'op-store-global')
+      or: [op = (Lisp at: 'op-send') or: [op = (Lisp at: 'op-super-send') or: [op = (Lisp at: 'op-push-block')
+      or: [op = (Lisp at: 'op-send-arith') or: [op = (Lisp at: 'op-send-special') or: [op = (Lisp at: 'op-int-arith')]]]]]]]]
+  ]
+  "une ligne par instruction : 0003 SEND 0 1 ; #foo:"
+  RtBytecode class >> disasm: m into: b [
+    <args: #('Oop' 'Word')>
+    | code pc op x y k |
+    code := Lisp call: 'meth-code' with: m.
+    pc := 0.
+    [pc < (Lisp call: 'oop-size' with: code)] whileTrue: [
+      op := Lisp call: 'oop-byte-at' with: code with: pc.
+      x := Lisp call: 'oop-byte-at' with: code with: pc + 1.
+      y := Lisp call: 'oop-byte-at' with: code with: pc + 2.
+      self pad: b n: pc width: 4.
+      Lisp call: 'sb-putc!' with: b with: 32.
+      Lisp call: 'sb-puts!' with: b with: (Lisp call: 'op-name' with: op).
+      k := Lisp call: 'op-kind' with: op.
+      k = (Lisp at: 'k-byte') ifTrue: [Lisp call: 'sb-putc!' with: b with: 32. Lisp call: 'sb-uint!' with: b with: x].
+      k = (Lisp at: 'k-pair') ifTrue: [
+        Lisp call: 'sb-putc!' with: b with: 32. Lisp call: 'sb-uint!' with: b with: x.
+        Lisp call: 'sb-putc!' with: b with: 32. Lisp call: 'sb-uint!' with: b with: y].
+      k = (Lisp at: 'k-addr') ifTrue: [Lisp call: 'sb-putc!' with: b with: 32. Lisp call: 'sb-uint!' with: b with: x + (y << 8)].
+      (self hasLiteral: op) ifTrue: [
+        Lisp call: 'sb-puts!' with: b with: ' ; '.
+        self literal: (Lisp call: 'meth-lit' with: m with: x) into: b].
+      Lisp call: 'sb-putc!' with: b with: 10.
+      pc := pc + (Lisp call: 'op-length' with: op)].
+    ^Lisp call: 'sb-str' with: b
+  ]
+  RtBytecode class >> testOpcodeNamesAndLengths [
+    self str: (Lisp call: 'op-name' with: (Lisp at: 'op-push-block')) is: 'PUSH_BLOCK'.
+    self str: (Lisp call: 'op-name' with: (Lisp at: 'op-jump-true')) is: 'JUMP_TRUE'.
+    Rt eq: (Memory at: (Lisp at: 'op-names') + 8) to: (Lisp at: 'op-count').
+    Rt eq: (Lisp call: 'op-length' with: (Lisp at: 'op-push-self')) to: 1.
+    Rt eq: (Lisp call: 'op-length' with: (Lisp at: 'op-send')) to: 3.
+    Rt eq: (Lisp call: 'op-length' with: (Lisp at: 'op-jump')) to: 3.
+    Rt eq: (Lisp call: 'op-length' with: (Lisp at: 'op-push-lit')) to: 2.
+    ^0
+  ]
+  "^ self foo: 3 (Object>>bar) ; rend le numéro de la racine qui la garde"
+  RtBytecode class >> selfFooMethod [
+    | a |
+    a := Lisp call: 'asm-new' with: 0 with: 0.
+    Lisp call: 'asm-op!' with: a with: (Lisp at: 'op-push-self') with: 0 with: 0.
+    Lisp call: 'asm-op!' with: a with: (Lisp at: 'op-push-lit') with: (Lisp call: 'asm-lit!' with: a with: (Lisp call: 'st-int' with: 3)) with: 0.
+    Lisp call: 'asm-op!' with: a with: (Lisp at: 'op-send') with: (Lisp call: 'asm-lit!' with: a with: (self sym: 'foo:')) with: 1.
+    Lisp call: 'asm-op!' with: a with: (Lisp at: 'op-return-top') with: 0 with: 0.
+    ^Lisp call: 'root-add!' with: (Lisp call: 'asm-finish!' with: a with: (self sym: 'bar') with: (Lisp at: 'cls-object'))
+  ]
+  RtBytecode class >> root: r [
+    <returns: 'Oop'>
+    ^Lisp call: 'root-get' with: r
+  ]
+  RtBytecode class >> testAssembledMethod [
+    | r m foo bar |
+    r := self selfFooMethod.
+    foo := Lisp call: 'root-add!' with: (self sym: 'foo:').
+    bar := Lisp call: 'root-add!' with: (self sym: 'bar').
+    m := self root: r.
+    Rt eq: (Lisp call: 'oop-size' with: (Lisp call: 'meth-code' with: m)) to: 7.
+    Rt eq: (Lisp call: 'oop-byte-at' with: (Lisp call: 'meth-code' with: m) with: 0) to: (Lisp at: 'op-push-self').
+    Rt eq: (Lisp call: 'oop-byte-at' with: (Lisp call: 'meth-code' with: m) with: 1) to: (Lisp at: 'op-push-lit').
+    Rt eq: (Lisp call: 'oop-size' with: (Lisp call: 'meth-lits' with: m)) to: 2.
+    Rt same: (Lisp call: 'meth-lit' with: m with: 1) as: (self root: foo).
+    Rt eq: (Lisp call: 'meth-stack' with: m) to: 4.
+    Rt eq: (Lisp call: 'meth-nargs' with: m) to: 0.
+    Rt same: (Lisp call: 'meth-sel' with: m) as: (self root: bar).
+    Rt same: (Lisp call: 'meth-owner' with: m) as: (Lisp at: 'cls-object').
+    Rt same: (Lisp call: 'oop-class' with: m) as: (Lisp at: 'cls-method').
+    self str: (self disasm: m into: (Lisp call: 'sb-new'))
+      is: '0000 PUSH_SELF
+0001 PUSH_LIT 0 ; 3
+0003 SEND 1 1 ; #foo:
+0006 RETURN_TOP
+'.
+    ^0
+  ]
+  "les littéraux sont dédoublonnés"
+  RtBytecode class >> testLiteralsAreShared [
+    | b x y |
+    b := Lisp call: 'asm-new' with: 1 with: 1.
+    x := Lisp call: 'root-add!' with: (self sym: 'x').
+    y := Lisp call: 'root-add!' with: (self sym: 'y').
+    Rt eq: (Lisp call: 'asm-lit!' with: b with: (self root: x)) to: 0.
+    Rt eq: (Lisp call: 'asm-lit!' with: b with: (self root: y)) to: 1.
+    Rt eq: (Lisp call: 'asm-lit!' with: b with: (self root: x)) to: 0.
+    ^0
+  ]
+  "sauts : a ifTrue: [1] ifFalse: [2] (avec arg 0)"
+  RtBytecode class >> testJumps [
+    | j toElse toEnd jm |
+    j := Lisp call: 'asm-new' with: 1 with: 0.
+    Lisp call: 'asm-op!' with: j with: (Lisp at: 'op-push-temp') with: 0 with: 0.
+    toElse := Lisp call: 'asm-op!' with: j with: (Lisp at: 'op-jump-false') with: 0 with: 0.
+    Lisp call: 'asm-op!' with: j with: (Lisp at: 'op-push-lit') with: (Lisp call: 'asm-lit!' with: j with: (Lisp call: 'st-int' with: 1)) with: 0.
+    toEnd := Lisp call: 'asm-op!' with: j with: (Lisp at: 'op-jump') with: 0 with: 0.
+    Rt eq: (self patch: j at: toElse) to: 10.
+    Lisp call: 'asm-op!' with: j with: (Lisp at: 'op-push-lit') with: (Lisp call: 'asm-lit!' with: j with: (Lisp call: 'st-int' with: 2)) with: 0.
+    Rt eq: (self patch: j at: toEnd) to: 12.
+    Lisp call: 'asm-op!' with: j with: (Lisp at: 'op-return-top') with: 0 with: 0.
+    jm := Lisp call: 'asm-finish!' with: j with: (Lisp at: 'st-nil') with: (Lisp at: 'cls-object').
+    Rt eq: (Lisp call: 'oop-byte-at' with: (Lisp call: 'meth-code' with: jm) with: toElse) to: 10.
+    Rt eq: (Lisp call: 'oop-byte-at' with: (Lisp call: 'meth-code' with: jm) with: toEnd) to: 12.
+    Rt eq: (Lisp call: 'oop-byte-at' with: (Lisp call: 'meth-code' with: jm) with: toEnd + 1) to: 0.
+    self str: (self disasm: jm into: (Lisp call: 'sb-new'))
+      is: '0000 PUSH_TEMP 0
+0002 JUMP_FALSE 10
+0005 PUSH_LIT 0 ; 1
+0007 JUMP 12
+0010 PUSH_LIT 1 ; 2
+0012 RETURN_TOP
+'.
+    ^0
+  ]
+  RtBytecode class >> main [
+    <lisp: 'rt-test!'>
+    | k |
+    k := Rt requested.
+    k < 0 ifTrue: [Sys print: 4. ^0].
+    self setUp.
+    k caseOf: {
+      [0] -> [self testOpcodeNamesAndLengths].
+      [1] -> [self testAssembledMethod].
+      [2] -> [self testLiteralsAreShared].
+      [3] -> [self testJumps]} otherwise: [Sys trap: 7].
+    ^0
+  ]
+]
+
+function Rt>>eq:to: 2 6 9
+params a b
+locals
+ line 7
+ loadLocal -2
+ loadLocal -1
+ eq
+ jt 1
+ line 7
+ loadLocal -2
+ print
+ line 7
+ loadLocal -1
+ print
+ line 7
+ trap 7
+ label 1
+ label 2
+ line 8
+ push 0
+ ret 1
+end
+function Rt>>ne:to: 2 11 14
+params a b
+locals
+ line 12
+ loadLocal -2
+ loadLocal -1
+ eq
+ jf 1
+ line 12
+ loadLocal -2
+ print
+ line 12
+ trap 7
+ label 1
+ label 2
+ line 13
+ push 0
+ ret 1
+end
+function Rt>>same:as: 2 16 20
+params a b
+locals
+ line 18
+ loadLocal -2
+ loadLocal -1
+ eq
+ jt 1
+ line 18
+ loadLocal -2
+ print
+ line 18
+ loadLocal -1
+ print
+ line 18
+ trap 7
+ label 1
+ label 2
+ line 19
+ push 0
+ ret 1
+end
+function Rt>>differ:from: 2 22 26
+params a b
+locals
+ line 24
+ loadLocal -2
+ loadLocal -1
+ eq
+ jf 1
+ line 24
+ loadLocal -2
+ print
+ line 24
+ trap 7
+ label 1
+ label 2
+ line 25
+ push 0
+ ret 1
+end
+function Rt>>true: 1 28 31
+params c
+locals
+ line 29
+ loadLocal -1
+ push 0
+ eq
+ jf 1
+ line 29
+ trap 7
+ label 1
+ label 2
+ line 30
+ push 0
+ ret 1
+end
+function Rt>>false: 1 33 36
+params c
+locals
+ line 34
+ loadLocal -1
+ push 0
+ eq
+ jt 1
+ line 34
+ loadLocal -1
+ print
+ line 34
+ trap 7
+ label 1
+ label 2
+ line 35
+ push 0
+ ret 1
+end
+function Rt>>requested 0 39 50
+params
+locals buf n v i
+ alloc 4
+ line 41
+ pushHeap spareBase
+ storeLocal 0
+ line 42
+ loadLocal 0
+ push 48
+ store8
+ line 43
+ loadLocal 0
+ push 1
+ push 0
+ push 0
+ push 60
+ sys
+ storeLocal 1
+ line 44
+ loadLocal 1
+ push 0
+ lt
+ jf 1
+ line 44
+ push -1
+ ret 1
+ label 1
+ label 2
+ line 45
+ loadLocal 0
+ loadLocal 1
+ push 0
+ push 0
+ push 21
+ sys
+ pop
+ line 46
+ push 0
+ storeLocal 2
+ line 47
+ push 0
+ storeLocal 3
+ line 48
+ label 3
+ loadLocal 3
+ loadLocal 1
+ lt
+ jf 4
+ line 48
+ loadLocal 2
+ push 10
+ mul
+ loadLocal 0
+ loadLocal 3
+ add
+ load8
+ push 48
+ sub
+ add
+ storeLocal 2
+ line 48
+ loadLocal 3
+ push 1
+ add
+ storeLocal 3
+ jump 3
+ label 4
+ line 49
+ loadLocal 2
+ ret 1
+end
+function RtBytecode>>setUp 0 57 60
+params
+locals
+ line 58
+ push 65536
+ call om-init! 1
+ pop
+ line 59
+ push 0
+ ret 1
+end
+function RtBytecode>>sym: 1 61 64
+params s
+locals
+ line 63
+ loadLocal -1
+ call st-symbol 1
+ ret 1
+end
+function RtBytecode>>str:is: 2 66 72
+params a b
+locals n
+ alloc 1
+ line 68
+ loadLocal -2
+ strLen
+ storeLocal 0
+ line 69
+ loadLocal 0
+ loadLocal -1
+ strLen
+ eq
+ jf 3
+ loadLocal -2
+ loadLocal -1
+ loadLocal 0
+ memCmp
+ push 0
+ eq
+ jt 1
+ label 3
+ line 70
+ loadLocal -2
+ call put-str 1
+ pop
+ line 70
+ push 10
+ putChar
+ line 70
+ loadLocal -1
+ call put-str 1
+ pop
+ line 70
+ push 10
+ putChar
+ line 70
+ trap 7
+ label 1
+ label 2
+ line 71
+ push 0
+ ret 1
+end
+function RtBytecode>>patch:at: 2 74 81
+params a pos
+locals here d
+ alloc 2
+ line 76
+ loadLocal -2
+ call asm-pc 1
+ storeLocal 0
+ line 77
+ loadLocal -2
+ push 16
+ add
+ load
+ load
+ storeLocal 1
+ line 78
+ loadLocal 1
+ loadLocal -1
+ add
+ loadLocal 0
+ push 255
+ and
+ store8
+ line 79
+ loadLocal 1
+ loadLocal -1
+ add
+ push 1
+ add
+ loadLocal 0
+ push 8
+ shr
+ store8
+ line 80
+ loadLocal 0
+ ret 1
+end
+function RtBytecode>>pad:n:width: 3 82 89
+params b n width
+locals d x
+ alloc 2
+ line 84
+ push 1
+ storeLocal 0
+ line 85
+ loadLocal -2
+ storeLocal 1
+ line 86
+ label 1
+ loadLocal 1
+ push 10
+ gte
+ jf 2
+ line 86
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ line 86
+ loadLocal 1
+ push 10
+ div
+ storeLocal 1
+ jump 1
+ label 2
+ line 87
+ label 3
+ loadLocal 0
+ loadLocal -1
+ lt
+ jf 4
+ line 87
+ loadLocal -3
+ push 48
+ call sb-putc! 2
+ pop
+ line 87
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 3
+ label 4
+ line 88
+ loadLocal -3
+ loadLocal -2
+ call sb-uint! 2
+ ret 1
+end
+function RtBytecode>>literal:into: 2 90 102
+params o b
+locals
+ line 92
+ loadLocal -2
+ call int? 1
+ push 0
+ neq
+ jf 1
+ line 92
+ loadLocal -1
+ loadLocal -2
+ call int-val 1
+ call sb-int! 2
+ ret 1
+ label 1
+ label 2
+ line 93
+ loadLocal -2
+ call oop-class 1
+ pushGlobal cls-symbol
+ load
+ eq
+ jf 3
+ line 94
+ loadLocal -1
+ push 35
+ call sb-putc! 2
+ pop
+ line 95
+ loadLocal -1
+ loadLocal -2
+ call sb-oop! 2
+ ret 1
+ label 3
+ label 4
+ line 96
+ loadLocal -2
+ call oop-class 1
+ pushGlobal cls-string
+ load
+ eq
+ jf 5
+ line 97
+ loadLocal -1
+ push 39
+ call sb-putc! 2
+ pop
+ line 98
+ loadLocal -1
+ loadLocal -2
+ call sb-oop! 2
+ pop
+ line 99
+ loadLocal -1
+ push 39
+ call sb-putc! 2
+ ret 1
+ label 5
+ label 6
+ line 100
+ loadLocal -2
+ call oop-class 1
+ pushGlobal cls-method
+ load
+ eq
+ jf 7
+ line 100
+ loadLocal -1
+ pushStr 3c626c6f636b3e
+ call sb-puts! 2
+ ret 1
+ label 7
+ label 8
+ line 101
+ loadLocal -1
+ pushStr 3c6f626a3e
+ call sb-puts! 2
+ ret 1
+end
+function RtBytecode>>hasLiteral: 1 103 107
+params op
+locals
+ line 104
+ loadLocal -1
+ pushGlobal op-push-lit
+ load
+ eq
+ dup
+ jt 1
+ pop
+ line 104
+ loadLocal -1
+ pushGlobal op-push-global
+ load
+ eq
+ dup
+ jt 2
+ pop
+ line 104
+ loadLocal -1
+ pushGlobal op-store-global
+ load
+ eq
+ dup
+ jt 3
+ pop
+ line 105
+ loadLocal -1
+ pushGlobal op-send
+ load
+ eq
+ dup
+ jt 4
+ pop
+ line 105
+ loadLocal -1
+ pushGlobal op-super-send
+ load
+ eq
+ dup
+ jt 5
+ pop
+ line 105
+ loadLocal -1
+ pushGlobal op-push-block
+ load
+ eq
+ dup
+ jt 6
+ pop
+ line 106
+ loadLocal -1
+ pushGlobal op-send-arith
+ load
+ eq
+ dup
+ jt 7
+ pop
+ line 106
+ loadLocal -1
+ pushGlobal op-send-special
+ load
+ eq
+ dup
+ jt 8
+ pop
+ line 106
+ loadLocal -1
+ pushGlobal op-int-arith
+ load
+ eq
+ label 8
+ label 7
+ label 6
+ label 5
+ label 4
+ label 3
+ label 2
+ label 1
+ ret 1
+end
+function RtBytecode>>disasm:into: 2 109 133
+params m b
+locals code pc op x y k
+ alloc 6
+ line 112
+ loadLocal -2
+ call meth-code 1
+ storeLocal 0
+ line 113
+ push 0
+ storeLocal 1
+ line 114
+ label 1
+ loadLocal 1
+ loadLocal 0
+ call oop-size 1
+ lt
+ jf 2
+ line 115
+ loadLocal 0
+ loadLocal 1
+ call oop-byte-at 2
+ storeLocal 2
+ line 116
+ loadLocal 0
+ loadLocal 1
+ push 1
+ add
+ call oop-byte-at 2
+ storeLocal 3
+ line 117
+ loadLocal 0
+ loadLocal 1
+ push 2
+ add
+ call oop-byte-at 2
+ storeLocal 4
+ line 118
+ loadLocal -1
+ loadLocal 1
+ push 4
+ call RtBytecode>>pad:n:width: 3
+ pop
+ line 119
+ loadLocal -1
+ push 32
+ call sb-putc! 2
+ pop
+ line 120
+ loadLocal -1
+ loadLocal 2
+ call op-name 1
+ call sb-puts! 2
+ pop
+ line 121
+ loadLocal 2
+ call op-kind 1
+ storeLocal 5
+ line 122
+ loadLocal 5
+ pushGlobal k-byte
+ load
+ eq
+ jf 3
+ line 122
+ loadLocal -1
+ push 32
+ call sb-putc! 2
+ pop
+ line 122
+ loadLocal -1
+ loadLocal 3
+ call sb-uint! 2
+ pop
+ label 3
+ label 4
+ line 123
+ loadLocal 5
+ pushGlobal k-pair
+ load
+ eq
+ jf 5
+ line 124
+ loadLocal -1
+ push 32
+ call sb-putc! 2
+ pop
+ line 124
+ loadLocal -1
+ loadLocal 3
+ call sb-uint! 2
+ pop
+ line 125
+ loadLocal -1
+ push 32
+ call sb-putc! 2
+ pop
+ line 125
+ loadLocal -1
+ loadLocal 4
+ call sb-uint! 2
+ pop
+ label 5
+ label 6
+ line 126
+ loadLocal 5
+ pushGlobal k-addr
+ load
+ eq
+ jf 7
+ line 126
+ loadLocal -1
+ push 32
+ call sb-putc! 2
+ pop
+ line 126
+ loadLocal -1
+ loadLocal 3
+ loadLocal 4
+ push 8
+ shl
+ add
+ call sb-uint! 2
+ pop
+ label 7
+ label 8
+ line 127
+ loadLocal 2
+ call RtBytecode>>hasLiteral: 1
+ jf 9
+ line 128
+ loadLocal -1
+ pushStr 203b20
+ call sb-puts! 2
+ pop
+ line 129
+ loadLocal -2
+ loadLocal 3
+ call meth-lit 2
+ loadLocal -1
+ call RtBytecode>>literal:into: 2
+ pop
+ label 9
+ label 10
+ line 130
+ loadLocal -1
+ push 10
+ call sb-putc! 2
+ pop
+ line 131
+ loadLocal 1
+ loadLocal 2
+ call op-length 1
+ add
+ storeLocal 1
+ jump 1
+ label 2
+ line 132
+ loadLocal -1
+ call sb-str 1
+ ret 1
+end
+function RtBytecode>>testOpcodeNamesAndLengths 0 134 143
+params
+locals
+ line 135
+ pushGlobal op-push-block
+ load
+ call op-name 1
+ pushStr 505553485f424c4f434b
+ call RtBytecode>>str:is: 2
+ pop
+ line 136
+ pushGlobal op-jump-true
+ load
+ call op-name 1
+ pushStr 4a554d505f54525545
+ call RtBytecode>>str:is: 2
+ pop
+ line 137
+ pushGlobal op-names
+ load
+ push 8
+ add
+ load
+ pushGlobal op-count
+ load
+ call Rt>>eq:to: 2
+ pop
+ line 138
+ pushGlobal op-push-self
+ load
+ call op-length 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 139
+ pushGlobal op-send
+ load
+ call op-length 1
+ push 3
+ call Rt>>eq:to: 2
+ pop
+ line 140
+ pushGlobal op-jump
+ load
+ call op-length 1
+ push 3
+ call Rt>>eq:to: 2
+ pop
+ line 141
+ pushGlobal op-push-lit
+ load
+ call op-length 1
+ push 2
+ call Rt>>eq:to: 2
+ pop
+ line 142
+ push 0
+ ret 1
+end
+function RtBytecode>>selfFooMethod 0 145 153
+params
+locals a
+ alloc 1
+ line 147
+ push 0
+ push 0
+ call asm-new 2
+ storeLocal 0
+ line 148
+ loadLocal 0
+ pushGlobal op-push-self
+ load
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 149
+ loadLocal 0
+ pushGlobal op-push-lit
+ load
+ loadLocal 0
+ push 3
+ call st-int 1
+ call asm-lit! 2
+ push 0
+ call asm-op! 4
+ pop
+ line 150
+ loadLocal 0
+ pushGlobal op-send
+ load
+ loadLocal 0
+ pushStr 666f6f3a
+ call st-symbol 1
+ call asm-lit! 2
+ push 1
+ call asm-op! 4
+ pop
+ line 151
+ loadLocal 0
+ pushGlobal op-return-top
+ load
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 152
+ loadLocal 0
+ pushStr 626172
+ call st-symbol 1
+ pushGlobal cls-object
+ load
+ call asm-finish! 3
+ call root-add! 1
+ ret 1
+end
+function RtBytecode>>root: 1 154 157
+params r
+locals
+ line 156
+ loadLocal -1
+ call root-get 1
+ ret 1
+end
+function RtBytecode>>testAssembledMethod 0 158 181
+params
+locals r m foo bar
+ alloc 4
+ line 160
+ call RtBytecode>>selfFooMethod 0
+ storeLocal 0
+ line 161
+ pushStr 666f6f3a
+ call st-symbol 1
+ call root-add! 1
+ storeLocal 2
+ line 162
+ pushStr 626172
+ call st-symbol 1
+ call root-add! 1
+ storeLocal 3
+ line 163
+ loadLocal 0
+ call root-get 1
+ storeLocal 1
+ line 164
+ loadLocal 1
+ call meth-code 1
+ call oop-size 1
+ push 7
+ call Rt>>eq:to: 2
+ pop
+ line 165
+ loadLocal 1
+ call meth-code 1
+ push 0
+ call oop-byte-at 2
+ pushGlobal op-push-self
+ load
+ call Rt>>eq:to: 2
+ pop
+ line 166
+ loadLocal 1
+ call meth-code 1
+ push 1
+ call oop-byte-at 2
+ pushGlobal op-push-lit
+ load
+ call Rt>>eq:to: 2
+ pop
+ line 167
+ loadLocal 1
+ call meth-lits 1
+ call oop-size 1
+ push 2
+ call Rt>>eq:to: 2
+ pop
+ line 168
+ loadLocal 1
+ push 1
+ call meth-lit 2
+ loadLocal 2
+ call root-get 1
+ call Rt>>same:as: 2
+ pop
+ line 169
+ loadLocal 1
+ call meth-stack 1
+ push 4
+ call Rt>>eq:to: 2
+ pop
+ line 170
+ loadLocal 1
+ call meth-nargs 1
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 171
+ loadLocal 1
+ call meth-sel 1
+ loadLocal 3
+ call root-get 1
+ call Rt>>same:as: 2
+ pop
+ line 172
+ loadLocal 1
+ call meth-owner 1
+ pushGlobal cls-object
+ load
+ call Rt>>same:as: 2
+ pop
+ line 173
+ loadLocal 1
+ call oop-class 1
+ pushGlobal cls-method
+ load
+ call Rt>>same:as: 2
+ pop
+ line 174
+ loadLocal 1
+ call sb-new 0
+ call RtBytecode>>disasm:into: 2
+ pushStr 3030303020505553485f53454c460a3030303120505553485f4c49542030203b20330a303030332053454e4420312031203b2023666f6f3a0a303030362052455455524e5f544f500a
+ call RtBytecode>>str:is: 2
+ pop
+ line 180
+ push 0
+ ret 1
+end
+function RtBytecode>>testLiteralsAreShared 0 183 192
+params
+locals b x y
+ alloc 3
+ line 185
+ push 1
+ push 1
+ call asm-new 2
+ storeLocal 0
+ line 186
+ pushStr 78
+ call st-symbol 1
+ call root-add! 1
+ storeLocal 1
+ line 187
+ pushStr 79
+ call st-symbol 1
+ call root-add! 1
+ storeLocal 2
+ line 188
+ loadLocal 0
+ loadLocal 1
+ call root-get 1
+ call asm-lit! 2
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 189
+ loadLocal 0
+ loadLocal 2
+ call root-get 1
+ call asm-lit! 2
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 190
+ loadLocal 0
+ loadLocal 1
+ call root-get 1
+ call asm-lit! 2
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 191
+ push 0
+ ret 1
+end
+function RtBytecode>>testJumps 0 194 218
+params
+locals j toElse toEnd jm
+ alloc 4
+ line 196
+ push 1
+ push 0
+ call asm-new 2
+ storeLocal 0
+ line 197
+ loadLocal 0
+ pushGlobal op-push-temp
+ load
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 198
+ loadLocal 0
+ pushGlobal op-jump-false
+ load
+ push 0
+ push 0
+ call asm-op! 4
+ storeLocal 1
+ line 199
+ loadLocal 0
+ pushGlobal op-push-lit
+ load
+ loadLocal 0
+ push 1
+ call st-int 1
+ call asm-lit! 2
+ push 0
+ call asm-op! 4
+ pop
+ line 200
+ loadLocal 0
+ pushGlobal op-jump
+ load
+ push 0
+ push 0
+ call asm-op! 4
+ storeLocal 2
+ line 201
+ loadLocal 0
+ loadLocal 1
+ call RtBytecode>>patch:at: 2
+ push 10
+ call Rt>>eq:to: 2
+ pop
+ line 202
+ loadLocal 0
+ pushGlobal op-push-lit
+ load
+ loadLocal 0
+ push 2
+ call st-int 1
+ call asm-lit! 2
+ push 0
+ call asm-op! 4
+ pop
+ line 203
+ loadLocal 0
+ loadLocal 2
+ call RtBytecode>>patch:at: 2
+ push 12
+ call Rt>>eq:to: 2
+ pop
+ line 204
+ loadLocal 0
+ pushGlobal op-return-top
+ load
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 205
+ loadLocal 0
+ pushGlobal st-nil
+ load
+ pushGlobal cls-object
+ load
+ call asm-finish! 3
+ storeLocal 3
+ line 206
+ loadLocal 3
+ call meth-code 1
+ loadLocal 1
+ call oop-byte-at 2
+ push 10
+ call Rt>>eq:to: 2
+ pop
+ line 207
+ loadLocal 3
+ call meth-code 1
+ loadLocal 2
+ call oop-byte-at 2
+ push 12
+ call Rt>>eq:to: 2
+ pop
+ line 208
+ loadLocal 3
+ call meth-code 1
+ loadLocal 2
+ push 1
+ add
+ call oop-byte-at 2
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 209
+ loadLocal 3
+ call sb-new 0
+ call RtBytecode>>disasm:into: 2
+ pushStr 3030303020505553485f54454d5020300a30303032204a554d505f46414c53452031300a3030303520505553485f4c49542030203b20310a30303037204a554d502031320a3030313020505553485f4c49542031203b20320a303031322052455455524e5f544f500a
+ call RtBytecode>>str:is: 2
+ pop
+ line 217
+ push 0
+ ret 1
+end
+function rt-test! 0 219 231
+params
+locals k
+ alloc 1
+ line 222
+ call Rt>>requested 0
+ storeLocal 0
+ line 223
+ loadLocal 0
+ push 0
+ lt
+ jf 1
+ line 223
+ push 4
+ print
+ line 223
+ push 0
+ ret 1
+ label 1
+ label 2
+ line 224
+ call RtBytecode>>setUp 0
+ pop
+ line 225
+ loadLocal 0
+ jumpTable 4
+ jump 3
+ jump 4
+ jump 5
+ jump 6
+ label 8
+ line 229
+ trap 7
+ jump 7
+ label 3
+ line 226
+ call RtBytecode>>testOpcodeNamesAndLengths 0
+ pop
+ jump 7
+ label 4
+ line 227
+ call RtBytecode>>testAssembledMethod 0
+ pop
+ jump 7
+ label 5
+ line 228
+ call RtBytecode>>testLiteralsAreShared 0
+ pop
+ jump 7
+ label 6
+ line 229
+ call RtBytecode>>testJumps 0
+ pop
+ label 7
+ line 230
+ push 0
+ ret 1
+end

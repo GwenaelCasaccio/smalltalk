@@ -1,0 +1,1248 @@
+module 97-reshape
+source 10501
+"Bibliothèque des tests du runtime (tests/st, épique #299, étape 10i-3d) : mise devant un test dont
+ la première ligne est avec rt entre guillemets doubles. Un écart écrit les deux valeurs (Sys print:)
+ puis arrête la VM (trap 7) : le harnais montre la sortie et la pile d'appels."
+SysModule subclass: Rt [
+  "a = b"
+  Rt class >> eq: a to: b [
+    a = b ifFalse: [Sys print: a. Sys print: b. Sys trap: 7].
+    ^0
+  ]
+  "a ~= b"
+  Rt class >> ne: a to: b [
+    a = b ifTrue: [Sys print: a. Sys trap: 7].
+    ^0
+  ]
+  "même objet"
+  Rt class >> same: a as: b [
+    <args: #('Oop' 'Oop')>
+    a = b ifFalse: [Sys print: (a as: 'Word'). Sys print: (b as: 'Word'). Sys trap: 7].
+    ^0
+  ]
+  "objets différents"
+  Rt class >> differ: a from: b [
+    <args: #('Oop' 'Oop')>
+    a = b ifTrue: [Sys print: (a as: 'Word'). Sys trap: 7].
+    ^0
+  ]
+  "c vrai (non nul)"
+  Rt class >> true: c [
+    c = 0 ifTrue: [Sys trap: 7].
+    ^0
+  ]
+  "c faux (nul)"
+  Rt class >> false: c [
+    c = 0 ifFalse: [Sys print: c. Sys trap: 7].
+    ^0
+  ]
+  "numéro du test demandé (élément de démarrage 0, en décimal), ou -1 : le lanceur demande alors le
+   nombre de tests"
+  Rt class >> requested [
+    | buf n v i |
+    buf := Memory spareBase.
+    Memory u8At: buf put: $0.
+    n := Sys op: 60 p1: buf l1: 1 p2: 0 l2: 0.
+    n < 0 ifTrue: [^-1].
+    Sys op: 21 p1: buf l1: n p2: 0 l2: 0.
+    v := 0.
+    i := 0.
+    [i < n] whileTrue: [v := v * 10 + ((Memory u8At: buf + i) - $0). i := i + 1].
+    ^v
+  ]
+]
+"avec rt"
+"Changement de forme et becomeForward au niveau du runtime : le tas reste cohérent (heap-verify),
+ les références (tableaux, cycles, racines) suivent, les valeurs sont gardées par la carte"
+SysModule subclass: RtReshape [
+  "racine du tableau [p p q tableau] ; identifiant de p"
+  Root := 0.
+  HashP := 0.
+  RtReshape class >> sym: s [
+    <returns: 'Oop'>
+    ^Lisp call: 'st-symbol' with: s
+  ]
+  RtReshape class >> cls: name [
+    <returns: 'Oop'>
+    ^Lisp call: 'find-class' with: name
+  ]
+  RtReshape class >> get: r [
+    <returns: 'Oop'>
+    ^Lisp call: 'root-get' with: r
+  ]
+  RtReshape class >> vecLen: v [ ^Memory at: v + 8 ]
+  "tableau des symboles des chaînes du vecteur v ; rend le numéro de sa racine"
+  RtReshape class >> namesArray: v [
+    | r i s |
+    r := Lisp call: 'root-add!' with: (Lisp call: 'array-new' with: (self vecLen: v)).
+    i := 0.
+    [i < (self vecLen: v)] whileTrue: [
+      s := self sym: (Lisp call: 'vec-get' with: v with: i).
+      Lisp call: 'oop-at-put!' with: (self get: r) with: i with: s.
+      i := i + 1].
+    ^r
+  ]
+  "tableau des entiers du vecteur v ; rend le numéro de sa racine"
+  RtReshape class >> intsArray: v [
+    | a i |
+    a := Lisp call: 'array-new' with: (self vecLen: v).
+    i := 0.
+    [i < (self vecLen: v)] whileTrue: [
+      Lisp call: 'oop-at-put!' with: a with: i with: (Lisp call: 'st-int' with: (Lisp call: 'vec-get' with: v with: i)).
+      i := i + 1].
+    ^Lisp call: 'root-add!' with: a
+  ]
+  "spécification [classe noms carte nil] de la classe nommée name"
+  RtReshape class >> spec: name names: rn map: rm [
+    <returns: 'Oop'>
+    | s |
+    s := Lisp call: 'array-new' with: 4.
+    Lisp call: 'oop-at-put!' with: s with: 0 with: (self cls: name).
+    Lisp call: 'oop-at-put!' with: s with: 1 with: (self get: rn).
+    Lisp call: 'oop-at-put!' with: s with: 2 with: (self get: rm).
+    Lisp call: 'oop-at-put!' with: s with: 3 with: (Lisp at: 'st-nil').
+    ^s
+  ]
+  RtReshape class >> vec: a [
+    | v |
+    v := Lisp call: 'vec-new'.
+    Lisp call: 'vec-push!' with: v with: a.
+    ^v
+  ]
+  RtReshape class >> vec: v push: a [
+    Lisp call: 'vec-push!' with: v with: a.
+    ^v
+  ]
+  "préparation : classe Pt (x y) et sous-classe Pt3 (z) ; instances p (1, p) et q (10, 20, 30) ;
+   tableau [p p q tableau], enraciné"
+  RtReshape class >> setUp [
+    | rp rq a p |
+    Lisp call: 'om-init!' with: 262144.
+    Lisp call: 'class-define!' with: 'Pt' with: (Lisp at: 'cls-object').
+    Lisp call: 'class-add-ivars-new!' with: (self cls: 'Pt') with: (self vec: (self vec: 'x') push: 'y').
+    Lisp call: 'class-define!' with: 'Pt3' with: (self cls: 'Pt').
+    Lisp call: 'class-add-ivars-new!' with: (self cls: 'Pt3') with: (self vec: 'z').
+    rp := Lisp call: 'root-add!' with: (Lisp call: 'new-instance' with: (self cls: 'Pt')).
+    p := self get: rp.
+    Lisp call: 'oop-at-put!' with: p with: 0 with: (Lisp call: 'st-int' with: 1).
+    Lisp call: 'oop-at-put!' with: p with: 1 with: p.
+    rq := Lisp call: 'root-add!' with: (Lisp call: 'new-instance' with: (self cls: 'Pt3')).
+    Lisp call: 'oop-at-put!' with: (self get: rq) with: 0 with: (Lisp call: 'st-int' with: 10).
+    Lisp call: 'oop-at-put!' with: (self get: rq) with: 1 with: (Lisp call: 'st-int' with: 20).
+    Lisp call: 'oop-at-put!' with: (self get: rq) with: 2 with: (Lisp call: 'st-int' with: 30).
+    a := Lisp call: 'array-new' with: 4.
+    Lisp call: 'oop-at-put!' with: a with: 0 with: (self get: rp).
+    Lisp call: 'oop-at-put!' with: a with: 1 with: (self get: rp).
+    Lisp call: 'oop-at-put!' with: a with: 2 with: (self get: rq).
+    Lisp call: 'oop-at-put!' with: a with: 3 with: a.
+    Root := Lisp call: 'root-add!' with: a.
+    HashP := Lisp call: 'oop-oid' with: (self get: rp).
+    ^0
+  ]
+  RtReshape class >> testClasses [
+    Rt eq: (Lisp call: 'class-fixed' with: (self cls: 'Pt')) to: 2.
+    Rt eq: (Lisp call: 'class-fixed' with: (self cls: 'Pt3')) to: 3.
+    ^0
+  ]
+  "nouvelle forme : Pt (w x y), Pt3 (w x y z) ; puis transfert paresseux (une référence peut encore
+   désigner une ancienne instance, suivie), spécification invalide, deux collectes"
+  RtReshape class >> testReshape [
+    | rs s a2 p2 q2 rb |
+    rs := Lisp call: 'root-add!' with: (Lisp call: 'array-new' with: 2).
+    s := self spec: 'Pt'
+      names: (self namesArray: (self vec: (self vec: (self vec: 'w') push: 'x') push: 'y'))
+      map: (self intsArray: (self vec: (self vec: (self vec: -1) push: 0) push: 1)).
+    Lisp call: 'oop-at-put!' with: (self get: rs) with: 0 with: s.
+    s := self spec: 'Pt3'
+      names: (self namesArray: (self vec: (self vec: (self vec: (self vec: 'w') push: 'x') push: 'y') push: 'z'))
+      map: (self intsArray: (self vec: (self vec: (self vec: (self vec: -1) push: 0) push: 1) push: 2)).
+    Lisp call: 'oop-at-put!' with: (self get: rs) with: 1 with: s.
+    Rt eq: (Lisp call: 'reshape-specs-ok?' with: (self get: rs)) to: 1.
+    Rt eq: (Lisp call: 'reshape!' with: (self get: rs)) to: 2.
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    a2 := self get: Root.
+    p2 := Lisp call: 'fwd-chase' with: (Lisp call: 'oop-at' with: a2 with: 0).
+    q2 := Lisp call: 'fwd-chase' with: (Lisp call: 'oop-at' with: a2 with: 2).
+    Rt same: (Lisp call: 'fwd-chase' with: (Lisp call: 'oop-at' with: a2 with: 1)) as: p2.
+    Rt same: (Lisp call: 'oop-at' with: a2 with: 3) as: a2.
+    Rt same: (Lisp call: 'oop-class' with: p2) as: (self cls: 'Pt').
+    Rt eq: (Lisp call: 'oop-size' with: p2) to: 3.
+    Rt same: (Lisp call: 'oop-at' with: p2 with: 0) as: (Lisp at: 'st-nil').
+    Rt eq: (Lisp call: 'int-val' with: (Lisp call: 'oop-at' with: p2 with: 1)) to: 1.
+    "le cycle p.y = p suit le remplaçant"
+    Rt same: (Lisp call: 'fwd-chase' with: (Lisp call: 'oop-at' with: p2 with: 2)) as: p2.
+    Rt eq: (Lisp call: 'oop-oid' with: p2) to: HashP.
+    Rt eq: (Lisp call: 'oop-size' with: q2) to: 4.
+    Rt eq: (Lisp call: 'int-val' with: (Lisp call: 'oop-at' with: q2 with: 3)) to: 30.
+    Rt eq: (Lisp call: 'int-val' with: (Lisp call: 'oop-at' with: q2 with: 2)) to: 20.
+    Rt eq: (Lisp call: 'class-fixed' with: (self cls: 'Pt')) to: 3.
+    Rt eq: (Lisp call: 'class-fixed' with: (self cls: 'Pt3')) to: 4.
+    Rt eq: (Lisp call: 'oop-size' with: (Lisp call: 'oop-at' with: (self cls: 'Pt3') with: (Lisp at: 'cls-ivars'))) to: 4.
+    "spécification invalide : carte hors de l'ancienne forme"
+    rb := Lisp call: 'root-add!' with: (Lisp call: 'array-new' with: 1).
+    s := self spec: 'Pt' names: (self namesArray: (self vec: 'a')) map: (self intsArray: (self vec: 9)).
+    Lisp call: 'oop-at-put!' with: (self get: rb) with: 0 with: s.
+    Rt eq: (Lisp call: 'reshape-specs-ok?' with: (self get: rb)) to: 0.
+    "deux collectes ensuite : tout reste cohérent"
+    Lisp call: 'gc!'.
+    Lisp call: 'gc!'.
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    Rt same: (Lisp call: 'oop-at' with: (self get: Root) with: 3) as: (self get: Root).
+    ^0
+  ]
+  "becomeForward : toutes les références au premier objet visent le second"
+  RtReshape class >> testBecomeForward [
+    | rx ry hr ro rn h2 |
+    rx := Lisp call: 'root-add!' with: (Lisp call: 'st-string' with: 'ancien').
+    ry := Lisp call: 'root-add!' with: (Lisp call: 'st-string' with: 'nouveau').
+    hr := Lisp call: 'root-add!' with: (Lisp call: 'array-new' with: 3).
+    Lisp call: 'oop-at-put!' with: (self get: hr) with: 0 with: (self get: rx).
+    Lisp call: 'oop-at-put!' with: (self get: hr) with: 1 with: (self get: rx).
+    Lisp call: 'oop-at-put!' with: (self get: hr) with: 2 with: (self get: ry).
+    ro := Lisp call: 'root-add!' with: (Lisp call: 'array-new' with: 1).
+    rn := Lisp call: 'root-add!' with: (Lisp call: 'array-new' with: 1).
+    Lisp call: 'oop-at-put!' with: (self get: ro) with: 0 with: (self get: rx).
+    Lisp call: 'oop-at-put!' with: (self get: rn) with: 0 with: (self get: ry).
+    Lisp call: 'become-forward!' with: (self get: ro) with: (self get: rn).
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    h2 := self get: hr.
+    Rt same: (Lisp call: 'oop-at' with: h2 with: 0) as: (Lisp call: 'oop-at' with: h2 with: 2).
+    Rt same: (Lisp call: 'oop-at' with: h2 with: 1) as: (Lisp call: 'oop-at' with: h2 with: 2).
+    Rt eq: (Lisp call: 'st-str=' with: (Lisp call: 'oop-at' with: h2 with: 0) with: 'nouveau') to: 1.
+    Rt eq: (Lisp call: 'replaceable?' with: (Lisp at: 'st-nil')) to: 0.
+    Rt eq: (Lisp call: 'replaceable?' with: (Lisp call: 'st-int' with: 3)) to: 0.
+    Rt eq: (Lisp call: 'replaceable?' with: (Lisp at: 'cls-object')) to: 0.
+    Rt eq: (Lisp call: 'replaceable?' with: h2) to: 1.
+    Lisp call: 'gc!'.
+    Lisp call: 'gc!'.
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    ^0
+  ]
+  RtReshape class >> main [
+    <lisp: 'rt-test!'>
+    | k |
+    k := Rt requested.
+    k < 0 ifTrue: [Sys print: 3. ^0].
+    self setUp.
+    k caseOf: {
+      [0] -> [self testClasses].
+      [1] -> [self testReshape].
+      [2] -> [self testBecomeForward]} otherwise: [Sys trap: 7].
+    ^0
+  ]
+]
+
+global RtReshape.HashP 0
+global RtReshape.Root 0
+function Rt>>eq:to: 2 6 9
+params a b
+locals
+ line 7
+ loadLocal -2
+ loadLocal -1
+ eq
+ jt 1
+ line 7
+ loadLocal -2
+ print
+ line 7
+ loadLocal -1
+ print
+ line 7
+ trap 7
+ label 1
+ label 2
+ line 8
+ push 0
+ ret 1
+end
+function Rt>>ne:to: 2 11 14
+params a b
+locals
+ line 12
+ loadLocal -2
+ loadLocal -1
+ eq
+ jf 1
+ line 12
+ loadLocal -2
+ print
+ line 12
+ trap 7
+ label 1
+ label 2
+ line 13
+ push 0
+ ret 1
+end
+function Rt>>same:as: 2 16 20
+params a b
+locals
+ line 18
+ loadLocal -2
+ loadLocal -1
+ eq
+ jt 1
+ line 18
+ loadLocal -2
+ print
+ line 18
+ loadLocal -1
+ print
+ line 18
+ trap 7
+ label 1
+ label 2
+ line 19
+ push 0
+ ret 1
+end
+function Rt>>differ:from: 2 22 26
+params a b
+locals
+ line 24
+ loadLocal -2
+ loadLocal -1
+ eq
+ jf 1
+ line 24
+ loadLocal -2
+ print
+ line 24
+ trap 7
+ label 1
+ label 2
+ line 25
+ push 0
+ ret 1
+end
+function Rt>>true: 1 28 31
+params c
+locals
+ line 29
+ loadLocal -1
+ push 0
+ eq
+ jf 1
+ line 29
+ trap 7
+ label 1
+ label 2
+ line 30
+ push 0
+ ret 1
+end
+function Rt>>false: 1 33 36
+params c
+locals
+ line 34
+ loadLocal -1
+ push 0
+ eq
+ jt 1
+ line 34
+ loadLocal -1
+ print
+ line 34
+ trap 7
+ label 1
+ label 2
+ line 35
+ push 0
+ ret 1
+end
+function Rt>>requested 0 39 50
+params
+locals buf n v i
+ alloc 4
+ line 41
+ pushHeap spareBase
+ storeLocal 0
+ line 42
+ loadLocal 0
+ push 48
+ store8
+ line 43
+ loadLocal 0
+ push 1
+ push 0
+ push 0
+ push 60
+ sys
+ storeLocal 1
+ line 44
+ loadLocal 1
+ push 0
+ lt
+ jf 1
+ line 44
+ push -1
+ ret 1
+ label 1
+ label 2
+ line 45
+ loadLocal 0
+ loadLocal 1
+ push 0
+ push 0
+ push 21
+ sys
+ pop
+ line 46
+ push 0
+ storeLocal 2
+ line 47
+ push 0
+ storeLocal 3
+ line 48
+ label 3
+ loadLocal 3
+ loadLocal 1
+ lt
+ jf 4
+ line 48
+ loadLocal 2
+ push 10
+ mul
+ loadLocal 0
+ loadLocal 3
+ add
+ load8
+ push 48
+ sub
+ add
+ storeLocal 2
+ line 48
+ loadLocal 3
+ push 1
+ add
+ storeLocal 3
+ jump 3
+ label 4
+ line 49
+ loadLocal 2
+ ret 1
+end
+function RtReshape>>sym: 1 59 62
+params s
+locals
+ line 61
+ loadLocal -1
+ call st-symbol 1
+ ret 1
+end
+function RtReshape>>cls: 1 63 66
+params name
+locals
+ line 65
+ loadLocal -1
+ call find-class 1
+ ret 1
+end
+function RtReshape>>get: 1 67 70
+params r
+locals
+ line 69
+ loadLocal -1
+ call root-get 1
+ ret 1
+end
+function RtReshape>>vecLen: 1 71 71
+params v
+locals
+ line 71
+ loadLocal -1
+ push 8
+ add
+ load
+ ret 1
+end
+function RtReshape>>namesArray: 1 73 82
+params v
+locals r i s sym:/s
+ alloc 4
+ line 75
+ loadLocal -1
+ push 8
+ add
+ load
+ call array-new 1
+ call root-add! 1
+ storeLocal 0
+ line 76
+ push 0
+ storeLocal 1
+ line 77
+ label 1
+ loadLocal 1
+ loadLocal -1
+ push 8
+ add
+ load
+ lt
+ jf 2
+ line 78
+ loadLocal -1
+ loadLocal 1
+ call vec-get 2
+ storeLocal 3
+ loadLocal 3
+ call st-symbol 1
+ storeLocal 2
+ line 79
+ loadLocal 0
+ call root-get 1
+ loadLocal 1
+ loadLocal 2
+ call oop-at-put! 3
+ pop
+ line 80
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ jump 1
+ label 2
+ line 81
+ loadLocal 0
+ ret 1
+end
+function RtReshape>>intsArray: 1 84 92
+params v
+locals a i
+ alloc 2
+ line 86
+ loadLocal -1
+ push 8
+ add
+ load
+ call array-new 1
+ storeLocal 0
+ line 87
+ push 0
+ storeLocal 1
+ line 88
+ label 1
+ loadLocal 1
+ loadLocal -1
+ push 8
+ add
+ load
+ lt
+ jf 2
+ line 89
+ loadLocal 0
+ loadLocal 1
+ loadLocal -1
+ loadLocal 1
+ call vec-get 2
+ call st-int 1
+ call oop-at-put! 3
+ pop
+ line 90
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ jump 1
+ label 2
+ line 91
+ loadLocal 0
+ call root-add! 1
+ ret 1
+end
+function RtReshape>>spec:names:map: 3 94 103
+params name rn rm
+locals s
+ alloc 1
+ line 97
+ push 4
+ call array-new 1
+ storeLocal 0
+ line 98
+ loadLocal 0
+ push 0
+ loadLocal -3
+ call find-class 1
+ call oop-at-put! 3
+ pop
+ line 99
+ loadLocal 0
+ push 1
+ loadLocal -2
+ call root-get 1
+ call oop-at-put! 3
+ pop
+ line 100
+ loadLocal 0
+ push 2
+ loadLocal -1
+ call root-get 1
+ call oop-at-put! 3
+ pop
+ line 101
+ loadLocal 0
+ push 3
+ pushGlobal st-nil
+ load
+ call oop-at-put! 3
+ pop
+ line 102
+ loadLocal 0
+ ret 1
+end
+function RtReshape>>vec: 1 104 109
+params a
+locals v
+ alloc 1
+ line 106
+ call vec-new 0
+ storeLocal 0
+ line 107
+ loadLocal 0
+ loadLocal -1
+ call vec-push! 2
+ pop
+ line 108
+ loadLocal 0
+ ret 1
+end
+function RtReshape>>vec:push: 2 110 113
+params v a
+locals
+ line 111
+ loadLocal -2
+ loadLocal -1
+ call vec-push! 2
+ pop
+ line 112
+ loadLocal -2
+ ret 1
+end
+function RtReshape>>setUp 0 116 139
+params
+locals rp rq a p
+ alloc 4
+ line 118
+ push 262144
+ call om-init! 1
+ pop
+ line 119
+ pushStr 5074
+ pushGlobal cls-object
+ load
+ call class-define! 2
+ pop
+ line 120
+ pushStr 5074
+ call find-class 1
+ pushStr 78
+ call RtReshape>>vec: 1
+ pushStr 79
+ call RtReshape>>vec:push: 2
+ call class-add-ivars-new! 2
+ pop
+ line 121
+ pushStr 507433
+ pushStr 5074
+ call find-class 1
+ call class-define! 2
+ pop
+ line 122
+ pushStr 507433
+ call find-class 1
+ pushStr 7a
+ call RtReshape>>vec: 1
+ call class-add-ivars-new! 2
+ pop
+ line 123
+ pushStr 5074
+ call find-class 1
+ call new-instance 1
+ call root-add! 1
+ storeLocal 0
+ line 124
+ loadLocal 0
+ call root-get 1
+ storeLocal 3
+ line 125
+ loadLocal 3
+ push 0
+ push 1
+ call st-int 1
+ call oop-at-put! 3
+ pop
+ line 126
+ loadLocal 3
+ push 1
+ loadLocal 3
+ call oop-at-put! 3
+ pop
+ line 127
+ pushStr 507433
+ call find-class 1
+ call new-instance 1
+ call root-add! 1
+ storeLocal 1
+ line 128
+ loadLocal 1
+ call root-get 1
+ push 0
+ push 10
+ call st-int 1
+ call oop-at-put! 3
+ pop
+ line 129
+ loadLocal 1
+ call root-get 1
+ push 1
+ push 20
+ call st-int 1
+ call oop-at-put! 3
+ pop
+ line 130
+ loadLocal 1
+ call root-get 1
+ push 2
+ push 30
+ call st-int 1
+ call oop-at-put! 3
+ pop
+ line 131
+ push 4
+ call array-new 1
+ storeLocal 2
+ line 132
+ loadLocal 2
+ push 0
+ loadLocal 0
+ call root-get 1
+ call oop-at-put! 3
+ pop
+ line 133
+ loadLocal 2
+ push 1
+ loadLocal 0
+ call root-get 1
+ call oop-at-put! 3
+ pop
+ line 134
+ loadLocal 2
+ push 2
+ loadLocal 1
+ call root-get 1
+ call oop-at-put! 3
+ pop
+ line 135
+ loadLocal 2
+ push 3
+ loadLocal 2
+ call oop-at-put! 3
+ pop
+ line 136
+ pushCell RtReshape.Root
+ loadLocal 2
+ call root-add! 1
+ store
+ line 137
+ pushCell RtReshape.HashP
+ loadLocal 0
+ call root-get 1
+ call oop-oid 1
+ store
+ line 138
+ push 0
+ ret 1
+end
+function RtReshape>>testClasses 0 140 144
+params
+locals
+ line 141
+ pushStr 5074
+ call find-class 1
+ call class-fixed 1
+ push 2
+ call Rt>>eq:to: 2
+ pop
+ line 142
+ pushStr 507433
+ call find-class 1
+ call class-fixed 1
+ push 3
+ call Rt>>eq:to: 2
+ pop
+ line 143
+ push 0
+ ret 1
+end
+function RtReshape>>testReshape 0 147 190
+params
+locals rs s a2 p2 q2 rb get:/r get:/r get:/r
+ alloc 9
+ line 149
+ push 2
+ call array-new 1
+ call root-add! 1
+ storeLocal 0
+ line 150
+ pushStr 5074
+ pushStr 77
+ call RtReshape>>vec: 1
+ pushStr 78
+ call RtReshape>>vec:push: 2
+ pushStr 79
+ call RtReshape>>vec:push: 2
+ call RtReshape>>namesArray: 1
+ push -1
+ call RtReshape>>vec: 1
+ push 0
+ call RtReshape>>vec:push: 2
+ push 1
+ call RtReshape>>vec:push: 2
+ call RtReshape>>intsArray: 1
+ call RtReshape>>spec:names:map: 3
+ storeLocal 1
+ line 153
+ loadLocal 0
+ call root-get 1
+ push 0
+ loadLocal 1
+ call oop-at-put! 3
+ pop
+ line 154
+ pushStr 507433
+ pushStr 77
+ call RtReshape>>vec: 1
+ pushStr 78
+ call RtReshape>>vec:push: 2
+ pushStr 79
+ call RtReshape>>vec:push: 2
+ pushStr 7a
+ call RtReshape>>vec:push: 2
+ call RtReshape>>namesArray: 1
+ push -1
+ call RtReshape>>vec: 1
+ push 0
+ call RtReshape>>vec:push: 2
+ push 1
+ call RtReshape>>vec:push: 2
+ push 2
+ call RtReshape>>vec:push: 2
+ call RtReshape>>intsArray: 1
+ call RtReshape>>spec:names:map: 3
+ storeLocal 1
+ line 157
+ loadLocal 0
+ call root-get 1
+ push 1
+ loadLocal 1
+ call oop-at-put! 3
+ pop
+ line 158
+ loadLocal 0
+ call root-get 1
+ call reshape-specs-ok? 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 159
+ loadLocal 0
+ call root-get 1
+ call reshape! 1
+ push 2
+ call Rt>>eq:to: 2
+ pop
+ line 160
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 161
+ pushCell RtReshape.Root
+ load
+ storeLocal 6
+ loadLocal 6
+ call root-get 1
+ storeLocal 2
+ line 162
+ loadLocal 2
+ push 0
+ call oop-at 2
+ call fwd-chase 1
+ storeLocal 3
+ line 163
+ loadLocal 2
+ push 2
+ call oop-at 2
+ call fwd-chase 1
+ storeLocal 4
+ line 164
+ loadLocal 2
+ push 1
+ call oop-at 2
+ call fwd-chase 1
+ loadLocal 3
+ call Rt>>same:as: 2
+ pop
+ line 165
+ loadLocal 2
+ push 3
+ call oop-at 2
+ loadLocal 2
+ call Rt>>same:as: 2
+ pop
+ line 166
+ loadLocal 3
+ call oop-class 1
+ pushStr 5074
+ call find-class 1
+ call Rt>>same:as: 2
+ pop
+ line 167
+ loadLocal 3
+ call oop-size 1
+ push 3
+ call Rt>>eq:to: 2
+ pop
+ line 168
+ loadLocal 3
+ push 0
+ call oop-at 2
+ pushGlobal st-nil
+ load
+ call Rt>>same:as: 2
+ pop
+ line 169
+ loadLocal 3
+ push 1
+ call oop-at 2
+ call int-val 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 171
+ loadLocal 3
+ push 2
+ call oop-at 2
+ call fwd-chase 1
+ loadLocal 3
+ call Rt>>same:as: 2
+ pop
+ line 172
+ loadLocal 3
+ call oop-oid 1
+ pushCell RtReshape.HashP
+ load
+ call Rt>>eq:to: 2
+ pop
+ line 173
+ loadLocal 4
+ call oop-size 1
+ push 4
+ call Rt>>eq:to: 2
+ pop
+ line 174
+ loadLocal 4
+ push 3
+ call oop-at 2
+ call int-val 1
+ push 30
+ call Rt>>eq:to: 2
+ pop
+ line 175
+ loadLocal 4
+ push 2
+ call oop-at 2
+ call int-val 1
+ push 20
+ call Rt>>eq:to: 2
+ pop
+ line 176
+ pushStr 5074
+ call find-class 1
+ call class-fixed 1
+ push 3
+ call Rt>>eq:to: 2
+ pop
+ line 177
+ pushStr 507433
+ call find-class 1
+ call class-fixed 1
+ push 4
+ call Rt>>eq:to: 2
+ pop
+ line 178
+ pushStr 507433
+ call find-class 1
+ pushGlobal cls-ivars
+ load
+ call oop-at 2
+ call oop-size 1
+ push 4
+ call Rt>>eq:to: 2
+ pop
+ line 180
+ push 1
+ call array-new 1
+ call root-add! 1
+ storeLocal 5
+ line 181
+ pushStr 5074
+ pushStr 61
+ call RtReshape>>vec: 1
+ call RtReshape>>namesArray: 1
+ push 9
+ call RtReshape>>vec: 1
+ call RtReshape>>intsArray: 1
+ call RtReshape>>spec:names:map: 3
+ storeLocal 1
+ line 182
+ loadLocal 5
+ call root-get 1
+ push 0
+ loadLocal 1
+ call oop-at-put! 3
+ pop
+ line 183
+ loadLocal 5
+ call root-get 1
+ call reshape-specs-ok? 1
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 185
+ call gc! 0
+ pop
+ line 186
+ call gc! 0
+ pop
+ line 187
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 188
+ pushCell RtReshape.Root
+ load
+ storeLocal 7
+ loadLocal 7
+ call root-get 1
+ push 3
+ call oop-at 2
+ pushCell RtReshape.Root
+ load
+ storeLocal 8
+ loadLocal 8
+ call root-get 1
+ call Rt>>same:as: 2
+ pop
+ line 189
+ push 0
+ ret 1
+end
+function RtReshape>>testBecomeForward 0 192 218
+params
+locals rx ry hr ro rn h2
+ alloc 6
+ line 194
+ pushStr 616e6369656e
+ call st-string 1
+ call root-add! 1
+ storeLocal 0
+ line 195
+ pushStr 6e6f7576656175
+ call st-string 1
+ call root-add! 1
+ storeLocal 1
+ line 196
+ push 3
+ call array-new 1
+ call root-add! 1
+ storeLocal 2
+ line 197
+ loadLocal 2
+ call root-get 1
+ push 0
+ loadLocal 0
+ call root-get 1
+ call oop-at-put! 3
+ pop
+ line 198
+ loadLocal 2
+ call root-get 1
+ push 1
+ loadLocal 0
+ call root-get 1
+ call oop-at-put! 3
+ pop
+ line 199
+ loadLocal 2
+ call root-get 1
+ push 2
+ loadLocal 1
+ call root-get 1
+ call oop-at-put! 3
+ pop
+ line 200
+ push 1
+ call array-new 1
+ call root-add! 1
+ storeLocal 3
+ line 201
+ push 1
+ call array-new 1
+ call root-add! 1
+ storeLocal 4
+ line 202
+ loadLocal 3
+ call root-get 1
+ push 0
+ loadLocal 0
+ call root-get 1
+ call oop-at-put! 3
+ pop
+ line 203
+ loadLocal 4
+ call root-get 1
+ push 0
+ loadLocal 1
+ call root-get 1
+ call oop-at-put! 3
+ pop
+ line 204
+ loadLocal 3
+ call root-get 1
+ loadLocal 4
+ call root-get 1
+ call become-forward! 2
+ pop
+ line 205
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 206
+ loadLocal 2
+ call root-get 1
+ storeLocal 5
+ line 207
+ loadLocal 5
+ push 0
+ call oop-at 2
+ loadLocal 5
+ push 2
+ call oop-at 2
+ call Rt>>same:as: 2
+ pop
+ line 208
+ loadLocal 5
+ push 1
+ call oop-at 2
+ loadLocal 5
+ push 2
+ call oop-at 2
+ call Rt>>same:as: 2
+ pop
+ line 209
+ loadLocal 5
+ push 0
+ call oop-at 2
+ pushStr 6e6f7576656175
+ call st-str= 2
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 210
+ pushGlobal st-nil
+ load
+ call replaceable? 1
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 211
+ push 3
+ call st-int 1
+ call replaceable? 1
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 212
+ pushGlobal cls-object
+ load
+ call replaceable? 1
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 213
+ loadLocal 5
+ call replaceable? 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 214
+ call gc! 0
+ pop
+ line 215
+ call gc! 0
+ pop
+ line 216
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 217
+ push 0
+ ret 1
+end
+function rt-test! 0 219 230
+params
+locals k
+ alloc 1
+ line 222
+ call Rt>>requested 0
+ storeLocal 0
+ line 223
+ loadLocal 0
+ push 0
+ lt
+ jf 1
+ line 223
+ push 3
+ print
+ line 223
+ push 0
+ ret 1
+ label 1
+ label 2
+ line 224
+ call RtReshape>>setUp 0
+ pop
+ line 225
+ loadLocal 0
+ jumpTable 3
+ jump 3
+ jump 4
+ jump 5
+ label 7
+ line 228
+ trap 7
+ jump 6
+ label 3
+ line 226
+ call RtReshape>>testClasses 0
+ pop
+ jump 6
+ label 4
+ line 227
+ call RtReshape>>testReshape 0
+ pop
+ jump 6
+ label 5
+ line 228
+ call RtReshape>>testBecomeForward 0
+ pop
+ label 6
+ line 229
+ push 0
+ ret 1
+end

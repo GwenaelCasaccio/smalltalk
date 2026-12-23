@@ -25,7 +25,7 @@
 
 use std::sync::OnceLock;
 
-use super::ast::HeapWord;
+use super::types::HeapWord;
 use crate::instr::Instr;
 
 /// L'objet de l'amorçage du runtime Smalltalk, versionné avec les sources (`st/boot/`).
@@ -34,13 +34,6 @@ pub static RUNTIME_OBJECT: &str = include_str!("../../st/boot/runtime.sysobj");
 /// L'objet du noyau compilé (épique #299, étape 7 : `st/kernel/99-xkernelobject.st`), lu par le
 /// chargeur du runtime (`SysRtKernel`) au lieu de compiler les sources du noyau.
 pub static KERNEL_OBJECT: &[u8] = include_bytes!("../../st/boot/kernel.stobj");
-
-/// Runtime lié depuis l'objet seul (par défaut depuis l'étape 10h-6) : ni prélude ni sources
-/// `st/*.lisp`, seulement l'objet et le pilote (`lang::link_object`). `ST_BOOT_LINK=lisp` : lié
-/// depuis le Lisp avec les fonctions de l'objet, comme avant (comparaison, jusqu'à l'étape 10i).
-pub fn link_from_object() -> bool {
-    std::env::var("ST_BOOT_LINK").map_or(true, |v| v != "lisp")
-}
 
 impl BootObject {
     /// Formes de premier niveau qui tiennent lieu du runtime Lisp quand il est lié depuis l'objet
@@ -401,11 +394,9 @@ mod tests {
     use super::*;
 
     /// Objet fermé pour les fonctions (épique #299, étape 10h-5) : toute fonction que le code de l'objet
-    /// appelle ou dont il prend l'adresse y est définie, sauf le chemin du compilateur Smalltalk écrit
-    /// en Lisp, qui quitte le runtime à l'étape 10h-7.
+    /// appelle ou dont il prend l'adresse y est définie.
     #[test]
     fn runtime_object_defines_every_function_it_calls() {
-        const LISP_COMPILER_PATH: [&str; 1] = ["st-eval-lisp!"];
         let obj = BootObject::parse(RUNTIME_OBJECT).unwrap();
         let defined: std::collections::HashSet<&str> = obj.functions().map(|(_, f)| f.name.as_str()).collect();
         let mut missing = std::collections::BTreeSet::new();
@@ -418,7 +409,6 @@ mod tests {
             for i in &f.code {
                 if let SymInstr::Call(n, _) | SymInstr::PushFn(n) = i
                     && !defined.contains(n.as_str())
-                    && !LISP_COMPILER_PATH.contains(&n.as_str())
                 {
                     missing.insert(format!("{n} (appelée par {})", f.name));
                 }

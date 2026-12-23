@@ -1,0 +1,1610 @@
+module 53-gc-limits
+source 12936
+"Bibliothèque des tests du runtime (tests/st, épique #299, étape 10i-3d) : mise devant un test dont
+ la première ligne est avec rt entre guillemets doubles. Un écart écrit les deux valeurs (Sys print:)
+ puis arrête la VM (trap 7) : le harnais montre la sortie et la pile d'appels."
+SysModule subclass: Rt [
+  "a = b"
+  Rt class >> eq: a to: b [
+    a = b ifFalse: [Sys print: a. Sys print: b. Sys trap: 7].
+    ^0
+  ]
+  "a ~= b"
+  Rt class >> ne: a to: b [
+    a = b ifTrue: [Sys print: a. Sys trap: 7].
+    ^0
+  ]
+  "même objet"
+  Rt class >> same: a as: b [
+    <args: #('Oop' 'Oop')>
+    a = b ifFalse: [Sys print: (a as: 'Word'). Sys print: (b as: 'Word'). Sys trap: 7].
+    ^0
+  ]
+  "objets différents"
+  Rt class >> differ: a from: b [
+    <args: #('Oop' 'Oop')>
+    a = b ifTrue: [Sys print: (a as: 'Word'). Sys trap: 7].
+    ^0
+  ]
+  "c vrai (non nul)"
+  Rt class >> true: c [
+    c = 0 ifTrue: [Sys trap: 7].
+    ^0
+  ]
+  "c faux (nul)"
+  Rt class >> false: c [
+    c = 0 ifFalse: [Sys print: c. Sys trap: 7].
+    ^0
+  ]
+  "numéro du test demandé (élément de démarrage 0, en décimal), ou -1 : le lanceur demande alors le
+   nombre de tests"
+  Rt class >> requested [
+    | buf n v i |
+    buf := Memory spareBase.
+    Memory u8At: buf put: $0.
+    n := Sys op: 60 p1: buf l1: 1 p2: 0 l2: 0.
+    n < 0 ifTrue: [^-1].
+    Sys op: 21 p1: buf l1: n p2: 0 l2: 0.
+    v := 0.
+    i := 0.
+    [i < n] whileTrue: [v := v * 10 + ((Memory u8At: buf + i) - $0). i := i + 1].
+    ^v
+  ]
+]
+"avec rt"
+"Cas limites du GC : ancien tas sans place pendant une collecte complète, ensemble mémorisé débordé,
+ gros objet dans un ancien tas morcelé, replis d'une allocation refusée"
+SysModule subclass: RtGcLimits [
+  RtGcLimits class >> setUp [
+    Lisp call: 'om-init!' with: 65536.
+    ^0
+  ]
+  RtGcLimits class >> get: r [
+    <returns: 'Oop'>
+    ^Lisp call: 'root-get' with: r
+  ]
+  "vivant ou mort se lit par une cellule faible (vidée : nil quand l'objet meurt)"
+  RtGcLimits class >> weak: w [ ^Lisp call: 'vec-get' with: (Lisp at: 'weak-cells') with: w ]
+  RtGcLimits class >> isAlive: w [ ^(self weak: w) ~= ((Lisp at: 'st-nil') as: 'Word') ]
+  RtGcLimits class >> unroot: r [
+    Lisp call: 'vec-set!' with: (Lisp at: 'st-roots') with: r with: (Lisp at: 'st-nil').
+    ^0
+  ]
+  RtGcLimits class >> vecLen: v [ ^Memory at: v + 8 ]
+  RtGcLimits class >> str: r is: s [ ^Lisp call: 'st-str=' with: (self get: r) with: s ]
+  RtGcLimits class >> isYoung: r [ ^Lisp call: 'young?' with: (self get: r) ]
+  "ancien tas plein : gc! (tenure 2) laisse jeune un survivant qui ne trouve pas de place, sans
+   « tas plein » ; il est promu dès que la place revient"
+  RtGcLimits class >> testAncienTasPleinGcTenure2 [
+    | fillers saved n yr wy k |
+    Lisp call: 'gc!'.
+    "remplissage : objets enracinés alloués directement dans l'ancien tas (young-max à 0), jusqu'à
+     ce qu'aucun bloc ne puisse plus recevoir le plus petit objet"
+    fillers := Lisp call: 'vec-new'.
+    saved := Lisp at: 'young-max'.
+    Lisp at: 'young-max' put: 0.
+    [(Lisp call: 'fl-largest') >= 24] whileTrue: [
+      n := Lisp call: 'fl-largest'.
+      n > 2048 ifTrue: [n := 2048].
+      n := n - 24 quo: 8.
+      Lisp call: 'vec-push!' with: fillers with: (Lisp call: 'root-add!' with: (Lisp call: 'array-new' with: n))].
+    Lisp at: 'young-max' put: saved.
+    Rt true: (Lisp call: 'fl-largest') < 24.
+    yr := Lisp call: 'root-add!' with: (Lisp call: 'st-string' with: 'sans place').
+    wy := Lisp call: 'weak-new!' with: (self get: yr).
+    Lisp call: 'gc!'.
+    Rt true: (self isAlive: wy).
+    Rt eq: (self isYoung: yr) to: 1.
+    Rt eq: (self str: yr is: 'sans place') to: 1.
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    "une collecte mineure ne peut pas promouvoir non plus : il reste dans un espace survivant"
+    Lisp call: 'gc-minor!'.
+    Lisp call: 'gc-minor!'.
+    Rt eq: (self isYoung: yr) to: 1.
+    Rt eq: (self str: yr is: 'sans place') to: 1.
+    "place rendue par la collecte complète (la promotion, à son début, n'en profite pas encore) ;
+     promu par la collecte mineure suivante"
+    k := 0.
+    [k < (self vecLen: fillers)] whileTrue: [self unroot: (Lisp call: 'vec-get' with: fillers with: k). k := k + 1].
+    Lisp call: 'gc!'.
+    Rt eq: (self isYoung: yr) to: 1.
+    Rt true: (Lisp call: 'fl-largest') >= 2048.
+    Lisp call: 'gc-minor!'.
+    Rt eq: (self isYoung: yr) to: 0.
+    Rt eq: (self weak: wy) to: ((self get: yr) as: 'Word').
+    Rt eq: (self str: yr is: 'sans place') to: 1.
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    ^0
+  ]
+  "ensemble mémorisé débordé (capacité réduite à 16) : la collecte mineure parcourt tout l'ancien
+   tas et refait l'ensemble"
+  RtGcLimits class >> testEnsembleMemoriseDeborde [
+    | savedCap savedYoung nHolders holders wjs k h s bigWords bigBytes pieces odd r bg |
+    savedCap := Lisp at: 'rs-cap'.
+    savedYoung := Lisp at: 'young-max'.
+    Lisp at: 'rs-cap' put: (Lisp at: 'rs-len') + 16.
+    nHolders := 40.
+    holders := Lisp call: 'vec-new'.
+    wjs := Lisp call: 'vec-new'.
+    k := 0.
+    [k < nHolders] whileTrue: [
+      Lisp call: 'vec-push!' with: holders with: (Lisp call: 'root-add!' with: (Lisp call: 'array-new' with: 1)).
+      k := k + 1].
+    Lisp call: 'gc-minor!'.
+    Lisp call: 'gc-minor!'.
+    k := 0.
+    [k < nHolders] whileTrue: [
+      Rt eq: (self isYoung: (Lisp call: 'vec-get' with: holders with: k)) to: 0.
+      s := Lisp call: 'st-string' with: 'jeune d''un porteur'.
+      h := self get: (Lisp call: 'vec-get' with: holders with: k).
+      Lisp call: 'oop-at-put!' with: h with: 0 with: s.
+      s := Lisp call: 'oop-at' with: (self get: (Lisp call: 'vec-get' with: holders with: k)) with: 0.
+      Lisp call: 'vec-push!' with: wjs with: (Lisp call: 'weak-new!' with: s).
+      k := k + 1].
+    Rt eq: (Lisp at: 'rs-overflow') to: 1.
+    "un porteur sur deux meurt : son jeune aussi, à la collecte complète"
+    k := 0.
+    [k < nHolders] whileTrue: [self unroot: (Lisp call: 'vec-get' with: holders with: k). k := k + 2].
+    Lisp call: 'gc-minor!'.
+    "tous les jeunes recopiés (les porteurs morts ne sont pas encore connus), cases à jour"
+    k := 0.
+    [k < nHolders] whileTrue: [
+      Rt true: (self isAlive: (Lisp call: 'vec-get' with: wjs with: k)).
+      Rt eq: (Lisp call: 'young?' with: (self weak: (Lisp call: 'vec-get' with: wjs with: k))) to: 1.
+      k := k + 1].
+    k := 1.
+    [k < nHolders] whileTrue: [
+      h := self get: (Lisp call: 'vec-get' with: holders with: k).
+      Rt eq: ((Lisp call: 'oop-at' with: h with: 0) as: 'Word') to: (self weak: (Lisp call: 'vec-get' with: wjs with: k)).
+      Rt eq: (Lisp call: 'st-str=' with: (Lisp call: 'oop-at' with: h with: 0) with: 'jeune d''un porteur') to: 1.
+      k := k + 2].
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    Lisp call: 'gc!'.
+    k := 0.
+    [k < nHolders] whileTrue: [
+      Rt eq: ((self isAlive: (Lisp call: 'vec-get' with: wjs with: k)) ifTrue: [1] ifFalse: [0]) to: (k bitAnd: 1).
+      k := k + 1].
+    k := 1.
+    [k < nHolders] whileTrue: [
+      Rt eq: (Lisp call: 'st-str=' with: (Lisp call: 'oop-at' with: (self get: (Lisp call: 'vec-get' with: holders with: k)) with: 0) with: 'jeune d''un porteur') to: 1.
+      k := k + 2].
+    "plus aucun jeune : l'ensemble refait tient, il ne déborde plus"
+    Lisp call: 'gc-minor!'.
+    Rt eq: (Lisp at: 'rs-overflow') to: 0.
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    "débordement pendant un cycle incrémental : la remarque reparcourt les contextes, le marquage finit"
+    k := 1.
+    Lisp call: 'gc-start-cycle!'.
+    [k < nHolders] whileTrue: [
+      s := Lisp call: 'st-string' with: 'écrit pendant le marquage'.
+      Lisp call: 'oop-at-put!' with: (self get: (Lisp call: 'vec-get' with: holders with: k)) with: 0 with: s.
+      k := k + 2].
+    Rt eq: (Lisp at: 'rs-overflow') to: 1.
+    Lisp call: 'gc-finish-cycle!'.
+    k := 1.
+    [k < nHolders] whileTrue: [
+      Rt eq: (Lisp call: 'st-str=' with: (Lisp call: 'oop-at' with: (self get: (Lisp call: 'vec-get' with: holders with: k)) with: 0) with: 'écrit pendant le marquage') to: 1.
+      k := k + 2].
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    Lisp at: 'rs-cap' put: savedCap.
+    Lisp call: 'gc!'.
+    Rt eq: (Lisp at: 'rs-overflow') to: 0.
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    "gros objet (plus de young-max : alloué dans l'ancien tas) quand l'eden a la place mais que
+     l'ancien tas est morcelé (assez de place au total, aucun bloc assez grand) : gc-ensure! doit
+     garantir un bloc d'un seul tenant (ici par compactage), sinon oop-alloc s'arrête (trap 2)"
+    Lisp call: 'gc!'.
+    bigWords := 600.
+    bigBytes := 24 + (8 * bigWords).
+    Rt true: bigBytes > (Lisp at: 'young-max').
+    Rt true: bigBytes < ((Lisp at: 'eden-end') - (Lisp at: 'eden-base')).
+    "ancien tas rempli de morceaux de 1624 octets, un sur deux enraciné"
+    pieces := Lisp call: 'vec-new'.
+    Lisp at: 'young-max' put: 0.
+    odd := 0.
+    [(Lisp call: 'fl-largest') >= 1624] whileTrue: [
+      r := Lisp call: 'root-add!' with: (Lisp call: 'array-new' with: 200).
+      odd = 1 ifTrue: [Lisp call: 'vec-push!' with: pieces with: r] ifFalse: [self unroot: r].
+      odd := 1 - odd].
+    Lisp at: 'young-max' put: savedYoung.
+    Lisp call: 'gc!'.
+    Rt true: (Lisp call: 'fl-largest') < bigBytes.
+    Rt true: (Lisp call: 'old-free-bytes') > bigBytes.
+    Rt true: (Lisp at: 'om-free') + bigBytes <= (Lisp at: 'om-limit').
+    Lisp call: 'gc-ensure!' with: bigBytes.
+    bg := Lisp call: 'root-add!' with: (Lisp call: 'array-new' with: bigWords).
+    Rt eq: (self isYoung: bg) to: 0.
+    Rt eq: (Lisp call: 'oop-size' with: (self get: bg)) to: bigWords.
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    "les morceaux enracinés ont suivi le compactage"
+    k := 0.
+    [k < (self vecLen: pieces)] whileTrue: [
+      Rt eq: (Lisp call: 'oop-size' with: (self get: (Lisp call: 'vec-get' with: pieces with: k))) to: 200.
+      k := k + 1].
+    ^0
+  ]
+  "repli d'une allocation refusée (Smalltalk primGcStep: -3) : le compte des essais n'est remis à 0
+   que par la réussite du processus qui refait l'essai. Une allocation réussie d'un autre processus
+   pendant la collecte du repli (préemptible) le remettait à 0 : collecte et essai sans fin"
+  RtGcLimits class >> testRepliCompteDuProcessusQuiRefaitLEssai [
+    | pa pb |
+    pa := Lisp call: 'root-add!' with: (Lisp call: 'array-new' with: 6).
+    pb := Lisp call: 'root-add!' with: (Lisp call: 'array-new' with: 6).
+    Lisp call: 'oop-at-put!' with: (self get: pa) with: 4 with: (Lisp call: 'st-int' with: 1).
+    Lisp call: 'oop-at-put!' with: (self get: pb) with: 4 with: (Lisp call: 'st-int' with: 2).
+    Lisp at: 'gc-alloc-retries' put: 1.
+    Lisp at: 'gc-alloc-seq' put: 1.
+    "un autre processus alloue : le compte reste"
+    Lisp at: 'ip-proc' put: (self get: pb).
+    Rt eq: (Lisp call: 'gc-ensure-bounded!' with: 64) to: 1.
+    Rt eq: (Lisp at: 'gc-alloc-retries') to: 1.
+    "le processus du repli réussit : remis à 0"
+    Lisp at: 'ip-proc' put: (self get: pa).
+    Rt eq: (Lisp call: 'gc-ensure-bounded!' with: 64) to: 1.
+    Rt eq: (Lisp at: 'gc-alloc-retries') to: 0.
+    Lisp at: 'ip-proc' put: 0.
+    ^0
+  ]
+  "la réserve de secours ne donne qu'un essai de plus : la collecte du repli la réarme, et un gros
+   objet sans bloc d'un seul tenant la reprenait à chaque essai, sans fin. Essais épuisés : -1
+   (erreur du repli) ; échec pour une autre raison : 0"
+  RtGcLimits class >> testRepliReserveUneSeuleFois [
+    | i |
+    "tas qui grandit (un tas fixe n'a pas de réserve)"
+    Lisp at: 'gc-heap-initial' put: 16777216.
+    Rt true: (Lisp call: 'low-space-spare-size') > 0.
+    Lisp at: 'ip-proc' put: 0.
+    Lisp at: 'gc-alloc-retries' put: 0.
+    Lisp at: 'low-space-spare-on' put: 1.
+    i := 0.
+    [i < 3] whileTrue: [
+      Lisp at: 'gc-alloc-failed' put: 1.
+      Rt eq: (Lisp call: 'gc-alloc-retry!') to: 1.
+      i := i + 1].
+    Rt eq: (Lisp at: 'low-space-spare-on') to: 0.
+    "réserve réarmée par la collecte : pas d'essai de plus avec elle, mais un après compactage"
+    Lisp at: 'low-space-spare-on' put: 1.
+    Lisp at: 'gc-alloc-failed' put: 1.
+    Rt eq: (Lisp call: 'gc-alloc-retry!') to: 2.
+    "puis essais épuisés"
+    Lisp at: 'gc-alloc-failed' put: 1.
+    Rt eq: (Lisp call: 'gc-alloc-retry!') to: -1.
+    Rt eq: (Lisp at: 'gc-alloc-retries') to: 0.
+    Rt eq: (Lisp at: 'gc-alloc-failed') to: 0.
+    Rt eq: (Lisp call: 'gc-alloc-retry!') to: 0.
+    ^0
+  ]
+  RtGcLimits class >> main [
+    <lisp: 'rt-test!'>
+    | k |
+    k := Rt requested.
+    k < 0 ifTrue: [Sys print: 4. ^0].
+    self setUp.
+    k caseOf: {
+      [0] -> [self testAncienTasPleinGcTenure2].
+      [1] -> [self testEnsembleMemoriseDeborde].
+      [2] -> [self testRepliCompteDuProcessusQuiRefaitLEssai].
+      [3] -> [self testRepliReserveUneSeuleFois]} otherwise: [Sys trap: 7].
+    ^0
+  ]
+]
+
+written gc-alloc-failed
+written gc-alloc-retries
+written gc-alloc-seq
+written gc-heap-initial
+written ip-proc
+written low-space-spare-on
+written rs-cap
+written young-max
+function Rt>>eq:to: 2 6 9
+params a b
+locals
+ line 7
+ loadLocal -2
+ loadLocal -1
+ eq
+ jt 1
+ line 7
+ loadLocal -2
+ print
+ line 7
+ loadLocal -1
+ print
+ line 7
+ trap 7
+ label 1
+ label 2
+ line 8
+ push 0
+ ret 1
+end
+function Rt>>ne:to: 2 11 14
+params a b
+locals
+ line 12
+ loadLocal -2
+ loadLocal -1
+ eq
+ jf 1
+ line 12
+ loadLocal -2
+ print
+ line 12
+ trap 7
+ label 1
+ label 2
+ line 13
+ push 0
+ ret 1
+end
+function Rt>>same:as: 2 16 20
+params a b
+locals
+ line 18
+ loadLocal -2
+ loadLocal -1
+ eq
+ jt 1
+ line 18
+ loadLocal -2
+ print
+ line 18
+ loadLocal -1
+ print
+ line 18
+ trap 7
+ label 1
+ label 2
+ line 19
+ push 0
+ ret 1
+end
+function Rt>>differ:from: 2 22 26
+params a b
+locals
+ line 24
+ loadLocal -2
+ loadLocal -1
+ eq
+ jf 1
+ line 24
+ loadLocal -2
+ print
+ line 24
+ trap 7
+ label 1
+ label 2
+ line 25
+ push 0
+ ret 1
+end
+function Rt>>true: 1 28 31
+params c
+locals
+ line 29
+ loadLocal -1
+ push 0
+ eq
+ jf 1
+ line 29
+ trap 7
+ label 1
+ label 2
+ line 30
+ push 0
+ ret 1
+end
+function Rt>>false: 1 33 36
+params c
+locals
+ line 34
+ loadLocal -1
+ push 0
+ eq
+ jt 1
+ line 34
+ loadLocal -1
+ print
+ line 34
+ trap 7
+ label 1
+ label 2
+ line 35
+ push 0
+ ret 1
+end
+function Rt>>requested 0 39 50
+params
+locals buf n v i
+ alloc 4
+ line 41
+ pushHeap spareBase
+ storeLocal 0
+ line 42
+ loadLocal 0
+ push 48
+ store8
+ line 43
+ loadLocal 0
+ push 1
+ push 0
+ push 0
+ push 60
+ sys
+ storeLocal 1
+ line 44
+ loadLocal 1
+ push 0
+ lt
+ jf 1
+ line 44
+ push -1
+ ret 1
+ label 1
+ label 2
+ line 45
+ loadLocal 0
+ loadLocal 1
+ push 0
+ push 0
+ push 21
+ sys
+ pop
+ line 46
+ push 0
+ storeLocal 2
+ line 47
+ push 0
+ storeLocal 3
+ line 48
+ label 3
+ loadLocal 3
+ loadLocal 1
+ lt
+ jf 4
+ line 48
+ loadLocal 2
+ push 10
+ mul
+ loadLocal 0
+ loadLocal 3
+ add
+ load8
+ push 48
+ sub
+ add
+ storeLocal 2
+ line 48
+ loadLocal 3
+ push 1
+ add
+ storeLocal 3
+ jump 3
+ label 4
+ line 49
+ loadLocal 2
+ ret 1
+end
+function RtGcLimits>>setUp 0 56 59
+params
+locals
+ line 57
+ push 65536
+ call om-init! 1
+ pop
+ line 58
+ push 0
+ ret 1
+end
+function RtGcLimits>>get: 1 60 63
+params r
+locals
+ line 62
+ loadLocal -1
+ call root-get 1
+ ret 1
+end
+function RtGcLimits>>weak: 1 65 65
+params w
+locals
+ line 65
+ pushGlobal weak-cells
+ load
+ loadLocal -1
+ call vec-get 2
+ ret 1
+end
+function RtGcLimits>>isAlive: 1 66 66
+params w
+locals
+ line 66
+ pushGlobal weak-cells
+ load
+ loadLocal -1
+ call vec-get 2
+ pushGlobal st-nil
+ load
+ neq
+ ret 1
+end
+function RtGcLimits>>unroot: 1 67 70
+params r
+locals
+ line 68
+ pushGlobal st-roots
+ load
+ loadLocal -1
+ pushGlobal st-nil
+ load
+ call vec-set! 3
+ pop
+ line 69
+ push 0
+ ret 1
+end
+function RtGcLimits>>vecLen: 1 71 71
+params v
+locals
+ line 71
+ loadLocal -1
+ push 8
+ add
+ load
+ ret 1
+end
+function RtGcLimits>>str:is: 2 72 72
+params r s
+locals
+ line 72
+ loadLocal -2
+ call root-get 1
+ loadLocal -1
+ call st-str= 2
+ ret 1
+end
+function RtGcLimits>>isYoung: 1 73 73
+params r
+locals
+ line 73
+ loadLocal -1
+ call root-get 1
+ call young? 1
+ ret 1
+end
+function RtGcLimits>>testAncienTasPleinGcTenure2 0 76 116
+params
+locals fillers saved n yr wy k
+ alloc 6
+ line 78
+ call gc! 0
+ pop
+ line 81
+ call vec-new 0
+ storeLocal 0
+ line 82
+ pushGlobal young-max
+ load
+ storeLocal 1
+ line 83
+ pushGlobal young-max
+ push 0
+ store
+ line 84
+ label 1
+ call fl-largest 0
+ push 24
+ gte
+ jf 2
+ line 85
+ call fl-largest 0
+ storeLocal 2
+ line 86
+ loadLocal 2
+ push 2048
+ gt
+ jf 3
+ line 86
+ push 2048
+ storeLocal 2
+ label 3
+ label 4
+ line 87
+ loadLocal 2
+ push 24
+ sub
+ push 8
+ div
+ storeLocal 2
+ line 88
+ loadLocal 0
+ loadLocal 2
+ call array-new 1
+ call root-add! 1
+ call vec-push! 2
+ pop
+ jump 1
+ label 2
+ line 89
+ pushGlobal young-max
+ loadLocal 1
+ store
+ line 90
+ call fl-largest 0
+ push 24
+ lt
+ call Rt>>true: 1
+ pop
+ line 91
+ pushStr 73616e7320706c616365
+ call st-string 1
+ call root-add! 1
+ storeLocal 3
+ line 92
+ loadLocal 3
+ call root-get 1
+ call weak-new! 1
+ storeLocal 4
+ line 93
+ call gc! 0
+ pop
+ line 94
+ pushGlobal weak-cells
+ load
+ loadLocal 4
+ call vec-get 2
+ pushGlobal st-nil
+ load
+ neq
+ call Rt>>true: 1
+ pop
+ line 95
+ loadLocal 3
+ call root-get 1
+ call young? 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 96
+ loadLocal 3
+ call root-get 1
+ pushStr 73616e7320706c616365
+ call st-str= 2
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 97
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 99
+ call gc-minor! 0
+ pop
+ line 100
+ call gc-minor! 0
+ pop
+ line 101
+ loadLocal 3
+ call root-get 1
+ call young? 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 102
+ loadLocal 3
+ call root-get 1
+ pushStr 73616e7320706c616365
+ call st-str= 2
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 105
+ push 0
+ storeLocal 5
+ line 106
+ label 5
+ loadLocal 5
+ loadLocal 0
+ push 8
+ add
+ load
+ lt
+ jf 6
+ line 106
+ loadLocal 0
+ loadLocal 5
+ call vec-get 2
+ call RtGcLimits>>unroot: 1
+ pop
+ line 106
+ loadLocal 5
+ push 1
+ add
+ storeLocal 5
+ jump 5
+ label 6
+ line 107
+ call gc! 0
+ pop
+ line 108
+ loadLocal 3
+ call root-get 1
+ call young? 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 109
+ call fl-largest 0
+ push 2048
+ gte
+ call Rt>>true: 1
+ pop
+ line 110
+ call gc-minor! 0
+ pop
+ line 111
+ loadLocal 3
+ call root-get 1
+ call young? 1
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 112
+ pushGlobal weak-cells
+ load
+ loadLocal 4
+ call vec-get 2
+ loadLocal 3
+ call root-get 1
+ call Rt>>eq:to: 2
+ pop
+ line 113
+ loadLocal 3
+ call root-get 1
+ pushStr 73616e7320706c616365
+ call st-str= 2
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 114
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 115
+ push 0
+ ret 1
+end
+function RtGcLimits>>testEnsembleMemoriseDeborde 0 119 223
+params
+locals savedCap savedYoung nHolders holders wjs k h s bigWords bigBytes pieces odd r bg isYoung:/r get:/r get:/r isAlive:/w weak:/w get:/r weak:/w isAlive:/w get:/r get:/r get:/r get:/r
+ alloc 26
+ line 121
+ pushGlobal rs-cap
+ load
+ storeLocal 0
+ line 122
+ pushGlobal young-max
+ load
+ storeLocal 1
+ line 123
+ pushGlobal rs-cap
+ pushGlobal rs-len
+ load
+ push 16
+ add
+ store
+ line 124
+ push 40
+ storeLocal 2
+ line 125
+ call vec-new 0
+ storeLocal 3
+ line 126
+ call vec-new 0
+ storeLocal 4
+ line 127
+ push 0
+ storeLocal 5
+ line 128
+ label 1
+ loadLocal 5
+ loadLocal 2
+ lt
+ jf 2
+ line 129
+ loadLocal 3
+ push 1
+ call array-new 1
+ call root-add! 1
+ call vec-push! 2
+ pop
+ line 130
+ loadLocal 5
+ push 1
+ add
+ storeLocal 5
+ jump 1
+ label 2
+ line 131
+ call gc-minor! 0
+ pop
+ line 132
+ call gc-minor! 0
+ pop
+ line 133
+ push 0
+ storeLocal 5
+ line 134
+ label 3
+ loadLocal 5
+ loadLocal 2
+ lt
+ jf 4
+ line 135
+ loadLocal 3
+ loadLocal 5
+ call vec-get 2
+ storeLocal 14
+ loadLocal 14
+ call root-get 1
+ call young? 1
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 136
+ pushStr 6a65756e65206427756e20706f7274657572
+ call st-string 1
+ storeLocal 7
+ line 137
+ loadLocal 3
+ loadLocal 5
+ call vec-get 2
+ storeLocal 15
+ loadLocal 15
+ call root-get 1
+ storeLocal 6
+ line 138
+ loadLocal 6
+ push 0
+ loadLocal 7
+ call oop-at-put! 3
+ pop
+ line 139
+ loadLocal 3
+ loadLocal 5
+ call vec-get 2
+ storeLocal 16
+ loadLocal 16
+ call root-get 1
+ push 0
+ call oop-at 2
+ storeLocal 7
+ line 140
+ loadLocal 4
+ loadLocal 7
+ call weak-new! 1
+ call vec-push! 2
+ pop
+ line 141
+ loadLocal 5
+ push 1
+ add
+ storeLocal 5
+ jump 3
+ label 4
+ line 142
+ pushGlobal rs-overflow
+ load
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 144
+ push 0
+ storeLocal 5
+ line 145
+ label 5
+ loadLocal 5
+ loadLocal 2
+ lt
+ jf 6
+ line 145
+ loadLocal 3
+ loadLocal 5
+ call vec-get 2
+ call RtGcLimits>>unroot: 1
+ pop
+ line 145
+ loadLocal 5
+ push 2
+ add
+ storeLocal 5
+ jump 5
+ label 6
+ line 146
+ call gc-minor! 0
+ pop
+ line 148
+ push 0
+ storeLocal 5
+ line 149
+ label 7
+ loadLocal 5
+ loadLocal 2
+ lt
+ jf 8
+ line 150
+ loadLocal 4
+ loadLocal 5
+ call vec-get 2
+ storeLocal 17
+ pushGlobal weak-cells
+ load
+ loadLocal 17
+ call vec-get 2
+ pushGlobal st-nil
+ load
+ neq
+ call Rt>>true: 1
+ pop
+ line 151
+ loadLocal 4
+ loadLocal 5
+ call vec-get 2
+ storeLocal 18
+ pushGlobal weak-cells
+ load
+ loadLocal 18
+ call vec-get 2
+ call young? 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 152
+ loadLocal 5
+ push 1
+ add
+ storeLocal 5
+ jump 7
+ label 8
+ line 153
+ push 1
+ storeLocal 5
+ line 154
+ label 9
+ loadLocal 5
+ loadLocal 2
+ lt
+ jf 10
+ line 155
+ loadLocal 3
+ loadLocal 5
+ call vec-get 2
+ storeLocal 19
+ loadLocal 19
+ call root-get 1
+ storeLocal 6
+ line 156
+ loadLocal 6
+ push 0
+ call oop-at 2
+ loadLocal 4
+ loadLocal 5
+ call vec-get 2
+ storeLocal 20
+ pushGlobal weak-cells
+ load
+ loadLocal 20
+ call vec-get 2
+ call Rt>>eq:to: 2
+ pop
+ line 157
+ loadLocal 6
+ push 0
+ call oop-at 2
+ pushStr 6a65756e65206427756e20706f7274657572
+ call st-str= 2
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 158
+ loadLocal 5
+ push 2
+ add
+ storeLocal 5
+ jump 9
+ label 10
+ line 159
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 160
+ call gc! 0
+ pop
+ line 161
+ push 0
+ storeLocal 5
+ line 162
+ label 11
+ loadLocal 5
+ loadLocal 2
+ lt
+ jf 12
+ line 163
+ loadLocal 4
+ loadLocal 5
+ call vec-get 2
+ storeLocal 21
+ pushGlobal weak-cells
+ load
+ loadLocal 21
+ call vec-get 2
+ pushGlobal st-nil
+ load
+ neq
+ jf 13
+ line 163
+ push 1
+ jump 14
+ label 13
+ line 163
+ push 0
+ label 14
+ loadLocal 5
+ push 1
+ and
+ call Rt>>eq:to: 2
+ pop
+ line 164
+ loadLocal 5
+ push 1
+ add
+ storeLocal 5
+ jump 11
+ label 12
+ line 165
+ push 1
+ storeLocal 5
+ line 166
+ label 15
+ loadLocal 5
+ loadLocal 2
+ lt
+ jf 16
+ line 167
+ loadLocal 3
+ loadLocal 5
+ call vec-get 2
+ storeLocal 22
+ loadLocal 22
+ call root-get 1
+ push 0
+ call oop-at 2
+ pushStr 6a65756e65206427756e20706f7274657572
+ call st-str= 2
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 168
+ loadLocal 5
+ push 2
+ add
+ storeLocal 5
+ jump 15
+ label 16
+ line 170
+ call gc-minor! 0
+ pop
+ line 171
+ pushGlobal rs-overflow
+ load
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 172
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 174
+ push 1
+ storeLocal 5
+ line 175
+ call gc-start-cycle! 0
+ pop
+ line 176
+ label 17
+ loadLocal 5
+ loadLocal 2
+ lt
+ jf 18
+ line 177
+ pushStr c3a9637269742070656e64616e74206c65206d61727175616765
+ call st-string 1
+ storeLocal 7
+ line 178
+ loadLocal 3
+ loadLocal 5
+ call vec-get 2
+ storeLocal 23
+ loadLocal 23
+ call root-get 1
+ push 0
+ loadLocal 7
+ call oop-at-put! 3
+ pop
+ line 179
+ loadLocal 5
+ push 2
+ add
+ storeLocal 5
+ jump 17
+ label 18
+ line 180
+ pushGlobal rs-overflow
+ load
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 181
+ call gc-finish-cycle! 0
+ pop
+ line 182
+ push 1
+ storeLocal 5
+ line 183
+ label 19
+ loadLocal 5
+ loadLocal 2
+ lt
+ jf 20
+ line 184
+ loadLocal 3
+ loadLocal 5
+ call vec-get 2
+ storeLocal 24
+ loadLocal 24
+ call root-get 1
+ push 0
+ call oop-at 2
+ pushStr c3a9637269742070656e64616e74206c65206d61727175616765
+ call st-str= 2
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 185
+ loadLocal 5
+ push 2
+ add
+ storeLocal 5
+ jump 19
+ label 20
+ line 186
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 187
+ pushGlobal rs-cap
+ loadLocal 0
+ store
+ line 188
+ call gc! 0
+ pop
+ line 189
+ pushGlobal rs-overflow
+ load
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 190
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 194
+ call gc! 0
+ pop
+ line 195
+ push 600
+ storeLocal 8
+ line 196
+ push 24
+ push 8
+ loadLocal 8
+ mul
+ add
+ storeLocal 9
+ line 197
+ loadLocal 9
+ pushGlobal young-max
+ load
+ gt
+ call Rt>>true: 1
+ pop
+ line 198
+ loadLocal 9
+ pushGlobal eden-end
+ load
+ pushGlobal eden-base
+ load
+ sub
+ lt
+ call Rt>>true: 1
+ pop
+ line 200
+ call vec-new 0
+ storeLocal 10
+ line 201
+ pushGlobal young-max
+ push 0
+ store
+ line 202
+ push 0
+ storeLocal 11
+ line 203
+ label 21
+ call fl-largest 0
+ push 1624
+ gte
+ jf 22
+ line 204
+ push 200
+ call array-new 1
+ call root-add! 1
+ storeLocal 12
+ line 205
+ loadLocal 11
+ push 1
+ eq
+ jf 23
+ line 205
+ loadLocal 10
+ loadLocal 12
+ call vec-push! 2
+ pop
+ jump 24
+ label 23
+ line 205
+ loadLocal 12
+ call RtGcLimits>>unroot: 1
+ pop
+ label 24
+ line 206
+ push 1
+ loadLocal 11
+ sub
+ storeLocal 11
+ jump 21
+ label 22
+ line 207
+ pushGlobal young-max
+ loadLocal 1
+ store
+ line 208
+ call gc! 0
+ pop
+ line 209
+ call fl-largest 0
+ loadLocal 9
+ lt
+ call Rt>>true: 1
+ pop
+ line 210
+ call old-free-bytes 0
+ loadLocal 9
+ gt
+ call Rt>>true: 1
+ pop
+ line 211
+ pushGlobal om-free
+ load
+ loadLocal 9
+ add
+ pushGlobal om-limit
+ load
+ lte
+ call Rt>>true: 1
+ pop
+ line 212
+ loadLocal 9
+ call gc-ensure! 1
+ pop
+ line 213
+ loadLocal 8
+ call array-new 1
+ call root-add! 1
+ storeLocal 13
+ line 214
+ loadLocal 13
+ call root-get 1
+ call young? 1
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 215
+ loadLocal 13
+ call root-get 1
+ call oop-size 1
+ loadLocal 8
+ call Rt>>eq:to: 2
+ pop
+ line 216
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 218
+ push 0
+ storeLocal 5
+ line 219
+ label 25
+ loadLocal 5
+ loadLocal 10
+ push 8
+ add
+ load
+ lt
+ jf 26
+ line 220
+ loadLocal 10
+ loadLocal 5
+ call vec-get 2
+ storeLocal 25
+ loadLocal 25
+ call root-get 1
+ call oop-size 1
+ push 200
+ call Rt>>eq:to: 2
+ pop
+ line 221
+ loadLocal 5
+ push 1
+ add
+ storeLocal 5
+ jump 25
+ label 26
+ line 222
+ push 0
+ ret 1
+end
+function RtGcLimits>>testRepliCompteDuProcessusQuiRefaitLEssai 0 227 245
+params
+locals pa pb
+ alloc 2
+ line 229
+ push 6
+ call array-new 1
+ call root-add! 1
+ storeLocal 0
+ line 230
+ push 6
+ call array-new 1
+ call root-add! 1
+ storeLocal 1
+ line 231
+ loadLocal 0
+ call root-get 1
+ push 4
+ push 1
+ call st-int 1
+ call oop-at-put! 3
+ pop
+ line 232
+ loadLocal 1
+ call root-get 1
+ push 4
+ push 2
+ call st-int 1
+ call oop-at-put! 3
+ pop
+ line 233
+ pushGlobal gc-alloc-retries
+ push 1
+ store
+ line 234
+ pushGlobal gc-alloc-seq
+ push 1
+ store
+ line 236
+ pushGlobal ip-proc
+ loadLocal 1
+ call root-get 1
+ store
+ line 237
+ push 64
+ call gc-ensure-bounded! 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 238
+ pushGlobal gc-alloc-retries
+ load
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 240
+ pushGlobal ip-proc
+ loadLocal 0
+ call root-get 1
+ store
+ line 241
+ push 64
+ call gc-ensure-bounded! 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 242
+ pushGlobal gc-alloc-retries
+ load
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 243
+ pushGlobal ip-proc
+ push 0
+ store
+ line 244
+ push 0
+ ret 1
+end
+function RtGcLimits>>testRepliReserveUneSeuleFois 0 249 274
+params
+locals i
+ alloc 1
+ line 252
+ pushGlobal gc-heap-initial
+ push 16777216
+ store
+ line 253
+ call low-space-spare-size 0
+ push 0
+ gt
+ call Rt>>true: 1
+ pop
+ line 254
+ pushGlobal ip-proc
+ push 0
+ store
+ line 255
+ pushGlobal gc-alloc-retries
+ push 0
+ store
+ line 256
+ pushGlobal low-space-spare-on
+ push 1
+ store
+ line 257
+ push 0
+ storeLocal 0
+ line 258
+ label 1
+ loadLocal 0
+ push 3
+ lt
+ jf 2
+ line 259
+ pushGlobal gc-alloc-failed
+ push 1
+ store
+ line 260
+ call gc-alloc-retry! 0
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 261
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ line 262
+ pushGlobal low-space-spare-on
+ load
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 264
+ pushGlobal low-space-spare-on
+ push 1
+ store
+ line 265
+ pushGlobal gc-alloc-failed
+ push 1
+ store
+ line 266
+ call gc-alloc-retry! 0
+ push 2
+ call Rt>>eq:to: 2
+ pop
+ line 268
+ pushGlobal gc-alloc-failed
+ push 1
+ store
+ line 269
+ call gc-alloc-retry! 0
+ push -1
+ call Rt>>eq:to: 2
+ pop
+ line 270
+ pushGlobal gc-alloc-retries
+ load
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 271
+ pushGlobal gc-alloc-failed
+ load
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 272
+ call gc-alloc-retry! 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 273
+ push 0
+ ret 1
+end
+function rt-test! 0 275 287
+params
+locals k
+ alloc 1
+ line 278
+ call Rt>>requested 0
+ storeLocal 0
+ line 279
+ loadLocal 0
+ push 0
+ lt
+ jf 1
+ line 279
+ push 4
+ print
+ line 279
+ push 0
+ ret 1
+ label 1
+ label 2
+ line 280
+ call RtGcLimits>>setUp 0
+ pop
+ line 281
+ loadLocal 0
+ jumpTable 4
+ jump 3
+ jump 4
+ jump 5
+ jump 6
+ label 8
+ line 285
+ trap 7
+ jump 7
+ label 3
+ line 282
+ call RtGcLimits>>testAncienTasPleinGcTenure2 0
+ pop
+ jump 7
+ label 4
+ line 283
+ call RtGcLimits>>testEnsembleMemoriseDeborde 0
+ pop
+ jump 7
+ label 5
+ line 284
+ call RtGcLimits>>testRepliCompteDuProcessusQuiRefaitLEssai 0
+ pop
+ jump 7
+ label 6
+ line 285
+ call RtGcLimits>>testRepliReserveUneSeuleFois 0
+ pop
+ label 7
+ line 286
+ push 0
+ ret 1
+end

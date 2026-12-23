@@ -26,38 +26,9 @@ pub fn files(dir: &str, ext: &str) -> Vec<PathBuf> {
     v
 }
 
-/// Noms des sources pour les métadonnées de débogage : `st/NOM.lisp` pour les fichiers du
-/// runtime (en tête, triés), puis `last` pour les suivantes.
-pub fn source_names(n: usize, last: &str) -> Vec<String> {
-    let mut v: Vec<String> = files("st", "lisp")
-        .iter()
-        .map(|p| format!("st/{}", p.file_name().unwrap().to_string_lossy()))
-        .collect();
-    v.resize(n.max(v.len()), last.to_string());
-    v.truncate(n);
-    v
-}
-
-/// Runtime (fichiers de st/, en tête de `srcs`), compilateur Lisp écrit en Lisp, puis le reste,
-/// comme la CLI `st`.
-pub fn compile_runtime(srcs: &[&str], last: &str, opts: &CompileOptions) -> Result<Compiled, vm::lang::LangError> {
-    let nst = files("st", "lisp").len().min(srcs.len());
-    let names = source_names(srcs.len(), last);
-    let mut named: Vec<(&str, &str)> = names.iter().map(String::as_str).zip(srcs.iter().copied()).take(nst).collect();
-    named.extend(vm::lang::LISP_COMPILER);
-    named.extend(names.iter().map(String::as_str).zip(srcs.iter().copied()).skip(nst));
-    vm::lang::compile_runtime(&named, opts)
-}
-
-/// Comme `compile_runtime`, lié depuis les sources Lisp (programmes Lisp ajoutés au runtime : ils
-/// emploient le prélude et ses macros, absents du lien depuis l'objet seul).
-pub fn compile_runtime_from_lisp(srcs: &[&str], last: &str, opts: &CompileOptions) -> Result<Compiled, vm::lang::LangError> {
-    let nst = files("st", "lisp").len().min(srcs.len());
-    let names = source_names(srcs.len(), last);
-    let mut named: Vec<(&str, &str)> = names.iter().map(String::as_str).zip(srcs.iter().copied()).take(nst).collect();
-    named.extend(vm::lang::LISP_COMPILER);
-    named.extend(names.iter().map(String::as_str).zip(srcs.iter().copied()).skip(nst));
-    vm::lang::compile_runtime_from_lisp(&named, opts)
+/// Le runtime lié depuis son objet avec le pilote `driver` (texte), comme la CLI `st`.
+pub fn compile_runtime(driver: &str, opts: &CompileOptions) -> Result<Compiled, vm::lang::LangError> {
+    vm::lang::compile_runtime(&("(pilote)", driver), opts)
 }
 
 /// Ce que fait un test après le noyau, dans l'ordre.
@@ -156,16 +127,12 @@ fn kernel_files() -> Vec<(String, Vec<u8>)> {
 /// noyau).
 pub fn st_image(heap_cells: u64, boot_fs: impl FnOnce() -> Option<Box<dyn vm::fs::Fs>>) -> &'static StImage {
     let img = IMAGE.get_or_init(|| {
-        let runtime: Vec<String> = files("st", "lisp").iter().map(|p| fs::read_to_string(p).unwrap()).collect();
-        let mut srcs: Vec<&str> = runtime.iter().map(String::as_str).collect();
-        srcs.push(DRIVER);
         let opts = CompileOptions {
             heap_cells,
-            prelude: true,
             // réserve de globales du runtime (code ajouté à l'exécution), comme la CLI st
             spare_globals: 1024,
         };
-        let compiled = compile_runtime(&srcs, "(pilote)", &opts).unwrap_or_else(|e| panic!("runtime : {e}"));
+        let compiled = compile_runtime(DRIVER, &opts).unwrap_or_else(|e| panic!("runtime : {e}"));
         let kernel = kernel_files();
         // empreinte : code compilé et noyau (une image d'autres sources est refusée)
         let mut parts: Vec<Vec<u8>> = vec![compiled.code.iter().flat_map(|i| i.encode()).flat_map(u64::to_le_bytes).collect()];
@@ -247,14 +214,14 @@ impl StImage {
             items.push(k);
         }
         items.push(format!("L{load}").into_bytes());
-        let mut vm = self.compiled.runtime_vm(1 << 16).unwrap();
+        let mut vm = self.compiled.vm(1 << 16).unwrap();
         vm.set_boot_items(items);
         vm.set_kernel_object(vm::lang::bootobj::kernel_object());
         vm
     }
 
     fn raw_vm(&self, items: Vec<Vec<u8>>, save: bool) -> vm::Vm {
-        let mut vm = self.compiled.runtime_vm(1 << 16).unwrap();
+        let mut vm = self.compiled.vm(1 << 16).unwrap();
         vm.set_boot_items(items);
         vm.set_kernel_object(vm::lang::bootobj::kernel_object());
         vm.set_image(vm::vm::ImageConfig {

@@ -1,0 +1,1277 @@
+module 12-floattag
+source 8052
+"Bibliothèque des tests du runtime (tests/st, épique #299, étape 10i-3d) : mise devant un test dont
+ la première ligne est avec rt entre guillemets doubles. Un écart écrit les deux valeurs (Sys print:)
+ puis arrête la VM (trap 7) : le harnais montre la sortie et la pile d'appels."
+SysModule subclass: Rt [
+  "a = b"
+  Rt class >> eq: a to: b [
+    a = b ifFalse: [Sys print: a. Sys print: b. Sys trap: 7].
+    ^0
+  ]
+  "a ~= b"
+  Rt class >> ne: a to: b [
+    a = b ifTrue: [Sys print: a. Sys trap: 7].
+    ^0
+  ]
+  "même objet"
+  Rt class >> same: a as: b [
+    <args: #('Oop' 'Oop')>
+    a = b ifFalse: [Sys print: (a as: 'Word'). Sys print: (b as: 'Word'). Sys trap: 7].
+    ^0
+  ]
+  "objets différents"
+  Rt class >> differ: a from: b [
+    <args: #('Oop' 'Oop')>
+    a = b ifTrue: [Sys print: (a as: 'Word'). Sys trap: 7].
+    ^0
+  ]
+  "c vrai (non nul)"
+  Rt class >> true: c [
+    c = 0 ifTrue: [Sys trap: 7].
+    ^0
+  ]
+  "c faux (nul)"
+  Rt class >> false: c [
+    c = 0 ifFalse: [Sys print: c. Sys trap: 7].
+    ^0
+  ]
+  "numéro du test demandé (élément de démarrage 0, en décimal), ou -1 : le lanceur demande alors le
+   nombre de tests"
+  Rt class >> requested [
+    | buf n v i |
+    buf := Memory spareBase.
+    Memory u8At: buf put: $0.
+    n := Sys op: 60 p1: buf l1: 1 p2: 0 l2: 0.
+    n < 0 ifTrue: [^-1].
+    Sys op: 21 p1: buf l1: n p2: 0 l2: 0.
+    v := 0.
+    i := 0.
+    [i < n] whileTrue: [v := v * 10 + ((Memory u8At: buf + i) - $0). i := i + 1].
+    ^v
+  ]
+]
+"avec rt"
+"Étiquette des flottants immédiats (SmallFloat64, codage de Spur) : aller-retour exact des bits,
+ classes, et objets qui contiennent des flottants à travers les collectes et le compactage ; les
+ propriétés du test Lisp (gen-int) sont des tirages pseudo-aléatoires déterministes (xorshift)"
+SysModule subclass: RtFloattag [
+  One := 0.
+  Seed := 88172645463325252.
+  RtFloattag class >> setUp [
+    Lisp call: 'om-init!' with: 65536.
+    One := self imm: (self bits: '1.5').
+    ^0
+  ]
+  "bits du flottant écrit dans la chaîne s"
+  RtFloattag class >> bits: s [ ^Float read: s count: (Memory stringLength: s) ]
+  "flottant immédiat de bits w, en mot"
+  RtFloattag class >> imm: w [ ^(Lisp call: 'float-imm' with: w) as: 'Word' ]
+  RtFloattag class >> immBits: o [ ^Lisp call: 'float-imm-bits' with: o ]
+  RtFloattag class >> immOk: w [ ^Lisp call: 'float-imm-ok?' with: w ]
+  RtFloattag class >> rt: s [
+    | w |
+    w := self bits: s.
+    (self immOk: w) = 0 ifTrue: [^-1].
+    ^(self immBits: (self imm: w)) = w
+  ]
+  RtFloattag class >> testRoundTripOfTheBits [
+    Rt eq: (self rt: '1.0') to: 1.
+    Rt eq: (self rt: '-1.0') to: 1.
+    Rt eq: (self rt: '0.0') to: 1.
+    Rt eq: (self rt: '-0.0') to: 1.
+    Rt eq: (self rt: '3.141592653589793') to: 1.
+    Rt eq: (self rt: '1e38') to: 1.
+    Rt eq: (self rt: '-1e-38') to: -1.
+    Rt eq: (self rt: '1.2e-38') to: 1.
+    Rt eq: (self rt: '5e-324') to: -1.
+    Rt eq: (self rt: '1e300') to: -1.
+    Rt eq: (self rt: 'inf') to: -1.
+    Rt eq: (self rt: 'NaN') to: -1.
+    ^0
+  ]
+  "bornes de l'exposant : 897..1151 immédiats, 896 et 1152 non"
+  RtFloattag class >> testExponentBounds [
+    | w |
+    Rt eq: (self immOk: 897 << 52) to: 1.
+    Rt eq: (self immOk: 1151 << 52) to: 1.
+    Rt eq: (self immOk: 896 << 52) to: 0.
+    Rt eq: (self immOk: 1152 << 52) to: 0.
+    w := (1151 << 52) bitOr: (Lisp at: 'float-low-mask').
+    Rt eq: (self immBits: (self imm: w)) to: w.
+    ^0
+  ]
+  "un flottant immédiat n'est ni un entier ni un pointeur ; sa classe est SmallFloat64 ; ±0 sont
+   distincts"
+  RtFloattag class >> testClasses [
+    Rt eq: (Lisp call: 'float?' with: One) to: 1.
+    Rt eq: (Lisp call: 'int?' with: One) to: 0.
+    Rt eq: (Lisp call: 'ptr?' with: One) to: 0.
+    Rt ne: (Lisp call: 'imm?' with: One) to: 0.
+    Rt same: (Lisp call: 'oop-class' with: One) as: (Lisp at: 'cls-smallfloat').
+    Rt same: (Lisp call: 'class-super' with: (Lisp at: 'cls-smallfloat')) as: (Lisp at: 'cls-float').
+    Rt same: (Lisp call: 'oop-class' with: (Lisp call: 'st-int' with: 3)) as: (Lisp at: 'cls-smallint').
+    Rt eq: (Lisp call: 'ptr?' with: (Lisp at: 'st-nil')) to: 1.
+    Rt ne: (self imm: (self bits: '0.0')) to: (self imm: (self bits: '-0.0')).
+    ^0
+  ]
+  "des flottants rangés dans des objets survivent aux collectes et au compactage"
+  RtFloattag class >> testFloatsInObjectsSurviveCollections [
+    | arr r a2 i |
+    arr := Lisp call: 'array-new' with: 50.
+    i := 0.
+    [i < 50] whileTrue: [Lisp call: 'oop-at-put!' with: arr with: i with: (self imm: (self immBits: One)). i := i + 1].
+    Lisp call: 'oop-at-put!' with: arr with: 7 with: (self imm: (self bits: '-0.0')).
+    Lisp call: 'oop-at-put!' with: arr with: 8 with: (self imm: (self bits: '0.0')).
+    r := Lisp call: 'root-add!' with: arr.
+    i := 0.
+    [i < 200] whileTrue: [Lisp call: 'array-new' with: 20. i := i + 1].
+    Lisp call: 'gc!'.
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    Lisp call: 'gc-compact!'.
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    a2 := Lisp call: 'root-get' with: r.
+    Rt eq: ((Lisp call: 'oop-at' with: a2 with: 0) as: 'Word') to: One.
+    Rt eq: ((Lisp call: 'oop-at' with: a2 with: 49) as: 'Word') to: One.
+    Rt eq: (self immBits: ((Lisp call: 'oop-at' with: a2 with: 7) as: 'Word')) to: 1 << 63.
+    Rt eq: (self immBits: ((Lisp call: 'oop-at' with: a2 with: 8) as: 'Word')) to: 0.
+    ^0
+  ]
+  "tirage suivant (xorshift64)"
+  RtFloattag class >> next [
+    | x |
+    x := Seed.
+    x := x bitXor: x << 13.
+    x := x bitXor: x >>> 7.
+    x := x bitXor: x << 17.
+    Seed := x.
+    ^x
+  ]
+  "propriété : n'importe quels bits d'un flottant dont l'exposant est immédiat (ou ±0.0) font
+   l'aller-retour, sont un flottant (ni entier ni pointeur) ; les autres sont refusés"
+  RtFloattag class >> floatBitsOk: w [
+    | e zero f |
+    e := (w >>> 52) bitAnd: 2047.
+    zero := (w bitAnd: 9223372036854775807) = 0.
+    (self immOk: w) = 0 ifTrue: [^zero not and: [e < 897 or: [e > 1151]]].
+    (zero or: [e >= 897 and: [e <= 1151]]) ifFalse: [^false].
+    f := self imm: w.
+    ^(self immBits: f) = w and: [(Lisp call: 'float?' with: f) ~= 0 and: [(Lisp call: 'int?' with: f) = 0 and: [(Lisp call: 'ptr?' with: f) = 0]]]
+  ]
+  RtFloattag class >> testFloatTagProperty [
+    | k w |
+    k := 0.
+    [k < 2000] whileTrue: [
+      w := self next.
+      (self floatBitsOk: w) ifFalse: [Sys print: w. Sys trap: 7].
+      k := k + 1].
+    "exposants près des bornes : des bits bas au hasard, l'exposant dans [890, 1160], et ±0.0"
+    k := 0.
+    [k < 2000] whileTrue: [
+      w := (self next bitAnd: (1 << 52) - 1) + ((890 + ((self next >>> 1) rem: 271)) << 52).
+      (self next bitAnd: 1) = 1 ifTrue: [w := w bitOr: 1 << 63].
+      (self floatBitsOk: w) ifFalse: [Sys print: w. Sys trap: 7].
+      k := k + 1].
+    Rt true: (self floatBitsOk: 0).
+    Rt true: (self floatBitsOk: 1 << 63).
+    ^0
+  ]
+  "SmallInteger : tout entier de 63 bits fait l'aller-retour et reste un entier"
+  RtFloattag class >> smallIntOk: n [
+    | o |
+    o := Lisp call: 'st-int' with: n.
+    ^(Lisp call: 'int-val' with: o) = n and: [(Lisp call: 'int?' with: o) ~= 0 and: [(Lisp call: 'float?' with: o) = 0 and: [(Lisp call: 'ptr?' with: o) = 0]]]
+  ]
+  RtFloattag class >> testSmallIntTagProperty [
+    | k n |
+    Rt true: (self smallIntOk: 4611686018427387903).
+    Rt true: (self smallIntOk: -4611686018427387904).
+    Rt true: (self smallIntOk: 0).
+    k := 0.
+    [k < 2000] whileTrue: [
+      n := self next >> 1.
+      (self smallIntOk: n) ifFalse: [Sys print: n. Sys trap: 7].
+      k := k + 1].
+    ^0
+  ]
+  RtFloattag class >> main [
+    <lisp: 'rt-test!'>
+    | k |
+    k := Rt requested.
+    k < 0 ifTrue: [Sys print: 6. ^0].
+    self setUp.
+    k caseOf: {
+      [0] -> [self testRoundTripOfTheBits].
+      [1] -> [self testExponentBounds].
+      [2] -> [self testClasses].
+      [3] -> [self testFloatsInObjectsSurviveCollections].
+      [4] -> [self testFloatTagProperty].
+      [5] -> [self testSmallIntTagProperty]} otherwise: [Sys trap: 7].
+    ^0
+  ]
+]
+
+global RtFloattag.One 0
+global RtFloattag.Seed 88172645463325252
+function Rt>>eq:to: 2 6 9
+params a b
+locals
+ line 7
+ loadLocal -2
+ loadLocal -1
+ eq
+ jt 1
+ line 7
+ loadLocal -2
+ print
+ line 7
+ loadLocal -1
+ print
+ line 7
+ trap 7
+ label 1
+ label 2
+ line 8
+ push 0
+ ret 1
+end
+function Rt>>ne:to: 2 11 14
+params a b
+locals
+ line 12
+ loadLocal -2
+ loadLocal -1
+ eq
+ jf 1
+ line 12
+ loadLocal -2
+ print
+ line 12
+ trap 7
+ label 1
+ label 2
+ line 13
+ push 0
+ ret 1
+end
+function Rt>>same:as: 2 16 20
+params a b
+locals
+ line 18
+ loadLocal -2
+ loadLocal -1
+ eq
+ jt 1
+ line 18
+ loadLocal -2
+ print
+ line 18
+ loadLocal -1
+ print
+ line 18
+ trap 7
+ label 1
+ label 2
+ line 19
+ push 0
+ ret 1
+end
+function Rt>>differ:from: 2 22 26
+params a b
+locals
+ line 24
+ loadLocal -2
+ loadLocal -1
+ eq
+ jf 1
+ line 24
+ loadLocal -2
+ print
+ line 24
+ trap 7
+ label 1
+ label 2
+ line 25
+ push 0
+ ret 1
+end
+function Rt>>true: 1 28 31
+params c
+locals
+ line 29
+ loadLocal -1
+ push 0
+ eq
+ jf 1
+ line 29
+ trap 7
+ label 1
+ label 2
+ line 30
+ push 0
+ ret 1
+end
+function Rt>>false: 1 33 36
+params c
+locals
+ line 34
+ loadLocal -1
+ push 0
+ eq
+ jt 1
+ line 34
+ loadLocal -1
+ print
+ line 34
+ trap 7
+ label 1
+ label 2
+ line 35
+ push 0
+ ret 1
+end
+function Rt>>requested 0 39 50
+params
+locals buf n v i
+ alloc 4
+ line 41
+ pushHeap spareBase
+ storeLocal 0
+ line 42
+ loadLocal 0
+ push 48
+ store8
+ line 43
+ loadLocal 0
+ push 1
+ push 0
+ push 0
+ push 60
+ sys
+ storeLocal 1
+ line 44
+ loadLocal 1
+ push 0
+ lt
+ jf 1
+ line 44
+ push -1
+ ret 1
+ label 1
+ label 2
+ line 45
+ loadLocal 0
+ loadLocal 1
+ push 0
+ push 0
+ push 21
+ sys
+ pop
+ line 46
+ push 0
+ storeLocal 2
+ line 47
+ push 0
+ storeLocal 3
+ line 48
+ label 3
+ loadLocal 3
+ loadLocal 1
+ lt
+ jf 4
+ line 48
+ loadLocal 2
+ push 10
+ mul
+ loadLocal 0
+ loadLocal 3
+ add
+ load8
+ push 48
+ sub
+ add
+ storeLocal 2
+ line 48
+ loadLocal 3
+ push 1
+ add
+ storeLocal 3
+ jump 3
+ label 4
+ line 49
+ loadLocal 2
+ ret 1
+end
+function RtFloattag>>setUp 0 59 63
+params
+locals imm:/w bits:/s
+ alloc 2
+ line 60
+ push 65536
+ call om-init! 1
+ pop
+ line 61
+ pushCell RtFloattag.One
+ pushStr 312e35
+ storeLocal 1
+ loadLocal 1
+ loadLocal 1
+ strLen
+ textToF
+ storeLocal 0
+ loadLocal 0
+ call float-imm 1
+ store
+ line 62
+ push 0
+ ret 1
+end
+function RtFloattag>>bits: 1 65 65
+params s
+locals
+ line 65
+ loadLocal -1
+ loadLocal -1
+ strLen
+ textToF
+ ret 1
+end
+function RtFloattag>>imm: 1 67 67
+params w
+locals
+ line 67
+ loadLocal -1
+ call float-imm 1
+ ret 1
+end
+function RtFloattag>>immBits: 1 68 68
+params o
+locals
+ line 68
+ loadLocal -1
+ call float-imm-bits 1
+ ret 1
+end
+function RtFloattag>>immOk: 1 69 69
+params w
+locals
+ line 69
+ loadLocal -1
+ call float-imm-ok? 1
+ ret 1
+end
+function RtFloattag>>rt: 1 70 75
+params s
+locals w immBits:/o
+ alloc 2
+ line 72
+ loadLocal -1
+ loadLocal -1
+ strLen
+ textToF
+ storeLocal 0
+ line 73
+ loadLocal 0
+ call float-imm-ok? 1
+ push 0
+ eq
+ jf 1
+ line 73
+ push -1
+ ret 1
+ label 1
+ label 2
+ line 74
+ loadLocal 0
+ call float-imm 1
+ storeLocal 1
+ loadLocal 1
+ call float-imm-bits 1
+ loadLocal 0
+ eq
+ ret 1
+end
+function RtFloattag>>testRoundTripOfTheBits 0 76 90
+params
+locals
+ line 77
+ pushStr 312e30
+ call RtFloattag>>rt: 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 78
+ pushStr 2d312e30
+ call RtFloattag>>rt: 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 79
+ pushStr 302e30
+ call RtFloattag>>rt: 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 80
+ pushStr 2d302e30
+ call RtFloattag>>rt: 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 81
+ pushStr 332e313431353932363533353839373933
+ call RtFloattag>>rt: 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 82
+ pushStr 31653338
+ call RtFloattag>>rt: 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 83
+ pushStr 2d31652d3338
+ call RtFloattag>>rt: 1
+ push -1
+ call Rt>>eq:to: 2
+ pop
+ line 84
+ pushStr 312e32652d3338
+ call RtFloattag>>rt: 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 85
+ pushStr 35652d333234
+ call RtFloattag>>rt: 1
+ push -1
+ call Rt>>eq:to: 2
+ pop
+ line 86
+ pushStr 3165333030
+ call RtFloattag>>rt: 1
+ push -1
+ call Rt>>eq:to: 2
+ pop
+ line 87
+ pushStr 696e66
+ call RtFloattag>>rt: 1
+ push -1
+ call Rt>>eq:to: 2
+ pop
+ line 88
+ pushStr 4e614e
+ call RtFloattag>>rt: 1
+ push -1
+ call Rt>>eq:to: 2
+ pop
+ line 89
+ push 0
+ ret 1
+end
+function RtFloattag>>testExponentBounds 0 92 101
+params
+locals w immBits:/o
+ alloc 2
+ line 94
+ push 4039728865751334912
+ call float-imm-ok? 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 95
+ push 5183643171103440896
+ call float-imm-ok? 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 96
+ push 4035225266123964416
+ call float-imm-ok? 1
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 97
+ push 5188146770730811392
+ call float-imm-ok? 1
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 98
+ push 5183643171103440896
+ pushGlobal float-low-mask
+ load
+ or
+ storeLocal 0
+ line 99
+ loadLocal 0
+ call float-imm 1
+ storeLocal 1
+ loadLocal 1
+ call float-imm-bits 1
+ loadLocal 0
+ call Rt>>eq:to: 2
+ pop
+ line 100
+ push 0
+ ret 1
+end
+function RtFloattag>>testClasses 0 104 115
+params
+locals imm:/w bits:/s imm:/w bits:/s
+ alloc 4
+ line 105
+ pushCell RtFloattag.One
+ load
+ call float? 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 106
+ pushCell RtFloattag.One
+ load
+ call int? 1
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 107
+ pushCell RtFloattag.One
+ load
+ call ptr? 1
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 108
+ pushCell RtFloattag.One
+ load
+ call imm? 1
+ push 0
+ call Rt>>ne:to: 2
+ pop
+ line 109
+ pushCell RtFloattag.One
+ load
+ call oop-class 1
+ pushGlobal cls-smallfloat
+ load
+ call Rt>>same:as: 2
+ pop
+ line 110
+ pushGlobal cls-smallfloat
+ load
+ call class-super 1
+ pushGlobal cls-float
+ load
+ call Rt>>same:as: 2
+ pop
+ line 111
+ push 3
+ call st-int 1
+ call oop-class 1
+ pushGlobal cls-smallint
+ load
+ call Rt>>same:as: 2
+ pop
+ line 112
+ pushGlobal st-nil
+ load
+ call ptr? 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 113
+ pushStr 302e30
+ storeLocal 1
+ loadLocal 1
+ loadLocal 1
+ strLen
+ textToF
+ storeLocal 0
+ loadLocal 0
+ call float-imm 1
+ pushStr 2d302e30
+ storeLocal 3
+ loadLocal 3
+ loadLocal 3
+ strLen
+ textToF
+ storeLocal 2
+ loadLocal 2
+ call float-imm 1
+ call Rt>>ne:to: 2
+ pop
+ line 114
+ push 0
+ ret 1
+end
+function RtFloattag>>testFloatsInObjectsSurviveCollections 0 117 137
+params
+locals arr r a2 i imm:/w immBits:/o imm:/w bits:/s imm:/w bits:/s immBits:/o immBits:/o
+ alloc 12
+ line 119
+ push 50
+ call array-new 1
+ storeLocal 0
+ line 120
+ push 0
+ storeLocal 3
+ line 121
+ label 1
+ loadLocal 3
+ push 50
+ lt
+ jf 2
+ line 121
+ loadLocal 0
+ loadLocal 3
+ pushCell RtFloattag.One
+ load
+ storeLocal 5
+ loadLocal 5
+ call float-imm-bits 1
+ storeLocal 4
+ loadLocal 4
+ call float-imm 1
+ call oop-at-put! 3
+ pop
+ line 121
+ loadLocal 3
+ push 1
+ add
+ storeLocal 3
+ jump 1
+ label 2
+ line 122
+ loadLocal 0
+ push 7
+ pushStr 2d302e30
+ storeLocal 7
+ loadLocal 7
+ loadLocal 7
+ strLen
+ textToF
+ storeLocal 6
+ loadLocal 6
+ call float-imm 1
+ call oop-at-put! 3
+ pop
+ line 123
+ loadLocal 0
+ push 8
+ pushStr 302e30
+ storeLocal 9
+ loadLocal 9
+ loadLocal 9
+ strLen
+ textToF
+ storeLocal 8
+ loadLocal 8
+ call float-imm 1
+ call oop-at-put! 3
+ pop
+ line 124
+ loadLocal 0
+ call root-add! 1
+ storeLocal 1
+ line 125
+ push 0
+ storeLocal 3
+ line 126
+ label 3
+ loadLocal 3
+ push 200
+ lt
+ jf 4
+ line 126
+ push 20
+ call array-new 1
+ pop
+ line 126
+ loadLocal 3
+ push 1
+ add
+ storeLocal 3
+ jump 3
+ label 4
+ line 127
+ call gc! 0
+ pop
+ line 128
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 129
+ call gc-compact! 0
+ pop
+ line 130
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 131
+ loadLocal 1
+ call root-get 1
+ storeLocal 2
+ line 132
+ loadLocal 2
+ push 0
+ call oop-at 2
+ pushCell RtFloattag.One
+ load
+ call Rt>>eq:to: 2
+ pop
+ line 133
+ loadLocal 2
+ push 49
+ call oop-at 2
+ pushCell RtFloattag.One
+ load
+ call Rt>>eq:to: 2
+ pop
+ line 134
+ loadLocal 2
+ push 7
+ call oop-at 2
+ storeLocal 10
+ loadLocal 10
+ call float-imm-bits 1
+ push 1
+ push 63
+ shl
+ call Rt>>eq:to: 2
+ pop
+ line 135
+ loadLocal 2
+ push 8
+ call oop-at 2
+ storeLocal 11
+ loadLocal 11
+ call float-imm-bits 1
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 136
+ push 0
+ ret 1
+end
+function RtFloattag>>next 0 139 147
+params
+locals x
+ alloc 1
+ line 141
+ pushCell RtFloattag.Seed
+ load
+ storeLocal 0
+ line 142
+ loadLocal 0
+ loadLocal 0
+ push 13
+ shl
+ xor
+ storeLocal 0
+ line 143
+ loadLocal 0
+ loadLocal 0
+ push 7
+ shru
+ xor
+ storeLocal 0
+ line 144
+ loadLocal 0
+ loadLocal 0
+ push 17
+ shl
+ xor
+ storeLocal 0
+ line 145
+ pushCell RtFloattag.Seed
+ loadLocal 0
+ store
+ line 146
+ loadLocal 0
+ ret 1
+end
+function RtFloattag>>floatBitsOk: 1 150 158
+params w
+locals e zero f
+ alloc 3
+ line 152
+ loadLocal -1
+ push 52
+ shru
+ push 2047
+ and
+ storeLocal 0
+ line 153
+ loadLocal -1
+ push 9223372036854775807
+ and
+ push 0
+ eq
+ storeLocal 1
+ line 154
+ loadLocal -1
+ call float-imm-ok? 1
+ push 0
+ eq
+ jf 1
+ line 154
+ loadLocal 1
+ jt 4
+ line 154
+ loadLocal 0
+ push 897
+ lt
+ dup
+ jt 5
+ pop
+ line 154
+ loadLocal 0
+ push 1151
+ gt
+ label 5
+ jump 3
+ label 4
+ push 0
+ label 3
+ ret 1
+ label 1
+ label 2
+ line 155
+ loadLocal 1
+ jt 6
+ loadLocal 0
+ push 897
+ gte
+ jf 8
+ loadLocal 0
+ push 1151
+ lte
+ jt 6
+ label 8
+ line 155
+ push 0
+ ret 1
+ label 6
+ label 7
+ line 156
+ loadLocal -1
+ call float-imm 1
+ storeLocal 2
+ line 157
+ loadLocal 2
+ call float-imm-bits 1
+ loadLocal -1
+ eq
+ jf 10
+ line 157
+ loadLocal 2
+ call float? 1
+ push 0
+ neq
+ jf 12
+ line 157
+ loadLocal 2
+ call int? 1
+ push 0
+ eq
+ jf 14
+ line 157
+ loadLocal 2
+ call ptr? 1
+ push 0
+ eq
+ jump 13
+ label 14
+ push 0
+ label 13
+ jump 11
+ label 12
+ push 0
+ label 11
+ jump 9
+ label 10
+ push 0
+ label 9
+ ret 1
+end
+function RtFloattag>>testFloatTagProperty 0 159 176
+params
+locals k w
+ alloc 2
+ line 161
+ push 0
+ storeLocal 0
+ line 162
+ label 1
+ loadLocal 0
+ push 2000
+ lt
+ jf 2
+ line 163
+ call RtFloattag>>next 0
+ storeLocal 1
+ line 164
+ loadLocal 1
+ call RtFloattag>>floatBitsOk: 1
+ jt 3
+ line 164
+ loadLocal 1
+ print
+ line 164
+ trap 7
+ label 3
+ label 4
+ line 165
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ line 167
+ push 0
+ storeLocal 0
+ line 168
+ label 5
+ loadLocal 0
+ push 2000
+ lt
+ jf 6
+ line 169
+ call RtFloattag>>next 0
+ push 4503599627370495
+ and
+ push 890
+ call RtFloattag>>next 0
+ push 1
+ shru
+ push 271
+ mod
+ add
+ push 52
+ shl
+ add
+ storeLocal 1
+ line 170
+ call RtFloattag>>next 0
+ push 1
+ and
+ push 1
+ eq
+ jf 7
+ line 170
+ loadLocal 1
+ push 1
+ push 63
+ shl
+ or
+ storeLocal 1
+ label 7
+ label 8
+ line 171
+ loadLocal 1
+ call RtFloattag>>floatBitsOk: 1
+ jt 9
+ line 171
+ loadLocal 1
+ print
+ line 171
+ trap 7
+ label 9
+ label 10
+ line 172
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 5
+ label 6
+ line 173
+ push 0
+ call RtFloattag>>floatBitsOk: 1
+ call Rt>>true: 1
+ pop
+ line 174
+ push 1
+ push 63
+ shl
+ call RtFloattag>>floatBitsOk: 1
+ call Rt>>true: 1
+ pop
+ line 175
+ push 0
+ ret 1
+end
+function RtFloattag>>smallIntOk: 1 178 182
+params n
+locals o
+ alloc 1
+ line 180
+ loadLocal -1
+ call st-int 1
+ storeLocal 0
+ line 181
+ loadLocal 0
+ call int-val 1
+ loadLocal -1
+ eq
+ jf 2
+ line 181
+ loadLocal 0
+ call int? 1
+ push 0
+ neq
+ jf 4
+ line 181
+ loadLocal 0
+ call float? 1
+ push 0
+ eq
+ jf 6
+ line 181
+ loadLocal 0
+ call ptr? 1
+ push 0
+ eq
+ jump 5
+ label 6
+ push 0
+ label 5
+ jump 3
+ label 4
+ push 0
+ label 3
+ jump 1
+ label 2
+ push 0
+ label 1
+ ret 1
+end
+function RtFloattag>>testSmallIntTagProperty 0 183 194
+params
+locals k n
+ alloc 2
+ line 185
+ push 4611686018427387903
+ call RtFloattag>>smallIntOk: 1
+ call Rt>>true: 1
+ pop
+ line 186
+ push -4611686018427387904
+ call RtFloattag>>smallIntOk: 1
+ call Rt>>true: 1
+ pop
+ line 187
+ push 0
+ call RtFloattag>>smallIntOk: 1
+ call Rt>>true: 1
+ pop
+ line 188
+ push 0
+ storeLocal 0
+ line 189
+ label 1
+ loadLocal 0
+ push 2000
+ lt
+ jf 2
+ line 190
+ call RtFloattag>>next 0
+ push 1
+ shr
+ storeLocal 1
+ line 191
+ loadLocal 1
+ call RtFloattag>>smallIntOk: 1
+ jt 3
+ line 191
+ loadLocal 1
+ print
+ line 191
+ trap 7
+ label 3
+ label 4
+ line 192
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ line 193
+ push 0
+ ret 1
+end
+function rt-test! 0 195 209
+params
+locals k
+ alloc 1
+ line 198
+ call Rt>>requested 0
+ storeLocal 0
+ line 199
+ loadLocal 0
+ push 0
+ lt
+ jf 1
+ line 199
+ push 6
+ print
+ line 199
+ push 0
+ ret 1
+ label 1
+ label 2
+ line 200
+ call RtFloattag>>setUp 0
+ pop
+ line 201
+ loadLocal 0
+ jumpTable 6
+ jump 3
+ jump 4
+ jump 5
+ jump 6
+ jump 7
+ jump 8
+ label 10
+ line 207
+ trap 7
+ jump 9
+ label 3
+ line 202
+ call RtFloattag>>testRoundTripOfTheBits 0
+ pop
+ jump 9
+ label 4
+ line 203
+ call RtFloattag>>testExponentBounds 0
+ pop
+ jump 9
+ label 5
+ line 204
+ call RtFloattag>>testClasses 0
+ pop
+ jump 9
+ label 6
+ line 205
+ call RtFloattag>>testFloatsInObjectsSurviveCollections 0
+ pop
+ jump 9
+ label 7
+ line 206
+ call RtFloattag>>testFloatTagProperty 0
+ pop
+ jump 9
+ label 8
+ line 207
+ call RtFloattag>>testSmallIntTagProperty 0
+ pop
+ label 9
+ line 208
+ push 0
+ ret 1
+end

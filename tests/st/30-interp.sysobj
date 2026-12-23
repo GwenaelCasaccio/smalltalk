@@ -1,0 +1,2214 @@
+module 30-interp
+source 14482
+"Bibliothèque des tests du runtime (tests/st, épique #299, étape 10i-3d) : mise devant un test dont
+ la première ligne est avec rt entre guillemets doubles. Un écart écrit les deux valeurs (Sys print:)
+ puis arrête la VM (trap 7) : le harnais montre la sortie et la pile d'appels."
+SysModule subclass: Rt [
+  "a = b"
+  Rt class >> eq: a to: b [
+    a = b ifFalse: [Sys print: a. Sys print: b. Sys trap: 7].
+    ^0
+  ]
+  "a ~= b"
+  Rt class >> ne: a to: b [
+    a = b ifTrue: [Sys print: a. Sys trap: 7].
+    ^0
+  ]
+  "même objet"
+  Rt class >> same: a as: b [
+    <args: #('Oop' 'Oop')>
+    a = b ifFalse: [Sys print: (a as: 'Word'). Sys print: (b as: 'Word'). Sys trap: 7].
+    ^0
+  ]
+  "objets différents"
+  Rt class >> differ: a from: b [
+    <args: #('Oop' 'Oop')>
+    a = b ifTrue: [Sys print: (a as: 'Word'). Sys trap: 7].
+    ^0
+  ]
+  "c vrai (non nul)"
+  Rt class >> true: c [
+    c = 0 ifTrue: [Sys trap: 7].
+    ^0
+  ]
+  "c faux (nul)"
+  Rt class >> false: c [
+    c = 0 ifFalse: [Sys print: c. Sys trap: 7].
+    ^0
+  ]
+  "numéro du test demandé (élément de démarrage 0, en décimal), ou -1 : le lanceur demande alors le
+   nombre de tests"
+  Rt class >> requested [
+    | buf n v i |
+    buf := Memory spareBase.
+    Memory u8At: buf put: $0.
+    n := Sys op: 60 p1: buf l1: 1 p2: 0 l2: 0.
+    n < 0 ifTrue: [^-1].
+    Sys op: 21 p1: buf l1: n p2: 0 l2: 0.
+    v := 0.
+    i := 0.
+    [i < n] whileTrue: [v := v * 10 + ((Memory u8At: buf + i) - $0). i := i + 1].
+    ^v
+  ]
+]
+"avec rt"
+"Interpréteur : méthodes assemblées (retour de littéral, self, variables d'instance, arguments et
+ temporaires, envois imbriqués, polymorphisme, super, sauts, globales par association, blocs,
+ capture, receveur d'un bloc, récursion) envoyées par st-send ; les objets gardés d'un test à
+ l'autre le sont par des racines (root-add!), relus par root-get"
+SysModule subclass: RtInterp [
+  "racines : les classes A et B, leurs instances, l'association G"
+  ClsA := 0.
+  ClsB := 0.
+  InstA := 0.
+  InstB := 0.
+  Glob := 0.
+  RtInterp class >> sym: s [
+    <returns: 'Oop'>
+    ^Lisp call: 'st-symbol' with: s
+  ]
+  RtInterp class >> root: r [
+    <returns: 'Oop'>
+    ^Lisp call: 'root-get' with: r
+  ]
+  RtInterp class >> emit: a op: op [ ^Lisp call: 'asm-op!' with: a with: op with: 0 with: 0 ]
+  RtInterp class >> emit: a op: op x: x [ ^Lisp call: 'asm-op!' with: a with: op with: x with: 0 ]
+  RtInterp class >> emit: a op: op x: x y: y [ ^Lisp call: 'asm-op!' with: a with: op with: x with: y ]
+  RtInterp class >> lit: a int: v [ ^Lisp call: 'asm-lit!' with: a with: (Lisp call: 'st-int' with: v) ]
+  RtInterp class >> lit: a sym: s [ ^Lisp call: 'asm-lit!' with: a with: (self sym: s) ]
+  "fait pointer le saut dont l'opérande est en pos vers la position courante (asm-patch!)"
+  RtInterp class >> patch: a at: pos [
+    | here d |
+    here := Lisp call: 'asm-pc' with: a.
+    d := Memory at: (Memory at: a + 16).
+    Memory u8At: d + pos put: (here bitAnd: 255).
+    Memory u8At: d + pos + 1 put: here >> 8.
+    ^here
+  ]
+  "méthode de l'assembleur a, de sélecteur s, installée dans la classe de la racine owner"
+  RtInterp class >> install: a in: owner sel: s [
+    | m sel |
+    m := Lisp call: 'root-add!' with: (Lisp call: 'asm-finish!' with: a with: (self sym: s) with: (self root: owner)).
+    sel := self sym: s.
+    ^Lisp call: 'method-install!' with: (self root: owner) with: sel with: (self root: m)
+  ]
+  "bloc de l'assembleur a (méthode sans sélecteur de la classe owner), littéral de l'assembleur into"
+  RtInterp class >> block: a in: owner into: into [ ^Lisp call: 'asm-lit!' with: into with: (Lisp call: 'asm-finish!' with: a with: (Lisp at: 'st-nil') with: (self root: owner)) ]
+  "méthode ^lit"
+  RtInterp class >> retLit: v nargs: n in: owner sel: s [
+    | a |
+    a := Lisp call: 'asm-new' with: n with: 0.
+    self emit: a op: (Lisp at: 'op-push-lit') x: (self lit: a int: v).
+    self emit: a op: (Lisp at: 'op-return-top').
+    ^self install: a in: owner sel: s
+  ]
+  RtInterp class >> setUp [
+    | a j else end bb |
+    Lisp call: 'om-init!' with: 262144.
+    ClsA := Lisp call: 'root-add!' with: (Lisp call: 'make-class' with: 'A' with: (Lisp at: 'cls-object') with: (Lisp at: 'fmt-ptr') with: 2).
+    ClsB := Lisp call: 'root-add!' with: (Lisp call: 'make-class' with: 'B' with: (self root: ClsA) with: (Lisp at: 'fmt-ptr') with: 0).
+    "A>>answer ^42"
+    self retLit: 42 nargs: 0 in: ClsA sel: 'answer'.
+    InstA := Lisp call: 'root-add!' with: (Lisp call: 'new-instance' with: (self root: ClsA)).
+    "A>>self ^self ; A>>me (RETURN_SELF)"
+    a := Lisp call: 'asm-new' with: 0 with: 0.
+    self emit: a op: (Lisp at: 'op-push-self').
+    self emit: a op: (Lisp at: 'op-return-top').
+    self install: a in: ClsA sel: 'self'.
+    a := Lisp call: 'asm-new' with: 0 with: 0.
+    self emit: a op: (Lisp at: 'op-return-self').
+    self install: a in: ClsA sel: 'me'.
+    "variables d'instance : A>>y ^y ; A>>y: v y := v. ^self"
+    a := Lisp call: 'asm-new' with: 0 with: 0.
+    self emit: a op: (Lisp at: 'op-push-ivar') x: 1.
+    self emit: a op: (Lisp at: 'op-return-top').
+    self install: a in: ClsA sel: 'y'.
+    a := Lisp call: 'asm-new' with: 1 with: 0.
+    self emit: a op: (Lisp at: 'op-push-temp') x: 0.
+    self emit: a op: (Lisp at: 'op-store-ivar') x: 1.
+    self emit: a op: (Lisp at: 'op-pop').
+    self emit: a op: (Lisp at: 'op-return-self').
+    self install: a in: ClsA sel: 'y:'.
+    "arguments et temporaires : A>>second: a with: b ^b ; A>>tmp: v | t | t := v. ^t"
+    a := Lisp call: 'asm-new' with: 2 with: 0.
+    self emit: a op: (Lisp at: 'op-push-temp') x: 1.
+    self emit: a op: (Lisp at: 'op-return-top').
+    self install: a in: ClsA sel: 'second:with:'.
+    a := Lisp call: 'asm-new' with: 1 with: 1.
+    self emit: a op: (Lisp at: 'op-push-temp') x: 0.
+    self emit: a op: (Lisp at: 'op-store-temp') x: 1.
+    self emit: a op: (Lisp at: 'op-pop').
+    self emit: a op: (Lisp at: 'op-push-temp') x: 1.
+    self emit: a op: (Lisp at: 'op-return-top').
+    self install: a in: ClsA sel: 'tmp:'.
+    "A>>foo ^self bar ; A>>bar ^7 ; B>>bar ^8 ; B>>baz ^super bar"
+    a := Lisp call: 'asm-new' with: 0 with: 0.
+    self emit: a op: (Lisp at: 'op-push-self').
+    self emit: a op: (Lisp at: 'op-send') x: (self lit: a sym: 'bar') y: 0.
+    self emit: a op: (Lisp at: 'op-return-top').
+    self install: a in: ClsA sel: 'foo'.
+    self retLit: 7 nargs: 0 in: ClsA sel: 'bar'.
+    self retLit: 8 nargs: 0 in: ClsB sel: 'bar'.
+    a := Lisp call: 'asm-new' with: 0 with: 0.
+    self emit: a op: (Lisp at: 'op-push-self').
+    self emit: a op: (Lisp at: 'op-super-send') x: (self lit: a sym: 'bar') y: 0.
+    self emit: a op: (Lisp at: 'op-return-top').
+    self install: a in: ClsB sel: 'baz'.
+    InstB := Lisp call: 'root-add!' with: (Lisp call: 'new-instance' with: (self root: ClsB)).
+    "sauts : A>>pick: c ^c ifTrue: [1] ifFalse: [2]"
+    j := Lisp call: 'asm-new' with: 1 with: 0.
+    self emit: j op: (Lisp at: 'op-push-temp') x: 0.
+    else := self emit: j op: (Lisp at: 'op-jump-false').
+    self emit: j op: (Lisp at: 'op-push-lit') x: (self lit: j int: 1).
+    end := self emit: j op: (Lisp at: 'op-jump').
+    self patch: j at: else.
+    self emit: j op: (Lisp at: 'op-push-lit') x: (self lit: j int: 2).
+    self patch: j at: end.
+    self emit: j op: (Lisp at: 'op-return-top').
+    self install: j in: ClsA sel: 'pick:'.
+    "variables globales par association : A>>glob"
+    Glob := Lisp call: 'root-add!' with: (Lisp call: 'st-assoc' with: (self sym: 'G') with: (Lisp call: 'st-int' with: 11)).
+    a := Lisp call: 'asm-new' with: 0 with: 0.
+    self emit: a op: (Lisp at: 'op-push-global') x: (Lisp call: 'asm-lit!' with: a with: (self root: Glob)).
+    self emit: a op: (Lisp at: 'op-pop').
+    self emit: a op: (Lisp at: 'op-push-lit') x: (self lit: a int: 99).
+    self emit: a op: (Lisp at: 'op-store-global') x: (Lisp call: 'asm-lit!' with: a with: (self root: Glob)).
+    self emit: a op: (Lisp at: 'op-return-top').
+    self install: a in: ClsA sel: 'glob'.
+    "blocs : A>>blk ^[:x | x] value: 9"
+    bb := Lisp call: 'asm-new' with: 1 with: 0.
+    self emit: bb op: (Lisp at: 'op-push-temp') x: 0.
+    self emit: bb op: (Lisp at: 'op-block-return').
+    a := Lisp call: 'asm-new' with: 0 with: 0.
+    self emit: a op: (Lisp at: 'op-push-block') x: (self block: bb in: ClsA into: a).
+    self emit: a op: (Lisp at: 'op-push-lit') x: (self lit: a int: 9).
+    self emit: a op: (Lisp at: 'op-send') x: (self lit: a sym: 'value:') y: 1.
+    self emit: a op: (Lisp at: 'op-return-top').
+    self install: a in: ClsA sel: 'blk'.
+    "capture : A>>cap: v | t | t := v. [t := 7. self] value. ^t (le bloc voit et modifie t)"
+    bb := Lisp call: 'asm-new' with: 0 with: 0.
+    self emit: bb op: (Lisp at: 'op-push-lit') x: (self lit: bb int: 7).
+    self emit: bb op: (Lisp at: 'op-store-outer') x: 1 y: 1.
+    self emit: bb op: (Lisp at: 'op-pop').
+    self emit: bb op: (Lisp at: 'op-push-outer') x: 1.
+    self emit: bb op: (Lisp at: 'op-block-return').
+    a := Lisp call: 'asm-new' with: 1 with: 1.
+    self emit: a op: (Lisp at: 'op-push-block') x: (self block: bb in: ClsA into: a).
+    self emit: a op: (Lisp at: 'op-send') x: (self lit: a sym: 'value') y: 0.
+    self emit: a op: (Lisp at: 'op-pop').
+    self emit: a op: (Lisp at: 'op-push-temp') x: 1.
+    self emit: a op: (Lisp at: 'op-return-top').
+    self install: a in: ClsA sel: 'cap:'.
+    "le receveur d'un bloc est celui de la méthode : A>>me2 ^[self] value"
+    bb := Lisp call: 'asm-new' with: 0 with: 0.
+    self emit: bb op: (Lisp at: 'op-push-self').
+    self emit: bb op: (Lisp at: 'op-block-return').
+    a := Lisp call: 'asm-new' with: 0 with: 0.
+    self emit: a op: (Lisp at: 'op-push-block') x: (self block: bb in: ClsA into: a).
+    self emit: a op: (Lisp at: 'op-send') x: (self lit: a sym: 'value') y: 0.
+    self emit: a op: (Lisp at: 'op-return-top').
+    self install: a in: ClsA sel: 'me2'.
+    "récursion : A>>down: n  n ifTrue: [^self down: false] ... ^5"
+    j := Lisp call: 'asm-new' with: 1 with: 0.
+    self emit: j op: (Lisp at: 'op-push-temp') x: 0.
+    else := self emit: j op: (Lisp at: 'op-jump-false').
+    self emit: j op: (Lisp at: 'op-push-self').
+    self emit: j op: (Lisp at: 'op-push-false').
+    self emit: j op: (Lisp at: 'op-send') x: (self lit: j sym: 'down:') y: 1.
+    self emit: j op: (Lisp at: 'op-return-top').
+    self patch: j at: else.
+    self emit: j op: (Lisp at: 'op-push-lit') x: (self lit: j int: 5).
+    self emit: j op: (Lisp at: 'op-return-top').
+    self install: j in: ClsA sel: 'down:'.
+    ^0
+  ]
+  RtInterp class >> send: r sel: s [
+    <returns: 'Oop'>
+    | sel |
+    sel := self sym: s.
+    ^Lisp call: 'st-send0' with: (self root: r) with: sel
+  ]
+  "x : un entier étiqueté, ou true / false (créés par om-init! dans l'ancien tas : ils ne bougent pas)"
+  RtInterp class >> send: r sel: s with: x [
+    <returns: 'Oop'>
+    | sel |
+    sel := self sym: s.
+    ^Lisp call: 'st-send1' with: (self root: r) with: sel with: x
+  ]
+  RtInterp class >> int: o [
+    <args: #('Oop')>
+    ^Lisp call: 'int-val' with: o
+  ]
+  RtInterp class >> testAAnswer42 [
+    Rt eq: (self int: (self send: InstA sel: 'answer')) to: 42.
+    ^0
+  ]
+  RtInterp class >> testASelfSelfANothingReturn [
+    Rt same: (self send: InstA sel: 'self') as: (self root: InstA).
+    ^0
+  ]
+  RtInterp class >> testASelfSelfANothingReturn2 [
+    Rt same: (self send: InstA sel: 'me') as: (self root: InstA).
+    ^0
+  ]
+  RtInterp class >> testVariablesDInstanceAXX [
+    Rt same: (self send: InstA sel: 'y') as: (Lisp at: 'st-nil').
+    Rt same: (self send: InstA sel: 'y:' with: (Lisp call: 'st-int' with: 5)) as: (self root: InstA).
+    Rt eq: (self int: (self send: InstA sel: 'y')) to: 5.
+    ^0
+  ]
+  RtInterp class >> testArgumentsEtTemporairesASecondWith [
+    | sel |
+    sel := self sym: 'second:with:'.
+    Rt eq: (self int: (Lisp call: 'st-send2' with: (self root: InstA) with: sel with: (Lisp call: 'st-int' with: 1) with: (Lisp call: 'st-int' with: 2))) to: 2.
+    ^0
+  ]
+  RtInterp class >> testArgumentsEtTemporairesASecondWith2 [
+    Rt eq: (self int: (self send: InstA sel: 'tmp:' with: (Lisp call: 'st-int' with: 9))) to: 9.
+    ^0
+  ]
+  RtInterp class >> testEnvoisImbriquesPolymorphismeSuperAFoo [
+    Rt eq: (self int: (self send: InstA sel: 'foo')) to: 7.
+    Rt eq: (self int: (self send: InstB sel: 'foo')) to: 8.
+    Rt eq: (self int: (self send: InstB sel: 'baz')) to: 7.
+    Rt same: (Lisp call: 'oop-class' with: (self send: InstB sel: 'self')) as: (self root: ClsB).
+    ^0
+  ]
+  RtInterp class >> testSautsAPickCCIftrue [
+    Rt eq: (self int: (self send: InstA sel: 'pick:' with: ((Lisp at: 'st-true') as: 'Word'))) to: 1.
+    Rt eq: (self int: (self send: InstA sel: 'pick:' with: ((Lisp at: 'st-false') as: 'Word'))) to: 2.
+    ^0
+  ]
+  RtInterp class >> testVariablesGlobalesViaAssociation [
+    Rt eq: (self int: (self send: InstA sel: 'glob')) to: 99.
+    Rt eq: (self int: (Lisp call: 'oop-at' with: (self root: Glob) with: 1)) to: 99.
+    ^0
+  ]
+  RtInterp class >> testBlocsABlkXXValue [
+    Rt eq: (self int: (self send: InstA sel: 'blk')) to: 9.
+    ^0
+  ]
+  RtInterp class >> testCaptureACapVTT [
+    Rt eq: (self int: (self send: InstA sel: 'cap:' with: (Lisp call: 'st-int' with: 1))) to: 7.
+    ^0
+  ]
+  RtInterp class >> testLeReceveurDUnBlocEst [
+    Rt same: (self send: InstB sel: 'me2') as: (self root: InstB).
+    ^0
+  ]
+  RtInterp class >> testRecursionProfondeADownNN [
+    Rt eq: (self int: (self send: InstA sel: 'down:' with: ((Lisp at: 'st-true') as: 'Word'))) to: 5.
+    ^0
+  ]
+  RtInterp class >> main [
+    <lisp: 'rt-test!'>
+    | k |
+    k := Rt requested.
+    k < 0 ifTrue: [Sys print: 13. ^0].
+    self setUp.
+    k caseOf: {
+      [0] -> [self testAAnswer42].
+      [1] -> [self testASelfSelfANothingReturn].
+      [2] -> [self testASelfSelfANothingReturn2].
+      [3] -> [self testVariablesDInstanceAXX].
+      [4] -> [self testArgumentsEtTemporairesASecondWith].
+      [5] -> [self testArgumentsEtTemporairesASecondWith2].
+      [6] -> [self testEnvoisImbriquesPolymorphismeSuperAFoo].
+      [7] -> [self testSautsAPickCCIftrue].
+      [8] -> [self testVariablesGlobalesViaAssociation].
+      [9] -> [self testBlocsABlkXXValue].
+      [10] -> [self testCaptureACapVTT].
+      [11] -> [self testLeReceveurDUnBlocEst].
+      [12] -> [self testRecursionProfondeADownNN]} otherwise: [Sys trap: 7].
+    ^0
+  ]
+]
+
+global RtInterp.ClsA 0
+global RtInterp.ClsB 0
+global RtInterp.Glob 0
+global RtInterp.InstA 0
+global RtInterp.InstB 0
+function Rt>>eq:to: 2 6 9
+params a b
+locals
+ line 7
+ loadLocal -2
+ loadLocal -1
+ eq
+ jt 1
+ line 7
+ loadLocal -2
+ print
+ line 7
+ loadLocal -1
+ print
+ line 7
+ trap 7
+ label 1
+ label 2
+ line 8
+ push 0
+ ret 1
+end
+function Rt>>ne:to: 2 11 14
+params a b
+locals
+ line 12
+ loadLocal -2
+ loadLocal -1
+ eq
+ jf 1
+ line 12
+ loadLocal -2
+ print
+ line 12
+ trap 7
+ label 1
+ label 2
+ line 13
+ push 0
+ ret 1
+end
+function Rt>>same:as: 2 16 20
+params a b
+locals
+ line 18
+ loadLocal -2
+ loadLocal -1
+ eq
+ jt 1
+ line 18
+ loadLocal -2
+ print
+ line 18
+ loadLocal -1
+ print
+ line 18
+ trap 7
+ label 1
+ label 2
+ line 19
+ push 0
+ ret 1
+end
+function Rt>>differ:from: 2 22 26
+params a b
+locals
+ line 24
+ loadLocal -2
+ loadLocal -1
+ eq
+ jf 1
+ line 24
+ loadLocal -2
+ print
+ line 24
+ trap 7
+ label 1
+ label 2
+ line 25
+ push 0
+ ret 1
+end
+function Rt>>true: 1 28 31
+params c
+locals
+ line 29
+ loadLocal -1
+ push 0
+ eq
+ jf 1
+ line 29
+ trap 7
+ label 1
+ label 2
+ line 30
+ push 0
+ ret 1
+end
+function Rt>>false: 1 33 36
+params c
+locals
+ line 34
+ loadLocal -1
+ push 0
+ eq
+ jt 1
+ line 34
+ loadLocal -1
+ print
+ line 34
+ trap 7
+ label 1
+ label 2
+ line 35
+ push 0
+ ret 1
+end
+function Rt>>requested 0 39 50
+params
+locals buf n v i
+ alloc 4
+ line 41
+ pushHeap spareBase
+ storeLocal 0
+ line 42
+ loadLocal 0
+ push 48
+ store8
+ line 43
+ loadLocal 0
+ push 1
+ push 0
+ push 0
+ push 60
+ sys
+ storeLocal 1
+ line 44
+ loadLocal 1
+ push 0
+ lt
+ jf 1
+ line 44
+ push -1
+ ret 1
+ label 1
+ label 2
+ line 45
+ loadLocal 0
+ loadLocal 1
+ push 0
+ push 0
+ push 21
+ sys
+ pop
+ line 46
+ push 0
+ storeLocal 2
+ line 47
+ push 0
+ storeLocal 3
+ line 48
+ label 3
+ loadLocal 3
+ loadLocal 1
+ lt
+ jf 4
+ line 48
+ loadLocal 2
+ push 10
+ mul
+ loadLocal 0
+ loadLocal 3
+ add
+ load8
+ push 48
+ sub
+ add
+ storeLocal 2
+ line 48
+ loadLocal 3
+ push 1
+ add
+ storeLocal 3
+ jump 3
+ label 4
+ line 49
+ loadLocal 2
+ ret 1
+end
+function RtInterp>>sym: 1 64 67
+params s
+locals
+ line 66
+ loadLocal -1
+ call st-symbol 1
+ ret 1
+end
+function RtInterp>>root: 1 68 71
+params r
+locals
+ line 70
+ loadLocal -1
+ call root-get 1
+ ret 1
+end
+function RtInterp>>emit:op: 2 72 72
+params a op
+locals
+ line 72
+ loadLocal -2
+ loadLocal -1
+ push 0
+ push 0
+ call asm-op! 4
+ ret 1
+end
+function RtInterp>>emit:op:x: 3 73 73
+params a op x
+locals
+ line 73
+ loadLocal -3
+ loadLocal -2
+ loadLocal -1
+ push 0
+ call asm-op! 4
+ ret 1
+end
+function RtInterp>>emit:op:x:y: 4 74 74
+params a op x y
+locals
+ line 74
+ loadLocal -4
+ loadLocal -3
+ loadLocal -2
+ loadLocal -1
+ call asm-op! 4
+ ret 1
+end
+function RtInterp>>lit:int: 2 75 75
+params a v
+locals
+ line 75
+ loadLocal -2
+ loadLocal -1
+ call st-int 1
+ call asm-lit! 2
+ ret 1
+end
+function RtInterp>>lit:sym: 2 76 76
+params a s
+locals
+ line 76
+ loadLocal -2
+ loadLocal -1
+ call st-symbol 1
+ call asm-lit! 2
+ ret 1
+end
+function RtInterp>>patch:at: 2 78 85
+params a pos
+locals here d
+ alloc 2
+ line 80
+ loadLocal -2
+ call asm-pc 1
+ storeLocal 0
+ line 81
+ loadLocal -2
+ push 16
+ add
+ load
+ load
+ storeLocal 1
+ line 82
+ loadLocal 1
+ loadLocal -1
+ add
+ loadLocal 0
+ push 255
+ and
+ store8
+ line 83
+ loadLocal 1
+ loadLocal -1
+ add
+ push 1
+ add
+ loadLocal 0
+ push 8
+ shr
+ store8
+ line 84
+ loadLocal 0
+ ret 1
+end
+function RtInterp>>install:in:sel: 3 87 92
+params a owner s
+locals m sel
+ alloc 2
+ line 89
+ loadLocal -3
+ loadLocal -1
+ call st-symbol 1
+ loadLocal -2
+ call root-get 1
+ call asm-finish! 3
+ call root-add! 1
+ storeLocal 0
+ line 90
+ loadLocal -1
+ call st-symbol 1
+ storeLocal 1
+ line 91
+ loadLocal -2
+ call root-get 1
+ loadLocal 1
+ loadLocal 0
+ call root-get 1
+ call method-install! 3
+ ret 1
+end
+function RtInterp>>block:in:into: 3 94 94
+params a owner into
+locals
+ line 94
+ loadLocal -1
+ loadLocal -3
+ pushGlobal st-nil
+ load
+ loadLocal -2
+ call root-get 1
+ call asm-finish! 3
+ call asm-lit! 2
+ ret 1
+end
+function RtInterp>>retLit:nargs:in:sel: 4 96 102
+params v n owner s
+locals a emit:op:x:/op emit:op:x:/x emit:op:/op
+ alloc 4
+ line 98
+ loadLocal -3
+ push 0
+ call asm-new 2
+ storeLocal 0
+ line 99
+ pushGlobal op-push-lit
+ load
+ storeLocal 1
+ loadLocal 0
+ loadLocal -4
+ call st-int 1
+ call asm-lit! 2
+ storeLocal 2
+ loadLocal 0
+ loadLocal 1
+ loadLocal 2
+ push 0
+ call asm-op! 4
+ pop
+ line 100
+ pushGlobal op-return-top
+ load
+ storeLocal 3
+ loadLocal 0
+ loadLocal 3
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 101
+ loadLocal 0
+ loadLocal -2
+ loadLocal -1
+ call RtInterp>>install:in:sel: 3
+ ret 1
+end
+function RtInterp>>setUp 0 103 222
+params
+locals a j else end bb root:/r root:/r emit:op:/op emit:op:/op emit:op:/op emit:op:x:/op emit:op:/op emit:op:x:/op emit:op:x:/op emit:op:/op emit:op:/op emit:op:x:/op emit:op:/op emit:op:x:/op emit:op:x:/op emit:op:/op emit:op:x:/op emit:op:/op emit:op:/op emit:op:x:y:/op emit:op:x:y:/x emit:op:/op emit:op:/op emit:op:x:y:/op emit:op:x:y:/x emit:op:/op root:/r emit:op:x:/op emit:op:/op emit:op:x:/op emit:op:x:/x emit:op:/op emit:op:x:/op emit:op:x:/x emit:op:/op emit:op:x:/op emit:op:x:/x root:/r emit:op:/op emit:op:x:/op emit:op:x:/x emit:op:x:/op emit:op:x:/x root:/r emit:op:/op emit:op:x:/op emit:op:/op emit:op:x:/op emit:op:x:/x emit:op:x:/op emit:op:x:/x emit:op:x:y:/op emit:op:x:y:/x emit:op:/op emit:op:x:/op emit:op:x:/x emit:op:x:y:/op emit:op:/op emit:op:x:/op emit:op:/op emit:op:x:/op emit:op:x:/x emit:op:x:y:/op emit:op:x:y:/x emit:op:/op emit:op:x:/op emit:op:/op emit:op:/op emit:op:/op emit:op:x:/op emit:op:x:/x emit:op:x:y:/op emit:op:x:y:/x emit:op:/op emit:op:x:/op emit:op:/op emit:op:/op emit:op:/op emit:op:x:y:/op emit:op:x:y:/x emit:op:/op emit:op:x:/op emit:op:x:/x emit:op:/op
+ alloc 89
+ line 105
+ push 262144
+ call om-init! 1
+ pop
+ line 106
+ pushCell RtInterp.ClsA
+ pushStr 41
+ pushGlobal cls-object
+ load
+ pushGlobal fmt-ptr
+ load
+ push 2
+ call make-class 4
+ call root-add! 1
+ store
+ line 107
+ pushCell RtInterp.ClsB
+ pushStr 42
+ pushCell RtInterp.ClsA
+ load
+ storeLocal 5
+ loadLocal 5
+ call root-get 1
+ pushGlobal fmt-ptr
+ load
+ push 0
+ call make-class 4
+ call root-add! 1
+ store
+ line 109
+ push 42
+ push 0
+ pushCell RtInterp.ClsA
+ load
+ pushStr 616e73776572
+ call RtInterp>>retLit:nargs:in:sel: 4
+ pop
+ line 110
+ pushCell RtInterp.InstA
+ pushCell RtInterp.ClsA
+ load
+ storeLocal 6
+ loadLocal 6
+ call root-get 1
+ call new-instance 1
+ call root-add! 1
+ store
+ line 112
+ push 0
+ push 0
+ call asm-new 2
+ storeLocal 0
+ line 113
+ pushGlobal op-push-self
+ load
+ storeLocal 7
+ loadLocal 0
+ loadLocal 7
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 114
+ pushGlobal op-return-top
+ load
+ storeLocal 8
+ loadLocal 0
+ loadLocal 8
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 115
+ loadLocal 0
+ pushCell RtInterp.ClsA
+ load
+ pushStr 73656c66
+ call RtInterp>>install:in:sel: 3
+ pop
+ line 116
+ push 0
+ push 0
+ call asm-new 2
+ storeLocal 0
+ line 117
+ pushGlobal op-return-self
+ load
+ storeLocal 9
+ loadLocal 0
+ loadLocal 9
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 118
+ loadLocal 0
+ pushCell RtInterp.ClsA
+ load
+ pushStr 6d65
+ call RtInterp>>install:in:sel: 3
+ pop
+ line 120
+ push 0
+ push 0
+ call asm-new 2
+ storeLocal 0
+ line 121
+ pushGlobal op-push-ivar
+ load
+ storeLocal 10
+ loadLocal 0
+ loadLocal 10
+ push 1
+ push 0
+ call asm-op! 4
+ pop
+ line 122
+ pushGlobal op-return-top
+ load
+ storeLocal 11
+ loadLocal 0
+ loadLocal 11
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 123
+ loadLocal 0
+ pushCell RtInterp.ClsA
+ load
+ pushStr 79
+ call RtInterp>>install:in:sel: 3
+ pop
+ line 124
+ push 1
+ push 0
+ call asm-new 2
+ storeLocal 0
+ line 125
+ pushGlobal op-push-temp
+ load
+ storeLocal 12
+ loadLocal 0
+ loadLocal 12
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 126
+ pushGlobal op-store-ivar
+ load
+ storeLocal 13
+ loadLocal 0
+ loadLocal 13
+ push 1
+ push 0
+ call asm-op! 4
+ pop
+ line 127
+ pushGlobal op-pop
+ load
+ storeLocal 14
+ loadLocal 0
+ loadLocal 14
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 128
+ pushGlobal op-return-self
+ load
+ storeLocal 15
+ loadLocal 0
+ loadLocal 15
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 129
+ loadLocal 0
+ pushCell RtInterp.ClsA
+ load
+ pushStr 793a
+ call RtInterp>>install:in:sel: 3
+ pop
+ line 131
+ push 2
+ push 0
+ call asm-new 2
+ storeLocal 0
+ line 132
+ pushGlobal op-push-temp
+ load
+ storeLocal 16
+ loadLocal 0
+ loadLocal 16
+ push 1
+ push 0
+ call asm-op! 4
+ pop
+ line 133
+ pushGlobal op-return-top
+ load
+ storeLocal 17
+ loadLocal 0
+ loadLocal 17
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 134
+ loadLocal 0
+ pushCell RtInterp.ClsA
+ load
+ pushStr 7365636f6e643a776974683a
+ call RtInterp>>install:in:sel: 3
+ pop
+ line 135
+ push 1
+ push 1
+ call asm-new 2
+ storeLocal 0
+ line 136
+ pushGlobal op-push-temp
+ load
+ storeLocal 18
+ loadLocal 0
+ loadLocal 18
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 137
+ pushGlobal op-store-temp
+ load
+ storeLocal 19
+ loadLocal 0
+ loadLocal 19
+ push 1
+ push 0
+ call asm-op! 4
+ pop
+ line 138
+ pushGlobal op-pop
+ load
+ storeLocal 20
+ loadLocal 0
+ loadLocal 20
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 139
+ pushGlobal op-push-temp
+ load
+ storeLocal 21
+ loadLocal 0
+ loadLocal 21
+ push 1
+ push 0
+ call asm-op! 4
+ pop
+ line 140
+ pushGlobal op-return-top
+ load
+ storeLocal 22
+ loadLocal 0
+ loadLocal 22
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 141
+ loadLocal 0
+ pushCell RtInterp.ClsA
+ load
+ pushStr 746d703a
+ call RtInterp>>install:in:sel: 3
+ pop
+ line 143
+ push 0
+ push 0
+ call asm-new 2
+ storeLocal 0
+ line 144
+ pushGlobal op-push-self
+ load
+ storeLocal 23
+ loadLocal 0
+ loadLocal 23
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 145
+ pushGlobal op-send
+ load
+ storeLocal 24
+ loadLocal 0
+ pushStr 626172
+ call st-symbol 1
+ call asm-lit! 2
+ storeLocal 25
+ loadLocal 0
+ loadLocal 24
+ loadLocal 25
+ push 0
+ call asm-op! 4
+ pop
+ line 146
+ pushGlobal op-return-top
+ load
+ storeLocal 26
+ loadLocal 0
+ loadLocal 26
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 147
+ loadLocal 0
+ pushCell RtInterp.ClsA
+ load
+ pushStr 666f6f
+ call RtInterp>>install:in:sel: 3
+ pop
+ line 148
+ push 7
+ push 0
+ pushCell RtInterp.ClsA
+ load
+ pushStr 626172
+ call RtInterp>>retLit:nargs:in:sel: 4
+ pop
+ line 149
+ push 8
+ push 0
+ pushCell RtInterp.ClsB
+ load
+ pushStr 626172
+ call RtInterp>>retLit:nargs:in:sel: 4
+ pop
+ line 150
+ push 0
+ push 0
+ call asm-new 2
+ storeLocal 0
+ line 151
+ pushGlobal op-push-self
+ load
+ storeLocal 27
+ loadLocal 0
+ loadLocal 27
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 152
+ pushGlobal op-super-send
+ load
+ storeLocal 28
+ loadLocal 0
+ pushStr 626172
+ call st-symbol 1
+ call asm-lit! 2
+ storeLocal 29
+ loadLocal 0
+ loadLocal 28
+ loadLocal 29
+ push 0
+ call asm-op! 4
+ pop
+ line 153
+ pushGlobal op-return-top
+ load
+ storeLocal 30
+ loadLocal 0
+ loadLocal 30
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 154
+ loadLocal 0
+ pushCell RtInterp.ClsB
+ load
+ pushStr 62617a
+ call RtInterp>>install:in:sel: 3
+ pop
+ line 155
+ pushCell RtInterp.InstB
+ pushCell RtInterp.ClsB
+ load
+ storeLocal 31
+ loadLocal 31
+ call root-get 1
+ call new-instance 1
+ call root-add! 1
+ store
+ line 157
+ push 1
+ push 0
+ call asm-new 2
+ storeLocal 1
+ line 158
+ pushGlobal op-push-temp
+ load
+ storeLocal 32
+ loadLocal 1
+ loadLocal 32
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 159
+ pushGlobal op-jump-false
+ load
+ storeLocal 33
+ loadLocal 1
+ loadLocal 33
+ push 0
+ push 0
+ call asm-op! 4
+ storeLocal 2
+ line 160
+ pushGlobal op-push-lit
+ load
+ storeLocal 34
+ loadLocal 1
+ push 1
+ call st-int 1
+ call asm-lit! 2
+ storeLocal 35
+ loadLocal 1
+ loadLocal 34
+ loadLocal 35
+ push 0
+ call asm-op! 4
+ pop
+ line 161
+ pushGlobal op-jump
+ load
+ storeLocal 36
+ loadLocal 1
+ loadLocal 36
+ push 0
+ push 0
+ call asm-op! 4
+ storeLocal 3
+ line 162
+ loadLocal 1
+ loadLocal 2
+ call RtInterp>>patch:at: 2
+ pop
+ line 163
+ pushGlobal op-push-lit
+ load
+ storeLocal 37
+ loadLocal 1
+ push 2
+ call st-int 1
+ call asm-lit! 2
+ storeLocal 38
+ loadLocal 1
+ loadLocal 37
+ loadLocal 38
+ push 0
+ call asm-op! 4
+ pop
+ line 164
+ loadLocal 1
+ loadLocal 3
+ call RtInterp>>patch:at: 2
+ pop
+ line 165
+ pushGlobal op-return-top
+ load
+ storeLocal 39
+ loadLocal 1
+ loadLocal 39
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 166
+ loadLocal 1
+ pushCell RtInterp.ClsA
+ load
+ pushStr 7069636b3a
+ call RtInterp>>install:in:sel: 3
+ pop
+ line 168
+ pushCell RtInterp.Glob
+ pushStr 47
+ call st-symbol 1
+ push 11
+ call st-int 1
+ call st-assoc 2
+ call root-add! 1
+ store
+ line 169
+ push 0
+ push 0
+ call asm-new 2
+ storeLocal 0
+ line 170
+ pushGlobal op-push-global
+ load
+ storeLocal 40
+ loadLocal 0
+ pushCell RtInterp.Glob
+ load
+ storeLocal 42
+ loadLocal 42
+ call root-get 1
+ call asm-lit! 2
+ storeLocal 41
+ loadLocal 0
+ loadLocal 40
+ loadLocal 41
+ push 0
+ call asm-op! 4
+ pop
+ line 171
+ pushGlobal op-pop
+ load
+ storeLocal 43
+ loadLocal 0
+ loadLocal 43
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 172
+ pushGlobal op-push-lit
+ load
+ storeLocal 44
+ loadLocal 0
+ push 99
+ call st-int 1
+ call asm-lit! 2
+ storeLocal 45
+ loadLocal 0
+ loadLocal 44
+ loadLocal 45
+ push 0
+ call asm-op! 4
+ pop
+ line 173
+ pushGlobal op-store-global
+ load
+ storeLocal 46
+ loadLocal 0
+ pushCell RtInterp.Glob
+ load
+ storeLocal 48
+ loadLocal 48
+ call root-get 1
+ call asm-lit! 2
+ storeLocal 47
+ loadLocal 0
+ loadLocal 46
+ loadLocal 47
+ push 0
+ call asm-op! 4
+ pop
+ line 174
+ pushGlobal op-return-top
+ load
+ storeLocal 49
+ loadLocal 0
+ loadLocal 49
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 175
+ loadLocal 0
+ pushCell RtInterp.ClsA
+ load
+ pushStr 676c6f62
+ call RtInterp>>install:in:sel: 3
+ pop
+ line 177
+ push 1
+ push 0
+ call asm-new 2
+ storeLocal 4
+ line 178
+ pushGlobal op-push-temp
+ load
+ storeLocal 50
+ loadLocal 4
+ loadLocal 50
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 179
+ pushGlobal op-block-return
+ load
+ storeLocal 51
+ loadLocal 4
+ loadLocal 51
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 180
+ push 0
+ push 0
+ call asm-new 2
+ storeLocal 0
+ line 181
+ pushGlobal op-push-block
+ load
+ storeLocal 52
+ loadLocal 4
+ pushCell RtInterp.ClsA
+ load
+ loadLocal 0
+ call RtInterp>>block:in:into: 3
+ storeLocal 53
+ loadLocal 0
+ loadLocal 52
+ loadLocal 53
+ push 0
+ call asm-op! 4
+ pop
+ line 182
+ pushGlobal op-push-lit
+ load
+ storeLocal 54
+ loadLocal 0
+ push 9
+ call st-int 1
+ call asm-lit! 2
+ storeLocal 55
+ loadLocal 0
+ loadLocal 54
+ loadLocal 55
+ push 0
+ call asm-op! 4
+ pop
+ line 183
+ pushGlobal op-send
+ load
+ storeLocal 56
+ loadLocal 0
+ pushStr 76616c75653a
+ call st-symbol 1
+ call asm-lit! 2
+ storeLocal 57
+ loadLocal 0
+ loadLocal 56
+ loadLocal 57
+ push 1
+ call asm-op! 4
+ pop
+ line 184
+ pushGlobal op-return-top
+ load
+ storeLocal 58
+ loadLocal 0
+ loadLocal 58
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 185
+ loadLocal 0
+ pushCell RtInterp.ClsA
+ load
+ pushStr 626c6b
+ call RtInterp>>install:in:sel: 3
+ pop
+ line 187
+ push 0
+ push 0
+ call asm-new 2
+ storeLocal 4
+ line 188
+ pushGlobal op-push-lit
+ load
+ storeLocal 59
+ loadLocal 4
+ push 7
+ call st-int 1
+ call asm-lit! 2
+ storeLocal 60
+ loadLocal 4
+ loadLocal 59
+ loadLocal 60
+ push 0
+ call asm-op! 4
+ pop
+ line 189
+ pushGlobal op-store-outer
+ load
+ storeLocal 61
+ loadLocal 4
+ loadLocal 61
+ push 1
+ push 1
+ call asm-op! 4
+ pop
+ line 190
+ pushGlobal op-pop
+ load
+ storeLocal 62
+ loadLocal 4
+ loadLocal 62
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 191
+ pushGlobal op-push-outer
+ load
+ storeLocal 63
+ loadLocal 4
+ loadLocal 63
+ push 1
+ push 0
+ call asm-op! 4
+ pop
+ line 192
+ pushGlobal op-block-return
+ load
+ storeLocal 64
+ loadLocal 4
+ loadLocal 64
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 193
+ push 1
+ push 1
+ call asm-new 2
+ storeLocal 0
+ line 194
+ pushGlobal op-push-block
+ load
+ storeLocal 65
+ loadLocal 4
+ pushCell RtInterp.ClsA
+ load
+ loadLocal 0
+ call RtInterp>>block:in:into: 3
+ storeLocal 66
+ loadLocal 0
+ loadLocal 65
+ loadLocal 66
+ push 0
+ call asm-op! 4
+ pop
+ line 195
+ pushGlobal op-send
+ load
+ storeLocal 67
+ loadLocal 0
+ pushStr 76616c7565
+ call st-symbol 1
+ call asm-lit! 2
+ storeLocal 68
+ loadLocal 0
+ loadLocal 67
+ loadLocal 68
+ push 0
+ call asm-op! 4
+ pop
+ line 196
+ pushGlobal op-pop
+ load
+ storeLocal 69
+ loadLocal 0
+ loadLocal 69
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 197
+ pushGlobal op-push-temp
+ load
+ storeLocal 70
+ loadLocal 0
+ loadLocal 70
+ push 1
+ push 0
+ call asm-op! 4
+ pop
+ line 198
+ pushGlobal op-return-top
+ load
+ storeLocal 71
+ loadLocal 0
+ loadLocal 71
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 199
+ loadLocal 0
+ pushCell RtInterp.ClsA
+ load
+ pushStr 6361703a
+ call RtInterp>>install:in:sel: 3
+ pop
+ line 201
+ push 0
+ push 0
+ call asm-new 2
+ storeLocal 4
+ line 202
+ pushGlobal op-push-self
+ load
+ storeLocal 72
+ loadLocal 4
+ loadLocal 72
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 203
+ pushGlobal op-block-return
+ load
+ storeLocal 73
+ loadLocal 4
+ loadLocal 73
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 204
+ push 0
+ push 0
+ call asm-new 2
+ storeLocal 0
+ line 205
+ pushGlobal op-push-block
+ load
+ storeLocal 74
+ loadLocal 4
+ pushCell RtInterp.ClsA
+ load
+ loadLocal 0
+ call RtInterp>>block:in:into: 3
+ storeLocal 75
+ loadLocal 0
+ loadLocal 74
+ loadLocal 75
+ push 0
+ call asm-op! 4
+ pop
+ line 206
+ pushGlobal op-send
+ load
+ storeLocal 76
+ loadLocal 0
+ pushStr 76616c7565
+ call st-symbol 1
+ call asm-lit! 2
+ storeLocal 77
+ loadLocal 0
+ loadLocal 76
+ loadLocal 77
+ push 0
+ call asm-op! 4
+ pop
+ line 207
+ pushGlobal op-return-top
+ load
+ storeLocal 78
+ loadLocal 0
+ loadLocal 78
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 208
+ loadLocal 0
+ pushCell RtInterp.ClsA
+ load
+ pushStr 6d6532
+ call RtInterp>>install:in:sel: 3
+ pop
+ line 210
+ push 1
+ push 0
+ call asm-new 2
+ storeLocal 1
+ line 211
+ pushGlobal op-push-temp
+ load
+ storeLocal 79
+ loadLocal 1
+ loadLocal 79
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 212
+ pushGlobal op-jump-false
+ load
+ storeLocal 80
+ loadLocal 1
+ loadLocal 80
+ push 0
+ push 0
+ call asm-op! 4
+ storeLocal 2
+ line 213
+ pushGlobal op-push-self
+ load
+ storeLocal 81
+ loadLocal 1
+ loadLocal 81
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 214
+ pushGlobal op-push-false
+ load
+ storeLocal 82
+ loadLocal 1
+ loadLocal 82
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 215
+ pushGlobal op-send
+ load
+ storeLocal 83
+ loadLocal 1
+ pushStr 646f776e3a
+ call st-symbol 1
+ call asm-lit! 2
+ storeLocal 84
+ loadLocal 1
+ loadLocal 83
+ loadLocal 84
+ push 1
+ call asm-op! 4
+ pop
+ line 216
+ pushGlobal op-return-top
+ load
+ storeLocal 85
+ loadLocal 1
+ loadLocal 85
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 217
+ loadLocal 1
+ loadLocal 2
+ call RtInterp>>patch:at: 2
+ pop
+ line 218
+ pushGlobal op-push-lit
+ load
+ storeLocal 86
+ loadLocal 1
+ push 5
+ call st-int 1
+ call asm-lit! 2
+ storeLocal 87
+ loadLocal 1
+ loadLocal 86
+ loadLocal 87
+ push 0
+ call asm-op! 4
+ pop
+ line 219
+ pushGlobal op-return-top
+ load
+ storeLocal 88
+ loadLocal 1
+ loadLocal 88
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 220
+ loadLocal 1
+ pushCell RtInterp.ClsA
+ load
+ pushStr 646f776e3a
+ call RtInterp>>install:in:sel: 3
+ pop
+ line 221
+ push 0
+ ret 1
+end
+function RtInterp>>send:sel: 2 223 228
+params r s
+locals sel
+ alloc 1
+ line 226
+ loadLocal -1
+ call st-symbol 1
+ storeLocal 0
+ line 227
+ loadLocal -2
+ call root-get 1
+ loadLocal 0
+ call st-send0 2
+ ret 1
+end
+function RtInterp>>send:sel:with: 3 230 235
+params r s x
+locals sel
+ alloc 1
+ line 233
+ loadLocal -2
+ call st-symbol 1
+ storeLocal 0
+ line 234
+ loadLocal -3
+ call root-get 1
+ loadLocal 0
+ loadLocal -1
+ call st-send1 3
+ ret 1
+end
+function RtInterp>>int: 1 236 239
+params o
+locals
+ line 238
+ loadLocal -1
+ call int-val 1
+ ret 1
+end
+function RtInterp>>testAAnswer42 0 240 243
+params
+locals int:/o
+ alloc 1
+ line 241
+ pushCell RtInterp.InstA
+ load
+ pushStr 616e73776572
+ call RtInterp>>send:sel: 2
+ storeLocal 0
+ loadLocal 0
+ call int-val 1
+ push 42
+ call Rt>>eq:to: 2
+ pop
+ line 242
+ push 0
+ ret 1
+end
+function RtInterp>>testASelfSelfANothingReturn 0 244 247
+params
+locals root:/r
+ alloc 1
+ line 245
+ pushCell RtInterp.InstA
+ load
+ pushStr 73656c66
+ call RtInterp>>send:sel: 2
+ pushCell RtInterp.InstA
+ load
+ storeLocal 0
+ loadLocal 0
+ call root-get 1
+ call Rt>>same:as: 2
+ pop
+ line 246
+ push 0
+ ret 1
+end
+function RtInterp>>testASelfSelfANothingReturn2 0 248 251
+params
+locals root:/r
+ alloc 1
+ line 249
+ pushCell RtInterp.InstA
+ load
+ pushStr 6d65
+ call RtInterp>>send:sel: 2
+ pushCell RtInterp.InstA
+ load
+ storeLocal 0
+ loadLocal 0
+ call root-get 1
+ call Rt>>same:as: 2
+ pop
+ line 250
+ push 0
+ ret 1
+end
+function RtInterp>>testVariablesDInstanceAXX 0 252 257
+params
+locals root:/r int:/o
+ alloc 2
+ line 253
+ pushCell RtInterp.InstA
+ load
+ pushStr 79
+ call RtInterp>>send:sel: 2
+ pushGlobal st-nil
+ load
+ call Rt>>same:as: 2
+ pop
+ line 254
+ pushCell RtInterp.InstA
+ load
+ pushStr 793a
+ push 5
+ call st-int 1
+ call RtInterp>>send:sel:with: 3
+ pushCell RtInterp.InstA
+ load
+ storeLocal 0
+ loadLocal 0
+ call root-get 1
+ call Rt>>same:as: 2
+ pop
+ line 255
+ pushCell RtInterp.InstA
+ load
+ pushStr 79
+ call RtInterp>>send:sel: 2
+ storeLocal 1
+ loadLocal 1
+ call int-val 1
+ push 5
+ call Rt>>eq:to: 2
+ pop
+ line 256
+ push 0
+ ret 1
+end
+function RtInterp>>testArgumentsEtTemporairesASecondWith 0 258 263
+params
+locals sel int:/o root:/r
+ alloc 3
+ line 260
+ pushStr 7365636f6e643a776974683a
+ call st-symbol 1
+ storeLocal 0
+ line 261
+ pushCell RtInterp.InstA
+ load
+ storeLocal 2
+ loadLocal 2
+ call root-get 1
+ loadLocal 0
+ push 1
+ call st-int 1
+ push 2
+ call st-int 1
+ call st-send2 4
+ storeLocal 1
+ loadLocal 1
+ call int-val 1
+ push 2
+ call Rt>>eq:to: 2
+ pop
+ line 262
+ push 0
+ ret 1
+end
+function RtInterp>>testArgumentsEtTemporairesASecondWith2 0 264 267
+params
+locals int:/o
+ alloc 1
+ line 265
+ pushCell RtInterp.InstA
+ load
+ pushStr 746d703a
+ push 9
+ call st-int 1
+ call RtInterp>>send:sel:with: 3
+ storeLocal 0
+ loadLocal 0
+ call int-val 1
+ push 9
+ call Rt>>eq:to: 2
+ pop
+ line 266
+ push 0
+ ret 1
+end
+function RtInterp>>testEnvoisImbriquesPolymorphismeSuperAFoo 0 268 274
+params
+locals int:/o int:/o int:/o root:/r
+ alloc 4
+ line 269
+ pushCell RtInterp.InstA
+ load
+ pushStr 666f6f
+ call RtInterp>>send:sel: 2
+ storeLocal 0
+ loadLocal 0
+ call int-val 1
+ push 7
+ call Rt>>eq:to: 2
+ pop
+ line 270
+ pushCell RtInterp.InstB
+ load
+ pushStr 666f6f
+ call RtInterp>>send:sel: 2
+ storeLocal 1
+ loadLocal 1
+ call int-val 1
+ push 8
+ call Rt>>eq:to: 2
+ pop
+ line 271
+ pushCell RtInterp.InstB
+ load
+ pushStr 62617a
+ call RtInterp>>send:sel: 2
+ storeLocal 2
+ loadLocal 2
+ call int-val 1
+ push 7
+ call Rt>>eq:to: 2
+ pop
+ line 272
+ pushCell RtInterp.InstB
+ load
+ pushStr 73656c66
+ call RtInterp>>send:sel: 2
+ call oop-class 1
+ pushCell RtInterp.ClsB
+ load
+ storeLocal 3
+ loadLocal 3
+ call root-get 1
+ call Rt>>same:as: 2
+ pop
+ line 273
+ push 0
+ ret 1
+end
+function RtInterp>>testSautsAPickCCIftrue 0 275 279
+params
+locals int:/o int:/o
+ alloc 2
+ line 276
+ pushCell RtInterp.InstA
+ load
+ pushStr 7069636b3a
+ pushGlobal st-true
+ load
+ call RtInterp>>send:sel:with: 3
+ storeLocal 0
+ loadLocal 0
+ call int-val 1
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 277
+ pushCell RtInterp.InstA
+ load
+ pushStr 7069636b3a
+ pushGlobal st-false
+ load
+ call RtInterp>>send:sel:with: 3
+ storeLocal 1
+ loadLocal 1
+ call int-val 1
+ push 2
+ call Rt>>eq:to: 2
+ pop
+ line 278
+ push 0
+ ret 1
+end
+function RtInterp>>testVariablesGlobalesViaAssociation 0 280 284
+params
+locals int:/o int:/o root:/r
+ alloc 3
+ line 281
+ pushCell RtInterp.InstA
+ load
+ pushStr 676c6f62
+ call RtInterp>>send:sel: 2
+ storeLocal 0
+ loadLocal 0
+ call int-val 1
+ push 99
+ call Rt>>eq:to: 2
+ pop
+ line 282
+ pushCell RtInterp.Glob
+ load
+ storeLocal 2
+ loadLocal 2
+ call root-get 1
+ push 1
+ call oop-at 2
+ storeLocal 1
+ loadLocal 1
+ call int-val 1
+ push 99
+ call Rt>>eq:to: 2
+ pop
+ line 283
+ push 0
+ ret 1
+end
+function RtInterp>>testBlocsABlkXXValue 0 285 288
+params
+locals int:/o
+ alloc 1
+ line 286
+ pushCell RtInterp.InstA
+ load
+ pushStr 626c6b
+ call RtInterp>>send:sel: 2
+ storeLocal 0
+ loadLocal 0
+ call int-val 1
+ push 9
+ call Rt>>eq:to: 2
+ pop
+ line 287
+ push 0
+ ret 1
+end
+function RtInterp>>testCaptureACapVTT 0 289 292
+params
+locals int:/o
+ alloc 1
+ line 290
+ pushCell RtInterp.InstA
+ load
+ pushStr 6361703a
+ push 1
+ call st-int 1
+ call RtInterp>>send:sel:with: 3
+ storeLocal 0
+ loadLocal 0
+ call int-val 1
+ push 7
+ call Rt>>eq:to: 2
+ pop
+ line 291
+ push 0
+ ret 1
+end
+function RtInterp>>testLeReceveurDUnBlocEst 0 293 296
+params
+locals root:/r
+ alloc 1
+ line 294
+ pushCell RtInterp.InstB
+ load
+ pushStr 6d6532
+ call RtInterp>>send:sel: 2
+ pushCell RtInterp.InstB
+ load
+ storeLocal 0
+ loadLocal 0
+ call root-get 1
+ call Rt>>same:as: 2
+ pop
+ line 295
+ push 0
+ ret 1
+end
+function RtInterp>>testRecursionProfondeADownNN 0 297 300
+params
+locals int:/o
+ alloc 1
+ line 298
+ pushCell RtInterp.InstA
+ load
+ pushStr 646f776e3a
+ pushGlobal st-true
+ load
+ call RtInterp>>send:sel:with: 3
+ storeLocal 0
+ loadLocal 0
+ call int-val 1
+ push 5
+ call Rt>>eq:to: 2
+ pop
+ line 299
+ push 0
+ ret 1
+end
+function rt-test! 0 301 322
+params
+locals k
+ alloc 1
+ line 304
+ call Rt>>requested 0
+ storeLocal 0
+ line 305
+ loadLocal 0
+ push 0
+ lt
+ jf 1
+ line 305
+ push 13
+ print
+ line 305
+ push 0
+ ret 1
+ label 1
+ label 2
+ line 306
+ call RtInterp>>setUp 0
+ pop
+ line 307
+ loadLocal 0
+ jumpTable 13
+ jump 3
+ jump 4
+ jump 5
+ jump 6
+ jump 7
+ jump 8
+ jump 9
+ jump 10
+ jump 11
+ jump 12
+ jump 13
+ jump 14
+ jump 15
+ label 17
+ line 320
+ trap 7
+ jump 16
+ label 3
+ line 308
+ call RtInterp>>testAAnswer42 0
+ pop
+ jump 16
+ label 4
+ line 309
+ call RtInterp>>testASelfSelfANothingReturn 0
+ pop
+ jump 16
+ label 5
+ line 310
+ call RtInterp>>testASelfSelfANothingReturn2 0
+ pop
+ jump 16
+ label 6
+ line 311
+ call RtInterp>>testVariablesDInstanceAXX 0
+ pop
+ jump 16
+ label 7
+ line 312
+ call RtInterp>>testArgumentsEtTemporairesASecondWith 0
+ pop
+ jump 16
+ label 8
+ line 313
+ call RtInterp>>testArgumentsEtTemporairesASecondWith2 0
+ pop
+ jump 16
+ label 9
+ line 314
+ call RtInterp>>testEnvoisImbriquesPolymorphismeSuperAFoo 0
+ pop
+ jump 16
+ label 10
+ line 315
+ call RtInterp>>testSautsAPickCCIftrue 0
+ pop
+ jump 16
+ label 11
+ line 316
+ call RtInterp>>testVariablesGlobalesViaAssociation 0
+ pop
+ jump 16
+ label 12
+ line 317
+ call RtInterp>>testBlocsABlkXXValue 0
+ pop
+ jump 16
+ label 13
+ line 318
+ call RtInterp>>testCaptureACapVTT 0
+ pop
+ jump 16
+ label 14
+ line 319
+ call RtInterp>>testLeReceveurDUnBlocEst 0
+ pop
+ jump 16
+ label 15
+ line 320
+ call RtInterp>>testRecursionProfondeADownNN 0
+ pop
+ label 16
+ line 321
+ push 0
+ ret 1
+end

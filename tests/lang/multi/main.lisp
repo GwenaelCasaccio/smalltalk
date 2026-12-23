@@ -1,1 +1,0 @@
-(print (twice 21))

@@ -224,17 +224,12 @@ fn image_file(
 /// programme : voir `vm::vm::jit::native_cache_open` ; `ST_NO_NATIVE_CACHE=1` : sans), écrit à la fin
 /// du lancement. Sans répertoire des images, ou `cache` faux : compilation, sans cache natif.
 fn compile_cached(
-    srcs: &[(&str, &str)],
+    driver: &(&str, &str),
     opts: &CompileOptions,
     cache: bool,
     notes: &mut Vec<String>,
 ) -> Result<vm::lang::Compiled, String> {
-    let compile = || {
-        compile_runtime(srcs, opts).map_err(|e| match e.span {
-            Some(s) => format!("{}:{e}", vm::lang::source_name(srcs, opts, s.file)),
-            None => e.to_string(),
-        })
-    };
+    let compile = || compile_runtime(driver, opts).map_err(|e| e.to_string());
     let dir = match std::env::var_os("ST_IMAGE_DIR") {
         Some(d) => Some(PathBuf::from(d)),
         None => std::env::var_os("HOME").map(|h| Path::new(&h).join(".st/images")),
@@ -266,13 +261,9 @@ fn compile_cached(
             notes.push(note);
         }
     }
-    // runtime lié depuis l'objet de l'amorçage seul (défaut) ou depuis le Lisp avec l'objet
-    // (ST_BOOT_LINK=lisp)
-    let boot = if vm::lang::bootobj::link_from_object() { "object" } else { "boot" };
-    let cfg = format!("{} {} {} {boot}", opts.heap_cells, opts.prelude, opts.spare_globals);
-    let names: Vec<&[u8]> = srcs.iter().map(|(n, _)| n.as_bytes()).collect();
-    let mut parts: Vec<&[u8]> = vec![b"st-code 1", &exe, cfg.as_bytes()];
-    parts.extend(names);
+    // runtime lié depuis l'objet de l'amorçage (embarqué dans le programme, donc couvert par `exe`)
+    let cfg = format!("{} {} object", opts.heap_cells, opts.spare_globals);
+    let parts: Vec<&[u8]> = vec![b"st-code 2", &exe, cfg.as_bytes(), driver.1.as_bytes()];
     let fp = vm::image::fingerprint(&parts);
     let path = dir.join(format!("{}.code", &vm::image::hex(&fp)[..24]));
     if !path.exists() {
@@ -527,7 +518,6 @@ fn run() -> Result<ExitCode, String> {
     if files.is_empty() && !interactive && !test && !chat_server && !native_gui && image_command.is_none() && typecheck_command.is_none() {
         return Err(USAGE.to_string());
     }
-    let runtime: Vec<(String, String)> = RUNTIME.iter().map(|(n, s)| (format!("st/{n}"), s.to_string())).collect();
     // noyau : --kernel DIR (fichiers), sinon embarqué ; KernelDirectory = son répertoire s'il en a un
     let kernel_dir_given = kernel_dir.clone();
     let (kernel, kdir): (Vec<(String, String)>, Option<PathBuf>) = match kernel_dir {
@@ -692,9 +682,7 @@ fn run() -> Result<ExitCode, String> {
     for t in &file_texts {
         boot.push(t.clone().into_bytes());
     }
-    let driver = String::from("(st-cli-main!)\n");
-    let mut srcs: Vec<(&str, &str)> = runtime.iter().map(|(n, s)| (n.as_str(), s.as_str())).collect();
-    srcs.push(("(pilote)", &driver));
+    let driver = ("(pilote)", "(st-cli-main!)\n");
     // mémoire Lisp (cellules) : `heap_max` (les deux blocs du tas Smalltalk, réservés à leur taille
     // maximale, en octets, tiennent dans `heap_max` cellules) plus une marge de 24 Mo (runtime, conteneurs, zone des caches en ligne
     // du JIT des méthodes ; 16 Mo ne suffisaient plus pour World fromTemplate: 8388608 sous
@@ -702,13 +690,12 @@ fn run() -> Result<ExitCode, String> {
     let cells = (heap_max + (3 << 20)).max(1 << 23);
     let opts = CompileOptions {
         heap_cells: cells,
-        prelude: true,
         // réserve de globales du runtime (code ajouté à l'exécution), comme la CLI st
         spare_globals: 1024,
     };
     let mut cache_notes = Vec::new();
-    let compiled = compile_cached(&srcs, &opts, image, &mut cache_notes)?;
-    let mut vm = compiled.runtime_vm(1 << 16).map_err(|e| e.to_string())?;
+    let compiled = compile_cached(&driver, &opts, image, &mut cache_notes)?;
+    let mut vm = compiled.vm(1 << 16).map_err(|e| e.to_string())?;
     if no_jit {
         vm.set_jit(false);
     }

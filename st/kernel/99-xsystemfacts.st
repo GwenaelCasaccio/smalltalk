@@ -1,7 +1,8 @@
-"Faits des points sûrs du Lisp du runtime (épique #299, étape 2), écrits par le test
- the_gc_facts_of_the_runtime_are_up_to_date (tests/lint.rs) à partir de l'analyse du lint
- (src/lang/lint/safepoints.rs) : le vérificateur du Smalltalk système (SysTypeChecker) en tire les
- effets de ses appels au Lisp (Lisp call:) sans les redéclarer. Ne pas modifier à la main."
+"Faits des points sûrs des fonctions du runtime (épique #299, étape 2) : le vérificateur du Smalltalk
+ système (SysTypeChecker) en tire les effets de ses appels (Lisp call:) sans les redéclarer. Écrits
+ jusqu'à l'étape 10i-3d par l'analyse du lint du Lisp, retiré avec lui ; depuis, tenus à jour avec
+ les modules du runtime : une fonction qui se met à collecter, à rendre un objet, ou une racine
+ nouvelle s'y note dans le même changement."
 Object subclass: SysLispFacts [
   "fonctions dont un appel peut collecter"
   SysLispFacts class >> collects [ ^#(

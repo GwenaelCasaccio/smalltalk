@@ -13,14 +13,9 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
-      - st/15-gc.lisp
-      - st/47-reflect.lisp
-      - st/31-stjit.lisp
-      - st/32-optimized.lisp
+      - st/kernel/99-xsystemzruntime.st
+      - st/boot/runtime.sysobj
       - st/kernel/85-optimizer.st
-      - "st/6*.lisp"
-      - "st/7*.lisp"
-      - "st/80-*.lisp"
       - "st/kernel/84-st*.st"
       - .github/workflows/variantes.yml
       - tests/smalltalk.rs

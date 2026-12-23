@@ -1,0 +1,1793 @@
+module 40-prims
+source 13333
+"Bibliothèque des tests du runtime (tests/st, épique #299, étape 10i-3d) : mise devant un test dont
+ la première ligne est avec rt entre guillemets doubles. Un écart écrit les deux valeurs (Sys print:)
+ puis arrête la VM (trap 7) : le harnais montre la sortie et la pile d'appels."
+SysModule subclass: Rt [
+  "a = b"
+  Rt class >> eq: a to: b [
+    a = b ifFalse: [Sys print: a. Sys print: b. Sys trap: 7].
+    ^0
+  ]
+  "a ~= b"
+  Rt class >> ne: a to: b [
+    a = b ifTrue: [Sys print: a. Sys trap: 7].
+    ^0
+  ]
+  "même objet"
+  Rt class >> same: a as: b [
+    <args: #('Oop' 'Oop')>
+    a = b ifFalse: [Sys print: (a as: 'Word'). Sys print: (b as: 'Word'). Sys trap: 7].
+    ^0
+  ]
+  "objets différents"
+  Rt class >> differ: a from: b [
+    <args: #('Oop' 'Oop')>
+    a = b ifTrue: [Sys print: (a as: 'Word'). Sys trap: 7].
+    ^0
+  ]
+  "c vrai (non nul)"
+  Rt class >> true: c [
+    c = 0 ifTrue: [Sys trap: 7].
+    ^0
+  ]
+  "c faux (nul)"
+  Rt class >> false: c [
+    c = 0 ifFalse: [Sys print: c. Sys trap: 7].
+    ^0
+  ]
+  "numéro du test demandé (élément de démarrage 0, en décimal), ou -1 : le lanceur demande alors le
+   nombre de tests"
+  Rt class >> requested [
+    | buf n v i |
+    buf := Memory spareBase.
+    Memory u8At: buf put: $0.
+    n := Sys op: 60 p1: buf l1: 1 p2: 0 l2: 0.
+    n < 0 ifTrue: [^-1].
+    Sys op: 21 p1: buf l1: n p2: 0 l2: 0.
+    v := 0.
+    i := 0.
+    [i < n] whileTrue: [v := v * 10 + ((Memory u8At: buf + i) - $0). i := i + 1].
+    ^v
+  ]
+]
+"avec rt"
+"Primitives : arithmétique et comparaisons des SmallInteger (échecs : le code de repli rend le
+ receveur), identité, classe, taille, accès indexés, création d'instances, perform:, sortie ; les
+ objets gardés d'un test à l'autre le sont par des racines"
+SysModule subclass: RtPrims [
+  Str := 0.
+  Arr := 0.
+  ClsP := 0.
+  InstP := 0.
+  Vec := 0.
+  Bytes := 0.
+  RtPrims class >> sym: s [
+    <returns: 'Oop'>
+    ^Lisp call: 'st-symbol' with: s
+  ]
+  RtPrims class >> root: r [
+    <returns: 'Oop'>
+    ^Lisp call: 'root-get' with: r
+  ]
+  RtPrims class >> int: o [
+    <args: #('Oop')>
+    ^Lisp call: 'int-val' with: o
+  ]
+  RtPrims class >> keep: o [
+    <args: #('Oop')>
+    ^Lisp call: 'root-add!' with: o
+  ]
+  "envoi à la racine r ; argument x : un entier étiqueté (ou nil, true, false : créés par om-init!
+   dans l'ancien tas, ils ne bougent pas)"
+  RtPrims class >> send: r sel: s [
+    <returns: 'Oop'>
+    | sel |
+    sel := self sym: s.
+    ^Lisp call: 'st-send0' with: (self root: r) with: sel
+  ]
+  RtPrims class >> send: r sel: s with: x [
+    <returns: 'Oop'>
+    | sel |
+    sel := self sym: s.
+    ^Lisp call: 'st-send1' with: (self root: r) with: sel with: x
+  ]
+  "argument : la racine a"
+  RtPrims class >> send: r sel: s withRoot: a [
+    <returns: 'Oop'>
+    | sel |
+    sel := self sym: s.
+    ^Lisp call: 'st-send1' with: (self root: r) with: sel with: (self root: a)
+  ]
+  RtPrims class >> send: r sel: s with: x with: y [
+    <returns: 'Oop'>
+    | sel |
+    sel := self sym: s.
+    ^Lisp call: 'st-send2' with: (self root: r) with: sel with: x with: y
+  ]
+  RtPrims class >> send: r sel: s with: x withRoot: a [
+    <returns: 'Oop'>
+    | sel |
+    sel := self sym: s.
+    ^Lisp call: 'st-send2' with: (self root: r) with: sel with: x with: (self root: a)
+  ]
+  "envoi à l'entier rcv"
+  RtPrims class >> int: rcv sel: s with: x [
+    <returns: 'Oop'>
+    | sel |
+    sel := self sym: s.
+    ^Lisp call: 'st-send1' with: (Lisp call: 'st-int' with: rcv) with: sel with: x
+  ]
+  RtPrims class >> int: rcv sel: s withRoot: a [
+    <returns: 'Oop'>
+    | sel |
+    sel := self sym: s.
+    ^Lisp call: 'st-send1' with: (Lisp call: 'st-int' with: rcv) with: sel with: (self root: a)
+  ]
+  RtPrims class >> check: rcv sel: s arg: arg int: expected [
+    Rt eq: (self int: (self int: rcv sel: s with: (Lisp call: 'st-int' with: arg))) to: expected.
+    ^0
+  ]
+  RtPrims class >> check: rcv sel: s arg: arg bool: expected [
+    | r |
+    r := self int: rcv sel: s with: (Lisp call: 'st-int' with: arg).
+    expected = 1 ifTrue: [Rt same: r as: (Lisp at: 'st-true')] ifFalse: [Rt same: r as: (Lisp at: 'st-false')].
+    ^0
+  ]
+  RtPrims class >> setUp [
+    | a |
+    Lisp call: 'om-init!' with: 262144.
+    Str := self keep: (Lisp call: 'st-string' with: 'abc').
+    Arr := self keep: (Lisp call: 'array-new' with: 2).
+    ClsP := self keep: (Lisp call: 'make-class' with: 'P' with: (Lisp at: 'cls-object') with: (Lisp at: 'fmt-ptr') with: 2).
+    InstP := self keep: (self send: ClsP sel: 'basicNew').
+    Vec := self keep: (self send: (self keep: (Lisp at: 'cls-array')) sel: 'basicNew:' with: (Lisp call: 'st-int' with: 5)).
+    Bytes := self keep: (self send: (self keep: (Lisp at: 'cls-string')) sel: 'basicNew:' with: (Lisp call: 'st-int' with: 4)).
+    "P>>pp ^20 perform: #- with: 5"
+    a := Lisp call: 'asm-new' with: 0 with: 0.
+    Lisp call: 'asm-op!' with: a with: (Lisp at: 'op-push-lit') with: (Lisp call: 'asm-lit!' with: a with: (Lisp call: 'st-int' with: 20)) with: 0.
+    Lisp call: 'asm-op!' with: a with: (Lisp at: 'op-push-lit') with: (Lisp call: 'asm-lit!' with: a with: (self sym: '-')) with: 0.
+    Lisp call: 'asm-op!' with: a with: (Lisp at: 'op-push-lit') with: (Lisp call: 'asm-lit!' with: a with: (Lisp call: 'st-int' with: 5)) with: 0.
+    Lisp call: 'asm-op!' with: a with: (Lisp at: 'op-send') with: (Lisp call: 'asm-lit!' with: a with: (self sym: 'perform:with:')) with: 2.
+    Lisp call: 'asm-op!' with: a with: (Lisp at: 'op-return-top') with: 0 with: 0.
+    self install: a in: ClsP sel: 'pp'.
+    "état laissé par le niveau principal du test Lisp, avant les tests suivants"
+    self send: Str sel: 'basicAt:put:' with: (Lisp call: 'st-int' with: 1) with: (Lisp call: 'st-int' with: 122).
+    self send: Arr sel: 'basicAt:put:' with: (Lisp call: 'st-int' with: 2) withRoot: Str.
+    ^0
+  ]
+  RtPrims class >> install: a in: owner sel: s [
+    | m sel |
+    m := self keep: (Lisp call: 'asm-finish!' with: a with: (self sym: s) with: (self root: owner)).
+    sel := self sym: s.
+    ^Lisp call: 'method-install!' with: (self root: owner) with: sel with: (self root: m)
+  ]
+  RtPrims class >> testArithmetique [
+    self check: 3 sel: '+' arg: 4 int: 7.
+    self check: -3 sel: '-' arg: 4 int: -7.
+    self check: 6 sel: '*' arg: -7 int: -42.
+    self check: 7 sel: '//' arg: 2 int: 3.
+    self check: -7 sel: '//' arg: 2 int: -4.
+    self check: 7 sel: '//' arg: -2 int: -4.
+    self check: -7 sel: 'quo:' arg: 2 int: -3.
+    self check: 7 sel: '\\' arg: 3 int: 1.
+    self check: -7 sel: '\\' arg: 3 int: 2.
+    self check: 7 sel: '\\' arg: -3 int: -2.
+    self check: 12 sel: 'bitAnd:' arg: 10 int: 8.
+    self check: 12 sel: 'bitOr:' arg: 10 int: 14.
+    self check: 12 sel: 'bitXor:' arg: 10 int: 6.
+    self check: 3 sel: 'bitShift:' arg: 4 int: 48.
+    self check: 48 sel: 'bitShift:' arg: -4 int: 3.
+    self check: -48 sel: 'bitShift:' arg: -4 int: -3.
+    self check: -5 sel: 'bitShift:' arg: -100 int: -1.
+    "comparaisons"
+    self check: 1 sel: '<' arg: 2 bool: 1.
+    self check: 2 sel: '<' arg: 2 bool: 0.
+    self check: 2 sel: '<=' arg: 2 bool: 1.
+    self check: 3 sel: '>' arg: 2 bool: 1.
+    self check: 2 sel: '>=' arg: 3 bool: 0.
+    self check: 5 sel: '=' arg: 5 bool: 1.
+    self check: 5 sel: '~=' arg: 5 bool: 0.
+    "échecs : le code de repli rend le receveur (division par zéro, mauvais argument)"
+    self check: 5 sel: '//' arg: 0 int: 5.
+    self check: 5 sel: '\\' arg: 0 int: 5.
+    self check: 5 sel: 'quo:' arg: 0 int: 5.
+    Rt eq: ((self int: 5 sel: '+' with: ((Lisp at: 'st-nil') as: 'Word')) as: 'Word') to: (Lisp call: 'st-int' with: 5).
+    Rt eq: ((self int: 5 sel: '<' withRoot: (self keep: (self sym: 'x'))) as: 'Word') to: (Lisp call: 'st-int' with: 5).
+    ^0
+  ]
+  RtPrims class >> testArithmetique2 [
+    | big |
+    big := 4611686018427387903.
+    self check: big sel: '+' arg: 1 int: big.
+    self check: big sel: '*' arg: 2 int: big.
+    self check: 3 sel: 'bitShift:' arg: 62 int: 3.
+    self check: 3 sel: 'bitShift:' arg: 70 int: 3.
+    self check: 0 - big - 1 sel: '-' arg: 1 int: 0 - big - 1.
+    "* sur 63 bits : un produit qui tient réussit, sinon la primitive échoue (repli : le receveur)"
+    self check: 3000000000 sel: '*' arg: 3 int: 9000000000.
+    self check: 2147483648 sel: '*' arg: 2147483647 int: 4611686016279904256.
+    self check: 2147483648 sel: '*' arg: 2147483648 int: 2147483648.
+    self check: 0 - big - 1 sel: '*' arg: -1 int: 0 - big - 1.
+    self check: 0 - big - 1 sel: '*' arg: 1 int: 0 - big - 1.
+    "quotients qui ne tiennent pas (minVal par -1) : échec"
+    self check: 0 - big - 1 sel: '//' arg: -1 int: 0 - big - 1.
+    self check: 0 - big - 1 sel: 'quo:' arg: -1 int: 0 - big - 1.
+    self check: 0 - big - 1 sel: '\\' arg: -1 int: 0.
+    ^0
+  ]
+  "identité, classe, taille, accès indexés"
+  RtPrims class >> testIdentiteClasseTailleAccesIndexes [
+    | other |
+    Rt same: (self send: Str sel: '==' withRoot: Str) as: (Lisp at: 'st-true').
+    other := self keep: (Lisp call: 'st-string' with: 'abc').
+    Rt same: (self send: Str sel: '==' withRoot: other) as: (Lisp at: 'st-false').
+    Rt same: (self send: Str sel: 'class') as: (Lisp at: 'cls-string').
+    Rt same: (self int: 3 sel: 'class') as: (Lisp at: 'cls-smallint').
+    Rt eq: (self int: (self send: Str sel: 'basicSize')) to: 3.
+    Rt eq: (self int: (self send: Str sel: 'basicAt:' with: (Lisp call: 'st-int' with: 2))) to: 98.
+    Rt same: (self send: Str sel: 'basicAt:' with: (Lisp call: 'st-int' with: 4)) as: (self root: Str).
+    Rt same: (self send: Str sel: 'basicAt:' with: (Lisp call: 'st-int' with: 0)) as: (self root: Str).
+    ^0
+  ]
+  RtPrims class >> int: rcv sel: s [
+    <returns: 'Oop'>
+    | sel |
+    sel := self sym: s.
+    ^Lisp call: 'st-send0' with: (Lisp call: 'st-int' with: rcv) with: sel
+  ]
+  RtPrims class >> testIdentiteClasseTailleAccesIndexes2 [
+    Rt eq: (Lisp call: 'oop-byte-at' with: (self root: Str) with: 0) to: 122.
+    Rt same: (self send: Str sel: 'basicAt:put:' with: (Lisp call: 'st-int' with: 1) with: (Lisp call: 'st-int' with: 300)) as: (self root: Str).
+    ^0
+  ]
+  RtPrims class >> testIdentiteClasseTailleAccesIndexes3 [
+    Rt same: (Lisp call: 'oop-at' with: (self root: Arr) with: 1) as: (self root: Str).
+    Rt same: (self send: Arr sel: 'basicAt:' with: (Lisp call: 'st-int' with: 2)) as: (self root: Str).
+    Rt same: (self send: Arr sel: 'basicAt:' with: (Lisp call: 'st-int' with: 1)) as: (Lisp at: 'st-nil').
+    ^0
+  ]
+  "création d'instances"
+  RtPrims class >> testCreationDInstances [
+    Rt same: (Lisp call: 'oop-class' with: (self root: InstP)) as: (self root: ClsP).
+    Rt eq: (Lisp call: 'oop-size' with: (self root: InstP)) to: 2.
+    Rt eq: (self int: (self send: InstP sel: 'basicSize')) to: 0.
+    ^0
+  ]
+  RtPrims class >> testCreationDInstances2 [
+    Rt eq: (Lisp call: 'oop-size' with: (self root: Vec)) to: 5.
+    Rt same: (Lisp call: 'oop-class' with: (self root: Vec)) as: (Lisp at: 'cls-array').
+    ^0
+  ]
+  RtPrims class >> testCreationDInstances3 [
+    | arr cls |
+    Rt eq: (Lisp call: 'oop-size' with: (self root: Bytes)) to: 4.
+    arr := self keep: (Lisp at: 'cls-array').
+    Rt same: (self send: arr sel: 'basicNew:' with: (Lisp call: 'st-int' with: -1)) as: (Lisp at: 'cls-array').
+    "perform:"
+    cls := self keep: (self sym: 'class').
+    Rt same: (self int: 3 sel: 'perform:' withRoot: cls) as: (Lisp at: 'cls-smallint').
+    Rt eq: (self int: (self perform: 3 plus: 4)) to: 7.
+    ^0
+  ]
+  "3 perform: #+ with: 4"
+  RtPrims class >> perform: rcv plus: arg [
+    <returns: 'Oop'>
+    | plus sel |
+    plus := self keep: (self sym: '+').
+    sel := self sym: 'perform:with:'.
+    ^Lisp call: 'st-send2' with: (Lisp call: 'st-int' with: rcv) with: sel with: (self root: plus) with: (Lisp call: 'st-int' with: arg)
+  ]
+  RtPrims class >> testCreationDInstances4 [
+    Rt eq: (self int: (self send: InstP sel: 'pp')) to: 15.
+    ^0
+  ]
+  "sortie (le test Lisp vérifiait le texte écrit, Hi puis -1205 : ici seulement que les primitives
+   rendent leur receveur)"
+  RtPrims class >> testSortie [
+    Rt eq: ((self int: 0 sel: 'primPutChar:' with: (Lisp call: 'st-int' with: 72)) as: 'Word') to: (Lisp call: 'st-int' with: 0).
+    Rt eq: ((self int: 0 sel: 'primPutChar:' with: (Lisp call: 'st-int' with: 105)) as: 'Word') to: (Lisp call: 'st-int' with: 0).
+    Rt eq: ((self int: 0 sel: 'primPutChar:' with: (Lisp call: 'st-int' with: 10)) as: 'Word') to: (Lisp call: 'st-int' with: 0).
+    Rt eq: ((self int: 0 sel: 'primPrintInt:' with: (Lisp call: 'st-int' with: -1205)) as: 'Word') to: (Lisp call: 'st-int' with: 0).
+    ^0
+  ]
+  RtPrims class >> main [
+    <lisp: 'rt-test!'>
+    | k |
+    k := Rt requested.
+    k < 0 ifTrue: [Sys print: 10. ^0].
+    self setUp.
+    k caseOf: {
+      [0] -> [self testArithmetique].
+      [1] -> [self testArithmetique2].
+      [2] -> [self testIdentiteClasseTailleAccesIndexes].
+      [3] -> [self testIdentiteClasseTailleAccesIndexes2].
+      [4] -> [self testIdentiteClasseTailleAccesIndexes3].
+      [5] -> [self testCreationDInstances].
+      [6] -> [self testCreationDInstances2].
+      [7] -> [self testCreationDInstances3].
+      [8] -> [self testCreationDInstances4].
+      [9] -> [self testSortie]} otherwise: [Sys trap: 7].
+    ^0
+  ]
+]
+
+global RtPrims.Arr 0
+global RtPrims.Bytes 0
+global RtPrims.ClsP 0
+global RtPrims.InstP 0
+global RtPrims.Str 0
+global RtPrims.Vec 0
+function Rt>>eq:to: 2 6 9
+params a b
+locals
+ line 7
+ loadLocal -2
+ loadLocal -1
+ eq
+ jt 1
+ line 7
+ loadLocal -2
+ print
+ line 7
+ loadLocal -1
+ print
+ line 7
+ trap 7
+ label 1
+ label 2
+ line 8
+ push 0
+ ret 1
+end
+function Rt>>ne:to: 2 11 14
+params a b
+locals
+ line 12
+ loadLocal -2
+ loadLocal -1
+ eq
+ jf 1
+ line 12
+ loadLocal -2
+ print
+ line 12
+ trap 7
+ label 1
+ label 2
+ line 13
+ push 0
+ ret 1
+end
+function Rt>>same:as: 2 16 20
+params a b
+locals
+ line 18
+ loadLocal -2
+ loadLocal -1
+ eq
+ jt 1
+ line 18
+ loadLocal -2
+ print
+ line 18
+ loadLocal -1
+ print
+ line 18
+ trap 7
+ label 1
+ label 2
+ line 19
+ push 0
+ ret 1
+end
+function Rt>>differ:from: 2 22 26
+params a b
+locals
+ line 24
+ loadLocal -2
+ loadLocal -1
+ eq
+ jf 1
+ line 24
+ loadLocal -2
+ print
+ line 24
+ trap 7
+ label 1
+ label 2
+ line 25
+ push 0
+ ret 1
+end
+function Rt>>true: 1 28 31
+params c
+locals
+ line 29
+ loadLocal -1
+ push 0
+ eq
+ jf 1
+ line 29
+ trap 7
+ label 1
+ label 2
+ line 30
+ push 0
+ ret 1
+end
+function Rt>>false: 1 33 36
+params c
+locals
+ line 34
+ loadLocal -1
+ push 0
+ eq
+ jt 1
+ line 34
+ loadLocal -1
+ print
+ line 34
+ trap 7
+ label 1
+ label 2
+ line 35
+ push 0
+ ret 1
+end
+function Rt>>requested 0 39 50
+params
+locals buf n v i
+ alloc 4
+ line 41
+ pushHeap spareBase
+ storeLocal 0
+ line 42
+ loadLocal 0
+ push 48
+ store8
+ line 43
+ loadLocal 0
+ push 1
+ push 0
+ push 0
+ push 60
+ sys
+ storeLocal 1
+ line 44
+ loadLocal 1
+ push 0
+ lt
+ jf 1
+ line 44
+ push -1
+ ret 1
+ label 1
+ label 2
+ line 45
+ loadLocal 0
+ loadLocal 1
+ push 0
+ push 0
+ push 21
+ sys
+ pop
+ line 46
+ push 0
+ storeLocal 2
+ line 47
+ push 0
+ storeLocal 3
+ line 48
+ label 3
+ loadLocal 3
+ loadLocal 1
+ lt
+ jf 4
+ line 48
+ loadLocal 2
+ push 10
+ mul
+ loadLocal 0
+ loadLocal 3
+ add
+ load8
+ push 48
+ sub
+ add
+ storeLocal 2
+ line 48
+ loadLocal 3
+ push 1
+ add
+ storeLocal 3
+ jump 3
+ label 4
+ line 49
+ loadLocal 2
+ ret 1
+end
+function RtPrims>>sym: 1 63 66
+params s
+locals
+ line 65
+ loadLocal -1
+ call st-symbol 1
+ ret 1
+end
+function RtPrims>>root: 1 67 70
+params r
+locals
+ line 69
+ loadLocal -1
+ call root-get 1
+ ret 1
+end
+function RtPrims>>int: 1 71 74
+params o
+locals
+ line 73
+ loadLocal -1
+ call int-val 1
+ ret 1
+end
+function RtPrims>>keep: 1 75 78
+params o
+locals
+ line 77
+ loadLocal -1
+ call root-add! 1
+ ret 1
+end
+function RtPrims>>send:sel: 2 81 86
+params r s
+locals sel
+ alloc 1
+ line 84
+ loadLocal -1
+ call st-symbol 1
+ storeLocal 0
+ line 85
+ loadLocal -2
+ call root-get 1
+ loadLocal 0
+ call st-send0 2
+ ret 1
+end
+function RtPrims>>send:sel:with: 3 87 92
+params r s x
+locals sel
+ alloc 1
+ line 90
+ loadLocal -2
+ call st-symbol 1
+ storeLocal 0
+ line 91
+ loadLocal -3
+ call root-get 1
+ loadLocal 0
+ loadLocal -1
+ call st-send1 3
+ ret 1
+end
+function RtPrims>>send:sel:withRoot: 3 94 99
+params r s a
+locals sel
+ alloc 1
+ line 97
+ loadLocal -2
+ call st-symbol 1
+ storeLocal 0
+ line 98
+ loadLocal -3
+ call root-get 1
+ loadLocal 0
+ loadLocal -1
+ call root-get 1
+ call st-send1 3
+ ret 1
+end
+function RtPrims>>send:sel:with:with: 4 100 105
+params r s x y
+locals sel
+ alloc 1
+ line 103
+ loadLocal -3
+ call st-symbol 1
+ storeLocal 0
+ line 104
+ loadLocal -4
+ call root-get 1
+ loadLocal 0
+ loadLocal -2
+ loadLocal -1
+ call st-send2 4
+ ret 1
+end
+function RtPrims>>send:sel:with:withRoot: 4 106 111
+params r s x a
+locals sel
+ alloc 1
+ line 109
+ loadLocal -3
+ call st-symbol 1
+ storeLocal 0
+ line 110
+ loadLocal -4
+ call root-get 1
+ loadLocal 0
+ loadLocal -2
+ loadLocal -1
+ call root-get 1
+ call st-send2 4
+ ret 1
+end
+function RtPrims>>int:sel:with: 3 113 118
+params rcv s x
+locals sel
+ alloc 1
+ line 116
+ loadLocal -2
+ call st-symbol 1
+ storeLocal 0
+ line 117
+ loadLocal -3
+ call st-int 1
+ loadLocal 0
+ loadLocal -1
+ call st-send1 3
+ ret 1
+end
+function RtPrims>>int:sel:withRoot: 3 119 124
+params rcv s a
+locals sel
+ alloc 1
+ line 122
+ loadLocal -2
+ call st-symbol 1
+ storeLocal 0
+ line 123
+ loadLocal -3
+ call st-int 1
+ loadLocal 0
+ loadLocal -1
+ call root-get 1
+ call st-send1 3
+ ret 1
+end
+function RtPrims>>check:sel:arg:int: 4 125 128
+params rcv s arg expected
+locals int:/o
+ alloc 1
+ line 126
+ loadLocal -4
+ loadLocal -3
+ loadLocal -2
+ call st-int 1
+ call RtPrims>>int:sel:with: 3
+ storeLocal 0
+ loadLocal 0
+ call int-val 1
+ loadLocal -1
+ call Rt>>eq:to: 2
+ pop
+ line 127
+ push 0
+ ret 1
+end
+function RtPrims>>check:sel:arg:bool: 4 129 134
+params rcv s arg expected
+locals r
+ alloc 1
+ line 131
+ loadLocal -4
+ loadLocal -3
+ loadLocal -2
+ call st-int 1
+ call RtPrims>>int:sel:with: 3
+ storeLocal 0
+ line 132
+ loadLocal -1
+ push 1
+ eq
+ jf 1
+ line 132
+ loadLocal 0
+ pushGlobal st-true
+ load
+ call Rt>>same:as: 2
+ pop
+ jump 2
+ label 1
+ line 132
+ loadLocal 0
+ pushGlobal st-false
+ load
+ call Rt>>same:as: 2
+ pop
+ label 2
+ line 133
+ push 0
+ ret 1
+end
+function RtPrims>>setUp 0 135 156
+params
+locals a keep:/o keep:/o keep:/o keep:/o keep:/o keep:/o keep:/o keep:/o
+ alloc 9
+ line 137
+ push 262144
+ call om-init! 1
+ pop
+ line 138
+ pushCell RtPrims.Str
+ pushStr 616263
+ call st-string 1
+ storeLocal 1
+ loadLocal 1
+ call root-add! 1
+ store
+ line 139
+ pushCell RtPrims.Arr
+ push 2
+ call array-new 1
+ storeLocal 2
+ loadLocal 2
+ call root-add! 1
+ store
+ line 140
+ pushCell RtPrims.ClsP
+ pushStr 50
+ pushGlobal cls-object
+ load
+ pushGlobal fmt-ptr
+ load
+ push 2
+ call make-class 4
+ storeLocal 3
+ loadLocal 3
+ call root-add! 1
+ store
+ line 141
+ pushCell RtPrims.InstP
+ pushCell RtPrims.ClsP
+ load
+ pushStr 62617369634e6577
+ call RtPrims>>send:sel: 2
+ storeLocal 4
+ loadLocal 4
+ call root-add! 1
+ store
+ line 142
+ pushCell RtPrims.Vec
+ pushGlobal cls-array
+ load
+ storeLocal 6
+ loadLocal 6
+ call root-add! 1
+ pushStr 62617369634e65773a
+ push 5
+ call st-int 1
+ call RtPrims>>send:sel:with: 3
+ storeLocal 5
+ loadLocal 5
+ call root-add! 1
+ store
+ line 143
+ pushCell RtPrims.Bytes
+ pushGlobal cls-string
+ load
+ storeLocal 8
+ loadLocal 8
+ call root-add! 1
+ pushStr 62617369634e65773a
+ push 4
+ call st-int 1
+ call RtPrims>>send:sel:with: 3
+ storeLocal 7
+ loadLocal 7
+ call root-add! 1
+ store
+ line 145
+ push 0
+ push 0
+ call asm-new 2
+ storeLocal 0
+ line 146
+ loadLocal 0
+ pushGlobal op-push-lit
+ load
+ loadLocal 0
+ push 20
+ call st-int 1
+ call asm-lit! 2
+ push 0
+ call asm-op! 4
+ pop
+ line 147
+ loadLocal 0
+ pushGlobal op-push-lit
+ load
+ loadLocal 0
+ pushStr 2d
+ call st-symbol 1
+ call asm-lit! 2
+ push 0
+ call asm-op! 4
+ pop
+ line 148
+ loadLocal 0
+ pushGlobal op-push-lit
+ load
+ loadLocal 0
+ push 5
+ call st-int 1
+ call asm-lit! 2
+ push 0
+ call asm-op! 4
+ pop
+ line 149
+ loadLocal 0
+ pushGlobal op-send
+ load
+ loadLocal 0
+ pushStr 706572666f726d3a776974683a
+ call st-symbol 1
+ call asm-lit! 2
+ push 2
+ call asm-op! 4
+ pop
+ line 150
+ loadLocal 0
+ pushGlobal op-return-top
+ load
+ push 0
+ push 0
+ call asm-op! 4
+ pop
+ line 151
+ loadLocal 0
+ pushCell RtPrims.ClsP
+ load
+ pushStr 7070
+ call RtPrims>>install:in:sel: 3
+ pop
+ line 153
+ pushCell RtPrims.Str
+ load
+ pushStr 626173696341743a7075743a
+ push 1
+ call st-int 1
+ push 122
+ call st-int 1
+ call RtPrims>>send:sel:with:with: 4
+ pop
+ line 154
+ pushCell RtPrims.Arr
+ load
+ pushStr 626173696341743a7075743a
+ push 2
+ call st-int 1
+ pushCell RtPrims.Str
+ load
+ call RtPrims>>send:sel:with:withRoot: 4
+ pop
+ line 155
+ push 0
+ ret 1
+end
+function RtPrims>>install:in:sel: 3 157 162
+params a owner s
+locals m sel keep:/o
+ alloc 3
+ line 159
+ loadLocal -3
+ loadLocal -1
+ call st-symbol 1
+ loadLocal -2
+ call root-get 1
+ call asm-finish! 3
+ storeLocal 2
+ loadLocal 2
+ call root-add! 1
+ storeLocal 0
+ line 160
+ loadLocal -1
+ call st-symbol 1
+ storeLocal 1
+ line 161
+ loadLocal -2
+ call root-get 1
+ loadLocal 1
+ loadLocal 0
+ call root-get 1
+ call method-install! 3
+ ret 1
+end
+function RtPrims>>testArithmetique 0 163 196
+params
+locals keep:/o
+ alloc 1
+ line 164
+ push 3
+ pushStr 2b
+ push 4
+ push 7
+ call RtPrims>>check:sel:arg:int: 4
+ pop
+ line 165
+ push -3
+ pushStr 2d
+ push 4
+ push -7
+ call RtPrims>>check:sel:arg:int: 4
+ pop
+ line 166
+ push 6
+ pushStr 2a
+ push -7
+ push -42
+ call RtPrims>>check:sel:arg:int: 4
+ pop
+ line 167
+ push 7
+ pushStr 2f2f
+ push 2
+ push 3
+ call RtPrims>>check:sel:arg:int: 4
+ pop
+ line 168
+ push -7
+ pushStr 2f2f
+ push 2
+ push -4
+ call RtPrims>>check:sel:arg:int: 4
+ pop
+ line 169
+ push 7
+ pushStr 2f2f
+ push -2
+ push -4
+ call RtPrims>>check:sel:arg:int: 4
+ pop
+ line 170
+ push -7
+ pushStr 71756f3a
+ push 2
+ push -3
+ call RtPrims>>check:sel:arg:int: 4
+ pop
+ line 171
+ push 7
+ pushStr 5c5c
+ push 3
+ push 1
+ call RtPrims>>check:sel:arg:int: 4
+ pop
+ line 172
+ push -7
+ pushStr 5c5c
+ push 3
+ push 2
+ call RtPrims>>check:sel:arg:int: 4
+ pop
+ line 173
+ push 7
+ pushStr 5c5c
+ push -3
+ push -2
+ call RtPrims>>check:sel:arg:int: 4
+ pop
+ line 174
+ push 12
+ pushStr 626974416e643a
+ push 10
+ push 8
+ call RtPrims>>check:sel:arg:int: 4
+ pop
+ line 175
+ push 12
+ pushStr 6269744f723a
+ push 10
+ push 14
+ call RtPrims>>check:sel:arg:int: 4
+ pop
+ line 176
+ push 12
+ pushStr 626974586f723a
+ push 10
+ push 6
+ call RtPrims>>check:sel:arg:int: 4
+ pop
+ line 177
+ push 3
+ pushStr 62697453686966743a
+ push 4
+ push 48
+ call RtPrims>>check:sel:arg:int: 4
+ pop
+ line 178
+ push 48
+ pushStr 62697453686966743a
+ push -4
+ push 3
+ call RtPrims>>check:sel:arg:int: 4
+ pop
+ line 179
+ push -48
+ pushStr 62697453686966743a
+ push -4
+ push -3
+ call RtPrims>>check:sel:arg:int: 4
+ pop
+ line 180
+ push -5
+ pushStr 62697453686966743a
+ push -100
+ push -1
+ call RtPrims>>check:sel:arg:int: 4
+ pop
+ line 182
+ push 1
+ pushStr 3c
+ push 2
+ push 1
+ call RtPrims>>check:sel:arg:bool: 4
+ pop
+ line 183
+ push 2
+ pushStr 3c
+ push 2
+ push 0
+ call RtPrims>>check:sel:arg:bool: 4
+ pop
+ line 184
+ push 2
+ pushStr 3c3d
+ push 2
+ push 1
+ call RtPrims>>check:sel:arg:bool: 4
+ pop
+ line 185
+ push 3
+ pushStr 3e
+ push 2
+ push 1
+ call RtPrims>>check:sel:arg:bool: 4
+ pop
+ line 186
+ push 2
+ pushStr 3e3d
+ push 3
+ push 0
+ call RtPrims>>check:sel:arg:bool: 4
+ pop
+ line 187
+ push 5
+ pushStr 3d
+ push 5
+ push 1
+ call RtPrims>>check:sel:arg:bool: 4
+ pop
+ line 188
+ push 5
+ pushStr 7e3d
+ push 5
+ push 0
+ call RtPrims>>check:sel:arg:bool: 4
+ pop
+ line 190
+ push 5
+ pushStr 2f2f
+ push 0
+ push 5
+ call RtPrims>>check:sel:arg:int: 4
+ pop
+ line 191
+ push 5
+ pushStr 5c5c
+ push 0
+ push 5
+ call RtPrims>>check:sel:arg:int: 4
+ pop
+ line 192
+ push 5
+ pushStr 71756f3a
+ push 0
+ push 5
+ call RtPrims>>check:sel:arg:int: 4
+ pop
+ line 193
+ push 5
+ pushStr 2b
+ pushGlobal st-nil
+ load
+ call RtPrims>>int:sel:with: 3
+ push 5
+ call st-int 1
+ call Rt>>eq:to: 2
+ pop
+ line 194
+ push 5
+ pushStr 3c
+ pushStr 78
+ call st-symbol 1
+ storeLocal 0
+ loadLocal 0
+ call root-add! 1
+ call RtPrims>>int:sel:withRoot: 3
+ push 5
+ call st-int 1
+ call Rt>>eq:to: 2
+ pop
+ line 195
+ push 0
+ ret 1
+end
+function RtPrims>>testArithmetique2 0 197 216
+params
+locals big
+ alloc 1
+ line 199
+ push 4611686018427387903
+ storeLocal 0
+ line 200
+ loadLocal 0
+ pushStr 2b
+ push 1
+ loadLocal 0
+ call RtPrims>>check:sel:arg:int: 4
+ pop
+ line 201
+ loadLocal 0
+ pushStr 2a
+ push 2
+ loadLocal 0
+ call RtPrims>>check:sel:arg:int: 4
+ pop
+ line 202
+ push 3
+ pushStr 62697453686966743a
+ push 62
+ push 3
+ call RtPrims>>check:sel:arg:int: 4
+ pop
+ line 203
+ push 3
+ pushStr 62697453686966743a
+ push 70
+ push 3
+ call RtPrims>>check:sel:arg:int: 4
+ pop
+ line 204
+ push 0
+ loadLocal 0
+ sub
+ push 1
+ sub
+ pushStr 2d
+ push 1
+ push 0
+ loadLocal 0
+ sub
+ push 1
+ sub
+ call RtPrims>>check:sel:arg:int: 4
+ pop
+ line 206
+ push 3000000000
+ pushStr 2a
+ push 3
+ push 9000000000
+ call RtPrims>>check:sel:arg:int: 4
+ pop
+ line 207
+ push 2147483648
+ pushStr 2a
+ push 2147483647
+ push 4611686016279904256
+ call RtPrims>>check:sel:arg:int: 4
+ pop
+ line 208
+ push 2147483648
+ pushStr 2a
+ push 2147483648
+ push 2147483648
+ call RtPrims>>check:sel:arg:int: 4
+ pop
+ line 209
+ push 0
+ loadLocal 0
+ sub
+ push 1
+ sub
+ pushStr 2a
+ push -1
+ push 0
+ loadLocal 0
+ sub
+ push 1
+ sub
+ call RtPrims>>check:sel:arg:int: 4
+ pop
+ line 210
+ push 0
+ loadLocal 0
+ sub
+ push 1
+ sub
+ pushStr 2a
+ push 1
+ push 0
+ loadLocal 0
+ sub
+ push 1
+ sub
+ call RtPrims>>check:sel:arg:int: 4
+ pop
+ line 212
+ push 0
+ loadLocal 0
+ sub
+ push 1
+ sub
+ pushStr 2f2f
+ push -1
+ push 0
+ loadLocal 0
+ sub
+ push 1
+ sub
+ call RtPrims>>check:sel:arg:int: 4
+ pop
+ line 213
+ push 0
+ loadLocal 0
+ sub
+ push 1
+ sub
+ pushStr 71756f3a
+ push -1
+ push 0
+ loadLocal 0
+ sub
+ push 1
+ sub
+ call RtPrims>>check:sel:arg:int: 4
+ pop
+ line 214
+ push 0
+ loadLocal 0
+ sub
+ push 1
+ sub
+ pushStr 5c5c
+ push -1
+ push 0
+ call RtPrims>>check:sel:arg:int: 4
+ pop
+ line 215
+ push 0
+ ret 1
+end
+function RtPrims>>testIdentiteClasseTailleAccesIndexes 0 218 230
+params
+locals other keep:/o int:/o int:/o root:/r root:/r
+ alloc 6
+ line 220
+ pushCell RtPrims.Str
+ load
+ pushStr 3d3d
+ pushCell RtPrims.Str
+ load
+ call RtPrims>>send:sel:withRoot: 3
+ pushGlobal st-true
+ load
+ call Rt>>same:as: 2
+ pop
+ line 221
+ pushStr 616263
+ call st-string 1
+ storeLocal 1
+ loadLocal 1
+ call root-add! 1
+ storeLocal 0
+ line 222
+ pushCell RtPrims.Str
+ load
+ pushStr 3d3d
+ loadLocal 0
+ call RtPrims>>send:sel:withRoot: 3
+ pushGlobal st-false
+ load
+ call Rt>>same:as: 2
+ pop
+ line 223
+ pushCell RtPrims.Str
+ load
+ pushStr 636c617373
+ call RtPrims>>send:sel: 2
+ pushGlobal cls-string
+ load
+ call Rt>>same:as: 2
+ pop
+ line 224
+ push 3
+ pushStr 636c617373
+ call RtPrims>>int:sel: 2
+ pushGlobal cls-smallint
+ load
+ call Rt>>same:as: 2
+ pop
+ line 225
+ pushCell RtPrims.Str
+ load
+ pushStr 626173696353697a65
+ call RtPrims>>send:sel: 2
+ storeLocal 2
+ loadLocal 2
+ call int-val 1
+ push 3
+ call Rt>>eq:to: 2
+ pop
+ line 226
+ pushCell RtPrims.Str
+ load
+ pushStr 626173696341743a
+ push 2
+ call st-int 1
+ call RtPrims>>send:sel:with: 3
+ storeLocal 3
+ loadLocal 3
+ call int-val 1
+ push 98
+ call Rt>>eq:to: 2
+ pop
+ line 227
+ pushCell RtPrims.Str
+ load
+ pushStr 626173696341743a
+ push 4
+ call st-int 1
+ call RtPrims>>send:sel:with: 3
+ pushCell RtPrims.Str
+ load
+ storeLocal 4
+ loadLocal 4
+ call root-get 1
+ call Rt>>same:as: 2
+ pop
+ line 228
+ pushCell RtPrims.Str
+ load
+ pushStr 626173696341743a
+ push 0
+ call st-int 1
+ call RtPrims>>send:sel:with: 3
+ pushCell RtPrims.Str
+ load
+ storeLocal 5
+ loadLocal 5
+ call root-get 1
+ call Rt>>same:as: 2
+ pop
+ line 229
+ push 0
+ ret 1
+end
+function RtPrims>>int:sel: 2 231 236
+params rcv s
+locals sel
+ alloc 1
+ line 234
+ loadLocal -1
+ call st-symbol 1
+ storeLocal 0
+ line 235
+ loadLocal -2
+ call st-int 1
+ loadLocal 0
+ call st-send0 2
+ ret 1
+end
+function RtPrims>>testIdentiteClasseTailleAccesIndexes2 0 237 241
+params
+locals root:/r root:/r
+ alloc 2
+ line 238
+ pushCell RtPrims.Str
+ load
+ storeLocal 0
+ loadLocal 0
+ call root-get 1
+ push 0
+ call oop-byte-at 2
+ push 122
+ call Rt>>eq:to: 2
+ pop
+ line 239
+ pushCell RtPrims.Str
+ load
+ pushStr 626173696341743a7075743a
+ push 1
+ call st-int 1
+ push 300
+ call st-int 1
+ call RtPrims>>send:sel:with:with: 4
+ pushCell RtPrims.Str
+ load
+ storeLocal 1
+ loadLocal 1
+ call root-get 1
+ call Rt>>same:as: 2
+ pop
+ line 240
+ push 0
+ ret 1
+end
+function RtPrims>>testIdentiteClasseTailleAccesIndexes3 0 242 247
+params
+locals root:/r root:/r root:/r
+ alloc 3
+ line 243
+ pushCell RtPrims.Arr
+ load
+ storeLocal 0
+ loadLocal 0
+ call root-get 1
+ push 1
+ call oop-at 2
+ pushCell RtPrims.Str
+ load
+ storeLocal 1
+ loadLocal 1
+ call root-get 1
+ call Rt>>same:as: 2
+ pop
+ line 244
+ pushCell RtPrims.Arr
+ load
+ pushStr 626173696341743a
+ push 2
+ call st-int 1
+ call RtPrims>>send:sel:with: 3
+ pushCell RtPrims.Str
+ load
+ storeLocal 2
+ loadLocal 2
+ call root-get 1
+ call Rt>>same:as: 2
+ pop
+ line 245
+ pushCell RtPrims.Arr
+ load
+ pushStr 626173696341743a
+ push 1
+ call st-int 1
+ call RtPrims>>send:sel:with: 3
+ pushGlobal st-nil
+ load
+ call Rt>>same:as: 2
+ pop
+ line 246
+ push 0
+ ret 1
+end
+function RtPrims>>testCreationDInstances 0 249 254
+params
+locals root:/r root:/r root:/r int:/o
+ alloc 4
+ line 250
+ pushCell RtPrims.InstP
+ load
+ storeLocal 0
+ loadLocal 0
+ call root-get 1
+ call oop-class 1
+ pushCell RtPrims.ClsP
+ load
+ storeLocal 1
+ loadLocal 1
+ call root-get 1
+ call Rt>>same:as: 2
+ pop
+ line 251
+ pushCell RtPrims.InstP
+ load
+ storeLocal 2
+ loadLocal 2
+ call root-get 1
+ call oop-size 1
+ push 2
+ call Rt>>eq:to: 2
+ pop
+ line 252
+ pushCell RtPrims.InstP
+ load
+ pushStr 626173696353697a65
+ call RtPrims>>send:sel: 2
+ storeLocal 3
+ loadLocal 3
+ call int-val 1
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 253
+ push 0
+ ret 1
+end
+function RtPrims>>testCreationDInstances2 0 255 259
+params
+locals root:/r root:/r
+ alloc 2
+ line 256
+ pushCell RtPrims.Vec
+ load
+ storeLocal 0
+ loadLocal 0
+ call root-get 1
+ call oop-size 1
+ push 5
+ call Rt>>eq:to: 2
+ pop
+ line 257
+ pushCell RtPrims.Vec
+ load
+ storeLocal 1
+ loadLocal 1
+ call root-get 1
+ call oop-class 1
+ pushGlobal cls-array
+ load
+ call Rt>>same:as: 2
+ pop
+ line 258
+ push 0
+ ret 1
+end
+function RtPrims>>testCreationDInstances3 0 260 270
+params
+locals arr cls root:/r keep:/o keep:/o int:/o
+ alloc 6
+ line 262
+ pushCell RtPrims.Bytes
+ load
+ storeLocal 2
+ loadLocal 2
+ call root-get 1
+ call oop-size 1
+ push 4
+ call Rt>>eq:to: 2
+ pop
+ line 263
+ pushGlobal cls-array
+ load
+ storeLocal 3
+ loadLocal 3
+ call root-add! 1
+ storeLocal 0
+ line 264
+ loadLocal 0
+ pushStr 62617369634e65773a
+ push -1
+ call st-int 1
+ call RtPrims>>send:sel:with: 3
+ pushGlobal cls-array
+ load
+ call Rt>>same:as: 2
+ pop
+ line 266
+ pushStr 636c617373
+ call st-symbol 1
+ storeLocal 4
+ loadLocal 4
+ call root-add! 1
+ storeLocal 1
+ line 267
+ push 3
+ pushStr 706572666f726d3a
+ loadLocal 1
+ call RtPrims>>int:sel:withRoot: 3
+ pushGlobal cls-smallint
+ load
+ call Rt>>same:as: 2
+ pop
+ line 268
+ push 3
+ push 4
+ call RtPrims>>perform:plus: 2
+ storeLocal 5
+ loadLocal 5
+ call int-val 1
+ push 7
+ call Rt>>eq:to: 2
+ pop
+ line 269
+ push 0
+ ret 1
+end
+function RtPrims>>perform:plus: 2 272 278
+params rcv arg
+locals plus sel keep:/o
+ alloc 3
+ line 275
+ pushStr 2b
+ call st-symbol 1
+ storeLocal 2
+ loadLocal 2
+ call root-add! 1
+ storeLocal 0
+ line 276
+ pushStr 706572666f726d3a776974683a
+ call st-symbol 1
+ storeLocal 1
+ line 277
+ loadLocal -2
+ call st-int 1
+ loadLocal 1
+ loadLocal 0
+ call root-get 1
+ loadLocal -1
+ call st-int 1
+ call st-send2 4
+ ret 1
+end
+function RtPrims>>testCreationDInstances4 0 279 282
+params
+locals int:/o
+ alloc 1
+ line 280
+ pushCell RtPrims.InstP
+ load
+ pushStr 7070
+ call RtPrims>>send:sel: 2
+ storeLocal 0
+ loadLocal 0
+ call int-val 1
+ push 15
+ call Rt>>eq:to: 2
+ pop
+ line 281
+ push 0
+ ret 1
+end
+function RtPrims>>testSortie 0 285 291
+params
+locals
+ line 286
+ push 0
+ pushStr 7072696d507574436861723a
+ push 72
+ call st-int 1
+ call RtPrims>>int:sel:with: 3
+ push 0
+ call st-int 1
+ call Rt>>eq:to: 2
+ pop
+ line 287
+ push 0
+ pushStr 7072696d507574436861723a
+ push 105
+ call st-int 1
+ call RtPrims>>int:sel:with: 3
+ push 0
+ call st-int 1
+ call Rt>>eq:to: 2
+ pop
+ line 288
+ push 0
+ pushStr 7072696d507574436861723a
+ push 10
+ call st-int 1
+ call RtPrims>>int:sel:with: 3
+ push 0
+ call st-int 1
+ call Rt>>eq:to: 2
+ pop
+ line 289
+ push 0
+ pushStr 7072696d5072696e74496e743a
+ push -1205
+ call st-int 1
+ call RtPrims>>int:sel:with: 3
+ push 0
+ call st-int 1
+ call Rt>>eq:to: 2
+ pop
+ line 290
+ push 0
+ ret 1
+end
+function rt-test! 0 292 310
+params
+locals k
+ alloc 1
+ line 295
+ call Rt>>requested 0
+ storeLocal 0
+ line 296
+ loadLocal 0
+ push 0
+ lt
+ jf 1
+ line 296
+ push 10
+ print
+ line 296
+ push 0
+ ret 1
+ label 1
+ label 2
+ line 297
+ call RtPrims>>setUp 0
+ pop
+ line 298
+ loadLocal 0
+ jumpTable 10
+ jump 3
+ jump 4
+ jump 5
+ jump 6
+ jump 7
+ jump 8
+ jump 9
+ jump 10
+ jump 11
+ jump 12
+ label 14
+ line 308
+ trap 7
+ jump 13
+ label 3
+ line 299
+ call RtPrims>>testArithmetique 0
+ pop
+ jump 13
+ label 4
+ line 300
+ call RtPrims>>testArithmetique2 0
+ pop
+ jump 13
+ label 5
+ line 301
+ call RtPrims>>testIdentiteClasseTailleAccesIndexes 0
+ pop
+ jump 13
+ label 6
+ line 302
+ call RtPrims>>testIdentiteClasseTailleAccesIndexes2 0
+ pop
+ jump 13
+ label 7
+ line 303
+ call RtPrims>>testIdentiteClasseTailleAccesIndexes3 0
+ pop
+ jump 13
+ label 8
+ line 304
+ call RtPrims>>testCreationDInstances 0
+ pop
+ jump 13
+ label 9
+ line 305
+ call RtPrims>>testCreationDInstances2 0
+ pop
+ jump 13
+ label 10
+ line 306
+ call RtPrims>>testCreationDInstances3 0
+ pop
+ jump 13
+ label 11
+ line 307
+ call RtPrims>>testCreationDInstances4 0
+ pop
+ jump 13
+ label 12
+ line 308
+ call RtPrims>>testSortie 0
+ pop
+ label 13
+ line 309
+ push 0
+ ret 1
+end
