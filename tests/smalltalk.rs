@@ -9,7 +9,7 @@ mod common;
 use std::fs;
 use std::path::Path;
 
-use common::{Step, compile_runtime, root};
+use common::{Step, compile_runtime_from_lisp, root};
 use vm::lang::CompileOptions;
 
 fn sorted(dir: &Path) -> Vec<std::path::PathBuf> {
@@ -58,7 +58,7 @@ fn run_runtime_test(t: &Path, runtime: &[String]) -> Result<(), String> {
         // réserve de globales du runtime (code ajouté à l'exécution), comme la CLI st
         spare_globals: 1024,
     };
-    let compiled = compile_runtime(&refs, &name, &opts).map_err(|e| format!("{name}: {e}"))?;
+    let compiled = compile_runtime_from_lisp(&refs, &name, &opts).map_err(|e| format!("{name}: {e}"))?;
     let mut vm = compiled.vm(1 << 16).unwrap();
     let failure = t.with_extension("err");
     if failure.exists() {
@@ -546,6 +546,59 @@ fn image_contract_matches_its_version() {
         .map(|l| l.split(' ').nth(1).unwrap())
         .collect();
     assert_eq!(roots, described, "racines de roots-map! et image-root-names (st/88-image.lisp)");
+}
+
+/// Étape 10h-6 : le runtime lié depuis l'objet seul (le défaut) a les fonctions et les globales du
+/// lien depuis le Lisp (comparaison le temps de la transition, jusqu'au retrait du Lisp, 10i) ; seules
+/// en plus, les fonctions de l'objet et du pilote, toutes présentes aussi dans le lien depuis le Lisp.
+#[test]
+fn object_link_matches_lisp_link() {
+    let runtime: Vec<String> = common::files("st", "lisp").iter().map(|p| fs::read_to_string(p).unwrap()).collect();
+    let mut named: Vec<(&str, &str)> = runtime.iter().map(|s| ("(runtime)", s.as_str())).collect();
+    named.extend(vm::lang::LISP_COMPILER);
+    named.push(("(pilote)", "(define (essai!) (st-cli-main!))\n(essai!)\n"));
+    let opts = CompileOptions {
+        heap_cells: 1 << 22,
+        prelude: true,
+        spare_globals: 1024,
+    };
+    let obj = vm::lang::bootobj::runtime_object().expect("objet de l'amorçage");
+    let o = vm::lang::link_object(obj, named.last().unwrap(), &opts).expect("lien depuis l'objet");
+    let l = vm::lang::compile_runtime_from_lisp(&named, &opts).expect("lien depuis le Lisp");
+    let lisp_fns: std::collections::HashSet<&str> = l.symbols.iter().map(|(n, _)| n.as_str()).collect();
+    let missing: Vec<&str> = o
+        .symbols
+        .iter()
+        .map(|(n, _)| n.as_str())
+        .filter(|n| !lisp_fns.contains(n))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "fonctions du lien depuis l'objet absentes du lien depuis le Lisp : {missing:?}"
+    );
+    let obj_fns: std::collections::HashSet<&str> = o.symbols.iter().map(|(n, _)| n.as_str()).collect();
+    for m in &obj.modules {
+        for f in &m.functions {
+            assert!(obj_fns.contains(f.name.as_str()), "fonction de l'objet non liée : {}", f.name);
+        }
+    }
+    let lisp_globals: std::collections::HashSet<&str> = l.debug.globals.iter().filter(|g| !g.hidden).map(|g| g.name.as_str()).collect();
+    let extra: Vec<&str> = o
+        .debug
+        .globals
+        .iter()
+        .filter(|g| !g.hidden && !lisp_globals.contains(g.name.as_str()))
+        .map(|g| g.name.as_str())
+        .collect();
+    assert!(
+        extra.is_empty(),
+        "globales du lien depuis l'objet inconnues du lien depuis le Lisp : {extra:?}"
+    );
+    for (g, _) in &obj.runtime_globals {
+        assert!(o.debug.globals.iter().any(|x| &x.name == g), "globale déclarée non liée : {g}");
+    }
+    // le lien depuis l'objet ne garde aucune source Lisp du runtime
+    assert!(o.debug.files.iter().all(|f| !f.name.ends_with(".lisp")));
 }
 
 /// Amorçage du runtime (épique #299, étape 6 ; `docs/smalltalk-systeme.md`) : le runtime construit

@@ -9557,7 +9557,8 @@ Object subclass: SysRuntime [
    tiendrait pour périmé après run-fast!"
   SysRtInterp class >> finishReturn: v [
     <lisp: ''finish-return!''>
-    (Lisp call: ''do-return!'' with: v) ifTrue: [Lisp at: ''run-result'' put: v. Lisp at: ''run-done'' put: 1. Lisp at: ''run-break'' put: 1. ^0].
+    <inline>
+    (Lisp call: ''do-return!'' with: v) ifTrue: [Lisp at: ''run-result'' put: v. Lisp at: ''run-done'' put: 1. Lisp at: ''run-break'' put: 1].
     ^0
   ]
   SysRtInterp class >> probeContextRefused: _ctx _meta: _meta [
@@ -11927,11 +11928,6 @@ stjit-f''.
     ((Lisp at: ''ip-ctx'') as: ''Word'') ifTrue: [^Lisp call: ''ctx-cache!''].
     ^0
   ]
-  SysRtGc class >> gcCheck [
-    <lisp: ''gc-check!''>
-    (Lisp at: ''om-free'') > (Lisp at: ''om-mark'') ifTrue: [^self gcCheckSlow].
-    ^0
-  ]
   SysRtGc class >> gcCheckSlow [
     <lisp: ''gc-check-slow!''>
     | t0 |
@@ -13773,6 +13769,14 @@ stjit-f''.
 
   "petites fonctions que le Lisp inline (10-object, 15-gc, 30-interp, 40-prims) : une vraie fonction
    de l''objet pour chacune (objet fermé, étape 10h-5) ; le code des modules garde ses copies en ligne"
+  "point sûr de chaque envoi (15-gc.lisp) : dans le module de base pour être inliné par tous les
+   modules (Lisp call: d une fonction <inline>), comme le Lisp le faisait"
+  SysRtBase class >> gcCheck [
+    <lisp: ''gc-check!''>
+    <inline>
+    (Lisp at: ''om-free'') > (Lisp at: ''om-mark'') ifTrue: [Lisp call: ''gc-check-slow!''].
+    ^0
+  ]
   SysRtBase class >> intP: o [
     <lisp: ''int?''>
     <arg: #o type: ''Oop''>

@@ -270,6 +270,11 @@ Object subclass: SysLispTranslator [
   ]
   "source Lisp d'une fonction : celle que l'objet de l'amorçage a remplacée ((lisp) NOM), sinon
    la définition actuelle"
+  "le runtime est-il lié depuis ses sources Lisp (ST_BOOT_LINK=lisp) ? Lié depuis l objet de
+   l amorçage seul (le défaut, étape 10h-6), il n en garde aucune et aucune globale n est pliée"
+  SysLispTranslator class >> hasRuntimeSources [
+    ^(self lispSourceOf: 'u8-size') first = $(
+  ]
   SysLispTranslator class >> lispSourceOf: n [
     | f |
     f := (LispEnvironment runtime functionNamed: '(lisp) ' , n) ifNil: [LispEnvironment runtime functionNamed: n].

@@ -266,11 +266,12 @@ fn compile_cached(
             notes.push(note);
         }
     }
-    // runtime lié à l'objet de l'amorçage, ou tout en Lisp (ST_BOOT_LISP=1, étage 0)
-    let boot = if vm::lang::bootobj::runtime_object().is_some() {
-        "boot"
-    } else {
-        "lisp"
+    // runtime lié depuis l'objet de l'amorçage seul (défaut), depuis le Lisp avec l'objet
+    // (ST_BOOT_LINK=lisp) ou tout en Lisp (ST_BOOT_LISP=1, étage 0)
+    let boot = match (vm::lang::bootobj::runtime_object().is_some(), vm::lang::bootobj::link_from_object()) {
+        (true, true) => "object",
+        (true, false) => "boot",
+        (false, _) => "lisp",
     };
     let cfg = format!("{} {} {} {boot}", opts.heap_cells, opts.prelude, opts.spare_globals);
     let names: Vec<&[u8]> = srcs.iter().map(|(n, _)| n.as_bytes()).collect();

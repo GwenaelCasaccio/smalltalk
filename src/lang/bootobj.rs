@@ -47,6 +47,41 @@ pub fn relink() -> bool {
     std::env::var_os("ST_BOOT_RELINK").is_some_and(|v| v != "0")
 }
 
+/// Runtime lié depuis l'objet seul (par défaut depuis l'étape 10h-6) : ni prélude ni sources
+/// `st/*.lisp`, seulement l'objet et le pilote (`lang::link_object`). `ST_BOOT_LINK=lisp` : lié
+/// depuis le Lisp avec les fonctions de l'objet, comme avant (comparaison, jusqu'à l'étape 10i).
+pub fn link_from_object() -> bool {
+    std::env::var("ST_BOOT_LINK").map_or(true, |v| v != "lisp")
+}
+
+/// Fonctions que le code de l'objet appelle encore sans les définir (chemin du compilateur
+/// Smalltalk écrit en Lisp, retiré à l'étape 10h-7) : lié depuis l'objet seul, leur appel arrête le
+/// programme (trap 9).
+pub const OUTSIDE_FUNCTIONS: [(&str, usize); 1] = [("st-eval-lisp!", 1)];
+
+impl BootObject {
+    /// Formes de premier niveau qui tiennent lieu du runtime Lisp quand il est lié depuis l'objet
+    /// seul : globales et structures de l'en-tête, fonctions hors de l'objet (arrêt), puis appel de
+    /// chaque fonction d'initialisation dans l'ordre. Les fonctions viennent de l'objet.
+    pub fn runtime_forms(&self) -> String {
+        let mut t = String::new();
+        for (name, fields) in &self.structs {
+            t.push_str(&format!("(struct {name} {})\n", fields.join(" ")));
+        }
+        for (g, v) in &self.runtime_globals {
+            t.push_str(&format!("(define {g} {v})\n"));
+        }
+        for (f, n) in OUTSIDE_FUNCTIONS {
+            let params: Vec<String> = (0..n).map(|i| format!("_a{i}")).collect();
+            t.push_str(&format!("(define ({f} {}) (trap 9))\n", params.join(" ")));
+        }
+        for i in &self.inits {
+            t.push_str(&format!("({i})\n"));
+        }
+        t
+    }
+}
+
 /// L'objet du noyau à donner à la VM (`Vm::set_kernel_object`), sauf à l'étage 0.
 pub fn kernel_object() -> Option<std::sync::Arc<[u8]>> {
     static OBJECT: OnceLock<std::sync::Arc<[u8]>> = OnceLock::new();

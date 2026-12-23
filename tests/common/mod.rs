@@ -49,6 +49,17 @@ pub fn compile_runtime(srcs: &[&str], last: &str, opts: &CompileOptions) -> Resu
     vm::lang::compile_runtime(&named, opts)
 }
 
+/// Comme `compile_runtime`, lié depuis les sources Lisp (programmes Lisp ajoutés au runtime : ils
+/// emploient le prélude et ses macros, absents du lien depuis l'objet seul).
+pub fn compile_runtime_from_lisp(srcs: &[&str], last: &str, opts: &CompileOptions) -> Result<Compiled, vm::lang::LangError> {
+    let nst = files("st", "lisp").len().min(srcs.len());
+    let names = source_names(srcs.len(), last);
+    let mut named: Vec<(&str, &str)> = names.iter().map(String::as_str).zip(srcs.iter().copied()).take(nst).collect();
+    named.extend(vm::lang::LISP_COMPILER);
+    named.extend(names.iter().map(String::as_str).zip(srcs.iter().copied()).skip(nst));
+    vm::lang::compile_runtime_from_lisp(&named, opts)
+}
+
 /// Ce que fait un test après le noyau, dans l'ordre.
 #[derive(Clone)]
 pub enum Step {

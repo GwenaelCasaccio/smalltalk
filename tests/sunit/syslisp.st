@@ -33,6 +33,7 @@ TestCase subclass: SysLispTest [
   "le texte d'un fichier entier du runtime se relit"
   testReaderReadsARuntimeFile [
     | f r |
+    SysLispTranslator hasRuntimeSources ifFalse: [^self skip: 'runtime lié depuis l''objet seul'].
     r := SysLispTranslator read: (SysLispTranslator lispSourceOf: 'u8-size').
     (self expect: r first first) to equal: #define.
     (self expect: (r first at: 2)) to equal: #(#'u8-size' #c)
@@ -88,6 +89,7 @@ TestCase subclass: SysLispTest [
   "une globale que le Lisp plie devient une fonction <constant> (même code)"
   testFoldedGlobalBecomesAConstant [
     | t |
+    SysLispTranslator hasRuntimeSources ifFalse: [^self skip: 'runtime lié depuis l''objet seul'].
     t := SysLispTranslator translateSource: '(define (tl-fold x) (& x (- fl-nbins 1)))' module: #SysTrFold.
     (self expect: (t source includesSubstring: 'x bitAnd: (self flNbins - 1)')) to beTrue.
     (self expect: (t source includesSubstring: 'flNbins [ <constant> ^40 ]')) to beTrue
@@ -213,7 +215,6 @@ TestCase subclass: SysLispTest [
     #(#('(define (tl-r x) (vec-zork x))' 'fonction inconnue')
       #('(define (tl-r x) (zork x))' 'fonction inconnue')
       #('(define (tl-r x) (+ (begin (set! x 1) x) 2))' 'ne s''écrit pas ici')
-      #('(define (tl-r x) (set! fl-nbins 3))' 'pliée')
       #('(define (tl-r x) (trap x))' 'entier littéral')
       #('(define (tl-r x) (case x ((y) 1)))' 'clés de case')
       #('(define (tl-r x) (frob))' 'fonction inconnue')
@@ -221,6 +222,11 @@ TestCase subclass: SysLispTest [
       #('(define (tl-r x) (u8-size x x))' 'prend 1')
       #('(define (tl-r x) (let (x) x))' 'liaison')) do: [:c | | msg |
       msg := [SysLispTranslator translateSource: c first module: #SysTrRefused. nil] on: SysLispError do: [:e | e return: e messageText].
-      (self expect: c first -> (msg notNil and: [msg includesSubstring: (c at: 2)])) to equal: c first -> true]
+      (self expect: c first -> (msg notNil and: [msg includesSubstring: (c at: 2)])) to equal: c first -> true].
+    "une globale pliée par le code Lisp (seulement quand le runtime est lié depuis ses sources)"
+    SysLispTranslator hasRuntimeSources ifTrue: [| msg |
+      msg := [SysLispTranslator translateSource: '(define (tl-r x) (set! fl-nbins 3))' module: #SysTrRefused. nil]
+        on: SysLispError do: [:e | e return: e messageText].
+      (self expect: (msg notNil and: [msg includesSubstring: 'pliée'])) to beTrue]
   ]
 ]

@@ -6,33 +6,33 @@ Eval [
   (Lisp functionCount > 500) printNl.
   (Lisp function: 0) isMain printNl.
   (Lisp function: 0) location printNl.
-  "(les fonctions du runtime sont servies par les modules de l'objet de l'amorçage, épique #299,
-   étape 8 : l'exemple est une fonction du compilateur Lisp, qui reste en Lisp jusqu'à l'étape 10)"
-  f := Lisp functionNamed: 'gen-send-to!'.
+  "(le runtime est lié depuis l'objet de l'amorçage seul, épique #299, étape 10h-6 : chaque fonction
+   est celle d'un module, son source la méthode du Smalltalk système)"
+  f := Lisp functionNamed: 'send!'.
   f name printNl.
   f fileName printNl.
-  (f printString = ('gen-send-to! (st/70-codegen.lisp:' , f line printString , ')')) printNl.
+  (f printString = ('send! (boot/SysRtInterp:' , f line printString , ')')) printNl.
   f params printNl.
-  (f locals includes: 'k') printNl.
-  (f source startsWith: '(define (gen-send-to! rcv sel args)') printNl.
-  (f source endsWith: '(vec-len args) super)))') printNl.
-  (f disassembly startsWith: 'gen-send-to!:') printNl.
+  (f locals includes: 'm') printNl.
+  (f source startsWith: '  SysRtInterp class >> send: sel argc: argc super: super2 [') printNl.
+  (f source includesSubstring: '<lisp: ''send!''>') printNl.
+  (f disassembly startsWith: 'send!:') printNl.
   ((Lisp functionAt: f entry) = f) printNl.
   ((Lisp functionAt: f end - 1) = f) printNl.
   (Lisp functionAt: 1000000000) printNl.
   (Lisp functionNamed: 'absente') printNl.
-  "appelants, appelés, références (adresse prise dans la table des opcodes), inlining"
-  ((Lisp functionNamed: 'emit-send!') callers includes: f) printNl.
-  ((f callees collect: [:x | x name]) includes: 'emit-send!') printNl.
+  "appelants, appelés, références (adresse prise dans la table des opcodes) ; l'inlining du
+   compilateur du Smalltalk système n'est pas décrit"
+  ((Lisp functionNamed: 'do-prim!') callers includes: f) printNl.
+  ((f callees collect: [:x | x name]) includes: 'lookup') printNl.
   "(références : empilements de l'adresse d'entrée ; une constante égale par hasard compte aussi)"
   (((Lisp functionNamed: 'op-h-push-self') referencers collect: [:x | x name]) includes: 'op-table-init!') printNl.
-  ((Lisp functionNamed: 'op-h-push-self') inlinedNames includes: 'push!') printNl.
-  (((Lisp functionNamed: 'push!') inlinedInto) includes: (Lisp functionNamed: 'op-h-push-self')) printNl.
+  (Lisp functionNamed: 'op-h-push-self') inlinedNames printNl.
   ((Lisp functionNamed: 'op-h-push-self') folded allSatisfy: [:x | x isFolded]) printNl.
   "fonctions d'une source, triées par ligne"
-  names := (Lisp functionsInFile: 'st/70-codegen.lisp') collect: [:x | x name].
-  ((names indexOf: 'gen-expr!') < (names indexOf: 'gen-send-to!')) printNl.
-  "le dernier fichier est un module de l'objet de l'amorçage (son nom dépend des modules migrés)"
+  names := (Lisp functionsInFile: 'boot/SysRtInterp') collect: [:x | x name].
+  ((names indexOf: 'send!') < (names indexOf: 'run-fast!')) printNl.
+  "en tête, les formes de l'en-tête de l'objet et le pilote ; le dernier fichier est un module"
   ((Lisp fileNames first: 2) , {(Lisp fileNames last startsWith: 'boot/SysRt')}) printNl.
   "--- globales : valeur actuelle, objet Smalltalk désigné"
   g := Lisp globalNamed: 'ip-ctx'.
@@ -74,17 +74,17 @@ Eval [
   scr := Screen width: 100 height: 30.
   d := Desktop on: scr.
   b := LispBrowser openIn: d.
-  b files selectItem: 'st/70-codegen.lisp'.
+  b files selectItem: 'boot/SysRtInterp'.
   b listTitle printNl.
   b list selectItem: f.
-  (b text text startsWith: '(define (gen-send-to! rcv sel args)') printNl.
-  (b statusText startsWith: 'gen-send-to! · st/70-codegen.lisp:') printNl.
+  (b text text startsWith: '  SysRtInterp class >> send: sel argc: argc super: super2 [') printNl.
+  (b statusText startsWith: 'send! · boot/SysRtInterp:') printNl.
   d handleEvent: $d value.
   b showsDisassembly printNl.
-  (b text text startsWith: 'gen-send-to!:') printNl.
+  (b text text startsWith: 'send!:') printNl.
   d handleEvent: $c value.
   b listTitle printNl.
-  ((b list items collect: [:x | x name]) includes: 'gen-send!') printNl.
+  ((b list items collect: [:x | x name]) includes: 'op-h-send') printNl.
   d handleEvent: Key backspace.
   b listTitle printNl.
   b goTo: 'lookup'.
