@@ -253,7 +253,7 @@ Object subclass: SysAnalyzer [
     #('u8' 'i8' 'u16' 'i16' 'u32' 'i32' 'u64' 'i64') do: [:w |
       mem add: (w , 'At:') asSymbol; add: (w , 'At:put:') asSymbol].
     #(#copyTo:from:count: #fill:words:with: #compare:with:count: #in:count:find:count: #hash:count: #stringLength:
-      #at:compareAndSwap:with: #at:atomicSwap: #at:atomicAdd: #heapBase #heapEnd #spareBase #spareEnd #framePointer) do: [:s | mem add: s].
+      #at:compareAndSwap:with: #at:atomicSwap: #at:atomicAdd: #at:atomicAnd: #at:atomicOr: #at:atomicXor: #heapBase #heapEnd #spareBase #spareEnd #framePointer) do: [:s | mem add: s].
     d at: #Memory put: mem.
     d at: #Sys put: (Set withAll: #(#op:p1:l1:p2:l2: #trap: #clock #idle: #idleQuiet: #inputReady #enableInterrupts
       #disableInterrupts #raise: #handler:at: #interruptKey: #quantum: #print: #putChar: #readKey #flush #terminalSize)).

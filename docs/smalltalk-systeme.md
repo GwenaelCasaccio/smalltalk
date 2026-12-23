@@ -122,7 +122,7 @@ Les adresses sont en octets, comme en Lisp.
 | `Memory compare: a with: b count: n` | `(mem-cmp a b n)` |
 | `Memory in: a count: n find: b count: m` | `(mem-find a n b m)` |
 | `Memory hash: a count: n`, `Memory stringLength: a` | `mem-hash`, `str-len` |
-| `Memory at: p compareAndSwap: old with: new`, `at:atomicSwap:`, `at:atomicAdd:` | `atomic-cas!`, `atomic-swap!`, `atomic-add!` |
+| `Memory at: p compareAndSwap: old with: new`, `at:atomicSwap:`, `at:atomicAdd:`, `at:atomicAnd:`, `at:atomicOr:`, `at:atomicXor:` | `atomic-cas!`, `atomic-swap!`, `atomic-add!`, `atomic-and!`… |
 | `Memory heapBase`, `heapEnd`, `spareBase`, `spareEnd`, `framePointer` | `heap-base`, `heap-end`, `spare-base`, `spare-end` (réserve des globales), `frame-pointer` |
 
 ## Structures

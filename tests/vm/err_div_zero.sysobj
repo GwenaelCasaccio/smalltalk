@@ -1,0 +1,42 @@
+sysobj 2
+module err_div_zero
+source 304
+"Division par zéro : erreur de la VM (DivByZero), après la sortie déjà faite"
+SysModule subclass: VmErrDivZero [
+  VmErrDivZero class >> div: a by: b [ ^a quo: b ]
+  VmErrDivZero class >> main [
+    <lisp: 'main!'>
+    Sys print: 1.
+    Sys print: (self div: 1 by: 0).
+    Sys print: 2.
+    ^0
+  ]
+]
+
+function VmErrDivZero>>div:by: 2 3 3
+params a b
+locals
+ line 3
+ loadLocal -2
+ loadLocal -1
+ div
+ ret 1
+end
+function main! 0 4 10
+params
+locals
+ line 6
+ push 1
+ print
+ line 7
+ push 1
+ push 0
+ div
+ print
+ line 8
+ push 2
+ print
+ line 9
+ push 0
+ ret 1
+end

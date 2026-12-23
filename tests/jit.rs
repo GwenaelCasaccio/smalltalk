@@ -1,11 +1,13 @@
 //! JIT des instructions de la VM (src/vm/jit.rs) : l'interpréteur est l'oracle. Chaque programme
 //! tourne deux fois (interpréteur, puis JIT à seuil 1 : presque tout est compilé) ; sorties, erreur,
-//! compte d'instructions, `sp`, `ip` et pile d'appels doivent être identiques.
+//! compte d'instructions, `sp`, `ip` et pile d'appels doivent être identiques. Programmes : ceux de
+//! la VM en Smalltalk système (`tests/vm`, étape 10i-3a de l'épique #299).
 #![cfg(feature = "native")]
 
-use std::fs;
-use std::path::Path;
-use vm::lang::{CompileOptions, compile_named};
+mod vmprog;
+
+use vm::instr::Instr;
+use vm::lang::Compiled;
 
 /// Résultat observable d'une exécution.
 #[derive(Debug, PartialEq)]
@@ -17,20 +19,24 @@ struct Run {
     ip: u64,
 }
 
-fn run(name: &str, src: &str, jit: Option<u32>) -> (Run, Option<vm::vm::jit::JitStats>) {
-    run_limit(name, src, jit, 2000)
+fn run(c: &Compiled, jit: Option<u32>) -> (Run, Option<vm::vm::jit::JitStats>) {
+    run_items(c, jit, 2000, Vec::new())
 }
 
 /// `limit` : taille des régions (petite : beaucoup de sorties de région, juste après une
-/// instruction faite par l'interpréteur, un appel, un saut…).
-fn run_limit(name: &str, src: &str, jit: Option<u32>, limit: usize) -> (Run, Option<vm::vm::jit::JitStats>) {
-    let opts = CompileOptions::default();
-    let compiled = compile_named(&[(name, src)], &opts).unwrap_or_else(|e| panic!("{name}: {e}"));
-    let mut m = compiled.vm(1 << 16).unwrap();
-    if let Some(t) = jit {
+/// instruction faite par l'interpréteur, un appel, un saut…) ; `items` : éléments de démarrage.
+fn run_items(c: &Compiled, jit: Option<u32>, limit: usize, items: Vec<Vec<u8>>) -> (Run, Option<vm::vm::jit::JitStats>) {
+    let mut m = c.vm(1 << 16).unwrap();
+    m.set_boot_items(items);
+    match jit {
         // compilation dans ce fil : le code natif sert dès le seuil (couverture déterministe)
-        assert!(m.set_jit_options(true, t, false), "JIT indisponible");
-        m.set_jit_region_limit(limit);
+        Some(t) => {
+            assert!(m.set_jit_options(true, t, false), "JIT indisponible");
+            m.set_jit_region_limit(limit);
+        }
+        None => {
+            m.set_jit_options(false, 1, false);
+        }
     }
     let result = m.run().map_err(|e| format!("{e:?} at {}", m.ip()));
     let stats = m.jit_stats();
@@ -46,43 +52,33 @@ fn run_limit(name: &str, src: &str, jit: Option<u32>, limit: usize) -> (Run, Opt
     )
 }
 
-fn lang_programs() -> Vec<(String, String)> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lang");
-    let mut v: Vec<_> = fs::read_dir(dir)
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|e| e == "lisp"))
-        .collect();
-    v.sort();
-    v.into_iter()
-        .map(|p| {
-            (
-                p.file_name().unwrap().to_string_lossy().into_owned(),
-                fs::read_to_string(&p).unwrap(),
-            )
+/// Programmes lancés seuls (sans éléments de démarrage).
+fn programs() -> Vec<(String, Compiled)> {
+    vmprog::names()
+        .into_iter()
+        .filter(|n| !vmprog::WITH_ITEMS.contains(&n.as_str()))
+        .map(|n| {
+            let c = vmprog::program(&n);
+            (n, c)
         })
         .collect()
 }
 
 #[test]
-fn the_jit_runs_every_lisp_program_exactly_like_the_interpreter() {
+fn the_jit_runs_every_vm_program_exactly_like_the_interpreter() {
     let mut compiled = 0;
     let mut checked = 0;
-    for (name, src) in lang_programs() {
-        // programmes qui ne compilent pas (golden en erreur de compilation) : ignorés
-        if compile_named(&[(&name, &src)], &CompileOptions::default()).is_err() {
-            continue;
-        }
-        let (interp, _) = run(&name, &src, None);
+    for (name, c) in programs() {
+        let (interp, _) = run(&c, None);
         for t in [1, 3] {
-            let (native, stats) = run(&name, &src, Some(t));
+            let (native, stats) = run(&c, Some(t));
             assert_eq!(interp, native, "{name} (seuil {t})");
             compiled += stats.unwrap().regions;
         }
         // petites régions : sorties partout (après une instruction faite par l'interpréteur,
         // un appel natif, un saut hors de la région)
         for limit in [1, 2, 5, 13] {
-            let (native, _) = run_limit(&name, &src, Some(1), limit);
+            let (native, _) = run_items(&c, Some(1), limit, Vec::new());
             assert_eq!(interp, native, "{name} (régions de {limit})");
         }
         checked += 1;
@@ -91,47 +87,22 @@ fn the_jit_runs_every_lisp_program_exactly_like_the_interpreter() {
     assert!(compiled > 50, "{compiled} régions compilées");
 }
 
+/// Erreurs (dépassement, division par zéro, décalage, trap) et comptes exacts au milieu du code
+/// natif, récursion profonde, plus de 16 locaux, mémoire en largeurs mêlées.
 #[test]
 fn the_jit_keeps_errors_and_instruction_counts_exact() {
-    let cases = [
-        (
-            "overflow",
-            "(define (f x) (* x x)) (define i 0) (while (< i 100) (print (f (+ 3037000400 i))) (set! i (+ i 1)))",
-        ),
-        (
-            "div0",
-            "(define (f x) (/ 100 x)) (define i 5) (while (>= i 0) (print (f i)) (set! i (- i 1)))",
-        ),
-        ("deep", "(define (f n) (if (= n 0) 0 (+ 1 (f (- n 1))))) (print (f 100000))"),
-        (
-            "loop",
-            "(define s 0) (define i 0) (while (< i 100000) (set! s (+ s (mod i 7))) (set! i (+ i 1))) (print s)",
-        ),
-        (
-            "memory",
-            "(define p (malloc 64)) (define i 0) (while (< i 8) (store (+ p (* i 8)) (* i i)) (set! i (+ i 1))) (print (load (+ p 56))) (print (load u8 (+ p 9))) (store u16 (+ p 1) 65535) (print (load (+ p 0)))",
-        ),
-        (
-            "shift",
-            "(define (f n) (<< 1 n)) (define i 60) (while (< i 70) (print (f i)) (set! i (+ i 1)))",
-        ),
-        (
-            "trap",
-            "(define (f n) (assert (< n 50)) n) (define i 0) (while 1 (f i) (set! i (+ i 1)))",
-        ),
-        (
-            "ovf",
-            "(define (f a b) (+? a b -1)) (print (f 9223372036854775807 1)) (print (f 1 2))",
-        ),
-        // plus de 16 locaux : mise à zéro par une boucle (Alloc > 16)
-        (
-            "locals",
-            "(define (f n) (let ((a 1) (b 2) (c 3) (d 4) (e 5) (g 6) (h 7) (i 8) (j 9) (k 10) (l 11) (m 12) (o 13) (p 14) (q 15) (r 16) (s 17) (t 18) (u 19) (v n)) (+ a (+ t (+ u v))))) (define x 0) (define i 0) (while (< i 50) (set! x (+ x (f i))) (set! i (+ i 1))) (print x)",
-        ),
-    ];
-    for (name, src) in cases {
-        let (interp, _) = run(name, src, None);
-        let (native, stats) = run(name, src, Some(1));
+    for name in [
+        "jit_overflow",
+        "jit_div0",
+        "jit_deep",
+        "jit_shift",
+        "jit_trap",
+        "jit_locals",
+        "arith",
+    ] {
+        let c = vmprog::program(name);
+        let (interp, _) = run(&c, None);
+        let (native, stats) = run(&c, Some(1));
         assert_eq!(interp, native, "{name}");
         assert!(stats.unwrap().regions > 0, "{name}: rien de compilé");
     }
@@ -258,38 +229,36 @@ fn the_jit_preserves_state_when_branching_out_of_a_region() {
 #[test]
 fn the_jit_respects_time_slices_and_interrupts() {
     // tranche de 1000 instructions : le handler compte les ticks ; le compte est le même
-    let src = "(define ticks 0)
-(define (on-tick n) (set! ticks (+ ticks 1)))
-(set-handler 30 on-tick)
-(set-quantum 1000)
-(sti)
-(define s 0) (define i 0)
-(while (< i 50000) (set! s (+ s i)) (set! i (+ i 1)))
-(cli)
-(print s) (print ticks)";
-    let (interp, _) = run("ticks", src, None);
-    let (native, stats) = run("ticks", src, Some(1));
+    let c = vmprog::program("jit_ticks");
+    let (interp, _) = run(&c, None);
+    let (native, stats) = run(&c, Some(1));
     assert_eq!(interp, native);
     assert!(stats.unwrap().regions > 0);
 }
 
+/// Instructions encodées (24 octets chacune), comme `CODE_APPEND` et `CODE_PATCH` les lisent.
+fn encoded(code: &[Instr]) -> Vec<u8> {
+    code.iter().flat_map(|i| i.encode()).flat_map(u64::to_le_bytes).collect()
+}
+
 #[test]
 fn hot_code_redefined_at_run_time_is_recompiled() {
-    // `sq` est chaude (compilée, peut-être inlinée dans `total`), puis redéfinie à chaud
+    // `sq:` est chaude (compilée), puis son entrée est redirigée à chaud vers du code ajouté
     // (CODE_APPEND, CODE_PATCH : le code natif est jeté) : mêmes résultats que l'interpréteur
-    let src = "(define (sq x) (* x x))
-(define (total n) (let ((s 0) (i 0)) (while (< i n) (set! s (+ s (sq i))) (set! i (+ i 1))) s))
-(print (total 3000))
-(print (dbg-eval \"u1\" \"(define (sq x) (+ x 1)) 0\"))
-(print (total 3000))
-(print (dbg-eval \"u2\" \"(define (sq x) (- x)) (total 10)\"))";
-    let opts = CompileOptions {
-        spare_globals: 64,
-        ..CompileOptions::default()
-    };
+    let c = vmprog::program("jit_redefine");
+    let sq = c.symbols.iter().find(|s| s.0 == "VmJitRedefine>>sq:").unwrap().1;
+    let end = c.code.len() as u64;
+    let plus1 = [Instr::LoadLocal(-1), Instr::Push(1), Instr::Add, Instr::Ret(1)];
+    let neg = [Instr::LoadLocal(-1), Instr::Neg, Instr::Ret(1)];
+    let items = vec![
+        encoded(&plus1),
+        encoded(&[Instr::Jump(end)]),
+        encoded(&neg),
+        encoded(&[Instr::Jump(end + plus1.len() as u64)]),
+    ];
     let run = |jit: bool| {
-        let c = compile_named(&[("redef", src)], &opts).unwrap();
         let mut m = c.vm(1 << 16).unwrap();
+        m.set_boot_items(items.clone());
         m.set_jit_options(jit, 1, false);
         let r = m.run().map_err(|e| format!("{e:?}"));
         (m.output().to_vec(), r, m.instructions(), m.jit_stats())
@@ -297,17 +266,50 @@ fn hot_code_redefined_at_run_time_is_recompiled() {
     let (out_i, r_i, n_i, _) = run(false);
     let (out_j, r_j, n_j, stats) = run(true);
     assert_eq!((out_i.clone(), r_i, n_i), (out_j, r_j, n_j));
-    assert_eq!(out_i, vec![8995500500, 0, 4501500, -45]);
+    assert_eq!(out_i, vec![8995500500, 0, 4501500, 0, -45]);
     let stats = stats.unwrap();
-    assert!(stats.flushes >= 2 && stats.regions > 0, "{stats:?}");
+    assert!(sq > 0 && stats.flushes >= 2 && stats.regions > 0, "{stats:?}");
 }
 
 #[test]
 fn the_jit_is_on_by_default_for_compiled_programs() {
-    let c = compile_named(&[("p", "(print 1)")], &CompileOptions::default()).unwrap();
-    let m = c.vm(1 << 10).unwrap();
+    let m = vmprog::program("heap").vm(1 << 10).unwrap();
     // VM_JIT=0 dans l'environnement le coupe (les tests sans JIT)
     assert_eq!(m.jit_enabled(), std::env::var("VM_JIT").map_or(true, |v| v != "0"));
+}
+
+/// Unité ajoutée : `run n` = somme des carrés de 0 à n - 1, par un appel de `sq` ; placée à `origin`.
+fn unit_at(origin: u64) -> Vec<u8> {
+    use vm::asm::Asm;
+    let a = Asm::new()
+        // run (n) : locaux s, i
+        .label("run")
+        .alloc(2)
+        .label("loop")
+        .load_local(1)
+        .load_local(-1)
+        .lt()
+        .jmp_if_false("end")
+        .load_local(0)
+        .load_local(1)
+        .call("sq", 1)
+        .add()
+        .store_local(0)
+        .load_local(1)
+        .push(1)
+        .add()
+        .store_local(1)
+        .jump("loop")
+        .label("end")
+        .load_local(0)
+        .ret(1)
+        .label("sq")
+        .load_local(-1)
+        .load_local(-1)
+        .mul()
+        .ret(1);
+    let (code, _) = a.build_at(origin, &std::collections::HashMap::new()).unwrap();
+    encoded(&code)
 }
 
 #[test]
@@ -315,34 +317,26 @@ fn appended_code_is_shared_between_vms_at_different_addresses() {
     // même unité ajoutée à deux adresses (la seconde VM ajoute d'abord une autre unité) : ses
     // régions sont compilées relogeables, la seconde VM les reprend du cache ; résultats identiques
     // à l'interpréteur (journal, instructions)
-    let unit =
-        "(define (sq x) (* x x)) (define (run n) (let ((s 0) (i 0)) (while (< i n) (set! s (+ s (sq i))) (set! i (+ i 1))) s)) (run 20000)";
-    let prog = |pad: bool| {
-        format!(
-            "{}(print (dbg-eval \"u\" \"{}\"))",
-            if pad {
-                "(print (dbg-eval \"pad\" \"(define (pad x) (+ x 1)) (pad 41)\"))\n"
-            } else {
-                ""
-            },
-            unit
-        )
-    };
-    let run = |src: &str, jit: bool| {
-        let c = compile_named(&[("reloc", src)], &CompileOptions::default()).unwrap();
-        let mut m = c.vm(1 << 16).unwrap();
-        m.set_jit_options(jit, 1, false);
-        let r = m.run().map_err(|e| format!("{e:?}"));
-        (m.log().to_vec(), r, m.instructions(), m.jit_stats())
+    let c = vmprog::program("jit_append");
+    let end = c.code.len() as u64;
+    let pad = encoded(&[Instr::LoadLocal(-1), Instr::Push(1), Instr::Add, Instr::Ret(1)]);
+    let items = |with_pad: bool| {
+        if with_pad {
+            vec![pad.clone(), unit_at(end + 4)]
+        } else {
+            vec![Vec::new(), unit_at(end)]
+        }
     };
     // une région de l'unité nouvelle pour le cache (le cache est commun au processus de test)
-    let (l1, r1, n1, _) = run(&prog(false), false);
-    let (l2, r2, n2, s2) = run(&prog(false), true);
-    assert_eq!((l1, r1, n1), (l2, r2, n2));
+    let (l1, _) = run_items(&c, None, 2000, items(false));
+    let (l2, s2) = run_items(&c, Some(1), 2000, items(false));
+    assert_eq!(l1, l2);
+    assert_eq!(l1.log, vec![vm::vm::Out::Int(2666466670000)]);
     assert!(s2.unwrap().regions > 0);
-    let (l3, r3, n3, _) = run(&prog(true), false);
-    let (l4, r4, n4, s4) = run(&prog(true), true);
-    assert_eq!((l3, r3, n3), (l4, r4, n4));
+    let (l3, _) = run_items(&c, None, 2000, items(true));
+    let (l4, s4) = run_items(&c, Some(1), 2000, items(true));
+    assert_eq!(l3, l4);
+    assert_eq!(l3.log, vec![vm::vm::Out::Int(42), vm::vm::Out::Int(2666466670000)]);
     assert!(s4.unwrap().relocated > 0, "aucune région de l'unité reprise du cache");
 }
 
@@ -357,23 +351,18 @@ fn region_roots(compiled: &vm::lang::Compiled) -> Vec<u64> {
     r
 }
 
-/// Portabilité (étape 6 du JIT) : chaque région de chaque programme de tests/lang est traduite et
+/// Portabilité (étape 6 du JIT) : chaque région de chaque programme de la VM est traduite et
 /// compilée en code machine aarch64 (macOS arm64, Linux aarch64) et x86_64, sans être exécutée :
 /// une instruction d'IR qu'un backend ne sait pas abaisser, ou une IR invalide (vérificateur actif),
 /// échoue ici, sur n'importe quelle machine. L'exécution sur aarch64 est vérifiée par la CI.
 #[test]
 fn every_region_compiles_for_aarch64_and_x86_64() {
     let mut total = 0;
-    for (name, src) in lang_programs() {
-        // programmes en erreur de compilation (golden .err) : rien à compiler
-        let Ok(compiled) = compile_named(&[(&name, &src)], &CompileOptions::default()) else {
-            continue;
-        };
+    for name in vmprog::names() {
+        let compiled = vmprog::program(&name);
         let roots = region_roots(&compiled);
-        let m = compiled.vm(1 << 16).unwrap();
-        let code = m.code().to_vec();
         for isa in ["aarch64", "x86_64"] {
-            let n = vm::vm::jit::cross_compile(&code, &roots, isa).unwrap_or_else(|e| panic!("{name} : {e}"));
+            let n = vm::vm::jit::cross_compile(&compiled.code, &roots, isa).unwrap_or_else(|e| panic!("{name} : {e}"));
             assert!(n > 0, "{name} : aucune région pour {isa}");
             total += n;
         }
@@ -383,33 +372,18 @@ fn every_region_compiles_for_aarch64_and_x86_64() {
     assert!(vm::vm::jit::cross_compile(&[vm::instr::Instr::Halt], &[0], "riscv64").is_err());
 }
 
-/// Même chose pour le runtime Smalltalk entier (st/*.lisp : interpréteur, GC, primitives, JIT des
-/// méthodes) depuis l'entrée de chaque fonction : le code que le JIT compile le plus.
+/// Même chose pour le runtime Smalltalk entier (lié depuis son objet : interpréteur, GC,
+/// primitives, JIT des méthodes) depuis l'entrée de chaque fonction : le code que le JIT compile le
+/// plus.
 #[test]
 fn the_smalltalk_runtime_compiles_for_aarch64() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("st");
-    let mut files: Vec<_> = fs::read_dir(&dir)
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|e| e == "lisp"))
-        .collect();
-    files.sort();
-    let srcs: Vec<(String, String)> = files
-        .iter()
-        .map(|p| {
-            (
-                format!("st/{}", p.file_name().unwrap().to_string_lossy()),
-                fs::read_to_string(p).unwrap(),
-            )
-        })
-        .collect();
-    let mut named: Vec<(&str, &str)> = srcs.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
-    named.extend(vm::lang::LISP_COMPILER);
-    named.push(("main", "0"));
-    let compiled = compile_named(&named, &CompileOptions::default()).unwrap_or_else(|e| panic!("runtime : {e}"));
+    let compiled = vm::lang::link::link(
+        vm::lang::bootobj::runtime_object(),
+        &("(pilote)", "(st-cli-main!)"),
+        &vm::lang::CompileOptions::default(),
+    )
+    .unwrap_or_else(|e| panic!("runtime : {e}"));
     let roots = region_roots(&compiled);
-    let m = compiled.vm(1 << 16).unwrap();
-    let code = m.code().to_vec();
-    let n = vm::vm::jit::cross_compile(&code, &roots, "aarch64").unwrap_or_else(|e| panic!("runtime : {e}"));
+    let n = vm::vm::jit::cross_compile(&compiled.code, &roots, "aarch64").unwrap_or_else(|e| panic!("runtime : {e}"));
     assert!(n > 500, "{n}");
 }

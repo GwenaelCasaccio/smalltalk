@@ -1,0 +1,219 @@
+sysobj 2
+module jit_locals
+source 911
+"JIT : plus de 16 locaux (mise à zéro par une boucle), mémoire écrite et relue en largeurs mêlées"
+SysModule subclass: VmJitLocals [
+  VmJitLocals class >> f: n [
+    | a b c d e g h i j k l m o p q r s t u v |
+    a := 1. b := 2. c := 3. d := 4. e := 5. g := 6. h := 7. i := 8. j := 9. k := 10.
+    l := 11. m := 12. o := 13. p := 14. q := 15. r := 16. s := 17. t := 18. u := 19. v := n.
+    ^a + b + c + d + e + g + h + i + j + k + l + m + o + p + q + r + s + t + u + v
+  ]
+  VmJitLocals class >> main [
+    <lisp: 'main!'>
+    | x i p |
+    x := 0.
+    i := 0.
+    [i < 50] whileTrue: [x := x + (self f: i). i := i + 1].
+    Sys print: x.
+    p := Memory heapBase.
+    i := 0.
+    [i < 8] whileTrue: [Memory at: p + (i * 8) put: i * i. i := i + 1].
+    Sys print: (Memory at: p + 56).
+    Sys print: (Memory u8At: p + 9).
+    Memory u16At: p + 1 put: 65535.
+    Sys print: (Memory at: p).
+    ^0
+  ]
+]
+
+function VmJitLocals>>f: 1 3 8
+params n
+locals a b c d e g h i j k l m o p q r s t u
+ alloc 19
+ line 5
+ push 1
+ storeLocal 0
+ line 5
+ push 2
+ storeLocal 1
+ line 5
+ push 3
+ storeLocal 2
+ line 5
+ push 4
+ storeLocal 3
+ line 5
+ push 5
+ storeLocal 4
+ line 5
+ push 6
+ storeLocal 5
+ line 5
+ push 7
+ storeLocal 6
+ line 5
+ push 8
+ storeLocal 7
+ line 5
+ push 9
+ storeLocal 8
+ line 5
+ push 10
+ storeLocal 9
+ line 6
+ push 11
+ storeLocal 10
+ line 6
+ push 12
+ storeLocal 11
+ line 6
+ push 13
+ storeLocal 12
+ line 6
+ push 14
+ storeLocal 13
+ line 6
+ push 15
+ storeLocal 14
+ line 6
+ push 16
+ storeLocal 15
+ line 6
+ push 17
+ storeLocal 16
+ line 6
+ push 18
+ storeLocal 17
+ line 6
+ push 19
+ storeLocal 18
+ line 7
+ loadLocal 0
+ loadLocal 1
+ add
+ loadLocal 2
+ add
+ loadLocal 3
+ add
+ loadLocal 4
+ add
+ loadLocal 5
+ add
+ loadLocal 6
+ add
+ loadLocal 7
+ add
+ loadLocal 8
+ add
+ loadLocal 9
+ add
+ loadLocal 10
+ add
+ loadLocal 11
+ add
+ loadLocal 12
+ add
+ loadLocal 13
+ add
+ loadLocal 14
+ add
+ loadLocal 15
+ add
+ loadLocal 16
+ add
+ loadLocal 17
+ add
+ loadLocal 18
+ add
+ loadLocal -1
+ add
+ ret 1
+end
+function main! 0 9 24
+params
+locals x i p
+ alloc 3
+ line 12
+ push 0
+ storeLocal 0
+ line 13
+ push 0
+ storeLocal 1
+ line 14
+ label 1
+ loadLocal 1
+ push 50
+ lt
+ jf 2
+ line 14
+ loadLocal 0
+ loadLocal 1
+ call VmJitLocals>>f: 1
+ add
+ storeLocal 0
+ line 14
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ jump 1
+ label 2
+ line 15
+ loadLocal 0
+ print
+ line 16
+ pushHeap base
+ storeLocal 2
+ line 17
+ push 0
+ storeLocal 1
+ line 18
+ label 3
+ loadLocal 1
+ push 8
+ lt
+ jf 4
+ line 18
+ loadLocal 2
+ loadLocal 1
+ push 8
+ mul
+ add
+ loadLocal 1
+ loadLocal 1
+ mul
+ store
+ line 18
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ jump 3
+ label 4
+ line 19
+ loadLocal 2
+ push 56
+ add
+ load
+ print
+ line 20
+ loadLocal 2
+ push 9
+ add
+ load8
+ print
+ line 21
+ loadLocal 2
+ push 1
+ add
+ push 65535
+ store16
+ line 22
+ loadLocal 2
+ load
+ print
+ line 23
+ push 0
+ ret 1
+end

@@ -1,0 +1,57 @@
+sysobj 2
+module heap
+source 437
+"Disposition mémoire vue par le programme : tas, réserve des globales, pointeur de cadre"
+SysModule subclass: VmHeap [
+  G := 7.
+  VmHeap class >> depth [ ^Memory framePointer ]
+  VmHeap class >> main [
+    <lisp: 'main!'>
+    Sys print: Memory heapEnd - Memory heapBase.
+    Sys print: Memory spareEnd - Memory spareBase.
+    Sys print: Memory heapBase > Memory spareEnd.
+    Sys print: self depth > 0.
+    Sys print: G.
+    ^0
+  ]
+]
+
+global VmHeap.G 7
+function VmHeap>>depth 0 4 4
+params
+locals
+ line 4
+ fp
+ ret 1
+end
+function main! 0 5 13
+params
+locals
+ line 7
+ pushHeap end
+ pushHeap base
+ sub
+ print
+ line 8
+ pushHeap spareEnd
+ pushHeap spareBase
+ sub
+ print
+ line 9
+ pushHeap base
+ pushHeap spareEnd
+ gt
+ print
+ line 10
+ fp
+ push 0
+ gt
+ print
+ line 11
+ pushCell VmHeap.G
+ load
+ print
+ line 12
+ push 0
+ ret 1
+end

@@ -1,0 +1,294 @@
+sysobj 2
+module interrupts
+source 1723
+"Interruptions : handlers, drapeau IF (coupé au démarrage), valeur de retour jetée, vecteur sans
+ handler laissé en attente, retrait ; tranches de temps (quantum, vecteur 30), horloge et attente"
+SysModule subclass: VmInterrupts [
+  Count := 0.
+  Ticks := 0.
+  VmInterrupts class >> onIrq: n [
+    Count := Count + 1.
+    Sys print: n.
+    ^12345
+  ]
+  VmInterrupts class >> onTick: n [
+    Ticks := Ticks + 1.
+    ^0
+  ]
+  VmInterrupts class >> sumTo: n [
+    | s i |
+    s := 0.
+    i := 1.
+    [i <= n] whileTrue: [
+      i = 3 ifTrue: [Sys raise: 5].
+      Sys enableInterrupts. Sys disableInterrupts.
+      s := s + i.
+      i := i + 1].
+    ^s
+  ]
+  VmInterrupts class >> work: n [
+    | s i |
+    s := 0.
+    i := 0.
+    [i < n] whileTrue: [Sys enableInterrupts. Sys disableInterrupts. s := s + i. i := i + 1].
+    ^s
+  ]
+  VmInterrupts class >> main [
+    <lisp: 'main!'>
+    | before t0 |
+    Sys handler: #onIrq: at: 5.
+    Sys raise: 5.
+    Sys print: 100.
+    Sys enableInterrupts.
+    Sys print: 200.
+    Sys disableInterrupts.
+    Sys raise: 7.
+    Sys handler: #onIrq: at: 7.
+    Sys print: 300.
+    Sys enableInterrupts.
+    Sys disableInterrupts.
+    Sys print: 1000 + (self sumTo: 5).
+    Sys handler: -1 at: 5.
+    Sys raise: 5.
+    Sys enableInterrupts. Sys disableInterrupts.
+    Sys print: Count.
+    "tranches"
+    Sys handler: #onTick: at: 30.
+    Sys quantum: 1000.
+    Sys print: (self work: 10000).
+    Sys print: Ticks > 10.
+    Sys quantum: 0.
+    before := Ticks.
+    self work: 10000.
+    Sys print: Ticks = before.
+    "horloge et attente : 3000 µs écoulées, raison 0 (délai)"
+    t0 := Sys clock.
+    Sys print: (Sys idle: 3000).
+    Sys print: Sys clock - t0 >= 3000.
+    ^0
+  ]
+]
+
+global VmInterrupts.Count 0
+global VmInterrupts.Ticks 0
+function VmInterrupts>>onIrq: 1 6 10
+params n
+locals
+ line 7
+ pushCell VmInterrupts.Count
+ pushCell VmInterrupts.Count
+ load
+ push 1
+ add
+ store
+ line 8
+ loadLocal -1
+ print
+ line 9
+ push 12345
+ ret 1
+end
+function VmInterrupts>>onTick: 1 11 14
+params n
+locals
+ line 12
+ pushCell VmInterrupts.Ticks
+ pushCell VmInterrupts.Ticks
+ load
+ push 1
+ add
+ store
+ line 13
+ push 0
+ ret 1
+end
+function VmInterrupts>>sumTo: 1 15 25
+params n
+locals s i
+ alloc 2
+ line 17
+ push 0
+ storeLocal 0
+ line 18
+ push 1
+ storeLocal 1
+ line 19
+ label 1
+ loadLocal 1
+ loadLocal -1
+ lte
+ jf 2
+ line 20
+ loadLocal 1
+ push 3
+ eq
+ jf 3
+ line 20
+ push 5
+ raise
+ label 3
+ label 4
+ line 21
+ sti
+ line 21
+ cli
+ line 22
+ loadLocal 0
+ loadLocal 1
+ add
+ storeLocal 0
+ line 23
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ jump 1
+ label 2
+ line 24
+ loadLocal 0
+ ret 1
+end
+function VmInterrupts>>work: 1 26 32
+params n
+locals s i
+ alloc 2
+ line 28
+ push 0
+ storeLocal 0
+ line 29
+ push 0
+ storeLocal 1
+ line 30
+ label 1
+ loadLocal 1
+ loadLocal -1
+ lt
+ jf 2
+ line 30
+ sti
+ line 30
+ cli
+ line 30
+ loadLocal 0
+ loadLocal 1
+ add
+ storeLocal 0
+ line 30
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ jump 1
+ label 2
+ line 31
+ loadLocal 0
+ ret 1
+end
+function main! 0 33 66
+params
+locals before t0
+ alloc 2
+ line 36
+ push 5
+ pushFn VmInterrupts>>onIrq:
+ setHandler
+ line 37
+ push 5
+ raise
+ line 38
+ push 100
+ print
+ line 39
+ sti
+ line 40
+ push 200
+ print
+ line 41
+ cli
+ line 42
+ push 7
+ raise
+ line 43
+ push 7
+ pushFn VmInterrupts>>onIrq:
+ setHandler
+ line 44
+ push 300
+ print
+ line 45
+ sti
+ line 46
+ cli
+ line 47
+ push 1000
+ push 5
+ call VmInterrupts>>sumTo: 1
+ add
+ print
+ line 48
+ push 5
+ push -1
+ setHandler
+ line 49
+ push 5
+ raise
+ line 50
+ sti
+ line 50
+ cli
+ line 51
+ pushCell VmInterrupts.Count
+ load
+ print
+ line 53
+ push 30
+ pushFn VmInterrupts>>onTick:
+ setHandler
+ line 54
+ push 1000
+ setQuantum
+ line 55
+ push 10000
+ call VmInterrupts>>work: 1
+ print
+ line 56
+ pushCell VmInterrupts.Ticks
+ load
+ push 10
+ gt
+ print
+ line 57
+ push 0
+ setQuantum
+ line 58
+ pushCell VmInterrupts.Ticks
+ load
+ storeLocal 0
+ line 59
+ push 10000
+ call VmInterrupts>>work: 1
+ pop
+ line 60
+ pushCell VmInterrupts.Ticks
+ load
+ loadLocal 0
+ eq
+ print
+ line 62
+ clock
+ storeLocal 1
+ line 63
+ push 3000
+ idle
+ print
+ line 64
+ clock
+ loadLocal 1
+ sub
+ push 3000
+ gte
+ print
+ line 65
+ push 0
+ ret 1
+end

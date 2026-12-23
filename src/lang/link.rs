@@ -296,6 +296,13 @@ pub fn link(obj: &BootObject, driver: &(&str, &str), opts: &CompileOptions) -> R
     })
 }
 
+/// Programme autonome (programmes de test de la VM, `tests/vm`, étape 10i-3a) : le texte de son
+/// objet (`SysCompiler class >> programObjectOf:named:`), lié avec sa fonction d'entrée `main!`.
+pub fn program(text: &str, opts: &CompileOptions) -> Result<Compiled, LangError> {
+    let obj = BootObject::parse(text).map_err(err)?;
+    link(&obj, &("(programme)", "(main!)"), opts)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

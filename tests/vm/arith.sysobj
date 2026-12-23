@@ -1,0 +1,417 @@
+sysobj 2
+module arith
+source 2231
+"Arithmétique de la VM : récursion, boucles, division tronquée, décalages, opérations bit à bit,
+ dépassements rattrapés par les instructions à drapeau (ifOverflow:), bornes des entiers"
+SysModule subclass: VmArith [
+  VmArith class >> fact: n [
+    n <= 1 ifTrue: [^1].
+    ^n * (self fact: n - 1)
+  ]
+  VmArith class >> gcd: a with: b [
+    b = 0 ifTrue: [^a].
+    ^self gcd: b with: (a rem: b)
+  ]
+  VmArith class >> collatz: start [
+    | n steps |
+    n := start.
+    steps := 0.
+    [n ~= 1] whileTrue: [
+      (n rem: 2) = 0 ifTrue: [n := n quo: 2] ifFalse: [n := 3 * n + 1].
+      steps := steps + 1].
+    ^steps
+  ]
+  VmArith class >> fib: n [
+    n < 2 ifTrue: [^n].
+    ^(self fib: n - 1) + (self fib: n - 2)
+  ]
+  VmArith class >> main [
+    <lisp: 'main!'>
+    | i s max min |
+    Sys print: (self fact: 0). Sys print: (self fact: 5). Sys print: (self fact: 20).
+    Sys print: (self gcd: 48 with: 18). Sys print: (self gcd: 17 with: 5). Sys print: (self gcd: 0 with: 9).
+    Sys print: (self collatz: 1). Sys print: (self collatz: 6). Sys print: (self collatz: 27).
+    i := 0.
+    [i < 20] whileTrue: [Sys print: (self fib: i). i := i + 1].
+    "division et reste tronqués vers zéro"
+    Sys print: (7 quo: 2). Sys print: (-7 quo: 2). Sys print: (7 rem: -2). Sys print: (-7 rem: 2).
+    "décalages et opérations bit à bit"
+    Sys print: 1 << 62. Sys print: -16 >> 2. Sys print: -16 >>> 60.
+    Sys print: (12 bitAnd: 10). Sys print: (12 bitOr: 3). Sys print: (12 bitXor: 9).
+    Sys print: 5 negated. Sys print: 0 isZero. Sys print: 3 isZero. Sys print: 0 not.
+    "bornes : dépassements rattrapés"
+    max := 9223372036854775807.
+    min := max negated - 1.
+    Sys print: max. Sys print: min.
+    Sys print: ((max + 1) ifOverflow: [-1]).
+    Sys print: ((min - 1) ifOverflow: [-2]).
+    Sys print: ((max * 2) ifOverflow: [-3]).
+    Sys print: ((max - 1) ifOverflow: [-4]).
+    "comparaisons"
+    Sys print: 3 < 4. Sys print: 4 <= 3. Sys print: min < max. Sys print: 5 = 5. Sys print: 5 ~= 5.
+    "boucle chaude"
+    s := 0.
+    1 to: 20000 do: [:k | s := s + (k rem: 7) - (k bitAnd: 3)].
+    Sys print: s.
+    s := 0.
+    10 to: 1 by: -3 do: [:k | s := s * 10 + k].
+    Sys print: s.
+    ^0
+  ]
+]
+
+function VmArith>>fact: 1 4 7
+params n
+locals
+ line 5
+ loadLocal -1
+ push 1
+ lte
+ jf 1
+ line 5
+ push 1
+ ret 1
+ label 1
+ label 2
+ line 6
+ loadLocal -1
+ loadLocal -1
+ push 1
+ sub
+ call VmArith>>fact: 1
+ mul
+ ret 1
+end
+function VmArith>>gcd:with: 2 8 11
+params a b
+locals
+ line 9
+ loadLocal -1
+ push 0
+ eq
+ jf 1
+ line 9
+ loadLocal -2
+ ret 1
+ label 1
+ label 2
+ line 10
+ loadLocal -1
+ loadLocal -2
+ loadLocal -1
+ mod
+ call VmArith>>gcd:with: 2
+ ret 1
+end
+function VmArith>>collatz: 1 12 20
+params start
+locals steps
+ alloc 1
+ line 15
+ push 0
+ storeLocal 0
+ line 16
+ label 1
+ loadLocal -1
+ push 1
+ neq
+ jf 2
+ line 17
+ loadLocal -1
+ push 2
+ mod
+ push 0
+ eq
+ jf 3
+ line 17
+ loadLocal -1
+ push 2
+ div
+ storeLocal -1
+ jump 4
+ label 3
+ line 17
+ push 3
+ loadLocal -1
+ mul
+ push 1
+ add
+ storeLocal -1
+ label 4
+ line 18
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ line 19
+ loadLocal 0
+ ret 1
+end
+function VmArith>>fib: 1 21 24
+params n
+locals
+ line 22
+ loadLocal -1
+ push 2
+ lt
+ jf 1
+ line 22
+ loadLocal -1
+ ret 1
+ label 1
+ label 2
+ line 23
+ loadLocal -1
+ push 1
+ sub
+ call VmArith>>fib: 1
+ loadLocal -1
+ push 2
+ sub
+ call VmArith>>fib: 1
+ add
+ ret 1
+end
+function main! 0 25 57
+params
+locals i s max min k k
+ alloc 6
+ line 28
+ push 0
+ call VmArith>>fact: 1
+ print
+ line 28
+ push 5
+ call VmArith>>fact: 1
+ print
+ line 28
+ push 20
+ call VmArith>>fact: 1
+ print
+ line 29
+ push 48
+ push 18
+ call VmArith>>gcd:with: 2
+ print
+ line 29
+ push 17
+ push 5
+ call VmArith>>gcd:with: 2
+ print
+ line 29
+ push 0
+ push 9
+ call VmArith>>gcd:with: 2
+ print
+ line 30
+ push 1
+ call VmArith>>collatz: 1
+ print
+ line 30
+ push 6
+ call VmArith>>collatz: 1
+ print
+ line 30
+ push 27
+ call VmArith>>collatz: 1
+ print
+ line 31
+ push 0
+ storeLocal 0
+ line 32
+ label 1
+ loadLocal 0
+ push 20
+ lt
+ jf 2
+ line 32
+ loadLocal 0
+ call VmArith>>fib: 1
+ print
+ line 32
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ line 34
+ push 3
+ print
+ line 34
+ push -3
+ print
+ line 34
+ push 1
+ print
+ line 34
+ push -1
+ print
+ line 36
+ push 4611686018427387904
+ print
+ line 36
+ push -4
+ print
+ line 36
+ push -16
+ push 60
+ shru
+ print
+ line 37
+ push 8
+ print
+ line 37
+ push 15
+ print
+ line 37
+ push 5
+ print
+ line 38
+ push -5
+ print
+ line 38
+ push 1
+ print
+ line 38
+ push 0
+ print
+ line 38
+ push 1
+ print
+ line 40
+ push 9223372036854775807
+ storeLocal 2
+ line 41
+ loadLocal 2
+ neg
+ push 1
+ sub
+ storeLocal 3
+ line 42
+ loadLocal 2
+ print
+ line 42
+ loadLocal 3
+ print
+ line 43
+ loadLocal 2
+ push 1
+ addOvf
+ jf 3
+ pop
+ line 43
+ push -1
+ label 3
+ print
+ line 44
+ loadLocal 3
+ push 1
+ subOvf
+ jf 4
+ pop
+ line 44
+ push -2
+ label 4
+ print
+ line 45
+ loadLocal 2
+ push 2
+ mulOvf
+ jf 5
+ pop
+ line 45
+ push -3
+ label 5
+ print
+ line 46
+ loadLocal 2
+ push 1
+ subOvf
+ jf 6
+ pop
+ line 46
+ push -4
+ label 6
+ print
+ line 48
+ push 1
+ print
+ line 48
+ push 0
+ print
+ line 48
+ loadLocal 3
+ loadLocal 2
+ lt
+ print
+ line 48
+ push 1
+ print
+ line 48
+ push 0
+ print
+ line 50
+ push 0
+ storeLocal 1
+ line 51
+ push 1
+ storeLocal 5
+ label 7
+ loadLocal 5
+ push 20000
+ lte
+ jf 8
+ line 51
+ loadLocal 1
+ loadLocal 5
+ push 7
+ mod
+ add
+ loadLocal 5
+ push 3
+ and
+ sub
+ storeLocal 1
+ loadLocal 5
+ push 1
+ add
+ storeLocal 5
+ jump 7
+ label 8
+ line 52
+ loadLocal 1
+ print
+ line 53
+ push 0
+ storeLocal 1
+ line 54
+ push 10
+ storeLocal 5
+ label 9
+ loadLocal 5
+ push 1
+ gte
+ jf 10
+ line 54
+ loadLocal 1
+ push 10
+ mul
+ loadLocal 5
+ add
+ storeLocal 1
+ loadLocal 5
+ push -3
+ add
+ storeLocal 5
+ jump 9
+ label 10
+ line 55
+ loadLocal 1
+ print
+ line 56
+ push 0
+ ret 1
+end

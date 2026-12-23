@@ -1,0 +1,92 @@
+sysobj 2
+module jit_ticks
+source 578
+"JIT : tranches de 1000 instructions pendant une boucle chaude, interruptions permises ; le handler
+ compte les tranches, le même compte qu'à l'interpréteur"
+SysModule subclass: VmJitTicks [
+  Ticks := 0.
+  VmJitTicks class >> onTick: n [
+    Ticks := Ticks + 1.
+    ^0
+  ]
+  VmJitTicks class >> main [
+    <lisp: 'main!'>
+    | s i |
+    Sys handler: #onTick: at: 30.
+    Sys quantum: 1000.
+    Sys enableInterrupts.
+    s := 0.
+    i := 0.
+    [i < 50000] whileTrue: [s := s + i. i := i + 1].
+    Sys disableInterrupts.
+    Sys print: s.
+    Sys print: Ticks.
+    ^0
+  ]
+]
+
+global VmJitTicks.Ticks 0
+function VmJitTicks>>onTick: 1 5 8
+params n
+locals
+ line 6
+ pushCell VmJitTicks.Ticks
+ pushCell VmJitTicks.Ticks
+ load
+ push 1
+ add
+ store
+ line 7
+ push 0
+ ret 1
+end
+function main! 0 9 22
+params
+locals s i
+ alloc 2
+ line 12
+ push 30
+ pushFn VmJitTicks>>onTick:
+ setHandler
+ line 13
+ push 1000
+ setQuantum
+ line 14
+ sti
+ line 15
+ push 0
+ storeLocal 0
+ line 16
+ push 0
+ storeLocal 1
+ line 17
+ label 1
+ loadLocal 1
+ push 50000
+ lt
+ jf 2
+ line 17
+ loadLocal 0
+ loadLocal 1
+ add
+ storeLocal 0
+ line 17
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ jump 1
+ label 2
+ line 18
+ cli
+ line 19
+ loadLocal 0
+ print
+ line 20
+ pushCell VmJitTicks.Ticks
+ load
+ print
+ line 21
+ push 0
+ ret 1
+end
