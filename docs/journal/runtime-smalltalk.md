@@ -1388,3 +1388,22 @@ Voici le premier. Le runtime lié depuis l'objet ne demandait plus le compilateu
 **Refaire les objets** : l'objet en place appelait encore `st-eval-lisp!`. Les objets ont donc été refaits d'abord avec la fonction d'arrêt du lieur, puis sans elle (deux passages de `st/boot/regen.sh`).
 
 L'op 66 n'a plus d'appelant dans le runtime. Le service de la VM sert encore aux métadonnées des unités du Smalltalk système (`DEBUG_APPEND`) et au débogueur Lisp (`DBG_*`, binaire `lisp`). C'est l'objet de 10i-2.
+
+## Étape 10i-2 : runtime lié sans le compilateur Lisp
+
+**Lieur** (`src/lang/link.rs`, `link::link`) : construit le programme de la VM depuis l'objet de l'amorçage seul, sans lecteur, analyse, optimiseur ni générateur du Lisp.
+- Disposition : `[globales][réserve][chaînes][tas]`. Les cellules vont d'abord aux globales de l'en-tête, puis à celles des modules.
+- Niveau principal : mémoire réservée, chaînes écrites, globales posées, fonctions d'initialisation appelées, puis l'appel du pilote.
+- Fonctions : celles de l'objet dans l'ordre, leur code tel quel, étiquettes et appels résolus.
+- Métadonnées : sources (formes de l'en-tête, pilote, modules), fonctions, lignes, globales, structures (des mots).
+- `compile_runtime` passe par lui. Un test vérifie qu'il donne, **octet pour octet**, le programme que le compilateur Lisp construisait depuis l'objet (`link_object`, étape 10h-6) : code, disposition, symboles, métadonnées encodées. Le pilote doit être l'appel sans argument d'une fonction de l'objet.
+
+**Service de la VM sans compilateur** (`src/lang/metadata.rs`, `Compiled::runtime_vm`, utilisé par `st`, les harnais et la page) : il ne tient que les métadonnées du code de la VM.
+- Il garde les unités du Smalltalk système (`DEBUG_APPEND`), les lectures (`DEBUG_INFO`), l'état dans une image et la copie dans une VM enfant.
+- Son état et son format (`LSVC1`) sont ceux du service du compilateur Lisp : une image écrite avec l'un se relit avec l'autre (testé).
+- `LISP_COMPILE` et `DBG_OPEN` y échouent.
+- Sous `ST_BOOT_LINK=lisp`, le service du compilateur reste.
+
+**Pilote des harnais** : il était écrit en Lisp (`stt-main!`, `tests/common/mod.rs`). Il passe dans le runtime (`SysRtCli class >> testMain`, même nom Lisp), et le pilote devient `(stt-main!)`. Les objets sont refaits.
+
+Après cette étape, le compilateur Lisp ne sert plus au runtime Smalltalk que sous l'ancien lien (`ST_BOOT_LINK=lisp` : `runtime_programs`, comparaisons).

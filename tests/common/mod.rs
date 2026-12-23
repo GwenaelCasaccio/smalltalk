@@ -71,38 +71,13 @@ pub enum Step {
     Gui,
 }
 
-/// Pilote fixe (le même code pour tous les tests). Élément 0 : « nk compilateur n seuil gc… opt voie »
+/// Pilote fixe (le même code pour tous les tests) : `SysRtCli class >> testMain` du runtime (étape
+/// 10i-2, `st/kernel/99-xsystemzruntime.st`). Élément 0 : « nk compilateur n seuil gc… opt voie »
 /// (seuil du JIT des méthodes Smalltalk + 1, 0 = défaut : `ST_JIT_THRESHOLD` ; voie de sa traduction :
 /// `ST_JIT_EMIT`) ; 1 .. 2nk : nom
 /// puis source des fichiers du noyau (seulement pour construire l'image) ; puis n étapes, chacune
 /// préfixée par une lettre : L texte, R, G.
-const DRIVER: &str = "
-(define (stt-main!)
-  (let ((cfg (boot-item 0)))
-    (let ((nk (boot-int cfg 0)) (after (boot-int cfg 1)) (n (boot-int cfg 2)) (stjit (boot-int cfg 3)))
-      (stjit-configure! stjit)
-      (if (= (boot-image-load!) 0)
-          (begin
-            (set! gc-heap-initial 16777216)
-            (om-init! 67108864)
-            (if (= (st-load-kernel-items! nk) 0) (trap 9))
-            (st-kernel-loaded!)
-            (boot-image-save!)))
-      (set! st-compiler after)
-      ; l'image garde le seuil du chargement du noyau : réglage du test
-      (stjit-configure! stjit)
-      (set! stjit-emit (boot-int cfg 8))
-      (gc-configure! (boot-int cfg 4) (boot-int cfg 5) (boot-int cfg 6))
-      (opt-start! (boot-int cfg 7))
-      (let ((i 0))
-        (while (< i n)
-          (let ((s (boot-item (+ 1 (* 2 nk) i))))
-            (cond ((= (load u8 s) 76) (if (= (st-load! (+ s 1)) 0) (trap 9)))
-                  ((= (load u8 s) 82) (st-repl!))
-                  ((= (load u8 s) 71) (st-gui!))))
-          (set! i (+ i 1)))))))
-(stt-main!)
-";
+const DRIVER: &str = "(stt-main!)\n";
 
 pub struct StImage {
     heap_cells: u64,
@@ -272,14 +247,14 @@ impl StImage {
             items.push(k);
         }
         items.push(format!("L{load}").into_bytes());
-        let mut vm = self.compiled.vm(1 << 16).unwrap();
+        let mut vm = self.compiled.runtime_vm(1 << 16).unwrap();
         vm.set_boot_items(items);
         vm.set_kernel_object(vm::lang::bootobj::kernel_object());
         vm
     }
 
     fn raw_vm(&self, items: Vec<Vec<u8>>, save: bool) -> vm::Vm {
-        let mut vm = self.compiled.vm(1 << 16).unwrap();
+        let mut vm = self.compiled.runtime_vm(1 << 16).unwrap();
         vm.set_boot_items(items);
         vm.set_kernel_object(vm::lang::bootobj::kernel_object());
         vm.set_image(vm::vm::ImageConfig {

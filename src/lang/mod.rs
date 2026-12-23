@@ -9,8 +9,10 @@ pub mod debug;
 pub mod debugger;
 pub mod incremental;
 pub mod lexer;
+pub mod link;
 pub mod lint;
 pub mod macros;
+pub mod metadata;
 pub mod opt;
 pub mod reader;
 
@@ -114,6 +116,20 @@ impl Compiled {
         let mut vm = Vm::with_memory(self.code.clone(), self.memory_cells as usize + stack_cells)?;
         vm.set_debug_info(self.debug.encode());
         vm.set_code_service(Box::new(incremental::Service::new(self)));
+        vm.apply_jit_env();
+        Ok(vm)
+    }
+
+    /// Comme `vm`, pour le runtime Smalltalk : lié depuis l'objet, son service ne tient que les
+    /// métadonnées (`metadata::Service`, sans compilateur : étape 10i-2) ; sous `ST_BOOT_LINK=lisp`,
+    /// le service du compilateur Lisp.
+    pub fn runtime_vm(&self, stack_cells: usize) -> Result<Vm, VmError> {
+        if !bootobj::link_from_object() {
+            return self.vm(stack_cells);
+        }
+        let mut vm = Vm::with_memory(self.code.clone(), self.memory_cells as usize + stack_cells)?;
+        vm.set_debug_info(self.debug.encode());
+        vm.set_code_service(Box::new(metadata::Service::new(self)));
         vm.apply_jit_env();
         Ok(vm)
     }
@@ -243,11 +259,12 @@ pub fn compile_named(srcs: &[(&str, &str)], opts: &CompileOptions) -> Result<Com
 }
 
 /// Le runtime Smalltalk : lié depuis son objet de l'amorçage (`bootobj::runtime_object`) et le
-/// pilote, la dernière des sources ; sous `ST_BOOT_LINK=lisp`, depuis les sources Lisp (`st/*.lisp`
-/// et ce qui suit, `compile_runtime_from_lisp`).
+/// pilote, la dernière des sources, par le lieur (`link::link`, sans le compilateur Lisp : étape
+/// 10i-2) ; sous `ST_BOOT_LINK=lisp`, depuis les sources Lisp (`st/*.lisp` et ce qui suit,
+/// `compile_runtime_from_lisp`).
 pub fn compile_runtime(srcs: &[(&str, &str)], opts: &CompileOptions) -> Result<Compiled, LangError> {
     if let (true, Some(driver)) = (bootobj::link_from_object(), srcs.last()) {
-        return link_object(bootobj::runtime_object(), driver, opts);
+        return link::link(bootobj::runtime_object(), driver, opts);
     }
     compile_runtime_from_lisp(srcs, opts)
 }
@@ -259,7 +276,8 @@ pub fn compile_runtime_from_lisp(srcs: &[(&str, &str)], opts: &CompileOptions) -
     compile_named_with_boot(srcs, opts, bootobj::runtime_object())
 }
 
-/// Runtime lié depuis l'objet seul (étape 10h-6) : les formes de son en-tête
+/// Runtime lié depuis l'objet seul par le compilateur Lisp (étape 10h-6 ; oracle du lieur
+/// `link::link` jusqu'au retrait du compilateur, étape 10i-3) : les formes de son en-tête
 /// (`BootObject::runtime_forms`) puis le pilote `driver` (nom, texte), sans prélude ni sources Lisp
 /// du runtime ; toutes les fonctions viennent de l'objet.
 pub fn link_object(obj: &bootobj::BootObject, driver: &(&str, &str), opts: &CompileOptions) -> Result<Compiled, LangError> {

@@ -15639,6 +15639,40 @@ stjit-f''.
     self stEval: ''Smalltalk enableInterrupts. LowSpaceWatcher start''.
     ^self stEval: ''Desktop open''
   ]
+  "pilote des harnais (tests/common/mod.rs, jusque-là écrit en Lisp : étape 10i-2) : élément 0 =
+   « nk compilateur n seuil gc… opt voie » ; noyau chargé depuis l''objet (ou image reprise), puis
+   chaque élément L (texte à charger), R (boucle interactive) ou G (bureau)"
+  SysRtCli class >> testMain [
+    <lisp: ''stt-main!''>
+    | cfg nk after n stjit i s c |
+    cfg := Lisp call: ''boot-item'' with: 0.
+    nk := Lisp call: ''boot-int'' with: cfg with: 0.
+    after := Lisp call: ''boot-int'' with: cfg with: 1.
+    n := Lisp call: ''boot-int'' with: cfg with: 2.
+    stjit := Lisp call: ''boot-int'' with: cfg with: 3.
+    Lisp call: ''stjit-configure!'' with: stjit.
+    (self bootImageLoad) = 0 ifTrue: [
+      Lisp at: ''gc-heap-initial'' put: 16777216.
+      Lisp call: ''om-init!'' with: 67108864.
+      (Lisp call: ''st-load-kernel-items!'' with: nk) = 0 ifTrue: [Sys trap: 9].
+      Lisp call: ''st-kernel-loaded!''.
+      self bootImageSave].
+    Lisp at: ''st-compiler'' put: after.
+    "l''image garde le seuil du chargement du noyau : réglage du test"
+    Lisp call: ''stjit-configure!'' with: stjit.
+    Lisp at: ''stjit-emit'' put: (Lisp call: ''boot-int'' with: cfg with: 8).
+    Lisp call: ''gc-configure!'' with: (Lisp call: ''boot-int'' with: cfg with: 4) with: (Lisp call: ''boot-int'' with: cfg with: 5) with: (Lisp call: ''boot-int'' with: cfg with: 6).
+    Lisp call: ''opt-start!'' with: (Lisp call: ''boot-int'' with: cfg with: 7).
+    i := 0.
+    [i < n] whileTrue: [
+      s := Lisp call: ''boot-item'' with: (1 + (2 * nk)) + i.
+      c := Memory u8At: s.
+      c = 76 ifTrue: [(Lisp call: ''st-load!'' with: s + 1) = 0 ifTrue: [Sys trap: 9]].
+      c = 82 ifTrue: [Lisp call: ''st-repl!''].
+      c = 71 ifTrue: [Lisp call: ''st-gui!''].
+      i := i + 1].
+    ^0
+  ]
   SysRtCli class >> profileStart [
     <lisp: ''profile-start!''>
     <noinline>
