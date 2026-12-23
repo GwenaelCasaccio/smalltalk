@@ -62,6 +62,10 @@ Eval [
   Transcript showCr: 'kept: ' , (e steps select: [:l | l startsWith: 'kept']) asArray printString.
   (e steps select: [:l | l startsWith: 'moved']) asArray sort do: [:l | Transcript showCr: l].
   Transcript showCr: 'verified: ' , (ImageVerifier on: (ImageHeap read: '/res/b.stimage')) verify size printString.
+  "l'éditeur et l'image relue par le vérificateur (plusieurs Mo) rendus avant que l'import lise l'image
+   d'un bloc : sous le tas de 64 Mo du harnais, leurs restes fragmentaient l'ancien tas"
+  e := nil.
+  Smalltalk gcAtOnce.
   ImageLoader install: '/res/b.stimage' thenEvaluate: '
     #(#sumWaiting: #findWaiting: #ensureWaiting: #handlerWaiting: #versionWaiting:) do: [:sel |
       (ImgSems at: sel) signal.

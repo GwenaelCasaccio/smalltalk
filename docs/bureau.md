@@ -18,7 +18,6 @@ Sommaire :
 - [Discussion](#discussion)
 - [Objets (base)](#objets-base)
 - [Lisp (runtime)](#lisp-runtime)
-- [Mise au point Lisp](#mise-au-point-lisp)
 - [Conteneurs](#conteneurs)
 - [Galerie des composants](#galerie-des-composants)
 - [Limites générales](#limites-générales)
@@ -66,7 +65,6 @@ Le nom d'une keymap est celui de la classe de l'application (`#TextEditor`, `#Wo
 | O | Objets (base) |
 | Q | Optimiseur |
 | L | Lisp (runtime) |
-| M | Mise au point Lisp |
 | C | Conteneurs |
 | G | Galerie des composants (exemples de tous les composants) |
 | B | Assistant (tutoriels anglais) |
@@ -451,7 +449,7 @@ Le menu Nettoyage propose aussi « Purger les sessions anciennes… » (sessions
 
 À l'enregistrement d'un fichier `.st` (sauf un plan), ses types sont vérifiés en arrière-plan, sans le charger. Les lignes en cause sont marquées ⚠, et Alt-T ou le survol donnent le message.
 
-Entrée reprend l'indentation de la ligne précédente (Maj-Entrée ne le fait pas). Le menu de la fenêtre donne les numéros de ligne et l'entrée « Déboguer ce fichier Lisp » (voir [Mise au point Lisp](#mise-au-point-lisp)). Le titre porte `*` si le document est modifié ; la fermeture demande alors confirmation.
+Entrée reprend l'indentation de la ligne précédente (Maj-Entrée ne le fait pas). Le menu de la fenêtre donne les numéros de ligne. Le titre porte `*` si le document est modifié ; la fermeture demande alors confirmation.
 
 **Caractères** : le texte est en UTF-8. Les flèches et le retour arrière passent un caractère entier, accents combinants compris. Les caractères larges (chinois, japonais, coréen, emoji) occupent deux colonnes. Les accents combinants ne sont pas dessinés à part : `e` suivi de U+0301 s'affiche `e`.
 
@@ -596,55 +594,10 @@ Quand une fonction est redéfinie, tous ses appels passent par la nouvelle versi
 
 **Limites** :
 
-- On travaille sur le runtime **en marche** : une fonction cassée peut arrêter la session. Pour essayer, utiliser plutôt la [Mise au point Lisp](#mise-au-point-lisp) sur un programme à part.
+- On travaille sur le runtime **en marche** : une fonction cassée peut arrêter la session.
 - Une structure déjà déclarée ne peut pas être redéfinie.
 - La réserve de globales du runtime est limitée (1024 cellules).
 - Refusé dans un conteneur.
-
-## Mise au point Lisp
-
-**Présentation** : déboguer pas à pas un programme Lisp, isolé de la session. Il y a deux façons de le faire tourner :
-
-- **dans une VM imbriquée** : un conteneur Lisp, avec sa mémoire et son code ; rien n'est partagé avec la session ;
-- **dans un autre processus** : `lisp --debug-server`, le binaire `lisp` posé à côté de `st`.
-
-Le programme est compilé sans inlining (chaque fonction a ses points d'arrêt et son cadre), puis arrêté à sa première instruction.
-
-**Ouvrir** : menu (M). Ou bien, dans l'éditeur de texte, menu « Déboguer ce fichier Lisp » (texte de l'éditeur, VM imbriquée).
-
-**Utilisation de la liste des sessions** :
-
-| Touche | Action |
-|---|---|
-| n | nouvelle session sur un fichier, en VM imbriquée |
-| p | nouvelle session sur un fichier, dans un autre processus |
-| Entrée | ouvrir la fenêtre du débogueur (activée si elle est déjà ouverte) |
-| r | redémarrer (rouvre une session fermée) |
-| d / x | fermer / oublier la session |
-| g | relire l'état |
-
-**Utilisation de la fenêtre du débogueur** : elle montre le source avec la ligne en cours, la pile (choisir un cadre montre ses variables), les variables, la sortie et l'état.
-
-| Touche | Action |
-|---|---|
-| s | step : instruction suivante, en entrant dans les appels |
-| n | next : sans entrer dans les appels |
-| f | finish : jusqu'au retour de la fonction |
-| c | continue : jusqu'à un point d'arrêt ou la fin |
-| i | stepi : une instruction de la VM |
-| r | redémarrer depuis le début (points d'arrêt gardés) |
-| b | point d'arrêt sur la ligne du curseur |
-| a | point d'arrêt sur une fonction |
-
-Fermer la fenêtre garde la session : on la rouvre depuis la liste.
-
-**Limites** :
-
-- Chaque commande a un budget de 10 millions d'instructions ; au-delà, l'état est `budget` et `c` continue.
-- Après une erreur d'exécution, le programme reste inspectable mais ne repart que par `r`.
-- Pas de modification du code pendant la session : on modifie le fichier, puis on redémarre.
-- Le mode « autre processus » exige le binaire `lisp` à côté de `st`. En VM imbriquée, le tas et la pile du programme sont bornés.
-- Un fichier n'est lu qu'à l'ouverture de la session : un redémarrage ne le relit pas.
 
 ## Conteneurs
 

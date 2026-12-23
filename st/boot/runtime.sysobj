@@ -78344,7 +78344,7 @@ locals lim
  ret 1
 end
 module SysRtWorld
-source 45475
+source 45442
 SysModule subclass: SysRtWorld [
   SysRtWorld class >> stPutc: c [
     <lisp: 'st-putc'>
@@ -78456,7 +78456,7 @@ SysModule subclass: SysRtWorld [
   SysRtWorld class >> isVmwSealedDenied: n [
     <lisp: 'vmw-sealed-denied?'>
     n = 237 ifTrue: [^0].
-    ^(self isWorldSealedDenied: n) or: [(n = 245) or: [(n = 246) or: [(n >= 247 and: [n <= 249]) or: [n >= 267 and: [n <= 270]]]]]
+    ^(self isWorldSealedDenied: n) or: [(n = 245) or: [(n = 246) or: [n >= 267 and: [n <= 270]]]]
   ]
   SysRtWorld class >> vmwIdStr: id [
     <lisp: 'vmw-id-str!'>
@@ -80443,33 +80443,16 @@ locals
  pop
  line 112
  loadLocal -1
- push 247
- gte
- jf 8
- line 112
- loadLocal -1
- push 249
- lte
- jump 7
- label 8
- push 0
- label 7
- dup
- jt 6
- pop
- line 112
- loadLocal -1
  push 267
  gte
- jf 10
+ jf 7
  line 112
  loadLocal -1
  push 270
  lte
- jump 9
- label 10
+ jump 6
+ label 7
  push 0
- label 9
  label 6
  label 5
  label 4
@@ -143561,7 +143544,7 @@ locals
  ret 1
 end
 module SysRtMisc
-source 51428
+source 49669
 SysModule subclass: SysRtMisc [
   SysRtMisc class >> probeRecord: id a: a b: b c: c d: d [
     <lisp: 'probe-record!'>
@@ -144209,14 +144192,6 @@ SysModule subclass: SysRtMisc [
     self oopAtPut: r i: 1 v: (entry >= 0 ifTrue: [self lmWord: v] ifFalse: [Lisp call: 'st-string' with: (Lisp at: 'dbg-compile-message')]).
     ^self primReturn: argc v: r
   ]
-  SysRtMisc class >> lmDebug: argc n: n [
-    <lisp: 'lm-debug'>
-    | name id heap stack r |
-    n = 247 ifTrue: [(argc = 4 and: [(Lisp call: 'bytes-obj?' with: (self arg: argc i: 1)) and: [(Lisp call: 'bytes-obj?' with: (self arg: argc i: 2)) and: [(self isInt: (self arg: argc i: 3)) and: [(self isInt: (self arg: argc i: 4)) and: [((self intVal: (self arg: argc i: 3)) > 0) and: [(self intVal: (self arg: argc i: 4)) > 0]]]]]]) ifTrue: [name := SysRtBase strdup: (Lisp call: 'oop-cstr' with: (self arg: argc i: 2)). id := 0. heap := self intVal: (self arg: argc i: 3). stack := self intVal: (self arg: argc i: 4). id := Lisp call: 'dbg-session-open!' with: name with: (Lisp call: 'oop-cstr' with: (self arg: argc i: 1)) with: heap with: stack. id < 0 ifTrue: [Lisp call: 'gc-ensure!' with: (self lmStrBytes: (SysRtBase strlen: (Lisp at: 'dbg-compile-message'))). ^self primReturn: argc v: (Lisp call: 'st-string' with: (Lisp at: 'dbg-compile-message'))]. ^self primReturn: argc v: (self stInt: id)]. ^0].
-    n = 248 ifTrue: [(argc = 2 and: [(self isInt: (self arg: argc i: 1)) and: [Lisp call: 'bytes-obj?' with: (self arg: argc i: 2)]]) ifTrue: [r := Lisp call: 'dbg-session-command' with: (self intVal: (self arg: argc i: 1)) with: (Lisp call: 'oop-cstr' with: (self arg: argc i: 2)). r ifTrue: [Lisp call: 'gc-ensure!' with: (self lmStrBytes: (SysRtBase strlen: r)). ^self primReturn: argc v: (Lisp call: 'st-string' with: r)]. ^self primReturn: argc v: (Lisp at: 'st-nil')]. ^0].
-    n = 249 ifTrue: [(argc = 1 and: [self isInt: (self arg: argc i: 1)]) ifTrue: [^self primReturn: argc v: (self stBool: (Lisp call: 'dbg-session-close!' with: (self intVal: (self arg: argc i: 1))) = 0)]. ^0].
-    ^0
-  ]
   SysRtMisc class >> primSplitNul: argc [
     <lisp: 'prim-split-nul'>
     | rcv len k bytes at p a j s |
@@ -144296,7 +144271,7 @@ SysModule subclass: SysRtMisc [
     <lisp: 'run-prim8!'>
     <var: #r type: 'Oop'>
     | k r |
-    n caseOf: {[#(247 248 249)] -> [^self lmDebug: argc n: n]. [250] -> [^self primSplitNul: argc]. [251] -> [^self primStatFields: argc]. [246] -> [(argc = 3 and: [(Lisp call: 'bytes-obj?' with: (self arg: argc i: 1)) and: [(Lisp call: 'bytes-obj?' with: (self arg: argc i: 2)) and: [(self isInt: (self arg: argc i: 3)) and: [((self intVal: (self arg: argc i: 3)) >= 1) and: [Lisp call: 'dbg-load!']]]]]) ifTrue: [^self lmCompile: argc]. ^0]. [245] -> [k := self arg: argc i: 1. (argc = 2 and: [(self isInt: k) and: [Lisp call: 'dbg-load!']]) ifTrue: [r := self lmQuery: (self intVal: k) x: (self arg: argc i: 2). r ifTrue: [^self primReturn: argc v: r]. ^0]. ^0]} otherwise: [^(Lisp at: 'prim-unknown')]
+    n caseOf: {[250] -> [^self primSplitNul: argc]. [251] -> [^self primStatFields: argc]. [246] -> [(argc = 3 and: [(Lisp call: 'bytes-obj?' with: (self arg: argc i: 1)) and: [(Lisp call: 'bytes-obj?' with: (self arg: argc i: 2)) and: [(self isInt: (self arg: argc i: 3)) and: [((self intVal: (self arg: argc i: 3)) >= 1) and: [Lisp call: 'dbg-load!']]]]]) ifTrue: [^self lmCompile: argc]. ^0]. [245] -> [k := self arg: argc i: 1. (argc = 2 and: [(self isInt: k) and: [Lisp call: 'dbg-load!']]) ifTrue: [r := self lmQuery: (self intVal: k) x: (self arg: argc i: 2). r ifTrue: [^self primReturn: argc v: r]. ^0]. ^0]} otherwise: [^(Lisp at: 'prim-unknown')]
   ]
   SysRtMisc class >> methPrim: m [
     <inline>
@@ -151899,469 +151874,11 @@ locals s nm line name entry v r lmStrBytes:/n oopAtPut:i:v:/v oopAtPut:i:v:/p oo
  push 1
  ret 1
 end
-function lm-debug 2 648 655
-params argc n
-locals name id heap stack r lmStrBytes:/n primReturn:v:/v lmStrBytes:/n primReturn:v:/v primReturn:v:/v primReturn:v:/v stBool:/b
- alloc 12
- line 651
- loadLocal -1
- push 247
- eq
- jf 1
- line 651
- loadLocal -2
- push 4
- eq
- jf 3
- pushGlobal ip-ctx
- load
- pushGlobal ip-sp
- load
- loadLocal -2
- sub
- push 3
- add
- push 8
- mul
- add
- load
- call bytes-obj? 1
- jf 3
- pushGlobal ip-ctx
- load
- pushGlobal ip-sp
- load
- loadLocal -2
- push 1
- sub
- sub
- push 3
- add
- push 8
- mul
- add
- load
- call bytes-obj? 1
- jf 3
- pushGlobal ip-ctx
- load
- pushGlobal ip-sp
- load
- loadLocal -2
- push 2
- sub
- sub
- push 3
- add
- push 8
- mul
- add
- load
- push 1
- and
- jf 3
- pushGlobal ip-ctx
- load
- pushGlobal ip-sp
- load
- loadLocal -2
- push 3
- sub
- sub
- push 3
- add
- push 8
- mul
- add
- load
- push 1
- and
- jf 3
- pushGlobal ip-ctx
- load
- pushGlobal ip-sp
- load
- loadLocal -2
- push 2
- sub
- sub
- push 3
- add
- push 8
- mul
- add
- load
- push 1
- shr
- push 0
- gt
- jf 3
- pushGlobal ip-ctx
- load
- pushGlobal ip-sp
- load
- loadLocal -2
- push 3
- sub
- sub
- push 3
- add
- push 8
- mul
- add
- load
- push 1
- shr
- push 0
- gt
- jf 3
- line 651
- pushGlobal ip-ctx
- load
- pushGlobal ip-sp
- load
- loadLocal -2
- push 1
- sub
- sub
- push 3
- add
- push 8
- mul
- add
- load
- call oop-cstr 1
- call strdup 1
- storeLocal 0
- line 651
- push 0
- storeLocal 1
- line 651
- pushGlobal ip-ctx
- load
- pushGlobal ip-sp
- load
- loadLocal -2
- push 2
- sub
- sub
- push 3
- add
- push 8
- mul
- add
- load
- push 1
- shr
- storeLocal 2
- line 651
- pushGlobal ip-ctx
- load
- pushGlobal ip-sp
- load
- loadLocal -2
- push 3
- sub
- sub
- push 3
- add
- push 8
- mul
- add
- load
- push 1
- shr
- storeLocal 3
- line 651
- loadLocal 0
- pushGlobal ip-ctx
- load
- pushGlobal ip-sp
- load
- loadLocal -2
- sub
- push 3
- add
- push 8
- mul
- add
- load
- call oop-cstr 1
- loadLocal 2
- loadLocal 3
- call dbg-session-open! 4
- storeLocal 1
- line 651
- loadLocal 1
- push 0
- lt
- jf 5
- line 651
- pushGlobal dbg-compile-message
- load
- strLen
- storeLocal 5
- push 40
- loadLocal 5
- add
- call gc-ensure! 1
- pop
- line 651
- pushGlobal dbg-compile-message
- load
- call st-string 1
- storeLocal 6
- pushGlobal ip-sp
- pushGlobal ip-sp
- load
- loadLocal -2
- push 1
- add
- sub
- store
- loadLocal 6
- call SysRtMisc>>push: 1
- pop
- push 1
- ret 1
- label 5
- label 6
- line 651
- pushGlobal ip-sp
- pushGlobal ip-sp
- load
- loadLocal -2
- push 1
- add
- sub
- store
- loadLocal 1
- push 1
- shl
- push 1
- or
- call SysRtMisc>>push: 1
- pop
- push 1
- ret 1
- label 3
- label 4
- line 651
- push 0
- ret 1
- label 1
- label 2
- line 652
- loadLocal -1
- push 248
- eq
- jf 7
- line 652
- loadLocal -2
- push 2
- eq
- jf 9
- pushGlobal ip-ctx
- load
- pushGlobal ip-sp
- load
- loadLocal -2
- sub
- push 3
- add
- push 8
- mul
- add
- load
- push 1
- and
- jf 9
- pushGlobal ip-ctx
- load
- pushGlobal ip-sp
- load
- loadLocal -2
- push 1
- sub
- sub
- push 3
- add
- push 8
- mul
- add
- load
- call bytes-obj? 1
- jf 9
- line 652
- pushGlobal ip-ctx
- load
- pushGlobal ip-sp
- load
- loadLocal -2
- sub
- push 3
- add
- push 8
- mul
- add
- load
- push 1
- shr
- pushGlobal ip-ctx
- load
- pushGlobal ip-sp
- load
- loadLocal -2
- push 1
- sub
- sub
- push 3
- add
- push 8
- mul
- add
- load
- call oop-cstr 1
- call dbg-session-command 2
- storeLocal 4
- line 652
- loadLocal 4
- jf 11
- line 652
- loadLocal 4
- strLen
- storeLocal 7
- push 40
- loadLocal 7
- add
- call gc-ensure! 1
- pop
- line 652
- loadLocal 4
- call st-string 1
- storeLocal 8
- pushGlobal ip-sp
- pushGlobal ip-sp
- load
- loadLocal -2
- push 1
- add
- sub
- store
- loadLocal 8
- call SysRtMisc>>push: 1
- pop
- push 1
- ret 1
- label 11
- label 12
- line 652
- pushGlobal st-nil
- load
- storeLocal 9
- pushGlobal ip-sp
- pushGlobal ip-sp
- load
- loadLocal -2
- push 1
- add
- sub
- store
- loadLocal 9
- call SysRtMisc>>push: 1
- pop
- push 1
- ret 1
- label 9
- label 10
- line 652
- push 0
- ret 1
- label 7
- label 8
- line 653
- loadLocal -1
- push 249
- eq
- jf 13
- line 653
- loadLocal -2
- push 1
- eq
- jf 15
- pushGlobal ip-ctx
- load
- pushGlobal ip-sp
- load
- loadLocal -2
- sub
- push 3
- add
- push 8
- mul
- add
- load
- push 1
- and
- jf 15
- line 653
- pushGlobal ip-ctx
- load
- pushGlobal ip-sp
- load
- loadLocal -2
- sub
- push 3
- add
- push 8
- mul
- add
- load
- push 1
- shr
- call dbg-session-close! 1
- push 0
- eq
- storeLocal 11
- loadLocal 11
- jf 17
- pushGlobal st-true
- load
- jump 18
- label 17
- pushGlobal st-false
- load
- label 18
- storeLocal 10
- pushGlobal ip-sp
- pushGlobal ip-sp
- load
- loadLocal -2
- push 1
- add
- sub
- store
- loadLocal 10
- call SysRtMisc>>push: 1
- pop
- push 1
- ret 1
- label 15
- label 16
- line 653
- push 0
- ret 1
- label 13
- label 14
- line 654
- push 0
- ret 1
-end
-function prim-split-nul 1 656 679
+function prim-split-nul 1 648 671
 params argc
 locals rcv len k bytes at p a j s oopAtPut:i:v:/p
  alloc 10
- line 659
+ line 651
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -152377,31 +151894,31 @@ locals rcv len k bytes at p a j s oopAtPut:i:v:/p
  add
  load
  storeLocal 0
- line 660
+ line 652
  push 0
  storeLocal 1
- line 661
+ line 653
  push 0
  storeLocal 2
- line 662
+ line 654
  push 0
  storeLocal 3
- line 663
+ line 655
  push 0
  storeLocal 4
- line 664
+ line 656
  push 0
  storeLocal 5
- line 665
+ line 657
  loadLocal 0
  call bytes-obj? 1
  jt 1
- line 665
+ line 657
  push 0
  ret 1
  label 1
  label 2
- line 666
+ line 658
  loadLocal 0
  push 16
  add
@@ -152409,7 +151926,7 @@ locals rcv len k bytes at p a j s oopAtPut:i:v:/p
  push 8
  shr
  storeLocal 1
- line 667
+ line 659
  loadLocal 0
  push 24
  add
@@ -152423,18 +151940,18 @@ locals rcv len k bytes at p a j s oopAtPut:i:v:/p
  push 1
  memFind
  storeLocal 5
- line 668
+ line 660
  label 3
  loadLocal 5
  push 0
  gte
  jf 4
- line 668
+ line 660
  loadLocal 2
  push 1
  add
  storeLocal 2
- line 668
+ line 660
  loadLocal 3
  push 32
  add
@@ -152445,14 +151962,14 @@ locals rcv len k bytes at p a j s oopAtPut:i:v:/p
  and
  add
  storeLocal 3
- line 668
+ line 660
  loadLocal 4
  loadLocal 5
  add
  push 1
  add
  storeLocal 4
- line 668
+ line 660
  loadLocal 0
  push 24
  add
@@ -152468,7 +151985,7 @@ locals rcv len k bytes at p a j s oopAtPut:i:v:/p
  storeLocal 5
  jump 3
  label 4
- line 669
+ line 661
  push 64
  push 8
  loadLocal 2
@@ -152478,7 +151995,7 @@ locals rcv len k bytes at p a j s oopAtPut:i:v:/p
  add
  call gc-ensure! 1
  pop
- line 670
+ line 662
  call gc-free-bytes 0
  push 64
  push 8
@@ -152489,12 +152006,12 @@ locals rcv len k bytes at p a j s oopAtPut:i:v:/p
  add
  lt
  jf 5
- line 670
+ line 662
  push 0
  ret 1
  label 5
  label 6
- line 671
+ line 663
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -152510,26 +152027,26 @@ locals rcv len k bytes at p a j s oopAtPut:i:v:/p
  add
  load
  storeLocal 0
- line 672
+ line 664
  loadLocal 2
  call array-new 1
  storeLocal 6
- line 673
+ line 665
  push 0
  storeLocal 7
- line 674
+ line 666
  push 0
  storeLocal 8
- line 675
+ line 667
  push 0
  storeLocal 4
- line 676
+ line 668
  label 7
  loadLocal 7
  loadLocal 2
  lt
  jf 8
- line 676
+ line 668
  loadLocal 0
  push 24
  add
@@ -152543,14 +152060,14 @@ locals rcv len k bytes at p a j s oopAtPut:i:v:/p
  push 1
  memFind
  storeLocal 5
- line 676
+ line 668
  pushGlobal cls-string
  load
  push 1
  loadLocal 5
  call oop-alloc 3
  storeLocal 8
- line 676
+ line 668
  loadLocal 8
  push 24
  add
@@ -152561,7 +152078,7 @@ locals rcv len k bytes at p a j s oopAtPut:i:v:/p
  add
  loadLocal 5
  memCopy
- line 676
+ line 668
  push 0
  storeLocal 9
  loadLocal 6
@@ -152580,21 +152097,21 @@ locals rcv len k bytes at p a j s oopAtPut:i:v:/p
  loadLocal 8
  call wb-at! 3
  pop
- line 676
+ line 668
  loadLocal 4
  loadLocal 5
  add
  push 1
  add
  storeLocal 4
- line 676
+ line 668
  loadLocal 7
  push 1
  add
  storeLocal 7
  jump 7
  label 8
- line 677
+ line 669
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -152606,36 +152123,36 @@ locals rcv len k bytes at p a j s oopAtPut:i:v:/p
  loadLocal 6
  call SysRtMisc>>push: 1
  pop
- line 678
+ line 670
  push 1
  ret 1
 end
-function stat-number 2 680 688
+function stat-number 2 672 680
 params p n
 locals v i c
  alloc 3
- line 683
+ line 675
  push 0
  storeLocal 0
- line 684
+ line 676
  push 0
  storeLocal 1
- line 685
+ line 677
  push 0
  storeLocal 2
- line 686
+ line 678
  label 1
  loadLocal 1
  loadLocal -1
  lt
  jf 2
- line 686
+ line 678
  loadLocal -2
  loadLocal 1
  add
  load8
  storeLocal 2
- line 686
+ line 678
  loadLocal 2
  push 48
  gte
@@ -152648,7 +152165,7 @@ locals v i c
  push 100000000000000000
  lt
  jf 3
- line 686
+ line 678
  loadLocal 0
  push 10
  mul
@@ -152659,22 +152176,22 @@ locals v i c
  storeLocal 0
  label 3
  label 4
- line 686
+ line 678
  loadLocal 1
  push 1
  add
  storeLocal 1
  jump 1
  label 2
- line 687
+ line 679
  loadLocal 0
  ret 1
 end
-function prim-stat-fields 1 689 721
+function prim-stat-fields 1 681 713
 params argc
 locals rcv off named len at k nf p bytes a b oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/i oopAtPut:i:v:/v stInt:/n oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p
  alloc 23
- line 692
+ line 684
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -152690,7 +152207,7 @@ locals rcv off named len at k nf p bytes a b oopAtPut:i:v:/v oopAtPut:i:v:/p oop
  add
  load
  storeLocal 0
- line 693
+ line 685
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -152704,7 +152221,7 @@ locals rcv off named len at k nf p bytes a b oopAtPut:i:v:/v oopAtPut:i:v:/p oop
  add
  load
  storeLocal 1
- line 694
+ line 686
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -152723,25 +152240,25 @@ locals rcv off named len at k nf p bytes a b oopAtPut:i:v:/v oopAtPut:i:v:/p oop
  load
  eq
  storeLocal 2
- line 695
+ line 687
  push 0
  storeLocal 3
- line 696
+ line 688
  push 0
  storeLocal 4
- line 697
+ line 689
  push 0
  storeLocal 5
- line 698
+ line 690
  push 0
  storeLocal 6
- line 699
+ line 691
  push 0
  storeLocal 7
- line 700
+ line 692
  push 0
  storeLocal 8
- line 701
+ line 693
  loadLocal 0
  call bytes-obj? 1
  jf 3
@@ -152750,12 +152267,12 @@ locals rcv off named len at k nf p bytes a b oopAtPut:i:v:/v oopAtPut:i:v:/p oop
  and
  jt 1
  label 3
- line 701
+ line 693
  push 0
  ret 1
  label 1
  label 2
- line 702
+ line 694
  loadLocal 0
  push 16
  add
@@ -152763,14 +152280,14 @@ locals rcv off named len at k nf p bytes a b oopAtPut:i:v:/v oopAtPut:i:v:/p oop
  push 8
  shr
  storeLocal 3
- line 703
+ line 695
  loadLocal 1
  push 1
  shr
  push 1
  sub
  storeLocal 4
- line 704
+ line 696
  loadLocal 4
  push 0
  lt
@@ -152780,29 +152297,29 @@ locals rcv off named len at k nf p bytes a b oopAtPut:i:v:/v oopAtPut:i:v:/p oop
  gt
  jf 4
  label 6
- line 704
+ line 696
  push 0
  ret 1
  label 4
  label 5
- line 705
+ line 697
  loadLocal 2
  jf 7
- line 705
+ line 697
  push 9
  jump 8
  label 7
- line 705
+ line 697
  push 8
  label 8
  storeLocal 6
- line 706
+ line 698
  label 9
  loadLocal 5
  loadLocal 6
  lt
  jf 10
- line 706
+ line 698
  loadLocal 0
  push 24
  add
@@ -152816,17 +152333,17 @@ locals rcv off named len at k nf p bytes a b oopAtPut:i:v:/v oopAtPut:i:v:/p oop
  push 1
  memFind
  storeLocal 7
- line 706
+ line 698
  loadLocal 7
  push 0
  lt
  jf 11
- line 706
+ line 698
  push 0
  ret 1
  label 11
  label 12
- line 706
+ line 698
  pushGlobal stat-at
  load
  loadLocal 5
@@ -152835,7 +152352,7 @@ locals rcv off named len at k nf p bytes a b oopAtPut:i:v:/v oopAtPut:i:v:/p oop
  add
  loadLocal 4
  store
- line 706
+ line 698
  pushGlobal stat-len
  load
  loadLocal 5
@@ -152844,21 +152361,21 @@ locals rcv off named len at k nf p bytes a b oopAtPut:i:v:/v oopAtPut:i:v:/p oop
  add
  loadLocal 7
  store
- line 706
+ line 698
  loadLocal 4
  loadLocal 7
  add
  push 1
  add
  storeLocal 4
- line 706
+ line 698
  loadLocal 5
  push 1
  add
  storeLocal 5
  jump 9
  label 10
- line 707
+ line 699
  push 256
  pushGlobal stat-len
  load
@@ -152885,21 +152402,21 @@ locals rcv off named len at k nf p bytes a b oopAtPut:i:v:/v oopAtPut:i:v:/p oop
  load
  add
  storeLocal 8
- line 708
+ line 700
  loadLocal 8
  call gc-ensure! 1
  pop
- line 709
+ line 701
  call gc-free-bytes 0
  loadLocal 8
  lt
  jf 13
- line 709
+ line 701
  push 0
  ret 1
  label 13
  label 14
- line 710
+ line 702
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -152915,25 +152432,25 @@ locals rcv off named len at k nf p bytes a b oopAtPut:i:v:/v oopAtPut:i:v:/p oop
  add
  load
  storeLocal 0
- line 711
+ line 703
  push 10
  call array-new 1
  storeLocal 9
- line 712
+ line 704
  loadLocal 2
  jf 15
- line 712
+ line 704
  push 1
  jump 16
  label 15
- line 712
+ line 704
  push 0
  label 16
  storeLocal 10
- line 713
+ line 705
  loadLocal 2
  jf 17
- line 713
+ line 705
  loadLocal 0
  push 0
  call prim-stat-string 2
@@ -152954,16 +152471,16 @@ locals rcv off named len at k nf p bytes a b oopAtPut:i:v:/v oopAtPut:i:v:/p oop
  pop
  label 17
  label 18
- line 714
+ line 706
  push 0
  storeLocal 5
- line 715
+ line 707
  label 19
  loadLocal 5
  push 6
  lt
  jf 20
- line 715
+ line 707
  loadLocal 5
  push 1
  add
@@ -153016,14 +152533,14 @@ locals rcv off named len at k nf p bytes a b oopAtPut:i:v:/v oopAtPut:i:v:/p oop
  loadLocal 14
  call wb-at! 3
  pop
- line 715
+ line 707
  loadLocal 5
  push 1
  add
  storeLocal 5
  jump 19
  label 20
- line 716
+ line 708
  loadLocal 0
  loadLocal 10
  push 6
@@ -153044,7 +152561,7 @@ locals rcv off named len at k nf p bytes a b oopAtPut:i:v:/v oopAtPut:i:v:/p oop
  loadLocal 17
  call wb-at! 3
  pop
- line 717
+ line 709
  pushGlobal stat-len
  load
  loadLocal 10
@@ -153057,7 +152574,7 @@ locals rcv off named len at k nf p bytes a b oopAtPut:i:v:/v oopAtPut:i:v:/p oop
  push 0
  gt
  jf 21
- line 717
+ line 709
  loadLocal 0
  loadLocal 10
  push 7
@@ -153080,7 +152597,7 @@ locals rcv off named len at k nf p bytes a b oopAtPut:i:v:/v oopAtPut:i:v:/p oop
  pop
  label 21
  label 22
- line 718
+ line 710
  loadLocal 4
  push 1
  add
@@ -153103,7 +152620,7 @@ locals rcv off named len at k nf p bytes a b oopAtPut:i:v:/v oopAtPut:i:v:/p oop
  loadLocal 21
  call wb-at! 3
  pop
- line 719
+ line 711
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -153115,15 +152632,15 @@ locals rcv off named len at k nf p bytes a b oopAtPut:i:v:/v oopAtPut:i:v:/p oop
  loadLocal 9
  call SysRtMisc>>push: 1
  pop
- line 720
+ line 712
  push 1
  ret 1
 end
-function prim-stat-string 2 722 730
+function prim-stat-string 2 714 722
 params rcv k
 locals s
  alloc 1
- line 727
+ line 719
  pushGlobal cls-string
  load
  push 1
@@ -153136,7 +152653,7 @@ locals s
  load
  call oop-alloc 3
  storeLocal 0
- line 728
+ line 720
  loadLocal 0
  push 24
  add
@@ -153159,296 +152676,290 @@ locals s
  add
  load
  memCopy
- line 729
+ line 721
  loadLocal 0
  ret 1
 end
-function run-prim8! 2 731 736
+function run-prim8! 2 723 728
 params n argc
 locals k r
  alloc 2
- line 735
+ line 727
  loadLocal -2
  jumpTable 252
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 7
- jump 5
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
+ jump 6
  jump 4
- jump 1
- jump 1
+ jump 3
+ jump 6
+ jump 6
+ jump 6
  jump 1
  jump 2
- jump 3
- label 7
- line 735
+ label 6
+ line 727
  pushGlobal prim-unknown
  load
  ret 1
  label 1
- line 735
- loadLocal -1
- loadLocal -2
- call lm-debug 2
- ret 1
- label 2
- line 735
+ line 727
  loadLocal -1
  call prim-split-nul 1
  ret 1
- label 3
- line 735
+ label 2
+ line 727
  loadLocal -1
  call prim-stat-fields 1
  ret 1
- label 4
- line 735
+ label 3
+ line 727
  loadLocal -1
  push 3
  eq
- jf 8
+ jf 7
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -153462,7 +152973,7 @@ locals k r
  add
  load
  call bytes-obj? 1
- jf 8
+ jf 7
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -153478,7 +152989,7 @@ locals k r
  add
  load
  call bytes-obj? 1
- jf 8
+ jf 7
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -153495,7 +153006,7 @@ locals k r
  load
  push 1
  and
- jf 8
+ jf 7
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -153514,20 +153025,20 @@ locals k r
  shr
  push 1
  gte
- jf 8
+ jf 7
  call dbg-load! 0
- jf 8
- line 735
+ jf 7
+ line 727
  loadLocal -1
  call lm-compile 1
  ret 1
+ label 7
  label 8
- label 9
- line 735
+ line 727
  push 0
  ret 1
- label 5
- line 735
+ label 4
+ line 727
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -153541,18 +153052,18 @@ locals k r
  add
  load
  storeLocal 0
- line 735
+ line 727
  loadLocal -1
  push 2
  eq
- jf 10
+ jf 9
  loadLocal 0
  push 1
  and
- jf 10
+ jf 9
  call dbg-load! 0
- jf 10
- line 735
+ jf 9
+ line 727
  loadLocal 0
  push 1
  shr
@@ -153572,10 +153083,10 @@ locals k r
  load
  call lm-query 2
  storeLocal 1
- line 735
+ line 727
  loadLocal 1
- jf 12
- line 735
+ jf 11
+ line 727
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -153589,24 +153100,24 @@ locals k r
  pop
  push 1
  ret 1
- label 12
- label 13
- line 735
- push 0
- ret 1
- label 10
  label 11
- line 735
+ label 12
+ line 727
  push 0
  ret 1
- label 6
+ label 9
+ label 10
+ line 727
+ push 0
+ ret 1
+ label 5
  push 0
  ret 1
 end
-function SysRtMisc>>methPrim: 1 737 741
+function SysRtMisc>>methPrim: 1 729 733
 params m
 locals
- line 740
+ line 732
  loadLocal -1
  push 80
  add
@@ -153615,16 +153126,16 @@ locals
  shr
  ret 1
 end
-function SysRtMisc>>isFrozen: 1 742 746
+function SysRtMisc>>isFrozen: 1 734 738
 params o
 locals
- line 745
+ line 737
  loadLocal -1
  push 3
  and
  not
  jf 2
- line 745
+ line 737
  loadLocal -1
  push 16
  add
@@ -153637,30 +153148,30 @@ locals
  label 1
  ret 1
 end
-function SysRtMisc>>methCode: 1 747 752
+function SysRtMisc>>methCode: 1 739 744
 params m
 locals
- line 751
+ line 743
  loadLocal -1
  push 56
  add
  load
  ret 1
 end
-function SysRtMisc>>methOwner: 1 753 758
+function SysRtMisc>>methOwner: 1 745 750
 params m
 locals
- line 757
+ line 749
  loadLocal -1
  push 72
  add
  load
  ret 1
 end
-function SysRtMisc>>argSlot:i: 2 759 762
+function SysRtMisc>>argSlot:i: 2 751 754
 params argc i
 locals
- line 761
+ line 753
  pushGlobal ip-sp
  load
  loadLocal -2
@@ -153671,10 +153182,10 @@ locals
  sub
  ret 1
 end
-function SysRtMisc>>push: 1 763 767
+function SysRtMisc>>push: 1 755 759
 params v
 locals
- line 765
+ line 757
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -153686,7 +153197,7 @@ locals
  add
  loadLocal -1
  store
- line 766
+ line 758
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -153696,10 +153207,10 @@ locals
  push 0
  ret 1
 end
-function SysRtMisc>>barrier: 1 768 772
+function SysRtMisc>>barrier: 1 760 764
 params o
 locals
- line 771
+ line 763
  loadLocal -1
  push 16
  add
@@ -153707,20 +153218,20 @@ locals
  push 72
  and
  jf 1
- line 771
+ line 763
  loadLocal -1
  call barrier-hit! 1
  jump 2
  label 1
- line 771
+ line 763
  push 0
  label 2
  ret 1
 end
-function SysRtMisc>>oopSize: 1 773 777
+function SysRtMisc>>oopSize: 1 765 769
 params o
 locals
- line 776
+ line 768
  loadLocal -1
  push 16
  add
@@ -153729,10 +153240,10 @@ locals
  shr
  ret 1
 end
-function SysRtMisc>>methNargs: 1 778 782
+function SysRtMisc>>methNargs: 1 770 774
 params m
 locals
- line 781
+ line 773
  loadLocal -1
  push 24
  add
@@ -153741,10 +153252,10 @@ locals
  shr
  ret 1
 end
-function SysRtMisc>>methNtemps: 1 783 787
+function SysRtMisc>>methNtemps: 1 775 779
 params m
 locals
- line 786
+ line 778
  loadLocal -1
  push 32
  add
@@ -153753,22 +153264,22 @@ locals
  shr
  ret 1
 end
-function SysRtMisc>>isYoung: 1 788 792
+function SysRtMisc>>isYoung: 1 780 784
 params v
 locals
- line 791
+ line 783
  loadLocal -1
  pushGlobal nur-lo
  load
  gte
  jf 2
- line 791
+ line 783
  loadLocal -1
  pushGlobal nur-hi
  load
  lt
  jf 4
- line 791
+ line 783
  loadLocal -1
  push 3
  and
@@ -153783,44 +153294,44 @@ locals
  label 1
  ret 1
 end
-function SysRtMisc>>oopClass: 1 793 798
+function SysRtMisc>>oopClass: 1 785 790
 params o
 locals
- line 797
+ line 789
  loadLocal -1
  push 3
  and
  push 0
  eq
  jf 1
- line 797
+ line 789
  loadLocal -1
  load
  jump 2
  label 1
- line 797
+ line 789
  loadLocal -1
  push 1
  and
  push 1
  eq
  jf 3
- line 797
+ line 789
  pushGlobal cls-smallint
  load
  jump 4
  label 3
- line 797
+ line 789
  pushGlobal cls-smallfloat
  load
  label 4
  label 2
  ret 1
 end
-function SysRtMisc>>oopByteAtPut:i:v: 3 799 803
+function SysRtMisc>>oopByteAtPut:i:v: 3 791 795
 params o i v
 locals
- line 802
+ line 794
  loadLocal -3
  push 24
  add
@@ -153831,10 +153342,10 @@ locals
  push 0
  ret 1
 end
-function SysRtMisc>>methStack: 1 804 808
+function SysRtMisc>>methStack: 1 796 800
 params m
 locals
- line 807
+ line 799
  loadLocal -1
  push 40
  add
@@ -153843,10 +153354,10 @@ locals
  shr
  ret 1
 end
-function SysRtMisc>>isFitsInt: 1 809 812
+function SysRtMisc>>isFitsInt: 1 801 804
 params r
 locals
- line 811
+ line 803
  loadLocal -1
  push 1
  shl
@@ -153856,19 +153367,19 @@ locals
  eq
  ret 1
 end
-function SysRtMisc>>isImm: 1 813 817
+function SysRtMisc>>isImm: 1 805 809
 params o
 locals
- line 816
+ line 808
  loadLocal -1
  push 3
  and
  ret 1
 end
-function SysRtMisc>>oopFmt: 1 818 822
+function SysRtMisc>>oopFmt: 1 810 814
 params o
 locals
- line 821
+ line 813
  loadLocal -1
  push 16
  add
@@ -153877,10 +153388,10 @@ locals
  and
  ret 1
 end
-function SysRtMisc>>oopAt:i: 2 823 828
+function SysRtMisc>>oopAt:i: 2 815 820
 params o i
 locals
- line 827
+ line 819
  loadLocal -2
  loadLocal -1
  push 3
@@ -153891,21 +153402,21 @@ locals
  load
  ret 1
 end
-function SysRtMisc>>methLits: 1 829 834
+function SysRtMisc>>methLits: 1 821 826
 params m
 locals
- line 833
+ line 825
  loadLocal -1
  push 48
  add
  load
  ret 1
 end
-function SysRtMisc>>oopAtPut:i:v: 3 835 844
+function SysRtMisc>>oopAtPut:i:v: 3 827 836
 params o i v
 locals p
  alloc 1
- line 841
+ line 833
  loadLocal -3
  push 24
  push 8
@@ -153914,74 +153425,74 @@ locals p
  add
  add
  storeLocal 0
- line 842
+ line 834
  loadLocal 0
  loadLocal -1
  store
- line 843
+ line 835
  loadLocal -3
  loadLocal 0
  loadLocal -1
  call wb-at! 3
  ret 1
 end
-function SysRtMisc>>fwd: 1 845 850
+function SysRtMisc>>fwd: 1 837 842
 params v
 locals
- line 849
+ line 841
  pushGlobal fwd-live
  load
  jf 1
- line 849
+ line 841
  loadLocal -1
  call fwd-chase 1
  jump 2
  label 1
- line 849
+ line 841
  loadLocal -1
  label 2
  ret 1
 end
-function SysRtMisc>>stBool: 1 851 855
+function SysRtMisc>>stBool: 1 843 847
 params b
 locals
- line 854
+ line 846
  loadLocal -1
  jf 1
- line 854
+ line 846
  pushGlobal st-true
  load
  jump 2
  label 1
- line 854
+ line 846
  pushGlobal st-false
  load
  label 2
  ret 1
 end
-function SysRtMisc>>isPtr: 1 856 860
+function SysRtMisc>>isPtr: 1 848 852
 params o
 locals
- line 859
+ line 851
  loadLocal -1
  push 3
  and
  not
  ret 1
 end
-function SysRtMisc>>isInt: 1 861 865
+function SysRtMisc>>isInt: 1 853 857
 params o
 locals
- line 864
+ line 856
  loadLocal -1
  push 1
  and
  ret 1
 end
-function SysRtMisc>>oopByteAt:i: 2 866 870
+function SysRtMisc>>oopByteAt:i: 2 858 862
 params o i
 locals
- line 869
+ line 861
  loadLocal -2
  push 24
  add
@@ -153990,10 +153501,10 @@ locals
  load8
  ret 1
 end
-function SysRtMisc>>ctxAtPut:i:v: 3 871 877
+function SysRtMisc>>ctxAtPut:i:v: 3 863 869
 params o i v
 locals
- line 876
+ line 868
  loadLocal -3
  loadLocal -2
  push 3
@@ -154006,43 +153517,43 @@ locals
  push 0
  ret 1
 end
-function SysRtMisc>>methSel: 1 878 883
+function SysRtMisc>>methSel: 1 870 875
 params m
 locals
- line 882
+ line 874
  loadLocal -1
  push 64
  add
  load
  ret 1
 end
-function SysRtMisc>>max:b: 2 884 887
+function SysRtMisc>>max:b: 2 876 879
 params a b
 locals
- line 886
+ line 878
  loadLocal -2
  loadLocal -1
  gt
  jf 1
- line 886
+ line 878
  loadLocal -2
  jump 2
  label 1
- line 886
+ line 878
  loadLocal -1
  label 2
  ret 1
 end
-function SysRtMisc>>isFwdReplaced: 1 888 892
+function SysRtMisc>>isFwdReplaced: 1 880 884
 params v
 locals
- line 891
+ line 883
  loadLocal -1
  push 3
  and
  not
  jf 2
- line 891
+ line 883
  loadLocal -1
  push 16
  add
@@ -154055,19 +153566,19 @@ locals
  label 1
  ret 1
 end
-function SysRtMisc>>intVal: 1 893 897
+function SysRtMisc>>intVal: 1 885 889
 params o
 locals
- line 896
+ line 888
  loadLocal -1
  push 1
  shr
  ret 1
 end
-function SysRtMisc>>arg:i: 2 898 902
+function SysRtMisc>>arg:i: 2 890 894
 params argc i
 locals
- line 901
+ line 893
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -154086,27 +153597,27 @@ locals
  load
  ret 1
 end
-function SysRtMisc>>min:b: 2 903 906
+function SysRtMisc>>min:b: 2 895 898
 params a b
 locals
- line 905
+ line 897
  loadLocal -2
  loadLocal -1
  lt
  jf 1
- line 905
+ line 897
  loadLocal -2
  jump 2
  label 1
- line 905
+ line 897
  loadLocal -1
  label 2
  ret 1
 end
-function SysRtMisc>>isFloat: 1 907 911
+function SysRtMisc>>isFloat: 1 899 903
 params o
 locals
- line 910
+ line 902
  loadLocal -1
  push 7
  and
@@ -154114,10 +153625,10 @@ locals
  eq
  ret 1
 end
-function SysRtMisc>>stInt: 1 912 916
+function SysRtMisc>>stInt: 1 904 908
 params n
 locals
- line 915
+ line 907
  loadLocal -1
  push 1
  shl
@@ -154125,10 +153636,10 @@ locals
  or
  ret 1
 end
-function SysRtMisc>>primReturn:v: 2 917 923
+function SysRtMisc>>primReturn:v: 2 909 915
 params argc v
 locals
- line 920
+ line 912
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -154137,11 +153648,11 @@ locals
  add
  sub
  store
- line 921
+ line 913
  loadLocal -1
  call SysRtMisc>>push: 1
  pop
- line 922
+ line 914
  push 1
  ret 1
 end

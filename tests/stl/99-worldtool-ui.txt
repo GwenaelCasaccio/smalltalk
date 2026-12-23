@@ -29,26 +29,3 @@ false
 '#hote'
 0
 false
-'Mise au point Lisp'
-'/prog.lisp'
-'VM imbriquée'
-'Débogueur Lisp : /prog.lisp'
-'halt'
-OrderedCollection ('9' '16' )
-false
-nil
-'Débogueur Lisp : /prog.lisp'
-true
-'Redémarrée'
-'start · main:2'
-true
-'fermée'
-false
-true
-false
-true
-true
-'Débogueur Lisp : Sans titre'
-'ready · main:1'
-OrderedCollection ('3' )
-'Erreur : Sans titre:1:8: unknown variable `nope`'

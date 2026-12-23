@@ -193,8 +193,6 @@ TypeDeclarations subclass: PrimitiveTypes [
   ]
   tools: env [
     env classSide: 'LispEnvironment' sigs: #('primQuery: Integer with: any -> any' 'primCompile: String name: String line: Integer -> any').
-    env classSide: 'LispLocalDebuggee' sigs: #('primOpen: String name: String heap: Integer stack: Integer -> any'
-      'primCommand: Integer text: String -> String | nil' 'primClose: Integer -> Boolean')
   ]
 ]
 

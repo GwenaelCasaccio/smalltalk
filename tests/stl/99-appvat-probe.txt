@@ -20,7 +20,6 @@ Isolation des applications — ok
 Joindre une session partagée — ok
 Lisp (runtime) — LispError : Lisp metadata unavailable
     prim 245 ×1  LispEnvironment class>>primQuery:with:
-Mise au point Lisp — ok
 Multicœur — ok
     fs (95 nil )
 Navigateur de classes — ok

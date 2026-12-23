@@ -86,7 +86,6 @@ Application subclass: TextEditor [
     (a name: #openFile label: 'Ouvrir…' do: [:e | e open]) category: 'Fichier'.
     (a name: #save label: 'Enregistrer' do: [:e | e save]) category: 'Fichier'.
     (a name: #saveAs label: 'Enregistrer sous…' do: [:e | e saveAs]) category: 'Fichier'.
-    (a name: #debugLisp label: 'Déboguer ce fichier Lisp' do: [:e | e debugLisp]) category: 'Fichier'.
     (a name: #undo label: 'Annuler' do: [:e | e view undo]) category: 'Édition'; shortcutText: 'Ctrl-Z'.
     (a name: #redo label: 'Rétablir' do: [:e | e view redo]) category: 'Édition'; shortcutText: 'Ctrl-Y'.
     (a name: #find label: 'Rechercher…' do: [:e | e find]) category: 'Édition'.

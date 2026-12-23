@@ -195,7 +195,7 @@ fn boot(cols: u32, rows: u32, mode: u32, heap_mb: u32, image: Option<Vec<u8>>) -
     // après le noyau, comme la CLI : globales du système, puis extensions (aucune ici)
     let late = [
         format!(
-            "Smalltalk at: #StExecutable put: {}.\nSmalltalk at: #KernelDirectory put: nil.\nSmalltalk at: #LispExecutable put: nil.\n",
+            "Smalltalk at: #StExecutable put: {}.\nSmalltalk at: #KernelDirectory put: nil.\n",
             st_string("st-web")
         ),
         "Smalltalk at: #ExtensionFiles put: {}.\nSmalltalk at: #LispExtensionFiles put: {}.\n".to_string(),

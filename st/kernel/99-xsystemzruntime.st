@@ -6761,7 +6761,7 @@ Object subclass: SysRuntime [
   SysRtWorld class >> isVmwSealedDenied: n [
     <lisp: ''vmw-sealed-denied?''>
     n = 237 ifTrue: [^0].
-    ^(self isWorldSealedDenied: n) or: [(n = 245) or: [(n = 246) or: [(n >= 247 and: [n <= 249]) or: [n >= 267 and: [n <= 270]]]]]
+    ^(self isWorldSealedDenied: n) or: [(n = 245) or: [(n = 246) or: [n >= 267 and: [n <= 270]]]]
   ]
   SysRtWorld class >> vmwIdStr: id [
     <lisp: ''vmw-id-str!''>
@@ -12914,14 +12914,6 @@ stjit-f''.
     self oopAtPut: r i: 1 v: (entry >= 0 ifTrue: [self lmWord: v] ifFalse: [Lisp call: ''st-string'' with: (Lisp at: ''dbg-compile-message'')]).
     ^self primReturn: argc v: r
   ]
-  SysRtMisc class >> lmDebug: argc n: n [
-    <lisp: ''lm-debug''>
-    | name id heap stack r |
-    n = 247 ifTrue: [(argc = 4 and: [(Lisp call: ''bytes-obj?'' with: (self arg: argc i: 1)) and: [(Lisp call: ''bytes-obj?'' with: (self arg: argc i: 2)) and: [(self isInt: (self arg: argc i: 3)) and: [(self isInt: (self arg: argc i: 4)) and: [((self intVal: (self arg: argc i: 3)) > 0) and: [(self intVal: (self arg: argc i: 4)) > 0]]]]]]) ifTrue: [name := SysRtBase strdup: (Lisp call: ''oop-cstr'' with: (self arg: argc i: 2)). id := 0. heap := self intVal: (self arg: argc i: 3). stack := self intVal: (self arg: argc i: 4). id := Lisp call: ''dbg-session-open!'' with: name with: (Lisp call: ''oop-cstr'' with: (self arg: argc i: 1)) with: heap with: stack. id < 0 ifTrue: [Lisp call: ''gc-ensure!'' with: (self lmStrBytes: (SysRtBase strlen: (Lisp at: ''dbg-compile-message''))). ^self primReturn: argc v: (Lisp call: ''st-string'' with: (Lisp at: ''dbg-compile-message''))]. ^self primReturn: argc v: (self stInt: id)]. ^0].
-    n = 248 ifTrue: [(argc = 2 and: [(self isInt: (self arg: argc i: 1)) and: [Lisp call: ''bytes-obj?'' with: (self arg: argc i: 2)]]) ifTrue: [r := Lisp call: ''dbg-session-command'' with: (self intVal: (self arg: argc i: 1)) with: (Lisp call: ''oop-cstr'' with: (self arg: argc i: 2)). r ifTrue: [Lisp call: ''gc-ensure!'' with: (self lmStrBytes: (SysRtBase strlen: r)). ^self primReturn: argc v: (Lisp call: ''st-string'' with: r)]. ^self primReturn: argc v: (Lisp at: ''st-nil'')]. ^0].
-    n = 249 ifTrue: [(argc = 1 and: [self isInt: (self arg: argc i: 1)]) ifTrue: [^self primReturn: argc v: (self stBool: (Lisp call: ''dbg-session-close!'' with: (self intVal: (self arg: argc i: 1))) = 0)]. ^0].
-    ^0
-  ]
   SysRtMisc class >> primSplitNul: argc [
     <lisp: ''prim-split-nul''>
     | rcv len k bytes at p a j s |
@@ -13001,7 +12993,7 @@ stjit-f''.
     <lisp: ''run-prim8!''>
     <var: #r type: ''Oop''>
     | k r |
-    n caseOf: {[#(247 248 249)] -> [^self lmDebug: argc n: n]. [250] -> [^self primSplitNul: argc]. [251] -> [^self primStatFields: argc]. [246] -> [(argc = 3 and: [(Lisp call: ''bytes-obj?'' with: (self arg: argc i: 1)) and: [(Lisp call: ''bytes-obj?'' with: (self arg: argc i: 2)) and: [(self isInt: (self arg: argc i: 3)) and: [((self intVal: (self arg: argc i: 3)) >= 1) and: [Lisp call: ''dbg-load!'']]]]]) ifTrue: [^self lmCompile: argc]. ^0]. [245] -> [k := self arg: argc i: 1. (argc = 2 and: [(self isInt: k) and: [Lisp call: ''dbg-load!'']]) ifTrue: [r := self lmQuery: (self intVal: k) x: (self arg: argc i: 2). r ifTrue: [^self primReturn: argc v: r]. ^0]. ^0]} otherwise: [^(Lisp at: ''prim-unknown'')]
+    n caseOf: {[250] -> [^self primSplitNul: argc]. [251] -> [^self primStatFields: argc]. [246] -> [(argc = 3 and: [(Lisp call: ''bytes-obj?'' with: (self arg: argc i: 1)) and: [(Lisp call: ''bytes-obj?'' with: (self arg: argc i: 2)) and: [(self isInt: (self arg: argc i: 3)) and: [((self intVal: (self arg: argc i: 3)) >= 1) and: [Lisp call: ''dbg-load!'']]]]]) ifTrue: [^self lmCompile: argc]. ^0]. [245] -> [k := self arg: argc i: 1. (argc = 2 and: [(self isInt: k) and: [Lisp call: ''dbg-load!'']]) ifTrue: [r := self lmQuery: (self intVal: k) x: (self arg: argc i: 2). r ifTrue: [^self primReturn: argc v: r]. ^0]. ^0]} otherwise: [^(Lisp at: ''prim-unknown'')]
   ]
   SysRtMisc class >> methPrim: m [
     <inline>
