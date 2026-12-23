@@ -31,6 +31,8 @@ TestCase subclass: PrimGroupsTest [
     (seen includes: aName) ifTrue: [^r].
     seen add: aName.
     t := (self sourceOf: aName) ifNil: [^r].
+    "lié depuis l'objet seul (étape 10h-6) : la source est la méthode du module"
+    (t notEmpty and: [t first = $(]) ifFalse: [^self smalltalkKeysOf: aName source: t seen: seen].
     t := self strip: t.
     (self positionsOf: '(case n' in: t) do: [:p | r addAll: (self caseKeysIn: t from: p + 7)].
     (self calleesWithN: t) do: [:g |
@@ -43,6 +45,37 @@ TestCase subclass: PrimGroupsTest [
     r := OrderedCollection new. i := 1.
     [i := t indexOfSubstring: aPattern startingAt: i. i > 0] whileTrue: [
       ((t at: i + aPattern size ifAbsent: [$ ]) isLetter or: [(t at: i + aPattern size ifAbsent: [$ ]) = $-]) ifFalse: [r add: i].
+      i := i + 1].
+    ^r
+  ]
+  "méthode d'un module : clés [k] -> des n caseOf: { … } au premier niveau, puis les fonctions appelées
+   qui ne sont pas des groupes et qui ont elles-mêmes un n caseOf:"
+  smalltalkKeysOf: aName source: t seen: seen [
+    | r |
+    r := Set new.
+    (self positionsOf: 'n caseOf: {' in: t) do: [:p | r addAll: (self braceKeysIn: t from: p + 11)].
+    ((self env functionNamed: aName) callees collect: [:f | f name]) do: [:g | | u |
+      ((self groupNames includes: g) not and: [(seen includes: g) not]) ifTrue: [
+        u := self sourceOf: g.
+        (u notNil and: [(u includesSubstring: 'n caseOf: {')]) ifTrue: [r addAll: (self keysOf: g seen: seen)]]].
+    ^r
+  ]
+  "clés [k] -> au premier niveau des accolades ouvertes juste avant p"
+  braceKeysIn: t from: p [
+    | r d i |
+    r := Set new. d := 0. i := p.
+    [d >= 0 and: [i <= t size]] whileTrue: [| c |
+      c := t at: i.
+      (c = $[ or: [c = ${ or: [c = $(]]) ifTrue: [
+        (d = 0 and: [c = $[]) ifTrue: [| j k |
+          j := t indexOf: $] startingAt: i + 1.
+          k := t copyFrom: i + 1 to: j - 1.
+          ((k startsWith: '#(') and: [k endsWith: ')']) ifTrue: [k := k copyFrom: 3 to: k size - 1].
+          ((k substrings allSatisfy: [:w | w notEmpty and: [w allSatisfy: [:ch | ch isDigit]]]) and: [(t copyFrom: j + 1 to: (j + 3 min: t size)) = ' ->'])
+            ifTrue: [k substrings do: [:w | r add: w asNumber]]].
+        d := d + 1].
+      (c = $] or: [c = $} or: [c = $)]]) ifTrue: [d := d - 1].
+      c = $' ifTrue: [i := t indexOf: $' startingAt: i + 1].
       i := i + 1].
     ^r
   ]

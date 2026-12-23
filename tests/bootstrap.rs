@@ -117,13 +117,15 @@ fn a_broken_kernel_is_reported_without_touching_the_running_system() {
     let dir = temp_dir("broken");
     let new = dir.join("new");
     let script = dir.join("boot.st");
-    // une méthode du noyau qui échoue au démarrage du nouveau système (appelée par un Eval du noyau)
+    // une méthode du noyau qui échoue dans le nouveau système (appelée par son test de fumée : depuis
+    // l'étape 10h-6, les fichiers inchangés viennent de l'objet du noyau avant que les fichiers changés
+    // soient recompilés, leurs Eval ne voient donc pas encore la méthode changée)
     std::fs::write(
         &script,
         format!(
             "Eval [ | env b |
   env := ModelEnvironment kernel.
-  (env classNamed: 'Application') classSide compile: 'register: a [ ^self error: ''cassé'' ]' ifFail: [:e | e messageText displayNl].
+  (env classNamed: 'SystemDictionary') compile: 'allClasses [ ^self error: ''cassé'' ]' ifFail: [:e | e messageText displayNl].
   b := (Bootstrap on: env) directory: '{new}'; yourself.
   b run.
   b report displayNl.

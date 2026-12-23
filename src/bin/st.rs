@@ -266,11 +266,12 @@ fn compile_cached(
             notes.push(note);
         }
     }
-    // runtime lié à l'objet de l'amorçage, ou tout en Lisp (ST_BOOT_LISP=1, étage 0)
-    let boot = if vm::lang::bootobj::runtime_object().is_some() {
-        "boot"
-    } else {
-        "lisp"
+    // runtime lié depuis l'objet de l'amorçage seul (défaut), depuis le Lisp avec l'objet
+    // (ST_BOOT_LINK=lisp) ou tout en Lisp (ST_BOOT_LISP=1, étage 0)
+    let boot = match (vm::lang::bootobj::runtime_object().is_some(), vm::lang::bootobj::link_from_object()) {
+        (true, true) => "object",
+        (true, false) => "boot",
+        (false, _) => "lisp",
     };
     let cfg = format!("{} {} {} {boot}", opts.heap_cells, opts.prelude, opts.spare_globals);
     let names: Vec<&[u8]> = srcs.iter().map(|(n, _)| n.as_bytes()).collect();
@@ -716,11 +717,10 @@ fn run() -> Result<ExitCode, String> {
         vm.set_jit(false);
     }
     vm.set_boot_items(boot);
-    // objet du noyau compilé (étape 7 de #299) : seulement pour le noyau embarqué ; sinon, ou s'il ne
-    // correspond pas aux sources, le noyau est compilé depuis elles
-    if kernel_dir_given.is_none()
-        && let Some(k) = vm::lang::bootobj::kernel_object()
-    {
+    // objet du noyau compilé (étape 7 de #299), aussi pour un noyau --kernel (essais de bootstrap) :
+    // les fichiers inchangés en viennent, ceux qui diffèrent sont recompilés par le chargeur Smalltalk
+    // (depuis l'étape 10h-6, le runtime n'a plus de compilateur écrit en Lisp pour tout compiler)
+    if let Some(k) = vm::lang::bootobj::kernel_object() {
         vm.set_kernel_object(k);
     }
     // image : seulement pour le noyau embarqué (un noyau --kernel sert aux essais de bootstrap)

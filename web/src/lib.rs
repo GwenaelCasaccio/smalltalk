@@ -200,14 +200,14 @@ fn boot(cols: u32, rows: u32, mode: u32, heap_mb: u32, image: Option<Vec<u8>>) -
         "Smalltalk at: #ExtensionFiles put: {}.\n".to_string(),
     ];
     // réglages (src/bin/st.rs) : tas, pas de modèle de conteneur, mode, taille du noyau, textes
-    // d'après le noyau, compilateur du runtime après le démarrage (le compilateur Smalltalk serait
-    // cent fois plus lent, interprété), pas de bootstrap, JIT des méthodes coupé (1 : sans JIT de
+    // d'après le noyau, compilateur Smalltalk après le démarrage (celui du runtime, écrit en Lisp,
+    // n'est plus lié depuis l'étape 10h-6 de l'épique #299), pas de bootstrap, JIT des méthodes coupé (1 : sans JIT de
     // l'étage 1, sa traduction ne paierait pas), tas maximal (l'ancien tas grandit vers 4 fois ce qui
     // y vit : heap-grow!), pas d'image chaude du binaire, pas d'optimiseur, pas de mesures
     let heap_max = heap_max_bytes(heap);
     let mut boot: Vec<Vec<u8>> = vec![
         format!(
-            "{heap} 0 {} {} {} 0 0 1 {heap_max} 0 0 0",
+            "{heap} 0 {} {} {} 1 0 1 {heap_max} 0 0 0",
             mode.clamp(1, 2),
             KERNEL.len(),
             late.len()
@@ -271,7 +271,18 @@ pub extern "C" fn web_run(budget: u32) -> i32 {
             Ok(Status::Parked) => 1,
             Ok(_) => 0,
             Err(e) => {
-                note(&format!("\nerreur de la VM : {e}\n"));
+                // pile d'appels du runtime d'après les métadonnées de la VM (diagnostic d'un trap)
+                let frames = vm::lang::debug::DebugInfo::decode(&s.vm.current_debug_info())
+                    .map(|i| {
+                        i.frames(&s.vm)
+                            .iter()
+                            .take(12)
+                            .map(|f| i.frame_line(f))
+                            .collect::<Vec<_>>()
+                            .join("\n  ")
+                    })
+                    .unwrap_or_default();
+                note(&format!("\nerreur de la VM : {e}\n  {frames}\n"));
                 3
             }
         }
@@ -526,7 +537,14 @@ thread_local! {
 }
 
 fn fresh_child(heap_mb: u32) -> Result<Vm, String> {
-    compile_program(heap_bytes(heap_mb))?.vm(1 << 16).map_err(|e| e.to_string())
+    let mut vm = compile_program(heap_bytes(heap_mb))?.vm(1 << 16).map_err(|e| e.to_string())?;
+    // objet du noyau, comme pour la VM de la page : un conteneur démarré à vide (noyau réduit du bac
+    // à sable) charge ses fichiers depuis lui (le runtime n'a plus de compilateur écrit en Lisp
+    // depuis l'étape 10h-6 de l'épique #299)
+    if let Some(k) = vm::lang::bootobj::kernel_object() {
+        vm.set_kernel_object(k);
+    }
+    Ok(vm)
 }
 
 /// Dans un Worker de conteneur créé d'avance : compile le programme (le plus long d'un démarrage)

@@ -59,6 +59,9 @@ Object subclass: RuntimeFunctionMirror [
   function [ ^function ]
   selector [ ^function selector ]
   lispName [ ^function lispName ]
+  "nom comme celui d'un miroir de fonction Lisp (LispFunctionMirror) : le nom Lisp, sinon Module>>sélecteur ;
+   l'appelant d'un passage (RuntimeHit>>caller) est l'un ou l'autre"
+  name [ ^self lispName ifNil: [self unitName] ]
   unitName [ ^module name , '>>' , self selector ]
   = other [ ^(other isKindOf: RuntimeFunctionMirror) and: [other module = module and: [other selector = self selector]] ]
   hash [ ^self selector hash ]

@@ -16,12 +16,16 @@ TestCase subclass: RuntimeBrowserTest [
     (self expect: (m functionAt: #flTake:) state) to equal: #boot.
     (self expect: f signature) to equal: 'flLargest → Word'.
     (self expect: (f source startsWith: 'flLargest [')) to beTrue.
-    (self expect: (f originalLisp startsWith: '(define (fl-largest)')) to beTrue.
+    "le Lisp d'origine n'existe que sous le lien depuis le Lisp (ST_BOOT_LINK=lisp, étape 10h-6)"
+    SysLispTranslator hasRuntimeSources
+      ifTrue: [(self expect: (f originalLisp startsWith: '(define (fl-largest)')) to beTrue]
+      ifFalse: [(self expect: f originalLisp) to beNil].
     (self expect: (f callees collect: [:x | x printString])) to equal: #('SysRtGc>>flHead:' 'SysRtGc>>max:b:' 'SysRtGc>>oopSize:').
     "appelantes : fonctions des modules (miroirs du runtime) et fonctions Lisp"
     (self expect: ((m functionAt: #oldSkip:) callers includes: (m functionAt: #gcMinorInner:))) to beTrue.
     (self expect: (((m functionAt: #oldSkip:) callers collect: [:x | x printString]) includes: 'SysRtReflect>>heapWalkStep:f:lim:')) to beTrue.
-    (self expect: ((((m functionAt: #oldSkip:) callers select: [:x | x isKindOf: LispFunctionMirror]) collect: [:x | x name]) includes: 'heap-first')) to beTrue.
+    "(heap-first : fonction Lisp sous le lien depuis le Lisp, fonction d'un module depuis l'objet seul)"
+    (self expect: (((m functionAt: #oldSkip:) callers collect: [:x | x name]) includes: 'heap-first')) to beTrue.
     h := m functionAt: #oopAt:i:.
     (self expect: h lispName) to beNil.
     (self expect: h state) to equal: #inlined.
@@ -48,7 +52,7 @@ TestCase subclass: RuntimeBrowserTest [
     (self expect: b statusText) to equal: 'SysRtGc>>flLargest · fl-largest · boot · flLargest → Word'.
     (self expect: b isEditable) to beTrue.
     b toggleLisp.
-    (self expect: (b text text startsWith: '(define (fl-largest)')) to beTrue.
+    (self expect: (b text text startsWith: (SysLispTranslator hasRuntimeSources ifTrue: ['(define (fl-largest)'] ifFalse: ['; (pas de Lisp d''origine']))) to beTrue.
     (self expect: b isEditable) to beFalse.
     b toggleLisp.
     b relatives: #callees label: 'appelées par'.
@@ -116,7 +120,8 @@ TestCase subclass: RuntimeBreakpointTest [
     b toggleBreak.
     (self expect: (b breakpointOf: f) isInstalled) to beTrue.
     self dnu.
-    (self expect: (b hitsText lines select: [:w | w = 'send-dnu!']) size) to equal: 2.
+    "l'appelant : la fonction Lisp send-dnu!, ou depuis l'objet seul (étape 10h-6) sa fonction de module"
+    (self expect: (b hitsText splitLines select: [:l | (l includesSubstring: ' depuis send-dnu! ') or: [l includesSubstring: ' depuis SysRtInterp>>sendDnu:argc:rcv:']]) size) to equal: 2.
     (self expect: (b statusText includesSubstring: 'point d''arrêt : 2 passages')) to beTrue.
     b toggleBreak.
     (self expect: (b breakpointOf: f)) to beNil.

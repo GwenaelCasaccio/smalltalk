@@ -134,11 +134,9 @@ fn profile_callgrind_profiles_the_lisp_runtime() {
     let file = dir.join("rt.cg");
     run_st(&dir, &["--no-image", "--profile-callgrind", file.to_str().unwrap()], LOOP);
     let text = std::fs::read_to_string(&file).unwrap();
-    assert!(
-        text.contains("fl=(1) st/") || text.contains(") st/30-interp.lisp\n"),
-        "{}",
-        &text[..text.len().min(2000)]
-    );
+    // le runtime est lié depuis l'objet de l'amorçage seul (étape 10h-6) : ses sources sont celles
+    // des modules, écrites à côté du profil
+    assert!(text.contains("rt.cg.sources/boot/SysRt"), "{}", &text[..text.len().min(2000)]);
     // run! est servi par SysRtInterp (étape 10h-2) : nommé par son sélecteur
     assert!(text.contains("SysRtInterp>>run (run!)"), "{}", &text[..text.len().min(2000)]);
     if let Some(a) = annotate(&file) {

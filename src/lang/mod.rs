@@ -245,10 +245,32 @@ pub fn compile_named(srcs: &[(&str, &str)], opts: &CompileOptions) -> Result<Com
 /// Compile le runtime Smalltalk (`st/*.lisp` et ce qui suit) avec son objet de l'amorçage
 /// (`bootobj::runtime_object`), ou tout en Lisp sous `ST_BOOT_LISP=1`.
 pub fn compile_runtime(srcs: &[(&str, &str)], opts: &CompileOptions) -> Result<Compiled, LangError> {
+    if let (true, Some(obj), Some(driver)) = (bootobj::link_from_object(), bootobj::runtime_object(), srcs.last()) {
+        return link_object(obj, driver, opts);
+    }
+    compile_runtime_from_lisp(srcs, opts)
+}
+
+/// Le runtime lié depuis ses sources Lisp, les fonctions de l'objet de l'amorçage remplaçant leurs
+/// définitions (lien d'avant l'étape 10h-6 ; programmes Lisp qui s'ajoutent au runtime, comparaison
+/// avec le lien depuis l'objet seul), ou tout en Lisp sous `ST_BOOT_LISP=1`.
+pub fn compile_runtime_from_lisp(srcs: &[(&str, &str)], opts: &CompileOptions) -> Result<Compiled, LangError> {
     match bootobj::runtime_object() {
         Some(obj) => compile_named_with_boot(srcs, opts, obj),
         None => compile_named(srcs, opts),
     }
+}
+
+/// Runtime lié depuis l'objet seul (étape 10h-6) : les formes de son en-tête
+/// (`BootObject::runtime_forms`) puis le pilote `driver` (nom, texte), sans prélude ni sources Lisp
+/// du runtime ; toutes les fonctions viennent de l'objet.
+pub fn link_object(obj: &bootobj::BootObject, driver: &(&str, &str), opts: &CompileOptions) -> Result<Compiled, LangError> {
+    let forms = obj.runtime_forms();
+    let opts = CompileOptions {
+        prelude: false,
+        ..opts.clone()
+    };
+    compile_full(&[("(objet)", &forms), *driver], &opts, true, Some(obj))
 }
 
 /// Comme `compile_named`, avec l'objet de l'amorçage (`bootobj`) : ses fonctions remplacent les

@@ -429,6 +429,29 @@ Object subclass: TranscriptCapture [
   nextPut: aCharacter [ ^self nextPutAll: (String with: aCharacter) ]
 ]
 
+Compiler class extend [
+  "(ici plutôt que dans 84-stloader.st : le chargeur se charge sans cette classe, noyau réduit des
+   conteneurs, OutlineSandbox kernelFiles)
+   vrai si le compilateur Smalltalk sert ici (prim 241 en lecture) : faux à l'étage 0 de l'amorçage
+   et dans un monde scellé, où la primitive est refusée (aucune compilation : le repli n'appelle
+   pas ce compilateur) ; à remplacer par une question sur le scellé à l'étape 10 de l'épique #299"
+  usesSmalltalk [ ^self primUseSmalltalk: nil ]
+  primUseSmalltalk: aNil [ <primitive: #compilerUseSmalltalk> ^false ]
+  "repli Smalltalk d'une primitive de compilation : seulement avec ce compilateur, et pour un
+   source que la primitive aurait accepté (limite des sources d'un monde)"
+  compileGrantedHere [ ^StructureMirror mirror: StructureMirror system allows: nil ]
+  useSmalltalkFor: aString [
+    | l |
+    "dans un processus d'un vat léger, aucun repli (comme les primitives refusées), sauf pour le code
+     de l'hôte sous un grant: qui permet #compile (la question allows: au miroir racine, prim 306, est
+     du genre #compile : refusée sinon) ; la compilation contre sa vue a sa propre règle
+     (Compiler class>>primCompile:for:view:symbols:)"
+    Processor activeProcess vat isNil ifFalse: [self compileGrantedHere ifFalse: [^false]].
+    self usesSmalltalk ifFalse: [^false]. l := self primSourceLimit. ^l = 0 or: [aString size <= l]
+  ]
+  primSourceLimit [ <primitive: #compilerSourceLimit> ^0 ]
+]
+
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Association Behavior CompiledMethod Error InvalidMethod Metaclass Object OrderedCollection
   Processor Smalltalk StCompiler String StructureMirror Symbol SystemDictionary TextCollector Transcript

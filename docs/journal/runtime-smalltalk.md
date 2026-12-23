@@ -1310,3 +1310,45 @@ Seconde moitié de l'objet fermé : l'objet porte maintenant tout ce dont le lie
 - `runtime_object_declares_every_global_it_uses` : toute globale que l'objet lit, écrit ou dont il prend l'adresse est déclarée, une seule fois.
 - `runtime_object_defines_every_function_it_calls` vérifie aussi les fonctions d'initialisation.
 - `SysLispTest>>testRuntimeGlobalsAgreeWithTheLisp` : chaque globale déclarée existe dans le runtime, et les 112 que le Lisp plie ont la valeur déclarée.
+
+## Étape 10h-6 : runtime lié depuis l'objet seul
+
+Le runtime se construit désormais depuis `st/boot/runtime.sysobj` seul, par défaut pour `st`, les harnais et la page web.
+
+**Lien (`lang::link_object`).** Le programme compilé n'a plus que deux sources :
+- les formes de l'en-tête de l'objet (`BootObject::runtime_forms`) : structures, globales avec leur valeur, et l'appel des 15 fonctions `init@` dans l'ordre ;
+- le pilote (`st-cli-main!`, celui des harnais).
+
+Le prélude et les fichiers `st/*.lisp` ne sont plus lus. Toutes les fonctions viennent de l'objet, y compris les petites que le Lisp inlinait (elles sont devenues des fonctions de `SysRtBase` en 10h-5a). Le seul appel encore hors de l'objet, `st-eval-lisp!` (chemin du compilateur Smalltalk écrit en Lisp, retiré en 10h-7), devient une fonction qui arrête le programme (trap 9).
+
+**Ancien lien.** `ST_BOOT_LINK=lisp` (`lang::compile_runtime_from_lisp`) garde l'ancien lien : les fonctions de l'objet remplacent les définitions Lisp de même nom. Il sert encore jusqu'à 10i :
+- aux programmes Lisp ajoutés au runtime (`tests/st/*.lisp` : ils emploient le prélude et ses macros) ;
+- à la comparaison `object_link_matches_lisp_link`. Elle vérifie que les fonctions et globales du lien depuis l'objet existent toutes dans le lien depuis le Lisp, que chaque fonction de l'objet est liée, et qu'aucune source Lisp ne reste dans les métadonnées.
+
+**Ce qui change pour les outils.**
+- Les métadonnées ne portent que les sources des modules. Le miroir du Lisp et le `LispBrowser` montrent les fonctions des modules : fichier `boot/SysRt…`, source de la méthode, désassemblage, appelants. Le test `44-lisp-mirror` a pris `send!` pour exemple à la place d'une fonction du compilateur Lisp.
+- Aucune globale n'est plus pliée par du code Lisp : `fl-nbins` s'écrit, et le refus « pliée » du traducteur et de `SysCompiler` ne se voit plus que sous l'ancien lien.
+- Les tests du traducteur qui lisent une source Lisp du runtime se gardent par `SysLispTranslator hasRuntimeSources`.
+- Le profileur du runtime (`--profile-callgrind`) n'a plus que les sources des modules.
+
+**Noyaux construits depuis des sources.** Sans compilateur écrit en Lisp, un fichier du noyau ne se compile que par le chargeur Smalltalk (`StLoader`). Les noyaux construits depuis des sources passent donc par l'objet du noyau :
+- **Noyau modifié** (`st --kernel`, bootstrap) : l'objet du noyau est donné aussi à `st --kernel`. Les fichiers inchangés en viennent, ceux qui diffèrent sont recompilés par le chargeur. Conséquence : les `Eval` des fichiers inchangés s'exécutent avec les anciennes définitions des fichiers changés. Le test du noyau cassé de `tests/bootstrap.rs` casse donc `allClasses`, qu'appelle le test de fumée, au lieu de `Application class>>register:`, qu'appelle un `Eval` du noyau.
+- **Noyau réduit des conteneurs** (`OutlineSandbox kernelFiles`) : il gagne `84-stloader.st`, sans quoi un conteneur ne chargerait aucune classe. Le chargeur se passe de `StCache` et des interruptions quand elles manquent. Le bloc `Compiler class extend` passe dans `82-reflect.st`, à côté de la définition de `Compiler`.
+- **Monde sans compilateur** : il refuse un fichier, « no Smalltalk compiler in this kernel » (`99-world-boot`).
+- **Page web** : le compilateur après le démarrage est le compilateur Smalltalk, et les conteneurs des Web Workers reçoivent l'objet du noyau. Le démarrage depuis les sources ne change pas (22,8 s en local). Une erreur de la VM de la page affiche maintenant la pile d'appels du runtime.
+
+**Tests des outils.** Les miroirs des fonctions du runtime répondent à `name`, comme ceux des fonctions Lisp, car l'appelant d'un passage par un point d'arrêt peut être l'un ou l'autre. `primgroups` lit les clés `[n] ->` des `caseOf:` des modules quand il n'y a pas de source Lisp. `87-profile-gc` compare le coût de `<GC mineure>` à la somme de ses appels depuis tous les appelants, car un petit eden fait aussi collecter la mesure.
+
+**Coût et inlining.** Le premier lien depuis l'objet coûtait environ 1 % : fib 2081 au lieu de 2065, accessors 2128 au lieu de 2105. Sous l'ancien lien, les petits gestionnaires (`op-h-send`, `op-h-return-self`…) restaient en Lisp et inlinaient `gc-check!` et `finish-return!`. Depuis l'objet, ils les appelaient. Deux changements de `SysCompiler`, profitables aux deux liens :
+- **`Lisp call:` d'une fonction `<inline>` d'un module du programme est inliné comme un envoi.** `gc-check!` passe dans `SysRtBase`, le module inclus partout, et `finish-return!` se déclare `<inline>`. Les appels Lisp d'une fonction `<inline>` d'un module inclus entrent dans l'environnement de la compilation.
+- **Un temporaire d'une fonction inlinée n'est plus mis à zéro quand la première instruction du corps l'affecte sans le lire** (`fetch!` : deux instructions de moins par appel).
+
+Le cache du code de `st` distingue maintenant les deux liens : avant, la clé ne contenait pas `ST_BOOT_LINK`, et les deux mesures lisaient le même code.
+
+**Mesures** (instructions par unité) :
+
+| Banc | master | objet, premier lien | objet, inlining | Lisp, inlining |
+|---|---|---|---|---|
+| fib | 2065 | 2081 | 2057 | 2057 |
+| accessors | 2105 | 2128 | 2092 | 2093 |
+| dictionary | 12754 | 12756 | 12683 | 12704 |

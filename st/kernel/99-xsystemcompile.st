@@ -195,7 +195,7 @@ label(l) = {#label :m} ?[m = l]
 Object subclass: SysCompiler [
   | program env unit source lineStarts installed loadedModules baseProgram cells
     fn code slots slotNames labelCount frames noLines ops inlinable scans aliases pureBodies effects invariants
-    evaluating heldInvariants |
+    evaluating heldInvariants lispInlines |
   "compile, vérifie et installe : l'unité installée"
   SysCompiler class >> load: aString [ ^self new load: aString named: 'smalltalk-systeme' ]
   SysCompiler class >> load: aString named: aName [ ^self new load: aString named: aName ]
@@ -245,6 +245,7 @@ Object subclass: SysCompiler [
   ]
   compileProgram: aProgram named: aName [
     program := aProgram.
+    lispInlines := nil.
     source := aProgram source.
     self computeLineStarts.
     unit := SysUnit name: aName source: source.
@@ -344,7 +345,10 @@ Object subclass: SysCompiler [
     r := Set new.
     self compiledFunctions do: [:f | r add: (self lispName: f)].
     program ownModules do: [:m | m functions do: [:f | r addAll: ((self scanOf: f) at: 1)]].
-    program modules do: [:m | (program isIncluded: m) ifTrue: [m functions do: [:f | f lispName notNil ifTrue: [r add: f lispName]]]].
+    program modules do: [:m | (program isIncluded: m) ifTrue: [m functions do: [:f |
+      f lispName notNil ifTrue: [r add: f lispName].
+      "une fonction <inline> d'un module inclus peut être inlinée par Lisp call: : ses appels aussi"
+      (f hasPragma: #inline) ifTrue: [r addAll: ((self scanOf: f) at: 1)]]]].
     program structs isEmpty ifFalse: [r add: 'xmalloc'].
     ^r asArray
   ]
@@ -1215,6 +1219,17 @@ Object subclass: SysCompiler [
   "arguments : substitués s'ils sont constants, un local de l'appelant que rien ne réaffecte ou s'ils
    sont substituables (ci-dessus), sinon évalués dans un local ; locaux de la fonction inlinée : des
    locaux de l'appelant, remis à 0"
+  "la première instruction du corps de g affecte le temporaire x sans le lire : sa mise à zéro
+   à l'inlining est inutile (fetch!, etc. : deux instructions de moins par appel inliné)"
+  assignsFirst: x in: g [
+    | ss a |
+    ss := g tree at: 2.
+    ss isEmpty ifTrue: [^false].
+    a := ss first.
+    (a first == #assign and: [(a at: 2) first == #local and: [((a at: 2) at: 2) = x]]) ifFalse: [^false].
+    self tree: (a at: 3) do: [:t | (t first == #local and: [(t at: 2) = x]) ifTrue: [^false]].
+    ^true
+  ]
   inline: g args: args value: v expand: isExpand [
     | map ss assigned anyAssign saved |
     map := Dictionary new.
@@ -1234,7 +1249,7 @@ Object subclass: SysCompiler [
     g temporaryNames do: [:x | | s |
       s := self newSlot: g selector , '/' , x.
       map at: x put: s.
-      self emit: #push with: 0; emit: #storeLocal with: s].
+      (self assignsFirst: x in: g) ifFalse: [self emit: #push with: 0; emit: #storeLocal with: s]].
     ((self scanOf: g) at: 4) do: [:a | (map includesKey: a) ifFalse: [map at: a put: (self newSlot: g selector , '/' , a)]].
     saved := noLines.
     noLines := true.
@@ -1332,14 +1347,29 @@ Object subclass: SysCompiler [
         #math:of: #binary:of:and: #print:into: #read:count:) indexOf: sel) * 2)] value: v
   ]
   "Lisp call: (entrée résolue à la compilation, arité vérifiée), Lisp at:, Lisp at:put:"
+  "fonction d'un module du programme dont le nom Lisp est aName et qui se déclare <inline> : un
+   appel Lisp call: est inliné comme un envoi (étape 10h-6 : le lien depuis l'objet seul n'a plus les
+   petites fonctions du Lisp que celui-ci inlinait, gc-check!, finish-return!) ; nil sinon"
+  inlinedLispFunction: aName [
+    | g |
+    lispInlines isNil ifTrue: [
+      lispInlines := Dictionary new.
+      program modules do: [:m | m functions do: [:f |
+        (f lispName notNil and: [f hasPragma: #inline]) ifTrue: [lispInlines at: f lispName put: f]]]].
+    g := lispInlines at: aName ifAbsent: [^nil].
+    ((self canInline: g) and: [(frames anySatisfy: [:fr | fr first == g]) not]) ifFalse: [^nil].
+    ^g
+  ]
   lisp: t value: v [
-    | sel name args a |
+    | sel name args a g |
     sel := t at: 2. args := t at: 4.
     name := args first at: 2.
     (sel startsWith: 'call:') ifTrue: [
       a := env arityOf: name.
       a isNil ifTrue: [^SysCompileError new signal: 'fonction Lisp inconnue : ' , name].
       a = (args size - 1) ifFalse: [^SysCompileError new signal: name , ' prend ' , a printString , ' arguments'].
+      g := self inlinedLispFunction: name.
+      g notNil ifTrue: [^self inline: g args: (args copyFrom: 2 to: args size) value: v expand: false].
       (args copyFrom: 2 to: args size) do: [:x | self value: x].
       ^self result: [self emit: #call with: name with: a] value: v].
     "adresse d'une fonction du Lisp : pushFn par son nom, résolu au lien comme un appel ; d'une

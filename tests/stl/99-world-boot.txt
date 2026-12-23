@@ -10,6 +10,7 @@ false
 false
 false
 false
+'chargement en erreur : error line 0: no Smalltalk compiler in this kernel: the file cannot be compiled'
 7
 false
 7
