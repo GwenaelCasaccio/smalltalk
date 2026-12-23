@@ -12005,6 +12005,10 @@ stjit-f''.
   ]
   SysRtGc class >> gcBigRoom: bytes [
     <lisp: ''gc-big-room!''>
+    "le travail incrémental peut finir par une collecte mineure (remarquage) : sans place pour la
+     promotion (tas au maximum et fragmenté), elle serait fatale ; le repli de l''appelant (collecte
+     complète puis compactage) s''en charge"
+    (self gcPromoteRoom) ifFalse: [^0].
     ((Lisp at: ''by-n'') and: [((Lisp at: ''gc-phase'') = 0) and: [((Lisp at: ''by-bytes'') >= (self max: (Lisp at: ''by-threshold'') b: (Lisp at: ''eden-end'') - (Lisp at: ''eden-base''))) and: [(self oldFreeBytes) >= (((Lisp at: ''om-free'') - (Lisp at: ''eden-base'')) + ((Lisp at: ''surv-free'') - (Lisp at: ''surv-from'')))]]]) ifTrue: [self gcMinor. (((Lisp at: ''ol-limit'') - (Lisp at: ''ol-free'')) >= bytes or: [self oldRefill: bytes]) ifTrue: [^1]].
     (Lisp at: ''gc-phase'') = 0 ifTrue: [self gcStartCycle] ifFalse: [self gcIncrementalWork].
     (((Lisp at: ''ol-limit'') - (Lisp at: ''ol-free'')) >= bytes or: [self oldRefill: bytes]) ifTrue: [^1].
