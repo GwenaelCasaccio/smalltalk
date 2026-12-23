@@ -42,14 +42,9 @@ pub fn link_from_object() -> bool {
     std::env::var("ST_BOOT_LINK").map_or(true, |v| v != "lisp")
 }
 
-/// Fonctions que le code de l'objet appelle encore sans les définir (chemin du compilateur
-/// Smalltalk écrit en Lisp, qui part avec `st/*.lisp` à l'étape 10i) : lié depuis l'objet seul, leur
-/// appel arrête le programme (trap 9).
-pub const OUTSIDE_FUNCTIONS: [(&str, usize); 1] = [("st-eval-lisp!", 1)];
-
 impl BootObject {
     /// Formes de premier niveau qui tiennent lieu du runtime Lisp quand il est lié depuis l'objet
-    /// seul : globales et structures de l'en-tête, fonctions hors de l'objet (arrêt), puis appel de
+    /// seul (objet fermé : toute fonction appelée y est définie) : globales et structures de l'en-tête, puis appel de
     /// chaque fonction d'initialisation dans l'ordre. Les fonctions viennent de l'objet.
     pub fn runtime_forms(&self) -> String {
         let mut t = String::new();
@@ -58,10 +53,6 @@ impl BootObject {
         }
         for (g, v) in &self.runtime_globals {
             t.push_str(&format!("(define {g} {v})\n"));
-        }
-        for (f, n) in OUTSIDE_FUNCTIONS {
-            let params: Vec<String> = (0..n).map(|i| format!("_a{i}")).collect();
-            t.push_str(&format!("(define ({f} {}) (trap 9))\n", params.join(" ")));
         }
         for i in &self.inits {
             t.push_str(&format!("({i})\n"));
