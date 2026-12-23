@@ -1,0 +1,63 @@
+sysobj 2
+module exec_loop
+source 360
+"Exécuteur : boucle chaude de 200 000 appels ; le code natif rend la main à chaque tranche"
+SysModule subclass: VmExecLoop [
+  VmExecLoop class >> f: x [
+    <noinline>
+    ^x + 1
+  ]
+  VmExecLoop class >> main [
+    <lisp: 'main!'>
+    | s i |
+    s := 0.
+    i := 0.
+    [i < 200000] whileTrue: [s := self f: s. i := i + 1].
+    Sys print: s.
+    ^0
+  ]
+]
+
+function VmExecLoop>>f: 1 3 6
+params x
+locals
+ line 5
+ loadLocal -1
+ push 1
+ add
+ ret 1
+end
+function main! 0 7 15
+params
+locals s i
+ alloc 2
+ line 10
+ push 0
+ storeLocal 0
+ line 11
+ push 0
+ storeLocal 1
+ line 12
+ label 1
+ loadLocal 1
+ push 200000
+ lt
+ jf 2
+ line 12
+ loadLocal 0
+ call VmExecLoop>>f: 1
+ storeLocal 0
+ line 12
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ jump 1
+ label 2
+ line 13
+ loadLocal 0
+ print
+ line 14
+ push 0
+ ret 1
+end

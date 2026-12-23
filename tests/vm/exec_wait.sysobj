@@ -1,0 +1,31 @@
+sysobj 2
+module exec_wait
+source 231
+"Exécuteur : une attente (30 ms) gare la VM sans bloquer le fil"
+SysModule subclass: VmExecWait [
+  VmExecWait class >> main [
+    <lisp: 'main!'>
+    Sys print: 1.
+    Sys print: (Sys idle: 30000).
+    Sys print: 7.
+    ^0
+  ]
+]
+
+function main! 0 3 9
+params
+locals
+ line 5
+ push 1
+ print
+ line 6
+ push 30000
+ idle
+ print
+ line 7
+ push 7
+ print
+ line 8
+ push 0
+ ret 1
+end

@@ -12,9 +12,14 @@ pub fn dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/vm")
 }
 
-/// Programmes qui lisent des éléments de démarrage faits par leur test (`tests/jit.rs`) : pas
-/// lancés seuls.
-pub const WITH_ITEMS: [&str; 2] = ["jit_append", "jit_redefine"];
+/// Programmes qui ne se lancent pas seuls : ils lisent des éléments de démarrage faits par leur test,
+/// ou écrivent l'heure réelle.
+pub const NOT_ALONE: [&str; 5] = ["exec_scaled", "exec_sleeper", "exec_summer", "jit_append", "jit_redefine"];
+
+/// Programmes qui se lancent seuls, dans l'ordre.
+pub fn alone() -> Vec<String> {
+    names().into_iter().filter(|n| !NOT_ALONE.contains(&n.as_str())).collect()
+}
 
 /// Noms des programmes, dans l'ordre.
 pub fn names() -> Vec<String> {

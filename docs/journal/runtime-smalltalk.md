@@ -1452,3 +1452,35 @@ Les sorties de `case` et `float` sont identiques à celles des anciens programme
 **Mesures**
 - `tests/jit.rs` : 9 tests en 10 s (contre environ 9 s avec les programmes Lisp).
 - `tests/vmprograms.rs` : 0,05 s.
+
+## Étape 10i-3b : exécuteurs, introspection, fuzz, profileur, instantanés
+
+Suite de 10i-3a : les autres tests de la VM qui compilaient des programmes Lisp passent sur des programmes de `tests/vm`.
+
+**Programmes ajoutés**
+
+| Programme | Rôle |
+|---|---|
+| `exec_ticks` | tranches comptées par le handler 30 |
+| `exec_wait` | attente qui gare la VM |
+| `exec_sleeper`, `exec_summer` | deux VM sur un fil (ils écrivent l'heure réelle, donc ne tournent pas seuls) |
+| `exec_scaled` | facteur lu dans un élément de démarrage |
+| `exec_loop` | boucle chaude dont le code natif rend la main |
+| `profile` | repère de début, fenêtre imbriquée, récursion |
+| `snap_fib` | instantané au milieu d'un calcul |
+| `seed_image` | le programme écrit son image (op 59) |
+
+`vmprog::NOT_ALONE` nomme ceux qui ne se lancent pas seuls.
+
+**Tests portés**
+- `tests/executor.rs`.
+- Les tests unitaires de `src/profile.rs` et `src/vm/snapshot.rs`, qui incluent les objets par `include_str!` et les lient par `link::program`.
+- `tests/fuzz_seeds.rs` : entrées LDBG1, image, instantanés et instructions venues de ces programmes. Les sources Lisp ne sont plus semées : la cible `lisp` part en 10i-3d.
+- `tests/fuzz_regressions.rs` : métadonnées d'un programme de `tests/vm`.
+
+**Introspection** (`tests/introspect.rs` retiré). Ses tests portaient sur le prélude `debug.lisp`, et le runtime en a la version en Smalltalk système (`SysRtDebug`). Trois tests du harnais Smalltalk (`tests/smalltalk.rs`) la vérifient contre Rust, par des do-it du dialecte (`SysCompiler evaluate:`, aide `system_run`) :
+- `the_runtime_disassembler_matches_the_vm_disassembler` : tout le code du démarrage désassemblé par le runtime, texte identique à celui de Rust ;
+- `every_opcode_has_the_vm_mnemonic_and_operands_in_the_runtime` ;
+- `metadata_queries_from_the_runtime` : fonction et ligne d'une adresse, structures.
+
+Le code ajouté et remplacé à l'exécution est couvert par `jit_append` et `jit_redefine`. Les autres tests du fichier portaient sur le compilateur Lisp lui-même (unités compilées à l'exécution, redéfinitions, inlining, globales de réserve, traces) et partent avec lui.

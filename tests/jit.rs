@@ -54,9 +54,8 @@ fn run_items(c: &Compiled, jit: Option<u32>, limit: usize, items: Vec<Vec<u8>>) 
 
 /// Programmes lancés seuls (sans éléments de démarrage).
 fn programs() -> Vec<(String, Compiled)> {
-    vmprog::names()
+    vmprog::alone()
         .into_iter()
-        .filter(|n| !vmprog::WITH_ITEMS.contains(&n.as_str()))
         .map(|n| {
             let c = vmprog::program(&n);
             (n, c)

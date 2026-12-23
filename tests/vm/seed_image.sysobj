@@ -1,0 +1,181 @@
+sysobj 2
+module seed_image
+source 968
+"Fuzz : programme qui écrit son image (op IMAGE_SAVE, 59) ; entrées de départ des cibles image,
+ snapshot, instr et interp (tests/fuzz_seeds.rs)"
+SysModule subclass: VmSeedImage [
+  VmSeedImage class >> f: x [
+    <noinline>
+    ^x * 2
+  ]
+  "écrit n en décimal à buf ; rend le nombre de chiffres"
+  VmSeedImage class >> decimal: n into: buf [
+    | k v t i |
+    k := 0.
+    v := n.
+    [v > 0 or: [k = 0]] whileTrue: [k := k + 1. v := v quo: 10].
+    v := n.
+    i := k.
+    [i > 0] whileTrue: [
+      i := i - 1.
+      t := v quo: 10.
+      Memory u8At: buf + i put: $0 + (v - (t * 10)).
+      v := t].
+    ^k
+  ]
+  VmSeedImage class >> main [
+    <lisp: 'main!'>
+    | v n |
+    v := Memory heapBase.
+    Sys print: (self f: 21).
+    Memory at: v put: 7.
+    Memory at: v + 8 put: 3.
+    Sys print: (Memory at: v) + (Memory at: v + 8).
+    n := self decimal: v + 256 into: v + 64.
+    Sys op: 59 p1: v + 64 l1: n p2: 0 l2: 0.
+    Sys print: 99.
+    ^0
+  ]
+]
+
+function VmSeedImage>>f: 1 4 7
+params x
+locals
+ line 6
+ loadLocal -1
+ push 2
+ mul
+ ret 1
+end
+function VmSeedImage>>decimal:into: 2 9 22
+params n buf
+locals k v t i
+ alloc 4
+ line 11
+ push 0
+ storeLocal 0
+ line 12
+ loadLocal -2
+ storeLocal 1
+ line 13
+ label 1
+ loadLocal 1
+ push 0
+ gt
+ jt 3
+ loadLocal 0
+ push 0
+ eq
+ jf 2
+ label 3
+ line 13
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ line 13
+ loadLocal 1
+ push 10
+ div
+ storeLocal 1
+ jump 1
+ label 2
+ line 14
+ loadLocal -2
+ storeLocal 1
+ line 15
+ loadLocal 0
+ storeLocal 3
+ line 16
+ label 4
+ loadLocal 3
+ push 0
+ gt
+ jf 5
+ line 17
+ loadLocal 3
+ push 1
+ sub
+ storeLocal 3
+ line 18
+ loadLocal 1
+ push 10
+ div
+ storeLocal 2
+ line 19
+ loadLocal -1
+ loadLocal 3
+ add
+ push 48
+ loadLocal 1
+ loadLocal 2
+ push 10
+ mul
+ sub
+ add
+ store8
+ line 20
+ loadLocal 2
+ storeLocal 1
+ jump 4
+ label 5
+ line 21
+ loadLocal 0
+ ret 1
+end
+function main! 0 23 35
+params
+locals v n
+ alloc 2
+ line 26
+ pushHeap base
+ storeLocal 0
+ line 27
+ push 21
+ call VmSeedImage>>f: 1
+ print
+ line 28
+ loadLocal 0
+ push 7
+ store
+ line 29
+ loadLocal 0
+ push 8
+ add
+ push 3
+ store
+ line 30
+ loadLocal 0
+ load
+ loadLocal 0
+ push 8
+ add
+ load
+ add
+ print
+ line 31
+ loadLocal 0
+ push 256
+ add
+ loadLocal 0
+ push 64
+ add
+ call VmSeedImage>>decimal:into: 2
+ storeLocal 1
+ line 32
+ loadLocal 0
+ push 64
+ add
+ loadLocal 1
+ push 0
+ push 0
+ push 59
+ sys
+ pop
+ line 33
+ push 99
+ print
+ line 34
+ push 0
+ ret 1
+end

@@ -1,0 +1,27 @@
+sysobj 2
+module exec_sleeper
+source 232
+"Exécuteur : attend 40 ms puis écrit l'heure (µs depuis le démarrage de la VM)"
+SysModule subclass: VmExecSleeper [
+  VmExecSleeper class >> main [
+    <lisp: 'main!'>
+    Sys idle: 40000.
+    Sys print: Sys clock.
+    ^0
+  ]
+]
+
+function main! 0 3 8
+params
+locals
+ line 5
+ push 40000
+ idle
+ pop
+ line 6
+ clock
+ print
+ line 7
+ push 0
+ ret 1
+end

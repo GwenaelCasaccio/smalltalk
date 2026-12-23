@@ -1,0 +1,155 @@
+sysobj 2
+module exec_scaled
+source 793
+"Exécuteur : somme de i * k pour i de 0 à 4999, k donné par l'élément de démarrage 0 (décimal)"
+SysModule subclass: VmExecScaled [
+  VmExecScaled class >> item: k into: buf [
+    | n |
+    Memory u8At: buf put: $0 + k.
+    n := Sys op: 60 p1: buf l1: 1 p2: 0 l2: 0.
+    n > 0 ifTrue: [Sys op: 21 p1: buf l1: n p2: 0 l2: 0].
+    ^n
+  ]
+  VmExecScaled class >> decimalAt: buf count: n [
+    | v i |
+    v := 0.
+    i := 0.
+    [i < n] whileTrue: [v := v * 10 + ((Memory u8At: buf + i) - $0). i := i + 1].
+    ^v
+  ]
+  VmExecScaled class >> main [
+    <lisp: 'main!'>
+    | buf k s i |
+    buf := Memory heapBase.
+    k := self decimalAt: buf count: (self item: 0 into: buf).
+    s := 0.
+    i := 0.
+    [i < 5000] whileTrue: [s := s + (i * k). i := i + 1].
+    Sys print: s.
+    ^0
+  ]
+]
+
+function VmExecScaled>>item:into: 2 3 9
+params k buf
+locals n
+ alloc 1
+ line 5
+ loadLocal -1
+ push 48
+ loadLocal -2
+ add
+ store8
+ line 6
+ loadLocal -1
+ push 1
+ push 0
+ push 0
+ push 60
+ sys
+ storeLocal 0
+ line 7
+ loadLocal 0
+ push 0
+ gt
+ jf 1
+ line 7
+ loadLocal -1
+ loadLocal 0
+ push 0
+ push 0
+ push 21
+ sys
+ pop
+ label 1
+ label 2
+ line 8
+ loadLocal 0
+ ret 1
+end
+function VmExecScaled>>decimalAt:count: 2 10 16
+params buf n
+locals v i
+ alloc 2
+ line 12
+ push 0
+ storeLocal 0
+ line 13
+ push 0
+ storeLocal 1
+ line 14
+ label 1
+ loadLocal 1
+ loadLocal -1
+ lt
+ jf 2
+ line 14
+ loadLocal 0
+ push 10
+ mul
+ loadLocal -2
+ loadLocal 1
+ add
+ load8
+ push 48
+ sub
+ add
+ storeLocal 0
+ line 14
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ jump 1
+ label 2
+ line 15
+ loadLocal 0
+ ret 1
+end
+function main! 0 17 27
+params
+locals buf k s i
+ alloc 4
+ line 20
+ pushHeap base
+ storeLocal 0
+ line 21
+ loadLocal 0
+ push 0
+ loadLocal 0
+ call VmExecScaled>>item:into: 2
+ call VmExecScaled>>decimalAt:count: 2
+ storeLocal 1
+ line 22
+ push 0
+ storeLocal 2
+ line 23
+ push 0
+ storeLocal 3
+ line 24
+ label 1
+ loadLocal 3
+ push 5000
+ lt
+ jf 2
+ line 24
+ loadLocal 2
+ loadLocal 3
+ loadLocal 1
+ mul
+ add
+ storeLocal 2
+ line 24
+ loadLocal 3
+ push 1
+ add
+ storeLocal 3
+ jump 1
+ label 2
+ line 25
+ loadLocal 2
+ print
+ line 26
+ push 0
+ ret 1
+end

@@ -656,6 +656,90 @@ fn kernel_object_is_a_fixed_point() {
     assert!(text.starts_with(b"stobj 1\n"));
 }
 
+/// Texte écrit par un do-it du Smalltalk système (`SysCompiler evaluate:`) lancé dans le runtime du
+/// harnais, entre deux marques (le reste de la sortie est ignoré).
+fn system_text(body: &str) -> String {
+    system_run(body).0
+}
+
+/// Comme `system_text`, avec les entiers écrits par `Sys print:` pendant tout le lancement.
+fn system_run(body: &str) -> (String, Vec<i64>) {
+    let img = common::st_image(1 << 25, || Some(Box::new(stl_fs())));
+    let src = format!(
+        "Eval [ Transcript show: '<<<'. SysCompiler evaluate: '{}'. Transcript show: '>>>' ]",
+        body.replace('\'', "''")
+    );
+    let mut vm = img.vm(&[Step::Load(src)]);
+    vm.set_fs(Box::new(stl_fs()));
+    vm.set_virtual_clock();
+    vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
+    let text = String::from_utf8_lossy(&vm.text()).into_owned();
+    let start = text.find("<<<").unwrap_or_else(|| panic!("{text}")) + 3;
+    let end = text.rfind(">>>").unwrap_or_else(|| panic!("{text}"));
+    (text[start..end].to_string(), vm.output().to_vec())
+}
+
+/// Introspection du code de la VM par le runtime (`SysRtDebug`, ex-`debug.lisp` ; étape 10i-3b) :
+/// le désassembleur du runtime donne, sur le code du démarrage, le texte du désassembleur de Rust.
+#[test]
+fn the_runtime_disassembler_matches_the_vm_disassembler() {
+    let img = common::st_image(1 << 25, || Some(Box::new(stl_fs())));
+    let n = img.compiled.code.len();
+    let text = system_text(&format!(
+        "| b | b := Lisp call: 'sb-new'. Lisp call: 'dbg-disasm-range-into!' with: b with: 0 with: {n}. SysRtBase putStr: (Lisp call: 'sb-str' with: b). ^0"
+    ));
+    let want = img.compiled.disasm();
+    if text != want {
+        let k = text.lines().zip(want.lines()).position(|(a, b)| a != b).unwrap_or(0);
+        panic!(
+            "ligne {k} : « {:?} » au lieu de « {:?} » ({} et {} lignes)",
+            text.lines().nth(k),
+            want.lines().nth(k),
+            text.lines().count(),
+            want.lines().count()
+        );
+    }
+}
+
+/// Chaque opcode : la mnémonique et les opérandes du runtime sont ceux de `Display` de `Instr`.
+#[test]
+fn every_opcode_has_the_vm_mnemonic_and_operands_in_the_runtime() {
+    use vm::instr::{Instr, OPCODES};
+    let text = system_text(&format!(
+        "| b op | b := Lisp call: 'sb-new'. op := 0. [op < {OPCODES}] whileTrue: [Lisp call: 'dbg-instr-into!' with: b with: op with: 5 with: 2 with: 0. Lisp call: 'sb-putc!' with: b with: 10. op := op + 1]. SysRtBase putStr: (Lisp call: 'sb-str' with: b). ^0"
+    ));
+    let want: String = (0..OPCODES)
+        .map(|op| {
+            let i = [[op, 5, 2], [op, 5, 0], [op, 0, 0]].into_iter().find_map(Instr::decode).unwrap();
+            format!("{i}\n")
+        })
+        .collect();
+    assert_eq!(text, want);
+}
+
+/// Métadonnées lues par le runtime (fonction, ligne et source d'une adresse, structure, valeur d'une
+/// globale) : celles que Rust a du programme.
+#[test]
+fn metadata_queries_from_the_runtime() {
+    let img = common::st_image(1 << 25, || Some(Box::new(stl_fs())));
+    let info = &img.compiled.debug;
+    let k = info.functions.iter().position(|f| f.name == "send!").unwrap();
+    let f = &info.functions[k];
+    // première ligne notée dans la fonction
+    let (lip, lat) = info
+        .lines
+        .iter()
+        .find(|l| l.0 >= f.entry && l.0 < f.end)
+        .map(|l| (l.0, l.1.line))
+        .unwrap();
+    let (_, ints) = system_run(&format!(
+        "| f | f := Lisp call: 'dbg-function-at' with: {e}. Sys print: f = (Lisp call: 'dbg-function-at' with: {last}). Sys print: (Lisp call: 'dbg-line-at' with: {lip}). Sys print: (Lisp call: 'dbg-function-at' with: 1000000000). Sys print: (Lisp call: 'dbg-struct-named' with: 'absente'). Sys print: (Lisp call: 'dbg-struct-named' with: 'vec') ~= 0. ^0",
+        e = f.entry,
+        last = f.end - 1
+    ));
+    assert_eq!(ints[ints.len() - 5..], [1, lat as i64, 0, 0, 1]);
+}
+
 /// Programmes de test de la VM (`tests/vm`, étape 10i-3a) : chaque objet `NOM.sysobj` est celui
 /// que `SysCompiler class >> programObjectOf:named:` donne de `NOM.st` ; sinon l'objet obtenu est
 /// écrit à côté (`NOM.sysobj.new`), à mettre à la place (ou `tests/vm/regen.sh`).

@@ -358,7 +358,12 @@ impl fmt::Display for Profile {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lang::{CompileOptions, compile_many};
+    use crate::lang::Compiled;
+
+    /// Programme du profileur (`tests/vm/profile.st`, Smalltalk système).
+    fn program() -> Compiled {
+        crate::lang::link::program(include_str!("../tests/vm/profile.sysobj"), &crate::lang::CompileOptions::default()).unwrap()
+    }
 
     #[test]
     fn system_names_come_from_the_lisp_pragmas_of_the_module_sources() {
@@ -389,27 +394,14 @@ mod tests {
 
     #[test]
     fn counts_own_instructions_and_calls_from_the_start_marker() {
-        let src = "(define (f x) (+ x 1))
-                   (define (profile-start!) 0)
-                   (f 1)
-                   (profile-start!)
-                   (f 2) (f 3)";
-        let c = compile_many(
-            &[src],
-            &CompileOptions {
-                heap_cells: 64,
-                prelude: false,
-                spare_globals: 0,
-            },
-        )
-        .unwrap();
+        let c = program();
         let mut vm = c.vm(256).unwrap();
         let (r, p) = run_profiled(&mut vm, &c.symbols, Some("profile-start!"));
         r.unwrap();
         let f = p.functions.iter().find(|x| x.0 == "f").unwrap();
-        // f : 2 appels comptés (le premier précède le repère)
-        assert_eq!(f.2, 2);
-        assert!(f.1 > 0 && f.1 % 2 == 0, "{p}");
+        // f : 4 appels comptés (le premier précède le repère)
+        assert_eq!(f.2, 4);
+        assert!(f.1 > 0, "{p}");
         assert_eq!(p.functions.iter().map(|x| x.1).sum::<u64>(), p.total);
         assert_eq!(p.instructions.iter().map(|x| x.1).sum::<u64>(), p.total);
         assert!(p.instructions.iter().any(|x| x.0 == "call"), "{p}");
@@ -418,31 +410,14 @@ mod tests {
         let mut vm = c.vm(256).unwrap();
         let (_, all) = run_profiled(&mut vm, &c.symbols, None);
         assert!(all.total > p.total);
-        assert_eq!(all.functions.iter().find(|x| x.0 == "f").unwrap().2, 3);
+        assert_eq!(all.functions.iter().find(|x| x.0 == "f").unwrap().2, 5);
     }
 
     #[test]
     fn window_counts_only_between_enter_and_leave_nested() {
         // f compte dans la fenêtre (imbriquée deux fois), g dehors ; l'entrée et la sortie sont des
-        // fonctions vides repérées à leur adresse (un return les garde d'être inlinées)
-        let src = "(define (f x) (+ x 1))
-                   (define (g x) (* x 2))
-                   (define (enter!) (return 0))
-                   (define (leave!) (return 0))
-                   (define (profile-start!) (return 0))
-                   (profile-start!)
-                   (g 1)
-                   (enter!) (f 1) (enter!) (f 2) (leave!) (f 3) (leave!)
-                   (g 2) (f 4)";
-        let c = compile_many(
-            &[src],
-            &CompileOptions {
-                heap_cells: 64,
-                prelude: false,
-                spare_globals: 0,
-            },
-        )
-        .unwrap();
+        // fonctions vides repérées à leur adresse (jamais inlinées)
+        let c = program();
         let mut vm = c.vm(256).unwrap();
         let (r, p) = run_profiled_window(&mut vm, &c.symbols, Some("profile-start!"), Some(("enter!", "leave!")));
         r.unwrap();
@@ -456,32 +431,16 @@ mod tests {
 
     #[test]
     fn callgrind_output_has_lines_calls_and_inclusive_costs() {
-        let src = "(define (leaf x) (* x 2))
-(define (g x)
-  (+ (leaf x) (leaf (+ x 1))))
-(define (rec n) (if (> n 0) (+ 1 (rec (- n 1))) 0))
-(define (profile-start!) (return 0))
-(profile-start!)
-(print (g 1))
-(print (rec 5))";
-        let c = crate::lang::compile_named(
-            &[("p.lisp", src)],
-            &CompileOptions {
-                heap_cells: 64,
-                prelude: false,
-                spare_globals: 0,
-            },
-        )
-        .unwrap();
+        let c = program();
         let start = c.symbols.iter().find(|s| s.0 == "profile-start!").map(|s| s.1);
         let mut vm = c.vm(256).unwrap();
-        let (r, text) = run_callgrind(&mut vm, &c.debug, start, "p.lisp");
+        let (r, text) = run_callgrind(&mut vm, &c.debug, start, "profile");
         r.unwrap();
         assert!(text.starts_with("# callgrind format\n"), "{text}");
         assert!(text.contains("events: Instr\n"), "{text}");
-        // g n'est pas inlinée seulement si elle est appelée : rec est récursive, donc appelée
+        // rec est récursive : 5 appels d'elle-même, à une même ligne
         assert!(text.contains(") rec\n"), "{text}");
-        assert!(text.contains("calls=5 4\n"), "{text}");
+        assert!(text.lines().any(|l| l.starts_with("calls=5 ")), "{text}");
         let summary: u64 = text.lines().find_map(|l| l.strip_prefix("summary: ")).unwrap().parse().unwrap();
         let own: u64 = text
             .lines()

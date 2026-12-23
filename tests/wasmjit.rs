@@ -44,7 +44,7 @@ fn run(compiled: &Compiled, jit: Option<u32>) -> (Run, Option<vm::vm::jit::JitSt
 #[test]
 fn the_wasm_jit_runs_every_vm_program_exactly_like_the_interpreter() {
     let (mut regions, mut instrs, mut calls) = (0, 0, 0);
-    for name in vmprog::names().into_iter().filter(|n| !vmprog::WITH_ITEMS.contains(&n.as_str())) {
+    for name in vmprog::alone() {
         let c = vmprog::program(&name);
         let (interp, _) = run(&c, None);
         for t in [1, 3] {
