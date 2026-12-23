@@ -24,6 +24,7 @@ Historique des plans, détails de mise en œuvre et mesures, rangés par thème.
 | [bureau.md](bureau.md) | Bureau : écran, widgets, applications, compositeur, éditeur, outils |
 | [ihm-native.md](ihm-native.md) | IHM native « Monolithe » : bureau en pixels, rendu en Smalltalk, polices et icônes vectorielles |
 | [code.md](code.md) | Outils du code : miroirs, modèles, différences, bootstrap, déploiement, catégories, changesets |
+| [bootstrap.md](bootstrap.md) | Bootstrap souple et images pilotées en Smalltalk (épique #203) : inventaire, paquets, recettes, constructeur |
 | [conteneurs.md](conteneurs.md) | Conteneurs : mondes, VM enfants, ordonnancement, priorités, modèles, outil |
 | [multicoeur.md](multicoeur.md) | Multicœur : isolats bon marché, messages sans copie, parallélisme (épique #224) |
 | [vats.md](vats.md) | Vats et vats légers |

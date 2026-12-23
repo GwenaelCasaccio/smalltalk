@@ -1,0 +1,93 @@
+# Bootstrap souple et images pilotées en Smalltalk (épique #203)
+
+Plan et suivi de l'épique #203 : choisir ce qu'une image contient, la décrire par une recette, la construire dans une VM enfant, la dériver d'une autre, à l'octet près. Étapes #204 à #212.
+
+L'énoncé de l'épique date d'avant l'épique #299. Depuis, la genèse n'est plus du Lisp : elle est dans les modules du runtime en Smalltalk système (`SysRtKernel`, `st/kernel/99-xsystemzruntime.st`). Le noyau est chargé depuis son objet compilé (`st/boot/kernel.stobj`), et seuls les fichiers changés sont recompilés au démarrage (`StLoader`).
+
+## Étape 0 : mesures et inventaire (#204)
+
+Mesures sur master (d87c3ba), machine chargée (charge moyenne 3 à 5) : les temps absolus varient de ±30 % d'un lancement à l'autre, les rapports sont stables. Inventaire calculé dans le système par les unités du noyau (`KernelUnit`, éléments lus par `ModelEnvironment primParse:` sans rien exécuter), puis réduit hors du système.
+
+### Phases du démarrage
+
+| phase | temps | mesure |
+|---|---:|---|
+| démarrage sur l'image | 0,23 s | `st` avec l'image en place |
+| genèse, lien du runtime, objet du noyau | ≈ 2 s | `st --kernel` d'un seul fichier (l'objet entier est chargé, voir plus bas) |
+| démarrage sans image | 3,9 à 5,3 s | `st --no-image` : objet du noyau, `Eval` du noyau, recompilation des fichiers changés (aucun ici) |
+| préchauffage de l'image du binaire | ≈ 2,8 s | premier lancement avec et sans `ST_NO_WARMUP=1` (`Platform class>>warmUpBinaryImage` : caches du rendu natif) |
+| écriture de l'image | ≈ 0,2 s | premier lancement sans préchauffage moins `--no-image` ; image de 53,5 Mo |
+
+Le préchauffage coûte plus que tout le reste du démarrage sans image. Une recette sans IHM native en ferait l'économie.
+
+### Taille
+
+234 unités, 19 555 méthodes, 5,9 Mo de sources. Les plus grosses : `99-xsystemzruntime.st` (942 Ko, les modules du runtime en texte), `84-typesverify.st` (109 Ko), `92-widgets.st` (107 Ko), `84-typeszfacts.st` (91 Ko), `93-desktop.st` (85 Ko), `85-optimizer.st` (84 Ko).
+
+### Graphe des dépendances
+
+- **Au chargement** : superclasse d'une classe définie, classe étendue (`Foo extend [ ]`), noms des `Eval [ ]`, des instructions isolées et des valeurs initiales des variables de classe. Il y a 387 arêtes entre unités, **aucune vers une unité chargée après**, et **aucun cycle**. Un ordre topologique existe donc, et l'ordre des numéros en est un.
+- **Requis déclarés** (`"requires: …"`, noms libres des méthodes compris) : 1 782 arêtes, 10 composantes cycliques. La plus grande compte 89 unités : le noyau réflexif, le compilateur, les types, le code, les conteneurs et le bureau s'appellent les uns les autres par leurs méthodes. Les autres cycles sont petits : le noyau de base (`30-number` à `90-terminal`, 6 unités), les plans et l'agenda (6), et des paires. Ces cycles ne gênent pas le chargement, car une méthode ne cherche un nom qu'à l'exécution. Ils gênent le **choix** : retirer une unité d'un cycle casse les autres à l'exécution.
+- **Noms hors des unités** (créés par la genèse ou par la CLI) : les 29 classes faites par `om-init!` (`Object`, `Behavior`, `SmallInteger`, `Context`…), `Smalltalk`, `Transcript`, `Processor`, `DelayQueue`, `InputSemaphore`, `InterruptHandlers`, `RetryToken`, et `StExecutable` et `KernelDirectory` (posés par `st` après le noyau).
+- **Extensions** : 373 `extend` d'une classe d'une autre unité, dans 133 unités. C'est la forme la plus fréquente de dépendance au chargement.
+- **Unités que rien ne requiert** (50, candidates optionnelles) : tutoriels, galerie, assistant, outils (`95-profiletool`, `99-nodetool`, `99-domaintool`, `99-multicoretool`, `99-optimizertool`, `99-xunittool`), exports (`99-deckexport`, `99-outlinexport`), serveur et outil de discussion, base objet en serveur (`89-dbstoneha`, `89-dbweb`, `89-dbquery`, `89-dbgc`, `89-dbcode`), `88-ffi`, `88-open`, `86-trash`, `87-alias`, `97-textcmds`, `99-zfuzz`, `99-zzwarmup`, les déclarations de types (`84-typesprims`, `84-typeskernelfacts`, `99-xtypesextracted`). `50-string.st` n'y est que parce qu'elle n'ajoute que des extensions.
+
+### Dépendances cachées
+
+Recherches par un nom écrit dans le source, invisibles aux `requires:` :
+
+| unité | nom | genre |
+|---|---|---|
+| `80-exception.st` | `VmWorld`, `Debugger` | facultatif (`ifAbsent:`) : sans débogueur, erreur au Transcript |
+| `82-classhash.st` | `Crypto` | facultatif : `Sha256` en Smalltalk sinon |
+| `88-open.st` | `NativeOpener` | facultatif |
+| `88-platform.st`, `93-model.st`, `93-modelboot.st` | `StExecutable`, `KernelDirectory` | posés par la CLI |
+| `89-db.st` | `Composite` | facultatif |
+| `94-tools.st` | `Debugger`, `ProfileViewer` | **obligatoire** pour `Debugger` (`Smalltalk at: #Debugger`) |
+| `94-shelltool.st` | `FileText`, `FileTextViewer` | **obligatoire** pour `FileTextViewer` |
+| `95-profiletool.st` | `ProfileViewerProgram` | facultatif |
+| `96-shellactions.st` | `FileHyperlinks`, `UriSafeBytes` | facultatif |
+| `99-outlinesandbox.st` | `ExtensionFiles` | facultatif |
+| `99-worldtool.st` | `WorldToolValues`, `SystemOrganization` | dans une VM enfant |
+
+Les autres `Smalltalk at:` (une soixantaine) cherchent un nom calculé (classes d'une base objet, d'un changement, d'une requête) : ce ne sont pas des dépendances du noyau. Les `Smalltalk at: 'ls' put:` des commandes du shell (`85-files`, `86-files2`, `88-jobs`, `89-grep`…) sont des définitions.
+
+### Noms que le runtime cherche lui-même
+
+Par `global-find` dans les modules du runtime :
+
+| nom | où | s'il manque |
+|---|---|---|
+| `StLoader` | `SysRtWorld`, `SysRtCli` (chargement des fichiers, `evaluate:`, rechargement du noyau, VM enfants) | « no Smalltalk compiler in this kernel: the file cannot be compiled » ; une VM enfant n'a pas de compilateur |
+| `StCompiler` | `SysRtWorld` (évaluation dans une VM enfant : `compileDoItOrError:in:`), `SysRtCli class >> stCliMain` (`recompileKernel` sous `--bootstrap smalltalk`) | évaluation refusée faute de compilateur ; sous `--bootstrap smalltalk`, même défaut que `Platform` |
+| `StScanner` | `SysRtReflect class >> smalltalkCompilerReady` | compilateur Smalltalk réputé absent |
+| `SystemOrganization` | `SysRtWorld class >> stKernelLoaded` (classes notées pendant le chargement) | rien n'est noté |
+| `Processor` | `SysRtSched class >> schedIdleProc` | pas de processus d'attente |
+| `Optimizer` | `SysRtInterp class >> optStart:` | optimiseur adaptatif coupé |
+| `ImageLoader` | `SysRtImage class >> imageStart:` | une image préservée ne démarre pas |
+| `Composite` | `SysRtKernel class >> composite` | aplatissement des composites au chargement |
+| `Platform` | `SysRtCli class >> stCliMain` : `warmUpBinaryImage` quand une image est écrite | non vérifié : `global-find` rend 0 et l'envoi part de la case lue à l'adresse 0 |
+
+Il cherche aussi des sélecteurs par leur nom : `recompileKernel`, `warmUpBinaryImage`, `startFromRuntime:`, `load:`, `evaluate:`.
+
+### Noyau réduit : l'objet du noyau est tout ou rien
+
+`st --kernel DIR` avec un seul fichier échoue (« field days of Date has no declared type »). `SysRtKernel class >> load:` (`kernel-object-load!`) charge **tous** les éléments de `kernel.stobj`, puis fait recompiler les sources données qui diffèrent. Il ne retire rien de ce que l'objet contient en plus. Un noyau réduit reçoit donc des classes dont les déclarations (types, registre) sont dans des fichiers absents. **À corriger à l'étape 1** : charger de l'objet seulement les unités choisies, dans l'ordre calculé.
+
+### Premier découpage en paquets
+
+En prenant la première partie de la catégorie de chaque unité (`SystemOrganizer class >> kernelUnits`) : 26 groupes. Les plus gros sont Bureau (34 unités), Noyau (24), Base objet (16), Compilateur (15), Système (14). 18 unités n'ont pas d'entrée dans la table : `82-ports`, `88-ffi`, `88-rpc*`, `89-views`, `93-remoteapp`, `93-shared*`, `94-types{contracts,refactor,speculation}`, `97-textcmds`, `99-multicoretool`, `99-runtime{invariants,update}`, `99-sharedsession`, `99-vattool`, `99-xkernelobject`. La table nomme encore `99-lisp` (`99-lisp.st` et `99-lispprobes.st`, groupe « Lisp »).
+
+Découpé ainsi, le graphe des paquets au chargement a un cycle. Presque toutes ses arêtes viennent des **outils** rangés avec leur fonctionnalité :
+- `99-optimizertool`, `99-xsystemztools` (Compilateur), `93-modeldiff` (Code), `99-worldtool`, `99-domaintool` (Conteneurs), `99-dbtool` (Base objet), `96-filetext` (Texte) et `99-xunittool` (Tests) sous-classent `Application` (`93-desktopapps`) ;
+- `94-typestools` étend `Browser`, `Inspector`, `Workspace` et `MethodList`, et `94-classversions` étend `Browser`.
+
+Découpage proposé pour l'étape 1 : chaque fonctionnalité en deux paquets, son cœur et ses outils (`…-outils`, qui requiert `Bureau`). Le Noyau ne dépend d'aucun autre paquet au chargement. Les paquets de base (Noyau, Données, Réseau, Terminal, Langages) n'ont d'arêtes que vers le Noyau, ou vers Texte pour Langages.
+
+### Pour l'étape 1
+
+- Ordre : le tri topologique des dépendances au chargement suffit (aucun cycle). Les numéros départagent.
+- Choix : un paquet doit apporter avec lui les unités de sa composante cyclique des requis, ou les cycles doivent être cassés. La composante de 89 unités est le gros du travail.
+- Dépendances cachées obligatoires à déclarer : `Debugger` (`94-tools`), `FileTextViewer` (`94-shelltool`).
+- Table des catégories : y mettre les 18 unités sans entrée et retirer `99-lisp`.
+- Objet du noyau chargé par unité choisie.
