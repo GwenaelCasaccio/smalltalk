@@ -1,0 +1,221 @@
+sysobj 2
+module strings
+source 1131
+"Chaînes : littéraux (adresse des octets UTF-8 terminés par 0), caractères, sorties"
+SysModule subclass: VmStrings [
+  VmStrings class >> putStr: s [
+    | i |
+    i := 0.
+    [(Memory u8At: s + i) ~= 0] whileTrue: [Sys putChar: (Memory u8At: s + i). i := i + 1].
+    ^0
+  ]
+  VmStrings class >> compare: a with: b [
+    | i |
+    i := 0.
+    [(Memory u8At: a + i) = (Memory u8At: b + i) and: [(Memory u8At: a + i) ~= 0]] whileTrue: [i := i + 1].
+    ^(Memory u8At: a + i) - (Memory u8At: b + i)
+  ]
+  VmStrings class >> upper: c [
+    (c >= $a and: [c <= $z]) ifTrue: [^c - 32].
+    ^c
+  ]
+  VmStrings class >> main [
+    <lisp: 'main!'>
+    | s i |
+    self putStr: 'Bonjour !'.
+    Sys putChar: 10.
+    Sys print: 42.
+    Sys putChar: $Z.
+    Sys putChar: 10.
+    self putStr: 'déjà vu'.
+    Sys putChar: 10.
+    Sys print: (Memory stringLength: 'hello world').
+    Sys print: (self compare: 'abc' with: 'abc').
+    Sys print: (self compare: 'a' with: 'b') < 0.
+    s := 'aZ!'.
+    i := 0.
+    [(Memory u8At: s + i) ~= 0] whileTrue: [Sys print: (self upper: (Memory u8At: s + i)). i := i + 1].
+    Sys flush.
+    ^0
+  ]
+]
+
+function VmStrings>>putStr: 1 3 8
+params s
+locals i
+ alloc 1
+ line 5
+ push 0
+ storeLocal 0
+ line 6
+ label 1
+ loadLocal -1
+ loadLocal 0
+ add
+ load8
+ push 0
+ neq
+ jf 2
+ line 6
+ loadLocal -1
+ loadLocal 0
+ add
+ load8
+ putChar
+ line 6
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ line 7
+ push 0
+ ret 1
+end
+function VmStrings>>compare:with: 2 9 14
+params a b
+locals i
+ alloc 1
+ line 11
+ push 0
+ storeLocal 0
+ line 12
+ label 1
+ loadLocal -2
+ loadLocal 0
+ add
+ load8
+ loadLocal -1
+ loadLocal 0
+ add
+ load8
+ eq
+ jf 2
+ loadLocal -2
+ loadLocal 0
+ add
+ load8
+ push 0
+ neq
+ jf 2
+ line 12
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ line 13
+ loadLocal -2
+ loadLocal 0
+ add
+ load8
+ loadLocal -1
+ loadLocal 0
+ add
+ load8
+ sub
+ ret 1
+end
+function VmStrings>>upper: 1 15 18
+params c
+locals
+ line 16
+ loadLocal -1
+ push 97
+ gte
+ jf 1
+ loadLocal -1
+ push 122
+ lte
+ jf 1
+ line 16
+ loadLocal -1
+ push 32
+ sub
+ ret 1
+ label 1
+ label 2
+ line 17
+ loadLocal -1
+ ret 1
+end
+function main! 0 19 37
+params
+locals s i
+ alloc 2
+ line 22
+ pushStr 426f6e6a6f75722021
+ call VmStrings>>putStr: 1
+ pop
+ line 23
+ push 10
+ putChar
+ line 24
+ push 42
+ print
+ line 25
+ push 90
+ putChar
+ line 26
+ push 10
+ putChar
+ line 27
+ pushStr 64c3a96ac3a0207675
+ call VmStrings>>putStr: 1
+ pop
+ line 28
+ push 10
+ putChar
+ line 29
+ pushStr 68656c6c6f20776f726c64
+ strLen
+ print
+ line 30
+ pushStr 616263
+ pushStr 616263
+ call VmStrings>>compare:with: 2
+ print
+ line 31
+ pushStr 61
+ pushStr 62
+ call VmStrings>>compare:with: 2
+ push 0
+ lt
+ print
+ line 32
+ pushStr 615a21
+ storeLocal 0
+ line 33
+ push 0
+ storeLocal 1
+ line 34
+ label 1
+ loadLocal 0
+ loadLocal 1
+ add
+ load8
+ push 0
+ neq
+ jf 2
+ line 34
+ loadLocal 0
+ loadLocal 1
+ add
+ load8
+ call VmStrings>>upper: 1
+ print
+ line 34
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ jump 1
+ label 2
+ line 35
+ flush
+ line 36
+ push 0
+ ret 1
+end

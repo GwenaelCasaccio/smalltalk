@@ -1,0 +1,42 @@
+sysobj 2
+module err_atomic_align
+source 322
+"Opération atomique sur une adresse non alignée : erreur de la VM"
+SysModule subclass: VmErrAtomicAlign [
+  VmErrAtomicAlign class >> main [
+    <lisp: 'main!'>
+    | p |
+    p := Memory heapBase.
+    Sys print: (Memory at: p atomicAdd: 1).
+    Sys print: (Memory at: p + 4 atomicAdd: 1).
+    Sys print: 2.
+    ^0
+  ]
+]
+
+function main! 0 3 11
+params
+locals p
+ alloc 1
+ line 6
+ pushHeap base
+ storeLocal 0
+ line 7
+ loadLocal 0
+ push 1
+ fetchAdd
+ print
+ line 8
+ loadLocal 0
+ push 4
+ add
+ push 1
+ fetchAdd
+ print
+ line 9
+ push 2
+ print
+ line 10
+ push 0
+ ret 1
+end

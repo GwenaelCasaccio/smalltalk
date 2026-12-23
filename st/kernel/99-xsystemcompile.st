@@ -265,6 +265,15 @@ Object subclass: SysCompiler [
     self writeObjectOf: aString named: aName on: w.
     ^w contents
   ]
+  "objet d'un programme autonome (programmes de test de la VM, tests/vm, étape 10i-3a) : ses modules
+   sans globale ni initialisation du runtime, lié par le lieur avec sa fonction d'entrée (main!)"
+  SysCompiler class >> programObjectOf: aString named: aName [
+    | w |
+    w := WriteStream on: String new.
+    w nextPutAll: 'sysobj 2'; nl.
+    self new writeObjectOf: aString named: aName on: w.
+    ^w contents
+  ]
   writeObjectOf: aString named: aName on: w [
     | names u globals |
     u := self compile: aString named: aName.
@@ -1201,7 +1210,7 @@ Object subclass: SysCompiler [
         sel == #at: ifTrue: [^self].
         ^e at: 1 put: true].
       (rcv at: 2) == #Memory ifTrue: [
-        ((sel endsWith: 'put:') or: [#(#copyTo:from:count: #fill:words:with: #at:compareAndSwap:with: #at:atomicSwap: #at:atomicAdd:) includes: sel])
+        ((sel endsWith: 'put:') or: [#(#copyTo:from:count: #fill:words:with: #at:compareAndSwap:with: #at:atomicSwap: #at:atomicAdd: #at:atomicAnd: #at:atomicOr: #at:atomicXor:) includes: sel])
           ifTrue: [e at: 2 put: true].
         ^self].
       (rcv at: 2) == #Float ifTrue: [^self].
@@ -1315,8 +1324,10 @@ Object subclass: SysCompiler [
     sel == #copyTo:from:count: ifTrue: [^self void: [self emit: #memCopy] value: v].
     sel == #fill:words:with: ifTrue: [^self void: [self emit: #memFill] value: v].
     ^self result: [self emit: (#(#compare:with:count: #memCmp #in:count:find:count: #memFind #hash:count: #memHash #stringLength: #strLen
-        #at:compareAndSwap:with: #cas #at:atomicSwap: #xchg #at:atomicAdd: #fetchAdd)
-      at: (#(#compare:with:count: #in:count:find:count: #hash:count: #stringLength: #at:compareAndSwap:with: #at:atomicSwap: #at:atomicAdd:) indexOf: sel) * 2)] value: v
+        #at:compareAndSwap:with: #cas #at:atomicSwap: #xchg #at:atomicAdd: #fetchAdd #at:atomicAnd: #fetchAnd
+        #at:atomicOr: #fetchOr #at:atomicXor: #fetchXor)
+      at: (#(#compare:with:count: #in:count:find:count: #hash:count: #stringLength: #at:compareAndSwap:with: #at:atomicSwap: #at:atomicAdd:
+        #at:atomicAnd: #at:atomicOr: #at:atomicXor:) indexOf: sel) * 2)] value: v
   ]
   sys: t value: v [
     | sel args |

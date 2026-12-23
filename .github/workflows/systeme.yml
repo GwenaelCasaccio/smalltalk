@@ -65,7 +65,7 @@ jobs:
         run: cargo test --release --test jit --test executor --test vmchildren
       - name: programmes Lisp sous JIT synchrone à seuil 2 (presque tout en natif)
         if: matrix.part == 'base'
-        run: VM_JIT=1 VM_JIT_SYNC=1 VM_JIT_THRESHOLD=2 cargo test --release --test lang --test golden --test programs --test introspect
+        run: VM_JIT=1 VM_JIT_SYNC=1 VM_JIT_THRESHOLD=2 cargo test --release --test lang --test golden --test programs --test introspect --test vmprograms
       # STL_TIMES=1 : la durée de chaque programme dans le journal (un programme qui ne finit pas
       # est celui qui manque quand le job atteint sa limite ; --nocapture : sinon libtest garde
       # stderr jusqu'à la fin du test)

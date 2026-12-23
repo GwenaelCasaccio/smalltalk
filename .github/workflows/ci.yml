@@ -76,7 +76,7 @@ jobs:
       - name: tests sous Node (wasm32-wasip1)
         env:
           CARGO_TARGET_WASM32_WASIP1_RUNNER: node --no-warnings ${{ github.workspace }}/wasm/wasi-run.mjs
-        run: cargo test --release --target wasm32-wasip1 --no-default-features --lib --test lang --test lang_golden --test programs --test introspect --test executor --test wasmjit
+        run: cargo test --release --target wasm32-wasip1 --no-default-features --lib --test lang --test lang_golden --test programs --test introspect --test executor --test wasmjit --test vmprograms
       # VM répliquées (plan Croquet, étapes 0-1) : mêmes empreintes et mêmes bits des fonctions
       # mathématiques que sous les cibles natives (même fichier attendu)
       - name: répliques sous Node (wasm32-wasip1)

@@ -1,0 +1,136 @@
+sysobj 2
+module jit_append
+source 947
+"Code ajouté (CODE_APPEND) puis appelé : élément de démarrage 0 éventuellement une unité de
+ remplissage (ajoutée d'abord : l'unité suivante tombe à une autre adresse), 1 l'unité, dont la
+ première instruction est l'entrée d'une fonction à un argument ; le test les fait à l'adresse où
+ elles seront ajoutées"
+SysModule subclass: VmJitAppend [
+  Buf := 0.
+  Len := 0.
+  VmJitAppend class >> item: k [
+    Memory u8At: Buf put: $0 + k.
+    Len := Sys op: 60 p1: Buf l1: 1 p2: 0 l2: 0.
+    Len > 0 ifTrue: [Sys op: 21 p1: Buf l1: Len p2: 0 l2: 0].
+    ^Len
+  ]
+  VmJitAppend class >> run: f with: n [ ^f value: n ]
+  VmJitAppend class >> main [
+    <lisp: 'main!'>
+    | e |
+    Buf := Memory heapBase.
+    (self item: 0) > 0 ifTrue: [Sys print: (self run: (Sys op: 64 p1: Buf l1: Len p2: 0 l2: 0) with: 41)].
+    self item: 1.
+    e := Sys op: 64 p1: Buf l1: Len p2: 0 l2: 0.
+    Sys print: (self run: e with: 20000).
+    ^0
+  ]
+]
+
+global VmJitAppend.Buf 0
+global VmJitAppend.Len 0
+function VmJitAppend>>item: 1 8 13
+params k
+locals
+ line 9
+ pushCell VmJitAppend.Buf
+ load
+ push 48
+ loadLocal -1
+ add
+ store8
+ line 10
+ pushCell VmJitAppend.Len
+ pushCell VmJitAppend.Buf
+ load
+ push 1
+ push 0
+ push 0
+ push 60
+ sys
+ store
+ line 11
+ pushCell VmJitAppend.Len
+ load
+ push 0
+ gt
+ jf 1
+ line 11
+ pushCell VmJitAppend.Buf
+ load
+ pushCell VmJitAppend.Len
+ load
+ push 0
+ push 0
+ push 21
+ sys
+ pop
+ label 1
+ label 2
+ line 12
+ pushCell VmJitAppend.Len
+ load
+ ret 1
+end
+function VmJitAppend>>run:with: 2 14 14
+params f n
+locals
+ line 14
+ loadLocal -1
+ loadLocal -2
+ callIndirect 1
+ ret 1
+end
+function main! 0 15 24
+params
+locals e run:with:/f
+ alloc 2
+ line 18
+ pushCell VmJitAppend.Buf
+ pushHeap base
+ store
+ line 19
+ push 0
+ call VmJitAppend>>item: 1
+ push 0
+ gt
+ jf 1
+ line 19
+ pushCell VmJitAppend.Buf
+ load
+ pushCell VmJitAppend.Len
+ load
+ push 0
+ push 0
+ push 64
+ sys
+ storeLocal 1
+ push 41
+ loadLocal 1
+ callIndirect 1
+ print
+ label 1
+ label 2
+ line 20
+ push 1
+ call VmJitAppend>>item: 1
+ pop
+ line 21
+ pushCell VmJitAppend.Buf
+ load
+ pushCell VmJitAppend.Len
+ load
+ push 0
+ push 0
+ push 64
+ sys
+ storeLocal 0
+ line 22
+ push 20000
+ loadLocal 0
+ callIndirect 1
+ print
+ line 23
+ push 0
+ ret 1
+end

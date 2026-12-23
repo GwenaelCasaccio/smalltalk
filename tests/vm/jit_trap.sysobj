@@ -1,0 +1,58 @@
+sysobj 2
+module jit_trap
+source 274
+"JIT : trap dans une boucle sans fin"
+SysModule subclass: VmJitTrap [
+  VmJitTrap class >> f: n [
+    n < 50 ifFalse: [Sys trap: 3].
+    ^n
+  ]
+  VmJitTrap class >> main [
+    <lisp: 'main!'>
+    | i |
+    i := 0.
+    [true] whileTrue: [self f: i. i := i + 1].
+    ^0
+  ]
+]
+
+function VmJitTrap>>f: 1 3 6
+params n
+locals
+ line 4
+ loadLocal -1
+ push 50
+ lt
+ jt 1
+ line 4
+ trap 3
+ label 1
+ label 2
+ line 5
+ loadLocal -1
+ ret 1
+end
+function main! 0 7 13
+params
+locals i
+ alloc 1
+ line 10
+ push 0
+ storeLocal 0
+ line 11
+ label 1
+ line 11
+ loadLocal 0
+ call VmJitTrap>>f: 1
+ pop
+ line 11
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ line 12
+ push 0
+ ret 1
+end

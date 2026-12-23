@@ -1,0 +1,35 @@
+sysobj 2
+module err_atomic_overflow
+source 298
+"Addition atomique qui dépasse : erreur de la VM (Overflow)"
+SysModule subclass: VmErrAtomicOverflow [
+  VmErrAtomicOverflow class >> main [
+    <lisp: 'main!'>
+    | p |
+    p := Memory heapBase.
+    Memory at: p put: 9223372036854775807.
+    Sys print: (Memory at: p atomicAdd: 1).
+    ^0
+  ]
+]
+
+function main! 0 3 10
+params
+locals p
+ alloc 1
+ line 6
+ pushHeap base
+ storeLocal 0
+ line 7
+ loadLocal 0
+ push 9223372036854775807
+ store
+ line 8
+ loadLocal 0
+ push 1
+ fetchAdd
+ print
+ line 9
+ push 0
+ ret 1
+end

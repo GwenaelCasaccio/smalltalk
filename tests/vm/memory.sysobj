@@ -1,0 +1,734 @@
+sysobj 2
+module memory
+source 3767
+"Mémoire : allocation dans le tas, octets (crible), mots (tri), listes chaînées, champs typés
+ (troncature, lectures signées), copie, remplissage, comparaison, recherche, empreinte, longueur"
+SysModule subclass: VmMemory [
+  Next := 0.
+  VmMemory class >> alloc: n [
+    | p |
+    Next = 0 ifTrue: [Next := Memory heapBase].
+    p := Next.
+    Next := Next + (n + 7 bitAnd: -8).
+    Memory fill: p words: (n + 7 bitAnd: -8) >> 3 with: 0.
+    ^p
+  ]
+  VmMemory class >> sieve: n [
+    | flags i j |
+    flags := self alloc: n + 1.
+    i := 2.
+    [i <= n] whileTrue: [
+      (Memory u8At: flags + i) = 0 ifTrue: [
+        Sys print: i.
+        j := i * i.
+        [j <= n] whileTrue: [Memory u8At: flags + j put: 1. j := j + i]].
+      i := i + 1]
+  ]
+  VmMemory class >> sort: a count: n [
+    | swapped i t |
+    swapped := true.
+    [swapped] whileTrue: [
+      swapped := false.
+      i := 1.
+      [i < n] whileTrue: [
+        (Memory at: a + (8 * (i - 1))) > (Memory at: a + (8 * i)) ifTrue: [
+          t := Memory at: a + (8 * (i - 1)).
+          Memory at: a + (8 * (i - 1)) put: (Memory at: a + (8 * i)).
+          Memory at: a + (8 * i) put: t.
+          swapped := true].
+        i := i + 1]]
+  ]
+  "nœud : [valeur][suivant]"
+  VmMemory class >> push: v on: head [
+    | n |
+    n := self alloc: 16.
+    Memory at: n put: v.
+    Memory at: n + 8 put: head.
+    ^n
+  ]
+  VmMemory class >> sum: l [
+    l = 0 ifTrue: [^0].
+    ^(Memory at: l) + (self sum: (Memory at: l + 8))
+  ]
+  VmMemory class >> reverse: list [
+    | l prev next |
+    l := list.
+    prev := 0.
+    [l ~= 0] whileTrue: [next := Memory at: l + 8. Memory at: l + 8 put: prev. prev := l. l := next].
+    ^prev
+  ]
+  VmMemory class >> printList: list [
+    | l |
+    l := list.
+    [l ~= 0] whileTrue: [Sys print: (Memory at: l). l := Memory at: l + 8]
+  ]
+  VmMemory class >> main [
+    <lisp: 'main!'>
+    | a l r i b c |
+    self sieve: 50.
+    a := self alloc: 64.
+    i := 0.
+    Memory at: a put: 5. Memory at: a + 8 put: 2. Memory at: a + 16 put: 9. Memory at: a + 24 put: 1.
+    Memory at: a + 32 put: 5. Memory at: a + 40 put: 6. Memory at: a + 48 put: -3. Memory at: a + 56 put: 0.
+    self sort: a count: 8.
+    [i < 8] whileTrue: [Sys print: (Memory at: a + (8 * i)). i := i + 1].
+    l := self push: 3 on: (self push: 2 on: (self push: 1 on: 0)).
+    Sys print: (self sum: l).
+    self printList: l.
+    self printList: (self reverse: l).
+    "enregistrements typés : [tag u8][- ][id i16][score i32], 8 octets"
+    r := self alloc: 24.
+    i := 0.
+    [i < 3] whileTrue: [
+      Memory u8At: r + (8 * i) put: 250 + (i * 3).
+      Memory i16At: r + (8 * i) + 2 put: i * 1000 - 1000.
+      Memory i32At: r + (8 * i) + 4 put: i * -100000.
+      i := i + 1].
+    i := 0.
+    [i < 3] whileTrue: [
+      Sys print: (Memory u8At: r + (8 * i)).
+      Sys print: (Memory i16At: r + (8 * i) + 2).
+      Sys print: (Memory u16At: r + (8 * i) + 2).
+      Sys print: (Memory i32At: r + (8 * i) + 4).
+      Sys print: (Memory u32At: r + (8 * i) + 4).
+      Sys print: (Memory i8At: r + (8 * i)).
+      i := i + 1].
+    "blocs : copie, remplissage, comparaison, recherche, empreinte, longueur"
+    b := self alloc: 32.
+    c := self alloc: 32.
+    Memory fill: b words: 4 with: 16r4142434445464748.
+    Memory copyTo: c from: b count: 32.
+    Sys print: (Memory compare: b with: c count: 32).
+    Memory u8At: c + 20 put: 0.
+    Sys print: (Memory compare: b with: c count: 32) > 0.
+    Sys print: (Memory in: b count: 32 find: 'EDC' count: 3).
+    Sys print: (Memory in: b count: 32 find: 'xyz' count: 3).
+    Sys print: (Memory hash: b count: 32) = (Memory hash: b count: 32).
+    Sys print: (Memory stringLength: 'hello world').
+    Sys print: (Memory stringLength: c).
+    ^0
+  ]
+]
+
+global VmMemory.Next 0
+function VmMemory>>alloc: 1 5 12
+params n
+locals p
+ alloc 1
+ line 7
+ pushCell VmMemory.Next
+ load
+ push 0
+ eq
+ jf 1
+ line 7
+ pushCell VmMemory.Next
+ pushHeap base
+ store
+ label 1
+ label 2
+ line 8
+ pushCell VmMemory.Next
+ load
+ storeLocal 0
+ line 9
+ pushCell VmMemory.Next
+ pushCell VmMemory.Next
+ load
+ loadLocal -1
+ push 7
+ add
+ push -8
+ and
+ add
+ store
+ line 10
+ loadLocal 0
+ loadLocal -1
+ push 7
+ add
+ push -8
+ and
+ push 3
+ shr
+ push 0
+ memFill
+ line 11
+ loadLocal 0
+ ret 1
+end
+function VmMemory>>sieve: 1 13 23
+params n
+locals flags i j
+ alloc 3
+ line 15
+ loadLocal -1
+ push 1
+ add
+ call VmMemory>>alloc: 1
+ storeLocal 0
+ line 16
+ push 2
+ storeLocal 1
+ line 17
+ label 1
+ loadLocal 1
+ loadLocal -1
+ lte
+ jf 2
+ line 18
+ loadLocal 0
+ loadLocal 1
+ add
+ load8
+ push 0
+ eq
+ jf 3
+ line 19
+ loadLocal 1
+ print
+ line 20
+ loadLocal 1
+ loadLocal 1
+ mul
+ storeLocal 2
+ line 21
+ label 5
+ loadLocal 2
+ loadLocal -1
+ lte
+ jf 6
+ line 21
+ loadLocal 0
+ loadLocal 2
+ add
+ push 1
+ store8
+ line 21
+ loadLocal 2
+ loadLocal 1
+ add
+ storeLocal 2
+ jump 5
+ label 6
+ label 3
+ label 4
+ line 22
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ jump 1
+ label 2
+ push 0
+ ret 1
+end
+function VmMemory>>sort:count: 2 24 37
+params a n
+locals swapped i t
+ alloc 3
+ line 26
+ push 1
+ storeLocal 0
+ line 27
+ label 1
+ loadLocal 0
+ jf 2
+ line 28
+ push 0
+ storeLocal 0
+ line 29
+ push 1
+ storeLocal 1
+ line 30
+ label 3
+ loadLocal 1
+ loadLocal -1
+ lt
+ jf 4
+ line 31
+ loadLocal -2
+ push 8
+ loadLocal 1
+ push 1
+ sub
+ mul
+ add
+ load
+ loadLocal -2
+ push 8
+ loadLocal 1
+ mul
+ add
+ load
+ gt
+ jf 5
+ line 32
+ loadLocal -2
+ push 8
+ loadLocal 1
+ push 1
+ sub
+ mul
+ add
+ load
+ storeLocal 2
+ line 33
+ loadLocal -2
+ push 8
+ loadLocal 1
+ push 1
+ sub
+ mul
+ add
+ loadLocal -2
+ push 8
+ loadLocal 1
+ mul
+ add
+ load
+ store
+ line 34
+ loadLocal -2
+ push 8
+ loadLocal 1
+ mul
+ add
+ loadLocal 2
+ store
+ line 35
+ push 1
+ storeLocal 0
+ label 5
+ label 6
+ line 36
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ jump 3
+ label 4
+ jump 1
+ label 2
+ push 0
+ ret 1
+end
+function VmMemory>>push:on: 2 39 45
+params v head
+locals n
+ alloc 1
+ line 41
+ push 16
+ call VmMemory>>alloc: 1
+ storeLocal 0
+ line 42
+ loadLocal 0
+ loadLocal -2
+ store
+ line 43
+ loadLocal 0
+ push 8
+ add
+ loadLocal -1
+ store
+ line 44
+ loadLocal 0
+ ret 1
+end
+function VmMemory>>sum: 1 46 49
+params l
+locals
+ line 47
+ loadLocal -1
+ push 0
+ eq
+ jf 1
+ line 47
+ push 0
+ ret 1
+ label 1
+ label 2
+ line 48
+ loadLocal -1
+ load
+ loadLocal -1
+ push 8
+ add
+ load
+ call VmMemory>>sum: 1
+ add
+ ret 1
+end
+function VmMemory>>reverse: 1 50 56
+params list
+locals prev next
+ alloc 2
+ line 53
+ push 0
+ storeLocal 0
+ line 54
+ label 1
+ loadLocal -1
+ push 0
+ neq
+ jf 2
+ line 54
+ loadLocal -1
+ push 8
+ add
+ load
+ storeLocal 1
+ line 54
+ loadLocal -1
+ push 8
+ add
+ loadLocal 0
+ store
+ line 54
+ loadLocal -1
+ storeLocal 0
+ line 54
+ loadLocal 1
+ storeLocal -1
+ jump 1
+ label 2
+ line 55
+ loadLocal 0
+ ret 1
+end
+function VmMemory>>printList: 1 57 61
+params list
+locals
+ line 60
+ label 1
+ loadLocal -1
+ push 0
+ neq
+ jf 2
+ line 60
+ loadLocal -1
+ load
+ print
+ line 60
+ loadLocal -1
+ push 8
+ add
+ load
+ storeLocal -1
+ jump 1
+ label 2
+ push 0
+ ret 1
+end
+function main! 0 62 107
+params
+locals a l r i b c
+ alloc 6
+ line 65
+ push 50
+ call VmMemory>>sieve: 1
+ pop
+ line 66
+ push 64
+ call VmMemory>>alloc: 1
+ storeLocal 0
+ line 67
+ push 0
+ storeLocal 3
+ line 68
+ loadLocal 0
+ push 5
+ store
+ line 68
+ loadLocal 0
+ push 8
+ add
+ push 2
+ store
+ line 68
+ loadLocal 0
+ push 16
+ add
+ push 9
+ store
+ line 68
+ loadLocal 0
+ push 24
+ add
+ push 1
+ store
+ line 69
+ loadLocal 0
+ push 32
+ add
+ push 5
+ store
+ line 69
+ loadLocal 0
+ push 40
+ add
+ push 6
+ store
+ line 69
+ loadLocal 0
+ push 48
+ add
+ push -3
+ store
+ line 69
+ loadLocal 0
+ push 56
+ add
+ push 0
+ store
+ line 70
+ loadLocal 0
+ push 8
+ call VmMemory>>sort:count: 2
+ pop
+ line 71
+ label 1
+ loadLocal 3
+ push 8
+ lt
+ jf 2
+ line 71
+ loadLocal 0
+ push 8
+ loadLocal 3
+ mul
+ add
+ load
+ print
+ line 71
+ loadLocal 3
+ push 1
+ add
+ storeLocal 3
+ jump 1
+ label 2
+ line 72
+ push 3
+ push 2
+ push 1
+ push 0
+ call VmMemory>>push:on: 2
+ call VmMemory>>push:on: 2
+ call VmMemory>>push:on: 2
+ storeLocal 1
+ line 73
+ loadLocal 1
+ call VmMemory>>sum: 1
+ print
+ line 74
+ loadLocal 1
+ call VmMemory>>printList: 1
+ pop
+ line 75
+ loadLocal 1
+ call VmMemory>>reverse: 1
+ call VmMemory>>printList: 1
+ pop
+ line 77
+ push 24
+ call VmMemory>>alloc: 1
+ storeLocal 2
+ line 78
+ push 0
+ storeLocal 3
+ line 79
+ label 3
+ loadLocal 3
+ push 3
+ lt
+ jf 4
+ line 80
+ loadLocal 2
+ push 8
+ loadLocal 3
+ mul
+ add
+ push 250
+ loadLocal 3
+ push 3
+ mul
+ add
+ store8
+ line 81
+ loadLocal 2
+ push 8
+ loadLocal 3
+ mul
+ add
+ push 2
+ add
+ loadLocal 3
+ push 1000
+ mul
+ push 1000
+ sub
+ store16
+ line 82
+ loadLocal 2
+ push 8
+ loadLocal 3
+ mul
+ add
+ push 4
+ add
+ loadLocal 3
+ push -100000
+ mul
+ store32
+ line 83
+ loadLocal 3
+ push 1
+ add
+ storeLocal 3
+ jump 3
+ label 4
+ line 84
+ push 0
+ storeLocal 3
+ line 85
+ label 5
+ loadLocal 3
+ push 3
+ lt
+ jf 6
+ line 86
+ loadLocal 2
+ push 8
+ loadLocal 3
+ mul
+ add
+ load8
+ print
+ line 87
+ loadLocal 2
+ push 8
+ loadLocal 3
+ mul
+ add
+ push 2
+ add
+ load16s
+ print
+ line 88
+ loadLocal 2
+ push 8
+ loadLocal 3
+ mul
+ add
+ push 2
+ add
+ load16
+ print
+ line 89
+ loadLocal 2
+ push 8
+ loadLocal 3
+ mul
+ add
+ push 4
+ add
+ load32s
+ print
+ line 90
+ loadLocal 2
+ push 8
+ loadLocal 3
+ mul
+ add
+ push 4
+ add
+ load32
+ print
+ line 91
+ loadLocal 2
+ push 8
+ loadLocal 3
+ mul
+ add
+ load8s
+ print
+ line 92
+ loadLocal 3
+ push 1
+ add
+ storeLocal 3
+ jump 5
+ label 6
+ line 94
+ push 32
+ call VmMemory>>alloc: 1
+ storeLocal 4
+ line 95
+ push 32
+ call VmMemory>>alloc: 1
+ storeLocal 5
+ line 96
+ loadLocal 4
+ push 4
+ push 4702394921427289928
+ memFill
+ line 97
+ loadLocal 5
+ loadLocal 4
+ push 32
+ memCopy
+ line 98
+ loadLocal 4
+ loadLocal 5
+ push 32
+ memCmp
+ print
+ line 99
+ loadLocal 5
+ push 20
+ add
+ push 0
+ store8
+ line 100
+ loadLocal 4
+ loadLocal 5
+ push 32
+ memCmp
+ push 0
+ gt
+ print
+ line 101
+ loadLocal 4
+ push 32
+ pushStr 454443
+ push 3
+ memFind
+ print
+ line 102
+ loadLocal 4
+ push 32
+ pushStr 78797a
+ push 3
+ memFind
+ print
+ line 103
+ loadLocal 4
+ push 32
+ memHash
+ loadLocal 4
+ push 32
+ memHash
+ eq
+ print
+ line 104
+ pushStr 68656c6c6f20776f726c64
+ strLen
+ print
+ line 105
+ loadLocal 5
+ strLen
+ print
+ line 106
+ push 0
+ ret 1
+end

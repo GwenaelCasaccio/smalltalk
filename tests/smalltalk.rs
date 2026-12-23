@@ -656,6 +656,52 @@ fn kernel_object_is_a_fixed_point() {
     assert!(text.starts_with(b"stobj 1\n"));
 }
 
+/// Programmes de test de la VM (`tests/vm`, étape 10i-3a) : chaque objet `NOM.sysobj` est celui
+/// que `SysCompiler class >> programObjectOf:named:` donne de `NOM.st` ; sinon l'objet obtenu est
+/// écrit à côté (`NOM.sysobj.new`), à mettre à la place (ou `tests/vm/regen.sh`).
+#[test]
+fn vm_programs_are_fixed_points() {
+    let dir = root().join("tests/vm");
+    let mut names: Vec<String> = fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "st"))
+        .map(|p| p.file_stem().unwrap().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert!(names.len() >= 14, "{names:?}");
+    let mut eval = String::from("Eval [\n");
+    for n in &names {
+        let src = fs::read_to_string(dir.join(format!("{n}.st"))).unwrap();
+        eval.push_str(&format!(
+            "  Transcript show: '=== {n}'; cr; show: (SysCompiler programObjectOf: '{}' named: '{n}').\n",
+            src.replace('\'', "''")
+        ));
+    }
+    eval.push_str("]\n");
+    let img = common::st_image(1 << 25, || Some(Box::new(stl_fs())));
+    let mut vm = img.vm(&[Step::Load(eval)]);
+    vm.set_fs(Box::new(stl_fs()));
+    vm.set_virtual_clock();
+    vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
+    let text = String::from_utf8_lossy(&vm.text()).into_owned();
+    let mut stale = Vec::new();
+    for n in &names {
+        let start = text.find(&format!("=== {n}\n")).unwrap_or_else(|| panic!("{n} absent : {text}")) + n.len() + 5;
+        let end = text[start..].find("\n=== ").map_or(text.len(), |k| start + k + 1);
+        let got = &text[start..end];
+        let file = dir.join(format!("{n}.sysobj"));
+        if fs::read_to_string(&file).ok().as_deref() != Some(got) {
+            fs::write(file.with_extension("sysobj.new"), got).unwrap();
+            stale.push(n.clone());
+        }
+    }
+    assert!(
+        stale.is_empty(),
+        "objets à refaire (tests/vm/regen.sh, ou NOM.sysobj.new à mettre à la place) : {stale:?}"
+    );
+}
+
 /// Régénération auto-hébergée de l'objet du noyau (étape 10h-1, `st/boot/regen.sh`) : un fichier du
 /// compilateur changé depuis l'objet est recompilé au démarrage par le compilateur Smalltalk, puis le
 /// système le recompile pour l'objet ; sa section porte la nouvelle source (taille, hachage) et la

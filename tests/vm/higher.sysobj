@@ -1,0 +1,272 @@
+sysobj 2
+module higher
+source 1332
+"Fonctions en valeur : adresse d'une fonction (#nom:), appels indirects (CallIndirect)"
+SysModule subclass: VmHigher [
+  VmHigher class >> square: x [ ^x * x ]
+  VmHigher class >> negate: x [ ^x negated ]
+  VmHigher class >> add: a to: b [ ^a + b ]
+  VmHigher class >> map: f on: a count: n [
+    | i |
+    i := 0.
+    [i < n] whileTrue: [Memory at: a + (8 * i) put: (f value: (Memory at: a + (8 * i))). i := i + 1].
+    ^0
+  ]
+  VmHigher class >> printArray: a count: n [
+    | i |
+    i := 0.
+    [i < n] whileTrue: [Sys print: (Memory at: a + (8 * i)). i := i + 1].
+    ^0
+  ]
+  VmHigher class >> fold: f on: a count: n from: x [
+    | i acc |
+    i := 0.
+    acc := x.
+    [i < n] whileTrue: [acc := f value: acc value: (Memory at: a + (8 * i)). i := i + 1].
+    ^acc
+  ]
+  VmHigher class >> main [
+    <lisp: 'main!'>
+    | a f k |
+    a := Memory heapBase.
+    Memory at: a put: 1. Memory at: a + 8 put: 2. Memory at: a + 16 put: 3. Memory at: a + 24 put: 4.
+    self map: #square: on: a count: 4.
+    self printArray: a count: 4.
+    self map: #negate: on: a count: 4.
+    self printArray: a count: 4.
+    Sys print: (self fold: #add:to: on: a count: 4 from: 100).
+    "boucle chaude d'appels indirects"
+    f := #square:.
+    k := 0.
+    1 to: 3000 do: [:i | k := k + (f value: (i rem: 10))].
+    Sys print: k.
+    ^0
+  ]
+]
+
+function VmHigher>>square: 1 3 3
+params x
+locals
+ line 3
+ loadLocal -1
+ loadLocal -1
+ mul
+ ret 1
+end
+function VmHigher>>negate: 1 4 4
+params x
+locals
+ line 4
+ loadLocal -1
+ neg
+ ret 1
+end
+function VmHigher>>add:to: 2 5 5
+params a b
+locals
+ line 5
+ loadLocal -2
+ loadLocal -1
+ add
+ ret 1
+end
+function VmHigher>>map:on:count: 3 6 11
+params f a n
+locals i
+ alloc 1
+ line 8
+ push 0
+ storeLocal 0
+ line 9
+ label 1
+ loadLocal 0
+ loadLocal -1
+ lt
+ jf 2
+ line 9
+ loadLocal -2
+ push 8
+ loadLocal 0
+ mul
+ add
+ loadLocal -2
+ push 8
+ loadLocal 0
+ mul
+ add
+ load
+ loadLocal -3
+ callIndirect 1
+ store
+ line 9
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ line 10
+ push 0
+ ret 1
+end
+function VmHigher>>printArray:count: 2 12 17
+params a n
+locals i
+ alloc 1
+ line 14
+ push 0
+ storeLocal 0
+ line 15
+ label 1
+ loadLocal 0
+ loadLocal -1
+ lt
+ jf 2
+ line 15
+ loadLocal -2
+ push 8
+ loadLocal 0
+ mul
+ add
+ load
+ print
+ line 15
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ line 16
+ push 0
+ ret 1
+end
+function VmHigher>>fold:on:count:from: 4 18 24
+params f a n x
+locals i
+ alloc 1
+ line 20
+ push 0
+ storeLocal 0
+ line 22
+ label 1
+ loadLocal 0
+ loadLocal -2
+ lt
+ jf 2
+ line 22
+ loadLocal -1
+ loadLocal -3
+ push 8
+ loadLocal 0
+ mul
+ add
+ load
+ loadLocal -4
+ callIndirect 2
+ storeLocal -1
+ line 22
+ loadLocal 0
+ push 1
+ add
+ storeLocal 0
+ jump 1
+ label 2
+ line 23
+ loadLocal -1
+ ret 1
+end
+function main! 0 25 41
+params
+locals a f k i
+ alloc 4
+ line 28
+ pushHeap base
+ storeLocal 0
+ line 29
+ loadLocal 0
+ push 1
+ store
+ line 29
+ loadLocal 0
+ push 8
+ add
+ push 2
+ store
+ line 29
+ loadLocal 0
+ push 16
+ add
+ push 3
+ store
+ line 29
+ loadLocal 0
+ push 24
+ add
+ push 4
+ store
+ line 30
+ pushFn VmHigher>>square:
+ loadLocal 0
+ push 4
+ call VmHigher>>map:on:count: 3
+ pop
+ line 31
+ loadLocal 0
+ push 4
+ call VmHigher>>printArray:count: 2
+ pop
+ line 32
+ pushFn VmHigher>>negate:
+ loadLocal 0
+ push 4
+ call VmHigher>>map:on:count: 3
+ pop
+ line 33
+ loadLocal 0
+ push 4
+ call VmHigher>>printArray:count: 2
+ pop
+ line 34
+ pushFn VmHigher>>add:to:
+ loadLocal 0
+ push 4
+ push 100
+ call VmHigher>>fold:on:count:from: 4
+ print
+ line 36
+ pushFn VmHigher>>square:
+ storeLocal 1
+ line 37
+ push 0
+ storeLocal 2
+ line 38
+ push 1
+ storeLocal 3
+ label 1
+ loadLocal 3
+ push 3000
+ lte
+ jf 2
+ line 38
+ loadLocal 2
+ loadLocal 3
+ push 10
+ mod
+ loadLocal 1
+ callIndirect 1
+ add
+ storeLocal 2
+ loadLocal 3
+ push 1
+ add
+ storeLocal 3
+ jump 1
+ label 2
+ line 39
+ loadLocal 2
+ print
+ line 40
+ push 0
+ ret 1
+end

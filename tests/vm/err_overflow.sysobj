@@ -1,0 +1,38 @@
+sysobj 2
+module err_overflow
+source 296
+"Dépassement d'une addition sans repli : erreur de la VM (Overflow)"
+SysModule subclass: VmErrOverflow [
+  VmErrOverflow class >> succ: n [ ^n + 1 ]
+  VmErrOverflow class >> main [
+    <lisp: 'main!'>
+    Sys print: (self succ: 41).
+    Sys print: (self succ: 9223372036854775807).
+    ^0
+  ]
+]
+
+function VmErrOverflow>>succ: 1 3 3
+params n
+locals
+ line 3
+ loadLocal -1
+ push 1
+ add
+ ret 1
+end
+function main! 0 4 9
+params
+locals
+ line 6
+ push 42
+ print
+ line 7
+ push 9223372036854775807
+ push 1
+ add
+ print
+ line 8
+ push 0
+ ret 1
+end

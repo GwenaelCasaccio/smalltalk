@@ -1,0 +1,337 @@
+sysobj 2
+module float
+source 2077
+"Flottants de la VM : opérations, comparaisons, conversions, fonctions mathématiques, texte"
+SysModule subclass: VmFloat [
+  Buf := 0.
+  VmFloat class >> show: f [
+    | n i |
+    n := Float print: f into: Buf.
+    i := 0.
+    [i < n] whileTrue: [Sys putChar: (Memory u8At: Buf + i). i := i + 1].
+    Sys putChar: 10.
+    ^0
+  ]
+  VmFloat class >> fl: n [ ^Float fromInteger: n ]
+  VmFloat class >> harmonic: n [
+    | s i |
+    s := self fl: 0.
+    i := 1.
+    [i <= n] whileTrue: [s := Float add: s to: (Float divide: (self fl: 1) by: (self fl: i)). i := i + 1].
+    ^s
+  ]
+  VmFloat class >> main [
+    <lisp: 'main!'>
+    | half nan |
+    Buf := Memory heapBase.
+    half := Float divide: (self fl: 1) by: (self fl: 2).
+    self show: (Float add: (self fl: 1) to: half).
+    self show: (Float subtract: (self fl: 3) from: half).
+    self show: (Float multiply: (self fl: 3) by: half).
+    self show: (Float divide: (self fl: 1) by: (self fl: 3)).
+    self show: (Float divide: (self fl: 1) by: (self fl: 0)).
+    nan := Float divide: (self fl: 0) by: (self fl: 0).
+    self show: (Float negated: nan).
+    self show: (Float negated: (self fl: 0)).
+    Sys print: (Float less: half than: (self fl: 1)).
+    Sys print: (Float lessOrEqual: (self fl: 1) than: (self fl: 1)).
+    Sys print: (Float equal: half to: half).
+    Sys print: (Float equal: nan to: nan).
+    Sys print: (Float truncated: (self fl: -7)).
+    Sys print: (Float truncated: (Float divide: (self fl: 22) by: (self fl: 7))).
+    self show: (Float math: 0 of: (self fl: 2)).
+    self show: (Float math: 10 of: (Float negated: half)).
+    self show: (Float math: 12 of: (Float add: (self fl: 2) to: half)).
+    self show: (Float binary: 0 of: (self fl: 2) and: (self fl: 62)).
+    self show: (Float binary: 2 of: (self fl: 7) and: (self fl: 3)).
+    self show: (self harmonic: 1000).
+    Memory u8At: Buf put: 49. Memory u8At: Buf + 1 put: 46. Memory u8At: Buf + 2 put: 50. Memory u8At: Buf + 3 put: 53.
+    self show: (Float read: Buf count: 4).
+    Sys print: (Float read: Buf count: 2) = -1.
+    ^0
+  ]
+]
+
+global VmFloat.Buf 0
+function VmFloat>>show: 1 4 11
+params f
+locals n i
+ alloc 2
+ line 6
+ loadLocal -1
+ pushCell VmFloat.Buf
+ load
+ fToText
+ storeLocal 0
+ line 7
+ push 0
+ storeLocal 1
+ line 8
+ label 1
+ loadLocal 1
+ loadLocal 0
+ lt
+ jf 2
+ line 8
+ pushCell VmFloat.Buf
+ load
+ loadLocal 1
+ add
+ load8
+ putChar
+ line 8
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ jump 1
+ label 2
+ line 9
+ push 10
+ putChar
+ line 10
+ push 0
+ ret 1
+end
+function VmFloat>>fl: 1 12 12
+params n
+locals
+ line 12
+ loadLocal -1
+ iToF
+ ret 1
+end
+function VmFloat>>harmonic: 1 13 19
+params n
+locals s i
+ alloc 2
+ line 15
+ push 0
+ iToF
+ storeLocal 0
+ line 16
+ push 1
+ storeLocal 1
+ line 17
+ label 1
+ loadLocal 1
+ loadLocal -1
+ lte
+ jf 2
+ line 17
+ loadLocal 0
+ push 1
+ iToF
+ loadLocal 1
+ iToF
+ fDiv
+ fAdd
+ storeLocal 0
+ line 17
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ jump 1
+ label 2
+ line 18
+ loadLocal 0
+ ret 1
+end
+function main! 0 20 49
+params
+locals half nan
+ alloc 2
+ line 23
+ pushCell VmFloat.Buf
+ pushHeap base
+ store
+ line 24
+ push 1
+ iToF
+ push 2
+ iToF
+ fDiv
+ storeLocal 0
+ line 25
+ push 1
+ iToF
+ loadLocal 0
+ fAdd
+ call VmFloat>>show: 1
+ pop
+ line 26
+ loadLocal 0
+ push 3
+ iToF
+ fSub
+ call VmFloat>>show: 1
+ pop
+ line 27
+ push 3
+ iToF
+ loadLocal 0
+ fMul
+ call VmFloat>>show: 1
+ pop
+ line 28
+ push 1
+ iToF
+ push 3
+ iToF
+ fDiv
+ call VmFloat>>show: 1
+ pop
+ line 29
+ push 1
+ iToF
+ push 0
+ iToF
+ fDiv
+ call VmFloat>>show: 1
+ pop
+ line 30
+ push 0
+ iToF
+ push 0
+ iToF
+ fDiv
+ storeLocal 1
+ line 31
+ loadLocal 1
+ fNeg
+ call VmFloat>>show: 1
+ pop
+ line 32
+ push 0
+ iToF
+ fNeg
+ call VmFloat>>show: 1
+ pop
+ line 33
+ loadLocal 0
+ push 1
+ iToF
+ fLt
+ print
+ line 34
+ push 1
+ iToF
+ push 1
+ iToF
+ fLte
+ print
+ line 35
+ loadLocal 0
+ loadLocal 0
+ fEq
+ print
+ line 36
+ loadLocal 1
+ loadLocal 1
+ fEq
+ print
+ line 37
+ push -7
+ iToF
+ fToI
+ print
+ line 38
+ push 22
+ iToF
+ push 7
+ iToF
+ fDiv
+ fToI
+ print
+ line 39
+ push 0
+ push 2
+ iToF
+ fMath
+ call VmFloat>>show: 1
+ pop
+ line 40
+ push 10
+ loadLocal 0
+ fNeg
+ fMath
+ call VmFloat>>show: 1
+ pop
+ line 41
+ push 12
+ push 2
+ iToF
+ loadLocal 0
+ fAdd
+ fMath
+ call VmFloat>>show: 1
+ pop
+ line 42
+ push 0
+ push 2
+ iToF
+ push 62
+ iToF
+ fBin
+ call VmFloat>>show: 1
+ pop
+ line 43
+ push 2
+ push 7
+ iToF
+ push 3
+ iToF
+ fBin
+ call VmFloat>>show: 1
+ pop
+ line 44
+ push 1000
+ call VmFloat>>harmonic: 1
+ call VmFloat>>show: 1
+ pop
+ line 45
+ pushCell VmFloat.Buf
+ load
+ push 49
+ store8
+ line 45
+ pushCell VmFloat.Buf
+ load
+ push 1
+ add
+ push 46
+ store8
+ line 45
+ pushCell VmFloat.Buf
+ load
+ push 2
+ add
+ push 50
+ store8
+ line 45
+ pushCell VmFloat.Buf
+ load
+ push 3
+ add
+ push 53
+ store8
+ line 46
+ pushCell VmFloat.Buf
+ load
+ push 4
+ textToF
+ call VmFloat>>show: 1
+ pop
+ line 47
+ pushCell VmFloat.Buf
+ load
+ push 2
+ textToF
+ push -1
+ eq
+ print
+ line 48
+ push 0
+ ret 1
+end

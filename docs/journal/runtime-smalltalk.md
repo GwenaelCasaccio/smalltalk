@@ -1407,3 +1407,48 @@ L'op 66 n'a plus d'appelant dans le runtime. Le service de la VM sert encore aux
 **Pilote des harnais** : il était écrit en Lisp (`stt-main!`, `tests/common/mod.rs`). Il passe dans le runtime (`SysRtCli class >> testMain`, même nom Lisp), et le pilote devient `(stt-main!)`. Les objets sont refaits.
 
 Après cette étape, le compilateur Lisp ne sert plus au runtime Smalltalk que sous l'ancien lien (`ST_BOOT_LINK=lisp` : `runtime_programs`, comparaisons).
+
+## Étape 10i-3a : programmes de test de la VM en Smalltalk système
+
+Décision de l'utilisateur (2026-12-23) : tout `src/lang` part, et les tests de la VM qui écrivaient leurs programmes en Lisp sont réécrits en Smalltalk système. Découpage sur #310 :
+- **10i-3a** : l'oracle du JIT ;
+- **10i-3b** : exécuteurs, introspection, fuzz, profileur, instantanés ;
+- **10i-3c** : VM enfants ;
+- **10i-3d** : retrait.
+
+**Programmes** (`tests/vm/NOM.st`) : des modules du Smalltalk système autonomes. Ils n'appellent pas le runtime, et leur fonction d'entrée est `<lisp: 'main!'>`.
+- Compilés par `SysCompiler class >> programObjectOf:named:` dans `tests/vm/NOM.sysobj`, versionnés.
+- Refaits par `tests/vm/regen.sh`, en un seul lancement de `st` : les sources sont passées dans le texte évalué, les objets écrits sur la sortie standard.
+- Le test `vm_programs_are_fixed_points` (`tests/smalltalk.rs`) vérifie qu'ils sont ceux de leurs sources.
+- Liés par `link::program` (le lieur de 10i-2, avec l'entrée `main!`) : les tests Rust n'ont besoin ni du système Smalltalk ni d'un compilateur.
+
+**Corpus** (25 programmes). Il reprend le sens des programmes de `tests/lang` qui touchent la VM :
+
+| Programmes | Ce qu'ils couvrent |
+|---|---|
+| `arith` | récursion, division tronquée, décalages, bit à bit, dépassements rattrapés, bornes |
+| `case` | table de sauts |
+| `memory` | crible, tri, liste chaînée, champs typés et lectures signées, copie, remplissage, comparaison, recherche, empreinte |
+| `atomic` | les sept opérations atomiques, ordre d'évaluation, handler et boucle sur le même compteur |
+| `float` | sortie identique à celle de l'ancien programme Lisp |
+| `strings`, `higher`, `heap` | chaînes et UTF-8 ; appels indirects ; disposition mémoire |
+| `interrupts` | handlers, IF, tranches, horloge |
+| `err_*` | division par zéro, dépassement, trap, atomique non alignée, atomique qui dépasse |
+| `jit_*` | erreurs et comptes au milieu du code natif, récursion, plus de 16 locaux, tranches, code remplacé à chaud, code ajouté à deux adresses |
+
+Les sorties de `case` et `float` sont identiques à celles des anciens programmes Lisp, et `atomic` ne diffère que par les formes de confort du Lisp, non reprises.
+
+**Tests**
+- `tests/vmprograms.rs` : sorties exactes (`NOM.out`) ou erreur attendue (`NOM.err`) ; `VM_BLESS=1` réécrit les sorties.
+- `tests/jit.rs` et `wasmjit.rs` : l'oracle porte sur ce corpus.
+- Le code remplacé à chaud ne passe plus par `dbg-eval` : le programme ajoute lui-même le code que le test lui donne, encodé, par les éléments de démarrage (`CODE_APPEND`, `CODE_PATCH`).
+- L'unité ajoutée à deux adresses est assemblée par `Asm::build_at`.
+- La portabilité aarch64 du runtime se vérifie sur le runtime lié depuis l'objet.
+
+**Dialecte** : `Memory at:atomicAnd:`, `at:atomicOr:` et `at:atomicXor:` (instructions `FetchAnd`, `FetchOr`, `FetchXor`, déjà dans la VM).
+
+**Piège** : `SysCompiler` inline les petites fonctions. Une fonction dont on redirige l'entrée à chaud se déclare `<noinline>` (`jit_redefine`).
+
+**Mesures**
+- `tests/jit.rs` : 9 tests en 10 s (contre environ 9 s avec les programmes Lisp).
+- `tests/vmprograms.rs` : 0,05 s.

@@ -1,0 +1,370 @@
+sysobj 2
+module atomic
+source 2284
+"Opérations atomiques : une instruction de la VM, jamais coupée par une interruption ; un handler
+ et la boucle principale incrémentent le même compteur sans rien perdre"
+SysModule subclass: VmAtomic [
+  P := 0.
+  Ticks := 0.
+  Order := 0.
+  VmAtomic class >> note: k value: v [
+    Order := Order * 10 + k.
+    ^v
+  ]
+  VmAtomic class >> try: q from: old to: new [
+    ^(Memory at: q compareAndSwap: old with: new) = old ifTrue: [100] ifFalse: [200]
+  ]
+  VmAtomic class >> onTick: n [
+    Memory at: P atomicAdd: 1.
+    Ticks := Ticks + 1.
+    ^0
+  ]
+  VmAtomic class >> main [
+    <lisp: 'main!'>
+    | max i |
+    P := Memory heapBase.
+    Memory at: P put: 5.
+    Sys print: (Memory at: P compareAndSwap: 5 with: 9).
+    Sys print: (Memory at: P).
+    Sys print: (Memory at: P compareAndSwap: 5 with: 1).
+    Sys print: (Memory at: P).
+    Sys print: (Memory at: P atomicSwap: 7).
+    Sys print: (Memory at: P atomicAdd: 10).
+    Sys print: (Memory at: P atomicAdd: -20).
+    Sys print: (Memory at: P).
+    Memory at: P put: 12.
+    Sys print: (Memory at: P atomicAnd: 10).
+    Sys print: (Memory at: P).
+    Sys print: (Memory at: P atomicOr: 3).
+    Sys print: (Memory at: P).
+    Sys print: (Memory at: P atomicXor: 9).
+    Sys print: (Memory at: P).
+    "valeur ignorée : compilée pour son effet"
+    Memory at: P atomicAdd: 5.
+    Memory at: P compareAndSwap: 7 with: 70.
+    Sys print: (Memory at: P).
+    "ordre d'évaluation des arguments"
+    Memory at: (self note: 1 value: P) compareAndSwap: (self note: 2 value: 70) with: (self note: 3 value: 0).
+    Sys print: Order.
+    Sys print: (Memory at: P).
+    Sys print: (self try: P from: 0 to: 4).
+    Sys print: (self try: P from: 0 to: 4).
+    "bornes"
+    max := 9223372036854775807.
+    Memory at: P + 8 put: max.
+    Sys print: (Memory at: P + 8 compareAndSwap: max with: max negated - 1).
+    Sys print: (Memory at: P + 8).
+    "un handler de tranche et la boucle incrémentent le même compteur"
+    Memory at: P put: 0.
+    Sys handler: #onTick: at: 30.
+    Sys quantum: 50.
+    i := 0.
+    [i < 5000] whileTrue: [Sys enableInterrupts. Sys disableInterrupts. Memory at: P atomicAdd: 1. i := i + 1].
+    Sys quantum: 0.
+    Sys print: Ticks > 10.
+    Sys print: (Memory at: P) = (5000 + Ticks).
+    ^0
+  ]
+]
+
+global VmAtomic.Order 0
+global VmAtomic.P 0
+global VmAtomic.Ticks 0
+function VmAtomic>>note:value: 2 7 10
+params k v
+locals
+ line 8
+ pushCell VmAtomic.Order
+ pushCell VmAtomic.Order
+ load
+ push 10
+ mul
+ loadLocal -2
+ add
+ store
+ line 9
+ loadLocal -1
+ ret 1
+end
+function VmAtomic>>try:from:to: 3 11 13
+params q old new
+locals
+ line 12
+ loadLocal -3
+ loadLocal -2
+ loadLocal -1
+ cas
+ loadLocal -2
+ eq
+ jf 1
+ line 12
+ push 100
+ jump 2
+ label 1
+ line 12
+ push 200
+ label 2
+ ret 1
+end
+function VmAtomic>>onTick: 1 14 18
+params n
+locals
+ line 15
+ pushCell VmAtomic.P
+ load
+ push 1
+ fetchAdd
+ pop
+ line 16
+ pushCell VmAtomic.Ticks
+ pushCell VmAtomic.Ticks
+ load
+ push 1
+ add
+ store
+ line 17
+ push 0
+ ret 1
+end
+function main! 0 19 64
+params
+locals max i
+ alloc 2
+ line 22
+ pushCell VmAtomic.P
+ pushHeap base
+ store
+ line 23
+ pushCell VmAtomic.P
+ load
+ push 5
+ store
+ line 24
+ pushCell VmAtomic.P
+ load
+ push 5
+ push 9
+ cas
+ print
+ line 25
+ pushCell VmAtomic.P
+ load
+ load
+ print
+ line 26
+ pushCell VmAtomic.P
+ load
+ push 5
+ push 1
+ cas
+ print
+ line 27
+ pushCell VmAtomic.P
+ load
+ load
+ print
+ line 28
+ pushCell VmAtomic.P
+ load
+ push 7
+ xchg
+ print
+ line 29
+ pushCell VmAtomic.P
+ load
+ push 10
+ fetchAdd
+ print
+ line 30
+ pushCell VmAtomic.P
+ load
+ push -20
+ fetchAdd
+ print
+ line 31
+ pushCell VmAtomic.P
+ load
+ load
+ print
+ line 32
+ pushCell VmAtomic.P
+ load
+ push 12
+ store
+ line 33
+ pushCell VmAtomic.P
+ load
+ push 10
+ fetchAnd
+ print
+ line 34
+ pushCell VmAtomic.P
+ load
+ load
+ print
+ line 35
+ pushCell VmAtomic.P
+ load
+ push 3
+ fetchOr
+ print
+ line 36
+ pushCell VmAtomic.P
+ load
+ load
+ print
+ line 37
+ pushCell VmAtomic.P
+ load
+ push 9
+ fetchXor
+ print
+ line 38
+ pushCell VmAtomic.P
+ load
+ load
+ print
+ line 40
+ pushCell VmAtomic.P
+ load
+ push 5
+ fetchAdd
+ pop
+ line 41
+ pushCell VmAtomic.P
+ load
+ push 7
+ push 70
+ cas
+ pop
+ line 42
+ pushCell VmAtomic.P
+ load
+ load
+ print
+ line 44
+ push 1
+ pushCell VmAtomic.P
+ load
+ call VmAtomic>>note:value: 2
+ push 2
+ push 70
+ call VmAtomic>>note:value: 2
+ push 3
+ push 0
+ call VmAtomic>>note:value: 2
+ cas
+ pop
+ line 45
+ pushCell VmAtomic.Order
+ load
+ print
+ line 46
+ pushCell VmAtomic.P
+ load
+ load
+ print
+ line 47
+ pushCell VmAtomic.P
+ load
+ push 0
+ push 4
+ call VmAtomic>>try:from:to: 3
+ print
+ line 48
+ pushCell VmAtomic.P
+ load
+ push 0
+ push 4
+ call VmAtomic>>try:from:to: 3
+ print
+ line 50
+ push 9223372036854775807
+ storeLocal 0
+ line 51
+ pushCell VmAtomic.P
+ load
+ push 8
+ add
+ loadLocal 0
+ store
+ line 52
+ pushCell VmAtomic.P
+ load
+ push 8
+ add
+ loadLocal 0
+ loadLocal 0
+ neg
+ push 1
+ sub
+ cas
+ print
+ line 53
+ pushCell VmAtomic.P
+ load
+ push 8
+ add
+ load
+ print
+ line 55
+ pushCell VmAtomic.P
+ load
+ push 0
+ store
+ line 56
+ push 30
+ pushFn VmAtomic>>onTick:
+ setHandler
+ line 57
+ push 50
+ setQuantum
+ line 58
+ push 0
+ storeLocal 1
+ line 59
+ label 1
+ loadLocal 1
+ push 5000
+ lt
+ jf 2
+ line 59
+ sti
+ line 59
+ cli
+ line 59
+ pushCell VmAtomic.P
+ load
+ push 1
+ fetchAdd
+ pop
+ line 59
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ jump 1
+ label 2
+ line 60
+ push 0
+ setQuantum
+ line 61
+ pushCell VmAtomic.Ticks
+ load
+ push 10
+ gt
+ print
+ line 62
+ pushCell VmAtomic.P
+ load
+ load
+ push 5000
+ pushCell VmAtomic.Ticks
+ load
+ add
+ eq
+ print
+ line 63
+ push 0
+ ret 1
+end
