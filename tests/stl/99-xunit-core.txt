@@ -54,3 +54,15 @@ false
 (#started: #finished: )
 true
 false
+✗ XuTearDownTest>>testFails : échec (XuTearDownTest>>testFails ligne 1)
+    attendu 2, obtenu 1
+⚠ XuTearDownTest>>testPasses : erreur (XuTearDownTest>>tearDown ligne 1)
+    boom in tearDown
+⚠ XuTearDownTest>>testPassesWithCleanup : erreur (XuTearDownTest>>tearDown ligne 1)
+    boom in tearDown
+⚠ XuTearDownTest>>testRaises : erreur (XuTearDownTest>>testRaises ligne 1)
+    boom in test
+4 tests, 0 réussi, 1 échec, 3 erreurs, 0 ignoré
+tearDown après l'erreur du test : 'boom in tearDown'
+nettoyage après l'erreur du test : 'boom in cleanup'
+

@@ -362891,7 +362891,7 @@ array 1
 str 66697273743a20426c6f636b436c6f7375726520776974683a20616e79202d3e20616e79
 end
 endclass
-file 99-xunit.st 22769 710004952
+file 99-xunit.st 24374 951329769
 class extend Behavior - 8 -
 method i
 cm 0 0 3 -1000002 isTestFramework Behavior 0 0
@@ -364426,58 +364426,43 @@ sym perform:
 sym perform:with:
 end
 method i
-cm 0 2 6 0 runCase TestCase 0 12
-src at 14607 14979
-lines 0 3 8 4 10 5 16 6 38 7
-temps before leaked
-code 07000f010009000d170217030f04010d05010f0500152200001c06000f0700142300031538000004080005010f09010f0a010f0b01143900010d12
+cm 0 3 6 0 runCase TestCase 0 12
+src at 14607 15071
+lines 0 3 8 4 12 6 14 7 20 8 42 9
+temps before leaked finished
+code 07000f010009000d0309020d170217030f04010d05010f0500152600001c06000f070014270003153c000004080005010f09010f0a010f0b01143d00010d12
 global Process
 sym allProcesses
 block
 cm 0 0 4 0 . TestCase 0 3
 src -
-lines 0 4
+lines 0 5 2 6
 temps
 code 170017010f020113
 block
 cm 0 0 3 0 . TestCase 0 2
 src -
-lines 0 4
+lines 0 5
 temps
-code 000f00000d000f010013
+code 000f00000d000f01000d020c020213
 sym setUp
 sym performTest
 end
 block
-cm 0 0 4 0 . TestCase 0 3
+cm 0 0 3 0 . TestCase 0 2
 src -
-lines 0 4
+lines 0 6
 temps
-code 170017010f020113
-block
-cm 0 0 3 0 . TestCase 0 1
-src -
-lines 0 4
-temps
-code 000f000013
-sym tearDown
-end
-block
-cm 0 0 3 0 . TestCase 0 1
-src -
-lines 0 4
-temps
-code 000f000013
-sym runCleanups
-end
-sym ensure:
+code 080202150d00000f0000141100000f010013
+sym tearDownAndCleanups
+sym tearDownAfterError
 end
 sym ensure:
 end
 block
 cm 0 0 4 0 . TestCase 0 1
 src -
-lines 0 5
+lines 0 7
 temps
 code 000801000f00010c010113
 sym stopProcessesCreatedSince:
@@ -364492,22 +364477,42 @@ sym ,
 sym fail:
 end
 method i
-cm 1 0 4 0 addCleanup: TestCase 0 4
-src at 15081 15189
-lines 0 1
-temps aBlock
-code 06030f000015120007010f02000a03141300010d060305000f03010d12
-sym isNil
-global OrderedCollection
-sym new
-sym addFirst:
+cm 0 0 5 0 tearDownAfterError TestCase 0 8
+src at 15486 15660
+lines 0 2 20 3
+temps
+code 1700070107020f030107040f030117050f06020d000f07000d12
+block
+cm 0 0 3 0 . TestCase 0 1
+src -
+lines 0 2
+temps
+code 000f000013
+sym tearDown
+end
+global Error
+global TestFailure
+sym ,
+global TestSkipped
+block
+cm 1 0 5 0 . TestCase 0 3
+src -
+lines 0 2
+temps e
+code 00050004000f01020d0500010f020113
+str 74656172446f776e
+sym noteUnwindError:in:
+sym return:
+end
+sym on:do:
+sym cleanupsAfterError
 end
 method i
-cm 0 1 4 0 runCleanups TestCase 0 6
-src at 15192 15356
+cm 0 1 5 0 cleanupsAfterError TestCase 0 10
+src at 15663 15909
 lines 0 3 20 4 28 5
 temps c
-code 06030f000015100006030f01001411000315270006030f020009000d170317040f05010d140000010d12
+code 06030f000015100006030f01001411000315330006030f020009000d1703070407050f060107070f060117080f09020d140000010d12
 sym notNil
 sym notEmpty
 sym removeFirst
@@ -364519,19 +364524,117 @@ temps
 code 0801000f000013
 sym value
 end
+global Error
+global TestFailure
+sym ,
+global TestSkipped
+block
+cm 1 0 5 0 . TestCase 0 3
+src -
+lines 0 5
+temps e
+code 00050004000f01020d0500010f020113
+str 6e6574746f79616765
+sym noteUnwindError:in:
+sym return:
+end
+sym on:do:
+end
+method i
+cm 0 1 4 0 tearDownAndCleanups TestCase 0 3
+src at 16042 16210
+lines 0 3 4 4
+temps done
+code 0309000d170017010f02010d12
 block
 cm 0 0 3 0 . TestCase 0 1
 src -
-lines 0 5
+lines 0 4
 temps
-code 000f000013
+code 000f00000d020c010013
+sym tearDown
+end
+block
+cm 0 0 3 0 . TestCase 0 2
+src -
+lines 0 4
+temps
+code 080100150d00000f0000141100000f010013
 sym runCleanups
+sym cleanupsAfterError
+end
+sym ensure:
+end
+method i
+cm 2 0 7 0 noteUnwindError:in: TestCase 0 9
+src at 16213 16390
+lines 0 2
+temps anException aString
+code 0700050104010f02011703070417050f06020f07000f02010f08010d12
+global Transcript
+str 20617072c3a873206c276572726575722064752074657374203a20
+sym ,
+block
+cm 0 0 3 0 . TestCase 0 1
+src -
+lines 0 2
+temps
+code 0801000f000013
+sym messageText
+end
+global Error
+block
+cm 1 0 3 0 . TestCase 0 0
+src -
+lines 0 2
+temps e
+code 0113
+end
+sym on:do:
+sym printString
+sym showCr:
+end
+method i
+cm 1 0 4 0 addCleanup: TestCase 0 4
+src at 16492 16600
+lines 0 1
+temps aBlock
+code 06030f000015120007010f02000a03141300010d060305000f03010d12
+sym isNil
+global OrderedCollection
+sym new
+sym addFirst:
+end
+method i
+cm 0 2 4 0 runCleanups TestCase 0 6
+src at 16734 16961
+lines 0 3 20 4 28 5 32 6
+temps c done
+code 06030f000015100006030f010014110003152b0006030f020009000d0309010d170317040f05010d140000010d12
+sym notNil
+sym notEmpty
+sym removeFirst
+block
+cm 0 0 3 0 . TestCase 0 1
+src -
+lines 0 6
+temps
+code 0801000f00000d020c010113
+sym value
+end
+block
+cm 0 0 3 0 . TestCase 0 1
+src -
+lines 0 6
+temps
+code 080101150a0001140e00000f000013
+sym cleanupsAfterError
 end
 sym ensure:
 end
 method i
 cm 1 1 5 0 namesOf: TestCase 0 9
-src at 15359 15548
+src at 16964 17153
 lines 0 3 15 4 25 5
 temps processes w
 code 0700070104020f03010f040109010d0500170517060f07020d05010f08001112
@@ -364572,7 +364675,7 @@ sym contents
 end
 method i
 cm 1 2 5 0 stopProcessesCreatedSince: TestCase 0 15
-src at 15551 16043
+src at 17156 17648
 lines 0 3 8 5 21 6 29 7 60 8
 temps before leaked me
 code 07000f010009020d07020f030017040f050109010d050117060f07010d05010f0800153a000709040a05011c0b000f0c000f0d010f0e01143b00010d05011112
@@ -364613,7 +364716,7 @@ sym showCr:
 end
 method i
 cm 0 0 3 0 run TestCase 0 3
-src at 16135 16215
+src at 17740 17820
 lines 0 1
 temps
 code 000f0000150e00000f0100141200000f02001112
@@ -364623,7 +364726,7 @@ sym runInProcess
 end
 method i
 cm 0 6 6 0 runInProcess TestCase 0 26
-src at 16316 16875
+src at 17921 18480
 lines 0 3 19 4 27 5 35 6 43 7 53 8 59 9 66 10 76 11 90 12 96 13 101 14 108 15 128 16
 temps done outcome p start ms ok
 code 07000f0100151100000f02001101141200010d07030f040009000d07050f060009030d17070f080009020d0502000f09000f0a010d05020f0b000d000f0c0009040d050005040f0d0109050d050515580005011101145900010d05020f0e000d000f0f000e04100f11010d0e041205040f13000f140104150f14010f16010d0e07050f060005031a17010f18010d0f19001112
@@ -364664,7 +364767,7 @@ sym yourself
 end
 method i
 cm 0 0 5 0 newOutcome TestCase 0 9
-src at 16878 17013
+src at 18483 18618
 lines 0 2
 temps
 code 07000f01000e001c02000f03000f04000f05010d0e06000f06010d0e06020f07010d0f08001112
@@ -364680,7 +364783,7 @@ sym yourself
 end
 method i
 cm 0 3 5 0 runProtected TestCase 0 17
-src at 17106 17659
+src at 18711 19264
 lines 0 3 7 4 15 5 17 8 25 9 41 10 49 11 56 12 64 13 74 14 105 15
 temps o start out
 code 000f000009000d07010f020009010d070317040f050109020d050007010f020005011a06010f07010d050005020f08010d000f090015670005000f0a00154a000500040b0f0c0114640005000f0d0015630005000e040e0f0c010d040f0f100114640001146800010d05001112
@@ -364734,7 +364837,7 @@ sym message:
 end
 method i
 cm 2 1 7 0 note:in: TestCase 0 26
-src at 17662 18385
+src at 19267 19990
 lines 0 3 3 4 40 5 53 6 68 7 77 8 93 9 102 10
 temps anException anOutcome frames
 code 05010e050007000f01011512000402142300050007030f0101152100040414230004050f06010d0e1707070817090f0a020f0b010d05001c0c000f0d000f0e000f0f010d0005000f100109020d0501050217110f12010f13000f14010d0502171517160f170217180f19010d12
@@ -364816,7 +364919,7 @@ sym ifNotNil:
 end
 method i
 cm 1 2 4 0 framesOf: TestCase 0 19
-src at 18478 19115
+src at 20083 20720
 lines 0 3 8 4 16 5 54 6 98 8 133 9 179 10 187 11 209 12 222 13
 temps anException c r
 code 07000f010009020d05000f020009010d05010f030015250005010f040005001a05091426000315340005010f060009010d141000010d05010f0300155e0005010f07000f080004090f0a01165a0005010f0400000f0a01145b0002145f000315dc0005010f0400001a050915810005010f0b000f07000f0c00070d1a05091482000316ab0005010f0b000f07000f0c000f030015a70005010f0b000f07000f0c000f0e0014a8000314ac000215b3000114ba00050205010f0f010d05021c100004111a120515cf000502110114d000010d05010f060009010d143600010d05021112
@@ -364842,7 +364945,7 @@ sym >=
 end
 method i
 cm 1 1 5 0 describeFrame: TestCase 0 10
-src at 19118 19309
+src at 20723 20914
 lines 0 3 12 4
 temps aContext line
 code 1700070117020f030209010d05000f040005010f0500151e000406142800040705010f08000f09010f09011112
@@ -364872,7 +364975,7 @@ sym ,
 end
 method i
 cm 0 3 6 0 runIsolated TestCase 0 24
-src at 19449 20122
+src at 21054 21727
 lines 0 3 19 4 27 7 29 8 39 9 47 10 81 11 105 12
 temps w r start
 code 07000f0100151100000f02001101141200010d07030f040009020d1705070617070f080209010d05010f0900156700000f0a000e040b0f0c010d0e040d000f0e000f0f000f100104110f10010f12010d0e07030f040005021a13010f14010d0f15001101146800010d071605010f17011112
@@ -364934,7 +365037,7 @@ sym fromData:
 end
 method i
 cm 0 0 5 0 isolatedSource TestCase 0 12
-src at 20125 20397
+src at 21730 22002
 lines 0 2 25 3 38 4
 temps
 code 0400001c01000f02000f030104040f030106010f0500152600040606000f07000f0301143d00040806000f07000f030104090f030106020f0a000f03010f0301040b0f03011112
@@ -364953,7 +365056,7 @@ str 292072756e50726f74656374656420617344617461
 end
 method c
 cm 0 1 4 0 isolationWorld TestCase 1 9
-src at 20516 20792
+src at 22121 22397
 lines 0 3 7 4 44 5 56 6 63 7
 temps size
 code 000f000009000d07010f020016280007010f030016240007011c040005001a05021425000214290002153800070605000f07010b01143e000701010f08010d07011112
@@ -364968,11 +365071,11 @@ sym new:
 sym resetFrom:
 end
 endclass
-class define TestSuite Object 439 -
+class define TestSuite Object 468 -
 ivars name tests
 method c
 cm 1 0 4 0 named: TestSuite 1 2
-src at 20946 20991
+src at 22551 22596
 lines 0 1
 temps aString
 code 000f000005000f01011112
@@ -364981,7 +365084,7 @@ sym setName:
 end
 method c
 cm 0 0 4 0 new TestSuite 1 3
-src at 21013 21052
+src at 22618 22657
 lines 0 1
 temps
 code 000f000004010f02011112
@@ -364991,7 +365094,7 @@ sym setName:
 end
 method c
 cm 0 0 5 0 all TestSuite 1 4
-src at 21139 21212
+src at 22744 22817
 lines 0 1
 temps
 code 0007000f010004020f03021112
@@ -365002,7 +365105,7 @@ sym forClasses:named:
 end
 method c
 cm 1 0 3 0 forClass: TestSuite 1 1
-src at 21234 21268
+src at 22839 22873
 lines 0 1
 temps aClass
 code 05000f00001112
@@ -365010,7 +365113,7 @@ sym suite
 end
 method c
 cm 2 1 4 0 forClasses:named: TestSuite 1 3
-src at 21290 21424
+src at 22895 23029
 lines 0 3 9 4 17 5
 temps classes aString s
 code 0005010f000109020d050017010f02010d05021112
@@ -365028,7 +365131,7 @@ sym do:
 end
 method i
 cm 1 0 3 0 setName: TestSuite 0 2
-src at 21427 21495
+src at 23032 23100
 lines 0 1
 temps aString
 code 05000a000d07000f01000a010d12
@@ -365037,21 +365140,21 @@ sym new
 end
 method i
 cm 0 0 3 -2 name TestSuite 0 0
-src at 21498 21512
+src at 23103 23117
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -3 tests TestSuite 0 0
-src at 21515 21531
+src at 23120 23136
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 3 0 size TestSuite 0 1
-src at 21534 21554
+src at 23139 23159
 lines 0 1
 temps
 code 06011c00001112
@@ -365059,7 +365162,7 @@ sym size
 end
 method i
 cm 0 0 3 0 isEmpty TestSuite 0 1
-src at 21557 21583
+src at 23162 23188
 lines 0 1
 temps
 code 06010f00001112
@@ -365067,7 +365170,7 @@ sym isEmpty
 end
 method i
 cm 1 0 4 0 add: TestSuite 0 2
-src at 21586 21660
+src at 23191 23265
 lines 0 1
 temps aTest
 code 060105000f0001150e0001141500060105000f01010d05001112
@@ -365076,7 +365179,7 @@ sym add:
 end
 method i
 cm 1 0 4 0 addAll: TestSuite 0 2
-src at 21663 21721
+src at 23268 23326
 lines 0 1
 temps aCollection
 code 050017000f01010d12
@@ -365092,7 +365195,7 @@ sym do:
 end
 method i
 cm 1 0 6 0 select: TestSuite 0 5
-src at 21771 21855
+src at 23376 23460
 lines 0 1
 temps aBlock
 code 070006000f01010e060105000f02010f03010d0f04001112
@@ -365104,7 +365207,7 @@ sym yourself
 end
 method i
 cm 1 0 4 0 matching: TestSuite 0 2
-src at 21909 21991
+src at 23514 23596
 lines 0 1
 temps aPattern
 code 0017000f01011112
@@ -365122,7 +365225,7 @@ sym select:
 end
 method i
 cm 1 0 4 0 tagged: TestSuite 0 2
-src at 21994 22052
+src at 23599 23657
 lines 0 1
 temps aSymbol
 code 0017000f01011112
@@ -365138,7 +365241,7 @@ sym select:
 end
 method i
 cm 1 0 4 0 withoutTag: TestSuite 0 2
-src at 22055 22123
+src at 23660 23728
 lines 0 1
 temps aSymbol
 code 0017000f01011112
@@ -365155,7 +365258,7 @@ sym select:
 end
 method i
 cm 0 0 4 0 run TestSuite 0 3
-src at 22126 22159
+src at 23731 23764
 lines 0 1
 temps
 code 0007000f01000f02011112
@@ -365165,7 +365268,7 @@ sym run:
 end
 method i
 cm 1 0 4 0 run: TestSuite 0 4
-src at 22162 22323
+src at 23767 23928
 lines 0 2 6 3 8 5 14 6 20 7
 temps aResult
 code 05000f00000d060117010f02010d05000f03000d05001112
@@ -365186,7 +365289,7 @@ sym stopped
 end
 method i
 cm 1 0 5 0 printOn: TestSuite 0 6
-src at 22326 22459
+src at 23931 24064
 lines 0 1
 temps aStream
 code 05000e04000f01010d0e06000f01010d0e04020f01010d0e06011c03000f04010d04050f01010d12
