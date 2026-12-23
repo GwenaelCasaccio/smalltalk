@@ -96,6 +96,18 @@ SysCompiler extend [
    (CODE_PATCH, aucun Lisp compilé) ; une fonction servie par l'objet de l'amorçage n'est inlinée
    par aucun Lisp, une fonction encore servie par son Lisp et inlinée ailleurs est refusée (ses
    copies garderaient l'ancien corps)"
+  "les fonctions Lisp que f remplace existent, une fois chacune, avec la même arité"
+  checkForwarding: fs [
+    | seen |
+    seen := Set new.
+    fs do: [:f | | mirror |
+      (seen includes: f lispName) ifTrue: [^SysCompileError new signal: f lispName , ' est remplacée par deux fonctions'].
+      seen add: f lispName.
+      mirror := LispEnvironment runtime functionNamed: f lispName.
+      mirror isNil ifTrue: [^SysCompileError new signal: 'fonction Lisp inconnue : ' , f lispName].
+      mirror params size = f numArgs ifFalse: [
+        ^SysCompileError new signal: f lispName , ' : ' , mirror params size printString , ' paramètres en Lisp, ' , f numArgs printString , ' en Smalltalk système']]
+  ]
   forward: f entry: anEntry [
     | env m |
     self checkForwarding: {f}.
@@ -109,5 +121,5 @@ SysCompiler extend [
   ]
 ]
 
-"requires: Array LispEnvironment Object OrderedCollection SysAnalyzer SysCompileError SysCompiler
+"requires: Array LispEnvironment Object OrderedCollection Set SysAnalyzer SysCompileError SysCompiler
   SysRuntime"

@@ -26,12 +26,8 @@
 ;                  prise : call, handler, table)
 ; 17  #(adr nom)   description de la structure `nom` à l'adresse (String) ; nil hors de la zone
 ; 18  adresse      mot à cette adresse (zone [0, heap-end)), ou nil hors de la zone
-; 19  nom          appels comptés par la trace de la fonction, ou -1 si elle n'est pas tracée
-; 20  #(nom bavard) trace la fonction (redéfinie avec le crochet, étape 6) → true, ou le message
-; 21  nom          arrête sa trace (source d'origine recompilée) → true, ou false
-; 22  nom          remet son compteur à 0 → true, ou false
-; 23  booléen|nil  compilateur des unités : true = le compilateur Lisp écrit en Lisp (lc/,
-;                  lc-use!), false = le service de la VM ; nil = sans changer → le réglage d'avant
+; 19-23           retirées (traces et choix du compilateur des unités Lisp : compilation Lisp à
+;                  chaud retirée, épique #299, étape 10h-4b-2)
 ; Un mot rendu au Smalltalk : SmallInteger s'il tient, sinon son écriture décimale (String).
 ; Échec (repli Smalltalk) : métadonnées absentes, k inconnu, argument invalide.
 
@@ -363,23 +359,6 @@
                    (begin (gc-ensure! 256) (lm-word (load (int-val x))))
                    st-nil)
                0))
-          ((= k 19) (if (bytes-obj? x) (st-int (dbg-trace-count-of (oop-cstr x))) 0))
-          ((= k 20)
-           (if (and (ptr? x) (= (oop-class x) cls-array) (= (oop-size x) 2) (bytes-obj? (oop-at x 0)))
-               (let ((verbose (= (oop-at x 1) st-true)) (ok 0))
-                 (set! ok (dbg-trace! (strdup (oop-cstr (oop-at x 0))) verbose))
-                 (gc-ensure! (+ 512 (lm-str-bytes (if (and (= ok 0) dbg-compile-message) (strlen dbg-compile-message) 0))))
-                 (cond (ok st-true)
-                       (dbg-compile-message (st-string dbg-compile-message))
-                       (else (st-string "no such function or no source"))))
-               0))
-          ((= k 21) (if (bytes-obj? x) (st-bool (dbg-untrace! (strdup (oop-cstr x)))) 0))
-          ((= k 22) (if (bytes-obj? x) (st-bool (dbg-trace-reset! (oop-cstr x))) 0))
-          ((= k 23)
-           (let ((old (st-bool dbg-compiler)))
-             (cond ((= x st-true) (lc-use!))
-                   ((= x st-false) (lc-unuse!)))
-             old))
           ; contrat runtime ↔ image (88-image, migration des images) : texte
           ((= k 24) (lm-sb-string (image-contract-into! (lm-reset!))))
           ; fonctions actuelles (dernière définition de leur nom) qui ont plié la globale nommée x
@@ -551,6 +530,13 @@
 ; texte d'erreur rendu au Smalltalk
 (define (lm-sys-error s) (gc-ensure! (+ 64 (lm-str-bytes (strlen s)))) (st-string s))
 
+; mot de 64 bits petit-boutiste ajouté au tampon (instruction encodée : opcode, a, b ; 44 = Jump)
+(define (lm-sb-word! b w)
+  (let ((i 0))
+    (while (< i 8)
+      (sb-putc! b (& (>>> w (* 8 i)) 255))
+      (set! i (+ i 1)))))
+
 (define (lm-sys-install x)
   (let ((code (oop-at x 0)) (n (/ (oop-size (oop-at x 0)) 24)) (origin (int-val (oop-at x 5)))
         (cell (int-val (oop-at x 6))) (cells (int-val (oop-at x 7))) (init (int-val (oop-at x 8)))
@@ -577,9 +563,9 @@
       (sb-reset! pa)
       (dbg-sb-int! pa (int-val (oop-at (oop-at x 2) i)))
       (sb-reset! pb)
-      (lc-sb-word! pb lc-i-jump)
-      (lc-sb-word! pb (int-val (oop-at (oop-at x 2) (+ i 1))))
-      (lc-sb-word! pb 0)
+      (lm-sb-word! pb 44)
+      (lm-sb-word! pb (int-val (oop-at (oop-at x 2) (+ i 1))))
+      (lm-sb-word! pb 0)
       (sys 65 (sb-str pa) (sb-len pa) (sb-str pb) (sb-len pb))
       (set! i (+ i 2)))
     (set! i 0)
@@ -618,25 +604,6 @@
     (free g)
     (gc-ensure! (lm-names-bytes v 0))
     (lm-names v 0)))
-
-; prim 246 `LispEnvironment class>>primCompile: source name: nom line: ligne` : compile l'unité
-; par le service de la VM (dbg-compile-at!, plan du Lisp vivant étapes 5-6 ; texte commençant à
-; cette ligne de la source `nom`) puis exécute son initialisation → #(true valeur) ou
-; #(false message). L'initialisation peut tout faire (allouer, collecter) : rien n'est gardé à
-; travers elle.
-(define (lm-compile argc)
-  (let ((s (arg! argc 1)) (nm (arg! argc 2)) (line (int-val (arg! argc 3))) (name 0) (entry 0) (v 0) (r 0))
-    (set! name (strdup (oop-cstr nm)))
-    (set! entry (dbg-compile-at! name line (oop-cstr s)))
-    ; le nom n'est gardé que copié (texte de l'unité, métadonnées) par le service de la VM ; le
-    ; compilateur Lisp (dbg-compiler) peut le garder tel quel
-    (if (= dbg-compiler 0) (free name))
-    (if (>= entry 0) (set! v (call entry)))
-    (gc-ensure! (+ 512 (if (< entry 0) (lm-str-bytes (strlen dbg-compile-message)) 0)))
-    (set! r (array-new 2))
-    (oop-at-put! r 0 (st-bool (>= entry 0)))
-    (oop-at-put! r 1 (if (>= entry 0) (lm-word v) (st-string dbg-compile-message)))
-    (prim-return! argc r)))
 
 ; octet nul cherché par split-nul (mem-find)
 (define split-nul-byte (xmalloc 8))
@@ -723,11 +690,6 @@
 (define (run-prim8! n argc)
   (case n ((250) (prim-split-nul argc))
         ((251) (prim-stat-fields argc))
-        ((246)
-         (if (and (= argc 3) (bytes-obj? (arg! argc 1)) (bytes-obj? (arg! argc 2)) (int? (arg! argc 3))
-                  (>= (int-val (arg! argc 3)) 1) (dbg-load!))
-             (lm-compile argc)
-             0))
         ((245)
          (let ((k (arg! argc 1)))
            (if (and (= argc 2) (int? k) (dbg-load!))

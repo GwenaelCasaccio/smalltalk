@@ -1,16 +1,12 @@
 "Smalltalk système, étape 5 (#305) : modules du runtime migrés du Lisp.
 
  Chaque module est le source d'un module du Smalltalk système (traduit par SysLispTranslator, relu
- et typé à la main). SysRuntime compiler le compile et l'installe ; SysRuntime install le rend
- actif aussi : ses fonctions Lisp deviennent des renvois vers les traductions (SysCompiler >>
- use:for:), et use: #lisp for: défait le réglage.
+ et typé à la main). SysRuntime compiler le compile et l'installe ; SysRuntime objectText écrit l'objet
+ de l'amorçage (st/boot/runtime.sysobj), qui sert le runtime.
 
- Rien n'est activé au chargement du noyau : une redéfinition à chaud garde l'ancien code, et les
- fonctions qui inlinaient un module sont recompilées en entier (47-unicode et les nombres :
- 80 fonctions, 39 528 instructions mortes, 91 000 de plus au total, 2 Mo de plus dans chaque
- instantané). L'amorçage de l'étape 6 compilera les modules à la construction, sans double, et
- retirera la version Lisp ; d'ici là, les tests (tests/sunit/syslisp.st) compilent les modules,
- les comparent à la source Lisp d'origine (oracle) et font tourner le runtime sur eux.
+ Depuis l'étape 6, les modules sont compilés à la construction (objet de l'amorçage) et servent le
+ runtime à la place de leur Lisp ; depuis l'étape 10h-4b-2, rien ne compare plus un module à sa source
+ Lisp : l'objet est la référence.
 
  Les accesseurs de la disposition des objets (oop-size, oop-byte-at…) sont recopiés dans un
  module qui les emploie, sans <lisp:> : le Lisp garde les siens pour ses appelants, le module les
@@ -108,13 +104,6 @@ Object subclass: SysRuntime [
     | c |
     c := SysCompiler new.
     self moduleNames do: [:m | c load: (self sourceOf: m) named: m].
-    ^c
-  ]
-  "compile chaque module et le rend actif (rend le compilateur : c use: #lisp for: m le défait)"
-  SysRuntime class >> install [
-    | c |
-    c := self compiler.
-    self moduleNames do: [:m | c use: #smalltalk for: m].
     ^c
   ]
   "50-float.lisp et 51-largeint.lisp : flottants (primitives du groupe 11), grands entiers ; lg-prim!
@@ -6761,7 +6750,7 @@ Object subclass: SysRuntime [
   SysRtWorld class >> isVmwSealedDenied: n [
     <lisp: ''vmw-sealed-denied?''>
     n = 237 ifTrue: [^0].
-    ^(self isWorldSealedDenied: n) or: [(n = 245) or: [(n = 246) or: [n >= 267 and: [n <= 270]]]]
+    ^(self isWorldSealedDenied: n) or: [(n = 245) or: [n >= 267 and: [n <= 270]]]
   ]
   SysRtWorld class >> vmwIdStr: id [
     <lisp: ''vmw-id-str!''>
@@ -12732,11 +12721,6 @@ stjit-f''.
     (k >= 14 and: [k <= 16]) ifTrue: [((self isInt: x) and: [((self intVal: x) >= 0) and: [(self intVal: x) < nf]]) ifTrue: [f2 := Lisp call: ''dbg-function'' with: (self intVal: x). ^self lmInts: (k = 14 ifTrue: [self lmScan: 0 end: (Lisp call: ''dbg-code-size'') op: (Lisp at: ''lm-opcode-call'') target: (Memory at: f2 + 8)] ifFalse: [k = 15 ifTrue: [self lmCallees: f2] ifFalse: [self lmScan: 0 end: (Lisp call: ''dbg-code-size'') op: (Lisp at: ''lm-opcode-push'') target: (Memory at: f2 + 8)]])]. ^(0) as: ''Oop''].
     k = 17 ifTrue: [((self isPtr: x) and: [((self oopClass: x) = (Lisp at: ''cls-array'')) and: [((self oopSize: x) = 2) and: [(self isInt: (self oopAt: x i: 0)) and: [Lisp call: ''bytes-obj?'' with: (self oopAt: x i: 1)]]]]) ifTrue: [p := self intVal: (self oopAt: x i: 0). s := Lisp call: ''dbg-struct-named'' with: (Lisp call: ''oop-cstr'' with: (self oopAt: x i: 1)). (s and: [self isLmReadable: p n: (Memory at: s + 8)]) ifTrue: [^self lmSbString: (Lisp call: ''dbg-describe-into!'' with: (self lmReset) with: p with: (Memory at: s + 0))]. ^(Lisp at: ''st-nil'')]. ^(0) as: ''Oop''].
     k = 18 ifTrue: [(self isInt: x) ifTrue: [^self lmPeek: (self intVal: x)]. ^(0) as: ''Oop''].
-    k = 19 ifTrue: [(Lisp call: ''bytes-obj?'' with: x) ifTrue: [^self stInt: (Lisp call: ''dbg-trace-count-of'' with: (Lisp call: ''oop-cstr'' with: x))]. ^(0) as: ''Oop''].
-    k = 20 ifTrue: [((self isPtr: x) and: [((self oopClass: x) = (Lisp at: ''cls-array'')) and: [((self oopSize: x) = 2) and: [Lisp call: ''bytes-obj?'' with: (self oopAt: x i: 0)]]]) ifTrue: [verbose := (self oopAt: x i: 1) = (Lisp at: ''st-true''). ok := 0. ok := Lisp call: ''dbg-trace!'' with: (SysRtBase strdup: (Lisp call: ''oop-cstr'' with: (self oopAt: x i: 0))) with: verbose. Lisp call: ''gc-ensure!'' with: 512 + (self lmStrBytes: ((ok = 0 and: [(Lisp at: ''dbg-compile-message'')]) ifTrue: [SysRtBase strlen: (Lisp at: ''dbg-compile-message'')] ifFalse: [0])). ok ifTrue: [^(Lisp at: ''st-true'')]. (Lisp at: ''dbg-compile-message'') ifTrue: [^Lisp call: ''st-string'' with: (Lisp at: ''dbg-compile-message'')]. ^Lisp call: ''st-string'' with: ''no such function or no source'']. ^(0) as: ''Oop''].
-    k = 21 ifTrue: [(Lisp call: ''bytes-obj?'' with: x) ifTrue: [^self stBool: (Lisp call: ''dbg-untrace!'' with: (SysRtBase strdup: (Lisp call: ''oop-cstr'' with: x)))]. ^(0) as: ''Oop''].
-    k = 22 ifTrue: [(Lisp call: ''bytes-obj?'' with: x) ifTrue: [^self stBool: (Lisp call: ''dbg-trace-reset!'' with: (Lisp call: ''oop-cstr'' with: x))]. ^(0) as: ''Oop''].
-    k = 23 ifTrue: [old := self stBool: (Lisp at: ''dbg-compiler''). x = (Lisp at: ''st-true'') ifTrue: [Lisp call: ''lc-use!''] ifFalse: [x = (Lisp at: ''st-false'') ifTrue: [Lisp call: ''lc-unuse!'']]. ^old].
     k = 24 ifTrue: [^self lmSbString: (Lisp call: ''image-contract-into!'' with: (self lmReset))].
     k = 25 ifTrue: [(Lisp call: ''bytes-obj?'' with: x) ifTrue: [^(self lmFolding: (SysRtBase strdup: (Lisp call: ''oop-cstr'' with: x))) as: ''Oop'']. ^(0) as: ''Oop''].
     k = 26 ifTrue: [(self isLmStrings2: x) ifTrue: [^Lisp call: ''lm-sys-env'' with: x]. ^(0) as: ''Oop''].
@@ -12894,26 +12878,6 @@ stjit-f''.
     Lisp call: ''gc-ensure!'' with: (self lmNamesBytes: v global: 0).
     ^self lmNames: v global: 0
   ]
-  SysRtMisc class >> lmCompile: argc [
-    <lisp: ''lm-compile''>
-    | s nm line name entry v r |
-    s := self arg: argc i: 1.
-    nm := self arg: argc i: 2.
-    line := self intVal: (self arg: argc i: 3).
-    name := 0.
-    entry := 0.
-    v := 0.
-    r := 0.
-    name := SysRtBase strdup: (Lisp call: ''oop-cstr'' with: nm).
-    entry := Lisp call: ''dbg-compile-at!'' with: name with: line with: (Lisp call: ''oop-cstr'' with: s).
-    (Lisp at: ''dbg-compiler'') = 0 ifTrue: [SysRtBase free: name].
-    entry >= 0 ifTrue: [v := entry value].
-    Lisp call: ''gc-ensure!'' with: 512 + (entry < 0 ifTrue: [self lmStrBytes: (SysRtBase strlen: (Lisp at: ''dbg-compile-message''))] ifFalse: [0]).
-    r := Lisp call: ''array-new'' with: 2.
-    self oopAtPut: r i: 0 v: (self stBool: entry >= 0).
-    self oopAtPut: r i: 1 v: (entry >= 0 ifTrue: [self lmWord: v] ifFalse: [Lisp call: ''st-string'' with: (Lisp at: ''dbg-compile-message'')]).
-    ^self primReturn: argc v: r
-  ]
   SysRtMisc class >> primSplitNul: argc [
     <lisp: ''prim-split-nul''>
     | rcv len k bytes at p a j s |
@@ -12993,7 +12957,7 @@ stjit-f''.
     <lisp: ''run-prim8!''>
     <var: #r type: ''Oop''>
     | k r |
-    n caseOf: {[250] -> [^self primSplitNul: argc]. [251] -> [^self primStatFields: argc]. [246] -> [(argc = 3 and: [(Lisp call: ''bytes-obj?'' with: (self arg: argc i: 1)) and: [(Lisp call: ''bytes-obj?'' with: (self arg: argc i: 2)) and: [(self isInt: (self arg: argc i: 3)) and: [((self intVal: (self arg: argc i: 3)) >= 1) and: [Lisp call: ''dbg-load!'']]]]]) ifTrue: [^self lmCompile: argc]. ^0]. [245] -> [k := self arg: argc i: 1. (argc = 2 and: [(self isInt: k) and: [Lisp call: ''dbg-load!'']]) ifTrue: [r := self lmQuery: (self intVal: k) x: (self arg: argc i: 2). r ifTrue: [^self primReturn: argc v: r]. ^0]. ^0]} otherwise: [^(Lisp at: ''prim-unknown'')]
+    n caseOf: {[250] -> [^self primSplitNul: argc]. [251] -> [^self primStatFields: argc]. [245] -> [k := self arg: argc i: 1. (argc = 2 and: [(self isInt: k) and: [Lisp call: ''dbg-load!'']]) ifTrue: [r := self lmQuery: (self intVal: k) x: (self arg: argc i: 2). r ifTrue: [^self primReturn: argc v: r]. ^0]. ^0]} otherwise: [^(Lisp at: ''prim-unknown'')]
   ]
   SysRtMisc class >> methPrim: m [
     <inline>

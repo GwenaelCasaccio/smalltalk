@@ -83,67 +83,6 @@ fn a_broken_extension_stops_the_startup_with_an_error() {
 }
 
 #[test]
-fn lisp_extensions_are_compiled_into_the_runtime_in_name_order() {
-    let home = temp_home("lisp");
-    // 10-… (Lisp) avant 20-… (Smalltalk, qui s'en sert) ; une fonction du runtime redéfinie
-    std::fs::write(
-        home.join(".st/extensions/10-outils.lisp"),
-        "(define (ext-cube x) (* x x x))\n(define ext-loaded 1)\n",
-    )
-    .unwrap();
-    std::fs::write(
-        home.join(".st/extensions/20-usage.st"),
-        "Eval [ Smalltalk at: #ExtCube put: (Lisp evaluate: '(ext-cube 3)') ]\n",
-    )
-    .unwrap();
-    std::fs::write(
-        home.join("x.st"),
-        "Eval [ ExtCube printNl. (Lisp evaluate: '(+ ext-loaded (ext-cube 2))') printNl.
-  (Smalltalk at: #LispExtensionFiles) size printNl. (Smalltalk at: #ExtensionFiles) size printNl.
-  (Lisp functionNamed: 'ext-cube') fileName printNl ]\n",
-    )
-    .unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_st"))
-        .arg(home.join("x.st"))
-        .env("HOME", &home)
-        .output()
-        .unwrap();
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(out.status.success(), "{stdout}{}", String::from_utf8_lossy(&out.stderr));
-    let path = home.join(".st/extensions/10-outils.lisp").display().to_string();
-    assert_eq!(stdout, format!("27\n9\n1\n1\n'{path}'\n"));
-    // même chose par le compilateur Lisp écrit en Lisp (--lisp-compiler lisp, choisi avant les
-    // extensions)
-    let out = Command::new(env!("CARGO_BIN_EXE_st"))
-        .args(["--lisp-compiler", "lisp"])
-        .arg(home.join("x.st"))
-        .env("HOME", &home)
-        .output()
-        .unwrap();
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(out.status.success(), "{stdout}{}", String::from_utf8_lossy(&out.stderr));
-    assert_eq!(stdout, format!("27\n9\n1\n1\n'{path}'\n"));
-    // une extension Lisp en erreur arrête le démarrage, le message nomme le fichier et la ligne
-    // (même message par les deux compilateurs)
-    std::fs::write(home.join(".st/extensions/10-outils.lisp"), "(define (ext-cube x)\n  (* x nope))\n").unwrap();
-    for args in [&[][..], &["--lisp-compiler", "lisp"][..]] {
-        let out = Command::new(env!("CARGO_BIN_EXE_st"))
-            .args(args)
-            .arg(home.join("x.st"))
-            .env("HOME", &home)
-            .output()
-            .unwrap();
-        assert!(!out.status.success());
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        assert!(
-            stdout.contains(&format!("{path}:2:8: unknown variable `nope`")),
-            "{args:?} {stdout}"
-        );
-    }
-    let _ = std::fs::remove_dir_all(&home);
-}
-
-#[test]
 fn vat_extensions_are_modules_loaded_in_a_light_vat() {
     // $HOME/.st/extensions/vat/*.st : un module par fichier, instancié dans le vat des extensions ;
     // ses classes ne sont pas dans l'hôte ; un fichier qui nomme ce que la vue ne donne pas arrête

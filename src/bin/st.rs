@@ -112,10 +112,6 @@ Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécu
                          de $HOME/.st/extensions/vat/*.st, modules chargés dans un vat léger)
   --no-world-template    pas de modèle des conteneurs (World template, démarré au premier besoin
                          depuis les sources du noyau) ; le bac à sable des plans n'en a pas besoin
-  --lisp-compiler C      compilateur des unités Lisp compilées à l'exécution (Lisp evaluate:,
-                         LispBrowser, extensions *.lisp, traces) : service (défaut, en Rust, ≈ 5
-                         fois plus rapide) ou lisp (compilateur Lisp écrit en Lisp, src/lang/lc :
-                         même code, octet pour octet ; `Lisp useLispCompiler:` en cours de route)
   --bootstrap C          compilateur du noyau quand il est chargé depuis ses sources : lisp
                          (défaut) ou smalltalk (méthodes du noyau recompilées par le compilateur
                          Smalltalk, ≈ 4 minutes ; même image, octet pour octet)
@@ -138,9 +134,8 @@ méthodes ne sont pas déjà traduites par le JIT).
 Le runtime et le noyau sont embarqués dans le programme (il fonctionne hors du dépôt). Après le
 noyau, les globales StExecutable (chemin de ce programme) et KernelDirectory (répertoire du noyau
 chargé : --kernel, sinon st/kernel des sources s'il existe, sinon nil) sont définies ; puis les extensions ($HOME/.st/extensions/*.st, triées : code de
-confiance, chargé aussi dans le modèle des conteneurs du bac à sable des plans ; et *.lisp, triées
-avec elles : code Lisp compilé dans le runtime, `Lisp load:named:`) et les globales
-ExtensionFiles et LispExtensionFiles (leurs chemins).
+confiance, chargé aussi dans le modèle des conteneurs du bac à sable des plans) et la globale
+ExtensionFiles (leurs chemins).
 
 Codes de sortie : 0 succès, 1 erreur d'usage/lecture/compilation (ou un test qui ne passe pas avec
 --test), 2 erreur d'exécution.";
@@ -414,7 +409,6 @@ fn run() -> Result<ExitCode, String> {
     let mut image = true;
     let mut rebuild_image = false;
     let mut bootstrap_smalltalk = false;
-    let mut lisp_compiler = false;
     let mut no_jit = false;
     let mut st_jit: Option<u64> = None;
     // seuil par défaut de l'optimiseur : aucun banc ne ralentit de plus de 1,4 % (épique #69, étape 1)
@@ -437,7 +431,7 @@ fn run() -> Result<ExitCode, String> {
     for (i, a) in argv.iter().enumerate() {
         match a.as_str() {
             "--no-jit" => warm_extra.push(a.clone()),
-            "--heap" | "--heap-max" | "--lisp-compiler" => {
+            "--heap" | "--heap-max" => {
                 warm_extra.push(a.clone());
                 warm_extra.extend(argv.get(i + 1).cloned());
             }
@@ -486,13 +480,6 @@ fn run() -> Result<ExitCode, String> {
             "--no-extensions" => extensions = false,
             "--no-world-template" => world_template = false,
             "--no-image" | "--from-sources" => image = false,
-            "--lisp-compiler" => {
-                lisp_compiler = match args.next().as_deref() {
-                    Some("service") => false,
-                    Some("lisp") => true,
-                    _ => return Err("--lisp-compiler expects service or lisp".into()),
-                }
-            }
             "--bootstrap" => {
                 bootstrap_smalltalk = match args.next().as_deref() {
                     Some("smalltalk") => true,
@@ -575,31 +562,14 @@ fn run() -> Result<ExitCode, String> {
         st_string(&exe),
         kdir.map_or_else(|| "nil".to_string(), |d| st_string(&d.display().to_string()))
     ));
-    // compilateur des unités Lisp (avant les extensions .lisp, qui s'en servent)
-    if lisp_compiler {
-        sources.push("Lisp useLispCompiler: true.\n".to_string());
-    }
     // extensions de l'utilisateur : après le noyau, avant les fichiers
     let ext_dir = match std::env::var_os("HOME") {
         Some(h) if extensions => Some(Path::new(&h).join(".st/extensions")).filter(|d| d.is_dir()),
         _ => None,
     };
     let ext_files: Vec<PathBuf> = ext_dir.as_ref().map_or_else(Vec::new, |d| files_in(d, "st"));
-    let lisp_ext_files: Vec<PathBuf> = ext_dir.as_ref().map_or_else(Vec::new, |d| files_in(d, "lisp"));
-    // dans l'ordre des noms, Smalltalk et Lisp mêlés (une extension Lisp peut servir aux suivantes)
-    let mut all_ext: Vec<&PathBuf> = ext_files.iter().chain(&lisp_ext_files).collect();
-    all_ext.sort_by_key(|p| p.file_name().map(|n| n.to_os_string()));
-    for p in all_ext {
-        if p.extension().is_some_and(|e| e == "lisp") {
-            let path = p.display().to_string();
-            sources.push(format!(
-                "Eval [ Lisp load: {} named: {} ]\n",
-                st_string(&read(p)?),
-                st_string(&path)
-            ));
-        } else {
-            sources.push(read(p)?);
-        }
+    for p in &ext_files {
+        sources.push(read(p)?);
     }
     // extensions dans un vat léger ($HOME/.st/extensions/vat/*.st) : modules instanciés dans le vat
     // des extensions (VatExtensions, 93-desktopvat.st), après celles de l'hôte
@@ -616,11 +586,7 @@ fn run() -> Result<ExitCode, String> {
         ));
     }
     let names = |v: &[PathBuf]| v.iter().map(|p| st_string(&p.display().to_string())).collect::<Vec<_>>().join(". ");
-    sources.push(format!(
-        "Smalltalk at: #ExtensionFiles put: {{{}}}.\nSmalltalk at: #LispExtensionFiles put: {{{}}}.\n",
-        names(&ext_files),
-        names(&lisp_ext_files)
-    ));
+    sources.push(format!("Smalltalk at: #ExtensionFiles put: {{{}}}.\n", names(&ext_files)));
     // pilote toujours identique (image) : réglages et textes par les éléments de démarrage
     // profil Smalltalk : démarré juste avant les fichiers, arrêté et écrit juste après
     let mut file_texts: Vec<String> = Vec::new();
@@ -731,8 +697,6 @@ fn run() -> Result<ExitCode, String> {
     }
     let driver = String::from("(st-cli-main!)\n");
     let mut srcs: Vec<(&str, &str)> = runtime.iter().map(|(n, s)| (n.as_str(), s.as_str())).collect();
-    // compilateur Lisp écrit en Lisp (Lisp useLispCompiler:)
-    srcs.extend(vm::lang::LISP_COMPILER);
     srcs.push(("(pilote)", &driver));
     // mémoire Lisp (cellules) : `heap_max` (les deux blocs du tas Smalltalk, réservés à leur taille
     // maximale, en octets, tiennent dans `heap_max` cellules) plus une marge de 24 Mo (runtime, conteneurs, zone des caches en ligne

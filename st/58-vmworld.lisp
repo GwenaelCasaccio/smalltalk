@@ -45,7 +45,7 @@
 ; (épique #299, étape 7d)
 (define (vmw-sealed-denied? n)
   (if (= n 237) (return 0))
-  (or (world-sealed-denied? n) (= n 245) (= n 246) (and (>= n 267) (<= n 270))))
+  (or (world-sealed-denied? n) (= n 245) (and (>= n 267) (<= n 270))))
 
 ; texte du numéro (tampon réutilisé)
 (define vmw-num 0)

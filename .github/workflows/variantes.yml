@@ -56,7 +56,7 @@ jobs:
           # (20 à 63 min, faute de durées connues) et suites en un job (1 h 45 : syslisp.st seul,
           # 50 min). Maintenant programmes, suites et scénarios ensemble en quatre parts
           # équilibrées par les durées mesurées sous cette variante (ST_SHARD,
-          # tests/shard-times.txt, où syslisp.st est coupé en six), et le reste à part ; le plus
+          # tests/shard-times.txt), et le reste à part ; le plus
           # long, 88-imagecommand.st (38 min), borne chaque part
           - name: GC vérifié, jeune génération de 64 Ko, part 1/4
             env: ST_GC_VERIFY=1 ST_GC_YOUNG=65536 ST_SHARD=0/4

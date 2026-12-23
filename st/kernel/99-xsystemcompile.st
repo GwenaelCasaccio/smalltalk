@@ -191,7 +191,7 @@ label(l) = {#label :m} ?[m = l]
 
 Object subclass: SysCompiler [
   | program env unit source lineStarts installed loadedModules baseProgram cells
-    fn code slots slotNames labelCount frames noLines ops inlinable scans aliases originals pureBodies effects invariants
+    fn code slots slotNames labelCount frames noLines ops inlinable scans aliases pureBodies effects invariants
     evaluating heldInvariants |
   "compile, vérifie et installe : l'unité installée"
   SysCompiler class >> load: aString [ ^self new load: aString named: 'smalltalk-systeme' ]

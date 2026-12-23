@@ -17,49 +17,8 @@ Object subclass: LispEnvironment [
     <primitive: #lispEnvironmentQueryWith>
     ^LispError new signal: 'Lisp metadata unavailable'
   ]
-  LispEnvironment class >> primCompile: aSource name: aName line: aLine [
-    <primitive: #lispEnvironmentCompileNameLine>
-    ^LispError new signal: 'Lisp compilation unavailable'
-  ]
   query: k with: x [ ^LispEnvironment primQuery: k with: x ]
 
-  "compilation à l'exécution (étape 5) : l'unité (fonctions, globales, structures, expressions)
-   est compilée contre le runtime puis exécutée ; rend la valeur de sa dernière forme (mot), ou
-   LispError. Une fonction redéfinie remplace l'ancienne partout ; ses dépendants (inlining,
-   globales pliées, arité) sont recompilés. Le code est partagé par tous les mondes."
-  evaluate: aString [ ^self load: aString named: 'evaluate' ]
-  load: aString named: aName [ ^self load: aString named: aName line: 1 ]
-  "texte commençant à la ligne aLine de la source aName (fonction recompilée depuis son
-   fichier : mêmes source et numéros de ligne). Une unité qui définit quelque chose (fonctions,
-   globales) est notée dans le journal (ChangeLog, sessions interactives) : rejouée au démarrage"
-  load: aString named: aName line: aLine [
-    | r nf ng |
-    nf := self functionCount.
-    ng := self globalCount.
-    r := LispEnvironment primCompile: aString name: aName line: aLine.
-    self reset.
-    (r at: 1) ifFalse: [^LispError new signal: (r at: 2)].
-    (self functionCount > (nf + 1) or: [self globalCount > ng]) ifTrue: [self journal: aString named: aName line: aLine].
-    ^r at: 2
-  ]
-  journal: aString named: aName line: aLine [
-    ChangeLog append: 'Eval [ Lisp load: ' , (Changes literal: aString) , ' named: ' , (Changes literal: aName) , ' line: ' , aLine printString , ' ]' , ChangeLog nl
-  ]
-  "compilateur des unités (étape 8) : le compilateur Lisp écrit en Lisp (true) ou le service de
-   la VM, compilateur Rust (false, par défaut) ; même code produit. Rend le réglage d'avant"
-  useLispCompiler: aBoolean [ | r | r := self query: 23 with: aBoolean. self reset. ^r ]
-  usesLispCompiler [ ^self query: 23 with: nil ]
-  "traces (étape 6) : appels comptés ; bavard : chaque appel écrit sur la sortie"
-  trace: aName verbose: aBoolean [
-    | r |
-    r := self query: 20 with: {aName asString. aBoolean}.
-    self reset.
-    r == true ifFalse: [^LispError new signal: r].
-    ^true
-  ]
-  untrace: aName [ | r | r := self query: 21 with: aName asString. self reset. ^r ]
-  traceCountOf: aName [ | n | n := self query: 19 with: aName asString. ^n < 0 ifTrue: [nil] ifFalse: [n] ]
-  resetTrace: aName [ ^self query: 22 with: aName asString ]
   "descriptions gardées oubliées (code ajouté)"
   reset [ infos := nil. globalInfos := nil. structInfos := nil. globalIndex := nil ]
   name [ ^'Lisp runtime' ]
@@ -194,20 +153,6 @@ Object subclass: LispFunctionMirror [
   isMain [ ^index = 0 ]
   "dernière définition de ce nom (une fonction redéfinie garde ses anciennes versions)"
   isCurrent [ ^(env functionNamed: self name) = self ]
-  "remplace la fonction par une nouvelle définition (source complète, à la place de l'ancienne
-   dans son fichier : même source, même première ligne) ; rend son miroir"
-  compile: aSource [
-    self isMain ifTrue: [^LispError new signal: 'main cannot be redefined'].
-    env load: aSource named: self fileName line: self line.
-    ^env functionNamed: self name
-  ]
-  "traces"
-  trace [ ^env trace: self name verbose: false ]
-  traceVerbose [ ^env trace: self name verbose: true ]
-  untrace [ ^env untrace: self name ]
-  traceCount [ ^env traceCountOf: self name ]
-  isTraced [ ^self traceCount notNil ]
-  resetTrace [ ^env resetTrace: self name ]
   location [ self isMain ifTrue: [^'(niveau principal)']. ^self fileName , ':' , self line printString ]
   "source (nil pour main), désassemblage (même texte que lisp --disasm)"
   source [ ^env sourceOf: index ]
@@ -341,16 +286,13 @@ Application subclass: LispBrowser [
   Globals := '(globales)'.
   Structs := '(structures)'.
   LispBrowser class >> appName [ ^'Lisp (runtime)' ]
-  LispBrowser class >> appDescription [ ^'fonctions, globales et structures du runtime Lisp ; édition à chaud, traces' ]
+  LispBrowser class >> appDescription [ ^'fonctions, globales et structures du runtime Lisp (lecture)' ]
   LispBrowser class >> appCategory [ ^'Développement' ]
   LispBrowser class >> defineActions: a [
-    | act browsing |
+    | act |
     super defineActions: a.
-    browsing := [:b | b isEditing not].
-    act := [:n :l :cat :blk | ((a name: n label: l do: blk) category: cat; yourself) enabled: browsing; yourself].
+    act := [:n :l :cat :blk | (a name: n label: l do: blk) category: cat; yourself].
     act value: #toggleDisassembly value: 'Source / désassemblage' value: 'Fonction' value: [:b | b toggleDisassembly].
-    (a name: #accept label: 'Compiler la source' do: [:b | b accept]) category: 'Fonction'.
-    act value: #toggleTrace value: 'Tracer / ne plus tracer' value: 'Fonction' value: [:b | b toggleTrace].
     act value: #callers value: 'Appelants' value: 'Relations' value: [:b | b relatives: #callers label: 'appelants de'].
     act value: #callees value: 'Appelés' value: 'Relations' value: [:b | b relatives: #callees label: 'appelés par'].
     act value: #referencers value: 'Références' value: 'Relations' value: [:b | b relatives: #referencers label: 'références à'].
@@ -362,7 +304,7 @@ Application subclass: LispBrowser [
   ]
   LispBrowser class >> defineKeys: k [
     super defineKeys: k.
-    #(#('Ctrl-S' #accept) #('d' #toggleDisassembly) #('t' #toggleTrace) #('c' #callers) #('e' #callees) #('r' #referencers)
+    #(#('d' #toggleDisassembly) #('c' #callers) #('e' #callees) #('r' #referencers)
       #('i' #inlinedInto) #('/' #goToFunction) #('p' #backtrace) #('Backspace' #goBack) #('?' #help))
       do: [:p | k bind: (p at: 1) to: (p at: 2)]
   ]
@@ -423,32 +365,8 @@ Application subclass: LispBrowser [
   show: x [
     current := x.
     text text: (self textOf: x).
-    text readOnly: self isEditable not.
+    text readOnly: true.
     desktop invalidate
-  ]
-  "source d'une fonction (pas main) : modifiable, Ctrl-S la compile et l'installe"
-  isEditable [ ^(current isKindOf: LispFunctionMirror) and: [disasm not and: [current isMain not]] ]
-  isEditing [ ^self isEditable and: [window focusView == text] ]
-  accept [
-    | m i err |
-    self isEditable ifFalse: [^desktop message: 'Rien à compiler (source d''une fonction)'].
-    m := [current compile: text text] on: LispError do: [:e | err := e messageText. nil].
-    err isNil ifFalse: [^desktop message: 'Erreur : ' , err].
-    m isNil ifTrue: [^desktop message: 'Compilée, mais la fonction ' , current name , ' a disparu'].
-    i := list items indexOf: current.
-    i > 0 ifTrue: [list items at: i put: m. list items: list items. list selection: i].
-    self show: m.
-    desktop message: 'Compilée : ' , m name
-  ]
-  toggleTrace [
-    | f |
-    (current isKindOf: LispFunctionMirror) ifFalse: [^desktop message: 'Choisir une fonction'].
-    f := current.
-    f isTraced
-      ifTrue: [f untrace. desktop message: 'Trace arrêtée : ' , f name]
-      ifFalse: [[f trace. desktop message: 'Tracée : ' , f name] on: LispError do: [:e | desktop message: 'Erreur : ' , e messageText]].
-    current := env functionNamed: f name.
-    self show: current
   ]
   textOf: x [
     | s o |
@@ -470,8 +388,7 @@ Application subclass: LispBrowser [
   statusText [
     current isNil ifTrue: [^title , ' · ' , list items size printString , ' éléments · ? aide'].
     (current isKindOf: LispFunctionMirror) ifTrue: [
-      ^current summary , (disasm ifTrue: [' · désassemblage'] ifFalse: [''])
-        , (current traceCount ifNil: [''] ifNotNil: [:n | ' · tracée : ' , n printString , ' appels'])].
+      ^current summary , (disasm ifTrue: [' · désassemblage'] ifFalse: [''])].
     (current isKindOf: LispStructMirror) ifTrue: [^current name , ' · ' , current size printString , ' octets · ' , current location].
     ^self labelOf: current
   ]
@@ -503,11 +420,10 @@ Application subclass: LispBrowser [
     ^'Lisp (runtime) : sources | fonctions | texte
 d source / désassemblage    c appelants    e appelés
 r références (adresse prise)    i inlinée dans
-t tracer / ne plus tracer (appels comptés, dans la ligne d''état)
 / aller à une fonction    p pile Lisp    Retour arrière : liste précédente
 Entrée : inspecter (une globale : l''objet qu''elle désigne)
-Source d''une fonction : modifiable ; Ctrl-S la compile et l''installe (ses dépendants
-sont recompilés ; noté dans le journal en session interactive)'
+Lecture seule : la compilation Lisp à chaud est retirée (épique #299) ; le runtime se
+change par ses modules (Fonctions du runtime, RuntimeUpdate)'
   ]
   menuEntries [ ^self contextMenuEntries ]
 ]
@@ -515,5 +431,5 @@ sont recompilés ; noté dans le journal en session interactive)'
 Eval [ Application register: LispBrowser ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Application Array ChangeLog Changes Character Dictionary Error Inspector ListView Object
+"requires: Application Array Character Dictionary Error Inspector ListView Object
   ResultViewer Smalltalk SplitView String TextView ToolEval View WriteStream"
