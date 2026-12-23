@@ -772,6 +772,8 @@ Object subclass: SysLispTranslator [
       #'atomic-add!' 'Memory' 'at:atomicAdd:' #(1 2)
       #'heap-base' 'Memory' 'heapBase' #()
       #'heap-end' 'Memory' 'heapEnd' #()
+      #'spare-base' 'Memory' 'spareBase' #()
+      #'spare-end' 'Memory' 'spareEnd' #()
       #'frame-pointer' 'Memory' 'framePointer' #()
       #sys 'Sys' 'op:p1:l1:p2:l2:' #(1 2 3 4 5)
       #clock 'Sys' 'clock' #()

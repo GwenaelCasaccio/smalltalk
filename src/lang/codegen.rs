@@ -218,8 +218,13 @@ impl Gen<'_> {
                 }
                 PreInstr::PushFn(j) => self.emit(|a| a.push_label(&fn_label(*j))),
                 PreInstr::PushCell(c) => self.emit(|a| a.push_u64(*c * 8)),
-                PreInstr::PushHeap(base) => {
-                    let v = if *base { self.layout.heap_base } else { self.layout.heap_end };
+                PreInstr::PushHeap(w) => {
+                    let v = match w {
+                        HeapWord::Base => self.layout.heap_base,
+                        HeapWord::End => self.layout.heap_end,
+                        HeapWord::SpareBase => self.layout.spare_base,
+                        HeapWord::SpareEnd => self.layout.globals_end,
+                    };
                     self.emit(|a| a.push_u64(v));
                 }
                 PreInstr::Call(j, n) => self.emit(|a| a.call(&fn_label(*j), *n)),

@@ -22,6 +22,7 @@
 
 use std::sync::OnceLock;
 
+use super::ast::HeapWord;
 use crate::instr::Instr;
 
 /// L'objet de l'amorçage du runtime Smalltalk, versionné avec les sources (`st/boot/`).
@@ -80,8 +81,8 @@ pub enum SymInstr {
     /// adresse d'une globale du module (`Module.Nom`) ou d'une globale Lisp
     PushCell(String),
     PushGlobal(String),
-    /// bornes du tas Lisp : `true` le début, `false` la fin
-    PushHeap(bool),
+    /// bornes du tas Lisp et de la réserve des globales
+    PushHeap(HeapWord),
     Call(String, u64),
 }
 
@@ -346,8 +347,10 @@ impl BootObject {
             "pushCell" => SymInstr::PushCell(name(1)?),
             "pushGlobal" => SymInstr::PushGlobal(name(1)?),
             "pushHeap" => SymInstr::PushHeap(match *w.get(1)? {
-                "base" => true,
-                "end" => false,
+                "base" => HeapWord::Base,
+                "end" => HeapWord::End,
+                "spareBase" => HeapWord::SpareBase,
+                "spareEnd" => HeapWord::SpareEnd,
                 _ => return None,
             }),
             "call" => SymInstr::Call(name(1)?, int(2)? as u64),
@@ -373,6 +376,31 @@ impl BootObject {
 mod tests {
     use super::*;
 
+    /// Objet fermé pour les fonctions (épique #299, étape 10h-5) : toute fonction que le code de l'objet
+    /// appelle ou dont il prend l'adresse y est définie, sauf le chemin du compilateur Smalltalk écrit
+    /// en Lisp, qui quitte le runtime à l'étape 10h-7.
+    #[test]
+    fn runtime_object_defines_every_function_it_calls() {
+        const LISP_COMPILER_PATH: [&str; 1] = ["st-eval-lisp!"];
+        let obj = BootObject::parse(RUNTIME_OBJECT).unwrap();
+        let defined: std::collections::HashSet<&str> = obj.functions().map(|(_, f)| f.name.as_str()).collect();
+        let mut missing = std::collections::BTreeSet::new();
+        for (_, f) in obj.functions() {
+            for i in &f.code {
+                if let SymInstr::Call(n, _) | SymInstr::PushFn(n) = i
+                    && !defined.contains(n.as_str())
+                    && !LISP_COMPILER_PATH.contains(&n.as_str())
+                {
+                    missing.insert(format!("{n} (appelée par {})", f.name));
+                }
+            }
+        }
+        assert!(
+            missing.is_empty(),
+            "fonctions appelées par l'objet sans y être définies : {missing:?}"
+        );
+    }
+
     #[test]
     fn opcode_names_match_the_system_compiler() {
         let src = include_str!("../../st/kernel/99-xsystemcompile.st");
@@ -395,7 +423,7 @@ mod tests {
         assert_eq!((f.name.as_str(), f.nparams, f.line, f.end_line), ("f", 1, 2, 4));
         assert_eq!(f.locals, vec!["y".to_string(), String::new()]);
         assert_eq!(f.code[4], SymInstr::PushStr("l'é".to_string()));
-        assert_eq!(f.code[5], SymInstr::PushHeap(false));
+        assert_eq!(f.code[5], SymInstr::PushHeap(HeapWord::End));
         assert_eq!(f.code[6], SymInstr::Call("M>>h".to_string(), 1));
         assert_eq!(f.code[8], SymInstr::Op(2, -7));
     }

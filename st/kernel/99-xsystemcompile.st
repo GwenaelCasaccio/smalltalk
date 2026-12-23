@@ -15,7 +15,7 @@ Error subclass: SysCompileError [
 
 "état du runtime pour une compilation (requête 26 du miroir Lisp)"
 Object subclass: SysEnvironment [
-  | codeSize firstCell cellLimit fileCount heapBase heapEnd entries arities globals folded |
+  | codeSize firstCell cellLimit fileCount heapBase heapEnd spareBase entries arities globals folded |
   SysEnvironment class >> functions: fnNames globals: globalNames [
     | r |
     r := LispEnvironment primQuery: 26 with: {fnNames asArray. globalNames asArray}.
@@ -23,7 +23,7 @@ Object subclass: SysEnvironment [
   ]
   setFrom: r functions: fnNames globals: globalNames [
     codeSize := r at: 1. firstCell := r at: 2. cellLimit := r at: 3. fileCount := r at: 4.
-    heapBase := r at: 5. heapEnd := r at: 6.
+    heapBase := r at: 5. heapEnd := r at: 6. spareBase := r at: 11.
     entries := Dictionary new. arities := Dictionary new. globals := Dictionary new. folded := Set new.
     fnNames doWithIndex: [:n :k | ((r at: 7) at: k) >= 0 ifTrue: [entries at: n put: ((r at: 7) at: k). arities at: n put: ((r at: 8) at: k)]].
     globalNames doWithIndex: [:n :k |
@@ -36,6 +36,9 @@ Object subclass: SysEnvironment [
   fileCount [ ^fileCount ]
   heapBase [ ^heapBase ]
   heapEnd [ ^heapEnd ]
+  "réserve des globales en octets : son début et sa fin"
+  spareBase [ ^spareBase ]
+  spareEnd [ ^cellLimit * 8 ]
   "entrée actuelle d'une fonction (Lisp ou Smalltalk système), ou nil"
   entryOf: aName [ ^entries at: aName ifAbsent: [nil] ]
   arityOf: aName [ ^arities at: aName ifAbsent: [nil] ]
@@ -552,7 +555,7 @@ Object subclass: SysCompiler [
     op == #pushFn ifTrue: [^{ops at: #push. self entryOf: (i at: 2) in: entries. 0}].
     op == #pushCell ifTrue: [^{ops at: #push. self cellAddressOf: (i at: 2). 0}].
     op == #pushGlobal ifTrue: [^{ops at: #push. env addressOf: (i at: 2). 0}].
-    op == #pushHeap ifTrue: [^{ops at: #push. (i at: 2) == #base ifTrue: [env heapBase] ifFalse: [env heapEnd]. 0}].
+    op == #pushHeap ifTrue: [^{ops at: #push. env perform: ((i at: 2) == #base ifTrue: [#heapBase] ifFalse: [(i at: 2) == #end ifTrue: [#heapEnd] ifFalse: [i at: 2]]). 0}].
     op == #call ifTrue: [
       t := i at: 2.
       t isString ifTrue: [t := self entryOf: t in: entries].
@@ -1280,6 +1283,8 @@ Object subclass: SysCompiler [
     sel := t at: 2. args := t at: 4.
     sel == #heapBase ifTrue: [v ifTrue: [self emit: #pushHeap with: #base]. ^self].
     sel == #heapEnd ifTrue: [v ifTrue: [self emit: #pushHeap with: #end]. ^self].
+    sel == #spareBase ifTrue: [v ifTrue: [self emit: #pushHeap with: #spareBase]. ^self].
+    sel == #spareEnd ifTrue: [v ifTrue: [self emit: #pushHeap with: #spareEnd]. ^self].
     sel == #framePointer ifTrue: [^self result: [self emit: #fp] value: v].
     args do: [:a | self value: a].
     sel == #at: ifTrue: [^self result: [self emit: #load] value: v].
