@@ -1568,3 +1568,19 @@ La suite `tests/sunit/syslisp.st` devient `tests/sunit/sysruntime.st` (`SysRunti
 **Défauts latents révélés par la CI de 10i-3e** (le fichier retiré du noyau déplace les hachages et le rythme) :
 - `ImageWriter>>write:on:` sondait sa table par `(tkeys at: i + 1) ~~ v`. `~~` est un envoi ordinaire : quand la clé est un mandataire (une `Promise`), il part vers le gestionnaire et rend une promesse, refusée par `whileTrue:`. Ce chemin ne sert qu'aux collisions, d'où `88-imageproxies` en échec. La comparaison passe maintenant par `==`, scellé.
 - `ChatServer>>serve:` envoyait le refus au client avant de noter l'erreur. Sous le JIT, la connexion suivante pouvait être notée avant l'erreur (`82-chat-server`). L'erreur est maintenant notée avant le refus, une seule fois (`trace:error:nick:`).
+## Variable d'instance retirée d'une classe du noyau
+
+Cette PR corrige le piège noté à l'étape 10i-3e.
+
+**Cause.** Au démarrage, un fichier changé du noyau est d'abord chargé tel que l'ancien objet le donne, puis rechargé depuis sa source (`StLoader reloadKernelFile:`). Le runtime sait ajouter des variables d'instance (`class-add-ivars!`), pas en retirer : une variable retirée de la source reste dans la classe vivante. `KernelObject` compilait les méthodes contre cette classe vivante, donc avec ses indices, alors que l'objet écrit (`ivars …`) déclarait la nouvelle forme. Au démarrage suivant, le système s'arrêtait sur « instance variable index out of range ».
+
+**Correction, sans primitive nouvelle.**
+- À un rechargement, `StLoader` note les variables propres que déclare chaque `define` (`noteReloaded:ivars:`, variable partagée `ReloadedShapes`), qu'il compile depuis la source ou qu'il relise du cache.
+- `KernelObject>>ivarsOf:` calcule la forme que l'objet donnera à une classe : forme de la superclasse, puis variables propres (la déclaration notée si la classe a été rechargée, sinon celles de la classe vivante).
+- Quand cette forme n'est pas celle de la classe vivante, `scopeFor:` passe une portée au compilateur (`StCompiler>>scope:`, celle des composants). Les indices des variables sont alors ceux du démarrage suivant, pour la classe et ses sous-classes, `extend` compris.
+
+Seules les classes d'un fichier rechargé peuvent avoir une forme périmée : les autres viennent de l'objet, avec la forme qu'il déclare. Aucun `extend` du noyau n'ajoute de variable, donc la forme d'une classe est celle de son `define`.
+
+**Vérification.**
+- `RuntimeBrowser` perd la variable `showLisp`, gardée à l'étape 10i-3e. `st/boot/regen.sh` refait l'objet du noyau, le système démarre dessus sans la variable, et un second passage donne le même objet.
+- Programme `tests/stl/99-kernelobject-shape.st` : sans rechargement noté, les indices sont ceux de la classe vivante ; avec, ceux de la déclaration, pour la classe et sa sous-classe ; une classe hors de la chaîne n'a pas de portée.

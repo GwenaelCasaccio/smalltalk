@@ -13,6 +13,7 @@
  depuis l'arbre de StParser."
 Object subclass: StLoader [
   | ok result errors record item source fallback programText keep |
+  ReloadedShapes := nil.
   "texte chargé ; vrai si tout s'est bien passé (erreurs affichées) ; par le cache compilé (StCache)
    si le texte y est"
   StLoader class >> load: aString [ ^self new loadUsingCache: aString ]
@@ -21,6 +22,21 @@ Object subclass: StLoader [
    qui existe déjà garde sa valeur, comme à une recompilation (la racine des miroirs de structure,
    prise une seule fois ; les registres) ; vrai si tout s'est bien passé"
   StLoader class >> reloadKernelFile: aString [ ^self new keepClassVariables loadUsingCache: aString ]
+  "variables d'instance propres que déclare la source rechargée d'une classe du noyau (define d'un
+   fichier changé, reloadKernelFile:) ; nil si elle n'a pas été rechargée. Le rechargement ajoute
+   des variables, n'en retire pas : une variable retirée de la source reste dans la classe vivante,
+   et l'objet du noyau compilé (KernelObject) compile alors ses méthodes contre cette déclaration,
+   celle qu'il écrit"
+  StLoader class >> reloadedShapeOf: aName [
+    ReloadedShapes isNil ifTrue: [^nil].
+    ^ReloadedShapes at: aName asSymbol ifAbsent: [nil]
+  ]
+  StLoader class >> noteReloaded: aName ivars: names [
+    ReloadedShapes isNil ifTrue: [ReloadedShapes := Dictionary new].
+    ReloadedShapes at: aName asSymbol put: names asArray
+  ]
+  "variable partagée par tous les domaines : ce que les rechargements du démarrage ont déclaré"
+  StLoader class >> sharedVariables [ ^#(#ReloadedShapes) ]
   keepClassVariables [ keep := true ]
   "texte chargé ; nil si tout s'est bien passé, sinon le texte des erreurs (rien n'est affiché)"
   StLoader class >> loadCapturing: aString [
@@ -167,6 +183,9 @@ Object subclass: StLoader [
         n kind == #classExtend
           ifTrue: [self error: it line message: 'class-side instance variables are not supported']
           ifFalse: [(self findClass: name) primAddInstVarNames: (self namesString: it names)]]].
+    (keep == true and: [n kind == #define]) ifTrue: [
+      StLoader noteReloaded: name ivars: (n items inject: OrderedCollection new into: [:a :it |
+        (it isKindOf: StInstanceVariablesNode) ifTrue: [a addAll: it names]. a])].
     n items do: [:it |
       it isMethod ifTrue: [self loadMethod: it in: name classSide: (n kind == #classExtend or: [it classSide])].
       (it isKindOf: StClassVariableNode) ifTrue: [self loadClassVariable: it in: name]]
@@ -215,6 +234,8 @@ Object subclass: StLoader [
       kind == #classExtend
         ifTrue: [self error: (iv at: 2) message: 'class-side instance variables are not supported']
         ifFalse: [(self findClass: name) primAddInstVarNames: (self namesString: (iv at: 1))]].
+    (keep == true and: [kind == #define]) ifTrue: [
+      StLoader noteReloaded: name ivars: ((rec at: 6) inject: OrderedCollection new into: [:a :iv | a addAll: (iv at: 1). a])].
     entries := rec at: 7.
     1 to: entries size do: [:j | | e target m |
       e := entries at: j.
@@ -385,7 +406,7 @@ Behavior extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association Behavior Character CompiledMethod Composite Metaclass Object
+"requires: Array Association Behavior Character CompiledMethod Composite Dictionary Metaclass Object
   OrderedCollection Smalltalk StCache StClassNode StClassVariableNode StCompiler StDoItNode
   StEvalNode StInstanceVariablesNode StParseError StParser String StructureMirror Transcript UndefinedObject
   WriteStream"
