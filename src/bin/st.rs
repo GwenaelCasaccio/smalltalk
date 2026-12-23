@@ -708,7 +708,7 @@ fn run() -> Result<ExitCode, String> {
     };
     let mut cache_notes = Vec::new();
     let compiled = compile_cached(&srcs, &opts, image, &mut cache_notes)?;
-    let mut vm = compiled.vm(1 << 16).map_err(|e| e.to_string())?;
+    let mut vm = compiled.runtime_vm(1 << 16).map_err(|e| e.to_string())?;
     if no_jit {
         vm.set_jit(false);
     }

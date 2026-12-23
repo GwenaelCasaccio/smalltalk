@@ -222,7 +222,7 @@ fn boot(cols: u32, rows: u32, mode: u32, heap_mb: u32, image: Option<Vec<u8>>) -
         boot.push(s.clone().into_bytes());
     }
     let compiled = compile_program(heap)?;
-    let mut vm = compiled.vm(1 << 16).map_err(|e| e.to_string())?;
+    let mut vm = compiled.runtime_vm(1 << 16).map_err(|e| e.to_string())?;
     // empreinte de l'image (comme la CLI st, sans le mode ni la taille du terminal : l'image est
     // prise avant) : code, réglages, noyau
     let code: Vec<u8> = compiled.code.iter().flat_map(|i| i.encode()).flat_map(u64::to_le_bytes).collect();
@@ -535,7 +535,9 @@ thread_local! {
 }
 
 fn fresh_child(heap_mb: u32) -> Result<Vm, String> {
-    let mut vm = compile_program(heap_bytes(heap_mb))?.vm(1 << 16).map_err(|e| e.to_string())?;
+    let mut vm = compile_program(heap_bytes(heap_mb))?
+        .runtime_vm(1 << 16)
+        .map_err(|e| e.to_string())?;
     // objet du noyau, comme pour la VM de la page : un conteneur démarré à vide (noyau réduit du bac
     // à sable) charge ses fichiers depuis lui (le runtime n'a plus de compilateur écrit en Lisp
     // depuis l'étape 10h-6 de l'épique #299)

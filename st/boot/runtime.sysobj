@@ -169682,7 +169682,7 @@ locals
  ret 1
 end
 module SysRtCli
-source 14823
+source 16587
 SysModule subclass: SysRtCli [
   "démarrage de la CLI et boucle interactive (90-boot.lisp, 85-repl.lisp), installation des unités du
    Smalltalk système (56-lispmirror.lisp) : objet fermé, étape 10h-5 ; plus d'appel au compilateur
@@ -169830,6 +169830,40 @@ SysModule subclass: SysRtCli [
     self stEval: 'Smalltalk enableInterrupts. LowSpaceWatcher start'.
     ^self stEval: 'Desktop open'
   ]
+  "pilote des harnais (tests/common/mod.rs, jusque-là écrit en Lisp : étape 10i-2) : élément 0 =
+   « nk compilateur n seuil gc… opt voie » ; noyau chargé depuis l'objet (ou image reprise), puis
+   chaque élément L (texte à charger), R (boucle interactive) ou G (bureau)"
+  SysRtCli class >> testMain [
+    <lisp: 'stt-main!'>
+    | cfg nk after n stjit i s c |
+    cfg := Lisp call: 'boot-item' with: 0.
+    nk := Lisp call: 'boot-int' with: cfg with: 0.
+    after := Lisp call: 'boot-int' with: cfg with: 1.
+    n := Lisp call: 'boot-int' with: cfg with: 2.
+    stjit := Lisp call: 'boot-int' with: cfg with: 3.
+    Lisp call: 'stjit-configure!' with: stjit.
+    (self bootImageLoad) = 0 ifTrue: [
+      Lisp at: 'gc-heap-initial' put: 16777216.
+      Lisp call: 'om-init!' with: 67108864.
+      (Lisp call: 'st-load-kernel-items!' with: nk) = 0 ifTrue: [Sys trap: 9].
+      Lisp call: 'st-kernel-loaded!'.
+      self bootImageSave].
+    Lisp at: 'st-compiler' put: after.
+    "l'image garde le seuil du chargement du noyau : réglage du test"
+    Lisp call: 'stjit-configure!' with: stjit.
+    Lisp at: 'stjit-emit' put: (Lisp call: 'boot-int' with: cfg with: 8).
+    Lisp call: 'gc-configure!' with: (Lisp call: 'boot-int' with: cfg with: 4) with: (Lisp call: 'boot-int' with: cfg with: 5) with: (Lisp call: 'boot-int' with: cfg with: 6).
+    Lisp call: 'opt-start!' with: (Lisp call: 'boot-int' with: cfg with: 7).
+    i := 0.
+    [i < n] whileTrue: [
+      s := Lisp call: 'boot-item' with: (1 + (2 * nk)) + i.
+      c := Memory u8At: s.
+      c = 76 ifTrue: [(Lisp call: 'st-load!' with: s + 1) = 0 ifTrue: [Sys trap: 9]].
+      c = 82 ifTrue: [Lisp call: 'st-repl!'].
+      c = 71 ifTrue: [Lisp call: 'st-gui!'].
+      i := i + 1].
+    ^0
+  ]
   SysRtCli class >> profileStart [
     <lisp: 'profile-start!'>
     <noinline>
@@ -169898,6 +169932,7 @@ written st-boot-template
 written st-compiler
 written st-interrupted
 written st-result
+written stjit-emit
 function lm-sb-word! 2 5 10
 params b w
 locals i
@@ -171206,27 +171241,195 @@ locals
  call st-eval! 1
  ret 1
 end
-function profile-start! 0 148 154
+function stt-main! 0 151 181
 params
-locals
- line 153
+locals cfg nk after n stjit i s c
+ alloc 8
+ line 154
+ push 0
+ call boot-item 1
+ storeLocal 0
+ line 155
+ loadLocal 0
+ push 0
+ call boot-int 2
+ storeLocal 1
+ line 156
+ loadLocal 0
+ push 1
+ call boot-int 2
+ storeLocal 2
+ line 157
+ loadLocal 0
+ push 2
+ call boot-int 2
+ storeLocal 3
+ line 158
+ loadLocal 0
+ push 3
+ call boot-int 2
+ storeLocal 4
+ line 159
+ loadLocal 4
+ call stjit-configure! 1
+ pop
+ line 160
+ call boot-image-load! 0
+ push 0
+ eq
+ jf 1
+ line 161
+ pushGlobal gc-heap-initial
+ push 16777216
+ store
+ line 162
+ push 67108864
+ call om-init! 1
+ pop
+ line 163
+ loadLocal 1
+ call st-load-kernel-items! 1
+ push 0
+ eq
+ jf 3
+ line 163
+ trap 9
+ label 3
+ label 4
+ line 164
+ call st-kernel-loaded! 0
+ pop
+ line 165
+ call boot-image-save! 0
+ pop
+ label 1
+ label 2
+ line 166
+ pushGlobal st-compiler
+ loadLocal 2
+ store
+ line 168
+ loadLocal 4
+ call stjit-configure! 1
+ pop
+ line 169
+ pushGlobal stjit-emit
+ loadLocal 0
+ push 8
+ call boot-int 2
+ store
+ line 170
+ loadLocal 0
+ push 4
+ call boot-int 2
+ loadLocal 0
+ push 5
+ call boot-int 2
+ loadLocal 0
+ push 6
+ call boot-int 2
+ call gc-configure! 3
+ pop
+ line 171
+ loadLocal 0
+ push 7
+ call boot-int 2
+ call opt-start! 1
+ pop
+ line 172
+ push 0
+ storeLocal 5
+ line 173
+ label 5
+ loadLocal 5
+ loadLocal 3
+ lt
+ jf 6
+ line 174
+ push 1
+ push 2
+ loadLocal 1
+ mul
+ add
+ loadLocal 5
+ add
+ call boot-item 1
+ storeLocal 6
+ line 175
+ loadLocal 6
+ load8
+ storeLocal 7
+ line 176
+ loadLocal 7
+ push 76
+ eq
+ jf 7
+ line 176
+ loadLocal 6
+ push 1
+ add
+ call st-load! 1
+ push 0
+ eq
+ jf 9
+ line 176
+ trap 9
+ label 9
+ label 10
+ label 7
+ label 8
+ line 177
+ loadLocal 7
+ push 82
+ eq
+ jf 11
+ line 177
+ call st-repl! 0
+ pop
+ label 11
+ label 12
+ line 178
+ loadLocal 7
+ push 71
+ eq
+ jf 13
+ line 178
+ call st-gui! 0
+ pop
+ label 13
+ label 14
+ line 179
+ loadLocal 5
+ push 1
+ add
+ storeLocal 5
+ jump 5
+ label 6
+ line 180
  push 0
  ret 1
 end
-function boot-image-load! 0 155 161
+function profile-start! 0 182 188
+params
+locals
+ line 187
+ push 0
+ ret 1
+end
+function boot-image-load! 0 189 195
 params
 locals b
  alloc 1
- line 158
+ line 192
  call sb-new 0
  storeLocal 0
- line 159
+ line 193
  loadLocal 0
  pushGlobal heap-ptr
  load
  call sb-int! 2
  pop
- line 160
+ line 194
  loadLocal 0
  call sb-str 1
  loadLocal 0
@@ -171237,30 +171440,30 @@ locals b
  sys
  ret 1
 end
-function boot-image-save! 0 162 171
+function boot-image-save! 0 196 205
 params
 locals b
  alloc 1
- line 165
+ line 199
  call opt-before-image! 0
  pop
- line 166
+ line 200
  call gc-compact! 0
  pop
- line 167
+ line 201
  call sb-new 0
  storeLocal 0
- line 168
+ line 202
  loadLocal 0
  pushGlobal heap-ptr
  load
  call sb-int! 2
  pop
- line 169
+ line 203
  loadLocal 0
  call gc-image-skips! 1
  pop
- line 170
+ line 204
  loadLocal 0
  call sb-str 1
  loadLocal 0
@@ -171271,133 +171474,133 @@ locals b
  sys
  ret 1
 end
-function st-cli-main! 0 172 201
+function st-cli-main! 0 206 235
 params
 locals cfg heap tmpl mode nk nl after amorce stjit heapMax warm opt opstats i
  alloc 14
- line 175
+ line 209
  push 0
  call boot-item 1
  storeLocal 0
- line 176
+ line 210
  loadLocal 0
  push 0
  call boot-int 2
  storeLocal 1
- line 177
+ line 211
  loadLocal 0
  push 1
  call boot-int 2
  storeLocal 2
- line 178
+ line 212
  loadLocal 0
  push 2
  call boot-int 2
  storeLocal 3
- line 179
+ line 213
  loadLocal 0
  push 3
  call boot-int 2
  storeLocal 4
- line 180
+ line 214
  loadLocal 0
  push 4
  call boot-int 2
  storeLocal 5
- line 181
+ line 215
  loadLocal 0
  push 5
  call boot-int 2
  storeLocal 6
- line 182
+ line 216
  loadLocal 0
  push 6
  call boot-int 2
  storeLocal 7
- line 183
+ line 217
  loadLocal 0
  push 7
  call boot-int 2
  storeLocal 8
- line 184
+ line 218
  loadLocal 0
  push 8
  call boot-int 2
  storeLocal 9
- line 185
+ line 219
  loadLocal 0
  push 9
  call boot-int 2
  storeLocal 10
- line 186
+ line 220
  loadLocal 0
  push 10
  call boot-int 2
  storeLocal 11
- line 187
+ line 221
  loadLocal 0
  push 11
  call boot-int 2
  storeLocal 12
- line 188
+ line 222
  loadLocal 8
  call stjit-configure! 1
  pop
- line 189
+ line 223
  call boot-image-load! 0
  push 0
  eq
  jf 1
- line 189
+ line 223
  loadLocal 9
  loadLocal 1
  gt
  jf 3
- line 189
+ line 223
  pushGlobal gc-heap-initial
  loadLocal 1
  store
- line 189
+ line 223
  loadLocal 9
  call om-init! 1
  pop
  jump 4
  label 3
- line 189
+ line 223
  loadLocal 1
  call om-init! 1
  pop
  label 4
- line 189
+ line 223
  loadLocal 2
  push 0
  eq
  jf 5
- line 189
+ line 223
  pushGlobal st-boot-template
  push 0
  store
  label 5
  label 6
- line 189
+ line 223
  loadLocal 4
  call st-load-kernel-items! 1
  push 0
  eq
  jf 7
- line 189
+ line 223
  trap 9
  label 7
  label 8
- line 189
+ line 223
  call st-kernel-loaded! 0
  pop
- line 189
+ line 223
  loadLocal 7
  push 1
  eq
  jf 9
- line 189
+ line 223
  pushStr 5374436f6d70696c6572
  call global-find 1
  push 1
@@ -171408,12 +171611,12 @@ locals cfg heap tmpl mode nk nl after amorce stjit heapMax warm opt opstats i
  pop
  label 9
  label 10
- line 189
+ line 223
  loadLocal 10
  push 1
  eq
  jf 11
- line 189
+ line 223
  pushStr 506c6174666f726d
  call global-find 1
  push 1
@@ -171424,56 +171627,56 @@ locals cfg heap tmpl mode nk nl after amorce stjit heapMax warm opt opstats i
  pop
  label 11
  label 12
- line 189
+ line 223
  call boot-image-save! 0
  pop
  label 1
  label 2
- line 190
+ line 224
  loadLocal 8
  call stjit-configure! 1
  pop
- line 191
+ line 225
  pushGlobal st-compiler
  loadLocal 6
  push 1
  eq
  jf 13
- line 191
+ line 225
  push 1
  jump 14
  label 13
- line 191
+ line 225
  push 0
  label 14
  store
- line 192
+ line 226
  loadLocal 11
  call opt-start! 1
  pop
- line 193
+ line 227
  call profile-start! 0
  pop
- line 194
+ line 228
  loadLocal 12
  push 1
  eq
  jf 15
- line 194
+ line 228
  call opst-start! 0
  pop
  label 15
  label 16
- line 195
+ line 229
  push 0
  storeLocal 13
- line 196
+ line 230
  label 17
  loadLocal 13
  loadLocal 5
  lt
  jf 18
- line 196
+ line 230
  push 1
  push 2
  loadLocal 4
@@ -171486,41 +171689,41 @@ locals cfg heap tmpl mode nk nl after amorce stjit heapMax warm opt opstats i
  push 0
  eq
  jf 19
- line 196
+ line 230
  trap 9
  label 19
  label 20
- line 196
+ line 230
  loadLocal 13
  push 1
  add
  storeLocal 13
  jump 17
  label 18
- line 197
+ line 231
  call opst-report! 0
  pop
- line 198
+ line 232
  loadLocal 3
  push 2
  eq
  jf 21
- line 198
+ line 232
  call st-gui! 0
  ret 1
  label 21
  label 22
- line 199
+ line 233
  loadLocal 3
  push 1
  eq
  jf 23
- line 199
+ line 233
  call st-repl! 0
  ret 1
  label 23
  label 24
- line 200
+ line 234
  push 0
  ret 1
 end
