@@ -467,6 +467,50 @@ TypeShape ofDbInfo: info.        "forme notée par une base objet, typée par la
 
 Un protocole remplace l'ancien s'il comprend encore chacun de ses messages, avec une signature compatible ; cela vaut pour l'interface d'un vat d'une autre version. Le `Deployer` refuse un changeset dont une méthode modifiée ne remplace plus l'ancienne signature déclarée, quand des appelants en dépendent. Le refus donne les problèmes et les appelants (`TypeRefactoring>>usesOf:for:`). `Deployer new allowIncompatibleSignatures` passe outre.
 
+### Filtrage par type et multi-méthodes
+
+`st/kernel/84-typesvaluesmatch.st` :
+
+```smalltalk
+x match: {
+  'Integer' -> [:n | n + 1].
+  'String'  -> [:s | s size].
+  'nil'     -> [0] }.
+x match: {Integer -> [:n | n + 1]. String -> [:s | s size]. nil -> [0]}.   "classes : le plus rapide"
+x match: {'Integer' -> [:n | n]} otherwise: [:v | 0].
+m := MultiMethod named: 'collide'.
+m on: #('Ship' 'Asteroid') do: [:a :b | …].
+m on: #('Ship' 'Ship') do: [:a :b | …].
+m value: x value: y.
+m install: #collideWith: on: Ship.
+```
+
+**Filtrage.**
+- La première branche dont le type contient la valeur est évaluée, avec la valeur si son bloc a un argument. Aucune : `TypeMatchError`, ou `otherwise:`.
+- Une clé est un texte de type, un `TyType`, une classe ou `nil`.
+- Les vérifications des clés en texte se résolvent une fois par site de filtrage (cache par domaine).
+- Une classe se teste par `isKindOf:`, `nil` par identité (nil strict).
+
+**Vérificateur.**
+- Dans chaque branche, l'argument du bloc a le type du receveur restreint à la branche : `s + 1` dans la branche `'String'` est signalé.
+- Le résultat est l'union des branches.
+- Un receveur de type connu dont un membre n'est couvert par aucune branche, sans `otherwise:`, donne « filtrage non exhaustif : String | nil sans branche ».
+
+**Multi-méthodes.**
+- Le dispatch porte sur les types de tous les arguments, classes ou protocoles structurels ; le cas le plus spécifique gagne.
+- Les cas sont rangés à la définition, les plus spécifiques d'abord, et le premier applicable est pris.
+- Deux cas qui se recouvrent sans que l'un soit plus spécifique sont refusés à la définition (`MultiMethodAmbiguity`), sauf si leur intersection est déjà définie.
+- `install:on:` compile une méthode de renvoi : le receveur est le premier argument.
+
+**Coût** (instructions de la VM par appel, trois branches) :
+
+| | instructions |
+|---|---|
+| `isKindOf:` écrits à la main | 8 400 |
+| `match:` à clés classes | 30 000 (dont 15 000 pour construire les branches à chaque appel) |
+| `match:` à clés en texte | 45 000 |
+| multi-méthode à quatre cas | 40 000 |
+
 ### Décoder et encoder par un type (JSON, CSV, Wire)
 
 Le type sert de schéma (`st/kernel/84-typesvaluesdecode.st`) :

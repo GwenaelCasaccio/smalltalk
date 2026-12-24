@@ -1115,3 +1115,38 @@ Ensuite, 60 s de `json` et 90 s de `typedecode` n'ont rien trouvé.
 - compatibilité des signatures et des protocoles ;
 - refus d'un nouveau source avec ses appelants, et refus du `Deployer` ;
 - forme d'une base objet typée par la classe vivante.
+
+## Les types comme valeurs, étape 5 (#242) : filtrage par type et multi-méthodes
+
+**Ce qui a été fait.**
+- `st/kernel/84-typesvaluesmatch.st` : `Object>>match:` et `match:otherwise:`, `TypeMatcher` (vérificateurs compilés, cache par site), `MultiMethod`, `TypeMatchError` et `MultiMethodAmbiguity`.
+- Vérificateur (`84-typesverify.st`) : `typeOfMatch:`, pour le rétrécissement de chaque branche, l'union des résultats et l'exhaustivité ; `matchKeyType:` lit les clés (texte, `nil`, nom de classe).
+
+**Choix.**
+- **Vérificateurs compilés** : `#any`, une classe (nom simple), `UndefinedObject` (nil), ou le `ResolvedType` du type.
+- **Cache.** Les clés en texte se cherchent une fois par site : sous le premier texte, avec tous les textes comparés par identité (un littéral garde la sienne). Le cache est un `DomainLocal`, plafond de `#stateClassVariables` 20 → 21. Le chercher à chaque branche (`DomainLocal`, verrou, dictionnaire) coûtait environ 9 000 instructions par branche.
+- **Clés classes** (`Integer -> […]`), sans recherche : c'est la « compilation des cas simples en tests de classe ».
+- **Tests.** Une classe se teste par `isKindOf:` (un mandataire répond pour ce qu'il désigne) ; nil par identité, et nil n'est d'aucune autre classe. La lecture sans message (`primClassOf:` d'un miroir gardé) demandait une variable de classe de plus.
+- **Ordre des multi-méthodes.** Les cas sont rangés en ordre topologique à la définition : le premier applicable est le plus spécifique, puisque deux cas applicables qui se recouvrent sans que l'un domine ont leur intersection rangée avant eux. Comparer les spécificités à chaque appel coûtait 515 000 instructions ; c'est 40 000.
+- **Méthode de renvoi installée** : elle désigne sa multi-méthode par un littéral patché, comme `MethodProxy`, sans registre.
+
+**Mesures** (instructions par appel, trois branches) :
+
+| | instructions |
+|---|---|
+| `isKindOf:` écrits à la main | 8 400 |
+| `match:`, clés classes | 30 000 |
+| `match:`, clés en texte | 45 000 |
+| multi-méthode à quatre cas | 40 000 |
+
+Le tableau des branches, avec leurs blocs, est reconstruit à chaque appel : environ 15 000 instructions.
+
+**Tests.** `tests/sunit/typevaluesmatch.st` (9 tests) :
+- ordre des branches et clés classes ;
+- aucune branche et `otherwise:` ;
+- rétrécissement et résultat dans le vérificateur ;
+- filtrage non exhaustif signalé ;
+- multi-méthode la plus spécifique ;
+- ambiguïtés refusées à la définition, puis acceptées avec l'intersection ;
+- protocoles structurels ;
+- méthode installée.

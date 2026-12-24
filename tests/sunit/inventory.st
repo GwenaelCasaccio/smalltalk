@@ -100,10 +100,11 @@ TestCase subclass: InventoryTest [
    nombre de processus, occupation du tas) ; #writtenClassVariables 208 -> 209 (2026-12-24) :
    ImageRecipe Current, la recette de l'image en cours (épique #203, étape 2) ; #serviceMethods
    826 -> 827 : RecipeBuilder class >> extensionProblemsOf:, qui cherche par leur nom les classes
-   qu'une recette étend (étape 6)"
+   qu'une recette étend (étape 6) ; #stateClassVariables 20 -> 21 (2026-12-24) : TypeMatcher Cache, vérificateurs des branches de
+   match: rangés par site, une case par domaine (types valeurs 5)"
   InventoryTest class >> ceilings [
     ^#(#(#service 16) #(#state 9) #(#serviceMethods 827) #(#stateMethods 18)
-       #(#writtenClassVariables 209) #(#stateClassVariables 20) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
+       #(#writtenClassVariables 209) #(#stateClassVariables 21) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [
     | s |

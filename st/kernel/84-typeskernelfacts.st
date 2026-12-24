@@ -450,6 +450,8 @@ TypeDeclarations subclass: KernelFactTypes [
     env class: 'Object' sigs: #(
       'become: any -> self'
       'becomeForward: any -> self'
+      'match: Array -> any'
+      'match: Array otherwise: Block -> any'
       'print -> self'
       'restrictedTo: String | TyType -> any'
       'shellDefaultActionIn: any -> self'

@@ -1409,6 +1409,7 @@ Object subclass: TypeChecker [
       (#(#whileTrue: #whileFalse: #whileTrue #whileFalse) includes: sel) ifTrue: [(node receiver isBlock) ifTrue: [^self typeOfWhile: node]].
       (#(#to:do: #to:by:do:) includes: sel) ifTrue: [node arguments last isBlock ifTrue: [^self typeOfToDo: node]].
       (#(#ifNil: #ifNotNil: #ifNil:ifNotNil: #ifNotNil:ifNil:) includes: sel) ifTrue: [^self typeOfIfNil: node]].
+    ((sel == #match: or: [sel == #match:otherwise:]) and: [node arguments first isBrace]) ifTrue: [^self typeOfMatch: node].
     node isSuperSend ifTrue: [^self typeOfSuperSend: node].
     r := self typeOf: node receiver.
     t := self typeOfSend: sel receiverType: r args: node arguments at: node.
@@ -1419,6 +1420,53 @@ Object subclass: TypeChecker [
       b isNil ifFalse: [t := b]].
     env stats isNil ifFalse: [env stats note: #receiver type: r. env stats note: #send type: t].
     ^t
+  ]
+  "filtrage par type (types valeurs 5, 84-typesvaluesmatch.st) : chaque branche « 'T' -> [:x | …] »
+   donne à x le type du receveur restreint à T ; un receveur de type connu dont un membre n'est
+   couvert par aucune branche (sans otherwise:) : filtrage non exhaustif"
+  typeOfMatch: node [
+    | r results branchTypes all |
+    r := self typeOf: node receiver.
+    results := OrderedCollection new.
+    branchTypes := OrderedCollection new.
+    all := true.
+    node arguments first elements do: [:e |
+      ((e isMessage and: [e selector == #->]) and: [e arguments first isBlock and: [(self matchKeyType: e receiver) notNil]])
+        ifTrue: [| t blk |
+          t := self matchKeyType: e receiver.
+          branchTypes add: t.
+          blk := e arguments first.
+          results add: (self typeOfBlock: blk expected: (TyBlock args: (blk numArgs = 0 ifTrue: [#()] ifFalse: [{self restrict: r to: t}]) result: TyType any)) result]
+        ifFalse: [all := false. self typeOf: e. results add: TyType any]].
+    node arguments size > 1
+      ifTrue: [| o |
+        o := node arguments last.
+        results add: (o isBlock
+          ifTrue: [(self typeOfBlock: o expected: (TyBlock args: (o numArgs = 0 ifTrue: [#()] ifFalse: [{r}]) result: TyType any)) result]
+          ifFalse: [self typeOf: o. TyType any])]
+      ifFalse: [
+        (all and: [r isAny not and: [r isUnknown not]]) ifTrue: [| missing |
+          missing := r members reject: [:m | branchTypes anySatisfy: [:t | self assignable: m to: t]].
+          missing isEmpty ifFalse: [
+            self problem: 'filtrage non exhaustif : ' , (TyType union: missing) printString , ' sans branche (' , r printString , ')' at: node]]].
+    ^TyType union: results
+  ]
+  "type d'une clé de branche : texte littéral (le type écrit), nil, nom d'une classe ; nil sinon"
+  matchKeyType: k [
+    | g |
+    (k isLiteral and: [k value isString]) ifTrue: [^self parseType: k value at: k].
+    (k isLiteral and: [k value isNil]) ifTrue: [^TyType coerce: 'nil'].
+    k isVariable ifFalse: [^nil].
+    k name asString = 'nil' ifTrue: [^TyType coerce: 'nil'].
+    g := env liveClassNamed: k name asString.
+    ^g isNil ifTrue: [nil] ifFalse: [TyRef name: g name asString args: #()]
+  ]
+  "r restreint aux membres assignables à t (t si aucun, ou si r est inconnu)"
+  restrict: r to: t [
+    | ms |
+    (r isAny or: [r isUnknown]) ifTrue: [^t].
+    ms := r members select: [:m | self assignable: m to: t].
+    ^ms isEmpty ifTrue: [t] ifFalse: [TyType union: ms]
   ]
   "élément d'un tuple : at: d'un indice littéral, first, last"
   tupleElementOf: r send: sel args: args ifNone: aBlock [
