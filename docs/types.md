@@ -319,6 +319,22 @@ En CI, le job `types` vérifie tout le système contre `tests/types/baseline.txt
 
 ## Les types comme valeurs
 
+| Usage | Section | Point d'entrée |
+|---|---|---|
+| appartenance, sous-typage | ci-dessous | `'T' asType includes: v`, `<=` |
+| valeurs générées, propriétés, fuzz | Générer des valeurs… | `Arbitrary for:`, `forAll:check:`, `MethodFuzzer` |
+| autorité par un protocole | Facettes | `restrictedTo:`, `Edge on:type:`, `offer:as:` |
+| formes et compatibilité | (section des formes) | `TypeShape`, `TypeCompatibility`, `Deployer` |
+| filtrage, multi-méthodes | Filtrage par type… | `match:`, `MultiMethod` |
+| types raffinés | Types raffinés | `T where [:x \| …]` |
+| formulaires, DSL, tableur, inspecteur | Formulaires… | `TypedForm`, `TypedReader`, `Sheet>>column:type:` |
+| fournisseurs, synthèse | Fournisseurs de types… | `TypeProvider`, `TypeSynthesis` |
+| représentation | Représentation choisie… | `Array ofType:new:` |
+| décodage, encodage | Décoder et encoder… | `decode:`, `fromJson:`, `fromCsv:`, `toJson:` |
+| constructeurs | Constructeurs… | `build:`, `with:` |
+
+Chaque usage a un exemple exécuté par `tests/sunit/typevaluesguide.st`.
+
 Un type n'est pas seulement lu par le vérificateur. C'est aussi une valeur qu'on interroge à
 l'exécution, dans le même langage (épique #236, `st/kernel/84-typesvalues.st`) :
 
@@ -613,6 +629,25 @@ Ce que fait `TypeSynthesis` :
 - **Vérification** : chaque candidat, écrit en méthode avec ses `<arg:>` et `<returns:>`, passe par le vérificateur.
 - **Essais** : il est appelé sur des valeurs générées du type de départ (résultat dans le type d'arrivée) et sur les exemples donnés.
 - **Sûreté** : les sélecteurs qui écrivent, affichent, arrêtent ou évaluent ne sont jamais essayés (`TypeSynthesis forbiddenWords`).
+
+### Représentation choisie par le type
+
+`st/kernel/84-typesvaluesstorage.st`. `Array ofType: 'Character' new: n` rend un `TypedArray`, dont la représentation vient du type des éléments (les *storage strategies* de PyPy) :
+
+| Représentation | Stockage | Éléments | Départ |
+|---|---|---|---|
+| `#string` | `String` | `Character` de code < 256 | `Character value: 0` |
+| `#bytes` | `ByteArray` | entiers de 0 à 255 | `0` |
+| `#general` | `Array` | tout | `nil` |
+
+**Choix de la représentation.**
+- `Character` donne `#string`.
+- `Integer`, `SmallInteger`, ou un type raffiné de base entière donnent `#bytes`.
+- Un type qui admet nil, ou tout autre type, donne `#general`.
+
+**Bascule.** À la première valeur qui ne tient pas, le contenu passe en `#general`, sans retour : le comportement reste celui d'un `Array` (`at:`, `at:put:`, bornes, `collect:`, `=`, `copy`, `become:`).
+
+**Ce qui ne change pas.** Entiers courts et flottants courts sont déjà des valeurs immédiates dans cette VM : un tableau de nombres n'a rien à gagner d'une représentation en mots. Rien ne change dans la disposition des objets ni dans le contrat de l'image.
 
 ### Décoder et encoder par un type (JSON, CSV, Wire)
 

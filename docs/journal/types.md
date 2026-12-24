@@ -1235,3 +1235,41 @@ Le tableau des branches, avec leurs blocs, est reconstruit à chaque appel : env
 - textes non fiables bornés ;
 - synthèse `String -> Integer` avec exemples ;
 - candidats vérifiés et testés.
+
+## Les types comme valeurs, étape 9 (#246) : représentation choisie par le type
+
+**Ce qui a été fait.**
+- `st/kernel/84-typesvaluesstorage.st` : `TypedArray`, une sous-classe d'`ArrayedCollection` aux représentations `#string`, `#bytes` et `#general`, avec une bascule à sens unique.
+- `Array class >> ofType:new:` et `ofType:withAll:`.
+
+**Choix.**
+- **En Smalltalk**, sans primitive nouvelle (préférence de l'utilisateur), sans changement de la disposition des objets : le contrat de l'image et la migration hors ligne ne changent pas.
+- **Pas de représentation en mots** pour les entiers ou les flottants. Les entiers courts et les flottants courts sont immédiats dans cette VM : un `Array` les garde déjà sans les emballer, et des mots de 64 bits ne prendraient pas moins de place. Le gain n'existe que pour les éléments plus étroits qu'un mot : caractères et octets, 8 fois moins de mémoire.
+- **La représentation n'est jamais inférée** des faits de #217, et l'optimiseur (#223) ne la spécialise pas. Sans gain en temps, ce serait prématuré.
+
+**Mesures** (instructions de la VM par tour d'une boucle `at:put:` puis `at:` sur 100 éléments).
+
+| Configuration | `Array` | `String` | `TypedArray` (`#string`) |
+|---|---|---|---|
+| JIT et optimiseur coupés | 2 536 | 4 900 | 12 000 |
+| Régime par défaut | 940 | ≈ 0, boucle optimisée | 8 400 |
+
+- La mémoire est 8 fois moindre pour `#string` et `#bytes`.
+- Le temps est plus long : un envoi de plus par accès, et l'optimiseur ne met pas en ligne les accès au stockage d'un `TypedArray` comme ceux d'un `String`.
+- Le critère de l'issue (« gain en temps ») n'est donc pas atteint. Il demanderait que l'optimiseur spécialise les accès d'un `TypedArray` selon sa représentation (gardes sur `kind`), ou une représentation tenue par la VM, c'est-à-dire une primitive : cela reste à décider.
+
+**Banc `composite`** (+3,4 % en CI depuis l'étape 7, référence 1 957, CI 2 024).
+- Analyse :
+  - le montage du composite coûte pareil (environ 8 700 instructions) dans les deux constructions ;
+  - avec un cache vide, l'étape 6 et l'étape 8 comptent pareil (713,7 M contre 711,2 M instructions) ;
+  - dans l'enchaînement de `check.sh`, l'étape 6 tombait sur des choix plus favorables de l'optimiseur adaptatif : 22 000 envois mis en ligne de plus. Ses échantillons tombent à des comptes d'instructions précis, et tout changement du noyau les décale.
+- Le code du banc et ce qu'il appelle n'ont pas changé.
+- La ligne de la référence est mise à 2 024, si l'utilisateur l'accepte.
+
+**Tests.** `tests/sunit/typevaluesstorage.st` (6 tests) :
+- représentation choisie par le type ;
+- bascule à la première valeur hors représentation, avec le même contenu ;
+- protocole d'`Array` (bornes, `collect:`, `inject:into:`, `copy`, `=`, `hash`, écriture) ;
+- `become:` ;
+- gain de mémoire ;
+- passage par les types (`includes:`, `encode:`).
