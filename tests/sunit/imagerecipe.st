@@ -103,4 +103,23 @@ TestCase subclass: ImageRecipeTest [
      ImageRecipe current: r.
      (self expect: (ImageFile currentHeader at: ImageHeader recipeKey)) to equal: r recipeLine] ensure: [ImageRecipe current: old]
   ]
+
+  "--- extensions (#extensions, étape 6) : forme vérifiée à la lecture, relue à l'identique"
+  testExtensionsAreRead [
+    | r |
+    r := ImageRecipe fromString: '#(#name ''x'' #packages #(''Compilateur'') #entry #script #extensions #(#(#Interval ''label'' ''color'')))'.
+    (self expect: r extensions) to equal: #(#(#Interval 'label' 'color')).
+    (self expect: (ImageRecipe fromString: r recipeString)) to equal: r.
+    (self expect: (r bootPlan includesSubstring: 'extension Interval label color')) to beTrue.
+    "sans extension : rien d'écrit (formes canoniques des recettes livrées inchangées)"
+    (self expect: ((ImageRecipe named: 'bureau') recipeString includesSubstring: 'extensions')) to beFalse
+  ]
+  testRefusesBadExtensions [
+    #('#(#Interval)' '#(#interval ''x'')' '#(#Interval ''X'')' '#(#Interval ''x'' ''x'')' '#(#Interval #x)' '#(''Interval'' ''x'')')
+      do: [:e |
+        (self expect: [ImageRecipe fromString: '#(#name ''x'' #packages #(''Compilateur'') #entry #script #extensions #(' , e , '))'])
+          to raise: ImageRecipeError].
+    (self expect: [ImageRecipe fromString: '#(#name ''x'' #packages #(''Compilateur'') #entry #script #extensions #(#(#A ''x'') #(#A ''y'')))'])
+      to raise: ImageRecipeError
+  ]
 ]

@@ -97,9 +97,12 @@ TestCase subclass: InventoryTest [
    824 -> 825 : SharedBuffer class >> op:data:fetch:, le seul accès à l'op des
    tampons partagés entre VM (étape 7) ; 825 -> 826 (2026-12-20) : Desktop >> statusItemsAt:, la zone
    d'état de la barre des menus de l'écran natif (thèmes des maquettes, épique #358 : vat actif et
-   nombre de processus, occupation du tas)"
+   nombre de processus, occupation du tas) ; #writtenClassVariables 208 -> 209 (2026-12-24) :
+   ImageRecipe Current, la recette de l'image en cours (épique #203, étape 2) ; #serviceMethods
+   826 -> 827 : RecipeBuilder class >> extensionProblemsOf:, qui cherche par leur nom les classes
+   qu'une recette étend (étape 6)"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 826) #(#stateMethods 18)
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 827) #(#stateMethods 18)
        #(#writtenClassVariables 209) #(#stateClassVariables 20) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [

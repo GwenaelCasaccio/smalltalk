@@ -183,4 +183,28 @@ TestCase subclass: RecipeBuilderTest [
     (self expect: (snap metaAt: 'derived-from')) to equal: base.
     (self expect: (((ImageRecipe fromString: (snap metaAt: 'recipe')) packages) includes: 'Données')) to beTrue
   ]
+
+  "--- extensions des classes (#extensions, étape 6)"
+  testExtensionsRefusedBeforeBuilding [
+    | c b |
+    c := RecipeCheck on: (self recipe: ' #extensions #(#(#Context ''z'') #(#Collection ''w'') #(#OrderedCollection ''v'') #(#Interval ''step'') #(#Desktop ''u''))').
+    c check.
+    (self expect: c errors asArray) to equal: #(
+      'extension de Context : refusée par le contrat : forme fixée par le runtime (Context)'
+      'extension de Collection : refusée par le contrat : forme fixée par le runtime (Collection SequenceableCollection ArrayedCollection Array ByteArray String Symbol)'
+      'extension de OrderedCollection : classe qui a des sous-classes'
+      'extension de Interval : variable step déjà là'
+      'extension de Desktop : classe absente de la recette').
+    b := (RecipeBuilder on: (self recipe: ' #extensions #(#(#Context ''z''))')) heapSize: 33554432; build.
+    (self expect: b isOk) to beFalse.
+    "refusée avant la genèse : aucune VM enfant"
+    (self expect: (b steps collect: [:s | s name]) asArray last) to equal: 'extensions (contrat)'
+  ]
+  testExtendedImageIsBuilt [
+    <timeout: 3600000>
+    | b |
+    b := (RecipeBuilder on: (self recipe: ' #extensions #(#(#Interval ''label''))')) heapSize: 33554432; build.
+    (self expect: (b isOk ifTrue: ['ok'] ifFalse: [b report])) to equal: 'ok'.
+    (self expect: ((b steps collect: [:s | s name]) includes: 'extension Interval')) to beTrue
+  ]
 ]

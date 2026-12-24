@@ -9,7 +9,7 @@
 Error subclass: ImageRecipeError [ ]
 
 Object subclass: ImageRecipe [
-  | name version description author packages files heap heapMax jitThreshold optThreshold steps entry |
+  | name version description author packages files heap heapMax jitThreshold optThreshold steps entry extensions |
   "recette de l'image en cours (notée au démarrage, avant l'écriture de l'image), ou nil"
   Current := nil.
   "taille maximale d'un texte de recette (octets)"
@@ -20,7 +20,7 @@ Object subclass: ImageRecipe [
   ImageRecipe class >> maxItems [ ^512 ]
   "clés dans l'ordre d'écriture"
   ImageRecipe class >> keys [
-    ^#(#name #version #description #author #packages #files #heap #heapMax #jitThreshold #optThreshold #steps #entry)
+    ^#(#name #version #description #author #packages #files #heap #heapMax #jitThreshold #optThreshold #steps #entry #extensions)
   ]
   "étapes d'initialisation facultatives, dans l'ordre où le démarrage les fait : recompileKernel
    (noyau recompilé par le compilateur Smalltalk), worldTemplate (modèle des conteneurs), warmUp
@@ -71,7 +71,7 @@ Object subclass: ImageRecipe [
   ]
   setDefaults [
     version := '1'. description := ''. author := ''. files := #().
-    heap := 67108864. heapMax := 1073741824. jitThreshold := nil. optThreshold := nil. steps := #()
+    heap := 67108864. heapMax := 1073741824. jitThreshold := nil. optThreshold := nil. steps := #(). extensions := #()
   ]
   set: k to: v [
     k == #name ifTrue: [^name := self checkName: v].
@@ -88,6 +88,7 @@ Object subclass: ImageRecipe [
     k == #optThreshold ifTrue: [^optThreshold := self checkCount: v].
     k == #steps ifTrue: [^steps := self checkSteps: v].
     k == #entry ifTrue: [^entry := self check: v among: self class entries].
+    k == #extensions ifTrue: [^extensions := self checkExtensions: v].
     ^ImageRecipeError signal: 'clé inconnue : ' , k
   ]
   checkText: v [
@@ -122,6 +123,27 @@ Object subclass: ImageRecipe [
     (v isInteger and: [v between: 0 and: 1000000000]) ifFalse: [^ImageRecipeError signal: 'seuil hors des bornes'].
     ^v
   ]
+  "#(#(#Classe 'variable'…)…) : variables ajoutées en fin de forme à des classes existantes (dont des
+   classes du runtime, dans les limites du contrat : RecipeCheck, RecipeBuilder)"
+  checkExtensions: v [
+    | r |
+    (v isArray and: [v size <= 32]) ifFalse: [^ImageRecipeError signal: 'extensions : 32 au plus'].
+    r := v collect: [:e | | names |
+      (e isArray and: [(e size between: 2 and: 33) and: [e first isSymbol and: [self isIdentifier: e first upper: true]]])
+        ifFalse: [^ImageRecipeError signal: 'extension : #(#Classe ''variable''…) attendu'].
+      names := (e copyFrom: 2 to: e size) collect: [:n |
+        (n isString and: [n isSymbol not and: [self isIdentifier: n upper: false]])
+          ifFalse: [^ImageRecipeError signal: 'extension : nom de variable attendu'].
+        n asString].
+      names asSet size = names size ifFalse: [^ImageRecipeError signal: 'extension : variable en double'].
+      {e first} , names].
+    (r collect: [:e | e first]) asSet size = r size ifFalse: [^ImageRecipeError signal: 'extension : classe en double'].
+    ^r
+  ]
+  isIdentifier: s upper: upper [
+    ^s notEmpty and: [s size <= 64 and: [(upper ifTrue: [s first isUppercase] ifFalse: [s first isLowercase])
+      and: [s allSatisfy: [:c | c isLetter or: [c isDigit or: [c = $_]]]]]]
+  ]
   checkSteps: v [
     | known |
     (v isArray and: [v allSatisfy: [:s | s isSymbol and: [self class knownSteps includes: s]]])
@@ -153,6 +175,7 @@ Object subclass: ImageRecipe [
     self class knownSteps do: [:k | s nextPutAll: 'step '; nextPutAll: k; space; print: ((steps includes: k) ifTrue: [1] ifFalse: [0]); nl].
     s nextPutAll: 'entry '; nextPutAll: entry; nl.
     files do: [:f | s nextPutAll: 'file '; nextPutAll: f; nl].
+    extensions do: [:e | s nextPutAll: 'extension'. e do: [:n | s space; nextPutAll: n]. s nl].
     self unitNames do: [:u | s nextPutAll: 'unit '; nextPutAll: u; nl].
     ^s contents
   ]
@@ -172,6 +195,7 @@ Object subclass: ImageRecipe [
   jitThreshold [ ^jitThreshold ]
   optThreshold [ ^optThreshold ]
   steps [ ^steps ]
+  extensions [ ^extensions ]
   entry [ ^entry ]
   includesStep: aSymbol [ ^steps includes: aSymbol ]
 
@@ -224,7 +248,7 @@ Object subclass: ImageRecipe [
     s nextPutAll: '#('.
     self class keys doWithIndex: [:k :i | | v |
       v := self perform: k.
-      v isNil ifFalse: [
+      (v isNil or: [k == #extensions and: [v isEmpty]]) ifFalse: [
         i > 1 ifTrue: [s nl; nextPutAll: '  '].
         s nextPutAll: k printString; space.
         self write: v on: s]].
@@ -259,4 +283,4 @@ Object subclass: ImageRecipe [
   ]
 ]
 
-"requires: Error Fs KernelPackages Object OrderedCollection Set StParser String SystemOrganizer World WriteStream"
+"requires: Array Error Fs KernelPackages Object OrderedCollection Set StParser String SystemOrganizer World WriteStream"

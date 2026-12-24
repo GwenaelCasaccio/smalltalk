@@ -30477,11 +30477,11 @@ temps aString
 code 05000a010d010a020d12
 end
 endclass
-file 82-unitsrecipe.st 12542 4747609
+file 82-unitsrecipe.st 14141 746885563
 class define ImageRecipeError Error 9 -
 endclass
 class define ImageRecipe Object 11 -
-ivars name version description author packages files heap heapMax jitThreshold optThreshold steps entry
+ivars name version description author packages files heap heapMax jitThreshold optThreshold steps entry extensions
 cvar Current
 cm 0 0 3 0 doit UndefinedObject 0 0
 src -
@@ -30491,7 +30491,7 @@ code 0111
 end
 method c
 cm 0 0 3 -1000003 maxSource ImageRecipe 1 1
-src at 1048 1068
+src at 1059 1079
 lines 0 1
 temps
 code 04001112
@@ -30499,7 +30499,7 @@ int 65536
 end
 method c
 cm 0 0 3 -1000003 maxText ImageRecipe 1 1
-src at 1173 1190
+src at 1184 1201
 lines 0 1
 temps
 code 04001112
@@ -30507,7 +30507,7 @@ int 1024
 end
 method c
 cm 0 0 3 -1000003 maxItems ImageRecipe 1 1
-src at 1273 1290
+src at 1284 1301
 lines 0 1
 temps
 code 04001112
@@ -30515,11 +30515,11 @@ int 512
 end
 method c
 cm 0 0 3 -1000003 keys ImageRecipe 1 1
-src at 1349 1477
+src at 1360 1500
 lines 0 2
 temps
 code 04001112
-array 12
+array 13
 sym name
 sym version
 sym description
@@ -30532,10 +30532,11 @@ sym jitThreshold
 sym optThreshold
 sym steps
 sym entry
+sym extensions
 end
 method c
 cm 0 0 3 -1000003 knownSteps ImageRecipe 1 1
-src at 1843 1901
+src at 1866 1924
 lines 0 1
 temps
 code 04001112
@@ -30546,7 +30547,7 @@ sym warmUp
 end
 method c
 cm 0 0 3 -1000003 entries ImageRecipe 1 1
-src at 2024 2071
+src at 2047 2094
 lines 0 1
 temps
 code 04001112
@@ -30558,7 +30559,7 @@ sym service
 end
 method c
 cm 0 0 3 -1000003 minHeap ImageRecipe 1 1
-src at 2122 2142
+src at 2145 2165
 lines 0 1
 temps
 code 04001112
@@ -30566,7 +30567,7 @@ int 1048576
 end
 method c
 cm 0 0 3 -1000003 maxHeap ImageRecipe 1 1
-src at 2166 2192
+src at 2189 2215
 lines 0 1
 temps
 code 04001112
@@ -30574,7 +30575,7 @@ int 1099511627776
 end
 method c
 cm 0 0 3 -1000003 shippedNames ImageRecipe 1 1
-src at 2267 2317
+src at 2290 2340
 lines 0 1
 temps
 code 04001112
@@ -30585,7 +30586,7 @@ str 73657276657572
 end
 method c
 cm 1 1 5 0 named: ImageRecipe 1 14
-src at 2341 2658
+src at 2364 2681
 lines 0 3 34 4 54 5 81 6
 temps aName src
 code 000f000005000f0101151000011421000702040305000f04000f05010f060111010d0707040805000f050104090f05010f0a0109010d05010f0b00154f000702040c05000f05010f06011101145000010d0005010f0d011112
@@ -30606,7 +30607,7 @@ sym fromString:
 end
 method c
 cm 1 0 4 0 fromString: ImageRecipe 1 2
-src at 2785 2832
+src at 2808 2855
 lines 0 1
 temps aString
 code 000f000005000f01011112
@@ -30615,7 +30616,7 @@ sym read:
 end
 method i
 cm 1 7 7 0 read: ImageRecipe 0 46
-src at 2836 4179
+src at 2859 4202
 lines 0 3 22 4 54 5 58 6 66 7 77 8 127 9 137 10 148 11 185 12 190 13 203 14 221 15 231 16 280 17 309 18 317 19 351 20 353 21 359 22 383 23
 temps aString tree stmts value seen i - k
 code 05000f0000150c0001141500070104020f030111010d05001c0400001c05000f06001a0703153400070104080f03011101143500010d1709070a170b0f0c0209010d05010f0d000f0e0009020d05010f0d000f0f000f100015770005021c040004111a120615730005020f13000f14001474000314780003157f0001148800070104150f030111010d05020f13000f160009030d05030f170015a70005031c04000f180014a8000315af000114b800070104190f030111010d000f1a000d071b0f1c0009040d041109050d05031c040009060d050505061a1d04155d01050305051c1e0109070d05070f1f0015fe00001c05000f200005070f210114ff0003150601011417010701042205070f23000f24010f030111010d050405070f21011533010701042505070f24010f03011101143401010d050405070f26010d0005070503050504111a27001c1e010f28020d050504291a270009050d14d300010d042a172b0f2c010d060606071a0703157d010701042d0f03011101147e01010d001112
@@ -30701,11 +30702,11 @@ sym do:
 str 6865617020706c7573206772616e642071756520686561704d6178
 end
 method i
-cm 0 0 3 0 setDefaults ImageRecipe 0 7
-src at 4182 4366
+cm 0 0 3 0 setDefaults ImageRecipe 0 8
+src at 4205 4408
 lines 0 2 20 3
 temps
-code 04000a010d04010a020d04020a030d04030a050d04040a060d04050a070d010a080d010a090d04060a0a0d12
+code 04000a010d04010a020d04020a030d04030a050d04040a060d04050a070d010a080d010a090d04060a0a0d04070a0c0d12
 str 31
 str 
 str 
@@ -30713,13 +30714,14 @@ array 0
 int 67108864
 int 1073741824
 array 0
+array 0
 end
 method i
-cm 2 0 5 0 set:to: ImageRecipe 0 32
-src at 4369 5276
-lines 0 2 25 3 50 4 75 5 100 6 110 7 165 8 180 9 205 10 230 11 255 12 280 13 305 14 330 15 362 16
+cm 2 0 5 0 set:to: ImageRecipe 0 34
+src at 4411 5389
+lines 0 2 25 3 50 4 75 5 100 6 110 7 165 8 180 9 205 10 230 11 255 12 280 13 305 14 330 15 362 16 387 17
 temps k v
-code 050004001a01091517000005010f02010a001101141800010d050004031a01091530000005010f04010a011101143100010d050004051a01091549000005010f04010a021101144a00010d050004061a01091562000005010f04010a031101146300010d050004071a010915b20005010f080015960005011c0900040a1a0b061592000501040a1c0c01040d1a0109149300031497000315a300040d0a04110114a400010d0005010f0e010a04110114b300010d0500040f1a010915cb000005010f0e010a05110114cc00010d050004101a010915e4000005010f11010a06110114e500010d050004121a010915fd000005010f11010a07110114fe00010d050004131a01091516010005010f14010a081101141701010d050004151a0109152f010005010f14010a091101143001010d050004161a01091548010005010f17010a0a1101144901010d050004181a0109156801000501001c19000f1a000f1b020a0b1101146901010d071c041d05000f1e010f1f011112
+code 050004001a01091517000005010f02010a001101141800010d050004031a01091530000005010f04010a011101143100010d050004051a01091549000005010f04010a021101144a00010d050004061a01091562000005010f04010a031101146300010d050004071a010915b20005010f080015960005011c0900040a1a0b061592000501040a1c0c01040d1a0109149300031497000315a300040d0a04110114a400010d0005010f0e010a04110114b300010d0500040f1a010915cb000005010f0e010a05110114cc00010d050004101a010915e4000005010f11010a06110114e500010d050004121a010915fd000005010f11010a07110114fe00010d050004131a01091516010005010f14010a081101141701010d050004151a0109152f010005010f14010a091101143001010d050004161a01091548010005010f17010a0a1101144901010d050004181a0109156801000501001c19000f1a000f1b020a0b1101146901010d0500041c1a01091581010005010f1d010a0c1101148201010d071e041f05000f20010f21011112
 sym name
 sym ==
 sym checkName:
@@ -30748,6 +30750,8 @@ sym entry
 sym class
 sym entries
 sym check:among:
+sym extensions
+sym checkExtensions:
 global ImageRecipeError
 str 636cc3a920696e636f6e6e7565203a20
 sym ,
@@ -30755,7 +30759,7 @@ sym signal:
 end
 method i
 cm 1 0 5 0 checkText: ImageRecipe 0 14
-src at 5279 5510
+src at 5392 5623
 lines 0 2 49 3 77 4
 temps v
 code 05000f000015290005000f01000f020015250005001c0300001c04000f05001a060414260003142a000315310001144c0007070408001c04000f05000f09000f0a01040b0f0a010f0c0111010d05000f0d001112
@@ -30776,7 +30780,7 @@ sym asString
 end
 method i
 cm 1 1 4 0 checkName: ImageRecipe 0 10
-src at 5513 5782
+src at 5626 5895
 lines 0 3 9 4 52 5 62 6
 temps v s
 code 0005000f000109010d05010f0100152c0005011c020004031a0404152800050117050f060114290003142d000315340001143d00070704080f090111010d05011112
@@ -30803,7 +30807,7 @@ sym signal:
 end
 method i
 cm 1 1 4 0 checkTexts: ImageRecipe 0 13
-src at 5785 6071
+src at 5898 6184
 lines 0 3 44 4 54 5 87 6
 temps v r
 code 05000f0000151a0005001c0100001c02000f03001a0404141b000315220001142b00070504060f070111010d050017080f090109010d05010f0a001c010005011c01001a0b06154d00011456000705040c0f070111010d05011112
@@ -30830,7 +30834,7 @@ str c3a96cc3a96d656e7420656e20646f75626c65
 end
 method i
 cm 2 0 5 0 check:among: ImageRecipe 0 7
-src at 6074 6239
+src at 6187 6352
 lines 0 2 44 3
 temps v allowed
 code 05000f0000151200050105000f010114130003151a0001142b000702040305010f04000f05010f060111010d05001112
@@ -30844,7 +30848,7 @@ sym signal:
 end
 method i
 cm 1 0 5 0 checkHeap: ImageRecipe 0 8
-src at 6242 6422
+src at 6355 6535
 lines 0 2 38 3 48 4
 temps v
 code 05000f0000151e000500001c01000f0200001c01000f03000f0402141f000315260001142f00070504060f070111010d05001112
@@ -30859,7 +30863,7 @@ sym signal:
 end
 method i
 cm 1 0 5 0 checkCount: ImageRecipe 0 7
-src at 6425 6567
+src at 6538 6680
 lines 0 2 38 3
 temps v
 code 05000f00001514000500040104020f030214150003151c0001142500070404050f060111010d05001112
@@ -30872,8 +30876,103 @@ str 736575696c20686f72732064657320626f726e6573
 sym signal:
 end
 method i
+cm 1 1 4 0 checkExtensions: ImageRecipe 0 13
+src at 6873 7770
+lines 0 3 39 4 41 12 49 13 87 14
+temps v r
+code 05000f000015150005001c010004021a030414160003151d0001142600070404050f060111010d050017070f080109010d050117090f08010f0a001c010005011c01001a0b06154d00011456000704040c0f060111010d05011112
+sym isArray
+sym size
+int 32
+sym <=
+global ImageRecipeError
+str 657874656e73696f6e73203a20333220617520706c7573
+sym signal:
+block
+cm 1 1 6 0 . ImageRecipe 0 22
+src -
+lines 0 5 63 6 74 7 86 10 94 11 128 12
+temps e names
+code 05000f000015370005001c0100040204030f040215330005000f05000f0600152f000005000f0500020f0702143000031434000314380003153f0001144900070804090f0a011b13010d0500040205001c01000f0b02170c0f0d0109010d05010f0e001c010005011c01001a0f0615750001147f00070804100f0a011b13010d071104120f13010e041205000f05000f14020d05010f150113
+sym isArray
+sym size
+int 2
+int 33
+sym between:and:
+sym first
+sym isSymbol
+sym isIdentifier:upper:
+global ImageRecipeError
+str 657874656e73696f6e203a20232823436c6173736520277661726961626c6527e280a62920617474656e6475
+sym signal:
+sym copyFrom:to:
+block
+cm 1 0 5 0 . ImageRecipe 0 8
+src -
+lines 0 8 41 9 52 10
+temps n
+code 05000f000015210005000f01000f0200151d00000500030f0302141e00031422000315290001143300070404050f06011b13010d05000f070013
+sym isString
+sym isSymbol
+sym not
+sym isIdentifier:upper:
+global ImageRecipeError
+str 657874656e73696f6e203a206e6f6d206465207661726961626c6520617474656e6475
+sym signal:
+sym asString
+end
+sym collect:
+sym asSet
+sym =
+str 657874656e73696f6e203a207661726961626c6520656e20646f75626c65
+global Array
+int 1
+sym basicNew:
+sym basicAt:put:
+sym ,
+end
+sym collect:
+block
+cm 1 0 3 0 . ImageRecipe 0 1
+src -
+lines 0 13
+temps e
+code 05000f000013
+sym first
+end
+sym asSet
+sym =
+str 657874656e73696f6e203a20636c6173736520656e20646f75626c65
+end
+method i
+cm 2 0 4 0 isIdentifier:upper: ImageRecipe 0 9
+src at 7773 7993
+lines 0 2 48 3
+temps s upper
+code 05000f000015420005001c010004021a0304153e00050115250005000f04000f0500142d0005000f04000f0600153a00050017070f0801143b0003143f0003144300031112
+sym notEmpty
+sym size
+int 64
+sym <=
+sym first
+sym isUppercase
+sym isLowercase
+block
+cm 1 0 4 0 . ImageRecipe 0 4
+src -
+lines 0 3
+temps c
+code 05000f0000161e0005000f0100161a00050004021a0306141b0002141f000213
+sym isLetter
+sym isDigit
+char 95
+sym =
+end
+sym allSatisfy:
+end
+method i
 cm 1 1 5 0 checkSteps: ImageRecipe 0 17
-src at 6570 7017
+src at 7996 8443
 lines 0 3 26 4 49 5 82 7 92 8
 temps v known
 code 05000f0000151200050017010f020114130003151a000114300007030404001c05000f06000f07000f08010f090111010d05000f0a001c0b0005001c0b001a0c06154800011451000703040d0f090111010d001c05000f060009010d0501170e0f0f010f10001112
@@ -30914,7 +31013,7 @@ sym asArray
 end
 method c
 cm 0 0 3 -1000003 sharedVariables ImageRecipe 1 1
-src at 7069 7101
+src at 8495 8527
 lines 0 1
 temps
 code 04001112
@@ -30923,7 +31022,7 @@ sym Current
 end
 method c
 cm 0 0 3 0 current ImageRecipe 1 1
-src at 7125 7145
+src at 8551 8571
 lines 0 1
 temps
 code 07001112
@@ -30931,7 +31030,7 @@ cvar ImageRecipe Current
 end
 method c
 cm 1 0 3 0 current: ImageRecipe 1 1
-src at 7169 7208
+src at 8595 8634
 lines 0 1
 temps aRecipe
 code 05000b000d12
@@ -30939,7 +31038,7 @@ cvar ImageRecipe Current
 end
 method c
 cm 1 0 5 0 noteBootText: ImageRecipe 1 5
-src at 7401 7517
+src at 8827 8943
 lines 0 2 12 3
 temps aString
 code 1700070117020f03020b040d021112
@@ -30963,11 +31062,11 @@ sym on:do:
 cvar ImageRecipe Current
 end
 method i
-cm 0 1 5 0 bootPlan ImageRecipe 0 21
-src at 7679 8334
-lines 0 3 13 4 52 5 84 6 116 7 129 8 149 9 157 10 167 11
+cm 0 1 5 0 bootPlan ImageRecipe 0 22
+src at 9105 9856
+lines 0 3 13 4 52 5 84 6 116 7 129 8 149 9 157 10 165 11 175 12
 temps s
-code 070007010f02000f030109000d05000e04040f05010d0e06060f06010d0e0f07000d0e04080f05010d0e06070f06010d0f07000d06080f09001540000114530005000e040a0f05010d0e06080f06010d0f07000d06090f09001560000114730005000e040b0f05010d0e06090f06010d0f07000d001c0c000f0d00170e0f0f010d05000e04100f05010d0e060b0f05010d0f07000d060517110f0f010d000f120017130f0f010d05000f14001112
+code 070007010f02000f030109000d05000e04040f05010d0e06060f06010d0e0f07000d0e04080f05010d0e06070f06010d0f07000d06080f09001540000114530005000e040a0f05010d0e06080f06010d0f07000d06090f09001560000114730005000e040b0f05010d0e06090f06010d0f07000d001c0c000f0d00170e0f0f010d05000e04100f05010d0e060b0f05010d0f07000d060517110f0f010d060c17120f0f010d000f130017140f0f010d05000f15001112
 global WriteStream
 global String
 sym new
@@ -31009,11 +31108,31 @@ str 66696c6520
 sym nextPutAll:
 sym nl
 end
+block
+cm 1 0 4 0 . ImageRecipe 0 5
+src -
+lines 0 10
+temps e
+code 08010004000f01010d050017020f03010d0801000f040013
+str 657874656e73696f6e
+sym nextPutAll:
+block
+cm 1 0 4 0 . ImageRecipe 0 2
+src -
+lines 0 10
+temps n
+code 0802000e0f00000d05000f010113
+sym space
+sym nextPutAll:
+end
+sym do:
+sym nl
+end
 sym unitNames
 block
 cm 1 0 5 0 . ImageRecipe 0 3
 src -
-lines 0 10
+lines 0 11
 temps u
 code 0801000e04000f01010d0e05000f01010d0f020013
 str 756e697420
@@ -31024,7 +31143,7 @@ sym contents
 end
 method i
 cm 0 0 5 0 recipeLine ImageRecipe 0 7
-src at 8410 8561
+src at 9932 10083
 lines 0 1
 temps
 code 000f00000f010017020f0301040417050f06021112
@@ -31054,91 +31173,98 @@ sym inject:into:
 end
 method i
 cm 0 0 3 -2 name ImageRecipe 0 0
-src at 8565 8579
+src at 10087 10101
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -3 version ImageRecipe 0 0
-src at 8582 8602
+src at 10104 10124
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 3 -4 description ImageRecipe 0 0
-src at 8605 8633
+src at 10127 10155
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 0 0 3 -5 author ImageRecipe 0 0
-src at 8636 8654
+src at 10158 10176
 lines 0 1
 temps
 code 06031112
 end
 method i
 cm 0 0 3 -6 packages ImageRecipe 0 0
-src at 8687 8709
+src at 10209 10231
 lines 0 1
 temps
 code 06041112
 end
 method i
 cm 0 0 3 -7 files ImageRecipe 0 0
-src at 8750 8766
+src at 10272 10288
 lines 0 1
 temps
 code 06051112
 end
 method i
 cm 0 0 3 -8 heap ImageRecipe 0 0
-src at 8769 8783
+src at 10291 10305
 lines 0 1
 temps
 code 06061112
 end
 method i
 cm 0 0 3 -9 heapMax ImageRecipe 0 0
-src at 8786 8806
+src at 10308 10328
 lines 0 1
 temps
 code 06071112
 end
 method i
 cm 0 0 3 -10 jitThreshold ImageRecipe 0 0
-src at 8809 8839
+src at 10331 10361
 lines 0 1
 temps
 code 06081112
 end
 method i
 cm 0 0 3 -11 optThreshold ImageRecipe 0 0
-src at 8842 8872
+src at 10364 10394
 lines 0 1
 temps
 code 06091112
 end
 method i
 cm 0 0 3 -12 steps ImageRecipe 0 0
-src at 8875 8891
+src at 10397 10413
 lines 0 1
 temps
 code 060a1112
 end
 method i
+cm 0 0 3 -14 extensions ImageRecipe 0 0
+src at 10416 10442
+lines 0 1
+temps
+code 060c1112
+end
+method i
 cm 0 0 3 -13 entry ImageRecipe 0 0
-src at 8894 8910
+src at 10445 10461
 lines 0 1
 temps
 code 060b1112
 end
 method i
 cm 1 0 4 0 includesStep: ImageRecipe 0 1
-src at 8913 8963
+src at 10464 10514
 lines 0 1
 temps aSymbol
 code 060a05000f00011112
@@ -31146,7 +31272,7 @@ sym includes:
 end
 method i
 cm 0 0 4 0 unitNames ImageRecipe 0 3
-src at 9300 9355
+src at 10851 10906
 lines 0 1
 temps
 code 0007000f01000f02011112
@@ -31156,7 +31282,7 @@ sym unitNamesIn:
 end
 method i
 cm 1 2 4 0 unitNamesIn: ImageRecipe 0 11
-src at 9358 9783
+src at 10909 11334
 lines 0 3 11 4 30 5 38 6 40 9 46 10
 temps ps wanted order
 code 07000f01000f020009020d060404031a0409151c0005021101141d00010d07050f060009010d060417070f08010d050217090f0a011112
@@ -31207,7 +31333,7 @@ sym select:
 end
 method i
 cm 1 1 6 0 withPackages: ImageRecipe 0 8
-src at 9860 10045
+src at 11411 11596
 lines 0 3 18 4 25 5 46 6
 temps names r
 code 060404001a0109151000001101141100010d000f020009010d05010604050017030f04010f05010f06000f07010d05011112
@@ -31229,14 +31355,14 @@ sym setPackages:
 end
 method i
 cm 1 0 3 -1004 setPackages: ImageRecipe 0 0
-src at 10048 10092
+src at 11599 11643
 lines 0 1
 temps anArray
 code 05000a040d12
 end
 method i
 cm 1 1 4 0 setPackagesTo: ImageRecipe 0 2
-src at 10136 10211
+src at 11687 11762
 lines 0 1
 temps anArray r
 code 000f000009010d050105000f01010d05011112
@@ -31245,7 +31371,7 @@ sym setPackages:
 end
 method i
 cm 1 1 4 0 describedAs: ImageRecipe 0 2
-src at 10245 10321
+src at 11796 11872
 lines 0 1
 temps aString r
 code 000f000009010d050105000f01010d05011112
@@ -31254,7 +31380,7 @@ sym setDescription:
 end
 method i
 cm 1 0 4 0 setDescription: ImageRecipe 0 1
-src at 10324 10390
+src at 11875 11941
 lines 0 1
 temps aString
 code 0005000f00010a020d12
@@ -31262,7 +31388,7 @@ sym checkText:
 end
 method i
 cm 1 1 4 0 packageNamesIn: ImageRecipe 0 12
-src at 10432 10843
+src at 11983 12394
 lines 0 3 27 4 35 5 37 8 43 9
 temps ps r
 code 060404001a010915190005000f020017030f04011101141a00010d07050f060009010d060417070f08010d05000f020017090f0a01170b0f04011112
@@ -31326,7 +31452,7 @@ end
 end
 method i
 cm 0 1 4 0 recipeString ImageRecipe 0 13
-src at 10950 11298
+src at 12501 12891
 lines 0 3 13 4 21 5 28 10 34 11 42 12
 temps s
 code 070007010f02000f030109000d050004040f05010d001c06000f070017080f09010d0500040a0f0b010d05000f0c001112
@@ -31339,13 +31465,16 @@ sym nextPutAll:
 sym class
 sym keys
 block
-cm 2 1 5 0 . ImageRecipe 0 10
+cm 2 1 5 0 . ImageRecipe 0 13
 src -
-lines 0 6 9 7 21 8 49 9 66 10
+lines 0 6 9 7 47 8 75 9 92 10
 temps k i v
-code 0005000f000109020d05020f010015150001144b00050104021a0303152f000801000e0f04000d04050f0601143000010d0801000e05000f07000f06010d0f08000d0005020801000f090213
+code 0005000f000109020d05020f0100162700050004021a030915230005020f04001424000314280002152f0001146500050104051a06031549000801000e0f07000d04080f0901144a00010d0801000e05000f0a000f09010d0f0b000d0005020801000f0c0213
 sym perform:
 sym isNil
+sym extensions
+sym ==
+sym isEmpty
 int 1
 sym >
 sym nl
@@ -31362,7 +31491,7 @@ sym contents
 end
 method i
 cm 2 0 5 0 write:on: ImageRecipe 0 15
-src at 11301 11632
+src at 12894 13225
 lines 0 2 24 3 49 4 74 5 82 6 90 7 100 8 114 9
 temps v s
 code 050004001a0109151600050104020f03011101141700010d05000f0400152f00050105000f05000f03011101143000010d05000f0600154800050105000f05000f03011101144900010d05000f0700157000050104080f03010d05001709170a0f0b020d0501040c0f0d011101147100010d050105000f0e010d12
@@ -31398,7 +31527,7 @@ sym print:
 end
 method i
 cm 1 0 4 0 = ImageRecipe 0 4
-src at 11635 11719
+src at 13228 13312
 lines 0 1
 temps other
 code 05001c0000001c00001a0109151e0005000f0200000f02001a0306141f00031112
@@ -31409,7 +31538,7 @@ sym =
 end
 method i
 cm 0 0 3 0 hash ImageRecipe 0 2
-src at 11722 11754
+src at 13315 13347
 lines 0 1
 temps
 code 000f00000f01001112
@@ -31418,7 +31547,7 @@ sym hash
 end
 method i
 cm 1 0 5 0 printOn: ImageRecipe 0 3
-src at 11757 11842
+src at 13350 13435
 lines 0 1
 temps aStream
 code 05000e04000f01010d06000f02000f01010d12
@@ -31428,7 +31557,7 @@ sym printString
 end
 method i
 cm 0 1 6 0 summary ImageRecipe 0 23
-src at 11875 12423
+src at 13468 14016
 lines 0 3 13 4 41 5 71 6 79 7 109 8 127 9 157 10 163 11
 temps s
 code 070007010f02000f030109000d05000e040406000f050104060f050106010f05010f07010d0f08000d06020f09001535000114460005000e040a06020f05010f07010d0f08000d0500040b0f07010d0604040c1a0d091563000500040e0f0701146c000604170f17100f11020d05000e0f08000d0412060b0f05010f07010d060a0f0900158b0001149c00050004130f07010d060a171417150f11020d05000f08000d05000f16001112
@@ -88606,7 +88735,7 @@ sym ui.items.other
 str 7b636f756e747d206974656d73
 str 7b636f756e747d20c3a96cc3a96d656e7473
 end
-file 88-image.st 22821 267455776
+file 88-image.st 23904 882060475
 class define ImageFormatError Error 18 -
 endclass
 class define ImageContract Object 20 -
@@ -88872,8 +89001,68 @@ sym size
 sym copyFrom:to:
 end
 method i
+cm 0 0 4 0 runtimeClassNames ImageContract 0 6
+src at 4110 4218
+lines 0 1
+temps
+code 0004000f010117020f030117040f05011112
+str 636c617373
+sym linesAt:
+block
+cm 1 0 4 0 . ImageContract 0 4
+src -
+lines 0 1
+temps l
+code 050004001c010104021a030613
+int 3
+sym at:
+str 616273656e74
+sym =
+end
+sym reject:
+block
+cm 1 0 4 0 . ImageContract 0 2
+src -
+lines 0 1
+temps l
+code 050004001c010113
+int 2
+sym at:
+end
+sym collect:
+end
+method i
+cm 1 2 5 0 accepts: ImageContract 0 6
+src at 4508 4986
+lines 0 3 21 4 40 5 64 6 68 10 74 11
+temps aContract mine theirs
+code 05000f000006001a0106151300021101141400010d06000f020009010d05000f00000f020009020d05011c030005021c03001a0106153c0001143f000311010d0501050217040f05020d021112
+sym text
+sym =
+sym splitLines
+sym size
+block
+cm 2 1 5 0 . ImageContract 0 10
+src -
+lines 0 7 14 8 22 9 81 10
+temps a b w
+code 050005011a0006150e000114800005010f010009020d05021c020004031a0006157400050204041c050104061a0006157000050204031c050104071a0006156c0005000f01001c020004041a080315680005000f010004091c0501050204091c05011a000614690003146d00031471000314750003157c0001148000031b130113
+sym =
+sym substrings
+sym size
+int 3
+int 1
+sym at:
+str 636c617373
+str 616273656e74
+sym >
+int 2
+end
+sym with:do:
+end
+method i
 cm 0 0 4 0 opcodeNames ImageContract 0 4
-src at 3906 3971
+src at 4989 5054
 lines 0 1
 temps
 code 0004000f010117020f03011112
@@ -88892,7 +89081,7 @@ sym collect:
 end
 method i
 cm 1 0 5 0 classField: ImageContract 0 7
-src at 4094 4211
+src at 5177 5294
 lines 0 1
 temps aName
 code 0004000f0101170217030f04020f05000f06001112
@@ -88921,7 +89110,7 @@ sym asInteger
 end
 method i
 cm 1 1 4 0 integerAt: ImageContract 0 5
-src at 4294 4405
+src at 5377 5488
 lines 0 1
 temps aWord l
 code 0005000f000109010d05010f01001515000114200005010f02000f03000f04001112
@@ -88933,7 +89122,7 @@ sym asInteger
 end
 method i
 cm 1 1 5 0 primitiveNamed: ImageContract 0 8
-src at 4408 4556
+src at 5491 5639
 lines 0 3 16 4
 temps aName l
 code 0004000f0101170217030f040209010d050104051c06010f07001112
@@ -88963,7 +89152,7 @@ sym asInteger
 end
 method i
 cm 1 0 4 0 = ImageContract 0 4
-src at 4559 4622
+src at 5642 5705
 lines 0 1
 temps other
 code 05001c0000001c00001a0109151c0005000f020006001a0306141d00031112
@@ -88974,7 +89163,7 @@ sym =
 end
 method i
 cm 0 0 3 0 hash ImageContract 0 1
-src at 4625 4644
+src at 5708 5727
 lines 0 1
 temps
 code 06000f00001112
@@ -88982,7 +89171,7 @@ sym hash
 end
 method i
 cm 1 0 5 0 printOn: ImageContract 0 3
-src at 4647 4720
+src at 5730 5803
 lines 0 1
 temps aStream
 code 05000e04000f01010d06010f02010d12
@@ -88991,11 +89180,11 @@ sym nextPutAll:
 sym print:
 end
 endclass
-class define ImageHeader Object 87 -
+class define ImageHeader Object 105 -
 ivars fields
 method c
 cm 0 0 3 -1000003 formatKey ImageHeader 1 1
-src at 4809 4832
+src at 5892 5915
 lines 0 1
 temps
 code 04001112
@@ -89003,7 +89192,7 @@ str 666f726d6174
 end
 method c
 cm 0 0 3 -1000003 kindKey ImageHeader 1 1
-src at 4856 4875
+src at 5939 5958
 lines 0 1
 temps
 code 04001112
@@ -89011,7 +89200,7 @@ str 6b696e64
 end
 method c
 cm 0 0 3 -1000003 contractKey ImageHeader 1 1
-src at 4899 4926
+src at 5982 6009
 lines 0 1
 temps
 code 04001112
@@ -89019,7 +89208,7 @@ str 636f6e7472616374
 end
 method c
 cm 0 0 3 -1000003 contractTextKey ImageHeader 1 1
-src at 4950 4993
+src at 6033 6076
 lines 0 1
 temps
 code 04001112
@@ -89027,7 +89216,7 @@ str 636f6e74726163742d6465736372697074696f6e
 end
 method c
 cm 0 0 3 -1000003 programKey ImageHeader 1 1
-src at 5017 5042
+src at 6100 6125
 lines 0 1
 temps
 code 04001112
@@ -89035,7 +89224,7 @@ str 70726f6772616d
 end
 method c
 cm 0 0 3 -1000003 vmKey ImageHeader 1 1
-src at 5066 5081
+src at 6149 6164
 lines 0 1
 temps
 code 04001112
@@ -89043,7 +89232,7 @@ str 766d
 end
 method c
 cm 0 0 3 -1000003 kernelKey ImageHeader 1 1
-src at 5105 5128
+src at 6188 6211
 lines 0 1
 temps
 code 04001112
@@ -89051,7 +89240,7 @@ str 6b65726e656c
 end
 method c
 cm 0 0 3 -1000003 platformKey ImageHeader 1 1
-src at 5152 5179
+src at 6235 6262
 lines 0 1
 temps
 code 04001112
@@ -89059,7 +89248,7 @@ str 706c6174666f726d
 end
 method c
 cm 0 0 3 -1000003 heapKey ImageHeader 1 1
-src at 5203 5222
+src at 6286 6305
 lines 0 1
 temps
 code 04001112
@@ -89067,7 +89256,7 @@ str 68656170
 end
 method c
 cm 0 0 3 -1000003 recipeKey ImageHeader 1 1
-src at 5327 5350
+src at 6410 6433
 lines 0 1
 temps
 code 04001112
@@ -89075,7 +89264,7 @@ str 726563697065
 end
 method c
 cm 0 0 4 0 new ImageHeader 1 4
-src at 5374 5429
+src at 6457 6512
 lines 0 1
 temps
 code 000f000007010f02000f03011112
@@ -89086,21 +89275,21 @@ sym setFields:
 end
 method i
 cm 1 0 3 -1000 setFields: ImageHeader 0 0
-src at 5432 5480
+src at 6515 6563
 lines 0 1
 temps aCollection
 code 05000a000d12
 end
 method i
 cm 0 0 3 -2 fields ImageHeader 0 0
-src at 5572 5590
+src at 6655 6673
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 4 0 keys ImageHeader 0 2
-src at 5593 5631
+src at 6676 6714
 lines 0 1
 temps
 code 060017000f01011112
@@ -89116,7 +89305,7 @@ sym collect:
 end
 method i
 cm 1 0 5 0 at: ImageHeader 0 2
-src at 5634 5677
+src at 6717 6760
 lines 0 1
 temps aKey
 code 00050017000f01021112
@@ -89131,7 +89320,7 @@ sym at:ifAbsent:
 end
 method i
 cm 2 0 5 0 at:ifAbsent: ImageHeader 0 4
-src at 5680 5777
+src at 6763 6860
 lines 0 1
 temps aKey aBlock
 code 0600170017010f02020f03001112
@@ -89157,7 +89346,7 @@ sym value
 end
 method i
 cm 2 1 6 0 at:put: ImageHeader 0 8
-src at 5780 5991
+src at 6863 7074
 lines 0 3 12 4 45 5
 temps aKey aString a
 code 0600170017010f020209020d05020f030015250006000704050005010f05020f0601142c00050205010f07010d05011112
@@ -89186,7 +89375,7 @@ sym value:
 end
 method i
 cm 1 0 5 0 includesKey: ImageHeader 0 4
-src at 5994 6074
+src at 7077 7157
 lines 0 1
 temps aKey
 code 0600170017010f02020f03001112
@@ -89211,7 +89400,7 @@ sym notNil
 end
 method i
 cm 0 0 4 0 kind ImageHeader 0 3
-src at 6077 6115
+src at 7160 7198
 lines 0 1
 temps
 code 0007000f01001c02011112
@@ -89221,7 +89410,7 @@ sym at:
 end
 method i
 cm 0 0 4 0 isPreserved ImageHeader 0 3
-src at 6118 6158
+src at 7201 7241
 lines 0 1
 temps
 code 000f000004011a02061112
@@ -89231,7 +89420,7 @@ sym =
 end
 method i
 cm 0 0 4 0 formatVersion ImageHeader 0 3
-src at 6161 6217
+src at 7244 7300
 lines 0 1
 temps
 code 0007000f01000f02011112
@@ -89241,7 +89430,7 @@ sym integerAt:
 end
 method i
 cm 0 0 4 0 contractVersion ImageHeader 0 3
-src at 6220 6280
+src at 7303 7363
 lines 0 1
 temps
 code 0007000f01000f02011112
@@ -89251,7 +89440,7 @@ sym integerAt:
 end
 method i
 cm 1 1 5 0 integerAt: ImageHeader 0 8
-src at 6283 6394
+src at 7366 7477
 lines 0 1
 temps aKey v
 code 0005001c000109010d05010f010015180004021101141900010d0703050104040f050217060f07011112
@@ -89273,7 +89462,7 @@ sym ifNil:
 end
 method i
 cm 0 1 4 0 contract ImageHeader 0 6
-src at 6477 6598
+src at 7560 7681
 lines 0 1
 temps t
 code 0007000f01001c020109000d05000f030015180001141f00070405000f05011112
@@ -89286,7 +89475,7 @@ sym fromText:
 end
 method i
 cm 1 0 5 0 putOn: ImageHeader 0 5
-src at 6601 6801
+src at 7684 7884
 lines 0 2 13 3 15 5
 temps s
 code 070006001c010005000f02020d060017030f04010d12
@@ -89311,7 +89500,7 @@ sym do:
 end
 method i
 cm 1 0 5 0 printOn: ImageHeader 0 7
-src at 6804 7053
+src at 7887 8136
 lines 0 2 8 3 18 4
 temps aStream
 code 050004000f01010d0600170217030f04020d050004050f06010d12
@@ -89345,11 +89534,11 @@ char 41
 sym nextPut:
 end
 endclass
-class define ImageBytes Object 136 -
+class define ImageBytes Object 154 -
 ivars bytes pos limit
 method c
 cm 1 0 6 0 on: ImageBytes 1 4
-src at 7224 7292
+src at 8307 8375
 lines 0 1
 temps aString
 code 000f00000500040105001c02000f03031112
@@ -89360,7 +89549,7 @@ sym setBytes:from:to:
 end
 method c
 cm 2 0 6 0 u16:on: ImageBytes 1 2
-src at 7315 7359
+src at 8398 8442
 lines 0 1
 temps n s
 code 000500040005010f01030d12
@@ -89369,7 +89558,7 @@ sym uint:bytes:on:
 end
 method c
 cm 2 0 6 0 u32:on: ImageBytes 1 2
-src at 7382 7426
+src at 8465 8509
 lines 0 1
 temps n s
 code 000500040005010f01030d12
@@ -89378,7 +89567,7 @@ sym uint:bytes:on:
 end
 method c
 cm 2 0 6 0 u64:on: ImageBytes 1 2
-src at 7449 7493
+src at 8532 8576
 lines 0 1
 temps n s
 code 000500040005010f01030d12
@@ -89387,7 +89576,7 @@ sym uint:bytes:on:
 end
 method c
 cm 3 1 4 0 uint:bytes:on: ImageBytes 1 2
-src at 7516 7641
+src at 8599 8724
 lines 0 3 5 4
 temps n k s v
 code 050009030d050117000f01010d12
@@ -89408,21 +89597,21 @@ sym timesRepeat:
 end
 method i
 cm 3 0 3 0 setBytes:from:to: ImageBytes 0 0
-src at 7644 7730
+src at 8727 8813
 lines 0 1
 temps aString start end
 code 05000a000d05010a010d05020a020d12
 end
 method i
 cm 0 0 3 -3 position ImageBytes 0 0
-src at 7733 7750
+src at 8816 8833
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 4 0 remaining ImageBytes 0 3
-src at 7753 7783
+src at 8836 8866
 lines 0 1
 temps
 code 060206011a000104011a02001112
@@ -89432,7 +89621,7 @@ sym +
 end
 method i
 cm 0 0 4 0 atEnd ImageBytes 0 1
-src at 7786 7808
+src at 8869 8891
 lines 0 1
 temps
 code 060106021a00031112
@@ -89440,7 +89629,7 @@ sym >
 end
 method i
 cm 0 0 4 0 truncated ImageBytes 0 4
-src at 7811 7873
+src at 8894 8956
 lines 0 1
 temps
 code 07000f010004020f03011112
@@ -89451,7 +89640,7 @@ sym signal:
 end
 method i
 cm 1 4 6 0 uint: ImageBytes 0 12
-src at 7876 8081
+src at 8959 9164
 lines 0 3 23 4 38 5 111 6 121 7
 temps k v m i
 code 000f000005001a0102151500000f02001101141600010d040309010d040409020d040309030d050004041a050109040d050305041a0604156d0005010600060105031a07001c08010f090005021a0a081a070009010d0502040b1a0a0809020d050304041a070009030d143000010d060105001a07000a010d05011112
@@ -89470,7 +89659,7 @@ int 256
 end
 method i
 cm 0 0 4 0 u16 ImageBytes 0 2
-src at 8084 8105
+src at 9167 9188
 lines 0 1
 temps
 code 0004000f01011112
@@ -89479,7 +89668,7 @@ sym uint:
 end
 method i
 cm 0 0 4 0 u32 ImageBytes 0 2
-src at 8108 8129
+src at 9191 9212
 lines 0 1
 temps
 code 0004000f01011112
@@ -89488,7 +89677,7 @@ sym uint:
 end
 method i
 cm 0 0 4 0 u64 ImageBytes 0 2
-src at 8132 8153
+src at 9215 9236
 lines 0 1
 temps
 code 0004000f01011112
@@ -89497,7 +89686,7 @@ sym uint:
 end
 method i
 cm 1 1 6 0 next: ImageBytes 0 9
-src at 8197 8357
+src at 9280 9440
 lines 0 3 37 4 59 5 69 6
 temps n r
 code 050004001a01021616000500000f02001a030314170002152300000f04001101142400010d06000601060105001a050004061a07010f080209010d060105001a05000a010d05011112
@@ -89513,7 +89702,7 @@ sym copyFrom:to:
 end
 method i
 cm 0 3 5 0 header ImageBytes 0 13
-src at 8481 8772
+src at 9564 9855
 lines 0 3 7 4 35 5 43 6 45 8 51 9
 temps n f k
 code 000f000009000d0500000f010004021c03011a0403152100000f05001101142200010d07060f070009010d050017080f09010d070a0f0b0005010f0c011112
@@ -89544,10 +89733,10 @@ sym basicNew
 sym setFields:
 end
 endclass
-class define ImageSource Object 187 -
+class define ImageSource Object 205 -
 method i
 cm 0 0 3 0 size ImageSource 0 1
-src at 8999 9036
+src at 10082 10119
 lines 0 1
 temps
 code 000f00001112
@@ -89555,7 +89744,7 @@ sym subclassResponsibility
 end
 method i
 cm 2 0 3 0 bytesAt:size: ImageSource 0 1
-src at 9105 9158
+src at 10188 10241
 lines 0 1
 temps pos n
 code 000f00001112
@@ -89563,7 +89752,7 @@ sym subclassResponsibility
 end
 method i
 cm 1 0 6 0 wordAt: ImageSource 0 5
-src at 9215 9284
+src at 10298 10367
 lines 0 1
 temps pos
 code 070000050004010f020204030f04021112
@@ -89575,7 +89764,7 @@ sym wordIn:at:
 end
 method i
 cm 2 0 6 0 readerAt:size: ImageSource 0 12
-src at 9325 9512
+src at 10408 10595
 lines 0 2 62 3
 temps pos n
 code 050004001a0102162900050104001a0102162500050005011a0200001c03001a040314260002142a0002153c0007050f060004070f08011101143d00010d070900050005010f0a020f0b011112
@@ -89593,11 +89782,11 @@ sym bytesAt:size:
 sym on:
 end
 endclass
-class define ImageStringSource ImageSource 200 -
+class define ImageStringSource ImageSource 218 -
 ivars bytes
 method c
 cm 1 0 4 0 on: ImageStringSource 1 2
-src at 9599 9642
+src at 10682 10725
 lines 0 1
 temps aString
 code 000f000005000f01011112
@@ -89606,14 +89795,14 @@ sym setBytes:
 end
 method i
 cm 1 0 3 -1000 setBytes: ImageStringSource 0 0
-src at 9645 9683
+src at 10728 10766
 lines 0 1
 temps aString
 code 05000a000d12
 end
 method i
 cm 0 0 3 0 size ImageStringSource 0 1
-src at 9686 9706
+src at 10769 10789
 lines 0 1
 temps
 code 06001c00001112
@@ -89621,7 +89810,7 @@ sym size
 end
 method i
 cm 1 0 6 0 wordAt: ImageStringSource 0 4
-src at 9709 9762
+src at 10792 10845
 lines 0 1
 temps pos
 code 07000600050004011a02000f03021112
@@ -89632,7 +89821,7 @@ sym wordIn:at:
 end
 method i
 cm 2 2 5 0 bytesAt:size: ImageStringSource 0 9
-src at 9765 9913
+src at 10848 10996
 lines 0 3 28 4 47 5
 temps pos n a b
 code 050004000f010109020d050005011a020006001c03000f040109030d050305021a0504152d0004061101142e00010d0600050204071a020005030f08021112
@@ -89647,11 +89836,11 @@ int 1
 sym copyFrom:to:
 end
 endclass
-class define ImageFileSource ImageSource 214 -
+class define ImageFileSource ImageSource 232 -
 ivars path size pages keys
 method c
 cm 0 0 3 -1000003 pageSize ImageFileSource 1 1
-src at 10045 10064
+src at 11128 11147
 lines 0 1
 temps
 code 04001112
@@ -89659,7 +89848,7 @@ int 65536
 end
 method c
 cm 0 0 3 -1000003 maxPages ImageFileSource 1 1
-src at 10092 10108
+src at 11175 11191
 lines 0 1
 temps
 code 04001112
@@ -89667,7 +89856,7 @@ int 64
 end
 method c
 cm 1 0 4 0 on: ImageFileSource 1 2
-src at 10136 10174
+src at 11219 11257
 lines 0 1
 temps aPath
 code 000f000005000f01011112
@@ -89676,7 +89865,7 @@ sym setPath:
 end
 method i
 cm 1 0 4 0 setPath: ImageFileSource 0 7
-src at 10177 10347
+src at 11260 11430
 lines 0 2 18 3
 temps aPath
 code 05000a000d07000f010005000f02010a010d070307040f05000f06010a020d070307040f05000f06010a030d12
@@ -89690,21 +89879,21 @@ sym new:
 end
 method i
 cm 0 0 3 -2 path ImageFileSource 0 0
-src at 10350 10364
+src at 11433 11447
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -3 size ImageFileSource 0 0
-src at 10367 10381
+src at 11450 11464
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 1 1 8 0 page: ImageFileSource 0 13
-src at 10486 10753
+src at 11569 11836
 lines 0 3 18 4 47 5 80 6 90 7
 temps k i
 code 050007000f01001c020104031a040009010d060305011c050105001a0606152d00060205011c05011101142e00010d0602050107070f08000600050007000f09001a0a0807000f09000f0b031c0c020d0603050105001c0c020d060205011c05011112
@@ -89724,7 +89913,7 @@ sym at:put:
 end
 method c
 cm 0 0 3 -1000003 chunkSize ImageFileSource 1 1
-src at 10896 10919
+src at 11979 12002
 lines 0 1
 temps
 code 04001112
@@ -89732,7 +89921,7 @@ int 16777216
 end
 method i
 cm 2 3 8 0 bigBytesAt:size: ImageFileSource 0 18
-src at 10922 11538
+src at 12005 12621
 lines 0 3 34 6 44 7 49 8 64 9 96 10 125 11 162 12 180 13
 temps pos n s p c
 code 050107000f01001a020415200007030f04000600050005010f05031101142100010d070605010f070109020d050009030d0503050005011a08001a090215b20007030f040006000503040a050005011a080005031a0b010f0c010f050309040d05040f0d00157b000502040e050305001a0b010f0f021101147c00010d0502050305001a0b01040e1a0800050305001a0b0105041c10001a08000504040e0f11040d050305041c10001a080009030d143100010d05021112
@@ -89757,7 +89946,7 @@ sym primReplaceFrom:to:with:startingAt:
 end
 method i
 cm 1 3 6 0 wordAt: ImageFileSource 0 14
-src at 11620 11870
+src at 12703 12953
 lines 0 3 10 4 33 5 43 6 58 7
 temps pos off k i
 code 050004001c010109010d050104021a0303151f000005001004011101142000010d050004001c050109020d050204061c010104071a080009030d0709060305031c0a0105021a0b06155500060205031c0a01145b000005020f0c01050104071a08000f0d021112
@@ -89778,7 +89967,7 @@ sym wordIn:at:
 end
 method i
 cm 2 6 7 0 bytesAt:size: ImageFileSource 0 19
-src at 11873 12386
+src at 12956 13469
 lines 0 3 38 4 53 5 73 6 83 7 96 8 109 9 132 10 161 11 176 12
 temps pos n s p end k off take
 code 050107000f01001a02051524000005000501060105001a03010f04010f05021101142500010d0706070705010f08010f090109020d050009030d050005011a0a0006010f040109040d050305041a0b0215ae00050307000f01001c0c0109050d050307000f01001c0d0109060d07000f010005061a0301050405031a03010f040109070d05020005050f0e010506040f1a0a00050605071a0a000f10020f11010d050305071a0a0009030d144900010d05020f12001112
@@ -89803,11 +89992,11 @@ sym nextPutAll:
 sym contents
 end
 endclass
-class define ImageSink Object 281 -
+class define ImageSink Object 299 -
 ivars path out buffer pos digests
 method c
 cm 0 0 3 -1000003 blockSize ImageSink 1 1
-src at 12983 13005
+src at 14066 14088
 lines 0 1
 temps
 code 04001112
@@ -89815,7 +90004,7 @@ int 1048576
 end
 method c
 cm 1 0 4 0 toFile: ImageSink 1 2
-src at 13027 13069
+src at 14110 14152
 lines 0 1
 temps aPath
 code 000f000005000f01011112
@@ -89824,7 +90013,7 @@ sym setPath:
 end
 method c
 cm 0 0 4 0 toString ImageSink 1 2
-src at 13091 13126
+src at 14174 14209
 lines 0 1
 temps
 code 000f0000010f01011112
@@ -89833,7 +90022,7 @@ sym setPath:
 end
 method i
 cm 1 0 5 0 setPath: ImageSink 0 14
-src at 13129 13393
+src at 14212 14476
 lines 0 2 5 3 43 4 56 5 61 6
 temps aPath
 code 05000a000d06000f0000151e000701070204030f04010f05010a01142a0007060f0700060004080f09020d0702070a0f0b000f04010a020d040c0a030d07010702040d0f04010f05010a040d12
@@ -89854,7 +90043,7 @@ int 64
 end
 method i
 cm 1 3 8 0 nextPutAll: ImageSink 0 12
-src at 13396 13716
+src at 14479 14799
 lines 0 3 13 4 23 5 46 6 75 7 95 8
 temps aString n p k
 code 05001c000009010d040109020d050205011a0202157800050105021a030107040f050006031a03010f060109030d0602060304071a0800060305031a08000500050204071a08000f09040d060305031a08000a030d050205031a080009020d060307040f05001a0a06157300000f0b00147400010d140d00010d12
@@ -89873,7 +90062,7 @@ sym flushBlock
 end
 method i
 cm 0 1 5 0 flushBlock ImageSink 0 11
-src at 13719 14009
+src at 14802 15092
 lines 0 3 18 4 48 5 61 6 92 7
 temps b
 code 060304001a0106151000001101141100010d060306021c02001a01061524000602142d000602040306030f040209000d0604070505000f06010f07010d06000f0800154f00060105000f0701145b0007050f0900060005000f0a020d04000a030d12
@@ -89891,7 +90080,7 @@ sym append:with:
 end
 method i
 cm 0 1 5 0 close ImageSink 0 8
-src at 14085 14283
+src at 15168 15366
 lines 0 3 5 4 18 5 46 6 59 7
 temps d
 code 000f00000d070106040f02000f030109000d06000f0400152c00060105000f05010d06010f02001101142d00010d07010f0600060005000f07020d06001112
@@ -89905,11 +90094,11 @@ sym files
 sym append:with:
 end
 endclass
-class define ImageSectionWriter Object 323 -
+class define ImageSectionWriter Object 341 -
 ivars size block
 method c
 cm 2 0 5 0 size:writer: ImageSectionWriter 1 2
-src at 14539 14601
+src at 15622 15684
 lines 0 1
 temps n aBlock
 code 000f0000050005010f01021112
@@ -89918,32 +90107,32 @@ sym setSize:writer:
 end
 method i
 cm 2 0 3 0 setSize:writer: ImageSectionWriter 0 0
-src at 14604 14660
+src at 15687 15743
 lines 0 1
 temps n aBlock
 code 05000a000d05010a010d12
 end
 method i
 cm 0 0 3 -2 size ImageSectionWriter 0 0
-src at 14663 14677
+src at 15746 15760
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 1 0 4 0 writeOn: ImageSectionWriter 0 1
-src at 14680 14717
+src at 15763 15800
 lines 0 1
 temps aSink
 code 060105000f00010d12
 sym value:
 end
 endclass
-class define ImageFile Object 331 -
+class define ImageFile Object 349 -
 ivars header sections source
 method c
 cm 0 0 3 -1000003 magic ImageFile 1 1
-src at 14800 14821
+src at 15883 15904
 lines 0 1
 temps
 code 04001112
@@ -89951,7 +90140,7 @@ str 5354505245535631
 end
 method c
 cm 0 0 3 -1000003 formatVersion ImageFile 1 1
-src at 14843 14863
+src at 15926 15946
 lines 0 1
 temps
 code 04001112
@@ -89959,7 +90148,7 @@ int 1
 end
 method c
 cm 0 0 3 -1000003 extension ImageFile 1 1
-src at 14966 14991
+src at 16049 16074
 lines 0 1
 temps
 code 04001112
@@ -89967,7 +90156,7 @@ str 2e7374696d616765
 end
 method c
 cm 0 0 5 0 new ImageFile 1 5
-src at 15081 15165
+src at 16164 16248
 lines 0 1
 temps
 code 000f0000000f010007020f03000f04021112
@@ -89979,7 +90168,7 @@ sym setHeader:sections:
 end
 method c
 cm 0 2 5 0 currentHeader ImageFile 1 22
-src at 15187 15690
+src at 16270 16773
 lines 0 3 8 4 16 5 34 6 47 7 66 8 88 9 104 10 138 11
 temps h c
 code 07000f010009000d07020f030009010d050007000f0400000f05000f06001c07020d050007000f080004091c07020d050007000f0a0005010f0b000f06001c07020d050007000f0c00070d0f03000f0e000f0f001c07020d050007000f100005010f11001c07020d07120f03000f130015770001148900050007000f140007120f03000f15001c07020d05001112
@@ -90008,7 +90197,7 @@ sym recipeLine
 end
 method c
 cm 0 0 3 0 files ImageFile 1 1
-src at 15787 15800
+src at 16870 16883
 lines 0 1
 temps
 code 07001112
@@ -90016,42 +90205,42 @@ global Fs
 end
 method i
 cm 2 0 3 0 setHeader:sections: ImageFile 0 0
-src at 15803 15890
+src at 16886 16973
 lines 0 1
 temps aHeader aCollection
 code 05000a000d05010a010d12
 end
 method i
 cm 1 0 3 -1002 setSource: ImageFile 0 0
-src at 15893 15945
+src at 16976 17028
 lines 0 1
 temps anImageSource
 code 05000a020d12
 end
 method i
 cm 0 0 3 -2 header ImageFile 0 0
-src at 15948 15966
+src at 17031 17049
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -4 source ImageFile 0 0
-src at 16052 16070
+src at 17135 17153
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 0 0 3 -3 sections ImageFile 0 0
-src at 16253 16275
+src at 17336 17358
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 4 0 sectionNames ImageFile 0 2
-src at 16278 16326
+src at 17361 17409
 lines 0 1
 temps
 code 060117000f01011112
@@ -90067,7 +90256,7 @@ sym collect:
 end
 method i
 cm 1 0 5 0 includesSection: ImageFile 0 4
-src at 16329 16417
+src at 17412 17500
 lines 0 1
 temps aName
 code 0601170017010f02020f03001112
@@ -90092,7 +90281,7 @@ sym notNil
 end
 method i
 cm 1 1 6 0 section: ImageFile 0 16
-src at 16470 16753
+src at 17553 17836
 lines 0 3 15 4 32 5 67 6
 temps aName v
 code 0601170017010f02020f030009010d05010f0400151e0005011101141f00010d06020f050015410007060f0700040805000f0901040a0f09010f0b011101144200010d06020501040c1c0d010501040e1c0d010f0f021112
@@ -90129,7 +90318,7 @@ sym bytesAt:size:
 end
 method i
 cm 1 0 5 0 extentOf: ImageFile 0 4
-src at 16824 16905
+src at 17907 17988
 lines 0 1
 temps aName
 code 0601170017010f02020f03001112
@@ -90154,7 +90343,7 @@ sym value
 end
 method i
 cm 2 1 6 0 section:put: ImageFile 0 8
-src at 16908 17163
+src at 17991 18246
 lines 0 3 12 4 45 5
 temps aName aStringOrWriter a
 code 0601170017010f020209020d05020f030015250006010704050005010f05020f0601142c00050205010f07010d05011112
@@ -90183,7 +90372,7 @@ sym value:
 end
 method i
 cm 1 1 5 0 writeOn: ImageFile 0 16
-src at 17184 17709
+src at 18267 18792
 lines 0 3 15 4 26 5 34 6 47 7 58 8 60 13 66 14
 temps aSink s
 code 0700070104020f03010f040109010d050107050f06000f07010d060005010f08010d070906011c0a0005010f0b020d050005010f0c000f07010d0601170d0f0e010d05000f0f001112
@@ -90227,7 +90416,7 @@ sym close
 end
 method i
 cm 0 0 4 0 contents ImageFile 0 3
-src at 17754 17800
+src at 18837 18883
 lines 0 1
 temps
 code 0007000f01000f02011112
@@ -90237,7 +90426,7 @@ sym writeOn:
 end
 method i
 cm 0 1 6 0 contentsWithoutDigest ImageFile 0 6
-src at 17865 17947
+src at 18948 19030
 lines 0 1
 temps c
 code 000f000009000d0500040105001c020004031a04010f05021112
@@ -90250,7 +90439,7 @@ sym copyFrom:to:
 end
 method c
 cm 1 4 10 0 digest: ImageFile 1 20
-src at 17993 18294
+src at 19076 19377
 lines 0 3 10 4 25 5 40 6 104 7
 temps aString hex r i
 code 070005000f010109010d070204030f040109020d040509030d040309040d050305041a060415660005020503070707080501050304091a0a0804051a0b01050304091a0a080f0c02040d0f0e02170f0f10010f11011c12020d050304051a130009030d141e00010d05021112
@@ -90287,7 +90476,7 @@ sym +
 end
 method c
 cm 2 2 9 0 digestOf:size: ImageFile 1 16
-src at 18396 18693
+src at 19479 19776
 lines 0 3 15 4 20 5 30 6 62 7 80 8
 temps anImageSource n d p
 code 0700070104020f03010f040109020d040509030d050305011a0602154e000502000500050307070f0800050105031a09010f0a010f0b020f0c010f0d010d050307070f08001a0e0009030d141400010d0005020f0f000f0c011112
@@ -90310,7 +90499,7 @@ sym contents
 end
 method c
 cm 1 0 5 0 fromBytes: ImageFile 1 1
-src at 18731 18792
+src at 19814 19875
 lines 0 1
 temps aString
 code 000500020f00021112
@@ -90318,7 +90507,7 @@ sym fromBytes:checked:
 end
 method c
 cm 2 1 5 0 fromBytes:checked: ImageFile 1 6
-src at 18937 19128
+src at 20020 20211
 lines 0 3 16 4 27 5
 temps aString aBoolean f
 code 00070005000f010105010f020209020d05020f030017040f05010d05021112
@@ -90340,7 +90529,7 @@ sym do:
 end
 method c
 cm 2 8 7 0 fromSource:checked: ImageFile 1 36
-src at 19239 20553
+src at 20322 21636
 lines 0 3 41 4 58 5 71 6 103 7 120 8 131 9 139 10 161 11 179 12 211 13 219 14 221 22 227 23 254 24
 temps aSource aBoolean r h n secs name size pos body
 code 05001c0000040104021a03001a04021625000500040504010f0602000f07001a08071426000215380007090f0a00040b0f0c011101143900010d05001c000004021a0d0109090d050115630000050005090f0e020500050904020f06021a08071464000315760007090f0a00040f0f0c011101147700010d00050005090f100209030d05030f110009080d050005080412050905081a0d010f13010f140209020d05020f150009040d050804121a030009080d0504050905081a0d0104161c17011a180315d10005020f1900110114d200010d071a0f0a0009050d0504171b0f1c010d050805091a1d0615f1000114fd0007090f0a00041e0f0c0111010d000f1f0005030f200005050f21020e05000f22010d0f23001112
@@ -90407,7 +90596,7 @@ sym yourself
 end
 method c
 cm 2 4 6 0 headerIn:limit: ImageFile 1 15
-src at 20711 21084
+src at 21794 22167
 lines 0 3 10 4 22 5 42 6 44 7 52 8
 temps aSource limit want r h b
 code 040005010f010109020d0500040205020f030209050d07040f05000505040605051c07000f080309030d1709070a170b0f0c020d0502040d1a0e0805010f010109020d140a00010d12
@@ -90450,7 +90639,7 @@ sym *
 end
 method c
 cm 1 0 5 0 read: ImageFile 1 3
-src at 21198 21273
+src at 22281 22356
 lines 0 1
 temps aPath
 code 00070005000f0101020f02021112
@@ -90460,7 +90649,7 @@ sym fromSource:checked:
 end
 method c
 cm 1 1 5 0 headerOf: ImageFile 1 15
-src at 21366 21627
+src at 22449 22710
 lines 0 3 10 4 46 5 63 6
 temps aPath src
 code 070005000f010109010d05011c020004031a0402162a000501040504030f0602000f07001a0807142b0002153d0007090f0a00040b0f0c011101143e00010d00050105011c02000f0d020f0e001112
@@ -90482,7 +90671,7 @@ sym value
 end
 method i
 cm 1 0 5 0 writeTo: ImageFile 0 10
-src at 21843 22050
+src at 22926 23133
 lines 0 2 40 3
 temps aPath
 code 07000f010005000f020115260007030f0400040505000f060104070f06010f08011101142700010d000500030f09021112
@@ -90499,7 +90688,7 @@ sym writeTo:replacing:
 end
 method i
 cm 2 1 5 0 writeTo:replacing: ImageFile 0 15
-src at 22157 22460
+src at 23240 23543
 lines 0 3 52 4 62 5 74 6 87 7
 temps aPath aBoolean tmp
 code 05010f000015150007010f020005000f03011416000315320007040f0500040605000f070104080f07010f09011101143300010d0500040a0f070109020d00070b05020f0c010f0d010d07010f0200050205000f0e020d05001112
@@ -90521,7 +90710,7 @@ sym rename:to:
 end
 method i
 cm 1 0 5 0 printOn: ImageFile 0 5
-src at 22463 22549
+src at 23546 23632
 lines 0 1
 temps aStream
 code 05000e04000f01010d000f02000f03000f04010d12
@@ -93409,7 +93598,7 @@ end
 sym contents
 end
 endclass
-file 88-imageverify.st 43515 632218786
+file 88-imageverify.st 43514 944428809
 class define ImageVerifierDone Error 9 -
 endclass
 class define ImageVerifier Object 18 -
@@ -96026,11 +96215,11 @@ sym ==
 str 696d6167653a207468652072756e74696d6520726566757365642074686520696d616765
 end
 method i
-cm 1 1 7 0 heapOf: ImageLoader 0 23
-src at 41930 42503
-lines 0 3 11 4 42 5 95 6 131 7
+cm 1 1 7 0 heapOf: ImageLoader 0 22
+src at 41930 42502
+lines 0 3 11 4 42 5 95 6 125 7
 temps anImageFile c
-code 05000f00000f010009010d05010f020016260005010f030007040f05000f03001a060714270002155d0007070f080004090501170a170b0f0c020f0d01040e0f0d0107040f05000f03000f0f000f0d0104100f0d010f11011101145e00010d05010f120007040f05000f12001a13061576000114820007070f080004140f110111010d0715050007040f05000f16021112
+code 05000f00000f010009010d05010f020016260005010f030007040f05000f03001a060714270002155d0007070f080004090501170a170b0f0c020f0d01040e0f0d0107040f05000f03000f0f000f0d0104100f0d010f11011101145e00010d07040f050005010f120115700001147c0007070f080004130f110111010d0714050007040f05000f15021112
 sym header
 sym contract
 sym isNil
@@ -96064,15 +96253,14 @@ str 2c20746869732072756e74696d652068617320636f6e747261637420
 sym printString
 str 20286d6967726174652074686520696d61676520666972737429
 sym signal:
-sym text
-sym =
+sym accepts:
 str 696d6167653a2069747320636f6e7472616374206465736372697074696f6e20646966666572732066726f6d207468652072756e74696d65
 global ImageHeap
 sym on:contract:
 end
 method i
 cm 2 1 7 0 install:thenEvaluate: ImageLoader 0 15
-src at 42506 42883
+src at 42505 42882
 lines 0 3 15 4 25 5 53 6
 temps anImageFile aString objects
 code 07000005000f01010f02010f03000d050004040f050109020d000502050004060f0501050004070f050117080f090105010f0a040d070b0f0c00040d0f0e011112
@@ -96101,7 +96289,7 @@ sym signal:
 end
 method i
 cm 4 0 3 360 primInstall:roots:weak:source: ImageLoader 0 0
-src at 42990 43088
+src at 42989 43087
 lines 0 1
 temps objects roots weak aString
 code 031112
@@ -96749,7 +96937,7 @@ sym ,
 sym say:
 end
 endclass
-file 88-imagezmigrate.st 50016 116895268
+file 88-imagezmigrate.st 50064 956091776
 class define ImageValueRef Object 17 -
 ivars word
 method c
@@ -98779,11 +98967,11 @@ sym rootNamed:
 sym relocate:
 end
 method i
-cm 1 1 5 0 writeHeaderOf: ImageEditor 0 17
-src at 29215 29671
-lines 0 3 10 4 33 5 54 6 73 7 89 8 96 9
+cm 1 1 5 0 writeHeaderOf: ImageEditor 0 19
+src at 29215 29719
+lines 0 3 10 4 33 5 74 6 93 7 109 8 116 9
 temps f c
-code 062317000f010109010d05010f020007030f04000f02001a05061521000114580006230f06001534000004070f08011101143500010d05000f0900040a05010f0b000f0c001c0d020d05000f0900040e05010f02001c0d020d000500100f010d05000f0900041006110f0c001c0d020d12
+code 062317000f010109010d05010f020007030f04000f02001a050615210001146c0006230f060015390007030f040005010f07010f0800143a00031548000004090f0a011101144900010d05000f0b00040c05010f0d000f0e001c0f020d05000f0b00041005010f02001c0f020d0005001011010d05000f0b00041206110f0e001c0f020d12
 block
 cm 0 0 3 0 . ImageEditor 0 0
 src -
@@ -98797,6 +98985,8 @@ global ImageContract
 sym current
 sym =
 sym isNil
+sym accepts:
+sym not
 str 74686520696d61676520697320636f6d70696c656420666f7220616e6f7468657220636f6e74726163743a207472616e736c6174652069747320636f646520666972737420287472616e736c61746520636f646529
 sym fail:
 sym header
@@ -98810,7 +99000,7 @@ str 736368656d61
 end
 method i
 cm 1 2 5 0 writeObjectsOn: ImageEditor 0 11
-src at 29674 29959
+src at 29722 30007
 lines 0 3 5 4 10 5 36 6 46 7 62 8
 temps aSink a b
 code 000f00000d060609010d050106071a010215220000050105000f020209010d140a00010d070305000f040109020d060c0f050017060f070117080f09010d05020f0a000d12
@@ -98842,7 +99032,7 @@ sym flush
 end
 method i
 cm 2 4 7 0 writeWindowFrom:on: ImageEditor 0 15
-src at 30060 30650
+src at 30108 30698
 lines 0 3 11 4 44 5 49 6 101 7 111 9 133 10 153 11 168 12 185 13 193 14 197 15
 temps a aSink k p e s
 code 00050004000f010209020d061e0502061e1c02000f03020a1e0d05000a1f0d0500061e1c02001a04000a200d050009030d050304001a040006201a05041550000005030f0601090406201a0504145100031563000005030f07010d050409030d143100010d050305001a0806159700010a1e0d0005000005000f060105001a09010f01020d0005000f07010d0005000f06010903149800010d070a050305001a09010f0b0109050d0505040c05051c0200061e040c0f0d040d050105050f0e010d010a1e0d05031112
@@ -98864,7 +99054,7 @@ sym nextPutAll:
 end
 method i
 cm 1 2 6 0 endAt: ImageEditor 0 15
-src at 30653 30803
+src at 30701 30851
 lines 0 1
 temps p m n
 code 0700061e0500061f1a010104021a03000f040209010d050104051c060109020d050004071a03000408050104091c0a01040b1a0c061547000502040d1a030004081c060114490005021a0e081a03001112
@@ -98886,7 +99076,7 @@ sym *
 end
 method i
 cm 2 0 6 0 put:at: ImageEditor 0 6
-src at 30806 30898
+src at 30854 30946
 lines 0 1
 temps w k
 code 061e0501050004001a0102151b0007020f030005001a0400141d0005000f05020d12
@@ -98899,7 +99089,7 @@ sym word64At:put:
 end
 method i
 cm 1 10 7 0 patchAt: ImageEditor 0 31
-src at 30901 31993
+src at 30949 32041
 lines 0 3 15 4 32 5 52 6 102 8 111 9 135 10 189 11 279 12 287 13 306 14 316 15 328 16 372 17 380 18 398 19 467 20 479 21
 temps a k m f n p bp i - i
 code 0500061f1a000104011a020009010d0703061e050104041a02000f050209020d050204061c070109030d050204081c090109040d060e0f0a001562000500060e1a0b05155e000500060f1a0c04155a00060d05000f0d01145b0003145f000314630003151d0100061a05010f0e020d0006090501040f1a02000f0e020d060904011a02000a090d00040f050304011a100615a300050404111a0200040f1c090114a50005041a120804081a120804011a0200050104041a02000f0e020d050104131a020009070d050104141a0200040f050304011a100615e900050404111a0200040f1c090114eb0005041a12081a020009080d050705081a0c04151501061e050704151c16020d050704011a020009070d14f400010d001101141e01010d060e0f0a001530010005010f1701143101010d050304011a1006157a01060b050017180f190209060d05060f0a00157201061e050104131a0200050104141a020005061c1a001a0200050604010f1b04147301010d001101147b01010d050304151a1006158a0101148d010011010d060e0f0a0015d101040109090d0504090a0d0509050a1a0c0415cd0100050104041a0200040f05091a12081a02000f17010d050904011a020009090d14a0010114d201010d060a0500171c0f190209050d05050f0a0015f1010505171d0f1e0114f201010d12
@@ -98961,7 +99151,7 @@ sym keysAndValuesDo:
 end
 method i
 cm 1 1 5 0 forwardWordAt: ImageEditor 0 11
-src at 31996 32247
+src at 32044 32295
 lines 0 3 28 4 40 5 72 6
 temps j w
 code 061e05001c000104011c020104031a040615180001141b000011010d0705061e05000f060209010d0501060e1a0705153c000501060f1a0804143d0003154400011447000011010d060d05010f090115620000060d05011c000105000f0a02146300010d12
@@ -98979,7 +99169,7 @@ sym put:at:
 end
 method i
 cm 2 2 6 0 writeRecord:on: ImageEditor 0 14
-src at 32250 32661
+src at 32298 32709
 lines 0 3 10 4 27 5 40 6 53 7 68 8 107 10 136 11
 temps a b r f
 code 060c05001c000109020d050100050204011c00010f02010f03010d0501050204041c00010f03010d0501050204051c00010f03010d050204051c000104061c070109030d050304011a08061569000501050204061c0001050204061c00011c09000f0a021101146a00010d050304041a0806158600050204061c0001170b0f0c011101148700010d050204061c0001170d0f0c010d12
@@ -99018,7 +99208,7 @@ class define ImageLiteral Object 644 -
 ivars kind value
 method c
 cm 2 0 5 0 kind:value: ImageLiteral 1 2
-src at 32915 32965
+src at 32963 33013
 lines 0 1
 temps k v
 code 000f0000050005010f01021112
@@ -99027,7 +99217,7 @@ sym setKind:value:
 end
 method c
 cm 1 0 5 0 from: ImageLiteral 1 21
-src at 32990 33511
+src at 33038 33559
 lines 0 2 22 3 45 4 68 5 93 6 121 7 146 8 165 9
 temps x
 code 05000f0000151400000401010f02021101141500010d0500021a0309152b00000404010f02021101142c00010d0500031a0309154200000405010f02021101144300010d050007060f0701155b0000040805000f02021101145c00010d050007090f070115770000040a05000f0b000f02021101147800010d0500070c0f070115900000040d05000f02021101149100010d0500070e0f070115a3000500110114a400010d070f0f1000041105000f12000f13010f14011112
@@ -99055,7 +99245,7 @@ sym signal:
 end
 method c
 cm 1 0 5 0 global: ImageLiteral 1 3
-src at 33536 33595
+src at 33584 33643
 lines 0 1
 temps aName
 code 00040005000f01000f02021112
@@ -99065,28 +99255,28 @@ sym kind:value:
 end
 method i
 cm 2 0 3 0 setKind:value: ImageLiteral 0 0
-src at 33598 33643
+src at 33646 33691
 lines 0 1
 temps k v
 code 05000a000d05010a010d12
 end
 method i
 cm 0 0 3 -2 kind ImageLiteral 0 0
-src at 33646 33660
+src at 33694 33708
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -3 value ImageLiteral 0 0
-src at 33663 33679
+src at 33711 33727
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 1 0 4 0 = ImageLiteral 0 5
-src at 33682 33777
+src at 33730 33825
 lines 0 1
 temps other
 code 050007000f010115280005000f020006001a030615240005000f040006011a030614250003142900031112
@@ -99098,7 +99288,7 @@ sym value
 end
 method i
 cm 0 0 4 0 hash ImageLiteral 0 2
-src at 33780 33818
+src at 33828 33866
 lines 0 1
 temps
 code 06000f000006010f00001c01011112
@@ -99107,7 +99297,7 @@ sym bitXor:
 end
 method i
 cm 1 0 5 0 printOn: ImageLiteral 0 18
-src at 33865 34376
+src at 33913 34424
 lines 0 2 24 3 48 4 72 5 96 6 127 7 158 8 166 9 174 10
 temps aStream
 code 060004001a0106151600050004020f03011101141700010d060004041a0106152e00050004050f03011101142f00010d060004061a0106154600050004070f03011101144700010d060004081a0106155e00050006010f09011101145f00010d0600040a1a0106157d0005000e040b0f0c010d06010f03011101147e00010d0600040d1a0106159c0005000e040e0f0c010d06010f03011101149d00010d0500040f0f0c010d060117100f11010d0500040f0f0c010d12
@@ -99141,7 +99331,7 @@ sym do:
 end
 method i
 cm 2 0 5 0 matches:in: ImageLiteral 0 18
-src at 34425 34952
+src at 34473 35000
 lines 0 2 43 3 99 4 117 5 146 6 175 7
 temps w anEditor
 code 060004001a0106152900070205000f0301152300070205000f040106011a0106142400031101142a00010d060004051a0106164d00060004061a0106164900060004071a0106144a0002144e000215610005000005010f08011a01061101146200010d050105000f0901157100011474000311010d0600040a1a01061590000500050106010f0b011a01061101149100010d0600040c1a010615ad000500050106010f0d011a0106110114ae00010d050105000f0e010501040f0f10011a010615d200050105000f110106011a010614d300031112
@@ -99166,7 +99356,7 @@ sym bytesOf:
 end
 method i
 cm 1 0 7 0 wordIn: ImageLiteral 0 27
-src at 35040 35713
+src at 35088 35761
 lines 0 2 24 3 48 4 72 5 82 6 122 7 136 8 160 9 189 10
 temps anEditor
 code 060004001a0106151600050004020f03011101141700010d060004041a0106152e00050004050f03011101142f00010d060004061a0106154600050004070f03011101144700010d060004081a0106158600060107090f0a0007090f0b000f0c02156800011479000500040d06010f0e000f0f010f100111010d050006010f11011101148700010d060004121a0106159e00050006010f13011101149f00010d060004141a010615bb00050006010f150117160f1701110114bc00010d0500050004180f030104190601020f1a041112
@@ -99209,7 +99399,7 @@ sym newObject:format:contents:frozen:
 end
 method i
 cm 1 0 4 0 valueWordIn: ImageLiteral 0 6
-src at 35766 35926
+src at 35814 35974
 lines 0 2 29 3
 temps anEditor
 code 060004001a0106151b00050006010f020117030f04011101141c00010d0005000f05011112
@@ -99234,7 +99424,7 @@ class define ImageMigrationStep Object 727 -
 ivars from to name requires operations
 method c
 cm 3 0 6 0 from:to:name: ImageMigrationStep 1 2
-src at 37351 37423
+src at 37399 37471
 lines 0 1
 temps a b aString
 code 000f00000500050105020f01031112
@@ -99243,7 +99433,7 @@ sym setFrom:to:name:
 end
 method c
 cm 1 0 4 0 fromText: ImageMigrationStep 1 4
-src at 37454 37523
+src at 37502 37571
 lines 0 1
 temps aString
 code 070005000f01010f02000f03001112
@@ -99254,7 +99444,7 @@ sym first
 end
 method i
 cm 3 0 5 0 setFrom:to:name: ImageMigrationStep 0 14
-src at 37526 37975
+src at 37574 38023
 lines 0 2 37 3 90 4 105 5
 temps a b aString
 code 050007000f0101050107000f01010f02011518000114240007030f040004050f060111010d050105001a07031533000114590007030f0400040805000f09000f0a01040b0f0a0105010f09000f0a01040c0f0a010f060111010d05000a000d05010a010d05020a020d070d0f04000a030d070d0f04000a040d12
@@ -99275,42 +99465,42 @@ global OrderedCollection
 end
 method i
 cm 0 0 3 -2 from ImageMigrationStep 0 0
-src at 37978 37992
+src at 38026 38040
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -3 to ImageMigrationStep 0 0
-src at 37995 38005
+src at 38043 38053
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 3 -4 name ImageMigrationStep 0 0
-src at 38008 38022
+src at 38056 38070
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 0 0 3 -5 requires ImageMigrationStep 0 0
-src at 38025 38047
+src at 38073 38095
 lines 0 1
 temps
 code 06031112
 end
 method i
 cm 0 0 3 -6 operations ImageMigrationStep 0 0
-src at 38050 38076
+src at 38098 38124
 lines 0 1
 temps
 code 06041112
 end
 method i
 cm 1 0 4 0 addLine: ImageMigrationStep 0 8
-src at 38170 38357
+src at 38218 38405
 lines 0 2 16 3 47 4
 temps tokens
 code 05000f0000150e00001101140f00010d050004011c020104031a04061524000603142600060405000f05000f06010d0005000f05000f07010d12
@@ -99325,7 +99515,7 @@ sym checkLine:
 end
 method i
 cm 1 2 6 0 checkLine: ImageMigrationStep 0 10
-src at 38360 39146
+src at 38408 39194
 lines 0 3 5 4 15 5
 temps t shapes ok
 code 040009010d050117010f020109020d050215180001142e0007030f04000405070605000f07010f08010f090111010d12
@@ -99443,7 +99633,7 @@ sym signal:
 end
 method i
 cm 0 1 5 0 text ImageMigrationStep 0 15
-src at 39197 39483
+src at 39245 39531
 lines 0 3 15 4 42 5 67 6 73 7 86 8
 temps s
 code 0700070104020f03010f040109000d05000e04050f06010d0e06000f07010d0e0f08000d06010f07010d06020f09001536000114420005000e0f08000d06020f06010d05000f0a000d060306040f0b01170c0f0d010d05000f0e001112
@@ -99475,7 +99665,7 @@ sym contents
 end
 method i
 cm 0 0 4 0 digest ImageMigrationStep 0 3
-src at 39486 39527
+src at 39534 39575
 lines 0 1
 temps
 code 0700000f01000f02011112
@@ -99485,7 +99675,7 @@ sym hexDigestOf:
 end
 method i
 cm 1 0 5 0 printOn: ImageMigrationStep 0 6
-src at 39530 39649
+src at 39578 39697
 lines 0 1
 temps aStream
 code 05000e04000f01010d0e06000f02010d0e04030f01010d0e06010f02010d04040f05010d12
@@ -99498,7 +99688,7 @@ sym nextPut:
 end
 method i
 cm 1 1 5 0 failuresOn: ImageMigrationStep 0 11
-src at 39739 40054
+src at 39787 40102
 lines 0 3 8 4 57 5 65 6
 temps anEditor out
 code 07000f010009010d05000f020006001a0306151900011438000501040405000f02000f05000f060104070f060106000f05000f06010f08010d060317090f0a010d05011112
@@ -99532,7 +99722,7 @@ sym do:
 end
 method i
 cm 2 1 6 0 require:on: ImageMigrationStep 0 35
-src at 40057 40898
+src at 40105 40946
 lines 0 2 15 3 49 4 81 5 96 6 131 7 166 8 174 9 235 10 266 11 329 12
 temps t e c
 code 050004001c010104021a030615ac000501050004041c01010f0501152200011430000406050004041c01010f070111010d05001c080004091a0a05154d00050004091c0101040b1a0306144e000315a4000501050004041c01010f0c0109020d050105020f0d010f0e000500040f05001c08000f10020f0e001a03061583000114a100050004041c010104110f0701050105020f0d010f0e000f12000f0701110114a500010d01110114ad00010d050004001c010104131a030615e9000501050004091c01010f14010f150015d3000114e4000416050004091c01010f070104170f0701110114ea00010d050004001c010104181a03061508011719071a171b0f1c021101140901010d050004001c0101041d1a03061547010501050004041c01010f1e01041f1a03061541010420050004041c01010f070104210f0701144201011101144801010d04221112
@@ -99591,7 +99781,7 @@ str 756e6b6e6f776e20707265636f6e646974696f6e
 end
 method i
 cm 1 0 5 0 applyTo: ImageMigrationStep 0 3
-src at 41103 41176
+src at 41151 41224
 lines 0 1
 temps anEditor
 code 00050007000f01000f02021112
@@ -99601,7 +99791,7 @@ sym applyTo:hostClasses:
 end
 method i
 cm 2 1 6 0 applyTo:hostClasses: ImageMigrationStep 0 22
-src at 41179 41676
+src at 41227 41724
 lines 0 3 9 4 68 5 76 6 84 7 148 8
 temps anEditor aDictionary f
 code 0005000f000109020d05020f01001515000114430007020f0300040406000f05000f060104070f060106010f05000f060104080f060105020f09000f06010f0a0111010d0604170b0f0c010d050006010f0d010d0500040e06000f05000f0601040f0f060106010f05000f060104100f0601000f11000f060106020f12001586000413148d00041406020f06010f06010f15010d05001112
@@ -99637,7 +99827,7 @@ sym noteStep:
 end
 method i
 cm 3 1 7 0 apply:to:hostClasses: ImageMigrationStep 0 59
-src at 41679 43604
+src at 41727 43652
 lines 0 3 25 4 61 5 140 6 176 7 219 8 247 9 262 10 315 11 351 12 380 13 426 14 462 15 492 16 521 17 543 18 566 19 605 20 644 21 690 22 736 23
 temps t e aDictionary op
 code 050004001c010104020f0301050004041c01010f030109030d050304051a0606153b000501050004071c0101050004081c01010f09021101143c00010d0503040a1a0606158a000501050004081c0101050004071c010105001c0b00040c1a0d051573000500040e1c0101040f1a0606147400031581000500040c1c0101148200010f10031101148b00010d050304111a060615ae000501050004081c0101050004071c01010f1202110114af00010d050304131a060615d9000501050004081c01010500040e1c0101050004071c01010f1403110114da00010d050304151a06061504010501050004071c01010502050004071c010117160f17020f18021101140501010d050304191a06061539010501071a050004081c01010f1b01071a0500040e1c01010f1b01050004071c01010f1c031101143a01010d0503041d1a0606155d010501050004071c0101050004081c01010f1e021101145e01010d0503041f1a0606157a010501050004071c01010f20011101147b01010d050304211a060615a8010501050004071c0101071a050004081c01010f1b0105010f22010f2302110114a901010d050304241a060615cc010501050004081c0101050004071c01010f2502110114cd01010d050304261a060615ea010501050004071c0101010f2702110114eb01010d050304281a06061507020501050004071c01010f29011101140802010d0503042a1a0606151d0205010f2b001101141e02010d0503042c1a06061534020501010f2d011101143502010d0503042e1a0606155b020501050004081c01010f2f00050004071c01010f30021101145c02010d050304311a06061582020501050004081c01010f2f00050004071c01010f32021101148302010d050304331a060615b0020501050004081c01010f2f00050004071c01010500040e1c01010f3403110114b102010d050304351a060615de020501050004081c01010f2f00050004071c01010500040e1c01010f3603110114df02010d07370f3800043905030f03010f3a011112
@@ -99720,7 +99910,7 @@ class define ImageChangelog Object 829 -
 ivars steps hostClasses
 method c
 cm 0 0 4 0 new ImageChangelog 1 4
-src at 43994 44048
+src at 44042 44096
 lines 0 1
 temps
 code 000f000007010f02000f03011112
@@ -99731,7 +99921,7 @@ sym setSteps:
 end
 method c
 cm 1 2 4 0 fromText: ImageChangelog 1 4
-src at 44075 44726
+src at 44123 44774
 lines 0 3 7 4 12 14 18 15
 temps aString log step
 code 000f000009010d05000f010017020f03010d05011112
@@ -99769,7 +99959,7 @@ sym do:
 end
 method c
 cm 1 0 5 0 read: ImageChangelog 1 4
-src at 44753 44814
+src at 44801 44862
 lines 0 1
 temps aPath
 code 0007000f010005000f02010f03011112
@@ -99780,7 +99970,7 @@ sym fromText:
 end
 method c
 cm 1 7 8 0 tokens: ImageChangelog 1 31
-src at 45018 45992
+src at 45066 46040
 lines 0 3 26 4 36 5 46 6 54 7 66 9 123 10 133 12 158 13 225 14 273 15 305 16 328 18 333 19 378 20 402 21 412 22
 temps aLine out i s n c j w
 code 07000f010009010d040209020d050009030d05031c030009040d050205041a0404159a01050305021c050109050d05050f0600154200050204021a07000902149601050504081a0906156e00050205041a0a02156a000503050204021a07001c050104081a0906146b0003146f000315790005011101147a00010d0505040b1a0906154801070c070d040e0f0f010f100109070d050204021a070009060d050605041a040415dd00050305061c0501040b1a110716d900050605041a0a0215d5000503050604021a07001c0501040b1a090614d6000314da000214de0003150f010507050305061c05010f12010d0506050305061c0501040b1a0906150401041314060104021a070009060d149e00010d050605041a1403152f0107150f0100041605000f17010f18011101143001010d050105070f19000f1a010d050604021a07000902149601050209060d050605041a0404156701050305061c05010f06000f1b0014680103157801050604021a070009060d144d01010d05010005030502050604021a1c010f1d020f1e010f1a010d050609020d141a00010d05011112
@@ -99818,7 +100008,7 @@ sym wordValue:
 end
 method c
 cm 1 0 6 0 wordValue: ImageChangelog 1 22
-src at 46019 46507
+src at 46067 46555
 lines 0 2 54 3 108 4 164 5 234 6 250 7
 temps w
 code 050004001a0106151000011101141100010d050004021a0106152200021101142300010d050004031a0106153400031101143500010d05001c040004051a0603155200050004051c070104081a010614530003156a000500040905001c04000f0a020f0b001101146b00010d05001c040004051a0603158800050004051c0701040c1a01061489000315a200070d0500040905001c04000f0a020f0e01110114a300010d0500170f0f100116e60005001c040004051a060315e200050004051c070104111a010615de000500040905001c04000f0a0217120f100114df000314e3000314e7000215f8000713050004140f1502110114f900010d05001112
@@ -99861,7 +100051,7 @@ sym readFrom:radix:
 end
 method c
 cm 1 1 5 0 lineText: ImageChangelog 1 8
-src at 46576 46751
+src at 46624 46799
 lines 0 3 15 4 23 5
 temps t s
 code 0700070104020f03010f040109010d050017050f06010d05010f07001112
@@ -99887,7 +100077,7 @@ sym contents
 end
 method c
 cm 1 0 4 0 tokenText: ImageChangelog 1 14
-src at 46859 47204
+src at 46907 47252
 lines 0 2 27 3 105 4 118 5
 temps x
 code 050007000f0101151700050007020f01010f03001418000315740005000f0400156500050017050f06011561000005000f070105001a0806155d000005000f070107020f01010f0300155900050004090f0a010f0300145a0003145e000314620003146600031570000500110114710001147500010d070b05000f0c010f0d001112
@@ -99918,7 +100108,7 @@ sym printString
 end
 method i
 cm 1 0 3 0 setSteps: ImageChangelog 0 2
-src at 47207 47284
+src at 47255 47332
 lines 0 1
 temps aCollection
 code 05000a000d07000f01000a010d12
@@ -99927,14 +100117,14 @@ sym new
 end
 method i
 cm 1 0 3 -1001 hostClasses: ImageChangelog 0 0
-src at 47454 47509
+src at 47502 47557
 lines 0 1
 temps aDictionary
 code 05000a010d12
 end
 method i
 cm 1 0 5 0 hostClass: ImageChangelog 0 3
-src at 47512 47582
+src at 47560 47630
 lines 0 1
 temps aClass
 code 060105000f00000f010005001c02020d12
@@ -99944,14 +100134,14 @@ sym at:put:
 end
 method i
 cm 0 0 3 -2 steps ImageChangelog 0 0
-src at 47585 47601
+src at 47633 47649
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 1 0 5 0 add: ImageChangelog 0 14
-src at 47604 47878
+src at 47652 47926
 lines 0 2 31 3 94 4
 temps aStep
 code 06000f0000151b0006000f01000f020005000f03001a0407141c0003155c0007050f0600040705000f03000f08000f0901040a0f090105000f02000f08000f0901040b0f090106000f01000f02000f08000f09010f0c011101145d00010d060005000f0d010d12
@@ -99972,7 +100162,7 @@ sym add:
 end
 method i
 cm 0 0 5 0 text ImageChangelog 0 3
-src at 47881 47934
+src at 47929 47982
 lines 0 1
 temps
 code 0600040017010f02021112
@@ -99990,7 +100180,7 @@ sym inject:into:
 end
 method i
 cm 1 1 5 0 stepsFrom: ImageChangelog 0 19
-src at 48018 48363
+src at 48066 48411
 lines 0 3 20 4 30 5 67 6 92 7
 temps aVersion i
 code 040006001c01000f0201170317040f050209010d050104061a0706155a0006000f0800153600050006000f09000f0a001a070614370003154100040b1101144200010d070c0f0d00040e05000f0f000f10010f11011101145b00010d0600050106001c01000f12021112
@@ -100032,7 +100222,7 @@ sym copyFrom:to:
 end
 method i
 cm 2 3 6 0 migrate:to: ImageChangelog 0 26
-src at 48489 49645
+src at 48537 49693
 lines 0 3 40 6 56 7 78 8 113 9 126 10 128 17 134 18 142 19
 temps srcPath dstPath todo cur parts
 code 07000f010005010f020115260007030f0400040505010f060104070f06010f08011101142700010d0709070a05000f0b010f0c010f0d000d00070e070a05000f0b010f0c010f0f000f100109020d05020f1100156f0007120f0400041305000f060104140f06010f08011101147000010d050009030d07150f040009040d050217160f17010d050417180f19010d05021112
@@ -100095,7 +100285,7 @@ end
 sym do:
 end
 endclass
-file 88-imagezrecompile.st 28220 125059473
+file 88-imagezrecompile.st 28217 345682919
 class define ImageBinding Object 14 -
 ivars address key
 method c
@@ -100737,11 +100927,13 @@ sym at:
 sym indexOf:
 end
 method i
-cm 0 0 4 0 codeIsCurrent ImageEditor 0 6
-src at 11850 11937
+cm 0 0 5 0 codeIsCurrent ImageEditor 0 5
+src at 11850 11934
 lines 0 1
 temps
-code 062317000f01010f020007030f04000f02001a05061112
+code 07000f0100062317020f03010f04011112
+global ImageContract
+sym current
 block
 cm 0 0 3 0 . ImageEditor 0 0
 src -
@@ -100750,14 +100942,11 @@ temps
 code 060513
 end
 sym ifNil:
-sym text
-global ImageContract
-sym current
-sym =
+sym accepts:
 end
 method i
 cm 2 7 9 0 moveActivation:pair: ImageEditor 0 58
-src at 12040 13984
+src at 12037 13981
 lines 0 3 9 4 51 5 69 6 91 7 108 8 136 9 158 10 186 12 208 13 231 16 246 17 267 18 287 19 317 20 333 22 341 23 369 24 403 25 456 26 473 27 483 28
 temps a p ctx nt0 nt1 words sp pc fixed
 code 0004000f010109020d0005000f020105021a0306151b00011432000000040404050f06020500050104071c08010f090311010d0605040a0f0b01040c1c08011c0d0009080d070e0000040f04100f060205000f11020f120109070d0501040c1c0801050717130f140209070d00050104151c08010f160109030d00050104071c08010f160109040d070e0000041704180f060205000f11020f120109060d050104191c0801041a050304151a1b010f1c010f1d001a030615e7000000041e041f0f06020500050104071c08010f09030d0000042004210f060205000005070f22010f090314ee010005000f23010f1d000f240009050d050500042504260f0602050104071c08011c27020d050500042804290f06020005070f22011c27020d050500042a042b0f060200050605031a1b0105041a2c000f22011c27020d0505041505080f2d02041505040f1c01172e0f2f010f30010505050805031a2c0004151a2c0005051c0d000f2d020f300109050d05051c0d00050805041a2c00000431050104071c08010f32021a2c001a330215c60105050415050805041a2c00000434050104071c08010f32021a2c0005051c0d001a1b010f1c0117350f2f010f3001090514c701010d0005000f360105051c0d001a030615e301050517370f380114ee0100050005050f1d000f39020d12
@@ -100864,7 +101053,7 @@ sym move:fields:
 end
 method i
 cm 2 0 6 0 methodValue:of: ImageEditor 0 3
-src at 13987 14078
+src at 13984 14075
 lines 0 1
 temps aName m
 code 070000050005010f01020f02011112
@@ -100874,7 +101063,7 @@ sym smallIntegerValue:
 end
 method i
 cm 1 0 6 0 temporariesOf: ImageEditor 0 4
-src at 14081 14177
+src at 14078 14174
 lines 0 1
 temps m
 code 00040005000f010200040205000f01021a03001112
@@ -100885,7 +101074,7 @@ sym +
 end
 method i
 cm 1 7 13 0 instructionsOf: ImageEditor 0 33
-src at 14225 15090
+src at 14222 15087
 lines 0 3 5 4 20 5 28 6 33 7 46 8 59 9 71 10 116 11 126 13 128 15 138 13 171 14 226 15 261 16 276 17
 temps m bytes out k names op len name
 code 000f00000d0000040105000f02020f030109010d07040f050009020d040609030d050305011c07001a0804151201050105031c09010f0a0009050d06210505170b0f0c0209060d050305061a0d0004061a0e0105011c07001a0f031572000004100005000f11010f12010f13011101147300010d062205051c090109070d0502071404150f16010e0406050304061a0e010f17020d0e041805070f17020d0e0415041905070f1a0115e200071404060f16010e04060501050304061a0d001c09010f0a000501050304181a0d001c09010f0a00041b1a1c081a0d000f17020d14fd00050304061a0d00050305061a0d0004061a0e010f1d01171e0f1f010f17020d0f20010d050305061a0d0009030d142100010d05021112
@@ -100948,7 +101137,7 @@ sym add:
 end
 method i
 cm 2 6 6 0 slotMapFrom:to: ImageEditor 0 19
-src at 15243 15847
+src at 15240 15844
 lines 0 3 18 4 48 5 66 6 140 7 177 9 241 10
 temps a b na nb ta tb i
 code 0005000f000109020d0005010f000109030d00040105000f020200040305010f02021a0406152c0001142f000111010d0005000f050109040d0005010f050109050d05041c060005021a040615840005051c060005031a040615800005040f07001c060005021a0406157c0005050f07001c060005031a0406147d00031481000314850003158c000114ab00050205031a040615a8000408050204091a0a010f0b010f0c0014a9000111010d040909060d00040d05000f020209070d050605071a0e0415ef00050405061c0f01050505061c0f011a040615de000114e1000111010d050604091a100009060d14bc00010d050417110f12011112
@@ -100983,7 +101172,7 @@ sym collect:
 end
 method i
 cm 1 1 5 0 tempNamesOf: ImageEditor 0 7
-src at 15850 16015
+src at 15847 16012
 lines 0 3 11 4 30 5
 temps m t
 code 00040005000f010209010d050106121a0206151c0004031101141d00010d0005010f040117050f06011112
@@ -101004,7 +101193,7 @@ sym collect:
 end
 method i
 cm 3 8 11 0 align:with:into: ImageEditor 0 38
-src at 16093 17363
+src at 16090 17360
 lines 0 3 18 4 42 5 53 6 69 7 87 9 138 10 154 11 162 12 170 13 201 14 232 15 245 16 263 17 304 18 349 19 385 20 434 21
 temps a b pairs ia ib slots pcs ixa ixb i
 code 0005000f000109030d0005010f000109040d05031c010005041c01001a0206152600011429000111010d00050005010f030209050d05050f0400154300011101144400010d050504050f0601155500011101145600010d0505040705051c010004081a09010f0a010f0b001a0206167e000503170c0f0d010f0e00147f0002158600011489000111010d070f0f100009070d070f0f100009080d050317110f12010d050417130f12010d05070000041405000f15020f16011c010005031c010004081a17001c18020d05080000041905010f15020f16011c010005041c010004081a17001c18020d070f0f100009060d040809090d05031c0100090a0d0509050a1a1a04155b0100050305091c1b010500050405091c1b01050105050507050805020f1c08152c0101142f010111010d0506050305091c1b0104081c1b01050405091c1b0104081c1b011c18020d050904081a170009090d14fd00010d05060000041d05000f15020f16011c01000000041e05010f15020f16011c01001c18020d0502071f04200f21010e040805000f22020d0e042305010f22020d0e042405060f22020d0e042005050f22020d0f25010d05021112
@@ -101077,7 +101266,7 @@ sym add:
 end
 method i
 cm 8 4 7 0 instruction:of:matches:of:slots:jumps:and:into: ImageEditor 0 23
-src at 17366 18388
+src at 17363 18385
 lines 0 3 30 4 35 5 91 6 126 7 136 8 185 9 195 10 233 11 293 12 303 13 337 14
 temps x a y b slots ixa ixb pairs na oa ob sends
 code 050004001c010109080d050004021c010109090d050204021c0101090a0d0403090b0d0508050204001c01011a0406164f00050b05080f0501154b00050b050204001c01010f0501144c00031450000215570001145a000311010d040605080f0501157c000005090f07000501050a0f070005030f08041101147d00010d040905080f050115b700050904001c0101050a04001c01011a040615b1000005090f07000501050a0f070005030f080414b20003110114b800010d0508040a1a040615e700000005090f070005010f0b0200050a0f070005030f0b0205070f0c030f0d00110114e800010d040e05080f050115230105090f070005041c0f001a1002151d01050405090f070004111a12001c0101050a0f07001a0406141e01031101142401010d041305080f0501154f01050505090f070017140f15020506050a0f070017160f15021a04061101145001010d0509050a1a04061112
@@ -101135,7 +101324,7 @@ end
 end
 method i
 cm 2 0 7 0 literalAt:of: ImageEditor 0 5
-src at 18391 18473
+src at 18388 18470
 lines 0 1
 temps i m
 code 00050004001a010000040205010f03020f04021112
@@ -101147,7 +101336,7 @@ sym field:of:
 end
 method i
 cm 4 0 7 0 literal:of:equals:of: ImageEditor 0 4
-src at 18476 18611
+src at 18473 18608
 lines 0 1
 temps i a j b
 code 0000050005010f000200050205030f000204010f02030f03001112
@@ -101158,7 +101347,7 @@ sym isNil
 end
 method i
 cm 2 2 7 0 recompileClass:translator: ImageEditor 0 14
-src at 18800 19428
+src at 18797 19425
 lines 0 3 9 4 14 5 43 11 49 12 64 13
 temps aName aTranslatorOrNil c n
 code 0005000f000109020d040109030d070204030f04010e040505020f06020d0e04030005020f07010f06020d17080f09010d00040a05000f0b000f0c010f0d010d05031112
@@ -101209,7 +101398,7 @@ sym noteStep:
 end
 method i
 cm 0 0 4 0 translateCode ImageEditor 0 3
-src at 19635 19697
+src at 19632 19694
 lines 0 1
 temps
 code 0007000f01000f02011112
@@ -101219,7 +101408,7 @@ sym translateCodeTo:
 end
 method i
 cm 1 2 5 0 translateCodeTo: ImageEditor 0 16
-src at 19700 20095
+src at 19697 20092
 lines 0 3 12 4 17 5 34 6 48 7 56 8 90 9
 temps aContract tr ms
 code 0700060505000f010209010d05000a230d05010f020015200004031101142100010d00070406190f05010f060109020d050217070f08010d00040906050f0a000f0b000f0c01040d0f0c0105000f0a000f0b000f0c010f0e010d05021c0f001112
@@ -101249,7 +101438,7 @@ sym size
 end
 method i
 cm 2 1 5 0 differenceBetween:and: ImageEditor 0 11
-src at 20200 20773
+src at 20197 20770
 lines 0 3 15 4 52 5 54 10 60 11
 temps a b names
 code 060504000f010104021c030109020d0005000f040104051c06010005010f040104051c06011a0706152f0001143300040811010d050217090f0a010d011112
@@ -101286,7 +101475,7 @@ sym doWithIndex:
 end
 method i
 cm 3 3 7 0 differenceOfValue:and:depth: ImageEditor 0 32
-src at 20776 21870
+src at 20773 21867
 lines 0 3 18 4 70 5 89 6 98 7 148 8 194 9 224 10 266 11 320 12 361 13 380 14 428 15
 temps x y k cx i
 code 050005011a0006151000011101141100010d0005000f01011524000005010f010114250003152c0001144500040205000f03000f040104050f040105010f03000f040111010d050204061a070315570004081101145800010d0005000f090109030d05030005010f09011a000615740001149300040a0005030f0b010f0401040c0f0401000005010f09010f0b010f040111010d0005000f0d01040e1c0f010005010f0d01040e1c0f011a000615b4000114c10004100005030f0b010f040111010d050306191a000615de0000050005010f110217120f1301110114df00010d050306161a000616f4000503061b1a000614f5000215080104140005030f0b010f04011101140901010d0005000f150104161a0006153e010005000f17010005010f17011a0006152e010114390104180005030f0b010f04011101143f01010d0005000f19010005010f19011a000615560101146301041a0005030f0b010f040111010d041609040d0005000f190109050d050405051a1b0415aa010000050405000f1c0200050405010f1c02050204161a1d000f1e03171f0f13010d050404161a1d0009040d147201010d011112
@@ -101346,7 +101535,7 @@ class define ImageBytecodeTranslator Object 393 -
 ivars from to opMap lengths names primMap upgradeQuick downgradeQuick toOps quick
 method c
 cm 1 0 5 0 from: ImageBytecodeTranslator 1 4
-src at 22705 22783
+src at 22702 22780
 lines 0 1
 temps oldContract
 code 000f0000050007010f02000f03021112
@@ -101357,7 +101546,7 @@ sym setFrom:to:
 end
 method c
 cm 2 0 5 0 from:to: ImageBytecodeTranslator 1 2
-src at 22819 22903
+src at 22816 22900
 lines 0 1
 temps oldContract newContract
 code 000f0000050005010f01021112
@@ -101366,7 +101555,7 @@ sym setFrom:to:
 end
 method i
 cm 2 1 4 0 setFrom:to: ImageBytecodeTranslator 0 24
-src at 22906 24830
+src at 22903 24827
 lines 0 3 10 4 18 5 31 7 61 8 69 9 77 10 107 11 114 19 120 20 128 21 135 25 141 26 171 27
 temps a b newOps
 code 05000a000d05010a010d07000f010009020d060104020f030117040f05010d070604070f08010a020d070604070f08010a030d070604070f08010a040d07000f01000a080d050217090f0a010d0601040b0f03010f0c00155e00011468000601040d0f03010f0e000a090d0600040f0f030117100f05010d07000f01000a050d060004110f030117120f05010d060004130f03010f0c0015a700060104140f03010f150014a800030a060d060004160f03010f150015c500060104170f03010f0c0014c600030a070d12
@@ -101508,7 +101697,7 @@ str 717569636b
 end
 method i
 cm 0 0 4 0 isIdentity ImageBytecodeTranslator 0 2
-src at 24833 24868
+src at 24830 24865
 lines 0 1
 temps
 code 06000f000006010f00001a01061112
@@ -101517,7 +101706,7 @@ sym =
 end
 method i
 cm 2 0 4 0 translate:in: ImageBytecodeTranslator 0 3
-src at 24949 25050
+src at 24946 25047
 lines 0 2
 temps m anEditor
 code 050105000f000117010f02010d12
@@ -101534,7 +101723,7 @@ sym do:
 end
 method i
 cm 2 10 8 0 translateOne:in: ImageBytecodeTranslator 0 46
-src at 25139 26463
+src at 25136 26460
 lines 0 3 12 4 22 5 30 6 50 7 55 8 68 9 86 10 96 11 146 12 156 13 208 14 242 15 257 16 281 17 298 18 303 19 313 20 325 21 379 22 407 23 434 24 462 25
 temps m e b bytes old k p q isMethod op n len
 code 0501040005000f010209020d050105020f020109040d05040f030009030d0501040405000f010205010f05001a060709080d040709050d050505031c08001a090415ff00050305051c0a010f0b0004071a0c0009090d060305091c0a01090b0d050b0f0d001590000501040e050904071a0f010f10000f110104120f1101050105000f13010f11010f14011101149100010d060205091c0a01090a0d050a0f0d0015ce0005010415060405091c0a010f110104160f1101050105000f13010f110104170f11010f1401110114cf00010d050a050904071a0f011a180615e3000114f100050305050719050a0f1a011c1b020d0505050b1a0c0009050d143700010d050305041a1806150f01011418010501050205030f1c020d071d0501041e05000f01020f1f0109060d050609070d050604201a21031579010605050617220f230209070d05070f0d001575010501042405060f10000f110104250f1101050105000f13010f110104260f11010f1401110114760101147a01010d050604201a18061593010606158f010508149001031494010315b001000503071d0501042705000f01020f1f010f2802090714b101010d050604201a290215c101060714c2010315cc010420090714cd01010d050705061a180615dc010114f10105010501042a0f2b010500050105070f2c010f2d030d12
@@ -101593,7 +101782,7 @@ sym at:of:put:
 end
 method i
 cm 1 0 4 0 opcode: ImageBytecodeTranslator 0 1
-src at 26466 26500
+src at 26463 26497
 lines 0 1
 temps aName
 code 060805001c00011112
@@ -101601,7 +101790,7 @@ sym at:
 end
 method i
 cm 2 5 6 0 quickKindOf:nargs: ImageBytecodeTranslator 0 36
-src at 26607 27808
+src at 26604 27805
 lines 0 3 5 4 13 5 26 6 54 7 82 8 113 9 162 10 230 11 280 12 311 13 370 14 428 15 496 16 526 17
 temps bytes n q op0 op1 op2 size
 code 060909020d05001c000009060d050004011c02010f030009030d050604011a0403153100050004051c02010f0300143300040609040d050604051a0403154d00050004071c02010f0300144f00040609050d05030004080f09011a0a06156f00050204071c02010f0b001101147000010d050300040c0f09011a0a06158d00050400040d0f09011a0a06148e000315a000050204071c02010f0b00110114a100010d0501040e1a0a0615cc00050300040f0f09011a0a0615c80005050004100f09011a0a0614c9000314cd000315e400050204111c02010f0b0005041a1201110114e500010d05030004130f09011a140515140105030004150f09011a160415100105040004170f09011a0a061411010314150103153501050204181c02010f0b0005030004190f09011a12011a12011101143601010d050300041a0f09011a0a06155301050500041b0f09011a0a0614540103157001050204181c02010f0b00040705041a1c001a12011101147101010d050104011a0a0615ec010506041d1a140515e801050300041e0f09011a0a0615e4010504040e1a0a0615e001050500041f0f09011a0a0615dc01050004111c02010f03000004200f09011a0a0615d8010500041d1c02010f03000004210f09011a0a0614d9010314dd010314e1010314e5010314e9010314ed0103150c02050204221c02010f0b00050004231c02010f03001a12011101140d02010d040e1112
@@ -108032,7 +108221,7 @@ int 2
 sym say:
 end
 endclass
-file 88-imagezzbuild.st 23052 106268410
+file 88-imagezzbuild.st 25927 88327555
 class define RecipeBuildError Error 8 -
 endclass
 class define RecipeBuildStep Object 10 -
@@ -108268,11 +108457,11 @@ end
 sym contents
 end
 method i
-cm 0 1 6 0 build RecipeBuilder 0 33
-src at 3078 4420
-lines 0 3 5 4 16 5 32 6 43 7 59 8 85 9 115 10 126 11 136 12 165 13 175 14 204 15 206 16 212 17 223 18 242 19 247 20 255 21 263 22
+cm 0 1 6 0 build RecipeBuilder 0 37
+src at 3078 5169
+lines 0 3 5 4 16 5 32 6 43 7 59 8 62 11 84 12 110 13 140 14 151 15 156 21 162 22 172 23 201 24 211 25 240 26 242 27 248 28 259 29 278 30 283 31 291 32 299 33
 temps units
-code 04000a060d00040117020f030209000d05000f0400151e00001101141f00010d00040517060f03020a020d06020f0400153900001101143a00010d0004071708020f09030f0400155300000f0a001101145400010d00040b040c06000f0d000f0e000f0f0104100f0f010f11020f0400157c00000f0a001101147d00010d060004120f130115a30000041404150f11020f0400159f00000f0a00110114a0000114a400010d060004160f130115ca0000041704180f11020f040015c600000f0a00110114c7000114cb00010d060217190f1a010d00041b041c0f11020a050d06050f040015f000000f0a00110114f100010d000f0a000d00041d171e0f0302171f0f20010a060d001112
+code 04000a060d00040117020f030209000d05000f0400151e00001101141f00010d00040517060f03020a020d06020f0400153900001101143a00010d00040717080f03020f0400155200000f09001101145300010d00040a170b020f0c030f0400156c00000f09001101146d00010d00040d040e06000f0f000f10000f110104120f11010f13020f0400159500000f09001101149600010d06000f140017150f16010d060004170f180115c700000419041a0f13020f040015c300000f0900110114c4000114c800010d0600041b0f180115ee0000041c041d0f13020f040015ea00000f0900110114eb000114ef00010d0602171e0f16010d00041f04200f13020a050d06050f0400151401000f09001101141501010d000f09000d00042117220f030217230f24010a060d001112
 array 0
 str 70617175657473
 block
@@ -108307,11 +108496,26 @@ sym ->
 end
 sym collect:
 end
+str 657874656e73696f6e732028636f6e7472617429
+block
+cm 0 1 4 0 . RecipeBuilder 0 6
+src -
+lines 0 9 12 10 35 11
+temps p
+code 001c000006000f010109000d05000f020015180001142200070305000f04000f05010d0213
+sym class
+sym extensionProblemsOf:
+sym isEmpty
+global RecipeBuildError
+sym first
+sym signal:
+end
+sym finish
 str 67656ec3a87365
 block
 cm 0 0 5 0 . RecipeBuilder 0 3
 src -
-lines 0 8
+lines 0 12
 temps
 code 0700080100000f01000f02020a030d0213
 global World
@@ -108319,7 +108523,6 @@ sym childHeapSize
 sym bootFrom:size:
 end
 sym run:do:heap:
-sym finish
 str 72656365747465
 str 28496d616765526563697065206e6f7465426f6f74546578743a20
 sym recipeLine
@@ -108327,6 +108530,46 @@ sym quotedLiteral
 sym ,
 str 29207072696e74537472696e67
 sym run:eval:
+sym extensions
+block
+cm 1 2 6 0 . RecipeBuilder 0 22
+src -
+lines 0 16 22 17 43 18 54 19 89 20 114 21
+temps e names c
+code 0500040005001c01000f0202040317040f050209010d040605000f07000f08000f0901040a0f090109020d00040b05000f07000f0901040c05020f0901040d0f090105010f0e000f0901040f0f090105020f090104100f090105000f11000f0e000f090104120f09010f13020f1400157c00000f15001b1301147d000113
+int 2
+sym size
+sym copyFrom:to:
+str 
+block
+cm 2 0 4 0 . RecipeBuilder 0 3
+src -
+lines 0 16
+temps x n
+code 05000f0000150d000501141900050004010f020105010f020113
+sym isEmpty
+str 20
+sym ,
+end
+sym inject:into:
+str 28536d616c6c74616c6b2061743a20
+sym first
+sym printString
+sym ,
+str 29
+str 657874656e73696f6e20
+str 5b
+str 20696e7374616e63655661726961626c654e616d65733a20
+sym quotedLiteral
+str 2e2028
+str 20616c6c496e73745661724e616d657320696e636c756465733a20
+sym last
+str 2920696646616c73653a205b73656c66206572726f723a2027657874656e73696f6e206e6f6e206661697465275d2e20536d616c6c74616c6b20676341744f6e63652e20747275655d2076616c7565207072696e74537472696e67
+sym run:eval:
+sym isNil
+sym finish
+end
+sym do:
 sym recompileKernel
 sym includesStep:
 str 7265636f6d70696c654b65726e656c
@@ -108337,7 +108580,7 @@ str 506c6174666f726d207761726d557042696e617279496d6167652e2074727565207072696e74
 block
 cm 1 0 6 0 . RecipeBuilder 0 7
 src -
-lines 0 16
+lines 0 27
 temps a
 code 00040005000f01000f02011703020f04030f0500152100000f06001b13011422000113
 str 6669636869657220
@@ -108346,7 +108589,7 @@ sym ,
 block
 cm 0 0 4 0 . RecipeBuilder 0 2
 src -
-lines 0 16
+lines 0 27
 temps
 code 06030801000f00000f01010d0213
 sym value
@@ -108356,14 +108599,13 @@ sym run:do:heap:
 sym isNil
 sym finish
 end
-sym do:
 str c3a963726974757265
 str 496d61676557726974657220736e617073686f7420636f6e74656e7473
 str 76c3a972696669636174696f6e
 block
 cm 0 0 6 0 . RecipeBuilder 0 7
 src -
-lines 0 20
+lines 0 31
 temps
 code 07000701070206050f03010f04010f04010f05000f060013
 global ImageVerifier
@@ -108377,7 +108619,7 @@ end
 block
 cm 0 0 3 0 . RecipeBuilder 0 1
 src -
-lines 0 21
+lines 0 32
 temps
 code 040013
 array 1
@@ -108387,7 +108629,7 @@ sym ifNil:
 end
 method i
 cm 0 1 6 0 units RecipeBuilder 0 13
-src at 4574 4779
+src at 5323 5528
 lines 0 3 17 4 60 5
 temps r
 code 001c0000060007010f02000f030209000d050004041c05010f060015220001143b0006040f07000408050004041c05010f0901040a0f09010f0b010d0500040c1c05011112
@@ -108406,8 +108648,137 @@ sym setName:
 int 1
 end
 method c
+cm 1 3 5 0 extensionProblemsOf: RecipeBuilder 1 14
+src at 6200 7764
+lines 0 3 20 4 31 5 39 6 58 7 63 25 69 26
+temps aRecipe names r units
+code 05000f00000f010015120004021101141300010d07030f04000f050009010d07060f070009020d00050007080f04000f0902040a1c0b0109030d05000f0000170c0f0d010d05021112
+sym extensions
+sym isEmpty
+array 0
+global ImageContract
+sym current
+sym runtimeClassNames
+global OrderedCollection
+sym new
+global KernelPackages
+sym unitsFor:in:
+int 1
+sym at:
+block
+cm 1 4 7 0 . RecipeBuilder 1 46
+src -
+lines 0 8 18 9 33 10 61 11 74 12 114 14 132 15 170 16 178 17 202 18 210 22 239 23 274 19 284 20 308 24 320 25
+temps e c fixed p key
+code 040005000f01000f020104030f020109030d070405000f010017050f060209010d05010f070015310005010f08001432000315390001143c000109010d05010f0900154a00040a146f00070b040c0f0d010e040c05010f0e020d05010f0f000f10000f020117110f120117130f140109020d041505000f01000f020104160f020109040d05010f070015a60005020f170015a20008010317180f19010f1a0014a3000314a7000315b00001090114b100010d05010f090015ca000801020503041b0f02010f1c0114450105020f170015120105010f1d000f170015e1000114ee000801020503041e0f02010f1c010d0501041f0f200104211a220615020101140f01080102050304230f02010f1c01143301080102050304240f020105020f1000042517260f27020f020104280f02010f1c010d0500042905001c2a000f2b02172c0f2d0113
+str 657874656e73696f6e20646520
+sym first
+sym ,
+str 203a20
+global Smalltalk
+block
+cm 0 0 3 0 . RecipeBuilder 1 0
+src -
+lines 0 9
+temps
+code 0113
+end
+sym at:ifAbsent:
+sym notNil
+sym isClass
+sym isNil
+array 0
+global Array
+int 1
+sym basicNew:
+sym basicAt:put:
+sym allSubclasses
+sym asArray
+block
+cm 1 0 4 0 . RecipeBuilder 1 3
+src -
+lines 0 12
+temps x
+code 08020105000f00000f01000f020113
+sym name
+sym asString
+sym includes:
+end
+sym select:
+block
+cm 1 0 3 0 . RecipeBuilder 1 2
+src -
+lines 0 12
+temps x
+code 05000f00000f010013
+sym name
+sym asString
+end
+sym collect:
+str 20737562636c6173733a20
+str 205b
+sym isEmpty
+block
+cm 1 0 4 0 . RecipeBuilder 1 6
+src -
+lines 0 15
+temps f
+code 070005000f01010f02000801040f030104041a050313
+global KernelUnit
+sym named:
+sym source
+sym indexOfSubstring:
+int 0
+sym >
+end
+sym anySatisfy:
+sym not
+str 636c6173736520616273656e7465206465206c612072656365747465
+sym add:
+sym subclasses
+str 636c617373652071756920612064657320736f75732d636c6173736573
+int 3
+sym instVarAt:
+int 0
+sym =
+str 666f726d61742064276f6374657473206f75206465206d6f7473
+str 7265667573c3a96520706172206c6520636f6e74726174203a20666f726d6520666978c3a96520706172206c652072756e74696d652028
+str 
+block
+cm 2 0 4 0 . RecipeBuilder 1 3
+src -
+lines 0 20
+temps a n
+code 05000f0000150d000501141900050004010f020105010f020113
+sym isEmpty
+str 20
+sym ,
+end
+sym inject:into:
+str 29
+int 2
+sym size
+sym copyFrom:to:
+block
+cm 1 0 5 0 . RecipeBuilder 1 6
+src -
+lines 0 25
+temps n
+code 0801010f000005000f010115290008020208010304020f030105000f030104040f03010f0501142a000113
+sym allInstVarNames
+sym includes:
+str 7661726961626c6520
+sym ,
+str 2064c3a96ac3a0206cc3a0
+sym add:
+end
+sym do:
+end
+sym do:
+end
+method c
 cm 2 2 10 0 unitsFor:in: RecipeBuilder 1 12
-src at 5003 5251
+src at 7790 8038
 lines 0 3 10 4 51 5 64 6
 temps aRecipe ps need u
 code 050005010f000109030d050304010f0201153100070304040f05010e040605030f07020d0e0404010f07020d1101143200010d050104080f09010f0a0009020d070304040f05010e04060500070304060f05010e040605020f07020d0f0b0105010f00010f07020d0e040405020f07020d1112
@@ -108426,7 +108797,7 @@ sym withPackages:
 end
 method i
 cm 0 0 4 0 childHeapSize RecipeBuilder 0 2
-src at 5458 5562
+src at 8245 8349
 lines 0 1
 temps
 code 060717000f01011112
@@ -108446,14 +108817,14 @@ sym ifNil:
 end
 method i
 cm 1 0 3 -1007 heapSize: RecipeBuilder 0 0
-src at 5635 5664
+src at 8422 8451
 lines 0 1
 temps n
 code 05000a070d12
 end
 method i
 cm 0 0 5 0 finish RecipeBuilder 0 5
-src at 5722 5824
+src at 8509 8611
 lines 0 2 26 3
 temps
 code 06030f0000150c00011419001701070217030f04020d010a030d001112
@@ -108478,7 +108849,7 @@ sym on:do:
 end
 method i
 cm 1 0 4 0 pathOf: RecipeBuilder 0 7
-src at 5827 5950
+src at 8614 8737
 lines 0 2 46 3
 temps aName
 code 06010f000016210005000f0100151d0005000f020004031a0406141e000314220002152c0005001101142d00010d060104050f060105000f06011112
@@ -108492,7 +108863,7 @@ sym ,
 end
 method i
 cm 2 0 6 0 run:do: RecipeBuilder 0 1
-src at 5953 6018
+src at 8740 8805
 lines 0 1
 temps aName aBlock
 code 0005000501030f00031112
@@ -108500,7 +108871,7 @@ sym run:do:heap:
 end
 method i
 cm 3 3 5 0 run:do:heap: RecipeBuilder 0 14
-src at 6021 6431
+src at 8808 9218
 lines 0 3 10 4 18 5 26 6 30 8 38 9 54 10 85 11
 temps aName aBlock aBoolean step t0 r
 code 070005000f010109030d060405030f02010d07030f040009040d1705070617070f080209050d050307030f040005041a09010f0a010d050215430005050f0b00144400031553000503000f0c000f0d01145400010d05051112
@@ -108547,7 +108918,7 @@ sym heapBytes:
 end
 method i
 cm 2 0 6 0 run:eval: RecipeBuilder 0 2
-src at 6568 6872
+src at 9355 9659
 lines 0 2 3 6
 temps aName aString
 code 0005001700020f01031112
@@ -108573,7 +108944,7 @@ sym run:do:heap:
 end
 method i
 cm 0 0 5 0 childHeap RecipeBuilder 0 4
-src at 6875 7077
+src at 9662 9864
 lines 0 3
 temps
 code 1700070117020f03021112
@@ -108602,7 +108973,7 @@ sym on:do:
 end
 method i
 cm 1 0 5 0 writeTo: RecipeBuilder 0 9
-src at 7153 7325
+src at 9940 10112
 lines 0 2 29 3 42 4
 temps aPath
 code 000f0000150b0001141c000701040206000f03000f04010f050111010d070606050f070105000f08010d05001112
@@ -108618,7 +108989,7 @@ sym writeTo:
 end
 method i
 cm 2 0 7 0 snapshotIn:message: RecipeBuilder 0 2
-src at 7422 7521
+src at 10209 10308
 lines 0 1
 temps aStore aText
 code 00050001050104000f01041112
@@ -108627,7 +108998,7 @@ sym snapshotIn:parent:message:meta:
 end
 method i
 cm 4 2 5 0 snapshotIn:parent:message:meta: RecipeBuilder 0 17
-src at 7524 8142
+src at 10311 10929
 lines 0 3 29 4 55 5 83 6 90 8 92 9 100 10
 temps aStore anId aText pairs tmp id
 code 000f0000150b0001141c000701040206000f03000f04010f050111010d05000f060004070f040106000f03000f040104080f040109040d07090f0a0005040f0b0115510007090f0a0005040f0c01145200010d0005040f0d010d170e170f0f100109050d05051112
@@ -108697,11 +109068,11 @@ end
 sym ensure:
 end
 endclass
-class define RecipeCheck Object 171 -
+class define RecipeCheck Object 214 -
 ivars recipe base errors warnings notes units
 method c
 cm 0 0 3 -1000003 runtimeNames RecipeCheck 1 1
-src at 9108 9228
+src at 11895 12015
 lines 0 2
 temps
 code 04001112
@@ -108716,7 +109087,7 @@ str 506c6174666f726d
 end
 method c
 cm 0 0 4 0 imageBytesPerSourceByte RecipeCheck 1 3
-src at 9383 9430
+src at 12170 12217
 lines 0 1
 temps
 code 040004010f02011112
@@ -108726,7 +109097,7 @@ sym /
 end
 method c
 cm 0 0 4 0 buildMsPerSourceByte RecipeCheck 1 3
-src at 9454 9496
+src at 12241 12283
 lines 0 1
 temps
 code 040004010f02011112
@@ -108736,7 +109107,7 @@ sym /
 end
 method c
 cm 1 0 5 0 on: RecipeCheck 1 1
-src at 9520 9563
+src at 12307 12350
 lines 0 1
 temps aRecipe
 code 000500010f00021112
@@ -108744,7 +109115,7 @@ sym on:base:
 end
 method c
 cm 2 0 5 0 on:base: RecipeCheck 1 2
-src at 9587 9653
+src at 12374 12440
 lines 0 1
 temps aRecipe aDir
 code 000f0000050005010f01021112
@@ -108753,7 +109124,7 @@ sym setRecipe:base:
 end
 method i
 cm 2 0 3 0 setRecipe:base: RecipeCheck 0 2
-src at 9656 9831
+src at 12443 12618
 lines 0 2 10 3
 temps aRecipe aDir
 code 05000a000d05010a010d07000f01000a020d07000f01000a030d07000f01000a040d12
@@ -108762,7 +109133,7 @@ sym new
 end
 method i
 cm 0 0 3 0 errors RecipeCheck 0 1
-src at 9834 9860
+src at 12621 12647
 lines 0 1
 temps
 code 06020f00001112
@@ -108770,7 +109141,7 @@ sym asArray
 end
 method i
 cm 0 0 3 0 warnings RecipeCheck 0 1
-src at 9863 9893
+src at 12650 12680
 lines 0 1
 temps
 code 06030f00001112
@@ -108778,7 +109149,7 @@ sym asArray
 end
 method i
 cm 0 0 3 0 notes RecipeCheck 0 1
-src at 9896 9920
+src at 12683 12707
 lines 0 1
 temps
 code 06040f00001112
@@ -108786,7 +109157,7 @@ sym asArray
 end
 method i
 cm 0 0 3 0 isOk RecipeCheck 0 1
-src at 9923 9947
+src at 12710 12734
 lines 0 1
 temps
 code 06020f00001112
@@ -108794,17 +109165,17 @@ sym isEmpty
 end
 method i
 cm 0 0 3 -7 units RecipeCheck 0 0
-src at 10012 10028
+src at 12799 12815
 lines 0 1
 temps
 code 06051112
 end
 method i
-cm 0 6 6 0 check RecipeCheck 0 47
-src at 10032 11958
-lines 0 3 8 4 20 5 60 6 70 7 77 10 85 11 90 12 98 13 106 14 114 15 116 22 122 23 132 24 134 27 140 28 147 29 153 30 162 31 204 32 243 33 282 34
+cm 0 6 6 0 check RecipeCheck 0 50
+src at 12819 14809
+lines 0 3 8 4 20 5 33 6 73 7 83 8 90 11 98 12 103 13 111 14 119 15 127 16 129 23 135 24 145 25 147 28 153 29 160 30 166 31 175 32 217 33 256 34 295 35
 temps ps provided outside sourceBytes all requires
-code 07000f010009000d1702070317040f05020a050d060504061c07010f080015250001143b0006040409060504061c07010f0a01040b0f0a010f0c010d0605040d1c07010a050d0005000f0e010d070f0f100009010d041109030d070f0f100009020d070f0f100009040d07120f100009050d071317140f15010d050217160f170109020d060517180f19010d001c1a000f1b00171c0f19010d00050105020f1d020d0604041e06051c1f000f20000f0a0104210f0a01050304221c23010f20000f0a0104240f0a010f0c010d060404250503001c1a000f26001a270804281c23010f29000f20000f0a01042a0f0a010f0c010d0604042b0503001c1a000f2c001a2708042d1c23010f29000f20000f0a01042e0f0a010f0c010d001112
+code 07000f010009000d1702070317040f05020a050d0602070606000f07010f08010d060504091c0a010f0b00153200011448000604040c060504091c0a010f0d01040e0f0d010f0f010d060504101c0a010a050d0005000f11010d07120f130009010d041409030d07120f130009020d07120f130009040d07150f130009050d071617170f18010d050217190f1a0109020d0605171b0f1c010d001c1d000f1e00171f0f1c010d00050105020f20020d0604042106051c22000f23000f0d0104240f0d01050304251c26010f23000f0d0104270f0d010f0f010d060404280503001c1d000f29001a2a08042b1c26010f2c000f23000f0d01042d0f0d010f0f010d0604042e0503001c1d000f2f001a2a0804301c26010f2c000f23000f0d0104310f0d010f0f010d001112
 global KernelPackages
 sym current
 block
@@ -108827,6 +109198,9 @@ sym messageText
 sym add:
 end
 sym on:do:
+global RecipeBuilder
+sym extensionProblemsOf:
+sym addAll:
 int 2
 sym at:
 sym isNil
@@ -108844,7 +109218,7 @@ global KernelUnit
 block
 cm 1 1 6 0 . RecipeCheck 0 13
 src -
-lines 0 16 8 17 17 18 39 19 57 20 70 21 93 22
+lines 0 17 8 18 17 19 39 20 57 21 70 22 93 23
 temps u p
 code 05000f000009010d08010405010f01010d08010505000f020005000f030017040f05011c06020d08010208010505000f02001c07010f01010d060505000f02000f08011571000801010e05010f01010d0005000f09000f0a010f01010d08010305000f09001c0b001a0c000c01031472000113
 sym quickProvides
@@ -108854,7 +109228,7 @@ sym declaredRequires
 block
 cm 0 0 3 0 . RecipeCheck 0 1
 src -
-lines 0 18
+lines 0 19
 temps
 code 040013
 array 0
@@ -108872,7 +109246,7 @@ sym allDo:
 block
 cm 1 0 4 0 . RecipeCheck 0 1
 src -
-lines 0 23
+lines 0 24
 temps n
 code 08010405000f000113
 sym includes:
@@ -108881,14 +109255,14 @@ sym reject:
 block
 cm 1 1 6 0 . RecipeCheck 0 9
 src -
-lines 0 25 16 26 28 27
+lines 0 26 16 27 28 28
 temps f missing
 code 08010505001c000117010f020109010d05010f0300151c00011436000603050004040f05010005010f06010f050104070f05010f080113
 sym at:
 block
 cm 1 0 4 0 . RecipeCheck 0 1
 src -
-lines 0 25
+lines 0 26
 temps n
 code 08020105000f000116160008020205000f00011417000213
 sym includes:
@@ -108907,7 +109281,7 @@ sym runtimeNames
 block
 cm 1 0 5 0 . RecipeCheck 0 5
 src -
-lines 0 29
+lines 0 30
 temps n
 code 08010105000f0001150f00011420000603040105000f020104030f02010f040113
 sym includes:
@@ -108937,7 +109311,7 @@ str 2073
 end
 method i
 cm 1 3 7 0 globalsSetIn: RecipeCheck 0 19
-src at 12057 12514
+src at 14908 15365
 lines 0 3 8 4 13 5 32 6 42 7 47 8 109 9 169 10
 temps aString r i j
 code 07000f010009010d040209020d0500040305020f0402090204051a060315a700050204071a080009020d050209030d050305001c09001a0a04155a00050005031c0b010f0c00165600050005031c0b010f0d0014570002145b0003156b00050304021a080009030d142f00010d050305021a06031588000500040e05030f040205031a0f061489000315a200050105000502050304021a10010f11020f120114a300010d140d00010d05011112
@@ -108963,7 +109337,7 @@ sym add:
 end
 method i
 cm 1 0 4 0 checkRedundantIn: RecipeCheck 0 5
-src at 12584 12887
+src at 15435 15738
 lines 0 2 21 3 26 5
 temps ps
 code 06000f000004011a0209151300001101141400010d06000f000017030f04010d12
@@ -109006,7 +109380,7 @@ sym do:
 end
 method i
 cm 2 1 5 0 checkFilesProvided:outside: RecipeCheck 0 11
-src at 12991 13976
+src at 15842 16827
 lines 0 3 19 4 33 5 41 6 49 7 64 8 69 19
 temps provided outside known
 code 06000f00000f0100151100001101141200010d060504020f030115210001142800060204040f05010d07060f070009020d05020e05000f08010d05010f08010d06000f000017090f0a010d12
@@ -109108,7 +109482,7 @@ sym do:
 end
 method i
 cm 1 0 4 0 pathOf: RecipeCheck 0 7
-src at 13979 14102
+src at 16830 16953
 lines 0 2 46 3
 temps aName
 code 06010f000016210005000f0100151d0005000f020004031a0406141e000314220002152c0005001101142d00010d060104050f060105000f06011112
@@ -109122,7 +109496,7 @@ sym ,
 end
 method i
 cm 1 0 5 0 joined: RecipeCheck 0 3
-src at 14105 14201
+src at 16956 17052
 lines 0 1
 temps names
 code 0500040017010f02021112
@@ -109141,7 +109515,7 @@ sym inject:into:
 end
 method i
 cm 0 1 6 0 report RecipeCheck 0 18
-src at 14204 14557
+src at 17055 17408
 lines 0 3 13 4 56 5 64 6 72 7 80 8
 temps s
 code 070007010f02000f030109000d05000e040406000f05000f060104070f0601000f0800152b000409142d00040a0f06010f0b010d0f0c000d0602170d0f0e010d0603170f0f0e010d060417100f0e010d05000f11001112
@@ -109195,11 +109569,11 @@ end
 sym contents
 end
 endclass
-class define RecipeDerivation Object 293 -
+class define RecipeDerivation Object 337 -
 ivars parent adds removes shake result problems removed force dangling
 method c
 cm 1 0 4 0 from: RecipeDerivation 1 2
-src at 15446 15492
+src at 18297 18343
 lines 0 1
 temps aRecipe
 code 000f000005000f01011112
@@ -109208,7 +109582,7 @@ sym setParent:
 end
 method i
 cm 1 0 3 0 setParent: RecipeDerivation 0 2
-src at 15495 15677
+src at 18346 18528
 lines 0 2 29 3
 temps aRecipe
 code 05000a000d07000f01000a010d07000f01000a020d030a030d030a070d07000f01000a080d12
@@ -109217,21 +109591,21 @@ sym new
 end
 method i
 cm 0 0 3 0 force RecipeDerivation 0 0
-src at 15768 15791
+src at 18619 18642
 lines 0 1
 temps
 code 020a070d12
 end
 method i
 cm 0 0 3 -10 dangling RecipeDerivation 0 0
-src at 15900 15922
+src at 18751 18773
 lines 0 1
 temps
 code 06081112
 end
 method i
 cm 1 0 4 0 add: RecipeDerivation 0 1
-src at 15925 15955
+src at 18776 18806
 lines 0 1
 temps aName
 code 060105000f00010d12
@@ -109239,7 +109613,7 @@ sym add:
 end
 method i
 cm 1 0 4 0 remove: RecipeDerivation 0 1
-src at 15958 15994
+src at 18809 18845
 lines 0 1
 temps aName
 code 060205000f00010d12
@@ -109247,35 +109621,35 @@ sym add:
 end
 method i
 cm 0 0 3 0 shake RecipeDerivation 0 0
-src at 15997 16020
+src at 18848 18871
 lines 0 1
 temps
 code 020a030d12
 end
 method i
 cm 0 0 3 -6 result RecipeDerivation 0 0
-src at 16078 16096
+src at 18929 18947
 lines 0 1
 temps
 code 06041112
 end
 method i
 cm 0 0 3 -7 problems RecipeDerivation 0 0
-src at 16163 16185
+src at 19014 19036
 lines 0 1
 temps
 code 06051112
 end
 method i
 cm 0 0 3 -8 removed RecipeDerivation 0 0
-src at 16227 16247
+src at 19078 19098
 lines 0 1
 temps
 code 06061112
 end
 method i
 cm 0 0 3 0 isOk RecipeDerivation 0 1
-src at 16250 16273
+src at 19101 19124
 lines 0 1
 temps
 code 06040f00001112
@@ -109283,7 +109657,7 @@ sym notNil
 end
 method i
 cm 0 6 5 0 derive RecipeDerivation 0 38
-src at 16276 18208
+src at 19127 21059
 lines 0 3 8 4 16 5 29 6 45 7 58 8 74 9 85 11 105 12 116 13 121 14 138 15 155 16 163 17 171 18 173 20 179 21 195 22 213 23 228 24 236 25 244 26 246 29 252 30 269 31 285 32 324 33
 temps ps names closure units gone provided
 code 07000f010009000d07020f03000a050d060106020f040117050f06010d06050f070015290001142c000011010d06000f080004091a0a09154a0005000f0800170b0f0c010f0d0014520006000f08000f0d0009010d0501170e0f0f01060117100f0f010f040109010d06020f11000f0d000a060d060315990006000f120004131a0a09158a0001149600050117140f150117160f0601149a00010d07170f030009020d050117180f06010d060617190f06010d06050f070015bf000114c2000011010d060005010f1a000f1b0105000f1c0109030d060005000f1c01171d0f0f0109040d07170f030009050d0504171e0f06010d0503171f0f06010d060715050101140c01060506080f20010d06050f070015190101141c010011010d060005010f1a000f1b01042106000f22000f040104230f040106000f24000f04010f25010a040d001112
@@ -109473,10 +109847,10 @@ sym version
 sym describedAs:
 end
 endclass
-class extend ImageCommand - 350 -
+class extend ImageCommand - 394 -
 method i
 cm 1 5 7 0 build: ImageCommand 0 38
-src at 18360 19166
+src at 21211 22017
 lines 0 3 26 4 38 5 79 6 91 7 105 8 111 9 125 10 144 11 154 12 176 13 202 14 213 15 239 16 247 17
 temps args r b dir out res
 code 05000f000015180000001c01000f02000f03011101141900010d0005000f04000f050109010d05000f040004060f0701154b0007080f090007080f090005000f04000f0a010f0b01144c000109030d070c050105030f0d0209020d00040e05000f0f0217100f11010d05020f12000d05020f13000f140017150f16010d05020f170015890001148f0004180a0011010d050004190f070115c80005020005000f1a0100041b05000f0f020f1c0209050d00041d050504181c1e010f1f000f20010f2101110114c900010d00042205000f0f0209040d05040f230015ed0000001c01000f02000f0301110114ee00010d050205040f24010d00042505040f20010f21010d12
@@ -109536,7 +109910,7 @@ str c3a9637269746520
 end
 method i
 cm 1 3 5 0 check: ImageCommand 0 21
-src at 19262 19649
+src at 22113 22500
 lines 0 3 26 4 38 5 79 6 94 7 108 8
 temps args r c dir
 code 05000f000015180000001c01000f02000f03011101141900010d0005000f04000f050109010d05000f040004060f0701154b0007080f090007080f090005000f04000f0a010f0b01144c000109030d070c050105030f0d020f0e0009020d05020f0f000f100017110f12010d05020f130015780001147c0004140a000d12
@@ -109571,7 +109945,7 @@ int 1
 end
 method i
 cm 1 11 11 0 derive: ImageCommand 0 84
-src at 19962 22532
+src at 22813 25383
 lines 0 3 26 4 34 5 44 6 61 7 74 9 86 10 94 11 103 12 113 13 123 14 138 15 164 16 178 17 188 18 190 20 196 21 216 22 236 23 242 24 272 25 283 26 320 27 333 28 347 29 353 30 367 31 386 32 402 33 412 34 421 35 435 36 475 37 509 38 535 39 545 47
 temps args src parent parentId d b cl res st snap text st
 code 05000f000015180000001c01000f02000f03011101141900010d05000f040009010d050104050f0601154a000707070805010f09010f0a00070b0f0c00170d0f0e020f0f01090214b1001710071117120f130209020d05020f140015b0000005000f150109080d050805010f160109030d050805030f170109090d050904180f1901171a0f1b01090a0d050a0f140015a200000501041c0f1d010f0301110114a300010d0707050a0f0f01090214b100010d071e05020f1f0109040d050017200f21010d050004220f230115d60005040f240014d700010d050004250f230115ea0005040f260014eb00010d05040f27000d05040f280015fe0001140f0105040f2900172a0f2b010d042c0a0011010d05040f2d00172e0f2b010d05040f2f000f0000152a0101143f0100043005040f2f00043117320f33020f1d010f34010d073505040f36000f370109050d00043805000f3902173a0f3b010d05050f3c000d05050f3d000f3e00173f0f2b010d05050f2800157b0101148101042c0a0011010d00044005000f390217410f3b0109060d050004420f23011515020005000f1501090b0d0505050b050300044305000f390205030f140015c001044414d5010745042c0f46010e042c044705030f48010f49020d0f4a0409070d05060f140015e7010114fc01050b0507042c1c4b010f4c000506044d0f4e0309070d00044f0507042c1c4b010f4c000f1d010f34011101141602010d00045005000f3902175117520f53020d12
@@ -109813,7 +110187,7 @@ sym ifNil:ifNotNil:
 end
 method i
 cm 1 0 5 0 recipeArgument: ImageCommand 0 10
-src at 22614 22802
+src at 25465 25653
 lines 0 2 46 3
 temps aString
 code 050004000f0101161400050004020f030114150002152c00070407050f060005000f07010f08011101142d00010d070405000f09011112
@@ -224154,7 +224528,7 @@ sym ,
 sym message:
 end
 endclass
-file 93-modelpush.st 25764 272887608
+file 93-modelpush.st 25565 451187200
 class define HeapWalkError Error 23 -
 endclass
 class define HeapWalker Object 26 -
@@ -224504,45 +224878,19 @@ endclass
 class define Deployer Object 127 -
 ivars log pending addedNames
 method c
-cm 0 0 3 -1000003 runtimeClassNames Deployer 1 1
-src at 6714 7107
-lines 0 5
+cm 0 0 3 0 runtimeClassNames Deployer 1 4
+src at 6824 6894
+lines 0 1
 temps
-code 04001112
-array 29
-str 4f626a656374
-str 4265686176696f72
-str 436c617373
-str 4d657461636c617373
-str 556e646566696e65644f626a656374
-str 426f6f6c65616e
-str 54727565
-str 46616c7365
-str 4d61676e6974756465
-str 4e756d626572
-str 496e7465676572
-str 536d616c6c496e7465676572
-str 436861726163746572
-str 436f6c6c656374696f6e
-str 53657175656e636561626c65436f6c6c656374696f6e
-str 41727261796564436f6c6c656374696f6e
-str 4172726179
-str 537472696e67
-str 53796d626f6c
-str 427974654172726179
-str 436f6d70696c65644d6574686f64
-str 436f6e74657874
-str 426c6f636b436c6f73757265
-str 4173736f63696174696f6e
-str 50726f63657373
-str 53656d6170686f7265
-str 4d657373616765
-str 53637265656e
-str 52656374
+code 07000f01000f02000f03001112
+global ImageContract
+sym current
+sym runtimeClassNames
+sym asArray
 end
 method c
 cm 1 0 4 0 isRuntimeClass: Deployer 1 5
-src at 7128 7223
+src at 6915 7010
 lines 0 1
 temps aClass
 code 000f000005000f01000f02000f03000f04011112
@@ -224554,7 +224902,7 @@ sym includes:
 end
 method c
 cm 0 0 3 0 new Deployer 1 2
-src at 7244 7271
+src at 7031 7058
 lines 0 1
 temps
 code 000f00000f01001112
@@ -224563,7 +224911,7 @@ sym init
 end
 method i
 cm 0 0 3 0 init Deployer 0 4
-src at 7274 7361
+src at 7061 7148
 lines 0 1
 temps
 code 07000f01000a000d07020f01000a010d07030f01000a020d12
@@ -224574,14 +224922,14 @@ global Set
 end
 method i
 cm 0 0 3 -2 log Deployer 0 0
-src at 7397 7409
+src at 7184 7196
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 5 0 nl Deployer 0 5
-src at 7412 7454
+src at 7199 7241
 lines 0 1
 temps
 code 0700070104020f03010f04011112
@@ -224593,7 +224941,7 @@ sym with:
 end
 method i
 cm 1 0 4 0 fail: Deployer 0 2
-src at 7457 7503
+src at 7244 7290
 lines 0 1
 temps aString
 code 070005000f01011112
@@ -224602,7 +224950,7 @@ sym signal:
 end
 method i
 cm 3 0 4 0 pendingKey:side:selector: Deployer 0 4
-src at 7669 7801
+src at 7456 7588
 lines 0 1
 temps className aBoolean aSymbol
 code 05000501150c000400140e0004010f020104030f020105020f02011112
@@ -224613,7 +224961,7 @@ str 3e3e
 end
 method i
 cm 4 0 7 0 pending:for:side:selector: Deployer 0 2
-src at 7804 7983
+src at 7591 7770
 lines 0 2
 temps aSourceOrRemoved className aBoolean aSymbol
 code 0601000501050205030f000305001c01020d12
@@ -224622,7 +224970,7 @@ sym at:put:
 end
 method i
 cm 2 2 6 0 sourceFor:selector: Deployer 0 11
-src at 8051 8369
+src at 7838 8156
 lines 0 3 25 4 68 5
 temps aBehavior aSymbol k v
 code 0005000f00000f01000f020005000f030005010f040309020d060105020f0501154200060105021c060109030d050304071a0809153b0001143d0005031101144300010d050005010f09010f0a001112
@@ -224640,7 +224988,7 @@ sym source
 end
 method i
 cm 1 2 4 0 selectorsOf: Deployer 0 12
-src at 8455 8898
+src at 8242 8685
 lines 0 3 11 4 48 5 50 8 56 9
 temps aBehavior r prefix
 code 05000f00000f010009010d05000f02000f03000f040005000f0500152300040614250004070f080104090f080109020d0601170a0f0b010d05011112
@@ -224676,7 +225024,7 @@ sym keysDo:
 end
 method i
 cm 0 0 4 0 globalNames Deployer 0 6
-src at 8925 9021
+src at 8712 8808
 lines 0 1
 temps
 code 07000f010017020f03010f040006020f04000f05011112
@@ -224696,7 +225044,7 @@ sym ,
 end
 method i
 cm 4 2 4 0 visibleClassVarsOf:changed:names:super: Deployer 0 8
-src at 9124 9458
+src at 8911 9245
 lines 0 3 8 4 13 5 21 6 31 7 46 8 70 9
 temps aClass changedClass cvarNames newSuper r c
 code 07000f010009040d050009050d05050f0200164400050505011a0309152e00050405020f04010d05030905144000050405050f05000f04010d05050f060009050d140d00010d05040f07001112
@@ -224711,7 +225059,7 @@ sym asArray
 end
 method i
 cm 5 2 4 0 check:newNames:changed:classVars:super: Deployer 0 5
-src at 9651 11061
+src at 9438 10848
 lines 0 3 8 4 15 5 17 21 23 22
 temps subtree newNames aClass cvarNames newSuper problems g
 code 07000f010009050d000f020009060d050017030f04010d05051112
@@ -224798,7 +225146,7 @@ sym do:
 end
 method i
 cm 1 2 4 0 activeFramesIn: Deployer 0 9
-src at 11158 11667
+src at 10945 11454
 lines 0 3 8 10 13 11 23 12 34 13
 temps classes r visit
 code 07000f010009010d170209020d0502000f03000f04010d07050f060017070f08010d05011112
@@ -224838,7 +225186,7 @@ sym do:
 end
 method i
 cm 2 1 4 0 isSubclass:of: Deployer 0 3
-src at 11670 11817
+src at 11457 11604
 lines 0 3 5 4 44 5
 temps aClass other c
 code 050009020d05020f0000152a00050205011a0109151d00021101141e00010d05020f020009020d140500010d031112
@@ -224848,7 +225196,7 @@ sym superclass
 end
 method i
 cm 4 3 7 0 defineClass:superclass:instVarNames:classVars: Deployer 0 17
-src at 12021 12691
+src at 11808 12478
 lines 0 3 8 4 23 5 54 6 66 7 109 8 117 9 132 10
 temps aName superName ivars cvars name sup cls
 code 05000f000009040d070105010f000017020f030209050d050507040f05011525000114350000040605010f07000f08010f090111010d07010504170a0f030209060d05060f0b00155700050607040f05010f0c0014580003156b00000504040d0f08010f09011101146c00010d05060f0e001584000005040505050205030f0f041490000005060505050205030f10041112
@@ -224884,7 +225232,7 @@ sym modifyClass:superclass:instVarNames:classVars:
 end
 method i
 cm 4 2 8 0 createClass:superclass:instVarNames:classVars: Deployer 0 23
-src at 12694 13387
+src at 12481 13174
 lines 0 3 46 4 59 5 83 6 92 7 100 8 127 9 135 10 148 11
 temps name sup ivars cvars c cmd
 code 05010f000004011a020615110001142d0005020f0300151d0001142d000005010f040004050f06010f070111010d050105000f08000f090109040d05020f03001547000114520005040005020f0a010f0b010d00050305040f0c020d060205000f0d010d070e070f050005010f04000f1000050205030f110409050f12010d071317140f15010d0600041605000f06010f0d010d05041112
@@ -224925,7 +225273,7 @@ str 636c61737365206372c3a9c3a965203a20
 end
 method i
 cm 1 1 5 0 joined: Deployer 0 8
-src at 13390 13523
+src at 13177 13310
 lines 0 3 15 4 23 5
 temps names s
 code 0700070104020f03010f040109010d050017050f06010d05010f07001112
@@ -224948,7 +225296,7 @@ sym contents
 end
 method i
 cm 2 1 4 0 classVarAssociations:of: Deployer 0 7
-src at 13617 14015
+src at 13404 13802
 lines 0 3 15 4 17 8
 temps cvars c old
 code 050104000f010117020f030109020d050017040f05010f06001112
@@ -225002,7 +225350,7 @@ sym asArray
 end
 method i
 cm 2 0 6 0 installClassVars:in: Deployer 0 2
-src at 14018 14114
+src at 13805 13901
 lines 0 1
 temps cvars c
 code 050100050005010f00020f01010d12
@@ -225011,7 +225359,7 @@ sym primClassVariables:
 end
 method i
 cm 4 5 8 0 modifyClass:superclass:instVarNames:classVars: Deployer 0 26
-src at 14117 15168
+src at 13904 14955
 lines 0 3 8 4 21 5 45 6 85 7 99 8 114 9 132 10 155 11 178 12 194 13 202 14 222 15
 temps cls sup ivars cvars superChanged ivarsChanged cvarsChanged old cmd
 code 05000f000009070d05000f010005010f020109040d05000f03000f0400050217050f06010f04001a070709050d05000f08000f04000e0f09000d0f0a000503170b0f06010f04000e0f09000d0f0a001a070709060d0504165f000505146000021572000005000501050205030f0c04148300050615820000050305000f0d02148300010d050416970005051693000506149400021498000215dc00070e070f05000f10000f110005000f01000f10000f110005000f030005030f120409080f13010d071417150f16010d0600041705000f10000f18010f190114dd00010d05001112
@@ -225071,7 +225419,7 @@ sym add:
 end
 method i
 cm 1 0 4 0 subtreeOf: Deployer 0 5
-src at 15171 15236
+src at 14958 15023
 lines 0 1
 temps cls
 code 070005000f010105000f02000f03000f04011112
@@ -225083,7 +225431,7 @@ sym ,
 end
 method i
 cm 2 3 8 0 changeClassVars:of: Deployer 0 14
-src at 15339 15813
+src at 15126 15600
 lines 0 3 9 4 17 5 25 6 50 7 75 8 84 9
 temps cvars cls subtree names problems
 code 0005010f000109020d07010f020009030d050217030f04010d00050205030501050017050f060105010f07000f080509040d05040f0900153e0001144a00000005040f0a010f0b0111010d00050005010f0c020d0005020f0d010d12
@@ -225120,7 +225468,7 @@ sym recompile:
 end
 method i
 cm 1 1 5 0 problemsText: Deployer 0 10
-src at 15816 16022
+src at 15603 15809
 lines 0 3 15 4 23 5 31 6
 temps problems s
 code 0700070104020f03010f040109010d050104050f06010d050017070f08010d05010f09001112
@@ -225146,7 +225494,7 @@ sym contents
 end
 method i
 cm 4 8 8 0 reshape:superclass:instVarNames:classVars: Deployer 0 52
-src at 16115 18469
+src at 15902 18256
 lines 0 3 9 4 26 5 58 6 98 7 129 8 171 10 184 11 192 12 213 13 224 14 246 15 271 16 280 17 312 18 314 22 322 25 331 26 343 27 364 28 387 29 396 30 405 31
 temps cls sup ivars cvars subtree names specs active problems count own sources
 code 0005000f000109040d050417010f02010f0300151a0001143900000404050417050f020117060f07010f08000f0901040a0f09010f0b0111010d00050105000f0c021560000005010f0d00040e0f090105000f0d000f09010f0b011101146100010d0504170f0f1001157000011480000005000f0d0004110f09010f0b0111010d05010f120005000f12001a13061595000114aa0000041405010f0d000f090104150f09010f0b0111010d050217160f07010f1700090a0d07180f190009050d0505050005010f1a000f1700050a0f09011c1b020d05000f1c00171d0f1e010d000504050505000503171f0f070105010f200509080d05080f030015020101140e01000005080f21010f0b0111010d0005040f220109070d05070f03001524010114370100042305070f17000f08000f09010f0b0111010d050417240f070109060d0005040f2501090b0d1726072717280f290209090d05090f2a00156a0100042b0f0b011101146b01010d0509042c1a2d0215810100042e0f0b011101148201010d00050305000f2f020d000504050b0f30020d060005000f0d0004310f090105090f08000f090104320f09010f33010d12
@@ -225320,7 +225668,7 @@ sym add:
 end
 method i
 cm 1 1 4 0 sourcesOf: Deployer 0 4
-src at 18583 18814
+src at 18370 18601
 lines 0 3 8 4 10 6 16 7
 temps subtree r
 code 07000f010009010d050017020f03010d05011112
@@ -225361,7 +225709,7 @@ sym do:
 end
 method i
 cm 1 0 6 0 recompile: Deployer 0 2
-src at 18916 18998
+src at 18703 18785
 lines 0 1
 temps subtree
 code 0005000005000f00010f01021112
@@ -225370,7 +225718,7 @@ sym recompile:sources:
 end
 method i
 cm 2 0 4 0 recompile:sources: Deployer 0 2
-src at 19001 19418
+src at 18788 19205
 lines 0 2 2 6
 temps subtree sources
 code 050117000f01010d12
@@ -225401,7 +225749,7 @@ sym do:
 end
 method i
 cm 1 0 6 0 removeClass: Deployer 0 30
-src at 19576 20285
+src at 19363 20072
 lines 0 2 23 3 54 4 102 5 116 6 135 7 143 8 160 9 176 10
 temps aClass
 code 050007000f0101150e00011416000004020f030111010d070405000f05011534000005000f060004070f08010f03011101143500010d05000f09000f0a00154500011465000005000f0600040b0f080105000f0900170c0f0d010f0e000f08010f030111010d070f05000f06000f10000f11010d0712071305000f06000f10000f14010f15010d071617170f18010d07190f1a0005000f06000f10000f1b010d0600041c05000f06000f08010f1d010d05001112
@@ -225457,7 +225805,7 @@ sym add:
 end
 method i
 cm 2 2 5 0 compile:in: Deployer 0 7
-src at 20307 20525
+src at 20094 20312
 lines 0 3 4 4 16 5 50 6
 temps aString aBehavior m err
 code 0109030d0501050017000f010209020d05030f0200151c00011431000005010f030004040f050105030f05010f060111010d05021112
@@ -225478,7 +225826,7 @@ sym fail:
 end
 method i
 cm 1 1 5 0 behaviorFor: Deployer 0 11
-src at 20528 20770
+src at 20315 20557
 lines 0 3 15 4 46 5
 temps aChange c
 code 070005000f010017020f030209010d050107040f0501151d0001142d0000040605000f01000f07010f080111010d05000f0900153e0005011c0a0014400005011112
@@ -225502,7 +225850,7 @@ sym class
 end
 method i
 cm 1 3 5 0 applyChangeList: Deployer 0 21
-src at 20929 22171
+src at 20716 21958
 lines 0 3 24 4 26 7 32 10 41 11 66 12 74 13 78 14 80 15 88 16 100 17 108 18 121 19 130 20
 temps aChangeList undo problems failure
 code 05000f00000f0100150f00011417000004020f030111010d050017040f05010d0005000f060109020d05020f070015350001144100000005020f08010f030111010d07090f0a0009010d0109030d170b070c170d0f0e020d05030f0f0015640001148100050117100f11010d0600041205030f13010f14010d0005030f030111010d06001112
@@ -225607,7 +225955,7 @@ sym add:
 end
 method i
 cm 1 2 4 0 checkMethodsOf: Deployer 0 5
-src at 22174 23012
+src at 21961 22799
 lines 0 3 8 4 15 5 17 14 23 15
 temps aChangeList problems g
 code 07000f010009010d000f020009020d050017030f04010d05011112
@@ -225656,7 +226004,7 @@ sym do:
 end
 method i
 cm 3 6 8 0 apply:from:undo: Deployer 0 39
-src at 23015 24920
+src at 22802 24707
 lines 0 3 8 4 18 5 34 6 48 7 65 8 73 10 75 13 81 14 107 15 115 16 125 17 140 18 151 19 159 20 169 21 185 22 199 23 220 24 251 25 260 26 284 27 298 28 308 29 318 30 341 31 352 32 360 33 370 36 383 37 394 38 421 39
 temps c aChangeList undo k b m mirror cls mirror
 code 05000f000009030d050304011a020915710005010f030005000f04000f050109060d0005000f040005060f06000f070005060f08000005060f09010f0a0409070d0502170b0f0c010d040d170e0f0f010d05060f10000f110015600001146a00050705060f10000f12010d001101147200010d050304131a0209159d000005000f140105000f15000f12010d060005000f16000f0c010d001101149e00010d050304171a020915da0005010f030005000f04000f050109080d0005000f040005080f06000f070005080f08000005080f09010f0a04110114db00010d050304181a020915f90000071905000f04001c1a010f1b01110114fa00010d0005000f140109040d0503041c1a02091618010503041d1a0209141901021566010005000f150005040f1e0209050d0503041c1a0209153e010502171f0f0c0114540105000f20000f1100154d0101145401050217210f0c010d060005000f16000f0c010d001101146701010d050304221a020915b201050405000f23000f240115a301050405000f23000f25010d05000f20000f11001599010114a001050217260f0c0114a401010d060005000f16000f0c0114b301010d12
@@ -225755,7 +226103,7 @@ end
 end
 method i
 cm 1 0 4 0 classVarsOf: Deployer 0 7
-src at 25013 25207
+src at 24800 24994
 lines 0 2 30 3
 temps aMirror
 code 050004000f0101151c0005000f00000f020017030f04011101141d00010d05000f050017060f04011112
@@ -225784,10 +226132,10 @@ sym ->
 end
 end
 endclass
-class extend ChangeList - 472 -
+class extend ChangeList - 468 -
 method i
 cm 0 0 4 0 applyToLive ChangeList 0 3
-src at 25333 25384
+src at 25120 25171
 lines 0 1
 temps
 code 07000f0100000f02011112

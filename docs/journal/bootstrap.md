@@ -189,3 +189,29 @@ Tests (`tests/sunit/recipebuilder.st`, 11, construites dans des VM enfants du ha
 - **Vérification** : chaque image dérivée passe par `ImageVerifier` (étape de vérification du constructeur).
 
 Tests (`tests/sunit/recipebuilder.st`, 6 de plus, 17 en tout) : retrait requis au chargement refusé ; retrait avec références refusé, puis accepté avec `force` ; ajout puis retrait qui redonne les mêmes unités ; paquet inconnu ; élagage des outils hors du bureau, et rien retiré pour `bureau` ; `st image build --snapshot` puis `st image derive SNAP --add Données --snapshot`, qui donne un snapshot enfant noté `derived-from` dont la recette contient le paquet ajouté.
+
+## Étape 6 : genèse décrite par le contrat, classes étendues par une recette (#210)
+
+- **Une seule liste des classes du runtime.** `Deployer runtimeClassNames` était recopiée à la main (29 classes) ; c'est maintenant `ImageContract current runtimeClassNames`, les lignes `class` du contrat qui ne sont pas `absent` (34 classes : les flottants et les grands entiers manquaient, et le `Deployer` laissait changer leur forme). La genèse reste dans le runtime (`SysRtObject`, `makeClass:…`), car la produire depuis le contrat changerait le runtime sans rien gagner. `tests/sunit/contractgenesis.st` vérifie la concordance :
+  - toute classe créée par la genèse est au contrat ;
+  - toute classe du contrat est créée par la genèse ou définie par une unité du noyau ;
+  - les formes du contrat (format, noms des champs fixes) sont celles des classes vivantes.
+- **Extensions dans une recette** : `#extensions #(#(#Classe 'variable'…)…)`. La forme est vérifiée à la lecture (identifiants, doublons, 32 au plus, rien d'écrit sans extension, donc les écritures canoniques des recettes livrées ne changent pas). Les limites, vérifiées avant toute construction par `RecipeBuilder class >> extensionProblemsOf:` (étape « extensions (contrat) » du constructeur, erreurs de `RecipeCheck`), sont celles du runtime (`class-add-ivars!`) :
+  - refus pour toute classe du contrat ou au-dessus d'une classe du contrat : le runtime fixe leur forme (`shape-fixed?`) ;
+  - refus pour une classe qui a des sous-classes : le runtime ne fait grandir les instances que d'une feuille ;
+  - refus pour un format d'octets ou de mots, une variable déjà là, une classe absente des unités de la recette.
+  Le constructeur ajoute les variables dans la VM enfant après la genèse, puis fait une collecte complète : sans elle, les instances transférées par la croissance (`fwd-live`) faisaient passer l'écriture de l'image de 29 s à 120 s. `st --recipe` refuse une recette à extensions (« seulement par st image build »).
+- **Classes du runtime elles-mêmes.** Les ouvrir en fin de forme (Rect, Screen, Message, que le runtime n'alloue qu'à la taille de leur classe ou pas du tout) demanderait de changer `shape-fixed?` dans le runtime. Ce n'est pas fait : la vérification refuse ce que le runtime refuserait.
+- **Défaut de l'étape 3 trouvé ici.** Une image d'une recette réduite ne démarrait pas dans le binaire complet (« its contract description differs from the runtime ») : son contrat marque `absent` les classes qu'elle n'a pas (Screen, Rect…). `ImageContract>>accepts:` admet ces seules différences ; ses classes à elle doivent avoir exactement la forme du runtime. Il sert à l'import (`ImageLoader`), à l'éditeur (`writeHeaderOf:`) et à la recompilation (`codeIsCurrent`).
+- **Genèse en Smalltalk dans l'espace d'objets d'un enfant (point 3, recherche).** Ce n'est pas commencé. Critères écrits avant de commencer :
+  1. la genèse produit, dans une VM enfant vide, les mêmes 34 classes que `makeClass:` (formes, ordre des champs, superclasses), vérifiées par `contractgenesis.st` ;
+  2. le Lisp ne fournit plus que l'allocation d'un objet et la pose d'un mot ;
+  3. l'image obtenue est identique à l'octet à celle de la genèse actuelle (étape 7).
+
+Mesures : vérification des extensions 75 ms ; `minimale` + `Interval label` construite en 46 s (écriture 29,5 s), image de 7,1 Mo, démarrée par `st image start`.
+
+Tests :
+- `contractgenesis.st` (4) ;
+- `imagerecipe.st` (+2 : lecture, écriture relue, refus des formes fausses) ;
+- `recipebuilder.st` (+2 : refus avant la genèse, avec les cinq raisons ; image étendue construite) ;
+- `tests/bootstrap.rs` `an_extended_recipe_image_is_built_and_starts` : construite, démarrée dans le binaire complet (variable présente, recette notée, pas de `Desktop`), extension de `Context` refusée sans écrire d'image.

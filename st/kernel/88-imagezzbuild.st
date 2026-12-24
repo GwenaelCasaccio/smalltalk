@@ -65,9 +65,20 @@ Object subclass: RecipeBuilder [
     units isNil ifTrue: [^self].
     files := self run: 'fichiers' do: [recipe files collect: [:f | f -> (ImageFile files read: (self pathOf: f))]].
     files isNil ifTrue: [^self].
+    (self run: 'extensions (contrat)' do: [| p |
+      p := self class extensionProblemsOf: recipe.
+      p isEmpty ifFalse: [RecipeBuildError signal: p first].
+      true]) isNil ifTrue: [^self finish].
     (self run: 'genèse' do: [world := World bootFrom: units size: self childHeapSize. true] heap: true) isNil ifTrue: [^self finish].
     (self run: 'recette' eval: '(ImageRecipe noteBootText: ' , recipe recipeLine quotedLiteral , ') printString') isNil
       ifTrue: [^self finish].
+    recipe extensions do: [:e | | names c |
+      names := (e copyFrom: 2 to: e size) inject: '' into: [:x :n | x isEmpty ifTrue: [n] ifFalse: [x , ' ' , n]].
+      c := '(Smalltalk at: ' , e first printString , ')'.
+      (self run: 'extension ' , e first
+        eval: '[' , c , ' instanceVariableNames: ' , names quotedLiteral , '. (' , c , ' allInstVarNames includes: '
+          , e last quotedLiteral , ') ifFalse: [self error: ''extension non faite'']. Smalltalk gcAtOnce. true] value printString') isNil
+        ifTrue: [^self finish]].
     (recipe includesStep: #recompileKernel) ifTrue: [
       (self run: 'recompileKernel' eval: 'StCompiler recompileKernel. true printString') isNil ifTrue: [^self finish]].
     (recipe includesStep: #warmUp) ifTrue: [
@@ -91,6 +102,38 @@ Object subclass: RecipeBuilder [
   ]
   "#(unités paquetAjouté) : les unités que le constructeur charge pour aRecipe (paquetAjouté : nil, ou
    le paquet qui écrit les images s'il manquait) ; aussi celles que vérifie RecipeCheck"
+  "raisons de refuser les extensions de aRecipe (vide : acceptées), avant toute construction, comme
+   le runtime les refuserait (class-add-ivars!) : classe absente des unités de la recette ; classe du
+   contrat ou au-dessus d'une classe du contrat (forme fixée par le runtime : shape-fixed?) ; classe
+   qui a des sous-classes (le runtime ne fait grandir les instances que d'une feuille) ; format
+   d'octets ou de mots ; variable déjà là"
+  RecipeBuilder class >> extensionProblemsOf: aRecipe [
+    | names r units |
+    aRecipe extensions isEmpty ifTrue: [^#()].
+    names := ImageContract current runtimeClassNames.
+    r := OrderedCollection new.
+    units := (self unitsFor: aRecipe in: KernelPackages current) at: 1.
+    aRecipe extensions do: [:e | | c fixed p key |
+      p := 'extension de ' , e first , ' : '.
+      c := Smalltalk at: e first ifAbsent: [nil].
+      (c notNil and: [c isClass]) ifFalse: [c := nil].
+      fixed := c isNil ifTrue: [#()] ifFalse: [
+        (({c} , c allSubclasses asArray) select: [:x | names includes: x name asString]) collect: [:x | x name asString]].
+      "définie par une unité de la recette (recherche du texte, sans analyse)"
+      key := ' subclass: ' , e first , ' ['.
+      (c notNil and: [fixed isEmpty and: [(units anySatisfy: [:f | ((KernelUnit named: f) source indexOfSubstring: key) > 0]) not]])
+        ifTrue: [c := nil].
+      c isNil ifTrue: [r add: p , 'classe absente de la recette'] ifFalse: [
+        fixed isEmpty
+          ifFalse: [r add: p , 'refusée par le contrat : forme fixée par le runtime ('
+            , (fixed asArray inject: '' into: [:a :n | a isEmpty ifTrue: [n] ifFalse: [a , ' ' , n]]) , ')']
+          ifTrue: [
+            c subclasses isEmpty ifFalse: [r add: p , 'classe qui a des sous-classes'].
+            (c instVarAt: 3) = 0 ifFalse: [r add: p , 'format d''octets ou de mots']].
+        (e copyFrom: 2 to: e size) do: [:n |
+          (c allInstVarNames includes: n) ifTrue: [r add: p , 'variable ' , n , ' déjà là']]]].
+    ^r
+  ]
   RecipeBuilder class >> unitsFor: aRecipe in: ps [
     | need u |
     u := aRecipe unitNamesIn: ps.
@@ -195,6 +238,7 @@ Object subclass: RecipeCheck [
     | ps provided outside sourceBytes all requires |
     ps := KernelPackages current.
     units := [RecipeBuilder unitsFor: recipe in: ps] on: ImageRecipeError do: [:e | errors add: e messageText. ^self].
+    errors addAll: (RecipeBuilder extensionProblemsOf: recipe).
     (units at: 2) isNil ifFalse: [notes add: 'paquet ' , (units at: 2) , ' ajouté pour écrire l''image'].
     units := units at: 1.
     self checkRedundantIn: ps.
@@ -436,5 +480,5 @@ ImageCommand extend [
   ]
 ]
 
-"requires: Array Delay Error ImageChangelog ImageCommand ImageHeader ImageMigrationChain ImageFile ImageHeap ImageRecipe ImageRecipeError Dictionary ImageVerifier KernelPackages KernelUnit Object OrderedCollection
-  Set String World WriteStream"
+"requires: Array Delay Error ImageChangelog ImageCommand ImageContract ImageHeader ImageMigrationChain ImageFile ImageHeap ImageRecipe ImageRecipeError Dictionary ImageVerifier KernelPackages KernelUnit Object OrderedCollection
+  Set Smalltalk String World WriteStream"

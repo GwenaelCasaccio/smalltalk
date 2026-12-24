@@ -126,12 +126,8 @@ Error subclass: DeployError [ ]
 
 Object subclass: Deployer [
   | log pending addedNames |
-  Deployer class >> runtimeClassNames [
-    ^#('Object' 'Behavior' 'Class' 'Metaclass' 'UndefinedObject' 'Boolean' 'True' 'False'
-       'Magnitude' 'Number' 'Integer' 'SmallInteger' 'Character' 'Collection' 'SequenceableCollection'
-       'ArrayedCollection' 'Array' 'String' 'Symbol' 'ByteArray' 'CompiledMethod' 'Context'
-       'BlockClosure' 'Association' 'Process' 'Semaphore' 'Message' 'Screen' 'Rect')
-  ]
+  "classes dont le runtime connaît la forme : celles du contrat runtime ↔ image (plus de liste recopiée)"
+  Deployer class >> runtimeClassNames [ ^ImageContract current runtimeClassNames asArray ]
   Deployer class >> isRuntimeClass: aClass [ ^self runtimeClassNames includes: aClass instanceClass name asString ]
   Deployer class >> new [ ^self basicNew init ]
   init [ log := OrderedCollection new. pending := Dictionary new. addedNames := Set new ]
@@ -477,4 +473,4 @@ ChangeList extend [
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Association Behavior ChangeList ChangeLog Changes Character CodeChanges CompiledMethod
   Compiler Dictionary Error ModelClassMirror Object OrderedCollection Process Processor Set Smalltalk String
-  StructureMirror SystemDictionary SystemOrganizer WriteStream"
+  ImageContract StructureMirror SystemDictionary SystemOrganizer WriteStream"

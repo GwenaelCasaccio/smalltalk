@@ -612,6 +612,8 @@ fn run() -> Result<ExitCode, String> {
                     first_files += 1;
                 }
                 "unit" => units.push(v.to_string()),
+                // variables ajoutées aux classes : faites par le constructeur (st image build)
+                "extension" => return Err(format!("recipe: extension {v} : seulement par st image build")),
                 _ => return Err(format!("recipe plan: {line}")),
             }
         }

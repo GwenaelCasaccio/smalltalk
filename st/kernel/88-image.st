@@ -68,6 +68,24 @@ Object subclass: ImageContract [
     (l at: 3) = 'absent' ifTrue: [^nil].
     ^{(l at: 3) asInteger. (l at: 4) asInteger. (l copyFrom: 5 to: l size)}
   ]
+  "classes que le runtime crée à la genèse et lit à place fixe (lignes class qui ne sont pas absent),
+   dans l'ordre du contrat : la seule liste (Deployer runtimeClassNames, épique #203, étape 6)"
+  runtimeClassNames [ ^((self linesAt: 'class') reject: [:l | (l at: 3) = 'absent']) collect: [:l | l at: 2] ]
+  "une image écrite sous la description aContract s'importe sous celle-ci : mêmes lignes, sauf les
+   classes absentes de l'image (« class X absent », image d'une recette réduite : le runtime y a
+   tourné sans elles) ; ses classes à elle doivent avoir exactement la forme d'ici"
+  accepts: aContract [
+    | mine theirs |
+    aContract text = text ifTrue: [^true].
+    mine := text splitLines. theirs := aContract text splitLines.
+    mine size = theirs size ifFalse: [^false].
+    mine with: theirs do: [:a :b |
+      a = b ifFalse: [| w |
+        w := b substrings.
+        (w size = 3 and: [(w at: 1) = 'class' and: [(w at: 3) = 'absent' and: [a substrings size > 1
+            and: [(a substrings at: 2) = (w at: 2)]]]]) ifFalse: [^false]]].
+    ^true
+  ]
   opcodeNames [ ^(self linesAt: 'opcode') collect: [:l | l at: 3] ]
   "rang (à partir de 0) du champ aName d'une classe (superclass methods format fixed name this ivars
    cvars mcount)"

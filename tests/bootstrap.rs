@@ -303,3 +303,52 @@ fn shipped_recipes_boot_their_images() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Épique #203, étapes 3 et 6 : une recette réduite qui ajoute une variable à une classe se construit
+/// dans une VM enfant (`st image build`), et l'image démarre dans le binaire complet (`st image start` :
+/// contrat accepté malgré les classes absentes) ; une extension d'une classe du contrat est refusée
+/// avant la construction.
+#[test]
+fn an_extended_recipe_image_is_built_and_starts() {
+    let dir = temp_dir("extended");
+    let st = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_st"))
+            .arg("--no-extensions")
+            .args(args)
+            .current_dir(&dir)
+            .env("HOME", &dir)
+            .env("ST_IMAGE_DIR", dir.join("images"))
+            .output()
+            .unwrap()
+    };
+    std::fs::write(
+        dir.join("r.st"),
+        "#(#name 'etendue' #packages #('Compilateur') #entry #script #extensions #(#(#Interval 'label')))\n",
+    )
+    .unwrap();
+    let o = st(&["image", "build", "r.st", "-o", "e.stimage", "--heap", "33554432"]);
+    assert!(o.status.success(), "build : {}", String::from_utf8_lossy(&o.stdout));
+    let o = st(&[
+        "image",
+        "start",
+        "e.stimage",
+        "--eval",
+        "(Interval allInstVarNames includes: 'label') printNl. ImageRecipe current name displayNl. (Smalltalk at: #Desktop ifAbsent: [nil]) printNl. true",
+    ]);
+    assert_eq!(
+        String::from_utf8_lossy(&o.stdout),
+        "true\netendue\nnil\n",
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    std::fs::write(
+        dir.join("c.st"),
+        "#(#name 'refusee' #packages #('Compilateur') #entry #script #extensions #(#(#Context 'x')))\n",
+    )
+    .unwrap();
+    let o = st(&["image", "build", "c.st", "-o", "c.stimage"]);
+    assert!(!o.status.success());
+    assert!(String::from_utf8_lossy(&o.stdout).contains("refusée par le contrat"));
+    assert!(!dir.join("c.stimage").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}

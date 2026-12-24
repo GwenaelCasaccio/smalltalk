@@ -828,7 +828,7 @@ Object subclass: ImageLoader [
     c := anImageFile header contract.
     (c isNil or: [c version ~= ImageContract current version]) ifTrue: [
       ^ImageFormatError new signal: 'image: contract ' , (c ifNil: ['?'] ifNotNil: [:x | x version printString]) , ', this runtime has contract ' , ImageContract current version printString , ' (migrate the image first)'].
-    c text = ImageContract current text ifFalse: [^ImageFormatError new signal: 'image: its contract description differs from the runtime'].
+    (ImageContract current accepts: c) ifFalse: [^ImageFormatError new signal: 'image: its contract description differs from the runtime'].
     ^ImageHeap on: anImageFile contract: ImageContract current
   ]
   install: anImageFile thenEvaluate: aString [
