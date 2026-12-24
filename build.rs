@@ -55,6 +55,18 @@ fn main() {
         packages.canonicalize().unwrap().display().to_string()
     )
     .unwrap();
+    // recettes d'image livrées (épique #203, étape 2) : lues sans exécution par ImageRecipe
+    let recipes = st.join("recipes");
+    println!("cargo:rerun-if-changed={}", recipes.display());
+    for p in list(&recipes, "st") {
+        let file = p.file_name().unwrap().to_string_lossy();
+        writeln!(
+            res,
+            "    (\"recipes/{file}\", include_bytes!({:?})),",
+            p.canonicalize().unwrap().display().to_string()
+        )
+        .unwrap();
+    }
     res.push_str("];\n");
     std::fs::write(Path::new(&std::env::var("OUT_DIR").unwrap()).join("resources.rs"), res).unwrap();
 }

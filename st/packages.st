@@ -8,7 +8,7 @@
     #()
     #('10-object' '30-number' '40-collection' '41-pcollections' '50-string' '60-stream' '70-process' '80-exception'
       '81-atomic' '81-interrupt' '81-lowspace' '81-objectmirror' '81-proxy' '81-proxypatterns' '81-weak' '82-categories'
-      '82-classhash' '82-domainlocal' '82-inventory' '82-ports' '82-reflect' '82-units' '82-unitspackages' '83-delay' '86-date'
+      '82-classhash' '82-domainlocal' '82-inventory' '82-ports' '82-reflect' '82-units' '82-unitspackages' '82-unitsrecipe' '83-delay' '86-date'
       '86-datetime'))
   #('Données' 'registre de données et Wire'
     #('Noyau')
