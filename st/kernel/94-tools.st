@@ -91,7 +91,7 @@ Object subclass: ToolEval [
   ]
   "erreur non traitée : débogueur si le bureau tourne (ne revient que pour abandonner : reprendre
    ou redémarrer un cadre continuent le calcul)"
-  ToolEval class >> debug: anException [ ^(Smalltalk at: #Debugger) handle: anException ]
+  ToolEval class >> debug: anException [ ^Debugger handle: anException ]
   "printString qui ne lève jamais d'erreur, tronqué à n caractères"
   ToolEval class >> print: anObject max: n [
     | s |
@@ -1042,7 +1042,7 @@ Eval [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Application Array Association Behavior BrokenPromise Browser Capability Character Compiler DateTime
-  Delay Desktop Dictionary Edge Error EvalEntry EvalHistory EvalText Fs Input Integer Key LineInput ListView
+  Debugger Delay Desktop Dictionary Edge Error EvalEntry EvalHistory EvalText Fs Input Integer Key LineInput ListView
   LiveObjectMirror MirrorError NavList Object OrderedCollection Processor ProxyCore Rect Semaphore ShellSyntax
   ShellSyntaxError ShellTool Smalltalk SplitView StParser String TextView Time Transcript UserInterrupt Utf8
   Vat View WriteStream"

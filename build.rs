@@ -46,6 +46,15 @@ fn main() {
         let path = p.canonicalize().unwrap();
         writeln!(res, "    (\"fonts/{file}\", include_bytes!({:?})),", path.display().to_string()).unwrap();
     }
+    // paquets du noyau (épique #203) : manifeste lu sans exécution par KernelPackages
+    let packages = st.join("packages.st");
+    println!("cargo:rerun-if-changed={}", packages.display());
+    writeln!(
+        res,
+        "    (\"packages.st\", include_bytes!({:?})),",
+        packages.canonicalize().unwrap().display().to_string()
+    )
+    .unwrap();
     res.push_str("];\n");
     std::fs::write(Path::new(&std::env::var("OUT_DIR").unwrap()).join("resources.rs"), res).unwrap();
 }

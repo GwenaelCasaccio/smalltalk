@@ -29840,6 +29840,587 @@ global ClassRegistry
 sym moduleOfSymbol:
 end
 endclass
+file 82-unitspackages.st 7307 987962941
+class define KernelPackageError Error 8 -
+endclass
+class define KernelPackage Object 10 -
+ivars name description requires unitNames
+method c
+cm 4 0 7 0 name:description:requires:units: KernelPackage 1 2
+src at 822 968
+lines 0 2
+temps aName aString names units
+code 000f000005000501050205030f01041112
+sym new
+sym setName:description:requires:units:
+end
+method i
+cm 4 0 3 0 setName:description:requires:units: KernelPackage 0 0
+src at 971 1122
+lines 0 2
+temps aName aString names units
+code 05000a000d05010a010d05020a020d05030a030d12
+end
+method i
+cm 0 0 3 -2 name KernelPackage 0 0
+src at 1125 1139
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 description KernelPackage 0 0
+src at 1142 1170
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -4 requires KernelPackage 0 0
+src at 1215 1237
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 0 0 3 -5 unitNames KernelPackage 0 0
+src at 1287 1311
+lines 0 1
+temps
+code 06031112
+end
+method i
+cm 1 0 5 0 printOn: KernelPackage 0 2
+src at 1314 1389
+lines 0 1
+temps aStream
+code 05000e04000f01010d06000f01010d12
+str 4b65726e656c5061636b61676520
+sym nextPutAll:
+end
+endclass
+class define KernelPackages Object 27 -
+ivars packages
+method c
+cm 0 0 3 -1000003 maxSource KernelPackages 1 1
+src at 1513 1535
+lines 0 1
+temps
+code 04001112
+int 1048576
+end
+method c
+cm 0 0 4 0 manifestSource KernelPackages 1 3
+src at 1608 1654
+lines 0 1
+temps
+code 070004010f02011112
+global Fs
+str 7061636b616765732e7374
+sym resource:
+end
+method c
+cm 0 0 5 0 current KernelPackages 1 4
+src at 1681 1806
+lines 0 2
+temps
+code 00000f000017010f02010f03011112
+sym manifestSource
+block
+cm 0 0 4 0 . KernelPackages 1 3
+src -
+lines 0 2
+temps
+code 070004010f02011b130113
+global KernelPackageError
+str 6d616e69666573746520646573207061717565747320616273656e74
+sym signal:
+end
+sym ifNil:
+sym fromSource:
+end
+method c
+cm 1 0 4 0 fromSource: KernelPackages 1 2
+src at 1938 1985
+lines 0 1
+temps aString
+code 000f000005000f01011112
+sym new
+sym read:
+end
+method i
+cm 1 4 5 0 read: KernelPackages 0 28
+src at 1989 2872
+lines 0 3 22 4 54 5 58 6 66 7 77 8 127 9 137 10 148 11 156 12 161 16 169 17
+temps aString tree stmts value seen
+code 05000f0000150c0001141500070104020f030111010d05001c0400001c05000f06001a0703153400070104080f03011101143500010d1709070a170b0f0c0209010d05010f0d000f0e0009020d05010f0d000f0f000f100015770005021c040004111a120615730005020f13000f14001474000314780003157f0001148800070104150f030111010d05020f13000f160009030d07170f180009040d05030f1900171a0f1b010a000d001112
+sym isString
+global KernelPackageError
+str 746578746520617474656e6475
+sym signal:
+sym size
+sym class
+sym maxSource
+sym >
+str 6d616e6966657374652074726f70206772616e64
+block
+cm 0 0 4 0 . KernelPackages 0 2
+src -
+lines 0 5
+temps
+code 07000801000f010113
+global StParser
+sym parseDoIt:
+end
+global StParseError
+block
+cm 1 0 5 0 . KernelPackages 0 8
+src -
+lines 0 6
+temps e
+code 0700040105000f02000f03000f040104050f040105000f06000f04010f07011b130113
+global KernelPackageError
+str 6c69676e6520
+sym line
+sym printString
+sym ,
+str 203a20
+sym messageText
+sym signal:
+end
+sym on:do:
+sym body
+sym statements
+sym temporaries
+sym isEmpty
+int 1
+sym =
+sym first
+sym isLiteralArray
+str 756e207461626c656175206c697474c3a972616c20617474656e6475
+sym literalArrayValue
+global Set
+sym new
+sym asArray
+block
+cm 1 1 5 0 . KernelPackages 0 8
+src -
+lines 0 13 9 14 46 15 58 16
+temps e p
+code 0005000f000109010d08010405010f01000f0201152c000703040405010f01000f05010f06011b1301142d00010d08010405010f01000f07010d050113
+sym packageFrom:
+sym name
+sym includes:
+global KernelPackageError
+str 70617175657420656e20646f75626c65203a20
+sym ,
+sym signal:
+sym add:
+end
+sym collect:
+end
+method i
+cm 1 0 8 0 packageFrom: KernelPackages 0 19
+src at 2875 3352
+lines 0 2 47 3 99 4 109 5 131 6
+temps e
+code 05000f0000155b0005001c010004021a0306155700050004041c05010f0600155300050004071c05010f0600154f0000050004081c05010f0901154b0000050004021c05010f0901144c0003145000031454000314580003145c000315630001146c00070a040b0f0c0111010d070d050004041c05010f0e00050004071c05010f0e00050004081c0501170f0f1001050004021c050117110f10010f12041112
+sym isArray
+sym size
+int 4
+sym =
+int 1
+sym at:
+sym isString
+int 2
+int 3
+sym isNames:
+global KernelPackageError
+str 706171756574206d616c20666f726dc3a9203a2023286e6f6d206465736372697074696f6e202328726571756973e280a629202328756e6974c3a973e280a6292920617474656e6475
+sym signal:
+global KernelPackage
+sym asString
+block
+cm 1 0 3 0 . KernelPackages 0 1
+src -
+lines 0 6
+temps x
+code 05000f000013
+sym asString
+end
+sym collect:
+block
+cm 1 0 3 0 . KernelPackages 0 1
+src -
+lines 0 6
+temps x
+code 05000f000013
+sym asString
+end
+sym name:description:requires:units:
+end
+method i
+cm 1 0 4 0 isNames: KernelPackages 0 3
+src at 3355 3419
+lines 0 1
+temps x
+code 05000f0000151200050017010f0201141300031112
+sym isArray
+block
+cm 1 0 3 0 . KernelPackages 0 1
+src -
+lines 0 1
+temps n
+code 05000f000013
+sym isString
+end
+sym allSatisfy:
+end
+method i
+cm 0 0 3 -2 packages KernelPackages 0 0
+src at 3423 3445
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 1 0 5 0 named: KernelPackages 0 3
+src at 3448 3518
+lines 0 1
+temps aName
+code 0600170017010f02021112
+block
+cm 1 0 4 0 . KernelPackages 0 2
+src -
+lines 0 1
+temps p
+code 05000f00000801001a010613
+sym name
+sym =
+end
+block
+cm 0 0 3 0 . KernelPackages 0 0
+src -
+lines 0 1
+temps
+code 0113
+end
+sym detect:ifNone:
+end
+method i
+cm 1 1 5 0 packageOf: KernelPackages 0 5
+src at 3596 3754
+lines 0 3 10 4
+temps aUnitName stem
+code 070005000f010109010d0600170217030f04021112
+global SystemOrganizer
+sym unitStem:
+block
+cm 1 0 4 0 . KernelPackages 0 2
+src -
+lines 0 4
+temps p
+code 05000f00000801010f010113
+sym unitNames
+sym includes:
+end
+block
+cm 0 0 3 0 . KernelPackages 0 0
+src -
+lines 0 4
+temps
+code 0113
+end
+sym detect:ifNone:
+end
+method i
+cm 1 4 4 0 closureOf: KernelPackages 0 13
+src at 3818 4158
+lines 0 3 8 4 21 5 29 6 37 7 51 8 59 9 68 10 96 11
+temps aPackage r todo n p
+code 07000f010009010d070005000f02000f030109020d05020f0400165e0005020f050009030d050105030f060115330001145a00050105030f07010d0005030f080109040d05040f090015500001145a00050205040f0a000f0b010d141500010d05010f0c001112
+global OrderedCollection
+sym new
+sym name
+sym with:
+sym isEmpty
+sym removeFirst
+sym includes:
+sym add:
+sym named:
+sym isNil
+sym requires
+sym addAll:
+sym asArray
+end
+method i
+cm 0 3 4 0 requiresCycle KernelPackages 0 5
+src at 4212 4451
+lines 0 3 8 4 16 5 20 6 28 7
+temps state stack found
+code 07000f010009000d07020f010009010d0109020d060017030f04010d05021112
+global Dictionary
+sym new
+global OrderedCollection
+block
+cm 1 0 6 0 . KernelPackages 0 2
+src -
+lines 0 6
+temps p
+code 0801020f0000151b000005000801000801010f01030c0102141c000113
+sym isNil
+sym cycleFrom:state:stack:
+end
+sym do:
+end
+method i
+cm 3 1 5 0 cycleFrom:state:stack: KernelPackages 0 16
+src at 4454 4956
+lines 0 3 15 4 33 5 73 6 86 7 97 8 102 10 108 11 114 12 127 13
+temps p state stack s
+code 050105000f000017010f020209030d050304031a0409151f00011101142000010d050304051a04091547000502050205000f00000f060105021c07000f08020f09001101144800010d050105000f000004051c0a020d050205000f00000f0b010d05000f0c00170d0f0e010d05020f0f000d050105000f000004031c0a020d011112
+sym name
+block
+cm 0 0 3 0 . KernelPackages 0 0
+src -
+lines 0 3
+temps
+code 0113
+end
+sym at:ifAbsent:
+sym done
+sym ==
+sym open
+sym indexOf:
+sym size
+sym copyFrom:to:
+sym asArray
+sym at:put:
+sym addLast:
+sym requires
+block
+cm 1 2 6 0 . KernelPackages 0 3
+src -
+lines 0 9 9 10
+temps n q c
+code 0005000f000109010d05010f0100151500011435000005010801010801020f020309020d05020f01001530000114350005021b130113
+sym named:
+sym isNil
+sym cycleFrom:state:stack:
+end
+sym do:
+sym removeLast
+end
+method i
+cm 0 0 4 0 loadOrder KernelPackages 0 4
+src at 5158 5211
+lines 0 1
+temps
+code 001c000007010f02000f03011112
+sym class
+global KernelUnit
+sym all
+sym loadOrderOf:
+end
+method c
+cm 1 6 5 0 loadOrderOf: KernelPackages 1 18
+src at 5238 6068
+lines 0 3 8 4 16 5 24 6 26 8 32 9 40 10 48 11 63 12 71 13 75 14 83 15 91 16 99 17 112 18
+temps units provider deps placed order remaining next
+code 07000f010009010d050017020f03010d07000f010009020d050017040f03010d07050f010009030d07060f010009040d050017070f080117090f0a0109050d05050f0b00166e000505170c170d0f0e0209060d050505060f0f010d050305060f10010d050405060f10010d143f00010d05040f11001112
+global Dictionary
+sym new
+block
+cm 1 0 4 0 . KernelPackages 1 3
+src -
+lines 0 4
+temps u
+code 05000f000017010f020113
+sym provides
+block
+cm 1 0 5 0 . KernelPackages 1 2
+src -
+lines 0 4
+temps n
+code 08020105000801000f00001c010213
+sym name
+sym at:put:
+end
+sym do:
+end
+sym do:
+block
+cm 1 0 6 0 . KernelPackages 1 8
+src -
+lines 0 7 18 8
+temps u
+code 08010205000f000005000f010017020f030117040f05010f06001c070213
+sym name
+sym loadNames
+block
+cm 1 0 5 0 . KernelPackages 1 2
+src -
+lines 0 7
+temps n
+code 080201050017000f010213
+block
+cm 0 0 3 0 . KernelPackages 1 0
+src -
+lines 0 7
+temps
+code 0113
+end
+sym at:ifAbsent:
+end
+sym collect:
+block
+cm 1 0 4 0 . KernelPackages 1 3
+src -
+lines 0 8
+temps x
+code 05000f000016160005000801000f01001a02061417000213
+sym isNil
+sym name
+sym =
+end
+sym reject:
+sym asSet
+sym at:put:
+end
+global Set
+global OrderedCollection
+block
+cm 1 0 3 0 . KernelPackages 1 1
+src -
+lines 0 11
+temps u
+code 05000f000013
+sym name
+end
+sym collect:
+block
+cm 2 0 4 0 . KernelPackages 1 1
+src -
+lines 0 11
+temps a b
+code 050005011a000413
+sym <=
+end
+sym asSortedCollection:
+sym isEmpty
+block
+cm 1 0 4 0 . KernelPackages 1 3
+src -
+lines 0 13
+temps n
+code 08010205001c000117010f020113
+sym at:
+block
+cm 1 0 4 0 . KernelPackages 1 1
+src -
+lines 0 13
+temps d
+code 08020305000f000113
+sym includes:
+end
+sym allSatisfy:
+end
+block
+cm 0 0 4 0 . KernelPackages 1 3
+src -
+lines 0 14
+temps
+code 070004010f02011b130113
+global KernelPackageError
+str 64c3a970656e64616e636573206175206368617267656d656e74206379636c6971756573
+sym signal:
+end
+sym detect:ifNone:
+sym remove:
+sym add:
+sym asArray
+end
+endclass
+class extend KernelUnit - 135 -
+method i
+cm 0 2 4 0 loadNames KernelUnit 0 11
+src at 6293 7064
+lines 0 3 8 4 15 5 23 6 27 16 33 17
+temps names own
+code 07000f010009000d000f020009010d07030f01000a030d000f040017050f06010d050017070f08010f09000f0a001112
+global Set
+sym new
+sym provides
+global OrderedCollection
+sym items
+block
+cm 1 0 6 0 . KernelUnit 0 15
+src -
+lines 0 7 9 9 24 10 60 11 77 12 84 15 92 16
+temps it
+code 0005000f0001155c00050004011c020104031a0406153c00050004051c02010f060015290001143900080100050004051c02010f07000f0801144c00080100050004091c02010f07000f08010d0500040a1c0201170b0f0c01146c0000050004011c0201070d0801000f0e0313
+sym isClassItem:
+int 2
+sym at:
+int 0
+sym =
+int 3
+sym isNil
+sym asString
+sym add:
+int 4
+int 6
+block
+cm 1 1 6 0 . KernelUnit 0 13
+src -
+lines 0 13 17 14 38 15
+temps p cls
+code 050004001c01010f020015110001144f00070308010004041c01010f050017060f070209010d05010f020015320001144f00000408050004001c01010f0901040a0f090105011c0b000802000f0c0313
+int 2
+sym at:
+sym isNil
+global Smalltalk
+int 4
+sym asSymbol
+block
+cm 0 0 3 0 . KernelUnit 0 0
+src -
+lines 0 14
+temps
+code 0113
+end
+sym at:ifAbsent:
+str 7a7a556e6974496e6974205e28
+sym ,
+str 29
+sym class
+sym noteCompiled:in:into:
+end
+sym do:
+global UndefinedObject
+sym noteDoit:in:into:
+end
+sym do:
+block
+cm 1 0 4 0 . KernelUnit 0 1
+src -
+lines 0 17
+temps n
+code 08010105000f000113
+sym includes:
+end
+sym reject:
+sym asSortedCollection
+sym asArray
+end
+method i
+cm 1 0 3 0 setSource: KernelUnit 0 0
+src at 7111 7165
+lines 0 1
+temps aString
+code 05000a010d010a020d12
+end
+endclass
 file 83-changes.st 17035 790749982
 class define ChangeLog Object 12 -
 cvar Enabled
@@ -237568,7 +238149,7 @@ global Out
 sym new
 sym at:put:
 end
-file 94-tools.st 53208 291732367
+file 94-tools.st 53200 887957228
 class extend String - 5 -
 method i
 cm 0 5 5 0 withoutAnsi String 0 28
@@ -237860,19 +238441,17 @@ sym withoutAnsi
 sym with:with:with:
 end
 method c
-cm 1 0 4 0 debug: ToolEval 1 4
-src at 4814 4883
+cm 1 0 4 0 debug: ToolEval 1 2
+src at 4814 4866
 lines 0 1
 temps anException
-code 070004011c020105000f03011112
-global Smalltalk
-sym Debugger
-sym at:
+code 070005000f01011112
+global Debugger
 sym handle:
 end
 method c
 cm 2 1 5 0 print:max: ToolEval 1 14
-src at 4976 5403
+src at 4959 5386
 lines 0 4 10 5 20 6 32 7 40 8
 temps anObject n s
 code 070005000f0101151400070005000f0201141d001703070417050f060209020d05020f070009020d05021c080005011a09031546000502040a05010f0b02040c0f0d0114480005021112
@@ -237910,7 +238489,7 @@ sym ,
 end
 method c
 cm 1 0 5 0 print: ToolEval 1 2
-src at 5424 5477
+src at 5407 5460
 lines 0 1
 temps anObject
 code 00050004000f01021112
@@ -237922,7 +238501,7 @@ class define SandboxEval Object 113 -
 ivars text
 method c
 cm 1 0 4 0 text: SandboxEval 1 2
-src at 6018 6062
+src at 6001 6045
 lines 0 1
 temps aString
 code 000f000005000f01011112
@@ -237931,14 +238510,14 @@ sym setText:
 end
 method i
 cm 1 0 3 -1000 setText: SandboxEval 0 0
-src at 6065 6101
+src at 6048 6084
 lines 0 1
 temps aString
 code 05000a000d12
 end
 method i
 cm 1 0 4 0 printOn: SandboxEval 0 1
-src at 6104 6149
+src at 6087 6132
 lines 0 1
 temps aStream
 code 050006000f00010d12
@@ -237946,7 +238525,7 @@ sym nextPutAll:
 end
 method c
 cm 0 1 4 0 newVat SandboxEval 1 5
-src at 6303 6368
+src at 6286 6351
 lines 0 1
 temps v
 code 070004010f020109000d050017030f04010d05001112
@@ -237964,7 +238543,7 @@ sym run:
 end
 method c
 cm 1 1 4 0 stopVat: SandboxEval 1 11
-src at 6472 6681
+src at 6455 6664
 lines 0 3 26 4 34 5
 temps aVat app
 code 07000f01000f02000f030015180005000f04001101141900010d07050f060009010d05010f070015350005010f08000f07001436000315460005010f080017090f0a01144700010d12
@@ -237989,7 +238568,7 @@ sym deferUI:
 end
 method c
 cm 2 3 6 0 evaluate:in: SandboxEval 1 16
-src at 6705 7740
+src at 6688 7723
 lines 0 6 2 9 10 11 14 12 24 13 74 14
 temps aString aVat p r ok
 code 050117000f010109020d0209040d170217030f040109030d050415210001144900070503050307060f0701153b00070805030f09000f0a01144200070805030f0a01040b0f0c0311010d0705020005030f0d000f0e01040f0f0c031112
@@ -238090,7 +238669,7 @@ int 1000
 end
 method c
 cm 0 0 3 0 grace ToolJob 1 1
-src at 8242 8258
+src at 8225 8241
 lines 0 1
 temps
 code 07001112
@@ -238098,7 +238677,7 @@ cvar ToolJob Grace
 end
 method c
 cm 1 0 3 0 grace: ToolJob 1 1
-src at 8278 8303
+src at 8261 8286
 lines 0 1
 temps ms
 code 05000b000d12
@@ -238106,7 +238685,7 @@ cvar ToolJob Grace
 end
 method c
 cm 3 0 7 0 run:in:then: ToolJob 1 3
-src at 8323 8433
+src at 8306 8416
 lines 0 1
 temps aBlock aDesktop doneBlock
 code 000f000005000501070105020f02041112
@@ -238116,7 +238695,7 @@ sym start:in:grace:then:
 end
 method c
 cm 4 0 7 0 run:in:grace:then: ToolJob 1 2
-src at 8546 8663
+src at 8529 8646
 lines 0 1
 temps aBlock aDesktop ms doneBlock
 code 000f000005000501050205030f01041112
@@ -238125,7 +238704,7 @@ sym start:in:grace:then:
 end
 method c
 cm 4 0 6 0 run:in:keeping:then: ToolJob 1 2
-src at 8934 9281
+src at 8917 9264
 lines 0 2 1 7 3 8
 temps aBlock aDesktop state doneBlock
 code 001700050105030f01031112
@@ -238171,7 +238750,7 @@ sym run:in:then:
 end
 method c
 cm 0 0 6 0 newState ToolJob 1 6
-src at 9395 9468
+src at 9378 9451
 lines 0 1
 temps
 code 07000f01000e040207030f02000f04020d0f05001112
@@ -238184,7 +238763,7 @@ sym yourself
 end
 method i
 cm 4 1 4 0 start:in:grace:then: ToolJob 0 17
-src at 9471 10140
+src at 9454 10123
 lines 0 3 18 4 26 7 34 8 45 9 53 10 59 11 81 12 89 13 103 14
 temps aBlock aDesktop ms doneBlock done
 code 05010a000d05030a050d030a030d030a040d07000f010009040d17020f03000a010d060107040f05000f06010d060104070f08010d06010f09000d0502040a1a0b03154f00050405020f0c01145000010d070d170e0f0f010d060415620001146600000f10000d001112
@@ -238223,7 +238802,7 @@ sym complete
 end
 method i
 cm 1 0 4 0 finishedSignaling: ToolJob 0 3
-src at 10143 10311
+src at 10126 10294
 lines 0 2 2 4
 temps done
 code 070017010f02010d12
@@ -238249,7 +238828,7 @@ sym withoutInterrupts:
 end
 method i
 cm 0 0 4 0 complete ToolJob 0 1
-src at 10314 10363
+src at 10297 10346
 lines 0 1
 temps
 code 010a010d060506020f00010d12
@@ -238257,7 +238836,7 @@ sym value:
 end
 method i
 cm 0 0 3 0 isRunning ToolJob 0 1
-src at 10366 10395
+src at 10349 10378
 lines 0 1
 temps
 code 06010f00001112
@@ -238265,14 +238844,14 @@ sym notNil
 end
 method i
 cm 0 0 3 -3 process ToolJob 0 0
-src at 10398 10418
+src at 10381 10401
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 4 0 interrupt ToolJob 0 4
-src at 10421 10493
+src at 10404 10476
 lines 0 1
 temps
 code 06010f0000150c0001141600060107010f02000f03010d12
@@ -238283,7 +238862,7 @@ sym signal:
 end
 method i
 cm 0 1 3 0 abort ToolJob 0 2
-src at 10575 10651
+src at 10558 10634
 lines 0 1
 temps p
 code 060109000d010a010d05000f000015150001141a0005000f01000d12
@@ -238295,7 +238874,7 @@ class define WorkspaceVariablesPane View 202 -
 ivars list
 method i
 cm 0 0 4 0 initView WorkspaceVariablesPane 0 4
-src at 10900 10967
+src at 10883 10950
 lines 0 1
 temps
 code 001000000d07010f02000a080d0608000f03010d12
@@ -238306,14 +238885,14 @@ sym parent:
 end
 method i
 cm 0 0 3 -10 list WorkspaceVariablesPane 0 0
-src at 10970 10984
+src at 10953 10967
 lines 0 1
 temps
 code 06081112
 end
 method i
 cm 0 0 4 0 children WorkspaceVariablesPane 0 2
-src at 10987 11017
+src at 10970 11000
 lines 0 1
 temps
 code 070006080f01011112
@@ -238322,7 +238901,7 @@ sym with:
 end
 method i
 cm 0 0 9 0 layout WorkspaceVariablesPane 0 9
-src at 11020 11115
+src at 11003 11098
 lines 0 1
 temps
 code 060807000401040206040f030006040f040004021a050104010f06010f07040f08010d12
@@ -238338,7 +238917,7 @@ sym bounds:
 end
 method i
 cm 1 1 8 0 drawOn: WorkspaceVariablesPane 0 18
-src at 11118 11413
+src at 11101 11396
 lines 0 3 28 4 52 5 90 6
 temps c a
 code 06080f0000151200000f01000f0200141900000f01000f030009010d050007040405040505000f060004070f080405010f09020d0500040a06080f0b001c0c000f0d000f0e01040f0f0e010405040505000f060005010f10050d0005000f11010d12
@@ -238366,21 +238945,21 @@ class define WorkspaceHistoryList NavList 220 -
 ivars onEvaluate onToggle
 method i
 cm 1 0 3 -1016 onEvaluate: WorkspaceHistoryList 0 0
-src at 11755 11798
+src at 11738 11781
 lines 0 1
 temps aBlock
 code 05000a100d12
 end
 method i
 cm 1 0 3 -1017 onToggle: WorkspaceHistoryList 0 0
-src at 11801 11840
+src at 11784 11823
 lines 0 1
 temps aBlock
 code 05000a110d12
 end
 method i
 cm 1 0 5 0 handleKey: WorkspaceHistoryList 0 12
-src at 11843 12136
+src at 11826 12119
 lines 0 2 30 3 62 4 106 5
 temps ev
 code 0500070007000f01000f02011a0306151a0006100f0400141b0003153c00000f05000f0600152c00011435000610000f05000f07010d021101143d00010d0500070004080f09000f0a011a030615580006110f04001459000315680006110f09000d021101146900010d000500100b011112
@@ -238402,7 +238981,7 @@ class define WorkspaceHistoryPane View 232 -
 ivars filter list title
 method i
 cm 0 0 4 0 initView WorkspaceHistoryPane 0 8
-src at 12204 12413
+src at 12187 12396
 lines 0 2 5 3 10 4 18 5 26 6 33 7 41 8
 temps
 code 001000000d04010a0a0d07020f03000a080d060804040f05010d0608000f06010d07070f03000a090d0609000f06010d12
@@ -238417,28 +238996,28 @@ global WorkspaceHistoryList
 end
 method i
 cm 0 0 3 -10 filter WorkspaceHistoryPane 0 0
-src at 12416 12434
+src at 12399 12417
 lines 0 1
 temps
 code 06081112
 end
 method i
 cm 0 0 3 -11 list WorkspaceHistoryPane 0 0
-src at 12437 12451
+src at 12420 12434
 lines 0 1
 temps
 code 06091112
 end
 method i
 cm 0 0 3 -12 title WorkspaceHistoryPane 0 0
-src at 12454 12470
+src at 12437 12453
 lines 0 1
 temps
 code 060a1112
 end
 method i
 cm 1 0 3 0 title: WorkspaceHistoryPane 0 1
-src at 12473 12525
+src at 12456 12508
 lines 0 1
 temps aString
 code 05000a0a0d000f00000d12
@@ -238446,7 +239025,7 @@ sym invalidate
 end
 method i
 cm 0 0 5 0 children WorkspaceHistoryPane 0 2
-src at 12528 12571
+src at 12511 12554
 lines 0 1
 temps
 code 0700060806090f01021112
@@ -238455,7 +239034,7 @@ sym with:with:
 end
 method i
 cm 0 0 9 0 layout WorkspaceHistoryPane 0 10
-src at 12574 12742
+src at 12557 12725
 lines 0 2 22 3
 temps
 code 060807000401040206040f030004020f04040f05010d060907000401040606040f030006040f070004061a080104010f09010f04040f05010d12
@@ -238472,7 +239051,7 @@ sym max:
 end
 method i
 cm 1 1 8 0 drawOn: WorkspaceHistoryPane 0 12
-src at 12745 13020
+src at 12728 13003
 lines 0 3 40 4 64 5 83 6
 temps c a
 code 06090f000016100006080f000014110002151e00000f01000f0200142500000f01000f030009010d050007040405040505000f060004070f080405010f09020d0500060a0405040505000f060005010f0a050d0005000f0b010d12
@@ -238494,14 +239073,14 @@ class define WorkspaceFrame View 264 -
 ivars body workspace
 method i
 cm 0 0 3 -10 body WorkspaceFrame 0 0
-src at 13338 13352
+src at 13321 13335
 lines 0 1
 temps
 code 06081112
 end
 method i
 cm 1 0 4 0 body: WorkspaceFrame 0 3
-src at 13355 13441
+src at 13338 13424
 lines 0 1
 temps aView
 code 05000a080d0500000f00010d06040f010015180001141c00000f02000d12
@@ -238511,14 +239090,14 @@ sym layout
 end
 method i
 cm 1 0 3 -1009 workspace: WorkspaceFrame 0 0
-src at 13444 13493
+src at 13427 13476
 lines 0 1
 temps aWorkspace
 code 05000a090d12
 end
 method i
 cm 0 0 4 0 children WorkspaceFrame 0 2
-src at 13496 13526
+src at 13479 13509
 lines 0 1
 temps
 code 070006080f01011112
@@ -238527,7 +239106,7 @@ sym with:
 end
 method i
 cm 0 0 3 0 infoRows WorkspaceFrame 0 4
-src at 13529 13617
+src at 13512 13600
 lines 0 1
 temps
 code 06090f000015100006090f0100141100031519000402141b0004031112
@@ -238538,7 +239117,7 @@ int 0
 end
 method i
 cm 0 0 9 0 layout WorkspaceFrame 0 10
-src at 13620 13761
+src at 13603 13744
 lines 0 1
 temps
 code 06080f0000150c0001143200060807010402000f030006040f040006040f0500000f03001a060104020f07010f08040f09010d12
@@ -238555,7 +239134,7 @@ sym bounds:
 end
 method i
 cm 1 3 8 0 drawOn: WorkspaceFrame 0 24
-src at 13764 14252
+src at 13747 14235
 lines 0 3 12 4 27 5 51 6 59 7 67 8 91 9 124 10 164 11
 temps c a left right
 code 000f000004011a020315a2000500000f03000f04000f050109010d050007060401040105000f070004080f090405010f0a020d06090f0b0009020d06090f0c0009030d0500040d05020f0e010401040105000f070005010f0f050d071005020f1101071005030f11011a120004131a120005000f07001a1404159e000500050305000f0700071005030f11011a150104081a1501040105010f1604149f000114a300010d0005000f17010d12
@@ -238589,7 +239168,7 @@ class define Workspace Application 288 -
 ivars window editor output job keep vars frame main side varPane session history evalKind draftVersion histPane showVars showHist histAll forced private sandbox inSandbox hostEval hostAllowed
 method c
 cm 0 0 3 -1000003 appDescription Workspace 1 1
-src at 14692 14782
+src at 14675 14765
 lines 0 1
 temps
 code 04001112
@@ -238597,7 +239176,7 @@ str c3a976616c75657220647520636f646520536d616c6c74616c6b2028646f2069742c20707269
 end
 method c
 cm 0 0 3 -1000003 appCategory Workspace 1 1
-src at 14804 14837
+src at 14787 14820
 lines 0 1
 temps
 code 04001112
@@ -238605,7 +239184,7 @@ str 44c3a976656c6f7070656d656e74
 end
 method c
 cm 1 0 6 0 defineActions: Workspace 1 92
-src at 14859 17475
+src at 14842 17458
 lines 0 2 7 5 24 6 41 7 58 8 75 9 92 10 119 11 145 12 172 13 184 14 199 15 232 16 256 17 280 18 292 19 307 20 319 21 334 22 346 23 361 24 373 25 388 26 400 27 415 28
 temps a
 code 0005001000010d05000401040217030f040304050f06010d05000407040817090f0403040a0f06010d0500040b040c170d0f0403040e0f06010d0500040f041017110f040304120f06010d05000413041417150f040304160f06010d05000417041817190f04030e041a0f06010d0f1b00171c0f1d010d0500041e041f17200f04030e04210f06010d0f1b00020f22010d05000423042417250f04030e04260f06010d0f1b0017270f28010d05000429042a172b0f04030e042c0f06010d0f1b00172d0f2e010d0500042f043017310f04030e04320f06010d0e04330f34010d0f1b00020f22010d05000435043617370f04030e04380f06010d04390f34010d0500043a043b173c0f04030e043d0f06010d043e0f34010d0500043f044017410f04030e04420f06010d0f1b0017430f28010d05000444044517460f04030e04470f06010d0f1b0017480f28010d05000449044a174b0f04030e044c0f06010d0f1b00174d0f28010d0500044e044f17500f04030e04510f06010d0f1b0017520f28010d05000453045417550f04030e04560f06010d0f1b0017570f28010d050004580459175a0f0403045b0f06010d12
@@ -238895,7 +239474,7 @@ str 46656ec3aa747265
 end
 method c
 cm 1 0 4 0 defineKeys: Workspace 1 4
-src at 17497 17796
+src at 17480 17779
 lines 0 2 7 4
 temps k
 code 0005001000010d040117020f03010d12
@@ -238943,7 +239522,7 @@ sym do:
 end
 method i
 cm 0 0 5 0 start Workspace 0 2
-src at 17799 17838
+src at 17782 17821
 lines 0 1
 temps
 code 00060004000f01020d12
@@ -238952,7 +239531,7 @@ sym openIn:text:
 end
 method c
 cm 1 0 5 0 sandboxIn: Workspace 1 2
-src at 18457 18572
+src at 18440 18555
 lines 0 1
 temps aDesktop
 code 00170005000f01021112
@@ -238970,7 +239549,7 @@ sym runNew:in:
 end
 method i
 cm 0 0 4 0 isSandboxed Workspace 0 5
-src at 18575 18691
+src at 18558 18674
 lines 0 1
 temps
 code 0623021a0009162c0006230f0100152800001c02000f03001524000625020f04011425000314290003142d00021112
@@ -238982,7 +239561,7 @@ sym ~~
 end
 method i
 cm 1 0 3 0 sandboxed: Workspace 0 3
-src at 18694 18833
+src at 18677 18816
 lines 0 2 5 3 19 4
 temps aBoolean
 code 05000a230d0500150e0001141200000f00000d060e0f0100151f0001142300000f02000d12
@@ -238992,7 +239571,7 @@ sym updateTitle
 end
 method i
 cm 0 0 4 0 toggleSandbox Workspace 0 12
-src at 18836 19180
+src at 18819 19163
 lines 0 2 46 3 53 4 65 5
 temps
 code 000f00000f0100162600001c02000f030004040f05011622000625021a06091423000214270002152e0001143400000f070011010d00000f00000f01000f08010d0600000f0000154f000409145100040a0f0b010d12
@@ -239011,7 +239590,7 @@ sym message:
 end
 method i
 cm 0 0 4 0 sandboxVat Workspace 0 10
-src at 19290 19541
+src at 19273 19524
 lines 0 2 20 3 46 4 56 5 68 6
 temps
 code 06220f000016100006220f01001411000215420007020f03000f04000f0500152a0006000f0500142b0003153800060017060f0701143d0007080f09000a22144300010d06221112
@@ -239036,7 +239615,7 @@ sym newVat
 end
 method i
 cm 0 1 4 0 stopSandbox Workspace 0 9
-src at 19544 19767
+src at 19527 19750
 lines 0 3 5 4 9 5 37 6 77 7
 temps v
 code 062209000d010a220d05000f000016190005000f0100141a0002152300001101142400010d07020f03000f04000f0500153b0006000f0500143c0003154b00060017060f07011101144c00010d05000f08000d12
@@ -239059,7 +239638,7 @@ sym stop
 end
 method i
 cm 1 0 4 0 prepareForVat: Workspace 0 4
-src at 19770 19889
+src at 19753 19872
 lines 0 1
 temps rootCapability
 code 06240f0000151700050007010f02000f03010a24141800010d12
@@ -239070,7 +239649,7 @@ sym attenuateTo:
 end
 method i
 cm 0 0 4 0 canAskHostEvaluation Workspace 0 2
-src at 19892 19960
+src at 19875 19943
 lines 0 1
 temps
 code 06240f00001511000625020f0101141200031112
@@ -239079,7 +239658,7 @@ sym ~~
 end
 method i
 cm 0 0 5 0 allowHostEvaluation Workspace 0 6
-src at 20056 20371
+src at 20039 20354
 lines 0 2 22 3 26 4
 temps
 code 06240f0000151400060004010f02011101141500010d0600040317040f05020d12
@@ -239101,7 +239680,7 @@ sym confirm:then:
 end
 method i
 cm 1 0 6 0 runEvaluation: Workspace 0 11
-src at 20447 20758
+src at 20430 20741
 lines 0 2 25 3 60 4
 temps src
 code 000f000015170007010500000f02000f03021101141800010d0625021a0409152a0006240f0500142b0003153a00062417060f07011101143b00010d07080500000f0900020f0a031112
@@ -239128,7 +239707,7 @@ sym evaluate:for:tee:
 end
 method i
 cm 0 0 4 0 updateTitle Workspace 0 4
-src at 20761 20869
+src at 20744 20852
 lines 0 1
 temps
 code 060e000f0000150e00040114100004020f03010d12
@@ -239139,7 +239718,7 @@ sym title:
 end
 method i
 cm 0 0 4 0 history Workspace 0 3
-src at 21079 21160
+src at 21062 21143
 lines 0 1
 temps
 code 0621021a0009150f00011101141000010d061917010f02011112
@@ -239157,7 +239736,7 @@ sym ifNil:
 end
 method i
 cm 0 0 4 0 isPrivate Workspace 0 1
-src at 21338 21368
+src at 21321 21351
 lines 0 1
 temps
 code 0621021a00091112
@@ -239165,7 +239744,7 @@ sym ==
 end
 method i
 cm 0 0 4 0 togglePrivate Workspace 0 6
-src at 21371 21616
+src at 21354 21599
 lines 0 2 10 3 17 4 22 5 28 6
 temps
 code 000f00000f01000a210d06000621151600040214180004030f04010d000f05000d12
@@ -239178,21 +239757,21 @@ sym refreshHistory
 end
 method i
 cm 1 0 3 -1025 history: Workspace 0 0
-src at 21671 21722
+src at 21654 21705
 lines 0 1
 temps anEvalHistory
 code 05000a190d12
 end
 method i
 cm 0 0 3 -26 session Workspace 0 0
-src at 21725 21745
+src at 21708 21728
 lines 0 1
 temps
 code 06181112
 end
 method i
 cm 1 0 3 0 session: Workspace 0 1
-src at 21842 21907
+src at 21825 21890
 lines 0 1
 temps anId
 code 05000a180d060f0f00000a1b0d12
@@ -239200,7 +239779,7 @@ sym version
 end
 method i
 cm 0 1 3 0 ensureSession Workspace 0 3
-src at 21910 22053
+src at 21893 22036
 lines 0 3 17 4 37 5
 temps h
 code 06180f0000150c0001141000061811010d000f010009000f0000152300011101142400010d05000f02000a181112
@@ -239210,7 +239789,7 @@ sym newSession
 end
 method i
 cm 3 3 6 0 recordEvaluation:result:micros: Workspace 0 30
-src at 22107 22734
+src at 22090 22717
 lines 0 3 20 4 38 5 48 6 87 7 97 9 107 10 125 11 145 13 173 14 186 15 194 16
 temps aString r n h e v
 code 000f000009030f0100151200001101141300010d000f02000f0100152400001101142500010d070305000f040109040d05040e06180f05010d0e061a17060f07010f08010d0e05020f09010d0501040a1c0b010f0c010d0501040d1c0b011591000501040e1c0b0109050d0504070f050507100f11000f12020f13010d0504070f05051c140004150f12020f160114b90005040501040e1c0b0104171a180615a700041914a900041a0f1b010d05040501040e1c0b010f13010d050305040f1c010d000f1d000d12
@@ -239254,7 +239833,7 @@ sym saveDraft
 end
 method i
 cm 0 2 5 0 saveDraft Workspace 0 9
-src at 22867 23226
+src at 22850 23209
 lines 0 3 16 4 37 5 57 6 65 7 96 8 114 9 124 10
 temps h t
 code 060f0f0000150e00001101140f00010d061b060f0f01001a0206152300001101142400010d000f030009000f0000153700001101143800010d060f0f040009010d06180f000015540005010f05000f060014550003155e00001101145f00010d000f07000f0000157000001101147100010d0500050106180f08020d060f0f01000a1b0d12
@@ -239270,7 +239849,7 @@ sym draft:of:
 end
 method i
 cm 0 0 4 0 toggleHistory Workspace 0 7
-src at 23229 23474
+src at 23212 23457
 lines 0 2 14 3 24 4 29 5
 temps
 code 070007000f01000f02000f03010d060007000f0100151d000404141f0004050f06010d12
@@ -239284,7 +239863,7 @@ sym message:
 end
 method i
 cm 0 0 3 0 interrupt Workspace 0 2
-src at 23477 23529
+src at 23460 23512
 lines 0 1
 temps
 code 000f0000150f0006110f0100141000010d12
@@ -239293,28 +239872,28 @@ sym interrupt
 end
 method i
 cm 1 0 3 -1000000 typeMapFor: Workspace 0 0
-src at 23599 23627
+src at 23582 23610
 lines 0 1
 temps aString
 code 011112
 end
 method i
 cm 2 0 2 -1 checkBeforeEvaluating:from: Workspace 0 0
-src at 23729 23773
+src at 23712 23756
 lines
 temps aString row
 code 12
 end
 method i
 cm 0 0 2 -1 showVariables Workspace 0 0
-src at 23776 23793
+src at 23759 23776
 lines
 temps
 code 12
 end
 method i
 cm 0 0 4 0 variables Workspace 0 2
-src at 23860 23918
+src at 23843 23901
 lines 0 1
 temps
 code 061317000f01011112
@@ -239331,7 +239910,7 @@ sym ifNil:
 end
 method i
 cm 1 2 5 0 noteVariablesOf: Workspace 0 12
-src at 24023 24486
+src at 24006 24469
 lines 0 3 12 4 28 5 44 6 49 8
 temps aString tree temps
 code 1700070117020f030209010d05010f0400151a00001101141b00010d05010f05000f060017070f080109020d05010f0900170a0f0b010d12
@@ -239389,7 +239968,7 @@ sym do:
 end
 method i
 cm 1 0 5 0 valueOfVariable: Workspace 0 4
-src at 24538 24610
+src at 24521 24593
 lines 0 1
 temps aName
 code 070005000f010017020f03021112
@@ -239406,7 +239985,7 @@ sym at:ifAbsent:
 end
 method i
 cm 1 0 6 0 variableLabel: Workspace 0 6
-src at 24691 24788
+src at 24674 24771
 lines 0 1
 temps aName
 code 050004000f010107020005000f030104040f05020f01011112
@@ -239419,14 +239998,14 @@ sym print:max:
 end
 method i
 cm 0 0 3 -25 varPane Workspace 0 0
-src at 24791 24811
+src at 24774 24794
 lines 0 1
 temps
 code 06171112
 end
 method i
 cm 0 0 4 0 showsVariablesPane Workspace 0 1
-src at 24814 24854
+src at 24797 24837
 lines 0 1
 temps
 code 061d021a00091112
@@ -239434,7 +240013,7 @@ sym ==
 end
 method i
 cm 0 0 4 0 refreshVariables Workspace 0 8
-src at 24909 25098
+src at 24892 25081
 lines 0 2 16 3 27 4 43 5
 temps
 code 06170f0000150e00001101140f00010d06170f010017020f03010d06170f0100000f04000f05000f06010d06170f07000d12
@@ -239456,7 +240035,7 @@ sym invalidate
 end
 method i
 cm 0 0 4 0 toggleVariablesPane Workspace 0 5
-src at 25101 25288
+src at 25084 25271
 lines 0 2 10 3 24 4 29 5
 temps
 code 000f00000f01000a1d0d061d151600000f0200141700010d000f03000d061d15260001142d00060e060f0f04010d12
@@ -239468,7 +240047,7 @@ sym focusView:
 end
 method i
 cm 0 2 6 0 rebuildBody Workspace 0 20
-src at 25397 25903
+src at 25380 25886
 lines 0 3 8 4 27 5 46 6 54 7 64 9 98 10 115 11 123 12 131 13
 temps panes right
 code 07000f010009000d000f0200151900050006170f0301141a00010d000f0400152c000500061c0f0301142d00010d05000f0500154000061406150f060114820005001c070004081a090615550005000f0a00145f00070b05000f0c000f0d0109010d070b070e061505010f0f020f10010a160d061604110f12010d061406160f06010d06000f13000d12
@@ -239497,14 +240076,14 @@ sym invalidate
 end
 method i
 cm 0 0 3 -30 historyPane Workspace 0 0
-src at 25936 25961
+src at 25919 25944
 lines 0 1
 temps
 code 061c1112
 end
 method i
 cm 0 0 4 0 showsHistoryPane Workspace 0 1
-src at 25964 26002
+src at 25947 25985
 lines 0 1
 temps
 code 061e021a00091112
@@ -239512,7 +240091,7 @@ sym ==
 end
 method i
 cm 0 0 4 0 showsAllHistory Workspace 0 1
-src at 26005 26041
+src at 25988 26024
 lines 0 1
 temps
 code 061f021a00091112
@@ -239520,7 +240099,7 @@ sym ==
 end
 method i
 cm 0 0 4 0 toggleHistoryPane Workspace 0 6
-src at 26044 26256
+src at 26027 26239
 lines 0 2 10 3 15 4 20 5 38 6
 temps
 code 000f00000f01000a1e0d000f02000d061e152600000f03000d060e061c0f04000f0501142d00060e060f0f05010d12
@@ -239533,7 +240112,7 @@ sym focusView:
 end
 method i
 cm 0 0 3 0 toggleHistoryScope Workspace 0 3
-src at 26259 26338
+src at 26242 26321
 lines 0 1
 temps
 code 000f00000f01000a1f0d000f02000d12
@@ -239543,7 +240122,7 @@ sym refreshHistory
 end
 method i
 cm 0 4 5 0 historyItems Workspace 0 23
-src at 26529 27153
+src at 26512 27136
 lines 0 3 21 4 35 5 42 6 70 7 104 8 121 9 134 10 146 11 159 12 169 13
 temps h q r low
 code 000f000009000f010015130004021101141400010d061c0f03000f04000f050009010d000f060015660005010f0700153c00050004080f0901144300050005010f0a0109020d05021c0b00040c1a0d03155f000502040e040c0f0f0214610005021101146700010d06180f010015770004101101147800010d050006180f11010f120009020d05010f07001592000114a800050105010f13001a140609030d050217150f160109020d05021c0b00040c1a0d0315c2000502040e040c0f0f0214c40005021112
@@ -239584,7 +240163,7 @@ sym select:
 end
 method i
 cm 1 2 4 0 historyLabel: Workspace 0 22
-src at 27318 27731
+src at 27301 27714
 lines 0 3 11 4 32 5 59 6 69 7 112 8
 temps anItem l s
 code 05000f00000f010009010d05010f02001518000403141d0005010f040009020d05011c050004061a0703153900050204080f09010902143a00010d0500070a0f0b01156e0005000f0c0004061a07031567000502040d0f090105000f0c000f0e000f090114690005021101146f00010d05000f0f0004101a1109158200041214960005000f0f0004131a11091594000414149600041505020f09011112
@@ -239613,7 +240192,7 @@ str e296a020
 end
 method i
 cm 0 1 5 0 refreshHistory Workspace 0 22
-src at 27734 28286
+src at 27717 28269
 lines 0 3 16 4 31 5 43 6 54 7 65 8 77 9 94 10
 temps items
 code 061c0f0000150e00001101140f00010d000f0100151b0001141e000011010d1702070317040f050209000d061c0f060017070f08010d061c0f060005000f09010d061c000f0a000f0000155e00000f0b00155900040c145b00040d147c00000f0e00156a00040f146c00041005001c11000f12000f130104140f13010f15010d12
@@ -239663,7 +240242,7 @@ sym title:
 end
 method i
 cm 1 0 4 0 insertHistory: Workspace 0 2
-src at 28359 28413
+src at 28342 28396
 lines 0 1
 temps anItem
 code 0005000f00000f01010d12
@@ -239672,7 +240251,7 @@ sym insertText:
 end
 method i
 cm 1 1 5 0 insertText: Workspace 0 15
-src at 28416 28729
+src at 28399 28712
 lines 0 3 5 4 19 5 34 6 73 7 81 8
 temps aString t
 code 050009010d060f0f00000f01000f0200152200060f060f0f030004040f0502144800060f060f0f0300060f0f00001c06000f05020d0707070804090f0a010f0b0105010f0c0109010d060f05010f0d010d060e060f0f0e010d12
@@ -239694,7 +240273,7 @@ sym focusView:
 end
 method i
 cm 1 0 4 0 evaluateHistory: Workspace 0 4
-src at 28838 29066
+src at 28821 29049
 lines 0 2 8 3 13 4 14 6
 temps anItem
 code 05000f00000a200d04010a1a0d0017020f03010d12
@@ -239722,7 +240301,7 @@ sym evaluate:
 end
 method c
 cm 1 0 5 0 openIn: Workspace 1 2
-src at 29088 29140
+src at 29071 29123
 lines 0 1
 temps aDesktop
 code 00050004000f01021112
@@ -239731,7 +240310,7 @@ sym openIn:text:
 end
 method c
 cm 2 0 5 0 openIn:text: Workspace 1 2
-src at 29162 29267
+src at 29145 29250
 lines 0 1
 temps aDesktop aString
 code 00170005000f01021112
@@ -239747,7 +240326,7 @@ sym runNew:in:
 end
 method c
 cm 2 0 5 0 openIn:session: Workspace 1 2
-src at 29384 29547
+src at 29367 29530
 lines 0 2
 temps aDesktop anEvalSession
 code 00170005000f01021112
@@ -239766,7 +240345,7 @@ sym runNew:in:
 end
 method i
 cm 2 1 6 0 openIn:text: Workspace 0 46
-src at 29550 31059
+src at 29533 31042
 lines 0 3 7 4 15 5 23 6 30 7 38 8 46 9 54 10 61 11 78 12 86 15 103 16 111 17 122 18 127 19 135 20 146 21 157 22 168 23 181 24 191 25 199 26 206 27 211 28 234 29 242 30 250 31 258 32 266 33
 temps aDesktop aString split
 code 0005000f00010d07010f02000a120d07030f04000a0f0d060f020f05010d060f17060f07010d060f05010f08010d07030f04000a100d0610020f09010d070a070b060f06100f0c020f0d0109020d0502040e0f0f010d000f1000156200060f14640005020a150d07110f04000a170d06170f120017130f14010d000f15000d07160f04000a1c0d061c0f120017170f14010d061c0f120017180f19010d061c0f1200171a0f1b010d061c0f1c00041d171e0f1f020d000f10000f20000a1d0d07210f04000a140d0614000f22010d000f23000d000614000f240015e200042514e40004260f27020a0e0d060e17280f29010d060f0f2a000a1b0d060e172b0f2c010d060e060f0f2d010d001112
@@ -239883,28 +240462,28 @@ sym focusView:
 end
 method i
 cm 0 0 3 -16 window Workspace 0 0
-src at 31062 31080
+src at 31045 31063
 lines 0 1
 temps
 code 060e1112
 end
 method i
 cm 0 0 3 -17 editor Workspace 0 0
-src at 31083 31101
+src at 31066 31084
 lines 0 1
 temps
 code 060f1112
 end
 method i
 cm 0 0 3 -18 output Workspace 0 0
-src at 31104 31122
+src at 31087 31105
 lines 0 1
 temps
 code 06101112
 end
 method i
 cm 0 1 3 0 isRunning Workspace 0 2
-src at 31125 31183
+src at 31108 31166
 lines 0 1
 temps j
 code 061109000d05000f000015150005000f0100141600031112
@@ -239913,14 +240492,14 @@ sym isRunning
 end
 method i
 cm 0 0 3 -1000000 evaluationReceiver Workspace 0 0
-src at 31186 31213
+src at 31169 31196
 lines 0 1
 temps
 code 011112
 end
 method i
 cm 1 0 5 0 evaluate: Workspace 0 2
-src at 31377 31440
+src at 31360 31423
 lines 0 1
 temps aBlock
 code 00050017000f01021112
@@ -239935,7 +240514,7 @@ sym evaluate:transform:
 end
 method i
 cm 2 4 7 0 evaluate:transform: Workspace 0 24
-src at 31533 32532
+src at 31516 32515
 lines 0 3 21 4 31 5 36 6 41 7 45 8 52 9 60 10 97 11 101 12 111 13 131 14 139 15 147 24
 temps aBlock aTransform src text kind start
 code 000f0000151300060004010f02011101141400010d062017030f040109020d050209030d061a09040d010a1a0d0005020f05010d06200f0600155f00000502060f0f0700155400060f0f080004091c0a01145900060f0f0b000f0c02146000010d010a200d050105020f0d0109020d060e000f0e00157d00040f147f0004100f11010d07120f130009050d071417150600061217160f17040a110d12
@@ -239995,7 +240574,7 @@ sym run:in:keeping:then:
 end
 method i
 cm 1 0 7 0 show: Workspace 0 20
-src at 32535 32879
+src at 32518 32862
 lines 0 2 81 3 95 4 113 5 131 6 139 7
 temps r
 code 050004001c01010f0200151100011450000610050004001c01010f03000f040004051a0606154600050004001c01010407050004001c01011c080004071a09010f0a02144d00050004001c01010f0b010d050004071c0101155f00011482000610040c0500040d1c01010f0e010f0b010d0600040f0500040d1c01010f0e010f10010d061004110f12010d000f13000d12
@@ -240022,7 +240601,7 @@ sym showOutputIfNeeded
 end
 method i
 cm 0 0 3 0 showsInfoLine Workspace 0 1
-src at 32915 32954
+src at 32898 32937
 lines 0 1
 temps
 code 000f00001112
@@ -240030,7 +240609,7 @@ sym isNativeDesktop
 end
 method i
 cm 0 0 5 0 infoText Workspace 0 9
-src at 32957 33096
+src at 32940 33079
 lines 0 2
 temps
 code 0400060f0f010004021a03000f04000f050104060f0501060f0f070004021a03000f04000f050104080f05011112
@@ -240046,7 +240625,7 @@ str 202020636f6d70696c617465757220536d616c6c74616c6b
 end
 method i
 cm 0 0 4 0 draftText Workspace 0 4
-src at 33099 33196
+src at 33082 33179
 lines 0 1
 temps
 code 061b060f0f00001a0106151200040214140004031112
@@ -240057,7 +240636,7 @@ str 6e6f6e20656e72656769737472c3a9
 end
 method i
 cm 0 0 6 0 showOutputIfNeeded Workspace 0 11
-src at 33300 33507
+src at 33283 33490
 lines 0 2 33 3 60 4
 temps
 code 0615060f1a000915150006100f01000f020014160003151d00011420000011010d07030704060f06100f05020f06010e04070f08010d0f09000a150d000f0a000d12
@@ -240077,7 +240656,7 @@ sym rebuildBody
 end
 method i
 cm 0 0 4 0 doIt Workspace 0 3
-src at 33510 33560
+src at 33493 33543
 lines 0 1
 temps
 code 04000a1a0d0017010f02010d12
@@ -240093,7 +240672,7 @@ sym evaluate:
 end
 method i
 cm 0 0 4 0 printIt Workspace 0 3
-src at 33563 33638
+src at 33546 33621
 lines 0 1
 temps
 code 04000a1a0d0017010f02010d12
@@ -240110,7 +240689,7 @@ sym evaluate:
 end
 method i
 cm 1 2 6 0 printResult: Workspace 0 26
-src at 33641 34273
+src at 33624 34256
 lines 0 3 18 4 26 5 62 6 81 8 88 9 125 10 147 11 153 12 161 13
 temps r s range
 code 050004001c0101150e00011411000011010d060f0f0200153e00060f0f030009020d060f0f04000d060f050204051c0101050204061c01010f0702145000060f060f0f0800060f0f09001c0a000f07020d000f0b00157d00070c070d040e0f0f010f100104110f12010713050004141c010104150f16020f120114900004170713050004141c010104150f16020f120109010d060f0f18000d060f05010f19010d060f0f18000d12
@@ -240143,7 +240722,7 @@ sym insert:
 end
 method i
 cm 0 0 4 0 inspectIt Workspace 0 6
-src at 34276 34497
+src at 34259 34480
 lines 0 2 21 3
 temps
 code 000f0000151300060004010f02011101141400010d04030a1a0d0017040f05010d12
@@ -240167,7 +240746,7 @@ sym evaluate:
 end
 method i
 cm 0 0 5 0 debugIt Workspace 0 7
-src at 34783 35060
+src at 34766 35043
 lines 0 2 21 3 26 4 27 5 29 6
 temps
 code 000f0000151300060004010f02011101141400010d04030a1a0d00170417050f06020d12
@@ -240201,7 +240780,7 @@ sym evaluate:transform:
 end
 method i
 cm 0 0 5 0 profileIt Workspace 0 7
-src at 35063 35335
+src at 35046 35318
 lines 0 2 21 3 26 4 27 5 29 6
 temps
 code 000f0000151300060004010f02011101141400010d04030a1a0d00170417050f06020d12
@@ -240234,7 +240813,7 @@ sym evaluate:transform:
 end
 method i
 cm 1 0 6 0 showProfile: Workspace 0 20
-src at 35338 35681
+src at 35321 35664
 lines 0 2 15 3 23 4 63 5
 temps aResult
 code 06100500040004010f02020f03010d061004040f05010d0600040605000f07000f08000f0901040a0f090105000f0b000f08000f0901040c0f09010f0d010d070e040f17100f110217120f13010d12
@@ -240277,7 +240856,7 @@ class define TranscriptView TextView 700 -
 ivars desktop shown stamps stamped
 method i
 cm 1 0 4 0 desktop: TranscriptView 0 2
-src at 35817 35892
+src at 35800 35875
 lines 0 1
 temps aDesktop
 code 05000a240d04000a250d00020f01010d12
@@ -240286,7 +240865,7 @@ sym readOnly:
 end
 method i
 cm 0 1 5 0 sync TranscriptView 0 10
-src at 35895 36143
+src at 35878 36126
 lines 0 3 8 4 25 5 33 6 64 7 71 8
 temps t
 code 06240f000009000d05001c010006251a020615190001144b0005001c01000a250d000627021a03091537000005000f04000f0501143c0005000f04000f06010d0004070f08010d000f09000d12
@@ -240303,7 +240882,7 @@ sym moveToEnd
 end
 method i
 cm 1 0 5 0 drawOn: TranscriptView 0 7
-src at 36381 36573
+src at 36364 36556
 lines 0 2 34 3 39 4 46 5
 temps c
 code 05000f00000627021a01091a02061515000114210005000f00000a270d04030a250d000f04000d0005001005010d0627021a01091540000005000f0601144100010d12
@@ -240317,7 +240896,7 @@ sym drawStampsOn:
 end
 method c
 cm 0 0 3 -1000003 levels TranscriptView 1 1
-src at 36600 36657
+src at 36583 36640
 lines 0 1
 temps
 code 04001112
@@ -240329,7 +240908,7 @@ str 4572726f72
 end
 method i
 cm 1 6 7 0 stampedText: TranscriptView 0 38
-src at 36799 37736
+src at 36782 37719
 lines 0 3 8 4 13 5 26 6 41 7 68 8 88 9 103 10 143 11 147 12 163 13 232 14 245 15 276 16 278 18 284 19 322 20
 temps aString lines out now i j d
 code 07000f010009010d040209040d050405001c03001a0404156500050007050f060005040f070209050d050504081a090615420005001c030004021a0a000905144300010d050105000504050504021a0b010f0c020f0d010d050504021a0a0009040d140d00010d06260f0e00167f0006261c030005011c03001a0f0314800002158d0007000f01000a26148e00010d0109030d06261c030005011c03001a100215f30005030f0e0015e60007110f120009060d071305060f14000f150104160f1701071305060f18000f15010f170104190f1701071305060f1a000f15010f1701090314e700010d062605030f0d010d149300010d071b071c05001c030005011c0300041d1a1e081a0a000f1f010f200109020d050117210f22010d05000f230015340105000f240007050f06001a09061435010315400105020f0600144101010d05020f25001112
@@ -240387,7 +240966,7 @@ sym contents
 end
 method i
 cm 1 0 4 0 isStampAt: TranscriptView 0 9
-src at 37739 37855
+src at 37722 37838
 lines 0 2
 temps line
 code 05001c000004011a0205154200050004031c040104051a0606153e00050004071c040104051a0606153a00050004011c040104081a0606143b0003143f0003144300031112
@@ -240403,7 +240982,7 @@ char 32
 end
 method i
 cm 1 4 8 0 drawStampsOn: TranscriptView 0 20
-src at 37858 38376
+src at 37841 38359
 lines 0 3 18 4 30 5 71 6 86 7 95 8 121 9 128 11
 temps c t y - line
 code 060d04001a0106150e00011411000011010d000f020009010d040009020d05000f030004041a050106080f060004041a0501060c1a05010f070109030d050205031a08041597000608060c05021a09000f0a0109040d0005040f0b01158800050005040404040c0f0d0204000502040c05010f0e000f0f050d001c10000f110017120f1301148900010d050204041a090009020d143d00010d12
@@ -240450,7 +241029,7 @@ class define TranscriptTool Application 762 -
 ivars view
 method c
 cm 0 0 3 -1000003 appName TranscriptTool 1 1
-src at 38456 38481
+src at 38439 38464
 lines 0 1
 temps
 code 04001112
@@ -240458,7 +241037,7 @@ str 5472616e736372697074
 end
 method c
 cm 0 0 3 -1000003 appDescription TranscriptTool 1 1
-src at 38508 38568
+src at 38491 38551
 lines 0 1
 temps
 code 04001112
@@ -240466,7 +241045,7 @@ str 736f72746965206475205472616e7363726970742070656e64616e74206c6520627572656175
 end
 method c
 cm 0 0 3 -1000003 appCategory TranscriptTool 1 1
-src at 38595 38628
+src at 38578 38611
 lines 0 1
 temps
 code 04001112
@@ -240474,14 +241053,14 @@ str 44c3a976656c6f7070656d656e74
 end
 method c
 cm 0 0 3 -1000001 isSingleInstance TranscriptTool 1 0
-src at 38655 38681
+src at 38638 38664
 lines 0 1
 temps
 code 021112
 end
 method c
 cm 1 0 6 0 defineActions: TranscriptTool 1 7
-src at 38708 38836
+src at 38691 38819
 lines 0 2 7 3
 temps a
 code 0005001000010d05000401040217030f040304050f06010d12
@@ -240502,7 +241081,7 @@ sym category:
 end
 method c
 cm 1 0 4 0 openIn: TranscriptTool 1 2
-src at 38958 39016
+src at 38941 38999
 lines 0 1
 temps aDesktop
 code 0005000f00010f01001112
@@ -240511,7 +241090,7 @@ sym mainWindow
 end
 method i
 cm 0 0 5 0 start TranscriptTool 0 7
-src at 39019 39168
+src at 39002 39151
 lines 0 2 8 3 16 4
 temps
 code 07000f01000a0e0d060e06000f02010d00060e04030f040217050f06010d12
@@ -240532,7 +241111,7 @@ sym menuBlock:
 end
 method i
 cm 0 0 3 0 clear TranscriptTool 0 3
-src at 39171 39216
+src at 39154 39199
 lines 0 1
 temps
 code 06000f00000f01000d060e0f02000d12
@@ -240545,7 +241124,7 @@ class define Inspector Application 784 -
 ivars window object stack fields valueView input job inferredIvars mirror slots evalCap
 method c
 cm 0 0 3 -1000003 appName Inspector 1 1
-src at 39555 39580
+src at 39538 39563
 lines 0 1
 temps
 code 04001112
@@ -240560,7 +241139,7 @@ code 0111
 end
 method c
 cm 1 0 3 0 readOnly: Inspector 1 1
-src at 40031 40084
+src at 40014 40067
 lines 0 1
 temps aBooleanOrNil
 code 05000b000d12
@@ -240568,7 +241147,7 @@ cvar Inspector ReadOnly
 end
 method i
 cm 0 0 4 0 isReadOnly Inspector 0 5
-src at 40087 40173
+src at 40070 40156
 lines 0 1
 temps
 code 0700021a0109161f0007000f0200151b00001c03000f0400141c0003142000021112
@@ -240580,7 +241159,7 @@ sym isIsolatedHere
 end
 method i
 cm 1 0 4 0 prepareForVat: Inspector 0 5
-src at 40176 40336
+src at 40159 40319
 lines 0 2
 temps rootCapability
 code 06180f0000151200000f01000f020014130003152200050004030f04010a18142300010d12
@@ -240595,7 +241174,7 @@ sym attenuateTo:
 end
 method i
 cm 1 0 4 0 mirrorOn: Inspector 0 4
-src at 40339 40467
+src at 40322 40450
 lines 0 1
 temps anObject
 code 000f0000151100070105000f0201141800070105000f03011112
@@ -240606,14 +241185,14 @@ sym on:
 end
 method i
 cm 0 0 3 -24 mirror Inspector 0 0
-src at 40470 40488
+src at 40453 40471
 lines 0 1
 temps
 code 06161112
 end
 method c
 cm 0 0 3 -1000003 appDescription Inspector 1 1
-src at 40510 40584
+src at 40493 40567
 lines 0 1
 temps
 code 04001112
@@ -240621,7 +241200,7 @@ str 6368616d7073206427756e206f626a65742c20c3a976616c756174696f6e2061766563207365
 end
 method c
 cm 0 0 3 -1000003 appCategory Inspector 1 1
-src at 40606 40639
+src at 40589 40622
 lines 0 1
 temps
 code 04001112
@@ -240629,7 +241208,7 @@ str 44c3a976656c6f7070656d656e74
 end
 method c
 cm 1 0 6 0 defineActions: Inspector 1 27
-src at 40661 41346
+src at 40644 41329
 lines 0 2 7 3 24 4 45 5 51 6 72 7 78 8 95 9
 temps a
 code 0005001000010d05000401040217030f040304050f06010d05000407040817090f04030e040a0f06010d0f0b00170c0f0d010d0500040e040f17100f04030e04110f06010d0f0b0017120f0d010d05000413041417150f040304160f06010d05000417041817190f0403041a0f06010d12
@@ -240719,7 +241298,7 @@ str 4f626a6574
 end
 method c
 cm 1 0 4 0 defineKeys: Inspector 1 4
-src at 41368 41521
+src at 41351 41504
 lines 0 2 7 3
 temps k
 code 0005001000010d040117020f03010d12
@@ -240749,7 +241328,7 @@ sym do:
 end
 method i
 cm 0 0 4 0 start Inspector 0 2
-src at 41558 41597
+src at 41541 41580
 lines 0 1
 temps
 code 000f00000d00010f01010d12
@@ -240758,7 +241337,7 @@ sym open:
 end
 method i
 cm 0 0 4 0 browseClass Inspector 0 4
-src at 41600 41667
+src at 41583 41650
 lines 0 1
 temps
 code 070006000f0101060f1c02000f03010d12
@@ -240769,7 +241348,7 @@ sym selectClass:
 end
 method i
 cm 1 0 3 0 fieldLabel: Inspector 0 1
-src at 41772 41820
+src at 41755 41803
 lines 0 1
 temps anAssociation
 code 05000f00001112
@@ -240777,7 +241356,7 @@ sym key
 end
 method i
 cm 1 0 4 0 fieldText: Inspector 0 3
-src at 41823 41888
+src at 41806 41871
 lines 0 1
 temps anAssociation
 code 070005000f01000f02011112
@@ -240787,14 +241366,14 @@ sym print:
 end
 method i
 cm 0 0 2 -1 toggleInferredTypes Inspector 0 0
-src at 41891 41914
+src at 41874 41897
 lines
 temps
 code 12
 end
 method c
 cm 2 0 5 0 inspect:in: Inspector 1 2
-src at 41936 42055
+src at 41919 42038
 lines 0 1
 temps anObject aDesktop
 code 00170005010f01021112
@@ -240812,7 +241391,7 @@ sym runNew:in:
 end
 method i
 cm 0 0 3 0 setStack Inspector 0 2
-src at 42058 42101
+src at 42041 42084
 lines 0 1
 temps
 code 07000f01000a100d12
@@ -240821,49 +241400,49 @@ sym new
 end
 method i
 cm 0 0 3 -17 object Inspector 0 0
-src at 42104 42122
+src at 42087 42105
 lines 0 1
 temps
 code 060f1112
 end
 method i
 cm 0 0 3 -16 window Inspector 0 0
-src at 42125 42143
+src at 42108 42126
 lines 0 1
 temps
 code 060e1112
 end
 method i
 cm 0 0 3 -19 fields Inspector 0 0
-src at 42146 42164
+src at 42129 42147
 lines 0 1
 temps
 code 06111112
 end
 method i
 cm 0 0 3 -20 valueView Inspector 0 0
-src at 42167 42191
+src at 42150 42174
 lines 0 1
 temps
 code 06121112
 end
 method i
 cm 0 0 3 -21 input Inspector 0 0
-src at 42194 42210
+src at 42177 42193
 lines 0 1
 temps
 code 06131112
 end
 method i
 cm 0 0 3 -18 stack Inspector 0 0
-src at 42213 42229
+src at 42196 42212
 lines 0 1
 temps
 code 06101112
 end
 method i
 cm 1 2 6 0 open: Inspector 0 27
-src at 42232 42935
+src at 42215 42918
 lines 0 3 8 4 16 5 24 6 32 7 40 8 47 9 55 10 63 11 80 12 88 13 105 14 113 15 124 16 132 17 139 18 147 19
 temps anObject top split
 code 07000f01000a110d061117020f03010d061117040f05010d061117060f07010d07080f01000a120d0612020f09010d070a0f01000a130d0613170b0f0c010d070d070e061106120f0f020f100109010d050104110f12010d070d070e050106130f0f020f130109020d050204140f12010d00050204150f16020a0e0d060e17170f18010d0005000f19010d060e06110f1a010d001112
@@ -240937,7 +241516,7 @@ sym focusView:
 end
 method i
 cm 1 10 7 0 fieldsOf: Inspector 0 52
-src at 43162 45682
+src at 43145 45665
 lines 0 3 8 4 16 5 38 7 67 8 75 11 83 12 88 22 94 23 113 24 122 27 132 29 178 30 189 31 208 32 217 33 230 34 248 35 297 36 327 37 357 38 375 39 441 41 452 42 500 43 519 44
 temps o r names n m s cls i - i
 code 07000f010009010d07000f010009050d05010702040305000f04020f05010d0505010f05010d0500060f1a0609153a00061617070f08011440000005000f090109040d05040f0a0009060d05040f0b0015780005040f0c00170d0f0e010d0500060f1a0609156f0005050a17147000010d05011101147900010d0506040f0f100115d700071105000f120104131a06091597000114b100050107020414071105000f15010f04020f05010d0505010f05010d05000f0f0017160f17010d0500060f1a060915ce0005050a1714cf00010d0501110114d800010d05040f180009020d041909070d05040f1a0009080d050705081a1b041545010501050705021c1c001a1b04151101050205071c1d01141b01041e05070f1f000f2001050405070f21010f22010f05010d05050723042405070f25020f05010d050704191a260009070d14ee00010d00050607270f2802165d0100050607290f2802145e01021565010114b80105040f2a00042b0f2c0109030d041909090d0503090a0d0509050a1a1b0415b701050105090f1f00050405090f2d010f22010f05010d05050723042e05090f25020f05010d050904191a260009090d147c01010d000506072f0f280215f20105010e043005000f31000f22010f05010d043205000f33000f22010f05010d05050e010f05010d010f050114f301010d0500060f1a060915050205050a17140602010d05011112
@@ -241042,7 +241621,7 @@ sym behaviorHash
 end
 method i
 cm 2 0 4 0 class:is: Inspector 0 2
-src at 45785 45856
+src at 45768 45839
 lines 0 1
 temps cls aClass
 code 050005011a0009161400050005010f0101141500021112
@@ -241051,7 +241630,7 @@ sym inheritsFrom:
 end
 method i
 cm 2 1 5 0 setField:to: Inspector 0 11
-src at 45960 46313
+src at 45943 46296
 lines 0 3 41 4 58 5 60 6
 temps k v sl
 code 06170f00001517000500040106171c02000f030214180003152500061705001c04011426000109020d05020f050015380004061101143900010d1707070817090f0a021112
@@ -241089,7 +241668,7 @@ sym on:do:
 end
 method i
 cm 0 1 6 0 changeField Inspector 0 19
-src at 46408 47266
+src at 46391 47249
 lines 0 3 21 4 29 5 111 6 138 15
 temps k
 code 000f0000151300060004010f02011101141400010d06110f030009000d06170f0400165d0005000f0400165900050004051a0602165500050006171c07001a0803165100061705001c09010f04001452000214560002145a0002145e0002156d000600040a0f02011101146e00010d0600040b06110f0c0005001c09010f0d000f0e01040f0f0e01041017110f12030d12
@@ -241153,7 +241732,7 @@ sym prompt:initial:then:
 end
 method i
 cm 1 0 5 0 runEvaluation: Inspector 0 5
-src at 47415 47562
+src at 47398 47545
 lines 0 2 22 3
 temps src
 code 06180f0000151400061817010f02011101141500010d07030500060f0f04021112
@@ -241173,7 +241752,7 @@ sym evaluate:for:
 end
 method i
 cm 1 0 7 0 show: Inspector 0 17
-src at 47565 47924
+src at 47548 47907
 lines 0 2 5 3 9 4 13 5 25 6 33 7 43 8 83 9
 temps anObject
 code 05000a0f0d010a160d010a150d061100060f0f00010f01010d061104020f03010d0006110f04000f05010d060e04060707060f1c080004090f0a020f0b01000f0c00154a00040d144c00040e0f0b010f0f010d06000f10000d12
@@ -241197,7 +241776,7 @@ sym invalidate
 end
 method i
 cm 1 0 5 0 showField: Inspector 0 3
-src at 47927 47998
+src at 47910 47981
 lines 0 1
 temps a
 code 05000f0000150c000114170006120005000f01010f02010d12
@@ -241207,7 +241786,7 @@ sym text:
 end
 method i
 cm 1 0 4 0 dive: Inspector 0 2
-src at 48001 48058
+src at 47984 48041
 lines 0 1
 temps anObject
 code 0610060f0f00010d0005000f01010d12
@@ -241216,7 +241795,7 @@ sym show:
 end
 method i
 cm 0 0 4 0 back Inspector 0 3
-src at 48061 48122
+src at 48044 48105
 lines 0 1
 temps
 code 06100f0000150c00011415000006100f01000f02010d12
@@ -241226,7 +241805,7 @@ sym show:
 end
 method i
 cm 0 1 5 0 refresh Inspector 0 6
-src at 48125 48283
+src at 48108 48266
 lines 0 3 8 4 20 5 28 6
 temps i
 code 06110f000009000d061100060f0f01010f02010d061105000f03010d0006110f04000f05010d12
@@ -241239,7 +241818,7 @@ sym showField:
 end
 method i
 cm 1 0 6 0 evaluate: Inspector 0 10
-src at 48286 48836
+src at 48269 48819
 lines 0 2 34 3 55 4 61 9
 temps src
 code 06140f000015100006140f010014110003152000060004020f03011101142100010d000f0400153500060004050f03011101143600010d07061707060017080f09030a140d12
@@ -241285,7 +241864,7 @@ class define MethodList Application 964 -
 ivars window list source notes codeEnv
 method c
 cm 0 0 3 -1000003 appName MethodList 1 1
-src at 49012 49045
+src at 48995 49028
 lines 0 1
 temps
 code 04001112
@@ -241293,7 +241872,7 @@ str 4c69737465206465206dc3a974686f646573
 end
 method c
 cm 0 0 3 -1000003 appDescription MethodList 1 1
-src at 49068 49160
+src at 49051 49143
 lines 0 1
 temps
 code 04001112
@@ -241301,7 +241880,7 @@ str 73656e646572732c20696d706c656d656e746f72732c2072c3a973756c74617473203a206dc3
 end
 method c
 cm 0 0 3 -1000003 appCategory MethodList 1 1
-src at 49183 49216
+src at 49166 49199
 lines 0 1
 temps
 code 04001112
@@ -241309,7 +241888,7 @@ str 44c3a976656c6f7070656d656e74
 end
 method c
 cm 1 0 6 0 defineActions: MethodList 1 23
-src at 49239 49765
+src at 49222 49748
 lines 0 2 7 3 24 4 48 5 72 6
 temps a
 code 0005001000010d05000401040217030f040304050f06010d05000407040817090f04030e040a0f06010d040b0f0c010d0500040d040e170f0f04030e04100f06010d04110f0c010d05000412041317140f04030e04150f06010d04160f0c010d12
@@ -241373,7 +241952,7 @@ str 4374726c2d4e
 end
 method c
 cm 1 0 5 0 defineKeys: MethodList 1 4
-src at 49788 49855
+src at 49771 49838
 lines 0 1
 temps k
 code 0005001000010d0500040104020f03020d12
@@ -241384,7 +241963,7 @@ sym bind:to:
 end
 method i
 cm 0 0 6 0 start MethodList 0 3
-src at 49858 49920
+src at 49841 49903
 lines 0 1
 temps
 code 000600040004010f02030d12
@@ -241394,14 +241973,14 @@ sym openIn:title:methods:
 end
 method i
 cm 1 0 3 -1000000 typeMapFor: MethodList 0 0
-src at 49923 49951
+src at 49906 49934
 lines 0 1
 temps aString
 code 011112
 end
 method i
 cm 1 0 3 -1000003 typeText: MethodList 0 1
-src at 50032 50063
+src at 50015 50046
 lines 0 1
 temps aMethodMirror
 code 04001112
@@ -241409,7 +241988,7 @@ str
 end
 method c
 cm 3 0 7 0 openIn:title:methods: MethodList 1 1
-src at 50086 50218
+src at 50069 50201
 lines 0 2
 temps aDesktop aString aCollection
 code 00050005010502010f00041112
@@ -241417,7 +241996,7 @@ sym openIn:title:methods:notes:
 end
 method c
 cm 4 0 5 0 openIn:title:methods:notes: MethodList 1 2
-src at 50349 50547
+src at 50332 50530
 lines 0 2
 temps aDesktop aString aCollection aDictionary
 code 00170005000f01021112
@@ -241434,14 +242013,14 @@ sym runNew:in:
 end
 method i
 cm 1 0 3 -1017 setNotes: MethodList 0 0
-src at 50550 50596
+src at 50533 50579
 lines 0 1
 temps aDictionary
 code 05000a110d12
 end
 method i
 cm 1 2 5 0 noteFor: MethodList 0 14
-src at 50599 50855
+src at 50582 50838
 lines 0 3 17 4 29 5 58 6 73 7 81 8
 temps m n s
 code 06110f0000150f0004011101141000010d0611050017020f030209010d05010f0000162d0005010f0400142e000215380004051101143900010d0706070704080f09010f0a0109020d0501170b0f0c010d05020f0d001112
@@ -241476,28 +242055,28 @@ sym contents
 end
 method i
 cm 0 0 3 -16 window MethodList 0 0
-src at 50858 50876
+src at 50841 50859
 lines 0 1
 temps
 code 060e1112
 end
 method i
 cm 0 0 3 -17 list MethodList 0 0
-src at 50879 50893
+src at 50862 50876
 lines 0 1
 temps
 code 060f1112
 end
 method i
 cm 0 0 3 -18 source MethodList 0 0
-src at 50896 50914
+src at 50879 50897
 lines 0 1
 temps
 code 06101112
 end
 method i
 cm 3 1 6 0 openIn:title:methods: MethodList 0 35
-src at 50917 51987
+src at 50900 51970
 lines 0 3 7 4 15 5 23 6 31 7 39 8 46 9 54 10 71 11 79 12 90 13 98 15 124 17 174 18 182 19 190 20
 temps aDesktop aString aCollection split
 code 0005000f00010d07010f02000a0f0d060f17030f04010d060f17050f06010d07070f02000a100d0610020f08010d061017090f0a010d070b070c060f06100f0d020f0e0109030d0503040f0f10010d00050305010f11020a0e0d060e17120f13010d060f05020f140017150f16010e17170f18010d0f19000f1a010d060f0f1b000f1c00159800060f0f1b000f1d000f1e000f1f001499000315ac00060f0f1b000f1d000f1e000a1214ad00010d060f04200f21010d060e060f0f22010d001112
@@ -241590,7 +242169,7 @@ sym focusView:
 end
 method i
 cm 0 0 4 0 codeEnvironment MethodList 0 2
-src at 51990 52049
+src at 51973 52032
 lines 0 1
 temps
 code 061217000f01011112
@@ -241606,7 +242185,7 @@ sym ifNil:
 end
 method i
 cm 0 3 6 0 accept MethodList 0 13
-src at 52052 52489
+src at 52035 52472
 lines 0 3 8 4 24 5 28 7 40 8 72 9 97 10
 temps m err new
 code 060f0f000009000d05000f0100151600011101141700010d0109010d1702070317040f050209020d05010f0100153400011447000600040605010f07000f08010f09010d0111010d0600040a05020f0b000f08010005020f0c010f08010f09010d05021112
@@ -241649,7 +242228,7 @@ end
 endclass
 eval
 cm 0 0 4 0 doit UndefinedObject 0 6
-src at 52499 52642
+src at 52482 52625
 lines 0 1037 8 1038 16 1039 24 1040
 temps
 code 070007010f02010d070007030f02010d070007040f02010d070007050f020111
