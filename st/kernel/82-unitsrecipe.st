@@ -212,7 +212,8 @@ Object subclass: ImageRecipe [
     packages do: [:n | | p |
       p := ps named: n.
       p isNil ifTrue: [^ImageRecipeError signal: 'paquet inconnu : ' , n].
-      (ps closureOf: p) do: [:m | wanted addAll: (ps named: m) unitNames]].
+      (ps closureOf: p) do: [:m |
+        wanted addAll: ((ps named: m) ifNil: [^ImageRecipeError signal: 'paquet requis inconnu : ' , m]) unitNames]].
     ^order select: [:f | wanted includes: (SystemOrganizer unitStem: f)]
   ]
   "copie de la recette avec ces paquets en plus (déjà tous : la même)"

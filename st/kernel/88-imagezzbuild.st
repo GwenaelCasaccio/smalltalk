@@ -135,11 +135,16 @@ Object subclass: RecipeBuilder [
     ^r
   ]
   RecipeBuilder class >> unitsFor: aRecipe in: ps [
-    | need u |
-    u := aRecipe unitNamesIn: ps.
-    (u includes: '88-imageheap.st') ifTrue: [^{u. nil}].
-    need := (ps packageOf: '88-imageheap.st') name.
-    ^{(aRecipe withPackages: {need}) unitNamesIn: ps. need}
+    | need u r |
+    "écrire l'image : ImageWriter ; recompileKernel : les sources du noyau (World kernelFileNames)"
+    need := OrderedCollection new.
+    r := aRecipe.
+    u := r unitNamesIn: ps.
+    ((r includesStep: #recompileKernel) and: [(u includes: '99-world.st') not]) ifTrue: [need add: (ps packageOf: '99-world.st') name].
+    (u includes: '88-imageheap.st') ifFalse: [need add: (ps packageOf: '88-imageheap.st') name].
+    need isEmpty ifTrue: [^{u. nil}].
+    need := need asSet asSortedCollection asArray.
+    ^{(r withPackages: need) unitNamesIn: ps. need inject: '' into: [:a :n | a isEmpty ifTrue: [n] ifFalse: [a , ', ' , n]]}
   ]
   "tas de l'enfant : au moins 256 Mo (l'image écrite y est gardée en entier, en une chaîne, avant
    d'être copiée vers l'hôte : ≈ 45 Mo pour bureau), sans dépasser le tas maximal de la recette"

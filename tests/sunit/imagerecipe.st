@@ -122,4 +122,12 @@ TestCase subclass: ImageRecipeTest [
     (self expect: [ImageRecipe fromString: '#(#name ''x'' #packages #(''Compilateur'') #entry #script #extensions #(#(#A ''x'') #(#A ''y'')))'])
       to raise: ImageRecipeError
   ]
+
+  "un paquet qui requiert un paquet inconnu (manifeste non fiable) : ImageRecipeError, pas une autre erreur"
+  testUnknownRequiredPackageIsAnError [
+    | ps r |
+    ps := KernelPackages fromSource: '#(#(''A'' '''' #(''Z'') #(''10-object'')))'.
+    r := ImageRecipe fromString: '#(#name ''x'' #packages #(''A'') #entry #script)'.
+    (self expect: [r unitNamesIn: ps]) to raise: ImageRecipeError
+  ]
 ]

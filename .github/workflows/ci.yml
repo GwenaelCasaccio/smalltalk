@@ -170,6 +170,21 @@ jobs:
 
   # corpus d'images et typage dans un seul job (même compilation release de st, une seule attente
   # de machine)
+  recettes:
+    name: Recettes reproductibles
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: st de la révision testée
+        run: cargo build --release --bin st
+      - name: minimale, serveur et bureau construites deux fois, identiques à l'octet ; deux compilateurs
+        run: tests/recipes/reproducible.sh
+
   image-corpus:
     name: Corpus d'images et typage
     runs-on: ubuntu-latest

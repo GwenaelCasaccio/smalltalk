@@ -191,7 +191,7 @@ Object subclass: ImageAddressTable [
 ]
 
 Object subclass: ImageWriter [
-  | contract addresses order next roots excluded processClass ctxIndex stateIndex formatIndex weakRefs layout placed extra fresh raw classes processCount nilWord tkeys tvals tmask thasher woids waddrs wi wa |
+  | contract addresses order next roots excluded processClass ctxIndex stateIndex counterIndexes formatIndex weakRefs layout placed extra fresh raw classes processCount nilWord tkeys tvals tmask thasher woids waddrs wi wa |
   "adresse du premier objet dans l'image (un pointeur n'est jamais 0)"
   ImageWriter class >> base [ ^4096 ]
   "image préservée du système vivant"
@@ -258,6 +258,9 @@ Object subclass: ImageWriter [
     processCount := 0.
     ctxIndex := (processClass allInstVarNames indexOf: 'ctx').
     stateIndex := (processClass allInstVarNames indexOf: 'state').
+    "compteurs d'une exécution (octets alloués, travail du GC) : écrits à 0, sinon deux constructions
+     de la même recette donnaient des images différentes (rythme du GC ; épique #203, étape 7)"
+    counterIndexes := (#('allocated' 'gcWork') collect: [:n | processClass allInstVarNames indexOf: n]) reject: [:k | k = 0].
     next := ImageWriter base.
     roots := contract rootNames collect: [:name | | g |
       (contract isTransientRoot: name)
@@ -368,6 +371,7 @@ Object subclass: ImageWriter [
   "champ nommé i : le processus qui écrit est terminé, sans pile"
   field: i of: x [
     x == excluded ifTrue: [i = ctxIndex ifTrue: [^nil]. i = stateIndex ifTrue: [^5]].
+    ((counterIndexes includes: i) and: [(raw primClassOf: x) == processClass]) ifTrue: [^0].
     "un mandataire : ses champs tels quels, sans message"
     (raw primClassOf: x) == Proxy ifTrue: [^Proxy field: i of: x].
     ^raw primInstVarAt: i of: x
@@ -488,8 +492,8 @@ Object subclass: ImageWriter [
     b putWord: h.
     b putWord: (self metaOf: x class: c format: f).
     f = 0 ifTrue: [
-      "champs lus directement (sauf le processus qui écrit et un mandataire : field:of:), nil en ligne"
-      (x == excluded or: [c == Proxy]) ifTrue: [
+      "champs lus directement (sauf les processus et un mandataire : field:of:), nil en ligne"
+      (x == excluded or: [c == Proxy or: [c == processClass]]) ifTrue: [
         1 to: (self instSizeOf: x) do: [:k | b putWord: (self wordOf: (self field: k of: x))].
         1 to: (raw primBasicSizeOf: x) do: [:k | b putWord: (self wordOf: (raw primBasicAt: k of: x))].
         ^self].

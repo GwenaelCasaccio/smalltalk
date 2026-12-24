@@ -215,3 +215,19 @@ Tests :
 - `imagerecipe.st` (+2 : lecture, écriture relue, refus des formes fausses) ;
 - `recipebuilder.st` (+2 : refus avant la genèse, avec les cinq raisons ; image étendue construite) ;
 - `tests/bootstrap.rs` `an_extended_recipe_image_is_built_and_starts` : construite, démarrée dans le binaire complet (variable présente, recette notée, pas de `Desktop`), extension de `Context` refusée sans écrire d'image.
+
+## Étape 7 : reproductibilité (#211)
+
+- **Images identiques à l'octet.** Même recette et mêmes sources donnent la même image. `minimale` et `serveur` l'étaient déjà. `bureau` différait d'un octet (et de la somme du fichier) : le champ `gcWork` du processus qui écrit, compteur du travail du GC qui suit le rythme des collectes. L'écrivain (`ImageWriter>>field:of:`) écrit à 0 les compteurs d'une exécution de tous les processus (`allocated`, `gcWork`) ; les processus passent donc par le chemin lent des champs, ce qui coûte peu (quelques processus).
+- **Deux compilateurs.** `minimale` + Conteneurs construite avec et sans `recompileKernel` (tout le noyau recompilé par `StCompiler` dans l'enfant) : `st image diff` ne montre que des méta-informations (recette, temps, nombre d'objets), donc aucune classe ni méthode ne diffère. `recompileKernel` lit les sources du noyau par `World` : le constructeur ajoute le paquet Conteneurs à une recette qui demande cette étape sans l'avoir, comme Système pour écrire l'image.
+- **CI** : job `recettes` (`tests/recipes/reproducible.sh`). `minimale`, `serveur` et `bureau` sont construites deux fois et comparées à l'octet, puis démarrées (`st image start`) ; la comparaison des deux compilateurs suit. Temps, tailles et empreintes vont dans le résumé du job. En local : `minimale` 45 s, 7,5 Mo ; `bureau` 112 s, 25,7 Mo.
+- **Fuzz** : cible `packages` (manifeste des paquets lu par `KernelPackages fromSource:`, fermetures, cycles, paquet d'une unité, unités d'une recette), à côté de `recipe` (étape 2). Elle a fait trouver, à l'écriture, un envoi à nil dans `ImageRecipe>>unitNamesIn:` pour un paquet qui en requiert un inconnu : c'est maintenant `ImageRecipeError` (test de non-régression dans `imagerecipe.st`). Campagne de 90 s : 3 775 exécutions, 0 constat.
+- **Effet de chaque étape sur l'image** :
+  - 0, 1a : rien (inventaire, manifeste) ;
+  - 1b : l'image par défaut ne change pas (13ᵉ réglage à 0) ;
+  - 2 : l'en-tête des images préservées porte la recette ; l'image du binaire ne change pas (empreinte de `bureau` = celle d'aujourd'hui) ;
+  - 3 : `99-lisp` séparé de son outil et heure de repli de la barre du bureau : le contenu de l'image du binaire change (classes déplacées entre unités), pas sa forme ;
+  - 4 : `quickProvides` ajouté ;
+  - 5 : `RecipeDerivation` ;
+  - 6 : `ImageRecipe` a un champ de plus ; une image d'une recette réduite s'importe ;
+  - 7 : compteurs des processus à 0 dans les images préservées.
