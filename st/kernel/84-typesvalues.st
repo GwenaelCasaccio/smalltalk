@@ -191,6 +191,8 @@ Object subclass: ResolvedType [
   "--- appartenance"
   value: v in: t [
     | c |
+    "type raffiné (étape 6) : la base, puis le prédicat"
+    t isRefined ifTrue: [^(self value: v in: t base) and: [t accepts: v]].
     t isUnion ifTrue: [^t members anySatisfy: [:m | self value: v in: m]].
     (t isAny or: [t isUnknown]) ifTrue: [^true].
     t isNever ifTrue: [^false].

@@ -315,8 +315,10 @@ eot(m)      = spaces end | err(m)
 err(m)      = spaces ![pos]:p ![self typeError: m at: p]
 close(c)    = token(c) | spaces ![pos]:p ![self missing: c at: p]
 ident       = <[a-zA-Z_] [a-zA-Z0-9_]*>:s ~":" -> [s]
--- union
-type        = prim:t (token($|) prim)*:ts -> [self union: t rest: ts]
+-- union, éventuellement raffinée : T where [:x | prédicat] (types valeurs 6, 84-typesvaluesrefined.st)
+type        = union:t ( spaces "where" ~[a-zA-Z0-9_:] ![self predicate]:p -> [self refined: t source: p]
+                      | -> [t] )
+union       = prim:t (token($|) prim)*:ts -> [self union: t rest: ts]
 prim        = named
             | token($() type:t (token($,) type)*:ts close($)) -> [self tuple: t rest: ts]
             | token($[) block
@@ -396,6 +398,30 @@ param       = spaces ![pos]:p <[a-zA-Z_] [a-zA-Z0-9_]*>:n (":" -> [true] | -> [f
     dup isNil ifFalse: [^self typeError: 'selector declared twice: ' , dup at: p].
     ^TyProtocol sigs: sigs
   ]
+  "le bloc d'un prédicat après where : texte équilibré de [ à ] (chaînes, commentaires et caractères
+   sautés) ; la position avance jusqu'après lui"
+  predicate [
+    | s i n depth start c |
+    s := input. n := s size. i := pos.
+    [i <= n and: [(s at: i) isSeparator]] whileTrue: [i := i + 1].
+    (i <= n and: [(s at: i) = $[]) ifFalse: [^self typeError: 'predicate block expected' at: i].
+    start := i. depth := 0.
+    [i <= n] whileTrue: [
+      c := s at: i.
+      c = $' ifTrue: [i := i + 1. [i <= n and: [(s at: i) ~= $' or: [i < n and: [(s at: i + 1) = $']]]] whileTrue: [
+        i := i + ((s at: i) = $' ifTrue: [2] ifFalse: [1])]].
+      c = $" ifTrue: [i := i + 1. [i <= n and: [(s at: i) ~= $"]] whileTrue: [i := i + 1]].
+      c = $$ ifTrue: [i := i + 1].
+      c = $[ ifTrue: [depth := depth + 1].
+      c = $] ifTrue: [
+        depth := depth - 1.
+        depth = 0 ifTrue: [pos := i + 1. ^s copyFrom: start to: i]].
+      i := i + 1].
+    ^self typeError: 'unterminated predicate block' at: start
+  ]
+  refined: aType source: aString [
+    ^[TyRefined base: aType source: aString] on: TypePredicateError do: [:e | self typeError: e messageText at: pos]
+  ]
   "`<R, S>` en tête d'une signature, sinon (`< T -> Boolean` : sélecteur binaire) rien : la règle tparams
    est essayée, une erreur signalée dedans (borne invalide) vaut un échec ; la position n'avance qu'en
    cas de succès. Seule action qui touche à la position : la grammaire est totale, l'analyse n'est
@@ -428,4 +454,4 @@ String extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Error Grammar GrammarError Object OrderedCollection Set String TypeEnvironment WriteStream"
+"requires: Array Error Grammar GrammarError Object OrderedCollection Set String TyRefined TypeEnvironment TypePredicateError WriteStream"

@@ -101,9 +101,10 @@ TestCase subclass: InventoryTest [
    ImageRecipe Current, la recette de l'image en cours (épique #203, étape 2) ; #serviceMethods
    826 -> 827 : RecipeBuilder class >> extensionProblemsOf:, qui cherche par leur nom les classes
    qu'une recette étend (étape 6) ; #stateClassVariables 20 -> 21 (2026-12-24) : TypeMatcher Cache, vérificateurs des branches de
-   match: rangés par site, une case par domaine (types valeurs 5)"
+   match: rangés par site, une case par domaine (types valeurs 5) ; #serviceMethods 827 -> 828 :
+   TyRefined >> predicate, qui compile le prédicat écrit d'un type raffiné (types valeurs 6)"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 827) #(#stateMethods 18)
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 828) #(#stateMethods 18)
        #(#writtenClassVariables 209) #(#stateClassVariables 21) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [

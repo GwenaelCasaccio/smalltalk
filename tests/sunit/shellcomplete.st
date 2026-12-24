@@ -45,7 +45,7 @@ TestCase subclass: ShellCompleteTest [
     (self expect: (self complete: 'Zzzqx')) to beNil
   ]
   testMessagesOfTheReceiver [
-    (self expect: (self complete: 'ls mat')) to equal: 'ls matching: '.
+    (self expect: (self complete: 'ls matchi')) to equal: 'ls matching: '.
     (self expect: (self complete: '''abc'' asUpp')) to equal: '''abc'' asUppercase'.
     (self expect: (self complete: '#(1 2) inj')) to equal: '#(1 2) inject: '.
     (self expect: (self complete: 'Dictionary ne')) to equal: 'Dictionary new'.
@@ -94,7 +94,7 @@ TestCase subclass: ShellCompleteTest [
     in text: 'cat file: ''no'. in moveToEnd.
     in handleKey: Key tab.
     (self expect: in text) to equal: 'cat file: ''notes.txt'.
-    in text: 'ls mat'. in moveToEnd.
+    in text: 'ls matchi'. in moveToEnd.
     in handleKey: Key tab.
     (self expect: {in text. in cursorColumn}) to equal: #('ls matching: ' 13).
     "plusieurs candidats : un menu au-dessus de la saisie ; l'entrée choisie est insérée"

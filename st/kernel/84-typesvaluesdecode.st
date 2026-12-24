@@ -394,6 +394,12 @@ Object subclass: TypeCodec [
   decode: data as: t [
     elements := elements + 1.
     elements > TypeCodec maxElements ifTrue: [^(TypeDecodeError path: path asArray problem: 'trop d''éléments') signal].
+    "type raffiné (étape 6) : décodé selon la base, puis le prédicat"
+    t isRefined ifTrue: [| v |
+      elements := elements - 1.
+      v := self decode: data as: t base.
+      (t accepts: v) ifFalse: [^(TypeDecodeError path: path asArray problem: 'prédicat faux pour ' , (TypeConformance describeValue: v) , ' : ' , t source) signal].
+      ^v].
     (t isAny or: [t isUnknown]) ifTrue: [^data].
     t isNilType ifTrue: [^(data isNil or: [fromText and: [data = '']]) ifTrue: [nil] ifFalse: [self expected: t got: data]].
     t isUnion ifTrue: [^self decode: data union: t].
@@ -665,5 +671,6 @@ TypeCodec class extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array ArrayedCollection Boolean BuildError BuildShape Character Collection Dictionary Error Float Integer Number Object
-  OrderedCollection ResolvedType SequenceableCollection String Symbol TyType Wire WriteStream"
+"requires: Array ArrayedCollection Boolean BuildError BuildShape Character Collection Dictionary Error Float Integer
+  Number Object OrderedCollection ResolvedType SequenceableCollection String Symbol TyType TypeConformance Wire
+  WriteStream"

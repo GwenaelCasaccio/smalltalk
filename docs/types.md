@@ -511,6 +511,39 @@ m install: #collideWith: on: Ship.
 | `match:` à clés en texte | 45 000 |
 | multi-méthode à quatre cas | 40 000 |
 
+### Types raffinés
+
+`st/kernel/84-typesvaluesrefined.st`. Un type raffiné est un type de base plus un prédicat :
+
+```smalltalk
+Positif := 'Integer where [:n | n > 0]' asType.
+Positif includes: 3.                    "true"
+Positif decode: 0.                      "TypeDecodeError : prédicat faux"
+(Arbitrary for: Positif) sample: 10.    "des entiers > 0"
+'Array<String where [:s | s notEmpty]>' asType.
+<ivar: #balance type: 'Integer where [:n | n >= 0]'>
+```
+
+**Lecture.**
+- `where` s'applique à tout le type qui le précède, une union comprise.
+- Il se lit partout où un type se lit : arguments d'un générique, résultat d'une signature.
+- Le bloc est lu jusqu'à son crochet fermant ; les crochets dans une chaîne, un commentaire ou un caractère ne comptent pas.
+
+**Prédicat.** C'est un bloc clos et sans effet visible, vérifié à la lecture (sinon `TypeSyntaxError`) :
+- il a un argument ;
+- ses noms libres sont des classes (ou `nil`, `true`, `false`) ;
+- il n'a ni `self`, `super`, `thisContext`, ni `^`, ni affectation hors de ses propres variables ;
+- il n'envoie aucun message qui modifie ou écrit au-dehors : `at:put:`, `add:`, `remove…`, `become…`, `perform…`, `show:`, `printNl`…
+
+Une erreur pendant le prédicat vaut faux.
+
+**Usages.**
+- `includes:` vérifie la base, puis le prédicat.
+- Le décodage, les constructeurs et les facettes en profitent par `includes:`.
+- Les générateurs filtrent les valeurs de la base, au plus 200 essais (`ArbitraryError` au-delà : écrire un générateur, `arbitrary:`).
+- La réduction ne propose que des valeurs qui satisfont le prédicat.
+- Le vérificateur traite un type raffiné comme son type de base, sans preuve.
+
 ### Décoder et encoder par un type (JSON, CSV, Wire)
 
 Le type sert de schéma (`st/kernel/84-typesvaluesdecode.st`) :

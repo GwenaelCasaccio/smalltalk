@@ -1150,3 +1150,28 @@ Le tableau des branches, avec leurs blocs, est reconstruit à chaque appel : env
 - ambiguïtés refusées à la définition, puis acceptées avec l'intersection ;
 - protocoles structurels ;
 - méthode installée.
+
+## Les types comme valeurs, étape 6 (#243) : types raffinés
+
+**Ce qui a été fait.**
+- `st/kernel/84-typesvaluesrefined.st` : `TyRefined` (base, texte du prédicat, bloc compilé au premier usage) et `TypePredicateError`.
+- Grammaire des types (`84-types.st`) : la règle `type` accepte `union where [bloc]`. Le bloc est lu par une action équilibrée (`TypeGrammar>>predicate`) qui saute chaînes, commentaires et caractères.
+- `includes:` (`ResolvedType>>value:in:`), le décodage, les générateurs et la réduction regardent d'abord `isRefined`.
+
+**Choix.**
+- **Délégation.** `TyRefined` répond aux questions de classification du vérificateur (`isRef`, `isUnion`, `members`, `name`…) par celles de sa base. Le vérificateur le traite donc comme la base sans rien changer de son côté.
+- **Prédicat vérifié à la lecture**, sur l'arbre (`StParser parseDoIt:`) : noms libres, `^`, affectations, liste des sélecteurs qui modifient ou écrivent. Il est compilé par `Compiler evaluate:for:` au premier usage, donc plafond de `#serviceMethods` 827 → 828. `StLoader evaluate:` prend le verrou du chargeur, que tient le chargement d'un fichier pendant que le harnais lance ses tests : les tests attendaient sans fin.
+- **Générateurs** : filtrage borné, 200 essais avec des tailles qui varient. Au-delà, `ArbitraryError`.
+
+**Correctifs de l'étape 5** (CI) :
+- `Expectation>>match:` (critère du framework de tests) héritait de la signature déclarée pour `Object>>match:` : 30 problèmes de typage. Il a maintenant sa propre déclaration, et `BlockClosure` remplace `Block` dans la signature de `match:otherwise:`.
+- La complétion du shell `ls mat` n'est plus unique (`match:`, `matching:`) : le test complète `ls matchi`.
+
+**Tests.** `tests/sunit/typevaluesrefined.st` (7 tests) :
+- syntaxe et écriture canonique, y compris des crochets dans une chaîne ou un caractère ;
+- appartenance ;
+- prédicats non clos ou à effets refusés ;
+- décodage, avec le chemin de l'élément fautif ;
+- générateurs qui respectent le prédicat, budget borné ;
+- réduction dans le type raffiné ;
+- le vérificateur voit la base.

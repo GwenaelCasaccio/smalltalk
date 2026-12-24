@@ -52,6 +52,8 @@ Object subclass: TypeRandom [
 "une génération : le hasard, la taille, la classe de self, les paramètres de type libres (any)"
 Object subclass: Arbitrary [
   | type resolved random size selfClass params maxSize |
+  "essais d'une valeur d'un type raffiné (étape 6)"
+  Arbitrary class >> refinedBudget [ ^200 ]
   Arbitrary class >> for: aType [ ^self new setType: (TyType coerce: aType) ]
   setType: aType [
     type := aType.
@@ -75,8 +77,17 @@ Object subclass: Arbitrary [
   generate [ ^self generate: type size: size ]
   includes: v in: t [ ^resolved value: v in: t ]
 
+  "type raffiné : valeurs de la base filtrées par le prédicat, au plus RefinedBudget essais (tailles
+   variées) ; au-delà, ArbitraryError (prédicat trop rare : écrire un générateur, arbitrary:)"
+  refined: t size: n [
+    1 to: self class refinedBudget do: [:i | | v |
+      v := self generate: t base size: (n + i - 1 min: maxSize).
+      (t accepts: v) ifTrue: [^v]].
+    ^ArbitraryError signal: 'aucune valeur de ' , t printString , ' en ' , self class refinedBudget printString , ' essais'
+  ]
   "--- génération"
   generate: t size: n [
+    t isRefined ifTrue: [^self refined: t size: n].
     (t isAny or: [t isUnknown]) ifTrue: [^self generate: (random choose: self anyTypes) size: n].
     t isNever ifTrue: [^ArbitraryError signal: 'never : aucune valeur'].
     t isNilType ifTrue: [^nil].
@@ -217,6 +228,8 @@ Object subclass: Arbitrary [
   shrink: v [ ^((self shrink: v as: type) select: [:x | self includes: x in: type]) asArray ]
   shrink: v as: t [
     | r k |
+    "type raffiné : les réductions de la base qui satisfont encore le prédicat"
+    t isRefined ifTrue: [^(self shrink: v as: t base) select: [:x | t accepts: x]].
     r := OrderedCollection new.
     t isUnion ifTrue: [
       (t includesNil and: [v notNil]) ifTrue: [r add: nil].
