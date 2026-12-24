@@ -355,7 +355,7 @@ l'exécution, dans le même langage (épique #236, `st/kernel/84-typesvalues.st`
 Par exemple, `Integer <= SmallInteger` est vrai, car `SmallInteger` ne déclare rien que `Integer` n'ait.
 
 **Navigation** : `members`, `typeArguments`, `baseName`, `elementTypes`, `argumentTypes`,
-`resultType`, `signatures`, `instanceType`, `components` (un niveau) et `referencedNames` (à toute
+`resultType`, `signatures`, `instanceType` (côté classe seulement), `components` (un niveau) et `referencedNames` (à toute
 profondeur).
 
 **Résolution** : `includes:` résout les noms dans les classes du domaine qui exécute (l'hôte ou un vat).
@@ -373,6 +373,53 @@ valeurs. C'est aussi une photographie : un code changé ensuite n'y est pas vu.
 
 **Partage** : un type ne change plus une fois construit. Il se partage entre processus et vats. Entre
 VM, il passe par son écriture canonique (`typeString`, relue par `asType`).
+
+### Constructeurs et copies modifiées (`build:`, `with:`)
+
+Les types des variables d'instance (`classTypes`) donnent un constructeur, sans setter dans la classe
+(`st/kernel/84-typesvaluesbuild.st`) :
+
+```smalltalk
+Object subclass: Person [
+  | name email age |
+  Person class >> classTypes [
+    <ivar: #name type: 'String'>
+    <ivar: #email type: 'String | nil'>
+    <ivar: #age type: 'Integer' default: 0>
+  ]
+  validate [ ^age >= 0 or: ['age : négatif'] ]
+]
+p := Person build: [:b | b name: 'Alice'; age: 30].
+p2 := p with: [:b | b age: 31].        "p inchangé"
+```
+
+**Le constructeur.**
+- Il accepte `nom:` pour chaque variable déclarée, superclasses comprises.
+- Un nom que tout objet comprend déjà se donne par `b set: #value to: 4`.
+- Tout autre message est un champ inconnu.
+
+**Validation par `build`.** C'est le seul point de validation :
+- un champ dont le type exclut nil et qui n'a pas de valeur par défaut est obligatoire ;
+- chaque valeur doit être dans son type (`includes:`, avec self la classe construite) ;
+- valeur par défaut : `<ivar: #x default: littéral>`, ou `<ivar: #x type: 'T' default: l>`. true et false ne s'écrivent pas dans un pragma ;
+- crochet `validate` : il rend true ou nil si l'objet est valide, false ou un texte qui nomme le champ sinon.
+
+Toute erreur est une `BuildError` (`buildClass`, `field`).
+
+**`with:`.**
+- Il recopie les variables non déclarées.
+- Il valide la copie.
+- Il ne modifie jamais le receveur.
+
+**Création par `build:` seulement** : une classe qui l'exige écrit `C class >> new [ ^self buildOnly ]`.
+
+**Forme d'une classe.** Elle est gardée par domaine, et relue quand une méthode `classTypes` de la
+chaîne ou les variables d'instance changent. Un `build:` coûte environ 0,3 ms dans la CLI.
+
+**Pas encore fait** :
+- le gel des instances (`<frozen>`), qui demande une primitive de gel ;
+- la vérification statique des messages du constructeur ;
+- les raccourcis `withAge:`.
 
 ## Limites
 

@@ -62,8 +62,7 @@ TyType extend [
   resultType [ ^nil ]
   "signatures d'un protocole anonyme (TySig)"
   signatures [ ^#() ]
-  "type des instances d'un côté classe (Integer class → Integer)"
-  instanceType [ ^nil ]
+  "(instanceType : seulement sur un côté classe, TyMeta ; Integer class → Integer)"
   "types qui le composent, un niveau"
   components [ ^#() ]
   "noms de classes ou de protocoles cités, à toute profondeur, sans doublon"

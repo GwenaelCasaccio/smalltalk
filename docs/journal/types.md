@@ -940,3 +940,40 @@ Les bancs `collection`, `dictionary` et `gc` sont à leur ligne de base ou en de
 - le sous-typage, et son accord avec l'appartenance ;
 - la navigation ;
 - l'aller-retour par l'écriture canonique.
+
+## Les types comme valeurs, étape 11 (#281) : `build:` et `with:`
+
+**Ce qui a été fait.** `st/kernel/84-typesvaluesbuild.st` :
+- `Object class >> build:` ;
+- `Object >> with:` ;
+- `Object class >> buildOnly` ;
+- `ObjectBuilder`, qui refuse par `doesNotUnderstand:` tout ce qui n'est pas `champ: valeur` ; `set:to:` sert pour un nom pris par Object ;
+- `BuildShape` : la forme lue des pragmas de `classTypes`, superclasses d'abord, avec types, défauts, obligatoires et types résolus par champ ;
+- `BuildError`, qui nomme la classe et le champ.
+
+**Choix.**
+- **Remplissage par `LiveObjectMirror`**, sans setter.
+- **Champs non déclarés** : nil à `build:`, recopiés tels quels par `with:`.
+- **`validate` peut rendre un texte**, pour que le message d'un invariant nomme le champ, comme le demande l'issue.
+- **Cache des formes** :
+  - un `DomainLocal`, qui contient une table remplacée entière à chaque ajout et jamais modifiée en place, pour les processus concurrents ;
+  - sans symbole dans les clés ;
+  - l'empreinte de validité est la liste des méthodes `classTypes` de la chaîne (une méthode recompilée est un autre objet) et les noms des variables d'instance.
+
+  Sans ce cache, un `build:` relisait `classTypes` par le parseur : 14 ms. Avec le cache et les types résolus gardés par champ : 0,28 ms.
+- **Conflits de sélecteurs** : `build:` est déjà une méthode de classe de `Composite` et d'`OutlineSandbox`, dont les sous-classes gardent leur sens. `with:` d'instance est redéfini par `ClassHistory`.
+
+**Non fait**, et dit dans le guide :
+- `<frozen>` : il n'y a pas de primitive de gel d'un objet quelconque. En ajouter une change le contrat runtime ↔ image.
+- La vérification statique des messages du constructeur.
+- Les raccourcis générés (`withAge:`).
+
+**Tests.** `tests/sunit/typevaluesbuild.st` (10 tests) :
+- défauts et champs facultatifs ;
+- champ obligatoire, champ inconnu ou non déclaré, valeur hors type ;
+- invariants (texte et false) ;
+- `with:` sans toucher l'original (aller-retour, champ non déclaré recopié, copie refusée) ;
+- héritage ;
+- `set:to:` ;
+- `buildOnly` ;
+- forme relue après une recompilation de `classTypes`.

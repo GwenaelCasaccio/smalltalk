@@ -57898,6 +57898,1196 @@ str 7072696d51756572793a20496e746567657220776974683a20616e79202d3e20616e79
 sym classSide:sigs:
 end
 endclass
+file 84-typesvalues.st 10746 274947498
+class define TypeNameError Error 32 -
+ivars typeName
+method i
+cm 0 0 3 -5 typeName TypeNameError 0 0
+src at 2404 2426
+lines 0 1
+temps
+code 06031112
+end
+method i
+cm 1 0 3 -1003 typeName: TypeNameError 0 0
+src at 2429 2470
+lines 0 1
+temps aString
+code 05000a030d12
+end
+endclass
+class extend TyType - 38 -
+method i
+cm 1 0 4 0 includes: TyType 0 2
+src at 2656 2698
+lines 0 1
+temps v
+code 000f000005000f01011112
+sym resolved
+sym includes:
+end
+method i
+cm 2 0 4 0 includes:self: TyType 0 3
+src at 2770 2845
+lines 0 1
+temps v aClass
+code 000f000005010f010105000f02011112
+sym resolved
+sym selfClass:
+sym includes:
+end
+method i
+cm 1 0 6 0 <= TyType 0 5
+src at 3029 3113
+lines 0 1
+temps aType
+code 07000f010000070205000f03010f04021112
+global TypeEnvironment
+sym standard
+global TyType
+sym coerce:
+sym isAssignable:to:
+end
+method i
+cm 1 0 4 0 >= TyType 0 3
+src at 3116 3160
+lines 0 1
+temps aType
+code 070005000f0101001a02041112
+global TyType
+sym coerce:
+sym <=
+end
+method i
+cm 0 0 5 0 resolved TyType 0 2
+src at 3212 3258
+lines 0 1
+temps
+code 070000010f01021112
+global ResolvedType
+sym type:env:
+end
+method i
+cm 1 0 5 0 resolvedIn: TyType 0 2
+src at 3261 3340
+lines 0 1
+temps aTypeEnvironment
+code 07000005000f01021112
+global ResolvedType
+sym type:env:
+end
+method i
+cm 0 0 3 -1000003 typeArguments TyType 0 1
+src at 3463 3485
+lines 0 1
+temps
+code 04001112
+array 0
+end
+method i
+cm 0 0 3 -1000000 baseName TyType 0 0
+src at 3554 3571
+lines 0 1
+temps
+code 011112
+end
+method i
+cm 0 0 3 -1000003 elementTypes TyType 0 1
+src at 3610 3631
+lines 0 1
+temps
+code 04001112
+array 0
+end
+method i
+cm 0 0 3 -1000003 argumentTypes TyType 0 1
+src at 3684 3706
+lines 0 1
+temps
+code 04001112
+array 0
+end
+method i
+cm 0 0 3 -1000000 resultType TyType 0 0
+src at 3709 3728
+lines 0 1
+temps
+code 011112
+end
+method i
+cm 0 0 3 -1000003 signatures TyType 0 1
+src at 3777 3796
+lines 0 1
+temps
+code 04001112
+array 0
+end
+method i
+cm 0 0 3 -1000003 components TyType 0 1
+src at 3925 3944
+lines 0 1
+temps
+code 04001112
+array 0
+end
+method i
+cm 0 1 4 0 referencedNames TyType 0 4
+src at 4026 4138
+lines 0 3 8 4 15 5
+temps r
+code 07000f010009000d0005000f02010d05000f03001112
+global OrderedCollection
+sym new
+sym addReferencedNamesTo:
+sym asArray
+end
+method i
+cm 1 0 4 0 addReferencedNamesTo: TyType 0 3
+src at 4141 4241
+lines 0 1
+temps aCollection
+code 000f000017010f02010d12
+sym components
+block
+cm 1 0 4 0 . TyType 0 1
+src -
+lines 0 1
+temps t
+code 05000801000f000113
+sym addReferencedNamesTo:
+end
+sym do:
+end
+endclass
+class classExtend TyType - 78 -
+method c
+cm 1 0 4 0 coerce: TyType 1 5
+src at 4310 4397
+lines 0 1
+temps x
+code 050007000f0101150f000500141900070205000f03000f04011112
+global TyType
+sym isKindOf:
+global TypeParser
+sym asString
+sym parse:
+end
+endclass
+class extend TyRef - 83 -
+method i
+cm 0 0 3 -4 typeArguments TyRef 0 0
+src at 4418 4441
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 0 0 3 -3 baseName TyRef 0 0
+src at 4444 4462
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -4 components TyRef 0 0
+src at 4465 4485
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 1 0 4 0 addReferencedNamesTo: TyRef 0 3
+src at 4488 4638
+lines 0 2 22 3
+temps aCollection
+code 050006010f0001150e0001141500050006010f01010d0005001002010d12
+sym includes:
+sym add:
+sym addReferencedNamesTo:
+end
+endclass
+class extend TyTuple - 93 -
+method i
+cm 0 0 3 -5 elementTypes TyTuple 0 0
+src at 4661 4687
+lines 0 1
+temps
+code 06031112
+end
+method i
+cm 0 0 3 -5 components TyTuple 0 0
+src at 4690 4714
+lines 0 1
+temps
+code 06031112
+end
+endclass
+class extend TyUnion - 98 -
+method i
+cm 0 0 3 -3 components TyUnion 0 0
+src at 4737 4760
+lines 0 1
+temps
+code 06011112
+end
+endclass
+class extend TyBlock - 102 -
+method i
+cm 0 0 3 -3 argumentTypes TyBlock 0 0
+src at 4783 4806
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -4 resultType TyBlock 0 0
+src at 4809 4831
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 0 0 7 0 components TyBlock 0 5
+src at 4834 4865
+lines 0 1
+temps
+code 0601070004010f02010e040106020f03020d0f04011112
+global Array
+int 1
+sym basicNew:
+sym basicAt:put:
+sym ,
+end
+endclass
+class extend TyMeta - 108 -
+method i
+cm 0 0 3 0 baseName TyMeta 0 2
+src at 4887 4962
+lines 0 1
+temps
+code 06010f000015100006010f0100141100011112
+sym isRef
+sym name
+end
+method i
+cm 0 0 6 0 components TyMeta 0 4
+src at 4965 4995
+lines 0 1
+temps
+code 070004010f02010e040106010f03020d1112
+global Array
+int 1
+sym basicNew:
+sym basicAt:put:
+end
+endclass
+class extend TyProtocol - 113 -
+method i
+cm 0 0 3 -3 signatures TyProtocol 0 0
+src at 5021 5041
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 1 4 0 components TyProtocol 0 5
+src at 5044 5170
+lines 0 3 8 4 16 5
+temps r
+code 07000f010009000d060117020f03010d05000f04001112
+global OrderedCollection
+sym new
+block
+cm 1 0 5 0 . TyProtocol 0 4
+src -
+lines 0 4
+temps s
+code 0801000e05000f00000f01010d05000f02000f030113
+sym args
+sym addAll:
+sym result
+sym add:
+end
+sym do:
+sym asArray
+end
+endclass
+class define ResolvedType Object 125 -
+ivars type env selfClass classes protocols understood byRef probe
+method c
+cm 2 0 5 0 type:env: ResolvedType 1 2
+src at 5500 5584
+lines 0 1
+temps aType aTypeEnvironment
+code 000f0000050005010f01021112
+sym new
+sym setType:env:
+end
+method i
+cm 2 0 4 0 setType:env: ResolvedType 0 5
+src at 5587 5934
+lines 0 2 5 3 10 4 18 5 26 6 34 7 42 9
+temps aType aTypeEnvironment
+code 05000a000d05010a010d07000f01000a030d07000f01000a040d07020f01000a050d07020f01000a060d0703010f04010a070d12
+global Dictionary
+sym new
+global IdentityDictionary
+global LiveObjectMirror
+sym on:
+end
+method i
+cm 0 0 3 -2 type ResolvedType 0 0
+src at 5937 5951
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 4 0 environment ResolvedType 0 2
+src at 6181 6242
+lines 0 1
+temps
+code 060117000f01011112
+block
+cm 0 0 3 0 . ResolvedType 0 2
+src -
+lines 0 1
+temps
+code 07000f01000a0113
+global TypeEnvironment
+sym standard
+end
+sym ifNil:
+end
+method i
+cm 0 0 3 -4 selfClass ResolvedType 0 0
+src at 6305 6329
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 1 0 3 -1002 selfClass: ResolvedType 0 0
+src at 6332 6373
+lines 0 1
+temps aClass
+code 05000a020d12
+end
+method i
+cm 0 0 4 0 classes ResolvedType 0 4
+src at 6467 6554
+lines 0 2 11 3
+temps
+code 06000f000017010f02010d06030f03001112
+sym referencedNames
+block
+cm 1 0 4 0 . ResolvedType 0 1
+src -
+lines 0 2
+temps n
+code 0005000f000113
+sym classNamed:
+end
+sym do:
+sym copy
+end
+method i
+cm 1 0 5 0 printOn: ResolvedType 0 5
+src at 6557 6639
+lines 0 1
+temps aStream
+code 05000e04000f01010d0e06000f02010d04030f04010d12
+str 5265736f6c7665645479706528
+sym nextPutAll:
+sym print:
+char 41
+sym nextPut:
+end
+method i
+cm 1 0 5 0 includes: ResolvedType 0 1
+src at 6643 6682
+lines 0 1
+temps v
+code 00050006000f00021112
+sym value:in:
+end
+method i
+cm 1 0 5 0 classNamed: ResolvedType 0 2
+src at 6706 7101
+lines 0 2 4 9
+temps aString
+code 0603050017000f01021112
+block
+cm 0 1 5 0 . ResolvedType 0 13
+src -
+lines 0 3 8 4 24 5 35 6 61 7 83 8 94 9
+temps c
+code 06010f000015180007010801000f020017030f040214200006010801000f050109000d05000f0600153500050007070f080114360003153d0001145d00000f09000801000f0a01155100011b1301145200010d000801000f0b011b13010d060308010005001c0c0213
+sym isNil
+global Smalltalk
+sym asString
+block
+cm 0 0 3 0 . ResolvedType 0 0
+src -
+lines 0 4
+temps
+code 0113
+end
+sym at:ifAbsent:
+sym liveClassNamed:
+sym notNil
+global Behavior
+sym isKindOf:
+sym environment
+sym isProtocolName:
+sym unknownName:
+sym at:put:
+end
+sym at:ifAbsent:
+end
+method i
+cm 1 0 5 0 unknownName: ResolvedType 0 6
+src at 7104 7211
+lines 0 1
+temps aString
+code 07000f01000e05000f02010d040305000f04010f05011112
+global TypeNameError
+sym new
+sym typeName:
+str 6e6f6d206465207479706520696e636f6e6e75203a20
+sym ,
+sym signal:
+end
+method i
+cm 1 0 5 0 protocolNamed: ResolvedType 0 3
+src at 7214 7322
+lines 0 1
+temps aRef
+code 060405000f000017010f02021112
+sym printString
+block
+cm 0 0 4 0 . ResolvedType 0 2
+src -
+lines 0 1
+temps
+code 000f00000801000f010113
+sym environment
+sym expandProtocol:
+end
+sym at:ifAbsentPut:
+end
+method i
+cm 2 1 5 0 class:understands: ResolvedType 0 4
+src at 7393 7604
+lines 0 3 12 4
+temps c p perClass
+code 0605050017000f010209020d050205010f020017030f01021112
+block
+cm 0 0 3 0 . ResolvedType 0 2
+src -
+lines 0 3
+temps
+code 07000f010013
+global Dictionary
+sym new
+end
+sym at:ifAbsentPut:
+sym printString
+block
+cm 0 0 4 0 . ResolvedType 0 3
+src -
+lines 0 4
+temps
+code 0801010f000017010f020113
+sym sigs
+block
+cm 1 0 4 0 . ResolvedType 0 2
+src -
+lines 0 4
+temps s
+code 08020005000f00000f010113
+sym selector
+sym canUnderstand:
+end
+sym allSatisfy:
+end
+end
+method i
+cm 2 1 6 0 value:in: ResolvedType 0 32
+src at 7629 8573
+lines 0 3 25 4 53 5 69 6 90 7 100 9 130 10 167 11 187 12 211 13 239 14 298 15 321 16 344 17 369 18
+temps v t c
+code 05010f000015170005010f010017020f03011101141800010d05010f040016290005010f0500142a0002153300021101143400010d05010f0600154300031101144400010d05010f07001558000500011a08091101145900010d060705000f090109020d0502070a1a080916760005000f0b0014770002158000021101148100010d05010f0c0015a50005010f0d001596000114a200000500050205010f0e03110114a600010d05010f0f0016b70005010f100014b8000215ed0006020f110015d1000005010f12000f1301110114d200010d050206021a080916e700050206020f140114e80002110114ee00010d05010f1500152801050207161a0809160b01050207160f1401140c010215220105000f170005010f18001c19001a1a06142301031101142901010d05010f1b00153f0100050205010f1c021101144001010d05010f1d0015560100050005010f1e021101145701010d05010f0d00156f01000500050205010f1f031101147001010d031112
+sym isUnion
+sym members
+block
+cm 1 0 5 0 . ResolvedType 0 1
+src -
+lines 0 3
+temps m
+code 0008010005000f000213
+sym value:in:
+end
+sym anySatisfy:
+sym isAny
+sym isUnknown
+sym isNever
+sym isNilType
+sym ==
+sym primClassOf:
+global Proxy
+sym dbIsStub
+sym isRef
+sym isTuple
+sym ref:class:in:
+sym isSelfType
+sym isInstanceType
+sym isNil
+sym printString
+sym unknownName:
+sym inheritsFrom:
+sym isBlockType
+global BlockClosure
+sym numArgs
+sym argumentTypes
+sym size
+sym =
+sym isProtocol
+sym class:understands:
+sym isMeta
+sym classValue:in:
+sym tuple:class:in:
+end
+method i
+cm 2 1 6 0 classValue:in: ResolvedType 0 14
+src at 8647 8970
+lines 0 3 33 4 52 5 67 6 100 7
+temps v t c
+code 050007000f010115150005000f02000f030014160003151d00011420000311010d05010f04000f0500153000011433000211010d0005010f04000f06000f070109020d05020f08001562000005001c09000005010f04000f0a010f0b021101146300010d050005021a0c09167800050005020f0d01147900021112
+global Behavior
+sym isKindOf:
+sym isMeta
+sym not
+sym instanceType
+sym isRef
+sym name
+sym classNamed:
+sym isNil
+sym class
+sym protocolNamed:
+sym class:understands:
+sym ==
+sym inheritsFrom:
+end
+method i
+cm 3 3 6 0 tuple:class:in: ResolvedType 0 10
+src at 8973 9201
+lines 0 3 8 4 51 5 113 6
+temps v c t els i
+code 05020f000009030d050107011a020915220005001c030005031c03001a040614230003152a0001142d000311010d040509040d05031c030009050d050405051a0604156f0000050005041c0701050305041c07010f0802155e00011461000311010d050404051a090009040d143b00010d021112
+sym elementTypes
+global Array
+sym ==
+sym size
+sym =
+int 1
+sym <=
+sym at:
+sym value:in:
+sym +
+end
+method i
+cm 1 0 5 0 classOfRef: ResolvedType 0 2
+src at 9335 9420
+lines 0 1
+temps t
+code 0606050017000f01021112
+block
+cm 0 0 6 0 . ResolvedType 0 3
+src -
+lines 0 1
+temps
+code 0606080100000801000f00000f01011c020213
+sym name
+sym classNamed:
+sym at:put:
+end
+sym at:ifAbsent:
+end
+method i
+cm 3 2 6 0 ref:class:in: ResolvedType 0 27
+src at 9423 10386
+lines 0 3 9 5 36 7 82 8 90 9 106 10 133 11 141 12 149 13 218 14 245 15 253 16 261 18
+temps v c t k as
+code 0005020f000109030d05030f01001522000005010005020f02010f03021101142300010d050105031a0409164600050107050f0601154200050105030f07011443000314470002154e00011451000311010d05020f080009040d05040f0900156800021101146900010d05041c0a00040b1a0c061581000500070d0f0e01148200031593000500170f0f10010d021101149400010d05041c0a00040b1a0c0615ac00050007110f0e0114ad000315d8000005000f120005040f13000f140215d2000005000f150005040f16000f140214d30003110114d900010d05041c0a0004171a0c0615f100050007180f0e0114f20003150301050017190f1a010d021101140401010d021112
+sym classOfRef:
+sym isNil
+sym protocolNamed:
+sym class:understands:
+sym ==
+global UndefinedObject
+sym ~~
+sym inheritsFrom:
+sym typeArguments
+sym isEmpty
+sym size
+int 2
+sym =
+global Dictionary
+sym isKindOf:
+block
+cm 2 0 5 0 . ResolvedType 0 3
+src -
+lines 0 11
+temps k e
+code 0005000801040f00000f0102151e000005010801040f02000f0102141f000315260001142a00031b130113
+sym first
+sym value:in:
+sym last
+end
+sym keysAndValuesDo:
+global Association
+sym key
+sym first
+sym value:in:
+sym value
+sym last
+int 1
+global Collection
+block
+cm 1 0 5 0 . ResolvedType 0 2
+src -
+lines 0 15
+temps e
+code 0005000801040f00000f010215130001141700031b130113
+sym first
+sym value:in:
+end
+sym do:
+end
+endclass
+file 84-typesvaluesbuild.st 9473 256577275
+class define BuildError Error 36 -
+ivars buildClass field
+method i
+cm 0 0 3 -5 buildClass BuildError 0 0
+src at 2126 2152
+lines 0 1
+temps
+code 06031112
+end
+method i
+cm 0 0 3 -6 field BuildError 0 0
+src at 2155 2171
+lines 0 1
+temps
+code 06041112
+end
+method c
+cm 3 0 6 0 class:field:text: BuildError 1 8
+src at 2194 2347
+lines 0 2
+temps aClass aName aString
+code 000f00000e050005010f01020d0e05000f02000f030004040f050105020f05010f06010d0f07001112
+sym new
+sym setClass:field:
+sym name
+sym asString
+str 203a20
+sym ,
+sym messageText:
+sym yourself
+end
+method i
+cm 2 0 3 0 setClass:field: BuildError 0 0
+src at 2350 2420
+lines 0 1
+temps aClass aName
+code 05000a030d05010a040d12
+end
+endclass
+class define BuildShape Object 48 -
+ivars buildClass fields types defaults stamp resolved
+cvar Shapes
+cm 0 0 3 0 doit UndefinedObject 0 2
+src -
+lines 0 52
+temps
+code 07000f010011
+global DomainLocal
+sym new
+end
+method c
+cm 1 3 5 0 of: BuildShape 1 17
+src at 3004 3416
+lines 0 3 13 4 25 5 63 6 75 7 83 8 91 9 101 10 109 11
+temps aClass cache shape d
+code 07000f010017020f030109010d0501050017040f050209020d05020f060015320005020f07000005000f08011a090614330003153d0005021101143e00010d000f0a0005000f0b0109020d070c0f0a0009030d0501170d0f0e010d0503050005021c0f020d070005030f10010d05021112
+cvar BuildShape Shapes
+sym value
+block
+cm 0 0 3 0 . BuildShape 1 2
+src -
+lines 0 3
+temps
+code 07000f010013
+global IdentityDictionary
+sym new
+end
+sym ifNil:
+block
+cm 0 0 3 0 . BuildShape 1 0
+src -
+lines 0 4
+temps
+code 0113
+end
+sym at:ifAbsent:
+sym notNil
+sym stamp
+sym stampOf:
+sym =
+sym new
+sym setClass:
+global IdentityDictionary
+block
+cm 2 0 5 0 . BuildShape 1 1
+src -
+lines 0 8
+temps k v
+code 080103050005011c000213
+sym at:put:
+end
+sym keysAndValuesDo:
+sym at:put:
+sym value:
+end
+method c
+cm 1 2 6 0 stampOf: BuildShape 1 11
+src at 3595 3846
+lines 0 3 8 4 13 5 52 6 66 7
+temps aClass r k
+code 07000f010009010d050009020d05020f0200153200050105021c0300040417050f06020f07010d05020f080009020d140d00010d050105000f09000f0a000f07010d05010f0a001112
+global OrderedCollection
+sym new
+sym notNil
+sym class
+sym classTypes
+block
+cm 0 0 3 0 . BuildShape 1 0
+src -
+lines 0 5
+temps
+code 0113
+end
+sym compiledMethodAt:ifAbsent:
+sym add:
+sym superclass
+sym allInstVarNames
+sym asArray
+end
+method i
+cm 0 0 3 -6 stamp BuildShape 0 0
+src at 3849 3865
+lines 0 1
+temps
+code 06041112
+end
+method i
+cm 1 2 4 0 setClass: BuildShape 0 16
+src at 3868 4361
+lines 0 3 5 4 15 5 23 6 31 7 39 8 47 9 52 10 81 11 89 12 107 13
+temps aClass chain k
+code 05000a000d070005000f01010a040d07020f03000a020d07020f03000a050d07020f03000a030d07040f030009010d050009020d05020f0500154f00050105020f06010d05020f070009020d143400010d050117080f09010d05000f0a00170b0f0c01170d0f0e010a010d06010f0f000a010d12
+global BuildShape
+sym stampOf:
+global Dictionary
+sym new
+global OrderedCollection
+sym notNil
+sym addFirst:
+sym superclass
+block
+cm 1 0 4 0 . BuildShape 0 1
+src -
+lines 0 11
+temps c
+code 0005000f000113
+sym readPragmasOf:
+end
+sym do:
+sym allInstVarNames
+block
+cm 1 0 3 0 . BuildShape 0 1
+src -
+lines 0 12
+temps n
+code 05000f000013
+sym asString
+end
+sym collect:
+block
+cm 1 0 4 0 . BuildShape 0 1
+src -
+lines 0 12
+temps n
+code 060205000f000113
+sym includesKey:
+end
+sym select:
+sym asArray
+end
+method i
+cm 1 1 4 0 readPragmasOf: BuildShape 0 11
+src at 4364 5023
+lines 0 3 21 4 34 5 50 6 63 15
+temps aClass src
+code 05001c000004010f0201151100011414000011010d05001c000004010f030109010d05010f0400153000001101143100010d07050f060005010f07010f080017090f0a010d12
+sym class
+sym classTypes
+sym includesSelector:
+sym sourceCodeAt:
+sym isNil
+global StParser
+sym new
+sym parseMethod:
+sym pragmas
+block
+cm 1 3 6 0 . BuildShape 0 18
+src -
+lines 0 7 10 8 22 9 34 10 42 11 52 12 67 13 77 14 99 15
+temps p d n t
+code 070005000f010109010d0501040217030f040209020d05020f050015220001147f0005020f060009020d050104070f080115610007090501040a1c0b010f0c0109030d0602050205031c0d020d0605050205030f0e0006000f0f011c0d02146200010d050104100f0801157e0006030502050104111c0b011c0d02147f000113
+global TypeChecker
+sym partsOf:
+str 697661723a
+block
+cm 0 0 3 0 . BuildShape 0 0
+src -
+lines 0 8
+temps
+code 0113
+end
+sym at:ifAbsent:
+sym isNil
+sym asString
+str 747970653a
+sym includesKey:
+global TypeParser
+str 747970653a
+sym at:
+sym parse:
+sym at:put:
+sym resolved
+sym selfClass:
+str 64656661756c743a
+str 64656661756c743a
+end
+sym do:
+end
+method i
+cm 0 0 3 -2 buildClass BuildShape 0 0
+src at 5026 5052
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 fields BuildShape 0 0
+src at 5125 5143
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 1 0 4 0 includesField: BuildShape 0 2
+src at 5146 5205
+lines 0 1
+temps aName
+code 060205000f00000f01011112
+sym asString
+sym includesKey:
+end
+method i
+cm 1 0 4 0 typeOf: BuildShape 0 2
+src at 5208 5251
+lines 0 1
+temps aName
+code 060205000f00001c01011112
+sym asString
+sym at:
+end
+method i
+cm 1 0 4 0 hasDefault: BuildShape 0 2
+src at 5254 5313
+lines 0 1
+temps aName
+code 060305000f00000f01011112
+sym asString
+sym includesKey:
+end
+method i
+cm 1 0 4 0 defaultOf: BuildShape 0 2
+src at 5316 5365
+lines 0 1
+temps aName
+code 060305000f00001c01011112
+sym asString
+sym at:
+end
+method i
+cm 1 0 4 0 isRequired: BuildShape 0 5
+src at 5442 5550
+lines 0 1
+temps aName
+code 0005000f00010f0100152000060505000f02001c0301010f04010f0100142100031112
+sym hasDefault:
+sym not
+sym asString
+sym at:
+sym includes:
+end
+method i
+cm 2 0 6 0 error:text: BuildShape 0 3
+src at 5575 5671
+lines 0 1
+temps aName aString
+code 07000600050005010f01030f02001112
+global BuildError
+sym class:field:text:
+sym signal
+end
+method i
+cm 1 0 5 0 instanceWith: BuildShape 0 2
+src at 5778 5847
+lines 0 1
+temps values
+code 0006000f000005000f01021112
+sym basicNew
+sym fill:from:
+end
+method i
+cm 2 2 6 0 fill:from: BuildShape 0 14
+src at 5850 6739
+lines 0 3 8 4 18 5 20 12 26 13 36 14 44 15 65 16 94 17
+temps anObject values m r
+code 050117000f01010d070205000f030109020d060117040f05010d050004060f0701155c0005000f060009030d0503031a0809153f00000104090f0a02144000010d05030f0b001558000001040c05030f0d010f0a0214590001145d00010d05001112
+block
+cm 1 0 6 0 . BuildShape 0 4
+src -
+lines 0 3
+temps n
+code 0005000f0001150d0001141a00000500040105000f02010f030213
+sym includesField:
+str 6368616d7020696e636f6e6e75203a20
+sym ,
+sym error:text:
+end
+sym keysDo:
+global LiveObjectMirror
+sym on:
+block
+cm 1 2 7 0 . BuildShape 0 14
+src -
+lines 0 6 5 8 13 9 22 10 41 11 83 12
+temps n v t
+code 080101050017000f010209010d0005000f020109020d060505001c030105010f040115290001145200000500040505000f060104070f0601070805010f09010f0601040a0f060105020f0b000f06010f0c020d080102050005010f0d0213
+block
+cm 0 0 6 0 . BuildShape 0 6
+src -
+lines 0 6 20 7 50 8
+temps
+code 000801000f0001151400000801000f0101143300000801000f02011530000008010004030801000f04010f0502143100010d0113
+sym hasDefault:
+sym defaultOf:
+sym isRequired:
+str 6368616d70206f626c696761746f697265206d616e7175616e74203a20
+sym ,
+sym error:text:
+end
+sym at:ifAbsent:
+sym typeOf:
+sym at:
+sym includes:
+str 6368616d7020
+sym ,
+str 203a20
+global TypeConformance
+sym describeValue:
+str 206175206c69657520646520
+sym printString
+sym error:text:
+sym fieldNamed:put:
+end
+sym do:
+sym validate
+sym respondsTo:
+sym ==
+str 696e76617269616e742076696f6cc3a9
+sym error:text:
+sym isString
+str 696e76617269616e742076696f6cc3a9203a20
+sym ,
+end
+method i
+cm 1 2 4 0 valuesOf: BuildShape 0 6
+src at 6848 7010
+lines 0 3 10 4 18 5 26 6
+temps anObject m d
+code 070005000f010109010d07020f030009020d060117040f05010d05021112
+global LiveObjectMirror
+sym on:
+global Dictionary
+sym new
+block
+cm 1 0 6 0 . BuildShape 0 2
+src -
+lines 0 5
+temps n
+code 080102050008010105000f00011c010213
+sym fieldNamed:
+sym at:put:
+end
+sym do:
+end
+endclass
+class define ObjectBuilder Object 151 -
+ivars shape values
+method c
+cm 2 0 5 0 shape:values: ObjectBuilder 1 2
+src at 7211 7295
+lines 0 1
+temps aShape aDictionary
+code 000f0000050005010f01021112
+sym new
+sym setShape:values:
+end
+method i
+cm 2 0 3 0 setShape:values: ObjectBuilder 0 0
+src at 7298 7377
+lines 0 1
+temps aShape aDictionary
+code 05000a000d05010a010d12
+end
+method i
+cm 0 0 3 -2 shape ObjectBuilder 0 0
+src at 7380 7396
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 values ObjectBuilder 0 0
+src at 7446 7464
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 2 0 6 0 set:to: ObjectBuilder 0 6
+src at 7467 7665
+lines 0 2 37 3 50 4
+temps aName aValue
+code 060005000f0001150e0001142400060005000f0100040205000f01000f03010f040211010d060105000f010005011c05020d05011112
+sym includesField:
+sym asString
+str 6368616d7020696e636f6e6e75203a20
+sym ,
+sym error:text:
+sym at:put:
+end
+method i
+cm 1 1 7 0 doesNotUnderstand: ObjectBuilder 0 17
+src at 7668 7985
+lines 0 3 8 4 60 5 96 6
+temps aMessage sel
+code 05000f000009010d05010f010004021a030615380005010f040004051a0306153400050104050f060105011c07001a03061435000314390003155e00000501040205011c070004021a08010f090205000f0a000f0b000f0c021101145f00010d060005010f0d00040e05010f0d000f0f010f10021112
+sym selector
+sym numArgs
+int 1
+sym =
+sym last
+char 58
+sym indexOf:
+sym size
+sym -
+sym copyFrom:to:
+sym arguments
+sym first
+sym set:to:
+sym asString
+str 6368616d7020696e636f6e6e75203a20
+sym ,
+sym error:text:
+end
+method i
+cm 0 0 4 0 build ObjectBuilder 0 1
+src at 7988 8025
+lines 0 1
+temps
+code 060006010f00011112
+sym instanceWith:
+end
+endclass
+class extend Object - 173 -
+method c
+cm 1 1 5 0 build: Object 1 8
+src at 8228 8367
+lines 0 3 19 4 27 5
+temps aBlock b
+code 07000701000f020107030f04000f050209010d050005010f06010d05010f07001112
+global ObjectBuilder
+global BuildShape
+sym of:
+global Dictionary
+sym new
+sym shape:values:
+sym value:
+sym build
+end
+method c
+cm 0 0 6 0 buildOnly Object 1 4
+src at 8453 8542
+lines 0 1
+temps
+code 0700000104010f02030f03001112
+global BuildError
+str 736520636f6e73747275697420706172206275696c643a
+sym class:field:text:
+sym signal
+end
+method i
+cm 1 5 6 0 with: Object 0 15
+src at 8794 9220
+lines 0 3 12 4 28 5 36 6 46 7 56 8 65 9 78 10
+temps aBlock shape b r m src
+code 0700001c01000f020109010d070305010501000f04010f050209020d050005020f06010d001c01000f070009030d070805030f090109040d0708000f090109050d001c01000f0a00170b0f0c010d0501050305020f0d000f0e021112
+global BuildShape
+sym class
+sym of:
+global ObjectBuilder
+sym valuesOf:
+sym shape:values:
+sym value:
+sym basicNew
+global LiveObjectMirror
+sym on:
+sym allInstVarNames
+block
+cm 1 0 6 0 . Object 0 3
+src -
+lines 0 9
+temps n
+code 08010105000f0001150f0001141f00080104050008010505000f01010f020213
+sym includesField:
+sym fieldNamed:
+sym fieldNamed:put:
+end
+sym do:
+sym values
+sym fill:from:
+end
+endclass
 file 84-typesverify.st 108753 833444448
 class define TypeProblem Object 25 -
 ivars line message method methodClass selector
