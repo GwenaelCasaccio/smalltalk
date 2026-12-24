@@ -16,7 +16,7 @@ true
 2
 'Navigateur'
 'Lanceur'
-('Préférences' 'Workspace' 'Navigateur de classes' 'Transcript' 'Shell' 'Historique des évaluations' 'Editeur de texte' 'Forum (serveur de discussion)' 'Discussion' 'Objets (base)' 'Présentation' 'Domaines' 'Lisp (runtime)' 'Multicœur' 'Optimiseur' 'Plans' 'Agenda' 'Joindre une session partagée' 'Tableur' 'Vats légers' 'Isolation des applications' 'Conteneurs' 'Fonctions du runtime' 'Recette (tests)' 'Assistant' 'Galerie des composants' 'Notes' )
+('Préférences' 'Workspace' 'Navigateur de classes' 'Transcript' 'Shell' 'Historique des évaluations' 'Editeur de texte' 'Forum (serveur de discussion)' 'Discussion' 'Objets (base)' 'Présentation' 'Domaines' 'Lisp (runtime)' 'Multicœur' 'Optimiseur' 'Plans' 'Agenda' 'Constructeur d'images' 'Joindre une session partagée' 'Tableur' 'Vats légers' 'Isolation des applications' 'Conteneurs' 'Fonctions du runtime' 'Recette (tests)' 'Assistant' 'Galerie des composants' 'Notes' )
 ('Notes' )
 '● Notes   — Outils'
 ' prise de notes'

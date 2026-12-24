@@ -8,6 +8,9 @@ Application subclass: RecipeTool [
   RecipeTool class >> appName [ ^'Constructeur d''images' ]
   RecipeTool class >> appDescription [ ^'recettes d''image : paquets, vérification, construction dans une VM enfant' ]
   RecipeTool class >> appCategory [ ^'Système' ]
+  "une entrée des menus est choisie par son premier caractère : les lettres sont prises (C :
+   Conteneurs ; K, Y, Z : applications des tests)"
+  RecipeTool class >> appInitial [ ^$1 ]
   RecipeTool class >> isSingleInstance [ ^true ]
   RecipeTool class >> defineActions: a [
     | act |
@@ -106,7 +109,11 @@ Application subclass: RecipeTool [
   heapSize: n [ heap := n ]
   isRunning [ | j | j := job. ^j notNil and: [j isRunning] ]
   refresh [
-    list items: (ImageRecipe shippedNames collect: [:n | ImageRecipe named: n]) asArray.
+    | err |
+    "recettes embarquées lues par une op de la VM : refusée là où l'outil n'a pas cet accès (vat)"
+    list items: ([(ImageRecipe shippedNames collect: [:n | ImageRecipe named: n]) asArray]
+      on: Error do: [:e | err := e messageText. #()]).
+    err isNil ifFalse: [info text: 'Recettes illisibles : ' , err. ^desktop invalidate].
     (recipe notNil and: [(list items includes: recipe) not]) ifTrue: [list items: list items , {recipe}].
     list items isEmpty ifFalse: [list selectItem: (recipe ifNil: [list items first])].
     self showRecipe: list selectedItem
@@ -119,7 +126,7 @@ Application subclass: RecipeTool [
   ]
   "une recette faite des paquets tapés (séparés par des virgules)"
   choosePackages [
-    desktop ask: 'Paquets (séparés par des virgules)' initial: 'Compilateur' then: [:text |
+    self askDialog: 'Paquets (séparés par des virgules)' initial: 'Compilateur' then: [:text |
       text isNil ifFalse: [self usePackages: text]]
   ]
   usePackages: aString [

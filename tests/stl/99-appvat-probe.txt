@@ -2,6 +2,8 @@ Agenda — ok
 Assistant — ok
     fs (3 '/home/.st/tutorial-progress' )
     prim 148 ×1  SystemDictionary>>primAllClasses
+Constructeur d'images — ok
+    fs (90 'recipes/bureau.st' )
 Conteneurs — ok
 Discussion — ok
 Domaines — ok
