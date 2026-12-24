@@ -169,10 +169,11 @@ Object subclass: TypeEnvironment [
     ^info
   ]
   liveClassNamed: aName [
-    | c |
+    | c k |
     live ifFalse: [^nil].
     "le symbole global d'abord : dans un vat léger qui a sa table, asSymbol rendrait le sien"
-    c := Smalltalk at: (Symbol globalNamed: aName asString) ifAbsent: [Smalltalk at: aName asString ifAbsent: [nil]].
+    k := Symbol globalNamed: aName asString.
+    c := Smalltalk at: k ifAbsent: [| v | v := aName asString asSymbol. v == k ifTrue: [nil] ifFalse: [Smalltalk at: v ifAbsent: [nil]]].
     ^(c notNil and: [c isKindOf: Behavior]) ifTrue: [c] ifFalse: [nil]
   ]
 

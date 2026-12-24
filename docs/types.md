@@ -436,6 +436,37 @@ Une facette est un `Proxy` à gestionnaire `TypedFacetHandler`. Elle se comporte
 
 **Coût** : un envoi à travers une facette `{ balance -> Integer }` coûte environ 37 000 instructions de la VM, contre 3 000 en direct, 6 000 par `Proxy on:` et 15 000 par `Proxy on:allowing:` (vérifications précalculées par sélecteur ; un nom simple se vérifie par la classe de la valeur, lue sans message).
 
+### Schémas, migrations et compatibilité
+
+`st/kernel/84-typesvaluesschema.st` :
+
+```smalltalk
+ancien := TypeShape className: 'Person' fields: {'nom' -> 'String'. 'age' -> 'String'}.
+nouveau := TypeShape ofClass: Person.          "champs (hérités compris) et types déclarés"
+d := ancien diff: nouveau renames: {'nom' -> 'name'}.
+d changes.                       "renommer nom en name, convertir age de String à Integer, ajouter …"
+d changelogStepFrom: 3 to: 4.    "étape du changelog des images"
+d shapeMigration.                "ShapeMigration : renommages et conversions"
+TypeCompatibility sig: 'f: Number -> Integer' replaces: 'f: Integer -> Number'.     "#() : compatible"
+TypeCompatibility protocol: nouvelleInterface replaces: ancienneInterface.
+TypeShape ofDbInfo: info.        "forme notée par une base objet, typée par la classe vivante"
+(TypeShape ofClass: Person) problemsOf: unePersonne.
+```
+
+**Différence de deux formes.**
+- Chaque champ gardé dont le type change est **élargi** (l'ancien type est assignable au nouveau : rien à faire) ou **converti**.
+- `TypeConversion` propose chaîne ↔ symbole, chaîne → nombre, nombre → chaîne, entier → flottant. Une valeur qui ne se convertit pas lève `MigrationError`.
+- Un renommage se donne par `renames:`. Il est aussi deviné quand un seul champ est retiré et un seul ajouté, de même type déclaré (pas `any`).
+
+**Changelog.** L'étape produite a des préconditions (`require class C ivars …`) et des opérations structurelles (`rename ivar`, `remove ivar`, `add ivar C n at k`). Une conversion ou un nouvel ordre des champs demande `migrate class C` : la classe de l'hôte déclare alors la différence dans `shapeMigrations` (`{(ancienne diff: (TypeShape ofClass: self)) shapeMigration}`).
+
+**Compatibilité.** Une nouvelle signature remplace l'ancienne si :
+- l'ancien type de chaque argument est assignable au nouveau ;
+- le nouveau résultat est assignable à l'ancien ;
+- un résultat `any` à la place d'un type précis n'est pas compatible.
+
+Un protocole remplace l'ancien s'il comprend encore chacun de ses messages, avec une signature compatible ; cela vaut pour l'interface d'un vat d'une autre version. Le `Deployer` refuse un changeset dont une méthode modifiée ne remplace plus l'ancienne signature déclarée, quand des appelants en dépendent. Le refus donne les problèmes et les appelants (`TypeRefactoring>>usesOf:for:`). `Deployer new allowIncompatibleSignatures` passe outre.
+
 ### Décoder et encoder par un type (JSON, CSV, Wire)
 
 Le type sert de schéma (`st/kernel/84-typesvaluesdecode.st`) :

@@ -1086,3 +1086,32 @@ Ensuite, 60 s de `json` et 90 s de `typedecode` n'ont rien trouvé.
 - Wire ;
 - composition avec un bord (révocation) ;
 - interface d'un vat léger et souche.
+
+## Les types comme valeurs, étape 4 (#241) : schémas, migrations et compatibilité tirés des types
+
+**Ce qui a été fait.**
+- `st/kernel/84-typesvaluesschema.st` :
+  - `TypeShape` : forme typée d'une classe, d'une déclaration ou d'une forme de base objet (`ofDbInfo:`) ; `problemsOf:` ;
+  - `TypeShapeDiff` et `TypeShapeChange` : renommer, ajouter à sa place, retirer, élargir, convertir ;
+  - le changelog et la `ShapeMigration` qui en découlent ;
+  - `TypeConversion` ;
+  - `TypeCompatibility` : signatures, protocoles, nouveau source d'une méthode avec ses appelants.
+- `Deployer>>checkMethodsOf:` refuse une signature incompatible dont des appelants dépendent ; `allowIncompatibleSignatures` passe outre.
+
+**Choix.**
+- **Changelog.** Ses opérations structurelles (`add ivar … at k`) ne savent pas réordonner les champs gardés. La chaîne des images ne fabrique pas de valeurs hors des entiers et des constantes : une conversion d'une chaîne y serait une migration sémantique (`simulate`, `defer`). Une conversion ou un nouvel ordre passe donc par `migrate class`, avec la `ShapeMigration` de la différence déclarée par la classe de l'hôte.
+- **Renommage deviné** seulement dans le cas sans ambiguïté : un champ retiré, un champ ajouté, même type déclaré, pas `any`.
+- **Appelants.** Ils viennent de `TypeRefactoring>>usesOf:for:` : sites où le receveur est de la classe ou peut l'être. Une signature incompatible sans appelant passe : rien ne casse.
+- **`RuntimeUpdate`** valide des fonctions du runtime en Lisp, qui n'ont pas de signatures typées : la compatibilité ne s'y applique pas.
+- **`TypeEnvironment>>liveClassNamed:`** (correctif de l'étape 3) ne fait la seconde recherche, par le symbole du vat, que s'il diffère du symbole global. La double recherche doublait les `includesKey:` comptés par `99-appvat-probe` dans un vat.
+
+**Tests.** `tests/sunit/typevaluesschema.st` (11 tests) :
+- forme d'une classe ;
+- opérations de la différence ;
+- migration avec conversions ;
+- conversions ;
+- corpus de six changements de forme : le changelog produit est appliqué par la chaîne de migration sur une image construite (`ImageBuilder`), qui passe le vérificateur, avec les valeurs à leur place ;
+- conversion par `migrate class` ;
+- compatibilité des signatures et des protocoles ;
+- refus d'un nouveau source avec ses appelants, et refus du `Deployer` ;
+- forme d'une base objet typée par la classe vivante.
