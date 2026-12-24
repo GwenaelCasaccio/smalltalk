@@ -1175,3 +1175,32 @@ Le tableau des branches, avec leurs blocs, est reconstruit à chaque appel : env
 - générateurs qui respectent le prédicat, budget borné ;
 - réduction dans le type raffiné ;
 - le vérificateur voit la base.
+
+## Les types comme valeurs, étape 7 (#244) : interfaces générées
+
+**Ce qui a été fait.**
+- `st/kernel/84-typesvaluesform.st` :
+  - `TypedForm`, `TypedFormField` : un champ par variable déclarée (`BuildShape`), son genre de saisie tiré du type ;
+  - `TypedReader` : DSL typé relu sans exécution.
+- `TypedFormDialog` (`93-dialogs.st`) : sous-classe de `FormDialog`, une saisie validée au fil de la frappe (`Input validator:`), des cases à cocher. OK passe par `apply` ; un refus garde le dialogue ouvert avec le message.
+- Tableur :
+  - `Sheet>>column:type:`, `errorOf:column:` ;
+  - nouvelle variable `columnTypes`, paresseuse : les feuilles existantes restent valides ;
+  - `SheetTool` montre le refus par `desktop message:`.
+- Inspecteur : `setField:to:` refuse une valeur hors du type déclaré.
+
+**Choix.**
+- **La validation reste celle des constructeurs.** Le formulaire ne fait que lire les textes (`read:`, puis `includes:`) et renvoie la construction à `build:` / `with:`. Champs obligatoires, valeurs par défaut et invariant `validate` restent à un seul endroit.
+- **Un message par cause** : « nombre attendu », « true ou false attendu », « prédicat faux : … », « Classe au lieu de T ».
+- **Le DSL** reprend le principe des lecteurs de l'agenda et des présentations : arbre de `StParser`, messages autorisés, valeurs littérales, budget. Il n'accepte que les noms des champs, donc vaut pour toute classe déclarée.
+- **Non fait** : les champs typés propres aux DSL de l'agenda, des plans et des présentations, qui ont déjà leurs vérifications. `TypedReader` couvre les classes déclarées.
+
+**Tests.** `tests/sunit/typevaluesform.st` (8 tests) :
+- genres tirés des types ;
+- nouvelle instance éditée sans code, sous-formulaire compris ;
+- messages de refus ;
+- copie modifiée ;
+- dialogue (refus puis OK) ;
+- DSL : aller-retour et six textes refusés ;
+- colonnes typées du tableur ;
+- refus de l'inspecteur.

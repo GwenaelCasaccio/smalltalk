@@ -902,6 +902,9 @@ Application subclass: Inspector [
     | sl |
     sl := (slots notNil and: [k between: 1 and: slots size]) ifTrue: [slots at: k] ifFalse: [nil].
     sl isNil ifTrue: [^'ce champ ne se modifie pas'].
+    "champ déclaré (<ivar: #x type: 'T'>) : une valeur hors de son type est refusée (types valeurs 7)"
+    sl first == #field ifTrue: [
+      (TypedForm errorOf: v field: sl last of: mirror objectClass) ifNotNil: [:msg | ^msg]].
     ^[(sl first == #field) ifTrue: [mirror fieldAt: sl last put: v] ifFalse: [mirror indexedAt: sl last put: v]. nil]
       on: Error do: [:e | ToolEval describe: e]
   ]
@@ -1044,5 +1047,5 @@ Eval [
 "requires: Application Array Association Behavior BrokenPromise Browser Capability Character Compiler DateTime
   Debugger Delay Desktop Dictionary Edge Error EvalEntry EvalHistory EvalText Fs Input Integer Key LineInput ListView
   LiveObjectMirror MirrorError NavList Object OrderedCollection Processor ProxyCore Rect Semaphore ShellSyntax
-  ShellSyntaxError ShellTool Smalltalk SplitView StParser String TextView Time Transcript UserInterrupt Utf8
-  Vat View WriteStream"
+  ShellSyntaxError ShellTool Smalltalk SplitView StParser String TextView Time Transcript TypedForm UserInterrupt
+  Utf8 Vat View WriteStream"

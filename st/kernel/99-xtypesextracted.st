@@ -255,7 +255,8 @@ TypeDeclarations subclass: TableurTypes [
       'formulaStart' 'Integer'
       'autoCompute' 'Boolean'
       'frozenRows' 'Integer'
-      'frozenColumns' 'Integer').
+      'frozenColumns' 'Integer'
+      'columnTypes' 'Dictionary<Integer, TyType> | nil').
     env class: 'Sheet' sigs: #('allMacros -> Array<any>'
       'apply: SheetEdit -> SheetEdit'
       'asBytes -> String'

@@ -61898,6 +61898,1079 @@ global TypedFacet
 sym on:type:
 end
 endclass
+file 84-typesvaluesform.st 14126 14168312
+class define TypedFormField Object 22 -
+ivars name type base kind nullable
+method c
+cm 2 0 5 0 name:type: TypedFormField 1 2
+src at 1640 1708
+lines 0 1
+temps aString aType
+code 000f0000050005010f01021112
+sym new
+sym setName:type:
+end
+method i
+cm 2 0 4 0 setName:type: TypedFormField 0 5
+src at 1711 2035
+lines 0 2 10 3 18 5 51 6
+temps aString aType
+code 05000a000d05010a010d05010f00000a040d060415220005010f01000f020014230003152e0005010f030014300005010a020d0006020f04010a030d12
+sym includesNil
+sym isRefined
+sym not
+sym withoutNil
+sym kindOf:
+end
+method i
+cm 0 0 3 -2 name TypedFormField 0 0
+src at 2038 2052
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 type TypedFormField 0 0
+src at 2055 2069
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -4 base TypedFormField 0 0
+src at 2093 2107
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 0 0 3 -5 kind TypedFormField 0 0
+src at 2110 2124
+lines 0 1
+temps
+code 06031112
+end
+method i
+cm 0 0 3 -6 isNullable TypedFormField 0 0
+src at 2127 2151
+lines 0 1
+temps
+code 06041112
+end
+method i
+cm 0 0 3 -2 label TypedFormField 0 0
+src at 2154 2169
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 1 1 5 0 kindOf: TypedFormField 0 30
+src at 2213 2970
+lines 0 3 27 4 50 5 58 6 77 7 96 8 115 9 148 10 185 11 226 12
+temps t n
+code 05000f00001519000005000f01000f02000f03011101141a00010d05000f0400152e0005000f05000f0600142f000315920005000f070009010d040805010f0901154b00040a1101144c00010d040b05010f0901155e00040c1101145f00010d0501040d1a0e06157100040f1101147200010d07100f110005010f1201171317140f1502158e0004161101148f0001149300010d05000f040015d500041705000f07000f090115d10005000f05001c180004191a0e0615cd00041a0005000f05000f1b000f03010f090114ce000314d2000314d6000315e000041c110114e100010d041d1112
+sym isRefined
+sym base
+sym withoutNil
+sym kindOf:
+sym isRef
+sym typeArguments
+sym isEmpty
+sym name
+array 2
+str 537472696e67
+str 53796d626f6c
+sym includes:
+sym text
+array 8
+str 496e7465676572
+str 536d616c6c496e7465676572
+str 4c61726765506f736974697665496e7465676572
+str 4c617267654e65676174697665496e7465676572
+str 466c6f6174
+str 536d616c6c466c6f61743634
+str 4e756d626572
+str 4672616374696f6e
+sym number
+str 426f6f6c65616e
+sym =
+sym check
+global TypeEnvironment
+sym live
+sym liveClassNamed:
+block
+cm 1 0 4 0 . TypedFormField 0 4
+src -
+lines 0 9
+temps c
+code 070005000f01010f02000f030013
+global BuildShape
+sym of:
+sym fields
+sym notEmpty
+end
+block
+cm 0 0 3 0 . TypedFormField 0 0
+src -
+lines 0 9
+temps
+code 0313
+end
+sym ifNotNil:ifNil:
+sym form
+array 2
+str 4172726179
+str 4f726465726564436f6c6c656374696f6e
+sym size
+int 1
+array 2
+sym text
+sym number
+sym first
+sym list
+sym json
+end
+method i
+cm 1 0 5 0 textOf: TypedFormField 0 18
+src at 3013 3404
+lines 0 2 17 3 39 4 61 5 83 6 109 7 128 8
+temps v
+code 05000f0000150f0004011101141000010d060304021a030915250005000f04001101142600010d060304051a0309153b0005000f06001101143c00010d060304071a030915510005000f06001101145200010d060304081a0309156b0005000409170a0f0b021101146c00010d0603040c1a0309157e00040d1101147f00010d170e070f17100f11021112
+sym isNil
+str 
+sym text
+sym ==
+sym asString
+sym number
+sym printString
+sym check
+sym list
+str 
+block
+cm 2 0 5 0 . TypedFormField 0 4
+src -
+lines 0 6
+temps a x
+code 05000f00001511000005010f0101142100050004020f03010005010f01010f030113
+sym isEmpty
+sym itemText:
+str 20
+sym ,
+end
+sym inject:into:
+sym form
+str 
+block
+cm 0 0 4 0 . TypedFormField 0 1
+src -
+lines 0 8
+temps
+code 06020801000f000113
+sym toJson:
+end
+global Error
+block
+cm 1 0 3 0 . TypedFormField 0 1
+src -
+lines 0 8
+temps e
+code 040013
+str 
+end
+sym on:do:
+end
+method i
+cm 1 0 3 0 itemText: TypedFormField 0 3
+src at 3407 3480
+lines 0 1
+temps x
+code 05000f000015100005000f010014150005000f02001112
+sym isString
+sym asString
+sym printString
+end
+method i
+cm 1 2 8 0 read: TypedFormField 0 11
+src at 3555 3925
+lines 0 3 8 4 94 5 107 6 126 7 141 8 146 9
+temps aString s v
+code 05000f000009010d05010f0100151500060414160003155c000601010f0201153c00070304040f05010e0406020f07020d0e0404010f07020d145700070304040f05010e0406030f07020d0e040400010f08010f07020d1101145d00010d000501060206030f090309020d050204061c0a0115790001147d00050211010d0601050204041c0a010f0201159200050214b300070304040f05010e0406030f07020d0e040400050204041c0a010f08010f07020d1112
+sym trimSeparators
+sym isEmpty
+sym includes:
+global Array
+int 2
+sym basicNew:
+int 1
+sym basicAt:put:
+sym outOfType:
+sym readValue:as:kind:
+sym at:
+end
+method i
+cm 1 0 4 0 outOfType: TypedFormField 0 10
+src at 3928 4118
+lines 0 2 42 3
+temps v
+code 06020f000015150006020f010005000f020114160003152800040306020f04000f05011101142900010d070605000f070104080f050106010f09000f05011112
+sym isRefined
+sym base
+sym includes:
+str 7072c3a964696361742066617578203a20
+sym source
+sym ,
+global TypeConformance
+sym describeValue:
+str 206175206c69657520646520
+sym printString
+end
+method i
+cm 3 5 7 0 readValue:as:kind: TypedFormField 0 49
+src at 4121 5178
+lines 0 3 63 4 73 5 83 6 122 7 160 8 191 9 201 10 241 11 281 12 312 13 322 14 352 15 361 16 376 17 386 18 401 19 440 20 481 21
+temps s t k n items et ek r
+code 050204001a0109153d00070204030f04010e0405020f06020d0e04030005010f070104081a090615320005000f0a0014340005000f06020d1101143e00010d0502040b1a010915bd00070c05000f0d0109030d05030f0e00157800070204030f04010e0405030f06020d0e0403040f0f06020d1101147900010d0005010f070104101a090615900005030f110014910003159e0005030f12000903149f00010d070204030f04010e0405020f06020d0e040305030f06020d110114be00010d050204131a0109153601050004141a090615ef00070204030f04010e0405020f06020d0e0403020f06020d110114f000010d050004151a0906151701070204030f04010e0405020f06020d0e0403030f06020d1101141801010d070204030f04010e0405030f06020d0e040304160f06020d1101143701010d050204171a010915b60105010f180015550105010f19000f1a0014570105010f1b000f1c0009050d0005050f1d0109060d0500041e041f0f20020f210009040d050417220f230109070d0507172417250f260217270f28010d070204030f04010e0405020f06020d0e0403050717290f23010f2a000f06020d110114b701010d0502042b1a010915df01070204030f04010e0405030f06020d0e0403042c0f06020d110114e001010d172d072e172f0f30021112
+sym text
+sym ==
+global Array
+int 2
+sym basicNew:
+int 1
+sym basicAt:put:
+sym baseName:
+str 53796d626f6c
+sym =
+sym asSymbol
+sym number
+global TypeConversion
+sym numberIn:
+sym isNil
+str 6e6f6d62726520617474656e6475
+str 466c6f6174
+sym isInteger
+sym asFloat
+sym check
+str 74727565
+str 66616c7365
+str 74727565206f752066616c736520617474656e6475
+sym list
+sym isRefined
+sym base
+sym withoutNil
+sym typeArguments
+sym first
+sym kindOf:
+char 44
+char 32
+sym copyReplacing:with:
+sym substrings
+block
+cm 1 0 6 0 . TypedFormField 0 1
+src -
+lines 0 17
+temps x
+code 0005000801050801060f000313
+sym readValue:as:kind:
+end
+sym collect:
+block
+cm 1 0 4 0 . TypedFormField 0 3
+src -
+lines 0 18
+temps x
+code 050004001c01010f020013
+int 1
+sym at:
+sym not
+end
+block
+cm 0 0 3 0 . TypedFormField 0 0
+src -
+lines 0 18
+temps
+code 0113
+end
+sym detect:ifNone:
+block
+cm 1 0 3 0 . TypedFormField 0 0
+src -
+lines 0 18
+temps bad
+code 05001b130113
+end
+sym ifNotNil:
+block
+cm 1 0 4 0 . TypedFormField 0 2
+src -
+lines 0 19
+temps x
+code 050004001c010113
+int 2
+sym at:
+end
+sym asArray
+sym form
+str 736f75732d666f726d756c61697265
+block
+cm 0 0 7 0 . TypedFormField 0 6
+src -
+lines 0 21
+temps
+code 070004010f02010e0403020f04020d0e04010801010801000f05010f04020d13
+global Array
+int 2
+sym basicNew:
+int 1
+sym basicAt:put:
+sym fromJson:
+end
+global Error
+block
+cm 1 0 6 0 . TypedFormField 0 6
+src -
+lines 0 21
+temps e
+code 070004010f02010e0403030f04020d0e040105000f05000f04020d13
+global Array
+int 2
+sym basicNew:
+int 1
+sym basicAt:put:
+sym messageText
+end
+sym on:do:
+end
+method i
+cm 1 0 4 0 baseName: TypedFormField 0 7
+src at 5181 5302
+lines 0 1
+temps t
+code 05000f00001517000005000f01000f02000f030114290005000f040015270005000f050014290004061112
+sym isRefined
+sym base
+sym withoutNil
+sym baseName:
+sym isRef
+sym name
+str 
+end
+endclass
+class define TypedForm Object 104 -
+ivars formClass object shape fields texts subforms touched
+method c
+cm 1 0 5 0 for: TypedForm 1 4
+src at 5415 5610
+lines 0 2 8 3 21 4
+temps aClassOrObject
+code 05000f0000151500000f01000500010f0202142300000f010005001c030005000f02021112
+sym isClass
+sym new
+sym setClass:object:
+sym class
+end
+method i
+cm 2 1 5 0 setClass:object: TypedForm 0 18
+src at 5613 6545
+lines 0 3 14 4 24 5 60 6 76 7 84 8 92 9 118 10 120 16
+temps aClass anObject values
+code 05000a000d05010a010d030a060d070005000f01010a020d06020f02000f0300153a0007040f050005000f060004070f08010f09011101143b00010d06020f0200170a0f0b010f0c000a030d070d0f05000a040d070d0f05000a050d05010f0e00156c00070d0f0500147300060205010f0f0109020d060317100f11010d12
+global BuildShape
+sym of:
+sym fields
+sym isEmpty
+global BuildError
+sym new
+sym name
+str 203a20617563756e206368616d702064c3a9636c6172c3a920283c697661723a20237820747970653a202754273e29
+sym ,
+sym signal:
+block
+cm 1 0 6 0 . TypedForm 0 3
+src -
+lines 0 6
+temps n
+code 07000500060205000f01010f020213
+global TypedFormField
+sym typeOf:
+sym name:type:
+end
+sym collect:
+sym asArray
+global Dictionary
+sym isNil
+sym valuesOf:
+block
+cm 1 1 7 0 . TypedForm 0 15
+src -
+lines 0 11 16 12 29 13 44 14 68 15 81 16
+temps f v
+code 08010205000f000017010f020209010d05000f030004041a0509155100060505000f000005010f0600154400070707080f090005000f0a000f00000f0b010f0c01144b00070705010f0c011c0d02146200060405000f0000050005010f0e011c0d0213
+sym name
+block
+cm 0 0 4 0 . TypedForm 0 3
+src -
+lines 0 11
+temps
+code 06020801000f00000f0101151c0006020801000f00000f0201141d000113
+sym name
+sym hasDefault:
+sym defaultOf:
+end
+sym at:ifAbsent:
+sym kind
+sym form
+sym ==
+sym isNil
+global TypedForm
+global TypeEnvironment
+sym live
+sym base
+sym liveClassNamed:
+sym for:
+sym at:put:
+sym textOf:
+end
+sym do:
+end
+method c
+cm 3 4 6 0 errorOf:field:of: TypedForm 1 20
+src at 6666 7107
+lines 0 3 8 4 31 5 44 6 56 7 89 8 99 9
+temps v k aClass names sh n t
+code 05020f000009030d0501040105031c02000f0302151b0001141e000111010d050305011c04010f050009050d1706070717080f090209040d05040f0a00164d00050405050f0b010f0c00144e0002155700011101145800010d050405050f0d0109060d050605000f0e01157100011489000505040f0f10010711050505060f120205000f13010f10011112
+sym allInstVarNames
+int 1
+sym size
+sym between:and:
+sym at:
+sym asString
+block
+cm 0 0 4 0 . TypedForm 1 2
+src -
+lines 0 6
+temps
+code 07000801020f010113
+global BuildShape
+sym of:
+end
+global Error
+block
+cm 1 0 4 0 . TypedForm 1 1
+src -
+lines 0 6
+temps e
+code 0500010f000113
+sym return:
+end
+sym on:do:
+sym isNil
+sym includesField:
+sym not
+sym typeOf:
+sym includes:
+str 203a20
+sym ,
+global TypedFormField
+sym name:type:
+sym outOfType:
+end
+method i
+cm 0 0 3 -2 formClass TypedForm 0 0
+src at 7110 7134
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 object TypedForm 0 0
+src at 7137 7155
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -5 fields TypedForm 0 0
+src at 7158 7176
+lines 0 1
+temps
+code 06031112
+end
+method i
+cm 1 0 5 0 field: TypedForm 0 3
+src at 7179 7328
+lines 0 1
+temps aName
+code 0603170017010f02021112
+block
+cm 1 0 4 0 . TypedForm 0 3
+src -
+lines 0 1
+temps f
+code 05000f00000801000f01001a020613
+sym name
+sym asString
+sym =
+end
+block
+cm 0 0 5 0 . TypedForm 0 7
+src -
+lines 0 1
+temps
+code 07000f010006000f020004030f04010801000f05000f04010f060113
+global BuildError
+sym new
+sym name
+str 203a20706173206465206368616d7020
+sym ,
+sym asString
+sym signal:
+end
+sym detect:ifNone:
+end
+method i
+cm 1 0 5 0 textOf: TypedForm 0 4
+src at 7331 7399
+lines 0 1
+temps aName
+code 06040005000f00010f010017020f03021112
+sym field:
+sym name
+block
+cm 0 0 3 0 . TypedForm 0 1
+src -
+lines 0 1
+temps
+code 040013
+str 
+end
+sym at:ifAbsent:
+end
+method i
+cm 2 0 5 0 text:for: TypedForm 0 3
+src at 7402 7495
+lines 0 1
+temps aString aName
+code 06040005010f00010f010005001c02020d020a060d12
+sym field:
+sym name
+sym at:put:
+end
+method i
+cm 0 0 4 0 isUntouched TypedForm 0 3
+src at 7611 7688
+lines 0 1
+temps
+code 06060f0000151200060517010f0201141300031112
+sym not
+block
+cm 1 0 3 0 . TypedForm 0 1
+src -
+lines 0 1
+temps f
+code 05000f000013
+sym isUntouched
+end
+sym allSatisfy:
+end
+method i
+cm 1 0 5 0 clear: TypedForm 0 2
+src at 7722 7763
+lines 0 1
+temps aName
+code 00040005000f01020d12
+str 
+sym text:for:
+end
+method i
+cm 1 0 5 0 subformOf: TypedForm 0 3
+src at 7766 7825
+lines 0 1
+temps aName
+code 06050005000f00010f01001c02011112
+sym field:
+sym name
+sym at:
+end
+method i
+cm 1 1 6 0 readField: TypedForm 0 21
+src at 7880 8196
+lines 0 2 13 3 26 4 91 5 107 6
+temps f sub
+code 05000f000004011a0209156900060505000f03001c040109010d05000f050015390005010f06000f070015350005010f080014360003143a00031559000709040a0f0b010e040c020f0d020d0e040a010f0d020d1101145a00010d170e070f17100f11021101146a00010d0500060405000f030017120f13020f14011112
+sym kind
+sym form
+sym ==
+sym name
+sym at:
+sym isNullable
+sym object
+sym isNil
+sym isUntouched
+global Array
+int 2
+sym basicNew:
+int 1
+sym basicAt:put:
+block
+cm 0 0 6 0 . TypedForm 0 6
+src -
+lines 0 5
+temps
+code 070004010f02010e0403020f04020d0e04010801010f05000f04020d13
+global Array
+int 2
+sym basicNew:
+int 1
+sym basicAt:put:
+sym apply
+end
+global BuildError
+block
+cm 1 0 7 0 . TypedForm 0 7
+src -
+lines 0 5
+temps e
+code 0500070004010f02010e0403030f04020d0e040105000f05000f04020d0f060113
+global Array
+int 2
+sym basicNew:
+int 1
+sym basicAt:put:
+sym messageText
+sym return:
+end
+sym on:do:
+block
+cm 0 0 3 0 . TypedForm 0 1
+src -
+lines 0 6
+temps
+code 040013
+str 
+end
+sym at:ifAbsent:
+sym read:
+end
+method i
+cm 1 1 5 0 valueOf: TypedForm 0 5
+src at 8199 8309
+lines 0 1
+temps aName r
+code 000005000f00010f010109010d050104021c0301152100050104041c0301142200011112
+sym field:
+sym readField:
+int 1
+sym at:
+int 2
+end
+method i
+cm 1 1 5 0 errorOf: TypedForm 0 5
+src at 8312 8422
+lines 0 1
+temps aName r
+code 000005000f00010f010109010d050104021c0301151b0001142200050104041c03011112
+sym field:
+sym readField:
+int 1
+sym at:
+int 2
+end
+method i
+cm 0 1 4 0 errors TypedForm 0 4
+src at 8475 8612
+lines 0 3 8 4 16 5
+temps d
+code 07000f010009000d060317020f03010d05001112
+global Dictionary
+sym new
+block
+cm 1 0 4 0 . TypedForm 0 4
+src -
+lines 0 4
+temps f
+code 0005000f00000f010117020f030113
+sym name
+sym errorOf:
+block
+cm 1 0 5 0 . TypedForm 0 2
+src -
+lines 0 4
+temps m
+code 0802000801000f000005001c010213
+sym name
+sym at:put:
+end
+sym ifNotNil:
+end
+sym do:
+end
+method i
+cm 0 0 3 0 isValid TypedForm 0 2
+src at 8615 8647
+lines 0 1
+temps
+code 000f00000f01001112
+sym errors
+sym isEmpty
+end
+method i
+cm 0 2 4 0 apply TypedForm 0 8
+src at 8751 9191
+lines 0 3 8 4 10 7 16 8 21 9
+temps vals fill
+code 07000f010009000d060317020f03010d170409010d06010f0500152700060005010f0601142e00060105010f07011112
+global OrderedCollection
+sym new
+block
+cm 1 1 8 0 . TypedForm 0 12
+src -
+lines 0 5 9 6 69 7
+temps f r
+code 0005000f000109010d050104011c0201151700011444000703060005000f040005000f040004050f0601050104071c02010f0601050104071c02010f08040f09001b13010d08010005000f0400050104071c02010f0a010f0b0113
+sym readField:
+int 1
+sym at:
+global BuildError
+sym name
+str 203a20
+sym ,
+int 2
+sym class:field:text:problem:
+sym signal
+sym ->
+sym add:
+end
+sym do:
+block
+cm 1 0 4 0 . TypedForm 0 2
+src -
+lines 0 8
+temps b
+code 08010017000f010113
+block
+cm 1 0 5 0 . TypedForm 0 4
+src -
+lines 0 8
+temps a
+code 08010005000f00000f010005000f02000f030213
+sym key
+sym asSymbol
+sym value
+sym set:to:
+end
+sym do:
+end
+sym isNil
+sym build:
+sym with:
+end
+method i
+cm 0 1 4 0 dialog TypedForm 0 6
+src at 9454 9591
+lines 0 3 13 4 20 5 28 6
+temps d
+code 070006000f01000f020109000d0500000f03010d060317040f05010d05001112
+global TypedFormDialog
+sym name
+sym typedTitle:
+sym form:
+block
+cm 1 0 4 0 . TypedForm 0 1
+src -
+lines 0 5
+temps f
+code 08010005000f000113
+sym addField:
+end
+sym do:
+end
+endclass
+class define TypedReader Object 197 -
+ivars shape budget
+method c
+cm 2 0 5 0 read:as: TypedReader 1 3
+src at 10217 10287
+lines 0 1
+temps aString aClass
+code 000f00000e05010f01010d05000f02011112
+sym new
+sym setClass:
+sym read:
+end
+method c
+cm 1 4 5 0 dslStringOf: TypedReader 1 18
+src at 10355 10878
+lines 0 3 13 4 23 5 38 6 59 7 63 8 68 13 74 14 82 15
+temps anObject sh vals w first
+code 070005001c01000f020109010d050105000f030109020d0704070504060f07010f080109030d05030e05001c01000f09000f0a010d040b0f0a010d0209040d05010f0c00170d0f0e010d0503040f0f10010d05030f11001112
+global BuildShape
+sym class
+sym of:
+sym valuesOf:
+global WriteStream
+global String
+int 64
+sym new:
+sym on:
+sym name
+sym nextPutAll:
+str 206275696c643a205b3a62207c2062
+sym fields
+block
+cm 1 1 5 0 . TypedReader 1 8
+src -
+lines 0 9 11 10 23 11 42 12 47 13
+temps n v
+code 08010205001c000109010d05010f010015170001144e000801041521000114290008010304020f03010d030c01040d0801030e0f04000d0e05000f05010d0e04060f05010d0005010f07010f050113
+sym at:
+sym isNil
+char 59
+sym nextPut:
+sym space
+sym nextPutAll:
+str 3a20
+sym literalText:
+end
+sym do:
+char 93
+sym nextPut:
+sym contents
+end
+method c
+cm 1 0 5 0 literalText: TypedReader 1 11
+src at 10902 11181
+lines 0 2 35 3 55 4 84 5
+temps v
+code 05000f000015130005000f01000f02001414000315210005000f03001101142200010d05000f010015350005000f04001101143600010d05000f05001552000500040617070f080204090f0a011101145300010d05000f04001112
+sym isString
+sym isSymbol
+sym not
+sym quotedLiteral
+sym printString
+sym isArray
+str 2328
+block
+cm 2 0 5 0 . TypedReader 1 6
+src -
+lines 0 4
+temps a x
+code 0500050004001a0106151100040214130004030f04010005010f05010f040113
+str 2328
+sym =
+str 
+str 20
+sym ,
+sym literalText:
+end
+sym inject:into:
+str 29
+sym ,
+end
+method i
+cm 1 0 4 0 setClass: TypedReader 0 3
+src at 11184 11252
+lines 0 1
+temps aClass
+code 070005000f01010a000d04020a010d12
+global BuildShape
+sym of:
+int 10000
+end
+method i
+cm 2 0 7 0 fail:at: TypedReader 0 11
+src at 11255 11470
+lines 0 2 8 3
+temps aString aNode
+code 070006000f010001040205010f0300161d0005010f04000f0300141e00021526000405142b0005010f04000f06000f070104080f070105000f07010f09030f0a001112
+global BuildError
+sym buildClass
+str 6c69676e6520
+sym isNil
+sym line
+int 0
+sym printString
+sym ,
+str 203a20
+sym class:field:text:
+sym signal
+end
+method i
+cm 1 6 5 0 read: TypedReader 0 35
+src at 11473 12637
+lines 0 3 22 4 34 5 45 6 83 7 91 8 167 9 189 10 200 11 261 12 272 13 292 14 300 15 308 16 314 17
+temps aString tree stmts m blk name vals
+code 05000f0000150c0001141500000401010f020211010d1703070417050f060209010d05010f07000f080009020d05021c0900040a1a0b06153e00011452000006000f0c000f0d00040e0f0f01010f020211010d05020f100009030d05030f1100159f0005030f120004131a1409159b0005030f15000f160015970005030f15000f0d000f170006000f0c000f0d000f17001a0b0614980003149c000314a0000315a7000114bc000006000f0c000f0d0004180f0f0105030f020211010d05030f19000f100009040d05040f1a0015f20005040f19001c0900040a1a0b0615ee0005040f07000f1b000f1c0014ef000314f3000315fa000114040100041d05040f020211010d05040f19000f100009050d05050f0000151c010114230105050f0d0009050d071e0f1f0009060d05040f07000f080017200f21010d06000f0c0017220f13011112
+sym isString
+str 746578746520617474656e6475
+sym fail:at:
+block
+cm 0 0 4 0 . TypedReader 0 2
+src -
+lines 0 4
+temps
+code 07000801000f010113
+global StParser
+sym parseDoIt:
+end
+global StParseError
+block
+cm 1 0 6 0 . TypedReader 0 3
+src -
+lines 0 4
+temps e
+code 05000005000f0000010f01020f020113
+sym messageText
+sym fail:at:
+sym return:
+end
+sym on:do:
+sym body
+sym statements
+sym size
+int 1
+sym =
+sym buildClass
+sym name
+str 206275696c643a205b3a62207c20e280a65d20617474656e6475
+sym ,
+sym first
+sym isMessage
+sym selector
+sym build:
+sym ==
+sym receiver
+sym isVariable
+sym asString
+str 206275696c643a205b3a62207c20e280a65d20617474656e6475
+sym arguments
+sym isBlock
+sym temporaries
+sym isEmpty
+str 626c6f63205b3a62207c20e280a65d20617474656e6475
+global OrderedCollection
+sym new
+block
+cm 1 0 6 0 . TypedReader 0 8
+src -
+lines 0 16
+temps st
+code 05000f000015100005000f0100142000070204030f04010e040305000f05020d17060f070113
+sym isCascade
+sym messages
+global Array
+int 1
+sym basicNew:
+sym basicAt:put:
+block
+cm 1 0 6 0 . TypedReader 0 2
+src -
+lines 0 16
+temps msg
+code 0005000802050f00000802060f010313
+sym asString
+sym field:receiver:into:
+end
+sym do:
+end
+sym do:
+block
+cm 1 0 4 0 . TypedReader 0 2
+src -
+lines 0 17
+temps b
+code 08010617000f010113
+block
+cm 1 0 5 0 . TypedReader 0 4
+src -
+lines 0 17
+temps a
+code 08010005000f00000f010005000f02000f030213
+sym key
+sym asSymbol
+sym value
+sym set:to:
+end
+sym do:
+end
+end
+method i
+cm 3 2 7 0 field:receiver:into: TypedReader 0 27
+src at 12640 13225
+lines 0 3 35 4 106 5 117 6 137 7 201 8
+temps msg name vals sel n
+code 060104001a01010a010d060104021a030215210000040405000f05021101142200010d05000f0600154d0005000f07000f080015490005000f07000f09000f0a0005011a0b06144a0003144e00031555000114690000040c05010f0d01040e0f0d0105000f050211010d05000f0f000f0a0009030d0503040005031c100004001a01010f110209040d050304120f130115b10005000f14001c100004001a0b0615ad00060005040f150114ae000314b2000315b9000114c80000041605030f0d0105000f050211010d050205040005000f14000f170004020f18020f19010f1a010d12
+int 1
+sym -
+int 0
+sym <
+str 74657874652074726f70206772616e64
+sym fail:at:
+sym isMessage
+sym receiver
+sym isVariable
+sym name
+sym asString
+sym =
+str 6d65737361676520c3a020
+sym ,
+str 20617474656e6475
+sym selector
+sym size
+sym copyFrom:to:
+str 3a
+sym endsWith:
+sym arguments
+sym includesField:
+str 6368616d7020696e636f6e6e75203a20
+sym first
+sym valueOf:depth:
+sym ->
+sym add:
+end
+method i
+cm 2 1 5 0 valueOf:depth: TypedReader 0 26
+src at 13228 13835
+lines 0 3 25 4 60 5 96 6 104 7 115 8 173 9 201 10
+temps aNode d v
+code 050104001a010315170000040205000f03021101141800010d060104041a05010a010d060104061a0702153a0000040805000f03021101143b00010d05000f0900155e0005000f0a0015540005000f0b0014590005000f0c001101145f00010d05000f0d0015ab0005000f0e000f0f0009020d050204101a1106158300011101148400010d050204121a1106159500021101149600010d050204131a110615a70003110114a8000114ac00010d05000f140015c70005000f150017160f17010f1800110114c800010d00041905000f03021112
+int 32
+sym >
+str 6c697474c3a972616c2074726f702070726f666f6e64
+sym fail:at:
+int 1
+sym -
+int 0
+sym <
+str 74657874652074726f70206772616e64
+sym isLiteral
+sym isLiteralArray
+sym literalArrayValue
+sym value
+sym isVariable
+sym name
+sym asString
+str 6e696c
+sym =
+str 74727565
+str 66616c7365
+sym isBrace
+sym elements
+block
+cm 1 0 6 0 . TypedReader 0 3
+src -
+lines 0 9
+temps e
+code 00050008010104001a01000f020213
+int 1
+sym +
+sym valueOf:depth:
+end
+sym collect:
+sym asArray
+str 6c697474c3a972616c20617474656e6475
+end
+endclass
 file 84-typesvaluesgen.st 21559 682476262
 class define ArbitraryError Error 20 -
 endclass
@@ -223399,7 +224472,7 @@ str 5265746972c3a9203a20
 sym ,
 end
 endclass
-file 93-dialogs.st 14514 530447392
+file 93-dialogs.st 16722 991550572
 class extend Window - 9 -
 method i
 cm 0 0 4 0 dialog Window 0 2
@@ -224367,11 +225440,202 @@ sym anySatisfy:
 sym close:
 end
 endclass
-class define ProgressDialog Dialog 262 -
+class define TypedFormDialog FormDialog 263 -
+ivars form status syncs
+method c
+cm 1 1 4 0 typedTitle: TypedFormDialog 1 3
+src at 10978 11060
+lines 0 1
+temps aTitle d
+code 000f000009010d050105000f01010d05010f02000d05011112
+sym new
+sym setUpTitle:
+sym setUpTyped
+end
+method i
+cm 0 0 3 0 setUpTyped TypedFormDialog 0 2
+src at 11063 11108
+lines 0 1
+temps
+code 07000f01000a160d12
+global OrderedCollection
+sym new
+end
+method i
+cm 1 0 3 -1020 form: TypedFormDialog 0 0
+src at 11111 11150
+lines 0 1
+temps aTypedForm
+code 05000a140d12
+end
+method i
+cm 0 0 3 -22 form TypedFormDialog 0 0
+src at 11153 11167
+lines 0 1
+temps
+code 06141112
+end
+method i
+cm 0 0 3 -23 status TypedFormDialog 0 0
+src at 11170 11188
+lines 0 1
+temps
+code 06151112
+end
+method i
+cm 1 0 6 0 addField: TypedFormDialog 0 2
+src at 11191 11243
+lines 0 1
+temps f
+code 000500061404000f01030d12
+str 
+sym addField:of:prefix:
+end
+method i
+cm 3 4 6 0 addField:of:prefix: TypedFormDialog 0 31
+src at 11246 12126
+lines 0 3 13 4 26 5 39 6 56 7 69 9 94 10 104 12 112 13 128 14 136 15 144 16 155 17 163 18 186 19 202 20 214 21
+temps f aForm p w key empty sub
+code 050205000f00000f010109040d05000f020004031a0409153600050105000f00000f050109060d05060f060017070f08011101143700010d05000f020004091a0409156800070a040b050105000f00000f0c01040d1a0e060f0f0209030d061617100f1101148f0007120f130009030d0503050105000f00000f0c010f14010d050317150f16010d061617170f11010d000504050405030f18030d05000f190015d400070a041a050105000f00000f0c010f1b000f0f0209050d000504041c0f0101041d05050f18030d0616171e0f110114d500010d05031112
+sym name
+sym ,
+sym kind
+sym form
+sym ==
+sym subformOf:
+sym fields
+block
+cm 1 0 7 0 . TypedFormDialog 0 3
+src -
+lines 0 6
+temps g
+code 00050008010608010404000f01010f020313
+str 2e
+sym ,
+sym addField:of:prefix:
+end
+sym do:
+sym check
+global Checkbox
+str 
+sym textOf:
+str 74727565
+sym =
+sym label:value:
+block
+cm 0 0 5 0 . TypedFormDialog 0 4
+src -
+lines 0 10
+temps
+code 0801010801030f00000f01000801000f02000f030213
+sym value
+sym printString
+sym name
+sym text:for:
+end
+sym add:
+global Input
+sym new
+sym text:
+block
+cm 1 0 5 0 . TypedFormDialog 0 3
+src -
+lines 0 14
+temps t
+code 08010105000801000f00000f01020d0801010801000f00000f020113
+sym name
+sym text:for:
+sym errorOf:
+end
+sym validator:
+block
+cm 0 0 5 0 . TypedFormDialog 0 3
+src -
+lines 0 15
+temps
+code 0801010801030f00000801000f01000f020213
+sym text
+sym name
+sym text:for:
+end
+sym add:label:field:
+sym isNullable
+str 76696465
+sym isEmpty
+str 3f
+str 
+block
+cm 0 0 4 0 . TypedFormDialog 0 3
+src -
+lines 0 20
+temps
+code 0801050f00001518000801010801000f01000f02011419000113
+sym value
+sym name
+sym clear:
+end
+end
+method i
+cm 0 0 4 0 sync TypedFormDialog 0 2
+src at 12175 12208
+lines 0 1
+temps
+code 061617000f01010d12
+block
+cm 1 0 3 0 . TypedFormDialog 0 1
+src -
+lines 0 1
+temps b
+code 05000f000013
+sym value
+end
+sym do:
+end
+method i
+cm 1 1 7 0 close: TypedFormDialog 0 18
+src at 12211 12683
+lines 0 3 20 4 25 5 37 6 47 7 77 8 88 9 93 10 101 11 110 12 130 13
+temps aValue obj
+code 05000f000015120000011001011101141300010d000f02000d1703070417050f060209010d050107040f070115630006150f0000154b000004080409070a040b0f0c010f0d030a15144c00010d061505010f0e000f0c010d000f0f000d001101146400010d020a0f0d05010a0e0d060c0f0000157a0001148100060c05010f10010d000f11000d12
+sym isNil
+sym close:
+sym sync
+block
+cm 0 0 3 0 . TypedFormDialog 0 1
+src -
+lines 0 5
+temps
+code 06140f000013
+sym apply
+end
+global BuildError
+block
+cm 1 0 4 0 . TypedFormDialog 0 1
+src -
+lines 0 5
+temps e
+code 050005000f000113
+sym return:
+end
+sym on:do:
+sym isKindOf:
+sym status
+str 657272657572
+global Label
+str 
+sym text:
+sym add:label:field:
+sym messageText
+sym invalidate
+sym value:
+sym signalWaiters
+end
+endclass
+class define ProgressDialog Dialog 314 -
 ivars bar status cancelled process
 method c
 cm 1 0 4 0 title: ProgressDialog 1 2
-src at 10806 10852
+src at 13003 13049
 lines 0 1
 temps aTitle
 code 000f000005000f01011112
@@ -224380,7 +225644,7 @@ sym setUpTitle:
 end
 method i
 cm 1 1 6 0 setUpTitle: ProgressDialog 0 14
-src at 10855 11190
+src at 13052 13387
 lines 0 3 8 4 18 5 22 6 30 7 45 8 60 9 69 10 78 11
 temps aTitle v
 code 07000f01000a120d070204030f04010a130d030a140d07050f010009010d05010613070604070f08010f09020d05010612070604070f08010f09020d00050005010f0a020d00040b170c0f0d020d001112
@@ -224407,21 +225671,21 @@ sym addButton:do:
 end
 method i
 cm 0 0 3 -20 bar ProgressDialog 0 0
-src at 11193 11205
+src at 13390 13402
 lines 0 1
 temps
 code 06121112
 end
 method i
 cm 0 0 3 -21 status ProgressDialog 0 0
-src at 11208 11226
+src at 13405 13423
 lines 0 1
 temps
 code 06131112
 end
 method i
 cm 0 0 3 -1000003 preferredWidth ProgressDialog 0 1
-src at 11229 11251
+src at 13426 13448
 lines 0 1
 temps
 code 04001112
@@ -224429,14 +225693,14 @@ int 50
 end
 method i
 cm 0 0 3 -22 isCancelled ProgressDialog 0 0
-src at 11254 11280
+src at 13451 13477
 lines 0 1
 temps
 code 06141112
 end
 method i
 cm 1 0 4 0 value: ProgressDialog 0 2
-src at 11283 11319
+src at 13480 13516
 lines 0 1
 temps n
 code 0017000f01010d12
@@ -224452,7 +225716,7 @@ sym ui:
 end
 method i
 cm 1 0 4 0 total: ProgressDialog 0 2
-src at 11322 11358
+src at 13519 13555
 lines 0 1
 temps n
 code 0017000f01010d12
@@ -224468,7 +225732,7 @@ sym ui:
 end
 method i
 cm 1 0 4 0 label: ProgressDialog 0 2
-src at 11361 11411
+src at 13558 13608
 lines 0 1
 temps aString
 code 0017000f01010d12
@@ -224484,7 +225748,7 @@ sym ui:
 end
 method i
 cm 1 0 4 0 ui: ProgressDialog 0 6
-src at 11414 11609
+src at 13611 13806
 lines 0 2 35 3 63 4
 temps aBlock
 code 060d0f0000161300060d0f01000f00001414000215210005000f02001101142200010d060d0f03000f0000153d00060d0f010005000f04011101143e00010d060d0f030005000f05010d12
@@ -224497,7 +225761,7 @@ sym post:
 end
 method i
 cm 1 0 4 0 run: ProgressDialog 0 4
-src at 11679 11938
+src at 13876 14135
 lines 0 4 13 5
 temps aBlock
 code 170007010f02000f03010a150d001112
@@ -224543,10 +225807,10 @@ sym userBackgroundPriority
 sym forkAt:
 end
 endclass
-class extend Window - 299 -
+class extend Window - 351 -
 method i
 cm 1 0 7 0 alert: Window 0 3
-src at 12011 12093
+src at 14208 14290
 lines 0 1
 temps aString
 code 00050004000401010f02041112
@@ -224556,7 +225820,7 @@ sym alert:title:severity:then:
 end
 method i
 cm 4 0 7 0 alert:title:severity:then: Window 0 3
-src at 12096 12255
+src at 14293 14452
 lines 0 2
 temps aString aTitle aSymbol aBlock
 code 0007000500050105020f010305030f02021112
@@ -224566,7 +225830,7 @@ sym openDialog:then:
 end
 method i
 cm 2 0 11 0 confirm:then: Window 0 12
-src at 12322 12481
+src at 14519 14678
 lines 0 2
 temps aString aBlock
 code 00070005000401070204030f04010e04050406020f07010f08020d0e04030409030f07010f08020d0f0a0305010f0b021112
@@ -224585,7 +225849,7 @@ sym openDialog:then:
 end
 method i
 cm 3 0 7 0 ask:initial:then: Window 0 4
-src at 12484 12627
+src at 14681 14824
 lines 0 2
 temps aLabel aString aBlock
 code 0007000500050104010f020305020f03021112
@@ -224596,7 +225860,7 @@ sym openDialog:then:
 end
 method i
 cm 4 0 9 0 chooseFile:in:filter:then: Window 0 5
-src at 12708 12881
+src at 14905 15078
 lines 0 2
 temps aTitle aDir aPattern aBlock
 code 000700040105000501040205020f030505030f04021112
@@ -224608,7 +225872,7 @@ sym openDialog:then:
 end
 method i
 cm 3 3 9 0 chooseNewFile:initial:then: Window 0 13
-src at 12884 13328
+src at 15081 15525
 lines 0 3 31 4 41 5 83 6 106 7
 temps aTitle aPath aBlock p d n
 code 05010f000016100005010f010014110002151f000109040d04020905146900070305010f040109030d070305030f0501153f00050309040d04060905146900070305030f070109040d070305030f080109050d070305040f0501156100011469000109040d050109050d000709040a050005040505010f0b0505020f0c021112
@@ -224628,7 +225892,7 @@ sym openDialog:then:
 end
 method i
 cm 3 0 9 0 chooseDirectory:initial:then: Window 0 5
-src at 13331 13497
+src at 15528 15694
 lines 0 2
 temps aTitle aDir aBlock
 code 0007000401050005010402010f030505020f04021112
@@ -224640,7 +225904,7 @@ sym openDialog:then:
 end
 method i
 cm 3 1 5 0 progress:do:then: Window 0 4
-src at 13500 13657
+src at 15697 15854
 lines 0 3 10 4 19 5
 temps aTitle aBlock thenBlock d
 code 070005000f010109030d00050305020f02020d050305010f03011112
@@ -224650,10 +225914,10 @@ sym openDialog:then:
 sym run:
 end
 endclass
-class extend Application - 334 -
+class extend Application - 386 -
 method i
 cm 0 1 4 0 dialogWindow Application 0 5
-src at 13790 13913
+src at 15987 16110
 lines 0 1
 temps w
 code 06000f000009000d05000f0100151c0005000f0200001a0309141d00031525000500142900000f04001112
@@ -224665,7 +225929,7 @@ sym mainWindow
 end
 method i
 cm 1 0 4 0 alertDialog: Application 0 2
-src at 13916 13974
+src at 16113 16171
 lines 0 1
 temps aString
 code 000f000005000f01011112
@@ -224674,7 +225938,7 @@ sym alert:
 end
 method i
 cm 2 0 5 0 confirmDialog:then: Application 0 2
-src at 13977 14065
+src at 16174 16262
 lines 0 1
 temps aString aBlock
 code 000f0000050005010f01021112
@@ -224683,7 +225947,7 @@ sym confirm:then:
 end
 method i
 cm 3 0 6 0 askDialog:initial:then: Application 0 2
-src at 14068 14180
+src at 16265 16377
 lines 0 1
 temps aLabel aString aBlock
 code 000f00000500050105020f01031112
@@ -249738,7 +251002,7 @@ global Out
 sym new
 sym at:put:
 end
-file 94-tools.st 53200 887957228
+file 94-tools.st 53442 652647224
 class extend String - 5 -
 method i
 cm 0 5 5 0 withoutAnsi String 0 28
@@ -253218,11 +254482,11 @@ sym ==
 sym inheritsFrom:
 end
 method i
-cm 2 1 5 0 setField:to: Inspector 0 11
-src at 45943 46296
-lines 0 3 41 4 58 5 60 6
+cm 2 1 6 0 setField:to: Inspector 0 20
+src at 45943 46528
+lines 0 3 41 4 58 6 71 7 98 8 100 9
 temps k v sl
-code 06170f00001517000500040106171c02000f030214180003152500061705001c04011426000109020d05020f050015380004061101143900010d1707070817090f0a021112
+code 06170f00001517000500040106171c02000f030214180003152500061705001c04011426000109020d05020f050015380004061101143900010d05020f070004081a0909156000070a050105020f0b0006160f0c000f0d03170e0f0f01146100010d1710071117120f13021112
 sym notNil
 int 1
 sym size
@@ -253230,10 +254494,25 @@ sym between:and:
 sym at:
 sym isNil
 str 6365206368616d70206e65207365206d6f646966696520706173
+sym first
+sym field
+sym ==
+global TypedForm
+sym last
+sym objectClass
+sym errorOf:field:of:
+block
+cm 1 0 3 0 . Inspector 0 0
+src -
+lines 0 7
+temps msg
+code 05001b130113
+end
+sym ifNotNil:
 block
 cm 0 0 5 0 . Inspector 0 6
 src -
-lines 0 5
+lines 0 8
 temps
 code 0801020f000004011a0209151f0006160801020f03000801010f0402142d0006160801020f03000801010f05020d0113
 sym first
@@ -253247,7 +254526,7 @@ global Error
 block
 cm 1 0 4 0 . Inspector 0 2
 src -
-lines 0 6
+lines 0 9
 temps e
 code 070005000f010113
 global ToolEval
@@ -253257,7 +254536,7 @@ sym on:do:
 end
 method i
 cm 0 1 6 0 changeField Inspector 0 19
-src at 46391 47249
+src at 46623 47481
 lines 0 3 21 4 29 5 111 6 138 15
 temps k
 code 000f0000151300060004010f02011101141400010d06110f030009000d06170f0400165d0005000f0400165900050004051a0602165500050006171c07001a0803165100061705001c09010f04001452000214560002145a0002145e0002156d000600040a0f02011101146e00010d0600040b06110f0c0005001c09010f0d000f0e01040f0f0e01041017110f12030d12
@@ -253321,7 +254600,7 @@ sym prompt:initial:then:
 end
 method i
 cm 1 0 5 0 runEvaluation: Inspector 0 5
-src at 47398 47545
+src at 47630 47777
 lines 0 2 22 3
 temps src
 code 06180f0000151400061817010f02011101141500010d07030500060f0f04021112
@@ -253341,7 +254620,7 @@ sym evaluate:for:
 end
 method i
 cm 1 0 7 0 show: Inspector 0 17
-src at 47548 47907
+src at 47780 48139
 lines 0 2 5 3 9 4 13 5 25 6 33 7 43 8 83 9
 temps anObject
 code 05000a0f0d010a160d010a150d061100060f0f00010f01010d061104020f03010d0006110f04000f05010d060e04060707060f1c080004090f0a020f0b01000f0c00154a00040d144c00040e0f0b010f0f010d06000f10000d12
@@ -253365,7 +254644,7 @@ sym invalidate
 end
 method i
 cm 1 0 5 0 showField: Inspector 0 3
-src at 47910 47981
+src at 48142 48213
 lines 0 1
 temps a
 code 05000f0000150c000114170006120005000f01010f02010d12
@@ -253375,7 +254654,7 @@ sym text:
 end
 method i
 cm 1 0 4 0 dive: Inspector 0 2
-src at 47984 48041
+src at 48216 48273
 lines 0 1
 temps anObject
 code 0610060f0f00010d0005000f01010d12
@@ -253384,7 +254663,7 @@ sym show:
 end
 method i
 cm 0 0 4 0 back Inspector 0 3
-src at 48044 48105
+src at 48276 48337
 lines 0 1
 temps
 code 06100f0000150c00011415000006100f01000f02010d12
@@ -253394,7 +254673,7 @@ sym show:
 end
 method i
 cm 0 1 5 0 refresh Inspector 0 6
-src at 48108 48266
+src at 48340 48498
 lines 0 3 8 4 20 5 28 6
 temps i
 code 06110f000009000d061100060f0f01010f02010d061105000f03010d0006110f04000f05010d12
@@ -253407,7 +254686,7 @@ sym showField:
 end
 method i
 cm 1 0 6 0 evaluate: Inspector 0 10
-src at 48269 48819
+src at 48501 49051
 lines 0 2 34 3 55 4 61 9
 temps src
 code 06140f000015100006140f010014110003152000060004020f03011101142100010d000f0400153500060004050f03011101143600010d07061707060017080f09030a140d12
@@ -253449,11 +254728,11 @@ end
 sym run:in:then:
 end
 endclass
-class define MethodList Application 964 -
+class define MethodList Application 967 -
 ivars window list source notes codeEnv
 method c
 cm 0 0 3 -1000003 appName MethodList 1 1
-src at 48995 49028
+src at 49227 49260
 lines 0 1
 temps
 code 04001112
@@ -253461,7 +254740,7 @@ str 4c69737465206465206dc3a974686f646573
 end
 method c
 cm 0 0 3 -1000003 appDescription MethodList 1 1
-src at 49051 49143
+src at 49283 49375
 lines 0 1
 temps
 code 04001112
@@ -253469,7 +254748,7 @@ str 73656e646572732c20696d706c656d656e746f72732c2072c3a973756c74617473203a206dc3
 end
 method c
 cm 0 0 3 -1000003 appCategory MethodList 1 1
-src at 49166 49199
+src at 49398 49431
 lines 0 1
 temps
 code 04001112
@@ -253477,7 +254756,7 @@ str 44c3a976656c6f7070656d656e74
 end
 method c
 cm 1 0 6 0 defineActions: MethodList 1 23
-src at 49222 49748
+src at 49454 49980
 lines 0 2 7 3 24 4 48 5 72 6
 temps a
 code 0005001000010d05000401040217030f040304050f06010d05000407040817090f04030e040a0f06010d040b0f0c010d0500040d040e170f0f04030e04100f06010d04110f0c010d05000412041317140f04030e04150f06010d04160f0c010d12
@@ -253541,7 +254820,7 @@ str 4374726c2d4e
 end
 method c
 cm 1 0 5 0 defineKeys: MethodList 1 4
-src at 49771 49838
+src at 50003 50070
 lines 0 1
 temps k
 code 0005001000010d0500040104020f03020d12
@@ -253552,7 +254831,7 @@ sym bind:to:
 end
 method i
 cm 0 0 6 0 start MethodList 0 3
-src at 49841 49903
+src at 50073 50135
 lines 0 1
 temps
 code 000600040004010f02030d12
@@ -253562,14 +254841,14 @@ sym openIn:title:methods:
 end
 method i
 cm 1 0 3 -1000000 typeMapFor: MethodList 0 0
-src at 49906 49934
+src at 50138 50166
 lines 0 1
 temps aString
 code 011112
 end
 method i
 cm 1 0 3 -1000003 typeText: MethodList 0 1
-src at 50015 50046
+src at 50247 50278
 lines 0 1
 temps aMethodMirror
 code 04001112
@@ -253577,7 +254856,7 @@ str
 end
 method c
 cm 3 0 7 0 openIn:title:methods: MethodList 1 1
-src at 50069 50201
+src at 50301 50433
 lines 0 2
 temps aDesktop aString aCollection
 code 00050005010502010f00041112
@@ -253585,7 +254864,7 @@ sym openIn:title:methods:notes:
 end
 method c
 cm 4 0 5 0 openIn:title:methods:notes: MethodList 1 2
-src at 50332 50530
+src at 50564 50762
 lines 0 2
 temps aDesktop aString aCollection aDictionary
 code 00170005000f01021112
@@ -253602,14 +254881,14 @@ sym runNew:in:
 end
 method i
 cm 1 0 3 -1017 setNotes: MethodList 0 0
-src at 50533 50579
+src at 50765 50811
 lines 0 1
 temps aDictionary
 code 05000a110d12
 end
 method i
 cm 1 2 5 0 noteFor: MethodList 0 14
-src at 50582 50838
+src at 50814 51070
 lines 0 3 17 4 29 5 58 6 73 7 81 8
 temps m n s
 code 06110f0000150f0004011101141000010d0611050017020f030209010d05010f0000162d0005010f0400142e000215380004051101143900010d0706070704080f09010f0a0109020d0501170b0f0c010d05020f0d001112
@@ -253644,28 +254923,28 @@ sym contents
 end
 method i
 cm 0 0 3 -16 window MethodList 0 0
-src at 50841 50859
+src at 51073 51091
 lines 0 1
 temps
 code 060e1112
 end
 method i
 cm 0 0 3 -17 list MethodList 0 0
-src at 50862 50876
+src at 51094 51108
 lines 0 1
 temps
 code 060f1112
 end
 method i
 cm 0 0 3 -18 source MethodList 0 0
-src at 50879 50897
+src at 51111 51129
 lines 0 1
 temps
 code 06101112
 end
 method i
 cm 3 1 6 0 openIn:title:methods: MethodList 0 35
-src at 50900 51970
+src at 51132 52202
 lines 0 3 7 4 15 5 23 6 31 7 39 8 46 9 54 10 71 11 79 12 90 13 98 15 124 17 174 18 182 19 190 20
 temps aDesktop aString aCollection split
 code 0005000f00010d07010f02000a0f0d060f17030f04010d060f17050f06010d07070f02000a100d0610020f08010d061017090f0a010d070b070c060f06100f0d020f0e0109030d0503040f0f10010d00050305010f11020a0e0d060e17120f13010d060f05020f140017150f16010e17170f18010d0f19000f1a010d060f0f1b000f1c00159800060f0f1b000f1d000f1e000f1f001499000315ac00060f0f1b000f1d000f1e000a1214ad00010d060f04200f21010d060e060f0f22010d001112
@@ -253758,7 +255037,7 @@ sym focusView:
 end
 method i
 cm 0 0 4 0 codeEnvironment MethodList 0 2
-src at 51973 52032
+src at 52205 52264
 lines 0 1
 temps
 code 061217000f01011112
@@ -253774,7 +255053,7 @@ sym ifNil:
 end
 method i
 cm 0 3 6 0 accept MethodList 0 13
-src at 52035 52472
+src at 52267 52704
 lines 0 3 8 4 24 5 28 7 40 8 72 9 97 10
 temps m err new
 code 060f0f000009000d05000f0100151600011101141700010d0109010d1702070317040f050209020d05010f0100153400011447000600040605010f07000f08010f09010d0111010d0600040a05020f0b000f08010005020f0c010f08010f09010d05021112
@@ -253817,8 +255096,8 @@ end
 endclass
 eval
 cm 0 0 4 0 doit UndefinedObject 0 6
-src at 52482 52625
-lines 0 1037 8 1038 16 1039 24 1040
+src at 52714 52857
+lines 0 1040 8 1041 16 1042 24 1043
 temps
 code 070007010f02010d070007030f02010d070007040f02010d070007050f020111
 global Application
@@ -334730,7 +336009,7 @@ global Application
 global SharedSessionLauncher
 sym register:
 end
-file 99-sheet.st 54092 455643323
+file 99-sheet.st 55254 899822118
 class define SheetFault Object 20 -
 ivars kind message origin
 method c
@@ -336000,7 +337279,7 @@ sym editText
 end
 endclass
 class define Sheet Object 283 -
-ivars name cells names spills dependents extentDependents stale evaluating listeners widths formats trusted history redoList timeLimitMs formulaStart watchdog autoCompute frozenRows frozenColumns codeCache macros
+ivars name cells names spills dependents extentDependents stale evaluating listeners widths formats trusted history redoList timeLimitMs formulaStart watchdog autoCompute frozenRows frozenColumns codeCache macros columnTypes
 cvar MaxColumns
 cm 0 0 3 0 doit UndefinedObject 0 1
 src -
@@ -336043,7 +337322,7 @@ int 10
 end
 method c
 cm 0 0 3 0 new Sheet 1 2
-src at 14215 14247
+src at 14227 14259
 lines 0 1
 temps
 code 000f00000f01001112
@@ -336052,7 +337331,7 @@ sym initSheet
 end
 method c
 cm 1 0 5 0 named: Sheet 1 3
-src at 14265 14317
+src at 14277 14329
 lines 0 1
 temps aString
 code 000f00000e05000f01010d0f02001112
@@ -336062,7 +337341,7 @@ sym yourself
 end
 method c
 cm 1 0 5 0 rows: Sheet 1 1
-src at 14441 14500
+src at 14453 14512
 lines 0 1
 temps aCollection
 code 000500020f00021112
@@ -336070,7 +337349,7 @@ sym rows:trusted:
 end
 method c
 cm 2 0 5 0 rows:trusted: Sheet 1 3
-src at 14518 14608
+src at 14530 14620
 lines 0 1
 temps aCollection aBoolean
 code 000f00000e05010f01010d05000f02011112
@@ -336080,7 +337359,7 @@ sym loadRows:
 end
 method i
 cm 1 1 4 0 loadRows: Sheet 0 3
-src at 14640 14957
+src at 14652 14969
 lines 0 3 4 4 6 7 12 8 18 9
 temps aCollection s
 code 0009010d050017000f01010d05010f02000d05011112
@@ -336110,7 +337389,7 @@ sym recalc
 end
 method c
 cm 1 1 5 0 formulaOf: Sheet 1 11
-src at 15028 15268
+src at 15040 15280
 lines 0 3 31 4 39 5 72 6
 temps anObject t
 code 05000f000015130005000f01000f020014140003151b0001141e000111010d05000f030009010d05010f0400153c0005010f050004061a0706143d0003154400011447000111010d0501040805011c09000f0a020f03001112
@@ -336128,7 +337407,7 @@ sym copyFrom:to:
 end
 method c
 cm 2 2 5 0 on:columns: Sheet 1 11
-src at 15626 16352
+src at 15638 16364
 lines 0 3 7 4 17 5 25 6 27 15 33 16 43 17
 temps aCollection specs s titles
 code 000f000009020d070104020f030109030d050117040f05010d050217060f07010d0502040804090f0a020d05021112
@@ -336219,7 +337498,7 @@ sym freezeRows:columns:
 end
 method c
 cm 2 5 5 0 substitute:in: Sheet 1 19
-src at 16439 16940
+src at 16451 16952
 lines 0 3 13 4 26 5 41 6 51 7 118 8 207 9 217 10 240 11
 temps aString aFormula w n i - ch
 code 070007010f02000f030109020d05011c040009030d040509040d050309050d050405051a060415ee00050105041c070109060d050604081a090615cb00050404051a09061672000501050404051a0a011c07010f0b00166b000501050404051a0a011c07010f0c00146c00020f0d001473000215c700050405031a090616c3000501050404051a0e001c07010f0b0016a4000501050404051a0e001c07010f0c0014a500020f0d0015bf000501050404051a0e001c070104081a0f0714c0000314c4000214c8000314cc000315d900050205000f100114e000050205060f11010d050404051a0e0009040d141f00010d05020f12001112
@@ -336245,7 +337524,7 @@ sym contents
 end
 method i
 cm 0 0 4 0 asRows Sheet 0 5
-src at 17044 17334
+src at 17056 17346
 lines 0 2 9 4
 temps
 code 0400000f01000f020117030f04011112
@@ -336288,7 +337567,7 @@ sym collect:
 end
 method i
 cm 0 0 4 0 asValues Sheet 0 5
-src at 17373 17494
+src at 17385 17506
 lines 0 1
 temps
 code 0400000f01000f020117030f04011112
@@ -336318,7 +337597,7 @@ sym collect:
 end
 method c
 cm 0 0 3 0 maxColumns Sheet 1 1
-src at 17512 17538
+src at 17524 17550
 lines 0 1
 temps
 code 07001112
@@ -336326,7 +337605,7 @@ cvar Sheet MaxColumns
 end
 method c
 cm 0 0 3 0 maxRows Sheet 1 1
-src at 17556 17576
+src at 17568 17588
 lines 0 1
 temps
 code 07001112
@@ -336334,7 +337613,7 @@ cvar Sheet MaxRows
 end
 method c
 cm 0 0 3 0 defaultWidth Sheet 1 1
-src at 17594 17624
+src at 17606 17636
 lines 0 1
 temps
 code 07001112
@@ -336342,7 +337621,7 @@ cvar Sheet DefaultWidth
 end
 method i
 cm 0 0 3 0 initSheet Sheet 0 5
-src at 17627 18091
+src at 17639 18103
 lines 0 2 5 3 29 4 53 5 77 6 93 7
 temps
 code 04000a000d07010f02000a010d07010f02000a020d07010f02000a030d07010f02000a040d07010f02000a050d07030f02000a060d07030f02000a080d07010f02000a090d07010f02000a0a0d07030f02000a0c0d07030f02000a0d0d020a0b0d020a110d04040a120d04040a130d12
@@ -336354,21 +337633,21 @@ int 0
 end
 method i
 cm 0 0 3 -2 name Sheet 0 0
-src at 18094 18108
+src at 18106 18120
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 1 0 3 -1000 name: Sheet 0 0
-src at 18111 18144
+src at 18123 18156
 lines 0 1
 temps aString
 code 05000a000d12
 end
 method i
 cm 1 0 5 0 printOn: Sheet 0 2
-src at 18147 18214
+src at 18159 18226
 lines 0 1
 temps aStream
 code 05000e04000f01010d06000f01010d12
@@ -336377,7 +337656,7 @@ sym nextPutAll:
 end
 method c
 cm 1 2 8 0 columnName: Sheet 1 15
-src at 18293 18468
+src at 18305 18480
 lines 0 3 10 4 77 5
 temps n s k
 code 040009010d050009020d050204011a0203154b000703040407050406050204041a070104081c09011a0a000f0b010f0c0205010f0d0109010d050204041a070104081c0e0109020d140a00010d05011112
@@ -336399,7 +337678,7 @@ sym //
 end
 method c
 cm 1 1 4 0 columnIndexOf: Sheet 1 9
-src at 18578 18837
+src at 18590 18849
 lines 0 3 33 4 38 5 46 6
 temps aString n
 code 05000f000016150005001c010004021a030314160002151f00011101142000010d040409010d050017050f06010d050107071a0804153d000501143e00011112
@@ -336430,7 +337709,7 @@ sym <=
 end
 method c
 cm 1 6 6 0 parseName: Sheet 1 25
-src at 18923 19528
+src at 18935 19540
 lines 0 3 5 4 62 5 97 6 113 7 129 8 162 9 167 10 195 11 208 12 228 13 248 14 281 15
 temps aString i col row k - c
 code 040009010d050105001c01001a0202152b000500050104031a04001c05010f0600040704080f0902142c0003153c00050104031a040009010d140500010d050104001a0a06165500050105001c01001a0a0614560002155f00011101146000010d000500040305010f0b020f0c0109020d05020f0d00157f00011101148000010d0500050104031a04001c05010f0600040e040f0f0902159e000114a1000111010d040009030d050104031a040009040d05001c010009050d050405051a1004151701050005041c05010f060009060d05060411040f0f090215e0000114e3000111010d050304121a1308050604111a14011a040009030d050307151a1603150801011101140901010d050404031a040009040d14b900010d0717050305020f18021112
@@ -336462,7 +337741,7 @@ sym with:with:
 end
 method c
 cm 1 1 5 0 addressOf: Sheet 1 20
-src at 19619 20099
+src at 19631 20111
 lines 0 3 8 4 23 5 52 6 61 7 130 8 139 9
 temps anAddress a
 code 05000f0000153b000005000f01000f02000f030109010d05010f040015320000040505000f01000f06010f07011101143300010d05011101143c00010d050007080f0901157e0005001c0a00040b1a0c06157a000500040d1c0e01040d070f0f10021576000500040b1c0e01040d07110f100214770003147b0003147f000315890005001101148a00010d00041205000f13000f06010f07011112
@@ -336489,7 +337768,7 @@ sym printString
 end
 method c
 cm 2 7 6 0 format:decimals: Sheet 1 20
-src at 20178 20556
+src at 20190 20568
 lines 0 3 15 4 28 5 38 6 46 7 66 8 74 9 131 10
 temps aNumber d scale n neg ip fp s f
 code 0400050104010f02010f030109020d050005021a04080f050009030d050304011a060209040d05030f070009030d050305021c080109050d050305021c090109060d05050f0a0009070d050104011a0b0315810005060f0a0009080d0507040c0f0d01070e050105081c0f001a100104110f12020f0d0105080f0d010907148200010d0504159200041305070f0d0114940005071112
@@ -336516,7 +337795,7 @@ str 2d
 end
 method c
 cm 2 0 4 0 nameOfRow:column: Sheet 1 3
-src at 20574 20638
+src at 20586 20650
 lines 0 1
 temps r c
 code 0005010f000105000f01000f02011112
@@ -336526,7 +337805,7 @@ sym ,
 end
 method i
 cm 2 0 4 0 keyOfRow:column: Sheet 0 5
-src at 20641 20686
+src at 20653 20698
 lines 0 1
 temps r c
 code 050004001a010107021a030805011a04001112
@@ -336538,7 +337817,7 @@ sym +
 end
 method i
 cm 1 0 4 0 rowOfKey: Sheet 0 5
-src at 20689 20725
+src at 20701 20737
 lines 0 1
 temps k
 code 050004001a010107021c030104001a04001112
@@ -336550,7 +337829,7 @@ sym +
 end
 method i
 cm 1 0 4 0 columnOfKey: Sheet 0 5
-src at 20728 20767
+src at 20740 20779
 lines 0 1
 temps k
 code 050004001a010107021c030104001a04001112
@@ -336562,7 +337841,7 @@ sym +
 end
 method c
 cm 2 0 6 0 compileFormula:view: Sheet 1 4
-src at 20884 20989
+src at 20896 21001
 lines 0 1
 temps aString anArray
 code 0700050007010f020005010f03031112
@@ -336573,7 +337852,7 @@ sym compile:for:view:
 end
 method i
 cm 1 1 5 0 globalBinding: Sheet 0 9
-src at 21127 21452
+src at 21139 21464
 lines 0 3 5 4 16 5 54 6 67 7 78 8
 temps aSymbol a
 code 060b15340007000500030f010209010d05010f020016250005011c030007040f050114260002152d0001142f0005011101143500010d07060f070005000f0801154e0007000500030f0102144f00011112
@@ -336589,7 +337868,7 @@ sym includes:
 end
 method c
 cm 1 7 7 0 scanIdentifiers: Sheet 1 34
-src at 21781 23192
+src at 21793 23204
 lines 0 3 16 4 29 5 39 6 49 7 72 8 138 9 160 10 183 11 191 12 237 13 327 14 349 15 354 16 447 17 459 18 531 19 541 21 622 22 639 23 648 24 663 25
 temps aString r declared i n c j word
 code 07000f010009010d07020f010009020d040309030d05001c040009040d050305041a0504159502050005031c060109050d050504071a080615480000050005030f090209031487020505040a1a0806158a00050304031a0b0009030d050305041a0c02157500050005031c0601040a1a0d0714760003158600050304031a0b0009030d145c00011487020505040e1a080615a000050304031a0b0009031487020505040f1a080615b70000050005030f1002090314870205050f1100154701050305041a0c021532010500050304031a0b001c06010f1200162e010500050304031a0b001c06010f1100162a010500050304031a0b001c060104131a0806152601050304031a0b0005041a0c021522010500050304141a0b001c06010f11001423010314270103142b0102142f010214330103154301050304031a0b0009030d14bf000114870205050f1200165901050504151a0806145a0102158602050309060d050605041a0c0215ac010500050604031a0b001c06010f120016a8010500050604031a0b001c06010f110016a4010500050604031a0b001c060104151a080614a5010214a9010214ad010315bd01050604031a0b0009060d146201010d0500050305060f160209070d050304031a170315e9010500050304031a18011c060104191a080614ea0103150f02050304141a1703150b020500050304141a18011c060104191a0d07140c020314100203151d02050205070f1a01147e02050605041a0c021566020500050604031a0b001c060104191a0806156202050604031a0b0005041a1b05165e020500050604141a0b001c0601041c1a0d07145f02021463020314670203156e0201147e020501071d0507050305060f1e030f1a010d05060903148702010d050304031a0b0009030d141d00010d0501171f0f20010f21001112
@@ -336639,7 +337918,7 @@ sym asArray
 end
 method c
 cm 2 1 5 0 skipString:from: Sheet 1 8
-src at 23265 23522
+src at 23277 23534
 lines 0 3 10 4 23 5 96 6 111 7
 temps aString i j
 code 050104001a010009020d050205001c02001a0304156d00050005021c040104051a0606155e00050205001c02001a07021547000500050204001a01001c040104051a060614480003155700050204001a01000902145b0005021101145f00010d050204001a010009020d140a00010d05001c02001112
@@ -336654,7 +337933,7 @@ sym <
 end
 method c
 cm 2 4 6 0 skipLiteral:from: Sheet 1 23
-src at 23620 24533
+src at 23632 24545
 lines 0 3 10 4 32 5 42 6 67 7 91 8 96 9 109 10 119 11 142 12 164 13 200 14 257 15 272 16 284 17 379 18 457 19
 temps aString i j c depth d
 code 050104001a010009020d050205001c02001a0303151e0005011101141f00010d050005021c040109030d050304051a060615410000050005020f07021101144200010d050304081a0606165700050304091a060614580002151a01040a09040d050205001c02001a0b04150e01050005021c040109030d050304051a0606158e0000050005020f070209021400010503040c1a060615a400050204001a01000902140001050304081a060616b800050304091a060614b9000215c800050404001a010009041400010503040d1a060616dc000503040e1a060614dd000215ff00050404001a0f0109040d0504040a1a060615fb000502110114fc0001140001010d050204001a010009020d146000010d05001c02001101141b01010d050205001c02001a10021568010500050204001a01001c040109050d05050f110016640105050f1200166001050504131a0606165c01050504141a0606145d0102146101021465010214690103157901050204001a010009020d141c01010d05030f1100168d01050304141a0606148e01021595010114c801050205001c02001a100215b60104150500050204001a01001c04010f160114b7010315c701050204001a010009020d149501010d05021112
@@ -336684,7 +337963,7 @@ sym includes:
 end
 method i
 cm 1 3 7 0 meaningOf: Sheet 0 18
-src at 24699 25163
+src at 24711 25175
 lines 0 3 10 4 34 5 70 6 80 7 104 8 125 9 137 10
 temps aString a i g
 code 070005000f010109010d05010f02001520000602050017030f04020901142100010d05010f0200152e000114450007050406050104071c0801050104091c08010f0a0311010d070005000f0b0109020d05020f0200155c00011467000705040c05020f0d0211010d050004071c08010f0e0015790001147c000111010d0005000f0f000f100109030d05030f020015950001149e000705041105030f0d021112
@@ -336715,7 +337994,7 @@ sym global
 end
 method i
 cm 1 11 8 0 templateFor: Sheet 0 43
-src at 25434 27000
+src at 25446 27012
 lines 0 3 8 4 18 5 36 6 60 7 73 8 78 9 80 16 86 17 109 18 122 19 135 20 188 21 208 22 245 23 253 24 273 25 298 26 310 27 318 28 333 29 347 30
 temps aCell src ids slots keys view out last text m k
 code 05000f000009010d070105010f020109020d050217030f0401152200011101142300010d07050f060009030d07050f060009040d07050f060009050d070707080f06000f090109060d040a09070d0502170b0f0c010d050605010507040d1a0e0005011c0f000f10020f11010d070707080f06000f090109080d050804120f13010d040d090a0d05031c0f00090b0d050a050b1a140415ba0005080e04150f11010d0e050a0f16010d0f17000d050a040d1a0e00090a0d148f00010d05030f180015c8000114cf00050804190f11010d05080e05060f1a000f11010d0e0708040d071b041c0f1d010f1e020f11010d041f0f13010d05080f1a0009080d06140f2000150f0107210f06000a14141001010d06141c0f0004221a230315280107210f06000a14142901010d0614050817240f250209090d05090f20001559010701050805050f26000f270209090d0614050805091c2802145a01010d0729050905030f26000f2a021112
@@ -336809,7 +338088,7 @@ sym with:with:
 end
 method c
 cm 1 1 5 0 cleanMessage: Sheet 1 10
-src at 27018 27244
+src at 27030 27256
 lines 0 3 5 4 44 5 73 6
 temps aString s
 code 050009010d050104000f0101152a000501050104020f030104041a050005011c06000f07020901142b00010d050104080f01011547000501040905011c06000f07020901144800010d05011112
@@ -336826,21 +338105,21 @@ int 13
 end
 method i
 cm 0 0 3 -13 isTrusted Sheet 0 0
-src at 27345 27367
+src at 27357 27379
 lines 0 1
 temps
 code 060b1112
 end
 method i
 cm 0 0 3 -13 trusted Sheet 0 0
-src at 27469 27489
+src at 27481 27501
 lines 0 1
 temps
 code 060b1112
 end
 method i
 cm 1 0 4 0 trusted: Sheet 0 4
-src at 27492 27653
+src at 27504 27665
 lines 0 2 18 3 23 4 27 5 35 6
 temps aBoolean
 code 060b05001a0006151000001101141100010d05000a0b0d010a140d060117010f02010d000f03000d12
@@ -336858,14 +338137,14 @@ sym recalc
 end
 method i
 cm 0 0 3 -4 names Sheet 0 0
-src at 27752 27768
+src at 27764 27780
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 2 0 6 0 name:at: Sheet 0 13
-src at 27771 28064
+src at 27783 28076
 lines 0 2 41 3 56 4 64 5
 temps aString anAddress
 code 05000f0000161800050004011c02010f03000f0400141900021527000004050f06011101142800010d06020500070705010f08011c09020d0601170a0f0b010d000f0c000d12
@@ -336893,7 +338172,7 @@ sym recalc
 end
 method i
 cm 1 0 5 0 removeName: Sheet 0 5
-src at 28067 28198
+src at 28079 28210
 lines 0 1
 temps aString
 code 0602050017000f01020d060117020f03010d000f04000d12
@@ -336919,21 +338198,21 @@ sym recalc
 end
 method i
 cm 0 0 3 -9 evaluating Sheet 0 0
-src at 28277 28303
+src at 28289 28315
 lines 0 1
 temps
 code 06071112
 end
 method i
 cm 1 0 3 -1007 evaluating: Sheet 0 0
-src at 28306 28347
+src at 28318 28359
 lines 0 1
 temps aCell
 code 05000a070d12
 end
 method i
 cm 2 0 6 0 cellAtRow:column: Sheet 0 3
-src at 28350 28432
+src at 28362 28444
 lines 0 1
 temps r c
 code 060100050005010f000217010f02021112
@@ -336949,7 +338228,7 @@ sym at:ifAbsent:
 end
 method i
 cm 1 1 6 0 cellAt: Sheet 0 6
-src at 28435 28540
+src at 28447 28552
 lines 0 1
 temps anAddress a
 code 070005000f010109010d00050104021c0301050104041c03010f05021112
@@ -336962,14 +338241,14 @@ sym cellAtRow:column:
 end
 method i
 cm 0 0 3 -3 cells Sheet 0 0
-src at 28543 28559
+src at 28555 28571
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 2 2 5 0 valueAtRow:column: Sheet 0 7
-src at 28562 28816
+src at 28574 28828
 lines 0 3 11 4 32 5 44 6 65 7
 temps r c k cell
 code 00050005010f000209020d06070f010015170001141f0000060705020f02020d0601050217030f040209030d05030f0100153f000005020f05011101144000010d05030f06001112
@@ -336989,7 +338268,7 @@ sym gridValue
 end
 method i
 cm 1 1 6 0 at: Sheet 0 6
-src at 28871 28973
+src at 28883 28985
 lines 0 1
 temps anAddress a
 code 070005000f010109010d00050104021c0301050104041c03010f05021112
@@ -337002,7 +338281,7 @@ sym valueAtRow:column:
 end
 method i
 cm 1 1 5 0 extentOfColumn: Sheet 0 6
-src at 29046 29350
+src at 29058 29362
 lines 0 3 21 4 26 5 34 6 42 7
 temps c m
 code 06070f0000150c000114140000060705000f01020d040209010d060117030f04010d060317050f04010d05011112
@@ -337035,7 +338314,7 @@ end
 end
 method i
 cm 0 1 4 0 rowCount Sheet 0 4
-src at 29353 29489
+src at 29365 29501
 lines 0 1
 temps m
 code 040009000d060117010f02010d060317030f02010d05001112
@@ -337062,7 +338341,7 @@ end
 end
 method i
 cm 0 1 4 0 columnCount Sheet 0 4
-src at 29492 29637
+src at 29504 29649
 lines 0 1
 temps m
 code 040009000d060117010f02010d060317030f02010d05001112
@@ -337089,7 +338368,7 @@ end
 end
 method i
 cm 2 0 5 0 note:reads: Sheet 0 5
-src at 29640 29814
+src at 29652 29826
 lines 0 2 18 3 26 4
 temps aCell k
 code 050005010f0001151000001101141100010d050005010f01010d0604050117020f030205000f04010d12
@@ -337110,7 +338389,7 @@ sym add:
 end
 method i
 cm 2 0 5 0 note:extent: Sheet 0 5
-src at 29817 30009
+src at 29829 30021
 lines 0 2 18 3 26 4
 temps aCell c
 code 050005010f0001151000001101141100010d050005010f01010d0605050117020f030205000f04010d12
@@ -337131,7 +338410,7 @@ sym add:
 end
 method i
 cm 1 0 4 0 forgetReadsOf: Sheet 0 6
-src at 30012 30388
+src at 30024 30400
 lines 0 2 11 3 22 4
 temps aCell
 code 05000f000017010f02010d05000f030017040f02010d05000f05000d12
@@ -337208,7 +338487,7 @@ sym forgetReads
 end
 method i
 cm 1 1 5 0 dependentsOfKey: Sheet 0 9
-src at 30463 30682
+src at 30475 30694
 lines 0 3 8 4 23 5 42 6
 temps k r
 code 07000f010009010d0604050017020f030217040f05010d06050005000f060117070f030217080f05010d05011112
@@ -337252,7 +338531,7 @@ end
 end
 method i
 cm 1 1 5 0 spillValueAt: Sheet 0 5
-src at 30708 30810
+src at 30720 30822
 lines 0 1
 temps k e
 code 0603050017000f010209010d05010f020015180001141f00050104031c04011112
@@ -337270,7 +338549,7 @@ sym at:
 end
 method i
 cm 1 1 5 0 spillAnchorAt: Sheet 0 5
-src at 30813 30916
+src at 30825 30928
 lines 0 1
 temps k e
 code 0603050017000f010209010d05010f020015180001141f00050104031c04011112
@@ -337288,7 +338567,7 @@ sym at:
 end
 method i
 cm 1 0 4 0 clearSpillOf: Sheet 0 4
-src at 30919 31037
+src at 30931 31049
 lines 0 2 11 3
 temps aCell
 code 05000f000017010f02010d0500010f03010d12
@@ -337313,7 +338592,7 @@ sym spillKeys:
 end
 method i
 cm 1 2 5 0 placeSpillOf: Sheet 0 13
-src at 31134 32097
+src at 31146 32109
 lines 0 3 11 4 19 5 21 14 27 15 35 16 51 18
 temps aCell g keys
 code 05000f00000f010009010d07020f030009020d050117040f05010d050217060f07010d0500050217080f09010f0a000f0b010d0502170c0f07010d12
@@ -337390,7 +338669,7 @@ end
 end
 method i
 cm 1 0 6 0 spillBlocked: Sheet 0 5
-src at 32100 32210
+src at 32112 32222
 lines 0 1
 temps aCell
 code 05000700040104020f03020f04010d12
@@ -337402,14 +338681,14 @@ sym setSpillFault:
 end
 method i
 cm 0 0 3 -8 stale Sheet 0 0
-src at 32243 32259
+src at 32255 32271
 lines 0 1
 temps
 code 06061112
 end
 method i
 cm 0 0 4 0 isComputing Sheet 0 2
-src at 32262 32313
+src at 32274 32325
 lines 0 1
 temps
 code 060617000f01011112
@@ -337425,21 +338704,21 @@ sym anySatisfy:
 end
 method i
 cm 0 0 3 -19 autoCompute Sheet 0 0
-src at 32316 32344
+src at 32328 32356
 lines 0 1
 temps
 code 06111112
 end
 method i
 cm 1 0 3 -1017 autoCompute: Sheet 0 0
-src at 32444 32493
+src at 32456 32505
 lines 0 1
 temps aBoolean
 code 05000a110d12
 end
 method i
 cm 1 0 5 0 markStale: Sheet 0 3
-src at 32496 32557
+src at 32508 32569
 lines 0 1
 temps aCell
 code 00070005000f01010f02010d12
@@ -337449,7 +338728,7 @@ sym markStaleCells:
 end
 method i
 cm 1 2 4 0 markStaleCells: Sheet 0 18
-src at 32628 33107
+src at 32640 33119
 lines 0 3 8 4 16 5 24 6 32 7 70 8 76 9 83 10 91 11 106 12
 temps aCollection todo c
 code 07000f010009010d050017020f03010d05010f0400167c0005010f050009020d05020f060015420005020f07000f0800153e0005020f09000f0800143f00031443000315770005020f0a000d0502020f0b010d060605020f0c010d0005020f0d000f0e01170f0f03010d05020f100017110f0301147800010d141000010d12
@@ -337504,7 +338783,7 @@ end
 end
 method i
 cm 2 1 4 0 markStaleKeys:except: Sheet 0 5
-src at 33110 33311
+src at 33122 33323
 lines 0 3 8 4 16 5
 temps keys aCell ds
 code 07000f010009020d050017020f03010d0005020f04010d12
@@ -337533,14 +338812,14 @@ sym markStaleCells:
 end
 method i
 cm 1 0 2 -1 noteComputed: Sheet 0 0
-src at 33314 33337
+src at 33326 33349
 lines
 temps aCell
 code 12
 end
 method i
 cm 0 1 4 0 computeStale Sheet 0 6
-src at 33440 33603
+src at 33452 33615
 lines 0 2 8 3 16 4 23 5 46 6
 temps c
 code 06060f0000162c0006060f010009000d0500030f02010d05000f030015270005000f0400142800010d140000010d000f05000d12
@@ -337553,7 +338832,7 @@ sym changed
 end
 method i
 cm 1 2 5 0 computeStaleFor: Sheet 0 12
-src at 33763 34049
+src at 33775 34061
 lines 0 3 8 4 16 5 52 6 60 7 67 8 90 9 95 10
 temps ms t0 c
 code 07000f010009010d06060f020016580007000f010005011a0301050004041a05081a0603153200000f07000d031101143300010d06060f080009020d0502030f09010d05020f0a0015530005020f0b00145400010d140800010d000f07000d021112
@@ -337572,7 +338851,7 @@ sym value
 end
 method i
 cm 0 1 5 0 recalc Sheet 0 11
-src at 34103 34549
+src at 34115 34561
 lines 0 3 8 4 16 6 37 7
 temps todo
 code 07000f010009000d060117020f03010d05000f04000e17050f06010d0f070017080f03010d0611153100000f0900143500000f0a000d12
@@ -337617,21 +338896,21 @@ sym changed
 end
 method i
 cm 0 0 3 -16 timeLimitMs Sheet 0 0
-src at 34606 34634
+src at 34618 34646
 lines 0 1
 temps
 code 060e1112
 end
 method i
 cm 1 0 3 -1014 timeLimitMs: Sheet 0 0
-src at 34637 34672
+src at 34649 34684
 lines 0 1
 temps n
 code 05000a0e0d12
 end
 method i
 cm 1 2 5 0 timed: Sheet 0 10
-src at 34820 35653
+src at 34832 35665
 lines 0 3 8 4 24 5 29 10 38 13 46 14 51 15 68 16
 temps aBlock prev r
 code 060e0f00001516001701070217030f04021101141700010d060f09010d1705070607020f070117080f040209020d05010a0f0d05010f0000154200000f0900144300010d05021112
@@ -337709,7 +338988,7 @@ sym stopWatchdog
 end
 method i
 cm 0 1 5 0 startWatchdog Sheet 0 12
-src at 35729 36194
+src at 35741 36206
 lines 0 3 16 4 24 8 32 9 56 10
 temps p
 code 06100f0000150c0001140f000011010d07010f020009000d17030f04000a100d061005000f050004061a070007010f08000f09010f0a010d06100f0b000d12
@@ -337750,7 +339029,7 @@ sym resume
 end
 method i
 cm 0 0 3 0 stopWatchdog Sheet 0 2
-src at 36197 36275
+src at 36209 36287
 lines 0 1
 temps
 code 06100f0000150c000114150006100f01000d010a100d12
@@ -337759,7 +339038,7 @@ sym terminate
 end
 method i
 cm 2 1 8 0 at:put: Sheet 0 8
-src at 36350 36524
+src at 36362 36536
 lines 0 1
 temps anAddress anObject a
 code 070005000f010109020d000702050204031c0401050204051c04010501010f06040f07010d05011112
@@ -337774,7 +339053,7 @@ sym apply:
 end
 method i
 cm 2 1 8 0 at:formula: Sheet 0 8
-src at 36569 36735
+src at 36581 36747
 lines 0 1
 temps anAddress aString a
 code 070005000f010109020d000702050204031c0401050204051c04010105010f06040f07011112
@@ -337788,24 +339067,106 @@ sym row:column:contents:formula:
 sym apply:
 end
 method i
-cm 2 2 9 0 enter:at: Sheet 0 9
-src at 36814 37038
-lines 0 3 10 4 20 5
+cm 2 2 5 0 column:type: Sheet 0 16
+src at 37021 37431
+lines 0 3 36 4 46 5 51 6 59 7 71 8
+temps aColumn aTypeOrString c d
+code 05000f0000150d000500142100070105000f020004030f04010f050104061c070109020d061617080f090109030d05030a160d05010f0a0015470005030502170b0f0c021460000503050205010f0d00155b0005010f0e00145d0005011c0f020d12
+sym isInteger
+global Sheet
+sym asString
+str 31
+sym ,
+sym addressOf:
+int 2
+sym at:
+block
+cm 0 0 3 0 . Sheet 0 2
+src -
+lines 0 4
+temps
+code 07000f010013
+global Dictionary
+sym new
+end
+sym ifNil:
+sym isNil
+block
+cm 0 0 3 0 . Sheet 0 0
+src -
+lines 0 7
+temps
+code 0113
+end
+sym removeKey:ifAbsent:
+sym isString
+sym asType
+sym at:put:
+end
+method i
+cm 1 0 5 0 typeOfColumn: Sheet 0 3
+src at 37434 37531
+lines 0 1
+temps c
+code 06160f0000150c00011415000616050017010f02021112
+sym isNil
+block
+cm 0 0 3 0 . Sheet 0 0
+src -
+lines 0 1
+temps
+code 0113
+end
+sym at:ifAbsent:
+end
+method i
+cm 2 1 6 0 errorOf:column: Sheet 0 11
+src at 37598 37847
+lines 0 3 9 4 51 5
+temps v c t
+code 0005010f000109020d05020f010016270005000f0100162300050205000f02011424000214280002153100011101143200010d0403070405010f05010f060104070f06010708070405010f050105020f090205000f0a010f06011112
+sym typeOfColumn:
+sym isNil
+sym includes:
+str 636f6c6f6e6e6520
+global Sheet
+sym columnName:
+sym ,
+str 203a20
+global TypedFormField
+sym name:type:
+sym outOfType:
+end
+method i
+cm 2 2 9 0 enter:at: Sheet 0 13
+src at 37850 38185
+lines 0 3 10 4 20 5 61 6
 temps aString anAddress a p
-code 070005010f010109020d070005000f020109030d000703050204041c0501050204061c0501050304061c0501050304041c05010f07040f08011112
+code 070005010f010109020d070005000f020109030d050304031c04010f0500153b0000050304061c0401050204061c04010f070217080f0901143c00010d00070a050204031c0401050204061c0401050304061c0401050304031c04010f0b040f0c011112
 global Sheet
 sym addressOf:
 sym parseInput:
-global SheetCellEdit
 int 1
 sym at:
+sym isNil
 int 2
+sym errorOf:column:
+block
+cm 1 0 4 0 . Sheet 0 1
+src -
+lines 0 5
+temps msg
+code 0005000f00011b130113
+sym error:
+end
+sym ifNotNil:
+global SheetCellEdit
 sym row:column:contents:formula:
 sym apply:
 end
 method i
 cm 1 1 8 0 clear: Sheet 0 8
-src at 37041 37189
+src at 38188 38336
 lines 0 1
 temps anAddress a
 code 070005000f010109010d000702050104031c0401050104051c040101010f06040f07011112
@@ -337820,7 +339181,7 @@ sym apply:
 end
 method c
 cm 1 2 6 0 parseInput: Sheet 1 14
-src at 37242 37542
+src at 38389 38689
 lines 0 3 8 4 25 5 68 6 77 7
 temps aString s n
 code 05000f000009010d05010f010015170004021101141800010d050104031c040104051a060615420007070501040805011c09000f0a020f0000010f0b021101144300010d0005010f0c0109020d07070105020f0d00155d000500145f0005020f0b021112
@@ -337843,7 +339204,7 @@ sym isNil
 end
 method c
 cm 1 7 5 0 parseNumber: Sheet 1 22
-src at 37606 38383
+src at 38753 39530
 lines 0 3 18 4 54 5 75 6 98 7 108 8 128 9 168 10 241 11 367 12 385 13 411 14 437 15
 temps s i digits dot exp k - c
 code 040009010d040109020d0309030d0309040d05000f0200152900050004001c030104041a0506142a000315340004060901143500010d050105001c07001a0803154900011101144a00010d050109050d05001c070009060d050505061a0904156d01050005051c030109070d05070f0a00158000050204001a0b000902145f010507040c1a0506159e0005030f0d00159a0005040f0d00149b0003149f000315a800020903145f010507040e1a050616bc000507040f1a050614bd000215e70005040f0d0015e300050204011a080315df00050505001c07001a100214e0000314e4000314e8000315f100020904145f01050704041a0506160501050704111a050614060102155401050504001a08031550010500050504001a12011c0301040e1a0506163b010500050504001a12011c0301040f1a0506143c0102154c01050505001c07001a1002144d01031451010314550103155c0101145f010111010d050504001a0b0009050d145800010d050204011a0506157f01011101148001010d0503168b010504148c010215930101149a0105000f130011010d050005001c07001c0301040c1a050615b30101110114b401010d071405000f15011112
@@ -337872,7 +339233,7 @@ sym readFrom:
 end
 method i
 cm 1 0 4 0 apply: Sheet 0 8
-src at 38386 38569
+src at 39533 39716
 lines 0 2 7 3 15 4 38 5 46 6
 temps anEdit
 code 0500000f00010d060c05000f01010d060c1c020007031a0403152400060c0f0500142500010d07060f07000a0d0d05001112
@@ -337887,7 +339248,7 @@ sym new
 end
 method i
 cm 1 1 4 0 group: Sheet 0 5
-src at 38679 38807
+src at 39826 39954
 lines 0 3 8 4 16 5 32 6
 temps aBlock g
 code 07000f010009010d050005010f02010d05010f0300151e00011101141f00010d0005010f04011112
@@ -337899,7 +339260,7 @@ sym apply:
 end
 method i
 cm 0 0 3 0 canUndo Sheet 0 1
-src at 38810 38839
+src at 39957 39986
 lines 0 1
 temps
 code 060c0f00001112
@@ -337907,7 +339268,7 @@ sym notEmpty
 end
 method i
 cm 0 0 3 0 canRedo Sheet 0 1
-src at 38842 38872
+src at 39989 40019
 lines 0 1
 temps
 code 060d0f00001112
@@ -337915,7 +339276,7 @@ sym notEmpty
 end
 method i
 cm 0 1 4 0 undo Sheet 0 4
-src at 38875 38986
+src at 40022 40133
 lines 0 1
 temps e
 code 060c0f0000150e00011101140f00010d060c0f010009000d0500000f02010d060d05000f03010d05001112
@@ -337926,7 +339287,7 @@ sym addLast:
 end
 method i
 cm 0 1 4 0 redo Sheet 0 4
-src at 38989 39099
+src at 40136 40246
 lines 0 1
 temps e
 code 060d0f0000150e00011101140f00010d060d0f010009000d0500000f02010d060c05000f03010d05001112
@@ -337937,14 +339298,14 @@ sym addLast:
 end
 method i
 cm 0 0 3 -14 history Sheet 0 0
-src at 39102 39122
+src at 40249 40269
 lines 0 1
 temps
 code 060c1112
 end
 method i
 cm 4 0 7 0 basicSetRow:column:contents:formula: Sheet 0 5
-src at 39215 39421
+src at 40362 40568
 lines 0 2 13 3
 temps r c anObject aString
 code 0005000501050205030f00040d00070100050005010f02020f03010f04010d12
@@ -337956,7 +339317,7 @@ sym contentsChangedAt:
 end
 method i
 cm 4 2 8 0 rawSetRow:column:contents:formula: Sheet 0 11
-src at 39424 39909
+src at 40571 41056
 lines 0 3 11 4 23 5 49 6 97 7 129 8 139 9
 temps r c anObject aString k cell
 code 00050005010f000209040d0601050417010f020209050d05050f0300152300011430000005050f04010d0005050f05010d05020f030015410005030f030014420003155f0005050f030015510001145800060105040f06010d011101146000010d05050f0300157f0006010504070700050005010f08031c09020905148000010d0505050205030f0a020d05051112
@@ -337980,7 +339341,7 @@ sym setContents:formula:
 end
 method i
 cm 1 1 4 0 contentsChangedAt: Sheet 0 7
-src at 40022 40423
+src at 41169 41570
 lines 0 3 8 4 10 7 16 8 23 9
 temps keys todo
 code 07000f010009010d050017020f03010d0005010f04010d0611152300000f0500142700000f06000d12
@@ -338037,7 +339398,7 @@ sym changed
 end
 method i
 cm 1 0 5 0 widthOfColumn: Sheet 0 2
-src at 40452 40511
+src at 41599 41658
 lines 0 1
 temps c
 code 0609050017000f01021112
@@ -338053,7 +339414,7 @@ sym at:ifAbsent:
 end
 method i
 cm 2 0 6 0 column:width: Sheet 0 9
-src at 40514 40669
+src at 41661 41816
 lines 0 1
 temps c n
 code 05010f0000161200050107011a0206141300021522000609050017030f040214300006090500050104050f06011c07020d000f08000d12
@@ -338075,14 +339436,14 @@ sym changed
 end
 method i
 cm 0 0 3 -11 widths Sheet 0 0
-src at 40672 40690
+src at 41819 41837
 lines 0 1
 temps
 code 06091112
 end
 method i
 cm 2 0 6 0 formatAtRow:column: Sheet 0 3
-src at 40693 40779
+src at 41840 41926
 lines 0 1
 temps r c
 code 060a00050005010f000217010f02021112
@@ -338098,7 +339459,7 @@ sym at:ifAbsent:
 end
 method i
 cm 1 1 6 0 formatAt: Sheet 0 6
-src at 40782 40891
+src at 41929 42038
 lines 0 1
 temps anAddress a
 code 070005000f010109010d00050104021c0301050104041c03010f05021112
@@ -338111,7 +339472,7 @@ sym formatAtRow:column:
 end
 method i
 cm 3 0 6 0 setFormat:row:column: Sheet 0 6
-src at 40894 41110
+src at 42041 42257
 lines 0 2 42 3
 temps aFormat r c
 code 05000f0000151a00060a00050105020f010217020f0302142900060a00050105020f010205001c04020d000f05000d12
@@ -338130,28 +339491,28 @@ sym changed
 end
 method i
 cm 0 0 3 -12 formats Sheet 0 0
-src at 41113 41133
+src at 42260 42280
 lines 0 1
 temps
 code 060a1112
 end
 method i
 cm 0 0 3 -20 frozenRows Sheet 0 0
-src at 41136 41162
+src at 42283 42309
 lines 0 1
 temps
 code 06121112
 end
 method i
 cm 0 0 3 -21 frozenColumns Sheet 0 0
-src at 41165 41197
+src at 42312 42344
 lines 0 1
 temps
 code 06131112
 end
 method i
 cm 2 0 4 0 freezeRows:columns: Sheet 0 3
-src at 41200 41292
+src at 42347 42439
 lines 0 1
 temps r c
 code 050004000f01010a120d050104000f01010a130d000f02000d12
@@ -338161,7 +339522,7 @@ sym changed
 end
 method i
 cm 2 2 5 0 textAtRow:column: Sheet 0 4
-src at 41325 41505
+src at 42472 42652
 lines 0 3 11 4 22 5
 temps r c v f
 code 00050005010f000209020d00050005010f010209030d05030f02001527000005020f0301142e00050305020f03011112
@@ -338172,7 +339533,7 @@ sym textOf:
 end
 method i
 cm 1 0 5 0 textOf: Sheet 0 4
-src at 41508 41574
+src at 42655 42721
 lines 0 1
 temps v
 code 1700070117020f03021112
@@ -338197,7 +339558,7 @@ sym on:do:
 end
 method i
 cm 1 0 4 0 onChange: Sheet 0 1
-src at 41671 41713
+src at 42818 42860
 lines 0 1
 temps aBlock
 code 060805000f00010d12
@@ -338205,7 +339566,7 @@ sym add:
 end
 method i
 cm 1 0 5 0 removeListener: Sheet 0 2
-src at 41716 41783
+src at 42863 42930
 lines 0 1
 temps aBlock
 code 0608050017000f01020d12
@@ -338220,7 +339581,7 @@ sym remove:ifAbsent:
 end
 method i
 cm 0 0 4 0 changed Sheet 0 2
-src at 41786 41832
+src at 42933 42979
 lines 0 1
 temps
 code 060817000f01010d12
@@ -338235,10 +339596,10 @@ end
 sym do:
 end
 endclass
-class extend SheetCell - 873 -
+class extend SheetCell - 893 -
 method i
 cm 1 0 4 0 setSpillFault: SheetCell 0 2
-src at 41898 41968
+src at 43045 43115
 lines 0 1
 temps aFault
 code 0500000f00000f01010d05000a090d12
@@ -338246,39 +339607,39 @@ sym address
 sym origin:
 end
 endclass
-class define SheetFormat Object 878 -
+class define SheetFormat Object 898 -
 ivars decimals align bold fill
 method i
 cm 0 0 3 -2 decimals SheetFormat 0 0
-src at 42123 42145
+src at 43270 43292
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 1 0 3 -1000 decimals: SheetFormat 0 0
-src at 42148 42177
+src at 43295 43324
 lines 0 1
 temps n
 code 05000a000d12
 end
 method i
 cm 0 0 3 -3 align SheetFormat 0 0
-src at 42180 42196
+src at 43327 43343
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 1 0 3 -1001 align: SheetFormat 0 0
-src at 42199 42234
+src at 43346 43381
 lines 0 1
 temps aSymbol
 code 05000a010d12
 end
 method i
 cm 0 0 4 0 bold SheetFormat 0 1
-src at 42237 42259
+src at 43384 43406
 lines 0 1
 temps
 code 0602021a00091112
@@ -338286,28 +339647,28 @@ sym ==
 end
 method i
 cm 1 0 3 -1002 bold: SheetFormat 0 0
-src at 42262 42297
+src at 43409 43444
 lines 0 1
 temps aBoolean
 code 05000a020d12
 end
 method i
 cm 0 0 3 -5 fill SheetFormat 0 0
-src at 42300 42314
+src at 43447 43461
 lines 0 1
 temps
 code 06031112
 end
 method i
 cm 1 0 3 -1003 fill: SheetFormat 0 0
-src at 42317 42350
+src at 43464 43497
 lines 0 1
 temps aSymbol
 code 05000a030d12
 end
 method i
 cm 0 0 3 0 isEmpty SheetFormat 0 2
-src at 42353 42433
+src at 43500 43580
 lines 0 1
 temps
 code 06000f000015280006010f000015240006020f010015200006030f00001421000314250003142900031112
@@ -338316,7 +339677,7 @@ sym not
 end
 method i
 cm 0 0 5 0 copy SheetFormat 0 7
-src at 42436 42528
+src at 43583 43675
 lines 0 1
 temps
 code 07000f01000e06000f02010d0e06010f03010d0e06020f04010d0e06030f05010d0f06001112
@@ -338330,7 +339691,7 @@ sym yourself
 end
 method i
 cm 1 0 5 0 textOf: SheetFormat 0 8
-src at 42531 42729
+src at 43678 43876
 lines 0 2 36 3
 temps v
 code 06000f000015100005000f0100141100031522001702070317040f05021101142300010d1706070317070f05021112
@@ -338374,7 +339735,7 @@ end
 end
 method i
 cm 1 0 4 0 = SheetFormat 0 8
-src at 42732 42886
+src at 43879 44033
 lines 0 1
 temps other
 code 05001c000007011a0209154f00060005000f03001a0406154b00060105000f05001a0406154700000f060005000f06001a0406154300060305000f07001a04061444000314480003144c0003145000031112
@@ -338389,7 +339750,7 @@ sym fill
 end
 method i
 cm 0 0 4 0 hash SheetFormat 0 2
-src at 42889 42931
+src at 44036 44078
 lines 0 1
 temps
 code 06000f000006010f00001c01011112
@@ -338397,10 +339758,10 @@ sym hash
 sym bitXor:
 end
 endclass
-class define SheetEdit Object 899 -
+class define SheetEdit Object 919 -
 method i
 cm 1 0 3 0 doIn: SheetEdit 0 1
-src at 42993 43038
+src at 44140 44185
 lines 0 1
 temps aSheet
 code 000f00001112
@@ -338408,7 +339769,7 @@ sym subclassResponsibility
 end
 method i
 cm 1 0 3 0 undoIn: SheetEdit 0 1
-src at 43041 43088
+src at 44188 44235
 lines 0 1
 temps aSheet
 code 000f00001112
@@ -338416,18 +339777,18 @@ sym subclassResponsibility
 end
 method i
 cm 0 0 3 -1000003 label SheetEdit 0 1
-src at 43091 43116
+src at 44238 44263
 lines 0 1
 temps
 code 04001112
 str 6d6f64696669636174696f6e
 end
 endclass
-class define SheetCellEdit SheetEdit 904 -
+class define SheetCellEdit SheetEdit 924 -
 ivars row column contents formula oldContents oldFormula
 method c
 cm 4 0 7 0 row:column:contents:formula: SheetCellEdit 1 2
-src at 43237 43333
+src at 44384 44480
 lines 0 1
 temps r c v f
 code 000f000005000501050205030f01041112
@@ -338436,28 +339797,28 @@ sym setRow:column:contents:formula:
 end
 method i
 cm 4 0 3 0 setRow:column:contents:formula: SheetCellEdit 0 0
-src at 43336 43433
+src at 44483 44580
 lines 0 1
 temps r c v f
 code 05000a000d05010a010d05020a020d05030a030d12
 end
 method i
 cm 0 0 3 -2 row SheetCellEdit 0 0
-src at 43436 43448
+src at 44583 44595
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -3 column SheetCellEdit 0 0
-src at 43451 43469
+src at 44598 44616
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 1 1 7 0 doIn: SheetCellEdit 0 5
-src at 43472 43770
+src at 44619 44917
 lines 0 3 12 4 32 5 52 6
 temps aSheet cell
 code 0500060006010f000209010d05010f010015180001141d0005010f02000a040d05010f0100152c000114310005010f03000a050d050006000601060206030f04040d12
@@ -338469,7 +339830,7 @@ sym basicSetRow:column:contents:formula:
 end
 method i
 cm 1 0 7 0 undoIn: SheetCellEdit 0 1
-src at 43773 43872
+src at 44920 45019
 lines 0 1
 temps aSheet
 code 050006000601060406050f00040d12
@@ -338477,7 +339838,7 @@ sym basicSetRow:column:contents:formula:
 end
 method i
 cm 0 0 6 0 label SheetCellEdit 0 4
-src at 43875 43933
+src at 45022 45080
 lines 0 1
 temps
 code 04000701060006010f02020f03011112
@@ -338487,11 +339848,11 @@ sym nameOfRow:column:
 sym ,
 end
 endclass
-class define SheetGroupEdit SheetEdit 921 -
+class define SheetGroupEdit SheetEdit 941 -
 ivars edits label
 method i
 cm 0 0 4 0 edits SheetGroupEdit 0 2
-src at 44060 44116
+src at 45207 45263
 lines 0 1
 temps
 code 060017000f01011112
@@ -338508,7 +339869,7 @@ sym ifNil:
 end
 method i
 cm 1 0 4 0 add: SheetGroupEdit 0 2
-src at 44119 44166
+src at 45266 45313
 lines 0 1
 temps anEdit
 code 000f000005000f01010d05001112
@@ -338517,7 +339878,7 @@ sym add:
 end
 method i
 cm 0 0 3 0 isEmpty SheetGroupEdit 0 2
-src at 44169 44200
+src at 45316 45347
 lines 0 1
 temps
 code 000f00000f01001112
@@ -338526,7 +339887,7 @@ sym isEmpty
 end
 method i
 cm 0 0 4 0 label SheetGroupEdit 0 2
-src at 44203 44237
+src at 45350 45384
 lines 0 1
 temps
 code 060117000f01011112
@@ -338542,14 +339903,14 @@ sym ifNil:
 end
 method i
 cm 1 0 3 -1001 label: SheetGroupEdit 0 0
-src at 44240 44275
+src at 45387 45422
 lines 0 1
 temps aString
 code 05000a010d12
 end
 method i
 cm 1 0 4 0 doIn: SheetGroupEdit 0 2
-src at 44278 44347
+src at 45425 45494
 lines 0 1
 temps aSheet
 code 050017000f01010d12
@@ -338574,7 +339935,7 @@ sym batch:
 end
 method i
 cm 1 0 4 0 undoIn: SheetGroupEdit 0 2
-src at 44350 44431
+src at 45497 45578
 lines 0 1
 temps aSheet
 code 050017000f01010d12
@@ -338599,10 +339960,10 @@ end
 sym batch:
 end
 endclass
-class extend Sheet - 932 -
+class extend Sheet - 952 -
 method i
 cm 1 1 4 0 batch: Sheet 0 5
-src at 44504 44702
+src at 45651 45849
 lines 0 3 5 4 9 5 17 6
 temps aBlock was
 code 061109010d030a110d170017010f02010d0611151d00000f0300142100000f04000d12
@@ -338626,10 +339987,10 @@ sym computeStale
 sym changed
 end
 endclass
-class extend Sheet - 944 -
+class extend Sheet - 964 -
 method c
 cm 2 2 6 0 rewrite:with: Sheet 1 14
-src at 45092 46032
+src at 46239 47179
 lines 0 3 13 4 18 5 24 19 30 20 53 21
 temps aString aBlock out last
 code 070007010f02000f030109020d040409030d0005000f050117060f07010d05020500050304081a090005001c0a000f0b020f0c010d05020f0d001112
@@ -338678,7 +340039,7 @@ sym contents
 end
 method c
 cm 3 0 5 0 shift:rows:columns: Sheet 1 2
-src at 46140 46589
+src at 47287 47736
 lines 0 2 3 6
 temps aString dr dc
 code 00050017000f01021112
@@ -338707,7 +340068,7 @@ sym rewrite:with:
 end
 method i
 cm 0 1 7 0 snapshot Sheet 0 8
-src at 46652 46886
+src at 47799 48033
 lines 0 3 8 4 16 5
 temps e
 code 07000f010009000d060117020f03010d070405000f0500060a0f060006020f060006090f06000f07041112
@@ -338735,7 +340096,7 @@ sym with:with:with:with:
 end
 method i
 cm 1 0 5 0 restore: Sheet 0 8
-src at 46889 47076
+src at 48036 48223
 lines 0 2 12 3 51 4
 temps aSnapshot
 code 00050004001c01010f02010d050004031c01010f04000a0a0d050004051c01010f04000a020d050004061c01010f04000a090d000f07000d12
@@ -338750,7 +340111,7 @@ sym recalc
 end
 method i
 cm 1 0 4 0 loadEntries: Sheet 0 5
-src at 47171 47460
+src at 48318 48607
 lines 0 2 16 3 40 4
 temps entries
 code 07000f01000a010d07000f01000a030d07000f01000a040d07000f01000a050d07020f01000a060d050017030f04010d12
@@ -338774,7 +340135,7 @@ sym do:
 end
 method i
 cm 3 0 7 0 remapCells:columns:label: Sheet 0 4
-src at 47711 49176
+src at 48858 50323
 lines 0 2 6 22
 temps aBlock colBlock aString
 code 00070000050217010f02030f03011112
@@ -338877,7 +340238,7 @@ sym apply:
 end
 method i
 cm 2 0 6 0 insertRows:at: Sheet 0 4
-src at 49179 49417
+src at 50326 50564
 lines 0 2 3 3
 temps n r
 code 001700170104020f03031112
@@ -338909,7 +340270,7 @@ sym remapCells:columns:label:
 end
 method i
 cm 2 0 6 0 deleteRows:at: Sheet 0 4
-src at 49420 49654
+src at 50567 50801
 lines 0 2 3 3
 temps n r
 code 001700170104020f03031112
@@ -338940,7 +340301,7 @@ sym remapCells:columns:label:
 end
 method i
 cm 2 0 6 0 insertColumns:at: Sheet 0 4
-src at 49657 49985
+src at 50804 51132
 lines 0 2 3 3
 temps n col
 code 001700170104020f03031112
@@ -338976,7 +340337,7 @@ sym remapCells:columns:label:
 end
 method i
 cm 2 0 6 0 deleteColumns:at: Sheet 0 4
-src at 49988 50305
+src at 51135 51452
 lines 0 2 3 3
 temps n col
 code 001700170104020f03031112
@@ -339010,7 +340371,7 @@ sym remapCells:columns:label:
 end
 method i
 cm 5 1 12 0 copyCellRow:column:toRow:column:into: Sheet 0 10
-src at 50391 50764
+src at 51538 51911
 lines 0 3 11 4 19 5 36 6
 temps r c r2 c2 aGroup cell
 code 00050005010f000209050d050407010502050305050f0200151f000114240005050f030005050f020016370005050f04000f020014380002153f0001145700070505050f0400050205001a0601050305011a06010f07030f08040f09011112
@@ -339027,7 +340388,7 @@ sym add:
 end
 method i
 cm 4 0 4 0 fillDownTop:left:bottom:right: Sheet 0 2
-src at 50845 51084
+src at 51992 52231
 lines 0 2 1 3
 temps top left bottom right
 code 0017000f01011112
@@ -339048,7 +340409,7 @@ sym group:
 end
 method i
 cm 4 0 4 0 fillRightTop:left:bottom:right: Sheet 0 2
-src at 51087 51326
+src at 52234 52473
 lines 0 2 1 3
 temps top left bottom right
 code 0017000f01011112
@@ -339069,7 +340430,7 @@ sym group:
 end
 method i
 cm 6 1 4 0 sortTop:left:bottom:right:by:descending: Sheet 0 8
-src at 51474 52415
+src at 52621 53562
 lines 0 3 18 4 20 7 26 8 27 18
 temps top left bottom right col aBoolean rows
 code 050005020f00010f010017020f030109060d050617040f05010d0017060f07011112
@@ -339145,7 +340506,7 @@ sym group:
 end
 method c
 cm 2 0 4 0 value:lessOrEqual: Sheet 1 7
-src at 52511 52836
+src at 53658 53983
 lines 0 2 20 3 36 4 70 5 86 6 102 7 143 8
 temps a b
 code 05000f000015120005010f00001101141300010d05010f0000152200021101142300010d05000f010015340005010f010014350003154400050005011a02041101144500010d05000f0100155400021101145500010d05010f0100156400031101146500010d050007030f0401157d00050105001c05000f0401147e0003158d00050005011a02041101148e00010d05000f060005010f06001a02041112
@@ -339158,11 +340519,11 @@ sym class
 sym displayString
 end
 endclass
-class define SheetStructEdit SheetEdit 1089 -
+class define SheetStructEdit SheetEdit 1109 -
 ivars sheet action before after label
 method c
 cm 3 0 6 0 sheet:label:do: SheetStructEdit 1 2
-src at 53034 53134
+src at 54181 54281
 lines 0 1
 temps aSheet aString aBlock
 code 000f00000500050105020f01031112
@@ -339171,21 +340532,21 @@ sym setSheet:label:action:
 end
 method i
 cm 3 0 3 0 setSheet:label:action: SheetStructEdit 0 0
-src at 53137 53239
+src at 54284 54386
 lines 0 1
 temps aSheet aString aBlock
 code 05000a000d05010a040d05020a010d12
 end
 method i
 cm 0 0 3 -6 label SheetStructEdit 0 0
-src at 53242 53258
+src at 54389 54405
 lines 0 1
 temps
 code 06041112
 end
 method i
 cm 1 0 4 0 doIn: SheetStructEdit 0 4
-src at 53261 53435
+src at 54408 54582
 lines 0 2 8 3 16 4 36 5
 temps aSheet
 code 05000f00000a020d06030f010015240006010f02000d05000f00000a030d010a01142b00050006030f03010d12
@@ -339196,17 +340557,17 @@ sym restore:
 end
 method i
 cm 1 0 4 0 undoIn: SheetStructEdit 0 1
-src at 53438 53479
+src at 54585 54626
 lines 0 1
 temps aSheet
 code 050006020f00010d12
 sym restore:
 end
 endclass
-class extend Collection - 1103 -
+class extend Collection - 1123 -
 method i
 cm 0 0 5 0 sum Collection 0 3
-src at 53570 53615
+src at 54717 54762
 lines 0 1
 temps
 code 00040017010f02021112
@@ -339223,7 +340584,7 @@ sym inject:into:
 end
 method i
 cm 0 0 5 0 average Collection 0 6
-src at 53618 53717
+src at 54765 54864
 lines 0 1
 temps
 code 000f0000150c000401141b0000040117020f0302001c04000f05011112
@@ -340785,7 +342146,7 @@ sym ifNil:
 sym openIn:on:
 end
 endclass
-file 99-sheettool.st 36702 572904497
+file 99-sheettool.st 36962 887951822
 class define SheetView View 14 -
 ivars sheet tool row col anchorRow anchorCol firstRow firstCol dragging
 method i
@@ -342827,23 +344188,40 @@ sym left
 sym showCell
 end
 method i
-cm 3 1 7 0 enter:row:column: SheetTool 0 8
-src at 25053 25280
-lines 0 3 12 4 46 5
+cm 3 1 7 0 enter:row:column: SheetTool 0 14
+src at 25053 25540
+lines 0 3 12 4 46 6 63 7 69 8
 temps aString r c cell
-code 0613050105020f000209030d05030f01001519000402141e0005030f030005001a0406152c00001101142d00010d061305000705050105020f06020f07020d12
+code 0613050105020f000209030d05030f01001519000402141e0005030f030005001a0406152c00001101142d00010d0613070505000f06010f070005020f080217090f0a010d06130500070b050105020f0c020f0d020d12
 sym cellAtRow:column:
 sym isNil
 str 
 sym editText
 sym =
+global Sheet
+sym parseInput:
+sym last
+sym errorOf:column:
+block
+cm 1 0 4 0 . SheetTool 0 5
+src -
+lines 0 7
+temps msg
+code 07000801000f01010f02000f0300151e00060005000f04011b1301141f000113
+global Sheet
+sym parseInput:
+sym first
+sym isNil
+sym message:
+end
+sym ifNotNil:
 global Array
 sym with:with:
 sym enter:at:
 end
 method i
 cm 0 0 7 0 selection SheetTool 0 6
-src at 25342 25440
+src at 25602 25700
 lines 0 1
 temps
 code 0700060f0f0100060f0f0200060f0f0300060f0f04000f05041112
@@ -342856,7 +344234,7 @@ sym with:with:with:with:
 end
 method i
 cm 0 0 4 0 clearSelection SheetTool 0 2
-src at 25443 25720
+src at 25703 25980
 lines 0 2 2 4
 temps
 code 061317000f01010d12
@@ -342885,7 +344263,7 @@ sym group:
 end
 method i
 cm 0 0 4 0 undo SheetTool 0 4
-src at 25723 25793
+src at 25983 26053
 lines 0 1
 temps
 code 06130f00000f0100151500060004020f0301141600010d12
@@ -342896,7 +344274,7 @@ sym message:
 end
 method i
 cm 0 0 4 0 redo SheetTool 0 4
-src at 25796 25868
+src at 26056 26128
 lines 0 1
 temps
 code 06130f00000f0100151500060004020f0301141600010d12
@@ -342907,7 +344285,7 @@ sym message:
 end
 method i
 cm 0 0 7 0 fillDown SheetTool 0 8
-src at 25871 26082
+src at 26131 26342
 lines 0 2 22 3
 temps
 code 060f0f0000150c0001141500060004010f020111010d0613060f0f0300060f0f0400060f0f0500060f0f06000f07040d12
@@ -342922,7 +344300,7 @@ sym fillDownTop:left:bottom:right:
 end
 method i
 cm 0 0 7 0 fillRight SheetTool 0 8
-src at 26085 26298
+src at 26345 26558
 lines 0 2 22 3
 temps
 code 060f0f0000150c0001141500060004010f020111010d0613060f0f0300060f0f0400060f0f0500060f0f06000f07040d12
@@ -342937,7 +344315,7 @@ sym fillRightTop:left:bottom:right:
 end
 method i
 cm 0 6 6 0 selectionAsText SheetTool 0 20
-src at 26400 26757
+src at 26660 27017
 lines 0 3 17 4 30 5 56 6 82 7 105 8 135 9 158 10
 temps s nl r - c
 code 07000401070204030f04010f050209010d070607000f07000f080109000d060f0f090009020d060f0f0a0009030d050205031a0b04159c00060f0f0c0009040d060f0f0d0009050d050405051a0b041585000504060f0f0c001a0e0315670005000f0f00146800010d05000613050205040f10020f11010d050404011a120009040d144800010d050005010f11010d050204011a120009020d142e00010d05000f13001112
@@ -342964,7 +344342,7 @@ sym contents
 end
 method i
 cm 0 1 5 0 copySelection SheetTool 0 6
-src at 26760 26905
+src at 27020 27165
 lines 0 3 7 4 21 5 29 6
 temps t
 code 000f000009000d07010500000f02000f03020a160d070405000f05010d021112
@@ -342977,7 +344355,7 @@ sym clipboard:
 end
 method i
 cm 0 0 5 0 paste SheetTool 0 5
-src at 26908 26966
+src at 27168 27226
 lines 0 1
 temps
 code 0007000f010017020f03010f04010d12
@@ -342996,7 +344374,7 @@ sym pasteText:
 end
 method i
 cm 1 4 4 0 pasteText: SheetTool 0 12
-src at 27071 27808
+src at 27331 28068
 lines 0 3 16 4 43 5 53 6 55 8 67 9 77 10 79 14
 temps aString r0 c0 src lines
 code 060f0f000009010d060f0f010009020d06160f0200152700061604031c040105001a050614280003154100061604061c040109030d061317070f08011101144200010d070905000f0a0109040d0613170b0f08011112
@@ -343068,7 +344446,7 @@ end
 end
 method c
 cm 1 1 3 0 linesOf: SheetTool 1 7
-src at 27915 28083
+src at 28175 28343
 lines 0 3 11 4 45 5
 temps aString ls
 code 05000f00000f010009010d05010f0200151e0005010f03000f0400141f0003152b0005010f05000d140b00010d05010f06001112
@@ -343082,7 +344460,7 @@ sym asArray
 end
 method c
 cm 1 2 4 0 fieldsOf: SheetTool 1 10
-src at 28105 28367
+src at 28365 28627
 lines 0 3 8 4 21 5 29 6 40 7
 temps aLine r s
 code 07000f010009010d070207030f01000f040109020d050017050f06010d050105020f07000f08010d05010f09001112
@@ -343115,7 +344493,7 @@ sym asArray
 end
 method i
 cm 0 0 5 0 insertRows SheetTool 0 6
-src at 28388 28469
+src at 28648 28729
 lines 0 1
 temps
 code 0613060f0f0000060f0f01001a020104031a0400060f0f01000f05020d12
@@ -343128,7 +344506,7 @@ sym insertRows:at:
 end
 method i
 cm 0 0 5 0 deleteRows SheetTool 0 8
-src at 28472 28596
+src at 28732 28856
 lines 0 1
 temps
 code 0613060f0f0000060f0f01001a020104031a0400060f0f01000f05020d060f060f0f0100060f0f06000f07020d12
@@ -343143,7 +344521,7 @@ sym moveTo:column:
 end
 method i
 cm 0 0 5 0 insertColumns SheetTool 0 6
-src at 28599 28687
+src at 28859 28947
 lines 0 1
 temps
 code 0613060f0f0000060f0f01001a020104031a0400060f0f01000f05020d12
@@ -343156,7 +344534,7 @@ sym insertColumns:at:
 end
 method i
 cm 0 0 5 0 deleteColumns SheetTool 0 8
-src at 28690 28822
+src at 28950 29082
 lines 0 1
 temps
 code 0613060f0f0000060f0f01001a020104031a0400060f0f01000f05020d060f060f0f0600060f0f01000f07020d12
@@ -343171,7 +344549,7 @@ sym moveTo:column:
 end
 method i
 cm 1 4 9 0 sortDescending: SheetTool 0 11
-src at 28919 29263
+src at 29179 29523
 lines 0 3 8 4 42 5 68 6 86 7
 temps aBoolean t l b r
 code 060f0f0000152a00060f0f010009010d060f0f020009020d060f0f030009030d060f0f04000904144300040509010d040509020d06130f060009030d06130f070009040d050305011a0802155400001101145500010d06130501050205030504060f0f090005000f0a060d12
@@ -343189,7 +344567,7 @@ sym sortTop:left:bottom:right:by:descending:
 end
 method i
 cm 1 2 6 0 widen: SheetTool 0 8
-src at 29266 29399
+src at 29526 29659
 lines 0 2 61 3
 temps n c
 code 060f0f000009010d060f0f010009020d050105021a0204153b0006130501061305010f030105001a04000f05020d050104061a040009010d141000010d060f0f07000d12
@@ -343204,7 +344582,7 @@ sym invalidate
 end
 method i
 cm 0 0 6 0 freeze SheetTool 0 10
-src at 29484 29691
+src at 29744 29951
 lines 0 2 30 3 42 4 68 5
 temps
 code 06130f000004011a0203161a0006130f030004011a0203141b0002152a000613040104010f04021443000613060f0f050004061a0701060f0f080004061a07010f04020d060f0f09000d12
@@ -343221,7 +344599,7 @@ sym invalidate
 end
 method i
 cm 0 0 6 0 nameCell SheetTool 0 7
-src at 29694 29899
+src at 29954 30159
 lines 0 2 19 3
 temps
 code 060e0400060f0f01000f020104030f0201040417050f06030d12
@@ -343262,7 +344640,7 @@ sym ask:initial:then:
 end
 method i
 cm 0 0 4 0 recalc SheetTool 0 3
-src at 29902 29973
+src at 30162 30233
 lines 0 1
 temps
 code 0613030f00010d06130f01000d000f02000d12
@@ -343272,7 +344650,7 @@ sym scheduleCompute
 end
 method i
 cm 1 8 6 0 openChart: SheetTool 0 15
-src at 30187 30654
+src at 30447 30914
 lines 0 3 32 4 37 5 45 6 58 7 74 8 94 9 102 10
 temps aKind t l b r sheetRef view win name
 code 060f0f000009010d060f0f010009020d060f0f020009030d060f0f030009040d061309050d060f0f040009080d07050f060017070f080109060d000506040905080f0a010f0b0209070d06190f0c00155c00070d0f06000a19145d00010d061905060f0e010d05071112
@@ -343302,7 +344680,7 @@ sym add:
 end
 method c
 cm 7 8 6 0 chartOf:top:left:bottom:right:kind:title: SheetTool 1 19
-src at 30676 31454
+src at 30936 31714
 lines 0 3 20 4 36 5 41 6 122 7 201 9 213 10 288 11 296 12
 temps aSheet t l b r aKind aString vals labs ch byRows c - row
 code 050405021a0001050305011a00011a0103090a0d07020f030009070d07020f030009080d050a157a000502090b0d0504090c0d050b050c1a0404157600050705000503050b0f05020f06010d050305011a0103156700050805000501050b0f05020f0601146800010d050b04071a0800090b0d1433000114c8000501090d0d0503090e0d050d050e1a040415c70005070500050d05040f05020f06010d050405021a010315b80005080500050d05020f05020f060114b900010d050d04071a0800090d0d148400010d0709050705050f0a0209090d05071c0b0005090f0c001c0b001a0d0615ec0001141f0105080f0e0015f80001141f01050905080f0f0005071c0b0005090f0c001c0b001a000104071a080005081c0b000f10020f11010d050905060f12010d05091112
@@ -343328,7 +344706,7 @@ sym title:
 end
 method i
 cm 0 0 6 0 find SheetTool 0 4
-src at 31547 31621
+src at 31807 31881
 lines 0 1
 temps
 code 060e0400040117020f03030d12
@@ -343346,7 +344724,7 @@ sym ask:initial:then:
 end
 method i
 cm 1 2 5 0 findNext: SheetTool 0 20
-src at 31624 32184
+src at 31884 32444
 lines 0 3 16 4 27 5 33 6 45 7 72 8 90 9 102 10
 temps aString keys start
 code 05000f0000150e00001101140f00010d06130f01000f02000f030017040f05010e17060f07010d0f080009010d05010f00001546000600040905000f0a010f0b011101144700010d0613060f0f0c00060f0f0d000f0e0209020d0501170f17100f110209020d060f05020f0c0005020f12000f13020d12
@@ -343409,7 +344787,7 @@ sym moveTo:column:
 end
 method i
 cm 1 5 6 0 formatsDo: SheetTool 0 15
-src at 32202 32536
+src at 32462 32796
 lines 0 2 52 3 71 4 79 5 133 6
 temps aBlock r - c - f
 code 060f0f000009010d060f0f010009020d050105021a0204158300060f0f030009030d060f0f040009040d050305041a02041574000613050105030f0502170617070f080209050d050005050f09010d061305050f0a00155d0001145f000505050105030f0b030d0503040c1a0d0009030d142a00010d0501040c1a0d0009010d141000010d060f0f0e000d12
@@ -343446,7 +344824,7 @@ sym invalidate
 end
 method i
 cm 0 0 6 0 askDecimals SheetTool 0 4
-src at 32539 32819
+src at 32799 33079
 lines 0 2 6 4
 temps
 code 060e0400040117020f03030d12
@@ -343480,7 +344858,7 @@ sym ask:initial:then:
 end
 method i
 cm 0 1 5 0 toggleBold SheetTool 0 9
-src at 32822 32978
+src at 33082 33238
 lines 0 3 29 4
 temps b
 code 0613060f0f0000060f0f01000f020217030f04010f05000f060009000d0017070f08010d12
@@ -343511,7 +344889,7 @@ sym formatsDo:
 end
 method i
 cm 1 0 4 0 align: SheetTool 0 2
-src at 32981 33039
+src at 33241 33299
 lines 0 1
 temps aSymbol
 code 0017000f01010d12
@@ -343527,7 +344905,7 @@ sym formatsDo:
 end
 method i
 cm 0 0 7 0 chooseFill SheetTool 0 13
-src at 33042 33376
+src at 33302 33636
 lines 0 2 31 4
 temps
 code 060e040007010f020017030f0401040517060f07020f080104090f0801040a170b0f0c030d12
@@ -343581,7 +344959,7 @@ sym ask:initial:then:
 end
 method i
 cm 0 0 4 0 clearFormat SheetTool 0 2
-src at 33379 33469
+src at 33639 33729
 lines 0 1
 temps
 code 0017000f01010d12
@@ -343600,7 +344978,7 @@ sym formatsDo:
 end
 method i
 cm 0 1 5 0 inspectValue SheetTool 0 7
-src at 33485 33630
+src at 33745 33890
 lines 0 3 23 4
 temps v
 code 0613060f0f0000060f0f01000f020217030f040109000d0705050006000f06020d12
@@ -343621,7 +344999,7 @@ sym inspect:in:
 end
 method i
 cm 0 1 5 0 explain SheetTool 0 10
-src at 33633 33828
+src at 33893 34088
 lines 0 3 18 4 48 5
 temps v
 code 0613060f0f0000060f0f01000f020209000d05000f0300151e0001142f0006000404060f0f05000f06010f070111010d060e05000f08000f09010d12
@@ -343638,7 +345016,7 @@ sym alert:
 end
 method i
 cm 0 1 6 0 debugFormula SheetTool 0 14
-src at 33917 34182
+src at 34177 34442
 lines 0 3 18 4 63 5
 temps cell
 code 0613060f0f0000060f0f01000f020209000d05000f030016250005000f04000f050014260002153d0006000406060f0f07000f08010f09011101143e00010d070a170b0600170c0f0d030d12
@@ -343673,7 +345051,7 @@ sym run:in:then:
 end
 method i
 cm 0 0 9 0 selectionRange SheetTool 0 6
-src at 34281 34415
+src at 34541 34675
 lines 0 1
 temps
 code 07000613060f0f0100060f0f0200060f0f0300060f0f0400010f05061112
@@ -343686,7 +345064,7 @@ sym sheet:left:right:top:bottom:owner:
 end
 method i
 cm 0 2 7 0 chooseMacro SheetTool 0 19
-src at 34418 35021
+src at 34678 35281
 lines 0 3 8 4 30 5 50 6 63 7 71 8 90 10
 temps ms w
 code 06130f000009000d05000f0100151c00060004020f03011101141d00010d0500040405001c050004060f07010f080209000d0709070a0f0b000f0c0109010d0500170d0f0e010d060005010f0f000410040405001c05000f080217110f12030d12
@@ -343739,7 +345117,7 @@ sym choose:keys:then:
 end
 method i
 cm 1 0 5 0 runMacro: SheetTool 0 4
-src at 35024 35164
+src at 35284 35424
 lines 0 2
 temps aBlock
 code 1700070117020f03020d12
@@ -343768,17 +345146,17 @@ sym on:do:
 end
 method i
 cm 0 0 3 0 contextMenuEntries SheetTool 0 1
-src at 35190 35238
+src at 35450 35498
 lines 0 1
 temps
 code 001000001112
 sym contextMenuEntries
 end
 endclass
-class extend SheetCell - 714 -
+class extend SheetCell - 717 -
 method i
 cm 1 1 4 0 debugIn: SheetCell 0 6
-src at 35356 35721
+src at 35616 35981
 lines 0 3 17 4 34 5 36 7 44 8
 temps aDebugger args
 code 06060f0000150f00000f0100141000010d06060f0000152000060a1101142100010d060717020f030109010d050017040f05011112
@@ -343812,10 +345190,10 @@ end
 sym debug:
 end
 endclass
-class define SheetCommand Command 728 -
+class define SheetCommand Command 731 -
 method i
 cm 0 0 3 -1000003 helpText SheetCommand 0 1
-src at 35792 35920
+src at 36052 36180
 lines 0 1
 temps
 code 04001112
@@ -343823,7 +345201,7 @@ str 7368656574202020202020202020202020202020206f70656e20616e20656d70747920736865
 end
 method i
 cm 0 0 4 0 desktop SheetCommand 0 4
-src at 35923 36015
+src at 36183 36275
 lines 0 1
 temps
 code 07000f010017020f03011112
@@ -343843,7 +345221,7 @@ sym ifNil:
 end
 method i
 cm 0 0 4 0 value SheetCommand 0 3
-src at 36018 36059
+src at 36278 36319
 lines 0 1
 temps
 code 0700000f01000f02011112
@@ -343853,7 +345231,7 @@ sym openIn:
 end
 method i
 cm 1 0 5 0 on: SheetCommand 0 3
-src at 36062 36119
+src at 36322 36379
 lines 0 1
 temps aSheet
 code 0700000f010005000f02021112
@@ -343863,7 +345241,7 @@ sym openIn:on:
 end
 method i
 cm 1 0 4 0 printOn: SheetCommand 0 2
-src at 36122 36170
+src at 36382 36430
 lines 0 1
 temps aStream
 code 050004000f01010d12
@@ -343873,8 +345251,8 @@ end
 endclass
 eval
 cm 0 0 5 0 doit UndefinedObject 0 8
-src at 36180 36262
-lines 0 738 13 739
+src at 36440 36522
+lines 0 741 13 742
 temps
 code 0700040107020f03001c04020d070507060f070111
 global Smalltalk
@@ -367331,7 +368709,7 @@ end
 sym ensure:
 end
 endclass
-file 99-xtypesextracted.st 62530 132764535
+file 99-xtypesextracted.st 62586 165169368
 class define AgendaTypes TypeDeclarations 11 -
 method i
 cm 1 0 5 0 declareIn: AgendaTypes 0 77
@@ -367687,8 +369065,8 @@ endclass
 class define TableurTypes TypeDeclarations 236 -
 method i
 cm 1 0 5 0 declareIn: TableurTypes 0 77
-src at 10426 22608
-lines 0 2 10 3 14 4 20 5 24 22 30 23 34 87 40 88 44 108 50 109 54 118 60 119 64 137 70 138 80 139 84 141 90 142 94 144 100 145 110 146 114 148 120 149 124 154 130 155 134 158 140 159 150 160 154 162 160 163 170 164 180 165 184 167 190 168 194 169 200 170 204 171 210 172 214 174 220 175 230 176 234 181 240 182 244 193 250 194 254 195 260 196 270 197 280 198 290 199 294 202 300 203 304 205 310 206 320 207 324 217 330 218 334 267 340 268 344 272 350 273 354 281 360 282 364 304
+src at 10426 22664
+lines 0 2 10 3 14 4 20 5 24 23 30 24 34 88 40 89 44 109 50 110 54 119 60 120 64 138 70 139 80 140 84 142 90 143 94 145 100 146 110 147 114 149 120 150 124 155 130 156 134 159 140 160 150 161 154 163 160 164 170 165 180 166 184 168 190 169 194 170 200 171 204 172 210 173 214 175 220 176 230 177 234 182 240 183 244 194 250 195 254 196 260 197 270 198 280 199 290 200 294 203 300 204 304 206 310 207 320 208 324 218 330 219 334 268 340 269 344 273 350 274 354 282 360 283 364 305
 temps env
 code 0500040004010f02020d0500040304040f05020d0500040604070f02020d0500040804090f05020d0500040a040b0f0c020d0500040d040e0f02020d0500040f04100f05020d0500041104120f0c020d0500041304140f02020d0500041504160f05020d0500041704180f0c020d05000419041a0f02020d0500041b041c0f05020d0500041d041e0f0c020d0500041f04200f05020d0500042104220f02020d0500042304240f05020d0500042504260f0c020d0500042704280f02020d05000429042a0f05020d0500042b042c0f02020d0500042d042e0f05020d0500042f04300f02020d0500043104320f02020d0500043304340f05020d0500043504360f0c020d0500043704380f02020d05000439043a0f05020d0500043b043c0f0c020d0500043d043e0f02020d0500043f04400f05020d0500044104420f0c020d0500044304440f02020d0500044504460f05020d0500044704480f0c020d05000449044a0f02020d0500044b044c0f05020d12
 str 436861727456696577
@@ -367702,7 +369080,7 @@ str 64726177426172733a20616e7920696e3a2052656374206f6e3a20616e7920617474723a2061
 str 647261774f6e3a20616e79202d3e2073656c66
 sym class:sigs:
 str 5368656574
-array 36
+array 38
 str 6e616d65
 str 537472696e67
 str 63656c6c73
@@ -367739,6 +369117,8 @@ str 66726f7a656e526f7773
 str 496e7465676572
 str 66726f7a656e436f6c756d6e73
 str 496e7465676572
+str 636f6c756d6e5479706573
+str 44696374696f6e6172793c496e74656765722c205479547970653e207c206e696c
 str 5368656574
 array 65
 str 616c6c4d6163726f73202d3e2041727261793c616e793e
@@ -368148,10 +369528,10 @@ str 76697369626c65436f6c756d6e73202d3e2041727261793c616e793e
 str 76697369626c65526f7773202d3e2041727261793c616e793e
 end
 endclass
-class define BureauComposantsTypes TypeDeclarations 544 -
+class define BureauComposantsTypes TypeDeclarations 545 -
 method i
 cm 1 0 5 0 declareIn: BureauComposantsTypes 0 235
-src at 22665 45973
+src at 22721 46029
 lines 0 2 4 3 10 4 20 5 24 12 30 13 34 15 40 16 44 23 50 24 54 25 60 26 70 27 74 32 80 33 84 34 90 35 100 36 104 41 110 42 120 43 124 48 130 49 134 50 140 51 150 52 154 59 160 60 170 61 174 62 180 63 184 64 190 65 194 69 200 70 204 71 210 72 214 76 220 77 230 78 240 79 250 80 254 87 260 88 264 103 270 104 280 105 284 106 290 107 300 108 304 110 310 111 320 112 330 113 334 118 340 119 344 123 350 124 354 141 360 142 370 143 374 146 380 147 384 150 390 151 394 154 400 155 404 158 410 159 414 160 420 161 424 162 430 163 440 164 444 165 450 166 454 177 460 178 464 182 470 183 474 195 480 196 484 198 490 199 494 214 500 215 504 218 510 219 514 232 520 233 530 234 540 235 544 240 550 241 554 242 560 243 564 247 570 248 580 249 584 250 590 251 600 252 604 255 610 256 614 264 620 265 630 266 634 267 640 268 644 270 650 271 654 272 660 273 664 286 670 287 680 288 684 293 690 294 700 295 704 296 710 297 714 301 720 302 724 304 730 305 734 311 740 312 744 313 750 314 760 315 764 316 770 317 774 318 780 319 784 326 790 327 800 328 804 329 810 330 814 331 820 332 824 333 830 334 834 339 840 340 844 341 850 342 854 347 860 348 870 349 880 350 884 354 890 355 900 356 910 357 920 358 930 359 934 371 940 372 944 491 950 492 954 493 960 494 964 508 970 509 974 512 980 513 984 515 990 516 994 522 1000 523 1004 537 1010 538 1020 539 1030 540 1034 543 1040 544 1044 545 1050 546 1060 547 1064 555 1070 558 1074 562 1080 563 1084 585 1090 586 1094 591 1100 592 1110 593 1120 594 1130 595 1134 601 1140 602 1150 603 1154 604
 temps env
 code 0500040004010f02020d0500040304040f05020d0500040604070f02020d0500040804090f05020d0500040a040b0f02020d0500040c040d0f0e020d0500040f04100f05020d0500041104120f02020d0500041304140f0e020d0500041504160f05020d0500041704180f02020d05000419041a0f05020d0500041b041c0f02020d0500041d041e0f0e020d0500041f04200f05020d0500042104220f02020d0500042304240f0e020d0500042504260f05020d0500042704280f02020d05000429042a0f0e020d0500042b042c0f05020d0500042d042e0f02020d0500042f04300f05020d0500043104320f02020d0500043304340f0e020d0500043504360f05020d0500043704380f02020d05000439043a0f0e020d0500043b043c0f02020d0500043d043e0f02020d0500043f04400f02020d0500044104420f02020d0500044304440f02020d0500044504460f02020d0500044704480f05020d05000449044a0f02020d0500044b044c0f05020d0500044d044e0f02020d0500044f04500f05020d0500045104520f02020d0500045304540f0e020d0500045504560f05020d0500045704580f02020d05000459045a0f0e020d0500045b045c0f05020d0500045d045e0f02020d0500045f04600f05020d0500046104620f02020d0500046304640f05020d0500046504660f02020d0500046704680f05020d05000469046a0f02020d0500046b046c0f0e020d0500046d046e0f05020d0500046f04700f02020d0500047104720f05020d0500047304740f02020d0500047504760f0e020d0500047704780f02020d05000479047a0f0e020d0500047b047c0f05020d0500047d047e0f02020d0500047f04800f05020d0500048104820f0e020d0500048304840f02020d0500048504860f05020d0500048704880f02020d05000489048a0f0e020d0500048b048c0f02020d0500048d048e0f0e020d0500048f04900f02020d0500049104920f02020d0500049304940f05020d0500049504960f02020d0500049704980f0e020d05000499049a0f02020d0500049b049c0f05020d0500049d049e0f02020d0500049f04a00f05020d050004a104a20f02020d050004a304a40f0e020d050004a504a60f02020d050004a704a80f05020d050004a904aa0f02020d050004ab04ac0f05020d050004ad04ae0f02020d050004af04b00f0e020d050004b104b20f02020d050004b304b40f05020d050004b504b60f02020d050004b704b80f0e020d050004b904ba0f05020d050004bb04bc0f0e020d050004bd04be0f05020d050004bf04c00f02020d050004c104c20f0e020d050004c304c40f05020d050004c504c60f02020d050004c704c80f0e020d050004c904ca0f05020d050004cb04cc0f02020d050004cd04ce0f0e020d050004cf04d00f02020d050004d104d20f05020d050004d304d40f02020d050004d504d60f05020d050004d704d80f02020d050004d904da0f05020d050004db04dc0f02020d050004dd04de0f0e020d050004df04e00f05020d050004e104e20f02020d050004e304e40f05020d050004e504e60f02020d050004e704e80f02020d050004e904ea0f02020d12
@@ -369120,10 +370500,10 @@ str 6261725769647468202d3e20496e7465676572
 str 69734f6e426172583a20496e7465676572202d3e20426f6f6c65616e
 end
 endclass
-class define DiscussionTypes TypeDeclarations 1152 -
+class define DiscussionTypes TypeDeclarations 1153 -
 method i
 cm 1 0 5 0 declareIn: DiscussionTypes 0 101
-src at 46024 59299
+src at 46080 59355
 lines 0 2 4 3 10 4 20 5 30 6 34 7 40 8 44 18 50 19 54 36 60 37 70 38 74 49 80 50 84 61 90 62 100 63 110 64 114 65 120 66 124 70 130 71 134 74 140 75 150 76 154 80 160 81 164 88 170 89 174 98 180 99 184 130 190 131 194 188 200 189 204 191 210 192 214 196 220 197 224 220 230 221 234 223 240 224 244 225 250 226 254 228 260 229 264 233 270 234 274 247 280 248 290 249 294 254 300 255 304 259 310 260 320 261 324 268 330 269 334 312 340 313 344 319 350 320 354 323 360 324 370 325 380 326 390 327 394 328 400 329 410 330 420 331 430 332 440 333 450 334 454 336 460 337 464 341 470 342 480 343 484 344
 temps env
 code 0500040004010f02020d0500040304040f02020d0500040504060f07020d0500040804090f07020d0500040a040b0f02020d0500040c040d0f07020d0500040e040f0f10020d0500041104120f02020d0500041304140f07020d0500041504160f10020d0500041704180f02020d05000419041a0f07020d0500041b041c0f10020d0500041d041e0f02020d0500041f04200f07020d0500042104220f02020d0500042304240f07020d0500042504260f10020d0500042704280f02020d05000429042a0f07020d0500042b042c0f10020d0500042d042e0f02020d0500042f04300f07020d0500043104320f10020d0500043304340f02020d0500043504360f07020d0500043704380f02020d05000439043a0f07020d0500043b043c0f10020d0500043d043e0f02020d0500043f04400f07020d0500044104420f10020d0500044304440f02020d0500044504460f07020d0500044704480f10020d05000449044a0f10020d0500044b044c0f02020d0500044d044e0f02020d0500044f04500f02020d0500045104520f02020d0500045304540f07020d0500045504560f02020d0500045704580f07020d05000459045a0f02020d0500045b045c0f02020d0500045d045e0f02020d0500045f04600f07020d0500046104620f02020d0500046304640f07020d12
@@ -369679,10 +371059,10 @@ str 72656672657368202d3e2073656c66
 str 7361793a20616e792061733a20616e79202d3e2073656c66
 end
 endclass
-class define DonneesRegistreTypes TypeDeclarations 1500 -
+class define DonneesRegistreTypes TypeDeclarations 1501 -
 method i
 cm 1 0 5 0 declareIn: DonneesRegistreTypes 0 39
-src at 59355 62398
+src at 59411 62454
 lines 0 2 10 3 14 5 20 6 24 7 30 8 34 18 40 19 44 24 50 25 54 29 60 30 64 37 70 38 80 39 90 40 100 41 104 42 110 43 114 44 120 45 130 46 134 47 140 48 144 52 150 53 160 54 164 66 170 67
 temps env
 code 0500040004010f02020d0500040304040f05020d0500040604070f05020d0500040804090f02020d0500040a040b0f05020d0500040c040d0f02020d0500040e040f0f05020d0500041004110f05020d0500041204130f05020d0500041404150f05020d0500041604170f02020d0500041804190f05020d0500041a041b0f05020d0500041c041d0f02020d0500041e041f0f05020d0500042004210f22020d0500042304240f22020d0500042504260f05020d12

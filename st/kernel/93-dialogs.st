@@ -256,6 +256,58 @@ Dialog subclass: FormDialog [
   ]
 ]
 
+"formulaire généré depuis les types des champs (types valeurs 7, 84-typesvaluesform.st) : une saisie
+ par champ (case à cocher pour un booléen, case « vide » pour un champ | nil, champs d'un
+ sous-formulaire en ligne : « owner.name ») ; chaque saisie est validée par son type au fil de la
+ frappe ; OK rend l'objet construit (build: / with:), ou garde le dialogue ouvert avec le message"
+FormDialog subclass: TypedFormDialog [
+  | form status syncs |
+  TypedFormDialog class >> typedTitle: aTitle [ | d | d := self new. d setUpTitle: aTitle. d setUpTyped. ^d ]
+  setUpTyped [ syncs := OrderedCollection new ]
+  form: aTypedForm [ form := aTypedForm ]
+  form [ ^form ]
+  status [ ^status ]
+  addField: f [ self addField: f of: form prefix: '' ]
+  addField: f of: aForm prefix: p [
+    | w key empty |
+    key := p , f name.
+    f kind == #form ifTrue: [| sub |
+      sub := aForm subformOf: f name.
+      ^sub fields do: [:g | self addField: g of: sub prefix: key , '.']].
+    f kind == #check
+      ifTrue: [
+        w := Checkbox label: '' value: (aForm textOf: f name) = 'true'.
+        syncs add: [aForm text: w value printString for: f name]]
+      ifFalse: [
+        w := Input new.
+        w text: (aForm textOf: f name).
+        w validator: [:t | aForm text: t for: f name. aForm errorOf: f name].
+        syncs add: [aForm text: w text for: f name]].
+    self add: key label: key field: w.
+    f isNullable ifTrue: [
+      empty := Checkbox label: 'vide' value: (aForm textOf: f name) isEmpty.
+      self add: key , '?' label: '' field: empty.
+      syncs add: [empty value ifTrue: [aForm clear: f name]]].
+    ^w
+  ]
+  "les saisies recopiées dans le formulaire"
+  sync [ syncs do: [:b | b value] ]
+  close: aValue [
+    | obj |
+    aValue isNil ifTrue: [^super close: nil].
+    self sync.
+    obj := [form apply] on: BuildError do: [:e | e return: e].
+    (obj isKindOf: BuildError) ifTrue: [
+      status isNil ifTrue: [status := self add: #status label: 'erreur' field: (Label text: '')].
+      status text: obj messageText.
+      self invalidate.
+      ^self].
+    done := true. answer := obj.
+    onClose isNil ifFalse: [onClose value: obj].
+    self signalWaiters
+  ]
+]
+
 "progression d'un calcul : le bloc tourne dans un processus à part et reçoit le dialogue (value:,
  total:, label:, isCancelled) ; Annuler le marque annulé ; résultat = la valeur du bloc, ou nil
  s'il a été annulé"
@@ -340,6 +392,6 @@ Application extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Application Array Attr Button Checkbox Constraint Dictionary Error FileDialog Fs Grid Input Key
-  Label OrderedCollection Processor ProgressBar RadioSet Rect RichLabel Select Semaphore Theme Utf8 Vertical
-  View Window"
+"requires: Application Array Attr BuildError Button Checkbox Constraint Dictionary Error FileDialog Fs Grid Input Key
+  Label OrderedCollection Processor ProgressBar RadioSet Rect RichLabel Select Semaphore Theme Utf8 Vertical View
+  Window"

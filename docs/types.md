@@ -544,6 +544,33 @@ Une erreur pendant le prédicat vaut faux.
 - La réduction ne propose que des valeurs qui satisfont le prédicat.
 - Le vérificateur traite un type raffiné comme son type de base, sans preuve.
 
+### Formulaires, DSL et saisies typés
+
+`st/kernel/84-typesvaluesform.st`. Une classe dont les champs sont déclarés (`<ivar: #x type: 'T'>`) s'édite sans code écrit à la main :
+
+```smalltalk
+f := TypedForm for: Account.           "nouveau ; TypedForm for: unCompte : copie modifiée"
+f text: '120' for: 'balance'.
+f errorOf: 'balance'.                  "nil, 'nombre attendu', 'prédicat faux : …', '… au lieu de T'"
+f apply.                               "Account build: / with: ; BuildError qui nomme le champ"
+f dialog.                              "dialogue (console et IHM native) ; OK rend l'objet"
+```
+
+**Genre de chaque saisie, tiré du type :**
+- texte (`String`, `Symbol`) ;
+- nombre ;
+- case à cocher (`Boolean`) ;
+- liste (`Array<Symbol>`…, éléments séparés par des blancs ou des virgules) ;
+- sous-formulaire (une classe aux champs déclarés, en ligne dans le dialogue : `owner.name`) ;
+- JSON décodé par le type pour le reste.
+
+Un champ `| nil` a une case « vide ». Un sous-formulaire `| nil` laissé tel quel vaut nil.
+
+**Le même contrôle ailleurs :**
+- **DSL relu sans exécution** : `TypedReader read: 'Account build: [:b | b label: #c; balance: 9]' as: Account` n'accepte que les messages des champs sur des littéraux. `TypedReader dslStringOf: a` écrit la forme canonique.
+- **Tableur** : `sheet column: 'B' type: 'Integer where [:n | n > 0]'` refuse une valeur saisie hors du type (`enter:at:`, message de l'outil). Les formules ne sont pas vérifiées.
+- **Inspecteur** : écrire dans un champ déclaré une valeur hors de son type est refusé avec le message (`TypedForm errorOf:field:of:`).
+
 ### Décoder et encoder par un type (JSON, CSV, Wire)
 
 Le type sert de schéma (`st/kernel/84-typesvaluesdecode.st`) :
