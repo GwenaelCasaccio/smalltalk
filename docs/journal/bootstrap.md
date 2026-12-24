@@ -174,3 +174,18 @@ Tests (`tests/sunit/recipebuilder.st`, 11, construites dans des VM enfants du ha
 - commandes `build` et `check` ;
 - recettes livrées sans erreur à la vérification ; avertissements et notes ;
 - corpus de six recettes cassées, chacune trouvée par la vérification, et deux construites pour de bon, dont le constructeur échoue aussi.
+
+## Étape 5 : images dérivées (#209)
+
+- **`RecipeDerivation from: recette`** (`88-imagezzbuild.st`) : `add:`, `remove:`, `shake`, `force`, puis `derive`. La recette parente vient de l'en-tête d'une image préservée, des méta-informations d'un snapshot (`recipe`, ou `image.recipe`), d'une recette livrée ou d'un fichier.
+- **Refus d'un retrait**, avec la liste :
+  - un paquet qui reste requiert au chargement le paquet retiré (« Bureau est requis au chargement par Outils ») ;
+  - une unité gardée nomme, dans ses méthodes, une classe d'une unité retirée (« 81-proxy.st (gardé) nomme WireError »).
+  Avec `force`, ces références sont notées (`dangling`, « attention : » à la commande) et ne bloquent pas : dans l'image dérivée, ce sont des liaisons à nil.
+- **Élagage (`shake`)** : les paquets d'outils du bureau (`X-outils`) sont retirés d'une image dont le point d'entrée n'est pas le bureau. Sur `#all` avec une entrée `#service`, 17 unités du cœur nomment encore des classes d'outils (`83-changes` → `Changes`, `85-files` → `FileText`…) ; il faut `force`, et la commande les liste.
+- **Construction** de la recette dérivée par `RecipeBuilder`, avec la description « dérivée de NOM VERSION ». Un changelog (`--changelog`) est appliqué au résultat : `ImageMigrationChain` pour un fichier, `ImageSnapshotStore>>migrate:changelog:description:` pour un snapshot. Le snapshot obtenu est enfant du parent, noté `derived-from`, avec la recette dérivée dans ses méta-informations.
+- **CLI** : `st image derive SOURCE [--add P]… [--remove P]… [--shake] [--force] [--changelog F] (-o SORTIE | --snapshot [-m TEXTE]) [--heap OCTETS]`.
+- **Limite voulue.** L'image dérivée est refaite depuis les sources de sa recette ; l'état de la parente (objets créés à l'usage) ne passe pas. Ajouter puis retirer un paquet redonne donc exactement les unités, et la même construction. Retirer dans l'image vivante demanderait l'inventaire des instances (`allInstances`) dans une VM enfant qui a importé l'image parente : c'est la suite.
+- **Vérification** : chaque image dérivée passe par `ImageVerifier` (étape de vérification du constructeur).
+
+Tests (`tests/sunit/recipebuilder.st`, 6 de plus, 17 en tout) : retrait requis au chargement refusé ; retrait avec références refusé, puis accepté avec `force` ; ajout puis retrait qui redonne les mêmes unités ; paquet inconnu ; élagage des outils hors du bureau, et rien retiré pour `bureau` ; `st image build --snapshot` puis `st image derive SNAP --add Données --snapshot`, qui donne un snapshot enfant noté `derived-from` dont la recette contient le paquet ajouté.

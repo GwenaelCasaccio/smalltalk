@@ -146,14 +146,15 @@ Object subclass: RecipeBuilder [
     ^aPath
   ]
   "ajoute l'image construite au magasin de snapshots (méta-informations : recette, étapes)"
-  snapshotIn: aStore message: aText [
+  snapshotIn: aStore message: aText [ ^self snapshotIn: aStore parent: nil message: aText meta: #() ]
+  snapshotIn: aStore parent: anId message: aText meta: pairs [
     | tmp id |
     self isOk ifFalse: [^RecipeBuildError signal: 'image non construite : ' , recipe name].
     tmp := aStore dir , '/build-' , recipe name , '.stimage'.
     (ImageFile files exists: tmp) ifTrue: [ImageFile files unlink: tmp].
     self writeTo: tmp.
-    id := [aStore addFile: tmp parent: nil name: recipe name description: (aText ifNil: [recipe description])
-        meta: {'recipe' -> recipe recipeLine. 'build' -> (steps collect: [:s | s printString]) asArray printString}]
+    id := [aStore addFile: tmp parent: anId name: recipe name description: (aText ifNil: [recipe description])
+        meta: {'recipe' -> recipe recipeLine. 'build' -> (steps collect: [:s | s printString]) asArray printString} , pairs]
       ensure: [ImageFile files unlink: tmp].
     ^id
   ]
@@ -281,6 +282,71 @@ Object subclass: RecipeCheck [
   ]
 ]
 
+"Images dérivées (épique #203, étape 5, #209) : la recette d'une image (ou d'un snapshot, ou une
+ recette livrée) modifiée (paquets ajoutés, retirés, élagage), puis construite dans une VM enfant
+ (RecipeBuilder) ; un changelog (ImageChangelog) peut être appliqué au résultat. Un retrait est
+ refusé, avec la liste, tant qu'une unité qui reste nomme une classe d'un paquet retiré (requis de
+ ses méthodes ; force : noté, pas refusé) ou qu'un paquet qui reste le requiert au chargement. L'élagage retire les paquets
+ d'outils du bureau (« X-outils ») d'une image dont le point d'entrée n'est pas le bureau. L'image
+ dérivée est refaite depuis les sources : l'état de l'image parente (objets créés à l'usage) ne
+ passe pas."
+Object subclass: RecipeDerivation [
+  | parent adds removes shake result problems removed force dangling |
+  RecipeDerivation class >> from: aRecipe [ ^self new setParent: aRecipe ]
+  setParent: aRecipe [
+    parent := aRecipe. adds := OrderedCollection new. removes := OrderedCollection new. shake := false. force := false.
+    dangling := OrderedCollection new
+  ]
+  "retrait voulu malgré les références des unités gardées (notées dans dangling)"
+  force [ force := true ]
+  "références des unités gardées vers les classes retirées (liaisons à nil dans l'image dérivée)"
+  dangling [ ^dangling ]
+  add: aName [ adds add: aName ]
+  remove: aName [ removes add: aName ]
+  shake [ shake := true ]
+  "recette dérivée (après derive), nil si refusée"
+  result [ ^result ]
+  "raisons du refus (références restantes, paquets inconnus)"
+  problems [ ^problems ]
+  "paquets retirés, élagage compris"
+  removed [ ^removed ]
+  isOk [ ^result notNil ]
+  derive [
+    | ps names closure units gone provided |
+    ps := KernelPackages current.
+    problems := OrderedCollection new.
+    (adds , removes) do: [:n | (ps named: n) isNil ifTrue: [problems add: 'paquet inconnu : ' , n]].
+    problems isEmpty ifFalse: [^self].
+    names := parent packages == #all
+      ifTrue: [(ps packages collect: [:p | p name]) asOrderedCollection]
+      ifFalse: [parent packages asOrderedCollection].
+    "packages : les noms demandés ; un retrait enlève aussi ceux qui ne sont là que par lui"
+    names := (names reject: [:n | removes includes: n]) , (adds reject: [:n | names includes: n]).
+    removed := removes copy asOrderedCollection.
+    shake ifTrue: [
+      parent entry == #desktop ifFalse: [
+        (names select: [:n | n endsWith: '-outils']) do: [:n | names remove: n. removed add: n]]].
+    closure := Set new.
+    names do: [:n | closure addAll: (ps closureOf: (ps named: n))].
+    removed do: [:n | (closure includes: n) ifTrue: [| by |
+      by := names detect: [:m | (ps closureOf: (ps named: m)) includes: n] ifNone: ['?'].
+      problems add: n , ' est requis au chargement par ' , by]].
+    problems isEmpty ifFalse: [^self].
+    units := (parent setPackagesTo: names asArray) unitNamesIn: ps.
+    gone := (parent unitNamesIn: ps) reject: [:f | units includes: f].
+    provided := Set new.
+    gone do: [:f | provided addAll: (KernelUnit named: f) quickProvides].
+    units do: [:f | | refs |
+      refs := ((KernelUnit named: f) declaredRequires ifNil: [#()]) select: [:n | provided includes: n].
+      refs isEmpty ifFalse: [
+        dangling add: f , ' (gardé) nomme ' , (refs inject: '' into: [:a :n | a isEmpty ifTrue: [n] ifFalse: [a , ' ' , n]])]].
+    force ifFalse: [problems addAll: dangling].
+    problems isEmpty ifFalse: [^self].
+    result := (parent setPackagesTo: names asArray) describedAs: 'dérivée de ' , parent name , ' ' , parent version.
+    ^self
+  ]
+]
+
 ImageCommand extend [
   "build RECETTE (nom d'une recette livrée ou fichier) -o SORTIE | --snapshot [-m TEXTE] [--store DIR]
    [--heap OCTETS]"
@@ -312,6 +378,57 @@ ImageCommand extend [
     c report splitLines do: [:l | self say: l].
     c isOk ifFalse: [status := 1]
   ]
+  "derive SOURCE [--add P]… [--remove P]… [--shake] [--force] [--changelog F] (-o SORTIE | --snapshot [-m TEXTE])
+   [--heap OCTETS] : SOURCE est un snapshot (recette dans ses méta-informations), une image préservée
+   (.stimage : recette de son en-tête), une recette livrée ou un fichier de recette"
+  derive: args [
+    | src parent parentId d b cl res |
+    args isEmpty ifTrue: [^self fail: self class usage].
+    src := args first.
+    (src endsWith: '.stimage')
+      ifTrue: [parent := ImageRecipe fromString: ((ImageFile read: src) header at: ImageHeader recipeKey
+        ifAbsent: [^self fail: src , ' : image sans recette'])]
+      ifFalse: [
+        parent := [self recipeArgument: src] on: ImageRecipeError do: [:e | nil].
+        parent isNil ifTrue: [| st snap text |
+          st := self store: args.
+          parentId := st resolve: src.
+          snap := st snapshotAt: parentId.
+          text := (snap metaAt: 'recipe') ifNil: [snap metaAt: 'image.recipe'].
+          text isNil ifTrue: [^self fail: src , ' : snapshot sans recette'].
+          parent := ImageRecipe fromString: text]].
+    d := RecipeDerivation from: parent.
+    args doWithIndex: [:a :i | i < args size ifTrue: [
+      a = '--add' ifTrue: [d add: (args at: i + 1)].
+      a = '--remove' ifTrue: [d remove: (args at: i + 1)]]].
+    (args includes: '--shake') ifTrue: [d shake].
+    (args includes: '--force') ifTrue: [d force].
+    d derive.
+    d isOk ifFalse: [d problems do: [:p | self say: 'refusé : ' , p]. ^status := 1].
+    d dangling do: [:p | self say: 'attention : ' , p].
+    d removed isEmpty ifFalse: [self say: 'retirés : ' , (d removed inject: '' into: [:x :n | x isEmpty ifTrue: [n] ifFalse: [x , ', ' , n]])].
+    b := RecipeBuilder on: d result.
+    (self option: '--heap' in: args) ifNotNil: [:h | b heapSize: h asNumber].
+    b build.
+    b report splitLines do: [:l | self say: l].
+    b isOk ifFalse: [^status := 1].
+    cl := (self option: '--changelog' in: args) ifNotNil: [:f | ImageChangelog fromText: (ImageFile files read: f)].
+    (args includes: '--snapshot') ifTrue: [| st |
+      st := self store: args.
+      res := b snapshotIn: st parent: parentId message: (self option: '-m' in: args)
+        meta: (parentId isNil ifTrue: [#()] ifFalse: [{'derived-from' -> parentId}]).
+      cl isNil ifFalse: [res := st migrate: (res at: 1) id changelog: cl description: 'changelog de la dérivation'].
+      ^self say: 'snapshot ' , (res at: 1) id].
+    (self option: '-o' in: args) ifNil: [^self fail: self class usage] ifNotNil: [:out |
+      cl isNil
+        ifTrue: [b writeTo: out]
+        ifFalse: [| tmp |
+          tmp := out , '.derive'.
+          b writeTo: tmp.
+          [(ImageMigrationChain new changelog: cl; migrate: tmp to: out) do: [:l | self say: l]]
+            ensure: [ImageFile files unlink: tmp]].
+      self say: 'écrite ' , out]
+  ]
   "recette nommée (livrée) ou lue dans un fichier (chemin avec / ou en .st)"
   recipeArgument: aString [
     ((aString includes: $/) or: [aString endsWith: '.st']) ifTrue: [^ImageRecipe fromString: (ImageFile files read: aString)].
@@ -319,5 +436,5 @@ ImageCommand extend [
   ]
 ]
 
-"requires: Array Delay Error ImageCommand ImageFile ImageHeap ImageRecipe ImageRecipeError Dictionary ImageVerifier KernelPackages KernelUnit Object OrderedCollection
+"requires: Array Delay Error ImageChangelog ImageCommand ImageHeader ImageMigrationChain ImageFile ImageHeap ImageRecipe ImageRecipeError Dictionary ImageVerifier KernelPackages KernelUnit Object OrderedCollection
   Set String World WriteStream"

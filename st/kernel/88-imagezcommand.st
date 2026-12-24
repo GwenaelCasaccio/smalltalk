@@ -115,6 +115,8 @@ Object subclass: ImageCommand [
   build RECETTE -o SORTIE                      construit l''image d''une recette dans une VM enfant
   build RECETTE --snapshot [-m TEXTE]          (bureau, serveur, minimale ou FICHIER.st)
   check RECETTE                                vérifie une recette sans rien construire
+  derive SRC [--add P] [--remove P] [--shake] [--force] [--changelog F] (-o SORTIE | --snapshot)
+                                               image dérivée d''une image, d''un snapshot ou d''une recette
 snapshots (magasin : --store DIR, sinon $ST_IMAGE_STORE, sinon ~/.st/images) :
   list                                         arbre des snapshots (sans lire aucune image)
   info SNAP                                    méta-informations, filiation, étiquettes
@@ -152,7 +154,7 @@ snapshots (magasin : --store DIR, sinon $ST_IMAGE_STORE, sinon ~/.st/images) :
     | cmd |
     args isEmpty ifTrue: [^self fail: self class usage].
     cmd := args first.
-    ^[(#('info' 'verify' 'migrate' 'start' 'save' 'list' 'snapshot' 'open' 'diff' 'tag' 'export' 'import' 'delete' 'prune' 'build' 'check') includes: cmd)
+    ^[(#('info' 'verify' 'migrate' 'start' 'save' 'list' 'snapshot' 'open' 'diff' 'tag' 'export' 'import' 'delete' 'prune' 'build' 'check' 'derive') includes: cmd)
         ifTrue: [self perform: (cmd , ':') asSymbol with: (args copyFrom: 2 to: args size)]
         ifFalse: [self fail: self class usage]]
       on: Error do: [:x | self fail: x messageText. x return: nil]

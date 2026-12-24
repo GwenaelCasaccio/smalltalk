@@ -123,4 +123,64 @@ TestCase subclass: RecipeBuilderTest [
     (self expect: (r at: 1)) to equal: 0.
     (self expect: (r at: 2) first) to equal: 'recette minimale : ok'
   ]
+
+  "--- images dérivées (RecipeDerivation, st image derive)"
+  testRemovalNeededAtLoadIsRefused [
+    | d |
+    d := (RecipeDerivation from: (ImageRecipe named: 'bureau')) remove: 'Bureau'; derive.
+    (self expect: d isOk) to beFalse.
+    (self expect: d problems asArray) to equal: #('Bureau est requis au chargement par Outils')
+  ]
+  testRemovalWithReferencesIsRefusedUnlessForced [
+    | r d |
+    r := ((RecipeDerivation from: (ImageRecipe named: 'minimale')) add: 'Données'; derive) result.
+    d := (RecipeDerivation from: r) remove: 'Données'; derive.
+    (self expect: d isOk) to beFalse.
+    (self expect: (d problems anySatisfy: [:p | p startsWith: '81-proxy.st (gardé) nomme'])) to beTrue.
+    d := (RecipeDerivation from: r) remove: 'Données'; force; derive.
+    (self expect: d isOk) to beTrue.
+    (self expect: d dangling notEmpty) to beTrue
+  ]
+  "ajouter puis retirer un paquet redonne la même image (mêmes unités : même construction)"
+  testAddThenRemoveGivesTheSameUnits [
+    | r0 r1 |
+    r0 := ImageRecipe named: 'minimale'.
+    r1 := ((RecipeDerivation from: r0) add: 'Données'; derive) result.
+    (self expect: (r1 unitNames includes: '88-wire.st')) to beTrue.
+    r1 := ((RecipeDerivation from: r1) remove: 'Données'; force; derive) result.
+    (self expect: r1 unitNames) to equal: r0 unitNames.
+    (self expect: r1 description) to equal: 'dérivée de minimale 1'
+  ]
+  testUnknownPackageIsRefused [
+    | d |
+    d := (RecipeDerivation from: (ImageRecipe named: 'minimale')) add: 'Nulle part'; derive.
+    (self expect: d problems asArray) to equal: #('paquet inconnu : Nulle part')
+  ]
+  testShakeRemovesToolsOutsideTheDesktop [
+    | r d |
+    r := ImageRecipe fromString: '#(#name ''t'' #packages #(''Compilateur'' ''Tests'' ''Tests-outils'') #entry #script)'.
+    d := (RecipeDerivation from: r) shake; force; derive.
+    (self expect: d isOk) to beTrue.
+    (self expect: (d removed includes: 'Tests-outils')) to beTrue.
+    (self expect: (d result packages includes: 'Tests-outils')) to beFalse.
+    d := (RecipeDerivation from: (ImageRecipe named: 'bureau')) shake; derive.
+    (self expect: d removed isEmpty) to beTrue
+  ]
+  "un snapshot construit, puis dérivé : snapshot enfant noté derived-from, image vérifiée"
+  testDeriveCommandMakesAChildSnapshot [
+    <timeout: 3600000>
+    | r base child st snap |
+    Fs write: '/recette/base.st' with: (self recipe: '') recipeString.
+    r := ImageCommand capture: #('build' '/recette/base.st' '--snapshot' '--store' '/magasin' '--heap' '33554432').
+    (self expect: (r at: 1)) to equal: 0.
+    base := ((r at: 2) last copyFrom: 10 to: (r at: 2) last size).
+    r := ImageCommand capture: {'derive'. base. '--add'. 'Données'. '--snapshot'. '--store'. '/magasin'. '--heap'. '33554432'}.
+    (self expect: (r at: 1)) to equal: 0.
+    child := ((r at: 2) last copyFrom: 10 to: (r at: 2) last size).
+    st := ImageSnapshotStore on: '/magasin'.
+    snap := st snapshotAt: child.
+    (self expect: snap parent) to equal: base.
+    (self expect: (snap metaAt: 'derived-from')) to equal: base.
+    (self expect: (((ImageRecipe fromString: (snap metaAt: 'recipe')) packages) includes: 'Données')) to beTrue
+  ]
 ]

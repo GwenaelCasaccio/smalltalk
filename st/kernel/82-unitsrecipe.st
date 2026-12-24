@@ -200,6 +200,11 @@ Object subclass: ImageRecipe [
     ^r
   ]
   setPackages: anArray [ packages := anArray ]
+  "copie avec ces paquets (dérivation)"
+  setPackagesTo: anArray [ | r | r := self copy. r setPackages: anArray. ^r ]
+  "copie décrite par aString"
+  describedAs: aString [ | r | r := self copy. r setDescription: aString. ^r ]
+  setDescription: aString [ description := self checkText: aString ]
   "paquets de l'image, requis compris"
   packageNamesIn: ps [
     | r |
