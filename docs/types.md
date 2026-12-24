@@ -374,6 +374,40 @@ valeurs. C'est aussi une photographie : un code changé ensuite n'y est pas vu.
 **Partage** : un type ne change plus une fois construit. Il se partage entre processus et vats. Entre
 VM, il passe par son écriture canonique (`typeString`, relue par `asType`).
 
+### Générer des valeurs, propriétés, fuzz des méthodes typées
+
+`st/kernel/84-typesvaluesgen.st` :
+
+```smalltalk
+(Arbitrary for: 'Array<Integer | nil>') seed: 7; sample: 100.
+Property forAll: 'String' check: [:s | s reverse reverse = s].
+Property forAll: #('Integer' 'Integer') check: [:a :b | a + b = (b + a)].
+self forAll: 'GenAccount' check: [:a | a balance >= 0].          "dans un TestCase"
+MethodFuzzer new fuzz: GenBuggy selector: #half: receiver: [GenBuggy new].
+```
+
+**Générateurs.**
+- Ils sont reproductibles par graine (`TypeRandom`).
+- La taille croît d'une exécution à l'autre ; les éléments prennent une taille moindre.
+- Des cas limites sont tirés de temps en temps : 0, -1, `SmallInteger maxVal` et au-delà, `''`, collections vides.
+- Une classe aux champs typés est construite par `build:` ; un invariant refusé fait recommencer.
+- Une autre classe peut répondre à `arbitrary: uneGénération`.
+- Un protocole est servi par une valeur courante qui le fournit.
+
+**Réduction** (`shrink:`). Elle est guidée par le type et ne propose que des candidats du type :
+- les entiers vont vers 0, par moitiés puis par petits pas ;
+- les suites raccourcissent et leurs éléments sont réduits ;
+- nil d'abord dans une union ;
+- les champs d'une instance sont réduits par `with:`.
+
+**Propriétés.** Une propriété fausse ou qui lève une erreur signale `PropertyFailure`. Elle donne la graine, l'exécution, la valeur d'origine, le contre-exemple réduit (`counterexample`) et l'erreur. `TestCase>>forAll:check:` en fait un échec du test, avec la graine ; `forAll:seed:check:` rejoue.
+
+**`MethodFuzzer`.**
+- Il génère les arguments selon la signature déclarée de la méthode.
+- Les paramètres de type libres valent `any`.
+- Il signale les messages non compris et un résultat hors du type déclaré (toute erreur avec `reportErrors: true`), avec les arguments réduits.
+- Il appelle vraiment la méthode : à réserver aux méthodes sans effet au-dehors.
+
 ### Décoder et encoder par un type (JSON, CSV, Wire)
 
 Le type sert de schéma (`st/kernel/84-typesvaluesdecode.st`) :

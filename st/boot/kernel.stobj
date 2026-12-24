@@ -61384,6 +61384,1689 @@ sym pairsForWire:
 end
 end
 endclass
+file 84-typesvaluesgen.st 20734 906883689
+class define ArbitraryError Error 20 -
+endclass
+class define TypeRandom Object 23 -
+ivars a b c d seed
+method c
+cm 1 0 4 0 seed: TypeRandom 1 2
+src at 1566 1611
+lines 0 1
+temps anInteger
+code 000f000005000f01011112
+sym new
+sym seed:
+end
+method i
+cm 0 0 3 -6 seed TypeRandom 0 0
+src at 1614 1628
+lines 0 1
+temps
+code 06041112
+end
+method i
+cm 1 4 6 0 seed: TypeRandom 0 13
+src at 1631 2003
+lines 0 3 5 4 18 5 23 6 55 7 94 8
+temps anInteger x next i
+code 05000a040d05000f000004011c020109010d170309020d05020f04000a000d05020f04000a010d05020f04000a020d05020f04000a030d06000601060206031c05011c05011c050104061a070615570004080a00145800010d040809030d040909040d050305041a0a04157f00000f0b000d050304081a0c0009030d146300010d12
+sym abs
+int 4294967296
+sym \\
+block
+cm 0 0 5 0 . TypeRandom 0 11
+src -
+lines 0 5
+temps
+code 08010104001a010804021a030004041c05010c01010d08010104061a010808010104071c08011a030004091c0a0113
+int 1103515245
+sym *
+int 12345
+sym +
+int 2147483648
+sym \\
+int 2
+int -30
+sym bitShift:
+int 4294967295
+sym bitAnd:
+end
+sym value
+sym bitOr:
+int 0
+sym =
+int 1
+int 8
+sym <=
+sym nextWord
+sym +
+end
+method i
+cm 0 1 6 0 nextWord TypeRandom 0 7
+src at 2006 2200
+lines 0 3 20 4 35 5 65 6
+temps t
+code 0600060004001c010104021c03011c040109000d06010a000d06020a010d06030a020d0603060304051c01011c04010500050004061c01011c04011c04010a030d06031112
+int 11
+sym bitShift:
+int 4294967295
+sym bitAnd:
+sym bitXor:
+int -19
+int -8
+end
+method i
+cm 2 0 6 0 between:and: TypeRandom 0 6
+src at 2231 2327
+lines 0 1
+temps low high
+code 050105001a000215110005001101141200010d0500000f0100050105001a020104031a04001c05011a04001112
+sym <
+sym nextWord
+sym -
+int 1
+sym +
+sym \\
+end
+method i
+cm 1 0 5 0 oneIn: TypeRandom 0 3
+src at 2354 2396
+lines 0 1
+temps n
+code 00040005000f010204001a02061112
+int 1
+sym between:and:
+sym =
+end
+method i
+cm 1 0 6 0 choose: TypeRandom 0 4
+src at 2399 2479
+lines 0 1
+temps aCollection
+code 050000040005001c01000f02021c03011112
+int 1
+sym size
+sym between:and:
+sym at:
+end
+method i
+cm 0 0 4 0 next TypeRandom 0 5
+src at 2507 2558
+lines 0 1
+temps
+code 000f000004011c020104030f04011112
+sym nextWord
+int -6
+sym bitShift:
+float 4190000000000000
+sym /
+end
+endclass
+class define Arbitrary Object 53 -
+ivars type resolved random size selfClass params maxSize
+method c
+cm 1 0 5 0 for: Arbitrary 1 4
+src at 2768 2824
+lines 0 1
+temps aType
+code 000f0000070105000f02010f03011112
+sym new
+global TyType
+sym coerce:
+sym setType:
+end
+method i
+cm 1 0 4 0 setType: Arbitrary 0 7
+src at 2827 2985
+lines 0 2 5 3 13 4 23 5 28 6 33 7
+temps aType
+code 05000a000d05000f00000a010d070104020f03010a020d04040a030d04050a060d04060a050d12
+sym resolved
+global TypeRandom
+int 1
+sym seed:
+int 10
+int 30
+array 0
+end
+method i
+cm 0 0 3 -2 type Arbitrary 0 0
+src at 2988 3002
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -4 random Arbitrary 0 0
+src at 3005 3023
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 1 0 4 0 seed: Arbitrary 0 2
+src at 3026 3082
+lines 0 1
+temps anInteger
+code 070005000f01010a020d12
+global TypeRandom
+sym seed:
+end
+method i
+cm 0 0 3 -5 size Arbitrary 0 0
+src at 3085 3099
+lines 0 1
+temps
+code 06031112
+end
+method i
+cm 1 0 3 -1003 size: Arbitrary 0 0
+src at 3102 3123
+lines 0 1
+temps n
+code 05000a030d12
+end
+method i
+cm 1 0 3 -1006 maxSize: Arbitrary 0 0
+src at 3126 3153
+lines 0 1
+temps n
+code 05000a060d12
+end
+method i
+cm 1 0 4 0 selfClass: Arbitrary 0 1
+src at 3156 3225
+lines 0 1
+temps aClass
+code 05000a040d060105000f00010d12
+sym selfClass:
+end
+method i
+cm 1 0 3 0 params: Arbitrary 0 1
+src at 3296 3337
+lines 0 1
+temps names
+code 05000f00000a050d12
+sym asArray
+end
+method i
+cm 1 0 4 0 sample: Arbitrary 0 4
+src at 3391 3490
+lines 0 1
+temps n
+code 040005000f010117020f03011112
+int 1
+sym to:
+block
+cm 1 0 6 0 . Arbitrary 0 7
+src -
+lines 0 1
+temps i
+code 0400050004001a010106061a020808010004000f03011c04011a05000a030d000f060013
+int 1
+sym -
+sym *
+sym max:
+sym //
+sym +
+sym generate
+end
+sym collect:
+end
+method i
+cm 0 0 5 0 generate Arbitrary 0 1
+src at 3493 3537
+lines 0 1
+temps
+code 00060006030f00021112
+sym generate:size:
+end
+method i
+cm 2 0 5 0 includes:in: Arbitrary 0 1
+src at 3540 3586
+lines 0 1
+temps v t
+code 0601050005010f00021112
+sym value:in:
+end
+method i
+cm 2 0 5 0 generate:size: Arbitrary 0 35
+src at 3611 4463
+lines 0 2 42 3 64 4 80 5 111 6 136 7 159 8 180 9 200 10 222 11 248 12 271 13 294 14
+temps t n
+code 05000f000016100005000f010014110002152800000602000f02000f030105010f04021101142900010d05000f0500153e00070604070f08011101143f00010d05000f0900154e00011101144f00010d05000f0a00156d0000060205000f0b000f030105010f04021101146e00010d05000f0c0015860005000f0d00170e0f0f011101148700010d05000f1000159d0000050005010f11021101149e00010d05000f120015b2000005000f1301110114b300010d05000f140016c40005000f150014c5000215f60006040f160015dc00070604170f0801110114dd00010d00071806040f19000f1a000f1b0105010f0402110114f700010d05000f1c00150d0100050005010f1d021101140e01010d05000f1e0015240100050005010f1f021101142501010d070605000f200004210f22010f08011112
+sym isAny
+sym isUnknown
+sym anyTypes
+sym choose:
+sym generate:size:
+sym isNever
+global ArbitraryError
+str 6e65766572203a20617563756e652076616c657572
+sym signal:
+sym isNilType
+sym isUnion
+sym members
+sym isTuple
+sym elementTypes
+block
+cm 1 0 6 0 . Arbitrary 0 3
+src -
+lines 0 6
+temps e
+code 00050008010104001c01010f020213
+int 2
+sym //
+sym generate:size:
+end
+sym collect:
+sym isBlockType
+sym block:size:
+sym isMeta
+sym classFor:
+sym isSelfType
+sym isInstanceType
+sym isNil
+str 73656c662073616e7320636c61737365
+global TyType
+sym name
+sym asString
+sym named:
+sym isProtocol
+sym protocol:size:
+sym isRef
+sym ref:size:
+sym printString
+str 203a207061732064652067c3a96ec3a9726174657572
+sym ,
+end
+method i
+cm 0 0 4 0 anyTypes Arbitrary 0 3
+src at 4466 4576
+lines 0 1
+temps
+code 040017010f02011112
+array 7
+str 496e7465676572
+str 537472696e67
+str 6e696c
+str 426f6f6c65616e
+str 53796d626f6c
+str 466c6f6174
+str 41727261793c496e74656765723e
+block
+cm 1 0 3 0 . Arbitrary 0 1
+src -
+lines 0 1
+temps s
+code 05000f000013
+sym asType
+end
+sym collect:
+end
+method i
+cm 2 4 8 0 ref:size: Arbitrary 0 76
+src at 4579 6427
+lines 0 3 8 4 36 5 46 6 74 7 82 8 100 9 188 10 211 11 235 12 265 13 297 14 320 15 343 16 366 17 448 18 469 19 492 20 515 21 543 22 609 23 678 24 705 25 741 26 767 27 798 28
+temps t n c as name v
+code 05000f000009040d060505040f01011522000007020f030005010f04021101142300010d060105000f050109020d05020f060015480000060105000f070105010f08021101144900010d05000f090009030d0502070a1a0b09156200011101146300010d0502070c1a0b091686000502070d1a0b091682000502070e1a0b09148300021487000215ba000502070d1a0b09159a00021101149b00010d0502070e1a0b0915ac0003110114ad00010d0602040f0f1001110114bb00010d050207111a0b0915d1000005010f1201110114d200010d050207131a0b0916e700050207141a0b0914e8000215270107110f150004161a170006020418050104191a1a080f1b021a170009050d050207131a0b09151801050514220105050f1c0004161a1d011101142801010d0502071e1a0b09153e010005010f1f011101143f01010d050207201a0b091555010005010f21011101145601010d050207221a0b09156c010005010f23011101146d01010d050207241a0b09168201050207251a0b091483010215be010602072604270f28010e04160005010f1f010f29020d0e040f0005010f21010f29020d0e04270005010f23010f29020d0f2a01110114bf01010d0502072b1a0b0915d301000f2c00110114d401010d0502072d1a0b0915ea010005010f2e01110114eb01010d0502072f1a0b091501020005010f30011101140202010d050207311a0b09151d020007020f030005010f04021101141e02010d050207321a0b09163302050207320f33011434020215440205031c3400040f1a350614450203155f0200050205030f360005030f370005010f38041101146002010d050207391a0b0915780205031c3400040f1a35061479020315a4020005030f36000501040f1c3a010f04020005030f37000501040f1c3a010f04020f3b01110114a502010d0502073c0f330115bd0205031c340004161a3d0414be020315e30200050205030f3e0015d40207020f030014d90205030f360005010f3f03110114e402010d05021c400004410f420115fd020502000f4101110114fe02010d074305020f44010f45000f4600151c0300050205010f47021101141d03010d074805020f000004490f4a010f4b011112
+sym name
+sym includes:
+global TyType
+sym any
+sym generate:size:
+sym classOfRef:
+sym isNil
+sym protocolNamed:
+sym protocol:size:
+sym typeArguments
+global UndefinedObject
+sym ==
+global Boolean
+global True
+global False
+int 2
+sym oneIn:
+global SmallInteger
+sym smallInteger:
+global LargePositiveInteger
+global LargeNegativeInteger
+sym maxVal
+int 1
+sym +
+int 0
+int 1000
+sym *
+sym between:and:
+sym negated
+sym -
+global Integer
+sym integer:
+global Float
+sym float:
+global Fraction
+sym fraction:
+global Number
+global Magnitude
+global Array
+int 3
+sym basicNew:
+sym basicAt:put:
+sym choose:
+global Character
+sym character
+global Symbol
+sym symbol:
+global String
+sym string:
+global Object
+global Dictionary
+sym inheritsFrom:
+sym size
+sym =
+sym first
+sym last
+sym dictionary:keys:values:size:
+global Association
+sym //
+sym ->
+global Collection
+sym <=
+sym isEmpty
+sym collection:of:size:
+sym class
+sym arbitrary:
+sym canUnderstand:
+global BuildShape
+sym of:
+sym fields
+sym notEmpty
+sym instanceOf:size:
+global ArbitraryError
+str 203a207061732064652067c3a96ec3a972617465757220286368616d707320747970c3a973206f75206172626974726172793a29
+sym ,
+sym signal:
+end
+method i
+cm 1 0 7 0 smallInteger: Arbitrary 0 18
+src at 6430 6592
+lines 0 2 80 3
+temps n
+code 060204000f0101154e000602070204030f04010e040504060f07020d0e040804050f07020d0e0409040a0f07020d0e040b070c0f0d000f07020d0e0403070c0f0e000f07020d0f0f011101144f00010d060205000f100005000f11021112
+int 10
+sym oneIn:
+global Array
+int 5
+sym basicNew:
+int 1
+int 0
+sym basicAt:put:
+int 2
+int 3
+int -1
+int 4
+global SmallInteger
+sym maxVal
+sym minVal
+sym choose:
+sym negated
+sym between:and:
+end
+method i
+cm 1 0 8 0 integer: Arbitrary 0 22
+src at 6595 6802
+lines 0 2 114 3
+temps n
+code 060204000f01011570000602070204030f04010e040504060f07020d0e040804050f07020d0e0409040a0f07020d0e040b070c0f0d000f07020d0e040e070c0f0f000f07020d0e0410070c0f0d0004051a11000f07020d0e0403070c0f0f0004051a12010f07020d0f13011101147100010d060205000f140005000f15021112
+int 10
+sym oneIn:
+global Array
+int 7
+sym basicNew:
+int 1
+int 0
+sym basicAt:put:
+int 2
+int 3
+int -1
+int 4
+global SmallInteger
+sym maxVal
+int 5
+sym minVal
+int 6
+sym +
+sym -
+sym choose:
+sym negated
+sym between:and:
+end
+method i
+cm 1 0 4 0 float: Arbitrary 0 9
+src at 6805 6920
+lines 0 2 24 3
+temps n
+code 060204000f0101151600060204020f03011101141700010d06020f040004051a060804071a080105001a06081112
+int 10
+sym oneIn:
+array 4
+float 0
+float 3FF0000000000000
+float BFF0000000000000
+float 3FE0000000000000
+sym choose:
+sym next
+int 2
+sym *
+int 1
+sym -
+end
+method i
+cm 1 1 7 0 fraction: Arbitrary 0 9
+src at 6923 7125
+lines 0 3 17 5
+temps n d
+code 06020400050004000f01010f020209010d060205000f030005000f020205011a040806020405050104051a06010f02021a070005010f08011112
+int 2
+sym max:
+sym between:and:
+sym negated
+sym *
+int 1
+sym -
+sym +
+sym /
+end
+method i
+cm 0 0 8 0 character Arbitrary 0 19
+src at 7128 7297
+lines 0 2 75 3
+temps
+code 060204000f01011549000602070204030f04010e0405070604070f08010f09020d0e040a0706040b0f08010f09020d0e040c040d0f09020d0e0403040e0f09020d0f0f011101144a00010d07060602041004110f12020f08011112
+int 10
+sym oneIn:
+global Array
+int 4
+sym basicNew:
+int 1
+global Character
+int 233
+sym value:
+sym basicAt:put:
+int 2
+int 32
+int 3
+char 39
+char 34
+sym choose:
+int 97
+int 122
+sym between:and:
+end
+method i
+cm 1 2 5 0 string: Arbitrary 0 12
+src at 7300 7573
+lines 0 3 19 4 31 5 44 6 52 7
+temps n k s
+code 060204000f010115110004021101141200010d0602040305000f040209010d070507060f07000f080109020d050117090f0a010d05020f0b001112
+int 10
+sym oneIn:
+str 
+int 0
+sym between:and:
+global WriteStream
+global String
+sym new
+sym on:
+block
+cm 0 1 4 0 . Arbitrary 0 7
+src -
+lines 0 6
+temps ch
+code 000f000009000d05000f010004021a0303151f0008010204040f050114270008010205000f060113
+sym character
+sym value
+int 127
+sym >
+str c3a9
+sym nextPutAll:
+sym nextPut:
+end
+sym timesRepeat:
+sym contents
+end
+method i
+cm 1 2 6 0 symbol: Arbitrary 0 13
+src at 7666 7890
+lines 0 3 22 4 35 5 43 6
+temps n k s
+code 06020400050004000f010104020f03010f040209010d070507060f07000f080109020d050117090f0a010d05020f0b000f0c001112
+int 1
+sym max:
+int 3
+sym min:
+sym between:and:
+global WriteStream
+global String
+sym new
+sym on:
+block
+cm 0 0 7 0 . Arbitrary 0 6
+src -
+lines 0 5
+temps
+code 08010207000602040104020f03020f04010f050113
+global Character
+int 97
+int 101
+sym between:and:
+sym value:
+sym nextPut:
+end
+sym timesRepeat:
+sym contents
+sym asSymbol
+end
+method i
+cm 3 2 5 0 collection:of:size: Arbitrary 0 20
+src at 7893 8388
+lines 0 3 27 4 42 5 106 6 128 7
+temps c et n k r
+code 060204000f0101150f0004021418000602040205020f030209030d040405030f050117060f070109040d050007081a0909165a000500070a1a09091656000500070b1a09091652000500070c1a09091453000214570002145b000215680005040f0d001101146900010d0500070e1a0909157e0005040f0f001101147f00010d1710071117120f13021112
+int 10
+sym oneIn:
+int 0
+sym between:and:
+int 1
+sym to:
+block
+cm 1 0 6 0 . Arbitrary 0 3
+src -
+lines 0 4
+temps i
+code 0008010108010204001c01010f020213
+int 2
+sym //
+sym generate:size:
+end
+sym collect:
+global Array
+sym ==
+global Collection
+global SequenceableCollection
+global ArrayedCollection
+sym asArray
+global OrderedCollection
+sym asOrderedCollection
+block
+cm 0 0 5 0 . Arbitrary 0 3
+src -
+lines 0 7
+temps
+code 0801000f00000e0801040f01010d0f020013
+sym new
+sym addAll:
+sym yourself
+end
+global Error
+block
+cm 1 0 5 0 . Arbitrary 0 5
+src -
+lines 0 7
+temps e
+code 07000801000f010004020f03010f040113
+global ArbitraryError
+sym name
+str 203a20636f6c6c656374696f6e206e6f6e20636f6e73747275637469626c65
+sym ,
+sym signal:
+end
+sym on:do:
+end
+method i
+cm 4 2 5 0 dictionary:keys:values:size: Arbitrary 0 5
+src at 8391 8607
+lines 0 3 8 4 20 5 28 6
+temps c kt vt n d k
+code 05000f000009040d0602040105030f020209050d050517030f04010d05041112
+sym new
+int 0
+sym between:and:
+block
+cm 0 0 8 0 . Arbitrary 0 4
+src -
+lines 0 5
+temps
+code 0801040008010108010304001c01010f02020008010208010304001c01010f02021c030213
+int 2
+sym //
+sym generate:size:
+sym at:put:
+end
+sym timesRepeat:
+end
+method i
+cm 2 1 6 0 block:size: Arbitrary 0 19
+src at 8698 9052
+lines 0 3 19 4 44 5 69 6 94 7 119 8
+temps t n r
+code 0005000f0000050104011c02010f030209020d05000f04001c050004061a0706152a0017081101142b00010d05000f04001c050004091a0706154300170a1101144400010d05000f04001c050004011a0706155c00170b1101145d00010d05000f04001c0500040c1a0706157500170d1101147600010d070e05000f0f0004100f11010f12011112
+sym resultType
+int 2
+sym //
+sym generate:size:
+sym argumentTypes
+sym size
+int 0
+sym =
+block
+cm 0 0 3 0 . Arbitrary 0 0
+src -
+lines 0 4
+temps
+code 08010213
+end
+int 1
+block
+cm 1 0 3 0 . Arbitrary 0 0
+src -
+lines 0 5
+temps x
+code 08010213
+end
+block
+cm 2 0 3 0 . Arbitrary 0 0
+src -
+lines 0 6
+temps x y
+code 08010213
+end
+int 3
+block
+cm 3 0 3 0 . Arbitrary 0 0
+src -
+lines 0 7
+temps x y z
+code 08010213
+end
+global ArbitraryError
+sym printString
+str 203a2074726f70206427617267756d656e7473
+sym ,
+sym signal:
+end
+method i
+cm 1 2 6 0 classFor: Arbitrary 0 19
+src at 9055 9417
+lines 0 3 33 4 46 5 76 6 111 7
+temps t c subs
+code 05000f00000f0100150f0001142000070205000f030004040f05010f060111010d060105000f00000f070109010d05010f0800154a00070205000f030004090f05010f06011101144b00010d070a040b0f0c010e040b05010f0d020d05010f0e000f0f000f050117100f110109020d060205020f12011112
+sym instanceType
+sym isRef
+global ArbitraryError
+sym printString
+str 203a207061732064652067c3a96ec3a9726174657572
+sym ,
+sym signal:
+sym classOfRef:
+sym isNil
+str 203a207061732064652067c3a96ec3a9726174657572
+global Array
+int 1
+sym basicNew:
+sym basicAt:put:
+sym allSubclasses
+sym asArray
+block
+cm 1 0 3 0 . Arbitrary 0 1
+src -
+lines 0 6
+temps k
+code 05000f000013
+sym isMeta
+end
+sym reject:
+sym choose:
+end
+method i
+cm 2 0 5 0 protocol:size: Arbitrary 0 8
+src at 9492 9888
+lines 0 3 2 5 8 6
+temps t n
+code 040017010f02010d070305000f040004050f06010f07011112
+array 11
+str 496e7465676572
+str 537472696e67
+str 53796d626f6c
+str 41727261793c496e74656765723e
+str 4f726465726564436f6c6c656374696f6e3c496e74656765723e
+str 466c6f6174
+str 436861726163746572
+str 426f6f6c65616e
+str 6e696c
+str 44696374696f6e6172793c53796d626f6c2c20496e74656765723e
+str 5365743c496e74656765723e
+block
+cm 1 1 5 0 . Arbitrary 0 3
+src -
+lines 0 4 15 5
+temps s v
+code 0005000f00000801010f010209010d060105010801000f020215240005011b13011425000113
+sym asType
+sym generate:size:
+sym value:in:
+end
+sym do:
+global ArbitraryError
+sym printString
+str 203a20617563756e652076616c65757220636f7572616e7465206e6520666f75726e69742063652070726f746f636f6c65
+sym ,
+sym signal:
+end
+method i
+cm 2 1 5 0 instanceOf:size: Arbitrary 0 10
+src at 9989 10471
+lines 0 3 12 9 18 10
+temps c n shape
+code 070005000f010109020d040217030f04010d070505000f060004070f08010f09011112
+global BuildShape
+sym of:
+int 20
+block
+cm 0 2 5 0 . Arbitrary 0 10
+src -
+lines 0 5 8 6 14 7 20 8 32 9
+temps values r
+code 07000f010009000d0801020f020017030f04010d1705070617070f080209010d05010f0900152c000114310005011b130113
+global Dictionary
+sym new
+sym fields
+block
+cm 1 0 8 0 . Arbitrary 0 7
+src -
+lines 0 7
+temps f
+code 08020205000f0001161500060204010f02011416000215380008010005000008020205000f030108020104011c04010f05021c06021439000113
+sym isRequired:
+int 2
+sym oneIn:
+sym typeOf:
+sym //
+sym generate:size:
+sym at:put:
+end
+sym do:
+block
+cm 0 0 4 0 . Arbitrary 0 1
+src -
+lines 0 8
+temps
+code 0802020801000f000113
+sym instanceWith:
+end
+global BuildError
+block
+cm 1 0 3 0 . Arbitrary 0 0
+src -
+lines 0 8
+temps e
+code 0113
+end
+sym on:do:
+sym isNil
+end
+sym timesRepeat:
+global ArbitraryError
+sym name
+str 203a20696e76617269616e74206a616d6169732073617469736661697420656e20323020657373616973
+sym ,
+sym signal:
+end
+method i
+cm 1 0 5 0 shrink: Arbitrary 0 4
+src at 10533 10624
+lines 0 1
+temps v
+code 00050006000f000217010f02010f03001112
+sym shrink:as:
+block
+cm 1 0 5 0 . Arbitrary 0 1
+src -
+lines 0 1
+temps x
+code 00050006000f000213
+sym includes:in:
+end
+sym select:
+sym asArray
+end
+method i
+cm 2 4 8 0 shrink:as: Arbitrary 0 71
+src at 10627 12498
+lines 0 3 8 4 16 5 47 6 58 7 67 8 80 9 140 10 149 11 157 12 176 13 184 15 209 17 250 18 258 19 271 20 317 21 337 22 390 23 429 24 468 25 507 26 538 27 560 28 571 29 580 30 622 31 671 32 715 33
+temps v t r k i
+code 07000f010009020d05010f020015410005010f030015200005000f040014210003152d000502010f0501142e00010d05010f060017070f08010d05021101144200010d05010f0900159300040a09040d05001c0b0009050d050405051a0c04158a0000050005041c0d0105010f0e0005041c0d010f0f0217100f08010d0504040a1a110009040d145800010d05021101149400010d05000f1200154f01050004131a140615ae000502110114af00010d050204130f05010d050004131a150215cf00050205000f16000f050114d000010d05000f1700040a1a180315f800050205000f170004191c1a0105000f1b001a1c080f050114f900010d041d171e0f08010d05000f1700041f1c1a0109030d0503041f1a1803153b0105020500050305000f1b001a1c081a20010f05010d050304191c1a0109030d140f01010d05020f21000f220017230f24011101145001010d05000f2500158401050004261a140615670101147c01050204260f05010d050205000f27000f28000f05010d05021101148501010d05000f290015990105000f2a000f2b00149a010315ab0100050001042c0f2d03110114ac01010d05000f2a0015d2010500042e1a140615c3010114ca010502042e0f05010d0502110114d301010d05000f2f0015f901050004301a140615ea010114f101050204300f05010d0502110114fa01010d0500021a31091518020732040a0f33010e040a030f34020d1101141902010d05010f3500152c02050007360f3701142d020315420205000f380017390f08010d05021101144302010d05010f3500156a020500073a0f370115660205010f3b001c0b00040a1a0c0414670203146b0203159d0200050005010f3b000f3c00158402073d0f3e00148c0205010f3b000f3f000500040a04130f40020f2d031101149e02010d05010f350015ba02074105001c42000f43010f44000f450014bb020315c9020005000f4601110114ca02010d05021112
+global OrderedCollection
+sym new
+sym isUnion
+sym includesNil
+sym notNil
+sym add:
+sym members
+block
+cm 1 0 6 0 . Arbitrary 0 5
+src -
+lines 0 6
+temps m
+code 05000f00000f01001517000008010005000f020214180003152d000801020008010005000f03020f0401142e000113
+sym isNilType
+sym not
+sym includes:in:
+sym shrink:as:
+sym addAll:
+end
+sym do:
+sym isTuple
+int 1
+sym size
+sym <=
+sym at:
+sym elementTypes
+sym shrink:as:
+block
+cm 1 0 7 0 . Arbitrary 0 4
+src -
+lines 0 9
+temps x
+code 0801020801000f00000e08010405000f01020d0f02000f030113
+sym copy
+sym at:put:
+sym yourself
+sym add:
+end
+sym +
+sym isInteger
+int 0
+sym =
+sym <
+sym negated
+sym abs
+sym >
+int 2
+sym //
+sym sign
+sym *
+array 4
+int 1
+int 2
+int 3
+int 4
+block
+cm 1 0 6 0 . Arbitrary 0 6
+src -
+lines 0 18
+temps k
+code 05000801000f00001a010415280008010208010005000801000f02001a03081a04010f05011429000113
+sym abs
+sym <=
+sym sign
+sym *
+sym -
+sym add:
+end
+int 4
+sym -
+sym asSet
+sym asArray
+block
+cm 2 0 4 0 . Arbitrary 0 4
+src -
+lines 0 21
+temps x y
+code 05000f000005010f00001a0102162e0005000f000005010f00001a0206152a00050005011a0305142b0003142f000213
+sym abs
+sym <
+sym =
+sym >=
+end
+sym asSortedCollection:
+sym isFloat
+float 0
+sym truncated
+sym asFloat
+sym isString
+sym isSymbol
+sym not
+str 
+sym shrinkSequence:as:empty:
+sym a
+sym isCharacter
+char 97
+sym ==
+global Array
+sym basicNew:
+sym basicAt:put:
+sym isRef
+global Dictionary
+sym isKindOf:
+sym keys
+block
+cm 1 0 6 0 . Arbitrary 0 4
+src -
+lines 0 28
+temps k
+code 0801020801000f00000e05000f01010d0f02000f030113
+sym copy
+sym removeKey:
+sym yourself
+sym add:
+end
+global SequenceableCollection
+sym typeArguments
+sym isEmpty
+global TyType
+sym any
+sym first
+sym copyFrom:to:
+global BuildShape
+sym class
+sym of:
+sym fields
+sym notEmpty
+sym shrinkInstance:
+end
+method i
+cm 3 8 7 0 shrinkSequence:as:empty: Arbitrary 0 26
+src at 12574 13161
+lines 0 3 8 4 16 5 35 6 43 7 107 8 179 9 187 10 271 11 330 12
+temps v et e r n i - i - i
+code 07000f010009030d05001c020009040d050404031a040615210005031101142200010d050305020f05010d050404061a0703156400050305000406050404081c09010f0a020f05010d05030500050404081c090104061a0b0005040f0a020f0501146500010d040609050d0504040c0f0d0109060d050505061a0e0415b100050305000406050504061a0f010f0a020500050504061a0b0005040f0a020f10010f05010d050504061a0b0009050d147500010d05010f1100150f01040609070d0504040c0f0d0109080d050705081a0e04150b01050005071c120104131a040615e7000114fd00050305000f14000e050704130f15020d0f16000f05010d050704061a0b0009070d14ca0001144901040609090d0504040c0f0d01090a0d0509050a1a0e0415480100050005091c120105010f170217180f19010d050904061a0b0009090d141e01010d05031112
+global OrderedCollection
+sym new
+sym size
+int 0
+sym =
+sym add:
+int 1
+sym >
+int 2
+sym //
+sym copyFrom:to:
+sym +
+int 32
+sym min:
+sym <=
+sym -
+sym ,
+sym isNil
+sym at:
+char 97
+sym copy
+sym at:put:
+sym yourself
+sym shrink:as:
+block
+cm 1 0 7 0 . Arbitrary 0 4
+src -
+lines 0 11
+temps x
+code 0801030801000f00000e08010905000f01020d0f02000f030113
+sym copy
+sym at:put:
+sym yourself
+sym add:
+end
+sym do:
+end
+method i
+cm 1 3 4 0 shrinkInstance: Arbitrary 0 9
+src at 13164 13515
+lines 0 3 13 4 21 5 31 6 36 8 42 9
+temps v shape r values
+code 070005001c01000f020109010d07030f040009020d050105000f050109030d05010f060017070f08010d05021112
+global BuildShape
+sym class
+sym of:
+global OrderedCollection
+sym new
+sym valuesOf:
+sym fields
+block
+cm 1 0 6 0 . Arbitrary 0 5
+src -
+lines 0 7 20 8
+temps f
+code 0008010305001c000108010105000f01010f020217030f040113
+sym at:
+sym typeOf:
+sym shrink:as:
+block
+cm 1 0 5 0 . Arbitrary 0 6
+src -
+lines 0 8
+temps x
+code 1700070117020f030217040f050113
+block
+cm 0 0 4 0 . Arbitrary 0 2
+src -
+lines 0 8
+temps
+code 08030017000f010113
+block
+cm 1 0 5 0 . Arbitrary 0 1
+src -
+lines 0 8
+temps b
+code 05000803000802000f000213
+sym set:to:
+end
+sym with:
+end
+global BuildError
+block
+cm 1 0 3 0 . Arbitrary 0 0
+src -
+lines 0 8
+temps e
+code 0113
+end
+sym on:do:
+block
+cm 1 0 4 0 . Arbitrary 0 1
+src -
+lines 0 8
+temps w
+code 08030205000f000113
+sym add:
+end
+sym ifNotNil:
+end
+sym do:
+end
+sym do:
+end
+endclass
+class define PropertyFailure Error 279 -
+ivars seed run original shrunk error steps
+method c
+cm 6 0 9 0 seed:run:original:shrunk:error:steps: PropertyFailure 1 2
+src at 13734 13860
+lines 0 1
+temps s n o m e k
+code 000f00000500050105020503050405050f01061112
+sym new
+sym setSeed:run:original:shrunk:error:steps:
+end
+method i
+cm 6 0 7 0 setSeed:run:original:shrunk:error:steps: PropertyFailure 0 18
+src at 13863 14313
+lines 0 2 30 3 59 4 116 5
+temps s n o m e k
+code 05000a030d05010a040d05020a050d05030a060d05040a070d05050a080d00040005000f01000f020104030f020105010f01000f020104040f0201070505030f06010f020105040f07001552000408147100040905041c0a000f0b000f0201040c0f020105040f0d00170e0f0f010f02010f020104100f0201070505020f06010f02010f11010d12
+str 70726f707269c3a974c3a9206661757373652028677261696e6520
+sym printString
+sym ,
+str 2c206578c3a9637574696f6e20
+str 2920706f757220
+global PropertyFailure
+sym describe:
+sym isNil
+str 
+str 203a20
+sym class
+sym name
+str 20
+sym messageText
+block
+cm 0 0 3 0 . PropertyFailure 0 1
+src -
+lines 0 4
+temps
+code 040013
+str 
+end
+sym ifNil:
+str 203b206176616e742072c3a964756374696f6e203a20
+sym messageText:
+end
+method c
+cm 1 0 4 0 describe: PropertyFailure 1 5
+src at 14341 14435
+lines 0 1
+temps args
+code 05001c000004011a020615180005000f03000f0400141d0005000f04001112
+sym size
+int 1
+sym =
+sym first
+sym printString
+end
+method i
+cm 0 0 3 -5 seed PropertyFailure 0 0
+src at 14438 14452
+lines 0 1
+temps
+code 06031112
+end
+method i
+cm 0 0 3 -6 run PropertyFailure 0 0
+src at 14455 14467
+lines 0 1
+temps
+code 06041112
+end
+method i
+cm 0 0 3 -7 original PropertyFailure 0 0
+src at 14517 14539
+lines 0 1
+temps
+code 06051112
+end
+method i
+cm 0 0 3 -8 counterexample PropertyFailure 0 0
+src at 14542 14568
+lines 0 1
+temps
+code 06061112
+end
+method i
+cm 0 0 3 -9 error PropertyFailure 0 0
+src at 14571 14587
+lines 0 1
+temps
+code 06071112
+end
+method i
+cm 0 0 3 -10 shrinkSteps PropertyFailure 0 0
+src at 14618 14640
+lines 0 1
+temps
+code 06081112
+end
+endclass
+class define Property Object 300 -
+ivars generators runs seed block maxShrinks
+method c
+cm 1 0 4 0 forAll: Property 1 2
+src at 14823 14866
+lines 0 1
+temps types
+code 000f000005000f01011112
+sym new
+sym setTypes:
+end
+method c
+cm 2 0 4 0 forAll:check: Property 1 2
+src at 14979 15046
+lines 0 1
+temps types aBlock
+code 0005000f000105010f01011112
+sym forAll:
+sym check:
+end
+method c
+cm 3 0 5 0 forAll:seed:check: Property 1 3
+src at 15067 15151
+lines 0 1
+temps types n aBlock
+code 0005000f00010e05010f01010d05020f02011112
+sym forAll:
+sym seed:
+sym check:
+end
+method i
+cm 1 1 6 0 setTypes: Property 0 12
+src at 15154 15388
+lines 0 3 49 4 59 5
+temps types ts
+code 05000f0000161200050007010f020114130002152900070304040f05010e040405000f06020d142e0005000f070009010d050117080f09010a000d040a0a010d04040a020d040b0a040d12
+sym isString
+global TyType
+sym isKindOf:
+global Array
+int 1
+sym basicNew:
+sym basicAt:put:
+sym asArray
+block
+cm 1 0 4 0 . Property 0 2
+src -
+lines 0 4
+temps t
+code 070005000f010113
+global Arbitrary
+sym for:
+end
+sym collect:
+int 100
+int 1000
+end
+method i
+cm 1 0 3 -1001 runs: Property 0 0
+src at 15391 15412
+lines 0 1
+temps n
+code 05000a010d12
+end
+method i
+cm 1 0 3 -1002 seed: Property 0 0
+src at 15415 15436
+lines 0 1
+temps n
+code 05000a020d12
+end
+method i
+cm 0 0 3 -4 seed Property 0 0
+src at 15439 15453
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 0 0 3 -2 generators Property 0 0
+src at 15456 15482
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 1 0 3 -1004 maxShrinks: Property 0 0
+src at 15485 15518
+lines 0 1
+temps n
+code 05000a040d12
+end
+method i
+cm 1 1 5 0 failureOf: Property 0 6
+src at 15582 15728
+lines 0 3 12 4
+temps args r
+code 1700070117020f030209010d0501031a0409151a000405141b00011112
+block
+cm 0 0 4 0 . Property 0 1
+src -
+lines 0 3
+temps
+code 06030801000f000113
+sym valueWithArguments:
+end
+global Error
+block
+cm 1 0 3 0 . Property 0 0
+src -
+lines 0 3
+temps e
+code 05001b130113
+end
+sym on:do:
+sym ==
+sym false
+end
+method i
+cm 1 4 6 0 check: Property 0 20
+src at 15731 16255
+lines 0 2 5 3 67 4 80 5 95 6 105 7 114 8 154 9
+temps aBlock n - args f
+code 05000a030d05000f000006001c01001a0206151900011442000703040405000f00000f05000f060104070f060106001c01000f05000f060104080f06010f090111010d0600170a0f0b010d040c09010d060109020d050105021a0d041598000600170e0f0f0109030d0005030f100109040d05040f1100157e0001148a00000503050105040f120311010d0501040c1a130009010d145500010d021112
+sym numArgs
+sym size
+sym =
+global ArbitraryError
+str 6c6520626c6f63207072656e6420
+sym printString
+sym ,
+str 20617267756d656e74732c20696c2079206120
+str 207479706573
+sym signal:
+block
+cm 2 0 5 0 . Property 0 4
+src -
+lines 0 4
+temps g i
+code 0500060204001a010805011a02000f030113
+int 7919
+sym *
+sym +
+sym seed:
+end
+sym doWithIndex:
+int 1
+sym <=
+block
+cm 1 0 7 0 . Property 0 9
+src -
+lines 0 6
+temps g
+code 0500040008010104001a010104021a0308060104000f04011c05011a06000f07010d05000f080013
+int 1
+sym -
+int 30
+sym *
+sym max:
+sym //
+sym +
+sym size:
+sym generate
+end
+sym collect:
+sym failureOf:
+sym isNil
+sym fail:run:failure:
+sym +
+end
+method i
+cm 3 6 9 0 fail:run:failure: Property 0 15
+src at 16333 17078
+lines 0 3 19 4 38 5 47 6 65 7 74 8 91 13 117 14
+temps args n f cur fail steps progress i
+code 050009030d050209040d040009050d0209060d0506152200050506041a0102142300031573000309060d040209070d05031c030009080d050705081a0404156e000506154a0001146000060005071c0501050305071c05010f060117070f08010d050704021a090009070d143700010d141300010d070a06020501050005030504040b1a0c09158d0001148f00050405050f0d060f0e001112
+int 0
+sym <
+int 1
+sym size
+sym <=
+sym at:
+sym shrink:
+block
+cm 1 2 6 0 . Property 0 8
+src -
+lines 0 9 25 10 37 11 59 12 68 13
+temps x next g
+code 08010616110008010506041a0005141200021519000114600008010504011a02000c01050d0801030f03000e08010705000f04020d0f050009010d0005010f060109020d05020f07001550000114600005010c01030d05020c01040d020c010613
+sym >=
+int 1
+sym +
+sym copy
+sym at:put:
+sym yourself
+sym failureOf:
+sym isNil
+end
+sym do:
+sym +
+global PropertyFailure
+sym false
+sym ==
+sym seed:run:original:shrunk:error:steps:
+sym signal
+end
+endclass
+class define MethodFuzzer Object 353 -
+ivars runs seed reportErrors findings
+method c
+cm 0 0 3 0 new MethodFuzzer 1 2
+src at 17378 17401
+lines 0 1
+temps
+code 001000000f01001112
+sym new
+sym init
+end
+method i
+cm 0 0 3 0 init MethodFuzzer 0 4
+src at 17404 17493
+lines 0 1
+temps
+code 04000a000d04010a010d030a020d07020f03000a030d12
+int 100
+int 1
+global OrderedCollection
+sym new
+end
+method i
+cm 1 0 3 -1000 runs: MethodFuzzer 0 0
+src at 17496 17517
+lines 0 1
+temps n
+code 05000a000d12
+end
+method i
+cm 1 0 3 -1001 seed: MethodFuzzer 0 0
+src at 17520 17541
+lines 0 1
+temps n
+code 05000a010d12
+end
+method i
+cm 1 0 3 -1002 reportErrors: MethodFuzzer 0 0
+src at 17544 17595
+lines 0 1
+temps aBoolean
+code 05000a020d12
+end
+method i
+cm 2 0 5 0 sigOf:in: MethodFuzzer 0 5
+src at 17678 17774
+lines 0 1
+temps sel aClass
+code 070004010f020105000f030005010f04021112
+global TypedBoundary
+str 66757a7a
+sym named:
+sym asSymbol
+sym declaredSigOf:for:
+end
+method i
+cm 3 7 13 0 fuzz:selector:receiver: MethodFuzzer 0 31
+src at 17942 18919
+lines 0 3 11 4 51 5 64 6 72 7 87 8 102 9 110 10 120 11 140 12 152 13 209 14 232 15
+temps aClass sel aBlock sig gens rcv n - args f
+code 00050105000f000209030d05030f0100153100070205000f030004040f050105010f050104060f05010f07011101143200010d05030f080017090f0a0109040d0504170b0f0c010d0502170d0f0e0109050d040f09060d060009070d050605071a100415e600050417110f12010d050417130f0a0109080d0005010508050505030f140005000f150509090d05090f01001598000114d8000603071604170f18010e040f05010f19020d0e041a00050805040501050505030f140005000f1b060f19020d0e041705090f19020d0f1c010d06030f1d0011010d0506040f1a1e0009060d145c00010d06030f1d001112
+sym sigOf:in:
+sym isNil
+global ArbitraryError
+sym name
+str 3e3e
+sym ,
+str 203a20706173206465207369676e61747572652064c3a9636c6172c3a965
+sym signal:
+sym args
+block
+cm 1 0 5 0 . MethodFuzzer 0 7
+src -
+lines 0 5
+temps t
+code 070005000f01010e0801030f02000f03010d0e0801000f04000f05010d0f060013
+global Arbitrary
+sym for:
+sym paramNames
+sym params:
+sym instanceClass
+sym selfClass:
+sym yourself
+end
+sym collect:
+block
+cm 2 0 5 0 . MethodFuzzer 0 4
+src -
+lines 0 6
+temps g i
+code 0500060104001a010805011a02000f030113
+int 7919
+sym *
+sym +
+sym seed:
+end
+sym doWithIndex:
+block
+cm 0 1 5 0 . MethodFuzzer 0 10
+src -
+lines 0 7
+temps g
+code 070007010801000f02000f03000f04000f05010f06010e06010f07010d0f080009000d170913
+global Arbitrary
+global TyType
+sym instanceClass
+sym name
+sym asString
+sym named:
+sym for:
+sym seed:
+sym yourself
+block
+cm 0 0 3 0 . MethodFuzzer 0 1
+src -
+lines 0 7
+temps
+code 0801000f000013
+sym generate
+end
+end
+sym ifNil:
+int 1
+sym <=
+block
+cm 1 0 7 0 . MethodFuzzer 0 8
+src -
+lines 0 9
+temps g
+code 0500040008010604001a010104021a0308060004000f04011c05011a06000f070113
+int 1
+sym -
+int 30
+sym *
+sym max:
+sym //
+sym +
+sym size:
+end
+sym do:
+block
+cm 1 0 3 0 . MethodFuzzer 0 1
+src -
+lines 0 10
+temps g
+code 05000f000013
+sym generate
+end
+sym result
+sym problemOf:args:receiver:result:class:
+global Array
+int 3
+sym basicNew:
+sym basicAt:put:
+int 2
+sym shrink:gens:selector:receiver:result:class:
+sym add:
+sym asArray
+sym +
+end
+method i
+cm 2 0 6 0 fuzz:selector: MethodFuzzer 0 1
+src at 18922 18999
+lines 0 1
+temps aClass sel
+code 0005000501010f00031112
+sym fuzz:selector:receiver:
+end
+method i
+cm 0 0 3 0 findings MethodFuzzer 0 1
+src at 19002 19032
+lines 0 1
+temps
+code 06030f00001112
+sym asArray
+end
+method i
+cm 5 2 5 0 problemOf:args:receiver:result:class: MethodFuzzer 0 14
+src at 19035 19598
+lines 0 3 8 4 12 7 20 8 36 9 64 10
+temps sel args rcvBlock rt aClass r rcv
+code 05020f000009060d1701070217030f040209050d1705070617070f040215240001143f00040805030f09000f0a01040b0f0a01070c05050f0d010f0a0111010d011112
+sym value
+block
+cm 0 0 5 0 . MethodFuzzer 0 1
+src -
+lines 0 4
+temps
+code 0801060801000801010f000213
+sym perform:withArguments:
+end
+global Error
+block
+cm 1 0 5 0 . MethodFuzzer 0 10
+src -
+lines 0 5 28 6 67 7
+temps e
+code 050007000f0101151a00040205000f03000f04011b1301141b00010d060215410005001c05000f060004070f040105000f030017080f09010f04011b1301144200010d011b130113
+global MessageNotUnderstood
+sym isKindOf:
+str 6d657373616765206e6f6e20636f6d70726973203a20
+sym messageText
+sym ,
+sym class
+sym name
+str 203a20
+block
+cm 0 0 3 0 . MethodFuzzer 0 1
+src -
+lines 0 6
+temps
+code 040013
+str 
+end
+sym ifNil:
+end
+sym on:do:
+block
+cm 0 0 5 0 . MethodFuzzer 0 2
+src -
+lines 0 8
+temps
+code 0801030801050801061c00000f010213
+sym class
+sym includes:self:
+end
+global TypeNameError
+block
+cm 1 0 3 0 . MethodFuzzer 0 0
+src -
+lines 0 8
+temps e
+code 0213
+end
+str 72c3a973756c74617420686f7273206475207479706520
+sym printString
+sym ,
+str 203a20
+global TypeConformance
+sym describeValue:
+end
+method i
+cm 6 5 5 0 shrink:gens:selector:receiver:result:class: MethodFuzzer 0 11
+src at 19601 20241
+lines 0 3 14 4 33 5 42 6 60 7 69 8 86 12 112 13
+temps args gens sel rcv rt aClass cur progress steps i
+code 050009060d0209070d040009080d0507151d00050804011a0202141e0003156e000309070d040309090d05061c0400090a0d0509050a1a0504156900050715450001145b00050105091c0601050605091c06010f070117080f09010d050904031a0a0009090d143200010d140e00010d05061112
+int 0
+int 500
+sym <
+int 1
+sym size
+sym <=
+sym at:
+sym shrink:
+block
+cm 1 1 8 0 . MethodFuzzer 0 9
+src -
+lines 0 9 25 10 37 11 59 12
+temps x next
+code 08010716110008010804001a0105141200021519000114610008010804021a03000c01080d0801060f04000e08010905000f05020d0f060009010d0008010205010801030801040801050f07050f08001557000114610005010c01060d020c010713
+int 500
+sym >=
+int 1
+sym +
+sym copy
+sym at:put:
+sym yourself
+sym problemOf:args:receiver:result:class:
+sym isNil
+end
+sym do:
+sym +
+end
+endclass
 file 84-typesverify.st 108753 833444448
 class define TypeProblem Object 25 -
 ivars line message method methodClass selector
@@ -365083,7 +366766,7 @@ array 1
 str 66697273743a20426c6f636b436c6f7375726520776974683a20616e79202d3e20616e79
 end
 endclass
-file 99-xunit.st 24374 951329769
+file 99-xunit.st 24822 405118177
 class extend Behavior - 8 -
 method i
 cm 0 0 3 -1000002 isTestFramework Behavior 0 0
@@ -366560,8 +368243,44 @@ end
 sym on:do:
 end
 method i
+cm 2 0 6 0 forAll:check: TestCase 0 2
+src at 14177 14250
+lines 0 1
+temps types aBlock
+code 000500040005010f01031112
+int 1
+sym forAll:seed:check:
+end
+method i
+cm 3 0 5 0 forAll:seed:check: TestCase 0 4
+src at 14253 14402
+lines 0 2
+temps types n aBlock
+code 1700070117020f03021112
+block
+cm 0 0 6 0 . TestCase 0 2
+src -
+lines 0 2
+temps
+code 07000801000801010801020f010313
+global Property
+sym forAll:seed:check:
+end
+global PropertyFailure
+block
+cm 1 0 4 0 . TestCase 0 2
+src -
+lines 0 2
+temps e
+code 0005000f00000f010113
+sym messageText
+sym fail:
+end
+sym on:do:
+end
+method i
 cm 0 0 4 0 fail TestCase 0 2
-src at 13982 14011
+src at 14405 14434
 lines 0 1
 temps
 code 0004000f01011112
@@ -366570,7 +368289,7 @@ sym fail:
 end
 method i
 cm 1 0 4 0 fail: TestCase 0 3
-src at 14014 14064
+src at 14437 14487
 lines 0 1
 temps aString
 code 07000f010005000f02011112
@@ -366580,7 +368299,7 @@ sym signal:
 end
 method i
 cm 0 0 4 0 skip TestCase 0 2
-src at 14067 14097
+src at 14490 14520
 lines 0 1
 temps
 code 0004000f01011112
@@ -366589,7 +368308,7 @@ sym skip:
 end
 method i
 cm 1 0 4 0 skip: TestCase 0 3
-src at 14100 14150
+src at 14523 14573
 lines 0 1
 temps aString
 code 07000f010005000f02011112
@@ -366599,7 +368318,7 @@ sym signal:
 end
 method i
 cm 1 0 5 0 printValue: TestCase 0 3
-src at 14229 14274
+src at 14652 14697
 lines 0 1
 temps v
 code 0700050004010f02021112
@@ -366609,7 +368328,7 @@ sym print:max:
 end
 method i
 cm 0 0 5 0 performTest TestCase 0 3
-src at 14297 14426
+src at 14720 14849
 lines 0 1
 temps
 code 06010f00001511000006000f010114190000060006010f02021112
@@ -366619,7 +368338,7 @@ sym perform:with:
 end
 method i
 cm 0 3 6 0 runCase TestCase 0 12
-src at 14607 15071
+src at 15030 15494
 lines 0 3 8 4 12 6 14 7 20 8 42 9
 temps before leaked finished
 code 07000f010009000d0309020d170217030f04010d05010f0500152600001c06000f070014270003153c000004080005010f09010f0a010f0b01143d00010d12
@@ -366670,7 +368389,7 @@ sym fail:
 end
 method i
 cm 0 0 5 0 tearDownAfterError TestCase 0 8
-src at 15486 15660
+src at 15909 16083
 lines 0 2 20 3
 temps
 code 1700070107020f030107040f030117050f06020d000f07000d12
@@ -366701,7 +368420,7 @@ sym cleanupsAfterError
 end
 method i
 cm 0 1 5 0 cleanupsAfterError TestCase 0 10
-src at 15663 15909
+src at 16086 16332
 lines 0 3 20 4 28 5
 temps c
 code 06030f000015100006030f01001411000315330006030f020009000d1703070407050f060107070f060117080f09020d140000010d12
@@ -366734,7 +368453,7 @@ sym on:do:
 end
 method i
 cm 0 1 4 0 tearDownAndCleanups TestCase 0 3
-src at 16042 16210
+src at 16465 16633
 lines 0 3 4 4
 temps done
 code 0309000d170017010f02010d12
@@ -366759,7 +368478,7 @@ sym ensure:
 end
 method i
 cm 2 0 7 0 noteUnwindError:in: TestCase 0 9
-src at 16213 16390
+src at 16636 16813
 lines 0 2
 temps anException aString
 code 0700050104010f02011703070417050f06020f07000f02010f08010d12
@@ -366788,7 +368507,7 @@ sym showCr:
 end
 method i
 cm 1 0 4 0 addCleanup: TestCase 0 4
-src at 16492 16600
+src at 16915 17023
 lines 0 1
 temps aBlock
 code 06030f000015120007010f02000a03141300010d060305000f03010d12
@@ -366799,7 +368518,7 @@ sym addFirst:
 end
 method i
 cm 0 2 4 0 runCleanups TestCase 0 6
-src at 16734 16961
+src at 17157 17384
 lines 0 3 20 4 28 5 32 6
 temps c done
 code 06030f000015100006030f010014110003152b0006030f020009000d0309010d170317040f05010d140000010d12
@@ -366826,7 +368545,7 @@ sym ensure:
 end
 method i
 cm 1 1 5 0 namesOf: TestCase 0 9
-src at 16964 17153
+src at 17387 17576
 lines 0 3 15 4 25 5
 temps processes w
 code 0700070104020f03010f040109010d0500170517060f07020d05010f08001112
@@ -366867,7 +368586,7 @@ sym contents
 end
 method i
 cm 1 2 5 0 stopProcessesCreatedSince: TestCase 0 15
-src at 17156 17648
+src at 17579 18071
 lines 0 3 8 5 21 6 29 7 60 8
 temps before leaked me
 code 07000f010009020d07020f030017040f050109010d050117060f07010d05010f0800153a000709040a05011c0b000f0c000f0d010f0e01143b00010d05011112
@@ -366908,7 +368627,7 @@ sym showCr:
 end
 method i
 cm 0 0 3 0 run TestCase 0 3
-src at 17740 17820
+src at 18163 18243
 lines 0 1
 temps
 code 000f0000150e00000f0100141200000f02001112
@@ -366918,7 +368637,7 @@ sym runInProcess
 end
 method i
 cm 0 6 6 0 runInProcess TestCase 0 26
-src at 17921 18480
+src at 18344 18903
 lines 0 3 19 4 27 5 35 6 43 7 53 8 59 9 66 10 76 11 90 12 96 13 101 14 108 15 128 16
 temps done outcome p start ms ok
 code 07000f0100151100000f02001101141200010d07030f040009000d07050f060009030d17070f080009020d0502000f09000f0a010d05020f0b000d000f0c0009040d050005040f0d0109050d050515580005011101145900010d05020f0e000d000f0f000e04100f11010d0e041205040f13000f140104150f14010f16010d0e07050f060005031a17010f18010d0f19001112
@@ -366959,7 +368678,7 @@ sym yourself
 end
 method i
 cm 0 0 5 0 newOutcome TestCase 0 9
-src at 18483 18618
+src at 18906 19041
 lines 0 2
 temps
 code 07000f01000e001c02000f03000f04000f05010d0e06000f06010d0e06020f07010d0f08001112
@@ -366975,7 +368694,7 @@ sym yourself
 end
 method i
 cm 0 3 5 0 runProtected TestCase 0 17
-src at 18711 19264
+src at 19134 19687
 lines 0 3 7 4 15 5 17 8 25 9 41 10 49 11 56 12 64 13 74 14 105 15
 temps o start out
 code 000f000009000d07010f020009010d070317040f050109020d050007010f020005011a06010f07010d050005020f08010d000f090015670005000f0a00154a000500040b0f0c0114640005000f0d0015630005000e040e0f0c010d040f0f100114640001146800010d05001112
@@ -367029,7 +368748,7 @@ sym message:
 end
 method i
 cm 2 1 7 0 note:in: TestCase 0 26
-src at 19267 19990
+src at 19690 20413
 lines 0 3 3 4 40 5 53 6 68 7 77 8 93 9 102 10
 temps anException anOutcome frames
 code 05010e050007000f01011512000402142300050007030f0101152100040414230004050f06010d0e1707070817090f0a020f0b010d05001c0c000f0d000f0e000f0f010d0005000f100109020d0501050217110f12010f13000f14010d0502171517160f170217180f19010d12
@@ -367111,7 +368830,7 @@ sym ifNotNil:
 end
 method i
 cm 1 2 4 0 framesOf: TestCase 0 19
-src at 20083 20720
+src at 20506 21143
 lines 0 3 8 4 16 5 54 6 98 8 133 9 179 10 187 11 209 12 222 13
 temps anException c r
 code 07000f010009020d05000f020009010d05010f030015250005010f040005001a05091426000315340005010f060009010d141000010d05010f0300155e0005010f07000f080004090f0a01165a0005010f0400000f0a01145b0002145f000315dc0005010f0400001a050915810005010f0b000f07000f0c00070d1a05091482000316ab0005010f0b000f07000f0c000f030015a70005010f0b000f07000f0c000f0e0014a8000314ac000215b3000114ba00050205010f0f010d05021c100004111a120515cf000502110114d000010d05010f060009010d143600010d05021112
@@ -367137,7 +368856,7 @@ sym >=
 end
 method i
 cm 1 1 5 0 describeFrame: TestCase 0 10
-src at 20723 20914
+src at 21146 21337
 lines 0 3 12 4
 temps aContext line
 code 1700070117020f030209010d05000f040005010f0500151e000406142800040705010f08000f09010f09011112
@@ -367167,7 +368886,7 @@ sym ,
 end
 method i
 cm 0 3 6 0 runIsolated TestCase 0 24
-src at 21054 21727
+src at 21477 22150
 lines 0 3 19 4 27 7 29 8 39 9 47 10 81 11 105 12
 temps w r start
 code 07000f0100151100000f02001101141200010d07030f040009020d1705070617070f080209010d05010f0900156700000f0a000e040b0f0c010d0e040d000f0e000f0f000f100104110f10010f12010d0e07030f040005021a13010f14010d0f15001101146800010d071605010f17011112
@@ -367229,7 +368948,7 @@ sym fromData:
 end
 method i
 cm 0 0 5 0 isolatedSource TestCase 0 12
-src at 21730 22002
+src at 22153 22425
 lines 0 2 25 3 38 4
 temps
 code 0400001c01000f02000f030104040f030106010f0500152600040606000f07000f0301143d00040806000f07000f030104090f030106020f0a000f03010f0301040b0f03011112
@@ -367248,7 +368967,7 @@ str 292072756e50726f74656374656420617344617461
 end
 method c
 cm 0 1 4 0 isolationWorld TestCase 1 9
-src at 22121 22397
+src at 22544 22820
 lines 0 3 7 4 44 5 56 6 63 7
 temps size
 code 000f000009000d07010f020016280007010f030016240007011c040005001a05021425000214290002153800070605000f07010b01143e000701010f08010d07011112
@@ -367263,11 +368982,11 @@ sym new:
 sym resetFrom:
 end
 endclass
-class define TestSuite Object 468 -
+class define TestSuite Object 474 -
 ivars name tests
 method c
 cm 1 0 4 0 named: TestSuite 1 2
-src at 22551 22596
+src at 22974 23019
 lines 0 1
 temps aString
 code 000f000005000f01011112
@@ -367276,7 +368995,7 @@ sym setName:
 end
 method c
 cm 0 0 4 0 new TestSuite 1 3
-src at 22618 22657
+src at 23041 23080
 lines 0 1
 temps
 code 000f000004010f02011112
@@ -367286,7 +369005,7 @@ sym setName:
 end
 method c
 cm 0 0 5 0 all TestSuite 1 4
-src at 22744 22817
+src at 23167 23240
 lines 0 1
 temps
 code 0007000f010004020f03021112
@@ -367297,7 +369016,7 @@ sym forClasses:named:
 end
 method c
 cm 1 0 3 0 forClass: TestSuite 1 1
-src at 22839 22873
+src at 23262 23296
 lines 0 1
 temps aClass
 code 05000f00001112
@@ -367305,7 +369024,7 @@ sym suite
 end
 method c
 cm 2 1 4 0 forClasses:named: TestSuite 1 3
-src at 22895 23029
+src at 23318 23452
 lines 0 3 9 4 17 5
 temps classes aString s
 code 0005010f000109020d050017010f02010d05021112
@@ -367323,7 +369042,7 @@ sym do:
 end
 method i
 cm 1 0 3 0 setName: TestSuite 0 2
-src at 23032 23100
+src at 23455 23523
 lines 0 1
 temps aString
 code 05000a000d07000f01000a010d12
@@ -367332,21 +369051,21 @@ sym new
 end
 method i
 cm 0 0 3 -2 name TestSuite 0 0
-src at 23103 23117
+src at 23526 23540
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -3 tests TestSuite 0 0
-src at 23120 23136
+src at 23543 23559
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 3 0 size TestSuite 0 1
-src at 23139 23159
+src at 23562 23582
 lines 0 1
 temps
 code 06011c00001112
@@ -367354,7 +369073,7 @@ sym size
 end
 method i
 cm 0 0 3 0 isEmpty TestSuite 0 1
-src at 23162 23188
+src at 23585 23611
 lines 0 1
 temps
 code 06010f00001112
@@ -367362,7 +369081,7 @@ sym isEmpty
 end
 method i
 cm 1 0 4 0 add: TestSuite 0 2
-src at 23191 23265
+src at 23614 23688
 lines 0 1
 temps aTest
 code 060105000f0001150e0001141500060105000f01010d05001112
@@ -367371,7 +369090,7 @@ sym add:
 end
 method i
 cm 1 0 4 0 addAll: TestSuite 0 2
-src at 23268 23326
+src at 23691 23749
 lines 0 1
 temps aCollection
 code 050017000f01010d12
@@ -367387,7 +369106,7 @@ sym do:
 end
 method i
 cm 1 0 6 0 select: TestSuite 0 5
-src at 23376 23460
+src at 23799 23883
 lines 0 1
 temps aBlock
 code 070006000f01010e060105000f02010f03010d0f04001112
@@ -367399,7 +369118,7 @@ sym yourself
 end
 method i
 cm 1 0 4 0 matching: TestSuite 0 2
-src at 23514 23596
+src at 23937 24019
 lines 0 1
 temps aPattern
 code 0017000f01011112
@@ -367417,7 +369136,7 @@ sym select:
 end
 method i
 cm 1 0 4 0 tagged: TestSuite 0 2
-src at 23599 23657
+src at 24022 24080
 lines 0 1
 temps aSymbol
 code 0017000f01011112
@@ -367433,7 +369152,7 @@ sym select:
 end
 method i
 cm 1 0 4 0 withoutTag: TestSuite 0 2
-src at 23660 23728
+src at 24083 24151
 lines 0 1
 temps aSymbol
 code 0017000f01011112
@@ -367450,7 +369169,7 @@ sym select:
 end
 method i
 cm 0 0 4 0 run TestSuite 0 3
-src at 23731 23764
+src at 24154 24187
 lines 0 1
 temps
 code 0007000f01000f02011112
@@ -367460,7 +369179,7 @@ sym run:
 end
 method i
 cm 1 0 4 0 run: TestSuite 0 4
-src at 23767 23928
+src at 24190 24351
 lines 0 2 6 3 8 5 14 6 20 7
 temps aResult
 code 05000f00000d060117010f02010d05000f03000d05001112
@@ -367481,7 +369200,7 @@ sym stopped
 end
 method i
 cm 1 0 5 0 printOn: TestSuite 0 6
-src at 23931 24064
+src at 24354 24487
 lines 0 1
 temps aStream
 code 05000e04000f01010d0e06000f01010d0e04020f01010d0e06011c03000f04010d04050f01010d12

@@ -1016,3 +1016,35 @@ Ensuite, 60 s de `json` et 90 s de `typedecode` n'ont rien trouvé.
 - CSV ;
 - le lecteur JSON (échappements, refus) ;
 - la profondeur bornée.
+
+## Les types comme valeurs, étape 2 (#239) : générateurs, propriétés, fuzz des méthodes typées
+
+**Ce qui a été fait.**
+- `st/kernel/84-typesvaluesgen.st` :
+  - `TypeRandom` (xorshift128). `ReplicaRandom` est dans un paquet chargé après les types.
+  - `Arbitrary` : génération et réduction selon le type.
+  - `Property` et `PropertyFailure`.
+  - `MethodFuzzer`.
+- `TestCase>>forAll:check:` et `forAll:seed:check:` dans `99-xunit.st`.
+
+**Choix.**
+- **Symboles** : tirés d'un alphabet de cinq lettres, trois au plus, pour ne pas faire grandir la table des symboles.
+- **Fractions** : `k + r/d` avec 0 < r < d. Le premier tirage, `n/d`, rendait parfois un entier, ce qu'a montré le test d'appartenance des valeurs générées.
+- **Réduction des entiers** : moitiés, puis pas de 1 à 4, puis pas décroissants. Avec moitiés et pas de 1 seulement, `half:` (une fraction pour un impair > 10) s'arrêtait à 15, un minimum local ; il donne maintenant 11. Un négatif essaie son opposé, donc -1 et 1 se réduisent vers 1.
+- **Réduction gloutonne** : premier candidat qui échoue encore, au plus 1000 pas.
+- **`MethodFuzzer`** ne compte que les messages non compris et les résultats hors du type déclaré. Les autres erreurs sont souvent voulues (indice hors bornes) ; `reportErrors: true` les compte aussi.
+
+**Critère de l'étape 1.** L'aller-retour encodage puis décodage tient sur des valeurs générées, par JSON et par Wire, pour 14 types : `testEncodingRoundTripsOnGeneratedValues`.
+
+**Tests.** `tests/sunit/typevaluesgen.st` (11 tests) :
+- valeurs générées dans leur type, pour 26 types ;
+- même graine, même exécution ;
+- tailles croissantes ;
+- propriétés vraies ;
+- contre-exemples minimaux pour des défauts volontaires (17, `'q'`, `#(-1)` pour un maximum faux, `#(1)`, un compte de solde 5) ;
+- erreurs ;
+- réduction dans le type ;
+- `MethodFuzzer` : 11 et nil trouvés et réduits, rien pour une méthode juste ;
+- intégration à `TestCase` ;
+- absence de générateur ;
+- allers-retours.
