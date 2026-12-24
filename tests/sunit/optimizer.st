@@ -132,6 +132,21 @@ TestCase subclass: OptimizerTest [
    un refus sans site à une ou deux classes, 0,2 million (0,7 avant : lecteur de bytecodes et analyse
    des sites). Étape 5 : 11,7 et 0,24 millions, les mêmes sous les variantes du GC (collecte finie avant
    la mesure)"
+  "raisons comptées (épique #413, étape 0) : site inliné, site mégamorphe"
+  testReasonsAreCounted [
+    | b p c m |
+    b := OptzBench new. p := self pt: 3 y: 4.
+    Optimizer resetReasons.
+    (self optimize: #loop:n: warm: [b loop: p n: 5]) isNil ifTrue: [^self fail: 'loop:n: non optimisée'].
+    (self expect: ((Optimizer reasons detect: [:a | a key == #inlined] ifNone: [nil]) ifNil: [0] ifNotNil: [:a | a value])) to beAtLeast: 1.
+    c := {1. 'a'. #b. 2.5. nil. $c. 3/4. Object new}.
+    m := self warm: #mega: with: [b mega: c].
+    Optimizer forget: m.
+    Optimizer optimize: m.
+    (self expect: (Optimizer reasons anySatisfy: [:a | a key == #megamorphic])) to beTrue.
+    Optimizer resetReasons.
+    (self expect: Optimizer reasons) to beEmpty
+  ]
   testOptimizationCostRatchet [
     | b p m v |
     b := OptzBench new. p := self pt: 3 y: 4.

@@ -201,6 +201,15 @@ réoptimise en tâche de fond d'après ces profils (`Optimizer rememberForImage`
 versions liées (gardes, arbre des portées inlinées), les versions défaites et leur cause, les refus
 avec leur raison (`Optimizer events`) ; le Browser marque « (optimisée) » une méthode liée.
 
+**Raisons comptées.** `Optimizer reasons` rend, du plus fréquent au moins fréquent, les raisons
+notées à chaque optimisation essayée : un compte par site du profil, `#inlined` ou la raison qui
+l'a laissé en envoi (`#megamorphic`, `#tooManyClasses`, `#coldSite` : jamais exécuté, `#noMethod`, appelée refusée :
+`#calleePrimitive`, `#calleeTooBig`, `#calleeHasBlocks`, `#calleeSuper`…, abandon pendant
+l'émission : `#codeTooBig`, `#tooDeep`, `#objectEscapes`, `#closureToRefused`…), et pour une
+méthode refusée entière `#method…` (`#methodNoSelector` : un do-it), `#noProfile`, `#noSends`. `Optimizer resetReasons` les
+remet à zéro. Banc des boucles typiques : `bench/realtime/optimizer.st` (temps, instructions par
+tour, raisons ; à comparer avec `--st-opt 0`).
+
 ## Plateformes
 
 | plateforme | statut | vérifié par |

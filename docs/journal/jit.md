@@ -944,3 +944,76 @@ Le parseur récursif de #315 (`MetaGrammar parse:`, douze tours) ralentissait de
 | après | 295 | 257 000 | 6,5 s | 200 à 220 ms |
 
 **Reste.** À l'état stable, avec le cache rempli, le parseur fait 200 ms par tour avec les traductions et 107 ms sans elles. Sous `VM_JIT=0`, les traductions sont un peu plus rapides que l'interpréteur (1 800 à 2 100 ms contre 2 000) : l'écart vient du code natif des traductions (envois par `stjit-send!` et trampoline à chaque appel), pas du nombre d'instructions. Le cas composite de #315 (optimiseur plus lent que les traductions simples) ne se reproduit pas sur cette machine, ni avant ni après : 2 100 ms par tour avec l'optimiseur, 2 750 à 3 600 ms sans, 4 100 à 5 300 ms avec l'interpréteur seul (dix fois le travail de `bench/composite.st` par tour, mesures bruitées).
+
+## Optimisations de l'optimiseur (épique #413)
+
+### Étape 0 : mesurer et expliquer les refus (#414, 2026-12-24)
+
+**Fait.** L'optimiseur compte la raison de chaque site du profil à chaque optimisation essayée
+(`Optimizer reasons`, `resetReasons`, `OptimizerState reasons`) : `#inlined`, ou ce qui l'a laissé
+en envoi. La raison vient du choix des sites (`#megamorphic`, `#tooManyClasses`, `#coldSite`,
+`#noMethod`), des refus d'appelée qui rendaient `false` sans dire pourquoi (`calleeRefusalOf:…`,
+`codeRefusalOf:…` : `#calleePrimitive`, `#calleeTooBig`, `#iteratorTooBig`, `#calleeHasBlocks`,
+`#calleeSuper`, `#calleeSpecialBytecode`, `#blockTooBig`, `#recursive`, `#arity`…) et des abandons
+pendant l'émission (`bail:` avec une raison, `OptimizerBail reason` : `#codeTooBig`, `#tooDeep`,
+`#objectEscapes`, `#closureEscapes`, `#closureToRefused`, `#tooManyTemps`…). Une méthode refusée
+entière : `#method…` (`methodRefusalOf:`), `#noProfile`, `#noSends`. Banc temps réel des boucles
+typiques : `bench/realtime/optimizer.st` (collections, points avec un objet temporaire, analyse
+d'une méthode, flux de chaînes). Test : `OptimizerTest>>testReasonsAreCounted`.
+
+**Pondération.** Le compte est par site et par essai, pas pondéré par les instructions perdues : le
+profil des envois d'une traduction ne garde que les classes vues, pas le nombre d'envois. Une
+pondération demande un compteur par site dans le code profilé, donc un coût de plus là où cette
+mesure montre que le profil coûte déjà trop (ci-dessous) ; laissée.
+
+**Mesures** (instructions de l'Eval, `--profile-evals`, JIT des méthodes au seuil 1, sans
+préchauffage ; optimiseur coupé, au seuil par défaut du binaire 10 000, au seuil bas 1 000) :
+
+| banc | coupé | seuil 10 000 | seuil 1 000 |
+|---|---|---|---|
+| loop | 1,7 M | 1,7 M (+0,0 %) | 1,7 M (+0,0 %) |
+| blocks | 9,6 M | 9,8 M (+1,7 %) | 9,8 M (+1,7 %) |
+| collection | 13,2 M | 13,8 M (+4,0 %) | 13,8 M (+4,0 %) |
+| strings | 10,7 M | 10,9 M (+1,9 %) | 10,9 M (+1,9 %) |
+| dictionary | 37,5 M | 39,4 M (+5,1 %) | 53,4 M (+42,5 %) |
+| numbers | 36,3 M | 37,1 M (+2,1 %) | 37,1 M (+2,1 %) |
+| pixels | 90,3 M | 92,0 M (+1,9 %) | 127,8 M (+41,5 %) |
+| grammar | 240,6 M | 265,3 M (+10,3 %) | 266,4 M (+10,7 %) |
+| editor | 194,3 M | 200,7 M (+3,3 %) | 234,3 M (+20,6 %) |
+| compile | 404,2 M | 427,1 M (+5,7 %) | 448,6 M (+11,0 %) |
+| desktop | 480,1 M | 491,5 M (+2,4 %) | 653,3 M (+36,1 %) |
+| cells | 529,0 M | 542,2 M (+2,5 %) | 684,4 M (+29,4 %) |
+| ocollection | 478,5 M | 619,5 M (+29,5 %) | 603,9 M (+26,2 %) |
+| composite | 651,9 M | 770,3 M (+18,2 %) | 663,7 M (+1,8 %) |
+
+**Constats.**
+1. Sur ces bancs, l'optimiseur ne fait jamais gagner : il fait de 0 à 2 optimisations par banc, et
+   son coût dépasse leur gain partout.
+2. Le coût ne vient pas de la construction des versions. Il vient de ce qui tient l'optimiseur
+   informé :
+   - Profil des envois : une traduction profilée coûte bien plus à émettre. Sur dictionary,
+     l'assembleur passe de 4 304 à 15 701 fragments pour 906 traductions au lieu de 871.
+     Sur ocollection, de 3 271 à 97 860 fragments, soit environ 45 M d'instructions.
+   - Notes du profil (`stjit-prof-note!`) : 10 M sur ocollection.
+   - Échantillonnage des méthodes chaudes : `opt-sample!` et la table `opt-hits` (`hash-slot`)
+     coûtent 23 M sur ocollection, 1 M sur dictionary. Au seuil 1 000, l'échantillonnage est dix
+     fois plus fréquent : c'est l'écart de dictionary, pixels, desktop et cells.
+3. Les refus viennent surtout d'avant l'inlining. Dans `bench/realtime/optimizer.st` (seuil 1 000,
+   51 refus) :
+   - `#noProfile` 33 : la méthode chaude n'a pas de traduction profilée ;
+   - `#methodNoSelector` 14 : un do-it ;
+   - `#coldSite` 7 ;
+   - `#objectEscapes` 1.
+
+   Sur composite : `#coldSite` 16 et `#noProfile` 6. Sur editor, pixels et desktop :
+   `#calleeTooBig` et `#calleePrimitive`.
+4. Une version liée peut coûter plus que la traduction simple, même en régime établi : `points`
+   (`dot:` et `+` inlinés, objet qui s'échappe) passe de 1,07 M à 1,33 M d'instructions par tour.
+   Rien ne vérifie qu'une version paie.
+
+**Conséquence pour l'ordre des étapes.** La partie « coût » de l'étape 7 (#421) passe avant les
+étapes 2 à 6 : rendre le profil et l'échantillonnage bon marché, et défaire une version qui ne paie
+pas. Sans cela, chaque inlining de plus se paie d'abord en profil. La nouvelle suite est 1
+(décisions stables, avec une mesure avant/après par version), 7, puis 2 et 4, 3, 5, 6, et 8 au fil
+de l'eau. `#noProfile` demande aussi que la méthode retenue ait une traduction profilée : la
+retraduire profilée plutôt que la refuser, à voir à l'étape 1.

@@ -307,7 +307,9 @@ Context extend [
  L'optimiseur ne s'optimise pas."
 "le processus de l'optimiseur, son sémaphore et ses comptes (un seul par VM)"
 Object subclass: OptimizerState [
-  | proc sem stats counts events warm |
+  | proc sem stats counts events warm reasons |
+  reasons [ ^reasons ifNil: [reasons := Dictionary new] ]
+  resetReasons [ reasons := nil ]
   "derniers événements de l'optimiseur (OptimizerEvent, au plus 200 : outil « Optimiseur »)"
   events [ ^events ifNil: [events := OrderedCollection new] ]
   note: anEvent [
@@ -388,6 +390,21 @@ StBytecodes subclass: Optimizer [
   "comptes : #optimized, #refused (rien à gagner, méthode non acceptée), #failed (erreur de l'optimiseur)"
   Optimizer class >> stats [ ^State stats ]
   Optimizer class >> count: aKey [ self stats at: aKey put: (self stats at: aKey) + 1 ]
+  "--- raisons (épique #413, étape 0) : chaque site du profil compté une fois par optimisation essayée,
+   inliné (#inlined) ou non, avec la raison (#megamorphic, #tooManyClasses, #coldSite : jamais exécuté,
+   #noMethod, appelée refusée :
+   #calleePrimitive, #calleeTooBig, #calleeHasBlocks…, abandon pendant l'émission : #codeTooBig,
+   #tooDeep, #objectEscapes…) ; méthode refusée : #method…, #noProfile (pas de traduction profilée),
+   #noSends (aucun envoi profilé)"
+  Optimizer class >> noteReason: aSymbol [ | d | d := State reasons. d at: aSymbol put: (d at: aSymbol ifAbsent: [0]) + 1 ]
+  "raison -> nombre, du plus fréquent au moins fréquent"
+  Optimizer class >> reasons [
+    | r |
+    r := OrderedCollection new.
+    State reasons keysAndValuesDo: [:k :v | r add: k -> v].
+    ^(r asSortedCollection: [:a :b | a value > b value or: [a value = b value and: [a key <= b key]]]) asArray
+  ]
+  Optimizer class >> resetReasons [ State resetReasons ]
   Optimizer class >> drain [
     | m |
     [(m := self control: nil) notNil] whileTrue: [self optimizeQuietly: m]
@@ -531,31 +548,36 @@ StBytecodes subclass: Optimizer [
     ^t at: pc ifAbsent: [nil]
   ]
   "aMethod peut-elle être optimisée ?"
-  acceptsMethod: m [
-    m primitive = 0 ifFalse: [^false].
-    m selector isNil ifTrue: [^false].
-    m isVatCode ifTrue: [^false].
-    m bytecodes size > MaxMethodBytes ifTrue: [^false].
-    (self class ownClasses includes: m methodClass) ifTrue: [^false].
-    (Deoptimizer mapOf: m) isNil ifFalse: [^false].
-    m optimizedVersion isNil ifFalse: [^false].
-    (m sendsSelector: #primContext) ifTrue: [^false].
-    ^true
+  acceptsMethod: m [ ^(self methodRefusalOf: m) isNil ]
+  "raison du refus d'une méthode (nil : acceptée)"
+  methodRefusalOf: m [
+    m primitive = 0 ifFalse: [^#methodPrimitive].
+    m selector isNil ifTrue: [^#methodNoSelector].
+    m isVatCode ifTrue: [^#methodVatCode].
+    m bytecodes size > MaxMethodBytes ifTrue: [^#methodTooBig].
+    (self class ownClasses includes: m methodClass) ifTrue: [^#methodOptimizer].
+    (Deoptimizer mapOf: m) isNil ifFalse: [^#methodIsVersion].
+    m optimizedVersion isNil ifFalse: [^#methodAlreadyLinked].
+    (m sendsSelector: #primContext) ifTrue: [^#methodContext].
+    ^nil
   ]
   "un site dont l'inlining échoue (bloc qui s'échappe, portées trop profondes…) est retiré, et
    l'émission recommence sans lui"
   build: aMethod [
     method := aMethod.
-    (self acceptsMethod: aMethod) ifFalse: [refusal := 'méthode non acceptée (primitive, trop grande, déjà optimisée…)'. ^nil].
+    (self methodRefusalOf: aMethod) ifNotNil: [:why |
+      self class noteReason: why.
+      refusal := 'méthode non acceptée (primitive, trop grande, déjà optimisée…)'. ^nil].
     profileSites := self chooseSites.
     profileSites isEmpty ifTrue: [refusal := 'aucun site à inliner (profil absent ou mégamorphe)'].
     [profileSites isEmpty] whileFalse: [ | r |
       r := [self emit] on: OptimizerBail do: [:e | e].
       (r isKindOf: OptimizerBail) ifFalse: [
         r isNil
-          ifTrue: [refusal := 'rien d''inliné, ou version trop grande']
-          ifFalse: [self noteGuards].
+          ifTrue: [self class noteReason: #nothingEmitted. refusal := 'rien d''inliné, ou version trop grande']
+          ifFalse: [self noteGuards. profileSites size timesRepeat: [self class noteReason: #inlined]].
         ^r].
+      self class noteReason: r reason.
       (r site notNil and: [profileSites includesKey: r site]) ifFalse: [refusal := 'abandon hors d''un site inliné'. ^nil].
       (r isEscape and: [(self noVirtual includes: r site) not])
         ifTrue: [self noVirtual add: r site]
@@ -571,7 +593,9 @@ StBytecodes subclass: Optimizer [
       r add: (Array with: pc with: (method literals at: (i at: 3) + 1) with: ((info at: 1) collect: [:c | c at: 1]) asArray)].
     guards := (r asArray asSortedCollection: [:a :b | (a at: 1) <= (b at: 1)]) asArray
   ]
-  bail [ ^OptimizerBail new site: currentSite; signal ]
+  bail [ ^self bail: #other ]
+  "abandon du site en cours, avec sa raison (comptée : Optimizer reasons)"
+  bail: aReason [ ^OptimizerBail new site: currentSite; reason: aReason; signal ]
   "sites de la racine où un objet s'est échappé : plus de remplacement par des cases"
   noVirtual [ ^noVirtual ifNil: [noVirtual := Set new] ]
   "sites inlinés : pc de l'envoi -> #(#(#(classe appelée) …) pcs des blocs littéraux passés en
@@ -581,25 +605,35 @@ StBytecodes subclass: Optimizer [
     r := Dictionary new.
     prof := self profileOf: method.
     hinted := self typedSites: prof.
-    (prof isNil and: [hinted isEmpty]) ifTrue: [^r].
+    (prof isNil and: [hinted isEmpty]) ifTrue: [self class noteReason: #noProfile. ^r].
     profile := prof isNil ifTrue: [#()] ifFalse: [prof].
     "refus pour pas cher : aucun site vers une ou deux classes, rien à inliner (le cas de la plupart
      des méthodes de la file)"
-    (hinted isEmpty and: [(profile anySatisfy: [:site | (site at: 3) not and: [(site at: 2) size between: 1 and: MaxSiteClasses]]) not]) ifTrue: [^r].
+    (hinted isEmpty and: [(profile anySatisfy: [:site | (site at: 3) not and: [(site at: 2) size between: 1 and: MaxSiteClasses]]) not]) ifTrue: [
+      profile isEmpty ifTrue: [self class noteReason: #noSends].
+      profile do: [:site | self class noteReason: ((site at: 3)
+        ifTrue: [#megamorphic]
+        ifFalse: [(site at: 2) isEmpty ifTrue: [#coldSite] ifFalse: [#tooManyClasses]])].
+      ^r].
     reader := self readerFor: method.
     profile , hinted do: [:site | | pc classes i |
       pc := (site at: 1) - 3.
       classes := site at: 2.
       i := reader instructionAt: pc.
+      (site at: 3) ifTrue: [self class noteReason: #megamorphic].
+      ((site at: 3) not and: [classes size > MaxSiteClasses]) ifTrue: [self class noteReason: #tooManyClasses].
+      ((site at: 3) not and: [classes isEmpty]) ifTrue: [self class noteReason: #coldSite].
       ((site at: 3) not and: [(classes size between: 1 and: MaxSiteClasses) and: [i notNil and: [(reader depthAt: pc) notNil
           and: [(i at: 2) = Send or: [(i at: 2) = SendSpecial]]]]]) ifTrue: [ | sel callees blocks |
         sel := method literals at: (i at: 3) + 1.
         blocks := self blockArgumentsAt: pc count: (i at: 4).
         callees := OrderedCollection new.
-        classes do: [:c | | m |
+        classes do: [:c | | m why |
           m := self calleeFor: c selector: sel.
-          (m notNil and: [self acceptsCallee: m nargs: (i at: 4) blocks: blocks notEmpty])
-            ifTrue: [callees add: (Array with: c with: m)]].
+          why := m isNil ifTrue: [#noMethod] ifFalse: [self calleeRefusalOf: m nargs: (i at: 4) blocks: blocks notEmpty].
+          why isNil
+            ifTrue: [callees add: (Array with: c with: m)]
+            ifFalse: [self class noteReason: why]].
         callees isEmpty ifFalse: [r at: pc put: (Array with: callees asArray with: blocks)]]].
     ^r
   ]
@@ -671,29 +705,35 @@ StBytecodes subclass: Optimizer [
   "méthode courte et simple : sans primitive (sauf retour rapide), sans super, sans thisContext ; avec
    des blocs littéraux seulement quand elle reçoit des blocs inlinés (itérateurs) ; pas de code de vat
    ni l'originale elle-même"
-  acceptsCallee: m nargs: n blocks: withBlocks [
-    m == method ifTrue: [^false].
-    (m isKindOf: CompiledMethod) ifFalse: [^false].
-    m primitive > 0 ifTrue: [^false].
-    m isVatCode ifTrue: [^false].
-    m numArgs = n ifFalse: [^false].
-    m bytecodes size > (withBlocks ifTrue: [MaxIteratorBytes] ifFalse: [MaxCalleeBytes]) ifTrue: [^false].
-    ^self acceptsCode: m blocks: withBlocks
+  acceptsCallee: m nargs: n blocks: withBlocks [ ^(self calleeRefusalOf: m nargs: n blocks: withBlocks) isNil ]
+  "raison du refus d'une appelée (nil : acceptée) ; comptée par chooseSites (Optimizer reasons)"
+  calleeRefusalOf: m nargs: n blocks: withBlocks [
+    m == method ifTrue: [^#recursive].
+    (m isKindOf: CompiledMethod) ifFalse: [^#notMethod].
+    m primitive > 0 ifTrue: [^#calleePrimitive].
+    m isVatCode ifTrue: [^#calleeVatCode].
+    m numArgs = n ifFalse: [^#arity].
+    m bytecodes size > (withBlocks ifTrue: [MaxIteratorBytes] ifFalse: [MaxCalleeBytes]) ifTrue: [
+      ^withBlocks ifTrue: [#iteratorTooBig] ifFalse: [#calleeTooBig]].
+    ^self codeRefusalOf: m blocks: withBlocks
   ]
   "code recopiable dans une méthode optimisée (méthode ou bloc, et ses blocs)"
-  acceptsCode: m blocks: withBlocks [
+  acceptsCode: m blocks: withBlocks [ ^(self codeRefusalOf: m blocks: withBlocks) isNil ]
+  codeRefusalOf: m blocks: withBlocks [
     | r |
-    (m sendsSelector: #primContext) ifTrue: [^false].
+    (m sendsSelector: #primContext) ifTrue: [^#calleeContext].
     r := self readerFor: m.
     r instructions do: [:i | | op |
       op := i at: 2.
       (r depthAt: (i at: 1)) isNil ifFalse: [
-        (op = SuperSend or: [op >= TestClass or: [op = 24 or: [op = 25]]]) ifTrue: [^false].
+        op = SuperSend ifTrue: [^#calleeSuper].
+        (op >= TestClass or: [op = 24 or: [op = 25]]) ifTrue: [^#calleeSpecialBytecode].
         op = PushBlock ifTrue: [ | b |
-          withBlocks ifFalse: [^false].
+          withBlocks ifFalse: [^#calleeHasBlocks].
           b := m literals at: (i at: 3) + 1.
-          (b bytecodes size <= MaxBlockBytes and: [self acceptsCode: b blocks: true]) ifFalse: [^false]]]].
-    ^true
+          b bytecodes size <= MaxBlockBytes ifFalse: [^#blockTooBig].
+          (self codeRefusalOf: b blocks: true) ifNotNil: [:why | ^why]]]].
+    ^nil
   ]
 
   "--- émission : dans un ByteArray de la taille maximale (n octets écrits ; au-delà, abandon)"
@@ -719,7 +759,7 @@ StBytecodes subclass: Optimizer [
     | t |
     t := nextSlot.
     nextSlot := nextSlot + k.
-    nextSlot > 255 ifTrue: [self bail].
+    nextSlot > 255 ifTrue: [self bail: #tooManyTemps].
     ^t
   ]
   addDep: aSelector [ (deps includes: aSelector) ifFalse: [deps add: aSelector] ]
@@ -734,7 +774,7 @@ StBytecodes subclass: Optimizer [
    une fermeture : le site est retiré"
   escape: aMark [
     (self isObject: aMark) ifTrue: [^OptimizerBail new site: aMark site; escape: true; signal].
-    ^self bail
+    ^self bail: #closureEscapes
   ]
 
   emit [
@@ -979,22 +1019,22 @@ StBytecodes subclass: Optimizer [
       self emitOp: op x: (self literal: (s method literals at: x + 1)) y: y.
       ^false].
     op = ReturnTop ifTrue: [
-      s kind == #callee ifFalse: [self bail].
+      s kind == #callee ifFalse: [self bail: #scopeKind].
       self returnTo: s depth: d.
       ^true].
     op = ReturnSelf ifTrue: [
-      s kind == #callee ifFalse: [self bail].
+      s kind == #callee ifFalse: [self bail: #scopeKind].
       s selfIsObject
         ifTrue: [self pushMark: s selfTemp depth: d]
         ifFalse: [self emitOp: PushTemp x: s selfTemp. marks at: d + 1 put: nil].
       self returnTo: s depth: d + 1.
       ^true].
     op = BlockReturn ifTrue: [
-      s kind == #block ifFalse: [self bail].
+      s kind == #block ifFalse: [self bail: #scopeKind].
       self returnTo: s depth: d.
       ^true].
     op = ReturnHome ifTrue: [ | h |
-      s kind == #block ifFalse: [self bail].
+      s kind == #block ifFalse: [self bail: #scopeKind].
       h := s home.
       h isRoot
         ifTrue: [(self isMark: (marks at: d)) ifTrue: [self escape: (marks at: d)]. self emitOp: ReturnTop]
@@ -1003,7 +1043,7 @@ StBytecodes subclass: Optimizer [
     (op = Pop or: [op = Dup or: [op = PushNil or: [op = PushTrue or: [op = PushFalse]]]]) ifTrue: [
       self emitOp: op.
       ^false].
-    ^self bail
+    ^self bail: #unsupportedBytecode
   ]
   pushSlot: v depth: d [
     v isInteger ifFalse: [^self pushMark: v depth: d].
@@ -1012,7 +1052,7 @@ StBytecodes subclass: Optimizer [
     ^true
   ]
   storeSlot: v [
-    v isInteger ifFalse: [self bail].
+    v isInteger ifFalse: [self bail: #unsupportedBytecode].
     self emitOp: StoreTemp x: v
   ]
   "un bloc inliné garde sa case de pile, à nil"
@@ -1026,7 +1066,7 @@ StBytecodes subclass: Optimizer [
   returnTo: s depth: d [
     | extra mk |
     mk := marks at: d.
-    (self isClosure: mk) ifTrue: [self bail].
+    (self isClosure: mk) ifTrue: [self bail: #closureReturn].
     extra := d - (s stackBase + 1).
     s noteReturn: mk.
     "objet remplacé par des cases : sa marque descend à la place du receveur"
@@ -1100,7 +1140,7 @@ StBytecodes subclass: Optimizer [
   indexOf: aScope in: chain [
     | k |
     k := chain indexOf: aScope.
-    k = 0 ifTrue: [self bail].
+    k = 0 ifTrue: [self bail: #scopeKind].
     ^k - 1
   ]
 
@@ -1132,7 +1172,7 @@ StBytecodes subclass: Optimizer [
     (callees size = 1 and: [(self provenClassAt: pc) == ((callees at: 1) at: 1)]) ifTrue: [
       self emitOp: Pop.
       self emitCallee: ((callees at: 1) at: 2) class: ((callees at: 1) at: 1) selfTemp: base args: argSlots parent: root site: pc base: d0.
-      n > MaxCodeBytes ifTrue: [self bail].
+      n > MaxCodeBytes ifTrue: [self bail: #codeTooBig].
       self addDep: (method literals at: x + 1).
       self class stats at: #provenSites put: (self class stats at: #provenSites) + 1.
       inlined := inlined + 1.
@@ -1150,7 +1190,7 @@ StBytecodes subclass: Optimizer [
       self emitJump: Jump to: done scope: root.
       self place: next].
     "trop de code (appelées et leurs inlinings) : le site est retiré, plutôt que toute l'optimisation"
-    n > MaxCodeBytes ifTrue: [self bail].
+    n > MaxCodeBytes ifTrue: [self bail: #codeTooBig].
     (self emitTrapIfVirtual: results args: argSlots in: root pc: pc base: d0 done: done) ifTrue: [
       self addDep: (method literals at: x + 1).
       inlined := inlined + 1.
@@ -1176,7 +1216,7 @@ StBytecodes subclass: Optimizer [
     s := OptScope new.
     s method: m reader: (self readerFor: m) kind: #callee parent: p site: pc base: d0 outer: nil
       selfTemp: t selfClass: aClass.
-    s chain size > MaxScopeDepth ifTrue: [self bail].
+    s chain size > MaxScopeDepth ifTrue: [self bail: #tooDeep].
     self noteScope: s.
     s ints: (self intSlotsFor: m).
     temps := self newTemps: m numTemps.
@@ -1214,16 +1254,16 @@ StBytecodes subclass: Optimizer [
     rm := marks at: rpos + 1.
     (self isObject: rm) ifTrue: [^self emitObjectSend: i in: s depth: d].
     (self isClosure: rm) ifTrue: [
-      (sel == (self valueSelector: y) and: [rm method numArgs = y]) ifFalse: [self bail].
+      (sel == (self valueSelector: y) and: [rm method numArgs = y]) ifFalse: [self bail: #closureMisuse].
       self emitBlock: rm args: y depth: d parent: s site: pc.
       self addDep: sel.
       ^true].
     anyBlock := false.
     1 to: y do: [:k | (self isClosure: (marks at: rpos + k + 1)) ifTrue: [anyBlock := true]].
     anyBlock ifFalse: [^self emitNested: i in: s depth: d].
-    rm class == Association ifFalse: [self bail].
+    rm class == Association ifFalse: [self bail: #closureToUnknown].
     m := self calleeFor: rm key selector: sel.
-    (m notNil and: [self acceptsCallee: m nargs: y blocks: true]) ifFalse: [self bail].
+    (m notNil and: [self acceptsCallee: m nargs: y blocks: true]) ifFalse: [self bail: #closureToRefused].
     self emitCallee: m class: rm key selfTemp: rm value args: (self popArgs: y base: rpos then: Pop) parent: s site: pc base: rpos.
     ^true
   ]
@@ -1371,7 +1411,7 @@ StBytecodes subclass: Optimizer [
     b := OptScope new.
     b method: bm reader: (self readerFor: bm) kind: #block parent: s site: pc base: rpos outer: cs
       selfTemp: cs selfTemp selfClass: cs selfClass.
-    (b chain size > MaxScopeDepth or: [(b chain includes: cs) not]) ifTrue: [self bail].
+    (b chain size > MaxScopeDepth or: [(b chain includes: cs) not]) ifTrue: [self bail: #tooDeep].
     self noteScope: b.
     b ints: (self intSlotsFor: bm).
     b slots: (self popArgs: y base: rpos then: Pop).
@@ -1386,7 +1426,9 @@ StBytecodes subclass: Optimizer [
 
 "le site qu'un inlining impossible fait retirer (Optimizer>>build:)"
 Error subclass: OptimizerBail [
-  | site escape |
+  | site escape reason |
+  reason [ ^escape == true ifTrue: [#objectEscapes] ifFalse: [reason ifNil: [#other]] ]
+  reason: aSymbol [ reason := aSymbol ]
   site [ ^site ]
   escape: aBoolean [ escape := aBoolean ]
   isEscape [ ^escape == true ]
