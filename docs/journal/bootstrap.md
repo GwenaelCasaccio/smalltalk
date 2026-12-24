@@ -91,3 +91,13 @@ Découpage proposé pour l'étape 1 : chaque fonctionnalité en deux paquets, so
 - Dépendances cachées obligatoires à déclarer : `Debugger` (`94-tools`), `FileTextViewer` (`94-shelltool`).
 - Table des catégories : y mettre les 18 unités sans entrée et retirer `99-lisp`.
 - Objet du noyau chargé par unité choisie.
+
+## Étape 1a : paquets du noyau et ordre calculé (#205)
+
+- **Manifeste** `st/packages.st`, embarqué comme ressource (`packages.st`, op `RESOURCE` ; `build.rs`). C'est un tableau littéral `#(nom description #(requis…) #(unités…))` par paquet, lu par `KernelPackages fromSource:` (`st/kernel/82-unitspackages.st`). Le parser l'analyse, et seul un tableau littéral de la forme attendue est accepté : aucun code n'est évalué. Le texte est limité à 1 Mo ; un paquet en double ou mal formé lève `KernelPackageError`.
+- **42 paquets**. Le découpage de l'étape 0 a été repris : chaque fonctionnalité a son cœur et ses outils (`X-outils`). Deux déplacements cassent les deux derniers cycles : `84-regex` va dans Langages (la grammaire des expressions régulières est une grammaire), et les tutoriels, l'assistant et la galerie ont leur paquet `Tutoriels` (ils emploient `Workspace` et `Profiler`). Les requis d'un paquet sont ceux du chargement, et leur graphe est sans cycle.
+- **Ordre calculé** (`KernelPackages loadOrderOf:`) : tri topologique des dépendances au chargement de chaque unité (`KernelUnit>>loadNames` : superclasses, classes étendues, noms des `Eval`, des instructions isolées et des valeurs initiales), en prenant d'abord la plus petite par son nom. Il redonne exactement l'ordre des fichiers, donc la même image. Il n'est pas encore employé par le chargeur (étape 1b).
+- **Dépendance cachée** : `ToolEval class >> debug:` nomme `Debugger` directement, au lieu de `Smalltalk at: #Debugger` (même paquet Outils ; une méthode ne cherche un nom qu'à l'exécution). `FileTextViewer` reste cherché par son nom, et seulement quand `FileText` existe : le paquet `Texte-outils` est facultatif pour Outils.
+- La table des catégories (`SystemOrganizer class >> kernelUnits`) n'est pas changée : y mettre les 18 unités sans entrée changerait la catégorie de leurs classes, et avec elle les planchers de couverture des types.
+
+Tests (`tests/sunit/kernelpackages.st`, 9) : chaque unité dans exactement un paquet ; requis connus et sans cycle ; ce que chaque unité demande au chargement vient de son paquet ou d'un paquet qu'il requiert ; ordre calculé égal à l'ordre des fichiers ; ordre d'unités d'essai inversé par une superclasse ; lecture d'un manifeste ; refus du code, des formes fausses, d'un texte trop grand ; cycle trouvé.
