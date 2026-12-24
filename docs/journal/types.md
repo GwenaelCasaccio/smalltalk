@@ -1273,3 +1273,13 @@ Le tableau des branches, avec leurs blocs, est reconstruit à chaque appel : env
 - `become:` ;
 - gain de mémoire ;
 - passage par les types (`includes:`, `encode:`).
+
+## Les types comme valeurs, étape 10 (#247) : guide
+
+**Ce qui a été fait.**
+- Le guide est le chapitre « Les types comme valeurs » de `docs/types.md`, écrit au fil des étapes : une section par usage, et un sommaire en tête (usage, section, point d'entrée).
+- `tests/sunit/typevaluesguide.st` (10 tests) exécute un exemple de chaque usage, avec une classe aux champs déclarés : appartenance, générateurs, facette, formes, filtrage, types raffinés, formulaires et DSL, fournisseurs et synthèse, représentation, décodage et constructeurs.
+
+**Non fait** (à reprendre dans une épique d'outils) :
+- les commandes du shell et les entrées du bureau propres à chaque usage. Les formulaires ont leur dialogue, le tableur ses colonnes typées, l'inspecteur son refus ; il n'y a pas de menu dédié ;
+- le tutoriel dans l'image.
