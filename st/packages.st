@@ -120,9 +120,9 @@
   #('Présentations-outils' 'outils du bureau : présentations'
     #('Bureau' 'Plans' 'Plans-outils' 'Présentations' 'Répliques-outils' 'Système' 'Tableur' 'Tableur-outils')
     #('99-deckshared' '99-decktool' '99-deckview' '99-slideobjects'))
-  #('Conteneurs-outils' 'outils du bureau : VM enfants et conteneurs'
-    #('Bureau' 'Code' 'Conteneurs' 'Outils')
-    #('99-domaintool' '99-multicoretool' '99-worldtool'))
+  #('Conteneurs-outils' 'outils du bureau : VM enfants, conteneurs et constructeur d''images'
+    #('Bureau' 'Code' 'Conteneurs' 'Outils' 'Système')
+    #('99-domaintool' '99-multicoretool' '99-recipetool' '99-worldtool'))
   #('Compilateur-outils' 'outils du bureau : compilateur Smalltalk, optimiseur adaptatif, Smalltalk système et runtime'
     #('Bureau' 'Compilateur' 'Noyau')
     #('99-lispbrowser' '99-optimizertool' '99-xsystemztools'))

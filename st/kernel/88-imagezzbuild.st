@@ -430,6 +430,16 @@ ImageCommand extend [
   "derive SOURCE [--add P]… [--remove P]… [--shake] [--force] [--changelog F] (-o SORTIE | --snapshot [-m TEXTE])
    [--heap OCTETS] : SOURCE est un snapshot (recette dans ses méta-informations), une image préservée
    (.stimage : recette de son en-tête), une recette livrée ou un fichier de recette"
+  "recipes : les recettes livrées, avec leurs paquets et leur nombre d'unités"
+  recipes: args [
+    | ps |
+    ps := KernelPackages current.
+    ImageRecipe shippedNames do: [:n | | r |
+      r := ImageRecipe named: n.
+      self say: n , ' : ' , r description.
+      self say: '  paquets : ' , (r packages == #all ifTrue: ['tous'] ifFalse: [r packages inject: '' into: [:a :x | a isEmpty ifTrue: [x] ifFalse: [a , ', ' , x]]])
+        , ' ; ' , (r unitNamesIn: ps) size printString , ' unités ; entrée ' , r entry]
+  ]
   derive: args [
     | src parent parentId d b cl res |
     args isEmpty ifTrue: [^self fail: self class usage].

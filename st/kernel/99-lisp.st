@@ -268,4 +268,8 @@ Object subclass: LispFrameMirror [
 
 Eval [ Smalltalk at: #Lisp put: LispEnvironment runtime ]
 
+"description du runtime lue une fois par l'hôte : celle que lit un vat, où la requête est refusée
+ (ImageContract class >> current)"
+Eval [ (Smalltalk at: #ImageContract ifAbsent: [nil]) ifNotNil: [:c | c current] ]
+
 "requires: Array Dictionary Error Object Smalltalk String WriteStream"

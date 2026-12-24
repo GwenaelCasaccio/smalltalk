@@ -231,3 +231,27 @@ Tests :
   - 5 : `RecipeDerivation` ;
   - 6 : `ImageRecipe` a un champ de plus ; une image d'une recette réduite s'importe ;
   - 7 : compteurs des processus à 0 dans les images préservées.
+
+## Étape 8 : outils et documentation (#212)
+
+- **Constructeur d'images au bureau** (`st/kernel/99-recipetool.st`, application `RecipeTool`, catégorie Système, paquet Conteneurs-outils qui requiert maintenant Système). On choisit une recette livrée, ou une recette faite de paquets choisis (`p`, noms séparés par des virgules). L'outil montre :
+  - la recette ;
+  - son nombre d'unités ;
+  - le graphe de ses paquets, en arbre (un paquet déjà montré est marqué « … »).
+  Actions :
+  - `v` vérifie (`RecipeCheck`, dans un calcul) ;
+  - `b` construit dans une VM enfant et range l'image dans le magasin de snapshots, avec le rapport de chaque étape ;
+  - `o` ouvre le snapshot produit : informations, vérification de l'image, classes.
+  Démarrer une image remplacerait tout le système : c'est `st image open`, pas un bouton du bureau.
+- **Shell** : `:recipes`, `:check RECETTE`, `:build RECETTE …`, `:derive SOURCE …` (mêmes arguments que `st image`, rapport au Transcript, sans quitter comme `cliRun:`). La CLI gagne `st image recipes` (recettes livrées, paquets, nombre d'unités, point d'entrée).
+- **Guide** `docs/bootstrap.md` : genèse, paquets, recettes et extensions, vérification, construction, dérivation, bureau et shell, reproductibilité. Liens depuis `docs/migration-image.md` et le README.
+- **Correctif de l'étape 6** : le `Deployer` sert aussi dans un vat (Browser sur la vue d'un vat, `tests/stl/88-browservat.st`), où la requête qui lit la description du runtime est refusée. `ImageContract class >> current` y rend la dernière description lue par l'hôte (variable partagée `Current`), et l'hôte la lit une fois à la fin du chargement de `99-lisp.st`. Une constante de classe initialisée au chargement de `93-modelpush.st` ne marchait pas : `LispEnvironment` est défini plus loin, et le noyau ne démarrait plus.
+
+Test : `tests/stl/99-recipetool.st`. Il ouvre l'outil sur un bureau, puis :
+- liste les recettes et montre le graphe de `minimale` ;
+- fait une recette des paquets choisis (et refuse un paquet inconnu) ;
+- vérifie ;
+- construit une image `Noyau` dans une VM enfant, rangée en snapshot ;
+- ouvre le snapshot par `o` (image saine, avec `OrderedCollection` et sans `Desktop`) ;
+- passe par `:recipes` et `:check` au shell.
+C'est le critère de l'épique : une image construite et ouverte depuis le bureau, sans passer par la CLI.

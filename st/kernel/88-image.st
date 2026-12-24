@@ -26,7 +26,9 @@ Object subclass: ImageContract [
   "description du runtime courant (miroir du Lisp, requête 24)"
   ImageContract class >> current [
     | t c |
-    t := LispEnvironment primQuery: 24 with: nil.
+    "requête refusée (vat léger : Deployer d'un Browser sur la vue d'un vat) : la dernière
+     description lue par l'hôte (lue à la fin du chargement de 99-lisp.st)"
+    t := [LispEnvironment primQuery: 24 with: nil] on: Error do: [:e | Current isNil ifTrue: [e pass]. ^Current].
     c := Current.
     (c notNil and: [c text = t]) ifTrue: [^c].
     c := self fromText: t.

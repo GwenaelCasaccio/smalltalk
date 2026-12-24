@@ -361,6 +361,12 @@ Object subclass: Shell [
     cmd = ':clear' ifTrue: [Transcript show: Ansi clearScreen. ^false].
     (cmd startsWith: ':load ') ifTrue: [self load: (self trim: (cmd copyFrom: 7 to: cmd size)). ^false].
     cmd = ':keys' ifTrue: [self keyTester. ^false].
+    "recettes d'image (st image recipes|check|build|derive, docs/bootstrap.md)"
+    cmd = ':recipes' ifTrue: [(ImageCommand new out: Transcript) run: #('recipes'). ^false].
+    #(':check ' ':build ' ':derive ') do: [:p |
+      (cmd startsWith: p) ifTrue: [
+        (ImageCommand new out: Transcript) run: {p copyFrom: 2 to: p size - 1} , (cmd copyFrom: p size + 1 to: cmd size) substrings asArray.
+        ^false]].
     cmd = ':gui' ifTrue: [Desktop open. ^false].
     cmd = ':gui native' ifTrue: [Desktop openNative. ^false].
     cmd = ':history' ifTrue: [
@@ -449,6 +455,7 @@ Object subclass: Shell [
       '  ↑ ↓ / Ctrl-P Ctrl-N historique · PageUp/PageDown premier/dernier · Ctrl-R recherche'
       '  Tab complète noms, messages et chemins · [ ( { ou '' non fermés : saisie sur plusieurs lignes'
       'Commandes : :help :quit :clear :history :keys :gui (bureau plein écran) :gui native (écran natif) :load fichier.st'
+      '  :recipes :check RECETTE :build RECETTE -o SORTIE|--snapshot :derive SOURCE … (images, docs/bootstrap.md)'
       'Programmes : !git status! lance le programme (sans shell, motifs * ? [ ] et ~ développés) ;'
       '  @{expr} passe des valeurs Smalltalk (!cp @{src} @{dest}/x!) · \! \@ \\ échappent · un statut non nul'
       '  arrête la ligne (succeeded, result, ifFailed: : sans erreur) · !vim f! tty · !tail -f x! stream ==> first: 5'
@@ -576,6 +583,6 @@ Object subclass: Shell [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Ansi Character Collection Desktop Error FileEntry FileError Fs Highlighter Job Key Object
+"requires: Ansi Array Character Collection Desktop Error FileEntry FileError Fs Highlighter ImageCommand Job Key Object
   OrderedCollection Processor SequenceableCollection ShellBlock ShellCompleter ShellSyntax ShellSyntaxError
   Smalltalk String SystemDictionary Terminal Transcript Utf8 WriteStream"

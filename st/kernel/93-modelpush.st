@@ -126,7 +126,8 @@ Error subclass: DeployError [ ]
 
 Object subclass: Deployer [
   | log pending addedNames |
-  "classes dont le runtime connaît la forme : celles du contrat runtime ↔ image (plus de liste recopiée)"
+  "classes dont le runtime connaît la forme : celles du contrat runtime ↔ image (plus de liste
+   recopiée ; dans un vat, la dernière description lue par l'hôte : ImageContract class >> current)"
   Deployer class >> runtimeClassNames [ ^ImageContract current runtimeClassNames asArray ]
   Deployer class >> isRuntimeClass: aClass [ ^self runtimeClassNames includes: aClass instanceClass name asString ]
   Deployer class >> new [ ^self basicNew init ]
