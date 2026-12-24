@@ -371,3 +371,13 @@ Tests :
 - `66-db-code`, `81-lowspace*` et `99-vmworld*` sous les variantes (défaut, petits pas, GC vérifié, compilateur Smalltalk, JIT et optimiseur au seuil 1) ;
 - les suites `lowspace`, `gc` et `memory`, et `runtime_programs` ;
 - `wasm/session-smoke.mjs`.
+
+## Gros bloc demandé sur un tas fragmenté au maximum (2026-12-24)
+
+**Constat.** `tests/stl/88-imagecommand.st` tombait en « tas plein » (trap 2) après un changement sans rapport : des listes de faits plus courtes dans `99-xsystemfacts.st` changeaient la disposition du tas. Le tas était à son maximum (64 Mo) avec 10 Mo libres, mais son plus grand bloc ne faisait que 64 Ko. Une op `Sys` (`st-sys-capture!`) demandait un gros bloc. Pile : `gc-ensure!` → `gc-ensure-slow-run!` → `gc-big-room!` → `gc-incremental-work!` → `gc-mark-step!` → `gc-remark!` → `gc-minor-inner!` → promotion d'un survivant (`mn-copy`) → `gc-heap-full!`.
+
+**Cause.** `gc-big-room!` fait avancer le cycle de marquage avant de chercher le bloc, et le remarquage finit par une collecte mineure. Cette collecte n'avait pas vérifié qu'il restait de la place pour la promotion, alors que `gc-ensure-slow-run!` le vérifie avant sa propre collecte mineure (`gc-promote-room!`). Le repli prévu pour ce cas (collecte complète, puis compactage de l'ancien tas, 2026-12-15) n'était donc jamais atteint.
+
+**Correctif.** `gc-big-room!` commence par `gc-promote-room!`. Celui-ci fait grandir le tas s'il le peut ; s'il n'y a toujours pas la place, `gc-big-room!` rend 0, et l'appelant prend son repli (collecte complète puis compactage, ou échec de la primitive sous `gc-bounded`).
+
+Tests : `88-imagecommand` repasse ; `15-gc*` et `88-imagecommand` sous `ST_GC_VERIFY=1 ST_GC_YOUNG=65536` et `ST_GC_STEP=200 ST_GC_YOUNG=65536`.
