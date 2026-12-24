@@ -1,16 +1,17 @@
 "Recettes d'image (épique #203, étape 2, #206) : ce qu'une image contient et comment elle démarre,
  décrit par un objet au lieu des options de la CLI. Le texte d'une recette est un tableau littéral de
  paires clé valeur, lu par le parser sans rien exécuter (comme le manifeste des paquets) :
-   #(#name 'bureau' #version '1' #packages #(#all) #compiler #smalltalk #heap 67108864
-     #steps #(#absorbLoaded #recompileKernel #warmUp) #entry #desktop)
+   #(#name 'bureau' #version '1' #packages #(#all) #heap 67108864 #steps #(#worldTemplate #warmUp)
+     #entry #desktop)
  Les recettes livrées sont des ressources embarquées (st/recipes/NOM.st, ImageRecipe named:). Une
  recette lue n'a pas confiance : clés connues seulement, chaque valeur vérifiée et bornée, sinon
  ImageRecipeError (jamais une autre erreur : cible de fuzz recipe)."
 Error subclass: ImageRecipeError [ ]
 
 Object subclass: ImageRecipe [
-  | name version description author packages files compiler heap heapMax jitThreshold optThreshold
-    worldTemplate steps entry |
+  | name version description author packages files heap heapMax jitThreshold optThreshold steps entry |
+  "recette de l'image en cours (notée au démarrage, avant l'écriture de l'image), ou nil"
+  Current := nil.
   "taille maximale d'un texte de recette (octets)"
   ImageRecipe class >> maxSource [ ^65536 ]
   "taille maximale d'un texte court (nom de paquet, de fichier, description…)"
@@ -19,16 +20,15 @@ Object subclass: ImageRecipe [
   ImageRecipe class >> maxItems [ ^512 ]
   "clés dans l'ordre d'écriture"
   ImageRecipe class >> keys [
-    ^#(#name #version #description #author #packages #files #compiler #heap #heapMax #jitThreshold #optThreshold
-      #worldTemplate #steps #entry)
+    ^#(#name #version #description #author #packages #files #heap #heapMax #jitThreshold #optThreshold #steps #entry)
   ]
-  "étapes d'initialisation, dans l'ordre où le démarrage les fait : absorbLoaded (sources du noyau
-   notées dans les classes), recompileKernel (noyau recompilé par le compilateur Smalltalk),
-   worldTemplate (modèle des conteneurs), warmUp (caches de l'écran natif dans l'image)"
-  ImageRecipe class >> knownSteps [ ^#(#absorbLoaded #recompileKernel #worldTemplate #warmUp) ]
+  "étapes d'initialisation facultatives, dans l'ordre où le démarrage les fait : recompileKernel
+   (noyau recompilé par le compilateur Smalltalk), worldTemplate (modèle des conteneurs), warmUp
+   (caches de l'écran natif dans l'image) ; les sources du noyau sont toujours notées dans les classes
+   (SystemOrganization absorbLoaded)"
+  ImageRecipe class >> knownSteps [ ^#(#recompileKernel #worldTemplate #warmUp) ]
   "points d'entrée : REPL, bureau, script (les fichiers donnés puis fin), service (pas de REPL)"
   ImageRecipe class >> entries [ ^#(#repl #desktop #script #service) ]
-  ImageRecipe class >> compilers [ ^#(#smalltalk #runtime) ]
   "bornes du tas (octets)"
   ImageRecipe class >> minHeap [ ^1048576 ]
   ImageRecipe class >> maxHeap [ ^1099511627776 ]
@@ -70,9 +70,8 @@ Object subclass: ImageRecipe [
     ^self
   ]
   setDefaults [
-    version := '1'. description := ''. author := ''. files := #(). compiler := #smalltalk.
-    heap := 67108864. heapMax := 1073741824. jitThreshold := nil. optThreshold := nil.
-    worldTemplate := false. steps := #(#absorbLoaded #recompileKernel)
+    version := '1'. description := ''. author := ''. files := #().
+    heap := 67108864. heapMax := 1073741824. jitThreshold := nil. optThreshold := nil. steps := #()
   ]
   set: k to: v [
     k == #name ifTrue: [^name := self checkName: v].
@@ -83,14 +82,10 @@ Object subclass: ImageRecipe [
       (v isArray and: [v size = 1 and: [(v at: 1) == #all]]) ifTrue: [^packages := #all].
       ^packages := self checkTexts: v].
     k == #files ifTrue: [^files := self checkTexts: v].
-    k == #compiler ifTrue: [^compiler := self check: v among: self class compilers].
     k == #heap ifTrue: [^heap := self checkHeap: v].
     k == #heapMax ifTrue: [^heapMax := self checkHeap: v].
     k == #jitThreshold ifTrue: [^jitThreshold := self checkCount: v].
     k == #optThreshold ifTrue: [^optThreshold := self checkCount: v].
-    k == #worldTemplate ifTrue: [
-      (v == true or: [v == false]) ifFalse: [^ImageRecipeError signal: 'worldTemplate : true ou false'].
-      ^worldTemplate := v].
     k == #steps ifTrue: [^steps := self checkSteps: v].
     k == #entry ifTrue: [^entry := self check: v among: self class entries].
     ^ImageRecipeError signal: 'clé inconnue : ' , k
@@ -137,6 +132,33 @@ Object subclass: ImageRecipe [
     ^(known select: [:s | v includes: s]) asArray
   ]
 
+  "--- recette de l'image"
+  ImageRecipe class >> sharedVariables [ ^#(#Current) ]
+  ImageRecipe class >> current [ ^Current ]
+  ImageRecipe class >> current: aRecipe [ Current := aRecipe ]
+  "texte de la recette donné au démarrage (src/bin/st.rs, avant l'écriture de l'image) : une recette
+   refusée n'empêche pas le démarrage, elle n'est pas notée"
+  ImageRecipe class >> noteBootText: aString [
+    Current := [self fromString: aString] on: ImageRecipeError do: [:e | nil].
+    ^true
+  ]
+  "plan de démarrage pour la CLI (st --recipe) : une ligne par réglage, une par unité du noyau ; la
+   CLI le lit avant de démarrer l'image de la recette"
+  bootPlan [
+    | s |
+    s := WriteStream on: String new.
+    s nextPutAll: 'heap '; print: heap; nl; nextPutAll: 'heap-max '; print: heapMax; nl.
+    jitThreshold isNil ifFalse: [s nextPutAll: 'jit '; print: jitThreshold; nl].
+    optThreshold isNil ifFalse: [s nextPutAll: 'opt '; print: optThreshold; nl].
+    self class knownSteps do: [:k | s nextPutAll: 'step '; nextPutAll: k; space; print: ((steps includes: k) ifTrue: [1] ifFalse: [0]); nl].
+    s nextPutAll: 'entry '; nextPutAll: entry; nl.
+    files do: [:f | s nextPutAll: 'file '; nextPutAll: f; nl].
+    self unitNames do: [:u | s nextPutAll: 'unit '; nextPutAll: u; nl].
+    ^s contents
+  ]
+  "écriture canonique sur une ligne (en-tête des images préservées)"
+  recipeLine [ ^(self recipeString splitLines collect: [:l | l trimSeparators]) inject: '' into: [:a :l | a isEmpty ifTrue: [l] ifFalse: [a , ' ' , l]] ]
+
   name [ ^name ]
   version [ ^version ]
   description [ ^description ]
@@ -145,12 +167,10 @@ Object subclass: ImageRecipe [
   packages [ ^packages ]
   "fichiers chargés après le noyau"
   files [ ^files ]
-  compiler [ ^compiler ]
   heap [ ^heap ]
   heapMax [ ^heapMax ]
   jitThreshold [ ^jitThreshold ]
   optThreshold [ ^optThreshold ]
-  worldTemplate [ ^worldTemplate ]
   steps [ ^steps ]
   entry [ ^entry ]
   includesStep: aSymbol [ ^steps includes: aSymbol ]
@@ -218,7 +238,9 @@ Object subclass: ImageRecipe [
     description isEmpty ifFalse: [s nextPutAll: '  ' , description; nl].
     s nextPutAll: '  paquets : '.
     packages == #all ifTrue: [s nextPutAll: 'tous'] ifFalse: [packages do: [:p | s nextPutAll: p] separatedBy: [s nextPutAll: ', ']].
-    s nl; nextPutAll: '  entrée : ' , entry; nextPutAll: ', compilateur : ' , compiler; nl.
+    s nl; nextPutAll: '  entrée : ' , entry.
+    steps isEmpty ifFalse: [s nextPutAll: ', étapes : '. steps do: [:x | s nextPutAll: x] separatedBy: [s space]].
+    s nl.
     ^s contents
   ]
 ]

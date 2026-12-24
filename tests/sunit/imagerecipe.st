@@ -40,11 +40,10 @@ TestCase subclass: ImageRecipeTest [
   ]
   testDefaultsAndStepOrder [
     | r |
-    r := ImageRecipe fromString: '#(#name ''x'' #packages #(''Noyau'') #entry #repl #steps #(#warmUp #absorbLoaded))'.
-    (self expect: r steps) to equal: #(#absorbLoaded #warmUp).
-    (self expect: r compiler) to equal: #smalltalk.
+    r := ImageRecipe fromString: '#(#name ''x'' #packages #(''Noyau'') #entry #repl #steps #(#warmUp #worldTemplate))'.
+    (self expect: r steps) to equal: #(#worldTemplate #warmUp).
     (self expect: r files) to equal: #().
-    (self expect: r worldTemplate) to beFalse
+    (self expect: r heap) to equal: 67108864
   ]
   testUnknownPackageIsAnError [
     | r |
@@ -57,7 +56,7 @@ TestCase subclass: ImageRecipeTest [
       '#(#name ''x'' #name ''y'' #packages #() #entry #repl)' '#(#name ''a b'' #packages #() #entry #repl)'
       '#(#name ''x'' #packages #() #entry #repl #heap 12)' '#(#name ''x'' #packages #() #entry #repl #heap 67108864 #heapMax 16777216)'
       '#(#name ''x'' #packages #(1) #entry #repl)' '#(#name ''x'' #packages #(''a'' ''a'') #entry #repl)'
-      '#(#name ''x'' #packages #() #entry #repl #steps #(#ici))' '#(#name ''x'' #packages #() #entry #repl #worldTemplate 1)'
+      '#(#name ''x'' #packages #() #entry #repl #steps #(#ici))' '#(#name ''x'' #packages #() #entry #repl #compiler #smalltalk)'
       '#(#name #x #packages #() #entry #repl)' '#( #(' 42 'nil') do: [:s |
       (self expect: [ImageRecipe fromString: s]) to raise: ImageRecipeError]
   ]
@@ -70,5 +69,38 @@ TestCase subclass: ImageRecipeTest [
     s := (ImageRecipe named: 'minimale') summary.
     (self expect: (s includesSubstring: 'recette : minimale 1')) to beTrue.
     (self expect: (s includesSubstring: 'Compilateur')) to beTrue
+  ]
+  testBootPlan [
+    | plan |
+    plan := (ImageRecipe named: 'minimale') bootPlan splitLines.
+    (self expect: plan first) to equal: 'heap 16777216'.
+    (self expect: (plan includes: 'step warmUp 0')) to beTrue.
+    (self expect: (plan includes: 'entry script')) to beTrue.
+    (self expect: (plan includes: 'unit 10-object.st')) to beTrue.
+    (self expect: (plan anySatisfy: [:l | l = 'unit 93-desktop.st'])) to beFalse
+  ]
+  testRecipeLineIsReadBack [
+    | r |
+    r := ImageRecipe named: 'serveur'.
+    (self expect: (r recipeLine includes: Character nl)) to beFalse.
+    (self expect: (ImageRecipe fromString: r recipeLine)) to equal: r
+  ]
+  testBootTextIsNoted [
+    | old |
+    old := ImageRecipe current.
+    [ImageRecipe noteBootText: '#(#name ''essai'' #packages #(#all) #entry #repl)'.
+     (self expect: ImageRecipe current name) to equal: 'essai'.
+     ImageRecipe noteBootText: 'pas une recette'.
+     (self expect: ImageRecipe current) to beNil] ensure: [ImageRecipe current: old]
+  ]
+  "la recette de l'image en cours va dans l'en-tête des images préservées (st image info)"
+  testRecipeInPreservedImageHeader [
+    | old r |
+    old := ImageRecipe current.
+    r := ImageRecipe named: 'minimale'.
+    [ImageRecipe current: nil.
+     (self expect: (ImageFile currentHeader at: ImageHeader recipeKey)) to beNil.
+     ImageRecipe current: r.
+     (self expect: (ImageFile currentHeader at: ImageHeader recipeKey)) to equal: r recipeLine] ensure: [ImageRecipe current: old]
   ]
 ]

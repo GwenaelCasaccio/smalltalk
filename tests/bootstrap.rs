@@ -191,12 +191,115 @@ fn a_reduced_kernel_from_a_package_boots() {
     let prog = dir.join("p.st");
     std::fs::write(
         &prog,
-        "Eval [ (3 + 4) printNl. #(3 1 2) asSortedCollection asArray printNl. (Smalltalk includesKey: #Desktop) printNl ]\n",
+        "Eval [ (3 + 4) printNl. #(3 1 2) asSortedCollection asArray printNl. (Smalltalk at: #Desktop ifAbsent: [nil]) notNil printNl ]\n",
     )
     .unwrap();
     let out = st(&["--kernel".as_ref(), kernel.as_os_str(), prog.as_os_str()]);
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(out.status.success(), "{text}\n{}", String::from_utf8_lossy(&out.stderr));
     assert_eq!(text, "7\n(1 2 3 )\nfalse\n");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Recettes d'image (épique #203, étape 2) : chaque recette livrée démarre son image (une par
+/// recette, gardée dans `ST_IMAGE_DIR`) et la garde (`ImageRecipe current`) ; bureau est l'image
+/// d'aujourd'hui (même fichier que sans recette) ; une recette refusée est une erreur d'usage.
+#[test]
+fn shipped_recipes_boot_their_images() {
+    let dir = temp_dir("recipes");
+    let images = dir.join("images");
+    let prog = dir.join("p.st");
+    std::fs::write(
+        &prog,
+        "Eval [ (3 + 4) printNl. ImageRecipe current name displayNl.
+  ((Smalltalk at: #Desktop ifAbsent: [nil]) notNil) printNl.
+  ((Smalltalk at: #ObjectDB ifAbsent: [nil]) notNil) printNl.
+  ((Smalltalk at: #NodeRegistry ifAbsent: [nil]) notNil) printNl ]\n",
+    )
+    .unwrap();
+    let st = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_st"))
+            .arg("--no-extensions")
+            .args(args)
+            .arg(&prog)
+            .current_dir(&dir)
+            .env("HOME", &dir)
+            .env("ST_IMAGE_DIR", &images)
+            .output()
+            .unwrap()
+    };
+    let imgs = || {
+        std::fs::read_dir(&images)
+            .unwrap()
+            .filter(|e| e.as_ref().unwrap().path().extension().is_some_and(|x| x == "img"))
+            .count()
+    };
+    for (args, expected) in [
+        (&[][..], "7\nbureau\ntrue\ntrue\ntrue\n"),
+        (&["--recipe", "bureau"][..], "7\nbureau\ntrue\ntrue\ntrue\n"),
+    ] {
+        let out = st(args);
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{args:?} {text}\n{}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(text, expected, "{args:?}");
+    }
+    assert_eq!(imgs(), 1, "bureau : l'image d'aujourd'hui");
+    for (name, expected) in [
+        ("minimale", "7\nminimale\nfalse\nfalse\nfalse\n"),
+        ("serveur", "7\nserveur\nfalse\ntrue\ntrue\n"),
+    ] {
+        for _ in 0..2 {
+            let out = st(&["--recipe", name]);
+            let text = String::from_utf8_lossy(&out.stdout);
+            assert!(out.status.success(), "{name} {text}\n{}", String::from_utf8_lossy(&out.stderr));
+            assert_eq!(text, expected, "{name}");
+        }
+    }
+    assert_eq!(imgs(), 3, "une image par recette");
+    // recette d'un fichier, avec un fichier chargé après le noyau
+    std::fs::write(
+        dir.join("extra.st"),
+        "Object subclass: RecipeExtra [ RecipeExtra class >> answer [ ^42 ] ]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("essai.st"),
+        "#(#name 'essai' #packages #('Compilateur') #files #('extra.st') #heap 16777216 #heapMax 268435456 #entry #script)\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("q.st"),
+        "Eval [ RecipeExtra answer printNl. ImageRecipe current name displayNl ]\n",
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_st"))
+        .args(["--no-extensions", "--recipe"])
+        .arg(dir.join("essai.st"))
+        .arg(dir.join("q.st"))
+        .current_dir(&dir)
+        .env("HOME", &dir)
+        .env("ST_IMAGE_DIR", &images)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{text}\n{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(text, "42\nessai\n");
+    // recette refusée : erreur, rien de démarré
+    std::fs::write(dir.join("bad.st"), "Smalltalk at: #X put: 1\n").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_st"))
+        .args(["--no-extensions", "--recipe"])
+        .arg(dir.join("bad.st"))
+        .arg(&prog)
+        .current_dir(&dir)
+        .env("HOME", &dir)
+        .env("ST_IMAGE_DIR", &images)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("recipe: un tableau littéral attendu"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }

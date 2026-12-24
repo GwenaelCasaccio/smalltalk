@@ -96,6 +96,8 @@ Object subclass: ImageHeader [
   ImageHeader class >> kernelKey [ ^'kernel' ]
   ImageHeader class >> platformKey [ ^'platform' ]
   ImageHeader class >> heapKey [ ^'heap' ]
+  "recette de l'image (ImageRecipe recipeLine), si elle en a une (épique #203)"
+  ImageHeader class >> recipeKey [ ^'recipe' ]
   ImageHeader class >> new [ ^self basicNew setFields: OrderedCollection new ]
   setFields: aCollection [ fields := aCollection ]
   "champs dans l'ordre du fichier (Associations clé → valeur, des chaînes d'octets)"
@@ -343,6 +345,7 @@ Object subclass: ImageFile [
     h at: ImageHeader contractKey put: c version printString.
     h at: ImageHeader platformKey put: Platform current name asString.
     h at: ImageHeader contractTextKey put: c text.
+    ImageRecipe current isNil ifFalse: [h at: ImageHeader recipeKey put: ImageRecipe current recipeLine].
     ^h
   ]
   "--- fichiers : seulement par le service des fichiers du processus (Fs)"
@@ -489,4 +492,4 @@ Object subclass: ImageFile [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Association Character Dictionary Error Fs ImageWords Integer LispEnvironment Object
-  OrderedCollection Platform Sha256 String WriteStream"
+  ImageRecipe OrderedCollection Platform Sha256 String WriteStream"

@@ -109,3 +109,27 @@ L'objet du noyau était tout ou rien (étape 0) : `st --kernel DIR` chargeait to
 Mesure : la clôture du paquet Compilateur (Compilateur, Langages, Noyau) compte 47 unités sur 235, et démarre en 2,15 s.
 
 Test : `tests/bootstrap.rs`, `a_reduced_kernel_from_a_package_boots`. Le système donne la liste des unités du paquet Compilateur et de ses requis (`KernelPackages`), le test les copie dans un répertoire, puis `st --kernel` y exécute un programme (arithmétique, collections, et `Desktop` absent). Le paquet Noyau seul se charge, mais ne peut pas compiler un fichier (« no Smalltalk compiler in this kernel ») : pour exécuter du code, une recette doit comprendre Compilateur.
+
+## Étape 2 : recettes d'image (#206)
+
+- **`ImageRecipe`** (`st/kernel/82-unitsrecipe.st`) : un tableau littéral de paires clé valeur, lu par le parser sans rien exécuter, avec des clés connues et des valeurs bornées ; sinon `ImageRecipeError`. Les clés : `name`, `version`, `description`, `author`, `packages` (noms de paquets, ou `#(#all)`), `files` (chargés après le noyau, relatifs à la recette), `heap`, `heapMax`, `jitThreshold`, `optThreshold`, `steps` et `entry` (`#repl`, `#desktop`, `#script`, `#service`).
+  - `steps` réunit les étapes facultatives `#recompileKernel`, `#worldTemplate` et `#warmUp`, toujours remises dans l'ordre du démarrage. Les sources sont toujours notées dans les classes (`absorbLoaded`) : ce n'est pas une étape.
+  - Le choix du compilateur annoncé par l'issue n'a plus lieu d'être : il n'y a plus de compilateur Lisp. La clé du modèle des conteneurs est devenue l'étape `#worldTemplate`.
+  - L'écriture canonique (`recipeString`, `recipeLine` sur une ligne) se relit en une recette égale.
+- **Trois recettes livrées**, ressources embarquées `recipes/NOM.st` (`st/recipes/`) :
+  - `bureau` : tout le noyau, modèle des conteneurs et caches de l'écran ; c'est l'image d'aujourd'hui ;
+  - `serveur` : Distribution, Base objet, Vats, Réseau et Shell, avec leurs requis (10 paquets), et le modèle des conteneurs ;
+  - `minimale` : Compilateur et ses requis, soit 47 unités, avec un tas de 16 Mo.
+- **`st --recipe NOM|FICHIER`**. La CLI demande d'abord à `st` lui-même, démarré sur l'image d'aujourd'hui, le plan de la recette (`ImageRecipe>>bootPlan` : une ligne par réglage et par unité). La lecture et le calcul des unités restent ainsi en Smalltalk. Ensuite :
+  - le noyau embarqué est réduit aux unités du plan (`kernel-object-only`, comme à l'étape 1b) ;
+  - les réglages et les étapes prennent la place des options ; le point d'entrée décide de ce qui démarre sans fichier ;
+  - les fichiers de la recette passent avant ceux de la ligne de commande.
+- **Une image par recette.** L'empreinte comprend les unités et le texte de la recette, sauf pour `bureau`, dont l'image est le même fichier que sans recette (vérifié par le test).
+- **La recette reste dans l'image.** La CLI passe son texte en dernier élément de démarrage, et `SysRtCli class >> noteRecipe:` le donne à `ImageRecipe noteBootText:` juste avant l'écriture de l'image (`ImageRecipe current`, variable partagée ; plafond `writtenClassVariables` porté à 209). Sans recette, c'est `bureau`. La recette va dans l'en-tête des images préservées (clé `recipe`, `ImageRecipe current recipeLine`), donc dans `st image info` et dans les méta-informations des snapshots (`image.recipe`).
+- **Mesures** : `--recipe minimale` démarre en 0,57 s avec son image, dont ≈ 0,3 s pour le plan, et l'image se construit en 3,0 s ; `serveur` se construit en 3,9 s ; `bureau` démarre en 1,06 s avec le plan, contre 0,23 s sans recette.
+- **Liaisons à nil.** Dans un noyau réduit, une méthode d'un paquet présent peut nommer une classe d'un paquet absent : sa liaison existe, à nil (`Desktop` dans `serveur`, nommé par le shell). La validation par les modèles (étape 4) les signalera.
+
+Tests :
+- `tests/sunit/imagerecipe.st` (14) : lecture, recettes livrées, unités dans l'ordre de chargement, défauts, refus, plan, ligne canonique, recette notée, en-tête ;
+- `tests/bootstrap.rs`, `shipped_recipes_boot_their_images` : les trois recettes démarrent, chacune avec sa propre image (deux lancements chacune) ; `bureau` donne l'image de la commande sans option ; une recette d'un fichier charge ses fichiers ; une recette refusée est une erreur ;
+- fuzz `recipe` : 90 s, 6 037 exécutions, aucun constat.

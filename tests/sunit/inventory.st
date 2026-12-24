@@ -100,7 +100,7 @@ TestCase subclass: InventoryTest [
    nombre de processus, occupation du tas)"
   InventoryTest class >> ceilings [
     ^#(#(#service 16) #(#state 9) #(#serviceMethods 826) #(#stateMethods 18)
-       #(#writtenClassVariables 208) #(#stateClassVariables 20) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
+       #(#writtenClassVariables 209) #(#stateClassVariables 20) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [
     | s |

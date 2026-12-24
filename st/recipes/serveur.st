@@ -4,9 +4,7 @@
   #description 'réseau, vats, base objet, nœuds distribués, sans IHM'
   #author 'st'
   #packages #('Distribution' 'Base objet' 'Vats' 'Réseau' 'Shell')
-  #compiler #smalltalk
   #heap 67108864
   #heapMax 1073741824
-  #worldTemplate false
-  #steps #(#absorbLoaded #recompileKernel)
+  #steps #(#worldTemplate)
   #entry #service)

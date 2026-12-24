@@ -169694,7 +169694,7 @@ locals
  ret 1
 end
 module SysRtCli
-source 16872
+source 17523
 SysModule subclass: SysRtCli [
   "démarrage de la CLI et boucle interactive (90-boot.lisp, 85-repl.lisp), installation des unités du
    Smalltalk système (56-lispmirror.lisp) : objet fermé, étape 10h-5 ; plus d'appel au compilateur
@@ -169920,7 +169920,7 @@ SysModule subclass: SysRtCli [
     opstats := Lisp call: 'boot-int' with: cfg with: 11.
     Lisp at: 'kernel-object-only' put: (Lisp call: 'boot-int' with: cfg with: 12).
     Lisp call: 'stjit-configure!' with: stjit.
-    (self bootImageLoad) = 0 ifTrue: [heapMax > heap ifTrue: [Lisp at: 'gc-heap-initial' put: heap. Lisp call: 'om-init!' with: heapMax] ifFalse: [Lisp call: 'om-init!' with: heap]. tmpl = 0 ifTrue: [Lisp at: 'st-boot-template' put: 0]. (Lisp call: 'st-load-kernel-items!' with: nk) = 0 ifTrue: [Sys trap: 9]. Lisp call: 'st-kernel-loaded!'. amorce = 1 ifTrue: [Lisp call: 'st-send0' with: (Lisp call: 'oop-at' with: (Lisp call: 'global-find' with: 'StCompiler') with: 1) with: (Lisp call: 'st-symbol' with: 'recompileKernel')]. warm = 1 ifTrue: [Lisp call: 'st-send0' with: (Lisp call: 'oop-at' with: (Lisp call: 'global-find' with: 'Platform') with: 1) with: (Lisp call: 'st-symbol' with: 'warmUpBinaryImage')]. self bootImageSave].
+    (self bootImageLoad) = 0 ifTrue: [heapMax > heap ifTrue: [Lisp at: 'gc-heap-initial' put: heap. Lisp call: 'om-init!' with: heapMax] ifFalse: [Lisp call: 'om-init!' with: heap]. tmpl = 0 ifTrue: [Lisp at: 'st-boot-template' put: 0]. (Lisp call: 'st-load-kernel-items!' with: nk) = 0 ifTrue: [Sys trap: 9]. Lisp call: 'st-kernel-loaded!'. amorce = 1 ifTrue: [Lisp call: 'st-send0' with: (Lisp call: 'oop-at' with: (Lisp call: 'global-find' with: 'StCompiler') with: 1) with: (Lisp call: 'st-symbol' with: 'recompileKernel')]. warm = 1 ifTrue: [Lisp call: 'st-send0' with: (Lisp call: 'oop-at' with: (Lisp call: 'global-find' with: 'Platform') with: 1) with: (Lisp call: 'st-symbol' with: 'warmUpBinaryImage')]. self noteRecipe: (1 + (2 * nk)) + nl. self bootImageSave].
     Lisp call: 'stjit-configure!' with: stjit.
     Lisp at: 'st-compiler' put: (after = 1 ifTrue: [1] ifFalse: [0]).
     Lisp call: 'opt-start!' with: opt.
@@ -169932,6 +169932,18 @@ SysModule subclass: SysRtCli [
     mode = 2 ifTrue: [^self stGui].
     mode = 1 ifTrue: [^self stRepl].
     ^0
+  ]
+  "recette de l'image (épique #203) : l'élément de démarrage i (celui qui suit les sources
+   tardives), s'il existe, est son texte ; noté par ImageRecipe avant l'écriture de l'image"
+  SysRtCli class >> noteRecipe: i [
+    | t s c |
+    t := Lisp call: 'boot-item' with: i.
+    t = 0 ifTrue: [^0].
+    (Lisp call: 'global-find' with: 'ImageRecipe') = 0 ifTrue: [^0].
+    s := Lisp call: 'st-string' with: t.
+    c := Lisp call: 'global-find' with: 'ImageRecipe'.
+    Lisp call: 'st-send1' with: (Lisp call: 'oop-at' with: c with: 1) with: (Lisp call: 'st-symbol' with: 'noteBootText:') with: s.
+    ^1
   ]
   SysRtCli class >> bootOpLoad [ <constant> ^58 ]
   SysRtCli class >> bootOpSave [ <constant> ^59 ]
@@ -171650,6 +171662,16 @@ locals cfg heap tmpl mode nk nl after amorce stjit heapMax warm opt opstats i
  label 11
  label 12
  line 226
+ push 1
+ push 2
+ loadLocal 4
+ mul
+ add
+ loadLocal 5
+ add
+ call SysRtCli>>noteRecipe: 1
+ pop
+ line 226
  call boot-image-save! 0
  pop
  label 1
@@ -171747,6 +171769,56 @@ locals cfg heap tmpl mode nk nl after amorce stjit heapMax warm opt opstats i
  label 24
  line 237
  push 0
+ ret 1
+end
+function SysRtCli>>noteRecipe: 1 241 250
+params i
+locals t s c
+ alloc 3
+ line 243
+ loadLocal -1
+ call boot-item 1
+ storeLocal 0
+ line 244
+ loadLocal 0
+ push 0
+ eq
+ jf 1
+ line 244
+ push 0
+ ret 1
+ label 1
+ label 2
+ line 245
+ pushStr 496d616765526563697065
+ call global-find 1
+ push 0
+ eq
+ jf 3
+ line 245
+ push 0
+ ret 1
+ label 3
+ label 4
+ line 246
+ loadLocal 0
+ call st-string 1
+ storeLocal 1
+ line 247
+ pushStr 496d616765526563697065
+ call global-find 1
+ storeLocal 2
+ line 248
+ loadLocal 2
+ push 1
+ call oop-at 2
+ pushStr 6e6f7465426f6f74546578743a
+ call st-symbol 1
+ loadLocal 1
+ call st-send1 3
+ pop
+ line 249
+ push 1
  ret 1
 end
 module SysRtInit

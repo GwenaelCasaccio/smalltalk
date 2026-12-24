@@ -5,9 +5,7 @@
   #description 'tout le noyau : bureau, outils, applications'
   #author 'st'
   #packages #(#all)
-  #compiler #smalltalk
   #heap 67108864
   #heapMax 1073741824
-  #worldTemplate true
-  #steps #(#absorbLoaded #recompileKernel #warmUp)
+  #steps #(#worldTemplate #warmUp)
   #entry #desktop)

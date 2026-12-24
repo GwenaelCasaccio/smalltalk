@@ -4,9 +4,7 @@
   #description 'noyau et compilateur Smalltalk, sans IHM'
   #author 'st'
   #packages #('Compilateur')
-  #compiler #smalltalk
   #heap 16777216
   #heapMax 268435456
-  #worldTemplate false
-  #steps #(#absorbLoaded #recompileKernel)
+  #steps #()
   #entry #script)

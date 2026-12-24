@@ -30421,14 +30421,21 @@ temps aString
 code 05000a010d010a020d12
 end
 endclass
-file 82-unitsrecipe.st 10711 497005413
+file 82-unitsrecipe.st 11935 741442465
 class define ImageRecipeError Error 9 -
 endclass
 class define ImageRecipe Object 11 -
-ivars name version description author packages files compiler heap heapMax jitThreshold optThreshold worldTemplate steps entry
+ivars name version description author packages files heap heapMax jitThreshold optThreshold steps entry
+cvar Current
+cm 0 0 3 0 doit UndefinedObject 0 0
+src -
+lines 0 14
+temps
+code 0111
+end
 method c
 cm 0 0 3 -1000003 maxSource ImageRecipe 1 1
-src at 1001 1021
+src at 1048 1068
 lines 0 1
 temps
 code 04001112
@@ -30436,7 +30443,7 @@ int 65536
 end
 method c
 cm 0 0 3 -1000003 maxText ImageRecipe 1 1
-src at 1126 1143
+src at 1173 1190
 lines 0 1
 temps
 code 04001112
@@ -30444,7 +30451,7 @@ int 1024
 end
 method c
 cm 0 0 3 -1000003 maxItems ImageRecipe 1 1
-src at 1226 1243
+src at 1273 1290
 lines 0 1
 temps
 code 04001112
@@ -30452,41 +30459,38 @@ int 512
 end
 method c
 cm 0 0 3 -1000003 keys ImageRecipe 1 1
-src at 1302 1461
-lines 0 3
+src at 1349 1477
+lines 0 2
 temps
 code 04001112
-array 14
+array 12
 sym name
 sym version
 sym description
 sym author
 sym packages
 sym files
-sym compiler
 sym heap
 sym heapMax
 sym jitThreshold
 sym optThreshold
-sym worldTemplate
 sym steps
 sym entry
 end
 method c
 cm 0 0 3 -1000003 knownSteps ImageRecipe 1 1
-src at 1773 1845
+src at 1843 1901
 lines 0 1
 temps
 code 04001112
-array 4
-sym absorbLoaded
+array 3
 sym recompileKernel
 sym worldTemplate
 sym warmUp
 end
 method c
 cm 0 0 3 -1000003 entries ImageRecipe 1 1
-src at 1968 2015
+src at 2024 2071
 lines 0 1
 temps
 code 04001112
@@ -30497,18 +30501,8 @@ sym script
 sym service
 end
 method c
-cm 0 0 3 -1000003 compilers ImageRecipe 1 1
-src at 2039 2076
-lines 0 1
-temps
-code 04001112
-array 2
-sym smalltalk
-sym runtime
-end
-method c
 cm 0 0 3 -1000003 minHeap ImageRecipe 1 1
-src at 2127 2147
+src at 2122 2142
 lines 0 1
 temps
 code 04001112
@@ -30516,7 +30510,7 @@ int 1048576
 end
 method c
 cm 0 0 3 -1000003 maxHeap ImageRecipe 1 1
-src at 2171 2197
+src at 2166 2192
 lines 0 1
 temps
 code 04001112
@@ -30524,7 +30518,7 @@ int 1099511627776
 end
 method c
 cm 0 0 3 -1000003 shippedNames ImageRecipe 1 1
-src at 2272 2322
+src at 2267 2317
 lines 0 1
 temps
 code 04001112
@@ -30535,7 +30529,7 @@ str 73657276657572
 end
 method c
 cm 1 1 5 0 named: ImageRecipe 1 14
-src at 2346 2663
+src at 2341 2658
 lines 0 3 34 4 54 5 81 6
 temps aName src
 code 000f000005000f0101151000011421000702040305000f04000f05010f060111010d0707040805000f050104090f05010f0a0109010d05010f0b00154f000702040c05000f05010f06011101145000010d0005010f0d011112
@@ -30556,7 +30550,7 @@ sym fromString:
 end
 method c
 cm 1 0 4 0 fromString: ImageRecipe 1 2
-src at 2790 2837
+src at 2785 2832
 lines 0 1
 temps aString
 code 000f000005000f01011112
@@ -30565,10 +30559,10 @@ sym read:
 end
 method i
 cm 1 7 7 0 read: ImageRecipe 0 46
-src at 2841 4184
+src at 2836 4179
 lines 0 3 22 4 54 5 58 6 66 7 77 8 127 9 137 10 148 11 185 12 190 13 203 14 221 15 231 16 280 17 309 18 317 19 351 20 353 21 359 22 383 23
 temps aString tree stmts value seen i - k
-code 05000f0000150c0001141500070104020f030111010d05001c0400001c05000f06001a0703153400070104080f03011101143500010d1709070a170b0f0c0209010d05010f0d000f0e0009020d05010f0d000f0f000f100015770005021c040004111a120615730005020f13000f14001474000314780003157f0001148800070104150f030111010d05020f13000f160009030d05030f170015a70005031c04000f180014a8000315af000114b800070104190f030111010d000f1a000d071b0f1c0009040d041109050d05031c040009060d050505061a1d04155d01050305051c1e0109070d05070f1f0015fe00001c05000f200005070f210114ff0003150601011417010701042205070f23000f24010f030111010d050405070f21011533010701042505070f24010f03011101143401010d050405070f26010d0005070503050504111a27001c1e010f28020d050504291a270009050d14d300010d042a172b0f2c010d060706081a0703157d010701042d0f03011101147e01010d001112
+code 05000f0000150c0001141500070104020f030111010d05001c0400001c05000f06001a0703153400070104080f03011101143500010d1709070a170b0f0c0209010d05010f0d000f0e0009020d05010f0d000f0f000f100015770005021c040004111a120615730005020f13000f14001474000314780003157f0001148800070104150f030111010d05020f13000f160009030d05030f170015a70005031c04000f180014a8000315af000114b800070104190f030111010d000f1a000d071b0f1c0009040d041109050d05031c040009060d050505061a1d04155d01050305051c1e0109070d05070f1f0015fe00001c05000f200005070f210114ff0003150601011417010701042205070f23000f24010f030111010d050405070f21011533010701042505070f24010f03011101143401010d050405070f26010d0005070503050504111a27001c1e010f28020d050504291a270009050d14d300010d042a172b0f2c010d060606071a0703157d010701042d0f03011101147e01010d001112
 sym isString
 global ImageRecipeError
 str 746578746520617474656e6475
@@ -30651,28 +30645,25 @@ sym do:
 str 6865617020706c7573206772616e642071756520686561704d6178
 end
 method i
-cm 0 0 3 0 setDefaults ImageRecipe 0 8
-src at 4187 4453
-lines 0 2 25 3 43 4
+cm 0 0 3 0 setDefaults ImageRecipe 0 7
+src at 4182 4366
+lines 0 2 20 3
 temps
-code 04000a010d04010a020d04020a030d04030a050d04040a060d04050a070d04060a080d010a090d010a0a0d030a0b0d04070a0c0d12
+code 04000a010d04010a020d04020a030d04030a050d04040a060d04050a070d010a080d010a090d04060a0a0d12
 str 31
 str 
 str 
 array 0
-sym smalltalk
 int 67108864
 int 1073741824
-array 2
-sym absorbLoaded
-sym recompileKernel
+array 0
 end
 method i
-cm 2 0 5 0 set:to: ImageRecipe 0 36
-src at 4456 5615
-lines 0 2 25 3 50 4 75 5 100 6 110 7 165 8 180 9 205 10 237 11 262 12 287 13 312 14 337 15 347 16 383 17 394 18 419 19 451 20
+cm 2 0 5 0 set:to: ImageRecipe 0 32
+src at 4369 5276
+lines 0 2 25 3 50 4 75 5 100 6 110 7 165 8 180 9 205 10 230 11 255 12 280 13 305 14 330 15 362 16
 temps k v
-code 050004001a01091517000005010f02010a001101141800010d050004031a01091530000005010f04010a011101143100010d050004051a01091549000005010f04010a021101144a00010d050004061a01091562000005010f04010a031101146300010d050004071a010915b20005010f080015960005011c0900040a1a0b061592000501040a1c0c01040d1a0109149300031497000315a300040d0a04110114a400010d0005010f0e010a04110114b300010d0500040f1a010915cb000005010f0e010a05110114cc00010d050004101a010915eb00000501001c11000f12000f13020a06110114ec00010d050004141a01091504010005010f15010a071101140501010d050004161a0109151d010005010f15010a081101141e01010d050004171a01091536010005010f18010a091101143701010d050004191a0109154f010005010f18010a0a1101145001010d0500041a1a01091588010501021a0109166d010501031a0109146e010215750101147e01071b041c0f1d0111010d05010a0b1101148901010d0500041e1a010915a1010005010f1f010a0c110114a201010d050004201a010915c101000501001c11000f21000f13020a0d110114c201010d071b042205000f23010f1d011112
+code 050004001a01091517000005010f02010a001101141800010d050004031a01091530000005010f04010a011101143100010d050004051a01091549000005010f04010a021101144a00010d050004061a01091562000005010f04010a031101146300010d050004071a010915b20005010f080015960005011c0900040a1a0b061592000501040a1c0c01040d1a0109149300031497000315a300040d0a04110114a400010d0005010f0e010a04110114b300010d0500040f1a010915cb000005010f0e010a05110114cc00010d050004101a010915e4000005010f11010a06110114e500010d050004121a010915fd000005010f11010a07110114fe00010d050004131a01091516010005010f14010a081101141701010d050004151a0109152f010005010f14010a091101143001010d050004161a01091548010005010f17010a0a1101144901010d050004181a0109156801000501001c19000f1a000f1b020a0b1101146901010d071c041d05000f1e010f1f011112
 sym name
 sym ==
 sym checkName:
@@ -30689,30 +30680,26 @@ sym at:
 sym all
 sym checkTexts:
 sym files
-sym compiler
-sym class
-sym compilers
-sym check:among:
 sym heap
 sym checkHeap:
 sym heapMax
 sym jitThreshold
 sym checkCount:
 sym optThreshold
-sym worldTemplate
-global ImageRecipeError
-str 776f726c6454656d706c617465203a2074727565206f752066616c7365
-sym signal:
 sym steps
 sym checkSteps:
 sym entry
+sym class
 sym entries
+sym check:among:
+global ImageRecipeError
 str 636cc3a920696e636f6e6e7565203a20
 sym ,
+sym signal:
 end
 method i
 cm 1 0 5 0 checkText: ImageRecipe 0 14
-src at 5618 5849
+src at 5279 5510
 lines 0 2 49 3 77 4
 temps v
 code 05000f000015290005000f01000f020015250005001c0300001c04000f05001a060414260003142a000315310001144c0007070408001c04000f05000f09000f0a01040b0f0a010f0c0111010d05000f0d001112
@@ -30733,7 +30720,7 @@ sym asString
 end
 method i
 cm 1 1 4 0 checkName: ImageRecipe 0 10
-src at 5852 6121
+src at 5513 5782
 lines 0 3 9 4 52 5 62 6
 temps v s
 code 0005000f000109010d05010f0100152c0005011c020004031a0404152800050117050f060114290003142d000315340001143d00070704080f090111010d05011112
@@ -30760,7 +30747,7 @@ sym signal:
 end
 method i
 cm 1 1 4 0 checkTexts: ImageRecipe 0 13
-src at 6124 6410
+src at 5785 6071
 lines 0 3 44 4 54 5 87 6
 temps v r
 code 05000f0000151a0005001c0100001c02000f03001a0404141b000315220001142b00070504060f070111010d050017080f090109010d05010f0a001c010005011c01001a0b06154d00011456000705040c0f070111010d05011112
@@ -30787,7 +30774,7 @@ str c3a96cc3a96d656e7420656e20646f75626c65
 end
 method i
 cm 2 0 5 0 check:among: ImageRecipe 0 7
-src at 6413 6578
+src at 6074 6239
 lines 0 2 44 3
 temps v allowed
 code 05000f0000151200050105000f010114130003151a0001142b000702040305010f04000f05010f060111010d05001112
@@ -30801,7 +30788,7 @@ sym signal:
 end
 method i
 cm 1 0 5 0 checkHeap: ImageRecipe 0 8
-src at 6581 6761
+src at 6242 6422
 lines 0 2 38 3 48 4
 temps v
 code 05000f0000151e000500001c01000f0200001c01000f03000f0402141f000315260001142f00070504060f070111010d05001112
@@ -30816,7 +30803,7 @@ sym signal:
 end
 method i
 cm 1 0 5 0 checkCount: ImageRecipe 0 7
-src at 6764 6906
+src at 6425 6567
 lines 0 2 38 3
 temps v
 code 05000f00001514000500040104020f030214150003151c0001142500070404050f060111010d05001112
@@ -30830,7 +30817,7 @@ sym signal:
 end
 method i
 cm 1 1 5 0 checkSteps: ImageRecipe 0 17
-src at 6909 7356
+src at 6570 7017
 lines 0 3 26 4 49 5 82 7 92 8
 temps v known
 code 05000f0000151200050017010f020114130003151a000114300007030404001c05000f06000f07000f08010f090111010d05000f0a001c0b0005001c0b001a0c06154800011451000703040d0f090111010d001c05000f060009010d0501170e0f0f010f10001112
@@ -30869,115 +30856,241 @@ end
 sym select:
 sym asArray
 end
+method c
+cm 0 0 3 -1000003 sharedVariables ImageRecipe 1 1
+src at 7069 7101
+lines 0 1
+temps
+code 04001112
+array 1
+sym Current
+end
+method c
+cm 0 0 3 0 current ImageRecipe 1 1
+src at 7125 7145
+lines 0 1
+temps
+code 07001112
+cvar ImageRecipe Current
+end
+method c
+cm 1 0 3 0 current: ImageRecipe 1 1
+src at 7169 7208
+lines 0 1
+temps aRecipe
+code 05000b000d12
+cvar ImageRecipe Current
+end
+method c
+cm 1 0 5 0 noteBootText: ImageRecipe 1 5
+src at 7401 7517
+lines 0 2 12 3
+temps aString
+code 1700070117020f03020b040d021112
+block
+cm 0 0 4 0 . ImageRecipe 1 1
+src -
+lines 0 2
+temps
+code 000801000f000113
+sym fromString:
+end
+global ImageRecipeError
+block
+cm 1 0 3 0 . ImageRecipe 1 0
+src -
+lines 0 2
+temps e
+code 0113
+end
+sym on:do:
+cvar ImageRecipe Current
+end
+method i
+cm 0 1 5 0 bootPlan ImageRecipe 0 21
+src at 7679 8334
+lines 0 3 13 4 52 5 84 6 116 7 129 8 149 9 157 10 167 11
+temps s
+code 070007010f02000f030109000d05000e04040f05010d0e06060f06010d0e0f07000d0e04080f05010d0e06070f06010d0f07000d06080f09001540000114530005000e040a0f05010d0e06080f06010d0f07000d06090f09001560000114730005000e040b0f05010d0e06090f06010d0f07000d001c0c000f0d00170e0f0f010d05000e04100f05010d0e060b0f05010d0f07000d060517110f0f010d000f120017130f0f010d05000f14001112
+global WriteStream
+global String
+sym new
+sym on:
+str 6865617020
+sym nextPutAll:
+sym print:
+sym nl
+str 686561702d6d617820
+sym isNil
+str 6a697420
+str 6f707420
+sym class
+sym knownSteps
+block
+cm 1 0 6 0 . ImageRecipe 0 8
+src -
+lines 0 7
+temps k
+code 0801000e04000f01010d0e05000f01010d0e0f02000d0e060a05000f0301152600040414280004050f06010d0f070013
+str 7374657020
+sym nextPutAll:
+sym space
+sym includes:
+int 1
+int 0
+sym print:
+sym nl
+end
+sym do:
+str 656e74727920
+block
+cm 1 0 5 0 . ImageRecipe 0 3
+src -
+lines 0 9
+temps f
+code 0801000e04000f01010d0e05000f01010d0f020013
+str 66696c6520
+sym nextPutAll:
+sym nl
+end
+sym unitNames
+block
+cm 1 0 5 0 . ImageRecipe 0 3
+src -
+lines 0 10
+temps u
+code 0801000e04000f01010d0e05000f01010d0f020013
+str 756e697420
+sym nextPutAll:
+sym nl
+end
+sym contents
+end
+method i
+cm 0 0 5 0 recipeLine ImageRecipe 0 7
+src at 8410 8561
+lines 0 1
+temps
+code 000f00000f010017020f0301040417050f06021112
+sym recipeString
+sym splitLines
+block
+cm 1 0 3 0 . ImageRecipe 0 1
+src -
+lines 0 1
+temps l
+code 05000f000013
+sym trimSeparators
+end
+sym collect:
+str 
+block
+cm 2 0 4 0 . ImageRecipe 0 3
+src -
+lines 0 1
+temps a l
+code 05000f0000150d000501141900050004010f020105010f020113
+sym isEmpty
+str 20
+sym ,
+end
+sym inject:into:
+end
 method i
 cm 0 0 3 -2 name ImageRecipe 0 0
-src at 7360 7374
+src at 8565 8579
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -3 version ImageRecipe 0 0
-src at 7377 7397
+src at 8582 8602
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 3 -4 description ImageRecipe 0 0
-src at 7400 7428
+src at 8605 8633
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 0 0 3 -5 author ImageRecipe 0 0
-src at 7431 7449
+src at 8636 8654
 lines 0 1
 temps
 code 06031112
 end
 method i
 cm 0 0 3 -6 packages ImageRecipe 0 0
-src at 7482 7504
+src at 8687 8709
 lines 0 1
 temps
 code 06041112
 end
 method i
 cm 0 0 3 -7 files ImageRecipe 0 0
-src at 7545 7561
+src at 8750 8766
 lines 0 1
 temps
 code 06051112
 end
 method i
-cm 0 0 3 -8 compiler ImageRecipe 0 0
-src at 7564 7586
+cm 0 0 3 -8 heap ImageRecipe 0 0
+src at 8769 8783
 lines 0 1
 temps
 code 06061112
 end
 method i
-cm 0 0 3 -9 heap ImageRecipe 0 0
-src at 7589 7603
+cm 0 0 3 -9 heapMax ImageRecipe 0 0
+src at 8786 8806
 lines 0 1
 temps
 code 06071112
 end
 method i
-cm 0 0 3 -10 heapMax ImageRecipe 0 0
-src at 7606 7626
+cm 0 0 3 -10 jitThreshold ImageRecipe 0 0
+src at 8809 8839
 lines 0 1
 temps
 code 06081112
 end
 method i
-cm 0 0 3 -11 jitThreshold ImageRecipe 0 0
-src at 7629 7659
+cm 0 0 3 -11 optThreshold ImageRecipe 0 0
+src at 8842 8872
 lines 0 1
 temps
 code 06091112
 end
 method i
-cm 0 0 3 -12 optThreshold ImageRecipe 0 0
-src at 7662 7692
+cm 0 0 3 -12 steps ImageRecipe 0 0
+src at 8875 8891
 lines 0 1
 temps
 code 060a1112
 end
 method i
-cm 0 0 3 -13 worldTemplate ImageRecipe 0 0
-src at 7695 7727
+cm 0 0 3 -13 entry ImageRecipe 0 0
+src at 8894 8910
 lines 0 1
 temps
 code 060b1112
 end
 method i
-cm 0 0 3 -14 steps ImageRecipe 0 0
-src at 7730 7746
-lines 0 1
-temps
-code 060c1112
-end
-method i
-cm 0 0 3 -15 entry ImageRecipe 0 0
-src at 7749 7765
-lines 0 1
-temps
-code 060d1112
-end
-method i
 cm 1 0 4 0 includesStep: ImageRecipe 0 1
-src at 7768 7818
+src at 8913 8963
 lines 0 1
 temps aSymbol
-code 060c05000f00011112
+code 060a05000f00011112
 sym includes:
 end
 method i
 cm 0 0 4 0 unitNames ImageRecipe 0 3
-src at 8155 8210
+src at 9300 9355
 lines 0 1
 temps
 code 0007000f01000f02011112
@@ -30987,7 +31100,7 @@ sym unitNamesIn:
 end
 method i
 cm 1 2 4 0 unitNamesIn: ImageRecipe 0 11
-src at 8213 8638
+src at 9358 9783
 lines 0 3 11 4 30 5 38 6 40 9 46 10
 temps ps wanted order
 code 07000f01000f020009020d060404031a0409151c0005021101141d00010d07050f060009010d060417070f08010d050217090f0a011112
@@ -31038,7 +31151,7 @@ sym select:
 end
 method i
 cm 1 1 4 0 packageNamesIn: ImageRecipe 0 12
-src at 8680 9091
+src at 9825 10236
 lines 0 3 27 4 35 5 37 8 43 9
 temps ps r
 code 060404001a010915190005000f020017030f04011101141a00010d07050f060009010d060417070f08010d05000f020017090f0a01170b0f04011112
@@ -31102,7 +31215,7 @@ end
 end
 method i
 cm 0 1 4 0 recipeString ImageRecipe 0 13
-src at 9198 9546
+src at 10343 10691
 lines 0 3 13 4 21 5 28 10 34 11 42 12
 temps s
 code 070007010f02000f030109000d050004040f05010d001c06000f070017080f09010d0500040a0f0b010d05000f0c001112
@@ -31138,7 +31251,7 @@ sym contents
 end
 method i
 cm 2 0 5 0 write:on: ImageRecipe 0 15
-src at 9549 9880
+src at 10694 11025
 lines 0 2 24 3 49 4 74 5 82 6 90 7 100 8 114 9
 temps v s
 code 050004001a0109151600050104020f03011101141700010d05000f0400152f00050105000f05000f03011101143000010d05000f0600154800050105000f05000f03011101144900010d05000f0700157000050104080f03010d05001709170a0f0b020d0501040c0f0d011101147100010d050105000f0e010d12
@@ -31174,7 +31287,7 @@ sym print:
 end
 method i
 cm 1 0 4 0 = ImageRecipe 0 4
-src at 9883 9967
+src at 11028 11112
 lines 0 1
 temps other
 code 05001c0000001c00001a0109151e0005000f0200000f02001a0306141f00031112
@@ -31185,7 +31298,7 @@ sym =
 end
 method i
 cm 0 0 3 0 hash ImageRecipe 0 2
-src at 9970 10002
+src at 11115 11147
 lines 0 1
 temps
 code 000f00000f01001112
@@ -31194,7 +31307,7 @@ sym hash
 end
 method i
 cm 1 0 5 0 printOn: ImageRecipe 0 3
-src at 10005 10090
+src at 11150 11235
 lines 0 1
 temps aStream
 code 05000e04000f01010d06000f02000f01010d12
@@ -31203,11 +31316,11 @@ sym nextPutAll:
 sym printString
 end
 method i
-cm 0 1 6 0 summary ImageRecipe 0 21
-src at 10123 10592
-lines 0 3 13 4 41 5 71 6 79 7 109 8 144 9
+cm 0 1 6 0 summary ImageRecipe 0 23
+src at 11268 11816
+lines 0 3 13 4 41 5 71 6 79 7 109 8 127 9 157 10 163 11
 temps s
-code 070007010f02000f030109000d05000e040406000f050104060f050106010f05010f07010d0f08000d06020f09001535000114460005000e040a06020f05010f07010d0f08000d0500040b0f07010d0604040c1a0d091563000500040e0f0701146c000604170f17100f11020d05000e0f08000d0e0412060d0f05010f07010d0e041306060f05010f07010d0f08000d05000f14001112
+code 070007010f02000f030109000d05000e040406000f050104060f050106010f05010f07010d0f08000d06020f09001535000114460005000e040a06020f05010f07010d0f08000d0500040b0f07010d0604040c1a0d091563000500040e0f0701146c000604170f17100f11020d05000e0f08000d0412060b0f05010f07010d060a0f0900158b0001149c00050004130f07010d060a171417150f11020d05000f08000d05000f16001112
 global WriteStream
 global String
 sym new
@@ -31242,7 +31355,23 @@ sym nextPutAll:
 end
 sym do:separatedBy:
 str 2020656e7472c3a965203a20
-str 2c20636f6d70696c6174657572203a20
+str 2c20c3a97461706573203a20
+block
+cm 1 0 4 0 . ImageRecipe 0 1
+src -
+lines 0 9
+temps x
+code 08010005000f000113
+sym nextPutAll:
+end
+block
+cm 0 0 3 0 . ImageRecipe 0 1
+src -
+lines 0 9
+temps
+code 0801000f000013
+sym space
+end
 sym contents
 end
 endclass
@@ -88366,7 +88495,7 @@ sym ui.items.other
 str 7b636f756e747d206974656d73
 str 7b636f756e747d20c3a96cc3a96d656e7473
 end
-file 88-image.st 22575 824157670
+file 88-image.st 22821 267455776
 class define ImageFormatError Error 18 -
 endclass
 class define ImageContract Object 20 -
@@ -88826,8 +88955,16 @@ code 04001112
 str 68656170
 end
 method c
+cm 0 0 3 -1000003 recipeKey ImageHeader 1 1
+src at 5327 5350
+lines 0 1
+temps
+code 04001112
+str 726563697065
+end
+method c
 cm 0 0 4 0 new ImageHeader 1 4
-src at 5246 5301
+src at 5374 5429
 lines 0 1
 temps
 code 000f000007010f02000f03011112
@@ -88838,21 +88975,21 @@ sym setFields:
 end
 method i
 cm 1 0 3 -1000 setFields: ImageHeader 0 0
-src at 5304 5352
+src at 5432 5480
 lines 0 1
 temps aCollection
 code 05000a000d12
 end
 method i
 cm 0 0 3 -2 fields ImageHeader 0 0
-src at 5444 5462
+src at 5572 5590
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 4 0 keys ImageHeader 0 2
-src at 5465 5503
+src at 5593 5631
 lines 0 1
 temps
 code 060017000f01011112
@@ -88868,7 +89005,7 @@ sym collect:
 end
 method i
 cm 1 0 5 0 at: ImageHeader 0 2
-src at 5506 5549
+src at 5634 5677
 lines 0 1
 temps aKey
 code 00050017000f01021112
@@ -88883,7 +89020,7 @@ sym at:ifAbsent:
 end
 method i
 cm 2 0 5 0 at:ifAbsent: ImageHeader 0 4
-src at 5552 5649
+src at 5680 5777
 lines 0 1
 temps aKey aBlock
 code 0600170017010f02020f03001112
@@ -88909,7 +89046,7 @@ sym value
 end
 method i
 cm 2 1 6 0 at:put: ImageHeader 0 8
-src at 5652 5863
+src at 5780 5991
 lines 0 3 12 4 45 5
 temps aKey aString a
 code 0600170017010f020209020d05020f030015250006000704050005010f05020f0601142c00050205010f07010d05011112
@@ -88938,7 +89075,7 @@ sym value:
 end
 method i
 cm 1 0 5 0 includesKey: ImageHeader 0 4
-src at 5866 5946
+src at 5994 6074
 lines 0 1
 temps aKey
 code 0600170017010f02020f03001112
@@ -88963,7 +89100,7 @@ sym notNil
 end
 method i
 cm 0 0 4 0 kind ImageHeader 0 3
-src at 5949 5987
+src at 6077 6115
 lines 0 1
 temps
 code 0007000f01001c02011112
@@ -88973,7 +89110,7 @@ sym at:
 end
 method i
 cm 0 0 4 0 isPreserved ImageHeader 0 3
-src at 5990 6030
+src at 6118 6158
 lines 0 1
 temps
 code 000f000004011a02061112
@@ -88983,7 +89120,7 @@ sym =
 end
 method i
 cm 0 0 4 0 formatVersion ImageHeader 0 3
-src at 6033 6089
+src at 6161 6217
 lines 0 1
 temps
 code 0007000f01000f02011112
@@ -88993,7 +89130,7 @@ sym integerAt:
 end
 method i
 cm 0 0 4 0 contractVersion ImageHeader 0 3
-src at 6092 6152
+src at 6220 6280
 lines 0 1
 temps
 code 0007000f01000f02011112
@@ -89003,7 +89140,7 @@ sym integerAt:
 end
 method i
 cm 1 1 5 0 integerAt: ImageHeader 0 8
-src at 6155 6266
+src at 6283 6394
 lines 0 1
 temps aKey v
 code 0005001c000109010d05010f010015180004021101141900010d0703050104040f050217060f07011112
@@ -89025,7 +89162,7 @@ sym ifNil:
 end
 method i
 cm 0 1 4 0 contract ImageHeader 0 6
-src at 6349 6470
+src at 6477 6598
 lines 0 1
 temps t
 code 0007000f01001c020109000d05000f030015180001141f00070405000f05011112
@@ -89038,7 +89175,7 @@ sym fromText:
 end
 method i
 cm 1 0 5 0 putOn: ImageHeader 0 5
-src at 6473 6673
+src at 6601 6801
 lines 0 2 13 3 15 5
 temps s
 code 070006001c010005000f02020d060017030f04010d12
@@ -89063,7 +89200,7 @@ sym do:
 end
 method i
 cm 1 0 5 0 printOn: ImageHeader 0 7
-src at 6676 6925
+src at 6804 7053
 lines 0 2 8 3 18 4
 temps aStream
 code 050004000f01010d0600170217030f04020d050004050f06010d12
@@ -89097,11 +89234,11 @@ char 41
 sym nextPut:
 end
 endclass
-class define ImageBytes Object 134 -
+class define ImageBytes Object 136 -
 ivars bytes pos limit
 method c
 cm 1 0 6 0 on: ImageBytes 1 4
-src at 7096 7164
+src at 7224 7292
 lines 0 1
 temps aString
 code 000f00000500040105001c02000f03031112
@@ -89112,7 +89249,7 @@ sym setBytes:from:to:
 end
 method c
 cm 2 0 6 0 u16:on: ImageBytes 1 2
-src at 7187 7231
+src at 7315 7359
 lines 0 1
 temps n s
 code 000500040005010f01030d12
@@ -89121,7 +89258,7 @@ sym uint:bytes:on:
 end
 method c
 cm 2 0 6 0 u32:on: ImageBytes 1 2
-src at 7254 7298
+src at 7382 7426
 lines 0 1
 temps n s
 code 000500040005010f01030d12
@@ -89130,7 +89267,7 @@ sym uint:bytes:on:
 end
 method c
 cm 2 0 6 0 u64:on: ImageBytes 1 2
-src at 7321 7365
+src at 7449 7493
 lines 0 1
 temps n s
 code 000500040005010f01030d12
@@ -89139,7 +89276,7 @@ sym uint:bytes:on:
 end
 method c
 cm 3 1 4 0 uint:bytes:on: ImageBytes 1 2
-src at 7388 7513
+src at 7516 7641
 lines 0 3 5 4
 temps n k s v
 code 050009030d050117000f01010d12
@@ -89160,21 +89297,21 @@ sym timesRepeat:
 end
 method i
 cm 3 0 3 0 setBytes:from:to: ImageBytes 0 0
-src at 7516 7602
+src at 7644 7730
 lines 0 1
 temps aString start end
 code 05000a000d05010a010d05020a020d12
 end
 method i
 cm 0 0 3 -3 position ImageBytes 0 0
-src at 7605 7622
+src at 7733 7750
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 4 0 remaining ImageBytes 0 3
-src at 7625 7655
+src at 7753 7783
 lines 0 1
 temps
 code 060206011a000104011a02001112
@@ -89184,7 +89321,7 @@ sym +
 end
 method i
 cm 0 0 4 0 atEnd ImageBytes 0 1
-src at 7658 7680
+src at 7786 7808
 lines 0 1
 temps
 code 060106021a00031112
@@ -89192,7 +89329,7 @@ sym >
 end
 method i
 cm 0 0 4 0 truncated ImageBytes 0 4
-src at 7683 7745
+src at 7811 7873
 lines 0 1
 temps
 code 07000f010004020f03011112
@@ -89203,7 +89340,7 @@ sym signal:
 end
 method i
 cm 1 4 6 0 uint: ImageBytes 0 12
-src at 7748 7953
+src at 7876 8081
 lines 0 3 23 4 38 5 111 6 121 7
 temps k v m i
 code 000f000005001a0102151500000f02001101141600010d040309010d040409020d040309030d050004041a050109040d050305041a0604156d0005010600060105031a07001c08010f090005021a0a081a070009010d0502040b1a0a0809020d050304041a070009030d143000010d060105001a07000a010d05011112
@@ -89222,7 +89359,7 @@ int 256
 end
 method i
 cm 0 0 4 0 u16 ImageBytes 0 2
-src at 7956 7977
+src at 8084 8105
 lines 0 1
 temps
 code 0004000f01011112
@@ -89231,7 +89368,7 @@ sym uint:
 end
 method i
 cm 0 0 4 0 u32 ImageBytes 0 2
-src at 7980 8001
+src at 8108 8129
 lines 0 1
 temps
 code 0004000f01011112
@@ -89240,7 +89377,7 @@ sym uint:
 end
 method i
 cm 0 0 4 0 u64 ImageBytes 0 2
-src at 8004 8025
+src at 8132 8153
 lines 0 1
 temps
 code 0004000f01011112
@@ -89249,7 +89386,7 @@ sym uint:
 end
 method i
 cm 1 1 6 0 next: ImageBytes 0 9
-src at 8069 8229
+src at 8197 8357
 lines 0 3 37 4 59 5 69 6
 temps n r
 code 050004001a01021616000500000f02001a030314170002152300000f04001101142400010d06000601060105001a050004061a07010f080209010d060105001a05000a010d05011112
@@ -89265,7 +89402,7 @@ sym copyFrom:to:
 end
 method i
 cm 0 3 5 0 header ImageBytes 0 13
-src at 8353 8644
+src at 8481 8772
 lines 0 3 7 4 35 5 43 6 45 8 51 9
 temps n f k
 code 000f000009000d0500000f010004021c03011a0403152100000f05001101142200010d07060f070009010d050017080f09010d070a0f0b0005010f0c011112
@@ -89296,10 +89433,10 @@ sym basicNew
 sym setFields:
 end
 endclass
-class define ImageSource Object 185 -
+class define ImageSource Object 187 -
 method i
 cm 0 0 3 0 size ImageSource 0 1
-src at 8871 8908
+src at 8999 9036
 lines 0 1
 temps
 code 000f00001112
@@ -89307,7 +89444,7 @@ sym subclassResponsibility
 end
 method i
 cm 2 0 3 0 bytesAt:size: ImageSource 0 1
-src at 8977 9030
+src at 9105 9158
 lines 0 1
 temps pos n
 code 000f00001112
@@ -89315,7 +89452,7 @@ sym subclassResponsibility
 end
 method i
 cm 1 0 6 0 wordAt: ImageSource 0 5
-src at 9087 9156
+src at 9215 9284
 lines 0 1
 temps pos
 code 070000050004010f020204030f04021112
@@ -89327,7 +89464,7 @@ sym wordIn:at:
 end
 method i
 cm 2 0 6 0 readerAt:size: ImageSource 0 12
-src at 9197 9384
+src at 9325 9512
 lines 0 2 62 3
 temps pos n
 code 050004001a0102162900050104001a0102162500050005011a0200001c03001a040314260002142a0002153c0007050f060004070f08011101143d00010d070900050005010f0a020f0b011112
@@ -89345,11 +89482,11 @@ sym bytesAt:size:
 sym on:
 end
 endclass
-class define ImageStringSource ImageSource 198 -
+class define ImageStringSource ImageSource 200 -
 ivars bytes
 method c
 cm 1 0 4 0 on: ImageStringSource 1 2
-src at 9471 9514
+src at 9599 9642
 lines 0 1
 temps aString
 code 000f000005000f01011112
@@ -89358,14 +89495,14 @@ sym setBytes:
 end
 method i
 cm 1 0 3 -1000 setBytes: ImageStringSource 0 0
-src at 9517 9555
+src at 9645 9683
 lines 0 1
 temps aString
 code 05000a000d12
 end
 method i
 cm 0 0 3 0 size ImageStringSource 0 1
-src at 9558 9578
+src at 9686 9706
 lines 0 1
 temps
 code 06001c00001112
@@ -89373,7 +89510,7 @@ sym size
 end
 method i
 cm 1 0 6 0 wordAt: ImageStringSource 0 4
-src at 9581 9634
+src at 9709 9762
 lines 0 1
 temps pos
 code 07000600050004011a02000f03021112
@@ -89384,7 +89521,7 @@ sym wordIn:at:
 end
 method i
 cm 2 2 5 0 bytesAt:size: ImageStringSource 0 9
-src at 9637 9785
+src at 9765 9913
 lines 0 3 28 4 47 5
 temps pos n a b
 code 050004000f010109020d050005011a020006001c03000f040109030d050305021a0504152d0004061101142e00010d0600050204071a020005030f08021112
@@ -89399,11 +89536,11 @@ int 1
 sym copyFrom:to:
 end
 endclass
-class define ImageFileSource ImageSource 212 -
+class define ImageFileSource ImageSource 214 -
 ivars path size pages keys
 method c
 cm 0 0 3 -1000003 pageSize ImageFileSource 1 1
-src at 9917 9936
+src at 10045 10064
 lines 0 1
 temps
 code 04001112
@@ -89411,7 +89548,7 @@ int 65536
 end
 method c
 cm 0 0 3 -1000003 maxPages ImageFileSource 1 1
-src at 9964 9980
+src at 10092 10108
 lines 0 1
 temps
 code 04001112
@@ -89419,7 +89556,7 @@ int 64
 end
 method c
 cm 1 0 4 0 on: ImageFileSource 1 2
-src at 10008 10046
+src at 10136 10174
 lines 0 1
 temps aPath
 code 000f000005000f01011112
@@ -89428,7 +89565,7 @@ sym setPath:
 end
 method i
 cm 1 0 4 0 setPath: ImageFileSource 0 7
-src at 10049 10219
+src at 10177 10347
 lines 0 2 18 3
 temps aPath
 code 05000a000d07000f010005000f02010a010d070307040f05000f06010a020d070307040f05000f06010a030d12
@@ -89442,21 +89579,21 @@ sym new:
 end
 method i
 cm 0 0 3 -2 path ImageFileSource 0 0
-src at 10222 10236
+src at 10350 10364
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -3 size ImageFileSource 0 0
-src at 10239 10253
+src at 10367 10381
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 1 1 8 0 page: ImageFileSource 0 13
-src at 10358 10625
+src at 10486 10753
 lines 0 3 18 4 47 5 80 6 90 7
 temps k i
 code 050007000f01001c020104031a040009010d060305011c050105001a0606152d00060205011c05011101142e00010d0602050107070f08000600050007000f09001a0a0807000f09000f0b031c0c020d0603050105001c0c020d060205011c05011112
@@ -89476,7 +89613,7 @@ sym at:put:
 end
 method c
 cm 0 0 3 -1000003 chunkSize ImageFileSource 1 1
-src at 10768 10791
+src at 10896 10919
 lines 0 1
 temps
 code 04001112
@@ -89484,7 +89621,7 @@ int 16777216
 end
 method i
 cm 2 3 8 0 bigBytesAt:size: ImageFileSource 0 18
-src at 10794 11410
+src at 10922 11538
 lines 0 3 34 6 44 7 49 8 64 9 96 10 125 11 162 12 180 13
 temps pos n s p c
 code 050107000f01001a020415200007030f04000600050005010f05031101142100010d070605010f070109020d050009030d0503050005011a08001a090215b20007030f040006000503040a050005011a080005031a0b010f0c010f050309040d05040f0d00157b000502040e050305001a0b010f0f021101147c00010d0502050305001a0b01040e1a0800050305001a0b0105041c10001a08000504040e0f11040d050305041c10001a080009030d143100010d05021112
@@ -89509,7 +89646,7 @@ sym primReplaceFrom:to:with:startingAt:
 end
 method i
 cm 1 3 6 0 wordAt: ImageFileSource 0 14
-src at 11492 11742
+src at 11620 11870
 lines 0 3 10 4 33 5 43 6 58 7
 temps pos off k i
 code 050004001c010109010d050104021a0303151f000005001004011101142000010d050004001c050109020d050204061c010104071a080009030d0709060305031c0a0105021a0b06155500060205031c0a01145b000005020f0c01050104071a08000f0d021112
@@ -89530,7 +89667,7 @@ sym wordIn:at:
 end
 method i
 cm 2 6 7 0 bytesAt:size: ImageFileSource 0 19
-src at 11745 12258
+src at 11873 12386
 lines 0 3 38 4 53 5 73 6 83 7 96 8 109 9 132 10 161 11 176 12
 temps pos n s p end k off take
 code 050107000f01001a02051524000005000501060105001a03010f04010f05021101142500010d0706070705010f08010f090109020d050009030d050005011a0a0006010f040109040d050305041a0b0215ae00050307000f01001c0c0109050d050307000f01001c0d0109060d07000f010005061a0301050405031a03010f040109070d05020005050f0e010506040f1a0a00050605071a0a000f10020f11010d050305071a0a0009030d144900010d05020f12001112
@@ -89555,11 +89692,11 @@ sym nextPutAll:
 sym contents
 end
 endclass
-class define ImageSink Object 279 -
+class define ImageSink Object 281 -
 ivars path out buffer pos digests
 method c
 cm 0 0 3 -1000003 blockSize ImageSink 1 1
-src at 12855 12877
+src at 12983 13005
 lines 0 1
 temps
 code 04001112
@@ -89567,7 +89704,7 @@ int 1048576
 end
 method c
 cm 1 0 4 0 toFile: ImageSink 1 2
-src at 12899 12941
+src at 13027 13069
 lines 0 1
 temps aPath
 code 000f000005000f01011112
@@ -89576,7 +89713,7 @@ sym setPath:
 end
 method c
 cm 0 0 4 0 toString ImageSink 1 2
-src at 12963 12998
+src at 13091 13126
 lines 0 1
 temps
 code 000f0000010f01011112
@@ -89585,7 +89722,7 @@ sym setPath:
 end
 method i
 cm 1 0 5 0 setPath: ImageSink 0 14
-src at 13001 13265
+src at 13129 13393
 lines 0 2 5 3 43 4 56 5 61 6
 temps aPath
 code 05000a000d06000f0000151e000701070204030f04010f05010a01142a0007060f0700060004080f09020d0702070a0f0b000f04010a020d040c0a030d07010702040d0f04010f05010a040d12
@@ -89606,7 +89743,7 @@ int 64
 end
 method i
 cm 1 3 8 0 nextPutAll: ImageSink 0 12
-src at 13268 13588
+src at 13396 13716
 lines 0 3 13 4 23 5 46 6 75 7 95 8
 temps aString n p k
 code 05001c000009010d040109020d050205011a0202157800050105021a030107040f050006031a03010f060109030d0602060304071a0800060305031a08000500050204071a08000f09040d060305031a08000a030d050205031a080009020d060307040f05001a0a06157300000f0b00147400010d140d00010d12
@@ -89625,7 +89762,7 @@ sym flushBlock
 end
 method i
 cm 0 1 5 0 flushBlock ImageSink 0 11
-src at 13591 13881
+src at 13719 14009
 lines 0 3 18 4 48 5 61 6 92 7
 temps b
 code 060304001a0106151000001101141100010d060306021c02001a01061524000602142d000602040306030f040209000d0604070505000f06010f07010d06000f0800154f00060105000f0701145b0007050f0900060005000f0a020d04000a030d12
@@ -89643,7 +89780,7 @@ sym append:with:
 end
 method i
 cm 0 1 5 0 close ImageSink 0 8
-src at 13957 14155
+src at 14085 14283
 lines 0 3 5 4 18 5 46 6 59 7
 temps d
 code 000f00000d070106040f02000f030109000d06000f0400152c00060105000f05010d06010f02001101142d00010d07010f0600060005000f07020d06001112
@@ -89657,11 +89794,11 @@ sym files
 sym append:with:
 end
 endclass
-class define ImageSectionWriter Object 321 -
+class define ImageSectionWriter Object 323 -
 ivars size block
 method c
 cm 2 0 5 0 size:writer: ImageSectionWriter 1 2
-src at 14411 14473
+src at 14539 14601
 lines 0 1
 temps n aBlock
 code 000f0000050005010f01021112
@@ -89670,32 +89807,32 @@ sym setSize:writer:
 end
 method i
 cm 2 0 3 0 setSize:writer: ImageSectionWriter 0 0
-src at 14476 14532
+src at 14604 14660
 lines 0 1
 temps n aBlock
 code 05000a000d05010a010d12
 end
 method i
 cm 0 0 3 -2 size ImageSectionWriter 0 0
-src at 14535 14549
+src at 14663 14677
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 1 0 4 0 writeOn: ImageSectionWriter 0 1
-src at 14552 14589
+src at 14680 14717
 lines 0 1
 temps aSink
 code 060105000f00010d12
 sym value:
 end
 endclass
-class define ImageFile Object 329 -
+class define ImageFile Object 331 -
 ivars header sections source
 method c
 cm 0 0 3 -1000003 magic ImageFile 1 1
-src at 14672 14693
+src at 14800 14821
 lines 0 1
 temps
 code 04001112
@@ -89703,7 +89840,7 @@ str 5354505245535631
 end
 method c
 cm 0 0 3 -1000003 formatVersion ImageFile 1 1
-src at 14715 14735
+src at 14843 14863
 lines 0 1
 temps
 code 04001112
@@ -89711,7 +89848,7 @@ int 1
 end
 method c
 cm 0 0 3 -1000003 extension ImageFile 1 1
-src at 14838 14863
+src at 14966 14991
 lines 0 1
 temps
 code 04001112
@@ -89719,7 +89856,7 @@ str 2e7374696d616765
 end
 method c
 cm 0 0 5 0 new ImageFile 1 5
-src at 14953 15037
+src at 15081 15165
 lines 0 1
 temps
 code 000f0000000f010007020f03000f04021112
@@ -89730,11 +89867,11 @@ sym new
 sym setHeader:sections:
 end
 method c
-cm 0 2 5 0 currentHeader ImageFile 1 18
-src at 15059 15456
-lines 0 3 8 4 16 5 34 6 47 7 66 8 88 9 104 10
+cm 0 2 5 0 currentHeader ImageFile 1 22
+src at 15187 15690
+lines 0 3 8 4 16 5 34 6 47 7 66 8 88 9 104 10 138 11
 temps h c
-code 07000f010009000d07020f030009010d050007000f0400000f05000f06001c07020d050007000f080004091c07020d050007000f0a0005010f0b000f06001c07020d050007000f0c00070d0f03000f0e000f0f001c07020d050007000f100005010f11001c07020d05001112
+code 07000f010009000d07020f030009010d050007000f0400000f05000f06001c07020d050007000f080004091c07020d050007000f0a0005010f0b000f06001c07020d050007000f0c00070d0f03000f0e000f0f001c07020d050007000f100005010f11001c07020d07120f03000f130015770001148900050007000f140007120f03000f15001c07020d05001112
 global ImageHeader
 sym new
 global ImageContract
@@ -89753,10 +89890,14 @@ sym name
 sym asString
 sym contractTextKey
 sym text
+global ImageRecipe
+sym isNil
+sym recipeKey
+sym recipeLine
 end
 method c
 cm 0 0 3 0 files ImageFile 1 1
-src at 15553 15566
+src at 15787 15800
 lines 0 1
 temps
 code 07001112
@@ -89764,42 +89905,42 @@ global Fs
 end
 method i
 cm 2 0 3 0 setHeader:sections: ImageFile 0 0
-src at 15569 15656
+src at 15803 15890
 lines 0 1
 temps aHeader aCollection
 code 05000a000d05010a010d12
 end
 method i
 cm 1 0 3 -1002 setSource: ImageFile 0 0
-src at 15659 15711
+src at 15893 15945
 lines 0 1
 temps anImageSource
 code 05000a020d12
 end
 method i
 cm 0 0 3 -2 header ImageFile 0 0
-src at 15714 15732
+src at 15948 15966
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -4 source ImageFile 0 0
-src at 15818 15836
+src at 16052 16070
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 0 0 3 -3 sections ImageFile 0 0
-src at 16019 16041
+src at 16253 16275
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 4 0 sectionNames ImageFile 0 2
-src at 16044 16092
+src at 16278 16326
 lines 0 1
 temps
 code 060117000f01011112
@@ -89815,7 +89956,7 @@ sym collect:
 end
 method i
 cm 1 0 5 0 includesSection: ImageFile 0 4
-src at 16095 16183
+src at 16329 16417
 lines 0 1
 temps aName
 code 0601170017010f02020f03001112
@@ -89840,7 +89981,7 @@ sym notNil
 end
 method i
 cm 1 1 6 0 section: ImageFile 0 16
-src at 16236 16519
+src at 16470 16753
 lines 0 3 15 4 32 5 67 6
 temps aName v
 code 0601170017010f02020f030009010d05010f0400151e0005011101141f00010d06020f050015410007060f0700040805000f0901040a0f09010f0b011101144200010d06020501040c1c0d010501040e1c0d010f0f021112
@@ -89877,7 +90018,7 @@ sym bytesAt:size:
 end
 method i
 cm 1 0 5 0 extentOf: ImageFile 0 4
-src at 16590 16671
+src at 16824 16905
 lines 0 1
 temps aName
 code 0601170017010f02020f03001112
@@ -89902,7 +90043,7 @@ sym value
 end
 method i
 cm 2 1 6 0 section:put: ImageFile 0 8
-src at 16674 16929
+src at 16908 17163
 lines 0 3 12 4 45 5
 temps aName aStringOrWriter a
 code 0601170017010f020209020d05020f030015250006010704050005010f05020f0601142c00050205010f07010d05011112
@@ -89931,7 +90072,7 @@ sym value:
 end
 method i
 cm 1 1 5 0 writeOn: ImageFile 0 16
-src at 16950 17475
+src at 17184 17709
 lines 0 3 15 4 26 5 34 6 47 7 58 8 60 13 66 14
 temps aSink s
 code 0700070104020f03010f040109010d050107050f06000f07010d060005010f08010d070906011c0a0005010f0b020d050005010f0c000f07010d0601170d0f0e010d05000f0f001112
@@ -89975,7 +90116,7 @@ sym close
 end
 method i
 cm 0 0 4 0 contents ImageFile 0 3
-src at 17520 17566
+src at 17754 17800
 lines 0 1
 temps
 code 0007000f01000f02011112
@@ -89985,7 +90126,7 @@ sym writeOn:
 end
 method i
 cm 0 1 6 0 contentsWithoutDigest ImageFile 0 6
-src at 17631 17713
+src at 17865 17947
 lines 0 1
 temps c
 code 000f000009000d0500040105001c020004031a04010f05021112
@@ -89998,7 +90139,7 @@ sym copyFrom:to:
 end
 method c
 cm 1 4 10 0 digest: ImageFile 1 20
-src at 17759 18060
+src at 17993 18294
 lines 0 3 10 4 25 5 40 6 104 7
 temps aString hex r i
 code 070005000f010109010d070204030f040109020d040509030d040309040d050305041a060415660005020503070707080501050304091a0a0804051a0b01050304091a0a080f0c02040d0f0e02170f0f10010f11011c12020d050304051a130009030d141e00010d05021112
@@ -90035,7 +90176,7 @@ sym +
 end
 method c
 cm 2 2 9 0 digestOf:size: ImageFile 1 16
-src at 18162 18459
+src at 18396 18693
 lines 0 3 15 4 20 5 30 6 62 7 80 8
 temps anImageSource n d p
 code 0700070104020f03010f040109020d040509030d050305011a0602154e000502000500050307070f0800050105031a09010f0a010f0b020f0c010f0d010d050307070f08001a0e0009030d141400010d0005020f0f000f0c011112
@@ -90058,7 +90199,7 @@ sym contents
 end
 method c
 cm 1 0 5 0 fromBytes: ImageFile 1 1
-src at 18497 18558
+src at 18731 18792
 lines 0 1
 temps aString
 code 000500020f00021112
@@ -90066,7 +90207,7 @@ sym fromBytes:checked:
 end
 method c
 cm 2 1 5 0 fromBytes:checked: ImageFile 1 6
-src at 18703 18894
+src at 18937 19128
 lines 0 3 16 4 27 5
 temps aString aBoolean f
 code 00070005000f010105010f020209020d05020f030017040f05010d05021112
@@ -90088,7 +90229,7 @@ sym do:
 end
 method c
 cm 2 8 7 0 fromSource:checked: ImageFile 1 36
-src at 19005 20319
+src at 19239 20553
 lines 0 3 41 4 58 5 71 6 103 7 120 8 131 9 139 10 161 11 179 12 211 13 219 14 221 22 227 23 254 24
 temps aSource aBoolean r h n secs name size pos body
 code 05001c0000040104021a03001a04021625000500040504010f0602000f07001a08071426000215380007090f0a00040b0f0c011101143900010d05001c000004021a0d0109090d050115630000050005090f0e020500050904020f06021a08071464000315760007090f0a00040f0f0c011101147700010d00050005090f100209030d05030f110009080d050005080412050905081a0d010f13010f140209020d05020f150009040d050804121a030009080d0504050905081a0d0104161c17011a180315d10005020f1900110114d200010d071a0f0a0009050d0504171b0f1c010d050805091a1d0615f1000114fd0007090f0a00041e0f0c0111010d000f1f0005030f200005050f21020e05000f22010d0f23001112
@@ -90155,7 +90296,7 @@ sym yourself
 end
 method c
 cm 2 4 6 0 headerIn:limit: ImageFile 1 15
-src at 20477 20850
+src at 20711 21084
 lines 0 3 10 4 22 5 42 6 44 7 52 8
 temps aSource limit want r h b
 code 040005010f010109020d0500040205020f030209050d07040f05000505040605051c07000f080309030d1709070a170b0f0c020d0502040d1a0e0805010f010109020d140a00010d12
@@ -90198,7 +90339,7 @@ sym *
 end
 method c
 cm 1 0 5 0 read: ImageFile 1 3
-src at 20964 21039
+src at 21198 21273
 lines 0 1
 temps aPath
 code 00070005000f0101020f02021112
@@ -90208,7 +90349,7 @@ sym fromSource:checked:
 end
 method c
 cm 1 1 5 0 headerOf: ImageFile 1 15
-src at 21132 21393
+src at 21366 21627
 lines 0 3 10 4 46 5 63 6
 temps aPath src
 code 070005000f010109010d05011c020004031a0402162a000501040504030f0602000f07001a0807142b0002153d0007090f0a00040b0f0c011101143e00010d00050105011c02000f0d020f0e001112
@@ -90230,7 +90371,7 @@ sym value
 end
 method i
 cm 1 0 5 0 writeTo: ImageFile 0 10
-src at 21609 21816
+src at 21843 22050
 lines 0 2 40 3
 temps aPath
 code 07000f010005000f020115260007030f0400040505000f060104070f06010f08011101142700010d000500030f09021112
@@ -90247,7 +90388,7 @@ sym writeTo:replacing:
 end
 method i
 cm 2 1 5 0 writeTo:replacing: ImageFile 0 15
-src at 21923 22226
+src at 22157 22460
 lines 0 3 52 4 62 5 74 6 87 7
 temps aPath aBoolean tmp
 code 05010f000015150007010f020005000f03011416000315320007040f0500040605000f070104080f07010f09011101143300010d0500040a0f070109020d00070b05020f0c010f0d010d07010f0200050205000f0e020d05001112
@@ -90269,7 +90410,7 @@ sym rename:to:
 end
 method i
 cm 1 0 5 0 printOn: ImageFile 0 5
-src at 22229 22315
+src at 22463 22549
 lines 0 1
 temps aStream
 code 05000e04000f01010d000f02000f03000f04010d12
@@ -351303,7 +351444,7 @@ global SysType
 sym word
 end
 endclass
-file 99-xsystemzruntime.st 942828 22949450
+file 99-xsystemzruntime.st 943504 106441533
 class define SysRuntime Object 15 -
 method c
 cm 0 1 5 0 objectText SysRuntime 1 12
@@ -351850,15 +351991,15 @@ str 5379734d6f64756c6520737562636c6173733a2053797352744465627567205b0a2020537973
 end
 method c
 cm 0 0 3 -1000003 cliSource SysRuntime 1 1
-src at 873803 891347
+src at 873803 892023
 lines 0 1
 temps
 code 04001112
-str 5379734d6f64756c6520737562636c6173733a205379735274436c69205b0a20202264c3a96d617272616765206465206c6120434c4920657420626f75636c6520696e746572616374697665202839302d626f6f742e6c6973702c2038352d7265706c2e6c697370292c20696e7374616c6c6174696f6e2064657320756e6974c3a9732064750a202020536d616c6c74616c6b2073797374c3a86d65202835362d6c6973706d6972726f722e6c69737029203a206f626a6574206665726dc3a92c20c3a974617065203130682d35203b20706c7573206427617070656c20617520636f6d70696c61746575720a202020536d616c6c74616c6b20c3a96372697420656e204c697370202873742d6576616c2d6c697370212920646570756973206c27c3a974617065203130692d31220a20205379735274436c6920636c617373203e3e206c6d5362576f72643a206220773a2077205b0a202020203c6c6973703a20276c6d2d73622d776f726421273e0a202020207c2069207c0a2020202069203a3d20302e0a202020205b69203c20385d207768696c65547275653a205b4c6973702063616c6c3a202773622d70757463212720776974683a206220776974683a20282877203e3e3e202838202a2069292920626974416e643a20323535292e2069203a3d2069202b20315d0a20205d0a20205379735274436c6920636c617373203e3e206c6d537973456e763a2078205b0a202020203c6c6973703a20276c6d2d7379732d656e76273e0a202020203c72657475726e733a20274f6f70273e0a202020207c206e66206e67207620692066206720722061207c0a202020206e66203a3d204c6973702063616c6c3a20276f6f702d73697a652720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a207820776974683a2030292e0a202020206e67203a3d204c6973702063616c6c3a20276f6f702d73697a652720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a207820776974683a2031292e0a2020202076203a3d204c6973702063616c6c3a20277665632d6e6577272e0a2020202069203a3d20302e0a2020202066203a3d20302e0a2020202067203a3d20302e0a2020202072203a3d20302e0a2020202061203a3d20302e0a202020205b69203c206e665d207768696c65547275653a205b66203a3d204c6973702063616c6c3a20276c6d2d696e6465782d6e616d65642720776974683a20284c6973702063616c6c3a20276f6f702d637374722720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a207820776974683a20302920776974683a206929292e204c6973702063616c6c3a20277665632d70757368212720776974683a207620776974683a202866203c2030206966547275653a205b2d315d20696646616c73653a205b4d656d6f72792061743a20284c6973702063616c6c3a20276462672d66756e6374696f6e2720776974683a206629202b20385d292e204c6973702063616c6c3a20277665632d70757368212720776974683a207620776974683a202866203c2030206966547275653a205b2d315d20696646616c73653a205b4d656d6f72792061743a20284d656d6f72792061743a20284c6973702063616c6c3a20276462672d66756e6374696f6e2720776974683a206629202b20323429202b20385d292e2069203a3d2069202b20315d2e0a2020202069203a3d20302e0a202020205b69203c206e675d207768696c65547275653a205b67203a3d204c6973702063616c6c3a20276c6d2d676c6f62616c2d696e6465782720776974683a20284c6973702063616c6c3a20276f6f702d637374722720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a207820776974683a20312920776974683a206929292e204c6973702063616c6c3a20277665632d70757368212720776974683a207620776974683a202867203c2030206966547275653a205b2d315d20696646616c73653a205b4d656d6f72792061743a20284c6973702063616c6c3a20277665632d6765742720776974683a20284c6973702061743a20276462672d676c6f62616c73272920776974683a206729202b20385d292e204c6973702063616c6c3a20277665632d70757368212720776974683a207620776974683a202867203c2030206966547275653a205b305d20696646616c73653a205b284d656d6f72792061743a20284c6973702063616c6c3a20277665632d6765742720776974683a20284c6973702061743a20276462672d676c6f62616c73272920776974683a206729202b2031362920626974416e643a20325d292e2069203a3d2069202b20315d2e0a202020204c6973702063616c6c3a202767632d656e73757265212720776974683a2028323536202b202838202a20284d656d6f72792061743a2076202b2038292929202b20282834202a20333229202a20286e66202b206e6729292e0a2020202072203a3d204c6973702063616c6c3a202761727261792d6e65772720776974683a2031312e0a202020204c6973702063616c6c3a20276f6f702d61742d707574212720776974683a207220776974683a203020776974683a20284c6973702063616c6c3a202773742d696e742720776974683a20284c6973702063616c6c3a20276462672d636f64652d73697a652729292e0a202020204c6973702063616c6c3a20276f6f702d61742d707574212720776974683a207220776974683a20313020776974683a20284c6973702063616c6c3a202773742d696e742720776974683a20284d656d6f72792073706172654261736529292e0a202020204c6973702063616c6c3a20276f6f702d61742d707574212720776974683a207220776974683a203120776974683a20284c6973702063616c6c3a202773742d696e742720776974683a20284c6973702063616c6c3a20276d61782720776974683a2028284d656d6f727920737061726542617365292071756f3a20382920776974683a20284d656d6f72792061743a20284c6973702061743a20276462672d676c6f62616c732729202b20382929292e0a202020204c6973702063616c6c3a20276f6f702d61742d707574212720776974683a207220776974683a203220776974683a20284c6973702063616c6c3a202773742d696e742720776974683a2028284d656d6f7279207370617265456e64292071756f3a203829292e0a202020204c6973702063616c6c3a20276f6f702d61742d707574212720776974683a207220776974683a203320776974683a20284c6973702063616c6c3a202773742d696e742720776974683a20284d656d6f72792061743a20284c6973702061743a20276462672d66696c65732729202b203829292e0a202020204c6973702063616c6c3a20276f6f702d61742d707574212720776974683a207220776974683a203420776974683a20284c6973702063616c6c3a202773742d696e742720776974683a20284d656d6f727920686561704261736529292e0a202020204c6973702063616c6c3a20276f6f702d61742d707574212720776974683a207220776974683a203520776974683a20284c6973702063616c6c3a202773742d696e742720776974683a20284d656d6f72792068656170456e6429292e0a2020202069203a3d20302e0a202020205b69203c20345d207768696c65547275653a205b4c6973702063616c6c3a20276f6f702d61742d707574212720776974683a207220776974683a2036202b206920776974683a20284c6973702063616c6c3a202761727261792d6e65772720776974683a202869203c2032206966547275653a205b6e665d20696646616c73653a205b6e675d29292e2069203a3d2069202b20315d2e0a2020202069203a3d20302e0a202020205b69203c206e665d207768696c65547275653a205b4c6973702063616c6c3a20276f6f702d61742d707574212720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a207220776974683a20362920776974683a206920776974683a20284c6973702063616c6c3a202773742d696e742720776974683a20284c6973702063616c6c3a20277665632d6765742720776974683a207620776974683a2032202a206929292e204c6973702063616c6c3a20276f6f702d61742d707574212720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a207220776974683a20372920776974683a206920776974683a20284c6973702063616c6c3a202773742d696e742720776974683a20284c6973702063616c6c3a20277665632d6765742720776974683a207620776974683a202832202a206929202b203129292e2069203a3d2069202b20315d2e0a2020202069203a3d20302e0a202020205b69203c206e675d207768696c65547275653a205b61203a3d202832202a206e6629202b202832202a2069292e204c6973702063616c6c3a20276f6f702d61742d707574212720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a207220776974683a20382920776974683a206920776974683a20284c6973702063616c6c3a202773742d696e742720776974683a20284c6973702063616c6c3a20277665632d6765742720776974683a207620776974683a206129292e204c6973702063616c6c3a20276f6f702d61742d707574212720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a207220776974683a20392920776974683a206920776974683a20284c6973702063616c6c3a202773742d696e742720776974683a20284c6973702063616c6c3a20277665632d6765742720776974683a207620776974683a2061202b203129292e2069203a3d2069202b20315d2e0a202020204c6973702063616c6c3a2027667265652720776974683a20284d656d6f72792061743a2076202b2030292e0a202020204c6973702063616c6c3a2027667265652720776974683a20762e0a202020205e720a20205d0a20205379735274436c6920636c617373203e3e206c6d537973496e7374616c6c3a2078205b0a202020203c6c6973703a20276c6d2d7379732d696e7374616c6c273e0a202020203c72657475726e733a20274f6f70273e0a202020207c20636f6465206e206f726967696e2063656c6c2063656c6c7320696e697420737472732069206b207320702072207061207062207720626c6f62207620666e207c0a20202020636f6465203a3d204c6973702063616c6c3a20276f6f702d61742720776974683a207820776974683a20302e0a202020206e203a3d20284c6973702063616c6c3a20276f6f702d73697a652720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a207820776974683a203029292071756f3a2032342e0a202020206f726967696e203a3d204c6973702063616c6c3a2027696e742d76616c2720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a207820776974683a2035292e0a2020202063656c6c203a3d204c6973702063616c6c3a2027696e742d76616c2720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a207820776974683a2036292e0a2020202063656c6c73203a3d204c6973702063616c6c3a2027696e742d76616c2720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a207820776974683a2037292e0a20202020696e6974203a3d204c6973702063616c6c3a2027696e742d76616c2720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a207820776974683a2038292e0a2020202073747273203a3d204c6973702063616c6c3a20276f6f702d61742720776974683a207820776974683a20332e0a2020202069203a3d20302e0a202020206b203a3d20302e0a2020202073203a3d20302e0a2020202070203a3d20302e0a2020202072203a3d20302e0a202020207061203a3d204c6973702063616c6c3a202773622d6e6577272e0a202020207062203a3d204c6973702063616c6c3a202773622d6e6577272e0a2020202077203a3d204c6973702063616c6c3a202773622d6e6577272e0a20202020626c6f62203a3d20302e0a2020202076203a3d20302e0a20202020284c6973702063616c6c3a20276462672d636f64652d73697a652729207e3d206f726967696e206966547275653a205b5e4c6973702063616c6c3a20276c6d2d7379732d6572726f722720776974683a2027636f6465206368616e6765642073696e63652074686520756e69742077617320636f6d70696c6564275d2e0a20202020284c6973702063616c6c3a20276d61782720776974683a2028284d656d6f727920737061726542617365292071756f3a20382920776974683a20284d656d6f72792061743a20284c6973702061743a20276462672d676c6f62616c732729202b20382929207e3d2063656c6c206966547275653a205b5e4c6973702063616c6c3a20276c6d2d7379732d6572726f722720776974683a2027676c6f62616c73206368616e6765642073696e63652074686520756e69742077617320636f6d70696c6564275d2e0a202020202863656c6c202b2063656c6c7329203e2028284d656d6f7279207370617265456e64292071756f3a203829206966547275653a205b5e4c6973702063616c6c3a20276c6d2d7379732d6572726f722720776974683a20276e6f20737061726520676c6f62616c2063656c6c73206c656674275d2e0a2020202028696e6974203c2030206f723a205b696e6974203e3d206e5d29206966547275653a205b5e4c6973702063616c6c3a20276c6d2d7379732d6572726f722720776974683a202762616420756e697420656e747279275d2e0a202020205b69203c20284c6973702063616c6c3a20276f6f702d73697a652720776974683a2073747273295d207768696c65547275653a205b6b203a3d204c6973702063616c6c3a20276f6f702d61742720776974683a207374727320776974683a20692e2073203a3d204c6973702063616c6c3a20276f6f702d61742720776974683a207374727320776974683a2069202b20312e2028284c6973702063616c6c3a2027696e743f2720776974683a206b29206e6f74206f723a205b28284c6973702063616c6c3a2027696e742d76616c2720776974683a206b29203c203029206f723a205b28284c6973702063616c6c3a2027696e742d76616c2720776974683a206b29203e3d206e29206f723a205b284c6973702063616c6c3a202762797465732d6f626a3f2720776974683a207329206e6f745d5d5d29206966547275653a205b5e4c6973702063616c6c3a20276c6d2d7379732d6572726f722720776974683a202762616420737472696e67275d2e2070203a3d204c6973702063616c6c3a2027786d616c6c6f632720776974683a20284c6973702063616c6c3a20276f6f702d73697a652720776974683a207329202b20312e204d656d6f727920636f7079546f3a20702066726f6d3a2073202b20323420636f756e743a20284c6973702063616c6c3a20276f6f702d73697a652720776974683a2073292e204d656d6f72792061743a202828636f6465202b20323429202b20283234202a20284c6973702063616c6c3a2027696e742d76616c2720776974683a206b292929202b2038207075743a20702e2069203a3d2069202b20325d2e0a2020202072203a3d20537973206f703a2036342070313a20636f6465202b203234206c313a20284c6973702063616c6c3a20276f6f702d73697a652720776974683a20636f6465292070323a2030206c323a20302e0a2020202072207e3d206f726967696e206966547275653a205b5e4c6973702063616c6c3a20276c6d2d7379732d6572726f722720776974683a2027636f64652072656a65637465642062792074686520564d275d2e0a2020202069203a3d20302e0a202020205b69203c20284c6973702063616c6c3a20276f6f702d73697a652720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a207820776974683a203229295d207768696c65547275653a205b4c6973702063616c6c3a202773622d7265736574212720776974683a2070612e204c6973702063616c6c3a20276462672d73622d696e74212720776974683a20706120776974683a20284c6973702063616c6c3a2027696e742d76616c2720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a207820776974683a20322920776974683a206929292e204c6973702063616c6c3a202773622d7265736574212720776974683a2070622e2073656c66206c6d5362576f72643a20706220773a2034342e2073656c66206c6d5362576f72643a20706220773a20284c6973702063616c6c3a2027696e742d76616c2720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a207820776974683a20322920776974683a2069202b203129292e2073656c66206c6d5362576f72643a20706220773a20302e20537973206f703a2036352070313a20284c6973702063616c6c3a202773622d7374722720776974683a20706129206c313a20284c6973702063616c6c3a202773622d6c656e2720776974683a207061292070323a20284c6973702063616c6c3a202773622d7374722720776974683a20706229206c323a20284c6973702063616c6c3a202773622d6c656e2720776974683a207062292e2069203a3d2069202b20325d2e0a2020202069203a3d20302e0a202020205b69203c20284c6973702063616c6c3a20276f6f702d73697a652720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a207820776974683a203429295d207768696c65547275653a205b4c6973702063616c6c3a20276462672d73622d696e74212720776974683a207720776974683a20284c6973702063616c6c3a2027696e742d76616c2720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a207820776974683a20342920776974683a206929292e204c6973702063616c6c3a202773622d70757463212720776974683a207720776974683a2033322e2069203a3d2069202b20315d2e0a2020202073203a3d204c6973702063616c6c3a20276f6f702d61742720776974683a207820776974683a20312e0a2020202072203a3d20537973206f703a2037302070313a2073202b203234206c313a20284c6973702063616c6c3a20276f6f702d73697a652720776974683a2073292070323a20284c6973702063616c6c3a202773622d7374722720776974683a207729206c323a20284c6973702063616c6c3a202773622d6c656e2720776974683a2077292e0a2020202072203c2030206966547275653a205b5e4c6973702063616c6c3a20276c6d2d7379732d6572726f722720776974683a202762616420756e6974206d65746164617461275d2e0a20202020284c6973702061743a20276462672d72656164792729203d2031206966547275653a205b626c6f62203a3d204c6973702063616c6c3a2027786d616c6c6f632720776974683a20284c6973702063616c6c3a20276f6f702d73697a652720776974683a207329202b20312e204d656d6f727920636f7079546f3a20626c6f622066726f6d3a2073202b20323420636f756e743a20284c6973702063616c6c3a20276f6f702d73697a652720776974683a2073292e2073656c66206462674d657267653a20626c6f625d2e0a202020204c6973702063616c6c3a202773622d66726565212720776974683a2070612e0a202020204c6973702063616c6c3a202773622d66726565212720776974683a2070622e0a202020204c6973702063616c6c3a202773622d66726565212720776974683a20772e0a20202020666e203a3d206f726967696e202b20696e69742e0a2020202076203a3d20666e2076616c75652e0a202020204c6973702063616c6c3a202767632d656e73757265212720776974683a20284c6973702063616c6c3a20276c6d2d776f72642d627974657327292e0a202020205e4c6973702063616c6c3a20276c6d2d776f72642720776974683a20760a20205d0a20205379735274436c6920636c617373203e3e206462674d657267653a20626c6f62205b0a202020203c6c6973703a20276462672d6d6572676521273e0a202020204c6973702061743a20276462672d62756627207075743a20626c6f622e0a202020204c6973702061743a20276462672d706f7327207075743a20362e0a202020204c6973702063616c6c3a20276462672d726561642d66696c657321272e0a202020204c6973702063616c6c3a20276462672d726561642d66756e6374696f6e7321272e0a202020204c6973702063616c6c3a20276462672d726561642d6c696e657321272e0a202020204c6973702063616c6c3a20276462672d726561642d676c6f62616c7321272e0a202020204c6973702063616c6c3a20276462672d726561642d7374727563747321272e0a202020205e300a20205d0a20205379735274436c6920636c617373203e3e2073744576616c3a20737263205b0a202020203c6c6973703a202773742d6576616c21273e0a202020202273616e7320636f6d70696c617465757220536d616c6c74616c6b20286e6f79617520717569206e27656e2061207061732c206176616e74206c612066696e206465206c27616d6f72c3a761676529203a20617272c3aa742c20636f6d6d650a20202020206c27617070656c20647520636f6d70696c617465757220536d616c6c74616c6b20c3a96372697420656e204c697370207265746972c3a92028c3a9706971756520233239392c20c3a974617065203130692d3129220a20202020284c6973702061743a202773742d636f6d70696c65722729203d2031206966547275653a205b5e73656c662073744576616c4279536d616c6c74616c6b3a207372635d2e0a2020202053797320747261703a20392e0a202020205e300a20205d0a20205379735274436c6920636c617373203e3e2073744576616c4279536d616c6c74616c6b3a20737263205b0a202020203c6c6973703a202773742d6576616c2d62792d736d616c6c74616c6b21273e0a202020207c2072207c0a202020204c6973702061743a202773742d726573756c7427207075743a20284c6973702061743a202773742d6e696c27292e0a2020202072203a3d204c6973702063616c6c3a202773742d73656e64312720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a20284c6973702063616c6c3a2027676c6f62616c2d66696e642720776974683a202753744c6f61646572272920776974683a20312920776974683a20284c6973702063616c6c3a202773742d73796d626f6c2720776974683a20276576616c756174653a272920776974683a20284c6973702063616c6c3a202773742d737472696e672720776974683a20737263292e0a2020202028284c6973702061743a202773742d61626f72742729203d203020616e643a205b284c6973702063616c6c3a20277074723f2720776974683a20722920616e643a205b28284c6973702063616c6c3a20276f6f702d636c6173732720776974683a207229203d20284c6973702061743a2027636c732d617272617927292920616e643a205b284c6973702063616c6c3a20276f6f702d73697a652720776974683a207229203d20325d5d5d29206966547275653a205b4c6973702061743a202773742d726573756c7427207075743a20284c6973702063616c6c3a20276f6f702d61742720776974683a207220776974683a2031292e20284c6973702063616c6c3a20276f6f702d61742720776974683a207220776974683a203029203d20284c6973702061743a202773742d747275652729206966547275653a205b5e315d2e205e305d2e0a202020205e300a20205d0a20205379735274436c6920636c617373203e3e2073745265706c61794368616e676573205b0a202020203c6c6973703a202773742d7265706c61792d6368616e67657321273e0a202020207c2074657874207c0a2020202073656c662073744576616c3a20274368616e67654c6f6720656e61626c65643a2066616c73652e204368616e67654c6f67207374617274757054657874272e0a20202020284c6973702063616c6c3a202762797465732d6f626a3f2720776974683a20284c6973702061743a202773742d726573756c74272929206966547275653a205b74657874203a3d204c6973702063616c6c3a20276f6f702d637374722720776974683a20284c6973702061743a202773742d726573756c7427292e202873656c662073744576616c3a207465787429203d2030206966547275653a205b4c6973702063616c6c3a202773742d707574732720776974683a2027286a6f75726e616c20646573206368616e67656d656e7473203a206572726575722061752072656368617267656d656e7429272e204c6973702063616c6c3a202773742d707574632720776974683a2031305d5d2e0a202020204c6973702061743a202773742d61626f727427207075743a20302e0a202020205e73656c662073744576616c3a20274368616e67654c6f6720656e61626c65643a20747275652e204576616c486973746f727920656e61626c65643a20747275652e20436c617373486973746f727953746f726520656e61626c65643a2074727565270a20205d0a20205379735274436c6920636c617373203e3e20697342674c696e653a2073205b0a202020203c6c6973703a202762672d6c696e653f273e0a202020207c206e207c0a202020206e203a3d204c6973702063616c6c3a20277374726c656e2720776974683a20732e0a202020205b6e203e203020616e643a205b284d656d6f727920753841743a2073202b20286e202d20312929203d203332206f723a205b284d656d6f727920753841743a2073202b20286e202d20312929203d2031305d5d5d207768696c65547275653a205b6e203a3d206e202d20315d2e0a202020205e6e203e203120616e643a205b28284d656d6f727920753841743a2073202b20286e202d20312929203d2033382920616e643a205b28284d656d6f727920753841743a2073202b20286e202d20322929203d20333829206e6f745d5d0a20205d0a20205379735274436c6920636c617373203e3e2073745265706c205b0a202020203c6c6973703a202773742d7265706c21273e0a202020207c20676f207c0a202020204c6973702061743a20277265706c2d6d6f646527207075743a20312e0a2020202073656c662073745265706c61794368616e6765732e0a2020202073656c662073744576616c3a2027536d616c6c74616c6b20656e61626c65496e74657272757074732e204c6f77537061636557617463686572207374617274272e0a2020202073656c662073744576616c3a20275368656c6c2062616e6e6572272e0a20202020676f203a3d20312e0a202020205b676f20616e643a205b284c6973702061743a202773742d717569742729206e6f745d5d207768696c65547275653a205b4c6973702063616c6c3a202773636865642d72657365742d6d61696e21272e204c6973702061743a202773742d61626f727427207075743a20302e204c6973702061743a202773742d696e74657272757074656427207075743a20302e2073656c662073744576616c3a20275368656c6c2072656164496e707574272e204c6973702063616c6c3a202773742d6972712d756e6d61736b21272e20284c6973702061743a202773742d717569742729206966547275653a205b676f203a3d20305d20696646616c73653a205b28284c6973702061743a202773742d61626f72742729203d203120616e643a205b284c6973702061743a202773742d696e74657272757074656427295d29206966547275653a205b305d20696646616c73653a205b28284c6973702061743a202773742d61626f72742729203d2031206f723a205b284c6973702063616c6c3a202762797465732d6f626a3f2720776974683a20284c6973702061743a202773742d726573756c74272929206e6f745d29206966547275653a205b676f203a3d20305d20696646616c73653a205b4c6973702063616c6c3a2027676c6f62616c2d646566696e65212720776974683a20275f696e2720776974683a20284c6973702061743a202773742d726573756c7427292e204c6973702061743a202773742d61626f727427207075743a20302e204c6973702063616c6c3a202773742d6972712d6b6579212720776974683a2073656c66206374726c434b65792e202873656c6620697342674c696e653a20284c6973702063616c6c3a20276f6f702d637374722720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a20284c6973702063616c6c3a2027676c6f62616c2d66696e642720776974683a20275f696e272920776974683a2031292929206966547275653a205b73656c662073744576616c3a20275368656c6c2072756e496e4261636b67726f756e643a205f696e272e204c6973702061743a20276c6f61642d6f6b27207075743a20325d20696646616c73653a205b4c6973702061743a20276c6f61642d6f6b27207075743a202873656c662073744576616c3a20284c6973702063616c6c3a20276f6f702d637374722720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a20284c6973702063616c6c3a2027676c6f62616c2d66696e642720776974683a20275f696e272920776974683a20312929295d2e204c6973702063616c6c3a202773742d6972712d6b6579212720776974683a20302e204c6973702063616c6c3a202773742d6972712d756e6d61736b21272e20284c6973702061743a202773742d717569742729206966547275653a205b676f203a3d20305d20696646616c73653a205b284c6973702061743a20276c6f61642d6f6b2729203d2032206966547275653a205b4c6973702061743a202773742d61626f727427207075743a20305d20696646616c73653a205b284c6973702061743a20276c6f61642d6f6b2729203d2031206966547275653a205b4c6973702063616c6c3a2027676c6f62616c2d646566696e65212720776974683a20275f2720776974683a20284c6973702061743a202773742d726573756c7427292e204c6973702061743a202773742d61626f727427207075743a20302e2073656c662073744576616c3a20275368656c6c207072696e74526573756c743a205f275d20696646616c73653a205b4c6973702061743a202773742d61626f727427207075743a20302e2073656c662073744576616c3a20275368656c6c206661696c6564275d5d5d5d5d5d5d0a20205d0a20205379735274436c6920636c617373203e3e207374477569205b0a202020203c6c6973703a202773742d67756921273e0a202020204c6973702061743a20277265706c2d6d6f646527207075743a20312e0a2020202073656c662073745265706c61794368616e6765732e0a2020202073656c662073744576616c3a2027536d616c6c74616c6b20656e61626c65496e74657272757074732e204c6f77537061636557617463686572207374617274272e0a202020205e73656c662073744576616c3a20274465736b746f70206f70656e270a20205d0a20202270696c6f746520646573206861726e616973202874657374732f636f6d6d6f6e2f6d6f642e72732c206a75737175652d6cc3a020c3a96372697420656e204c697370203a20c3a974617065203130692d3229203a20c3a96cc3a96d656e742030203d0a202020c2ab206e6b20636f6d70696c6174657572206e20736575696c206763e280a6206f707420766f696520c2bb203b206e6f796175206368617267c3a920646570756973206c276f626a657420286f7520696d6167652072657072697365292c20707569730a20202063686171756520c3a96cc3a96d656e74204c2028746578746520c3a02063686172676572292c20522028626f75636c6520696e74657261637469766529206f752047202862757265617529220a20205379735274436c6920636c617373203e3e20746573744d61696e205b0a202020203c6c6973703a20277374742d6d61696e21273e0a202020207c20636667206e6b206166746572206e2073746a6974206920732063207c0a20202020636667203a3d204c6973702063616c6c3a2027626f6f742d6974656d2720776974683a20302e0a202020206e6b203a3d204c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a20302e0a202020206166746572203a3d204c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a20312e0a202020206e203a3d204c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a20322e0a2020202073746a6974203a3d204c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a20332e0a202020204c6973702063616c6c3a202773746a69742d636f6e666967757265212720776974683a2073746a69742e0a202020202873656c6620626f6f74496d6167654c6f616429203d2030206966547275653a205b0a2020202020204c6973702061743a202767632d686561702d696e697469616c27207075743a2031363737373231362e0a2020202020204c6973702063616c6c3a20276f6d2d696e6974212720776974683a2036373130383836342e0a202020202020284c6973702063616c6c3a202773742d6c6f61642d6b65726e656c2d6974656d73212720776974683a206e6b29203d2030206966547275653a205b53797320747261703a20395d2e0a2020202020204c6973702063616c6c3a202773742d6b65726e656c2d6c6f6164656421272e0a20202020202073656c6620626f6f74496d616765536176655d2e0a202020204c6973702061743a202773742d636f6d70696c657227207075743a2061667465722e0a20202020226c27696d616765206761726465206c6520736575696c206475206368617267656d656e74206475206e6f796175203a2072c3a9676c6167652064752074657374220a202020204c6973702063616c6c3a202773746a69742d636f6e666967757265212720776974683a2073746a69742e0a202020204c6973702061743a202773746a69742d656d697427207075743a20284c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a2038292e0a202020204c6973702063616c6c3a202767632d636f6e666967757265212720776974683a20284c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a20342920776974683a20284c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a20352920776974683a20284c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a2036292e0a202020204c6973702063616c6c3a20276f70742d7374617274212720776974683a20284c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a2037292e0a2020202069203a3d20302e0a202020205b69203c206e5d207768696c65547275653a205b0a20202020202073203a3d204c6973702063616c6c3a2027626f6f742d6974656d2720776974683a202831202b202832202a206e6b2929202b20692e0a20202020202063203a3d204d656d6f727920753841743a20732e0a20202020202063203d203736206966547275653a205b284c6973702063616c6c3a202773742d6c6f6164212720776974683a2073202b203129203d2030206966547275653a205b53797320747261703a20395d5d2e0a20202020202063203d203832206966547275653a205b4c6973702063616c6c3a202773742d7265706c21275d2e0a20202020202063203d203731206966547275653a205b4c6973702063616c6c3a202773742d67756921275d2e0a20202020202069203a3d2069202b20315d2e0a202020205e300a20205d0a20205379735274436c6920636c617373203e3e2070726f66696c655374617274205b0a202020203c6c6973703a202770726f66696c652d737461727421273e0a202020203c6e6f696e6c696e653e0a2020202022726570c3a872652064752070726f66696c65757220287374202d2d70726f66696c6529203a206c6520636f6d707461676520636f6d6d656e636520c3a020736f6e207072656d69657220617070656c203b20756e652076726169650a2020202020666f6e6374696f6e2c20726570c3a972c3a96520c3a020736f6e20656e7472c3a965220a202020205e300a20205d0a20205379735274436c6920636c617373203e3e20626f6f74496d6167654c6f6164205b0a202020203c6c6973703a2027626f6f742d696d6167652d6c6f616421273e0a202020207c2062207c0a2020202062203a3d204c6973702063616c6c3a202773622d6e6577272e0a202020204c6973702063616c6c3a202773622d696e74212720776974683a206220776974683a20284c6973702061743a2027686561702d70747227292e0a202020205e537973206f703a2073656c6620626f6f744f704c6f61642070313a20284c6973702063616c6c3a202773622d7374722720776974683a206229206c313a20284c6973702063616c6c3a202773622d6c656e2720776974683a2062292070323a2030206c323a20300a20205d0a20205379735274436c6920636c617373203e3e20626f6f74496d61676553617665205b0a202020203c6c6973703a2027626f6f742d696d6167652d7361766521273e0a202020207c2062207c0a202020204c6973702063616c6c3a20276f70742d6265666f72652d696d61676521272e0a202020204c6973702063616c6c3a202767632d636f6d7061637421272e0a2020202062203a3d204c6973702063616c6c3a202773622d6e6577272e0a202020204c6973702063616c6c3a202773622d696e74212720776974683a206220776974683a20284c6973702061743a2027686561702d70747227292e0a202020204c6973702063616c6c3a202767632d696d6167652d736b697073212720776974683a20622e0a202020205e537973206f703a2073656c6620626f6f744f70536176652070313a20284c6973702063616c6c3a202773622d7374722720776974683a206229206c313a20284c6973702063616c6c3a202773622d6c656e2720776974683a2062292070323a2030206c323a20300a20205d0a20205379735274436c6920636c617373203e3e207374436c694d61696e205b0a202020203c6c6973703a202773742d636c692d6d61696e21273e0a202020207c20636667206865617020746d706c206d6f6465206e6b206e6c20616674657220616d6f7263652073746a697420686561704d6178207761726d206f7074206f7073746174732069207c0a202020202272c3a9676c61676573203a20756e20656e746965722063686163756e2c2064616e73206c276f72647265206465207372632f62696e2f73742e7273203b206c652031336520286e6f796175202d2d6b65726e656c2920646974207175650a20202020207365756c6573206c657320756e6974c3a97320646f6e6ec3a96573207669656e6e656e74206465206c276f626a6574206475206e6f796175203a20756e206e6f7961752072c3a9647569742028c3a9706971756520233230332c202332303529220a20202020636667203a3d204c6973702063616c6c3a2027626f6f742d6974656d2720776974683a20302e0a2020202068656170203a3d204c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a20302e0a20202020746d706c203a3d204c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a20312e0a202020206d6f6465203a3d204c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a20322e0a202020206e6b203a3d204c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a20332e0a202020206e6c203a3d204c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a20342e0a202020206166746572203a3d204c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a20352e0a20202020616d6f726365203a3d204c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a20362e0a2020202073746a6974203a3d204c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a20372e0a20202020686561704d6178203a3d204c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a20382e0a202020207761726d203a3d204c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a20392e0a202020206f7074203a3d204c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a2031302e0a202020206f707374617473203a3d204c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a2031312e0a202020204c6973702061743a20276b65726e656c2d6f626a6563742d6f6e6c7927207075743a20284c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a203132292e0a202020204c6973702063616c6c3a202773746a69742d636f6e666967757265212720776974683a2073746a69742e0a202020202873656c6620626f6f74496d6167654c6f616429203d2030206966547275653a205b686561704d6178203e2068656170206966547275653a205b4c6973702061743a202767632d686561702d696e697469616c27207075743a20686561702e204c6973702063616c6c3a20276f6d2d696e6974212720776974683a20686561704d61785d20696646616c73653a205b4c6973702063616c6c3a20276f6d2d696e6974212720776974683a20686561705d2e20746d706c203d2030206966547275653a205b4c6973702061743a202773742d626f6f742d74656d706c61746527207075743a20305d2e20284c6973702063616c6c3a202773742d6c6f61642d6b65726e656c2d6974656d73212720776974683a206e6b29203d2030206966547275653a205b53797320747261703a20395d2e204c6973702063616c6c3a202773742d6b65726e656c2d6c6f6164656421272e20616d6f726365203d2031206966547275653a205b4c6973702063616c6c3a202773742d73656e64302720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a20284c6973702063616c6c3a2027676c6f62616c2d66696e642720776974683a20275374436f6d70696c6572272920776974683a20312920776974683a20284c6973702063616c6c3a202773742d73796d626f6c2720776974683a20277265636f6d70696c654b65726e656c27295d2e207761726d203d2031206966547275653a205b4c6973702063616c6c3a202773742d73656e64302720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a20284c6973702063616c6c3a2027676c6f62616c2d66696e642720776974683a2027506c6174666f726d272920776974683a20312920776974683a20284c6973702063616c6c3a202773742d73796d626f6c2720776974683a20277761726d557042696e617279496d61676527295d2e2073656c6620626f6f74496d616765536176655d2e0a202020204c6973702063616c6c3a202773746a69742d636f6e666967757265212720776974683a2073746a69742e0a202020204c6973702061743a202773742d636f6d70696c657227207075743a20286166746572203d2031206966547275653a205b315d20696646616c73653a205b305d292e0a202020204c6973702063616c6c3a20276f70742d7374617274212720776974683a206f70742e0a2020202073656c662070726f66696c6553746172742e0a202020206f707374617473203d2031206966547275653a205b4c6973702063616c6c3a20276f7073742d737461727421275d2e0a2020202069203a3d20302e0a202020205b69203c206e6c5d207768696c65547275653a205b284c6973702063616c6c3a202773742d6c6f6164212720776974683a20284c6973702063616c6c3a2027626f6f742d6974656d2720776974683a202831202b202832202a206e6b2929202b20692929203d2030206966547275653a205b53797320747261703a20395d2e2069203a3d2069202b20315d2e0a202020204c6973702063616c6c3a20276f7073742d7265706f727421272e0a202020206d6f6465203d2032206966547275653a205b5e73656c662073744775695d2e0a202020206d6f6465203d2031206966547275653a205b5e73656c662073745265706c5d2e0a202020205e300a20205d0a20205379735274436c6920636c617373203e3e20626f6f744f704c6f6164205b203c636f6e7374616e743e205e3538205d0a20205379735274436c6920636c617373203e3e20626f6f744f7053617665205b203c636f6e7374616e743e205e3539205d0a20205379735274436c6920636c617373203e3e206374726c434b6579205b203c636f6e7374616e743e205e3637313038393633205d0a5d
+str 5379734d6f64756c6520737562636c6173733a205379735274436c69205b0a20202264c3a96d617272616765206465206c6120434c4920657420626f75636c6520696e746572616374697665202839302d626f6f742e6c6973702c2038352d7265706c2e6c697370292c20696e7374616c6c6174696f6e2064657320756e6974c3a9732064750a202020536d616c6c74616c6b2073797374c3a86d65202835362d6c6973706d6972726f722e6c69737029203a206f626a6574206665726dc3a92c20c3a974617065203130682d35203b20706c7573206427617070656c20617520636f6d70696c61746575720a202020536d616c6c74616c6b20c3a96372697420656e204c697370202873742d6576616c2d6c697370212920646570756973206c27c3a974617065203130692d31220a20205379735274436c6920636c617373203e3e206c6d5362576f72643a206220773a2077205b0a202020203c6c6973703a20276c6d2d73622d776f726421273e0a202020207c2069207c0a2020202069203a3d20302e0a202020205b69203c20385d207768696c65547275653a205b4c6973702063616c6c3a202773622d70757463212720776974683a206220776974683a20282877203e3e3e202838202a2069292920626974416e643a20323535292e2069203a3d2069202b20315d0a20205d0a20205379735274436c6920636c617373203e3e206c6d537973456e763a2078205b0a202020203c6c6973703a20276c6d2d7379732d656e76273e0a202020203c72657475726e733a20274f6f70273e0a202020207c206e66206e67207620692066206720722061207c0a202020206e66203a3d204c6973702063616c6c3a20276f6f702d73697a652720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a207820776974683a2030292e0a202020206e67203a3d204c6973702063616c6c3a20276f6f702d73697a652720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a207820776974683a2031292e0a2020202076203a3d204c6973702063616c6c3a20277665632d6e6577272e0a2020202069203a3d20302e0a2020202066203a3d20302e0a2020202067203a3d20302e0a2020202072203a3d20302e0a2020202061203a3d20302e0a202020205b69203c206e665d207768696c65547275653a205b66203a3d204c6973702063616c6c3a20276c6d2d696e6465782d6e616d65642720776974683a20284c6973702063616c6c3a20276f6f702d637374722720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a207820776974683a20302920776974683a206929292e204c6973702063616c6c3a20277665632d70757368212720776974683a207620776974683a202866203c2030206966547275653a205b2d315d20696646616c73653a205b4d656d6f72792061743a20284c6973702063616c6c3a20276462672d66756e6374696f6e2720776974683a206629202b20385d292e204c6973702063616c6c3a20277665632d70757368212720776974683a207620776974683a202866203c2030206966547275653a205b2d315d20696646616c73653a205b4d656d6f72792061743a20284d656d6f72792061743a20284c6973702063616c6c3a20276462672d66756e6374696f6e2720776974683a206629202b20323429202b20385d292e2069203a3d2069202b20315d2e0a2020202069203a3d20302e0a202020205b69203c206e675d207768696c65547275653a205b67203a3d204c6973702063616c6c3a20276c6d2d676c6f62616c2d696e6465782720776974683a20284c6973702063616c6c3a20276f6f702d637374722720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a207820776974683a20312920776974683a206929292e204c6973702063616c6c3a20277665632d70757368212720776974683a207620776974683a202867203c2030206966547275653a205b2d315d20696646616c73653a205b4d656d6f72792061743a20284c6973702063616c6c3a20277665632d6765742720776974683a20284c6973702061743a20276462672d676c6f62616c73272920776974683a206729202b20385d292e204c6973702063616c6c3a20277665632d70757368212720776974683a207620776974683a202867203c2030206966547275653a205b305d20696646616c73653a205b284d656d6f72792061743a20284c6973702063616c6c3a20277665632d6765742720776974683a20284c6973702061743a20276462672d676c6f62616c73272920776974683a206729202b2031362920626974416e643a20325d292e2069203a3d2069202b20315d2e0a202020204c6973702063616c6c3a202767632d656e73757265212720776974683a2028323536202b202838202a20284d656d6f72792061743a2076202b2038292929202b20282834202a20333229202a20286e66202b206e6729292e0a2020202072203a3d204c6973702063616c6c3a202761727261792d6e65772720776974683a2031312e0a202020204c6973702063616c6c3a20276f6f702d61742d707574212720776974683a207220776974683a203020776974683a20284c6973702063616c6c3a202773742d696e742720776974683a20284c6973702063616c6c3a20276462672d636f64652d73697a652729292e0a202020204c6973702063616c6c3a20276f6f702d61742d707574212720776974683a207220776974683a20313020776974683a20284c6973702063616c6c3a202773742d696e742720776974683a20284d656d6f72792073706172654261736529292e0a202020204c6973702063616c6c3a20276f6f702d61742d707574212720776974683a207220776974683a203120776974683a20284c6973702063616c6c3a202773742d696e742720776974683a20284c6973702063616c6c3a20276d61782720776974683a2028284d656d6f727920737061726542617365292071756f3a20382920776974683a20284d656d6f72792061743a20284c6973702061743a20276462672d676c6f62616c732729202b20382929292e0a202020204c6973702063616c6c3a20276f6f702d61742d707574212720776974683a207220776974683a203220776974683a20284c6973702063616c6c3a202773742d696e742720776974683a2028284d656d6f7279207370617265456e64292071756f3a203829292e0a202020204c6973702063616c6c3a20276f6f702d61742d707574212720776974683a207220776974683a203320776974683a20284c6973702063616c6c3a202773742d696e742720776974683a20284d656d6f72792061743a20284c6973702061743a20276462672d66696c65732729202b203829292e0a202020204c6973702063616c6c3a20276f6f702d61742d707574212720776974683a207220776974683a203420776974683a20284c6973702063616c6c3a202773742d696e742720776974683a20284d656d6f727920686561704261736529292e0a202020204c6973702063616c6c3a20276f6f702d61742d707574212720776974683a207220776974683a203520776974683a20284c6973702063616c6c3a202773742d696e742720776974683a20284d656d6f72792068656170456e6429292e0a2020202069203a3d20302e0a202020205b69203c20345d207768696c65547275653a205b4c6973702063616c6c3a20276f6f702d61742d707574212720776974683a207220776974683a2036202b206920776974683a20284c6973702063616c6c3a202761727261792d6e65772720776974683a202869203c2032206966547275653a205b6e665d20696646616c73653a205b6e675d29292e2069203a3d2069202b20315d2e0a2020202069203a3d20302e0a202020205b69203c206e665d207768696c65547275653a205b4c6973702063616c6c3a20276f6f702d61742d707574212720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a207220776974683a20362920776974683a206920776974683a20284c6973702063616c6c3a202773742d696e742720776974683a20284c6973702063616c6c3a20277665632d6765742720776974683a207620776974683a2032202a206929292e204c6973702063616c6c3a20276f6f702d61742d707574212720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a207220776974683a20372920776974683a206920776974683a20284c6973702063616c6c3a202773742d696e742720776974683a20284c6973702063616c6c3a20277665632d6765742720776974683a207620776974683a202832202a206929202b203129292e2069203a3d2069202b20315d2e0a2020202069203a3d20302e0a202020205b69203c206e675d207768696c65547275653a205b61203a3d202832202a206e6629202b202832202a2069292e204c6973702063616c6c3a20276f6f702d61742d707574212720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a207220776974683a20382920776974683a206920776974683a20284c6973702063616c6c3a202773742d696e742720776974683a20284c6973702063616c6c3a20277665632d6765742720776974683a207620776974683a206129292e204c6973702063616c6c3a20276f6f702d61742d707574212720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a207220776974683a20392920776974683a206920776974683a20284c6973702063616c6c3a202773742d696e742720776974683a20284c6973702063616c6c3a20277665632d6765742720776974683a207620776974683a2061202b203129292e2069203a3d2069202b20315d2e0a202020204c6973702063616c6c3a2027667265652720776974683a20284d656d6f72792061743a2076202b2030292e0a202020204c6973702063616c6c3a2027667265652720776974683a20762e0a202020205e720a20205d0a20205379735274436c6920636c617373203e3e206c6d537973496e7374616c6c3a2078205b0a202020203c6c6973703a20276c6d2d7379732d696e7374616c6c273e0a202020203c72657475726e733a20274f6f70273e0a202020207c20636f6465206e206f726967696e2063656c6c2063656c6c7320696e697420737472732069206b207320702072207061207062207720626c6f62207620666e207c0a20202020636f6465203a3d204c6973702063616c6c3a20276f6f702d61742720776974683a207820776974683a20302e0a202020206e203a3d20284c6973702063616c6c3a20276f6f702d73697a652720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a207820776974683a203029292071756f3a2032342e0a202020206f726967696e203a3d204c6973702063616c6c3a2027696e742d76616c2720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a207820776974683a2035292e0a2020202063656c6c203a3d204c6973702063616c6c3a2027696e742d76616c2720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a207820776974683a2036292e0a2020202063656c6c73203a3d204c6973702063616c6c3a2027696e742d76616c2720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a207820776974683a2037292e0a20202020696e6974203a3d204c6973702063616c6c3a2027696e742d76616c2720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a207820776974683a2038292e0a2020202073747273203a3d204c6973702063616c6c3a20276f6f702d61742720776974683a207820776974683a20332e0a2020202069203a3d20302e0a202020206b203a3d20302e0a2020202073203a3d20302e0a2020202070203a3d20302e0a2020202072203a3d20302e0a202020207061203a3d204c6973702063616c6c3a202773622d6e6577272e0a202020207062203a3d204c6973702063616c6c3a202773622d6e6577272e0a2020202077203a3d204c6973702063616c6c3a202773622d6e6577272e0a20202020626c6f62203a3d20302e0a2020202076203a3d20302e0a20202020284c6973702063616c6c3a20276462672d636f64652d73697a652729207e3d206f726967696e206966547275653a205b5e4c6973702063616c6c3a20276c6d2d7379732d6572726f722720776974683a2027636f6465206368616e6765642073696e63652074686520756e69742077617320636f6d70696c6564275d2e0a20202020284c6973702063616c6c3a20276d61782720776974683a2028284d656d6f727920737061726542617365292071756f3a20382920776974683a20284d656d6f72792061743a20284c6973702061743a20276462672d676c6f62616c732729202b20382929207e3d2063656c6c206966547275653a205b5e4c6973702063616c6c3a20276c6d2d7379732d6572726f722720776974683a2027676c6f62616c73206368616e6765642073696e63652074686520756e69742077617320636f6d70696c6564275d2e0a202020202863656c6c202b2063656c6c7329203e2028284d656d6f7279207370617265456e64292071756f3a203829206966547275653a205b5e4c6973702063616c6c3a20276c6d2d7379732d6572726f722720776974683a20276e6f20737061726520676c6f62616c2063656c6c73206c656674275d2e0a2020202028696e6974203c2030206f723a205b696e6974203e3d206e5d29206966547275653a205b5e4c6973702063616c6c3a20276c6d2d7379732d6572726f722720776974683a202762616420756e697420656e747279275d2e0a202020205b69203c20284c6973702063616c6c3a20276f6f702d73697a652720776974683a2073747273295d207768696c65547275653a205b6b203a3d204c6973702063616c6c3a20276f6f702d61742720776974683a207374727320776974683a20692e2073203a3d204c6973702063616c6c3a20276f6f702d61742720776974683a207374727320776974683a2069202b20312e2028284c6973702063616c6c3a2027696e743f2720776974683a206b29206e6f74206f723a205b28284c6973702063616c6c3a2027696e742d76616c2720776974683a206b29203c203029206f723a205b28284c6973702063616c6c3a2027696e742d76616c2720776974683a206b29203e3d206e29206f723a205b284c6973702063616c6c3a202762797465732d6f626a3f2720776974683a207329206e6f745d5d5d29206966547275653a205b5e4c6973702063616c6c3a20276c6d2d7379732d6572726f722720776974683a202762616420737472696e67275d2e2070203a3d204c6973702063616c6c3a2027786d616c6c6f632720776974683a20284c6973702063616c6c3a20276f6f702d73697a652720776974683a207329202b20312e204d656d6f727920636f7079546f3a20702066726f6d3a2073202b20323420636f756e743a20284c6973702063616c6c3a20276f6f702d73697a652720776974683a2073292e204d656d6f72792061743a202828636f6465202b20323429202b20283234202a20284c6973702063616c6c3a2027696e742d76616c2720776974683a206b292929202b2038207075743a20702e2069203a3d2069202b20325d2e0a2020202072203a3d20537973206f703a2036342070313a20636f6465202b203234206c313a20284c6973702063616c6c3a20276f6f702d73697a652720776974683a20636f6465292070323a2030206c323a20302e0a2020202072207e3d206f726967696e206966547275653a205b5e4c6973702063616c6c3a20276c6d2d7379732d6572726f722720776974683a2027636f64652072656a65637465642062792074686520564d275d2e0a2020202069203a3d20302e0a202020205b69203c20284c6973702063616c6c3a20276f6f702d73697a652720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a207820776974683a203229295d207768696c65547275653a205b4c6973702063616c6c3a202773622d7265736574212720776974683a2070612e204c6973702063616c6c3a20276462672d73622d696e74212720776974683a20706120776974683a20284c6973702063616c6c3a2027696e742d76616c2720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a207820776974683a20322920776974683a206929292e204c6973702063616c6c3a202773622d7265736574212720776974683a2070622e2073656c66206c6d5362576f72643a20706220773a2034342e2073656c66206c6d5362576f72643a20706220773a20284c6973702063616c6c3a2027696e742d76616c2720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a207820776974683a20322920776974683a2069202b203129292e2073656c66206c6d5362576f72643a20706220773a20302e20537973206f703a2036352070313a20284c6973702063616c6c3a202773622d7374722720776974683a20706129206c313a20284c6973702063616c6c3a202773622d6c656e2720776974683a207061292070323a20284c6973702063616c6c3a202773622d7374722720776974683a20706229206c323a20284c6973702063616c6c3a202773622d6c656e2720776974683a207062292e2069203a3d2069202b20325d2e0a2020202069203a3d20302e0a202020205b69203c20284c6973702063616c6c3a20276f6f702d73697a652720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a207820776974683a203429295d207768696c65547275653a205b4c6973702063616c6c3a20276462672d73622d696e74212720776974683a207720776974683a20284c6973702063616c6c3a2027696e742d76616c2720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a207820776974683a20342920776974683a206929292e204c6973702063616c6c3a202773622d70757463212720776974683a207720776974683a2033322e2069203a3d2069202b20315d2e0a2020202073203a3d204c6973702063616c6c3a20276f6f702d61742720776974683a207820776974683a20312e0a2020202072203a3d20537973206f703a2037302070313a2073202b203234206c313a20284c6973702063616c6c3a20276f6f702d73697a652720776974683a2073292070323a20284c6973702063616c6c3a202773622d7374722720776974683a207729206c323a20284c6973702063616c6c3a202773622d6c656e2720776974683a2077292e0a2020202072203c2030206966547275653a205b5e4c6973702063616c6c3a20276c6d2d7379732d6572726f722720776974683a202762616420756e6974206d65746164617461275d2e0a20202020284c6973702061743a20276462672d72656164792729203d2031206966547275653a205b626c6f62203a3d204c6973702063616c6c3a2027786d616c6c6f632720776974683a20284c6973702063616c6c3a20276f6f702d73697a652720776974683a207329202b20312e204d656d6f727920636f7079546f3a20626c6f622066726f6d3a2073202b20323420636f756e743a20284c6973702063616c6c3a20276f6f702d73697a652720776974683a2073292e2073656c66206462674d657267653a20626c6f625d2e0a202020204c6973702063616c6c3a202773622d66726565212720776974683a2070612e0a202020204c6973702063616c6c3a202773622d66726565212720776974683a2070622e0a202020204c6973702063616c6c3a202773622d66726565212720776974683a20772e0a20202020666e203a3d206f726967696e202b20696e69742e0a2020202076203a3d20666e2076616c75652e0a202020204c6973702063616c6c3a202767632d656e73757265212720776974683a20284c6973702063616c6c3a20276c6d2d776f72642d627974657327292e0a202020205e4c6973702063616c6c3a20276c6d2d776f72642720776974683a20760a20205d0a20205379735274436c6920636c617373203e3e206462674d657267653a20626c6f62205b0a202020203c6c6973703a20276462672d6d6572676521273e0a202020204c6973702061743a20276462672d62756627207075743a20626c6f622e0a202020204c6973702061743a20276462672d706f7327207075743a20362e0a202020204c6973702063616c6c3a20276462672d726561642d66696c657321272e0a202020204c6973702063616c6c3a20276462672d726561642d66756e6374696f6e7321272e0a202020204c6973702063616c6c3a20276462672d726561642d6c696e657321272e0a202020204c6973702063616c6c3a20276462672d726561642d676c6f62616c7321272e0a202020204c6973702063616c6c3a20276462672d726561642d7374727563747321272e0a202020205e300a20205d0a20205379735274436c6920636c617373203e3e2073744576616c3a20737263205b0a202020203c6c6973703a202773742d6576616c21273e0a202020202273616e7320636f6d70696c617465757220536d616c6c74616c6b20286e6f79617520717569206e27656e2061207061732c206176616e74206c612066696e206465206c27616d6f72c3a761676529203a20617272c3aa742c20636f6d6d650a20202020206c27617070656c20647520636f6d70696c617465757220536d616c6c74616c6b20c3a96372697420656e204c697370207265746972c3a92028c3a9706971756520233239392c20c3a974617065203130692d3129220a20202020284c6973702061743a202773742d636f6d70696c65722729203d2031206966547275653a205b5e73656c662073744576616c4279536d616c6c74616c6b3a207372635d2e0a2020202053797320747261703a20392e0a202020205e300a20205d0a20205379735274436c6920636c617373203e3e2073744576616c4279536d616c6c74616c6b3a20737263205b0a202020203c6c6973703a202773742d6576616c2d62792d736d616c6c74616c6b21273e0a202020207c2072207c0a202020204c6973702061743a202773742d726573756c7427207075743a20284c6973702061743a202773742d6e696c27292e0a2020202072203a3d204c6973702063616c6c3a202773742d73656e64312720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a20284c6973702063616c6c3a2027676c6f62616c2d66696e642720776974683a202753744c6f61646572272920776974683a20312920776974683a20284c6973702063616c6c3a202773742d73796d626f6c2720776974683a20276576616c756174653a272920776974683a20284c6973702063616c6c3a202773742d737472696e672720776974683a20737263292e0a2020202028284c6973702061743a202773742d61626f72742729203d203020616e643a205b284c6973702063616c6c3a20277074723f2720776974683a20722920616e643a205b28284c6973702063616c6c3a20276f6f702d636c6173732720776974683a207229203d20284c6973702061743a2027636c732d617272617927292920616e643a205b284c6973702063616c6c3a20276f6f702d73697a652720776974683a207229203d20325d5d5d29206966547275653a205b4c6973702061743a202773742d726573756c7427207075743a20284c6973702063616c6c3a20276f6f702d61742720776974683a207220776974683a2031292e20284c6973702063616c6c3a20276f6f702d61742720776974683a207220776974683a203029203d20284c6973702061743a202773742d747275652729206966547275653a205b5e315d2e205e305d2e0a202020205e300a20205d0a20205379735274436c6920636c617373203e3e2073745265706c61794368616e676573205b0a202020203c6c6973703a202773742d7265706c61792d6368616e67657321273e0a202020207c2074657874207c0a2020202073656c662073744576616c3a20274368616e67654c6f6720656e61626c65643a2066616c73652e204368616e67654c6f67207374617274757054657874272e0a20202020284c6973702063616c6c3a202762797465732d6f626a3f2720776974683a20284c6973702061743a202773742d726573756c74272929206966547275653a205b74657874203a3d204c6973702063616c6c3a20276f6f702d637374722720776974683a20284c6973702061743a202773742d726573756c7427292e202873656c662073744576616c3a207465787429203d2030206966547275653a205b4c6973702063616c6c3a202773742d707574732720776974683a2027286a6f75726e616c20646573206368616e67656d656e7473203a206572726575722061752072656368617267656d656e7429272e204c6973702063616c6c3a202773742d707574632720776974683a2031305d5d2e0a202020204c6973702061743a202773742d61626f727427207075743a20302e0a202020205e73656c662073744576616c3a20274368616e67654c6f6720656e61626c65643a20747275652e204576616c486973746f727920656e61626c65643a20747275652e20436c617373486973746f727953746f726520656e61626c65643a2074727565270a20205d0a20205379735274436c6920636c617373203e3e20697342674c696e653a2073205b0a202020203c6c6973703a202762672d6c696e653f273e0a202020207c206e207c0a202020206e203a3d204c6973702063616c6c3a20277374726c656e2720776974683a20732e0a202020205b6e203e203020616e643a205b284d656d6f727920753841743a2073202b20286e202d20312929203d203332206f723a205b284d656d6f727920753841743a2073202b20286e202d20312929203d2031305d5d5d207768696c65547275653a205b6e203a3d206e202d20315d2e0a202020205e6e203e203120616e643a205b28284d656d6f727920753841743a2073202b20286e202d20312929203d2033382920616e643a205b28284d656d6f727920753841743a2073202b20286e202d20322929203d20333829206e6f745d5d0a20205d0a20205379735274436c6920636c617373203e3e2073745265706c205b0a202020203c6c6973703a202773742d7265706c21273e0a202020207c20676f207c0a202020204c6973702061743a20277265706c2d6d6f646527207075743a20312e0a2020202073656c662073745265706c61794368616e6765732e0a2020202073656c662073744576616c3a2027536d616c6c74616c6b20656e61626c65496e74657272757074732e204c6f77537061636557617463686572207374617274272e0a2020202073656c662073744576616c3a20275368656c6c2062616e6e6572272e0a20202020676f203a3d20312e0a202020205b676f20616e643a205b284c6973702061743a202773742d717569742729206e6f745d5d207768696c65547275653a205b4c6973702063616c6c3a202773636865642d72657365742d6d61696e21272e204c6973702061743a202773742d61626f727427207075743a20302e204c6973702061743a202773742d696e74657272757074656427207075743a20302e2073656c662073744576616c3a20275368656c6c2072656164496e707574272e204c6973702063616c6c3a202773742d6972712d756e6d61736b21272e20284c6973702061743a202773742d717569742729206966547275653a205b676f203a3d20305d20696646616c73653a205b28284c6973702061743a202773742d61626f72742729203d203120616e643a205b284c6973702061743a202773742d696e74657272757074656427295d29206966547275653a205b305d20696646616c73653a205b28284c6973702061743a202773742d61626f72742729203d2031206f723a205b284c6973702063616c6c3a202762797465732d6f626a3f2720776974683a20284c6973702061743a202773742d726573756c74272929206e6f745d29206966547275653a205b676f203a3d20305d20696646616c73653a205b4c6973702063616c6c3a2027676c6f62616c2d646566696e65212720776974683a20275f696e2720776974683a20284c6973702061743a202773742d726573756c7427292e204c6973702061743a202773742d61626f727427207075743a20302e204c6973702063616c6c3a202773742d6972712d6b6579212720776974683a2073656c66206374726c434b65792e202873656c6620697342674c696e653a20284c6973702063616c6c3a20276f6f702d637374722720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a20284c6973702063616c6c3a2027676c6f62616c2d66696e642720776974683a20275f696e272920776974683a2031292929206966547275653a205b73656c662073744576616c3a20275368656c6c2072756e496e4261636b67726f756e643a205f696e272e204c6973702061743a20276c6f61642d6f6b27207075743a20325d20696646616c73653a205b4c6973702061743a20276c6f61642d6f6b27207075743a202873656c662073744576616c3a20284c6973702063616c6c3a20276f6f702d637374722720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a20284c6973702063616c6c3a2027676c6f62616c2d66696e642720776974683a20275f696e272920776974683a20312929295d2e204c6973702063616c6c3a202773742d6972712d6b6579212720776974683a20302e204c6973702063616c6c3a202773742d6972712d756e6d61736b21272e20284c6973702061743a202773742d717569742729206966547275653a205b676f203a3d20305d20696646616c73653a205b284c6973702061743a20276c6f61642d6f6b2729203d2032206966547275653a205b4c6973702061743a202773742d61626f727427207075743a20305d20696646616c73653a205b284c6973702061743a20276c6f61642d6f6b2729203d2031206966547275653a205b4c6973702063616c6c3a2027676c6f62616c2d646566696e65212720776974683a20275f2720776974683a20284c6973702061743a202773742d726573756c7427292e204c6973702061743a202773742d61626f727427207075743a20302e2073656c662073744576616c3a20275368656c6c207072696e74526573756c743a205f275d20696646616c73653a205b4c6973702061743a202773742d61626f727427207075743a20302e2073656c662073744576616c3a20275368656c6c206661696c6564275d5d5d5d5d5d5d0a20205d0a20205379735274436c6920636c617373203e3e207374477569205b0a202020203c6c6973703a202773742d67756921273e0a202020204c6973702061743a20277265706c2d6d6f646527207075743a20312e0a2020202073656c662073745265706c61794368616e6765732e0a2020202073656c662073744576616c3a2027536d616c6c74616c6b20656e61626c65496e74657272757074732e204c6f77537061636557617463686572207374617274272e0a202020205e73656c662073744576616c3a20274465736b746f70206f70656e270a20205d0a20202270696c6f746520646573206861726e616973202874657374732f636f6d6d6f6e2f6d6f642e72732c206a75737175652d6cc3a020c3a96372697420656e204c697370203a20c3a974617065203130692d3229203a20c3a96cc3a96d656e742030203d0a202020c2ab206e6b20636f6d70696c6174657572206e20736575696c206763e280a6206f707420766f696520c2bb203b206e6f796175206368617267c3a920646570756973206c276f626a657420286f7520696d6167652072657072697365292c20707569730a20202063686171756520c3a96cc3a96d656e74204c2028746578746520c3a02063686172676572292c20522028626f75636c6520696e74657261637469766529206f752047202862757265617529220a20205379735274436c6920636c617373203e3e20746573744d61696e205b0a202020203c6c6973703a20277374742d6d61696e21273e0a202020207c20636667206e6b206166746572206e2073746a6974206920732063207c0a20202020636667203a3d204c6973702063616c6c3a2027626f6f742d6974656d2720776974683a20302e0a202020206e6b203a3d204c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a20302e0a202020206166746572203a3d204c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a20312e0a202020206e203a3d204c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a20322e0a2020202073746a6974203a3d204c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a20332e0a202020204c6973702063616c6c3a202773746a69742d636f6e666967757265212720776974683a2073746a69742e0a202020202873656c6620626f6f74496d6167654c6f616429203d2030206966547275653a205b0a2020202020204c6973702061743a202767632d686561702d696e697469616c27207075743a2031363737373231362e0a2020202020204c6973702063616c6c3a20276f6d2d696e6974212720776974683a2036373130383836342e0a202020202020284c6973702063616c6c3a202773742d6c6f61642d6b65726e656c2d6974656d73212720776974683a206e6b29203d2030206966547275653a205b53797320747261703a20395d2e0a2020202020204c6973702063616c6c3a202773742d6b65726e656c2d6c6f6164656421272e0a20202020202073656c6620626f6f74496d616765536176655d2e0a202020204c6973702061743a202773742d636f6d70696c657227207075743a2061667465722e0a20202020226c27696d616765206761726465206c6520736575696c206475206368617267656d656e74206475206e6f796175203a2072c3a9676c6167652064752074657374220a202020204c6973702063616c6c3a202773746a69742d636f6e666967757265212720776974683a2073746a69742e0a202020204c6973702061743a202773746a69742d656d697427207075743a20284c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a2038292e0a202020204c6973702063616c6c3a202767632d636f6e666967757265212720776974683a20284c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a20342920776974683a20284c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a20352920776974683a20284c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a2036292e0a202020204c6973702063616c6c3a20276f70742d7374617274212720776974683a20284c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a2037292e0a2020202069203a3d20302e0a202020205b69203c206e5d207768696c65547275653a205b0a20202020202073203a3d204c6973702063616c6c3a2027626f6f742d6974656d2720776974683a202831202b202832202a206e6b2929202b20692e0a20202020202063203a3d204d656d6f727920753841743a20732e0a20202020202063203d203736206966547275653a205b284c6973702063616c6c3a202773742d6c6f6164212720776974683a2073202b203129203d2030206966547275653a205b53797320747261703a20395d5d2e0a20202020202063203d203832206966547275653a205b4c6973702063616c6c3a202773742d7265706c21275d2e0a20202020202063203d203731206966547275653a205b4c6973702063616c6c3a202773742d67756921275d2e0a20202020202069203a3d2069202b20315d2e0a202020205e300a20205d0a20205379735274436c6920636c617373203e3e2070726f66696c655374617274205b0a202020203c6c6973703a202770726f66696c652d737461727421273e0a202020203c6e6f696e6c696e653e0a2020202022726570c3a872652064752070726f66696c65757220287374202d2d70726f66696c6529203a206c6520636f6d707461676520636f6d6d656e636520c3a020736f6e207072656d69657220617070656c203b20756e652076726169650a2020202020666f6e6374696f6e2c20726570c3a972c3a96520c3a020736f6e20656e7472c3a965220a202020205e300a20205d0a20205379735274436c6920636c617373203e3e20626f6f74496d6167654c6f6164205b0a202020203c6c6973703a2027626f6f742d696d6167652d6c6f616421273e0a202020207c2062207c0a2020202062203a3d204c6973702063616c6c3a202773622d6e6577272e0a202020204c6973702063616c6c3a202773622d696e74212720776974683a206220776974683a20284c6973702061743a2027686561702d70747227292e0a202020205e537973206f703a2073656c6620626f6f744f704c6f61642070313a20284c6973702063616c6c3a202773622d7374722720776974683a206229206c313a20284c6973702063616c6c3a202773622d6c656e2720776974683a2062292070323a2030206c323a20300a20205d0a20205379735274436c6920636c617373203e3e20626f6f74496d61676553617665205b0a202020203c6c6973703a2027626f6f742d696d6167652d7361766521273e0a202020207c2062207c0a202020204c6973702063616c6c3a20276f70742d6265666f72652d696d61676521272e0a202020204c6973702063616c6c3a202767632d636f6d7061637421272e0a2020202062203a3d204c6973702063616c6c3a202773622d6e6577272e0a202020204c6973702063616c6c3a202773622d696e74212720776974683a206220776974683a20284c6973702061743a2027686561702d70747227292e0a202020204c6973702063616c6c3a202767632d696d6167652d736b697073212720776974683a20622e0a202020205e537973206f703a2073656c6620626f6f744f70536176652070313a20284c6973702063616c6c3a202773622d7374722720776974683a206229206c313a20284c6973702063616c6c3a202773622d6c656e2720776974683a2062292070323a2030206c323a20300a20205d0a20205379735274436c6920636c617373203e3e207374436c694d61696e205b0a202020203c6c6973703a202773742d636c692d6d61696e21273e0a202020207c20636667206865617020746d706c206d6f6465206e6b206e6c20616674657220616d6f7263652073746a697420686561704d6178207761726d206f7074206f7073746174732069207c0a202020202272c3a9676c61676573203a20756e20656e746965722063686163756e2c2064616e73206c276f72647265206465207372632f62696e2f73742e7273203b206c652031336520286e6f796175202d2d6b65726e656c2920646974207175650a20202020207365756c6573206c657320756e6974c3a97320646f6e6ec3a96573207669656e6e656e74206465206c276f626a6574206475206e6f796175203a20756e206e6f7961752072c3a9647569742028c3a9706971756520233230332c202332303529220a20202020636667203a3d204c6973702063616c6c3a2027626f6f742d6974656d2720776974683a20302e0a2020202068656170203a3d204c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a20302e0a20202020746d706c203a3d204c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a20312e0a202020206d6f6465203a3d204c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a20322e0a202020206e6b203a3d204c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a20332e0a202020206e6c203a3d204c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a20342e0a202020206166746572203a3d204c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a20352e0a20202020616d6f726365203a3d204c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a20362e0a2020202073746a6974203a3d204c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a20372e0a20202020686561704d6178203a3d204c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a20382e0a202020207761726d203a3d204c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a20392e0a202020206f7074203a3d204c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a2031302e0a202020206f707374617473203a3d204c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a2031312e0a202020204c6973702061743a20276b65726e656c2d6f626a6563742d6f6e6c7927207075743a20284c6973702063616c6c3a2027626f6f742d696e742720776974683a2063666720776974683a203132292e0a202020204c6973702063616c6c3a202773746a69742d636f6e666967757265212720776974683a2073746a69742e0a202020202873656c6620626f6f74496d6167654c6f616429203d2030206966547275653a205b686561704d6178203e2068656170206966547275653a205b4c6973702061743a202767632d686561702d696e697469616c27207075743a20686561702e204c6973702063616c6c3a20276f6d2d696e6974212720776974683a20686561704d61785d20696646616c73653a205b4c6973702063616c6c3a20276f6d2d696e6974212720776974683a20686561705d2e20746d706c203d2030206966547275653a205b4c6973702061743a202773742d626f6f742d74656d706c61746527207075743a20305d2e20284c6973702063616c6c3a202773742d6c6f61642d6b65726e656c2d6974656d73212720776974683a206e6b29203d2030206966547275653a205b53797320747261703a20395d2e204c6973702063616c6c3a202773742d6b65726e656c2d6c6f6164656421272e20616d6f726365203d2031206966547275653a205b4c6973702063616c6c3a202773742d73656e64302720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a20284c6973702063616c6c3a2027676c6f62616c2d66696e642720776974683a20275374436f6d70696c6572272920776974683a20312920776974683a20284c6973702063616c6c3a202773742d73796d626f6c2720776974683a20277265636f6d70696c654b65726e656c27295d2e207761726d203d2031206966547275653a205b4c6973702063616c6c3a202773742d73656e64302720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a20284c6973702063616c6c3a2027676c6f62616c2d66696e642720776974683a2027506c6174666f726d272920776974683a20312920776974683a20284c6973702063616c6c3a202773742d73796d626f6c2720776974683a20277761726d557042696e617279496d61676527295d2e2073656c66206e6f74655265636970653a202831202b202832202a206e6b2929202b206e6c2e2073656c6620626f6f74496d616765536176655d2e0a202020204c6973702063616c6c3a202773746a69742d636f6e666967757265212720776974683a2073746a69742e0a202020204c6973702061743a202773742d636f6d70696c657227207075743a20286166746572203d2031206966547275653a205b315d20696646616c73653a205b305d292e0a202020204c6973702063616c6c3a20276f70742d7374617274212720776974683a206f70742e0a2020202073656c662070726f66696c6553746172742e0a202020206f707374617473203d2031206966547275653a205b4c6973702063616c6c3a20276f7073742d737461727421275d2e0a2020202069203a3d20302e0a202020205b69203c206e6c5d207768696c65547275653a205b284c6973702063616c6c3a202773742d6c6f6164212720776974683a20284c6973702063616c6c3a2027626f6f742d6974656d2720776974683a202831202b202832202a206e6b2929202b20692929203d2030206966547275653a205b53797320747261703a20395d2e2069203a3d2069202b20315d2e0a202020204c6973702063616c6c3a20276f7073742d7265706f727421272e0a202020206d6f6465203d2032206966547275653a205b5e73656c662073744775695d2e0a202020206d6f6465203d2031206966547275653a205b5e73656c662073745265706c5d2e0a202020205e300a20205d0a20202272656365747465206465206c27696d6167652028c3a97069717565202332303329203a206c27c3a96cc3a96d656e742064652064c3a96d6172726167652069202863656c7569207175692073756974206c657320736f75726365730a2020207461726469766573292c207327696c206578697374652c2065737420736f6e207465787465203b206e6f74c3a92070617220496d616765526563697065206176616e74206c27c3a963726974757265206465206c27696d616765220a20205379735274436c6920636c617373203e3e206e6f74655265636970653a2069205b0a202020207c207420732063207c0a2020202074203a3d204c6973702063616c6c3a2027626f6f742d6974656d2720776974683a20692e0a2020202074203d2030206966547275653a205b5e305d2e0a20202020284c6973702063616c6c3a2027676c6f62616c2d66696e642720776974683a2027496d6167655265636970652729203d2030206966547275653a205b5e305d2e0a2020202073203a3d204c6973702063616c6c3a202773742d737472696e672720776974683a20742e0a2020202063203a3d204c6973702063616c6c3a2027676c6f62616c2d66696e642720776974683a2027496d616765526563697065272e0a202020204c6973702063616c6c3a202773742d73656e64312720776974683a20284c6973702063616c6c3a20276f6f702d61742720776974683a206320776974683a20312920776974683a20284c6973702063616c6c3a202773742d73796d626f6c2720776974683a20276e6f7465426f6f74546578743a272920776974683a20732e0a202020205e310a20205d0a20205379735274436c6920636c617373203e3e20626f6f744f704c6f6164205b203c636f6e7374616e743e205e3538205d0a20205379735274436c6920636c617373203e3e20626f6f744f7053617665205b203c636f6e7374616e743e205e3539205d0a20205379735274436c6920636c617373203e3e206374726c434b6579205b203c636f6e7374616e743e205e3637313038393633205d0a5d
 end
 method c
 cm 0 0 3 -1000003 initSource SysRuntime 1 1
-src at 891370 926982
+src at 892046 927658
 lines 0 1
 temps
 code 04001112
@@ -351866,7 +352007,7 @@ str 5379734d6f64756c6520737562636c6173733a205379735274496e6974205b0a2020226e6976
 end
 method c
 cm 0 0 3 -1000003 globalsSource SysRuntime 1 1
-src at 927277 942709
+src at 927953 943385
 lines 0 1
 temps
 code 04001112
