@@ -28,6 +28,7 @@
     #('Langages' 'Noyau')
     #('84-types' '84-typesboundary' '84-typesenv' '84-typeskernel' '84-typeskernelfacts' '84-typesprims' '84-typesvalues'
       '84-typesvaluesbuild' '84-typesvaluesdecode' '84-typesvaluesgen'
+      '84-typesvaluesfacet'
       '84-typesverify' '84-typeszfacts' '94-typescontracts' '94-typesrefactor' '94-typesspeculation'
       '99-xtypesextracted'))
   #('Système' 'fichiers, plateforme, images, programmes, FFI, RPC'

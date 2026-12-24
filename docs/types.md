@@ -408,6 +408,34 @@ MethodFuzzer new fuzz: GenBuggy selector: #half: receiver: [GenBuggy new].
 - Il signale les messages non compris et un résultat hors du type déclaré (toute erreur avec `reportErrors: true`), avec les arguments réduits.
 - Il appelle vraiment la méthode : à réserver aux méthodes sans effet au-dehors.
 
+### Facettes : un protocole comme autorité
+
+`st/kernel/84-typesvaluesfacet.st`. Un protocole dit exactement quels messages on a le droit d'envoyer :
+
+```smalltalk
+lecture := compte restrictedTo: '{ balance -> Integer; owner -> String }'.
+lecture balance.                 "l'entier, vérifié"
+lecture deposit: 10.             "FacetViolation : #deposit: hors du protocole …"
+guichet := compte restrictedTo: '{ deposit: Integer -> any; history -> { size -> Integer } }'.
+guichet deposit: 'dix'.          "FacetViolation : argument 1 de #deposit: : String au lieu de Integer"
+guichet history size.            "l'historique sort en facette { size -> Integer }"
+Edge on: compte type: '{ balance -> Integer }'.        "membrane transitive par-dessus"
+unVat offer: compte as: '{ balance -> Integer }'.      "interface d'un vat, vérifiée à l'arrivée"
+TypedFacet stubOn: uneRef type: '{ deposit: Integer -> any }'.   "souche : refus au départ"
+```
+
+Une facette est un `Proxy` à gestionnaire `TypedFacetHandler`. Elle se comporte ainsi :
+- **Messages du protocole** : les arguments sont vérifiés à l'entrée et le résultat à la sortie (`includes:`, nil strict).
+  - Un résultat dont le type est un protocole, anonyme ou nommé (`Comparable<Integer>`), sort lui-même en facette de ce protocole.
+  - La cible rendue sort en facette, jamais en clair.
+- **`perform:` et ses variantes** sont le message qu'ils nomment, vérifié comme lui.
+- **Réponses de la facette elle-même**, sans rien demander à la cible : `respondsTo:` (le protocole seulement), `class` (`TypedFacet`), `printString`, `isNil`, `facetType`, `identityHash`, `~~`.
+- **Tout autre message**, réflexion comprise (`instVarAt:`, `instVarNamed:put:`, `basicAt:`, `becomeForward:`, `yourself`, `copy`…), lève `FacetViolation` (une `ProxyAccessDenied`), qui nomme le sélecteur ; la cible ne reçoit rien.
+- **Frontières** : aucun déballage pour les primitives ; Wire refuse de copier une facette ; un miroir ne lit pas les champs d'un mandataire.
+- **Résolution des noms** : tous les noms du type sont résolus à la création. Une facette faite par l'hôte puis servie par un vat léger (`vat run: [facette]`) vérifie donc là-bas sans rien chercher (le `Smalltalk` d'un vat léger ne voit pas les classes du noyau).
+
+**Coût** : un envoi à travers une facette `{ balance -> Integer }` coûte environ 37 000 instructions de la VM, contre 3 000 en direct, 6 000 par `Proxy on:` et 15 000 par `Proxy on:allowing:` (vérifications précalculées par sélecteur ; un nom simple se vérifie par la classe de la valeur, lue sans message).
+
 ### Décoder et encoder par un type (JSON, CSV, Wire)
 
 Le type sert de schéma (`st/kernel/84-typesvaluesdecode.st`) :

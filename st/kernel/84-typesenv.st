@@ -171,7 +171,8 @@ Object subclass: TypeEnvironment [
   liveClassNamed: aName [
     | c |
     live ifFalse: [^nil].
-    c := Smalltalk at: aName asString ifAbsent: [nil].
+    "le symbole global d'abord : dans un vat léger qui a sa table, asSymbol rendrait le sien"
+    c := Smalltalk at: (Symbol globalNamed: aName asString) ifAbsent: [Smalltalk at: aName asString ifAbsent: [nil]].
     ^(c notNil and: [c isKindOf: Behavior]) ifTrue: [c] ifFalse: [nil]
   ]
 
@@ -519,5 +520,5 @@ Object subclass: TypeEnvironment [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Behavior Dictionary Object OrderedCollection Set Smalltalk TyBlock TyMeta TyParam TyProtocol
+"requires: Array Behavior Dictionary Object OrderedCollection Set Smalltalk Symbol TyBlock TyMeta TyParam TyProtocol
   TyRef TySig TyTuple TyType TypeParser TypeSyntaxError"

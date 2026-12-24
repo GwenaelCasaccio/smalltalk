@@ -40,6 +40,9 @@ Object subclass: Edge [
    #all (tout permis). allowing: sélecteurs for: classe ajoute des sélecteurs pour une classe sans
    pragma (classes du noyau). Un bloc qui sort reste appelable (value…) tant que le bord vit."
   Edge class >> on: anObject view: aSymbol [ ^self on: anObject views: {aSymbol} ]
+  "bord transitif par-dessus une facette typée (84-typesvaluesfacet.st) : seuls les messages du
+   protocole atteignent anObject, arguments et résultats vérifiés ; ce qui sort est enveloppé"
+  Edge class >> on: anObject type: aType [ ^self on: (anObject restrictedTo: aType) ]
   Edge class >> on: anObject views: names [ ^self new setRoot: anObject views: names explicit: nil otherwise: #opaque ]
   "ces sélecteurs pour la classe de anObject (ses instances qui sortent) ; nil : tout permis"
   Edge class >> on: anObject allowing: selectors [

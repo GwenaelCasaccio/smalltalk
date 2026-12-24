@@ -451,6 +451,7 @@ TypeDeclarations subclass: KernelFactTypes [
       'become: any -> self'
       'becomeForward: any -> self'
       'print -> self'
+      'restrictedTo: String | TyType -> any'
       'shellDefaultActionIn: any -> self'
       'spill -> SheetSpill'
       'wc -> WcCount').

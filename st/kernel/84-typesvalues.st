@@ -151,6 +151,8 @@ Object subclass: ResolvedType [
   printOn: aStream [ aStream nextPutAll: 'ResolvedType('; print: type; nextPut: $) ]
 
   includes: v [ ^self value: v in: type ]
+  "classe de v, lue sans lui envoyer de message"
+  classOf: v [ ^probe primClassOf: v ]
 
   "--- résolution"
   classNamed: aString [
@@ -160,6 +162,17 @@ Object subclass: ResolvedType [
         (self environment isProtocolName: aString) ifTrue: [^nil].
         ^self unknownName: aString].
       classes at: aString put: c]
+  ]
+  "résout tout de suite chaque nom du type (classes, protocoles nommés et leurs signatures) : une
+   facette créée par l'hôte puis confiée à un vat léger (dont Smalltalk ne voit pas les classes du
+   noyau) vérifie là-bas sans rien chercher"
+  resolveAll [ self resolveAll: type seen: IdentitySet new ]
+  resolveAll: t seen: seen [
+    (seen includes: t) ifTrue: [^self].
+    seen add: t.
+    (t isRef and: [t isTuple not and: [(self classOfRef: t) isNil]]) ifTrue: [
+      (self protocolNamed: t) sigs do: [:sg | sg args , {sg result} do: [:a | self resolveAll: a seen: seen]]].
+    t components do: [:c | self resolveAll: c seen: seen]
   ]
   unknownName: aString [ ^(TypeNameError new) typeName: aString; signal: 'nom de type inconnu : ' , aString ]
   protocolNamed: aRef [ ^protocols at: aRef printString ifAbsentPut: [self environment expandProtocol: aRef] ]
@@ -236,5 +249,5 @@ Object subclass: ResolvedType [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association Behavior BlockClosure Collection Dictionary Error IdentityDictionary LiveObjectMirror UndefinedObject
+"requires: Array Association Behavior BlockClosure Collection Dictionary Error IdentityDictionary IdentitySet LiveObjectMirror UndefinedObject
   Object OrderedCollection Proxy TyBlock TyMeta TyProtocol TyRef TyTuple TyType TyUnion TypeEnvironment TypeParser TypedRecord"

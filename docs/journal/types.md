@@ -1048,3 +1048,41 @@ Ensuite, 60 s de `json` et 90 s de `typedecode` n'ont rien trouvé.
 - intégration à `TestCase` ;
 - absence de générateur ;
 - allers-retours.
+
+## Les types comme valeurs, étape 3 (#240) : facettes décrites par un protocole
+
+**Ce qui a été fait.**
+- `st/kernel/84-typesvaluesfacet.st` : `Object>>restrictedTo:`, `TypedFacet` (`on:type:`, `stubOn:type:`), `TypedFacetHandler` (sur `ProxyPolicyHandler`) et `FacetViolation` (sous-classe de `ProxyAccessDenied`).
+- `Edge on:type:`, qui pose la membrane transitive par-dessus la facette.
+- `offer:as:` sur le lien d'un conteneur et sur le canal d'un nœud.
+
+**Choix.**
+- **La facette répond seule à `respondsTo:`**, avec les sélecteurs du protocole ; transmis à la cible, il dirait ce que la cible comprend. Pour `class` elle rend `TypedFacet` : la vraie classe désignerait l'objet caché.
+- **`perform:`** se déballe et se vérifie comme le message nommé, y compris `perform:with:` imbriqué.
+- **Résultats.** La cible rendue (`^self`) sort en facette du protocole du résultat s'il en a un, sinon en la facette elle-même. Un résultat de type protocole sort en facette.
+- **Vérifications précalculées** par sélecteur à la création : `nil` pour `any`, la classe pour un nom simple (classe de la valeur lue par `primClassOf:`, `inheritsFrom:`), le type sinon (`ResolvedType>>value:in:`). Mesure de 45 000 à 37 000 instructions par envoi.
+- **Vats légers.** Le `Smalltalk` d'un vat léger ne contient pas les classes du noyau, et `asSymbol` y rend le symbole du vat :
+  - `ResolvedType>>resolveAll` résout tout le type à la création ;
+  - `TypeEnvironment>>liveClassNamed:` cherche d'abord par `Symbol globalNamed:`.
+  - Une facette faite par l'hôte et servie par le vat vérifie chaque message à l'arrivée, dans le processus du vat.
+  - La souche (`stubOn:type:`) vérifie les arguments avant l'envoi et ne regarde pas les résultats (des promesses).
+
+**Mesures** (`st --profile-evals`, 10 000 envois de `balance`) :
+
+| | instructions par envoi |
+|---|---|
+| direct | 3 000 |
+| `Proxy on:` | 6 000 |
+| `Proxy on:allowing:` | 15 000 |
+| facette | 37 000 |
+
+**Tests.** `tests/sunit/typevaluesfacet.st` (14 tests) :
+- aucun message hors du protocole ne passe, y compris par `perform:` (et `perform:` imbriqué), par `respondsTo:` ou par la réflexion (`instVarAt:`, `instVarNamed:put:`, `basicAt:`, `becomeForward:`, miroir) ;
+- arguments et résultats vérifiés ;
+- atténuation ;
+- la cible ne s'échappe pas ;
+- protocoles nommés ;
+- refus d'un type qui n'est pas un protocole ;
+- Wire ;
+- composition avec un bord (révocation) ;
+- interface d'un vat léger et souche.

@@ -20,7 +20,7 @@ true
 false
 --- shell
 bureau : tout le noyau : bureau, outils, applications
-  paquets : tous ; 243 unités ; entrée desktop
+  paquets : tous ; 244 unités ; entrée desktop
 minimale : noyau et compilateur Smalltalk, sans IHM
   paquets : Compilateur ; 49 unités ; entrée script
 serveur : réseau, vats, base objet, nœuds distribués, sans IHM
