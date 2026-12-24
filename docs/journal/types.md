@@ -886,3 +886,57 @@ sauf ceux corrigés) ; les autres candidats ne retiraient rien de mesuré :
   (`99-xtypesextracted.st`, chargé aussi par un modèle refait depuis les sources) le noyau n'y tient
   plus (« conteneur mort : tas plein »). Le test prend 24 Mo, comme le modèle par défaut
   (`World template`, déjà à 24 Mo depuis l'agenda).
+
+## Les types comme valeurs, étape 0 (#237, épique #236)
+
+**Ce qui a été fait.** Un protocole d'exécution des types, hors du vérificateur, dans
+`st/kernel/84-typesvalues.st` (paquet Types) :
+- `TyType>>includes:` et `includes:self:` ;
+- `<=` et `>=`, qui exposent `isAssignable:to:` de l'environnement standard ;
+- la navigation : `typeArguments`, `baseName`, `elementTypes`, `argumentTypes`, `resultType`,
+  `signatures`, `instanceType`, `components`, `referencedNames` ;
+- `ResolvedType` (`resolved`, `resolvedIn:`) ;
+- `TypeNameError`.
+
+**Choix.**
+- **Proche du vérificateur, pas de la conformité des frontières.** `TypeConformance`
+  (`84-typesboundary.st`) est volontairement large : elle accepte les noms inconnus et les
+  protocoles, et regarde au plus 200 éléments. `includes:` est stricte :
+  - nil strict (`Object` exclut nil, comme `isAssignable:`) ;
+  - erreur sur un nom inconnu ;
+  - tous les éléments sont regardés ;
+  - les protocoles sont vérifiés par sélecteur.
+  Les mandataires restent acceptés sans message, faute de pouvoir les juger.
+- **La classe d'une valeur est lue par `primClassOf:`** d'un miroir gardé, sans message à la valeur.
+- **Le nom d'un `TyRef` est résolu une fois par nœud du type** (`IdentityDictionary`). Avant, une
+  chaîne était hachée par élément : 18 µs par élément d'un `Array<Integer | nil>`, contre 6,5 µs
+  maintenant pour `Integer`.
+- **L'environnement standard n'est construit que pour un protocole nommé ou `<=`** (environ 1 s la
+  première fois dans la CLI). Les classes se résolvent par les globales du domaine.
+- **Aucun cache dans le type lui-même.** Il reste une valeur partageable ; le test
+  `testIncludesLeavesTheTypeUnchanged` le vérifie. Le cache par classe des protocoles est dans
+  `ResolvedType`.
+- **Pas de gel par le runtime.** Il n'y a pas de primitive de gel pour un objet quelconque, et pas
+  de nouvelle primitive. Les types sont immuables par construction.
+
+**Mesures** (CLI, `bench`) :
+
+| Cas | Temps |
+|---|---|
+| `isKindOf:` | 3,9 µs |
+| `includes:` sur `Integer` | 6,5 µs |
+| 10 000 chaînes, `Array<{ size -> Integer }>` | 157 ms |
+| 10 000 entiers, `Array<Integer | nil>` | 196 ms |
+
+Les bancs `collection`, `dictionary` et `gc` sont à leur ligne de base ou en dessous.
+
+**Tests.** `tests/sunit/typevalues.st` (11 tests) :
+- 60 cas d'appartenance sur tout le langage de types ;
+- les types donnés en objets ou résolus ;
+- self ;
+- les noms inconnus ;
+- une valeur qui se contient ;
+- les mandataires ;
+- le sous-typage, et son accord avec l'appartenance ;
+- la navigation ;
+- l'aller-retour par l'écriture canonique.

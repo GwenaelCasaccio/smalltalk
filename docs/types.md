@@ -317,6 +317,63 @@ Les messages du mandataire lui-même (`then:`, `wait`, `printString`…) gardent
 
 En CI, le job `types` vérifie tout le système contre `tests/types/baseline.txt` : un problème nouveau le fait échouer. Corriger le problème, ou, s'il est voulu (faux positif accepté), réécrire la ligne de base (`./bench/types.sh --update`) ; sur une PR, la ligne de base ne peut pas grandir. Pour un paquet : `st typecheck --package P --baseline tests/types/baseline.txt` (seulement les lignes de ses classes).
 
+## Les types comme valeurs
+
+Un type n'est pas seulement lu par le vérificateur. C'est aussi une valeur qu'on interroge à
+l'exécution, dans le même langage (épique #236, `st/kernel/84-typesvalues.st`) :
+
+```smalltalk
+('Array<Integer | nil>' asType) includes: #(1 nil 3)     "true"
+('{ size -> Integer }' asType) includes: 'abc'            "true : structurel"
+('[:Integer | any]' asType) includes: [:x :y | x]         "false : deux arguments"
+('self' asType) includes: 3 self: Integer                 "true"
+'SmallInteger' asType <= 'Integer | nil'                  "true : sous-typage"
+('Dictionary<Symbol, Integer>' asType) typeArguments      "(Symbol Integer)"
+```
+
+**Appartenance** (`includes:`) :
+- **nil strict** : nil n'est que dans `nil`, `UndefinedObject`, `any` et `unknown` (`Object` l'exclut, comme pour le vérificateur).
+- **Génériques** :
+  - `Collection<T>` : chaque élément ;
+  - `Dictionary<K, V>` : clés et valeurs ;
+  - `Association<K, V>` : clé et valeur ;
+  - une autre classe générique : la classe seule.
+- **Tuples** : un `Array` de cette taille, élément par élément.
+- **Blocs** : un `BlockClosure` qui a ce nombre d'arguments.
+- **Côté classe** : `Integer class` contient `Integer` et ses sous-classes.
+- **Protocoles anonymes ou nommés** : chaque sélecteur doit être compris par la classe. Les types des signatures ne sont pas regardés.
+- **Profondeur** : elle suit celle du type, qui est finie. Une valeur qui se contient ne fait donc pas boucler.
+- **Nom inconnu** : `TypeNameError`, que ce soit une faute de frappe ou un paramètre libre. Ce n'est jamais une acceptation.
+- **self et instance** : ils demandent `includes:self:`.
+- **Mandataires** (`Proxy`, `DbStub`) : acceptés sans message, comme aux frontières.
+
+**Sous-typage** (`<=`, `>=`) : l'assignabilité du vérificateur, avec ses règles :
+- `any` est compatible dans les deux sens ;
+- `unknown` est le plus large ;
+- le repli structurel vers les classes s'applique.
+
+Par exemple, `Integer <= SmallInteger` est vrai, car `SmallInteger` ne déclare rien que `Integer` n'ait.
+
+**Navigation** : `members`, `typeArguments`, `baseName`, `elementTypes`, `argumentTypes`,
+`resultType`, `signatures`, `instanceType`, `components` (un niveau) et `referencedNames` (à toute
+profondeur).
+
+**Résolution** : `includes:` résout les noms dans les classes du domaine qui exécute (l'hôte ou un vat).
+L'environnement standard ne se construit que pour un nom qui n'est pas une classe, c'est-à-dire un
+protocole nommé comme `Comparable<T>`. Il coûte environ une seconde la première fois. `<=` en a
+toujours besoin.
+
+`aType resolved`, ou `resolvedIn: unEnvironnement`, rend un `ResolvedType`. Il garde les classes
+trouvées et, par classe, la réponse des protocoles. C'est l'objet à garder pour tester beaucoup de
+valeurs. C'est aussi une photographie : un code changé ensuite n'y est pas vu.
+
+**Coût mesuré** (CLI, sans JIT des méthodes) :
+- `includes:` sur `Integer` : environ 1,7 fois un `isKindOf:` ;
+- 10 000 éléments d'un `Array<Integer | nil>` résolu : 0,2 s.
+
+**Partage** : un type ne change plus une fois construit. Il se partage entre processus et vats. Entre
+VM, il passe par son écriture canonique (`typeString`, relue par `asType`).
+
 ## Limites
 
 - Le typage n'est **pas sûr**, comme celui de TypeScript : `any`, la covariance des génériques, la bivariance des arguments de messages, le rétrécissement des variables d'instance et l'absence de contrôle d'« utilisation avant affectation » laissent passer des erreurs. Le but est d'attraper les erreurs courantes, pas de prouver un programme.
