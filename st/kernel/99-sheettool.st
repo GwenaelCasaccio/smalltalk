@@ -508,6 +508,9 @@ Application subclass: SheetTool [
     | cell |
     cell := sheet cellAtRow: r column: c.
     (cell isNil ifTrue: [''] ifFalse: [cell editText]) = aString ifTrue: [^self].
+    "colonne typée : une saisie hors du type est refusée, avec son message (types valeurs 7)"
+    (sheet errorOf: (Sheet parseInput: aString) last column: c) ifNotNil: [:msg |
+      ((Sheet parseInput: aString) first isNil) ifTrue: [^desktop message: msg]].
     sheet enter: aString at: (Array with: r with: c)
   ]
   "rectangle de la sélection : #(haut gauche bas droite)"

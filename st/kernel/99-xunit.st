@@ -289,6 +289,12 @@ Object subclass: TestCase [
   shouldnt: aBlock raise: anExceptionClass [
     aBlock on: anExceptionClass do: [:e | self fail: anExceptionClass name , ' signalée : ' , e messageText]
   ]
+  "propriété sur des valeurs générées selon des types (Property, 84-typesvaluesgen.st) : un échec du
+   test donne le contre-exemple réduit et la graine (forAll:seed:check: pour rejouer)"
+  forAll: types check: aBlock [ ^self forAll: types seed: 1 check: aBlock ]
+  forAll: types seed: n check: aBlock [
+    ^[Property forAll: types seed: n check: aBlock] on: PropertyFailure do: [:e | self fail: e messageText]
+  ]
   fail [ ^self fail: 'échec' ]
   fail: aString [ ^TestFailure new signal: aString ]
   skip [ ^self skip: 'ignoré' ]
@@ -505,4 +511,4 @@ Object subclass: TestSuite [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Behavior Delay Error Exception Glob IdentityDictionary Object OrderedCollection Process
-  Processor Semaphore Set Smalltalk StParser String ToolEval Transcript World WorldError WriteStream"
+  Processor Property PropertyFailure Semaphore Set Smalltalk StParser String ToolEval Transcript World WorldError WriteStream"

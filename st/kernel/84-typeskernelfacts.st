@@ -450,12 +450,18 @@ TypeDeclarations subclass: KernelFactTypes [
     env class: 'Object' sigs: #(
       'become: any -> self'
       'becomeForward: any -> self'
+      'match: Array -> any'
+      'match: Array otherwise: BlockClosure -> any'
       'print -> self'
+      'restrictedTo: String | TyType -> any'
       'shellDefaultActionIn: any -> self'
       'spill -> SheetSpill'
       'wc -> WcCount').
     env class: 'StructureMirror' sigs: #(
       'isRoot -> Boolean').
+    "Expectation>>match: (critère du framework de tests) n'est pas le filtrage d'Object (types valeurs 5)"
+    env class: 'Expectation' sigs: #(
+      'match: any -> any').
     env class: 'True' sigs: #(
       'dbPutOn: any -> self').
     env class: 'UndefinedObject' sigs: #(

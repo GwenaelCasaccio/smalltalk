@@ -45,6 +45,9 @@ Object subclass: VatTransportChannel [
   connectionOrNil [ ^connection ]
   "l'objet que l'autre bout obtient (son remoteRoot) ; rien par défaut : aucune autorité donnée"
   offer: anObject [ self vatConnection bootstrap: anObject ]
+  "interface décrite par un type : l'objet offert est une facette (84-typesvaluesfacet.st), chaque
+   message reçu vérifié à l'arrivée"
+  offer: anObject as: aType [ ^self offer: (anObject restrictedTo: aType) ]
   remoteRoot [ ^self vatConnection importAt: 0 ]
   "messages du canal lui-même (premier octet autre que $V) : aBlock value: message"
   controlHandler: aBlock [ controlHandler := aBlock ]

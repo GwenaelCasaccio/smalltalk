@@ -886,3 +886,400 @@ sauf ceux corrigés) ; les autres candidats ne retiraient rien de mesuré :
   (`99-xtypesextracted.st`, chargé aussi par un modèle refait depuis les sources) le noyau n'y tient
   plus (« conteneur mort : tas plein »). Le test prend 24 Mo, comme le modèle par défaut
   (`World template`, déjà à 24 Mo depuis l'agenda).
+
+## Les types comme valeurs, étape 0 (#237, épique #236)
+
+**Ce qui a été fait.** Un protocole d'exécution des types, hors du vérificateur, dans
+`st/kernel/84-typesvalues.st` (paquet Types) :
+- `TyType>>includes:` et `includes:self:` ;
+- `<=` et `>=`, qui exposent `isAssignable:to:` de l'environnement standard ;
+- la navigation : `typeArguments`, `baseName`, `elementTypes`, `argumentTypes`, `resultType`,
+  `signatures`, `instanceType`, `components`, `referencedNames` ;
+- `ResolvedType` (`resolved`, `resolvedIn:`) ;
+- `TypeNameError`.
+
+**Choix.**
+- **Proche du vérificateur, pas de la conformité des frontières.** `TypeConformance`
+  (`84-typesboundary.st`) est volontairement large : elle accepte les noms inconnus et les
+  protocoles, et regarde au plus 200 éléments. `includes:` est stricte :
+  - nil strict (`Object` exclut nil, comme `isAssignable:`) ;
+  - erreur sur un nom inconnu ;
+  - tous les éléments sont regardés ;
+  - les protocoles sont vérifiés par sélecteur.
+  Les mandataires restent acceptés sans message, faute de pouvoir les juger.
+- **La classe d'une valeur est lue par `primClassOf:`** d'un miroir gardé, sans message à la valeur.
+- **Le nom d'un `TyRef` est résolu une fois par nœud du type** (`IdentityDictionary`). Avant, une
+  chaîne était hachée par élément : 18 µs par élément d'un `Array<Integer | nil>`, contre 6,5 µs
+  maintenant pour `Integer`.
+- **L'environnement standard n'est construit que pour un protocole nommé ou `<=`** (environ 1 s la
+  première fois dans la CLI). Les classes se résolvent par les globales du domaine.
+- **Aucun cache dans le type lui-même.** Il reste une valeur partageable ; le test
+  `testIncludesLeavesTheTypeUnchanged` le vérifie. Le cache par classe des protocoles est dans
+  `ResolvedType`.
+- **Pas de gel par le runtime.** Il n'y a pas de primitive de gel pour un objet quelconque, et pas
+  de nouvelle primitive. Les types sont immuables par construction.
+
+**Mesures** (CLI, `bench`) :
+
+| Cas | Temps |
+|---|---|
+| `isKindOf:` | 3,9 µs |
+| `includes:` sur `Integer` | 6,5 µs |
+| 10 000 chaînes, `Array<{ size -> Integer }>` | 157 ms |
+| 10 000 entiers, `Array<Integer | nil>` | 196 ms |
+
+Les bancs `collection`, `dictionary` et `gc` sont à leur ligne de base ou en dessous.
+
+**Tests.** `tests/sunit/typevalues.st` (11 tests) :
+- 60 cas d'appartenance sur tout le langage de types ;
+- les types donnés en objets ou résolus ;
+- self ;
+- les noms inconnus ;
+- une valeur qui se contient ;
+- les mandataires ;
+- le sous-typage, et son accord avec l'appartenance ;
+- la navigation ;
+- l'aller-retour par l'écriture canonique.
+
+## Les types comme valeurs, étape 11 (#281) : `build:` et `with:`
+
+**Ce qui a été fait.** `st/kernel/84-typesvaluesbuild.st` :
+- `Object class >> build:` ;
+- `Object >> with:` ;
+- `Object class >> buildOnly` ;
+- `ObjectBuilder`, qui refuse par `doesNotUnderstand:` tout ce qui n'est pas `champ: valeur` ; `set:to:` sert pour un nom pris par Object ;
+- `BuildShape` : la forme lue des pragmas de `classTypes`, superclasses d'abord, avec types, défauts, obligatoires et types résolus par champ ;
+- `BuildError`, qui nomme la classe et le champ.
+
+**Choix.**
+- **Remplissage par `LiveObjectMirror`**, sans setter.
+- **Champs non déclarés** : nil à `build:`, recopiés tels quels par `with:`.
+- **`validate` peut rendre un texte**, pour que le message d'un invariant nomme le champ, comme le demande l'issue.
+- **Cache des formes** :
+  - un `DomainLocal`, qui contient une table remplacée entière à chaque ajout et jamais modifiée en place, pour les processus concurrents ;
+  - sans symbole dans les clés ;
+  - l'empreinte de validité est la liste des méthodes `classTypes` de la chaîne (une méthode recompilée est un autre objet) et les noms des variables d'instance.
+
+  Sans ce cache, un `build:` relisait `classTypes` par le parseur : 14 ms. Avec le cache et les types résolus gardés par champ : 0,28 ms.
+- **Conflits de sélecteurs** : `build:` est déjà une méthode de classe de `Composite` et d'`OutlineSandbox`, dont les sous-classes gardent leur sens. `with:` d'instance est redéfini par `ClassHistory`.
+
+**Non fait**, et dit dans le guide :
+- `<frozen>` : il n'y a pas de primitive de gel d'un objet quelconque. En ajouter une change le contrat runtime ↔ image.
+- La vérification statique des messages du constructeur.
+- Les raccourcis générés (`withAge:`).
+
+**Tests.** `tests/sunit/typevaluesbuild.st` (10 tests) :
+- défauts et champs facultatifs ;
+- champ obligatoire, champ inconnu ou non déclaré, valeur hors type ;
+- invariants (texte et false) ;
+- `with:` sans toucher l'original (aller-retour, champ non déclaré recopié, copie refusée) ;
+- héritage ;
+- `set:to:` ;
+- `buildOnly` ;
+- forme relue après une recompilation de `classTypes`.
+
+## Les types comme valeurs, étape 1 (#238) : décodage et encodage par un type
+
+**Ce qui a été fait.** `st/kernel/84-typesvaluesdecode.st` :
+- **Lecteur JSON borné** (`Json parse:`, `Json print:` canonique, `JsonReader`). Il travaille sur les octets UTF-8 ; `\u` et les paires de substitution sont écrits en UTF-8. Le noyau n'avait pas de JSON.
+- **CSV** (`Csv parse:`, `Csv print:`), selon la RFC 4180.
+- **`TypeCodec`** : décodage et encodage selon le type, avec chemin, première faute ou toutes (`decode:ifInvalid:`), et bornes.
+- **`TypedRecord`** pour les protocoles. `includes:` le reconnaît par ses champs, ce qui garantit que `t includes: (t decode: d)`.
+- **Raccourcis** sur `TyType` : `fromJson:`, `toJson:`, `fromWire:`, `toWire:` (tables en paires triées), `fromCsv:`, `toCsv:`.
+- **Instances des classes aux champs typés**, par `BuildShape` (#281). `BuildError` porte maintenant `problem`, la faute sans la classe ni le champ, pour un chemin lisible.
+
+**Non fait** : `dbcodec` et les messages RPC. La base objet et le RPC ont leurs propres formats ; les y brancher est une suite possible. L'aller-retour sur des valeurs générées viendra avec l'étape 2.
+
+**Fuzz.** Deux nouvelles cibles :
+- `json` : `JsonError` seule ; l'écriture canonique se relit en elle-même.
+- `typedecode` : neuf types, de l'enregistrement à `any`. Seules `JsonError` et `TypeDecodeError` sont permises ; la valeur décodée est dans le type ; l'encodage se relit au même encodage par JSON et par Wire.
+
+Le premier tour a trouvé deux choses :
+- `encodeAny:` écrivait les clés chaînes par `printString`, donc entourées de guillemets. C'est corrigé, avec un test.
+- Sous `any`, Wire relit une table en paires. C'est une limite écrite.
+
+Ensuite, 60 s de `json` et 90 s de `typedecode` n'ont rien trouvé.
+
+**Corrigé au passage** (CI de la PR #412) :
+- Le cliquet `serviceMethods` (828 > 827) : `ResolvedType` nommait `Smalltalk` ; il passe maintenant par `TypeEnvironment live`.
+- La sortie de `99-recipetool` (242 unités).
+
+**Tests.** `tests/sunit/typevaluesdecode.st` (11 tests) :
+- l'exemple de l'issue ;
+- le chemin de la première faute ;
+- toutes les fautes ;
+- champs absents et facultatifs ;
+- instances (`build:`, invariant) ;
+- scalaires, collections, tables et tuples ;
+- allers-retours JSON et Wire ;
+- encodage refusé hors du type ;
+- CSV ;
+- le lecteur JSON (échappements, refus) ;
+- la profondeur bornée.
+
+## Les types comme valeurs, étape 2 (#239) : générateurs, propriétés, fuzz des méthodes typées
+
+**Ce qui a été fait.**
+- `st/kernel/84-typesvaluesgen.st` :
+  - `TypeRandom` (xorshift128). `ReplicaRandom` est dans un paquet chargé après les types.
+  - `Arbitrary` : génération et réduction selon le type.
+  - `Property` et `PropertyFailure`.
+  - `MethodFuzzer`.
+- `TestCase>>forAll:check:` et `forAll:seed:check:` dans `99-xunit.st`.
+
+**Choix.**
+- **Symboles** : tirés d'un alphabet de cinq lettres, trois au plus, pour ne pas faire grandir la table des symboles.
+- **Fractions** : `k + r/d` avec 0 < r < d. Le premier tirage, `n/d`, rendait parfois un entier, ce qu'a montré le test d'appartenance des valeurs générées.
+- **Réduction des entiers** : moitiés, puis pas de 1 à 4, puis pas décroissants. Avec moitiés et pas de 1 seulement, `half:` (une fraction pour un impair > 10) s'arrêtait à 15, un minimum local ; il donne maintenant 11. Un négatif essaie son opposé, donc -1 et 1 se réduisent vers 1.
+- **Réduction gloutonne** : premier candidat qui échoue encore, au plus 1000 pas.
+- **`MethodFuzzer`** ne compte que les messages non compris et les résultats hors du type déclaré. Les autres erreurs sont souvent voulues (indice hors bornes) ; `reportErrors: true` les compte aussi.
+
+**Critère de l'étape 1.** L'aller-retour encodage puis décodage tient sur des valeurs générées, par JSON et par Wire, pour 14 types : `testEncodingRoundTripsOnGeneratedValues`.
+
+**Tests.** `tests/sunit/typevaluesgen.st` (11 tests) :
+- valeurs générées dans leur type, pour 26 types ;
+- même graine, même exécution ;
+- tailles croissantes ;
+- propriétés vraies ;
+- contre-exemples minimaux pour des défauts volontaires (17, `'q'`, `#(-1)` pour un maximum faux, `#(1)`, un compte de solde 5) ;
+- erreurs ;
+- réduction dans le type ;
+- `MethodFuzzer` : 11 et nil trouvés et réduits, rien pour une méthode juste ;
+- intégration à `TestCase` ;
+- absence de générateur ;
+- allers-retours.
+
+## Les types comme valeurs, étape 3 (#240) : facettes décrites par un protocole
+
+**Ce qui a été fait.**
+- `st/kernel/84-typesvaluesfacet.st` : `Object>>restrictedTo:`, `TypedFacet` (`on:type:`, `stubOn:type:`), `TypedFacetHandler` (sur `ProxyPolicyHandler`) et `FacetViolation` (sous-classe de `ProxyAccessDenied`).
+- `Edge on:type:`, qui pose la membrane transitive par-dessus la facette.
+- `offer:as:` sur le lien d'un conteneur et sur le canal d'un nœud.
+
+**Choix.**
+- **La facette répond seule à `respondsTo:`**, avec les sélecteurs du protocole ; transmis à la cible, il dirait ce que la cible comprend. Pour `class` elle rend `TypedFacet` : la vraie classe désignerait l'objet caché.
+- **`perform:`** se déballe et se vérifie comme le message nommé, y compris `perform:with:` imbriqué.
+- **Résultats.** La cible rendue (`^self`) sort en facette du protocole du résultat s'il en a un, sinon en la facette elle-même. Un résultat de type protocole sort en facette.
+- **Vérifications précalculées** par sélecteur à la création : `nil` pour `any`, la classe pour un nom simple (classe de la valeur lue par `primClassOf:`, `inheritsFrom:`), le type sinon (`ResolvedType>>value:in:`). Mesure de 45 000 à 37 000 instructions par envoi.
+- **Vats légers.** Le `Smalltalk` d'un vat léger ne contient pas les classes du noyau, et `asSymbol` y rend le symbole du vat :
+  - `ResolvedType>>resolveAll` résout tout le type à la création ;
+  - `TypeEnvironment>>liveClassNamed:` cherche d'abord par `Symbol globalNamed:`.
+  - Une facette faite par l'hôte et servie par le vat vérifie chaque message à l'arrivée, dans le processus du vat.
+  - La souche (`stubOn:type:`) vérifie les arguments avant l'envoi et ne regarde pas les résultats (des promesses).
+
+**Mesures** (`st --profile-evals`, 10 000 envois de `balance`) :
+
+| | instructions par envoi |
+|---|---|
+| direct | 3 000 |
+| `Proxy on:` | 6 000 |
+| `Proxy on:allowing:` | 15 000 |
+| facette | 37 000 |
+
+**Tests.** `tests/sunit/typevaluesfacet.st` (14 tests) :
+- aucun message hors du protocole ne passe, y compris par `perform:` (et `perform:` imbriqué), par `respondsTo:` ou par la réflexion (`instVarAt:`, `instVarNamed:put:`, `basicAt:`, `becomeForward:`, miroir) ;
+- arguments et résultats vérifiés ;
+- atténuation ;
+- la cible ne s'échappe pas ;
+- protocoles nommés ;
+- refus d'un type qui n'est pas un protocole ;
+- Wire ;
+- composition avec un bord (révocation) ;
+- interface d'un vat léger et souche.
+
+## Les types comme valeurs, étape 4 (#241) : schémas, migrations et compatibilité tirés des types
+
+**Ce qui a été fait.**
+- `st/kernel/84-typesvaluesschema.st` :
+  - `TypeShape` : forme typée d'une classe, d'une déclaration ou d'une forme de base objet (`ofDbInfo:`) ; `problemsOf:` ;
+  - `TypeShapeDiff` et `TypeShapeChange` : renommer, ajouter à sa place, retirer, élargir, convertir ;
+  - le changelog et la `ShapeMigration` qui en découlent ;
+  - `TypeConversion` ;
+  - `TypeCompatibility` : signatures, protocoles, nouveau source d'une méthode avec ses appelants.
+- `Deployer>>checkMethodsOf:` refuse une signature incompatible dont des appelants dépendent ; `allowIncompatibleSignatures` passe outre.
+
+**Choix.**
+- **Changelog.** Ses opérations structurelles (`add ivar … at k`) ne savent pas réordonner les champs gardés. La chaîne des images ne fabrique pas de valeurs hors des entiers et des constantes : une conversion d'une chaîne y serait une migration sémantique (`simulate`, `defer`). Une conversion ou un nouvel ordre passe donc par `migrate class`, avec la `ShapeMigration` de la différence déclarée par la classe de l'hôte.
+- **Renommage deviné** seulement dans le cas sans ambiguïté : un champ retiré, un champ ajouté, même type déclaré, pas `any`.
+- **Appelants.** Ils viennent de `TypeRefactoring>>usesOf:for:` : sites où le receveur est de la classe ou peut l'être. Une signature incompatible sans appelant passe : rien ne casse.
+- **`RuntimeUpdate`** valide des fonctions du runtime en Lisp, qui n'ont pas de signatures typées : la compatibilité ne s'y applique pas.
+- **`TypeEnvironment>>liveClassNamed:`** (correctif de l'étape 3) ne fait la seconde recherche, par le symbole du vat, que s'il diffère du symbole global. La double recherche doublait les `includesKey:` comptés par `99-appvat-probe` dans un vat.
+
+**Tests.** `tests/sunit/typevaluesschema.st` (11 tests) :
+- forme d'une classe ;
+- opérations de la différence ;
+- migration avec conversions ;
+- conversions ;
+- corpus de six changements de forme : le changelog produit est appliqué par la chaîne de migration sur une image construite (`ImageBuilder`), qui passe le vérificateur, avec les valeurs à leur place ;
+- conversion par `migrate class` ;
+- compatibilité des signatures et des protocoles ;
+- refus d'un nouveau source avec ses appelants, et refus du `Deployer` ;
+- forme d'une base objet typée par la classe vivante.
+
+## Les types comme valeurs, étape 5 (#242) : filtrage par type et multi-méthodes
+
+**Ce qui a été fait.**
+- `st/kernel/84-typesvaluesmatch.st` : `Object>>match:` et `match:otherwise:`, `TypeMatcher` (vérificateurs compilés, cache par site), `MultiMethod`, `TypeMatchError` et `MultiMethodAmbiguity`.
+- Vérificateur (`84-typesverify.st`) : `typeOfMatch:`, pour le rétrécissement de chaque branche, l'union des résultats et l'exhaustivité ; `matchKeyType:` lit les clés (texte, `nil`, nom de classe).
+
+**Choix.**
+- **Vérificateurs compilés** : `#any`, une classe (nom simple), `UndefinedObject` (nil), ou le `ResolvedType` du type.
+- **Cache.** Les clés en texte se cherchent une fois par site : sous le premier texte, avec tous les textes comparés par identité (un littéral garde la sienne). Le cache est un `DomainLocal`, plafond de `#stateClassVariables` 20 → 21. Le chercher à chaque branche (`DomainLocal`, verrou, dictionnaire) coûtait environ 9 000 instructions par branche.
+- **Clés classes** (`Integer -> […]`), sans recherche : c'est la « compilation des cas simples en tests de classe ».
+- **Tests.** Une classe se teste par `isKindOf:` (un mandataire répond pour ce qu'il désigne) ; nil par identité, et nil n'est d'aucune autre classe. La lecture sans message (`primClassOf:` d'un miroir gardé) demandait une variable de classe de plus.
+- **Ordre des multi-méthodes.** Les cas sont rangés en ordre topologique à la définition : le premier applicable est le plus spécifique, puisque deux cas applicables qui se recouvrent sans que l'un domine ont leur intersection rangée avant eux. Comparer les spécificités à chaque appel coûtait 515 000 instructions ; c'est 40 000.
+- **Méthode de renvoi installée** : elle désigne sa multi-méthode par un littéral patché, comme `MethodProxy`, sans registre.
+
+**Mesures** (instructions par appel, trois branches) :
+
+| | instructions |
+|---|---|
+| `isKindOf:` écrits à la main | 8 400 |
+| `match:`, clés classes | 30 000 |
+| `match:`, clés en texte | 45 000 |
+| multi-méthode à quatre cas | 40 000 |
+
+Le tableau des branches, avec leurs blocs, est reconstruit à chaque appel : environ 15 000 instructions.
+
+**Tests.** `tests/sunit/typevaluesmatch.st` (9 tests) :
+- ordre des branches et clés classes ;
+- aucune branche et `otherwise:` ;
+- rétrécissement et résultat dans le vérificateur ;
+- filtrage non exhaustif signalé ;
+- multi-méthode la plus spécifique ;
+- ambiguïtés refusées à la définition, puis acceptées avec l'intersection ;
+- protocoles structurels ;
+- méthode installée.
+
+## Les types comme valeurs, étape 6 (#243) : types raffinés
+
+**Ce qui a été fait.**
+- `st/kernel/84-typesvaluesrefined.st` : `TyRefined` (base, texte du prédicat, bloc compilé au premier usage) et `TypePredicateError`.
+- Grammaire des types (`84-types.st`) : la règle `type` accepte `union where [bloc]`. Le bloc est lu par une action équilibrée (`TypeGrammar>>predicate`) qui saute chaînes, commentaires et caractères.
+- `includes:` (`ResolvedType>>value:in:`), le décodage, les générateurs et la réduction regardent d'abord `isRefined`.
+
+**Choix.**
+- **Délégation.** `TyRefined` répond aux questions de classification du vérificateur (`isRef`, `isUnion`, `members`, `name`…) par celles de sa base. Le vérificateur le traite donc comme la base sans rien changer de son côté.
+- **Prédicat vérifié à la lecture**, sur l'arbre (`StParser parseDoIt:`) : noms libres, `^`, affectations, liste des sélecteurs qui modifient ou écrivent. Il est compilé par `Compiler evaluate:for:` au premier usage, donc plafond de `#serviceMethods` 827 → 828. `StLoader evaluate:` prend le verrou du chargeur, que tient le chargement d'un fichier pendant que le harnais lance ses tests : les tests attendaient sans fin.
+- **Générateurs** : filtrage borné, 200 essais avec des tailles qui varient. Au-delà, `ArbitraryError`.
+
+**Correctifs de l'étape 5** (CI) :
+- `Expectation>>match:` (critère du framework de tests) héritait de la signature déclarée pour `Object>>match:` : 30 problèmes de typage. Il a maintenant sa propre déclaration, et `BlockClosure` remplace `Block` dans la signature de `match:otherwise:`.
+- La complétion du shell `ls mat` n'est plus unique (`match:`, `matching:`) : le test complète `ls matchi`.
+
+**Tests.** `tests/sunit/typevaluesrefined.st` (7 tests) :
+- syntaxe et écriture canonique, y compris des crochets dans une chaîne ou un caractère ;
+- appartenance ;
+- prédicats non clos ou à effets refusés ;
+- décodage, avec le chemin de l'élément fautif ;
+- générateurs qui respectent le prédicat, budget borné ;
+- réduction dans le type raffiné ;
+- le vérificateur voit la base.
+
+## Les types comme valeurs, étape 7 (#244) : interfaces générées
+
+**Ce qui a été fait.**
+- `st/kernel/84-typesvaluesform.st` :
+  - `TypedForm`, `TypedFormField` : un champ par variable déclarée (`BuildShape`), son genre de saisie tiré du type ;
+  - `TypedReader` : DSL typé relu sans exécution.
+- `TypedFormDialog` (`93-dialogs.st`) : sous-classe de `FormDialog`, une saisie validée au fil de la frappe (`Input validator:`), des cases à cocher. OK passe par `apply` ; un refus garde le dialogue ouvert avec le message.
+- Tableur :
+  - `Sheet>>column:type:`, `errorOf:column:` ;
+  - nouvelle variable `columnTypes`, paresseuse : les feuilles existantes restent valides ;
+  - `SheetTool` montre le refus par `desktop message:`.
+- Inspecteur : `setField:to:` refuse une valeur hors du type déclaré.
+
+**Choix.**
+- **La validation reste celle des constructeurs.** Le formulaire ne fait que lire les textes (`read:`, puis `includes:`) et renvoie la construction à `build:` / `with:`. Champs obligatoires, valeurs par défaut et invariant `validate` restent à un seul endroit.
+- **Un message par cause** : « nombre attendu », « true ou false attendu », « prédicat faux : … », « Classe au lieu de T ».
+- **Le DSL** reprend le principe des lecteurs de l'agenda et des présentations : arbre de `StParser`, messages autorisés, valeurs littérales, budget. Il n'accepte que les noms des champs, donc vaut pour toute classe déclarée.
+- **Non fait** : les champs typés propres aux DSL de l'agenda, des plans et des présentations, qui ont déjà leurs vérifications. `TypedReader` couvre les classes déclarées.
+
+**Tests.** `tests/sunit/typevaluesform.st` (8 tests) :
+- genres tirés des types ;
+- nouvelle instance éditée sans code, sous-formulaire compris ;
+- messages de refus ;
+- copie modifiée ;
+- dialogue (refus puis OK) ;
+- DSL : aller-retour et six textes refusés ;
+- colonnes typées du tableur ;
+- refus de l'inspecteur.
+
+## Les types comme valeurs, étape 8 (#245) : fournisseurs de types et synthèse
+
+**Ce qui a été fait.**
+- `st/kernel/84-typesvaluesprovider.st` :
+  - `TypeProvider` : CSV, JSON, SQL vers un protocole, déclaré par `declareProtocol:` dans `TypeEnvironment standard` ;
+  - `TypeSynthesis` et `TypeSynthesisCandidate`.
+- Vérificateur (`84-typesverify.st`) :
+  - `decodedTypeOf:ifNone:` donne au décodage par un type écrit (`'T' asType fromCsv:`…) le type `T` (`Array<T>` pour un CSV) ;
+  - `selectorsOfMember:` complète par les messages d'un protocole, écrit ou nommé. Avant, un protocole nommé retombait sur les sélecteurs d'`Object`.
+
+**Choix.**
+- **Un type fourni est un protocole nommé**, pas une classe engendrée. Les décodeurs rendent déjà des `TypedRecord` qui le respectent, et rien n'est ajouté au système de classes.
+- **Inférence par descriptions fusionnées** (genres, objet, tableau). Une clé absente d'un des objets d'un tableau rend le champ `| nil`. Un tableau vide n'apprend rien (`any` s'il n'y a rien d'autre).
+- **SQL** : seulement `CREATE TABLE`. `NOT NULL` ou `PRIMARY KEY` excluent nil ; les contraintes de table sont ignorées.
+- **Synthèse** :
+  - les signatures déclarées servent d'index ; la recherche par signature de #235 n'est pas faite, son index la remplacera ;
+  - profondeur 1 par défaut, 2 sur demande, avec les étapes intermédiaires regroupées par type ;
+  - un candidat n'est montré qu'après le vérificateur et les générateurs ;
+  - les sélecteurs dangereux sont écartés par mots, faute d'un effet déclaré.
+- **Non fait** : le fournisseur d'un fichier de l'agenda (le DSL de l'agenda a déjà ses classes) ; les propositions de code de #99.
+
+**Tests.** `tests/sunit/typevaluesprovider.st` (8 tests) :
+- type d'un CSV ;
+- type déclaré : décodage, accès typé vu par le vérificateur, complétion au Workspace ;
+- en-têtes renommés ;
+- exemple JSON (fusion, imbrication, décodage refusé) ;
+- schéma SQL ;
+- textes non fiables bornés ;
+- synthèse `String -> Integer` avec exemples ;
+- candidats vérifiés et testés.
+
+## Les types comme valeurs, étape 9 (#246) : représentation choisie par le type
+
+**Ce qui a été fait.**
+- `st/kernel/84-typesvaluesstorage.st` : `TypedArray`, une sous-classe d'`ArrayedCollection` aux représentations `#string`, `#bytes` et `#general`, avec une bascule à sens unique.
+- `Array class >> ofType:new:` et `ofType:withAll:`.
+
+**Choix.**
+- **En Smalltalk**, sans primitive nouvelle (préférence de l'utilisateur), sans changement de la disposition des objets : le contrat de l'image et la migration hors ligne ne changent pas.
+- **Pas de représentation en mots** pour les entiers ou les flottants. Les entiers courts et les flottants courts sont immédiats dans cette VM : un `Array` les garde déjà sans les emballer, et des mots de 64 bits ne prendraient pas moins de place. Le gain n'existe que pour les éléments plus étroits qu'un mot : caractères et octets, 8 fois moins de mémoire.
+- **La représentation n'est jamais inférée** des faits de #217, et l'optimiseur (#223) ne la spécialise pas. Sans gain en temps, ce serait prématuré.
+
+**Mesures** (instructions de la VM par tour d'une boucle `at:put:` puis `at:` sur 100 éléments).
+
+| Configuration | `Array` | `String` | `TypedArray` (`#string`) |
+|---|---|---|---|
+| JIT et optimiseur coupés | 2 536 | 4 900 | 12 000 |
+| Régime par défaut | 940 | ≈ 0, boucle optimisée | 8 400 |
+
+- La mémoire est 8 fois moindre pour `#string` et `#bytes`.
+- Le temps est plus long : un envoi de plus par accès, et l'optimiseur ne met pas en ligne les accès au stockage d'un `TypedArray` comme ceux d'un `String`.
+- Le critère de l'issue (« gain en temps ») n'est donc pas atteint. Il demanderait que l'optimiseur spécialise les accès d'un `TypedArray` selon sa représentation (gardes sur `kind`), ou une représentation tenue par la VM, c'est-à-dire une primitive : cela reste à décider.
+
+**Banc `composite`** (+3,4 % en CI depuis l'étape 7, référence 1 957, CI 2 024).
+- Analyse :
+  - le montage du composite coûte pareil (environ 8 700 instructions) dans les deux constructions ;
+  - avec un cache vide, l'étape 6 et l'étape 8 comptent pareil (713,7 M contre 711,2 M instructions) ;
+  - dans l'enchaînement de `check.sh`, l'étape 6 tombait sur des choix plus favorables de l'optimiseur adaptatif : 22 000 envois mis en ligne de plus. Ses échantillons tombent à des comptes d'instructions précis, et tout changement du noyau les décale.
+- Le code du banc et ce qu'il appelle n'ont pas changé.
+- La ligne de la référence est mise à 2 024, si l'utilisateur l'accepte.
+
+**Tests.** `tests/sunit/typevaluesstorage.st` (6 tests) :
+- représentation choisie par le type ;
+- bascule à la première valeur hors représentation, avec le même contenu ;
+- protocole d'`Array` (bornes, `collect:`, `inject:into:`, `copy`, `=`, `hash`, écriture) ;
+- `become:` ;
+- gain de mémoire ;
+- passage par les types (`includes:`, `encode:`).
+
+## Les types comme valeurs, étape 10 (#247) : guide
+
+**Ce qui a été fait.**
+- Le guide est le chapitre « Les types comme valeurs » de `docs/types.md`, écrit au fil des étapes : une section par usage, et un sommaire en tête (usage, section, point d'entrée).
+- `tests/sunit/typevaluesguide.st` (10 tests) exécute un exemple de chaque usage, avec une classe aux champs déclarés : appartenance, générateurs, facette, formes, filtrage, types raffinés, formulaires et DSL, fournisseurs et synthèse, représentation, décodage et constructeurs.
+
+**Non fait** (à reprendre dans une épique d'outils) :
+- les commandes du shell et les entrées du bureau propres à chaque usage. Les formulaires ont leur dialogue, le tableur ses colonnes typées, l'inspecteur son refus ; il n'y a pas de menu dédié ;
+- le tutoriel dans l'image.

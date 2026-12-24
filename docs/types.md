@@ -317,6 +317,427 @@ Les messages du mandataire lui-même (`then:`, `wait`, `printString`…) gardent
 
 En CI, le job `types` vérifie tout le système contre `tests/types/baseline.txt` : un problème nouveau le fait échouer. Corriger le problème, ou, s'il est voulu (faux positif accepté), réécrire la ligne de base (`./bench/types.sh --update`) ; sur une PR, la ligne de base ne peut pas grandir. Pour un paquet : `st typecheck --package P --baseline tests/types/baseline.txt` (seulement les lignes de ses classes).
 
+## Les types comme valeurs
+
+| Usage | Section | Point d'entrée |
+|---|---|---|
+| appartenance, sous-typage | ci-dessous | `'T' asType includes: v`, `<=` |
+| valeurs générées, propriétés, fuzz | Générer des valeurs… | `Arbitrary for:`, `forAll:check:`, `MethodFuzzer` |
+| autorité par un protocole | Facettes | `restrictedTo:`, `Edge on:type:`, `offer:as:` |
+| formes et compatibilité | (section des formes) | `TypeShape`, `TypeCompatibility`, `Deployer` |
+| filtrage, multi-méthodes | Filtrage par type… | `match:`, `MultiMethod` |
+| types raffinés | Types raffinés | `T where [:x \| …]` |
+| formulaires, DSL, tableur, inspecteur | Formulaires… | `TypedForm`, `TypedReader`, `Sheet>>column:type:` |
+| fournisseurs, synthèse | Fournisseurs de types… | `TypeProvider`, `TypeSynthesis` |
+| représentation | Représentation choisie… | `Array ofType:new:` |
+| décodage, encodage | Décoder et encoder… | `decode:`, `fromJson:`, `fromCsv:`, `toJson:` |
+| constructeurs | Constructeurs… | `build:`, `with:` |
+
+Chaque usage a un exemple exécuté par `tests/sunit/typevaluesguide.st`.
+
+Un type n'est pas seulement lu par le vérificateur. C'est aussi une valeur qu'on interroge à
+l'exécution, dans le même langage (épique #236, `st/kernel/84-typesvalues.st`) :
+
+```smalltalk
+('Array<Integer | nil>' asType) includes: #(1 nil 3)     "true"
+('{ size -> Integer }' asType) includes: 'abc'            "true : structurel"
+('[:Integer | any]' asType) includes: [:x :y | x]         "false : deux arguments"
+('self' asType) includes: 3 self: Integer                 "true"
+'SmallInteger' asType <= 'Integer | nil'                  "true : sous-typage"
+('Dictionary<Symbol, Integer>' asType) typeArguments      "(Symbol Integer)"
+```
+
+**Appartenance** (`includes:`) :
+- **nil strict** : nil n'est que dans `nil`, `UndefinedObject`, `any` et `unknown` (`Object` l'exclut, comme pour le vérificateur).
+- **Génériques** :
+  - `Collection<T>` : chaque élément ;
+  - `Dictionary<K, V>` : clés et valeurs ;
+  - `Association<K, V>` : clé et valeur ;
+  - une autre classe générique : la classe seule.
+- **Tuples** : un `Array` de cette taille, élément par élément.
+- **Blocs** : un `BlockClosure` qui a ce nombre d'arguments.
+- **Côté classe** : `Integer class` contient `Integer` et ses sous-classes.
+- **Protocoles anonymes ou nommés** : chaque sélecteur doit être compris par la classe. Les types des signatures ne sont pas regardés.
+- **Profondeur** : elle suit celle du type, qui est finie. Une valeur qui se contient ne fait donc pas boucler.
+- **Nom inconnu** : `TypeNameError`, que ce soit une faute de frappe ou un paramètre libre. Ce n'est jamais une acceptation.
+- **self et instance** : ils demandent `includes:self:`.
+- **Mandataires** (`Proxy`, `DbStub`) : acceptés sans message, comme aux frontières.
+
+**Sous-typage** (`<=`, `>=`) : l'assignabilité du vérificateur, avec ses règles :
+- `any` est compatible dans les deux sens ;
+- `unknown` est le plus large ;
+- le repli structurel vers les classes s'applique.
+
+Par exemple, `Integer <= SmallInteger` est vrai, car `SmallInteger` ne déclare rien que `Integer` n'ait.
+
+**Navigation** : `members`, `typeArguments`, `baseName`, `elementTypes`, `argumentTypes`,
+`resultType`, `signatures`, `instanceType` (côté classe seulement), `components` (un niveau) et `referencedNames` (à toute
+profondeur).
+
+**Résolution** : `includes:` résout les noms dans les classes du domaine qui exécute (l'hôte ou un vat).
+L'environnement standard ne se construit que pour un nom qui n'est pas une classe, c'est-à-dire un
+protocole nommé comme `Comparable<T>`. Il coûte environ une seconde la première fois. `<=` en a
+toujours besoin.
+
+`aType resolved`, ou `resolvedIn: unEnvironnement`, rend un `ResolvedType`. Il garde les classes
+trouvées et, par classe, la réponse des protocoles. C'est l'objet à garder pour tester beaucoup de
+valeurs. C'est aussi une photographie : un code changé ensuite n'y est pas vu.
+
+**Coût mesuré** (CLI, sans JIT des méthodes) :
+- `includes:` sur `Integer` : environ 1,7 fois un `isKindOf:` ;
+- 10 000 éléments d'un `Array<Integer | nil>` résolu : 0,2 s.
+
+**Partage** : un type ne change plus une fois construit. Il se partage entre processus et vats. Entre
+VM, il passe par son écriture canonique (`typeString`, relue par `asType`).
+
+### Générer des valeurs, propriétés, fuzz des méthodes typées
+
+`st/kernel/84-typesvaluesgen.st` :
+
+```smalltalk
+(Arbitrary for: 'Array<Integer | nil>') seed: 7; sample: 100.
+Property forAll: 'String' check: [:s | s reverse reverse = s].
+Property forAll: #('Integer' 'Integer') check: [:a :b | a + b = (b + a)].
+self forAll: 'GenAccount' check: [:a | a balance >= 0].          "dans un TestCase"
+MethodFuzzer new fuzz: GenBuggy selector: #half: receiver: [GenBuggy new].
+```
+
+**Générateurs.**
+- Ils sont reproductibles par graine (`TypeRandom`).
+- La taille croît d'une exécution à l'autre ; les éléments prennent une taille moindre.
+- Des cas limites sont tirés de temps en temps : 0, -1, `SmallInteger maxVal` et au-delà, `''`, collections vides.
+- Une classe aux champs typés est construite par `build:` ; un invariant refusé fait recommencer.
+- Une autre classe peut répondre à `arbitrary: uneGénération`.
+- Un protocole est servi par une valeur courante qui le fournit.
+
+**Réduction** (`shrink:`). Elle est guidée par le type et ne propose que des candidats du type :
+- les entiers vont vers 0, par moitiés puis par petits pas ;
+- les suites raccourcissent et leurs éléments sont réduits ;
+- nil d'abord dans une union ;
+- les champs d'une instance sont réduits par `with:`.
+
+**Propriétés.** Une propriété fausse ou qui lève une erreur signale `PropertyFailure`. Elle donne la graine, l'exécution, la valeur d'origine, le contre-exemple réduit (`counterexample`) et l'erreur. `TestCase>>forAll:check:` en fait un échec du test, avec la graine ; `forAll:seed:check:` rejoue.
+
+**`MethodFuzzer`.**
+- Il génère les arguments selon la signature déclarée de la méthode.
+- Les paramètres de type libres valent `any`.
+- Il signale les messages non compris et un résultat hors du type déclaré (toute erreur avec `reportErrors: true`), avec les arguments réduits.
+- Il appelle vraiment la méthode : à réserver aux méthodes sans effet au-dehors.
+
+### Facettes : un protocole comme autorité
+
+`st/kernel/84-typesvaluesfacet.st`. Un protocole dit exactement quels messages on a le droit d'envoyer :
+
+```smalltalk
+lecture := compte restrictedTo: '{ balance -> Integer; owner -> String }'.
+lecture balance.                 "l'entier, vérifié"
+lecture deposit: 10.             "FacetViolation : #deposit: hors du protocole …"
+guichet := compte restrictedTo: '{ deposit: Integer -> any; history -> { size -> Integer } }'.
+guichet deposit: 'dix'.          "FacetViolation : argument 1 de #deposit: : String au lieu de Integer"
+guichet history size.            "l'historique sort en facette { size -> Integer }"
+Edge on: compte type: '{ balance -> Integer }'.        "membrane transitive par-dessus"
+unVat offer: compte as: '{ balance -> Integer }'.      "interface d'un vat, vérifiée à l'arrivée"
+TypedFacet stubOn: uneRef type: '{ deposit: Integer -> any }'.   "souche : refus au départ"
+```
+
+Une facette est un `Proxy` à gestionnaire `TypedFacetHandler`. Elle se comporte ainsi :
+- **Messages du protocole** : les arguments sont vérifiés à l'entrée et le résultat à la sortie (`includes:`, nil strict).
+  - Un résultat dont le type est un protocole, anonyme ou nommé (`Comparable<Integer>`), sort lui-même en facette de ce protocole.
+  - La cible rendue sort en facette, jamais en clair.
+- **`perform:` et ses variantes** sont le message qu'ils nomment, vérifié comme lui.
+- **Réponses de la facette elle-même**, sans rien demander à la cible : `respondsTo:` (le protocole seulement), `class` (`TypedFacet`), `printString`, `isNil`, `facetType`, `identityHash`, `~~`.
+- **Tout autre message**, réflexion comprise (`instVarAt:`, `instVarNamed:put:`, `basicAt:`, `becomeForward:`, `yourself`, `copy`…), lève `FacetViolation` (une `ProxyAccessDenied`), qui nomme le sélecteur ; la cible ne reçoit rien.
+- **Frontières** : aucun déballage pour les primitives ; Wire refuse de copier une facette ; un miroir ne lit pas les champs d'un mandataire.
+- **Résolution des noms** : tous les noms du type sont résolus à la création. Une facette faite par l'hôte puis servie par un vat léger (`vat run: [facette]`) vérifie donc là-bas sans rien chercher (le `Smalltalk` d'un vat léger ne voit pas les classes du noyau).
+
+**Coût** : un envoi à travers une facette `{ balance -> Integer }` coûte environ 37 000 instructions de la VM, contre 3 000 en direct, 6 000 par `Proxy on:` et 15 000 par `Proxy on:allowing:` (vérifications précalculées par sélecteur ; un nom simple se vérifie par la classe de la valeur, lue sans message).
+
+### Schémas, migrations et compatibilité
+
+`st/kernel/84-typesvaluesschema.st` :
+
+```smalltalk
+ancien := TypeShape className: 'Person' fields: {'nom' -> 'String'. 'age' -> 'String'}.
+nouveau := TypeShape ofClass: Person.          "champs (hérités compris) et types déclarés"
+d := ancien diff: nouveau renames: {'nom' -> 'name'}.
+d changes.                       "renommer nom en name, convertir age de String à Integer, ajouter …"
+d changelogStepFrom: 3 to: 4.    "étape du changelog des images"
+d shapeMigration.                "ShapeMigration : renommages et conversions"
+TypeCompatibility sig: 'f: Number -> Integer' replaces: 'f: Integer -> Number'.     "#() : compatible"
+TypeCompatibility protocol: nouvelleInterface replaces: ancienneInterface.
+TypeShape ofDbInfo: info.        "forme notée par une base objet, typée par la classe vivante"
+(TypeShape ofClass: Person) problemsOf: unePersonne.
+```
+
+**Différence de deux formes.**
+- Chaque champ gardé dont le type change est **élargi** (l'ancien type est assignable au nouveau : rien à faire) ou **converti**.
+- `TypeConversion` propose chaîne ↔ symbole, chaîne → nombre, nombre → chaîne, entier → flottant. Une valeur qui ne se convertit pas lève `MigrationError`.
+- Un renommage se donne par `renames:`. Il est aussi deviné quand un seul champ est retiré et un seul ajouté, de même type déclaré (pas `any`).
+
+**Changelog.** L'étape produite a des préconditions (`require class C ivars …`) et des opérations structurelles (`rename ivar`, `remove ivar`, `add ivar C n at k`). Une conversion ou un nouvel ordre des champs demande `migrate class C` : la classe de l'hôte déclare alors la différence dans `shapeMigrations` (`{(ancienne diff: (TypeShape ofClass: self)) shapeMigration}`).
+
+**Compatibilité.** Une nouvelle signature remplace l'ancienne si :
+- l'ancien type de chaque argument est assignable au nouveau ;
+- le nouveau résultat est assignable à l'ancien ;
+- un résultat `any` à la place d'un type précis n'est pas compatible.
+
+Un protocole remplace l'ancien s'il comprend encore chacun de ses messages, avec une signature compatible ; cela vaut pour l'interface d'un vat d'une autre version. Le `Deployer` refuse un changeset dont une méthode modifiée ne remplace plus l'ancienne signature déclarée, quand des appelants en dépendent. Le refus donne les problèmes et les appelants (`TypeRefactoring>>usesOf:for:`). `Deployer new allowIncompatibleSignatures` passe outre.
+
+### Filtrage par type et multi-méthodes
+
+`st/kernel/84-typesvaluesmatch.st` :
+
+```smalltalk
+x match: {
+  'Integer' -> [:n | n + 1].
+  'String'  -> [:s | s size].
+  'nil'     -> [0] }.
+x match: {Integer -> [:n | n + 1]. String -> [:s | s size]. nil -> [0]}.   "classes : le plus rapide"
+x match: {'Integer' -> [:n | n]} otherwise: [:v | 0].
+m := MultiMethod named: 'collide'.
+m on: #('Ship' 'Asteroid') do: [:a :b | …].
+m on: #('Ship' 'Ship') do: [:a :b | …].
+m value: x value: y.
+m install: #collideWith: on: Ship.
+```
+
+**Filtrage.**
+- La première branche dont le type contient la valeur est évaluée, avec la valeur si son bloc a un argument. Aucune : `TypeMatchError`, ou `otherwise:`.
+- Une clé est un texte de type, un `TyType`, une classe ou `nil`.
+- Les vérifications des clés en texte se résolvent une fois par site de filtrage (cache par domaine).
+- Une classe se teste par `isKindOf:`, `nil` par identité (nil strict).
+
+**Vérificateur.**
+- Dans chaque branche, l'argument du bloc a le type du receveur restreint à la branche : `s + 1` dans la branche `'String'` est signalé.
+- Le résultat est l'union des branches.
+- Un receveur de type connu dont un membre n'est couvert par aucune branche, sans `otherwise:`, donne « filtrage non exhaustif : String | nil sans branche ».
+
+**Multi-méthodes.**
+- Le dispatch porte sur les types de tous les arguments, classes ou protocoles structurels ; le cas le plus spécifique gagne.
+- Les cas sont rangés à la définition, les plus spécifiques d'abord, et le premier applicable est pris.
+- Deux cas qui se recouvrent sans que l'un soit plus spécifique sont refusés à la définition (`MultiMethodAmbiguity`), sauf si leur intersection est déjà définie.
+- `install:on:` compile une méthode de renvoi : le receveur est le premier argument.
+
+**Coût** (instructions de la VM par appel, trois branches) :
+
+| | instructions |
+|---|---|
+| `isKindOf:` écrits à la main | 8 400 |
+| `match:` à clés classes | 30 000 (dont 15 000 pour construire les branches à chaque appel) |
+| `match:` à clés en texte | 45 000 |
+| multi-méthode à quatre cas | 40 000 |
+
+### Types raffinés
+
+`st/kernel/84-typesvaluesrefined.st`. Un type raffiné est un type de base plus un prédicat :
+
+```smalltalk
+Positif := 'Integer where [:n | n > 0]' asType.
+Positif includes: 3.                    "true"
+Positif decode: 0.                      "TypeDecodeError : prédicat faux"
+(Arbitrary for: Positif) sample: 10.    "des entiers > 0"
+'Array<String where [:s | s notEmpty]>' asType.
+<ivar: #balance type: 'Integer where [:n | n >= 0]'>
+```
+
+**Lecture.**
+- `where` s'applique à tout le type qui le précède, une union comprise.
+- Il se lit partout où un type se lit : arguments d'un générique, résultat d'une signature.
+- Le bloc est lu jusqu'à son crochet fermant ; les crochets dans une chaîne, un commentaire ou un caractère ne comptent pas.
+
+**Prédicat.** C'est un bloc clos et sans effet visible, vérifié à la lecture (sinon `TypeSyntaxError`) :
+- il a un argument ;
+- ses noms libres sont des classes (ou `nil`, `true`, `false`) ;
+- il n'a ni `self`, `super`, `thisContext`, ni `^`, ni affectation hors de ses propres variables ;
+- il n'envoie aucun message qui modifie ou écrit au-dehors : `at:put:`, `add:`, `remove…`, `become…`, `perform…`, `show:`, `printNl`…
+
+Une erreur pendant le prédicat vaut faux.
+
+**Usages.**
+- `includes:` vérifie la base, puis le prédicat.
+- Le décodage, les constructeurs et les facettes en profitent par `includes:`.
+- Les générateurs filtrent les valeurs de la base, au plus 200 essais (`ArbitraryError` au-delà : écrire un générateur, `arbitrary:`).
+- La réduction ne propose que des valeurs qui satisfont le prédicat.
+- Le vérificateur traite un type raffiné comme son type de base, sans preuve.
+
+### Formulaires, DSL et saisies typés
+
+`st/kernel/84-typesvaluesform.st`. Une classe dont les champs sont déclarés (`<ivar: #x type: 'T'>`) s'édite sans code écrit à la main :
+
+```smalltalk
+f := TypedForm for: Account.           "nouveau ; TypedForm for: unCompte : copie modifiée"
+f text: '120' for: 'balance'.
+f errorOf: 'balance'.                  "nil, 'nombre attendu', 'prédicat faux : …', '… au lieu de T'"
+f apply.                               "Account build: / with: ; BuildError qui nomme le champ"
+f dialog.                              "dialogue (console et IHM native) ; OK rend l'objet"
+```
+
+**Genre de chaque saisie, tiré du type :**
+- texte (`String`, `Symbol`) ;
+- nombre ;
+- case à cocher (`Boolean`) ;
+- liste (`Array<Symbol>`…, éléments séparés par des blancs ou des virgules) ;
+- sous-formulaire (une classe aux champs déclarés, en ligne dans le dialogue : `owner.name`) ;
+- JSON décodé par le type pour le reste.
+
+Un champ `| nil` a une case « vide ». Un sous-formulaire `| nil` laissé tel quel vaut nil.
+
+**Le même contrôle ailleurs :**
+- **DSL relu sans exécution** : `TypedReader read: 'Account build: [:b | b label: #c; balance: 9]' as: Account` n'accepte que les messages des champs sur des littéraux. `TypedReader dslStringOf: a` écrit la forme canonique.
+- **Tableur** : `sheet column: 'B' type: 'Integer where [:n | n > 0]'` refuse une valeur saisie hors du type (`enter:at:`, message de l'outil). Les formules ne sont pas vérifiées.
+- **Inspecteur** : écrire dans un champ déclaré une valeur hors de son type est refusé avec le message (`TypedForm errorOf:field:of:`).
+
+### Fournisseurs de types et synthèse
+
+`st/kernel/84-typesvaluesprovider.st`.
+
+**Fournisseurs** (l'idée de F#). Un exemple de données donne un type, déclaré en protocole nommé dans l'environnement standard (Workspace, décodeurs) :
+
+```smalltalk
+TypeProvider declare: 'Ville' csv: 'nom,habitants
+Brest,139000'.                          "{ habitants -> Integer; nom -> String }"
+villes := 'Ville' asType fromCsv: texte.
+villes first habitants                  "le vérificateur et la complétion connaissent le champ"
+TypeProvider declare: 'Commande' json: exemple.    "un objet, ou un tableau d'objets"
+TypeProvider declare: 'Client' sql: 'CREATE TABLE client (id INTEGER PRIMARY KEY, nom TEXT NOT NULL)'.
+TypeProvider typeOfJson: exemple.       "le type, sans le nommer"
+```
+
+**Inférence :**
+- que des entiers donnent `Integer` ;
+- des nombres, `Float` ou `Float | Integer` ;
+- `true`/`false` donnent `Boolean`, et le reste `String` ;
+- une case vide, un `null` ou une clé absente d'un des objets ajoute `| nil` ;
+- les objets imbriqués deviennent des protocoles imbriqués.
+
+**Noms et limites :**
+- Un en-tête qui n'est pas un identificateur devient un identificateur (`Code postal` → `code_postal`).
+- `TypeProvider csvRows: texte as: 'Ville'` relit le CSV avec ces noms.
+- Les textes sont bornés et rien n'est évalué.
+
+**Accès typé.** Le vérificateur type `'T' asType decode:` (`fromJson:`, `fromWire:`) en `T`, et `'T' asType fromCsv:` en `Array<T>`. La complétion propose les messages d'un protocole, nommé ou écrit.
+
+**Synthèse guidée par les types.** Le type sert de spécification :
+
+```smalltalk
+((TypeSynthesis from: 'String' to: 'Integer') examples: {'abc' -> 3}) candidates.
+                                        "x size, …"
+```
+
+Ce que fait `TypeSynthesis` :
+- **Recherche** : les compositions d'une méthode unaire, ou de deux avec `maxDepth: 2`, dont les signatures déclarées mènent du type de départ au type d'arrivée.
+- **Vérification** : chaque candidat, écrit en méthode avec ses `<arg:>` et `<returns:>`, passe par le vérificateur.
+- **Essais** : il est appelé sur des valeurs générées du type de départ (résultat dans le type d'arrivée) et sur les exemples donnés.
+- **Sûreté** : les sélecteurs qui écrivent, affichent, arrêtent ou évaluent ne sont jamais essayés (`TypeSynthesis forbiddenWords`).
+
+### Représentation choisie par le type
+
+`st/kernel/84-typesvaluesstorage.st`. `Array ofType: 'Character' new: n` rend un `TypedArray`, dont la représentation vient du type des éléments (les *storage strategies* de PyPy) :
+
+| Représentation | Stockage | Éléments | Départ |
+|---|---|---|---|
+| `#string` | `String` | `Character` de code < 256 | `Character value: 0` |
+| `#bytes` | `ByteArray` | entiers de 0 à 255 | `0` |
+| `#general` | `Array` | tout | `nil` |
+
+**Choix de la représentation.**
+- `Character` donne `#string`.
+- `Integer`, `SmallInteger`, ou un type raffiné de base entière donnent `#bytes`.
+- Un type qui admet nil, ou tout autre type, donne `#general`.
+
+**Bascule.** À la première valeur qui ne tient pas, le contenu passe en `#general`, sans retour : le comportement reste celui d'un `Array` (`at:`, `at:put:`, bornes, `collect:`, `=`, `copy`, `become:`).
+
+**Ce qui ne change pas.** Entiers courts et flottants courts sont déjà des valeurs immédiates dans cette VM : un tableau de nombres n'a rien à gagner d'une représentation en mots. Rien ne change dans la disposition des objets ni dans le contrat de l'image.
+
+### Décoder et encoder par un type (JSON, CSV, Wire)
+
+Le type sert de schéma (`st/kernel/84-typesvaluesdecode.st`) :
+
+```smalltalk
+t := '{ name -> String; age -> Integer | nil; tags -> Array<Symbol> }' asType.
+r := t fromJson: '{"name": "Alice", "tags": ["a", "b"]}'.   "un TypedRecord : r name, r tags"
+t toJson: r.                                                 "texte canonique, clés triées"
+t fromJson: '{"name": 3, "tags": ["a", 4]}'.                 "TypeDecodeError : name : String attendu, reçu 3"
+t decode: data ifInvalid: [:errors | …].                     "toutes les fautes, chacune avec son path"
+'Person' asType fromJson: '{"name": "Bob"}'.                 "une instance, construite par build:"
+'Person' asType fromCsv: texteAvecEnTête.                    "une instance par ligne"
+```
+
+**Données.** Elles forment un arbre neutre :
+- nil, booléens, nombres, chaînes ;
+- `Array` ;
+- `Dictionary` à clés chaînes, ou tableau de paires, la forme de Wire qui n'a pas de tables.
+
+**Correspondance avec le type** :
+- **Scalaires** : la donnée telle quelle. `Float` accepte un entier ; `Symbol` et `Character` se lisent d'une chaîne.
+- **Unions** : le premier membre qui décode.
+- **Collections** : élément par élément.
+- **`Dictionary<K, V>`** : les clés sont lues de leur chaîne.
+- **Tuples** : un tableau de la bonne taille.
+- **Protocoles unaires** : un `TypedRecord`. Un champ absent n'est permis que si son type admet nil ; un champ en trop est refusé.
+- **Classes aux champs typés** : construites par `build:`, avec champs obligatoires, défauts et `validate`.
+- **Autres classes** : seulement une instance déjà faite.
+
+**CSV.** Une case se lit selon le type, et une case vide est un champ absent.
+
+**Erreurs.** `TypeDecodeError` donne `path` (clés et indices), `problem` et `messageText` (`tags/2 : Symbol attendu, reçu 4`).
+
+**Bornes.**
+- Profondeur 64 et 100 000 éléments, au décodage comme dans `Json parse:` et `Csv parse:`.
+- Un nombre JSON a au plus 4096 chiffres.
+- Au-delà, l'erreur est celle du format (`JsonError`, `CsvError`, `TypeDecodeError`).
+
+**Limite.** Sous `any`, Wire relit une table en tableau de paires, faute de tables dans le format.
+
+**Fuzz.** Cibles `json` et `typedecode`.
+
+### Constructeurs et copies modifiées (`build:`, `with:`)
+
+Les types des variables d'instance (`classTypes`) donnent un constructeur, sans setter dans la classe
+(`st/kernel/84-typesvaluesbuild.st`) :
+
+```smalltalk
+Object subclass: Person [
+  | name email age |
+  Person class >> classTypes [
+    <ivar: #name type: 'String'>
+    <ivar: #email type: 'String | nil'>
+    <ivar: #age type: 'Integer' default: 0>
+  ]
+  validate [ ^age >= 0 or: ['age : négatif'] ]
+]
+p := Person build: [:b | b name: 'Alice'; age: 30].
+p2 := p with: [:b | b age: 31].        "p inchangé"
+```
+
+**Le constructeur.**
+- Il accepte `nom:` pour chaque variable déclarée, superclasses comprises.
+- Un nom que tout objet comprend déjà se donne par `b set: #value to: 4`.
+- Tout autre message est un champ inconnu.
+
+**Validation par `build`.** C'est le seul point de validation :
+- un champ dont le type exclut nil et qui n'a pas de valeur par défaut est obligatoire ;
+- chaque valeur doit être dans son type (`includes:`, avec self la classe construite) ;
+- valeur par défaut : `<ivar: #x default: littéral>`, ou `<ivar: #x type: 'T' default: l>`. true et false ne s'écrivent pas dans un pragma ;
+- crochet `validate` : il rend true ou nil si l'objet est valide, false ou un texte qui nomme le champ sinon.
+
+Toute erreur est une `BuildError` (`buildClass`, `field`).
+
+**`with:`.**
+- Il recopie les variables non déclarées.
+- Il valide la copie.
+- Il ne modifie jamais le receveur.
+
+**Création par `build:` seulement** : une classe qui l'exige écrit `C class >> new [ ^self buildOnly ]`.
+
+**Forme d'une classe.** Elle est gardée par domaine, et relue quand une méthode `classTypes` de la
+chaîne ou les variables d'instance changent. Un `build:` coûte environ 0,3 ms dans la CLI.
+
+**Pas encore fait** :
+- le gel des instances (`<frozen>`), qui demande une primitive de gel ;
+- la vérification statique des messages du constructeur ;
+- les raccourcis `withAge:`.
+
 ## Limites
 
 - Le typage n'est **pas sûr**, comme celui de TypeScript : `any`, la covariance des génériques, la bivariance des arguments de messages, le rétrécissement des variables d'instance et l'absence de contrôle d'« utilisation avant affectation » laissent passer des erreurs. Le but est d'attraper les erreurs courantes, pas de prouver un programme.

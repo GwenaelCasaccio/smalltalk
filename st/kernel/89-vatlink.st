@@ -524,6 +524,9 @@ VmWorld extend [
   root [ ^self channel vatConnection importAt: 0 ]
   "l'objet que l'enfant obtient par Vat parent"
   offer: anObject [ self channel vatConnection bootstrap: anObject ]
+  "interface décrite par un type : l'objet offert est une facette (84-typesvaluesfacet.st), chaque
+   message reçu vérifié à l'arrivée"
+  offer: anObject as: aType [ ^self offer: (anObject restrictedTo: aType) ]
   vatConnection [ ^self channel vatConnection ]
   "donne à l'enfant une référence (vers un frère, par exemple : w2 root, ou un objet de w2) sous un
    nom (Vat named: dans l'enfant) ; ses messages passent par ce vat (relais), réponses comprises ;

@@ -281,7 +281,7 @@ SheetCellBase subclass: SheetCell [
 "une feuille : cellules creuses par clé (ligne - 1) * Stride + colonne (Stride premier : des clés
  multiples d'une puissance de deux tomberaient dans les mêmes alvéoles des Dictionary)"
 Object subclass: Sheet [
-  | name cells names spills dependents extentDependents stale evaluating listeners widths formats trusted history redoList timeLimitMs formulaStart watchdog autoCompute frozenRows frozenColumns codeCache macros |
+  | name cells names spills dependents extentDependents stale evaluating listeners widths formats trusted history redoList timeLimitMs formulaStart watchdog autoCompute frozenRows frozenColumns codeCache macros columnTypes |
   MaxColumns := 16384.
   MaxRows := 1048576.
   MaxHistory := 500.
@@ -758,10 +758,30 @@ Object subclass: Sheet [
   "une formule (texte sans le = initial)"
   at: anAddress formula: aString [ | a | a := Sheet addressOf: anAddress. ^self apply: (SheetCellEdit row: (a at: 1) column: (a at: 2) contents: nil formula: aString) ]
   "ce que l'utilisateur tape : =formule, nombre, sinon texte ; vide efface"
+  "colonnes typées (types valeurs 7) : une valeur saisie dans la colonne doit être de son type
+   (types raffinés compris) ; une formule n'est pas vérifiée (sa valeur se calcule plus tard)"
+  column: aColumn type: aTypeOrString [
+    | c d |
+    c := aColumn isInteger ifTrue: [aColumn] ifFalse: [((Sheet addressOf: aColumn asString , '1') at: 2)].
+    d := columnTypes ifNil: [Dictionary new].
+    columnTypes := d.
+    aTypeOrString isNil
+      ifTrue: [d removeKey: c ifAbsent: [nil]]
+      ifFalse: [d at: c put: (aTypeOrString isString ifTrue: [aTypeOrString asType] ifFalse: [aTypeOrString])]
+  ]
+  typeOfColumn: c [ ^columnTypes isNil ifTrue: [nil] ifFalse: [columnTypes at: c ifAbsent: [nil]] ]
+  "nil, ou le message qui refuse la valeur v dans la colonne c"
+  errorOf: v column: c [
+    | t |
+    t := self typeOfColumn: c.
+    (t isNil or: [v isNil or: [t includes: v]]) ifTrue: [^nil].
+    ^'colonne ' , (Sheet columnName: c) , ' : ' , ((TypedFormField name: (Sheet columnName: c) type: t) outOfType: v)
+  ]
   enter: aString at: anAddress [
     | a p |
     a := Sheet addressOf: anAddress.
     p := Sheet parseInput: aString.
+    (p at: 1) isNil ifTrue: [(self errorOf: (p at: 2) column: (a at: 2)) ifNotNil: [:msg | ^self error: msg]].
     ^self apply: (SheetCellEdit row: (a at: 1) column: (a at: 2) contents: (p at: 2) formula: (p at: 1))
   ]
   clear: anAddress [ | a | a := Sheet addressOf: anAddress. ^self apply: (SheetCellEdit row: (a at: 1) column: (a at: 2) contents: nil formula: nil) ]
@@ -1109,4 +1129,4 @@ Collection extend [
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Association Character Collection Compiler Delay Dictionary Error Exception Float IdentitySet
   LinkError Magnitude Number Object OrderedCollection Processor SequenceableCollection Set StCompiler String
-  UndefinedObject UserInterrupt VatView WriteStream"
+  TypedFormField UndefinedObject UserInterrupt VatView WriteStream"

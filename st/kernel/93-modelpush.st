@@ -125,7 +125,7 @@ Process extend [
 Error subclass: DeployError [ ]
 
 Object subclass: Deployer [
-  | log pending addedNames |
+  | log pending addedNames allowIncompatible |
   "classes dont le runtime connaît la forme : celles du contrat runtime ↔ image (plus de liste
    recopiée ; dans un vat, la dernière description lue par l'hôte : ImageContract class >> current)"
   Deployer class >> runtimeClassNames [ ^ImageContract current runtimeClassNames asArray ]
@@ -134,6 +134,8 @@ Object subclass: Deployer [
   init [ log := OrderedCollection new. pending := Dictionary new. addedNames := Set new ]
   "ce qui a été fait (textes)"
   log [ ^log ]
+  "accepte une méthode dont la nouvelle signature déclarée casse des appelants (refusée sinon)"
+  allowIncompatibleSignatures [ allowIncompatible := true ]
   nl [ ^String with: (Character value: 10) ]
   fail: aString [ ^DeployError signal: aString ]
 
@@ -416,7 +418,13 @@ Object subclass: Deployer [
             ifTrue: [m visibleClassVarNames]
             ifFalse: [self visibleClassVarsOf: (Smalltalk at: c className) changed: nil names: #() super: nil].
           r := ModelClassMirror primCheck: c newText ivars: iv classVars: cv globals: g.
-          (r at: 1) == #error ifTrue: [problems add: c ownerName , '>>' , c selector , ' : ' , (r at: 3)]]]].
+          (r at: 1) == #error ifTrue: [problems add: c ownerName , '>>' , c selector , ' : ' , (r at: 3)]].
+        "une signature déclarée qui ne remplace plus l'ancienne casse ses appelants (types valeurs 4)"
+        (c kind == #changeMethod and: [allowIncompatible ~~ true]) ifTrue: [| live |
+          live := Smalltalk at: c className ifAbsent: [nil].
+          (live isKindOf: Behavior) ifTrue: [
+            (TypeCompatibility checkSource: c newText in: (c isClassSide ifTrue: [live class] ifFalse: [live]))
+              ifNotNil: [:refusal | problems add: refusal]]]]].
     ^problems
   ]
   apply: c from: aChangeList undo: undo [
@@ -474,4 +482,4 @@ ChangeList extend [
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Association Behavior ChangeList ChangeLog Changes Character CodeChanges CompiledMethod
   Compiler Dictionary Error ModelClassMirror Object OrderedCollection Process Processor Set Smalltalk String
-  ImageContract StructureMirror SystemDictionary SystemOrganizer WriteStream"
+  ImageContract StructureMirror SystemDictionary SystemOrganizer TypeCompatibility WriteStream"

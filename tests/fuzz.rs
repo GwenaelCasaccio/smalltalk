@@ -620,6 +620,86 @@ Eval [
     budget: 400_000_000,
 };
 
+const JSON: Target = Target {
+    name: "json",
+    // JSON (st/kernel/84-typesvaluesdecode.st, épique #236) : Json parse: ne lève que JsonError, sans
+    // dépasser ses bornes (profondeur, éléments) ; un texte lu s'écrit (Json print:, canonique) et se
+    // relit en la même écriture
+    driver: r#"
+Eval [
+  Fuzz seeds: #('{"name": "Alice", "tags": ["a", "b"], "age": null}' '[1, -2.5e3, 0, true, false, "é😀\n"]'
+    '{"a": {"b": [{}]}}' '"x\"y\\z"' '123456789012345678901234567890').
+  Fuzz run: [:in | | v t bad |
+    bad := nil.
+    v := [Json parse: in] on: JsonError do: [:x | #refused].
+    v == #refused ifFalse: [
+      t := [Json print: v] on: JsonError do: [:x | bad := 'écriture refusée : ' , x messageText. nil].
+      (t notNil and: [([Json print: (Json parse: t)] on: JsonError do: [:x | x messageText]) ~= t]) ifTrue: [bad := 'écriture relue autrement']].
+    bad]
+]
+"#,
+    lisp: &["wd-"],
+    dictionary: &[
+        b"{", b"}", b"[", b"]", b"\"", b":", b",", b"null", b"true", b"false", b"\\u", b"\\ud83d", b"1e9", b"-0.5",
+    ],
+    max_len: 512,
+    budget: 200_000_000,
+};
+
+const TYPEDECODE: Target = Target {
+    name: "typedecode",
+    // décodage par un type (TypeCodec, épique #236, étape 1) : un texte JSON décodé selon des types
+    // variés ne lève que JsonError ou TypeDecodeError ; une valeur décodée appartient au type, et son
+    // encodage se décode en une valeur au même encodage (JSON, et Wire sauf sous any : Wire n'a pas de
+    // tables, une table sans type relue est un tableau de paires)
+    driver: r#"
+Object subclass: FuzzDecodeItem [
+  | name n tags |
+  FuzzDecodeItem class >> classTypes [ <ivar: #name type: 'String'> <ivar: #n type: 'Integer' default: 0> <ivar: #tags type: 'Array<Symbol> | nil'> ]
+]
+Eval [
+  | types |
+  types := #('{ name -> String; age -> Integer | nil; tags -> Array<Symbol> }' 'Array<Integer | String | nil>'
+    'Dictionary<Symbol, Array<Float>>' '(Integer, String, Boolean)' 'FuzzDecodeItem' 'Array<FuzzDecodeItem>' 'any'
+    'Set<Integer>' 'Character | Integer') collect: [:s | s asType].
+  Fuzz seeds: #('{"name": "Alice", "tags": ["a", "b"], "age": null}' '[1, "a", null]' '{"x": [1.5, 2]}' '[3, "x", true]'
+    '{"name": "B", "n": 3}' '[{"name": "A"}, {"name": "B", "tags": []}]' '"c"').
+  Fuzz run: [:in | | data bad |
+    bad := nil.
+    data := [Json parse: in] on: JsonError do: [:x | #refused].
+    data == #refused ifFalse: [
+      types do: [:t | | v |
+        v := [t decode: data] on: TypeDecodeError do: [:x | #refused].
+        (bad isNil and: [v ~~ #refused]) ifTrue: [
+          (t includes: v) ifFalse: [bad := t printString , ' : valeur décodée hors du type'].
+          bad isNil ifTrue: [| j |
+            j := t toJson: v.
+            (t toJson: (t fromJson: j)) = j ifFalse: [bad := t printString , ' : encodage relu autrement'].
+            "Wire n'a pas de tables : sous any, une table relue est un tableau de paires (limite écrite)"
+            (t isAny not and: [(t toJson: (t fromWire: (t toWire: v))) ~= j]) ifTrue: [bad := t printString , ' : Wire relu autrement']]]]].
+    bad]
+]
+"#,
+    lisp: &["wd-"],
+    dictionary: &[
+        b"{\"name\": ",
+        b"\"tags\": [",
+        b"\"age\": ",
+        b"\"n\": ",
+        b"null",
+        b"true",
+        b"[",
+        b"]",
+        b"{",
+        b"}",
+        b"\"",
+        b",",
+        b"1.5",
+    ],
+    max_len: 512,
+    budget: 400_000_000,
+};
+
 const CALENDAR: Target = Target {
     name: "calendar",
     // agenda (st/kernel/99-calendar.st) : un texte du DSL lu par EventCalendar class>>fromString:
@@ -1732,6 +1812,8 @@ fn target_named(n: &str) -> &'static Target {
         "deck" => &DECK,
         "recipe" => &RECIPE,
         "packages" => &PACKAGES,
+        "json" => &JSON,
+        "typedecode" => &TYPEDECODE,
         "calendar" => &CALENDAR,
         "ics" => &ICS,
         "shell" => &SHELL,
@@ -1745,7 +1827,7 @@ fn target_named(n: &str) -> &'static Target {
         "snapshot" => &SNAPSHOT,
         "proxy" => &PROXY,
         _ => panic!(
-            "cible inconnue : {n} (wire dbcodec dblog dbindex parser compiler outline grammar sheet deck recipe packages calendar ics shell font reflector image imageheap imageverify changelog migrate snapshot proxy)"
+            "cible inconnue : {n} (wire dbcodec dblog dbindex parser compiler outline grammar sheet deck recipe packages json typedecode calendar ics shell font reflector image imageheap imageverify changelog migrate snapshot proxy)"
         ),
     }
 }
@@ -1844,6 +1926,22 @@ fn deck_smoke() {
 fn packages_smoke() {
     let (e, found) = campaign(&PACKAGES, 1, 200, 900);
     let r = report(&PACKAGES, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn json_smoke() {
+    let (e, found) = campaign(&JSON, 1, 300, 900);
+    let r = report(&JSON, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn typedecode_smoke() {
+    let (e, found) = campaign(&TYPEDECODE, 1, 150, 900);
+    let r = report(&TYPEDECODE, &e, &found);
     eprintln!("{r}");
     assert!(found.is_empty(), "{r}");
 }
