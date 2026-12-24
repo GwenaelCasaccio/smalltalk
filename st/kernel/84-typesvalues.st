@@ -123,7 +123,7 @@ TyProtocol extend [
 "un type résolu dans un environnement : classes des noms trouvées une fois, réponse des protocoles
  gardée par classe (une photographie du système). includes: ne modifie rien d'autre que ces caches"
 Object subclass: ResolvedType [
-  | type env selfClass classes protocols understood byRef probe |
+  | type env selfClass classes protocols understood byRef probe live |
   ResolvedType class >> type: aType env: aTypeEnvironment [ ^self new setType: aType env: aTypeEnvironment ]
   setType: aType env: aTypeEnvironment [
     type := aType.
@@ -155,9 +155,7 @@ Object subclass: ResolvedType [
   "--- résolution"
   classNamed: aString [
     ^classes at: aString ifAbsent: [| c |
-      c := env isNil
-        ifTrue: [Smalltalk at: aString asString ifAbsent: [nil]]
-        ifFalse: [env liveClassNamed: aString].
+      c := (env ifNil: [live ifNil: [live := TypeEnvironment live]]) liveClassNamed: aString.
       (c notNil and: [c isKindOf: Behavior]) ifFalse: [
         (self environment isProtocolName: aString) ifTrue: [^nil].
         ^self unknownName: aString].
@@ -165,6 +163,11 @@ Object subclass: ResolvedType [
   ]
   unknownName: aString [ ^(TypeNameError new) typeName: aString; signal: 'nom de type inconnu : ' , aString ]
   protocolNamed: aRef [ ^protocols at: aRef printString ifAbsentPut: [self environment expandProtocol: aRef] ]
+  "v (de classe c) fournit-il le protocole p ? (un TypedRecord par ses champs, étape 1)"
+  value: v class: c protocol: p [
+    c == TypedRecord ifTrue: [^self record: v understands: p].
+    ^self class: c understands: p
+  ]
   "la classe c comprend-elle tous les sélecteurs du protocole p ?"
   class: c understands: p [
     | perClass |
@@ -187,7 +190,7 @@ Object subclass: ResolvedType [
       selfClass isNil ifTrue: [^self unknownName: t printString].
       ^c == selfClass or: [c inheritsFrom: selfClass]].
     t isBlockType ifTrue: [^(c == BlockClosure or: [c inheritsFrom: BlockClosure]) and: [v numArgs = t argumentTypes size]].
-    t isProtocol ifTrue: [^self class: c understands: t].
+    t isProtocol ifTrue: [^self value: v class: c protocol: t].
     t isMeta ifTrue: [^self classValue: v in: t].
     t isTuple ifTrue: [^self tuple: v class: c in: t].
     ^false
@@ -215,7 +218,7 @@ Object subclass: ResolvedType [
     | k as |
     k := self classOfRef: t.
     "protocole nommé : structurel"
-    k isNil ifTrue: [^self class: c understands: (self protocolNamed: t)].
+    k isNil ifTrue: [^self value: v class: c protocol: (self protocolNamed: t)].
     "nil strict : nil n'est que dans nil et UndefinedObject (comme pour le vérificateur)"
     (c == k or: [c ~~ UndefinedObject and: [c inheritsFrom: k]]) ifFalse: [^false].
     as := t typeArguments.
@@ -234,4 +237,4 @@ Object subclass: ResolvedType [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Association Behavior BlockClosure Collection Dictionary Error IdentityDictionary LiveObjectMirror UndefinedObject
-  Object OrderedCollection Proxy Smalltalk TyBlock TyMeta TyProtocol TyRef TyTuple TyType TyUnion TypeEnvironment TypeParser"
+  Object OrderedCollection Proxy TyBlock TyMeta TyProtocol TyRef TyTuple TyType TyUnion TypeEnvironment TypeParser TypedRecord"

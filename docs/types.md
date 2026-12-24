@@ -374,6 +374,48 @@ valeurs. C'est aussi une photographie : un code changé ensuite n'y est pas vu.
 **Partage** : un type ne change plus une fois construit. Il se partage entre processus et vats. Entre
 VM, il passe par son écriture canonique (`typeString`, relue par `asType`).
 
+### Décoder et encoder par un type (JSON, CSV, Wire)
+
+Le type sert de schéma (`st/kernel/84-typesvaluesdecode.st`) :
+
+```smalltalk
+t := '{ name -> String; age -> Integer | nil; tags -> Array<Symbol> }' asType.
+r := t fromJson: '{"name": "Alice", "tags": ["a", "b"]}'.   "un TypedRecord : r name, r tags"
+t toJson: r.                                                 "texte canonique, clés triées"
+t fromJson: '{"name": 3, "tags": ["a", 4]}'.                 "TypeDecodeError : name : String attendu, reçu 3"
+t decode: data ifInvalid: [:errors | …].                     "toutes les fautes, chacune avec son path"
+'Person' asType fromJson: '{"name": "Bob"}'.                 "une instance, construite par build:"
+'Person' asType fromCsv: texteAvecEnTête.                    "une instance par ligne"
+```
+
+**Données.** Elles forment un arbre neutre :
+- nil, booléens, nombres, chaînes ;
+- `Array` ;
+- `Dictionary` à clés chaînes, ou tableau de paires, la forme de Wire qui n'a pas de tables.
+
+**Correspondance avec le type** :
+- **Scalaires** : la donnée telle quelle. `Float` accepte un entier ; `Symbol` et `Character` se lisent d'une chaîne.
+- **Unions** : le premier membre qui décode.
+- **Collections** : élément par élément.
+- **`Dictionary<K, V>`** : les clés sont lues de leur chaîne.
+- **Tuples** : un tableau de la bonne taille.
+- **Protocoles unaires** : un `TypedRecord`. Un champ absent n'est permis que si son type admet nil ; un champ en trop est refusé.
+- **Classes aux champs typés** : construites par `build:`, avec champs obligatoires, défauts et `validate`.
+- **Autres classes** : seulement une instance déjà faite.
+
+**CSV.** Une case se lit selon le type, et une case vide est un champ absent.
+
+**Erreurs.** `TypeDecodeError` donne `path` (clés et indices), `problem` et `messageText` (`tags/2 : Symbol attendu, reçu 4`).
+
+**Bornes.**
+- Profondeur 64 et 100 000 éléments, au décodage comme dans `Json parse:` et `Csv parse:`.
+- Un nombre JSON a au plus 4096 chiffres.
+- Au-delà, l'erreur est celle du format (`JsonError`, `CsvError`, `TypeDecodeError`).
+
+**Limite.** Sous `any`, Wire relit une table en tableau de paires, faute de tables dans le format.
+
+**Fuzz.** Cibles `json` et `typedecode`.
+
 ### Constructeurs et copies modifiées (`build:`, `with:`)
 
 Les types des variables d'instance (`classTypes`) donnent un constructeur, sans setter dans la classe

@@ -34,13 +34,16 @@
 
 "un objet que build: ou with: refuse : classe, champ (nil pour un invariant sans champ nommé)"
 Error subclass: BuildError [
-  | buildClass field |
+  | buildClass field problem |
   buildClass [ ^buildClass ]
   field [ ^field ]
-  BuildError class >> class: aClass field: aName text: aString [
-    ^self new setClass: aClass field: aName; messageText: aClass name asString , ' : ' , aString; yourself
+  "la faute sans la classe ni le champ (« champ obligatoire manquant », « String attendu, reçu 3 »)"
+  problem [ ^problem ]
+  BuildError class >> class: aClass field: aName text: aString [ ^self class: aClass field: aName text: aString problem: aString ]
+  BuildError class >> class: aClass field: aName text: aString problem: aShort [
+    ^self new setClass: aClass field: aName problem: aShort; messageText: aClass name asString , ' : ' , aString; yourself
   ]
-  setClass: aClass field: aName [ buildClass := aClass. field := aName ]
+  setClass: aClass field: aName problem: aShort [ buildClass := aClass. field := aName. problem := aShort ]
 ]
 
 "les champs d'une classe construite : nom, type, obligatoire, valeur par défaut (lus des pragmas de
@@ -116,24 +119,26 @@ Object subclass: BuildShape [
 
   "--- construction"
   error: aName text: aString [ ^(BuildError class: buildClass field: aName text: aString) signal ]
+  error: aName text: aString problem: aShort [ ^(BuildError class: buildClass field: aName text: aString problem: aShort) signal ]
   "un objet neuf rempli de ces valeurs (nom -> valeur ; les autres champs : valeur par défaut ou nil)"
   instanceWith: values [ ^self fill: buildClass basicNew from: values ]
   fill: anObject from: values [
     | m r |
-    values keysDo: [:n | (self includesField: n) ifFalse: [self error: n text: 'champ inconnu : ' , n]].
+    values keysDo: [:n | (self includesField: n) ifFalse: [self error: n text: 'champ inconnu : ' , n problem: 'champ inconnu']].
     m := LiveObjectMirror on: anObject.
     fields do: [:n | | v t |
       v := values at: n ifAbsent: [(self hasDefault: n) ifTrue: [self defaultOf: n] ifFalse: [
-        (self isRequired: n) ifTrue: [self error: n text: 'champ obligatoire manquant : ' , n].
+        (self isRequired: n) ifTrue: [self error: n text: 'champ obligatoire manquant : ' , n problem: 'champ obligatoire manquant'].
         nil]].
       t := self typeOf: n.
       ((resolved at: n) includes: v) ifFalse: [
-        self error: n text: 'champ ' , n , ' : ' , (TypeConformance describeValue: v) , ' au lieu de ' , t printString].
+        self error: n text: 'champ ' , n , ' : ' , (TypeConformance describeValue: v) , ' au lieu de ' , t printString
+          problem: (TypeConformance describeValue: v) , ' au lieu de ' , t printString].
       m fieldNamed: n put: v].
     (anObject respondsTo: #validate) ifTrue: [
       r := anObject validate.
       r == false ifTrue: [self error: nil text: 'invariant violé'].
-      r isString ifTrue: [self error: nil text: 'invariant violé : ' , r]].
+      r isString ifTrue: [self error: nil text: 'invariant violé : ' , r problem: r]].
     ^anObject
   ]
   "valeurs des champs déclarés d'un objet (nom -> valeur), et des autres variables (pour les recopier)"

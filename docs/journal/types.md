@@ -977,3 +977,42 @@ Les bancs `collection`, `dictionary` et `gc` sont à leur ligne de base ou en de
 - `set:to:` ;
 - `buildOnly` ;
 - forme relue après une recompilation de `classTypes`.
+
+## Les types comme valeurs, étape 1 (#238) : décodage et encodage par un type
+
+**Ce qui a été fait.** `st/kernel/84-typesvaluesdecode.st` :
+- **Lecteur JSON borné** (`Json parse:`, `Json print:` canonique, `JsonReader`). Il travaille sur les octets UTF-8 ; `\u` et les paires de substitution sont écrits en UTF-8. Le noyau n'avait pas de JSON.
+- **CSV** (`Csv parse:`, `Csv print:`), selon la RFC 4180.
+- **`TypeCodec`** : décodage et encodage selon le type, avec chemin, première faute ou toutes (`decode:ifInvalid:`), et bornes.
+- **`TypedRecord`** pour les protocoles. `includes:` le reconnaît par ses champs, ce qui garantit que `t includes: (t decode: d)`.
+- **Raccourcis** sur `TyType` : `fromJson:`, `toJson:`, `fromWire:`, `toWire:` (tables en paires triées), `fromCsv:`, `toCsv:`.
+- **Instances des classes aux champs typés**, par `BuildShape` (#281). `BuildError` porte maintenant `problem`, la faute sans la classe ni le champ, pour un chemin lisible.
+
+**Non fait** : `dbcodec` et les messages RPC. La base objet et le RPC ont leurs propres formats ; les y brancher est une suite possible. L'aller-retour sur des valeurs générées viendra avec l'étape 2.
+
+**Fuzz.** Deux nouvelles cibles :
+- `json` : `JsonError` seule ; l'écriture canonique se relit en elle-même.
+- `typedecode` : neuf types, de l'enregistrement à `any`. Seules `JsonError` et `TypeDecodeError` sont permises ; la valeur décodée est dans le type ; l'encodage se relit au même encodage par JSON et par Wire.
+
+Le premier tour a trouvé deux choses :
+- `encodeAny:` écrivait les clés chaînes par `printString`, donc entourées de guillemets. C'est corrigé, avec un test.
+- Sous `any`, Wire relit une table en paires. C'est une limite écrite.
+
+Ensuite, 60 s de `json` et 90 s de `typedecode` n'ont rien trouvé.
+
+**Corrigé au passage** (CI de la PR #412) :
+- Le cliquet `serviceMethods` (828 > 827) : `ResolvedType` nommait `Smalltalk` ; il passe maintenant par `TypeEnvironment live`.
+- La sortie de `99-recipetool` (242 unités).
+
+**Tests.** `tests/sunit/typevaluesdecode.st` (11 tests) :
+- l'exemple de l'issue ;
+- le chemin de la première faute ;
+- toutes les fautes ;
+- champs absents et facultatifs ;
+- instances (`build:`, invariant) ;
+- scalaires, collections, tables et tuples ;
+- allers-retours JSON et Wire ;
+- encodage refusé hors du type ;
+- CSV ;
+- le lecteur JSON (échappements, refus) ;
+- la profondeur bornée.
