@@ -377,11 +377,12 @@ Object subclass: StructureMirror [
     ^StructureError new signal: 'deoptimization refused (root mirror; frames checked against the verifier)'
   ]
   "optimiseur (JIT adaptatif, 85-optimizer.st) : x Semaphore = le sémaphore signalé quand une méthode
-   chaude entre dans la file, SmallInteger = seuil d'échantillonnage (0 coupe), nil = rien ; rend la
-   prochaine méthode de la file, ou nil. Seulement la racine"
+   chaude entre dans la file, SmallInteger = seuil (une traduction entre dans la file à sa 4 seuil-ième
+   activation ; 0 coupe), nil = rien ; rend la prochaine méthode de la file, ou nil ; CompiledMethod =
+   laissée à l'interpréteur (jamais traduite par le JIT des méthodes). Seulement la racine"
   optimizerControl: x [
     <primitive: #structureMirrorOptimizerControl>
-    ^StructureError new signal: 'optimizer control refused (root mirror; Semaphore, SmallInteger >= 0 or nil)'
+    ^StructureError new signal: 'optimizer control refused (root mirror; Semaphore, SmallInteger >= 0, CompiledMethod or nil)'
   ]
   StructureMirror class >> unsafeWriteCount [ <primitive: #structureMirrorUnsafeWriteCount> ^0 ]
   isRoot [ ^self == System ]

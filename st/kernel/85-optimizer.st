@@ -355,7 +355,8 @@ StBytecodes subclass: Optimizer [
   Optimizer class >> typeHints [ ^TypeHints ]
   "le miroir racine : seul endroit qui le nomme (optimiseur et désoptimisation)"
   Optimizer class >> mirror [ ^StructureMirror system ]
-  "x : Semaphore de l'optimiseur, SmallInteger seuil (0 coupe), nil ; rend la prochaine méthode chaude"
+  "x : Semaphore de l'optimiseur, SmallInteger seuil (0 coupe), CompiledMethod (laissée à
+   l'interpréteur), nil ; rend la prochaine méthode chaude"
   Optimizer class >> control: x [ ^self mirror optimizerControl: x ]
   "priorité 7, au-dessus des processus ordinaires et du compositeur du bureau : sinon un calcul qui ne
    rend jamais la main ne serait jamais optimisé (un seul fil : pas de compilation à côté, comme
@@ -370,6 +371,7 @@ StBytecodes subclass: Optimizer [
   Optimizer class >> startAt: aPriority [
     | p sem |
     State proc isNil ifFalse: [self warmStart. ^State proc].
+    self interpretOwnCode.
     sem := Semaphore new.
     State sem: sem.
     self control: sem.
@@ -380,6 +382,13 @@ StBytecodes subclass: Optimizer [
     p resume.
     self warmStart.
     ^p
+  ]
+  "les méthodes de l'optimiseur restent à l'interpréteur (épique #413, étape 7) : traduites au seuil
+   bas du JIT, elles coûtaient plus que les optimisations qu'elles font (composite au seuil 1 : environ
+   80 millions d'instructions d'émission pour 150 traductions servies une dizaine de fois)"
+  Optimizer class >> interpretOwnCode [
+    "un runtime plus ancien refuse : rien n'est marqué (objets d'amorçage de transition)"
+    [self ownClasses do: [:c | c selectors do: [:sel | self control: c >> sel]]] on: StructureError do: [:e | nil]
   ]
   Optimizer class >> stop [
     self control: 0.
@@ -508,7 +517,15 @@ StBytecodes subclass: Optimizer [
   "version optimisée de aMethod sans la lier (tests), ou nil"
   Optimizer class >> versionOf: aMethod [ ^self new build: aMethod ]
   "classes de l'optimiseur : leurs méthodes ne sont pas optimisées"
-  Optimizer class >> ownClasses [ ^{Optimizer. Optimizer class. OptimizerState. StBytecodeReader. Deoptimizer. Deoptimizer class. DeoptFrame. DeoptPoint. DeoptMap. DeoptClosure. OptScope. OptClosure. OptimizerBail. OptimizerReport. OptimizerEvent. OptimizerEvent class} ]
+  "classes de l'optimiseur et de la désoptimisation, et leurs métaclasses : jamais optimisées, laissées à
+   l'interpréteur (interpretOwnCode)"
+  Optimizer class >> ownClasses [
+    | r |
+    r := OrderedCollection new.
+    {Optimizer. OptimizerState. StBytecodeReader. Deoptimizer. DeoptFrame. DeoptPoint. DeoptMap. DeoptClosure.
+      OptScope. OptClosure. OptObject. OptProof. OptimizerBail. OptimizerReport. OptimizerEvent} do: [:c | r add: c; add: c class].
+    ^r asArray
+  ]
 
   dependencies [ ^deps asArray ]
   savedProfiles: aDictionaryOrNil [ savedProfiles := aDictionaryOrNil ]
@@ -1685,4 +1702,4 @@ CompiledMethod extend [
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Association BlockClosure ByteArray Class CompiledMethod Context Delay Dictionary Error
   False IdentityDictionary Object OrderedCollection Semaphore Set SmallInteger StBytecodes StructureMirror
-  SystemDictionary True TyFlowInferrer TypeFacts UndefinedObject"
+  StructureError SystemDictionary True TyFlowInferrer TypeFacts UndefinedObject"

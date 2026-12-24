@@ -1086,3 +1086,54 @@ propre), donner au profil un accès direct depuis la traduction, alléger le com
 **Autre.** `TypeValuesGenTest>>testEncodingRoundTripsOnGeneratedValues` dépassait ses 120 s sous la
 variante du GC vérifié (CI de l'étape 0). Il est devenu un test paramétré, un par type, chacun avec
 son délai.
+
+### Étape 7, première partie : ce que coûte l'optimiseur actif (#421, 2026-12-25)
+
+**Fait.**
+- **Code de l'optimiseur laissé à l'interpréteur.** `optimizerControl:` accepte une
+  `CompiledMethod` : il lui pose l'état 0 du JIT, celui d'une traduction refusée, si elle n'est pas
+  déjà traduite. Ce n'est pas une primitive nouvelle, mais une forme de plus d'une primitive
+  existante. `Optimizer class>>interpretOwnCode`, appelé par `startAt:`, le fait pour toutes les
+  méthodes de `ownClasses`. La liste comprend maintenant les métaclasses, `OptProof` et `OptObject`,
+  mais pas `StBytecodes`, qui sert au compilateur. Un runtime plus ancien refuse la nouvelle forme, et
+  rien n'est alors marqué : c'est le cas des objets d'amorçage de transition.
+- **Une seule recherche par profil.** `stjit-profile-at` faisait `hashHas` puis `hashGet`. La table
+  rend maintenant l'indice plus un (0 : absent), et une seule recherche suffit.
+- **Cliquet du coût d'un refus** (`testRefusalWithoutSiteIsCheap`) : 400 000 → 500 000
+  instructions. Un refus interprété en coûte 431 000 au lieu d'environ 240 000, contre des dizaines
+  de millions d'instructions de traduction évitées par banc.
+
+**Mesures.** `composite`, optimiseur coupé (653 M), puis actif (JIT au seuil 1) :
+
+| état | actif | écart avec coupé |
+|---|---|---|
+| après l'étape 1 | 767 M | +17 % |
+| code de l'optimiseur interprété | 673 M | +3 % |
+| et une seule recherche par profil | 657 M | +0,7 % |
+
+Ce qui reste du coût : `opt-sample!` 17,7 M, `stjit-prof-note!` 14,5 M, `hash-slot` 9,7 M.
+
+Les 14 bancs de l'étape 0 (JIT au seuil 1), avant et après :
+
+| banc | coupé | seuil 10 000, étape 0 | seuil 10 000, maintenant | seuil 1 000, étape 0 | seuil 1 000, maintenant |
+|---|---|---|---|---|---|
+| loop | 1,7 M | +0,0 % | +0,0 % | +0,0 % | +0,0 % |
+| blocks | 9,6 M | +1,7 % | +3,7 % | +1,7 % | +3,7 % |
+| collection | 13,4 M | +4,0 % | +4,2 % | +4,0 % | +4,2 % |
+| strings | 10,7 M | +1,9 % | +3,3 % | +1,9 % | +3,3 % |
+| dictionary | 38,1 M | +5,1 % | +5,5 % | +42,5 % | +13,6 % |
+| numbers | 36,4 M | +2,1 % | +3,2 % | +2,1 % | +3,2 % |
+| pixels | 91,4 M | +1,9 % | +2,2 % | +41,5 % | +6,6 % |
+| grammar | 242,8 M | +10,3 % | +7,7 % | +10,7 % | +8,3 % |
+| editor | 197,3 M | +3,3 % | +3,9 % | +20,6 % | +9,8 % |
+| compile | 408,7 M | +5,7 % | +7,6 % | +11,0 % | +9,8 % |
+| desktop | 482,7 M | +2,4 % | +3,2 % | +36,1 % | +17,1 % |
+| cells | 531,1 M | +2,5 % | +3,7 % | +29,4 % | +13,7 % |
+| ocollection | 478,7 M | +29,5 % | +14,4 % | +26,2 % | +9,8 % |
+| composite | 652,3 M | +18,2 % | +0,7 % | +1,8 % | -13,0 % |
+
+- Au seuil bas, les gros bancs gagnent nettement, et `composite` passe sous l'optimiseur coupé
+  (−13 %).
+- Au seuil par défaut, les petits bancs perdent un à deux points (blocks +1,7 % → +3,7 %). C'est
+  le compteur de l'étape 1 : 37 instructions par activation contre 13. Le reste de l'étape est
+  d'alléger le compteur et les notes du profil, puis de défaire une version qui ne paie pas.

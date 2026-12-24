@@ -155,13 +155,15 @@ TestCase subclass: OptimizerTest [
     (self expect: (self instructionsOf: [v := Optimizer versionOf: m])) to beAtMost: 15000000.
     (self expect: v notNil) to beTrue
   ]
+  "épique #413, étape 7 : le code de l'optimiseur est interprété (ses traductions coûtaient bien plus
+   que ce qu'il fait) ; un refus mesuré à 431 000 instructions au lieu d'environ 240 000"
   testRefusalWithoutSiteIsCheap [
     | b c m v |
     b := OptzBench new. c := {1. 'a'. #b. 2.5. nil. true. $c. 3 / 4}.
     m := self warm: #mega: with: [b mega: c].
     ((m sendProfile collect: [:s | s at: 3]) includes: true) ifFalse: [^self skip: 'profil sans site mégamorphe'].
     Optimizer versionOf: m.
-    (self expect: (self instructionsOf: [v := Optimizer versionOf: m])) to beAtMost: 400000.
+    (self expect: (self instructionsOf: [v := Optimizer versionOf: m])) to beAtMost: 500000.
     (self expect: v) to beNil
   ]
   testMonomorphicSitesAreInlined [
