@@ -1017,3 +1017,72 @@ pas. Sans cela, chaque inlining de plus se paie d'abord en profil. La nouvelle s
 (décisions stables, avec une mesure avant/après par version), 7, puis 2 et 4, 3, 5, 6, et 8 au fil
 de l'eau. `#noProfile` demande aussi que la méthode retenue ait une traduction profilée : la
 retraduire profilée plutôt que la refuser, à voir à l'étape 1.
+
+### Étape 1 : décisions stables (#415, 2026-12-25)
+
+**Fait.** Le runtime ne prend plus d'échantillons. Avant, toutes les n activations de n'importe
+quelle méthode traduite, la méthode du moment notait un échantillon, et entrait dans la file au
+quatrième (table de hachage `opt-hits`). Maintenant, chaque traduction a son compteur
+d'activations, dans une table à accès direct de 2^16 cases `[état du JIT][compte]`, indexée par les
+bits bas de l'état du JIT de la méthode (`opt-sample!`). Une traduction qui prend la case d'une
+autre repart de zéro.
+- La traduction entre dans la file à sa 4 n-ième activation : la moyenne de l'ancien
+  échantillonnage, quel que soit le poids de la méthode. Au seuil 1, à sa première activation.
+- Le seuil voulu est calculé une fois par `opt-configure!` (`opt-countdown`), qui fait aussi la
+  table ; la comparaison à chaque activation est une égalité, donc vraie une seule fois par
+  traduction.
+- Le compteur repart de zéro quand une version est déliée (`opt-count-reset!`), comme le faisait
+  l'ancienne table.
+- La file est lue dans l'ordre d'entrée, comme avant.
+
+Le compilateur du runtime résout les globales dans le runtime en place : une globale nouvelle ne
+se compile pas. La table reprend donc `opt-hits`, et le seuil `opt-countdown`. Les faits du runtime
+perdent `opt-hit!`.
+
+**Mesures** (instructions de l'Eval, JIT au seuil 1). `composite` est lancé seul, puis précédé d'un
+Eval sans rapport (n fois `printString`). Le compte du banc est le total moins celui de l'Eval
+ajouté seul :
+
+| | seul | après 3 333 | après 7 777 | après 12 345 |
+|---|---|---|---|---|
+| échantillons (avant) | 749,3 M | 815,1 M (+8,8 %) | 685,5 M (−8,5 %) | 761,0 M (+1,6 %) |
+| compteurs | 766,3 M | 772,6 M (+0,81 %) | 772,9 M (+0,85 %) | 772,6 M (+0,82 %) |
+
+Les mêmes versions sont faites dans les quatre cas (`Rows>>at:`, `Rows>>removeFirst`).
+- Les trois Evals ajoutés donnent le même compte à 0,04 % près. Le critère, « 0,5 % entre deux
+  noyaux qui ne diffèrent que par du code jamais exécuté », n'a pas été mesuré tel quel ; l'essai
+  fait ici est plus fort, puisque le code ajouté s'exécute.
+- Le décalage commun, +0,8 % par rapport au banc seul, se décompose ainsi :
+  - optimiseur coupé, l'Eval ajouté décale déjà le banc de −0,5 % (tas, caches) ;
+  - le reste vient de l'optimiseur, qui traite les méthodes de l'Eval ajouté pendant l'Eval du banc.
+
+Bancs dans les conditions de la CI (`bench/run.sh`), par rapport à `bench/baseline.txt` : composite
+−0,2 %, ocollection −0,6 %, cells −1,6 %, grammar −0,7 %, desktop −3,0 %, dictionary −0,1 %,
+pixels −2,2 %, editor −5,3 %, compile −11 %. Aucun ne régresse.
+
+**Coût du compteur.** 37 instructions par activation, contre 13 pour l'ancien décompte global
+(composite au seuil 1 : 17,8 M contre 6,2 M). À reprendre à l'étape 7.
+
+**Où part le reste du coût de l'optimiseur.** Profil de `composite`, optimiseur coupé (653 M) puis
+actif (767 M).
+
+Ce que l'inlining fait gagner, environ −100 M :
+- `stjit-activate!` −25 M, `stjit-send!` −23 M, `do-return!` −19 M ;
+- moins de recherches, de sondages du cache des méthodes et de sauvegardes de contexte.
+
+Ce que l'optimiseur coûte, environ +213 M :
+- émission des traductions (`SysRtAsm`, `stjit-asm-frag` : 124 030 fragments au lieu de 5 756),
+  environ +80 M. Il y a 193 traductions de plus (1 167 contre 974), dont au moins 150 pour le code de
+  l'optimiseur lui-même (`Optimizer`, `Opt…`, `Deopt…`) : au seuil 1, le JIT traduit ses grosses
+  méthodes, qui ne servent qu'à une dizaine d'optimisations. Le profil ne change pas le texte émis ;
+  il n'agit qu'en fin de traduction (`stjit-prof-new!`) ;
+- `hash-slot` et `hash-of`, +23 M : à chaque manque d'un cache d'envoi, `stjit-prof-note!` retrouve
+  le profil de sa traduction par une table de hachage (`stjit-profile-at`) ;
+- `opt-sample!`, +18 M, et `stjit-prof-note!`, +13 M.
+
+Pour l'étape 7 : laisser le code de l'optimiseur à l'interpréteur (ou le traduire à un seuil
+propre), donner au profil un accès direct depuis la traduction, alléger le compteur.
+
+**Autre.** `TypeValuesGenTest>>testEncodingRoundTripsOnGeneratedValues` dépassait ses 120 s sous la
+variante du GC vérifié (CI de l'étape 0). Il est devenu un test paramétré, un par type, chacun avec
+son délai.

@@ -25,7 +25,7 @@ l'horloge virtuelle des tests et la livraison des interruptions ne dépendent pa
 | `VM_JIT_SYNC=1` | compilation dans le fil de la VM (sinon un fil à part ; tests déterministes) |
 | `VM_JIT_STATS=1` | statistiques sur stderr à la fin (régions, échecs, appels natifs, temps de compilation, régions reprises du fichier du code machine et temps de leur installation : `disk`, `disk_us`…) |
 | `st --st-jit n`, `ST_JIT_THRESHOLD` (tests) | seuil du JIT des méthodes Smalltalk (10 000 ; 0 = coupé) |
-| `st --st-opt n`, `ST_OPT_THRESHOLD` (tests) | optimiseur adaptatif : une activation de méthode traduite échantillonnée sur n (binaire `st` : 10000 par défaut ; harnais et page : 0 = coupé ; 1 = tout de suite) |
+| `st --st-opt n`, `ST_OPT_THRESHOLD` (tests) | optimiseur adaptatif : une méthode traduite entre dans sa file à sa 4 n-ième activation (binaire `st` : 10000 par défaut ; harnais et page : 0 = coupé ; 1 = tout de suite) |
 
 Mise au point : `VM_JIT_DUMP=1` (IR Cranelift de chaque région), `VM_JIT_VERIFY=1` (vérificateur
 de Cranelift), `VM_JIT_REGION=n` (taille des régions), `VM_JIT_ROOTS=lo-hi` (seules ces racines),
@@ -135,8 +135,8 @@ ligne désigne un accesseur (`^ivar`) lit le champ sur place.
 
 ## Étage 3 : optimiseur adaptatif (épique du JIT adaptatif)
 
-Actif par défaut dans le binaire `st` (`--st-opt 10000` ; aucun banc ne ralentit de plus de 1,4 %), coupé dans les harnais (rythme des tests inchangé ; variante de la CI au seuil 1) et dans la page (sans JIT des méthodes). Le runtime échantillonne les activations des méthodes traduites ; une
-méthode chaude entre dans une file que lit un processus Smalltalk (`Optimizer`,
+Actif par défaut dans le binaire `st` (`--st-opt 10000` ; aucun banc ne ralentit de plus de 1,4 %), coupé dans les harnais (rythme des tests inchangé ; variante de la CI au seuil 1) et dans la page (sans JIT des méthodes). Le runtime compte les activations de chaque traduction (une table à accès direct, `opt-sample!`) ; une
+méthode traduite entre à sa 4 n-ième activation (à la première au seuil 1) dans une file que lit un processus Smalltalk (`Optimizer`,
 `st/kernel/85-optimizer.st`, priorité 7). Il lit le **profil des envois** de la traduction
 (`CompiledMethod>>sendProfile` : classes vues par chaque site) et produit une **version optimisée**,
 une CompiledMethod ordinaire vérifiée, **liée** à l'originale hors des dictionnaires de méthodes
