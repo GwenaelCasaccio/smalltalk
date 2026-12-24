@@ -101,3 +101,11 @@ Découpage proposé pour l'étape 1 : chaque fonctionnalité en deux paquets, so
 - La table des catégories (`SystemOrganizer class >> kernelUnits`) n'est pas changée : y mettre les 18 unités sans entrée changerait la catégorie de leurs classes, et avec elle les planchers de couverture des types.
 
 Tests (`tests/sunit/kernelpackages.st`, 9) : chaque unité dans exactement un paquet ; requis connus et sans cycle ; ce que chaque unité demande au chargement vient de son paquet ou d'un paquet qu'il requiert ; ordre calculé égal à l'ordre des fichiers ; ordre d'unités d'essai inversé par une superclasse ; lecture d'un manifeste ; refus du code, des formes fausses, d'un texte trop grand ; cycle trouvé.
+
+## Étape 1b : noyau réduit par `--kernel` (#205)
+
+L'objet du noyau était tout ou rien (étape 0) : `st --kernel DIR` chargeait tous ses éléments, puis faisait recompiler les fichiers donnés qui différaient. Les VM enfants neuves avaient déjà le bon mode, `kernel-object-only` (un fichier de l'objet absent des sources notées est sauté : ni classes, ni méthodes, ni `Eval`). La CLI le pose maintenant aussi pour `--kernel`, par un 13ᵉ réglage de l'élément de démarrage 0 (`src/bin/st.rs`, lu par `SysRtCli class >> stCliMain`). Un répertoire complet ne change pas : rien n'y manque. Un répertoire réduit ne reçoit que ses unités.
+
+Mesure : la clôture du paquet Compilateur (Compilateur, Langages, Noyau) compte 47 unités sur 235, et démarre en 2,15 s.
+
+Test : `tests/bootstrap.rs`, `a_reduced_kernel_from_a_package_boots`. Le système donne la liste des unités du paquet Compilateur et de ses requis (`KernelPackages`), le test les copie dans un répertoire, puis `st --kernel` y exécute un programme (arithmétique, collections, et `Desktop` absent). Le paquet Noyau seul se charge, mais ne peut pas compiler un fichier (« no Smalltalk compiler in this kernel ») : pour exécuter du code, une recette doit comprendre Compilateur.

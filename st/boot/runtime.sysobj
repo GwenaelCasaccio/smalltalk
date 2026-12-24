@@ -169694,7 +169694,7 @@ locals
  ret 1
 end
 module SysRtCli
-source 16587
+source 16872
 SysModule subclass: SysRtCli [
   "démarrage de la CLI et boucle interactive (90-boot.lisp, 85-repl.lisp), installation des unités du
    Smalltalk système (56-lispmirror.lisp) : objet fermé, étape 10h-5 ; plus d'appel au compilateur
@@ -169903,6 +169903,8 @@ SysModule subclass: SysRtCli [
   SysRtCli class >> stCliMain [
     <lisp: 'st-cli-main!'>
     | cfg heap tmpl mode nk nl after amorce stjit heapMax warm opt opstats i |
+    "réglages : un entier chacun, dans l'ordre de src/bin/st.rs ; le 13e (noyau --kernel) dit que
+     seules les unités données viennent de l'objet du noyau : un noyau réduit (épique #203, #205)"
     cfg := Lisp call: 'boot-item' with: 0.
     heap := Lisp call: 'boot-int' with: cfg with: 0.
     tmpl := Lisp call: 'boot-int' with: cfg with: 1.
@@ -169916,6 +169918,7 @@ SysModule subclass: SysRtCli [
     warm := Lisp call: 'boot-int' with: cfg with: 9.
     opt := Lisp call: 'boot-int' with: cfg with: 10.
     opstats := Lisp call: 'boot-int' with: cfg with: 11.
+    Lisp at: 'kernel-object-only' put: (Lisp call: 'boot-int' with: cfg with: 12).
     Lisp call: 'stjit-configure!' with: stjit.
     (self bootImageLoad) = 0 ifTrue: [heapMax > heap ifTrue: [Lisp at: 'gc-heap-initial' put: heap. Lisp call: 'om-init!' with: heapMax] ifFalse: [Lisp call: 'om-init!' with: heap]. tmpl = 0 ifTrue: [Lisp at: 'st-boot-template' put: 0]. (Lisp call: 'st-load-kernel-items!' with: nk) = 0 ifTrue: [Sys trap: 9]. Lisp call: 'st-kernel-loaded!'. amorce = 1 ifTrue: [Lisp call: 'st-send0' with: (Lisp call: 'oop-at' with: (Lisp call: 'global-find' with: 'StCompiler') with: 1) with: (Lisp call: 'st-symbol' with: 'recompileKernel')]. warm = 1 ifTrue: [Lisp call: 'st-send0' with: (Lisp call: 'oop-at' with: (Lisp call: 'global-find' with: 'Platform') with: 1) with: (Lisp call: 'st-symbol' with: 'warmUpBinaryImage')]. self bootImageSave].
     Lisp call: 'stjit-configure!' with: stjit.
@@ -169937,6 +169940,7 @@ SysModule subclass: SysRtCli [
 written dbg-buf
 written dbg-pos
 written gc-heap-initial
+written kernel-object-only
 written load-ok
 written repl-mode
 written st-abort
@@ -171486,133 +171490,139 @@ locals b
  sys
  ret 1
 end
-function st-cli-main! 0 206 235
+function st-cli-main! 0 206 238
 params
 locals cfg heap tmpl mode nk nl after amorce stjit heapMax warm opt opstats i
  alloc 14
- line 209
+ line 211
  push 0
  call boot-item 1
  storeLocal 0
- line 210
+ line 212
  loadLocal 0
  push 0
  call boot-int 2
  storeLocal 1
- line 211
+ line 213
  loadLocal 0
  push 1
  call boot-int 2
  storeLocal 2
- line 212
+ line 214
  loadLocal 0
  push 2
  call boot-int 2
  storeLocal 3
- line 213
+ line 215
  loadLocal 0
  push 3
  call boot-int 2
  storeLocal 4
- line 214
+ line 216
  loadLocal 0
  push 4
  call boot-int 2
  storeLocal 5
- line 215
+ line 217
  loadLocal 0
  push 5
  call boot-int 2
  storeLocal 6
- line 216
+ line 218
  loadLocal 0
  push 6
  call boot-int 2
  storeLocal 7
- line 217
+ line 219
  loadLocal 0
  push 7
  call boot-int 2
  storeLocal 8
- line 218
+ line 220
  loadLocal 0
  push 8
  call boot-int 2
  storeLocal 9
- line 219
+ line 221
  loadLocal 0
  push 9
  call boot-int 2
  storeLocal 10
- line 220
+ line 222
  loadLocal 0
  push 10
  call boot-int 2
  storeLocal 11
- line 221
+ line 223
  loadLocal 0
  push 11
  call boot-int 2
  storeLocal 12
- line 222
+ line 224
+ pushGlobal kernel-object-only
+ loadLocal 0
+ push 12
+ call boot-int 2
+ store
+ line 225
  loadLocal 8
  call stjit-configure! 1
  pop
- line 223
+ line 226
  call boot-image-load! 0
  push 0
  eq
  jf 1
- line 223
+ line 226
  loadLocal 9
  loadLocal 1
  gt
  jf 3
- line 223
+ line 226
  pushGlobal gc-heap-initial
  loadLocal 1
  store
- line 223
+ line 226
  loadLocal 9
  call om-init! 1
  pop
  jump 4
  label 3
- line 223
+ line 226
  loadLocal 1
  call om-init! 1
  pop
  label 4
- line 223
+ line 226
  loadLocal 2
  push 0
  eq
  jf 5
- line 223
+ line 226
  pushGlobal st-boot-template
  push 0
  store
  label 5
  label 6
- line 223
+ line 226
  loadLocal 4
  call st-load-kernel-items! 1
  push 0
  eq
  jf 7
- line 223
+ line 226
  trap 9
  label 7
  label 8
- line 223
+ line 226
  call st-kernel-loaded! 0
  pop
- line 223
+ line 226
  loadLocal 7
  push 1
  eq
  jf 9
- line 223
+ line 226
  pushStr 5374436f6d70696c6572
  call global-find 1
  push 1
@@ -171623,12 +171633,12 @@ locals cfg heap tmpl mode nk nl after amorce stjit heapMax warm opt opstats i
  pop
  label 9
  label 10
- line 223
+ line 226
  loadLocal 10
  push 1
  eq
  jf 11
- line 223
+ line 226
  pushStr 506c6174666f726d
  call global-find 1
  push 1
@@ -171639,56 +171649,56 @@ locals cfg heap tmpl mode nk nl after amorce stjit heapMax warm opt opstats i
  pop
  label 11
  label 12
- line 223
+ line 226
  call boot-image-save! 0
  pop
  label 1
  label 2
- line 224
+ line 227
  loadLocal 8
  call stjit-configure! 1
  pop
- line 225
+ line 228
  pushGlobal st-compiler
  loadLocal 6
  push 1
  eq
  jf 13
- line 225
+ line 228
  push 1
  jump 14
  label 13
- line 225
+ line 228
  push 0
  label 14
  store
- line 226
+ line 229
  loadLocal 11
  call opt-start! 1
  pop
- line 227
+ line 230
  call profile-start! 0
  pop
- line 228
+ line 231
  loadLocal 12
  push 1
  eq
  jf 15
- line 228
+ line 231
  call opst-start! 0
  pop
  label 15
  label 16
- line 229
+ line 232
  push 0
  storeLocal 13
- line 230
+ line 233
  label 17
  loadLocal 13
  loadLocal 5
  lt
  jf 18
- line 230
+ line 233
  push 1
  push 2
  loadLocal 4
@@ -171701,41 +171711,41 @@ locals cfg heap tmpl mode nk nl after amorce stjit heapMax warm opt opstats i
  push 0
  eq
  jf 19
- line 230
+ line 233
  trap 9
  label 19
  label 20
- line 230
+ line 233
  loadLocal 13
  push 1
  add
  storeLocal 13
  jump 17
  label 18
- line 231
+ line 234
  call opst-report! 0
  pop
- line 232
+ line 235
  loadLocal 3
  push 2
  eq
  jf 21
- line 232
+ line 235
  call st-gui! 0
  ret 1
  label 21
  label 22
- line 233
+ line 236
  loadLocal 3
  push 1
  eq
  jf 23
- line 233
+ line 236
  call st-repl! 0
  ret 1
  label 23
  label 24
- line 234
+ line 237
  push 0
  ret 1
 end

@@ -15704,6 +15704,8 @@ stjit-f''.
   SysRtCli class >> stCliMain [
     <lisp: ''st-cli-main!''>
     | cfg heap tmpl mode nk nl after amorce stjit heapMax warm opt opstats i |
+    "réglages : un entier chacun, dans l''ordre de src/bin/st.rs ; le 13e (noyau --kernel) dit que
+     seules les unités données viennent de l''objet du noyau : un noyau réduit (épique #203, #205)"
     cfg := Lisp call: ''boot-item'' with: 0.
     heap := Lisp call: ''boot-int'' with: cfg with: 0.
     tmpl := Lisp call: ''boot-int'' with: cfg with: 1.
@@ -15717,6 +15719,7 @@ stjit-f''.
     warm := Lisp call: ''boot-int'' with: cfg with: 9.
     opt := Lisp call: ''boot-int'' with: cfg with: 10.
     opstats := Lisp call: ''boot-int'' with: cfg with: 11.
+    Lisp at: ''kernel-object-only'' put: (Lisp call: ''boot-int'' with: cfg with: 12).
     Lisp call: ''stjit-configure!'' with: stjit.
     (self bootImageLoad) = 0 ifTrue: [heapMax > heap ifTrue: [Lisp at: ''gc-heap-initial'' put: heap. Lisp call: ''om-init!'' with: heapMax] ifFalse: [Lisp call: ''om-init!'' with: heap]. tmpl = 0 ifTrue: [Lisp at: ''st-boot-template'' put: 0]. (Lisp call: ''st-load-kernel-items!'' with: nk) = 0 ifTrue: [Sys trap: 9]. Lisp call: ''st-kernel-loaded!''. amorce = 1 ifTrue: [Lisp call: ''st-send0'' with: (Lisp call: ''oop-at'' with: (Lisp call: ''global-find'' with: ''StCompiler'') with: 1) with: (Lisp call: ''st-symbol'' with: ''recompileKernel'')]. warm = 1 ifTrue: [Lisp call: ''st-send0'' with: (Lisp call: ''oop-at'' with: (Lisp call: ''global-find'' with: ''Platform'') with: 1) with: (Lisp call: ''st-symbol'' with: ''warmUpBinaryImage'')]. self bootImageSave].
     Lisp call: ''stjit-configure!'' with: stjit.

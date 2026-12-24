@@ -660,7 +660,7 @@ fn run() -> Result<ExitCode, String> {
     let warm = !std::env::var("ST_NO_WARMUP").is_ok_and(|v| v == "1");
     let mut boot: Vec<Vec<u8>> = vec![
         format!(
-            "{heap} {} {mode} {} {late} {} {} {} {heap_max} {} {st_opt} {}",
+            "{heap} {} {mode} {} {late} {} {} {} {heap_max} {} {st_opt} {} {}",
             world_template as u8,
             kernel.len(),
             1u8,
@@ -668,7 +668,9 @@ fn run() -> Result<ExitCode, String> {
             st_jit.map_or(0, |t| t + 1),
             // image à écrire : ses caches de l'écran natif sont préparés avant (st/90-boot.lisp)
             (image && kernel_dir_given.is_none() && warm) as u8,
-            opstats as u8
+            opstats as u8,
+            // noyau --kernel : seules ses unités viennent de l'objet du noyau (noyau réduit, #205)
+            kernel_dir_given.is_some() as u8
         )
         .into_bytes(),
     ];

@@ -147,3 +147,56 @@ fn a_broken_kernel_is_reported_without_touching_the_running_system() {
     assert!(text.trim_end().ends_with('7'), "{text}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Noyau réduit (épique #203, étape 1b) : les unités d'un paquet et de ses requis, d'après le
+/// manifeste (KernelPackages, interrogé dans le système), copiées dans un répertoire ; `st --kernel`
+/// n'en charge que celles-là depuis l'objet du noyau, et le programme tourne.
+#[test]
+fn a_reduced_kernel_from_a_package_boots() {
+    let dir = temp_dir("reduced");
+    let kernel = dir.join("kernel");
+    std::fs::create_dir_all(&kernel).unwrap();
+    let list = dir.join("units.st");
+    std::fs::write(
+        &list,
+        "Eval [ | ps | ps := KernelPackages current.
+  (ps closureOf: (ps named: 'Compilateur')) do: [:n | (ps named: n) unitNames do: [:u | u displayNl]] ]\n",
+    )
+    .unwrap();
+    let st = |args: &[&std::ffi::OsStr]| {
+        Command::new(env!("CARGO_BIN_EXE_st"))
+            .args(["--no-extensions", "--no-world-template"])
+            .args(args)
+            .current_dir(&dir)
+            .env("HOME", &dir)
+            .output()
+            .unwrap()
+    };
+    let out = st(&[list.as_os_str()]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let units = String::from_utf8_lossy(&out.stdout).into_owned();
+    let all = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("st/kernel");
+    for u in units.lines() {
+        std::fs::copy(all.join(format!("{u}.st")), kernel.join(format!("{u}.st"))).unwrap();
+    }
+    let total = std::fs::read_dir(&all)
+        .unwrap()
+        .filter(|e| e.as_ref().unwrap().path().extension().is_some_and(|x| x == "st"))
+        .count();
+    assert!(
+        units.lines().count() < total / 2,
+        "noyau réduit : {} unités sur {total}",
+        units.lines().count()
+    );
+    let prog = dir.join("p.st");
+    std::fs::write(
+        &prog,
+        "Eval [ (3 + 4) printNl. #(3 1 2) asSortedCollection asArray printNl. (Smalltalk includesKey: #Desktop) printNl ]\n",
+    )
+    .unwrap();
+    let out = st(&["--kernel".as_ref(), kernel.as_os_str(), prog.as_os_str()]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{text}\n{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(text, "7\n(1 2 3 )\nfalse\n");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
