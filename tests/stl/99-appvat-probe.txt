@@ -41,7 +41,6 @@ Vats légers — ok
     prim 189 ×2  HeapWalker>>primWalk:limit:
 Workspace — ok
 Workspace : print it — Error : print it : '3 + 4'
-    prim 81 ×1  SystemDictionary>>at:
     prim 82 ×2  SystemDictionary>>includesKey:
     prim 148 ×1  SystemDictionary>>primAllClasses
     prim 306 ×1  StructureMirror>>allows:
