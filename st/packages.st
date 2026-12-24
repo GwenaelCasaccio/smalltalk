@@ -21,7 +21,7 @@
     #('83-grammar' '83-grammarmeta' '84-regex' '84-syntaxes'))
   #('Compilateur' 'compilateur Smalltalk, optimiseur adaptatif, Smalltalk système et runtime'
     #('Langages' 'Noyau')
-    #('84-stast' '84-stcache' '84-stcompiler' '84-stloader' '84-stparser' '84-stscanner' '85-optimizer' '99-lispprobes'
+    #('84-stast' '84-stcache' '84-stcompiler' '84-stloader' '84-stparser' '84-stscanner' '85-optimizer' '99-lisp' '99-lispprobes'
       '99-runtimeinvariants' '99-runtimeupdate' '99-xkernelobject' '99-xsystem' '99-xsystemcompile' '99-xsystemfacts'
       '99-xsystemtypes' '99-xsystemzruntime' '99-xsystemzupdate'))
   #('Types' 'typage structurel graduel'
@@ -32,7 +32,7 @@
   #('Système' 'fichiers, plateforme, images, programmes, FFI, RPC'
     #('Compilateur' 'Noyau')
     #('85-files' '86-files2' '86-trash' '88-ffi' '88-image' '88-imageheap' '88-imageverify' '88-imagezcommand'
-      '88-imagezmigrate' '88-imagezrecompile' '88-imagezsemantic' '88-imagezsnapshot' '88-jobs' '88-open' '88-platform'
+      '88-imagezmigrate' '88-imagezrecompile' '88-imagezsemantic' '88-imagezsnapshot' '88-imagezzbuild' '88-jobs' '88-open' '88-platform'
       '88-rpc' '88-rpcprims'))
   #('Shell' 'shell et commandes'
     #('Langages' 'Noyau' 'Système')
@@ -125,7 +125,7 @@
     #('99-domaintool' '99-multicoretool' '99-worldtool'))
   #('Compilateur-outils' 'outils du bureau : compilateur Smalltalk, optimiseur adaptatif, Smalltalk système et runtime'
     #('Bureau' 'Compilateur' 'Noyau')
-    #('99-lisp' '99-optimizertool' '99-xsystemztools'))
+    #('99-lispbrowser' '99-optimizertool' '99-xsystemztools'))
   #('Distribution-outils' 'outils du bureau : nœuds à la Erlang'
     #('Bureau')
     #('99-nodetool'))

@@ -160,7 +160,8 @@ Desktop extend [
    barre peinte en morceaux et peinte en entier reste la même dans la minute)"
   statusItems [
     | d key cache |
-    d := DateTime now.
+    "sans heure murale (VM enfant d'un constructeur d'images : RecipeBuilder, warmUp) : 1er janvier 1970"
+    d := [DateTime now] on: FileError do: [:e | DateTime unixSeconds: 0 offset: 0].
     key := {d day. d hour. d minute}.
     cache := self propertyAt: #statusItems.
     (cache notNil and: [cache first = key]) ifTrue: [^cache last].
@@ -543,6 +544,6 @@ Application subclass: PreferencesTool [
 Eval [ Application register: PreferencesTool ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Application Array Attr Button Constraint DateTime Desktop Dictionary Horizontal I18n Key Label
+"requires: Application Array Attr Button Constraint DateTime Desktop Dictionary FileError Horizontal I18n Key Label
   Object OrderedCollection Process Processor RadioSet Rect ScrollView Smalltalk String Theme UiSettings Utf8
   Vertical View Window"

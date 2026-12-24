@@ -153,6 +153,37 @@ KernelUnit extend [
         ifFalse: [self noteDoit: (it at: 2) in: UndefinedObject into: names]].
     ^(names reject: [:n | own includes: n]) asSortedCollection asArray
   ]
+  "classes définies, lues sans analyser le texte : les lignes de premier niveau « X subclass: Y [ »
+   (égal à provides pour chaque unité du noyau, vérifié par kernelpackages.st ; vérification des
+   recettes en quelques secondes)"
+  quickProvides [
+    | r state |
+    r := OrderedCollection new.
+    "état au début de la ligne : #code, #string (chaîne ouverte) ou #comment"
+    state := #code.
+    self source splitLines do: [:l | | i rest j start k |
+      start := state.
+      k := 1.
+      [k <= l size] whileTrue: [| c |
+        c := l at: k.
+        state == #comment
+          ifTrue: [c = $" ifTrue: [state := #code]]
+          ifFalse: [state == #string
+            ifTrue: [c = $' ifTrue: [state := #code]]
+            ifFalse: [
+              c = $" ifTrue: [state := #comment].
+              c = $' ifTrue: [state := #string].
+              c = $$ ifTrue: [k := k + 1]]].
+        k := k + 1].
+      (start == #code and: [l notEmpty and: [l first isLetter]]) ifTrue: [
+        i := l indexOfSubstring: ' subclass: '.
+        (i > 0 and: [(l copyFrom: 1 to: i - 1) allSatisfy: [:c | c isLetter or: [c isDigit]]]) ifTrue: [
+          rest := l copyFrom: i + 11 to: l size.
+          j := 1.
+          [j <= rest size and: [(rest at: j) isLetter or: [(rest at: j) isDigit]]] whileTrue: [j := j + 1].
+          j > 1 ifTrue: [r add: (rest copyFrom: 1 to: j - 1)]]]].
+    ^r asArray
+  ]
   "unité d'essai faite d'un texte (tests)"
   setSource: aString [ source := aString. items := nil ]
 ]

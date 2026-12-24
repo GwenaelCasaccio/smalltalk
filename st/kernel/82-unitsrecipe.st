@@ -191,6 +191,15 @@ Object subclass: ImageRecipe [
       (ps closureOf: p) do: [:m | wanted addAll: (ps named: m) unitNames]].
     ^order select: [:f | wanted includes: (SystemOrganizer unitStem: f)]
   ]
+  "copie de la recette avec ces paquets en plus (déjà tous : la même)"
+  withPackages: names [
+    | r |
+    packages == #all ifTrue: [^self].
+    r := self copy.
+    r setPackages: (packages , (names reject: [:n | packages includes: n])) asArray.
+    ^r
+  ]
+  setPackages: anArray [ packages := anArray ]
   "paquets de l'image, requis compris"
   packageNamesIn: ps [
     | r |

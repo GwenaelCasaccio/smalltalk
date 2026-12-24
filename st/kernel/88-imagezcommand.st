@@ -112,6 +112,9 @@ Object subclass: ImageCommand [
   migrate IMAGE -o SORTIE [--changelog F]      chaîne complète (contrat, puis étapes du changelog)
   start IMAGE [--eval TEXTE]                   importe l''image et évalue le texte
   save SORTIE                                  écrit le système (après les FICHIERS)
+  build RECETTE -o SORTIE                      construit l''image d''une recette dans une VM enfant
+  build RECETTE --snapshot [-m TEXTE]          (bureau, serveur, minimale ou FICHIER.st)
+  check RECETTE                                vérifie une recette sans rien construire
 snapshots (magasin : --store DIR, sinon $ST_IMAGE_STORE, sinon ~/.st/images) :
   list                                         arbre des snapshots (sans lire aucune image)
   info SNAP                                    méta-informations, filiation, étiquettes
@@ -149,7 +152,7 @@ snapshots (magasin : --store DIR, sinon $ST_IMAGE_STORE, sinon ~/.st/images) :
     | cmd |
     args isEmpty ifTrue: [^self fail: self class usage].
     cmd := args first.
-    ^[(#('info' 'verify' 'migrate' 'start' 'save' 'list' 'snapshot' 'open' 'diff' 'tag' 'export' 'import' 'delete' 'prune') includes: cmd)
+    ^[(#('info' 'verify' 'migrate' 'start' 'save' 'list' 'snapshot' 'open' 'diff' 'tag' 'export' 'import' 'delete' 'prune' 'build' 'check') includes: cmd)
         ifTrue: [self perform: (cmd , ':') asSymbol with: (args copyFrom: 2 to: args size)]
         ifFalse: [self fail: self class usage]]
       on: Error do: [:x | self fail: x messageText. x return: nil]

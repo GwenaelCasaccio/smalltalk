@@ -133,3 +133,44 @@ Tests :
 - `tests/sunit/imagerecipe.st` (14) : lecture, recettes livrées, unités dans l'ordre de chargement, défauts, refus, plan, ligne canonique, recette notée, en-tête ;
 - `tests/bootstrap.rs`, `shipped_recipes_boot_their_images` : les trois recettes démarrent, chacune avec sa propre image (deux lancements chacune) ; `bureau` donne l'image de la commande sans option ; une recette d'un fichier charge ses fichiers ; une recette refusée est une erreur ;
 - fuzz `recipe` : 90 s, 6 037 exécutions, aucun constat.
+
+## Étape 3 : constructeur d'images dans une VM enfant (#207)
+
+- **`RecipeBuilder on: recette [base: répertoire]`** (`st/kernel/88-imagezzbuild.st`). Le nom `ImageBuilder` était déjà pris par le constructeur d'images minimales du vérificateur. Les étapes, chacune notée dans un `RecipeBuildStep` (temps, tas de l'enfant, erreur) :
+  1. paquets ;
+  2. lecture des fichiers de la recette ;
+  3. genèse d'une VM enfant neuve avec les seules unités de la recette (`World bootFrom:size:`, objet du noyau) ;
+  4. recette notée dans l'enfant (`ImageRecipe noteBootText:`) ;
+  5. étapes `recompileKernel` et `warmUp` ;
+  6. fichiers de la recette (`VmWorld>>load:`) ;
+  7. écriture de l'image préservée dans l'enfant (`ImageWriter snapshot contents`) ; l'évaluation est reprise tant que l'enfant est suspendu, par tranches de 10⁸ instructions ;
+  8. vérification dans l'hôte (`ImageVerifier`).
+  La première erreur arrête la construction et l'enfant est tué ; l'hôte continue. `writeTo:` écrit le `.stimage`, `snapshotIn:message:` l'ajoute au magasin de snapshots avec les méta-informations `recipe` et `build`.
+- **Pourquoi dans l'enfant.** Dans l'hôte, `ImageWriter snapshot` échoue (« the system changed during the snapshot ») : d'autres processus travaillent. L'enfant est calme.
+- **Écriture de l'image.** Le constructeur ajoute à la recette le paquet qui écrit les images, Système (`ImageWriter`), s'il y manque, et l'étape le dit (« paquets (+ Système pour écrire l'image) »). Le tas de l'enfant est d'au moins 256 Mo, sans dépasser le `heapMax` de la recette : l'image écrite y est gardée en une chaîne avant d'être copiée vers l'hôte (≈ 25 Mo pour `bureau`). `heapSize:` le réduit dans le harnais (32 Mo).
+- **Ce que la construction a fait trouver** :
+  - `88-image` et le compilateur système emploient `LispEnvironment`, défini dans `99-lisp`, alors rangé dans Compilateur-outils parce que son outil (`LispBrowser`) hérite d'`Application`. L'outil passe dans `99-lispbrowser.st`, et `99-lisp` va dans Compilateur ;
+  - `Desktop>>statusItems` (barre du thème Monolithe, dessinée par `warmUp`) demandait l'heure murale, refusée dans une VM enfant. Repli : le 1ᵉʳ janvier 1970.
+- **CLI** : `st image build RECETTE -o SORTIE`, ou `--snapshot [-m TEXTE]`, avec `[--heap OCTETS]`.
+- **Mesures** (binaire réel) :
+  - `bureau` : 118 s, dont 3,4 s de genèse, 1,5 s de `warmUp`, 97,5 s d'écriture dans l'enfant et 7,7 s de vérification. L'image fait 25 Mo et a les mêmes 1 154 classes que le système démarré par `st`, aucune de plus ni de moins. Pour comparer, l'image du binaire se construit en ≈ 9 s : l'écriture préservée dans l'enfant domine ;
+  - `minimale` (plus Système) : 39 s, image de 7 Mo ;
+  - `serveur` : image de 10 Mo, sans problème au vérificateur.
+- `Bootstrap on:` reste le repli par processus (`st --kernel`).
+
+## Étape 4 : vérification d'une recette sans construire (#208)
+
+- **`RecipeCheck on: recette`** (`88-imagezzbuild.st`), sur les unités que le constructeur chargerait (`RecipeBuilder class >> unitsFor:in:`).
+  - **Erreurs** : paquet inconnu ; fichier absent ou illisible ; fichier dont une superclasse, une classe étendue ou un nom chargé manque (`KernelUnit>>loadNames`, sur les unités et les fichiers précédents) ; erreur de compilation d'un `Eval`.
+  - **Avertissements** : noms que des méthodes des unités demandent (commentaire `requires:`) et que la recette n'a pas, soit des liaisons à nil dans l'image (`Desktop` dans `serveur`) ; noms cherchés par le runtime (inventaire de l'étape 0) absents, en comptant les globales posées par un `Eval` (`Smalltalk at: #SystemOrganization put:`).
+  - **Notes** : paquet demandé déjà requis par un autre ; paquet ajouté pour écrire l'image ; estimations de la taille de l'image et du temps de construction, proportionnelles aux sources d'après les mesures de `bureau`.
+- **Rapidité.** Les requis des paquets du noyau suffisent au chargement (vérifié par `kernelpackages.st`) : seuls les fichiers de la recette sont analysés en entier. Les classes des unités se lisent sans analyse (`KernelUnit>>quickProvides`, lignes de premier niveau `X subclass: Y [` hors chaînes et commentaires), et le test vérifie qu'elles sont égales à `provides` pour tout le noyau. Verdict : `minimale` 1,6 s, `serveur` 2,0 s, `bureau` 9,3 s, contre 22 s avec l'analyse complète. L'estimation de `bureau` (24 Mo, 119 s) suit la mesure (25 Mo, 118 s).
+- **CLI** : `st image check RECETTE`, code 1 s'il y a une erreur.
+
+Tests (`tests/sunit/recipebuilder.st`, 11, construites dans des VM enfants du harnais) :
+- image construite, vérifiée, avec sa recette dans l'en-tête et sans `Desktop` ;
+- fichiers de la recette chargés dans l'image, pas dans l'hôte ;
+- paquet inconnu arrêté à la première étape ; fichier cassé signalé sans arrêter l'hôte ; fichier absent ;
+- commandes `build` et `check` ;
+- recettes livrées sans erreur à la vérification ; avertissements et notes ;
+- corpus de six recettes cassées, chacune trouvée par la vérification, et deux construites pour de bon, dont le constructeur échoue aussi.
