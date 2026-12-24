@@ -1204,3 +1204,34 @@ Le tableau des branches, avec leurs blocs, est reconstruit à chaque appel : env
 - DSL : aller-retour et six textes refusés ;
 - colonnes typées du tableur ;
 - refus de l'inspecteur.
+
+## Les types comme valeurs, étape 8 (#245) : fournisseurs de types et synthèse
+
+**Ce qui a été fait.**
+- `st/kernel/84-typesvaluesprovider.st` :
+  - `TypeProvider` : CSV, JSON, SQL vers un protocole, déclaré par `declareProtocol:` dans `TypeEnvironment standard` ;
+  - `TypeSynthesis` et `TypeSynthesisCandidate`.
+- Vérificateur (`84-typesverify.st`) :
+  - `decodedTypeOf:ifNone:` donne au décodage par un type écrit (`'T' asType fromCsv:`…) le type `T` (`Array<T>` pour un CSV) ;
+  - `selectorsOfMember:` complète par les messages d'un protocole, écrit ou nommé. Avant, un protocole nommé retombait sur les sélecteurs d'`Object`.
+
+**Choix.**
+- **Un type fourni est un protocole nommé**, pas une classe engendrée. Les décodeurs rendent déjà des `TypedRecord` qui le respectent, et rien n'est ajouté au système de classes.
+- **Inférence par descriptions fusionnées** (genres, objet, tableau). Une clé absente d'un des objets d'un tableau rend le champ `| nil`. Un tableau vide n'apprend rien (`any` s'il n'y a rien d'autre).
+- **SQL** : seulement `CREATE TABLE`. `NOT NULL` ou `PRIMARY KEY` excluent nil ; les contraintes de table sont ignorées.
+- **Synthèse** :
+  - les signatures déclarées servent d'index ; la recherche par signature de #235 n'est pas faite, son index la remplacera ;
+  - profondeur 1 par défaut, 2 sur demande, avec les étapes intermédiaires regroupées par type ;
+  - un candidat n'est montré qu'après le vérificateur et les générateurs ;
+  - les sélecteurs dangereux sont écartés par mots, faute d'un effet déclaré.
+- **Non fait** : le fournisseur d'un fichier de l'agenda (le DSL de l'agenda a déjà ses classes) ; les propositions de code de #99.
+
+**Tests.** `tests/sunit/typevaluesprovider.st` (8 tests) :
+- type d'un CSV ;
+- type déclaré : décodage, accès typé vu par le vérificateur, complétion au Workspace ;
+- en-têtes renommés ;
+- exemple JSON (fusion, imbrication, décodage refusé) ;
+- schéma SQL ;
+- textes non fiables bornés ;
+- synthèse `String -> Integer` avec exemples ;
+- candidats vérifiés et testés.

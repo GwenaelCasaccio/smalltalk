@@ -65376,6 +65376,1532 @@ sym print:
 str 2063617329
 end
 endclass
+file 84-typesvaluesprovider.st 19093 478662046
+class define TypeProvider Object 32 -
+method c
+cm 0 0 3 -1000003 maxCells TypeProvider 1 1
+src at 2227 2247
+lines 0 1
+temps
+code 04001112
+int 100000
+end
+method c
+cm 2 0 6 0 declare:type: TypeProvider 1 5
+src at 2361 2504
+lines 0 2 15 3
+temps aName aProtocolText
+code 07000f01000500040205010f03030d05000f04001112
+global TypeEnvironment
+sym standard
+array 0
+sym declareProtocol:params:type:
+sym asType
+end
+method c
+cm 2 0 6 0 declare:csv: TypeProvider 1 2
+src at 2529 2621
+lines 0 1
+temps aName aString
+code 0005000005010f00010f01021112
+sym protocolTextOfCsv:
+sym declare:type:
+end
+method c
+cm 2 0 6 0 declare:sql: TypeProvider 1 2
+src at 2646 2738
+lines 0 1
+temps aName aString
+code 0005000005010f00010f01021112
+sym protocolTextOfSql:
+sym declare:type:
+end
+method c
+cm 2 2 7 0 declare:json: TypeProvider 1 23
+src at 2851 3433
+lines 0 3 16 4 56 5 65 6 93 7 110 8
+temps aName aString d rec
+code 00070005010f010104020f030209020d0005020f04010f0500152600050204060f070114270003153600050204061c08010902143700010d0005020f040109030d05030f050016590005030f0900170a0f0b010f0c00145a0002156c00070d0f0e00040f0f10011101146d00010d0005000005030f090017110f120117130f14010f15010f16021112
+global Json
+sym parse:
+int 0
+sym describeJson:depth:
+sym recordOf:
+sym isNil
+sym array
+sym includesKey:
+sym at:
+sym keys
+block
+cm 1 0 4 0 . TypeProvider 1 2
+src -
+lines 0 6
+temps k
+code 0005000f000105001a010613
+sym fieldNameOf:
+sym =
+end
+sym allSatisfy:
+sym not
+global TypeSyntaxError
+sym new
+str 6a736f6e203a20756e206f626a657420286f7520756e207461626c6561752064276f626a657473292061757820636cc3a973206964656e746966696361746575727320617474656e6475
+sym signal:
+block
+cm 2 0 4 0 . TypeProvider 1 1
+src -
+lines 0 8
+temps x y
+code 050005011a000413
+sym <=
+end
+sym asSortedCollection:
+block
+cm 1 0 6 0 . TypeProvider 1 3
+src -
+lines 0 8
+temps k
+code 05000008010305001c00010f01010f020113
+sym at:
+sym textOf:
+sym ->
+end
+sym collect:
+sym protocolText:
+sym declare:type:
+end
+method c
+cm 1 0 4 0 typeOfCsv: TypeProvider 1 2
+src at 3458 3522
+lines 0 1
+temps aString
+code 0005000f00010f01001112
+sym protocolTextOfCsv:
+sym asType
+end
+method c
+cm 1 0 4 0 typeOfSql: TypeProvider 1 2
+src at 3547 3611
+lines 0 1
+temps aString
+code 0005000f00010f01001112
+sym protocolTextOfSql:
+sym asType
+end
+method c
+cm 1 0 6 0 typeOfJson: TypeProvider 1 6
+src at 3636 3734
+lines 0 1
+temps aString
+code 0000070005000f010104020f03020f04010f05001112
+global Json
+sym parse:
+int 0
+sym describeJson:depth:
+sym textOf:
+sym asType
+end
+method c
+cm 1 2 6 0 fieldNameOf: TypeProvider 1 19
+src at 3860 4215
+lines 0 3 18 4 29 5 37 6 77 7
+temps aString w s
+code 0700070105001c02000f03010f040109010d05000f050017060f07010d05010f080009020d05020f0900163b0005020f0a000f0b000f0c00143c0002154b00040d05020f0e010902144c00010d070105020f0a000f0f000f10010502041105021c02000f12020f0e011112
+global WriteStream
+global String
+sym size
+sym new:
+sym on:
+sym trimSeparators
+block
+cm 1 0 4 0 . TypeProvider 1 4
+src -
+lines 0 4
+temps c
+code 08010105000f000016130005000f010014140002151c000500141e0004020f030113
+sym isLetter
+sym isDigit
+char 95
+sym nextPut:
+end
+sym do:
+sym contents
+sym isEmpty
+sym first
+sym isLetter
+sym not
+str 66
+sym ,
+sym asLowercase
+sym with:
+int 2
+sym copyFrom:to:
+end
+method c
+cm 1 4 5 0 protocolTextOfCsv: TypeProvider 1 22
+src at 4240 5014
+lines 0 3 10 4 32 5 40 6 50 7 83 8 93 9 105 11 111 12
+temps aString rows header names kinds
+code 070005000f010109010d05010f0200151e00070304040f05011101141f00010d05010f060009020d050217070f080109030d05030f09001c0a0005031c0a001a0b06154900011452000703040c0f050111010d0503170d0f080109040d0501040e05011c0a000f0f0217100f11010d00041205031c0a000f130117140f08010f15011112
+global Csv
+sym parse:
+sym isEmpty
+global CsvError
+str 637376203a20656e2d74c3aa746520617474656e6475
+sym signal:
+sym first
+block
+cm 1 0 4 0 . TypeProvider 1 1
+src -
+lines 0 6
+temps h
+code 0005000f000113
+sym fieldNameOf:
+end
+sym collect:
+sym asSet
+sym size
+sym =
+str 637376203a206465757820636f6c6f6e6e6573206475206dc3aa6d65206e6f6d
+block
+cm 1 0 3 0 . TypeProvider 1 2
+src -
+lines 0 8
+temps n
+code 07000f010013
+global Set
+sym new
+end
+int 2
+sym copyFrom:to:
+block
+cm 1 0 5 0 . TypeProvider 1 10
+src -
+lines 0 10 60 11
+temps r
+code 05001c00000801021c00001a010615150001143b000702040305001c00000f04000f050104060f05010801021c00000f04000f05010f07011b13010d050017080f090113
+sym size
+sym =
+global CsvError
+str 637376203a206c69676e6520646520
+sym printString
+sym ,
+str 206361736573206175206c69657520646520
+sym signal:
+block
+cm 2 0 5 0 . TypeProvider 1 3
+src -
+lines 0 11
+temps cell j
+code 08020405011c00010005000f01010f020113
+sym at:
+sym kindOfText:
+sym add:
+end
+sym doWithIndex:
+end
+sym do:
+int 1
+sym to:
+block
+cm 1 0 6 0 . TypeProvider 1 3
+src -
+lines 0 12
+temps j
+code 08010305001c00010008010405001c00010f01010f020113
+sym at:
+sym atomsText:
+sym ->
+end
+sym protocolText:
+end
+method c
+cm 2 2 5 0 csvRows:as: TypeProvider 1 23
+src at 5122 5650
+lines 0 3 10 4 27 5 45 6 56 7 67 8 79 10 85 11
+temps aString aType rows w
+code 070005000f010109020d05020f020015190004031101141a00010d0704070505001c06000f07010f080109030d05020f0900170a0f0b010d0503070c0f0d000f0e010d0502040f05021c06000f100217110f12010d071305010f140105030f15000f16011112
+global Csv
+sym parse:
+sym isEmpty
+array 0
+global WriteStream
+global String
+sym size
+sym new:
+sym on:
+sym first
+block
+cm 2 0 5 0 . TypeProvider 1 6
+src -
+lines 0 6
+temps h j
+code 050104001a010315150008010304020f0301141600010d0801030005000f04010f050113
+int 1
+sym >
+char 44
+sym nextPut:
+sym fieldNameOf:
+sym nextPutAll:
+end
+sym doWithIndex:
+global Character
+sym lf
+sym nextPut:
+int 2
+sym copyFrom:to:
+block
+cm 1 0 4 0 . TypeProvider 1 5
+src -
+lines 0 9 8 10
+temps r
+code 050017000f01010d08010307020f03000f040113
+block
+cm 2 0 5 0 . TypeProvider 1 6
+src -
+lines 0 9
+temps cell j
+code 050104001a010315150008020304020f0301141600010d0802030005000f04010f050113
+int 1
+sym >
+char 44
+sym nextPut:
+sym csvCell:
+sym nextPutAll:
+end
+sym doWithIndex:
+global Character
+sym lf
+sym nextPut:
+end
+sym do:
+global TyType
+sym coerce:
+sym contents
+sym fromCsv:
+end
+method c
+cm 1 1 6 0 csvCell: TypeProvider 1 17
+src at 5675 5994
+lines 0 3 67 4 90 5 98 6 106 7 114 8
+temps s w
+code 050004000f0101163600050004020f0101163200050007030f04000f0101162e00050007030f05000f0101142f00021433000214370002153e0001144200050011010d0706070705001c080004091a0a000f0b010f0c0109010d050104020f0d010d0500170e0f0f010d050104020f0d010d05010f10001112
+char 44
+sym includes:
+char 34
+global Character
+sym lf
+sym cr
+global WriteStream
+global String
+sym size
+int 2
+sym +
+sym new:
+sym on:
+sym nextPut:
+block
+cm 1 0 4 0 . TypeProvider 1 3
+src -
+lines 0 6
+temps c
+code 050004001a010615150008010104000f0201141600010d08010105000f020113
+char 34
+sym =
+sym nextPut:
+end
+sym do:
+sym contents
+end
+method c
+cm 1 1 5 0 kindOfText: TypeProvider 1 12
+src at 6080 6364
+lines 0 3 8 4 25 5 58 6 65 7 67 8
+temps aString s
+code 05000f000009010d05010f010015170004021101141800010d050104031a0406162d00050104051a0406142e000215380004061101143900010d070705010f08011709170a0f0b021112
+sym trimSeparators
+sym isEmpty
+sym nil
+str 74727565
+sym =
+str 66616c7365
+sym Boolean
+global TypeConversion
+sym numberIn:
+block
+cm 0 0 3 0 . TypeProvider 1 1
+src -
+lines 0 7
+temps
+code 040013
+sym String
+end
+block
+cm 1 0 3 0 . TypeProvider 1 3
+src -
+lines 0 8
+temps n
+code 05000f0000150d000401140f00040213
+sym isInteger
+sym Integer
+sym Float
+end
+sym ifNil:ifNotNil:
+end
+method c
+cm 1 2 4 0 atomsText: TypeProvider 1 18
+src at 6476 7024
+lines 0 3 10 4 18 5 23 7 38 8 53 9 68 10 88 11
+temps kinds k t
+code 050017000f010109010d05010f02001517000403145500050117040f05011526000406145500050117070f05011535000408145500050117090f0501154400040a1455000501170b0f0501155300040c145500040d09020d0500040e0f0f01156c00050204100f1101146e0005021112
+block
+cm 1 0 4 0 . TypeProvider 1 2
+src -
+lines 0 3
+temps x
+code 050004001a010913
+sym nil
+sym ==
+end
+sym reject:
+sym isEmpty
+str 537472696e67
+block
+cm 1 0 4 0 . TypeProvider 1 2
+src -
+lines 0 7
+temps x
+code 050004001a010913
+sym Integer
+sym ==
+end
+sym allSatisfy:
+str 496e7465676572
+block
+cm 1 0 4 0 . TypeProvider 1 2
+src -
+lines 0 8
+temps x
+code 050004001a010913
+sym Float
+sym ==
+end
+str 466c6f6174
+block
+cm 1 0 4 0 . TypeProvider 1 3
+src -
+lines 0 9
+temps x
+code 050004001a0109161400050004021a01091415000213
+sym Integer
+sym ==
+sym Float
+end
+str 466c6f6174207c20496e7465676572
+block
+cm 1 0 4 0 . TypeProvider 1 2
+src -
+lines 0 10
+temps x
+code 050004001a010913
+sym Boolean
+sym ==
+end
+str 426f6f6c65616e
+str 537472696e67
+sym nil
+sym includes:
+str 207c206e696c
+sym ,
+end
+method c
+cm 1 0 6 0 protocolText: TypeProvider 1 6
+src at 7049 7212
+lines 0 2
+temps fieldAssocs
+code 04000500040117020f03020f040104050f04011112
+str 7b20
+str 
+block
+cm 2 0 4 0 . TypeProvider 1 7
+src -
+lines 0 2
+temps a f
+code 05000f0000150d000401141400050004020f030105010f04000f030104050f030105010f06000f030113
+sym isEmpty
+str 
+str 3b20
+sym ,
+sym key
+str 202d3e20
+sym value
+end
+sym inject:into:
+sym ,
+str 207d
+end
+method c
+cm 1 5 7 0 protocolTextOfSql: TypeProvider 1 31
+src at 7343 8694
+lines 0 3 25 4 55 5 60 6 70 7 81 8 135 9 152 10 178 11 186 12 188 20 194 21 219 22
+temps aString s open close defs fields
+code 05000f0000150c000114180007010f020004030f040111010d05001c050004061a070315350007010f020004080f04011101143600010d050009010d050104090f0a0109020d00050105020f0b0209030d0502040c1a0d0616830005030f0e00167f000501040f0502040f1a10010f11020f120004130f14010f1500148000021484000215960007010f020004160f04011101149700010d0005010502040f1a17000503040f1a10010f11020f180109040d07190f020009050d0504171a0f1b010d05050f1c0015d90007010f0200041d0f0401110114da00010d0005050f1e011112
+sym isString
+global TypeSyntaxError
+sym new
+str 73716c203a20746578746520617474656e6475
+sym signal:
+sym size
+int 1000000
+sym >
+str 73716c203a2074657874652074726f70206772616e64
+char 40
+sym indexOf:
+sym closingOf:from:
+int 0
+sym =
+sym isNil
+int 1
+sym -
+sym copyFrom:to:
+sym asUppercase
+str 435245415445205441424c45
+sym includesSubstring:
+sym not
+str 73716c203a20435245415445205441424c45206e6f6d202820e280a6202920617474656e6475
+sym +
+sym splitTopLevel:
+global OrderedCollection
+block
+cm 1 4 5 0 . TypeProvider 1 22
+src -
+lines 0 13 8 14 20 15 31 16 45 17 61 18 93 19 137 20
+temps d words name type upper
+code 05000f000009010d05010f01001514000114960005010f02000f030009040d040405040f0501152d0001149600000005010f02000f06010f070109020d05011c080004091a0a03155800000501040b1c0c010f0d01145a00040e09030d05000f0300040f0f100116770005000f030004110f100114780002157f0001148800050304120f130109030d080105050205030f14010f150113
+sym substrings
+sym isEmpty
+sym first
+sym asUppercase
+array 7
+str 5052494d415259
+str 464f524549474e
+str 554e49515545
+str 434f4e53545241494e54
+str 434845434b
+str 4b4559
+str 494e444558
+sym includes:
+sym unquoted:
+sym fieldNameOf:
+sym size
+int 1
+sym >
+int 2
+sym at:
+sym sqlType:
+str 537472696e67
+str 4e4f54204e554c4c
+sym includesSubstring:
+str 5052494d415259204b4559
+str 207c206e696c
+sym ,
+sym ->
+sym add:
+end
+sym do:
+sym isEmpty
+str 73716c203a20617563756e6520636f6c6f6e6e65
+sym protocolText:
+end
+method c
+cm 1 1 5 0 unquoted: TypeProvider 1 8
+src at 8719 8913
+lines 0 3 18 4 26 5
+temps aWord w
+code 0700070105001c02000f03010f040109010d050017050f06010d05010f07001112
+global WriteStream
+global String
+sym size
+sym new:
+sym on:
+block
+cm 1 0 4 0 . TypeProvider 1 6
+src -
+lines 0 4
+temps c
+code 050004001a0106163000050004021a0106162c00050004031a0106162800050004041a010614290002142d0002143100021538000114400008010105000f050113
+char 34
+sym =
+char 96
+char 91
+char 93
+sym nextPut:
+end
+sym do:
+sym contents
+end
+method c
+cm 1 1 6 0 sqlType: TypeProvider 1 21
+src at 8938 9368
+lines 0 3 45 4 92 5 111 6 130 7
+temps aWord w
+code 050004000f010104021a0306151400050014270005000404050004000f010104041a05010f06020f070009010d050104080f0901164f000501040a1a0306164b000501040b1a0306144c000214500002155a00040c1101145b00010d040d170e0f0f01156d0004101101146e00010d050104110f120115800004131101148100010d04141112
+char 40
+sym indexOf:
+int 0
+sym =
+int 1
+sym -
+sym copyFrom:to:
+sym asUppercase
+str 494e54
+sym includesSubstring:
+str 53455249414c
+str 42494753455249414c
+str 496e7465676572
+array 5
+str 5245414c
+str 464c4f4154
+str 444f55424c45
+str 4e554d45524943
+str 444543494d414c
+block
+cm 1 0 4 0 . TypeProvider 1 1
+src -
+lines 0 5
+temps k
+code 08010105000f000113
+sym startsWith:
+end
+sym anySatisfy:
+str 466c6f6174207c20496e7465676572
+str 424f4f4c
+sym startsWith:
+str 426f6f6c65616e
+str 537472696e67
+end
+method c
+cm 2 5 4 0 closingOf:from: TypeProvider 1 13
+src at 9467 9884
+lines 0 3 18 4 27 5 50 6 60 7 68 9 99 10 123 11 168 12 201 13
+temps s i depth q k - c
+code 050104001a0106151000011101141100010d040009020d0109030d050109040d05001c020009050d050405051a030415c700050005041c040109060d05030f050015a800050604061a0106165800050604071a0106145900021563000506090314a500050604081a0106157900050204091a0a000902147a00010d0506040b1a010615a400050204091a0c0109020d050204001a010615a0000504110114a1000114a5000114b900050605031a010615b80001090314b900010d050404091a0a0009040d142800010d011112
+int 0
+sym =
+sym size
+sym <=
+sym at:
+sym isNil
+char 39
+char 34
+char 40
+int 1
+sym +
+char 41
+sym -
+end
+method c
+cm 1 6 7 0 splitTopLevel: TypeProvider 1 15
+src at 9909 10295
+lines 0 3 23 4 41 5 51 6 75 7 99 8 172 9 190 10
+temps s r start depth k - c
+code 07000f010009010d040209020d040309030d040209040d05001c040009050d050405051a050415aa00050005041c060109060d050604071a0806154900050304021a09000903144a00010d0506040a1a0806156100050304021a0b010903146200010d0506040c1a0806157700050304031a080614780003159b00050105000502050404021a0b010f0d020f0e010d050404021a09000902149c00010d050404021a090009040d141f00010d05010500050205001c04000f0d020f0e010d05011112
+global OrderedCollection
+sym new
+int 1
+int 0
+sym size
+sym <=
+sym at:
+char 40
+sym =
+sym +
+char 41
+sym -
+char 44
+sym copyFrom:to:
+sym add:
+end
+method c
+cm 2 3 6 0 describeJson:depth: TypeProvider 1 33
+src at 10581 11722
+lines 0 3 27 4 35 5 48 6 78 7 122 8 152 9 182 10 212 11 222 12 230 13 238 14 248 15 257 16 267 17 271 18 279 20 294 21 303 22 316 23
+temps v d r rec e
+code 050104001a010315190007020f030004040f05011101141a00010d07060f030009020d0502040707080f03001c09020d05000f0a00154c00050204071c0b01040c0f0d010d05021101144d00010d0500021a0e091660000500031a0e0914610002157800050204071c0b01040f0f0d010d05021101147900010d05000f1000159600050204071c0b0104110f0d010d05021101149700010d05000f120015b400050204071c0b0104130f0d010d0502110114b500010d05000f140015d200050204071c0b0104150f0d010d0502110114d300010d050007060f160115ff0007060f030009030d050017170f18010d0502041905031c09020d05021101140001010d0500071a0f1601152d010109040d0500171b0f1c010d0502041d0504171e0f1f011c09020d05021101142e01010d050204071c0b0104200f0d010d05021112
+int 32
+sym >
+global TypeSyntaxError
+sym new
+str 6a736f6e203a2074726f702070726f666f6e64
+sym signal:
+global Dictionary
+sym atoms
+global Set
+sym at:put:
+sym isNil
+sym at:
+sym nil
+sym add:
+sym ==
+sym Boolean
+sym isString
+sym String
+sym isInteger
+sym Integer
+sym isNumber
+sym Float
+sym isKindOf:
+block
+cm 2 0 8 0 . TypeProvider 1 5
+src -
+lines 0 13
+temps k x
+code 08010305000f000000050108010104011a02000f03021c040213
+sym asString
+int 1
+sym +
+sym describeJson:depth:
+sym at:put:
+end
+sym keysAndValuesDo:
+sym record
+global SequenceableCollection
+block
+cm 1 1 6 0 . TypeProvider 1 5
+src -
+lines 0 18
+temps x dx
+code 00050008010104001a01000f020209010d0801040f0300151f0005011428000008010405010f04020c010413
+int 1
+sym +
+sym describeJson:depth:
+sym isNil
+sym merge:with:
+end
+sym do:
+sym array
+block
+cm 0 1 5 0 . TypeProvider 1 5
+src -
+lines 0 20
+temps none
+code 07000f010009000d0500040207030f01001c04020d050013
+global Dictionary
+sym new
+sym atoms
+global Set
+sym at:put:
+end
+sym ifNil:
+sym any
+end
+method c
+cm 2 6 8 0 merge:with: TypeProvider 1 28
+src at 11747 12815
+lines 0 3 8 4 41 5 65 6 89 7 109 8 137 10 145 11 166 15 172 16 186 17 210 18 234 19 284 20
+temps a b r ra rb rec xa xb
+code 07000f010009020d05020402050004021c03010f04000e050104021c03010f05010d0f06001c07020d050004080f0901163d00050104080f0901143e000215b80005000408170a0f0b0209030d05010408170c0f0b0209040d05030f0d0016690005040f0d00146a00021589000503170e0f0f010f040009050d050204021c030104100f110114ab0007000f010009050d05030f12000f13000e05040f12000f05010d0f060017140f15010d0502040805051c070214b900010d050004160f090116ce00050104160f090114cf0002151a010500041617170f0b0209060d0501041617180f0b0209070d0502041605060f190015fe0005070f190014ff0003150d0100050605070f1a021414010506171b0f0f011c0702141b01010d05021112
+global Dictionary
+sym new
+sym atoms
+sym at:
+sym copy
+sym addAll:
+sym yourself
+sym at:put:
+sym record
+sym includesKey:
+block
+cm 0 0 3 0 . TypeProvider 1 0
+src -
+lines 0 6
+temps
+code 0113
+end
+sym at:ifAbsent:
+block
+cm 0 0 3 0 . TypeProvider 1 0
+src -
+lines 0 6
+temps
+code 0113
+end
+sym isNil
+block
+cm 0 0 3 0 . TypeProvider 1 0
+src -
+lines 0 8
+temps
+code 08010413
+end
+sym ifNil:
+sym nil
+sym add:
+sym keys
+sym asSet
+block
+cm 1 2 7 0 . TypeProvider 1 9
+src -
+lines 0 12 26 13 51 14 62 15
+temps k x y
+code 080103050017000f010209010d080104050017020f010209020d080105050005010f0300152f0005020f030014300003153e0000050105020f040214490000050117050f06010f07011c080213
+block
+cm 0 0 3 0 . TypeProvider 1 0
+src -
+lines 0 12
+temps
+code 0113
+end
+sym at:ifAbsent:
+block
+cm 0 0 3 0 . TypeProvider 1 0
+src -
+lines 0 12
+temps
+code 0113
+end
+sym notNil
+sym merge:with:
+block
+cm 0 0 3 0 . TypeProvider 1 0
+src -
+lines 0 15
+temps
+code 08010213
+end
+sym ifNil:
+sym withNil:
+sym at:put:
+end
+sym do:
+sym array
+block
+cm 0 0 3 0 . TypeProvider 1 0
+src -
+lines 0 18
+temps
+code 0113
+end
+block
+cm 0 0 3 0 . TypeProvider 1 0
+src -
+lines 0 18
+temps
+code 0113
+end
+sym notNil
+sym merge:with:
+block
+cm 0 0 3 0 . TypeProvider 1 0
+src -
+lines 0 19
+temps
+code 08010713
+end
+end
+method c
+cm 1 1 7 0 withNil: TypeProvider 1 7
+src at 12840 12937
+lines 0 1
+temps d r
+code 05000f000009010d05010401050004011c02010f00000e04030f04010d0f05001c06020d05011112
+sym copy
+sym atoms
+sym at:
+sym nil
+sym add:
+sym yourself
+sym at:put:
+end
+method c
+cm 1 0 5 0 recordOf: TypeProvider 1 5
+src at 12962 13058
+lines 0 1
+temps d
+code 050007000f01011516000500040217030f0402141700011112
+global Dictionary
+sym isKindOf:
+sym record
+block
+cm 0 0 3 0 . TypeProvider 1 0
+src -
+lines 0 1
+temps
+code 0113
+end
+sym at:ifAbsent:
+end
+method c
+cm 1 4 7 0 textOf: TypeProvider 1 41
+src at 13119 14063
+lines 0 3 8 4 21 5 40 6 52 7 64 8 77 9 84 10 106 11 112 12 153 13 187 14 219 15
+temps d parts atoms rec ok
+code 07000f010009010d050004021c03010f040009020d050204050f060115260004071101142700010d0500040817090f0a0209030d05030f0b0015400001146f0005030f0c00170d0f0e0109040d05010504156a000005030f0c00170f0f100117110f12010f1301146c0004140f15010d050004160f17011597000501041800050004161c03010f19010f1a01041b0f1a010f1501149800010d0502171c0f1d010f1e0015aa000114ba000501000502171f0f1d010f20010f15010d05010f1e0015d900050204210f060115d200042214d4000423110114da00010d0501042417250f2602050204210f060115f300042714f50004280f1a011112
+global OrderedCollection
+sym new
+sym atoms
+sym at:
+sym copy
+sym any
+sym includes:
+str 616e79
+sym record
+block
+cm 0 0 3 0 . TypeProvider 1 0
+src -
+lines 0 6
+temps
+code 0113
+end
+sym at:ifAbsent:
+sym isNil
+sym keys
+block
+cm 1 0 4 0 . TypeProvider 1 2
+src -
+lines 0 8
+temps k
+code 0005000f000105001a010613
+sym fieldNameOf:
+sym =
+end
+sym allSatisfy:
+block
+cm 2 0 4 0 . TypeProvider 1 1
+src -
+lines 0 10
+temps x y
+code 050005011a000413
+sym <=
+end
+sym asSortedCollection:
+block
+cm 1 0 6 0 . TypeProvider 1 3
+src -
+lines 0 10
+temps k
+code 05000008010305001c00010f01010f020113
+sym at:
+sym textOf:
+sym ->
+end
+sym collect:
+sym protocolText:
+str 44696374696f6e6172793c537472696e672c20616e793e
+sym add:
+sym array
+sym includesKey:
+str 41727261793c
+sym textOf:
+sym ,
+str 3e
+block
+cm 1 0 4 0 . TypeProvider 1 2
+src -
+lines 0 13
+temps x
+code 050004001a010913
+sym nil
+sym ==
+end
+sym reject:
+sym isEmpty
+block
+cm 1 0 4 0 . TypeProvider 1 2
+src -
+lines 0 13
+temps x
+code 050004001a010913
+sym nil
+sym ==
+end
+sym atomsText:
+sym nil
+str 6e696c
+str 616e79
+str 
+block
+cm 2 0 4 0 . TypeProvider 1 3
+src -
+lines 0 15
+temps a p
+code 05000f0000150d000501141900050004010f020105010f020113
+sym isEmpty
+str 207c20
+sym ,
+end
+sym inject:into:
+str 207c206e696c
+str 
+end
+endclass
+class define TypeSynthesisCandidate Object 259 -
+ivars selectors
+method c
+cm 1 0 4 0 selectors: TypeSynthesisCandidate 1 2
+src at 14246 14300
+lines 0 1
+temps anArray
+code 000f000005000f01011112
+sym new
+sym setSelectors:
+end
+method i
+cm 1 0 3 -1000 setSelectors: TypeSynthesisCandidate 0 0
+src at 14303 14349
+lines 0 1
+temps anArray
+code 05000a000d12
+end
+method i
+cm 0 0 3 -2 selectors TypeSynthesisCandidate 0 0
+src at 14352 14376
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 0 size TypeSynthesisCandidate 0 1
+src at 14379 14403
+lines 0 1
+temps
+code 06001c00001112
+sym size
+end
+method i
+cm 1 0 5 0 expressionFor: TypeSynthesisCandidate 0 2
+src at 14450 14519
+lines 0 1
+temps x
+code 0600050017000f01021112
+block
+cm 2 0 4 0 . TypeSynthesisCandidate 0 2
+src -
+lines 0 1
+temps a s
+code 050004000f010105010f010113
+str 20
+sym ,
+end
+sym inject:into:
+end
+method i
+cm 1 0 5 0 valueFor: TypeSynthesisCandidate 0 2
+src at 14522 14587
+lines 0 1
+temps v
+code 0600050017000f01021112
+block
+cm 2 0 4 0 . TypeSynthesisCandidate 0 1
+src -
+lines 0 1
+temps a s
+code 050005010f000113
+sym perform:
+end
+sym inject:into:
+end
+method i
+cm 1 0 5 0 printOn: TypeSynthesisCandidate 0 3
+src at 14590 14656
+lines 0 1
+temps aStream
+code 05000004000f01010f02010d12
+str 78
+sym expressionFor:
+sym nextPutAll:
+end
+endclass
+class define TypeSynthesis Object 271 -
+ivars from to examples maxDepth trials env
+method c
+cm 2 0 6 0 from:to: TypeSynthesis 1 4
+src at 14761 14863
+lines 0 1
+temps aSource aTarget
+code 000f0000070105000f0201070105010f02010f03021112
+sym new
+global TyType
+sym coerce:
+sym setFrom:to:
+end
+method c
+cm 0 0 3 -1000003 forbiddenWords TypeSynthesis 1 1
+src at 14889 15478
+lines 0 6
+temps
+code 04001112
+array 63
+str 72656d6f7665
+str 64656c657465
+str 7772697465
+str 7072696e74
+str 646973706c6179
+str 73686f77
+str 68616c74
+str 696e7370656374
+str 6f70656e
+str 72756e
+str 65786563
+str 7369676e616c
+str 6572726f72
+str 6265636f6d65
+str 706572666f726d
+str 7465726d696e617465
+str 726573756d65
+str 77616974
+str 73617665
+str 696e7374616c6c
+str 636f6d70696c65
+str 6576616c75617465
+str 66696c65
+str 736f636b6574
+str 737061776e
+str 666f726b
+str 6b696c6c
+str 71756974
+str 65786974
+str 7265736574
+str 636c656172
+str 666c757368
+str 636c6f7365
+str 7374617274
+str 73746f70
+str 72656c65617365
+str 66726565
+str 7969656c64
+str 6465627567
+str 62726f777365
+str 65646974
+str 6e6f74696679
+str 6368616e676564
+str 757064617465
+str 7265676973746572
+str 6e657874
+str 76616c7565
+str 61626f7274
+str 636f6d6d6974
+str 667265657a65
+str 73687566666c65
+str 72616e646f6d
+str 617452616e646f6d
+str 616464
+str 707574
+str 736574
+str 67726f77
+str 736f7274
+str 72657665727365496e506c616365
+str 696e697469616c697a65
+str 706f7374
+str 6465706c6f79
+str 6c6f6164
+end
+method i
+cm 2 0 3 0 setFrom:to: TypeSynthesis 0 5
+src at 15481 15599
+lines 0 1
+temps s t
+code 05000a000d05010a010d04000a020d04010a030d04020a040d07030f04000a050d12
+array 0
+int 1
+int 30
+global TypeEnvironment
+sym standard
+end
+method i
+cm 1 0 3 0 examples: TypeSynthesis 0 1
+src at 15602 15669
+lines 0 1
+temps someAssociations
+code 05000f00000a020d12
+sym asArray
+end
+method i
+cm 1 0 4 0 maxDepth: TypeSynthesis 0 2
+src at 15672 15708
+lines 0 1
+temps n
+code 050004000f01010a030d12
+int 2
+sym min:
+end
+method i
+cm 1 0 3 -1004 trials: TypeSynthesis 0 0
+src at 15711 15736
+lines 0 1
+temps n
+code 05000a040d12
+end
+method i
+cm 1 0 4 0 classOf: TypeSynthesis 0 7
+src at 15791 15908
+lines 0 1
+temps t
+code 05000f000015130005000f01000f02001414000315270007030f040005000f05000f0601142800011112
+sym isRef
+sym isRefined
+sym not
+global TypeEnvironment
+sym live
+sym name
+sym liveClassNamed:
+end
+method i
+cm 1 1 4 0 isAllowed: TypeSynthesis 0 9
+src at 15911 16085
+lines 0 3 8 4 29 5
+temps sel s
+code 05000f000009010d05000f010004021a030615190001141c000311010d07040f050017060f07010f08001112
+sym asString
+sym numArgs
+int 0
+sym =
+global TypeSynthesis
+sym forbiddenWords
+block
+cm 1 0 4 0 . TypeSynthesis 0 1
+src -
+lines 0 5
+temps w
+code 08010105000f000113
+sym includesSubstring:
+end
+sym anySatisfy:
+sym not
+end
+method i
+cm 1 2 4 0 unarySelectorsOf: TypeSynthesis 0 10
+src at 16159 16396
+lines 0 3 13 4 45 5
+temps aClass r c
+code 07000f010009010d050009020d05020f0200162b0005020f030017040f05010d05020f060009020d140d00010d050117070f08010f09001112
+global Set
+sym new
+sym isNil
+sym selectors
+block
+cm 1 0 4 0 . TypeSynthesis 0 2
+src -
+lines 0 4
+temps s
+code 0005000f000115140008010105000f01011415000113
+sym isAllowed:
+sym add:
+end
+sym do:
+sym superclass
+block
+cm 2 0 4 0 . TypeSynthesis 0 1
+src -
+lines 0 5
+temps a b
+code 050005011a000413
+sym <=
+end
+sym asSortedCollection:
+sym asArray
+end
+method i
+cm 1 2 5 0 stepsFrom: TypeSynthesis 0 13
+src at 16502 16926
+lines 0 3 9 4 26 5 47 6 53 8 58 9
+temps t c ref
+code 0005000f000109010d05010f010015180004021101141900010d070305010f04000f050005000f06000f070209020d0005010f080117090f0a01170b0f0c011112
+sym classOf:
+sym isNil
+array 0
+global TyRef
+sym name
+sym asString
+sym typeArguments
+sym name:args:
+sym unarySelectorsOf:
+block
+cm 1 1 6 0 . TypeSynthesis 0 13
+src -
+lines 0 7 12 8
+temps s sig
+code 1700070117020f030209010d05010f0400162e0005010f05000f0600162a0005010f05000f0700142b0002142f000215360001145200070804090f0a010e040b05000f0c020d0e040905010f05000f0c020d13
+block
+cm 0 0 5 0 . TypeSynthesis 0 1
+src -
+lines 0 7
+temps
+code 06050801000802020f000213
+sym sigFor:onClass:
+end
+global Error
+block
+cm 1 0 4 0 . TypeSynthesis 0 1
+src -
+lines 0 7
+temps e
+code 0500010f000113
+sym return:
+end
+sym on:do:
+sym isNil
+sym result
+sym isAny
+sym isUnknown
+global Array
+int 2
+sym basicNew:
+int 1
+sym basicAt:put:
+end
+sym collect:
+block
+cm 1 0 3 0 . TypeSynthesis 0 1
+src -
+lines 0 9
+temps x
+code 05000f000013
+sym isNil
+end
+sym reject:
+end
+method i
+cm 0 3 4 0 typedCompositions TypeSynthesis 0 10
+src at 16987 17590
+lines 0 3 8 4 17 5 25 6 35 7 43 8 51 9 53 11 63 12
+temps r first byType
+code 07000f010009000d0006000f020109010d050117030f04010d060304051a0605153d0007070f010009020d050117080f04010d050217090f0401143e00010d05001112
+global OrderedCollection
+sym new
+sym stepsFrom:
+block
+cm 1 0 8 0 . TypeSynthesis 0 8
+src -
+lines 0 5
+temps st
+code 0605050004001c010106010f0202152f00080100070304040f05010e0404050004041c01010f06020d0f07011430000113
+int 2
+sym at:
+sym isAssignable:to:
+global Array
+int 1
+sym basicNew:
+sym basicAt:put:
+sym add:
+end
+sym do:
+int 2
+sym >=
+global Dictionary
+block
+cm 1 1 5 0 . TypeSynthesis 0 8
+src -
+lines 0 8
+temps st k
+code 050004001c01010f020009010d080102050117030f04020f0500050004061c01010f070113
+int 2
+sym at:
+sym printString
+block
+cm 0 0 7 0 . TypeSynthesis 0 8
+src -
+lines 0 8
+temps
+code 070004010f02010e040308010004011c04010f05020d0e040107060f07000f05020d13
+global Array
+int 2
+sym basicNew:
+int 1
+sym at:
+sym basicAt:put:
+global OrderedCollection
+sym new
+end
+sym at:ifAbsentPut:
+sym last
+int 1
+sym add:
+end
+block
+cm 1 0 4 0 . TypeSynthesis 0 4
+src -
+lines 0 10 9 11
+temps entry
+code 0005000f00000f010117020f030113
+sym first
+sym stepsFrom:
+block
+cm 1 0 5 0 . TypeSynthesis 0 6
+src -
+lines 0 11
+temps st2
+code 0605050004001c010106010f0202151f000801000f030017040f05011420000113
+int 2
+sym at:
+sym isAssignable:to:
+sym last
+block
+cm 1 0 8 0 . TypeSynthesis 0 7
+src -
+lines 0 11
+temps s1
+code 080300070004010f02010e040305000f04020d0e040108010004031c05010f04020d0f060113
+global Array
+int 2
+sym basicNew:
+int 1
+sym basicAt:put:
+sym at:
+sym add:
+end
+sym do:
+end
+sym do:
+end
+end
+method i
+cm 1 1 5 0 checks: TypeSynthesis 0 13
+src at 17671 17974
+lines 0 3 47 4
+temps aCandidate src
+code 040006000f01000f02000f030104040f030106010f01000f02000f030104050f0301050004060f07010f030109010d17080709170a0f0b020f0c001112
+str 73796e74686573697a65643a2078203c6172673a20237820747970653a20
+sym printString
+sym quotedLiteral
+sym ,
+str 3e203c72657475726e733a20
+str 3e205e
+str 78
+sym expressionFor:
+block
+cm 0 0 5 0 . TypeSynthesis 0 3
+src -
+lines 0 4
+temps
+code 070008010107010f020213
+global TypeChecker
+global Object
+sym checkMethod:in:
+end
+global Error
+block
+cm 1 0 4 0 . TypeSynthesis 0 2
+src -
+lines 0 4
+temps e
+code 050004000f010113
+array 1
+sym erreur
+sym return:
+end
+sym on:do:
+sym isEmpty
+end
+method i
+cm 1 0 5 0 passes: TypeSynthesis 0 6
+src at 18088 18402
+lines 0 2 2 4 8 5 10 6
+temps aCandidate
+code 060217000f01010d1702070317040f05021112
+block
+cm 1 1 5 0 . TypeSynthesis 0 6
+src -
+lines 0 3 12 4
+temps ex v
+code 1700070117020f030209010d050105000f04001a0506151d0001142100031b130113
+block
+cm 0 0 4 0 . TypeSynthesis 0 2
+src -
+lines 0 3
+temps
+code 0802000801000f00000f010113
+sym key
+sym valueFor:
+end
+global Error
+block
+cm 1 0 4 0 . TypeSynthesis 0 1
+src -
+lines 0 3
+temps e
+code 050005000f000113
+sym return:
+end
+sym on:do:
+sym value
+sym =
+end
+sym do:
+block
+cm 0 0 4 0 . TypeSynthesis 0 5
+src -
+lines 0 5
+temps
+code 070006000f010106040f020117030f040113
+global Arbitrary
+sym for:
+sym sample:
+block
+cm 1 0 5 0 . TypeSynthesis 0 2
+src -
+lines 0 5
+temps x
+code 060108020005000f00010f010113
+sym valueFor:
+sym includes:
+end
+sym allSatisfy:
+end
+global Error
+block
+cm 1 0 4 0 . TypeSynthesis 0 1
+src -
+lines 0 6
+temps e
+code 0500030f000113
+sym return:
+end
+sym on:do:
+end
+method i
+cm 0 1 4 0 candidates TypeSynthesis 0 8
+src at 18470 18772
+lines 0 3 9 4 17 5
+temps r
+code 000f000017010f020117030f040109000d050017050f06010f07001112
+sym typedCompositions
+block
+cm 1 0 4 0 . TypeSynthesis 0 2
+src -
+lines 0 3
+temps sels
+code 070005000f010113
+global TypeSynthesisCandidate
+sym selectors:
+end
+sym collect:
+block
+cm 1 0 4 0 . TypeSynthesis 0 2
+src -
+lines 0 4
+temps c
+code 0005000f00011512000005000f01011413000313
+sym checks:
+sym passes:
+end
+sym select:
+block
+cm 2 0 4 0 . TypeSynthesis 0 5
+src -
+lines 0 5
+temps a b
+code 05001c000005011c00001a010216340005001c000005011c00001a020615300005000f030005010f03001a0404143100031435000213
+sym size
+sym <
+sym =
+sym printString
+sym <=
+end
+sym asSortedCollection:
+sym asArray
+end
+endclass
 file 84-typesvaluesrefined.st 6006 948539419
 class define TypePredicateError Error 22 -
 endclass
@@ -66982,7 +68508,7 @@ sym ,
 end
 end
 endclass
-file 84-typesverify.st 111399 10746908
+file 84-typesverify.st 112557 673901885
 class define TypeProblem Object 25 -
 ivars line message method methodClass selector
 method i
@@ -69465,11 +70991,11 @@ sym select:
 sym +
 end
 method i
-cm 1 1 5 0 selectorsOfMember: TypeEnvironment 0 17
-src at 37642 38175
-lines 0 3 23 4 44 5 52 6 70 7 100 8 108 9 126 10 158 11
+cm 1 1 5 0 selectorsOfMember: TypeEnvironment 0 25
+src at 37642 38439
+lines 0 3 23 4 44 5 52 6 70 7 100 9 128 10 136 11 154 12 177 13 192 14 205 15
 temps m c
-code 050007000f01011515000007020f03011101141600010d05000f0400152a000007050f03011101142b00010d05000f0600156200070705000f08000f0900170a0f0b0209010d0501070c0f0101155c000005011c0d000f0301145d00011101146300010d05000f0e00159c00070705000f08000f0900170f0f0b0209010d0501070c0f01011591000005010f03011497000007100f03011101149d00010d011112
+code 050007000f01011515000007020f03011101141600010d05000f0400152a000007050f03011101142b00010d05000f0600156200070705000f08000f0900170a0f0b0209010d0501070c0f0101155c000005011c0d000f0301145d00011101146300010d05000f0e00157e0005000f0f0017100f11010f12001101147f00010d05000f130015cb00070705000f08000f090017140f0b0209010d0501070c0f010115af000005010f0301110114b000010d0005000f08000f150117160f17010d0007180f0301110114cc00010d011112
 global TyNil
 sym isKindOf:
 global UndefinedObject
@@ -69490,19 +71016,52 @@ end
 sym at:ifAbsent:
 global Behavior
 sym class
+sym isProtocol
+sym sigs
+block
+cm 1 0 3 0 . TypeEnvironment 0 1
+src -
+lines 0 9
+temps sg
+code 05000f000013
+sym selector
+end
+sym collect:
+sym asSet
 sym isRef
 block
 cm 0 0 3 0 . TypeEnvironment 0 0
 src -
-lines 0 9
+lines 0 11
 temps
 code 0113
 end
+sym protocolInfo:
+block
+cm 1 0 4 0 . TypeEnvironment 0 5
+src -
+lines 0 13
+temps info
+code 05000f00000f010017020f03010f04001b130113
+sym protocol
+sym sigs
+block
+cm 1 0 3 0 . TypeEnvironment 0 1
+src -
+lines 0 13
+temps sg
+code 05000f000013
+sym selector
+end
+sym collect:
+sym asSet
+end
+sym ifNotNil:
 global Object
 end
 method i
 cm 1 2 4 0 allSelectorsOf: TypeEnvironment 0 6
-src at 38178 38330
+src at 38442 38594
 lines 0 3 8 4 13 5 45 6
 temps aClass r c
 code 07000f010009010d050009020d05020f0200152b00050105020f03000f04010d05020f050009020d140d00010d05011112
@@ -69515,7 +71074,7 @@ sym superclass
 end
 method c
 cm 1 2 5 0 classNamed: TypeEnvironment 1 9
-src at 38410 38672
+src at 38674 38936
 lines 0 3 23 4 41 5
 temps aSelfType ref c
 code 050007000f010115120005000f0200141400050009010d070305010f04000f050017060f070209020d050007000f0101153b0005021c0800143d0005021112
@@ -69538,7 +71097,7 @@ sym class
 end
 method i
 cm 2 3 4 0 declaredIvarType:in: TypeEnvironment 0 16
-src at 38806 39296
+src at 39070 39560
 lines 0 3 10 4 24 5 32 6 57 7 65 8 74 9 90 10 120 11 151 12
 temps aName aClass info cur seen
 code 0005010f00000f01010d05010f00000f02000f030009030d07040f050009040d05030f0600153500050405030f07010f080014360003159500050405030f09010d0005030f0a0109020d05020f0b00155800011101145900010d05020f0c0005000f0d0115760005020f0c0005001c0e011101147700010d05020f0f000f0b0015870001148f0005020f0f000f020009030d142000010d011112
@@ -69561,7 +71120,7 @@ sym superRef
 end
 method i
 cm 1 5 4 0 inferredIvarTypesOf: TypeEnvironment 0 12
-src at 39528 40107
+src at 39792 40371
 lines 0 3 8 4 13 5 21 6 26 8 32 9 45 10 53 11 61 12 73 13 81 14
 temps aClass writes names r c w
 code 07000f010009010d050009040d05040f0200152b0005040f030017040f05010d05040f060009040d140d00010d05000f070009020d07000f010009030d07080f0100000f090109050d0501170a0f0b010d05031112
@@ -69618,10 +71177,10 @@ end
 sym keysAndValuesDo:
 end
 endclass
-class extend TypeEnvironment - 774 -
+class extend TypeEnvironment - 778 -
 method i
 cm 2 5 6 0 declaredSigFor:onClass: TypeEnvironment 0 16
-src at 40244 40792
+src at 40508 41056
 lines 0 3 5 4 13 5 41 6 52 7 64 8 80 9 97 10 108 11 133 12 167 13
 temps aSymbol ref cur seen info s b
 code 050109020d07000f010009030d05020f0200152500050305020f03000f04010f05001426000315a500050305020f03000f06010d0005020f03000f070109040d05040f0800154e00011101144f00010d0005040f090005020f0a000f0b0209060d05040500030f0c0209050d05050f080015780001148400000505050605010f0d0311010d05040f0e000f080015940001149f000005040f0e0005060f0f0209020d140d00010d011112
@@ -69643,10 +71202,10 @@ sym superRef
 sym subst:with:
 end
 endclass
-class extend TyClassInfo - 792 -
+class extend TyClassInfo - 796 -
 method i
 cm 0 1 5 0 copyInfo TyClassInfo 0 12
-src at 40819 41130
+src at 41083 41394
 lines 0 3 10 4 41 5 49 6 57 7
 temps c
 code 070006000f010109000d05000e06010f02010d0e000f03000f04010d0e06060f05010d06080f06010d060317070f08010d0409170a0f0b010d05001112
@@ -69691,18 +71250,18 @@ end
 sym do:
 end
 endclass
-class define TypeChecker Object 803 -
+class define TypeChecker Object 807 -
 ivars env ctx selfType className meta returnType problems bindings facts assigned methodName returns received receivedMemo spans decls liveValues liveGlobals strict strictIvars exactNext quiet
 cvar Enabled
 cm 0 0 3 0 doit UndefinedObject 0 0
 src -
-lines 0 806
+lines 0 810
 temps
 code 0211
 end
 method c
 cm 2 0 6 0 checkMethod:in: TypeChecker 1 3
-src at 41573 41676
+src at 41837 41940
 lines 0 1
 temps aString aClass
 code 000500050107000f01000f02031112
@@ -69712,7 +71271,7 @@ sym checkMethod:in:env:
 end
 method c
 cm 3 2 6 0 checkMethod:in:env: TypeChecker 1 17
-src at 41700 42125
+src at 41964 42389
 lines 0 3 11 4 15 5 27 6 58 7
 temps aString aClass anEnv m err
 code 050205010f00000f01010d0109040d1702070317040f050209030d05040f060015270001143900070704080f09010e040805040f0a020d11010d000f0b000e05020f0c010d050305010f00000f0d000f0e0005010f0f000f10031112
@@ -69757,7 +71316,7 @@ sym checkMethodNode:className:meta:
 end
 method c
 cm 3 1 6 0 inferResultOf:in:env: TypeChecker 1 14
-src at 42280 42569
+src at 42544 42833
 lines 0 3 12 4 32 5
 temps aString aClass anEnv m
 code 1700070117020f030209030d05030f0400151e0007050f06001101141f00010d000f07000e05020f08010d050305010f09000f0a000f0b0005010f0c000f0d031112
@@ -69793,7 +71352,7 @@ sym inferResultOfNode:className:meta:
 end
 method c
 cm 1 0 5 0 checkClass: TypeChecker 1 3
-src at 42689 42766
+src at 42953 43030
 lines 0 1
 temps aClass
 code 00050007000f01000f02021112
@@ -69803,7 +71362,7 @@ sym checkClass:env:
 end
 method c
 cm 2 1 6 0 checkClass:env: TypeChecker 1 12
-src at 42790 43430
+src at 43054 43694
 lines 0 3 8 4 16 5 44 11 50 12
 temps aClass anEnv r
 code 07000f010009020d050105000f02010d070304040f05010e040605000f07020d0e040405001c08000f07020d17090f0a010d05020f0b001112
@@ -69859,7 +71418,7 @@ sym asArray
 end
 method c
 cm 4 3 9 0 checkCompiled:selector:in:env: TypeChecker 1 13
-src at 43696 44298
+src at 43960 44562
 lines 0 3 28 4 42 5 59 7 65 8 73 9 83 10 111 11
 temps aMethod sel side anEnv r serial rec
 code 05030f0000150c0001141b000005000f0100050205030f020311010d05030501050205000f030309040d05040f040015360001143a00050411010d05030f05000d05030f060009050d050317070f080109060d0503050604091c0a010501050205000506040b1c0a0105050f0c060d050604091c0a011112
@@ -69887,7 +71446,7 @@ sym cacheProblems:of:in:method:deps:serial:
 end
 method c
 cm 1 0 5 0 checkSource: TypeChecker 1 3
-src at 44493 44574
+src at 44757 44838
 lines 0 1
 temps aString
 code 00050007000f01000f02021112
@@ -69897,7 +71456,7 @@ sym checkSource:env:
 end
 method c
 cm 2 4 6 0 checkSource:env: TypeChecker 1 17
-src at 44598 45581
+src at 44862 45845
 lines 0 3 4 4 16 5 47 6 55 7 63 8 74 9 79 16 85 17
 temps aString baseEnv prog env r err
 code 0109050d1700070117020f030209020d05050f0400151c0001142e00070504060f07010e040605050f08020d11010d05010f090009030d070a0f0b0009040d05020f0c00170d0f0e010d05020f0c00170f0f0e010d05040f10001112
@@ -70009,7 +71568,7 @@ sym asArray
 end
 method c
 cm 1 0 4 0 mayHaveTypes: TypeChecker 1 3
-src at 45734 45894
+src at 45998 46158
 lines 0 2
 temps aString
 code 040017010f02011112
@@ -70035,7 +71594,7 @@ sym anySatisfy:
 end
 method c
 cm 1 2 6 0 partsOf: TypeChecker 1 12
-src at 46012 46273
+src at 46276 46537
 lines 0 3 8 4 27 5 58 6
 temps aPragma d kws
 code 07000f010009010d070205000f03000404010f05030f060009020d05021c070005000f08001c07001a09061538000502170a0f0b01143900010d05011112
@@ -70063,7 +71622,7 @@ sym doWithIndex:
 end
 method c
 cm 1 4 8 0 sigOf: TypeChecker 1 15
-src at 46386 47520
+src at 46650 47784
 lines 0 3 18 4 22 5 26 6 31 7 36 17 42 18 55 19
 temps aMethodNode args result named any
 code 040005000f01000f020117030f040109010d0109020d0309040d040509030d05000f060017070f08010d0504153300011436000111010d0709050305000f0a000501170b0f04010502170c0f0d010f0e041112
@@ -70158,7 +71717,7 @@ sym params:selector:args:result:
 end
 method c
 cm 4 1 6 0 declareFrom:in:meta:env: TypeChecker 1 3
-src at 47544 47722
+src at 47808 47986
 lines 0 3 9 4
 temps aMethodNode aName aBoolean anEnv s
 code 0005000f000109040d05040f01001515000114200005030504050105020f02030d12
@@ -70168,7 +71727,7 @@ sym declareSig:in:meta:
 end
 method c
 cm 3 0 4 0 declareClassPragmas:in:env: TypeChecker 1 2
-src at 47843 48472
+src at 48107 48736
 lines 0 2 2 7
 temps pragmas aName anEnv
 code 050017000f01010d12
@@ -70207,7 +71766,7 @@ sym do:
 end
 method c
 cm 2 1 6 0 declareClassNode:env: TypeChecker 1 16
-src at 48496 49646
+src at 48760 49910
 lines 0 3 16 4 64 5 84 7 89 9 95 10 100 15
 temps aClassNode anEnv info
 code 050105000f00000f01000f020109020d05000f030015230005000f04000f050014240003153e000502070605000f04000f010004070f08020f0901143f00010d0005000f0a0005000f00000f010005010f0b030d05000f0c00170d0f0e010d05000f0c00170f0f0e010d12
@@ -70283,7 +71842,7 @@ end
 end
 method i
 cm 1 0 3 0 setEnv: TypeChecker 0 3
-src at 49650 49803
+src at 49914 50067
 lines 0 1
 temps anEnv
 code 05000a000d07000f01000a060d07020f01000a070d07020f01000a080d07000f01000a090d12
@@ -70293,7 +71852,7 @@ global Dictionary
 end
 method i
 cm 0 0 3 0 problems TypeChecker 0 1
-src at 49806 49836
+src at 50070 50100
 lines 0 1
 temps
 code 06060f00001112
@@ -70301,7 +71860,7 @@ sym asArray
 end
 method i
 cm 2 0 6 0 problem:at: TypeChecker 0 6
-src at 49839 49968
+src at 50103 50232
 lines 0 1
 temps aString aNode
 code 0606070005010f0100151100040214160005010f030005000f04020f05010d12
@@ -70314,7 +71873,7 @@ sym add:
 end
 method i
 cm 2 2 7 0 parseType:at: TypeChecker 0 17
-src at 50063 50608
+src at 50327 50872
 lines 0 3 29 4 41 5 61 6 73 7 114 8
 temps aString aNode t unknown
 code 05000f0000150c0001141c0000040105010f02020d07030f040011010d1705070617070f080209020d05020f0900153b0007030f04001101143c00010d0600050206010f0a0209030d05030f0b001555000114710000040c0503040d170e0f0f020f100105010f02020d07030f040011010d05021112
@@ -70365,7 +71924,7 @@ sym ,
 end
 method i
 cm 2 2 6 0 setClass:meta: TypeChecker 0 16
-src at 50665 51253
+src at 50929 51517
 lines 0 3 10 4 20 5 41 6 58 7 77 8 89 9 101 10 121 11
 temps aName aBoolean info params
 code 05000a030d05010a040d060005000f000109020d05020f0100152100040214260005020f030009030d07040500050317050f06010f07020a020d0604154b00070806020f09010a02144c00010d070a060205030f0b020a010d05020f0100156500011478000604156e000114780005020f0c00170d0f0e010d0005020f0f010d12
@@ -70408,7 +71967,7 @@ sym declareInheritedIvars:
 end
 method i
 cm 1 3 4 0 declareInheritedIvars: TypeChecker 0 13
-src at 51256 51784
+src at 51520 52048
 lines 0 3 13 4 33 5 41 6 69 7 80 8 93 9 101 10 107 12 118 13
 temps info cur seen i
 code 0604150b00001101140c00010d05000f000015190001141e0005000f010009010d07020f030009020d05010f0400154100050205010f05000f06010f070014420003158100050205010f05000f08010d060005010f05000f090109030d05030f0000156b00010901147d0005030f0a00170b0f0c010d05030f010009010d142900010d12
@@ -70439,7 +71998,7 @@ sym keysAndValuesDo:
 end
 method i
 cm 3 2 7 0 checkMethodNode:className:meta: TypeChecker 0 68
-src at 51787 54565
+src at 52051 54829
 lines 0 3 9 4 21 6 58 9 66 10 76 11 103 12 153 13 192 14 204 15 223 16 239 18 284 19 289 21 295 22 307 25 329 26 349 27 384 30 420 31 427 32 442 33 452 34 497 35 515 36 571 37
 temps m aName aBoolean sig info
 code 00050105020f00020d1701070217030f040209030d05030f050015250005030f060014260003153800060105030f07000f08010a01143900010d05030f090015ed00060005010f0a0109040d05040f090015580001146400050405000f0b0005020f0c0209030d05030f0500157a0005040f07000f0d00147b000315970006000503060005040f0700040e0f0f02010f10030903149800010d05030f050015a90005030f060014aa000315be000600050307110f12000f1302090314bf00010d0714050104150f16020a020d050215dd00071706020f18010a0214de00010d07190602041a0f1b020a0114ee00010d05030f090015fb0001141b0105030f1c00071d041e0f1f010e041e05030f20000f21020d0f220117230f24010d05000f250017260f27010d0005000f280004290f2a020d060b0f0900154501060005010f2b01144601030a120d0612155b01000500050305020f2c03145c01010d05030f090016700105030f20000f2d001471010215780101147d0105030f20000a050d05000f2e000f2f0015980105000f2e0004301a31071499010315a201010a0514a301010d0005000f32010d0005000f330005000f34000f35020d0005000f36000f37010d06050f050015ed0105000f36000f380016e9010005000f36000f39000f3a010f3b0014ea010214ee010315390200073c0f3d0006050f3e021503020114360200043f06020f40000f220104410f220106050f40000f220105000f36000f3800152b02050014330205000f36000f39000f4202143a02010d000f43001112
@@ -70579,7 +72138,7 @@ sym problems
 end
 method i
 cm 3 1 6 0 inferResultOfNode:className:meta: TypeChecker 0 14
-src at 54699 55043
+src at 54963 55307
 lines 0 3 8 4 19 5 67 6 80 7
 temps m aName aBoolean t
 code 07000f01000a0b0d000500050105020f02030d05000f03000f04001630000005000f03000f05000f06010f070014310002154100060b07080f09000f0a01144200010d0708060b0f0b000f0c0109030d0005030f0d011112
@@ -70600,7 +72159,7 @@ sym widen:
 end
 method i
 cm 2 0 5 0 checkSequence:className: TypeChecker 0 7
-src at 55046 55272
+src at 55310 55536
 lines 0 2 8 3 23 4 33 5
 temps aSequence aName
 code 000501030f00020d0005000f010005000f02000f03020d0005000f04000f05010d000f06001112
@@ -70614,7 +72173,7 @@ sym problems
 end
 method i
 cm 2 0 5 0 declareTemps:pragmas: TypeChecker 0 5
-src at 55348 56059
+src at 55612 56323
 lines 0 2 8 3 10 11 16 12
 temps temps pragmas
 code 050017000f01010d050117020f01010d00050004030f04020d12
@@ -70680,7 +72239,7 @@ sym noteDeclarations:kind:
 end
 method i
 cm 2 0 6 0 assignable:to: TypeChecker 0 1
-src at 56099 56157
+src at 56363 56421
 lines 0 1
 temps a b
 code 06000500050106010f00031112
@@ -70688,7 +72247,7 @@ sym isAssignable:to:in:
 end
 method i
 cm 1 0 5 0 widen: TypeChecker 0 17
-src at 56225 56540
+src at 56489 56804
 lines 0 2 20 3 28 4 55 5 103 6 133 7
 temps t
 code 05000f000015120005000f01001101141300010d05000f020015650005000f030004041a0506153500070604070f08011101143600010d05000f030004091a050616510005000f0300040a1a0506145200021561000706040b0f0801110114620001146600010d05000f0c00158300070605000f0d00170e0f0f010f10011101148400010d05001112
@@ -70719,7 +72278,7 @@ sym union:
 end
 method i
 cm 1 1 4 0 typeOfStatements: TypeChecker 0 4
-src at 56665 56821
+src at 56929 57085
 lines 0 3 8 4 10 6 16 7
 temps statements t
 code 07000f010009010d050017020f03010d05011112
@@ -70738,7 +72297,7 @@ sym do:
 end
 method i
 cm 1 3 4 0 narrowAfter: TypeChecker 0 17
-src at 56824 57242
+src at 57088 57506
 lines 0 3 16 4 24 5 42 6 83 7 95 8 125 9
 temps s sel cond fx
 code 05000f0000150c0001140f000011010d05000f010009010d040205010f0301152600011429000011010d05000f04000f05000f06001547000005000f04000f05000f070114480003154f00011452000011010d0005000f08000f090109020d0501040a1a0b091573000502040c1c0d01147a000502040e1c0d0109030d0503170f0f10010d12
@@ -70771,7 +72330,7 @@ sym keysAndValuesDo:
 end
 method i
 cm 1 0 4 0 alwaysExits: TypeChecker 0 4
-src at 57332 57454
+src at 57596 57718
 lines 0 2 19 3
 temps aBlock
 code 05000f00000f0100151100031101141200010d0005000f00000f02000f03011112
@@ -70782,7 +72341,7 @@ sym statementExits:
 end
 method i
 cm 1 0 4 0 statementExits: TypeChecker 0 9
-src at 57563 57965
+src at 57827 58229
 lines 0 2 16 3 32 4 53 5 66 6 83 7
 temps s
 code 05000f0000150e00021101140f00010d05000f0100151c0001141f000311010d040205000f03000f0401153300021101143400010d040505000f03000f040115510005000f060017070f08011101145200010d031112
@@ -70815,7 +72374,7 @@ sym allSatisfy:
 end
 method i
 cm 1 1 5 0 typeOf: TypeChecker 0 3
-src at 58081 58200
+src at 58345 58464
 lines 0 3 9 4 30 5
 temps node t
 code 0005000f000109010d060e0f010015150001141d0000050005010f02020d05011112
@@ -70825,7 +72384,7 @@ sym note:type:
 end
 method i
 cm 1 0 11 0 typeOfNode: TypeChecker 0 31
-src at 58203 58855
+src at 58467 59119
 lines 0 2 21 3 42 4 63 5 84 6 108 7 163 8 185 9 206 10 227 11
 temps node
 code 05000f00001513000005000f01011101141400010d05000f02001528000005000f03011101142900010d05000f0400153d000005000f05011101143e00010d05000f06001552000005000f07011101145300010d05000f0800156a000005000f09000f0a011101146b00010d05000f0b0015a100070c040d070e040f0f10010e040f00070c05000f110017120f13010f14010f15010f16020d0f1702110114a200010d05000f180015b700000500010f1902110114b800010d05000f1a0015cc000005000f1b01110114cd00010d05000f1c0015e1000005000f1d01110114e200010d070c0f1e001112
@@ -70870,7 +72429,7 @@ sym any
 end
 method i
 cm 1 0 4 0 typeOfLiteral: TypeChecker 0 17
-src at 58858 59237
+src at 59122 59501
 lines 0 2 20 3 42 4 64 5 86 6 108 7 144 8
 temps v
 code 05000f000015120007010f02001101141300010d05000f0300152800070104040f05011101142900010d05000f0600153e00070104070f05011101143f00010d05000f0800155400070104090f05011101145500010d05000f0a00156a000701040b0f05011101146b00010d0500021a0c09167e000500031a0c09147f0002158e000701040d0f05011101148f00010d070105001c0e000f0f000f10000f05011112
@@ -70894,7 +72453,7 @@ sym asString
 end
 method i
 cm 1 2 9 0 typeOfLiteralArray: TypeChecker 0 26
-src at 59240 59867
+src at 59504 60131
 lines 0 3 22 4 66 5 71 6 79 7 89 9 133 10
 temps node ts u
 code 05000f0000151400070104020f03011101141500010d05000f04000f050015400007010406070704080f09010e040807010f0a000f0b020d0f0c021101144100010d05000f0400170d0f0e0109010d070105010f0f0109020d05020f1000156e0005011c110004121a1304146f00031583000714050117150f0e010f16011101148400010d07010417070704080f09010e040805020f180015a000050214a6000005020f19010f0b020d0f0c021112
@@ -70945,7 +72504,7 @@ sym widen:
 end
 method i
 cm 1 3 6 0 typeOfVariable: TypeChecker 0 50
-src at 59870 61601
+src at 60134 61865
 lines 0 3 8 4 30 5 52 6 74 7 112 8 134 9 164 10 179 11 226 12 262 13 278 14 293 15 338 16 379 17 435 18 459 20 506 21 569 23 624 24 636 25
 temps node n b g
 code 05000f000009010d050104011a0209151c0007030f04001101141d00010d050104051a020915320007030f04001101143300010d050104061a020915480007030f07001101144900010d050104081a0209165e00050104091a0209145f0002156e000703040a0f0b011101146f00010d0501040c1a020915840007030f0d001101148500010d060805010f0e000f0f0115a200060805010f0e001c1001110114a300010d060705010f0e0017110f120209020d05020f130015d1000612021a020915cd000005010f140114ce000314d2000315e00000050105000f150214e100010d05020f130015020106000f16000f170015fe000005010f140114ff0003140301031514010005010f180117190f1a01141501010d06000f1b000f130015250101147a0105020f1700153a0105020f1c00041d1a0209143b010315500106000f1b00041d05020f1e000f1f02145101010d05020f13001563010005010f14011464010315790106000f1b00041d07030f0d000f1f02147a01010d05020f13001587010114b20105020f1c0004201a0209159f0105020f21000f130014a0010315ab0107030f0d0014b00105020f1e0011010d050104221a020915c901070304230f0b01110114ca01010d06100f170015e001061005010f0e000f0f0114e1010315f8010703061005010f0e001c10010f2401110114f901010d0611021a0209151f0205010f25000f2600151b02072705010f28000f0f01141c0203142002031537020703072705010f28001c10010f24011101143802010d05010f25000f2900155402060005010f0e000f2a010f170014550203156e02072b072c05010f0e00042d0f2e020f2f011101146f02010d0005010f300117310f1a010d07030f0d001112
@@ -71024,7 +72583,7 @@ end
 end
 method i
 cm 3 2 5 0 checkStrict:sig:meta: TypeChecker 0 10
-src at 61778 62196
+src at 62042 62460
 lines 0 3 8 4 19 5 26 6 53 7
 temps m sig aBoolean c r
 code 05010f000015580005000f010017020f03010d000f040009030d05030f000015260001143200060005000f050005030f060209040d05040f000016450005040f07001446000215540000040805000f090214550001145900010d12
@@ -71052,7 +72611,7 @@ sym problem:at:
 end
 method i
 cm 2 0 5 0 strictIvar:at: TypeChecker 0 11
-src at 62199 62513
+src at 62463 62777
 lines 0 2 17 3 37 4 58 5 69 6
 temps n node
 code 0612021a0009150d00011410000011010d06130f010015230007020f03000a13142400010d061305000f04000f0501153800001101143900010d061305000f04000f06010d00040705000f04000f080104090f080105010f0a020d12
@@ -71070,7 +72629,7 @@ sym problem:at:
 end
 method i
 cm 1 0 4 0 isUntypedIvar: TypeChecker 0 3
-src at 62635 62695
+src at 62899 62959
 lines 0 1
 temps n
 code 000f000005000f01000f02011112
@@ -71080,7 +72639,7 @@ sym includes:
 end
 method i
 cm 0 1 4 0 liveClass TypeChecker 0 4
-src at 62740 62918
+src at 63004 63182
 lines 0 3 16 4 26 5 42 6
 temps c
 code 06030f0000150e00011101140f00010d060006030f010109000d05000f0000152800011101142900010d0604021a0209153b0005001c0300143d0005001112
@@ -71091,7 +72650,7 @@ sym class
 end
 method i
 cm 2 1 6 0 factArgType:of: TypeChecker 0 5
-src at 63014 63197
+src at 63278 63461
 lines 0 3 19 4 26 5 42 6
 temps i m c
 code 06000f00000f0100151100011101141200010d000f020009020d05020f0100152800011101142900010d0600050005010f030005020f04031112
@@ -71103,7 +72662,7 @@ sym factArgType:selector:class:
 end
 method i
 cm 1 1 5 0 factIvarType: TypeChecker 0 5
-src at 63200 63367
+src at 63464 63631
 lines 0 3 19 4 26 5 42 6
 temps n c
 code 06000f00000f0100151100011101141200010d000f020009010d05010f0100152800011101142900010d060005000f030005010f04021112
@@ -71115,7 +72674,7 @@ sym factIvarType:class:
 end
 method i
 cm 1 2 5 0 componentRefType: TypeChecker 0 20
-src at 63591 64112
+src at 63855 64376
 lines 0 3 29 4 44 5 62 6 114 7 144 8 157 9
 temps n c comp
 code 06030f00001611000604021a010914120002151b00011101141c00010d070206030f030017040f050209010d050107060f0701153a0001143d000111010d050004081a0109155e00050104090f0a01155a0005010f0900145b0003145f0003157000070b0603040c0f0d021101147100010d0501040e0f0a0115840005010f0e0014850003158c0001148f000111010d05010f0f0005000f100109020d05020f000015a9000114b800070b05020f11000f120004130f0d021112
@@ -71148,7 +72707,7 @@ array 0
 end
 method i
 cm 1 1 5 0 typeOfReturn: TypeChecker 0 16
-src at 64115 64593
+src at 64379 64857
 lines 0 3 34 5 54 6 80 7 119 8
 temps node t
 code 06050f00001514000005000f01000f0201141f000005000f010006050f030209010d060b0f0000152e0001143500060b05010f04010d06050f0500154c0000050106050f06020f0700144d000315750000040805010f09000f0a01040b0f0a0106050f09000f0a01040c0f0a0105000f0d02147600010d070e0f0f001112
@@ -71171,7 +72730,7 @@ sym never
 end
 method i
 cm 1 3 9 0 typeOfAssignment: TypeChecker 0 46
-src at 64596 66767
+src at 64860 67031
 lines 0 3 14 4 26 7 83 8 135 9 143 10 167 12 175 13 210 14 229 15 242 21 270 22 282 25 299 26 323 27 386 28 402 30 416 31 437 33 480 34 490 35
 temps node name b t
 code 05000f00000f01000f020009010d0607050117030f040209020d05000f05000f0600153e0005020f0700153a0005020f080004091a0a09143b0003143f000315510006080501070b0f0c001c0d02145200010d05020f070015660005020f0e000f070014670003157b000005000f050005020f0e000f0f021484000005000f05000f100109030d060905010f11010d060e0f1200159b000114a6000005000f000005030f13020d05020f120015e3000612021a0a0915c1000005010f140114c2000315d00000050105000f150214d100010d0608050117160f17020d0503110114e400010d05020f080004091a0a0915920106000f18000f120015010101140d0106000f1800041905030f13020d05030f1a00151a0101148f0105030f1b0015290106020903142a01010d0612021a0a09154101000502050305000f1c03144201010d050205020f0e000f12001559010005030f1d01147e01070b071e041f0f20010e042105020f0e000f22020d0e041f0005030f1d010f22020d0f23010f24010d060805010005030f1d011c0d0214e90100050305020f0e000f250215b501060805010005020f0e0005030f26021c0d0214e90100050104270f280105030f29000f2801042a0f280105020f0e000f29000f2801042b0f280105000f2c020d06080501172d0f17020d05031112
@@ -71242,7 +72801,7 @@ end
 end
 method i
 cm 3 2 5 0 checkFixed:with:at: TypeChecker 0 19
-src at 66770 67269
+src at 67034 67533
 lines 0 3 28 4 37 5 45 6 61 7 91 8 109 9 149 10
 temps b t node w nonNil
 code 05010f000016100005010f010014110002151a00001101141b00010d0005010f020109030d05030f030009040d05040f0400153b00001101143c00010d05000f05000f06001559000500050405020f07000f08021101145a00010d00050405000f05000f0902156d000114aa000005000f0a00040b0f0c0105030f0d000f0c01040e0f0c0105000f05000f0d000f0c01040f0f0c0105000f10000f0d000f0c0104110f0c0105020f12020d12
@@ -71268,7 +72827,7 @@ sym problem:at:
 end
 method i
 cm 2 1 4 0 narrow:to: TypeChecker 0 9
-src at 67476 67777
+src at 67740 68041
 lines 0 3 29 4 46 5 59 6
 temps declared t keep
 code 05010f000016100005010f010014110002151b0005001101141c00010d05000f020015290001142d00050011010d05000f030017040f050109020d05020f06001548000500144f00070705020f08011112
@@ -71300,7 +72859,7 @@ sym union:
 end
 method i
 cm 2 0 5 0 typeOf:expected: TypeChecker 0 5
-src at 67882 68054
+src at 68146 68318
 lines 0 2 47 3
 temps node aType
 code 05000f0000151c0005010f010015180005010f020014190003141d0003152d0000050005010f03021101142e00010d0005000f04011112
@@ -71312,7 +72871,7 @@ sym typeOf:
 end
 method i
 cm 2 4 5 0 typeOfBlock:expected: TypeChecker 0 44
-src at 68160 70363
+src at 68424 70627
 lines 0 3 7 4 20 5 63 6 91 7 149 8 153 9 161 19 167 20 178 21 190 22 208 23 220 24 232 25 282 26 287 27 328 28 370 29 377 30
 temps node aType argTypes saved r declaredResult
 code 000f000009030d05000f010017020f030109020d05010f0400152c0005010f050005000f05001a0606142d0003153d0005010f07000f08000902143e00010d05010f040015570005010f050005000f05001a09071458000315930000040a05000f05000f0b000f0c01040d0f0c0105010f05000f0b000f0c01040e0f0c0105010f0b000f0c01040f0f0c0105000f1002149400010d0109050d05000f11000f120017130f14010d05000f010017150f16010d0005000f170004180f19020d0005000f1a0005000f11000f12000f1b020d0005000f1c000f1d0109040d05050f1e0015e80001141e0100050405050f1f0215f7000114190100042005040f0b000f0c0104210f0c0105050f0b000f0c0104220f0c0105000f10020d050509040d05010f040015440105010f230015400100050405010f24000f1f020f2500144101031445010315700100042605040f0b000f0c0104270f0c0105010f24000f0b000f0c0104280f0c0105000f1002147101010d0005030f29010d072a050205040f2b021112
@@ -71429,7 +72988,7 @@ sym args:result:
 end
 method i
 cm 1 1 5 0 copyOf: TypeChecker 0 9
-src at 70539 70673
+src at 70803 70937
 lines 0 1
 temps aDictionary d
 code 070005001c010004021a030804041a05000f060109010d050017070f08010d05011112
@@ -71452,7 +73011,7 @@ sym keysAndValuesDo:
 end
 method i
 cm 0 0 7 0 saveScope TypeChecker 0 8
-src at 70676 70749
+src at 70940 71013
 lines 0 1
 temps
 code 070004010f02010e04030006070f04010f05020d0e04060006080f04010f05020d0e040106091c07000f05020d1112
@@ -71467,7 +73026,7 @@ sym size
 end
 method i
 cm 1 0 5 0 restoreScope: TypeChecker 0 1
-src at 70914 70976
+src at 71178 71240
 lines 0 1
 temps saved
 code 000500030f00021112
@@ -71475,7 +73034,7 @@ sym restoreScope:exact:
 end
 method i
 cm 2 4 5 0 restoreScope:exact: TypeChecker 0 14
-src at 71168 72214
+src at 71432 72478
 lines 0 3 28 4 33 5 38 6 48 7 58 10 63 11 71 12 73 13 79 14 87 15 89 20
 temps saved exact inner innerFacts innerBindings before
 code 0609050004001c010104021a030006091c04000f05020f060009020d060809030d060709040d050004021c01010a070d050004071c01010a080d050115550007080f09000a080d0503170a0f0b010d001101145600010d0502170c0f0d010d12
@@ -71547,7 +73106,7 @@ sym do:
 end
 method i
 cm 2 3 7 0 typeOfInlined:facts: TypeChecker 0 16
-src at 72305 72789
+src at 72569 73053
 lines 0 3 9 4 13 5 44 6 51 7 59 8 77 9 89 10 98 11
 temps node someFacts saved r exact
 code 0614021a000909040d030a140d05000f010015190001142b000004020005000f0301040405000f050411010d000f060009020d050117070f08010d0005000f090005000f0a000f0b000f0c020d0005000f0d000f0e0109030d00050205040f0f020d05031112
@@ -71577,7 +73136,7 @@ sym restoreScope:exact:
 end
 method i
 cm 2 3 5 0 branches:do: TypeChecker 0 12
-src at 73131 73861
+src at 73395 74125
 lines 0 3 9 4 17 5 25 6 27 11 33 12 41 13 48 15 56 16 68 20 74 21
 temps args aBlock start ends ts
 code 0006080f000109020d07010f020009030d07010f020009040d050017030f04010d05030f050015300005020a0814490005030f06000a080d0503040705031c08000f0902170a0f0b010d05041112
@@ -71633,7 +73192,7 @@ sym do:
 end
 method i
 cm 1 2 4 0 typeOfCascade: TypeChecker 0 5
-src at 73864 74060
+src at 74128 74324
 lines 0 3 12 4 17 5 28 6
 temps node r t
 code 0005000f00000f010109010d050109020d05000f020017030f04010d05021112
@@ -71653,11 +73212,11 @@ end
 sym do:
 end
 method i
-cm 1 4 7 0 typeOfMessage: TypeChecker 0 38
-src at 74079 75654
-lines 0 3 8 6 21 7 44 8 67 9 105 10 146 11 173 12 228 13 249 14 261 15 279 16 309 18 344 19 361 20 382 21 423 22
+cm 1 4 7 0 typeOfMessage: TypeChecker 0 40
+src at 74343 75965
+lines 0 3 8 6 21 7 44 8 67 9 105 10 146 11 173 12 228 13 249 14 261 15 279 16 309 17 320 19 355 20 372 21 393 22 434 23
 temps node sel r t b
-code 05000f000009010d040105010f02000f030115ab00040405010f0301152a000005000f05011101142b00010d040605010f03011541000005000f07011101144200010d040805010f030115670005000f09000f0a001563000005000f0b01110114640001146800010d040c05010f030115900005000f0d000f0e000f0a00158c000005000f0f011101148d0001149100010d041005010f030115a7000005000f1101110114a8000114ac00010d050104121a130916c100050104141a130914c2000215d30005000f0d000f02000f150014d4000315e2000005000f1601110114e300010d05000f170015f7000005000f1801110114f800010d0005000f09000f190109020d000501050205000f0d0005000f1a0409030d05020f1b00153301000502050105000f0d00171c0f1d040903143401010d05020f1e0015540105030f1e0015500105000f09000f1f001451010314550103157c0100050105000f09000f20000f210209040d05040f22001575010114790105040903147d01010d06000f23000f2200158d010114a60106000f2300040905020f24020d06000f2300042505030f24020d05031112
+code 05000f000009010d040105010f02000f030115ab00040405010f0301152a000005000f05011101142b00010d040605010f03011541000005000f07011101144200010d040805010f030115670005000f09000f0a001563000005000f0b01110114640001146800010d040c05010f030115900005000f0d000f0e000f0a00158c000005000f0f011101148d0001149100010d041005010f030115a7000005000f1101110114a8000114ac00010d050104121a130916c100050104141a130914c2000215d30005000f0d000f02000f150014d4000315e2000005000f1601110114e300010d05000f170015f7000005000f1801110114f800010d0005000f09000f190109020d000501050205000f0d0005000f1a0409030d05020f1b00153301000502050105000f0d00171c0f1d040903143401010d000500171e0f1f0209030d05020f2000155f0105030f2000155b0105000f09000f2100145c01031460010315870100050105000f09000f22000f230209040d05040f24001580010114840105040903148801010d06000f25000f24001598010114b10106000f2500040905020f26020d06000f2500042705030f26020d05031112
 sym selector
 str 69616f7774
 sym first
@@ -71710,6 +73269,14 @@ temps
 code 08010313
 end
 sym tupleElementOf:send:args:ifNone:
+block
+cm 0 0 3 0 . TypeChecker 0 0
+src -
+lines 0 17
+temps
+code 08010313
+end
+sym decodedTypeOf:ifNone:
 sym isAny
 sym isVariable
 sym name
@@ -71720,8 +73287,59 @@ sym note:type:
 sym send
 end
 method i
+cm 2 3 8 0 decodedTypeOf:ifNone: TypeChecker 0 25
+src at 76222 76812
+lines 0 3 25 4 33 5 103 6 114 7 134 8 146 9 166 10 209 11
+temps node aBlock rcv lit t
+code 040005000f01000f02011511000114180005010f030011010d05000f040009020d05020f050015570005020f010004061a070915530005020f04000f0800154f0005020f04000f09000f0a00145000031454000314580003155f000114660005010f030011010d05020f04000f030009030d05030f0b00157e000114850005010f030011010d170c070d170e0f0f0209040d05040f100015a40005010f0300110114a500010d05000f010004111a070915cf0007120413071404150f16010e041505040f17020d0f1802110114d000010d05041112
+array 4
+sym decode:
+sym fromJson:
+sym fromCsv:
+sym fromWire:
+sym selector
+sym includes:
+sym value
+sym receiver
+sym isMessage
+sym asType
+sym ==
+sym isLiteral
+sym isLiteralArray
+sym not
+sym isString
+block
+cm 0 0 4 0 . TypeChecker 0 2
+src -
+lines 0 8
+temps
+code 07000801030f010113
+global TypeParser
+sym parse:
+end
+global Error
+block
+cm 1 0 4 0 . TypeChecker 0 1
+src -
+lines 0 8
+temps e
+code 0500010f000113
+sym return:
+end
+sym on:do:
+sym isNil
+sym fromCsv:
+global TyRef
+str 4172726179
+global Array
+int 1
+sym basicNew:
+sym basicAt:put:
+sym name:args:
+end
+method i
 cm 1 6 10 0 typeOfMatch: TypeChecker 0 42
-src at 75933 77388
+src at 77091 78546
 lines 0 3 12 4 20 5 28 6 32 7 43 14 49 15 65 17 76 18 86 19 142 20 160 22 195 23 208 24 220 25 264 26
 temps node r results branchTypes all o missing
 code 0005000f00000f010109010d07020f030009020d07020f030009030d0209040d05000f04000f05000f060017070f08010d05000f04001c0900040a1a0b0315a00005000f04000f0c0009050d050205050f0d00158e00000505070e05050f0f0004101a1106156d000412147d000713040a0f14010e040a05010f15020d07160f17000f18020f19020f1a00149a000005050f01010d07160f17000f1b01140701050415bf0005010f1c000f1d0015bb0005010f1e000f1d0014bc000314c0000315060105010f1f0017200f210109060d05060f220015dc0001140301000423071605060f24010f25000f260104270f260105010f25000f260104280f260105000f2902140701010d071605020f24011112
@@ -71818,7 +73436,7 @@ sym problem:at:
 end
 method i
 cm 1 1 5 0 matchKeyType: TypeChecker 0 18
-src at 77492 77896
+src at 78650 79054
 lines 0 3 41 4 78 5 94 6 124 7 140 8
 temps k g
 code 05000f000015130005000f01000f0200141400031527000005000f010005000f03021101142800010d05000f0000153c0005000f01000f0400143d0003154c00070504060f07011101144d00010d05000f0800155a0001145d000111010d05000f09000f0a00040b1a0c06157a000705040d0f07011101147b00010d060005000f09000f0a000f0e0109010d05010f04001598000114a700070f05010f09000f0a0004100f11021112
@@ -71843,7 +73461,7 @@ sym name:args:
 end
 method i
 cm 2 1 4 0 restrict:to: TypeChecker 0 8
-src at 77978 78175
+src at 79136 79333
 lines 0 3 29 4 42 5
 temps r t ms
 code 05000f000016100005000f010014110002151b0005011101141c00010d05000f020017030f040109020d05020f05001537000501143e00070605020f07011112
@@ -71865,7 +73483,7 @@ sym union:
 end
 method i
 cm 4 1 5 0 tupleElementOf:send:args:ifNone: TypeChecker 0 13
-src at 78244 78636
+src at 79402 79794
 lines 0 3 25 4 50 5 93 6 104 7 155 8
 temps r sel args aBlock i
 code 050104001a010915170005000f02000f00001101141800010d050104031a010915300005000f02000f03001101143100010d050104041a010915590005020f00000f050015550005020f00000f06000f070014560003145a000315990005020f00000f080009040d05040f09001582000504040a05000f02001c0b000f0c021483000315950005000f020005041c0401110114960001149a00010d05030f08001112
@@ -71885,7 +73503,7 @@ sym between:and:
 end
 method i
 cm 1 0 4 0 noteReceived: TypeChecker 0 5
-src at 78719 79099
+src at 79877 80257
 lines 0 2 8 3 12 4 17 8
 temps m
 code 07000f01000a0c0d010a0d0d05000f020017030f04010d12
@@ -71929,7 +73547,7 @@ sym do:
 end
 method i
 cm 2 2 5 0 receivedResultOf:for: TypeChecker 0 10
-src at 79298 79816
+src at 80456 80974
 lines 0 3 16 6 36 7 51 8 63 9
 temps sel aName memo r
 code 060c0f0000150e00011101140f00010d060d0f000015220007010f02000a0d142300010d060d05010f030017040f050209020d0502050017060f070209030d050304081a0909154d0001144f0005031112
@@ -71971,7 +73589,7 @@ sym ==
 end
 method i
 cm 2 5 6 0 computeReceivedResultOf:for: TypeChecker 0 28
-src at 79819 81063
+src at 80977 82221
 lines 0 3 15 4 31 5 41 6 69 7 77 8 85 9 118 12 122 13 124 15 130 16 158 17 171 18 181 19 216 20 231 21 254 22
 temps sel aName sels cands defs t roots
 code 060c05010f000017010f020209020d05020f0300151d00011101141e00010d060005020f040109030d05030f030016390005030f0500143a0002154300011101144400010d07060f070009040d050317080f09010d05040f0500166a0005041c0a00040b1a0c03146b0002157400011101147500010d0109050d0504170d0f09010d05050f030016920005050f0e0014930002159c00011101149d00010d05050f0f0017100f110115fc00050317120f130109060d05061c0a00040b1a0c0316cc00050617140f110114cd000215d60001110114d700010d071505050f0f0017160f13010f1700050617180f19010f17000f1a010f1b01090514fd00010d05051112
@@ -72081,7 +73699,7 @@ sym union:
 end
 method i
 cm 1 5 7 0 typeOfSuperSend: TypeChecker 0 35
-src at 81147 82229
+src at 82305 83387
 lines 0 3 7 4 38 5 69 6 77 7 102 8 113 9 125 10 133 11 167 12 193 13 214 14 242 15 334 16
 temps node st sig argTypes i
 code 000f000009010d05010f010015240005000f020017030f04010d07050f06001101142500010d060005000f07000501030604153a000602143f0007050f08000f090409020d05020f0a00157b000005010f0b00040c0f0d0105000f07000f0d0105000f0e020d05000f0200170f0f04010d07050f06001101147c00010d05020f100015a7000005000f020005020f110209030d0600050200050205030f12020f1302090214bb00041405000f02001c15000f160117170f180109030d041409040d05000f02001c150009050d050405051a1904154c0100050305041c1a0105020f1b0005041c1a010f1c0215f20001143e0100041d05040f0b000f0d01041e0f0d0105000f07000f0d01041f0f0d01050305041c1a010f0b000f0d0104200f0d0105020f1b0005041c1a010f0b000f0d0105000f020005041c1a010f0e020d050404141a210009040d14cc00010d05020f22001112
@@ -72147,7 +73765,7 @@ sym result
 end
 method i
 cm 0 1 4 0 superType TypeChecker 0 7
-src at 82232 82434
+src at 83390 83592
 lines 0 3 10 4 45 5
 temps info
 code 060006030f000109000d05000f0100161d0005000f02000f0100141e0002152b0007030f04001101142c00010d0604153f00070505000f02000f060114440005000f02001112
@@ -72161,7 +73779,7 @@ sym of:
 end
 method i
 cm 1 0 4 0 describe: TypeChecker 0 5
-src at 82437 82539
+src at 83595 83697
 lines 0 1
 temps t
 code 05000f0000151a00040106020f02000f030104040f0301141f0005000f02001112
@@ -72173,7 +73791,7 @@ str 29
 end
 method i
 cm 4 4 6 0 typeOfSend:receiverType:args:at: TypeChecker 0 36
-src at 82633 84993
+src at 83791 86151
 lines 0 5 34 6 56 7 73 8 87 9 95 10 99 11 111 12 116 23 122 24 132 25 148 26 160 28 170 30 178 31 180 34 186 35 218 36 228 37
 temps sel r argNodes node sigs results ok argTypes
 code 050004001a0009152000050217010f02010d0703040404050f06021101142100010d05010f0700153400040805000f090114350003154700000501050205030f0a031101144800010d00050105000f0b02170c0f0d010d070e0f0f0009040d0209060d05010f1000156f000114790005010f110017120f02010d050417130f140115a000000502050417150f16010f170209070d050417180f1901090414b100041a05021c1b000f1c01171d0f190109070d0504171e0f02010d05010f100016ca0005040f1f0014cb000215d80007200f2100110114d900010d050417220f190109050d072005050f23011112
@@ -72328,7 +73946,7 @@ sym union:
 end
 method i
 cm 2 1 4 0 farTargetOf:selector: TypeChecker 0 15
-src at 85549 85867
+src at 86707 87025
 lines 0 3 53 4 63 5 81 6
 temps r sel c
 code 05000f000015290005000f01001c020004031a0404152500040505000f06000f070114260003142a0003153100011434000111010d070805000f090109020d050205010f0a01154f00011101145000010d05000f01000f0b00156400070c0f0d00146c0005000f01000f0e001112
@@ -72354,7 +73972,7 @@ sym first
 end
 method i
 cm 4 1 9 0 typeOfFarSend:target:args:at: TypeChecker 0 16
-src at 85870 86204
+src at 87028 87362
 lines 0 3 20 4 28 5 61 6 76 7
 temps sel t argNodes node rt
 code 05010f000016100005010f010014110002153b00050217020f03010d07040405070604070f08010e040707090f0a000f0b020d0f0c021101143c00010d0005000501050205030f0d0409040d0704040e070604070f08010e04070005040f0f010f0b020d0f0c021112
@@ -72384,7 +74002,7 @@ sym promisedTypeOf:
 end
 method i
 cm 1 0 4 0 promisedTypeOf: TypeChecker 0 10
-src at 86288 86451
+src at 87446 87609
 lines 0 2 63 3
 temps t
 code 05000f000015150005000f010004021a030614160003153d0005000f04000f0500152c0007060f07001438000005000f04000f08000f09011101143e00010d05001112
@@ -72401,7 +74019,7 @@ sym promisedTypeOf:
 end
 method i
 cm 2 10 8 0 genericArgs:sig: TypeChecker 0 21
-src at 86623 87624
+src at 87781 88782
 lines 0 3 8 4 21 5 34 6 52 7 62 8 74 9 98 10 145 11 163 12 173 13 181 14 203 16 231 17 269 18 285 19 331 20
 temps argNodes aSig types names b i - n i - n expected
 code 05010f000009030d070105001c02000f030109020d07040f050009040d040609050d05001c020009060d050505061a0704158a00050005051c080109070d05070f0900154a0001147c000502050500050705010f0a0005051c08010f0b021c0c020d0600050205051c080105010f0a0005051c0801050305040f0d040d050504061a0e0009050d142a00010d040609080d05001c020009090d050805091a0704154901050005081c0801090a0d050a0f0900153a01060005010f0a0005081c0801050305040f0f03090b0d050b0f100015e30005010f0a0005081c08010f100014e40003150b010711050b0f0a000005010f0a0005081c08010f1200050305040f13030f1402090b140c01010d0502050800050a050b0f0b021c0c020d0600050205081c080105010f0a0005081c0801050305040f0d04143b01010d050804061a0e0009080d149900010d05021112
@@ -72429,7 +74047,7 @@ sym args:result:
 end
 method i
 cm 3 0 6 0 freeResult:params:bindings: TypeChecker 0 10
-src at 87627 87840
+src at 88785 88998
 lines 0 2 72 3
 temps f names b
 code 05000f000015380005000f01000f0200153400050105000f03000f0401153000050205000f03000f05010f060014310003143500031439000315460007070f08001101144700010d06000500050105020f09031112
@@ -72446,7 +74064,7 @@ sym partial:params:with:
 end
 method i
 cm 2 3 7 0 bindingsFor:args: TypeChecker 0 10
-src at 87843 88046
+src at 89001 89204
 lines 0 3 13 4 76 5
 temps aSig argTypes b i
 code 07000f010009020d040209030d05011c030009040d050305041a0404154a000600050105031c050105000f060005031c050105000f070005020f08040d050304021a090009030d141500010d05021112
@@ -72463,7 +74081,7 @@ sym +
 end
 method i
 cm 3 1 5 0 typeOfBlockValue:args:at: TypeChecker 0 16
-src at 88049 88649
+src at 89207 89807
 lines 0 3 20 4 58 5 66 6 74 7 84 8 86 10 92 11
 temps r argNodes node argTypes
 code 05011c000005000f01001a02061514000114490000040305000f04000f050104060f050105011c00000f04000f050104070f050105020f08020d050117090f0a010d05000f0b0011010d0501170c0f0d0109030d0503170e0f0f010d05000f0b001112
@@ -72515,7 +74133,7 @@ sym doWithIndex:
 end
 method i
 cm 2 0 6 0 checkCondition:at: TypeChecker 0 9
-src at 88652 88837
+src at 89810 89995
 lines 0 2
 temps aType node
 code 000500070004010f02010f03021514000114290000040405000f05000f060104070f060105010f08020d12
@@ -72531,7 +74149,7 @@ sym problem:at:
 end
 method i
 cm 1 5 6 0 typeOfIf: TypeChecker 0 25
-src at 88840 89514
+src at 89998 90672
 lines 0 3 8 4 20 5 32 6 44 7 52 8 86 9 102 10 125 11 136 12 167 13
 temps node cond rt sel ts f
 code 05000f000009030d0005000f01000f020109020d00050205000f01000f03020d0005000f01000f040109010d07050f060009040d050304071a0809164800050304091a080914490002155100040a145300040b09050d05000f0c001c0d00040e1a0f06157b0007100005000f0c0017110f12020f13011101147c00010d05000f0c0017140f15010d05000f0c001c0d0004161a0f0615a500050407100f17000f180114a600010d071005040f13011112
@@ -72584,7 +74202,7 @@ sym add:
 end
 method i
 cm 1 2 8 0 typeOfAndOr: TypeChecker 0 16
-src at 89517 89880
+src at 90675 91038
 lines 0 3 12 4 24 5 36 6 86 7
 temps node cond rt
 code 0005000f00000f010109020d00050205000f00000f02020d0005000f00000f030109010d000005000f04000f0500050105000f060004071a08091542000409144400040a1c0b010f0c0205000f04000f05000f02020d070d040e0f0f011112
@@ -72607,7 +74225,7 @@ sym named:
 end
 method i
 cm 2 4 4 0 loop:over: TypeChecker 0 14
-src at 90277 90911
+src at 91435 92069
 lines 0 3 21 4 25 5 33 6 50 7 87 8 98 9 106 10 130 11 166 12
 temps aBlock aNode np nd st outer
 code 0615021a000915130005000f01001101141400010d0309050d050117020f03010d0505152a000114310005000f010011010d06061c040009020d060f0f05001547000406144c00060f1c040009030d06000f070009040d020a150d0600010f08010d1709170a0f0b010d06061c040005021a0c0315800006060f0d000d146a00010d060f0f0500158e000114a500060f1c040005031a0c0315a400060f0f0d000d148e00010d05000f01001112
@@ -72654,7 +74272,7 @@ sym removeLast
 end
 method i
 cm 1 0 5 0 typeOfWhile: TypeChecker 0 2
-src at 90914 90987
+src at 92072 92145
 lines 0 1
 temps node
 code 00170005000f01021112
@@ -72670,7 +74288,7 @@ sym loop:over:
 end
 method i
 cm 1 3 7 0 typeOfWhileOnce: TypeChecker 0 25
-src at 90990 91562
+src at 92148 92720
 lines 0 3 17 4 30 5 42 6 74 7 125 8 167 9
 temps node cond rt c
 code 0005000f000007010f02000f030209020d040405000f05000f060115a50000050205000f00000f07020d05000f00000f08000f0900153c000114470005000f00000f08000f0a0009030d05030f0b00157400070c040d0f0e010e040f07010f02000f10020d0e040d07010f02000f10020d147a000005030f110109010d0005000f12000f1300050105000f050004141a1509159a00040f149c00040d1c16010f030214a600010d07170f18001112
@@ -72704,7 +74322,7 @@ sym nilType
 end
 method i
 cm 1 4 6 0 typeOfToDo: TypeChecker 0 17
-src at 91565 92350
+src at 92723 93508
 lines 0 3 12 4 57 5 62 7 68 8 79 9 80 14 88 15
 temps node rt saved blk d
 code 0005000f00000f010109010d000501070204030f04010f05021520000114380000040605010f07000f080104090f080105000f00000f0a020d05000f0b00170c0f0d010d05000f0b000f0e0009030d00170f05030f10020d05011112
@@ -72772,7 +74390,7 @@ sym loop:over:
 end
 method i
 cm 1 4 6 0 typeOfIfNil: TypeChecker 0 21
-src at 92353 93251
+src at 93511 94409
 lines 0 3 8 4 20 5 28 6 36 7 52 8 60 11 75 12 80 16 86 17 132 18
 temps node rt nonNil ts sel
 code 05000f000009040d0005000f01000f020109010d05010f030009020d07040f050009030d05000f06001c070004081a0906154900070a0005000f0600170b0f0c020f0d011101144a00010d05000f0600170e0f0f010d05000f06001c070004101a09061582000503050404111a12091577000502147c00070a0f13000f1401148300010d070a05030f0d011112
@@ -72835,7 +74453,7 @@ sym add:
 end
 method i
 cm 2 3 8 0 typeOfNotNilBlock:value: TypeChecker 0 17
-src at 93254 93724
+src at 94412 94882
 lines 0 3 43 4 52 5 59 6 96 7 101 8 115 9 124 10
 temps a aType saved r exact
 code 05000f000015150005000f010004021a030614160003151d0001142a0000050007040f05000f060211010d0614021a070909040d000f080009020d060705000f09000f0a000f0b00070c05000f09000f0a000f0b000501040d0f0e031c0f020d05040a140d00050007040f05000f060209030d00050205040f10020d05031112
@@ -72859,7 +74477,7 @@ sym restoreScope:exact:
 end
 method i
 cm 1 18 12 0 conditionFacts: TypeChecker 0 90
-src at 93810 98435
+src at 94968 99593
 lines 0 3 34 4 51 5 59 6 123 7 133 8 145 9 159 10 202 11 207 12 215 13 228 14 241 15 276 16 286 17 298 18 312 19 355 20 360 21 368 22 381 23 394 24 429 26 492 27 510 28 527 29 548 30 587 31 659 33 670 34 684 35 716 36 733 37 752 38 761 39 818 40 886 41 943 42 1011 43 1039 44 1060 45 1082 47 1100 48 1113 50 1123 49 1147 50 1223 52 1265 53 1286 54 1308 55 1380 57 1429 58 1482 59 1492 60 1525 61 1562 63 1624 64
 temps node none sel v t c a b r a b r g w g c rest g n
 code 070004010f02010e040307040f05000f06020d0e040107040f05000f06020d09010d05000f0700152e0001143200050111010d05000f080009020d050204091a0a091579000005000f0b000f0c0109050d070004010f02010e0403050504011c0d010f06020d0e0401050504031c0d010f06020d1101147a00010d0502040e1a0a091512010005000f0b000f0c0109060d05000f0f000f10000f110015ca0005000f0f000f10000f12000f130015b500050114c7000005000f0f000f10000f12000f14000f0c0114cc00050109070d07040f050009080d050604031c0d0117150f16010d050704031c0d0117170f16010d070004010f02010e040305080f06020d0e040107040f05000f06020d1101141301010d050204181a0a0915ab010005000f0b000f0c0109090d05000f0f000f10000f110015630105000f0f000f10000f12000f1300154e0105011460010005000f0f000f10000f12000f14000f0c011465010501090a0d07040f0500090b0d050904011c0d0117190f16010d050a04011c0d01171a0f16010d070004010f02010e040307040f05000f06020d0e0401050b0f06020d110114ac01010d0502040a1a0a0915e80105000f0b000f070015e40105000f0b000f0800041b1a0a0915e00105000f0b000f0b000f1c0014e1010314e5010314e9010315fa0105000f0f000f10000f1c0014fb010315910205000f0b000f0b000f1d000f1e00090d0d071f05000f0f000f10000f1d0017200f2102090c0d050c0f2200153602050c07230f2401143702031547020425050d0f26010f090014480203158d02070004010f02010e040307040f05000e050d07270728050c0f1d000f1e0004290f2a020f2b010f2c020d0f2d000f06020d0e040107040f05000f06020d1101148e0201149202010d05000f0b000f1c0015ac0205000f0b000f1d000f1e0014c90205000f0b000f2e0015c80205000f0b000f2f000f1d000f1e0014c9020109030d05030f300015db020501110114dc02010d043105030f260115ee020501110114ef02010d0005030f320109040d050204301a0a09162e030502040a1a0a09161703050204331a0a0914180302152a030005000f0f000f10000f3401142b0303142f0302157403070004010f02010e040307040f05000e050307350f36000f2c020d0f2d000f06020d0e040107040f05000e050305040f37000f2c020d0f2d000f06020d1101147503010d050204221a0a0916ab03050204381a0a09169403050204391a0a091495030215a7030005000f0f000f10000f340114a8030314ac030215f103070004010f02010e040307040f05000e050305040f37000f2c020d0f2d000f06020d0e040107040f05000e050307350f36000f2c020d0f2d000f06020d110114f203010d050204241a0a09150b0405000f0f000f10000f1c00140c040315c504071f05000f0f000f10000f1d00173a0f2102090e0d050e0f2200153604050e07230f24011437040315c1040728050e0f1d000f1e00043b0f2a02090f0d05040f3c00173d0f3e0109100d070004010f02010e040307040f05000e0503050f0f2c020d0f2d000f06020d0e040105040f3f0015960405101c400005040f3c001c40001a41021497040315b30407040f05000e0503073505100f42010f2c020d0f2d0014b80407040f05000f06020d110114c2040114c604010d050204431a0a0916db04050204441a0a0914dc040215ed0405000f0f000f10000f1c0014ee0403156205071f05000f0f000f10000f1d0017450f210209110d05110f2200151805051107230f240114190503155e05070004010f02010e040307040f05000e05030727072805110f1d000f1e0004460f2a020f2b010f2c020d0f2d000f06020d0e040107040f05000f06020d1101145f0501146305010d050204471a0a0915910505000f0f000f10000f4800158d0505000f0f000f10000f49000f4a00148e05031492050315c805070004010f02010e040307040f05000e050307350f4b000f2c020d0f2d000f06020d0e040107040f05000f06020d110114c905010d044c05020f260115560607040f05000e044d044e0f2c020d0e044a044f0f2c020d0e045004510f2c020d0e045204530f2c020d0e045404550f2c020d0e045604570f2c020d0f2d0005021c0d0109120d070004010f02010e040307040f05000e05030728051204580f2a020f2c020d0f2d000f06020d0e0401000503050405120f59030f06020d1101145706010d05011112
@@ -73027,7 +74645,7 @@ sym facts:type:without:
 end
 method i
 cm 1 0 4 0 isNilNode: TypeChecker 0 4
-src at 98438 98490
+src at 99596 99648
 lines 0 1
 temps n
 code 05000f000015150005000f010004021a0309141600031112
@@ -73038,7 +74656,7 @@ sym ==
 end
 method i
 cm 3 2 7 0 facts:type:without: TypeChecker 0 16
-src at 98593 98973
+src at 99751 100131
 lines 0 3 20 4 32 5 45 6
 temps v t aName c rest
 code 05010f0000150c000114130007010f020011010d0703050204040f050209030d05010f060017070f080109040d05040f090016480005041c0a0005010f06001c0a001a0b061449000215540007010f0200146a0007010f02000e0500070c05040f0d010f0e020d0f0f001112
@@ -73071,7 +74689,7 @@ sym yourself
 end
 method i
 cm 1 1 5 0 typeOfVariableNamed: TypeChecker 0 8
-src at 98976 99182
+src at 100134 100340
 lines 0 3 24 4 36 5
 temps aString b
 code 060805000f0001151600060805001c01011101141700010d0607050017020f030209010d05010f040015340007050f060014390005010f07001112
@@ -73091,11 +74709,11 @@ sym any
 sym type
 end
 endclass
-class define TypeSpan Object 1847 -
+class define TypeSpan Object 1867 -
 ivars start stop name kind type origin line
 method c
 cm 7 0 10 0 start:stop:name:kind:type:origin:line: TypeSpan 1 2
-src at 99556 99690
+src at 100714 100848
 lines 0 1
 temps a b n k t o l
 code 000f000005000501050205030504050505060f01071112
@@ -73104,63 +74722,63 @@ sym setStart:stop:name:kind:type:origin:line:
 end
 method i
 cm 7 0 3 0 setStart:stop:name:kind:type:origin:line: TypeSpan 0 0
-src at 99693 99837
+src at 100851 100995
 lines 0 1
 temps a b n k t o l
 code 05000a000d05010a010d05020a020d05030a030d05040a040d05050a050d05060a060d12
 end
 method i
 cm 0 0 3 -2 start TypeSpan 0 0
-src at 99840 99856
+src at 100998 101014
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -3 stop TypeSpan 0 0
-src at 99859 99873
+src at 101017 101031
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 3 -4 name TypeSpan 0 0
-src at 99876 99890
+src at 101034 101048
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 0 0 3 -5 kind TypeSpan 0 0
-src at 99893 99907
+src at 101051 101065
 lines 0 1
 temps
 code 06031112
 end
 method i
 cm 0 0 3 -6 type TypeSpan 0 0
-src at 99910 99924
+src at 101068 101082
 lines 0 1
 temps
 code 06041112
 end
 method i
 cm 0 0 3 -7 origin TypeSpan 0 0
-src at 99927 99945
+src at 101085 101103
 lines 0 1
 temps
 code 06051112
 end
 method i
 cm 0 0 3 -8 line TypeSpan 0 0
-src at 99948 99962
+src at 101106 101120
 lines 0 1
 temps
 code 06061112
 end
 method i
 cm 0 0 4 0 size TypeSpan 0 1
-src at 99965 99987
+src at 101123 101145
 lines 0 1
 temps
 code 060106001a00011112
@@ -73168,7 +74786,7 @@ sym -
 end
 method i
 cm 1 0 4 0 includes: TypeSpan 0 2
-src at 99990 100039
+src at 101148 101197
 lines 0 1
 temps pos
 code 050006001a0005151400050006011a0102141500031112
@@ -73177,7 +74795,7 @@ sym <
 end
 method i
 cm 0 0 4 0 isDeclaration TypeSpan 0 4
-src at 100042 100117
+src at 101200 101275
 lines 0 1
 temps
 code 060304001a0109162200060304021a0109161e00060304031a0109141f0002142300021112
@@ -73188,7 +74806,7 @@ sym blockArg
 end
 method i
 cm 0 0 4 0 isVariable TypeSpan 0 3
-src at 100120 100170
+src at 101278 101328
 lines 0 1
 temps
 code 060304000f0101151400060304020f0101141500031112
@@ -73198,7 +74816,7 @@ sym expr
 end
 method i
 cm 0 1 5 0 describe TypeSpan 0 13
-src at 100256 100513
+src at 101414 101671
 lines 0 3 50 4
 temps head
 code 060304001a0109151900040206020f030104040f0301142f00060304051a01091528000406142f00060204070f030109000d050006040f08000f030106050f0900164c0006050f0a00144d0002155500040b145c00040c06050f03010f03011112
@@ -73218,7 +74836,7 @@ str 20e2809420
 end
 method i
 cm 1 0 5 0 printOn: TypeSpan 0 6
-src at 100516 100617
+src at 101674 101775
 lines 0 1
 temps aStream
 code 05000e06000f00010d0e04010f02010d0e06010f00010d0e0f03000d000f04000f05010d12
@@ -73230,11 +74848,11 @@ sym describe
 sym nextPutAll:
 end
 endclass
-class define TypeMap Object 1873 -
+class define TypeMap Object 1893 -
 ivars source spans problems
 method c
 cm 3 0 6 0 source:spans:problems: TypeMap 1 2
-src at 100868 100990
+src at 102026 102148
 lines 0 1
 temps aString aCollection anArray
 code 000f00000500050105020f01031112
@@ -73243,7 +74861,7 @@ sym setSource:spans:problems:
 end
 method i
 cm 3 0 4 0 setSource:spans:problems: TypeMap 0 3
-src at 100993 101221
+src at 102151 102379
 lines 0 2 10 3
 temps aString aCollection anArray
 code 05000a000d05020a020d05010f000017010f02010a010d12
@@ -73264,28 +74882,28 @@ sym sortedCopyBy:
 end
 method i
 cm 0 0 3 -2 source TypeMap 0 0
-src at 101224 101242
+src at 102382 102400
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -3 spans TypeMap 0 0
-src at 101245 101261
+src at 102403 102419
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 3 -4 problems TypeMap 0 0
-src at 101264 101286
+src at 102422 102444
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 0 0 4 0 declarations TypeMap 0 2
-src at 101289 101345
+src at 102447 102503
 lines 0 1
 temps
 code 060117000f01011112
@@ -73301,7 +74919,7 @@ sym select:
 end
 method i
 cm 1 1 4 0 spanAt: TypeMap 0 2
-src at 101348 101606
+src at 102506 102764
 lines 0 3 4 4 6 6 12 7
 temps pos best
 code 0109010d060117000f01010d05011112
@@ -73323,7 +74941,7 @@ sym do:
 end
 method i
 cm 1 1 5 0 spanNear: TypeMap 0 6
-src at 101749 101883
+src at 102907 103041
 lines 0 3 9 4 49 5
 temps pos sp
 code 0005000f000109010d05010f0100151b00050004021a0303141c0003152f0000050004041a05010f00010901143000010d05011112
@@ -73336,7 +74954,7 @@ sym -
 end
 method i
 cm 1 1 4 0 typeAt: TypeMap 0 3
-src at 101886 101977
+src at 103044 103135
 lines 0 1
 temps pos sp
 code 0005000f000109010d05010f010015150001141a0005010f02001112
@@ -73346,7 +74964,7 @@ sym type
 end
 method i
 cm 1 1 4 0 describeAt: TypeMap 0 3
-src at 101980 102079
+src at 103138 103237
 lines 0 1
 temps pos sp
 code 0005000f000109010d05010f010015150001141a0005010f02001112
@@ -73356,7 +74974,7 @@ sym describe
 end
 method i
 cm 2 2 5 0 positionOfLine:byte: TypeMap 0 10
-src at 102190 102424
+src at 103348 103582
 lines 0 3 10 4 37 5 76 6 91 7
 temps row col pos r
 code 040009020d040109030d050305001a0202152100050206001c03001a0202142200031559000600050204011a04001c0501070604070f08011a0906154a00050304011a04000903144b00010d050204011a040009020d140a00010d050205011a04001112
@@ -73373,7 +74991,7 @@ sym =
 end
 method i
 cm 2 0 6 0 describeAtLine:byte: TypeMap 0 2
-src at 102427 102515
+src at 103585 103673
 lines 0 1
 temps row col
 code 0000050005010f00020f01011112
@@ -73382,7 +75000,7 @@ sym describeAt:
 end
 method i
 cm 3 0 6 0 completionsAtLine:byte:prefix: TypeMap 0 3
-src at 102722 102877
+src at 103880 104035
 lines 0 2
 temps row col p
 code 0005010f0000150d000114150000050005010f010205020f02021112
@@ -73392,7 +75010,7 @@ sym completionsAt:prefix:
 end
 method i
 cm 2 2 4 0 completionsAt:prefix: TypeMap 0 15
-src at 102880 103349
+src at 104038 104507
 lines 0 3 21 4 25 5 33 6 54 7 70 8 87 9
 temps pos p sp sels
 code 05000f00001513000005010f01011101141400010d0109020d060117020f03010d05020f00001534000005010f01011101143500010d07040f050005020f06000f070109030d05030f000015550004081101145600010d050317090f0a01170b0f0c010f0d000f0e001112
@@ -73441,7 +75059,7 @@ sym asArray
 end
 method i
 cm 1 1 4 0 namesWithPrefix: TypeMap 0 17
-src at 103352 103810
+src at 104510 104968
 lines 0 3 8 4 16 5 24 6 62 7
 temps p r
 code 07000f010009010d040217030f04010d060117050f04010d05000f0600152b0005000f07000f0800142c0003153c0007090f0a00170b0f0401143d00010d0501170c0f0d01170e0f0f010f10001112
@@ -73515,7 +75133,7 @@ sym asArray
 end
 method i
 cm 1 0 4 0 problemsOnLine: TypeMap 0 2
-src at 103813 103870
+src at 104971 105028
 lines 0 1
 temps n
 code 060217000f01011112
@@ -73531,10 +75149,10 @@ end
 sym select:
 end
 endclass
-class extend TypeChecker - 1938 -
+class extend TypeChecker - 1958 -
 method c
 cm 2 0 6 0 typeMapOf:in: TypeChecker 1 3
-src at 103995 104094
+src at 105153 105252
 lines 0 1
 temps aString aClass
 code 000500050107000f01000f02031112
@@ -73544,7 +75162,7 @@ sym typeMapOf:in:env:
 end
 method c
 cm 3 3 9 0 typeMapOf:in:env: TypeChecker 1 22
-src at 104118 104632
+src at 105276 105790
 lines 0 3 11 4 15 5 27 6 67 7 84 8 108 9
 temps aString aClass anEnv m err c
 code 050205010f00000f01010d0109040d1702070317040f050209030d05040f0600152700011442000707050004080709040a0f0b010e040a05040f0c020d0f0d0311010d000f0e000e05020f0f010d0f100009050d0505050305010f00000f11000f120005010f13000f14030d050505000f15011112
@@ -73594,7 +75212,7 @@ sym mapFor:
 end
 method c
 cm 3 4 9 0 typeMapOfDoIt:receiver:values: TypeChecker 1 27
-src at 104812 105442
+src at 105970 106600
 lines 0 3 4 4 16 5 56 6 64 7 78 8 105 9 132 10
 temps aString anObject aDictionary tree err c cls
 code 0109040d1700070117020f030209030d05040f0400151c0001143700070505000406070704080f09010e040805040f0a020d0f0b0311010d05011c0c0009060d070d0f0e0005060f0f000f10010d000f11000e070d0f0e000f12010d0e0f13000d05020f140109050d050505030f150005060f0f000f16000f170005060f18000f19030d050505000f1a011112
@@ -73649,7 +75267,7 @@ sym mapFor:
 end
 method i
 cm 0 0 3 0 startMap TypeChecker 0 3
-src at 105445 105521
+src at 106603 106679
 lines 0 1
 temps
 code 07000f01000a0e0d07020f01000a0f0d12
@@ -73659,14 +75277,14 @@ global OrderedCollection
 end
 method i
 cm 1 0 3 0 liveValues: TypeChecker 0 0
-src at 105524 105598
+src at 106682 106756
 lines 0 1
 temps aDictionary
 code 05000a100d020a110d12
 end
 method i
 cm 3 1 5 0 checkSequence:className:meta: TypeChecker 0 13
-src at 105601 106710
+src at 106759 107868
 lines 0 3 9 4 24 7 33 8 46 9 51 14 61 15 71 16
 temps aSequence aName aBoolean declared
 code 00050105020f00020d0005000f010005000f02000f03020d0611021a0409153b0005000f010017050f060109030d05000f070017080f0901143c00010d0005000f0a000f0b010d000f0c001112
@@ -73719,7 +75337,7 @@ sym problems
 end
 method i
 cm 2 0 9 0 note:type: TypeChecker 0 13
-src at 106713 106952
+src at 107871 108110
 lines 0 2 34 3 62 4
 temps node t
 code 05000f00000f010016160005000f02000f010014170002152000001101142100010d05000f030016320005000f040014330002153c00001101143d00010d060e0500070504060f07010e040805010f09001559000602145b0005010f0a020d0e04060005000f0b010f0a020d1c0c020d12
@@ -73739,7 +75357,7 @@ sym at:put:
 end
 method i
 cm 2 0 4 0 noteDeclarations:kind: TypeChecker 0 3
-src at 106955 107155
+src at 108113 108313
 lines 0 2 16 3
 temps nodes aSymbol
 code 060f0f0000150e00001101140f00010d050017010f02010d12
@@ -73773,7 +75391,7 @@ sym do:
 end
 method i
 cm 1 2 5 0 originOf: TypeChecker 0 38
-src at 107158 108271
+src at 108316 109429
 lines 0 3 17 4 34 5 51 6 59 7 78 8 133 9 148 10 186 11 208 12 229 13 263 14 313 15 353 16 377 17 398 18
 temps node n b
 code 05000f0000150f0004011101141000010d05000f020015200004031101142100010d05000f0400152e0001143200040511010d05000f060009010d040705010f0801154c0004091101144d00010d05000f0a000f0b0015780005000f0a000f020015740005000f0a000f0c0005001a0d091475000314790003158300040e1101148400010d060705010f0f0017100f110209020d05020f0b0015a90005020f120004131a0d0914aa000315b8000005020f1401110114b900010d060805010f0f000f150115ce000416110114cf00010d05020f170015dc000114e4000005020f140111010d06100f0b0015fa00061005010f0f000f150114fb000315050104181101140601010d0611021a0d09152c0105010f19000f1a00152801071b05010f1c000f150114290103142d0103153701041d1101143801010d05010f19000f1e00155401060005010f0f000f1f010f0b0014550103155f0104201101146001010d000f210005010f0f000f080115770104221101147801010d0005010f23010f170015890101148d01042411010d04251112
@@ -73830,7 +75448,7 @@ str 6e6f6e20747970c3a9
 end
 method i
 cm 0 1 5 0 instVarNames TypeChecker 0 13
-src at 108274 108516
+src at 109432 109674
 lines 0 3 30 4 45 5
 temps c
 code 06030f00001611000604021a010914120002151c0004021101141d00010d070306030f040017050f060209000d050007070f080115440005000f0900170a0f0b01144600040c1112
@@ -73863,7 +75481,7 @@ array 0
 end
 method i
 cm 1 0 4 0 originOfBinding: TypeChecker 0 25
-src at 108519 109042
+src at 109677 110200
 lines 0 2 38 3 60 4 82 5 120 6 156 7
 temps b
 code 05000f000004011a020915240005000f03000f0400151d000405141f0004061101142500010d05000f000004071a0209153a0004081101143b00010d05000f000004091a0209155000040a1101145100010d05000f0b000f0c00157600060805000f0d000f0e01156f00040f14710004101101147700010d05000f11000f1200159a00041305000f14000f15000f160104170f16011101149b00010d04181112
@@ -73895,7 +75513,7 @@ str 696e66c3a972c3a9203a20756e696f6e20646573206166666563746174696f6e73
 end
 method i
 cm 1 1 6 0 mapFor: TypeChecker 0 9
-src at 109045 110113
+src at 110203 111271
 lines 0 3 8 4 10 8 16 9 18 12 24 13
 temps aString r
 code 07000f010009010d060e17020f03010d060f17040f05010d070605000501000f07000f08031112
@@ -73960,10 +75578,10 @@ sym problems
 sym source:spans:problems:
 end
 endclass
-class classExtend TyType - 2041 -
+class classExtend TyType - 2061 -
 method c
 cm 1 0 6 0 ofValue: TyType 1 27
-src at 110202 110787
+src at 111360 111945
 lines 0 3 22 4 42 5 78 6 100 7 122 8 144 9 196 10
 temps v
 code 070005000f010115140007020f03001101141500010d05000f040015280007020f05001101142900010d0500021a0609163c000500031a0609143d0002154c00070204070f08011101144d00010d05000f09001562000702040a0f08011101146300010d05000f0b001578000702040c0f08011101147900010d05000f0d00158e000702040e0f08011101148f00010d0500070f0f100115a50005000f11000f120014a6000315c2000713071405000f15000f160004170f18020f1901110114c300010d070205001c1a000f15000f16000f08011112
@@ -73996,10 +75614,10 @@ sym of:
 sym class
 end
 endclass
-class extend SequenceableCollection - 2056 -
+class extend SequenceableCollection - 2076 -
 method i
 cm 1 2 5 0 allButLastDo: SequenceableCollection 0 7
-src at 110825 110907
+src at 111983 112065
 lines 0 1
 temps aBlock i
 code 040009010d001c010004001a020109020d050105021a030415340005000005011c04010f05010d050104001a060009010d141100010d12

@@ -571,6 +571,49 @@ Un champ `| nil` a une case « vide ». Un sous-formulaire `| nil` laissé tel q
 - **Tableur** : `sheet column: 'B' type: 'Integer where [:n | n > 0]'` refuse une valeur saisie hors du type (`enter:at:`, message de l'outil). Les formules ne sont pas vérifiées.
 - **Inspecteur** : écrire dans un champ déclaré une valeur hors de son type est refusé avec le message (`TypedForm errorOf:field:of:`).
 
+### Fournisseurs de types et synthèse
+
+`st/kernel/84-typesvaluesprovider.st`.
+
+**Fournisseurs** (l'idée de F#). Un exemple de données donne un type, déclaré en protocole nommé dans l'environnement standard (Workspace, décodeurs) :
+
+```smalltalk
+TypeProvider declare: 'Ville' csv: 'nom,habitants
+Brest,139000'.                          "{ habitants -> Integer; nom -> String }"
+villes := 'Ville' asType fromCsv: texte.
+villes first habitants                  "le vérificateur et la complétion connaissent le champ"
+TypeProvider declare: 'Commande' json: exemple.    "un objet, ou un tableau d'objets"
+TypeProvider declare: 'Client' sql: 'CREATE TABLE client (id INTEGER PRIMARY KEY, nom TEXT NOT NULL)'.
+TypeProvider typeOfJson: exemple.       "le type, sans le nommer"
+```
+
+**Inférence :**
+- que des entiers donnent `Integer` ;
+- des nombres, `Float` ou `Float | Integer` ;
+- `true`/`false` donnent `Boolean`, et le reste `String` ;
+- une case vide, un `null` ou une clé absente d'un des objets ajoute `| nil` ;
+- les objets imbriqués deviennent des protocoles imbriqués.
+
+**Noms et limites :**
+- Un en-tête qui n'est pas un identificateur devient un identificateur (`Code postal` → `code_postal`).
+- `TypeProvider csvRows: texte as: 'Ville'` relit le CSV avec ces noms.
+- Les textes sont bornés et rien n'est évalué.
+
+**Accès typé.** Le vérificateur type `'T' asType decode:` (`fromJson:`, `fromWire:`) en `T`, et `'T' asType fromCsv:` en `Array<T>`. La complétion propose les messages d'un protocole, nommé ou écrit.
+
+**Synthèse guidée par les types.** Le type sert de spécification :
+
+```smalltalk
+((TypeSynthesis from: 'String' to: 'Integer') examples: {'abc' -> 3}) candidates.
+                                        "x size, …"
+```
+
+Ce que fait `TypeSynthesis` :
+- **Recherche** : les compositions d'une méthode unaire, ou de deux avec `maxDepth: 2`, dont les signatures déclarées mènent du type de départ au type d'arrivée.
+- **Vérification** : chaque candidat, écrit en méthode avec ses `<arg:>` et `<returns:>`, passe par le vérificateur.
+- **Essais** : il est appelé sur des valeurs générées du type de départ (résultat dans le type d'arrivée) et sur les exemples donnés.
+- **Sûreté** : les sélecteurs qui écrivent, affichent, arrêtent ou évaluent ne sont jamais essayés (`TypeSynthesis forbiddenWords`).
+
 ### Décoder et encoder par un type (JSON, CSV, Wire)
 
 Le type sert de schéma (`st/kernel/84-typesvaluesdecode.st`) :

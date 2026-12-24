@@ -717,9 +717,13 @@ TypeEnvironment extend [
     m isMeta ifTrue: [
       c := Smalltalk at: m name asSymbol ifAbsent: [nil].
       ^(c isKindOf: Behavior) ifTrue: [self allSelectorsOf: c class] ifFalse: [nil]].
+    "protocole écrit ou nommé (un type fourni, types valeurs 8) : ses messages"
+    m isProtocol ifTrue: [^(m sigs collect: [:sg | sg selector]) asSet].
     m isRef ifTrue: [
       c := Smalltalk at: m name asSymbol ifAbsent: [nil].
-      ^(c isKindOf: Behavior) ifTrue: [self allSelectorsOf: c] ifFalse: [self allSelectorsOf: Object]].
+      (c isKindOf: Behavior) ifTrue: [^self allSelectorsOf: c].
+      (self protocolInfo: m name) ifNotNil: [:info | ^(info protocol sigs collect: [:sg | sg selector]) asSet].
+      ^self allSelectorsOf: Object].
     ^nil
   ]
   allSelectorsOf: aClass [
@@ -1414,11 +1418,27 @@ Object subclass: TypeChecker [
     r := self typeOf: node receiver.
     t := self typeOfSend: sel receiverType: r args: node arguments at: node.
     r isTuple ifTrue: [t := self tupleElementOf: r send: sel args: node arguments ifNone: [t]].
+    t := self decodedTypeOf: node ifNone: [t].
     "receveur any : borné par les messages qu'il reçoit dans la méthode"
     (r isAny and: [t isAny and: [node receiver isVariable]]) ifTrue: [
       b := self receivedResultOf: sel for: node receiver name.
       b isNil ifFalse: [t := b]].
     env stats isNil ifFalse: [env stats note: #receiver type: r. env stats note: #send type: t].
+    ^t
+  ]
+  "décodage par un type écrit (types valeurs 8) : « 'T' asType decode: d » (fromJson:, fromWire:) est
+   de type T, « 'T' asType fromCsv: s » de type Array<T> : un type fourni (TypeProvider) donne
+   tout de suite l'accès typé et la complétion"
+  decodedTypeOf: node ifNone: aBlock [
+    | rcv lit t |
+    (#(#decode: #fromJson: #fromCsv: #fromWire:) includes: node selector) ifFalse: [^aBlock value].
+    rcv := node receiver.
+    (rcv isMessage and: [rcv selector == #asType and: [rcv receiver isLiteral and: [rcv receiver isLiteralArray not]]]) ifFalse: [^aBlock value].
+    lit := rcv receiver value.
+    lit isString ifFalse: [^aBlock value].
+    t := [TypeParser parse: lit] on: Error do: [:e | e return: nil].
+    t isNil ifTrue: [^aBlock value].
+    node selector == #fromCsv: ifTrue: [^TyRef name: 'Array' args: {t}].
     ^t
   ]
   "filtrage par type (types valeurs 5, 84-typesvaluesmatch.st) : chaque branche « 'T' -> [:x | …] »
