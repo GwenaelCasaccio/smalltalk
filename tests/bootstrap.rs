@@ -147,3 +147,208 @@ fn a_broken_kernel_is_reported_without_touching_the_running_system() {
     assert!(text.trim_end().ends_with('7'), "{text}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Noyau réduit (épique #203, étape 1b) : les unités d'un paquet et de ses requis, d'après le
+/// manifeste (KernelPackages, interrogé dans le système), copiées dans un répertoire ; `st --kernel`
+/// n'en charge que celles-là depuis l'objet du noyau, et le programme tourne.
+#[test]
+fn a_reduced_kernel_from_a_package_boots() {
+    let dir = temp_dir("reduced");
+    let kernel = dir.join("kernel");
+    std::fs::create_dir_all(&kernel).unwrap();
+    let list = dir.join("units.st");
+    std::fs::write(
+        &list,
+        "Eval [ | ps | ps := KernelPackages current.
+  (ps closureOf: (ps named: 'Compilateur')) do: [:n | (ps named: n) unitNames do: [:u | u displayNl]] ]\n",
+    )
+    .unwrap();
+    let st = |args: &[&std::ffi::OsStr]| {
+        Command::new(env!("CARGO_BIN_EXE_st"))
+            .args(["--no-extensions", "--no-world-template"])
+            .args(args)
+            .current_dir(&dir)
+            .env("HOME", &dir)
+            .output()
+            .unwrap()
+    };
+    let out = st(&[list.as_os_str()]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let units = String::from_utf8_lossy(&out.stdout).into_owned();
+    let all = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("st/kernel");
+    for u in units.lines() {
+        std::fs::copy(all.join(format!("{u}.st")), kernel.join(format!("{u}.st"))).unwrap();
+    }
+    let total = std::fs::read_dir(&all)
+        .unwrap()
+        .filter(|e| e.as_ref().unwrap().path().extension().is_some_and(|x| x == "st"))
+        .count();
+    assert!(
+        units.lines().count() < total / 2,
+        "noyau réduit : {} unités sur {total}",
+        units.lines().count()
+    );
+    let prog = dir.join("p.st");
+    std::fs::write(
+        &prog,
+        "Eval [ (3 + 4) printNl. #(3 1 2) asSortedCollection asArray printNl. (Smalltalk at: #Desktop ifAbsent: [nil]) notNil printNl ]\n",
+    )
+    .unwrap();
+    let out = st(&["--kernel".as_ref(), kernel.as_os_str(), prog.as_os_str()]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{text}\n{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(text, "7\n(1 2 3 )\nfalse\n");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Recettes d'image (épique #203, étape 2) : chaque recette livrée démarre son image (une par
+/// recette, gardée dans `ST_IMAGE_DIR`) et la garde (`ImageRecipe current`) ; bureau est l'image
+/// d'aujourd'hui (même fichier que sans recette) ; une recette refusée est une erreur d'usage.
+#[test]
+fn shipped_recipes_boot_their_images() {
+    let dir = temp_dir("recipes");
+    let images = dir.join("images");
+    let prog = dir.join("p.st");
+    std::fs::write(
+        &prog,
+        "Eval [ (3 + 4) printNl. ImageRecipe current name displayNl.
+  ((Smalltalk at: #Desktop ifAbsent: [nil]) notNil) printNl.
+  ((Smalltalk at: #ObjectDB ifAbsent: [nil]) notNil) printNl.
+  ((Smalltalk at: #NodeRegistry ifAbsent: [nil]) notNil) printNl ]\n",
+    )
+    .unwrap();
+    let st = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_st"))
+            .arg("--no-extensions")
+            .args(args)
+            .arg(&prog)
+            .current_dir(&dir)
+            .env("HOME", &dir)
+            .env("ST_IMAGE_DIR", &images)
+            .output()
+            .unwrap()
+    };
+    let imgs = || {
+        std::fs::read_dir(&images)
+            .unwrap()
+            .filter(|e| e.as_ref().unwrap().path().extension().is_some_and(|x| x == "img"))
+            .count()
+    };
+    for (args, expected) in [
+        (&[][..], "7\nbureau\ntrue\ntrue\ntrue\n"),
+        (&["--recipe", "bureau"][..], "7\nbureau\ntrue\ntrue\ntrue\n"),
+    ] {
+        let out = st(args);
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{args:?} {text}\n{}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(text, expected, "{args:?}");
+    }
+    assert_eq!(imgs(), 1, "bureau : l'image d'aujourd'hui");
+    for (name, expected) in [
+        ("minimale", "7\nminimale\nfalse\nfalse\nfalse\n"),
+        ("serveur", "7\nserveur\nfalse\ntrue\ntrue\n"),
+    ] {
+        for _ in 0..2 {
+            let out = st(&["--recipe", name]);
+            let text = String::from_utf8_lossy(&out.stdout);
+            assert!(out.status.success(), "{name} {text}\n{}", String::from_utf8_lossy(&out.stderr));
+            assert_eq!(text, expected, "{name}");
+        }
+    }
+    assert_eq!(imgs(), 3, "une image par recette");
+    // recette d'un fichier, avec un fichier chargé après le noyau
+    std::fs::write(
+        dir.join("extra.st"),
+        "Object subclass: RecipeExtra [ RecipeExtra class >> answer [ ^42 ] ]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("essai.st"),
+        "#(#name 'essai' #packages #('Compilateur') #files #('extra.st') #heap 16777216 #heapMax 268435456 #entry #script)\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("q.st"),
+        "Eval [ RecipeExtra answer printNl. ImageRecipe current name displayNl ]\n",
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_st"))
+        .args(["--no-extensions", "--recipe"])
+        .arg(dir.join("essai.st"))
+        .arg(dir.join("q.st"))
+        .current_dir(&dir)
+        .env("HOME", &dir)
+        .env("ST_IMAGE_DIR", &images)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{text}\n{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(text, "42\nessai\n");
+    // recette refusée : erreur, rien de démarré
+    std::fs::write(dir.join("bad.st"), "Smalltalk at: #X put: 1\n").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_st"))
+        .args(["--no-extensions", "--recipe"])
+        .arg(dir.join("bad.st"))
+        .arg(&prog)
+        .current_dir(&dir)
+        .env("HOME", &dir)
+        .env("ST_IMAGE_DIR", &images)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("recipe: un tableau littéral attendu"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Épique #203, étapes 3 et 6 : une recette réduite qui ajoute une variable à une classe se construit
+/// dans une VM enfant (`st image build`), et l'image démarre dans le binaire complet (`st image start` :
+/// contrat accepté malgré les classes absentes) ; une extension d'une classe du contrat est refusée
+/// avant la construction.
+#[test]
+fn an_extended_recipe_image_is_built_and_starts() {
+    let dir = temp_dir("extended");
+    let st = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_st"))
+            .arg("--no-extensions")
+            .args(args)
+            .current_dir(&dir)
+            .env("HOME", &dir)
+            .env("ST_IMAGE_DIR", dir.join("images"))
+            .output()
+            .unwrap()
+    };
+    std::fs::write(
+        dir.join("r.st"),
+        "#(#name 'etendue' #packages #('Compilateur') #entry #script #extensions #(#(#Interval 'label')))\n",
+    )
+    .unwrap();
+    let o = st(&["image", "build", "r.st", "-o", "e.stimage", "--heap", "33554432"]);
+    assert!(o.status.success(), "build : {}", String::from_utf8_lossy(&o.stdout));
+    let o = st(&[
+        "image",
+        "start",
+        "e.stimage",
+        "--eval",
+        "(Interval allInstVarNames includes: 'label') printNl. ImageRecipe current name displayNl. (Smalltalk at: #Desktop ifAbsent: [nil]) printNl. true",
+    ]);
+    assert_eq!(
+        String::from_utf8_lossy(&o.stdout),
+        "true\netendue\nnil\n",
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    std::fs::write(
+        dir.join("c.st"),
+        "#(#name 'refusee' #packages #('Compilateur') #entry #script #extensions #(#(#Context 'x')))\n",
+    )
+    .unwrap();
+    let o = st(&["image", "build", "c.st", "-o", "c.stimage"]);
+    assert!(!o.status.success());
+    assert!(String::from_utf8_lossy(&o.stdout).contains("refusée par le contrat"));
+    assert!(!dir.join("c.stimage").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}

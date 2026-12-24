@@ -8,7 +8,7 @@
     #()
     #('10-object' '30-number' '40-collection' '41-pcollections' '50-string' '60-stream' '70-process' '80-exception'
       '81-atomic' '81-interrupt' '81-lowspace' '81-objectmirror' '81-proxy' '81-proxypatterns' '81-weak' '82-categories'
-      '82-classhash' '82-domainlocal' '82-inventory' '82-ports' '82-reflect' '82-units' '82-unitspackages' '83-delay' '86-date'
+      '82-classhash' '82-domainlocal' '82-inventory' '82-ports' '82-reflect' '82-units' '82-unitspackages' '82-unitsrecipe' '83-delay' '86-date'
       '86-datetime'))
   #('Données' 'registre de données et Wire'
     #('Noyau')
@@ -21,7 +21,7 @@
     #('83-grammar' '83-grammarmeta' '84-regex' '84-syntaxes'))
   #('Compilateur' 'compilateur Smalltalk, optimiseur adaptatif, Smalltalk système et runtime'
     #('Langages' 'Noyau')
-    #('84-stast' '84-stcache' '84-stcompiler' '84-stloader' '84-stparser' '84-stscanner' '85-optimizer' '99-lispprobes'
+    #('84-stast' '84-stcache' '84-stcompiler' '84-stloader' '84-stparser' '84-stscanner' '85-optimizer' '99-lisp' '99-lispprobes'
       '99-runtimeinvariants' '99-runtimeupdate' '99-xkernelobject' '99-xsystem' '99-xsystemcompile' '99-xsystemfacts'
       '99-xsystemtypes' '99-xsystemzruntime' '99-xsystemzupdate'))
   #('Types' 'typage structurel graduel'
@@ -32,7 +32,7 @@
   #('Système' 'fichiers, plateforme, images, programmes, FFI, RPC'
     #('Compilateur' 'Noyau')
     #('85-files' '86-files2' '86-trash' '88-ffi' '88-image' '88-imageheap' '88-imageverify' '88-imagezcommand'
-      '88-imagezmigrate' '88-imagezrecompile' '88-imagezsemantic' '88-imagezsnapshot' '88-jobs' '88-open' '88-platform'
+      '88-imagezmigrate' '88-imagezrecompile' '88-imagezsemantic' '88-imagezsnapshot' '88-imagezzbuild' '88-jobs' '88-open' '88-platform'
       '88-rpc' '88-rpcprims'))
   #('Shell' 'shell et commandes'
     #('Langages' 'Noyau' 'Système')
@@ -120,12 +120,12 @@
   #('Présentations-outils' 'outils du bureau : présentations'
     #('Bureau' 'Plans' 'Plans-outils' 'Présentations' 'Répliques-outils' 'Système' 'Tableur' 'Tableur-outils')
     #('99-deckshared' '99-decktool' '99-deckview' '99-slideobjects'))
-  #('Conteneurs-outils' 'outils du bureau : VM enfants et conteneurs'
-    #('Bureau' 'Code' 'Conteneurs' 'Outils')
-    #('99-domaintool' '99-multicoretool' '99-worldtool'))
+  #('Conteneurs-outils' 'outils du bureau : VM enfants, conteneurs et constructeur d''images'
+    #('Bureau' 'Code' 'Conteneurs' 'Outils' 'Système')
+    #('99-domaintool' '99-multicoretool' '99-recipetool' '99-worldtool'))
   #('Compilateur-outils' 'outils du bureau : compilateur Smalltalk, optimiseur adaptatif, Smalltalk système et runtime'
     #('Bureau' 'Compilateur' 'Noyau')
-    #('99-lisp' '99-optimizertool' '99-xsystemztools'))
+    #('99-lispbrowser' '99-optimizertool' '99-xsystemztools'))
   #('Distribution-outils' 'outils du bureau : nœuds à la Erlang'
     #('Bureau')
     #('99-nodetool'))

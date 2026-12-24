@@ -6,6 +6,8 @@ l'import. C'est autre chose que l'image cache du binaire `st` (`$ST_IMAGE_DIR`, 
 
 Tous les outils sont écrits en Smalltalk (`st/kernel/88-image*.st`) et travaillent sur les octets de
 l'image sans la démarrer. Le journal technique est dans [journal/migration-image.md](journal/migration-image.md).
+Construire une image d'une recette (paquets choisis), la vérifier ou la dériver d'une autre :
+[bootstrap.md](bootstrap.md).
 
 ## Commande
 

@@ -209,7 +209,7 @@ ImageEditor extend [
   ]
   slot: aName in: aClassName [ ^((contract layoutOf: aClassName) at: 3) indexOf: aName ]
   "le code de l'image est-il celui du contrat du runtime (celui que produit le compilateur) ?"
-  codeIsCurrent [ ^(targetContract ifNil: [contract]) text = ImageContract current text ]
+  codeIsCurrent [ ^ImageContract current accepts: (targetContract ifNil: [contract]) ]
   "un contexte ou une fermeture de p (#(ancienne nouvelle pcs emplacements)) passe au nouveau code"
   moveActivation: a pair: p [
     | ctx nt0 nt1 words sp pc fixed |

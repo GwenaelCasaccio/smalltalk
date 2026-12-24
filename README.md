@@ -105,7 +105,7 @@ w := v copyAt: 2 put: 20.
 "(PVector (1 2 3 ) PVector (1 20 3 ) PVector (1 20 3 4 ) )"
 ```
 
-Le premier lancement charge le noyau depuis ses sources (≈ 2 s) et le garde dans une **image** (`~/.st/images`, ≈ 30 Mo) : les lancements suivants démarrent en ≈ 0,1 s. Après le démarrage, les sources sont compilées par le **compilateur écrit en Smalltalk** (`st/kernel/84-st*.st`), qui produit exactement les mêmes méthodes que celui du runtime en Lisp ; les fichiers chargés sont gardés compilés dans `~/.st/cache`. Options : `--compiler lisp` (compilateur du runtime, ≈ 100 fois plus rapide), `--no-image`, `--rebuild-image`, `--bootstrap smalltalk` (noyau recompilé par le compilateur Smalltalk). `st --help` les détaille.
+Le premier lancement charge le noyau depuis ses sources (≈ 2 s) et le garde dans une **image** (`~/.st/images`, ≈ 30 Mo) : les lancements suivants démarrent en ≈ 0,1 s. Après le démarrage, les sources sont compilées par le **compilateur écrit en Smalltalk** (`st/kernel/84-st*.st`), qui produit exactement les mêmes méthodes que celui du runtime en Lisp ; les fichiers chargés sont gardés compilés dans `~/.st/cache`. Options : `--compiler lisp` (compilateur du runtime, ≈ 100 fois plus rapide), `--no-image`, `--rebuild-image`, `--bootstrap smalltalk` (noyau recompilé par le compilateur Smalltalk). `st --help` les détaille. Une image peut ne contenir qu'une partie du noyau : recettes `bureau`, `serveur`, `minimale` (`st --recipe NOM`), construites et vérifiées dans une VM enfant par `st image build` et `st image check`, dérivées par `st image derive`, identiques à l'octet d'une construction à l'autre. Guide : [`docs/bootstrap.md`](docs/bootstrap.md).
 
 ### Le shell interactif
 

@@ -1,0 +1,28 @@
+'Constructeur d'images'
+('bureau' 'minimale' 'serveur' )
+true
+true
+('Compilateur  ' '  Langages  ' '    Noyau  ' '  Noyau …' )
+--- paquets choisis
+('Noyau' )
+'paquets'
+true
+--- vérification
+recette paquets : ok
+--- construction
+true
+true
+true
+--- ouverture
+true
+true
+true
+false
+--- shell
+bureau : tout le noyau : bureau, outils, applications
+  paquets : tous ; 239 unités ; entrée desktop
+minimale : noyau et compilateur Smalltalk, sans IHM
+  paquets : Compilateur ; 49 unités ; entrée script
+serveur : réseau, vats, base objet, nœuds distribués, sans IHM
+  paquets : Distribution, Base objet, Vats, Réseau, Shell ; 103 unités ; entrée service
+recette inconnue : 'nulle'

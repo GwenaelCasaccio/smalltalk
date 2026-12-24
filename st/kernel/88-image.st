@@ -26,7 +26,9 @@ Object subclass: ImageContract [
   "description du runtime courant (miroir du Lisp, requête 24)"
   ImageContract class >> current [
     | t c |
-    t := LispEnvironment primQuery: 24 with: nil.
+    "requête refusée (vat léger : Deployer d'un Browser sur la vue d'un vat) : la dernière
+     description lue par l'hôte (lue à la fin du chargement de 99-lisp.st)"
+    t := [LispEnvironment primQuery: 24 with: nil] on: Error do: [:e | Current isNil ifTrue: [e pass]. ^Current].
     c := Current.
     (c notNil and: [c text = t]) ifTrue: [^c].
     c := self fromText: t.
@@ -68,6 +70,24 @@ Object subclass: ImageContract [
     (l at: 3) = 'absent' ifTrue: [^nil].
     ^{(l at: 3) asInteger. (l at: 4) asInteger. (l copyFrom: 5 to: l size)}
   ]
+  "classes que le runtime crée à la genèse et lit à place fixe (lignes class qui ne sont pas absent),
+   dans l'ordre du contrat : la seule liste (Deployer runtimeClassNames, épique #203, étape 6)"
+  runtimeClassNames [ ^((self linesAt: 'class') reject: [:l | (l at: 3) = 'absent']) collect: [:l | l at: 2] ]
+  "une image écrite sous la description aContract s'importe sous celle-ci : mêmes lignes, sauf les
+   classes absentes de l'image (« class X absent », image d'une recette réduite : le runtime y a
+   tourné sans elles) ; ses classes à elle doivent avoir exactement la forme d'ici"
+  accepts: aContract [
+    | mine theirs |
+    aContract text = text ifTrue: [^true].
+    mine := text splitLines. theirs := aContract text splitLines.
+    mine size = theirs size ifFalse: [^false].
+    mine with: theirs do: [:a :b |
+      a = b ifFalse: [| w |
+        w := b substrings.
+        (w size = 3 and: [(w at: 1) = 'class' and: [(w at: 3) = 'absent' and: [a substrings size > 1
+            and: [(a substrings at: 2) = (w at: 2)]]]]) ifFalse: [^false]]].
+    ^true
+  ]
   opcodeNames [ ^(self linesAt: 'opcode') collect: [:l | l at: 3] ]
   "rang (à partir de 0) du champ aName d'une classe (superclass methods format fixed name this ivars
    cvars mcount)"
@@ -96,6 +116,8 @@ Object subclass: ImageHeader [
   ImageHeader class >> kernelKey [ ^'kernel' ]
   ImageHeader class >> platformKey [ ^'platform' ]
   ImageHeader class >> heapKey [ ^'heap' ]
+  "recette de l'image (ImageRecipe recipeLine), si elle en a une (épique #203)"
+  ImageHeader class >> recipeKey [ ^'recipe' ]
   ImageHeader class >> new [ ^self basicNew setFields: OrderedCollection new ]
   setFields: aCollection [ fields := aCollection ]
   "champs dans l'ordre du fichier (Associations clé → valeur, des chaînes d'octets)"
@@ -343,6 +365,7 @@ Object subclass: ImageFile [
     h at: ImageHeader contractKey put: c version printString.
     h at: ImageHeader platformKey put: Platform current name asString.
     h at: ImageHeader contractTextKey put: c text.
+    ImageRecipe current isNil ifFalse: [h at: ImageHeader recipeKey put: ImageRecipe current recipeLine].
     ^h
   ]
   "--- fichiers : seulement par le service des fichiers du processus (Fs)"
@@ -489,4 +512,4 @@ Object subclass: ImageFile [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Association Character Dictionary Error Fs ImageWords Integer LispEnvironment Object
-  OrderedCollection Platform Sha256 String WriteStream"
+  ImageRecipe OrderedCollection Platform Sha256 String WriteStream"

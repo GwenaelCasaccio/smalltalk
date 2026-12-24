@@ -108,6 +108,10 @@ Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécu
   --kernel DIR   charge le noyau Smalltalk depuis DIR/*.st au lieu du noyau embarqué dans le
                  programme (bootstrap d'un noyau écrit par un modèle : ModelEnvironment writeTo:,
                  Bootstrap)
+  --recipe R     image décrite par une recette (épique #203) : NOM d'une recette livrée (bureau,
+                 serveur, minimale) ou FICHIER.st ; ses paquets donnent le noyau, ses réglages
+                 le tas, les seuils et les étapes, son point d'entrée ce qui démarre sans FILE ;
+                 une image par recette, qui la garde (ImageRecipe current, st image info)
   --no-extensions        ne charge pas les extensions de $HOME/.st/extensions/*.st (ni celles
                          de $HOME/.st/extensions/vat/*.st, modules chargés dans un vat léger)
   --no-world-template    pas de modèle des conteneurs (World template, démarré au premier besoin
@@ -163,8 +167,11 @@ fn st_string(s: &str) -> String {
 /// Le seuil du JIT des méthodes (`--st-jit`) fait partie de l'empreinte : les méthodes de l'image
 /// gardent le compte de départ du lancement qui l'a écrite (coupé : un compte qui n'arrive jamais à
 /// zéro), une image écrite avec `--st-jit 0` couperait le JIT des lancements suivants.
+#[allow(clippy::too_many_arguments)]
 fn image_file(
     compiled: &vm::lang::Compiled,
+    kernel: &[(String, String)],
+    recipe: Option<&str>,
     heap: u64,
     heap_max: u64,
     template: bool,
@@ -190,9 +197,13 @@ fn image_file(
         warm as u8
     );
     let mut parts: Vec<&[u8]> = vec![&code, cfg.as_bytes()];
-    for (n, s) in KERNEL {
+    for (n, s) in kernel {
         parts.push(n.as_bytes());
         parts.push(s.as_bytes());
+    }
+    // recette : autre que bureau, une autre image (bureau : celle d'aujourd'hui, même empreinte)
+    if let Some(r) = recipe.filter(|r| Some(r.as_bytes()) != vm::resources::get("recipes/bureau.st")) {
+        parts.push(r.as_bytes());
     }
     let fp = vm::image::fingerprint(&parts);
     let path = dir.join(format!("{}.img", &vm::image::hex(&fp)[..24]));
@@ -380,6 +391,34 @@ fn warm(extra: &[String]) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// Plan de démarrage d'une recette (`ImageRecipe>>bootPlan`), demandé à ce programme lancé avec
+/// l'image d'aujourd'hui : la lecture de la recette et le calcul de ses unités sont en Smalltalk.
+fn recipe_plan(text: &str) -> Result<String, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let dir = std::env::temp_dir().join(format!("st-recipe-{}", std::process::id()));
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let prog = dir.join("plan.st");
+    fs::write(
+        &prog,
+        format!(
+            "Eval [ [Transcript show: (ImageRecipe fromString: {}) bootPlan] on: ImageRecipeError do: [:e | Transcript show: 'error ' , e messageText; cr] ]\n",
+            st_string(text)
+        ),
+    )
+    .map_err(|e| e.to_string())?;
+    let out = std::process::Command::new(exe).arg("--no-extensions").arg(&prog).output();
+    let _ = fs::remove_dir_all(&dir);
+    let out = out.map_err(|e| e.to_string())?;
+    let plan = String::from_utf8_lossy(&out.stdout).into_owned();
+    if !out.status.success() {
+        return Err(format!("recipe: {}{}", plan, String::from_utf8_lossy(&out.stderr)));
+    }
+    if let Some(e) = plan.lines().find_map(|l| l.strip_prefix("error ")) {
+        return Err(format!("recipe: {e}"));
+    }
+    Ok(plan)
+}
+
 fn run() -> Result<ExitCode, String> {
     let mut heap: u64 = 1 << 26;
     let mut heap_max: Option<u64> = None;
@@ -392,6 +431,7 @@ fn run() -> Result<ExitCode, String> {
     let mut callgrind: Option<String> = None;
     let mut st_profile: Option<String> = None;
     let mut kernel_dir: Option<PathBuf> = None;
+    let mut recipe: Option<String> = None;
     let mut extensions = true;
     let mut world_template = true;
     let mut image = true;
@@ -402,6 +442,8 @@ fn run() -> Result<ExitCode, String> {
     // seuil par défaut de l'optimiseur : aucun banc ne ralentit de plus de 1,4 % (épique #69, étape 1)
     let mut st_opt: u64 = 10000;
     let mut opstats = false;
+    // étape warmUp d'une recette (sans recette : comme bureau)
+    let mut recipe_warm = true;
     let mut test = false;
     let mut chat_server = false;
     // `st [FICHIERS] image COMMANDE …` : arguments de la commande des images (ImageCommand)
@@ -488,6 +530,7 @@ fn run() -> Result<ExitCode, String> {
             }
             "--profile-callgrind" => callgrind = Some(args.next().ok_or("--profile-callgrind expects a file")?),
             "--st-profile" => st_profile = Some(args.next().ok_or("--st-profile expects a file")?),
+            "--recipe" => recipe = Some(args.next().ok_or("--recipe expects a name or a file")?),
             "--kernel" => kernel_dir = Some(PathBuf::from(args.next().ok_or("--kernel expects a directory")?)),
             "--heap" => {
                 heap = args
@@ -515,6 +558,71 @@ fn run() -> Result<ExitCode, String> {
     if warm_all {
         return warm(&warm_extra);
     }
+    // recette : son plan, demandé au système (lecture et paquets en Smalltalk), fixe le noyau, les
+    // réglages et le point d'entrée ; son texte est noté dans l'image (dernier élément de démarrage)
+    let mut recipe_units: Option<Vec<String>> = None;
+    let mut recipe_text: Option<String> = None;
+    if let Some(r) = &recipe {
+        if kernel_dir.is_some() {
+            return Err("--recipe and --kernel exclude each other".into());
+        }
+        let (text, base) = if r.contains('/') || r.ends_with(".st") {
+            let p = Path::new(r);
+            (read(p)?, p.parent().map(Path::to_path_buf))
+        } else {
+            let t = vm::resources::get(&format!("recipes/{r}.st")).ok_or_else(|| format!("unknown recipe {r}"))?;
+            (String::from_utf8_lossy(t).into_owned(), None)
+        };
+        let plan = recipe_plan(&text)?;
+        let mut units = Vec::new();
+        let mut first_files = 0;
+        for line in plan.lines() {
+            let (k, v) = line.split_once(' ').unwrap_or((line, ""));
+            let num = || v.parse::<u64>().map_err(|_| format!("recipe plan: {line}"));
+            match k {
+                "heap" => heap = num()?,
+                "heap-max" => heap_max = Some(num()?),
+                "jit" => st_jit = Some(num()?),
+                "opt" => st_opt = num()?,
+                "step" => {
+                    let (name, on) = v.split_once(' ').unwrap_or((v, "0"));
+                    let on = on == "1";
+                    match name {
+                        "recompileKernel" => bootstrap_smalltalk = on,
+                        "worldTemplate" => world_template = on,
+                        "warmUp" => recipe_warm = on,
+                        _ => return Err(format!("recipe plan: {line}")),
+                    }
+                }
+                "entry" => {
+                    if files.is_empty() && !interactive && !test && image_command.is_none() && typecheck_command.is_none() {
+                        match v {
+                            "repl" => interactive = true,
+                            "desktop" => {
+                                interactive = true;
+                                gui = true;
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                "file" => {
+                    let p = base.as_ref().map_or_else(|| PathBuf::from(v), |b| b.join(v));
+                    files.insert(first_files, p.display().to_string());
+                    first_files += 1;
+                }
+                "unit" => units.push(v.to_string()),
+                // variables ajoutées aux classes : faites par le constructeur (st image build)
+                "extension" => return Err(format!("recipe: extension {v} : seulement par st image build")),
+                _ => return Err(format!("recipe plan: {line}")),
+            }
+        }
+        recipe_units = Some(units);
+        recipe_text = Some(text);
+    } else if kernel_dir.is_none() {
+        // sans recette : l'image d'aujourd'hui, celle de la recette bureau (même empreinte)
+        recipe_text = vm::resources::get("recipes/bureau.st").map(|t| String::from_utf8_lossy(t).into_owned());
+    }
     if files.is_empty() && !interactive && !test && !chat_server && !native_gui && image_command.is_none() && typecheck_command.is_none() {
         return Err(USAGE.to_string());
     }
@@ -535,8 +643,13 @@ fn run() -> Result<ExitCode, String> {
         }
         None => {
             let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("st/kernel");
+            let keep = |n: &str| recipe_units.as_ref().is_none_or(|u| u.iter().any(|x| x == n));
             (
-                KERNEL.iter().map(|(n, s)| (n.to_string(), s.to_string())).collect(),
+                KERNEL
+                    .iter()
+                    .filter(|(n, _)| keep(n))
+                    .map(|(n, s)| (n.to_string(), s.to_string()))
+                    .collect(),
                 fs::canonicalize(src).ok(),
             )
         }
@@ -660,15 +773,17 @@ fn run() -> Result<ExitCode, String> {
     let warm = !std::env::var("ST_NO_WARMUP").is_ok_and(|v| v == "1");
     let mut boot: Vec<Vec<u8>> = vec![
         format!(
-            "{heap} {} {mode} {} {late} {} {} {} {heap_max} {} {st_opt} {}",
+            "{heap} {} {mode} {} {late} {} {} {} {heap_max} {} {st_opt} {} {}",
             world_template as u8,
             kernel.len(),
             1u8,
             bootstrap_smalltalk as u8,
             st_jit.map_or(0, |t| t + 1),
             // image à écrire : ses caches de l'écran natif sont préparés avant (st/90-boot.lisp)
-            (image && kernel_dir_given.is_none() && warm) as u8,
-            opstats as u8
+            (image && kernel_dir_given.is_none() && warm && recipe_warm) as u8,
+            opstats as u8,
+            // noyau --kernel : seules ses unités viennent de l'objet du noyau (noyau réduit, #205)
+            (kernel_dir_given.is_some() || kernel.len() < KERNEL.len()) as u8
         )
         .into_bytes(),
     ];
@@ -680,6 +795,10 @@ fn run() -> Result<ExitCode, String> {
         boot.push(s.clone().into_bytes());
     }
     for t in &file_texts {
+        boot.push(t.clone().into_bytes());
+    }
+    // texte de la recette : après les sources tardives (SysRtCli class >> noteRecipe:)
+    if let Some(t) = &recipe_text {
         boot.push(t.clone().into_bytes());
     }
     let driver = ("(pilote)", "(st-cli-main!)\n");
@@ -706,7 +825,17 @@ fn run() -> Result<ExitCode, String> {
     vm.set_kernel_object(vm::lang::bootobj::kernel_object());
     // image : seulement pour le noyau embarqué (un noyau --kernel sert aux essais de bootstrap)
     let image_path = if image && kernel_dir_given.is_none() {
-        image_file(&compiled, heap, heap_max, world_template, bootstrap_smalltalk, st_jit, warm)
+        image_file(
+            &compiled,
+            &kernel,
+            recipe_text.as_deref(),
+            heap,
+            heap_max,
+            world_template,
+            bootstrap_smalltalk,
+            st_jit,
+            warm && recipe_warm,
+        )
     } else {
         None
     };

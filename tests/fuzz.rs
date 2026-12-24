@@ -553,6 +553,73 @@ Eval [
     budget: 400_000_000,
 };
 
+const RECIPE: Target = Target {
+    name: "recipe",
+    // recettes d'image (st/kernel/82-unitsrecipe.st, épique #203) : un texte lu par ImageRecipe
+    // class>>fromString: sans rien exécuter ne lève que ImageRecipeError ; une recette lue se réécrit
+    // (recipeString) et se relit en une recette égale, et son résumé ne lève rien
+    driver: r#"
+Eval [
+  Fuzz seeds: (ImageRecipe shippedNames collect: [:n | (ImageRecipe named: n) recipeString]) asArray ,
+    {'#(#name ''x'' #packages #(''Noyau'') #entry #repl)'}.
+  Fuzz run: [:in | | bad r t e |
+    bad := nil.
+    r := [ImageRecipe fromString: in] on: ImageRecipeError do: [:x | #refused].
+    r == #refused ifFalse: [
+      r summary.
+      t := r recipeString.
+      e := [ImageRecipe fromString: t] on: ImageRecipeError do: [:x | bad := 'réécriture refusée : ' , x messageText. nil].
+      (e notNil and: [e recipeString ~= t]) ifTrue: [bad := 'réécriture relue autrement']].
+    bad]
+]
+"#,
+    lisp: &["wd-"],
+    dictionary: &[
+        b"#name ",
+        b"#packages ",
+        b"#(#all)",
+        b"#entry #repl",
+        b"#steps #(#recompileKernel #warmUp)",
+        b"#heap 16777216",
+        b"#heapMax 1073741824",
+        b"#steps #(#worldTemplate)",
+        b"''",
+        b"'",
+        b"#(",
+        b")",
+    ],
+    max_len: 512,
+    budget: 200_000_000,
+};
+
+const PACKAGES: Target = Target {
+    name: "packages",
+    // manifeste des paquets du noyau (st/packages.st, KernelPackages, épique #203) : un texte lu sans
+    // rien exécuter ne lève que KernelPackageError ; d'un manifeste lu, les fermetures des requis, la
+    // recherche d'un cycle, le paquet d'une unité et les recettes traduites en unités ne lèvent rien
+    driver: r#"
+Eval [
+  Fuzz seeds: {KernelPackages manifestSource.
+    '#(#(''A''  #(B) #(10-object)) #(B  #(''A'') #()))'.
+    '#(#(''A'' ''d'' #() #(''40-collection'' ''nulle'')))'}.
+  Fuzz run: [:in | | ps |
+    ps := [KernelPackages fromSource: in] on: KernelPackageError do: [:x | nil].
+    ps isNil ifFalse: [
+      ps packages do: [:p | ps closureOf: p].
+      ps requiresCycle.
+      ps packageOf: '10-object.st'.
+      ps packages isEmpty ifFalse: [| r |
+        [r := ImageRecipe fromString: '#(#name ''x'' #entry #script #packages #(' , ps packages first name printString , '))'.
+          r unitNamesIn: ps] on: ImageRecipeError do: [:x | nil]]].
+    nil]
+]
+"#,
+    lisp: &["wd-"],
+    dictionary: &[b"#(#(", b"'Noyau'", b"'10-object'", b"#()", b"''", b"'", b"#(", b")"],
+    max_len: 1024,
+    budget: 400_000_000,
+};
+
 const CALENDAR: Target = Target {
     name: "calendar",
     // agenda (st/kernel/99-calendar.st) : un texte du DSL lu par EventCalendar class>>fromString:
@@ -1663,6 +1730,8 @@ fn target_named(n: &str) -> &'static Target {
         "grammar" => &GRAMMAR,
         "sheet" => &SHEET,
         "deck" => &DECK,
+        "recipe" => &RECIPE,
+        "packages" => &PACKAGES,
         "calendar" => &CALENDAR,
         "ics" => &ICS,
         "shell" => &SHELL,
@@ -1676,7 +1745,7 @@ fn target_named(n: &str) -> &'static Target {
         "snapshot" => &SNAPSHOT,
         "proxy" => &PROXY,
         _ => panic!(
-            "cible inconnue : {n} (wire dbcodec dblog dbindex parser compiler outline grammar sheet deck calendar ics shell font reflector image imageheap imageverify changelog migrate snapshot proxy)"
+            "cible inconnue : {n} (wire dbcodec dblog dbindex parser compiler outline grammar sheet deck recipe packages calendar ics shell font reflector image imageheap imageverify changelog migrate snapshot proxy)"
         ),
     }
 }
@@ -1767,6 +1836,22 @@ fn sheet_smoke() {
 fn deck_smoke() {
     let (e, found) = campaign(&DECK, 1, 200, 900);
     let r = report(&DECK, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn packages_smoke() {
+    let (e, found) = campaign(&PACKAGES, 1, 200, 900);
+    let r = report(&PACKAGES, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn recipe_smoke() {
+    let (e, found) = campaign(&RECIPE, 1, 200, 900);
+    let r = report(&RECIPE, &e, &found);
     eprintln!("{r}");
     assert!(found.is_empty(), "{r}");
 }

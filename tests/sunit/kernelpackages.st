@@ -79,4 +79,14 @@ TestCase subclass: KernelPackagesTest [
     ps := KernelPackages fromSource: '#( #(''A'' '''' #(''B'') #()) #(''B'' '''' #(''A'') #()) )'.
     (self expect: ps requiresCycle) to equal: #('A' 'B')
   ]
+  "lecture rapide des classes définies (vérification des recettes) : égale à l'analyse"
+  testQuickProvidesIsProvides [
+    <timeout: 3600000>
+    | report |
+    report := WriteStream on: String new.
+    KernelUnit allDo: [:u |
+      u quickProvides asSortedCollection asArray = u provides asSortedCollection asArray ifFalse: [
+        report nextPutAll: u name , ' : ' , u quickProvides printString , ' / ' , u provides printString; nl]].
+    (self expect: report contents) to equal: ''
+  ]
 ]

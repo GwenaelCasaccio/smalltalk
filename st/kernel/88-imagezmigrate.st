@@ -562,7 +562,7 @@ ImageRewriter subclass: ImageEditor [
     | c |
     c := targetContract ifNil: [contract].
     c text = ImageContract current text ifFalse: [
-      targetContract isNil ifTrue: [^self fail: 'the image is compiled for another contract: translate its code first (translate code)'].
+      (targetContract isNil and: [(ImageContract current accepts: c) not]) ifTrue: [^self fail: 'the image is compiled for another contract: translate its code first (translate code)'].
       f header at: 'contract' put: c version printString.
       f header at: 'contract-description' put: c text].
     super writeHeaderOf: f.
