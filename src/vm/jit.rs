@@ -1580,6 +1580,53 @@ fn no_fuse() -> bool {
     *OFF.get_or_init(|| std::env::var_os("VM_JIT_NOFUSE").is_some())
 }
 
+/// Instruction qui peut écrire en mémoire, ou après laquelle le code natif peut avoir quitté le
+/// bloc (appel, aide, interruption) : les valeurs locales en registre (`Gen::locals`) sont oubliées.
+/// Liste blanche : tout ce qui n'y est pas compte comme une écriture.
+fn may_write(i: &Instr) -> bool {
+    use Instr::*;
+    !matches!(
+        i,
+        Nop | Push(_)
+            | Pop
+            | Dup
+            | Add
+            | Sub
+            | Mul
+            | Div
+            | Mod
+            | Neg
+            | AddOvf
+            | SubOvf
+            | MulOvf
+            | And
+            | Or
+            | Xor
+            | Not
+            | Shl
+            | Shr
+            | Shru
+            | Eq
+            | Neq
+            | Gt
+            | Gte
+            | Lt
+            | Lte
+            | Jump(_)
+            | JmpIfTrue(_)
+            | JmpIfFalse(_)
+            | LoadLocal(_)
+            | StoreLocal(_)
+            | Load
+            | Load8
+            | Load16
+            | Load32
+            | Load8S
+            | Load16S
+            | Load32S
+    )
+}
+
 /// Largeur d'un accès mémoire et s'il écrit : `Load*` (adresse au sommet), `Store*` (valeur au
 /// sommet, adresse dessous).
 fn mem_width(i: &Instr) -> Option<(u64, bool)> {
@@ -1976,6 +2023,10 @@ struct Gen<'a, 'b> {
     /// Accès à adresse constante (`Push K` juste avant) du bloc en cours dont la borne est vérifiée
     /// une fois à l'entrée du bloc (#427) : ip de l'instruction `Load*` / `Store*`.
     const_ok: BTreeSet<u64>,
+    /// Valeurs des cellules locales (`LoadLocal`/`StoreLocal` k) déjà en registre dans le bloc en
+    /// cours (#427) : une relecture les reprend ; oubliées par toute instruction qui peut écrire en
+    /// mémoire (`may_write`). L'écriture d'un `StoreLocal` reste faite (les sorties lisent la mémoire).
+    locals: BTreeMap<i64, Value>,
     /// Pile du bloc en cours : `sp` = `sp0 + d` (d connu à la compilation) ; bases d'adresses de
     /// `sp0` et de `fp` (constants dans un bloc) ; `sp0 * 8`.
     sp0: Value,
@@ -2017,6 +2068,7 @@ impl<'a, 'b> Gen<'a, 'b> {
             exit: Block::from_u32(0),
             prechecked: false,
             const_ok: BTreeSet::new(),
+            locals: BTreeMap::new(),
             sp0: dummy,
             d: 0,
             spbase: dummy,
@@ -2292,6 +2344,7 @@ impl<'a, 'b> Gen<'a, 'b> {
         let cd = self.b.use_var(self.countdown);
         let short = self.b.ins().icmp_imm(IntCC::UnsignedLessThanOrEqual, cd, bl.len as i64);
         let exit = self.b.create_block();
+        self.b.set_cold_block(exit);
         let go = self.b.create_block();
         self.b.ins().brif(short, exit, &[], go, &[]);
         self.b.switch_to_block(exit);
@@ -2323,7 +2376,11 @@ impl<'a, 'b> Gen<'a, 'b> {
 
         let mut ip = bl.start;
         let end = bl.start + bl.len;
+        self.locals.clear();
         while ip < end {
+            if may_write(&self.code[ip as usize]) {
+                self.locals.clear();
+            }
             if let Some(n) = self.fused_access(ip, end) {
                 ip += n;
                 continue;
@@ -2756,13 +2813,23 @@ impl<'a, 'b> Gen<'a, 'b> {
             }
             LoadLocal(k) => {
                 // bornes vérifiées pour tout le bloc (`stack_needs`) : cellule fp + k (ou argument)
-                let v = self.b.ins().load(types::I64, self.flags, self.fpbase, (local_offset(k) * 8) as i32);
+                let v = match self.locals.get(&k) {
+                    Some(&v) => v,
+                    None => {
+                        let v = self.b.ins().load(types::I64, self.flags, self.fpbase, (local_offset(k) * 8) as i32);
+                        self.locals.insert(k, v);
+                        v
+                    }
+                };
                 self.push(v);
             }
             StoreLocal(k) => {
                 let v = self.pop();
                 // jamais une cellule du cache : garde de profondeur du bloc (`stack_needs`)
                 self.b.ins().store(self.flags, v, self.fpbase, (local_offset(k) * 8) as i32);
+                // deux k peuvent désigner la même cellule (argument et local) : les autres oubliés
+                self.locals.clear();
+                self.locals.insert(k, v);
             }
             Load | Load8 | Load16 | Load32 | Load8S | Load16S | Load32S => {
                 self.need(1, ip);
@@ -3084,6 +3151,7 @@ impl<'a, 'b> Gen<'a, 'b> {
                 2 => self.b.ins().istore16(f, v, p, c as i32),
                 _ => self.b.ins().istore32(f, v, p, c as i32),
             };
+            self.locals.clear();
             Some(4)
         } else {
             let v = self.load_width(third, p, c as i32);

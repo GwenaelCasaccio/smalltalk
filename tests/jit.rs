@@ -224,6 +224,40 @@ fn the_jit_preserves_state_when_branching_out_of_a_region() {
             vec![Push(5), Push(6), Push(7), Push(8), Push(8), Load, Print, Print, Halt],
         ),
         ("adresse constante hors de la pile", vec![Push(5), Push(400), Load, Halt]),
+        // valeurs locales reprises en registre (#427) : oubliées après une écriture en mémoire
+        (
+            "local relu après une écriture par adresse",
+            vec![
+                Push(5),
+                Push(6),
+                LoadLocal(0),
+                Pop,
+                Fp,
+                Push(8),
+                Mul,
+                Push(42),
+                Store,
+                LoadLocal(0),
+                Print,
+                Print,
+                Halt,
+            ],
+        ),
+        (
+            "local relu deux fois",
+            vec![
+                Push(5),
+                Push(6),
+                Push(7),
+                StoreLocal(0),
+                LoadLocal(0),
+                LoadLocal(0),
+                Add,
+                Print,
+                Print,
+                Halt,
+            ],
+        ),
         (
             "adresse constante, écriture",
             vec![

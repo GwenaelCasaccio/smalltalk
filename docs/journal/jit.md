@@ -1502,3 +1502,34 @@ régions.
 (`tests/jit.rs`) : lecture et écriture, cellule encore gardée en registre, hors de la pile, addition
 qui déborde, base négative, adresses constantes dans et hors de la pile, régions de 1 et de 2 000
 instructions ; même journal, même erreur, même compte, même `sp`, même `ip`, même pile.
+
+**Suite (même jour).** La sortie de la vérification du compte à l'entrée de chaque bloc est
+marquée froide. Dans un bloc, un `LoadLocal k` qui suit un accès à la même cellule reprend la
+valeur en registre ; la liste blanche des instructions sans écriture en mémoire (`may_write`)
+borne cette reprise. Cela fait peu de chargements en moins (1 092 → 1 066 dans la région), parce
+que les blocs sont courts (un saut toutes les 10 instructions environ). Tests : local relu après
+une écriture par adresse qui le désigne, local relu deux fois.
+
+**Mesures en temps réel** (parseur, 30 tours, même binaire, `VM_JIT_NOFUSE` pour comparer) :
+276-280 ms avec la fusion, 274-279 ms sans ; l'interpréteur seul fait 136 ms. Aucun gain mesurable.
+L'analyse « topdown » (12 tours) explique pourquoi :
+
+| | traductions | interpréteur seul |
+|---|---|---|
+| micro-opérations retirées | 16,06 G | 15,85 G |
+| cycles | 7,13 G | 5,09 G |
+| latence d'approvisionnement | 27 % | 7,8 % |
+| attente du cache d'instructions (données) | 963 M | 138 M |
+| attente de la traduction d'adresses (tag) | 633 M | 46 M |
+| parcours de l'iTLB | 219 M | 4 M |
+
+Le travail utile est le même ; l'écart vient presque tout entier de l'approvisionnement en
+instructions. Il faudrait diviser l'empreinte du code (plus de 10 Mo) par 10, pas la réduire de 15 %.
+
+**Essais écartés.**
+- Régions plus petites (`VM_JIT_REGION` à 500, 200, 100) : plus lent, à cause des passages d'une
+  région à l'autre.
+- Code des régions copié dans une seule arène contiguë avec `MADV_HUGEPAGE` : aucune grande page
+  obtenue (mémoire à la fois inscriptible et exécutable, réglages du noyau), pas de gain.
+- Un fournisseur de mémoire propre pour Cranelift n'est pas possible : `JITMemoryKind` n'est pas
+  exporté par cranelift-jit 0.131.
