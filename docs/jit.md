@@ -255,6 +255,32 @@ méthode refusée entière `#method…` (`#methodNoSelector` : un do-it), `#noPr
 remet à zéro. Banc des boucles typiques : `bench/realtime/optimizer.st` (temps, instructions par
 tour, raisons ; à comparer avec `--st-opt 0`).
 
+## IR SSA des méthodes (épique #437)
+
+L'épique #437 remplace, pas à pas, le texte Lisp des traductions par une IR SSA en Smalltalk
+(`st/kernel/85-optimizerssa.st`). Cette IR est connue de la VM, abaissée directement en code natif et
+gardée dans l'image.
+
+**Étape 0** : format, vérificateur, interpréteur de référence. Rien ne s'en sert encore hors des tests.
+- `SsaCode` : un `ByteArray` (blocs de base à paramètres, une valeur typée par instruction), ses
+  littéraux, sa table de désoptimisation et la méthode d'origine.
+- Types des valeurs : objet, entier brut, booléen de condition.
+- Opérations au niveau objet : envoi, garde de classe ou d'entier, champ, arithmétique entière qui
+  désoptimise au débordement, sauts, retour. Le format est décrit en tête du fichier.
+- `SsaVerifier` est le juge, et une IR refusée l'est par une `SsaError` :
+  - la SSA est bien formée et les valeurs bien typées ;
+  - chaque lecture de champ est dominée par une garde de classe qui le couvre, chaque entier brut par
+    une garde d'entier ;
+  - les états de désoptimisation sont complets : cadres `#(méthode pc receveur cases pile)` dont les
+    valeurs sont définies au point, avec la profondeur de pile calculée par le vérificateur des
+    bytecodes.
+- `SsaInterpreter` est l'oracle des abaissements. `SsaCode>>link` lie à la place de la méthode
+  d'origine une méthode tremplin, comme une version optimisée. Elle passe son activation à
+  l'interpréteur, et une désoptimisation la remplace en place par les cadres d'origine
+  (`Optimizer mirror deoptimize:above:frames:`).
+- `SsaBuilder` écrit une IR, et `SsaCode>>disassembly` la rend lisible.
+- Tests : `tests/sunit/optimizerssa.st`. Cible de fuzz : `ir`.
+
 ## Plateformes
 
 | plateforme | statut | vérifié par |

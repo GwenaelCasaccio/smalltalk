@@ -1,0 +1,218 @@
+"IR SSA (épique #437, étape 0 ; st/kernel/85-optimizerssa.st) : des IR écrites à la main donnent les
+ mêmes résultats et les mêmes erreurs que leur méthode d'origine sous l'interpréteur de référence,
+ désoptimisation comprise (garde qui échoue, entier qui déborde) ; le vérificateur refuse une IR mal
+ formée par une SsaError, jamais par une autre erreur."
+Object subclass: SsaSample [
+  sumTo: n [ | s | s := 0. 1 to: n do: [:i | s := s + i]. ^s ]
+  factorial: n [ | r | r := 1. 1 to: n do: [:i | r := r * i]. ^r ]
+  xOf: a plus: b [ ^a x + b x ]
+]
+Object subclass: SsaPt [
+  | x y |
+  SsaPt class >> x: ax [ ^self new setX: ax ]
+  setX: ax [ x := ax ]
+  x [ ^x ]
+]
+"même protocole, autre forme : la garde de classe échoue"
+Object subclass: SsaOther [
+  x [ ^100 ]
+]
+
+TestCase subclass: OptimizerSsaTest [
+  "pc de la tête de boucle d'un to:do: (cible du saut arrière) et de l'incrément (PUSH_TEMP i juste
+   avant PUSH_LIT 1, SEND_ARITH +, STORE_TEMP, POP, JUMP)"
+  loopPcsOf: m [
+    | r ins k |
+    r := StBytecodeReader on: m.
+    ins := r instructions.
+    k := 0.
+    ins doWithIndex: [:i :j | ((i at: 2) = 20 and: [(i at: 3) < (i at: 1)]) ifTrue: [k := j]].
+    ((ins at: k - 5) at: 2) = 5 ifFalse: [^self error: 'disposition inattendue du to:do:'].
+    ^Array with: ((ins at: k) at: 3) with: ((ins at: k - 5) at: 1)
+  ]
+  "IR d'une boucle 1 to: n accumulant par op (13 addition, 15 multiplication) depuis init ; cases
+   n acc i limite"
+  loopIr: m op: op init: init [
+    | b recv n nl nn z one d0 d1 d2 head body exit acc i c acc2 i2 pcs |
+    pcs := self loopPcsOf: m.
+    b := SsaBuilder for: m.
+    recv := b receiver. n := b arg: 1. nl := b const: nil.
+    d0 := b deoptFrames: {{m. 0. recv. {n. nl. nl. nl}. #()}}.
+    b guardInt: n deopt: d0.
+    nn := b unbox: n. z := b intk: init. one := b intk: 1.
+    head := b block: #(#int #int). body := b block: #(). exit := b block: #().
+    b jump: head with: {z. one}.
+    b at: head.
+    acc := (b paramsOf: head) at: 1. i := (b paramsOf: head) at: 2.
+    c := b ile: i with: nn.
+    b branch: c to: body else: exit.
+    b at: body.
+    d1 := b deoptFrames: {{m. pcs at: 1. recv. {n. acc. i. n}. #()}}.
+    acc2 := op = 13 ifTrue: [b iadd: acc with: i deopt: d1] ifFalse: [b imul: acc with: i deopt: d1].
+    d2 := b deoptFrames: {{m. pcs at: 2. recv. {n. acc2. i. n}. #()}}.
+    i2 := b iadd: i with: one deopt: d2.
+    b loopCheck.
+    b jump: head with: {acc2. i2}.
+    b at: exit.
+    b return: (b box: acc).
+    ^b code
+  ]
+  sumIr [ ^self loopIr: SsaSample >> #sumTo: op: 13 init: 0 ]
+  factorialIr [ ^self loopIr: SsaSample >> #factorial: op: 15 init: 1 ]
+  "a x + b x, champs lus sous garde de classe, addition par un envoi"
+  pointIr [
+    | m b recv a bb nl d0 ax bx |
+    m := SsaSample >> #xOf:plus:.
+    b := SsaBuilder for: m.
+    recv := b receiver. a := b arg: 1. bb := b arg: 2. nl := b const: nil.
+    d0 := b deoptFrames: {{m. 0. recv. {a. bb}. #()}}.
+    b guard: a class: SsaPt deopt: d0.
+    b guard: bb class: SsaPt deopt: d0.
+    ax := b field: 0 of: a. bx := b field: 0 of: bb.
+    b return: (b send: #+ to: ax with: {bx} deopt: d0).
+    ^b code
+  ]
+  run: ssa on: rcv with: args [ ssa link. ^[rcv perform: ssa method selector withArguments: args] ensure: [ssa unlink] ]
+
+  testLoopMatchesTheMethod [
+    | ssa s |
+    ssa := self sumIr.
+    s := SsaSample new.
+    #(0 1 10 1000) do: [:n | (self expect: (self run: ssa on: s with: {n})) to equal: (s sumTo: n)]
+  ]
+  "garde d'entier qui échoue : la méthode d'origine reprend au début (limite flottante)"
+  testFailedGuardDeoptimizesToTheMethod [
+    | s |
+    s := SsaSample new.
+    (self expect: (self run: self sumIr on: s with: {3.5})) to equal: (s sumTo: 3.5).
+    (self expect: (self run: self sumIr on: s with: {3.5})) to equal: 6
+  ]
+  "une erreur de la méthode d'origine est la même par l'IR (garde, désoptimisation, erreur)"
+  testErrorsAreTheMethodErrors [
+    | s |
+    s := SsaSample new.
+    (self expect: [self run: self sumIr on: s with: {'x'}]) to raise: Error.
+    (self expect: [s sumTo: 'x']) to raise: Error
+  ]
+  "débordement au milieu de la boucle : reprise à la tête de boucle avec les valeurs de l'IR, la
+   méthode d'origine finit en grands entiers"
+  testOverflowDeoptimizesInTheLoop [
+    | s |
+    s := SsaSample new.
+    (self expect: (self run: self factorialIr on: s with: {20})) to equal: (s factorial: 20).
+    (self expect: (self run: self factorialIr on: s with: {30})) to equal: (s factorial: 30).
+    (self expect: (self run: self factorialIr on: s with: {30}) class == SmallInteger) to beFalse
+  ]
+  testGuardedFieldsAndSend [
+    | s |
+    s := SsaSample new.
+    (self expect: (self run: self pointIr on: s with: {SsaPt x: 3. SsaPt x: 4})) to equal: 7.
+    "garde de classe qui échoue : l'envoi x de la méthode d'origine"
+    (self expect: (self run: self pointIr on: s with: {SsaOther new. SsaPt x: 4})) to equal: 104.
+    "addition envoyée : même erreur que l'origine"
+    (self expect: [self run: self pointIr on: s with: {SsaPt x: nil. SsaPt x: 4}]) to raise: Error
+  ]
+  testDisassembly [
+    | t |
+    t := self sumIr disassembly.
+    (self expect: (t includesSubstring: 'guardint')) to beTrue.
+    (self expect: (t includesSubstring: 'b1(v')) to beTrue
+  ]
+
+  "--- refus du vérificateur"
+  refused: ssa [ (self expect: [ssa verify]) to raise: SsaError ]
+  testRefusesUseBeforeDefinition [
+    | m b t f j v |
+    m := SsaSample >> #sumTo:.
+    b := SsaBuilder for: m.
+    t := b block: #(). f := b block: #(). j := b block: #().
+    b branch: (b ident: (b receiver) with: (b arg: 1)) to: t else: f.
+    b at: t. v := b const: 1. b jump: j with: #().
+    b at: f. b jump: j with: #().
+    "v n'est défini que d'un côté"
+    b at: j. b return: v.
+    self refused: b code
+  ]
+  testRefusesFieldWithoutGuard [
+    | m b |
+    m := SsaSample >> #xOf:plus:.
+    b := SsaBuilder for: m.
+    b return: (b field: 0 of: (b arg: 1)).
+    self refused: b code
+  ]
+  testRefusesFieldBeyondTheGuardedClass [
+    | m b a d |
+    m := SsaSample >> #xOf:plus:.
+    b := SsaBuilder for: m.
+    a := b arg: 1.
+    d := b deoptFrames: {{m. 0. b receiver. {a. a}. #()}}.
+    b guard: a class: SsaPt deopt: d.
+    b return: (b field: 2 of: a).
+    self refused: b code
+  ]
+  testRefusesUnboxWithoutGuard [
+    | m b |
+    m := SsaSample >> #sumTo:.
+    b := SsaBuilder for: m.
+    b return: (b box: (b unbox: (b arg: 1))).
+    self refused: b code
+  ]
+  testRefusesWrongTypes [
+    | m b n |
+    m := SsaSample >> #sumTo:.
+    b := SsaBuilder for: m.
+    n := b arg: 1.
+    "addition d'objets, sans garde ni déballage"
+    b return: (b box: (b iadd: n with: n deopt: (b deoptFrames: {{m. 0. b receiver. {n. n. n. n}. #()}}))).
+    self refused: b code
+  ]
+  testRefusesJumpArgumentCount [
+    | m b h |
+    m := SsaSample >> #sumTo:.
+    b := SsaBuilder for: m.
+    h := b block: #(#obj).
+    b jump: h with: #().
+    b at: h. b return: ((b paramsOf: h) at: 1).
+    self refused: b code
+  ]
+  "cadre dont la pile n'a pas la profondeur que le vérificateur des bytecodes calcule au pc"
+  testRefusesDeoptFrameDepth [
+    | m b n d |
+    m := SsaSample >> #sumTo:.
+    b := SsaBuilder for: m.
+    n := b arg: 1.
+    d := b deoptFrames: {{m. 0. b receiver. {n. n. n. n}. {n}}}.
+    b deopt: d.
+    self refused: b code
+  ]
+  testRefusesMalformedBytes [
+    | ok c |
+    ok := self sumIr.
+    c := ok code.
+    self refused: (SsaCode method: ok method code: (c copyFrom: 1 to: c size - 1) literals: ok literals deopts: ok deopts).
+    self refused: (SsaCode method: ok method code: c , #[0] literals: ok literals deopts: ok deopts).
+    self refused: (SsaCode method: ok method code: (c copy at: 2 put: 9; yourself) literals: ok literals deopts: ok deopts).
+    self refused: (SsaCode method: ok method code: c literals: #() deopts: ok deopts).
+    self refused: (SsaCode method: ok method code: c literals: ok literals deopts: #()).
+    self refused: (SsaCode method: ok method code: #[] literals: ok literals deopts: ok deopts)
+  ]
+  "octets changés au hasard (graine fixe) : vérifiés ou refusés par une SsaError, rien d'autre ; une IR
+   qui passe le vérificateur s'exécute ou désoptimise sans erreur du runtime"
+  testMutatedBytesAreRefusedCleanly [
+    | ok seed other |
+    ok := self sumIr.
+    seed := 12345.
+    other := 0.
+    300 timesRepeat: [| c k |
+      c := ok code copy.
+      1 to: 3 do: [:x |
+        seed := (seed * 1103515245 + 12345) \\ 2147483648.
+        k := seed \\ c size + 1.
+        seed := (seed * 1103515245 + 12345) \\ 2147483648.
+        c at: k put: seed \\ 256].
+      [[(SsaCode method: ok method code: c literals: ok literals deopts: ok deopts) verify]
+        on: SsaError do: [:e | nil]]
+          on: Error do: [:e | other := other + 1]].
+    (self expect: other) to equal: 0
+  ]
+]

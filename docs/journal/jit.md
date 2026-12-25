@@ -1562,3 +1562,37 @@ survenus pendant le test.
 En temps réel, le parseur fait alors 175-184 ms (262 avant, 114 pour l'interpréteur seul) ; icons et windowmove sont égaux.
 
 La taille du corps de boucle ne sépare pas les deux familles : 39 à 410 octets dans le rendu, 33 à 664 dans le parseur. Le reste de l'écart du parseur relève de l'épique #437 (IR SSA).
+
+### IR SSA, étape 0 : format, vérificateur, interpréteur de référence (#429, épique #437, 2026-12-25)
+
+**Pourquoi.** #427 a montré que le code natif des traductions perd son temps à aller chercher les
+instructions. Il y a environ 13 instructions de la VM par octet de bytecode et plus de 10 Mo de code,
+parce que chaque étape (texte Lisp, machine à pile, régions Cranelift) efface ce que savait la
+précédente. L'épique #437 donne au JIT des méthodes une IR SSA en Smalltalk, vérifiée par la VM,
+abaissée en une étape et gardée dans l'image.
+
+**Fait** (`st/kernel/85-optimizerssa.st`) :
+- **Format, version 1.** Blocs de base à paramètres (SSA sans phi), une valeur typée par instruction
+  (objet, entier brut, booléen brut), 25 opérations au niveau objet. Les états de désoptimisation sont
+  des cadres d'origine dont les cases désignent des valeurs SSA.
+- **Vérificateur.** Lecture bornée par ce qui reste à lire, dominance par ensembles (point fixe), et
+  gardes qui dominent chaque champ lu et chaque entier déballé. Les états sont confrontés au
+  vérificateur des bytecodes : pc d'une instruction, nombre de cases, profondeur de pile.
+- **Interpréteur de référence.** Il s'exécute dans l'activation d'une méthode tremplin liée à la
+  place de l'originale (`linkOptimized:for:dependencies:`). Le miroir de désoptimisation exige que le
+  premier cadre remplace en place une activation de même sélecteur, même classe et même receveur,
+  d'où le tremplin, qui a autant de temporaires que la méthode d'origine plus sa pile.
+- **Constructeur et désassembleur.**
+
+**Tests** (`tests/sunit/optimizerssa.st`, 15). Une boucle `to:do:` écrite à la main donne les
+résultats de la méthode. Une garde d'entier qui échoue reprend au début (limite flottante). Un
+débordement de `factorial:` au 21e tour reprend à la tête de boucle avec les valeurs de l'IR, et la
+méthode d'origine finit en grands entiers. Les champs sont lus sous garde de classe, et une garde qui
+échoue passe par l'envoi d'origine ; les erreurs sont celles de l'origine. Neuf refus du vérificateur.
+300 mutations d'octets sont acceptées ou refusées par une `SsaError` seulement. Cible de fuzz `ir`.
+
+**Pas encore** :
+- l'IR n'est connue que du Smalltalk : le format entrera dans le contrat runtime ↔ image quand la VM
+  le lira (étapes 3 et 5) ;
+- pas de blocs ni de retour non local : ils viendront avec l'optimiseur (étape 1), qui les met en
+  ligne.
