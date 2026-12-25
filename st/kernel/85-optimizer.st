@@ -329,7 +329,7 @@ Object subclass: OptimizerState [
 StBytecodes subclass: Optimizer [
   | method reader code n lits fixups map validity nextSlot deps inlined profileSites maxDepth marks placeholders
     scratch root currentSite origins nOrigins scopes readerCache intCache siteFlags profileCache inlinedBytes
-    noVirtual nObjects virtualCache proof savedProfiles refusal guards known knownSelf entryGuards customClasses valueCache |
+    noVirtual nObjects virtualCache proof savedProfiles refusal guards known knownSelf entryGuards customClasses valueCache emitted |
   MaxMethodBytes := 600.
   MaxCalleeBytes := 40.
   "itérateur qui reçoit des blocs inlinés, bloc inliné ; portées imbriquées au plus (racine comprise)"
@@ -454,7 +454,7 @@ StBytecodes subclass: Optimizer [
     State counts at: key put: (State counts at: key ifAbsent: [0]) + 1.
     self count: #optimized.
     State note: ((OptimizerEvent kind: (aDictionaryOrNil isNil ifTrue: [#optimized] ifFalse: [#warm]) method: aMethod detail: o guards)
-      version: opt; dependencies: o dependencies; yourself).
+      version: opt; dependencies: o dependencies; shape: o shape; yourself).
     ^opt
   ]
   "derniers événements (OptimizerEvent), du plus ancien au plus récent"
@@ -544,6 +544,21 @@ StBytecodes subclass: Optimizer [
   ]
   "pourquoi build: a rendu nil"
   refusal [ ^refusal ifNil: ['rien à gagner'] ]
+  noteEmitted: aSymbol [ emitted at: aSymbol put: (emitted at: aSymbol ifAbsent: [0]) + 1 ]
+  "ce que la version construite doit aux étapes de l'épique #413 (outil « Optimiseur ») : textes"
+  shape [
+    | r |
+    r := OrderedCollection new.
+    (customClasses isNil or: [customClasses isEmpty]) ifFalse: [
+      r add: 'corps par classe de self : ' , (customClasses inject: '' into: [:a :c | a , ' ' , c name])].
+    (entryGuards isNil or: [entryGuards isEmpty]) ifFalse: [
+      r add: 'gardes d''entrée : ' , (entryGuards inject: '' into: [:a :g |
+        a , ' ' , ((g at: 1) < 0 ifTrue: ['self'] ifFalse: [(method tempNames ifNil: [#()]) at: (g at: 1) + 1 ifAbsent: ['arg ' , (g at: 1) printString]]) , ' ' , (g at: 2) name])].
+    emitted isNil ifFalse: [
+      (emitted at: #valueGuard ifAbsent: [0]) > 0 ifTrue: [r add: 'gardes sur une valeur : ' , (emitted at: #valueGuard) printString , ' site(s)'].
+      (emitted at: #factSite ifAbsent: [0]) > 0 ifTrue: [r add: 'sites prouvés par les types : ' , (emitted at: #factSite) printString]].
+    ^r asArray
+  ]
   "gardes de la racine de la version construite : Array de #(pc sélecteur classes)"
   guards [ ^guards ifNil: [#()] ]
   "lecteur de m, fait une fois par optimisation (choix des sites, essais repris après un abandon,
@@ -835,6 +850,7 @@ StBytecodes subclass: Optimizer [
     inlined := 0.
     inlinedBytes := 0.
     nObjects := 0.
+    emitted := Dictionary new.
     scratch := nil.
     currentSite := nil.
     maxDepth := method stackSize + 1.
@@ -1186,6 +1202,7 @@ StBytecodes subclass: Optimizer [
   "garde sur la valeur, puis l'appelée spécialisée, pour chaque valeur testée par l'appelée ; aucune :
    l'envoi ordinaire. Le receveur (classe exacte) est dans la case base"
   emitValueCallee: c spec: spec base: base args: argSlots scope: s site: pc d0: d0 send: sendOp x: sx y: y done: done results: results [
+    self noteEmitted: #valueGuard.
     (spec at: 2) do: [:sym | | nv |
       nv := self newLabel.
       self emitOp: PushIvarOf x: base y: (spec at: 1).
@@ -1475,10 +1492,20 @@ StBytecodes subclass: Optimizer [
     (sure isNil and: [(marks at: d0 + 1) isNil]) ifTrue: [
       (self factClassAt: pc) ifNotNil: [:k |
         sure := callees detect: [:c | (c at: 1) == k] ifNone: [nil].
-        sure isNil ifFalse: [self addDep: #'*facts*'. self class noteReason: #factSite]]].
-    sure notNil ifTrue: [
+        sure isNil ifFalse: [self addDep: #'*facts*'. self noteEmitted: #factSite. self class noteReason: #factSite]]].
+    sure notNil ifTrue: [ | spec |
       self emitOp: Pop.
-      self emitCallee: (sure at: 2) class: (sure at: 1) selfTemp: base args: argSlots parent: root site: pc base: d0.
+      spec := self valueSpecAt: sure args: argSlots.
+      spec isNil
+        ifTrue: [self emitCallee: (sure at: 2) class: (sure at: 1) selfTemp: base args: argSlots parent: root site: pc base: d0]
+        ifFalse: [
+          "classe sûre, appelée à spécialiser par valeur : les gardes sur la valeur, sans garde de classe"
+          done := self newLabel.
+          results := OrderedCollection new.
+          self emitValueCallee: sure spec: spec base: base args: argSlots scope: root site: pc d0: d0 send: (i at: 2) x: x y: y done: done results: results.
+          ((results , argSlots) detect: [:mk | self isObject: mk] ifNone: [nil]) ifNotNil: [:obj | ^self escape: obj].
+          self place: done.
+          marks at: d0 + 1 put: nil].
       n > MaxCodeBytes ifTrue: [self bail: #codeTooBig].
       self addDep: (method literals at: x + 1).
       self class stats at: #provenSites put: (self class stats at: #provenSites) + 1.
@@ -1956,7 +1983,7 @@ Object subclass: OptScope [
 "un événement de l'optimiseur (outil « Optimiseur ») : #optimized, #warm (réoptimisée au démarrage),
  #refused, #exhausted, #failed ; detail : gardes (#optimized, #warm) ou raison"
 Object subclass: OptimizerEvent [
-  | kind method detail version deps time |
+  | kind method detail version deps time shape |
   OptimizerEvent class >> kind: aSymbol method: aMethod detail: anObject [
     ^self new setKind: aSymbol method: aMethod detail: anObject
   ]
@@ -1965,6 +1992,8 @@ Object subclass: OptimizerEvent [
   dependencies: anArray [ deps := anArray ]
   kind [ ^kind ] method [ ^method ] detail [ ^detail ] version [ ^version ] time [ ^time ]
   dependencies [ ^deps ifNil: [#()] ]
+  shape: anArray [ shape := anArray ]
+  shape [ ^shape ifNil: [#()] ]
   isOptimization [ ^kind == #optimized or: [kind == #warm] ]
   "la version est-elle encore liée à l'originale ?"
   isLive [ ^version notNil and: [method optimizedVersion == version] ]

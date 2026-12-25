@@ -199,7 +199,15 @@ méthodes optimisées sont notées avec leurs profils d'envois ; au démarrage, 
 réoptimise en tâche de fond d'après ces profils (`Optimizer rememberForImage`, `warmStart`,
 `reoptimizeRemembered`). L'outil « Optimiseur » du bureau (catégorie Développement) montre les
 versions liées (gardes, arbre des portées inlinées), les versions défaites et leur cause, les refus
-avec leur raison (`Optimizer events`) ; le Browser marque « (optimisée) » une méthode liée.
+avec leur raison (`Optimizer events`) ; le Browser marque « (optimisée) » une méthode liée. Sous
+chaque version liée, ce qu'elle doit aux optimisations décrites plus bas (`OptimizerEvent>>shape`) :
+
+    FB>>fillChars:n:
+      gardes d'entrée :  t TypedArray
+      gardes sur une valeur : 1 site(s)
+
+puis le décompte des raisons de l'optimiseur, de la plus fréquente à la moins fréquente
+(`Optimizer reasons` : sites inlinés, refus par cause, `#entryGuard`, `#customBody`, `#factSite`…).
 
 **Gardes d'entrée.** Self, ou un argument (jamais réaffecté), qui est le receveur de sites de la
 racine n'ayant vu qu'une seule et même classe, sur au moins deux sites ou un site dans une boucle,

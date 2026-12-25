@@ -1,7 +1,9 @@
 "Outil « Optimiseur » du bureau (épique #69, #68) : ce que fait l'optimiseur adaptatif
  (85-optimizer.st), d'après son rapport (Smalltalk optimizer) et ses derniers événements
  (Optimizer events) : méthodes optimisées et l'arbre de chacune (portées inlinées, tirées de la carte
- de la version, et gardes de classe de la racine), versions défaites avec leur cause, méthodes
+ de la version, gardes de classe de la racine, et ce que la version doit à l'épique #413 : corps par
+ classe de self, gardes d'entrée, gardes sur une valeur, sites prouvés par les types), décompte des
+ raisons, versions défaites avec leur cause, méthodes
  refusées, épuisées ou en erreur, méthodes notées pour le démarrage à chaud. Le Browser marque d'un
  « (optimisée) » une méthode qui a une version liée."
 Object subclass: OptimizerView [
@@ -19,6 +21,8 @@ Object subclass: OptimizerView [
     s nl; nextPutAll: 'Versions défaites'; nl.
     (events select: [:e | e isOptimization and: [e isLive not]]) do: [:e |
       s nextPutAll: '  '; nextPutAll: e label; nextPutAll: ' : '; nextPutAll: e undoneCause; nl].
+    s nl; nextPutAll: 'Raisons (décisions de l''optimiseur, de la plus fréquente)'; nl.
+    Optimizer reasons do: [:r | s nextPutAll: '  '; nextPutAll: r key; nextPutAll: ' '; print: r value; nl].
     s nl; nextPutAll: 'Refusées, épuisées, erreurs'; nl.
     (events reject: [:e | e isOptimization]) do: [:e |
       s nextPutAll: '  '; nextPutAll: (self kindLabel: e kind); nextPutAll: ' '; nextPutAll: e label;
@@ -41,6 +45,7 @@ Object subclass: OptimizerView [
         nextPutAll: ' : '.
       (g at: 3) do: [:c | s print: c] separatedBy: [s nextPutAll: ', '].
       s nl].
+    e shape do: [:t | s nextPutAll: '    '; nextPutAll: t; nl].
     scopes := (Deoptimizer mapOf: e version) ifNil: [#()] ifNotNil: [:m | m scopes].
     2 to: scopes size do: [:i | | sc d p |
       sc := scopes at: i.

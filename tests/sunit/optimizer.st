@@ -305,6 +305,7 @@ TestCase subclass: OptimizerTest [
     opt := self optimize: #invariant:n: warm: [b invariant: p n: 5].
     (self expect: opt notNil) to beTrue.
     (self expect: (self guardsIn: opt)) to equal: 1.
+    (self expect: (self shapeOf: opt)) to equal: #('gardes d''entrée :  p OptzPoint').
     (self expect: (b invariant: p n: 10)) to equal: 280.
     (self expect: (OptzBench >> #invariant:n:) optimizedVersion notNil) to beTrue
   ]
@@ -336,12 +337,15 @@ TestCase subclass: OptimizerTest [
     opt := Optimizer optimize: m.
     (self expect: opt notNil) to beTrue.
     (self expect: (Optimizer reasons detect: [:a | a key == #customBody] ifNone: [nil -> 0]) value) to equal: 3.
+    (self expect: ((self shapeOf: opt) includes: 'corps par classe de self :  OptzA OptzB OptzC')) to beTrue.
     (self expect: (xs collect: [:x | x total])) to equal: #(55 110 54).
     (self expect: (OptzD new setItems: #()) total) to equal: 200.
     (self expect: (OptzSuper new setItems: (1 to: 10) asArray) total) to equal: 1055.
     (self expect: m optimizedVersion notNil) to beTrue.
     Optimizer mirror linkOptimized: nil for: m dependencies: #()
   ]
+  "ce que l'outil « Optimiseur » dit de la version (épique #413, étape 8)"
+  shapeOf: opt [ ^(Optimizer events detect: [:e | e version == opt] ifNone: [^#()]) shape ]
   chars: n [ ^Array ofType: 'Character' withAll: (String new: n withAll: $a) ]
   "garde sur une valeur (épique #413, étape 5) : at:put: d'un TypedArray, trop grande pour l'inlining
    ordinaire, est inlinée une fois par valeur de kind qu'elle teste, sous une garde sur cette valeur ;
@@ -355,6 +359,7 @@ TestCase subclass: OptimizerTest [
     opt := self optimize: #fillChars:n: warm: [b fillChars: (self chars: 4) n: 4].
     (self expect: opt notNil) to beTrue.
     (self expect: (opt literals includes: #string)) to beTrue.
+    (self expect: ((self shapeOf: opt) anySatisfy: [:t | t startsWith: 'gardes sur une valeur'])) to beTrue.
     t := b fillChars: (self chars: 6) n: 6.
     (self expect: t asArray) to equal: (String new: 6 withAll: $b) asArray.
     (self expect: t storageKind) to equal: #string

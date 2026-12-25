@@ -1420,3 +1420,40 @@ disparaît. Pas d'effet sur les bancs, qui n'installent pas de faits.
 **Test.** `testFactProvenSiteDropsItsGuard` (`optimizertypes.st`) : version sans garde, résultat,
 installation d'une méthode qui dément le fait (version défaite, faits périmés, nouveau résultat),
 puis réoptimisation avec la garde revenue.
+
+### Étape 7, fin : les programmes de #315 (#421, 2026-12-25)
+
+Les deux programmes de #315 ont été remesurés sur la branche, cache `.native` rempli, en régime
+établi :
+
+| programme | défaut | `--st-opt 0` | `--st-jit 0 --st-opt 0` |
+|---|---|---|---|
+| composite (douze tours de 10 itérations) | 2,97 s | 3,54 s | 5,1 s |
+| parseur `MetaGrammar` (tours 9 à 12) | 245 à 265 ms | 223 à 266 ms | 141 à 156 ms |
+
+Le composite remplit le critère : l'optimiseur fait gagner 16 % au lieu de ralentir de 70 %. Le
+parseur reste plus lent que l'interpréteur, avec ou sans l'optimiseur. La cause est le code natif
+des traductions de l'étage 2 : 25 % d'instructions de la VM en moins, mais 2,43 instructions par
+cycle contre 3,46 et 3,6 fois plus d'erreurs de prédiction des branches. Ce point est sorti de
+l'épique, en #427, avec les mesures.
+
+Délier une version qui ne paie pas n'a pas été construit : aucune version mesurée ne coûte plus
+que l'original, ni en instructions de la VM (bancs de la CI, étapes 3 à 6), ni en temps réel
+(composite). Un mécanisme de mesure avant et après coûterait sur chaque version pour un cas qu'on
+n'a pas trouvé.
+
+### Étape 8 : l'outil et le guide (#422, 2026-12-25)
+
+- `Optimizer>>shape` décrit, pour chaque version construite, ce qu'elle doit à l'épique : corps
+  par classe de self, gardes d'entrée (valeur gardée et classe), nombre de gardes sur une valeur,
+  nombre de sites prouvés par les types. Ces textes sont gardés dans l'`OptimizerEvent` (`shape`)
+  et affichés par l'outil « Optimiseur » sous chaque version liée. L'outil affiche aussi le
+  décompte des raisons (`Optimizer reasons`).
+- En écrivant le test de la note, un défaut de l'étape 5 est apparu : un site dont la classe est
+  sûre (garde d'entrée, classe prouvée) prenait le chemin sans garde et n'était pas spécialisé par
+  valeur. Ce chemin passe maintenant par `emitValueCallee:…` sans garde de classe. Mesure de
+  l'étape 5 inchangée (son programme n'avait pas de garde d'entrée), bancs inchangés.
+- Guide `docs/jit.md` : un paragraphe par optimisation, avec un exemple mesuré (gardes d'entrée,
+  corps par classe, garde sur une valeur, types prouvés), et l'outil.
+- Tests : `shapeOf:` dans `optimizer.st` (gardes d'entrée, corps par classe, garde sur une
+  valeur) ; le programme `85-optimizerwarm` vérifie que le texte de l'outil contient les raisons.
