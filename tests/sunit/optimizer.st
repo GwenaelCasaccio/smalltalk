@@ -149,7 +149,9 @@ TestCase subclass: OptimizerTest [
    coûtait 11,2 millions d'instructions au seuil par défaut du JIT (7 au seuil 1), 17 avant l'étape ;
    un refus sans site à une ou deux classes, 0,2 million (0,7 avant : lecteur de bytecodes et analyse
    des sites). Étape 5 : 11,7 et 0,24 millions, les mêmes sous les variantes du GC (collecte finie avant
-   la mesure)"
+   la mesure). Épique #413 (étapes 3 à 6 : corps par classe, gardes d'entrée, garde sur une valeur,
+   types) : 11,8 millions au seuil par défaut, 8,8 au seuil 1, mais 15,4 sous une jeune génération de
+   64 Ko (les collectes mineures pendant la construction comptent) : limite à 16 millions"
   "raisons comptées (épique #413, étape 0) : site inliné, site mégamorphe"
   testReasonsAreCounted [
     | b p c m |
@@ -170,7 +172,7 @@ TestCase subclass: OptimizerTest [
     b := OptzBench new. p := self pt: 3 y: 4.
     m := self warm: #loop:n: with: [b loop: p n: 5].
     Optimizer versionOf: m.
-    (self expect: (self instructionsOf: [v := Optimizer versionOf: m])) to beAtMost: 15000000.
+    (self expect: (self instructionsOf: [v := Optimizer versionOf: m])) to beAtMost: 16000000.
     (self expect: v notNil) to beTrue
   ]
   "épique #413, étape 7 : le code de l'optimiseur est interprété (ses traductions coûtaient bien plus
