@@ -16678,7 +16678,7 @@ global stjit-arena 0
 global stjit-orig 0
 global stjit-arena-mask 1048575
 global stjit-sites 0
-global stjit-max-bytes 1500
+global stjit-max-bytes 400
 global stjit-compiled 0
 global stjit-dump 0
 global stjit-emit 1

@@ -1533,3 +1533,24 @@ instructions. Il faudrait diviser l'empreinte du code (plus de 10 Mo) par 10, pa
   obtenue (mémoire à la fois inscriptible et exécutable, réglages du noyau), pas de gain.
 - Un fournisseur de mémoire propre pour Cranelift n'est pas possible : `JITMemoryKind` n'est pas
   exporté par cranelift-jit 0.131.
+
+**Taille maximale des traductions : 1 500 → 400 octets de bytecode.** C'est ce qui divise
+l'empreinte du code natif. Mesures en temps réel, mêmes sources, trois binaires (`taskset`, tours
+21 à 30 du parseur) :
+
+| réglage | parseur | composite (#315) |
+|---|---|---|
+| 1 500 octets (avant) | 262-263 ms | 1,26-1,44 s |
+| 400 octets, sauf les méthodes à boucle | 175-184 ms | 1,29-1,31 s |
+| 400 octets | 134-156 ms | 1,26-1,31 s |
+| interpréteur seul | 114 ms | 1,39 s |
+
+L'exception pour les méthodes à boucle (un saut arrière) n'aide pas : les grandes règles du parseur
+bouclent toutes (répétitions de la grammaire), sans que leur code natif soit réexécuté assez pour
+payer. Sur dix bancs en temps réel (collection, compile, editor, ocollection, dictionary, strings,
+numbers, loop, grammar, pixels), 400 octets est égal ou meilleur, au bruit près (environ 10 %).
+En instructions de la VM, grammar, compile, collection, ocollection, editor, composite, dictionary
+et strings restent sous leur ligne de base. Le découpage des grandes règles des grammaires est
+gardé (méthodes de 1 500 octets au plus) ; `43-stjit` et `43-stjit-asm` relèvent la limite le temps
+du test, pour couvrir encore la traduction des grandes méthodes, et ne comptent que les refus
+survenus pendant le test.
