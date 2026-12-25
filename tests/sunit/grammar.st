@@ -247,7 +247,7 @@ TestCase subclass: GrammarTest [
       (self expect: [TagExpression parse: bad]) to raise: Error]
   ]
   "les grandes règles sont découpées : aucune méthode générée ne dépasse 1 500 octets de bytecode
-   (celles de plus de 400 octets restent à l'interpréteur : JIT des méthodes, #427)"
+   (au-delà de 400 octets, une méthode sans boucle reste à l'interpréteur : JIT des méthodes, #427)"
   testGeneratedMethodsAreSplit [
     | max |
     max := 1500.

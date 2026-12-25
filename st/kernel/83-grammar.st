@@ -680,8 +680,8 @@ Object subclass: GrammarCompiler [
     ^out contents
   ]
   "--- grandes règles : aucune méthode générée ne dépasse 1 500 octets de bytecode (le JIT des
-   méthodes ne traduit que celles de 400 octets au plus, stjit-max-bytes : le code natif d'une
-   grande méthode prend plus de place dans les caches d'instructions qu'il ne fait gagner) ; les alternatives d'un grand choix sont regroupées dans des règles
+   méthodes en traduit jusqu'à 1 500 octets si elles bouclent, 400 sinon : le code natif d'une
+   grande méthode sans boucle prend plus de place dans les caches d'instructions qu'il ne fait gagner) ; les alternatives d'un grand choix sont regroupées dans des règles
    auxiliaires (nom_Classe_k : propres à la classe, une sous-grammaire ne les remplace pas), pas
    celles d'une règle récursive à gauche (l'appel en tête deviendrait une récursion indirecte)"
   GrammarCompiler class >> maxBodySize [ ^2500 ]

@@ -53,8 +53,7 @@ JitCell extend [
 
 Eval [
   | c log before f p n e frames g g2 fails |
-  "(grandes méthodes traduites aussi le temps du test : par défaut, au-delà de 400 octets elles restent à l'interpréteur, #427)"
-  Lisp swapGlobal: 'stjit-max-bytes' with: 1500.
+  "(refus comptés pendant le test seulement : au chargement, une grande méthode sans boucle reste à l'interpréteur, #427)"
   fails := (Lisp globalNamed: 'stjit-failures') value.
   Lisp swapGlobal: 'stjit-threshold' with: 1.
   before := (Lisp globalNamed: 'stjit-compiled') value.
@@ -110,6 +109,5 @@ Eval [
   2 timesRepeat: [(c readAll: {g. g}) printNl].
   (((Lisp globalNamed: 'stjit-compiled') value - before) > 15) printNl.
   ((Lisp globalNamed: 'stjit-failures') value - fails) printNl.
-  Lisp swapGlobal: 'stjit-max-bytes' with: 400.
   Lisp swapGlobal: 'stjit-threshold' with: (Lisp globalNamed: 'stjit-default-threshold') value
 ]

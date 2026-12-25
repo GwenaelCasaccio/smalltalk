@@ -10040,6 +10040,15 @@ Object subclass: SysRuntime [
     [ok and: [pc < len]] whileTrue: [op := self sjByte: pc. (op >= self opCount or: [(op = self opIrqReturn) or: [op = self opDiscardReturn]]) ifTrue: [ok := 0] ifFalse: [n := pc + (Lisp call: ''op-length'' with: op). n > len ifTrue: [ok := 0]. (ok and: [d >= 0]) ifTrue: [ok := self sjSetDepth: pc d: d]. d := self sjDepthAt: pc. (ok and: [d >= 0]) ifTrue: [y := (Lisp call: ''op-kind'' with: op) = self kPair ifTrue: [self sjByte: pc + 2] ifFalse: [0]. d := d + (Lisp call: ''op-delta'' with: op with: y). (d < 0 or: [d > 250]) ifTrue: [ok := 0]. (op = self opJump or: [(op = self opJumpFalse) or: [op = self opJumpTrue]]) ifTrue: [t := self sjAddr: pc + 1. t >= len ifTrue: [ok := 0] ifFalse: [(self sjSetDepth: t d: d) not ifTrue: [ok := 0]. self sjLead: t bit: 1. n < len ifTrue: [self sjLead: n bit: 1]. op = self opJump ifTrue: [d := -1]]] ifFalse: [(op = self opReturnTop or: [(op = self opReturnSelf) or: [op = self opBlockReturn]]) ifTrue: [n < len ifTrue: [self sjLead: n bit: 1]. d := -1] ifFalse: [(op = self opSend or: [(op = self opSuperSend) or: [(op = self opSendArith) or: [(op = self opSendSpecial) or: [op = self opReturnHome]]]]) ifTrue: [n < len ifTrue: [self sjLead: n bit: 2]] ifFalse: [op = self opIntArith ifTrue: [(n < len and: [(self sjByte: n) = self opJumpFalse or: [(self sjByte: n) = self opJumpTrue]]) ifTrue: [self sjLead: n bit: 2]]]]]]. pc := n]].
     ^ok
   ]
+  SysRtJit class >> stjitMaxStraight [ <constant> ^400 ]
+  SysRtJit class >> sjHasLoop: len [
+    <lisp: ''sj-has-loop?''>
+    "(un saut vers un pc qui n''est pas plus loin : boucle en ligne, whileTrue:, to:do:)"
+    | pc op n |
+    pc := 0.
+    [pc < len] whileTrue: [op := self sjByte: pc. n := pc + (Lisp call: ''op-length'' with: op). ((op = self opJump or: [(op = self opJumpFalse) or: [op = self opJumpTrue]]) and: [(self sjAddr: pc + 1) <= pc]) ifTrue: [^1]. pc := n].
+    ^0
+  ]
   SysRtJit class >> isSjSimple: i [
     <lisp: ''sj-simple?''>
     | k |
@@ -10432,6 +10441,9 @@ Object subclass: SysRuntime [
     (len = 0 or: [len > (Lisp at: ''stjit-max-bytes'')]) ifTrue: [^self stjitFail: m].
     self stjitBuffers: len.
     (self sjAnalyze: len) not ifTrue: [^self stjitFail: m].
+    "(#427 : une méthode sans boucle de plus de stjitMaxStraight octets reste à l''interpréteur : son code
+     natif n''est pas réexécuté assez pour payer la place qu''il prend dans les caches d''instructions)"
+    (len > self stjitMaxStraight and: [(self sjHasLoop: len) not]) ifTrue: [^self stjitFail: m].
     Lisp at: ''stjit-base'' put: self cFixed + ((self methNargs: m) + (self methNtemps: m)).
     Lisp at: ''stjit-lits'' put: (self oopAt: m i: self mLits).
     "flot de jetons, avec son texte pour la mise au point (stjit-dump) et le texte refusé de la voie 3"
@@ -16678,7 +16690,7 @@ global stjit-arena 0
 global stjit-orig 0
 global stjit-arena-mask 1048575
 global stjit-sites 0
-global stjit-max-bytes 400
+global stjit-max-bytes 1500
 global stjit-compiled 0
 global stjit-dump 0
 global stjit-emit 1

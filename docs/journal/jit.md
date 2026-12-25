@@ -1554,3 +1554,11 @@ et strings restent sous leur ligne de base. Le découpage des grandes règles de
 gardé (méthodes de 1 500 octets au plus) ; `43-stjit` et `43-stjit-asm` relèvent la limite le temps
 du test, pour couvrir encore la traduction des grandes méthodes, et ne comptent que les refus
 survenus pendant le test.
+
+**Correction après la CI : les méthodes à boucle restent traduites jusqu'à 1 500 octets.** Avec 400 octets pour toutes les méthodes, deux bancs régressaient en instructions de la VM (icons +22 %, windowmove +8 %). `RecipeBuilderTest>>testDeriveCommandMakesAChildSnapshot` dépassait son heure de temps virtuel. Les méthodes en cause bouclent serré et sont réexécutées sans cesse : `Sha256 class>>block:at:schedule:state:` (951 octets), `ImageWriter>>write:on:` (833), `IconPath>>command:` (600), le rastériseur. Règle retenue :
+- une méthode avec un saut arrière est traduite jusqu'à `stjit-max-bytes` (1 500) ;
+- une méthode sans boucle l'est jusqu'à `stjitMaxStraight` (400, constante).
+
+En temps réel, le parseur fait alors 175-184 ms (262 avant, 114 pour l'interpréteur seul) ; icons et windowmove sont égaux.
+
+La taille du corps de boucle ne sépare pas les deux familles : 39 à 410 octets dans le rendu, 33 à 664 dans le parseur. Le reste de l'écart du parseur relève de l'épique #437 (IR SSA).

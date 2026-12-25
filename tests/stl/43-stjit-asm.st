@@ -29,8 +29,7 @@ AsmCell subclass: AsmSub [
 Eval [
   | c log before refused n p old fails |
   old := (Lisp globalNamed: 'stjit-emit') value.
-  "(grandes méthodes traduites aussi le temps du test : par défaut, au-delà de 400 octets elles restent à l'interpréteur, #427)"
-  Lisp swapGlobal: 'stjit-max-bytes' with: 1500.
+  "(refus comptés pendant le test seulement : au chargement, une grande méthode sans boucle reste à l'interpréteur, #427)"
   fails := (Lisp globalNamed: 'stjit-failures') value.
   Lisp swapGlobal: 'stjit-threshold' with: 1.
   Lisp swapGlobal: 'stjit-emit' with: 1.
@@ -65,6 +64,5 @@ Eval [
   ((Lisp globalNamed: 'stjit-asm-refused') value - refused) printNl.
   ((Lisp globalNamed: 'stjit-failures') value - fails) printNl.
   Lisp swapGlobal: 'stjit-emit' with: old.
-  Lisp swapGlobal: 'stjit-max-bytes' with: 400.
   Lisp swapGlobal: 'stjit-threshold' with: (Lisp globalNamed: 'stjit-default-threshold') value
 ]
