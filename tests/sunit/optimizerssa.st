@@ -98,7 +98,7 @@ TestCase subclass: OptimizerSsaTest [
     acc2 := op = 13 ifTrue: [b iadd: acc with: i deopt: d1] ifFalse: [b imul: acc with: i deopt: d1].
     d2 := b deoptFrames: {{m. pcs at: 2. recv. {n. acc2. i. n}. #()}}.
     i2 := b iadd: i with: one deopt: d2.
-    b loopCheck.
+    b loopCheck: (b deoptFrames: {{m. pcs at: 1. recv. {n. acc2. i2. n}. #()}}).
     b jump: head with: {acc2. i2}.
     b at: exit.
     b return: (b box: acc).
@@ -410,6 +410,25 @@ TestCase subclass: OptimizerSsaTest [
     (self expect: (self run: ok on: SsaSample new with: {SsaPt x: 4. SsaPt x: 1})) to equal: 4.
     (self expect: (self run: ok on: SsaSample new with: {SsaOther new. SsaPt x: 1})) to equal: 101.
     self refused: (self isClassIr: true)
+  ]
+  "étape 3 : la version abaissée porte le texte VM de son IR ; la liaison l'assemble (traduction de la
+   version posée) et la version liée donne les mêmes résultats, boucles longues comprises"
+  testVmTextIsAssembledAtLink [
+    <timeout: 120000>
+    | b p |
+    b := SsaOptBench new. p := self pt: 3 y: 4.
+    {{#loop:n:. [b loop: p n: 5]. [b loop: p n: 3000]}.
+     {#bumps:n:. [b bumps: (self pt: 0 y: 0) n: 3]. [b bumps: (self pt: 0 y: 0) n: 3000]}.
+     {#doubling:n:. [b doubling: p n: 3]. [b doubling: p n: 70]}} do: [:e | | ssa expected low j |
+      ssa := self irOf: (e at: 1) warm: (e at: 2).
+      expected := (e at: 3) value.
+      low := ssa lowered.
+      (self expect: low literals last vmText notNil) to beTrue.
+      Optimizer mirror linkOptimized: low for: ssa method dependencies: ssa dependencies.
+      "(irOf:warm: saute le test sans JIT des méthodes : la traduction est posée)"
+      [j := low instVarAt: 12.
+       (self expect: (j isInteger and: [j < -1])) to beTrue.
+       (self expect: (e at: 3) value) to equal: expected] ensure: [ssa unlink]]
   ]
   "références d'état : case de l'activation, objet recréé, fermeture, cadre englobant"
   refState: aRef [

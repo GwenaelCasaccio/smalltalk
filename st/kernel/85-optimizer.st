@@ -207,13 +207,17 @@ Object subclass: DeoptPoint [
  la pile) ; pcs : ces pc dans un Array, lu par le runtime (opt-map-has?, st/32-optimized.lisp). Dernier
  littéral de la méthode optimisée"
 Object subclass: DeoptMap [
-  | points pcs origins scopes |
+  | points pcs origins scopes vmText |
   DeoptMap class >> new [ ^self basicNew setPoints ]
   setPoints [ points := Dictionary new. pcs := #() ]
   "pour le profileur (opt-prof-frames!, étape 8) : origins, triplets (pc optimisé, portée, pc
    d'origine) par instruction d'origine émise ; scopes, par portée #(méthode parent pcDuSite) (parent
    -1 : la méthode optimisée)"
   setOrigins: anArray scopes: scopeArray [ origins := anArray. scopes := scopeArray ]
+  "texte d'une fonction stjit-f produite depuis l'IR de la version (épique #437, étape 3), ou nil :
+   le runtime l'assemble au lieu de traduire les bytecodes de la version (cinquième champ, lu par lui)"
+  setVmText: aStringOrNil [ vmText := aStringOrNil ]
+  vmText [ ^vmText ]
   "méthode et pc d'origine, de la plus intérieure à la méthode optimisée, au pc optimisé"
   originsAt: pc [
     | k r s o |

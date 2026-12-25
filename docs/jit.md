@@ -334,6 +334,32 @@ de la version que l'optimiseur en ferait, avec ses dépendances (nil s'il n'en f
 - Refus : une lecture de champ d'un site que l'optimiseur a prouvé sans garde (`PUSH_IVAR_OF` vérifie
   à l'exécution, l'IR veut une garde qui domine).
 
+**Étape 3a** : de l'IR au code de la VM, sans texte Lisp écrit à la main. `SsaLowering` produit, en
+plus des bytecodes de la version, le texte d'une fonction `stjit-f` pour l'assembleur du runtime
+(`SysRtAsm`). Ce texte est rangé dans la table des points de la version (`DeoptMap>>vmText`, cinquième
+champ, terminé par un octet nul).
+- La primitive de liaison (`linkOptimized:`, miroir racine) l'assemble : il devient la traduction de
+  la version (`jitState`). Un texte refusé laisse la traduction ordinaire de ses bytecodes. Aucune
+  primitive nouvelle, et le runtime reste seul à écrire `jitState`. Une méthode quelconque qui
+  porterait une telle table n'y gagne rien : seule la liaison lit le texte.
+- Les valeurs SSA sont des locaux, dans la représentation de la version (objets, entiers étiquetés,
+  `true`/`false`).
+  - Les opérations sur les entiers ont leur chemin rapide (`+?`, `-?`, `*?`, comparaisons).
+  - Avant un envoi (`stjit-send!`, cache en ligne sauf pour `super`), le texte range dans leurs cases
+    de la version les valeurs vivantes après lui.
+- Le texte suit la disposition de la version. Ce qu'il ne fait pas lui-même lui fait rendre la main
+  (`return 0`) au pc où commence le code de l'instruction, et l'interpréteur la refait :
+  - garde qui échoue, débordement, booléen attendu ;
+  - objet gelé ou surveillé à l'écriture ;
+  - fermeture, contexte englobant, retour non local ;
+  - désoptimisation.
+- On entre dans le texte au début d'un bloc et à la reprise d'un envoi, en relisant les cases.
+- `LOOPCHECK` porte un état : l'interruption est livrée sur place (`sti`, `cli`), et la suite continue
+  si l'activation et les objets n'ont pas bougé.
+- Répartition : une boucle `while` sur le numéro de segment. Chaque boucle de la méthode (de la tête au
+  dernier bloc qui y revient, contigus dans l'ordre des octets) a son propre `while` sur l'intervalle
+  de ses segments. Les blocs relais vides disparaissent.
+
 ## Plateformes
 
 | plateforme | statut | vérifié par |

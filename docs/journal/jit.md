@@ -1740,3 +1740,52 @@ sous leur ligne de base (les points nouveaux ne coûtent qu'à l'optimisation).
 - redéfinition pendant une boucle : la version est défaite, la suite voit la nouvelle méthode ;
 - vérificateur : garde d'arête (refusée quand le bloc vrai a deux prédécesseurs), références d'état
   et indice d'englobant mal formés.
+
+### IR SSA, étape 3a : de l'IR au code de la VM (#432, épique #437, 2026-12-25)
+
+Décisions (sur #432) :
+- l'IR s'abaisse en Smalltalk directement vers les instructions de la VM, par l'assembleur du runtime
+  (`SysRtAsm`) ;
+- l'étage 1 (Cranelift) est inchangé, et aucun code Rust n'apprend le modèle objet ;
+- installation sans primitive nouvelle : la version abaissée porte son texte (`DeoptMap>>vmText`), et
+  la primitive de liaison (miroir racine) l'assemble en traduction de la version (`optVmText:`).
+
+Fait :
+- `SsaLowering>>vmText` : valeurs en locaux, envois rangés selon la vivacité, sorties vers la
+  version, entrées aux blocs et aux reprises.
+- Répartition par `while` imbriqués sur les boucles, blocs relais sautés.
+- `LOOPCHECK d` : il porte l'état de la tête de boucle (méthode) ou de la lecture de validité
+  (version).
+
+**Pièges** :
+- **Sortie sans progrès.** `return 1` garde le piège de la traduction : une sortie au pc d'une entrée,
+  avant d'avoir rien fait, revenait là sans fin. Les sorties rendent donc 0 : l'interpréteur fait une
+  instruction et rappelle la traduction, qui n'a pas d'entrée là.
+- **Interruption.** Le runtime ne livre une interruption qu'entre `sti` et `cli`. Sortir à
+  `LOOPCHECK` sans la livrer bouclait.
+- **`opt-map-class`** est la classe du dernier littéral de la première version liée. Ce peut être un
+  tremplin, dont le dernier littéral est un symbole. Seule une table de pointeurs à cinq champs est lue.
+- **`super`** : `stjit-send!` avec un cache en ligne cherche par la classe du receveur. Un envoi à
+  `super` passe donc 0, comme l'étage 2 (sinon, récursion sans fin).
+- **`Set>>copy`** partage son stockage : les ensembles de vivants se copient par `Set withAll:`.
+
+**Mesures** (instructions de la VM, la même version liée avec son texte IR ou avec la traduction
+ordinaire de ses bytecodes) :
+
+| méthode | texte IR | traduction ordinaire | écart |
+|---|---|---|---|
+| `loop:n:` (20 × 1000 tours) | 6,7 M | 13,9 M | −52 % |
+| `bumps:n:` (20 × 1000) | 4,2 M | 13,8 M | −69 % |
+| `doubling:n:` (2000 × 10) | 8,0 M | 10,3 M | −23 % |
+
+Bancs `loop` et `blocks` : inchangés (342 et 2330, sous leur ligne de base ; le chemin de production
+de l'optimiseur ne passe pas encore par l'IR).
+
+**Tests** : `testVmTextIsAssembledAtLink` (texte présent, traduction posée par la liaison, mêmes
+résultats, boucles longues). La suite `optimizerssa` passe toutes ses versions abaissées par le texte.
+
+**Reste de l'étape 3** :
+- produire l'IR dans le processus de l'optimiseur ;
+- mesurer sur des méthodes réelles ;
+- basculer, avec la traduction ordinaire en repli.
+

@@ -8890,6 +8890,36 @@ Object subclass: SysRuntime [
     e ~= (Lisp at: ''st-nil'') ifTrue: [v := self optValidity: (self oopAt: e i: 1) m: (self oopAt: e i: 0). v ifTrue: [self oopAtPut: v i: 1 v: (Lisp at: ''st-false'')]. self ctxAtPut: (self oopAt: e i: 1) i: self mJit v: (self optDeadJit as: ''Oop''). j := self oopAt: (self oopAt: e i: 0) i: self mJit. ((self isInt: j) and: [(self intVal: j) < -1]) ifTrue: [self optCountReset: j]. SysRtBase hashRemove: (Lisp at: ''opt-index'') k: (Lisp call: ''oop-oid'' with: (self oopAt: e i: 0)). self oopAtPut: (Lisp at: ''opt-entries'') i: i v: (Lisp at: ''st-nil''). Lisp at: ''opt-live'' put: (Lisp at: ''opt-live'') - 1. Lisp at: ''opt-links-undone'' put: (Lisp at: ''opt-links-undone'') + 1. ^Lisp call: ''mc-flush!''].
     ^0
   ]
+  "épique #437, étape 3 : la version qu''on lie porte dans sa table des points (DeoptMap, cinquième
+   champ) le texte d''une fonction stjit-f produite depuis son IR vérifiée, terminé par un octet nul. Il
+   est assemblé ici, par la primitive de liaison (miroir racine : la même confiance que Lisp evaluate:),
+   et devient la traduction de la version ; un texte refusé laisse la traduction ordinaire des octets.
+   Rien d''autre ne lit ce champ : une méthode quelconque qui porterait une telle table n''y gagne rien"
+  SysRtInterp class >> optVmText: opt [
+    <lisp: ''opt-vm-text!''>
+    <arg: #opt type: ''Oop''>
+    | lits mp t n e |
+    (Lisp at: ''stjit-threshold'') = 0 ifTrue: [^0].
+    lits := self methLits: opt.
+    (lits = (Lisp at: ''st-nil'') or: [(self oopSize: lits) = 0]) ifTrue: [^0].
+    mp := self oopAt: lits i: (self oopSize: lits) - 1.
+    "(opt-map-class est la classe du dernier littéral de la première version liée, qui peut être un
+     tremplin : un objet d''octets, un symbole ; seule une table de pointeurs à cinq champs est lue)"
+    ((self isPtr: mp) and: [((self oopClass: mp) = (Lisp at: ''opt-map-class'')) and: [(((Memory at: mp + 16) bitAnd: 3) = 0) and: [(self oopSize: mp) = 5]]]) not ifTrue: [^0].
+    t := self oopAt: mp i: 4.
+    ((self isPtr: t) and: [((self oopClass: t) = (Lisp at: ''cls-string'')) and: [((Memory at: t + 16) bitAnd: 3) = 1]]) not ifTrue: [^0].
+    n := self oopSize: t.
+    (n = 0 or: [(Memory u8At: t + 23 + n) ~= 0]) ifTrue: [^0].
+    Lisp call: ''stjit-asm-begin'' with: 1.
+    Lisp call: ''stjit-asm-frag'' with: (t as: ''Word'') + 24.
+    Sys op: 89 p1: 0 l1: 1 p2: 0 l2: 0.
+    e := Lisp call: ''stjit-asm-run''.
+    Sys op: 89 p1: 0 l1: 0 p2: 0 l2: 0.
+    e < 0 ifTrue: [Lisp at: ''stjit-asm-refused'' put: (Lisp at: ''stjit-asm-refused'') + 1. ^0].
+    Lisp at: ''stjit-compiled'' put: (Lisp at: ''stjit-compiled'') + 1.
+    self oopAtPut: opt i: self mJit v: (self stInt: -2 - e).
+    ^e
+  ]
   SysRtInterp class >> optLink: m opt: opt deps: deps e: e [
     <lisp: ''opt-link!''>
     <arg: #opt type: ''Oop''>
@@ -9100,7 +9130,7 @@ Object subclass: SysRuntime [
     <var: #e2 type: ''Oop''>
     | rcv opt m deps src e copy i lits e2 |
     rcv := self arg: argc i: 0.
-    n = 356 ifTrue: [opt := self arg: argc i: 1. m := self arg: argc i: 2. deps := self arg: argc i: 3. (rcv = (Lisp at: ''st-smirror'') and: [((Lisp at: ''st-smirror'') ~= 0) and: [(argc = 3) and: [(self isPtr: m) and: [(self oopClass: m) = (Lisp at: ''cls-method'')]]]]) not ifTrue: [^0]. opt = (Lisp at: ''st-nil'') ifTrue: [(self optEntryOf: m) ifTrue: [self optUnlinkAt: (SysRtBase hashGet: (Lisp at: ''opt-index'') k: (Lisp call: ''oop-oid'' with: m)) - 1]. ^self primReturn: argc v: m]. ((self methPrim: m) = 0 and: [(self isPtr: opt) and: [((self oopClass: opt) = (Lisp at: ''cls-method'')) and: [(opt ~= m) and: [((self methPrim: opt) = 0) and: [((self methSel: opt) = (self methSel: m)) and: [((self methOwner: opt) = (self methOwner: m)) and: [((self methNargs: opt) = (self methNargs: m)) and: [(Lisp call: ''ptr-array?'' with: deps) and: [(((self methNtemps: opt) + (self methStack: opt)) >= ((self methNtemps: m) + (self methStack: m))) and: [(self isOptSymbols: deps) and: [self optVerify: opt cls: (self methOwner: m)]]]]]]]]]]]) not ifTrue: [^0]. Lisp call: ''gc-ensure!'' with: 512 + (8 * (self oopSize: (self arg: argc i: 3))). src := self arg: argc i: 3. e := Lisp call: ''array-new'' with: 3. copy := 0. i := 0. copy := Lisp call: ''array-new'' with: (self oopSize: src). [i < (self oopSize: src)] whileTrue: [self ctxAtPut: copy i: i v: (self oopAt: src i: i). i := i + 1]. self optLink: (self arg: argc i: 2) opt: (self arg: argc i: 1) deps: copy e: e. lits := self methLits: (self arg: argc i: 1). ((Lisp at: ''opt-map-class'') = 0 and: [(lits ~= (Lisp at: ''st-nil'')) and: [((self oopSize: lits) > 0) and: [self isPtr: (self oopAt: lits i: (self oopSize: lits) - 1)]]]) ifTrue: [Lisp at: ''opt-map-class'' put: (self oopClass: (self oopAt: lits i: (self oopSize: lits) - 1))]. ^self primReturn: argc v: (self arg: argc i: 2)].
+    n = 356 ifTrue: [opt := self arg: argc i: 1. m := self arg: argc i: 2. deps := self arg: argc i: 3. (rcv = (Lisp at: ''st-smirror'') and: [((Lisp at: ''st-smirror'') ~= 0) and: [(argc = 3) and: [(self isPtr: m) and: [(self oopClass: m) = (Lisp at: ''cls-method'')]]]]) not ifTrue: [^0]. opt = (Lisp at: ''st-nil'') ifTrue: [(self optEntryOf: m) ifTrue: [self optUnlinkAt: (SysRtBase hashGet: (Lisp at: ''opt-index'') k: (Lisp call: ''oop-oid'' with: m)) - 1]. ^self primReturn: argc v: m]. ((self methPrim: m) = 0 and: [(self isPtr: opt) and: [((self oopClass: opt) = (Lisp at: ''cls-method'')) and: [(opt ~= m) and: [((self methPrim: opt) = 0) and: [((self methSel: opt) = (self methSel: m)) and: [((self methOwner: opt) = (self methOwner: m)) and: [((self methNargs: opt) = (self methNargs: m)) and: [(Lisp call: ''ptr-array?'' with: deps) and: [(((self methNtemps: opt) + (self methStack: opt)) >= ((self methNtemps: m) + (self methStack: m))) and: [(self isOptSymbols: deps) and: [self optVerify: opt cls: (self methOwner: m)]]]]]]]]]]]) not ifTrue: [^0]. Lisp call: ''gc-ensure!'' with: 512 + (8 * (self oopSize: (self arg: argc i: 3))). src := self arg: argc i: 3. e := Lisp call: ''array-new'' with: 3. copy := 0. i := 0. copy := Lisp call: ''array-new'' with: (self oopSize: src). [i < (self oopSize: src)] whileTrue: [self ctxAtPut: copy i: i v: (self oopAt: src i: i). i := i + 1]. self optLink: (self arg: argc i: 2) opt: (self arg: argc i: 1) deps: copy e: e. lits := self methLits: (self arg: argc i: 1). ((Lisp at: ''opt-map-class'') = 0 and: [(lits ~= (Lisp at: ''st-nil'')) and: [((self oopSize: lits) > 0) and: [self isPtr: (self oopAt: lits i: (self oopSize: lits) - 1)]]]) ifTrue: [Lisp at: ''opt-map-class'' put: (self oopClass: (self oopAt: lits i: (self oopSize: lits) - 1))]. self optVmText: (self arg: argc i: 1). ^self primReturn: argc v: (self arg: argc i: 2)].
     n = 357 ifTrue: [e2 := ((self isPtr: rcv) and: [(self oopClass: rcv) = (Lisp at: ''cls-method'')]) ifTrue: [self optEntryOf: rcv] ifFalse: [0 as: ''Oop'']. ^self primReturn: argc v: (e2 ifTrue: [self oopAt: e2 i: 1] ifFalse: [(Lisp at: ''st-nil'')])].
     n = 358 ifTrue: [^self optDeoptPrim: argc].
     n = 359 ifTrue: [^self optControlPrim: argc].

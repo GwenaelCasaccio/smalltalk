@@ -673,7 +673,7 @@ Eval [
   d1 := b deoptFrames: {{m. 15. recv. {n. acc. i. n}. #()}}.
   acc2 := b iadd: acc with: i deopt: d1. i2 := b iadd: i with: one deopt: d1.
   b guard: recv class: FzSsa deopt: d0. b field: 0 of: recv. b toBool: (b send: #even to: (b box: acc2) with: #() deopt: d1) deopt: d1.
-  b loopCheck. b jump: head with: {acc2. i2}.
+  b loopCheck: (b deoptFrames: {{m. 15. recv. {n. acc2. i2. n}. #()}}). b jump: head with: {acc2. i2}.
   b at: exit. b return: (b box: acc).
   ssa := b code.
   bytesOf := [:str | ByteArray withAll: ((1 to: str size) collect: [:k | str basicAt: k])].
