@@ -1348,3 +1348,45 @@ d'`Optimizer`) :
 **Tests.** `testCustomBodiesPerReceiverClass` : trois corps, résultats des trois classes, une
 quatrième classe hors du profil et un envoi à `super` (recherche depuis `OptzA`, receveur
 `OptzSuper`) par le corps ordinaire.
+
+### Étape 5 : garde sur une valeur (#419, 2026-12-25)
+
+**Point de départ.** Avec l'optimiseur, une boucle de lecture et une d'écriture sur un `TypedArray`
+`#string` coûtaient 2 fois une `String` (349 691 instructions contre 176 300 pour cent éléments ;
+environ 9 fois sans optimiseur, le chiffre de l'issue). Dans la version, `TypedArray>>at:` était
+déjà inliné, et `String>>at:` dans `storage at: i`. `TypedArray>>at:put:` (117 octets, plus que
+les 40 d'une appelée) restait un envoi complet. Relever seulement la limite (essai par une
+sous-classe d'`Optimizer`) la menait à 1,4 fois : restaient les tests de `kind` recopiés.
+
+**Fait.**
+- `valueSpecOf:` reconnaît une appelée qui compare par `==` une seule variable d'instance de self
+  à des symboles littéraux (au plus trois), sans boucle ni bloc ; elle est acceptée jusqu'à 120
+  octets (`MaxValueCalleeBytes`).
+- Au site, après la garde de classe : pour chaque valeur, `PUSH_IVAR_OF`, `PUSH_LIT`, `==`, saut,
+  puis la copie de l'appelée ; aucune : l'envoi ordinaire (`emitValueCallee:…`).
+- Dans la copie (portée pliée), la lecture de la variable est poussée comme constante (`OptConst`),
+  `==` de deux constantes reprend les deux poussées et laisse `true` ou `false`, un saut
+  conditionnel sur une constante devient un saut ou rien, et les instructions mortes jusqu'à la
+  prochaine cible d'un saut émis ne sont pas émises (`emitFolded:in:depth:`, `emitScope:`). La
+  connaissance tombe au premier envoi ou à la première écriture (`killsKnown:y:`), dans l'ordre
+  d'émission ; sans boucle dans l'appelée, aucun chemin ne revient avant.
+- Pas d'invalidation : la garde est faite à chaque passage, une bascule (`generalize`) est vue au
+  tour suivant. L'issue prévoyait une garde sortie de la boucle, défaite par l'écriture de la
+  variable ; la garde par passage coûte une comparaison et n'a besoin d'aucun mécanisme.
+- Un littéral poussé porte une marque `OptConst` ; la case d'argument d'un site qui le reçoit est
+  de sa classe (`noteKnownSlot:mark:`) : `v isCharacter`, `v value` dans l'appelée, sans garde.
+
+**Mesures** (`count:` puis `fill:` sur cent éléments, script de quelques secondes) :
+
+| | String | TypedArray `#string` | rapport |
+|---|---|---|---|
+| sans garde sur une valeur | 167 618 | 498 506 | 2,97 |
+| avec | 177 206 | 241 793 | 1,36 (1,44 de la meilleure String) |
+
+Bancs de la CI (composite, ocollection, grammar, compile, collection, editor) et
+`bench/realtime/optimizer.st` : inchangés.
+
+**Tests.** `testValueGuardSpecializesTheRepresentation` (spécification de `TypedArray>>at:put:`,
+version, résultat), `testRepresentationSwitchDuringAnOptimizedLoop` (300 au cinquième tour : la
+copie `#string` appelle `generalize`, les tours suivants passent par la garde `#general`, contenu
+exact).

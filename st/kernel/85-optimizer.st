@@ -329,7 +329,7 @@ Object subclass: OptimizerState [
 StBytecodes subclass: Optimizer [
   | method reader code n lits fixups map validity nextSlot deps inlined profileSites maxDepth marks placeholders
     scratch root currentSite origins nOrigins scopes readerCache intCache siteFlags profileCache inlinedBytes
-    noVirtual nObjects virtualCache proof savedProfiles refusal guards known knownSelf entryGuards customClasses |
+    noVirtual nObjects virtualCache proof savedProfiles refusal guards known knownSelf entryGuards customClasses valueCache |
   MaxMethodBytes := 600.
   MaxCalleeBytes := 40.
   "itérateur qui reçoit des blocs inlinés, bloc inliné ; portées imbriquées au plus (racine comprise)"
@@ -347,6 +347,8 @@ StBytecodes subclass: Optimizer [
   MaxOptimizations := 4.
   "corps spécialisés par classe de self dans une version (épique #413, étape 3)"
   MaxCustomBodies := 3.
+  "appelée spécialisée par valeur d'une variable d'instance (étape 5) : au plus"
+  MaxValueCalleeBytes := 120.
   State := OptimizerState new.
   "sites tirés des types (épique #214, étape 8) : objet qui répond à sitesOf: (pc -> classes), ou nil"
   TypeHints := nil.
@@ -527,7 +529,7 @@ StBytecodes subclass: Optimizer [
     | r |
     r := OrderedCollection new.
     {Optimizer. OptimizerState. StBytecodeReader. Deoptimizer. DeoptFrame. DeoptPoint. DeoptMap. DeoptClosure.
-      OptScope. OptClosure. OptObject. OptProof. OptimizerBail. OptimizerReport. OptimizerEvent} do: [:c | r add: c; add: c class].
+      OptScope. OptClosure. OptObject. OptConst. OptProof. OptimizerBail. OptimizerReport. OptimizerEvent} do: [:c | r add: c; add: c class].
     ^r asArray
   ]
 
@@ -749,8 +751,9 @@ StBytecodes subclass: Optimizer [
     m primitive > 0 ifTrue: [^#calleePrimitive].
     m isVatCode ifTrue: [^#calleeVatCode].
     m numArgs = n ifFalse: [^#arity].
-    m bytecodes size > (withBlocks ifTrue: [MaxIteratorBytes] ifFalse: [MaxCalleeBytes]) ifTrue: [
-      ^withBlocks ifTrue: [#iteratorTooBig] ifFalse: [#calleeTooBig]].
+    (m bytecodes size > (withBlocks ifTrue: [MaxIteratorBytes] ifFalse: [MaxCalleeBytes])
+      and: [withBlocks or: [m bytecodes size > MaxValueCalleeBytes or: [(self valueSpecOf: m) isNil]]]) ifTrue: [
+        ^withBlocks ifTrue: [#iteratorTooBig] ifFalse: [#calleeTooBig]].
     ^self codeRefusalOf: m blocks: withBlocks
   ]
   "code recopiable dans une méthode optimisée (méthode ou bloc, et ses blocs)"
@@ -868,11 +871,14 @@ StBytecodes subclass: Optimizer [
   "les instructions atteintes de la portée s, dans l'ordre ; profondeur physique = base de la portée +
    profondeur dans sa méthode (un bloc inliné garde une case de pile, à nil, à sa place)"
   emitScope: s [
-    | falls |
+    | falls live |
     falls := true.
+    live := true.
     s reader instructions do: [:i | | pc d |
       pc := i at: 1.
       d := s reader depthAt: pc.
+      "portée pliée (étape 5) : après un saut plié ou un retour, rien jusqu'à une cible d'un saut émis"
+      (d notNil and: [s isFolding and: [live not and: [(s isLiveTarget: pc) not]]]) ifTrue: [d := nil. falls := false].
       d isNil ifFalse: [
         s labelAt: pc put: n.
         self noteOrigin: s pc: pc.
@@ -880,7 +886,8 @@ StBytecodes subclass: Optimizer [
         self mergeAt: pc in: s depth: d falls: falls.
         maxDepth := maxDepth max: d + 3.
         self emit: i in: s depth: d.
-        falls := (self endsFlow: (i at: 2)) not]]
+        falls := (self endsFlow: (i at: 2)) not.
+        live := falls and: [s takeCut not]]]
   ]
   "triplet (pc optimisé, portée, pc d'origine) de la table du profileur ; un tableau qui double au
    besoin plutôt que trois add: par instruction"
@@ -939,6 +946,9 @@ StBytecodes subclass: Optimizer [
   emit: i in: s depth: d [
     | pc op x y |
     pc := i at: 1. op := i at: 2. x := i at: 3. y := i at: 4.
+    s isFolding ifTrue: [
+      (self emitFolded: i in: s depth: d) ifTrue: [^self].
+      (self killsKnown: op y: y) ifTrue: [s knownIvars: Dictionary new]].
     s isRoot ifTrue: [
       (siteFlags at: pc + 1) == true ifTrue: [^self emitSite: i depth: d].
       (op = PushBlock and: [(placeholders at: pc + 1) == true]) ifTrue: [
@@ -957,6 +967,7 @@ StBytecodes subclass: Optimizer [
     self updateMarksOf: i depth: d.
     self noteInt: i in: s depth: d.
     s isRoot ifTrue: [self noteKnown: op x: x depth: d].
+    op = PushLit ifTrue: [self noteLiteral: i in: s depth: d].
     (self isSend: op) ifTrue: [self notePointIn: s pc: pc + 3 depth: d + (i at: 5)]
   ]
   "valeur de classe connue poussée à la racine : self ou un argument gardés à l'entrée (étape 4)"
@@ -968,7 +979,19 @@ StBytecodes subclass: Optimizer [
   knownMarkOf: slot [ ^(slot isInteger and: [known includesKey: slot]) ifTrue: [(known at: slot) -> slot] ifFalse: [nil] ]
   "une case d'argument d'un site reçoit une valeur de classe connue : la case l'est aussi (elle n'est
    écrite qu'au site, toujours par une valeur de même marque)"
-  noteKnownSlot: t mark: mk [ (mk class == Association and: [t isInteger]) ifTrue: [known at: t put: mk key] ]
+  noteKnownSlot: t mark: mk [
+    t isInteger ifFalse: [^self].
+    mk class == Association ifTrue: [^known at: t put: mk key].
+    mk class == OptConst ifTrue: [known at: t put: mk value class]
+  ]
+  "littéral poussé (ni entier attendu, ni méthode, ni variable globale) : une constante ; la case
+   d'argument qui le reçoit à un site est de sa classe (étape 5)"
+  noteLiteral: i in: s depth: d [
+    | lit |
+    lit := (s isRoot ifTrue: [method] ifFalse: [s method]) literals at: (i at: 3) + 1.
+    (lit isNil or: [lit class == SmallInteger or: [(lit isKindOf: CompiledMethod) or: [lit isKindOf: Association]]]) ifTrue: [^self].
+    marks at: d + 1 put: (OptConst value: lit start: nil pc: (i at: 1))
+  ]
 
   "gardes d'entrée (étape 4, #418) : self ou un argument jamais réaffectés, receveurs de sites de la
    racine qui n'ont vu qu'une classe, et la même, sur au moins deux sites ou un site dans une boucle.
@@ -1078,6 +1101,111 @@ StBytecodes subclass: Optimizer [
       self emitOp: Pop.
       (g at: 1) < 0 ifTrue: [knownSelf := g at: 2] ifFalse: [known at: (g at: 1) put: (g at: 2)]]
   ]
+  "--- appelée spécialisée par valeur (étape 5, #419) : self y a une variable d'instance de valeur
+   connue (garde sur la valeur au site). Sa lecture est poussée comme constante, == de deux
+   constantes devient true ou false (les deux poussées reprises), un saut conditionnel sur une
+   constante devient un saut ou rien, et le code mort qui suit n'est pas émis. La connaissance tombe
+   au premier envoi ou à la première écriture (un envoi peut changer la variable) ; pas de boucle ni
+   de bloc dans l'appelée (Optimizer>>valueSpecOf:). true : instruction faite"
+  emitFolded: i in: s depth: d [
+    | pc op x y a b start v taken |
+    pc := i at: 1. op := i at: 2. x := i at: 3. y := i at: 4.
+    (op = PushIvar and: [s selfIsObject not and: [s knownIvars includesKey: x]]) ifTrue: [
+      start := n.
+      self emitOp: PushLit x: (self literal: (s knownIvars at: x)).
+      marks at: d + 1 put: (OptConst value: (s knownIvars at: x) start: start pc: pc).
+      ^true].
+    (op = PushLit and: [(s method literals at: x + 1) class == Symbol]) ifTrue: [
+      start := n.
+      self emitOp: PushLit x: (self literal: (s method literals at: x + 1)).
+      marks at: d + 1 put: (OptConst value: (s method literals at: x + 1) start: start pc: pc).
+      ^true].
+    (op = SendArith and: [(ArithOps at: y + 1) == #== and: [d >= 2]]) ifTrue: [
+      a := marks at: d - 1. b := marks at: d.
+      ((a class == OptConst and: [b class == OptConst and: [a start notNil and: [b start notNil]]])
+          and: [b start = (a start + 2) and: [n = (b start + 2)
+          and: [(s reader isTarget: b pc) not and: [(s reader isTarget: pc) not]]]]) ifTrue: [
+        n := a start.
+        v := a value == b value.
+        self emitOp: (v ifTrue: [PushTrue] ifFalse: [PushFalse]).
+        marks at: d - 1 put: (OptConst value: v start: a start pc: a pc).
+        marks at: d put: nil.
+        ^true]].
+    ((op = JumpFalse or: [op = JumpTrue]) and: [x > pc]) ifTrue: [
+      a := marks at: d.
+      (a class == OptConst and: [a start notNil and: [(a value == true or: [a value == false]) and: [n = (a start + 1)
+          and: [(s reader isTarget: pc) not]]]]) ifTrue: [
+        n := a start.
+        marks at: d put: nil.
+        taken := (op = JumpTrue) == (a value == true).
+        taken ifTrue: [
+          self recordJumpIn: s target: x depth: d - 1.
+          self emitJump: Jump to: x scope: s.
+          s noteLive: x.
+          s cut].
+        ^true]].
+    ^false
+  ]
+  "instruction qui peut changer une variable d'instance (envoi, écriture ; == ne l'est pas)"
+  killsKnown: op y: y [
+    (op = Send or: [op = SuperSend or: [op = SendSpecial]]) ifTrue: [^true].
+    (op = StoreIvar or: [op = StoreGlobal or: [op = StoreOuter]]) ifTrue: [^true].
+    ^op = SendArith and: [(ArithOps at: y + 1) ~~ #==]
+  ]
+  "#(variable valeurs) d'une appelée spécialisable par valeur : une seule variable d'instance
+   comparée par == à des symboles littéraux (au plus trois), ni boucle ni bloc ; nil sinon"
+  valueSpecOf: m [
+    valueCache isNil ifTrue: [valueCache := IdentityDictionary new].
+    ^valueCache at: m ifAbsent: [valueCache at: m put: (self computeValueSpecOf: m)]
+  ]
+  computeValueSpecOf: m [
+    | ins ivars syms |
+    (m isKindOf: CompiledMethod) ifFalse: [^nil].
+    ins := (self readerFor: m) instructions.
+    ins do: [:i |
+      ((self isJump: (i at: 2)) and: [(i at: 3) <= (i at: 1)]) ifTrue: [^nil].
+      (i at: 2) = PushBlock ifTrue: [^nil]].
+    ivars := Set new.
+    syms := OrderedCollection new.
+    1 to: ins size - 2 do: [:k | | a b c lit |
+      a := ins at: k. b := ins at: k + 1. c := ins at: k + 2.
+      ((a at: 2) = PushIvar and: [(b at: 2) = PushLit and: [(c at: 2) = SendArith and: [(ArithOps at: (c at: 4) + 1) == #==]]]) ifTrue: [
+        lit := m literals at: (b at: 3) + 1.
+        lit class == Symbol ifTrue: [
+          ivars add: (a at: 3).
+          (syms includes: lit) ifFalse: [syms add: lit]]]].
+    (ivars size = 1 and: [syms size between: 1 and: 3]) ifFalse: [^nil].
+    ^Array with: ivars anyOne with: syms asArray
+  ]
+  "garde sur la valeur, puis l'appelée spécialisée, pour chaque valeur testée par l'appelée ; aucune :
+   l'envoi ordinaire. Le receveur (classe exacte) est dans la case base"
+  emitValueCallee: c spec: spec base: base args: argSlots scope: s site: pc d0: d0 send: sendOp x: sx y: y done: done results: results [
+    (spec at: 2) do: [:sym | | nv |
+      nv := self newLabel.
+      self emitOp: PushIvarOf x: base y: (spec at: 1).
+      self emitOp: PushLit x: (self literal: sym).
+      self emitOp: SendArith x: (self literal: #==) y: 9.
+      self emitJump: JumpFalse to: nv scope: s.
+      self emitCallee: (c at: 2) class: (c at: 1) selfTemp: base args: argSlots parent: s site: pc base: d0
+        known: (Dictionary new at: (spec at: 1) put: sym; yourself).
+      results add: (marks at: d0 + 1).
+      self emitJump: Jump to: done scope: s.
+      self place: nv].
+    self emitOp: PushTemp x: base.
+    argSlots do: [:a | self emitOp: PushTemp x: a].
+    self emitOp: sendOp x: sx y: y.
+    marks at: d0 + 1 put: nil.
+    self notePointIn: s pc: pc + 3 depth: d0 + 1.
+    results add: nil.
+    self emitJump: Jump to: done scope: s
+  ]
+  "appelée à spécialiser par valeur à ce site : trop grande pour l'inlining ordinaire, arguments dans
+   des cases"
+  valueSpecAt: c args: argSlots [
+    ((c at: 2) bytecodes size > MaxCalleeBytes and: [argSlots allSatisfy: [:a | a isInteger]]) ifFalse: [^nil].
+    ^self valueSpecOf: (c at: 2)
+  ]
+
   "SEND_ARITH sur deux entiers attendus (étape 7) : INT_ARITH, même effet, sans point de reprise dans la
    traduction ; + et - d'entiers restent des entiers attendus (un débordement passe par le repli)"
   emitIntArith: i in: s depth: d [
@@ -1141,6 +1269,7 @@ StBytecodes subclass: Optimizer [
     x <= pc
       ifTrue: [self emitCheckIn: s pc: pc depth: d]
       ifFalse: [self recordJumpIn: s target: x depth: (op = Jump ifTrue: [d] ifFalse: [d - 1])].
+    s isFolding ifTrue: [s noteLive: x].
     self emitJump: op to: x scope: s.
     self updateMarks: op y: 0 depth: d
   ]
@@ -1347,14 +1476,18 @@ StBytecodes subclass: Optimizer [
       ^self].
     done := self newLabel.
     results := OrderedCollection new.
-    callees do: [:c | | next |
+    callees do: [:c | | next spec |
       next := self newLabel.
       self emitOp: TestClass x: (self literal: (c at: 1)).
       self emitJump: JumpFalse to: next scope: root.
       self emitOp: Pop.
-      self emitCallee: (c at: 2) class: (c at: 1) selfTemp: base args: argSlots parent: root site: pc base: d0.
-      results add: (marks at: d0 + 1).
-      self emitJump: Jump to: done scope: root.
+      spec := self valueSpecAt: c args: argSlots.
+      spec isNil
+        ifTrue: [
+          self emitCallee: (c at: 2) class: (c at: 1) selfTemp: base args: argSlots parent: root site: pc base: d0.
+          results add: (marks at: d0 + 1).
+          self emitJump: Jump to: done scope: root]
+        ifFalse: [self emitValueCallee: c spec: spec base: base args: argSlots scope: root site: pc d0: d0 send: (i at: 2) x: x y: y done: done results: results].
       self place: next].
     "trop de code (appelées et leurs inlinings) : le site est retiré, plutôt que toute l'optimisation"
     n > MaxCodeBytes ifTrue: [self bail: #codeTooBig].
@@ -1379,10 +1512,14 @@ StBytecodes subclass: Optimizer [
    remis à nil (le site peut être dans une boucle) ; retour = saut à la fin, valeur à la place du
    receveur"
   emitCallee: m class: aClass selfTemp: t args: argSlots parent: p site: pc base: d0 [
+    ^self emitCallee: m class: aClass selfTemp: t args: argSlots parent: p site: pc base: d0 known: nil
+  ]
+  emitCallee: m class: aClass selfTemp: t args: argSlots parent: p site: pc base: d0 known: aDictionaryOrNil [
     | s temps |
     s := OptScope new.
     s method: m reader: (self readerFor: m) kind: #callee parent: p site: pc base: d0 outer: nil
       selfTemp: t selfClass: aClass.
+    s knownIvars: aDictionaryOrNil.
     s chain size > MaxScopeDepth ifTrue: [self bail: #tooDeep].
     self noteScope: s.
     s ints: (self intSlotsFor: m).
@@ -1490,11 +1627,11 @@ StBytecodes subclass: Optimizer [
       self emitCallee: m class: rm key selfTemp: rm value args: (self popArgs: y base: d - y - 1 then: Pop)
         parent: s site: pc base: d - y - 1.
       ^true].
-    (rm isNil or: [rm class == Array]) ifFalse: [^false].
+    (rm isNil or: [rm class == Array or: [rm class == OptConst]]) ifFalse: [^false].
     "arguments gardés dans des cases physiques : pas de marque (l'envoi ordinaire la fait s'échapper)"
     (1 to: y) do: [:k | (self isMark: (marks at: d - y + k)) ifTrue: [^false]].
     callees := OrderedCollection new.
-    (rm isNil ifTrue: [(self profiledClassesOf: s method at: pc) ifNil: [#()]] ifFalse: [Array with: rm last]) do: [:c |
+    (rm class == Array ifFalse: [(self profiledClassesOf: s method at: pc) ifNil: [#()]] ifTrue: [Array with: rm last]) do: [:c |
       m := self calleeFor: c selector: sel.
       (m notNil and: [(self nestedFits: m) and: [self acceptsCallee: m nargs: y blocks: false]]) ifTrue: [
         inlinedBytes := inlinedBytes + m bytecodes size.
@@ -1537,14 +1674,18 @@ StBytecodes subclass: Optimizer [
     self emitOp: StoreTemp x: base.
     done := self newLabel.
     results := OrderedCollection new.
-    callees do: [:c | | next |
+    callees do: [:c | | next spec |
       next := self newLabel.
       self emitOp: TestClass x: (self literal: (c at: 1)).
       self emitJump: JumpFalse to: next scope: s.
       self emitOp: Pop.
-      self emitCallee: (c at: 2) class: (c at: 1) selfTemp: base args: argSlots parent: s site: pc base: d0.
-      results add: (marks at: d0 + 1).
-      self emitJump: Jump to: done scope: s.
+      spec := self valueSpecAt: c args: argSlots.
+      spec isNil
+        ifTrue: [
+          self emitCallee: (c at: 2) class: (c at: 1) selfTemp: base args: argSlots parent: s site: pc base: d0.
+          results add: (marks at: d0 + 1).
+          self emitJump: Jump to: done scope: s]
+        ifFalse: [self emitValueCallee: c spec: spec base: base args: argSlots scope: s site: pc d0: d0 send: (i at: 2) x: (self literal: sel) y: y done: done results: results].
       self place: next].
     (self emitTrapIfVirtual: results args: argSlots in: s pc: pc base: d0 done: done) ifTrue: [^self addDep: sel].
     argSlots do: [:a | self emitOp: PushTemp x: a].
@@ -1709,6 +1850,14 @@ Object subclass: OptObject [
   setClass: aClass slots: anArray site: pc id: n [ cls := aClass. slots := anArray. site := pc. id := n ]
   objectClass [ ^cls ] slots [ ^slots ] site [ ^site ] id [ ^id ]
 ]
+"constante poussée dans une appelée spécialisée par valeur (étape 5) : sa valeur, la position de sa
+ poussée dans le code émis (reprise par le pliage) et son pc d'origine"
+Object subclass: OptConst [
+  | value start pc |
+  OptConst class >> value: v start: n pc: p [ ^self new setValue: v start: n pc: p ]
+  setValue: v start: n pc: p [ value := v. start := n. pc := p ]
+  value [ ^value ] start [ ^start ] pc [ ^pc ]
+]
 Object subclass: OptClosure [
   | method scope |
   OptClosure class >> method: aMethod scope: aScope [ ^self new setMethod: aMethod scope: aScope ]
@@ -1723,7 +1872,7 @@ Object subclass: OptClosure [
  selfTemp : case de self (nil : self de la méthode optimisée), selfClass sa classe exacte (nil : pas
  connue) ; slots : par case d'origine, la case physique ou une OptClosure"
 Object subclass: OptScope [
-  | method reader kind parent sitePc stackBase outer selfTemp selfClass slots labels merges endLabel ints id returns |
+  | method reader kind parent sitePc stackBase outer selfTemp selfClass slots labels merges endLabel ints id returns known liveTargets cut |
   OptScope class >> root: aMethod reader: aReader [
     ^self new
       method: aMethod reader: aReader kind: #method parent: nil site: nil base: 0 outer: nil selfTemp: nil selfClass: nil;
@@ -1752,6 +1901,14 @@ Object subclass: OptScope [
   labelAt: pc [ ^labels at: pc + 1 ]
   labelAt: pc put: anInteger [ labels at: pc + 1 put: anInteger ]
   isRoot [ ^kind == #method ]
+  "appelée spécialisée par valeur (étape 5) : variables d'instance de self de valeur connue (index ->
+   valeur ; vide une fois oubliées), cibles des sauts émis, saut plié qui coupe le flot"
+  knownIvars [ ^known ] knownIvars: aDictionaryOrNil [ known := aDictionaryOrNil ]
+  isFolding [ ^known notNil ]
+  noteLive: pc [ liveTargets isNil ifTrue: [liveTargets := Set new]. liveTargets add: pc ]
+  isLiveTarget: pc [ ^liveTargets notNil and: [liveTargets includes: pc] ]
+  cut [ cut := true ]
+  takeCut [ | r | r := cut == true. cut := false. ^r ]
   "portée du contexte de niveau d (PUSH_OUTER d : 0 soi-même, 1 l'englobant…)"
   outerAt: d [
     | o |
@@ -1852,4 +2009,4 @@ CompiledMethod extend [
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Association BlockClosure ByteArray Class CompiledMethod Context Delay Dictionary Error
   False IdentityDictionary Object OrderedCollection Semaphore Set SmallInteger StBytecodes StructureMirror
-  StructureError SystemDictionary True TyFlowInferrer TypeFacts UndefinedObject"
+  StructureError Symbol SystemDictionary True TyFlowInferrer TypeFacts UndefinedObject"

@@ -218,6 +218,17 @@ elle est refaite sans eux (`#customTooBig`). Compté sous `#customBody`. Exemple
 héritée par trois classes, qui envoie `self itemAt: i` à chaque tour, passe de 59 900 à 44 870
 instructions par appel.
 
+**Garde sur une valeur.** Une appelée trop grande pour l'inlining ordinaire (jusqu'à 120 octets),
+sans boucle ni bloc, qui compare par `==` une seule variable d'instance de self à des symboles
+littéraux (au plus trois : une stratégie de représentation, comme `kind` d'un `TypedArray`), est
+inlinée une fois par valeur. Une garde sur la valeur (`PUSH_IVAR_OF`, `==`) choisit la copie ; aucune
+valeur connue : l'envoi ordinaire. Dans chaque copie, la variable est une constante : les tests sont
+pliés et le code mort n'est pas émis. La connaissance tombe au premier envoi ou à la première
+écriture. La garde est faite à chaque passage : une bascule de représentation pendant une boucle
+est vue au tour suivant, sans invalidation. Un littéral passé en argument rend sa case de classe
+connue (ses envois dans l'appelée, sans garde). Exemple mesuré : remplir un `TypedArray` de
+caractères coûte 1,36 fois une `String` (2,84 fois avant).
+
 **Raisons comptées.** `Optimizer reasons` rend, du plus fréquent au moins fréquent, les raisons
 notées à chaque optimisation essayée : un compte par site du profil, `#inlined` ou la raison qui
 l'a laissé en envoi (`#megamorphic`, `#tooManyClasses`, `#coldSite` : jamais exécuté, `#noMethod`, appelée refusée :

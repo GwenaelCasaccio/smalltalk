@@ -46,6 +46,9 @@ Object subclass: OptzBench [
   "la même, pour un seul test (les profils restent d'un test à l'autre)"
   invariant: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + (p dot: p) + p x]. ^s ]
   entryGuarded: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + (p dot: p) + p x]. ^s ]
+  "garde sur une valeur (étape 5) : TypedArray>>at:put:, spécialisée par la valeur de kind"
+  fillChars: t n: n [ 1 to: n do: [:i | t at: i put: $b]. ^t ]
+  mixed: t n: n [ 1 to: n do: [:i | t at: i put: (i = 5 ifTrue: [300] ifFalse: [$c])]. ^t ]
   poly: c [ | s | s := 0. 1 to: c size do: [:i | s := s + (c at: i) x]. ^s ]
   sizes: c [ | s | s := 0. 1 to: c size do: [:i | s := s + (c at: i) size]. ^s ]
   norms: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + p norm1]. ^s ]
@@ -338,6 +341,34 @@ TestCase subclass: OptimizerTest [
     (self expect: (OptzSuper new setItems: (1 to: 10) asArray) total) to equal: 1055.
     (self expect: m optimizedVersion notNil) to beTrue.
     Optimizer mirror linkOptimized: nil for: m dependencies: #()
+  ]
+  chars: n [ ^Array ofType: 'Character' withAll: (String new: n withAll: $a) ]
+  "garde sur une valeur (épique #413, étape 5) : at:put: d'un TypedArray, trop grande pour l'inlining
+   ordinaire, est inlinée une fois par valeur de kind qu'elle teste, sous une garde sur cette valeur ;
+   dans chaque copie, les tests de kind sont pliés"
+  testValueGuardSpecializesTheRepresentation [
+    | b spec opt t |
+    b := OptzBench new.
+    spec := Optimizer new valueSpecOf: TypedArray >> #at:put:.
+    (self expect: spec notNil) to beTrue.
+    (self expect: (spec at: 2) asSortedCollection asArray) to equal: #(#general #string).
+    opt := self optimize: #fillChars:n: warm: [b fillChars: (self chars: 4) n: 4].
+    (self expect: opt notNil) to beTrue.
+    (self expect: (opt literals includes: #string)) to beTrue.
+    t := b fillChars: (self chars: 6) n: 6.
+    (self expect: t asArray) to equal: (String new: 6 withAll: $b) asArray.
+    (self expect: t storageKind) to equal: #string
+  ]
+  "bascule de représentation pendant la boucle optimisée : au cinquième tour, 300 ne tient pas dans
+   une String ; la copie #string appelle generalize, les tours suivants passent la garde #general"
+  testRepresentationSwitchDuringAnOptimizedLoop [
+    | b t |
+    b := OptzBench new.
+    (self expect: (self optimize: #mixed:n: warm: [b mixed: (self chars: 4) n: 4]) notNil) to beTrue.
+    t := b mixed: (self chars: 8) n: 8.
+    (self expect: t storageKind) to equal: #general.
+    (self expect: t asArray) to equal: {$c. $c. $c. $c. 300. $c. $c. $c}.
+    (self expect: (OptzBench >> #mixed:n:) optimizedVersion notNil) to beTrue
   ]
   testRedefinitionFromAnInlinedBodyIsSeenAfterItsSend [
     | b p opt |
