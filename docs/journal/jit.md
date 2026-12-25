@@ -1215,3 +1215,62 @@ tour exécute moins d'instructions de la VM qu'avec l'interpréteur (180 M contr
 l'exécution n'est sans doute pas compilé en code natif par la VM (Cranelift), contrairement à la
 boucle de l'interpréteur, compilée dès le démarrage. À reprendre dans le JIT de la VM, hors de
 cette épique.
+
+### Étape 2, première partie, et suite de l'étape 7 (#416, #421, 2026-12-25)
+
+**Méthodes sans profil retraduites (étape 2).** `#noProfile` était la première raison de refus :
+33 refus sur 51 dans `bench/realtime/optimizer.st`. Il s'agit de méthodes traduites dans l'image du
+binaire, qui ne garde pas les profils : le compilateur Smalltalk, les collections. L'optimiseur ne
+pouvait donc jamais les optimiser.
+
+`optimizerControl:` accepte maintenant un tableau d'une méthode : si elle est traduite sans profil
+alors que le profil est actif, elle est retraduite à sa prochaine activation, avec un profil.
+L'ancien code reste pour les activations en cours. L'optimiseur le demande quand il refuse pour
+`#noProfile`, sauf au démarrage à chaud, qui a ses profils gardés. La méthode rentre ensuite dans
+la file à son seuil.
+
+Une première version remettait la méthode au seuil complet du JIT, soit 10 000 activations
+interprétées avant d'être retraduite. Dans les conditions de la CI, `ocollection` passait alors de
+−4,2 % à +0,5 % sur la référence, pour trois méthodes retraduites sans aucune version faite. Avec la
+retraduction immédiate, il est à −3,7 %.
+
+Résultat dans `bench/realtime/optimizer.st`, au seuil 1 000 de l'optimiseur : 8 versions au lieu
+de 2, et 17 sites inlinés au lieu de 6.
+
+| boucle | optimiseur coupé | optimiseur actif |
+|---|---|---|
+| strings | 1,30 M | 1,10 M (−15 %) |
+| points | 1,07 M | 1,03 M (−4 %) |
+| collections | 6,01 M | 6,18 M (+3 %) |
+| parser | 1,21 M | 1,35 M (+12 %) |
+
+`parser` n'est pas encore en régime établi au bout de 300 tours.
+
+**Boucle `parser` seule** (`MetaGrammar` mise à part), en instructions par tour :
+
+| fenêtre de mesure | optimiseur coupé | optimiseur actif (seuil 1 000) |
+|---|---|---|
+| après 2 000 tours | 1,21 M | 1,71 M, puis 1,61 M avec le seuil propre ci-dessous |
+| après 6 000 tours | 1,21 M | 1,03 M (−15 %) |
+
+Après 6 000 tours, les 50 versions paient. Le surcoût de la fenêtre précoce est le travail de
+l'optimiseur lui-même : 50 versions et 178 refus.
+
+**Seuil propre du JIT pour le code de l'optimiseur (étape 7).** Jamais traduit, il coûtait trop
+quand l'optimiseur travaille beaucoup. `optimizerControl:` avec une méthode lui donne maintenant un
+seuil d'au moins 1 000 activations, au lieu de la laisser toujours à l'interpréteur. Ses méthodes
+chaudes (lecture des bytecodes, émission) sont traduites, les froides restent interprétées. Au
+seuil par défaut du JIT (10 000), rien ne change.
+
+**`vf-ro-kind` (étape 7).** Les classes du runtime sont lues une fois en tête du parcours, au lieu
+de passer par six fonctions à chaque maillon : environ 250 instructions par appel au lieu de 550.
+Le test reste dans chaque `opt-ivar-at-put!` (avec `class-obj?` et `runtime-field?`), soit environ
+400 instructions par écriture. Pour le supprimer, il faudrait garder le genre dans la classe : un
+champ de plus, donc un nouveau contrat d'image, ou un cache dont une entrée périmée ouvrirait un
+trou dans la sûreté de la structure. Laissé.
+
+**Mesures.**
+- `composite` au seuil 1 du JIT : 641,1 M optimiseur actif, contre 652,8 M coupé (−1,8 %).
+- Bancs dans les conditions de la CI, par rapport à la référence : composite −4,8 %, ocollection
+  −3,7 %, collection −4,1 %, blocks −2,9 %, cells −1,4 %, grammar −0,9 %, desktop −2,9 %, compile
+  −11,1 %, pixels −2,4 %, editor −5,7 %.

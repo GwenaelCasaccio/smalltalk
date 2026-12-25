@@ -379,10 +379,11 @@ Object subclass: StructureMirror [
   "optimiseur (JIT adaptatif, 85-optimizer.st) : x Semaphore = le sémaphore signalé quand une méthode
    chaude entre dans la file, SmallInteger = seuil (une traduction entre dans la file à sa 4 seuil-ième
    activation ; 0 coupe), nil = rien ; rend la prochaine méthode de la file, ou nil ; CompiledMethod =
-   laissée à l'interpréteur (jamais traduite par le JIT des méthodes). Seulement la racine"
+   traduite seulement après au moins 1 000 activations ; Array d'une CompiledMethod traduite
+   sans profil d'envois = retraduite à sa prochaine activation, avec un profil. Seulement la racine"
   optimizerControl: x [
     <primitive: #structureMirrorOptimizerControl>
-    ^StructureError new signal: 'optimizer control refused (root mirror; Semaphore, SmallInteger >= 0, CompiledMethod or nil)'
+    ^StructureError new signal: 'optimizer control refused (root mirror; Semaphore, SmallInteger >= 0, CompiledMethod, {CompiledMethod} or nil)'
   ]
   StructureMirror class >> unsafeWriteCount [ <primitive: #structureMirrorUnsafeWriteCount> ^0 ]
   isRoot [ ^self == System ]

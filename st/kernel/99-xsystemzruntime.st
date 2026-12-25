@@ -1343,33 +1343,27 @@ Object subclass: SysRuntime [
     <lisp: ''vf-ro-kind''>
     <arg: #c type: ''Oop''>
     <var: #c2 type: ''Oop''>
-    | c2 k r g |
+    | c2 k r g pr sm ca pc vs va |
     (self oopClass: c) = (Lisp at: ''cls-metaclass'') ifTrue: [^1].
+    "classes du runtime lues une fois (0 : absente du noyau), puis comparées à chaque maillon"
+    pr := self processClass. sm := self smirrorClass. ca := self capaClass. pc := self pcellClass.
+    vs := self vatsymsClass. va := self vatClass.
     c2 := c.
     k := 0.
     r := 0.
     [(k < 10000) and: [(self isPtr: c2) and: [c2 ~= (Lisp at: ''st-nil'')]]] whileTrue: [
-      g := self vfOwnKind: c2.
+      g := 0.
+      c2 = (Lisp at: ''cls-method'') ifTrue: [g := 2] ifFalse: [
+      c2 = (Lisp at: ''cls-context'') ifTrue: [g := 3] ifFalse: [
+      c2 = (Lisp at: ''cls-block'') ifTrue: [g := 4] ifFalse: [
+      c2 = (Lisp at: ''cls-character'') ifTrue: [g := 5] ifFalse: [
+      c2 = pr ifTrue: [g := 6] ifFalse: [
+      (c2 = sm or: [c2 = ca or: [c2 = pc or: [c2 = vs]]]) ifTrue: [g := 7] ifFalse: [
+      c2 = va ifTrue: [g := 8]]]]]]].
       (g ~= 0 and: [r = 0 or: [g < r]]) ifTrue: [r := g].
       c2 := self oopAt: c2 i: self clsSuper.
       k := k + 1].
     ^r
-  ]
-  "genre de c elle-même (une des classes du runtime), ou 0"
-  SysRtVerify class >> vfOwnKind: c [
-    <lisp: ''vf-own-kind''>
-    <arg: #c type: ''Oop''>
-    c = (Lisp at: ''cls-method'') ifTrue: [^2].
-    c = (Lisp at: ''cls-context'') ifTrue: [^3].
-    c = (Lisp at: ''cls-block'') ifTrue: [^4].
-    c = (Lisp at: ''cls-character'') ifTrue: [^5].
-    c = (self processClass) ifTrue: [^6].
-    ((self smirrorClass) ~= 0 and: [c = (self smirrorClass)]) ifTrue: [^7].
-    ((self capaClass) ~= 0 and: [c = (self capaClass)]) ifTrue: [^7].
-    ((self pcellClass) ~= 0 and: [c = (self pcellClass)]) ifTrue: [^7].
-    ((self vatsymsClass) ~= 0 and: [c = (self vatsymsClass)]) ifTrue: [^7].
-    ((self vatClass) ~= 0 and: [c = (self vatClass)]) ifTrue: [^8].
-    ^0
   ]
   SysRtVerify class >> isVfRo: kind i: i [
     <lisp: ''vf-ro?''>
@@ -9041,12 +9035,24 @@ Object subclass: SysRuntime [
     (argc = 1 and: [(rcv = (Lisp at: ''st-smirror'')) and: [((Lisp at: ''st-smirror'') ~= 0) and: [(self isPtr: x) and: [((self oopClass: x) = (Lisp at: ''cls-symbol'')) and: [Lisp call: ''st-str='' with: x with: ''profile'']]]]]) ifTrue: [Lisp at: ''stjit-profiling'' put: 1. ^self primReturn: argc v: (Lisp at: ''st-nil'')].
     (argc = 1 and: [(rcv = (Lisp at: ''st-smirror'')) and: [((Lisp at: ''st-smirror'') ~= 0) and: [(self isPtr: x) and: [((self oopClass: x) = (Lisp at: ''cls-symbol'')) and: [Lisp call: ''st-str='' with: x with: ''report'']]]]]) ifTrue: [^self optReport: argc].
     (argc = 1 and: [(rcv = (Lisp at: ''st-smirror'')) and: [((Lisp at: ''st-smirror'') ~= 0) and: [x = (Lisp at: ''st-nil'') or: [((self isInt: x) and: [(self intVal: x) >= 0]) or: [(self isPtr: x) and: [(self oopClass: x) = (Lisp call: ''find-class'' with: ''Semaphore'')]]]]]]) ifTrue: [(self isInt: x) ifTrue: [self optConfigure: (self intVal: x)] ifFalse: [x ~= (Lisp at: ''st-nil'') ifTrue: [Lisp at: ''opt-sem'' put: x]]. (Lisp at: ''opt-qn'') > 0 ifTrue: [m := self oopAt: (Lisp at: ''opt-queue'') i: 0. i := 1. [i < (Lisp at: ''opt-qn'')] whileTrue: [self oopAtPut: (Lisp at: ''opt-queue'') i: i - 1 v: (self oopAt: (Lisp at: ''opt-queue'') i: i). i := i + 1]. Lisp at: ''opt-qn'' put: (Lisp at: ''opt-qn'') - 1. self oopAtPut: (Lisp at: ''opt-queue'') i: (Lisp at: ''opt-qn'') v: (Lisp at: ''st-nil''). ^self primReturn: argc v: m]. ^self primReturn: argc v: (Lisp at: ''st-nil'')].
-    "une CompiledMethod : jamais traduite par le JIT des méthodes (état 0, celui d''une traduction
-     refusée), si elle ne l''est pas déjà : le code de l''optimiseur, gros et rarement exécuté, coûte
-     plus à traduire qu''à interpréter (épique #413, étape 7)"
+    "une CompiledMethod : traduite par le JIT des méthodes seulement après au moins 1 000 activations
+     (seuil propre, si elle n''est pas déjà traduite ; rien sans JIT) : le code de l''optimiseur, gros et
+     surtout froid, coûte plus à traduire qu''à interpréter, sauf ses méthodes chaudes (épique #413,
+     étape 7)"
     (argc = 1 and: [(rcv = (Lisp at: ''st-smirror'')) and: [((Lisp at: ''st-smirror'') ~= 0) and: [(self isPtr: x) and: [(self oopClass: x) = (Lisp at: ''cls-method'')]]]]) ifTrue: [
       m := self oopAt: x i: self mJit.
-      ((self isInt: m) and: [(self intVal: m) < -1]) ifFalse: [self oopAtPut: x i: self mJit v: (self stInt: 0)].
+      (((self isInt: m) and: [(self intVal: m) < -1]) not and: [(Lisp at: ''stjit-threshold'') > 0])
+        ifTrue: [self oopAtPut: x i: self mJit v: (self stInt: (self max: (Lisp at: ''stjit-threshold'') b: 1000))].
+      ^self primReturn: argc v: (Lisp at: ''st-nil'')].
+    "un Array d''une CompiledMethod traduite sans profil d''envois (traduction gardée dans l''image, faite
+     avant le profil) : retraduite à sa prochaine activation (pas au seuil : elle est chaude), avec un profil, pour que l''optimiseur puisse la
+     lire (épique #413, étape 2) ; l''ancien code reste pour les activations en cours"
+    (argc = 1 and: [(rcv = (Lisp at: ''st-smirror'')) and: [((Lisp at: ''st-smirror'') ~= 0) and: [(self isPtr: x) and: [((self oopClass: x) = (Lisp at: ''cls-array'')) and: [(self oopSize: x) = 1]]]]]) ifTrue: [
+      i := self oopAt: x i: 0.
+      ((self isPtr: i) and: [(self oopClass: i) = (Lisp at: ''cls-method'')]) ifTrue: [
+        m := self oopAt: i i: self mJit.
+        (((self isInt: m) and: [(self intVal: m) < -1]) and: [((Lisp at: ''stjit-profiling'') ~= 0) and: [(Lisp call: ''stjit-profile-at'' with: -2 - (self intVal: m)) = 0]])
+          ifTrue: [self oopAtPut: i i: self mJit v: (self stInt: 1)]].
       ^self primReturn: argc v: (Lisp at: ''st-nil'')].
     ^0
   ]

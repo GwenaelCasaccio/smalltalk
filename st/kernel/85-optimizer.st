@@ -383,9 +383,11 @@ StBytecodes subclass: Optimizer [
     self warmStart.
     ^p
   ]
-  "les méthodes de l'optimiseur restent à l'interpréteur (épique #413, étape 7) : traduites au seuil
-   bas du JIT, elles coûtaient plus que les optimisations qu'elles font (composite au seuil 1 : environ
-   80 millions d'instructions d'émission pour 150 traductions servies une dizaine de fois)"
+  "les méthodes de l'optimiseur ont un seuil propre du JIT, au moins 1 000 activations (épique #413,
+   étape 7) : traduites au seuil bas du JIT, elles coûtaient plus que les optimisations qu'elles font
+   (composite au seuil 1 : environ 80 millions d'instructions d'émission pour 150 traductions servies
+   une dizaine de fois) ; jamais traduites, elles coûtaient trop quand l'optimiseur travaille beaucoup
+   (50 versions)"
   Optimizer class >> interpretOwnCode [
     "un runtime plus ancien refuse : rien n'est marqué (objets d'amorçage de transition)"
     [self ownClasses do: [:c | c selectors do: [:sel | self control: c >> sel]]] on: StructureError do: [:e | nil]
@@ -622,7 +624,12 @@ StBytecodes subclass: Optimizer [
     r := Dictionary new.
     prof := self profileOf: method.
     hinted := self typedSites: prof.
-    (prof isNil and: [hinted isEmpty]) ifTrue: [self class noteReason: #noProfile. ^r].
+    (prof isNil and: [hinted isEmpty]) ifTrue: [
+      self class noteReason: #noProfile.
+      "traduction sans profil (gardée dans l'image) : retraduite avec un profil, puis de nouveau dans la
+       file à son seuil (sauf démarrage à chaud : ses profils sont ceux gardés)"
+      savedProfiles isNil ifTrue: [[self class control: {method}] on: StructureError do: [:e | nil]].
+      ^r].
     profile := prof isNil ifTrue: [#()] ifFalse: [prof].
     "refus pour pas cher : aucun site vers une ou deux classes, rien à inliner (le cas de la plupart
      des méthodes de la file)"
