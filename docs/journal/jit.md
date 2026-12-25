@@ -1274,3 +1274,43 @@ trou dans la sûreté de la structure. Laissé.
 - Bancs dans les conditions de la CI, par rapport à la référence : composite −4,8 %, ocollection
   −3,7 %, collection −4,1 %, blocks −2,9 %, cells −1,4 %, grammar −0,9 %, desktop −2,9 %, compile
   −11,1 %, pixels −2,4 %, editor −5,7 %.
+
+### Étape 4 : gardes d'entrée (#418, 2026-12-25)
+
+Dans une boucle `s := s + (p dot: p) + p x`, la version gardait quatre fois `p` à chaque tour :
+au site `dot:`, à `p x` de la racine, et aux deux `p x` du corps inliné de `dot:`, où `p` passe en
+argument. Self et les arguments ne sont jamais réaffectés : leur classe ne change pas pendant
+l'activation.
+
+**Fait.**
+- `chooseEntryGuards` retient self ou un argument receveur de sites de la racine (poussé juste
+  avant l'envoi, sans saut entre les deux) qui n'ont vu qu'une seule et même classe, sur au moins
+  deux sites ou un site dans une boucle. Un site déjà prouvé par `OptProof` ne compte pas.
+- `emitEntryGuards` émet une garde par valeur en tête de la version. Si elle échoue, le piège
+  `#deoptimizeUncommon` au pc 0 délie la version et reprend l'originale au début ; elle profile
+  alors la classe nouvelle, et la version suivante garde chaque site.
+- La valeur porte la marque `classe -> case`, déjà utilisée pour le self des appelées. Elle suit
+  la valeur dans les cases d'arguments des sites (`noteKnownSlot:mark:`, écrites seulement au site)
+  et les lectures `PUSH_TEMP` / `PUSH_OUTER` des portées inlinées. Un site dont le receveur la porte
+  est inliné sans garde, à la racine (`emitSite:depth:`) comme dans une portée (`emitNested:`).
+- Sûreté : `PUSH_IVAR_OF` et `STORE_IVAR_OF` vérifient toujours bornes et genre à l'exécution. Un
+  `become:` qui changerait la classe d'un argument en pleine boucle ne lit ni n'écrit hors de
+  l'objet. Aucun contrôle de bornes n'est retiré.
+
+**Mesures.**
+- Boucle d'exemple : 1 294 instructions par tour sans optimiseur ; version sans gardes d'entrée
+  993 (4 gardes) ; avec, 655 (1 garde, −34 %).
+- `bench/realtime/optimizer.st` au seuil 1 000 : `points` 1,031 M → 0,996 M (optimiseur coupé :
+  1,070 M) ; les autres boucles inchangées.
+- Bancs dans les conditions de la CI, par rapport à la référence : composite −4,8 %, ocollection
+  −3,8 %, grammar −0,9 %, compile −11,1 % (inchangés par rapport à l'étape précédente).
+
+**Tests.** `testLoopInvariantReceiverIsGuardedOnceAtEntry` (une garde en tout),
+`testEntryGuardFailureFinishesInTheOriginal` (sous-classe qui redéfinit `x` : même résultat que
+l'originale, version déliée). L'invalidation au milieu d'une boucle est celle de
+`testRedefinitionDuringALoopIsSeenAfterTheSend` (`hooked:n:`), dont `p x` passe maintenant par une garde d'entrée.
+Chacun a sa propre méthode : les profils restent d'un test à l'autre, et une désoptimisation fait
+profiler une classe nouvelle par l'originale (elle faisait passer le cliquet du coût d'une
+optimisation de 11,8 à 15,8 millions en ajoutant `OptzPoint3` au profil de `loop:n:`).
+`testColdSiteInlinedFromTypes` attend maintenant que l'appel avec `OtOther` délie la version, et
+refait la version avant de mesurer.

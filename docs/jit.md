@@ -201,6 +201,14 @@ réoptimise en tâche de fond d'après ces profils (`Optimizer rememberForImage`
 versions liées (gardes, arbre des portées inlinées), les versions défaites et leur cause, les refus
 avec leur raison (`Optimizer events`) ; le Browser marque « (optimisée) » une méthode liée.
 
+**Gardes d'entrée.** Self, ou un argument (jamais réaffecté), qui est le receveur de sites de la
+racine n'ayant vu qu'une seule et même classe, sur au moins deux sites ou un site dans une boucle,
+est gardé une fois en tête de la version. Ses sites, et ceux des appelées inlinées où il passe en
+argument, sont alors inlinés sans garde. Si la garde échoue, la version est déliée et l'activation
+reprend l'originale au début ; la version suivante voit les deux classes au profil et garde chaque
+site. Les lectures et écritures de champs restent vérifiées à l'exécution. Compté dans
+`Optimizer reasons` sous `#entryGuard`.
+
 **Raisons comptées.** `Optimizer reasons` rend, du plus fréquent au moins fréquent, les raisons
 notées à chaque optimisation essayée : un compte par site du profil, `#inlined` ou la raison qui
 l'a laissé en envoi (`#megamorphic`, `#tooManyClasses`, `#coldSite` : jamais exécuté, `#noMethod`, appelée refusée :

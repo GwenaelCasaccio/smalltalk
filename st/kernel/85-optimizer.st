@@ -329,7 +329,7 @@ Object subclass: OptimizerState [
 StBytecodes subclass: Optimizer [
   | method reader code n lits fixups map validity nextSlot deps inlined profileSites maxDepth marks placeholders
     scratch root currentSite origins nOrigins scopes readerCache intCache siteFlags profileCache inlinedBytes
-    noVirtual nObjects virtualCache proof savedProfiles refusal guards |
+    noVirtual nObjects virtualCache proof savedProfiles refusal guards known knownSelf entryGuards |
   MaxMethodBytes := 600.
   MaxCalleeBytes := 40.
   "itérateur qui reçoit des blocs inlinés, bloc inliné ; portées imbriquées au plus (racine comprise)"
@@ -594,7 +594,10 @@ StBytecodes subclass: Optimizer [
       (r isKindOf: OptimizerBail) ifFalse: [
         r isNil
           ifTrue: [self class noteReason: #nothingEmitted. refusal := 'rien d''inliné, ou version trop grande']
-          ifFalse: [self noteGuards. profileSites size timesRepeat: [self class noteReason: #inlined]].
+          ifFalse: [
+            self noteGuards.
+            profileSites size timesRepeat: [self class noteReason: #inlined].
+            entryGuards size timesRepeat: [self class noteReason: #entryGuard]].
         ^r].
       self class noteReason: r reason.
       (r site notNil and: [profileSites includesKey: r site]) ifFalse: [refusal := 'abandon hors d''un site inliné'. ^nil].
@@ -828,6 +831,10 @@ StBytecodes subclass: Optimizer [
     root := OptScope root: method reader: reader.
     self noteScope: root.
     root ints: (self intSlotsFor: method).
+    known := IdentityDictionary new.
+    knownSelf := nil.
+    entryGuards := self chooseEntryGuards.
+    self emitEntryGuards.
     self emitScope: root.
     inlined = 0 ifTrue: [^nil].
     "la carte en dernier littéral (lue par le runtime)"
@@ -940,7 +947,84 @@ StBytecodes subclass: Optimizer [
       ifFalse: [(self emitTranslated: i in: s depth: d) ifTrue: [^self]].
     self updateMarksOf: i depth: d.
     self noteInt: i in: s depth: d.
+    s isRoot ifTrue: [self noteKnown: op x: x depth: d].
     (self isSend: op) ifTrue: [self notePointIn: s pc: pc + 3 depth: d + (i at: 5)]
+  ]
+  "valeur de classe connue poussée à la racine : self ou un argument gardés à l'entrée (étape 4)"
+  noteKnown: op x: x depth: d [
+    (op = PushTemp and: [known includesKey: x]) ifTrue: [^marks at: d + 1 put: (known at: x) -> x].
+    (op = PushSelf and: [knownSelf notNil]) ifTrue: [marks at: d + 1 put: knownSelf -> nil]
+  ]
+  "case physique de classe connue : sa marque (classe -> case), sinon nil"
+  knownMarkOf: slot [ ^(slot isInteger and: [known includesKey: slot]) ifTrue: [(known at: slot) -> slot] ifFalse: [nil] ]
+  "une case d'argument d'un site reçoit une valeur de classe connue : la case l'est aussi (elle n'est
+   écrite qu'au site, toujours par une valeur de même marque)"
+  noteKnownSlot: t mark: mk [ (mk class == Association and: [t isInteger]) ifTrue: [known at: t put: mk key] ]
+
+  "gardes d'entrée (étape 4, #418) : self ou un argument jamais réaffectés, receveurs de sites de la
+   racine qui n'ont vu qu'une classe, et la même, sur au moins deux sites ou un site dans une boucle.
+   Une garde en tête de la version au lieu d'une par site et par tour : si elle échoue, la version est
+   déliée et l'activation reprend l'originale au début (piège #deoptimizeUncommon au pc 0). Leurs
+   valeurs portent la marque classe -> case : leurs sites, à la racine et dans les appelées inlinées
+   où elles passent en argument, sont inlinés sans garde. Une écriture de variable d'instance par
+   STORE_IVAR_OF reste vérifiée à l'exécution, comme toute lecture par PUSH_IVAR_OF"
+  chooseEntryGuards [
+    | cands r loops |
+    cands := Dictionary new.
+    "sauts arrière : {cible. pc du saut}"
+    loops := OrderedCollection new.
+    reader instructions do: [:i | ((self isJump: (i at: 2)) and: [(i at: 3) <= (i at: 1)]) ifTrue: [loops add: (Array with: (i at: 3) with: (i at: 1))]].
+    profileSites keysAndValuesDo: [:pc :info | | src cls e |
+      "un site prouvé (OptProof) n'a déjà pas de garde"
+      src := (self provenClassAt: pc) isNil ifTrue: [self receiverSourceAt: pc].
+      src isNil ifFalse: [
+        cls := self profiledClassesOf: method at: pc.
+        e := cands at: src ifAbsent: [cands at: src put: (Array with: Set new with: 0 with: false)].
+        cls isNil ifTrue: [e at: 1 put: nil] ifFalse: [(e at: 1) isNil ifFalse: [(e at: 1) addAll: cls]].
+        e at: 2 put: (e at: 2) + 1.
+        (loops anySatisfy: [:l | (l at: 1) <= pc and: [(l at: 2) > pc]]) ifTrue: [e at: 3 put: true]]].
+    r := OrderedCollection new.
+    cands keysAndValuesDo: [:src :e |
+      ((e at: 1) notNil and: [(e at: 1) size = 1 and: [(e at: 2) >= 2 or: [e at: 3]]]) ifTrue: [
+        r add: (Array with: src with: (e at: 1) anyOne)]].
+    ^(r asSortedCollection: [:a :b | (a at: 1) <= (b at: 1)]) asArray
+  ]
+  "receveur de l'envoi à pc poussé juste avant par PUSH_SELF (-1) ou PUSH_TEMP d'un argument (son
+   numéro), sans saut qui arrive entre les deux ; nil sinon"
+  receiverSourceAt: pc [
+    | ins k r |
+    ins := reader instructions.
+    k := reader indexAt: pc.
+    r := (reader depthAt: pc) - ((reader instructionAt: pc) at: 4).
+    [k > 1] whileTrue: [ | i dk low |
+      (reader isTarget: ((ins at: k) at: 1)) ifTrue: [^nil].
+      k := k - 1.
+      i := ins at: k.
+      dk := reader depthAt: (i at: 1).
+      dk isNil ifTrue: [^nil].
+      low := dk - (i at: 6) + 1.
+      low <= r ifTrue: [
+        ((i at: 6) = 0 and: [dk + 1 = r]) ifFalse: [^nil].
+        (i at: 2) = PushSelf ifTrue: [^-1].
+        ((i at: 2) = PushTemp and: [(i at: 3) < method numArgs]) ifTrue: [^i at: 3].
+        ^nil]].
+    ^nil
+  ]
+  emitEntryGuards [
+    entryGuards do: [:g | | ok point |
+      ok := self newLabel.
+      (g at: 1) < 0 ifTrue: [self emitOp: PushSelf] ifFalse: [self emitOp: PushTemp x: (g at: 1)].
+      self emitOp: TestClass x: (self literal: (g at: 2)).
+      self emitJump: JumpTrue to: ok scope: root.
+      self emitOp: Pop.
+      self emitOp: PushContext.
+      self emitOp: Send x: (self literal: #deoptimizeUncommon) y: 0.
+      point := self pointIn: root pc: 0 depth: 0.
+      map at: self here put: point.
+      self emitOp: ReturnTop.
+      self place: ok.
+      self emitOp: Pop.
+      (g at: 1) < 0 ifTrue: [knownSelf := g at: 2] ifFalse: [known at: (g at: 1) put: (g at: 2)]]
   ]
   "SEND_ARITH sur deux entiers attendus (étape 7) : INT_ARITH, même effet, sans point de reprise dans la
    traduction ; + et - d'entiers restent des entiers attendus (un débordement passe par le repli)"
@@ -1015,15 +1099,19 @@ StBytecodes subclass: Optimizer [
     op = PushSelf ifTrue: [
       s selfIsObject ifTrue: [^self pushMark: s selfTemp depth: d].
       s selfTemp isNil ifTrue: [self emitOp: PushSelf] ifFalse: [self emitOp: PushTemp x: s selfTemp].
-      marks at: d + 1 put: (s selfClass isNil ifTrue: [nil] ifFalse: [s selfClass -> s selfTemp]).
+      marks at: d + 1 put: (s selfClass isNil
+        ifTrue: [(s selfTemp isNil and: [knownSelf notNil]) ifTrue: [knownSelf -> nil] ifFalse: [nil]]
+        ifFalse: [s selfClass -> s selfTemp]).
       ^true].
     op = PushTemp ifTrue: [
       self pushSlot: (s slots at: x + 1) depth: d.
+      (self knownMarkOf: (s slots at: x + 1)) ifNotNil: [:mk | marks at: d + 1 put: mk].
       (s ints includes: x) ifTrue: [marks at: d + 1 put: #int].
       ^true].
     op = StoreTemp ifTrue: [self storeSlot: (s slots at: x + 1). ^false].
     op = PushOuter ifTrue: [
       self pushSlot: ((s outerAt: x) slots at: y + 1) depth: d.
+      (self knownMarkOf: ((s outerAt: x) slots at: y + 1)) ifNotNil: [:mk | marks at: d + 1 put: mk].
       ((s outerAt: x) ints includes: y) ifTrue: [marks at: d + 1 put: #int].
       ^true].
     op = StoreOuter ifTrue: [self storeSlot: ((s outerAt: x) slots at: y + 1). ^false].
@@ -1171,7 +1259,7 @@ StBytecodes subclass: Optimizer [
   "site du profil (racine) : receveur et arguments dans des temporaires nouveaux (un bloc inliné n'en
    a pas), une garde par classe, l'envoi normal si aucune ne passe (les blocs y sont créés)"
   emitSite: i depth: d [
-    | pc x y base done callees d0 argSlots results |
+    | pc x y base done callees d0 argSlots results sure |
     pc := i at: 1. x := i at: 3. y := i at: 4.
     callees := (profileSites at: pc) at: 1.
     currentSite := pc.
@@ -1189,13 +1277,16 @@ StBytecodes subclass: Optimizer [
       mk := marks at: d0 + k + 1.
       (self isMark: mk)
         ifTrue: [argSlots at: k put: mk. self emitOp: Pop]
-        ifFalse: [argSlots at: k put: base + k. self emitOp: StoreTemp x: base + k. self emitOp: Pop]].
+        ifFalse: [argSlots at: k put: base + k. self noteKnownSlot: base + k mark: mk. self emitOp: StoreTemp x: base + k. self emitOp: Pop]].
     self emitOp: StoreTemp x: base.
-    "site prouvé (OptProof) : la classe du receveur est sûre, l'appelée aussi ; ni garde ni envoi de
-     repli"
-    (callees size = 1 and: [(self provenClassAt: pc) == ((callees at: 1) at: 1)]) ifTrue: [
+    "site prouvé (OptProof), ou receveur de classe connue (garde d'entrée, étape 4) : la classe du
+     receveur est sûre, l'appelée aussi ; ni garde ni envoi de repli"
+    sure := (marks at: d0 + 1) class == Association
+      ifTrue: [callees detect: [:c | (c at: 1) == (marks at: d0 + 1) key] ifNone: [nil]]
+      ifFalse: [(callees size = 1 and: [(self provenClassAt: pc) == ((callees at: 1) at: 1)]) ifTrue: [callees at: 1]].
+    sure notNil ifTrue: [
       self emitOp: Pop.
-      self emitCallee: ((callees at: 1) at: 2) class: ((callees at: 1) at: 1) selfTemp: base args: argSlots parent: root site: pc base: d0.
+      self emitCallee: (sure at: 2) class: (sure at: 1) selfTemp: base args: argSlots parent: root site: pc base: d0.
       n > MaxCodeBytes ifTrue: [self bail: #codeTooBig].
       self addDep: (method literals at: x + 1).
       self class stats at: #provenSites put: (self class stats at: #provenSites) + 1.
@@ -1390,7 +1481,7 @@ StBytecodes subclass: Optimizer [
     d0 := d - y - 1.
     base := self newTemps: 1 + y.
     argSlots := (1 to: y) collect: [:k | base + k].
-    y to: 1 by: -1 do: [:k | self emitOp: StoreTemp x: base + k. self emitOp: Pop].
+    y to: 1 by: -1 do: [:k | self noteKnownSlot: base + k mark: (marks at: d0 + k + 1). self emitOp: StoreTemp x: base + k. self emitOp: Pop].
     self emitOp: StoreTemp x: base.
     done := self newLabel.
     results := OrderedCollection new.
@@ -1421,7 +1512,7 @@ StBytecodes subclass: Optimizer [
       mk := marks at: rpos + k + 1.
       (self isMark: mk)
         ifTrue: [slots at: k put: mk. self emitOp: Pop]
-        ifFalse: [ | t | t := self newTemps: 1. slots at: k put: t. self emitOp: StoreTemp x: t. self emitOp: Pop]].
+        ifFalse: [ | t | t := self newTemps: 1. slots at: k put: t. self noteKnownSlot: t mark: mk. self emitOp: StoreTemp x: t. self emitOp: Pop]].
     self emitOp: anOp.
     ^slots
   ]

@@ -118,6 +118,14 @@ TestCase subclass: OptimizerTypesTest [
     (self expect: (d hot: true n: 1000)) to equal: 502500.
     (self expect: (d hot: false n: 1000)) to equal: 500500.
     (self expect: (d other: 10)) to equal: 1055.
+    "p, argument jamais réaffecté, n'a vu qu'OtPoint dans la boucle : une garde d'entrée (épique #413,
+     étape 4). OtOther la fait échouer : la version est déliée, l'activation finie dans l'originale ;
+     la suivante a les deux classes au profil, une garde par classe au site"
+    (self expect: m optimizedVersion isNil) to beTrue.
+    Optimizer forget: m.
+    (self expect: (Optimizer optimize: m) isNil) to beFalse.
+    (self expect: (d other: 10)) to equal: 1055.
+    (self expect: m optimizedVersion isNil) to beFalse.
     20 timesRepeat: [d hot: true n: 1000].
     after := self instructionsOf: [d hot: true n: 1000].
     "mesuré : 1 095 038 -> 494 075 instructions (le site froid inliné d'après les types) ; depuis les

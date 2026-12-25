@@ -43,6 +43,9 @@ Object subclass: OptzBench [
   stop: aBoolean [ stop := aBoolean ]
   budget: n [ budget := n. stop := false ]
   loop: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + (p dot: p) + p x]. ^s ]
+  "la même, pour un seul test (les profils restent d'un test à l'autre)"
+  invariant: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + (p dot: p) + p x]. ^s ]
+  entryGuarded: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + (p dot: p) + p x]. ^s ]
   poly: c [ | s | s := 0. 1 to: c size do: [:i | s := s + (c at: i) x]. ^s ]
   sizes: c [ | s | s := 0. 1 to: c size do: [:i | s := s + (c at: i) size]. ^s ]
   norms: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + p norm1]. ^s ]
@@ -276,6 +279,33 @@ TestCase subclass: OptimizerTest [
   ]
   "la redéfinition vient d'un envoi du corps inliné (poke:with:) : au retour, la version défaite se
    désoptimise en deux cadres (l'originale et poke:with:), et la suite voit la nouvelle méthode"
+  "gardes de classe (TEST_CLASS) de la version"
+  guardsIn: opt [ ^((StBytecodeReader on: opt) instructions select: [:i | (i at: 2) = 29]) size ]
+  "garde d'entrée (épique #413, étape 4) : p, argument jamais réaffecté, receveur de deux sites de la
+   boucle qui n'ont vu qu'OptzPoint, est gardé une fois en tête de la version ; dans le corps inliné
+   de dot:, son argument (p encore) n'est plus gardé non plus (quatre gardes par tour avant)"
+  testLoopInvariantReceiverIsGuardedOnceAtEntry [
+    | b p opt |
+    b := OptzBench new. p := self pt: 3 y: 4.
+    opt := self optimize: #invariant:n: warm: [b invariant: p n: 5].
+    (self expect: opt notNil) to beTrue.
+    (self expect: (self guardsIn: opt)) to equal: 1.
+    (self expect: (b invariant: p n: 10)) to equal: 280.
+    (self expect: (OptzBench >> #invariant:n:) optimizedVersion notNil) to beTrue
+  ]
+  "la garde d'entrée échoue (sous-classe qui redéfinit x) : la version est déliée et l'activation
+   reprend l'originale au début ; même résultat qu'elle"
+  testEntryGuardFailureFinishesInTheOriginal [
+    | b p q before |
+    b := OptzBench new. p := self pt: 3 y: 4.
+    (self expect: (self optimize: #entryGuarded:n: warm: [b entryGuarded: p n: 5]) notNil) to beTrue.
+    before := (Lisp globalNamed: 'opt-deopts') value.
+    q := OptzPoint3 new setX: 3 y: 4; yourself.
+    (self expect: (b entryGuarded: q n: 10)) to equal: 10 * ((3 * 30) + (4 * 4) + 30).
+    (self expect: (OptzBench >> #entryGuarded:n:) optimizedVersion) to beNil.
+    (self expect: ((Lisp globalNamed: 'opt-deopts') value) > before) to beTrue.
+    (self expect: (b entryGuarded: p n: 10)) to equal: 280
+  ]
   testRedefinitionFromAnInlinedBodyIsSeenAfterItsSend [
     | b p opt |
     b := OptzBench new. p := self pt: 2 y: 1.
