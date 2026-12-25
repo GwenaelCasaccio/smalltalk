@@ -1,4 +1,4 @@
-"IR SSA (épique #437, étape 0 ; st/kernel/85-optimizerssa.st) : des IR écrites à la main donnent les
+"IR SSA (épique #437, étapes 0 et 2 ; st/kernel/85-optimizerssa.st) : des IR écrites à la main donnent les
  mêmes résultats et les mêmes erreurs que leur méthode d'origine sous l'interpréteur de référence,
  désoptimisation comprise (garde qui échoue, entier qui déborde) ; le vérificateur refuse une IR mal
  formée par une SsaError, jamais par une autre erreur."
@@ -16,6 +16,25 @@ Object subclass: SsaPt [
 "même protocole, autre forme : la garde de classe échoue"
 Object subclass: SsaOther [
   x [ ^100 ]
+]
+
+Object subclass: SsaWide [
+  | items count |
+  setUp [ items := OrderedCollection new. #(3 9 4 12 7) do: [:e | items add: e]. count := 0 ]
+  sumOf: n [ | s | s := 0. 1 to: n do: [:i | s := s + (i * i)]. ^s ]
+  firstAbove: k [ items do: [:e | e > k ifTrue: [^e]]. ^nil ]
+  countAbove: k [ | c | c := 0. items do: [:e | e > k ifTrue: [c := c + 1]]. ^c ]
+  bump [ count := count + 1. ^count ]
+  globalName [ ^Smalltalk class name ]
+  choose: x [ ^x ifTrue: [1] ifFalse: [2] ]
+  gcd: a with: b [ | x y t | x := a. y := b. [y = 0] whileFalse: [t := x \\ y. x := y. y := t]. ^x ]
+  list [ ^OrderedCollection new add: 1; add: 2; yourself ]
+  squares [ ^(1 to: 5) collect: [:i | i * i] ]
+  describe [ ^'wide' ]
+  divide: a by: b [ ^a // b ]
+]
+SsaWide subclass: SsaWideSub [
+  describe [ ^super describe , '!' ]
 ]
 
 TestCase subclass: OptimizerSsaTest [
@@ -117,6 +136,51 @@ TestCase subclass: OptimizerSsaTest [
     t := self sumIr disassembly.
     (self expect: (t includesSubstring: 'guardint')) to beTrue.
     (self expect: (t includesSubstring: 'b1(v')) to beTrue
+  ]
+
+  "--- traduction générale (étape 2 avancée)"
+  "même résultat ou même classe d'erreur, la méthode traduite liée à la place de l'originale"
+  same: aClass selector: sel args: args [
+    | m ssa o1 o2 r1 r2 |
+    m := aClass compiledMethodAt: sel.
+    ssa := SsaTranslator translate: m.
+    ssa verify.
+    o1 := aClass new setUp; yourself. o2 := aClass new setUp; yourself.
+    r1 := [o1 perform: sel withArguments: args] on: Error do: [:e | e class].
+    ssa link.
+    r2 := [[o2 perform: sel withArguments: args] on: Error do: [:e | e class]] ensure: [ssa unlink].
+    (self expect: r2 printString) to equal: r1 printString
+  ]
+  testTranslatedMethodsMatchTheirOrigin [
+    self same: SsaWide selector: #sumOf: args: #(10).
+    self same: SsaWide selector: #sumOf: args: #(3.5).
+    self same: SsaWide selector: #firstAbove: args: #(8).
+    self same: SsaWide selector: #firstAbove: args: #(100).
+    self same: SsaWide selector: #countAbove: args: #(5).
+    self same: SsaWide selector: #bump args: #().
+    self same: SsaWide selector: #globalName args: #().
+    self same: SsaWide selector: #choose: args: #(true).
+    self same: SsaWide selector: #choose: args: #(false).
+    self same: SsaWide selector: #choose: args: #(3).
+    self same: SsaWide selector: #gcd:with: args: #(84 36).
+    self same: SsaWide selector: #list args: #().
+    self same: SsaWide selector: #squares args: #().
+    self same: SsaWideSub selector: #describe args: #().
+    self same: SsaWide selector: #divide:by: args: #(7 0)
+  ]
+  "toutes les méthodes de quelques classes du noyau se traduisent en une IR que le vérificateur
+   accepte (refus permis : thisContext)"
+  testKernelMethodsTranslateAndVerify [
+    <timeout: 600000>
+    | n |
+    n := 0.
+    {OrderedCollection. Dictionary. String. Interval. StParser. StCompiler. SsaVerifier. SsaTranslator} do: [:c |
+      {c. c class} do: [:k | k selectors do: [:sel | | m |
+        m := k compiledMethodAt: sel.
+        [(SsaTranslator translate: m) verify. n := n + 1]
+          on: SsaError do: [:e | (e messageText startsWith: 'traduction refusée : thisContext')
+            ifFalse: [self error: m printString , ' : ' , e messageText]]]]].
+    (self expect: n > 300) to beTrue
   ]
 
   "--- refus du vérificateur"

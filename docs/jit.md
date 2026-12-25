@@ -281,6 +281,19 @@ gardée dans l'image.
 - `SsaBuilder` écrit une IR, et `SsaCode>>disassembly` la rend lisible.
 - Tests : `tests/sunit/optimizerssa.st`. Cible de fuzz : `ir`.
 
+**Étape 2, traduction** : `SsaTranslator translate: uneMéthode` traduit les bytecodes de n'importe
+quelle méthode, ou méthode de bloc, sans profil.
+- Les temporaires deviennent des valeurs SSA passées en paramètres d'un bloc à l'autre. Une case
+  partagée avec un bloc reste dans l'activation (`LOADSLOT`/`STORESLOT`).
+- Chaque envoi a un état de désoptimisation « pendant l'envoi » : -1 au sommet de la pile désigne la
+  valeur qu'il rend.
+- Un saut conditionnel teste un booléen, et désoptimise au saut sinon (le `mustBeBoolean` de
+  l'origine).
+- Toutes les méthodes du noyau se traduisent en une IR acceptée par le vérificateur, sauf celles qui
+  utilisent `thisContext`.
+- Le tremplin crée les fermetures des blocs littéraux (`PUSH_BLOCK`) et les range dans ses
+  temporaires : une par littéral, seule leur identité diffère de l'origine.
+
 ## Plateformes
 
 | plateforme | statut | vérifié par |

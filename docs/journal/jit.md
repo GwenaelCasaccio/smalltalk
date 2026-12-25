@@ -1596,3 +1596,38 @@ méthode d'origine finit en grands entiers. Les champs sont lus sous garde de cl
   le lira (étapes 3 et 5) ;
 - pas de blocs ni de retour non local : ils viendront avec l'optimiseur (étape 1), qui les met en
   ligne.
+
+### IR SSA, étape 2 (première partie) : traduction générale des bytecodes (#431, épique #437, 2026-12-25)
+
+**Ordre changé.** L'optimiseur produit des bytecodes optimisés qui reprennent tout le jeu de
+bytecodes : blocs créés, variables partagées avec des blocs, retour non local, globales, envois à
+`super`. L'IR devait donc d'abord couvrir tout ce jeu, ce que fait la traduction générale.
+L'optimiseur produira ensuite la même IR (étape 1).
+
+**Fait** :
+- **IR étendue** : cases de l'activation (cases partagées), variables d'instance, globales, envoi à
+  `super`, fermetures, cases d'un contexte englobant (seulement les accès que la méthode d'origine
+  fait), retour non local. Une case `nil` d'un état garde la case de l'activation ; -1 au sommet de
+  la pile d'un état d'envoi désigne la valeur rendue.
+- **`SsaTranslator`.** Les temporaires deviennent des valeurs SSA passées d'un bloc à l'autre en
+  paramètres. Les cases partagées sont calculées d'après les accès des blocs littéraux, imbriqués
+  compris. Envois avec leur état « pendant l'envoi » ; sauts conditionnels par `TOBOOL`, qui
+  désoptimise au saut sur une valeur qui n'est pas un booléen.
+- **Constructeur.** Il renumérote les valeurs à l'écriture : il les numérote à leur création, le
+  format dans l'ordre des blocs. Ce défaut faisait refuser 8 700 méthodes.
+- **Vérificateur.** Dominateurs immédiats (Cooper, Harvey et Kennedy) au lieu d'ensembles : la
+  traduction et la vérification de tout le noyau passent de 607 à 114 s, par le code Smalltalk seul.
+- **Tremplin.** Il crée les fermetures des blocs littéraux avec l'activation pour contexte englobant
+  (un `^` dans un bloc rend depuis la méthode). Il n'existe pas de primitive Smalltalk pour créer une
+  fermeture sur une activation donnée, et je n'en ai pas ajouté.
+
+**Mesure.** 20 556 méthodes du noyau : 20 536 traduites et acceptées par le vérificateur ; 20
+refusées, toutes pour `thisContext` (l'interpréteur de référence y verrait sa propre activation).
+
+**Tests.** Quinze méthodes traduites et liées donnent le résultat ou la classe d'erreur de leur
+origine : boucle, limite flottante, retour non local depuis un bloc, case écrite par un bloc,
+variable d'instance, globale, valeur qui n'est pas un booléen, `whileFalse:`, cascade, intervalle,
+`super`, division par zéro. Toutes les méthodes de huit classes du noyau se traduisent et se
+vérifient.
+
+**Reste pour l'étape 2** : l'abaissement, partagé avec l'étape 1.
