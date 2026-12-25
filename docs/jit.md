@@ -209,6 +209,15 @@ reprend l'originale au début ; la version suivante voit les deux classes au pro
 site. Les lectures et écritures de champs restent vérifiées à l'exécution. Compté dans
 `Optimizer reasons` sous `#entryGuard`.
 
+**Corps par classe de self.** Une méthode dont un envoi à self, dans une boucle, a vu de deux à
+trois classes (méthode héritée par plusieurs classes concrètes) a, dans la même version, un corps
+par classe. Self y est de cette classe, et ses envois sont inlinés sans garde. Le corps ordinaire
+sert à toute autre classe et aux envois à `super`. Une garde par classe en tête choisit le corps ;
+rien ne change dans le runtime (une seule version liée). Si le tout dépasse la taille d'une version,
+elle est refaite sans eux (`#customTooBig`). Compté sous `#customBody`. Exemple mesuré : `total`,
+héritée par trois classes, qui envoie `self itemAt: i` à chaque tour, passe de 59 900 à 44 870
+instructions par appel.
+
 **Raisons comptées.** `Optimizer reasons` rend, du plus fréquent au moins fréquent, les raisons
 notées à chaque optimisation essayée : un compte par site du profil, `#inlined` ou la raison qui
 l'a laissé en envoi (`#megamorphic`, `#tooManyClasses`, `#coldSite` : jamais exécuté, `#noMethod`, appelée refusée :

@@ -1314,3 +1314,37 @@ profiler une classe nouvelle par l'originale (elle faisait passer le cliquet du 
 optimisation de 11,8 à 15,8 millions en ajoutant `OptzPoint3` au profil de `loop:n:`).
 `testColdSiteInlinedFromTypes` attend maintenant que l'appel avec `OtOther` délie la version, et
 refait la version avant de mesurer.
+
+### Étape 3 : corps par classe de self (#417, 2026-12-25)
+
+**Fait.** Une version peut contenir plusieurs corps. Si les envois à self de la méthode ont vu de
+deux à `MaxCustomBodies` (3) classes, et qu'au moins un est dans une boucle (`chooseCustomClasses`),
+la version commence par une garde par classe qui saute à un corps propre à cette classe ; sinon, le
+corps ordinaire. Chaque corps a sa portée racine (ses étiquettes), et self y porte la marque
+`classe -> case` de l'étape 4 : ses envois sont inlinés sans garde. Un envoi à `super`, dont la
+recherche part de la superclasse (le cache des méthodes ne le distingue pas d'un envoi ordinaire),
+et toute classe hors du profil passent par le corps ordinaire, sans désoptimisation. Aucun
+changement du runtime : une seule version liée par méthode. Taille : au plus 1 500 octets en tout
+(au-delà, la version est refaite sans les corps par classe, `#customTooBig`), au plus quatre
+optimisations par méthode, comme avant.
+
+**Mesures** (script de quelques secondes, version sans corps par classe par une sous-classe
+d'`Optimizer`) :
+- `total` héritée par trois classes, `self itemAt: i` dans la boucle : 100 076 instructions par
+  appel sans version, 59 895 avec la version ordinaire (207 octets), 44 870 avec les corps par
+  classe (522 octets), soit −25 %.
+- Itérateurs du noyau sur `Array`, `OrderedCollection`, `String` : aucun gain. Dans
+  `inject:into:` et `includes:` (`Collection`), l'envoi à self (`self do:`) n'a lieu qu'une fois par
+  appel ; le coût par élément est `aBlock value:…`, un bloc de l'appelant que la méthode ne peut pas
+  inliner. Les corps par classe y doublaient la version sans rien gagner (340 → 703 octets, coût
+  identique) : d'où la condition d'un envoi à self dans une boucle. Dans `indexOf:` et `reverseDo:`
+  (`SequenceableCollection`), `self at:` d'un `Array` ou d'une `OrderedCollection` passe par le
+  chemin rapide de `SEND_SPECIAL`, qui ne profile pas : seule `String` est au profil. Le gain des
+  itérateurs vient de leur inlining dans l'appelant, où la garde du site fixe déjà la classe de
+  self dans l'itérateur inliné.
+- Bancs de la CI et `bench/realtime/optimizer.st` : inchangés (aucune de leurs méthodes n'a de corps
+  par classe).
+
+**Tests.** `testCustomBodiesPerReceiverClass` : trois corps, résultats des trois classes, une
+quatrième classe hors du profil et un envoi à `super` (recherche depuis `OptzA`, receveur
+`OptzSuper`) par le corps ordinaire.

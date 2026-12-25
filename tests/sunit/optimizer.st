@@ -67,6 +67,18 @@ Object subclass: OptzBench [
   deeps: p n: n [ | s | s := 0. count := 0. 1 to: n do: [:i | s := s + (p deep: self)]. ^s ]
 ]
 
+"corps par classe de self (épique #413, étape 3) : total, héritée, envoie itemAt: à self dans sa boucle"
+Object subclass: OptzBase [
+  | items |
+  setItems: a [ items := a ]
+  total [ | s | s := 0. 1 to: self count do: [:i | s := s + (self itemAt: i)]. ^s ]
+]
+OptzBase subclass: OptzA [ count [ ^items size ] itemAt: i [ ^items at: i ] ]
+OptzBase subclass: OptzB [ count [ ^items size ] itemAt: i [ ^(items at: i) * 2 ] ]
+OptzBase subclass: OptzC [ count [ ^items size - 1 ] itemAt: i [ ^(items at: i) + 1 ] ]
+OptzBase subclass: OptzD [ count [ ^2 ] itemAt: i [ ^100 ] ]
+OptzA subclass: OptzSuper [ total [ ^super total + 1000 ] ]
+
 TestCase subclass: OptimizerTest [
   | saved |
   OptimizerTest class >> defaultTimeoutMs [ ^120000 ]
@@ -305,6 +317,27 @@ TestCase subclass: OptimizerTest [
     (self expect: (OptzBench >> #entryGuarded:n:) optimizedVersion) to beNil.
     (self expect: ((Lisp globalNamed: 'opt-deopts') value) > before) to beTrue.
     (self expect: (b entryGuarded: p n: 10)) to equal: 280
+  ]
+  "trois classes au profil des envois à self de la boucle : un corps par classe (sans garde dans la
+   boucle) et le corps ordinaire ; une classe hors du profil et un envoi à super (recherche depuis
+   OptzA, receveur OptzSuper) passent par le corps ordinaire, même résultat"
+  testCustomBodiesPerReceiverClass [
+    | xs m opt |
+    xs := {OptzA. OptzB. OptzC} collect: [:k | k new setItems: (1 to: 10) asArray].
+    m := OptzBase >> #total.
+    self heat: m with: [xs do: [:x | x total]].
+    m sendProfile isNil ifTrue: [^self skip: 'JIT des méthodes coupé'].
+    Optimizer mirror linkOptimized: nil for: m dependencies: #().
+    Optimizer forget: m.
+    Optimizer resetReasons.
+    opt := Optimizer optimize: m.
+    (self expect: opt notNil) to beTrue.
+    (self expect: (Optimizer reasons detect: [:a | a key == #customBody] ifNone: [nil -> 0]) value) to equal: 3.
+    (self expect: (xs collect: [:x | x total])) to equal: #(55 110 54).
+    (self expect: (OptzD new setItems: #()) total) to equal: 200.
+    (self expect: (OptzSuper new setItems: (1 to: 10) asArray) total) to equal: 1055.
+    (self expect: m optimizedVersion notNil) to beTrue.
+    Optimizer mirror linkOptimized: nil for: m dependencies: #()
   ]
   testRedefinitionFromAnInlinedBodyIsSeenAfterItsSend [
     | b p opt |

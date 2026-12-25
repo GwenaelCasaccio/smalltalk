@@ -329,7 +329,7 @@ Object subclass: OptimizerState [
 StBytecodes subclass: Optimizer [
   | method reader code n lits fixups map validity nextSlot deps inlined profileSites maxDepth marks placeholders
     scratch root currentSite origins nOrigins scopes readerCache intCache siteFlags profileCache inlinedBytes
-    noVirtual nObjects virtualCache proof savedProfiles refusal guards known knownSelf entryGuards |
+    noVirtual nObjects virtualCache proof savedProfiles refusal guards known knownSelf entryGuards customClasses |
   MaxMethodBytes := 600.
   MaxCalleeBytes := 40.
   "itérateur qui reçoit des blocs inlinés, bloc inliné ; portées imbriquées au plus (racine comprise)"
@@ -345,6 +345,8 @@ StBytecodes subclass: Optimizer [
    plus optimisée ; chaque version traduite par le JIT des méthodes laisse du code qui n'est jamais
    rendu"
   MaxOptimizations := 4.
+  "corps spécialisés par classe de self dans une version (épique #413, étape 3)"
+  MaxCustomBodies := 3.
   State := OptimizerState new.
   "sites tirés des types (épique #214, étape 8) : objet qui répond à sitesOf: (pc -> classes), ou nil"
   TypeHints := nil.
@@ -589,15 +591,22 @@ StBytecodes subclass: Optimizer [
       refusal := 'méthode non acceptée (primitive, trop grande, déjà optimisée…)'. ^nil].
     profileSites := self chooseSites.
     profileSites isEmpty ifTrue: [refusal := 'aucun site à inliner (profil absent ou mégamorphe)'].
+    customClasses := profileSites isEmpty ifTrue: [#()] ifFalse: [self chooseCustomClasses].
     [profileSites isEmpty] whileFalse: [ | r |
       r := [self emit] on: OptimizerBail do: [:e | e].
+      "trop de code pour un corps par classe : la version sans eux"
+      (customClasses notEmpty and: [r isNil or: [(r isKindOf: OptimizerBail) and: [#(#codeTooBig #tooManyTemps) includes: r reason]]]) ifTrue: [
+        self class noteReason: #customTooBig.
+        customClasses := #().
+        r := [self emit] on: OptimizerBail do: [:e | e]].
       (r isKindOf: OptimizerBail) ifFalse: [
         r isNil
           ifTrue: [self class noteReason: #nothingEmitted. refusal := 'rien d''inliné, ou version trop grande']
           ifFalse: [
             self noteGuards.
             profileSites size timesRepeat: [self class noteReason: #inlined].
-            entryGuards size timesRepeat: [self class noteReason: #entryGuard]].
+            entryGuards size timesRepeat: [self class noteReason: #entryGuard].
+            customClasses size timesRepeat: [self class noteReason: #customBody]].
         ^r].
       self class noteReason: r reason.
       (r site notNil and: [profileSites includesKey: r site]) ifFalse: [refusal := 'abandon hors d''un site inliné'. ^nil].
@@ -835,7 +844,7 @@ StBytecodes subclass: Optimizer [
     knownSelf := nil.
     entryGuards := self chooseEntryGuards.
     self emitEntryGuards.
-    self emitScope: root.
+    self emitCustomBodies.
     inlined = 0 ifTrue: [^nil].
     "la carte en dernier littéral (lue par le runtime)"
     map setOrigins: (origins copyFrom: 1 to: nOrigins) scopes: scopes asArray.
@@ -971,9 +980,7 @@ StBytecodes subclass: Optimizer [
   chooseEntryGuards [
     | cands r loops |
     cands := Dictionary new.
-    "sauts arrière : {cible. pc du saut}"
-    loops := OrderedCollection new.
-    reader instructions do: [:i | ((self isJump: (i at: 2)) and: [(i at: 3) <= (i at: 1)]) ifTrue: [loops add: (Array with: (i at: 3) with: (i at: 1))]].
+    loops := self backJumps.
     profileSites keysAndValuesDo: [:pc :info | | src cls e |
       "un site prouvé (OptProof) n'a déjà pas de garde"
       src := (self provenClassAt: pc) isNil ifTrue: [self receiverSourceAt: pc].
@@ -1009,6 +1016,51 @@ StBytecodes subclass: Optimizer [
         ((i at: 2) = PushTemp and: [(i at: 3) < method numArgs]) ifTrue: [^i at: 3].
         ^nil]].
     ^nil
+  ]
+  "corps par classe de self (étape 3, #417) : une méthode dont les envois à self ont vu de deux à
+   MaxCustomBodies classes (méthode héritée : do:, inject:into:, includes: de Collection) a, dans la
+   même version, un corps par classe, où self est de cette classe (marque classe -> case : ses envois
+   inlinés sans garde), et le corps ordinaire pour toute autre classe ou un envoi à super. Une garde
+   par classe en tête choisit le corps. Rien dans le runtime : une seule version liée à la méthode"
+  chooseCustomClasses [
+    | r loops inLoop |
+    r := Set new.
+    inLoop := false.
+    loops := self backJumps.
+    profileSites keysAndValuesDo: [:pc :info |
+      ((self provenClassAt: pc) isNil and: [(self receiverSourceAt: pc) = -1]) ifTrue: [
+        (self profiledClassesOf: method at: pc) ifNotNil: [:cls | r addAll: cls].
+        (loops anySatisfy: [:l | (l at: 1) <= pc and: [(l at: 2) > pc]]) ifTrue: [inLoop := true]]].
+    "un envoi à self dans une boucle, au moins : sinon les gardes d'un site ne coûtent qu'une fois par
+     activation, et le code doublé ne rapporte rien (inject:into:, includes: de Collection)"
+    (inLoop and: [r size between: 2 and: MaxCustomBodies]) ifFalse: [^#()].
+    ^(r asSortedCollection: [:a :b | a printString <= b printString]) asArray
+  ]
+  "sauts arrière de la méthode : {cible. pc du saut}"
+  backJumps [
+    | loops |
+    loops := OrderedCollection new.
+    reader instructions do: [:i | ((self isJump: (i at: 2)) and: [(i at: 3) <= (i at: 1)]) ifTrue: [loops add: (Array with: (i at: 3) with: (i at: 1))]].
+    ^loops
+  ]
+  emitCustomBodies [
+    | bodies |
+    bodies := customClasses collect: [:k | self newLabel].
+    customClasses with: bodies do: [:k :l |
+      self emitOp: PushSelf.
+      self emitOp: TestClass x: (self literal: k).
+      self emitJump: JumpTrue to: l scope: root.
+      self emitOp: Pop].
+    self emitScope: root.
+    customClasses with: bodies do: [:k :l |
+      self place: l.
+      self emitOp: Pop.
+      root := OptScope root: method reader: reader.
+      self noteScope: root.
+      root ints: (self intSlotsFor: method).
+      knownSelf := k.
+      inlinedBytes := 0.
+      self emitScope: root]
   ]
   emitEntryGuards [
     entryGuards do: [:g | | ok point |
