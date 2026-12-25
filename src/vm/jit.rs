@@ -1573,6 +1573,30 @@ fn stack_needs(block: &[Instr]) -> (u64, u64, u64) {
 
 /// Cellule (relative à fp) de `LoadLocal(k)` / `StoreLocal(k)` : k >= 0 : fp + k ; k < 0 : argument
 /// `fp - 3 - |k|`.
+/// Mise au point : `VM_JIT_NOFUSE` coupe les accès fusionnés et les gardes d'adresses constantes
+/// par bloc (#427).
+fn no_fuse() -> bool {
+    static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OFF.get_or_init(|| std::env::var_os("VM_JIT_NOFUSE").is_some())
+}
+
+/// Largeur d'un accès mémoire et s'il écrit : `Load*` (adresse au sommet), `Store*` (valeur au
+/// sommet, adresse dessous).
+fn mem_width(i: &Instr) -> Option<(u64, bool)> {
+    use Instr::*;
+    Some(match i {
+        Load => (8, false),
+        Load8 | Load8S => (1, false),
+        Load16 | Load16S => (2, false),
+        Load32 | Load32S => (4, false),
+        Store => (8, true),
+        Store8 => (1, true),
+        Store16 => (2, true),
+        Store32 => (4, true),
+        _ => return None,
+    })
+}
+
 fn local_offset(k: i64) -> i64 {
     if k >= 0 { k } else { -3 - k.unsigned_abs() as i64 }
 }
@@ -1949,6 +1973,9 @@ struct Gen<'a, 'b> {
     exit: Block,
     /// Bloc en cours vérifié d'un coup (profondeur et place de pile) : pas de garde par instruction.
     prechecked: bool,
+    /// Accès à adresse constante (`Push K` juste avant) du bloc en cours dont la borne est vérifiée
+    /// une fois à l'entrée du bloc (#427) : ip de l'instruction `Load*` / `Store*`.
+    const_ok: BTreeSet<u64>,
     /// Pile du bloc en cours : `sp` = `sp0 + d` (d connu à la compilation) ; bases d'adresses de
     /// `sp0` et de `fp` (constants dans un bloc) ; `sp0 * 8`.
     sp0: Value,
@@ -1989,6 +2016,7 @@ impl<'a, 'b> Gen<'a, 'b> {
             exit_blocks: BTreeMap::new(),
             exit: Block::from_u32(0),
             prechecked: false,
+            const_ok: BTreeSet::new(),
             sp0: dummy,
             d: 0,
             spbase: dummy,
@@ -2290,11 +2318,16 @@ impl<'a, 'b> Gen<'a, 'b> {
             let bad = self.b.ins().icmp_imm(IntCC::UnsignedLessThan, nargs, neg as i64);
             self.guard_exit(bad, bl.start);
         }
+        self.const_guard(&instrs, bl.start, need);
         self.prechecked = true;
 
         let mut ip = bl.start;
         let end = bl.start + bl.len;
         while ip < end {
+            if let Some(n) = self.fused_access(ip, end) {
+                ip += n;
+                continue;
+            }
             let i = self.code[ip as usize];
             let terminated = self.gen_instr(i, ip);
             ip += 1;
@@ -2743,7 +2776,9 @@ impl<'a, 'b> Gen<'a, 'b> {
                     _ => (4, true),
                 };
                 let a = self.peek(0);
-                self.check_below_sp(a, w, ip);
+                if !self.const_ok.contains(&ip) {
+                    self.check_below_sp(a, w, ip);
+                }
                 let p = self.byte_addr(a);
                 let f = self.byte_flags;
                 let v = match (w, signed) {
@@ -2769,7 +2804,9 @@ impl<'a, 'b> Gen<'a, 'b> {
                 let v = self.peek(0);
                 let a = self.peek(1);
                 // borne : sp d'avant l'instruction (l'interpréteur dépile v et a avant de vérifier)
-                self.check_below_sp_minus(a, w, 2, ip);
+                if !self.const_ok.contains(&ip) {
+                    self.check_below_sp_minus(a, w, 2, ip);
+                }
                 let p = self.byte_addr(a);
                 let f = self.byte_flags;
                 match w {
@@ -2968,6 +3005,108 @@ impl<'a, 'b> Gen<'a, 'b> {
     /// `addr + w <= sp * 8` (sp d'avant l'instruction, moins `pops` valeurs dépilées d'abord), et
     /// sous les cellules du cache (gardées en registre, ou que le cache croit à jour) : sinon
     /// l'interpréteur fait l'accès (après écriture des registres : état exact).
+    /// Adresses constantes du bloc (#427) : `Push K` suivi d'un `Load*`, ou de `Push`/`LoadLocal`
+    /// puis d'un `Store*`. Une seule garde à l'entrée du bloc, `K + w <= 8 (sp0 - need)` pour le plus
+    /// grand `K + w` : les cellules sous la profondeur `-need` ne sont jamais touchées par la pile du
+    /// bloc (ni dépilées, ni gardées en registre), la borne vaut donc pour chacun de ces accès, plus
+    /// stricte que celle de l'interpréteur (échec : l'interpréteur fait le bloc et rend l'erreur exacte).
+    fn const_guard(&mut self, instrs: &[Instr], start: u64, need: u64) {
+        self.const_ok.clear();
+        if no_fuse() {
+            return;
+        }
+        let mut max_end: u64 = 0;
+        for (j, i) in instrs.iter().enumerate() {
+            let (w, addr_at) = match mem_width(i) {
+                Some((w, false)) => (w, j.checked_sub(1)),
+                Some((w, true)) => (
+                    w,
+                    j.checked_sub(2)
+                        .filter(|_| matches!(instrs[j - 1], Instr::Push(_) | Instr::LoadLocal(_))),
+                ),
+                None => continue,
+            };
+            let Some(k) = addr_at.and_then(|a| match instrs[a] {
+                Instr::Push(k) if k < (1 << 40) => Some(k),
+                _ => None,
+            }) else {
+                continue;
+            };
+            max_end = max_end.max(k + w);
+            self.const_ok.insert(start + j as u64);
+        }
+        if max_end == 0 {
+            return;
+        }
+        let bad = self
+            .b
+            .ins()
+            .icmp_imm(IntCC::UnsignedLessThan, self.sp0x8, (max_end + 8 * need) as i64);
+        self.guard_exit(bad, start);
+    }
+
+    /// `Push c; Add; Load*` ou `Push c; Add; (Push | LoadLocal); Store*` dans le bloc (#427) : une
+    /// seule garde, à l'ip du `Push` (état d'avant), pour le débordement de l'addition et la borne de
+    /// l'accès (`a + c + w` non signé, avec la limite que l'accès aurait : un `a + c` qui déborde en
+    /// signé passe 2^63 en non signé, au-dessus de toute limite) ; échec : l'interpréteur refait les
+    /// trois ou quatre instructions et rend la même erreur. `c` dans le mode d'adressage. Rend le
+    /// nombre d'instructions faites.
+    fn fused_access(&mut self, ip: u64, end: u64) -> Option<u64> {
+        let Instr::Push(c) = self.code[ip as usize] else { return None };
+        if no_fuse() {
+            return None;
+        }
+        let c = c as i64;
+        if !(0..(1 << 30)).contains(&c) || ip + 2 >= end || !matches!(self.code[ip as usize + 1], Instr::Add) {
+            return None;
+        }
+        let third = self.code[ip as usize + 2];
+        let (w, is_store) = mem_width(&third).filter(|&(_, st)| !st).or_else(|| {
+            if ip + 3 < end && matches!(third, Instr::Push(_) | Instr::LoadLocal(_)) {
+                mem_width(&self.code[ip as usize + 3]).filter(|&(_, st)| st)
+            } else {
+                None
+            }
+        })?;
+        let a = self.peek(0);
+        // limite de l'accès : sp et cache au moment de l'accès sont ceux d'ici (Push/Add : même
+        // profondeur ; le Push/LoadLocal d'un Store compte comme sa valeur dépilée)
+        self.check_below_sp_minus(a, w + c as u64, 1, ip);
+        let p = self.byte_addr(a);
+        let f = self.byte_flags;
+        if is_store {
+            self.gen_instr(third, ip + 2);
+            let v = self.pop();
+            self.pop();
+            match w {
+                8 => self.b.ins().store(f, v, p, c as i32),
+                1 => self.b.ins().istore8(f, v, p, c as i32),
+                2 => self.b.ins().istore16(f, v, p, c as i32),
+                _ => self.b.ins().istore32(f, v, p, c as i32),
+            };
+            Some(4)
+        } else {
+            let v = self.load_width(third, p, c as i32);
+            self.pop();
+            self.push(v);
+            Some(3)
+        }
+    }
+
+    /// Valeur lue par l'instruction `Load*` à `p + off`.
+    fn load_width(&mut self, i: Instr, p: Value, off: i32) -> Value {
+        let f = self.byte_flags;
+        match i {
+            Instr::Load => self.b.ins().load(types::I64, f, p, off),
+            Instr::Load8 => self.b.ins().uload8(types::I64, f, p, off),
+            Instr::Load16 => self.b.ins().uload16(types::I64, f, p, off),
+            Instr::Load32 => self.b.ins().uload32(f, p, off),
+            Instr::Load8S => self.b.ins().sload8(types::I64, f, p, off),
+            Instr::Load16S => self.b.ins().sload16(types::I64, f, p, off),
+            _ => self.b.ins().sload32(f, p, off),
+        }
+    }
+
     fn check_below_sp(&mut self, a: Value, w: u64, ip: u64) {
         self.check_below_sp_minus(a, w, 1, ip)
     }

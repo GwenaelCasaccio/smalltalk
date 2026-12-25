@@ -185,6 +185,61 @@ fn the_jit_preserves_state_when_branching_out_of_a_region() {
             ],
         ),
         ("remplissage hors de la pile", vec![Push(24), Push(5), Push(9), MemFill, Halt]),
+        // accès fusionnés (#427) : `Push c; Add; Load|Store` sous une seule garde, adresses
+        // constantes vérifiées à l'entrée du bloc ; mêmes valeurs et mêmes erreurs
+        (
+            "lecture fusionnée",
+            vec![Push(11), Push(22), Push(0), Push(8), Add, Load, Print, Print, Print, Halt],
+        ),
+        (
+            "lecture fusionnée d'une cellule en registre",
+            vec![Push(7), Fp, Push(8), Mul, Push(0), Add, Load, Print, Print, Halt],
+        ),
+        (
+            "lecture fusionnée hors de la pile",
+            vec![Push(5), Push(0), Push(400), Add, Load, Halt],
+        ),
+        (
+            "addition fusionnée qui déborde",
+            vec![Push(5), Push(i64::MAX as u64), Push(8), Add, Load, Halt],
+        ),
+        (
+            "base négative fusionnée",
+            vec![Push(5), Push(6), Push(-8i64 as u64), Push(16), Add, Load, Print, Halt],
+        ),
+        (
+            "écriture fusionnée",
+            vec![Push(1), Push(2), Push(0), Push(8), Add, Push(99), Store, Print, Print, Halt],
+        ),
+        (
+            "écriture fusionnée d'un local",
+            vec![Push(5), Push(6), Push(0), Push(8), Add, LoadLocal(0), Store, Print, Print, Halt],
+        ),
+        (
+            "écriture fusionnée hors de la pile",
+            vec![Push(5), Push(0), Push(400), Add, Push(1), Store, Halt],
+        ),
+        (
+            "adresse constante",
+            vec![Push(5), Push(6), Push(7), Push(8), Push(8), Load, Print, Print, Halt],
+        ),
+        ("adresse constante hors de la pile", vec![Push(5), Push(400), Load, Halt]),
+        (
+            "adresse constante, écriture",
+            vec![
+                Push(5),
+                Push(6),
+                Push(7),
+                Push(8),
+                Push(8),
+                Push(77),
+                Store,
+                Print,
+                Print,
+                Print,
+                Halt,
+            ],
+        ),
         (
             "remplissage long",
             [vec![Push(5); 9], vec![Push(32), Push(8), Push(9), MemFill, Print, Print, Halt]].concat(),

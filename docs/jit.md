@@ -29,7 +29,7 @@ l'horloge virtuelle des tests et la livraison des interruptions ne dépendent pa
 
 Mise au point : `VM_JIT_DUMP=1` (IR Cranelift de chaque région), `VM_JIT_VERIFY=1` (vérificateur
 de Cranelift), `VM_JIT_REGION=n` (taille des régions), `VM_JIT_ROOTS=lo-hi` (seules ces racines),
-`VM_JIT_NOCALL`, `VM_JIT_NOHELPER`, `VM_JIT_NOCACHE`, `VM_JIT_OPT=none`. Pour le JIT des méthodes :
+`VM_JIT_NOCALL`, `VM_JIT_NOHELPER`, `VM_JIT_NOCACHE`, `VM_JIT_NOFUSE` (sans les accès fusionnés), `VM_JIT_OPT=none`. Pour le JIT des méthodes :
 `Lisp globalNamed: 'stjit-dump'` (fichier où écrire chaque méthode traduite), `stjit-compiled`,
 `stjit-failures`.
 

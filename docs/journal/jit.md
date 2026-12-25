@@ -1457,3 +1457,48 @@ n'a pas trouvé.
   corps par classe, garde sur une valeur, types prouvés), et l'outil.
 - Tests : `shapeOf:` dans `optimizer.st` (gardes d'entrée, corps par classe, garde sur une
   valeur) ; le programme `85-optimizerwarm` vérifie que le texte de l'outil contient les raisons.
+### Code natif des traductions : accès mémoire fusionnés (#427, 2026-12-25)
+
+**Constat.** Les traductions du JIT des méthodes rendaient le parseur `MetaGrammar` deux fois plus
+lent que l'interpréteur seul, avec 25 % d'instructions de la VM en moins. La cause est la taille du
+code machine : `r_primary_MetaGrammar_2` (1 052 octets de bytecodes) donne 13 330 instructions de
+la VM et 1,7 Mo de code machine (19 régions de 90 à 100 Ko qui se recouvrent) ; toutes les
+traductions ensemble font 22,5 Mo, contre 4,4 Mo pour le runtime. Le temps est étalé, sans point
+chaud : 2,43 instructions par cycle contre 3,46, 3,6 fois plus d'erreurs de prédiction des branches,
+6,5 fois plus de défauts d'iTLB. Dans l'IR d'une région de 2 000 instructions de la VM : 2 584 blocs,
+dont 452 sorties froides. Chaque `Load`/`Store` vérifie sa borne (`adresse + w <= 8 sp`) et chaque
+`Add` son débordement, avec chacun sa sortie. Dans cette méthode, 533 des 1 433 `Load` suivent
+`Push c; Add`, et 855 lisent une adresse constante (`Push K`, globales du runtime).
+
+**Fait** (`src/vm/jit.rs`, sans changer la sémantique de la VM ni le compte d'instructions) :
+- `Push c; Add; Load*` et `Push c; Add; (Push | LoadLocal); Store*` dans un même bloc : une seule
+  garde à l'ip du `Push`, `a + c + w` en non signé avec la limite que l'accès aurait. Un `a + c` qui
+  déborde en signé passe 2^63 en non signé, donc au-dessus de toute limite. `c` passe dans le mode
+  d'adressage. En cas d'échec, l'interpréteur refait les instructions et rend la même erreur
+  (`fused_access`).
+- Les accès à adresse constante d'un bloc sont vérifiés une fois, à l'entrée du bloc, pour le plus
+  grand `K + w`, contre `8 (sp0 - need)` : les cellules sous la profondeur `-need` ne sont jamais
+  touchées par la pile du bloc. La garde est plus stricte que l'interpréteur ; si elle échoue,
+  l'interpréteur fait le bloc (`const_guard`).
+- `VM_JIT_NOFUSE` coupe les deux, pour comparer.
+
+**Mesure** (IR de la région de `r_primary_MetaGrammar_2`) :
+
+| | sans | avec |
+|---|---|---|
+| lignes d'IR | 24 703 | 21 109 |
+| blocs | 2 584 | 2 201 |
+| sorties froides | 452 | 208 |
+| `sadd_overflow` | 119 | 30 |
+| `uadd_overflow` | 263 | 108 |
+
+Le temps réel n'a pas pu être mesuré : la machine était chargée par d'autres programmes.
+
+**Reste.** La frontière de chaque bloc de la VM (vérification du compte et sortie associée : 714
+sauts et 630 branches dans la région), les locaux écrits puis relus aussitôt, et le recouvrement des
+régions.
+
+**Tests.** Cas des accès fusionnés dans `the_jit_preserves_state_when_branching_out_of_a_region`
+(`tests/jit.rs`) : lecture et écriture, cellule encore gardée en registre, hors de la pile, addition
+qui déborde, base négative, adresses constantes dans et hors de la pile, régions de 1 et de 2 000
+instructions ; même journal, même erreur, même compte, même `sp`, même `ip`, même pile.
