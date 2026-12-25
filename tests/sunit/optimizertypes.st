@@ -39,6 +39,14 @@ Object subclass: OtQuickDriver [
   other: n [ ^bench qcold: OtQuickB new flag: true n: n ]
 ]
 
+"épique #413, étape 6 : make, trop grande pour être inlinée, rend un OtMPoint (sans sous-classe) ;
+ les faits le prouvent, le site x de use: n'a pas besoin de garde"
+Object subclass: OtMPoint [ | x | x [ ^x ] setX: a [ x := a ] ]
+Object subclass: OtMaker [
+  make [ | p | p := OtMPoint new. p setX: 1. p setX: 2. p setX: 3. p setX: 4. p setX: 5. p setX: 6. p setX: 4. ^p ]
+  use: n [ | s | s := 0. 1 to: n do: [:i | s := s + self make x]. ^s ]
+]
+
 TestCase subclass: OptimizerTypesTest [
   | d |
   OptimizerTypesTest class >> defaultTimeoutMs [ ^120000 ]
@@ -48,7 +56,40 @@ TestCase subclass: OptimizerTypesTest [
   cold [ ^OtBench >> 'cold:flag:n:' asSymbol ]
   tearDown [
     TypeSpeculation uninstall.
-    Optimizer mirror linkOptimized: nil for: self cold dependencies: #()
+    Optimizer mirror linkOptimized: nil for: self cold dependencies: #().
+    Optimizer mirror linkOptimized: nil for: self use dependencies: #().
+    OtMPoint compile: 'x [ ^x ]'
+  ]
+  use [ ^OtMaker >> 'use:' asSymbol ]
+  guardsIn: opt [ ^((StBytecodeReader on: opt) instructions select: [:i | (i at: 2) = 29]) size ]
+  "un type prouvé par les faits remplace la garde ; la version dépend de toute installation d'une
+   méthode (#'*facts*') : désoptimisation exacte quand le fait est démenti, et des faits périmés ne
+   prouvent plus rien (la garde revient)"
+  testFactProvenSiteDropsItsGuard [
+    | m mk opt n |
+    mk := OtMaker new.
+    m := self use.
+    n := 0.
+    [m sendProfile isNil and: [n < 30000]] whileTrue: [mk use: 3. n := n + 1].
+    m sendProfile isNil ifTrue: [^self skip: 'JIT des méthodes coupé'].
+    5 timesRepeat: [mk use: 3].
+    TypeSpeculation install: ((TypeFacts on: {OtMPoint. OtMaker}) run; yourself).
+    (self expect: TypeSpeculation isFresh) to beTrue.
+    Optimizer mirror linkOptimized: nil for: m dependencies: #().
+    Optimizer forget: m.
+    opt := Optimizer optimize: m.
+    (self expect: opt notNil) to beTrue.
+    (self expect: (self guardsIn: opt)) to equal: 0.
+    (self expect: (mk use: 10)) to equal: 40.
+    OtMPoint compile: 'x [ ^x * 100 ]'.
+    (self expect: m optimizedVersion) to beNil.
+    (self expect: TypeSpeculation isFresh) to beFalse.
+    (self expect: (mk use: 10)) to equal: 4000.
+    Optimizer forget: m.
+    opt := Optimizer optimize: m.
+    (self expect: opt notNil) to beTrue.
+    (self expect: (self guardsIn: opt)) to equal: 1.
+    (self expect: (mk use: 10)) to equal: 4000
   ]
   instructionsOf: aBlock [
     | e c0 c1 |
@@ -118,6 +159,14 @@ TestCase subclass: OptimizerTypesTest [
     (self expect: (d hot: true n: 1000)) to equal: 502500.
     (self expect: (d hot: false n: 1000)) to equal: 500500.
     (self expect: (d other: 10)) to equal: 1055.
+    "p, argument jamais réaffecté, n'a vu qu'OtPoint dans la boucle : une garde d'entrée (épique #413,
+     étape 4). OtOther la fait échouer : la version est déliée, l'activation finie dans l'originale ;
+     la suivante a les deux classes au profil, une garde par classe au site"
+    (self expect: m optimizedVersion isNil) to beTrue.
+    Optimizer forget: m.
+    (self expect: (Optimizer optimize: m) isNil) to beFalse.
+    (self expect: (d other: 10)) to equal: 1055.
+    (self expect: m optimizedVersion isNil) to beFalse.
     20 timesRepeat: [d hot: true n: 1000].
     after := self instructionsOf: [d hot: true n: 1000].
     "mesuré : 1 095 038 -> 494 075 instructions (le site froid inliné d'après les types) ; depuis les

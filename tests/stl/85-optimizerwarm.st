@@ -40,6 +40,7 @@ Eval [
   ((t indexOfSubstring: 'inlinée au pc') > 0) printNl.
   ((t indexOfSubstring: 'garde au pc') > 0) printNl.
   ((t indexOfSubstring: 'refusée OwBench>>plain') > 0) printNl.
+  ((t indexOfSubstring: 'Raisons (décisions') > 0) printNl.
   "marque du Browser (sur sa liste des sélecteurs)"
   [| scr dk br |
    ToolJob grace: 100000.

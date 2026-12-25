@@ -25,7 +25,7 @@ l'horloge virtuelle des tests et la livraison des interruptions ne dépendent pa
 | `VM_JIT_SYNC=1` | compilation dans le fil de la VM (sinon un fil à part ; tests déterministes) |
 | `VM_JIT_STATS=1` | statistiques sur stderr à la fin (régions, échecs, appels natifs, temps de compilation, régions reprises du fichier du code machine et temps de leur installation : `disk`, `disk_us`…) |
 | `st --st-jit n`, `ST_JIT_THRESHOLD` (tests) | seuil du JIT des méthodes Smalltalk (10 000 ; 0 = coupé) |
-| `st --st-opt n`, `ST_OPT_THRESHOLD` (tests) | optimiseur adaptatif : une activation de méthode traduite échantillonnée sur n (binaire `st` : 10000 par défaut ; harnais et page : 0 = coupé ; 1 = tout de suite) |
+| `st --st-opt n`, `ST_OPT_THRESHOLD` (tests) | optimiseur adaptatif : une méthode traduite entre dans sa file à sa 4 n-ième activation (binaire `st` : 10000 par défaut ; harnais et page : 0 = coupé ; 1 = tout de suite) |
 
 Mise au point : `VM_JIT_DUMP=1` (IR Cranelift de chaque région), `VM_JIT_VERIFY=1` (vérificateur
 de Cranelift), `VM_JIT_REGION=n` (taille des régions), `VM_JIT_ROOTS=lo-hi` (seules ces racines),
@@ -135,8 +135,8 @@ ligne désigne un accesseur (`^ivar`) lit le champ sur place.
 
 ## Étage 3 : optimiseur adaptatif (épique du JIT adaptatif)
 
-Actif par défaut dans le binaire `st` (`--st-opt 10000` ; aucun banc ne ralentit de plus de 1,4 %), coupé dans les harnais (rythme des tests inchangé ; variante de la CI au seuil 1) et dans la page (sans JIT des méthodes). Le runtime échantillonne les activations des méthodes traduites ; une
-méthode chaude entre dans une file que lit un processus Smalltalk (`Optimizer`,
+Actif par défaut dans le binaire `st` (`--st-opt 10000` ; aucun banc ne ralentit de plus de 1,4 %), coupé dans les harnais (rythme des tests inchangé ; variante de la CI au seuil 1) et dans la page (sans JIT des méthodes). Le runtime compte les activations de chaque traduction (une table à accès direct, `opt-sample!`) ; une
+méthode traduite entre à sa 4 n-ième activation (à la première au seuil 1) dans une file que lit un processus Smalltalk (`Optimizer`,
 `st/kernel/85-optimizer.st`, priorité 7). Il lit le **profil des envois** de la traduction
 (`CompiledMethod>>sendProfile` : classes vues par chaque site) et produit une **version optimisée**,
 une CompiledMethod ordinaire vérifiée, **liée** à l'originale hors des dictionnaires de méthodes
@@ -199,7 +199,61 @@ méthodes optimisées sont notées avec leurs profils d'envois ; au démarrage, 
 réoptimise en tâche de fond d'après ces profils (`Optimizer rememberForImage`, `warmStart`,
 `reoptimizeRemembered`). L'outil « Optimiseur » du bureau (catégorie Développement) montre les
 versions liées (gardes, arbre des portées inlinées), les versions défaites et leur cause, les refus
-avec leur raison (`Optimizer events`) ; le Browser marque « (optimisée) » une méthode liée.
+avec leur raison (`Optimizer events`) ; le Browser marque « (optimisée) » une méthode liée. Sous
+chaque version liée, ce qu'elle doit aux optimisations décrites plus bas (`OptimizerEvent>>shape`) :
+
+    FB>>fillChars:n:
+      gardes d'entrée :  t TypedArray
+      gardes sur une valeur : 1 site(s)
+
+puis le décompte des raisons de l'optimiseur, de la plus fréquente à la moins fréquente
+(`Optimizer reasons` : sites inlinés, refus par cause, `#entryGuard`, `#customBody`, `#factSite`…).
+
+**Gardes d'entrée.** Self, ou un argument (jamais réaffecté), qui est le receveur de sites de la
+racine n'ayant vu qu'une seule et même classe, sur au moins deux sites ou un site dans une boucle,
+est gardé une fois en tête de la version. Ses sites, et ceux des appelées inlinées où il passe en
+argument, sont alors inlinés sans garde. Si la garde échoue, la version est déliée et l'activation
+reprend l'originale au début ; la version suivante voit les deux classes au profil et garde chaque
+site. Les lectures et écritures de champs restent vérifiées à l'exécution. Compté dans
+`Optimizer reasons` sous `#entryGuard`.
+
+**Corps par classe de self.** Une méthode dont un envoi à self, dans une boucle, a vu de deux à
+trois classes (méthode héritée par plusieurs classes concrètes) a, dans la même version, un corps
+par classe. Self y est de cette classe, et ses envois sont inlinés sans garde. Le corps ordinaire
+sert à toute autre classe et aux envois à `super`. Une garde par classe en tête choisit le corps ;
+rien ne change dans le runtime (une seule version liée). Si le tout dépasse la taille d'une version,
+elle est refaite sans eux (`#customTooBig`). Compté sous `#customBody`. Exemple mesuré : `total`,
+héritée par trois classes, qui envoie `self itemAt: i` à chaque tour, passe de 59 900 à 44 870
+instructions par appel.
+
+**Garde sur une valeur.** Une appelée trop grande pour l'inlining ordinaire (jusqu'à 120 octets),
+sans boucle ni bloc, qui compare par `==` une seule variable d'instance de self à des symboles
+littéraux (au plus trois : une stratégie de représentation, comme `kind` d'un `TypedArray`), est
+inlinée une fois par valeur. Une garde sur la valeur (`PUSH_IVAR_OF`, `==`) choisit la copie ; aucune
+valeur connue : l'envoi ordinaire. Dans chaque copie, la variable est une constante : les tests sont
+pliés et le code mort n'est pas émis. La connaissance tombe au premier envoi ou à la première
+écriture. La garde est faite à chaque passage : une bascule de représentation pendant une boucle
+est vue au tour suivant, sans invalidation. Un littéral passé en argument rend sa case de classe
+connue (ses envois dans l'appelée, sans garde). Exemple mesuré : remplir un `TypedArray` de
+caractères coûte 1,36 fois une `String` (2,84 fois avant).
+
+**Types prouvés par les faits.** Avec des faits de type installés (`TypeSpeculation install:`),
+un site non prouvé autrement dont le receveur n'a, d'après les faits, qu'une classe possible (une
+référence à une classe sans sous-classe : ni nil, ni protocole, ni métaclasse, ni `Boolean`)
+est inliné **sans garde**. Les faits supposent un monde clos : la version porte la dépendance
+`#'*facts*'`, que le runtime défait à toute installation ou tout retrait d'une méthode. Les faits
+se savent alors périmés (`TypeSpeculation isFresh`, une version témoin défaite de la même façon) et
+ne prouvent plus rien jusqu'au prochain `install:` ; les autres sites typés restent derrière leurs
+gardes. Raison comptée : `#factSite`.
+
+**Raisons comptées.** `Optimizer reasons` rend, du plus fréquent au moins fréquent, les raisons
+notées à chaque optimisation essayée : un compte par site du profil, `#inlined` ou la raison qui
+l'a laissé en envoi (`#megamorphic`, `#tooManyClasses`, `#coldSite` : jamais exécuté, `#noMethod`, appelée refusée :
+`#calleePrimitive`, `#calleeTooBig`, `#calleeHasBlocks`, `#calleeSuper`…, abandon pendant
+l'émission : `#codeTooBig`, `#tooDeep`, `#objectEscapes`, `#closureToRefused`…), et pour une
+méthode refusée entière `#method…` (`#methodNoSelector` : un do-it), `#noProfile`, `#noSends`. `Optimizer resetReasons` les
+remet à zéro. Banc des boucles typiques : `bench/realtime/optimizer.st` (temps, instructions par
+tour, raisons ; à comparer avec `--st-opt 0`).
 
 ## Plateformes
 

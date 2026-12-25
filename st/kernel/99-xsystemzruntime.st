@@ -1334,21 +1334,36 @@ Object subclass: SysRuntime [
     (Lisp at: ''cls-process'') = 0 ifTrue: [Lisp at: ''cls-process'' put: (Lisp call: ''find-class'' with: ''Process'')].
     ^(Lisp at: ''cls-process'')
   ]
+  "genre des champs en lecture seule des instances de c : 1 métaclasse, 2 méthode, 3 contexte, 4 bloc,
+   5 caractère, 6 processus, 7 miroir, capacité, cellule de port, table de symboles d''un vat, 8 vat, 0
+   aucun ; une classe héritée de plusieurs : le plus petit genre. Un seul parcours de la chaîne des
+   superclasses (épique #413, étape 7 : neuf parcours coûtaient près de 900 instructions par écriture
+   d''un champ d''un autre objet dans une version optimisée)"
   SysRtVerify class >> vfRoKind: c [
     <lisp: ''vf-ro-kind''>
     <arg: #c type: ''Oop''>
+    <var: #c2 type: ''Oop''>
+    | c2 k r g pr sm ca pc vs va |
     (self oopClass: c) = (Lisp at: ''cls-metaclass'') ifTrue: [^1].
-    (self isVfInherits: c a: (Lisp at: ''cls-method'')) ifTrue: [^2].
-    (self isVfInherits: c a: (Lisp at: ''cls-context'')) ifTrue: [^3].
-    (self isVfInherits: c a: (Lisp at: ''cls-block'')) ifTrue: [^4].
-    (self isVfInherits: c a: (Lisp at: ''cls-character'')) ifTrue: [^5].
-    (self isVfInherits: c a: (self processClass)) ifTrue: [^6].
-    ((self smirrorClass) ~= 0 and: [self isVfInherits: c a: (self smirrorClass)]) ifTrue: [^7].
-    ((self capaClass) ~= 0 and: [self isVfInherits: c a: (self capaClass)]) ifTrue: [^7].
-    ((self pcellClass) ~= 0 and: [self isVfInherits: c a: (self pcellClass)]) ifTrue: [^7].
-    ((self vatsymsClass) ~= 0 and: [self isVfInherits: c a: (self vatsymsClass)]) ifTrue: [^7].
-    ((self vatClass) ~= 0 and: [self isVfInherits: c a: (self vatClass)]) ifTrue: [^8].
-    ^0
+    "classes du runtime lues une fois (0 : absente du noyau), puis comparées à chaque maillon"
+    pr := self processClass. sm := self smirrorClass. ca := self capaClass. pc := self pcellClass.
+    vs := self vatsymsClass. va := self vatClass.
+    c2 := c.
+    k := 0.
+    r := 0.
+    [(k < 10000) and: [(self isPtr: c2) and: [c2 ~= (Lisp at: ''st-nil'')]]] whileTrue: [
+      g := 0.
+      c2 = (Lisp at: ''cls-method'') ifTrue: [g := 2] ifFalse: [
+      c2 = (Lisp at: ''cls-context'') ifTrue: [g := 3] ifFalse: [
+      c2 = (Lisp at: ''cls-block'') ifTrue: [g := 4] ifFalse: [
+      c2 = (Lisp at: ''cls-character'') ifTrue: [g := 5] ifFalse: [
+      c2 = pr ifTrue: [g := 6] ifFalse: [
+      (c2 = sm or: [c2 = ca or: [c2 = pc or: [c2 = vs]]]) ifTrue: [g := 7] ifFalse: [
+      c2 = va ifTrue: [g := 8]]]]]]].
+      (g ~= 0 and: [r = 0 or: [g < r]]) ifTrue: [r := g].
+      c2 := self oopAt: c2 i: self clsSuper.
+      k := k + 1].
+    ^r
   ]
   SysRtVerify class >> isVfRo: kind i: i [
     <lisp: ''vf-ro?''>
@@ -6784,6 +6799,7 @@ Object subclass: SysRuntime [
     Lisp at: ''low-space-spare-on'' put: 0.
     Lisp at: ''gc-runaway-fatal'' put: 1.
     Lisp at: ''opt-threshold'' put: 0.
+    Lisp at: ''opt-hits'' put: 0.
     Lisp at: ''opt-countdown'' put: 0.
     Lisp at: ''opt-sem'' put: 0.
     Lisp at: ''opt-qn'' put: 0.
@@ -8871,7 +8887,7 @@ Object subclass: SysRuntime [
     <lisp: ''opt-unlink-at!''>
     | e v j |
     e := self oopAt: (Lisp at: ''opt-entries'') i: i.
-    e ~= (Lisp at: ''st-nil'') ifTrue: [v := self optValidity: (self oopAt: e i: 1) m: (self oopAt: e i: 0). v ifTrue: [self oopAtPut: v i: 1 v: (Lisp at: ''st-false'')]. self ctxAtPut: (self oopAt: e i: 1) i: self mJit v: (self optDeadJit as: ''Oop''). j := self oopAt: (self oopAt: e i: 0) i: self mJit. ((Lisp at: ''opt-hits'') and: [(self isInt: j) and: [(self intVal: j) < -1]]) ifTrue: [SysRtBase hashPut: (Lisp at: ''opt-hits'') k: -2 - (self intVal: j) v: 0]. SysRtBase hashRemove: (Lisp at: ''opt-index'') k: (Lisp call: ''oop-oid'' with: (self oopAt: e i: 0)). self oopAtPut: (Lisp at: ''opt-entries'') i: i v: (Lisp at: ''st-nil''). Lisp at: ''opt-live'' put: (Lisp at: ''opt-live'') - 1. Lisp at: ''opt-links-undone'' put: (Lisp at: ''opt-links-undone'') + 1. ^Lisp call: ''mc-flush!''].
+    e ~= (Lisp at: ''st-nil'') ifTrue: [v := self optValidity: (self oopAt: e i: 1) m: (self oopAt: e i: 0). v ifTrue: [self oopAtPut: v i: 1 v: (Lisp at: ''st-false'')]. self ctxAtPut: (self oopAt: e i: 1) i: self mJit v: (self optDeadJit as: ''Oop''). j := self oopAt: (self oopAt: e i: 0) i: self mJit. ((self isInt: j) and: [(self intVal: j) < -1]) ifTrue: [self optCountReset: j]. SysRtBase hashRemove: (Lisp at: ''opt-index'') k: (Lisp call: ''oop-oid'' with: (self oopAt: e i: 0)). self oopAtPut: (Lisp at: ''opt-entries'') i: i v: (Lisp at: ''st-nil''). Lisp at: ''opt-live'' put: (Lisp at: ''opt-live'') - 1. Lisp at: ''opt-links-undone'' put: (Lisp at: ''opt-links-undone'') + 1. ^Lisp call: ''mc-flush!''].
     ^0
   ]
   SysRtInterp class >> optLink: m opt: opt deps: deps e: e [
@@ -8901,8 +8917,10 @@ Object subclass: SysRuntime [
   ]
   SysRtInterp class >> optInvalidateSelector: sel [
     <lisp: ''opt-invalidate-selector!''>
-    | i e deps j hit |
-    (Lisp at: ''opt-live'') ifTrue: [i := 0. [i < (Lisp at: ''opt-nentries'')] whileTrue: [e := self oopAt: (Lisp at: ''opt-entries'') i: i. e ~= (Lisp at: ''st-nil'') ifTrue: [deps := self oopAt: e i: 2. j := 0. hit := (self methSel: (self oopAt: e i: 0)) = sel. [hit not and: [j < (self oopSize: deps)]] whileTrue: [(self oopAt: deps i: j) = sel ifTrue: [hit := 1]. j := j + 1]. hit ifTrue: [self optUnlinkAt: i]]. i := i + 1]. ^0].
+    | i e deps j hit w |
+    "*facts* dans les dépendances : défaite à toute installation ou tout retrait d''une méthode
+     (version qui se fie aux faits de type, monde clos : épique #413, étape 6)"
+    (Lisp at: ''opt-live'') ifTrue: [w := Lisp call: ''st-symbol'' with: ''*facts*''. i := 0. [i < (Lisp at: ''opt-nentries'')] whileTrue: [e := self oopAt: (Lisp at: ''opt-entries'') i: i. e ~= (Lisp at: ''st-nil'') ifTrue: [deps := self oopAt: e i: 2. j := 0. hit := (self methSel: (self oopAt: e i: 0)) = sel. [hit not and: [j < (self oopSize: deps)]] whileTrue: [((self oopAt: deps i: j) = sel or: [(self oopAt: deps i: j) = w]) ifTrue: [hit := 1]. j := j + 1]. hit ifTrue: [self optUnlinkAt: i]]. i := i + 1]. ^0].
     ^0
   ]
   SysRtInterp class >> optUnlinkAll [
@@ -8921,7 +8939,7 @@ Object subclass: SysRuntime [
     <lisp: ''opt-before-image!''>
     <inline>
     self optUnlinkAll.
-    Lisp at: ''opt-hits'' put: 0.
+    (Lisp at: ''opt-hits'') ifTrue: [Memory fill: (Lisp at: ''opt-hits'') words: 2 * 65536 with: 0].
     Lisp at: ''opt-queue'' put: 0.
     Lisp at: ''opt-qn'' put: 0
   ]
@@ -8966,35 +8984,42 @@ Object subclass: SysRuntime [
     ((Lisp at: ''opt-map-class'') and: [(lits ~= (Lisp at: ''st-nil'')) and: [(self oopSize: lits) > 0]]) ifTrue: [mp := self oopAt: lits i: (self oopSize: lits) - 1. ((self isPtr: mp) and: [((self oopClass: mp) = (Lisp at: ''opt-map-class'')) and: [(Lisp call: ''ptr-array?'' with: (self oopAt: mp i: 2)) and: [Lisp call: ''ptr-array?'' with: (self oopAt: mp i: 3)]]]) ifTrue: [org := self oopAt: mp i: 2. scopes := self oopAt: mp i: 3. i := 0. k := -1. s := 0. o := 0. n := 0. [(i + 2) < (self oopSize: org)] whileTrue: [(self intVal: (self oopAt: org i: i)) <= pc ifTrue: [k := i]. i := i + 3]. k >= 0 ifTrue: [s := self intVal: (self oopAt: org i: k + 1). o := self intVal: (self oopAt: org i: k + 2). [s >= 0 and: [(s < (self oopSize: scopes)) and: [n < 64]]] whileTrue: [d := self oopAt: scopes i: s. SysRtBase vecPush: (Lisp at: ''prof-frames'') x: (Lisp call: ''prof-key'' with: (self oopAt: d i: 0)). SysRtBase vecPush: (Lisp at: ''prof-frames'') x: (Lisp call: ''prof-line'' with: (self oopAt: d i: 0) with: o). o := self intVal: (self oopAt: d i: 2). s := self intVal: (self oopAt: d i: 1). n := n + 1]. r := 1]]].
     ^r
   ]
+  "seuil t de l''optimiseur (0 le coupe) : une traduction entre dans la file à sa 4 t-ième activation
+   (opt-countdown : la moyenne de l''ancien échantillonnage, une méthode toutes les t activations et 4
+   échantillons), à sa première au seuil 1 ; table des compteurs (opt-hits) faite ici"
   SysRtInterp class >> optConfigure: t [
     <lisp: ''opt-configure!''>
     <inline>
     t > 0 ifTrue: [Lisp at: ''stjit-profiling'' put: 1].
     Lisp at: ''opt-threshold'' put: (self max: t b: 0).
-    Lisp at: ''opt-countdown'' put: (Lisp at: ''opt-threshold'')
+    Lisp at: ''opt-countdown'' put: (t = 1 ifTrue: [1] ifFalse: [4 * t]).
+    (t > 0 and: [(Lisp at: ''opt-hits'') = 0]) ifTrue: [Lisp at: ''opt-hits'' put: (SysRtBase xmalloc: 16 * 65536)]
   ]
-  SysRtInterp class >> optHitsNeeded [
-    <lisp: ''opt-hits-needed''>
-    (Lisp at: ''opt-threshold'') = 1 ifTrue: [^1].
-    ^4
+  "le compteur de la traduction désignée par j (état du JIT) repart de zéro (version déliée : l''originale peut de nouveau entrer dans la file)"
+  SysRtInterp class >> optCountReset: j [
+    <lisp: ''opt-count-reset!''>
+    <arg: #j type: ''Oop''>
+    (Lisp at: ''opt-hits'') = 0 ifTrue: [^0].
+    Memory at: (Lisp at: ''opt-hits'') + (((j as: ''Word'') << 2) bitAnd: 524280) put: 0.
+    ^0
   ]
+  "compte une activation de la traduction e de m (épique #413, étape 1) : un compteur par traduction,
+   dans une table à accès direct par l''adresse de son code (2^16 mots ; deux traductions de même
+   case additionnent leurs comptes, toujours de la même façon), au lieu d''échantillons pris toutes les t activations
+   de n''importe quelle méthode : le choix d''une méthode ne dépend plus de ce que font les autres. Elle
+   entre dans la file quand son compte atteint opt-countdown, une seule fois (le compte le dépasse
+   ensuite ; remis à zéro quand sa version est déliée)"
   SysRtInterp class >> optSample: m j: j [
     <lisp: ''opt-sample!''>
     <arg: #j type: ''Oop''>
     <returns: ''Oop''>
     <arg: #m type: ''Oop''>
-    Lisp at: ''opt-countdown'' put: (Lisp at: ''opt-countdown'') - 1.
-    (Lisp at: ''opt-countdown'') <= 0 ifTrue: [Lisp at: ''opt-countdown'' put: (Lisp at: ''opt-threshold''). ^self optHit: m e: -2 - (self intVal: j)].
-    ^(0) as: ''Oop''
-  ]
-  SysRtInterp class >> optHit: m e: e [
-    <lisp: ''opt-hit!''>
-    <returns: ''Oop''>
-    <arg: #m type: ''Oop''>
-    | h |
-    (Lisp at: ''opt-hits'') = 0 ifTrue: [Lisp at: ''opt-hits'' put: (SysRtBase hashNew: 0)].
-    h := (SysRtBase hashHas: (Lisp at: ''opt-hits'') k: e) ifTrue: [SysRtBase hashGet: (Lisp at: ''opt-hits'') k: e] ifFalse: [0].
-    h >= 0 ifTrue: [(h + 1) >= (self optHitsNeeded) ifTrue: [SysRtBase hashPut: (Lisp at: ''opt-hits'') k: e v: -1. ^(self optEnqueue: m) as: ''Oop'']. ^SysRtBase hashPut: (Lisp at: ''opt-hits'') k: e v: h + 1].
+    | c n |
+    "case de j (état du JIT de m, un SmallInteger qui désigne la traduction) : 8 fois ses 16 bits bas"
+    c := (Lisp at: ''opt-hits'') + (((j as: ''Word'') << 2) bitAnd: 524280).
+    n := (Memory at: c) + 1.
+    Memory at: c put: n.
+    n = (Lisp at: ''opt-countdown'') ifTrue: [^(self optEnqueue: m) as: ''Oop''].
     ^(0) as: ''Oop''
   ]
   SysRtInterp class >> optEnqueue: m [
@@ -9012,6 +9037,25 @@ Object subclass: SysRuntime [
     (argc = 1 and: [(rcv = (Lisp at: ''st-smirror'')) and: [((Lisp at: ''st-smirror'') ~= 0) and: [(self isPtr: x) and: [((self oopClass: x) = (Lisp at: ''cls-symbol'')) and: [Lisp call: ''st-str='' with: x with: ''profile'']]]]]) ifTrue: [Lisp at: ''stjit-profiling'' put: 1. ^self primReturn: argc v: (Lisp at: ''st-nil'')].
     (argc = 1 and: [(rcv = (Lisp at: ''st-smirror'')) and: [((Lisp at: ''st-smirror'') ~= 0) and: [(self isPtr: x) and: [((self oopClass: x) = (Lisp at: ''cls-symbol'')) and: [Lisp call: ''st-str='' with: x with: ''report'']]]]]) ifTrue: [^self optReport: argc].
     (argc = 1 and: [(rcv = (Lisp at: ''st-smirror'')) and: [((Lisp at: ''st-smirror'') ~= 0) and: [x = (Lisp at: ''st-nil'') or: [((self isInt: x) and: [(self intVal: x) >= 0]) or: [(self isPtr: x) and: [(self oopClass: x) = (Lisp call: ''find-class'' with: ''Semaphore'')]]]]]]) ifTrue: [(self isInt: x) ifTrue: [self optConfigure: (self intVal: x)] ifFalse: [x ~= (Lisp at: ''st-nil'') ifTrue: [Lisp at: ''opt-sem'' put: x]]. (Lisp at: ''opt-qn'') > 0 ifTrue: [m := self oopAt: (Lisp at: ''opt-queue'') i: 0. i := 1. [i < (Lisp at: ''opt-qn'')] whileTrue: [self oopAtPut: (Lisp at: ''opt-queue'') i: i - 1 v: (self oopAt: (Lisp at: ''opt-queue'') i: i). i := i + 1]. Lisp at: ''opt-qn'' put: (Lisp at: ''opt-qn'') - 1. self oopAtPut: (Lisp at: ''opt-queue'') i: (Lisp at: ''opt-qn'') v: (Lisp at: ''st-nil''). ^self primReturn: argc v: m]. ^self primReturn: argc v: (Lisp at: ''st-nil'')].
+    "une CompiledMethod : traduite par le JIT des méthodes seulement après au moins 1 000 activations
+     (seuil propre, si elle n''est pas déjà traduite ; rien sans JIT) : le code de l''optimiseur, gros et
+     surtout froid, coûte plus à traduire qu''à interpréter, sauf ses méthodes chaudes (épique #413,
+     étape 7)"
+    (argc = 1 and: [(rcv = (Lisp at: ''st-smirror'')) and: [((Lisp at: ''st-smirror'') ~= 0) and: [(self isPtr: x) and: [(self oopClass: x) = (Lisp at: ''cls-method'')]]]]) ifTrue: [
+      m := self oopAt: x i: self mJit.
+      (((self isInt: m) and: [(self intVal: m) < -1]) not and: [(Lisp at: ''stjit-threshold'') > 0])
+        ifTrue: [self oopAtPut: x i: self mJit v: (self stInt: (self max: (Lisp at: ''stjit-threshold'') b: 1000))].
+      ^self primReturn: argc v: (Lisp at: ''st-nil'')].
+    "un Array d''une CompiledMethod traduite sans profil d''envois (traduction gardée dans l''image, faite
+     avant le profil) : retraduite à sa prochaine activation (pas au seuil : elle est chaude), avec un profil, pour que l''optimiseur puisse la
+     lire (épique #413, étape 2) ; l''ancien code reste pour les activations en cours"
+    (argc = 1 and: [(rcv = (Lisp at: ''st-smirror'')) and: [((Lisp at: ''st-smirror'') ~= 0) and: [(self isPtr: x) and: [((self oopClass: x) = (Lisp at: ''cls-array'')) and: [(self oopSize: x) = 1]]]]]) ifTrue: [
+      i := self oopAt: x i: 0.
+      ((self isPtr: i) and: [(self oopClass: i) = (Lisp at: ''cls-method'')]) ifTrue: [
+        m := self oopAt: i i: self mJit.
+        (((self isInt: m) and: [(self intVal: m) < -1]) and: [((Lisp at: ''stjit-profiling'') ~= 0) and: [(Lisp call: ''stjit-profile-at'' with: -2 - (self intVal: m)) = 0]])
+          ifTrue: [self oopAtPut: i i: self mJit v: (self stInt: 1)]].
+      ^self primReturn: argc v: (Lisp at: ''st-nil'')].
     ^0
   ]
   SysRtInterp class >> optReport: argc [
@@ -9644,7 +9688,7 @@ Object subclass: SysRuntime [
   ]
   SysRtJit class >> stjitProfNew: e [
     <lisp: ''stjit-prof-new!''>
-    | n p i a |
+    | n p i a c |
     n := (Lisp at: ''stjit-sites'').
     p := 0.
     i := 0.
@@ -9655,20 +9699,37 @@ Object subclass: SysRuntime [
     self ctxAtPut: p i: 1 v: (self stInt: n).
     [i < n] whileTrue: [self ctxAtPut: p i: 2 + ((Lisp at: ''stjit-prof-site'') * i) v: (self stInt: (Memory at: (Lisp at: ''stjit-site-pcs'') + (i * 8))). self ctxAtPut: p i: 3 + ((Lisp at: ''stjit-prof-site'') * i) v: (self stInt: 0). i := i + 1].
     self oopAtPut: (Lisp at: ''stjit-profiles'') i: (Lisp at: ''stjit-nprofiles'') v: p.
-    SysRtBase hashPut: (Lisp at: ''stjit-prof-index'') k: e v: (Lisp at: ''stjit-nprofiles'').
+    SysRtBase hashPut: (Lisp at: ''stjit-prof-index'') k: e v: (Lisp at: ''stjit-nprofiles'') + 1.
+    c := self stjitProfSlot: e.
+    c ~= 0 ifTrue: [Memory at: c put: e. Memory at: c + 8 put: (Lisp at: ''stjit-nprofiles'')].
     Lisp at: ''stjit-nprofiles'' put: (Lisp at: ''stjit-nprofiles'') + 1
   ]
   SysRtJit class >> stjitProfilesForget [
     <lisp: ''stjit-profiles-forget!''>
     Lisp at: ''stjit-profiles'' put: 0.
     Lisp at: ''stjit-nprofiles'' put: 0.
-    Lisp at: ''stjit-prof-index'' put: 0
+    Lisp at: ''stjit-prof-index'' put: 0.
+    (Lisp at: ''opt-hits'') ifTrue: [Memory fill: (Lisp at: ''opt-hits'') + 524288 words: 65536 with: 0]
+  ]
+  "case du cache direct des profils (e -> indice), placé après la table des compteurs de
+   l''optimiseur (opt-hits : 2^16 mots, puis 2^15 cases [e][indice]) ; 0 sans optimiseur"
+  SysRtJit class >> stjitProfSlot: e [
+    <lisp: ''stjit-prof-slot''>
+    (Lisp at: ''opt-hits'') = 0 ifTrue: [^0].
+    ^(Lisp at: ''opt-hits'') + 524288 + ((e bitAnd: 32767) << 4)
   ]
   SysRtJit class >> stjitProfileAt: e [
     <lisp: ''stjit-profile-at''>
-    "le profil (un Array), ou 0"
-    ((Lisp at: ''stjit-prof-index'') and: [SysRtBase hashHas: (Lisp at: ''stjit-prof-index'') k: e]) ifTrue: [^(self oopAt: ((Lisp at: ''stjit-profiles'') as: ''Oop'') i: (SysRtBase hashGet: (Lisp at: ''stjit-prof-index'') k: e)) as: ''Word''].
-    ^0
+    "le profil (un Array), ou 0 : par le cache direct, sinon par la table (qui rend l''indice plus un ;
+     0 : absent), dont le résultat entre dans le cache"
+    | c k |
+    (Lisp at: ''stjit-prof-index'') = 0 ifTrue: [^0].
+    c := self stjitProfSlot: e.
+    (c ~= 0 and: [(Memory at: c) = e]) ifTrue: [^(self oopAt: ((Lisp at: ''stjit-profiles'') as: ''Oop'') i: (Memory at: c + 8)) as: ''Word''].
+    k := SysRtBase hashGet: (Lisp at: ''stjit-prof-index'') k: e.
+    k = 0 ifTrue: [^0].
+    c ~= 0 ifTrue: [Memory at: c put: e. Memory at: c + 8 put: k - 1].
+    ^(self oopAt: ((Lisp at: ''stjit-profiles'') as: ''Oop'') i: k - 1) as: ''Word''
   ]
   SysRtJit class >> stjitProfNote: ej ic: ic cls: cls [
     <lisp: ''stjit-prof-note!''>
@@ -9676,7 +9737,7 @@ Object subclass: SysRuntime [
     <var: #p type: ''Oop''>
     | p i b n j found |
     p := (self stjitProfileAt: ej) as: ''Oop''.
-    p ifTrue: [i := (ic - ((Lisp at: ''stjit-arena'') + (self stjitZone: ej))) >> 5. b := 0. n := 0. j := 0. found := 0. (i >= 0 and: [i < (self intVal: (self oopAt: p i: 1))]) ifTrue: [b := 2 + ((Lisp at: ''stjit-prof-site'') * i). n := self intVal: (self oopAt: p i: b + 1). [j < n and: [j < 4 and: [found not]]] whileTrue: [(self oopAt: p i: b + (2 + j)) = cls ifTrue: [found := 1]. j := j + 1]. (found not and: [n < 5]) ifTrue: [n < 4 ifTrue: [self oopAtPut: p i: b + (2 + n) v: cls]. ^self ctxAtPut: p i: b + 1 v: (self stInt: n + 1)]. ^0]. ^0].
+    p ifTrue: [i := (ic - ((Lisp at: ''stjit-arena'') + (self stjitZone: ej))) >> 5. b := 0. n := 0. j := 0. found := 0. (i >= 0 and: [i < (self intVal: (self oopAt: p i: 1))]) ifTrue: [b := 2 + ((Lisp at: ''stjit-prof-site'') * i). n := self intVal: (self oopAt: p i: b + 1). n >= 5 ifTrue: [^0]. [j < n and: [j < 4 and: [found not]]] whileTrue: [(self oopAt: p i: b + (2 + j)) = cls ifTrue: [found := 1]. j := j + 1]. (found not and: [n < 5]) ifTrue: [n < 4 ifTrue: [self oopAtPut: p i: b + (2 + n) v: cls]. ^self ctxAtPut: p i: b + 1 v: (self stInt: n + 1)]. ^0]. ^0].
     ^0
   ]
   SysRtJit class >> stjitProfileOf: m [

@@ -944,3 +944,516 @@ Le parseur récursif de #315 (`MetaGrammar parse:`, douze tours) ralentissait de
 | après | 295 | 257 000 | 6,5 s | 200 à 220 ms |
 
 **Reste.** À l'état stable, avec le cache rempli, le parseur fait 200 ms par tour avec les traductions et 107 ms sans elles. Sous `VM_JIT=0`, les traductions sont un peu plus rapides que l'interpréteur (1 800 à 2 100 ms contre 2 000) : l'écart vient du code natif des traductions (envois par `stjit-send!` et trampoline à chaque appel), pas du nombre d'instructions. Le cas composite de #315 (optimiseur plus lent que les traductions simples) ne se reproduit pas sur cette machine, ni avant ni après : 2 100 ms par tour avec l'optimiseur, 2 750 à 3 600 ms sans, 4 100 à 5 300 ms avec l'interpréteur seul (dix fois le travail de `bench/composite.st` par tour, mesures bruitées).
+
+## Optimisations de l'optimiseur (épique #413)
+
+### Étape 0 : mesurer et expliquer les refus (#414, 2026-12-24)
+
+**Fait.** L'optimiseur compte la raison de chaque site du profil à chaque optimisation essayée
+(`Optimizer reasons`, `resetReasons`, `OptimizerState reasons`) : `#inlined`, ou ce qui l'a laissé
+en envoi. La raison vient du choix des sites (`#megamorphic`, `#tooManyClasses`, `#coldSite`,
+`#noMethod`), des refus d'appelée qui rendaient `false` sans dire pourquoi (`calleeRefusalOf:…`,
+`codeRefusalOf:…` : `#calleePrimitive`, `#calleeTooBig`, `#iteratorTooBig`, `#calleeHasBlocks`,
+`#calleeSuper`, `#calleeSpecialBytecode`, `#blockTooBig`, `#recursive`, `#arity`…) et des abandons
+pendant l'émission (`bail:` avec une raison, `OptimizerBail reason` : `#codeTooBig`, `#tooDeep`,
+`#objectEscapes`, `#closureEscapes`, `#closureToRefused`, `#tooManyTemps`…). Une méthode refusée
+entière : `#method…` (`methodRefusalOf:`), `#noProfile`, `#noSends`. Banc temps réel des boucles
+typiques : `bench/realtime/optimizer.st` (collections, points avec un objet temporaire, analyse
+d'une méthode, flux de chaînes). Test : `OptimizerTest>>testReasonsAreCounted`.
+
+**Pondération.** Le compte est par site et par essai, pas pondéré par les instructions perdues : le
+profil des envois d'une traduction ne garde que les classes vues, pas le nombre d'envois. Une
+pondération demande un compteur par site dans le code profilé, donc un coût de plus là où cette
+mesure montre que le profil coûte déjà trop (ci-dessous) ; laissée.
+
+**Mesures** (instructions de l'Eval, `--profile-evals`, JIT des méthodes au seuil 1, sans
+préchauffage ; optimiseur coupé, au seuil par défaut du binaire 10 000, au seuil bas 1 000) :
+
+| banc | coupé | seuil 10 000 | seuil 1 000 |
+|---|---|---|---|
+| loop | 1,7 M | 1,7 M (+0,0 %) | 1,7 M (+0,0 %) |
+| blocks | 9,6 M | 9,8 M (+1,7 %) | 9,8 M (+1,7 %) |
+| collection | 13,2 M | 13,8 M (+4,0 %) | 13,8 M (+4,0 %) |
+| strings | 10,7 M | 10,9 M (+1,9 %) | 10,9 M (+1,9 %) |
+| dictionary | 37,5 M | 39,4 M (+5,1 %) | 53,4 M (+42,5 %) |
+| numbers | 36,3 M | 37,1 M (+2,1 %) | 37,1 M (+2,1 %) |
+| pixels | 90,3 M | 92,0 M (+1,9 %) | 127,8 M (+41,5 %) |
+| grammar | 240,6 M | 265,3 M (+10,3 %) | 266,4 M (+10,7 %) |
+| editor | 194,3 M | 200,7 M (+3,3 %) | 234,3 M (+20,6 %) |
+| compile | 404,2 M | 427,1 M (+5,7 %) | 448,6 M (+11,0 %) |
+| desktop | 480,1 M | 491,5 M (+2,4 %) | 653,3 M (+36,1 %) |
+| cells | 529,0 M | 542,2 M (+2,5 %) | 684,4 M (+29,4 %) |
+| ocollection | 478,5 M | 619,5 M (+29,5 %) | 603,9 M (+26,2 %) |
+| composite | 651,9 M | 770,3 M (+18,2 %) | 663,7 M (+1,8 %) |
+
+**Constats.**
+1. Sur ces bancs, l'optimiseur ne fait jamais gagner : il fait de 0 à 2 optimisations par banc, et
+   son coût dépasse leur gain partout.
+2. Le coût ne vient pas de la construction des versions. Il vient de ce qui tient l'optimiseur
+   informé :
+   - Profil des envois : une traduction profilée coûte bien plus à émettre. Sur dictionary,
+     l'assembleur passe de 4 304 à 15 701 fragments pour 906 traductions au lieu de 871.
+     Sur ocollection, de 3 271 à 97 860 fragments, soit environ 45 M d'instructions.
+   - Notes du profil (`stjit-prof-note!`) : 10 M sur ocollection.
+   - Échantillonnage des méthodes chaudes : `opt-sample!` et la table `opt-hits` (`hash-slot`)
+     coûtent 23 M sur ocollection, 1 M sur dictionary. Au seuil 1 000, l'échantillonnage est dix
+     fois plus fréquent : c'est l'écart de dictionary, pixels, desktop et cells.
+3. Les refus viennent surtout d'avant l'inlining. Dans `bench/realtime/optimizer.st` (seuil 1 000,
+   51 refus) :
+   - `#noProfile` 33 : la méthode chaude n'a pas de traduction profilée ;
+   - `#methodNoSelector` 14 : un do-it ;
+   - `#coldSite` 7 ;
+   - `#objectEscapes` 1.
+
+   Sur composite : `#coldSite` 16 et `#noProfile` 6. Sur editor, pixels et desktop :
+   `#calleeTooBig` et `#calleePrimitive`.
+4. Une version liée peut coûter plus que la traduction simple, même en régime établi : `points`
+   (`dot:` et `+` inlinés, objet qui s'échappe) passe de 1,07 M à 1,33 M d'instructions par tour.
+   Rien ne vérifie qu'une version paie.
+
+**Conséquence pour l'ordre des étapes.** La partie « coût » de l'étape 7 (#421) passe avant les
+étapes 2 à 6 : rendre le profil et l'échantillonnage bon marché, et défaire une version qui ne paie
+pas. Sans cela, chaque inlining de plus se paie d'abord en profil. La nouvelle suite est 1
+(décisions stables, avec une mesure avant/après par version), 7, puis 2 et 4, 3, 5, 6, et 8 au fil
+de l'eau. `#noProfile` demande aussi que la méthode retenue ait une traduction profilée : la
+retraduire profilée plutôt que la refuser, à voir à l'étape 1.
+
+### Étape 1 : décisions stables (#415, 2026-12-25)
+
+**Fait.** Le runtime ne prend plus d'échantillons. Avant, toutes les n activations de n'importe
+quelle méthode traduite, la méthode du moment notait un échantillon, et entrait dans la file au
+quatrième (table de hachage `opt-hits`). Maintenant, chaque traduction a son compteur
+d'activations, dans une table à accès direct de 2^16 cases `[état du JIT][compte]`, indexée par les
+bits bas de l'état du JIT de la méthode (`opt-sample!`). Une traduction qui prend la case d'une
+autre repart de zéro.
+- La traduction entre dans la file à sa 4 n-ième activation : la moyenne de l'ancien
+  échantillonnage, quel que soit le poids de la méthode. Au seuil 1, à sa première activation.
+- Le seuil voulu est calculé une fois par `opt-configure!` (`opt-countdown`), qui fait aussi la
+  table ; la comparaison à chaque activation est une égalité, donc vraie une seule fois par
+  traduction.
+- Le compteur repart de zéro quand une version est déliée (`opt-count-reset!`), comme le faisait
+  l'ancienne table.
+- La file est lue dans l'ordre d'entrée, comme avant.
+
+Le compilateur du runtime résout les globales dans le runtime en place : une globale nouvelle ne
+se compile pas. La table reprend donc `opt-hits`, et le seuil `opt-countdown`. Les faits du runtime
+perdent `opt-hit!`.
+
+**Mesures** (instructions de l'Eval, JIT au seuil 1). `composite` est lancé seul, puis précédé d'un
+Eval sans rapport (n fois `printString`). Le compte du banc est le total moins celui de l'Eval
+ajouté seul :
+
+| | seul | après 3 333 | après 7 777 | après 12 345 |
+|---|---|---|---|---|
+| échantillons (avant) | 749,3 M | 815,1 M (+8,8 %) | 685,5 M (−8,5 %) | 761,0 M (+1,6 %) |
+| compteurs | 766,3 M | 772,6 M (+0,81 %) | 772,9 M (+0,85 %) | 772,6 M (+0,82 %) |
+
+Les mêmes versions sont faites dans les quatre cas (`Rows>>at:`, `Rows>>removeFirst`).
+- Les trois Evals ajoutés donnent le même compte à 0,04 % près. Le critère, « 0,5 % entre deux
+  noyaux qui ne diffèrent que par du code jamais exécuté », n'a pas été mesuré tel quel ; l'essai
+  fait ici est plus fort, puisque le code ajouté s'exécute.
+- Le décalage commun, +0,8 % par rapport au banc seul, se décompose ainsi :
+  - optimiseur coupé, l'Eval ajouté décale déjà le banc de −0,5 % (tas, caches) ;
+  - le reste vient de l'optimiseur, qui traite les méthodes de l'Eval ajouté pendant l'Eval du banc.
+
+Bancs dans les conditions de la CI (`bench/run.sh`), par rapport à `bench/baseline.txt` : composite
+−0,2 %, ocollection −0,6 %, cells −1,6 %, grammar −0,7 %, desktop −3,0 %, dictionary −0,1 %,
+pixels −2,2 %, editor −5,3 %, compile −11 %. Aucun ne régresse.
+
+**Coût du compteur.** 37 instructions par activation, contre 13 pour l'ancien décompte global
+(composite au seuil 1 : 17,8 M contre 6,2 M). À reprendre à l'étape 7.
+
+**Où part le reste du coût de l'optimiseur.** Profil de `composite`, optimiseur coupé (653 M) puis
+actif (767 M).
+
+Ce que l'inlining fait gagner, environ −100 M :
+- `stjit-activate!` −25 M, `stjit-send!` −23 M, `do-return!` −19 M ;
+- moins de recherches, de sondages du cache des méthodes et de sauvegardes de contexte.
+
+Ce que l'optimiseur coûte, environ +213 M :
+- émission des traductions (`SysRtAsm`, `stjit-asm-frag` : 124 030 fragments au lieu de 5 756),
+  environ +80 M. Il y a 193 traductions de plus (1 167 contre 974), dont au moins 150 pour le code de
+  l'optimiseur lui-même (`Optimizer`, `Opt…`, `Deopt…`) : au seuil 1, le JIT traduit ses grosses
+  méthodes, qui ne servent qu'à une dizaine d'optimisations. Le profil ne change pas le texte émis ;
+  il n'agit qu'en fin de traduction (`stjit-prof-new!`) ;
+- `hash-slot` et `hash-of`, +23 M : à chaque manque d'un cache d'envoi, `stjit-prof-note!` retrouve
+  le profil de sa traduction par une table de hachage (`stjit-profile-at`) ;
+- `opt-sample!`, +18 M, et `stjit-prof-note!`, +13 M.
+
+Pour l'étape 7 : laisser le code de l'optimiseur à l'interpréteur (ou le traduire à un seuil
+propre), donner au profil un accès direct depuis la traduction, alléger le compteur.
+
+**Autre.** `TypeValuesGenTest>>testEncodingRoundTripsOnGeneratedValues` dépassait ses 120 s sous la
+variante du GC vérifié (CI de l'étape 0). Il est devenu un test paramétré, un par type, chacun avec
+son délai.
+
+### Étape 7, première partie : ce que coûte l'optimiseur actif (#421, 2026-12-25)
+
+**Fait.**
+- **Code de l'optimiseur laissé à l'interpréteur.** `optimizerControl:` accepte une
+  `CompiledMethod` : il lui pose l'état 0 du JIT, celui d'une traduction refusée, si elle n'est pas
+  déjà traduite. Ce n'est pas une primitive nouvelle, mais une forme de plus d'une primitive
+  existante. `Optimizer class>>interpretOwnCode`, appelé par `startAt:`, le fait pour toutes les
+  méthodes de `ownClasses`. La liste comprend maintenant les métaclasses, `OptProof` et `OptObject`,
+  mais pas `StBytecodes`, qui sert au compilateur. Un runtime plus ancien refuse la nouvelle forme, et
+  rien n'est alors marqué : c'est le cas des objets d'amorçage de transition.
+- **Une seule recherche par profil.** `stjit-profile-at` faisait `hashHas` puis `hashGet`. La table
+  rend maintenant l'indice plus un (0 : absent), et une seule recherche suffit.
+- **Cliquet du coût d'un refus** (`testRefusalWithoutSiteIsCheap`) : 400 000 → 500 000
+  instructions. Un refus interprété en coûte 431 000 au lieu d'environ 240 000, contre des dizaines
+  de millions d'instructions de traduction évitées par banc.
+
+**Mesures.** `composite`, optimiseur coupé (653 M), puis actif (JIT au seuil 1) :
+
+| état | actif | écart avec coupé |
+|---|---|---|
+| après l'étape 1 | 767 M | +17 % |
+| code de l'optimiseur interprété | 673 M | +3 % |
+| et une seule recherche par profil | 657 M | +0,7 % |
+
+Ce qui reste du coût : `opt-sample!` 17,7 M, `stjit-prof-note!` 14,5 M, `hash-slot` 9,7 M.
+
+Les 14 bancs de l'étape 0 (JIT au seuil 1), avant et après :
+
+| banc | coupé | seuil 10 000, étape 0 | seuil 10 000, maintenant | seuil 1 000, étape 0 | seuil 1 000, maintenant |
+|---|---|---|---|---|---|
+| loop | 1,7 M | +0,0 % | +0,0 % | +0,0 % | +0,0 % |
+| blocks | 9,6 M | +1,7 % | +3,7 % | +1,7 % | +3,7 % |
+| collection | 13,4 M | +4,0 % | +4,2 % | +4,0 % | +4,2 % |
+| strings | 10,7 M | +1,9 % | +3,3 % | +1,9 % | +3,3 % |
+| dictionary | 38,1 M | +5,1 % | +5,5 % | +42,5 % | +13,6 % |
+| numbers | 36,4 M | +2,1 % | +3,2 % | +2,1 % | +3,2 % |
+| pixels | 91,4 M | +1,9 % | +2,2 % | +41,5 % | +6,6 % |
+| grammar | 242,8 M | +10,3 % | +7,7 % | +10,7 % | +8,3 % |
+| editor | 197,3 M | +3,3 % | +3,9 % | +20,6 % | +9,8 % |
+| compile | 408,7 M | +5,7 % | +7,6 % | +11,0 % | +9,8 % |
+| desktop | 482,7 M | +2,4 % | +3,2 % | +36,1 % | +17,1 % |
+| cells | 531,1 M | +2,5 % | +3,7 % | +29,4 % | +13,7 % |
+| ocollection | 478,7 M | +29,5 % | +14,4 % | +26,2 % | +9,8 % |
+| composite | 652,3 M | +18,2 % | +0,7 % | +1,8 % | -13,0 % |
+
+- Au seuil bas, les gros bancs gagnent nettement, et `composite` passe sous l'optimiseur coupé
+  (−13 %).
+- Au seuil par défaut, les petits bancs perdent un à deux points (blocks +1,7 % → +3,7 %). C'est
+  le compteur de l'étape 1 : 37 instructions par activation contre 13. Le reste de l'étape est
+  d'alléger le compteur et les notes du profil, puis de défaire une version qui ne paie pas.
+
+### Étape 7, deuxième partie : compteur, profil, champs protégés, #315 (#421, 2026-12-25)
+
+**Fait.**
+- **Compteur d'un mot par case.** Deux traductions de même case additionnent leurs comptes, de
+  façon déterministe. Le compteur passe de 37 à 25 instructions par activation.
+- **Notes du profil.**
+  - Un site déjà mégamorphe sort tout de suite, sans parcourir ses quatre classes.
+  - Le profil d'une traduction se retrouve par un cache direct `[e][indice]` de 2^15 cases,
+    placé après la table des compteurs (`stjit-prof-slot`). La table de hachage ne sert plus qu'en
+    cas d'absence, et son résultat entre dans le cache. La case est réécrite à la création d'un
+    profil et vidée quand les profils sont oubliés.
+- **`vf-ro-kind` en un seul parcours.** Ce test dit si un champ est en lecture seule pour le
+  runtime. Il remontait la chaîne des superclasses jusqu'à neuf fois, une fois par classe spéciale
+  du runtime (`vf-inherits?`). Il la remonte maintenant une fois (`vf-own-kind` pour chaque
+  maillon) et garde le plus petit genre trouvé, ce qui est le résultat de l'ordre des anciens
+  tests. Chaque écriture d'un champ d'un autre objet dans une version optimisée
+  (`opt-ivar-at-put!`) le payait : près de 900 instructions par écriture. C'était la vraie cause de
+  la lenteur de `points` constatée à l'étape 0. Le vérificateur des méthodes s'en sert aussi.
+- **Filtre des accesseurs essayé, puis retiré.** J'ai essayé de ne pas inliner les sites du profil
+  dont chaque appelée est un accesseur, comme le fait déjà `quickSite:` pour les sites tirés des
+  types. Le gain sur `points` n'était que de 3 % une fois `vf-ro-kind` corrigé. Les tests de
+  l'optimiseur et le remplacement des objets temporaires par des cases supposent des accesseurs
+  inlinés. La question revient à l'étape 2.
+
+**Mesures.**
+
+`composite` au seuil 1 du JIT : 640,7 M d'instructions optimiseur actif, contre 652,8 M coupé
+(−1,9 %).
+
+Boucle `points` de `bench/realtime/optimizer.st`, en instructions par tour :
+
+| réglage | avant | après |
+|---|---|---|
+| optimiseur coupé | 1 067 412 | 1 067 412 |
+| optimiseur actif | 1 332 348 | 1 061 121 |
+
+Bancs dans les conditions de la CI, par rapport à `bench/baseline.txt` :
+
+| banc | écart | banc | écart |
+|---|---|---|---|
+| compile | −11,1 % | blocks | −2,9 % |
+| editor | −5,6 % | pixels | −2,4 % |
+| composite | −4,9 % | cells | −1,6 % |
+| ocollection | −4,2 % | grammar | −1,0 % |
+| collection | −3,6 % | loop | −0,8 % |
+| desktop | −3,2 % | dictionary | −0,6 % |
+| strings | −0,2 % | numbers | −0,1 % |
+
+**Les deux programmes de #315.** Temps réel, en ms par tour, cache du code machine rempli. La
+machine était chargée (charge moyenne de 6) : une même mesure peut varier du simple au triple.
+
+`composite`, douze tours de 10 itérations :
+
+| réglage | état stable |
+|---|---|
+| défaut | 59 à 67 |
+| `--st-opt 0` | 138 à 167 |
+| interpréteur seul | 191 à 206 |
+
+L'optimiseur rend maintenant l'état stable plus de deux fois plus rapide que les traductions
+seules, et trois fois plus que l'interpréteur. En décembre, il le ralentissait de 70 %. Ce
+point de #315 est réglé.
+
+Parseur récursif (`MetaGrammar parse:`), douze tours :
+
+| réglage | tours 1 à 8 | tours 9 à 12 |
+|---|---|---|
+| défaut | 126 à 153 | 207 à 224 |
+| `--st-opt 0` | 124 à 150 | 202 à 220 |
+| interpréteur seul | 122 à 129 | 123 à 125 |
+
+Ce point de #315 tient toujours, et ne vient pas de l'optimiseur. Avec les traductions, chaque
+tour exécute moins d'instructions de la VM qu'avec l'interpréteur (180 M contre 241 M aux tours 9 à
+12), mais prend plus de temps : c'est l'instruction qui coûte plus cher. Ce code ajouté à
+l'exécution n'est sans doute pas compilé en code natif par la VM (Cranelift), contrairement à la
+boucle de l'interpréteur, compilée dès le démarrage. À reprendre dans le JIT de la VM, hors de
+cette épique.
+
+### Étape 2, première partie, et suite de l'étape 7 (#416, #421, 2026-12-25)
+
+**Méthodes sans profil retraduites (étape 2).** `#noProfile` était la première raison de refus :
+33 refus sur 51 dans `bench/realtime/optimizer.st`. Il s'agit de méthodes traduites dans l'image du
+binaire, qui ne garde pas les profils : le compilateur Smalltalk, les collections. L'optimiseur ne
+pouvait donc jamais les optimiser.
+
+`optimizerControl:` accepte maintenant un tableau d'une méthode : si elle est traduite sans profil
+alors que le profil est actif, elle est retraduite à sa prochaine activation, avec un profil.
+L'ancien code reste pour les activations en cours. L'optimiseur le demande quand il refuse pour
+`#noProfile`, sauf au démarrage à chaud, qui a ses profils gardés. La méthode rentre ensuite dans
+la file à son seuil.
+
+Une première version remettait la méthode au seuil complet du JIT, soit 10 000 activations
+interprétées avant d'être retraduite. Dans les conditions de la CI, `ocollection` passait alors de
+−4,2 % à +0,5 % sur la référence, pour trois méthodes retraduites sans aucune version faite. Avec la
+retraduction immédiate, il est à −3,7 %.
+
+Résultat dans `bench/realtime/optimizer.st`, au seuil 1 000 de l'optimiseur : 8 versions au lieu
+de 2, et 17 sites inlinés au lieu de 6.
+
+| boucle | optimiseur coupé | optimiseur actif |
+|---|---|---|
+| strings | 1,30 M | 1,10 M (−15 %) |
+| points | 1,07 M | 1,03 M (−4 %) |
+| collections | 6,01 M | 6,18 M (+3 %) |
+| parser | 1,21 M | 1,35 M (+12 %) |
+
+`parser` n'est pas encore en régime établi au bout de 300 tours.
+
+**Boucle `parser` seule** (`MetaGrammar` mise à part), en instructions par tour :
+
+| fenêtre de mesure | optimiseur coupé | optimiseur actif (seuil 1 000) |
+|---|---|---|
+| après 2 000 tours | 1,21 M | 1,71 M, puis 1,61 M avec le seuil propre ci-dessous |
+| après 6 000 tours | 1,21 M | 1,03 M (−15 %) |
+
+Après 6 000 tours, les 50 versions paient. Le surcoût de la fenêtre précoce est le travail de
+l'optimiseur lui-même : 50 versions et 178 refus.
+
+**Seuil propre du JIT pour le code de l'optimiseur (étape 7).** Jamais traduit, il coûtait trop
+quand l'optimiseur travaille beaucoup. `optimizerControl:` avec une méthode lui donne maintenant un
+seuil d'au moins 1 000 activations, au lieu de la laisser toujours à l'interpréteur. Ses méthodes
+chaudes (lecture des bytecodes, émission) sont traduites, les froides restent interprétées. Au
+seuil par défaut du JIT (10 000), rien ne change.
+
+**`vf-ro-kind` (étape 7).** Les classes du runtime sont lues une fois en tête du parcours, au lieu
+de passer par six fonctions à chaque maillon : environ 250 instructions par appel au lieu de 550.
+Le test reste dans chaque `opt-ivar-at-put!` (avec `class-obj?` et `runtime-field?`), soit environ
+400 instructions par écriture. Pour le supprimer, il faudrait garder le genre dans la classe : un
+champ de plus, donc un nouveau contrat d'image, ou un cache dont une entrée périmée ouvrirait un
+trou dans la sûreté de la structure. Laissé.
+
+**Mesures.**
+- `composite` au seuil 1 du JIT : 641,1 M optimiseur actif, contre 652,8 M coupé (−1,8 %).
+- Bancs dans les conditions de la CI, par rapport à la référence : composite −4,8 %, ocollection
+  −3,7 %, collection −4,1 %, blocks −2,9 %, cells −1,4 %, grammar −0,9 %, desktop −2,9 %, compile
+  −11,1 %, pixels −2,4 %, editor −5,7 %.
+
+### Étape 4 : gardes d'entrée (#418, 2026-12-25)
+
+Dans une boucle `s := s + (p dot: p) + p x`, la version gardait quatre fois `p` à chaque tour :
+au site `dot:`, à `p x` de la racine, et aux deux `p x` du corps inliné de `dot:`, où `p` passe en
+argument. Self et les arguments ne sont jamais réaffectés : leur classe ne change pas pendant
+l'activation.
+
+**Fait.**
+- `chooseEntryGuards` retient self ou un argument receveur de sites de la racine (poussé juste
+  avant l'envoi, sans saut entre les deux) qui n'ont vu qu'une seule et même classe, sur au moins
+  deux sites ou un site dans une boucle. Un site déjà prouvé par `OptProof` ne compte pas.
+- `emitEntryGuards` émet une garde par valeur en tête de la version. Si elle échoue, le piège
+  `#deoptimizeUncommon` au pc 0 délie la version et reprend l'originale au début ; elle profile
+  alors la classe nouvelle, et la version suivante garde chaque site.
+- La valeur porte la marque `classe -> case`, déjà utilisée pour le self des appelées. Elle suit
+  la valeur dans les cases d'arguments des sites (`noteKnownSlot:mark:`, écrites seulement au site)
+  et les lectures `PUSH_TEMP` / `PUSH_OUTER` des portées inlinées. Un site dont le receveur la porte
+  est inliné sans garde, à la racine (`emitSite:depth:`) comme dans une portée (`emitNested:`).
+- Sûreté : `PUSH_IVAR_OF` et `STORE_IVAR_OF` vérifient toujours bornes et genre à l'exécution. Un
+  `become:` qui changerait la classe d'un argument en pleine boucle ne lit ni n'écrit hors de
+  l'objet. Aucun contrôle de bornes n'est retiré.
+
+**Mesures.**
+- Boucle d'exemple : 1 294 instructions par tour sans optimiseur ; version sans gardes d'entrée
+  993 (4 gardes) ; avec, 655 (1 garde, −34 %).
+- `bench/realtime/optimizer.st` au seuil 1 000 : `points` 1,031 M → 0,996 M (optimiseur coupé :
+  1,070 M) ; les autres boucles inchangées.
+- Bancs dans les conditions de la CI, par rapport à la référence : composite −4,8 %, ocollection
+  −3,8 %, grammar −0,9 %, compile −11,1 % (inchangés par rapport à l'étape précédente).
+
+**Tests.** `testLoopInvariantReceiverIsGuardedOnceAtEntry` (une garde en tout),
+`testEntryGuardFailureFinishesInTheOriginal` (sous-classe qui redéfinit `x` : même résultat que
+l'originale, version déliée). L'invalidation au milieu d'une boucle est celle de
+`testRedefinitionDuringALoopIsSeenAfterTheSend` (`hooked:n:`), dont `p x` passe maintenant par une garde d'entrée.
+Chacun a sa propre méthode : les profils restent d'un test à l'autre, et une désoptimisation fait
+profiler une classe nouvelle par l'originale (elle faisait passer le cliquet du coût d'une
+optimisation de 11,8 à 15,8 millions en ajoutant `OptzPoint3` au profil de `loop:n:`).
+`testColdSiteInlinedFromTypes` attend maintenant que l'appel avec `OtOther` délie la version, et
+refait la version avant de mesurer.
+
+### Étape 3 : corps par classe de self (#417, 2026-12-25)
+
+**Fait.** Une version peut contenir plusieurs corps. Si les envois à self de la méthode ont vu de
+deux à `MaxCustomBodies` (3) classes, et qu'au moins un est dans une boucle (`chooseCustomClasses`),
+la version commence par une garde par classe qui saute à un corps propre à cette classe ; sinon, le
+corps ordinaire. Chaque corps a sa portée racine (ses étiquettes), et self y porte la marque
+`classe -> case` de l'étape 4 : ses envois sont inlinés sans garde. Un envoi à `super`, dont la
+recherche part de la superclasse (le cache des méthodes ne le distingue pas d'un envoi ordinaire),
+et toute classe hors du profil passent par le corps ordinaire, sans désoptimisation. Aucun
+changement du runtime : une seule version liée par méthode. Taille : au plus 1 500 octets en tout
+(au-delà, la version est refaite sans les corps par classe, `#customTooBig`), au plus quatre
+optimisations par méthode, comme avant.
+
+**Mesures** (script de quelques secondes, version sans corps par classe par une sous-classe
+d'`Optimizer`) :
+- `total` héritée par trois classes, `self itemAt: i` dans la boucle : 100 076 instructions par
+  appel sans version, 59 895 avec la version ordinaire (207 octets), 44 870 avec les corps par
+  classe (522 octets), soit −25 %.
+- Itérateurs du noyau sur `Array`, `OrderedCollection`, `String` : aucun gain. Dans
+  `inject:into:` et `includes:` (`Collection`), l'envoi à self (`self do:`) n'a lieu qu'une fois par
+  appel ; le coût par élément est `aBlock value:…`, un bloc de l'appelant que la méthode ne peut pas
+  inliner. Les corps par classe y doublaient la version sans rien gagner (340 → 703 octets, coût
+  identique) : d'où la condition d'un envoi à self dans une boucle. Dans `indexOf:` et `reverseDo:`
+  (`SequenceableCollection`), `self at:` d'un `Array` ou d'une `OrderedCollection` passe par le
+  chemin rapide de `SEND_SPECIAL`, qui ne profile pas : seule `String` est au profil. Le gain des
+  itérateurs vient de leur inlining dans l'appelant, où la garde du site fixe déjà la classe de
+  self dans l'itérateur inliné.
+- Bancs de la CI et `bench/realtime/optimizer.st` : inchangés (aucune de leurs méthodes n'a de corps
+  par classe).
+
+**Tests.** `testCustomBodiesPerReceiverClass` : trois corps, résultats des trois classes, une
+quatrième classe hors du profil et un envoi à `super` (recherche depuis `OptzA`, receveur
+`OptzSuper`) par le corps ordinaire.
+
+### Étape 5 : garde sur une valeur (#419, 2026-12-25)
+
+**Point de départ.** Avec l'optimiseur, une boucle de lecture et une d'écriture sur un `TypedArray`
+`#string` coûtaient 2 fois une `String` (349 691 instructions contre 176 300 pour cent éléments ;
+environ 9 fois sans optimiseur, le chiffre de l'issue). Dans la version, `TypedArray>>at:` était
+déjà inliné, et `String>>at:` dans `storage at: i`. `TypedArray>>at:put:` (117 octets, plus que
+les 40 d'une appelée) restait un envoi complet. Relever seulement la limite (essai par une
+sous-classe d'`Optimizer`) la menait à 1,4 fois : restaient les tests de `kind` recopiés.
+
+**Fait.**
+- `valueSpecOf:` reconnaît une appelée qui compare par `==` une seule variable d'instance de self
+  à des symboles littéraux (au plus trois), sans boucle ni bloc ; elle est acceptée jusqu'à 120
+  octets (`MaxValueCalleeBytes`).
+- Au site, après la garde de classe : pour chaque valeur, `PUSH_IVAR_OF`, `PUSH_LIT`, `==`, saut,
+  puis la copie de l'appelée ; aucune : l'envoi ordinaire (`emitValueCallee:…`).
+- Dans la copie (portée pliée), la lecture de la variable est poussée comme constante (`OptConst`),
+  `==` de deux constantes reprend les deux poussées et laisse `true` ou `false`, un saut
+  conditionnel sur une constante devient un saut ou rien, et les instructions mortes jusqu'à la
+  prochaine cible d'un saut émis ne sont pas émises (`emitFolded:in:depth:`, `emitScope:`). La
+  connaissance tombe au premier envoi ou à la première écriture (`killsKnown:y:`), dans l'ordre
+  d'émission ; sans boucle dans l'appelée, aucun chemin ne revient avant.
+- Pas d'invalidation : la garde est faite à chaque passage, une bascule (`generalize`) est vue au
+  tour suivant. L'issue prévoyait une garde sortie de la boucle, défaite par l'écriture de la
+  variable ; la garde par passage coûte une comparaison et n'a besoin d'aucun mécanisme.
+- Un littéral poussé porte une marque `OptConst` ; la case d'argument d'un site qui le reçoit est
+  de sa classe (`noteKnownSlot:mark:`) : `v isCharacter`, `v value` dans l'appelée, sans garde.
+
+**Mesures** (`count:` puis `fill:` sur cent éléments, script de quelques secondes) :
+
+| | String | TypedArray `#string` | rapport |
+|---|---|---|---|
+| sans garde sur une valeur | 167 618 | 498 506 | 2,97 |
+| avec | 177 206 | 241 793 | 1,36 (1,44 de la meilleure String) |
+
+Bancs de la CI (composite, ocollection, grammar, compile, collection, editor) et
+`bench/realtime/optimizer.st` : inchangés.
+
+**Tests.** `testValueGuardSpecializesTheRepresentation` (spécification de `TypedArray>>at:put:`,
+version, résultat), `testRepresentationSwitchDuringAnOptimizedLoop` (300 au cinquième tour : la
+copie `#string` appelle `generalize`, les tours suivants passent par la garde `#general`, contenu
+exact).
+
+### Étape 6 : les types comme preuves (#420, 2026-12-25)
+
+**Point de départ.** Depuis l'épique #214 (étape 8), `TypeSpeculation` donne à l'optimiseur les
+classes possibles des sites que le profil n'a pas vus, inlinés derrière leurs gardes : les types
+servaient d'indices, jamais de preuves, parce qu'ils supposent un monde clos qu'une installation
+de méthode peut démentir.
+
+**Fait.**
+- `TypeSpeculation>>exactClassAt:in:` : la classe exacte du receveur d'un site d'après les faits
+  (un seul membre, référence à une classe sans sous-classe ; ni nil, ni protocole, ni métaclasse
+  : une globale qui nomme une classe change sans installation de méthode ; ni self).
+- Dans `emitSite:`, un site sans preuve (ni marque, ni `OptProof`) dont les faits donnent la
+  classe exacte est inliné sans garde (`#factSite`) ; la version dépend de `#'*facts*'`.
+- Runtime (`opt-invalidate-selector!`) : une dépendance `#'*facts*'` défait la version à toute
+  installation ou tout retrait d'une méthode, quel que soit le sélecteur. Un seul test de plus par
+  dépendance, seulement quand des versions sont liées.
+- Faits périmés : `TypeSpeculation install:` lie une version témoin (`TypeSpeculation>>sentinel`)
+  avec la même dépendance ; déliée, `isFresh` rend false et `exactClassAt:in:` ne prouve plus rien.
+  Le mécanisme d'invalidation existant suffit, sans compteur nouveau dans le runtime.
+
+**Portée mesurée** (sites d'envoi des paquets du noyau, faits du paquet seul) : Collections 220
+sites prouvés sur 1 957 (108 méthodes), Texte 35 sur 507, Flux 23 sur 274, Dates 55 sur 674
+(surtout `Character`, `WriteStream`, `Array` rendus par des constructeurs). Exemple de l'issue
+(`self make x` dans une boucle, `make` trop grande pour l'inlining) : la garde du site `x`
+disparaît. Pas d'effet sur les bancs, qui n'installent pas de faits.
+
+**Test.** `testFactProvenSiteDropsItsGuard` (`optimizertypes.st`) : version sans garde, résultat,
+installation d'une méthode qui dément le fait (version défaite, faits périmés, nouveau résultat),
+puis réoptimisation avec la garde revenue.
+
+### Étape 7, fin : les programmes de #315 (#421, 2026-12-25)
+
+Les deux programmes de #315 ont été remesurés sur la branche, cache `.native` rempli, en régime
+établi :
+
+| programme | défaut | `--st-opt 0` | `--st-jit 0 --st-opt 0` |
+|---|---|---|---|
+| composite (douze tours de 10 itérations) | 2,97 s | 3,54 s | 5,1 s |
+| parseur `MetaGrammar` (tours 9 à 12) | 245 à 265 ms | 223 à 266 ms | 141 à 156 ms |
+
+Le composite remplit le critère : l'optimiseur fait gagner 16 % au lieu de ralentir de 70 %. Le
+parseur reste plus lent que l'interpréteur, avec ou sans l'optimiseur. La cause est le code natif
+des traductions de l'étage 2 : 25 % d'instructions de la VM en moins, mais 2,43 instructions par
+cycle contre 3,46 et 3,6 fois plus d'erreurs de prédiction des branches. Ce point est sorti de
+l'épique, en #427, avec les mesures.
+
+Délier une version qui ne paie pas n'a pas été construit : aucune version mesurée ne coûte plus
+que l'original, ni en instructions de la VM (bancs de la CI, étapes 3 à 6), ni en temps réel
+(composite). Un mécanisme de mesure avant et après coûterait sur chaque version pour un cas qu'on
+n'a pas trouvé.
+
+### Étape 8 : l'outil et le guide (#422, 2026-12-25)
+
+- `Optimizer>>shape` décrit, pour chaque version construite, ce qu'elle doit à l'épique : corps
+  par classe de self, gardes d'entrée (valeur gardée et classe), nombre de gardes sur une valeur,
+  nombre de sites prouvés par les types. Ces textes sont gardés dans l'`OptimizerEvent` (`shape`)
+  et affichés par l'outil « Optimiseur » sous chaque version liée. L'outil affiche aussi le
+  décompte des raisons (`Optimizer reasons`).
+- En écrivant le test de la note, un défaut de l'étape 5 est apparu : un site dont la classe est
+  sûre (garde d'entrée, classe prouvée) prenait le chemin sans garde et n'était pas spécialisé par
+  valeur. Ce chemin passe maintenant par `emitValueCallee:…` sans garde de classe. Mesure de
+  l'étape 5 inchangée (son programme n'avait pas de garde d'entrée), bancs inchangés.
+- Guide `docs/jit.md` : un paragraphe par optimisation, avec un exemple mesuré (gardes d'entrée,
+  corps par classe, garde sur une valeur, types prouvés), et l'outil.
+- Tests : `shapeOf:` dans `optimizer.st` (gardes d'entrée, corps par classe, garde sur une
+  valeur) ; le programme `85-optimizerwarm` vérifie que le texte de l'outil contient les raisons.

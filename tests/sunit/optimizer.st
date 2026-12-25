@@ -43,6 +43,12 @@ Object subclass: OptzBench [
   stop: aBoolean [ stop := aBoolean ]
   budget: n [ budget := n. stop := false ]
   loop: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + (p dot: p) + p x]. ^s ]
+  "la même, pour un seul test (les profils restent d'un test à l'autre)"
+  invariant: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + (p dot: p) + p x]. ^s ]
+  entryGuarded: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + (p dot: p) + p x]. ^s ]
+  "garde sur une valeur (étape 5) : TypedArray>>at:put:, spécialisée par la valeur de kind"
+  fillChars: t n: n [ 1 to: n do: [:i | t at: i put: $b]. ^t ]
+  mixed: t n: n [ 1 to: n do: [:i | t at: i put: (i = 5 ifTrue: [300] ifFalse: [$c])]. ^t ]
   poly: c [ | s | s := 0. 1 to: c size do: [:i | s := s + (c at: i) x]. ^s ]
   sizes: c [ | s | s := 0. 1 to: c size do: [:i | s := s + (c at: i) size]. ^s ]
   norms: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + p norm1]. ^s ]
@@ -63,6 +69,18 @@ Object subclass: OptzBench [
   dists: p to: q n: n [ | s | s := 0. 1 to: n do: [:i | s := s + (p dist: q)]. ^s ]
   deeps: p n: n [ | s | s := 0. count := 0. 1 to: n do: [:i | s := s + (p deep: self)]. ^s ]
 ]
+
+"corps par classe de self (épique #413, étape 3) : total, héritée, envoie itemAt: à self dans sa boucle"
+Object subclass: OptzBase [
+  | items |
+  setItems: a [ items := a ]
+  total [ | s | s := 0. 1 to: self count do: [:i | s := s + (self itemAt: i)]. ^s ]
+]
+OptzBase subclass: OptzA [ count [ ^items size ] itemAt: i [ ^items at: i ] ]
+OptzBase subclass: OptzB [ count [ ^items size ] itemAt: i [ ^(items at: i) * 2 ] ]
+OptzBase subclass: OptzC [ count [ ^items size - 1 ] itemAt: i [ ^(items at: i) + 1 ] ]
+OptzBase subclass: OptzD [ count [ ^2 ] itemAt: i [ ^100 ] ]
+OptzA subclass: OptzSuper [ total [ ^super total + 1000 ] ]
 
 TestCase subclass: OptimizerTest [
   | saved |
@@ -131,22 +149,41 @@ TestCase subclass: OptimizerTest [
    coûtait 11,2 millions d'instructions au seuil par défaut du JIT (7 au seuil 1), 17 avant l'étape ;
    un refus sans site à une ou deux classes, 0,2 million (0,7 avant : lecteur de bytecodes et analyse
    des sites). Étape 5 : 11,7 et 0,24 millions, les mêmes sous les variantes du GC (collecte finie avant
-   la mesure)"
+   la mesure). Épique #413 (étapes 3 à 6 : corps par classe, gardes d'entrée, garde sur une valeur,
+   types) : 11,8 millions au seuil par défaut, 8,8 au seuil 1, mais 15,4 sous une jeune génération de
+   64 Ko (les collectes mineures pendant la construction comptent) : limite à 16 millions"
+  "raisons comptées (épique #413, étape 0) : site inliné, site mégamorphe"
+  testReasonsAreCounted [
+    | b p c m |
+    b := OptzBench new. p := self pt: 3 y: 4.
+    Optimizer resetReasons.
+    (self optimize: #loop:n: warm: [b loop: p n: 5]) isNil ifTrue: [^self fail: 'loop:n: non optimisée'].
+    (self expect: ((Optimizer reasons detect: [:a | a key == #inlined] ifNone: [nil]) ifNil: [0] ifNotNil: [:a | a value])) to beAtLeast: 1.
+    c := {1. 'a'. #b. 2.5. nil. $c. 3/4. Object new}.
+    m := self warm: #mega: with: [b mega: c].
+    Optimizer forget: m.
+    Optimizer optimize: m.
+    (self expect: (Optimizer reasons anySatisfy: [:a | a key == #megamorphic])) to beTrue.
+    Optimizer resetReasons.
+    (self expect: Optimizer reasons) to beEmpty
+  ]
   testOptimizationCostRatchet [
     | b p m v |
     b := OptzBench new. p := self pt: 3 y: 4.
     m := self warm: #loop:n: with: [b loop: p n: 5].
     Optimizer versionOf: m.
-    (self expect: (self instructionsOf: [v := Optimizer versionOf: m])) to beAtMost: 15000000.
+    (self expect: (self instructionsOf: [v := Optimizer versionOf: m])) to beAtMost: 16000000.
     (self expect: v notNil) to beTrue
   ]
+  "épique #413, étape 7 : le code de l'optimiseur est interprété (ses traductions coûtaient bien plus
+   que ce qu'il fait) ; un refus mesuré à 431 000 instructions au lieu d'environ 240 000"
   testRefusalWithoutSiteIsCheap [
     | b c m v |
     b := OptzBench new. c := {1. 'a'. #b. 2.5. nil. true. $c. 3 / 4}.
     m := self warm: #mega: with: [b mega: c].
     ((m sendProfile collect: [:s | s at: 3]) includes: true) ifFalse: [^self skip: 'profil sans site mégamorphe'].
     Optimizer versionOf: m.
-    (self expect: (self instructionsOf: [v := Optimizer versionOf: m])) to beAtMost: 400000.
+    (self expect: (self instructionsOf: [v := Optimizer versionOf: m])) to beAtMost: 500000.
     (self expect: v) to beNil
   ]
   testMonomorphicSitesAreInlined [
@@ -259,6 +296,87 @@ TestCase subclass: OptimizerTest [
   ]
   "la redéfinition vient d'un envoi du corps inliné (poke:with:) : au retour, la version défaite se
    désoptimise en deux cadres (l'originale et poke:with:), et la suite voit la nouvelle méthode"
+  "gardes de classe (TEST_CLASS) de la version"
+  guardsIn: opt [ ^((StBytecodeReader on: opt) instructions select: [:i | (i at: 2) = 29]) size ]
+  "garde d'entrée (épique #413, étape 4) : p, argument jamais réaffecté, receveur de deux sites de la
+   boucle qui n'ont vu qu'OptzPoint, est gardé une fois en tête de la version ; dans le corps inliné
+   de dot:, son argument (p encore) n'est plus gardé non plus (quatre gardes par tour avant)"
+  testLoopInvariantReceiverIsGuardedOnceAtEntry [
+    | b p opt |
+    b := OptzBench new. p := self pt: 3 y: 4.
+    opt := self optimize: #invariant:n: warm: [b invariant: p n: 5].
+    (self expect: opt notNil) to beTrue.
+    (self expect: (self guardsIn: opt)) to equal: 1.
+    (self expect: (self shapeOf: opt)) to equal: #('gardes d''entrée :  p OptzPoint').
+    (self expect: (b invariant: p n: 10)) to equal: 280.
+    (self expect: (OptzBench >> #invariant:n:) optimizedVersion notNil) to beTrue
+  ]
+  "la garde d'entrée échoue (sous-classe qui redéfinit x) : la version est déliée et l'activation
+   reprend l'originale au début ; même résultat qu'elle"
+  testEntryGuardFailureFinishesInTheOriginal [
+    | b p q before |
+    b := OptzBench new. p := self pt: 3 y: 4.
+    (self expect: (self optimize: #entryGuarded:n: warm: [b entryGuarded: p n: 5]) notNil) to beTrue.
+    before := (Lisp globalNamed: 'opt-deopts') value.
+    q := OptzPoint3 new setX: 3 y: 4; yourself.
+    (self expect: (b entryGuarded: q n: 10)) to equal: 10 * ((3 * 30) + (4 * 4) + 30).
+    (self expect: (OptzBench >> #entryGuarded:n:) optimizedVersion) to beNil.
+    (self expect: ((Lisp globalNamed: 'opt-deopts') value) > before) to beTrue.
+    (self expect: (b entryGuarded: p n: 10)) to equal: 280
+  ]
+  "trois classes au profil des envois à self de la boucle : un corps par classe (sans garde dans la
+   boucle) et le corps ordinaire ; une classe hors du profil et un envoi à super (recherche depuis
+   OptzA, receveur OptzSuper) passent par le corps ordinaire, même résultat"
+  testCustomBodiesPerReceiverClass [
+    | xs m opt |
+    xs := {OptzA. OptzB. OptzC} collect: [:k | k new setItems: (1 to: 10) asArray].
+    m := OptzBase >> #total.
+    self heat: m with: [xs do: [:x | x total]].
+    m sendProfile isNil ifTrue: [^self skip: 'JIT des méthodes coupé'].
+    Optimizer mirror linkOptimized: nil for: m dependencies: #().
+    Optimizer forget: m.
+    Optimizer resetReasons.
+    opt := Optimizer optimize: m.
+    (self expect: opt notNil) to beTrue.
+    (self expect: (Optimizer reasons detect: [:a | a key == #customBody] ifNone: [nil -> 0]) value) to equal: 3.
+    (self expect: ((self shapeOf: opt) includes: 'corps par classe de self :  OptzA OptzB OptzC')) to beTrue.
+    (self expect: (xs collect: [:x | x total])) to equal: #(55 110 54).
+    (self expect: (OptzD new setItems: #()) total) to equal: 200.
+    (self expect: (OptzSuper new setItems: (1 to: 10) asArray) total) to equal: 1055.
+    (self expect: m optimizedVersion notNil) to beTrue.
+    Optimizer mirror linkOptimized: nil for: m dependencies: #()
+  ]
+  "ce que l'outil « Optimiseur » dit de la version (épique #413, étape 8)"
+  shapeOf: opt [ ^(Optimizer events detect: [:e | e version == opt] ifNone: [^#()]) shape ]
+  chars: n [ ^Array ofType: 'Character' withAll: (String new: n withAll: $a) ]
+  "garde sur une valeur (épique #413, étape 5) : at:put: d'un TypedArray, trop grande pour l'inlining
+   ordinaire, est inlinée une fois par valeur de kind qu'elle teste, sous une garde sur cette valeur ;
+   dans chaque copie, les tests de kind sont pliés"
+  testValueGuardSpecializesTheRepresentation [
+    | b spec opt t |
+    b := OptzBench new.
+    spec := Optimizer new valueSpecOf: TypedArray >> #at:put:.
+    (self expect: spec notNil) to beTrue.
+    (self expect: (spec at: 2) asSortedCollection asArray) to equal: #(#general #string).
+    opt := self optimize: #fillChars:n: warm: [b fillChars: (self chars: 4) n: 4].
+    (self expect: opt notNil) to beTrue.
+    (self expect: (opt literals includes: #string)) to beTrue.
+    (self expect: ((self shapeOf: opt) anySatisfy: [:t | t startsWith: 'gardes sur une valeur'])) to beTrue.
+    t := b fillChars: (self chars: 6) n: 6.
+    (self expect: t asArray) to equal: (String new: 6 withAll: $b) asArray.
+    (self expect: t storageKind) to equal: #string
+  ]
+  "bascule de représentation pendant la boucle optimisée : au cinquième tour, 300 ne tient pas dans
+   une String ; la copie #string appelle generalize, les tours suivants passent la garde #general"
+  testRepresentationSwitchDuringAnOptimizedLoop [
+    | b t |
+    b := OptzBench new.
+    (self expect: (self optimize: #mixed:n: warm: [b mixed: (self chars: 4) n: 4]) notNil) to beTrue.
+    t := b mixed: (self chars: 8) n: 8.
+    (self expect: t storageKind) to equal: #general.
+    (self expect: t asArray) to equal: {$c. $c. $c. $c. 300. $c. $c. $c}.
+    (self expect: (OptzBench >> #mixed:n:) optimizedVersion notNil) to beTrue
+  ]
   testRedefinitionFromAnInlinedBodyIsSeenAfterItsSend [
     | b p opt |
     b := OptzBench new. p := self pt: 2 y: 1.

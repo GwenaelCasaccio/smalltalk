@@ -117,15 +117,20 @@ TestCase subclass: TypeValuesGenTest [
     (self expect: [MethodFuzzer new fuzz: GenBuggy selector: #maxOf:]) to raise: ArbitraryError
   ]
   "critère de l'étape 1 (#238) : aller-retour encodage puis décodage sur des valeurs générées"
-  testEncodingRoundTripsOnGeneratedValues [
-    <timeout: 120000>
-    #('Integer' 'Float' 'String' 'Symbol' 'Boolean' 'Character' 'Integer | String | nil' 'Array<Array<Integer>>'
+  "un test par type (délai par type : sous la variante du GC vérifié, les quatorze types d'un seul test
+   dépassaient 120 s)"
+  encodedTypes [
+    ^#('Integer' 'Float' 'String' 'Symbol' 'Boolean' 'Character' 'Integer | String | nil' 'Array<Array<Integer>>'
       'OrderedCollection<String | nil>' 'Dictionary<Symbol, Integer>' 'Dictionary<Integer, Array<Symbol>>' '(Integer, String, Boolean)'
-      'GenAccount' 'Array<GenAccount>') do: [:s |
-      self forAll: s check: [:v | | t j |
-        t := s asType.
-        j := t toJson: v.
-        (t toJson: (t fromJson: j)) = j and: [(t toJson: (t fromWire: (t toWire: v))) = j]]]
+      'GenAccount' 'Array<GenAccount>')
+  ]
+  testEncodingRoundTripsOnGeneratedValues: s [
+    <data: #encodedTypes>
+    <timeout: 120000>
+    self forAll: s check: [:v | | t j |
+      t := s asType.
+      j := t toJson: v.
+      (t toJson: (t fromJson: j)) = j and: [(t toJson: (t fromWire: (t toWire: v))) = j]]
   ]
   testTestCaseIntegration [
     | r |

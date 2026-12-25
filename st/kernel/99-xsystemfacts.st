@@ -41,7 +41,7 @@ Object subclass: SysLispFacts [
       'lm-object-at' 'lm-query' 'lm-sb-string' 'lm-strs' 'lm-struct-info' 'lm-sys-env' 'lm-sys-error' 'lm-sys-install'
       'lm-word' 'lookup' 'make-class' 'make-prim-method' 'meth-code' 'meth-lit' 'meth-lits' 'meth-owner' 'meth-sel' 'mn-copy'
       'mn-fwd' 'model-class-item' 'model-error-array' 'new-context' 'new-instance' 'new-sized' 'normalize-path!' 'om-init!'
-      'oop-alloc' 'oop-at' 'oop-class' 'opt-entry-of' 'opt-hit!' 'opt-home-method' 'opt-ivar-at' 'opt-redirect' 'opt-sample!'
+      'oop-alloc' 'oop-at' 'oop-class' 'opt-entry-of' 'opt-home-method' 'opt-ivar-at' 'opt-redirect' 'opt-sample!'
       'opt-start!' 'opt-validity' 'outer-ctx' 'pcell-class' 'pcell-new' 'pop!' 'port-effective-cell' 'port-target'
       'prim-def!' 'prim-int' 'prim-stat-string' 'proc-allocated' 'proc-port-cell' 'proc-port-of' 'proc-vat-of-active'
       'process-class' 'prof-data-array' 'proxy-class' 'proxy-intercept-selector' 'quick-const-value' 'root-get' 'root-pop!'
@@ -254,7 +254,6 @@ Object subclass: SysLispFacts [
      #('opt-frame-fill!' 1 2)
      #('opt-frame-ok?' 1 3 5)
      #('opt-has-literal?' 1 2)
-     #('opt-hit!' 1)
      #('opt-home-method' 1)
      #('opt-in-chain?' 1 2)
      #('opt-invalidate-selector!' 1)

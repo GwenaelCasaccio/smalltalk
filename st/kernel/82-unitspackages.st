@@ -110,18 +110,28 @@ Object subclass: KernelPackages [
 
   "ordre de chargement des unités (noms de fichiers) : tri topologique de leurs dépendances au
    chargement, la plus petite par son nom d'abord parmi celles dont les dépendances sont chargées"
-  loadOrder [ ^self class loadOrderOf: KernelUnit all ]
-  KernelPackages class >> loadOrderOf: units [
+  loadOrder [
+    "une unité à la fois (allDo:) : leurs textes et leurs éléments ensemble pèsent plusieurs Mo, et
+     les garder tous vivants rendait le calcul dix fois plus long sous une petite jeune génération"
+    | infos |
+    infos := OrderedCollection new.
+    KernelUnit allDo: [:u | infos add: (self class loadInfoOf: u)].
+    ^self class loadOrderOfInfos: infos
+  ]
+  "{nom. noms définis. noms nécessaires au chargement} d'une unité"
+  KernelPackages class >> loadInfoOf: u [ ^{u name. u provides. u loadNames} ]
+  KernelPackages class >> loadOrderOf: units [ ^self loadOrderOfInfos: (units collect: [:u | self loadInfoOf: u]) ]
+  KernelPackages class >> loadOrderOfInfos: infos [
     | provider deps placed order remaining |
     provider := Dictionary new.
-    units do: [:u | u provides do: [:n | provider at: n put: u name]].
+    infos do: [:i | (i at: 2) do: [:n | provider at: n put: (i at: 1)]].
     deps := Dictionary new.
-    units do: [:u |
-      deps at: u name put: ((u loadNames collect: [:n | provider at: n ifAbsent: [nil]])
-        reject: [:x | x isNil or: [x = u name]]) asSet].
+    infos do: [:i |
+      deps at: (i at: 1) put: (((i at: 3) collect: [:n | provider at: n ifAbsent: [nil]])
+        reject: [:x | x isNil or: [x = (i at: 1)]]) asSet].
     placed := Set new.
     order := OrderedCollection new.
-    remaining := (units collect: [:u | u name]) asSortedCollection: [:a :b | a <= b].
+    remaining := (infos collect: [:i | i at: 1]) asSortedCollection: [:a :b | a <= b].
     [remaining isEmpty] whileFalse: [| next |
       next := remaining detect: [:n | (deps at: n) allSatisfy: [:d | placed includes: d]]
         ifNone: [^KernelPackageError signal: 'dépendances au chargement cycliques'].
@@ -188,5 +198,5 @@ KernelUnit extend [
   setSource: aString [ source := aString. items := nil ]
 ]
 
-"requires: Dictionary Error Fs KernelUnit Object OrderedCollection Set Smalltalk StParseError StParser SystemOrganizer
+"requires: Array Dictionary Error Fs KernelUnit Object OrderedCollection Set Smalltalk StParseError StParser SystemOrganizer
   UndefinedObject"
