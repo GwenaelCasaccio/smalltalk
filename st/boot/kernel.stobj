@@ -29840,7 +29840,7 @@ global ClassRegistry
 sym moduleOfSymbol:
 end
 endclass
-file 82-unitspackages.st 8714 96644353
+file 82-unitspackages.st 9325 144038060
 class define KernelPackageError Error 8 -
 endclass
 class define KernelPackage Object 10 -
@@ -30212,51 +30212,99 @@ sym do:
 sym removeLast
 end
 method i
-cm 0 0 4 0 loadOrder KernelPackages 0 4
-src at 5158 5211
-lines 0 1
-temps
-code 001c000007010f02000f03011112
-sym class
+cm 0 1 4 0 loadOrder KernelPackages 0 7
+src at 5158 5538
+lines 0 5 8 6 16 7
+temps infos
+code 07000f010009000d070217030f04010d001c050005000f06011112
+global OrderedCollection
+sym new
 global KernelUnit
-sym all
-sym loadOrderOf:
+block
+cm 1 0 5 0 . KernelPackages 0 3
+src -
+lines 0 6
+temps u
+code 080100001c000005000f01010f020113
+sym class
+sym loadInfoOf:
+sym add:
+end
+sym allDo:
+sym class
+sym loadOrderOfInfos:
 end
 method c
-cm 1 6 5 0 loadOrderOf: KernelPackages 1 18
-src at 5238 6068
+cm 1 0 6 0 loadInfoOf: KernelPackages 1 9
+src at 5636 5688
+lines 0 1
+temps u
+code 070004010f02010e040305000f04000f05020d0e040605000f07000f05020d0e040105000f08000f05020d1112
+global Array
+int 3
+sym basicNew:
+int 1
+sym name
+sym basicAt:put:
+int 2
+sym provides
+sym loadNames
+end
+method c
+cm 1 0 5 0 loadOrderOf: KernelPackages 1 3
+src at 5715 5804
+lines 0 1
+temps units
+code 00050017000f01010f02011112
+block
+cm 1 0 4 0 . KernelPackages 1 1
+src -
+lines 0 1
+temps u
+code 0005000f000113
+sym loadInfoOf:
+end
+sym collect:
+sym loadOrderOfInfos:
+end
+method c
+cm 1 6 5 0 loadOrderOfInfos: KernelPackages 1 18
+src at 5831 6673
 lines 0 3 8 4 16 5 24 6 26 8 32 9 40 10 48 11 63 12 71 13 75 14 83 15 91 16 99 17 112 18
-temps units provider deps placed order remaining next
+temps infos provider deps placed order remaining next
 code 07000f010009010d050017020f03010d07000f010009020d050017040f03010d07050f010009030d07060f010009040d050017070f080117090f0a0109050d05050f0b00166e000505170c170d0f0e0209060d050505060f0f010d050305060f10010d050405060f10010d143f00010d05040f11001112
 global Dictionary
 sym new
 block
-cm 1 0 4 0 . KernelPackages 1 3
+cm 1 0 4 0 . KernelPackages 1 4
 src -
 lines 0 4
-temps u
-code 05000f000017010f020113
-sym provides
+temps i
+code 050004001c010117020f030113
+int 2
+sym at:
 block
-cm 1 0 5 0 . KernelPackages 1 2
+cm 1 0 6 0 . KernelPackages 1 3
 src -
 lines 0 4
 temps n
-code 08020105000801000f00001c010213
-sym name
+code 080201050008010004001c01011c020213
+int 1
+sym at:
 sym at:put:
 end
 sym do:
 end
 sym do:
 block
-cm 1 0 6 0 . KernelPackages 1 8
+cm 1 0 6 0 . KernelPackages 1 9
 src -
-lines 0 7 18 8
-temps u
-code 08010205000f000005000f010017020f030117040f05010f06001c070213
-sym name
-sym loadNames
+lines 0 7 22 8
+temps i
+code 080102050004001c0101050004021c010117030f040117050f06010f07001c080213
+int 1
+sym at:
+int 3
 block
 cm 1 0 5 0 . KernelPackages 1 2
 src -
@@ -30274,13 +30322,14 @@ sym at:ifAbsent:
 end
 sym collect:
 block
-cm 1 0 4 0 . KernelPackages 1 3
+cm 1 0 5 0 . KernelPackages 1 4
 src -
 lines 0 8
 temps x
-code 05000f000016160005000801000f01001a02061417000213
+code 05000f0000161800050008010004011c02011a03061419000213
 sym isNil
-sym name
+int 1
+sym at:
 sym =
 end
 sym reject:
@@ -30290,12 +30339,13 @@ end
 global Set
 global OrderedCollection
 block
-cm 1 0 3 0 . KernelPackages 1 1
+cm 1 0 4 0 . KernelPackages 1 2
 src -
 lines 0 11
-temps u
-code 05000f000013
-sym name
+temps i
+code 050004001c010113
+int 1
+sym at:
 end
 sym collect:
 block
@@ -30341,10 +30391,10 @@ sym add:
 sym asArray
 end
 endclass
-class extend KernelUnit - 135 -
+class extend KernelUnit - 145 -
 method i
 cm 0 2 4 0 loadNames KernelUnit 0 11
-src at 6293 7064
+src at 6898 7669
 lines 0 3 8 4 15 5 23 6 27 16 33 17
 temps names own
 code 07000f010009000d000f020009010d07030f01000a030d000f040017050f06010d050017070f08010f09000f0a001112
@@ -30415,7 +30465,7 @@ sym asArray
 end
 method i
 cm 0 2 4 0 quickProvides KernelUnit 0 8
-src at 7308 8471
+src at 7913 9076
 lines 0 3 8 5 13 6 20 26 26 27
 temps r state
 code 07000f010009000d040209010d000f03000f040017050f06010d05000f07001112
@@ -30471,7 +30521,7 @@ sym asArray
 end
 method i
 cm 1 0 3 0 setSource: KernelUnit 0 0
-src at 8518 8572
+src at 9123 9177
 lines 0 1
 temps aString
 code 05000a010d010a020d12
