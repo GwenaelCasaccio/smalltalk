@@ -20,6 +20,8 @@
     1 CONST l -> objet           2 SELF -> objet            3 ARG i:u8 -> objet
     4 INTK l -> entier (littéral SmallInteger)
     5 SEND l(sélecteur) n:u8 v(receveur) v*n d -> objet
+    6 ISCLASS v l(classe) -> booléen (lu par un BRANCH : garde v dans le bloc vrai, s'il n'a pas
+      d'autre prédécesseur)
     7 GUARDCLASS v l(classe) d   8 GUARDINT v d
     9 UNBOX v -> entier         10 BOX v(entier) -> objet
    11 FIELD v i:u8 -> objet     12 SETFIELD v i:u8 v
@@ -40,10 +42,12 @@
       profondeur p, dans une méthode de bloc ; seulement les accès que la méthode d'origine fait)
    30 JUMP b n:u8 v*n           31 BRANCH v b b (blocs sans paramètre)
    32 RETURN v                  33 DEOPT d                34 RETURNHOME v (retour non local)
+   35 DEOPTUNCOMMON d (la version liée est déliée, puis la reprise dans l'originale)
 
  Table de désoptimisation : un état par entrée, Array de cadres du plus extérieur au plus intérieur ;
- un cadre est #(méthode pc receveur cases pile), receveur, cases et pile étant des numéros de valeurs
- (objet ou entier) ; une case nil garde la case de l'activation (case partagée avec un bloc) ; au
+ un cadre est #(méthode pc receveur cases pile [englobant]), receveur, cases et pile étant des
+ références (SsaRef : valeurs, cases de l'activation, objets et fermetures recréés) ; une case nil du
+ premier cadre garde la case de l'activation (case partagée avec un bloc) ; au
  sommet de la pile du cadre le plus intérieur d'un état d'envoi, -1 désigne la valeur que l'envoi
  rend (désoptimisation pendant l'envoi) : les cadres d'origine reprennent par Optimizer mirror deoptimize:above:frames:.
 
@@ -51,6 +55,45 @@
  juge, une erreur est une SsaError ; rien n'est interprété ni traduit sans lui."
 
 Error subclass: SsaError [
+]
+
+"références d'un état de désoptimisation (cases, pile et receveur d'un cadre) :
+ - n >= 0 : la valeur SSA n ;
+ - -1 : la valeur que rend l'envoi de l'état (dernier élément de la pile du cadre le plus intérieur) ;
+ - nil : la case du même rang de l'activation (cases du premier cadre seulement) ;
+ - #(#aslot k) : la case k de l'activation (case partagée avec un bloc, lue au moment de la reprise) ;
+ - #(#closure méthodeDeBloc n) : fermeture recréée, de contexte englobant celui du cadre n (depuis 0) ;
+ - #(#object id classe refs) : objet remplacé par ses cases, recréé une fois par reprise (même id :
+   même objet), ses variables d'instance données par refs"
+Object subclass: SsaRef [
+  SsaRef class >> isValue: r [ ^r class == SmallInteger and: [r >= 0] ]
+  SsaRef class >> kindOf: r [ ^(r isKindOf: Array) ifTrue: [r at: 1] ifFalse: [nil] ]
+  "chaque valeur SSA désignée par r"
+  SsaRef class >> valuesIn: r do: aBlock [
+    (self isValue: r) ifTrue: [^aBlock value: r].
+    (self kindOf: r) == #object ifTrue: [(r at: 4) do: [:x | self valuesIn: x do: aBlock]]
+  ]
+  "r où chaque valeur SSA n devient aBlock value: n"
+  SsaRef class >> map: r with: aBlock [
+    (self isValue: r) ifTrue: [^aBlock value: r].
+    (self kindOf: r) == #object ifTrue: [^{#object. r at: 2. r at: 3. (r at: 4) collect: [:x | self map: x with: aBlock]}].
+    ^r
+  ]
+  "l'état d (liste de cadres) où chaque valeur SSA n devient aBlock value: n"
+  SsaRef class >> mapState: frames with: aBlock [
+    ^frames collect: [:f | | g |
+      g := f copy.
+      g at: 3 put: (self map: (f at: 3) with: aBlock).
+      g at: 4 put: ((f at: 4) collect: [:v | self map: v with: aBlock]).
+      g at: 5 put: ((f at: 5) collect: [:v | self map: v with: aBlock]).
+      g]
+  ]
+  SsaRef class >> valuesInState: frames do: aBlock [
+    frames do: [:f |
+      self valuesIn: (f at: 3) do: aBlock.
+      (f at: 4) do: [:v | self valuesIn: v do: aBlock].
+      (f at: 5) do: [:v | self valuesIn: v do: aBlock]]
+  ]
 ]
 
 Object subclass: SsaInstr [
@@ -66,7 +109,7 @@ Object subclass: SsaInstr [
   SsaInstr class >> valueOperands: op size: n [
     (#(5 40) includes: op) ifTrue: [^3 to: n - 1].
     op = 30 ifTrue: [^3 to: n].
-    (#(7 8 9 10 11 21 22 31 32 34) includes: op) ifTrue: [^#(1)].
+    (#(6 7 8 9 10 11 21 22 31 32 34) includes: op) ifTrue: [^#(1)].
     (#(13 14 15 16 17 18 20) includes: op) ifTrue: [^#(1 2)].
     op = 12 ifTrue: [^#(1 3)].
     (#(25 27 29) includes: op) ifTrue: [^#(2)].
@@ -78,7 +121,7 @@ Object subclass: SsaInstr [
     (#(5 40) includes: op) ifTrue: [^n].
     (#(7 13 14 15) includes: op) ifTrue: [^3].
     (#(8 21) includes: op) ifTrue: [^2].
-    op = 33 ifTrue: [^1].
+    (op = 33 or: [op = 35]) ifTrue: [^1].
     ^0
   ]
   valueOperands [ ^self class valueOperands: op size: args size ]
@@ -104,7 +147,7 @@ Object subclass: SsaBlock [
 ]
 
 Object subclass: SsaCode [
-  | method code literals deopts blocks types |
+  | method code literals deopts blocks types layout dependencies |
   SsaCode class >> version [ ^1 ]
   SsaCode class >> method: aMethod code: aByteArray literals: anArray deopts: deoptArray [
     ^self new setMethod: aMethod code: aByteArray literals: anArray deopts: deoptArray
@@ -113,6 +156,14 @@ Object subclass: SsaCode [
     method := aMethod. code := aByteArray. literals := anArray. deopts := deoptArray
   ]
   method [ ^method ]
+  "méthode dont l'IR a la disposition des cases et les blocs littéraux : la méthode d'origine, ou la
+   version optimisée qu'elle traduit (étape 1 : ses temporaires, ses blocs) ; les cadres des états
+   et la liaison restent ceux de la méthode d'origine"
+  layout [ ^layout ifNil: [method] ]
+  setLayout: aMethod [ layout := aMethod ]
+  "sélecteurs dont une redéfinition défait la version liée (ceux de la version de l'optimiseur)"
+  dependencies [ ^dependencies ifNil: [#()] ]
+  setDependencies: anArray [ dependencies := anArray ]
   code [ ^code ]
   literals [ ^literals ]
   deopts [ ^deopts ]
@@ -133,8 +184,8 @@ Object subclass: SsaCode [
   "les fermetures des blocs littéraux de la méthode sont créées par le tremplin (PUSH_BLOCK, contexte
    englobant : l'activation, qui a la disposition de la méthode d'origine) et rangées dans ses
    temporaires après la pile ; une par littéral : leur identité seule diffère de l'origine"
-  blockLiterals [ ^method literals select: [:l | (l isKindOf: CompiledMethod) and: [l selector isNil]] ]
-  firstBlockSlot [ ^method numArgs + method numTemps + (method instVarAt: 3) ]
+  blockLiterals [ ^self layout literals select: [:l | (l isKindOf: CompiledMethod) and: [l selector isNil]] ]
+  firstBlockSlot [ ^method numArgs + ((self layout numTemps + (self layout instVarAt: 3)) max: method numTemps + (method instVarAt: 3)) ]
   trampoline [
     | m bs code |
     bs := self blockLiterals.
@@ -143,7 +194,7 @@ Object subclass: SsaCode [
     code addAll: #(4 0 32 15 1 1 17).
     m := CompiledMethod basicNew.
     m instVarAt: 1 put: method numArgs.
-    m instVarAt: 2 put: method numTemps + (method instVarAt: 3) + bs size.
+    m instVarAt: 2 put: self firstBlockSlot + bs size - method numArgs.
     m instVarAt: 3 put: 4.
     m instVarAt: 4 put: (Array with: self with: #runIn:) , bs.
     m instVarAt: 5 put: (ByteArray withAll: code).
@@ -156,13 +207,13 @@ Object subclass: SsaCode [
     ^m
   ]
   "liée : les envois qui trouvent la méthode d'origine exécutent l'IR par l'interpréteur de référence"
-  link [ Optimizer mirror linkOptimized: self trampoline for: method dependencies: #() ]
+  link [ Optimizer mirror linkOptimized: self trampoline for: method dependencies: self dependencies ]
   unlink [ Optimizer mirror linkOptimized: nil for: method dependencies: #() ]
   "activation du tremplin : même résultat, mêmes erreurs que la méthode d'origine ; une
    désoptimisation reprend dans les cadres d'origine, à la place de cette activation"
   "méthode optimisée abaissée, liée à l'originale à la place de toute autre version"
   lowered [ ^SsaLowering lower: self ]
-  linkLowered [ ^Optimizer mirror linkOptimized: self lowered for: method dependencies: #() ]
+  linkLowered [ ^Optimizer mirror linkOptimized: self lowered for: method dependencies: self dependencies ]
   runIn: aContext [
     ^SsaInterpreter new run: self receiver: aContext receiver
       arguments: ((1 to: method numArgs) collect: [:k | aContext tempAt: k]) asArray context: aContext
@@ -197,10 +248,10 @@ Object subclass: SsaVerifier [
   SsaVerifier class >> on: aSsaCode [ ^self new setSsa: aSsaCode ]
   SsaVerifier class >> nameOf: op [
     | t |
-    t := #(1 'const' 2 'self' 3 'arg' 4 'intk' 5 'send' 7 'guardclass' 8 'guardint' 9 'unbox' 10 'box' 11 'field'
+    t := #(1 'const' 2 'self' 3 'arg' 4 'intk' 5 'send' 6 'isclass' 7 'guardclass' 8 'guardint' 9 'unbox' 10 'box' 11 'field'
       12 'setfield' 13 'iadd' 14 'isub' 15 'imul' 16 'ilt' 17 'ile' 18 'ieq' 20 'ident' 21 'tobool' 22 'boolobj'
       23 'loopcheck' 24 'loadslot' 25 'storeslot' 26 'loadivar' 27 'storeivar' 28 'loadglobal' 29 'storeglobal'
-      30 'jump' 31 'branch' 32 'return' 33 'deopt' 34 'returnhome' 40 'supersend' 41 'makeblock' 43 'loadouter'
+      30 'jump' 31 'branch' 32 'return' 33 'deopt' 34 'returnhome' 35 'deoptuncommon' 40 'supersend' 41 'makeblock' 43 'loadouter'
       44 'storeouter').
     1 to: t size by: 2 do: [:k | (t at: k) = op ifTrue: [^t at: k + 1]].
     ^'?'
@@ -271,11 +322,11 @@ Object subclass: SsaVerifier [
   outerAccesses [
     outers isNil ifTrue: [
       outers := Set new.
-      (StBytecodeReader on: ssa method) instructions do: [:i |
+      (StBytecodeReader on: ssa layout) instructions do: [:i |
         ((i at: 2) = 8 or: [(i at: 2) = 12]) ifTrue: [outers add: ((i at: 2) * 65536) + ((i at: 3) * 256) + (i at: 4)]]].
     ^outers
   ]
-  slotCount [ ^ssa method numArgs + ssa method numTemps ]
+  slotCount [ ^ssa layout numArgs + ssa layout numTemps ]
   ivarCount [ ^ssa method methodClass allInstVarNames size ]
   dpt [ | d | d := self u16. d >= deopts size ifTrue: [^self fail: 'état de désoptimisation hors de la table']. ^d ]
   "une instruction ; ses opérandes valeurs sont lus ici, leur type et leur dominance vérifiés plus tard"
@@ -295,6 +346,7 @@ Object subclass: SsaVerifier [
       args add: l; add: n.
       n + 1 timesRepeat: [args add: self u16].
       args add: self dpt. result := 0].
+    op = 6 ifTrue: [| v l | v := self u16. l := self lit. ((literals at: l + 1) isKindOf: Behavior) ifFalse: [^self fail: 'test d''une classe qui n''en est pas une']. args add: v; add: l. result := 2].
     op = 7 ifTrue: [| v l | v := self u16. l := self lit. ((literals at: l + 1) isKindOf: Behavior) ifFalse: [^self fail: 'garde d''une classe qui n''en est pas une']. args add: v; add: l; add: self dpt].
     op = 8 ifTrue: [args add: self u16; add: self dpt].
     op = 9 ifTrue: [args add: self u16. result := 1].
@@ -317,7 +369,7 @@ Object subclass: SsaVerifier [
       args add: l; add: n.
       n + 1 timesRepeat: [args add: self u16].
       args add: self dpt. result := 0].
-    op = 41 ifTrue: [| l | l := self lit. ((ssa method literals includes: (literals at: l + 1)) and: [(literals at: l + 1) isKindOf: CompiledMethod]) ifFalse: [^self fail: 'bloc qui n''est pas un littéral de la méthode']. args add: l. result := 0].
+    op = 41 ifTrue: [| l | l := self lit. ((ssa layout literals includes: (literals at: l + 1)) and: [(literals at: l + 1) isKindOf: CompiledMethod]) ifFalse: [^self fail: 'bloc qui n''est pas un littéral de la méthode']. args add: l. result := 0].
     (op = 43 or: [op = 44]) ifTrue: [| p i |
       p := self u8. i := self u8.
       (self outerAccesses includes: ((op = 43 ifTrue: [8] ifFalse: [12]) * 65536) + (p * 256) + i) ifFalse: [^self fail: 'accès à un contexte englobant que la méthode ne fait pas'].
@@ -327,8 +379,8 @@ Object subclass: SsaVerifier [
     op = 30 ifTrue: [| n | args add: self u16. n := self u8. args add: n. n timesRepeat: [args add: self u16]].
     op = 31 ifTrue: [args add: self u16; add: self u16; add: self u16].
     op = 32 ifTrue: [args add: self u16].
-    op = 33 ifTrue: [args add: self dpt].
-    ((#(1 2 3 4 5 7 8 9 10 11 12 13 14 15 16 17 18 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 40 41 43 44) includes: op)) ifFalse: [^self fail: 'opcode inconnu'].
+    (op = 33 or: [op = 35]) ifTrue: [args add: self dpt].
+    ((#(1 2 3 4 5 6 35 7 8 9 10 11 12 13 14 15 16 17 18 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 40 41 43 44) includes: op)) ifFalse: [^self fail: 'opcode inconnu'].
     result notNil ifTrue: [
       next >= nv ifTrue: [^self fail: 'plus de valeurs que déclaré'].
       types at: next + 1 put: result. defBlock at: next + 1 put: k. defPos at: next + 1 put: j.
@@ -410,6 +462,21 @@ Object subclass: SsaVerifier [
     ^(guards at: v + 1) anySatisfy: [:g |
       (aTest value: (g at: 1)) and: [(g at: 2) = k ifTrue: [(g at: 3) < j] ifFalse: [self block: (g at: 2) dominates: k]]]
   ]
+  "garde d'arête : un BRANCH sur ISCLASS v l garde v dans son bloc vrai, s'il n'a pas d'autre
+   prédécesseur (position 0 : avant sa première instruction)"
+  noteEdgeGuards [
+    | preds |
+    preds := Array new: blocks size withAll: 0.
+    blocks do: [:b | b successors do: [:x | preds at: x + 1 put: (preds at: x + 1) + 1]].
+    blocks do: [:b | | t c i |
+      t := b terminator.
+      (t op = 31 and: [(c := t args at: 1) isInteger and: [c >= 0 and: [c < types size and: [(defPos at: c + 1) > 0]]]]) ifTrue: [
+        i := (blocks at: (defBlock at: c + 1)) instrs at: (defPos at: c + 1).
+        (i op = 6 and: [(preds at: (t args at: 2) + 1) = 1]) ifTrue: [| v |
+          v := i args at: 1.
+          (guards at: v + 1) isNil ifTrue: [guards at: v + 1 put: OrderedCollection new].
+          (guards at: v + 1) add: (Array with: (literals at: (i args at: 2) + 1) with: (t args at: 2) + 1 with: 0)]]]
+  ]
   checkUses [
     "gardes notées d'abord (une garde domine une utilisation d'un autre bloc)"
     blocks doWithIndex: [:b :k | b instrs doWithIndex: [:i :j | | v |
@@ -418,6 +485,7 @@ Object subclass: SsaVerifier [
         (v isInteger and: [v >= 0 and: [v < types size]]) ifFalse: [^self fail: 'garde d''une valeur inexistante'].
         (guards at: v + 1) isNil ifTrue: [guards at: v + 1 put: OrderedCollection new].
         (guards at: v + 1) add: (Array with: (i op = 7 ifTrue: [literals at: (i args at: 2) + 1] ifFalse: [#int]) with: k with: j)]]].
+    self noteEdgeGuards.
     blocks doWithIndex: [:b :k | (readers includes: k) ifTrue: [
       b instrs doWithIndex: [:i :j | self check: i block: k pos: j]]]
   ]
@@ -439,6 +507,7 @@ Object subclass: SsaVerifier [
       op = 12 ifTrue: [self use: (a at: 3) type: 0 at: k pos: j]].
     (op between: 13 and: 18) ifTrue: [self use: (a at: 1) type: 1 at: k pos: j. self use: (a at: 2) type: 1 at: k pos: j].
     op = 20 ifTrue: [self use: (a at: 1) type: 0 at: k pos: j. self use: (a at: 2) type: 0 at: k pos: j].
+    op = 6 ifTrue: [self use: (a at: 1) type: 0 at: k pos: j].
     op = 21 ifTrue: [self use: (a at: 1) type: 0 at: k pos: j].
     op = 22 ifTrue: [self use: (a at: 1) type: 2 at: k pos: j].
     op = 30 ifTrue: [| t |
@@ -460,17 +529,40 @@ Object subclass: SsaVerifier [
     op = 40 ifTrue: [3 to: a size - 1 do: [:x | self use: (a at: x) type: 0 at: k pos: j]].
     op = 44 ifTrue: [self use: (a at: 3) type: 0 at: k pos: j].
     "chaque état de désoptimisation : ses valeurs définies au point où il sert"
-    (#(5 7 8 13 14 15 21 33 40) includes: op) ifTrue: [self checkDeopt: a last at: k pos: j inSend: (op = 5 or: [op = 40])]
+    (#(5 7 8 13 14 15 21 33 35 40) includes: op) ifTrue: [self checkDeopt: a last at: k pos: j inSend: (op = 5 or: [op = 40])]
   ]
   checkDeopt: d at: k pos: j inSend: aBoolean [
     | fs |
     fs := deopts at: d + 1.
     fs doWithIndex: [:f :n | | stk |
-      self value: (f at: 3) at: k pos: j.
-      (f at: 4) do: [:v | v isNil ifFalse: [self value: v at: k pos: j]].
+      self ref: (f at: 3) at: k pos: j frames: fs.
+      (f at: 4) do: [:v | (v isNil and: [n = 1]) ifFalse: [self ref: v at: k pos: j frames: fs]].
       stk := f at: 5.
       stk doWithIndex: [:v :x |
-        (v = -1 and: [aBoolean and: [n = fs size and: [x = stk size]]]) ifFalse: [self value: v at: k pos: j]]]
+        (v = -1 and: [aBoolean and: [n = fs size and: [x = stk size]]]) ifFalse: [self ref: v at: k pos: j frames: fs]]]
+  ]
+  "une référence d'état (SsaRef) : valeurs définies au point, cases dans l'activation, fermetures d'un bloc
+   de contexte englobant connu, objets de classe connue et autant de variables que la classe"
+  ref: r at: k pos: j frames: fs [
+    | kind |
+    (SsaRef isValue: r) ifTrue: [^self value: r at: k pos: j].
+    kind := SsaRef kindOf: r.
+    kind == #aslot ifTrue: [
+      (r size = 2 and: [(r at: 2) class == SmallInteger and: [(r at: 2) between: 0 and: self slotCount - 1]])
+        ifFalse: [^self fail: 'état : case hors de l''activation'].
+      ^self].
+    kind == #closure ifTrue: [
+      (r size = 3 and: [((r at: 2) isKindOf: CompiledMethod) and: [(r at: 2) selector isNil
+        and: [(r at: 3) class == SmallInteger and: [(r at: 3) between: 0 and: fs size - 1]]]])
+        ifFalse: [^self fail: 'état : fermeture mal formée'].
+      ^self].
+    kind == #object ifTrue: [
+      (r size = 4 and: [(r at: 2) class == SmallInteger and: [((r at: 3) isKindOf: Behavior) and: [(r at: 4) isKindOf: Array]]])
+        ifFalse: [^self fail: 'état : objet mal formé'].
+      (r at: 4) size = (r at: 3) allInstVarNames size ifFalse: [^self fail: 'état : objet, nombre de variables'].
+      (r at: 4) do: [:x | self ref: x at: k pos: j frames: fs].
+      ^self].
+    ^self fail: 'état : référence inconnue'
   ]
   value: v at: k pos: j [
     self use: v type: nil at: k pos: j.
@@ -481,18 +573,22 @@ Object subclass: SsaVerifier [
   checkDeopts [
     deopts do: [:e |
       ((e isKindOf: Array) and: [e notEmpty]) ifFalse: [^self fail: 'état de désoptimisation vide'].
-      e do: [:f | | m r d |
-        ((f isKindOf: Array) and: [f size = 5]) ifFalse: [^self fail: 'cadre de désoptimisation mal formé'].
+      e doWithIndex: [:f :n | | m r d |
+        ((f isKindOf: Array) and: [f size = 5 or: [f size = 6]]) ifFalse: [^self fail: 'cadre de désoptimisation mal formé'].
         m := f at: 1.
         (m isKindOf: CompiledMethod) ifFalse: [^self fail: 'cadre sans méthode'].
-        ((f at: 2) class == SmallInteger and: [(f at: 3) class == SmallInteger]) ifFalse: [^self fail: 'cadre : pc ou receveur'].
+        (f at: 2) class == SmallInteger ifFalse: [^self fail: 'cadre : pc'].
         (((f at: 4) isKindOf: Array) and: [(f at: 5) isKindOf: Array]) ifFalse: [^self fail: 'cadre : cases ou pile'].
         (f at: 4) size = (m numArgs + m numTemps) ifFalse: [^self fail: 'cadre : nombre de cases'].
-        ((f at: 4) , (f at: 5) allSatisfy: [:v | v isNil or: [v class == SmallInteger]]) ifFalse: [^self fail: 'cadre : valeurs'].
+        "cadre d'un bloc : l'indice de son cadre englobant, plus extérieur"
+        (f size = 6 and: [(f at: 6) notNil]) ifTrue: [
+          ((f at: 6) class == SmallInteger and: [(f at: 6) between: 0 and: n - 2]) ifFalse: [^self fail: 'cadre : englobant']].
         bcReaders isNil ifTrue: [bcReaders := IdentityDictionary new].
         r := bcReaders at: m ifAbsentPut: [StBytecodeReader on: m].
         (r instructionAt: (f at: 2)) isNil ifTrue: [^self fail: 'cadre : pc qui n''est pas une instruction'].
         d := r depthAt: (f at: 2).
+        "un cadre extérieur est arrêté dans l'envoi vers le suivant (pc après l'envoi) : sans sa valeur"
+        n < e size ifTrue: [d := d - 1].
         d = (f at: 5) size ifFalse: [^self fail: 'cadre : profondeur de pile']]]
   ]
 ]
@@ -529,6 +625,7 @@ Object subclass: SsaInterpreter [
       r := (self v: (a at: 3)) perform: (ssa literals at: (a at: 1) + 1)
         withArguments: ((4 to: a size - 1) collect: [:n | self v: (a at: n)]) asArray.
       ^self set: i to: r].
+    op = 6 ifTrue: [^self set: i to: (self v: (a at: 1)) class == (ssa literals at: (a at: 2) + 1)].
     op = 7 ifTrue: [(self v: (a at: 1)) class == (ssa literals at: (a at: 2) + 1) ifFalse: [self deopt: (a at: 3)]. ^nil].
     op = 8 ifTrue: [(self v: (a at: 1)) class == SmallInteger ifFalse: [self deopt: (a at: 2)]. ^nil].
     (op = 9 or: [op = 10]) ifTrue: [^self set: i to: (self v: (a at: 1))].
@@ -573,17 +670,37 @@ Object subclass: SsaInterpreter [
     op = 31 ifTrue: [^Array with: #jump with: ((self v: (a at: 1)) ifTrue: [a at: 2] ifFalse: [a at: 3])].
     op = 32 ifTrue: [^Array with: #return with: (self v: (a at: 1))].
     op = 33 ifTrue: [^self deopt: (a at: 1)].
+    "(la version est déliée, puis l'activation reprend l'originale)"
+    op = 35 ifTrue: [ssa unlink. ^self deopt: (a at: 1)].
     ^SsaError new signal: 'opcode inconnu'
   ]
   "les cadres d'origine remplacent l'activation de valueWithReceiver:arguments: ; ne revient pas"
   deopt: d [
-    | frames |
-    frames := (ssa deopts at: d + 1) collect: [:f |
-      {f at: 1. f at: 2. self v: (f at: 3).
-       ((1 to: (f at: 4) size) collect: [:k | | n | n := (f at: 4) at: k. n isNil ifTrue: [context tempAt: k] ifFalse: [self v: n]]) asArray.
-       (f at: 5) collect: [:n | self v: n]}].
+    | frames memo |
+    memo := Dictionary new.
+    frames := (ssa deopts at: d + 1) collect: [:f | | r |
+      r := {f at: 1. f at: 2. self ref: (f at: 3) memo: memo.
+       ((1 to: (f at: 4) size) collect: [:k | | n | n := (f at: 4) at: k. n isNil ifTrue: [context tempAt: k] ifFalse: [self ref: n memo: memo]]) asArray.
+       (f at: 5) collect: [:n | self ref: n memo: memo]}.
+      (f size = 6 and: [(f at: 6) notNil]) ifTrue: [r := r , (Array with: (f at: 6))].
+      r].
     Optimizer mirror deoptimize: context above: nil frames: frames.
     ^SsaError new signal: 'la désoptimisation n''a pas repris'
+  ]
+  "valeur d'une référence d'état (SsaRef) pour la primitive"
+  ref: r memo: memo [
+    | kind |
+    (SsaRef isValue: r) ifTrue: [^self v: r].
+    kind := SsaRef kindOf: r.
+    kind == #aslot ifTrue: [^context tempAt: (r at: 2) + 1].
+    kind == #closure ifTrue: [^DeoptClosure method: (r at: 2) outer: (r at: 3)].
+    kind == #object ifTrue: [
+      ^memo at: (r at: 2) ifAbsent: [| o |
+        o := (r at: 3) basicNew.
+        memo at: (r at: 2) put: o.
+        (r at: 4) doWithIndex: [:x :k | o instVarAt: k put: (self ref: x memo: memo)].
+        o]].
+    ^SsaError new signal: 'référence d''état inconnue'
   ]
 ]
 
@@ -593,21 +710,38 @@ Object subclass: SsaInterpreter [
  de désoptimisation pendant l'envoi, chaque saut conditionnel teste un booléen (sinon désoptimisation
  au saut : le mustBeBoolean de l'origine). Refus (SsaError) : bytecodes optimisés, thisContext"
 Object subclass: SsaTranslator [
-  | method reader builder recv captured leaders irBlocks nslots |
+  | method reader builder recv captured leaders irBlocks nslots map origin |
   SsaTranslator class >> translate: aMethod [ ^self new setMethod: aMethod; translate ]
+  "l'IR de la version que l'optimiseur produirait pour aMethod (étape 1), avec ses dépendances ; nil :
+   l'optimiseur n'en fait pas"
+  SsaTranslator class >> translateVersionOf: aMethod [
+    | o v ssa |
+    o := Optimizer new.
+    v := o build: aMethod.
+    v isNil ifTrue: [^nil].
+    ssa := self translate: v.
+    ssa setDependencies: o dependencies.
+    ^ssa
+  ]
   setMethod: aMethod [ method := aMethod ]
   fail: aString [ ^SsaError new signal: 'traduction refusée : ' , aString ]
   translate [
     | entry first |
     (method isKindOf: CompiledMethod) ifFalse: [^self fail: 'pas une méthode'].
     reader := StBytecodeReader on: method.
+    "une version optimisée (carte de désoptimisation) : ses états viennent de ses points, ses cadres
+     sont ceux de la méthode d'origine, à laquelle l'IR se lie"
+    map := Deoptimizer mapOf: method.
+    origin := map isNil ifTrue: [method] ifFalse: [map scopes isEmpty ifTrue: [nil] ifFalse: [map scopes first first]].
+    (origin isKindOf: CompiledMethod) ifFalse: [^self fail: 'version sans méthode d''origine'].
     reader instructions do: [:i |
-      ((i at: 2) between: 29 and: 33) ifTrue: [^self fail: 'bytecode optimisé'].
+      (map isNil and: [(i at: 2) between: 29 and: 33]) ifTrue: [^self fail: 'bytecode optimisé'].
       ((i at: 2) = 15 and: [(method literals at: (i at: 3) + 1) == #primContext]) ifTrue: [^self fail: 'thisContext']].
     nslots := method numArgs + method numTemps.
     self computeCaptured.
     self computeLeaders.
-    builder := SsaBuilder for: method.
+    builder := SsaBuilder for: origin.
+    map notNil ifTrue: [builder layout: method].
     "bloc 0 : prologue (receveur, arguments, temporaires à nil), puis le bloc du pc 0"
     recv := builder receiver.
     irBlocks := Dictionary new.
@@ -660,6 +794,73 @@ Object subclass: SsaTranslator [
       ((1 to: nslots) collect: [:k | (captured includes: k - 1) ifTrue: [nil] ifFalse: [slots at: k]]) asArray.
       stack asArray}
   ]
+  "--- versions optimisées : états d'après les points de la carte (DeoptPoint, DeoptFrame)"
+  "état de l'IR d'un point : sources lues dans les cases et la pile de la version ; inSend : la case de
+   pile au-dessus de stack est la valeur que rend l'envoi (-1)"
+  stateOf: aPoint slots: slots stack: stack inSend: aBoolean [
+    aPoint isNil ifTrue: [^self fail: 'point de désoptimisation absent'].
+    ^builder deoptFrames: (aPoint frames collect: [:f | | m r ss st |
+      m := f method.
+      ss := f slots == #identity
+        ifTrue: [(0 to: m numArgs + m numTemps - 1) collect: [:k | self ref: (Array with: #slot with: k) slots: slots stack: stack inSend: aBoolean]]
+        ifFalse: [f slots collect: [:x | self ref: x slots: slots stack: stack inSend: aBoolean]].
+      st := f stack isInteger
+        ifTrue: [(0 to: f stack - 1) collect: [:k | self ref: (Array with: #stack with: k) slots: slots stack: stack inSend: aBoolean]]
+        ifFalse: [f stack collect: [:x | self ref: x slots: slots stack: stack inSend: aBoolean]].
+      r := {m. f pc. self ref: f receiver slots: slots stack: stack inSend: aBoolean. ss asArray. st asArray}.
+      f outer isNil ifTrue: [r] ifFalse: [r , (Array with: f outer)]]) asArray
+  ]
+  ref: src slots: slots stack: stack inSend: aBoolean [
+    | kind k |
+    src == #self ifTrue: [^recv].
+    kind := src at: 1.
+    kind == #const ifTrue: [^builder const: (src at: 2)].
+    kind == #slot ifTrue: [
+      k := src at: 2.
+      (k between: 0 and: nslots - 1) ifFalse: [^self fail: 'source hors des cases'].
+      ^(captured includes: k) ifTrue: [Array with: #aslot with: k] ifFalse: [slots at: k + 1]].
+    kind == #stack ifTrue: [
+      k := src at: 2.
+      k < stack size ifTrue: [^stack at: k + 1].
+      (aBoolean and: [k = stack size]) ifTrue: [^-1].
+      ^self fail: 'source hors de la pile'].
+    kind == #closure ifTrue: [^src].
+    kind == #object ifTrue: [^{#object. src at: 2. src at: 3. ((src at: 4) collect: [:x | self ref: x slots: slots stack: stack inSend: aBoolean]) asArray}].
+    ^self fail: 'source inconnue'
+  ]
+  "valeur de la case k de la version"
+  slot: k in: slots [ ^(captured includes: k) ifTrue: [builder slot: k] ifFalse: [slots at: k + 1] ]
+  "PUSH_CONTEXT : la désoptimisation qui suit (PUSH_LIT point, SEND #deoptimize: ; SEND #deoptimize ;
+   SEND #deoptimizeUncommon : point de la carte après l'envoi)"
+  deoptAt: pc slots: slots stack: stack [
+    | i sel j |
+    i := reader instructionAt: pc + 1.
+    ((i at: 2) = 4 and: [(method literals at: (i at: 3) + 1) class == DeoptPoint]) ifTrue: [
+      j := reader instructionAt: pc + 3.
+      ((j at: 2) = 15 and: [(method literals at: (j at: 3) + 1) == #deoptimize:]) ifFalse: [^self fail: 'PUSH_CONTEXT'].
+      ^builder deopt: (self stateOf: (method literals at: (i at: 3) + 1) slots: slots stack: stack inSend: false)].
+    (i at: 2) = 15 ifFalse: [^self fail: 'PUSH_CONTEXT'].
+    sel := method literals at: (i at: 3) + 1.
+    sel == #deoptimize ifTrue: [^builder deopt: (self stateOf: (map pointAt: pc + 4) slots: slots stack: stack inSend: false)].
+    sel == #deoptimizeUncommon ifTrue: [^builder deoptUncommon: (self stateOf: (map pointAt: pc + 4) slots: slots stack: stack inSend: false)].
+    ^self fail: 'PUSH_CONTEXT'
+  ]
+  "état d'un saut conditionnel : le point de la carte au pc (suite d'un envoi), sinon (lecture de la
+   validité) celui de la désoptimisation qui suit"
+  condStateAt: pc next: next slots: slots stack: stack [
+    | p i |
+    map isNil ifTrue: [^builder deoptFrames: (Array with: (self frameAt: pc slots: slots stack: stack))].
+    p := map pointAt: pc.
+    p notNil ifTrue: [^self stateOf: p slots: slots stack: stack inSend: false].
+    i := reader instructionAt: next.
+    (i notNil and: [(i at: 2) = 32]) ifFalse: [^self fail: 'saut conditionnel sans point (pc ' , pc printString , ')'].
+    i := reader instructionAt: next + 1.
+    ((i at: 2) = 4 and: [(method literals at: (i at: 3) + 1) class == DeoptPoint]) ifTrue: [
+      ^self stateOf: (method literals at: (i at: 3) + 1) slots: slots stack: (stack copyFrom: 1 to: stack size - 1) inSend: false].
+    ((i at: 2) = 15 and: [#(#deoptimize #deoptimizeUncommon) includes: (method literals at: (i at: 3) + 1)]) ifTrue: [
+      ^self stateOf: (map pointAt: next + 4) slots: slots stack: (stack copyFrom: 1 to: stack size - 1) inSend: false].
+    ^self fail: 'saut conditionnel sans point (pc ' , pc printString , ')'
+  ]
   translateBlockAt: start [
     | b ps slots stack pc |
     b := irBlocks at: start.
@@ -680,7 +881,7 @@ Object subclass: SsaTranslator [
       op = 2 ifTrue: [stack add: (builder const: true)].
       op = 3 ifTrue: [stack add: (builder const: false)].
       op = 4 ifTrue: [stack add: (builder const: (method literals at: x + 1))].
-      op = 5 ifTrue: [stack add: ((captured includes: x) ifTrue: [builder slot: x] ifFalse: [slots at: x + 1])].
+      op = 5 ifTrue: [stack add: (self slot: x in: slots)].
       op = 6 ifTrue: [stack add: (builder ivar: x)].
       op = 7 ifTrue: [stack add: (builder global: (method literals at: x + 1))].
       op = 8 ifTrue: [stack add: (builder outer: x at: y)].
@@ -690,13 +891,27 @@ Object subclass: SsaTranslator [
       op = 12 ifTrue: [builder outer: x at: y put: stack last].
       op = 13 ifTrue: [stack removeLast].
       op = 14 ifTrue: [stack add: stack last].
-      ((op = 15 or: [op = 16]) or: [op = 26 or: [op = 28]]) ifTrue: [| n sel args r d |
+      "== d'une version (scellé, sans point) : IDENT, et s'il est suivi d'un saut le booléen brut"
+      (map notNil and: [(op = 26 or: [op = 33]) and: [(method literals at: x + 1) == #==]]) ifTrue: [| c j t f yes no w |
+        w := stack removeLast.
+        c := builder ident: stack removeLast with: w.
+        j := reader instructionAt: next.
+        ((j at: 2) = 21 or: [(j at: 2) = 22]) & (leaders includes: next) not ifFalse: [stack add: (builder boolObj: c)] ifTrue: [
+          t := builder block: #(). f := builder block: #().
+          builder branch: c to: t else: f.
+          yes := (j at: 2) = 22 ifTrue: [j at: 3] ifFalse: [next + 3]. no := (j at: 2) = 22 ifTrue: [next + 3] ifFalse: [j at: 3].
+          builder at: t. self jumpTo: yes slots: slots stack: stack from: pc.
+          builder at: f. ^self jumpTo: no slots: slots stack: stack from: pc].
+        op := -1].
+      ((op = 15 or: [op = 16]) or: [op = 26 or: [op = 28 or: [op = 33]]]) ifTrue: [| n sel args r d |
         sel := method literals at: x + 1.
-        n := op = 26 ifTrue: [1] ifFalse: [y].
+        n := (op = 26 or: [op = 33]) ifTrue: [1] ifFalse: [y].
         args := (stack copyFrom: stack size - n + 1 to: stack size) asArray.
         n timesRepeat: [stack removeLast].
         r := stack removeLast.
-        d := builder deoptFrames: (Array with: (self frameAt: next slots: slots stack: (stack asArray , #(-1)))).
+        d := map isNil
+          ifTrue: [builder deoptFrames: (Array with: (self frameAt: next slots: slots stack: (stack asArray , #(-1))))]
+          ifFalse: [self stateOf: (map pointAt: next) slots: slots stack: stack inSend: true].
         v := op = 16
           ifTrue: [builder superSend: sel to: r with: args deopt: d]
           ifFalse: [builder send: sel to: r with: args deopt: d].
@@ -707,7 +922,7 @@ Object subclass: SsaTranslator [
       op = 27 ifTrue: [^builder returnHome: stack last].
       op = 20 ifTrue: [^self jumpTo: x slots: slots stack: stack from: pc].
       (op = 21 or: [op = 22]) ifTrue: [| c d t f yes no |
-        d := builder deoptFrames: (Array with: (self frameAt: pc slots: slots stack: stack)).
+        d := self condStateAt: pc next: next slots: slots stack: stack.
         c := builder toBool: stack last deopt: d.
         stack removeLast.
         t := builder block: #(). f := builder block: #().
@@ -717,6 +932,22 @@ Object subclass: SsaTranslator [
         builder at: t. self jumpTo: yes slots: slots stack: stack from: pc.
         builder at: f. ^self jumpTo: no slots: slots stack: stack from: pc].
       op = 23 ifTrue: [stack add: (builder makeBlock: (method literals at: x + 1))].
+      "bytecodes des versions optimisées"
+      op = 29 ifTrue: [| c j t f yes no |
+        c := builder isClass: stack last class: (method literals at: x + 1).
+        j := reader instructionAt: next.
+        (j notNil and: [((j at: 2) = 21 or: [(j at: 2) = 22]) and: [(leaders includes: next) not]])
+          ifTrue: [
+            "TEST_CLASS puis saut : le booléen brut, la valeur reste sur la pile"
+            t := builder block: #(). f := builder block: #().
+            builder branch: c to: t else: f.
+            yes := (j at: 2) = 22 ifTrue: [j at: 3] ifFalse: [next + 3]. no := (j at: 2) = 22 ifTrue: [next + 3] ifFalse: [j at: 3].
+            builder at: t. self jumpTo: yes slots: slots stack: stack from: pc.
+            builder at: f. ^self jumpTo: no slots: slots stack: stack from: pc]
+          ifFalse: [stack add: (builder boolObj: c)]].
+      op = 30 ifTrue: [stack add: (builder field: y of: (self slot: x in: slots))].
+      op = 31 ifTrue: [builder field: y of: (self slot: x in: slots) put: stack last].
+      op = 32 ifTrue: [^self deoptAt: pc slots: slots stack: stack].
       pc := next.
       (leaders includes: pc) ifTrue: [^self jumpTo: pc slots: slots stack: stack from: pc - 1]]
   ]
@@ -747,7 +978,7 @@ Object subclass: SsaLowering [
     method := ssa method.
     method selector isNil ifTrue: [^self fail: 'méthode de bloc'].
     blocks := ssa blocks.
-    nslots := method numArgs + method numTemps.
+    nslots := ssa layout numArgs + ssa layout numTemps.
     self noteDefs.
     self allocate.
     self emitAll.
@@ -769,7 +1000,7 @@ Object subclass: SsaLowering [
       is := b instrs.
       1 to: is size - 1 do: [:k | | t br |
         t := is at: k. br := is at: k + 1.
-        (t op = 21 and: [br op = 31 and: [(br args at: 1) = t value and: [(uses at: t value + 1) = 1]]])
+        ((t op = 21 or: [t op = 6]) and: [br op = 31 and: [(br args at: 1) = t value and: [(uses at: t value + 1) = 1]]])
           ifTrue: [fused add: t value]]].
     self noteStacked.
     self noteHints
@@ -790,7 +1021,7 @@ Object subclass: SsaLowering [
           [j <= is size and: [self emitsNothing: (is at: j)]] whileTrue: [j := j + 1].
           (j <= is size and: [(self firstPushOf: (is at: j)) = v]) ifTrue: [stacked add: v]]]]
   ]
-  emitsNothing: i [ ^(#(1 2 3 4 9 10 22 23) includes: i op) or: [i op = 21 and: [fused includes: i value]] ]
+  emitsNothing: i [ ^(#(1 2 3 4 9 10 22 23) includes: i op) or: [(i op = 21 or: [i op = 6]) and: [fused includes: i value]] ]
   "valeur (de base) que l'instruction pousse en premier, ou nil"
   firstPushOf: i [
     | a op c |
@@ -801,6 +1032,7 @@ Object subclass: SsaLowering [
     op = 31 ifTrue: [
       c := defs at: (a at: 1) + 1.
       ^((c isKindOf: SsaInstr) and: [fused includes: c value]) ifTrue: [self rep: (c args at: 1)] ifFalse: [self rep: (a at: 1)]].
+    op = 6 ifTrue: [^self rep: (a at: 1)].
     ^nil
   ]
   "case préférée d'un paramètre : celles des valeurs que les sauts lui passent (copie évitée)"
@@ -834,10 +1066,7 @@ Object subclass: SsaLowering [
     | d |
     i valueOperands do: [:k | aBlock value: (i args at: k)].
     d := i deoptOperand.
-    d > 0 ifTrue: [(ssa deopts at: (i args at: d) + 1) do: [:f |
-      aBlock value: (f at: 3).
-      (f at: 4) do: [:v | v notNil ifTrue: [aBlock value: v]].
-      (f at: 5) do: [:v | v = -1 ifFalse: [aBlock value: v]]]]
+    d > 0 ifTrue: [SsaRef valuesInState: (ssa deopts at: (i args at: d) + 1) do: aBlock]
   ]
   "--- cases : vivacité par blocs, intervalles en enveloppe sur l'ordre des blocs, balayage linéaire"
   allocate [
@@ -882,7 +1111,7 @@ Object subclass: SsaLowering [
     regOf := Array new: defs size.
     nregs := 0.
     order := ((1 to: defs size) select: [:k | (lo at: k) notNil and: [(hi at: k) > (lo at: k)
-      and: [(self rep: k - 1) = (k - 1) and: [(self isRemat: k - 1) not and: [(stacked includes: k - 1) not]]]]])
+      and: [(self rep: k - 1) = (k - 1) and: [(self isRemat: k - 1) not and: [(stacked includes: k - 1) not and: [(fused includes: k - 1) not]]]]]])
       asSortedCollection: [:a :b | (lo at: a) < (lo at: b) or: [(lo at: a) = (lo at: b) and: [a <= b]]].
     active := OrderedCollection new.
     free := OrderedCollection new.
@@ -977,11 +1206,22 @@ Object subclass: SsaLowering [
   "point de désoptimisation de l'état d ; -1 (valeur rendue par l'envoi) : premier élément de pile"
   point: d [
     ^DeoptPoint frames: ((ssa deopts at: d + 1) collect: [:f |
-      DeoptFrame method: (f at: 1) pc: (f at: 2) receiver: (self source: (f at: 3))
+      DeoptFrame method: (f at: 1) pc: (f at: 2) receiver: (self refSource: (f at: 3))
         slots: ((1 to: (f at: 4) size) collect: [:k | | v |
           v := (f at: 4) at: k.
-          v isNil ifTrue: [Array with: #slot with: k - 1] ifFalse: [self source: v]])
-        stack: ((f at: 5) collect: [:v | v = -1 ifTrue: [#(#stack 0)] ifFalse: [self source: v]])])
+          v isNil ifTrue: [Array with: #slot with: k - 1] ifFalse: [self refSource: v]])
+        stack: ((f at: 5) collect: [:v | v = -1 ifTrue: [#(#stack 0)] ifFalse: [self refSource: v]])
+        outer: (f size = 6 ifTrue: [f at: 6] ifFalse: [nil])])
+  ]
+  "source de DeoptFrame d'une référence d'état"
+  refSource: r [
+    | kind |
+    (SsaRef isValue: r) ifTrue: [^self source: r].
+    kind := SsaRef kindOf: r.
+    kind == #aslot ifTrue: [^Array with: #slot with: (r at: 2)].
+    kind == #closure ifTrue: [^r].
+    kind == #object ifTrue: [^{#object. r at: 2. r at: 3. (r at: 4) collect: [:x | self refSource: x]}].
+    ^self fail: 'référence d''état'
   ]
   deopt: d [
     self op: 32.
@@ -1062,6 +1302,21 @@ Object subclass: SsaLowering [
       ^self result: i].
     op = 7 ifTrue: [^self guard: (a at: 1) class: (ssa literals at: (a at: 2) + 1) deopt: (a at: 3)].
     op = 8 ifTrue: [^self guard: (a at: 1) class: SmallInteger deopt: (a at: 2)].
+    op = 6 ifTrue: [| yes end |
+      (fused includes: i value) ifTrue: [^self].
+      self push: (a at: 1). self op: 29 x: (self lit: (ssa literals at: (a at: 2) + 1)).
+      code add: 22. yes := code size. code add: 0; add: 0.
+      self op: 13. self op: 3.
+      code add: 20. end := code size. code add: 0; add: 0.
+      self patch: yes to: code size.
+      self op: 13. self op: 2.
+      self patch: end to: code size.
+      ^self result: i].
+    op = 35 ifTrue: [
+      self op: 32.
+      self op: 15 x: (self lit: #deoptimizeUncommon) y: 0.
+      map at: code size put: (self point: (a at: 1)).
+      ^self op: 17].
     op = 21 ifTrue: [| skip skip2 |
       (fused includes: i value) ifTrue: [^self].
       self push: (a at: 1). self op: 29 x: (self lit: True).
@@ -1101,6 +1356,17 @@ Object subclass: SsaLowering [
     op = 30 ifTrue: [^self jump: a next: k].
     op = 31 ifTrue: [| c |
       c := defs at: (a at: 1) + 1.
+      "test de classe fusionné : TEST_CLASS laisse la valeur, retirée sur chaque arête"
+      ((c isKindOf: SsaInstr) and: [c op = 6 and: [fused includes: c value]]) ifTrue: [| no |
+        self push: (c args at: 1).
+        self op: 29 x: (self lit: (ssa literals at: (c args at: 2) + 1)).
+        code add: 21. no := code size. code add: 0; add: 0.
+        self op: 13.
+        self jump: 20 to: (a at: 2).
+        self patch: no to: code size.
+        self op: 13.
+        (a at: 3) = k ifFalse: [self jump: 20 to: (a at: 3)].
+        ^self].
       ((c isKindOf: SsaInstr) and: [fused includes: c value])
         ifTrue: [self push: (c args at: 1)]
         ifFalse: [self push: (a at: 1)].
@@ -1160,7 +1426,7 @@ Object subclass: SsaLowering [
 "écriture d'une IR (à la main pour les tests ; par l'optimiseur à l'étape 1) : chaque méthode qui
  produit une valeur rend son numéro"
 Object subclass: SsaBuilder [
-  | method blocks current literals deopts next |
+  | method blocks current literals deopts next layout |
   SsaBuilder class >> for: aMethod [ ^self new setMethod: aMethod ]
   setMethod: aMethod [
     method := aMethod.
@@ -1179,6 +1445,7 @@ Object subclass: SsaBuilder [
     ^blocks size - 1
   ]
   paramsOf: b [ ^(blocks at: b + 1) at: 1 ]
+  layout: aMethod [ layout := aMethod ]
   at: b [ current := b ]
   lit: x [
     | k |
@@ -1202,6 +1469,8 @@ Object subclass: SsaBuilder [
   send: aSymbol to: v with: anArray deopt: d [
     ^self emit: 5 args: (Array with: (self lit: aSymbol) with: anArray size) , (Array with: v) , anArray , (Array with: d) value: true
   ]
+  isClass: v class: aClass [ ^self emit: 6 args: (Array with: v with: (self lit: aClass)) value: true ]
+  deoptUncommon: d [ ^self emit: 35 args: (Array with: d) value: false ]
   guard: v class: aClass deopt: d [ ^self emit: 7 args: (Array with: v with: (self lit: aClass) with: d) value: false ]
   guardInt: v deopt: d [ ^self emit: 8 args: (Array with: v with: d) value: false ]
   unbox: v [ ^self emit: 9 args: (Array with: v) value: true ]
@@ -1270,10 +1539,8 @@ Object subclass: SsaBuilder [
         a := (i at: 2) copy.
         (SsaInstr valueOperands: (i at: 1) size: a size) do: [:x | a at: x put: (map at: (a at: x))].
         i at: 2 put: a]].
-    deopts := deopts collect: [:fs | fs collect: [:f |
-      {f at: 1. f at: 2. map at: (f at: 3).
-       (f at: 4) collect: [:v | v isNil ifTrue: [nil] ifFalse: [map at: v]].
-       (f at: 5) collect: [:v | v = -1 ifTrue: [-1] ifFalse: [map at: v]]}]].
+    "(une valeur jamais créée devient une référence que le vérificateur refuse)"
+    deopts := deopts collect: [:fs | SsaRef mapState: fs with: [:v | map at: v ifAbsent: [-2]]].
     next := k
   ]
   "paramètres triviaux : un paramètre qui reçoit de chaque saut la même valeur (ou lui-même) est
@@ -1310,19 +1577,19 @@ Object subclass: SsaBuilder [
       a := (i at: 2) copy.
       (SsaInstr valueOperands: (i at: 1) size: a size) do: [:x | a at: x put: (resolve value: (a at: x))].
       i at: 2 put: a]].
-    deopts := deopts collect: [:fs | fs collect: [:f |
-      {f at: 1. f at: 2. resolve value: (f at: 3).
-       (f at: 4) collect: [:v | v isNil ifTrue: [nil] ifFalse: [resolve value: v]].
-       (f at: 5) collect: [:v | v = -1 ifTrue: [-1] ifFalse: [resolve value: v]]}]]
+    deopts := deopts collect: [:fs | SsaRef mapState: fs with: [:v | resolve value: v]]
   ]
   code [
+    | c |
     self simplifyParams.
     self renumber.
-    ^SsaCode method: method code: self bytes literals: literals asArray deopts: deopts asArray
+    c := SsaCode method: method code: self bytes literals: literals asArray deopts: deopts asArray.
+    layout notNil ifTrue: [c setLayout: layout].
+    ^c
   ]
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association Behavior ByteArray CompiledMethod DeoptFrame DeoptMap DeoptPoint Dictionary Error False
+"requires: Array Association Behavior ByteArray CompiledMethod DeoptClosure DeoptFrame DeoptMap DeoptPoint Deoptimizer Dictionary Error False
   IdentityDictionary Object Optimizer OrderedCollection Set SmallInteger StAssembler StBytecodeReader String True
   WriteStream"

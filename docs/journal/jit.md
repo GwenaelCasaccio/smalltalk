@@ -1680,3 +1680,63 @@ octets contre 1 010 098 pour l'origine (+37 %). Exemples :
 **Tests.** Les quinze méthodes d'exemple donnent le résultat ou la classe d'erreur de leur origine,
 par l'interpréteur de référence et par la version abaissée liée. Toutes les méthodes de huit classes
 du noyau s'abaissent en versions acceptées. Une garde d'une version abaissée reprend dans l'originale.
+
+### IR SSA, étape 1 : l'optimiseur produit de l'IR (#430, épique #437, 2026-12-25)
+
+**Choix.** L'optimiseur garde son émission de bytecodes optimisés, et sa version est traduite en IR.
+Il ne la construit pas directement. Ses `DeoptPoint` disent déjà, à chaque endroit où la version peut
+reprendre dans l'origine, d'où vient chaque case de chaque cadre : ce sont les états de l'IR. Réécrire
+l'émission de l'optimiseur (2 000 lignes, marques, portées, objets remplacés par des cases) pour
+produire l'IR directement ne changerait pas le résultat, et l'IR traduite sert déjà aux étapes 3 à 5
+(abaissement natif, image).
+
+**Fait** :
+- `SsaTranslator translateVersionOf:` : la version de `Optimizer new build:`, traduite, avec les
+  dépendances de l'optimiseur. Une redéfinition défait donc la version abaissée liée, et la lecture de
+  validité aux sauts arrière désoptimise.
+- `SsaCode>>layout` : la méthode dont l'IR a la disposition des cases (la version, plus de
+  temporaires que l'origine, blocs littéraux réécrits). `method` reste l'origine (cadres, liaison).
+  Le tremplin de l'interpréteur de référence a les cases de la plus grande des deux.
+- Traduction des bytecodes optimisés, avec les états venus de la carte et des points :
+  - `TEST_CLASS` suivi d'un saut donne `ISCLASS` puis `BRANCH` ;
+  - `PUSH_IVAR_OF` et `STORE_IVAR_OF` donnent `FIELD` et `SETFIELD` ;
+  - `INT_ARITH` donne un envoi, et `==` (scellé, sans point) donne `IDENT` ;
+  - les trois désoptimisations (`#deoptimize:` et son point littéral, `#deoptimize` et
+    `#deoptimizeUncommon` par la carte) donnent `DEOPT` ou `DEOPTUNCOMMON`.
+- Ops nouvelles : `ISCLASS v l` (6, booléen) et `DEOPTUNCOMMON d` (35, fin de bloc).
+- Références d'état (`SsaRef`) : `#(#aslot k)`, `#(#object id classe refs)`,
+  `#(#closure méthodeDeBloc n)`, et l'indice du cadre englobant d'un bloc. Le vérificateur contrôle
+  chacune (case dans l'activation, autant de variables que la classe, méthode de bloc, englobant plus
+  extérieur), l'interpréteur et l'abaissement les rendent aux sources de `DeoptFrame`.
+- Profondeur de pile des cadres extérieurs : `depthAt: pc` moins la valeur que rend l'envoi vers le
+  cadre suivant.
+- Garde d'arête : un `BRANCH` sur `ISCLASS` garde la valeur dans le bloc vrai, s'il n'a pas d'autre
+  prédécesseur (la traduction passe par un bloc d'arête).
+- Abaissement : `ISCLASS` fusionné à son `BRANCH` (`TEST_CLASS`, la valeur retirée sur chaque arête),
+  `DEOPTUNCOMMON` par `PUSH_CONTEXT`, `SEND #deoptimizeUncommon` et son point dans la carte.
+
+**Pièges** :
+- **Saut conditionnel sans point.** Un saut sur une valeur qui ne sort pas d'un envoi (globale lue,
+  validité) n'avait pas de point. L'optimiseur en note un désormais à chaque saut conditionnel de
+  l'origine (`emitJumpInstruction:in:depth:`), sauf s'il y en a déjà un au même pc (suite d'un
+  envoi). C'est aussi la reprise d'une activation arrêtée dans `mustBeBoolean`, que
+  `deoptimizeChainFrom:` laissait optimisée faute de point. La validité aux sauts arrière prend
+  l'état de la désoptimisation qui la suit.
+- **Lecture de champ sans garde.** Un site prouvé (`provenSites`) lit par `PUSH_IVAR_OF` sans test :
+  le runtime vérifie à l'exécution (erreur fatale sinon). L'IR exige une garde de classe qui domine,
+  donc ces versions sont refusées pour l'instant.
+
+**Mesures** (charge courte : compilation, dictionnaires, collections, chaînes, `--st-jit 1`) : 80
+versions, 74 traduites, vérifiées et abaissées (une version abaissée que le runtime accepte), 6
+refusées (lecture de champ sans garde). Les 66 IR des méthodes encore profilées liées toutes ensemble
+donnent le résultat de l'origine, abaissées comme interprétées. Bancs `loop`, `collection`, `blocks` :
+sous leur ligne de base (les points nouveaux ne coûtent qu'à l'optimisation).
+
+**Tests** (`tests/sunit/optimizerssa.st`, 25 tests) :
+- versions de cinq méthodes (inlining, gardes polymorphes, corps de l'appelée, écritures de variables
+  d'instance, débordement d'entier) : traduites, vérifiées, abaissées en versions acceptées, mêmes
+  résultats abaissées et interprétées ;
+- garde d'entrée qui échoue : `DEOPTUNCOMMON` délie la version et l'activation finit dans l'originale ;
+- redéfinition pendant une boucle : la version est défaite, la suite voit la nouvelle méthode ;
+- vérificateur : garde d'arête (refusée quand le bloc vrai a deux prédécesseurs), références d'état
+  et indice d'englobant mal formés.

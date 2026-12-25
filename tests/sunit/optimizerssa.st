@@ -1,4 +1,4 @@
-"IR SSA (épique #437, étapes 0 et 2 ; st/kernel/85-optimizerssa.st ; versions abaissées liées comme celles de l'optimiseur) : des IR écrites à la main donnent les
+"IR SSA (épique #437, étapes 0, 1 et 2 ; st/kernel/85-optimizerssa.st ; versions abaissées liées comme celles de l'optimiseur) : des IR écrites à la main donnent les
  mêmes résultats et les mêmes erreurs que leur méthode d'origine sous l'interpréteur de référence,
  désoptimisation comprise (garde qui échoue, entier qui déborde) ; le vérificateur refuse une IR mal
  formée par une SsaError, jamais par une autre erreur."
@@ -35,6 +35,34 @@ Object subclass: SsaWide [
 ]
 SsaWide subclass: SsaWideSub [
   describe [ ^super describe , '!' ]
+]
+
+"versions de l'optimiseur traduites en IR (étape 1) : profils des envois tenus pour les traductions"
+Eval [ Optimizer profileSends ]
+Object subclass: SsaOptPoint [
+  | x y |
+  x [ ^x ] y [ ^y ]
+  setX: ax y: ay [ x := ax. y := ay ]
+  dot: p [ ^(x * p x) + (y * p y) ]
+  norm1 [ | t | t := x abs. t := t + y abs. ^t ]
+  bump [ x := x + 1 ]
+]
+SsaOptPoint subclass: SsaOptPoint3 [
+  x [ ^x * 10 ]
+]
+Object subclass: SsaOptOther [
+  x [ ^-1 ]
+]
+Object subclass: SsaOptBench [
+  | hook |
+  hook: aBlock [ hook := aBlock ]
+  loop: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + (p dot: p) + p x]. ^s ]
+  entryGuarded: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + (p dot: p) + p x]. ^s ]
+  poly: c [ | s | s := 0. 1 to: c size do: [:i | s := s + (c at: i) x]. ^s ]
+  norms: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + p norm1]. ^s ]
+  bumps: p n: n [ 1 to: n do: [:i | p bump]. ^p x ]
+  hooked: p n: n [ | s | s := 0. 1 to: n do: [:i | hook value: i. s := s + p x]. ^s ]
+  doubling: p n: n [ | i | i := 1. 1 to: n do: [:k | i := i + i. p x]. ^i ]
 ]
 
 TestCase subclass: OptimizerSsaTest [
@@ -272,6 +300,141 @@ TestCase subclass: OptimizerSsaTest [
     n := b arg: 1.
     "addition d'objets, sans garde ni déballage"
     b return: (b box: (b iadd: n with: n deopt: (b deoptFrames: {{m. 0. b receiver. {n. n. n. n}. #()}}))).
+    self refused: b code
+  ]
+  "--- étape 1 : versions de l'optimiseur traduites en IR"
+  "chauffe la méthode jusqu'à son profil (saute le test sans JIT des méthodes), puis l'IR de la
+   version que l'optimiseur en fait"
+  irOf: sel warm: aBlock [
+    | m n ssa |
+    m := SsaOptBench >> sel.
+    n := 0.
+    [m sendProfile isNil and: [n < 30000]] whileTrue: [aBlock value. n := n + 1].
+    m sendProfile isNil ifTrue: [^self skip: 'JIT des méthodes coupé'].
+    5 timesRepeat: aBlock.
+    Optimizer mirror linkOptimized: nil for: m dependencies: #().
+    ssa := SsaTranslator translateVersionOf: m.
+    (self expect: ssa notNil) to beTrue.
+    ssa verify.
+    ^ssa
+  ]
+  "résultat de l'envoi, IR abaissée puis interprétée liée à la place de l'originale"
+  both: ssa do: aBlock [
+    | r1 r2 |
+    ssa linkLowered.
+    r1 := aBlock ensure: [ssa unlink].
+    ssa link.
+    r2 := aBlock ensure: [ssa unlink].
+    (self expect: r2) to equal: r1.
+    ^r1
+  ]
+  pt: ax y: ay [ ^SsaOptPoint new setX: ax y: ay; yourself ]
+  "versions (inlining, gardes, gardes d'entrée, corps par classe, débordement d'entier) traduites,
+   vérifiées, abaissées : mêmes résultats que l'originale, et le runtime accepte la version abaissée"
+  testOptimizedVersionsTranslateAndMatch [
+    <timeout: 120000>
+    | b p c |
+    b := SsaOptBench new. p := self pt: 3 y: 4.
+    c := {self pt: 1 y: 2. SsaOptPoint3 new setX: 2 y: 3; yourself. self pt: 4 y: 0}.
+    {{#loop:n:. [b loop: p n: 5]. [b loop: p n: 500]}.
+     {#poly:. [b poly: c]. [b poly: c , {SsaOptOther new}]}.
+     {#norms:n:. [b norms: (self pt: -3 y: 4) n: 3]. [b norms: (self pt: -3 y: 4) n: 10]}.
+     {#bumps:n:. [b bumps: (self pt: 0 y: 0) n: 3]. [b bumps: (self pt: 0 y: 0) n: 1000]}.
+     {#doubling:n:. [b doubling: p n: 3]. [b doubling: p n: 70]}} do: [:e | | ssa expected cm old err |
+      ssa := self irOf: (e at: 1) warm: (e at: 2).
+      (self expect: ssa layout ~~ ssa method) to beTrue.
+      (self expect: ssa method) to beIdenticalTo: SsaOptBench >> (e at: 1).
+      expected := (e at: 3) value.
+      (self expect: (self both: ssa do: (e at: 3))) to equal: expected.
+      cm := ssa lowered.
+      old := Lisp swapGlobal: 'vf-allow-optimized' with: 1.
+      err := [cm primVerifyIn: SsaOptBench] ensure: [Lisp swapGlobal: 'vf-allow-optimized' with: old].
+      (self expect: err) to beNil]
+  ]
+  "garde d'entrée (DEOPTUNCOMMON) qui échoue : la version est déliée et l'activation finit dans
+   l'originale, IR abaissée comme interprétée"
+  testEntryGuardFailureUnlinksAndFinishesInTheOriginal [
+    <timeout: 120000>
+    | b p q ssa m |
+    b := SsaOptBench new. p := self pt: 3 y: 4. q := SsaOptPoint3 new setX: 3 y: 4; yourself.
+    m := SsaOptBench >> #entryGuarded:n:.
+    ssa := self irOf: #entryGuarded:n: warm: [b entryGuarded: p n: 5].
+    (self expect: (ssa blocks anySatisfy: [:k | k terminator op = 35])) to beTrue.
+    ssa linkLowered.
+    (self expect: (b entryGuarded: p n: 10)) to equal: 280.
+    (self expect: (b entryGuarded: q n: 10)) to equal: 10 * ((3 * 30) + (4 * 4) + 30).
+    (self expect: m optimizedVersion) to beNil.
+    ssa link.
+    (self expect: (b entryGuarded: q n: 10)) to equal: 10 * ((3 * 30) + (4 * 4) + 30).
+    (self expect: m optimizedVersion) to beNil
+  ]
+  "un envoi qui reste redéfinit l'appelée inlinée au milieu de la boucle : la version liée avec les
+   dépendances de l'optimiseur est défaite, la lecture de validité au saut arrière désoptimise"
+  testRedefinitionDuringALoopIsSeenAfterTheSend [
+    <timeout: 120000>
+    | b p ssa |
+    b := SsaOptBench new. p := self pt: 2 y: 0.
+    b hook: [:i | nil].
+    ssa := self irOf: #hooked:n: warm: [b hooked: p n: 3].
+    (self expect: ssa dependencies notEmpty) to beTrue.
+    b hook: [:i | i = 5 ifTrue: [SsaOptPoint compile: 'x [ ^x + 100 ]']].
+    [ssa linkLowered.
+     (self expect: (b hooked: p n: 10)) to equal: (4 * 2) + (6 * 102).
+     (self expect: (SsaOptBench >> #hooked:n:) optimizedVersion) to beNil.
+     SsaOptPoint compile: 'x [ ^x ]'.
+     ssa link.
+     (self expect: (b hooked: p n: 10)) to equal: (4 * 2) + (6 * 102).
+     (self expect: (SsaOptBench >> #hooked:n:) optimizedVersion) to beNil]
+      ensure: [SsaOptPoint compile: 'x [ ^x ]'. ssa unlink]
+  ]
+  "ISCLASS suivi d'un BRANCH : garde sur l'arête vers un bloc qui n'a pas d'autre prédécesseur"
+  isClassIr: twoPreds [
+    | m b a c t f d |
+    m := SsaSample >> #xOf:plus:.
+    b := SsaBuilder for: m.
+    a := b arg: 1.
+    c := b isClass: a class: SsaPt.
+    t := b block: #(). f := b block: #().
+    b branch: c to: t else: f.
+    b at: f.
+    twoPreds ifTrue: [b jump: t with: #()] ifFalse: [
+      d := b deoptFrames: {{m. 0. b receiver. {a. b arg: 2}. #()}}.
+      b deopt: d].
+    b at: t. b return: (b field: 0 of: a).
+    ^b code
+  ]
+  testIsClassBranchGuardsItsTrueEdge [
+    | ok |
+    ok := self isClassIr: false.
+    ok verify.
+    (self expect: (self run: ok on: SsaSample new with: {SsaPt x: 4. SsaPt x: 1})) to equal: 4.
+    (self expect: (self run: ok on: SsaSample new with: {SsaOther new. SsaPt x: 1})) to equal: 101.
+    self refused: (self isClassIr: true)
+  ]
+  "références d'état : case de l'activation, objet recréé, fermeture, cadre englobant"
+  refState: aRef [
+    | m b d |
+    m := SsaSample >> #xOf:plus:.
+    b := SsaBuilder for: m.
+    d := b deoptFrames: {{m. 0. b receiver. {aRef. b arg: 2}. #()}}.
+    b deopt: d.
+    ^b code
+  ]
+  testStateReferences [
+    (SsaVerifier on: (self refState: #(#aslot 1))) verify.
+    (SsaVerifier on: (self refState: {#object. 1. SsaPt. {#(#aslot 0). #(#aslot 1)}})) verify.
+    self refused: (self refState: #(#aslot 2)).
+    self refused: (self refState: {#object. 1. SsaPt. {#(#aslot 0)}}).
+    self refused: (self refState: {#closure. SsaSample >> #sumTo:. 0}).
+    self refused: (self refState: #(#bogus 1)).
+    self refused: (self refState: 12345)
+  ]
+  testRefusesOuterFrameIndex [
+    | m b d |
+    m := SsaSample >> #xOf:plus:.
+    b := SsaBuilder for: m.
+    d := b deoptFrames: {{m. 0. b receiver. {b arg: 1. b arg: 2}. #(). 0}}.
+    b deopt: d.
     self refused: b code
   ]
   testRefusesJumpArgumentCount [

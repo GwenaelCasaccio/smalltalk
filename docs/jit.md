@@ -309,6 +309,31 @@ l'exécutent sans rien de nouveau.
 - Le constructeur retire les paramètres triviaux (un paramètre qui reçoit partout la même valeur).
 - Les classes de l'IR ne sont pas dans le modèle des conteneurs (`World hostOnlyFileNames`).
 
+**Étape 1** : l'optimiseur produit de l'IR. `SsaTranslator translateVersionOf: uneMéthode` rend l'IR
+de la version que l'optimiseur en ferait, avec ses dépendances (nil s'il n'en fait pas).
+- L'optimiseur garde son émission de bytecodes optimisés. Sa version est traduite en IR : ses
+  `DeoptPoint` deviennent les états de l'IR.
+  - `TEST_CLASS` suivi d'un saut devient `ISCLASS` puis `BRANCH`, sans booléen en objet.
+  - `PUSH_IVAR_OF` et `STORE_IVAR_OF` deviennent `FIELD` et `SETFIELD`, `INT_ARITH` un envoi.
+  - `==` (scellé) devient `IDENT`.
+  - `PUSH_CONTEXT` suivi d'une désoptimisation devient `DEOPT`. Le piège `#deoptimizeUncommon`
+    devient `DEOPTUNCOMMON`, qui délie la version avant de reprendre dans l'originale.
+- `SsaCode>>layout` : la méthode dont l'IR a la disposition des cases et les blocs littéraux (ici, la
+  version). Les cadres des états et la liaison restent ceux de la méthode d'origine
+  (`SsaCode>>method`).
+- Références d'état nouvelles (`SsaRef`) :
+  - `#(#aslot k)` : case de l'activation, partagée avec un bloc ;
+  - `#(#object id classe refs)` : objet remplacé par des cases, recréé à la reprise ;
+  - `#(#closure méthodeDeBloc n)` : fermeture recréée ;
+  - un sixième élément de cadre : l'indice du cadre englobant d'un bloc.
+- Le vérificateur tient une garde par arête : un `BRANCH` sur `ISCLASS` garde la valeur dans son
+  bloc vrai, s'il n'a pas d'autre prédécesseur.
+- L'optimiseur note un point à chaque saut conditionnel de l'origine qui n'en avait pas (pas déjà
+  derrière un envoi). C'est l'état de `TOBOOL`, et aussi la reprise d'une activation arrêtée dans
+  `mustBeBoolean`.
+- Refus : une lecture de champ d'un site que l'optimiseur a prouvé sans garde (`PUSH_IVAR_OF` vérifie
+  à l'exécution, l'IR veut une garde qui domine).
+
 ## Plateformes
 
 | plateforme | statut | vérifié par |

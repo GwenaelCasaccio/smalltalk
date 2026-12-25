@@ -129,6 +129,10 @@ Object subclass: DeoptFrame [
   method [ ^method ]
   pc [ ^pc ]
   outer [ ^outer ]
+  "sources : #self ou une source ; #identity ou un tableau ; un nombre de cases ou un tableau"
+  receiver [ ^receiver ]
+  slots [ ^slots ]
+  stack [ ^stack ]
   value: aSource in: aContext [ ^self value: aSource in: aContext memo: IdentityDictionary new ]
   value: aSource in: aContext memo: memo [
     | m |
@@ -1292,6 +1296,9 @@ StBytecodes subclass: Optimizer [
     x <= pc
       ifTrue: [self emitCheckIn: s pc: pc depth: d]
       ifFalse: [self recordJumpIn: s target: x depth: (op = Jump ifTrue: [d] ifFalse: [d - 1])].
+    "un saut conditionnel a son point (sauf s'il suit un envoi : celui de l'envoi, au même pc) : la
+     reprise d'une activation arrêtée dans mustBeBoolean, et l'état de l'IR (épique #437)"
+    (op ~= Jump and: [(map pointAt: self here) isNil]) ifTrue: [self notePointIn: s pc: pc depth: d].
     s isFolding ifTrue: [s noteLive: x].
     self emitJump: op to: x scope: s.
     self updateMarks: op y: 0 depth: d
