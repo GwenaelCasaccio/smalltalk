@@ -1137,3 +1137,81 @@ Les 14 bancs de l'étape 0 (JIT au seuil 1), avant et après :
 - Au seuil par défaut, les petits bancs perdent un à deux points (blocks +1,7 % → +3,7 %). C'est
   le compteur de l'étape 1 : 37 instructions par activation contre 13. Le reste de l'étape est
   d'alléger le compteur et les notes du profil, puis de défaire une version qui ne paie pas.
+
+### Étape 7, deuxième partie : compteur, profil, champs protégés, #315 (#421, 2026-12-25)
+
+**Fait.**
+- **Compteur d'un mot par case.** Deux traductions de même case additionnent leurs comptes, de
+  façon déterministe. Le compteur passe de 37 à 25 instructions par activation.
+- **Notes du profil.**
+  - Un site déjà mégamorphe sort tout de suite, sans parcourir ses quatre classes.
+  - Le profil d'une traduction se retrouve par un cache direct `[e][indice]` de 2^15 cases,
+    placé après la table des compteurs (`stjit-prof-slot`). La table de hachage ne sert plus qu'en
+    cas d'absence, et son résultat entre dans le cache. La case est réécrite à la création d'un
+    profil et vidée quand les profils sont oubliés.
+- **`vf-ro-kind` en un seul parcours.** Ce test dit si un champ est en lecture seule pour le
+  runtime. Il remontait la chaîne des superclasses jusqu'à neuf fois, une fois par classe spéciale
+  du runtime (`vf-inherits?`). Il la remonte maintenant une fois (`vf-own-kind` pour chaque
+  maillon) et garde le plus petit genre trouvé, ce qui est le résultat de l'ordre des anciens
+  tests. Chaque écriture d'un champ d'un autre objet dans une version optimisée
+  (`opt-ivar-at-put!`) le payait : près de 900 instructions par écriture. C'était la vraie cause de
+  la lenteur de `points` constatée à l'étape 0. Le vérificateur des méthodes s'en sert aussi.
+- **Filtre des accesseurs essayé, puis retiré.** J'ai essayé de ne pas inliner les sites du profil
+  dont chaque appelée est un accesseur, comme le fait déjà `quickSite:` pour les sites tirés des
+  types. Le gain sur `points` n'était que de 3 % une fois `vf-ro-kind` corrigé. Les tests de
+  l'optimiseur et le remplacement des objets temporaires par des cases supposent des accesseurs
+  inlinés. La question revient à l'étape 2.
+
+**Mesures.**
+
+`composite` au seuil 1 du JIT : 640,7 M d'instructions optimiseur actif, contre 652,8 M coupé
+(−1,9 %).
+
+Boucle `points` de `bench/realtime/optimizer.st`, en instructions par tour :
+
+| réglage | avant | après |
+|---|---|---|
+| optimiseur coupé | 1 067 412 | 1 067 412 |
+| optimiseur actif | 1 332 348 | 1 061 121 |
+
+Bancs dans les conditions de la CI, par rapport à `bench/baseline.txt` :
+
+| banc | écart | banc | écart |
+|---|---|---|---|
+| compile | −11,1 % | blocks | −2,9 % |
+| editor | −5,6 % | pixels | −2,4 % |
+| composite | −4,9 % | cells | −1,6 % |
+| ocollection | −4,2 % | grammar | −1,0 % |
+| collection | −3,6 % | loop | −0,8 % |
+| desktop | −3,2 % | dictionary | −0,6 % |
+| strings | −0,2 % | numbers | −0,1 % |
+
+**Les deux programmes de #315.** Temps réel, en ms par tour, cache du code machine rempli. La
+machine était chargée (charge moyenne de 6) : une même mesure peut varier du simple au triple.
+
+`composite`, douze tours de 10 itérations :
+
+| réglage | état stable |
+|---|---|
+| défaut | 59 à 67 |
+| `--st-opt 0` | 138 à 167 |
+| interpréteur seul | 191 à 206 |
+
+L'optimiseur rend maintenant l'état stable plus de deux fois plus rapide que les traductions
+seules, et trois fois plus que l'interpréteur. En décembre, il le ralentissait de 70 %. Ce
+point de #315 est réglé.
+
+Parseur récursif (`MetaGrammar parse:`), douze tours :
+
+| réglage | tours 1 à 8 | tours 9 à 12 |
+|---|---|---|
+| défaut | 126 à 153 | 207 à 224 |
+| `--st-opt 0` | 124 à 150 | 202 à 220 |
+| interpréteur seul | 122 à 129 | 123 à 125 |
+
+Ce point de #315 tient toujours, et ne vient pas de l'optimiseur. Avec les traductions, chaque
+tour exécute moins d'instructions de la VM qu'avec l'interpréteur (180 M contre 241 M aux tours 9 à
+12), mais prend plus de temps : c'est l'instruction qui coûte plus cher. Ce code ajouté à
+l'exécution n'est sans doute pas compilé en code natif par la VM (Cranelift), contrairement à la
+boucle de l'interpréteur, compilée dès le démarrage. À reprendre dans le JIT de la VM, hors de
+cette épique.
