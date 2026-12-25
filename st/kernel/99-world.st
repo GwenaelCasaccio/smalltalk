@@ -32,12 +32,12 @@ VmWorld subclass: World [
       "24 Mo : le noyau seul occupe déjà plus de 15 Mo du tas d'un conteneur (91 % de 16 Mo,
        alerte de mémoire basse au niveau 2, avant l'agenda) ; les conteneurs sont des copies du
        modèle et en gardent la taille"
-      Template := self bootFrom: self kernelFileNames size: 25165824.
+      Template := self bootFrom: self templateFileNames size: 25165824.
       Template pause].
     ^Template
   ]
   World class >> makeTemplate: heapBytes [
-    Template := self bootFrom: self kernelFileNames size: heapBytes.
+    Template := self bootFrom: self templateFileNames size: heapBytes.
     Template pause.
     ^Template
   ]
@@ -56,6 +56,11 @@ VmWorld subclass: World [
   "fichiers du noyau chargés au démarrage (noms, dans l'ordre) et leurs sources gardées"
   World class >> kernelFileNames [ ^self primKernelNames ]
   World class >> kernelSource: aName [ ^self primKernelSource: aName ]
+  "fichiers du noyau du modèle des conteneurs : sans ceux qui ne servent qu'à l'hôte (le noyau occupe
+   déjà près de 90 % du tas de 24 Mo d'un conteneur)"
+  World class >> templateFileNames [ ^self kernelFileNames reject: [:f | self hostOnlyFileNames includes: f] ]
+  "IR SSA des méthodes (épique #437) : outil de l'hôte tant que l'optimiseur ne la produit pas"
+  World class >> hostOnlyFileNames [ ^#('85-optimizerssa.st') ]
 
   setSize: n [ size := n. done := false ]
   size [ ^size ]

@@ -1,4 +1,4 @@
-"IR SSA (épique #437, étapes 0 et 2 ; st/kernel/85-optimizerssa.st) : des IR écrites à la main donnent les
+"IR SSA (épique #437, étapes 0 et 2 ; st/kernel/85-optimizerssa.st ; versions abaissées liées comme celles de l'optimiseur) : des IR écrites à la main donnent les
  mêmes résultats et les mêmes erreurs que leur méthode d'origine sous l'interpréteur de référence,
  désoptimisation comprise (garde qui échoue, entier qui déborde) ; le vérificateur refuse une IR mal
  formée par une SsaError, jamais par une autre erreur."
@@ -149,7 +149,51 @@ TestCase subclass: OptimizerSsaTest [
     r1 := [o1 perform: sel withArguments: args] on: Error do: [:e | e class].
     ssa link.
     r2 := [[o2 perform: sel withArguments: args] on: Error do: [:e | e class]] ensure: [ssa unlink].
+    (self expect: r2 printString) to equal: r1 printString.
+    "abaissée en méthode optimisée, liée à la place de l'originale"
+    o2 := aClass new setUp; yourself.
+    ssa linkLowered.
+    r2 := [[o2 perform: sel withArguments: args] on: Error do: [:e | e class]] ensure: [ssa unlink].
     (self expect: r2 printString) to equal: r1 printString
+  ]
+  "la vérification du runtime pour une version optimisée (celle de linkOptimized:), sans la lier"
+  verifyLowered: aMethod [
+    | cm old e |
+    cm := (SsaTranslator translate: aMethod) lowered.
+    old := Lisp swapGlobal: 'vf-allow-optimized' with: 1.
+    e := [cm primVerifyIn: aMethod methodClass] ensure: [Lisp swapGlobal: 'vf-allow-optimized' with: old].
+    ^e
+  ]
+  "toutes les méthodes sans primitive de quelques classes du noyau s'abaissent en versions que le
+   runtime accepterait"
+  testKernelMethodsLowerAndVerify [
+    <timeout: 600000>
+    | n |
+    n := 0.
+    {OrderedCollection. Dictionary. String. Interval. StParser. StCompiler. SsaVerifier. SsaTranslator} do: [:c |
+      {c. c class} do: [:k | k selectors do: [:sel | | m e |
+        m := k compiledMethodAt: sel.
+        m primitive = 0 ifTrue: [
+          e := [self verifyLowered: m] on: SsaError do: [:x |
+            (x messageText startsWith: 'traduction refusée : thisContext') ifTrue: [nil] ifFalse: [x messageText]].
+          e isNil ifFalse: [self error: m printString , ' : ' , e].
+          n := n + 1]]]].
+    (self expect: n > 300) to beTrue
+  ]
+  "désoptimisation d'une version abaissée à la garde d'un envoi : la boucle reprend dans l'originale"
+  testLoweredGuardDeoptimizesIntoTheOrigin [
+    | m b ssa r |
+    m := SsaSample compiledMethodAt: #sumTo:.
+    b := SsaBuilder for: m.
+    "garde : l'argument est un entier, sinon reprise au début de la méthode d'origine"
+    b guardInt: (b arg: 1) deopt: (b deoptFrames: {{m. 0. b receiver. {b arg: 1. nil. nil. nil}. #()}}).
+    b return: (b arg: 1).
+    ssa := b code.
+    ssa verify.
+    ssa linkLowered.
+    r := [{SsaSample new sumTo: 7. SsaSample new sumTo: 2.5}] ensure: [ssa unlink].
+    (self expect: r first) to equal: 7.
+    (self expect: r last) to equal: (SsaSample new sumTo: 2.5)
   ]
   testTranslatedMethodsMatchTheirOrigin [
     self same: SsaWide selector: #sumOf: args: #(10).

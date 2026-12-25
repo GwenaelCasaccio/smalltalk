@@ -294,6 +294,21 @@ quelle méthode, ou méthode de bloc, sans profil.
 - Le tremplin crée les fermetures des blocs littéraux (`PUSH_BLOCK`) et les range dans ses
   temporaires : une par littéral, seule leur identité diffère de l'origine.
 
+**Étape 2, abaissement** : `uneIR lowered` produit une méthode optimisée, liée à l'originale par
+`uneIR linkLowered` comme une version de l'optimiseur. L'interpréteur, le JIT de l'étage 2 et la page web
+l'exécutent sans rien de nouveau.
+- Constantes, receveur et arguments sont repoussés à chaque usage. Les autres valeurs ont une case,
+  attribuée par balayage linéaire sur la vivacité ; les cases de l'origine restent à leur place pour
+  les blocs.
+- Une valeur lue une seule fois, par la première poussée de l'instruction suivante, reste sur la pile.
+- Un saut copie ses arguments dans les paramètres par la pile (copie parallèle).
+- Une garde devient `TEST_CLASS` puis `JUMP_TRUE`, avec `PUSH_CONTEXT`, `PUSH_LIT point`,
+  `SEND #deoptimize:` à l'échec. Chaque envoi note son point de reprise dans la `DeoptMap`.
+- Les blocs sont disposés en ordre postfixe inverse : seules les boucles sautent en arrière, comme
+  dans le code du compilateur (le JIT de l'étage 2 prend tout saut arrière pour une boucle).
+- Le constructeur retire les paramètres triviaux (un paramètre qui reçoit partout la même valeur).
+- Les classes de l'IR ne sont pas dans le modèle des conteneurs (`World hostOnlyFileNames`).
+
 ## Plateformes
 
 | plateforme | statut | vérifié par |

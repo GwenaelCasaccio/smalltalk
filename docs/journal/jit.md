@@ -1631,3 +1631,52 @@ variable d'instance, globale, valeur qui n'est pas un booléen, `whileFalse:`, c
 vérifient.
 
 **Reste pour l'étape 2** : l'abaissement, partagé avec l'étape 1.
+
+### IR SSA, étape 2 (deuxième partie) : abaissement en méthode optimisée (#431, 2026-12-25)
+
+**Choix.** L'IR s'abaisse en bytecodes optimisés, le format que l'optimiseur produit déjà. La méthode
+obtenue se lie à l'originale comme une version de l'optimiseur. L'interpréteur, le JIT de l'étage 2
+et la page web l'exécutent sans changement, et la désoptimisation passe par les mêmes `DeoptPoint` et
+la même `DeoptMap`. L'abaissement direct en code natif, qui doit régler l'empreinte de #427, reste
+l'étape 3.
+
+**Fait** (`SsaLowering`, `SsaCode>>lowered`, `linkLowered`) :
+- **Valeurs.** Constantes, receveur et arguments sont repoussés à chaque usage. Les valeurs sans effet
+  (déballage, emballage, booléen en objet) prennent la place de leur opérande. Les autres ont une
+  case, attribuée par balayage linéaire sur des intervalles en enveloppe : vivacité par blocs,
+  lectures des états de désoptimisation comprises.
+  - Une valeur reprend la case de celle qui meurt à l'instruction où elle naît : les opérandes sont
+    poussés, et un état est lu, avant que le résultat soit rangé.
+  - Un paramètre et l'argument qui lui arrive préfèrent la même case.
+  - Une valeur lue une seule fois, par la première poussée de l'instruction suivante, reste sur la
+    pile.
+- **Arithmétique entière.** Elle passe par `INT_ARITH` : un débordement y donne le grand entier que
+  l'origine calcule, ce qui vaut la désoptimisation que l'IR prévoit.
+- **`TOBOOL`.** Suivi du `BRANCH` qui le lit seul, il devient le saut conditionnel lui-même, avec le
+  `mustBeBoolean` de l'origine.
+- **Constructeur.** Il retire les paramètres triviaux, comme une construction SSA minimale (Braun et
+  al.). La traduction passait toutes les cases d'un bloc à l'autre.
+
+**Pièges** :
+- `TEST_CLASS` laisse la valeur et empile le booléen par-dessus ; le vérificateur exige deux cases de
+  pile de réserve (`stack - 2`).
+- **Défaut latent du JIT de l'étage 2.** Il prend tout saut arrière pour une boucle. Le vérificateur
+  accepte un saut arrière ordinaire, mais une méthode dont les blocs d'arête remontaient vers des
+  blocs placés avant eux rendait un résultat faux une fois traduite (juste à l'interpréteur,
+  `--st-jit 0`). Les blocs sont donc disposés en ordre postfixe inverse.
+- **Tas des conteneurs.** Le noyau occupe 22,2 Mo des 24 Mo du modèle des conteneurs. Les classes de
+  l'IR y prenaient 240 Ko, et `tests/stl/99-world-load.st` voyait le tas plein avant le quota de
+  mémoire Lisp : les symboles prennent d'abord leur mémoire Lisp dans les blocs libres laissés par le
+  démarrage du modèle. Elles sont donc hors du modèle de `World` (`World hostOnlyFileNames`).
+  Renommer le fichier en `99-x…` n'y suffisait pas : `World fromTemplate:` démarre une VM enfant sur
+  tous les fichiers du noyau.
+
+**Mesures.** 16 178 méthodes du noyau sans primitive : 16 158 abaissées en versions que le runtime
+accepte (vérification des versions optimisées), 20 refusées (`thisContext`). Code abaissé : 1 382 689
+octets contre 1 010 098 pour l'origine (+37 %). Exemples :
+- une boucle `to:do:` : 66 octets contre 59 (116 avant les réductions) ;
+- `gcd:with:` : 55 octets, 7 cases (115 octets et 14 cases avant).
+
+**Tests.** Les quinze méthodes d'exemple donnent le résultat ou la classe d'erreur de leur origine,
+par l'interpréteur de référence et par la version abaissée liée. Toutes les méthodes de huit classes
+du noyau s'abaissent en versions acceptées. Une garde d'une version abaissée reprend dans l'originale.
