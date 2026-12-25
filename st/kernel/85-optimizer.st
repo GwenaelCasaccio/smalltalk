@@ -693,6 +693,12 @@ StBytecodes subclass: Optimizer [
     r isEmpty ifFalse: [self class stats at: #typedSites put: (self class stats at: #typedSites) + r size].
     ^r asArray
   ]
+  "classe exacte du receveur à pc d'après les faits de type à jour (TypeSpeculation>>exactClassAt:in:),
+   ou nil"
+  factClassAt: pc [
+    TypeHints isNil ifTrue: [^nil].
+    ^[TypeHints exactClassAt: pc in: method] on: Error do: [:e | nil]
+  ]
   "site dont chaque appelée est un retour rapide ou un accesseur (une valeur poussée puis rendue) :
    l'inliner derrière ses gardes coûte plus que l'envoi (épique #214, étape 8 : 380 851 → 441 944
    instructions pour un retour rapide) ; un site typé de ce genre n'est pas proposé"
@@ -1465,6 +1471,11 @@ StBytecodes subclass: Optimizer [
     sure := (marks at: d0 + 1) class == Association
       ifTrue: [callees detect: [:c | (c at: 1) == (marks at: d0 + 1) key] ifNone: [nil]]
       ifFalse: [(callees size = 1 and: [(self provenClassAt: pc) == ((callees at: 1) at: 1)]) ifTrue: [callees at: 1]].
+    "classe prouvée par les faits de type (étape 6) : la version dépend de #'*facts*'"
+    (sure isNil and: [(marks at: d0 + 1) isNil]) ifTrue: [
+      (self factClassAt: pc) ifNotNil: [:k |
+        sure := callees detect: [:c | (c at: 1) == k] ifNone: [nil].
+        sure isNil ifFalse: [self addDep: #'*facts*'. self class noteReason: #factSite]]].
     sure notNil ifTrue: [
       self emitOp: Pop.
       self emitCallee: (sure at: 2) class: (sure at: 1) selfTemp: base args: argSlots parent: root site: pc base: d0.

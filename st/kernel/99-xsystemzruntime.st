@@ -8917,8 +8917,10 @@ Object subclass: SysRuntime [
   ]
   SysRtInterp class >> optInvalidateSelector: sel [
     <lisp: ''opt-invalidate-selector!''>
-    | i e deps j hit |
-    (Lisp at: ''opt-live'') ifTrue: [i := 0. [i < (Lisp at: ''opt-nentries'')] whileTrue: [e := self oopAt: (Lisp at: ''opt-entries'') i: i. e ~= (Lisp at: ''st-nil'') ifTrue: [deps := self oopAt: e i: 2. j := 0. hit := (self methSel: (self oopAt: e i: 0)) = sel. [hit not and: [j < (self oopSize: deps)]] whileTrue: [(self oopAt: deps i: j) = sel ifTrue: [hit := 1]. j := j + 1]. hit ifTrue: [self optUnlinkAt: i]]. i := i + 1]. ^0].
+    | i e deps j hit w |
+    "*facts* dans les dépendances : défaite à toute installation ou tout retrait d''une méthode
+     (version qui se fie aux faits de type, monde clos : épique #413, étape 6)"
+    (Lisp at: ''opt-live'') ifTrue: [w := Lisp call: ''st-symbol'' with: ''*facts*''. i := 0. [i < (Lisp at: ''opt-nentries'')] whileTrue: [e := self oopAt: (Lisp at: ''opt-entries'') i: i. e ~= (Lisp at: ''st-nil'') ifTrue: [deps := self oopAt: e i: 2. j := 0. hit := (self methSel: (self oopAt: e i: 0)) = sel. [hit not and: [j < (self oopSize: deps)]] whileTrue: [((self oopAt: deps i: j) = sel or: [(self oopAt: deps i: j) = w]) ifTrue: [hit := 1]. j := j + 1]. hit ifTrue: [self optUnlinkAt: i]]. i := i + 1]. ^0].
     ^0
   ]
   SysRtInterp class >> optUnlinkAll [

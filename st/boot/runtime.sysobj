@@ -98769,7 +98769,7 @@ locals b old m c fl f l m2 fl2 primReturn:v:/v primReturn:v:/v primReturn:v:/v p
  ret 1
 end
 module SysRtInterp
-source 86449
+source 86713
 SysModule subclass: SysRtInterp [
   SysRtInterp class >> ctxCache [
     <lisp: 'ctx-cache!'>
@@ -99605,8 +99605,10 @@ SysModule subclass: SysRtInterp [
   ]
   SysRtInterp class >> optInvalidateSelector: sel [
     <lisp: 'opt-invalidate-selector!'>
-    | i e deps j hit |
-    (Lisp at: 'opt-live') ifTrue: [i := 0. [i < (Lisp at: 'opt-nentries')] whileTrue: [e := self oopAt: (Lisp at: 'opt-entries') i: i. e ~= (Lisp at: 'st-nil') ifTrue: [deps := self oopAt: e i: 2. j := 0. hit := (self methSel: (self oopAt: e i: 0)) = sel. [hit not and: [j < (self oopSize: deps)]] whileTrue: [(self oopAt: deps i: j) = sel ifTrue: [hit := 1]. j := j + 1]. hit ifTrue: [self optUnlinkAt: i]]. i := i + 1]. ^0].
+    | i e deps j hit w |
+    "*facts* dans les dépendances : défaite à toute installation ou tout retrait d'une méthode
+     (version qui se fie aux faits de type, monde clos : épique #413, étape 6)"
+    (Lisp at: 'opt-live') ifTrue: [w := Lisp call: 'st-symbol' with: '*facts*'. i := 0. [i < (Lisp at: 'opt-nentries')] whileTrue: [e := self oopAt: (Lisp at: 'opt-entries') i: i. e ~= (Lisp at: 'st-nil') ifTrue: [deps := self oopAt: e i: 2. j := 0. hit := (self methSel: (self oopAt: e i: 0)) = sel. [hit not and: [j < (self oopSize: deps)]] whileTrue: [((self oopAt: deps i: j) = sel or: [(self oopAt: deps i: j) = w]) ifTrue: [hit := 1]. j := j + 1]. hit ifTrue: [self optUnlinkAt: i]]. i := i + 1]. ^0].
     ^0
   ]
   SysRtInterp class >> optUnlinkAll [
@@ -109038,25 +109040,29 @@ locals old i a j oopAtPut:i:v:/o oopAtPut:i:v:/p
  call mc-flush! 0
  ret 1
 end
-function opt-invalidate-selector! 1 834 839
+function opt-invalidate-selector! 1 834 841
 params sel
-locals i e deps j hit
- alloc 5
- line 837
+locals i e deps j hit w
+ alloc 6
+ line 839
  pushGlobal opt-live
  load
  jf 1
- line 837
+ line 839
+ pushStr 2a66616374732a
+ call st-symbol 1
+ storeLocal 5
+ line 839
  push 0
  storeLocal 0
- line 837
+ line 839
  label 3
  loadLocal 0
  pushGlobal opt-nentries
  load
  lt
  jf 4
- line 837
+ line 839
  pushGlobal opt-entries
  load
  loadLocal 0
@@ -109067,22 +109073,22 @@ locals i e deps j hit
  add
  load
  storeLocal 1
- line 837
+ line 839
  loadLocal 1
  pushGlobal st-nil
  load
  neq
  jf 5
- line 837
+ line 839
  loadLocal 1
  push 40
  add
  load
  storeLocal 2
- line 837
+ line 839
  push 0
  storeLocal 3
- line 837
+ line 839
  loadLocal 1
  push 24
  add
@@ -109093,7 +109099,7 @@ locals i e deps j hit
  loadLocal -1
  eq
  storeLocal 4
- line 837
+ line 839
  label 7
  loadLocal 4
  jt 8
@@ -109106,7 +109112,7 @@ locals i e deps j hit
  shr
  lt
  jf 8
- line 837
+ line 839
  loadLocal 2
  loadLocal 3
  push 3
@@ -109117,88 +109123,100 @@ locals i e deps j hit
  load
  loadLocal -1
  eq
+ jt 11
+ loadLocal 2
+ loadLocal 3
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ loadLocal 5
+ eq
  jf 9
- line 837
+ label 11
+ line 839
  push 1
  storeLocal 4
  label 9
  label 10
- line 837
+ line 839
  loadLocal 3
  push 1
  add
  storeLocal 3
  jump 7
  label 8
- line 837
+ line 839
  loadLocal 4
- jf 11
- line 837
+ jf 12
+ line 839
  loadLocal 0
  call opt-unlink-at! 1
  pop
- label 11
  label 12
+ label 13
  label 5
  label 6
- line 837
+ line 839
  loadLocal 0
  push 1
  add
  storeLocal 0
  jump 3
  label 4
- line 837
+ line 839
  push 0
  ret 1
  label 1
  label 2
- line 838
+ line 840
  push 0
  ret 1
 end
-function opt-unlink-all! 0 840 845
+function opt-unlink-all! 0 842 847
 params
 locals i
  alloc 1
- line 843
+ line 845
  pushGlobal opt-live
  load
  jf 1
- line 843
+ line 845
  push 0
  storeLocal 0
- line 843
+ line 845
  label 3
  loadLocal 0
  pushGlobal opt-nentries
  load
  lt
  jf 4
- line 843
+ line 845
  loadLocal 0
  call opt-unlink-at! 1
  pop
- line 843
+ line 845
  loadLocal 0
  push 1
  add
  storeLocal 0
  jump 3
  label 4
- line 843
+ line 845
  push 0
  ret 1
  label 1
  label 2
- line 844
+ line 846
  push 0
  ret 1
 end
-function opt-replaced! 1 846 851
+function opt-replaced! 1 848 853
 params old
 locals
- line 849
+ line 851
  pushGlobal opt-live
  load
  jf 1
@@ -109239,26 +109257,26 @@ locals
  eq
  jf 1
  label 3
- line 849
+ line 851
  call opt-unlink-all! 0
  ret 1
  label 1
  label 2
- line 850
+ line 852
  push 0
  ret 1
 end
-function opt-before-image! 0 852 859
+function opt-before-image! 0 854 861
 params
 locals
- line 855
+ line 857
  call opt-unlink-all! 0
  pop
- line 856
+ line 858
  pushGlobal opt-hits
  load
  jf 1
- line 856
+ line 858
  pushGlobal opt-hits
  load
  push 131072
@@ -109266,40 +109284,40 @@ locals
  memFill
  label 1
  label 2
- line 857
+ line 859
  pushGlobal opt-queue
  push 0
  store
- line 858
+ line 860
  pushGlobal opt-qn
  push 0
  store
  push 0
  ret 1
 end
-function opt-after-import! 0 860 866
+function opt-after-import! 0 862 868
 params
 locals
- line 862
+ line 864
  pushGlobal opt-entries
  push 0
  store
- line 863
+ line 865
  pushGlobal opt-nentries
  push 0
  store
- line 864
+ line 866
  pushGlobal opt-index
  push 0
  store
- line 865
+ line 867
  call stjit-profiles-forget! 0
  ret 1
 end
-function opt-dead-enter! 1 867 872
+function opt-dead-enter! 1 869 874
 params m
 locals
- line 871
+ line 873
  pushGlobal ip-code
  pushGlobal opt-dead-trap
  load
@@ -109307,20 +109325,20 @@ locals
  push 0
  ret 1
 end
-function opt-map-has? 2 873 881
+function opt-map-has? 2 875 883
 params m pc
 locals lits r mp pcs i
  alloc 5
- line 877
+ line 879
  loadLocal -2
  push 48
  add
  load
  storeLocal 0
- line 878
+ line 880
  push 0
  storeLocal 1
- line 879
+ line 881
  loadLocal 0
  pushGlobal st-nil
  load
@@ -109335,7 +109353,7 @@ locals lits r mp pcs i
  push 0
  gt
  jf 1
- line 879
+ line 881
  loadLocal 0
  loadLocal 0
  push 16
@@ -109352,7 +109370,7 @@ locals lits r mp pcs i
  add
  load
  storeLocal 2
- line 879
+ line 881
  loadLocal 2
  push 3
  and
@@ -109392,16 +109410,16 @@ locals lits r mp pcs i
  load
  call ptr-array? 1
  jf 3
- line 879
+ line 881
  loadLocal 2
  push 32
  add
  load
  storeLocal 3
- line 879
+ line 881
  push 0
  storeLocal 4
- line 879
+ line 881
  label 9
  loadLocal 1
  jt 10
@@ -109414,7 +109432,7 @@ locals lits r mp pcs i
  shr
  lt
  jf 10
- line 879
+ line 881
  loadLocal 3
  loadLocal 4
  push 3
@@ -109430,12 +109448,12 @@ locals lits r mp pcs i
  or
  eq
  jf 11
- line 879
+ line 881
  push 1
  storeLocal 1
  label 11
  label 12
- line 879
+ line 881
  loadLocal 4
  push 1
  add
@@ -109446,29 +109464,29 @@ locals lits r mp pcs i
  label 4
  label 1
  label 2
- line 880
+ line 882
  loadLocal 1
  ret 1
 end
-function op-h-opt-dead 0 882 890
+function op-h-opt-dead 0 884 892
 params
 locals m ctxEscapeChain:/c2
  alloc 2
- line 885
+ line 887
  pushGlobal ip-pc
  pushGlobal ip-pc
  load
  push 1
  sub
  store
- line 886
+ line 888
  pushGlobal ip-ctx
  load
  push 48
  add
  load
  storeLocal 0
- line 887
+ line 889
  pushGlobal ip-code
  loadLocal 0
  push 56
@@ -109477,13 +109495,13 @@ locals m ctxEscapeChain:/c2
  push 24
  add
  store
- line 888
+ line 890
  loadLocal 0
  pushGlobal ip-pc
  load
  call opt-map-has? 2
  jf 1
- line 888
+ line 890
  pushGlobal ip-ctx
  load
  storeLocal 1
@@ -109512,7 +109530,7 @@ locals m ctxEscapeChain:/c2
  storeLocal 1
  jump 3
  label 4
- line 888
+ line 890
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -109531,7 +109549,7 @@ locals m ctxEscapeChain:/c2
  push 1
  add
  store
- line 888
+ line 890
  pushStr 64656f7074696d697a65
  call st-symbol 1
  push 0
@@ -109540,27 +109558,27 @@ locals m ctxEscapeChain:/c2
  ret 1
  label 1
  label 2
- line 889
+ line 891
  push 0
  ret 1
 end
-function opt-prof-frames! 2 891 900
+function opt-prof-frames! 2 893 902
 params m pc
 locals lits mp r org scopes i k s o n d
  alloc 11
- line 895
+ line 897
  loadLocal -2
  push 48
  add
  load
  storeLocal 0
- line 896
+ line 898
  push 0
  storeLocal 1
- line 897
+ line 899
  push 0
  storeLocal 2
- line 898
+ line 900
  pushGlobal opt-map-class
  load
  jf 1
@@ -109578,7 +109596,7 @@ locals lits mp r org scopes i k s o n d
  push 0
  gt
  jf 1
- line 898
+ line 900
  loadLocal 0
  loadLocal 0
  push 16
@@ -109595,7 +109613,7 @@ locals lits mp r org scopes i k s o n d
  add
  load
  storeLocal 1
- line 898
+ line 900
  loadLocal 1
  push 3
  and
@@ -109641,34 +109659,34 @@ locals lits mp r org scopes i k s o n d
  load
  call ptr-array? 1
  jf 3
- line 898
+ line 900
  loadLocal 1
  push 40
  add
  load
  storeLocal 3
- line 898
+ line 900
  loadLocal 1
  push 48
  add
  load
  storeLocal 4
- line 898
+ line 900
  push 0
  storeLocal 5
- line 898
+ line 900
  push -1
  storeLocal 6
- line 898
+ line 900
  push 0
  storeLocal 7
- line 898
+ line 900
  push 0
  storeLocal 8
- line 898
+ line 900
  push 0
  storeLocal 9
- line 898
+ line 900
  label 9
  loadLocal 5
  push 2
@@ -109681,7 +109699,7 @@ locals lits mp r org scopes i k s o n d
  shr
  lt
  jf 10
- line 898
+ line 900
  loadLocal 3
  loadLocal 5
  push 3
@@ -109695,24 +109713,24 @@ locals lits mp r org scopes i k s o n d
  loadLocal -1
  lte
  jf 11
- line 898
+ line 900
  loadLocal 5
  storeLocal 6
  label 11
  label 12
- line 898
+ line 900
  loadLocal 5
  push 3
  add
  storeLocal 5
  jump 9
  label 10
- line 898
+ line 900
  loadLocal 6
  push 0
  gte
  jf 13
- line 898
+ line 900
  loadLocal 3
  loadLocal 6
  push 1
@@ -109726,7 +109744,7 @@ locals lits mp r org scopes i k s o n d
  push 1
  shr
  storeLocal 7
- line 898
+ line 900
  loadLocal 3
  loadLocal 6
  push 2
@@ -109740,7 +109758,7 @@ locals lits mp r org scopes i k s o n d
  push 1
  shr
  storeLocal 8
- line 898
+ line 900
  label 15
  loadLocal 7
  push 0
@@ -109759,7 +109777,7 @@ locals lits mp r org scopes i k s o n d
  push 64
  lt
  jf 16
- line 898
+ line 900
  loadLocal 4
  loadLocal 7
  push 3
@@ -109769,7 +109787,7 @@ locals lits mp r org scopes i k s o n d
  add
  load
  storeLocal 10
- line 898
+ line 900
  pushGlobal prof-frames
  load
  loadLocal 10
@@ -109779,7 +109797,7 @@ locals lits mp r org scopes i k s o n d
  call prof-key 1
  call vec-push! 2
  pop
- line 898
+ line 900
  pushGlobal prof-frames
  load
  loadLocal 10
@@ -109790,7 +109808,7 @@ locals lits mp r org scopes i k s o n d
  call prof-line 2
  call vec-push! 2
  pop
- line 898
+ line 900
  loadLocal 10
  push 40
  add
@@ -109798,7 +109816,7 @@ locals lits mp r org scopes i k s o n d
  push 1
  shr
  storeLocal 8
- line 898
+ line 900
  loadLocal 10
  push 32
  add
@@ -109806,14 +109824,14 @@ locals lits mp r org scopes i k s o n d
  push 1
  shr
  storeLocal 7
- line 898
+ line 900
  loadLocal 9
  push 1
  add
  storeLocal 9
  jump 15
  label 16
- line 898
+ line 900
  push 1
  storeLocal 2
  label 13
@@ -109822,25 +109840,25 @@ locals lits mp r org scopes i k s o n d
  label 4
  label 1
  label 2
- line 899
+ line 901
  loadLocal 2
  ret 1
 end
-function opt-configure! 1 904 911
+function opt-configure! 1 906 913
 params t
 locals
- line 907
+ line 909
  loadLocal -1
  push 0
  gt
  jf 1
- line 907
+ line 909
  pushGlobal stjit-profiling
  push 1
  store
  label 1
  label 2
- line 908
+ line 910
  pushGlobal opt-threshold
  loadLocal -1
  push 0
@@ -109852,23 +109870,23 @@ locals
  push 0
  label 4
  store
- line 909
+ line 911
  pushGlobal opt-countdown
  loadLocal -1
  push 1
  eq
  jf 5
- line 909
+ line 911
  push 1
  jump 6
  label 5
- line 909
+ line 911
  push 4
  loadLocal -1
  mul
  label 6
  store
- line 910
+ line 912
  loadLocal -1
  push 0
  gt
@@ -109878,7 +109896,7 @@ locals
  push 0
  eq
  jf 7
- line 910
+ line 912
  pushGlobal opt-hits
  push 1048576
  call xmalloc 1
@@ -109888,21 +109906,21 @@ locals
  push 0
  ret 1
 end
-function opt-count-reset! 1 913 919
+function opt-count-reset! 1 915 921
 params j
 locals
- line 916
+ line 918
  pushGlobal opt-hits
  load
  push 0
  eq
  jf 1
- line 916
+ line 918
  push 0
  ret 1
  label 1
  label 2
- line 917
+ line 919
  pushGlobal opt-hits
  load
  loadLocal -1
@@ -109913,15 +109931,15 @@ locals
  add
  push 0
  store
- line 918
+ line 920
  push 0
  ret 1
 end
-function opt-sample! 2 926 938
+function opt-sample! 2 928 940
 params m j
 locals c n
  alloc 2
- line 933
+ line 935
  pushGlobal opt-hits
  load
  loadLocal -1
@@ -109931,43 +109949,43 @@ locals c n
  and
  add
  storeLocal 0
- line 934
+ line 936
  loadLocal 0
  load
  push 1
  add
  storeLocal 1
- line 935
+ line 937
  loadLocal 0
  loadLocal 1
  store
- line 936
+ line 938
  loadLocal 1
  pushGlobal opt-countdown
  load
  eq
  jf 1
- line 936
+ line 938
  loadLocal -2
  call opt-enqueue! 1
  ret 1
  label 1
  label 2
- line 937
+ line 939
  push 0
  ret 1
 end
-function opt-enqueue! 1 939 945
+function opt-enqueue! 1 941 947
 params m
 locals oopAtPut:i:v:/o oopAtPut:i:v:/i oopAtPut:i:v:/p
  alloc 3
- line 942
+ line 944
  pushGlobal opt-queue
  load
  push 0
  eq
  jf 1
- line 942
+ line 944
  pushGlobal opt-queue
  pushGlobal opt-queue-max
  load
@@ -109975,14 +109993,14 @@ locals oopAtPut:i:v:/o oopAtPut:i:v:/i oopAtPut:i:v:/p
  store
  label 1
  label 2
- line 943
+ line 945
  pushGlobal opt-qn
  load
  pushGlobal opt-queue-max
  load
  lt
  jf 3
- line 943
+ line 945
  pushGlobal opt-queue
  load
  storeLocal 0
@@ -110005,45 +110023,45 @@ locals oopAtPut:i:v:/o oopAtPut:i:v:/i oopAtPut:i:v:/p
  loadLocal -1
  call wb-at! 3
  pop
- line 943
+ line 945
  pushGlobal opt-qn
  pushGlobal opt-qn
  load
  push 1
  add
  store
- line 943
+ line 945
  pushGlobal opt-queued
  pushGlobal opt-queued
  load
  push 1
  add
  store
- line 943
+ line 945
  pushGlobal opt-sem
  load
  jf 5
- line 943
+ line 945
  pushGlobal opt-sem
  load
  call sem-signal! 1
  ret 1
  label 5
  label 6
- line 943
+ line 945
  push 0
  ret 1
  label 3
  label 4
- line 944
+ line 946
  push 0
  ret 1
 end
-function opt-control-prim! 1 946 974
+function opt-control-prim! 1 948 976
 params argc
 locals rcv x m i optConfigure:/t oopAtPut:i:v:/o oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/o oopAtPut:i:v:/i oopAtPut:i:v:/v oopAtPut:i:v:/p oopAtPut:i:v:/v stInt:/n max:b:/a oopAtPut:i:v:/p oopAtPut:i:v:/v oopAtPut:i:v:/p
  alloc 18
- line 949
+ line 951
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -110059,7 +110077,7 @@ locals rcv x m i optConfigure:/t oopAtPut:i:v:/o oopAtPut:i:v:/v oopAtPut:i:v:/p
  add
  load
  storeLocal 0
- line 950
+ line 952
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -110073,7 +110091,7 @@ locals rcv x m i optConfigure:/t oopAtPut:i:v:/o oopAtPut:i:v:/v oopAtPut:i:v:/p
  add
  load
  storeLocal 1
- line 951
+ line 953
  loadLocal -1
  push 1
  eq
@@ -110125,11 +110143,11 @@ locals rcv x m i optConfigure:/t oopAtPut:i:v:/o oopAtPut:i:v:/v oopAtPut:i:v:/p
  pushStr 70726f66696c65
  call st-str= 2
  jf 1
- line 951
+ line 953
  pushGlobal stjit-profiling
  push 1
  store
- line 951
+ line 953
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -110160,7 +110178,7 @@ locals rcv x m i optConfigure:/t oopAtPut:i:v:/o oopAtPut:i:v:/v oopAtPut:i:v:/p
  ret 1
  label 1
  label 2
- line 952
+ line 954
  loadLocal -1
  push 1
  eq
@@ -110212,13 +110230,13 @@ locals rcv x m i optConfigure:/t oopAtPut:i:v:/o oopAtPut:i:v:/v oopAtPut:i:v:/p
  pushStr 7265706f7274
  call st-str= 2
  jf 7
- line 952
+ line 954
  loadLocal -1
  call opt-report! 1
  ret 1
  label 7
  label 8
- line 953
+ line 955
  loadLocal -1
  push 1
  eq
@@ -110284,12 +110302,12 @@ locals rcv x m i optConfigure:/t oopAtPut:i:v:/o oopAtPut:i:v:/v oopAtPut:i:v:/p
  jf 13
  label 16
  label 15
- line 953
+ line 955
  loadLocal 1
  push 1
  and
  jf 22
- line 953
+ line 955
  loadLocal 1
  push 1
  shr
@@ -110344,43 +110362,43 @@ locals rcv x m i optConfigure:/t oopAtPut:i:v:/o oopAtPut:i:v:/v oopAtPut:i:v:/p
  label 31
  jump 23
  label 22
- line 953
+ line 955
  loadLocal 1
  pushGlobal st-nil
  load
  neq
  jf 32
- line 953
+ line 955
  pushGlobal opt-sem
  loadLocal 1
  store
  label 32
  label 33
  label 23
- line 953
+ line 955
  pushGlobal opt-qn
  load
  push 0
  gt
  jf 34
- line 953
+ line 955
  pushGlobal opt-queue
  load
  push 24
  add
  load
  storeLocal 2
- line 953
+ line 955
  push 1
  storeLocal 3
- line 953
+ line 955
  label 36
  loadLocal 3
  pushGlobal opt-qn
  load
  lt
  jf 37
- line 953
+ line 955
  pushGlobal opt-queue
  load
  storeLocal 5
@@ -110412,21 +110430,21 @@ locals rcv x m i optConfigure:/t oopAtPut:i:v:/o oopAtPut:i:v:/v oopAtPut:i:v:/p
  loadLocal 6
  call wb-at! 3
  pop
- line 953
+ line 955
  loadLocal 3
  push 1
  add
  storeLocal 3
  jump 36
  label 37
- line 953
+ line 955
  pushGlobal opt-qn
  pushGlobal opt-qn
  load
  push 1
  sub
  store
- line 953
+ line 955
  pushGlobal opt-queue
  load
  storeLocal 8
@@ -110452,7 +110470,7 @@ locals rcv x m i optConfigure:/t oopAtPut:i:v:/o oopAtPut:i:v:/v oopAtPut:i:v:/p
  loadLocal 10
  call wb-at! 3
  pop
- line 953
+ line 955
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -110482,7 +110500,7 @@ locals rcv x m i optConfigure:/t oopAtPut:i:v:/o oopAtPut:i:v:/v oopAtPut:i:v:/p
  ret 1
  label 34
  label 35
- line 953
+ line 955
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -110513,7 +110531,7 @@ locals rcv x m i optConfigure:/t oopAtPut:i:v:/o oopAtPut:i:v:/v oopAtPut:i:v:/p
  ret 1
  label 13
  label 14
- line 958
+ line 960
  loadLocal -1
  push 1
  eq
@@ -110561,13 +110579,13 @@ locals rcv x m i optConfigure:/t oopAtPut:i:v:/o oopAtPut:i:v:/v oopAtPut:i:v:/p
  load
  eq
  jf 38
- line 959
+ line 961
  loadLocal 1
  push 112
  add
  load
  storeLocal 2
- line 960
+ line 962
  loadLocal 2
  push 1
  and
@@ -110584,7 +110602,7 @@ locals rcv x m i optConfigure:/t oopAtPut:i:v:/o oopAtPut:i:v:/v oopAtPut:i:v:/p
  push 0
  gt
  jf 44
- line 961
+ line 963
  pushGlobal stjit-threshold
  load
  storeLocal 14
@@ -110618,7 +110636,7 @@ locals rcv x m i optConfigure:/t oopAtPut:i:v:/o oopAtPut:i:v:/v oopAtPut:i:v:/p
  pop
  label 44
  label 45
- line 962
+ line 964
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -110649,7 +110667,7 @@ locals rcv x m i optConfigure:/t oopAtPut:i:v:/o oopAtPut:i:v:/v oopAtPut:i:v:/p
  ret 1
  label 38
  label 39
- line 966
+ line 968
  loadLocal -1
  push 1
  eq
@@ -110706,13 +110724,13 @@ locals rcv x m i optConfigure:/t oopAtPut:i:v:/o oopAtPut:i:v:/v oopAtPut:i:v:/p
  push 1
  eq
  jf 49
- line 967
+ line 969
  loadLocal 1
  push 24
  add
  load
  storeLocal 3
- line 968
+ line 970
  loadLocal 3
  push 3
  and
@@ -110746,13 +110764,13 @@ locals rcv x m i optConfigure:/t oopAtPut:i:v:/o oopAtPut:i:v:/v oopAtPut:i:v:/p
  load
  eq
  jf 55
- line 969
+ line 971
  loadLocal 3
  push 112
  add
  load
  storeLocal 2
- line 970
+ line 972
  loadLocal 2
  push 1
  and
@@ -110777,7 +110795,7 @@ locals rcv x m i optConfigure:/t oopAtPut:i:v:/o oopAtPut:i:v:/v oopAtPut:i:v:/p
  push 0
  eq
  jf 61
- line 971
+ line 973
  push 3
  storeLocal 16
  loadLocal 3
@@ -110796,7 +110814,7 @@ locals rcv x m i optConfigure:/t oopAtPut:i:v:/o oopAtPut:i:v:/v oopAtPut:i:v:/p
  label 62
  label 55
  label 56
- line 972
+ line 974
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -110827,15 +110845,15 @@ locals rcv x m i optConfigure:/t oopAtPut:i:v:/o oopAtPut:i:v:/v oopAtPut:i:v:/p
  ret 1
  label 49
  label 50
- line 973
+ line 975
  push 0
  ret 1
 end
-function opt-report! 1 975 992
+function opt-report! 1 977 994
 params argc
 locals r a i k e ctxAtPut:i:v:/v
  alloc 6
- line 978
+ line 980
  push 8
  push 32
  pushGlobal opt-live
@@ -110844,22 +110862,22 @@ locals r a i k e ctxAtPut:i:v:/v
  mul
  call gc-ensure! 1
  pop
- line 979
+ line 981
  push 7
  call array-new 1
  storeLocal 0
- line 980
+ line 982
  pushGlobal opt-live
  load
  call array-new 1
  storeLocal 1
- line 981
+ line 983
  push 0
  storeLocal 2
- line 982
+ line 984
  push 0
  storeLocal 3
- line 983
+ line 985
  label 1
  loadLocal 2
  pushGlobal opt-nentries
@@ -110871,7 +110889,7 @@ locals r a i k e ctxAtPut:i:v:/v
  load
  lt
  jf 2
- line 983
+ line 985
  pushGlobal opt-entries
  load
  loadLocal 2
@@ -110882,13 +110900,13 @@ locals r a i k e ctxAtPut:i:v:/v
  add
  load
  storeLocal 4
- line 983
+ line 985
  loadLocal 4
  pushGlobal st-nil
  load
  neq
  jf 3
- line 983
+ line 985
  loadLocal 4
  push 24
  add
@@ -110903,21 +110921,21 @@ locals r a i k e ctxAtPut:i:v:/v
  add
  loadLocal 5
  store
- line 983
+ line 985
  loadLocal 3
  push 1
  add
  storeLocal 3
  label 3
  label 4
- line 983
+ line 985
  loadLocal 2
  push 1
  add
  storeLocal 2
  jump 1
  label 2
- line 984
+ line 986
  loadLocal 0
  push 24
  add
@@ -110928,7 +110946,7 @@ locals r a i k e ctxAtPut:i:v:/v
  push 1
  or
  store
- line 985
+ line 987
  loadLocal 0
  push 32
  add
@@ -110939,7 +110957,7 @@ locals r a i k e ctxAtPut:i:v:/v
  push 1
  or
  store
- line 986
+ line 988
  loadLocal 0
  push 40
  add
@@ -110950,7 +110968,7 @@ locals r a i k e ctxAtPut:i:v:/v
  push 1
  or
  store
- line 987
+ line 989
  loadLocal 0
  push 48
  add
@@ -110961,7 +110979,7 @@ locals r a i k e ctxAtPut:i:v:/v
  push 1
  or
  store
- line 988
+ line 990
  loadLocal 0
  push 56
  add
@@ -110972,7 +110990,7 @@ locals r a i k e ctxAtPut:i:v:/v
  push 1
  or
  store
- line 989
+ line 991
  loadLocal 0
  push 64
  add
@@ -110983,13 +111001,13 @@ locals r a i k e ctxAtPut:i:v:/v
  push 1
  or
  store
- line 990
+ line 992
  loadLocal 0
  push 72
  add
  loadLocal 1
  store
- line 991
+ line 993
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -111018,11 +111036,11 @@ locals r a i k e ctxAtPut:i:v:/v
  push 1
  ret 1
 end
-function opt-start! 1 993 1000
+function opt-start! 1 995 1002
 params t
 locals g stSend1:sel:a:/rcv stSend1:sel:a:/sel
  alloc 3
- line 997
+ line 999
  loadLocal -1
  push 0
  gt
@@ -111071,16 +111089,16 @@ locals g stSend1:sel:a:/rcv stSend1:sel:a:/sel
  store
  label 7
  label 8
- line 998
+ line 1000
  loadLocal -1
  push 0
  gt
  jf 9
- line 998
+ line 1000
  pushStr 4f7074696d697a6572
  call global-find 1
  storeLocal 0
- line 998
+ line 1000
  loadLocal 0
  push 0
  neq
@@ -111093,7 +111111,7 @@ locals g stSend1:sel:a:/rcv stSend1:sel:a:/sel
  load
  neq
  jf 11
- line 998
+ line 1000
  loadLocal 0
  push 32
  add
@@ -111116,41 +111134,41 @@ locals g stSend1:sel:a:/rcv stSend1:sel:a:/sel
  ret 1
  label 11
  label 12
- line 998
+ line 1000
  push 0
  ret 1
  label 9
  label 10
- line 999
+ line 1001
  push 0
  ret 1
 end
-function opt-verify! 2 1001 1011
+function opt-verify! 2 1003 1013
 params opt cls
 locals r
  alloc 1
- line 1007
+ line 1009
  pushGlobal vf-allow-optimized
  push 1
  store
- line 1008
+ line 1010
  loadLocal -2
  loadLocal -1
  call method-verify-top! 2
  storeLocal 0
- line 1009
+ line 1011
  pushGlobal vf-allow-optimized
  push 0
  store
- line 1010
+ line 1012
  loadLocal 0
  ret 1
 end
-function opt-prim! 2 1012 1022
+function opt-prim! 2 1014 1024
 params n argc
 locals rcv opt m deps src e copy i lits e2 optVerify:cls:/cls optVerify:cls:/r ctxAtPut:i:v:/v oopClass:/o primReturn:v:/v primReturn:v:/v
  alloc 16
- line 1016
+ line 1018
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -111166,12 +111184,12 @@ locals rcv opt m deps src e copy i lits e2 optVerify:cls:/cls optVerify:cls:/r c
  add
  load
  storeLocal 0
- line 1017
+ line 1019
  loadLocal -2
  push 356
  eq
  jf 1
- line 1017
+ line 1019
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -111185,7 +111203,7 @@ locals rcv opt m deps src e copy i lits e2 optVerify:cls:/cls optVerify:cls:/r c
  add
  load
  storeLocal 1
- line 1017
+ line 1019
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -111201,7 +111219,7 @@ locals rcv opt m deps src e copy i lits e2 optVerify:cls:/cls optVerify:cls:/r c
  add
  load
  storeLocal 2
- line 1017
+ line 1019
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -111217,7 +111235,7 @@ locals rcv opt m deps src e copy i lits e2 optVerify:cls:/cls optVerify:cls:/r c
  add
  load
  storeLocal 3
- line 1017
+ line 1019
  loadLocal 0
  pushGlobal st-smirror
  load
@@ -111269,22 +111287,22 @@ locals rcv opt m deps src e copy i lits e2 optVerify:cls:/cls optVerify:cls:/r c
  label 7
  label 6
  label 5
- line 1017
+ line 1019
  push 0
  ret 1
  label 3
  label 4
- line 1017
+ line 1019
  loadLocal 1
  pushGlobal st-nil
  load
  eq
  jf 13
- line 1017
+ line 1019
  loadLocal 2
  call opt-entry-of 1
  jf 15
- line 1017
+ line 1019
  pushGlobal opt-index
  load
  loadLocal 2
@@ -111296,7 +111314,7 @@ locals rcv opt m deps src e copy i lits e2 optVerify:cls:/cls optVerify:cls:/r c
  pop
  label 15
  label 16
- line 1017
+ line 1019
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -111326,7 +111344,7 @@ locals rcv opt m deps src e copy i lits e2 optVerify:cls:/cls optVerify:cls:/r c
  ret 1
  label 13
  label 14
- line 1017
+ line 1019
  loadLocal 2
  push 80
  add
@@ -111480,12 +111498,12 @@ locals rcv opt m deps src e copy i lits e2 optVerify:cls:/cls optVerify:cls:/r c
  label 21
  label 20
  label 19
- line 1017
+ line 1019
  push 0
  ret 1
  label 17
  label 18
- line 1017
+ line 1019
  push 512
  push 8
  pushGlobal ip-ctx
@@ -111511,7 +111529,7 @@ locals rcv opt m deps src e copy i lits e2 optVerify:cls:/cls optVerify:cls:/r c
  add
  call gc-ensure! 1
  pop
- line 1017
+ line 1019
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -111527,17 +111545,17 @@ locals rcv opt m deps src e copy i lits e2 optVerify:cls:/cls optVerify:cls:/r c
  add
  load
  storeLocal 4
- line 1017
+ line 1019
  push 3
  call array-new 1
  storeLocal 5
- line 1017
+ line 1019
  push 0
  storeLocal 6
- line 1017
+ line 1019
  push 0
  storeLocal 7
- line 1017
+ line 1019
  loadLocal 4
  push 16
  add
@@ -111546,7 +111564,7 @@ locals rcv opt m deps src e copy i lits e2 optVerify:cls:/cls optVerify:cls:/r c
  shr
  call array-new 1
  storeLocal 6
- line 1017
+ line 1019
  label 34
  loadLocal 7
  loadLocal 4
@@ -111557,7 +111575,7 @@ locals rcv opt m deps src e copy i lits e2 optVerify:cls:/cls optVerify:cls:/r c
  shr
  lt
  jf 35
- line 1017
+ line 1019
  loadLocal 4
  loadLocal 7
  push 3
@@ -111576,14 +111594,14 @@ locals rcv opt m deps src e copy i lits e2 optVerify:cls:/cls optVerify:cls:/r c
  add
  loadLocal 12
  store
- line 1017
+ line 1019
  loadLocal 7
  push 1
  add
  storeLocal 7
  jump 34
  label 35
- line 1017
+ line 1019
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -111614,7 +111632,7 @@ locals rcv opt m deps src e copy i lits e2 optVerify:cls:/cls optVerify:cls:/r c
  loadLocal 5
  call opt-link! 4
  pop
- line 1017
+ line 1019
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -111631,7 +111649,7 @@ locals rcv opt m deps src e copy i lits e2 optVerify:cls:/cls optVerify:cls:/r c
  add
  load
  storeLocal 8
- line 1017
+ line 1019
  pushGlobal opt-map-class
  load
  push 0
@@ -111670,7 +111688,7 @@ locals rcv opt m deps src e copy i lits e2 optVerify:cls:/cls optVerify:cls:/r c
  and
  not
  jf 36
- line 1017
+ line 1019
  pushGlobal opt-map-class
  loadLocal 8
  loadLocal 8
@@ -111715,7 +111733,7 @@ locals rcv opt m deps src e copy i lits e2 optVerify:cls:/cls optVerify:cls:/r c
  store
  label 36
  label 37
- line 1017
+ line 1019
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -111760,12 +111778,12 @@ locals rcv opt m deps src e copy i lits e2 optVerify:cls:/cls optVerify:cls:/r c
  ret 1
  label 1
  label 2
- line 1018
+ line 1020
  loadLocal -2
  push 357
  eq
  jf 42
- line 1018
+ line 1020
  loadLocal 0
  push 3
  and
@@ -111799,26 +111817,26 @@ locals rcv opt m deps src e copy i lits e2 optVerify:cls:/cls optVerify:cls:/r c
  load
  eq
  jf 44
- line 1018
+ line 1020
  loadLocal 0
  call opt-entry-of 1
  jump 45
  label 44
- line 1018
+ line 1020
  push 0
  label 45
  storeLocal 9
- line 1018
+ line 1020
  loadLocal 9
  jf 50
- line 1018
+ line 1020
  loadLocal 9
  push 32
  add
  load
  jump 51
  label 50
- line 1018
+ line 1020
  pushGlobal st-nil
  load
  label 51
@@ -111852,38 +111870,38 @@ locals rcv opt m deps src e copy i lits e2 optVerify:cls:/cls optVerify:cls:/r c
  ret 1
  label 42
  label 43
- line 1019
+ line 1021
  loadLocal -2
  push 358
  eq
  jf 52
- line 1019
+ line 1021
  loadLocal -1
  call opt-deopt-prim! 1
  ret 1
  label 52
  label 53
- line 1020
+ line 1022
  loadLocal -2
  push 359
  eq
  jf 54
- line 1020
+ line 1022
  loadLocal -1
  call opt-control-prim! 1
  ret 1
  label 54
  label 55
- line 1021
+ line 1023
  pushGlobal prim-unknown
  load
  ret 1
 end
-function opt-depth-at 4 1023 1031
+function opt-depth-at 4 1025 1033
 params m cls pc insend
 locals len isOptSendOp:/op
  alloc 2
- line 1028
+ line 1030
  loadLocal -4
  push 56
  add
@@ -111894,7 +111912,7 @@ locals len isOptSendOp:/op
  push 8
  shr
  storeLocal 0
- line 1029
+ line 1031
  loadLocal -4
  loadLocal -3
  call method-verify-top! 2
@@ -111931,10 +111949,10 @@ locals len isOptSendOp:/op
  push 0
  gte
  jf 1
- line 1029
+ line 1031
  loadLocal -1
  jf 3
- line 1029
+ line 1031
  loadLocal -2
  push 3
  gte
@@ -111991,7 +112009,7 @@ locals len isOptSendOp:/op
  label 8
  label 7
  jf 5
- line 1029
+ line 1031
  pushGlobal vf-depth
  load
  loadLocal -2
@@ -112004,12 +112022,12 @@ locals len isOptSendOp:/op
  ret 1
  label 5
  label 6
- line 1029
+ line 1031
  push -1
  ret 1
  label 3
  label 4
- line 1029
+ line 1031
  pushGlobal vf-depth
  load
  loadLocal -2
@@ -112020,42 +112038,42 @@ locals len isOptSendOp:/op
  ret 1
  label 1
  label 2
- line 1030
+ line 1032
  push -1
  ret 1
 end
-function opt-send-op? 1 1032 1036
+function opt-send-op? 1 1034 1038
 params op
 locals
- line 1035
+ line 1037
  loadLocal -1
  push 15
  eq
  dup
  jt 1
  pop
- line 1035
+ line 1037
  loadLocal -1
  push 16
  eq
  dup
  jt 2
  pop
- line 1035
+ line 1037
  loadLocal -1
  push 26
  eq
  dup
  jt 3
  pop
- line 1035
+ line 1037
  loadLocal -1
  push 28
  eq
  dup
  jt 4
  pop
- line 1035
+ line 1037
  loadLocal -1
  push 33
  eq
@@ -112065,10 +112083,10 @@ locals
  label 1
  ret 1
 end
-function opt-block-frame? 1 1037 1042
+function opt-block-frame? 1 1039 1044
 params f
 locals
- line 1041
+ line 1043
  loadLocal -1
  push 16
  add
@@ -112079,10 +112097,10 @@ locals
  eq
  ret 1
 end
-function opt-outer-index 1 1043 1048
+function opt-outer-index 1 1045 1050
 params f
 locals
- line 1047
+ line 1049
  loadLocal -1
  push 64
  add
@@ -112091,29 +112109,29 @@ locals
  shr
  ret 1
 end
-function opt-has-literal? 2 1049 1059
+function opt-has-literal? 2 1051 1061
 params m x
 locals lits i r
  alloc 3
- line 1054
+ line 1056
  loadLocal -2
  push 48
  add
  load
  storeLocal 0
- line 1055
+ line 1057
  push 0
  storeLocal 1
- line 1056
+ line 1058
  push 0
  storeLocal 2
- line 1057
+ line 1059
  loadLocal 0
  pushGlobal st-nil
  load
  neq
  jf 1
- line 1057
+ line 1059
  label 3
  loadLocal 2
  jt 4
@@ -112126,7 +112144,7 @@ locals lits i r
  shr
  lt
  jf 4
- line 1057
+ line 1059
  loadLocal 0
  loadLocal 1
  push 3
@@ -112138,12 +112156,12 @@ locals lits i r
  loadLocal -1
  eq
  jf 5
- line 1057
+ line 1059
  push 1
  storeLocal 2
  label 5
  label 6
- line 1057
+ line 1059
  loadLocal 1
  push 1
  add
@@ -112152,15 +112170,15 @@ locals lits i r
  label 4
  label 1
  label 2
- line 1058
+ line 1060
  loadLocal 2
  ret 1
 end
-function opt-chain-push! 2 1060 1067
+function opt-chain-push! 2 1062 1069
 params frames j
 locals f
  alloc 1
- line 1064
+ line 1066
  loadLocal -2
  loadLocal -1
  push 3
@@ -112170,7 +112188,7 @@ locals f
  add
  load
  storeLocal 0
- line 1065
+ line 1067
  loadLocal 0
  push 16
  add
@@ -112180,7 +112198,7 @@ locals f
  push 6
  eq
  jf 1
- line 1065
+ line 1067
  loadLocal -2
  loadLocal 0
  push 64
@@ -112192,7 +112210,7 @@ locals f
  pop
  label 1
  label 2
- line 1066
+ line 1068
  loadLocal 0
  push 24
  add
@@ -112215,11 +112233,11 @@ locals f
  call vf-chain-push! 1
  ret 1
 end
-function opt-home-method 2 1068 1076
+function opt-home-method 2 1070 1078
 params frames j
 locals f
  alloc 1
- line 1073
+ line 1075
  loadLocal -2
  loadLocal -1
  push 3
@@ -112229,7 +112247,7 @@ locals f
  add
  load
  storeLocal 0
- line 1074
+ line 1076
  loadLocal 0
  push 16
  add
@@ -112239,7 +112257,7 @@ locals f
  push 6
  eq
  jf 1
- line 1074
+ line 1076
  loadLocal -2
  loadLocal 0
  push 64
@@ -112251,18 +112269,18 @@ locals f
  ret 1
  label 1
  label 2
- line 1075
+ line 1077
  loadLocal 0
  push 24
  add
  load
  ret 1
 end
-function opt-block-depth-at 4 1077 1088
+function opt-block-depth-at 4 1079 1090
 params frames i pc insend
 locals f m cls len isOptSendOp:/op
  alloc 5
- line 1081
+ line 1083
  loadLocal -4
  loadLocal -3
  push 3
@@ -112272,7 +112290,7 @@ locals f m cls len isOptSendOp:/op
  add
  load
  storeLocal 0
- line 1082
+ line 1084
  loadLocal -4
  loadLocal -3
  push 3
@@ -112285,7 +112303,7 @@ locals f m cls len isOptSendOp:/op
  add
  load
  storeLocal 1
- line 1083
+ line 1085
  loadLocal -4
  loadLocal -3
  push 3
@@ -112301,10 +112319,10 @@ locals f m cls len isOptSendOp:/op
  add
  load
  storeLocal 2
- line 1084
+ line 1086
  push 0
  storeLocal 3
- line 1085
+ line 1087
  loadLocal 1
  push 56
  add
@@ -112315,7 +112333,7 @@ locals f m cls len isOptSendOp:/op
  push 8
  shr
  storeLocal 3
- line 1086
+ line 1088
  loadLocal -4
  loadLocal -3
  call opt-home-method 2
@@ -112363,10 +112381,10 @@ locals f m cls len isOptSendOp:/op
  push 0
  gte
  jf 1
- line 1086
+ line 1088
  loadLocal -1
  jf 3
- line 1086
+ line 1088
  loadLocal -2
  push 3
  gte
@@ -112423,7 +112441,7 @@ locals f m cls len isOptSendOp:/op
  label 8
  label 7
  jf 5
- line 1086
+ line 1088
  pushGlobal vf-depth
  load
  loadLocal -2
@@ -112436,12 +112454,12 @@ locals f m cls len isOptSendOp:/op
  ret 1
  label 5
  label 6
- line 1086
+ line 1088
  push -1
  ret 1
  label 3
  label 4
- line 1086
+ line 1088
  pushGlobal vf-depth
  load
  loadLocal -2
@@ -112452,21 +112470,21 @@ locals f m cls len isOptSendOp:/op
  ret 1
  label 1
  label 2
- line 1087
+ line 1089
  push -1
  ret 1
 end
-function opt-dclosure-ok? 4 1089 1096
+function opt-dclosure-ok? 4 1091 1098
 params v frames i dc
 locals m j
  alloc 2
- line 1095
+ line 1097
  loadLocal -4
  push 3
  and
  not
  jf 3
- line 1095
+ line 1097
  loadLocal -4
  push 3
  and
@@ -112501,44 +112519,44 @@ locals m j
  dup
  jt 1
  pop
- line 1095
+ line 1097
  loadLocal -4
  push 24
  add
  load
  storeLocal 0
- line 1095
+ line 1097
  loadLocal -4
  push 32
  add
  load
  storeLocal 1
- line 1095
+ line 1097
  loadLocal 1
  push 1
  and
  jf 9
- line 1095
+ line 1097
  loadLocal 1
  push 1
  shr
  push 0
  gte
  jf 11
- line 1095
+ line 1097
  loadLocal 1
  push 1
  shr
  loadLocal -2
  lte
  jf 13
- line 1095
+ line 1097
  loadLocal 0
  push 3
  and
  not
  jf 15
- line 1095
+ line 1097
  loadLocal 0
  push 3
  and
@@ -112567,7 +112585,7 @@ locals m j
  load
  eq
  jf 17
- line 1095
+ line 1097
  loadLocal 0
  push 3
  and
@@ -112584,7 +112602,7 @@ locals m j
  push 0
  label 24
  jf 23
- line 1095
+ line 1097
  loadLocal 0
  push 64
  add
@@ -112593,7 +112611,7 @@ locals m j
  load
  eq
  jf 27
- line 1095
+ line 1097
  loadLocal -3
  loadLocal 1
  push 1
@@ -112640,17 +112658,17 @@ locals m j
  label 1
  ret 1
 end
-function opt-dclosures-ok? 4 1097 1108
+function opt-dclosures-ok? 4 1099 1110
 params a frames i dc
 locals k ok
  alloc 2
- line 1104
+ line 1106
  push 0
  storeLocal 0
- line 1105
+ line 1107
  push 1
  storeLocal 1
- line 1106
+ line 1108
  label 1
  loadLocal 1
  jf 2
@@ -112663,7 +112681,7 @@ locals k ok
  shr
  lt
  jf 2
- line 1106
+ line 1108
  loadLocal -4
  loadLocal 0
  push 3
@@ -112677,28 +112695,28 @@ locals k ok
  loadLocal -1
  call opt-dclosure-ok? 4
  storeLocal 1
- line 1106
+ line 1108
  loadLocal 0
  push 1
  add
  storeLocal 0
  jump 1
  label 2
- line 1107
+ line 1109
  loadLocal 1
  ret 1
 end
-function opt-dclosure-count 2 1109 1118
+function opt-dclosure-count 2 1111 1120
 params a dc
 locals k n v
  alloc 3
- line 1114
+ line 1116
  push 0
  storeLocal 0
- line 1115
+ line 1117
  push 0
  storeLocal 1
- line 1116
+ line 1118
  label 1
  loadLocal 0
  loadLocal -2
@@ -112709,7 +112727,7 @@ locals k n v
  shr
  lt
  jf 2
- line 1116
+ line 1118
  loadLocal -2
  loadLocal 0
  push 3
@@ -112719,7 +112737,7 @@ locals k n v
  add
  load
  storeLocal 2
- line 1116
+ line 1118
  loadLocal 2
  push 3
  and
@@ -112752,29 +112770,29 @@ locals k n v
  loadLocal -1
  eq
  jf 3
- line 1116
+ line 1118
  loadLocal 1
  push 1
  add
  storeLocal 1
  label 3
  label 4
- line 1116
+ line 1118
  loadLocal 0
  push 1
  add
  storeLocal 0
  jump 1
  label 2
- line 1117
+ line 1119
  loadLocal 1
  ret 1
 end
-function opt-frame-ok? 5 1119 1127
+function opt-frame-ok? 5 1121 1129
 params frames i ctx insend dc
 locals f m pc r slots stk j om isOptDclosuresOk:frames:i:dc:/k isOptDclosuresOk:frames:i:dc:/ok isOptDclosuresOk:frames:i:dc:/k isOptDclosuresOk:frames:i:dc:/ok
  alloc 12
- line 1125
+ line 1127
  loadLocal -5
  loadLocal -4
  push 3
@@ -112784,11 +112802,11 @@ locals f m pc r slots stk j om isOptDclosuresOk:frames:i:dc:/k isOptDclosuresOk:
  add
  load
  storeLocal 0
- line 1126
+ line 1128
  loadLocal 0
  call ptr-array? 1
  jf 2
- line 1126
+ line 1128
  loadLocal 0
  push 16
  add
@@ -112812,43 +112830,43 @@ locals f m pc r slots stk j om isOptDclosuresOk:frames:i:dc:/k isOptDclosuresOk:
  gt
  jf 4
  label 5
- line 1126
+ line 1128
  loadLocal 0
  push 24
  add
  load
  storeLocal 1
- line 1126
+ line 1128
  loadLocal 0
  push 32
  add
  load
  storeLocal 2
- line 1126
+ line 1128
  loadLocal 0
  push 40
  add
  load
  storeLocal 3
- line 1126
+ line 1128
  loadLocal 0
  push 48
  add
  load
  storeLocal 4
- line 1126
+ line 1128
  loadLocal 0
  push 56
  add
  load
  storeLocal 5
- line 1126
+ line 1128
  loadLocal 1
  push 3
  and
  not
  jf 7
- line 1126
+ line 1128
  loadLocal 1
  push 3
  and
@@ -112877,7 +112895,7 @@ locals f m pc r slots stk j om isOptDclosuresOk:frames:i:dc:/k isOptDclosuresOk:
  load
  eq
  jf 9
- line 1126
+ line 1128
  loadLocal 1
  push 3
  and
@@ -112894,27 +112912,27 @@ locals f m pc r slots stk j om isOptDclosuresOk:frames:i:dc:/k isOptDclosuresOk:
  push 0
  label 16
  jf 15
- line 1126
+ line 1128
  loadLocal 1
  push 72
  add
  load
  call class-obj? 1
  jf 19
- line 1126
+ line 1128
  loadLocal 2
  push 1
  and
  jf 21
- line 1126
+ line 1128
  loadLocal 4
  call ptr-array? 1
  jf 23
- line 1126
+ line 1128
  loadLocal 5
  call ptr-array? 1
  jf 25
- line 1126
+ line 1128
  loadLocal 4
  push 16
  add
@@ -112936,7 +112954,7 @@ locals f m pc r slots stk j om isOptDclosuresOk:frames:i:dc:/k isOptDclosuresOk:
  add
  eq
  jf 27
- line 1126
+ line 1128
  loadLocal 3
  loadLocal 1
  push 72
@@ -112944,7 +112962,7 @@ locals f m pc r slots stk j om isOptDclosuresOk:frames:i:dc:/k isOptDclosuresOk:
  load
  call kind-of? 2
  jf 29
- line 1126
+ line 1128
  push 0
  storeLocal 9
  push 0
@@ -112984,7 +113002,7 @@ locals f m pc r slots stk j om isOptDclosuresOk:frames:i:dc:/k isOptDclosuresOk:
  label 33
  loadLocal 9
  jf 31
- line 1126
+ line 1128
  push 0
  storeLocal 11
  push 0
@@ -113024,7 +113042,7 @@ locals f m pc r slots stk j om isOptDclosuresOk:frames:i:dc:/k isOptDclosuresOk:
  label 37
  loadLocal 11
  jf 35
- line 1126
+ line 1128
  loadLocal 0
  push 16
  add
@@ -113034,32 +113052,32 @@ locals f m pc r slots stk j om isOptDclosuresOk:frames:i:dc:/k isOptDclosuresOk:
  push 6
  eq
  jf 38
- line 1126
+ line 1128
  loadLocal 0
  push 64
  add
  load
  storeLocal 6
- line 1126
+ line 1128
  loadLocal 6
  push 1
  and
  jf 41
- line 1126
+ line 1128
  loadLocal 6
  push 1
  shr
  push 0
  gte
  jf 43
- line 1126
+ line 1128
  loadLocal 6
  push 1
  shr
  loadLocal -4
  lt
  jf 45
- line 1126
+ line 1128
  loadLocal 1
  push 64
  add
@@ -113068,7 +113086,7 @@ locals f m pc r slots stk j om isOptDclosuresOk:frames:i:dc:/k isOptDclosuresOk:
  load
  eq
  jf 47
- line 1126
+ line 1128
  loadLocal 3
  loadLocal -5
  loadLocal 6
@@ -113085,7 +113103,7 @@ locals f m pc r slots stk j om isOptDclosuresOk:frames:i:dc:/k isOptDclosuresOk:
  load
  eq
  jf 49
- line 1126
+ line 1128
  loadLocal -5
  loadLocal 6
  push 1
@@ -113102,7 +113120,7 @@ locals f m pc r slots stk j om isOptDclosuresOk:frames:i:dc:/k isOptDclosuresOk:
  loadLocal 1
  call opt-has-literal? 2
  jf 51
- line 1126
+ line 1128
  loadLocal -5
  loadLocal -4
  loadLocal 2
@@ -113143,25 +113161,25 @@ locals f m pc r slots stk j om isOptDclosuresOk:frames:i:dc:/k isOptDclosuresOk:
  label 40
  jump 39
  label 38
- line 1126
+ line 1128
  loadLocal 1
  push 64
  add
  load
  call vf-sym? 1
  jf 53
- line 1126
+ line 1128
  loadLocal -4
  push 0
  eq
  jf 56
- line 1126
+ line 1128
  loadLocal -3
  push 48
  add
  load
  storeLocal 7
- line 1126
+ line 1128
  loadLocal 3
  loadLocal -3
  push 56
@@ -113169,7 +113187,7 @@ locals f m pc r slots stk j om isOptDclosuresOk:frames:i:dc:/k isOptDclosuresOk:
  load
  eq
  jf 59
- line 1126
+ line 1128
  loadLocal 1
  push 64
  add
@@ -113180,7 +113198,7 @@ locals f m pc r slots stk j om isOptDclosuresOk:frames:i:dc:/k isOptDclosuresOk:
  load
  eq
  jf 61
- line 1126
+ line 1128
  loadLocal 1
  push 72
  add
@@ -113191,7 +113209,7 @@ locals f m pc r slots stk j om isOptDclosuresOk:frames:i:dc:/k isOptDclosuresOk:
  load
  eq
  jf 63
- line 1126
+ line 1128
  loadLocal 1
  push 24
  add
@@ -113206,7 +113224,7 @@ locals f m pc r slots stk j om isOptDclosuresOk:frames:i:dc:/k isOptDclosuresOk:
  shr
  eq
  jf 65
- line 1126
+ line 1128
  push 6
  loadLocal 1
  push 24
@@ -113254,11 +113272,11 @@ locals f m pc r slots stk j om isOptDclosuresOk:frames:i:dc:/k isOptDclosuresOk:
  label 58
  jump 57
  label 56
- line 1126
+ line 1128
  push 1
  label 57
  jf 55
- line 1126
+ line 1128
  loadLocal 1
  loadLocal 1
  push 72
@@ -113339,17 +113357,17 @@ locals f m pc r slots stk j om isOptDclosuresOk:frames:i:dc:/k isOptDclosuresOk:
  label 1
  ret 1
 end
-function opt-closures-fill! 4 1128 1136
+function opt-closures-fill! 4 1130 1138
 params c k0 k1 dc
 locals v o b ctxAtPut:i:v:/v ctxAtPut:i:v:/v
  alloc 5
- line 1135
+ line 1137
  label 1
  loadLocal -3
  loadLocal -2
  lt
  jf 2
- line 1135
+ line 1137
  loadLocal -4
  loadLocal -3
  push 3
@@ -113359,7 +113377,7 @@ locals v o b ctxAtPut:i:v:/v ctxAtPut:i:v:/v
  add
  load
  storeLocal 0
- line 1135
+ line 1137
  loadLocal 0
  push 3
  and
@@ -113392,7 +113410,7 @@ locals v o b ctxAtPut:i:v:/v ctxAtPut:i:v:/v
  loadLocal -1
  eq
  jf 3
- line 1135
+ line 1137
  pushGlobal opt-deopt-ctxs
  load
  loadLocal 0
@@ -113406,20 +113424,20 @@ locals v o b ctxAtPut:i:v:/v ctxAtPut:i:v:/v
  add
  load
  storeLocal 1
- line 1135
+ line 1137
  pushGlobal cls-block
  load
  push 0
  push 4
  call oop-alloc 3
  storeLocal 2
- line 1135
+ line 1137
  loadLocal 2
  push 24
  add
  loadLocal 1
  store
- line 1135
+ line 1137
  loadLocal 0
  push 24
  add
@@ -113430,7 +113448,7 @@ locals v o b ctxAtPut:i:v:/v ctxAtPut:i:v:/v
  add
  loadLocal 3
  store
- line 1135
+ line 1137
  loadLocal 1
  push 56
  add
@@ -113441,14 +113459,14 @@ locals v o b ctxAtPut:i:v:/v ctxAtPut:i:v:/v
  add
  loadLocal 4
  store
- line 1135
+ line 1137
  loadLocal 2
  push 48
  add
  pushGlobal st-nil
  load
  store
- line 1135
+ line 1137
  loadLocal -4
  loadLocal -3
  push 3
@@ -113460,7 +113478,7 @@ locals v o b ctxAtPut:i:v:/v ctxAtPut:i:v:/v
  store
  label 3
  label 4
- line 1135
+ line 1137
  loadLocal -3
  push 1
  add
@@ -113470,41 +113488,41 @@ locals v o b ctxAtPut:i:v:/v ctxAtPut:i:v:/v
  push 0
  ret 1
 end
-function opt-frame-fill! 2 1137 1156
+function opt-frame-fill! 2 1139 1158
 params c f
 locals m slots stk i k ctxAtPut:i:v:/v ctxAtPut:i:v:/v ctxAtPut:i:v:/v
  alloc 8
- line 1142
+ line 1144
  loadLocal -1
  push 24
  add
  load
  storeLocal 0
- line 1143
+ line 1145
  loadLocal -1
  push 48
  add
  load
  storeLocal 1
- line 1144
+ line 1146
  loadLocal -1
  push 56
  add
  load
  storeLocal 2
- line 1145
+ line 1147
  push 0
  storeLocal 3
- line 1146
+ line 1148
  push 6
  storeLocal 4
- line 1147
+ line 1149
  loadLocal -2
  push 48
  add
  loadLocal 0
  store
- line 1148
+ line 1150
  loadLocal -1
  push 32
  add
@@ -113515,7 +113533,7 @@ locals m slots stk i k ctxAtPut:i:v:/v ctxAtPut:i:v:/v ctxAtPut:i:v:/v
  add
  loadLocal 5
  store
- line 1149
+ line 1151
  label 1
  loadLocal 3
  loadLocal 1
@@ -113526,7 +113544,7 @@ locals m slots stk i k ctxAtPut:i:v:/v ctxAtPut:i:v:/v ctxAtPut:i:v:/v
  shr
  lt
  jf 2
- line 1149
+ line 1151
  loadLocal 1
  loadLocal 3
  push 3
@@ -113545,22 +113563,22 @@ locals m slots stk i k ctxAtPut:i:v:/v ctxAtPut:i:v:/v ctxAtPut:i:v:/v
  add
  loadLocal 6
  store
- line 1149
+ line 1151
  loadLocal 3
  push 1
  add
  storeLocal 3
- line 1149
+ line 1151
  loadLocal 4
  push 1
  add
  storeLocal 4
  jump 1
  label 2
- line 1150
+ line 1152
  push 0
  storeLocal 3
- line 1151
+ line 1153
  label 3
  loadLocal 3
  loadLocal 2
@@ -113571,7 +113589,7 @@ locals m slots stk i k ctxAtPut:i:v:/v ctxAtPut:i:v:/v ctxAtPut:i:v:/v
  shr
  lt
  jf 4
- line 1151
+ line 1153
  loadLocal 2
  loadLocal 3
  push 3
@@ -113590,19 +113608,19 @@ locals m slots stk i k ctxAtPut:i:v:/v ctxAtPut:i:v:/v ctxAtPut:i:v:/v
  add
  loadLocal 7
  store
- line 1151
+ line 1153
  loadLocal 3
  push 1
  add
  storeLocal 3
- line 1151
+ line 1153
  loadLocal 4
  push 1
  add
  storeLocal 4
  jump 3
  label 4
- line 1152
+ line 1154
  loadLocal -2
  push 40
  add
@@ -113612,7 +113630,7 @@ locals m slots stk i k ctxAtPut:i:v:/v ctxAtPut:i:v:/v ctxAtPut:i:v:/v
  push 1
  or
  store
- line 1153
+ line 1155
  label 5
  loadLocal 4
  loadLocal -2
@@ -113623,7 +113641,7 @@ locals m slots stk i k ctxAtPut:i:v:/v ctxAtPut:i:v:/v ctxAtPut:i:v:/v
  shr
  lt
  jf 6
- line 1153
+ line 1155
  loadLocal -2
  loadLocal 4
  push 3
@@ -113634,14 +113652,14 @@ locals m slots stk i k ctxAtPut:i:v:/v ctxAtPut:i:v:/v ctxAtPut:i:v:/v
  pushGlobal st-nil
  load
  store
- line 1153
+ line 1155
  loadLocal 4
  push 1
  add
  storeLocal 4
  jump 5
  label 6
- line 1154
+ line 1156
  loadLocal -2
  push 16
  add
@@ -113652,16 +113670,16 @@ locals m slots stk i k ctxAtPut:i:v:/v ctxAtPut:i:v:/v ctxAtPut:i:v:/v
  push 128
  or
  store
- line 1155
+ line 1157
  loadLocal -2
  call ctx-touch! 1
  ret 1
 end
-function opt-deopt-prim! 1 1157 1165
+function opt-deopt-prim! 1 1159 1167
 params argc
 locals frames need i f dc oopClass:/o
  alloc 6
- line 1160
+ line 1162
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -113677,13 +113695,13 @@ locals frames need i f dc oopClass:/o
  add
  load
  storeLocal 0
- line 1161
+ line 1163
  push 512
  storeLocal 1
- line 1162
+ line 1164
  push 0
  storeLocal 2
- line 1163
+ line 1165
  loadLocal -1
  push 3
  eq
@@ -113709,7 +113727,7 @@ locals frames need i f dc oopClass:/o
  push 64
  lte
  jf 1
- line 1163
+ line 1165
  label 3
  loadLocal 2
  loadLocal 0
@@ -113720,7 +113738,7 @@ locals frames need i f dc oopClass:/o
  shr
  lt
  jf 4
- line 1163
+ line 1165
  loadLocal 0
  loadLocal 2
  push 3
@@ -113730,11 +113748,11 @@ locals frames need i f dc oopClass:/o
  add
  load
  storeLocal 3
- line 1163
+ line 1165
  pushStr 44656f7074436c6f73757265
  call find-class 1
  storeLocal 4
- line 1163
+ line 1165
  loadLocal 2
  push 0
  gt
@@ -113792,7 +113810,7 @@ locals frames need i f dc oopClass:/o
  load
  eq
  jf 5
- line 1163
+ line 1165
  loadLocal 1
  push 8
  push 9
@@ -113831,7 +113849,7 @@ locals frames need i f dc oopClass:/o
  storeLocal 1
  label 5
  label 6
- line 1163
+ line 1165
  loadLocal 3
  call ptr-array? 1
  jf 11
@@ -113858,7 +113876,7 @@ locals frames need i f dc oopClass:/o
  jf 11
  loadLocal 4
  jf 11
- line 1163
+ line 1165
  loadLocal 1
  push 48
  loadLocal 3
@@ -113879,32 +113897,32 @@ locals frames need i f dc oopClass:/o
  storeLocal 1
  label 11
  label 12
- line 1163
+ line 1165
  loadLocal 2
  push 1
  add
  storeLocal 2
  jump 3
  label 4
- line 1163
+ line 1165
  loadLocal 1
  call gc-ensure! 1
  pop
- line 1163
+ line 1165
  loadLocal -1
  call opt-deopt-checked! 1
  ret 1
  label 1
  label 2
- line 1164
+ line 1166
  push 0
  ret 1
 end
-function opt-deopt-checked! 1 1166 1185
+function opt-deopt-checked! 1 1168 1187
 params argc
 locals rcv ctx above frames ok i dc prev n f c c2 oopClass:/o isOptInChain:c:/x isOptInChain:c:/found
  alloc 15
- line 1174
+ line 1176
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -113920,7 +113938,7 @@ locals rcv ctx above frames ok i dc prev n f c c2 oopClass:/o isOptInChain:c:/x 
  add
  load
  storeLocal 0
- line 1175
+ line 1177
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -113934,7 +113952,7 @@ locals rcv ctx above frames ok i dc prev n f c c2 oopClass:/o isOptInChain:c:/x 
  add
  load
  storeLocal 1
- line 1176
+ line 1178
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -113950,7 +113968,7 @@ locals rcv ctx above frames ok i dc prev n f c c2 oopClass:/o isOptInChain:c:/x 
  add
  load
  storeLocal 2
- line 1177
+ line 1179
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -113966,35 +113984,35 @@ locals rcv ctx above frames ok i dc prev n f c c2 oopClass:/o isOptInChain:c:/x 
  add
  load
  storeLocal 3
- line 1178
+ line 1180
  push 1
  storeLocal 4
- line 1179
+ line 1181
  push 0
  storeLocal 5
- line 1180
+ line 1182
  pushStr 44656f7074436c6f73757265
  call find-class 1
  storeLocal 6
- line 1181
+ line 1183
  loadLocal 0
  pushGlobal st-smirror
  load
  eq
  jf 2
- line 1181
+ line 1183
  pushGlobal st-smirror
  load
  push 0
  neq
  jf 4
- line 1181
+ line 1183
  loadLocal 1
  push 3
  and
  not
  jf 6
- line 1181
+ line 1183
  loadLocal 1
  push 3
  and
@@ -114023,7 +114041,7 @@ locals rcv ctx above frames ok i dc prev n f c c2 oopClass:/o isOptInChain:c:/x 
  load
  eq
  jf 8
- line 1181
+ line 1183
  loadLocal 1
  push 48
  add
@@ -114032,7 +114050,7 @@ locals rcv ctx above frames ok i dc prev n f c c2 oopClass:/o isOptInChain:c:/x 
  and
  not
  jf 14
- line 1181
+ line 1183
  loadLocal 1
  push 48
  add
@@ -114066,13 +114084,13 @@ locals rcv ctx above frames ok i dc prev n f c c2 oopClass:/o isOptInChain:c:/x 
  load
  eq
  jf 16
- line 1181
+ line 1183
  loadLocal 2
  pushGlobal st-nil
  load
  eq
  jf 21
- line 1181
+ line 1183
  push 0
  storeLocal 14
  pushGlobal ip-ctx
@@ -114112,13 +114130,13 @@ locals rcv ctx above frames ok i dc prev n f c c2 oopClass:/o isOptInChain:c:/x 
  loadLocal 14
  jump 22
  label 21
- line 1181
+ line 1183
  loadLocal 2
  push 3
  and
  not
  jf 28
- line 1181
+ line 1183
  loadLocal 2
  push 3
  and
@@ -114147,7 +114165,7 @@ locals rcv ctx above frames ok i dc prev n f c c2 oopClass:/o isOptInChain:c:/x 
  load
  eq
  jf 30
- line 1181
+ line 1183
  loadLocal 2
  push 24
  add
@@ -114188,7 +114206,7 @@ locals rcv ctx above frames ok i dc prev n f c c2 oopClass:/o isOptInChain:c:/x 
  push 0
  label 1
  storeLocal 4
- line 1182
+ line 1184
  label 35
  loadLocal 4
  jf 36
@@ -114201,7 +114219,7 @@ locals rcv ctx above frames ok i dc prev n f c c2 oopClass:/o isOptInChain:c:/x 
  shr
  lt
  jf 36
- line 1182
+ line 1184
  loadLocal 3
  loadLocal 5
  loadLocal 1
@@ -114212,7 +114230,7 @@ locals rcv ctx above frames ok i dc prev n f c c2 oopClass:/o isOptInChain:c:/x 
  dup
  jt 37
  pop
- line 1182
+ line 1184
  loadLocal 5
  loadLocal 3
  push 16
@@ -114227,20 +114245,20 @@ locals rcv ctx above frames ok i dc prev n f c c2 oopClass:/o isOptInChain:c:/x 
  loadLocal 6
  call opt-frame-ok? 5
  storeLocal 4
- line 1182
+ line 1184
  loadLocal 5
  push 1
  add
  storeLocal 5
  jump 35
  label 36
- line 1183
+ line 1185
  loadLocal 4
  jf 38
- line 1183
+ line 1185
  loadLocal 1
  storeLocal 7
- line 1183
+ line 1185
  loadLocal 3
  push 16
  add
@@ -114248,13 +114266,13 @@ locals rcv ctx above frames ok i dc prev n f c c2 oopClass:/o isOptInChain:c:/x 
  push 8
  shr
  storeLocal 8
- line 1183
+ line 1185
  loadLocal 2
  pushGlobal st-nil
  load
  eq
  jf 40
- line 1183
+ line 1185
  pushGlobal ip-ctx
  load
  loadLocal 1
@@ -114262,7 +114280,7 @@ locals rcv ctx above frames ok i dc prev n f c c2 oopClass:/o isOptInChain:c:/x 
  pop
  label 40
  label 41
- line 1183
+ line 1185
  loadLocal 1
  loadLocal 3
  push 24
@@ -114270,21 +114288,21 @@ locals rcv ctx above frames ok i dc prev n f c c2 oopClass:/o isOptInChain:c:/x 
  load
  call opt-frame-fill! 2
  pop
- line 1183
+ line 1185
  pushGlobal opt-deopt-ctxs
  load
  loadLocal 1
  store
- line 1183
+ line 1185
  push 1
  storeLocal 5
- line 1183
+ line 1185
  label 42
  loadLocal 5
  loadLocal 8
  lt
  jf 43
- line 1183
+ line 1185
  loadLocal 3
  loadLocal 5
  push 3
@@ -114294,7 +114312,7 @@ locals rcv ctx above frames ok i dc prev n f c c2 oopClass:/o isOptInChain:c:/x 
  add
  load
  storeLocal 9
- line 1183
+ line 1185
  loadLocal 9
  push 24
  add
@@ -114313,7 +114331,7 @@ locals rcv ctx above frames ok i dc prev n f c c2 oopClass:/o isOptInChain:c:/x 
  push 6
  eq
  jf 44
- line 1183
+ line 1185
  pushGlobal opt-deopt-ctxs
  load
  loadLocal 9
@@ -114328,18 +114346,18 @@ locals rcv ctx above frames ok i dc prev n f c c2 oopClass:/o isOptInChain:c:/x 
  load
  jump 45
  label 44
- line 1183
+ line 1185
  pushGlobal st-nil
  load
  label 45
  call new-context 4
  storeLocal 10
- line 1183
+ line 1185
  loadLocal 10
  loadLocal 9
  call opt-frame-fill! 2
  pop
- line 1183
+ line 1185
  pushGlobal opt-deopt-ctxs
  load
  loadLocal 5
@@ -114348,29 +114366,29 @@ locals rcv ctx above frames ok i dc prev n f c c2 oopClass:/o isOptInChain:c:/x 
  add
  loadLocal 10
  store
- line 1183
+ line 1185
  loadLocal 10
  storeLocal 7
- line 1183
+ line 1185
  loadLocal 5
  push 1
  add
  storeLocal 5
  jump 42
  label 43
- line 1183
+ line 1185
  loadLocal 6
  jf 46
- line 1183
+ line 1185
  push 0
  storeLocal 5
- line 1183
+ line 1185
  label 48
  loadLocal 5
  loadLocal 8
  lt
  jf 49
- line 1183
+ line 1185
  pushGlobal opt-deopt-ctxs
  load
  loadLocal 5
@@ -114379,7 +114397,7 @@ locals rcv ctx above frames ok i dc prev n f c c2 oopClass:/o isOptInChain:c:/x 
  add
  load
  storeLocal 11
- line 1183
+ line 1185
  loadLocal 11
  push 6
  loadLocal 11
@@ -114391,7 +114409,7 @@ locals rcv ctx above frames ok i dc prev n f c c2 oopClass:/o isOptInChain:c:/x 
  loadLocal 6
  call opt-closures-fill! 4
  pop
- line 1183
+ line 1185
  loadLocal 5
  push 1
  add
@@ -114400,20 +114418,20 @@ locals rcv ctx above frames ok i dc prev n f c c2 oopClass:/o isOptInChain:c:/x 
  label 49
  label 46
  label 47
- line 1183
+ line 1185
  pushGlobal opt-deopts
  pushGlobal opt-deopts
  load
  push 1
  add
  store
- line 1183
+ line 1185
  loadLocal 2
  pushGlobal st-nil
  load
  eq
  jf 50
- line 1183
+ line 1185
  pushGlobal ip-ctx
  loadLocal 7
  store
@@ -114435,22 +114453,22 @@ locals rcv ctx above frames ok i dc prev n f c c2 oopClass:/o isOptInChain:c:/x 
  store
  call ctx-cache! 0
  pop
- line 1183
+ line 1185
  push 1
  ret 1
  label 50
  label 51
- line 1183
+ line 1185
  loadLocal 2
  push 24
  add
  loadLocal 7
  store
- line 1183
+ line 1185
  loadLocal 2
  call ctx-touch! 1
  pop
- line 1183
+ line 1185
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -114480,18 +114498,18 @@ locals rcv ctx above frames ok i dc prev n f c c2 oopClass:/o isOptInChain:c:/x 
  ret 1
  label 38
  label 39
- line 1184
+ line 1186
  push 0
  ret 1
 end
-function opt-in-chain? 2 1186 1197
+function opt-in-chain? 2 1188 1199
 params from c
 locals found
  alloc 1
- line 1194
+ line 1196
  push 0
  storeLocal 0
- line 1195
+ line 1197
  label 1
  loadLocal 0
  jt 2
@@ -114505,17 +114523,17 @@ locals found
  load
  neq
  jf 2
- line 1195
+ line 1197
  loadLocal -2
  loadLocal -1
  eq
  jf 3
- line 1195
+ line 1197
  push 1
  storeLocal 0
  jump 4
  label 3
- line 1195
+ line 1197
  loadLocal -2
  push 24
  add
@@ -114524,20 +114542,20 @@ locals found
  label 4
  jump 1
  label 2
- line 1196
+ line 1198
  loadLocal 0
  ret 1
 end
-function opt-ivar-ok? 2 1198 1203
+function opt-ivar-ok? 2 1200 1205
 params o i
 locals
- line 1202
+ line 1204
  loadLocal -2
  push 3
  and
  not
  jf 2
- line 1202
+ line 1204
  loadLocal -2
  push 16
  add
@@ -114547,7 +114565,7 @@ locals
  push 0
  eq
  jf 4
- line 1202
+ line 1204
  loadLocal -1
  loadLocal -2
  push 16
@@ -114566,10 +114584,10 @@ locals
  label 1
  ret 1
 end
-function opt-ivar-at 2 1204 1210
+function opt-ivar-at 2 1206 1212
 params o i
 locals
- line 1208
+ line 1210
  loadLocal -2
  push 3
  and
@@ -114601,7 +114619,7 @@ locals
  push 0
  label 3
  jf 1
- line 1208
+ line 1210
  loadLocal -2
  loadLocal -1
  push 3
@@ -114613,7 +114631,7 @@ locals
  ret 1
  label 1
  label 2
- line 1209
+ line 1211
  pushStr 505553485f495641525f4f463a206e6f207375636820696e7374616e6365207661726961626c65
  call st-puts 1
  pop
@@ -114628,10 +114646,10 @@ locals
  push 0
  ret 1
 end
-function opt-ivar-bad 0 1211 1215
+function opt-ivar-bad 0 1213 1217
 params
 locals
- line 1214
+ line 1216
  pushStr 505553485f495641525f4f463a206e6f207375636820696e7374616e6365207661726961626c65
  call st-puts 1
  pop
@@ -114646,11 +114664,11 @@ locals
  push 0
  ret 1
 end
-function opt-ivar-at-put! 3 1216 1222
+function opt-ivar-at-put! 3 1218 1224
 params o i v
 locals oopAtPut:i:v:/p
  alloc 1
- line 1220
+ line 1222
  loadLocal -3
  push 3
  and
@@ -114715,7 +114733,7 @@ locals oopAtPut:i:v:/p
  loadLocal -1
  call runtime-field? 3
  jt 1
- line 1220
+ line 1222
  loadLocal -3
  push 16
  add
@@ -114729,7 +114747,7 @@ locals oopAtPut:i:v:/p
  jump 12
  label 11
  label 12
- line 1220
+ line 1222
  loadLocal -3
  push 24
  push 8
@@ -114748,7 +114766,7 @@ locals oopAtPut:i:v:/p
  ret 1
  label 1
  label 2
- line 1221
+ line 1223
  pushStr 53544f52455f495641525f4f463a206e6f2073756368207772697461626c6520696e7374616e6365207661726961626c65
  call st-puts 1
  pop
@@ -114761,17 +114779,17 @@ locals oopAtPut:i:v:/p
  call st-fatal! 1
  ret 1
 end
-function opt-symbols? 1 1223 1231
+function opt-symbols? 1 1225 1233
 params a
 locals i ok x
  alloc 3
- line 1227
+ line 1229
  push 0
  storeLocal 0
- line 1228
+ line 1230
  push 1
  storeLocal 1
- line 1229
+ line 1231
  label 1
  loadLocal 1
  jf 2
@@ -114784,7 +114802,7 @@ locals i ok x
  shr
  lt
  jf 2
- line 1229
+ line 1231
  loadLocal -1
  loadLocal 0
  push 3
@@ -114794,7 +114812,7 @@ locals i ok x
  add
  load
  storeLocal 2
- line 1229
+ line 1231
  loadLocal 2
  push 3
  and
@@ -114829,35 +114847,35 @@ locals i ok x
  eq
  jt 3
  label 5
- line 1229
+ line 1231
  push 0
  storeLocal 1
  label 3
  label 4
- line 1229
+ line 1231
  loadLocal 0
  push 1
  add
  storeLocal 0
  jump 1
  label 2
- line 1230
+ line 1232
  loadLocal 1
  ret 1
 end
-function SysRtInterp>>isImm: 1 1232 1236
+function SysRtInterp>>isImm: 1 1234 1238
 params o
 locals
- line 1235
+ line 1237
  loadLocal -1
  push 3
  and
  ret 1
 end
-function SysRtInterp>>oopFmt: 1 1237 1241
+function SysRtInterp>>oopFmt: 1 1239 1243
 params o
 locals
- line 1240
+ line 1242
  loadLocal -1
  push 16
  add
@@ -114866,10 +114884,10 @@ locals
  and
  ret 1
 end
-function SysRtInterp>>oopAt:i: 2 1242 1247
+function SysRtInterp>>oopAt:i: 2 1244 1249
 params o i
 locals
- line 1246
+ line 1248
  loadLocal -2
  loadLocal -1
  push 3
@@ -114880,46 +114898,46 @@ locals
  load
  ret 1
 end
-function SysRtInterp>>stBool: 1 1248 1252
+function SysRtInterp>>stBool: 1 1250 1254
 params b
 locals
- line 1251
+ line 1253
  loadLocal -1
  jf 1
- line 1251
+ line 1253
  pushGlobal st-true
  load
  jump 2
  label 1
- line 1251
+ line 1253
  pushGlobal st-false
  load
  label 2
  ret 1
 end
-function SysRtInterp>>isPtr: 1 1253 1257
+function SysRtInterp>>isPtr: 1 1255 1259
 params o
 locals
- line 1256
+ line 1258
  loadLocal -1
  push 3
  and
  not
  ret 1
 end
-function SysRtInterp>>isInt: 1 1258 1262
+function SysRtInterp>>isInt: 1 1260 1264
 params o
 locals
- line 1261
+ line 1263
  loadLocal -1
  push 1
  and
  ret 1
 end
-function SysRtInterp>>oopByteAt:i: 2 1263 1267
+function SysRtInterp>>oopByteAt:i: 2 1265 1269
 params o i
 locals
- line 1266
+ line 1268
  loadLocal -2
  push 24
  add
@@ -114928,10 +114946,10 @@ locals
  load8
  ret 1
 end
-function SysRtInterp>>ctxAtPut:i:v: 3 1268 1274
+function SysRtInterp>>ctxAtPut:i:v: 3 1270 1276
 params o i v
 locals
- line 1273
+ line 1275
  loadLocal -3
  loadLocal -2
  push 3
@@ -114944,36 +114962,36 @@ locals
  push 0
  ret 1
 end
-function SysRtInterp>>max:b: 2 1275 1278
+function SysRtInterp>>max:b: 2 1277 1280
 params a b
 locals
- line 1277
+ line 1279
  loadLocal -2
  loadLocal -1
  gt
  jf 1
- line 1277
+ line 1279
  loadLocal -2
  jump 2
  label 1
- line 1277
+ line 1279
  loadLocal -1
  label 2
  ret 1
 end
-function SysRtInterp>>intVal: 1 1279 1283
+function SysRtInterp>>intVal: 1 1281 1285
 params o
 locals
- line 1282
+ line 1284
  loadLocal -1
  push 1
  shr
  ret 1
 end
-function SysRtInterp>>arg:i: 2 1284 1288
+function SysRtInterp>>arg:i: 2 1286 1290
 params argc i
 locals
- line 1287
+ line 1289
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -114992,10 +115010,10 @@ locals
  load
  ret 1
 end
-function SysRtInterp>>argSlot:i: 2 1289 1292
+function SysRtInterp>>argSlot:i: 2 1291 1294
 params argc i
 locals
- line 1291
+ line 1293
  pushGlobal ip-sp
  load
  loadLocal -2
@@ -115006,10 +115024,10 @@ locals
  sub
  ret 1
 end
-function SysRtInterp>>push: 1 1293 1298
+function SysRtInterp>>push: 1 1295 1300
 params v
 locals
- line 1296
+ line 1298
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -115021,7 +115039,7 @@ locals
  add
  loadLocal -1
  store
- line 1297
+ line 1299
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -115031,10 +115049,10 @@ locals
  push 0
  ret 1
 end
-function SysRtInterp>>oopSize: 1 1299 1303
+function SysRtInterp>>oopSize: 1 1301 1305
 params o
 locals
- line 1302
+ line 1304
  loadLocal -1
  push 16
  add
@@ -115043,27 +115061,27 @@ locals
  shr
  ret 1
 end
-function SysRtInterp>>min:b: 2 1304 1307
+function SysRtInterp>>min:b: 2 1306 1309
 params a b
 locals
- line 1306
+ line 1308
  loadLocal -2
  loadLocal -1
  lt
  jf 1
- line 1306
+ line 1308
  loadLocal -2
  jump 2
  label 1
- line 1306
+ line 1308
  loadLocal -1
  label 2
  ret 1
 end
-function SysRtInterp>>isFloat: 1 1308 1312
+function SysRtInterp>>isFloat: 1 1310 1314
 params o
 locals
- line 1311
+ line 1313
  loadLocal -1
  push 7
  and
@@ -115071,44 +115089,44 @@ locals
  eq
  ret 1
 end
-function SysRtInterp>>oopClass: 1 1313 1318
+function SysRtInterp>>oopClass: 1 1315 1320
 params o
 locals
- line 1317
+ line 1319
  loadLocal -1
  push 3
  and
  push 0
  eq
  jf 1
- line 1317
+ line 1319
  loadLocal -1
  load
  jump 2
  label 1
- line 1317
+ line 1319
  loadLocal -1
  push 1
  and
  push 1
  eq
  jf 3
- line 1317
+ line 1319
  pushGlobal cls-smallint
  load
  jump 4
  label 3
- line 1317
+ line 1319
  pushGlobal cls-smallfloat
  load
  label 4
  label 2
  ret 1
 end
-function SysRtInterp>>oopByteAtPut:i:v: 3 1319 1323
+function SysRtInterp>>oopByteAtPut:i:v: 3 1321 1325
 params o i v
 locals
- line 1322
+ line 1324
  loadLocal -3
  push 24
  add
@@ -115119,10 +115137,10 @@ locals
  push 0
  ret 1
 end
-function SysRtInterp>>stInt: 1 1324 1328
+function SysRtInterp>>stInt: 1 1326 1330
 params n
 locals
- line 1327
+ line 1329
  loadLocal -1
  push 1
  shl
@@ -115130,10 +115148,10 @@ locals
  or
  ret 1
 end
-function SysRtInterp>>primReturn:v: 2 1329 1335
+function SysRtInterp>>primReturn:v: 2 1331 1337
 params argc v
 locals
- line 1332
+ line 1334
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -115142,7 +115160,7 @@ locals
  add
  sub
  store
- line 1333
+ line 1335
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -115160,28 +115178,28 @@ locals
  push 1
  add
  store
- line 1334
+ line 1336
  push 1
  ret 1
 end
-function SysRtInterp>>stepping 0 1398 1402
+function SysRtInterp>>stepping 0 1400 1404
 params
 locals
- line 1401
+ line 1403
  push 0
  ret 1
 end
-function SysRtInterp>>profCounting 0 1403 1407
+function SysRtInterp>>profCounting 0 1405 1409
 params
 locals
- line 1406
+ line 1408
  push 0
  ret 1
 end
-function SysRtInterp>>methNargs: 1 1408 1412
+function SysRtInterp>>methNargs: 1 1410 1414
 params m
 locals
- line 1411
+ line 1413
  loadLocal -1
  push 24
  add
@@ -115190,10 +115208,10 @@ locals
  shr
  ret 1
 end
-function SysRtInterp>>methNtemps: 1 1413 1417
+function SysRtInterp>>methNtemps: 1 1415 1419
 params m
 locals
- line 1416
+ line 1418
  loadLocal -1
  push 32
  add
@@ -115202,10 +115220,10 @@ locals
  shr
  ret 1
 end
-function SysRtInterp>>methStack: 1 1418 1422
+function SysRtInterp>>methStack: 1 1420 1424
 params m
 locals
- line 1421
+ line 1423
  loadLocal -1
  push 40
  add
@@ -115214,50 +115232,50 @@ locals
  shr
  ret 1
 end
-function SysRtInterp>>methLits: 1 1423 1428
+function SysRtInterp>>methLits: 1 1425 1430
 params m
 locals
- line 1427
+ line 1429
  loadLocal -1
  push 48
  add
  load
  ret 1
 end
-function SysRtInterp>>methCode: 1 1429 1434
+function SysRtInterp>>methCode: 1 1431 1436
 params m
 locals
- line 1433
+ line 1435
  loadLocal -1
  push 56
  add
  load
  ret 1
 end
-function SysRtInterp>>methSel: 1 1435 1440
+function SysRtInterp>>methSel: 1 1437 1442
 params m
 locals
- line 1439
+ line 1441
  loadLocal -1
  push 64
  add
  load
  ret 1
 end
-function SysRtInterp>>methOwner: 1 1441 1446
+function SysRtInterp>>methOwner: 1 1443 1448
 params m
 locals
- line 1445
+ line 1447
  loadLocal -1
  push 72
  add
  load
  ret 1
 end
-function SysRtInterp>>methPrim: 1 1447 1451
+function SysRtInterp>>methPrim: 1 1449 1453
 params m
 locals
- line 1450
+ line 1452
  loadLocal -1
  push 80
  add
@@ -115266,10 +115284,10 @@ locals
  shr
  ret 1
 end
-function SysRtInterp>>isFitsInt: 1 1452 1455
+function SysRtInterp>>isFitsInt: 1 1454 1457
 params r
 locals
- line 1454
+ line 1456
  loadLocal -1
  push 1
  shl
@@ -115279,16 +115297,16 @@ locals
  eq
  ret 1
 end
-function SysRtInterp>>isFrozen: 1 1456 1460
+function SysRtInterp>>isFrozen: 1 1458 1462
 params o
 locals
- line 1459
+ line 1461
  loadLocal -1
  push 3
  and
  not
  jf 2
- line 1459
+ line 1461
  loadLocal -1
  push 16
  add
@@ -115301,16 +115319,16 @@ locals
  label 1
  ret 1
 end
-function SysRtInterp>>isFwdReplaced: 1 1461 1465
+function SysRtInterp>>isFwdReplaced: 1 1463 1467
 params v
 locals
- line 1464
+ line 1466
  loadLocal -1
  push 3
  and
  not
  jf 2
- line 1464
+ line 1466
  loadLocal -1
  push 16
  add
@@ -115323,22 +115341,22 @@ locals
  label 1
  ret 1
 end
-function SysRtInterp>>isYoung: 1 1466 1470
+function SysRtInterp>>isYoung: 1 1468 1472
 params v
 locals
- line 1469
+ line 1471
  loadLocal -1
  pushGlobal nur-lo
  load
  gte
  jf 2
- line 1469
+ line 1471
  loadLocal -1
  pushGlobal nur-hi
  load
  lt
  jf 4
- line 1469
+ line 1471
  loadLocal -1
  push 3
  and
@@ -115353,27 +115371,27 @@ locals
  label 1
  ret 1
 end
-function SysRtInterp>>fwd: 1 1471 1476
+function SysRtInterp>>fwd: 1 1473 1478
 params v
 locals
- line 1475
+ line 1477
  pushGlobal fwd-live
  load
  jf 1
- line 1475
+ line 1477
  loadLocal -1
  call fwd-chase 1
  jump 2
  label 1
- line 1475
+ line 1477
  loadLocal -1
  label 2
  ret 1
 end
-function SysRtInterp>>barrier: 1 1477 1481
+function SysRtInterp>>barrier: 1 1479 1483
 params o
 locals
- line 1480
+ line 1482
  loadLocal -1
  push 16
  add
@@ -115381,21 +115399,21 @@ locals
  push 72
  and
  jf 1
- line 1480
+ line 1482
  loadLocal -1
  call barrier-hit! 1
  jump 2
  label 1
- line 1480
+ line 1482
  push 0
  label 2
  ret 1
 end
-function SysRtInterp>>oopAtPut:i:v: 3 1482 1491
+function SysRtInterp>>oopAtPut:i:v: 3 1484 1493
 params o i v
 locals p
  alloc 1
- line 1488
+ line 1490
  loadLocal -3
  push 24
  push 8
@@ -115404,65 +115422,65 @@ locals p
  add
  add
  storeLocal 0
- line 1489
+ line 1491
  loadLocal 0
  loadLocal -1
  store
- line 1490
+ line 1492
  loadLocal -3
  loadLocal 0
  loadLocal -1
  call wb-at! 3
  ret 1
 end
-function run! 0 1492 1512
+function run! 0 1494 1514
 params
 locals savedDone result epoch runHooked/fn fetch/b
  alloc 5
- line 1496
+ line 1498
  pushGlobal run-level
  pushGlobal run-level
  load
  push 1
  add
  store
- line 1497
+ line 1499
  pushGlobal run-result
  load
  call root-add! 1
  pop
- line 1498
+ line 1500
  pushGlobal run-done
  load
  storeLocal 0
- line 1499
+ line 1501
  push 0
  storeLocal 1
- line 1500
+ line 1502
  pushGlobal run-epoch
  load
  storeLocal 2
- line 1501
+ line 1503
  pushGlobal run-done
  pushGlobal st-abort
  load
  push 0
  neq
  store
- line 1502
+ line 1504
  pushGlobal run-result
  push 0
  store
- line 1503
+ line 1505
  label 1
  pushGlobal run-done
  load
  jt 2
- line 1503
+ line 1505
  pushGlobal run-break
  push 0
  store
- line 1503
+ line 1505
  pushGlobal op-hooked
  load
  jt 5
@@ -115470,7 +115488,7 @@ locals savedDone result epoch runHooked/fn fetch/b
  load
  jf 3
  label 5
- line 1503
+ line 1505
  push 0
  storeLocal 3
  label 6
@@ -115509,22 +115527,22 @@ locals savedDone result epoch runHooked/fn fetch/b
  label 7
  jump 4
  label 3
- line 1503
+ line 1505
  call run-fast! 0
  pop
  label 4
  jump 1
  label 2
- line 1504
+ line 1506
  call SysRtInterp>>takeRunResult 0
  storeLocal 1
- line 1505
+ line 1507
  pushGlobal run-done
  loadLocal 0
  dup
  jt 8
  pop
- line 1505
+ line 1507
  pushGlobal st-abort
  load
  push 0
@@ -115532,7 +115550,7 @@ locals savedDone result epoch runHooked/fn fetch/b
  dup
  jt 9
  pop
- line 1505
+ line 1507
  loadLocal 2
  pushGlobal run-epoch
  load
@@ -115540,113 +115558,113 @@ locals savedDone result epoch runHooked/fn fetch/b
  label 9
  label 8
  store
- line 1506
+ line 1508
  pushGlobal run-break
  pushGlobal run-done
  load
  dup
  jt 10
  pop
- line 1506
+ line 1508
  pushGlobal op-hooked
  load
  dup
  jt 11
  pop
- line 1506
+ line 1508
  pushGlobal prof-on
  load
  label 11
  label 10
  store
- line 1507
+ line 1509
  pushGlobal run-result
  call root-pop! 0
  store
- line 1508
+ line 1510
  loadLocal 2
  pushGlobal run-epoch
  load
  neq
  jf 12
- line 1508
+ line 1510
  pushGlobal run-result
  loadLocal 1
  store
  label 12
  label 13
- line 1509
+ line 1511
  pushGlobal st-abort
  load
  push 2
  eq
  jf 14
- line 1509
+ line 1511
  pushGlobal st-abort
  push 0
  store
- line 1509
+ line 1511
  pushGlobal st-nil
  load
  storeLocal 1
  label 14
  label 15
- line 1510
+ line 1512
  pushGlobal run-level
  pushGlobal run-level
  load
  push 1
  sub
  store
- line 1511
+ line 1513
  loadLocal 1
  ret 1
 end
-function finish-return! 1 1516 1521
+function finish-return! 1 1518 1523
 params v
 locals
- line 1519
+ line 1521
  loadLocal -1
  call do-return! 1
  jf 1
- line 1519
+ line 1521
  pushGlobal run-result
  loadLocal -1
  store
- line 1519
+ line 1521
  pushGlobal run-done
  push 1
  store
- line 1519
+ line 1521
  pushGlobal run-break
  push 1
  store
  label 1
  label 2
- line 1520
+ line 1522
  push 0
  ret 1
 end
-function probe-context-refused! 2 1522 1527
+function probe-context-refused! 2 1524 1529
 params _ctx _meta
 locals
- line 1526
+ line 1528
  push 0
  ret 1
 end
-function SysRtInterp>>takeRunResult 0 1528 1532
+function SysRtInterp>>takeRunResult 0 1530 1534
 params
 locals
- line 1531
+ line 1533
  pushGlobal run-result
  load
  ret 1
 end
-function st-run-method 2 1534 1546
+function st-run-method 2 1536 1548
 params m rcv
 locals c r
  alloc 2
- line 1538
+ line 1540
  loadLocal -2
  loadLocal -1
  pushGlobal st-nil
@@ -115655,10 +115673,10 @@ locals c r
  load
  call new-context 4
  storeLocal 0
- line 1539
+ line 1541
  call run-outer-push! 0
  pop
- line 1540
+ line 1542
  pushGlobal ip-ctx
  loadLocal 0
  store
@@ -115680,29 +115698,29 @@ locals c r
  store
  call ctx-cache! 0
  pop
- line 1541
+ line 1543
  call profile-run-enter! 0
  pop
- line 1542
+ line 1544
  call run! 0
  storeLocal 1
- line 1543
+ line 1545
  call profile-run-leave! 0
  pop
- line 1544
+ line 1546
  call run-outer-pop! 0
  pop
- line 1545
+ line 1547
  loadLocal 1
  ret 1
 end
-function profile-run-enter! 0 1547 1550
+function profile-run-enter! 0 1549 1552
 params
 locals
  push 0
  ret 1
 end
-function profile-run-leave! 0 1551 1554
+function profile-run-leave! 0 1553 1556
 params
 locals
  push 0

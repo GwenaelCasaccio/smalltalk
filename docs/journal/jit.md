@@ -1390,3 +1390,33 @@ Bancs de la CI (composite, ocollection, grammar, compile, collection, editor) et
 version, résultat), `testRepresentationSwitchDuringAnOptimizedLoop` (300 au cinquième tour : la
 copie `#string` appelle `generalize`, les tours suivants passent par la garde `#general`, contenu
 exact).
+
+### Étape 6 : les types comme preuves (#420, 2026-12-25)
+
+**Point de départ.** Depuis l'épique #214 (étape 8), `TypeSpeculation` donne à l'optimiseur les
+classes possibles des sites que le profil n'a pas vus, inlinés derrière leurs gardes : les types
+servaient d'indices, jamais de preuves, parce qu'ils supposent un monde clos qu'une installation
+de méthode peut démentir.
+
+**Fait.**
+- `TypeSpeculation>>exactClassAt:in:` : la classe exacte du receveur d'un site d'après les faits
+  (un seul membre, référence à une classe sans sous-classe ; ni nil, ni protocole, ni métaclasse
+  : une globale qui nomme une classe change sans installation de méthode ; ni self).
+- Dans `emitSite:`, un site sans preuve (ni marque, ni `OptProof`) dont les faits donnent la
+  classe exacte est inliné sans garde (`#factSite`) ; la version dépend de `#'*facts*'`.
+- Runtime (`opt-invalidate-selector!`) : une dépendance `#'*facts*'` défait la version à toute
+  installation ou tout retrait d'une méthode, quel que soit le sélecteur. Un seul test de plus par
+  dépendance, seulement quand des versions sont liées.
+- Faits périmés : `TypeSpeculation install:` lie une version témoin (`TypeSpeculation>>sentinel`)
+  avec la même dépendance ; déliée, `isFresh` rend false et `exactClassAt:in:` ne prouve plus rien.
+  Le mécanisme d'invalidation existant suffit, sans compteur nouveau dans le runtime.
+
+**Portée mesurée** (sites d'envoi des paquets du noyau, faits du paquet seul) : Collections 220
+sites prouvés sur 1 957 (108 méthodes), Texte 35 sur 507, Flux 23 sur 274, Dates 55 sur 674
+(surtout `Character`, `WriteStream`, `Array` rendus par des constructeurs). Exemple de l'issue
+(`self make x` dans une boucle, `make` trop grande pour l'inlining) : la garde du site `x`
+disparaît. Pas d'effet sur les bancs, qui n'installent pas de faits.
+
+**Test.** `testFactProvenSiteDropsItsGuard` (`optimizertypes.st`) : version sans garde, résultat,
+installation d'une méthode qui dément le fait (version défaite, faits périmés, nouveau résultat),
+puis réoptimisation avec la garde revenue.

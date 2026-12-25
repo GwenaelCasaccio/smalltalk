@@ -14,7 +14,18 @@
 Object subclass: TypeSpeculation [
   | facts memo maxClasses |
   TypeSpeculation class >> on: aTypeFacts [ ^self basicNew setFacts: aTypeFacts ]
-  TypeSpeculation class >> install: aTypeFacts [ ^Optimizer typeHints: (self on: aTypeFacts) ]
+  TypeSpeculation class >> install: aTypeFacts [ self armSentinel. ^Optimizer typeHints: (self on: aTypeFacts) ]
+  "faits à jour (épique #413, étape 6) : une version de sentinel, liée à l'installation des faits,
+   dépend de #'*facts*' ; le runtime la défait à toute installation ou tout retrait d'une méthode.
+   Déliée : du code a changé depuis le calcul des faits, ils ne prouvent plus rien"
+  TypeSpeculation class >> armSentinel [
+    [Optimizer mirror
+      linkOptimized: (StCompiler compile: 'sentinel [ | t | t := 1. ^t ]' in: TypeSpeculation install: false)
+      for: TypeSpeculation >> #sentinel
+      dependencies: {#'*facts*'}] on: Error do: [:e | nil]
+  ]
+  TypeSpeculation class >> isFresh [ ^(TypeSpeculation >> #sentinel) optimizedVersion notNil ]
+  sentinel [ | t | t := 1. ^t ]
   TypeSpeculation class >> uninstall [ Optimizer typeHints: nil ]
   setFacts: aTypeFacts [ facts := aTypeFacts. memo := IdentityDictionary new. maxClasses := 4 ]
   facts [ ^facts ]
@@ -26,6 +37,22 @@ Object subclass: TypeSpeculation [
         cs := self classesOf: t.
         cs isNil ifFalse: [d at: pc put: cs]].
       memo at: aMethod put: d]
+  ]
+  "classe exacte du receveur de l'envoi à pc de aMethod, prouvée par les faits : un seul membre, une
+   référence (ni nil, ni protocole, ni métaclasse : la globale qui nomme une classe peut changer sans
+   installer de méthode, ni self), une classe sans sous-classe ; nil sinon, ou si du code a changé
+   depuis le calcul des faits. Une version qui s'en sert dépend de #'*facts*'"
+  exactClassAt: pc in: aMethod [
+    | t m c |
+    TypeSpeculation isFresh ifFalse: [^nil].
+    t := (facts sitesOf: aMethod) at: pc ifAbsent: [^nil].
+    (t isAny or: [t isUnknown or: [t isNever]]) ifTrue: [^nil].
+    t members size = 1 ifFalse: [^nil].
+    m := t members first.
+    (m class == TyRef and: [m isProtocol not]) ifFalse: [^nil].
+    c := TypeEnvironment standard liveClassNamed: m name.
+    (c isNil or: [c subclasses notEmpty or: [m name = 'Boolean']]) ifTrue: [^nil].
+    ^c
   ]
   "classes concrètes d'un type (nil : any, protocole, nil, trop de classes, nom inconnu)"
   classesOf: t [
@@ -56,4 +83,5 @@ Object subclass: TypeSpeculation [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Dictionary False IdentityDictionary Object Optimizer OrderedCollection True TypeEnvironment"
+"requires: Array Dictionary Error False IdentityDictionary Object Optimizer OrderedCollection StCompiler True TyRef
+  TypeEnvironment"

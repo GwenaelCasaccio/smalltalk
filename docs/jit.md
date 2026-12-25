@@ -229,6 +229,15 @@ est vue au tour suivant, sans invalidation. Un littéral passé en argument rend
 connue (ses envois dans l'appelée, sans garde). Exemple mesuré : remplir un `TypedArray` de
 caractères coûte 1,36 fois une `String` (2,84 fois avant).
 
+**Types prouvés par les faits.** Avec des faits de type installés (`TypeSpeculation install:`),
+un site non prouvé autrement dont le receveur n'a, d'après les faits, qu'une classe possible (une
+référence à une classe sans sous-classe : ni nil, ni protocole, ni métaclasse, ni `Boolean`)
+est inliné **sans garde**. Les faits supposent un monde clos : la version porte la dépendance
+`#'*facts*'`, que le runtime défait à toute installation ou tout retrait d'une méthode. Les faits
+se savent alors périmés (`TypeSpeculation isFresh`, une version témoin défaite de la même façon) et
+ne prouvent plus rien jusqu'au prochain `install:` ; les autres sites typés restent derrière leurs
+gardes. Raison comptée : `#factSite`.
+
 **Raisons comptées.** `Optimizer reasons` rend, du plus fréquent au moins fréquent, les raisons
 notées à chaque optimisation essayée : un compte par site du profil, `#inlined` ou la raison qui
 l'a laissé en envoi (`#megamorphic`, `#tooManyClasses`, `#coldSite` : jamais exécuté, `#noMethod`, appelée refusée :
