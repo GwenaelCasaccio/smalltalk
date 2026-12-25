@@ -52,7 +52,9 @@ JitCell extend [
 ]
 
 Eval [
-  | c log before f p n e frames g g2 |
+  | c log before f p n e frames g g2 fails |
+  "(refus comptés pendant le test seulement : au chargement, une grande méthode sans boucle reste à l'interpréteur, #427)"
+  fails := (Lisp globalNamed: 'stjit-failures') value.
   Lisp swapGlobal: 'stjit-threshold' with: 1.
   before := (Lisp globalNamed: 'stjit-compiled') value.
   c := JitCell new.
@@ -106,6 +108,6 @@ Eval [
   g becomeForward: g2.
   2 timesRepeat: [(c readAll: {g. g}) printNl].
   (((Lisp globalNamed: 'stjit-compiled') value - before) > 15) printNl.
-  ((Lisp globalNamed: 'stjit-failures') value) printNl.
+  ((Lisp globalNamed: 'stjit-failures') value - fails) printNl.
   Lisp swapGlobal: 'stjit-threshold' with: (Lisp globalNamed: 'stjit-default-threshold') value
 ]

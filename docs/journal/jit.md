@@ -1457,3 +1457,108 @@ n'a pas trouvé.
   corps par classe, garde sur une valeur, types prouvés), et l'outil.
 - Tests : `shapeOf:` dans `optimizer.st` (gardes d'entrée, corps par classe, garde sur une
   valeur) ; le programme `85-optimizerwarm` vérifie que le texte de l'outil contient les raisons.
+### Code natif des traductions : accès mémoire fusionnés (#427, 2026-12-25)
+
+**Constat.** Les traductions du JIT des méthodes rendaient le parseur `MetaGrammar` deux fois plus
+lent que l'interpréteur seul, avec 25 % d'instructions de la VM en moins. La cause est la taille du
+code machine : `r_primary_MetaGrammar_2` (1 052 octets de bytecodes) donne 13 330 instructions de
+la VM et 1,7 Mo de code machine (19 régions de 90 à 100 Ko qui se recouvrent) ; toutes les
+traductions ensemble font 22,5 Mo, contre 4,4 Mo pour le runtime. Le temps est étalé, sans point
+chaud : 2,43 instructions par cycle contre 3,46, 3,6 fois plus d'erreurs de prédiction des branches,
+6,5 fois plus de défauts d'iTLB. Dans l'IR d'une région de 2 000 instructions de la VM : 2 584 blocs,
+dont 452 sorties froides. Chaque `Load`/`Store` vérifie sa borne (`adresse + w <= 8 sp`) et chaque
+`Add` son débordement, avec chacun sa sortie. Dans cette méthode, 533 des 1 433 `Load` suivent
+`Push c; Add`, et 855 lisent une adresse constante (`Push K`, globales du runtime).
+
+**Fait** (`src/vm/jit.rs`, sans changer la sémantique de la VM ni le compte d'instructions) :
+- `Push c; Add; Load*` et `Push c; Add; (Push | LoadLocal); Store*` dans un même bloc : une seule
+  garde à l'ip du `Push`, `a + c + w` en non signé avec la limite que l'accès aurait. Un `a + c` qui
+  déborde en signé passe 2^63 en non signé, donc au-dessus de toute limite. `c` passe dans le mode
+  d'adressage. En cas d'échec, l'interpréteur refait les instructions et rend la même erreur
+  (`fused_access`).
+- Les accès à adresse constante d'un bloc sont vérifiés une fois, à l'entrée du bloc, pour le plus
+  grand `K + w`, contre `8 (sp0 - need)` : les cellules sous la profondeur `-need` ne sont jamais
+  touchées par la pile du bloc. La garde est plus stricte que l'interpréteur ; si elle échoue,
+  l'interpréteur fait le bloc (`const_guard`).
+- `VM_JIT_NOFUSE` coupe les deux, pour comparer.
+
+**Mesure** (IR de la région de `r_primary_MetaGrammar_2`) :
+
+| | sans | avec |
+|---|---|---|
+| lignes d'IR | 24 703 | 21 109 |
+| blocs | 2 584 | 2 201 |
+| sorties froides | 452 | 208 |
+| `sadd_overflow` | 119 | 30 |
+| `uadd_overflow` | 263 | 108 |
+
+Le temps réel n'a pas pu être mesuré : la machine était chargée par d'autres programmes.
+
+**Reste.** La frontière de chaque bloc de la VM (vérification du compte et sortie associée : 714
+sauts et 630 branches dans la région), les locaux écrits puis relus aussitôt, et le recouvrement des
+régions.
+
+**Tests.** Cas des accès fusionnés dans `the_jit_preserves_state_when_branching_out_of_a_region`
+(`tests/jit.rs`) : lecture et écriture, cellule encore gardée en registre, hors de la pile, addition
+qui déborde, base négative, adresses constantes dans et hors de la pile, régions de 1 et de 2 000
+instructions ; même journal, même erreur, même compte, même `sp`, même `ip`, même pile.
+
+**Suite (même jour).** La sortie de la vérification du compte à l'entrée de chaque bloc est
+marquée froide. Dans un bloc, un `LoadLocal k` qui suit un accès à la même cellule reprend la
+valeur en registre ; la liste blanche des instructions sans écriture en mémoire (`may_write`)
+borne cette reprise. Cela fait peu de chargements en moins (1 092 → 1 066 dans la région), parce
+que les blocs sont courts (un saut toutes les 10 instructions environ). Tests : local relu après
+une écriture par adresse qui le désigne, local relu deux fois.
+
+**Mesures en temps réel** (parseur, 30 tours, même binaire, `VM_JIT_NOFUSE` pour comparer) :
+276-280 ms avec la fusion, 274-279 ms sans ; l'interpréteur seul fait 136 ms. Aucun gain mesurable.
+L'analyse « topdown » (12 tours) explique pourquoi :
+
+| | traductions | interpréteur seul |
+|---|---|---|
+| micro-opérations retirées | 16,06 G | 15,85 G |
+| cycles | 7,13 G | 5,09 G |
+| latence d'approvisionnement | 27 % | 7,8 % |
+| attente du cache d'instructions (données) | 963 M | 138 M |
+| attente de la traduction d'adresses (tag) | 633 M | 46 M |
+| parcours de l'iTLB | 219 M | 4 M |
+
+Le travail utile est le même ; l'écart vient presque tout entier de l'approvisionnement en
+instructions. Il faudrait diviser l'empreinte du code (plus de 10 Mo) par 10, pas la réduire de 15 %.
+
+**Essais écartés.**
+- Régions plus petites (`VM_JIT_REGION` à 500, 200, 100) : plus lent, à cause des passages d'une
+  région à l'autre.
+- Code des régions copié dans une seule arène contiguë avec `MADV_HUGEPAGE` : aucune grande page
+  obtenue (mémoire à la fois inscriptible et exécutable, réglages du noyau), pas de gain.
+- Un fournisseur de mémoire propre pour Cranelift n'est pas possible : `JITMemoryKind` n'est pas
+  exporté par cranelift-jit 0.131.
+
+**Taille maximale des traductions : 1 500 → 400 octets de bytecode.** C'est ce qui divise
+l'empreinte du code natif. Mesures en temps réel, mêmes sources, trois binaires (`taskset`, tours
+21 à 30 du parseur) :
+
+| réglage | parseur | composite (#315) |
+|---|---|---|
+| 1 500 octets (avant) | 262-263 ms | 1,26-1,44 s |
+| 400 octets, sauf les méthodes à boucle | 175-184 ms | 1,29-1,31 s |
+| 400 octets | 134-156 ms | 1,26-1,31 s |
+| interpréteur seul | 114 ms | 1,39 s |
+
+L'exception pour les méthodes à boucle (un saut arrière) n'aide pas : les grandes règles du parseur
+bouclent toutes (répétitions de la grammaire), sans que leur code natif soit réexécuté assez pour
+payer. Sur dix bancs en temps réel (collection, compile, editor, ocollection, dictionary, strings,
+numbers, loop, grammar, pixels), 400 octets est égal ou meilleur, au bruit près (environ 10 %).
+En instructions de la VM, grammar, compile, collection, ocollection, editor, composite, dictionary
+et strings restent sous leur ligne de base. Le découpage des grandes règles des grammaires est
+gardé (méthodes de 1 500 octets au plus) ; `43-stjit` et `43-stjit-asm` relèvent la limite le temps
+du test, pour couvrir encore la traduction des grandes méthodes, et ne comptent que les refus
+survenus pendant le test.
+
+**Correction après la CI : les méthodes à boucle restent traduites jusqu'à 1 500 octets.** Avec 400 octets pour toutes les méthodes, deux bancs régressaient en instructions de la VM (icons +22 %, windowmove +8 %). `RecipeBuilderTest>>testDeriveCommandMakesAChildSnapshot` dépassait son heure de temps virtuel. Les méthodes en cause bouclent serré et sont réexécutées sans cesse : `Sha256 class>>block:at:schedule:state:` (951 octets), `ImageWriter>>write:on:` (833), `IconPath>>command:` (600), le rastériseur. Règle retenue :
+- une méthode avec un saut arrière est traduite jusqu'à `stjit-max-bytes` (1 500) ;
+- une méthode sans boucle l'est jusqu'à `stjitMaxStraight` (400, constante).
+
+En temps réel, le parseur fait alors 175-184 ms (262 avant, 114 pour l'interpréteur seul) ; icons et windowmove sont égaux.
+
+La taille du corps de boucle ne sépare pas les deux familles : 39 à 410 octets dans le rendu, 33 à 664 dans le parseur. Le reste de l'écart du parseur relève de l'épique #437 (IR SSA).

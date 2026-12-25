@@ -246,10 +246,11 @@ TestCase subclass: GrammarTest [
     #('' '@a and' '@a andx @b' 'a' '(@a' '@a)' '@a(@b)' 'or @a') do: [:bad |
       (self expect: [TagExpression parse: bad]) to raise: Error]
   ]
-  "le JIT des méthodes refuse une méthode de plus de 1 500 octets de bytecode : les grandes règles sont découpées"
-  testGeneratedMethodsFitTheMethodJit [
+  "les grandes règles sont découpées : aucune méthode générée ne dépasse 1 500 octets de bytecode
+   (au-delà de 400 octets, une méthode sans boucle reste à l'interpréteur : JIT des méthodes, #427)"
+  testGeneratedMethodsAreSplit [
     | max |
-    max := (Lisp globalNamed: 'stjit-max-bytes') value.
+    max := 1500.
     {MetaGrammar. RegexGrammar. TagExpressionGrammar. GrMisc} do: [:g |
       g generatedRuleSelectors do: [:pair | | m |
         m := ((pair at: 1) == #class ifTrue: [g class] ifFalse: [g]) compiledMethodAt: (pair at: 2).
