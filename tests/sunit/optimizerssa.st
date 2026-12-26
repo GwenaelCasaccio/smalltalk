@@ -430,6 +430,41 @@ TestCase subclass: OptimizerSsaTest [
        (self expect: (j isInteger and: [j < -1])) to beTrue.
        (self expect: (e at: 3) value) to equal: expected] ensure: [ssa unlink]]
   ]
+  "étape 2c : une méthode sans boucle trop grande pour le JIT de l'étage 2 (#427) est mise dans la file
+   de l'optimiseur par le runtime ; sans profil, elle est traduite par l'IR et liée, même résultat,
+   débordements compris"
+  testStraightMethodTooBigForTheJitGoesThroughIr [
+    <timeout: 120000>
+    | m n src b r0 r1 wasRunning |
+    b := SsaOptBench new.
+    n := 0.
+    [(SsaOptBench >> #loop:n:) sendProfile isNil and: [n < 30000]] whileTrue: [b loop: (self pt: 1 y: 1) n: 2. n := n + 1].
+    (SsaOptBench >> #loop:n:) sendProfile isNil ifTrue: [^self skip: 'JIT des méthodes coupé'].
+    n := 30.
+    [src := WriteStream on: String new.
+     src nextPutAll: 'straight: x [ | s | s := x'.
+     1 to: n do: [:k | src nextPutAll: '. s := s + (x max: '; print: k; nextPutAll: ')'].
+     src nextPutAll: '. ^s ]'.
+     SsaOptBench compile: src contents.
+     m := SsaOptBench >> #straight:.
+     m bytecodes size <= 420] whileTrue: [n := n + 5].
+    [(self expect: m bytecodes size <= 600) to beTrue.
+     r0 := b straight: 5.
+     r1 := b straight: SmallInteger maxVal - 3.
+     wasRunning := Optimizer isRunning.
+     wasRunning ifFalse: [Optimizer startFromRuntime: 1].
+     [n := 0.
+      [m optimizedVersion isNil and: [n < 20000]] whileTrue: [
+        b straight: 5. n := n + 1.
+        (n \\ 500) = 0 ifTrue: [(Delay forMilliseconds: 1) wait]].
+      (self expect: m optimizedVersion notNil) to beTrue.
+      (self expect: (Deoptimizer mapOf: m optimizedVersion) ssaMethod notNil) to beTrue.
+      (self expect: (Optimizer stats at: #plain) > 0) to beTrue.
+      (self expect: (b straight: 5)) to equal: r0.
+      (self expect: (b straight: SmallInteger maxVal - 3)) to equal: r1]
+       ensure: [wasRunning ifFalse: [Optimizer stop]]]
+      ensure: [SsaOptBench removeSelector: #straight:]
+  ]
   "une SsaMethod forgée (case hors du cadre, octets coupés, littéral absent de la version, valeur hors
    de la numérotation) est refusée par le runtime avant toute émission : la version garde la
    traduction ordinaire de ses octets, même résultat"

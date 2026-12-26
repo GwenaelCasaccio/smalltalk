@@ -10443,7 +10443,11 @@ Object subclass: SysRuntime [
     (self sjAnalyze: len) not ifTrue: [^self stjitFail: m].
     "(#427 : une méthode sans boucle de plus de stjitMaxStraight octets reste à l''interpréteur : son code
      natif n''est pas réexécuté assez pour payer la place qu''il prend dans les caches d''instructions)"
-    (len > self stjitMaxStraight and: [(self sjHasLoop: len) not]) ifTrue: [^self stjitFail: m].
+    (len > self stjitMaxStraight and: [(self sjHasLoop: len) not]) ifTrue: [
+      "(épique #437, étape 2c : confiée à l''optimiseur s''il tourne, une seule fois ; il la traduit par
+       l''IR, dont le code tient moins de place)"
+      ((Lisp at: ''opt-queue'') ~= 0 and: [(Lisp at: ''opt-sem'') ~= 0]) ifTrue: [Lisp call: ''opt-enqueue!'' with: m].
+      ^self stjitFail: m].
     Lisp at: ''stjit-base'' put: self cFixed + ((self methNargs: m) + (self methNtemps: m)).
     Lisp at: ''stjit-lits'' put: (self oopAt: m i: self mLits).
     "flot de jetons, avec son texte pour la mise au point (stjit-dump) et le texte refusé de la voie 3"

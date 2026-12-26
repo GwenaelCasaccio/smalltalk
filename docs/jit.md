@@ -371,6 +371,16 @@ vérifiée et leur placement (`SsaPlacement`), calculé à l'abaissement.
 - Mise au point : `SsaVmText textOf: aSsaMethod` écrit, en Smalltalk, le même texte que les jetons du
   runtime ; `LispEnvironment runtime swapGlobal: 'stjit-dump' with: 1` fait écrire le texte de chaque
   traduction sur la sortie standard.
+- Chaque version de l'optimiseur passe par l'IR (`Optimizer class >> lowered:dependencies:`) ; une IR
+  refusée, par le juge ou par le runtime, laisse la version telle quelle (raison `#irRefused`).
+  `Optimizer lowersThroughIr: false` coupe la chaîne.
+
+**Étape 2c** : les méthodes que l'étage 2 ne traduit pas. Une méthode sans boucle de plus de 400
+octets (#427) reste à l'interpréteur. Quand l'optimiseur tourne, le runtime la met dans sa file une
+fois, au seuil du JIT. Sans profil, l'optimiseur n'a rien à y inliner : il la traduit par l'IR telle
+quelle (`Optimizer class >> plainLowered:`, jusqu'à 600 octets), la vérifie, l'abaisse et la lie comme
+une version. Le runtime traduit alors sa `SsaMethod`. Compté dans `Optimizer stats` (`#plain`) et
+noté comme événement `#plain`.
 
 ## Plateformes
 

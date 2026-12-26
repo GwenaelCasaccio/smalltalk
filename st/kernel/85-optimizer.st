@@ -355,7 +355,7 @@ Object subclass: OptimizerState [
   counts [ ^counts ifNil: [counts := Dictionary new] ]
   proc [ ^proc ] proc: p [ proc := p ]
   sem [ ^sem ] sem: s [ sem := s ]
-  stats [ ^stats ifNil: [stats := Dictionary new. #(#optimized #refused #failed #exhausted #typedSites #provenSites #lowered) do: [:k | stats at: k put: 0]. stats] ]
+  stats [ ^stats ifNil: [stats := Dictionary new. #(#optimized #refused #failed #exhausted #typedSites #provenSites #lowered #plain) do: [:k | stats at: k put: 0]. stats] ]
 ]
 
 StBytecodes subclass: Optimizer [
@@ -363,6 +363,9 @@ StBytecodes subclass: Optimizer [
     scratch root currentSite origins nOrigins scopes readerCache intCache siteFlags profileCache inlinedBytes
     noVirtual nObjects virtualCache proof savedProfiles refusal guards known knownSelf entryGuards customClasses valueCache emitted |
   MaxMethodBytes := 600.
+  "taille au-delà de laquelle le JIT de l'étage 2 ne traduit pas une méthode sans boucle
+   (SysRtJit stjitMaxStraight, #427) : au-delà, l'IR (étape 2c)"
+  StraightBytes := 400.
   MaxCalleeBytes := 40.
   "itérateur qui reçoit des blocs inlinés, bloc inliné ; portées imbriquées au plus (racine comprise)"
   MaxIteratorBytes := 120.
@@ -479,6 +482,7 @@ StBytecodes subclass: Optimizer [
     o savedProfiles: aDictionaryOrNil.
     opt := o build: aMethod.
     opt isNil ifTrue: [
+      (self plainLowered: aMethod) ifNotNil: [:low | ^low].
       self count: #refused.
       State note: (OptimizerEvent kind: #refused method: aMethod detail: o refusal).
       ^nil].
@@ -504,6 +508,33 @@ StBytecodes subclass: Optimizer [
     low isNil ifTrue: [self noteReason: #irRefused. ^opt].
     self count: #lowered.
     ^low
+  ]
+  "étape 2c de l'épique #437 : une méthode que le JIT de l'étage 2 laisse à l'interpréteur (sans boucle,
+   plus de stjitMaxStraight octets : le runtime la met dans la file une fois) et que l'optimiseur refuse
+   faute de profil est traduite par l'IR sans profil, vérifiée, abaissée et liée comme une version ; le
+   runtime traduit sa SsaMethod, dont le code tient moins de place que la traduction des bytecodes
+   (#427) ; rend la version liée, ou nil"
+  Optimizer class >> plainLowered: aMethod [
+    | low |
+    (State lowersThroughIr and: [self isPlainCandidate: aMethod]) ifFalse: [^nil].
+    low := [| ssa |
+      ssa := SsaTranslator translate: aMethod.
+      ssa setDependencies: #().
+      ssa verify.
+      ssa lowered] on: Error do: [:e | nil].
+    low isNil ifTrue: [self noteReason: #irRefused. ^nil].
+    [self mirror linkOptimized: low for: aMethod dependencies: #()] on: Error do: [:e | self noteReason: #irRefused. ^nil].
+    self count: #lowered.
+    self count: #plain.
+    State note: ((OptimizerEvent kind: #plain method: aMethod detail: #()) version: low; dependencies: #(); yourself).
+    ^low
+  ]
+  "aMethod : sans traduction ni profil, plus grande que ce que l'étage 2 traduit sans boucle, pas plus
+   grande que ce que l'optimiseur accepte"
+  Optimizer class >> isPlainCandidate: aMethod [
+    ^aMethod sendProfile isNil
+      and: [aMethod bytecodes size > StraightBytes
+      and: [(self new methodRefusalOf: aMethod) isNil]]
   ]
   "lie low (abaissée par l'IR) à aMethod ; si la liaison la refuse (vérification), lie la version opt de
    l'optimiseur à la place (raison #irRefused) ; rend la version liée"
@@ -735,7 +766,8 @@ StBytecodes subclass: Optimizer [
       self class noteReason: #noProfile.
       "traduction sans profil (gardée dans l'image) : retraduite avec un profil, puis de nouveau dans la
        file à son seuil (sauf démarrage à chaud : ses profils sont ceux gardés)"
-      savedProfiles isNil ifTrue: [[self class control: {method}] on: StructureError do: [:e | nil]].
+      "(pas une méthode que l'étage 2 a refusée : elle passe par l'IR, plainLowered:)"
+      (savedProfiles isNil and: [(self class isPlainCandidate: method) not]) ifTrue: [[self class control: {method}] on: StructureError do: [:e | nil]].
       ^r].
     profile := prof isNil ifTrue: [#()] ifFalse: [prof].
     "refus pour pas cher : aucun site vers une ou deux classes, rien à inliner (le cas de la plupart
@@ -2062,7 +2094,8 @@ Object subclass: OptScope [
  vivantes, désoptimisations, méthodes mises en file par le runtime, seuil, comptes de l'optimiseur,
  et les méthodes optimisées"
 "un événement de l'optimiseur (outil « Optimiseur ») : #optimized, #warm (réoptimisée au démarrage),
- #refused, #exhausted, #failed ; detail : gardes (#optimized, #warm) ou raison"
+ #plain (traduite par l'IR sans profil, étape 2c de l'épique #437), #refused, #exhausted, #failed ;
+ detail : gardes (#optimized, #warm) ou raison"
 Object subclass: OptimizerEvent [
   | kind method detail version deps time shape |
   OptimizerEvent class >> kind: aSymbol method: aMethod detail: anObject [

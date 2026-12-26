@@ -1869,3 +1869,27 @@ passe plus par elle-même).
 - `testSsaMethodIsTranslatedAtLink` (traduction posée, mêmes résultats, boucles longues) ;
 - `testForgedSsaMethodIsRefusedAtLink` (case hors du cadre, octets coupés, littéral absent, valeur
   hors de la numérotation, placement remplacé : refusés, traduction ordinaire, même résultat).
+
+### IR SSA, étape 2c : les méthodes que l'étage 2 ne traduit pas (#431, 2026-12-26)
+
+**Choix.** L'issue demandait que l'étage 2 traduise par l'IR. Ce n'est pas faisable au seuil du JIT :
+la chaîne de l'IR, écrite en Smalltalk, coûte de 100 à 300 millions d'instructions de la VM pour une
+grande méthode. L'étage 2 en traduit des milliers, au moment où la méthode devient chaude. La
+traduction des bytecodes reste donc le chemin de l'étage 2. L'IR prend les méthodes que l'étage 2
+refuse pour leur empreinte, dans le processus de l'optimiseur, hors du chemin chaud.
+
+**Fait** :
+- Une méthode sans boucle de plus de `stjitMaxStraight` octets (400, #427) restait à l'interpréteur,
+  sans compte : l'optimiseur ne la voyait jamais. Le runtime la met maintenant dans la file de
+  l'optimiseur, une seule fois, au refus (elle garde l'état « refusée »). Seulement si l'optimiseur
+  tourne et que sa file existe, donc sans allocation pendant la compilation.
+- `Optimizer class >> plainLowered:` : quand l'optimiseur la refuse (pas de profil), elle est traduite
+  par l'IR sans profil, vérifiée, abaissée et liée comme une version. Le runtime traduit sa
+  `SsaMethod`, dont le code est plus compact que la traduction des bytecodes (étape 3a : de 23 à 69 %
+  d'instructions de moins). Jusqu'à 600 octets, la taille que l'optimiseur accepte.
+- `chooseSites` ne demande plus de retraduction avec profil pour une telle méthode : la retraduction
+  remettait son état à « à compter », et elle revenait dans la file à chaque refus.
+
+**Test** : `testStraightMethodTooBigForTheJitGoesThroughIr` (méthode de plus de 420 octets sans
+boucle ; liée à une version qui porte sa `SsaMethod`, même résultat, débordement vers les grands
+entiers compris).
