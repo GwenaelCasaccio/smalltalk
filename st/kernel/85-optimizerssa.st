@@ -1113,71 +1113,21 @@ Object subclass: SsaPlacement [
   literals [ ^literals ]
 ]
 
-"texte d'une fonction stjit-f pour l'assembleur du runtime (SysRtAsm), produit depuis une SsaMethod et
- son placement seulement (étape 3, #432). Les valeurs sont des locaux, dans la représentation de la
- version (objets, entiers étiquetés, booléens true/false). Le texte suit la disposition de la version :
- avant un envoi il range dans leurs cases les valeurs vivantes après lui, et il rend la main à la version
- (return 0) au pc où commence le code d'une instruction qu'il ne fait pas lui-même (garde qui échoue,
- débordement, booléen attendu, barrière d'écriture, fermeture, désoptimisation…) : la version la refait.
- On y entre au début d'un bloc et à la reprise d'un envoi, en relisant les cases"
-Object subclass: SsaVmText [
-  | ssa pl blocks defs ords out sites |
-  SsaVmText class >> textOf: aSsaMethod [ ^self new setSsa: aSsaMethod; text ]
+"forme de la traduction d'une SsaMethod par le runtime (SysRtJit ssaTranslate:opt:), calculée à
+ l'abaissement et rangée dans son placement (étape 3, #432) : expressions des valeurs, segments des
+ blocs et des reprises, boucles, entrées. Le runtime émet ses jetons d'après la SsaMethod et le placement
+ seulement ; aucun texte n'est écrit (épique #437, étape 6 : l'ancien texte VM en Smalltalk, gardé pour la
+ mise au point, est retiré ; le runtime écrit le sien sous stjit-dump)"
+Object subclass: SsaPlan [
+  | ssa pl blocks defs ords |
   setSsa: aSsaMethod [ ssa := aSsaMethod. pl := aSsaMethod placement ]
-  fail: aString [ ^SsaError new signal: 'texte VM refusé : ' , aString ]
-  vmOff: k [ ^72 + (8 * k) ]
-  vmSlots [ ^pl frame ]
-  vmSp: d [ ^6 + self vmSlots + d ]
-  w: aString [ out nextPutAll: aString ]
-  wn: n [ out print: n ]
+  fail: aString [ ^SsaError new signal: 'placement refusé : ' , aString ]
   rep: v [ ^pl reps at: v + 1 ]
   slotOf: v [ ^pl slots at: v + 1 ]
   ord: i [ ^ords at: i ]
   isRemat: v [ | i | i := defs at: (self rep: v) + 1. ^(i isKindOf: SsaInstr) and: [i op between: 1 and: 4] ]
-  "littéral k de l'IR (depuis 0)"
-  vmLitAt: k [
-    | x |
-    x := ssa literals at: k + 1.
-    x isNil ifTrue: [^'st-nil']. x == true ifTrue: [^'st-true']. x == false ifTrue: [^'st-false'].
-    x class == SmallInteger ifTrue: [^((x * 2) + 1) printString].
-    (pl literals at: k + 1) < 0 ifTrue: [^self fail: 'littéral absent de la version'].
-    ^'(load (+ l ' , (24 + (8 * (pl literals at: k + 1))) printString , '))'
-  ]
-  "expression de la valeur v"
-  vx: v [
-    | r e |
-    r := self rep: v.
-    e := pl exprs isNil ifTrue: [-1] ifFalse: [pl exprs at: r + 1].
-    e >= 0 ifTrue: [^self vmLitAt: e].
-    e = -2 ifTrue: [^'s'].
-    e < -2 ifTrue: [^'(load (+ c ' , (self vmOff: -3 - e) printString , '))'].
-    ^'v' , r printString
-  ]
-  "range dans leurs cases les valeurs vivantes (les autres sont repoussées)"
-  vmFlush: live [
-    live do: [:v | | r |
-      r := self slotOf: v.
-      r >= 0 ifTrue: [self w: ' (store (+ c '; wn: (self vmOff: r); w: ') v'; wn: v; w: ')']]
-  ]
   "relit les valeurs vivantes ; false : une valeur sans case (l'entrée n'est pas offerte)"
   vmCanLoad: live [ ^live allSatisfy: [:v | (self slotOf: v) >= 0 or: [self isRemat: v]] ]
-  vmLoad: live [
-    live do: [:v | | r |
-      r := self slotOf: v.
-      r >= 0 ifTrue: [self w: ' (set! v'; wn: v; w: ' (load (+ c '; wn: (self vmOff: r); w: ')))']]
-  ]
-  "rend la main à la version au début du code de i"
-  vmExit: i [
-    | o top |
-    o := self ord: i.
-    top := pl tops at: o.
-    self vmFlush: (pl lives at: o).
-    top >= 0 ifTrue: [self w: ' (store (+ c '; wn: (self vmOff: self vmSlots); w: ') '; w: (self vx: top); w: ')'].
-    "(return 0 : l'interpréteur fait la première instruction de ce code puis rappelle la traduction, qui
-     n'a pas d'entrée là ; return 1 reviendrait ici sans fin quand rien n'a été fait depuis l'entrée)"
-    self w: ' (set! ip-pc '; wn: (pl starts at: o); w: ') (set! ip-sp '; wn: (self vmSp: (top < 0 ifTrue: [0] ifFalse: [1])); w: ') (return 0)'
-  ]
-  vmSet: i to: aString [ self w: ' (set! v'; wn: (self rep: i value); w: ' '; w: aString; w: ')' ]
   label: k [ ^pl labels at: k ]
   isResume: i [ ^(pl resumes at: (self ord: i)) >= 0 ]
   "décodage commun : blocs, définitions, ordre des instructions"
@@ -1246,47 +1196,6 @@ Object subclass: SsaVmText [
   instrsCollect: aBlock [ | r | r := OrderedCollection new. blocks do: [:b | b instrs do: [:i | r add: (aBlock value: i)]]. ^r asArray ]
   "valeurs à relire dans leurs cases à une entrée"
   loadable: live [ ^(live select: [:v | (self slotOf: v) >= 0]) asArray ]
-  text [
-    pl isNil ifTrue: [^self fail: 'sans placement'].
-    pl entries isNil ifTrue: [^self fail: 'placement sans forme'].
-    ssa method selector isNil ifTrue: [^self fail: 'méthode de bloc'].
-    self decode.
-    out := WriteStream on: String new.
-    sites := 0.
-    self w: '(define (stjit-fir)
-  (let ((c ip-ctx) (l ip-lits) (s 0) (pc ip-pc) (ej ip-jit) (g gc-moves) (b -1) (ib (+ stjit-arena (stjit-zone ip-jit)))'.
-    1 to: defs size do: [:k | ((self rep: k - 1) = (k - 1) and: [(pl exprs at: k) = -1]) ifTrue: [self w: ' (v'; wn: k - 1; w: ' 0)']].
-    self w: ')
-    (set! s (load (+ c 56)))'.
-    pl entries do: [:e |
-      self w: '
-    (if (= pc '; wn: (e at: 1); w: ') (begin'.
-      (e at: 3) do: [:v | self w: ' (set! v'; wn: v; w: ' (load (+ c '; wn: (self vmOff: (self slotOf: v)); w: ')))'].
-      (e at: 4) >= 0 ifTrue: [self w: ' (set! v'; wn: (e at: 4); w: ' (load (+ c '; wn: (self vmOff: self vmSlots); w: ')))'].
-      self w: ' (set! b '; wn: (e at: 2); w: ')))'].
-    self w: '
-    (if (< b 0) (return 0))
-    (while 1'.
-    blocks doWithIndex: [:b :k |
-      (pl emits at: k) = 1 ifTrue: [
-        (pl opens at: k) do: [:hi |
-          self w: '
-(while (and (>= b '; wn: (pl segs at: k); w: ') (<= b '; wn: hi; w: '))'].
-        self w: '
-(if (= b '; wn: (pl segs at: k); w: ') (begin'.
-        b instrs do: [:i |
-          self vmEmit: i segs: pl segs.
-          (pl rsegs at: (self ord: i)) >= 0 ifTrue: [
-            self w: ' (set! b '; wn: (pl rsegs at: (self ord: i)); w: ')))
-(if (= b '; wn: (pl rsegs at: (self ord: i)); w: ') (begin']].
-        self w: '))'.
-        (pl closes at: k) timesRepeat: [self w: ')']]].
-    self w: ')
-    0))
-stjit-fir
-'.
-    ^out contents
-  ]
   "bloc relais : sans paramètre, un seul saut sans valeur (cible, 0) ; rend sa cible finale (indice depuis 1), ou nil"
   vmRelay: k [
     | t n |
@@ -1313,98 +1222,6 @@ stjit-fir
       (kept allSatisfy: [:r | hi < (r at: 1) or: [lo > (r at: 2) or: [(lo >= (r at: 1) and: [hi <= (r at: 2)]) or: [lo <= (r at: 1) and: [hi >= (r at: 2)]]]]])
         ifTrue: [kept add: (Array with: lo with: hi)]].
     kept do: [:r | aBlock value: (r at: 1) value: (r at: 2)]
-  ]
-  "chemin rapide d'un envoi arithmétique sur deux entiers étiquetés (0 : échec)"
-  vmFast: sel x: x y: y [
-    | k |
-    sel == #+ ifTrue: [^'(+? ' , x , ' (- ' , y , ' 1) 0)'].
-    sel == #- ifTrue: [^'(-? ' , x , ' (- ' , y , ' 1) 0)'].
-    sel == #* ifTrue: [^'(let ((t (*? (>> ' , x , ' 1) (- ' , y , ' 1) 1))) (if (= t 1) 0 (| t 1)))'].
-    k := #(#< #<= #> #>= #= #~=) indexOf: sel.
-    k > 0 ifTrue: [^'(if (' , (#('<' '<=' '>' '>=' '=' '!=') at: k) , ' ' , x , ' ' , y , ') st-true st-false)'].
-    ^nil
-  ]
-  vmEmit: i segs: segs [
-    | op a |
-    op := i op. a := i args.
-    (#(1 2 3 4 9 10 22) includes: op) ifTrue: [^self].
-    (op = 5 or: [op = 40]) ifTrue: [^self vmSend: i].
-    (op between: 13 and: 18) ifTrue: [| f |
-      f := self vmFast: (#(#+ #- #* #< #<= #=) at: op - 12) x: (self vx: (a at: 1)) y: (self vx: (a at: 2)).
-      self vmSet: i to: f.
-      op <= 15 ifTrue: [self w: ' (if (not v'; wn: (self rep: i value); w: ') (begin'. self vmExit: i. self w: '))'].
-      ^self].
-    op = 20 ifTrue: [
-      self w: ' (set! v'; wn: (self rep: i value); w: ' (if (= '; w: (self vx: (a at: 1)); w: ' '; w: (self vx: (a at: 2)); w: ') st-true (if fwd-live 0 st-false)))'.
-      self w: ' (if (not v'; wn: (self rep: i value); w: ') (begin'. self vmExit: i. ^self w: '))'].
-    (op = 6 or: [op = 7]) ifTrue: [| t |
-      t := '(= (oop-class ' , (self vx: (a at: 1)) , ') ' , (self vmLitAt: (a at: 2)) , ')'.
-      op = 6 ifTrue: [^self vmSet: i to: '(if ' , t , ' st-true st-false)'].
-      self w: ' (if (not '; w: t; w: ') (begin'. self vmExit: i. ^self w: '))'].
-    op = 8 ifTrue: [self w: ' (if (not (& '; w: (self vx: (a at: 1)); w: ' 1)) (begin'. self vmExit: i. ^self w: '))'].
-    op = 21 ifTrue: [| x |
-      x := self vx: (a at: 1).
-      self w: ' (if (not (or (= '; w: x; w: ' st-true) (= '; w: x; w: ' st-false))) (begin'. self vmExit: i. ^self w: '))'].
-    "(interruption livrée sur place, entre sti et cli, l'état rangé comme à une sortie ; la suite
-     continue si l'activation et les objets n'ont pas bougé)"
-    op = 23 ifTrue: [| st |
-      st := pl starts at: (self ord: i).
-      self w: ' (if (irq-wanted) (begin'.
-      self vmFlush: (pl lives at: (self ord: i)).
-      self w: ' (set! ip-pc '; wn: st; w: ') (set! ip-sp '; wn: (self vmSp: 0); w: ') (sti) (cli) (if (or (!= ip-ctx c) (!= gc-moves g)) (return 1))))'.
-      ^self].
-    op = 11 ifTrue: [^self vmSet: i to: '(load (+ ' , (self vx: (a at: 1)) , ' ' , (24 + (8 * (a at: 2))) printString , '))'].
-    op = 26 ifTrue: [^self vmSet: i to: '(load (+ s ' , (24 + (8 * (a at: 1))) printString , '))'].
-    (op = 12 or: [op = 27]) ifTrue: [| o v x |
-      o := op = 12 ifTrue: [self vx: (a at: 1)] ifFalse: ['s'].
-      x := (24 + (8 * (a at: (op = 12 ifTrue: [2] ifFalse: [1])))) printString.
-      v := self vx: (a at: (op = 12 ifTrue: [3] ifFalse: [2])).
-      self w: ' (if (& (load (+ '; w: o; w: ' 16)) 72) (begin'. self vmExit: i. self w: '))'.
-      ^self w: ' (let ((u '; w: v; w: ') (k '; w: o; w: ')) (store (+ k '; w: x; w: ') u) (wb-at! k (+ k '; w: x; w: ') u))'].
-    op = 24 ifTrue: [^self vmSet: i to: '(load (+ c ' , (self vmOff: (a at: 1)) printString , '))'].
-    op = 25 ifTrue: [^self w: ' (store (+ c '; wn: (self vmOff: (a at: 1)); w: ') '; w: (self vx: (a at: 2)); w: ')'].
-    op = 28 ifTrue: [^self vmSet: i to: '(load (+ ' , (self vmLitAt: (a at: 1)) , ' 32))'].
-    op = 29 ifTrue: [^self w: ' (let ((u '; w: (self vx: (a at: 2)); w: ') (k '; w: (self vmLitAt: (a at: 1)); w: ')) (store (+ k 32) u) (wb-at! k (+ k 32) u))'].
-    op = 30 ifTrue: [| ps |
-      ps := pl params at: (a at: 1) + 1.
-      ps isEmpty ifFalse: [
-        self w: ' (let ('.
-        ps doWithIndex: [:p :n | self w: '(t'; wn: n; w: ' '; w: (self vx: (a at: 2 + n)); w: ')'].
-        self w: ')'.
-        ps doWithIndex: [:p :n | p >= 0 ifTrue: [self w: ' (set! v'; wn: p; w: ' t'; wn: n; w: ')']].
-        self w: ')'].
-      ^self w: ' (set! b '; wn: (segs at: (a at: 1) + 1); w: ')'].
-    op = 31 ifTrue: [^self w: ' (if (= '; w: (self vx: (a at: 1)); w: ' st-true) (set! b '; wn: (segs at: (a at: 2) + 1); w: ') (set! b '; wn: (segs at: (a at: 3) + 1); w: '))'].
-    op = 32 ifTrue: [^self w: ' (begin (set! ip-pc '; wn: (pl starts at: (self ord: i)); w: ') (set! ip-sp '; wn: (self vmSp: 0); w: ') (finish-return! '; w: (self vx: (a at: 1)); w: ') (return 1))'].
-    "le reste (fermetures, contextes englobants, retour non local, désoptimisation) : la version le fait"
-    ^self vmExit: i
-  ]
-  vmSend: i [
-    | a sel argc fast r live |
-    a := i args.
-    sel := ssa literals at: (a at: 1) + 1.
-    argc := a at: 2.
-    sites > 255 ifTrue: [^self fail: 'trop de sites'].
-    r := 'v' , (self rep: i value) printString.
-    fast := (pl fasts at: (self ord: i)) > 0
-      ifTrue: [self vmFast: (#(#+ #- #* #< #<= #> #>= #= #~=) at: (pl fasts at: (self ord: i))) x: (self vx: (a at: 3)) y: (self vx: (a at: 4))]
-      ifFalse: [nil].
-    fast notNil ifTrue: [
-      self w: ' (set! '; w: r; w: ' (if (& (& '; w: (self vx: (a at: 3)); w: ' '; w: (self vx: (a at: 4)); w: ') 1) '; w: fast; w: ' 0))'.
-      self w: ' (if (not '; w: r; w: ') (begin'].
-    live := pl lives at: (self ord: i).
-    self vmFlush: live.
-    0 to: argc do: [:k | self w: ' (store (+ c '; wn: (self vmOff: self vmSlots + k); w: ') '; w: (self vx: (a at: 3 + k)); w: ')'].
-    "(stjit-send! fait gc-check! avant de relever gc-moves : il rend 0 même quand une collecte a déplacé
-      le contexte, le receveur ou les littéraux ; l'envoi est fait, la reprise relit les cases)"
-    self w: ' (if (or (stjit-send! '; wn: (pl literals at: (a at: 1) + 1); w: ' '; wn: argc; w: (i op = 40 ifTrue: [' 1 '] ifFalse: [' 0 ']); wn: (pl resumes at: (self ord: i)); w: ' '; wn: (self vmSp: argc + 1); w: ' '.
-    "(un envoi à super n'a pas de cache en ligne : stjit-send! chercherait par la classe du receveur)"
-    i op = 40
-      ifTrue: [self w: '0']
-      ifFalse: [self w: '(+ ib '; wn: 32 * sites; w: ')'. sites := sites + 1].
-    self w: ' ej) (!= gc-moves g)) (return 1))'.
-    self w: ' (set! '; w: r; w: ' (load (+ c '; wn: (self vmOff: self vmSlots); w: ')))'.
-    fast notNil ifTrue: [self w: '))']
   ]
 ]
 
@@ -1946,7 +1763,7 @@ Object subclass: SsaLowering [
     fixups do: [:f | self patch: (f at: 1) to: (labels at: (f at: 2) + 1)].
     map setOrigins: origins asArray scopes: scopes asArray.
     ssa setPlacement: self placement.
-    SsaVmText new setSsa: ssa; plan.
+    SsaPlan new setSsa: ssa; plan.
     map setSsaMethod: ssa.
     lits add: map.
     bytes := ByteArray new: code size.
