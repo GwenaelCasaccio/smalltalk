@@ -1942,3 +1942,111 @@ juge, qu'on garde parce que l'IR de l'image n'est pas fiable.
   refusées, réoptimisées, même résultat.
 
 Le fuzz de l'IR dans l'image vient avec l'étape 7.
+
+### IR SSA, étape 6 : plus de texte dans le JIT des méthodes (#435, 2026-12-26)
+
+**État trouvé.** Le JIT des méthodes n'appelait déjà plus le compilateur Lisp : la voie 2 (service
+de compilation de la VM, op 66) a été retirée à l'étape 10i-1 de #299. Ses traductions sont des flots
+de jetons pour `SysRtAsm`. Les fragments qu'écrit `SysRtJit` (`sj:`, environ 250 sites) sont en
+notation S-expression, mais `stjit-asm-frag` ne les lit qu'une fois : il range leurs jetons dans une
+table par adresse et les recopie ensuite. Ce sont des gabarits de jetons, pas du texte produit. Les
+réécrire en constantes de jetons ne changerait rien à l'exécution. Leur texte n'est gardé que sous
+`stjit-dump` (mise au point) et pour la voie 3 (job `jit` de la CI, qui écrit le texte refusé).
+
+**Fait** :
+- Le texte VM écrit en Smalltalk depuis l'IR (`SsaVmText`, étapes 3a et 3) est retiré : 16 méthodes
+  d'écriture (`text`, `vmEmit:segs:`, `vmSend:`, `vmFast:x:y:`…). Il servait à la mise au point, et à
+  vérifier jeton pour jeton que le runtime émettait la même chose. Il n'en reste que le calcul de la
+  forme de la traduction, renommé `SsaPlan` : expressions, segments, boucles, entrées, rangés dans le
+  placement à l'abaissement.
+- Pour mettre au point une traduction de l'IR, il reste `stjit-dump`, qui écrit le texte des jetons du
+  runtime, et le désassembleur de l'IR (étape 7).
+
+**Critère de l'issue** (« plus aucun appel au compilateur Lisp pour le JIT des méthodes ») : il était
+déjà tenu. Il reste ce que vise #310 : les autres usages du compilateur Lisp (unités du runtime,
+`Lisp evaluate:`) et le retrait du langage.
+
+**Noms des classes de l'IR dans les conteneurs.** `85-optimizerssa.st` n'est pas dans le noyau des
+conteneurs (`World hostOnlyFileNames`). Les étapes 3 et 5 avaient fait nommer à `85-optimizer.st` des
+classes de l'IR (`SsaTranslator`, `SsaMethod`). Dans un domaine non interactif, un nom inconnu est
+refusé à la compilation : trap 9 dans les conteneurs (programmes `99-world-*`, `58-sandbox-extensions`).
+L'optimiseur les trouve maintenant par `Optimizer ir: #Nom` (nil sans l'IR). Corrigé ici, avec les
+objets du noyau et du runtime refaits : ceux des commits des étapes 3 à 5 étaient décalés (point fixe).
+
+### IR SSA, étape 7 : outils, fuzz, et un défaut du réarmement des traductions (#436, 2026-12-26)
+
+**Fait** :
+- Browser, menu Optimiseur, « Version abaissée (IR) » (`irOfMethod`, par `ToolJob`) :
+  `Optimizer irTextOf:` rend le désassemblage de l'IR de la version liée si elle a été abaissée par
+  l'IR, sinon celui de la traduction de la méthode (non liée), ou la raison du refus.
+- Outil Optimiseur : les versions `#plain` (étape 2c) et `#image` (étape 5) sont rangées avec les
+  versions liées (`isOptimization`), avec leur note et la taille de leur IR (blocs, octets abaissés).
+- Cible de fuzz `irlink` : la version abaissée d'une méthode, dont les octets de l'IR sont forgés, est
+  reconstruite autour de la table forgée et liée. Le runtime la vérifie encore (`isSsaOk:opt:`) : ou il
+  la refuse et la version reste aux bytecodes, ou sa traduction donne le résultat de la méthode. Le
+  tas reste cohérent. Test court `irlink_smoke`.
+- `Optimizer class >> isOwnClass:` cherchait les classes de l'IR par leur nom à chaque appelée (douze
+  recherches dans `Smalltalk`) : filtré d'abord par le préfixe `Ssa`.
+
+**Le défaut intermittent de l'étape 3, reproduit par l'étape 2c.** Avec l'étape 2c, la construction
+de l'objet du runtime par la CLI (`SysRuntime objectText`, optimiseur actif) échouait à chaque fois,
+par « arithmetic overflow » dans `lookup` ou par un `doesNotUnderstand:` absurde (`Array>>mul`), ou
+bouclait. Elle passait sans optimiseur, sans le JIT des méthodes (`--st-jit 0`), ou avec la seule voie
+2c coupée. Restreinte à une seule méthode (`SysDialect>>r_control`, règle de grammaire récursive), elle
+échouait encore. Liée à la main, avec l'optimiseur coupé, à n'importe quel moment de la charge, la même
+version donnait le même objet. Toute sonde (journal, assertion dans le runtime) faisait disparaître le
+défaut. `ST_GC_VERIFY=1` ne trouvait rien.
+
+La pile désignait `op-h-jit`. Quand une traduction rend 0, il fait faire une instruction à
+l'interpréteur, puis remet `ip-code` sur `stjit-trap` si le contexte est le même et qu'il n'y a pas eu
+de collecte. Il suppose que `ip-jit` est encore la traduction de la méthode du contexte. Ce n'est pas
+vrai si l'instruction est l'envoi d'une primitive qui fait tourner du code jusqu'au bout
+(`st-run-method`, 242) et que l'optimiseur (priorité 7) défait la version entre-temps. Le contexte est
+rendu par `ctx-load!`, qui pose le piège des versions défaites sans toucher `ip-jit` : celui-ci désigne
+encore la dernière traduction du code imbriqué. `op-h-jit` écrasait le piège, et la traduction d'une
+autre méthode tournait sur ce contexte, avec ses propres pc. Les traductions ordinaires ne rendent 0
+que sans avoir rien fait. Les sorties de l'IR rendent 0 en cours de méthode : le défaut était surtout
+atteint par elles, et d'autant plus que la voie 2c en lie davantage, et des méthodes récursives.
+Corrigé : `op-h-jit` ne réarme que si l'état du JIT de la méthode du contexte désigne `ip-jit`.
+
+**Sites des caches en ligne.** La traduction des bytecodes n'a de cache en ligne que pour 256 sites
+(`sjSite:`) : la zone d'une traduction dans `stjit-arena` ne déborde que de 8192 octets après le
+masque, soit 256 caches de 32 octets. La traduction de l'IR numérotait ses sites sans limite. Au-delà de
+256, un cache écrivait hors de l'arène, dans la mémoire Lisp qui la suit. Elle s'arrête aussi à 256
+(les envois suivants passent par `stjit-send!` sans cache). Test `testIrTranslationWithMoreThan256Sends`
+(270 envois).
+
+**`BrowserPane` et la variable `name` héritée.** `92-widgets.st` redéfinit une classe `View` qui
+existait déjà (`89-views.st`, vues déclarées) : la `View` du bureau garde les variables de l'autre
+(`owner name selectors set`). `BrowserPane` redéclarait `name`. Compilée depuis zéro, elle partageait
+la case héritée (`title` à 8). Quand le chargeur recompilait `94-browser.st` au démarrage (fichier changé
+depuis l'objet du noyau : ici le menu de l'étape 7), `name` comptait deux fois (`title` à 9,
+`refresher` à 11, hors de l'objet). L'objet du noyau écrit ensuite ne démarrait plus (« quick setter:
+instance variable out of range »). `BrowserPane` nomme sa variable `key` (son accesseur reste `name`).
+
+**Modèle des conteneurs à 28 Mo.** Le modèle des conteneurs démarre ses fichiers du noyau depuis les
+sources dans un tas de 24 Mo. Sur master, il y tenait déjà juste : 22,16 Mo vivants après une collecte
+complète, alerte de mémoire basse de niveau 1 au démarrage. L'épique ajoute 0,11 Mo (22,27 Mo ; l'IR
+elle-même n'est pas dans les conteneurs) : le démarrage du modèle mourait, tas plein (programmes
+`99-world-*` et `58-sandbox-extensions` en trap 9 à la CI, attribués d'abord aux noms de l'IR). Le modèle
+par défaut passe à 28 Mo (`World template`, et `99-world-limits` qui fait le même). Dans `99-world-load`,
+le conteneur qui crée 100 000 symboles sous un quota de 100 Ko de mémoire Lisp atteint de nouveau le
+quota avant le tas plein.
+
+**`85-optimizerwarm`.** Depuis l'étape 5, la version gardée par l'image porte son IR et est liée sans
+réoptimiser : l'événement est `#image`, plus `#warm`. Test mis à jour.
+
+**Abaissement par l'IR coupé par défaut.** Le défaut intermittent n'est pas fermé par la correction
+d'`op-h-jit`. La construction de l'objet du runtime par la CLI, avec les traductions de l'IR des
+méthodes sans profil (voie 2c), a encore échoué deux fois par « arithmetic overflow », après deux
+passages réussis. Ce que l'on sait :
+- il faut le JIT des méthodes (`--st-jit 0` passe) et des traductions de l'IR liées en cours de route
+  par l'optimiseur ;
+- liée à la main au même moment, la même version ne le reproduit pas ;
+- toute sonde le fait disparaître, `ST_GC_VERIFY=1` ne trouve rien ;
+- les tables de placement de 163 versions sont cohérentes avec leurs bytecodes (pc, profondeurs).
+
+Décision : `Optimizer lowersThroughIr` est faux par défaut. L'IR reste entière : traduction, juge,
+abaissement, traduction par le runtime, image, outils, fuzz. Ses tests l'ouvrent. La recherche du
+défaut et la remise par défaut : #440. La cible de fuzz `irlink` y mène aussi (trap 2 après une
+centaine de liaisons dans la même campagne) : son test court est ignoré tant que #440 est ouvert.

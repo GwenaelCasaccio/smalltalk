@@ -338,7 +338,9 @@ Object subclass: OptimizerState [
   | proc sem stats counts events warm reasons noIr |
   "les versions passent par l'IR SSA (épique #437, étape 3) : traduites, vérifiées, abaissées et
    traduites par le runtime depuis leur SsaMethod ; sinon la version de l'optimiseur telle quelle"
-  lowersThroughIr [ ^noIr ~~ true ]
+  "abaissement par l'IR SSA (épique #437) : coupé par défaut, tant qu'un défaut intermittent des
+   traductions de l'IR n'est pas trouvé (journal jit.md, étape 7) ; Optimizer lowersThroughIr: true"
+  lowersThroughIr [ ^noIr == false ]
   lowersThroughIr: aBoolean [ noIr := aBoolean not ]
   reasons [ ^reasons ifNil: [reasons := Dictionary new] ]
   resetReasons [ reasons := nil ]
@@ -498,9 +500,9 @@ StBytecodes subclass: Optimizer [
    une erreur de la chaîne) laisse opt, comptée par la raison #irRefused"
   Optimizer class >> lowered: opt dependencies: deps [
     | low |
-    State lowersThroughIr ifFalse: [^opt].
+    (State lowersThroughIr and: [(self ir: #SsaTranslator) notNil]) ifFalse: [^opt].
     low := [| ssa |
-      ssa := SsaTranslator translate: opt.
+      ssa := (self ir: #SsaTranslator) translate: opt.
       ssa setDependencies: deps.
       ssa verify.
       ssa lowered] on: Error do: [:e | nil].
@@ -516,9 +518,9 @@ StBytecodes subclass: Optimizer [
    (#427) ; rend la version liée, ou nil"
   Optimizer class >> plainLowered: aMethod [
     | low |
-    (State lowersThroughIr and: [self isPlainCandidate: aMethod]) ifFalse: [^nil].
+    (State lowersThroughIr and: [(self ir: #SsaTranslator) notNil and: [self isPlainCandidate: aMethod]]) ifFalse: [^nil].
     low := [| ssa |
-      ssa := SsaTranslator translate: aMethod.
+      ssa := (self ir: #SsaTranslator) translate: aMethod.
       ssa setDependencies: #().
       ssa verify.
       ssa lowered] on: Error do: [:e | nil].
@@ -619,7 +621,8 @@ StBytecodes subclass: Optimizer [
     (low isKindOf: CompiledMethod) ifFalse: [self noteReason: #imageIrRefused. ^false].
     map := Deoptimizer mapOf: low.
     ssa := map isNil ifTrue: [nil] ifFalse: [map ssaMethod].
-    ((ssa isKindOf: SsaMethod) and: [ssa method == m]) ifFalse: [self noteReason: #imageIrRefused. ^false].
+    ((self ir: #SsaMethod) notNil and: [(ssa isKindOf: (self ir: #SsaMethod)) and: [ssa method == m]])
+      ifFalse: [self noteReason: #imageIrRefused. ^false].
     ((self inlinedMethodsOf: low) allSatisfy: [:x | (x isKindOf: CompiledMethod) and: [self isCurrent: x]])
       ifFalse: [self noteReason: #imageIrStale. ^false].
     ([ssa verify. true] on: Error do: [:e | false]) ifFalse: [self noteReason: #imageIrRefused. ^false].
@@ -664,15 +667,36 @@ StBytecodes subclass: Optimizer [
   "classes de l'IR SSA (épique #437 : la chaîne de chaque version) : jamais optimisées non plus, mais
    traduites par le JIT au seuil ordinaire (interprétées, la chaîne coûtait le double)"
   Optimizer class >> irClasses [
-    ^{SsaError. SsaRef. SsaInstr. SsaBlock. SsaMethod. SsaVerifier. SsaTranslator. SsaValueSet. SsaPlacement.
-      SsaVmText. SsaLowering. SsaBuilder}
+    ^(#(#SsaError #SsaRef #SsaInstr #SsaBlock #SsaMethod #SsaVerifier #SsaTranslator #SsaValueSet #SsaPlacement
+      #SsaPlan #SsaLowering #SsaBuilder) collect: [:n | self ir: n]) reject: [:c | c isNil]
   ]
+  "classe de l'IR SSA (85-optimizerssa.st) nommée aSymbol, ou nil : l'IR n'est pas dans le noyau des
+   conteneurs (World hostOnlyFileNames), où ce fichier se compile sans elle"
+  Optimizer class >> ir: aSymbol [ ^Smalltalk at: aSymbol ifAbsent: [nil] ]
   "aClass est-elle une classe de l'optimiseur ou de l'IR (ou leur métaclasse) ? (sans construire de
    liste : testé pour chaque appelée)"
   Optimizer class >> isOwnClass: aClass [
     | c |
     c := aClass isMeta ifTrue: [aClass soleInstance] ifFalse: [aClass].
-    ^(self ownInstanceClasses includes: c) or: [self irClasses includes: c]
+    (self ownInstanceClasses includes: c) ifTrue: [^true].
+    "(les classes de l'IR se nomment toutes Ssa… : irClasses, qui les cherche par leur nom, seulement
+      pour celles-là)"
+    c name size > 3 ifFalse: [^false].
+    ((c name at: 1) == $S and: [(c name at: 2) == $s and: [(c name at: 3) == $a]]) ifFalse: [^false].
+    ^self irClasses includes: c
+  ]
+  "texte de l'IR de aMethod pour les outils : celle de la version abaissée liée s'il y en a une, sinon
+   la traduction de la méthode (sans la lier), ou la raison du refus"
+  Optimizer class >> irTextOf: aMethod [
+    | low map ssa nl |
+    nl := String with: Character lf.
+    (self ir: #SsaTranslator) isNil ifTrue: [^'IR absente de ce système'].
+    low := aMethod optimizedVersion.
+    map := low isNil ifTrue: [nil] ifFalse: [Deoptimizer mapOf: low].
+    ssa := map isNil ifTrue: [nil] ifFalse: [map ssaMethod].
+    ssa notNil ifTrue: [^'version liée, abaissée par l''IR (' , low bytecodes size printString , ' octets)' , nl , ssa disassembly].
+    ssa := [(self ir: #SsaTranslator) translate: aMethod] on: Error do: [:e | ^'IR refusée : ' , e messageText].
+    ^(low isNil ifTrue: ['aucune version liée'] ifFalse: ['version liée sans IR']) , ' ; traduction de la méthode :' , nl , ssa disassembly
   ]
 
   dependencies [ ^deps asArray ]
@@ -2142,7 +2166,7 @@ Object subclass: OptimizerEvent [
   dependencies [ ^deps ifNil: [#()] ]
   shape: anArray [ shape := anArray ]
   shape [ ^shape ifNil: [#()] ]
-  isOptimization [ ^kind == #optimized or: [kind == #warm] ]
+  isOptimization [ ^#(#optimized #warm #plain #image) includes: kind ]
   "la version est-elle encore liée à l'originale ?"
   isLive [ ^version notNil and: [method optimizedVersion == version] ]
   "pourquoi une version n'est plus liée : l'originale remplacée, ou un changement d'une dépendance
@@ -2195,8 +2219,6 @@ CompiledMethod extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association BlockClosure ByteArray Class CompiledMethod Context Delay Dictionary Error ImageContract
-  False IdentityDictionary Object OrderedCollection Semaphore Set SmallInteger SsaBlock SsaBuilder SsaError
-  SsaInstr SsaLowering SsaMethod SsaPlacement SsaRef SsaTranslator SsaValueSet SsaVerifier SsaVmText
-  StBytecodes StructureMirror StructureError Symbol SystemDictionary True TyFlowInferrer TypeFacts
+"requires: Array Association BlockClosure ByteArray Character Class CompiledMethod Context Delay Dictionary Error ImageContract
+  False IdentityDictionary Object OrderedCollection Semaphore Set SmallInteger Smalltalk StBytecodes StructureMirror StructureError String Symbol SystemDictionary True TyFlowInferrer TypeFacts
   UndefinedObject"

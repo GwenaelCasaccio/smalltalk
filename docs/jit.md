@@ -368,12 +368,13 @@ vérifiée et leur placement (`SsaPlacement`), calculé à l'abaissement.
 - Répartition : une boucle `while` sur le numéro de segment. Chaque boucle de la méthode (de la tête au
   dernier bloc qui y revient, contigus dans l'ordre des octets) a son propre `while` sur l'intervalle
   de ses segments.
-- Mise au point : `SsaVmText textOf: aSsaMethod` écrit, en Smalltalk, le même texte que les jetons du
-  runtime ; `LispEnvironment runtime swapGlobal: 'stjit-dump' with: 1` fait écrire le texte de chaque
-  traduction sur la sortie standard.
-- Chaque version de l'optimiseur passe par l'IR (`Optimizer class >> lowered:dependencies:`) ; une IR
-  refusée, par le juge ou par le runtime, laisse la version telle quelle (raison `#irRefused`).
-  `Optimizer lowersThroughIr: false` coupe la chaîne.
+- Mise au point : `LispEnvironment runtime swapGlobal: 'stjit-dump' with: 1` fait écrire par le runtime
+  le texte de chaque traduction sur la sortie standard. Aucune autre partie du JIT n'écrit de texte
+  (étape 6).
+- Avec `Optimizer lowersThroughIr: true`, chaque version de l'optimiseur passe par l'IR
+  (`Optimizer class >> lowered:dependencies:`) ; une IR refusée, par le juge ou par le runtime, laisse
+  la version telle quelle (raison `#irRefused`). **Coupé par défaut** : un défaut intermittent reste
+  dans les traductions de l'IR (#440). Les tests de l'IR l'ouvrent.
 
 **Étape 2c** : les méthodes que l'étage 2 ne traduit pas. Une méthode sans boucle de plus de 400
 octets (#427) reste à l'interpréteur. Quand l'optimiseur tourne, le runtime la met dans sa file une
@@ -402,6 +403,19 @@ conditions tiennent :
 Sinon la méthode est réoptimisée d'après ses profils (raisons `#imageIrStale`, `#imageIrRefused`).
 Compté dans `#relinked`, événement `#image`. Trois versions liées depuis l'image coûtent 125 millions
 d'instructions, contre 329 pour les réoptimiser.
+
+**Étape 6** : plus de texte. Le JIT des méthodes n'appelle aucun compilateur Lisp. Ses traductions,
+celles des bytecodes comme celles de l'IR, sont des flots de jetons pour `SysRtAsm`. Les fragments
+qu'écrit `SysRtJit` (`sj:`) sont des gabarits de jetons : chacun est lu une fois et gardé par son
+adresse, puis recopié. Leur texte n'est gardé que pour la mise au point (`stjit-dump`) et pour la voie 3
+du job `jit`. Le texte VM écrit en Smalltalk depuis l'IR (`SsaVmText`) est retiré : il n'en reste que
+le calcul de la forme de la traduction (`SsaPlan`), rangée dans le placement.
+
+**Étape 7** : outils. Le Browser montre l'IR d'une méthode (menu Optimiseur, « Version abaissée
+(IR) », `Optimizer irTextOf:`) : celle de sa version liée si elle a été abaissée par l'IR, sinon sa
+traduction, ou la raison du refus. L'outil Optimiseur range les versions `#plain` et `#image` avec les
+versions liées, avec leur note et la taille de leur IR. Cible de fuzz `irlink` : une IR forgée glissée
+dans une version abaissée, liée ; le runtime la refuse, ou sa traduction donne le résultat de la méthode.
 
 ## Plateformes
 

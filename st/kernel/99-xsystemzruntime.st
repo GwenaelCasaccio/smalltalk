@@ -10790,8 +10790,8 @@ stjit-f''.
    jetons pour l''assembleur, sans texte. La version liée la porte dans sa table des points ; la
    primitive de liaison (miroir racine) l''appelle. ssaCheck:opt: d''abord : formes, tailles et chaque
    indice qui deviendrait une adresse (case dans le cadre de la version, littéral de la version,
-   argument, variable d''instance du receveur), opérandes des octets de l''IR ; puis ssaEmit: émet ce que
-   SsaVmText écrit (même suite de jetons). Champs lus : SsaMethod (9 champs) code 1, littéraux 2,
+   argument, variable d''instance du receveur), opérandes des octets de l''IR ; puis ssaEmit: émet les
+   jetons d''après la forme rangée par SsaPlan. Champs lus : SsaMethod (9 champs) code 1, littéraux 2,
    placement 8 ; SsaPlacement (19 champs) dans l''ordre de sa déclaration"
   SysRtJit class >> ssaInt: a k: k [
     <inline>
@@ -11119,8 +11119,11 @@ stjit-f''.
     self sj: '' ''. self sjn: argc.
     self sj: (op = 40 ifTrue: ['' 1 ''] ifFalse: ['' 0 '']).
     self sjn: (self ssaInt: (self ssaPl: sm k: 7) k: o). self sj: '' ''. self sjn: 6 + fr + argc + 1. self sj: '' ''.
-    "(un envoi à super n''a pas de cache en ligne : stjit-send! chercherait par la classe du receveur)"
-    op = 40 ifTrue: [self sj: ''0''] ifFalse: [self sj: ''(+ ib ''. self sjn: 32 * n. self sj: '')''. n := n + 1].
+    "(un envoi à super n''a pas de cache en ligne : stjit-send! chercherait par la classe du receveur ;
+      au plus 256 sites comme la traduction des bytecodes (sjSite:) : la zone de la traduction dans
+      stjit-arena tient au-delà du masque 8192 octets, 256 caches de 32 octets ; plus loin, un cache
+      écrirait hors de l''arène, dans la mémoire Lisp qui la suit)"
+    (op = 40 or: [n > 255]) ifTrue: [self sj: ''0''] ifFalse: [self sj: ''(+ ib ''. self sjn: 32 * n. self sj: '')''. n := n + 1].
     self sj: '' ej) (!= gc-moves g)) (return 1))''.
     self sj: '' (set! v''. self sjn: rr. self sj: '' (load (+ c ''. self sjn: (self ssaOff: fr). self sj: '')))''.
     f > 0 ifTrue: [self sj: ''))''].
@@ -11326,11 +11329,17 @@ stjit-fir
     <lisp: ''op-h-jit-run''>
     ^fn value
   ]
+  "(après une sortie qui rend 0, une instruction est faite par l''interpréteur, puis la traduction est
+    réarmée si le contexte est le même, sans collecte, et seulement si ip-jit est encore la traduction de
+    sa méthode : une primitive qui fait tourner du code jusqu''au bout (st-run-method) rend le contexte par
+    ctx-load! ; si sa version a été défaite entre-temps (optimiseur, priorité 7), ctx-load! pose le piège
+    des versions défaites sans toucher ip-jit, qui désigne la traduction d''une autre méthode : la réarmer
+    faisait tourner cette traduction sur ce contexte)"
   SysRtJit class >> opHJit [
     <lisp: ''op-h-jit''>
     | c moves fn |
     Lisp at: ''ip-pc'' put: (Lisp at: ''ip-pc'') - 1.
-    (self opHJitRun: (Lisp at: ''ip-jit'')) = 0 ifTrue: [c := (Lisp at: ''ip-ctx'') as: ''Word''. moves := (Lisp at: ''gc-moves''). Lisp at: ''ip-code'' put: (self oopAt: (self oopAt: (Lisp at: ''ip-ctx'') i: self cMethod) i: self mCode) + 24. fn := Memory at: (Lisp at: ''op-table'') + ((Lisp call: ''fetch!'') * 8). fn value. ((Lisp at: ''gc-moves'') = moves and: [((Lisp at: ''ip-ctx'') as: ''Word'') = c]) ifTrue: [Lisp at: ''ip-code'' put: (Lisp at: ''stjit-trap''). ^0]. ^0].
+    (self opHJitRun: (Lisp at: ''ip-jit'')) = 0 ifTrue: [c := (Lisp at: ''ip-ctx'') as: ''Word''. moves := (Lisp at: ''gc-moves''). Lisp at: ''ip-code'' put: (self oopAt: (self oopAt: (Lisp at: ''ip-ctx'') i: self cMethod) i: self mCode) + 24. fn := Memory at: (Lisp at: ''op-table'') + ((Lisp call: ''fetch!'') * 8). fn value. ((Lisp at: ''gc-moves'') = moves and: [((Lisp at: ''ip-ctx'') as: ''Word'') = c and: [(self oopAt: (self oopAt: (Lisp at: ''ip-ctx'') i: self cMethod) i: self mJit) = (self stInt: -2 - (Lisp at: ''ip-jit''))]]) ifTrue: [Lisp at: ''ip-code'' put: (Lisp at: ''stjit-trap''). ^0]. ^0].
     ^0
   ]
 

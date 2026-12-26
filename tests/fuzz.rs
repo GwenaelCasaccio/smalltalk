@@ -692,6 +692,65 @@ Eval [
     budget: 400_000_000,
 };
 
+const IR_LINK: Target = Target {
+    name: "irlink",
+    // IR SSA, épique #437, étape 7 : ce que le runtime vérifie avant de traduire une SsaMethod
+    // (SysRtJit isSsaOk:opt:, l'IR d'une image n'est pas fiable). L'entrée remplace les octets de
+    // l'IR d'une version abaissée valide (placement gardé). La liaison (miroir racine) refuse ou
+    // traduit, sans trap ni tas incohérent ; refusée, la version garde la traduction ordinaire de ses
+    // bytecodes et rend le résultat de l'origine
+    driver: r#"
+Object subclass: FzSsaLink [
+  sumTo: n [ | s | s := 0. 1 to: n do: [:i | s := s + (i max: 2)]. ^s ]
+]
+Eval [
+  | m ssa low expected seed bytesOf |
+  m := FzSsaLink >> #sumTo:.
+  ssa := SsaTranslator translate: m.
+  ssa setDependencies: #().
+  ssa verify.
+  low := ssa lowered.
+  ssa := (Deoptimizer mapOf: low) ssaMethod.
+  expected := FzSsaLink new sumTo: 30.
+  bytesOf := [:str | ByteArray withAll: ((1 to: str size) collect: [:k | str basicAt: k])].
+  seed := String new: ssa code size.
+  ssa code doWithIndex: [:x :k | seed basicAt: k put: x].
+  Fuzz seeds: {seed}.
+  Fuzz run: [:in | | forged map v j r |
+    forged := ssa shallowCopy.
+    forged instVarAt: 2 put: (bytesOf value: in).
+    map := (Deoptimizer mapOf: low) shallowCopy.
+    map setSsaMethod: forged.
+    "une version neuve par entrée : sans traduction (jitState à nil)"
+    v := CompiledMethod basicNew.
+    1 to: 11 do: [:k | v instVarAt: k put: (low instVarAt: k)].
+    v instVarAt: 4 put: (low literals copyFrom: 1 to: low literals size - 1) , {map}.
+    r := nil.
+    [Optimizer mirror linkOptimized: v for: m dependencies: #().
+     j := v instVarAt: 12.
+     (j isInteger and: [j < -1]) ifFalse: [
+       (FzSsaLink new sumTo: 30) = expected ifFalse: [r := 'IR refusée, résultat faux']]]
+      ensure: [Optimizer mirror linkOptimized: nil for: m dependencies: #()].
+    r ifNil: [Fuzz heapCheck]]
+]
+"#,
+    lisp: &[],
+    dictionary: &[
+        b"\x53\x01",
+        b"\x1e",
+        b"\x1f",
+        b"\x20",
+        b"\x21",
+        b"\x0d",
+        b"\x07",
+        b"\x0b",
+        b"\x00\x00",
+        b"\xff\xff",
+    ],
+    max_len: 512,
+    budget: 600_000_000,
+};
+
 const TYPEDECODE: Target = Target {
     name: "typedecode",
     // décodage par un type (TypeCodec, épique #236, étape 1) : un texte JSON décodé selon des types
@@ -1873,8 +1932,9 @@ fn target_named(n: &str) -> &'static Target {
         "snapshot" => &SNAPSHOT,
         "proxy" => &PROXY,
         "ir" => &IR,
+        "irlink" => &IR_LINK,
         _ => panic!(
-            "cible inconnue : {n} (wire dbcodec dblog dbindex parser compiler outline grammar sheet deck recipe packages json typedecode calendar ics shell font reflector image imageheap imageverify changelog migrate snapshot proxy ir)"
+            "cible inconnue : {n} (wire dbcodec dblog dbindex parser compiler outline grammar sheet deck recipe packages json typedecode calendar ics shell font reflector image imageheap imageverify changelog migrate snapshot proxy ir irlink)"
         ),
     }
 }
@@ -1901,6 +1961,17 @@ fn proxy_smoke() {
 fn ir_smoke() {
     let (e, found) = campaign(&IR, 1, 1000, 600);
     let r = report(&IR, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+// (ignoré : trap 2 après environ 100 liaisons de la même campagne, défaut intermittent des traductions
+// de l'IR, #440 ; l'abaissement par l'IR est coupé par défaut tant qu'il est ouvert)
+#[test]
+#[ignore = "défaut intermittent des traductions de l'IR (#440)"]
+fn irlink_smoke() {
+    let (e, found) = campaign(&IR_LINK, 1, 300, 600);
+    let r = report(&IR_LINK, &e, &found);
     eprintln!("{r}");
     assert!(found.is_empty(), "{r}");
 }

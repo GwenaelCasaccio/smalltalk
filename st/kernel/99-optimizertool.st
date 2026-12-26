@@ -35,11 +35,25 @@ Object subclass: OptimizerView [
     aSymbol == #failed ifTrue: [^'erreur'].
     ^aSymbol asString
   ]
+  "note d'une version liée selon la façon dont elle l'a été"
+  OptimizerView class >> kindNote: aSymbol [
+    aSymbol == #warm ifTrue: [^'  (démarrage à chaud)'].
+    aSymbol == #plain ifTrue: [^'  (par l''IR, sans profil)'].
+    aSymbol == #image ifTrue: [^'  (gardée par l''image)'].
+    ^''
+  ]
   "une version liée : gardes de la racine, puis l'arbre des portées inlinées (indentées par
    profondeur, avec le pc du site qui les a inlinées)"
   OptimizerView class >> printVersion: e on: s [
-    | scopes |
-    s nextPutAll: '  '; nextPutAll: e label; nextPutAll: (e kind == #warm ifTrue: ['  (démarrage à chaud)'] ifFalse: ['']); nl.
+    | scopes map ssa |
+    s nextPutAll: '  '; nextPutAll: e label; nextPutAll: (self kindNote: e kind); nl.
+    "version abaissée par l'IR (épique #437) : sa taille ; le texte de l'IR est dans le Browser
+     (Optimiseur > Version abaissée)"
+    map := Deoptimizer mapOf: e version.
+    ssa := map isNil ifTrue: [nil] ifFalse: [map ssaMethod].
+    ssa notNil ifTrue: [
+      s nextPutAll: '    IR : '; print: ssa blocks size; nextPutAll: ' bloc(s), '; print: e version bytecodes size;
+        nextPutAll: ' octets abaissés'; nl].
     e detail do: [:g |
       s nextPutAll: '    garde au pc '; print: (g at: 1); nextPutAll: ' #'; nextPutAll: (g at: 2);
         nextPutAll: ' : '.

@@ -117147,7 +117147,7 @@ locals k a b r isSpHit:cls:sel:/e
  ret 1
 end
 module SysRtJit
-source 96333
+source 97344
 SysModule subclass: SysRtJit [
   SysRtJit class >> stjitConfigure: n [
     <lisp: 'stjit-configure!'>
@@ -118297,8 +118297,8 @@ stjit-f'.
    jetons pour l'assembleur, sans texte. La version liée la porte dans sa table des points ; la
    primitive de liaison (miroir racine) l'appelle. ssaCheck:opt: d'abord : formes, tailles et chaque
    indice qui deviendrait une adresse (case dans le cadre de la version, littéral de la version,
-   argument, variable d'instance du receveur), opérandes des octets de l'IR ; puis ssaEmit: émet ce que
-   SsaVmText écrit (même suite de jetons). Champs lus : SsaMethod (9 champs) code 1, littéraux 2,
+   argument, variable d'instance du receveur), opérandes des octets de l'IR ; puis ssaEmit: émet les
+   jetons d'après la forme rangée par SsaPlan. Champs lus : SsaMethod (9 champs) code 1, littéraux 2,
    placement 8 ; SsaPlacement (19 champs) dans l'ordre de sa déclaration"
   SysRtJit class >> ssaInt: a k: k [
     <inline>
@@ -118626,8 +118626,11 @@ stjit-f'.
     self sj: ' '. self sjn: argc.
     self sj: (op = 40 ifTrue: [' 1 '] ifFalse: [' 0 ']).
     self sjn: (self ssaInt: (self ssaPl: sm k: 7) k: o). self sj: ' '. self sjn: 6 + fr + argc + 1. self sj: ' '.
-    "(un envoi à super n'a pas de cache en ligne : stjit-send! chercherait par la classe du receveur)"
-    op = 40 ifTrue: [self sj: '0'] ifFalse: [self sj: '(+ ib '. self sjn: 32 * n. self sj: ')'. n := n + 1].
+    "(un envoi à super n'a pas de cache en ligne : stjit-send! chercherait par la classe du receveur ;
+      au plus 256 sites comme la traduction des bytecodes (sjSite:) : la zone de la traduction dans
+      stjit-arena tient au-delà du masque 8192 octets, 256 caches de 32 octets ; plus loin, un cache
+      écrirait hors de l'arène, dans la mémoire Lisp qui la suit)"
+    (op = 40 or: [n > 255]) ifTrue: [self sj: '0'] ifFalse: [self sj: '(+ ib '. self sjn: 32 * n. self sj: ')'. n := n + 1].
     self sj: ' ej) (!= gc-moves g)) (return 1))'.
     self sj: ' (set! v'. self sjn: rr. self sj: ' (load (+ c '. self sjn: (self ssaOff: fr). self sj: ')))'.
     f > 0 ifTrue: [self sj: '))'].
@@ -118833,11 +118836,17 @@ stjit-fir
     <lisp: 'op-h-jit-run'>
     ^fn value
   ]
+  "(après une sortie qui rend 0, une instruction est faite par l'interpréteur, puis la traduction est
+    réarmée si le contexte est le même, sans collecte, et seulement si ip-jit est encore la traduction de
+    sa méthode : une primitive qui fait tourner du code jusqu'au bout (st-run-method) rend le contexte par
+    ctx-load! ; si sa version a été défaite entre-temps (optimiseur, priorité 7), ctx-load! pose le piège
+    des versions défaites sans toucher ip-jit, qui désigne la traduction d'une autre méthode : la réarmer
+    faisait tourner cette traduction sur ce contexte)"
   SysRtJit class >> opHJit [
     <lisp: 'op-h-jit'>
     | c moves fn |
     Lisp at: 'ip-pc' put: (Lisp at: 'ip-pc') - 1.
-    (self opHJitRun: (Lisp at: 'ip-jit')) = 0 ifTrue: [c := (Lisp at: 'ip-ctx') as: 'Word'. moves := (Lisp at: 'gc-moves'). Lisp at: 'ip-code' put: (self oopAt: (self oopAt: (Lisp at: 'ip-ctx') i: self cMethod) i: self mCode) + 24. fn := Memory at: (Lisp at: 'op-table') + ((Lisp call: 'fetch!') * 8). fn value. ((Lisp at: 'gc-moves') = moves and: [((Lisp at: 'ip-ctx') as: 'Word') = c]) ifTrue: [Lisp at: 'ip-code' put: (Lisp at: 'stjit-trap'). ^0]. ^0].
+    (self opHJitRun: (Lisp at: 'ip-jit')) = 0 ifTrue: [c := (Lisp at: 'ip-ctx') as: 'Word'. moves := (Lisp at: 'gc-moves'). Lisp at: 'ip-code' put: (self oopAt: (self oopAt: (Lisp at: 'ip-ctx') i: self cMethod) i: self mCode) + 24. fn := Memory at: (Lisp at: 'op-table') + ((Lisp call: 'fetch!') * 8). fn value. ((Lisp at: 'gc-moves') = moves and: [((Lisp at: 'ip-ctx') as: 'Word') = c and: [(self oopAt: (self oopAt: (Lisp at: 'ip-ctx') i: self cMethod) i: self mJit) = (self stInt: -2 - (Lisp at: 'ip-jit'))]]) ifTrue: [Lisp at: 'ip-code' put: (Lisp at: 'stjit-trap'). ^0]. ^0].
     ^0
   ]
 
@@ -132878,7 +132887,7 @@ locals sjn:/n
  call stjit-asm-frag 1
  ret 1
 end
-function ssa-send! 5 1453 1485
+function ssa-send! 5 1453 1488
 params sm p o r sites
 locals op argc f k rr fr ssaU16:p:/p ssaU16:p:/p ssaU16:p:/p ssaU16:p:/p ssaU16:p:/p sjn:/n ssaU16:p:/p sj:/s sjn:/n
  alloc 15
@@ -133322,54 +133331,59 @@ locals op argc f k rr fr ssaU16:p:/p ssaU16:p:/p ssaU16:p:/p ssaU16:p:/p ssaU16:
  pushStr 20
  call stjit-asm-frag 1
  pop
- line 1480
+ line 1483
  loadLocal 0
  push 40
  eq
+ jt 9
+ loadLocal -1
+ push 255
+ gt
  jf 7
- line 1480
+ label 9
+ line 1483
  pushStr 30
  call stjit-asm-frag 1
  pop
  jump 8
  label 7
- line 1480
+ line 1483
  pushStr 282b20696220
  call stjit-asm-frag 1
  pop
- line 1480
+ line 1483
  push 32
  loadLocal -1
  mul
  call stjit-asm-num 1
  pop
- line 1480
+ line 1483
  pushStr 29
  call stjit-asm-frag 1
  pop
- line 1480
+ line 1483
  loadLocal -1
  push 1
  add
  storeLocal -1
  label 8
- line 1481
+ line 1484
  pushStr 20656a292028213d2067632d6d6f76657320672929202872657475726e20312929
  call stjit-asm-frag 1
  pop
- line 1482
+ line 1485
  pushStr 2028736574212076
  call stjit-asm-frag 1
  pop
- line 1482
+ line 1485
  loadLocal 4
  call stjit-asm-num 1
  pop
- line 1482
+ line 1485
  pushStr 20286c6f616420282b206320
  call stjit-asm-frag 1
  pop
- line 1482
+ line 1485
  push 72
  push 8
  loadLocal 5
@@ -133377,30 +133391,30 @@ locals op argc f k rr fr ssaU16:p:/p ssaU16:p:/p ssaU16:p:/p ssaU16:p:/p ssaU16:
  add
  call stjit-asm-num 1
  pop
- line 1482
+ line 1485
  pushStr 292929
  call stjit-asm-frag 1
  pop
- line 1483
+ line 1486
  loadLocal 2
  push 0
  gt
- jf 9
- line 1483
+ jf 10
+ line 1486
  pushStr 2929
  call stjit-asm-frag 1
  pop
- label 9
  label 10
- line 1484
+ label 11
+ line 1487
  loadLocal -1
  ret 1
 end
-function ssa-instr! 5 1487 1565
+function ssa-instr! 5 1490 1568
 params sm p o r sites
 locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p:/p sjn:/n ssaU16:p:/p ssaU16:p:/p ssaU16:p:/p ssaU16:p:/p ssaU16:p:/p sjn:/n ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p:/p ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p:/p ssaU16:p:/p ssaU16:p:/p ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p sjn:/n ssaU16:p:/p sjn:/n ssaU16:p:/p sjn:/n ssaU16:p:/p
  alloc 43
- line 1491
+ line 1494
  loadLocal -5
  push 32
  add
@@ -133411,7 +133425,7 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  add
  load8
  storeLocal 0
- line 1492
+ line 1495
  loadLocal -5
  push 88
  add
@@ -133422,7 +133436,7 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  push 1
  shr
  storeLocal 5
- line 1493
+ line 1496
  loadLocal 0
  push 4
  lte
@@ -133442,12 +133456,12 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  label 5
  label 4
  label 3
- line 1493
+ line 1496
  loadLocal -1
  ret 1
  label 1
  label 2
- line 1494
+ line 1497
  loadLocal 0
  push 5
  eq
@@ -133457,7 +133471,7 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  eq
  jf 6
  label 8
- line 1494
+ line 1497
  loadLocal -5
  loadLocal -4
  loadLocal -3
@@ -133467,7 +133481,7 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  ret 1
  label 6
  label 7
- line 1495
+ line 1498
  loadLocal 0
  push 13
  gte
@@ -133476,33 +133490,33 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  push 18
  lte
  jf 9
- line 1496
+ line 1499
  loadLocal -5
  loadLocal -2
  call ssa-set! 2
  pop
- line 1497
+ line 1500
  loadLocal -5
  loadLocal 0
  push 15
  lte
  jf 11
- line 1497
+ line 1500
  loadLocal 0
  push 12
  sub
  jump 12
  label 11
- line 1497
+ line 1500
  loadLocal 0
  push 18
  eq
  jf 13
- line 1497
+ line 1500
  push 8
  jump 14
  label 13
- line 1497
+ line 1500
  loadLocal 0
  push 12
  sub
@@ -133564,20 +133578,20 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  add
  call ssa-fast! 4
  pop
- line 1498
+ line 1501
  pushStr 29
  call stjit-asm-frag 1
  pop
- line 1499
+ line 1502
  loadLocal 0
  push 15
  lte
  jf 15
- line 1499
+ line 1502
  pushStr 2028696620286e6f742076
  call stjit-asm-frag 1
  pop
- line 1499
+ line 1502
  loadLocal -5
  push 88
  add
@@ -133598,28 +133612,28 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  loadLocal 8
  call stjit-asm-num 1
  pop
- line 1499
+ line 1502
  loadLocal -5
  loadLocal -3
  call ssa-exit-end! 2
  pop
  label 15
  label 16
- line 1500
+ line 1503
  loadLocal -1
  ret 1
  label 9
  label 10
- line 1501
+ line 1504
  loadLocal 0
  push 20
  eq
  jf 17
- line 1502
+ line 1505
  pushStr 2028736574212076
  call stjit-asm-frag 1
  pop
- line 1502
+ line 1505
  loadLocal -5
  push 88
  add
@@ -133640,11 +133654,11 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  loadLocal 9
  call stjit-asm-num 1
  pop
- line 1502
+ line 1505
  pushStr 2028696620283d20
  call stjit-asm-frag 1
  pop
- line 1502
+ line 1505
  loadLocal -5
  loadLocal -4
  push 1
@@ -133675,11 +133689,11 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  add
  call ssa-v! 2
  pop
- line 1502
+ line 1505
  pushStr 20
  call stjit-asm-frag 1
  pop
- line 1502
+ line 1505
  loadLocal -5
  loadLocal -4
  push 3
@@ -133710,15 +133724,15 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  add
  call ssa-v! 2
  pop
- line 1503
+ line 1506
  pushStr 292073742d7472756520286966206677642d6c69766520302073742d66616c7365292929
  call stjit-asm-frag 1
  pop
- line 1504
+ line 1507
  pushStr 2028696620286e6f742076
  call stjit-asm-frag 1
  pop
- line 1504
+ line 1507
  loadLocal -5
  push 88
  add
@@ -133739,17 +133753,17 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  loadLocal 12
  call stjit-asm-num 1
  pop
- line 1504
+ line 1507
  loadLocal -5
  loadLocal -3
  call ssa-exit-end! 2
  pop
- line 1505
+ line 1508
  loadLocal -1
  ret 1
  label 17
  label 18
- line 1506
+ line 1509
  loadLocal 0
  push 6
  eq
@@ -133759,32 +133773,32 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  eq
  jf 19
  label 21
- line 1507
+ line 1510
  loadLocal 0
  push 6
  eq
  jf 22
- line 1507
+ line 1510
  loadLocal -5
  loadLocal -2
  call ssa-set! 2
  pop
- line 1507
+ line 1510
  pushStr 28696620
  call stjit-asm-frag 1
  pop
  jump 23
  label 22
- line 1507
+ line 1510
  pushStr 2028696620286e6f7420
  call stjit-asm-frag 1
  pop
  label 23
- line 1508
+ line 1511
  pushStr 283d20286f6f702d636c61737320
  call stjit-asm-frag 1
  pop
- line 1508
+ line 1511
  loadLocal -5
  loadLocal -4
  push 1
@@ -133815,11 +133829,11 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  add
  call ssa-v! 2
  pop
- line 1508
+ line 1511
  pushStr 2920
  call stjit-asm-frag 1
  pop
- line 1508
+ line 1511
  loadLocal -5
  loadLocal -4
  push 3
@@ -133850,42 +133864,42 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  add
  call ssa-lit-emit! 2
  pop
- line 1508
+ line 1511
  pushStr 29
  call stjit-asm-frag 1
  pop
- line 1509
+ line 1512
  loadLocal 0
  push 6
  eq
  jf 24
- line 1509
+ line 1512
  pushStr 2073742d747275652073742d66616c73652929
  call stjit-asm-frag 1
  pop
  jump 25
  label 24
- line 1509
+ line 1512
  loadLocal -5
  loadLocal -3
  call ssa-exit-end! 2
  pop
  label 25
- line 1510
+ line 1513
  loadLocal -1
  ret 1
  label 19
  label 20
- line 1511
+ line 1514
  loadLocal 0
  push 8
  eq
  jf 26
- line 1511
+ line 1514
  pushStr 2028696620286e6f7420282620
  call stjit-asm-frag 1
  pop
- line 1511
+ line 1514
  loadLocal -5
  loadLocal -4
  push 1
@@ -133916,30 +133930,30 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  add
  call ssa-v! 2
  pop
- line 1511
+ line 1514
  pushStr 203129
  call stjit-asm-frag 1
  pop
- line 1511
+ line 1514
  loadLocal -5
  loadLocal -3
  call ssa-exit-end! 2
  pop
- line 1511
+ line 1514
  loadLocal -1
  ret 1
  label 26
  label 27
- line 1512
+ line 1515
  loadLocal 0
  push 21
  eq
  jf 28
- line 1513
+ line 1516
  pushStr 2028696620286e6f7420286f7220283d20
  call stjit-asm-frag 1
  pop
- line 1513
+ line 1516
  loadLocal -5
  loadLocal -4
  push 1
@@ -133970,11 +133984,11 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  add
  call ssa-v! 2
  pop
- line 1513
+ line 1516
  pushStr 2073742d747275652920283d20
  call stjit-asm-frag 1
  pop
- line 1513
+ line 1516
  loadLocal -5
  loadLocal -4
  push 1
@@ -134005,30 +134019,30 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  add
  call ssa-v! 2
  pop
- line 1513
+ line 1516
  pushStr 2073742d66616c73652929
  call stjit-asm-frag 1
  pop
- line 1514
+ line 1517
  loadLocal -5
  loadLocal -3
  call ssa-exit-end! 2
  pop
- line 1515
+ line 1518
  loadLocal -1
  ret 1
  label 28
  label 29
- line 1517
+ line 1520
  loadLocal 0
  push 23
  eq
  jf 30
- line 1518
+ line 1521
  pushStr 2028696620286972712d77616e746564292028626567696e
  call stjit-asm-frag 1
  pop
- line 1519
+ line 1522
  loadLocal -5
  loadLocal -5
  push 88
@@ -134046,11 +134060,11 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  load
  call ssa-flush! 2
  pop
- line 1520
+ line 1523
  pushStr 2028736574212069702d706320
  call stjit-asm-frag 1
  pop
- line 1520
+ line 1523
  loadLocal -5
  push 88
  add
@@ -134071,40 +134085,40 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  loadLocal 18
  call stjit-asm-num 1
  pop
- line 1520
+ line 1523
  pushStr 292028736574212069702d737020
  call stjit-asm-frag 1
  pop
- line 1520
+ line 1523
  push 6
  loadLocal 5
  add
  call stjit-asm-num 1
  pop
- line 1521
+ line 1524
  pushStr 292028737469292028636c69292028696620286f722028213d2069702d6374782063292028213d2067632d6d6f76657320672929202872657475726e203129292929
  call stjit-asm-frag 1
  pop
- line 1522
+ line 1525
  loadLocal -1
  ret 1
  label 30
  label 31
- line 1523
+ line 1526
  loadLocal 0
  push 11
  eq
  jf 32
- line 1523
+ line 1526
  loadLocal -5
  loadLocal -2
  call ssa-set! 2
  pop
- line 1523
+ line 1526
  pushStr 286c6f616420282b20
  call stjit-asm-frag 1
  pop
- line 1523
+ line 1526
  loadLocal -5
  loadLocal -4
  push 1
@@ -134135,11 +134149,11 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  add
  call ssa-v! 2
  pop
- line 1523
+ line 1526
  pushStr 20
  call stjit-asm-frag 1
  pop
- line 1523
+ line 1526
  push 24
  push 8
  loadLocal -5
@@ -134159,30 +134173,30 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  loadLocal 20
  call stjit-asm-num 1
  pop
- line 1523
+ line 1526
  pushStr 292929
  call stjit-asm-frag 1
  pop
- line 1523
+ line 1526
  loadLocal -1
  ret 1
  label 32
  label 33
- line 1524
+ line 1527
  loadLocal 0
  push 26
  eq
  jf 34
- line 1524
+ line 1527
  loadLocal -5
  loadLocal -2
  call ssa-set! 2
  pop
- line 1524
+ line 1527
  pushStr 286c6f616420282b207320
  call stjit-asm-frag 1
  pop
- line 1524
+ line 1527
  push 24
  push 8
  loadLocal -5
@@ -134202,16 +134216,16 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  loadLocal 21
  call stjit-asm-num 1
  pop
- line 1524
+ line 1527
  pushStr 292929
  call stjit-asm-frag 1
  pop
- line 1524
+ line 1527
  loadLocal -1
  ret 1
  label 34
  label 35
- line 1525
+ line 1528
  loadLocal 0
  push 12
  eq
@@ -134221,12 +134235,12 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  eq
  jf 36
  label 38
- line 1526
+ line 1529
  loadLocal 0
  push 12
  eq
  jf 39
- line 1526
+ line 1529
  loadLocal -5
  push 32
  add
@@ -134240,7 +134254,7 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  load8
  jump 40
  label 39
- line 1526
+ line 1529
  loadLocal -5
  push 32
  add
@@ -134254,16 +134268,16 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  load8
  label 40
  storeLocal 1
- line 1527
+ line 1530
  pushStr 2028696620282620286c6f616420282b20
  call stjit-asm-frag 1
  pop
- line 1527
+ line 1530
  loadLocal 0
  push 12
  eq
  jf 41
- line 1527
+ line 1530
  loadLocal -5
  loadLocal -4
  push 1
@@ -134296,35 +134310,35 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  pop
  jump 42
  label 41
- line 1527
+ line 1530
  pushStr 73
  call stjit-asm-frag 1
  pop
  label 42
- line 1527
+ line 1530
  pushStr 2031362929203732292028626567696e
  call stjit-asm-frag 1
  pop
- line 1528
+ line 1531
  loadLocal -5
  loadLocal -3
  call ssa-exit! 2
  pop
- line 1528
+ line 1531
  pushStr 2929
  call stjit-asm-frag 1
  pop
- line 1529
+ line 1532
  pushStr 20286c65742028287520
  call stjit-asm-frag 1
  pop
- line 1529
+ line 1532
  loadLocal -5
  loadLocal 0
  push 12
  eq
  jf 43
- line 1529
+ line 1532
  loadLocal -4
  push 4
  add
@@ -134354,7 +134368,7 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  add
  jump 44
  label 43
- line 1529
+ line 1532
  loadLocal -4
  push 2
  add
@@ -134385,16 +134399,16 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  label 44
  call ssa-v! 2
  pop
- line 1530
+ line 1533
  pushStr 2920286b20
  call stjit-asm-frag 1
  pop
- line 1530
+ line 1533
  loadLocal 0
  push 12
  eq
  jf 45
- line 1530
+ line 1533
  loadLocal -5
  loadLocal -4
  push 1
@@ -134427,16 +134441,16 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  pop
  jump 46
  label 45
- line 1530
+ line 1533
  pushStr 73
  call stjit-asm-frag 1
  pop
  label 46
- line 1531
+ line 1534
  pushStr 2929202873746f726520282b206b20
  call stjit-asm-frag 1
  pop
- line 1531
+ line 1534
  push 24
  push 8
  loadLocal 1
@@ -134444,11 +134458,11 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  add
  call stjit-asm-num 1
  pop
- line 1531
+ line 1534
  pushStr 29207529202877622d617421206b20282b206b20
  call stjit-asm-frag 1
  pop
- line 1531
+ line 1534
  push 24
  push 8
  loadLocal 1
@@ -134456,30 +134470,30 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  add
  call stjit-asm-num 1
  pop
- line 1531
+ line 1534
  pushStr 2920752929
  call stjit-asm-frag 1
  pop
- line 1532
+ line 1535
  loadLocal -1
  ret 1
  label 36
  label 37
- line 1533
+ line 1536
  loadLocal 0
  push 24
  eq
  jf 47
- line 1533
+ line 1536
  loadLocal -5
  loadLocal -2
  call ssa-set! 2
  pop
- line 1533
+ line 1536
  pushStr 286c6f616420282b206320
  call stjit-asm-frag 1
  pop
- line 1533
+ line 1536
  push 72
  push 8
  loadLocal -5
@@ -134499,25 +134513,25 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  loadLocal 26
  call stjit-asm-num 1
  pop
- line 1533
+ line 1536
  pushStr 292929
  call stjit-asm-frag 1
  pop
- line 1533
+ line 1536
  loadLocal -1
  ret 1
  label 47
  label 48
- line 1534
+ line 1537
  loadLocal 0
  push 25
  eq
  jf 49
- line 1534
+ line 1537
  pushStr 202873746f726520282b206320
  call stjit-asm-frag 1
  pop
- line 1534
+ line 1537
  push 72
  push 8
  loadLocal -5
@@ -134537,11 +134551,11 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  loadLocal 27
  call stjit-asm-num 1
  pop
- line 1534
+ line 1537
  pushStr 2920
  call stjit-asm-frag 1
  pop
- line 1534
+ line 1537
  loadLocal -5
  loadLocal -4
  push 2
@@ -134572,30 +134586,30 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  add
  call ssa-v! 2
  pop
- line 1534
+ line 1537
  pushStr 29
  call stjit-asm-frag 1
  pop
- line 1534
+ line 1537
  loadLocal -1
  ret 1
  label 49
  label 50
- line 1535
+ line 1538
  loadLocal 0
  push 28
  eq
  jf 51
- line 1535
+ line 1538
  loadLocal -5
  loadLocal -2
  call ssa-set! 2
  pop
- line 1535
+ line 1538
  pushStr 286c6f616420282b20
  call stjit-asm-frag 1
  pop
- line 1535
+ line 1538
  loadLocal -5
  loadLocal -4
  push 1
@@ -134626,25 +134640,25 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  add
  call ssa-lit-emit! 2
  pop
- line 1535
+ line 1538
  pushStr 203332292929
  call stjit-asm-frag 1
  pop
- line 1535
+ line 1538
  loadLocal -1
  ret 1
  label 51
  label 52
- line 1536
+ line 1539
  loadLocal 0
  push 29
  eq
  jf 53
- line 1537
+ line 1540
  pushStr 20286c65742028287520
  call stjit-asm-frag 1
  pop
- line 1537
+ line 1540
  loadLocal -5
  loadLocal -4
  push 3
@@ -134675,11 +134689,11 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  add
  call ssa-v! 2
  pop
- line 1537
+ line 1540
  pushStr 2920286b20
  call stjit-asm-frag 1
  pop
- line 1537
+ line 1540
  loadLocal -5
  loadLocal -4
  push 1
@@ -134710,21 +134724,21 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  add
  call ssa-lit-emit! 2
  pop
- line 1538
+ line 1541
  pushStr 2929202873746f726520282b206b20333229207529202877622d617421206b20282b206b2033322920752929
  call stjit-asm-frag 1
  pop
- line 1539
+ line 1542
  loadLocal -1
  ret 1
  label 53
  label 54
- line 1540
+ line 1543
  loadLocal 0
  push 30
  eq
  jf 55
- line 1541
+ line 1544
  loadLocal -4
  push 1
  add
@@ -134753,7 +134767,7 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  shl
  add
  storeLocal 4
- line 1542
+ line 1545
  loadLocal -5
  push 88
  add
@@ -134769,7 +134783,7 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  add
  load
  storeLocal 3
- line 1543
+ line 1546
  loadLocal 3
  push 16
  add
@@ -134777,39 +134791,39 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  push 8
  shr
  storeLocal 2
- line 1544
+ line 1547
  loadLocal 2
  push 0
  gt
  jf 57
- line 1545
+ line 1548
  pushStr 20286c65742028
  call stjit-asm-frag 1
  pop
- line 1546
+ line 1549
  push 0
  storeLocal 1
- line 1547
+ line 1550
  label 59
  loadLocal 1
  loadLocal 2
  lt
  jf 60
- line 1547
+ line 1550
  pushStr 2874
  call stjit-asm-frag 1
  pop
- line 1547
+ line 1550
  loadLocal 1
  push 1
  add
  call stjit-asm-num 1
  pop
- line 1547
+ line 1550
  pushStr 20
  call stjit-asm-frag 1
  pop
- line 1547
+ line 1550
  loadLocal -5
  loadLocal -4
  push 4
@@ -134844,31 +134858,31 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  add
  call ssa-v! 2
  pop
- line 1547
+ line 1550
  pushStr 29
  call stjit-asm-frag 1
  pop
- line 1547
+ line 1550
  loadLocal 1
  push 1
  add
  storeLocal 1
  jump 59
  label 60
- line 1548
+ line 1551
  pushStr 29
  call stjit-asm-frag 1
  pop
- line 1549
+ line 1552
  push 0
  storeLocal 1
- line 1550
+ line 1553
  label 61
  loadLocal 1
  loadLocal 2
  lt
  jf 62
- line 1550
+ line 1553
  loadLocal 3
  loadLocal 1
  push 3
@@ -134882,11 +134896,11 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  push 0
  gte
  jf 63
- line 1550
+ line 1553
  pushStr 2028736574212076
  call stjit-asm-frag 1
  pop
- line 1550
+ line 1553
  loadLocal 3
  loadLocal 1
  push 3
@@ -134901,40 +134915,40 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  loadLocal 34
  call stjit-asm-num 1
  pop
- line 1550
+ line 1553
  pushStr 2074
  call stjit-asm-frag 1
  pop
- line 1550
+ line 1553
  loadLocal 1
  push 1
  add
  call stjit-asm-num 1
  pop
- line 1550
+ line 1553
  pushStr 29
  call stjit-asm-frag 1
  pop
  label 63
  label 64
- line 1550
+ line 1553
  loadLocal 1
  push 1
  add
  storeLocal 1
  jump 61
  label 62
- line 1551
+ line 1554
  pushStr 29
  call stjit-asm-frag 1
  pop
  label 57
  label 58
- line 1552
+ line 1555
  pushStr 202873657421206220
  call stjit-asm-frag 1
  pop
- line 1552
+ line 1555
  loadLocal -5
  push 88
  add
@@ -134955,25 +134969,25 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  loadLocal 35
  call stjit-asm-num 1
  pop
- line 1552
+ line 1555
  pushStr 29
  call stjit-asm-frag 1
  pop
- line 1553
+ line 1556
  loadLocal -1
  ret 1
  label 55
  label 56
- line 1554
+ line 1557
  loadLocal 0
  push 31
  eq
  jf 65
- line 1555
+ line 1558
  pushStr 2028696620283d20
  call stjit-asm-frag 1
  pop
- line 1555
+ line 1558
  loadLocal -5
  loadLocal -4
  push 1
@@ -135004,11 +135018,11 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  add
  call ssa-v! 2
  pop
- line 1555
+ line 1558
  pushStr 2073742d7472756529202873657421206220
  call stjit-asm-frag 1
  pop
- line 1555
+ line 1558
  loadLocal -5
  push 88
  add
@@ -135055,11 +135069,11 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  loadLocal 37
  call stjit-asm-num 1
  pop
- line 1556
+ line 1559
  pushStr 29202873657421206220
  call stjit-asm-frag 1
  pop
- line 1556
+ line 1559
  loadLocal -5
  push 88
  add
@@ -135106,25 +135120,25 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  loadLocal 39
  call stjit-asm-num 1
  pop
- line 1556
+ line 1559
  pushStr 2929
  call stjit-asm-frag 1
  pop
- line 1557
+ line 1560
  loadLocal -1
  ret 1
  label 65
  label 66
- line 1558
+ line 1561
  loadLocal 0
  push 32
  eq
  jf 67
- line 1559
+ line 1562
  pushStr 2028626567696e2028736574212069702d706320
  call stjit-asm-frag 1
  pop
- line 1559
+ line 1562
  loadLocal -5
  push 88
  add
@@ -135145,21 +135159,21 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  loadLocal 41
  call stjit-asm-num 1
  pop
- line 1559
+ line 1562
  pushStr 292028736574212069702d737020
  call stjit-asm-frag 1
  pop
- line 1559
+ line 1562
  push 6
  loadLocal 5
  add
  call stjit-asm-num 1
  pop
- line 1560
+ line 1563
  pushStr 29202866696e6973682d72657475726e2120
  call stjit-asm-frag 1
  pop
- line 1560
+ line 1563
  loadLocal -5
  loadLocal -4
  push 1
@@ -135190,46 +135204,46 @@ locals op k n ps t fr ssaU16:p:/p ssaU16:p:/p sjn:/n sjn:/n ssaU16:p:/p ssaU16:p
  add
  call ssa-v! 2
  pop
- line 1560
+ line 1563
  pushStr 29202872657475726e20312929
  call stjit-asm-frag 1
- pop
- line 1561
- loadLocal -1
- ret 1
- label 67
- label 68
- line 1563
- loadLocal -5
- loadLocal -3
- call ssa-exit! 2
  pop
  line 1564
  loadLocal -1
  ret 1
+ label 67
+ label 68
+ line 1566
+ loadLocal -5
+ loadLocal -3
+ call ssa-exit! 2
+ pop
+ line 1567
+ loadLocal -1
+ ret 1
 end
-function stjit-dump! 1 1568 1572
+function stjit-dump! 1 1571 1575
 params t
 locals
- line 1570
+ line 1573
  pushGlobal stjit-dump
  load
  push 1
  eq
  jf 1
- line 1570
+ line 1573
  loadLocal -1
  load
  call put-str 1
  pop
- line 1570
+ line 1573
  push 10
  putChar
  push 0
  ret 1
  label 1
  label 2
- line 1571
+ line 1574
  pushGlobal stjit-dump
  load
  pushGlobal stjit-dump
@@ -135245,17 +135259,17 @@ locals
  sys
  ret 1
 end
-function ssa-emit! 1 1574 1642
+function ssa-emit! 1 1577 1645
 params sm
 locals pl nv nb k e o p next np ni sites x fr sjn:/n sjn:/n sjn:/n sjn:/n sjn:/n sjn:/n sjn:/n
  alloc 20
- line 1578
+ line 1581
  loadLocal -1
  push 88
  add
  load
  storeLocal 0
- line 1579
+ line 1582
  loadLocal -1
  push 88
  add
@@ -135266,7 +135280,7 @@ locals pl nv nb k e o p next np ni sites x fr sjn:/n sjn:/n sjn:/n sjn:/n sjn:/n
  push 1
  shr
  storeLocal 12
- line 1580
+ line 1583
  loadLocal 0
  push 32
  add
@@ -135277,7 +135291,7 @@ locals pl nv nb k e o p next np ni sites x fr sjn:/n sjn:/n sjn:/n sjn:/n sjn:/n
  push 8
  shr
  storeLocal 1
- line 1581
+ line 1584
  loadLocal 0
  push 48
  add
@@ -135288,20 +135302,20 @@ locals pl nv nb k e o p next np ni sites x fr sjn:/n sjn:/n sjn:/n sjn:/n sjn:/n
  push 8
  shr
  storeLocal 2
- line 1582
+ line 1585
  pushStr 28646566696e65202873746a69742d666972290a2020286c6574202828632069702d6374782920286c2069702d6c69747329202873203029202870632069702d7063292028656a2069702d6a6974292028672067632d6d6f76657329202862202d31292028696220282b2073746a69742d6172656e61202873746a69742d7a6f6e652069702d6a6974292929
  call stjit-asm-frag 1
  pop
- line 1584
+ line 1587
  push 0
  storeLocal 3
- line 1585
+ line 1588
  label 1
  loadLocal 3
  loadLocal 1
  lt
  jf 2
- line 1586
+ line 1589
  loadLocal -1
  push 88
  add
@@ -135337,35 +135351,35 @@ locals pl nv nb k e o p next np ni sites x fr sjn:/n sjn:/n sjn:/n sjn:/n sjn:/n
  push -1
  eq
  jf 3
- line 1586
+ line 1589
  pushStr 202876
  call stjit-asm-frag 1
  pop
- line 1586
+ line 1589
  loadLocal 3
  call stjit-asm-num 1
  pop
- line 1586
+ line 1589
  pushStr 203029
  call stjit-asm-frag 1
  pop
  label 3
  label 4
- line 1587
+ line 1590
  loadLocal 3
  push 1
  add
  storeLocal 3
  jump 1
  label 2
- line 1588
+ line 1591
  pushStr 290a202020202873657421207320286c6f616420282b2063203536292929
  call stjit-asm-frag 1
  pop
- line 1590
+ line 1593
  push 0
  storeLocal 3
- line 1591
+ line 1594
  label 5
  loadLocal 3
  loadLocal 0
@@ -135379,7 +135393,7 @@ locals pl nv nb k e o p next np ni sites x fr sjn:/n sjn:/n sjn:/n sjn:/n sjn:/n
  shr
  lt
  jf 6
- line 1592
+ line 1595
  loadLocal 0
  push 152
  add
@@ -135392,11 +135406,11 @@ locals pl nv nb k e o p next np ni sites x fr sjn:/n sjn:/n sjn:/n sjn:/n sjn:/n
  add
  load
  storeLocal 4
- line 1593
+ line 1596
  pushStr 0a2020202028696620283d20706320
  call stjit-asm-frag 1
  pop
- line 1594
+ line 1597
  loadLocal 4
  push 24
  add
@@ -135407,14 +135421,14 @@ locals pl nv nb k e o p next np ni sites x fr sjn:/n sjn:/n sjn:/n sjn:/n sjn:/n
  loadLocal 13
  call stjit-asm-num 1
  pop
- line 1594
+ line 1597
  pushStr 292028626567696e
  call stjit-asm-frag 1
  pop
- line 1595
+ line 1598
  push 0
  storeLocal 5
- line 1596
+ line 1599
  label 7
  loadLocal 5
  loadLocal 4
@@ -135428,7 +135442,7 @@ locals pl nv nb k e o p next np ni sites x fr sjn:/n sjn:/n sjn:/n sjn:/n sjn:/n
  shr
  lt
  jf 8
- line 1597
+ line 1600
  loadLocal 4
  push 40
  add
@@ -135443,19 +135457,19 @@ locals pl nv nb k e o p next np ni sites x fr sjn:/n sjn:/n sjn:/n sjn:/n sjn:/n
  push 1
  shr
  storeLocal 11
- line 1598
+ line 1601
  pushStr 2028736574212076
  call stjit-asm-frag 1
  pop
- line 1598
+ line 1601
  loadLocal 11
  call stjit-asm-num 1
  pop
- line 1598
+ line 1601
  pushStr 20286c6f616420282b206320
  call stjit-asm-frag 1
  pop
- line 1598
+ line 1601
  push 72
  push 8
  loadLocal 0
@@ -135477,18 +135491,18 @@ locals pl nv nb k e o p next np ni sites x fr sjn:/n sjn:/n sjn:/n sjn:/n sjn:/n
  loadLocal 14
  call stjit-asm-num 1
  pop
- line 1598
+ line 1601
  pushStr 292929
  call stjit-asm-frag 1
  pop
- line 1599
+ line 1602
  loadLocal 5
  push 1
  add
  storeLocal 5
  jump 7
  label 8
- line 1600
+ line 1603
  loadLocal 4
  push 48
  add
@@ -135498,11 +135512,11 @@ locals pl nv nb k e o p next np ni sites x fr sjn:/n sjn:/n sjn:/n sjn:/n sjn:/n
  push 0
  gte
  jf 9
- line 1600
+ line 1603
  pushStr 2028736574212076
  call stjit-asm-frag 1
  pop
- line 1600
+ line 1603
  loadLocal 4
  push 48
  add
@@ -135513,11 +135527,11 @@ locals pl nv nb k e o p next np ni sites x fr sjn:/n sjn:/n sjn:/n sjn:/n sjn:/n
  loadLocal 15
  call stjit-asm-num 1
  pop
- line 1600
+ line 1603
  pushStr 20286c6f616420282b206320
  call stjit-asm-frag 1
  pop
- line 1600
+ line 1603
  push 72
  push 8
  loadLocal 12
@@ -135525,17 +135539,17 @@ locals pl nv nb k e o p next np ni sites x fr sjn:/n sjn:/n sjn:/n sjn:/n sjn:/n
  add
  call stjit-asm-num 1
  pop
- line 1600
+ line 1603
  pushStr 292929
  call stjit-asm-frag 1
  pop
  label 9
  label 10
- line 1601
+ line 1604
  pushStr 202873657421206220
  call stjit-asm-frag 1
  pop
- line 1601
+ line 1604
  loadLocal 4
  push 32
  add
@@ -135546,43 +135560,43 @@ locals pl nv nb k e o p next np ni sites x fr sjn:/n sjn:/n sjn:/n sjn:/n sjn:/n
  loadLocal 16
  call stjit-asm-num 1
  pop
- line 1601
+ line 1604
  pushStr 292929
  call stjit-asm-frag 1
  pop
- line 1602
+ line 1605
  loadLocal 3
  push 1
  add
  storeLocal 3
  jump 5
  label 6
- line 1603
+ line 1606
  pushStr 0a2020202028696620283c2062203029202872657475726e203029290a20202020287768696c652031
  call stjit-asm-frag 1
  pop
- line 1606
+ line 1609
  push 6
  storeLocal 6
- line 1606
+ line 1609
  push 0
  storeLocal 5
- line 1606
+ line 1609
  push 0
  storeLocal 7
- line 1606
+ line 1609
  push 0
  storeLocal 10
- line 1606
+ line 1609
  push 0
  storeLocal 3
- line 1607
+ line 1610
  label 11
  loadLocal 3
  loadLocal 2
  lt
  jf 12
- line 1608
+ line 1611
  loadLocal -1
  push 32
  add
@@ -135593,19 +135607,19 @@ locals pl nv nb k e o p next np ni sites x fr sjn:/n sjn:/n sjn:/n sjn:/n sjn:/n
  add
  load8
  storeLocal 8
- line 1609
+ line 1612
  loadLocal 7
  loadLocal 8
  add
  storeLocal 7
- line 1610
+ line 1613
  loadLocal 6
  push 1
  add
  loadLocal 8
  add
  storeLocal 6
- line 1611
+ line 1614
  loadLocal -1
  push 32
  add
@@ -135630,12 +135644,12 @@ locals pl nv nb k e o p next np ni sites x fr sjn:/n sjn:/n sjn:/n sjn:/n sjn:/n
  shl
  add
  storeLocal 9
- line 1612
+ line 1615
  loadLocal 6
  push 2
  add
  storeLocal 6
- line 1613
+ line 1616
  loadLocal 0
  push 120
  add
@@ -135652,7 +135666,7 @@ locals pl nv nb k e o p next np ni sites x fr sjn:/n sjn:/n sjn:/n sjn:/n sjn:/n
  push 1
  eq
  jf 13
- line 1614
+ line 1617
  loadLocal 0
  push 136
  add
@@ -135665,10 +135679,10 @@ locals pl nv nb k e o p next np ni sites x fr sjn:/n sjn:/n sjn:/n sjn:/n sjn:/n
  add
  load
  storeLocal 4
- line 1615
+ line 1618
  push 0
  storeLocal 11
- line 1616
+ line 1619
  label 15
  loadLocal 11
  loadLocal 4
@@ -135679,11 +135693,11 @@ locals pl nv nb k e o p next np ni sites x fr sjn:/n sjn:/n sjn:/n sjn:/n sjn:/n
  shr
  lt
  jf 16
- line 1617
+ line 1620
  pushStr 0a287768696c652028616e6420283e3d206220
  call stjit-asm-frag 1
  pop
- line 1618
+ line 1621
  loadLocal 0
  push 112
  add
@@ -135701,11 +135715,11 @@ locals pl nv nb k e o p next np ni sites x fr sjn:/n sjn:/n sjn:/n sjn:/n sjn:/n
  loadLocal 17
  call stjit-asm-num 1
  pop
- line 1618
+ line 1621
  pushStr 2920283c3d206220
  call stjit-asm-frag 1
  pop
- line 1618
+ line 1621
  loadLocal 4
  loadLocal 11
  push 3
@@ -135720,22 +135734,22 @@ locals pl nv nb k e o p next np ni sites x fr sjn:/n sjn:/n sjn:/n sjn:/n sjn:/n
  loadLocal 18
  call stjit-asm-num 1
  pop
- line 1618
+ line 1621
  pushStr 2929
  call stjit-asm-frag 1
  pop
- line 1619
+ line 1622
  loadLocal 11
  push 1
  add
  storeLocal 11
  jump 15
  label 16
- line 1620
+ line 1623
  pushStr 0a28696620283d206220
  call stjit-asm-frag 1
  pop
- line 1621
+ line 1624
  loadLocal 0
  push 112
  add
@@ -135753,19 +135767,19 @@ locals pl nv nb k e o p next np ni sites x fr sjn:/n sjn:/n sjn:/n sjn:/n sjn:/n
  loadLocal 19
  call stjit-asm-num 1
  pop
- line 1621
+ line 1624
  pushStr 292028626567696e
  call stjit-asm-frag 1
  pop
  label 13
  label 14
- line 1622
+ line 1625
  label 17
  loadLocal 9
  push 0
  gt
  jf 18
- line 1623
+ line 1626
  loadLocal 0
  push 120
  add
@@ -135782,7 +135796,7 @@ locals pl nv nb k e o p next np ni sites x fr sjn:/n sjn:/n sjn:/n sjn:/n sjn:/n
  push 1
  eq
  jf 19
- line 1624
+ line 1627
  loadLocal -1
  loadLocal 6
  loadLocal 5
@@ -135790,7 +135804,7 @@ locals pl nv nb k e o p next np ni sites x fr sjn:/n sjn:/n sjn:/n sjn:/n sjn:/n
  loadLocal 10
  call ssa-instr! 5
  storeLocal 10
- line 1625
+ line 1628
  loadLocal 0
  push 128
  add
@@ -135805,28 +135819,28 @@ locals pl nv nb k e o p next np ni sites x fr sjn:/n sjn:/n sjn:/n sjn:/n sjn:/n
  push 1
  shr
  storeLocal 11
- line 1626
+ line 1629
  loadLocal 11
  push 0
  gte
  jf 21
- line 1626
+ line 1629
  pushStr 202873657421206220
  call stjit-asm-frag 1
  pop
- line 1626
+ line 1629
  loadLocal 11
  call stjit-asm-num 1
  pop
- line 1626
+ line 1629
  pushStr 2929290a28696620283d206220
  call stjit-asm-frag 1
  pop
- line 1627
+ line 1630
  loadLocal 11
  call stjit-asm-num 1
  pop
- line 1627
+ line 1630
  pushStr 292028626567696e
  call stjit-asm-frag 1
  pop
@@ -135834,7 +135848,7 @@ locals pl nv nb k e o p next np ni sites x fr sjn:/n sjn:/n sjn:/n sjn:/n sjn:/n
  label 22
  label 19
  label 20
- line 1628
+ line 1631
  loadLocal -1
  push 32
  add
@@ -135846,33 +135860,33 @@ locals pl nv nb k e o p next np ni sites x fr sjn:/n sjn:/n sjn:/n sjn:/n sjn:/n
  load8
  call ssa-valued? 1
  jf 23
- line 1628
+ line 1631
  loadLocal 7
  push 1
  add
  storeLocal 7
  label 23
  label 24
- line 1629
+ line 1632
  loadLocal 6
  loadLocal -1
  loadLocal 6
  call ssa-len 2
  add
  storeLocal 6
- line 1630
+ line 1633
  loadLocal 5
  push 1
  add
  storeLocal 5
- line 1631
+ line 1634
  loadLocal 9
  push 1
  sub
  storeLocal 9
  jump 17
  label 18
- line 1632
+ line 1635
  loadLocal 0
  push 120
  add
@@ -135889,11 +135903,11 @@ locals pl nv nb k e o p next np ni sites x fr sjn:/n sjn:/n sjn:/n sjn:/n sjn:/n
  push 1
  eq
  jf 25
- line 1633
+ line 1636
  pushStr 2929
  call stjit-asm-frag 1
  pop
- line 1634
+ line 1637
  loadLocal 0
  push 144
  add
@@ -135908,17 +135922,17 @@ locals pl nv nb k e o p next np ni sites x fr sjn:/n sjn:/n sjn:/n sjn:/n sjn:/n
  push 1
  shr
  storeLocal 11
- line 1635
+ line 1638
  label 27
  loadLocal 11
  push 0
  gt
  jf 28
- line 1635
+ line 1638
  pushStr 29
  call stjit-asm-frag 1
  pop
- line 1635
+ line 1638
  loadLocal 11
  push 1
  sub
@@ -135927,72 +135941,72 @@ locals pl nv nb k e o p next np ni sites x fr sjn:/n sjn:/n sjn:/n sjn:/n sjn:/n
  label 28
  label 25
  label 26
- line 1636
+ line 1639
  loadLocal 3
  push 1
  add
  storeLocal 3
  jump 11
  label 12
- line 1637
+ line 1640
  pushStr 290a202020203029290a73746a69742d6669720a
  call stjit-asm-frag 1
  pop
- line 1641
+ line 1644
  loadLocal 10
  ret 1
 end
-function ssa-translate! 2 1644 1658
+function ssa-translate! 2 1647 1661
 params sm opt
 locals e
  alloc 1
- line 1649
+ line 1652
  loadLocal -2
  loadLocal -1
  call ssa-ok? 2
  jt 1
- line 1649
+ line 1652
  push -1
  ret 1
  label 1
  label 2
- line 1650
+ line 1653
  pushGlobal stjit-dump
  load
  push 0
  neq
  jf 3
- line 1650
+ line 1653
  push 2
  jump 4
  label 3
- line 1650
+ line 1653
  push 1
  label 4
  call stjit-asm-begin 1
  pop
- line 1651
+ line 1654
  loadLocal -2
  call ssa-emit! 1
  push 256
  gt
  jf 5
- line 1651
+ line 1654
  push -1
  ret 1
  label 5
  label 6
- line 1652
+ line 1655
  pushGlobal stjit-dump
  load
  jf 7
- line 1652
+ line 1655
  call stjit-asm-text 0
  call stjit-dump! 1
  pop
  label 7
  label 8
- line 1653
+ line 1656
  push 0
  push 1
  push 0
@@ -136000,10 +136014,10 @@ locals e
  push 89
  sys
  pop
- line 1654
+ line 1657
  call stjit-asm-run 0
  storeLocal 0
- line 1655
+ line 1658
  push 0
  push 0
  push 0
@@ -136011,12 +136025,12 @@ locals e
  push 89
  sys
  pop
- line 1656
+ line 1659
  loadLocal 0
  push 0
  lt
  jf 9
- line 1656
+ line 1659
  pushGlobal stjit-asm-refused
  pushGlobal stjit-asm-refused
  load
@@ -136025,32 +136039,32 @@ locals e
  store
  label 9
  label 10
- line 1657
+ line 1660
  loadLocal 0
  ret 1
 end
-function opt-vm-text! 1 1665 1681
+function opt-vm-text! 1 1668 1684
 params opt
 locals lits mp e oopAtPut:i:v:/v oopAtPut:i:v:/p
  alloc 5
- line 1669
+ line 1672
  pushGlobal stjit-threshold
  load
  push 0
  eq
  jf 1
- line 1669
+ line 1672
  push 0
  ret 1
  label 1
  label 2
- line 1670
+ line 1673
  loadLocal -1
  push 48
  add
  load
  storeLocal 0
- line 1671
+ line 1674
  loadLocal 0
  pushGlobal st-nil
  load
@@ -136066,12 +136080,12 @@ locals lits mp e oopAtPut:i:v:/v oopAtPut:i:v:/p
  eq
  jf 3
  label 5
- line 1671
+ line 1674
  push 0
  ret 1
  label 3
  label 4
- line 1672
+ line 1675
  loadLocal 0
  loadLocal 0
  push 16
@@ -136088,7 +136102,7 @@ locals lits mp e oopAtPut:i:v:/v oopAtPut:i:v:/p
  add
  load
  storeLocal 1
- line 1675
+ line 1678
  loadLocal 1
  push 3
  and
@@ -136143,12 +136157,12 @@ locals lits mp e oopAtPut:i:v:/v oopAtPut:i:v:/p
  label 14
  label 9
  label 8
- line 1675
+ line 1678
  push 0
  ret 1
  label 6
  label 7
- line 1676
+ line 1679
  loadLocal 1
  push 56
  add
@@ -136156,24 +136170,24 @@ locals lits mp e oopAtPut:i:v:/v oopAtPut:i:v:/p
  loadLocal -1
  call ssa-translate! 2
  storeLocal 2
- line 1677
+ line 1680
  loadLocal 2
  push 0
  lt
  jf 15
- line 1677
+ line 1680
  push 0
  ret 1
  label 15
  label 16
- line 1678
+ line 1681
  pushGlobal stjit-compiled
  pushGlobal stjit-compiled
  load
  push 1
  add
  store
- line 1679
+ line 1682
  push -2
  loadLocal 2
  sub
@@ -136194,30 +136208,30 @@ locals lits mp e oopAtPut:i:v:/v oopAtPut:i:v:/p
  loadLocal 3
  call wb-at! 3
  pop
- line 1680
+ line 1683
  loadLocal 2
  ret 1
 end
-function op-h-jit-run 1 1682 1685
+function op-h-jit-run 1 1685 1688
 params fn
 locals
- line 1684
+ line 1687
  loadLocal -1
  callIndirect 0
  ret 1
 end
-function op-h-jit 0 1686 1692
+function op-h-jit 0 1695 1701
 params
 locals c moves fn opHJitRun:/fn
  alloc 4
- line 1689
+ line 1698
  pushGlobal ip-pc
  pushGlobal ip-pc
  load
  push 1
  sub
  store
- line 1690
+ line 1699
  pushGlobal ip-jit
  load
  storeLocal 3
@@ -136226,15 +136240,15 @@ locals c moves fn opHJitRun:/fn
  push 0
  eq
  jf 1
- line 1690
+ line 1699
  pushGlobal ip-ctx
  load
  storeLocal 0
- line 1690
+ line 1699
  pushGlobal gc-moves
  load
  storeLocal 1
- line 1690
+ line 1699
  pushGlobal ip-code
  pushGlobal ip-ctx
  load
@@ -136247,7 +136261,7 @@ locals c moves fn opHJitRun:/fn
  push 24
  add
  store
- line 1690
+ line 1699
  pushGlobal op-table
  load
  call fetch! 0
@@ -136256,11 +136270,11 @@ locals c moves fn opHJitRun:/fn
  add
  load
  storeLocal 2
- line 1690
+ line 1699
  loadLocal 2
  callIndirect 0
  pop
- line 1690
+ line 1699
  pushGlobal gc-moves
  load
  loadLocal 1
@@ -136271,22 +136285,40 @@ locals c moves fn opHJitRun:/fn
  loadLocal 0
  eq
  jf 3
- line 1690
+ pushGlobal ip-ctx
+ load
+ push 48
+ add
+ load
+ push 112
+ add
+ load
+ push -2
+ pushGlobal ip-jit
+ load
+ sub
+ push 1
+ shl
+ push 1
+ or
+ eq
+ jf 3
+ line 1699
  pushGlobal ip-code
  pushGlobal stjit-trap
  load
  store
- line 1690
+ line 1699
  push 0
  ret 1
  label 3
  label 4
- line 1690
+ line 1699
  push 0
  ret 1
  label 1
  label 2
- line 1691
+ line 1700
  push 0
  ret 1
 end

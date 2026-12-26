@@ -66,6 +66,10 @@ Object subclass: SsaOptBench [
 ]
 
 TestCase subclass: OptimizerSsaTest [
+  | lowering |
+  "(l'abaissement par l'IR est coupé par défaut : ces tests l'ouvrent)"
+  setUp [ lowering := Optimizer lowersThroughIr: true ]
+  tearDown [ Optimizer lowersThroughIr: lowering ]
   "pc de la tête de boucle d'un to:do: (cible du saut arrière) et de l'incrément (PUSH_TEMP i juste
    avant PUSH_LIT 1, SEND_ARITH +, STORE_TEMP, POP, JUMP)"
   loopPcsOf: m [
@@ -464,6 +468,30 @@ TestCase subclass: OptimizerSsaTest [
       (self expect: (b straight: SmallInteger maxVal - 3)) to equal: r1]
        ensure: [wasRunning ifFalse: [Optimizer stop]]]
       ensure: [SsaOptBench removeSelector: #straight:]
+  ]
+  "plus de 256 envois : la traduction de l'IR n'a de cache en ligne que pour les 256 premiers, comme
+   celle des bytecodes (au-delà, un cache écrivait hors de stjit-arena quand la zone de la traduction en
+   touchait la fin : défaut qui allait et venait avec la disposition du code)"
+  testIrTranslationWithMoreThan256Sends [
+    <timeout: 120000>
+    | src m b ssa low expected j |
+    b := SsaOptBench new.
+    src := WriteStream on: String new.
+    src nextPutAll: 'many: x [ | s | s := 0'.
+    1 to: 270 do: [:k | src nextPutAll: '. s := s + (x max: '; print: k \\ 7; nextPutAll: ')'].
+    src nextPutAll: '. ^s ]'.
+    SsaOptBench compile: src contents.
+    m := SsaOptBench >> #many:.
+    [expected := (1 to: 9) collect: [:x | b many: x].
+     ssa := SsaTranslator translate: m.
+     ssa setDependencies: #().
+     ssa verify.
+     low := ssa lowered.
+     Optimizer mirror linkOptimized: low for: m dependencies: #().
+     j := low instVarAt: 12.
+     (self expect: (j isInteger and: [j < -1])) to beTrue.
+     (self expect: ((1 to: 9) collect: [:x | b many: x])) to equal: expected]
+      ensure: [Optimizer mirror linkOptimized: nil for: m dependencies: #(). SsaOptBench removeSelector: #many:]
   ]
   "étape 5 : une version abaissée gardée pour l'image (rememberForImage) est liée telle quelle au
    démarrage (reoptimizeRemembered), sans réoptimiser"

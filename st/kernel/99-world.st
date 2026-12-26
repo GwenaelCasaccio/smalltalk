@@ -29,10 +29,10 @@ VmWorld subclass: World [
   World class >> template [
     (Template isNil or: [Template isDead]) ifTrue: [
       self bootTemplateWanted ifFalse: [^nil].
-      "24 Mo : le noyau seul occupe déjà plus de 15 Mo du tas d'un conteneur (91 % de 16 Mo,
-       alerte de mémoire basse au niveau 2, avant l'agenda) ; les conteneurs sont des copies du
-       modèle et en gardent la taille"
-      Template := self bootFrom: self templateFileNames size: 25165824.
+      "28 Mo : le noyau seul occupe déjà plus de 22 Mo du tas d'un conteneur (24 Mo jusqu'à l'épique
+       #437 : le démarrage du modèle y passait à l'alerte de mémoire basse de niveau 1, puis ne tenait
+       plus, tas plein) ; les conteneurs sont des copies du modèle et en gardent la taille"
+      Template := self bootFrom: self templateFileNames size: 29360128.
       Template pause].
     ^Template
   ]
