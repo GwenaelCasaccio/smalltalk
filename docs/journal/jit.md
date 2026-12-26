@@ -2050,3 +2050,35 @@ Décision : `Optimizer lowersThroughIr` est faux par défaut. L'IR reste entièr
 abaissement, traduction par le runtime, image, outils, fuzz. Ses tests l'ouvrent. La recherche du
 défaut et la remise par défaut : #440. La cible de fuzz `irlink` y mène aussi (trap 2 après une
 centaine de liaisons dans la même campagne) : son test court est ignoré tant que #440 est ouvert.
+
+### Le défaut intermittent des traductions de l'IR : le piège réarmé par une collecte (#440, 2026-12-26)
+
+**Cause.** Une traduction de l'IR rend 0 au milieu de la méthode (garde, sortie vers l'interpréteur,
+fermeture que l'IR ne fait pas). `op-h-jit` remet alors `ip-code` sur les octets de la méthode et fait
+une instruction. Si c'est un envoi (ou un `PUSH_BLOCK`), son `gc-check!` peut faire une collecte
+mineure, qui finit par `ctx-cache!`. Or `ctx-cache!` réarme le piège du JIT (`ip-code` = `stjit-trap`)
+pour une version liée. Les opérandes de l'envoi sont lus après le `gc-check!` : ils viennent alors du
+piège, 255 255. Il en sort un sélecteur et un nombre d'arguments absurdes : « bad bytecode », « bad
+address » dans `send!`, `doesNotUnderstand:` absurde (`SmallInteger>>do:`, `Array>>mul`), ou une pile
+écrasée qui fait tourner `malloc`. Les traductions ordinaires ne rendent 0 qu'avant d'avoir rien fait,
+au début d'une instruction sans collecte : seules celles de l'IR y mènent. Il faut une collecte à cet
+instant précis : d'où un défaut intermittent, que toute sonde déplace.
+
+**Correction** (`gc-minor-inner!`, `gc-after!`). Si `ip-code` désignait les octets de la méthode avant
+la collecte, il les désigne encore après : le piège du JIT ou celui du pas à pas posé par `ctx-cache!`
+est remplacé par les octets de la méthode du contexte. Le piège des versions défaites
+(`opt-dead-trap`) est gardé. Le piège est réarmé au retour d'`op-h-jit` comme avant.
+
+**Reproduction.** `ProfileNode>>do:` seule abaissée par l'IR, au seuil 1, sous `ST_GC_YOUNG=65536` :
+échec vers le 60ᵉ tour de 400 avant, passe après. Le test
+`testIrTranslationSurvivesMinorCollectionsAfterItsExits` (`tests/sunit/optimizerssa.st`) lie à la main
+une version dont la boucle alloue et crée une fermeture. Le même programme en CLI finit en trap 9 sur
+master, même sans `ST_GC_YOUNG`. Avec la correction, la construction de l'objet du runtime par la CLI,
+`lowersThroughIr` à vrai, passe dix fois de suite. Les dix objets sont identiques à celui construit
+sans l'IR.
+
+**La cible `irlink` : une fuite de `heap-verify`.** Son trap 2 n'était pas l'IR. `SysRtGc heapVerify`
+(`Fuzz heapCheck` après chaque entrée) allouait sa table des débuts d'objets, une case par objet, soit
+environ 16 Mo pour le tas des harnais, et ne la rendait jamais. Après une centaine d'entrées, la
+mémoire Lisp était pleine. La table est maintenant rendue. Le test court `irlink_smoke` n'est plus
+ignoré.

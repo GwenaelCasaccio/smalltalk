@@ -137397,7 +137397,7 @@ locals cls p oopClass:/o
  ret 1
 end
 module SysRtGc
-source 82802
+source 84993
 SysModule subclass: SysRtGc [
   SysRtGc class >> rootAdd: o [
     <lisp: 'root-add!'>
@@ -138029,7 +138029,7 @@ SysModule subclass: SysRtGc [
   ]
   SysRtGc class >> gcMinorInner: tenure [
     <lisp: 'gc-minor-inner!'>
-    | n0 over o i e scan p i2 j n e2 |
+    | n0 over o i e scan p i2 j n e2 bc |
     Lisp at: 'gc-pt-minor' put: (Lisp call: 'instr-count').
     Lisp at: 'ctx-touched' put: 0.
     (Lisp at: 'rs-len') > (Lisp at: 'gc-rs-max') ifTrue: [Lisp at: 'gc-rs-max' put: (Lisp at: 'rs-len')].
@@ -138066,7 +138066,16 @@ SysModule subclass: SysRtGc [
     Lisp at: 'om-limit' put: (Lisp at: 'eden-end').
     (Lisp at: 'mc-young') ifTrue: [Lisp at: 'mc-young' put: 0. Lisp call: 'mc-flush!'].
     self gcPause: 1 t0: (Lisp at: 'gc-pt-minor').
-    ((Lisp at: 'ip-ctx') as: 'Word') ifTrue: [^Lisp call: 'ctx-cache!'].
+    "(ip-code sur les octets de la méthode avant la collecte : une instruction à part, op-h-jit après une
+      sortie d'une traduction, op-h-step ; ses opérandes viennent ensuite, après le gc-check! de l'envoi ou
+      du bloc : ctx-cache! les ferait lire dans le piège du JIT ou du pas à pas, 255 255, un sélecteur et un
+      nombre d'arguments absurdes, #440 ; le piège des versions défaites est gardé)"
+    ((Lisp at: 'ip-ctx') as: 'Word') ifTrue: [
+      bc := ((Lisp at: 'ip-code') ~= (Lisp at: 'stjit-trap')) and: [((Lisp at: 'ip-code') ~= (Lisp at: 'step-trap')) and: [(Lisp at: 'ip-code') ~= (Lisp at: 'opt-dead-trap')]].
+      Lisp call: 'ctx-cache!'.
+      (bc and: [((Lisp at: 'ip-code') = (Lisp at: 'stjit-trap')) or: [(Lisp at: 'ip-code') = (Lisp at: 'step-trap')]]) ifTrue: [
+        Lisp at: 'ip-code' put: (self oopAt: (self oopAt: ((Lisp at: 'ip-ctx') as: 'Word') i: self cMethod) i: self mCode) + 24].
+      ^0].
     ^0
   ]
   SysRtGc class >> gcClock [
@@ -138575,10 +138584,20 @@ SysModule subclass: SysRtGc [
   ]
   SysRtGc class >> gcAfter [
     <lisp: 'gc-after!'>
+    | bc |
     Lisp call: 'mc-flush!'.
     Lisp at: 'gc-want' put: (Lisp at: 'gc-reserve').
     (self oldFreeBytes) < (Lisp at: 'gc-reserve') ifTrue: [Lisp at: 'gc-want' put: ((self oldFreeBytes) quo: 2)].
-    ((Lisp at: 'ip-ctx') as: 'Word') ifTrue: [^Lisp call: 'ctx-cache!'].
+    "(ip-code sur les octets de la méthode avant la collecte : une instruction à part, op-h-jit après une
+      sortie d'une traduction, op-h-step ; ses opérandes viennent ensuite, après le gc-check! de l'envoi ou
+      du bloc : ctx-cache! les ferait lire dans le piège du JIT ou du pas à pas, 255 255, un sélecteur et un
+      nombre d'arguments absurdes, #440 ; le piège des versions défaites est gardé)"
+    ((Lisp at: 'ip-ctx') as: 'Word') ifTrue: [
+      bc := ((Lisp at: 'ip-code') ~= (Lisp at: 'stjit-trap')) and: [((Lisp at: 'ip-code') ~= (Lisp at: 'step-trap')) and: [(Lisp at: 'ip-code') ~= (Lisp at: 'opt-dead-trap')]].
+      Lisp call: 'ctx-cache!'.
+      (bc and: [((Lisp at: 'ip-code') = (Lisp at: 'stjit-trap')) or: [(Lisp at: 'ip-code') = (Lisp at: 'step-trap')]]) ifTrue: [
+        Lisp at: 'ip-code' put: (self oopAt: (self oopAt: ((Lisp at: 'ip-ctx') as: 'Word') i: self cMethod) i: self mCode) + 24].
+      ^0].
     ^0
   ]
   SysRtGc class >> gcCheckSlow [
@@ -138715,6 +138734,9 @@ SysModule subclass: SysRtGc [
     [o] whileTrue: [i := 0. n := (self oopFmt: o) = self fmtPtr ifTrue: [self oopSize: o] ifFalse: [0]. ((Memory at: o) ~= 0 and: [(((Memory at: o + 16) bitAnd: self metaReplaced) not) and: [(SysRtBase hashHas: starts k: (Memory at: o)) not]]) ifTrue: [Sys print: -1. Sys print: o. Sys print: (Memory at: o). bad := bad + 1]. [i < n] whileTrue: [v := self oopAt: o i: i. ((self isPtr: v) and: [(SysRtBase hashHas: starts k: v) not]) ifTrue: [Sys print: o. Sys print: i. Sys print: v. bad := bad + 1] ifFalse: [((Lisp at: 'fwd-live') not and: [(((Memory at: o + 16) bitAnd: self metaReplaced) not) and: [self isFwdReplaced: v]]) ifTrue: [Sys print: -8. Sys print: o. Sys print: i. bad := bad + 1]]. i := i + 1]. (o < (Lisp at: 'nur-lo') and: [((Lisp at: 'rs-overflow') not) and: [((self isGcHasYoung: o) or: [o = ((Lisp at: 'ip-ctx') as: 'Word') and: [self isGcCtx: o]]) and: [(self isRemembered: o) not]]]) ifTrue: [Sys print: -6. Sys print: o. bad := bad + 1]. (o < (Lisp at: 'nur-lo') and: [((Lisp at: 'rs-overflow') not) and: [self isCtMissing: o]]) ifTrue: [Sys print: -7. Sys print: o. bad := bad + 1]. o := self heapAfter: o].
     [k < self flNbins] whileTrue: [b := self flHead: k. [b] whileTrue: [(self oopFmt: b) ~= self fmtFree ifTrue: [Sys print: -4. Sys print: b. bad := bad + 1]. free := free + (8 * (3 + (self oopSize: b))). b := Memory at: b]. k := k + 1].
     free ~= (Lisp at: 'fl-total') ifTrue: [Sys print: -5. Sys print: free - (Lisp at: 'fl-total'). bad := bad + 1].
+    "(la table des débuts d'objets, une case par objet : 16 Mo pour le tas des harnais, rendue ; perdue à
+      chaque appel avant, Fuzz heapCheck après chaque entrée finissait en trap 2, #440)"
+    SysRtBase free: (Memory at: starts). SysRtBase free: (Memory at: starts + 8). SysRtBase free: (Memory at: starts + 40). SysRtBase free: starts.
     ^bad
   ]
   SysRtGc class >> gcVerifyRemembered [
@@ -138899,6 +138921,8 @@ SysModule subclass: SysRtGc [
   SysRtGc class >> metaReplaced [ <constant> ^32 ]
   SysRtGc class >> gcMarkChunk [ <constant> ^4096 ]
   SysRtGc class >> metaEscaped [ <constant> ^128 ]
+  SysRtGc class >> cMethod [ <constant> ^3 ]
+  SysRtGc class >> mCode [ <constant> ^4 ]
   SysRtGc class >> gcFullMarkBudget [ <constant> ^2500 ]
   SysRtGc class >> gcFullSweepBudget [ <constant> ^524288 ]
   SysRtGc class >> clsName [ <constant> ^4 ]
@@ -139011,6 +139035,7 @@ written gc-want
 written gc-work-total
 written gc-young-size
 written hp-next
+written ip-code
 written ip-ctx
 written ip-proc
 written ip-sp
@@ -144468,10 +144493,10 @@ locals k
  push 0
  ret 1
 end
-function gc-minor-inner! 1 630 671
+function gc-minor-inner! 1 630 680
 params tenure
-locals n0 over o i e scan p i2 j n e2
- alloc 11
+locals n0 over o i e scan p i2 j n e2 bc
+ alloc 12
  line 633
  pushGlobal gc-pt-minor
  call instr-count 0
@@ -144952,23 +144977,86 @@ locals n0 over o i e scan p i2 j n e2
  load
  call gc-pause! 2
  pop
- line 669
+ line 673
  pushGlobal ip-ctx
  load
  jf 49
- line 669
+ line 674
+ pushGlobal ip-code
+ load
+ pushGlobal stjit-trap
+ load
+ neq
+ jf 52
+ line 674
+ pushGlobal ip-code
+ load
+ pushGlobal step-trap
+ load
+ neq
+ jf 54
+ line 674
+ pushGlobal ip-code
+ load
+ pushGlobal opt-dead-trap
+ load
+ neq
+ jump 53
+ label 54
+ push 0
+ label 53
+ jump 51
+ label 52
+ push 0
+ label 51
+ storeLocal 11
+ line 675
  call ctx-cache! 0
+ pop
+ line 676
+ loadLocal 11
+ jf 55
+ pushGlobal ip-code
+ load
+ pushGlobal stjit-trap
+ load
+ eq
+ jt 57
+ pushGlobal ip-code
+ load
+ pushGlobal step-trap
+ load
+ eq
+ jf 55
+ label 57
+ line 677
+ pushGlobal ip-code
+ pushGlobal ip-ctx
+ load
+ push 48
+ add
+ load
+ push 56
+ add
+ load
+ push 24
+ add
+ store
+ label 55
+ label 56
+ line 678
+ push 0
  ret 1
  label 49
  label 50
- line 670
+ line 679
  push 0
  ret 1
 end
-function gc-clock 0 672 675
+function gc-clock 0 681 684
 params
 locals
- line 674
+ line 683
  push 0
  push 3
  push 0
@@ -144977,11 +145065,11 @@ locals
  sys
  ret 1
 end
-function gc-minor! 0 676 688
+function gc-minor! 0 685 697
 params
 locals d
  alloc 1
- line 679
+ line 688
  pushGlobal gc-t0
  push 0
  push 3
@@ -144990,25 +145078,25 @@ locals d
  push 74
  sys
  store
- line 680
+ line 689
  push 0
  call gc-minor-inner! 1
  pop
- line 681
+ line 690
  pushGlobal gc-count
  pushGlobal gc-count
  load
  push 1
  add
  store
- line 682
+ line 691
  pushGlobal gc-minor-count
  pushGlobal gc-minor-count
  load
  push 1
  add
  store
- line 683
+ line 692
  push 0
  push 3
  push 0
@@ -145019,40 +145107,40 @@ locals d
  load
  sub
  storeLocal 0
- line 684
+ line 693
  pushGlobal gc-minor-total
  pushGlobal gc-minor-total
  load
  loadLocal 0
  add
  store
- line 685
+ line 694
  loadLocal 0
  pushGlobal gc-minor-max
  load
  gt
  jf 1
- line 685
+ line 694
  pushGlobal gc-minor-max
  loadLocal 0
  store
  label 1
  label 2
- line 686
+ line 695
  pushGlobal mn-moved
  load
  call gc-note-time! 1
  pop
- line 687
+ line 696
  pushGlobal gc-count
  load
  ret 1
 end
-function gc-mark-val 1 689 699
+function gc-mark-val 1 698 708
 params v
 locals x m
  alloc 2
- line 692
+ line 701
  loadLocal -1
  push 3
  and
@@ -145073,15 +145161,15 @@ locals x m
  jf 1
  label 4
  label 3
- line 692
+ line 701
  loadLocal -1
  ret 1
  label 1
  label 2
- line 693
+ line 702
  loadLocal -1
  storeLocal 0
- line 694
+ line 703
  label 5
  loadLocal 0
  push 16
@@ -145090,13 +145178,13 @@ locals x m
  push 32
  and
  jf 6
- line 694
+ line 703
  loadLocal 0
  load
  storeLocal 0
  jump 5
  label 6
- line 695
+ line 704
  loadLocal 0
  pushGlobal nur-lo
  load
@@ -145114,23 +145202,23 @@ locals x m
  lt
  jf 7
  label 9
- line 695
+ line 704
  loadLocal 0
  ret 1
  label 7
  label 8
- line 696
+ line 705
  loadLocal 0
  push 16
  add
  load
  storeLocal 1
- line 697
+ line 706
  loadLocal 1
  push 16
  and
  jt 11
- line 697
+ line 706
  loadLocal 0
  push 16
  add
@@ -145138,7 +145226,7 @@ locals x m
  push 16
  or
  store
- line 697
+ line 706
  pushGlobal gc-stack
  load
  loadLocal 0
@@ -145146,39 +145234,39 @@ locals x m
  pop
  label 11
  label 12
- line 698
+ line 707
  loadLocal 0
  ret 1
 end
-function gc-mark-fields! 1 700 708
+function gc-mark-fields! 1 709 717
 params o
 locals c c2
  alloc 2
- line 703
+ line 712
  loadLocal -1
  load
  storeLocal 0
- line 704
+ line 713
  loadLocal 0
  call gc-mark-val 1
  storeLocal 1
- line 705
+ line 714
  loadLocal 1
  loadLocal 0
  neq
  jf 1
- line 705
+ line 714
  loadLocal -1
  loadLocal 1
  store
- line 705
+ line 714
  loadLocal -1
  loadLocal 1
  call wb! 2
  pop
  label 1
  label 2
- line 706
+ line 715
  loadLocal -1
  push 16
  add
@@ -145188,22 +145276,22 @@ locals c c2
  push 0
  eq
  jf 3
- line 706
+ line 715
  loadLocal -1
  push 0
  call gc-mark-range! 2
  ret 1
  label 3
  label 4
- line 707
+ line 716
  push 1
  ret 1
 end
-function gc-mark-range! 2 709 718
+function gc-mark-range! 2 718 727
 params o i
 locals n k e v v2 min:b:/b
  alloc 6
- line 712
+ line 721
  loadLocal -2
  push 16
  add
@@ -145211,10 +145299,10 @@ locals n k e v v2 min:b:/b
  push 8
  shr
  storeLocal 0
- line 713
+ line 722
  loadLocal -1
  storeLocal 1
- line 714
+ line 723
  loadLocal -2
  pushGlobal nur-lo
  load
@@ -145238,11 +145326,11 @@ locals n k e v v2 min:b:/b
  push 0
  label 3
  jf 1
- line 714
+ line 723
  loadLocal 0
  jump 2
  label 1
- line 714
+ line 723
  loadLocal -1
  push 4096
  add
@@ -145258,13 +145346,13 @@ locals n k e v v2 min:b:/b
  label 8
  label 2
  storeLocal 2
- line 715
+ line 724
  label 9
  loadLocal 1
  loadLocal 2
  lt
  jf 10
- line 715
+ line 724
  loadLocal -2
  loadLocal 1
  push 3
@@ -145274,22 +145362,22 @@ locals n k e v v2 min:b:/b
  add
  load
  storeLocal 3
- line 715
+ line 724
  loadLocal 3
  push 3
  and
  not
  jf 11
- line 715
+ line 724
  loadLocal 3
  call gc-mark-val 1
  storeLocal 4
- line 715
+ line 724
  loadLocal 4
  loadLocal 3
  neq
  jf 13
- line 715
+ line 724
  loadLocal -2
  loadLocal 1
  push 3
@@ -145299,7 +145387,7 @@ locals n k e v v2 min:b:/b
  add
  loadLocal 4
  store
- line 715
+ line 724
  loadLocal -2
  loadLocal -2
  push 24
@@ -145315,25 +145403,25 @@ locals n k e v v2 min:b:/b
  label 14
  label 11
  label 12
- line 715
+ line 724
  loadLocal 1
  push 1
  add
  storeLocal 1
  jump 9
  label 10
- line 716
+ line 725
  loadLocal 2
  loadLocal 0
  lt
  jf 15
- line 716
+ line 725
  pushGlobal gc-stack
  load
  loadLocal -2
  call vec-push! 2
  pop
- line 716
+ line 725
  pushGlobal gc-stack
  load
  push 2
@@ -145345,7 +145433,7 @@ locals n k e v v2 min:b:/b
  pop
  label 15
  label 16
- line 717
+ line 726
  push 1
  loadLocal 2
  loadLocal -1
@@ -145355,21 +145443,21 @@ locals n k e v v2 min:b:/b
  add
  ret 1
 end
-function gc-mark-pop! 0 719 725
+function gc-mark-pop! 0 728 734
 params
 locals e
  alloc 1
- line 722
+ line 731
  pushGlobal gc-stack
  load
  call vec-pop! 1
  storeLocal 0
- line 723
+ line 732
  loadLocal 0
  push 1
  and
  jf 1
- line 723
+ line 732
  pushGlobal gc-stack
  load
  call vec-pop! 1
@@ -145382,70 +145470,70 @@ locals e
  ret 1
  label 1
  label 2
- line 724
+ line 733
  loadLocal 0
  call gc-mark-fields! 1
  ret 1
 end
-function gc-mark-all! 0 726 735
+function gc-mark-all! 0 735 744
 params
 locals o n
  alloc 2
- line 729
+ line 738
  pushGlobal gc-stack
  load
  push 0
  eq
  jf 1
- line 729
+ line 738
  pushGlobal gc-stack
  call vec-new 0
  store
  label 1
  label 2
- line 730
+ line 739
  pushGlobal gc-stack
  load
  push 8
  add
  push 0
  store
- line 731
+ line 740
  pushFn gc-mark-val
  call gc-map-roots! 1
  pop
- line 732
+ line 741
  call surv-first 0
  storeLocal 0
- line 733
+ line 742
  label 3
  loadLocal 0
  jf 4
- line 733
+ line 742
  loadLocal 0
  call gc-mark-fields! 1
  pop
- line 733
+ line 742
  loadLocal 0
  call heap-next 1
  storeLocal 1
- line 733
+ line 742
  loadLocal 1
  pushGlobal surv-free
  load
  lt
  jf 5
- line 733
+ line 742
  loadLocal 1
  jump 6
  label 5
- line 733
+ line 742
  push 0
  label 6
  storeLocal 0
  jump 3
  label 4
- line 734
+ line 743
  label 7
  pushGlobal gc-stack
  load
@@ -145455,7 +145543,7 @@ locals o n
  push 0
  gt
  jf 8
- line 734
+ line 743
  call gc-mark-pop! 0
  pop
  jump 7
@@ -145463,27 +145551,27 @@ locals o n
  push 0
  ret 1
 end
-function rs-keep-marked! 0 736 744
+function rs-keep-marked! 0 745 753
 params
 locals i j e
  alloc 3
- line 739
+ line 748
  call ctx-old-keep-marked! 0
  pop
- line 740
+ line 749
  push 0
  storeLocal 0
- line 741
+ line 750
  push 0
  storeLocal 1
- line 742
+ line 751
  label 1
  loadLocal 0
  pushGlobal rs-len
  load
  lt
  jf 2
- line 742
+ line 751
  pushGlobal rs-data
  load
  push 8
@@ -145492,7 +145580,7 @@ locals i j e
  add
  load
  storeLocal 2
- line 742
+ line 751
  loadLocal 2
  call gc-marked? 1
  jf 3
@@ -145503,7 +145591,7 @@ locals i j e
  call gc-has-young-any? 1
  jf 3
  label 5
- line 742
+ line 751
  pushGlobal rs-data
  load
  push 8
@@ -145512,37 +145600,37 @@ locals i j e
  add
  loadLocal 2
  store
- line 742
+ line 751
  loadLocal 1
  push 1
  add
  storeLocal 1
  jump 4
  label 3
- line 742
+ line 751
  loadLocal 2
  call forget! 1
  pop
  label 4
- line 742
+ line 751
  loadLocal 0
  push 1
  add
  storeLocal 0
  jump 1
  label 2
- line 743
+ line 752
  pushGlobal rs-len
  loadLocal 1
  store
  push 0
  ret 1
 end
-function hp-kind 3 745 755
+function hp-kind 3 754 764
 params o rs re
 locals m
  alloc 1
- line 748
+ line 757
  loadLocal -3
  loadLocal -2
  eq
@@ -145551,89 +145639,89 @@ locals m
  loadLocal -1
  lt
  jf 1
- line 748
+ line 757
  pushGlobal hp-next
  loadLocal -1
  store
- line 748
+ line 757
  push 0
  ret 1
  label 1
  label 2
- line 749
+ line 758
  loadLocal -3
  load
  push 1
  eq
  jf 3
- line 749
+ line 758
  pushGlobal hp-next
  loadLocal -3
  push 8
  add
  store
- line 749
+ line 758
  push 0
  ret 1
  label 3
  label 4
- line 750
+ line 759
  loadLocal -3
  push 16
  add
  load
  storeLocal 0
- line 751
+ line 760
  pushGlobal hp-next
  loadLocal -3
  call heap-next 1
  store
- line 752
+ line 761
  loadLocal 0
  push 3
  and
  push 3
  eq
  jf 5
- line 752
+ line 761
  push 0
  ret 1
  label 5
  label 6
- line 753
+ line 762
  loadLocal 0
  push 16
  and
  jf 7
- line 753
+ line 762
  push 1
  ret 1
  label 7
  label 8
- line 754
+ line 763
  push 2
  ret 1
 end
-function gc-sym-step! 1 756 767
+function gc-sym-step! 1 765 776
 params n
 locals i e k cases min:b:/a min:b:/b
  alloc 6
- line 759
+ line 768
  pushGlobal gc-sym-pos
  load
  push 0
  lt
  jf 1
- line 759
+ line 768
  push 0
  ret 1
  label 1
  label 2
- line 760
+ line 769
  pushGlobal gc-sym-pos
  load
  storeLocal 0
- line 761
+ line 770
  pushGlobal sym-table
  load
  push 16
@@ -145655,16 +145743,16 @@ locals i e k cases min:b:/a min:b:/b
  loadLocal 5
  label 4
  storeLocal 1
- line 762
+ line 771
  push 0
  storeLocal 2
- line 763
+ line 772
  label 5
  loadLocal 0
  loadLocal 1
  lt
  jf 6
- line 763
+ line 772
  pushGlobal sym-table
  load
  load
@@ -145674,7 +145762,7 @@ locals i e k cases min:b:/a min:b:/b
  add
  load
  jf 7
- line 763
+ line 772
  pushGlobal sym-table
  load
  push 8
@@ -145696,27 +145784,27 @@ locals i e k cases min:b:/a min:b:/b
  load
  call gc-mark-val 1
  store
- line 763
+ line 772
  loadLocal 2
  push 1
  add
  storeLocal 2
  label 7
  label 8
- line 763
+ line 772
  loadLocal 0
  push 1
  add
  storeLocal 0
  jump 5
  label 6
- line 764
+ line 773
  loadLocal 1
  pushGlobal gc-sym-pos
  load
  sub
  storeLocal 3
- line 765
+ line 774
  pushGlobal gc-sym-pos
  loadLocal 1
  pushGlobal sym-table
@@ -145726,15 +145814,15 @@ locals i e k cases min:b:/a min:b:/b
  load
  gte
  jf 9
- line 765
+ line 774
  push -1
  jump 10
  label 9
- line 765
+ line 774
  loadLocal 1
  label 10
  store
- line 766
+ line 775
  push 1
  loadLocal 2
  add
@@ -145744,106 +145832,106 @@ locals i e k cases min:b:/a min:b:/b
  add
  ret 1
 end
-function gc-start-cycle! 0 768 783
+function gc-start-cycle! 0 777 792
 params
 locals o n
  alloc 2
- line 771
+ line 780
  call by-settle! 0
  pop
- line 772
+ line 781
  call gc-pace-start! 0
  pop
- line 773
+ line 782
  pushGlobal gc-stack
  load
  push 0
  eq
  jf 1
- line 773
+ line 782
  pushGlobal gc-stack
  call vec-new 0
  store
  label 1
  label 2
- line 774
+ line 783
  pushGlobal gc-stack
  load
  push 8
  add
  push 0
  store
- line 775
+ line 784
  pushGlobal gc-phase
  push 1
  store
- line 776
+ line 785
  pushGlobal gc-marking
  push 1
  store
- line 777
+ line 786
  pushGlobal fwd-cycle-base
  pushGlobal fwd-count
  load
  store
- line 778
+ line 787
  pushFn gc-mark-val
  call gc-map-roots-but-symbols! 1
  pop
- line 779
+ line 788
  pushGlobal gc-sym-pos
  pushGlobal sym-table
  load
  jf 3
- line 779
+ line 788
  push 0
  jump 4
  label 3
- line 779
+ line 788
  push -1
  label 4
  store
- line 780
+ line 789
  pushGlobal gc-perm-pos
  pushGlobal perm-hi
  load
  push 0
  gt
  jf 5
- line 780
+ line 789
  push 0
  jump 6
  label 5
- line 780
+ line 789
  push -1
  label 6
  store
- line 781
+ line 790
  call surv-first 0
  storeLocal 0
- line 782
+ line 791
  label 7
  loadLocal 0
  jf 8
- line 782
+ line 791
  loadLocal 0
  call gc-mark-fields! 1
  pop
- line 782
+ line 791
  loadLocal 0
  call heap-next 1
  storeLocal 1
- line 782
+ line 791
  loadLocal 1
  pushGlobal surv-free
  load
  lt
  jf 9
- line 782
+ line 791
  loadLocal 1
  jump 10
  label 9
- line 782
+ line 791
  push 0
  label 10
  storeLocal 0
@@ -145852,11 +145940,11 @@ locals o n
  push 0
  ret 1
 end
-function gc-mark-step! 1 784 792
+function gc-mark-step! 1 793 801
 params budget
 locals k
  alloc 1
- line 787
+ line 796
  push 8
  loadLocal -1
  mul
@@ -145867,7 +145955,7 @@ locals k
  call gc-perm-step! 1
  add
  storeLocal 0
- line 788
+ line 797
  label 1
  loadLocal 0
  loadLocal -1
@@ -145881,21 +145969,21 @@ locals k
  push 0
  gt
  jf 2
- line 788
+ line 797
  loadLocal 0
  call gc-mark-pop! 0
  add
  storeLocal 0
  jump 1
  label 2
- line 789
+ line 798
  pushGlobal gc-marked-cycle
  pushGlobal gc-marked-cycle
  load
  loadLocal 0
  add
  store
- line 790
+ line 799
  pushGlobal gc-stack
  load
  push 8
@@ -145914,28 +146002,28 @@ locals k
  push 0
  lt
  jf 3
- line 790
+ line 799
  call gc-remark! 0
  ret 1
  label 3
  label 4
- line 791
+ line 800
  push 0
  ret 1
 end
-function gc-remark! 0 793 820
+function gc-remark! 0 802 829
 params
 locals t i e o o2 n d max:b:/a max:b:/b
  alloc 9
- line 796
+ line 805
  pushGlobal gc-pt-remark
  call instr-count 0
  store
- line 797
+ line 806
  pushGlobal gc-sym-pos
  push -1
  store
- line 798
+ line 807
  push 0
  push 3
  push 0
@@ -145943,38 +146031,38 @@ locals t i e o o2 n d max:b:/a max:b:/b
  push 74
  sys
  storeLocal 0
- line 799
+ line 808
  push 0
  call gc-minor-inner! 1
  pop
- line 800
+ line 809
  pushFn gc-mark-val
  call gc-map-roots! 1
  pop
- line 801
+ line 810
  pushGlobal gc-perm-pos
  load
  push 0
  gte
  jf 1
- line 801
+ line 810
  pushGlobal perm-ncards
  load
  call gc-perm-step! 1
  pop
  label 1
  label 2
- line 802
+ line 811
  push 0
  storeLocal 1
- line 803
+ line 812
  label 3
  loadLocal 1
  pushGlobal rs-len
  load
  lt
  jf 4
- line 803
+ line 812
  pushGlobal rs-data
  load
  push 8
@@ -145983,40 +146071,40 @@ locals t i e o o2 n d max:b:/a max:b:/b
  add
  load
  storeLocal 2
- line 803
+ line 812
  loadLocal 2
  call gc-marked? 1
  jf 5
  loadLocal 2
  call ct-big? 1
  jt 5
- line 803
+ line 812
  loadLocal 2
  call gc-mark-fields! 1
  pop
  label 5
  label 6
- line 803
+ line 812
  loadLocal 1
  push 1
  add
  storeLocal 1
  jump 3
  label 4
- line 804
+ line 813
  pushGlobal rs-overflow
  load
  jf 7
- line 804
+ line 813
  pushGlobal sth-base
  load
  call old-skip 1
  storeLocal 3
- line 804
+ line 813
  label 9
  loadLocal 3
  jf 10
- line 804
+ line 813
  loadLocal 3
  load
  pushGlobal cls-context
@@ -146026,13 +146114,13 @@ locals t i e o o2 n d max:b:/a max:b:/b
  loadLocal 3
  call gc-marked? 1
  jf 11
- line 804
+ line 813
  loadLocal 3
  call gc-mark-fields! 1
  pop
  label 11
  label 12
- line 804
+ line 813
  loadLocal 3
  call heap-next 1
  call old-skip 1
@@ -146041,38 +146129,38 @@ locals t i e o o2 n d max:b:/a max:b:/b
  label 10
  label 7
  label 8
- line 805
+ line 814
  call surv-first 0
  storeLocal 4
- line 806
+ line 815
  label 13
  loadLocal 4
  jf 14
- line 806
+ line 815
  loadLocal 4
  call gc-mark-fields! 1
  pop
- line 806
+ line 815
  loadLocal 4
  call heap-next 1
  storeLocal 5
- line 806
+ line 815
  loadLocal 5
  pushGlobal surv-free
  load
  lt
  jf 15
- line 806
+ line 815
  loadLocal 5
  jump 16
  label 15
- line 806
+ line 815
  push 0
  label 16
  storeLocal 4
  jump 13
  label 14
- line 807
+ line 816
  label 17
  pushGlobal gc-stack
  load
@@ -146082,45 +146170,45 @@ locals t i e o o2 n d max:b:/a max:b:/b
  push 0
  gt
  jf 18
- line 807
+ line 816
  call gc-mark-pop! 0
  pop
  jump 17
  label 18
- line 808
+ line 817
  call weak-old! 0
  pop
- line 809
+ line 818
  call rs-keep-marked! 0
  pop
- line 810
+ line 819
  call mc-flush! 0
  pop
- line 811
+ line 820
  pushGlobal fwd-count
  load
  pushGlobal fwd-cycle-base
  load
  eq
  jf 19
- line 811
+ line 820
  pushGlobal fwd-live
  push 0
  store
  label 19
  label 20
- line 812
+ line 821
  pushGlobal gc-marking
  push 0
  store
- line 813
+ line 822
  pushGlobal gc-phase
  push 2
  store
- line 814
+ line 823
  call fl-clear! 0
  pop
- line 815
+ line 824
  pushGlobal sw-pos
  pushGlobal sth-base
  load
@@ -146138,11 +146226,11 @@ locals t i e o o2 n d max:b:/a max:b:/b
  loadLocal 8
  label 22
  store
- line 816
+ line 825
  pushGlobal sw-run
  push 0
  store
- line 817
+ line 826
  push 0
  push 3
  push 0
@@ -146152,33 +146240,33 @@ locals t i e o o2 n d max:b:/a max:b:/b
  loadLocal 0
  sub
  storeLocal 6
- line 818
+ line 827
  loadLocal 6
  pushGlobal gc-remark-max
  load
  gt
  jf 23
- line 818
+ line 827
  pushGlobal gc-remark-max
  loadLocal 6
  store
  label 23
  label 24
- line 819
+ line 828
  push 2
  pushGlobal gc-pt-remark
  load
  call gc-pause! 2
  ret 1
 end
-function sweep-flush! 1 821 825
+function sweep-flush! 1 830 834
 params p
 locals
- line 823
+ line 832
  pushGlobal sw-run
  load
  jf 1
- line 823
+ line 832
  pushGlobal sw-run
  load
  loadLocal -1
@@ -146187,28 +146275,28 @@ locals
  sub
  call fl-free! 2
  pop
- line 823
+ line 832
  pushGlobal sw-run
  push 0
  store
- line 823
+ line 832
  push 0
  ret 1
  label 1
  label 2
- line 824
+ line 833
  push 0
  ret 1
 end
-function gc-sweep-step! 1 826 835
+function gc-sweep-step! 1 835 844
 params budget
 locals o end k nx min:b:/a min:b:/b
  alloc 6
- line 829
+ line 838
  pushGlobal sw-pos
  load
  storeLocal 0
- line 830
+ line 839
  pushGlobal sth-end
  load
  storeLocal 4
@@ -146227,13 +146315,13 @@ locals o end k nx min:b:/a min:b:/b
  loadLocal 5
  label 2
  storeLocal 1
- line 831
+ line 840
  label 3
  loadLocal 0
  loadLocal 1
  lt
  jf 4
- line 831
+ line 840
  loadLocal 0
  pushGlobal ol-free
  load
@@ -146245,32 +146333,32 @@ locals o end k nx min:b:/a min:b:/b
  load
  lt
  jf 5
- line 831
+ line 840
  loadLocal 0
  call sweep-flush! 1
  pop
- line 831
+ line 840
  pushGlobal ol-limit
  load
  storeLocal 0
  jump 6
  label 5
- line 831
+ line 840
  loadLocal 0
  push 0
  push 0
  call hp-kind 3
  storeLocal 2
- line 831
+ line 840
  pushGlobal hp-next
  load
  storeLocal 3
- line 831
+ line 840
  loadLocal 2
  push 1
  eq
  jf 7
- line 831
+ line 840
  loadLocal 0
  push 16
  add
@@ -146281,18 +146369,18 @@ locals o end k nx min:b:/a min:b:/b
  push 16
  xor
  store
- line 831
+ line 840
  loadLocal 0
  call sweep-flush! 1
  pop
  jump 8
  label 7
- line 831
+ line 840
  loadLocal 2
  push 2
  eq
  jf 9
- line 831
+ line 840
  pushGlobal gc-freed-cycle
  pushGlobal gc-freed-cycle
  load
@@ -146303,103 +146391,103 @@ locals o end k nx min:b:/a min:b:/b
  store
  label 9
  label 10
- line 831
+ line 840
  pushGlobal sw-run
  load
  push 0
  eq
  jf 11
- line 831
+ line 840
  pushGlobal sw-run
  loadLocal 0
  store
  label 11
  label 12
  label 8
- line 831
+ line 840
  loadLocal 3
  storeLocal 0
  label 6
  jump 3
  label 4
- line 832
+ line 841
  pushGlobal sw-pos
  loadLocal 0
  store
- line 833
+ line 842
  loadLocal 0
  pushGlobal sth-end
  load
  gte
  jf 13
- line 833
+ line 842
  call gc-sweep-done! 0
  ret 1
  label 13
  label 14
- line 834
+ line 843
  push 0
  ret 1
 end
-function gc-sweep-done! 0 836 849
+function gc-sweep-done! 0 845 858
 params
 locals max:b:/a max:b:/b
  alloc 2
- line 838
+ line 847
  pushGlobal sth-end
  load
  call sweep-flush! 1
  pop
- line 839
+ line 848
  pushGlobal gc-marked-last
  pushGlobal gc-marked-cycle
  load
  store
- line 840
+ line 849
  pushGlobal gc-marked-cycle
  push 0
  store
- line 841
+ line 850
  pushGlobal gc-freed-last
  pushGlobal gc-freed-cycle
  load
  store
- line 842
+ line 851
  pushGlobal gc-freed-cycle
  push 0
  store
- line 843
+ line 852
  pushGlobal gc-phase
  push 0
  store
- line 844
+ line 853
  pushGlobal sw-pos
  push 0
  store
- line 845
+ line 854
  pushGlobal gc-cycles
  pushGlobal gc-cycles
  load
  push 1
  add
  store
- line 846
+ line 855
  call heap-grow-to-goal! 0
  pop
- line 847
+ line 856
  call low-space-check! 0
  pop
- line 848
+ line 857
  pushGlobal gc-trigger
  pushGlobal gc-eager
  load
  jf 1
- line 848
+ line 857
  pushGlobal sth-end
  load
  jump 2
  label 1
- line 848
+ line 857
  pushGlobal gc-want
  load
  push 2
@@ -146436,21 +146524,21 @@ locals max:b:/a max:b:/b
  push 0
  ret 1
 end
-function runaway-check! 1 850 864
+function runaway-check! 1 859 873
 params size
 locals now w a freed di dw da
  alloc 7
- line 853
+ line 862
  call instr-count 0
  storeLocal 0
- line 854
+ line 863
  pushGlobal gc-work-total
  load
  pushGlobal gc-fallback-work
  load
  add
  storeLocal 1
- line 855
+ line 864
  pushGlobal gc-alloc-acc
  load
  pushGlobal om-free
@@ -146460,7 +146548,7 @@ locals now w a freed di dw da
  sub
  add
  storeLocal 2
- line 856
+ line 865
  pushGlobal gc-freed-last
  load
  pushGlobal by-freed
@@ -146470,30 +146558,30 @@ locals now w a freed di dw da
  sub
  add
  storeLocal 3
- line 857
+ line 866
  pushGlobal runaway-b0
  pushGlobal by-freed
  load
  store
- line 858
+ line 867
  loadLocal 0
  pushGlobal runaway-t0
  load
  sub
  storeLocal 4
- line 859
+ line 868
  loadLocal 1
  pushGlobal runaway-w0
  load
  sub
  storeLocal 5
- line 860
+ line 869
  loadLocal 2
  pushGlobal runaway-a0
  load
  sub
  storeLocal 6
- line 861
+ line 870
  pushGlobal sth-end
  load
  pushGlobal sth-max
@@ -146515,35 +146603,35 @@ locals now w a freed di dw da
  jf 1
  label 4
  label 3
- line 861
+ line 870
  pushGlobal runaway-count
  push 0
  store
- line 861
+ line 870
  push 0
  ret 1
  label 1
  label 2
- line 862
+ line 871
  push 100
  loadLocal 6
  mul
  loadLocal -1
  gte
  jf 5
- line 862
+ line 871
  pushGlobal runaway-t0
  loadLocal 0
  store
- line 862
+ line 871
  pushGlobal runaway-w0
  loadLocal 1
  store
- line 862
+ line 871
  pushGlobal runaway-a0
  loadLocal 2
  store
- line 862
+ line 871
  loadLocal 4
  push 0
  gt
@@ -146554,49 +146642,49 @@ locals now w a freed di dw da
  loadLocal 4
  gte
  jf 7
- line 862
+ line 871
  pushGlobal runaway-count
  pushGlobal runaway-count
  load
  push 1
  add
  store
- line 862
+ line 871
  push 0
  ret 1
  label 7
  label 8
- line 862
+ line 871
  pushGlobal runaway-count
  push 0
  store
- line 862
+ line 871
  push 0
  ret 1
  label 5
  label 6
- line 863
+ line 872
  push 0
  ret 1
 end
-function low-space-check! 0 865 877
+function low-space-check! 0 874 886
 params
 locals size
  alloc 1
- line 868
+ line 877
  pushGlobal sth-max
  load
  pushGlobal sth-base
  load
  sub
  storeLocal 0
- line 869
+ line 878
  pushGlobal low-space-pct
  loadLocal 0
  push 0
  gt
  jf 1
- line 869
+ line 878
  push 100
  pushGlobal sth-end
  load
@@ -146617,73 +146705,73 @@ locals size
  div
  jump 2
  label 1
- line 869
+ line 878
  push 0
  label 2
  store
- line 870
+ line 879
  loadLocal 0
  call runaway-check! 1
  pop
- line 871
+ line 880
  pushGlobal low-space-level
  pushGlobal low-space-spare-taken
  load
  jf 3
- line 871
+ line 880
  push 4
  jump 4
  label 3
- line 871
+ line 880
  pushGlobal runaway-count
  load
  push 3
  gte
  jf 5
- line 871
+ line 880
  push 3
  jump 6
  label 5
- line 871
+ line 880
  pushGlobal low-space-pct
  load
  push 90
  gte
  jf 7
- line 871
+ line 880
  push 2
  jump 8
  label 7
- line 871
+ line 880
  pushGlobal low-space-pct
  load
  push 75
  gte
  jf 9
- line 871
+ line 880
  push 1
  jump 10
  label 9
- line 871
+ line 880
  push 0
  label 10
  label 8
  label 6
  label 4
  store
- line 872
+ line 881
  pushGlobal low-space-pct
  load
  push 60
  lt
  jf 11
- line 872
+ line 881
  pushGlobal low-space-signaled
  push 0
  store
  label 11
  label 12
- line 873
+ line 882
  pushGlobal low-space-signaled
  load
  push 3
@@ -146694,32 +146782,32 @@ locals size
  push 3
  lt
  jf 13
- line 873
+ line 882
  pushGlobal low-space-signaled
  pushGlobal low-space-level
  load
  store
  label 13
  label 14
- line 874
+ line 883
  pushGlobal low-space-level
  load
  pushGlobal low-space-signaled
  load
  gt
  jf 15
- line 874
+ line 883
  pushGlobal low-space-signaled
  pushGlobal low-space-level
  load
  store
- line 874
+ line 883
  pushGlobal low-space-due
  push 1
  store
  label 15
  label 16
- line 875
+ line 884
  pushGlobal low-space-spare-taken
  load
  jf 17
@@ -146728,72 +146816,72 @@ locals size
  push 60
  lt
  jf 17
- line 875
+ line 884
  pushGlobal low-space-spare-taken
  push 0
  store
- line 875
+ line 884
  pushGlobal low-space-spare-on
  push 1
  store
- line 875
+ line 884
  pushGlobal low-space-level
  pushGlobal runaway-count
  load
  push 3
  gte
  jf 19
- line 875
+ line 884
  push 3
  jump 20
  label 19
- line 875
+ line 884
  pushGlobal low-space-pct
  load
  push 90
  gte
  jf 21
- line 875
+ line 884
  push 2
  jump 22
  label 21
- line 875
+ line 884
  pushGlobal low-space-pct
  load
  push 75
  gte
  jf 23
- line 875
+ line 884
  push 1
  jump 24
  label 23
- line 875
+ line 884
  push 0
  label 24
  label 22
  label 20
  store
- line 875
+ line 884
  push 0
  ret 1
  label 17
  label 18
- line 876
+ line 885
  push 0
  ret 1
 end
-function low-space-notify! 0 878 882
+function low-space-notify! 0 887 891
 params
 locals
- line 880
+ line 889
  pushGlobal low-space-due
  load
  jf 1
- line 880
+ line 889
  pushGlobal low-space-due
  push 0
  store
- line 880
+ line 889
  pushGlobal gc-runaway-fatal
  load
  jf 3
@@ -146802,47 +146890,47 @@ locals
  push 3
  eq
  jf 3
- line 880
+ line 889
  pushStr 4743203a20656d62616c6c656d656e742028746173206175206d6178696d756d2c206c65204743207072656e64207072657371756520746f757420706f75722070726573717565207269656e29
  call st-puts 1
  pop
- line 880
+ line 889
  push 10
  putChar
- line 880
+ line 889
  call gc-heap-full! 0
  pop
  label 3
  label 4
- line 880
+ line 889
  pushGlobal low-space-sem
  load
  jf 5
- line 880
+ line 889
  pushGlobal low-space-sem
  load
  call sem-signal! 1
  ret 1
  label 5
  label 6
- line 880
+ line 889
  push 0
  ret 1
  label 1
  label 2
- line 881
+ line 890
  push 0
  ret 1
 end
-function low-space-spare-size 0 883 887
+function low-space-spare-size 0 892 896
 params
 locals max:b:/a max:b:/b max:b:/b
  alloc 3
- line 885
+ line 894
  pushGlobal gc-heap-initial
  load
  jf 1
- line 885
+ line 894
  pushGlobal sth-max
  load
  pushGlobal sth-base
@@ -146881,30 +146969,30 @@ locals max:b:/a max:b:/b max:b:/b
  ret 1
  label 1
  label 2
- line 886
+ line 895
  push 0
  ret 1
 end
-function low-space-spare 0 888 892
+function low-space-spare 0 897 901
 params
 locals
- line 890
+ line 899
  pushGlobal low-space-spare-on
  load
  jf 1
- line 890
+ line 899
  call low-space-spare-size 0
  ret 1
  label 1
  label 2
- line 891
+ line 900
  push 0
  ret 1
 end
-function low-space-spare-take! 0 893 897
+function low-space-spare-take! 0 902 906
 params
 locals
- line 895
+ line 904
  pushGlobal low-space-spare-on
  load
  jf 1
@@ -146912,45 +147000,45 @@ locals
  push 0
  gt
  jf 1
- line 895
+ line 904
  pushGlobal low-space-spare-on
  push 0
  store
- line 895
+ line 904
  pushGlobal low-space-spare-taken
  push 1
  store
- line 895
+ line 904
  pushGlobal low-space-level
  push 4
  store
- line 895
+ line 904
  pushGlobal low-space-signaled
  push 4
  store
- line 895
+ line 904
  pushGlobal low-space-due
  push 1
  store
- line 895
+ line 904
  push 1
  ret 1
  label 1
  label 2
- line 896
+ line 905
  push 0
  ret 1
 end
-function gc-finish-cycle! 0 898 903
+function gc-finish-cycle! 0 907 912
 params
 locals
- line 900
+ line 909
  pushGlobal gc-phase
  load
  push 1
  eq
  jf 1
- line 900
+ line 909
  label 3
  pushGlobal gc-stack
  load
@@ -146960,37 +147048,37 @@ locals
  push 0
  gt
  jf 4
- line 900
+ line 909
  call gc-mark-pop! 0
  pop
  jump 3
  label 4
- line 900
+ line 909
  call gc-remark! 0
  pop
  label 1
  label 2
- line 901
+ line 910
  pushGlobal gc-phase
  load
  push 2
  eq
  jf 5
- line 901
+ line 910
  pushGlobal sth-end
  load
  call gc-sweep-step! 1
  ret 1
  label 5
  label 6
- line 902
+ line 911
  push 0
  ret 1
 end
-function gc-full-step-time! 1 904 907
+function gc-full-step-time! 1 913 916
 params c0
 locals
- line 906
+ line 915
  pushGlobal gc-full-steps-time
  pushGlobal gc-full-steps-time
  load
@@ -147007,48 +147095,48 @@ locals
  push 0
  ret 1
 end
-function gc-full-step! 0 908 916
+function gc-full-step! 0 917 925
 params
 locals t0
  alloc 1
- line 911
+ line 920
  call instr-count 0
  storeLocal 0
- line 912
+ line 921
  pushGlobal gc-phase
  load
  push 1
  eq
  jf 1
- line 912
+ line 921
  push 2500
  call gc-mark-step! 1
  pop
  jump 2
  label 1
- line 912
+ line 921
  pushGlobal gc-phase
  load
  push 2
  eq
  jf 3
- line 912
+ line 921
  push 524288
  call gc-sweep-step! 1
  pop
  label 3
  label 4
  label 2
- line 913
+ line 922
  push 6
  loadLocal 0
  call gc-pause! 2
  pop
- line 914
+ line 923
  pushGlobal gc-alloc-retries
  load
  jf 5
- line 914
+ line 923
  pushGlobal gc-fallback-work
  pushGlobal gc-fallback-work
  load
@@ -147059,20 +147147,20 @@ locals t0
  store
  label 5
  label 6
- line 915
+ line 924
  call low-space-notify! 0
  ret 1
 end
-function gc-pace-start! 0 917 921
+function gc-pace-start! 0 926 930
 params
 locals max:b:/a max:b:/b max:b:/b
  alloc 3
- line 919
+ line 928
  pushGlobal gc-pace-mark
  pushGlobal gc-old-alloc
  load
  store
- line 920
+ line 929
  pushGlobal gc-pace-room
  push 4
  pushGlobal nur-hi
@@ -147124,23 +147212,23 @@ locals max:b:/a max:b:/b max:b:/b
  push 0
  ret 1
 end
-function gc-pace-budget 2 922 928
+function gc-pace-budget 2 931 937
 params base work
 locals d max:b:/b max:b:/b
  alloc 3
- line 925
+ line 934
  pushGlobal gc-old-alloc
  load
  pushGlobal gc-pace-mark
  load
  sub
  storeLocal 0
- line 926
+ line 935
  pushGlobal gc-pace-mark
  pushGlobal gc-old-alloc
  load
  store
- line 927
+ line 936
  push 2
  loadLocal -1
  mul
@@ -147179,20 +147267,20 @@ locals d max:b:/b max:b:/b
  label 6
  ret 1
 end
-function gc-incremental-work! 0 929 935
+function gc-incremental-work! 0 938 944
 params
 locals t0 max:b:/a max:b:/b
  alloc 3
- line 932
+ line 941
  call instr-count 0
  storeLocal 0
- line 933
+ line 942
  pushGlobal gc-phase
  load
  push 0
  eq
  jf 1
- line 933
+ line 942
  pushGlobal fl-total
  load
  pushGlobal ol-limit
@@ -147205,20 +147293,20 @@ locals t0 max:b:/a max:b:/b
  load
  lt
  jf 3
- line 933
+ line 942
  call gc-start-cycle! 0
  pop
  label 3
  label 4
  jump 2
  label 1
- line 933
+ line 942
  pushGlobal gc-phase
  load
  push 1
  eq
  jf 5
- line 933
+ line 942
  pushGlobal gc-mark-budget
  load
  pushGlobal gc-marked-last
@@ -147255,7 +147343,7 @@ locals t0 max:b:/a max:b:/b
  pop
  jump 6
  label 5
- line 933
+ line 942
  pushGlobal gc-sweep-budget
  load
  pushGlobal sth-end
@@ -147268,30 +147356,30 @@ locals t0 max:b:/a max:b:/b
  pop
  label 6
  label 2
- line 934
+ line 943
  push 3
  loadLocal 0
  call gc-pause! 2
  ret 1
 end
-function gc-idle-work! 0 936 942
+function gc-idle-work! 0 945 951
 params
 locals k
  alloc 1
- line 939
+ line 948
  pushGlobal gc-phase
  load
  push 1
  eq
  jf 1
- line 939
+ line 948
  push 8
  pushGlobal gc-mark-budget
  load
  mul
  call gc-sym-step! 1
  storeLocal 0
- line 939
+ line 948
  label 3
  loadLocal 0
  pushGlobal gc-mark-budget
@@ -147306,56 +147394,56 @@ locals k
  push 0
  gt
  jf 4
- line 939
+ line 948
  loadLocal 0
  call gc-mark-pop! 0
  add
  storeLocal 0
  jump 3
  label 4
- line 939
+ line 948
  push 0
  ret 1
  label 1
  label 2
- line 940
+ line 949
  pushGlobal gc-phase
  load
  push 2
  eq
  jf 5
- line 940
+ line 949
  pushGlobal gc-sweep-budget
  load
  call gc-sweep-step! 1
  ret 1
  label 5
  label 6
- line 941
+ line 950
  push 0
  ret 1
 end
-function weak-new! 1 943 950
+function weak-new! 1 952 959
 params v
 locals i
  alloc 1
- line 946
+ line 955
  pushGlobal weak-cells
  load
  push 0
  eq
  jf 1
- line 946
+ line 955
  pushGlobal weak-cells
  call vec-new 0
  store
- line 946
+ line 955
  pushGlobal weak-free
  call vec-new 0
  store
  label 1
  label 2
- line 947
+ line 956
  pushGlobal weak-free
  load
  push 8
@@ -147364,30 +147452,30 @@ locals i
  push 0
  gt
  jf 3
- line 947
+ line 956
  pushGlobal weak-free
  load
  call vec-pop! 1
  storeLocal 0
- line 947
+ line 956
  pushGlobal weak-cells
  load
  loadLocal 0
  loadLocal -1
  call vec-set! 3
  pop
- line 947
+ line 956
  loadLocal 0
  ret 1
  label 3
  label 4
- line 948
+ line 957
  pushGlobal weak-cells
  load
  loadLocal -1
  call vec-push! 2
  pop
- line 949
+ line 958
  pushGlobal weak-cells
  load
  push 8
@@ -147397,19 +147485,19 @@ locals i
  sub
  ret 1
 end
-function weak-valid? 1 951 954
+function weak-valid? 1 960 963
 params i
 locals
- line 953
+ line 962
  pushGlobal weak-cells
  load
  jf 2
- line 953
+ line 962
  loadLocal -1
  push 0
  gte
  jf 4
- line 953
+ line 962
  loadLocal -1
  pushGlobal weak-cells
  load
@@ -147418,7 +147506,7 @@ locals
  load
  lt
  jf 6
- line 953
+ line 962
  pushGlobal weak-cells
  load
  load
@@ -147443,11 +147531,11 @@ locals
  label 1
  ret 1
 end
-function weak-get 1 955 961
+function weak-get 1 964 970
 params i
 locals v
  alloc 1
- line 958
+ line 967
  pushGlobal weak-cells
  load
  load
@@ -147457,41 +147545,41 @@ locals v
  add
  load
  storeLocal 0
- line 959
+ line 968
  pushGlobal gc-marking
  load
  jf 1
- line 959
+ line 968
  loadLocal 0
  call gc-shade! 1
  pop
  label 1
  label 2
- line 960
+ line 969
  loadLocal 0
  ret 1
 end
-function weak-free! 1 962 966
+function weak-free! 1 971 975
 params i
 locals
- line 964
+ line 973
  pushGlobal weak-cells
  load
  loadLocal -1
  push 0
  call vec-set! 3
  pop
- line 965
+ line 974
  pushGlobal weak-free
  load
  loadLocal -1
  call vec-push! 2
  ret 1
 end
-function weak-dead! 1 967 972
+function weak-dead! 1 976 981
 params i
 locals
- line 969
+ line 978
  pushGlobal weak-cells
  load
  loadLocal -1
@@ -147499,45 +147587,45 @@ locals
  load
  call vec-set! 3
  pop
- line 970
+ line 979
  pushGlobal weak-cleared
  pushGlobal weak-cleared
  load
  push 1
  add
  store
- line 971
+ line 980
  pushGlobal weak-signal
  push 1
  store
  push 0
  ret 1
 end
-function weak-minor! 0 973 978
+function weak-minor! 0 982 987
 params
 locals i n v x done m
  alloc 6
- line 976
+ line 985
  pushGlobal weak-cells
  load
  jf 1
- line 976
+ line 985
  push 0
  storeLocal 0
- line 976
+ line 985
  pushGlobal weak-cells
  load
  push 8
  add
  load
  storeLocal 1
- line 976
+ line 985
  label 3
  loadLocal 0
  loadLocal 1
  lt
  jf 4
- line 976
+ line 985
  pushGlobal weak-cells
  load
  load
@@ -147547,7 +147635,7 @@ locals i n v x done m
  add
  load
  storeLocal 2
- line 976
+ line 985
  loadLocal 2
  push 0
  neq
@@ -147579,46 +147667,46 @@ locals i n v x done m
  lt
  jf 5
  label 7
- line 976
+ line 985
  loadLocal 2
  storeLocal 3
- line 976
+ line 985
  push 0
  storeLocal 4
- line 976
+ line 985
  label 9
  loadLocal 4
  jt 10
- line 976
+ line 985
  loadLocal 3
  push 16
  add
  load
  storeLocal 5
- line 976
+ line 985
  loadLocal 5
  push 16
  and
  jf 11
- line 976
+ line 985
  loadLocal 3
  load
  storeLocal 3
- line 976
+ line 985
  push 1
  storeLocal 4
  jump 12
  label 11
- line 976
+ line 985
  loadLocal 5
  push 32
  and
  jf 13
- line 976
+ line 985
  loadLocal 3
  load
  storeLocal 3
- line 976
+ line 985
  loadLocal 3
  pushGlobal eden-base
  load
@@ -147641,35 +147729,35 @@ locals i n v x done m
  lt
  jt 15
  label 18
- line 976
+ line 985
  push 1
  storeLocal 4
  label 15
  label 16
  jump 14
  label 13
- line 976
+ line 985
  push 0
  storeLocal 3
- line 976
+ line 985
  push 1
  storeLocal 4
  label 14
  label 12
  jump 9
  label 10
- line 976
+ line 985
  loadLocal 3
  push 0
  eq
  jf 19
- line 976
+ line 985
  loadLocal 0
  call weak-dead! 1
  pop
  jump 20
  label 19
- line 976
+ line 985
  pushGlobal weak-cells
  load
  loadLocal 0
@@ -147679,61 +147767,61 @@ locals i n v x done m
  label 20
  jump 6
  label 5
- line 976
+ line 985
  pushGlobal by-n
  load
  jf 21
  loadLocal 2
  call by? 1
  jf 21
- line 976
+ line 985
  loadLocal 0
  call weak-dead! 1
  pop
  label 21
  label 22
  label 6
- line 976
+ line 985
  loadLocal 0
  push 1
  add
  storeLocal 0
  jump 3
  label 4
- line 976
+ line 985
  push 0
  ret 1
  label 1
  label 2
- line 977
+ line 986
  push 0
  ret 1
 end
-function weak-old! 0 979 984
+function weak-old! 0 988 993
 params
 locals i n v x
  alloc 4
- line 982
+ line 991
  pushGlobal weak-cells
  load
  jf 1
- line 982
+ line 991
  push 0
  storeLocal 0
- line 982
+ line 991
  pushGlobal weak-cells
  load
  push 8
  add
  load
  storeLocal 1
- line 982
+ line 991
  label 3
  loadLocal 0
  loadLocal 1
  lt
  jf 4
- line 982
+ line 991
  pushGlobal weak-cells
  load
  load
@@ -147743,7 +147831,7 @@ locals i n v x
  add
  load
  storeLocal 2
- line 982
+ line 991
  loadLocal 2
  push 0
  neq
@@ -147763,10 +147851,10 @@ locals i n v x
  load
  lt
  jf 5
- line 982
+ line 991
  loadLocal 2
  storeLocal 3
- line 982
+ line 991
  label 7
  loadLocal 3
  pushGlobal sth-base
@@ -147785,13 +147873,13 @@ locals i n v x
  push 32
  and
  jf 8
- line 982
+ line 991
  loadLocal 3
  load
  storeLocal 3
  jump 7
  label 8
- line 982
+ line 991
  loadLocal 3
  pushGlobal nur-lo
  load
@@ -147802,7 +147890,7 @@ locals i n v x
  load
  lt
  jf 9
- line 982
+ line 991
  pushGlobal weak-cells
  load
  loadLocal 0
@@ -147811,11 +147899,11 @@ locals i n v x
  pop
  jump 10
  label 9
- line 982
+ line 991
  loadLocal 3
  call gc-marked? 1
  jf 11
- line 982
+ line 991
  pushGlobal weak-cells
  load
  loadLocal 0
@@ -147824,7 +147912,7 @@ locals i n v x
  pop
  jump 12
  label 11
- line 982
+ line 991
  loadLocal 0
  call weak-dead! 1
  pop
@@ -147832,47 +147920,47 @@ locals i n v x
  label 10
  label 5
  label 6
- line 982
+ line 991
  loadLocal 0
  push 1
  add
  storeLocal 0
  jump 3
  label 4
- line 982
+ line 991
  push 0
  ret 1
  label 1
  label 2
- line 983
+ line 992
  push 0
  ret 1
 end
-function weak-reloc! 0 985 990
+function weak-reloc! 0 994 999
 params
 locals i n v
  alloc 3
- line 988
+ line 997
  pushGlobal weak-cells
  load
  jf 1
- line 988
+ line 997
  push 0
  storeLocal 0
- line 988
+ line 997
  pushGlobal weak-cells
  load
  push 8
  add
  load
  storeLocal 1
- line 988
+ line 997
  label 3
  loadLocal 0
  loadLocal 1
  lt
  jf 4
- line 988
+ line 997
  pushGlobal weak-cells
  load
  load
@@ -147882,7 +147970,7 @@ locals i n v
  add
  load
  storeLocal 2
- line 988
+ line 997
  loadLocal 2
  push 0
  neq
@@ -147892,7 +147980,7 @@ locals i n v
  and
  not
  jf 5
- line 988
+ line 997
  pushGlobal weak-cells
  load
  loadLocal 0
@@ -147902,52 +147990,52 @@ locals i n v
  pop
  label 5
  label 6
- line 988
+ line 997
  loadLocal 0
  push 1
  add
  storeLocal 0
  jump 3
  label 4
- line 988
+ line 997
  push 0
  ret 1
  label 1
  label 2
- line 989
+ line 998
  push 0
  ret 1
 end
-function weak-notify! 0 991 995
+function weak-notify! 0 1000 1004
 params
 locals
- line 993
+ line 1002
  pushGlobal weak-signal
  load
  jf 1
  pushGlobal weak-sem
  load
  jf 1
- line 993
+ line 1002
  pushGlobal weak-signal
  push 0
  store
- line 993
+ line 1002
  pushGlobal weak-sem
  load
  call sem-signal! 1
  ret 1
  label 1
  label 2
- line 994
+ line 1003
  push 0
  ret 1
 end
-function cg-new 1 996 1005
+function cg-new 1 1005 1014
 params p
 locals lo hi mid
  alloc 3
- line 999
+ line 1008
  loadLocal -1
  push 3
  and
@@ -147969,15 +148057,15 @@ locals lo hi mid
  label 5
  label 4
  label 3
- line 999
+ line 1008
  loadLocal -1
  ret 1
  label 1
  label 2
- line 1000
+ line 1009
  push 0
  storeLocal 0
- line 1001
+ line 1010
  pushGlobal cg-gaps
  load
  push 8
@@ -147986,20 +148074,20 @@ locals lo hi mid
  push 2
  div
  storeLocal 1
- line 1002
+ line 1011
  label 6
  loadLocal 0
  loadLocal 1
  lt
  jf 7
- line 1002
+ line 1011
  loadLocal 0
  loadLocal 1
  add
  push 2
  div
  storeLocal 2
- line 1002
+ line 1011
  pushGlobal cg-gaps
  load
  load
@@ -148013,30 +148101,30 @@ locals lo hi mid
  loadLocal -1
  lte
  jf 8
- line 1002
+ line 1011
  loadLocal 2
  push 1
  add
  storeLocal 0
  jump 9
  label 8
- line 1002
+ line 1011
  loadLocal 2
  storeLocal 1
  label 9
  jump 6
  label 7
- line 1003
+ line 1012
  loadLocal 0
  push 0
  eq
  jf 10
- line 1003
+ line 1012
  loadLocal -1
  ret 1
  label 10
  label 11
- line 1004
+ line 1013
  loadLocal -1
  pushGlobal cg-gaps
  load
@@ -148053,33 +148141,33 @@ locals lo hi mid
  sub
  ret 1
 end
-function gc-compact! 0 1006 1009
+function gc-compact! 0 1015 1018
 params
 locals
- line 1008
+ line 1017
  push 1
  call gc-compact-inner! 1
  ret 1
 end
-function gc-compact-old! 0 1010 1013
+function gc-compact-old! 0 1019 1022
 params
 locals
- line 1012
+ line 1021
  push 0
  call gc-compact-inner! 1
  ret 1
 end
-function cg-reloc-fields! 1 1014 1020
+function cg-reloc-fields! 1 1023 1029
 params o
 locals i n v
  alloc 3
- line 1017
+ line 1026
  loadLocal -1
  loadLocal -1
  load
  call cg-new 1
  store
- line 1018
+ line 1027
  loadLocal -1
  push 16
  add
@@ -148089,10 +148177,10 @@ locals i n v
  push 0
  eq
  jf 1
- line 1018
+ line 1027
  push 0
  storeLocal 0
- line 1018
+ line 1027
  loadLocal -1
  push 16
  add
@@ -148100,13 +148188,13 @@ locals i n v
  push 8
  shr
  storeLocal 1
- line 1018
+ line 1027
  label 3
  loadLocal 0
  loadLocal 1
  lt
  jf 4
- line 1018
+ line 1027
  loadLocal -1
  loadLocal 0
  push 3
@@ -148116,13 +148204,13 @@ locals i n v
  add
  load
  storeLocal 2
- line 1018
+ line 1027
  loadLocal 2
  push 3
  and
  not
  jf 5
- line 1018
+ line 1027
  loadLocal -1
  loadLocal 0
  push 3
@@ -148135,38 +148223,38 @@ locals i n v
  store
  label 5
  label 6
- line 1018
+ line 1027
  loadLocal 0
  push 1
  add
  storeLocal 0
  jump 3
  label 4
- line 1018
+ line 1027
  push 0
  ret 1
  label 1
  label 2
- line 1019
+ line 1028
  push 0
  ret 1
 end
-function gc-compact-inner! 1 1021 1065
+function gc-compact-inner! 1 1030 1074
 params tenure
 locals o run cum live rs re k nx y n i k2 nx2 k3 nx3 d i2 n2
  alloc 18
- line 1024
+ line 1033
  call by-settle! 0
  pop
- line 1025
+ line 1034
  pushGlobal ctx-touched
  push 0
  store
- line 1026
+ line 1035
  pushGlobal gc-pt-compact
  call instr-count 0
  store
- line 1027
+ line 1036
  pushGlobal gc-t0
  push 0
  push 3
@@ -148175,115 +148263,115 @@ locals o run cum live rs re k nx y n i k2 nx2 k3 nx3 d i2 n2
  push 74
  sys
  store
- line 1028
+ line 1037
  call gc-finish-cycle! 0
  pop
- line 1029
+ line 1038
  call perm-off! 0
  pop
- line 1030
+ line 1039
  loadLocal -1
  call gc-minor-inner! 1
  pop
- line 1031
+ line 1040
  call gc-mark-all! 0
  pop
- line 1032
+ line 1041
  call weak-old! 0
  pop
- line 1033
+ line 1042
  call rs-keep-marked! 0
  pop
- line 1034
+ line 1043
  pushGlobal cg-gaps
  load
  push 0
  eq
  jf 1
- line 1034
+ line 1043
  pushGlobal cg-gaps
  call vec-new 0
  store
  label 1
  label 2
- line 1035
+ line 1044
  pushGlobal cg-gaps
  load
  push 8
  add
  push 0
  store
- line 1036
+ line 1045
  pushGlobal sth-base
  load
  storeLocal 0
- line 1037
+ line 1046
  push 0
  storeLocal 1
- line 1038
+ line 1047
  push 0
  storeLocal 2
- line 1039
+ line 1048
  push 0
  storeLocal 3
- line 1040
+ line 1049
  pushGlobal ol-free
  load
  storeLocal 4
- line 1041
+ line 1050
  pushGlobal ol-limit
  load
  storeLocal 5
- line 1042
+ line 1051
  label 3
  loadLocal 0
  pushGlobal sth-end
  load
  lt
  jf 4
- line 1042
+ line 1051
  loadLocal 0
  loadLocal 4
  loadLocal 5
  call hp-kind 3
  storeLocal 6
- line 1042
+ line 1051
  pushGlobal hp-next
  load
  storeLocal 7
- line 1042
+ line 1051
  loadLocal 6
  push 1
  eq
  jf 5
- line 1042
+ line 1051
  loadLocal 1
  jf 7
- line 1042
+ line 1051
  loadLocal 2
  loadLocal 0
  loadLocal 1
  sub
  add
  storeLocal 2
- line 1042
+ line 1051
  pushGlobal cg-gaps
  load
  loadLocal 0
  call vec-push! 2
  pop
- line 1042
+ line 1051
  pushGlobal cg-gaps
  load
  loadLocal 2
  call vec-push! 2
  pop
- line 1042
+ line 1051
  push 0
  storeLocal 1
  label 7
  label 8
- line 1042
+ line 1051
  loadLocal 3
  loadLocal 7
  loadLocal 0
@@ -148292,71 +148380,71 @@ locals o run cum live rs re k nx y n i k2 nx2 k3 nx3 d i2 n2
  storeLocal 3
  jump 6
  label 5
- line 1042
+ line 1051
  loadLocal 1
  push 0
  eq
  jf 9
- line 1042
+ line 1051
  loadLocal 0
  storeLocal 1
  label 9
  label 10
  label 6
- line 1042
+ line 1051
  loadLocal 7
  storeLocal 0
  jump 3
  label 4
- line 1043
+ line 1052
  pushFn cg-new
  call gc-map-roots! 1
  pop
- line 1044
+ line 1053
  call weak-reloc! 0
  pop
- line 1045
+ line 1054
  call surv-first 0
  storeLocal 8
- line 1046
+ line 1055
  label 11
  loadLocal 8
  jf 12
- line 1046
+ line 1055
  loadLocal 8
  call cg-reloc-fields! 1
  pop
- line 1046
+ line 1055
  loadLocal 8
  call heap-next 1
  storeLocal 9
- line 1046
+ line 1055
  loadLocal 9
  pushGlobal surv-free
  load
  lt
  jf 13
- line 1046
+ line 1055
  loadLocal 9
  jump 14
  label 13
- line 1046
+ line 1055
  push 0
  label 14
  storeLocal 8
  jump 11
  label 12
- line 1047
+ line 1056
  push 0
  storeLocal 10
- line 1048
+ line 1057
  label 15
  loadLocal 10
  pushGlobal rs-len
  load
  lt
  jf 16
- line 1048
+ line 1057
  pushGlobal rs-data
  load
  push 8
@@ -148372,81 +148460,81 @@ locals o run cum live rs re k nx y n i k2 nx2 k3 nx3 d i2 n2
  load
  call cg-new 1
  store
- line 1048
+ line 1057
  loadLocal 10
  push 1
  add
  storeLocal 10
  jump 15
  label 16
- line 1049
+ line 1058
  pushGlobal sth-base
  load
  storeLocal 0
- line 1050
+ line 1059
  label 17
  loadLocal 0
  pushGlobal sth-end
  load
  lt
  jf 18
- line 1050
+ line 1059
  loadLocal 0
  loadLocal 4
  loadLocal 5
  call hp-kind 3
  storeLocal 11
- line 1050
+ line 1059
  pushGlobal hp-next
  load
  storeLocal 12
- line 1050
+ line 1059
  loadLocal 11
  push 1
  eq
  jf 19
- line 1050
+ line 1059
  loadLocal 0
  call cg-reloc-fields! 1
  pop
  label 19
  label 20
- line 1050
+ line 1059
  loadLocal 12
  storeLocal 0
  jump 17
  label 18
- line 1051
+ line 1060
  pushGlobal sth-base
  load
  storeLocal 0
- line 1052
+ line 1061
  label 21
  loadLocal 0
  pushGlobal sth-end
  load
  lt
  jf 22
- line 1052
+ line 1061
  loadLocal 0
  loadLocal 4
  loadLocal 5
  call hp-kind 3
  storeLocal 13
- line 1052
+ line 1061
  pushGlobal hp-next
  load
  storeLocal 14
- line 1052
+ line 1061
  loadLocal 13
  push 1
  eq
  jf 23
- line 1052
+ line 1061
  loadLocal 0
  call cg-new 1
  storeLocal 15
- line 1052
+ line 1061
  loadLocal 0
  push 16
  add
@@ -148457,12 +148545,12 @@ locals o run cum live rs re k nx y n i k2 nx2 k3 nx3 d i2 n2
  push 16
  xor
  store
- line 1052
+ line 1061
  loadLocal 15
  loadLocal 0
  neq
  jf 25
- line 1052
+ line 1061
  loadLocal 15
  loadLocal 0
  loadLocal 14
@@ -148473,72 +148561,72 @@ locals o run cum live rs re k nx y n i k2 nx2 k3 nx3 d i2 n2
  label 26
  label 23
  label 24
- line 1052
+ line 1061
  loadLocal 14
  storeLocal 0
  jump 21
  label 22
- line 1053
+ line 1062
  call fl-clear! 0
  pop
- line 1054
+ line 1063
  pushGlobal ol-free
  pushGlobal sth-base
  load
  loadLocal 3
  add
  store
- line 1055
+ line 1064
  pushGlobal ol-limit
  pushGlobal sth-end
  load
  store
- line 1056
+ line 1065
  call rs-clear-bits! 0
  pop
- line 1057
+ line 1066
  call ctx-old-rebuild! 0
  pop
- line 1058
+ line 1067
  pushGlobal rs-overflow
  load
  jf 27
- line 1058
+ line 1067
  loadLocal -1
  jf 29
- line 1058
+ line 1067
  pushGlobal rs-len
  push 0
  store
- line 1058
+ line 1067
  pushGlobal rs-overflow
  push 0
  store
- line 1058
+ line 1067
  call rs-remember-contexts! 0
  pop
  label 29
  label 30
  jump 28
  label 27
- line 1058
+ line 1067
  push 0
  storeLocal 16
- line 1058
+ line 1067
  pushGlobal rs-len
  load
  storeLocal 17
- line 1058
+ line 1067
  pushGlobal rs-len
  push 0
  store
- line 1058
+ line 1067
  label 31
  loadLocal 16
  loadLocal 17
  lt
  jf 32
- line 1058
+ line 1067
  pushGlobal rs-data
  load
  push 8
@@ -148548,7 +148636,7 @@ locals o run cum live rs re k nx y n i k2 nx2 k3 nx3 d i2 n2
  load
  call remember! 1
  pop
- line 1058
+ line 1067
  loadLocal 16
  push 1
  add
@@ -148556,221 +148644,221 @@ locals o run cum live rs re k nx y n i k2 nx2 k3 nx3 d i2 n2
  jump 31
  label 32
  label 28
- line 1059
+ line 1068
  pushGlobal gc-count
  pushGlobal gc-count
  load
  push 1
  add
  store
- line 1060
+ line 1069
  pushGlobal gc-compactions
  pushGlobal gc-compactions
  load
  push 1
  add
  store
- line 1061
+ line 1070
  loadLocal 3
  call gc-note-time! 1
  pop
- line 1062
+ line 1071
  call gc-after! 0
  pop
- line 1063
+ line 1072
  push 5
  pushGlobal gc-pt-compact
  load
  call gc-pause! 2
  pop
- line 1064
+ line 1073
  pushGlobal gc-count
  load
  ret 1
 end
-function roots-map! 1 1066 1134
+function roots-map! 1 1075 1143
 params f
 locals
- line 1068
- pushGlobal st-nil
- pushGlobal st-nil
- load
- loadLocal -1
- callIndirect 1
- store
- line 1069
- pushGlobal st-true
- pushGlobal st-true
- load
- loadLocal -1
- callIndirect 1
- store
- line 1070
- pushGlobal st-false
- pushGlobal st-false
- load
- loadLocal -1
- callIndirect 1
- store
- line 1071
- pushGlobal cls-object
- pushGlobal cls-object
- load
- loadLocal -1
- callIndirect 1
- store
- line 1072
- pushGlobal cls-class
- pushGlobal cls-class
- load
- loadLocal -1
- callIndirect 1
- store
- line 1073
- pushGlobal cls-metaclass
- pushGlobal cls-metaclass
- load
- loadLocal -1
- callIndirect 1
- store
- line 1074
- pushGlobal cls-undefined
- pushGlobal cls-undefined
- load
- loadLocal -1
- callIndirect 1
- store
- line 1075
- pushGlobal cls-boolean
- pushGlobal cls-boolean
- load
- loadLocal -1
- callIndirect 1
- store
- line 1076
- pushGlobal cls-true
- pushGlobal cls-true
- load
- loadLocal -1
- callIndirect 1
- store
  line 1077
- pushGlobal cls-false
- pushGlobal cls-false
+ pushGlobal st-nil
+ pushGlobal st-nil
  load
  loadLocal -1
  callIndirect 1
  store
  line 1078
- pushGlobal cls-smallint
- pushGlobal cls-smallint
+ pushGlobal st-true
+ pushGlobal st-true
  load
  loadLocal -1
  callIndirect 1
  store
  line 1079
- pushGlobal cls-float
- pushGlobal cls-float
+ pushGlobal st-false
+ pushGlobal st-false
  load
  loadLocal -1
  callIndirect 1
  store
  line 1080
- pushGlobal cls-smallfloat
- pushGlobal cls-smallfloat
+ pushGlobal cls-object
+ pushGlobal cls-object
  load
  loadLocal -1
  callIndirect 1
  store
  line 1081
- pushGlobal cls-boxedfloat
- pushGlobal cls-boxedfloat
+ pushGlobal cls-class
+ pushGlobal cls-class
  load
  loadLocal -1
  callIndirect 1
  store
  line 1082
- pushGlobal cls-lpi
- pushGlobal cls-lpi
+ pushGlobal cls-metaclass
+ pushGlobal cls-metaclass
  load
  loadLocal -1
  callIndirect 1
  store
  line 1083
- pushGlobal cls-lni
- pushGlobal cls-lni
+ pushGlobal cls-undefined
+ pushGlobal cls-undefined
  load
  loadLocal -1
  callIndirect 1
  store
  line 1084
- pushGlobal cls-array
- pushGlobal cls-array
+ pushGlobal cls-boolean
+ pushGlobal cls-boolean
  load
  loadLocal -1
  callIndirect 1
  store
  line 1085
- pushGlobal cls-string
- pushGlobal cls-string
+ pushGlobal cls-true
+ pushGlobal cls-true
  load
  loadLocal -1
  callIndirect 1
  store
  line 1086
- pushGlobal cls-symbol
- pushGlobal cls-symbol
+ pushGlobal cls-false
+ pushGlobal cls-false
  load
  loadLocal -1
  callIndirect 1
  store
  line 1087
- pushGlobal cls-bytearray
- pushGlobal cls-bytearray
+ pushGlobal cls-smallint
+ pushGlobal cls-smallint
  load
  loadLocal -1
  callIndirect 1
  store
  line 1088
- pushGlobal cls-method
- pushGlobal cls-method
+ pushGlobal cls-float
+ pushGlobal cls-float
  load
  loadLocal -1
  callIndirect 1
  store
  line 1089
- pushGlobal cls-context
- pushGlobal cls-context
+ pushGlobal cls-smallfloat
+ pushGlobal cls-smallfloat
  load
  loadLocal -1
  callIndirect 1
  store
  line 1090
- pushGlobal cls-block
- pushGlobal cls-block
+ pushGlobal cls-boxedfloat
+ pushGlobal cls-boxedfloat
  load
  loadLocal -1
  callIndirect 1
  store
  line 1091
- pushGlobal cls-assoc
- pushGlobal cls-assoc
+ pushGlobal cls-lpi
+ pushGlobal cls-lpi
  load
  loadLocal -1
  callIndirect 1
  store
  line 1092
+ pushGlobal cls-lni
+ pushGlobal cls-lni
+ load
+ loadLocal -1
+ callIndirect 1
+ store
+ line 1093
+ pushGlobal cls-array
+ pushGlobal cls-array
+ load
+ loadLocal -1
+ callIndirect 1
+ store
+ line 1094
+ pushGlobal cls-string
+ pushGlobal cls-string
+ load
+ loadLocal -1
+ callIndirect 1
+ store
+ line 1095
+ pushGlobal cls-symbol
+ pushGlobal cls-symbol
+ load
+ loadLocal -1
+ callIndirect 1
+ store
+ line 1096
+ pushGlobal cls-bytearray
+ pushGlobal cls-bytearray
+ load
+ loadLocal -1
+ callIndirect 1
+ store
+ line 1097
+ pushGlobal cls-method
+ pushGlobal cls-method
+ load
+ loadLocal -1
+ callIndirect 1
+ store
+ line 1098
+ pushGlobal cls-context
+ pushGlobal cls-context
+ load
+ loadLocal -1
+ callIndirect 1
+ store
+ line 1099
+ pushGlobal cls-block
+ pushGlobal cls-block
+ load
+ loadLocal -1
+ callIndirect 1
+ store
+ line 1100
+ pushGlobal cls-assoc
+ pushGlobal cls-assoc
+ load
+ loadLocal -1
+ callIndirect 1
+ store
+ line 1101
  pushGlobal cls-character
  pushGlobal cls-character
  load
  loadLocal -1
  callIndirect 1
  store
- line 1093
+ line 1102
  pushGlobal cls-process
  load
  jf 1
- line 1093
+ line 1102
  pushGlobal cls-process
  pushGlobal cls-process
  load
@@ -148779,11 +148867,11 @@ locals
  store
  label 1
  label 2
- line 1094
+ line 1103
  pushGlobal cls-smirror
  load
  jf 3
- line 1094
+ line 1103
  pushGlobal cls-smirror
  pushGlobal cls-smirror
  load
@@ -148792,11 +148880,11 @@ locals
  store
  label 3
  label 4
- line 1095
+ line 1104
  pushGlobal cls-vatsyms
  load
  jf 5
- line 1095
+ line 1104
  pushGlobal cls-vatsyms
  pushGlobal cls-vatsyms
  load
@@ -148805,11 +148893,11 @@ locals
  store
  label 5
  label 6
- line 1096
+ line 1105
  pushGlobal cls-vat
  load
  jf 7
- line 1096
+ line 1105
  pushGlobal cls-vat
  pushGlobal cls-vat
  load
@@ -148818,11 +148906,11 @@ locals
  store
  label 7
  label 8
- line 1097
+ line 1106
  pushGlobal st-smirror
  load
  jf 9
- line 1097
+ line 1106
  pushGlobal st-smirror
  pushGlobal st-smirror
  load
@@ -148831,11 +148919,11 @@ locals
  store
  label 9
  label 10
- line 1098
+ line 1107
  pushGlobal cls-capa
  load
  jf 11
- line 1098
+ line 1107
  pushGlobal cls-capa
  pushGlobal cls-capa
  load
@@ -148844,11 +148932,11 @@ locals
  store
  label 11
  label 12
- line 1099
+ line 1108
  pushGlobal cls-pcell
  load
  jf 13
- line 1099
+ line 1108
  pushGlobal cls-pcell
  pushGlobal cls-pcell
  load
@@ -148857,11 +148945,11 @@ locals
  store
  label 13
  label 14
- line 1100
+ line 1109
  pushGlobal st-capa
  load
  jf 15
- line 1100
+ line 1109
  pushGlobal st-capa
  pushGlobal st-capa
  load
@@ -148870,25 +148958,25 @@ locals
  store
  label 15
  label 16
- line 1101
+ line 1110
  pushGlobal st-chartab
  pushGlobal st-chartab
  load
  loadLocal -1
  callIndirect 1
  store
- line 1102
+ line 1111
  pushGlobal st-globals
  pushGlobal st-globals
  load
  loadLocal -1
  callIndirect 1
  store
- line 1103
+ line 1112
  pushGlobal ip-ctx
  load
  jf 17
- line 1103
+ line 1112
  pushGlobal ip-ctx
  pushGlobal ip-ctx
  load
@@ -148897,11 +148985,11 @@ locals
  store
  label 17
  label 18
- line 1104
+ line 1113
  pushGlobal prim-method
  load
  jf 19
- line 1104
+ line 1113
  pushGlobal prim-method
  pushGlobal prim-method
  load
@@ -148910,11 +148998,11 @@ locals
  store
  label 19
  label 20
- line 1105
+ line 1114
  pushGlobal st-result
  load
  jf 21
- line 1105
+ line 1114
  pushGlobal st-result
  pushGlobal st-result
  load
@@ -148923,11 +149011,11 @@ locals
  store
  label 21
  label 22
- line 1106
+ line 1115
  pushGlobal st-procs
  load
  jf 23
- line 1106
+ line 1115
  pushGlobal st-procs
  pushGlobal st-procs
  load
@@ -148936,11 +149024,11 @@ locals
  store
  label 23
  label 24
- line 1107
+ line 1116
  pushGlobal st-ready
  load
  jf 25
- line 1107
+ line 1116
  pushGlobal st-ready
  pushGlobal st-ready
  load
@@ -148949,11 +149037,11 @@ locals
  store
  label 25
  label 26
- line 1108
+ line 1117
  pushGlobal weak-sem
  load
  jf 27
- line 1108
+ line 1117
  pushGlobal weak-sem
  pushGlobal weak-sem
  load
@@ -148962,11 +149050,11 @@ locals
  store
  label 27
  label 28
- line 1109
+ line 1118
  pushGlobal low-space-sem
  load
  jf 29
- line 1109
+ line 1118
  pushGlobal low-space-sem
  pushGlobal low-space-sem
  load
@@ -148975,11 +149063,11 @@ locals
  store
  label 29
  label 30
- line 1110
+ line 1119
  pushGlobal step-proc
  load
  jf 31
- line 1110
+ line 1119
  pushGlobal step-proc
  pushGlobal step-proc
  load
@@ -148988,11 +149076,11 @@ locals
  store
  label 31
  label 32
- line 1111
+ line 1120
  pushGlobal step-ctx
  load
  jf 33
- line 1111
+ line 1120
  pushGlobal step-ctx
  pushGlobal step-ctx
  load
@@ -149001,11 +149089,11 @@ locals
  store
  label 33
  label 34
- line 1112
+ line 1121
  pushGlobal step-home
  load
  jf 35
- line 1112
+ line 1121
  pushGlobal step-home
  pushGlobal step-home
  load
@@ -149014,11 +149102,11 @@ locals
  store
  label 35
  label 36
- line 1113
+ line 1122
  pushGlobal step-target
  load
  jf 37
- line 1113
+ line 1122
  pushGlobal step-target
  pushGlobal step-target
  load
@@ -149027,11 +149115,11 @@ locals
  store
  label 37
  label 38
- line 1114
+ line 1123
  pushGlobal step-last
  load
  jf 39
- line 1114
+ line 1123
  pushGlobal step-last
  pushGlobal step-last
  load
@@ -149040,11 +149128,11 @@ locals
  store
  label 39
  label 40
- line 1115
+ line 1124
  pushGlobal step-block
  load
  jf 41
- line 1115
+ line 1124
  pushGlobal step-block
  pushGlobal step-block
  load
@@ -149053,11 +149141,11 @@ locals
  store
  label 41
  label 42
- line 1116
+ line 1125
  pushGlobal step-stop-ctx
  load
  jf 43
- line 1116
+ line 1125
  pushGlobal step-stop-ctx
  pushGlobal step-stop-ctx
  load
@@ -149066,11 +149154,11 @@ locals
  store
  label 43
  label 44
- line 1117
+ line 1126
  pushGlobal ip-proc
  load
  jf 45
- line 1117
+ line 1126
  pushGlobal ip-proc
  pushGlobal ip-proc
  load
@@ -149079,11 +149167,11 @@ locals
  store
  label 45
  label 46
- line 1118
+ line 1127
  pushGlobal st-irq-rcv
  load
  jf 47
- line 1118
+ line 1127
  pushGlobal st-irq-rcv
  pushGlobal st-irq-rcv
  load
@@ -149092,11 +149180,11 @@ locals
  store
  label 47
  label 48
- line 1119
+ line 1128
  pushGlobal st-irq-method
  load
  jf 49
- line 1119
+ line 1128
  pushGlobal st-irq-method
  pushGlobal st-irq-method
  load
@@ -149105,11 +149193,11 @@ locals
  store
  label 49
  label 50
- line 1120
+ line 1129
  pushGlobal st-idle-proc
  load
  jf 51
- line 1120
+ line 1129
  pushGlobal st-idle-proc
  pushGlobal st-idle-proc
  load
@@ -149118,11 +149206,11 @@ locals
  store
  label 51
  label 52
- line 1121
+ line 1130
  pushGlobal st-inject-method
  load
  jf 53
- line 1121
+ line 1130
  pushGlobal st-inject-method
  pushGlobal st-inject-method
  load
@@ -149131,11 +149219,11 @@ locals
  store
  label 53
  label 54
- line 1122
+ line 1131
  pushGlobal st-input-sem
  load
  jf 55
- line 1122
+ line 1131
  pushGlobal st-input-sem
  pushGlobal st-input-sem
  load
@@ -149144,11 +149232,11 @@ locals
  store
  label 55
  label 56
- line 1123
+ line 1132
  pushGlobal st-sys-early
  load
  jf 57
- line 1123
+ line 1132
  pushGlobal st-sys-early
  pushGlobal st-sys-early
  load
@@ -149157,11 +149245,11 @@ locals
  store
  label 57
  label 58
- line 1124
+ line 1133
  pushGlobal st-dirty
  load
  jf 59
- line 1124
+ line 1133
  pushGlobal st-dirty
  pushGlobal st-dirty
  load
@@ -149170,11 +149258,11 @@ locals
  store
  label 59
  label 60
- line 1125
+ line 1134
  pushGlobal prof-objs
  load
  jf 61
- line 1125
+ line 1134
  pushGlobal prof-objs
  pushGlobal prof-objs
  load
@@ -149183,11 +149271,11 @@ locals
  store
  label 61
  label 62
- line 1126
+ line 1135
  pushGlobal stjit-profiles
  load
  jf 63
- line 1126
+ line 1135
  pushGlobal stjit-profiles
  pushGlobal stjit-profiles
  load
@@ -149196,11 +149284,11 @@ locals
  store
  label 63
  label 64
- line 1127
+ line 1136
  pushGlobal opt-entries
  load
  jf 65
- line 1127
+ line 1136
  pushGlobal opt-entries
  pushGlobal opt-entries
  load
@@ -149209,11 +149297,11 @@ locals
  store
  label 65
  label 66
- line 1128
+ line 1137
  pushGlobal opt-queue
  load
  jf 67
- line 1128
+ line 1137
  pushGlobal opt-queue
  pushGlobal opt-queue
  load
@@ -149222,11 +149310,11 @@ locals
  store
  label 67
  label 68
- line 1129
+ line 1138
  pushGlobal opt-sem
  load
  jf 69
- line 1129
+ line 1138
  pushGlobal opt-sem
  pushGlobal opt-sem
  load
@@ -149235,11 +149323,11 @@ locals
  store
  label 69
  label 70
- line 1130
+ line 1139
  pushGlobal opt-map-class
  load
  jf 71
- line 1130
+ line 1139
  pushGlobal opt-map-class
  pushGlobal opt-map-class
  load
@@ -149248,11 +149336,11 @@ locals
  store
  label 71
  label 72
- line 1131
+ line 1140
  pushGlobal cls-proxy
  load
  jf 73
- line 1131
+ line 1140
  pushGlobal cls-proxy
  pushGlobal cls-proxy
  load
@@ -149261,42 +149349,42 @@ locals
  store
  label 73
  label 74
- line 1132
+ line 1141
  pushGlobal proxy-sels
  load
  jf 75
- line 1132
+ line 1141
  pushGlobal proxy-sels
  pushGlobal proxy-sels
  load
  loadLocal -1
  callIndirect 1
  store
- line 1132
+ line 1141
  push 0
  ret 1
  label 75
  label 76
- line 1133
+ line 1142
  push 0
  ret 1
 end
-function gc-map-roots! 1 1135 1141
+function gc-map-roots! 1 1144 1150
 params f
 locals i
  alloc 1
- line 1138
+ line 1147
  loadLocal -1
  call gc-map-roots-but-symbols! 1
  pop
- line 1139
+ line 1148
  pushGlobal sym-table
  load
  jf 1
- line 1139
+ line 1148
  push 0
  storeLocal 0
- line 1139
+ line 1148
  label 3
  loadLocal 0
  pushGlobal sym-table
@@ -149306,7 +149394,7 @@ locals i
  load
  lt
  jf 4
- line 1139
+ line 1148
  pushGlobal sym-table
  load
  load
@@ -149316,7 +149404,7 @@ locals i
  add
  load
  jf 5
- line 1139
+ line 1148
  pushGlobal sym-table
  load
  push 8
@@ -149341,34 +149429,34 @@ locals i
  store
  label 5
  label 6
- line 1139
+ line 1148
  loadLocal 0
  push 1
  add
  storeLocal 0
  jump 3
  label 4
- line 1139
+ line 1148
  push 0
  ret 1
  label 1
  label 2
- line 1140
+ line 1149
  push 0
  ret 1
 end
-function gc-map-roots-but-symbols! 1 1142 1148
+function gc-map-roots-but-symbols! 1 1151 1157
 params f
 locals i
  alloc 1
- line 1145
+ line 1154
  loadLocal -1
  call roots-map! 1
  pop
- line 1146
+ line 1155
  push 0
  storeLocal 0
- line 1147
+ line 1156
  label 1
  loadLocal 0
  pushGlobal st-roots
@@ -149378,7 +149466,7 @@ locals i
  load
  lt
  jf 2
- line 1147
+ line 1156
  pushGlobal st-roots
  load
  loadLocal 0
@@ -149394,7 +149482,7 @@ locals i
  callIndirect 1
  call vec-set! 3
  pop
- line 1147
+ line 1156
  loadLocal 0
  push 1
  add
@@ -149404,11 +149492,11 @@ locals i
  push 0
  ret 1
 end
-function gc-note-time! 1 1149 1160
+function gc-note-time! 1 1158 1169
 params live
 locals d
  alloc 1
- line 1152
+ line 1161
  push 0
  push 3
  push 0
@@ -149419,52 +149507,52 @@ locals d
  load
  sub
  storeLocal 0
- line 1153
+ line 1162
  pushGlobal gc-time-last
  loadLocal 0
  store
- line 1154
+ line 1163
  pushGlobal gc-time-total
  pushGlobal gc-time-total
  load
  loadLocal 0
  add
  store
- line 1155
+ line 1164
  loadLocal 0
  pushGlobal gc-time-max
  load
  gt
  jf 1
- line 1155
+ line 1164
  pushGlobal gc-time-max
  loadLocal 0
  store
  label 1
  label 2
- line 1156
+ line 1165
  pushGlobal gc-bytes-total
  pushGlobal gc-bytes-total
  load
  loadLocal -1
  add
  store
- line 1157
+ line 1166
  pushGlobal gc-live-last
  loadLocal -1
  store
- line 1158
+ line 1167
  call weak-notify! 0
  pop
- line 1159
+ line 1168
  call low-space-notify! 0
  ret 1
 end
-function gc! 0 1161 1175
+function gc! 0 1170 1184
 params
 locals max:b:/a max:b:/b
  alloc 2
- line 1163
+ line 1172
  pushGlobal gc-t0
  push 0
  push 3
@@ -149473,31 +149561,31 @@ locals max:b:/a max:b:/b
  push 74
  sys
  store
- line 1164
+ line 1173
  pushGlobal gc-pt-full
  call instr-count 0
  store
- line 1165
+ line 1174
  call gc-finish-cycle! 0
  pop
- line 1166
+ line 1175
  push 2
  call gc-minor-inner! 1
  pop
- line 1167
+ line 1176
  call gc-start-cycle! 0
  pop
- line 1168
+ line 1177
  call gc-finish-cycle! 0
  pop
- line 1169
+ line 1178
  pushGlobal gc-count
  pushGlobal gc-count
  load
  push 1
  add
  store
- line 1170
+ line 1179
  pushGlobal sth-end
  load
  pushGlobal sth-base
@@ -149514,20 +149602,20 @@ locals max:b:/a max:b:/b
  sub
  call gc-note-time! 1
  pop
- line 1171
+ line 1180
  call gc-after! 0
  pop
- line 1172
+ line 1181
  pushGlobal gc-trigger
  pushGlobal gc-eager
  load
  jf 1
- line 1172
+ line 1181
  pushGlobal sth-end
  load
  jump 2
  label 1
- line 1172
+ line 1181
  pushGlobal gc-want
  load
  push 2
@@ -149561,29 +149649,30 @@ locals max:b:/a max:b:/b
  label 4
  label 2
  store
- line 1173
+ line 1182
  push 4
  pushGlobal gc-pt-full
  load
  call gc-pause! 2
  pop
- line 1174
+ line 1183
  pushGlobal gc-count
  load
  ret 1
 end
-function gc-after! 0 1176 1183
+function gc-after! 0 1185 1202
 params
-locals
- line 1178
+locals bc
+ alloc 1
+ line 1188
  call mc-flush! 0
  pop
- line 1179
+ line 1189
  pushGlobal gc-want
  pushGlobal gc-reserve
  load
  store
- line 1180
+ line 1190
  pushGlobal fl-total
  load
  pushGlobal ol-limit
@@ -149596,7 +149685,7 @@ locals
  load
  lt
  jf 1
- line 1180
+ line 1190
  pushGlobal gc-want
  pushGlobal fl-total
  load
@@ -149611,108 +149700,171 @@ locals
  store
  label 1
  label 2
- line 1181
+ line 1195
  pushGlobal ip-ctx
  load
  jf 3
- line 1181
+ line 1196
+ pushGlobal ip-code
+ load
+ pushGlobal stjit-trap
+ load
+ neq
+ jf 6
+ line 1196
+ pushGlobal ip-code
+ load
+ pushGlobal step-trap
+ load
+ neq
+ jf 8
+ line 1196
+ pushGlobal ip-code
+ load
+ pushGlobal opt-dead-trap
+ load
+ neq
+ jump 7
+ label 8
+ push 0
+ label 7
+ jump 5
+ label 6
+ push 0
+ label 5
+ storeLocal 0
+ line 1197
  call ctx-cache! 0
+ pop
+ line 1198
+ loadLocal 0
+ jf 9
+ pushGlobal ip-code
+ load
+ pushGlobal stjit-trap
+ load
+ eq
+ jt 11
+ pushGlobal ip-code
+ load
+ pushGlobal step-trap
+ load
+ eq
+ jf 9
+ label 11
+ line 1199
+ pushGlobal ip-code
+ pushGlobal ip-ctx
+ load
+ push 48
+ add
+ load
+ push 56
+ add
+ load
+ push 24
+ add
+ store
+ label 9
+ label 10
+ line 1200
+ push 0
  ret 1
  label 3
  label 4
- line 1182
+ line 1201
  push 0
  ret 1
 end
-function gc-check-slow! 0 1184 1192
+function gc-check-slow! 0 1203 1211
 params
 locals t0
  alloc 1
- line 1187
+ line 1206
  call alloc-attribute! 0
  pop
- line 1188
+ line 1207
  call alloc-check! 0
  pop
- line 1189
+ line 1208
  call instr-count 0
  storeLocal 0
- line 1190
+ line 1209
  pushGlobal prof-on
  load
  jf 1
- line 1190
+ line 1209
  call prof-gc-check! 0
  pop
  jump 2
  label 1
- line 1190
+ line 1209
  call gc-check-slow-run! 0
  pop
  label 2
- line 1191
+ line 1210
  loadLocal 0
  call gc-work-note! 1
  ret 1
 end
-function gc-ensure-slow! 1 1193 1201
+function gc-ensure-slow! 1 1212 1220
 params bytes
 locals t0
  alloc 1
- line 1196
+ line 1215
  call alloc-attribute! 0
  pop
- line 1197
+ line 1216
  call alloc-check! 0
  pop
- line 1198
+ line 1217
  call instr-count 0
  storeLocal 0
- line 1199
+ line 1218
  pushGlobal prof-on
  load
  jf 1
- line 1199
+ line 1218
  loadLocal -1
  call prof-gc-ensure! 1
  pop
  jump 2
  label 1
- line 1199
+ line 1218
  loadLocal -1
  call gc-ensure-slow-run! 1
  pop
  label 2
- line 1200
+ line 1219
  loadLocal 0
  call gc-work-note! 1
  ret 1
 end
-function gc-work-note! 1 1202 1211
+function gc-work-note! 1 1221 1230
 params t0
 locals d w v x oopAtPut:i:v:/o oopAtPut:i:v:/i oopAtPut:i:v:/v stInt:/n oopAtPut:i:v:/p oopAtPut:i:v:/v stInt:/n oopAtPut:i:v:/p
  alloc 12
- line 1205
+ line 1224
  call low-space-notify! 0
  pop
- line 1206
+ line 1225
  push 0
  loadLocal -1
  call gc-pause! 2
  pop
- line 1207
+ line 1226
  call instr-count 0
  loadLocal -1
  sub
  storeLocal 0
- line 1208
+ line 1227
  pushGlobal gc-work-total
  pushGlobal gc-work-total
  load
  loadLocal 0
  add
  store
- line 1209
+ line 1228
  pushGlobal ip-proc
  load
  push 0
@@ -149729,7 +149881,7 @@ locals d w v x oopAtPut:i:v:/o oopAtPut:i:v:/i oopAtPut:i:v:/v stInt:/n oopAtPut
  load
  gt
  jf 1
- line 1209
+ line 1228
  pushGlobal ip-proc
  load
  pushGlobal proc-gcwork
@@ -149741,7 +149893,7 @@ locals d w v x oopAtPut:i:v:/o oopAtPut:i:v:/i oopAtPut:i:v:/v stInt:/n oopAtPut
  add
  load
  storeLocal 1
- line 1209
+ line 1228
  pushGlobal ip-proc
  load
  pushGlobal proc-vat
@@ -149753,7 +149905,7 @@ locals d w v x oopAtPut:i:v:/o oopAtPut:i:v:/i oopAtPut:i:v:/v stInt:/n oopAtPut
  add
  load
  storeLocal 2
- line 1209
+ line 1228
  pushGlobal ip-proc
  load
  storeLocal 4
@@ -149764,13 +149916,13 @@ locals d w v x oopAtPut:i:v:/o oopAtPut:i:v:/i oopAtPut:i:v:/v stInt:/n oopAtPut
  push 1
  and
  jf 3
- line 1209
+ line 1228
  loadLocal 1
  push 1
  shr
  jump 4
  label 3
- line 1209
+ line 1228
  push 0
  label 4
  loadLocal 0
@@ -149798,7 +149950,7 @@ locals d w v x oopAtPut:i:v:/o oopAtPut:i:v:/i oopAtPut:i:v:/v stInt:/n oopAtPut
  loadLocal 6
  call wb-at! 3
  pop
- line 1209
+ line 1228
  loadLocal 2
  push 3
  and
@@ -149827,24 +149979,24 @@ locals d w v x oopAtPut:i:v:/o oopAtPut:i:v:/i oopAtPut:i:v:/v stInt:/n oopAtPut
  push 12
  gt
  jf 5
- line 1209
+ line 1228
  loadLocal 2
  push 120
  add
  load
  storeLocal 3
- line 1209
+ line 1228
  loadLocal 3
  push 1
  and
  jf 7
- line 1209
+ line 1228
  loadLocal 3
  push 1
  shr
  jump 8
  label 7
- line 1209
+ line 1228
  push 0
  label 8
  loadLocal 0
@@ -149870,19 +150022,19 @@ locals d w v x oopAtPut:i:v:/o oopAtPut:i:v:/i oopAtPut:i:v:/v stInt:/n oopAtPut
  ret 1
  label 5
  label 6
- line 1209
+ line 1228
  push 0
  ret 1
  label 1
  label 2
- line 1210
+ line 1229
  push 0
  ret 1
 end
-function gc-check-slow-run! 0 1212 1216
+function gc-check-slow-run! 0 1231 1235
 params
 locals
- line 1214
+ line 1233
  pushGlobal gc-reserve-due
  load
  jf 1
@@ -149900,32 +150052,32 @@ locals
  sub
  lte
  jf 1
- line 1214
+ line 1233
  call gc-reserve-run! 0
  ret 1
  label 1
  label 2
- line 1215
+ line 1234
  call gc-check-slow-run-eden! 0
  ret 1
 end
-function gc-check-slow-run-eden! 0 1217 1224
+function gc-check-slow-run-eden! 0 1236 1243
 params
 locals
- line 1219
+ line 1238
  pushGlobal gc-reserve-due
  load
  jf 1
- line 1219
+ line 1238
  pushGlobal gc-reserve-due
  push 0
  store
- line 1219
+ line 1238
  call gc-set-mark! 0
  pop
  label 1
  label 2
- line 1220
+ line 1239
  pushGlobal fl-total
  load
  pushGlobal ol-limit
@@ -149944,7 +150096,7 @@ locals
  add
  lt
  jf 3
- line 1220
+ line 1239
  pushGlobal gc-want
  load
  pushGlobal nur-hi
@@ -149980,13 +150132,13 @@ locals
  add
  call heap-grow! 1
  jf 5
- line 1220
+ line 1239
  pushGlobal gc-phase
  load
  push 0
  neq
  jf 7
- line 1220
+ line 1239
  call gc-incremental-work! 0
  pop
  label 7
@@ -149995,7 +150147,7 @@ locals
  label 6
  label 3
  label 4
- line 1221
+ line 1240
  pushGlobal fl-total
  load
  pushGlobal ol-limit
@@ -150017,7 +150169,7 @@ locals
  call gc-fragmented? 0
  jf 9
  label 11
- line 1221
+ line 1240
  pushGlobal fl-total
  load
  pushGlobal ol-limit
@@ -150036,10 +150188,10 @@ locals
  add
  lt
  jf 12
- line 1221
+ line 1240
  call gc-finish-cycle! 0
  pop
- line 1221
+ line 1240
  pushGlobal fl-total
  load
  pushGlobal ol-limit
@@ -150058,48 +150210,48 @@ locals
  add
  lt
  jf 14
- line 1221
+ line 1240
  call gc! 0
  pop
  jump 15
  label 14
- line 1221
+ line 1240
  call gc-minor! 0
  pop
  label 15
  label 12
  label 13
- line 1221
+ line 1240
  call gc-fragmented? 0
  jf 16
- line 1221
+ line 1240
  push 0
  call gc-compact-inner! 1
  ret 1
  label 16
  label 17
- line 1221
+ line 1240
  push 0
  ret 1
  label 9
  label 10
- line 1222
+ line 1241
  call gc-minor! 0
  pop
- line 1223
+ line 1242
  call gc-incremental-work! 0
  ret 1
 end
-function gc-fragmented? 0 1225 1228
+function gc-fragmented? 0 1244 1247
 params
 locals
- line 1227
+ line 1246
  pushGlobal gc-phase
  load
  push 0
  eq
  jf 2
- line 1227
+ line 1246
  pushGlobal ol-limit
  load
  pushGlobal ol-free
@@ -150111,7 +150263,7 @@ locals
  add
  lt
  jf 4
- line 1227
+ line 1246
  pushGlobal fl-total
  load
  pushGlobal ol-limit
@@ -150130,7 +150282,7 @@ locals
  add
  gte
  jf 6
- line 1227
+ line 1246
  call fl-largest 0
  pushGlobal young-max
  load
@@ -150151,22 +150303,22 @@ locals
  label 1
  ret 1
 end
-function gc-ensure! 1 1229 1234
+function gc-ensure! 1 1248 1253
 params bytes
 locals
- line 1231
+ line 1250
  loadLocal -1
  pushGlobal young-max
  load
  gt
  jf 1
- line 1231
+ line 1250
  loadLocal -1
  call gc-reserve-check! 1
  pop
  label 1
  label 2
- line 1232
+ line 1251
  pushGlobal om-free
  load
  loadLocal -1
@@ -150189,27 +150341,27 @@ locals
  lt
  jf 3
  label 5
- line 1232
+ line 1251
  loadLocal -1
  call gc-ensure-slow! 1
  ret 1
  label 3
  label 4
- line 1233
+ line 1252
  push 0
  ret 1
 end
-function gc-reserve-check! 1 1235 1240
+function gc-reserve-check! 1 1254 1259
 params bytes
 locals
- line 1237
+ line 1256
  pushGlobal gc-reserve-spent
  pushGlobal gc-reserve-spent
  load
  loadLocal -1
  add
  store
- line 1238
+ line 1257
  pushGlobal gc-phase
  load
  push 0
@@ -150249,38 +150401,38 @@ locals
  mul
  lt
  jf 1
- line 1238
+ line 1257
  pushGlobal gc-reserve-due
  push 1
  store
- line 1238
+ line 1257
  pushGlobal om-mark
  push 0
  store
- line 1238
+ line 1257
  push 0
  ret 1
  label 1
  label 2
- line 1239
+ line 1258
  push 0
  ret 1
 end
-function gc-reserve-run! 0 1241 1248
+function gc-reserve-run! 0 1260 1267
 params
 locals
- line 1243
+ line 1262
  pushGlobal gc-reserve-due
  push 0
  store
- line 1244
+ line 1263
  pushGlobal gc-reserve-spent
  push 0
  store
- line 1245
+ line 1264
  call gc-set-mark! 0
  pop
- line 1246
+ line 1265
  pushGlobal gc-phase
  load
  push 0
@@ -150306,23 +150458,23 @@ locals
  mul
  lt
  jf 1
- line 1246
+ line 1265
  call gc-finish-cycle! 0
  ret 1
  label 1
  label 2
- line 1247
+ line 1266
  push 0
  ret 1
 end
-function gc-ensure-bounded! 1 1249 1260
+function gc-ensure-bounded! 1 1268 1279
 params bytes
 locals
- line 1251
+ line 1270
  pushGlobal gc-bounded
  push 1
  store
- line 1252
+ line 1271
  pushGlobal gc-ensure-ok
  loadLocal -1
  pushGlobal young-max
@@ -150351,29 +150503,29 @@ locals
  loadLocal -1
  lt
  jf 1
- line 1252
+ line 1271
  push 0
  jump 2
  label 1
- line 1252
+ line 1271
  push 1
  label 2
  store
- line 1253
+ line 1272
  pushGlobal gc-ensure-ok
  load
  jf 3
- line 1253
+ line 1272
  loadLocal -1
  call gc-ensure! 1
  pop
  label 3
  label 4
- line 1254
+ line 1273
  pushGlobal gc-bounded
  push 0
  store
- line 1255
+ line 1274
  pushGlobal gc-ensure-ok
  load
  jf 5
@@ -150390,17 +150542,17 @@ locals
  loadLocal -1
  lt
  jf 5
- line 1255
+ line 1274
  pushGlobal gc-ensure-ok
  push 0
  store
  label 5
  label 6
- line 1256
+ line 1275
  pushGlobal gc-ensure-ok
  load
  jf 7
- line 1256
+ line 1275
  pushGlobal gc-alloc-retries
  load
  jf 9
@@ -150421,47 +150573,47 @@ locals
  eq
  jf 9
  label 11
- line 1256
+ line 1275
  pushGlobal gc-alloc-retries
  push 0
  store
  label 9
  label 10
- line 1256
+ line 1275
  push 1
  ret 1
  label 7
  label 8
- line 1257
+ line 1276
  pushGlobal gc-ensure-ok
  push 1
  store
- line 1258
+ line 1277
  pushGlobal gc-alloc-failed
  push 1
  store
- line 1259
+ line 1278
  push 0
  ret 1
 end
-function gc-alloc-retry! 0 1261 1272
+function gc-alloc-retry! 0 1280 1291
 params
 locals f
  alloc 1
- line 1264
+ line 1283
  pushGlobal gc-alloc-failed
  load
  storeLocal 0
- line 1265
+ line 1284
  pushGlobal gc-alloc-failed
  push 0
  store
- line 1266
+ line 1285
  pushGlobal gc-alloc-seq
  pushGlobal ip-proc
  load
  jf 1
- line 1266
+ line 1285
  pushGlobal ip-proc
  load
  push 56
@@ -150471,11 +150623,11 @@ locals f
  shr
  jump 2
  label 1
- line 1266
+ line 1285
  push 0
  label 2
  store
- line 1267
+ line 1286
  loadLocal 0
  jf 3
  pushGlobal gc-alloc-retries
@@ -150491,30 +150643,30 @@ locals f
  call low-space-spare-take! 0
  jf 3
  label 5
- line 1267
+ line 1286
  pushGlobal gc-alloc-retries
  load
  push 2
  eq
  jf 6
- line 1267
+ line 1286
  call low-space-notify! 0
  pop
  label 6
  label 7
- line 1267
+ line 1286
  pushGlobal gc-alloc-retries
  pushGlobal gc-alloc-retries
  load
  push 1
  add
  store
- line 1267
+ line 1286
  push 1
  ret 1
  label 3
  label 4
- line 1268
+ line 1287
  loadLocal 0
  jf 8
  pushGlobal gc-alloc-retries
@@ -150522,36 +150674,36 @@ locals f
  push 4
  lt
  jf 8
- line 1268
+ line 1287
  pushGlobal gc-alloc-retries
  push 4
  store
- line 1268
+ line 1287
  push 2
  ret 1
  label 8
  label 9
- line 1269
+ line 1288
  pushGlobal gc-alloc-retries
  push 0
  store
- line 1270
+ line 1289
  loadLocal 0
  jf 10
- line 1270
+ line 1289
  push -1
  ret 1
  label 10
  label 11
- line 1271
+ line 1290
  push 0
  ret 1
 end
-function gc-promote-room! 0 1273 1280
+function gc-promote-room! 0 1292 1299
 params
 locals need
  alloc 1
- line 1276
+ line 1295
  pushGlobal gc-want
  load
  pushGlobal nur-hi
@@ -150561,7 +150713,7 @@ locals need
  sub
  add
  storeLocal 0
- line 1277
+ line 1296
  pushGlobal fl-total
  load
  pushGlobal ol-limit
@@ -150573,7 +150725,7 @@ locals need
  loadLocal 0
  lt
  jf 1
- line 1277
+ line 1296
  loadLocal 0
  pushGlobal fl-total
  load
@@ -150588,10 +150740,10 @@ locals need
  pop
  label 1
  label 2
- line 1278
+ line 1297
  call gc-fragmented? 0
  jf 3
- line 1278
+ line 1297
  pushGlobal young-max
  load
  push 24
@@ -150600,7 +150752,7 @@ locals need
  pop
  label 3
  label 4
- line 1279
+ line 1298
  pushGlobal fl-total
  load
  pushGlobal ol-limit
@@ -150616,7 +150768,7 @@ locals need
  sub
  gte
  jf 6
- line 1279
+ line 1298
  call gc-fragmented? 0
  not
  jump 5
@@ -150625,19 +150777,19 @@ locals need
  label 5
  ret 1
 end
-function gc-big-room! 1 1281 1292
+function gc-big-room! 1 1300 1311
 params bytes
 locals max:b:/a max:b:/b
  alloc 2
- line 1286
+ line 1305
  call gc-promote-room! 0
  jt 1
- line 1286
+ line 1305
  push 0
  ret 1
  label 1
  label 2
- line 1287
+ line 1306
  pushGlobal by-n
  load
  jf 3
@@ -150689,10 +150841,10 @@ locals max:b:/a max:b:/b
  add
  gte
  jf 3
- line 1287
+ line 1306
  call gc-minor! 0
  pop
- line 1287
+ line 1306
  pushGlobal ol-limit
  load
  pushGlobal ol-free
@@ -150705,29 +150857,29 @@ locals max:b:/a max:b:/b
  call old-refill! 1
  jf 7
  label 9
- line 1287
+ line 1306
  push 1
  ret 1
  label 7
  label 8
  label 3
  label 4
- line 1288
+ line 1307
  pushGlobal gc-phase
  load
  push 0
  eq
  jf 10
- line 1288
+ line 1307
  call gc-start-cycle! 0
  pop
  jump 11
  label 10
- line 1288
+ line 1307
  call gc-incremental-work! 0
  pop
  label 11
- line 1289
+ line 1308
  pushGlobal ol-limit
  load
  pushGlobal ol-free
@@ -150740,31 +150892,31 @@ locals max:b:/a max:b:/b
  call old-refill! 1
  jf 12
  label 14
- line 1289
+ line 1308
  push 1
  ret 1
  label 12
  label 13
- line 1290
+ line 1309
  loadLocal -1
  call heap-grow! 1
  jf 15
  loadLocal -1
  call old-refill! 1
  jf 15
- line 1290
+ line 1309
  push 1
  ret 1
  label 15
  label 16
- line 1291
+ line 1310
  push 0
  ret 1
 end
-function gc-ensure-slow-run! 1 1293 1298
+function gc-ensure-slow-run! 1 1312 1317
 params bytes
 locals
- line 1295
+ line 1314
  loadLocal -1
  pushGlobal eden-end
  load
@@ -150781,35 +150933,35 @@ locals
  load
  gt
  jf 1
- line 1295
+ line 1314
  call gc-promote-room! 0
  jf 3
- line 1295
+ line 1314
  call gc-minor! 0
  pop
- line 1295
+ line 1314
  call gc-incremental-work! 0
  pop
  jump 4
  label 3
- line 1295
+ line 1314
  pushGlobal gc-bounded
  load
  jf 5
- line 1295
+ line 1314
  pushGlobal gc-ensure-ok
  push 0
  store
  jump 6
  label 5
- line 1295
+ line 1314
  call gc-check-slow! 0
  pop
  label 6
  label 4
  label 1
  label 2
- line 1296
+ line 1315
  pushGlobal gc-ensure-ok
  load
  jf 7
@@ -150836,23 +150988,23 @@ locals
  push 0
  eq
  jf 7
- line 1296
+ line 1315
  pushGlobal gc-bounded
  load
  jf 9
- line 1296
+ line 1315
  pushGlobal gc-ensure-ok
  push 0
  store
- line 1296
+ line 1315
  push 0
  ret 1
  label 9
  label 10
- line 1296
+ line 1315
  call gc! 0
  pop
- line 1296
+ line 1315
  loadLocal -1
  call old-refill! 1
  push 0
@@ -150869,11 +151021,11 @@ locals
  loadLocal -1
  gte
  jf 11
- line 1296
+ line 1315
  push 0
  call gc-compact-inner! 1
  pop
- line 1296
+ line 1315
  pushGlobal ol-limit
  load
  pushGlobal ol-free
@@ -150882,58 +151034,58 @@ locals
  loadLocal -1
  lt
  jf 13
- line 1296
+ line 1315
  loadLocal -1
  call old-refill! 1
  ret 1
  label 13
  label 14
- line 1296
+ line 1315
  push 0
  ret 1
  label 11
  label 12
- line 1296
+ line 1315
  push 0
  ret 1
  label 7
  label 8
- line 1297
+ line 1316
  push 0
  ret 1
 end
-function heap-verify 0 1299 1319
+function heap-verify 0 1318 1341
 params
 locals starts o bad free k kind i n v b
  alloc 10
- line 1302
+ line 1321
  call gc-finish-cycle! 0
  pop
- line 1303
+ line 1322
  push 0
  call hash-new 1
  storeLocal 0
- line 1304
+ line 1323
  pushGlobal sth-base
  load
  storeLocal 1
- line 1305
+ line 1324
  push 0
  storeLocal 2
- line 1306
+ line 1325
  push 0
  storeLocal 3
- line 1307
+ line 1326
  push 0
  storeLocal 4
- line 1308
+ line 1327
  label 1
  loadLocal 1
  pushGlobal sth-end
  load
  lt
  jf 2
- line 1308
+ line 1327
  loadLocal 1
  pushGlobal ol-free
  load
@@ -150941,7 +151093,7 @@ locals starts o bad free k kind i n v b
  load
  call hp-kind 3
  storeLocal 5
- line 1308
+ line 1327
  loadLocal 5
  push 0
  neq
@@ -150951,7 +151103,7 @@ locals starts o bad free k kind i n v b
  push 1
  neq
  jf 3
- line 1308
+ line 1327
  loadLocal 0
  loadLocal 1
  push 1
@@ -150959,7 +151111,7 @@ locals starts o bad free k kind i n v b
  pop
  label 3
  label 4
- line 1308
+ line 1327
  loadLocal 5
  push 0
  neq
@@ -150971,85 +151123,85 @@ locals starts o bad free k kind i n v b
  push 16
  and
  jf 5
- line 1308
+ line 1327
  push -3
  print
- line 1308
+ line 1327
  loadLocal 1
  print
- line 1308
+ line 1327
  loadLocal 2
  push 1
  add
  storeLocal 2
  label 5
  label 6
- line 1308
+ line 1327
  pushGlobal hp-next
  load
  storeLocal 1
  jump 1
  label 2
- line 1309
+ line 1328
  loadLocal 1
  pushGlobal sth-end
  load
  neq
  jf 7
- line 1309
+ line 1328
  push -2
  print
- line 1309
+ line 1328
  loadLocal 1
  pushGlobal sth-end
  load
  sub
  print
- line 1309
+ line 1328
  loadLocal 2
  push 1
  add
  storeLocal 2
  label 7
  label 8
- line 1310
+ line 1329
  pushGlobal sth-base
  load
  storeLocal 1
- line 1311
+ line 1330
  label 9
  loadLocal 1
  pushGlobal perm-hi
  load
  lt
  jf 10
- line 1311
+ line 1330
  loadLocal 1
  call perm-escapes? 1
  jf 11
- line 1311
+ line 1330
  push -4
  print
- line 1311
+ line 1330
  loadLocal 1
  print
- line 1311
+ line 1330
  loadLocal 2
  push 1
  add
  storeLocal 2
  label 11
  label 12
- line 1311
+ line 1330
  loadLocal 1
  call heap-next 1
  storeLocal 1
  jump 9
  label 10
- line 1312
+ line 1331
  call eden-first 0
  storeLocal 1
- line 1313
+ line 1332
  label 13
  loadLocal 1
  jf 14
@@ -151058,29 +151210,29 @@ locals starts o bad free k kind i n v b
  load
  gte
  jf 14
- line 1313
+ line 1332
  loadLocal 0
  loadLocal 1
  push 1
  call hash-put! 3
  pop
- line 1313
+ line 1332
  loadLocal 1
  call heap-after 1
  storeLocal 1
  jump 13
  label 14
- line 1314
+ line 1333
  call heap-first 0
  storeLocal 1
- line 1315
+ line 1334
  label 15
  loadLocal 1
  jf 16
- line 1315
+ line 1334
  push 0
  storeLocal 6
- line 1315
+ line 1334
  loadLocal 1
  push 16
  add
@@ -151090,7 +151242,7 @@ locals starts o bad free k kind i n v b
  push 0
  eq
  jf 17
- line 1315
+ line 1334
  loadLocal 1
  push 16
  add
@@ -151099,11 +151251,11 @@ locals starts o bad free k kind i n v b
  shr
  jump 18
  label 17
- line 1315
+ line 1334
  push 0
  label 18
  storeLocal 7
- line 1315
+ line 1334
  loadLocal 1
  load
  push 0
@@ -151121,30 +151273,30 @@ locals starts o bad free k kind i n v b
  load
  call hash-has 2
  jt 19
- line 1315
+ line 1334
  push -1
  print
- line 1315
+ line 1334
  loadLocal 1
  print
- line 1315
+ line 1334
  loadLocal 1
  load
  print
- line 1315
+ line 1334
  loadLocal 2
  push 1
  add
  storeLocal 2
  label 19
  label 20
- line 1315
+ line 1334
  label 21
  loadLocal 6
  loadLocal 7
  lt
  jf 22
- line 1315
+ line 1334
  loadLocal 1
  loadLocal 6
  push 3
@@ -151154,7 +151306,7 @@ locals starts o bad free k kind i n v b
  add
  load
  storeLocal 8
- line 1315
+ line 1334
  loadLocal 8
  push 3
  and
@@ -151164,23 +151316,23 @@ locals starts o bad free k kind i n v b
  loadLocal 8
  call hash-has 2
  jt 23
- line 1315
+ line 1334
  loadLocal 1
  print
- line 1315
+ line 1334
  loadLocal 6
  print
- line 1315
+ line 1334
  loadLocal 8
  print
- line 1315
+ line 1334
  loadLocal 2
  push 1
  add
  storeLocal 2
  jump 24
  label 23
- line 1315
+ line 1334
  pushGlobal fwd-live
  load
  jt 25
@@ -151207,16 +151359,16 @@ locals starts o bad free k kind i n v b
  push 0
  label 27
  jf 25
- line 1315
+ line 1334
  push -8
  print
- line 1315
+ line 1334
  loadLocal 1
  print
- line 1315
+ line 1334
  loadLocal 6
  print
- line 1315
+ line 1334
  loadLocal 2
  push 1
  add
@@ -151224,14 +151376,14 @@ locals starts o bad free k kind i n v b
  label 25
  label 26
  label 24
- line 1315
+ line 1334
  loadLocal 6
  push 1
  add
  storeLocal 6
  jump 21
  label 22
- line 1315
+ line 1334
  loadLocal 1
  pushGlobal nur-lo
  load
@@ -151258,20 +151410,20 @@ locals starts o bad free k kind i n v b
  loadLocal 1
  call remembered? 1
  jt 29
- line 1315
+ line 1334
  push -6
  print
- line 1315
+ line 1334
  loadLocal 1
  print
- line 1315
+ line 1334
  loadLocal 2
  push 1
  add
  storeLocal 2
  label 29
  label 30
- line 1315
+ line 1334
  loadLocal 1
  pushGlobal nur-lo
  load
@@ -151283,32 +151435,32 @@ locals starts o bad free k kind i n v b
  loadLocal 1
  call ct-missing? 1
  jf 32
- line 1315
+ line 1334
  push -7
  print
- line 1315
+ line 1334
  loadLocal 1
  print
- line 1315
+ line 1334
  loadLocal 2
  push 1
  add
  storeLocal 2
  label 32
  label 33
- line 1315
+ line 1334
  loadLocal 1
  call heap-after 1
  storeLocal 1
  jump 15
  label 16
- line 1316
+ line 1335
  label 34
  loadLocal 4
  push 40
  lt
  jf 35
- line 1316
+ line 1335
  pushGlobal fl-bins
  load
  push 8
@@ -151317,11 +151469,11 @@ locals starts o bad free k kind i n v b
  add
  load
  storeLocal 9
- line 1316
+ line 1335
  label 36
  loadLocal 9
  jf 37
- line 1316
+ line 1335
  loadLocal 9
  push 16
  add
@@ -151331,20 +151483,20 @@ locals starts o bad free k kind i n v b
  push 3
  neq
  jf 38
- line 1316
+ line 1335
  push -4
  print
- line 1316
+ line 1335
  loadLocal 9
  print
- line 1316
+ line 1335
  loadLocal 2
  push 1
  add
  storeLocal 2
  label 38
  label 39
- line 1316
+ line 1335
  loadLocal 3
  push 8
  push 3
@@ -151358,49 +151510,72 @@ locals starts o bad free k kind i n v b
  mul
  add
  storeLocal 3
- line 1316
+ line 1335
  loadLocal 9
  load
  storeLocal 9
  jump 36
  label 37
- line 1316
+ line 1335
  loadLocal 4
  push 1
  add
  storeLocal 4
  jump 34
  label 35
- line 1317
+ line 1336
  loadLocal 3
  pushGlobal fl-total
  load
  neq
  jf 40
- line 1317
+ line 1336
  push -5
  print
- line 1317
+ line 1336
  loadLocal 3
  pushGlobal fl-total
  load
  sub
  print
- line 1317
+ line 1336
  loadLocal 2
  push 1
  add
  storeLocal 2
  label 40
  label 41
- line 1318
+ line 1339
+ loadLocal 0
+ load
+ call free 1
+ pop
+ line 1339
+ loadLocal 0
+ push 8
+ add
+ load
+ call free 1
+ pop
+ line 1339
+ loadLocal 0
+ push 40
+ add
+ load
+ call free 1
+ pop
+ line 1339
+ loadLocal 0
+ call free 1
+ pop
+ line 1340
  loadLocal 2
  ret 1
 end
-function gc-verify-remembered! 0 1320 1325
+function gc-verify-remembered! 0 1342 1347
 params
 locals
- line 1322
+ line 1344
  push 0
  push 1
  push 0
@@ -151408,10 +151583,10 @@ locals
  push 89
  sys
  pop
- line 1323
+ line 1345
  call gc-verify-scan! 0
  pop
- line 1324
+ line 1346
  push 0
  push 0
  push 0
@@ -151420,27 +151595,27 @@ locals
  sys
  ret 1
 end
-function gc-verify-scan! 0 1326 1331
+function gc-verify-scan! 0 1348 1353
 params
 locals o bad i n isYoung:/v isYoung:/v
  alloc 6
- line 1329
+ line 1351
  pushGlobal rs-overflow
  load
  jt 1
- line 1329
+ line 1351
  pushGlobal sth-base
  load
  call old-skip 1
  storeLocal 0
- line 1329
+ line 1351
  push 0
  storeLocal 1
- line 1329
+ line 1351
  label 3
  loadLocal 0
  jf 4
- line 1329
+ line 1351
  pushGlobal gc-phase
  load
  push 2
@@ -151475,35 +151650,35 @@ locals o bad i n isYoung:/v isYoung:/v
  label 10
  label 9
  label 7
- line 1329
+ line 1351
  loadLocal 0
  call gc-has-young? 1
  jf 11
  loadLocal 0
  call remembered? 1
  jt 11
- line 1329
+ line 1351
  loadLocal 1
  push 1
  add
  storeLocal 1
- line 1329
+ line 1351
  pushStr 4743203a206261727269c3a87265206d616e7175616e74652c206f626a657420646520636c6173736520
  call st-puts 1
  pop
- line 1329
+ line 1351
  loadLocal 0
  load
  call gc-verify-name! 1
  pop
- line 1329
+ line 1351
  pushStr 203b206368616d7073206a65756e6573203a
  call st-puts 1
  pop
- line 1329
+ line 1351
  push 0
  storeLocal 2
- line 1329
+ line 1351
  loadLocal 0
  push 16
  add
@@ -151513,7 +151688,7 @@ locals o bad i n isYoung:/v isYoung:/v
  push 0
  eq
  jf 13
- line 1329
+ line 1351
  loadLocal 0
  push 16
  add
@@ -151522,11 +151697,11 @@ locals o bad i n isYoung:/v isYoung:/v
  shr
  jump 14
  label 13
- line 1329
+ line 1351
  push 0
  label 14
  storeLocal 3
- line 1329
+ line 1351
  loadLocal 0
  load
  storeLocal 4
@@ -151553,19 +151728,19 @@ locals o bad i n isYoung:/v isYoung:/v
  push 0
  label 17
  jf 15
- line 1329
+ line 1351
  pushStr 20636c61737365
  call st-puts 1
  pop
  label 15
  label 16
- line 1329
+ line 1351
  label 21
  loadLocal 2
  loadLocal 3
  lt
  jf 22
- line 1329
+ line 1351
  loadLocal 0
  loadLocal 2
  push 3
@@ -151598,54 +151773,54 @@ locals o bad i n isYoung:/v isYoung:/v
  push 0
  label 25
  jf 23
- line 1329
+ line 1351
  push 32
  call st-putc 1
  pop
- line 1329
+ line 1351
  loadLocal 2
  call gc-put-int! 1
  pop
  label 23
  label 24
- line 1329
+ line 1351
  loadLocal 2
  push 1
  add
  storeLocal 2
  jump 21
  label 22
- line 1329
+ line 1351
  push 10
  call st-putc 1
  pop
  label 11
  label 12
- line 1329
+ line 1351
  loadLocal 0
  call ct-missing? 1
  jf 29
- line 1329
+ line 1351
  loadLocal 1
  push 1
  add
  storeLocal 1
- line 1329
+ line 1351
  pushStr 4743203a206361727465206e6f6e206d61727175c3a9652c206f626a657420646520636c6173736520
  call st-puts 1
  pop
- line 1329
+ line 1351
  loadLocal 0
  load
  call gc-verify-name! 1
  pop
- line 1329
+ line 1351
  push 10
  call st-putc 1
  pop
  label 29
  label 30
- line 1329
+ line 1351
  loadLocal 0
  pushGlobal ip-ctx
  load
@@ -151660,22 +151835,22 @@ locals o bad i n isYoung:/v isYoung:/v
  loadLocal 0
  call remembered? 1
  jt 31
- line 1329
+ line 1351
  loadLocal 1
  push 1
  add
  storeLocal 1
- line 1329
+ line 1351
  pushStr 4743203a20636f6e7465787465206163746966206e6f6e206dc3a96d6f726973c3a9
  call st-puts 1
  pop
- line 1329
+ line 1351
  push 10
  call st-putc 1
  pop
  label 31
  label 32
- line 1329
+ line 1351
  loadLocal 0
  pushGlobal perm-hi
  load
@@ -151684,21 +151859,21 @@ locals o bad i n isYoung:/v isYoung:/v
  loadLocal 0
  call perm-escapes? 1
  jf 33
- line 1329
+ line 1351
  loadLocal 1
  push 1
  add
  storeLocal 1
- line 1329
+ line 1351
  pushStr 4743203a206f626a6574206475207365676d656e7420636f6d6d756e206e6f6e206e6f74c3a92c20646520636c6173736520
  call st-puts 1
  pop
- line 1329
+ line 1351
  loadLocal 0
  load
  call gc-verify-name! 1
  pop
- line 1329
+ line 1351
  push 10
  call st-putc 1
  pop
@@ -151706,38 +151881,38 @@ locals o bad i n isYoung:/v isYoung:/v
  label 34
  label 5
  label 6
- line 1329
+ line 1351
  loadLocal 0
  call heap-next 1
  call old-skip 1
  storeLocal 0
  jump 3
  label 4
- line 1329
+ line 1351
  loadLocal 1
  push 0
  gt
  jf 35
- line 1329
+ line 1351
  trap 9
- line 1329
+ line 1351
  push 0
  ret 1
  label 35
  label 36
- line 1329
+ line 1351
  push 0
  ret 1
  label 1
  label 2
- line 1330
+ line 1352
  push 0
  ret 1
 end
-function gc-verify-name! 1 1332 1336
+function gc-verify-name! 1 1354 1358
 params c
 locals
- line 1334
+ line 1356
  loadLocal -1
  push 3
  and
@@ -151752,7 +151927,7 @@ locals
  load
  call bytes-obj? 1
  jf 1
- line 1334
+ line 1356
  loadLocal -1
  push 56
  add
@@ -151762,48 +151937,48 @@ locals
  ret 1
  label 1
  label 2
- line 1335
+ line 1357
  pushStr 3f
  call st-puts 1
  ret 1
 end
-function gc-put-int! 1 1337 1343
+function gc-put-int! 1 1359 1365
 params n
 locals
- line 1339
+ line 1361
  pushGlobal gc-sb
  load
  push 0
  eq
  jf 1
- line 1339
+ line 1361
  pushGlobal gc-sb
  call sb-new 0
  store
  label 1
  label 2
- line 1340
+ line 1362
  pushGlobal gc-sb
  load
  call sb-reset! 1
  pop
- line 1341
+ line 1363
  pushGlobal gc-sb
  load
  loadLocal -1
  call sb-int! 2
  pop
- line 1342
+ line 1364
  pushGlobal gc-sb
  load
  load
  call st-puts 1
  ret 1
 end
-function SysRtGc>>methPrim: 1 1344 1347
+function SysRtGc>>methPrim: 1 1366 1369
 params m
 locals
- line 1346
+ line 1368
  loadLocal -1
  push 80
  add
@@ -151812,16 +151987,16 @@ locals
  shr
  ret 1
 end
-function SysRtGc>>isFrozen: 1 1348 1351
+function SysRtGc>>isFrozen: 1 1370 1373
 params o
 locals
- line 1350
+ line 1372
  loadLocal -1
  push 3
  and
  not
  jf 2
- line 1350
+ line 1372
  loadLocal -1
  push 16
  add
@@ -151834,30 +152009,30 @@ locals
  label 1
  ret 1
 end
-function SysRtGc>>methCode: 1 1352 1355
+function SysRtGc>>methCode: 1 1374 1377
 params m
 locals
- line 1354
+ line 1376
  loadLocal -1
  push 56
  add
  load
  ret 1
 end
-function SysRtGc>>methOwner: 1 1356 1359
+function SysRtGc>>methOwner: 1 1378 1381
 params m
 locals
- line 1358
+ line 1380
  loadLocal -1
  push 72
  add
  load
  ret 1
 end
-function SysRtGc>>argSlot:i: 2 1360 1363
+function SysRtGc>>argSlot:i: 2 1382 1385
 params argc i
 locals
- line 1362
+ line 1384
  pushGlobal ip-sp
  load
  loadLocal -2
@@ -151868,10 +152043,10 @@ locals
  sub
  ret 1
 end
-function SysRtGc>>push: 1 1364 1367
+function SysRtGc>>push: 1 1386 1389
 params v
 locals
- line 1365
+ line 1387
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -151883,7 +152058,7 @@ locals
  add
  loadLocal -1
  store
- line 1366
+ line 1388
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -151893,10 +152068,10 @@ locals
  push 0
  ret 1
 end
-function SysRtGc>>barrier: 1 1368 1371
+function SysRtGc>>barrier: 1 1390 1393
 params o
 locals
- line 1370
+ line 1392
  loadLocal -1
  push 16
  add
@@ -151904,20 +152079,20 @@ locals
  push 72
  and
  jf 1
- line 1370
+ line 1392
  loadLocal -1
  call barrier-hit! 1
  jump 2
  label 1
- line 1370
+ line 1392
  push 0
  label 2
  ret 1
 end
-function SysRtGc>>oopSize: 1 1372 1375
+function SysRtGc>>oopSize: 1 1394 1397
 params o
 locals
- line 1374
+ line 1396
  loadLocal -1
  push 16
  add
@@ -151926,10 +152101,10 @@ locals
  shr
  ret 1
 end
-function SysRtGc>>methNargs: 1 1376 1379
+function SysRtGc>>methNargs: 1 1398 1401
 params m
 locals
- line 1378
+ line 1400
  loadLocal -1
  push 24
  add
@@ -151938,10 +152113,10 @@ locals
  shr
  ret 1
 end
-function SysRtGc>>methNtemps: 1 1380 1383
+function SysRtGc>>methNtemps: 1 1402 1405
 params m
 locals
- line 1382
+ line 1404
  loadLocal -1
  push 32
  add
@@ -151950,22 +152125,22 @@ locals
  shr
  ret 1
 end
-function SysRtGc>>isYoung: 1 1384 1387
+function SysRtGc>>isYoung: 1 1406 1409
 params v
 locals
- line 1386
+ line 1408
  loadLocal -1
  pushGlobal nur-lo
  load
  gte
  jf 2
- line 1386
+ line 1408
  loadLocal -1
  pushGlobal nur-hi
  load
  lt
  jf 4
- line 1386
+ line 1408
  loadLocal -1
  push 3
  and
@@ -151980,44 +152155,44 @@ locals
  label 1
  ret 1
 end
-function SysRtGc>>oopClass: 1 1388 1391
+function SysRtGc>>oopClass: 1 1410 1413
 params o
 locals
- line 1390
+ line 1412
  loadLocal -1
  push 3
  and
  push 0
  eq
  jf 1
- line 1390
+ line 1412
  loadLocal -1
  load
  jump 2
  label 1
- line 1390
+ line 1412
  loadLocal -1
  push 1
  and
  push 1
  eq
  jf 3
- line 1390
+ line 1412
  pushGlobal cls-smallint
  load
  jump 4
  label 3
- line 1390
+ line 1412
  pushGlobal cls-smallfloat
  load
  label 4
  label 2
  ret 1
 end
-function SysRtGc>>oopByteAtPut:i:v: 3 1392 1395
+function SysRtGc>>oopByteAtPut:i:v: 3 1414 1417
 params o i v
 locals
- line 1394
+ line 1416
  loadLocal -3
  push 24
  add
@@ -152028,10 +152203,10 @@ locals
  push 0
  ret 1
 end
-function SysRtGc>>methStack: 1 1396 1399
+function SysRtGc>>methStack: 1 1418 1421
 params m
 locals
- line 1398
+ line 1420
  loadLocal -1
  push 40
  add
@@ -152040,10 +152215,10 @@ locals
  shr
  ret 1
 end
-function SysRtGc>>isFitsInt: 1 1400 1403
+function SysRtGc>>isFitsInt: 1 1422 1425
 params r
 locals
- line 1402
+ line 1424
  loadLocal -1
  push 1
  shl
@@ -152053,19 +152228,19 @@ locals
  eq
  ret 1
 end
-function SysRtGc>>isImm: 1 1404 1407
+function SysRtGc>>isImm: 1 1426 1429
 params o
 locals
- line 1406
+ line 1428
  loadLocal -1
  push 3
  and
  ret 1
 end
-function SysRtGc>>oopFmt: 1 1408 1411
+function SysRtGc>>oopFmt: 1 1430 1433
 params o
 locals
- line 1410
+ line 1432
  loadLocal -1
  push 16
  add
@@ -152074,10 +152249,10 @@ locals
  and
  ret 1
 end
-function SysRtGc>>oopAt:i: 2 1412 1415
+function SysRtGc>>oopAt:i: 2 1434 1437
 params o i
 locals
- line 1414
+ line 1436
  loadLocal -2
  loadLocal -1
  push 3
@@ -152088,21 +152263,21 @@ locals
  load
  ret 1
 end
-function SysRtGc>>methLits: 1 1416 1419
+function SysRtGc>>methLits: 1 1438 1441
 params m
 locals
- line 1418
+ line 1440
  loadLocal -1
  push 48
  add
  load
  ret 1
 end
-function SysRtGc>>oopAtPut:i:v: 3 1420 1427
+function SysRtGc>>oopAtPut:i:v: 3 1442 1449
 params o i v
 locals p
  alloc 1
- line 1424
+ line 1446
  loadLocal -3
  push 24
  push 8
@@ -152111,74 +152286,74 @@ locals p
  add
  add
  storeLocal 0
- line 1425
+ line 1447
  loadLocal 0
  loadLocal -1
  store
- line 1426
+ line 1448
  loadLocal -3
  loadLocal 0
  loadLocal -1
  call wb-at! 3
  ret 1
 end
-function SysRtGc>>fwd: 1 1428 1431
+function SysRtGc>>fwd: 1 1450 1453
 params v
 locals
- line 1430
+ line 1452
  pushGlobal fwd-live
  load
  jf 1
- line 1430
+ line 1452
  loadLocal -1
  call fwd-chase 1
  jump 2
  label 1
- line 1430
+ line 1452
  loadLocal -1
  label 2
  ret 1
 end
-function SysRtGc>>stBool: 1 1432 1435
+function SysRtGc>>stBool: 1 1454 1457
 params b
 locals
- line 1434
+ line 1456
  loadLocal -1
  jf 1
- line 1434
+ line 1456
  pushGlobal st-true
  load
  jump 2
  label 1
- line 1434
+ line 1456
  pushGlobal st-false
  load
  label 2
  ret 1
 end
-function SysRtGc>>isPtr: 1 1436 1439
+function SysRtGc>>isPtr: 1 1458 1461
 params o
 locals
- line 1438
+ line 1460
  loadLocal -1
  push 3
  and
  not
  ret 1
 end
-function SysRtGc>>isInt: 1 1440 1443
+function SysRtGc>>isInt: 1 1462 1465
 params o
 locals
- line 1442
+ line 1464
  loadLocal -1
  push 1
  and
  ret 1
 end
-function SysRtGc>>oopByteAt:i: 2 1444 1447
+function SysRtGc>>oopByteAt:i: 2 1466 1469
 params o i
 locals
- line 1446
+ line 1468
  loadLocal -2
  push 24
  add
@@ -152187,10 +152362,10 @@ locals
  load8
  ret 1
 end
-function SysRtGc>>ctxAtPut:i:v: 3 1448 1452
+function SysRtGc>>ctxAtPut:i:v: 3 1470 1474
 params o i v
 locals
- line 1451
+ line 1473
  loadLocal -3
  loadLocal -2
  push 3
@@ -152203,43 +152378,43 @@ locals
  push 0
  ret 1
 end
-function SysRtGc>>methSel: 1 1453 1456
+function SysRtGc>>methSel: 1 1475 1478
 params m
 locals
- line 1455
+ line 1477
  loadLocal -1
  push 64
  add
  load
  ret 1
 end
-function SysRtGc>>max:b: 2 1457 1460
+function SysRtGc>>max:b: 2 1479 1482
 params a b
 locals
- line 1459
+ line 1481
  loadLocal -2
  loadLocal -1
  gt
  jf 1
- line 1459
+ line 1481
  loadLocal -2
  jump 2
  label 1
- line 1459
+ line 1481
  loadLocal -1
  label 2
  ret 1
 end
-function SysRtGc>>isFwdReplaced: 1 1461 1464
+function SysRtGc>>isFwdReplaced: 1 1483 1486
 params v
 locals
- line 1463
+ line 1485
  loadLocal -1
  push 3
  and
  not
  jf 2
- line 1463
+ line 1485
  loadLocal -1
  push 16
  add
@@ -152252,19 +152427,19 @@ locals
  label 1
  ret 1
 end
-function SysRtGc>>intVal: 1 1465 1468
+function SysRtGc>>intVal: 1 1487 1490
 params o
 locals
- line 1467
+ line 1489
  loadLocal -1
  push 1
  shr
  ret 1
 end
-function SysRtGc>>arg:i: 2 1469 1472
+function SysRtGc>>arg:i: 2 1491 1494
 params argc i
 locals
- line 1471
+ line 1493
  pushGlobal ip-ctx
  load
  pushGlobal ip-sp
@@ -152283,27 +152458,27 @@ locals
  load
  ret 1
 end
-function SysRtGc>>min:b: 2 1473 1476
+function SysRtGc>>min:b: 2 1495 1498
 params a b
 locals
- line 1475
+ line 1497
  loadLocal -2
  loadLocal -1
  lt
  jf 1
- line 1475
+ line 1497
  loadLocal -2
  jump 2
  label 1
- line 1475
+ line 1497
  loadLocal -1
  label 2
  ret 1
 end
-function SysRtGc>>isFloat: 1 1477 1480
+function SysRtGc>>isFloat: 1 1499 1502
 params o
 locals
- line 1479
+ line 1501
  loadLocal -1
  push 7
  and
@@ -152311,10 +152486,10 @@ locals
  eq
  ret 1
 end
-function SysRtGc>>stInt: 1 1481 1484
+function SysRtGc>>stInt: 1 1503 1506
 params n
 locals
- line 1483
+ line 1505
  loadLocal -1
  push 1
  shl
@@ -152322,10 +152497,10 @@ locals
  or
  ret 1
 end
-function SysRtGc>>primReturn:v: 2 1485 1490
+function SysRtGc>>primReturn:v: 2 1507 1512
 params argc v
 locals
- line 1487
+ line 1509
  pushGlobal ip-sp
  pushGlobal ip-sp
  load
@@ -152334,18 +152509,18 @@ locals
  add
  sub
  store
- line 1488
+ line 1510
  loadLocal -1
  call SysRtGc>>push: 1
  pop
- line 1489
+ line 1511
  push 1
  ret 1
 end
-function probe-gc-move! 2 1506 1511
+function probe-gc-move! 2 1530 1535
 params _obj _old
 locals
- line 1510
+ line 1534
  push 0
  ret 1
 end
