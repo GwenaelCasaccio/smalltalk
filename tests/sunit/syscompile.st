@@ -103,13 +103,15 @@ SysModule subclass: SysCtl [
   ]
   testInterpreterAgreesWithLisp [
     SysCompiler load: SysExamples interpreterSource named: 'test-interp'.
-    "chaque entrée du cache, et autant de couples absents"
-    (self expect: (self evaluate: '| i bad e |
+    "chaque entrée du cache, et autant de couples absents ; le couple est lu une fois : mc-probe remet en
+     tête une entrée trouvée dans la seconde case (l'entrée e peut changer entre les deux sondes)"
+    (self expect: (self evaluate: '| i bad e c s |
       Lisp at: ''SysInterp.McData'' put: (Lisp at: ''mc-data''). Lisp at: ''SysInterp.McEpoch'' put: (Lisp at: ''mc-epoch'').
       i := 0. bad := 0.
       [i < (Lisp at: ''mc-size'')] whileTrue: [
         e := (Lisp at: ''mc-data'') + (i << 5).
-        (Lisp call: ''mc-probe'' with: (Memory at: e) with: (Memory at: e + 8)) ~= (Lisp call: ''SysInterp>>probe:selector:'' with: (Memory at: e) with: (Memory at: e + 8)) ifTrue: [bad := bad + 1].
+        c := Memory at: e. s := Memory at: e + 8.
+        (Lisp call: ''mc-probe'' with: c with: s) ~= (Lisp call: ''SysInterp>>probe:selector:'' with: c with: s) ifTrue: [bad := bad + 1].
         (Lisp call: ''mc-probe'' with: i with: i + 8) ~= (Lisp call: ''SysInterp>>probe:selector:'' with: i with: i + 8) ifTrue: [bad := bad + 1].
         i := i + 1].
       ^bad')) to equal: 0.
