@@ -452,11 +452,17 @@ TestCase subclass: OptimizerSsaTest [
      SsaOptBench compile: src contents.
      m := SsaOptBench >> #straight:.
      m bytecodes size <= 420] whileTrue: [n := n + 5].
-    [(self expect: m bytecodes size <= 600) to beTrue.
-     r0 := b straight: 5.
-     r1 := b straight: SmallInteger maxVal - 3.
+    [| big |
+     (self expect: m bytecodes size <= 600) to beTrue.
+     "résultats attendus calculés sans la méthode ; l'optimiseur tourne avant son premier appel : au seuil 1
+      du JIT (variante de la CI), ce premier appel est le refus de l'étage 2 qui la confie à l'optimiseur,
+      une seule fois et seulement s'il tourne"
+     big := SmallInteger maxVal - 3.
+     r0 := (1 to: n) inject: 5 into: [:s :k | s + (5 max: k)].
+     r1 := (1 to: n) inject: big into: [:s :k | s + (big max: k)].
      wasRunning := Optimizer isRunning.
      wasRunning ifFalse: [Optimizer startFromRuntime: 1].
+     (self expect: (b straight: 5)) to equal: r0.
      [n := 0.
       [m optimizedVersion isNil and: [n < 20000]] whileTrue: [
         b straight: 5. n := n + 1.
