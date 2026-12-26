@@ -5446,12 +5446,18 @@ Object subclass: SysRuntime [
     <lisp: ''mc-probe''>
     <arg: #class type: ''Oop''>
     <arg: #sel type: ''Oop''>
-    | i base b2 |
+    "trouvée dans la seconde case : échangée avec la première, que send! regarde seul en ligne (sinon une
+     paire repoussée par une autre de même indice paie la sonde à chaque envoi, tant que rien ne la remet)"
+    | i base b2 k w m |
     i := ((class bitXor: sel) >> 4) bitAnd: (self mcSize - 1).
     base := (Lisp at: ''mc-data'') + (i << 5).
     ((Memory at: base) = class and: [((Memory at: base + 8) = sel) and: [(Memory at: base + 24) = (Lisp at: ''mc-epoch'')]]) ifTrue: [^Memory at: base + 16].
     b2 := (Lisp at: ''mc-data'') + ((i bitXor: 1) << 5).
-    ((Memory at: b2) = class and: [((Memory at: b2 + 8) = sel) and: [(Memory at: b2 + 24) = (Lisp at: ''mc-epoch'')]]) ifTrue: [^Memory at: b2 + 16].
+    ((Memory at: b2) = class and: [((Memory at: b2 + 8) = sel) and: [(Memory at: b2 + 24) = (Lisp at: ''mc-epoch'')]]) ifTrue: [
+      m := Memory at: b2 + 16.
+      k := 0.
+      [k < 32] whileTrue: [w := Memory at: base + k. Memory at: base + k put: (Memory at: b2 + k). Memory at: b2 + k put: w. k := k + 8].
+      ^m].
     ^0
   ]
   SysRtObject class >> mcStore: class sel: sel method: method [
