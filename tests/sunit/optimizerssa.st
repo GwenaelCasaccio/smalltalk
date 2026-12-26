@@ -478,6 +478,55 @@ TestCase subclass: OptimizerSsaTest [
   "plus de 256 envois : la traduction de l'IR n'a de cache en ligne que pour les 256 premiers, comme
    celle des bytecodes (au-delà, un cache écrivait hors de stjit-arena quand la zone de la traduction en
    touchait la fin : défaut qui allait et venait avec la disposition du code)"
+  testQueueLowersThroughIrOnlyAVersionThatStaysHot [
+    "abaissement en deux temps (#440) : une méthode de la file du runtime reçoit d'abord la version de
+     l'optimiseur, sans l'IR, notée en attente ; la version, encore chaude (le runtime la remet dans la
+     file après opt-countdown de ses activations), est alors abaissée par l'IR et liée à sa place"
+    <timeout: 120000>
+    | b p m r0 v wasRunning n |
+    b := SsaOptBench new. p := self pt: 3 y: 4.
+    m := SsaOptBench >> #entryGuarded:n:.
+    Optimizer mirror linkOptimized: nil for: m dependencies: #().
+    r0 := b entryGuarded: p n: 100.
+    wasRunning := Optimizer isRunning.
+    wasRunning ifFalse: [Optimizer startFromRuntime: 1].
+    [n := 0.
+     [m optimizedVersion isNil and: [n < 100000]] whileTrue: [
+       b entryGuarded: p n: 10. n := n + 1. (n \\ 500) = 0 ifTrue: [(Delay forMilliseconds: 1) wait]].
+     m optimizedVersion isNil ifTrue: [^self skip: 'JIT des méthodes coupé'].
+     v := m optimizedVersion.
+     (self expect: (Deoptimizer mapOf: v) ssaMethod isNil) to beTrue.
+     n := 0.
+     [m optimizedVersion == v and: [n < 400000]] whileTrue: [
+       b entryGuarded: p n: 10. n := n + 1. (n \\ 500) = 0 ifTrue: [(Delay forMilliseconds: 1) wait]].
+     (self expect: (Deoptimizer mapOf: m optimizedVersion) ssaMethod notNil) to beTrue.
+     (self expect: (Optimizer events anySatisfy: [:e | e kind == #lowered and: [e method == m]])) to beTrue.
+     (self expect: (b entryGuarded: p n: 100)) to equal: r0]
+      ensure: [
+        Optimizer mirror linkOptimized: nil for: m dependencies: #().
+        wasRunning ifFalse: [Optimizer stop]]
+  ]
+  testIrTranslationSurvivesMinorCollectionsAfterItsExits [
+    "une sortie de la traduction rend la main à l'interpréteur sur un envoi ou un bloc (ici la fermeture,
+     que l'IR ne fait pas) dont le gc-check! fait une collecte mineure : ctx-cache! réarmait le piège du
+     JIT avant la lecture des opérandes, lus alors dans le piège (255 255 : sélecteur et nombre
+     d'arguments absurdes, bad bytecode, bad address, doesNotUnderstand ou malloc qui tourne, #440)"
+    <timeout: 120000>
+    | b m ssa low expected j |
+    b := SsaOptBench new.
+    SsaOptBench compile: 'allocs: n [ | s a k | s := 0. 1 to: n do: [:i | a := Array new: 40. k := [:x | x + i]. s := s + (k value: a size)]. ^s ]'.
+    m := SsaOptBench >> #allocs:.
+    [expected := b allocs: 2000.
+     ssa := SsaTranslator translate: m.
+     ssa setDependencies: #().
+     ssa verify.
+     low := ssa lowered.
+     Optimizer mirror linkOptimized: low for: m dependencies: #().
+     j := low instVarAt: 12.
+     (self expect: (j isInteger and: [j < -1])) to beTrue.
+     (self expect: ((1 to: 40) inject: 0 into: [:acc :k | (b allocs: 2000) = expected ifTrue: [acc] ifFalse: [acc + 1]])) to equal: 0]
+      ensure: [Optimizer mirror linkOptimized: nil for: m dependencies: #(). SsaOptBench removeSelector: #allocs:]
+  ]
   testIrTranslationWithMoreThan256Sends [
     <timeout: 120000>
     | src m b ssa low expected j |

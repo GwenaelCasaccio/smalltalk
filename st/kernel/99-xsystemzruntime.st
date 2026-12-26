@@ -11982,7 +11982,7 @@ stjit-fir
   ]
   SysRtGc class >> gcMinorInner: tenure [
     <lisp: ''gc-minor-inner!''>
-    | n0 over o i e scan p i2 j n e2 |
+    | n0 over o i e scan p i2 j n e2 bc |
     Lisp at: ''gc-pt-minor'' put: (Lisp call: ''instr-count'').
     Lisp at: ''ctx-touched'' put: 0.
     (Lisp at: ''rs-len'') > (Lisp at: ''gc-rs-max'') ifTrue: [Lisp at: ''gc-rs-max'' put: (Lisp at: ''rs-len'')].
@@ -12019,7 +12019,16 @@ stjit-fir
     Lisp at: ''om-limit'' put: (Lisp at: ''eden-end'').
     (Lisp at: ''mc-young'') ifTrue: [Lisp at: ''mc-young'' put: 0. Lisp call: ''mc-flush!''].
     self gcPause: 1 t0: (Lisp at: ''gc-pt-minor'').
-    ((Lisp at: ''ip-ctx'') as: ''Word'') ifTrue: [^Lisp call: ''ctx-cache!''].
+    "(ip-code sur les octets de la méthode avant la collecte : une instruction à part, op-h-jit après une
+      sortie d''une traduction, op-h-step ; ses opérandes viennent ensuite, après le gc-check! de l''envoi ou
+      du bloc : ctx-cache! les ferait lire dans le piège du JIT ou du pas à pas, 255 255, un sélecteur et un
+      nombre d''arguments absurdes, #440 ; le piège des versions défaites est gardé)"
+    ((Lisp at: ''ip-ctx'') as: ''Word'') ifTrue: [
+      bc := ((Lisp at: ''ip-code'') ~= (Lisp at: ''stjit-trap'')) and: [((Lisp at: ''ip-code'') ~= (Lisp at: ''step-trap'')) and: [(Lisp at: ''ip-code'') ~= (Lisp at: ''opt-dead-trap'')]].
+      Lisp call: ''ctx-cache!''.
+      (bc and: [((Lisp at: ''ip-code'') = (Lisp at: ''stjit-trap'')) or: [(Lisp at: ''ip-code'') = (Lisp at: ''step-trap'')]]) ifTrue: [
+        Lisp at: ''ip-code'' put: (self oopAt: (self oopAt: ((Lisp at: ''ip-ctx'') as: ''Word'') i: self cMethod) i: self mCode) + 24].
+      ^0].
     ^0
   ]
   SysRtGc class >> gcClock [
@@ -12528,10 +12537,20 @@ stjit-fir
   ]
   SysRtGc class >> gcAfter [
     <lisp: ''gc-after!''>
+    | bc |
     Lisp call: ''mc-flush!''.
     Lisp at: ''gc-want'' put: (Lisp at: ''gc-reserve'').
     (self oldFreeBytes) < (Lisp at: ''gc-reserve'') ifTrue: [Lisp at: ''gc-want'' put: ((self oldFreeBytes) quo: 2)].
-    ((Lisp at: ''ip-ctx'') as: ''Word'') ifTrue: [^Lisp call: ''ctx-cache!''].
+    "(ip-code sur les octets de la méthode avant la collecte : une instruction à part, op-h-jit après une
+      sortie d''une traduction, op-h-step ; ses opérandes viennent ensuite, après le gc-check! de l''envoi ou
+      du bloc : ctx-cache! les ferait lire dans le piège du JIT ou du pas à pas, 255 255, un sélecteur et un
+      nombre d''arguments absurdes, #440 ; le piège des versions défaites est gardé)"
+    ((Lisp at: ''ip-ctx'') as: ''Word'') ifTrue: [
+      bc := ((Lisp at: ''ip-code'') ~= (Lisp at: ''stjit-trap'')) and: [((Lisp at: ''ip-code'') ~= (Lisp at: ''step-trap'')) and: [(Lisp at: ''ip-code'') ~= (Lisp at: ''opt-dead-trap'')]].
+      Lisp call: ''ctx-cache!''.
+      (bc and: [((Lisp at: ''ip-code'') = (Lisp at: ''stjit-trap'')) or: [(Lisp at: ''ip-code'') = (Lisp at: ''step-trap'')]]) ifTrue: [
+        Lisp at: ''ip-code'' put: (self oopAt: (self oopAt: ((Lisp at: ''ip-ctx'') as: ''Word'') i: self cMethod) i: self mCode) + 24].
+      ^0].
     ^0
   ]
   SysRtGc class >> gcCheckSlow [
@@ -12668,6 +12687,9 @@ stjit-fir
     [o] whileTrue: [i := 0. n := (self oopFmt: o) = self fmtPtr ifTrue: [self oopSize: o] ifFalse: [0]. ((Memory at: o) ~= 0 and: [(((Memory at: o + 16) bitAnd: self metaReplaced) not) and: [(SysRtBase hashHas: starts k: (Memory at: o)) not]]) ifTrue: [Sys print: -1. Sys print: o. Sys print: (Memory at: o). bad := bad + 1]. [i < n] whileTrue: [v := self oopAt: o i: i. ((self isPtr: v) and: [(SysRtBase hashHas: starts k: v) not]) ifTrue: [Sys print: o. Sys print: i. Sys print: v. bad := bad + 1] ifFalse: [((Lisp at: ''fwd-live'') not and: [(((Memory at: o + 16) bitAnd: self metaReplaced) not) and: [self isFwdReplaced: v]]) ifTrue: [Sys print: -8. Sys print: o. Sys print: i. bad := bad + 1]]. i := i + 1]. (o < (Lisp at: ''nur-lo'') and: [((Lisp at: ''rs-overflow'') not) and: [((self isGcHasYoung: o) or: [o = ((Lisp at: ''ip-ctx'') as: ''Word'') and: [self isGcCtx: o]]) and: [(self isRemembered: o) not]]]) ifTrue: [Sys print: -6. Sys print: o. bad := bad + 1]. (o < (Lisp at: ''nur-lo'') and: [((Lisp at: ''rs-overflow'') not) and: [self isCtMissing: o]]) ifTrue: [Sys print: -7. Sys print: o. bad := bad + 1]. o := self heapAfter: o].
     [k < self flNbins] whileTrue: [b := self flHead: k. [b] whileTrue: [(self oopFmt: b) ~= self fmtFree ifTrue: [Sys print: -4. Sys print: b. bad := bad + 1]. free := free + (8 * (3 + (self oopSize: b))). b := Memory at: b]. k := k + 1].
     free ~= (Lisp at: ''fl-total'') ifTrue: [Sys print: -5. Sys print: free - (Lisp at: ''fl-total''). bad := bad + 1].
+    "(la table des débuts d''objets, une case par objet : 16 Mo pour le tas des harnais, rendue ; perdue à
+      chaque appel avant, Fuzz heapCheck après chaque entrée finissait en trap 2, #440)"
+    SysRtBase free: (Memory at: starts). SysRtBase free: (Memory at: starts + 8). SysRtBase free: (Memory at: starts + 40). SysRtBase free: starts.
     ^bad
   ]
   SysRtGc class >> gcVerifyRemembered [
@@ -12852,6 +12874,8 @@ stjit-fir
   SysRtGc class >> metaReplaced [ <constant> ^32 ]
   SysRtGc class >> gcMarkChunk [ <constant> ^4096 ]
   SysRtGc class >> metaEscaped [ <constant> ^128 ]
+  SysRtGc class >> cMethod [ <constant> ^3 ]
+  SysRtGc class >> mCode [ <constant> ^4 ]
   SysRtGc class >> gcFullMarkBudget [ <constant> ^2500 ]
   SysRtGc class >> gcFullSweepBudget [ <constant> ^524288 ]
   SysRtGc class >> clsName [ <constant> ^4 ]

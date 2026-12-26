@@ -1965,10 +1965,7 @@ fn ir_smoke() {
     assert!(found.is_empty(), "{r}");
 }
 
-// (ignoré : trap 2 après environ 100 liaisons de la même campagne, défaut intermittent des traductions
-// de l'IR, #440 ; l'abaissement par l'IR est coupé par défaut tant qu'il est ouvert)
 #[test]
-#[ignore = "défaut intermittent des traductions de l'IR (#440)"]
 fn irlink_smoke() {
     let (e, found) = campaign(&IR_LINK, 1, 300, 600);
     let r = report(&IR_LINK, &e, &found);

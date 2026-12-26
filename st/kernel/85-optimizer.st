@@ -335,14 +335,18 @@ Context extend [
  L'optimiseur ne s'optimise pas."
 "le processus de l'optimiseur, son sémaphore et ses comptes (un seul par VM)"
 Object subclass: OptimizerState [
-  | proc sem stats counts events warm reasons noIr |
+  | proc sem stats counts events warm reasons noIr pending |
   "les versions passent par l'IR SSA (épique #437, étape 3) : traduites, vérifiées, abaissées et
    traduites par le runtime depuis leur SsaMethod ; sinon la version de l'optimiseur telle quelle"
-  "abaissement par l'IR SSA (épique #437) : coupé par défaut, tant qu'un défaut intermittent des
-   traductions de l'IR n'est pas trouvé (journal jit.md, étape 7) ; Optimizer lowersThroughIr: true"
+  "abaissement par l'IR SSA (épique #437), en deux temps (#440) : coupé par défaut, tant qu'une version
+   abaissée de SequenceableCollection>>collect: s'emballe dans le harnais (optimizer.st,
+   testRuntimeQueueTriggersTheOptimizer, IR ouverte ; issue de suivi) ; Optimizer lowersThroughIr: true"
   lowersThroughIr [ ^noIr == false ]
   lowersThroughIr: aBoolean [ noIr := aBoolean not ]
   reasons [ ^reasons ifNil: [reasons := Dictionary new] ]
+  "versions liées sans passer par l'IR, en attente de leur abaissement (#440) : version -> #(méthode
+   dépendances)"
+  pending [ ^pending ifNil: [pending := IdentityDictionary new] ]
   resetReasons [ reasons := nil ]
   "derniers événements de l'optimiseur (OptimizerEvent, au plus 200 : outil « Optimiseur »)"
   events [ ^events ifNil: [events := OrderedCollection new] ]
@@ -357,7 +361,7 @@ Object subclass: OptimizerState [
   counts [ ^counts ifNil: [counts := Dictionary new] ]
   proc [ ^proc ] proc: p [ proc := p ]
   sem [ ^sem ] sem: s [ sem := s ]
-  stats [ ^stats ifNil: [stats := Dictionary new. #(#optimized #refused #failed #exhausted #typedSites #provenSites #lowered #plain #relinked) do: [:k | stats at: k put: 0]. stats] ]
+  stats [ ^stats ifNil: [stats := Dictionary new. #(#optimized #refused #failed #exhausted #typedSites #provenSites #lowered #plain #relinked #relowered) do: [:k | stats at: k put: 0]. stats] ]
 ]
 
 StBytecodes subclass: Optimizer [
@@ -463,7 +467,7 @@ StBytecodes subclass: Optimizer [
   ]
   "une erreur de l'optimiseur ne doit rien arrêter : comptée, la méthode reste telle quelle"
   Optimizer class >> optimizeQuietly: aMethod [
-    ^[self optimize: aMethod] on: Error do: [:e |
+    ^[self optimizeFromQueue: aMethod] on: Error do: [:e |
       self count: #failed.
       State note: (OptimizerEvent kind: #failed method: aMethod detail: e messageText).
       nil]
@@ -471,9 +475,47 @@ StBytecodes subclass: Optimizer [
   "optimise et lie aMethod ; rend la version optimisée, ou nil (rien à gagner, refusée, ou méthode
    déjà optimisée MaxOptimizations fois : « non optimisable »)"
   Optimizer class >> optimize: aMethod [ ^self optimize: aMethod profiles: nil ]
+  "versions liées en attente de leur abaissement par l'IR (#440)"
+  Optimizer class >> pendingCount [ ^State pending size ]
+  "une méthode de la file du runtime : abaissement par l'IR en deux temps (#440). La traduction par
+   l'IR coûte de l'ordre de 0,2 s par méthode (SsaTranslator, juge, abaissement, en Smalltalk) : elle
+   n'est payée que par une méthode qui reste chaude une fois optimisée. À sa première entrée dans la
+   file, la version de l'optimiseur est liée telle quelle ; le compteur de sa traduction repart de
+   zéro, et le runtime met la version dans la file après opt-countdown de ses activations (la liaison
+   passe par la recherche : c'est la version qui est activée et comptée, opt-sample!) : elle est alors
+   abaissée par l'IR et liée à la place. Un appel direct d'optimize: abaisse tout de suite"
+  Optimizer class >> optimizeFromQueue: aMethod [
+    (State pending includesKey: aMethod) ifTrue: [^self relowered: aMethod].
+    ^self optimize: aMethod profiles: nil deferringIr: true
+  ]
+  "la version v, en attente et encore liée, abaissée par l'IR et liée à sa place ; nil : refusée par le
+   juge ou à la liaison (v reste liée), ou plus liée"
+  Optimizer class >> relowered: v [
+    | e aMethod low |
+    e := State pending removeKey: v ifAbsent: [^nil].
+    aMethod := e at: 1.
+    (aMethod optimizedVersion == v and: [self isCurrent: aMethod]) ifFalse: [^nil].
+    low := self lowered: v dependencies: (e at: 2).
+    low == v ifTrue: [^nil].
+    [self mirror linkOptimized: low for: aMethod dependencies: (e at: 2)] on: Error do: [:x | self noteReason: #irRefused. ^nil].
+    self count: #relowered.
+    State note: ((OptimizerEvent kind: #lowered method: aMethod detail: #()) version: low; dependencies: (e at: 2); yourself).
+    ^low
+  ]
+  "note v (version de aMethod liée sans l'IR) en attente ; les entrées dont la version n'est plus liée
+   sont retirées au-delà de 256"
+  Optimizer class >> deferIr: v for: aMethod dependencies: deps [
+    | p |
+    p := State pending.
+    p size >= 256 ifTrue: [
+      (p keys select: [:k | ((p at: k) at: 1) optimizedVersion ~~ k]) do: [:k | p removeKey: k]].
+    p at: v put: {aMethod. deps}
+  ]
   "même chose, avec des profils gardés (démarrage à chaud : IdentityDictionary méthode -> profil, lu
    quand la méthode n'a pas de traduction qui tienne le sien), ou nil"
-  Optimizer class >> optimize: aMethod profiles: aDictionaryOrNil [
+  Optimizer class >> optimize: aMethod profiles: aDictionaryOrNil [ ^self optimize: aMethod profiles: aDictionaryOrNil deferringIr: false ]
+  "deferIr : la version est liée sans passer par l'IR et notée en attente (optimizeFromQueue:)"
+  Optimizer class >> optimize: aMethod profiles: aDictionaryOrNil deferringIr: deferIr [
     | o opt key |
     key := self keyOf: aMethod.
     (State counts at: key ifAbsent: [0]) >= MaxOptimizations ifTrue: [
@@ -488,7 +530,11 @@ StBytecodes subclass: Optimizer [
       self count: #refused.
       State note: (OptimizerEvent kind: #refused method: aMethod detail: o refusal).
       ^nil].
-    opt := self link: (self lowered: opt dependencies: o dependencies) or: opt for: aMethod dependencies: o dependencies.
+    (deferIr and: [State lowersThroughIr])
+      ifTrue: [
+        self mirror linkOptimized: opt for: aMethod dependencies: o dependencies.
+        self deferIr: opt for: aMethod dependencies: o dependencies]
+      ifFalse: [opt := self link: (self lowered: opt dependencies: o dependencies) or: opt for: aMethod dependencies: o dependencies].
     State counts at: key put: (State counts at: key ifAbsent: [0]) + 1.
     self count: #optimized.
     State note: ((OptimizerEvent kind: (aDictionaryOrNil isNil ifTrue: [#optimized] ifFalse: [#warm]) method: aMethod detail: o guards)
@@ -2166,7 +2212,7 @@ Object subclass: OptimizerEvent [
   dependencies [ ^deps ifNil: [#()] ]
   shape: anArray [ shape := anArray ]
   shape [ ^shape ifNil: [#()] ]
-  isOptimization [ ^#(#optimized #warm #plain #image) includes: kind ]
+  isOptimization [ ^#(#optimized #warm #plain #image #lowered) includes: kind ]
   "la version est-elle encore liée à l'originale ?"
   isLive [ ^version notNil and: [method optimizedVersion == version] ]
   "pourquoi une version n'est plus liée : l'originale remplacée, ou un changement d'une dépendance

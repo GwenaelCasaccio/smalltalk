@@ -223,7 +223,10 @@ Object subclass: SsaMethod [
   "activation du tremplin : même résultat, mêmes erreurs que la méthode d'origine ; une
    désoptimisation reprend dans les cadres d'origine, à la place de cette activation"
   "méthode optimisée abaissée, liée à l'originale à la place de toute autre version"
-  lowered [ ^SsaLowering lower: self ]
+  "la version abaissée ; les blocs et les types décodés sont rendus ensuite (#440 : environ la moitié
+   de ce qu'une version abaissée garde, 15 Ko pour une méthode de 100 octets) : le runtime ne lit que
+   le code, les littéraux et la disposition, et ils se refont à la demande (verify)"
+  lowered [ | low | low := SsaLowering lower: self. blocks := nil. types := nil. ^low ]
   linkLowered [ ^Optimizer mirror linkOptimized: self lowered for: method dependencies: self dependencies ]
   runIn: aContext [
     ^SsaInterpreter new run: self receiver: aContext receiver

@@ -2050,3 +2050,94 @@ Décision : `Optimizer lowersThroughIr` est faux par défaut. L'IR reste entièr
 abaissement, traduction par le runtime, image, outils, fuzz. Ses tests l'ouvrent. La recherche du
 défaut et la remise par défaut : #440. La cible de fuzz `irlink` y mène aussi (trap 2 après une
 centaine de liaisons dans la même campagne) : son test court est ignoré tant que #440 est ouvert.
+
+### Le défaut intermittent des traductions de l'IR : le piège réarmé par une collecte (#440, 2026-12-26)
+
+**Cause.** Une traduction de l'IR rend 0 au milieu de la méthode (garde, sortie vers l'interpréteur,
+fermeture que l'IR ne fait pas). `op-h-jit` remet alors `ip-code` sur les octets de la méthode et fait
+une instruction. Si c'est un envoi (ou un `PUSH_BLOCK`), son `gc-check!` peut faire une collecte
+mineure, qui finit par `ctx-cache!`. Or `ctx-cache!` réarme le piège du JIT (`ip-code` = `stjit-trap`)
+pour une version liée. Les opérandes de l'envoi sont lus après le `gc-check!` : ils viennent alors du
+piège, 255 255. Il en sort un sélecteur et un nombre d'arguments absurdes : « bad bytecode », « bad
+address » dans `send!`, `doesNotUnderstand:` absurde (`SmallInteger>>do:`, `Array>>mul`), ou une pile
+écrasée qui fait tourner `malloc`. Les traductions ordinaires ne rendent 0 qu'avant d'avoir rien fait,
+au début d'une instruction sans collecte : seules celles de l'IR y mènent. Il faut une collecte à cet
+instant précis : d'où un défaut intermittent, que toute sonde déplace.
+
+**Correction** (`gc-minor-inner!`, `gc-after!`). Si `ip-code` désignait les octets de la méthode avant
+la collecte, il les désigne encore après : le piège du JIT ou celui du pas à pas posé par `ctx-cache!`
+est remplacé par les octets de la méthode du contexte. Le piège des versions défaites
+(`opt-dead-trap`) est gardé. Le piège est réarmé au retour d'`op-h-jit` comme avant.
+
+**Reproduction.** `ProfileNode>>do:` seule abaissée par l'IR, au seuil 1, sous `ST_GC_YOUNG=65536` :
+échec vers le 60ᵉ tour de 400 avant, passe après. Le test
+`testIrTranslationSurvivesMinorCollectionsAfterItsExits` (`tests/sunit/optimizerssa.st`) lie à la main
+une version dont la boucle alloue et crée une fermeture. Le même programme en CLI finit en trap 9 sur
+master, même sans `ST_GC_YOUNG`. Avec la correction, la construction de l'objet du runtime par la CLI,
+`lowersThroughIr` à vrai, passe dix fois de suite. Les dix objets sont identiques à celui construit
+sans l'IR.
+
+**La cible `irlink` : une fuite de `heap-verify`.** Son trap 2 n'était pas l'IR. `SysRtGc heapVerify`
+(`Fuzz heapCheck` après chaque entrée) allouait sa table des débuts d'objets, une case par objet, soit
+environ 16 Mo pour le tas des harnais, et ne la rendait jamais. Après une centaine d'entrées, la
+mémoire Lisp était pleine. La table est maintenant rendue. Le test court `irlink_smoke` n'est plus
+ignoré.
+
+### Abaissement par l'IR en deux temps ; encore coupé par défaut (#440, 2026-12-26)
+
+**Où allait le coût.** Au seuil 1, l'écart (accessors 1 613 → 62 050 instructions par unité) n'est pas
+une boucle de retraductions : chaque version traduite par l'IR coûte de l'ordre de 0,2 s. Sur
+20 méthodes du compilateur, on mesure 100 ms d'abaissement, 61 ms de traduction et 28 ms de juge par
+méthode. Le coût est réparti dans tout le traducteur : opérations de collections, états de
+désoptimisation parcourus quatre fois par instruction. Aucun point chaud ne vaut plus de quelques
+pour cent. Sur `accessors` au seuil 1, les 45 traductions font passer le lancement de 17 s à 28,5 s.
+
+**Deux temps.** Une méthode de la file du runtime (`Optimizer class >> optimizeFromQueue:`) reçoit
+d'abord la version de l'optimiseur, liée telle quelle, sans l'IR. Elle est notée en attente dans
+`OptimizerState pending` : version -> méthode et dépendances. La liaison passe par la recherche, donc
+c'est la version qui est activée. Le compteur de sa traduction (`opt-sample!`, épique #413) part de
+zéro : après `opt-countdown` activations de la version, soit environ 40 000 aux seuils du binaire, le
+runtime la met dans la file. Avant, l'optimiseur la refusait (`#methodIsVersion`). Maintenant, une
+version en attente est abaissée par l'IR et liée à sa place (`relowered:`, compte `#relowered`,
+événement `#lowered`, « abaissée par l'IR, restée chaude » dans l'outil). Aucun changement du
+runtime. Un appel direct d'`Optimizer optimize:` et le démarrage à chaud abaissent tout de suite,
+comme avant. Au seuil 1 (mise au point), le second temps vient presque aussitôt, et la variante de la
+CI exerce toujours l'IR.
+
+**Mémoire.** Une version abaissée gardait environ 28 Ko pour une méthode de 100 octets : blocs
+décodés 15 Ko, disposition 10 Ko, états 7 Ko. Le runtime ne lit que le code, les littéraux et la
+disposition (cases 1, 2 et 8 de la SsaMethod). `SsaMethod>>lowered` rend désormais les blocs et les
+types décodés, que `verify` refait à la demande : il reste environ 21 Ko par version.
+
+**Mesures** (`bench/run.sh`, abaissement ouvert ; base / avec l'IR) :
+
+| Banc | Base | Avec l'IR |
+|---|---:|---:|
+| composite | 2 024 | 2 000 |
+| accessors | 2 106 | 2 092 |
+| blocks | 2 405 | 2 330 |
+| numbers | 42 692 | 42 375 |
+| grammar | 340 668 | 333 464 |
+
+Au seuil 1, `composite` (49 s) et `stcompile` (29 s) passent : leurs « échecs » n'étaient que le délai
+de `--profile-evals`, qui fait avancer la VM pas à pas.
+
+**Remarque.** Le juge refuse une version qui lit un champ de `self` après l'inlining d'un accesseur
+sur `self`, faute de garde de classe qui domine la lecture (« champ 0 sans garde de classe qui le
+domine »). Or toute instance de la classe de la méthode a ce champ. Cette version reste donc celle
+de l'optimiseur (`#irRefused`).
+
+**Pourquoi l'abaissement reste coupé.** Ouvert par défaut, `optimizer.st` finit en tas plein dans
+`testRuntimeQueueTriggersTheOptimizer`, qui lance l'optimiseur au seuil 1. Une réplique de ce test en
+programme `tests/stl` et une bissection sur le numéro de la traduction (le harnais est déterministe)
+mettent en cause une seule version : celle de `SequenceableCollection>>collect:`, abaissée par l'IR
+en second temps. Son profil est monomorphe (`Array new:`, `BlockClosure value:`). Liée seule, elle
+s'emballe dès son premier appel, même sur `#(1 2 3) collect: [:x | x + 1]`. Liée puis déliée sans
+appel, rien ne se passe. Le texte de sa traduction relu (envois, garde de la boucle, compteur,
+sorties) paraît juste. Le défaut ne se reproduit pas en CLI : l'optimiseur n'y obtient pas la même
+version. Sans le JIT Cranelift, le programme dépasse le temps permis. L'alerte de mémoire basse et un
+processus veilleur n'interviennent pas avant le tas plein. Le défaut et sa reproduction sont repris
+dans une issue de suivi.
+
+**Tests.** `testQueueLowersThroughIrOnlyAVersionThatStaysHot` (`optimizerssa.st`) : version sans IR
+à la première entrée dans la file, abaissée et liée quand elle reste chaude, même résultat.

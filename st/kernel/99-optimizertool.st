@@ -40,6 +40,7 @@ Object subclass: OptimizerView [
     aSymbol == #warm ifTrue: [^'  (démarrage à chaud)'].
     aSymbol == #plain ifTrue: [^'  (par l''IR, sans profil)'].
     aSymbol == #image ifTrue: [^'  (gardée par l''image)'].
+    aSymbol == #lowered ifTrue: [^'  (abaissée par l''IR, restée chaude)'].
     ^''
   ]
   "une version liée : gardes de la racine, puis l'arbre des portées inlinées (indentées par
