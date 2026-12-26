@@ -255,6 +255,168 @@ méthode refusée entière `#method…` (`#methodNoSelector` : un do-it), `#noPr
 remet à zéro. Banc des boucles typiques : `bench/realtime/optimizer.st` (temps, instructions par
 tour, raisons ; à comparer avec `--st-opt 0`).
 
+## IR SSA des méthodes (épique #437)
+
+L'épique #437 remplace, pas à pas, le texte Lisp des traductions par une IR SSA en Smalltalk
+(`st/kernel/85-optimizerssa.st`). Cette IR est connue de la VM, abaissée directement en code natif et
+gardée dans l'image.
+
+**Étape 0** : format, vérificateur, interpréteur de référence. Rien ne s'en sert encore hors des tests.
+- `SsaMethod` : un `ByteArray` (blocs de base à paramètres, une valeur typée par instruction), ses
+  littéraux, sa table de désoptimisation et la méthode d'origine.
+- Types des valeurs : objet, entier brut, booléen de condition.
+- Opérations au niveau objet : envoi, garde de classe ou d'entier, champ, arithmétique entière qui
+  désoptimise au débordement, sauts, retour. Le format est décrit en tête du fichier.
+- `SsaVerifier` est le juge, et une IR refusée l'est par une `SsaError` :
+  - la SSA est bien formée et les valeurs bien typées ;
+  - chaque lecture de champ est dominée par une garde de classe qui le couvre, chaque entier brut par
+    une garde d'entier ;
+  - les états de désoptimisation sont complets : cadres `#(méthode pc receveur cases pile)` dont les
+    valeurs sont définies au point, avec la profondeur de pile calculée par le vérificateur des
+    bytecodes.
+- `SsaInterpreter` est l'oracle des abaissements. `SsaMethod>>link` lie à la place de la méthode
+  d'origine une méthode tremplin, comme une version optimisée. Elle passe son activation à
+  l'interpréteur, et une désoptimisation la remplace en place par les cadres d'origine
+  (`Optimizer mirror deoptimize:above:frames:`).
+- `SsaBuilder` écrit une IR, et `SsaMethod>>disassembly` la rend lisible.
+- Tests : `tests/sunit/optimizerssa.st`. Cible de fuzz : `ir`.
+
+**Étape 2, traduction** : `SsaTranslator translate: uneMéthode` traduit les bytecodes de n'importe
+quelle méthode, ou méthode de bloc, sans profil.
+- Les temporaires deviennent des valeurs SSA passées en paramètres d'un bloc à l'autre. Une case
+  partagée avec un bloc reste dans l'activation (`LOADSLOT`/`STORESLOT`).
+- Chaque envoi a un état de désoptimisation « pendant l'envoi » : -1 au sommet de la pile désigne la
+  valeur qu'il rend.
+- Un saut conditionnel teste un booléen, et désoptimise au saut sinon (le `mustBeBoolean` de
+  l'origine).
+- Toutes les méthodes du noyau se traduisent en une IR acceptée par le vérificateur, sauf celles qui
+  utilisent `thisContext`.
+- Le tremplin crée les fermetures des blocs littéraux (`PUSH_BLOCK`) et les range dans ses
+  temporaires : une par littéral, seule leur identité diffère de l'origine.
+
+**Étape 2, abaissement** : `uneIR lowered` produit une méthode optimisée, liée à l'originale par
+`uneIR linkLowered` comme une version de l'optimiseur. L'interpréteur, le JIT de l'étage 2 et la page web
+l'exécutent sans rien de nouveau.
+- Constantes, receveur et arguments sont repoussés à chaque usage. Les autres valeurs ont une case,
+  attribuée par balayage linéaire sur la vivacité ; les cases de l'origine restent à leur place pour
+  les blocs.
+- Une valeur lue une seule fois, par la première poussée de l'instruction suivante, reste sur la pile.
+- Un saut copie ses arguments dans les paramètres par la pile (copie parallèle).
+- Une garde devient `TEST_CLASS` puis `JUMP_TRUE`, avec `PUSH_CONTEXT`, `PUSH_LIT point`,
+  `SEND #deoptimize:` à l'échec. Chaque envoi note son point de reprise dans la `DeoptMap`.
+- Les blocs sont disposés en ordre postfixe inverse : seules les boucles sautent en arrière, comme
+  dans le code du compilateur (le JIT de l'étage 2 prend tout saut arrière pour une boucle).
+- Le constructeur retire les paramètres triviaux (un paramètre qui reçoit partout la même valeur).
+- Les classes de l'IR ne sont pas dans le modèle des conteneurs (`World hostOnlyFileNames`).
+
+**Étape 1** : l'optimiseur produit de l'IR. `SsaTranslator translateVersionOf: uneMéthode` rend l'IR
+de la version que l'optimiseur en ferait, avec ses dépendances (nil s'il n'en fait pas).
+- L'optimiseur garde son émission de bytecodes optimisés. Sa version est traduite en IR : ses
+  `DeoptPoint` deviennent les états de l'IR.
+  - `TEST_CLASS` suivi d'un saut devient `ISCLASS` puis `BRANCH`, sans booléen en objet.
+  - `PUSH_IVAR_OF` et `STORE_IVAR_OF` deviennent `FIELD` et `SETFIELD`, `INT_ARITH` un envoi.
+  - `==` (scellé) devient `IDENT`.
+  - `PUSH_CONTEXT` suivi d'une désoptimisation devient `DEOPT`. Le piège `#deoptimizeUncommon`
+    devient `DEOPTUNCOMMON`, qui délie la version avant de reprendre dans l'originale.
+- `SsaMethod>>layout` : la méthode dont l'IR a la disposition des cases et les blocs littéraux (ici, la
+  version). Les cadres des états et la liaison restent ceux de la méthode d'origine
+  (`SsaMethod>>method`).
+- Références d'état nouvelles (`SsaRef`) :
+  - `#(#aslot k)` : case de l'activation, partagée avec un bloc ;
+  - `#(#object id classe refs)` : objet remplacé par des cases, recréé à la reprise ;
+  - `#(#closure méthodeDeBloc n)` : fermeture recréée ;
+  - un sixième élément de cadre : l'indice du cadre englobant d'un bloc.
+- Le vérificateur tient une garde par arête : un `BRANCH` sur `ISCLASS` garde la valeur dans son
+  bloc vrai, s'il n'a pas d'autre prédécesseur.
+- L'optimiseur note un point à chaque saut conditionnel de l'origine qui n'en avait pas (pas déjà
+  derrière un envoi). C'est l'état de `TOBOOL`, et aussi la reprise d'une activation arrêtée dans
+  `mustBeBoolean`.
+- Refus : une lecture de champ d'un site que l'optimiseur a prouvé sans garde (`PUSH_IVAR_OF` vérifie
+  à l'exécution, l'IR veut une garde qui domine).
+
+**Étape 3** : de l'IR au code de la VM, sans texte Lisp. La version abaissée porte, dans sa table des
+points (`DeoptMap>>ssaMethod`, cinquième champ), la `SsaMethod` dont elle vient : les octets de l'IR
+vérifiée et leur placement (`SsaPlacement`), calculé à l'abaissement.
+- La primitive de liaison (`linkOptimized:`, miroir racine) la traduit (`SysRtJit ssaTranslate:opt:`)
+  directement en jetons pour l'assembleur du runtime (`SysRtAsm`) : elle devient la traduction de la
+  version (`jitState`). Aucune primitive nouvelle, le runtime reste seul à écrire `jitState`, et une
+  méthode quelconque qui porterait une telle table n'y gagne rien.
+- Avant d'émettre, le runtime vérifie tout ce qu'il va lire (`isSsaOk:opt:`) : formes et tailles des
+  tableaux, chaque indice qui deviendrait une adresse (case dans le cadre de la version, littéral de
+  la version, argument, variable d'instance du receveur), en-tête, longueur et opérandes de chaque
+  instruction des octets de l'IR, numérotation des valeurs. Une `SsaMethod` refusée laisse la
+  traduction ordinaire des bytecodes de la version.
+- Le placement dit pour chaque valeur sa case (ou aucune), sa valeur de base et son expression
+  (local, `self`, argument, littéral) ; pour chaque bloc son pc, ses vivants à l'entrée, son segment,
+  s'il est émis ou sauté (relais), ses boucles et ses paramètres ; pour chaque instruction le pc où
+  commence son code, la valeur en sommet de pile, sa reprise et ses vivants ; les entrées et les
+  chemins rapides des envois.
+- Les valeurs SSA sont des locaux, dans la représentation de la version (objets, entiers étiquetés,
+  `true`/`false`).
+  - Les opérations sur les entiers ont leur chemin rapide (`+?`, `-?`, `*?`, comparaisons).
+  - Avant un envoi (`stjit-send!`, cache en ligne sauf pour `super`), les valeurs vivantes après lui
+    sont rangées dans leurs cases de la version.
+- Ce que la traduction ne fait pas elle-même lui fait rendre la main (`return 0`) au pc où commence
+  le code de l'instruction, et l'interpréteur la refait :
+  - garde qui échoue, débordement, booléen attendu ;
+  - objet gelé ou surveillé à l'écriture ;
+  - fermeture, contexte englobant, retour non local ;
+  - désoptimisation.
+- On entre au début d'un bloc et à la reprise d'un envoi, en relisant les cases.
+- `LOOPCHECK` porte un état : l'interruption est livrée sur place (`sti`, `cli`), et la suite continue
+  si l'activation et les objets n'ont pas bougé.
+- Répartition : une boucle `while` sur le numéro de segment. Chaque boucle de la méthode (de la tête au
+  dernier bloc qui y revient, contigus dans l'ordre des octets) a son propre `while` sur l'intervalle
+  de ses segments.
+- Mise au point : `LispEnvironment runtime swapGlobal: 'stjit-dump' with: 1` fait écrire par le runtime
+  le texte de chaque traduction sur la sortie standard. Aucune autre partie du JIT n'écrit de texte
+  (étape 6).
+- Avec `Optimizer lowersThroughIr: true`, chaque version de l'optimiseur passe par l'IR
+  (`Optimizer class >> lowered:dependencies:`) ; une IR refusée, par le juge ou par le runtime, laisse
+  la version telle quelle (raison `#irRefused`). **Coupé par défaut** : un défaut intermittent reste
+  dans les traductions de l'IR (#440). Les tests de l'IR l'ouvrent.
+
+**Étape 2c** : les méthodes que l'étage 2 ne traduit pas. Une méthode sans boucle de plus de 400
+octets (#427) reste à l'interpréteur. Quand l'optimiseur tourne, le runtime la met dans sa file une
+fois, au seuil du JIT. Sans profil, l'optimiseur n'a rien à y inliner : il la traduit par l'IR telle
+quelle (`Optimizer class >> plainLowered:`, jusqu'à 600 octets), la vérifie, l'abaisse et la lie comme
+une version. Le runtime traduit alors sa `SsaMethod`. Compté dans `Optimizer stats` (`#plain`) et
+noté comme événement `#plain`.
+
+**Étape 4** : la page. L'IR n'a pas d'abaissement à elle vers WebAssembly : le runtime en tire du code
+de la VM, que compile le JIT de la cible, Cranelift en natif, le JIT WASM dans la page et sous Node.
+Aucun code Rust ne connaît le modèle objet. La suite de l'IR passe sous Node (job `wasm` de la CI). La
+page garde le JIT des méthodes et l'optimiseur coupés. Mesure sous Node, parseur de MetaGrammar : 1,95 s
+sans JIT des méthodes, 2,26 s avec, 2,17 s avec l'optimiseur et l'IR.
+
+**Étape 5** : l'IR dans l'image. Avant l'écriture d'une image, `Optimizer rememberForImage` (ou
+`remember:` pour quelques méthodes) garde pour chaque méthode liée ses profils, et la version abaissée
+par l'IR quand elle en porte une, avec le contrat de l'image. Au démarrage, `reoptimizeRemembered`
+lie cette version telle quelle (`relinkRemembered:`), sans profiler ni optimiser, si toutes ces
+conditions tiennent :
+- sa `SsaMethod` est celle de la méthode ;
+- elle vient du même contrat ;
+- les méthodes inlinées sont encore installées ;
+- le juge (`SsaVerifier`) l'accepte : une IR de l'image n'est pas fiable, et le runtime la vérifie
+  encore à la liaison.
+
+Sinon la méthode est réoptimisée d'après ses profils (raisons `#imageIrStale`, `#imageIrRefused`).
+Compté dans `#relinked`, événement `#image`. Trois versions liées depuis l'image coûtent 125 millions
+d'instructions, contre 329 pour les réoptimiser.
+
+**Étape 6** : plus de texte. Le JIT des méthodes n'appelle aucun compilateur Lisp. Ses traductions,
+celles des bytecodes comme celles de l'IR, sont des flots de jetons pour `SysRtAsm`. Les fragments
+qu'écrit `SysRtJit` (`sj:`) sont des gabarits de jetons : chacun est lu une fois et gardé par son
+adresse, puis recopié. Leur texte n'est gardé que pour la mise au point (`stjit-dump`) et pour la voie 3
+du job `jit`. Le texte VM écrit en Smalltalk depuis l'IR (`SsaVmText`) est retiré : il n'en reste que
+le calcul de la forme de la traduction (`SsaPlan`), rangée dans le placement.
+
+**Étape 7** : outils. Le Browser montre l'IR d'une méthode (menu Optimiseur, « Version abaissée
+(IR) », `Optimizer irTextOf:`) : celle de sa version liée si elle a été abaissée par l'IR, sinon sa
+traduction, ou la raison du refus. L'outil Optimiseur range les versions `#plain` et `#image` avec les
+versions liées, avec leur note et la taille de leur IR. Cible de fuzz `irlink` : une IR forgée glissée
+dans une version abaissée, liée ; le runtime la refuse, ou sa traduction donne le résultat de la méthode.
+
 ## Plateformes
 
 | plateforme | statut | vérifié par |

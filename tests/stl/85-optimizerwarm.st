@@ -3,7 +3,8 @@
  préservée, puis réoptimisée d'après eux dans le monde importé (sa traduction et son profil n'y sont
  plus) ; événements de l'optimiseur (versions, gardes, portées inlinées, refus, version défaite et sa
  cause), texte de l'outil, marque « (optimisée) » du Browser, outil ouvert dans un bureau de test."
-Eval [ Optimizer profileSends ]
+"(abaissement par l'IR ouvert : la version gardée par l'image porte son IR, étape 5 de l'épique #437)"
+Eval [ Optimizer profileSends. Optimizer lowersThroughIr: true ]
 Object subclass: OwPoint [
   | x y |
   x [ ^x ] y [ ^y ]
@@ -63,10 +64,11 @@ Eval [
     Transcript showCr: ''remembered: '' , (Optimizer remembered includes: m2) printString.
     Transcript showCr: ''reoptimized: '' , Optimizer reoptimizeRemembered printString.
     Transcript showCr: ''linked: '' , m2 optimizedVersion notNil printString , '' '' , (OwBench new loop: (OwPoint new setX: 3 y: 4) n: 10) printString.
+    "(#image : la version gardée par l''image porte son IR, liée sans réoptimiser ; épique #437, étape 5)"
     Transcript showCr: ''warm event: '' , (Optimizer events last kind) printString.
     "redéfinie : la version est défaite, avec sa cause"
     OwBench compile: ''loop: p n: n [ ^0 ]''.
-    Transcript showCr: ''undone: '' , (Optimizer events detect: [:e | e kind == #warm]) undoneCause.
+    Transcript showCr: ''undone: '' , (Optimizer events detect: [:e | e kind == #image]) undoneCause.
     "l''outil dans un bureau de test"
     [| scr d tool |
      scr := Screen width: 100 height: 30.

@@ -19,6 +19,6 @@ imported, linked: false
 remembered: true
 reoptimized: 1
 linked: true 280
-warm event: #warm
+warm event: #image
 undone: méthode redéfinie ou retirée
 tool: Optimiseur true

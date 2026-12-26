@@ -71,12 +71,12 @@ Eval [
   (w evaluate: '3 printString') printNl.
   ([w sealed: false] on: WorldError do: [:e | e messageText]) printNl.
   "--- modèle propre : ne voit pas ce que l'hôte a défini après lui"
-  "24 Mo, comme le modèle par défaut (World template) : le noyau entier ne tient plus dans 16 Mo"
-  t := World makeTemplate: 25165824.
+  "28 Mo, comme le modèle par défaut (World template) : le noyau entier ne tient plus dans 24 Mo"
+  t := World makeTemplate: 29360128.
   (World template == t) printNl.
   t isTemplate printNl.
   Smalltalk at: #SessionSecret put: 'motdepasse'.
-  big := World fromTemplate: 25165824.
+  big := World fromTemplate: 29360128.
   (big evaluate: 'Smalltalk includesKey: #SessionSecret') printNl.
   "un clone de l'hôte, lui, la voit"
   w resetFrom: nil.

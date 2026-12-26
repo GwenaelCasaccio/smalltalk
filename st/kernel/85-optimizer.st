@@ -129,6 +129,10 @@ Object subclass: DeoptFrame [
   method [ ^method ]
   pc [ ^pc ]
   outer [ ^outer ]
+  "sources : #self ou une source ; #identity ou un tableau ; un nombre de cases ou un tableau"
+  receiver [ ^receiver ]
+  slots [ ^slots ]
+  stack [ ^stack ]
   value: aSource in: aContext [ ^self value: aSource in: aContext memo: IdentityDictionary new ]
   value: aSource in: aContext memo: memo [
     | m |
@@ -203,13 +207,18 @@ Object subclass: DeoptPoint [
  la pile) ; pcs : ces pc dans un Array, lu par le runtime (opt-map-has?, st/32-optimized.lisp). Dernier
  littéral de la méthode optimisée"
 Object subclass: DeoptMap [
-  | points pcs origins scopes |
+  | points pcs origins scopes ssaMethod |
   DeoptMap class >> new [ ^self basicNew setPoints ]
   setPoints [ points := Dictionary new. pcs := #() ]
   "pour le profileur (opt-prof-frames!, étape 8) : origins, triplets (pc optimisé, portée, pc
    d'origine) par instruction d'origine émise ; scopes, par portée #(méthode parent pcDuSite) (parent
    -1 : la méthode optimisée)"
   setOrigins: anArray scopes: scopeArray [ origins := anArray. scopes := scopeArray ]
+  "la SsaMethod dont la version est l'abaissement (épique #437, étape 3), ou nil : la liaison la
+   traduit en code de la VM au lieu de traduire les bytecodes de la version (cinquième champ, lu par
+   le runtime)"
+  setSsaMethod: aSsaMethodOrNil [ ssaMethod := aSsaMethodOrNil ]
+  ssaMethod [ ^ssaMethod ]
   "méthode et pc d'origine, de la plus intérieure à la méthode optimisée, au pc optimisé"
   originsAt: pc [
     | k r s o |
@@ -225,6 +234,25 @@ Object subclass: DeoptMap [
     ^r
   ]
   at: pc put: aPoint [ (points includesKey: pc) ifFalse: [pcs := pcs , (Array with: pc)]. points at: pc put: aPoint ]
+  "prend les portées src (celles de la version de l'optimiseur dont cette carte est l'abaissement : elles
+   gardent les inlinées sans état) ; chaque portée d'ici va à la portée de src de même méthode sous la
+   même parente, au site le plus proche avant le sien (sinon à la parente), et les origines suivent"
+  adoptScopes: src [
+    | ids |
+    (src isEmpty or: [scopes isEmpty]) ifTrue: [^self].
+    ids := Array new: scopes size.
+    ids at: 1 put: 0.
+    2 to: scopes size do: [:k | | d p best |
+      d := scopes at: k. p := ids at: (d at: 2) + 1. best := nil.
+      1 to: src size do: [:j | | e |
+        e := src at: j.
+        ((e at: 2) = p and: [(e at: 1) == (d at: 1) and: [(e at: 3) <= (d at: 3)]]) ifTrue: [
+          (best isNil or: [(e at: 3) > ((src at: best + 1) at: 3)]) ifTrue: [best := j - 1]]].
+      ids at: k put: (best ifNil: [p])].
+    origins := (1 to: origins size) collect: [:i |
+      (i \\ 3) = 2 ifTrue: [ids at: (origins at: i) + 1] ifFalse: [origins at: i]].
+    scopes := src
+  ]
   "portées : #(méthode parent pcDuSite) par portée, la première est la méthode optimisée"
   scopes [ ^scopes ifNil: [#()] ]
   pointAt: pc [ ^points at: pc ifAbsent: [nil] ]
@@ -307,7 +335,13 @@ Context extend [
  L'optimiseur ne s'optimise pas."
 "le processus de l'optimiseur, son sémaphore et ses comptes (un seul par VM)"
 Object subclass: OptimizerState [
-  | proc sem stats counts events warm reasons |
+  | proc sem stats counts events warm reasons noIr |
+  "les versions passent par l'IR SSA (épique #437, étape 3) : traduites, vérifiées, abaissées et
+   traduites par le runtime depuis leur SsaMethod ; sinon la version de l'optimiseur telle quelle"
+  "abaissement par l'IR SSA (épique #437) : coupé par défaut, tant qu'un défaut intermittent des
+   traductions de l'IR n'est pas trouvé (journal jit.md, étape 7) ; Optimizer lowersThroughIr: true"
+  lowersThroughIr [ ^noIr == false ]
+  lowersThroughIr: aBoolean [ noIr := aBoolean not ]
   reasons [ ^reasons ifNil: [reasons := Dictionary new] ]
   resetReasons [ reasons := nil ]
   "derniers événements de l'optimiseur (OptimizerEvent, au plus 200 : outil « Optimiseur »)"
@@ -323,7 +357,7 @@ Object subclass: OptimizerState [
   counts [ ^counts ifNil: [counts := Dictionary new] ]
   proc [ ^proc ] proc: p [ proc := p ]
   sem [ ^sem ] sem: s [ sem := s ]
-  stats [ ^stats ifNil: [stats := Dictionary new. #(#optimized #refused #failed #exhausted #typedSites #provenSites) do: [:k | stats at: k put: 0]. stats] ]
+  stats [ ^stats ifNil: [stats := Dictionary new. #(#optimized #refused #failed #exhausted #typedSites #provenSites #lowered #plain #relinked) do: [:k | stats at: k put: 0]. stats] ]
 ]
 
 StBytecodes subclass: Optimizer [
@@ -331,6 +365,9 @@ StBytecodes subclass: Optimizer [
     scratch root currentSite origins nOrigins scopes readerCache intCache siteFlags profileCache inlinedBytes
     noVirtual nObjects virtualCache proof savedProfiles refusal guards known knownSelf entryGuards customClasses valueCache emitted |
   MaxMethodBytes := 600.
+  "taille au-delà de laquelle le JIT de l'étage 2 ne traduit pas une méthode sans boucle
+   (SysRtJit stjitMaxStraight, #427) : au-delà, l'IR (étape 2c)"
+  StraightBytes := 400.
   MaxCalleeBytes := 40.
   "itérateur qui reçoit des blocs inlinés, bloc inliné ; portées imbriquées au plus (racine comprise)"
   MaxIteratorBytes := 120.
@@ -447,16 +484,74 @@ StBytecodes subclass: Optimizer [
     o savedProfiles: aDictionaryOrNil.
     opt := o build: aMethod.
     opt isNil ifTrue: [
+      (self plainLowered: aMethod) ifNotNil: [:low | ^low].
       self count: #refused.
       State note: (OptimizerEvent kind: #refused method: aMethod detail: o refusal).
       ^nil].
-    self mirror linkOptimized: opt for: aMethod dependencies: o dependencies.
+    opt := self link: (self lowered: opt dependencies: o dependencies) or: opt for: aMethod dependencies: o dependencies.
     State counts at: key put: (State counts at: key ifAbsent: [0]) + 1.
     self count: #optimized.
     State note: ((OptimizerEvent kind: (aDictionaryOrNil isNil ifTrue: [#optimized] ifFalse: [#warm]) method: aMethod detail: o guards)
       version: opt; dependencies: o dependencies; shape: o shape; yourself).
     ^opt
   ]
+  "la version opt par l'IR SSA (épique #437, étape 3) : traduite, vérifiée (le juge), puis abaissée en
+   une version qui porte sa SsaMethod, que la liaison traduit en code de la VM ; une IR refusée (ou
+   une erreur de la chaîne) laisse opt, comptée par la raison #irRefused"
+  Optimizer class >> lowered: opt dependencies: deps [
+    | low |
+    (State lowersThroughIr and: [(self ir: #SsaTranslator) notNil]) ifFalse: [^opt].
+    low := [| ssa |
+      ssa := (self ir: #SsaTranslator) translate: opt.
+      ssa setDependencies: deps.
+      ssa verify.
+      ssa lowered] on: Error do: [:e | nil].
+    low notNil ifTrue: [(Deoptimizer mapOf: low) adoptScopes: (Deoptimizer mapOf: opt) scopes].
+    low isNil ifTrue: [self noteReason: #irRefused. ^opt].
+    self count: #lowered.
+    ^low
+  ]
+  "étape 2c de l'épique #437 : une méthode que le JIT de l'étage 2 laisse à l'interpréteur (sans boucle,
+   plus de stjitMaxStraight octets : le runtime la met dans la file une fois) et que l'optimiseur refuse
+   faute de profil est traduite par l'IR sans profil, vérifiée, abaissée et liée comme une version ; le
+   runtime traduit sa SsaMethod, dont le code tient moins de place que la traduction des bytecodes
+   (#427) ; rend la version liée, ou nil"
+  Optimizer class >> plainLowered: aMethod [
+    | low |
+    (State lowersThroughIr and: [(self ir: #SsaTranslator) notNil and: [self isPlainCandidate: aMethod]]) ifFalse: [^nil].
+    low := [| ssa |
+      ssa := (self ir: #SsaTranslator) translate: aMethod.
+      ssa setDependencies: #().
+      ssa verify.
+      ssa lowered] on: Error do: [:e | nil].
+    low isNil ifTrue: [self noteReason: #irRefused. ^nil].
+    [self mirror linkOptimized: low for: aMethod dependencies: #()] on: Error do: [:e | self noteReason: #irRefused. ^nil].
+    self count: #lowered.
+    self count: #plain.
+    State note: ((OptimizerEvent kind: #plain method: aMethod detail: #()) version: low; dependencies: #(); yourself).
+    ^low
+  ]
+  "aMethod : sans traduction ni profil, plus grande que ce que l'étage 2 traduit sans boucle, pas plus
+   grande que ce que l'optimiseur accepte"
+  Optimizer class >> isPlainCandidate: aMethod [
+    ^aMethod sendProfile isNil
+      and: [aMethod bytecodes size > StraightBytes
+      and: [(self new methodRefusalOf: aMethod) isNil]]
+  ]
+  "lie low (abaissée par l'IR) à aMethod ; si la liaison la refuse (vérification), lie la version opt de
+   l'optimiseur à la place (raison #irRefused) ; rend la version liée"
+  Optimizer class >> link: low or: opt for: aMethod dependencies: deps [
+    | refused |
+    low == opt ifTrue: [self mirror linkOptimized: opt for: aMethod dependencies: deps. ^opt].
+    refused := false.
+    [self mirror linkOptimized: low for: aMethod dependencies: deps] on: Error do: [:e | refused := true].
+    refused ifFalse: [^low].
+    self noteReason: #irRefused.
+    self mirror linkOptimized: opt for: aMethod dependencies: deps.
+    ^opt
+  ]
+  "la chaîne de l'IR pour les versions suivantes (vrai par défaut), rend l'ancienne valeur"
+  Optimizer class >> lowersThroughIr: aBoolean [ | old | old := State lowersThroughIr. State lowersThroughIr: aBoolean. ^old ]
   "derniers événements (OptimizerEvent), du plus ancien au plus récent"
   Optimizer class >> events [ ^State events asArray ]
   "--- démarrage à chaud : avant l'écriture d'une image (ImageWriter, image du binaire), les méthodes
@@ -464,15 +559,21 @@ StBytecodes subclass: Optimizer [
    inlinées : objets du tas, sans le code natif ni les liens, que l'image ne garde pas) ; au démarrage,
    elles sont réoptimisées en tâche de fond d'après ces profils, sans attendre d'être de nouveau
    chaudes"
-  Optimizer class >> rememberForImage [
-    | r |
+  "(épique #437, étape 5 : avec la version abaissée par l'IR quand elle en porte une, et le contrat de
+   l'image : #(méthode profils version contrat), la version nil sinon)"
+  Optimizer class >> rememberForImage [ ^self remember: self report methods ]
+  "même chose pour ces méthodes seulement"
+  Optimizer class >> remember: someMethods [
+    | r contract |
     r := OrderedCollection new.
-    self report methods do: [:m | | v profiles |
+    contract := ImageContract current version.
+    someMethods do: [:m | | v profiles low |
       profiles := IdentityDictionary new.
       v := m optimizedVersion.
       (Array with: m) , (v isNil ifTrue: [#()] ifFalse: [self inlinedMethodsOf: v]) do: [:x |
         (profiles includesKey: x) ifFalse: [x sendProfile ifNotNil: [:p | profiles at: x put: p]]].
-      profiles isEmpty ifFalse: [r add: (Array with: m with: profiles)]].
+      low := (v notNil and: [(Deoptimizer mapOf: v) notNil and: [(Deoptimizer mapOf: v) ssaMethod notNil]]) ifTrue: [v] ifFalse: [nil].
+      (profiles isEmpty and: [low isNil]) ifFalse: [r add: (Array with: m with: profiles with: low with: contract)]].
     State warm: (r isEmpty ifTrue: [nil] ifFalse: [r asArray]).
     ^r size
   ]
@@ -500,8 +601,36 @@ StBytecodes subclass: Optimizer [
     w do: [:e | | m |
       m := e at: 1.
       ((self isCurrent: m) and: [m optimizedVersion isNil]) ifTrue: [
-        ([self optimize: m profiles: (e at: 2)] on: Error do: [:x | self count: #failed. nil]) isNil ifFalse: [k := k + 1]]].
+        (self relinkRemembered: e)
+          ifTrue: [k := k + 1]
+          ifFalse: [
+            ((e at: 2) isEmpty not and: [([self optimize: m profiles: (e at: 2)] on: Error do: [:x | self count: #failed. nil]) notNil])
+              ifTrue: [k := k + 1]]]].
     ^k
+  ]
+  "épique #437, étape 5 : la version abaissée gardée par l'image est liée telle quelle, sans profiler ni
+   optimiser, si sa SsaMethod est celle de la méthode, du même contrat, sur des méthodes inlinées encore
+   installées, et si le juge (SsaVerifier) l'accepte : une IR de l'image n'est pas fiable. Le runtime
+   la vérifie encore à la liaison avant de la traduire. Rend vrai si elle est liée ; faux : réoptimisée
+   d'après les profils (ou laissée)"
+  Optimizer class >> relinkRemembered: anEntry [
+    | m low map ssa |
+    (anEntry size >= 4 and: [(low := anEntry at: 3) notNil]) ifFalse: [^false].
+    m := anEntry at: 1.
+    (anEntry at: 4) = ImageContract current version ifFalse: [self noteReason: #imageIrStale. ^false].
+    (low isKindOf: CompiledMethod) ifFalse: [self noteReason: #imageIrRefused. ^false].
+    map := Deoptimizer mapOf: low.
+    ssa := map isNil ifTrue: [nil] ifFalse: [map ssaMethod].
+    ((self ir: #SsaMethod) notNil and: [(ssa isKindOf: (self ir: #SsaMethod)) and: [ssa method == m]])
+      ifFalse: [self noteReason: #imageIrRefused. ^false].
+    ((self inlinedMethodsOf: low) allSatisfy: [:x | (x isKindOf: CompiledMethod) and: [self isCurrent: x]])
+      ifFalse: [self noteReason: #imageIrStale. ^false].
+    ([ssa verify. true] on: Error do: [:e | false]) ifFalse: [self noteReason: #imageIrRefused. ^false].
+    ([self mirror linkOptimized: low for: m dependencies: ssa dependencies. true] on: Error do: [:e | false])
+      ifFalse: [self noteReason: #imageIrRefused. ^false].
+    self count: #relinked.
+    State note: ((OptimizerEvent kind: #image method: m detail: #()) version: low; dependencies: ssa dependencies; yourself).
+    ^true
   ]
   "aMethod est-elle encore la méthode installée de sa classe pour son sélecteur ?"
   Optimizer class >> isCurrent: aMethod [
@@ -528,9 +657,46 @@ StBytecodes subclass: Optimizer [
   Optimizer class >> ownClasses [
     | r |
     r := OrderedCollection new.
-    {Optimizer. OptimizerState. StBytecodeReader. Deoptimizer. DeoptFrame. DeoptPoint. DeoptMap. DeoptClosure.
-      OptScope. OptClosure. OptObject. OptConst. OptProof. OptimizerBail. OptimizerReport. OptimizerEvent} do: [:c | r add: c; add: c class].
+    self ownInstanceClasses do: [:c | r add: c; add: c class].
     ^r asArray
+  ]
+  Optimizer class >> ownInstanceClasses [
+    ^{Optimizer. OptimizerState. StBytecodeReader. Deoptimizer. DeoptFrame. DeoptPoint. DeoptMap. DeoptClosure.
+      OptScope. OptClosure. OptObject. OptConst. OptProof. OptimizerBail. OptimizerReport. OptimizerEvent}
+  ]
+  "classes de l'IR SSA (épique #437 : la chaîne de chaque version) : jamais optimisées non plus, mais
+   traduites par le JIT au seuil ordinaire (interprétées, la chaîne coûtait le double)"
+  Optimizer class >> irClasses [
+    ^(#(#SsaError #SsaRef #SsaInstr #SsaBlock #SsaMethod #SsaVerifier #SsaTranslator #SsaValueSet #SsaPlacement
+      #SsaPlan #SsaLowering #SsaBuilder) collect: [:n | self ir: n]) reject: [:c | c isNil]
+  ]
+  "classe de l'IR SSA (85-optimizerssa.st) nommée aSymbol, ou nil : l'IR n'est pas dans le noyau des
+   conteneurs (World hostOnlyFileNames), où ce fichier se compile sans elle"
+  Optimizer class >> ir: aSymbol [ ^Smalltalk at: aSymbol ifAbsent: [nil] ]
+  "aClass est-elle une classe de l'optimiseur ou de l'IR (ou leur métaclasse) ? (sans construire de
+   liste : testé pour chaque appelée)"
+  Optimizer class >> isOwnClass: aClass [
+    | c |
+    c := aClass isMeta ifTrue: [aClass soleInstance] ifFalse: [aClass].
+    (self ownInstanceClasses includes: c) ifTrue: [^true].
+    "(les classes de l'IR se nomment toutes Ssa… : irClasses, qui les cherche par leur nom, seulement
+      pour celles-là)"
+    c name size > 3 ifFalse: [^false].
+    ((c name at: 1) == $S and: [(c name at: 2) == $s and: [(c name at: 3) == $a]]) ifFalse: [^false].
+    ^self irClasses includes: c
+  ]
+  "texte de l'IR de aMethod pour les outils : celle de la version abaissée liée s'il y en a une, sinon
+   la traduction de la méthode (sans la lier), ou la raison du refus"
+  Optimizer class >> irTextOf: aMethod [
+    | low map ssa nl |
+    nl := String with: Character lf.
+    (self ir: #SsaTranslator) isNil ifTrue: [^'IR absente de ce système'].
+    low := aMethod optimizedVersion.
+    map := low isNil ifTrue: [nil] ifFalse: [Deoptimizer mapOf: low].
+    ssa := map isNil ifTrue: [nil] ifFalse: [map ssaMethod].
+    ssa notNil ifTrue: [^'version liée, abaissée par l''IR (' , low bytecodes size printString , ' octets)' , nl , ssa disassembly].
+    ssa := [(self ir: #SsaTranslator) translate: aMethod] on: Error do: [:e | ^'IR refusée : ' , e messageText].
+    ^(low isNil ifTrue: ['aucune version liée'] ifFalse: ['version liée sans IR']) , ' ; traduction de la méthode :' , nl , ssa disassembly
   ]
 
   dependencies [ ^deps asArray ]
@@ -593,7 +759,7 @@ StBytecodes subclass: Optimizer [
     m selector isNil ifTrue: [^#methodNoSelector].
     m isVatCode ifTrue: [^#methodVatCode].
     m bytecodes size > MaxMethodBytes ifTrue: [^#methodTooBig].
-    (self class ownClasses includes: m methodClass) ifTrue: [^#methodOptimizer].
+    (self class isOwnClass: m methodClass) ifTrue: [^#methodOptimizer].
     (Deoptimizer mapOf: m) isNil ifFalse: [^#methodIsVersion].
     m optimizedVersion isNil ifFalse: [^#methodAlreadyLinked].
     (m sendsSelector: #primContext) ifTrue: [^#methodContext].
@@ -657,7 +823,8 @@ StBytecodes subclass: Optimizer [
       self class noteReason: #noProfile.
       "traduction sans profil (gardée dans l'image) : retraduite avec un profil, puis de nouveau dans la
        file à son seuil (sauf démarrage à chaud : ses profils sont ceux gardés)"
-      savedProfiles isNil ifTrue: [[self class control: {method}] on: StructureError do: [:e | nil]].
+      "(pas une méthode que l'étage 2 a refusée : elle passe par l'IR, plainLowered:)"
+      (savedProfiles isNil and: [(self class isPlainCandidate: method) not]) ifTrue: [[self class control: {method}] on: StructureError do: [:e | nil]].
       ^r].
     profile := prof isNil ifTrue: [#()] ifFalse: [prof].
     "refus pour pas cher : aucun site vers une ou deux classes, rien à inliner (le cas de la plupart
@@ -1292,6 +1459,9 @@ StBytecodes subclass: Optimizer [
     x <= pc
       ifTrue: [self emitCheckIn: s pc: pc depth: d]
       ifFalse: [self recordJumpIn: s target: x depth: (op = Jump ifTrue: [d] ifFalse: [d - 1])].
+    "un saut conditionnel a son point (sauf s'il suit un envoi : celui de l'envoi, au même pc) : la
+     reprise d'une activation arrêtée dans mustBeBoolean, et l'état de l'IR (épique #437)"
+    (op ~= Jump and: [(map pointAt: self here) isNil]) ifTrue: [self notePointIn: s pc: pc depth: d].
     s isFolding ifTrue: [s noteLive: x].
     self emitJump: op to: x scope: s.
     self updateMarks: op y: 0 depth: d
@@ -1981,7 +2151,9 @@ Object subclass: OptScope [
  vivantes, désoptimisations, méthodes mises en file par le runtime, seuil, comptes de l'optimiseur,
  et les méthodes optimisées"
 "un événement de l'optimiseur (outil « Optimiseur ») : #optimized, #warm (réoptimisée au démarrage),
- #refused, #exhausted, #failed ; detail : gardes (#optimized, #warm) ou raison"
+ #plain (traduite par l'IR sans profil, étape 2c de l'épique #437), #image (version gardée par l'image,
+ liée au démarrage sans réoptimiser, étape 5), #refused, #exhausted, #failed ;
+ detail : gardes (#optimized, #warm) ou raison"
 Object subclass: OptimizerEvent [
   | kind method detail version deps time shape |
   OptimizerEvent class >> kind: aSymbol method: aMethod detail: anObject [
@@ -1994,7 +2166,7 @@ Object subclass: OptimizerEvent [
   dependencies [ ^deps ifNil: [#()] ]
   shape: anArray [ shape := anArray ]
   shape [ ^shape ifNil: [#()] ]
-  isOptimization [ ^kind == #optimized or: [kind == #warm] ]
+  isOptimization [ ^#(#optimized #warm #plain #image) includes: kind ]
   "la version est-elle encore liée à l'originale ?"
   isLive [ ^version notNil and: [method optimizedVersion == version] ]
   "pourquoi une version n'est plus liée : l'originale remplacée, ou un changement d'une dépendance
@@ -2047,6 +2219,6 @@ CompiledMethod extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association BlockClosure ByteArray Class CompiledMethod Context Delay Dictionary Error
-  False IdentityDictionary Object OrderedCollection Semaphore Set SmallInteger StBytecodes StructureMirror
-  StructureError Symbol SystemDictionary True TyFlowInferrer TypeFacts UndefinedObject"
+"requires: Array Association BlockClosure ByteArray Character Class CompiledMethod Context Delay Dictionary Error ImageContract
+  False IdentityDictionary Object OrderedCollection Semaphore Set SmallInteger Smalltalk StBytecodes StructureMirror StructureError String Symbol SystemDictionary True TyFlowInferrer TypeFacts
+  UndefinedObject"

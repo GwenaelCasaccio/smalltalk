@@ -1562,3 +1562,491 @@ survenus pendant le test.
 En temps réel, le parseur fait alors 175-184 ms (262 avant, 114 pour l'interpréteur seul) ; icons et windowmove sont égaux.
 
 La taille du corps de boucle ne sépare pas les deux familles : 39 à 410 octets dans le rendu, 33 à 664 dans le parseur. Le reste de l'écart du parseur relève de l'épique #437 (IR SSA).
+
+### IR SSA, étape 0 : format, vérificateur, interpréteur de référence (#429, épique #437, 2026-12-25)
+
+**Pourquoi.** #427 a montré que le code natif des traductions perd son temps à aller chercher les
+instructions. Il y a environ 13 instructions de la VM par octet de bytecode et plus de 10 Mo de code,
+parce que chaque étape (texte Lisp, machine à pile, régions Cranelift) efface ce que savait la
+précédente. L'épique #437 donne au JIT des méthodes une IR SSA en Smalltalk, vérifiée par la VM,
+abaissée en une étape et gardée dans l'image.
+
+**Fait** (`st/kernel/85-optimizerssa.st`) :
+- **Format, version 1.** Blocs de base à paramètres (SSA sans phi), une valeur typée par instruction
+  (objet, entier brut, booléen brut), 25 opérations au niveau objet. Les états de désoptimisation sont
+  des cadres d'origine dont les cases désignent des valeurs SSA.
+- **Vérificateur.** Lecture bornée par ce qui reste à lire, dominance par ensembles (point fixe), et
+  gardes qui dominent chaque champ lu et chaque entier déballé. Les états sont confrontés au
+  vérificateur des bytecodes : pc d'une instruction, nombre de cases, profondeur de pile.
+- **Interpréteur de référence.** Il s'exécute dans l'activation d'une méthode tremplin liée à la
+  place de l'originale (`linkOptimized:for:dependencies:`). Le miroir de désoptimisation exige que le
+  premier cadre remplace en place une activation de même sélecteur, même classe et même receveur,
+  d'où le tremplin, qui a autant de temporaires que la méthode d'origine plus sa pile.
+- **Constructeur et désassembleur.**
+
+**Tests** (`tests/sunit/optimizerssa.st`, 15). Une boucle `to:do:` écrite à la main donne les
+résultats de la méthode. Une garde d'entier qui échoue reprend au début (limite flottante). Un
+débordement de `factorial:` au 21e tour reprend à la tête de boucle avec les valeurs de l'IR, et la
+méthode d'origine finit en grands entiers. Les champs sont lus sous garde de classe, et une garde qui
+échoue passe par l'envoi d'origine ; les erreurs sont celles de l'origine. Neuf refus du vérificateur.
+300 mutations d'octets sont acceptées ou refusées par une `SsaError` seulement. Cible de fuzz `ir`.
+
+**Pas encore** :
+- l'IR n'est connue que du Smalltalk : le format entrera dans le contrat runtime ↔ image quand la VM
+  le lira (étapes 3 et 5) ;
+- pas de blocs ni de retour non local : ils viendront avec l'optimiseur (étape 1), qui les met en
+  ligne.
+
+### IR SSA, étape 2 (première partie) : traduction générale des bytecodes (#431, épique #437, 2026-12-25)
+
+**Ordre changé.** L'optimiseur produit des bytecodes optimisés qui reprennent tout le jeu de
+bytecodes : blocs créés, variables partagées avec des blocs, retour non local, globales, envois à
+`super`. L'IR devait donc d'abord couvrir tout ce jeu, ce que fait la traduction générale.
+L'optimiseur produira ensuite la même IR (étape 1).
+
+**Fait** :
+- **IR étendue** : cases de l'activation (cases partagées), variables d'instance, globales, envoi à
+  `super`, fermetures, cases d'un contexte englobant (seulement les accès que la méthode d'origine
+  fait), retour non local. Une case `nil` d'un état garde la case de l'activation ; -1 au sommet de
+  la pile d'un état d'envoi désigne la valeur rendue.
+- **`SsaTranslator`.** Les temporaires deviennent des valeurs SSA passées d'un bloc à l'autre en
+  paramètres. Les cases partagées sont calculées d'après les accès des blocs littéraux, imbriqués
+  compris. Envois avec leur état « pendant l'envoi » ; sauts conditionnels par `TOBOOL`, qui
+  désoptimise au saut sur une valeur qui n'est pas un booléen.
+- **Constructeur.** Il renumérote les valeurs à l'écriture : il les numérote à leur création, le
+  format dans l'ordre des blocs. Ce défaut faisait refuser 8 700 méthodes.
+- **Vérificateur.** Dominateurs immédiats (Cooper, Harvey et Kennedy) au lieu d'ensembles : la
+  traduction et la vérification de tout le noyau passent de 607 à 114 s, par le code Smalltalk seul.
+- **Tremplin.** Il crée les fermetures des blocs littéraux avec l'activation pour contexte englobant
+  (un `^` dans un bloc rend depuis la méthode). Il n'existe pas de primitive Smalltalk pour créer une
+  fermeture sur une activation donnée, et je n'en ai pas ajouté.
+
+**Mesure.** 20 556 méthodes du noyau : 20 536 traduites et acceptées par le vérificateur ; 20
+refusées, toutes pour `thisContext` (l'interpréteur de référence y verrait sa propre activation).
+
+**Tests.** Quinze méthodes traduites et liées donnent le résultat ou la classe d'erreur de leur
+origine : boucle, limite flottante, retour non local depuis un bloc, case écrite par un bloc,
+variable d'instance, globale, valeur qui n'est pas un booléen, `whileFalse:`, cascade, intervalle,
+`super`, division par zéro. Toutes les méthodes de huit classes du noyau se traduisent et se
+vérifient.
+
+**Reste pour l'étape 2** : l'abaissement, partagé avec l'étape 1.
+
+### IR SSA, étape 2 (deuxième partie) : abaissement en méthode optimisée (#431, 2026-12-25)
+
+**Choix.** L'IR s'abaisse en bytecodes optimisés, le format que l'optimiseur produit déjà. La méthode
+obtenue se lie à l'originale comme une version de l'optimiseur. L'interpréteur, le JIT de l'étage 2
+et la page web l'exécutent sans changement, et la désoptimisation passe par les mêmes `DeoptPoint` et
+la même `DeoptMap`. L'abaissement direct en code natif, qui doit régler l'empreinte de #427, reste
+l'étape 3.
+
+**Fait** (`SsaLowering`, `SsaCode>>lowered`, `linkLowered`) :
+- **Valeurs.** Constantes, receveur et arguments sont repoussés à chaque usage. Les valeurs sans effet
+  (déballage, emballage, booléen en objet) prennent la place de leur opérande. Les autres ont une
+  case, attribuée par balayage linéaire sur des intervalles en enveloppe : vivacité par blocs,
+  lectures des états de désoptimisation comprises.
+  - Une valeur reprend la case de celle qui meurt à l'instruction où elle naît : les opérandes sont
+    poussés, et un état est lu, avant que le résultat soit rangé.
+  - Un paramètre et l'argument qui lui arrive préfèrent la même case.
+  - Une valeur lue une seule fois, par la première poussée de l'instruction suivante, reste sur la
+    pile.
+- **Arithmétique entière.** Elle passe par `INT_ARITH` : un débordement y donne le grand entier que
+  l'origine calcule, ce qui vaut la désoptimisation que l'IR prévoit.
+- **`TOBOOL`.** Suivi du `BRANCH` qui le lit seul, il devient le saut conditionnel lui-même, avec le
+  `mustBeBoolean` de l'origine.
+- **Constructeur.** Il retire les paramètres triviaux, comme une construction SSA minimale (Braun et
+  al.). La traduction passait toutes les cases d'un bloc à l'autre.
+
+**Pièges** :
+- `TEST_CLASS` laisse la valeur et empile le booléen par-dessus ; le vérificateur exige deux cases de
+  pile de réserve (`stack - 2`).
+- **Défaut latent du JIT de l'étage 2.** Il prend tout saut arrière pour une boucle. Le vérificateur
+  accepte un saut arrière ordinaire, mais une méthode dont les blocs d'arête remontaient vers des
+  blocs placés avant eux rendait un résultat faux une fois traduite (juste à l'interpréteur,
+  `--st-jit 0`). Les blocs sont donc disposés en ordre postfixe inverse.
+- **Tas des conteneurs.** Le noyau occupe 22,2 Mo des 24 Mo du modèle des conteneurs. Les classes de
+  l'IR y prenaient 240 Ko, et `tests/stl/99-world-load.st` voyait le tas plein avant le quota de
+  mémoire Lisp : les symboles prennent d'abord leur mémoire Lisp dans les blocs libres laissés par le
+  démarrage du modèle. Elles sont donc hors du modèle de `World` (`World hostOnlyFileNames`).
+  Renommer le fichier en `99-x…` n'y suffisait pas : `World fromTemplate:` démarre une VM enfant sur
+  tous les fichiers du noyau.
+
+**Mesures.** 16 178 méthodes du noyau sans primitive : 16 158 abaissées en versions que le runtime
+accepte (vérification des versions optimisées), 20 refusées (`thisContext`). Code abaissé : 1 382 689
+octets contre 1 010 098 pour l'origine (+37 %). Exemples :
+- une boucle `to:do:` : 66 octets contre 59 (116 avant les réductions) ;
+- `gcd:with:` : 55 octets, 7 cases (115 octets et 14 cases avant).
+
+**Tests.** Les quinze méthodes d'exemple donnent le résultat ou la classe d'erreur de leur origine,
+par l'interpréteur de référence et par la version abaissée liée. Toutes les méthodes de huit classes
+du noyau s'abaissent en versions acceptées. Une garde d'une version abaissée reprend dans l'originale.
+
+### IR SSA, étape 1 : l'optimiseur produit de l'IR (#430, épique #437, 2026-12-25)
+
+**Choix.** L'optimiseur garde son émission de bytecodes optimisés, et sa version est traduite en IR.
+Il ne la construit pas directement. Ses `DeoptPoint` disent déjà, à chaque endroit où la version peut
+reprendre dans l'origine, d'où vient chaque case de chaque cadre : ce sont les états de l'IR. Réécrire
+l'émission de l'optimiseur (2 000 lignes, marques, portées, objets remplacés par des cases) pour
+produire l'IR directement ne changerait pas le résultat, et l'IR traduite sert déjà aux étapes 3 à 5
+(abaissement natif, image).
+
+**Fait** :
+- `SsaTranslator translateVersionOf:` : la version de `Optimizer new build:`, traduite, avec les
+  dépendances de l'optimiseur. Une redéfinition défait donc la version abaissée liée, et la lecture de
+  validité aux sauts arrière désoptimise.
+- `SsaCode>>layout` : la méthode dont l'IR a la disposition des cases (la version, plus de
+  temporaires que l'origine, blocs littéraux réécrits). `method` reste l'origine (cadres, liaison).
+  Le tremplin de l'interpréteur de référence a les cases de la plus grande des deux.
+- Traduction des bytecodes optimisés, avec les états venus de la carte et des points :
+  - `TEST_CLASS` suivi d'un saut donne `ISCLASS` puis `BRANCH` ;
+  - `PUSH_IVAR_OF` et `STORE_IVAR_OF` donnent `FIELD` et `SETFIELD` ;
+  - `INT_ARITH` donne un envoi, et `==` (scellé, sans point) donne `IDENT` ;
+  - les trois désoptimisations (`#deoptimize:` et son point littéral, `#deoptimize` et
+    `#deoptimizeUncommon` par la carte) donnent `DEOPT` ou `DEOPTUNCOMMON`.
+- Ops nouvelles : `ISCLASS v l` (6, booléen) et `DEOPTUNCOMMON d` (35, fin de bloc).
+- Références d'état (`SsaRef`) : `#(#aslot k)`, `#(#object id classe refs)`,
+  `#(#closure méthodeDeBloc n)`, et l'indice du cadre englobant d'un bloc. Le vérificateur contrôle
+  chacune (case dans l'activation, autant de variables que la classe, méthode de bloc, englobant plus
+  extérieur), l'interpréteur et l'abaissement les rendent aux sources de `DeoptFrame`.
+- Profondeur de pile des cadres extérieurs : `depthAt: pc` moins la valeur que rend l'envoi vers le
+  cadre suivant.
+- Garde d'arête : un `BRANCH` sur `ISCLASS` garde la valeur dans le bloc vrai, s'il n'a pas d'autre
+  prédécesseur (la traduction passe par un bloc d'arête).
+- Abaissement : `ISCLASS` fusionné à son `BRANCH` (`TEST_CLASS`, la valeur retirée sur chaque arête),
+  `DEOPTUNCOMMON` par `PUSH_CONTEXT`, `SEND #deoptimizeUncommon` et son point dans la carte.
+
+**Pièges** :
+- **Saut conditionnel sans point.** Un saut sur une valeur qui ne sort pas d'un envoi (globale lue,
+  validité) n'avait pas de point. L'optimiseur en note un désormais à chaque saut conditionnel de
+  l'origine (`emitJumpInstruction:in:depth:`), sauf s'il y en a déjà un au même pc (suite d'un
+  envoi). C'est aussi la reprise d'une activation arrêtée dans `mustBeBoolean`, que
+  `deoptimizeChainFrom:` laissait optimisée faute de point. La validité aux sauts arrière prend
+  l'état de la désoptimisation qui la suit.
+- **Lecture de champ sans garde.** Un site prouvé (`provenSites`) lit par `PUSH_IVAR_OF` sans test :
+  le runtime vérifie à l'exécution (erreur fatale sinon). L'IR exige une garde de classe qui domine,
+  donc ces versions sont refusées pour l'instant.
+
+**Mesures** (charge courte : compilation, dictionnaires, collections, chaînes, `--st-jit 1`) : 80
+versions, 74 traduites, vérifiées et abaissées (une version abaissée que le runtime accepte), 6
+refusées (lecture de champ sans garde). Les 66 IR des méthodes encore profilées liées toutes ensemble
+donnent le résultat de l'origine, abaissées comme interprétées. Bancs `loop`, `collection`, `blocks` :
+sous leur ligne de base (les points nouveaux ne coûtent qu'à l'optimisation).
+
+**Tests** (`tests/sunit/optimizerssa.st`, 25 tests) :
+- versions de cinq méthodes (inlining, gardes polymorphes, corps de l'appelée, écritures de variables
+  d'instance, débordement d'entier) : traduites, vérifiées, abaissées en versions acceptées, mêmes
+  résultats abaissées et interprétées ;
+- garde d'entrée qui échoue : `DEOPTUNCOMMON` délie la version et l'activation finit dans l'originale ;
+- redéfinition pendant une boucle : la version est défaite, la suite voit la nouvelle méthode ;
+- vérificateur : garde d'arête (refusée quand le bloc vrai a deux prédécesseurs), références d'état
+  et indice d'englobant mal formés.
+
+### IR SSA, étape 3a : de l'IR au code de la VM (#432, épique #437, 2026-12-25)
+
+Décisions (sur #432) :
+- l'IR s'abaisse en Smalltalk directement vers les instructions de la VM, par l'assembleur du runtime
+  (`SysRtAsm`) ;
+- l'étage 1 (Cranelift) est inchangé, et aucun code Rust n'apprend le modèle objet ;
+- installation sans primitive nouvelle : la version abaissée porte son texte (`DeoptMap>>vmText`), et
+  la primitive de liaison (miroir racine) l'assemble en traduction de la version (`optVmText:`).
+
+Fait :
+- `SsaLowering>>vmText` : valeurs en locaux, envois rangés selon la vivacité, sorties vers la
+  version, entrées aux blocs et aux reprises.
+- Répartition par `while` imbriqués sur les boucles, blocs relais sautés.
+- `LOOPCHECK d` : il porte l'état de la tête de boucle (méthode) ou de la lecture de validité
+  (version).
+
+**Pièges** :
+- **Sortie sans progrès.** `return 1` garde le piège de la traduction : une sortie au pc d'une entrée,
+  avant d'avoir rien fait, revenait là sans fin. Les sorties rendent donc 0 : l'interpréteur fait une
+  instruction et rappelle la traduction, qui n'a pas d'entrée là.
+- **Interruption.** Le runtime ne livre une interruption qu'entre `sti` et `cli`. Sortir à
+  `LOOPCHECK` sans la livrer bouclait.
+- **`opt-map-class`** est la classe du dernier littéral de la première version liée. Ce peut être un
+  tremplin, dont le dernier littéral est un symbole. Seule une table de pointeurs à cinq champs est lue.
+- **`super`** : `stjit-send!` avec un cache en ligne cherche par la classe du receveur. Un envoi à
+  `super` passe donc 0, comme l'étage 2 (sinon, récursion sans fin).
+- **`Set>>copy`** partage son stockage : les ensembles de vivants se copient par `Set withAll:`.
+
+**Mesures** (instructions de la VM, la même version liée avec son texte IR ou avec la traduction
+ordinaire de ses bytecodes) :
+
+| méthode | texte IR | traduction ordinaire | écart |
+|---|---|---|---|
+| `loop:n:` (20 × 1000 tours) | 6,7 M | 13,9 M | −52 % |
+| `bumps:n:` (20 × 1000) | 4,2 M | 13,8 M | −69 % |
+| `doubling:n:` (2000 × 10) | 8,0 M | 10,3 M | −23 % |
+
+Bancs `loop` et `blocks` : inchangés (342 et 2330, sous leur ligne de base ; le chemin de production
+de l'optimiseur ne passe pas encore par l'IR).
+
+**Tests** : `testVmTextIsAssembledAtLink` (texte présent, traduction posée par la liaison, mêmes
+résultats, boucles longues). La suite `optimizerssa` passe toutes ses versions abaissées par le texte.
+
+Le texte porté par la version a ensuite été remplacé (étape 3, ci-dessous) : la décision de
+l'utilisateur est de porter des octets, pas du texte.
+
+### IR SSA, étape 3 : SsaMethod traduite par le runtime, bascule de l'optimiseur (#432, 2026-12-26)
+
+Décision (sur #432, après 3a) : `SsaCode` devient `SsaMethod`, objet de premier rang de l'IR comme une
+`CompiledMethod`, porté par la version et plus tard par l'image. Le runtime traduit directement ses
+octets en code de la VM, sans texte (le texte ne reste que pour la mise au point). La disposition des
+cases et la vivacité sont rangées dans la SsaMethod et vérifiées.
+
+Fait :
+- `SsaPlacement` (dix-neuf tableaux d'entiers, calculés à l'abaissement) : cases, valeurs de base et
+  expressions des valeurs ; pc, vivants d'entrée, segments, relais, boucles et paramètres des blocs ;
+  pc, sommet de pile, reprise et vivants des instructions ; entrées ; chemins rapides des envois.
+- `SysRtJit ssaTranslate:opt:` : vérification de tout ce qui sera lu (`isSsaOk:opt:`), puis émission
+  des jetons (`ssaEmit:`), sans allocation ni texte. La table des points porte la SsaMethod
+  (`DeoptMap>>ssaMethod`).
+- `SsaVmText` écrit en Smalltalk le même texte que les jetons du runtime (vérifié jeton pour jeton sur
+  six versions, dont une de 50 Ko) ; `stjit-dump` à 1 imprime le texte de chaque traduction.
+- Bascule : `Optimizer class >> lowered:dependencies:` passe chaque version par l'IR (traduite,
+  vérifiée, abaissée), avec la version ordinaire en repli (raison `#irRefused`) ;
+  `Optimizer lowersThroughIr: false` la coupe.
+
+**Pièges** (trouvés par la bascule ; les tests de 3a ne passaient pas par ces chemins) :
+- **Collecte dans `stjit-send!`.** Il fait `gc-check!` avant de relever `gc-moves` : une collecte
+  mineure à ce moment déplace le contexte, et l'envoi rend 0 quand même. La traduction gardait
+  l'ancienne adresse de `c` (et de `s`, `l`) et rangeait ses valeurs ailleurs. La traduction ordinaire
+  relit tout après chaque envoi. Après un envoi, la traduction rend donc la main quand `gc-moves` a
+  changé (l'envoi est fait, la reprise relit les cases).
+- **`TOBOOL` fusionné.** Il n'a pas d'usage pour la vivacité des bytecodes (le saut lit son opérande),
+  mais la traduction teste son opérande et peut rendre la main là : l'opérande n'était pas rangé, et
+  l'interpréteur lisait une case périmée (`nil`, `mustBeBoolean`).
+- **Paramètres des blocs.** Une entrée au début d'un bloc ne relisait pas ses paramètres (la vivacité
+  d'entrée des bytecodes les exclut). Les vivants d'entrée sont maintenant ceux d'avant la première
+  instruction.
+- **Mise au point.** Une sortie trompeuse vient vite d'un essai non déterministe : la CLI suit
+  l'horloge réelle, et les collectes tombent à des moments différents. Reproduire en optimisant à la
+  main après une chauffe (`Optimizer optimize:` après avoir délié la version).
+
+**Vérification** : l'objet du runtime (`SysRuntime objectText`), construit avec l'optimiseur qui passe
+tout par l'IR, est identique octet pour octet à celui de la référence. 72 versions sur 80 passent par
+l'IR pendant cette construction.
+
+**Carte des versions abaissées** : l'abaissement ne gardait qu'une portée et aucune origine. Le
+profileur (`opt-prof-frames!`) n'y voyait plus les méthodes inlinées. Les tests mesurent la profondeur
+d'inlining par elle. Les origines viennent maintenant des états de désoptimisation des instructions (une
+entrée au début de chaque instruction qui en porte un, chaîne des cadres → portées). Les portées sont
+celles de la version de l'optimiseur (`DeoptMap>>adoptScopes:` : elles gardent les inlinées sans état,
+comme un accesseur).
+
+**Coût** : au seuil 1 (`testRuntimeQueueTriggersTheOptimizer`), la chaîne de l'IR faisait 90 % du
+travail de l'optimiseur : 13,7 milliards d'instructions au lieu de 1,3 pour le même travail (environ
+150 millions par version). Le coût était superlinéaire : une version de 571 bytecodes coûtait 354
+millions de traduction et 512 millions d'abaissement. Les passes travaillaient en `Dictionary` et `Set`
+de numéros de valeurs (`includesKey:` ≈ 3 750 instructions de la VM). Corrigé :
+- `simplifyParams` : tableaux indexés par numéro de valeur, liste de travail par paramètre au lieu du
+  point fixe sur tous les blocs, chemins compressés ;
+- `SsaValueSet` en mots de 60 bits : une union est une vingtaine de `bitOr:` ;
+- vivacité de `allocate` par liste de travail (un bloc n'est revu que si l'entrée d'un successeur a
+  grandi) ;
+- `valueOperands:size:` et `deoptOperand:size:` par table d'opcode.
+- traduction : un bloc qu'atteint une seule arête, venue d'avant lui, n'a pas de paramètres (il reprend
+  les valeurs de son prédécesseur, qui le domine). Avant, chaque bloc recevait un paramètre par case et
+  par valeur de pile, et `simplifyParams` en retirait presque tous ; toute la chaîne payait ce volume.
+  La traduction d'une grande version passe de 232 à 104 millions d'instructions.
+
+Traduction et abaissement d'une version de 389 bytecodes : de 569 à environ 300 millions
+d'instructions. Le test repasse au seuil 1. Les classes de l'IR (`Optimizer irClasses`) ne sont
+jamais optimisées (`isOwnClass:`, qui ne reconstruit plus de liste à chaque appelée). Au contraire
+des classes de l'optimiseur (`ownClasses`, seuil propre du JIT d'au moins 1 000 activations), le JIT
+les traduit au seuil ordinaire : avec le seuil propre, la chaîne coûtait 13,4 milliards d'instructions
+dans le test de la file au seuil 1, au lieu de 9,2.
+
+**Heisenbug de la construction** : une construction par la CLI (horloge réelle) bouclait dans
+`class-own-method` sur un sélecteur faux, ou y débordait. L'interpréteur lisait à un mauvais pc après
+la sortie d'une traduction. Le défaut allait et venait avec la disposition du code (un fichier chargé
+avant, une ligne de `Transcript`). Pour la mise au point, chaque envoi a été forcé à rendre 1, et des
+assertions posées dans `op-h-jit` et aux sorties. Ces contrôles n'ont rien trouvé de plus. Le défaut ne
+se reproduit plus depuis que les classes de l'IR ne sont plus optimisées (la machinerie de l'IR ne
+passe plus par elle-même).
+
+**Tests** :
+- `testSsaMethodIsTranslatedAtLink` (traduction posée, mêmes résultats, boucles longues) ;
+- `testForgedSsaMethodIsRefusedAtLink` (case hors du cadre, octets coupés, littéral absent, valeur
+  hors de la numérotation, placement remplacé : refusés, traduction ordinaire, même résultat).
+
+### IR SSA, étape 2c : les méthodes que l'étage 2 ne traduit pas (#431, 2026-12-26)
+
+**Choix.** L'issue demandait que l'étage 2 traduise par l'IR. Ce n'est pas faisable au seuil du JIT :
+la chaîne de l'IR, écrite en Smalltalk, coûte de 100 à 300 millions d'instructions de la VM pour une
+grande méthode. L'étage 2 en traduit des milliers, au moment où la méthode devient chaude. La
+traduction des bytecodes reste donc le chemin de l'étage 2. L'IR prend les méthodes que l'étage 2
+refuse pour leur empreinte, dans le processus de l'optimiseur, hors du chemin chaud.
+
+**Fait** :
+- Une méthode sans boucle de plus de `stjitMaxStraight` octets (400, #427) restait à l'interpréteur,
+  sans compte : l'optimiseur ne la voyait jamais. Le runtime la met maintenant dans la file de
+  l'optimiseur, une seule fois, au refus (elle garde l'état « refusée »). Seulement si l'optimiseur
+  tourne et que sa file existe, donc sans allocation pendant la compilation.
+- `Optimizer class >> plainLowered:` : quand l'optimiseur la refuse (pas de profil), elle est traduite
+  par l'IR sans profil, vérifiée, abaissée et liée comme une version. Le runtime traduit sa
+  `SsaMethod`, dont le code est plus compact que la traduction des bytecodes (étape 3a : de 23 à 69 %
+  d'instructions de moins). Jusqu'à 600 octets, la taille que l'optimiseur accepte.
+- `chooseSites` ne demande plus de retraduction avec profil pour une telle méthode : la retraduction
+  remettait son état à « à compter », et elle revenait dans la file à chaque refus.
+
+**Test** : `testStraightMethodTooBigForTheJitGoesThroughIr` (méthode de plus de 420 octets sans
+boucle ; liée à une version qui porte sa `SsaMethod`, même résultat, débordement vers les grands
+entiers compris).
+
+### IR SSA, étape 4 : la page (#433, 2026-12-26)
+
+**Choix.** Pas d'abaissement de l'IR vers WebAssembly. Depuis l'étape 3, le runtime traduit la
+`SsaMethod` en code de la VM, que compile le JIT de la cible : Cranelift en natif, `wasmjit.rs` dans la
+page et sous Node. Un abaissement direct demanderait au Rust de connaître le modèle objet (cases,
+étiquettes, cadres), ce que la décision de l'étape 3 écarte. C'est le « repli sur l'abaissement » de
+l'issue, et il suffit : le JIT WASM a l'interpréteur pour oracle, comme Cranelift.
+
+**Fait** :
+- La suite de l'IR (`optimizerssa`, 28 tests) passe sous Node, en wasm32-wasip1 (165 s). Elle entre
+  dans le job `wasm` de la CI.
+- Temps de la page, sous Node avec le harnais (parseur de MetaGrammar trois fois, temps réel, trois
+  lancements en parallèle) : 1,95 s sans JIT des méthodes, 2,26 s avec, 2,17 s avec l'optimiseur et
+  l'IR. L'IR rattrape une partie de l'écart, mais le JIT des méthodes ne paie toujours pas dans la page
+  (`docs/web.md`). La page garde donc ses réglages : JIT des méthodes et optimiseur coupés.
+
+### IR SSA, étape 5 : l'IR gardée dans l'image (#434, reprend #138, 2026-12-26)
+
+**Choix.** L'image gardait déjà, pour le démarrage à chaud, les méthodes optimisées et leurs profils.
+Au démarrage, elles étaient réoptimisées en tâche de fond. Elle garde maintenant aussi la version
+abaissée par l'IR : sa table des points porte la `SsaMethod`, et la version est un objet du tas comme
+les profils. Au démarrage, la version est liée telle quelle et le runtime traduit sa `SsaMethod`. Il
+n'y a ni profilage ni optimisation, et rien de nouveau dans le format de l'image.
+
+**Fait** (`Optimizer class >> remember:`, `relinkRemembered:`) :
+- Entrée gardée : `#(méthode profils version contrat)`. La version est nil si elle ne porte pas d'IR.
+  Une version de l'étape 2c, sans profil, est gardée aussi.
+- Au démarrage, la version n'est liée que si :
+  - sa `SsaMethod` est celle de la méthode ;
+  - elle vient du contrat de l'image en cours (une IR d'un autre contrat est jetée, jamais
+    traduite) ;
+  - toutes les méthodes de ses portées sont encore installées (une méthode inlinée redéfinie ou
+    recompilée par un changement de forme la rend périmée) ;
+  - le juge l'accepte.
+- Sinon, la méthode est réoptimisée d'après ses profils, comme avant. Raisons : `#imageIrStale`
+  (contrat, méthode inlinée) et `#imageIrRefused` (forme, juge, liaison).
+- Le runtime vérifie encore la `SsaMethod` à la liaison (`isSsaOk:opt:`) avant de la traduire.
+
+**Mesure** (trois méthodes, une boucle, un `do:` et des envois) : 125 millions d'instructions pour les
+lier depuis l'image, 329 pour les réoptimiser d'après leurs profils (−62 %). Le reste est surtout le
+juge, qu'on garde parce que l'IR de l'image n'est pas fiable.
+
+**Tests** :
+- `testImageIrIsRelinkedWithoutReoptimizing` : la même version est liée, `#relinked`, même résultat ;
+- `testForgedImageIrIsRefusedAndReoptimized` : octets coupés, `SsaMethod` d'une autre méthode ;
+  refusées, réoptimisées, même résultat.
+
+Le fuzz de l'IR dans l'image vient avec l'étape 7.
+
+### IR SSA, étape 6 : plus de texte dans le JIT des méthodes (#435, 2026-12-26)
+
+**État trouvé.** Le JIT des méthodes n'appelait déjà plus le compilateur Lisp : la voie 2 (service
+de compilation de la VM, op 66) a été retirée à l'étape 10i-1 de #299. Ses traductions sont des flots
+de jetons pour `SysRtAsm`. Les fragments qu'écrit `SysRtJit` (`sj:`, environ 250 sites) sont en
+notation S-expression, mais `stjit-asm-frag` ne les lit qu'une fois : il range leurs jetons dans une
+table par adresse et les recopie ensuite. Ce sont des gabarits de jetons, pas du texte produit. Les
+réécrire en constantes de jetons ne changerait rien à l'exécution. Leur texte n'est gardé que sous
+`stjit-dump` (mise au point) et pour la voie 3 (job `jit` de la CI, qui écrit le texte refusé).
+
+**Fait** :
+- Le texte VM écrit en Smalltalk depuis l'IR (`SsaVmText`, étapes 3a et 3) est retiré : 16 méthodes
+  d'écriture (`text`, `vmEmit:segs:`, `vmSend:`, `vmFast:x:y:`…). Il servait à la mise au point, et à
+  vérifier jeton pour jeton que le runtime émettait la même chose. Il n'en reste que le calcul de la
+  forme de la traduction, renommé `SsaPlan` : expressions, segments, boucles, entrées, rangés dans le
+  placement à l'abaissement.
+- Pour mettre au point une traduction de l'IR, il reste `stjit-dump`, qui écrit le texte des jetons du
+  runtime, et le désassembleur de l'IR (étape 7).
+
+**Critère de l'issue** (« plus aucun appel au compilateur Lisp pour le JIT des méthodes ») : il était
+déjà tenu. Il reste ce que vise #310 : les autres usages du compilateur Lisp (unités du runtime,
+`Lisp evaluate:`) et le retrait du langage.
+
+**Noms des classes de l'IR dans les conteneurs.** `85-optimizerssa.st` n'est pas dans le noyau des
+conteneurs (`World hostOnlyFileNames`). Les étapes 3 et 5 avaient fait nommer à `85-optimizer.st` des
+classes de l'IR (`SsaTranslator`, `SsaMethod`). Dans un domaine non interactif, un nom inconnu est
+refusé à la compilation : trap 9 dans les conteneurs (programmes `99-world-*`, `58-sandbox-extensions`).
+L'optimiseur les trouve maintenant par `Optimizer ir: #Nom` (nil sans l'IR). Corrigé ici, avec les
+objets du noyau et du runtime refaits : ceux des commits des étapes 3 à 5 étaient décalés (point fixe).
+
+### IR SSA, étape 7 : outils, fuzz, et un défaut du réarmement des traductions (#436, 2026-12-26)
+
+**Fait** :
+- Browser, menu Optimiseur, « Version abaissée (IR) » (`irOfMethod`, par `ToolJob`) :
+  `Optimizer irTextOf:` rend le désassemblage de l'IR de la version liée si elle a été abaissée par
+  l'IR, sinon celui de la traduction de la méthode (non liée), ou la raison du refus.
+- Outil Optimiseur : les versions `#plain` (étape 2c) et `#image` (étape 5) sont rangées avec les
+  versions liées (`isOptimization`), avec leur note et la taille de leur IR (blocs, octets abaissés).
+- Cible de fuzz `irlink` : la version abaissée d'une méthode, dont les octets de l'IR sont forgés, est
+  reconstruite autour de la table forgée et liée. Le runtime la vérifie encore (`isSsaOk:opt:`) : ou il
+  la refuse et la version reste aux bytecodes, ou sa traduction donne le résultat de la méthode. Le
+  tas reste cohérent. Test court `irlink_smoke`.
+- `Optimizer class >> isOwnClass:` cherchait les classes de l'IR par leur nom à chaque appelée (douze
+  recherches dans `Smalltalk`) : filtré d'abord par le préfixe `Ssa`.
+
+**Le défaut intermittent de l'étape 3, reproduit par l'étape 2c.** Avec l'étape 2c, la construction
+de l'objet du runtime par la CLI (`SysRuntime objectText`, optimiseur actif) échouait à chaque fois,
+par « arithmetic overflow » dans `lookup` ou par un `doesNotUnderstand:` absurde (`Array>>mul`), ou
+bouclait. Elle passait sans optimiseur, sans le JIT des méthodes (`--st-jit 0`), ou avec la seule voie
+2c coupée. Restreinte à une seule méthode (`SysDialect>>r_control`, règle de grammaire récursive), elle
+échouait encore. Liée à la main, avec l'optimiseur coupé, à n'importe quel moment de la charge, la même
+version donnait le même objet. Toute sonde (journal, assertion dans le runtime) faisait disparaître le
+défaut. `ST_GC_VERIFY=1` ne trouvait rien.
+
+La pile désignait `op-h-jit`. Quand une traduction rend 0, il fait faire une instruction à
+l'interpréteur, puis remet `ip-code` sur `stjit-trap` si le contexte est le même et qu'il n'y a pas eu
+de collecte. Il suppose que `ip-jit` est encore la traduction de la méthode du contexte. Ce n'est pas
+vrai si l'instruction est l'envoi d'une primitive qui fait tourner du code jusqu'au bout
+(`st-run-method`, 242) et que l'optimiseur (priorité 7) défait la version entre-temps. Le contexte est
+rendu par `ctx-load!`, qui pose le piège des versions défaites sans toucher `ip-jit` : celui-ci désigne
+encore la dernière traduction du code imbriqué. `op-h-jit` écrasait le piège, et la traduction d'une
+autre méthode tournait sur ce contexte, avec ses propres pc. Les traductions ordinaires ne rendent 0
+que sans avoir rien fait. Les sorties de l'IR rendent 0 en cours de méthode : le défaut était surtout
+atteint par elles, et d'autant plus que la voie 2c en lie davantage, et des méthodes récursives.
+Corrigé : `op-h-jit` ne réarme que si l'état du JIT de la méthode du contexte désigne `ip-jit`.
+
+**Sites des caches en ligne.** La traduction des bytecodes n'a de cache en ligne que pour 256 sites
+(`sjSite:`) : la zone d'une traduction dans `stjit-arena` ne déborde que de 8192 octets après le
+masque, soit 256 caches de 32 octets. La traduction de l'IR numérotait ses sites sans limite. Au-delà de
+256, un cache écrivait hors de l'arène, dans la mémoire Lisp qui la suit. Elle s'arrête aussi à 256
+(les envois suivants passent par `stjit-send!` sans cache). Test `testIrTranslationWithMoreThan256Sends`
+(270 envois).
+
+**`BrowserPane` et la variable `name` héritée.** `92-widgets.st` redéfinit une classe `View` qui
+existait déjà (`89-views.st`, vues déclarées) : la `View` du bureau garde les variables de l'autre
+(`owner name selectors set`). `BrowserPane` redéclarait `name`. Compilée depuis zéro, elle partageait
+la case héritée (`title` à 8). Quand le chargeur recompilait `94-browser.st` au démarrage (fichier changé
+depuis l'objet du noyau : ici le menu de l'étape 7), `name` comptait deux fois (`title` à 9,
+`refresher` à 11, hors de l'objet). L'objet du noyau écrit ensuite ne démarrait plus (« quick setter:
+instance variable out of range »). `BrowserPane` nomme sa variable `key` (son accesseur reste `name`).
+
+**Modèle des conteneurs à 28 Mo.** Le modèle des conteneurs démarre ses fichiers du noyau depuis les
+sources dans un tas de 24 Mo. Sur master, il y tenait déjà juste : 22,16 Mo vivants après une collecte
+complète, alerte de mémoire basse de niveau 1 au démarrage. L'épique ajoute 0,11 Mo (22,27 Mo ; l'IR
+elle-même n'est pas dans les conteneurs) : le démarrage du modèle mourait, tas plein (programmes
+`99-world-*` et `58-sandbox-extensions` en trap 9 à la CI, attribués d'abord aux noms de l'IR). Le modèle
+par défaut passe à 28 Mo (`World template`, et `99-world-limits` qui fait le même). Dans `99-world-load`,
+le conteneur qui crée 100 000 symboles sous un quota de 100 Ko de mémoire Lisp atteint de nouveau le
+quota avant le tas plein.
+
+**`85-optimizerwarm`.** Depuis l'étape 5, la version gardée par l'image porte son IR et est liée sans
+réoptimiser : l'événement est `#image`, plus `#warm`. Test mis à jour.
+
+**Abaissement par l'IR coupé par défaut.** Le défaut intermittent n'est pas fermé par la correction
+d'`op-h-jit`. La construction de l'objet du runtime par la CLI, avec les traductions de l'IR des
+méthodes sans profil (voie 2c), a encore échoué deux fois par « arithmetic overflow », après deux
+passages réussis. Ce que l'on sait :
+- il faut le JIT des méthodes (`--st-jit 0` passe) et des traductions de l'IR liées en cours de route
+  par l'optimiseur ;
+- liée à la main au même moment, la même version ne le reproduit pas ;
+- toute sonde le fait disparaître, `ST_GC_VERIFY=1` ne trouve rien ;
+- les tables de placement de 163 versions sont cohérentes avec leurs bytecodes (pc, profondeurs).
+
+Décision : `Optimizer lowersThroughIr` est faux par défaut. L'IR reste entière : traduction, juge,
+abaissement, traduction par le runtime, image, outils, fuzz. Ses tests l'ouvrent. La recherche du
+défaut et la remise par défaut : #440. La cible de fuzz `irlink` y mène aussi (trap 2 après une
+centaine de liaisons dans la même campagne) : son test court est ignoré tant que #440 est ouvert.

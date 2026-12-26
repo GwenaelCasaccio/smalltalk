@@ -1,0 +1,666 @@
+"IR SSA (épique #437, étapes 0, 1 et 2 ; st/kernel/85-optimizerssa.st ; versions abaissées liées comme celles de l'optimiseur) : des IR écrites à la main donnent les
+ mêmes résultats et les mêmes erreurs que leur méthode d'origine sous l'interpréteur de référence,
+ désoptimisation comprise (garde qui échoue, entier qui déborde) ; le vérificateur refuse une IR mal
+ formée par une SsaError, jamais par une autre erreur."
+Object subclass: SsaSample [
+  sumTo: n [ | s | s := 0. 1 to: n do: [:i | s := s + i]. ^s ]
+  factorial: n [ | r | r := 1. 1 to: n do: [:i | r := r * i]. ^r ]
+  xOf: a plus: b [ ^a x + b x ]
+]
+Object subclass: SsaPt [
+  | x y |
+  SsaPt class >> x: ax [ ^self new setX: ax ]
+  setX: ax [ x := ax ]
+  x [ ^x ]
+]
+"même protocole, autre forme : la garde de classe échoue"
+Object subclass: SsaOther [
+  x [ ^100 ]
+]
+
+Object subclass: SsaWide [
+  | items count |
+  setUp [ items := OrderedCollection new. #(3 9 4 12 7) do: [:e | items add: e]. count := 0 ]
+  sumOf: n [ | s | s := 0. 1 to: n do: [:i | s := s + (i * i)]. ^s ]
+  firstAbove: k [ items do: [:e | e > k ifTrue: [^e]]. ^nil ]
+  countAbove: k [ | c | c := 0. items do: [:e | e > k ifTrue: [c := c + 1]]. ^c ]
+  bump [ count := count + 1. ^count ]
+  globalName [ ^Smalltalk class name ]
+  choose: x [ ^x ifTrue: [1] ifFalse: [2] ]
+  gcd: a with: b [ | x y t | x := a. y := b. [y = 0] whileFalse: [t := x \\ y. x := y. y := t]. ^x ]
+  list [ ^OrderedCollection new add: 1; add: 2; yourself ]
+  squares [ ^(1 to: 5) collect: [:i | i * i] ]
+  describe [ ^'wide' ]
+  divide: a by: b [ ^a // b ]
+]
+SsaWide subclass: SsaWideSub [
+  describe [ ^super describe , '!' ]
+]
+
+"versions de l'optimiseur traduites en IR (étape 1) : profils des envois tenus pour les traductions"
+Eval [ Optimizer profileSends ]
+Object subclass: SsaOptPoint [
+  | x y |
+  x [ ^x ] y [ ^y ]
+  setX: ax y: ay [ x := ax. y := ay ]
+  dot: p [ ^(x * p x) + (y * p y) ]
+  norm1 [ | t | t := x abs. t := t + y abs. ^t ]
+  bump [ x := x + 1 ]
+]
+SsaOptPoint subclass: SsaOptPoint3 [
+  x [ ^x * 10 ]
+]
+Object subclass: SsaOptOther [
+  x [ ^-1 ]
+]
+Object subclass: SsaOptBench [
+  | hook |
+  hook: aBlock [ hook := aBlock ]
+  loop: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + (p dot: p) + p x]. ^s ]
+  entryGuarded: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + (p dot: p) + p x]. ^s ]
+  poly: c [ | s | s := 0. 1 to: c size do: [:i | s := s + (c at: i) x]. ^s ]
+  norms: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + p norm1]. ^s ]
+  bumps: p n: n [ 1 to: n do: [:i | p bump]. ^p x ]
+  hooked: p n: n [ | s | s := 0. 1 to: n do: [:i | hook value: i. s := s + p x]. ^s ]
+  doubling: p n: n [ | i | i := 1. 1 to: n do: [:k | i := i + i. p x]. ^i ]
+]
+
+TestCase subclass: OptimizerSsaTest [
+  | lowering |
+  "(l'abaissement par l'IR est coupé par défaut : ces tests l'ouvrent)"
+  setUp [ lowering := Optimizer lowersThroughIr: true ]
+  tearDown [ Optimizer lowersThroughIr: lowering ]
+  "pc de la tête de boucle d'un to:do: (cible du saut arrière) et de l'incrément (PUSH_TEMP i juste
+   avant PUSH_LIT 1, SEND_ARITH +, STORE_TEMP, POP, JUMP)"
+  loopPcsOf: m [
+    | r ins k |
+    r := StBytecodeReader on: m.
+    ins := r instructions.
+    k := 0.
+    ins doWithIndex: [:i :j | ((i at: 2) = 20 and: [(i at: 3) < (i at: 1)]) ifTrue: [k := j]].
+    ((ins at: k - 5) at: 2) = 5 ifFalse: [^self error: 'disposition inattendue du to:do:'].
+    ^Array with: ((ins at: k) at: 3) with: ((ins at: k - 5) at: 1)
+  ]
+  "IR d'une boucle 1 to: n accumulant par op (13 addition, 15 multiplication) depuis init ; cases
+   n acc i limite"
+  loopIr: m op: op init: init [
+    | b recv n nl nn z one d0 d1 d2 head body exit acc i c acc2 i2 pcs |
+    pcs := self loopPcsOf: m.
+    b := SsaBuilder for: m.
+    recv := b receiver. n := b arg: 1. nl := b const: nil.
+    d0 := b deoptFrames: {{m. 0. recv. {n. nl. nl. nl}. #()}}.
+    b guardInt: n deopt: d0.
+    nn := b unbox: n. z := b intk: init. one := b intk: 1.
+    head := b block: #(#int #int). body := b block: #(). exit := b block: #().
+    b jump: head with: {z. one}.
+    b at: head.
+    acc := (b paramsOf: head) at: 1. i := (b paramsOf: head) at: 2.
+    c := b ile: i with: nn.
+    b branch: c to: body else: exit.
+    b at: body.
+    d1 := b deoptFrames: {{m. pcs at: 1. recv. {n. acc. i. n}. #()}}.
+    acc2 := op = 13 ifTrue: [b iadd: acc with: i deopt: d1] ifFalse: [b imul: acc with: i deopt: d1].
+    d2 := b deoptFrames: {{m. pcs at: 2. recv. {n. acc2. i. n}. #()}}.
+    i2 := b iadd: i with: one deopt: d2.
+    b loopCheck: (b deoptFrames: {{m. pcs at: 1. recv. {n. acc2. i2. n}. #()}}).
+    b jump: head with: {acc2. i2}.
+    b at: exit.
+    b return: (b box: acc).
+    ^b code
+  ]
+  sumIr [ ^self loopIr: SsaSample >> #sumTo: op: 13 init: 0 ]
+  factorialIr [ ^self loopIr: SsaSample >> #factorial: op: 15 init: 1 ]
+  "a x + b x, champs lus sous garde de classe, addition par un envoi"
+  pointIr [
+    | m b recv a bb nl d0 ax bx |
+    m := SsaSample >> #xOf:plus:.
+    b := SsaBuilder for: m.
+    recv := b receiver. a := b arg: 1. bb := b arg: 2. nl := b const: nil.
+    d0 := b deoptFrames: {{m. 0. recv. {a. bb}. #()}}.
+    b guard: a class: SsaPt deopt: d0.
+    b guard: bb class: SsaPt deopt: d0.
+    ax := b field: 0 of: a. bx := b field: 0 of: bb.
+    b return: (b send: #+ to: ax with: {bx} deopt: d0).
+    ^b code
+  ]
+  run: ssa on: rcv with: args [ ssa link. ^[rcv perform: ssa method selector withArguments: args] ensure: [ssa unlink] ]
+
+  testLoopMatchesTheMethod [
+    | ssa s |
+    ssa := self sumIr.
+    s := SsaSample new.
+    #(0 1 10 1000) do: [:n | (self expect: (self run: ssa on: s with: {n})) to equal: (s sumTo: n)]
+  ]
+  "garde d'entier qui échoue : la méthode d'origine reprend au début (limite flottante)"
+  testFailedGuardDeoptimizesToTheMethod [
+    | s |
+    s := SsaSample new.
+    (self expect: (self run: self sumIr on: s with: {3.5})) to equal: (s sumTo: 3.5).
+    (self expect: (self run: self sumIr on: s with: {3.5})) to equal: 6
+  ]
+  "une erreur de la méthode d'origine est la même par l'IR (garde, désoptimisation, erreur)"
+  testErrorsAreTheMethodErrors [
+    | s |
+    s := SsaSample new.
+    (self expect: [self run: self sumIr on: s with: {'x'}]) to raise: Error.
+    (self expect: [s sumTo: 'x']) to raise: Error
+  ]
+  "débordement au milieu de la boucle : reprise à la tête de boucle avec les valeurs de l'IR, la
+   méthode d'origine finit en grands entiers"
+  testOverflowDeoptimizesInTheLoop [
+    | s |
+    s := SsaSample new.
+    (self expect: (self run: self factorialIr on: s with: {20})) to equal: (s factorial: 20).
+    (self expect: (self run: self factorialIr on: s with: {30})) to equal: (s factorial: 30).
+    (self expect: (self run: self factorialIr on: s with: {30}) class == SmallInteger) to beFalse
+  ]
+  testGuardedFieldsAndSend [
+    | s |
+    s := SsaSample new.
+    (self expect: (self run: self pointIr on: s with: {SsaPt x: 3. SsaPt x: 4})) to equal: 7.
+    "garde de classe qui échoue : l'envoi x de la méthode d'origine"
+    (self expect: (self run: self pointIr on: s with: {SsaOther new. SsaPt x: 4})) to equal: 104.
+    "addition envoyée : même erreur que l'origine"
+    (self expect: [self run: self pointIr on: s with: {SsaPt x: nil. SsaPt x: 4}]) to raise: Error
+  ]
+  testDisassembly [
+    | t |
+    t := self sumIr disassembly.
+    (self expect: (t includesSubstring: 'guardint')) to beTrue.
+    (self expect: (t includesSubstring: 'b1(v')) to beTrue
+  ]
+
+  "--- traduction générale (étape 2 avancée)"
+  "même résultat ou même classe d'erreur, la méthode traduite liée à la place de l'originale"
+  same: aClass selector: sel args: args [
+    | m ssa o1 o2 r1 r2 |
+    m := aClass compiledMethodAt: sel.
+    ssa := SsaTranslator translate: m.
+    ssa verify.
+    o1 := aClass new setUp; yourself. o2 := aClass new setUp; yourself.
+    r1 := [o1 perform: sel withArguments: args] on: Error do: [:e | e class].
+    ssa link.
+    r2 := [[o2 perform: sel withArguments: args] on: Error do: [:e | e class]] ensure: [ssa unlink].
+    (self expect: r2 printString) to equal: r1 printString.
+    "abaissée en méthode optimisée, liée à la place de l'originale"
+    o2 := aClass new setUp; yourself.
+    ssa linkLowered.
+    r2 := [[o2 perform: sel withArguments: args] on: Error do: [:e | e class]] ensure: [ssa unlink].
+    (self expect: r2 printString) to equal: r1 printString
+  ]
+  "la vérification du runtime pour une version optimisée (celle de linkOptimized:), sans la lier"
+  verifyLowered: aMethod [
+    | cm old e |
+    cm := (SsaTranslator translate: aMethod) lowered.
+    old := Lisp swapGlobal: 'vf-allow-optimized' with: 1.
+    e := [cm primVerifyIn: aMethod methodClass] ensure: [Lisp swapGlobal: 'vf-allow-optimized' with: old].
+    ^e
+  ]
+  "toutes les méthodes sans primitive de quelques classes du noyau s'abaissent en versions que le
+   runtime accepterait"
+  testKernelMethodsLowerAndVerify [
+    <timeout: 600000>
+    | n |
+    n := 0.
+    {OrderedCollection. Dictionary. String. Interval. StParser. StCompiler. SsaVerifier. SsaTranslator} do: [:c |
+      {c. c class} do: [:k | k selectors do: [:sel | | m e |
+        m := k compiledMethodAt: sel.
+        m primitive = 0 ifTrue: [
+          e := [self verifyLowered: m] on: SsaError do: [:x |
+            (x messageText startsWith: 'traduction refusée : thisContext') ifTrue: [nil] ifFalse: [x messageText]].
+          e isNil ifFalse: [self error: m printString , ' : ' , e].
+          n := n + 1]]]].
+    (self expect: n > 300) to beTrue
+  ]
+  "désoptimisation d'une version abaissée à la garde d'un envoi : la boucle reprend dans l'originale"
+  testLoweredGuardDeoptimizesIntoTheOrigin [
+    | m b ssa r |
+    m := SsaSample compiledMethodAt: #sumTo:.
+    b := SsaBuilder for: m.
+    "garde : l'argument est un entier, sinon reprise au début de la méthode d'origine"
+    b guardInt: (b arg: 1) deopt: (b deoptFrames: {{m. 0. b receiver. {b arg: 1. nil. nil. nil}. #()}}).
+    b return: (b arg: 1).
+    ssa := b code.
+    ssa verify.
+    ssa linkLowered.
+    r := [{SsaSample new sumTo: 7. SsaSample new sumTo: 2.5}] ensure: [ssa unlink].
+    (self expect: r first) to equal: 7.
+    (self expect: r last) to equal: (SsaSample new sumTo: 2.5)
+  ]
+  testTranslatedMethodsMatchTheirOrigin [
+    self same: SsaWide selector: #sumOf: args: #(10).
+    self same: SsaWide selector: #sumOf: args: #(3.5).
+    self same: SsaWide selector: #firstAbove: args: #(8).
+    self same: SsaWide selector: #firstAbove: args: #(100).
+    self same: SsaWide selector: #countAbove: args: #(5).
+    self same: SsaWide selector: #bump args: #().
+    self same: SsaWide selector: #globalName args: #().
+    self same: SsaWide selector: #choose: args: #(true).
+    self same: SsaWide selector: #choose: args: #(false).
+    self same: SsaWide selector: #choose: args: #(3).
+    self same: SsaWide selector: #gcd:with: args: #(84 36).
+    self same: SsaWide selector: #list args: #().
+    self same: SsaWide selector: #squares args: #().
+    self same: SsaWideSub selector: #describe args: #().
+    self same: SsaWide selector: #divide:by: args: #(7 0)
+  ]
+  "toutes les méthodes de quelques classes du noyau se traduisent en une IR que le vérificateur
+   accepte (refus permis : thisContext)"
+  testKernelMethodsTranslateAndVerify [
+    <timeout: 600000>
+    | n |
+    n := 0.
+    {OrderedCollection. Dictionary. String. Interval. StParser. StCompiler. SsaVerifier. SsaTranslator} do: [:c |
+      {c. c class} do: [:k | k selectors do: [:sel | | m |
+        m := k compiledMethodAt: sel.
+        [(SsaTranslator translate: m) verify. n := n + 1]
+          on: SsaError do: [:e | (e messageText startsWith: 'traduction refusée : thisContext')
+            ifFalse: [self error: m printString , ' : ' , e messageText]]]]].
+    (self expect: n > 300) to beTrue
+  ]
+
+  "--- refus du vérificateur"
+  refused: ssa [ (self expect: [ssa verify]) to raise: SsaError ]
+  testRefusesUseBeforeDefinition [
+    | m b t f j v |
+    m := SsaSample >> #sumTo:.
+    b := SsaBuilder for: m.
+    t := b block: #(). f := b block: #(). j := b block: #().
+    b branch: (b ident: (b receiver) with: (b arg: 1)) to: t else: f.
+    b at: t. v := b const: 1. b jump: j with: #().
+    b at: f. b jump: j with: #().
+    "v n'est défini que d'un côté"
+    b at: j. b return: v.
+    self refused: b code
+  ]
+  testRefusesFieldWithoutGuard [
+    | m b |
+    m := SsaSample >> #xOf:plus:.
+    b := SsaBuilder for: m.
+    b return: (b field: 0 of: (b arg: 1)).
+    self refused: b code
+  ]
+  testRefusesFieldBeyondTheGuardedClass [
+    | m b a d |
+    m := SsaSample >> #xOf:plus:.
+    b := SsaBuilder for: m.
+    a := b arg: 1.
+    d := b deoptFrames: {{m. 0. b receiver. {a. a}. #()}}.
+    b guard: a class: SsaPt deopt: d.
+    b return: (b field: 2 of: a).
+    self refused: b code
+  ]
+  testRefusesUnboxWithoutGuard [
+    | m b |
+    m := SsaSample >> #sumTo:.
+    b := SsaBuilder for: m.
+    b return: (b box: (b unbox: (b arg: 1))).
+    self refused: b code
+  ]
+  testRefusesWrongTypes [
+    | m b n |
+    m := SsaSample >> #sumTo:.
+    b := SsaBuilder for: m.
+    n := b arg: 1.
+    "addition d'objets, sans garde ni déballage"
+    b return: (b box: (b iadd: n with: n deopt: (b deoptFrames: {{m. 0. b receiver. {n. n. n. n}. #()}}))).
+    self refused: b code
+  ]
+  "--- étape 1 : versions de l'optimiseur traduites en IR"
+  "chauffe la méthode jusqu'à son profil (saute le test sans JIT des méthodes), puis l'IR de la
+   version que l'optimiseur en fait"
+  irOf: sel warm: aBlock [
+    | m n ssa |
+    m := SsaOptBench >> sel.
+    n := 0.
+    [m sendProfile isNil and: [n < 30000]] whileTrue: [aBlock value. n := n + 1].
+    m sendProfile isNil ifTrue: [^self skip: 'JIT des méthodes coupé'].
+    5 timesRepeat: aBlock.
+    Optimizer mirror linkOptimized: nil for: m dependencies: #().
+    ssa := SsaTranslator translateVersionOf: m.
+    (self expect: ssa notNil) to beTrue.
+    ssa verify.
+    ^ssa
+  ]
+  "résultat de l'envoi, IR abaissée puis interprétée liée à la place de l'originale"
+  both: ssa do: aBlock [
+    | r1 r2 |
+    ssa linkLowered.
+    r1 := aBlock ensure: [ssa unlink].
+    ssa link.
+    r2 := aBlock ensure: [ssa unlink].
+    (self expect: r2) to equal: r1.
+    ^r1
+  ]
+  pt: ax y: ay [ ^SsaOptPoint new setX: ax y: ay; yourself ]
+  "versions (inlining, gardes, gardes d'entrée, corps par classe, débordement d'entier) traduites,
+   vérifiées, abaissées : mêmes résultats que l'originale, et le runtime accepte la version abaissée"
+  testOptimizedVersionsTranslateAndMatch [
+    <timeout: 120000>
+    | b p c |
+    b := SsaOptBench new. p := self pt: 3 y: 4.
+    c := {self pt: 1 y: 2. SsaOptPoint3 new setX: 2 y: 3; yourself. self pt: 4 y: 0}.
+    {{#loop:n:. [b loop: p n: 5]. [b loop: p n: 500]}.
+     {#poly:. [b poly: c]. [b poly: c , {SsaOptOther new}]}.
+     {#norms:n:. [b norms: (self pt: -3 y: 4) n: 3]. [b norms: (self pt: -3 y: 4) n: 10]}.
+     {#bumps:n:. [b bumps: (self pt: 0 y: 0) n: 3]. [b bumps: (self pt: 0 y: 0) n: 1000]}.
+     {#doubling:n:. [b doubling: p n: 3]. [b doubling: p n: 70]}} do: [:e | | ssa expected cm old err |
+      ssa := self irOf: (e at: 1) warm: (e at: 2).
+      (self expect: ssa layout ~~ ssa method) to beTrue.
+      (self expect: ssa method) to beIdenticalTo: SsaOptBench >> (e at: 1).
+      expected := (e at: 3) value.
+      (self expect: (self both: ssa do: (e at: 3))) to equal: expected.
+      cm := ssa lowered.
+      old := Lisp swapGlobal: 'vf-allow-optimized' with: 1.
+      err := [cm primVerifyIn: SsaOptBench] ensure: [Lisp swapGlobal: 'vf-allow-optimized' with: old].
+      (self expect: err) to beNil]
+  ]
+  "garde d'entrée (DEOPTUNCOMMON) qui échoue : la version est déliée et l'activation finit dans
+   l'originale, IR abaissée comme interprétée"
+  testEntryGuardFailureUnlinksAndFinishesInTheOriginal [
+    <timeout: 120000>
+    | b p q ssa m |
+    b := SsaOptBench new. p := self pt: 3 y: 4. q := SsaOptPoint3 new setX: 3 y: 4; yourself.
+    m := SsaOptBench >> #entryGuarded:n:.
+    ssa := self irOf: #entryGuarded:n: warm: [b entryGuarded: p n: 5].
+    (self expect: (ssa blocks anySatisfy: [:k | k terminator op = 35])) to beTrue.
+    ssa linkLowered.
+    (self expect: (b entryGuarded: p n: 10)) to equal: 280.
+    (self expect: (b entryGuarded: q n: 10)) to equal: 10 * ((3 * 30) + (4 * 4) + 30).
+    (self expect: m optimizedVersion) to beNil.
+    ssa link.
+    (self expect: (b entryGuarded: q n: 10)) to equal: 10 * ((3 * 30) + (4 * 4) + 30).
+    (self expect: m optimizedVersion) to beNil
+  ]
+  "un envoi qui reste redéfinit l'appelée inlinée au milieu de la boucle : la version liée avec les
+   dépendances de l'optimiseur est défaite, la lecture de validité au saut arrière désoptimise"
+  testRedefinitionDuringALoopIsSeenAfterTheSend [
+    <timeout: 120000>
+    | b p ssa |
+    b := SsaOptBench new. p := self pt: 2 y: 0.
+    b hook: [:i | nil].
+    ssa := self irOf: #hooked:n: warm: [b hooked: p n: 3].
+    (self expect: ssa dependencies notEmpty) to beTrue.
+    b hook: [:i | i = 5 ifTrue: [SsaOptPoint compile: 'x [ ^x + 100 ]']].
+    [ssa linkLowered.
+     (self expect: (b hooked: p n: 10)) to equal: (4 * 2) + (6 * 102).
+     (self expect: (SsaOptBench >> #hooked:n:) optimizedVersion) to beNil.
+     SsaOptPoint compile: 'x [ ^x ]'.
+     ssa link.
+     (self expect: (b hooked: p n: 10)) to equal: (4 * 2) + (6 * 102).
+     (self expect: (SsaOptBench >> #hooked:n:) optimizedVersion) to beNil]
+      ensure: [SsaOptPoint compile: 'x [ ^x ]'. ssa unlink]
+  ]
+  "ISCLASS suivi d'un BRANCH : garde sur l'arête vers un bloc qui n'a pas d'autre prédécesseur"
+  isClassIr: twoPreds [
+    | m b a c t f d |
+    m := SsaSample >> #xOf:plus:.
+    b := SsaBuilder for: m.
+    a := b arg: 1.
+    c := b isClass: a class: SsaPt.
+    t := b block: #(). f := b block: #().
+    b branch: c to: t else: f.
+    b at: f.
+    twoPreds ifTrue: [b jump: t with: #()] ifFalse: [
+      d := b deoptFrames: {{m. 0. b receiver. {a. b arg: 2}. #()}}.
+      b deopt: d].
+    b at: t. b return: (b field: 0 of: a).
+    ^b code
+  ]
+  testIsClassBranchGuardsItsTrueEdge [
+    | ok |
+    ok := self isClassIr: false.
+    ok verify.
+    (self expect: (self run: ok on: SsaSample new with: {SsaPt x: 4. SsaPt x: 1})) to equal: 4.
+    (self expect: (self run: ok on: SsaSample new with: {SsaOther new. SsaPt x: 1})) to equal: 101.
+    self refused: (self isClassIr: true)
+  ]
+  "étape 3 : la version abaissée porte le texte VM de son IR ; la liaison l'assemble (traduction de la
+   version posée) et la version liée donne les mêmes résultats, boucles longues comprises"
+  testSsaMethodIsTranslatedAtLink [
+    <timeout: 120000>
+    | b p |
+    b := SsaOptBench new. p := self pt: 3 y: 4.
+    {{#loop:n:. [b loop: p n: 5]. [b loop: p n: 3000]}.
+     {#bumps:n:. [b bumps: (self pt: 0 y: 0) n: 3]. [b bumps: (self pt: 0 y: 0) n: 3000]}.
+     {#doubling:n:. [b doubling: p n: 3]. [b doubling: p n: 70]}} do: [:e | | ssa expected low j |
+      ssa := self irOf: (e at: 1) warm: (e at: 2).
+      expected := (e at: 3) value.
+      low := ssa lowered.
+      (self expect: low literals last ssaMethod) to beIdenticalTo: ssa.
+      Optimizer mirror linkOptimized: low for: ssa method dependencies: ssa dependencies.
+      "(irOf:warm: saute le test sans JIT des méthodes : la traduction est posée)"
+      [j := low instVarAt: 12.
+       (self expect: (j isInteger and: [j < -1])) to beTrue.
+       (self expect: (e at: 3) value) to equal: expected] ensure: [ssa unlink]]
+  ]
+  "étape 2c : une méthode sans boucle trop grande pour le JIT de l'étage 2 (#427) est mise dans la file
+   de l'optimiseur par le runtime ; sans profil, elle est traduite par l'IR et liée, même résultat,
+   débordements compris"
+  testStraightMethodTooBigForTheJitGoesThroughIr [
+    <timeout: 120000>
+    | m n src b r0 r1 wasRunning |
+    b := SsaOptBench new.
+    n := 0.
+    [(SsaOptBench >> #loop:n:) sendProfile isNil and: [n < 30000]] whileTrue: [b loop: (self pt: 1 y: 1) n: 2. n := n + 1].
+    (SsaOptBench >> #loop:n:) sendProfile isNil ifTrue: [^self skip: 'JIT des méthodes coupé'].
+    n := 30.
+    [src := WriteStream on: String new.
+     src nextPutAll: 'straight: x [ | s | s := x'.
+     1 to: n do: [:k | src nextPutAll: '. s := s + (x max: '; print: k; nextPutAll: ')'].
+     src nextPutAll: '. ^s ]'.
+     SsaOptBench compile: src contents.
+     m := SsaOptBench >> #straight:.
+     m bytecodes size <= 420] whileTrue: [n := n + 5].
+    [| big |
+     (self expect: m bytecodes size <= 600) to beTrue.
+     "résultats attendus calculés sans la méthode ; l'optimiseur tourne avant son premier appel : au seuil 1
+      du JIT (variante de la CI), ce premier appel est le refus de l'étage 2 qui la confie à l'optimiseur,
+      une seule fois et seulement s'il tourne"
+     big := SmallInteger maxVal - 3.
+     r0 := (1 to: n) inject: 5 into: [:s :k | s + (5 max: k)].
+     r1 := (1 to: n) inject: big into: [:s :k | s + (big max: k)].
+     wasRunning := Optimizer isRunning.
+     wasRunning ifFalse: [Optimizer startFromRuntime: 1].
+     (self expect: (b straight: 5)) to equal: r0.
+     [n := 0.
+      [m optimizedVersion isNil and: [n < 20000]] whileTrue: [
+        b straight: 5. n := n + 1.
+        (n \\ 500) = 0 ifTrue: [(Delay forMilliseconds: 1) wait]].
+      (self expect: m optimizedVersion notNil) to beTrue.
+      (self expect: (Deoptimizer mapOf: m optimizedVersion) ssaMethod notNil) to beTrue.
+      (self expect: (Optimizer stats at: #plain) > 0) to beTrue.
+      (self expect: (b straight: 5)) to equal: r0.
+      (self expect: (b straight: SmallInteger maxVal - 3)) to equal: r1]
+       ensure: [wasRunning ifFalse: [Optimizer stop]]]
+      ensure: [SsaOptBench removeSelector: #straight:]
+  ]
+  "plus de 256 envois : la traduction de l'IR n'a de cache en ligne que pour les 256 premiers, comme
+   celle des bytecodes (au-delà, un cache écrivait hors de stjit-arena quand la zone de la traduction en
+   touchait la fin : défaut qui allait et venait avec la disposition du code)"
+  testIrTranslationWithMoreThan256Sends [
+    <timeout: 120000>
+    | src m b ssa low expected j |
+    b := SsaOptBench new.
+    src := WriteStream on: String new.
+    src nextPutAll: 'many: x [ | s | s := 0'.
+    1 to: 270 do: [:k | src nextPutAll: '. s := s + (x max: '; print: k \\ 7; nextPutAll: ')'].
+    src nextPutAll: '. ^s ]'.
+    SsaOptBench compile: src contents.
+    m := SsaOptBench >> #many:.
+    [expected := (1 to: 9) collect: [:x | b many: x].
+     ssa := SsaTranslator translate: m.
+     ssa setDependencies: #().
+     ssa verify.
+     low := ssa lowered.
+     Optimizer mirror linkOptimized: low for: m dependencies: #().
+     j := low instVarAt: 12.
+     (self expect: (j isInteger and: [j < -1])) to beTrue.
+     (self expect: ((1 to: 9) collect: [:x | b many: x])) to equal: expected]
+      ensure: [Optimizer mirror linkOptimized: nil for: m dependencies: #(). SsaOptBench removeSelector: #many:]
+  ]
+  "étape 5 : une version abaissée gardée pour l'image (rememberForImage) est liée telle quelle au
+   démarrage (reoptimizeRemembered), sans réoptimiser"
+  testImageIrIsRelinkedWithoutReoptimizing [
+    <timeout: 120000>
+    | b p m v expected before |
+    b := SsaOptBench new. p := self pt: 3 y: 4.
+    m := SsaOptBench >> #doubling:n:.
+    v := self optimized: m warm: [b doubling: p n: 3].
+    [expected := b doubling: p n: 70.
+     Optimizer remember: {m}.
+     (self expect: (Optimizer remembered includes: m)) to beTrue.
+     "comme après le chargement d'une image : la version n'est plus liée"
+     Optimizer mirror linkOptimized: nil for: m dependencies: #().
+     before := Optimizer stats at: #relinked.
+     (self expect: Optimizer reoptimizeRemembered) to equal: 1.
+     (self expect: m optimizedVersion) to beIdenticalTo: v.
+     (self expect: (Optimizer stats at: #relinked)) to equal: before + 1.
+     (self expect: (b doubling: p n: 70)) to equal: expected]
+      ensure: [Optimizer mirror linkOptimized: nil for: m dependencies: #()]
+  ]
+  "étape 5 : une IR forgée dans l'image (octets coupés, SsaMethod d'une autre méthode) est refusée ; la
+   méthode est réoptimisée d'après ses profils, même résultat"
+  testForgedImageIrIsRefusedAndReoptimized [
+    <timeout: 120000>
+    | b p |
+    b := SsaOptBench new. p := self pt: 3 y: 4.
+    "(une méthode par forgerie : l'optimiseur n'optimise pas une méthode plus de MaxOptimizations fois)"
+    {{#loop:n:. [b loop: p n: 5]. [b loop: p n: 300].
+       [:s | s instVarAt: 2 put: ((s instVarAt: 2) copyFrom: 1 to: (s instVarAt: 2) size - 1)]}.
+     {#bumps:n:. [b bumps: (self pt: 0 y: 0) n: 3]. [b bumps: (self pt: 0 y: 0) n: 300].
+       [:s | s instVarAt: 1 put: SsaOptBench >> #loop:n:]}} do: [:e | | m v forged before expected |
+      m := SsaOptBench >> (e at: 1).
+      v := self optimized: m warm: (e at: 2).
+      [expected := (e at: 3) value.
+       forged := (Deoptimizer mapOf: v) ssaMethod shallowCopy.
+       (e at: 4) value: forged.
+       (Deoptimizer mapOf: v) setSsaMethod: forged.
+       Optimizer remember: {m}.
+       Optimizer mirror linkOptimized: nil for: m dependencies: #().
+       before := Optimizer stats at: #relinked.
+       Optimizer reoptimizeRemembered.
+       (self expect: (Optimizer stats at: #relinked)) to equal: before.
+       (self expect: m optimizedVersion notNil) to beTrue.
+       (self expect: m optimizedVersion == v) to beFalse.
+       (self expect: (e at: 3) value) to equal: expected]
+        ensure: [Optimizer mirror linkOptimized: nil for: m dependencies: #()]]
+  ]
+  "version de m par l'optimiseur, abaissée par l'IR, liée"
+  optimized: m warm: aBlock [
+    | n v |
+    n := 0.
+    [m sendProfile isNil and: [n < 30000]] whileTrue: [aBlock value. n := n + 1].
+    m sendProfile isNil ifTrue: [^self skip: 'JIT des méthodes coupé'].
+    5 timesRepeat: aBlock.
+    Optimizer mirror linkOptimized: nil for: m dependencies: #().
+    v := Optimizer optimize: m.
+    (self expect: v notNil) to beTrue.
+    (self expect: (Deoptimizer mapOf: v) ssaMethod notNil) to beTrue.
+    ^v
+  ]
+  "une SsaMethod forgée (case hors du cadre, octets coupés, littéral absent de la version, valeur hors
+   de la numérotation) est refusée par le runtime avant toute émission : la version garde la
+   traduction ordinaire de ses octets, même résultat"
+  testForgedSsaMethodIsRefusedAtLink [
+    <timeout: 120000>
+    | b p ssa expected forgeries |
+    b := SsaOptBench new. p := self pt: 3 y: 4.
+    ssa := self irOf: #loop:n: warm: [b loop: p n: 5].
+    expected := b loop: p n: 300.
+    forgeries := {
+      [:s :pl | pl instVarAt: 2 put: ((pl instVarAt: 2) collect: [:x | x max: (pl instVarAt: 1) + 100])].
+      [:s :pl | s instVarAt: 2 put: ((s instVarAt: 2) copyFrom: 1 to: (s instVarAt: 2) size - 1)].
+      [:s :pl | pl instVarAt: 10 put: ((pl instVarAt: 10) collect: [:x | x max: 10000])].
+      [:s :pl | pl instVarAt: 3 put: ((pl instVarAt: 3) collect: [:x | x + 100000])].
+      [:s :pl | s instVarAt: 9 put: 42]}.
+    ssa unlink.
+    forgeries do: [:f | | low forged pl |
+      low := ssa lowered.
+      forged := ssa shallowCopy.
+      pl := ssa placement shallowCopy.
+      forged instVarAt: 9 put: pl.
+      f value: forged value: pl.
+      low literals last setSsaMethod: forged.
+      Optimizer mirror linkOptimized: low for: ssa method dependencies: ssa dependencies.
+      [| j |
+       j := low instVarAt: 12.
+       (self expect: (j isInteger and: [j < -1])) to beFalse.
+       (self expect: (b loop: p n: 300)) to equal: expected] ensure: [ssa unlink]]
+  ]
+  "références d'état : case de l'activation, objet recréé, fermeture, cadre englobant"
+  refState: aRef [
+    | m b d |
+    m := SsaSample >> #xOf:plus:.
+    b := SsaBuilder for: m.
+    d := b deoptFrames: {{m. 0. b receiver. {aRef. b arg: 2}. #()}}.
+    b deopt: d.
+    ^b code
+  ]
+  testStateReferences [
+    (SsaVerifier on: (self refState: #(#aslot 1))) verify.
+    (SsaVerifier on: (self refState: {#object. 1. SsaPt. {#(#aslot 0). #(#aslot 1)}})) verify.
+    self refused: (self refState: #(#aslot 2)).
+    self refused: (self refState: {#object. 1. SsaPt. {#(#aslot 0)}}).
+    self refused: (self refState: {#closure. SsaSample >> #sumTo:. 0}).
+    self refused: (self refState: #(#bogus 1)).
+    self refused: (self refState: 12345)
+  ]
+  testRefusesOuterFrameIndex [
+    | m b d |
+    m := SsaSample >> #xOf:plus:.
+    b := SsaBuilder for: m.
+    d := b deoptFrames: {{m. 0. b receiver. {b arg: 1. b arg: 2}. #(). 0}}.
+    b deopt: d.
+    self refused: b code
+  ]
+  testRefusesJumpArgumentCount [
+    | m b h |
+    m := SsaSample >> #sumTo:.
+    b := SsaBuilder for: m.
+    h := b block: #(#obj).
+    b jump: h with: #().
+    b at: h. b return: ((b paramsOf: h) at: 1).
+    self refused: b code
+  ]
+  "cadre dont la pile n'a pas la profondeur que le vérificateur des bytecodes calcule au pc"
+  testRefusesDeoptFrameDepth [
+    | m b n d |
+    m := SsaSample >> #sumTo:.
+    b := SsaBuilder for: m.
+    n := b arg: 1.
+    d := b deoptFrames: {{m. 0. b receiver. {n. n. n. n}. {n}}}.
+    b deopt: d.
+    self refused: b code
+  ]
+  testRefusesMalformedBytes [
+    | ok c |
+    ok := self sumIr.
+    c := ok code.
+    self refused: (SsaMethod method: ok method code: (c copyFrom: 1 to: c size - 1) literals: ok literals deopts: ok deopts).
+    self refused: (SsaMethod method: ok method code: c , #[0] literals: ok literals deopts: ok deopts).
+    self refused: (SsaMethod method: ok method code: (c copy at: 2 put: 9; yourself) literals: ok literals deopts: ok deopts).
+    self refused: (SsaMethod method: ok method code: c literals: #() deopts: ok deopts).
+    self refused: (SsaMethod method: ok method code: c literals: ok literals deopts: #()).
+    self refused: (SsaMethod method: ok method code: #[] literals: ok literals deopts: ok deopts)
+  ]
+  "octets changés au hasard (graine fixe) : vérifiés ou refusés par une SsaError, rien d'autre ; une IR
+   qui passe le vérificateur s'exécute ou désoptimise sans erreur du runtime"
+  testMutatedBytesAreRefusedCleanly [
+    | ok seed other |
+    ok := self sumIr.
+    seed := 12345.
+    other := 0.
+    300 timesRepeat: [| c k |
+      c := ok code copy.
+      1 to: 3 do: [:x |
+        seed := (seed * 1103515245 + 12345) \\ 2147483648.
+        k := seed \\ c size + 1.
+        seed := (seed * 1103515245 + 12345) \\ 2147483648.
+        c at: k put: seed \\ 256].
+      [[(SsaMethod method: ok method code: c literals: ok literals deopts: ok deopts) verify]
+        on: SsaError do: [:e | nil]]
+          on: Error do: [:e | other := other + 1]].
+    (self expect: other) to equal: 0
+  ]
+]

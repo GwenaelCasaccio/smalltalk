@@ -201,13 +201,16 @@ ListView subclass: NavList [
 
 "--- volet : titre sur la première ligne, liste en dessous"
 View subclass: BrowserPane [
-  | name title list |
+  "(key et pas name : View hérite déjà d'une variable name de la View des vues déclarées, 89-views.st ;
+    la redéclarer donnait une disposition différente quand le chargeur recompilait ce fichier au
+    démarrage, et des accesseurs rapides hors de l'objet)"
+  | key title list |
   BrowserPane class >> named: aSymbol title: aString [ ^self new setName: aSymbol title: aString ]
   | refresher |
-  setName: aSymbol title: aString [ name := aSymbol. title := aString. list := NavList new. list parent: self ]
+  setName: aSymbol title: aString [ key := aSymbol. title := aString. list := NavList new. list parent: self ]
   "[ ] évalué avant chaque dessin (contenu relu s'il a changé)"
   refresher: aBlock [ refresher := aBlock ]
-  name [ ^name ]
+  name [ ^key ]
   title [ ^title ]
   title: aString [ title := aString ]
   list [ ^list ]
@@ -382,6 +385,7 @@ Application subclass: Browser [
     (act value: #factsOfMethod value: 'Faits de la méthode' value: 'Types' value: [:b | b factsOfMethod]) visible: live.
     (act value: #typePragmas value: 'Montrer les pragmas de types' value: 'Types' value: [:b | b toggleTypePragmas])
       checked: [:b | Browser showTypePragmas].
+    (act value: #irOfMethod value: 'Version abaissée (IR)' value: 'Optimiseur' value: [:b | b irOfMethod]) visible: live.
     (act value: #newCategory value: 'Nouvelle catégorie…' value: 'Catégories' value: [:b | b newCategory])
       visible: [:b | b environment canOrganize].
     ((act value: #renameCategory value: 'Renommer la catégorie…' value: 'Catégories' value: [:b | b renameCategory])

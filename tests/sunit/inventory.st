@@ -102,9 +102,11 @@ TestCase subclass: InventoryTest [
    826 -> 827 : RecipeBuilder class >> extensionProblemsOf:, qui cherche par leur nom les classes
    qu'une recette étend (étape 6) ; #stateClassVariables 20 -> 21 (2026-12-24) : TypeMatcher Cache, vérificateurs des branches de
    match: rangés par site, une case par domaine (types valeurs 5) ; #serviceMethods 827 -> 828 :
-   TyRefined >> predicate, qui compile le prédicat écrit d'un type raffiné (types valeurs 6)"
+   TyRefined >> predicate, qui compile le prédicat écrit d'un type raffiné (types valeurs 6) ;
+   #serviceMethods 828 -> 829 (2026-12-26) : Optimizer class >> ir:, qui cherche par leur nom les
+   classes de l'IR SSA, absentes du noyau des conteneurs (épique #437)"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 828) #(#stateMethods 18)
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 829) #(#stateMethods 18)
        #(#writtenClassVariables 209) #(#stateClassVariables 21) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [

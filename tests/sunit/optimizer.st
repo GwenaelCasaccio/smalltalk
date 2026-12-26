@@ -396,8 +396,9 @@ TestCase subclass: OptimizerTest [
     b := OptzBench new. p := self pt: 1 y: 2.
     opt := self optimize: #doubling:n: warm: [b doubling: p n: 5].
     (self expect: opt notNil) to beTrue.
-    "INT_ARITH : 33"
-    (self expect: ((StBytecodeReader on: opt) instructions anySatisfy: [:i | (i at: 2) = 33])) to beTrue.
+    "INT_ARITH : 33 ; une version abaissée par l'IR (épique #437) en fait un envoi, SEND_ARITH : 26"
+    (self expect: ((StBytecodeReader on: opt) instructions anySatisfy: [:i |
+      (i at: 2) = 33 or: [(i at: 2) = 26 and: [(Deoptimizer mapOf: opt) ssaMethod notNil]]])) to beTrue.
     (self expect: (b doubling: p n: 10)) to equal: 1024.
     (self expect: (b doubling: p n: 70)) to equal: (2 raisedTo: 70).
     (self expect: (b doubling: p n: 62)) to equal: (2 raisedTo: 62).

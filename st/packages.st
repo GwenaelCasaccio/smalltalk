@@ -21,7 +21,7 @@
     #('83-grammar' '83-grammarmeta' '84-regex' '84-syntaxes'))
   #('Compilateur' 'compilateur Smalltalk, optimiseur adaptatif, Smalltalk système et runtime'
     #('Langages' 'Noyau')
-    #('84-stast' '84-stcache' '84-stcompiler' '84-stloader' '84-stparser' '84-stscanner' '85-optimizer' '99-lisp' '99-lispprobes'
+    #('84-stast' '84-stcache' '84-stcompiler' '84-stloader' '84-stparser' '84-stscanner' '85-optimizer' '85-optimizerssa' '99-lisp' '99-lispprobes'
       '99-runtimeinvariants' '99-runtimeupdate' '99-xkernelobject' '99-xsystem' '99-xsystemcompile' '99-xsystemfacts'
       '99-xsystemtypes' '99-xsystemzruntime' '99-xsystemzupdate'))
   #('Types' 'typage structurel graduel'

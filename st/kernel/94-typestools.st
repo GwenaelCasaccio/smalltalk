@@ -888,6 +888,17 @@ Browser extend [
             kind isNil ifTrue: [ps] ifFalse: [ps select: [:p | p kind == kind]]] on: Error do: [:e | 'Erreur : ' , e messageText]]
           in: desktop then: [:ps | self showTypeProblems: ps title: 'Types : ' , cat name , (kind isNil ifTrue: [''] ifFalse: [' (' , kind , ')'])]]
   ]
+  "IR de la méthode choisie (épique #437, étape 7) : celle de sa version abaissée liée, sinon sa
+   traduction ; calcul par ToolJob"
+  irOfMethod [
+    | p m |
+    p := self selectedLiveMethod.
+    p isNil ifTrue: [^desktop message: 'Choisir une méthode'].
+    m := (p at: 2) compiledMethodAt: (p at: 1).
+    desktop message: 'IR de ' , (p at: 1) , '…'.
+    ToolJob run: [[Optimizer irTextOf: m] on: Error do: [:e | 'Erreur : ' , e messageText]]
+      in: desktop then: [:t | ResultViewer openText: t title: 'IR : ' , (p at: 2) name , '>>' , (p at: 1) in: desktop]
+  ]
   "sélecteur et classe choisis (système vivant), nil sinon"
   selectedLiveMethod [
     | sel c |
@@ -1116,7 +1127,7 @@ Inspector extend [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Behavior Browser Change ChangesTool Character Command Delay Dictionary Error Fs
-  IdentityDictionary IdentitySet Inspector LiveEnvironment MethodList Object OrderedCollection ResultViewer
+  IdentityDictionary IdentitySet Inspector LiveEnvironment MethodList Object Optimizer OrderedCollection ResultViewer
   RunError Smalltalk StParseError StParser String ToolEval ToolJob TyContext TyRef TySig TyType TypeChecker
   TypeEnvironment TypeFacts TypeParser TypeProblem TypeRefactoring TypeStats TypeSyntaxError Workspace
   WriteStream"
