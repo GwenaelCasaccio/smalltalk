@@ -355,7 +355,7 @@ Object subclass: OptimizerState [
   counts [ ^counts ifNil: [counts := Dictionary new] ]
   proc [ ^proc ] proc: p [ proc := p ]
   sem [ ^sem ] sem: s [ sem := s ]
-  stats [ ^stats ifNil: [stats := Dictionary new. #(#optimized #refused #failed #exhausted #typedSites #provenSites #lowered #plain) do: [:k | stats at: k put: 0]. stats] ]
+  stats [ ^stats ifNil: [stats := Dictionary new. #(#optimized #refused #failed #exhausted #typedSites #provenSites #lowered #plain #relinked) do: [:k | stats at: k put: 0]. stats] ]
 ]
 
 StBytecodes subclass: Optimizer [
@@ -557,15 +557,21 @@ StBytecodes subclass: Optimizer [
    inlinées : objets du tas, sans le code natif ni les liens, que l'image ne garde pas) ; au démarrage,
    elles sont réoptimisées en tâche de fond d'après ces profils, sans attendre d'être de nouveau
    chaudes"
-  Optimizer class >> rememberForImage [
-    | r |
+  "(épique #437, étape 5 : avec la version abaissée par l'IR quand elle en porte une, et le contrat de
+   l'image : #(méthode profils version contrat), la version nil sinon)"
+  Optimizer class >> rememberForImage [ ^self remember: self report methods ]
+  "même chose pour ces méthodes seulement"
+  Optimizer class >> remember: someMethods [
+    | r contract |
     r := OrderedCollection new.
-    self report methods do: [:m | | v profiles |
+    contract := ImageContract current version.
+    someMethods do: [:m | | v profiles low |
       profiles := IdentityDictionary new.
       v := m optimizedVersion.
       (Array with: m) , (v isNil ifTrue: [#()] ifFalse: [self inlinedMethodsOf: v]) do: [:x |
         (profiles includesKey: x) ifFalse: [x sendProfile ifNotNil: [:p | profiles at: x put: p]]].
-      profiles isEmpty ifFalse: [r add: (Array with: m with: profiles)]].
+      low := (v notNil and: [(Deoptimizer mapOf: v) notNil and: [(Deoptimizer mapOf: v) ssaMethod notNil]]) ifTrue: [v] ifFalse: [nil].
+      (profiles isEmpty and: [low isNil]) ifFalse: [r add: (Array with: m with: profiles with: low with: contract)]].
     State warm: (r isEmpty ifTrue: [nil] ifFalse: [r asArray]).
     ^r size
   ]
@@ -593,8 +599,35 @@ StBytecodes subclass: Optimizer [
     w do: [:e | | m |
       m := e at: 1.
       ((self isCurrent: m) and: [m optimizedVersion isNil]) ifTrue: [
-        ([self optimize: m profiles: (e at: 2)] on: Error do: [:x | self count: #failed. nil]) isNil ifFalse: [k := k + 1]]].
+        (self relinkRemembered: e)
+          ifTrue: [k := k + 1]
+          ifFalse: [
+            ((e at: 2) isEmpty not and: [([self optimize: m profiles: (e at: 2)] on: Error do: [:x | self count: #failed. nil]) notNil])
+              ifTrue: [k := k + 1]]]].
     ^k
+  ]
+  "épique #437, étape 5 : la version abaissée gardée par l'image est liée telle quelle, sans profiler ni
+   optimiser, si sa SsaMethod est celle de la méthode, du même contrat, sur des méthodes inlinées encore
+   installées, et si le juge (SsaVerifier) l'accepte : une IR de l'image n'est pas fiable. Le runtime
+   la vérifie encore à la liaison avant de la traduire. Rend vrai si elle est liée ; faux : réoptimisée
+   d'après les profils (ou laissée)"
+  Optimizer class >> relinkRemembered: anEntry [
+    | m low map ssa |
+    (anEntry size >= 4 and: [(low := anEntry at: 3) notNil]) ifFalse: [^false].
+    m := anEntry at: 1.
+    (anEntry at: 4) = ImageContract current version ifFalse: [self noteReason: #imageIrStale. ^false].
+    (low isKindOf: CompiledMethod) ifFalse: [self noteReason: #imageIrRefused. ^false].
+    map := Deoptimizer mapOf: low.
+    ssa := map isNil ifTrue: [nil] ifFalse: [map ssaMethod].
+    ((ssa isKindOf: SsaMethod) and: [ssa method == m]) ifFalse: [self noteReason: #imageIrRefused. ^false].
+    ((self inlinedMethodsOf: low) allSatisfy: [:x | (x isKindOf: CompiledMethod) and: [self isCurrent: x]])
+      ifFalse: [self noteReason: #imageIrStale. ^false].
+    ([ssa verify. true] on: Error do: [:e | false]) ifFalse: [self noteReason: #imageIrRefused. ^false].
+    ([self mirror linkOptimized: low for: m dependencies: ssa dependencies. true] on: Error do: [:e | false])
+      ifFalse: [self noteReason: #imageIrRefused. ^false].
+    self count: #relinked.
+    State note: ((OptimizerEvent kind: #image method: m detail: #()) version: low; dependencies: ssa dependencies; yourself).
+    ^true
   ]
   "aMethod est-elle encore la méthode installée de sa classe pour son sélecteur ?"
   Optimizer class >> isCurrent: aMethod [
@@ -2094,7 +2127,8 @@ Object subclass: OptScope [
  vivantes, désoptimisations, méthodes mises en file par le runtime, seuil, comptes de l'optimiseur,
  et les méthodes optimisées"
 "un événement de l'optimiseur (outil « Optimiseur ») : #optimized, #warm (réoptimisée au démarrage),
- #plain (traduite par l'IR sans profil, étape 2c de l'épique #437), #refused, #exhausted, #failed ;
+ #plain (traduite par l'IR sans profil, étape 2c de l'épique #437), #image (version gardée par l'image,
+ liée au démarrage sans réoptimiser, étape 5), #refused, #exhausted, #failed ;
  detail : gardes (#optimized, #warm) ou raison"
 Object subclass: OptimizerEvent [
   | kind method detail version deps time shape |
@@ -2161,7 +2195,7 @@ CompiledMethod extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association BlockClosure ByteArray Class CompiledMethod Context Delay Dictionary Error
+"requires: Array Association BlockClosure ByteArray Class CompiledMethod Context Delay Dictionary Error ImageContract
   False IdentityDictionary Object OrderedCollection Semaphore Set SmallInteger SsaBlock SsaBuilder SsaError
   SsaInstr SsaLowering SsaMethod SsaPlacement SsaRef SsaTranslator SsaValueSet SsaVerifier SsaVmText
   StBytecodes StructureMirror StructureError Symbol SystemDictionary True TyFlowInferrer TypeFacts

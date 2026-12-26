@@ -465,6 +465,66 @@ TestCase subclass: OptimizerSsaTest [
        ensure: [wasRunning ifFalse: [Optimizer stop]]]
       ensure: [SsaOptBench removeSelector: #straight:]
   ]
+  "étape 5 : une version abaissée gardée pour l'image (rememberForImage) est liée telle quelle au
+   démarrage (reoptimizeRemembered), sans réoptimiser"
+  testImageIrIsRelinkedWithoutReoptimizing [
+    <timeout: 120000>
+    | b p m v expected before |
+    b := SsaOptBench new. p := self pt: 3 y: 4.
+    m := SsaOptBench >> #doubling:n:.
+    v := self optimized: m warm: [b doubling: p n: 3].
+    [expected := b doubling: p n: 70.
+     Optimizer remember: {m}.
+     (self expect: (Optimizer remembered includes: m)) to beTrue.
+     "comme après le chargement d'une image : la version n'est plus liée"
+     Optimizer mirror linkOptimized: nil for: m dependencies: #().
+     before := Optimizer stats at: #relinked.
+     (self expect: Optimizer reoptimizeRemembered) to equal: 1.
+     (self expect: m optimizedVersion) to beIdenticalTo: v.
+     (self expect: (Optimizer stats at: #relinked)) to equal: before + 1.
+     (self expect: (b doubling: p n: 70)) to equal: expected]
+      ensure: [Optimizer mirror linkOptimized: nil for: m dependencies: #()]
+  ]
+  "étape 5 : une IR forgée dans l'image (octets coupés, SsaMethod d'une autre méthode) est refusée ; la
+   méthode est réoptimisée d'après ses profils, même résultat"
+  testForgedImageIrIsRefusedAndReoptimized [
+    <timeout: 120000>
+    | b p |
+    b := SsaOptBench new. p := self pt: 3 y: 4.
+    "(une méthode par forgerie : l'optimiseur n'optimise pas une méthode plus de MaxOptimizations fois)"
+    {{#loop:n:. [b loop: p n: 5]. [b loop: p n: 300].
+       [:s | s instVarAt: 2 put: ((s instVarAt: 2) copyFrom: 1 to: (s instVarAt: 2) size - 1)]}.
+     {#bumps:n:. [b bumps: (self pt: 0 y: 0) n: 3]. [b bumps: (self pt: 0 y: 0) n: 300].
+       [:s | s instVarAt: 1 put: SsaOptBench >> #loop:n:]}} do: [:e | | m v forged before expected |
+      m := SsaOptBench >> (e at: 1).
+      v := self optimized: m warm: (e at: 2).
+      [expected := (e at: 3) value.
+       forged := (Deoptimizer mapOf: v) ssaMethod shallowCopy.
+       (e at: 4) value: forged.
+       (Deoptimizer mapOf: v) setSsaMethod: forged.
+       Optimizer remember: {m}.
+       Optimizer mirror linkOptimized: nil for: m dependencies: #().
+       before := Optimizer stats at: #relinked.
+       Optimizer reoptimizeRemembered.
+       (self expect: (Optimizer stats at: #relinked)) to equal: before.
+       (self expect: m optimizedVersion notNil) to beTrue.
+       (self expect: m optimizedVersion == v) to beFalse.
+       (self expect: (e at: 3) value) to equal: expected]
+        ensure: [Optimizer mirror linkOptimized: nil for: m dependencies: #()]]
+  ]
+  "version de m par l'optimiseur, abaissée par l'IR, liée"
+  optimized: m warm: aBlock [
+    | n v |
+    n := 0.
+    [m sendProfile isNil and: [n < 30000]] whileTrue: [aBlock value. n := n + 1].
+    m sendProfile isNil ifTrue: [^self skip: 'JIT des méthodes coupé'].
+    5 timesRepeat: aBlock.
+    Optimizer mirror linkOptimized: nil for: m dependencies: #().
+    v := Optimizer optimize: m.
+    (self expect: v notNil) to beTrue.
+    (self expect: (Deoptimizer mapOf: v) ssaMethod notNil) to beTrue.
+    ^v
+  ]
   "une SsaMethod forgée (case hors du cadre, octets coupés, littéral absent de la version, valeur hors
    de la numérotation) est refusée par le runtime avant toute émission : la version garde la
    traduction ordinaire de ses octets, même résultat"

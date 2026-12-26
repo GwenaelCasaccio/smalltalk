@@ -388,6 +388,21 @@ Aucun code Rust ne connaît le modèle objet. La suite de l'IR passe sous Node (
 page garde le JIT des méthodes et l'optimiseur coupés. Mesure sous Node, parseur de MetaGrammar : 1,95 s
 sans JIT des méthodes, 2,26 s avec, 2,17 s avec l'optimiseur et l'IR.
 
+**Étape 5** : l'IR dans l'image. Avant l'écriture d'une image, `Optimizer rememberForImage` (ou
+`remember:` pour quelques méthodes) garde pour chaque méthode liée ses profils, et la version abaissée
+par l'IR quand elle en porte une, avec le contrat de l'image. Au démarrage, `reoptimizeRemembered`
+lie cette version telle quelle (`relinkRemembered:`), sans profiler ni optimiser, si toutes ces
+conditions tiennent :
+- sa `SsaMethod` est celle de la méthode ;
+- elle vient du même contrat ;
+- les méthodes inlinées sont encore installées ;
+- le juge (`SsaVerifier`) l'accepte : une IR de l'image n'est pas fiable, et le runtime la vérifie
+  encore à la liaison.
+
+Sinon la méthode est réoptimisée d'après ses profils (raisons `#imageIrStale`, `#imageIrRefused`).
+Compté dans `#relinked`, événement `#image`. Trois versions liées depuis l'image coûtent 125 millions
+d'instructions, contre 329 pour les réoptimiser.
+
 ## Plateformes
 
 | plateforme | statut | vérifié par |

@@ -1909,3 +1909,36 @@ l'issue, et il suffit : le JIT WASM a l'interpréteur pour oracle, comme Craneli
   lancements en parallèle) : 1,95 s sans JIT des méthodes, 2,26 s avec, 2,17 s avec l'optimiseur et
   l'IR. L'IR rattrape une partie de l'écart, mais le JIT des méthodes ne paie toujours pas dans la page
   (`docs/web.md`). La page garde donc ses réglages : JIT des méthodes et optimiseur coupés.
+
+### IR SSA, étape 5 : l'IR gardée dans l'image (#434, reprend #138, 2026-12-26)
+
+**Choix.** L'image gardait déjà, pour le démarrage à chaud, les méthodes optimisées et leurs profils.
+Au démarrage, elles étaient réoptimisées en tâche de fond. Elle garde maintenant aussi la version
+abaissée par l'IR : sa table des points porte la `SsaMethod`, et la version est un objet du tas comme
+les profils. Au démarrage, la version est liée telle quelle et le runtime traduit sa `SsaMethod`. Il
+n'y a ni profilage ni optimisation, et rien de nouveau dans le format de l'image.
+
+**Fait** (`Optimizer class >> remember:`, `relinkRemembered:`) :
+- Entrée gardée : `#(méthode profils version contrat)`. La version est nil si elle ne porte pas d'IR.
+  Une version de l'étape 2c, sans profil, est gardée aussi.
+- Au démarrage, la version n'est liée que si :
+  - sa `SsaMethod` est celle de la méthode ;
+  - elle vient du contrat de l'image en cours (une IR d'un autre contrat est jetée, jamais
+    traduite) ;
+  - toutes les méthodes de ses portées sont encore installées (une méthode inlinée redéfinie ou
+    recompilée par un changement de forme la rend périmée) ;
+  - le juge l'accepte.
+- Sinon, la méthode est réoptimisée d'après ses profils, comme avant. Raisons : `#imageIrStale`
+  (contrat, méthode inlinée) et `#imageIrRefused` (forme, juge, liaison).
+- Le runtime vérifie encore la `SsaMethod` à la liaison (`isSsaOk:opt:`) avant de la traduire.
+
+**Mesure** (trois méthodes, une boucle, un `do:` et des envois) : 125 millions d'instructions pour les
+lier depuis l'image, 329 pour les réoptimiser d'après leurs profils (−62 %). Le reste est surtout le
+juge, qu'on garde parce que l'IR de l'image n'est pas fiable.
+
+**Tests** :
+- `testImageIrIsRelinkedWithoutReoptimizing` : la même version est liée, `#relinked`, même résultat ;
+- `testForgedImageIrIsRefusedAndReoptimized` : octets coupés, `SsaMethod` d'une autre méthode ;
+  refusées, réoptimisées, même résultat.
+
+Le fuzz de l'IR dans l'image vient avec l'étape 7.
