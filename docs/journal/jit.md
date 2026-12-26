@@ -1893,3 +1893,19 @@ refuse pour leur empreinte, dans le processus de l'optimiseur, hors du chemin ch
 **Test** : `testStraightMethodTooBigForTheJitGoesThroughIr` (méthode de plus de 420 octets sans
 boucle ; liée à une version qui porte sa `SsaMethod`, même résultat, débordement vers les grands
 entiers compris).
+
+### IR SSA, étape 4 : la page (#433, 2026-12-26)
+
+**Choix.** Pas d'abaissement de l'IR vers WebAssembly. Depuis l'étape 3, le runtime traduit la
+`SsaMethod` en code de la VM, que compile le JIT de la cible : Cranelift en natif, `wasmjit.rs` dans la
+page et sous Node. Un abaissement direct demanderait au Rust de connaître le modèle objet (cases,
+étiquettes, cadres), ce que la décision de l'étape 3 écarte. C'est le « repli sur l'abaissement » de
+l'issue, et il suffit : le JIT WASM a l'interpréteur pour oracle, comme Cranelift.
+
+**Fait** :
+- La suite de l'IR (`optimizerssa`, 28 tests) passe sous Node, en wasm32-wasip1 (165 s). Elle entre
+  dans le job `wasm` de la CI.
+- Temps de la page, sous Node avec le harnais (parseur de MetaGrammar trois fois, temps réel, trois
+  lancements en parallèle) : 1,95 s sans JIT des méthodes, 2,26 s avec, 2,17 s avec l'optimiseur et
+  l'IR. L'IR rattrape une partie de l'écart, mais le JIT des méthodes ne paie toujours pas dans la page
+  (`docs/web.md`). La page garde donc ses réglages : JIT des méthodes et optimiseur coupés.

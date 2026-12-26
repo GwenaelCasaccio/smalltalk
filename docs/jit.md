@@ -382,6 +382,12 @@ quelle (`Optimizer class >> plainLowered:`, jusqu'à 600 octets), la vérifie, l
 une version. Le runtime traduit alors sa `SsaMethod`. Compté dans `Optimizer stats` (`#plain`) et
 noté comme événement `#plain`.
 
+**Étape 4** : la page. L'IR n'a pas d'abaissement à elle vers WebAssembly : le runtime en tire du code
+de la VM, que compile le JIT de la cible, Cranelift en natif, le JIT WASM dans la page et sous Node.
+Aucun code Rust ne connaît le modèle objet. La suite de l'IR passe sous Node (job `wasm` de la CI). La
+page garde le JIT des méthodes et l'optimiseur coupés. Mesure sous Node, parseur de MetaGrammar : 1,95 s
+sans JIT des méthodes, 2,26 s avec, 2,17 s avec l'optimiseur et l'IR.
+
 ## Plateformes
 
 | plateforme | statut | vérifié par |

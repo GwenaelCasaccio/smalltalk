@@ -84,6 +84,13 @@ jobs:
           CARGO_TARGET_WASM32_WASIP1_RUNNER: node --no-warnings ${{ github.workspace }}/wasm/wasi-run.mjs
           STL_ONLY: 89-replica
         run: cargo test --release --target wasm32-wasip1 --no-default-features --test smalltalk smalltalk_programs
+      # IR SSA des méthodes (épique #437, étape 4) : le code de la VM que le runtime tire de l'IR, compilé
+      # par le JIT WASM (≈ 3 min)
+      - name: IR SSA sous Node (wasm32-wasip1)
+        env:
+          CARGO_TARGET_WASM32_WASIP1_RUNNER: node --no-warnings ${{ github.workspace }}/wasm/wasi-run.mjs
+          SUNIT_ONLY: optimizerssa
+        run: cargo test --release --target wasm32-wasip1 --no-default-features --test smalltalk smalltalk_suites
       # la page (étape 2) : la VM du Worker démarre le REPL Smalltalk et évalue une ligne
       - name: clippy de la crate web
         run: cargo clippy -p vm-web --release --target wasm32-wasip1 -- -D warnings
