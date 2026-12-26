@@ -1,7 +1,7 @@
 "IR SSA des méthodes (épique #437, étape 0) : format, vérificateur, interpréteur de référence et
  constructeur.
 
- Une IR (SsaCode) est un objet octets (code), ses littéraux, sa table de désoptimisation et la méthode
+ Une IR (SsaMethod) est un objet octets (code), ses littéraux, sa table de désoptimisation et la méthode
  d'origine. Le code est une suite de blocs de base ; un bloc a des paramètres typés (SSA sans phi : un
  saut passe leurs valeurs) et finit par une seule instruction de fin (saut, branchement, retour,
  désoptimisation). Chaque instruction qui produit une valeur lui donne le numéro suivant ; les
@@ -108,22 +108,29 @@ Object subclass: SsaInstr [
   isTerminator [ ^op between: 30 and: 39 ]
   "indices (dans args) des opérandes qui sont des valeurs"
   SsaInstr class >> valueOperands: op size: n [
-    (#(5 40) includes: op) ifTrue: [^3 to: n - 1].
-    op = 30 ifTrue: [^3 to: n].
-    (#(6 7 8 9 10 11 21 22 31 32 34) includes: op) ifTrue: [^#(1)].
-    (#(13 14 15 16 17 18 20) includes: op) ifTrue: [^#(1 2)].
-    op = 12 ifTrue: [^#(1 3)].
-    (#(25 27 29) includes: op) ifTrue: [^#(2)].
-    op = 44 ifTrue: [^#(3)].
-    ^#()
+    | k |
+    "(une table par opcode, en accès direct : appelé pour chaque instruction par toutes les passes)"
+    (op class == SmallInteger and: [op between: 0 and: 44]) ifFalse: [^#()].
+    k := #(0 0 0 0 0 1 3 3 3 3 3 3 5 4 4 4 4 4 4 0 4 3 3 0 0 6 0 6 0 6 2 3 3 0 3 0 0 0 0 0 1 0 0 0 7) at: op + 1.
+    k = 0 ifTrue: [^#()].
+    k = 1 ifTrue: [^3 to: n - 1].
+    k = 2 ifTrue: [^3 to: n].
+    k = 3 ifTrue: [^#(1)].
+    k = 4 ifTrue: [^#(1 2)].
+    k = 5 ifTrue: [^#(1 3)].
+    k = 6 ifTrue: [^#(2)].
+    ^#(3)
   ]
   "indice (dans args) de l'état de désoptimisation, ou 0"
   SsaInstr class >> deoptOperand: op size: n [
-    (#(5 40) includes: op) ifTrue: [^n].
-    (#(7 13 14 15) includes: op) ifTrue: [^3].
-    (#(8 21) includes: op) ifTrue: [^2].
-    (op = 33 or: [op = 35 or: [op = 23]]) ifTrue: [^1].
-    ^0
+    | k |
+    (op class == SmallInteger and: [op between: 0 and: 44]) ifFalse: [^0].
+    k := #(0 0 0 0 0 1 0 2 3 0 0 0 0 2 2 2 0 0 0 0 0 3 0 4 0 0 0 0 0 0 0 0 0 4 0 4 0 0 0 0 1 0 0 0 0) at: op + 1.
+    k = 0 ifTrue: [^0].
+    k = 1 ifTrue: [^n].
+    k = 2 ifTrue: [^3].
+    k = 3 ifTrue: [^2].
+    ^1
   ]
   valueOperands [ ^self class valueOperands: op size: args size ]
   deoptOperand [ ^self class deoptOperand: op size: args size ]
@@ -147,10 +154,10 @@ Object subclass: SsaBlock [
   ]
 ]
 
-Object subclass: SsaCode [
-  | method code literals deopts blocks types layout dependencies |
-  SsaCode class >> version [ ^1 ]
-  SsaCode class >> method: aMethod code: aByteArray literals: anArray deopts: deoptArray [
+Object subclass: SsaMethod [
+  | method code literals deopts blocks types layout dependencies placement |
+  SsaMethod class >> version [ ^1 ]
+  SsaMethod class >> method: aMethod code: aByteArray literals: anArray deopts: deoptArray [
     ^self new setMethod: aMethod code: aByteArray literals: anArray deopts: deoptArray
   ]
   setMethod: aMethod code: aByteArray literals: anArray deopts: deoptArray [
@@ -163,6 +170,9 @@ Object subclass: SsaCode [
   layout [ ^layout ifNil: [method] ]
   setLayout: aMethod [ layout := aMethod ]
   "sélecteurs dont une redéfinition défait la version liée (ceux de la version de l'optimiseur)"
+  "disposition dans la version abaissée (SsaPlacement), posée par l'abaissement ; nil avant"
+  placement [ ^placement ]
+  setPlacement: aPlacement [ placement := aPlacement ]
   dependencies [ ^dependencies ifNil: [#()] ]
   setDependencies: anArray [ dependencies := anArray ]
   code [ ^code ]
@@ -220,7 +230,7 @@ Object subclass: SsaCode [
       arguments: ((1 to: method numArgs) collect: [:k | aContext tempAt: k]) asArray context: aContext
   ]
   printOn: aStream [
-    aStream nextPutAll: 'a SsaCode ('.
+    aStream nextPutAll: 'a SsaMethod ('.
     method printOn: aStream.
     aStream nextPutAll: ', '; print: code size; nextPutAll: ' octets)'
   ]
@@ -246,7 +256,7 @@ Object subclass: SsaCode [
  formée est refusée par une SsaError, jamais par une autre erreur"
 Object subclass: SsaVerifier [
   | ssa code pos blocks types defBlock defPos guards dom depth literals deopts readers outers bcReaders |
-  SsaVerifier class >> on: aSsaCode [ ^self new setSsa: aSsaCode ]
+  SsaVerifier class >> on: aSsaMethod [ ^self new setSsa: aSsaMethod ]
   SsaVerifier class >> nameOf: op [
     | t |
     t := #(1 'const' 2 'self' 3 'arg' 4 'intk' 5 'send' 6 'isclass' 7 'guardclass' 8 'guardint' 9 'unbox' 10 'box' 11 'field'
@@ -257,7 +267,7 @@ Object subclass: SsaVerifier [
     1 to: t size by: 2 do: [:k | (t at: k) = op ifTrue: [^t at: k + 1]].
     ^'?'
   ]
-  setSsa: aSsaCode [ ssa := aSsaCode ]
+  setSsa: aSsaMethod [ ssa := aSsaMethod ]
   blocks [ ^blocks ]
   types [ ^types ]
   fail: aString [ ^SsaError new signal: 'IR refusée : ' , aString ]
@@ -280,7 +290,7 @@ Object subclass: SsaVerifier [
   decode [
     | nb nv next |
     pos := 0.
-    (self u8 = 16r53 and: [self u8 = SsaCode version]) ifFalse: [^self fail: 'marque ou version'].
+    (self u8 = 16r53 and: [self u8 = SsaMethod version]) ifFalse: [^self fail: 'marque ou version'].
     nb := self u16. nv := self u16.
     nb = 0 ifTrue: [^self fail: 'aucun bloc'].
     "chaque bloc prend au moins 3 octets, chaque valeur au moins 1"
@@ -598,9 +608,9 @@ Object subclass: SsaVerifier [
  booléens de condition en true/false"
 Object subclass: SsaInterpreter [
   | ssa values context receiver arguments |
-  run: aSsaCode receiver: anObject arguments: anArray context: aContext [
+  run: aSsaMethod receiver: anObject arguments: anArray context: aContext [
     | blocks k |
-    ssa := aSsaCode. receiver := anObject. arguments := anArray. context := aContext.
+    ssa := aSsaMethod. receiver := anObject. arguments := anArray. context := aContext.
     blocks := ssa blocks.
     anArray size = ssa method numArgs ifFalse: [^SsaError new signal: 'nombre d''arguments'].
     values := Array new: ssa types size.
@@ -711,7 +721,7 @@ Object subclass: SsaInterpreter [
  de désoptimisation pendant l'envoi, chaque saut conditionnel teste un booléen (sinon désoptimisation
  au saut : le mustBeBoolean de l'origine). Refus (SsaError) : bytecodes optimisés, thisContext"
 Object subclass: SsaTranslator [
-  | method reader builder recv captured leaders irBlocks nslots map origin loopState |
+  | method reader builder recv captured leaders irBlocks nslots map origin loopState single pending |
   SsaTranslator class >> translate: aMethod [ ^self new setMethod: aMethod; translate ]
   "l'IR de la version que l'optimiseur produirait pour aMethod (étape 1), avec ses dépendances ; nil :
    l'optimiseur n'en fait pas"
@@ -746,7 +756,7 @@ Object subclass: SsaTranslator [
     "bloc 0 : prologue (receveur, arguments, temporaires à nil), puis le bloc du pc 0"
     recv := builder receiver.
     irBlocks := Dictionary new.
-    leaders do: [:pc | irBlocks at: pc put: (builder block: ((1 to: (self paramCountAt: pc)) collect: [:k | #obj]))].
+    leaders do: [:pc | irBlocks at: pc put: (builder block: ((single includes: pc) ifTrue: [#()] ifFalse: [(1 to: (self paramCountAt: pc)) collect: [:k | #obj]]))].
     entry := (1 to: nslots) collect: [:k | k <= method numArgs ifTrue: [builder arg: k] ifFalse: [nil]].
     first := builder const: nil.
     entry := entry collect: [:v | v isNil ifTrue: [first] ifFalse: [v]].
@@ -767,14 +777,22 @@ Object subclass: SsaTranslator [
   isJump: op [ ^op between: 20 and: 22 ]
   isReturn: op [ ^(op between: 17 and: 19) or: [op = 27] ]
   computeLeaders [
-    | set |
+    | set count from |
     set := Set with: 0.
+    count := Dictionary new. from := Dictionary new.
     reader instructions do: [:i | | op next |
       op := i at: 2.
       next := (i at: 1) + (reader lengthOf: op).
-      (self isJump: op) ifTrue: [set add: (i at: 3)].
-      (((self isJump: op) or: [self isReturn: op]) and: [next < method bytecodes size]) ifTrue: [set add: next]].
-    leaders := (set select: [:pc | (reader depthAt: pc) notNil]) asSortedCollection asArray
+      (self isJump: op) ifTrue: [set add: (i at: 3). count at: (i at: 3) put: (count at: (i at: 3) ifAbsent: [0]) + 1. from at: (i at: 3) put: (i at: 1)].
+      (((self isJump: op) or: [self isReturn: op]) and: [next < method bytecodes size]) ifTrue: [set add: next].
+      (op = 20 or: [(self isReturn: op) or: [op = 32]]) ifFalse: [count at: next put: (count at: next ifAbsent: [0]) + 1. from at: next put: (i at: 1)]].
+    leaders := (set select: [:pc | (reader depthAt: pc) notNil]) asSortedCollection asArray.
+    "un bloc qu'atteint une seule arête, venue d'avant lui, n'a pas de paramètres : il prend les valeurs
+     de son prédécesseur, traduit avant lui (qui le domine) ; sinon la construction donnait un paramètre
+     par case et par bloc, que simplifyParams retirait presque tous (le coût de toute la chaîne suivait)"
+    single := Set new.
+    leaders do: [:pc | (pc > 0 and: [(count at: pc ifAbsent: [0]) = 1 and: [(from at: pc) < pc]]) ifTrue: [single add: pc]].
+    pending := Dictionary new
   ]
   "paramètres d'un bloc : les cases non partagées, puis la pile"
   paramCountAt: pc [ ^(nslots - captured size) + (reader depthAt: pc) ]
@@ -794,6 +812,11 @@ Object subclass: SsaTranslator [
         ifFalse: [
           loopState isNil ifTrue: [^self fail: 'saut arrière sans état'].
           builder loopCheck: loopState]].
+    (single includes: pc) ifTrue: [
+      "(une arête que le compte n'a pas vue : IR refusée, la version de l'optimiseur reste)"
+      (pending includesKey: pc) ifTrue: [^self fail: 'bloc à une arête atteint deux fois'].
+      pending at: pc put: (Array with: slots copy with: stack asArray).
+      ^builder jump: (irBlocks at: pc) with: #()].
     builder jump: (irBlocks at: pc) with: (self argsFor: slots stack: stack)
   ]
   "cadre d'origine au pc, cases nil pour les cases partagées"
@@ -874,12 +897,19 @@ Object subclass: SsaTranslator [
     | b ps slots stack pc |
     b := irBlocks at: start.
     builder at: b.
-    ps := builder paramsOf: b.
-    slots := Array new: nslots.
-    pc := 0.
-    1 to: nslots do: [:k | (captured includes: k - 1) ifFalse: [pc := pc + 1. slots at: k put: (ps at: pc)]].
-    stack := OrderedCollection new.
-    stack addAll: (ps copyFrom: pc + 1 to: ps size).
+    (single includes: start)
+      ifTrue: [| e |
+        e := pending at: start ifAbsent: [^self fail: 'bloc à une arête jamais atteint'].
+        slots := (e at: 1) copy.
+        stack := OrderedCollection new.
+        stack addAll: (e at: 2)]
+      ifFalse: [
+        ps := builder paramsOf: b.
+        slots := Array new: nslots.
+        pc := 0.
+        1 to: nslots do: [:k | (captured includes: k - 1) ifFalse: [pc := pc + 1. slots at: k put: (ps at: pc)]].
+        stack := OrderedCollection new.
+        stack addAll: (ps copyFrom: pc + 1 to: ps size)].
     pc := start.
     [true] whileTrue: [| i op x y next v |
       i := reader instructionAt: pc.
@@ -978,11 +1008,411 @@ Object subclass: SsaTranslator [
  - un TOBOOL suivi du BRANCH qui le lit seul devient le saut conditionnel lui-même (sur une valeur qui
    n'est pas un booléen, le mustBeBoolean de l'origine).
  Refus (SsaError) : méthode de bloc, plus de 250 cases, de 255 littéraux ou de 65535 octets"
+"ensemble de valeurs SSA (numéros denses de 0 à n-1) en octets : la vivacité et l'allocation en font
+ beaucoup, qu'un Set d'entiers (table de hachage) rendait coûteux"
+Object subclass: SsaValueSet [
+  | words size |
+  "ensemble de numéros de valeurs dans [0, n) : 60 valeurs par mot (des SmallIntegers), pour que les
+   unions de la vivacité soient quelques bitOr: et non un parcours de chaque valeur"
+  SsaValueSet class >> new: n [ ^self new setWords: (Array new: n + 59 // 60 withAll: 0) size: 0 ]
+  setWords: anArray size: n [ words := anArray. size := n ]
+  words [ ^words ]
+  add: v [
+    | i m w |
+    i := v // 60 + 1. m := 1 bitShift: v \\ 60. w := words at: i.
+    (w bitAnd: m) = 0 ifTrue: [words at: i put: (w bitOr: m). size := size + 1].
+    ^v
+  ]
+  addAll: aCollection [ aCollection do: [:v | self add: v]. ^aCollection ]
+  remove: v ifAbsent: aBlock [
+    | i m w |
+    (self includes: v) ifFalse: [^aBlock value].
+    i := v // 60 + 1. m := 1 bitShift: v \\ 60. w := words at: i.
+    words at: i put: (w bitAnd: (m bitXor: -1)). size := size - 1.
+    ^v
+  ]
+  includes: v [ ^v >= 0 and: [v // 60 < words size and: [((words at: v // 60 + 1) bitAnd: (1 bitShift: v \\ 60)) ~= 0]] ]
+  size [ ^size ]
+  isEmpty [ ^size = 0 ]
+  do: aBlock [
+    words doWithIndex: [:w :k | w = 0 ifFalse: [| x b |
+      x := w. b := (k - 1) * 60.
+      [x = 0] whileFalse: [(x bitAnd: 1) = 1 ifTrue: [aBlock value: b]. x := x bitShift: -1. b := b + 1]]]
+  ]
+  "ajoute les valeurs de aSet qui ne sont pas dans exceptOrNil ; rend vrai si l'ensemble a grandi"
+  addAllOf: aSet except: exceptOrNil [
+    | ws xs grew |
+    ws := aSet words. xs := exceptOrNil isNil ifTrue: [nil] ifFalse: [exceptOrNil words]. grew := false.
+    1 to: words size do: [:k | | w n |
+      w := words at: k.
+      n := xs isNil ifTrue: [ws at: k] ifFalse: [(ws at: k) bitAnd: ((xs at: k) bitXor: -1)].
+      (n bitAnd: (w bitXor: -1)) = 0 ifFalse: [| added |
+        added := n bitAnd: (w bitXor: -1).
+        words at: k put: (w bitOr: n). grew := true.
+        [added = 0] whileFalse: [size := size + 1. added := added bitAnd: added - 1]]].
+    ^grew
+  ]
+  copy [ ^self class new setWords: words copy size: size ]
+  reject: aBlock [ | r | r := self copy. self do: [:v | (aBlock value: v) ifTrue: [r remove: v ifAbsent: [nil]]]. ^r ]
+  allSatisfy: aBlock [ self do: [:v | (aBlock value: v) ifFalse: [^false]]. ^true ]
+  printOn: aStream [ aStream nextPutAll: 'a SsaValueSet ('. self do: [:v | aStream print: v; space]. aStream nextPut: $) ]
+]
+
+"disposition d'une SsaMethod dans sa version abaissée, ce que la traduction en code de la VM en lit
+ (étape 3, #432) ; des tableaux d'entiers, -1 pour rien :
+   frame     nombre de cases de la version (arguments, temporaires, registres) ;
+   slots     par valeur, sa case (-1 : sans case) ;  reps : par valeur, sa valeur de base ;
+   labels    par bloc, le pc de son code dans la version (-1 : bloc sans code) ;
+   liveIn    par bloc, les valeurs vivantes à son entrée ;
+   starts    par instruction (ordre de l'IR), le pc où commence son code ;
+   tops      par instruction, la valeur laissée sur la pile à ce pc (-1 : pile vide) ;
+   resumes   par instruction, le pc de reprise d'un envoi (-1 sinon) ;
+   lives     par instruction, les valeurs vivantes (après un envoi, sans son résultat ; avant elle sinon) ;
+   literals  par littéral de l'IR, son indice dans la version (-1 : objet immédiat ou inutilisé) ;
+ et la forme de la traduction, calculée ici pour que le runtime n'ait qu'à émettre :
+   exprs     par valeur, son expression : -1 un local, -2 le receveur, -3 - k l'argument k (depuis 0),
+             n >= 0 le littéral n de l'IR ;
+   segs      par bloc, son segment (numéro de la répartition ; un relais vide a celui de sa cible,
+             -1 : bloc sans code) ;  emits : par bloc, 1 si son code est émis (ni relais ni sans code) ;
+   rsegs     par instruction, le segment de sa reprise (-1 : pas un envoi) ;
+   opens     par bloc, les fins (dernier segment) des boucles qui commencent à lui, de la plus grande
+             à la plus petite ;  closes : par bloc, le nombre de boucles qui finissent avec lui ;
+   entries   les entrées : #(pc segment vivants résultat) (résultat : la valeur relue au sommet de la
+             pile à la reprise d'un envoi, -1 pour l'entrée d'un bloc) ;
+   fasts     par instruction, le chemin rapide d'un envoi à un argument : 1 + 2 - 3 * 4 < 5 <= 6 > 7 >=
+             8 = 9 ~= (0 : aucun) ;
+   params    par bloc, ses paramètres qu'un saut pose (-1 : paramètre confondu avec une autre valeur)"
+Object subclass: SsaPlacement [
+  | frame slots reps labels liveIn starts tops resumes lives literals exprs segs emits rsegs opens closes entries
+    fasts params |
+  setFrame: n slots: s reps: r labels: l liveIn: li starts: st tops: t resumes: rs lives: lv literals: lt [
+    frame := n. slots := s. reps := r. labels := l. liveIn := li. starts := st. tops := t. resumes := rs.
+    lives := lv. literals := lt
+  ]
+  setExprs: e segs: sg emits: em rsegs: rs opens: o closes: c entries: en fasts: f params: p [
+    exprs := e. segs := sg. emits := em. rsegs := rs. opens := o. closes := c. entries := en. fasts := f. params := p
+  ]
+  fasts [ ^fasts ]
+  params [ ^params ]
+  exprs [ ^exprs ]
+  segs [ ^segs ]
+  emits [ ^emits ]
+  rsegs [ ^rsegs ]
+  opens [ ^opens ]
+  closes [ ^closes ]
+  entries [ ^entries ]
+  frame [ ^frame ]
+  slots [ ^slots ]
+  reps [ ^reps ]
+  labels [ ^labels ]
+  liveIn [ ^liveIn ]
+  starts [ ^starts ]
+  tops [ ^tops ]
+  resumes [ ^resumes ]
+  lives [ ^lives ]
+  literals [ ^literals ]
+]
+
+"texte d'une fonction stjit-f pour l'assembleur du runtime (SysRtAsm), produit depuis une SsaMethod et
+ son placement seulement (étape 3, #432). Les valeurs sont des locaux, dans la représentation de la
+ version (objets, entiers étiquetés, booléens true/false). Le texte suit la disposition de la version :
+ avant un envoi il range dans leurs cases les valeurs vivantes après lui, et il rend la main à la version
+ (return 0) au pc où commence le code d'une instruction qu'il ne fait pas lui-même (garde qui échoue,
+ débordement, booléen attendu, barrière d'écriture, fermeture, désoptimisation…) : la version la refait.
+ On y entre au début d'un bloc et à la reprise d'un envoi, en relisant les cases"
+Object subclass: SsaVmText [
+  | ssa pl blocks defs ords out sites |
+  SsaVmText class >> textOf: aSsaMethod [ ^self new setSsa: aSsaMethod; text ]
+  setSsa: aSsaMethod [ ssa := aSsaMethod. pl := aSsaMethod placement ]
+  fail: aString [ ^SsaError new signal: 'texte VM refusé : ' , aString ]
+  vmOff: k [ ^72 + (8 * k) ]
+  vmSlots [ ^pl frame ]
+  vmSp: d [ ^6 + self vmSlots + d ]
+  w: aString [ out nextPutAll: aString ]
+  wn: n [ out print: n ]
+  rep: v [ ^pl reps at: v + 1 ]
+  slotOf: v [ ^pl slots at: v + 1 ]
+  ord: i [ ^ords at: i ]
+  isRemat: v [ | i | i := defs at: (self rep: v) + 1. ^(i isKindOf: SsaInstr) and: [i op between: 1 and: 4] ]
+  "littéral k de l'IR (depuis 0)"
+  vmLitAt: k [
+    | x |
+    x := ssa literals at: k + 1.
+    x isNil ifTrue: [^'st-nil']. x == true ifTrue: [^'st-true']. x == false ifTrue: [^'st-false'].
+    x class == SmallInteger ifTrue: [^((x * 2) + 1) printString].
+    (pl literals at: k + 1) < 0 ifTrue: [^self fail: 'littéral absent de la version'].
+    ^'(load (+ l ' , (24 + (8 * (pl literals at: k + 1))) printString , '))'
+  ]
+  "expression de la valeur v"
+  vx: v [
+    | r e |
+    r := self rep: v.
+    e := pl exprs isNil ifTrue: [-1] ifFalse: [pl exprs at: r + 1].
+    e >= 0 ifTrue: [^self vmLitAt: e].
+    e = -2 ifTrue: [^'s'].
+    e < -2 ifTrue: [^'(load (+ c ' , (self vmOff: -3 - e) printString , '))'].
+    ^'v' , r printString
+  ]
+  "range dans leurs cases les valeurs vivantes (les autres sont repoussées)"
+  vmFlush: live [
+    live do: [:v | | r |
+      r := self slotOf: v.
+      r >= 0 ifTrue: [self w: ' (store (+ c '; wn: (self vmOff: r); w: ') v'; wn: v; w: ')']]
+  ]
+  "relit les valeurs vivantes ; false : une valeur sans case (l'entrée n'est pas offerte)"
+  vmCanLoad: live [ ^live allSatisfy: [:v | (self slotOf: v) >= 0 or: [self isRemat: v]] ]
+  vmLoad: live [
+    live do: [:v | | r |
+      r := self slotOf: v.
+      r >= 0 ifTrue: [self w: ' (set! v'; wn: v; w: ' (load (+ c '; wn: (self vmOff: r); w: ')))']]
+  ]
+  "rend la main à la version au début du code de i"
+  vmExit: i [
+    | o top |
+    o := self ord: i.
+    top := pl tops at: o.
+    self vmFlush: (pl lives at: o).
+    top >= 0 ifTrue: [self w: ' (store (+ c '; wn: (self vmOff: self vmSlots); w: ') '; w: (self vx: top); w: ')'].
+    "(return 0 : l'interpréteur fait la première instruction de ce code puis rappelle la traduction, qui
+     n'a pas d'entrée là ; return 1 reviendrait ici sans fin quand rien n'a été fait depuis l'entrée)"
+    self w: ' (set! ip-pc '; wn: (pl starts at: o); w: ') (set! ip-sp '; wn: (self vmSp: (top < 0 ifTrue: [0] ifFalse: [1])); w: ') (return 0)'
+  ]
+  vmSet: i to: aString [ self w: ' (set! v'; wn: (self rep: i value); w: ' '; w: aString; w: ')' ]
+  label: k [ ^pl labels at: k ]
+  isResume: i [ ^(pl resumes at: (self ord: i)) >= 0 ]
+  "décodage commun : blocs, définitions, ordre des instructions"
+  decode [
+    | n |
+    blocks := ssa blocks.
+    defs := Array new: pl reps size.
+    ords := IdentityDictionary new.
+    n := 0.
+    blocks do: [:b |
+      b params do: [:p | defs at: p + 1 put: #param].
+      b instrs do: [:i | n := n + 1. ords at: i put: n. i value notNil ifTrue: [defs at: i value + 1 put: i]]]
+  ]
+  "forme de la traduction, rangée dans le placement : expressions des valeurs, segments, boucles, entrées"
+  plan [
+    | segs rsegs order last opens closes entries exprs emits ents |
+    pl isNil ifTrue: [^self fail: 'sans placement'].
+    self decode.
+    exprs := (1 to: defs size) collect: [:k | | i |
+      i := defs at: (self rep: k - 1) + 1.
+      ((i isKindOf: SsaInstr) and: [i op between: 1 and: 4])
+        ifTrue: [(i op = 1 or: [i op = 4]) ifTrue: [i args at: 1] ifFalse: [i op = 2 ifTrue: [-2] ifFalse: [-3 - ((i args at: 1) - 1)]]]
+        ifFalse: [-1]].
+    segs := Array new: blocks size withAll: -1.
+    emits := Array new: blocks size withAll: 0.
+    rsegs := Array new: ords size withAll: -1.
+    last := Dictionary new.
+    order := 0.
+    blocks doWithIndex: [:b :k | ((self label: k) >= 0 and: [(self vmRelay: k) isNil]) ifTrue: [
+      segs at: k put: order. emits at: k put: 1. order := order + 1.
+      b instrs do: [:i | (self isResume: i) ifTrue: [rsegs at: (self ord: i) put: order. order := order + 1]].
+      last at: k put: order - 1]].
+    "(un relais vide prend le segment de sa cible)"
+    blocks doWithIndex: [:b :k | ((self label: k) >= 0 and: [(self vmRelay: k) notNil]) ifTrue: [segs at: k put: (segs at: (self vmRelay: k))]].
+    "boucles : de la tête au dernier bloc qui y revient, un while sur l'intervalle de leurs segments"
+    opens := Dictionary new. closes := Dictionary new.
+    self vmLoopsIn: segs last: last do: [:lo :hi |
+      (opens at: lo ifAbsentPut: [OrderedCollection new]) add: hi.
+      closes at: hi put: (closes at: hi ifAbsent: [0]) + 1].
+    "entrées : début des blocs, reprise des envois (un pc une fois)"
+    ents := OrderedCollection new.
+    entries := Set new.
+    blocks doWithIndex: [:b :k |
+      (self label: k) >= 0 ifTrue: [
+        ((entries includes: (self label: k)) not and: [self vmCanLoad: (pl liveIn at: k)]) ifTrue: [
+          entries add: (self label: k).
+          ents add: (Array with: (self label: k) with: (segs at: k) with: (self loadable: (pl liveIn at: k)) with: -1)].
+        b instrs do: [:i | | after pc |
+          (self isResume: i) ifTrue: [
+            pc := pl resumes at: (self ord: i).
+            after := pl lives at: (self ord: i).
+            ((entries includes: pc) not and: [self vmCanLoad: after]) ifTrue: [
+              entries add: pc.
+              ents add: (Array with: pc with: (rsegs at: (self ord: i)) with: (self loadable: after) with: (self rep: i value))]]]]].
+    pl setExprs: exprs segs: segs emits: emits rsegs: rsegs
+      opens: ((1 to: blocks size) collect: [:k | (emits at: k) = 0
+        ifTrue: [#()]
+        ifFalse: [((opens at: (segs at: k) ifAbsent: [#()]) asSortedCollection: [:x :y | x >= y]) asArray]])
+      closes: ((1 to: blocks size) collect: [:k | (emits at: k) = 0 ifTrue: [0] ifFalse: [closes at: (last at: k) ifAbsent: [0]]])
+      entries: ents asArray
+      fasts: (self instrsCollect: [:i | ((i op = 5) and: [(i args at: 2) = 1])
+        ifTrue: [#(#+ #- #* #< #<= #> #>= #= #~=) indexOf: (ssa literals at: (i args at: 1) + 1)]
+        ifFalse: [0]])
+      params: (blocks collect: [:b | (b params collect: [:p | (self rep: p) = p ifTrue: [p] ifFalse: [-1]]) asArray]) asArray
+  ]
+  instrsCollect: aBlock [ | r | r := OrderedCollection new. blocks do: [:b | b instrs do: [:i | r add: (aBlock value: i)]]. ^r asArray ]
+  "valeurs à relire dans leurs cases à une entrée"
+  loadable: live [ ^(live select: [:v | (self slotOf: v) >= 0]) asArray ]
+  text [
+    pl isNil ifTrue: [^self fail: 'sans placement'].
+    pl entries isNil ifTrue: [^self fail: 'placement sans forme'].
+    ssa method selector isNil ifTrue: [^self fail: 'méthode de bloc'].
+    self decode.
+    out := WriteStream on: String new.
+    sites := 0.
+    self w: '(define (stjit-fir)
+  (let ((c ip-ctx) (l ip-lits) (s 0) (pc ip-pc) (ej ip-jit) (g gc-moves) (b -1) (ib (+ stjit-arena (stjit-zone ip-jit)))'.
+    1 to: defs size do: [:k | ((self rep: k - 1) = (k - 1) and: [(pl exprs at: k) = -1]) ifTrue: [self w: ' (v'; wn: k - 1; w: ' 0)']].
+    self w: ')
+    (set! s (load (+ c 56)))'.
+    pl entries do: [:e |
+      self w: '
+    (if (= pc '; wn: (e at: 1); w: ') (begin'.
+      (e at: 3) do: [:v | self w: ' (set! v'; wn: v; w: ' (load (+ c '; wn: (self vmOff: (self slotOf: v)); w: ')))'].
+      (e at: 4) >= 0 ifTrue: [self w: ' (set! v'; wn: (e at: 4); w: ' (load (+ c '; wn: (self vmOff: self vmSlots); w: ')))'].
+      self w: ' (set! b '; wn: (e at: 2); w: ')))'].
+    self w: '
+    (if (< b 0) (return 0))
+    (while 1'.
+    blocks doWithIndex: [:b :k |
+      (pl emits at: k) = 1 ifTrue: [
+        (pl opens at: k) do: [:hi |
+          self w: '
+(while (and (>= b '; wn: (pl segs at: k); w: ') (<= b '; wn: hi; w: '))'].
+        self w: '
+(if (= b '; wn: (pl segs at: k); w: ') (begin'.
+        b instrs do: [:i |
+          self vmEmit: i segs: pl segs.
+          (pl rsegs at: (self ord: i)) >= 0 ifTrue: [
+            self w: ' (set! b '; wn: (pl rsegs at: (self ord: i)); w: ')))
+(if (= b '; wn: (pl rsegs at: (self ord: i)); w: ') (begin']].
+        self w: '))'.
+        (pl closes at: k) timesRepeat: [self w: ')']]].
+    self w: ')
+    0))
+stjit-fir
+'.
+    ^out contents
+  ]
+  "bloc relais : sans paramètre, un seul saut sans valeur (cible, 0) ; rend sa cible finale (indice depuis 1), ou nil"
+  vmRelay: k [
+    | t n |
+    t := k. n := 0.
+    [| b | b := blocks at: t.
+     (b params isEmpty and: [b instrs size = 1 and: [b instrs first op = 30 and: [b instrs first args size = 2]]]) and: [n < blocks size]]
+      whileTrue: [t := (blocks at: t) instrs first args first + 1. n := n + 1].
+    ^t = k ifTrue: [nil] ifFalse: [t]
+  ]
+  "intervalles [tête, dernier segment] des boucles, emboîtés ou disjoints (une boucle qui en chevauche
+   une autre est laissée à la répartition de la fonction)"
+  vmLoopsIn: segs last: last do: aBlock [
+    | loops kept |
+    loops := Dictionary new.
+    blocks doWithIndex: [:b :k | | t |
+      ((self label: k) >= 0 and: [(self vmRelay: k) isNil]) ifTrue: [
+        t := b instrs last.
+        (t op = 30 ifTrue: [Array with: (t args at: 1)] ifFalse: [t op = 31 ifTrue: [Array with: (t args at: 2) with: (t args at: 3)] ifFalse: [#()]]) do: [:x | | h |
+          h := segs at: x + 1.
+          h <= (segs at: k) ifTrue: [loops at: h put: ((loops at: h ifAbsent: [h]) max: (last at: k))]]]].
+    kept := OrderedCollection new.
+    (loops keys asSortedCollection: [:x :y | x <= y]) do: [:lo | | hi |
+      hi := loops at: lo.
+      (kept allSatisfy: [:r | hi < (r at: 1) or: [lo > (r at: 2) or: [(lo >= (r at: 1) and: [hi <= (r at: 2)]) or: [lo <= (r at: 1) and: [hi >= (r at: 2)]]]]])
+        ifTrue: [kept add: (Array with: lo with: hi)]].
+    kept do: [:r | aBlock value: (r at: 1) value: (r at: 2)]
+  ]
+  "chemin rapide d'un envoi arithmétique sur deux entiers étiquetés (0 : échec)"
+  vmFast: sel x: x y: y [
+    | k |
+    sel == #+ ifTrue: [^'(+? ' , x , ' (- ' , y , ' 1) 0)'].
+    sel == #- ifTrue: [^'(-? ' , x , ' (- ' , y , ' 1) 0)'].
+    sel == #* ifTrue: [^'(let ((t (*? (>> ' , x , ' 1) (- ' , y , ' 1) 1))) (if (= t 1) 0 (| t 1)))'].
+    k := #(#< #<= #> #>= #= #~=) indexOf: sel.
+    k > 0 ifTrue: [^'(if (' , (#('<' '<=' '>' '>=' '=' '!=') at: k) , ' ' , x , ' ' , y , ') st-true st-false)'].
+    ^nil
+  ]
+  vmEmit: i segs: segs [
+    | op a |
+    op := i op. a := i args.
+    (#(1 2 3 4 9 10 22) includes: op) ifTrue: [^self].
+    (op = 5 or: [op = 40]) ifTrue: [^self vmSend: i].
+    (op between: 13 and: 18) ifTrue: [| f |
+      f := self vmFast: (#(#+ #- #* #< #<= #=) at: op - 12) x: (self vx: (a at: 1)) y: (self vx: (a at: 2)).
+      self vmSet: i to: f.
+      op <= 15 ifTrue: [self w: ' (if (not v'; wn: (self rep: i value); w: ') (begin'. self vmExit: i. self w: '))'].
+      ^self].
+    op = 20 ifTrue: [
+      self w: ' (set! v'; wn: (self rep: i value); w: ' (if (= '; w: (self vx: (a at: 1)); w: ' '; w: (self vx: (a at: 2)); w: ') st-true (if fwd-live 0 st-false)))'.
+      self w: ' (if (not v'; wn: (self rep: i value); w: ') (begin'. self vmExit: i. ^self w: '))'].
+    (op = 6 or: [op = 7]) ifTrue: [| t |
+      t := '(= (oop-class ' , (self vx: (a at: 1)) , ') ' , (self vmLitAt: (a at: 2)) , ')'.
+      op = 6 ifTrue: [^self vmSet: i to: '(if ' , t , ' st-true st-false)'].
+      self w: ' (if (not '; w: t; w: ') (begin'. self vmExit: i. ^self w: '))'].
+    op = 8 ifTrue: [self w: ' (if (not (& '; w: (self vx: (a at: 1)); w: ' 1)) (begin'. self vmExit: i. ^self w: '))'].
+    op = 21 ifTrue: [| x |
+      x := self vx: (a at: 1).
+      self w: ' (if (not (or (= '; w: x; w: ' st-true) (= '; w: x; w: ' st-false))) (begin'. self vmExit: i. ^self w: '))'].
+    "(interruption livrée sur place, entre sti et cli, l'état rangé comme à une sortie ; la suite
+     continue si l'activation et les objets n'ont pas bougé)"
+    op = 23 ifTrue: [| st |
+      st := pl starts at: (self ord: i).
+      self w: ' (if (irq-wanted) (begin'.
+      self vmFlush: (pl lives at: (self ord: i)).
+      self w: ' (set! ip-pc '; wn: st; w: ') (set! ip-sp '; wn: (self vmSp: 0); w: ') (sti) (cli) (if (or (!= ip-ctx c) (!= gc-moves g)) (return 1))))'.
+      ^self].
+    op = 11 ifTrue: [^self vmSet: i to: '(load (+ ' , (self vx: (a at: 1)) , ' ' , (24 + (8 * (a at: 2))) printString , '))'].
+    op = 26 ifTrue: [^self vmSet: i to: '(load (+ s ' , (24 + (8 * (a at: 1))) printString , '))'].
+    (op = 12 or: [op = 27]) ifTrue: [| o v x |
+      o := op = 12 ifTrue: [self vx: (a at: 1)] ifFalse: ['s'].
+      x := (24 + (8 * (a at: (op = 12 ifTrue: [2] ifFalse: [1])))) printString.
+      v := self vx: (a at: (op = 12 ifTrue: [3] ifFalse: [2])).
+      self w: ' (if (& (load (+ '; w: o; w: ' 16)) 72) (begin'. self vmExit: i. self w: '))'.
+      ^self w: ' (let ((u '; w: v; w: ') (k '; w: o; w: ')) (store (+ k '; w: x; w: ') u) (wb-at! k (+ k '; w: x; w: ') u))'].
+    op = 24 ifTrue: [^self vmSet: i to: '(load (+ c ' , (self vmOff: (a at: 1)) printString , '))'].
+    op = 25 ifTrue: [^self w: ' (store (+ c '; wn: (self vmOff: (a at: 1)); w: ') '; w: (self vx: (a at: 2)); w: ')'].
+    op = 28 ifTrue: [^self vmSet: i to: '(load (+ ' , (self vmLitAt: (a at: 1)) , ' 32))'].
+    op = 29 ifTrue: [^self w: ' (let ((u '; w: (self vx: (a at: 2)); w: ') (k '; w: (self vmLitAt: (a at: 1)); w: ')) (store (+ k 32) u) (wb-at! k (+ k 32) u))'].
+    op = 30 ifTrue: [| ps |
+      ps := pl params at: (a at: 1) + 1.
+      ps isEmpty ifFalse: [
+        self w: ' (let ('.
+        ps doWithIndex: [:p :n | self w: '(t'; wn: n; w: ' '; w: (self vx: (a at: 2 + n)); w: ')'].
+        self w: ')'.
+        ps doWithIndex: [:p :n | p >= 0 ifTrue: [self w: ' (set! v'; wn: p; w: ' t'; wn: n; w: ')']].
+        self w: ')'].
+      ^self w: ' (set! b '; wn: (segs at: (a at: 1) + 1); w: ')'].
+    op = 31 ifTrue: [^self w: ' (if (= '; w: (self vx: (a at: 1)); w: ' st-true) (set! b '; wn: (segs at: (a at: 2) + 1); w: ') (set! b '; wn: (segs at: (a at: 3) + 1); w: '))'].
+    op = 32 ifTrue: [^self w: ' (begin (set! ip-pc '; wn: (pl starts at: (self ord: i)); w: ') (set! ip-sp '; wn: (self vmSp: 0); w: ') (finish-return! '; w: (self vx: (a at: 1)); w: ') (return 1))'].
+    "le reste (fermetures, contextes englobants, retour non local, désoptimisation) : la version le fait"
+    ^self vmExit: i
+  ]
+  vmSend: i [
+    | a sel argc fast r live |
+    a := i args.
+    sel := ssa literals at: (a at: 1) + 1.
+    argc := a at: 2.
+    sites > 255 ifTrue: [^self fail: 'trop de sites'].
+    r := 'v' , (self rep: i value) printString.
+    fast := (pl fasts at: (self ord: i)) > 0
+      ifTrue: [self vmFast: (#(#+ #- #* #< #<= #> #>= #= #~=) at: (pl fasts at: (self ord: i))) x: (self vx: (a at: 3)) y: (self vx: (a at: 4))]
+      ifFalse: [nil].
+    fast notNil ifTrue: [
+      self w: ' (set! '; w: r; w: ' (if (& (& '; w: (self vx: (a at: 3)); w: ' '; w: (self vx: (a at: 4)); w: ') 1) '; w: fast; w: ' 0))'.
+      self w: ' (if (not '; w: r; w: ') (begin'].
+    live := pl lives at: (self ord: i).
+    self vmFlush: live.
+    0 to: argc do: [:k | self w: ' (store (+ c '; wn: (self vmOff: self vmSlots + k); w: ') '; w: (self vx: (a at: 3 + k)); w: ')'].
+    "(stjit-send! fait gc-check! avant de relever gc-moves : il rend 0 même quand une collecte a déplacé
+      le contexte, le receveur ou les littéraux ; l'envoi est fait, la reprise relit les cases)"
+    self w: ' (if (or (stjit-send! '; wn: (pl literals at: (a at: 1) + 1); w: ' '; wn: argc; w: (i op = 40 ifTrue: [' 1 '] ifFalse: [' 0 ']); wn: (pl resumes at: (self ord: i)); w: ' '; wn: (self vmSp: argc + 1); w: ' '.
+    "(un envoi à super n'a pas de cache en ligne : stjit-send! chercherait par la classe du receveur)"
+    i op = 40
+      ifTrue: [self w: '0']
+      ifFalse: [self w: '(+ ib '; wn: 32 * sites; w: ')'. sites := sites + 1].
+    self w: ' ej) (!= gc-moves g)) (return 1))'.
+    self w: ' (set! '; w: r; w: ' (load (+ c '; wn: (self vmOff: self vmSlots); w: ')))'.
+    fast notNil ifTrue: [self w: '))']
+  ]
+]
+
 Object subclass: SsaLowering [
   | ssa method blocks defs reps nslots regOf nregs scratch code lits fixups labels map uses fused stacked stackTop hints
-    starts resumes blockLiveIn blockLiveOut out sites vmText |
-  SsaLowering class >> lower: aSsaCode [ ^self new setSsa: aSsaCode; lower ]
-  setSsa: aSsaCode [ ssa := aSsaCode ]
+    starts resumes blockLiveIn blockLiveOut vmLive origins scopes scopeIds |
+  SsaLowering class >> lower: aSsaMethod [ ^self new setSsa: aSsaMethod; lower ]
+  setSsa: aSsaMethod [ ssa := aSsaMethod ]
   fail: aString [ ^SsaError new signal: 'abaissement refusé : ' , aString ]
   lower [
     method := ssa method.
@@ -1082,28 +1512,30 @@ Object subclass: SsaLowering [
   ]
   "--- cases : vivacité par blocs, intervalles en enveloppe sur l'ordre des blocs, balayage linéaire"
   allocate [
-    | n liveIn liveOut gen kill changed starts ends pos lo hi order active free |
+    | n liveIn liveOut gen kill starts ends pos lo hi order active free preds work queued |
     n := blocks size.
-    gen := (1 to: n) collect: [:k | Set new].
-    kill := (1 to: n) collect: [:k | Set new].
+    gen := (1 to: n) collect: [:k | SsaValueSet new: defs size].
+    kill := (1 to: n) collect: [:k | SsaValueSet new: defs size].
     blocks doWithIndex: [:b :k |
       b params do: [:p | (kill at: k) add: p].
       b instrs do: [:i |
         self usesOf: i do: [:v | ((kill at: k) includes: v) ifFalse: [(gen at: k) add: v]].
         i value notNil ifTrue: [(kill at: k) add: i value]]].
-    liveIn := (1 to: n) collect: [:k | Set new].
-    liveOut := (1 to: n) collect: [:k | Set new].
-    changed := true.
-    [changed] whileTrue: [
-      changed := false.
-      n to: 1 by: -1 do: [:k | | out in |
-        out := Set new.
-        (blocks at: k) successors do: [:s | out addAll: (liveIn at: s + 1)].
-        in := Set new.
-        in addAll: (gen at: k).
-        out do: [:v | ((kill at: k) includes: v) ifFalse: [in add: v]].
-        (in size ~= (liveIn at: k) size or: [out size ~= (liveOut at: k) size]) ifTrue: [changed := true].
-        liveIn at: k put: in. liveOut at: k put: out]].
+    "vivacité par liste de travail : un bloc n'est revu que si l'entrée d'un successeur a grandi (les
+     ensembles ne font que grandir)"
+    liveIn := (1 to: n) collect: [:k | (gen at: k) copy].
+    liveOut := (1 to: n) collect: [:k | SsaValueSet new: defs size].
+    preds := (1 to: n) collect: [:k | OrderedCollection new].
+    blocks doWithIndex: [:b :k | b successors do: [:s | (preds at: s + 1) add: k]].
+    work := OrderedCollection new. queued := Array new: n withAll: true.
+    n to: 1 by: -1 do: [:k | work add: k].
+    [work isEmpty] whileFalse: [| k out |
+      k := work removeFirst.
+      queued at: k put: false.
+      out := liveOut at: k.
+      (blocks at: k) successors do: [:s | out addAllOf: (liveIn at: s + 1) except: nil].
+      ((liveIn at: k) addAllOf: out except: (kill at: k)) ifTrue: [
+        (preds at: k) do: [:q | (queued at: q) ifFalse: [queued at: q put: true. work add: q]]]].
     blockLiveIn := liveIn. blockLiveOut := liveOut.
     lo := Array new: defs size. hi := Array new: defs size.
     pos := 0.
@@ -1290,6 +1722,9 @@ Object subclass: SsaLowering [
     lits := OrderedCollection new.
     fixups := OrderedCollection new.
     map := DeoptMap new.
+    origins := OrderedCollection new.
+    scopes := OrderedCollection with: (Array with: method with: -1 with: 0).
+    scopeIds := Dictionary new.
     labels := Array new: blocks size.
     order := self layout.
     order doWithIndex: [:b :n | | next |
@@ -1297,10 +1732,26 @@ Object subclass: SsaLowering [
       labels at: b + 1 put: code size.
       (blocks at: b + 1) instrs do: [:i | self emit: i next: next]]
   ]
+  "pour le profileur (carte : origins, scopes) : les cadres d'un état de désoptimisation, de la méthode
+   optimisée à la plus intérieure, donnent la chaîne des portées inlinées ; une entrée au début de
+   chaque instruction qui en porte un (les instructions sans état restent à la portée d'avant)"
+  origin: frames [
+    | s |
+    s := 0.
+    2 to: frames size do: [:k | | f key |
+      f := frames at: k.
+      key := Array with: s with: ((frames at: k - 1) at: 2) with: (f at: 1).
+      s := scopeIds at: key ifAbsent: [
+        scopes add: (Array with: (f at: 1) with: s with: ((frames at: k - 1) at: 2)).
+        scopeIds at: key put: scopes size - 1]].
+    (origins notEmpty and: [(origins at: origins size - 2) = code size]) ifTrue: [origins removeLast: 3].
+    origins add: code size; add: s; add: (frames last at: 2)
+  ]
   "next : bloc qui suit dans la disposition (repli sans saut)"
   emit: i next: k [
     | op a |
     op := i op. a := i args.
+    i deoptOperand > 0 ifTrue: [self origin: (ssa deopts at: (a at: i deoptOperand) + 1)].
     (stackTop notNil and: [(self emitsNothing: i) not and: [(self firstPushOf: i) ~= stackTop]])
       ifTrue: [^self fail: 'valeur laissée sur la pile'].
     starts at: i put: (Array with: code size with: stackTop).
@@ -1411,268 +1862,92 @@ Object subclass: SsaLowering [
     moves reverseDo: [:m | self op: 9 x: (m at: 1). self op: 13].
     (a at: 1) = k ifFalse: [self jump: 20 to: (a at: 1)]
   ]
-  "--- texte VM (étape 3, #432) : la même version, en une fonction stjit-f que SysRtAsm assemble quand le
-   runtime traduit la version (DeoptMap>>vmText). Les valeurs sont des locaux, dans la représentation de
-   la version (objets, entiers étiquetés, booléens true/false). Le texte suit la disposition de la
-   version : avant un envoi il range dans leurs cases les valeurs vivantes après lui, et il rend la main
-   à la version (return 0) au pc où commence le code d'une instruction qu'il ne fait pas lui-même (garde
-   qui échoue, débordement, booléen attendu, barrière d'écriture, fermeture, désoptimisation…) : la
-   version la refait. On y entre au début d'un bloc et à la reprise d'un envoi, en relisant les cases."
-  vmOff: k [ ^72 + (8 * k) ]
-  vmSlots [ ^nslots + nregs ]
-  vmSp: d [ ^6 + self vmSlots + d ]
-  w: aString [ out nextPutAll: aString ]
-  wn: n [ out print: n ]
-  vmLit: x [
-    x isNil ifTrue: [^'st-nil']. x == true ifTrue: [^'st-true']. x == false ifTrue: [^'st-false'].
-    x class == SmallInteger ifTrue: [^((x * 2) + 1) printString].
-    ^'(load (+ l ' , (24 + (8 * (self lit: x))) printString , '))'
+  "--- placement (étape 3, #432) : ce que la traduction de l'IR en code de la VM lit de la version
+   abaissée, rangé dans la SsaMethod (SsaPlacement)"
+  placement [
+    | n ord vals ins |
+    n := 0.
+    blocks do: [:b | n := n + b instrs size].
+    ins := Array new: n.
+    ord := 0.
+    blocks do: [:b | b instrs do: [:i | ord := ord + 1. ins at: ord put: i]].
+    vals := (1 to: defs size) collect: [:k | | r | r := regOf at: k. r isNil ifTrue: [-1] ifFalse: [r]].
+    ^SsaPlacement new
+      setFrame: nslots + nregs
+      slots: vals
+      reps: ((1 to: defs size) collect: [:k | self rep: k - 1])
+      labels: ((1 to: blocks size) collect: [:k | | l | l := labels at: k. l isNil ifTrue: [-1] ifFalse: [l]])
+      liveIn: ((1 to: blocks size) collect: [:k | | b |
+        b := blocks at: k.
+        "(vivants avant la première instruction, pour la traduction : paramètres du bloc compris, qu'une
+          entrée depuis l'interpréteur relit dans leurs cases)"
+        b instrs isEmpty
+          ifTrue: [self vmArray: (blockLiveIn at: k)]
+          ifFalse: [self vmArray: (((self vmLiveOf: k) at: 1) at: 1)]])
+      starts: (ins collect: [:i | (starts at: i ifAbsent: [#(-1)]) at: 1])
+      tops: (ins collect: [:i | | t | t := (starts at: i ifAbsent: [#(-1 nil)]) at: 2. t isNil ifTrue: [-1] ifFalse: [self rep: t]])
+      resumes: (ins collect: [:i | resumes at: i ifAbsent: [-1]])
+      lives: self vmLives
+      literals: self vmLiterals;
+      yourself
   ]
-  "expression de la valeur v"
-  vx: v [
-    | r i |
-    r := self rep: v.
-    i := defs at: r + 1.
-    (i isKindOf: SsaInstr) ifTrue: [
-      (i op = 1 or: [i op = 4]) ifTrue: [^self vmLit: (ssa literals at: (i args at: 1) + 1)].
-      i op = 2 ifTrue: [^'s'].
-      i op = 3 ifTrue: [^'(load (+ c ' , (self vmOff: (i args at: 1) - 1) printString , '))']].
-    ^'v' , r printString
+  vmArray: aSet [ | r | r := OrderedCollection new. aSet do: [:v | r add: v]. ^r asArray ]
+  "vivants de chaque instruction, dans l'ordre de l'IR : après elle pour un envoi (sans son résultat),
+   avant elle sinon"
+  vmLives [
+    | r |
+    r := OrderedCollection new.
+    blocks doWithIndex: [:b :k | | lv |
+      lv := self vmLiveOf: k.
+      b instrs doWithIndex: [:i :j |
+        r add: ((i op = 5 or: [i op = 40])
+          ifTrue: [self vmArray: (((lv at: 2) at: j) reject: [:v | v = (self rep: i value)])]
+          ifFalse: [self vmArray: ((lv at: 1) at: j)])]].
+    ^r asArray
   ]
-  "valeurs (de base) vivantes avant chaque instruction du bloc k, et après"
+  "indice dans la version de chaque littéral de l'IR qu'un objet immédiat ne remplace pas (-1 sinon)"
+  vmLiterals [
+    | used |
+    used := Set new.
+    blocks do: [:b | b instrs do: [:i | | op a |
+      op := i op. a := i args.
+      (#(1 4 5 28 29 40) includes: op) ifTrue: [used add: (a at: 1)].
+      (op = 6 or: [op = 7]) ifTrue: [used add: (a at: 2)]]].
+    ^(1 to: ssa literals size) collect: [:k | | x |
+      x := ssa literals at: k.
+      ((used includes: k - 1) and: [(x isNil or: [x == true or: [x == false or: [x class == SmallInteger]]]) not])
+        ifTrue: [self lit: x] ifFalse: [-1]]
+  ]
+  "vivacité de la traduction du bloc k, calculée une fois"
   vmLiveOf: k [
+    vmLive isNil ifTrue: [vmLive := Array new: blocks size].
+    ^(vmLive at: k) ifNil: [vmLive at: k put: (self vmComputeLiveOf: k)]
+  ]
+  vmComputeLiveOf: k [
     | b live before after |
     b := blocks at: k.
-    live := Set new.
-    (blockLiveOut at: k) do: [:v | live add: v].
+    live := (blockLiveOut at: k) copy.
     before := Array new: b instrs size. after := Array new: b instrs size.
     b instrs size to: 1 by: -1 do: [:j | | i |
       i := b instrs at: j.
-      after at: j put: (Set withAll: live).
+      after at: j put: live copy.
       i value notNil ifTrue: [live remove: (self rep: i value) ifAbsent: [nil]].
       self usesOf: i do: [:v | live add: v].
-      "(LOOPCHECK n'a pas d'usage en bytecodes, mais le texte rend la main avec les valeurs du saut)"
-      before at: j put: (Set withAll: live)].
+      "(un TOBOOL fusionné à son saut n'a pas d'usage en bytecodes, mais la traduction teste son opérande
+        et peut rendre la main là : l'opérande doit alors être dans sa case)"
+      i op = 21 ifTrue: [live add: (self rep: (i args at: 1))].
+      "(LOOPCHECK n'a pas d'usage en bytecodes, mais la traduction rend la main avec les valeurs du saut)"
+      before at: j put: live copy].
     ^Array with: before with: after
-  ]
-  "range dans leurs cases les valeurs vivantes (les autres sont repoussées)"
-  vmFlush: live [
-    live do: [:v | | r |
-      r := regOf at: v + 1.
-      r notNil ifTrue: [self w: ' (store (+ c '; wn: (self vmOff: r); w: ') v'; wn: v; w: ')']]
-  ]
-  "relit les valeurs vivantes ; false : une valeur sans case (l'entrée n'est pas offerte)"
-  vmCanLoad: live [ ^live allSatisfy: [:v | (regOf at: v + 1) notNil or: [self isRemat: v]] ]
-  vmLoad: live [
-    live do: [:v | | r |
-      r := regOf at: v + 1.
-      r notNil ifTrue: [self w: ' (set! v'; wn: v; w: ' (load (+ c '; wn: (self vmOff: r); w: ')))']]
-  ]
-  "rend la main à la version au début du code de i"
-  vmExit: i live: live [
-    | st top |
-    st := starts at: i.
-    top := st at: 2.
-    self vmFlush: live.
-    top notNil ifTrue: [self w: ' (store (+ c '; wn: (self vmOff: self vmSlots); w: ') '; w: (self vx: top); w: ')'].
-    "(return 0 : l'interpréteur fait la première instruction de ce code puis rappelle la traduction, qui
-     n'a pas d'entrée là ; return 1 reviendrait ici sans fin quand rien n'a été fait depuis l'entrée)"
-    self w: ' (set! ip-pc '; wn: (st at: 1); w: ') (set! ip-sp '; wn: (self vmSp: (top isNil ifTrue: [0] ifFalse: [1])); w: ') (return 0)'
-  ]
-  vmSet: i to: aString [ self w: ' (set! v'; wn: (self rep: i value); w: ' '; w: aString; w: ')' ]
-  vmText [
-    | segs entries order last opens closes |
-    out := WriteStream on: String new.
-    sites := 0.
-    segs := Dictionary new.
-    last := Dictionary new.
-    order := 0.
-    blocks doWithIndex: [:b :k | ((labels at: k) notNil and: [(self vmRelay: k) isNil]) ifTrue: [
-      segs at: k * 65536 put: order. order := order + 1.
-      b instrs doWithIndex: [:i :j | (resumes includesKey: i) ifTrue: [segs at: k * 65536 + j put: order. order := order + 1]].
-      last at: k put: order - 1]].
-    "(un relais vide prend le segment de sa cible)"
-    blocks doWithIndex: [:b :k | ((labels at: k) notNil and: [(self vmRelay: k) notNil]) ifTrue: [segs at: k * 65536 put: (segs at: (self vmRelay: k) * 65536)]].
-    "boucles : de la tête au dernier bloc qui y revient, un while sur l'intervalle de leurs segments"
-    opens := Dictionary new. closes := Dictionary new.
-    self vmLoopsIn: segs last: last do: [:lo :hi |
-      (opens at: lo ifAbsentPut: [OrderedCollection new]) add: hi.
-      closes at: hi put: (closes at: hi ifAbsent: [0]) + 1].
-    self w: '(define (stjit-fir)
-  (let ((c ip-ctx) (l ip-lits) (s 0) (pc ip-pc) (ej ip-jit) (g gc-moves) (b -1) (ib (+ stjit-arena (stjit-zone ip-jit)))'.
-    1 to: defs size do: [:k | ((self rep: k - 1) = (k - 1) and: [(self isRemat: k - 1) not]) ifTrue: [self w: ' (v'; wn: k - 1; w: ' 0)']].
-    self w: ')
-    (set! s (load (+ c 56)))'.
-    "entrées : début des blocs, reprise des envois"
-    entries := Set new.
-    blocks doWithIndex: [:b :k | | lv |
-      (labels at: k) notNil ifTrue: [
-        lv := self vmLiveOf: k.
-        ((entries includes: (labels at: k)) not and: [self vmCanLoad: (blockLiveIn at: k)]) ifTrue: [
-          entries add: (labels at: k).
-          self w: '
-    (if (= pc '; wn: (labels at: k); w: ') (begin'.
-          self vmLoad: (blockLiveIn at: k).
-          self w: ' (set! b '; wn: (segs at: k * 65536); w: ')))'].
-        b instrs doWithIndex: [:i :j | | after pc |
-          (resumes includesKey: i) ifTrue: [
-            pc := resumes at: i.
-            after := ((lv at: 2) at: j) reject: [:v | v = (self rep: i value)].
-            ((entries includes: pc) not and: [self vmCanLoad: after]) ifTrue: [
-              entries add: pc.
-              self w: '
-    (if (= pc '; wn: pc; w: ') (begin'.
-              self vmLoad: after.
-              self w: ' (set! v'; wn: (self rep: i value); w: ' (load (+ c '; wn: (self vmOff: self vmSlots); w: ')))'.
-              self w: ' (set! b '; wn: (segs at: k * 65536 + j); w: ')))']]]]].
-    self w: '
-    (if (< b 0) (return 0))
-    (while 1'.
-    blocks doWithIndex: [:b :k | | lv |
-      ((labels at: k) notNil and: [(self vmRelay: k) isNil]) ifTrue: [
-        lv := self vmLiveOf: k.
-        ((opens at: (segs at: k * 65536) ifAbsent: [#()]) asSortedCollection: [:x :y | x >= y]) do: [:hi |
-          self w: '
-(while (and (>= b '; wn: (segs at: k * 65536); w: ') (<= b '; wn: hi; w: '))'].
-        self w: '
-(if (= b '; wn: (segs at: k * 65536); w: ') (begin'.
-        b instrs doWithIndex: [:i :j |
-          self vmEmit: i before: ((lv at: 1) at: j) after: ((lv at: 2) at: j) segs: segs.
-          (resumes includesKey: i) ifTrue: [
-            self w: ' (set! b '; wn: (segs at: k * 65536 + j); w: ')))
-(if (= b '; wn: (segs at: k * 65536 + j); w: ') (begin']].
-        self w: '))'.
-        (closes at: (last at: k) ifAbsent: [0]) timesRepeat: [self w: ')']]].
-    self w: ')
-    0))
-stjit-fir
-'.
-    "(octet nul : le runtime lit le texte en place, chaîne C)"
-    out nextPut: (Character value: 0).
-    ^out contents
-  ]
-  "bloc relais : sans paramètre, un seul saut sans valeur (cible, 0) ; rend sa cible finale (indice depuis 1), ou nil"
-  vmRelay: k [
-    | t n |
-    t := k. n := 0.
-    [| b | b := blocks at: t.
-     (b params isEmpty and: [b instrs size = 1 and: [b instrs first op = 30 and: [b instrs first args size = 2]]]) and: [n < blocks size]]
-      whileTrue: [t := (blocks at: t) instrs first args first + 1. n := n + 1].
-    ^t = k ifTrue: [nil] ifFalse: [t]
-  ]
-  "intervalles [tête, dernier segment] des boucles, emboîtés ou disjoints (une boucle qui en chevauche
-   une autre est laissée à la répartition de la fonction)"
-  vmLoopsIn: segs last: last do: aBlock [
-    | loops kept |
-    loops := Dictionary new.
-    blocks doWithIndex: [:b :k | | t |
-      ((labels at: k) notNil and: [(self vmRelay: k) isNil]) ifTrue: [
-        t := b instrs last.
-        (t op = 30 ifTrue: [Array with: (t args at: 1)] ifFalse: [t op = 31 ifTrue: [Array with: (t args at: 2) with: (t args at: 3)] ifFalse: [#()]]) do: [:x | | h |
-          h := segs at: (x + 1) * 65536.
-          h <= (segs at: k * 65536) ifTrue: [loops at: h put: ((loops at: h ifAbsent: [h]) max: (last at: k))]]]].
-    kept := OrderedCollection new.
-    (loops keys asSortedCollection: [:x :y | x <= y]) do: [:lo | | hi |
-      hi := loops at: lo.
-      (kept allSatisfy: [:r | hi < (r at: 1) or: [lo > (r at: 2) or: [(lo >= (r at: 1) and: [hi <= (r at: 2)]) or: [lo <= (r at: 1) and: [hi >= (r at: 2)]]]]])
-        ifTrue: [kept add: (Array with: lo with: hi)]].
-    kept do: [:r | aBlock value: (r at: 1) value: (r at: 2)]
-  ]
-  "chemin rapide d'un envoi arithmétique sur deux entiers étiquetés (0 : échec)"
-  vmFast: sel x: x y: y [
-    | k |
-    sel == #+ ifTrue: [^'(+? ' , x , ' (- ' , y , ' 1) 0)'].
-    sel == #- ifTrue: [^'(-? ' , x , ' (- ' , y , ' 1) 0)'].
-    sel == #* ifTrue: [^'(let ((t (*? (>> ' , x , ' 1) (- ' , y , ' 1) 1))) (if (= t 1) 0 (| t 1)))'].
-    k := #(#< #<= #> #>= #= #~=) indexOf: sel.
-    k > 0 ifTrue: [^'(if (' , (#('<' '<=' '>' '>=' '=' '!=') at: k) , ' ' , x , ' ' , y , ') st-true st-false)'].
-    ^nil
-  ]
-  vmEmit: i before: before after: after segs: segs [
-    | op a |
-    op := i op. a := i args.
-    (#(1 2 3 4 9 10 22) includes: op) ifTrue: [^self].
-    (op = 5 or: [op = 40]) ifTrue: [^self vmSend: i after: after].
-    (op between: 13 and: 18) ifTrue: [| f |
-      f := self vmFast: (#(#+ #- #* #< #<= #=) at: op - 12) x: (self vx: (a at: 1)) y: (self vx: (a at: 2)).
-      self vmSet: i to: f.
-      op <= 15 ifTrue: [self w: ' (if (not v'; wn: (self rep: i value); w: ') (begin'. self vmExit: i live: before. self w: '))'].
-      ^self].
-    op = 20 ifTrue: [
-      self w: ' (set! v'; wn: (self rep: i value); w: ' (if (= '; w: (self vx: (a at: 1)); w: ' '; w: (self vx: (a at: 2)); w: ') st-true (if fwd-live 0 st-false)))'.
-      self w: ' (if (not v'; wn: (self rep: i value); w: ') (begin'. self vmExit: i live: before. ^self w: '))'].
-    (op = 6 or: [op = 7]) ifTrue: [| t |
-      t := '(= (oop-class ' , (self vx: (a at: 1)) , ') ' , (self vmLit: (ssa literals at: (a at: 2) + 1)) , ')'.
-      op = 6 ifTrue: [^self vmSet: i to: '(if ' , t , ' st-true st-false)'].
-      self w: ' (if (not '; w: t; w: ') (begin'. self vmExit: i live: before. ^self w: '))'].
-    op = 8 ifTrue: [self w: ' (if (not (& '; w: (self vx: (a at: 1)); w: ' 1)) (begin'. self vmExit: i live: before. ^self w: '))'].
-    op = 21 ifTrue: [| x |
-      x := self vx: (a at: 1).
-      self w: ' (if (not (or (= '; w: x; w: ' st-true) (= '; w: x; w: ' st-false))) (begin'. self vmExit: i live: before. ^self w: '))'].
-    "(interruption livrée sur place, entre sti et cli, l'état rangé comme à une sortie ; la suite
-     continue si l'activation et les objets n'ont pas bougé)"
-    op = 23 ifTrue: [| st |
-      st := starts at: i.
-      self w: ' (if (irq-wanted) (begin'.
-      self vmFlush: before.
-      self w: ' (set! ip-pc '; wn: (st at: 1); w: ') (set! ip-sp '; wn: (self vmSp: 0); w: ') (sti) (cli) (if (or (!= ip-ctx c) (!= gc-moves g)) (return 1))))'.
-      ^self].
-    op = 11 ifTrue: [^self vmSet: i to: '(load (+ ' , (self vx: (a at: 1)) , ' ' , (24 + (8 * (a at: 2))) printString , '))'].
-    op = 26 ifTrue: [^self vmSet: i to: '(load (+ s ' , (24 + (8 * (a at: 1))) printString , '))'].
-    (op = 12 or: [op = 27]) ifTrue: [| o v x |
-      o := op = 12 ifTrue: [self vx: (a at: 1)] ifFalse: ['s'].
-      x := (24 + (8 * (a at: (op = 12 ifTrue: [2] ifFalse: [1])))) printString.
-      v := self vx: (a at: (op = 12 ifTrue: [3] ifFalse: [2])).
-      self w: ' (if (& (load (+ '; w: o; w: ' 16)) 72) (begin'. self vmExit: i live: before. self w: '))'.
-      ^self w: ' (let ((u '; w: v; w: ') (k '; w: o; w: ')) (store (+ k '; w: x; w: ') u) (wb-at! k (+ k '; w: x; w: ') u))'].
-    op = 24 ifTrue: [^self vmSet: i to: '(load (+ c ' , (self vmOff: (a at: 1)) printString , '))'].
-    op = 25 ifTrue: [^self w: ' (store (+ c '; wn: (self vmOff: (a at: 1)); w: ') '; w: (self vx: (a at: 2)); w: ')'].
-    op = 28 ifTrue: [^self vmSet: i to: '(load (+ ' , (self vmLit: (ssa literals at: (a at: 1) + 1)) , ' 32))'].
-    op = 29 ifTrue: [^self w: ' (let ((u '; w: (self vx: (a at: 2)); w: ') (k '; w: (self vmLit: (ssa literals at: (a at: 1) + 1)); w: ')) (store (+ k 32) u) (wb-at! k (+ k 32) u))'].
-    op = 30 ifTrue: [| t ps |
-      t := blocks at: (a at: 1) + 1. ps := t params.
-      ps isEmpty ifFalse: [
-        self w: ' (let ('.
-        ps doWithIndex: [:p :n | self w: '(t'; wn: n; w: ' '; w: (self vx: (a at: 2 + n)); w: ')'].
-        self w: ')'.
-        ps doWithIndex: [:p :n | (self rep: p) = p ifTrue: [self w: ' (set! v'; wn: p; w: ' t'; wn: n; w: ')']].
-        self w: ')'].
-      ^self w: ' (set! b '; wn: (segs at: ((a at: 1) + 1) * 65536); w: ')'].
-    op = 31 ifTrue: [^self w: ' (if (= '; w: (self vx: (a at: 1)); w: ' st-true) (set! b '; wn: (segs at: ((a at: 2) + 1) * 65536); w: ') (set! b '; wn: (segs at: ((a at: 3) + 1) * 65536); w: '))'].
-    op = 32 ifTrue: [^self w: ' (begin (set! ip-pc '; wn: ((starts at: i) at: 1); w: ') (set! ip-sp '; wn: (self vmSp: 0); w: ') (finish-return! '; w: (self vx: (a at: 1)); w: ') (return 1))'].
-    "le reste (fermetures, contextes englobants, retour non local, désoptimisation) : la version le fait"
-    ^self vmExit: i live: before
-  ]
-  vmSend: i after: after [
-    | a sel argc fast r live |
-    a := i args.
-    sel := ssa literals at: (a at: 1) + 1.
-    argc := a at: 2.
-    sites > 255 ifTrue: [^self fail: 'trop de sites'].
-    r := 'v' , (self rep: i value) printString.
-    fast := (i op = 5 and: [argc = 1]) ifTrue: [self vmFast: sel x: (self vx: (a at: 3)) y: (self vx: (a at: 4))] ifFalse: [nil].
-    fast notNil ifTrue: [
-      self w: ' (set! '; w: r; w: ' (if (& (& '; w: (self vx: (a at: 3)); w: ' '; w: (self vx: (a at: 4)); w: ') 1) '; w: fast; w: ' 0))'.
-      self w: ' (if (not '; w: r; w: ') (begin'].
-    live := after reject: [:v | v = (self rep: i value)].
-    self vmFlush: live.
-    0 to: argc do: [:k | self w: ' (store (+ c '; wn: (self vmOff: self vmSlots + k); w: ') '; w: (self vx: (a at: 3 + k)); w: ')'].
-    self w: ' (if (stjit-send! '; wn: (self lit: sel); w: ' '; wn: argc; w: (i op = 40 ifTrue: [' 1 '] ifFalse: [' 0 ']); wn: (resumes at: i); w: ' '; wn: (self vmSp: argc + 1); w: ' '.
-    "(un envoi à super n'a pas de cache en ligne : stjit-send! chercherait par la classe du receveur)"
-    i op = 40
-      ifTrue: [self w: '0']
-      ifFalse: [self w: '(+ ib '; wn: 32 * sites; w: ')'. sites := sites + 1].
-    self w: ' ej) (return 1))'.
-    self w: ' (set! '; w: r; w: ' (load (+ c '; wn: (self vmOff: self vmSlots); w: ')))'.
-    fast notNil ifTrue: [self w: '))']
   ]
   build [
     | cm bytes reader depth |
     code size > 65535 ifTrue: [^self fail: 'code trop long'].
     fixups do: [:f | self patch: (f at: 1) to: (labels at: (f at: 2) + 1)].
-    map setOrigins: #() scopes: (Array with: (Array with: method with: -1 with: 0)).
-    vmText := [self vmText] on: SsaError do: [:e | nil].
-    map setVmText: vmText.
+    map setOrigins: origins asArray scopes: scopes asArray.
+    ssa setPlacement: self placement.
+    SsaVmText new setSsa: ssa; plan.
+    map setSsaMethod: ssa.
     lits add: map.
     bytes := ByteArray new: code size.
     code doWithIndex: [:x :k | bytes at: k put: x].
@@ -1778,11 +2053,11 @@ Object subclass: SsaBuilder [
   branch: v to: t else: f [ ^self emit: 31 args: (Array with: v with: t with: f) value: false ]
   return: v [ ^self emit: 32 args: (Array with: v) value: false ]
   deopt: d [ ^self emit: 33 args: (Array with: d) value: false ]
-  "octets de l'IR (format de SsaCode) ; opérandes u8 : ARG, nombre d'arguments, indice de champ"
+  "octets de l'IR (format de SsaMethod) ; opérandes u8 : ARG, nombre d'arguments, indice de champ"
   bytes [
     | s |
     s := OrderedCollection new.
-    s add: 16r53; add: SsaCode version.
+    s add: 16r53; add: SsaMethod version.
     self put16: blocks size on: s.
     self put16: next on: s.
     blocks do: [:b |
@@ -1820,28 +2095,55 @@ Object subclass: SsaBuilder [
   "paramètres triviaux : un paramètre qui reçoit de chaque saut la même valeur (ou lui-même) est
    remplacé par elle ; jusqu'à un point fixe (minimal à la Braun et al.)"
   simplifyParams [
-    | repl incoming changed resolve removed |
-    repl := Dictionary new.
+    | repl incoming resolve users work queued blockOf posOf ok |
+    "(tout est indexé par numéro de valeur, de 0 à next - 1 : des tableaux, pas de dictionnaires)"
+    repl := Array new: next.
     resolve := nil.
-    resolve := [:v | | x | x := v. [repl includesKey: x] whileTrue: [x := repl at: x]. x].
+    resolve := [:v | | x y |
+      x := v.
+      [(y := repl at: x + 1) notNil] whileTrue: [x := y].
+      (x ~= v and: [(repl at: v + 1) ~= x]) ifTrue: [repl at: v + 1 put: x].
+      x].
     incoming := (1 to: blocks size) collect: [:k | OrderedCollection new].
     blocks do: [:b | (b at: 3) do: [:i | (i at: 1) = 30 ifTrue: [(incoming at: ((i at: 2) at: 1) + 1) add: i]]].
-    changed := true.
-    [changed] whileTrue: [
-      changed := false.
-      "(un bloc qu'un saut atteint avec un autre nombre d'arguments reste tel quel : IR fausse écrite pour
-       éprouver le vérificateur, qui la refusera)"
-      blocks doWithIndex: [:b :k | ((incoming at: k) isEmpty or: [(incoming at: k) anySatisfy: [:j | ((j at: 2) at: 2) ~= (b at: 1) size]]) ifFalse: [
-        (b at: 1) doWithIndex: [:p :n | (repl includesKey: p) ifFalse: [| vals |
-          vals := Set new.
-          (incoming at: k) do: [:j | | v | v := resolve value: ((j at: 2) at: 2 + n). v = p ifFalse: [vals add: v]].
-          vals size = 1 ifTrue: [repl at: p put: vals anyOne. changed := true]]]]]].
-    repl isEmpty ifTrue: [^self].
-    blocks doWithIndex: [:b :k |
-      removed := ((1 to: (b at: 1) size) select: [:n | repl includesKey: ((b at: 1) at: n)]) asArray.
-      ((incoming at: k) anySatisfy: [:j | ((j at: 2) at: 2) ~= (b at: 1) size]) ifTrue: [removed := #()].
-      removed isEmpty ifFalse: [| keep |
-        keep := (1 to: (b at: 1) size) reject: [:n | removed includes: n].
+    "(un bloc qu'un saut atteint avec un autre nombre d'arguments reste tel quel : IR fausse écrite pour
+     éprouver le vérificateur, qui la refusera)"
+    ok := (1 to: blocks size) collect: [:k | | b |
+      b := blocks at: k.
+      (incoming at: k) notEmpty and: [(incoming at: k) allSatisfy: [:j | ((j at: 2) at: 2) = (b at: 1) size]]].
+    "paramètre -> son bloc et sa place ; valeur -> paramètres qui la reçoivent : quand un paramètre est
+     remplacé, seuls ceux-là sont revus (liste de travail)"
+    blockOf := Array new: next. posOf := Array new: next. users := Array new: next.
+    work := OrderedCollection new.
+    queued := Array new: next withAll: false.
+    blocks doWithIndex: [:b :k | (ok at: k) ifTrue: [
+      (b at: 1) doWithIndex: [:q :n |
+        blockOf at: q + 1 put: k. posOf at: q + 1 put: n.
+        work add: q. queued at: q + 1 put: true.
+        (incoming at: k) do: [:j | | a |
+          a := (j at: 2) at: 2 + n.
+          ((users at: a + 1) ifNil: [users at: a + 1 put: OrderedCollection new]) add: q]]]].
+    [work isEmpty] whileFalse: [| q w many |
+      q := work removeFirst.
+      queued at: q + 1 put: false.
+      (repl at: q + 1) isNil ifTrue: [
+        w := nil. many := false.
+        (incoming at: (blockOf at: q + 1)) do: [:j | | v |
+          many ifFalse: [
+            v := resolve value: ((j at: 2) at: 2 + (posOf at: q + 1)).
+            v = q ifFalse: [w isNil ifTrue: [w := v] ifFalse: [w = v ifFalse: [many := true]]]]].
+        (many not and: [w notNil]) ifTrue: [| us |
+          repl at: q + 1 put: w.
+          us := users at: q + 1.
+          us isNil ifFalse: [
+            us do: [:u | (queued at: u + 1) ifFalse: [queued at: u + 1 put: true. work add: u]].
+            ((users at: w + 1) ifNil: [users at: w + 1 put: OrderedCollection new]) addAll: us]]]].
+    (repl allSatisfy: [:x | x isNil]) ifTrue: [^self].
+    blocks doWithIndex: [:b :k | | keep |
+      keep := (ok at: k)
+        ifTrue: [(1 to: (b at: 1) size) select: [:n | (repl at: ((b at: 1) at: n) + 1) isNil]]
+        ifFalse: [nil].
+      (keep notNil and: [keep size < (b at: 1) size]) ifTrue: [
         b at: 1 put: (keep collect: [:n | (b at: 1) at: n]) asArray.
         b at: 2 put: (keep collect: [:n | (b at: 2) at: n]) asArray.
         (incoming at: k) do: [:j | | args |
@@ -1857,13 +2159,13 @@ Object subclass: SsaBuilder [
     | c |
     self simplifyParams.
     self renumber.
-    c := SsaCode method: method code: self bytes literals: literals asArray deopts: deopts asArray.
+    c := SsaMethod method: method code: self bytes literals: literals asArray deopts: deopts asArray.
     layout notNil ifTrue: [c setLayout: layout].
     ^c
   ]
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association Behavior ByteArray Character CompiledMethod DeoptClosure DeoptFrame DeoptMap DeoptPoint Deoptimizer Dictionary Error False
+"requires: Array Association Behavior ByteArray CompiledMethod DeoptClosure DeoptFrame DeoptMap DeoptPoint Deoptimizer Dictionary Error False
   IdentityDictionary Object Optimizer OrderedCollection Set SmallInteger StAssembler StBytecodeReader String True
   WriteStream"

@@ -262,7 +262,7 @@ L'épique #437 remplace, pas à pas, le texte Lisp des traductions par une IR SS
 gardée dans l'image.
 
 **Étape 0** : format, vérificateur, interpréteur de référence. Rien ne s'en sert encore hors des tests.
-- `SsaCode` : un `ByteArray` (blocs de base à paramètres, une valeur typée par instruction), ses
+- `SsaMethod` : un `ByteArray` (blocs de base à paramètres, une valeur typée par instruction), ses
   littéraux, sa table de désoptimisation et la méthode d'origine.
 - Types des valeurs : objet, entier brut, booléen de condition.
 - Opérations au niveau objet : envoi, garde de classe ou d'entier, champ, arithmétique entière qui
@@ -274,11 +274,11 @@ gardée dans l'image.
   - les états de désoptimisation sont complets : cadres `#(méthode pc receveur cases pile)` dont les
     valeurs sont définies au point, avec la profondeur de pile calculée par le vérificateur des
     bytecodes.
-- `SsaInterpreter` est l'oracle des abaissements. `SsaCode>>link` lie à la place de la méthode
+- `SsaInterpreter` est l'oracle des abaissements. `SsaMethod>>link` lie à la place de la méthode
   d'origine une méthode tremplin, comme une version optimisée. Elle passe son activation à
   l'interpréteur, et une désoptimisation la remplace en place par les cadres d'origine
   (`Optimizer mirror deoptimize:above:frames:`).
-- `SsaBuilder` écrit une IR, et `SsaCode>>disassembly` la rend lisible.
+- `SsaBuilder` écrit une IR, et `SsaMethod>>disassembly` la rend lisible.
 - Tests : `tests/sunit/optimizerssa.st`. Cible de fuzz : `ir`.
 
 **Étape 2, traduction** : `SsaTranslator translate: uneMéthode` traduit les bytecodes de n'importe
@@ -318,9 +318,9 @@ de la version que l'optimiseur en ferait, avec ses dépendances (nil s'il n'en f
   - `==` (scellé) devient `IDENT`.
   - `PUSH_CONTEXT` suivi d'une désoptimisation devient `DEOPT`. Le piège `#deoptimizeUncommon`
     devient `DEOPTUNCOMMON`, qui délie la version avant de reprendre dans l'originale.
-- `SsaCode>>layout` : la méthode dont l'IR a la disposition des cases et les blocs littéraux (ici, la
+- `SsaMethod>>layout` : la méthode dont l'IR a la disposition des cases et les blocs littéraux (ici, la
   version). Les cadres des états et la liaison restent ceux de la méthode d'origine
-  (`SsaCode>>method`).
+  (`SsaMethod>>method`).
 - Références d'état nouvelles (`SsaRef`) :
   - `#(#aslot k)` : case de l'activation, partagée avec un bloc ;
   - `#(#object id classe refs)` : objet remplacé par des cases, recréé à la reprise ;
@@ -334,31 +334,43 @@ de la version que l'optimiseur en ferait, avec ses dépendances (nil s'il n'en f
 - Refus : une lecture de champ d'un site que l'optimiseur a prouvé sans garde (`PUSH_IVAR_OF` vérifie
   à l'exécution, l'IR veut une garde qui domine).
 
-**Étape 3a** : de l'IR au code de la VM, sans texte Lisp écrit à la main. `SsaLowering` produit, en
-plus des bytecodes de la version, le texte d'une fonction `stjit-f` pour l'assembleur du runtime
-(`SysRtAsm`). Ce texte est rangé dans la table des points de la version (`DeoptMap>>vmText`, cinquième
-champ, terminé par un octet nul).
-- La primitive de liaison (`linkOptimized:`, miroir racine) l'assemble : il devient la traduction de
-  la version (`jitState`). Un texte refusé laisse la traduction ordinaire de ses bytecodes. Aucune
-  primitive nouvelle, et le runtime reste seul à écrire `jitState`. Une méthode quelconque qui
-  porterait une telle table n'y gagne rien : seule la liaison lit le texte.
+**Étape 3** : de l'IR au code de la VM, sans texte Lisp. La version abaissée porte, dans sa table des
+points (`DeoptMap>>ssaMethod`, cinquième champ), la `SsaMethod` dont elle vient : les octets de l'IR
+vérifiée et leur placement (`SsaPlacement`), calculé à l'abaissement.
+- La primitive de liaison (`linkOptimized:`, miroir racine) la traduit (`SysRtJit ssaTranslate:opt:`)
+  directement en jetons pour l'assembleur du runtime (`SysRtAsm`) : elle devient la traduction de la
+  version (`jitState`). Aucune primitive nouvelle, le runtime reste seul à écrire `jitState`, et une
+  méthode quelconque qui porterait une telle table n'y gagne rien.
+- Avant d'émettre, le runtime vérifie tout ce qu'il va lire (`isSsaOk:opt:`) : formes et tailles des
+  tableaux, chaque indice qui deviendrait une adresse (case dans le cadre de la version, littéral de
+  la version, argument, variable d'instance du receveur), en-tête, longueur et opérandes de chaque
+  instruction des octets de l'IR, numérotation des valeurs. Une `SsaMethod` refusée laisse la
+  traduction ordinaire des bytecodes de la version.
+- Le placement dit pour chaque valeur sa case (ou aucune), sa valeur de base et son expression
+  (local, `self`, argument, littéral) ; pour chaque bloc son pc, ses vivants à l'entrée, son segment,
+  s'il est émis ou sauté (relais), ses boucles et ses paramètres ; pour chaque instruction le pc où
+  commence son code, la valeur en sommet de pile, sa reprise et ses vivants ; les entrées et les
+  chemins rapides des envois.
 - Les valeurs SSA sont des locaux, dans la représentation de la version (objets, entiers étiquetés,
   `true`/`false`).
   - Les opérations sur les entiers ont leur chemin rapide (`+?`, `-?`, `*?`, comparaisons).
-  - Avant un envoi (`stjit-send!`, cache en ligne sauf pour `super`), le texte range dans leurs cases
-    de la version les valeurs vivantes après lui.
-- Le texte suit la disposition de la version. Ce qu'il ne fait pas lui-même lui fait rendre la main
-  (`return 0`) au pc où commence le code de l'instruction, et l'interpréteur la refait :
+  - Avant un envoi (`stjit-send!`, cache en ligne sauf pour `super`), les valeurs vivantes après lui
+    sont rangées dans leurs cases de la version.
+- Ce que la traduction ne fait pas elle-même lui fait rendre la main (`return 0`) au pc où commence
+  le code de l'instruction, et l'interpréteur la refait :
   - garde qui échoue, débordement, booléen attendu ;
   - objet gelé ou surveillé à l'écriture ;
   - fermeture, contexte englobant, retour non local ;
   - désoptimisation.
-- On entre dans le texte au début d'un bloc et à la reprise d'un envoi, en relisant les cases.
+- On entre au début d'un bloc et à la reprise d'un envoi, en relisant les cases.
 - `LOOPCHECK` porte un état : l'interruption est livrée sur place (`sti`, `cli`), et la suite continue
   si l'activation et les objets n'ont pas bougé.
 - Répartition : une boucle `while` sur le numéro de segment. Chaque boucle de la méthode (de la tête au
   dernier bloc qui y revient, contigus dans l'ordre des octets) a son propre `while` sur l'intervalle
-  de ses segments. Les blocs relais vides disparaissent.
+  de ses segments.
+- Mise au point : `SsaVmText textOf: aSsaMethod` écrit, en Smalltalk, le même texte que les jetons du
+  runtime ; `LispEnvironment runtime swapGlobal: 'stjit-dump' with: 1` fait écrire le texte de chaque
+  traduction sur la sortie standard.
 
 ## Plateformes
 

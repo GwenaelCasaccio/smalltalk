@@ -1784,8 +1784,88 @@ de l'optimiseur ne passe pas encore par l'IR).
 **Tests** : `testVmTextIsAssembledAtLink` (texte présent, traduction posée par la liaison, mêmes
 résultats, boucles longues). La suite `optimizerssa` passe toutes ses versions abaissées par le texte.
 
-**Reste de l'étape 3** :
-- produire l'IR dans le processus de l'optimiseur ;
-- mesurer sur des méthodes réelles ;
-- basculer, avec la traduction ordinaire en repli.
+Le texte porté par la version a ensuite été remplacé (étape 3, ci-dessous) : la décision de
+l'utilisateur est de porter des octets, pas du texte.
 
+### IR SSA, étape 3 : SsaMethod traduite par le runtime, bascule de l'optimiseur (#432, 2026-12-26)
+
+Décision (sur #432, après 3a) : `SsaCode` devient `SsaMethod`, objet de premier rang de l'IR comme une
+`CompiledMethod`, porté par la version et plus tard par l'image. Le runtime traduit directement ses
+octets en code de la VM, sans texte (le texte ne reste que pour la mise au point). La disposition des
+cases et la vivacité sont rangées dans la SsaMethod et vérifiées.
+
+Fait :
+- `SsaPlacement` (dix-neuf tableaux d'entiers, calculés à l'abaissement) : cases, valeurs de base et
+  expressions des valeurs ; pc, vivants d'entrée, segments, relais, boucles et paramètres des blocs ;
+  pc, sommet de pile, reprise et vivants des instructions ; entrées ; chemins rapides des envois.
+- `SysRtJit ssaTranslate:opt:` : vérification de tout ce qui sera lu (`isSsaOk:opt:`), puis émission
+  des jetons (`ssaEmit:`), sans allocation ni texte. La table des points porte la SsaMethod
+  (`DeoptMap>>ssaMethod`).
+- `SsaVmText` écrit en Smalltalk le même texte que les jetons du runtime (vérifié jeton pour jeton sur
+  six versions, dont une de 50 Ko) ; `stjit-dump` à 1 imprime le texte de chaque traduction.
+- Bascule : `Optimizer class >> lowered:dependencies:` passe chaque version par l'IR (traduite,
+  vérifiée, abaissée), avec la version ordinaire en repli (raison `#irRefused`) ;
+  `Optimizer lowersThroughIr: false` la coupe.
+
+**Pièges** (trouvés par la bascule ; les tests de 3a ne passaient pas par ces chemins) :
+- **Collecte dans `stjit-send!`.** Il fait `gc-check!` avant de relever `gc-moves` : une collecte
+  mineure à ce moment déplace le contexte, et l'envoi rend 0 quand même. La traduction gardait
+  l'ancienne adresse de `c` (et de `s`, `l`) et rangeait ses valeurs ailleurs. La traduction ordinaire
+  relit tout après chaque envoi. Après un envoi, la traduction rend donc la main quand `gc-moves` a
+  changé (l'envoi est fait, la reprise relit les cases).
+- **`TOBOOL` fusionné.** Il n'a pas d'usage pour la vivacité des bytecodes (le saut lit son opérande),
+  mais la traduction teste son opérande et peut rendre la main là : l'opérande n'était pas rangé, et
+  l'interpréteur lisait une case périmée (`nil`, `mustBeBoolean`).
+- **Paramètres des blocs.** Une entrée au début d'un bloc ne relisait pas ses paramètres (la vivacité
+  d'entrée des bytecodes les exclut). Les vivants d'entrée sont maintenant ceux d'avant la première
+  instruction.
+- **Mise au point.** Une sortie trompeuse vient vite d'un essai non déterministe : la CLI suit
+  l'horloge réelle, et les collectes tombent à des moments différents. Reproduire en optimisant à la
+  main après une chauffe (`Optimizer optimize:` après avoir délié la version).
+
+**Vérification** : l'objet du runtime (`SysRuntime objectText`), construit avec l'optimiseur qui passe
+tout par l'IR, est identique octet pour octet à celui de la référence. 72 versions sur 80 passent par
+l'IR pendant cette construction.
+
+**Carte des versions abaissées** : l'abaissement ne gardait qu'une portée et aucune origine. Le
+profileur (`opt-prof-frames!`) n'y voyait plus les méthodes inlinées. Les tests mesurent la profondeur
+d'inlining par elle. Les origines viennent maintenant des états de désoptimisation des instructions (une
+entrée au début de chaque instruction qui en porte un, chaîne des cadres → portées). Les portées sont
+celles de la version de l'optimiseur (`DeoptMap>>adoptScopes:` : elles gardent les inlinées sans état,
+comme un accesseur).
+
+**Coût** : au seuil 1 (`testRuntimeQueueTriggersTheOptimizer`), la chaîne de l'IR faisait 90 % du
+travail de l'optimiseur : 13,7 milliards d'instructions au lieu de 1,3 pour le même travail (environ
+150 millions par version). Le coût était superlinéaire : une version de 571 bytecodes coûtait 354
+millions de traduction et 512 millions d'abaissement. Les passes travaillaient en `Dictionary` et `Set`
+de numéros de valeurs (`includesKey:` ≈ 3 750 instructions de la VM). Corrigé :
+- `simplifyParams` : tableaux indexés par numéro de valeur, liste de travail par paramètre au lieu du
+  point fixe sur tous les blocs, chemins compressés ;
+- `SsaValueSet` en mots de 60 bits : une union est une vingtaine de `bitOr:` ;
+- vivacité de `allocate` par liste de travail (un bloc n'est revu que si l'entrée d'un successeur a
+  grandi) ;
+- `valueOperands:size:` et `deoptOperand:size:` par table d'opcode.
+- traduction : un bloc qu'atteint une seule arête, venue d'avant lui, n'a pas de paramètres (il reprend
+  les valeurs de son prédécesseur, qui le domine). Avant, chaque bloc recevait un paramètre par case et
+  par valeur de pile, et `simplifyParams` en retirait presque tous ; toute la chaîne payait ce volume.
+  La traduction d'une grande version passe de 232 à 104 millions d'instructions.
+
+Traduction et abaissement d'une version de 389 bytecodes : de 569 à environ 300 millions
+d'instructions. Le test repasse au seuil 1. Les classes de l'IR (`Optimizer irClasses`) ne sont
+jamais optimisées (`isOwnClass:`, qui ne reconstruit plus de liste à chaque appelée). Au contraire
+des classes de l'optimiseur (`ownClasses`, seuil propre du JIT d'au moins 1 000 activations), le JIT
+les traduit au seuil ordinaire : avec le seuil propre, la chaîne coûtait 13,4 milliards d'instructions
+dans le test de la file au seuil 1, au lieu de 9,2.
+
+**Heisenbug de la construction** : une construction par la CLI (horloge réelle) bouclait dans
+`class-own-method` sur un sélecteur faux, ou y débordait. L'interpréteur lisait à un mauvais pc après
+la sortie d'une traduction. Le défaut allait et venait avec la disposition du code (un fichier chargé
+avant, une ligne de `Transcript`). Pour la mise au point, chaque envoi a été forcé à rendre 1, et des
+assertions posées dans `op-h-jit` et aux sorties. Ces contrôles n'ont rien trouvé de plus. Le défaut ne
+se reproduit plus depuis que les classes de l'IR ne sont plus optimisées (la machinerie de l'IR ne
+passe plus par elle-même).
+
+**Tests** :
+- `testSsaMethodIsTranslatedAtLink` (traduction posée, mêmes résultats, boucles longues) ;
+- `testForgedSsaMethodIsRefusedAtLink` (case hors du cadre, octets coupés, littéral absent, valeur
+  hors de la numérotation, placement remplacé : refusés, traduction ordinaire, même résultat).

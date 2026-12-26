@@ -207,17 +207,18 @@ Object subclass: DeoptPoint [
  la pile) ; pcs : ces pc dans un Array, lu par le runtime (opt-map-has?, st/32-optimized.lisp). Dernier
  littéral de la méthode optimisée"
 Object subclass: DeoptMap [
-  | points pcs origins scopes vmText |
+  | points pcs origins scopes ssaMethod |
   DeoptMap class >> new [ ^self basicNew setPoints ]
   setPoints [ points := Dictionary new. pcs := #() ]
   "pour le profileur (opt-prof-frames!, étape 8) : origins, triplets (pc optimisé, portée, pc
    d'origine) par instruction d'origine émise ; scopes, par portée #(méthode parent pcDuSite) (parent
    -1 : la méthode optimisée)"
   setOrigins: anArray scopes: scopeArray [ origins := anArray. scopes := scopeArray ]
-  "texte d'une fonction stjit-f produite depuis l'IR de la version (épique #437, étape 3), ou nil :
-   le runtime l'assemble au lieu de traduire les bytecodes de la version (cinquième champ, lu par lui)"
-  setVmText: aStringOrNil [ vmText := aStringOrNil ]
-  vmText [ ^vmText ]
+  "la SsaMethod dont la version est l'abaissement (épique #437, étape 3), ou nil : la liaison la
+   traduit en code de la VM au lieu de traduire les bytecodes de la version (cinquième champ, lu par
+   le runtime)"
+  setSsaMethod: aSsaMethodOrNil [ ssaMethod := aSsaMethodOrNil ]
+  ssaMethod [ ^ssaMethod ]
   "méthode et pc d'origine, de la plus intérieure à la méthode optimisée, au pc optimisé"
   originsAt: pc [
     | k r s o |
@@ -233,6 +234,25 @@ Object subclass: DeoptMap [
     ^r
   ]
   at: pc put: aPoint [ (points includesKey: pc) ifFalse: [pcs := pcs , (Array with: pc)]. points at: pc put: aPoint ]
+  "prend les portées src (celles de la version de l'optimiseur dont cette carte est l'abaissement : elles
+   gardent les inlinées sans état) ; chaque portée d'ici va à la portée de src de même méthode sous la
+   même parente, au site le plus proche avant le sien (sinon à la parente), et les origines suivent"
+  adoptScopes: src [
+    | ids |
+    (src isEmpty or: [scopes isEmpty]) ifTrue: [^self].
+    ids := Array new: scopes size.
+    ids at: 1 put: 0.
+    2 to: scopes size do: [:k | | d p best |
+      d := scopes at: k. p := ids at: (d at: 2) + 1. best := nil.
+      1 to: src size do: [:j | | e |
+        e := src at: j.
+        ((e at: 2) = p and: [(e at: 1) == (d at: 1) and: [(e at: 3) <= (d at: 3)]]) ifTrue: [
+          (best isNil or: [(e at: 3) > ((src at: best + 1) at: 3)]) ifTrue: [best := j - 1]]].
+      ids at: k put: (best ifNil: [p])].
+    origins := (1 to: origins size) collect: [:i |
+      (i \\ 3) = 2 ifTrue: [ids at: (origins at: i) + 1] ifFalse: [origins at: i]].
+    scopes := src
+  ]
   "portées : #(méthode parent pcDuSite) par portée, la première est la méthode optimisée"
   scopes [ ^scopes ifNil: [#()] ]
   pointAt: pc [ ^points at: pc ifAbsent: [nil] ]
@@ -315,7 +335,11 @@ Context extend [
  L'optimiseur ne s'optimise pas."
 "le processus de l'optimiseur, son sémaphore et ses comptes (un seul par VM)"
 Object subclass: OptimizerState [
-  | proc sem stats counts events warm reasons |
+  | proc sem stats counts events warm reasons noIr |
+  "les versions passent par l'IR SSA (épique #437, étape 3) : traduites, vérifiées, abaissées et
+   traduites par le runtime depuis leur SsaMethod ; sinon la version de l'optimiseur telle quelle"
+  lowersThroughIr [ ^noIr ~~ true ]
+  lowersThroughIr: aBoolean [ noIr := aBoolean not ]
   reasons [ ^reasons ifNil: [reasons := Dictionary new] ]
   resetReasons [ reasons := nil ]
   "derniers événements de l'optimiseur (OptimizerEvent, au plus 200 : outil « Optimiseur »)"
@@ -331,7 +355,7 @@ Object subclass: OptimizerState [
   counts [ ^counts ifNil: [counts := Dictionary new] ]
   proc [ ^proc ] proc: p [ proc := p ]
   sem [ ^sem ] sem: s [ sem := s ]
-  stats [ ^stats ifNil: [stats := Dictionary new. #(#optimized #refused #failed #exhausted #typedSites #provenSites) do: [:k | stats at: k put: 0]. stats] ]
+  stats [ ^stats ifNil: [stats := Dictionary new. #(#optimized #refused #failed #exhausted #typedSites #provenSites #lowered) do: [:k | stats at: k put: 0]. stats] ]
 ]
 
 StBytecodes subclass: Optimizer [
@@ -458,13 +482,43 @@ StBytecodes subclass: Optimizer [
       self count: #refused.
       State note: (OptimizerEvent kind: #refused method: aMethod detail: o refusal).
       ^nil].
-    self mirror linkOptimized: opt for: aMethod dependencies: o dependencies.
+    opt := self link: (self lowered: opt dependencies: o dependencies) or: opt for: aMethod dependencies: o dependencies.
     State counts at: key put: (State counts at: key ifAbsent: [0]) + 1.
     self count: #optimized.
     State note: ((OptimizerEvent kind: (aDictionaryOrNil isNil ifTrue: [#optimized] ifFalse: [#warm]) method: aMethod detail: o guards)
       version: opt; dependencies: o dependencies; shape: o shape; yourself).
     ^opt
   ]
+  "la version opt par l'IR SSA (épique #437, étape 3) : traduite, vérifiée (le juge), puis abaissée en
+   une version qui porte sa SsaMethod, que la liaison traduit en code de la VM ; une IR refusée (ou
+   une erreur de la chaîne) laisse opt, comptée par la raison #irRefused"
+  Optimizer class >> lowered: opt dependencies: deps [
+    | low |
+    State lowersThroughIr ifFalse: [^opt].
+    low := [| ssa |
+      ssa := SsaTranslator translate: opt.
+      ssa setDependencies: deps.
+      ssa verify.
+      ssa lowered] on: Error do: [:e | nil].
+    low notNil ifTrue: [(Deoptimizer mapOf: low) adoptScopes: (Deoptimizer mapOf: opt) scopes].
+    low isNil ifTrue: [self noteReason: #irRefused. ^opt].
+    self count: #lowered.
+    ^low
+  ]
+  "lie low (abaissée par l'IR) à aMethod ; si la liaison la refuse (vérification), lie la version opt de
+   l'optimiseur à la place (raison #irRefused) ; rend la version liée"
+  Optimizer class >> link: low or: opt for: aMethod dependencies: deps [
+    | refused |
+    low == opt ifTrue: [self mirror linkOptimized: opt for: aMethod dependencies: deps. ^opt].
+    refused := false.
+    [self mirror linkOptimized: low for: aMethod dependencies: deps] on: Error do: [:e | refused := true].
+    refused ifFalse: [^low].
+    self noteReason: #irRefused.
+    self mirror linkOptimized: opt for: aMethod dependencies: deps.
+    ^opt
+  ]
+  "la chaîne de l'IR pour les versions suivantes (vrai par défaut), rend l'ancienne valeur"
+  Optimizer class >> lowersThroughIr: aBoolean [ | old | old := State lowersThroughIr. State lowersThroughIr: aBoolean. ^old ]
   "derniers événements (OptimizerEvent), du plus ancien au plus récent"
   Optimizer class >> events [ ^State events asArray ]
   "--- démarrage à chaud : avant l'écriture d'une image (ImageWriter, image du binaire), les méthodes
@@ -536,9 +590,25 @@ StBytecodes subclass: Optimizer [
   Optimizer class >> ownClasses [
     | r |
     r := OrderedCollection new.
-    {Optimizer. OptimizerState. StBytecodeReader. Deoptimizer. DeoptFrame. DeoptPoint. DeoptMap. DeoptClosure.
-      OptScope. OptClosure. OptObject. OptConst. OptProof. OptimizerBail. OptimizerReport. OptimizerEvent} do: [:c | r add: c; add: c class].
+    self ownInstanceClasses do: [:c | r add: c; add: c class].
     ^r asArray
+  ]
+  Optimizer class >> ownInstanceClasses [
+    ^{Optimizer. OptimizerState. StBytecodeReader. Deoptimizer. DeoptFrame. DeoptPoint. DeoptMap. DeoptClosure.
+      OptScope. OptClosure. OptObject. OptConst. OptProof. OptimizerBail. OptimizerReport. OptimizerEvent}
+  ]
+  "classes de l'IR SSA (épique #437 : la chaîne de chaque version) : jamais optimisées non plus, mais
+   traduites par le JIT au seuil ordinaire (interprétées, la chaîne coûtait le double)"
+  Optimizer class >> irClasses [
+    ^{SsaError. SsaRef. SsaInstr. SsaBlock. SsaMethod. SsaVerifier. SsaTranslator. SsaValueSet. SsaPlacement.
+      SsaVmText. SsaLowering. SsaBuilder}
+  ]
+  "aClass est-elle une classe de l'optimiseur ou de l'IR (ou leur métaclasse) ? (sans construire de
+   liste : testé pour chaque appelée)"
+  Optimizer class >> isOwnClass: aClass [
+    | c |
+    c := aClass isMeta ifTrue: [aClass soleInstance] ifFalse: [aClass].
+    ^(self ownInstanceClasses includes: c) or: [self irClasses includes: c]
   ]
 
   dependencies [ ^deps asArray ]
@@ -601,7 +671,7 @@ StBytecodes subclass: Optimizer [
     m selector isNil ifTrue: [^#methodNoSelector].
     m isVatCode ifTrue: [^#methodVatCode].
     m bytecodes size > MaxMethodBytes ifTrue: [^#methodTooBig].
-    (self class ownClasses includes: m methodClass) ifTrue: [^#methodOptimizer].
+    (self class isOwnClass: m methodClass) ifTrue: [^#methodOptimizer].
     (Deoptimizer mapOf: m) isNil ifFalse: [^#methodIsVersion].
     m optimizedVersion isNil ifFalse: [^#methodAlreadyLinked].
     (m sendsSelector: #primContext) ifTrue: [^#methodContext].
@@ -2059,5 +2129,7 @@ CompiledMethod extend [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Association BlockClosure ByteArray Class CompiledMethod Context Delay Dictionary Error
-  False IdentityDictionary Object OrderedCollection Semaphore Set SmallInteger StBytecodes StructureMirror
-  StructureError Symbol SystemDictionary True TyFlowInferrer TypeFacts UndefinedObject"
+  False IdentityDictionary Object OrderedCollection Semaphore Set SmallInteger SsaBlock SsaBuilder SsaError
+  SsaInstr SsaLowering SsaMethod SsaPlacement SsaRef SsaTranslator SsaValueSet SsaVerifier SsaVmText
+  StBytecodes StructureMirror StructureError Symbol SystemDictionary True TyFlowInferrer TypeFacts
+  UndefinedObject"

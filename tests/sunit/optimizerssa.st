@@ -413,7 +413,7 @@ TestCase subclass: OptimizerSsaTest [
   ]
   "étape 3 : la version abaissée porte le texte VM de son IR ; la liaison l'assemble (traduction de la
    version posée) et la version liée donne les mêmes résultats, boucles longues comprises"
-  testVmTextIsAssembledAtLink [
+  testSsaMethodIsTranslatedAtLink [
     <timeout: 120000>
     | b p |
     b := SsaOptBench new. p := self pt: 3 y: 4.
@@ -423,12 +423,41 @@ TestCase subclass: OptimizerSsaTest [
       ssa := self irOf: (e at: 1) warm: (e at: 2).
       expected := (e at: 3) value.
       low := ssa lowered.
-      (self expect: low literals last vmText notNil) to beTrue.
+      (self expect: low literals last ssaMethod) to beIdenticalTo: ssa.
       Optimizer mirror linkOptimized: low for: ssa method dependencies: ssa dependencies.
       "(irOf:warm: saute le test sans JIT des méthodes : la traduction est posée)"
       [j := low instVarAt: 12.
        (self expect: (j isInteger and: [j < -1])) to beTrue.
        (self expect: (e at: 3) value) to equal: expected] ensure: [ssa unlink]]
+  ]
+  "une SsaMethod forgée (case hors du cadre, octets coupés, littéral absent de la version, valeur hors
+   de la numérotation) est refusée par le runtime avant toute émission : la version garde la
+   traduction ordinaire de ses octets, même résultat"
+  testForgedSsaMethodIsRefusedAtLink [
+    <timeout: 120000>
+    | b p ssa expected forgeries |
+    b := SsaOptBench new. p := self pt: 3 y: 4.
+    ssa := self irOf: #loop:n: warm: [b loop: p n: 5].
+    expected := b loop: p n: 300.
+    forgeries := {
+      [:s :pl | pl instVarAt: 2 put: ((pl instVarAt: 2) collect: [:x | x max: (pl instVarAt: 1) + 100])].
+      [:s :pl | s instVarAt: 2 put: ((s instVarAt: 2) copyFrom: 1 to: (s instVarAt: 2) size - 1)].
+      [:s :pl | pl instVarAt: 10 put: ((pl instVarAt: 10) collect: [:x | x max: 10000])].
+      [:s :pl | pl instVarAt: 3 put: ((pl instVarAt: 3) collect: [:x | x + 100000])].
+      [:s :pl | s instVarAt: 9 put: 42]}.
+    ssa unlink.
+    forgeries do: [:f | | low forged pl |
+      low := ssa lowered.
+      forged := ssa shallowCopy.
+      pl := ssa placement shallowCopy.
+      forged instVarAt: 9 put: pl.
+      f value: forged value: pl.
+      low literals last setSsaMethod: forged.
+      Optimizer mirror linkOptimized: low for: ssa method dependencies: ssa dependencies.
+      [| j |
+       j := low instVarAt: 12.
+       (self expect: (j isInteger and: [j < -1])) to beFalse.
+       (self expect: (b loop: p n: 300)) to equal: expected] ensure: [ssa unlink]]
   ]
   "références d'état : case de l'activation, objet recréé, fermeture, cadre englobant"
   refState: aRef [
@@ -479,12 +508,12 @@ TestCase subclass: OptimizerSsaTest [
     | ok c |
     ok := self sumIr.
     c := ok code.
-    self refused: (SsaCode method: ok method code: (c copyFrom: 1 to: c size - 1) literals: ok literals deopts: ok deopts).
-    self refused: (SsaCode method: ok method code: c , #[0] literals: ok literals deopts: ok deopts).
-    self refused: (SsaCode method: ok method code: (c copy at: 2 put: 9; yourself) literals: ok literals deopts: ok deopts).
-    self refused: (SsaCode method: ok method code: c literals: #() deopts: ok deopts).
-    self refused: (SsaCode method: ok method code: c literals: ok literals deopts: #()).
-    self refused: (SsaCode method: ok method code: #[] literals: ok literals deopts: ok deopts)
+    self refused: (SsaMethod method: ok method code: (c copyFrom: 1 to: c size - 1) literals: ok literals deopts: ok deopts).
+    self refused: (SsaMethod method: ok method code: c , #[0] literals: ok literals deopts: ok deopts).
+    self refused: (SsaMethod method: ok method code: (c copy at: 2 put: 9; yourself) literals: ok literals deopts: ok deopts).
+    self refused: (SsaMethod method: ok method code: c literals: #() deopts: ok deopts).
+    self refused: (SsaMethod method: ok method code: c literals: ok literals deopts: #()).
+    self refused: (SsaMethod method: ok method code: #[] literals: ok literals deopts: ok deopts)
   ]
   "octets changés au hasard (graine fixe) : vérifiés ou refusés par une SsaError, rien d'autre ; une IR
    qui passe le vérificateur s'exécute ou désoptimise sans erreur du runtime"
@@ -500,7 +529,7 @@ TestCase subclass: OptimizerSsaTest [
         k := seed \\ c size + 1.
         seed := (seed * 1103515245 + 12345) \\ 2147483648.
         c at: k put: seed \\ 256].
-      [[(SsaCode method: ok method code: c literals: ok literals deopts: ok deopts) verify]
+      [[(SsaMethod method: ok method code: c literals: ok literals deopts: ok deopts) verify]
         on: SsaError do: [:e | nil]]
           on: Error do: [:e | other := other + 1]].
     (self expect: other) to equal: 0

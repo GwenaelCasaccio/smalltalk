@@ -681,7 +681,7 @@ Eval [
   ssa code doWithIndex: [:x :k | seed basicAt: k put: x].
   Fuzz seeds: {seed}.
   Fuzz run: [:in | | t |
-    t := SsaCode method: m code: (bytesOf value: in) literals: ssa literals deopts: ssa deopts.
+    t := SsaMethod method: m code: (bytesOf value: in) literals: ssa literals deopts: ssa deopts.
     [t verify. t disassembly] on: SsaError do: [:e | nil].
     nil]
 ]

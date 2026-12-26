@@ -8890,36 +8890,6 @@ Object subclass: SysRuntime [
     e ~= (Lisp at: ''st-nil'') ifTrue: [v := self optValidity: (self oopAt: e i: 1) m: (self oopAt: e i: 0). v ifTrue: [self oopAtPut: v i: 1 v: (Lisp at: ''st-false'')]. self ctxAtPut: (self oopAt: e i: 1) i: self mJit v: (self optDeadJit as: ''Oop''). j := self oopAt: (self oopAt: e i: 0) i: self mJit. ((self isInt: j) and: [(self intVal: j) < -1]) ifTrue: [self optCountReset: j]. SysRtBase hashRemove: (Lisp at: ''opt-index'') k: (Lisp call: ''oop-oid'' with: (self oopAt: e i: 0)). self oopAtPut: (Lisp at: ''opt-entries'') i: i v: (Lisp at: ''st-nil''). Lisp at: ''opt-live'' put: (Lisp at: ''opt-live'') - 1. Lisp at: ''opt-links-undone'' put: (Lisp at: ''opt-links-undone'') + 1. ^Lisp call: ''mc-flush!''].
     ^0
   ]
-  "épique #437, étape 3 : la version qu''on lie porte dans sa table des points (DeoptMap, cinquième
-   champ) le texte d''une fonction stjit-f produite depuis son IR vérifiée, terminé par un octet nul. Il
-   est assemblé ici, par la primitive de liaison (miroir racine : la même confiance que Lisp evaluate:),
-   et devient la traduction de la version ; un texte refusé laisse la traduction ordinaire des octets.
-   Rien d''autre ne lit ce champ : une méthode quelconque qui porterait une telle table n''y gagne rien"
-  SysRtInterp class >> optVmText: opt [
-    <lisp: ''opt-vm-text!''>
-    <arg: #opt type: ''Oop''>
-    | lits mp t n e |
-    (Lisp at: ''stjit-threshold'') = 0 ifTrue: [^0].
-    lits := self methLits: opt.
-    (lits = (Lisp at: ''st-nil'') or: [(self oopSize: lits) = 0]) ifTrue: [^0].
-    mp := self oopAt: lits i: (self oopSize: lits) - 1.
-    "(opt-map-class est la classe du dernier littéral de la première version liée, qui peut être un
-     tremplin : un objet d''octets, un symbole ; seule une table de pointeurs à cinq champs est lue)"
-    ((self isPtr: mp) and: [((self oopClass: mp) = (Lisp at: ''opt-map-class'')) and: [(((Memory at: mp + 16) bitAnd: 3) = 0) and: [(self oopSize: mp) = 5]]]) not ifTrue: [^0].
-    t := self oopAt: mp i: 4.
-    ((self isPtr: t) and: [((self oopClass: t) = (Lisp at: ''cls-string'')) and: [((Memory at: t + 16) bitAnd: 3) = 1]]) not ifTrue: [^0].
-    n := self oopSize: t.
-    (n = 0 or: [(Memory u8At: t + 23 + n) ~= 0]) ifTrue: [^0].
-    Lisp call: ''stjit-asm-begin'' with: 1.
-    Lisp call: ''stjit-asm-frag'' with: (t as: ''Word'') + 24.
-    Sys op: 89 p1: 0 l1: 1 p2: 0 l2: 0.
-    e := Lisp call: ''stjit-asm-run''.
-    Sys op: 89 p1: 0 l1: 0 p2: 0 l2: 0.
-    e < 0 ifTrue: [Lisp at: ''stjit-asm-refused'' put: (Lisp at: ''stjit-asm-refused'') + 1. ^0].
-    Lisp at: ''stjit-compiled'' put: (Lisp at: ''stjit-compiled'') + 1.
-    self oopAtPut: opt i: self mJit v: (self stInt: -2 - e).
-    ^e
-  ]
   SysRtInterp class >> optLink: m opt: opt deps: deps e: e [
     <lisp: ''opt-link!''>
     <arg: #opt type: ''Oop''>
@@ -9130,7 +9100,7 @@ Object subclass: SysRuntime [
     <var: #e2 type: ''Oop''>
     | rcv opt m deps src e copy i lits e2 |
     rcv := self arg: argc i: 0.
-    n = 356 ifTrue: [opt := self arg: argc i: 1. m := self arg: argc i: 2. deps := self arg: argc i: 3. (rcv = (Lisp at: ''st-smirror'') and: [((Lisp at: ''st-smirror'') ~= 0) and: [(argc = 3) and: [(self isPtr: m) and: [(self oopClass: m) = (Lisp at: ''cls-method'')]]]]) not ifTrue: [^0]. opt = (Lisp at: ''st-nil'') ifTrue: [(self optEntryOf: m) ifTrue: [self optUnlinkAt: (SysRtBase hashGet: (Lisp at: ''opt-index'') k: (Lisp call: ''oop-oid'' with: m)) - 1]. ^self primReturn: argc v: m]. ((self methPrim: m) = 0 and: [(self isPtr: opt) and: [((self oopClass: opt) = (Lisp at: ''cls-method'')) and: [(opt ~= m) and: [((self methPrim: opt) = 0) and: [((self methSel: opt) = (self methSel: m)) and: [((self methOwner: opt) = (self methOwner: m)) and: [((self methNargs: opt) = (self methNargs: m)) and: [(Lisp call: ''ptr-array?'' with: deps) and: [(((self methNtemps: opt) + (self methStack: opt)) >= ((self methNtemps: m) + (self methStack: m))) and: [(self isOptSymbols: deps) and: [self optVerify: opt cls: (self methOwner: m)]]]]]]]]]]]) not ifTrue: [^0]. Lisp call: ''gc-ensure!'' with: 512 + (8 * (self oopSize: (self arg: argc i: 3))). src := self arg: argc i: 3. e := Lisp call: ''array-new'' with: 3. copy := 0. i := 0. copy := Lisp call: ''array-new'' with: (self oopSize: src). [i < (self oopSize: src)] whileTrue: [self ctxAtPut: copy i: i v: (self oopAt: src i: i). i := i + 1]. self optLink: (self arg: argc i: 2) opt: (self arg: argc i: 1) deps: copy e: e. lits := self methLits: (self arg: argc i: 1). ((Lisp at: ''opt-map-class'') = 0 and: [(lits ~= (Lisp at: ''st-nil'')) and: [((self oopSize: lits) > 0) and: [self isPtr: (self oopAt: lits i: (self oopSize: lits) - 1)]]]) ifTrue: [Lisp at: ''opt-map-class'' put: (self oopClass: (self oopAt: lits i: (self oopSize: lits) - 1))]. self optVmText: (self arg: argc i: 1). ^self primReturn: argc v: (self arg: argc i: 2)].
+    n = 356 ifTrue: [opt := self arg: argc i: 1. m := self arg: argc i: 2. deps := self arg: argc i: 3. (rcv = (Lisp at: ''st-smirror'') and: [((Lisp at: ''st-smirror'') ~= 0) and: [(argc = 3) and: [(self isPtr: m) and: [(self oopClass: m) = (Lisp at: ''cls-method'')]]]]) not ifTrue: [^0]. opt = (Lisp at: ''st-nil'') ifTrue: [(self optEntryOf: m) ifTrue: [self optUnlinkAt: (SysRtBase hashGet: (Lisp at: ''opt-index'') k: (Lisp call: ''oop-oid'' with: m)) - 1]. ^self primReturn: argc v: m]. ((self methPrim: m) = 0 and: [(self isPtr: opt) and: [((self oopClass: opt) = (Lisp at: ''cls-method'')) and: [(opt ~= m) and: [((self methPrim: opt) = 0) and: [((self methSel: opt) = (self methSel: m)) and: [((self methOwner: opt) = (self methOwner: m)) and: [((self methNargs: opt) = (self methNargs: m)) and: [(Lisp call: ''ptr-array?'' with: deps) and: [(((self methNtemps: opt) + (self methStack: opt)) >= ((self methNtemps: m) + (self methStack: m))) and: [(self isOptSymbols: deps) and: [self optVerify: opt cls: (self methOwner: m)]]]]]]]]]]]) not ifTrue: [^0]. Lisp call: ''gc-ensure!'' with: 512 + (8 * (self oopSize: (self arg: argc i: 3))). src := self arg: argc i: 3. e := Lisp call: ''array-new'' with: 3. copy := 0. i := 0. copy := Lisp call: ''array-new'' with: (self oopSize: src). [i < (self oopSize: src)] whileTrue: [self ctxAtPut: copy i: i v: (self oopAt: src i: i). i := i + 1]. self optLink: (self arg: argc i: 2) opt: (self arg: argc i: 1) deps: copy e: e. lits := self methLits: (self arg: argc i: 1). ((Lisp at: ''opt-map-class'') = 0 and: [(lits ~= (Lisp at: ''st-nil'')) and: [((self oopSize: lits) > 0) and: [self isPtr: (self oopAt: lits i: (self oopSize: lits) - 1)]]]) ifTrue: [Lisp at: ''opt-map-class'' put: (self oopClass: (self oopAt: lits i: (self oopSize: lits) - 1))]. Lisp call: ''opt-vm-text!'' with: (self arg: argc i: 1). ^self primReturn: argc v: (self arg: argc i: 2)].
     n = 357 ifTrue: [e2 := ((self isPtr: rcv) and: [(self oopClass: rcv) = (Lisp at: ''cls-method'')]) ifTrue: [self optEntryOf: rcv] ifFalse: [0 as: ''Oop'']. ^self primReturn: argc v: (e2 ifTrue: [self oopAt: e2 i: 1] ifFalse: [(Lisp at: ''st-nil'')])].
     n = 358 ifTrue: [^self optDeoptPrim: argc].
     n = 359 ifTrue: [^self optControlPrim: argc].
@@ -10460,7 +10430,7 @@ Object subclass: SysRuntime [
     <indirectSafe>
     "(appel indirect : l''initialisation de l''unité compilée, qui ne fait que poser ses globales et rend
      l''entrée de la traduction ; elle ne collecte pas)"
-    | code len e nb x x2 t |
+    | code len e nb x x2 |
     code := self oopAt: m i: self mCode.
     len := 0.
     e := 0.
@@ -10506,7 +10476,7 @@ stjit-f''.
     self sjn: (Lisp at: ''stjit-compiled'').
     self sj: ''
 ''.
-    (Lisp at: ''stjit-dump'') ifTrue: [t := Lisp call: ''stjit-asm-text''. Sys op: 13 p1: (Lisp at: ''stjit-dump'') l1: (SysRtBase strlen: (Lisp at: ''stjit-dump'')) p2: (SysRtBase sbStr: t) l2: (SysRtBase sbLen: t)].
+    (Lisp at: ''stjit-dump'') ifTrue: [self stjitDump: (Lisp call: ''stjit-asm-text'')].
     "traduction par l''émetteur direct (SysRtAsm) ; un texte qu''il refuse laisse la méthode à
      l''interpréteur. Voie (stjit-emit) 3 : un texte refusé arrête tout (texte écrit, trap 9 ; job jit
      de la CI). La comparaison avec le service de compilation de la VM (op 66) est retirée avec lui
@@ -10812,6 +10782,542 @@ stjit-f''.
   SysRtJit class >> opPushIvar [ <constant> ^6 ]
   SysRtJit class >> opJumpFalse [ <constant> ^21 ]
   SysRtJit class >> opPushIvarOf [ <constant> ^30 ]
+  "épique #437, étape 3 : traduction d''une SsaMethod (octets de l''IR, placement dans la version) en
+   jetons pour l''assembleur, sans texte. La version liée la porte dans sa table des points ; la
+   primitive de liaison (miroir racine) l''appelle. ssaCheck:opt: d''abord : formes, tailles et chaque
+   indice qui deviendrait une adresse (case dans le cadre de la version, littéral de la version,
+   argument, variable d''instance du receveur), opérandes des octets de l''IR ; puis ssaEmit: émet ce que
+   SsaVmText écrit (même suite de jetons). Champs lus : SsaMethod (9 champs) code 1, littéraux 2,
+   placement 8 ; SsaPlacement (19 champs) dans l''ordre de sa déclaration"
+  SysRtJit class >> ssaInt: a k: k [
+    <inline>
+    <arg: #a type: ''Oop''>
+    ^self intVal: (self oopAt: a i: k)
+  ]
+  SysRtJit class >> ssaPl: sm k: k [
+    <inline>
+    <arg: #sm type: ''Oop''>
+    <returns: ''Oop''>
+    ^self oopAt: (self oopAt: sm i: 8) i: k
+  ]
+  SysRtJit class >> ssaU8: sm p: p [
+    <inline>
+    <arg: #sm type: ''Oop''>
+    ^Memory u8At: ((self oopAt: sm i: 1) as: ''Word'') + 24 + p
+  ]
+  SysRtJit class >> ssaU16: sm p: p [
+    <inline>
+    <arg: #sm type: ''Oop''>
+    ^(self ssaU8: sm p: p) + ((self ssaU8: sm p: p + 1) << 8)
+  ]
+  "un tableau d''entiers de [lo, hi) (n : sa taille, ou -1 pour toute taille)"
+  SysRtJit class >> isSsaInts: a n: n lo: lo hi: hi [
+    <lisp: ''ssa-ints?''>
+    <arg: #a type: ''Oop''>
+    | k x |
+    (Lisp call: ''ptr-array?'' with: a) ifFalse: [^0].
+    (n >= 0 and: [(self oopSize: a) ~= n]) ifTrue: [^0].
+    k := 0.
+    [k < (self oopSize: a)] whileTrue: [
+      x := self oopAt: a i: k.
+      (self isInt: x) ifFalse: [^0].
+      ((self intVal: x) < lo or: [(self intVal: x) >= hi]) ifTrue: [^0].
+      k := k + 1].
+    ^1
+  ]
+  "un tableau de n tableaux d''entiers de [lo, hi)"
+  SysRtJit class >> isSsaArrays: a n: n lo: lo hi: hi [
+    <lisp: ''ssa-arrays?''>
+    <arg: #a type: ''Oop''>
+    | k |
+    (Lisp call: ''ptr-array?'' with: a) ifFalse: [^0].
+    (self oopSize: a) ~= n ifTrue: [^0].
+    k := 0.
+    [k < n] whileTrue: [(self isSsaInts: (self oopAt: a i: k) n: -1 lo: lo hi: hi) ifFalse: [^0]. k := k + 1].
+    ^1
+  ]
+  "littéral l de l''IR : immédiat (nil, true, false, SmallInteger) ?"
+  SysRtJit class >> isSsaImm: sm l: l [
+    <lisp: ''ssa-imm?''>
+    <arg: #sm type: ''Oop''>
+    | x |
+    x := self oopAt: (self oopAt: sm i: 2) i: l.
+    ^(self isInt: x) or: [(x = (Lisp at: ''st-nil'')) or: [(x = (Lisp at: ''st-true'')) or: [x = (Lisp at: ''st-false'')]]]
+  ]
+  "littéral l de l''IR (borné) utilisable : immédiat, ou présent dans la version"
+  SysRtJit class >> isSsaLit: sm l: l [
+    <lisp: ''ssa-lit?''>
+    <arg: #sm type: ''Oop''>
+    l >= (self oopSize: (self oopAt: sm i: 2)) ifTrue: [^0].
+    (self isSsaImm: sm l: l) ifTrue: [^1].
+    ^(self ssaInt: (self ssaPl: sm k: 9) k: l) >= 0
+  ]
+  "longueur de l''instruction en p (opcode connu), 0 sinon"
+  SysRtJit class >> ssaLen: sm p: p [
+    <lisp: ''ssa-len''>
+    <arg: #sm type: ''Oop''>
+    | op |
+    op := self ssaU8: sm p: p.
+    (op = 2) ifTrue: [^1].
+    (op = 3 or: [(op = 24) or: [op = 26]]) ifTrue: [^2].
+    (op = 1 or: [(op = 4) or: [(op = 9) or: [(op = 10) or: [(op = 22) or: [(op = 23) or: [(op = 28) or: [(op = 32) or: [(op = 33) or: [(op = 34) or: [(op = 35) or: [op = 41]]]]]]]]]]]) ifTrue: [^3].
+    (op = 11 or: [op = 43]) ifTrue: [^op = 11 ifTrue: [4] ifFalse: [3]].
+    (op = 25 or: [op = 27]) ifTrue: [^4].
+    (op = 6 or: [(op = 8) or: [(op = 16) or: [(op = 17) or: [(op = 18) or: [(op = 20) or: [(op = 21) or: [(op = 29) or: [op = 44]]]]]]]]) ifTrue: [^5].
+    (op = 12) ifTrue: [^6].
+    (op = 7 or: [(op = 13) or: [(op = 14) or: [(op = 15) or: [op = 31]]]]) ifTrue: [^7].
+    (op = 5 or: [op = 40]) ifTrue: [^8 + (2 * (self ssaU8: sm p: p + 3))].
+    (op = 30) ifTrue: [^4 + (2 * (self ssaU8: sm p: p + 3))].
+    ^0
+  ]
+  "l''instruction en p produit-elle une valeur ?"
+  SysRtJit class >> isSsaValued: op [
+    <lisp: ''ssa-valued?''>
+    ^(op <= 6 and: [op >= 1]) or: [((op >= 9) and: [op <= 11]) or: [((op >= 13) and: [op <= 18]) or: [(op = 20) or: [(op = 21) or: [(op = 22) or: [(op = 24) or: [(op = 26) or: [(op = 28) or: [(op = 40) or: [(op = 41) or: [op = 43]]]]]]]]]]]
+  ]
+  "opérandes d''une instruction (en p, de longueur n, la fin du code vérifiée) : valeurs < nv, littéraux
+   utilisables, blocs < nb, argument, case < frame, variable d''instance < fixed"
+  SysRtJit class >> isSsaOperands: sm p: p nv: nv nb: nb nargs: nargs frame: frame fixed: fixed [
+    <lisp: ''ssa-operands?''>
+    <arg: #sm type: ''Oop''>
+    | op k n |
+    op := self ssaU8: sm p: p.
+    (op = 1 or: [(op = 4) or: [(op = 28) or: [op = 29]]]) ifTrue: [(self isSsaLit: sm l: (self ssaU16: sm p: p + 1)) ifFalse: [^0]].
+    (op = 4 and: [(self isInt: (self oopAt: (self oopAt: sm i: 2) i: (self ssaU16: sm p: p + 1))) not]) ifTrue: [^0].
+    ((op = 28 or: [op = 29]) and: [self isSsaImm: sm l: (self ssaU16: sm p: p + 1)]) ifTrue: [^0].
+    op = 3 ifTrue: [((self ssaU8: sm p: p + 1) < 1 or: [(self ssaU8: sm p: p + 1) > nargs]) ifTrue: [^0]].
+    (op = 24 or: [op = 25]) ifTrue: [(self ssaU8: sm p: p + 1) >= frame ifTrue: [^0]].
+    (op = 26 or: [op = 27]) ifTrue: [(self ssaU8: sm p: p + 1) >= fixed ifTrue: [^0]].
+    (op = 5 or: [op = 40]) ifTrue: [
+      ((self isSsaLit: sm l: (self ssaU16: sm p: p + 1)) and: [(self isSsaImm: sm l: (self ssaU16: sm p: p + 1)) not]) ifFalse: [^0].
+      n := self ssaU8: sm p: p + 3.
+      k := 0.
+      [k <= n] whileTrue: [(self ssaU16: sm p: p + 4 + (2 * k)) >= nv ifTrue: [^0]. k := k + 1].
+      ^1].
+    (op = 6 or: [op = 7]) ifTrue: [
+      (self ssaU16: sm p: p + 1) >= nv ifTrue: [^0].
+      ((self isSsaLit: sm l: (self ssaU16: sm p: p + 3)) and: [(self isSsaImm: sm l: (self ssaU16: sm p: p + 3)) not]) ifFalse: [^0].
+      ^1].
+    op = 30 ifTrue: [
+      (self ssaU16: sm p: p + 1) >= nb ifTrue: [^0].
+      n := self ssaU8: sm p: p + 3.
+      n ~= (self oopSize: (self oopAt: (self ssaPl: sm k: 18) i: (self ssaU16: sm p: p + 1))) ifTrue: [^0].
+      k := 0.
+      [k < n] whileTrue: [(self ssaU16: sm p: p + 4 + (2 * k)) >= nv ifTrue: [^0]. k := k + 1].
+      ^1].
+    op = 31 ifTrue: [((self ssaU16: sm p: p + 1) >= nv or: [((self ssaU16: sm p: p + 3) >= nb) or: [(self ssaU16: sm p: p + 5) >= nb]]) ifTrue: [^0]. ^1].
+    (op = 8 or: [(op = 9) or: [(op = 10) or: [(op = 11) or: [(op = 12) or: [(op = 21) or: [(op = 22) or: [(op = 32) or: [op = 34]]]]]]]]) ifTrue: [(self ssaU16: sm p: p + 1) >= nv ifTrue: [^0]].
+    op = 12 ifTrue: [(self ssaU16: sm p: p + 4) >= nv ifTrue: [^0]].
+    ((op >= 13 and: [op <= 18]) or: [op = 20]) ifTrue: [((self ssaU16: sm p: p + 1) >= nv or: [(self ssaU16: sm p: p + 3) >= nv]) ifTrue: [^0]].
+    (op = 25 or: [op = 27]) ifTrue: [(self ssaU16: sm p: p + 2) >= nv ifTrue: [^0]].
+    op = 29 ifTrue: [(self ssaU16: sm p: p + 3) >= nv ifTrue: [^0]].
+    op = 44 ifTrue: [(self ssaU16: sm p: p + 3) >= nv ifTrue: [^0]].
+    ^1
+  ]
+  "forme de la SsaMethod et de son placement pour la version opt ; 1 si la traduction peut se faire"
+  SysRtJit class >> isSsaOk: sm opt: opt [
+    <lisp: ''ssa-ok?''>
+    <arg: #sm type: ''Oop''>
+    <arg: #opt type: ''Oop''>
+    | pl code frame nv nb ni nl vl cs nargs fixed p k np ni2 o next e |
+    ((self isPtr: sm) and: [((self oopFmt: sm) = 0) and: [(self oopSize: sm) = 9]]) ifFalse: [^0].
+    code := self oopAt: sm i: 1. pl := self oopAt: sm i: 8.
+    ((self isPtr: code) and: [(self oopFmt: code) = 1]) ifFalse: [^0].
+    (Lisp call: ''ptr-array?'' with: (self oopAt: sm i: 2)) ifFalse: [^0].
+    ((self isPtr: pl) and: [((self oopFmt: pl) = 0) and: [(self oopSize: pl) = 19]]) ifFalse: [^0].
+    k := 1.
+    [k < 19] whileTrue: [(Lisp call: ''ptr-array?'' with: (self oopAt: pl i: k)) ifFalse: [^0]. k := k + 1].
+    (self isInt: (self oopAt: pl i: 0)) ifFalse: [^0].
+    frame := self intVal: (self oopAt: pl i: 0).
+    nargs := self methNargs: opt.
+    (frame < nargs or: [frame > (nargs + (self methNtemps: opt))]) ifTrue: [^0].
+    nv := self oopSize: (self oopAt: pl i: 1).
+    nb := self oopSize: (self oopAt: pl i: 3).
+    ni := self oopSize: (self oopAt: pl i: 5).
+    nl := self oopSize: (self oopAt: sm i: 2).
+    vl := self oopSize: (self methLits: opt).
+    cs := self oopSize: (self methCode: opt).
+    fixed := Lisp call: ''class-fixed'' with: (self methOwner: opt).
+    (nv > 4096 or: [(nb > 1024) or: [ni > 8192]]) ifTrue: [^0].
+    (self isSsaInts: (self oopAt: pl i: 1) n: nv lo: -1 hi: frame) ifFalse: [^0].
+    (self isSsaInts: (self oopAt: pl i: 2) n: nv lo: 0 hi: nv) ifFalse: [^0].
+    (self isSsaInts: (self oopAt: pl i: 3) n: nb lo: -1 hi: cs) ifFalse: [^0].
+    (self isSsaArrays: (self oopAt: pl i: 4) n: nb lo: 0 hi: nv) ifFalse: [^0].
+    (self isSsaInts: (self oopAt: pl i: 5) n: ni lo: -1 hi: cs) ifFalse: [^0].
+    (self isSsaInts: (self oopAt: pl i: 6) n: ni lo: -1 hi: nv) ifFalse: [^0].
+    (self isSsaInts: (self oopAt: pl i: 7) n: ni lo: -1 hi: cs) ifFalse: [^0].
+    (self isSsaArrays: (self oopAt: pl i: 8) n: ni lo: 0 hi: nv) ifFalse: [^0].
+    (self isSsaInts: (self oopAt: pl i: 9) n: nl lo: -1 hi: vl) ifFalse: [^0].
+    (self isSsaInts: (self oopAt: pl i: 10) n: nv lo: -3 - nargs hi: nl) ifFalse: [^0].
+    (self isSsaInts: (self oopAt: pl i: 11) n: nb lo: -1 hi: 4096) ifFalse: [^0].
+    (self isSsaInts: (self oopAt: pl i: 12) n: nb lo: 0 hi: 2) ifFalse: [^0].
+    (self isSsaInts: (self oopAt: pl i: 13) n: ni lo: -1 hi: 4096) ifFalse: [^0].
+    (self isSsaArrays: (self oopAt: pl i: 14) n: nb lo: 0 hi: 4096) ifFalse: [^0].
+    (self isSsaInts: (self oopAt: pl i: 15) n: nb lo: 0 hi: 64) ifFalse: [^0].
+    (self isSsaInts: (self oopAt: pl i: 17) n: ni lo: 0 hi: 10) ifFalse: [^0].
+    (self isSsaArrays: (self oopAt: pl i: 18) n: nb lo: -1 hi: nv) ifFalse: [^0].
+    "expressions : un littéral utilisable"
+    k := 0.
+    [k < nv] whileTrue: [
+      e := self ssaInt: (self oopAt: pl i: 10) k: k.
+      (e >= 0 and: [(self isSsaLit: sm l: e) not]) ifTrue: [^0].
+      k := k + 1].
+    "entrées : #(pc segment vivants résultat), vivants avec une case"
+    k := 0.
+    [k < (self oopSize: (self oopAt: pl i: 16))] whileTrue: [
+      e := self oopAt: (self oopAt: pl i: 16) i: k.
+      (Lisp call: ''ptr-array?'' with: e) ifFalse: [^0].
+      (self oopSize: e) = 4 ifFalse: [^0].
+      ((self isInt: (self oopAt: e i: 0)) and: [(self isInt: (self oopAt: e i: 1)) and: [self isInt: (self oopAt: e i: 3)]]) ifFalse: [^0].
+      ((self ssaInt: e k: 1) < 0 or: [(self ssaInt: e k: 1) >= 4096]) ifTrue: [^0].
+      ((self ssaInt: e k: 3) < -1 or: [(self ssaInt: e k: 3) >= nv]) ifTrue: [^0].
+      (self isSsaInts: (self oopAt: e i: 2) n: -1 lo: 0 hi: nv) ifFalse: [^0].
+      o := 0.
+      [o < (self oopSize: (self oopAt: e i: 2))] whileTrue: [
+        (self ssaInt: (self oopAt: pl i: 1) k: (self ssaInt: (self oopAt: e i: 2) k: o)) < 0 ifTrue: [^0].
+        o := o + 1].
+      k := k + 1].
+    "octets de l''IR : en-tête, blocs, instructions dans le code, comptes, opérandes"
+    cs := self oopSize: code.
+    cs < 6 ifTrue: [^0].
+    ((self ssaU8: sm p: 0) = 83 and: [(self ssaU8: sm p: 1) = 1]) ifFalse: [^0].
+    ((self ssaU16: sm p: 2) = nb and: [(self ssaU16: sm p: 4) = nv]) ifFalse: [^0].
+    p := 6. o := 0. next := 0. k := 0.
+    [k < nb] whileTrue: [
+      p >= cs ifTrue: [^0].
+      np := self ssaU8: sm p: p.
+      p := p + 1 + np + 2.
+      p > cs ifTrue: [^0].
+      next := next + np.
+      ni2 := self ssaU16: sm p: p - 2.
+      [ni2 > 0] whileTrue: [
+        (p >= cs or: [o >= ni]) ifTrue: [^0].
+        e := self ssaLen: sm p: p.
+        (e = 0 or: [p + e > cs]) ifTrue: [^0].
+        (self isSsaOperands: sm p: p nv: nv nb: nb nargs: nargs frame: frame fixed: fixed) ifFalse: [^0].
+        (self isSsaValued: (self ssaU8: sm p: p)) ifTrue: [next := next + 1].
+        "(chemin rapide : un envoi ordinaire à un argument seulement)"
+        ((self ssaInt: (self oopAt: pl i: 17) k: o) > 0 and: [((self ssaU8: sm p: p) ~= 5) or: [(self ssaU8: sm p: p + 3) ~= 1]]) ifTrue: [^0].
+        p := p + e. o := o + 1. ni2 := ni2 - 1].
+      k := k + 1].
+    ^(p = cs and: [(o = ni) and: [next = nv]])
+  ]
+  SysRtJit class >> ssaOff: k [ <inline> ^72 + (8 * k) ]
+  "littéral l de l''IR"
+  SysRtJit class >> ssaLitEmit: sm l: l [
+    <lisp: ''ssa-lit-emit!''>
+    <arg: #sm type: ''Oop''>
+    | x |
+    x := self oopAt: (self oopAt: sm i: 2) i: l.
+    x = (Lisp at: ''st-nil'') ifTrue: [^self sj: ''st-nil''].
+    x = (Lisp at: ''st-true'') ifTrue: [^self sj: ''st-true''].
+    x = (Lisp at: ''st-false'') ifTrue: [^self sj: ''st-false''].
+    (self isInt: x) ifTrue: [^self sjn: (x as: ''Word'')].
+    self sj: ''(load (+ l ''.
+    self sjn: 24 + (8 * (self ssaInt: (self ssaPl: sm k: 9) k: l)).
+    ^self sj: ''))''
+  ]
+  "expression de la valeur v"
+  SysRtJit class >> ssaV: sm v: v [
+    <lisp: ''ssa-v!''>
+    <arg: #sm type: ''Oop''>
+    | r e |
+    r := self ssaInt: (self ssaPl: sm k: 2) k: v.
+    e := self ssaInt: (self ssaPl: sm k: 10) k: r.
+    e >= 0 ifTrue: [^self ssaLitEmit: sm l: e].
+    e = -2 ifTrue: [^self sj: ''s''].
+    e < -2 ifTrue: [self sj: ''(load (+ c ''. self sjn: (self ssaOff: -3 - e). ^self sj: ''))''].
+    self sj: ''v''.
+    ^self sjn: r
+  ]
+  SysRtJit class >> ssaRep: sm v: v [ <inline> <arg: #sm type: ''Oop''> ^self ssaInt: (self ssaPl: sm k: 2) k: v ]
+  SysRtJit class >> ssaFrame: sm [ <inline> <arg: #sm type: ''Oop''> ^self ssaInt: (self oopAt: sm i: 8) k: 0 ]
+  "range dans leurs cases les valeurs du tableau live (celles qui en ont une)"
+  SysRtJit class >> ssaFlush: sm live: live [
+    <lisp: ''ssa-flush!''>
+    <arg: #sm type: ''Oop''>
+    <arg: #live type: ''Oop''>
+    | k v r |
+    k := 0.
+    [k < (self oopSize: live)] whileTrue: [
+      v := self ssaInt: live k: k.
+      r := self ssaInt: (self ssaPl: sm k: 1) k: v.
+      r >= 0 ifTrue: [self sj: '' (store (+ c ''. self sjn: (self ssaOff: r). self sj: '') v''. self sjn: v. self sj: '')''].
+      k := k + 1].
+    ^0
+  ]
+  "rend la main à la version au début du code de l''instruction o"
+  SysRtJit class >> ssaExit: sm o: o [
+    <lisp: ''ssa-exit!''>
+    <arg: #sm type: ''Oop''>
+    | top |
+    top := self ssaInt: (self ssaPl: sm k: 6) k: o.
+    self ssaFlush: sm live: (self oopAt: (self ssaPl: sm k: 8) i: o).
+    top >= 0 ifTrue: [self sj: '' (store (+ c ''. self sjn: (self ssaOff: (self ssaFrame: sm)). self sj: '') ''. self ssaV: sm v: top. self sj: '')''].
+    self sj: '' (set! ip-pc ''. self sjn: (self ssaInt: (self ssaPl: sm k: 5) k: o).
+    self sj: '') (set! ip-sp ''. self sjn: 6 + (self ssaFrame: sm) + (top < 0 ifTrue: [0] ifFalse: [1]).
+    ^self sj: '') (return 0)''
+  ]
+  "sortie conditionnelle : (if (not ...) (begin sortie)), la condition déjà écrite jusqu''à (if (not"
+  SysRtJit class >> ssaExitEnd: sm o: o [
+    <lisp: ''ssa-exit-end!''>
+    <arg: #sm type: ''Oop''>
+    self sj: '') (begin''.
+    self ssaExit: sm o: o.
+    ^self sj: ''))''
+  ]
+  "chemin rapide f (1 + 2 - 3 * 4 < 5 <= 6 > 7 >= 8 = 9 ~=) sur les valeurs x et y"
+  SysRtJit class >> ssaFast: sm f: f x: x y: y [
+    <lisp: ''ssa-fast!''>
+    <arg: #sm type: ''Oop''>
+    f = 1 ifTrue: [self sj: ''(+? ''. self ssaV: sm v: x. self sj: '' (- ''. self ssaV: sm v: y. ^self sj: '' 1) 0)''].
+    f = 2 ifTrue: [self sj: ''(-? ''. self ssaV: sm v: x. self sj: '' (- ''. self ssaV: sm v: y. ^self sj: '' 1) 0)''].
+    f = 3 ifTrue: [self sj: ''(let ((t (*? (>> ''. self ssaV: sm v: x. self sj: '' 1) (- ''. self ssaV: sm v: y. ^self sj: '' 1) 1))) (if (= t 1) 0 (| t 1)))''].
+    f = 4 ifTrue: [self sj: ''(if (< ''].
+    f = 5 ifTrue: [self sj: ''(if (<= ''].
+    f = 6 ifTrue: [self sj: ''(if (> ''].
+    f = 7 ifTrue: [self sj: ''(if (>= ''].
+    f = 8 ifTrue: [self sj: ''(if (= ''].
+    f = 9 ifTrue: [self sj: ''(if (!= ''].
+    self ssaV: sm v: x. self sj: '' ''. self ssaV: sm v: y.
+    ^self sj: '') st-true st-false)''
+  ]
+  "(set! vR ...) : début"
+  SysRtJit class >> ssaSet: sm r: r [
+    <lisp: ''ssa-set!''>
+    <arg: #sm type: ''Oop''>
+    self sj: '' (set! v''. self sjn: (self ssaRep: sm v: r). ^self sj: '' ''
+  ]
+  "envoi (op 5, ou 40 à super) en p, instruction o, résultat r ; rend le nombre de sites"
+  SysRtJit class >> ssaSend: sm p: p o: o r: r sites: sites [
+    <lisp: ''ssa-send!''>
+    <arg: #sm type: ''Oop''>
+    | op argc f k rr fr n |
+    op := self ssaU8: sm p: p.
+    argc := self ssaU8: sm p: p + 3.
+    f := self ssaInt: (self ssaPl: sm k: 17) k: o.
+    rr := self ssaRep: sm v: r.
+    fr := self ssaFrame: sm.
+    n := sites.
+    f > 0 ifTrue: [
+      self sj: '' (set! v''. self sjn: rr. self sj: '' (if (& (& ''.
+      self ssaV: sm v: (self ssaU16: sm p: p + 4). self sj: '' ''. self ssaV: sm v: (self ssaU16: sm p: p + 6).
+      self sj: '') 1) ''. self ssaFast: sm f: f x: (self ssaU16: sm p: p + 4) y: (self ssaU16: sm p: p + 6). self sj: '' 0))''.
+      self sj: '' (if (not v''. self sjn: rr. self sj: '') (begin''].
+    self ssaFlush: sm live: (self oopAt: (self ssaPl: sm k: 8) i: o).
+    k := 0.
+    [k <= argc] whileTrue: [
+      self sj: '' (store (+ c ''. self sjn: (self ssaOff: fr + k). self sj: '') ''. self ssaV: sm v: (self ssaU16: sm p: p + 4 + (2 * k)). self sj: '')''.
+      k := k + 1].
+    "(stjit-send! fait gc-check! avant de relever gc-moves : il rend 0 même quand une collecte a déplacé
+      le contexte, le receveur ou les littéraux ; l''envoi est fait, la reprise relit les cases)"
+    self sj: '' (if (or (stjit-send! ''. self sjn: (self ssaInt: (self ssaPl: sm k: 9) k: (self ssaU16: sm p: p + 1)).
+    self sj: '' ''. self sjn: argc.
+    self sj: (op = 40 ifTrue: ['' 1 ''] ifFalse: ['' 0 '']).
+    self sjn: (self ssaInt: (self ssaPl: sm k: 7) k: o). self sj: '' ''. self sjn: 6 + fr + argc + 1. self sj: '' ''.
+    "(un envoi à super n''a pas de cache en ligne : stjit-send! chercherait par la classe du receveur)"
+    op = 40 ifTrue: [self sj: ''0''] ifFalse: [self sj: ''(+ ib ''. self sjn: 32 * n. self sj: '')''. n := n + 1].
+    self sj: '' ej) (!= gc-moves g)) (return 1))''.
+    self sj: '' (set! v''. self sjn: rr. self sj: '' (load (+ c ''. self sjn: (self ssaOff: fr). self sj: '')))''.
+    f > 0 ifTrue: [self sj: ''))''].
+    ^n
+  ]
+  "instruction en p (instruction o, résultat r s''il y en a un) ; rend le nombre de sites"
+  SysRtJit class >> ssaInstr: sm p: p o: o r: r sites: sites [
+    <lisp: ''ssa-instr!''>
+    <arg: #sm type: ''Oop''>
+    | op k n ps t fr |
+    op := self ssaU8: sm p: p.
+    fr := self ssaFrame: sm.
+    (op <= 4 or: [(op = 9) or: [(op = 10) or: [op = 22]]]) ifTrue: [^sites].
+    (op = 5 or: [op = 40]) ifTrue: [^self ssaSend: sm p: p o: o r: r sites: sites].
+    (op >= 13 and: [op <= 18]) ifTrue: [
+      self ssaSet: sm r: r.
+      self ssaFast: sm f: (op <= 15 ifTrue: [op - 12] ifFalse: [op = 18 ifTrue: [8] ifFalse: [op - 12]]) x: (self ssaU16: sm p: p + 1) y: (self ssaU16: sm p: p + 3).
+      self sj: '')''.
+      op <= 15 ifTrue: [self sj: '' (if (not v''. self sjn: (self ssaRep: sm v: r). self ssaExitEnd: sm o: o].
+      ^sites].
+    op = 20 ifTrue: [
+      self sj: '' (set! v''. self sjn: (self ssaRep: sm v: r). self sj: '' (if (= ''. self ssaV: sm v: (self ssaU16: sm p: p + 1). self sj: '' ''. self ssaV: sm v: (self ssaU16: sm p: p + 3).
+      self sj: '') st-true (if fwd-live 0 st-false)))''.
+      self sj: '' (if (not v''. self sjn: (self ssaRep: sm v: r). self ssaExitEnd: sm o: o.
+      ^sites].
+    (op = 6 or: [op = 7]) ifTrue: [
+      op = 6 ifTrue: [self ssaSet: sm r: r. self sj: ''(if ''] ifFalse: [self sj: '' (if (not ''].
+      self sj: ''(= (oop-class ''. self ssaV: sm v: (self ssaU16: sm p: p + 1). self sj: '') ''. self ssaLitEmit: sm l: (self ssaU16: sm p: p + 3). self sj: '')''.
+      op = 6 ifTrue: [self sj: '' st-true st-false))''] ifFalse: [self ssaExitEnd: sm o: o].
+      ^sites].
+    op = 8 ifTrue: [self sj: '' (if (not (& ''. self ssaV: sm v: (self ssaU16: sm p: p + 1). self sj: '' 1)''. self ssaExitEnd: sm o: o. ^sites].
+    op = 21 ifTrue: [
+      self sj: '' (if (not (or (= ''. self ssaV: sm v: (self ssaU16: sm p: p + 1). self sj: '' st-true) (= ''. self ssaV: sm v: (self ssaU16: sm p: p + 1). self sj: '' st-false))''.
+      self ssaExitEnd: sm o: o.
+      ^sites].
+    "(interruption livrée sur place, entre sti et cli, l''état rangé comme à une sortie)"
+    op = 23 ifTrue: [
+      self sj: '' (if (irq-wanted) (begin''.
+      self ssaFlush: sm live: (self oopAt: (self ssaPl: sm k: 8) i: o).
+      self sj: '' (set! ip-pc ''. self sjn: (self ssaInt: (self ssaPl: sm k: 5) k: o). self sj: '') (set! ip-sp ''. self sjn: 6 + fr.
+      self sj: '') (sti) (cli) (if (or (!= ip-ctx c) (!= gc-moves g)) (return 1))))''.
+      ^sites].
+    op = 11 ifTrue: [self ssaSet: sm r: r. self sj: ''(load (+ ''. self ssaV: sm v: (self ssaU16: sm p: p + 1). self sj: '' ''. self sjn: 24 + (8 * (self ssaU8: sm p: p + 3)). self sj: '')))''. ^sites].
+    op = 26 ifTrue: [self ssaSet: sm r: r. self sj: ''(load (+ s ''. self sjn: 24 + (8 * (self ssaU8: sm p: p + 1)). self sj: '')))''. ^sites].
+    (op = 12 or: [op = 27]) ifTrue: [
+      k := op = 12 ifTrue: [self ssaU8: sm p: p + 3] ifFalse: [self ssaU8: sm p: p + 1].
+      self sj: '' (if (& (load (+ ''. op = 12 ifTrue: [self ssaV: sm v: (self ssaU16: sm p: p + 1)] ifFalse: [self sj: ''s'']. self sj: '' 16)) 72) (begin''.
+      self ssaExit: sm o: o. self sj: ''))''.
+      self sj: '' (let ((u ''. self ssaV: sm v: (op = 12 ifTrue: [self ssaU16: sm p: p + 4] ifFalse: [self ssaU16: sm p: p + 2]).
+      self sj: '') (k ''. op = 12 ifTrue: [self ssaV: sm v: (self ssaU16: sm p: p + 1)] ifFalse: [self sj: ''s''].
+      self sj: '')) (store (+ k ''. self sjn: 24 + (8 * k). self sj: '') u) (wb-at! k (+ k ''. self sjn: 24 + (8 * k). self sj: '') u))''.
+      ^sites].
+    op = 24 ifTrue: [self ssaSet: sm r: r. self sj: ''(load (+ c ''. self sjn: (self ssaOff: (self ssaU8: sm p: p + 1)). self sj: '')))''. ^sites].
+    op = 25 ifTrue: [self sj: '' (store (+ c ''. self sjn: (self ssaOff: (self ssaU8: sm p: p + 1)). self sj: '') ''. self ssaV: sm v: (self ssaU16: sm p: p + 2). self sj: '')''. ^sites].
+    op = 28 ifTrue: [self ssaSet: sm r: r. self sj: ''(load (+ ''. self ssaLitEmit: sm l: (self ssaU16: sm p: p + 1). self sj: '' 32)))''. ^sites].
+    op = 29 ifTrue: [
+      self sj: '' (let ((u ''. self ssaV: sm v: (self ssaU16: sm p: p + 3). self sj: '') (k ''. self ssaLitEmit: sm l: (self ssaU16: sm p: p + 1).
+      self sj: '')) (store (+ k 32) u) (wb-at! k (+ k 32) u))''.
+      ^sites].
+    op = 30 ifTrue: [
+      t := self ssaU16: sm p: p + 1.
+      ps := self oopAt: (self ssaPl: sm k: 18) i: t.
+      n := self oopSize: ps.
+      n > 0 ifTrue: [
+        self sj: '' (let (''.
+        k := 0.
+        [k < n] whileTrue: [self sj: ''(t''. self sjn: k + 1. self sj: '' ''. self ssaV: sm v: (self ssaU16: sm p: p + 4 + (2 * k)). self sj: '')''. k := k + 1].
+        self sj: '')''.
+        k := 0.
+        [k < n] whileTrue: [(self ssaInt: ps k: k) >= 0 ifTrue: [self sj: '' (set! v''. self sjn: (self ssaInt: ps k: k). self sj: '' t''. self sjn: k + 1. self sj: '')'']. k := k + 1].
+        self sj: '')''].
+      self sj: '' (set! b ''. self sjn: (self ssaInt: (self ssaPl: sm k: 11) k: t). self sj: '')''.
+      ^sites].
+    op = 31 ifTrue: [
+      self sj: '' (if (= ''. self ssaV: sm v: (self ssaU16: sm p: p + 1). self sj: '' st-true) (set! b ''. self sjn: (self ssaInt: (self ssaPl: sm k: 11) k: (self ssaU16: sm p: p + 3)).
+      self sj: '') (set! b ''. self sjn: (self ssaInt: (self ssaPl: sm k: 11) k: (self ssaU16: sm p: p + 5)). self sj: ''))''.
+      ^sites].
+    op = 32 ifTrue: [
+      self sj: '' (begin (set! ip-pc ''. self sjn: (self ssaInt: (self ssaPl: sm k: 5) k: o). self sj: '') (set! ip-sp ''. self sjn: 6 + fr.
+      self sj: '') (finish-return! ''. self ssaV: sm v: (self ssaU16: sm p: p + 1). self sj: '') (return 1))''.
+      ^sites].
+    "le reste (fermetures, contextes englobants, retour non local, désoptimisation) : la version le fait"
+    self ssaExit: sm o: o.
+    ^sites
+  ]
+  "texte d''une traduction pour la mise au point : stjit-dump à 1 (LispEnvironment runtime swapGlobal:
+   ''stjit-dump'' with: 1), sur la sortie standard ; sinon le chemin (chaîne C) d''un fichier"
+  SysRtJit class >> stjitDump: t [
+    <lisp: ''stjit-dump!''>
+    (Lisp at: ''stjit-dump'') = 1 ifTrue: [SysRtBase putStr: (SysRtBase sbStr: t). ^Sys putChar: 10].
+    ^Sys op: 13 p1: (Lisp at: ''stjit-dump'') l1: (SysRtBase strlen: (Lisp at: ''stjit-dump'')) p2: (SysRtBase sbStr: t) l2: (SysRtBase sbLen: t)
+  ]
+  "jetons de la traduction de sm (vérifiée par isSsaOk:opt:)"
+  SysRtJit class >> ssaEmit: sm [
+    <lisp: ''ssa-emit!''>
+    <arg: #sm type: ''Oop''>
+    | pl nv nb k e o p next np ni sites x fr |
+    pl := self oopAt: sm i: 8.
+    fr := self ssaFrame: sm.
+    nv := self oopSize: (self oopAt: pl i: 1).
+    nb := self oopSize: (self oopAt: pl i: 3).
+    self sj: ''(define (stjit-fir)
+  (let ((c ip-ctx) (l ip-lits) (s 0) (pc ip-pc) (ej ip-jit) (g gc-moves) (b -1) (ib (+ stjit-arena (stjit-zone ip-jit)))''.
+    k := 0.
+    [k < nv] whileTrue: [
+      ((self ssaRep: sm v: k) = k and: [(self ssaInt: (self oopAt: pl i: 10) k: k) = -1]) ifTrue: [self sj: '' (v''. self sjn: k. self sj: '' 0)''].
+      k := k + 1].
+    self sj: '')
+    (set! s (load (+ c 56)))''.
+    k := 0.
+    [k < (self oopSize: (self oopAt: pl i: 16))] whileTrue: [
+      e := self oopAt: (self oopAt: pl i: 16) i: k.
+      self sj: ''
+    (if (= pc ''. self sjn: (self ssaInt: e k: 0). self sj: '') (begin''.
+      o := 0.
+      [o < (self oopSize: (self oopAt: e i: 2))] whileTrue: [
+        x := self ssaInt: (self oopAt: e i: 2) k: o.
+        self sj: '' (set! v''. self sjn: x. self sj: '' (load (+ c ''. self sjn: (self ssaOff: (self ssaInt: (self oopAt: pl i: 1) k: x)). self sj: '')))''.
+        o := o + 1].
+      (self ssaInt: e k: 3) >= 0 ifTrue: [self sj: '' (set! v''. self sjn: (self ssaInt: e k: 3). self sj: '' (load (+ c ''. self sjn: (self ssaOff: fr). self sj: '')))''].
+      self sj: '' (set! b ''. self sjn: (self ssaInt: e k: 1). self sj: '')))''.
+      k := k + 1].
+    self sj: ''
+    (if (< b 0) (return 0))
+    (while 1''.
+    p := 6. o := 0. next := 0. sites := 0. k := 0.
+    [k < nb] whileTrue: [
+      np := self ssaU8: sm p: p.
+      next := next + np.
+      p := p + 1 + np.
+      ni := self ssaU16: sm p: p.
+      p := p + 2.
+      (self ssaInt: (self oopAt: pl i: 12) k: k) = 1 ifTrue: [
+        e := self oopAt: (self oopAt: pl i: 14) i: k.
+        x := 0.
+        [x < (self oopSize: e)] whileTrue: [
+          self sj: ''
+(while (and (>= b ''. self sjn: (self ssaInt: (self oopAt: pl i: 11) k: k). self sj: '') (<= b ''. self sjn: (self ssaInt: e k: x). self sj: ''))''.
+          x := x + 1].
+        self sj: ''
+(if (= b ''. self sjn: (self ssaInt: (self oopAt: pl i: 11) k: k). self sj: '') (begin''].
+      [ni > 0] whileTrue: [
+        (self ssaInt: (self oopAt: pl i: 12) k: k) = 1 ifTrue: [
+          sites := self ssaInstr: sm p: p o: o r: next sites: sites.
+          x := self ssaInt: (self oopAt: pl i: 13) k: o.
+          x >= 0 ifTrue: [self sj: '' (set! b ''. self sjn: x. self sj: '')))
+(if (= b ''. self sjn: x. self sj: '') (begin'']].
+        (self isSsaValued: (self ssaU8: sm p: p)) ifTrue: [next := next + 1].
+        p := p + (self ssaLen: sm p: p).
+        o := o + 1.
+        ni := ni - 1].
+      (self ssaInt: (self oopAt: pl i: 12) k: k) = 1 ifTrue: [
+        self sj: ''))''.
+        x := self ssaInt: (self oopAt: pl i: 15) k: k.
+        [x > 0] whileTrue: [self sj: '')''. x := x - 1]].
+      k := k + 1].
+    self sj: '')
+    0))
+stjit-fir
+''.
+    ^sites
+  ]
+  "entrée de la traduction de la SsaMethod sm pour la version opt, ou -1"
+  SysRtJit class >> ssaTranslate: sm opt: opt [
+    <lisp: ''ssa-translate!''>
+    <arg: #sm type: ''Oop''>
+    <arg: #opt type: ''Oop''>
+    | e |
+    (self isSsaOk: sm opt: opt) ifFalse: [^-1].
+    Lisp call: ''stjit-asm-begin'' with: ((Lisp at: ''stjit-dump'') ~= 0 ifTrue: [2] ifFalse: [1]).
+    (self ssaEmit: sm) > 256 ifTrue: [^-1].
+    (Lisp at: ''stjit-dump'') ifTrue: [self stjitDump: (Lisp call: ''stjit-asm-text'')].
+    Sys op: 89 p1: 0 l1: 1 p2: 0 l2: 0.
+    e := Lisp call: ''stjit-asm-run''.
+    Sys op: 89 p1: 0 l1: 0 p2: 0 l2: 0.
+    e < 0 ifTrue: [Lisp at: ''stjit-asm-refused'' put: (Lisp at: ''stjit-asm-refused'') + 1].
+    ^e
+  ]
+  "épique #437, étape 3 : la version qu''on lie porte dans sa table des points (DeoptMap, cinquième
+   champ) la SsaMethod dont elle est l''abaissement (octets de l''IR vérifiée et placement). Elle est
+   traduite ici en code de la VM, par la primitive de liaison (miroir racine : la même confiance que
+   Lisp evaluate:), et devient la traduction de la version ; une SsaMethod refusée (forme, indices)
+   laisse la traduction ordinaire des octets. Rien d''autre ne lit ce champ : une méthode quelconque
+   qui porterait une telle table n''y gagne rien"
+  SysRtJit class >> optVmText: opt [
+    <lisp: ''opt-vm-text!''>
+    <arg: #opt type: ''Oop''>
+    | lits mp e |
+    (Lisp at: ''stjit-threshold'') = 0 ifTrue: [^0].
+    lits := self methLits: opt.
+    (lits = (Lisp at: ''st-nil'') or: [(self oopSize: lits) = 0]) ifTrue: [^0].
+    mp := self oopAt: lits i: (self oopSize: lits) - 1.
+    "(opt-map-class est la classe du dernier littéral de la première version liée, qui peut être un
+     tremplin : un objet d''octets, un symbole ; seule une table de pointeurs à cinq champs est lue)"
+    ((self isPtr: mp) and: [((self oopClass: mp) = (Lisp at: ''opt-map-class'')) and: [(((Memory at: mp + 16) bitAnd: 3) = 0) and: [(self oopSize: mp) = 5]]]) not ifTrue: [^0].
+    e := self ssaTranslate: (self oopAt: mp i: 4) opt: opt.
+    e < 0 ifTrue: [^0].
+    Lisp at: ''stjit-compiled'' put: (Lisp at: ''stjit-compiled'') + 1.
+    self oopAtPut: opt i: self mJit v: (self stInt: -2 - e).
+    ^e
+  ]
   SysRtJit class >> opHJitRun: fn [
     <lisp: ''op-h-jit-run''>
     ^fn value
