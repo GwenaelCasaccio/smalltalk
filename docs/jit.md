@@ -371,10 +371,17 @@ vérifiée et leur placement (`SsaPlacement`), calculé à l'abaissement.
 - Mise au point : `LispEnvironment runtime swapGlobal: 'stjit-dump' with: 1` fait écrire par le runtime
   le texte de chaque traduction sur la sortie standard. Aucune autre partie du JIT n'écrit de texte
   (étape 6).
-- Avec `Optimizer lowersThroughIr: true`, chaque version de l'optimiseur passe par l'IR
-  (`Optimizer class >> lowered:dependencies:`) ; une IR refusée, par le juge ou par le runtime, laisse
-  la version telle quelle (raison `#irRefused`). **Coupé par défaut** : un défaut intermittent reste
-  dans les traductions de l'IR (#440). Les tests de l'IR l'ouvrent.
+- L'abaissement par l'IR (`Optimizer lowersThroughIr: true` ; **coupé par défaut**, voir plus bas) se
+  fait en deux temps, car sa traduction coûte de l'ordre de 0,2 s par méthode (#440). À sa première entrée
+  dans la file, une méthode reçoit la version de l'optimiseur sans l'IR. Si cette version reste
+  chaude, le runtime la remet dans la file après `opt-countdown` de ses activations (environ 40 000
+  aux seuils du binaire). Elle est alors abaissée (`Optimizer class >> lowered:dependencies:`) et
+  liée à sa place (compte `#relowered`). Un appel direct d'`Optimizer optimize:` abaisse tout de
+  suite. Une IR refusée, par le juge ou par le runtime, laisse la version telle quelle (raison
+  `#irRefused`).
+  Il reste coupé par défaut : dans le harnais, ouvert, la version abaissée de
+  `SequenceableCollection>>collect:` s'emballe dès son premier appel (tas plein ;
+  `testRuntimeQueueTriggersTheOptimizer` d'`optimizer.st`, au seuil 1). Les tests de l'IR l'ouvrent.
 
 **Étape 2c** : les méthodes que l'étage 2 ne traduit pas. Une méthode sans boucle de plus de 400
 octets (#427) reste à l'interpréteur. Quand l'optimiseur tourne, le runtime la met dans sa file une

@@ -2082,3 +2082,62 @@ sans l'IR.
 environ 16 Mo pour le tas des harnais, et ne la rendait jamais. Après une centaine d'entrées, la
 mémoire Lisp était pleine. La table est maintenant rendue. Le test court `irlink_smoke` n'est plus
 ignoré.
+
+### Abaissement par l'IR en deux temps ; encore coupé par défaut (#440, 2026-12-26)
+
+**Où allait le coût.** Au seuil 1, l'écart (accessors 1 613 → 62 050 instructions par unité) n'est pas
+une boucle de retraductions : chaque version traduite par l'IR coûte de l'ordre de 0,2 s. Sur
+20 méthodes du compilateur, on mesure 100 ms d'abaissement, 61 ms de traduction et 28 ms de juge par
+méthode. Le coût est réparti dans tout le traducteur : opérations de collections, états de
+désoptimisation parcourus quatre fois par instruction. Aucun point chaud ne vaut plus de quelques
+pour cent. Sur `accessors` au seuil 1, les 45 traductions font passer le lancement de 17 s à 28,5 s.
+
+**Deux temps.** Une méthode de la file du runtime (`Optimizer class >> optimizeFromQueue:`) reçoit
+d'abord la version de l'optimiseur, liée telle quelle, sans l'IR. Elle est notée en attente dans
+`OptimizerState pending` : version -> méthode et dépendances. La liaison passe par la recherche, donc
+c'est la version qui est activée. Le compteur de sa traduction (`opt-sample!`, épique #413) part de
+zéro : après `opt-countdown` activations de la version, soit environ 40 000 aux seuils du binaire, le
+runtime la met dans la file. Avant, l'optimiseur la refusait (`#methodIsVersion`). Maintenant, une
+version en attente est abaissée par l'IR et liée à sa place (`relowered:`, compte `#relowered`,
+événement `#lowered`, « abaissée par l'IR, restée chaude » dans l'outil). Aucun changement du
+runtime. Un appel direct d'`Optimizer optimize:` et le démarrage à chaud abaissent tout de suite,
+comme avant. Au seuil 1 (mise au point), le second temps vient presque aussitôt, et la variante de la
+CI exerce toujours l'IR.
+
+**Mémoire.** Une version abaissée gardait environ 28 Ko pour une méthode de 100 octets : blocs
+décodés 15 Ko, disposition 10 Ko, états 7 Ko. Le runtime ne lit que le code, les littéraux et la
+disposition (cases 1, 2 et 8 de la SsaMethod). `SsaMethod>>lowered` rend désormais les blocs et les
+types décodés, que `verify` refait à la demande : il reste environ 21 Ko par version.
+
+**Mesures** (`bench/run.sh`, abaissement ouvert ; base / avec l'IR) :
+
+| Banc | Base | Avec l'IR |
+|---|---:|---:|
+| composite | 2 024 | 2 000 |
+| accessors | 2 106 | 2 092 |
+| blocks | 2 405 | 2 330 |
+| numbers | 42 692 | 42 375 |
+| grammar | 340 668 | 333 464 |
+
+Au seuil 1, `composite` (49 s) et `stcompile` (29 s) passent : leurs « échecs » n'étaient que le délai
+de `--profile-evals`, qui fait avancer la VM pas à pas.
+
+**Remarque.** Le juge refuse une version qui lit un champ de `self` après l'inlining d'un accesseur
+sur `self`, faute de garde de classe qui domine la lecture (« champ 0 sans garde de classe qui le
+domine »). Or toute instance de la classe de la méthode a ce champ. Cette version reste donc celle
+de l'optimiseur (`#irRefused`).
+
+**Pourquoi l'abaissement reste coupé.** Ouvert par défaut, `optimizer.st` finit en tas plein dans
+`testRuntimeQueueTriggersTheOptimizer`, qui lance l'optimiseur au seuil 1. Une réplique de ce test en
+programme `tests/stl` et une bissection sur le numéro de la traduction (le harnais est déterministe)
+mettent en cause une seule version : celle de `SequenceableCollection>>collect:`, abaissée par l'IR
+en second temps. Son profil est monomorphe (`Array new:`, `BlockClosure value:`). Liée seule, elle
+s'emballe dès son premier appel, même sur `#(1 2 3) collect: [:x | x + 1]`. Liée puis déliée sans
+appel, rien ne se passe. Le texte de sa traduction relu (envois, garde de la boucle, compteur,
+sorties) paraît juste. Le défaut ne se reproduit pas en CLI : l'optimiseur n'y obtient pas la même
+version. Sans le JIT Cranelift, le programme dépasse le temps permis. L'alerte de mémoire basse et un
+processus veilleur n'interviennent pas avant le tas plein. Le défaut et sa reproduction sont repris
+dans une issue de suivi.
+
+**Tests.** `testQueueLowersThroughIrOnlyAVersionThatStaysHot` (`optimizerssa.st`) : version sans IR
+à la première entrée dans la file, abaissée et liée quand elle reste chaude, même résultat.
