@@ -9707,6 +9707,10 @@ Object subclass: SysRuntime [
   "31-stjit.lisp : JIT des méthodes (traduction des méthodes en texte Lisp compilé par le service, cache en ligne, profils des envois) ; étape 8 (#308) ; op-h-jit ajoutée à l'étape 10c (#310 : appel indirect par un local) ; le texte produit reste du Lisp jusqu'à l'étape 10"
   SysRuntime class >> jitSource [ ^'SysModule subclass: SysRtJit [
   RC0 := 0.
+  SR := 0.
+  SRN := 0.
+  KeepAt := 0.
+  ELab := 0.
   RA := 0.
   RB := 0.
   RR := 0.
@@ -10062,6 +10066,30 @@ Object subclass: SysRuntime [
     ^self lplace: (self slLab: pc)
   ]
   SysRtJit class >> slIsMem: i [ <inline> ^(self sjKind: i) = (Lisp at: ''sk-mem'') ]
+  "genre d''une case dont la valeur est dans un registre (arg : le registre) ; le registre propre de
+   la case i (i < SRN) est SR[i] : seul celui-là traverse un point de reprise (l''entrée le relit de la
+   case)"
+  SysRtJit class >> slReg [ <inline> ^10 ]
+  SysRtJit class >> slSr: i [ <inline> ^Memory at: SR + (8 * i) ]
+  SysRtJit class >> isSlOwnReg: i [ ^(self sjKind: i) = self slReg and: [i < SRN and: [(self slArg: i) = (self slSr: i)]] ]
+  "case base := w (registre) : dans le registre propre de la case si elle en a un, sinon rangée"
+  SysRtJit class >> slResult: base w: w [
+    base < SRN ifFalse: [self slPut: base w: w. ^self sjSet: base k: (Lisp at: ''sk-mem'') x: 0].
+    self le: 1 d: (self slSr: base) a: w.
+    ^self sjSet: base k: self slReg x: (self slSr: base)
+  ]
+  "après l''envoi lent : le résultat rangé par l''appelé, relu dans le registre propre"
+  SysRtJit class >> slReloadResult: base [
+    base < SRN ifFalse: [^0].
+    ^self lload: (self lr: RC) off: (self slStk: base) d: (self slSr: base)
+  ]
+  "valeurs en registre rangées dans leurs cases (avant un appel qui peut collecter)"
+  SysRtJit class >> slFlushRegs: n [
+    | i |
+    i := 0.
+    [i < n] whileTrue: [(self sjKind: i) = self slReg ifTrue: [self slFlush1: i]. i := i + 1].
+    ^0
+  ]
   SysRtJit class >> slArg: i [ <inline> ^Memory at: (Lisp at: ''stjit-arg'') + (i * 8) ]
   SysRtJit class >> slLit: x [ ^self lload: (self lr: RL) off: 8 * (x + 3) d: -1 ]
   "opérande de la valeur de la case i"
@@ -10080,6 +10108,7 @@ Object subclass: SysRuntime [
       (Memory at: TV + (8 * x)) >= 0 ifTrue: [^self lr: (Memory at: TV + (8 * x))].
       ^self lload: (self lr: RC) off: (self slTmp: x) d: -1].
     k = (Lisp at: ''sk-ivar'') ifTrue: [^self lload: (self lr: RS) off: 8 * (x + 3) d: -1].
+    k = self slReg ifTrue: [^self lr: x].
     ^self lload: (self slLit: x) off: 32 d: -1
   ]
   "la valeur de la case i est-elle une feuille (immédiat, globale, registre local) ?"
@@ -10090,7 +10119,7 @@ Object subclass: SysRuntime [
     (k = (Lisp at: ''sk-self'') or: [(k = (Lisp at: ''sk-nil'')) or: [(k = (Lisp at: ''sk-true'')) or: [k = (Lisp at: ''sk-false'')]]]) ifTrue: [^true].
     k = (Lisp at: ''sk-int'') ifTrue: [^(x >> 61) = 0 or: [(x >> 61) = -1]].
     k = (Lisp at: ''sk-temp'') ifTrue: [^(Memory at: TV + (8 * x)) >= 0].
-    ^false
+    ^k = self slReg
   ]
   "case i := sa valeur (l''adresse d''abord : ordre de la pile)"
   SysRtJit class >> slFlush1: i [
@@ -10152,6 +10181,22 @@ Object subclass: SysRuntime [
     self slRefresh.
     self lplace: go.
     ^self ljump: (self slLab: t)
+  ]
+  "fenêtre d''interruption au début d''un bloc hors des boucles (pile en mémoire) : ip-pc et ip-sp
+   rangés seulement si une interruption attend ; l''échantillonneur du profileur voit ainsi le corps
+   d''une méthode sans boucle, pas seulement les envois"
+  SysRtJit class >> slWindow: pc d: d [
+    | go w |
+    go := self llab.
+    w := self lreg.
+    self le: 15 d: w.
+    self le: 11 d: -1 a: (self lr: w) b: (self ll: go).
+    self slSync: pc d: d.
+    self le: 13 d: -1.
+    self le: 14 d: -1.
+    self slRetIf: (self lbin: 28 a: (self lg: (Lisp addressOf: ''ip-ctx'')) b: (self lr: RC0) d: -1).
+    self slRefresh.
+    ^self lplace: go
   ]
   SysRtJit class >> slOuter: n [
     n = 0 ifTrue: [^self lr: RC].
@@ -10339,18 +10384,21 @@ Object subclass: SysRuntime [
         self le: 11 d: -1 a: (self lbin: 27 a: (self lload: (self lr: RE) off: 16 d: -1) b: (self li: p) d: -1) b: (self ll: nope).
         self slSpecialValue: p].
     self lplace: nope.
+    send := self llab.
+    done := self llab.
+    self le: 11 d: -1 a: (self lr: RV) b: (self ll: send).
+    base < SRN ifTrue: [self le: 1 d: (self slSr: base) a: (self lr: RV)] ifFalse: [self slPut: base w: (self lr: RV)].
+    self ljump: done.
+    "(receveur et arguments rangés seulement pour l''envoi)"
+    self lplace: send.
     i := 0.
     [i <= argc] whileTrue: [
       (self slIsMem: base + i) ifFalse: [self slPut: base + i w: (self lr: (i = 0 ifTrue: [RR] ifFalse: [i = 1 ifTrue: [RA] ifFalse: [RB]]))].
       i := i + 1].
-    send := self llab.
-    done := self llab.
-    self le: 11 d: -1 a: (self lr: RV) b: (self ll: send).
-    self slPut: base w: (self lr: RV).
-    self ljump: done.
-    self lplace: send.
     self slSendVia: 1 x: x argc: argc super: 0 next: next d: d.
+    self slReloadResult: base.
     self lplace: done.
+    base < SRN ifTrue: [^self sjSet: base k: self slReg x: (self slSr: base)].
     ^self sjSet: base k: (Lisp at: ''sk-mem'') x: 0
   ]
   "opérandes A et B (cases d - 2 et d - 1) d''une opération arithmétique : la valeur si c''est une feuille,
@@ -10447,12 +10495,13 @@ Object subclass: SysRuntime [
       self le: 1 d: RV a: (self lg: (Lisp addressOf: ''st-false''))].
     self lplace: lz.
     self le: 11 d: -1 a: (self lr: RV) b: (self ll: slow).
-    self slPut: d - 2 w: (self lr: RV).
+    (d - 2) < SRN ifTrue: [self le: 1 d: (self slSr: d - 2) a: (self lr: RV)] ifFalse: [self slPut: d - 2 w: (self lr: RV)].
     self ljump: done.
     self lplace: slow.
     self slSpillAb: d.
-    op = self opIntArith ifTrue: [self slIntSlow: x next: next d: d] ifFalse: [self slSend: x argc: 1 super: 0 next: next d: d].
+    op = self opIntArith ifTrue: [self slIntSlow: x next: next d: d] ifFalse: [self slSend: x argc: 1 super: 0 next: next d: d. self slReloadResult: d - 2].
     self lplace: done.
+    (d - 2) < SRN ifTrue: [^self sjSet: d - 2 k: self slReg x: (self slSr: d - 2)].
     ^self sjSet: d - 2 k: (Lisp at: ''sk-mem'') x: 0
   ]
   "écriture d''une variable d''instance du receveur : objet gelé, l''interpréteur lève l''erreur ; surveillé
@@ -10460,6 +10509,7 @@ Object subclass: SysRuntime [
   SysRtJit class >> slStoreIvar: x d: d next: next [
     | ok w a |
     self slFlush: d - 1.
+    self slFlushRegs: d.
     ok := self llab.
     self le: 11 d: -1 a: (self lbin: 21 a: (self lload: (self lr: RS) off: 16 d: -1) b: (self li: self metaFrozen) d: -1) b: (self ll: ok).
     a := self lbin: 16 a: (self lr: RC) b: (self li: (self slStk: d - 1)) d: -1.
@@ -10507,6 +10557,7 @@ Object subclass: SysRuntime [
    c''est un objet à pointeurs assez grand, sinon par opt-ivar-at"
   SysRtJit class >> slPushIvarOf: x y: y d: d [
     | slow done |
+    self slFlushRegs: d.
     slow := self llab.
     done := self llab.
     self lload: (self lr: RC) off: (self slTmp: x) d: RK.
@@ -10580,6 +10631,7 @@ Object subclass: SysRuntime [
     op = self opStoreGlobal ifTrue: [self slStoreGlobal: x d: d next: next. ^0].
     op = self opStoreOuter ifTrue: [
       self slFlush: d - 1.
+      self slFlushRegs: d.
       self le: 1 d: RK a: (self slOuter: x).
       a := self lbin: 16 a: (self lr: RK) b: (self li: (self slTmp: y)) d: -1.
       self le: 4 d: -1 a: a b: (self slVal: d - 1).
@@ -10644,6 +10696,7 @@ Object subclass: SysRuntime [
     op = self opPushIvarOf ifTrue: [self slPushIvarOf: x y: y d: d. ^0].
     op = self opStoreIvarOf ifTrue: [
       self slFlush: d - 1.
+      self slFlushRegs: d.
       self slSetPc.
       A1 := self lload: (self lr: RC) off: (self slTmp: x) d: -1.
       A2 := self lpre: (self li: y).
@@ -10651,6 +10704,7 @@ Object subclass: SysRuntime [
       self lcall: (Lisp addressOf: ''opt-ivar-at-put!'') n: 3 d: -1.
       ^0].
     op = self opPushContext ifTrue: [
+      self slFlushRegs: d.
       A1 := self lr: RC.
       self lcall: (Lisp addressOf: ''ctx-escape-chain!'') n: 1 d: -1.
       self slPut: d w: (self lr: RC).
@@ -10684,9 +10738,29 @@ Object subclass: SysRuntime [
       x := x + 1].
     ^0
   ]
+  "point de reprise pc : les cases rangées, sauf les valeurs dans le registre propre de leur case,
+   gardées (notées dans KeepAt : l''entrée de l''interpréteur les relit)"
+  SysRtJit class >> slResume: pc [
+    | dd keep i any |
+    dd := self sjDepthAt: pc.
+    keep := SysRtBase ralloc: SRN + 1.
+    any := 0.
+    i := 0.
+    [i < SRN] whileTrue: [Memory u8At: keep + i put: 0. i := i + 1].
+    i := 0.
+    [i < dd] whileTrue: [
+      (self isSlOwnReg: i) ifTrue: [Memory u8At: keep + i put: 1. any := 1] ifFalse: [self slFlush1: i].
+      i := i + 1].
+    self slPlace: pc.
+    self sjResetStack: dd.
+    i := 0.
+    [i < SRN] whileTrue: [(Memory u8At: keep + i) = 1 ifTrue: [self sjSet: i k: self slReg x: (self slSr: i)]. i := i + 1].
+    any ifTrue: [Memory at: KeepAt + (8 * pc) put: keep].
+    ^0
+  ]
   "LIR de la traduction (nb blocs, len octets), dans le constructeur ouvert"
   SysRtJit class >> slEmit: nb len: len [
-    | i s e pc op n ended last w |
+    | i s e pc op n ended last w t inLoop |
     RC := self lloc.
     RL := self lloc.
     RS := self lloc.
@@ -10707,7 +10781,30 @@ Object subclass: SysRuntime [
     RS1 := self lloc.
     RMul := self lloc.
     self slTemps: len.
+    "(un registre par case de la pile, au plus 16, pour les résultats gardés en registre)"
+    SRN := 0.
+    pc := 0.
+    [pc <= len] whileTrue: [((self sjDepthAt: pc) + 1) > SRN ifTrue: [SRN := (self sjDepthAt: pc) + 1]. pc := pc + 1].
+    SRN > 16 ifTrue: [SRN := 16].
+    SR := SysRtBase ralloc: 8 * (SRN + 1).
+    i := 0.
+    [i < SRN] whileTrue: [Memory at: SR + (8 * i) put: self lloc. i := i + 1].
     LFix := Lisp call: ''lir-nregs''.
+    KeepAt := SysRtBase ralloc: 8 * (len + 1).
+    Memory fill: KeepAt words: len + 1 with: 0.
+    ELab := SysRtBase ralloc: 8 * (len + 1).
+    Memory fill: ELab words: len + 1 with: -1.
+    "(pc dans une boucle : entre la cible d''un saut arrière et ce saut, qui ouvre déjà la fenêtre)"
+    inLoop := SysRtBase ralloc: len + 1.
+    pc := 0.
+    [pc <= len] whileTrue: [Memory u8At: inLoop + pc put: 0. pc := pc + 1].
+    pc := 0.
+    [pc < len] whileTrue: [
+      op := self sjByte: pc.
+      (op = self opJump or: [op = self opJumpFalse or: [op = self opJumpTrue]]) ifTrue: [
+        t := self sjAddr: pc + 1.
+        t <= pc ifTrue: [[t <= pc] whileTrue: [Memory u8At: inLoop + t put: 1. t := t + 1]]].
+      pc := pc + (Lisp call: ''op-length'' with: op)].
     PLab := SysRtBase ralloc: 8 * (len + 1).
     Memory fill: PLab words: len + 1 with: -1.
     PPl := SysRtBase ralloc: 8 * (len + 1).
@@ -10725,8 +10822,11 @@ Object subclass: SysRuntime [
       e := Memory at: (Lisp at: ''stjit-be'') + (i * 8).
       pc := s.
       [pc < e] whileTrue: [
-        (pc = s or: [(self sjLead: pc) = 2]) ifTrue: [
+        pc = s ifTrue: [
           self le: 10 d: -1 a: (self lbin: 27 a: (self lg: (Lisp addressOf: ''ip-pc'')) b: (self li: pc) d: -1) b: (self ll: (self slLab: pc))].
+        (pc > s and: [(self sjLead: pc) = 2]) ifTrue: [
+          Memory at: ELab + (8 * pc) put: self llab.
+          self le: 10 d: -1 a: (self lbin: 27 a: (self lg: (Lisp addressOf: ''ip-pc'')) b: (self li: pc) d: -1) b: (self ll: (Memory at: ELab + (8 * pc)))].
         pc := pc + (Lisp call: ''op-length'' with: (self sjByte: pc))].
       i := i + 1].
     self le: 8 d: -1 a: (self li: 0).
@@ -10736,21 +10836,30 @@ Object subclass: SysRuntime [
       e := Memory at: (Lisp at: ''stjit-be'') + (i * 8).
       self slPlace: s.
       self sjResetStack: (self sjDepthAt: s).
+      (i > 0 and: [(Memory u8At: inLoop + s) = 0]) ifTrue: [self slWindow: s d: (self sjDepthAt: s)].
       ended := 0.
       last := s.
       pc := s.
       [pc < e] whileTrue: [
         op := self sjByte: pc.
         n := pc + (Lisp call: ''op-length'' with: op).
-        (pc > s and: [(self sjLead: pc) = 2]) ifTrue: [
-          self slFlush: (self sjDepthAt: pc).
-          self slPlace: pc.
-          self sjResetStack: (self sjDepthAt: pc)].
+        (pc > s and: [(self sjLead: pc) = 2]) ifTrue: [self slResume: pc].
         ended := self slOp: pc op: op d: (self sjDepthAt: pc) next: n e: e.
         last := pc.
         pc := n].
       ended ifFalse: [self slFlush: (self sjDepthAt: e). self slGoto: e from: last d: (self sjDepthAt: e)].
       i := i + 1].
+    "(entrées des points de reprise : les valeurs gardées en registre relues de leurs cases)"
+    pc := 0.
+    [pc <= len] whileTrue: [
+      (Memory at: ELab + (8 * pc)) >= 0 ifTrue: [
+        self lplace: (Memory at: ELab + (8 * pc)).
+        w := Memory at: KeepAt + (8 * pc).
+        w ~= 0 ifTrue: [
+          i := 0.
+          [i < SRN] whileTrue: [(Memory u8At: w + i) = 1 ifTrue: [self lload: (self lr: RC) off: (self slStk: i) d: (self slSr: i)]. i := i + 1]].
+        self ljump: (self slLab: pc)].
+      pc := pc + 1].
     "(un pc visé mais pas traduit : l''interpréteur y reprend)"
     pc := 0.
     [pc <= len] whileTrue: [

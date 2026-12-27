@@ -2530,3 +2530,27 @@ Bilan de l'épique, jitcost (`--st-jit 1 --st-opt 0`), avant et après :
 | refus | 0 | 0 |
 
 Les bancs (`bench/check.sh`) sont confiés à la CI.
+
+### Suite de l'étape 4 : résultats en registre, fenêtres des blocs (2026-12-27)
+**Régression mesurée.** Le minibench du début de session (`s := s + (i bitAnd: 7)` sur 3 millions de tours) exécutait 13 % d'instructions de plus que le JIT par texte : 492 millions au lieu de 435. Dans la LIR, chaque résultat d'une opération arithmétique ou d'un sélecteur spécial était rangé dans sa case. Au point de reprise qui suit, toute la pile était rangée, puis la valeur relue en mémoire. Le receveur et l'argument de `bitAnd:` étaient aussi rangés sur le chemin rapide.
+
+**Correction.**
+- Un tel résultat va dans le registre propre de sa case (genre `slReg`, un registre par profondeur, au plus 16) et traverse le point de reprise.
+- L'entrée de l'interpréteur à ce point le relit de sa case. Le point de reprise note les cases gardées (`KeepAt`), et chaque entrée a un petit bout de code qui les relit.
+- Le receveur et les arguments ne sont rangés que pour l'envoi. Après l'envoi lent, le résultat est relu dans le registre.
+- Avant tout appel qui peut collecter (`opt-ivar-at`, `opt-ivar-at-put!`, `barrier-hit!`, `ctx-touch!`, `ctx-escape-chain!`), les registres sont rangés (`slFlushRegs:`).
+
+**Échecs de la CI (PR #457).**
+- `95-profile-viewer` (job `jit`) : le nouvel étage 2 n'ouvrait la fenêtre d'interruption qu'aux sauts arrière. Les ticks du profileur ne tombaient donc qu'aux envois et aux entrées, et la ligne `n < 2 ifTrue:` de `fib:` n'avait plus d'échantillon. Chaque bloc hors des boucles ouvre maintenant une fenêtre (`slWindow:d:` : `irq`, et `ip-pc`/`ip-sp` rangés seulement si une interruption attend). Les blocs dans une boucle n'en ont pas : le saut arrière les couvre.
+- `99-world-lispmem` (deux jobs) : le module `SysRtLir` (étape 1) grossit le noyau de 60 Ko. Dans l'enfant de 16 Mo, le tas se trouve plein dans le repli de `basicNew:`, qui lève une `Error` que l'enfant ne rattrape pas (« erreur fatale »), au lieu d'une primitive qui arrête la VM (trap 2, « tas plein »). Le programme ne dépend plus de l'allocation qui trouve le tas plein. Il vérifie que l'hôte est intact, que l'enfant meurt de la mémoire ou rend l'erreur, et qu'il repart après la remise à zéro.
+
+Mesures, en instructions de la VM (premier passage du minibench après chauffe, JIT seul) :
+
+| | JIT par texte (master) | LIR avant | LIR après |
+|---|---|---|---|
+| fib 27 | 522 M | 484 M | 484 M |
+| boucle 3M | 435 M | 492 M | 402 M (−8 % / master) |
+| inject ×300 | 570 M | 553 M | 547 M |
+| points 300k | 1 643 M | 1 595 M | 1 595 M |
+
+jitcost : 64,4 millions d'instructions de traduction (58,5 avant), 158 237 instructions ajoutées (142 342). C'est le coût des bouts d'entrée et des fenêtres.
