@@ -2749,3 +2749,17 @@ Reste à voir : `fib` n'a pas de version optimisée, et il est 4 % plus lent ave
 - **Test** : `testIrRawIntegersMatchOriginal`, avec valeurs négatives, égalités aux bornes des comparaisons mixtes, et débordement près de `SmallInteger maxVal` et de `minVal`. Le résultat est comparé à celui de la méthode d'origine, pour la version abaissée et pour l'IR interprétée.
   - Une erreur volontaire dans la multiplication fait échouer six tests de la suite : le code natif est bien exercé.
 - **Vérifications** : suites de l'optimiseur, `deoptimization`, `lir` ; `optimizerssa` et `stl/85` sous `ST_GC_STEP=200 ST_GC_YOUNG=65536` ; `stl/85` sous `ST_OPT_THRESHOLD=1 ST_JIT_THRESHOLD=1` ; 387 méthodes du noyau passées dans l'optimiseur. `ST_GC_VERIFY` est laissé à la CI (plus de 3 minutes en local).
+
+**IR : accesseur envoyé à self inliné sans garde (2026-12-27, épique #467).**
+- **Constat** : une boucle comme `s := s + self v`, dans une classe sans sous-classe qui redéfinit `v`, n'avait pas d'IR. L'optimiseur inline alors l'accesseur sans garde : il s'appuie sur l'analyse de la hiérarchie, et la version dépend du sélecteur. Le juge refusait la lecture (« champ 0 sans garde de classe qui le domine »), et la version restait celle sans IR.
+- **Changement** : le vérificateur admet `FIELD` sur la valeur `SELF` pour un champ de la classe de la méthode (`SsaVerifier>>isSelf:field:`).
+  - Le receveur est une instance de cette classe ou d'une sous-classe, et une sous-classe ajoute ses champs après ceux de ses superclasses : l'indice reste valide.
+  - Le sens reste garanti par l'optimiseur, comme pour la version sans IR.
+  - Un changement de forme délie la version.
+- **Limite** : l'écriture (`SETFIELD`) reste refusée sans garde, faute d'un test qui l'exerce. Le blocage de `testRuntimeQueueTriggersTheOptimizer`, d'abord attribué à son admission, était l'avalanche de l'optimiseur au seuil 1 : un témoin sans la règle bloquait aussi, selon le rythme (entrée des envois spéciaux ci-dessous).
+- **Essai écarté** : généraliser la garde d'arête à un bloc vrai dont les autres prédécesseurs sont des sauts arrière. Les corps par classe de `self` gardent un bloc d'initialisation à prédécesseur unique, si bien que la forme ne s'est pas présentée.
+- **Tests** :
+  - `testIrInlinesUnguardedSelfAccessor` : pas de garde ; mêmes résultats ; une redéfinition dans une sous-classe créée ensuite délie la version. Il échoue sans la règle.
+  - `testIrInlinesSelfAccessor` (avec garde : sous-classe qui ajoute un champ, sous-classe qui redéfinit).
+  - `testIrCustomBodiesInlineSelfAccessor` (méthode héritée par deux sous-classes).
+- **Correction de test sur `ir-optim`** : `testRuntimeQueueTriggersTheOptimizer` attend la version par une boucle bornée à 2 s, au lieu de 10 ms fixes, trop courts sous `ST_GC_VERIFY`.
