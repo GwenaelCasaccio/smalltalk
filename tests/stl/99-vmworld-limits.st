@@ -60,6 +60,16 @@ Eval [
   ([w evaluate: 'VmwNew := 1'] on: WorldError do: [:e | e messageText]) printNl.
   ([w load: 'Object subclass: VmwNo [ ]'] on: WorldError do: [:e | e messageText]) printNl.
   ([w sealed: false] on: WorldError do: [:e | e messageText]) printNl.
+  "une globale existante ne s'écrit plus : ni affectation (STORE_GLOBAL, aussi dans une boucle traduite),
+   ni value: sur son association ; elle se lit toujours (#337)"
+  w := VmWorld new.
+  w evaluate: 'Smalltalk at: #VmwSealProbe put: 1'.
+  w sealed: true.
+  ([w evaluate: 'VmwSealProbe := 7. VmwSealProbe'] on: WorldError do: [:e | e messageText]) printNl.
+  ([w evaluate: '1 to: 300 do: [:i | VmwSealProbe := i]. VmwSealProbe'] on: WorldError do: [:e | e messageText]) printNl.
+  ([w evaluate: '| a | a := [VmwSealProbe] method literals detect: [:l | l class == Association]. a value: 99. VmwSealProbe'] on: WorldError do: [:e | e messageText]) printNl.
+  (w evaluate: 'VmwSealProbe + 1') printNl.
+  w kill.
   "remise à zéro : neuf, limites et scellé gardés"
   w := VmWorld new.
   w evaluate: 'Smalltalk at: #VmwR put: 1'.

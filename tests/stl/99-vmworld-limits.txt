@@ -24,6 +24,10 @@ false
 'erreur de compilation : new global refused: VmwNew'
 'conteneur scellé : chargement refusé'
 'un conteneur scellé le reste'
+'cannot modify a read-only object'
+'cannot modify a read-only object'
+'cannot modify a read-only object'
+2
 false
 false
 false

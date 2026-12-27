@@ -65,6 +65,10 @@ Object extend [
   "gelé : une méthode vérifiée et installée, ses bytecodes, ses littéraux (22-verify.lisp) ; les
    primitives d'écriture le refusent (ModificationForbidden)"
   isReadOnlyObject [ <primitive: #objectIsReadOnlyObject> ^false ]
+  "écriture d'une variable d'instance (STORE_IVAR) ou d'une globale (STORE_GLOBAL, le receveur est son
+   association) dans un objet gelé : le runtime envoie ce message à la place de l'écriture, qui n'a pas
+   lieu ; reprise, l'affectation vaut aValue (#337)"
+  attemptToAssign: aValue withIndex: index [ ModificationForbidden new signal. ^aValue ]
   "opérations atomiques sur une case : variable d'instance (instVarAt:…) ou case indexée
    (basicAt:…) ; jamais coupées par un changement de processus ni une interruption. Comparaison par
    identité (==). Prims 226-231 ; repli (octets, index invalide, valeur refusée) : le même calcul,

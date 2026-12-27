@@ -53,3 +53,13 @@ Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.m
 
 ### Taille du modèle des conteneurs (2026-12-16, épique #202)
 `World class>>template` (noyau refait depuis ses sources) démarre avec un tas de 24 Mo au lieu de 16 : le noyau seul occupait 15,4 Mo des 16 (91 %, alerte de mémoire basse au niveau 2), si bien qu'une grosse évaluation remplissait le tas avant d'atteindre le quota de mémoire Lisp. Les conteneurs (`World new:`, `fromTemplate:`, `cloneOf:size:`) sont des copies du modèle et en gardent la taille. Avec 24 Mo : niveau 0 après le démarrage, travail du GC au démarrage 600 M → 205 M d'instructions.
+
+## Scellé : les globales existantes ne s'écrivent plus (#337, 2026-12-27)
+Une évaluation dans un conteneur scellé pouvait encore modifier une globale existante. Elle le faisait par une affectation (`STORE_GLOBAL`), ou par `value:` sur l'association, que le code compilé tient dans ses littéraux.
+- Au scellé, la primitive 279 (`vmWorldSeal`) gèle les associations de toutes les globales (`SysRtWorld freezeGlobals`).
+- Écrire dans un objet gelé n'arrête plus la VM. Par `STORE_IVAR` comme par `STORE_GLOBAL` (le receveur est alors l'association), le runtime envoie `attemptToAssign: valeur withIndex: i` à la place de l'écriture, qui n'a pas lieu. `Object` y signale `ModificationForbidden`, une erreur reprenable : reprise, l'affectation vaut la valeur. C'est la même erreur que celle des primitives d'écriture.
+- Ce chemin est suivi partout : gestionnaires de l'interpréteur, traductions du JIT des méthodes (sortie vers l'interpréteur juste avant l'instruction, `attempt-to-assign!` est déclarée dans la table de l'émetteur direct), sortie de la traduction native de l'IR (`storeglobal` comme `storeivar`), et accesseur simple (`quick!` : sur un receveur gelé, la méthode s'exécute).
+- `STORE_GLOBAL` ne regarde que le bit gelé, pas le bit surveillé de la base objet : une globale ne passait jamais par la barrière de la base objet, et l'y faire passer arrêtait la VM sur `Overflow` dans `tests/tui.rs` (`workspace_defines_a_class_and_a_method`, l'historique du Workspace est dans la base objet). Ce cas reste à comprendre à part.
+- Les variables de classe ne sont pas gelées : leurs initialisations paresseuses (`Cache ifNil: [Cache := …]`) doivent continuer de marcher dans un conteneur scellé.
+
+Test : `tests/stl/99-vmworld-limits.st` (affectation, boucle traduite, `value:`, lecture), aussi sous `ST_JIT_THRESHOLD=1`.
