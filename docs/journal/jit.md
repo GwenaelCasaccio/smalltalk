@@ -2406,3 +2406,69 @@ Bancs courts (`bench/run.sh`, instructions), étape 1 → étape 2 :
   Campagne de 60 s sans constat.
 - Programmes `tests/stl/43-stjit*`, et familles `stl/1` à `stl/5` au seuil 1
   (`ST_JIT_THRESHOLD=1`) ; voie 3 sur `jitcost` (450 LIR vérifiées).
+
+### Étape 3 : abaissement natif de l'IR SSA vers la LIR (#450, 2026-12-27)
+
+**Ce qui change.** La traduction native d'une version abaissée (`SysRtJit ssaTranslate:opt:`,
+appelée par la liaison d'une version de l'optimiseur) n'écrit plus de texte : `ssaEmit:` construit
+directement la LIR avec le constructeur de `SysRtLir`. Ses fonctions sont nommées pour le Lisp
+(`lir-reg!`, `lir-local!`, `lir-label!`, `lir-place!`, `lir-e0!` à `lir-e3!`, `lir-op!`, `lir-opnd!`),
+car un module n'appelle pas directement un autre. Ensuite `lir-run!` vérifie la LIR en voie 3, la
+génère et l'ajoute au code de la VM (CODE_APPEND). Ni texte, ni jetons, ni lecture, ni arbre.
+
+**Forme de la LIR.**
+- Registres locaux, rangés d'office dans un local par le générateur (`newLocal:`, marque `Loc`) :
+  - c (contexte), l (littéraux), s (receveur), ej (entrée), g (`gc-moves`), ib (caches en ligne) ;
+  - un registre par valeur calculée de l'IR ;
+  - RU, RK (écriture d'un champ), RMul (multiplication) ;
+  - les cases des paramètres des sauts.
+- Tout autre registre est un temporaire, écrit puis lu une fois dans l'ordre de la pile. Un opérande
+  qui n'en est pas un est copié dans un temporaire quand un opérande suivant en est un (`lpre:`,
+  `ssaTwo:x:y:`). Les arguments immédiats de `stjit-send!` donnent ainsi les mêmes `Push` que le texte.
+- **Les blocs sont des étiquettes.** Le texte simulait le flot par une variable `b`, une boucle
+  `while` par boucle de l'IR et un `if (= b n)` par bloc. Chaque numéro de bloc du placement (blocs
+  et points de coupure) a maintenant son étiquette, et `(set! b n)` devient un `jump`. Un bloc visé
+  mais pas traduit mène à `ret 0`, comme la fin de la boucle d'aiguillage.
+- Les entrées comparent `ip-pc`, relisent leurs valeurs et sautent au bloc ; sinon `ret 0`.
+- Le pliage des constantes que faisait la lecture du texte est refait pour deux immédiats (`lbin:`) :
+  `+`, `-`, `&`, `|`, `=`, `!=`, `<`.
+
+**Bornes du générateur.** Une méthode de 270 envois (`testIrTranslationWithMoreThan256Sends`)
+dépasse 4 096 registres : il y a des temporaires par envoi. Les bornes du vérificateur et des
+octets chargés restent les mêmes, mais le générateur accepte jusqu'à 16 fois plus (65 536 registres,
+un million de mots).
+
+**Mise au point.** `stjit-dump` écrit maintenant la LIR désassemblée (`lir-text`) pour ces
+traductions. Exemple, la fin d'une boucle `1 to: n do:` :
+
+```
+L38:
+  r14 = mov r9
+  r15 = mov r10
+  r6 = mov r14
+  r7 = mov r15
+  jump L3
+```
+
+**Mesures.** Deux méthodes sont liées à leur version abaissée, et l'on compte les instructions de
+la liaison (traduction comprise) et le code ajouté. Comparaison avec l'étape 1 (chemin texte),
+mêmes résultats :
+
+| | instructions, étape 1 | étape 3 | code, étape 1 | étape 3 |
+|---|---|---|---|---|
+| `sum:` (boucle `to:do:`) | 409 693 | 228 242 (−44 %) | 497 | 434 (−13 %) |
+| `poly:` (envois, `ifNil:`) | 542 710 | 334 745 (−38 %) | 824 | 663 (−20 %) |
+
+Le gain de code vient des sauts directs entre blocs, qui remplacent l'aiguillage par `b`. Le gain de
+temps vient de ce qui n'est plus fait : écriture et lecture du texte, arbre, abaissement de l'arbre.
+Les bancs courts (`bench/run.sh`) restent à ±0,25 % de l'étape 2 : l'optimiseur y lie peu de
+versions.
+
+**Tests.**
+- `tests/sunit/optimizerssa.st` : `testIrTranslationsAreVerifiedLir`. Trois versions de l'optimiseur
+  (boucle, champs gardés, envois, débordement) sont traduites en voie 3, chaque LIR vérifiée, avec
+  les mêmes résultats. La méthode de 270 envois est de nouveau traduite.
+- Suites de l'optimiseur (`optimizer*`, `optimized*`, `deoptimization`) ; `optimizerssa` aussi à la CLI
+  en voie 3 (33 tests, toutes les LIR vérifiées).
+- Programmes `stl/85`, `stl/43`, `stl/1`, `stl/3` sous `ST_OPT_THRESHOLD=1 ST_JIT_THRESHOLD=1` ;
+  fuzz `ir` 60 s, sans constat.
