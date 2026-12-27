@@ -43,6 +43,43 @@ SsaWide subclass: SsaWideSub [
 
 "versions de l'optimiseur traduites en IR (étape 1) : profils des envois tenus pour les traductions"
 Eval [ Optimizer profileSends ]
+"accesseur envoyé à self dans une boucle (testIrInlinesSelfAccessor) ; une sous-classe qui ajoute un
+ champ, une autre qui redéfinit l'accesseur"
+Object subclass: SsaSelfBox [
+  | v |
+  v [ ^v ]
+  v: x [ v := x ]
+  selfSpin: n [ | s | s := 0. 1 to: n do: [:i | s := s + self v]. ^s ]
+]
+"méthode héritée par deux sous-classes (testIrCustomBodiesInlineSelfAccessor), une troisième redéfinit
+ l'accesseur"
+Object subclass: SsaCustomBox [
+  | v |
+  v [ ^v ]
+  v: x [ v := x ]
+  selfSpin: n [ | s | s := 0. 1 to: n do: [:i | s := s + self v]. ^s ]
+]
+SsaCustomBox subclass: SsaCustomWider [
+  | z |
+]
+SsaCustomBox subclass: SsaCustomThird [
+]
+SsaCustomBox subclass: SsaCustomOther [
+  v [ ^100 ]
+]
+"la même, sans sous-classe : l'accesseur envoyé à self est inliné sans garde (testIrInlinesUnguardedSelfAccessor)"
+Object subclass: SsaSelfSolo [
+  | v |
+  v [ ^v ]
+  v: x [ v := x ]
+  selfSpin: n [ | s | s := 0. 1 to: n do: [:i | s := s + self v]. ^s ]
+]
+SsaSelfBox subclass: SsaSelfBoxWider [
+  | z |
+]
+SsaSelfBox subclass: SsaSelfBoxOther [
+  v [ ^100 ]
+]
 "boîte dont la forme change pendant une boucle optimisée (testIrValidityAfterReshapeInLoop)"
 Object subclass: SsaReshapeBox [
   | v |
@@ -772,6 +809,75 @@ TestCase subclass: OptimizerSsaTest [
     out := SsaOptimizer optimize: ssa.
     (self expect: (self both: out do: [b swaps: p n: 9])) to equal: expected.
     (self expect: (self both: out do: [b swaps: p n: 0])) to equal: 1003
+  ]
+  "accesseur envoyé à self inliné : le champ du receveur se lit sans garde de classe (indice dans les
+   champs de la classe de la méthode, que toute sous-classe garde au même endroit) ; mêmes résultats
+   pour la classe, une sous-classe qui ajoute un champ, une sous-classe qui redéfinit l'accesseur"
+  testIrInlinesSelfAccessor [
+    <timeout: 120000>
+    | m box n ssa out |
+    m := SsaSelfBox >> #selfSpin:.
+    box := SsaSelfBox new v: 3; yourself.
+    n := 0.
+    [m sendProfile isNil and: [n < 30000]] whileTrue: [box selfSpin: 4. n := n + 1].
+    m sendProfile isNil ifTrue: [^self skip: 'JIT des méthodes coupé'].
+    5 timesRepeat: [box selfSpin: 4].
+    Optimizer mirror linkOptimized: nil for: m dependencies: #().
+    ssa := SsaTranslator translateVersionOf: m.
+    (self expect: ssa notNil) to beTrue.
+    ssa verify.
+    out := SsaOptimizer optimize: ssa.
+    (self expect: (out disassembly includesSubstring: 'field 0 0')) to beTrue.
+    (self expect: (self both: out do: [box selfSpin: 1000])) to equal: 3000.
+    (self expect: (self both: out do: [(SsaSelfBoxWider new v: 5; yourself) selfSpin: 1000])) to equal: 5000.
+    (self expect: (self both: out do: [(SsaSelfBoxOther new v: 5; yourself) selfSpin: 10])) to equal: 1000
+  ]
+  "corps par classe de self (méthode héritée, envois à self qui ont vu deux sous-classes) : la garde en
+   tête choisit le corps, dont l'accesseur inliné lit le champ ; mêmes résultats pour les deux classes
+   et pour une sous-classe qui redéfinit l'accesseur"
+  testIrCustomBodiesInlineSelfAccessor [
+    <timeout: 120000>
+    | m a w n ssa out |
+    m := SsaCustomBox >> #selfSpin:.
+    a := SsaCustomThird new v: 3; yourself.
+    w := SsaCustomWider new v: 4; yourself.
+    Optimizer mirror linkOptimized: nil for: m dependencies: #().
+    n := 0.
+    [n < 3000] whileTrue: [a selfSpin: 4. w selfSpin: 4. n := n + 1].
+    m sendProfile isNil ifTrue: [^self skip: 'JIT des méthodes coupé'].
+    Optimizer mirror linkOptimized: nil for: m dependencies: #().
+    ssa := SsaTranslator translateVersionOf: m.
+    (self expect: ssa notNil) to beTrue.
+    ssa verify.
+    out := SsaOptimizer optimize: ssa.
+    (self expect: (self both: out do: [a selfSpin: 100])) to equal: 300.
+    (self expect: (self both: out do: [w selfSpin: 100])) to equal: 400.
+    (self expect: (self both: out do: [(SsaCustomOther new v: 5; yourself) selfSpin: 10])) to equal: 1000
+  ]
+  "accesseur envoyé à self inliné sans garde (aucune sous-classe ne le redéfinit) : le juge admet la
+   lecture du champ du receveur ; mêmes résultats ; une redéfinition dans une sous-classe créée ensuite
+   délie la version (dépendance au sélecteur)"
+  testIrInlinesUnguardedSelfAccessor [
+    <timeout: 120000>
+    | m box n ssa out sub |
+    m := SsaSelfSolo >> #selfSpin:.
+    box := SsaSelfSolo new v: 3; yourself.
+    n := 0.
+    [m sendProfile isNil and: [n < 30000]] whileTrue: [box selfSpin: 4. n := n + 1].
+    m sendProfile isNil ifTrue: [^self skip: 'JIT des méthodes coupé'].
+    5 timesRepeat: [box selfSpin: 4].
+    Optimizer mirror linkOptimized: nil for: m dependencies: #().
+    ssa := SsaTranslator translateVersionOf: m.
+    (self expect: ssa notNil) to beTrue.
+    ssa verify.
+    (self expect: (ssa disassembly includesSubstring: 'isclass 0')) to beFalse.
+    out := SsaOptimizer optimize: ssa.
+    (self expect: (self both: out do: [box selfSpin: 1000])) to equal: 3000.
+    out linkLowered.
+    sub := SsaSelfSolo subclass: #SsaSelfSoloSub.
+    sub compile: 'v [ ^100 ]'.
+    (self expect: m optimizedVersion) to beNil.
+    (self expect: ((sub new v: 5; yourself) selfSpin: 10)) to equal: 1000
   ]
   "version sans envoi : son contrôle de validité est laissé aux bytecodes (marque 4 du placement). Un
    changement de forme fait par un autre processus pendant la boucle délie la version ; l'activation

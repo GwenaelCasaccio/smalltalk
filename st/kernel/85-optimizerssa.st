@@ -476,6 +476,19 @@ Object subclass: SsaVerifier [
     ^(guards at: v + 1) anySatisfy: [:g |
       (aTest value: (g at: 1)) and: [(g at: 2) = k ifTrue: [(g at: 3) < j] ifFalse: [self block: (g at: 2) dominates: k]]]
   ]
+  "v est-il le receveur (SELF) et f un de ses champs ? Le receveur est une instance de la classe de la
+   méthode ou d'une sous-classe, qui ajoute ses champs après ceux de ses superclasses : un champ de la
+   classe de la méthode se lit sans garde. Cas d'un accesseur envoyé à self que l'optimiseur inline sans
+   garde (aucune sous-classe ne le redéfinit ; la version dépend de son sélecteur) ; un changement de
+   forme délie la version. Lecture seulement (FIELD) : l'écriture (SETFIELD) reste refusée sans garde,
+   faute d'un test qui l'exerce"
+  isSelf: v field: f [
+    | i |
+    (v isInteger and: [v >= 0 and: [v < types size and: [(defPos at: v + 1) notNil and: [(defPos at: v + 1) > 0]]]]) ifFalse: [^false].
+    i := (blocks at: (defBlock at: v + 1)) instrs at: (defPos at: v + 1).
+    i op = 2 ifFalse: [^false].
+    ^f >= 0 and: [f < ssa method methodClass allInstVarNames size]
+  ]
   "garde d'arête : un BRANCH sur ISCLASS v l garde v dans son bloc vrai, s'il n'a pas d'autre
    prédécesseur (position 0 : avant sa première instruction)"
   noteEdgeGuards [
@@ -516,7 +529,7 @@ Object subclass: SsaVerifier [
     (op = 11 or: [op = 12]) ifTrue: [| f |
       self use: (a at: 1) type: 0 at: k pos: j.
       f := a at: 2.
-      (self guarded: (a at: 1) by: [:g | g ~~ #int and: [f < g allInstVarNames size]] at: k pos: j)
+      ((op = 11 and: [self isSelf: (a at: 1) field: f]) or: [self guarded: (a at: 1) by: [:g | g ~~ #int and: [f < g allInstVarNames size]] at: k pos: j])
         ifFalse: [^self fail: 'champ ' , f printString , ' sans garde de classe qui le domine'].
       op = 12 ifTrue: [self use: (a at: 3) type: 0 at: k pos: j]].
     (op between: 13 and: 18) ifTrue: [self use: (a at: 1) type: 1 at: k pos: j. self use: (a at: 2) type: 1 at: k pos: j].
