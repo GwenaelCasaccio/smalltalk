@@ -2791,3 +2791,21 @@ Reste à voir : `fib` n'a pas de version optimisée, et il est 4 % plus lent ave
   - Les variables de classe constantes : seules les associations d'un conteneur scellé sont gelées (#337). Côté hôte, plier une liaison demanderait une surveillance de ses écritures (`STORE_GLOBAL`, `value:`, `at:put:`).
   - Le déroulement des petites boucles à bornes constantes : aucun cas mesuré ne le justifie, aucune boucle chaude de ce genre dans les bancs.
 - **Test** : `testIrFoldsSpecialSelectorsWithDependencies`. Plus aucun envoi, dépendances notées sauf pour `+`, mêmes résultats ; une méthode `max:` installée dans une autre classe délie la version.
+
+**Optimisation de l'IR 7b (#470) : version d'une méthode récursive à entiers (2026-12-27).**
+- **Constat** : `fib` n'avait pas de version. L'optimiseur refuse (`#recursive`, `#coldSite`) : il n'inline pas une méthode dans elle-même et n'a rien d'autre à gagner.
+- **Changement** : `Optimizer class>>intLowered:` est essayé après `plainLowered:` quand la construction échoue.
+  - Il ne vise que les méthodes qui envoient leur propre sélecteur et ont un profil. Une traduction de plus pour chacune des centaines de méthodes refusées alourdirait l'optimiseur : c'est l'avalanche du seuil 1.
+  - Il traduit la méthode elle-même par l'IR et lui applique les passes. `promoteInts` y met une garde d'entier sur le receveur (ou l'argument) à l'entrée, puis `ilt` et `isub` sans test d'étiquette.
+  - Il lie le résultat comme une version (dépendances de l'IR) si les passes y ont mis une opération entière (`hasIntOps:`). Un receveur qui n'est pas un SmallInteger désoptimise, ce qui délie la version.
+  - Compté par `#intLowered` (stats, événement, note de l'outil Optimiseur).
+- **Mesure** (banc `irlowering`, fib 24) : JIT seul 114,4 M instructions, version 109,8 M (−4 %). L'issue attendait 10 à 20 %.
+- **Écarté** :
+  - L'appel récursif direct. Le contrôle du cache en ligne de `stjit-send!` ne pèse qu'une vingtaine d'instructions sur les quelque 760 d'un appel : l'activation (contexte, entrée du code natif) domine. Un appel direct ne gagnerait qu'environ 2 %, pour une nouvelle entrée du runtime.
+  - Le niveau de récursion inliné.
+  - Le profilage sans coût quand aucune version n'est possible.
+- **Test** : `testIntLoweredRecursiveMethods`.
+  - fib, somme et débordement par l'envoi vers les grands entiers (`SmallInteger maxVal + 2`).
+  - Argument flottant : la garde échoue, le résultat 6.0 vient par la désoptimisation.
+  - Méthode non récursive refusée.
+- **Banc** : `bench/realtime/irlowering.st` mesure fib (`fib-0` puis `fib`).

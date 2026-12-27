@@ -130,6 +130,11 @@ Object subclass: SsaOptBench [
   "(s < 0.0 : une comparaison par envoi rapide ; SmallInteger < Float prend le chemin lent, son site n'est
    pas un entier attendu ; i < 0 deviendrait ilt)"
   argsAfterGc: p n: n [ | s | s := 0. 1 to: n do: [:i | Array new: 3000. s := s + p x. s < 0.0 ifTrue: [s := 0]]. ^s ]
+  "méthodes récursives à entiers (#470, Optimizer intLowered:)"
+  fib: n [ n < 2 ifTrue: [^n]. ^(self fib: n - 1) + (self fib: n - 2) ]
+  tri: n [ n < 1 ifTrue: [^0]. ^n + (self tri: n - 1) ]
+  top: n [ n < 1 ifTrue: [^SmallInteger maxVal - 1]. ^(self top: n - 1) + 1 ]
+  notRecursive: n [ ^n - 1 < 2 ]
   "pliage élargi (#465) : sélecteurs spéciaux et min:/max: sur des constantes"
   folds: p n: n [
     | s |
@@ -415,6 +420,36 @@ TestCase subclass: OptimizerSsaTest [
     ^ssa
   ]
   "résultat de l'envoi, IR abaissée puis interprétée liée à la place de l'originale"
+  "méthode récursive à entiers (#470) : refusée par l'optimiseur (rien à inliner), traduite par l'IR
+   avec ses opérations entières et liée ; mêmes résultats, débordement vers les grands entiers par
+   l'envoi ; un argument flottant fait échouer la garde d'entier (désoptimisation, version déliée) ; une
+   méthode non récursive n'est pas prise"
+  testIntLoweredRecursiveMethods [
+    <timeout: 120000>
+    | b m |
+    b := SsaOptBench new.
+    #(#fib: #tri: #top: #notRecursive:) do: [:sel | | k |
+      m := SsaOptBench >> sel.
+      Optimizer mirror linkOptimized: nil for: m dependencies: #().
+      k := 0.
+      [m sendProfile isNil and: [k < 20000]] whileTrue: [b perform: sel with: 6. k := k + 1].
+      m sendProfile isNil ifTrue: [^self skip: 'JIT des méthodes coupé']].
+    m := SsaOptBench >> #fib:.
+    (self expect: (Optimizer intLowered: m) notNil) to beTrue.
+    (self expect: (Optimizer hasIntOps: (SsaOptimizer optimize: (SsaTranslator translate: m)))) to beTrue.
+    (self expect: ((0 to: 20) collect: [:n | b fib: n]) last) to equal: 6765.
+    (self expect: (b fib: 1)) to equal: 1.
+    (self expect: m optimizedVersion notNil) to beTrue.
+    m := SsaOptBench >> #tri:.
+    (self expect: (Optimizer intLowered: m) notNil) to beTrue.
+    (self expect: (b tri: 100)) to equal: 5050.
+    (self expect: (b tri: 3.0)) to equal: 6.0.
+    m := SsaOptBench >> #top:.
+    (self expect: (Optimizer intLowered: m) notNil) to beTrue.
+    (self expect: (b top: 3)) to equal: SmallInteger maxVal + 2.
+    (self expect: (b top: 0)) to equal: SmallInteger maxVal - 1.
+    (self expect: (Optimizer intLowered: SsaOptBench >> #notRecursive:)) to beNil
+  ]
   "pliage élargi (#465) : \\, //, bitShift:, max:, bitAnd: sur des constantes pliés, chaque sélecteur
    redéfinissable noté dans les dépendances ; une méthode max: installée ailleurs délie la version"
   testIrFoldsSpecialSelectorsWithDependencies [

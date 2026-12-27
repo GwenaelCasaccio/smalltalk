@@ -364,7 +364,7 @@ Object subclass: OptimizerState [
   counts [ ^counts ifNil: [counts := Dictionary new] ]
   proc [ ^proc ] proc: p [ proc := p ]
   sem [ ^sem ] sem: s [ sem := s ]
-  stats [ ^stats ifNil: [stats := Dictionary new. #(#optimized #refused #failed #exhausted #typedSites #provenSites #lowered #plain #relinked #relowered) do: [:k | stats at: k put: 0]. stats] ]
+  stats [ ^stats ifNil: [stats := Dictionary new. #(#optimized #refused #failed #exhausted #typedSites #provenSites #lowered #plain #intLowered #relinked #relowered) do: [:k | stats at: k put: 0]. stats] ]
 ]
 
 StBytecodes subclass: Optimizer [
@@ -530,6 +530,7 @@ StBytecodes subclass: Optimizer [
     opt := o build: aMethod.
     opt isNil ifTrue: [
       (self plainLowered: aMethod) ifNotNil: [:low | ^low].
+      (self intLowered: aMethod) ifNotNil: [:low | ^low].
       self count: #refused.
       State note: (OptimizerEvent kind: #refused method: aMethod detail: o refusal).
       ^nil].
@@ -595,6 +596,31 @@ StBytecodes subclass: Optimizer [
     State note: ((OptimizerEvent kind: #plain method: aMethod detail: #()) version: low; dependencies: #(); yourself).
     ^low
   ]
+  "#470 : une méthode récursive (elle envoie son propre sélecteur, comme fib) que l'optimiseur refuse
+   faute de site à inliner, mais dont le profil a vu des envois : son IR, avec les passes (promoteInts :
+   garde d'entier sur self à l'entrée, comparaisons et opérations entières sans test d'étiquette ;
+   un receveur qui n'est pas un SmallInteger désoptimise), abaissée et liée comme une version si les
+   passes y ont mis une opération entière ; rend la version liée, ou nil. Seulement les méthodes
+   récursives : une traduction de plus pour chaque méthode refusée alourdirait l'optimiseur"
+  Optimizer class >> intLowered: aMethod [
+    | low ssa |
+    (State lowersThroughIr and: [State optimizesIr and: [(self ir: #SsaTranslator) notNil and: [aMethod sendProfile notNil
+      and: [(aMethod sendsSelector: aMethod selector) and: [(self new methodRefusalOf: aMethod) isNil]]]]]) ifFalse: [^nil].
+    low := [
+      ssa := (self ir: #SsaTranslator) translate: aMethod.
+      ssa setDependencies: #().
+      ssa verify.
+      ssa := (self ir: #SsaOptimizer) optimize: ssa.
+      (self hasIntOps: ssa) ifTrue: [ssa lowered] ifFalse: [nil]] on: Error do: [:e | nil].
+    low isNil ifTrue: [^nil].
+    [self mirror linkOptimized: low for: aMethod dependencies: ssa dependencies] on: Error do: [:e | self noteReason: #irRefused. ^nil].
+    self count: #lowered.
+    self count: #intLowered.
+    State note: ((OptimizerEvent kind: #intLowered method: aMethod detail: #()) version: low; dependencies: ssa dependencies; yourself).
+    ^low
+  ]
+  "l'IR (avant abaissement) a-t-elle une opération entière (IADD … IEQ) ?"
+  Optimizer class >> hasIntOps: ssa [ ^ssa blocks anySatisfy: [:b | b instrs anySatisfy: [:i | i op between: 13 and: 18]] ]
   "aMethod : sans traduction ni profil, plus grande que ce que l'étage 2 traduit sans boucle, pas plus
    grande que ce que l'optimiseur accepte"
   Optimizer class >> isPlainCandidate: aMethod [
@@ -2227,7 +2253,8 @@ Object subclass: OptScope [
  vivantes, désoptimisations, méthodes mises en file par le runtime, seuil, comptes de l'optimiseur,
  et les méthodes optimisées"
 "un événement de l'optimiseur (outil « Optimiseur ») : #optimized, #warm (réoptimisée au démarrage),
- #plain (traduite par l'IR sans profil, étape 2c de l'épique #437), #image (version gardée par l'image,
+ #plain (traduite par l'IR sans profil, étape 2c de l'épique #437), #intLowered (méthode récursive traduite par
+ l'IR avec ses opérations entières, #470), #image (version gardée par l'image,
  liée au démarrage sans réoptimiser, étape 5), #refused, #exhausted, #failed ;
  detail : gardes (#optimized, #warm) ou raison"
 Object subclass: OptimizerEvent [
@@ -2242,7 +2269,7 @@ Object subclass: OptimizerEvent [
   dependencies [ ^deps ifNil: [#()] ]
   shape: anArray [ shape := anArray ]
   shape [ ^shape ifNil: [#()] ]
-  isOptimization [ ^#(#optimized #warm #plain #image #lowered) includes: kind ]
+  isOptimization [ ^#(#optimized #warm #plain #intLowered #image #lowered) includes: kind ]
   "la version est-elle encore liée à l'originale ?"
   isLive [ ^version notNil and: [method optimizedVersion == version] ]
   "pourquoi une version n'est plus liée : l'originale remplacée, ou un changement d'une dépendance

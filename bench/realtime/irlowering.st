@@ -6,6 +6,7 @@ Object subclass: CB [
   pts: n [ | p | p := CPt new setX: 0 y: 0. 1 to: n do: [:i | p := p + (CPt new setX: 1 y: 2)]. ^p x ]
   cnt: n [ | c | c := 0. 1 to: n do: [:i | (i bitAnd: 3) = 0 ifTrue: [c := c + 1]]. ^c ]
 ]
+Integer extend [ cbFib [ self < 2 ifTrue: [^self]. ^(self - 1) cbFib + (self - 2) cbFib ] ]
 Eval [ | b p oc run |
   LispEnvironment runtime swapGlobal: 'opt-threshold' with: 0.
   b := CB new. p := CPt new setX: 3 y: 4. oc := (1 to: 1000) asOrderedCollection.
@@ -27,4 +28,15 @@ Eval [ | b p oc run |
     w := (e at: 1) = 'sum' ifTrue: [[b sum: p n: 20]] ifFalse: [(e at: 1) = 'pts' ifTrue: [[b pts: 20]] ifFalse: [[b inj: oc]]].
     g := (e at: 1) = 'sum' ifTrue: [[b sum: p n: 300000]] ifFalse: [(e at: 1) = 'pts' ifTrue: [[b pts: 200000]] ifFalse: [[1 to: 300 do: [:k | b inj: oc]]]].
     run value: e value: w value: g value: SsaOptimizer passes.
-    run value: {(e at: 1), '-0'. e at: 2} value: w value: g value: #()] ]
+    run value: {(e at: 1), '-0'. e at: 2} value: w value: g value: #()].
+  "fib (#470) : JIT seul (fib-0), puis la version d'une méthode récursive à receveur SmallInteger
+   (Optimizer intLowered:)"
+  [:m | | i0 r |
+    3 timesRepeat: [20 cbFib].
+    Optimizer mirror linkOptimized: nil for: m dependencies: #().
+    #('fib-0' 'fib') do: [:name |
+      name = 'fib' ifTrue: [Optimizer intLowered: m].
+      22 cbFib.
+      i0 := Fs sys: 74 a: '' b: nil. r := 24 cbFib.
+      Transcript showCr: name, ' : ', ((Fs sys: 74 a: '' b: nil) - i0 // 1000) printString, ' k instr (', r printString, ')']]
+    value: Integer >> #cbFib ]
