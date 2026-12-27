@@ -2869,3 +2869,23 @@ La CI de la PR a signalé trois bancs en régression : `composite` +11 %, `gcpau
   - Autres receveurs : `String`, `OrderedCollection`, `ByteArray`, tableau vide.
   - Il échoue quand la lecture native est décalée d'un élément.
   - 387 méthodes du noyau passées dans les passes sans erreur ; suites de l'optimiseur, `lir`, `deoptimization` ; `stl/85` et `optimizerssa` au seuil 1.
+
+### Étape 2 : sorties rares des accès indexés, validité par bloc (#474, 2026-12-28)
+- **Constat** : dans `OrderedCollection>>do:` inliné (`oc do: [:e | s := s + e]`), le repli de l'accès indexé, `items at: i` pour un receveur qui n'est pas un `Array`, restait un envoi dans la boucle. Deux effets :
+  - la lecture de la validité restait dans le code natif, car une version qui avait un envoi n'importe où la gardait partout ;
+  - l'indice, gardé entier une ligne plus haut, était retesté par un bloc `isclass SmallInteger`.
+- **Changements** :
+  - **Sortie rare** : quand le profil de la méthode d'origine n'a vu que des `Array` à ce site (ou rien), le receveur d'une autre classe devient un `deoptuncommon` (`SsaOptimizer>>uncommonStateFor:selector:`). La version est déliée, et l'envoi est refait dans l'originale : l'état de l'envoi est ramené au pc de l'envoi, receveur et arguments sur la pile, comme la garde d'un envoi arithmétique.
+  - **Indice déjà gardé** : un indice qu'une garde d'entier domine n'a plus de bloc de test. Une `guardint` avec l'état de la sortie rare, que les valeurs communes fondent dans celle qui domine, puis `unbox`. Un indice non entier garde son test et l'envoi de repli.
+  - **Validité par bloc** : la lecture de la validité est laissée aux bytecodes dans tout bloc qu'aucun envoi (SEND, SUPERSEND, IATPUT) n'atteint (`SsaPlan>>blocksReachedBySends`). ISIZE et IAT sortent vers les bytecodes sans revenir : ils ne comptent pas.
+  - **Runtime** : le sélecteur d'un accès indexé n'a plus à figurer dans les littéraux de la version. `SEND_SPECIAL` désigne le sélecteur par son rang, et sans envoi de repli la traduction native était refusée (`isSsaOperands:`).
+  - **`fold`, défaut antérieur à l'étape** : la table des définitions est remplie avant le parcours. Un bloc ajouté après coup définissait un `box` lu plus haut. Son `unbox` n'était pas plié alors que la garde, plus bas, était retirée : l'IR était refusée, et l'optimisation de l'IR abandonnée en silence (`#irOptRefused`).
+- **Non fait** : sortir de la boucle les lectures de champs (`items`, `lastIndex`). La boucle a toujours un point d'interruption, où un autre processus peut écrire. Les relire une fois changerait ce que voit la boucle, et la règle des valeurs communes les vide à ce point. Les envois sans effet connus (#474 dans sa première forme) ne restent presque jamais dans l'IR : les accesseurs et l'arithmétique scellée y sont déjà inlinés.
+- **Mesures** (instructions de la VM) :
+  - `oc do: [:e | s := s + e]` sur 100 éléments : 18 290 → 15 284 par appel (−16 %) ;
+  - `1 to: a size do: [:k | s := s + (a at: k)]` : les tests de classe du receveur sortent de la boucle (`isclass` monte au bloc d'entrée).
+- **Tests** : `optimizerssa testIrIndexedUncommonTrap`.
+  - Sortie rare présente, lecture de la validité laissée aux bytecodes malgré un envoi après la boucle.
+  - Mêmes résultats pour un tableau vide, un élément flottant (garde qui échoue), `SmallInteger maxVal`.
+  - Une `OrderedCollection` délie la version et finit dans l'originale.
+  - Suites de l'optimiseur, `lir`, `deoptimization` ; `optimizerssa` et `stl/85` au seuil 1.

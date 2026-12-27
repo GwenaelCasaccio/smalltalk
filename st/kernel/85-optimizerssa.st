@@ -1336,18 +1336,21 @@ Object subclass: SsaPlan [
     self fuseValidityIn: r uses: uses.
     ^r asArray
   ]
-  "4 : lecture de la validité, son tobool et sa branch, dans une version sans aucun envoi, laissés au
-   code de l'IR (bytecodes) et retirés du code natif. La validité ne change que par un autre processus ;
-   au point d'interruption, le code natif rend la main à l'interpréteur dès que le contexte change, et
-   une version déliée a son code natif mort : l'interpréteur exécute alors ses bytecodes, qui ont gardé
-   le contrôle et désoptimisent"
+  "4 : lecture de la validité, son tobool et sa branch, dans un bloc qu'aucun envoi n'atteint, laissés au
+   code de l'IR (bytecodes) et retirés du code natif. La validité ne change que par un autre processus ou
+   par du code appelé ; au point d'interruption, le code natif rend la main à l'interpréteur dès que le
+   contexte change, et une version déliée a son code natif mort : l'interpréteur exécute alors ses
+   bytecodes, qui ont gardé le contrôle et désoptimisent. Un envoi (et IATPUT, qui peut écrire dans un
+   objet surveillé par ses bytecodes) revient dans le code natif : les blocs qu'il atteint gardent la
+   lecture (#474 ; avant, une version qui avait un envoi n'importe où la gardait partout). ISIZE et IAT
+   sortent vers les bytecodes sans revenir"
   fuseValidityIn: r uses: uses [
-    | pos |
-    (blocks anySatisfy: [:b | b instrs anySatisfy: [:i | i op = 5 or: [i op = 40 or: [i op between: 45 and: 47]]]]) ifTrue: [^self].
+    | pos tainted |
+    tainted := self blocksReachedBySends.
     pos := 0.
-    blocks do: [:b | | is |
+    blocks doWithIndex: [:b :bi | | is |
       is := b instrs.
-      1 to: is size - 2 do: [:k | | g t br lit own |
+      (tainted includes: bi) ifFalse: [1 to: is size - 2 do: [:k | | g t br lit own |
         g := is at: k. t := is at: k + 1. br := is at: k + 2.
         (g op = 28 and: [t op = 21 and: [br op = 31 and: [(t args at: 1) = g value and: [(br args at: 1) = t value]]]]) ifTrue: [
           lit := ssa literals at: (g args at: 1) + 1.
@@ -1355,8 +1358,23 @@ Object subclass: SsaPlan [
           SsaRef mapState: (ssa deopts at: (t args at: 2) + 1) with: [:v | v = g value ifTrue: [own := own + 1]. v].
           ((lit isKindOf: Association) and: [(lit key isKindOf: CompiledMethod) and: [lit value == true
               and: [(uses at: g value ifAbsent: [0]) = own and: [(uses at: t value ifAbsent: [0]) = 1]]]]) ifTrue: [
-            r at: pos + k put: 4. r at: pos + k + 1 put: 4. r at: pos + k + 2 put: 4]]].
+            r at: pos + k put: 4. r at: pos + k + 1 put: 4. r at: pos + k + 2 put: 4]]]].
       pos := pos + is size]
+  ]
+  "indices (depuis 1) des blocs qui ont un envoi (SEND, SUPERSEND, IATPUT) et de ceux qu'ils atteignent"
+  blocksReachedBySends [
+    | seen work |
+    seen := Set new.
+    work := OrderedCollection new.
+    blocks doWithIndex: [:b :bi | (b instrs anySatisfy: [:i | i op = 5 or: [i op = 40 or: [i op = 47]]]) ifTrue: [work add: bi]].
+    [work isEmpty] whileFalse: [| bi last |
+      bi := work removeFirst.
+      (seen includes: bi) ifFalse: [
+        seen add: bi.
+        last := (blocks at: bi) instrs last.
+        last op = 30 ifTrue: [work add: (last args at: 1) + 1].
+        last op = 31 ifTrue: [work add: (last args at: 2) + 1; add: (last args at: 3) + 1]]].
+    ^seen
   ]
   instrsCollect: aBlock [ | r | r := OrderedCollection new. blocks do: [:b | b instrs do: [:i | r add: (aBlock value: i)]]. ^r asArray ]
   "valeurs à relire dans leurs cases à une entrée"
@@ -2412,8 +2430,44 @@ Object subclass: SsaOptimizer [
     sel := builder literals at: (a at: 1) + 1.
     ^((SsaVerifier indexedSelectors at: n + 1) includes: sel) and: [(self class indexedPrimitiveOf: sel in: Array) = (22 + n)]
   ]
+  "#474 : état qui refait l'envoi indexé a dans la méthode d'origine (le cadre de l'envoi ramené au pc de
+   l'envoi, receveur et arguments sur sa pile), si le profil d'origine n'a vu à ce site que des Array
+   (ou rien) : le receveur d'une autre classe y devient une sortie rare (deoptuncommon : version déliée,
+   l'envoi refait dans l'originale) au lieu d'un envoi, et la boucle qui le contient n'a plus d'envoi.
+   nil sinon"
+  uncommonStateFor: a selector: sel [
+    | frames inner m pc bc prof site st |
+    frames := builder deopts at: a last + 1.
+    inner := frames last.
+    st := inner at: 5.
+    (st notEmpty and: [st last = -1]) ifFalse: [^nil].
+    m := inner at: 1.
+    pc := inner at: 2.
+    (m isKindOf: CompiledMethod) ifFalse: [^nil].
+    bc := m bytecodes.
+    (pc >= 3 and: [pc <= bc size and: [(#(15 28) includes: (bc at: pc - 2)) and: [(m literals at: (bc at: pc - 1) + 1) == sel]]]) ifFalse: [^nil].
+    prof := m sendProfile.
+    prof isNil ifTrue: [^nil].
+    site := prof detect: [:x | (x at: 1) = pc] ifNone: [^nil].
+    ((site at: 3) not and: [(site at: 2) allSatisfy: [:c | c == Array]]) ifFalse: [^nil].
+    ^builder deoptFrames: ((frames copyFrom: 1 to: frames size - 1) , (Array with: ((inner copy)
+      at: 2 put: pc - 3;
+      at: 5 put: (st copyFrom: 1 to: st size - 1) , ((a copyFrom: 3 to: a size - 1) asArray);
+      yourself))) asArray
+  ]
+  "une garde d'entier sur v avant la position j du bloc k (indice depuis 1), ou dans un bloc qui le domine ?"
+  guardInt: v dominates: k pos: j [
+    | idom x |
+    (((builder blocks at: k) at: 3) copyFrom: 1 to: j - 1) do: [:i | ((i at: 1) = 8 and: [((i at: 2) at: 1) = v]) ifTrue: [^true]].
+    idom := self dominators.
+    x := idom at: k.
+    [x notNil] whileTrue: [
+      ((builder blocks at: x + 1) at: 3) do: [:i | ((i at: 1) = 8 and: [((i at: 2) at: 1) = v]) ifTrue: [^true]].
+      x := x = 0 ifTrue: [nil] ifFalse: [idom at: x + 1]].
+    ^false
+  ]
   splitIndexed: k done: done [
-    | b is j i a sel n defs out tb jb fb c r rf w uw access blocks |
+    | b is j i a sel n defs out tb jb fb c r rf w uw access blocks trap tr needSend gw |
     b := builder blocks at: k.
     is := b at: 3.
     j := 0.
@@ -2430,12 +2484,20 @@ Object subclass: SsaOptimizer [
     tb := blocks size.
     w := n >= 1 ifTrue: [a at: 4] ifFalse: [nil].
     uw := (w isNil or: [(self isIntTyped: w defs: defs) or: [self isIntObject: w defs: defs]]) ifTrue: [0] ifFalse: [1].
+    "(blocs : [test de l'indice], accès, [envoi], [sortie rare], suite)"
+    trap := self uncommonStateFor: a selector: sel.
+    "(#474 : un indice qu'une garde d'entier domine déjà n'est pas testé par un bloc : garde d'entier dans
+      l'accès, avec l'état de la sortie rare, que les valeurs communes fondent dans celle qui domine)"
+    gw := uw = 1 and: [trap notNil and: [self guardInt: w dominates: k pos: j]].
+    gw ifTrue: [uw := 0].
+    needSend := trap isNil or: [uw = 1].
     fb := tb + 1 + uw.
-    jb := fb + 1.
+    tr := needSend ifTrue: [fb + 1] ifFalse: [fb].
+    jb := trap isNil ifTrue: [tr] ifFalse: [tr + 1].
     c := builder newValue.
     out := (is copyFrom: 1 to: j - 1) asOrderedCollection.
     out add: (Array with: 6 with: (Array with: (a at: 3) with: (builder lit: Array)) with: true with: c).
-    out add: (Array with: 31 with: (Array with: c with: tb with: fb) with: false with: nil).
+    out add: (Array with: 31 with: (Array with: c with: tb with: (trap isNil ifTrue: [fb] ifFalse: [tr])) with: false with: nil).
     access := OrderedCollection new.
     uw = 1 ifTrue: [| c2 |
       c2 := builder newValue.
@@ -2449,7 +2511,8 @@ Object subclass: SsaOptimizer [
         access add: (Array with: 10 with: (Array with: v) with: true with: bx).
         access add: (Array with: 30 with: (Array with: jb with: 1 with: bx) with: false with: nil)]
       ifFalse: [| u |
-        uw = 1
+        gw ifTrue: [access add: (Array with: 8 with: (Array with: w with: trap) with: false with: nil)].
+        (uw = 1 or: [gw])
           ifTrue: [u := builder newValue. access add: (Array with: 9 with: (Array with: w) with: true with: u)]
           ifFalse: [u := self intOf: w defs: defs deopt: nil into: access].
         n = 1
@@ -2461,10 +2524,13 @@ Object subclass: SsaOptimizer [
             access add: (Array with: 47 with: {a at: 1. a at: 3. u. a at: 5. a last} with: false with: nil).
             access add: (Array with: 30 with: (Array with: jb with: 1 with: (a at: 5)) with: false with: nil)]].
     blocks add: (Array with: #() with: #() with: access).
-    rf := builder newValue.
-    i := Array with: 5 with: a with: true with: rf.
-    done add: i.
-    blocks add: (Array with: #() with: #() with: (OrderedCollection with: i with: (Array with: 30 with: (Array with: jb with: 1 with: rf) with: false with: nil))).
+    needSend ifTrue: [
+      rf := builder newValue.
+      i := Array with: 5 with: a with: true with: rf.
+      done add: i.
+      blocks add: (Array with: #() with: #() with: (OrderedCollection with: i with: (Array with: 30 with: (Array with: jb with: 1 with: rf) with: false with: nil)))].
+    trap isNil ifFalse: [
+      blocks add: (Array with: #() with: #() with: (OrderedCollection with: (Array with: 35 with: (Array with: trap) with: false with: nil)))].
     blocks add: (Array with: (Array with: r) with: #(1) with: (is copyFrom: j + 1 to: is size) asOrderedCollection).
     b at: 3 put: out.
     ^true
@@ -2701,6 +2767,10 @@ Object subclass: SsaOptimizer [
     ints := Dictionary new. objs := Dictionary new. bools := Dictionary new.
     defs := Dictionary new. repl := Dictionary new.
     changed := false.
+    "(définitions remplies d'abord : un bloc ajouté après coup, par indexArrays, définit une valeur qu'un
+      bloc d'avant lit ; sans elle, unbox d'un box n'était pas plié alors que sa garde, plus bas, était
+      retirée : IR refusée)"
+    builder blocks do: [:b | (b at: 3) do: [:i | (i at: 4) notNil ifTrue: [defs at: (i at: 4) put: i]]].
     builder blocks do: [:b | | instrs |
       instrs := b at: 3.
       1 to: instrs size do: [:k | | i op a v r |

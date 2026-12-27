@@ -104,6 +104,8 @@ Object subclass: SsaOptOther [
 Object subclass: SsaOptBench [
   | hook |
   hook: aBlock [ hook := aBlock ]
+  "sortie rare d'un accès indexé et validité hors de portée des envois (#474)"
+  arrSum: a [ | s | s := 0. 1 to: a size do: [:k | s := s + (a at: k)]. hook isNil ifFalse: [hook value]. ^s ]
   loop: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + (p dot: p) + p x]. ^s ]
   moving: p n: n [ | s q | s := 0. q := Array with: p with: 5. 1 to: n do: [:i | Array new: 2000. s := s + (q at: 1) x + (q at: 2)]. ^s ]
   entryGuarded: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + (p dot: p) + p x]. ^s ]
@@ -451,6 +453,33 @@ TestCase subclass: OptimizerSsaTest [
         (c at: 1) == frozen ifTrue: [run := [[b indexed: frozen at: 1 put: 9] on: Error do: [:e | e class name]]].
         expected := run value.
         (self expect: (self both: out do: run)) to equal: expected]
+  ]
+  "#474 : un site indexé dont le profil n'a vu que des Array a une sortie rare (deoptuncommon) au lieu de
+   l'envoi : la boucle n'a plus d'envoi, et la lecture de la validité, qu'aucun envoi n'atteint (celui
+   d'après la boucle ne revient pas dans la boucle), est laissée aux bytecodes. Un receveur d'une autre
+   classe délie la version et finit dans l'originale ; mêmes résultats sinon"
+  testIrIndexedUncommonTrap [
+    <timeout: 120000>
+    | b ssa out text m r |
+    b := SsaOptBench new.
+    m := SsaOptBench >> #arrSum:.
+    ssa := self irOf: #arrSum: warm: [b arrSum: #(1 2 3 4)].
+    out := SsaOptimizer optimize: ssa.
+    text := out disassembly.
+    (self expect: (self count: 'deoptuncommon' in: text) > 0) to beTrue.
+    (self expect: (self count: 'iat' in: text) > 0) to beTrue.
+    "(avant tout unlink : la validité de la version doit être vraie pour être laissée aux bytecodes)"
+    out linkLowered.
+    [(self expect: (out placement fuses includes: 4)) to beTrue] ensure: [out unlink].
+    {#(1 2 3 4). #(). {1. 2.5. 3}. {1. SmallInteger maxVal}} do: [:a |
+      (self expect: (self both: out do: [b arrSum: a copy])) to equal: (b arrSum: a copy)].
+    out linkLowered.
+    r := [b arrSum: (OrderedCollection withAll: #(1 2 3 4))] ensure: [out unlink].
+    (self expect: r) to equal: 10.
+    (self expect: m optimizedVersion) to beNil.
+    out linkLowered.
+    r := [b hook: [nil]; arrSum: #(5 6)] ensure: [out unlink. b hook: nil].
+    (self expect: r) to equal: 11
   ]
   "méthode récursive à entiers (#470) : refusée par l'optimiseur (rien à inliner), traduite par l'IR
    avec ses opérations entières et liée ; mêmes résultats, débordement vers les grands entiers par

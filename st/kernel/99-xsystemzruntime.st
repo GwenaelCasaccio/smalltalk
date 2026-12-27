@@ -11367,9 +11367,11 @@ Object subclass: SysRuntime [
     (op = 25 or: [op = 27]) ifTrue: [(self ssaU16: sm p: p + 2) >= nv ifTrue: [^0]].
     op = 29 ifTrue: [(self ssaU16: sm p: p + 3) >= nv ifTrue: [^0]].
     op = 44 ifTrue: [(self ssaU16: sm p: p + 3) >= nv ifTrue: [^0]].
-    "(accès indexés : sélecteur littéral, receveur, indice et valeur < nv)"
+    "(accès indexés : sélecteur littéral de l''IR, receveur, indice et valeur < nv ; le code natif ne lit pas
+      le sélecteur, et la version peut ne pas l''avoir dans ses littéraux : SEND_SPECIAL le désigne par
+      son rang dans la table des sélecteurs spéciaux)"
     (op >= 45 and: [op <= 47]) ifTrue: [
-      ((self isSsaLit: sm l: (self ssaU16: sm p: p + 1)) and: [(self isSsaImm: sm l: (self ssaU16: sm p: p + 1)) not]) ifFalse: [^0].
+      (((self ssaU16: sm p: p + 1) < (self oopSize: (self oopAt: sm i: 2))) and: [(self isSsaImm: sm l: (self ssaU16: sm p: p + 1)) not]) ifFalse: [^0].
       k := 0.
       [k <= (op - 45)] whileTrue: [(self ssaU16: sm p: p + 3 + (2 * k)) >= nv ifTrue: [^0]. k := k + 1]].
     ^1
