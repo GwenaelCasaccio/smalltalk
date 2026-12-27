@@ -2889,3 +2889,11 @@ La CI de la PR a signalé trois bancs en régression : `composite` +11 %, `gcpau
   - Mêmes résultats pour un tableau vide, un élément flottant (garde qui échoue), `SmallInteger maxVal`.
   - Une `OrderedCollection` délie la version et finit dans l'originale.
   - Suites de l'optimiseur, `lir`, `deoptimization` ; `optimizerssa` et `stl/85` au seuil 1.
+
+### Étape 3 : budget de l'optimiseur (#475, 2026-12-28)
+- **Constat** : au seuil 1, chaque traduction entre dans la file à sa première activation. L'optimiseur, de priorité 7, la vidait sans jamais rendre la main : les processus de priorité plus basse (applications 5, calculs 4) n'avançaient plus tant qu'il avait du travail.
+- **Changement** : `Optimizer class >> budgeted:do:` mène la file.
+  - Après `BurstMicros` (20 ms) de travail d'affilée, mesurés à l'horloge des `Delay` (virtuelle dans les harnais), il dort `PauseMicros` (5 ms). Les moins prioritaires ont au moins un cinquième du temps quand l'optimiseur travaille.
+  - Les pauses sont comptées (`#paused` dans `Optimizer stats`).
+- **Ordre de la file** : il reste celui du runtime. Une traduction y entre une seule fois, à `opt-countdown` activations, donc les plus chaudes atteignent la file d'abord. Le runtime ne garde pas d'autre mesure de chaleur que ce compte par case, et le trier coûterait une primitive.
+- **Tests** : `optimizer testBudgetLetsLowerPrioritiesRun`. Pendant 36 ms de travail à la priorité 7, un processus de priorité 4 avance ; pendant 6 ms, non. `optimizer*` au seuil 1.

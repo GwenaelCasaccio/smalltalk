@@ -137,7 +137,7 @@ ligne désigne un accesseur (`^ivar`) lit le champ sur place.
 
 Actif par défaut dans le binaire `st` (`--st-opt 10000` ; aucun banc ne ralentit de plus de 1,4 %), coupé dans les harnais (rythme des tests inchangé ; variante de la CI au seuil 1) et dans la page (sans JIT des méthodes). Le runtime compte les activations de chaque traduction (une table à accès direct, `opt-sample!`) ; une
 méthode traduite entre à sa 4 n-ième activation (à la première au seuil 1) dans une file que lit un processus Smalltalk (`Optimizer`,
-`st/kernel/85-optimizer.st`, priorité 7). Il lit le **profil des envois** de la traduction
+`st/kernel/85-optimizer.st`, priorité 7 ; après 20 ms de travail d'affilée il dort 5 ms, pour que les processus moins prioritaires avancent : `Optimizer class >> budgeted:do:`, #475). Il lit le **profil des envois** de la traduction
 (`CompiledMethod>>sendProfile` : classes vues par chaque site) et produit une **version optimisée**,
 une CompiledMethod ordinaire vérifiée, **liée** à l'originale hors des dictionnaires de méthodes
 (`StructureMirror>>linkOptimized:for:dependencies:`) : les envois qui trouvent l'originale par
