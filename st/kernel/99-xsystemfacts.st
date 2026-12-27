@@ -7,7 +7,7 @@
 Object subclass: SysLispFacts [
   "fonctions dont un appel peut collecter"
   SysLispFacts class >> collects [ ^#(
-      'become-both!' 'become-forward!' 'boot-image-save!' 'boot-item' 'capa-prim!' 'class-add-ivars!' 'class-grow!'
+      'attempt-to-assign!' 'become-both!' 'become-forward!' 'boot-image-save!' 'boot-item' 'capa-prim!' 'class-add-ivars!' 'class-grow!'
       'do-prim!' 'do-return!' 'finish-return!' 'fuzz-op-h' 'fwd-forward-lazily!' 'gc!' 'gc-big-room!' 'gc-check!'
       'gc-check-slow!' 'gc-check-slow-run!' 'gc-check-slow-run-eden!' 'gc-compact!' 'gc-compact-inner!' 'gc-compact-old!'
       'gc-configure!' 'gc-ensure!' 'gc-ensure-bounded!' 'gc-ensure-slow!' 'gc-ensure-slow-run!' 'gc-finish-cycle!' 'gc-full!'
@@ -63,6 +63,7 @@ Object subclass: SysLispFacts [
      #('asm-lit!' 2)
      #('atom-addr' 1 2)
      #('atom-raw' 1)
+     #('attempt-to-assign!' 1)
      #('barrier!' 1)
      #('barrier-hit!' 1)
      #('barrier-watched!' 1)
