@@ -1894,6 +1894,31 @@ Object subclass: SsaBuilder [
     ^ByteArray withAll: s
   ]
   put16: n on: s [ s add: (n bitAnd: 255); add: (n bitShift: -8) ]
+  "(épique #467, étape 0) les blocs d'une IR vérifiée, à transformer puis réécrire (code) : mêmes
+   littéraux (identité gardée : les associations de validité), mêmes états, même disposition"
+  loadFrom: aSsaMethod [
+    method := aSsaMethod method.
+    layout := aSsaMethod layout == aSsaMethod method ifTrue: [nil] ifFalse: [aSsaMethod layout].
+    literals := OrderedCollection withAll: aSsaMethod literals.
+    deopts := OrderedCollection withAll: aSsaMethod deopts.
+    next := 0.
+    blocks := OrderedCollection new.
+    aSsaMethod blocks do: [:b |
+      next := next + b params size.
+      blocks add: (Array
+        with: b params copy
+        with: (b types collect: [:t | t + 1])
+        with: (b instrs collect: [:i |
+          i value notNil ifTrue: [next := next + 1].
+          Array with: i op with: i args copy with: i value notNil with: i value]) asOrderedCollection)].
+    current := nil
+  ]
+  "blocs : Array de #(paramètres types instructions) ; une instruction : #(op args produitUneValeur
+   valeur) (passes de SsaOptimizer)"
+  blocks [ ^blocks ]
+  literals [ ^literals ]
+  deopts [ ^deopts ]
+  valueCount [ ^next ]
   "les valeurs sont numérotées à leur création ; le format les numérote dans l'ordre des blocs
    (paramètres, puis instructions) : renumérotation des blocs et des états"
   renumber [
@@ -1982,6 +2007,33 @@ Object subclass: SsaBuilder [
     c := SsaMethod method: method code: self bytes literals: literals asArray deopts: deopts asArray.
     layout notNil ifTrue: [c setLayout: layout].
     ^c
+  ]
+]
+
+"passes d'optimisation de l'IR SSA (épique #467) : une IR vérifiée est rechargée dans un SsaBuilder
+ (loadFrom:), chaque passe transforme ses blocs, puis l'IR est réécrite (paramètres triviaux retirés,
+ renumérotée) et revérifiée par le juge ; une passe qui échoue, ou une IR que le juge refuse, rend
+ l'IR d'entrée (raison #irOptRefused). Oracle : SsaInterpreter, même résultat avant et après"
+Object subclass: SsaOptimizer [
+  | builder deps |
+  "sélecteurs des passes, dans l'ordre (étapes suivantes de l'épique)"
+  SsaOptimizer class >> passes [ ^#() ]
+  SsaOptimizer class >> optimize: aSsaMethod [ ^self optimize: aSsaMethod passes: self passes ]
+  SsaOptimizer class >> optimize: aSsaMethod passes: anArray [
+    | out |
+    out := [self new setSsa: aSsaMethod; run: anArray] on: Error do: [:e | nil].
+    out isNil ifTrue: [Optimizer noteReason: #irOptRefused. ^aSsaMethod].
+    ^out
+  ]
+  setSsa: aSsaMethod [ builder := SsaBuilder new loadFrom: aSsaMethod. deps := aSsaMethod dependencies ]
+  builder [ ^builder ]
+  run: anArray [
+    | out |
+    anArray do: [:sel | self perform: sel].
+    out := builder code.
+    out setDependencies: deps.
+    out verify.
+    ^out
   ]
 ]
 

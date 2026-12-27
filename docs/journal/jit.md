@@ -2560,3 +2560,25 @@ jitcost : 64,4 millions d'instructions de traduction (58,5 avant), 158 237 instr
 - **Cause** : la fenêtre d'interruption ouverte en début de bloc hors des boucles supposait la pile en mémoire. Or un début de bloc est aussi la reprise qui suit un envoi, où des valeurs restent gardées en registre (`KeepAt`). Une interruption qui changeait de processus ou collectait les perdait.
 - **Correctif** : après la fenêtre, les valeurs gardées sont relues de leurs cases (`slReloadKept:`, comme à l'entrée depuis l'interpréteur). Une première version supprimait ces fenêtres ; elle a été abandonnée.
 - **Test ajusté** : `stl/88-imageresume` frôlait le maximum du tas de 64 Mo du harnais, avec l'éditeur d'image encore vivant pendant que le vérificateur relisait l'image. Le moindre changement du code produit le faisait tomber en tas plein. L'éditeur est maintenant rendu avant la vérification.
+- **Correctif** : pas de fenêtre à une reprise qui garde des valeurs en registre. `95-profile-viewer` passe toujours, avec et sans `ST_JIT_EMIT=3 ST_JIT_THRESHOLD=1`.
+## Optimisation de l'IR SSA (épique #467)
+
+### Étape 0 : cadre des passes et mesures de départ (#458, 2026-12-27)
+Une IR vérifiée est rechargée dans un `SsaBuilder` (`loadFrom:`). Ses littéraux gardent leur identité, en particulier les associations de validité. Chaque passe de `SsaOptimizer` transforme les blocs. Le constructeur réécrit ensuite l'IR (paramètres triviaux retirés, renumérotation), et le juge la revérifie. Une passe qui échoue, ou une IR refusée par le juge, rend l'IR d'entrée (raison `#irOptRefused`).
+
+Le point d'insertion est `Optimizer class >> lowered:dependencies:`, entre la vérification et l'abaissement. Les passes se coupent par `Optimizer optimizesIr: false`. Test : `optimizerssa testIrOptimizerRoundTripIsIdentity`. Sans passe, l'aller-retour rend les mêmes octets, les mêmes littéraux (identité) et les mêmes états.
+
+Ce que montre l'IR d'une boucle optimisée (`s := s + (p dot: p) + p x`, `dot:` inliné) :
+- l'arithmétique reste un `send` avec chemin rapide (pas de `guardint`/`iadd`) ;
+- `field 1 0` et `field 1 1` sont lus deux fois ;
+- la validité de la version (`loadglobal`, `tobool`) est testée à chaque tour ;
+- beaucoup de blocs ne contiennent qu'un saut.
+
+Mesures de départ, en instructions de la VM. Troisième passage du minibench (/tmp/claude-1000/s/849291599284/scratchpad/m/mbi.st), pour que le travail de l'optimiseur ne soit pas compté :
+
+| | JIT seul | JIT + optimiseur |
+|---|---|---|
+| fib 27 | 484 M | 503 M |
+| boucle 3M | 402 M | 402 M |
+| inject ×300 | 547 M | 286 M |
+| points 300k | 1 596 M | 735 M |

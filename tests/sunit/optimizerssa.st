@@ -576,6 +576,20 @@ TestCase subclass: OptimizerSsaTest [
           ensure: [Optimizer mirror linkOptimized: nil for: ssa method dependencies: #()]]]
       ensure: [Lisp swapGlobal: 'stjit-emit' with: old]
   ]
+  "épique #467, étape 0 : sans passe, une IR rechargée puis réécrite (SsaOptimizer) a les mêmes octets,
+   les mêmes littéraux (identité) et les mêmes états"
+  testIrOptimizerRoundTripIsIdentity [
+    <timeout: 120000>
+    | b p |
+    b := SsaOptBench new. p := self pt: 3 y: 4.
+    {{#loop:n:. [b loop: p n: 5]}. {#bumps:n:. [b bumps: (self pt: 0 y: 0) n: 3]}. {#doubling:n:. [b doubling: p n: 3]}} do: [:e | | ssa out |
+      ssa := self irOf: (e at: 1) warm: (e at: 2).
+      out := SsaOptimizer optimize: ssa passes: #().
+      (self expect: out code) to equal: ssa code.
+      (self expect: out literals size) to equal: ssa literals size.
+      (self expect: ((1 to: ssa literals size) allSatisfy: [:k | (out literals at: k) == (ssa literals at: k)])) to beTrue.
+      (self expect: out deopts size) to equal: ssa deopts size]
+  ]
   "épique #455, étape 6 : une collecte qui déplace les objets pendant un envoi (allocation de la
    boucle) ne fait plus sortir la traduction ; contexte, receveur et valeurs vivantes sont relus de
    leurs cases, même résultat que l'interpréteur"
