@@ -1084,10 +1084,14 @@ Object subclass: SsaValueSet [
              pile à la reprise d'un envoi, -1 pour l'entrée d'un bloc) ;
    fasts     par instruction, le chemin rapide d'un envoi à un argument : 1 + 2 - 3 * 4 < 5 <= 6 > 7 >=
              8 = 9 ~= (0 : aucun) ;
-   params    par bloc, ses paramètres qu'un saut pose (-1 : paramètre confondu avec une autre valeur)"
+   params    par bloc, ses paramètres qu'un saut pose (-1 : paramètre confondu avec une autre valeur) ;
+   fuses     par instruction (épique #467, étape 3) : 1 pour une comparaison entière ou un tobool dont la
+             valeur ne sert qu'au branch qui la suit (le runtime saute directement, sans booléen),
+             2 pour ce branch (rien à émettre), 3 pour un envoi de comparaison à chemin rapide dont la
+             valeur ne sert qu'au tobool fusionné qui le suit (le chemin rapide saute directement), 0 sinon"
 Object subclass: SsaPlacement [
   | frame slots reps labels liveIn starts tops resumes lives literals exprs segs emits rsegs opens closes entries
-    fasts params |
+    fasts params fuses |
   setFrame: n slots: s reps: r labels: l liveIn: li starts: st tops: t resumes: rs lives: lv literals: lt [
     frame := n. slots := s. reps := r. labels := l. liveIn := li. starts := st. tops := t. resumes := rs.
     lives := lv. literals := lt
@@ -1097,6 +1101,8 @@ Object subclass: SsaPlacement [
   ]
   fasts [ ^fasts ]
   params [ ^params ]
+  fuses [ ^fuses ]
+  fuses: anArray [ fuses := anArray ]
   exprs [ ^exprs ]
   segs [ ^segs ]
   emits [ ^emits ]
@@ -1194,7 +1200,39 @@ Object subclass: SsaPlan [
       fasts: (self instrsCollect: [:i | ((i op = 5) and: [(i args at: 2) = 1])
         ifTrue: [#(#+ #- #* #< #<= #> #>= #= #~=) indexOf: (ssa literals at: (i args at: 1) + 1)]
         ifFalse: [0]])
-      params: (blocks collect: [:b | (b params collect: [:p | (self rep: p) = p ifTrue: [p] ifFalse: [-1]]) asArray]) asArray
+      params: (blocks collect: [:b | (b params collect: [:p | (self rep: p) = p ifTrue: [p] ifFalse: [-1]]) asArray]) asArray.
+    pl fuses: self fuses
+  ]
+  "comparaisons et tobool suivis du branch qui est le seul usage de leur valeur (opérandes et états de
+   désoptimisation comptés)"
+  fuses [
+    | uses r |
+    uses := Dictionary new.
+    blocks do: [:b | b instrs do: [:i | | k |
+      (SsaInstr valueOperands: i op size: i args size) do: [:j | | v |
+        v := i args at: j. uses at: v put: (uses at: v ifAbsent: [0]) + 1].
+      k := SsaInstr deoptOperand: i op size: i args size.
+      k > 0 ifTrue: [SsaRef mapState: (ssa deopts at: (i args at: k) + 1) with: [:v | uses at: v put: (uses at: v ifAbsent: [0]) + 1. v]]]].
+    r := OrderedCollection new.
+    blocks do: [:b | | is fused |
+      is := b instrs.
+      fused := [:k | | i nx |
+        i := is at: k.
+        k < is size and: [
+          nx := is at: k + 1.
+          (#(16 17 18 21) includes: i op) and: [nx op = 31 and: [(nx args at: 1) = i value and: [(uses at: i value ifAbsent: [0]) = 1]]]]].
+      is doWithIndex: [:i :k | | f nx own |
+        f := 0.
+        (fused value: k) ifTrue: [f := 1].
+        (k > 1 and: [i op = 31 and: [r last = 1]]) ifTrue: [f := 2].
+        ((i op = 5 and: [(i args at: 2) = 1 and: [k < is size and: [(#(#< #<= #> #>= #= #~=) includes: (ssa literals at: (i args at: 1) + 1))]]])
+          and: [(nx := is at: k + 1) op = 21 and: [(nx args at: 1) = i value and: [fused value: k + 1]]]) ifTrue: [
+            "(usages de la valeur par le tobool : son opérande et son état de désoptimisation)"
+            own := 1.
+            SsaRef mapState: (ssa deopts at: (nx args at: 2) + 1) with: [:v | v = i value ifTrue: [own := own + 1]. v].
+            (uses at: i value ifAbsent: [0]) = own ifTrue: [f := 3]].
+        r add: f]].
+    ^r asArray
   ]
   instrsCollect: aBlock [ | r | r := OrderedCollection new. blocks do: [:b | b instrs do: [:i | r add: (aBlock value: i)]]. ^r asArray ]
   "valeurs à relire dans leurs cases à une entrée"

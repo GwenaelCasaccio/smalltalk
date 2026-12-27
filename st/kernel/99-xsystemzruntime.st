@@ -9711,6 +9711,7 @@ Object subclass: SysRuntime [
   SRN := 0.
   KeepAt := 0.
   ELab := 0.
+  FuseDone := 0.
   RA := 0.
   RB := 0.
   RR := 0.
@@ -11356,9 +11357,9 @@ Object subclass: SysRuntime [
     code := self oopAt: sm i: 1. pl := self oopAt: sm i: 8.
     ((self isPtr: code) and: [(self oopFmt: code) = 1]) ifFalse: [^0].
     (Lisp call: ''ptr-array?'' with: (self oopAt: sm i: 2)) ifFalse: [^0].
-    ((self isPtr: pl) and: [((self oopFmt: pl) = 0) and: [(self oopSize: pl) = 19]]) ifFalse: [^0].
+    ((self isPtr: pl) and: [((self oopFmt: pl) = 0) and: [(self oopSize: pl) = 20]]) ifFalse: [^0].
     k := 1.
-    [k < 19] whileTrue: [(Lisp call: ''ptr-array?'' with: (self oopAt: pl i: k)) ifFalse: [^0]. k := k + 1].
+    [k < 20] whileTrue: [(Lisp call: ''ptr-array?'' with: (self oopAt: pl i: k)) ifFalse: [^0]. k := k + 1].
     (self isInt: (self oopAt: pl i: 0)) ifFalse: [^0].
     frame := self intVal: (self oopAt: pl i: 0).
     nargs := self methNargs: opt.
@@ -11388,6 +11389,7 @@ Object subclass: SysRuntime [
     (self isSsaInts: (self oopAt: pl i: 15) n: nb lo: 0 hi: 64) ifFalse: [^0].
     (self isSsaInts: (self oopAt: pl i: 17) n: ni lo: 0 hi: 10) ifFalse: [^0].
     (self isSsaArrays: (self oopAt: pl i: 18) n: nb lo: -1 hi: nv) ifFalse: [^0].
+    (self isSsaInts: (self oopAt: pl i: 19) n: ni lo: 0 hi: 4) ifFalse: [^0].
     "expressions : un littéral utilisable"
     k := 0.
     [k < nv] whileTrue: [
@@ -11578,7 +11580,7 @@ Object subclass: SysRuntime [
     | e |
     e := self ssaInt: (self ssaPl: sm k: 10) k: (self ssaRep: sm v: v).
     e >= 0 ifTrue: [^self isSsaTempLit: sm l: e].
-    ^e < -2
+    ^e < -2 and: [(self vreg: (self ssaRep: sm v: v)) < 0]
   ]
   "opérande du littéral l de l''IR"
   SysRtJit class >> ssaLit: sm l: l [
@@ -11599,7 +11601,7 @@ Object subclass: SysRuntime [
     e := self ssaInt: (self ssaPl: sm k: 10) k: r.
     e >= 0 ifTrue: [^self ssaLit: sm l: e].
     e = -2 ifTrue: [^self lr: RS].
-    e < -2 ifTrue: [^self lload: (self lr: RC) off: (self ssaOff: -3 - e) d: -1].
+    (e < -2 and: [(self vreg: r) < 0]) ifTrue: [^self lload: (self lr: RC) off: (self ssaOff: -3 - e) d: -1].
     ^self lr: (self vreg: r)
   ]
   "opérandes des valeurs x puis y, dans OA et OB"
@@ -11651,6 +11653,18 @@ Object subclass: SysRuntime [
       v := self ssaInt: live k: k.
       r := self ssaInt: (self ssaPl: sm k: 1) k: v.
       r >= 0 ifTrue: [self lload: (self lr: RC) off: (self ssaOff: r) d: (self vreg: v)].
+      k := k + 1].
+    ^self ssaLoadArgs: sm
+  ]
+  "arguments gardés dans leurs registres (épique #467, étape 3) : relus du contexte au prologue et
+   après un point sûr où une collecte a déplacé des objets (un argument n''est jamais écrit)"
+  SysRtJit class >> ssaLoadArgs: sm [
+    <arg: #sm type: ''Oop''>
+    | k e |
+    k := 0.
+    [k < VN] whileTrue: [
+      e := self ssaInt: (self ssaPl: sm k: 10) k: k.
+      (e < -2 and: [(Memory at: VReg + (8 * k)) >= 0]) ifTrue: [self lload: (self lr: RC) off: (self ssaOff: -3 - e) d: (Memory at: VReg + (8 * k))].
       k := k + 1].
     ^0
   ]
@@ -11706,9 +11720,40 @@ Object subclass: SysRuntime [
     ^self lbool: c d: d
   ]
   "envoi (op 5, ou 40 à super) en p, instruction o, résultat r ; rend le nombre de sites"
+  "chemin rapide f (1 + 2 - 3 *) dans le registre d, ou saut à l au dépassement (épique #467, étape 3 :
+   sans valeur d''échec à retester)"
+  SysRtJit class >> ssaFast: sm f: f x: x y: y d: d else: l [
+    <arg: #sm type: ''Oop''>
+    | a b |
+    f = 1 ifTrue: [
+      b := self lbin: 17 a: (self ssaV: sm v: y) b: (self li: 1) d: -1.
+      self le: 35 d: d a: b b: (self ssaV: sm v: x) c: (self ll: l).
+      ^self lr: d].
+    f = 2 ifTrue: [
+      a := self lpre: (self ssaV: sm v: x).
+      b := self lbin: 17 a: (self ssaV: sm v: y) b: (self li: 1) d: -1.
+      self le: 36 d: d a: a b: b c: (self ll: l).
+      ^self lr: d].
+    a := self lbin: 25 a: (self ssaV: sm v: x) b: (self li: 1) d: -1.
+    b := self lbin: 17 a: (self ssaV: sm v: y) b: (self li: 1) d: -1.
+    self le: 37 d: RMul a: a b: b c: (self ll: l).
+    ^self lbin: 22 a: (self lr: RMul) b: (self li: 1) d: d
+  ]
+  "cibles du branch qui suit l''instruction en p (fusion, étape 3 de #467) : étiquettes vraie et fausse
+   dans T1, T2 ; false si l''instruction suivante n''est pas un branch sur la valeur r"
+  SysRtJit class >> ssaFusedBranch: sm p: p r: r [
+    <arg: #sm type: ''Oop''>
+    | q |
+    q := p + (self ssaLen: sm p: p).
+    q + 7 > (self oopSize: (self oopAt: sm i: 1)) ifTrue: [^false].
+    ((self ssaU8: sm p: q) = 31 and: [(self ssaU16: sm p: q + 1) = r]) ifFalse: [^false].
+    A1 := self blab: (self ssaInt: (self ssaPl: sm k: 11) k: (self ssaU16: sm p: q + 3)).
+    A2 := self blab: (self ssaInt: (self ssaPl: sm k: 11) k: (self ssaU16: sm p: q + 5)).
+    ^true
+  ]
   SysRtJit class >> ssaSend: sm p: p o: o r: r sites: sites [
     <arg: #sm type: ''Oop''>
-    | op argc f k rr fr n t z end skip lr1 lc a1 a2 a3 a4 a5 cache |
+    | op argc f k rr fr n t z end skip lr1 lc a1 a2 a3 a4 a5 cache q tl fl |
     op := self ssaU8: sm p: p.
     argc := self ssaU8: sm p: p + 3.
     f := self ssaInt: (self ssaPl: sm k: 17) k: o.
@@ -11720,15 +11765,23 @@ Object subclass: SysRuntime [
       t := self lbin: 21 a: OA b: OB d: -1.
       t := self lbin: 21 a: t b: (self li: 1) d: -1.
       z := self llab.
-      end := self llab.
-      self le: 11 d: -1 a: t b: (self ll: z).
-      self ssaFast: sm f: f x: (self ssaU16: sm p: p + 4) y: (self ssaU16: sm p: p + 6) d: rr.
-      self ljump: end.
-      self lplace: z.
-      self le: 1 d: rr a: (self li: 0).
-      self lplace: end.
       skip := self llab.
-      self le: 10 d: -1 a: (self lr: rr) b: (self ll: skip)].
+      self le: 11 d: -1 a: t b: (self ll: z).
+      "(comparaison suivie d''un tobool fusionné : le chemin rapide saute à la cible du branch)"
+      q := p + (self ssaLen: sm p: p).
+      (f >= 4 and: [(self ssaInt: (self ssaPl: sm k: 19) k: o) = 3 and: [(q + 5 <= (self oopSize: (self oopAt: sm i: 1))) and: [
+          (self ssaU8: sm p: q) = 21 and: [(self ssaU16: sm p: q + 1) = r and: [(self ssaInt: (self ssaPl: sm k: 19) k: o + 1) = 1 and: [
+          self ssaFusedBranch: sm p: q r: r + 1]]]]]])
+        ifTrue: [
+          tl := A1. fl := A2.
+          self le: 10 d: -1 a: (self lbin: (f = 4 ifTrue: [31] ifFalse: [f = 5 ifTrue: [32] ifFalse: [f = 6 ifTrue: [29] ifFalse: [f = 7 ifTrue: [30] ifFalse: [f = 8 ifTrue: [27] ifFalse: [28]]]]]) a: OA b: OB d: -1) b: (self ll: tl).
+          self ljump: fl]
+        ifFalse: [
+          f <= 3
+            ifTrue: [self ssaFast: sm f: f x: (self ssaU16: sm p: p + 4) y: (self ssaU16: sm p: p + 6) d: rr else: z]
+            ifFalse: [self ssaFast: sm f: f x: (self ssaU16: sm p: p + 4) y: (self ssaU16: sm p: p + 6) d: rr].
+          self ljump: skip].
+      self lplace: z].
     self ssaFlush: sm live: (self oopAt: (self ssaPl: sm k: 8) i: o).
     k := 0.
     [k <= argc] whileTrue: [
@@ -11803,12 +11856,37 @@ Object subclass: SysRuntime [
     | op k n ps t fr d c els els2 end ok lr1 |
     op := self ssaU8: sm p: p.
     fr := self ssaFrame: sm.
+    "(branch absorbé par la comparaison ou le tobool qui le précède)"
+    (op = 31 and: [FuseDone = 1]) ifTrue: [FuseDone := 0. ^sites].
+    FuseDone := 0.
     (op <= 4 or: [(op = 9) or: [(op = 10) or: [op = 22]]]) ifTrue: [^sites].
+    ((op = 16 or: [(op = 17) or: [op = 18]]) and: [(self ssaInt: (self ssaPl: sm k: 19) k: o) = 1 and: [self ssaFusedBranch: sm p: p r: r]]) ifTrue: [
+      t := A1. els := A2.
+      self ssaTwo: sm x: (self ssaU16: sm p: p + 1) y: (self ssaU16: sm p: p + 3).
+      self le: 10 d: -1 a: (self lbin: (op = 16 ifTrue: [31] ifFalse: [op = 17 ifTrue: [32] ifFalse: [27]]) a: OA b: OB d: -1) b: (self ll: t).
+      self ljump: els.
+      FuseDone := 1.
+      ^sites].
+    (op = 21 and: [(self ssaInt: (self ssaPl: sm k: 19) k: o) = 1 and: [self ssaFusedBranch: sm p: p r: r]]) ifTrue: [
+      t := A1. els := A2.
+      self le: 10 d: -1 a: (self lbin: 27 a: (self ssaV: sm v: (self ssaU16: sm p: p + 1)) b: (self lg: (Lisp addressOf: ''st-true'')) d: -1) b: (self ll: t).
+      self le: 10 d: -1 a: (self lbin: 27 a: (self ssaV: sm v: (self ssaU16: sm p: p + 1)) b: (self lg: (Lisp addressOf: ''st-false'')) d: -1) b: (self ll: els).
+      self ssaExit: sm o: o.
+      FuseDone := 1.
+      ^sites].
     (op = 5 or: [op = 40]) ifTrue: [^self ssaSend: sm p: p o: o r: r sites: sites].
     (op >= 13 and: [op <= 18]) ifTrue: [
       d := self vreg: (self ssaRep: sm v: r).
-      self ssaFast: sm f: (op <= 17 ifTrue: [op - 12] ifFalse: [8]) x: (self ssaU16: sm p: p + 1) y: (self ssaU16: sm p: p + 3) d: d.
-      op <= 15 ifTrue: [self ssaExit: sm o: o br: 10 on: (self lr: d)].
+      op <= 15
+        ifTrue: [
+          els := self llab.
+          end := self llab.
+          self ssaFast: sm f: op - 12 x: (self ssaU16: sm p: p + 1) y: (self ssaU16: sm p: p + 3) d: d else: els.
+          self ljump: end.
+          self lplace: els.
+          self ssaExit: sm o: o.
+          self lplace: end]
+        ifFalse: [self ssaFast: sm f: (op <= 17 ifTrue: [op - 12] ifFalse: [8]) x: (self ssaU16: sm p: p + 1) y: (self ssaU16: sm p: p + 3) d: d].
       ^sites].
     op = 20 ifTrue: [
       d := self vreg: (self ssaRep: sm v: r).
@@ -11921,7 +11999,7 @@ Object subclass: SysRuntime [
     VReg := SysRtBase ralloc: 8 * (nv + 1).
     k := 0.
     [k < nv] whileTrue: [
-      Memory at: VReg + (8 * k) put: (((self ssaRep: sm v: k) = k and: [(self ssaInt: (self oopAt: pl i: 10) k: k) = -1]) ifTrue: [self lloc] ifFalse: [-1]).
+      Memory at: VReg + (8 * k) put: (((self ssaRep: sm v: k) = k and: [(self ssaInt: (self oopAt: pl i: 10) k: k) = -1 or: [(self ssaInt: (self oopAt: pl i: 10) k: k) < -2]]) ifTrue: [self lloc] ifFalse: [-1]).
       k := k + 1].
     RU := self lloc.
     RK := self lloc.
@@ -11952,7 +12030,8 @@ Object subclass: SysRuntime [
     c := self lcall: (Lisp addressOf: ''stjit-zone'') n: 1 d: self lreg.
     self lbin: 16 a: (self lr: c) b: (self lg: (Lisp addressOf: ''stjit-arena'')) d: RIb.
     k := 0.
-    [k < nv] whileTrue: [(Memory at: VReg + (8 * k)) >= 0 ifTrue: [self le: 1 d: (Memory at: VReg + (8 * k)) a: (self li: 0)]. k := k + 1].
+    [k < nv] whileTrue: [((Memory at: VReg + (8 * k)) >= 0 and: [(self ssaInt: (self oopAt: pl i: 10) k: k) = -1]) ifTrue: [self le: 1 d: (Memory at: VReg + (8 * k)) a: (self li: 0)]. k := k + 1].
+    self ssaLoadArgs: sm.
     "(entrées : pc de reprise, valeurs relues de leurs cases, puis le bloc ; aucune : rendre 0)"
     k := 0.
     [k < (self oopSize: (self oopAt: pl i: 16))] whileTrue: [

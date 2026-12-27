@@ -68,6 +68,8 @@ Object subclass: SsaOptBench [
   bumps: p n: n [ 1 to: n do: [:i | p bump]. ^p x ]
   hooked: p n: n [ | s | s := 0. 1 to: n do: [:i | hook value: i. s := s + p x]. ^s ]
   doubling: p n: n [ | i | i := 1. 1 to: n do: [:k | i := i + i. p x]. ^i ]
+  "argument lu après des allocations qui collectent (registre relu), comparaison suivie d'un saut"
+  argsAfterGc: p n: n [ | s | s := 0. 1 to: n do: [:i | Array new: 3000. s := s + p x. i < 0 ifTrue: [s := 0]]. ^s ]
 ]
 
 TestCase subclass: OptimizerSsaTest [
@@ -577,6 +579,25 @@ TestCase subclass: OptimizerSsaTest [
         [(self expect: (j isInteger and: [j < -1])) to beTrue.
          (self expect: (e at: 3) value) to equal: expected]
           ensure: [Optimizer mirror linkOptimized: nil for: ssa method dependencies: #()]]]
+      ensure: [Lisp swapGlobal: 'stjit-emit' with: old]
+  ]
+  "épique #467, étape 3 : comparaisons et tobool fusionnés avec leur branch, arguments gardés en
+   registres et relus après une collecte ; LIR vérifiée (voie 3)"
+  testIrLoweringFusesBranchesAndKeepsArgs [
+    <timeout: 120000>
+    | b old ssa low |
+    b := SsaOptBench new.
+    old := Lisp swapGlobal: 'stjit-emit' with: 3.
+    [ssa := self irOf: #argsAfterGc:n: warm: [b argsAfterGc: (self pt: 3 y: 4) n: 5].
+     ssa := SsaOptimizer optimize: ssa.
+     low := ssa lowered.
+     (self expect: (ssa placement fuses includes: 1)) to beTrue.
+     (self expect: (ssa placement fuses includes: 3)) to beTrue.
+     Optimizer mirror linkOptimized: low for: ssa method dependencies: #().
+     [(self expect: ((low instVarAt: 12) isInteger and: [(low instVarAt: 12) < -1])) to beTrue.
+      (self expect: (b argsAfterGc: (self pt: 3 y: 4) n: 300)) to equal: 900.
+      (self expect: (b argsAfterGc: (self pt: 3 y: 4) n: 0)) to equal: 0]
+       ensure: [Optimizer mirror linkOptimized: nil for: ssa method dependencies: #()]]
       ensure: [Lisp swapGlobal: 'stjit-emit' with: old]
   ]
   "five à la main : 2 + 3 < 10, branche, saut avec argument vers le retour ; tout se plie (épique

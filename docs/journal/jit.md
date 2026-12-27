@@ -2612,3 +2612,28 @@ Résultats :
 - sur 383 méthodes du noyau traduites (OrderedCollection, Dictionary, String, …, Optimizer), aucun refus ;
 - sur la boucle de l'étape 0, `p x` et `p y` ne sont plus lus qu'une fois avant les envois, et l'IR passe de 221 à 210 octets ;
 - les instructions du minibench ne bougent pas. Les lectures retirées coûtaient peu, et après un envoi le champ est relu, ce qui est conservateur : un envoi lent peut tout écrire. Le gain attendu vient de l'abaissement (étape 3).
+
+### Étape 3 : abaissement plus sobre (#461, 2026-12-27)
+Ces changements portent sur la traduction directe de l'IR en LIR (`SysRtJit ssaTranslate:opt:`). C'est elle qui sert aux versions abaissées.
+- **Chemins rapides sans valeur d'échec.** `ssaFast:f:x:y:d:else:` saute au chemin lent quand l'addition, la soustraction ou la multiplication déborde. Avant, elle rendait 0, retesté ensuite. Effet : sur un envoi arithmétique, l'échec d'étiquette et le débordement vont droit à l'envoi ; sur `iadd`/`isub`/`imul`, droit à la sortie.
+- **Comparaisons et tobool fusionnés avec leur branch.** Le placement a un champ de plus, `fuses` (20 champs, vérifiés par `ssa-ok?`). Les valeurs possibles :
+  - 1 : comparaison entière ou `tobool` dont la valeur ne sert qu'au `branch` qui la suit. Une comparaison saute alors directement, sans booléen. Un `tobool` donne `true` → vrai, `false` → faux, sinon la sortie, au lieu de tester deux fois `true` ;
+  - 2 : le `branch` absorbé, qui n'est sauté que si la fusion a eu lieu (`FuseDone`) ;
+  - 3 : envoi de comparaison à chemin rapide dont la valeur ne sert qu'au `tobool` fusionné qui le suit. Sur deux SmallInteger, il saute à la cible du `branch`, ce qui couvre la condition des boucles `to:do:`.
+
+  Les usages sont comptés sur les opérandes et les états de désoptimisation (`SsaPlan>>fuses`). Le runtime revérifie que l'instruction suivante est bien un `branch` sur la valeur.
+- **Arguments en registres.** Un argument n'est jamais écrit. Il est chargé dans un registre au prologue et relu après un point sûr où une collecte a déplacé des objets (`ssaLoadArgs:`). Avant, chaque usage le relisait dans le contexte.
+
+Mesures. Le minibench ne convient plus pour comparer deux binaires : le rythme décide de ce que l'optimiseur fait et quand. Une variation de quelques instructions du noyau changeait inject de 280 M à 114 M. Nouveau banc contrôlé, `bench/realtime/irlowering.st` : l'optimiseur automatique est coupé (`opt-threshold` à 0, le profil des envois reste collecté), la version est construite, passée par `SsaOptimizer` ou non, liée explicitement, puis mesurée en instructions. Résultats, de l'étape 2 à l'étape 3 :
+
+| | étape 2 | étape 3 | sans passes de l'IR (étape 3) |
+|---|---|---|---|
+| `sum:n:` (boucle, `dot:` inliné), 300 000 tours | 68,1 M | 46,5 M (−32 %) | 49,5 M |
+| `pts:` (allocations), 200 000 tours | 789,7 M | 782,7 M (−0,9 %) | 783,0 M |
+| `inj:` (`inject:into:`), ×300 | 274,5 M | 264,3 M (−3,7 %) | 264,3 M |
+
+Tests :
+- `optimizerssa testIrLoweringFusesBranchesAndKeepsArgs` : fusions 1 et 3 présentes, argument relu après des collectes, LIR vérifiée en voie 3 ;
+- suite `optimizerssa` (dont `testIrTranslationsAreVerifiedLir`), `deoptimization`, `stl/85` sous `ST_OPT_THRESHOLD=1 ST_JIT_THRESHOLD=1`.
+
+Reste à voir : `fib` n'a pas de version optimisée, et il est 4 % plus lent avec l'optimiseur qu'avec le JIT seul. Le coût vient d'ailleurs (profil des envois). Le prologue remet encore à 0 chaque registre de valeur.
