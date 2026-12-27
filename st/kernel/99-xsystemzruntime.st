@@ -9740,6 +9740,7 @@ Object subclass: SysRuntime [
   RK := 0.
   RMul := 0.
   Scr := 0.
+  ValSkip := 0.
   PSrc := 0.
   PDst := 0.
   LFix := 0.
@@ -11391,7 +11392,7 @@ Object subclass: SysRuntime [
     (self isSsaInts: (self oopAt: pl i: 15) n: nb lo: 0 hi: 64) ifFalse: [^0].
     (self isSsaInts: (self oopAt: pl i: 17) n: ni lo: 0 hi: 10) ifFalse: [^0].
     (self isSsaArrays: (self oopAt: pl i: 18) n: nb lo: -1 hi: nv) ifFalse: [^0].
-    (self isSsaInts: (self oopAt: pl i: 19) n: ni lo: 0 hi: 4) ifFalse: [^0].
+    (self isSsaInts: (self oopAt: pl i: 19) n: ni lo: 0 hi: 5) ifFalse: [^0].
     "expressions : un littéral utilisable"
     k := 0.
     [k < nv] whileTrue: [
@@ -11964,11 +11965,30 @@ Object subclass: SysRuntime [
   ]
   SysRtJit class >> ssaInstr: sm p: p o: o r: r sites: sites [
     <arg: #sm type: ''Oop''>
-    | op k n ps t fr d c els els2 end ok lr1 |
+    | op k n ps t fr d c els els2 end ok lr1 q |
     op := self ssaU8: sm p: p.
     fr := self ssaFrame: sm.
     "(branch absorbé par la comparaison ou le tobool qui le précède)"
     (op = 31 and: [FuseDone = 1]) ifTrue: [FuseDone := 0. ^sites].
+    "(4 : contrôle de validité d''une version sans envoi, laissé aux bytecodes et omis ici : global, son
+     tobool, sa branch, à la suite, revérifiés ; la branch saute à sa cible vraie. Une forme qui ne
+     convient pas est émise normalement ; une valeur omise et lue quand même : le vérificateur de la LIR
+     refuse la traduction)"
+    (self ssaInt: (self ssaPl: sm k: 19) k: o) = 4
+      ifTrue: [
+        (op = 28 and: [ValSkip = 0]) ifTrue: [
+          q := p + (self ssaLen: sm p: p).
+          (q + 5 <= (self oopSize: (self oopAt: sm i: 1)) and: [(self ssaU8: sm p: q) = 21 and: [(self ssaU16: sm p: q + 1) = r]]) ifTrue: [
+            ValSkip := 1.
+            ^sites]].
+        (op = 21 and: [ValSkip = 1]) ifTrue: [
+          ValSkip := 0.
+          (self ssaFusedBranch: sm p: p r: r) ifTrue: [ValSkip := 2. ^sites]].
+        (op = 31 and: [ValSkip = 2]) ifTrue: [
+          ValSkip := 0.
+          self ljump: A1.
+          ^sites]]
+      ifFalse: [ValSkip := 0].
     FuseDone := 0.
     (op <= 4 or: [(op = 9) or: [(op = 10) or: [op = 22]]]) ifTrue: [^sites].
     ((op = 16 or: [(op = 17) or: [op = 18]]) and: [(self ssaInt: (self ssaPl: sm k: 19) k: o) = 1 and: [self ssaFusedBranch: sm p: p r: r]]) ifTrue: [
@@ -12132,6 +12152,7 @@ Object subclass: SysRuntime [
     [k < (self oopSize: (self oopAt: pl i: 18))] whileTrue: [(self oopSize: (self oopAt: (self oopAt: pl i: 18) i: k)) > m ifTrue: [m := self oopSize: (self oopAt: (self oopAt: pl i: 18) i: k)]. k := k + 1].
     Scr := SysRtBase ralloc: 8 * (m + 1).
     PSrc := SysRtBase ralloc: 8 * (m + 1).
+    ValSkip := 0.
     PDst := SysRtBase ralloc: 8 * (m + 1).
     k := 0.
     [k < m] whileTrue: [Memory at: Scr + (8 * k) put: self lloc. k := k + 1].

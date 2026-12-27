@@ -2711,3 +2711,13 @@ Reste à voir : `fib` n'a pas de version optimisée, et il est 4 % plus lent ave
   - Un cycle est rompu par le registre `Scr[0]`, qui garde l'ancienne valeur d'une destination.
 - **Mesures** (banc contrôlé) : sum:n: 34,8 → 31,8 millions d'instructions, pts: 780,7 → 779,3, inj: 263,7 → 260,7.
 - **Test** : `testIrLoweringSwapsJumpArguments` (deux paramètres échangés à chaque tour : `r24 ← a`, `a ← b`, `b ← r24` ; version abaissée et IR interprétée identiques à l'originale). Suites optimizerssa, deoptimization et lir, `stl/85` sous `ST_OPT_THRESHOLD=1 ST_JIT_THRESHOLD=1`.
+
+**Optimisation de l'IR : contrôle de validité laissé aux bytecodes dans une version sans envoi (2026-12-27, épique #467).**
+- **Constat** : chaque tour d'une boucle abaissée relisait l'association de validité dans les littéraux, puis la comparait à `true` et à `false`. Cela faisait sept instructions de la LIR par tour de `sum:n:`.
+- **Changement** :
+  - Dans une version sans aucun envoi (ni op 5, ni op 40), `SsaPlan>>fuseValidityIn:uses:` marque 4 la lecture de la validité, son `tobool` et son `branch`, quand leurs valeurs ne servent qu'à eux.
+  - Le runtime revérifie la forme (global, `tobool` sur sa valeur, `branch` sur celle du `tobool`) et n'émet rien. La `branch` devient un saut vers sa cible vraie. Une forme qui ne convient pas est émise normalement, et une valeur omise mais lue quand même fait refuser la traduction par le vérificateur de la LIR.
+- **Pourquoi c'est sûr** : la validité ne change que dans un autre processus, donc pendant un point d'interruption. Quand le contexte change, le code natif rend alors la main à l'interpréteur. Une version déliée a son `jitState` mis à `optDeadJit` (`optUnlinkAt:`) : l'interpréteur exécute ses bytecodes, qui ont gardé le contrôle, et désoptimise.
+- **Mesures** (banc contrôlé) : sum:n: 31,8 → 28,2 millions d'instructions, pts: 779,3 → 777,5, inj: inchangé.
+- **Test** : `testIrValidityAfterReshapeInLoop`. Un processus plus prioritaire change la forme de la classe pendant une boucle de 400 000 tours. Le test vérifie que le changement survient pendant la boucle, que la version est déliée et que le résultat est exact.
+- **Limite vue en chemin** : inliner un accesseur envoyé à `self` (`s := s + self v`) donne une IR refusée par le juge (« champ 0 sans garde de classe qui le domine »). Le receveur n'a pas de garde de classe dans la version.

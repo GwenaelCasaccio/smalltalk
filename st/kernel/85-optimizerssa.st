@@ -1137,7 +1137,9 @@ Object subclass: SsaValueSet [
    fuses     par instruction (épique #467, étape 3) : 1 pour une comparaison entière ou un tobool dont la
              valeur ne sert qu'au branch qui la suit (le runtime saute directement, sans booléen),
              2 pour ce branch (rien à émettre), 3 pour un envoi de comparaison à chemin rapide dont la
-             valeur ne sert qu'au tobool fusionné qui le suit (le chemin rapide saute directement), 0 sinon"
+             valeur ne sert qu'au tobool fusionné qui le suit (le chemin rapide saute directement), 4 pour
+             la lecture de validité, son tobool et son branch dans une version sans envoi (contrôle laissé
+             aux bytecodes, omis du code natif ; revérifié par le runtime), 0 sinon"
 Object subclass: SsaPlacement [
   | frame slots reps labels liveIn starts tops resumes lives literals exprs segs emits rsegs opens closes entries
     fasts params fuses |
@@ -1286,7 +1288,30 @@ Object subclass: SsaPlan [
             SsaRef mapState: (ssa deopts at: (nx args at: 2) + 1) with: [:v | v = i value ifTrue: [own := own + 1]. v].
             (uses at: i value ifAbsent: [0]) = own ifTrue: [f := 3]].
         r add: f]].
+    self fuseValidityIn: r uses: uses.
     ^r asArray
+  ]
+  "4 : lecture de la validité, son tobool et sa branch, dans une version sans aucun envoi, laissés au
+   code de l'IR (bytecodes) et retirés du code natif. La validité ne change que par un autre processus ;
+   au point d'interruption, le code natif rend la main à l'interpréteur dès que le contexte change, et
+   une version déliée a son code natif mort : l'interpréteur exécute alors ses bytecodes, qui ont gardé
+   le contrôle et désoptimisent"
+  fuseValidityIn: r uses: uses [
+    | pos |
+    (blocks anySatisfy: [:b | b instrs anySatisfy: [:i | i op = 5 or: [i op = 40]]]) ifTrue: [^self].
+    pos := 0.
+    blocks do: [:b | | is |
+      is := b instrs.
+      1 to: is size - 2 do: [:k | | g t br lit own |
+        g := is at: k. t := is at: k + 1. br := is at: k + 2.
+        (g op = 28 and: [t op = 21 and: [br op = 31 and: [(t args at: 1) = g value and: [(br args at: 1) = t value]]]]) ifTrue: [
+          lit := ssa literals at: (g args at: 1) + 1.
+          own := 1.
+          SsaRef mapState: (ssa deopts at: (t args at: 2) + 1) with: [:v | v = g value ifTrue: [own := own + 1]. v].
+          ((lit isKindOf: Association) and: [(lit key isKindOf: CompiledMethod) and: [lit value == true
+              and: [(uses at: g value ifAbsent: [0]) = own and: [(uses at: t value ifAbsent: [0]) = 1]]]]) ifTrue: [
+            r at: pos + k put: 4. r at: pos + k + 1 put: 4. r at: pos + k + 2 put: 4]]].
+      pos := pos + is size]
   ]
   instrsCollect: aBlock [ | r | r := OrderedCollection new. blocks do: [:b | b instrs do: [:i | r add: (aBlock value: i)]]. ^r asArray ]
   "valeurs à relire dans leurs cases à une entrée"
