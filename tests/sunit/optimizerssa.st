@@ -43,6 +43,13 @@ SsaWide subclass: SsaWideSub [
 
 "versions de l'optimiseur traduites en IR (étape 1) : profils des envois tenus pour les traductions"
 Eval [ Optimizer profileSends ]
+"boîte dont la forme change pendant une boucle optimisée (testIrValidityAfterReshapeInLoop)"
+Object subclass: SsaReshapeBox [
+  | v |
+  v [ ^v ]
+  v: x [ v := x ]
+  spin: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + p v]. ^s ]
+]
 Object subclass: SsaOptPoint [
   | x y |
   x [ ^x ] y [ ^y ]
@@ -724,6 +731,33 @@ TestCase subclass: OptimizerSsaTest [
     out := SsaOptimizer optimize: ssa.
     (self expect: (self both: out do: [b swaps: p n: 9])) to equal: expected.
     (self expect: (self both: out do: [b swaps: p n: 0])) to equal: 1003
+  ]
+  "version sans envoi : son contrôle de validité est laissé aux bytecodes (marque 4 du placement). Un
+   changement de forme fait par un autre processus pendant la boucle délie la version ; l'activation
+   reprend dans l'interpréteur (code natif mort), dont le contrôle désoptimise : résultat exact"
+  testIrValidityAfterReshapeInLoop [
+    <timeout: 120000>
+    | m box n ssa out done reshaped during r |
+    m := SsaReshapeBox >> #spin:n:.
+    box := SsaReshapeBox new v: 3; yourself.
+    n := 0.
+    [m sendProfile isNil and: [n < 30000]] whileTrue: [box spin: box n: 4. n := n + 1].
+    m sendProfile isNil ifTrue: [^self skip: 'JIT des méthodes coupé'].
+    5 timesRepeat: [box spin: box n: 4].
+    Optimizer mirror linkOptimized: nil for: m dependencies: #().
+    ssa := SsaTranslator translateVersionOf: m.
+    out := SsaOptimizer optimize: ssa.
+    done := Semaphore new.
+    reshaped := false.
+    [[(Delay forMilliseconds: 20) wait.
+      SsaReshapeBox instanceVariableNames: 'w v'.
+      reshaped := true] ensure: [done signal]] forkAt: Processor activePriority + 1.
+    out linkLowered.
+    (self expect: (out placement fuses includes: 4)) to beTrue.
+    [r := box spin: box n: 400000. during := reshaped] ensure: [out unlink. done wait. SsaReshapeBox instanceVariableNames: 'v'].
+    (self expect: during) to beTrue.
+    (self expect: m optimizedVersion) to beNil.
+    (self expect: r) to equal: 1200000
   ]
   "sortie des invariants (#462) : la garde d'entier de n, testée à chaque tour, posée une fois à
    l'entrée avec l'état d'entrée ; un n qui n'est pas un entier désoptimise dès l'entrée, même résultat"
