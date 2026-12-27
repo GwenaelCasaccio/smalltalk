@@ -2847,3 +2847,25 @@ La CI de la PR a signalé trois bancs en régression : `composite` +11 %, `gcpau
 - **Reprise par l'IR après `opt-countdown` activations de la version (environ 40 000)** : `Rows>>at:` (banc `composite`) y passait, ce qui est devenu possible depuis l'accesseur envoyé à self sans garde. Sa version de l'IR est plus rapide (1443 contre 1696 instructions par appel), mais le banc ne l'appelle que 100 000 fois, et l'équilibre est vers 600 000 appels.
   - Le runtime ne met plus une version dans la file qu'à 8 × `opt-countdown` activations (`optSample:j:`). Une version se reconnaît à sa carte de désoptimisation (`optIsVersion:`). Une méthode d'origine entre toujours à `opt-countdown`.
 - **Après** : `composite` 1808, `gcpause` 4509, `ocollection` 1435 (master : 1868, 4492, 1426). Une boucle chaude assez longue est toujours reprise par l'IR (`#relowered`).
+
+## Suite des optimisations du JIT adaptatif (épique #480)
+
+### Étape 1 : accès indexés en ligne dans l'IR (#473, 2026-12-27)
+- **Constat** : `a at: 5` coûtait environ 105 instructions par tour dans une version abaissée (boucle de 147 instructions, contre 42 sans l'accès), malgré le chemin en ligne des envois spéciaux. La LIR montre environ 45 opérations : classe, cache du site (classe, primitive, époque, entrée), format, bornes.
+- **Changement** : trois opérations de l'IR, 45 ISIZE, 46 IAT, 47 IATPUT (sélecteur, receveur, indice entier, valeur, état de l'envoi d'origine).
+  - **Passe `indexArrays`**, entre `promoteInts` et le premier `fold`. Les sites spéciaux n'ont pas de profil de classe : au lieu de parier, la passe coupe le bloc. `isclass Array` mène à l'accès, sinon à l'envoi d'origine. Un indice qui n'est pas déjà un entier est testé de même (`isclass SmallInteger`, garde d'arête admise par le juge pour un `unbox`). La suite du bloc reçoit le résultat en paramètre.
+  - **Seulement si le sélecteur atteint la primitive pour un `Array`** (22, 23, 24), directement ou par des renvois `^self autre args` (`SsaOptimizer class>>indexedPrimitiveOf:in:`, revérifié par le juge). La version dépend du sélecteur et du sélecteur de base.
+  - **En bytecodes, l'opération est l'envoi lui-même** : pas d'opcode nouveau, pas de changement du contrat. Le code natif lit ou écrit directement : pointeur, format pointeurs, gel et surveillance (écriture), bornes. Sinon il sort, et l'envoi est repris dans les bytecodes, donc avec la même erreur que l'originale. Une écriture passe par la barrière (`wb-at!`).
+  - **`isclass` et `guardclass` en ligne** dans le code natif : étiquette pour `SmallInteger` et `SmallFloat64`, sinon mot de classe d'un pointeur, au lieu d'un appel à `oop-class`.
+  - **`hoistInvariants`** : `isclass` est déplaçable. Les opérations pures montent aussi quand il n'y a pas de garde d'entier à remonter (la passe s'arrêtait). Un `unbox` ne monte que sur une valeur gardée à l'entrée : une garde d'arête ne domine pas le bloc d'entrée.
+- **Mesures** (instructions de la VM) :
+  - boucle `s := s + (a at: 5)` : 147 → 98 par tour ;
+  - `inj:` (banc `irlowering`) : 50,4 → 47,1 M ;
+  - `OrderedCollection>>do:` inliné : 184 → 173 par élément. `items` y est relu à chaque tour, car la boucle contient encore des envois (étape 2) ;
+  - `sum:n:`, `pts:`, fib inchangés.
+  - Il reste environ 16 opérations de LIR pour l'accès (format, deux bornes, adresse, lecture). La VM étant à pile, cela fait environ 50 instructions.
+- **Tests** : `optimizerssa testIrIndexedAccessesMatchOriginal`.
+  - `Array` lu, écrit, hors bornes (0, n + 1), indice flottant ou grand entier, `Array` gelé (les littéraux d'une méthode).
+  - Autres receveurs : `String`, `OrderedCollection`, `ByteArray`, tableau vide.
+  - Il échoue quand la lecture native est décalée d'un élément.
+  - 387 méthodes du noyau passées dans les passes sans erreur ; suites de l'optimiseur, `lir`, `deoptimization` ; `stl/85` et `optimizerssa` au seuil 1.

@@ -11322,12 +11322,13 @@ Object subclass: SysRuntime [
     (op = 7 or: [(op = 13) or: [(op = 14) or: [(op = 15) or: [op = 31]]]]) ifTrue: [^7].
     (op = 5 or: [op = 40]) ifTrue: [^8 + (2 * (self ssaU8: sm p: p + 3))].
     (op = 30) ifTrue: [^4 + (2 * (self ssaU8: sm p: p + 3))].
+    (op >= 45 and: [op <= 47]) ifTrue: [^7 + (2 * (op - 45))].
     ^0
   ]
   "l''instruction en p produit-elle une valeur ?"
   SysRtJit class >> isSsaValued: op [
     <lisp: ''ssa-valued?''>
-    ^(op <= 6 and: [op >= 1]) or: [((op >= 9) and: [op <= 11]) or: [((op >= 13) and: [op <= 18]) or: [(op = 20) or: [(op = 21) or: [(op = 22) or: [(op = 24) or: [(op = 26) or: [(op = 28) or: [(op = 40) or: [(op = 41) or: [op = 43]]]]]]]]]]]
+    ^(op <= 6 and: [op >= 1]) or: [((op >= 9) and: [op <= 11]) or: [((op >= 13) and: [op <= 18]) or: [(op = 20) or: [(op = 21) or: [(op = 22) or: [(op = 24) or: [(op = 26) or: [(op = 28) or: [(op = 40) or: [(op = 41) or: [(op = 43) or: [(op = 45) or: [op = 46]]]]]]]]]]]]]
   ]
   "opérandes d''une instruction (en p, de longueur n, la fin du code vérifiée) : valeurs < nv, littéraux
    utilisables, blocs < nb, argument, case < frame, variable d''instance < fixed"
@@ -11366,6 +11367,11 @@ Object subclass: SysRuntime [
     (op = 25 or: [op = 27]) ifTrue: [(self ssaU16: sm p: p + 2) >= nv ifTrue: [^0]].
     op = 29 ifTrue: [(self ssaU16: sm p: p + 3) >= nv ifTrue: [^0]].
     op = 44 ifTrue: [(self ssaU16: sm p: p + 3) >= nv ifTrue: [^0]].
+    "(accès indexés : sélecteur littéral, receveur, indice et valeur < nv)"
+    (op >= 45 and: [op <= 47]) ifTrue: [
+      ((self isSsaLit: sm l: (self ssaU16: sm p: p + 1)) and: [(self isSsaImm: sm l: (self ssaU16: sm p: p + 1)) not]) ifFalse: [^0].
+      k := 0.
+      [k <= (op - 45)] whileTrue: [(self ssaU16: sm p: p + 3 + (2 * k)) >= nv ifTrue: [^0]. k := k + 1]].
     ^1
   ]
   "forme de la SsaMethod et de son placement pour la version opt ; 1 si la traduction peut se faire"
@@ -12067,7 +12073,7 @@ Object subclass: SysRuntime [
   ]
   SysRtJit class >> ssaInstr: sm p: p o: o r: r sites: sites [
     <arg: #sm type: ''Oop''>
-    | op k n ps t fr d c els els2 end ok lr1 q w t2 |
+    | op k n ps t fr d c els els2 end ok lr1 q w t2 cls |
     op := self ssaU8: sm p: p.
     fr := self ssaFrame: sm.
     "(branch absorbé par la comparaison ou le tobool qui le précède)"
@@ -12150,11 +12156,54 @@ Object subclass: SysRuntime [
       self lplace: end.
       self ssaExit: sm o: o br: 10 on: (self lr: d).
       ^sites].
+    "(classe en ligne, #473 : SmallInteger et SmallFloat64 par l''étiquette, sinon le mot de classe d''un
+      pointeur ; comme oop-class)"
     (op = 6 or: [op = 7]) ifTrue: [
-      A1 := self ssaV: sm v: (self ssaU16: sm p: p + 1).
-      t := self lcall: (Lisp addressOf: ''oop-class'') n: 1 d: self lreg.
-      c := self lbin: 27 a: (self lr: t) b: (self ssaLit: sm l: (self ssaU16: sm p: p + 3)) d: -1.
-      op = 6 ifTrue: [self lbool: c d: (self vreg: (self ssaRep: sm v: r))] ifFalse: [self ssaExit: sm o: o br: 10 on: c].
+      self le: 1 d: RR a: (self ssaV: sm v: (self ssaU16: sm p: p + 1)).
+      cls := (self oopAt: (self oopAt: sm i: 2) i: (self ssaU16: sm p: p + 3)) as: ''Word''.
+      (cls = (Lisp at: ''cls-smallint'') or: [cls = (Lisp at: ''cls-smallfloat'')]) ifTrue: [
+        c := cls = (Lisp at: ''cls-smallint'')
+          ifTrue: [self lbin: 21 a: (self lr: RR) b: (self li: 1) d: -1]
+          ifFalse: [self lbin: 27 a: (self lbin: 21 a: (self lr: RR) b: (self li: 3) d: -1) b: (self li: 2) d: -1].
+        op = 6 ifTrue: [self lbool: c d: (self vreg: (self ssaRep: sm v: r))] ifFalse: [self ssaExit: sm o: o br: 10 on: c].
+        ^sites].
+      op = 7 ifTrue: [
+        self ssaExit: sm o: o br: 11 on: (self lbin: 21 a: (self lr: RR) b: (self li: 3) d: -1).
+        self ssaExit: sm o: o br: 10 on: (self lbin: 27 a: (self lload: (self lr: RR) off: 0 d: -1) b: (self ssaLit: sm l: (self ssaU16: sm p: p + 3)) d: -1).
+        ^sites].
+      d := self vreg: (self ssaRep: sm v: r).
+      end := self llab.
+      self le: 1 d: d a: (self lg: (Lisp addressOf: ''st-false'')).
+      self le: 10 d: -1 a: (self lbin: 21 a: (self lr: RR) b: (self li: 3) d: -1) b: (self ll: end).
+      self lbool: (self lbin: 27 a: (self lload: (self lr: RR) off: 0 d: -1) b: (self ssaLit: sm l: (self ssaU16: sm p: p + 3)) d: -1) d: d.
+      self lplace: end.
+      ^sites].
+    "(accès indexés, #473 : un Array gardé ; pointeur, format pointeurs, gel (écriture) et bornes vérifiés,
+      sinon sortie : l''envoi repris dans les bytecodes. Élément n en 16 + 8n)"
+    (op >= 45 and: [op <= 47]) ifTrue: [
+      self le: 1 d: RR a: (self ssaV: sm v: (self ssaU16: sm p: p + 3)).
+      self ssaExit: sm o: o br: 11 on: (self lbin: 21 a: (self lr: RR) b: (self li: 3) d: -1).
+      self lload: (self lr: RR) off: 16 d: RK.
+      self ssaExit: sm o: o br: 11 on: (self lbin: 21 a: (self lr: RK) b: (self li: (op = 47 ifTrue: [79] ifFalse: [7])) d: -1).
+      op = 45 ifTrue: [
+        self le: 25 d: RV a: (self lr: RK) b: (self li: 7).
+        self le: 22 d: (self vreg: (self ssaRep: sm v: r)) a: (self lr: RV) b: (self li: 1).
+        ^sites].
+      self le: 25 d: RV a: (self lr: RK) b: (self li: 8).
+      self le: 1 d: RA a: (self ssaI: sm v: (self ssaU16: sm p: p + 5)).
+      self le: 25 d: RA a: (self lr: RA) b: (self li: 1).
+      self ssaExit: sm o: o br: 11 on: (self lbin: 31 a: (self lr: RA) b: (self li: 1) d: -1).
+      self ssaExit: sm o: o br: 11 on: (self lbin: 29 a: (self lr: RA) b: (self lr: RV) d: -1).
+      self le: 24 d: RA a: (self lr: RA) b: (self li: 3).
+      self le: 16 d: RA a: (self lr: RA) b: (self lr: RR).
+      op = 46 ifTrue: [self lload: (self lr: RA) off: 16 d: (self vreg: (self ssaRep: sm v: r)). ^sites].
+      self le: 16 d: RA a: (self lr: RA) b: (self li: 16).
+      self le: 1 d: RU a: (self ssaV: sm v: (self ssaU16: sm p: p + 7)).
+      self le: 4 d: -1 a: (self lr: RA) b: (self lr: RU).
+      A1 := self lpre: (self lr: RR).
+      A2 := self lr: RA.
+      A3 := self lr: RU.
+      self lcall: (Lisp addressOf: ''wb-at!'') n: 3 d: -1.
       ^sites].
     op = 8 ifTrue: [self ssaExit: sm o: o br: 10 on: (self lbin: 21 a: (self ssaV: sm v: (self ssaU16: sm p: p + 1)) b: (self li: 1) d: -1). ^sites].
     op = 21 ifTrue: [

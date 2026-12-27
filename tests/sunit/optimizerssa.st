@@ -130,6 +130,14 @@ Object subclass: SsaOptBench [
   "(s < 0.0 : une comparaison par envoi rapide ; SmallInteger < Float prend le chemin lent, son site n'est
    pas un entier attendu ; i < 0 deviendrait ilt)"
   argsAfterGc: p n: n [ | s | s := 0. 1 to: n do: [:i | Array new: 3000. s := s + p x. s < 0.0 ifTrue: [s := 0]]. ^s ]
+  "accès indexés (#473)"
+  indexed: a at: i put: v [
+    | s |
+    s := 0.
+    1 to: a size do: [:k | s := s + (a at: k) hash].
+    a at: i put: v.
+    ^{s. a basicAt: i. a basicSize}
+  ]
   "méthodes récursives à entiers (#470, Optimizer intLowered:)"
   fib: n [ n < 2 ifTrue: [^n]. ^(self fib: n - 1) + (self fib: n - 2) ]
   tri: n [ n < 1 ifTrue: [^0]. ^n + (self tri: n - 1) ]
@@ -422,6 +430,28 @@ TestCase subclass: OptimizerSsaTest [
     ^ssa
   ]
   "résultat de l'envoi, IR abaissée puis interprétée liée à la place de l'originale"
+  "accès indexés (#473) : size, at:, at:put:, basicAt:, basicSize servis en ligne pour un Array (isize,
+   iat, iatput), l'envoi sinon ; mêmes résultats et mêmes erreurs que l'originale (indice hors bornes,
+   flottant, grand entier, tableau gelé, autres receveurs)"
+  testIrIndexedAccessesMatchOriginal [
+    <timeout: 120000>
+    | b ssa out text frozen |
+    b := SsaOptBench new.
+    ssa := self irOf: #indexed:at:put: warm: [b indexed: #(1 2 3) copy at: 2 put: 7].
+    out := SsaOptimizer optimize: ssa.
+    text := out disassembly.
+    #('isize' 'iat' 'iatput') do: [:op | (self expect: (self count: op in: text) > 0) to beTrue].
+    "(les littéraux d'une méthode : un Array gelé)"
+    frozen := (SsaOptBench >> #indexed:at:put:) literals.
+    {{#(1 2 3) copy. 2. 7}. {#(1 2 3) copy. 3. nil}. {#(1 2 3) copy. 0. 1}. {#(1 2 3) copy. 4. 1}.
+     {#(1 2 3) copy. 2.0. 1}. {#(1 2 3) copy. SmallInteger maxVal + 1. 1}. {frozen. 1. 9}.
+     {'abc' copy. 2. $z}. {(OrderedCollection with: 4 with: 5) . 1. 8}. {#[1 2 3] copy. 3. 250}. {Array new. 1. 1}}
+      do: [:c | | run expected |
+        run := [[b indexed: (c at: 1) copy at: (c at: 2) put: (c at: 3)] on: Error do: [:e | e class name]].
+        (c at: 1) == frozen ifTrue: [run := [[b indexed: frozen at: 1 put: 9] on: Error do: [:e | e class name]]].
+        expected := run value.
+        (self expect: (self both: out do: run)) to equal: expected]
+  ]
   "méthode récursive à entiers (#470) : refusée par l'optimiseur (rien à inliner), traduite par l'IR
    avec ses opérations entières et liée ; mêmes résultats, débordement vers les grands entiers par
    l'envoi ; un argument flottant fait échouer la garde d'entier (désoptimisation, version déliée) ; une
