@@ -1,5 +1,5 @@
-"JIT des méthodes Smalltalk par l'émetteur direct (SysRtAsm, épique #299, étape 10f) : seuil 1, la
- traduction de chaque méthode est lue, pliée et assemblée dans le runtime puis ajoutée au code par
+"JIT des méthodes Smalltalk par la LIR (SysRtJit et SysRtLir, épiques #299 et #455) : seuil 1, la
+ traduction de chaque méthode est construite en LIR et générée dans le runtime puis ajoutée au code par
  CODE_APPEND, sans le service de compilation de la VM ; mêmes résultats que l'interpréteur
  (arithmétique et débordement, comparaisons, blocs et variables englobantes, variables d'instance,
  super, exceptions et ensure:, retours non locaux, collectes, préemption), aucun texte refusé. Le

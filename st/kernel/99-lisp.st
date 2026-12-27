@@ -86,6 +86,10 @@ Object subclass: LispEnvironment [
     r isNil ifTrue: [^LispError new signal: aName asString , ': unknown function, or other arity'].
     ^r
   ]
+  "IR de bas niveau du JIT (épique #455), donnée en octets (format en tête de SysRtLir) : mode 0,
+   nil si le vérificateur du runtime l'accepte, sinon son refus ; mode 1, son texte ou le refus ;
+   mode 2, les instructions de la VM qu'en tire le générateur (une par ligne, opcode et opérande)"
+  lir: aByteArray mode: k [ ^self query: 32 with: {aByteArray. k} ]
   swapGlobal: aName with: n [
     | r |
     r := self query: 28 with: {aName asString. n}.

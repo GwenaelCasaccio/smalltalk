@@ -338,7 +338,7 @@ de la version que l'optimiseur en ferait, avec ses dépendances (nil s'il n'en f
 points (`DeoptMap>>ssaMethod`, cinquième champ), la `SsaMethod` dont elle vient : les octets de l'IR
 vérifiée et leur placement (`SsaPlacement`), calculé à l'abaissement.
 - La primitive de liaison (`linkOptimized:`, miroir racine) la traduit (`SysRtJit ssaTranslate:opt:`)
-  directement en jetons pour l'assembleur du runtime (`SysRtAsm`) : elle devient la traduction de la
+  directement en LIR (`SysRtLir`, voir plus bas) : elle devient la traduction de la
   version (`jitState`). Aucune primitive nouvelle, le runtime reste seul à écrire `jitState`, et une
   méthode quelconque qui porterait une telle table n'y gagne rien.
 - Avant d'émettre, le runtime vérifie tout ce qu'il va lire (`isSsaOk:opt:`) : formes et tailles des
@@ -413,10 +413,7 @@ Compté dans `#relinked`, événement `#image`. Trois versions liées depuis l'i
 d'instructions, contre 329 pour les réoptimiser.
 
 **Étape 6** : plus de texte. Le JIT des méthodes n'appelle aucun compilateur Lisp. Ses traductions,
-celles des bytecodes comme celles de l'IR, sont des flots de jetons pour `SysRtAsm`. Les fragments
-qu'écrit `SysRtJit` (`sj:`) sont des gabarits de jetons : chacun est lu une fois et gardé par son
-adresse, puis recopié. Leur texte n'est gardé que pour la mise au point (`stjit-dump`) et pour la voie 3
-du job `jit`. Le texte VM écrit en Smalltalk depuis l'IR (`SsaVmText`) est retiré : il n'en reste que
+celles des bytecodes comme celles de l'IR, sont écrites en LIR (épique #455, section suivante). Le texte VM écrit en Smalltalk depuis l'IR (`SsaVmText`) est retiré : il n'en reste que
 le calcul de la forme de la traduction (`SsaPlan`), rangée dans le placement.
 
 **Étape 7** : outils. Le Browser montre l'IR d'une méthode (menu Optimiseur, « Version abaissée
@@ -424,6 +421,45 @@ le calcul de la forme de la traduction (`SsaPlan`), rangée dans le placement.
 traduction, ou la raison du refus. L'outil Optimiseur range les versions `#plain` et `#image` avec les
 versions liées, avec leur note et la taille de leur IR. Cible de fuzz `irlink` : une IR forgée glissée
 dans une version abaissée, liée ; le runtime la refuse, ou sa traduction donne le résultat de la méthode.
+
+## LIR : IR de bas niveau du JIT des méthodes (épique #455)
+
+Les deux étages du JIT des méthodes écrivent la même représentation, la LIR (`SysRtLir`,
+`st/kernel/99-xsystemzruntime.st`) :
+- l'étage 2, celui des bytecodes (`SysRtJit slEmit:len:`) ;
+- l'étage 1, celui de l'IR SSA d'une version abaissée (`SysRtJit ssaEmit:`).
+
+Il n'y a plus de texte intermédiaire. Le module `SysRtAsm` (texte Lisp lu, plié puis assemblé) est retiré.
+
+- **Format** : une instruction est `[op + 256n][dst ou -1][opérandes…]`. Un opérande est un registre
+  (`k << 2`), un immédiat (`(v << 2) + 1`, 62 bits), une globale (adresse de sa cellule, `+ 2`) ou une
+  étiquette (`+ 3`). Opcodes : `mov load loadb store storeb setg call ret jump brt brf label sti cli
+  irq`, les opérations binaires et comparaisons, `neg not`, `addo subo mulo` (saut au débordement),
+  `konst` (mot brut). La liste est dans `SysRtLir`, dans un ordre fixe, celui des octets des tests et
+  du fuzz.
+- **Registres** : un registre écrit une fois et lu une fois, dans l'ordre de la pile, reste sur la pile
+  de la VM ; les autres prennent une case du cadre. Un registre déclaré local (`lir-local!`) a toujours
+  sa case. Les opérandes se calculent dans l'ordre des opérandes : une feuille calculée avant un
+  temporaire est copiée (`lpre:`). Une violation rétrograde le registre fautif et relance la passe.
+- **Vérification** : `lir-verify` contrôle les opérandes, les étiquettes, les registres définis avant
+  usage et les noms connus (fonctions du runtime avec leur arité, globales). La voie 3
+  (`ST_JIT_EMIT=3`, job `jit`) vérifie chaque LIR ; si une LIR est refusée, elle l'écrit puis s'arrête.
+  Hors voie 3, une LIR refusée laisse la méthode à l'interpréteur (`stjit-asm-refused`).
+- **Étage 2** : chaque bloc et chaque point de reprise a son étiquette. Un saut avant est un `jump`.
+  Un saut arrière range `ip-sp` et ouvre la fenêtre d'interruption. Le cache de la pile garde une valeur
+  poussée comme opérande jusqu'à ce qu'elle soit rangée. Dans une méthode à boucle, les temporaires
+  chauds sont en registre, écrits aussi en mémoire et relus après chaque envoi.
+- **Étage 1** : les valeurs SSA sont en registre. Elles sont écrites dans le contexte, d'après les
+  cartes, aux sorties, avant un envoi et quand une interruption est vraiment livrée. Après un point sûr,
+  une collecte qui a déplacé des objets les fait relire de leurs cases (`ssaReload:live:`) sans quitter
+  la traduction.
+- **Mise au point** : `stjit-dump` écrit le désassemblage (`lir-text`). La suite `tests/sunit/lir.st`
+  donne la LIR en octets, et la cible de fuzz `lir` fait de même avec des octets aléatoires.
+
+Mesures (`bench/realtime/jitcost.st`, `--st-jit 1 --st-opt 0`) : le coût du lancement passe de 179,6
+à 58,5 millions d'instructions, et le code ajouté de 224 246 à 142 342 instructions. Pour une version
+abaissée liée, la traduction coûte de 38 à 44 % d'instructions en moins qu'avec le texte, et son code
+est de 13 à 20 % plus court.
 
 ## Plateformes
 

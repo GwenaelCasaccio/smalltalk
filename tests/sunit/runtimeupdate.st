@@ -48,7 +48,9 @@ TestCase subclass: RuntimeUpdateTest [
     | r |
     r := RuntimeUpdate mutatedContextRecycling validate.
     (self expect: r accepted) to beFalse.
-    (self expect: r reason) to startWith: 'résultats différents'.
+    "(contextes recyclés encore désignés : selon le code natif, la charge rend un autre résultat ou
+     échoue ; refusée dans les deux cas)"
+    (self expect: ((r reason startsWith: 'résultats différents') or: [r reason startsWith: 'candidat en échec'])) to beTrue.
     self checkHost
   ]
   "tour sûre (piste 4) : une recherche des méthodes fatale ne tue que l'enfant ; l'hôte, qui n'a

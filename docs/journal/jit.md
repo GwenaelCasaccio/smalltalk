@@ -2180,3 +2180,383 @@ bancs sont pour la CI.
 
 ### Saut arrière qui ne ferme pas une boucle (#439, 2026-12-27)
 Le JIT des méthodes (`SysRtJit sjAnalyze:`) calculait les profondeurs de pile en une seule passe vers l'avant. Le code atteint seulement par un saut arrière, et placé avant ce saut, était vu sans profondeur connue. Il restait à -1, et son `RETURN_TOP` lisait une case hors de la pile : `nil`, ou l'argument dans l'exemple de l'issue. Les régions n'y étaient pour rien, car la répartition par `pc` retrouve un bloc déjà dépassé. L'analyse recommence maintenant ses passes jusqu'à un point fixe, comme le vérificateur des méthodes : une nouvelle passe dès qu'un saut arrière pose une profondeur nouvelle. Le nombre de passes reste borné, car chaque profondeur n'est posée qu'une fois. Test : `tests/stl/43-stjit-backjump.st`, une méthode construite octet par octet et lancée aussi sous `ST_JIT_THRESHOLD=1`. L'abaissement de l'IR garde son ordre postfixe inverse, qui produit du code plus proche de celui du compilateur.
+
+## IR de bas niveau du JIT, LIR (épique #455)
+
+Le JIT des méthodes (étage 2) et l'abaissement natif de l'IR SSA écrivaient leurs traductions en
+expressions parenthésées, héritées du compilateur Lisp retiré. L'émetteur direct (`SysRtAsm`) les
+découpait en jetons, refaisait un arbre, pliait les constantes et générait les instructions de la
+VM. Ce format n'a ni types ni points sûrs explicites. L'épique le remplace par une IR de bas niveau,
+la LIR, construite directement par les deux traductions.
+
+### Étape 0 : inventaire et mesures de référence (#447, 2026-12-27)
+**Inventaire du format en expressions.**
+- **Qui l'écrit** :
+  - l'étage 2 (`SysRtJit`, méthodes `sj*`, environ 1 200 lignes) ;
+  - l'abaissement natif de l'IR (`ssa*`, environ 500 lignes).
+
+  Ils l'écrivent par 286 appels `sj:` (fragment de texte) et `sjn:` (nombre). Les fragments sont
+  découpés en jetons au fil de l'écriture (`SysRtAsm frag:`). Le texte n'est gardé que pour
+  `stjit-dump` et la voie stricte (`ST_JIT_EMIT=3`).
+- **Les formes** : `define` (une seule fonction sans paramètre), `let`, `set!` (local ou globale),
+  `if`, `cond`, `while`, `begin`, `and`, `or`, `not`, `return`, `load`/`store` (mot ou `u8`),
+  `sti`, `cli`, `irq-wanted`. S'y ajoutent 17 opérations binaires (`+ - * / mod & | ^ << >> >>>
+  = != > >= < <=`) et 3 opérations avec repli au dépassement (`+? -? *?`, troisième argument : la
+  valeur de repli).
+- **Les noms connus de l'émetteur** :
+  - 19 fonctions du runtime : `stjit-send!`, `stjit-special!`, `stjit-nonbool!`, `stjit-int-slow!`,
+    `stjit-zone`, `finish-return!`, `attempt-to-assign!`, `gc-check!`, `oop-alloc`, `oop-class`,
+    `wb-at!`, `fwd-same?`, `barrier-hit!`, `ctx-touch!`, `ctx-escape-chain!`,
+    `op-h-return-home`, `opt-ivar-at`, `opt-ivar-at-put!`, `prim-int` ;
+  - une vingtaine de globales : `ip-ctx`, `ip-pc`, `ip-sp`, `ip-lits`, `ip-jit`, `gc-moves`,
+    `mc-epoch`, `prof-counting`, `step-proc`, `fwd-live`, `st-nil`, `st-true`, `st-false`,
+    `cls-smallint`…
+
+  Les locaux de la traduction sont `c` (contexte), `l` (littéraux), `s` (receveur), `pc`, `p`,
+  `q`, `g`, `ej`, `ib`, ainsi que `tv<k>` (temporaires en locaux) et `y<k>` (valeurs gardées des
+  régions). `c`, `l` et `s` désignent des objets : ils sont relus après chaque appel qui peut
+  collecter (`sj-refresh!`), ce que rien ne vérifie.
+- **La génération** suit les règles de l'ancien compilateur Lisp : un local de la VM par liaison,
+  réservé à l'entrée, et des expressions évaluées sur la pile de la VM.
+
+**Décisions pour la LIR.**
+- **Registres virtuels mutables, pas SSA.** L'IR SSA reste le niveau objet, celui de l'optimiseur.
+  La LIR est le niveau machine, comme le code d'une machine avant l'allocation de ses registres. Un
+  registre peut être écrit plusieurs fois (`pc`, `tv<k>`, les locaux des boucles). Ses points de
+  jonction ne demandent donc ni paramètres de blocs ni copie parallèle : une traduction de l'étage 2
+  se fait en un seul passage.
+- **Types des registres** :
+  - **mot** : entier brut, entier étiqueté ou adresse hors du tas, jamais déplacé ;
+  - **objet** : un pointeur que la collecte peut déplacer.
+
+  Le vérificateur refuse un registre objet vivant à travers un appel qui peut collecter. La règle des
+  racines devient vérifiée au lieu d'être tenue à la main.
+- **Opérandes** : un registre, un immédiat ou une globale du runtime, lue au moment où l'instruction
+  la pousse.
+- **Ordre d'évaluation** : celui de l'arbre d'origine. Une instruction et ses opérandes s'écrivent
+  en ordre postfixe.
+- **Générateur** : une valeur écrite une fois, lue une fois et consommée dans l'ordre de la pile
+  reste sur la pile de la VM. On obtient ainsi le même code que la génération par arbre. Une valeur
+  qui ne l'est pas prend un local. Les autres registres prennent un local de la VM.
+- **Chemin de migration** :
+  - à l'étape 2, l'émetteur traduit son arbre en LIR puis génère depuis la LIR : toutes les
+    traductions existantes passent par la LIR et la suite entière la vérifie ;
+  - les étapes 3 et 4 remplacent l'écriture de texte par la construction directe de la LIR ;
+  - l'étape 5 retire le découpage, l'analyse et l'arbre.
+
+**Mesures de référence** (sur `correctifs`, cf42cc0).
+- **Coût des traductions** : `bench/realtime/jitcost.st`, nouveau programme. Il compile 250 méthodes
+  neuves de cinq formes (boucle arithmétique, envois et cascade, blocs et itérateurs, variables
+  d'instance et comparaisons, retour non local), puis active chacune deux fois au seuil 1.
+
+  | | seuil 1 (`--st-jit 1 --st-opt 0`) | seuil 0 (`--st-jit 0`) |
+  |---|---|---|
+  | traductions | 449 (méthodes et blocs), aucun refus | 0 |
+  | instructions de la VM | 119 à 123 millions | 14,4 millions |
+  | code ajouté | 232 176 instructions (517 par traduction) | 0 |
+  | temps réel | 125 à 143 ms | 7 ms |
+
+  Soit environ 235 000 instructions de la VM, et 0,3 ms, par traduction.
+- **Exécution** : meilleur de 5 essais après chauffe, en ms (programme du 2026-12-27 : `fib 27`,
+  boucle de 3 millions de tours, `inject:into:` sur 1 000 éléments 300 fois, 300 000 additions de
+  points).
+
+  | | interpréteur | JIT seul | JIT adaptatif |
+  |---|---|---|---|
+  | `fib 27` | 228 | 230 | 230 |
+  | boucle | 862 | 104 | 107 |
+  | `inject:into:` | 372 | 274 | 251 |
+  | points | 1 053 | 1 069 | 776 |
+
+- Les bancs de la CI (`bench/check.sh`, `bench/baseline.txt`) restent la référence pour les
+  instructions par unité : ils ne doivent pas bouger de plus de 3 %.
+
+### Étape 1 : format, vérificateur et désassembleur (#448, 2026-12-27)
+Nouveau module du runtime, `SysRtLir` (`st/kernel/99-xsystemzruntime.st`, `lirSource`).
+- **Construction** : `begin`, `newReg:`, `newLabel`, `emit:d:a:b:…`, `place:`. La LIR est rangée
+  dans l'arène de la traduction, sans point sûr.
+- **Format** : des mots.
+  - Une instruction est `[op + 256 n][destination ou -1][n opérandes]`.
+  - Un opérande est un registre (`r << 2`), un immédiat (`(v << 2) + 1`, sur 62 bits ; au-delà,
+    `konst`), une globale du runtime (`(adresse << 2) + 2`) ou une étiquette (`(k << 2) + 3`).
+  - 38 opcodes : `mov`, `load`/`loadb`, `store`/`storeb`, `setg`, `call`, `ret`, `jump`,
+    `brt`/`brf`, étiquette, `sti`, `cli`, `irq`, 17 opérations binaires, `neg`, `not`,
+    `addo`/`subo`/`mulo` (saut à une étiquette au dépassement) et `konst`.
+- **Noms connus** : une table des 19 fonctions (arité, appel qui peut collecter, d'après
+  `SysLispFacts collects`) et des 19 globales que l'émetteur nommait (objet ou mot, d'après
+  `SysLispFacts roots`).
+- **Types des registres** : inconnu, mot ou objet. Le type inconnu sert aux traductions encore écrites
+  en texte : aucune règle ne s'y applique.
+
+**Vérificateur** (`SysRtLir verify`, en passes linéaires sur des ensembles de bits) :
+1. **Forme** : opcode, nombre d'opérandes (pour un appel : l'arité de la fonction), destination
+   exigée ou interdite, genre de chaque opérande, registres dans les bornes, globales et fonctions
+   connues. Une étiquette est placée une seule fois, les sauts visent une étiquette placée, et le
+   code finit par un retour ou un saut.
+2. **Types** : un registre mot ne reçoit ni un objet ni une adresse dérivée d'un objet. Exception :
+   le masque des bits bas, `and` avec un immédiat de 0 à 4095. Les comparaisons rendent un mot.
+3. **Blocs de base**, puis **écriture avant lecture** : analyse en avant par intersection. Chaque
+   registre lu est écrit sur tous les chemins qui y mènent. La destination d'un `addo` n'est écrite
+   que sur le chemin sans dépassement.
+4. **Points sûrs** : vivacité en arrière. Aucun registre objet n'est vivant après un appel qui peut
+   collecter ou une fenêtre d'interruption (`sti`), sauf la destination de l'appel. La règle des
+   racines (aucun objet gardé à travers un point sûr) est ainsi vérifiée pour chaque traduction typée.
+   Les cartes des points sûrs ne sont pas rangées dans la LIR : elles sont calculées par cette
+   vivacité.
+
+**Désassembleur** : `lir 2 registres r0:m r1:o`, puis une ligne par instruction
+(`r1 = add r0, 2`, `call gc-check!`, `L0:`, `brf r1, L1`, `setg @ip-pc, r1`).
+
+**Depuis le Smalltalk** : `LispEnvironment runtime lir: octets mode: k`, requête 32 de `lm-query`
+(primitive 245, la même confiance que les autres miroirs du runtime). Mode 0 : `nil` si la LIR est
+acceptée, sinon le refus avec le mot fautif (`'registre lu avant d''être écrit (mot 10)'`). Mode 1 :
+le texte. Octets : mots petit-boutistes `[registres][étiquettes][mots du code]`, un octet de type par
+registre complété à 8, puis le code. Ils sont copiés dans l'arène et bornés (4 096 registres,
+8 192 étiquettes, 65 536 mots ; ensembles de bits limités à un million de mots).
+
+**Piège de la régénération.** Un appel `Lisp call: 'f'`, ou un appel direct d'un module, vers une
+fonction qui n'existe pas encore dans le runtime en place est refusé par la régénération : son objet
+de transition est compilé par l'ancien runtime. Il faut régénérer une première fois avec le module
+seul, puis ajouter l'appel et régénérer de nouveau. Pour essayer un module sans tout régénérer :
+`SysRuntime moduleObjectOf: #SysRtLir` dans un `st --no-image` reconstruit (12 s), qui compile et
+vérifie les types du module.
+
+**Tests.**
+- `tests/sunit/lir.st` (18 tests) : programmes acceptés (suite d'instructions, deux chemins, boucle,
+  globales, appels, constantes), refus avec leur raison (lecture avant écriture, chemin unique,
+  étiquette absente ou placée deux fois, fin sans retour, formes, globale ou fonction inconnue,
+  autre arité, objet dans un registre mot, objet vivant à travers un appel qui collecte ou une
+  fenêtre d'interruption, destination d'un `addo` sur le chemin du dépassement), octets forgés et
+  300 entrées tirées au hasard.
+- Cible de fuzz `lir` : `tests/fuzz.rs`, `lir_smoke`, trois graines.
+
+### Étape 2 : générateur LIR → instructions de la VM (#449, 2026-12-27)
+
+**Ce qui change.** Toutes les traductions du JIT des méthodes passent maintenant par la LIR.
+`SysRtAsm` lit et plie toujours le texte de l'étage 2 et de l'abaissement de l'IR, mais n'en tire
+plus le code : son arbre est abaissé en LIR (`SysRtLir fromTree:fix:`, `lir-from-tree!`), puis le
+générateur de `SysRtLir` (`generateAt:`, `lir-generate!`) en tire les instructions de la VM.
+L'ancien générateur de l'arbre (`genExpr:`, `genEffect:`, `jumpIfFalse:to:`… : 224 lignes) est
+retiré. En voie 3 (`stjit-emit` à 3, job `jit` de la CI), chaque LIR passe aussi par le
+vérificateur, et un refus s'arrête sur le trap 9 avec son texte.
+
+**Abaissement.** Il suit l'ordre des évaluations de l'ancien `genExpr:`. Les locaux des `let` sont les
+registres 0 à `nfix - 1`, toujours en local ; chaque autre valeur est un registre temporaire. Une
+feuille (entier sur 62 bits, local, globale) reste un opérande direct, sauf si une expression
+suivante n'est pas une feuille : elle est alors copiée d'abord dans un temporaire, ce qui garde
+l'ordre des évaluations et celui de la pile. `if`, `and`, `or` en valeur écrivent un même registre
+sur chaque chemin ; `+?` devient `addo r, a, b, Ldép ; jump Lfin ; Ldép: r = repli ; Lfin:`. Une
+valeur laissée de côté est copiée dans un temporaire jamais lu, que le générateur retire.
+`entry:` (renvoi d'une fonction redéfinie) passe de la lecture au générateur.
+
+**Générateur.**
+- Un temporaire lu dans l'ordre de la pile y reste entre son écriture et sa lecture : les
+  opérandes qui sont sur la pile viennent en tête et en sont le sommet, les autres sont poussés
+  après eux (`Push`, `Push` + `Load` pour une globale, `LoadLocal`).
+- Une valeur traverse une étiquette sur la pile quand tous les chemins qui y mènent l'y ont mise :
+  la pile notée au premier chemin est comparée aux suivants.
+- Deux formes de l'arbre sont reconnues. Un saut sur un registre lu deux fois ou plus le garde
+  (`Dup`, saut, `Pop` : `and` et `or` en valeur). Un `addo` suivi d'un saut vers la jonction et de
+  son étiquette de dépassement donne `AddOvf ; JmpIfFalse fin ; Pop`, comme l'arbre. Ailleurs, un
+  `addo` donne `AddOvf ; JmpIfFalse ok ; Pop ; Jump dép ; ok:`.
+- Un registre qui rompt ces règles (lu deux fois, absent de la pile, pile différente à une
+  jonction) est rangé dans un local, et le passage recommence. Au-delà de 8 passages, tous les
+  registres sont des locaux, ce qui réussit toujours. Pour les traductions de l'arbre, aucun
+  passage n'est recommencé (mesuré sur `jitcost`).
+- Le code inatteignable (après un saut ou un retour, jusqu'à une étiquette visée) n'est plus écrit.
+- Lectures par registre et sauts par étiquette sont comptés à la construction (`opnd:`). Le tampon
+  de sortie est réservé au pire cas (moins de 3 CN + 16 instructions), sans test d'agrandissement.
+
+**Correction du vérificateur de l'étape 1.** `dstRule:` testait l'intervalle 4 à 14, qui contient
+`call` (7), avant le cas de `call` : un appel avec une destination était refusé. Le cas de `call`
+passe maintenant en premier, et un test le vérifie.
+
+**Mesures** (`bench/realtime/jitcost.st`, `--st-jit 1 --st-opt 0`, 450 traductions, toutes
+acceptées, comparées au commit de l'étape 1 sur la même base) :
+
+| | étape 1 | étape 2 |
+|---|---|---|
+| instructions | 122,65 M | 178,73 M |
+| code ajouté | 232 176 | 224 246 (−3,4 %, code mort retiré) |
+
+Ventilation mesurée en refaisant chaque partie deux fois : l'abaissement coûte environ 32 M et la
+génération environ 45 M. Ces 45 M comprennent `entry:`, payé avant par la lecture. Les profils
+(`st --profile-callgrind`) ont guidé trois allègements de la génération (195 M → 178,7 M) :
+- aiguillage par `caseOf:` ;
+- `gemit:a:b:`, `word:` et `pushOperand:` inlinés, la place réservée une fois par instruction ;
+- lectures comptées à la construction au lieu d'une passe à part.
+
+Le surcoût est en partie transitoire. La lecture du texte (`frag:`, `token`, `expr`, `form`,
+`fold:`…, environ 45 M sur le profil réduit) et l'abaissement de l'arbre disparaissent quand
+l'étage 2 et l'IR construisent la LIR directement (étapes 3 à 5).
+
+Bancs courts (`bench/run.sh`, instructions), étape 1 → étape 2 :
+- `fib`, `blocks`, `accessors`, `dictionary`, `strings` : identiques à 0,005 % près ;
+- `identity` +0,26 %, `ocollection` +0,47 %, `composite` +0,44 %, `gc` +0,06 %, `gcpause` +0,24 % ;
+- `collection` +1,9 %, `loop` +3,4 % : ses 233 000 instructions de plus sont le coût de deux
+  traductions, pas du code exécuté ;
+- `numbers` −1,3 %, `edge` −1,2 %.
+
+**Tests.**
+- `tests/sunit/lir.st` : nouvelle classe `LirGeneratorTest` (9 tests) : temporaires sur la pile,
+  registre lu deux fois en local, valeur à travers une jonction, `Dup` d'un saut, les deux formes
+  du dépassement, code mort, appels et boucles, LIR refusée non générée. Mode 2 de
+  `LispEnvironment lir:mode:` : les instructions de la VM tirées par le générateur (origine 0).
+- La cible de fuzz `lir` génère aussi chaque LIR acceptée : le générateur ne la refuse jamais.
+  Campagne de 60 s sans constat.
+- Programmes `tests/stl/43-stjit*`, et familles `stl/1` à `stl/5` au seuil 1
+  (`ST_JIT_THRESHOLD=1`) ; voie 3 sur `jitcost` (450 LIR vérifiées).
+
+### Étape 3 : abaissement natif de l'IR SSA vers la LIR (#450, 2026-12-27)
+
+**Ce qui change.** La traduction native d'une version abaissée (`SysRtJit ssaTranslate:opt:`,
+appelée par la liaison d'une version de l'optimiseur) n'écrit plus de texte : `ssaEmit:` construit
+directement la LIR avec le constructeur de `SysRtLir`. Ses fonctions sont nommées pour le Lisp
+(`lir-reg!`, `lir-local!`, `lir-label!`, `lir-place!`, `lir-e0!` à `lir-e3!`, `lir-op!`, `lir-opnd!`),
+car un module n'appelle pas directement un autre. Ensuite `lir-run!` vérifie la LIR en voie 3, la
+génère et l'ajoute au code de la VM (CODE_APPEND). Ni texte, ni jetons, ni lecture, ni arbre.
+
+**Forme de la LIR.**
+- Registres locaux, rangés d'office dans un local par le générateur (`newLocal:`, marque `Loc`) :
+  - c (contexte), l (littéraux), s (receveur), ej (entrée), g (`gc-moves`), ib (caches en ligne) ;
+  - un registre par valeur calculée de l'IR ;
+  - RU, RK (écriture d'un champ), RMul (multiplication) ;
+  - les cases des paramètres des sauts.
+- Tout autre registre est un temporaire, écrit puis lu une fois dans l'ordre de la pile. Un opérande
+  qui n'en est pas un est copié dans un temporaire quand un opérande suivant en est un (`lpre:`,
+  `ssaTwo:x:y:`). Les arguments immédiats de `stjit-send!` donnent ainsi les mêmes `Push` que le texte.
+- **Les blocs sont des étiquettes.** Le texte simulait le flot par une variable `b`, une boucle
+  `while` par boucle de l'IR et un `if (= b n)` par bloc. Chaque numéro de bloc du placement (blocs
+  et points de coupure) a maintenant son étiquette, et `(set! b n)` devient un `jump`. Un bloc visé
+  mais pas traduit mène à `ret 0`, comme la fin de la boucle d'aiguillage.
+- Les entrées comparent `ip-pc`, relisent leurs valeurs et sautent au bloc ; sinon `ret 0`.
+- Le pliage des constantes que faisait la lecture du texte est refait pour deux immédiats (`lbin:`) :
+  `+`, `-`, `&`, `|`, `=`, `!=`, `<`.
+
+**Bornes du générateur.** Une méthode de 270 envois (`testIrTranslationWithMoreThan256Sends`)
+dépasse 4 096 registres : il y a des temporaires par envoi. Les bornes du vérificateur et des
+octets chargés restent les mêmes, mais le générateur accepte jusqu'à 16 fois plus (65 536 registres,
+un million de mots).
+
+**Mise au point.** `stjit-dump` écrit maintenant la LIR désassemblée (`lir-text`) pour ces
+traductions. Exemple, la fin d'une boucle `1 to: n do:` :
+
+```
+L38:
+  r14 = mov r9
+  r15 = mov r10
+  r6 = mov r14
+  r7 = mov r15
+  jump L3
+```
+
+**Mesures.** Deux méthodes sont liées à leur version abaissée, et l'on compte les instructions de
+la liaison (traduction comprise) et le code ajouté. Comparaison avec l'étape 1 (chemin texte),
+mêmes résultats :
+
+| | instructions, étape 1 | étape 3 | code, étape 1 | étape 3 |
+|---|---|---|---|---|
+| `sum:` (boucle `to:do:`) | 409 693 | 228 242 (−44 %) | 497 | 434 (−13 %) |
+| `poly:` (envois, `ifNil:`) | 542 710 | 334 745 (−38 %) | 824 | 663 (−20 %) |
+
+Le gain de code vient des sauts directs entre blocs, qui remplacent l'aiguillage par `b`. Le gain de
+temps vient de ce qui n'est plus fait : écriture et lecture du texte, arbre, abaissement de l'arbre.
+Les bancs courts (`bench/run.sh`) restent à ±0,25 % de l'étape 2 : l'optimiseur y lie peu de
+versions.
+
+**Tests.**
+- `tests/sunit/optimizerssa.st` : `testIrTranslationsAreVerifiedLir`. Trois versions de l'optimiseur
+  (boucle, champs gardés, envois, débordement) sont traduites en voie 3, chaque LIR vérifiée, avec
+  les mêmes résultats. La méthode de 270 envois est de nouveau traduite.
+- Suites de l'optimiseur (`optimizer*`, `optimized*`, `deoptimization`) ; `optimizerssa` aussi à la CLI
+  en voie 3 (33 tests, toutes les LIR vérifiées).
+- Programmes `stl/85`, `stl/43`, `stl/1`, `stl/3` sous `ST_OPT_THRESHOLD=1 ST_JIT_THRESHOLD=1` ;
+  fuzz `ir` 60 s, sans constat.
+
+### Étape 4 : l'étage 2 écrit la LIR (#451, 2026-12-27)
+L'étage 2 (bytecodes → code de la VM) ne produit plus de texte Lisp : `SysRtJit slEmit:len:` appelle directement le constructeur de `SysRtLir`. L'analyse ne change pas : profondeurs, blocs, points de reprise, sites des caches en ligne, et cache de la pile par genres (`sk-*`). Ce qui change :
+- **une étiquette par bloc et par point de reprise**. Un saut avant devient un `jump`, un saut conditionnel un `brt`/`brf` direct. Seul un saut arrière range `ip-sp` et ouvre la fenêtre d'interruption (`irq`, `sti`/`cli`, contexte changé → `ret 1`). La boucle de répartition sur `pc` de l'ancien texte disparaît, avec les régions structurées (`sjSseq`, `sjSloop`, `sjSfuse`…) qui servaient à l'éviter ;
+- **entrée** : `ip-pc` est comparé aux étiquettes ; un autre pc donne `ret 0`, et l'interpréteur fait l'instruction ;
+- **temporaires en registres** : dans une méthode à boucle sans bloc ni `thisContext`, avec au plus 64 temporaires, un temporaire est gardé dans un registre local quand il est lu plus de 4/3 fois le nombre d'envois ordinaires. Chaque écriture va aussi en mémoire, et le registre est relu après chaque envoi. Cela remplace `stjit-tlocal` ;
+- **générateur** : un `jump` vers l'étiquette qui le suit n'émet rien ; `add x, 0` est plié ; un chargement à décalage nul n'additionne pas.
+
+Les 52 émetteurs de texte `sj*` sont retirés. Le texte reste lisible par `stjit-dump`, qui écrit maintenant le désassemblage de la LIR. La voie 3 (`stjit-emit` = 3, job jit) vérifie chaque LIR : en cas de refus, elle l'écrit et s'arrête (trap 9).
+
+Mesures (`bench/realtime/jitcost.st`, `--st-jit 1 --st-opt 0`) :
+
+| | étape 3 | étape 4 |
+|---|---|---|
+| traductions / refus | 450 / 0 | 450 / 0 |
+| instructions du lancement | 179 575 925 | 58 581 775 (−67 %) |
+| code ajouté (instructions) | 224 246 | 142 342 (−37 %) |
+
+L'essentiel du gain vient de la traduction elle-même : il n'y a plus de texte à écrire, découper, lire, plier et assembler. En voie 3 (avec vérification), le lancement coûte 141 400 399 instructions.
+
+Tests en local : stl/1 à 7 au seuil 1 du JIT, stl/43, jitcost en voies 1 et 3. Le reste est confié à la CI.
+
+### Étape 5 : retrait de l'émetteur par texte (#452, 2026-12-27)
+Les deux étages du JIT écrivent la LIR directement : le texte n'a plus de lecteur. Ce qui est retiré :
+- le module `SysRtAsm` en entier : flot de jetons, lecteur, pliage, arbre de formes, texte gardé, amorces `stjit-asm-*` ;
+- l'abaissement de son arbre dans `SysRtLir` (`lir-from-tree!`, étape 2) ;
+- 22 globales de l'étage 2 que plus rien ne lit : `stjit-text`, `stjit-args`, `stjit-strs`, `stjit-tlocal`, `stjit-nregs`, `stjit-nregions`, `stjit-structured`, `sk-reg`, entre autres ;
+- leurs tampons (`stjit-rb`, `stjit-rs`, `stjit-re`, `stjit-rh`, `stjit-rend`, `stjit-tc`, `stjit-treads`).
+
+`stjit-dump` écrit le désassemblage de la LIR (`lir-text`). `stjit-asm-refused` garde son nom : il compte les LIR que le générateur refuse. Le contrat de l'image ne change pas, car aucune de ces globales n'est une racine.
+
+Mesure (jitcost, `--st-jit 1 --st-opt 0`) : 450 traductions, 0 refus, 58 541 092 instructions, code ajouté 142 342 (inchangé). Tests en local : stl/43 au seuil 1, suite `lir`.
+
+### Étape 6 : valeurs en registre à travers les points sûrs (#453, 2026-12-27)
+Point de départ. Depuis l'étape 3, les valeurs SSA d'une version abaissée sont dans des registres de la LIR (cases de la pile de la VM). Elles ne sont écrites dans le contexte qu'aux sorties et avant un point sûr. Une interruption n'écrit les registres que si elle est vraiment livrée (`irq` vrai). Les sorties de désoptimisation écrivent les valeurs d'après les cartes (`ssaFlush:live:`), puis l'interpréteur reprend.
+
+Défaut corrigé. Après un envoi ou une interruption livrée, une collecte qui avait déplacé des objets (`gc-moves` changé) faisait quitter la traduction : `ret 1`, puis reprise par l'interpréteur jusqu'à la prochaine entrée. Désormais `ssaReload:live:` relit sur place le contexte, les littéraux, le receveur et `gc-moves`, ainsi que chaque valeur vivante depuis sa case, rangée avant le point sûr. La traduction continue. Tant que rien n'a bougé, rien n'est relu, ni les entiers, ni les pointeurs. Seul un contexte changé (autre processus) rend encore la main.
+
+Test : `optimizerssa` `testIrTranslationSurvivesMovingCollections`. Dans une version liée en voie 3, la boucle alloue ; les collectes déplacent le tableau tenu en registre ; le résultat reste celui de l'interpréteur. Vérifié aussi en local, par un script `st` au seuil 1 de l'optimiseur, sous `ST_GC_YOUNG=65536`, `ST_GC_VERIFY=1` et `ST_GC_STEP=200`. Les variantes complètes sont confiées à la CI.
+
+Pas fait : des entiers *détagués* en registre. Toutes les valeurs restent des oops (SmallInteger tagué). Détaguer demanderait de retaguer à chaque sortie d'après le type de chaque valeur, et les opérations rapides gardent déjà leurs opérandes tagués (`addo` sur `b - 1`).
+
+### Étape 7 : guides et bilan (#454, 2026-12-27)
+`docs/jit.md` gagne une section LIR : format, registres, vérification, les deux étages, mise au point, mesures. `AGENTS.md` décrit `ST_JIT_EMIT=3` comme la vérification de chaque LIR, nomme `SysRtLir` et ajoute la cible de fuzz `lir`.
+
+Les variantes de la CI ne changent pas :
+- le job `jit` (`ST_JIT_EMIT=3`, seuil 1) vérifie maintenant chaque LIR des deux étages ;
+- les variantes GC et `ST_OPT_THRESHOLD=1` couvrent la relecture après une collecte (étape 6).
+
+Bilan de l'épique, jitcost (`--st-jit 1 --st-opt 0`), avant et après :
+
+| | avant (texte) | après (LIR) |
+|---|---|---|
+| instructions du lancement | 178 729 399 | 58 541 092 (−67 %) |
+| code ajouté | 224 246 | 142 342 (−37 %) |
+| refus | 0 | 0 |
+
+Les bancs (`bench/check.sh`) sont confiés à la CI.
+
+### Suite de l'étape 4 : résultats en registre, fenêtres des blocs (2026-12-27)
+**Régression mesurée.** Le minibench du début de session (`s := s + (i bitAnd: 7)` sur 3 millions de tours) exécutait 13 % d'instructions de plus que le JIT par texte : 492 millions au lieu de 435. Dans la LIR, chaque résultat d'une opération arithmétique ou d'un sélecteur spécial était rangé dans sa case. Au point de reprise qui suit, toute la pile était rangée, puis la valeur relue en mémoire. Le receveur et l'argument de `bitAnd:` étaient aussi rangés sur le chemin rapide.
+
+**Correction.**
+- Un tel résultat va dans le registre propre de sa case (genre `slReg`, un registre par profondeur, au plus 16) et traverse le point de reprise.
+- L'entrée de l'interpréteur à ce point le relit de sa case. Le point de reprise note les cases gardées (`KeepAt`), et chaque entrée a un petit bout de code qui les relit.
+- Le receveur et les arguments ne sont rangés que pour l'envoi. Après l'envoi lent, le résultat est relu dans le registre.
+- Avant tout appel qui peut collecter (`opt-ivar-at`, `opt-ivar-at-put!`, `barrier-hit!`, `ctx-touch!`, `ctx-escape-chain!`), les registres sont rangés (`slFlushRegs:`).
+
+**Échecs de la CI (PR #457).**
+- `95-profile-viewer` (job `jit`) : le nouvel étage 2 n'ouvrait la fenêtre d'interruption qu'aux sauts arrière. Les ticks du profileur ne tombaient donc qu'aux envois et aux entrées, et la ligne `n < 2 ifTrue:` de `fib:` n'avait plus d'échantillon. Chaque bloc hors des boucles ouvre maintenant une fenêtre (`slWindow:d:` : `irq`, et `ip-pc`/`ip-sp` rangés seulement si une interruption attend). Les blocs dans une boucle n'en ont pas : le saut arrière les couvre.
+- `99-world-lispmem` (deux jobs) : le module `SysRtLir` (étape 1) grossit le noyau de 60 Ko. Dans l'enfant de 16 Mo, le tas se trouve plein dans le repli de `basicNew:`, qui lève une `Error` que l'enfant ne rattrape pas (« erreur fatale »), au lieu d'une primitive qui arrête la VM (trap 2, « tas plein »). Le programme ne dépend plus de l'allocation qui trouve le tas plein. Il vérifie que l'hôte est intact, que l'enfant meurt de la mémoire ou rend l'erreur, et qu'il repart après la remise à zéro.
+
+Mesures, en instructions de la VM (premier passage du minibench après chauffe, JIT seul) :
+
+| | JIT par texte (master) | LIR avant | LIR après |
+|---|---|---|---|
+| fib 27 | 522 M | 484 M | 484 M |
+| boucle 3M | 435 M | 492 M | 402 M (−8 % / master) |
+| inject ×300 | 570 M | 553 M | 547 M |
+| points 300k | 1 643 M | 1 595 M | 1 595 M |
+
+jitcost : 64,4 millions d'instructions de traduction (58,5 avant), 158 237 instructions ajoutées (142 342). C'est le coût des bouts d'entrée et des fenêtres.
+
+**Correctif (2026-12-27) : fenêtre d'interruption à une reprise.**
+- **Symptôme** : `tui::workspace_defines_a_class_and_a_method` échouait. Le premier do-it du Workspace ne démarrait pas, le bureau devenait inactif, et l'attente sautait jusqu'à la touche programmée à `u64::MAX / 2` (débordement de la VM).
+- **Cause** : la fenêtre d'interruption ouverte en début de bloc hors des boucles supposait la pile en mémoire. Or un début de bloc est aussi la reprise qui suit un envoi, où des valeurs restent gardées en registre (`KeepAt`). Une interruption qui changeait de processus ou collectait les perdait.
+- **Correctif** : après la fenêtre, les valeurs gardées sont relues de leurs cases (`slReloadKept:`, comme à l'entrée depuis l'interpréteur). Une première version supprimait ces fenêtres ; elle a été abandonnée.
+- **Test ajusté** : `stl/88-imageresume` frôlait le maximum du tas de 64 Mo du harnais, avec l'éditeur d'image encore vivant pendant que le vérificateur relisait l'image. Le moindre changement du code produit le faisait tomber en tas plein. L'éditeur est maintenant rendu avant la vérification.

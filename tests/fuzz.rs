@@ -692,6 +692,53 @@ Eval [
     budget: 400_000_000,
 };
 
+const LIR: Target = Target {
+    name: "lir",
+    // IR de bas niveau du JIT (SysRtLir, épique #455) : des octets quelconques, à partir de LIR valides
+    // (boucle, appel, opération avec dépassement, registres objets), sont acceptés ou refusés par le
+    // vérificateur du runtime (LispEnvironment lir:mode:) avec un message ; une LIR acceptée se
+    // désassemble et le générateur en tire toujours du code (étape 2) ; jamais une autre erreur, ni
+    // un trap
+    driver: r#"
+Eval [
+  | enc w seeds g f |
+  w := [:s :v | | x | x := v < 0 ifTrue: [v + (1 bitShift: 64)] ifFalse: [v]. 0 to: 7 do: [:k | s nextPut: ((x bitShift: -8 * k) bitAnd: 255)]].
+  enc := [:types :labels :code | | s |
+    s := WriteStream on: (ByteArray new: 64).
+    w value: s value: types size. w value: s value: labels. w value: s value: code size.
+    types do: [:t | s nextPut: t]. (types size + 7 // 8 * 8 - types size) timesRepeat: [s nextPut: 0].
+    code do: [:x | w value: s value: x].
+    s contents].
+  g := [:n | (LispEnvironment runtime globalNamed: n) address * 4 + 2].
+  f := [:n | (LispEnvironment runtime functionNamed: n) entry * 4 + 1].
+  seeds := {
+    enc value: #(1 1) value: 2 value: {1 + 256. 0. 1. 12 + 256. -1. 3. 31 + 512. 1. 0. 41. 11 + 512. -1. 4. 7. 16 + 512. 0. 0. 5. 9 + 256. -1. 3. 12 + 256. -1. 7. 8 + 256. -1. 0}.
+    enc value: #(2 1) value: 1 value: {1 + 256. 0. g value: 'ip-ctx'. 7 + 512. -1. f value: 'ctx-touch!'. 0. 7 + 256. -1. f value: 'gc-check!'. 1 + 256. 0. g value: 'ip-ctx'. 21 + 512. 1. 0. 29. 35 + 768. 1. 4. 5. 3. 8 + 256. -1. 4. 12 + 256. -1. 3. 8 + 256. -1. 1}.
+    enc value: #(0 1 2) value: 0 value: {38 + 256. 1. 123456789. 6 + 512. -1. g value: 'ip-pc'. 4. 13. -1. 14. -1. 15. 0. 8 + 256. -1. 5}}.
+  Fuzz seeds: (seeds collect: [:b | | t | t := String new: b size. b doWithIndex: [:x :k | t basicAt: k put: x]. t]).
+  Fuzz run: [:in | | b r |
+    b := ByteArray withAll: ((1 to: in size) collect: [:k | in basicAt: k]).
+    r := LispEnvironment runtime lir: b mode: 1.
+    (r isNil or: [r isString]) ifFalse: [self error: 'réponse inattendue'].
+    r := LispEnvironment runtime lir: b mode: 2.
+    r isString ifFalse: [self error: 'réponse inattendue du générateur'].
+    r = 'refusée par le générateur' ifTrue: [self error: 'LIR acceptée que le générateur refuse'].
+    nil]
+]
+"#,
+    lisp: &["lir-"],
+    dictionary: &[
+        b"\x01\x01",
+        b"\x07\x02",
+        b"\x0c\x01",
+        b"\x08\x01",
+        b"\xff\xff\xff\xff\xff\xff\xff\xff",
+        b"\x23\x03",
+    ],
+    max_len: 512,
+    budget: 200_000_000,
+};
+
 const IR_LINK: Target = Target {
     name: "irlink",
     // IR SSA, épique #437, étape 7 : ce que le runtime vérifie avant de traduire une SsaMethod
@@ -1933,8 +1980,9 @@ fn target_named(n: &str) -> &'static Target {
         "proxy" => &PROXY,
         "ir" => &IR,
         "irlink" => &IR_LINK,
+        "lir" => &LIR,
         _ => panic!(
-            "cible inconnue : {n} (wire dbcodec dblog dbindex parser compiler outline grammar sheet deck recipe packages json typedecode calendar ics shell font reflector image imageheap imageverify changelog migrate snapshot proxy ir irlink)"
+            "cible inconnue : {n} (wire dbcodec dblog dbindex parser compiler outline grammar sheet deck recipe packages json typedecode calendar ics shell font reflector image imageheap imageverify changelog migrate snapshot proxy ir irlink lir)"
         ),
     }
 }
@@ -1961,6 +2009,14 @@ fn proxy_smoke() {
 fn ir_smoke() {
     let (e, found) = campaign(&IR, 1, 1000, 600);
     let r = report(&IR, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn lir_smoke() {
+    let (e, found) = campaign(&LIR, 1, 1000, 600);
+    let r = report(&LIR, &e, &found);
     eprintln!("{r}");
     assert!(found.is_empty(), "{r}");
 }
