@@ -2721,3 +2721,15 @@ Reste à voir : `fib` n'a pas de version optimisée, et il est 4 % plus lent ave
 - **Mesures** (banc contrôlé) : sum:n: 31,8 → 28,2 millions d'instructions, pts: 779,3 → 777,5, inj: inchangé.
 - **Test** : `testIrValidityAfterReshapeInLoop`. Un processus plus prioritaire change la forme de la classe pendant une boucle de 400 000 tours. Le test vérifie que le changement survient pendant la boucle, que la version est déliée et que le résultat est exact.
 - **Limite vue en chemin** : inliner un accesseur envoyé à `self` (`s := s + self v`) donne une IR refusée par le juge (« champ 0 sans garde de classe qui le domine »). Le receveur n'a pas de garde de classe dans la version.
+
+**Optimisation de l'IR : paramètres de bloc morts (2026-12-27, épique #467).**
+- **Constat** : la tête de boucle de `sum:n:` avait cinq paramètres. Trois (cases des envois inlinés, nil à l'entrée et `p` au saut arrière) n'étaient lus par aucune instruction ni par aucun état de désoptimisation. Ils coûtaient pourtant trois copies à chaque tour.
+- **Changement** : la passe `pruneParams` (dans `fold`) retire ces paramètres et leurs arguments.
+  - Un paramètre est vivant s'il est l'opérande d'une instruction autre qu'un saut, ou s'il est nommé par un état.
+  - Un argument de saut ne rend sa valeur vivante que si le paramètre qui le reçoit l'est (point fixe).
+  - Un paramètre qui ne fait que passer d'un tour à l'autre est donc mort.
+- **Mesures** (banc contrôlé) : sum:n: 28,2 → 26,4 millions d'instructions, pts: 777,5 → 773,0, inj: 260,7 → 258,9.
+- **Test** : `testIrPrunesDeadBlockParams` (la tête de `loop:n:` ne garde que s et i ; mêmes résultats, version abaissée et IR interprétée). Ont aussi passé : les suites de l'optimiseur, `deoptimization`, `stl/85` sous `ST_OPT_THRESHOLD=1 ST_JIT_THRESHOLD=1`, et 387 méthodes du noyau passées dans l'optimiseur.
+- **Décompte d'un tour de `sum:n:` après ce changement** : environ 88 instructions de la VM pour environ 33 instructions de la LIR.
+  - Le gros du reste est l'arithmétique étiquetée : détaguer et retaguer les opérandes d'une multiplication, ou corriger l'étiquette d'une addition (#464).
+  - S'y ajoutent les lectures de champ (adresse puis lecture) et le code de pile du générateur.

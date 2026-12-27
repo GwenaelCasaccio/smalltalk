@@ -2521,6 +2521,7 @@ Object subclass: SsaOptimizer [
       b := self pruneBlocks.
       b := self mergeBlocks or: [b].
       c := self pruneValues.
+      c := self pruneParams or: [c].
       more := a or: [b or: [c]].
       n := n + 1].
     self pruneDeopts
@@ -2692,6 +2693,47 @@ Object subclass: SsaOptimizer [
         keep := (b at: 3) reject: [:i | (i at: 4) notNil and: [(pure includes: (i at: 1)) and: [(used includes: (i at: 4)) not]]].
         keep size < (b at: 3) size ifTrue: [b at: 3 put: keep. any := true. changed := true]]].
     ^changed
+  ]
+  "paramètres de bloc sans usage retirés, avec leurs arguments dans les sauts (hors du bloc 0). Un
+   paramètre est vivant s'il est l'opérande d'une instruction autre qu'un saut, ou nommé par un état ;
+   un argument de saut ne rend vivante sa valeur que si le paramètre qui le reçoit l'est (un paramètre
+   qui ne fait que passer d'un tour à l'autre est mort)"
+  pruneParams [
+    | blocks live work jumps dead |
+    blocks := builder blocks.
+    live := Set new.
+    jumps := OrderedCollection new.
+    blocks do: [:b | (b at: 3) do: [:i | | a k |
+      a := i at: 2.
+      (i at: 1) = 30
+        ifTrue: [jumps add: a]
+        ifFalse: [(SsaInstr valueOperands: (i at: 1) size: a size) do: [:j | live add: (a at: j)]].
+      k := SsaInstr deoptOperand: (i at: 1) size: a size.
+      k > 0 ifTrue: [SsaRef mapState: (builder deopts at: (a at: k) + 1) with: [:v | live add: v. v]]]].
+    (blocks at: 1) first do: [:q | live add: q].
+    work := true.
+    [work] whileTrue: [
+      work := false.
+      jumps do: [:a | | ps |
+        ps := (blocks at: (a at: 1) + 1) at: 1.
+        1 to: (a at: 2) do: [:j |
+          ((live includes: (ps at: j)) and: [(live includes: (a at: 2 + j)) not]) ifTrue: [
+            live add: (a at: 2 + j). work := true]]]].
+    dead := Set new.
+    blocks do: [:b | (b at: 1) do: [:q | (live includes: q) ifFalse: [dead add: q]]].
+    dead isEmpty ifTrue: [^false].
+    blocks do: [:b | (b at: 3) do: [:i | (i at: 1) = 30 ifTrue: [| a ps keep |
+      a := i at: 2.
+      ps := (blocks at: (a at: 1) + 1) at: 1.
+      keep := OrderedCollection new.
+      1 to: (a at: 2) do: [:j | (dead includes: (ps at: j)) ifFalse: [keep add: (a at: 2 + j)]].
+      i at: 2 put: (Array with: (a at: 1) with: keep size) , keep asArray]]].
+    blocks do: [:b | | ps ts |
+      ps := OrderedCollection new. ts := OrderedCollection new.
+      (b at: 1) doWithIndex: [:q :j | (dead includes: q) ifFalse: [ps add: q. ts add: ((b at: 2) at: j)]].
+      b at: 1 put: ps asArray.
+      b at: 2 put: ts asArray].
+    ^true
   ]
   "états de désoptimisation nommés par une instruction seulement, renumérotés"
   pruneDeopts [
