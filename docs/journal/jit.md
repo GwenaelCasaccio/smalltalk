@@ -2141,3 +2141,39 @@ dans une issue de suivi.
 
 **Tests.** `testQueueLowersThroughIrOnlyAVersionThatStaysHot` (`optimizerssa.st`) : version sans IR
 à la première entrée dans la file, abaissée et liée quand elle reste chaude, même résultat.
+
+### Abaissement par l'IR ouvert par défaut : la validité partagée (#441, 2026-12-27)
+
+**Cause.** La version abaissée en second temps (`relowered:`) partageait son association de
+validité (`méthode d'origine -> true`) avec la version qu'elle remplace : la traduction de l'IR
+reprend les littéraux de la version de l'optimiseur. Or lier la version abaissée délie l'ancienne,
+et `opt-unlink-at!` passe à false l'association de l'ancienne (trouvée par `opt-validity`). La
+nouvelle version était donc invalide dès sa liaison. Au premier saut arrière de sa boucle, son
+contrôle de validité l'envoyait à `deoptimize:`, et ainsi de suite à chaque appel, tant qu'elle
+restait liée. Ces désoptimisations répétées remplissaient le tas. `collect:` le montrait la
+première, car l'optimiseur s'en sert lui-même juste après la liaison. L'optimisation directe
+(`Optimizer optimize:`) n'avait pas le défaut : elle lie la version abaissée sans version précédente.
+
+**Comment on l'a trouvé.** Les étapes :
+- un programme du harnais de 60 s : `collect:` recompilé (traduction neuve, avec profil), optimiseur
+  au seuil 1, la boucle s'arrête quand la version porte une SsaMethod ;
+- `relowered:` surchargé pour écrire les octets de la version et de la version abaissée, puis un
+  bloc qui écrit chaque élément : le bloc n'est appelé qu'une fois ;
+- la version abaissée liée sans SsaMethod, ou laissée à l'interpréteur, s'emballe aussi. Ce n'est
+  donc ni la traduction de l'IR en code de la VM, ni le texte relu pendant #440 ;
+- `deoptimize:` tracé, et la valeur de l'association écrite après la liaison :
+  `collect:->false`, le même objet dans les deux versions.
+
+**Correction.** `Optimizer class >> renewValidityIn:` remplace, dans les littéraux de la SsaMethod
+juste traduite, chaque association de validité (clé : une `CompiledMethod`) par une copie. Les
+contrôles de la version abaissée et `opt-validity` du runtime lisent alors la sienne. Rien ne change
+dans le runtime.
+
+**Abaissement remis par défaut** : `OptimizerState >> lowersThroughIr` rend vrai sauf après
+`Optimizer lowersThroughIr: false`.
+
+**Tests.** `optimizer.st` passe avec l'IR ouverte par défaut (18 s ; tas plein avant).
+`testQueueLowersThroughIrOnlyAVersionThatStaysHot` (`optimizerssa.st`) vérifie de plus que la version
+abaissée a une validité vraie et celle qu'elle remplace une validité fausse. Sans la correction, ce
+test échoue sur cette assertion. `optimizerssa` et `85-optimizer*` passent. Les variantes et les
+bancs sont pour la CI.

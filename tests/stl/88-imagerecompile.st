@@ -61,6 +61,9 @@ Eval [
   Transcript showCr: 'translated: ' , ((e translateCodeTo: old) > 1000) printString.
   sends := (e bytesOf: (e methodField: 'bytecodes' of: (e methodDesignated: 'ImgCalc>>pick:') last)) asArray collect: [:c | c value].
   Transcript showCr: 'pick: in the old form ' , sends printString.
+  "(les déchets de la traduction vers l'ancien contrat rendus avant la seconde : l'image du système
+   entier, lue et traduite deux fois, est près du maximum du tas des harnais, 64 Mo)"
+  Smalltalk gcAtOnce.
   e translateCode.
   e recompileClass: 'ImgCalc' translator: nil.
   e compile: 'label ^''calc '' , self total printString' in: 'ImgCalc'.

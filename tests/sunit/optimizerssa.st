@@ -501,11 +501,16 @@ TestCase subclass: OptimizerSsaTest [
        b entryGuarded: p n: 10. n := n + 1. (n \\ 500) = 0 ifTrue: [(Delay forMilliseconds: 1) wait]].
      (self expect: (Deoptimizer mapOf: m optimizedVersion) ssaMethod notNil) to beTrue.
      (self expect: (Optimizer events anySatisfy: [:e | e kind == #lowered and: [e method == m]])) to beTrue.
+     "la version abaissée a sa propre validité : lier à la place de v passe celle de v à false, qui
+      était aussi la sienne (désoptimisée à chaque tour de boucle, collect: emballé, #441)"
+     (self expect: (self validityOf: m optimizedVersion for: m) value) to beTrue.
+     (self expect: (self validityOf: v for: m) value) to beFalse.
      (self expect: (b entryGuarded: p n: 100)) to equal: r0]
       ensure: [
         Optimizer mirror linkOptimized: nil for: m dependencies: #().
         wasRunning ifFalse: [Optimizer stop]]
   ]
+  validityOf: aVersion for: aMethod [ ^aVersion literals detect: [:x | x class == Association and: [x key == aMethod]] ]
   testIrTranslationSurvivesMinorCollectionsAfterItsExits [
     "une sortie de la traduction rend la main à l'interpréteur sur un envoi ou un bloc (ici la fermeture,
      que l'IR ne fait pas) dont le gc-check! fait une collecte mineure : ctx-cache! réarmait le piège du
