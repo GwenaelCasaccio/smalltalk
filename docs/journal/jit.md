@@ -2180,3 +2180,93 @@ bancs sont pour la CI.
 
 ### Saut arrière qui ne ferme pas une boucle (#439, 2026-12-27)
 Le JIT des méthodes (`SysRtJit sjAnalyze:`) calculait les profondeurs de pile en une seule passe vers l'avant. Le code atteint seulement par un saut arrière, et placé avant ce saut, était vu sans profondeur connue. Il restait à -1, et son `RETURN_TOP` lisait une case hors de la pile : `nil`, ou l'argument dans l'exemple de l'issue. Les régions n'y étaient pour rien, car la répartition par `pc` retrouve un bloc déjà dépassé. L'analyse recommence maintenant ses passes jusqu'à un point fixe, comme le vérificateur des méthodes : une nouvelle passe dès qu'un saut arrière pose une profondeur nouvelle. Le nombre de passes reste borné, car chaque profondeur n'est posée qu'une fois. Test : `tests/stl/43-stjit-backjump.st`, une méthode construite octet par octet et lancée aussi sous `ST_JIT_THRESHOLD=1`. L'abaissement de l'IR garde son ordre postfixe inverse, qui produit du code plus proche de celui du compilateur.
+
+## IR de bas niveau du JIT, LIR (épique #455)
+
+Le JIT des méthodes (étage 2) et l'abaissement natif de l'IR SSA écrivaient leurs traductions en
+expressions parenthésées, héritées du compilateur Lisp retiré. L'émetteur direct (`SysRtAsm`) les
+découpait en jetons, refaisait un arbre, pliait les constantes et générait les instructions de la
+VM. Ce format n'a ni types ni points sûrs explicites. L'épique le remplace par une IR de bas niveau,
+la LIR, construite directement par les deux traductions.
+
+### Étape 0 : inventaire et mesures de référence (#447, 2026-12-27)
+**Inventaire du format en expressions.**
+- **Qui l'écrit** :
+  - l'étage 2 (`SysRtJit`, méthodes `sj*`, environ 1 200 lignes) ;
+  - l'abaissement natif de l'IR (`ssa*`, environ 500 lignes).
+
+  Ils l'écrivent par 286 appels `sj:` (fragment de texte) et `sjn:` (nombre). Les fragments sont
+  découpés en jetons au fil de l'écriture (`SysRtAsm frag:`). Le texte n'est gardé que pour
+  `stjit-dump` et la voie stricte (`ST_JIT_EMIT=3`).
+- **Les formes** : `define` (une seule fonction sans paramètre), `let`, `set!` (local ou globale),
+  `if`, `cond`, `while`, `begin`, `and`, `or`, `not`, `return`, `load`/`store` (mot ou `u8`),
+  `sti`, `cli`, `irq-wanted`. S'y ajoutent 17 opérations binaires (`+ - * / mod & | ^ << >> >>>
+  = != > >= < <=`) et 3 opérations avec repli au dépassement (`+? -? *?`, troisième argument : la
+  valeur de repli).
+- **Les noms connus de l'émetteur** :
+  - 19 fonctions du runtime : `stjit-send!`, `stjit-special!`, `stjit-nonbool!`, `stjit-int-slow!`,
+    `stjit-zone`, `finish-return!`, `attempt-to-assign!`, `gc-check!`, `oop-alloc`, `oop-class`,
+    `wb-at!`, `fwd-same?`, `barrier-hit!`, `ctx-touch!`, `ctx-escape-chain!`,
+    `op-h-return-home`, `opt-ivar-at`, `opt-ivar-at-put!`, `prim-int` ;
+  - une vingtaine de globales : `ip-ctx`, `ip-pc`, `ip-sp`, `ip-lits`, `ip-jit`, `gc-moves`,
+    `mc-epoch`, `prof-counting`, `step-proc`, `fwd-live`, `st-nil`, `st-true`, `st-false`,
+    `cls-smallint`…
+
+  Les locaux de la traduction sont `c` (contexte), `l` (littéraux), `s` (receveur), `pc`, `p`,
+  `q`, `g`, `ej`, `ib`, ainsi que `tv<k>` (temporaires en locaux) et `y<k>` (valeurs gardées des
+  régions). `c`, `l` et `s` désignent des objets : ils sont relus après chaque appel qui peut
+  collecter (`sj-refresh!`), ce que rien ne vérifie.
+- **La génération** suit les règles de l'ancien compilateur Lisp : un local de la VM par liaison,
+  réservé à l'entrée, et des expressions évaluées sur la pile de la VM.
+
+**Décisions pour la LIR.**
+- **Registres virtuels mutables, pas SSA.** L'IR SSA reste le niveau objet, celui de l'optimiseur.
+  La LIR est le niveau machine, comme le code d'une machine avant l'allocation de ses registres. Un
+  registre peut être écrit plusieurs fois (`pc`, `tv<k>`, les locaux des boucles). Ses points de
+  jonction ne demandent donc ni paramètres de blocs ni copie parallèle : une traduction de l'étage 2
+  se fait en un seul passage.
+- **Types des registres** :
+  - **mot** : entier brut, entier étiqueté ou adresse hors du tas, jamais déplacé ;
+  - **objet** : un pointeur que la collecte peut déplacer.
+
+  Le vérificateur refuse un registre objet vivant à travers un appel qui peut collecter. La règle des
+  racines devient vérifiée au lieu d'être tenue à la main.
+- **Opérandes** : un registre, un immédiat ou une globale du runtime, lue au moment où l'instruction
+  la pousse.
+- **Ordre d'évaluation** : celui de l'arbre d'origine. Une instruction et ses opérandes s'écrivent
+  en ordre postfixe.
+- **Générateur** : une valeur écrite une fois, lue une fois et consommée dans l'ordre de la pile
+  reste sur la pile de la VM. On obtient ainsi le même code que la génération par arbre. Une valeur
+  qui ne l'est pas prend un local. Les autres registres prennent un local de la VM.
+- **Chemin de migration** :
+  - à l'étape 2, l'émetteur traduit son arbre en LIR puis génère depuis la LIR : toutes les
+    traductions existantes passent par la LIR et la suite entière la vérifie ;
+  - les étapes 3 et 4 remplacent l'écriture de texte par la construction directe de la LIR ;
+  - l'étape 5 retire le découpage, l'analyse et l'arbre.
+
+**Mesures de référence** (sur `correctifs`, cf42cc0).
+- **Coût des traductions** : `bench/realtime/jitcost.st`, nouveau programme. Il compile 250 méthodes
+  neuves de cinq formes (boucle arithmétique, envois et cascade, blocs et itérateurs, variables
+  d'instance et comparaisons, retour non local), puis active chacune deux fois au seuil 1.
+
+  | | seuil 1 (`--st-jit 1 --st-opt 0`) | seuil 0 (`--st-jit 0`) |
+  |---|---|---|
+  | traductions | 449 (méthodes et blocs), aucun refus | 0 |
+  | instructions de la VM | 119 à 123 millions | 14,4 millions |
+  | code ajouté | 232 176 instructions (517 par traduction) | 0 |
+  | temps réel | 125 à 143 ms | 7 ms |
+
+  Soit environ 235 000 instructions de la VM, et 0,3 ms, par traduction.
+- **Exécution** : meilleur de 5 essais après chauffe, en ms (programme du 2026-12-27 : `fib 27`,
+  boucle de 3 millions de tours, `inject:into:` sur 1 000 éléments 300 fois, 300 000 additions de
+  points).
+
+  | | interpréteur | JIT seul | JIT adaptatif |
+  |---|---|---|---|
+  | `fib 27` | 228 | 230 | 230 |
+  | boucle | 862 | 104 | 107 |
+  | `inject:into:` | 372 | 274 | 251 |
+  | points | 1 053 | 1 069 | 776 |
+
+- Les bancs de la CI (`bench/check.sh`, `bench/baseline.txt`) restent la référence pour les
+  instructions par unité : ils ne doivent pas bouger de plus de 3 %.
