@@ -2702,3 +2702,12 @@ Reste à voir : `fib` n'a pas de version optimisée, et il est 4 % plus lent ave
   - nouveau `testQuietArithmeticSitesBecomeIntArith` (produit entier d'après le profil, site qui a vu un flottant resté un envoi, débordement vers un grand entier) ;
   - attentes ajustées : `guardsIn:` ne compte plus les gardes d'entier de l'IR abaissée ; `inlinesBlocks:` cherche un point dans un bloc inliné aussi parmi les littéraux (points des gardes) ; `testRedefinitionFromAnInlinedBodyIsSeenAfterItsSend` vérifie un point à deux cadres ; `argsAfterGc:n:` compare `s < 0.0`.
   - Suites de l'optimiseur (neuf) et deoptimization, `stl/85` sous `ST_OPT_THRESHOLD=1 ST_JIT_THRESHOLD=1`, 387 méthodes du noyau passées dans l'optimiseur de l'IR sans erreur.
+
+**Optimisation de l'IR : copie parallèle des arguments de saut (2026-12-27, épique #467).**
+- **Constat** : la LIR d'un tour de `sum:n:` copiait les arguments d'un saut en deux temps : tous dans des temporaires (`Scr`), puis chacun dans le registre de son paramètre. Cela faisait dix `mov` au saut arrière pour cinq paramètres, dont trois reçoivent `p`, qui ne change jamais.
+- **Changement** : `SysRtJit ssaParallelMoves:` ordonne les copies.
+  - Une copie dont la source est sa destination est omise.
+  - Une copie est émise dès qu'aucune copie restante ne lit sa destination.
+  - Un cycle est rompu par le registre `Scr[0]`, qui garde l'ancienne valeur d'une destination.
+- **Mesures** (banc contrôlé) : sum:n: 34,8 → 31,8 millions d'instructions, pts: 780,7 → 779,3, inj: 263,7 → 260,7.
+- **Test** : `testIrLoweringSwapsJumpArguments` (deux paramètres échangés à chaque tour : `r24 ← a`, `a ← b`, `b ← r24` ; version abaissée et IR interprétée identiques à l'originale). Suites optimizerssa, deoptimization et lir, `stl/85` sous `ST_OPT_THRESHOLD=1 ST_JIT_THRESHOLD=1`.
