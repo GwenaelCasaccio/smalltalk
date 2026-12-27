@@ -75,6 +75,18 @@ Object subclass: SsaOptBench [
   bumps: p n: n [ 1 to: n do: [:i | p bump]. ^p x ]
   hooked: p n: n [ | s | s := 0. 1 to: n do: [:i | hook value: i. s := s + p x]. ^s ]
   doubling: p n: n [ | i | i := 1. 1 to: n do: [:k | i := i + i. p x]. ^i ]
+  "entiers bruts (#464) : somme, produit et différence, comparaisons brut contre étiqueté (<, <=, =)"
+  rawMix: p n: n [
+    | a c |
+    a := 0. c := 0.
+    1 to: n do: [:i |
+      a := a + (p x * i) - 7.
+      a < n ifTrue: [c := c + 1].
+      n <= a ifTrue: [c := c + 10].
+      i = p x ifTrue: [c := c + 100].
+      a = n ifTrue: [c := c + 1000]].
+    ^(a * 1000) + c
+  ]
   "deux paramètres de boucle échangés à chaque tour : copie parallèle avec un cycle"
   swaps: p n: n [ | a b t | a := 1. b := p x. 1 to: n do: [:i | t := a. a := b. b := t]. ^(a * 1000) + b ]
   "argument lu après des allocations qui collectent (registre relu), comparaison suivie d'un saut"
@@ -719,6 +731,21 @@ TestCase subclass: OptimizerSsaTest [
     [#(10 61 62 63 64 70) do: [:n | r2 add: (b doubling: p n: n)]] ensure: [out unlink].
     (self expect: r1 asArray) to equal: (#(10 61 62 63 64 70) collect: [:n | 1 bitShift: n]).
     (self expect: r2 asArray) to equal: r1 asArray
+  ]
+  "entiers bruts dans le code natif (#464) : mêmes résultats que l'originale (calculés avant la
+   liaison) pour des valeurs négatives, des égalités aux bornes des comparaisons mixtes, et des sommes
+   et produits qui dépassent SmallInteger maxVal (désoptimisation, grand entier exact)"
+  testIrRawIntegersMatchOriginal [
+    <timeout: 120000>
+    | b ssa out cases |
+    b := SsaOptBench new.
+    ssa := self irOf: #rawMix:n: warm: [b rawMix: (self pt: 3 y: 4) n: 9].
+    out := SsaOptimizer optimize: ssa.
+    cases := {{self pt: 3 y: 4. 9}. {self pt: 3 y: 4. 0}. {self pt: 2 y: 0. 4}. {self pt: -5 y: 0. 30}. {self pt: 0 y: 0. 7}.
+      {self pt: SmallInteger maxVal // 3 y: 0. 5}. {self pt: SmallInteger maxVal y: 0. 2}. {self pt: SmallInteger minVal // 2 y: 0. 3}}.
+    cases do: [:c | | expected |
+      expected := b rawMix: (c at: 1) n: (c at: 2).
+      (self expect: (self both: out do: [b rawMix: (c at: 1) n: (c at: 2)])) to equal: expected]
   ]
   "paramètres de bloc morts (cases des envois inlinés, que la boucle ne fait que passer d'un tour à
    l'autre) retirés avec leurs arguments : la tête de la boucle de loop:n: ne garde que s et i ; mêmes
