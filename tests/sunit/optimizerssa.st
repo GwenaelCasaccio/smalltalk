@@ -720,6 +720,20 @@ TestCase subclass: OptimizerSsaTest [
     (self expect: r1 asArray) to equal: (#(10 61 62 63 64 70) collect: [:n | 1 bitShift: n]).
     (self expect: r2 asArray) to equal: r1 asArray
   ]
+  "paramètres de bloc morts (cases des envois inlinés, que la boucle ne fait que passer d'un tour à
+   l'autre) retirés avec leurs arguments : la tête de la boucle de loop:n: ne garde que s et i ; mêmes
+   résultats que l'originale"
+  testIrPrunesDeadBlockParams [
+    <timeout: 120000>
+    | b p ssa out params |
+    b := SsaOptBench new. p := self pt: 3 y: 4.
+    ssa := self irOf: #loop:n: warm: [b loop: p n: 5].
+    out := SsaOptimizer optimize: ssa.
+    params := out blocks inject: 0 into: [:a :k | a + k params size].
+    (self expect: params) to equal: 2.
+    (self expect: (self both: out do: [b loop: p n: 500])) to equal: (b loop: p n: 500).
+    (self expect: (self both: out do: [b loop: p n: 0])) to equal: 0
+  ]
   "arguments de saut qui s'échangent (a et b) : la copie parallèle rompt le cycle par un temporaire ;
    version abaissée et IR interprétée donnent le résultat de l'originale"
   testIrLoweringSwapsJumpArguments [
