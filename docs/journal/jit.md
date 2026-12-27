@@ -2763,3 +2763,19 @@ Reste à voir : `fib` n'a pas de version optimisée, et il est 4 % plus lent ave
   - `testIrInlinesSelfAccessor` (avec garde : sous-classe qui ajoute un champ, sous-classe qui redéfinit).
   - `testIrCustomBodiesInlineSelfAccessor` (méthode héritée par deux sous-classes).
 - **Correction de test sur `ir-optim`** : `testRuntimeQueueTriggersTheOptimizer` attend la version par une boucle bornée à 2 s, au lieu de 10 ms fixes, trop courts sous `ST_GC_VERIFY`.
+
+**Optimisation de l'IR 5 (#463) : intervalles des entiers (2026-12-27).**
+- **Passe `SsaOptimizer>>narrowRanges`**, suivie de `fold`. Elle borne chaque valeur entière : `intk`, `unbox`, `iadd`, `isub`, `imul` et paramètres entiers des blocs.
+  - Les bornes sont affinées dans les blocs dominés par une arête conditionnelle `ilt`, `ile` ou `ieq`, quand cette arête est la seule entrée du bloc.
+  - Ces arêtes donnent aussi des faits relationnels (`a < b`, `a <= b`), qui décident `i > n` dans une boucle `1 to: n do:`.
+  - Point fixe sur les paramètres des boucles (au plus 8 tours), élargis aux bornes des SmallInteger à partir du troisième tour.
+  - Un résultat d'opération est borné par les SmallInteger : au-delà, l'opération désoptimise.
+  - Une branche dont la comparaison est décidée devient un saut. `fold` retire ensuite le bloc mort et la comparaison. Raison `#rangeBranch` comptée par branche.
+- **Pièges** : les types des paramètres de blocs valent 1 objet, 2 entier, 3 booléen dans `SsaBuilder` (0, 1, 2 dans le code de l'IR). Une table de faits copiée d'un bloc à ses dominés doit être une vraie copie.
+- **Portée mesurée** : faible pour l'instant.
+  - Aucune branche décidée sur une charge réaliste : 123 versions abaissées, collections, compilation.
+  - Les tests de bornes que visait l'issue sont dans `at:` et `at:put:`, qui restent des envois (`OrderedCollection>>at:` dépasse la taille des appelées inlinées, et l'IR n'a pas d'accès indexé).
+  - Les résultats de `\\`, `//` et `bitAnd:` sont des envois, donc des objets : pas d'intervalle sans opération entière de plus.
+  - Le retrait du test de débordement de `i + 1` demanderait une borne de `n` sous `SmallInteger maxVal`, qu'un argument n'a pas.
+  - Banc `irlowering` inchangé.
+- **Test** : `testIrRangesDecideLoopTests` (`i >= 1` et `i > n` dans `1 to: n do:` : deux branches de moins ; mêmes résultats pour n = 0, 1, 9 et 100). Les 387 méthodes de gvnhunt passent toutes les passes sans erreur.

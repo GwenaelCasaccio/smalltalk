@@ -2154,7 +2154,7 @@ Object subclass: SsaBuilder [
 Object subclass: SsaOptimizer [
   | builder deps |
   "sélecteurs des passes, dans l'ordre (étapes suivantes de l'épique)"
-  SsaOptimizer class >> passes [ ^#(#fold #promoteInts #fold #hoistInvariants #numberValues #fold) ]
+  SsaOptimizer class >> passes [ ^#(#fold #promoteInts #fold #hoistInvariants #numberValues #fold #narrowRanges #fold) ]
   SsaOptimizer class >> optimize: aSsaMethod [ ^self optimize: aSsaMethod passes: self passes ]
   SsaOptimizer class >> optimize: aSsaMethod passes: anArray [
     | out |
@@ -2747,6 +2747,151 @@ Object subclass: SsaOptimizer [
       b at: 1 put: ps asArray.
       b at: 2 put: ts asArray].
     ^true
+  ]
+  "--- intervalles des entiers (#463) : borne de chaque valeur entière (INTK, UNBOX, IADD, ISUB, IMUL,
+   paramètres entiers des blocs), affinée dans les blocs dominés par une arête conditionnelle (ILT, ILE,
+   IEQ), avec les faits a < b ou a <= b que ces arêtes donnent ; point fixe sur les paramètres des
+   boucles, élargis aux bornes des SmallInteger après trois tours. Un résultat qui sortirait des SmallInteger désoptimise : il est borné par elles. Une branche
+   dont la comparaison est décidée devient un saut (fold retire ensuite le bloc et la comparaison)"
+  narrowRanges [
+    | blocks preds idom kids defs ranges params decide changed round stable |
+    blocks := builder blocks.
+    preds := Array new: blocks size withAll: 0.
+    blocks do: [:b | | t |
+      t := (b at: 3) last.
+      (t at: 1) = 30 ifTrue: [preds at: ((t at: 2) at: 1) + 1 put: (preds at: ((t at: 2) at: 1) + 1) + 1].
+      (t at: 1) = 31 ifTrue: [
+        preds at: ((t at: 2) at: 2) + 1 put: (preds at: ((t at: 2) at: 2) + 1) + 1.
+        preds at: ((t at: 2) at: 3) + 1 put: (preds at: ((t at: 2) at: 3) + 1) + 1]].
+    idom := self dominators.
+    kids := (1 to: blocks size) collect: [:k | OrderedCollection new].
+    2 to: blocks size do: [:k | (idom at: k) notNil ifTrue: [(kids at: (idom at: k) + 1) add: k]].
+    defs := Dictionary new.
+    blocks do: [:b | (b at: 3) do: [:i | (i at: 4) notNil ifTrue: [defs at: (i at: 4) put: i]]].
+    "(paramètres entiers, type 2 : nil tant qu'aucun saut ne les a atteints ; ceux du bloc d'entrée, entiers)"
+    params := Dictionary new.
+    blocks doWithIndex: [:b :k | (b at: 1) doWithIndex: [:q :j | ((b at: 2) at: j) = 2 ifTrue: [
+      params at: q put: (k = 1 ifTrue: [self fullRange] ifFalse: [nil])]]].
+    round := 0.
+    stable := false.
+    [stable or: [round >= 8]] whileFalse: [| joins |
+      round := round + 1.
+      joins := Dictionary new.
+      ranges := Dictionary new.
+      decide := Dictionary new.
+      self range: 1 kids: kids preds: preds defs: defs params: params ranges: ranges ctx: Dictionary new joins: joins decide: decide.
+      stable := true.
+      params keysAndValuesDo: [:q :old | | new |
+        new := joins at: q ifAbsent: [old].
+        (old notNil and: [new notNil]) ifTrue: [
+          new := Array with: ((old at: 1) min: (new at: 1)) with: ((old at: 2) max: (new at: 2)).
+          (round >= 3 and: [new ~= old]) ifTrue: [
+            new := Array with: ((new at: 1) < (old at: 1) ifTrue: [SmallInteger minVal] ifFalse: [old at: 1])
+              with: ((new at: 2) > (old at: 2) ifTrue: [SmallInteger maxVal] ifFalse: [old at: 2])]].
+        new ~= old ifTrue: [stable := false. params at: q put: new]]].
+    stable ifFalse: [^false].
+    changed := false.
+    decide keysAndValuesDo: [:k :target | | b |
+      b := blocks at: k.
+      (b at: 3) removeLast.
+      (b at: 3) addLast: (Array with: 30 with: (Array with: target with: 0) with: false with: nil).
+      Optimizer noteReason: #rangeBranch.
+      changed := true].
+    ^changed
+  ]
+  fullRange [ ^Array with: SmallInteger minVal with: SmallInteger maxVal ]
+  "bloc k (indice depuis 1) et ceux qu'il domine ; ctx : intervalles affinés par les arêtes au-dessus"
+  range: k kids: kids preds: preds defs: defs params: params ranges: ranges ctx: ctx joins: joins decide: decide [
+    | b get t |
+    b := builder blocks at: k.
+    get := [:v | ctx at: v ifAbsent: [ranges at: v ifAbsent: [(params includesKey: v) ifTrue: [params at: v] ifFalse: [self fullRange]]]].
+    (b at: 1) do: [:q | (params includesKey: q) ifTrue: [ranges at: q put: (params at: q)]].
+    (b at: 3) do: [:i | | op a v x y r |
+      op := i at: 1. a := i at: 2. v := i at: 4.
+      op = 4 ifTrue: [x := builder literals at: (a at: 1) + 1. ranges at: v put: (Array with: x with: x)].
+      op = 9 ifTrue: [ranges at: v put: self fullRange].
+      (op between: 13 and: 15) ifTrue: [
+        x := get value: (a at: 1). y := get value: (a at: 2).
+        r := (x isNil or: [y isNil]) ifTrue: [nil] ifFalse: [self range: op x: x y: y].
+        ranges at: v put: r].
+      (op = 31 and: [(a at: 2) ~= (a at: 3)]) ifTrue: [| c d |
+        c := defs at: (a at: 1) ifAbsent: [nil].
+        (c notNil and: [(c at: 1) between: 16 and: 18]) ifTrue: [
+          x := get value: ((c at: 2) at: 1). y := get value: ((c at: 2) at: 2).
+          d := self decide: (c at: 1) x: ((c at: 2) at: 1) y: ((c at: 2) at: 2) facts: (ctx at: #facts ifAbsent: [#()]).
+          (d isNil and: [x notNil and: [y notNil]]) ifTrue: [d := self decide: (c at: 1) x: x y: y].
+          d notNil ifTrue: [decide at: k put: (d ifTrue: [a at: 2] ifFalse: [a at: 3])]]].
+      op = 30 ifTrue: [| ps |
+        ps := (builder blocks at: (a at: 1) + 1) at: 1.
+        1 to: (a at: 2) do: [:j | | q w old |
+          q := ps at: j.
+          (params includesKey: q) ifTrue: [
+            w := get value: (a at: 2 + j).
+            old := joins at: q ifAbsent: [nil].
+            w notNil ifTrue: [joins at: q put: (old isNil ifTrue: [w] ifFalse: [Array with: ((old at: 1) min: (w at: 1)) with: ((old at: 2) max: (w at: 2))])]]]]].
+    t := (b at: 3) last.
+    (kids at: k) do: [:c | | sub |
+      sub := Dictionary new.
+      ctx keysAndValuesDo: [:key :w | sub at: key put: w].
+      ((t at: 1) = 31 and: [(preds at: c) = 1 and: [((t at: 2) at: 2) ~= ((t at: 2) at: 3)]]) ifTrue: [| cmp |
+        cmp := defs at: ((t at: 2) at: 1) ifAbsent: [nil].
+        (cmp notNil and: [(cmp at: 1) between: 16 and: 18]) ifTrue: [
+          self refine: sub op: (cmp at: 1) x: ((cmp at: 2) at: 1) y: ((cmp at: 2) at: 2)
+            holds: c - 1 = ((t at: 2) at: 2) get: get]].
+      self range: c kids: kids preds: preds defs: defs params: params ranges: ranges ctx: sub joins: joins decide: decide]
+  ]
+  "intervalle du résultat de IADD, ISUB, IMUL (borné par les SmallInteger : au-delà, désoptimisation)"
+  range: op x: x y: y [
+    | c lo hi |
+    op = 13 ifTrue: [lo := (x at: 1) + (y at: 1). hi := (x at: 2) + (y at: 2)].
+    op = 14 ifTrue: [lo := (x at: 1) - (y at: 2). hi := (x at: 2) - (y at: 1)].
+    op = 15 ifTrue: [
+      c := Array with: (x at: 1) * (y at: 1) with: (x at: 1) * (y at: 2) with: (x at: 2) * (y at: 1) with: (x at: 2) * (y at: 2).
+      lo := c inject: (c at: 1) into: [:m :e | m min: e].
+      hi := c inject: (c at: 1) into: [:m :e | m max: e]].
+    ^Array with: (lo max: SmallInteger minVal) with: (hi min: SmallInteger maxVal)
+  ]
+  "comparaison ILT, ILE, IEQ décidée par les intervalles : true, false, ou nil"
+  decide: op x: x y: y [
+    op = 16 ifTrue: [(x at: 2) < (y at: 1) ifTrue: [^true]. (x at: 1) >= (y at: 2) ifTrue: [^false]].
+    op = 17 ifTrue: [(x at: 2) <= (y at: 1) ifTrue: [^true]. (x at: 1) > (y at: 2) ifTrue: [^false]].
+    op = 18 ifTrue: [
+      ((x at: 1) = (x at: 2) and: [(y at: 1) = (y at: 2) and: [(x at: 1) = (y at: 1)]]) ifTrue: [^true].
+      ((x at: 2) < (y at: 1) or: [(y at: 2) < (x at: 1)]) ifTrue: [^false]].
+    ^nil
+  ]
+  "comparaison décidée par les faits des arêtes au-dessus ({a. b. strict} : a < b, ou a <= b)"
+  decide: op x: x y: y facts: facts [
+    | has |
+    has := [:a :b :strict | facts anySatisfy: [:f | (f at: 1) = a and: [(f at: 2) = b and: [(f at: 3) or: [strict not]]]]].
+    op = 16 ifTrue: [(has value: x value: y value: true) ifTrue: [^true]. (has value: y value: x value: false) ifTrue: [^false]].
+    op = 17 ifTrue: [(has value: x value: y value: false) ifTrue: [^true]. (has value: y value: x value: true) ifTrue: [^false]].
+    (op = 18 and: [(has value: x value: y value: true) or: [has value: y value: x value: true]]) ifTrue: [^false].
+    ^nil
+  ]
+  "intervalles de x et y dans le bloc atteint quand la comparaison vaut holds, et le fait qu'elle donne"
+  refine: ctx op: op x: x y: y holds: holds get: get [
+    | rx ry nx ny f |
+    f := op = 16
+      ifTrue: [holds ifTrue: [Array with: x with: y with: true] ifFalse: [Array with: y with: x with: false]]
+      ifFalse: [op = 17
+        ifTrue: [holds ifTrue: [Array with: x with: y with: false] ifFalse: [Array with: y with: x with: true]]
+        ifFalse: [nil]].
+    f notNil ifTrue: [ctx at: #facts put: ((Set withAll: (ctx at: #facts ifAbsent: [#()])) add: f; yourself)].
+    rx := get value: x. ry := get value: y.
+    (rx isNil or: [ry isNil]) ifTrue: [^self].
+    nx := rx copy. ny := ry copy.
+    op = 16 ifTrue: [holds
+      ifTrue: [nx at: 2 put: ((rx at: 2) min: (ry at: 2) - 1). ny at: 1 put: ((ry at: 1) max: (rx at: 1) + 1)]
+      ifFalse: [nx at: 1 put: ((rx at: 1) max: (ry at: 1)). ny at: 2 put: ((ry at: 2) min: (rx at: 2))]].
+    op = 17 ifTrue: [holds
+      ifTrue: [nx at: 2 put: ((rx at: 2) min: (ry at: 2)). ny at: 1 put: ((ry at: 1) max: (rx at: 1))]
+      ifFalse: [nx at: 1 put: ((rx at: 1) max: (ry at: 1) + 1). ny at: 2 put: ((ry at: 2) min: (rx at: 2) - 1)]].
+    (op = 18 and: [holds]) ifTrue: [
+      nx at: 1 put: ((rx at: 1) max: (ry at: 1)). nx at: 2 put: ((rx at: 2) min: (ry at: 2)). ny := nx copy].
+    ((nx at: 1) <= (nx at: 2) and: [(ny at: 1) <= (ny at: 2)]) ifFalse: [^self].
+    ctx at: x put: nx.
+    ctx at: y put: ny
   ]
   "états de désoptimisation nommés par une instruction seulement, renumérotés"
   pruneDeopts [

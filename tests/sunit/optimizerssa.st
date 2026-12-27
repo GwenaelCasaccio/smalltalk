@@ -130,6 +130,13 @@ Object subclass: SsaOptBench [
   "(s < 0.0 : une comparaison par envoi rapide ; SmallInteger < Float prend le chemin lent, son site n'est
    pas un entier attendu ; i < 0 deviendrait ilt)"
   argsAfterGc: p n: n [ | s | s := 0. 1 to: n do: [:i | Array new: 3000. s := s + p x. s < 0.0 ifTrue: [s := 0]]. ^s ]
+  "intervalles (#463) : i >= 1 toujours vrai, i > n toujours faux dans la boucle"
+  rangeLoop: p n: n [
+    | s |
+    s := 0.
+    1 to: n do: [:i | i >= 1 ifTrue: [s := s + p x] ifFalse: [s := s - 1000]. i > n ifTrue: [s := 0]].
+    ^s
+  ]
   "sélecteurs spéciaux (size, at:, at:put:, \\, //, bitAnd:, bitOr:, bitXor:, bitShift:, class) dans
    une version abaissée par l'IR : primitive en ligne par le cache du site, envoi quand elle échoue
    (testIrSpecialSendsMatchOriginal)"
@@ -401,6 +408,21 @@ TestCase subclass: OptimizerSsaTest [
     ^ssa
   ]
   "résultat de l'envoi, IR abaissée puis interprétée liée à la place de l'originale"
+  "intervalles des entiers (#463) : dans 1 to: n do:, le compteur est au moins 1 et au plus n ; les
+   deux tests décidés deviennent des sauts, les blocs morts disparaissent ; mêmes résultats"
+  testIrRangesDecideLoopTests [
+    <timeout: 120000>
+    | b ssa out before after |
+    b := SsaOptBench new.
+    ssa := self irOf: #rangeLoop:n: warm: [b rangeLoop: (self pt: 3 y: 4) n: 9].
+    before := (SsaOptimizer optimize: ssa passes: (SsaOptimizer passes reject: [:x | x == #narrowRanges])) disassembly.
+    out := SsaOptimizer optimize: ssa.
+    after := out disassembly.
+    (self expect: (self count: 'branch' in: after) + 2) to equal: (self count: 'branch' in: before).
+    #(0 1 9 100) do: [:n |
+      (self expect: (self both: out do: [b rangeLoop: (self pt: 3 y: 4) n: n])) to equal: 3 * n]
+  ]
+  count: aString in: aText [ ^(aText splitLines select: [:l | l includesSubstring: aString]) size ]
   "envois des sélecteurs spéciaux dans la traduction native de l'IR : mêmes résultats et mêmes erreurs
    que la version en bytecodes, pour des receveurs qui passent par la primitive en ligne (SmallInteger,
    Array, String, ByteArray) et d'autres où elle échoue (grand entier, flottant, indice hors bornes,
