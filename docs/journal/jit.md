@@ -2679,3 +2679,12 @@ Reste à voir : `fib` n'a pas de version optimisée, et il est 4 % plus lent ave
 - **Test** : `testIrSpecialSendsMatchOriginal`.
   - Receveurs qui passent par la primitive en ligne (SmallInteger, Array, String, ByteArray) et d'autres où elle échoue (grand entier, flottant, indice hors bornes, diviseur nul).
   - Il échoue quand le résultat du chemin rapide est faussé.
+**Optimisation de l'IR 4 (#462, 2026-12-27) : sortie des invariants, première forme.**
+- **Passe `hoistInvariants`** (entre `fold` et `numberValues`) :
+  - les gardes d'entier sur une valeur du bloc d'entrée (argument, receveur, valeur calculée à l'entrée) sont posées une seule fois à la fin du bloc d'entrée, avec l'état d'entrée ;
+  - les opérations pures sans désoptimisation (const, intk, unbox, box, comparaisons, ident, boolobj) dont tous les opérandes sont définis à l'entrée y sont déplacées, jusqu'à un point fixe.
+- **État d'entrée** : la méthode d'origine au pc 0, pile vide. Il est réutilisé s'il existe (gardes d'entrée du traducteur), sinon construit (arguments, puis nil). La passe ne s'applique que si le bloc d'entrée n'a pas d'effet : opérations pures et gardes seulement.
+- **Compromis** : une garde conditionnelle devient inconditionnelle. La version peut se désoptimiser plus tôt, mais ne calcule jamais autre chose.
+- **Mesure** (banc contrôlé) : sum:n: 44,1 → 42,9 millions d'instructions, la garde de `n` sortie de la boucle ; pts: et inj: inchangés.
+- **Tests** : `testIrHoistsEntryGuards` (plus aucune garde d'entier hors de l'entrée, `n` flottant désoptimisé dès l'entrée, version abaissée et IR identiques). Suites optimizerssa et deoptimization, `stl/85` sous `ST_OPT_THRESHOLD=1 ST_JIT_THRESHOLD=1`, 385 méthodes du noyau passées dans l'optimiseur de l'IR sans erreur.
+- **Reste pour #462** : les invariants calculés dans la boucle (lectures de champs sans écriture dans la boucle, gardes de classe), qui demandent un état de désoptimisation à l'entrée de la boucle.
