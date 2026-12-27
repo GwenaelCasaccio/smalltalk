@@ -52,7 +52,7 @@ Object subclass: SysRuntime [
   ]
   "le runtime a été construit avec l'objet de l'amorçage (toujours depuis l'étape 10h-7)"
   SysRuntime class >> isBooted [ ^LispEnvironment runtime fileNames anySatisfy: [:n | n startsWith: 'boot/'] ]
-  SysRuntime class >> moduleNames [ ^#(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect #SysRtWorld #SysRtSched #SysRtInterp #SysRtJit #SysRtGc #SysRtMisc #SysRtBase #SysRtAsm #SysRtDebug #SysRtCli #SysRtInit) ]
+  SysRuntime class >> moduleNames [ ^#(#SysRtUnicode #SysRtNumbers #SysRtDbCodec #SysRtVerify #SysRtPrims #SysRtScreen #SysRtStats #SysRtFuzz #SysRtImage #SysRtKernel #SysRtObject #SysRtReflect #SysRtWorld #SysRtSched #SysRtInterp #SysRtJit #SysRtGc #SysRtMisc #SysRtBase #SysRtAsm #SysRtLir #SysRtDebug #SysRtCli #SysRtInit) ]
   "sources des modules retirées de l'image (page web : son tas de 32 Mo, 99-zzwarmup.st) ; retrait brut,
    sans historique ni journal ; le runtime n'en a pas besoin (objet de l'amorçage déjà compilé, invariants rompus par une table et le
    Lisp d'origine) : seuls les outils (mise à jour, navigateur, régénération) le disent"
@@ -84,6 +84,7 @@ Object subclass: SysRuntime [
     aModuleName = #SysRtMisc ifTrue: [^self miscSource].
     aModuleName = #SysRtBase ifTrue: [^self baseSource].
     aModuleName = #SysRtAsm ifTrue: [^self asmSource].
+    aModuleName = #SysRtLir ifTrue: [^self lirSource].
     aModuleName = #SysRtDebug ifTrue: [^self debugSource].
     aModuleName = #SysRtCli ifTrue: [^self cliSource].
     aModuleName = #SysRtInit ifTrue: [^self initSource].
@@ -13440,6 +13441,12 @@ stjit-fir
       ((self isPtr: x) and: [((self oopClass: x) = (Lisp at: ''cls-array'')) and: [((self oopSize: x) = 2) and: [(self isInt: (self oopAt: x i: 0)) and: [(self isInt: (self oopAt: x i: 1)) and: [((self intVal: (self oopAt: x i: 0)) >= 0) and: [((self intVal: (self oopAt: x i: 1)) >= 0) and: [(self intVal: (self oopAt: x i: 1)) <= 2]]]]]]]) ifTrue: [
         ^self lmCodeWord: (self intVal: (self oopAt: x i: 0)) i: (self intVal: (self oopAt: x i: 1))].
       ^(0) as: ''Oop''].
+    "LIR donnée en octets, {octets. mode} : vérifiée (mode 0 : nil ou le refus) ou désassemblée
+     (mode 1 : son texte ou le refus) ; LispEnvironment lir:mode:, épique #455 (tests, fuzz)"
+    k = 32 ifTrue: [
+      ((self isPtr: x) and: [((self oopClass: x) = (Lisp at: ''cls-array'')) and: [((self oopSize: x) = 2) and: [(self isPtr: (self oopAt: x i: 0)) and: [((self oopClass: (self oopAt: x i: 0)) = (Lisp at: ''cls-bytearray'')) and: [(self isInt: (self oopAt: x i: 1)) and: [((self intVal: (self oopAt: x i: 1)) >= 0) and: [(self intVal: (self oopAt: x i: 1)) <= 1]]]]]]]) ifTrue: [
+        ^(Lisp call: ''lir-query'' with: x) as: ''Oop''].
+      ^(0) as: ''Oop''].
     "instruction écrite dans le code de la VM, {adresse. opcode. a. b} (CODE_PATCH : le code natif est
      jeté) : true, ou nil si la VM la refuse (LispEnvironment instructionAt:put:, étape 10g : sondes)"
     k = 31 ifTrue: [
@@ -15736,6 +15743,730 @@ stjit-fir
     SysRtBase regionLeave: old.
     (r >= 0 and: [r ~= origin]) ifTrue: [^-1].
     ^r
+  ]
+]' ]
+  "IR de bas niveau du JIT (épique #455) : format, construction, vérification, désassemblage"
+  SysRuntime class >> lirSource [ ^'SysModule subclass: SysRtLir [
+  "IR de bas niveau du JIT (épique #455, étape 1) : ce que les traductions des méthodes (étage 2) et
+   l''abaissement natif de l''IR SSA écrivent, et dont le générateur tire les instructions de la VM.
+   Construite dans l''arène de la traduction (région ouverte par l''appelant), sans point sûr.
+   Format : des mots. Chaque instruction est [op + 256 n][destination][n opérandes] ; la destination
+   est un registre, ou -1. Un opérande est un registre (r << 2), un immédiat ((v << 2) + 1, v sur 62
+   bits), une globale du runtime ((adresse << 2) + 2, lue quand l''instruction la pousse) ou une
+   étiquette ((k << 2) + 3). Registres virtuels mutables (non SSA), typés : 0 inconnu (traduction
+   encore écrite en texte : aucune règle), 1 mot (jamais déplacé par une collecte), 2 objet (pointeur,
+   ou adresse dérivée d''un pointeur). Le vérificateur refuse un registre lu avant d''être écrit sur un
+   chemin, un saut vers une étiquette absente, une fin sans retour, un registre mot qui reçoit un
+   objet et un registre objet vivant à travers un point sûr (appel qui peut collecter, fenêtre
+   d''interruption). Sous forme d''octets (tests, fuzz, LispEnvironment lir:mode:) : mots petit-boutistes
+   [registres][étiquettes][mots du code], un octet de type par registre (complété à 8), puis le code."
+  Code := 0.
+  CN := 0.
+  CCap := 0.
+  Ty := 0.
+  NR := 0.
+  TCap := 0.
+  NL := 0.
+  Known := 0.
+  Err := 0.
+  ErrAt := 0.
+  St := 0.
+  NI := 0.
+  LPos := 0.
+  BOf := 0.
+  NB := 0.
+  BFirst := 0.
+  WS := 0.
+  Sets := 0.
+  Seen := 0.
+  Cur := 0.
+  Tmp := 0.
+  Work := 0.
+  WN := 0.
+  InW := 0.
+  "--- opcodes (ordre fixe : il est aussi celui des octets des tests et du fuzz)"
+  SysRtLir class >> intVal: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^o >> 1
+  ]
+  SysRtLir class >> oopSize: o [
+    <inline>
+    <arg: #o type: ''Oop''>
+    ^(Memory at: o + 16) >> 8
+  ]
+  SysRtLir class >> oopAt: o i: i [
+    <inline>
+    <arg: #o type: ''Oop''>
+    <returns: ''Oop''>
+    ^(Memory at: o + ((i + 3) * 8)) as: ''Oop''
+  ]
+  SysRtLir class >> opMov [ <constant> ^1 ]
+  SysRtLir class >> opLoad [ <constant> ^2 ]
+  SysRtLir class >> opLoadB [ <constant> ^3 ]
+  SysRtLir class >> opStore [ <constant> ^4 ]
+  SysRtLir class >> opStoreB [ <constant> ^5 ]
+  SysRtLir class >> opSetG [ <constant> ^6 ]
+  SysRtLir class >> opCall [ <constant> ^7 ]
+  SysRtLir class >> opRet [ <constant> ^8 ]
+  SysRtLir class >> opJump [ <constant> ^9 ]
+  SysRtLir class >> opBrt [ <constant> ^10 ]
+  SysRtLir class >> opBrf [ <constant> ^11 ]
+  SysRtLir class >> opLabel [ <constant> ^12 ]
+  SysRtLir class >> opSti [ <constant> ^13 ]
+  SysRtLir class >> opCli [ <constant> ^14 ]
+  SysRtLir class >> opIrq [ <constant> ^15 ]
+  "16 à 32 : opérations binaires dans l''ordre + - * / mod & | ^ << >> >>> = != > >= < <="
+  SysRtLir class >> opAdd [ <constant> ^16 ]
+  SysRtLir class >> opAnd [ <constant> ^21 ]
+  SysRtLir class >> opEq [ <constant> ^27 ]
+  SysRtLir class >> opLe [ <constant> ^32 ]
+  SysRtLir class >> opNeg [ <constant> ^33 ]
+  SysRtLir class >> opNot [ <constant> ^34 ]
+  "35 à 37 : + - * avec saut à l''étiquette au dépassement (destination écrite sinon)"
+  SysRtLir class >> opAddO [ <constant> ^35 ]
+  SysRtLir class >> opMulO [ <constant> ^37 ]
+  SysRtLir class >> opKonst [ <constant> ^38 ]
+  SysRtLir class >> opLast [ <constant> ^38 ]
+  SysRtLir class >> tyUnknown [ <constant> ^0 ]
+  SysRtLir class >> tyWord [ <constant> ^1 ]
+  SysRtLir class >> tyObj [ <constant> ^2 ]
+  SysRtLir class >> maxRegs [ <constant> ^4096 ]
+  SysRtLir class >> maxLabels [ <constant> ^8192 ]
+  SysRtLir class >> maxWords [ <constant> ^65536 ]
+  "--- opérandes"
+  SysRtLir class >> r: k [ ^k << 2 ]
+  SysRtLir class >> imm: v [ ^(v << 2) bitOr: 1 ]
+  SysRtLir class >> isImmOk: v [ ^v >= (-1 << 61) and: [v < (1 << 61)] ]
+  SysRtLir class >> glob: a [ ^(a << 2) bitOr: 2 ]
+  SysRtLir class >> lab: k [ ^(k << 2) bitOr: 3 ]
+  SysRtLir class >> kind: w [ ^w bitAnd: 3 ]
+  SysRtLir class >> val: w [ ^w >> 2 ]
+  "--- noms connus : fonctions du runtime (arité, point sûr) et globales (objet ou mot) que la LIR
+   peut nommer ; table ouverte de 512 cases [adresse][nom][info] ; info : 1 fonction ou 2 globale,
+   + 16 arité, + 4096 point sûr (l''appel peut collecter), + 8192 globale objet"
+  SysRtLir class >> know: name at: a info: info [
+    | i s |
+    i := (a >> 3) bitAnd: 511.
+    [(Memory at: Known + (24 * i)) ~= 0 and: [(Memory at: Known + (24 * i)) ~= a]] whileTrue: [i := (i + 1) bitAnd: 511].
+    s := Known + (24 * i).
+    Memory at: s put: a.
+    Memory at: s + 8 put: name.
+    ^Memory at: s + 16 put: info
+  ]
+  SysRtLir class >> fn: name at: a args: n gc: gc [ ^self know: name at: a info: (1 + (16 * n)) + (4096 * gc) ]
+  SysRtLir class >> global: name at: a obj: obj [ ^self know: name at: a info: 2 + (8192 * obj) ]
+  "case de l''adresse a, ou 0"
+  SysRtLir class >> slotOf: a [
+    | i s k |
+    self table.
+    a = 0 ifTrue: [^0].
+    i := (a >> 3) bitAnd: 511.
+    k := 0.
+    [k < 512] whileTrue: [
+      s := Known + (24 * i).
+      (Memory at: s) = a ifTrue: [^s].
+      (Memory at: s) = 0 ifTrue: [^0].
+      i := (i + 1) bitAnd: 511.
+      k := k + 1].
+    ^0
+  ]
+  SysRtLir class >> infoOf: a [
+    | s |
+    s := self slotOf: a.
+    s = 0 ifTrue: [^0].
+    ^Memory at: s + 16
+  ]
+  SysRtLir class >> nameOf: a [
+    | s |
+    s := self slotOf: a.
+    s = 0 ifTrue: [^0].
+    ^Memory at: s + 8
+  ]
+  SysRtLir class >> table [
+    Known ifTrue: [^Known].
+    Known := SysRtBase xmalloc: 24 * 512.
+    Memory fill: Known words: 3 * 512 with: 0.
+    self fn: ''stjit-send!'' at: (Lisp addressOf: ''stjit-send!'') args: 7 gc: 1.
+    self fn: ''stjit-special!'' at: (Lisp addressOf: ''stjit-special!'') args: 7 gc: 1.
+    self fn: ''stjit-nonbool!'' at: (Lisp addressOf: ''stjit-nonbool!'') args: 3 gc: 1.
+    self fn: ''stjit-int-slow!'' at: (Lisp addressOf: ''stjit-int-slow!'') args: 2 gc: 1.
+    self fn: ''stjit-zone'' at: (Lisp addressOf: ''stjit-zone'') args: 1 gc: 0.
+    self fn: ''finish-return!'' at: (Lisp addressOf: ''finish-return!'') args: 1 gc: 1.
+    self fn: ''attempt-to-assign!'' at: (Lisp addressOf: ''attempt-to-assign!'') args: 2 gc: 1.
+    self fn: ''gc-check!'' at: (Lisp addressOf: ''gc-check!'') args: 0 gc: 1.
+    self fn: ''oop-alloc'' at: (Lisp addressOf: ''oop-alloc'') args: 3 gc: 0.
+    self fn: ''oop-class'' at: (Lisp addressOf: ''oop-class'') args: 1 gc: 0.
+    self fn: ''wb-at!'' at: (Lisp addressOf: ''wb-at!'') args: 3 gc: 0.
+    self fn: ''fwd-same?'' at: (Lisp addressOf: ''fwd-same?'') args: 2 gc: 0.
+    self fn: ''barrier-hit!'' at: (Lisp addressOf: ''barrier-hit!'') args: 1 gc: 0.
+    self fn: ''ctx-touch!'' at: (Lisp addressOf: ''ctx-touch!'') args: 1 gc: 0.
+    self fn: ''ctx-escape-chain!'' at: (Lisp addressOf: ''ctx-escape-chain!'') args: 1 gc: 0.
+    self fn: ''op-h-return-home'' at: (Lisp addressOf: ''op-h-return-home'') args: 0 gc: 1.
+    self fn: ''opt-ivar-at'' at: (Lisp addressOf: ''opt-ivar-at'') args: 2 gc: 0.
+    self fn: ''opt-ivar-at-put!'' at: (Lisp addressOf: ''opt-ivar-at-put!'') args: 3 gc: 0.
+    self fn: ''prim-int'' at: (Lisp addressOf: ''prim-int'') args: 3 gc: 0.
+    self global: ''ip-ctx'' at: (Lisp addressOf: ''ip-ctx'') obj: 1.
+    self global: ''ip-pc'' at: (Lisp addressOf: ''ip-pc'') obj: 0.
+    self global: ''ip-sp'' at: (Lisp addressOf: ''ip-sp'') obj: 0.
+    self global: ''ip-lits'' at: (Lisp addressOf: ''ip-lits'') obj: 1.
+    self global: ''ip-jit'' at: (Lisp addressOf: ''ip-jit'') obj: 0.
+    self global: ''gc-moves'' at: (Lisp addressOf: ''gc-moves'') obj: 0.
+    self global: ''stjit-arena'' at: (Lisp addressOf: ''stjit-arena'') obj: 0.
+    self global: ''prof-on'' at: (Lisp addressOf: ''prof-on'') obj: 0.
+    self global: ''prof-counting'' at: (Lisp addressOf: ''prof-counting'') obj: 0.
+    self global: ''step-proc'' at: (Lisp addressOf: ''step-proc'') obj: 1.
+    self global: ''fwd-live'' at: (Lisp addressOf: ''fwd-live'') obj: 0.
+    self global: ''mc-epoch'' at: (Lisp addressOf: ''mc-epoch'') obj: 0.
+    self global: ''sp-cache'' at: (Lisp addressOf: ''sp-cache'') obj: 0.
+    self global: ''st-nil'' at: (Lisp addressOf: ''st-nil'') obj: 1.
+    self global: ''st-true'' at: (Lisp addressOf: ''st-true'') obj: 1.
+    self global: ''st-false'' at: (Lisp addressOf: ''st-false'') obj: 1.
+    self global: ''cls-smallint'' at: (Lisp addressOf: ''cls-smallint'') obj: 1.
+    self global: ''cls-smallfloat'' at: (Lisp addressOf: ''cls-smallfloat'') obj: 1.
+    self global: ''cls-block'' at: (Lisp addressOf: ''cls-block'') obj: 1.
+    ^Known
+  ]
+  "--- construction (dans l''arène ouverte)"
+  SysRtLir class >> begin [
+    <lisp: ''lir-begin!''>
+    CCap := 1024.
+    Code := SysRtBase ralloc: 8 * CCap.
+    CN := 0.
+    TCap := 256.
+    Ty := SysRtBase ralloc: TCap.
+    NR := 0.
+    NL := 0.
+    Err := 0.
+    ^0
+  ]
+  SysRtLir class >> newReg: t [
+    | q |
+    NR = TCap ifTrue: [
+      q := SysRtBase ralloc: 2 * TCap.
+      SysRtBase memcpy: q src: Ty n: TCap.
+      Ty := q.
+      TCap := 2 * TCap].
+    Memory u8At: Ty + NR put: t.
+    NR := NR + 1.
+    ^NR - 1
+  ]
+  SysRtLir class >> newLabel [
+    NL := NL + 1.
+    ^NL - 1
+  ]
+  SysRtLir class >> word: w [
+    | q |
+    CN = CCap ifTrue: [
+      q := SysRtBase ralloc: 16 * CCap.
+      SysRtBase memcpy: q src: Code n: 8 * CN.
+      Code := q.
+      CCap := 2 * CCap].
+    Memory at: Code + (8 * CN) put: w.
+    CN := CN + 1.
+    ^0
+  ]
+  SysRtLir class >> op: op d: d n: n [
+    self word: (op bitOr: n << 8).
+    ^self word: d
+  ]
+  SysRtLir class >> emit: op d: d [ ^self op: op d: d n: 0 ]
+  SysRtLir class >> emit: op d: d a: a [
+    self op: op d: d n: 1.
+    ^self word: a
+  ]
+  SysRtLir class >> emit: op d: d a: a b: b [
+    self op: op d: d n: 2.
+    self word: a.
+    ^self word: b
+  ]
+  SysRtLir class >> emit: op d: d a: a b: b c: c [
+    self op: op d: d n: 3.
+    self word: a.
+    self word: b.
+    ^self word: c
+  ]
+  SysRtLir class >> place: k [ ^self emit: self opLabel d: -1 a: (self lab: k) ]
+  "--- vérification"
+  SysRtLir class >> fail: msg at: i [
+    Err = 0 ifTrue: [Err := msg. ErrAt := i].
+    ^0
+  ]
+  SysRtLir class >> at: i [ ^Memory at: Code + (8 * i) ]
+  SysRtLir class >> opOf: i [ ^(self at: i) bitAnd: 255 ]
+  SysRtLir class >> nOf: i [ ^(self at: i) >>> 8 ]
+  SysRtLir class >> isBinary: op [ ^op >= 16 and: [op <= 32] ]
+  SysRtLir class >> isCompare: op [ ^op >= 27 and: [op <= 32] ]
+  SysRtLir class >> isOvf: op [ ^op >= 35 and: [op <= 37] ]
+  SysRtLir class >> isTerminator: op [ ^op = 8 or: [op = 9 or: [op = 10 or: [op = 11 or: [self isOvf: op]]]] ]
+  SysRtLir class >> isSafepoint: i [
+    | op |
+    op := self opOf: i.
+    op = 13 ifTrue: [^true].
+    op = 7 ifTrue: [^((self infoOf: (self val: (self at: i + 2))) bitAnd: 4096) ~= 0].
+    ^false
+  ]
+  "nombre d''opérandes attendu de l''instruction op, ou -1 (appel : d''après la fonction)"
+  SysRtLir class >> arity: op [
+    op caseOf: {
+      [#(1 2 3 8 9 12 33 34 38)] -> [^1].
+      [#(4 5 6 10 11)] -> [^2].
+      [#(13 14 15)] -> [^0].
+      [#(35 36 37)] -> [^3]}.
+    (self isBinary: op) ifTrue: [^2].
+    ^-1
+  ]
+  "la destination : 0 interdite (-1), 1 exigée, 2 facultative"
+  SysRtLir class >> dstRule: op [
+    (op >= 4 and: [op <= 14]) ifTrue: [^0].
+    op = 7 ifTrue: [^2].
+    ^1
+  ]
+  SysRtLir class >> checkValue: w at: i [
+    | k v |
+    k := self kind: w.
+    v := self val: w.
+    k = 0 ifTrue: [(v >= 0 and: [v < NR]) ifFalse: [self fail: ''registre hors des bornes'' at: i]. ^0].
+    k = 2 ifTrue: [((self infoOf: v) bitAnd: 15) = 2 ifFalse: [self fail: ''globale inconnue'' at: i]. ^0].
+    k = 3 ifTrue: [self fail: ''étiquette à la place d''''une valeur'' at: i].
+    ^0
+  ]
+  SysRtLir class >> checkLabel: w at: i [
+    ((self kind: w) = 3 and: [(self val: w) >= 0 and: [(self val: w) < NL]]) ifFalse: [self fail: ''étiquette attendue'' at: i].
+    ^0
+  ]
+  "forme de l''instruction à i (n opérandes) : arité, destination, genres des opérandes"
+  SysRtLir class >> checkShape: i op: op n: n [
+    | d rule a info j |
+    (op < 1 or: [op > self opLast]) ifTrue: [^self fail: ''opcode inconnu'' at: i].
+    a := self arity: op.
+    op = 7
+      ifTrue: [
+        n < 1 ifTrue: [^self fail: ''appel sans fonction'' at: i].
+        ((self kind: (self at: i + 2)) = 1) ifFalse: [^self fail: ''fonction attendue'' at: i].
+        info := self infoOf: (self val: (self at: i + 2)).
+        (info bitAnd: 15) = 1 ifFalse: [^self fail: ''fonction inconnue'' at: i].
+        ((info >> 4) bitAnd: 255) = (n - 1) ifFalse: [^self fail: ''appel d''''une autre arité'' at: i]]
+      ifFalse: [a = n ifFalse: [^self fail: ''nombre d''''opérandes'' at: i]].
+    d := self at: i + 1.
+    rule := self dstRule: op.
+    (d = -1 and: [rule = 1]) ifTrue: [^self fail: ''destination attendue'' at: i].
+    (d ~= -1 and: [rule = 0]) ifTrue: [^self fail: ''destination en trop'' at: i].
+    (d ~= -1 and: [d < 0 or: [d >= NR]]) ifTrue: [^self fail: ''destination hors des bornes'' at: i].
+    op = 38 ifTrue: [^0].
+    op = 12 ifTrue: [
+      self checkLabel: (self at: i + 2) at: i.
+      Err ifTrue: [^0].
+      (Memory at: LPos + (8 * (self val: (self at: i + 2)))) >= 0 ifTrue: [^self fail: ''étiquette placée deux fois'' at: i].
+      ^Memory at: LPos + (8 * (self val: (self at: i + 2))) put: NI].
+    op = 9 ifTrue: [^self checkLabel: (self at: i + 2) at: i].
+    (op = 10 or: [op = 11]) ifTrue: [self checkValue: (self at: i + 2) at: i. ^self checkLabel: (self at: i + 3) at: i].
+    (self isOvf: op) ifTrue: [self checkValue: (self at: i + 2) at: i. self checkValue: (self at: i + 3) at: i. ^self checkLabel: (self at: i + 4) at: i].
+    op = 6 ifTrue: [
+      ((self kind: (self at: i + 2)) = 2 and: [((self infoOf: (self val: (self at: i + 2))) bitAnd: 15) = 2]) ifFalse: [^self fail: ''globale attendue'' at: i].
+      ^self checkValue: (self at: i + 3) at: i].
+    j := op = 7 ifTrue: [1] ifFalse: [0].
+    [j < n] whileTrue: [self checkValue: (self at: (i + 2) + j) at: i. j := j + 1].
+    ^0
+  ]
+  "un opérande qui peut désigner un objet (registre objet, globale objet)"
+  SysRtLir class >> isUnsafe: w [
+    (self kind: w) = 0 ifTrue: [^(Memory u8At: Ty + (self val: w)) = 2].
+    (self kind: w) = 2 ifTrue: [^((self infoOf: (self val: w)) bitAnd: 8192) ~= 0].
+    ^false
+  ]
+  "types : un registre mot ne reçoit pas un objet ou une adresse dérivée d''un objet (le masque des
+   bits bas d''une valeur, & k avec 0 <= k < 4096, est un mot)"
+  SysRtLir class >> checkTypes: i op: op [
+    | d a b |
+    d := self at: i + 1.
+    (d < 0 or: [(Memory u8At: Ty + d) ~= 1]) ifTrue: [^0].
+    op = 1 ifTrue: [(self isUnsafe: (self at: i + 2)) ifTrue: [self fail: ''objet copié dans un registre mot'' at: i]. ^0].
+    (((self isBinary: op) and: [(self isCompare: op) not]) or: [op = 33 or: [self isOvf: op]]) ifFalse: [^0].
+    a := self at: i + 2.
+    b := op = 33 ifTrue: [self imm: 0] ifFalse: [self at: i + 3].
+    (op = 21 and: [((self kind: a) = 1 and: [(self val: a) >= 0 and: [(self val: a) < 4096]]) or: [(self kind: b) = 1 and: [(self val: b) >= 0 and: [(self val: b) < 4096]]]]) ifTrue: [^0].
+    ((self isUnsafe: a) or: [self isUnsafe: b]) ifTrue: [self fail: ''adresse d''''un objet dans un registre mot'' at: i].
+    ^0
+  ]
+  "passe 1 : instructions (St : indice du premier mot de chacune), formes, étiquettes placées"
+  SysRtLir class >> scan [
+    | i n op j w |
+    St := SysRtBase ralloc: 8 * (CN + 1).
+    LPos := SysRtBase ralloc: 8 * (NL + 1).
+    j := 0.
+    [j < NL] whileTrue: [Memory at: LPos + (8 * j) put: -1. j := j + 1].
+    NI := 0.
+    i := 0.
+    [Err = 0 and: [i < CN]] whileTrue: [
+      CN - i < 2 ifTrue: [^self fail: ''instruction tronquée'' at: i].
+      op := self opOf: i.
+      n := self nOf: i.
+      n > ((CN - i) - 2) ifTrue: [^self fail: ''instruction tronquée'' at: i].
+      self checkShape: i op: op n: n.
+      Err = 0 ifTrue: [self checkTypes: i op: op].
+      Memory at: St + (8 * NI) put: i.
+      NI := NI + 1.
+      i := (i + 2) + n].
+    Err ifTrue: [^0].
+    NI = 0 ifTrue: [^self fail: ''code vide'' at: 0].
+    op := self opOf: (Memory at: St + (8 * (NI - 1))).
+    (op = 8 or: [op = 9]) ifFalse: [^self fail: ''fin sans retour ni saut'' at: (Memory at: St + (8 * (NI - 1)))].
+    "étiquettes nommées par un saut : placées"
+    j := 0.
+    [Err = 0 and: [j < NI]] whileTrue: [
+      i := Memory at: St + (8 * j).
+      op := self opOf: i.
+      w := 0.
+      op = 9 ifTrue: [w := self at: i + 2].
+      (op = 10 or: [op = 11]) ifTrue: [w := self at: i + 3].
+      (self isOvf: op) ifTrue: [w := self at: i + 4].
+      (w ~= 0 and: [(Memory at: LPos + (8 * (self val: w))) < 0]) ifTrue: [self fail: ''saut vers une étiquette absente'' at: i].
+      j := j + 1].
+    ^0
+  ]
+  "instruction (rang dans St) de la cible du saut à i, ou -1"
+  SysRtLir class >> targetOf: i [
+    | op |
+    op := self opOf: i.
+    op = 9 ifTrue: [^Memory at: LPos + (8 * (self val: (self at: i + 2)))].
+    (op = 10 or: [op = 11]) ifTrue: [^Memory at: LPos + (8 * (self val: (self at: i + 3)))].
+    (self isOvf: op) ifTrue: [^Memory at: LPos + (8 * (self val: (self at: i + 4)))].
+    ^-1
+  ]
+  "passe 2 : blocs de base (BOf : bloc de chaque instruction, BFirst : première instruction de chaque bloc)"
+  SysRtLir class >> blocks [
+    | j op lead |
+    BOf := SysRtBase ralloc: 8 * (NI + 1).
+    BFirst := SysRtBase ralloc: 8 * (NI + 2).
+    NB := 0.
+    lead := 1.
+    j := 0.
+    [j < NI] whileTrue: [
+      op := self opOf: (Memory at: St + (8 * j)).
+      (lead or: [op = 12]) ifTrue: [Memory at: BFirst + (8 * NB) put: j. NB := NB + 1].
+      Memory at: BOf + (8 * j) put: NB - 1.
+      lead := self isTerminator: op.
+      j := j + 1].
+    Memory at: BFirst + (8 * NB) put: NI.
+    ^NB
+  ]
+  "--- ensembles de registres (WS mots chacun) ; Sets : un par bloc"
+  SysRtLir class >> set: s [ ^Sets + (8 * (WS * s)) ]
+  SysRtLir class >> has: s r: r [ ^((Memory at: s + (8 * (r >> 6))) >>> (r bitAnd: 63)) bitAnd: 1 ]
+  SysRtLir class >> add: s r: r [ ^Memory at: s + (8 * (r >> 6)) put: ((Memory at: s + (8 * (r >> 6))) bitOr: 1 << (r bitAnd: 63)) ]
+  SysRtLir class >> remove: s r: r [ ^Memory at: s + (8 * (r >> 6)) put: ((Memory at: s + (8 * (r >> 6))) bitAnd: ((1 << (r bitAnd: 63)) bitXor: -1)) ]
+  SysRtLir class >> copy: dst from: src [ ^SysRtBase memcpy: dst src: src n: 8 * WS ]
+  SysRtLir class >> fillSet: s with: w [ ^Memory fill: s words: WS with: w ]
+  "dst := dst ∩ src ; vrai si dst a changé"
+  SysRtLir class >> meet: dst with: src [
+    | k ch a b |
+    k := 0.
+    ch := 0.
+    [k < WS] whileTrue: [
+      a := Memory at: dst + (8 * k).
+      b := a bitAnd: (Memory at: src + (8 * k)).
+      a ~= b ifTrue: [Memory at: dst + (8 * k) put: b. ch := 1].
+      k := k + 1].
+    ^ch
+  ]
+  "dst := dst ∪ src ; vrai si dst a changé"
+  SysRtLir class >> join: dst with: src [
+    | k ch a b |
+    k := 0.
+    ch := 0.
+    [k < WS] whileTrue: [
+      a := Memory at: dst + (8 * k).
+      b := a bitOr: (Memory at: src + (8 * k)).
+      a ~= b ifTrue: [Memory at: dst + (8 * k) put: b. ch := 1].
+      k := k + 1].
+    ^ch
+  ]
+  SysRtLir class >> push: b [
+    (Memory u8At: InW + b) ifTrue: [^0].
+    Memory u8At: InW + b put: 1.
+    Memory at: Work + (8 * WN) put: b.
+    WN := WN + 1.
+    ^0
+  ]
+  SysRtLir class >> pop [
+    | b |
+    WN := WN - 1.
+    b := Memory at: Work + (8 * WN).
+    Memory u8At: InW + b put: 0.
+    ^b
+  ]
+  "premier opérande lu comme valeur (l''appel : après sa fonction ; konst : aucun)"
+  SysRtLir class >> firstUse: i [
+    | op |
+    op := self opOf: i.
+    op = 38 ifTrue: [^self nOf: i].
+    op = 7 ifTrue: [^1].
+    ^0
+  ]
+  "registre de l''opérande j de l''instruction i, ou -1"
+  SysRtLir class >> regAt: i j: j [
+    | w |
+    w := self at: (i + 2) + j.
+    (self kind: w) = 0 ifTrue: [^self val: w].
+    ^-1
+  ]
+  "passe 3 : chaque registre lu est écrit sur tous les chemins (analyse en avant, intersection) ; la
+   destination d''une opération avec dépassement n''est écrite que sur le chemin sans dépassement"
+  SysRtLir class >> flowDefs [
+    | b j i e op d s t ch k r |
+    self fillSet: (self set: 0) with: 0.
+    b := 1.
+    [b < NB] whileTrue: [self fillSet: (self set: b) with: -1. b := b + 1].
+    Seen := SysRtBase ralloc: NB + 8.
+    InW := SysRtBase ralloc: NB + 8.
+    b := 0.
+    [b < NB] whileTrue: [Memory u8At: Seen + b put: 0. Memory u8At: InW + b put: 0. b := b + 1].
+    Work := SysRtBase ralloc: 8 * (NB + 1).
+    WN := 0.
+    self push: 0.
+    [WN > 0] whileTrue: [
+      b := self pop.
+      Memory u8At: Seen + b put: 1.
+      self copy: Cur from: (self set: b).
+      j := Memory at: BFirst + (8 * b).
+      e := Memory at: BFirst + (8 * (b + 1)).
+      [j < e] whileTrue: [
+        i := Memory at: St + (8 * j).
+        op := self opOf: i.
+        d := self at: i + 1.
+        "dépassement : la cible voit l''ensemble sans la destination"
+        (self isOvf: op) ifTrue: [
+          t := Memory at: BOf + (8 * (self targetOf: i)).
+          ((self meet: (self set: t) with: Cur) or: [(Memory u8At: Seen + t) = 0]) ifTrue: [self push: t]].
+        d >= 0 ifTrue: [self add: Cur r: d].
+        (op = 9 or: [op = 10 or: [op = 11]]) ifTrue: [
+          t := Memory at: BOf + (8 * (self targetOf: i)).
+          ((self meet: (self set: t) with: Cur) or: [(Memory u8At: Seen + t) = 0]) ifTrue: [self push: t]].
+        j := j + 1].
+      i := Memory at: St + (8 * (e - 1)).
+      op := self opOf: i.
+      (e < NI and: [op ~= 8 and: [op ~= 9]]) ifTrue: [
+        s := b + 1.
+        ch := self meet: (self set: s) with: Cur.
+        (ch or: [(Memory u8At: Seen + s) = 0]) ifTrue: [self push: s]]].
+    "relecture : chaque lecture d''un bloc atteint"
+    b := 0.
+    [Err = 0 and: [b < NB]] whileTrue: [
+      (Memory u8At: Seen + b) ifTrue: [
+        self copy: Cur from: (self set: b).
+        j := Memory at: BFirst + (8 * b).
+        e := Memory at: BFirst + (8 * (b + 1)).
+        [Err = 0 and: [j < e]] whileTrue: [
+          i := Memory at: St + (8 * j).
+          k := self firstUse: i.
+          [k < (self nOf: i)] whileTrue: [
+            r := self regAt: i j: k.
+            (r >= 0 and: [(self has: Cur r: r) = 0]) ifTrue: [self fail: ''registre lu avant d''''être écrit'' at: i].
+            k := k + 1].
+          (self at: i + 1) >= 0 ifTrue: [self add: Cur r: (self at: i + 1)].
+          j := j + 1]].
+      b := b + 1].
+    ^0
+  ]
+  "passe 4 (s''il y a des registres objets) : vivacité en arrière, puis aucun registre objet vivant
+   après un point sûr (sa destination exceptée)"
+  SysRtLir class >> flowGc [
+    | b j i ch obj any |
+    any := 0.
+    obj := Tmp.
+    self fillSet: obj with: 0.
+    b := 0.
+    [b < NR] whileTrue: [(Memory u8At: Ty + b) = 2 ifTrue: [self add: obj r: b. any := 1]. b := b + 1].
+    any ifFalse: [^0].
+    b := 0.
+    [b < NB] whileTrue: [self fillSet: (self set: b) with: 0. b := b + 1].
+    "Sets : vivants à l''entrée de chaque bloc ; itération jusqu''au point fixe, blocs de la fin au début"
+    ch := 1.
+    [ch] whileTrue: [
+      ch := 0.
+      b := NB - 1.
+      [b >= 0] whileTrue: [
+        self liveOut: b.
+        j := (Memory at: BFirst + (8 * (b + 1))) - 1.
+        [j >= (Memory at: BFirst + (8 * b))] whileTrue: [
+          i := Memory at: St + (8 * j).
+          self step: i.
+          j := j - 1].
+        (self join: (self set: b) with: Cur) ifTrue: [ch := 1].
+        b := b - 1]].
+    "relecture : points sûrs"
+    b := 0.
+    [Err = 0 and: [b < NB]] whileTrue: [
+      self liveOut: b.
+      j := (Memory at: BFirst + (8 * (b + 1))) - 1.
+      [Err = 0 and: [j >= (Memory at: BFirst + (8 * b))]] whileTrue: [
+        i := Memory at: St + (8 * j).
+        (self isSafepoint: i) ifTrue: [
+          (self at: i + 1) >= 0 ifTrue: [self remove: Cur r: (self at: i + 1)].
+          (self hasCommon: Cur with: obj) ifTrue: [self fail: ''registre objet vivant à travers un point sûr'' at: i]].
+        self step: i.
+        j := j - 1].
+      b := b + 1].
+    ^0
+  ]
+  SysRtLir class >> liveOut: b [
+    | e i op |
+    self fillSet: Cur with: 0.
+    e := Memory at: BFirst + (8 * (b + 1)).
+    i := Memory at: St + (8 * (e - 1)).
+    op := self opOf: i.
+    (self targetOf: i) >= 0 ifTrue: [self join: Cur with: (self set: (Memory at: BOf + (8 * (self targetOf: i))))].
+    (e < NI and: [op ~= 8 and: [op ~= 9]]) ifTrue: [self join: Cur with: (self set: b + 1)].
+    ^0
+  ]
+  "vivacité en arrière à travers l''instruction i"
+  SysRtLir class >> step: i [
+    | k r |
+    (self at: i + 1) >= 0 ifTrue: [self remove: Cur r: (self at: i + 1)].
+    k := self firstUse: i.
+    [k < (self nOf: i)] whileTrue: [r := self regAt: i j: k. r >= 0 ifTrue: [self add: Cur r: r]. k := k + 1].
+    ^0
+  ]
+  SysRtLir class >> hasCommon: a with: b [
+    | k |
+    k := 0.
+    [k < WS] whileTrue: [((Memory at: a + (8 * k)) bitAnd: (Memory at: b + (8 * k))) ~= 0 ifTrue: [^true]. k := k + 1].
+    ^false
+  ]
+  "vérifie la LIR en cours (Code, CN, Ty, NR, NL) ; 0 si acceptée, sinon le message (Err, ErrAt)"
+  SysRtLir class >> verify [
+    <lisp: ''lir-verify!''>
+    Err := 0.
+    ErrAt := 0.
+    self table.
+    (NR > self maxRegs or: [NL > self maxLabels or: [CN > self maxWords]]) ifTrue: [^self fail: ''trop grande'' at: 0].
+    self scan.
+    Err ifTrue: [^Err].
+    self blocks.
+    WS := (NR + 64) >> 6.
+    (WS * (NB + 2)) > (1 << 20) ifTrue: [^self fail: ''trop grande'' at: 0].
+    Sets := SysRtBase ralloc: 8 * (WS * NB).
+    Cur := SysRtBase ralloc: 8 * WS.
+    Tmp := SysRtBase ralloc: 8 * WS.
+    self flowDefs.
+    Err ifTrue: [^Err].
+    self flowGc.
+    ^Err
+  ]
+  "--- désassemblage"
+  SysRtLir class >> putOperand: w b: b [
+    | k v nm |
+    k := self kind: w.
+    v := self val: w.
+    k = 0 ifTrue: [SysRtBase sbPutc: b c: 114. ^SysRtBase sbInt: b n: v].
+    k = 1 ifTrue: [^SysRtBase sbInt: b n: v].
+    k = 3 ifTrue: [SysRtBase sbPutc: b c: 76. ^SysRtBase sbInt: b n: v].
+    nm := self nameOf: v.
+    SysRtBase sbPutc: b c: 64.
+    nm ifTrue: [^SysRtBase sbPuts: b s: nm].
+    ^SysRtBase sbInt: b n: v
+  ]
+  SysRtLir class >> mnemonic: op [
+    op caseOf: {
+      [1] -> [^''mov'']. [2] -> [^''load'']. [3] -> [^''loadb'']. [4] -> [^''store'']. [5] -> [^''storeb''].
+      [6] -> [^''setg'']. [7] -> [^''call'']. [8] -> [^''ret'']. [9] -> [^''jump'']. [10] -> [^''brt''].
+      [11] -> [^''brf'']. [13] -> [^''sti'']. [14] -> [^''cli'']. [15] -> [^''irq'']. [16] -> [^''add''].
+      [17] -> [^''sub'']. [18] -> [^''mul'']. [19] -> [^''div'']. [20] -> [^''mod'']. [21] -> [^''and''].
+      [22] -> [^''or'']. [23] -> [^''xor'']. [24] -> [^''shl'']. [25] -> [^''shr'']. [26] -> [^''ushr''].
+      [27] -> [^''eq'']. [28] -> [^''ne'']. [29] -> [^''gt'']. [30] -> [^''ge'']. [31] -> [^''lt''].
+      [32] -> [^''le'']. [33] -> [^''neg'']. [34] -> [^''not'']. [35] -> [^''addo'']. [36] -> [^''subo''].
+      [37] -> [^''mulo'']. [38] -> [^''konst'']}.
+    ^''?''
+  ]
+  "texte de la LIR en cours (vérifiée) dans le tampon b"
+  SysRtLir class >> disassembleInto: b [
+    <lisp: ''lir-disassemble-into!''>
+    | i op n d j k nm |
+    SysRtBase sbPuts: b s: ''lir ''.
+    SysRtBase sbInt: b n: NR.
+    SysRtBase sbPuts: b s: '' registres''.
+    k := 0.
+    [k < NR] whileTrue: [
+      (Memory u8At: Ty + k) ~= 0 ifTrue: [
+        SysRtBase sbPuts: b s: '' r''.
+        SysRtBase sbInt: b n: k.
+        SysRtBase sbPuts: b s: ((Memory u8At: Ty + k) = 2 ifTrue: ['':o''] ifFalse: ['':m''])].
+      k := k + 1].
+    SysRtBase sbPutc: b c: 10.
+    i := 0.
+    [i < CN] whileTrue: [
+      op := self opOf: i.
+      n := self nOf: i.
+      d := self at: i + 1.
+      op = 12
+        ifTrue: [self putOperand: (self at: i + 2) b: b. SysRtBase sbPutc: b c: 58]
+        ifFalse: [
+          SysRtBase sbPuts: b s: ''  ''.
+          d >= 0 ifTrue: [SysRtBase sbPutc: b c: 114. SysRtBase sbInt: b n: d. SysRtBase sbPuts: b s: '' = ''].
+          SysRtBase sbPuts: b s: (self mnemonic: op).
+          j := 0.
+          [j < n] whileTrue: [
+            SysRtBase sbPuts: b s: (j = 0 ifTrue: ['' ''] ifFalse: ['', '']).
+            (op = 7 and: [j = 0])
+              ifTrue: [nm := self nameOf: (self val: (self at: i + 2)). nm ifTrue: [SysRtBase sbPuts: b s: nm] ifFalse: [SysRtBase sbPutc: b c: 63]]
+              ifFalse: [op = 38 ifTrue: [SysRtBase sbInt: b n: (self at: i + 2)] ifFalse: [self putOperand: (self at: (i + 2) + j) b: b]].
+            j := j + 1]].
+      SysRtBase sbPutc: b c: 10.
+      i := (i + 2) + n].
+    ^b
+  ]
+  "--- LIR donnée en octets (tests, fuzz) : copiée dans l''arène ; 0 si la forme est refusée"
+  SysRtLir class >> load: p n: len [
+    | nr nl cn tw |
+    len < 24 ifTrue: [^0].
+    nr := Memory at: p.
+    nl := Memory at: p + 8.
+    cn := Memory at: p + 16.
+    (nr < 0 or: [nr > self maxRegs or: [nl < 0 or: [nl > self maxLabels or: [cn < 0 or: [cn > self maxWords]]]]]) ifTrue: [^0].
+    tw := (nr + 7) >> 3.
+    len = (24 + (8 * (tw + cn))) ifFalse: [^0].
+    self begin.
+    NR := nr.
+    NL := nl.
+    TCap := nr + 8.
+    Ty := SysRtBase ralloc: TCap.
+    SysRtBase memcpy: Ty src: p + 24 n: nr.
+    nr > 0 ifTrue: [
+      tw := 0.
+      [tw < nr] whileTrue: [(Memory u8At: Ty + tw) > 2 ifTrue: [^0]. tw := tw + 1]].
+    CN := cn.
+    CCap := cn + 1.
+    Code := SysRtBase ralloc: 8 * CCap.
+    SysRtBase memcpy: Code src: (p + 24) + (8 * ((nr + 7) >> 3)) n: 8 * cn.
+    ^1
+  ]
+  "requête 32 de lm-query (LispEnvironment lir:mode:) : x = {octets. mode} ; mode 0 : nil si la LIR
+   est acceptée, sinon le refus ; mode 1 : son texte, ou le refus"
+  SysRtLir class >> query: x [
+    <lisp: ''lir-query''>
+    <returns: ''Oop''>
+    <arg: #x type: ''Oop''>
+    <var: #bytes type: ''Oop''>
+    | old bytes mode p n b r |
+    bytes := self oopAt: x i: 0.
+    mode := self intVal: (self oopAt: x i: 1).
+    old := SysRtBase regionEnter.
+    n := self oopSize: bytes.
+    p := SysRtBase ralloc: n + 8.
+    SysRtBase memcpy: p src: (bytes as: ''Word'') + 24 n: n.
+    b := Lisp call: ''lm-reset!''.
+    r := 0.
+    (self load: p n: n)
+      ifTrue: [
+        self verify.
+        Err
+          ifTrue: [SysRtBase sbPuts: b s: Err. SysRtBase sbPuts: b s: '' (mot ''. SysRtBase sbInt: b n: ErrAt. SysRtBase sbPutc: b c: 41. r := 1]
+          ifFalse: [mode = 1 ifTrue: [self disassembleInto: b. r := 1]]]
+      ifFalse: [SysRtBase sbPuts: b s: ''forme des octets''. r := 1].
+    SysRtBase regionLeave: old.
+    r ifFalse: [^Lisp at: ''st-nil''].
+    ^Lisp call: ''lm-sb-string'' with: b
   ]
 ]' ]
   "lecture des métadonnées de débogage du code de la VM (étape 10h-2, src/lang/debug.lisp) : fonctions,

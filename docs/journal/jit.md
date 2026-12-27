@@ -2270,3 +2270,62 @@ la LIR, construite directement par les deux traductions.
 
 - Les bancs de la CI (`bench/check.sh`, `bench/baseline.txt`) restent la référence pour les
   instructions par unité : ils ne doivent pas bouger de plus de 3 %.
+
+### Étape 1 : format, vérificateur et désassembleur (#448, 2026-12-27)
+Nouveau module du runtime, `SysRtLir` (`st/kernel/99-xsystemzruntime.st`, `lirSource`).
+- **Construction** : `begin`, `newReg:`, `newLabel`, `emit:d:a:b:…`, `place:`. La LIR est rangée
+  dans l'arène de la traduction, sans point sûr.
+- **Format** : des mots.
+  - Une instruction est `[op + 256 n][destination ou -1][n opérandes]`.
+  - Un opérande est un registre (`r << 2`), un immédiat (`(v << 2) + 1`, sur 62 bits ; au-delà,
+    `konst`), une globale du runtime (`(adresse << 2) + 2`) ou une étiquette (`(k << 2) + 3`).
+  - 38 opcodes : `mov`, `load`/`loadb`, `store`/`storeb`, `setg`, `call`, `ret`, `jump`,
+    `brt`/`brf`, étiquette, `sti`, `cli`, `irq`, 17 opérations binaires, `neg`, `not`,
+    `addo`/`subo`/`mulo` (saut à une étiquette au dépassement) et `konst`.
+- **Noms connus** : une table des 19 fonctions (arité, appel qui peut collecter, d'après
+  `SysLispFacts collects`) et des 19 globales que l'émetteur nommait (objet ou mot, d'après
+  `SysLispFacts roots`).
+- **Types des registres** : inconnu, mot ou objet. Le type inconnu sert aux traductions encore écrites
+  en texte : aucune règle ne s'y applique.
+
+**Vérificateur** (`SysRtLir verify`, en passes linéaires sur des ensembles de bits) :
+1. **Forme** : opcode, nombre d'opérandes (pour un appel : l'arité de la fonction), destination
+   exigée ou interdite, genre de chaque opérande, registres dans les bornes, globales et fonctions
+   connues. Une étiquette est placée une seule fois, les sauts visent une étiquette placée, et le
+   code finit par un retour ou un saut.
+2. **Types** : un registre mot ne reçoit ni un objet ni une adresse dérivée d'un objet. Exception :
+   le masque des bits bas, `and` avec un immédiat de 0 à 4095. Les comparaisons rendent un mot.
+3. **Blocs de base**, puis **écriture avant lecture** : analyse en avant par intersection. Chaque
+   registre lu est écrit sur tous les chemins qui y mènent. La destination d'un `addo` n'est écrite
+   que sur le chemin sans dépassement.
+4. **Points sûrs** : vivacité en arrière. Aucun registre objet n'est vivant après un appel qui peut
+   collecter ou une fenêtre d'interruption (`sti`), sauf la destination de l'appel. La règle des
+   racines (aucun objet gardé à travers un point sûr) est ainsi vérifiée pour chaque traduction typée.
+   Les cartes des points sûrs ne sont pas rangées dans la LIR : elles sont calculées par cette
+   vivacité.
+
+**Désassembleur** : `lir 2 registres r0:m r1:o`, puis une ligne par instruction
+(`r1 = add r0, 2`, `call gc-check!`, `L0:`, `brf r1, L1`, `setg @ip-pc, r1`).
+
+**Depuis le Smalltalk** : `LispEnvironment runtime lir: octets mode: k`, requête 32 de `lm-query`
+(primitive 245, la même confiance que les autres miroirs du runtime). Mode 0 : `nil` si la LIR est
+acceptée, sinon le refus avec le mot fautif (`'registre lu avant d''être écrit (mot 10)'`). Mode 1 :
+le texte. Octets : mots petit-boutistes `[registres][étiquettes][mots du code]`, un octet de type par
+registre complété à 8, puis le code. Ils sont copiés dans l'arène et bornés (4 096 registres,
+8 192 étiquettes, 65 536 mots ; ensembles de bits limités à un million de mots).
+
+**Piège de la régénération.** Un appel `Lisp call: 'f'`, ou un appel direct d'un module, vers une
+fonction qui n'existe pas encore dans le runtime en place est refusé par la régénération : son objet
+de transition est compilé par l'ancien runtime. Il faut régénérer une première fois avec le module
+seul, puis ajouter l'appel et régénérer de nouveau. Pour essayer un module sans tout régénérer :
+`SysRuntime moduleObjectOf: #SysRtLir` dans un `st --no-image` reconstruit (12 s), qui compile et
+vérifie les types du module.
+
+**Tests.**
+- `tests/sunit/lir.st` (18 tests) : programmes acceptés (suite d'instructions, deux chemins, boucle,
+  globales, appels, constantes), refus avec leur raison (lecture avant écriture, chemin unique,
+  étiquette absente ou placée deux fois, fin sans retour, formes, globale ou fonction inconnue,
+  autre arité, objet dans un registre mot, objet vivant à travers un appel qui collecte ou une
+  fenêtre d'interruption, destination d'un `addo` sur le chemin du dépassement), octets forgés et
+  300 entrées tirées au hasard.
+- Cible de fuzz `lir` : `tests/fuzz.rs`, `lir_smoke`, trois graines.
