@@ -2733,3 +2733,19 @@ Reste à voir : `fib` n'a pas de version optimisée, et il est 4 % plus lent ave
 - **Décompte d'un tour de `sum:n:` après ce changement** : environ 88 instructions de la VM pour environ 33 instructions de la LIR.
   - Le gros du reste est l'arithmétique étiquetée : détaguer et retaguer les opérandes d'une multiplication, ou corriger l'étiquette d'une addition (#464).
   - S'y ajoutent les lectures de champ (adresse puis lecture) et le code de pile du générateur.
+
+**Optimisation de l'IR 6 (#464) : entiers bruts dans le code natif (2026-12-27).**
+- **Constat** : un entier restait étiqueté (2n+1) dans son registre. Une somme coûtait un `sub` et un `addo`, un produit `shr`, `sub`, `mulo` et `or`, et un compteur de boucle se retaguait à chaque tour.
+- **Représentation** : le registre d'une valeur de base calculée par `iadd`, `isub` ou `imul`, ou d'un paramètre de bloc de type entier, garde 2n (l'entier sans son étiquette).
+  - `addo` et `subo` y détectent exactement le dépassement des SmallInteger.
+  - Un produit se calcule par `(x >> 1) * 2m`. Le décalage vaut n pour les deux formes, et le dépassement de `mulo` est exact.
+- **Conversions** : le runtime décide seul quelles valeurs sont brutes (`ssaNoteRaw:`), d'après l'opération qui les définit et l'octet de type des paramètres dans le code de la SsaMethod.
+  - `ssaV:` (opérande objet) retague une valeur brute (`or 1`). `ssaI:` (opérande brut) détague une valeur étiquetée (`sub 1`), ou rend un immédiat pour un littéral.
+  - Le rangement dans les cases (`ssaFlush:`, sorties, états) retague, et la relecture (`ssaReload:`, entrées) détague.
+  - Une valeur brute n'atteint donc jamais le tas, quels que soient les types annoncés.
+  - Les comparaisons gardent une même forme. Deux cas mixtes restent directs : 2a ≤ 2b+1 équivaut à a ≤ b, et 2a+1 < 2b à a < b. La tête d'une boucle `to:do:` compare ainsi un compteur brut à une borne étiquetée sans conversion.
+- **Piège rencontré** : le tableau des types de la SsaMethod est plus court que les valeurs de l'abaissement, et il est remis à nil par `lowered`. Le type d'un paramètre se lit dans le code (`nparams types…`).
+- **Mesures** (banc contrôlé) : sum:n: 26,4 → 22,8 millions d'instructions (−14 %) ; pts: 773,0 → 773,8 et inj: 258,9 → 259,5, à cause du retaguage d'entiers qui servent d'objets.
+- **Test** : `testIrRawIntegersMatchOriginal`, avec valeurs négatives, égalités aux bornes des comparaisons mixtes, et débordement près de `SmallInteger maxVal` et de `minVal`. Le résultat est comparé à celui de la méthode d'origine, pour la version abaissée et pour l'IR interprétée.
+  - Une erreur volontaire dans la multiplication fait échouer six tests de la suite : le code natif est bien exercé.
+- **Vérifications** : suites de l'optimiseur, `deoptimization`, `lir` ; `optimizerssa` et `stl/85` sous `ST_GC_STEP=200 ST_GC_YOUNG=65536` ; `stl/85` sous `ST_OPT_THRESHOLD=1 ST_JIT_THRESHOLD=1` ; 387 méthodes du noyau passées dans l'optimiseur. `ST_GC_VERIFY` est laissé à la CI (plus de 3 minutes en local).

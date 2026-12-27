@@ -9740,6 +9740,7 @@ Object subclass: SysRuntime [
   RK := 0.
   RMul := 0.
   Scr := 0.
+  Raw := 0.
   ValSkip := 0.
   PSrc := 0.
   PDst := 0.
@@ -11599,8 +11600,8 @@ Object subclass: SysRuntime [
     (self isInt: x) ifTrue: [^self lword: (x as: ''Word'')].
     ^self lload: (self lr: RL) off: 24 + (8 * (self ssaInt: (self ssaPl: sm k: 9) k: l)) d: -1
   ]
-  "opérande de la valeur v"
-  SysRtJit class >> ssaV: sm v: v [
+  "opérande de la valeur v tel que son registre le garde (brut pour une valeur brute)"
+  SysRtJit class >> ssaR: sm v: v [
     <arg: #sm type: ''Oop''>
     | r e |
     r := self ssaRep: sm v: v.
@@ -11609,6 +11610,79 @@ Object subclass: SysRuntime [
     e = -2 ifTrue: [^self lr: RS].
     (e < -2 and: [(self vreg: r) < 0]) ifTrue: [^self lload: (self lr: RC) off: (self ssaOff: -3 - e) d: -1].
     ^self lr: (self vreg: r)
+  ]
+  "entiers bruts (épique #467, #464) : le registre d''une valeur de base calculée par iadd, isub, imul,
+   ou d''un paramètre de bloc de type entier, garde 2n (l''entier n sans son étiquette) : addo et subo
+   y détectent exactement le dépassement des SmallInteger, une multiplication n''a qu''un décalage. Le
+   runtime décide seul quelles valeurs sont brutes et convertit à chaque passage : retaguée (or 1)
+   quand elle sert d''objet (opérandes, cases du contexte, états), détaguée (sub 1) à la relecture
+   d''une case ; une valeur brute n''atteint jamais le tas, quels que soient les types annoncés"
+  SysRtJit class >> isSsaRaw: sm v: v [
+    <arg: #sm type: ''Oop''>
+    | r |
+    r := self ssaRep: sm v: v.
+    (r < 0 or: [r >= VN]) ifTrue: [^false].
+    (self ssaInt: (self ssaPl: sm k: 10) k: r) = -1 ifFalse: [^false].
+    ^(Memory u8At: Raw + r) = 1
+  ]
+  "opérande objet de la valeur v (une valeur brute est retaguée dans un temporaire)"
+  SysRtJit class >> ssaV: sm v: v [
+    <arg: #sm type: ''Oop''>
+    (self isSsaRaw: sm v: v) ifTrue: [^self lbin: 22 a: (self lr: (self vreg: (self ssaRep: sm v: v))) b: (self li: 1) d: -1].
+    ^self ssaR: sm v: v
+  ]
+  "littéral entier de la valeur v (étiqueté, donc jamais 0), ou 0"
+  SysRtJit class >> ssaIntLit: sm v: v [
+    <arg: #sm type: ''Oop''>
+    | e x |
+    e := self ssaInt: (self ssaPl: sm k: 10) k: (self ssaRep: sm v: v).
+    e < 0 ifTrue: [^0].
+    x := self oopAt: (self oopAt: sm i: 2) i: e.
+    (self isInt: x) ifFalse: [^0].
+    ^x as: ''Word''
+  ]
+  "opérande brut (2n) de la valeur entière v : son registre, un immédiat pour un littéral, sinon la
+   valeur étiquetée moins 1 dans un temporaire"
+  SysRtJit class >> ssaI: sm v: v [
+    <arg: #sm type: ''Oop''>
+    | x |
+    (self isSsaRaw: sm v: v) ifTrue: [^self lr: (self vreg: (self ssaRep: sm v: v))].
+    x := self ssaIntLit: sm v: v.
+    x ifTrue: [^self lword: x - 1].
+    ^self lbin: 17 a: (self ssaV: sm v: v) b: (self li: 1) d: -1
+  ]
+  "ssaI: sm v: v écrit-il un temporaire ?"
+  SysRtJit class >> isSsaITemp: sm v: v [
+    <arg: #sm type: ''Oop''>
+    | x |
+    (self isSsaRaw: sm v: v) ifTrue: [^false].
+    x := self ssaIntLit: sm v: v.
+    x ifTrue: [^((x >> 61) = 0 or: [(x >> 61) = -1]) not].
+    ^true
+  ]
+  "opérandes bruts des valeurs x puis y, dans OA et OB"
+  SysRtJit class >> ssaIPair: sm x: x y: y [
+    <arg: #sm type: ''Oop''>
+    OA := self ssaI: sm v: x.
+    (self isSsaITemp: sm v: y) ifTrue: [OA := self lpre: OA].
+    OB := self ssaI: sm v: y.
+    ^0
+  ]
+  "opérandes d''une comparaison entière (op 16 <, 17 <=, 18 =) sous une même forme : étiquetés si aucun
+   n''est brut ; tels quels pour 2a <= 2b+1 (a <= b) et 2a+1 < 2b (a < b) ; bruts sinon"
+  SysRtJit class >> ssaCmp: sm op: op x: x y: y [
+    <arg: #sm type: ''Oop''>
+    | rx ry |
+    rx := self isSsaRaw: sm v: x.
+    ry := self isSsaRaw: sm v: y.
+    (rx not and: [ry not]) ifTrue: [^self ssaTwo: sm x: x y: y].
+    ((op = 17 and: [rx and: [ry not and: [(self ssaIntLit: sm v: y) = 0]]])
+        or: [op = 16 and: [ry and: [rx not and: [(self ssaIntLit: sm v: x) = 0]]]]) ifTrue: [
+      OA := self ssaR: sm v: x.
+      (self isSsaTemp: sm v: y) ifTrue: [OA := self lpre: OA].
+      OB := self ssaR: sm v: y.
+      ^0].
+    ^self ssaIPair: sm x: x y: y
   ]
   "opérandes des valeurs x puis y, dans OA et OB"
   SysRtJit class >> ssaTwo: sm x: x y: y [
@@ -11638,7 +11712,10 @@ Object subclass: SysRuntime [
     [k < (self oopSize: live)] whileTrue: [
       v := self ssaInt: live k: k.
       r := self ssaInt: (self ssaPl: sm k: 1) k: v.
-      r >= 0 ifTrue: [self ssaStore: r reg: (self vreg: v)].
+      r >= 0 ifTrue: [
+        (self isSsaRaw: sm v: v)
+          ifTrue: [self ssaStore: sm off: r v: v]
+          ifFalse: [self ssaStore: r reg: (self vreg: v)]].
       k := k + 1].
     ^0
   ]
@@ -11658,12 +11735,20 @@ Object subclass: SysRuntime [
     [k < (self oopSize: live)] whileTrue: [
       v := self ssaInt: live k: k.
       r := self ssaInt: (self ssaPl: sm k: 1) k: v.
-      r >= 0 ifTrue: [self lload: (self lr: RC) off: (self ssaOff: r) d: (self vreg: v)].
+      r >= 0 ifTrue: [
+        self lload: (self lr: RC) off: (self ssaOff: r) d: (self vreg: v).
+        self ssaDetag: sm v: v].
       k := k + 1].
     ^self ssaLoadArgs: sm
   ]
   "arguments gardés dans leurs registres (épique #467, étape 3) : relus du contexte au prologue et
    après un point sûr où une collecte a déplacé des objets (un argument n''est jamais écrit)"
+  "valeur v relue de sa case : détaguée si elle est brute"
+  SysRtJit class >> ssaDetag: sm v: v [
+    <arg: #sm type: ''Oop''>
+    (self isSsaRaw: sm v: v) ifFalse: [^0].
+    ^self lbin: 17 a: (self lr: (self vreg: v)) b: (self li: 1) d: (self vreg: v)
+  ]
   SysRtJit class >> ssaLoadArgs: sm [
     <arg: #sm type: ''Oop''>
     | k e |
@@ -11965,7 +12050,7 @@ Object subclass: SysRuntime [
   ]
   SysRtJit class >> ssaInstr: sm p: p o: o r: r sites: sites [
     <arg: #sm type: ''Oop''>
-    | op k n ps t fr d c els els2 end ok lr1 q |
+    | op k n ps t fr d c els els2 end ok lr1 q w t2 |
     op := self ssaU8: sm p: p.
     fr := self ssaFrame: sm.
     "(branch absorbé par la comparaison ou le tobool qui le précède)"
@@ -11993,7 +12078,7 @@ Object subclass: SysRuntime [
     (op <= 4 or: [(op = 9) or: [(op = 10) or: [op = 22]]]) ifTrue: [^sites].
     ((op = 16 or: [(op = 17) or: [op = 18]]) and: [(self ssaInt: (self ssaPl: sm k: 19) k: o) = 1 and: [self ssaFusedBranch: sm p: p r: r]]) ifTrue: [
       t := A1. els := A2.
-      self ssaTwo: sm x: (self ssaU16: sm p: p + 1) y: (self ssaU16: sm p: p + 3).
+      self ssaCmp: sm op: op x: (self ssaU16: sm p: p + 1) y: (self ssaU16: sm p: p + 3).
       self le: 10 d: -1 a: (self lbin: (op = 16 ifTrue: [31] ifFalse: [op = 17 ifTrue: [32] ifFalse: [27]]) a: OA b: OB d: -1) b: (self ll: t).
       self ljump: els.
       FuseDone := 1.
@@ -12006,18 +12091,28 @@ Object subclass: SysRuntime [
       FuseDone := 1.
       ^sites].
     (op = 5 or: [op = 40]) ifTrue: [^self ssaSend: sm p: p o: o r: r sites: sites].
+    "(entiers bruts : résultat 2n, dépassement des SmallInteger détecté par celui des mots ; a * 2b pour
+      un produit, a = (2a ou 2a+1) >> 1)"
     (op >= 13 and: [op <= 18]) ifTrue: [
       d := self vreg: (self ssaRep: sm v: r).
       op <= 15
         ifTrue: [
           els := self llab.
           end := self llab.
-          self ssaFast: sm f: op - 12 x: (self ssaU16: sm p: p + 1) y: (self ssaU16: sm p: p + 3) d: d else: els.
+          op = 15
+            ifTrue: [
+              t := self lbin: 25 a: (self ssaR: sm v: (self ssaU16: sm p: p + 1)) b: (self li: 1) d: -1.
+              self le: 37 d: d a: t b: (self ssaI: sm v: (self ssaU16: sm p: p + 3)) c: (self ll: els)]
+            ifFalse: [
+              self ssaIPair: sm x: (self ssaU16: sm p: p + 1) y: (self ssaU16: sm p: p + 3).
+              self le: (op = 13 ifTrue: [35] ifFalse: [36]) d: d a: OA b: OB c: (self ll: els)].
           self ljump: end.
           self lplace: els.
           self ssaExit: sm o: o.
           self lplace: end]
-        ifFalse: [self ssaFast: sm f: (op <= 17 ifTrue: [op - 12] ifFalse: [8]) x: (self ssaU16: sm p: p + 1) y: (self ssaU16: sm p: p + 3) d: d].
+        ifFalse: [
+          self ssaCmp: sm op: op x: (self ssaU16: sm p: p + 1) y: (self ssaU16: sm p: p + 3).
+          self lbool: (self lbin: (op = 16 ifTrue: [31] ifFalse: [op = 17 ifTrue: [32] ifFalse: [27]]) a: OA b: OB d: -1) d: d].
       ^sites].
     op = 20 ifTrue: [
       d := self vreg: (self ssaRep: sm v: r).
@@ -12084,7 +12179,13 @@ Object subclass: SysRuntime [
       n := self oopSize: ps.
       k := 0.
       [k < n] whileTrue: [
-        Memory at: PSrc + (8 * k) put: (self ssaV: sm v: (self ssaU16: sm p: (p + 4) + (2 * k))).
+        "(un paramètre brut reçoit la forme brute ; un temporaire de conversion est rangé dans un local :
+          les copies ne lisent pas dans l''ordre de la pile)"
+        w := ((self ssaInt: ps k: k) >= 0 and: [self isSsaRaw: sm v: (self ssaInt: ps k: k)])
+          ifTrue: [self ssaI: sm v: (self ssaU16: sm p: (p + 4) + (2 * k))]
+          ifFalse: [self ssaV: sm v: (self ssaU16: sm p: (p + 4) + (2 * k))].
+        (self isLTemp: w) ifTrue: [t2 := self lloc. self le: 1 d: t2 a: w. w := self lr: t2].
+        Memory at: PSrc + (8 * k) put: w.
         Memory at: PDst + (8 * k) put: ((self ssaInt: ps k: k) >= 0 ifTrue: [self vreg: (self ssaInt: ps k: k)] ifFalse: [-1]).
         k := k + 1].
       self ssaParallelMoves: n.
@@ -12129,6 +12230,7 @@ Object subclass: SysRuntime [
     RG := self lloc.
     RIb := self lloc.
     VN := nv.
+    self ssaNoteRaw: sm nv: nv nb: nb.
     VReg := SysRtBase ralloc: 8 * (nv + 1).
     k := 0.
     [k < nv] whileTrue: [
@@ -12189,6 +12291,7 @@ Object subclass: SysRuntime [
         x := self ssaInt: (self oopAt: e i: 2) k: o.
         self lload: (self lr: RC) off: (self ssaOff: (self ssaInt: (self oopAt: pl i: 1) k: x)) d: (self vreg: x).
         self ssaEntryCheck: (self ssaInt: (self oopAt: e i: 4) k: o) v: (self vreg: x) else: nx.
+        self ssaDetag: sm v: x.
         o := o + 1].
       (self ssaInt: e k: 3) >= 0 ifTrue: [self lload: (self lr: RC) off: (self ssaOff: fr) d: (self vreg: (self ssaInt: e k: 3))].
       self ljump: (self blab: (self ssaInt: e k: 1)).
@@ -12220,6 +12323,35 @@ Object subclass: SysRuntime [
       k := k + 1].
     self le: 8 d: -1 a: (self li: 0).
     ^sites
+  ]
+  "valeurs brutes (Raw, un octet par valeur) : résultats d''iadd, isub, imul, paramètres de bloc de type
+   entier (octet de type du paramètre dans le code de la SsaMethod)"
+  SysRtJit class >> ssaNoteRaw: sm nv: nv nb: nb [
+    <arg: #sm type: ''Oop''>
+    | p next k np ni j op |
+    Raw := SysRtBase ralloc: nv + 8.
+    j := 0.
+    [j < (nv + 8)] whileTrue: [Memory u8At: Raw + j put: 0. j := j + 1].
+    p := 6. next := 0. k := 0.
+    [k < nb] whileTrue: [
+      np := self ssaU8: sm p: p.
+      j := 0.
+      [j < np] whileTrue: [
+        ((next + j) < nv and: [(self ssaU8: sm p: (p + 1) + j) = 1]) ifTrue: [Memory u8At: Raw + next + j put: 1].
+        j := j + 1].
+      next := next + np.
+      p := (p + 1) + np.
+      ni := self ssaU16: sm p: p.
+      p := p + 2.
+      [ni > 0] whileTrue: [
+        op := self ssaU8: sm p: p.
+        (self isSsaValued: op) ifTrue: [
+          ((op >= 13 and: [op <= 15]) and: [next < nv]) ifTrue: [Memory u8At: Raw + next put: 1].
+          next := next + 1].
+        p := p + (self ssaLen: sm p: p).
+        ni := ni - 1].
+      k := k + 1].
+    ^0
   ]
   "entrée de la traduction de la SsaMethod sm pour la version opt, ou -1"
   SysRtJit class >> ssaTranslate: sm opt: opt [
