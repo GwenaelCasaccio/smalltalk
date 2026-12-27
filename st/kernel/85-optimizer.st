@@ -338,10 +338,9 @@ Object subclass: OptimizerState [
   | proc sem stats counts events warm reasons noIr pending |
   "les versions passent par l'IR SSA (épique #437, étape 3) : traduites, vérifiées, abaissées et
    traduites par le runtime depuis leur SsaMethod ; sinon la version de l'optimiseur telle quelle"
-  "abaissement par l'IR SSA (épique #437), en deux temps (#440) : coupé par défaut, tant qu'une version
-   abaissée de SequenceableCollection>>collect: s'emballe dans le harnais (optimizer.st,
-   testRuntimeQueueTriggersTheOptimizer, IR ouverte ; issue de suivi) ; Optimizer lowersThroughIr: true"
-  lowersThroughIr [ ^noIr == false ]
+  "abaissement par l'IR SSA (épique #437), en deux temps (#440), ouvert par défaut depuis #441 ;
+   Optimizer lowersThroughIr: false le coupe"
+  lowersThroughIr [ ^noIr ~~ true ]
   lowersThroughIr: aBoolean [ noIr := aBoolean not ]
   reasons [ ^reasons ifNil: [reasons := Dictionary new] ]
   "versions liées sans passer par l'IR, en attente de leur abaissement (#440) : version -> #(méthode
@@ -549,6 +548,7 @@ StBytecodes subclass: Optimizer [
     (State lowersThroughIr and: [(self ir: #SsaTranslator) notNil]) ifFalse: [^opt].
     low := [| ssa |
       ssa := (self ir: #SsaTranslator) translate: opt.
+      self renewValidityIn: ssa.
       ssa setDependencies: deps.
       ssa verify.
       ssa lowered] on: Error do: [:e | nil].
@@ -556,6 +556,19 @@ StBytecodes subclass: Optimizer [
     low isNil ifTrue: [self noteReason: #irRefused. ^opt].
     self count: #lowered.
     ^low
+  ]
+  "la version abaissée reçoit sa propre association de validité (méthode d'origine -> booléen, lue par
+   ses contrôles et par opt-validity du runtime) : la traduction de l'IR reprend les littéraux de opt,
+   et lier la version abaissée à la place de opt (relowered:) passe à false l'association de opt
+   (opt-unlink-at!) ; partagée, elle rendait la nouvelle version invalide dès sa liaison, désoptimisée
+   à chaque tour de boucle (#441)"
+  Optimizer class >> renewValidityIn: ssa [
+    | lits |
+    lits := ssa literals.
+    1 to: lits size do: [:k | | a |
+      a := lits at: k.
+      (a class == Association and: [(a key isKindOf: CompiledMethod) and: [a value == true or: [a value == false]]])
+        ifTrue: [lits at: k put: a key -> a value]]
   ]
   "étape 2c de l'épique #437 : une méthode que le JIT de l'étage 2 laisse à l'interpréteur (sans boucle,
    plus de stjitMaxStraight octets : le runtime la met dans la file une fois) et que l'optimiseur refuse
