@@ -2162,7 +2162,7 @@ Object subclass: SsaOptimizer [
     out isNil ifTrue: [Optimizer noteReason: #irOptRefused. ^aSsaMethod].
     ^out
   ]
-  setSsa: aSsaMethod [ builder := SsaBuilder new loadFrom: aSsaMethod. deps := aSsaMethod dependencies ]
+  setSsa: aSsaMethod [ builder := SsaBuilder new loadFrom: aSsaMethod. deps := aSsaMethod dependencies asArray ]
   "--- entiers prouvés (épique #467) : paramètres de blocs entiers, envois arithmétiques convertis"
   "deux tours : paramètres dont toutes les valeurs d'entrée sont des entiers passés en entiers, puis
    envois arithmétiques à chemin rapide (+ - * < <= > >= =) dont un opérande est un entier : l'autre
@@ -2539,9 +2539,15 @@ Object subclass: SsaOptimizer [
       n := n + 1].
     self pruneDeopts
   ]
-  "sélecteurs pliés sur deux SmallInteger constants : leurs méthodes sont scellées (chemin rapide de
-   SEND_ARITH, 21-primtable.lisp), le résultat ne dépend que des valeurs"
-  SsaOptimizer class >> foldableSelectors [ ^#(#+ #- #* #< #> #<= #>= #= #~= #bitAnd: #bitOr: #bitXor:) ]
+  "sélecteurs pliés sur deux SmallInteger constants. Ceux du chemin rapide de SEND_ARITH ont des
+   méthodes scellées (21-primtable.lisp) : le résultat ne dépend que des valeurs. Les autres (sélecteurs
+   spéciaux et min:, max:) se redéfinissent : un pli note le sélecteur dans les dépendances de la
+   version, qu'une redéfinition délie (#465 ; bitAnd:, bitOr:, bitXor: étaient pliés sans dépendance).
+   Un diviseur nul n'est pas plié (l'erreur reste à l'exécution)"
+  SsaOptimizer class >> foldableSelectors [ ^#(#+ #- #* #< #> #<= #>= #= #~= #bitAnd: #bitOr: #bitXor: #\\ #// #rem: #quo: #bitShift: #min: #max:) ]
+  SsaOptimizer class >> sealedSelectors [ ^#(#+ #- #* #< #> #<= #>= #= #~=) ]
+  "dépendance de la version au sélecteur sel (une redéfinition la délie)"
+  depend: sel [ (deps includes: sel) ifFalse: [deps := deps , (Array with: sel)] ]
   isImmediateConstant: x [ ^x class == SmallInteger or: [x isNil or: [x == true or: [x == false]]] ]
   foldConstants [
     | lits ints objs bools defs repl changed |
@@ -2613,8 +2619,11 @@ Object subclass: SsaOptimizer [
       (self class foldableSelectors includes: sel) ifFalse: [^nil].
       x := objs at: (a at: 3) ifAbsent: [nil]. y := objs at: (a at: 4) ifAbsent: [nil].
       (x class == SmallInteger and: [y class == SmallInteger]) ifFalse: [^nil].
+      (y = 0 and: [#(#\\ #// #rem: #quo:) includes: sel]) ifTrue: [^nil].
+      ((sel == #bitShift:) and: [y abs > 64]) ifTrue: [^nil].
       r := x perform: sel with: y.
       (r class == SmallInteger or: [r == true or: [r == false]]) ifFalse: [^nil].
+      (self class sealedSelectors includes: sel) ifFalse: [self depend: sel].
       ^Array with: 1 with: (Array with: (builder lit: r)) with: true with: v].
     ^nil
   ]

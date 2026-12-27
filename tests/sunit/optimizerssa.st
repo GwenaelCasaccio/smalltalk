@@ -130,6 +130,13 @@ Object subclass: SsaOptBench [
   "(s < 0.0 : une comparaison par envoi rapide ; SmallInteger < Float prend le chemin lent, son site n'est
    pas un entier attendu ; i < 0 deviendrait ilt)"
   argsAfterGc: p n: n [ | s | s := 0. 1 to: n do: [:i | Array new: 3000. s := s + p x. s < 0.0 ifTrue: [s := 0]]. ^s ]
+  "pliage élargi (#465) : sélecteurs spéciaux et min:/max: sur des constantes"
+  folds: p n: n [
+    | s |
+    s := 0.
+    1 to: n do: [:i | s := s + (17 \\ 5) + (17 // 5) + (1 bitShift: 4) + (3 max: 9) + (7 bitAnd: 3) + p x].
+    ^s
+  ]
   "intervalles (#463) : i >= 1 toujours vrai, i > n toujours faux dans la boucle"
   rangeLoop: p n: n [
     | s |
@@ -408,6 +415,25 @@ TestCase subclass: OptimizerSsaTest [
     ^ssa
   ]
   "résultat de l'envoi, IR abaissée puis interprétée liée à la place de l'originale"
+  "pliage élargi (#465) : \\, //, bitShift:, max:, bitAnd: sur des constantes pliés, chaque sélecteur
+   redéfinissable noté dans les dépendances ; une méthode max: installée ailleurs délie la version"
+  testIrFoldsSpecialSelectorsWithDependencies [
+    <timeout: 120000>
+    | b ssa out m |
+    b := SsaOptBench new.
+    m := SsaOptBench >> #folds:n:.
+    ssa := self irOf: #folds:n: warm: [b folds: (self pt: 3 y: 4) n: 5].
+    out := SsaOptimizer optimize: ssa.
+    (self expect: (self count: 'send' in: out disassembly)) to equal: 0.
+    #(#\\ #// #bitShift: #max: #bitAnd:) do: [:sel | (self expect: (out dependencies includes: sel)) to beTrue].
+    (self expect: (out dependencies includes: #+)) to beFalse.
+    (self expect: (self both: out do: [b folds: (self pt: 3 y: 4) n: 5])) to equal: 5 * (2 + 3 + 16 + 9 + 3 + 3).
+    out linkLowered.
+    (self expect: m optimizedVersion notNil) to beTrue.
+    [SsaOptPoint compile: 'max: x [ ^x ]'.
+     (self expect: m optimizedVersion) to beNil]
+      ensure: [SsaOptPoint removeSelector: #max:]
+  ]
   "intervalles des entiers (#463) : dans 1 to: n do:, le compteur est au moins 1 et au plus n ; les
    deux tests décidés deviennent des sauts, les blocs morts disparaissent ; mêmes résultats"
   testIrRangesDecideLoopTests [

@@ -2779,3 +2779,15 @@ Reste à voir : `fib` n'a pas de version optimisée, et il est 4 % plus lent ave
   - Le retrait du test de débordement de `i + 1` demanderait une borne de `n` sous `SmallInteger maxVal`, qu'un argument n'a pas.
   - Banc `irlowering` inchangé.
 - **Test** : `testIrRangesDecideLoopTests` (`i >= 1` et `i > n` dans `1 to: n do:` : deux branches de moins ; mêmes résultats pour n = 0, 1, 9 et 100). Les 387 méthodes de gvnhunt passent toutes les passes sans erreur.
+
+**Optimisation de l'IR 7 (#465) : pliage élargi (2026-12-27).**
+- **Changement** : `SsaOptimizer>>fold:…` plie aussi `\\`, `//`, `rem:`, `quo:`, `bitShift:`, `min:` et `max:` sur deux SmallInteger constants.
+  - Pas de pli sur un diviseur nul (l'erreur reste à l'exécution), ni sur un décalage de plus de 64.
+  - Le résultat doit être un SmallInteger ou un booléen.
+- **Dépendances** : ces sélecteurs, comme `bitAnd:`, `bitOr:` et `bitXor:` déjà pliés, se redéfinissent, contrairement à ceux du chemin rapide de `SEND_ARITH` (`sealedSelectors`).
+  - Un pli note donc le sélecteur dans les dépendances de la version (`depend:`), et une méthode installée sous ce sélecteur délie la version.
+  - Les trois sélecteurs bit à bit étaient pliés sans dépendance : une redéfinition de `SmallInteger>>bitAnd:` laissait une version liée fausse.
+- **Écarté** :
+  - Les variables de classe constantes : seules les associations d'un conteneur scellé sont gelées (#337). Côté hôte, plier une liaison demanderait une surveillance de ses écritures (`STORE_GLOBAL`, `value:`, `at:put:`).
+  - Le déroulement des petites boucles à bornes constantes : aucun cas mesuré ne le justifie, aucune boucle chaude de ce genre dans les bancs.
+- **Test** : `testIrFoldsSpecialSelectorsWithDependencies`. Plus aucun envoi, dépendances notées sauf pour `+`, mêmes résultats ; une méthode `max:` installée dans une autre classe délie la version.
