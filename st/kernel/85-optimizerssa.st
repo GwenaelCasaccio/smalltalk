@@ -1129,7 +1129,7 @@ Object subclass: SsaValueSet [
    rsegs     par instruction, le segment de sa reprise (-1 : pas un envoi) ;
    opens     par bloc, les fins (dernier segment) des boucles qui commencent à lui, de la plus grande
              à la plus petite ;  closes : par bloc, le nombre de boucles qui finissent avec lui ;
-   entries   les entrées : #(pc segment vivants résultat) (résultat : la valeur relue au sommet de la
+   entries   les entrées : #(pc segment vivants résultat genres) (résultat : la valeur relue au sommet de la
              pile à la reprise d'un envoi, -1 pour l'entrée d'un bloc) ;
    fasts     par instruction, le chemin rapide d'un envoi à un argument : 1 + 2 - 3 * 4 < 5 <= 6 > 7 >=
              8 = 9 ~= (0 : aucun) ;
@@ -1184,12 +1184,13 @@ Object subclass: SsaPlan [
   slotOf: v [ ^pl slots at: v + 1 ]
   ord: i [ ^ords at: i ]
   isRemat: v [ | i | i := defs at: (self rep: v) + 1. ^(i isKindOf: SsaInstr) and: [i op between: 1 and: 4] ]
-  "relit les valeurs vivantes ; false : une valeur sans case, ou une valeur entière ou booléenne relue
-   d'une case (l'entrée n'est pas offerte : l'interpréteur, qui y entre aussi avec un contexte désoptimisé,
-   a pu y ranger un grand entier ou un objet quelconque)"
-  vmCanLoad: live [
-    ^live allSatisfy: [:v | (self isRemat: v) or: [(self slotOf: v) >= 0 and: [(ssa types at: v + 1) = 0]]]
-  ]
+  "relit les valeurs vivantes ; false : une valeur sans case (l'entrée n'est pas offerte)"
+  vmCanLoad: live [ ^live allSatisfy: [:v | (self slotOf: v) >= 0 or: [self isRemat: v]] ]
+  "genre de chaque valeur relue (0 objet, 1 entier, 2 booléen) : le runtime vérifie à l'entrée qu'une
+   valeur entière est un SmallInteger, une booléenne true ou false, sinon l'entrée est sautée
+   (l'interpréteur, qui y entre aussi avec un contexte désoptimisé, a pu y ranger un grand entier ou un
+   objet quelconque)"
+  kindsOf: loaded [ ^loaded collect: [:v | ssa types at: v + 1] ]
   label: k [ ^pl labels at: k ]
   isResume: i [ ^(pl resumes at: (self ord: i)) >= 0 ]
   "décodage commun : blocs, définitions, ordre des instructions"
@@ -1236,14 +1237,14 @@ Object subclass: SsaPlan [
       (self label: k) >= 0 ifTrue: [
         ((entries includes: (self label: k)) not and: [self vmCanLoad: (pl liveIn at: k)]) ifTrue: [
           entries add: (self label: k).
-          ents add: (Array with: (self label: k) with: (segs at: k) with: (self loadable: (pl liveIn at: k)) with: -1)].
+          ents add: {self label: k. segs at: k. self loadable: (pl liveIn at: k). -1. self kindsOf: (self loadable: (pl liveIn at: k))}].
         b instrs do: [:i | | after pc |
           (self isResume: i) ifTrue: [
             pc := pl resumes at: (self ord: i).
             after := pl lives at: (self ord: i).
             ((entries includes: pc) not and: [self vmCanLoad: after]) ifTrue: [
               entries add: pc.
-              ents add: (Array with: pc with: (rsegs at: (self ord: i)) with: (self loadable: after) with: (self rep: i value))]]]]].
+              ents add: {pc. rsegs at: (self ord: i). self loadable: after. self rep: i value. self kindsOf: (self loadable: after)}]]]]].
     pl setExprs: exprs segs: segs emits: emits rsegs: rsegs
       opens: ((1 to: blocks size) collect: [:k | (emits at: k) = 0
         ifTrue: [#()]
@@ -2408,8 +2409,9 @@ Object subclass: SsaOptimizer [
       ((self class numberedOps includes: op) or: [op = 8 or: [op = 21]]) ifTrue: [
         key := self keyOf: i resolve: resolve.
         old := table at: key ifAbsent: [nil].
+        "(une garde n'a pas de valeur : true marque qu'elle a déjà été vue)"
         old isNil
-          ifTrue: [table at: key put: (i at: 4)]
+          ifTrue: [table at: key put: ((i at: 4) ifNil: [true])]
           ifFalse: [(i at: 4) notNil ifTrue: [repl at: (i at: 4) put: old]. drop := true]].
       ((self class memoryReads includes: op) or: [op = 7]) ifTrue: [
         key := self keyOf: i resolve: resolve.
