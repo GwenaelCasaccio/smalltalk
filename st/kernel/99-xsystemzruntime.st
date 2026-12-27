@@ -11782,6 +11782,7 @@ Object subclass: SysRuntime [
             ifFalse: [self ssaFast: sm f: f x: (self ssaU16: sm p: p + 4) y: (self ssaU16: sm p: p + 6) d: rr].
           self ljump: skip].
       self lplace: z].
+    (f = 0 and: [op = 5 and: [n <= 255]]) ifTrue: [skip := self llab. (self ssaSpecial: sm p: p argc: argc d: rr done: skip site: n) ifTrue: [f := -1]].
     self ssaFlush: sm live: (self oopAt: (self ssaPl: sm k: 8) i: o).
     k := 0.
     [k <= argc] whileTrue: [
@@ -11803,7 +11804,7 @@ Object subclass: SysRuntime [
       ifFalse: [cache := self lbin: 16 a: (self lr: RIb) b: (self li: 32 * n) d: -1. n := n + 1].
     t := self lreg.
     Lisp call: ''lir-op!'' with: 7 with: t with: 8.
-    Lisp call: ''lir-opnd!'' with: (self li: (Lisp addressOf: ''stjit-send!'')).
+    Lisp call: ''lir-opnd!'' with: (self li: (f < 0 ifTrue: [Lisp addressOf: ''stjit-special!''] ifFalse: [Lisp addressOf: ''stjit-send!''])).
     Lisp call: ''lir-opnd!'' with: a1.
     Lisp call: ''lir-opnd!'' with: a2.
     Lisp call: ''lir-opnd!'' with: a3.
@@ -11821,8 +11822,59 @@ Object subclass: SysRuntime [
     self le: 8 d: -1 a: (self li: 1).
     self lplace: lc.
     self lload: (self lr: RC) off: (self ssaOff: fr) d: rr.
-    f > 0 ifTrue: [self lplace: skip].
+    f ~= 0 ifTrue: [self lplace: skip].
     ^n
+  ]
+  "envoi d''un sélecteur spécial (at:, at:put:, size, class, \\, //, bitAnd:, bitOr:, bitXor:,
+   bitShift:) en p : sa primitive en ligne quand le cache en ligne du site n (classe, entrée, primitive,
+   époque) dit que la recherche la trouve, comme slSpecial:argc:next:d: dans la traduction des
+   bytecodes ; le cache est rempli par stjit-special!, que l''envoi qui suit appelle alors au lieu de
+   stjit-send!. Le résultat dans le registre d et saut à done, sinon (RV nul) l''envoi. Sans cela une
+   version abaissée par l''IR envoyait size, at:, \\ ou bitAnd: par stjit-send! (valeurs rangées et
+   relues autour de l''appel) et coûtait plus que sa version en bytecodes (Dictionary>>slotFor: : +40 %
+   sur Set>>add:). false : pas de chemin rapide pour ce sélecteur"
+  SysRtJit class >> ssaSpecial: sm p: p argc: argc d: d done: done site: n [
+    <arg: #sm type: ''Oop''>
+    | sp nope send lobj lflt lk |
+    argc > 2 ifTrue: [^false].
+    sp := self sjSpecialPrim: (self oopAt: (self oopAt: sm i: 2) i: (self ssaU16: sm p: p + 1)).
+    sp = 0 ifTrue: [^false].
+    self le: 1 d: RR a: (self ssaV: sm v: (self ssaU16: sm p: p + 4)).
+    argc > 0 ifTrue: [self le: 1 d: RA a: (self ssaV: sm v: (self ssaU16: sm p: p + 6))].
+    argc > 1 ifTrue: [self le: 1 d: RB a: (self ssaV: sm v: (self ssaU16: sm p: p + 8))].
+    self le: 1 d: RV a: (self li: 0).
+    nope := self llab.
+    sp >= 22 ifTrue: [self le: 11 d: -1 a: (self lbin: 27 a: (self lbin: 21 a: (self lr: RR) b: (self li: 3) d: -1) b: (self li: 0) d: -1) b: (self ll: nope)].
+    sp < 21 ifTrue: [self le: 11 d: -1 a: (self lbin: 21 a: (self lbin: 21 a: (self lr: RR) b: (self lr: RA) d: -1) b: (self li: 1) d: -1) b: (self ll: nope)].
+    sp >= 22 ifTrue: [self lload: (self lr: RR) off: 0 d: RK].
+    sp = 21 ifTrue: [
+      lobj := self llab.
+      lflt := self llab.
+      lk := self llab.
+      self le: 11 d: -1 a: (self lbin: 21 a: (self lr: RR) b: (self li: 3) d: -1) b: (self ll: lobj).
+      self le: 11 d: -1 a: (self lbin: 21 a: (self lr: RR) b: (self li: 1) d: -1) b: (self ll: lflt).
+      self le: 1 d: RK a: (self lg: (Lisp addressOf: ''cls-smallint'')).
+      self ljump: lk.
+      self lplace: lflt.
+      self le: 1 d: RK a: (self lg: (Lisp addressOf: ''cls-smallfloat'')).
+      self ljump: lk.
+      self lplace: lobj.
+      self lload: (self lr: RR) off: 0 d: RK.
+      self lplace: lk].
+    sp < 21 ifTrue: [self le: 1 d: RK a: (self lg: (Lisp addressOf: ''cls-smallint''))].
+    self lbin: 16 a: (self lr: RIb) b: (self li: 32 * n) d: RE.
+    self le: 11 d: -1 a: (self lbin: 27 a: (self lload: (self lr: RE) off: 0 d: -1) b: (self lr: RK) d: -1) b: (self ll: nope).
+    self le: 11 d: -1 a: (self lbin: 27 a: (self lload: (self lr: RE) off: 16 d: -1) b: (self li: sp) d: -1) b: (self ll: nope).
+    self le: 11 d: -1 a: (self lbin: 27 a: (self lload: (self lr: RE) off: 24 d: -1) b: (self lg: (Lisp addressOf: ''mc-epoch'')) d: -1) b: (self ll: nope).
+    self le: 11 d: -1 a: (self lbin: 27 a: (self lload: (self lr: RE) off: 8 d: -1) b: (self lr: REj) d: -1) b: (self ll: nope).
+    self slSpecialValue: sp.
+    self lplace: nope.
+    send := self llab.
+    self le: 11 d: -1 a: (self lr: RV) b: (self ll: send).
+    self le: 1 d: d a: (self lr: RV).
+    self ljump: done.
+    self lplace: send.
+    ^true
   ]
   "écriture de u dans le champ k de x (op 12, op 27 : du receveur), ou de l''association du littéral
    (op 29) ; sortie vers l''interpréteur si l''objet est gelé (#337 : l''association gelée seulement)"
@@ -12004,6 +12056,16 @@ Object subclass: SysRuntime [
     RU := self lloc.
     RK := self lloc.
     RMul := self lloc.
+    RA := self lloc.
+    RB := self lloc.
+    RR := self lloc.
+    RV := self lloc.
+    RM := self lloc.
+    RN := self lloc.
+    RF := self lloc.
+    RQ := self lloc.
+    RE := self lloc.
+    RS1 := self lloc.
     m := 0.
     k := 0.
     [k < (self oopSize: (self oopAt: pl i: 18))] whileTrue: [(self oopSize: (self oopAt: (self oopAt: pl i: 18) i: k)) > m ifTrue: [m := self oopSize: (self oopAt: (self oopAt: pl i: 18) i: k)]. k := k + 1].

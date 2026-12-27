@@ -71,6 +71,17 @@ Object subclass: SsaOptBench [
   "argument lu après des allocations qui collectent (registre relu), comparaison suivie d'un saut"
   "(s < 0 : une comparaison par envoi rapide, s n'étant pas un entier prouvé ; i < 0 deviendrait ilt)"
   argsAfterGc: p n: n [ | s | s := 0. 1 to: n do: [:i | Array new: 3000. s := s + p x. s < 0 ifTrue: [s := 0]]. ^s ]
+  "sélecteurs spéciaux (size, at:, at:put:, \\, //, bitAnd:, bitOr:, bitXor:, bitShift:, class) dans
+   une version abaissée par l'IR : primitive en ligne par le cache du site, envoi quand elle échoue
+   (testIrSpecialSendsMatchOriginal)"
+  specials: p on: a at: i with: x [
+    | r |
+    r := OrderedCollection new.
+    1 to: 3 do: [:k |
+      r add: p x + a size; add: (a at: i); add: (a at: i put: (a at: k)); add: x \\ (k - 1 + p y); add: x // (k + p y);
+        add: (x bitAnd: 255); add: (x bitOr: k); add: (x bitXor: k); add: (x bitShift: k); add: a class].
+    ^r asArray
+  ]
 ]
 
 TestCase subclass: OptimizerSsaTest [
@@ -331,6 +342,24 @@ TestCase subclass: OptimizerSsaTest [
     ^ssa
   ]
   "résultat de l'envoi, IR abaissée puis interprétée liée à la place de l'originale"
+  "envois des sélecteurs spéciaux dans la traduction native de l'IR : mêmes résultats et mêmes erreurs
+   que la version en bytecodes, pour des receveurs qui passent par la primitive en ligne (SmallInteger,
+   Array, String, ByteArray) et d'autres où elle échoue (grand entier, flottant, indice hors bornes,
+   diviseur nul) ; le cache du site change de classe d'un cas à l'autre"
+  testIrSpecialSendsMatchOriginal [
+    <timeout: 120000>
+    | b ssa out cases |
+    b := SsaOptBench new.
+    ssa := self irOf: #specials:on:at:with: warm: [b specials: (self pt: 1 y: 1) on: #(1 2 3) copy at: 2 with: 300].
+    out := SsaOptimizer optimize: ssa.
+    cases := {{1. #(1 2 3). 2. 300}. {1. #(1 2 3). 3. -77}. {1. 'abc'. 1. 5}. {1. #[7 8 9]. 2. SmallInteger maxVal}.
+      {1. #(1 2 3). 2. SmallInteger maxVal + 1}. {1. #(1 2 3). 2. SmallInteger minVal}. {1. #(1 2 3). 2. 2.5}.
+      {1. #(1 2 3). 4. 1}. {0. #(1 2 3). 1. 9}. {1. #(4 5 6). 0. 9}}.
+    cases do: [:c | | run expected |
+      run := [[b specials: (self pt: 1 y: (c at: 1)) on: (c at: 2) copy at: (c at: 3) with: (c at: 4)] on: Error do: [:e | e class name]].
+      expected := run value.
+      (self expect: (self both: out do: run)) to equal: expected]
+  ]
   both: ssa do: aBlock [
     | r1 r2 |
     ssa linkLowered.

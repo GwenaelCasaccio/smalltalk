@@ -2656,3 +2656,26 @@ Reste à voir : `fib` n'a pas de version optimisée, et il est 4 % plus lent ave
 
   Dans la boucle de `sum:n:`, le compteur est un paramètre entier et la comparaison et l'incrément sont `ile` et `iadd`. Il reste la garde de `n` à chaque tour : c'est l'objet de #462.
 - **Tests** : `testIrPromotesProvenIntegers` (iadd, paramètre entier, débordements successifs identiques en version abaissée et en IR). `argsAfterGc:n:` compare `s < 0` pour garder une comparaison par envoi rapide (fusion 3). Suites optimizerssa et deoptimization, `stl/85` sous `ST_OPT_THRESHOLD=1 ST_JIT_THRESHOLD=1`, 383 méthodes du noyau passées dans l'optimiseur de l'IR sans erreur.
+
+**IR : envois des sélecteurs spéciaux en ligne dans la traduction native (2026-12-27, épique #467).**
+- **Constat** : `Set>>add:` coûtait 11 700 instructions avec l'optimiseur lancé au démarrage, 8 400 sans.
+  - La version liée de `Dictionary>>slotFor:`, abaissée par l'IR, coûtait 3 400 instructions par appel, contre 1 500 en bytecodes.
+  - La traduction native de l'IR (`SysRtJit>>ssaSend:…`) n'avait de chemin rapide que pour `+ - * < <= > >= = ~=`. `size`, `at:`, `at:put:`, `\\`, `//`, `bitAnd:`, `bitOr:`, `bitXor:`, `bitShift:` et `class` passaient par `stjit-send!` : les valeurs vivantes étaient rangées dans le cadre et relues autour de l'appel.
+  - La traduction des bytecodes les sert par leur primitive en ligne (`slSpecial:argc:next:d:`).
+- **Changement** : `ssaSpecial:p:argc:d:done:site:` fait comme `slSpecial:` :
+  - receveur et arguments dans `RR`, `RA`, `RB`, classe dans `RK` ;
+  - contrôle du cache en ligne du site : classe, entrée, primitive, époque ;
+  - primitive par `slSpecialValue:` ;
+  - quand `RV` est nul, l'envoi, cette fois par `stjit-special!` (qui remplit le cache du site) au lieu de `stjit-send!`.
+  - La traduction de l'IR alloue maintenant ses registres fixes `RA`…`RS1`. Elle n'allouait que `RU`, `RK` et `RMul`, et les autres numéros restaient ceux d'une traduction précédente.
+- **Mesures** (instructions de la VM, CLI, `--st-jit 1 --st-opt 1`) :
+  - `slotFor:` isolé : 3 400 → 1 450 (bytecodes : 1 500) ;
+  - `Set>>add:` : 11 700 → 7 900 sur `ir-licm` (sans optimiseur : 8 400) ;
+  - banc `irlowering` : `inj` ≈ 260 M → 55,8 M ; `sum` et `pts` inchangés ;
+  - `Set>>add:` sur `ir-optim` : 11 800 → 8 070.
+- **Échecs de la CI de la PR #469** (`testRuntimeQueueTriggersTheOptimizer`, délai dépassé sous GC vérifié et au seuil 1) :
+  - Ce n'est pas une boucle. Une sentinelle de priorité 8 a relevé la pile de l'optimiseur : il est occupé, en priorité 7, par l'avalanche du seuil 1 (environ 270 méthodes du noyau, chacune passée par `SsaOptimizer`).
+  - Le processus du test reste affamé de 40 à 60 s virtuelles au début. Les collections du noyau ralenties par leurs versions IR y comptaient pour beaucoup, l'optimiseur lui-même s'en servant partout.
+- **Test** : `testIrSpecialSendsMatchOriginal`.
+  - Receveurs qui passent par la primitive en ligne (SmallInteger, Array, String, ByteArray) et d'autres où elle échoue (grand entier, flottant, indice hors bornes, diviseur nul).
+  - Il échoue quand le résultat du chemin rapide est faussé.
