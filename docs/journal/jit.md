@@ -2513,3 +2513,20 @@ Défaut corrigé. Après un envoi ou une interruption livrée, une collecte qui 
 Test : `optimizerssa` `testIrTranslationSurvivesMovingCollections`. Dans une version liée en voie 3, la boucle alloue ; les collectes déplacent le tableau tenu en registre ; le résultat reste celui de l'interpréteur. Vérifié aussi en local, par un script `st` au seuil 1 de l'optimiseur, sous `ST_GC_YOUNG=65536`, `ST_GC_VERIFY=1` et `ST_GC_STEP=200`. Les variantes complètes sont confiées à la CI.
 
 Pas fait : des entiers *détagués* en registre. Toutes les valeurs restent des oops (SmallInteger tagué). Détaguer demanderait de retaguer à chaque sortie d'après le type de chaque valeur, et les opérations rapides gardent déjà leurs opérandes tagués (`addo` sur `b - 1`).
+
+### Étape 7 : guides et bilan (#454, 2026-12-27)
+`docs/jit.md` gagne une section LIR : format, registres, vérification, les deux étages, mise au point, mesures. `AGENTS.md` décrit `ST_JIT_EMIT=3` comme la vérification de chaque LIR, nomme `SysRtLir` et ajoute la cible de fuzz `lir`.
+
+Les variantes de la CI ne changent pas :
+- le job `jit` (`ST_JIT_EMIT=3`, seuil 1) vérifie maintenant chaque LIR des deux étages ;
+- les variantes GC et `ST_OPT_THRESHOLD=1` couvrent la relecture après une collecte (étape 6).
+
+Bilan de l'épique, jitcost (`--st-jit 1 --st-opt 0`), avant et après :
+
+| | avant (texte) | après (LIR) |
+|---|---|---|
+| instructions du lancement | 178 729 399 | 58 541 092 (−67 %) |
+| code ajouté | 224 246 | 142 342 (−37 %) |
+| refus | 0 | 0 |
+
+Les bancs (`bench/check.sh`) sont confiés à la CI.
