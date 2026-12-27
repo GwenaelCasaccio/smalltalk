@@ -2809,3 +2809,32 @@ Reste à voir : `fib` n'a pas de version optimisée, et il est 4 % plus lent ave
   - Argument flottant : la garde échoue, le résultat 6.0 vient par la désoptimisation.
   - Méthode non récursive refusée.
 - **Banc** : `bench/realtime/irlowering.st` mesure fib (`fib-0` puis `fib`).
+
+**Bilan de l'épique #467 (2026-12-27).**
+- **Étapes** : #458 à #465 et #470, plus des ajouts hors issues :
+  - profil des sites arithmétiques (#471) ;
+  - copie parallèle des arguments de saut ;
+  - validité laissée aux bytecodes ;
+  - paramètres de bloc morts ;
+  - envois spéciaux en ligne ;
+  - self sans garde.
+- **Mesures** (`bench/realtime/irlowering.st`, millions d'instructions) :
+
+  | | avant | après | sans passes |
+  |---|---|---|---|
+  | `sum:n:` | 46,5 | 22,8 | 51,6 |
+  | `pts:` | 782,7 | 775,5 | 783,1 |
+  | `inj:` | 264,3 | 50,4 | 55,2 |
+  | fib 24 | pas de version | 109,8 | 114,4 avec le JIT seul |
+
+- **Ce qui a porté** :
+  - les entiers bruts dans les boucles ;
+  - la sortie des invariants ;
+  - surtout les envois spéciaux en ligne (`at:`, `size`…). Ces derniers profitent aussi aux versions sans passes.
+- **Ce qui a peu porté** :
+  - les intervalles (#463) : `at:` reste un envoi, donc les tests de bornes ne se décident pas ;
+  - fib (#470) : l'activation domine le coût d'un appel.
+- **Pistes** :
+  - inliner `at:` d'un `Array` connu sous une garde de classe. Les tests de bornes deviendraient visibles des intervalles ;
+  - une activation moins chère pour les appels natifs entre versions.
+- **Guide** : section « Passes de l'IR SSA » de `docs/jit.md`.
