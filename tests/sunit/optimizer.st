@@ -297,7 +297,9 @@ TestCase subclass: OptimizerTest [
   "la redéfinition vient d'un envoi du corps inliné (poke:with:) : au retour, la version défaite se
    désoptimise en deux cadres (l'originale et poke:with:), et la suite voit la nouvelle méthode"
   "gardes de classe (TEST_CLASS) de la version"
-  guardsIn: opt [ ^((StBytecodeReader on: opt) instructions select: [:i | (i at: 2) = 29]) size ]
+  "gardes de classe d'objets (TEST_CLASS, 29) ; les gardes d'entier (TEST_CLASS SmallInteger : l'IR abaissée
+   garde un opérande d'INT_ARITH qui n'est pas un entier prouvé) n'en sont pas"
+  guardsIn: opt [ ^((StBytecodeReader on: opt) instructions select: [:i | (i at: 2) = 29 and: [(opt literals at: (i at: 3) + 1) ~~ SmallInteger]]) size ]
   "garde d'entrée (épique #413, étape 4) : p, argument jamais réaffecté, receveur de deux sites de la
    boucle qui n'ont vu qu'OptzPoint, est gardé une fois en tête de la version ; dans le corps inliné
    de dot:, son argument (p encore) n'est plus gardé non plus (quatre gardes par tour avant)"
