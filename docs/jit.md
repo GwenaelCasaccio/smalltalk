@@ -374,8 +374,8 @@ vérifiée et leur placement (`SsaPlacement`), calculé à l'abaissement.
 - L'abaissement par l'IR (ouvert par défaut depuis #441 ; `Optimizer lowersThroughIr: false` le coupe) se
   fait en deux temps, car sa traduction coûte de l'ordre de 0,2 s par méthode (#440). À sa première entrée
   dans la file, une méthode reçoit la version de l'optimiseur sans l'IR. Si cette version reste
-  chaude, le runtime la remet dans la file après `opt-countdown` de ses activations (environ 40 000
-  aux seuils du binaire). Elle est alors abaissée (`Optimizer class >> lowered:dependencies:`) et
+  chaude, le runtime la remet dans la file après 8 × `opt-countdown` de ses activations (environ
+  320 000 aux seuils du binaire : la traduction, environ 150 millions d'instructions, doit s'amortir). Elle est alors abaissée (`Optimizer class >> lowered:dependencies:`) et
   liée à sa place (compte `#relowered`). Un appel direct d'`Optimizer optimize:` abaisse tout de
   suite. Une IR refusée, par le juge ou par le runtime, laisse la version telle quelle (raison
   `#irRefused`).

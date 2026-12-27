@@ -135,6 +135,8 @@ Object subclass: SsaOptBench [
   tri: n [ n < 1 ifTrue: [^0]. ^n + (self tri: n - 1) ]
   top: n [ n < 1 ifTrue: [^SmallInteger maxVal - 1]. ^(self top: n - 1) + 1 ]
   notRecursive: n [ ^n - 1 < 2 ]
+  "même sélecteur envoyé à un autre objet (comme OrderedCollection>>at: à son Array) : pas récursive"
+  max: n [ ^(n max: 3) + 1 ]
   "pliage élargi (#465) : sélecteurs spéciaux et min:/max: sur des constantes"
   folds: p n: n [
     | s |
@@ -428,7 +430,7 @@ TestCase subclass: OptimizerSsaTest [
     <timeout: 120000>
     | b m |
     b := SsaOptBench new.
-    #(#fib: #tri: #top: #notRecursive:) do: [:sel | | k |
+    #(#fib: #tri: #top: #notRecursive: #max:) do: [:sel | | k |
       m := SsaOptBench >> sel.
       Optimizer mirror linkOptimized: nil for: m dependencies: #().
       k := 0.
@@ -448,7 +450,10 @@ TestCase subclass: OptimizerSsaTest [
     (self expect: (Optimizer intLowered: m) notNil) to beTrue.
     (self expect: (b top: 3)) to equal: SmallInteger maxVal + 2.
     (self expect: (b top: 0)) to equal: SmallInteger maxVal - 1.
-    (self expect: (Optimizer intLowered: SsaOptBench >> #notRecursive:)) to beNil
+    (self expect: (Optimizer intLowered: SsaOptBench >> #notRecursive:)) to beNil.
+    (self expect: (Optimizer intLowered: SsaOptBench >> #max:)) to beNil.
+    (self expect: (Optimizer isRecursive: SsaOptBench >> #max:)) to beFalse.
+    (self expect: (Optimizer isRecursive: SsaOptBench >> #fib:)) to beTrue
   ]
   "pliage élargi (#465) : \\, //, bitShift:, max:, bitAnd: sur des constantes pliés, chaque sélecteur
    redéfinissable noté dans les dépendances ; une méthode max: installée ailleurs délie la version"

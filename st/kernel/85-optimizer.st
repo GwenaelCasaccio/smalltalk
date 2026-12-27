@@ -484,7 +484,7 @@ StBytecodes subclass: Optimizer [
    l'IR coûte de l'ordre de 0,2 s par méthode (SsaTranslator, juge, abaissement, en Smalltalk) : elle
    n'est payée que par une méthode qui reste chaude une fois optimisée. À sa première entrée dans la
    file, la version de l'optimiseur est liée telle quelle ; le compteur de sa traduction repart de
-   zéro, et le runtime met la version dans la file après opt-countdown de ses activations (la liaison
+   zéro, et le runtime met la version dans la file après 8 opt-countdown de ses activations (la liaison
    passe par la recherche : c'est la version qui est activée et comptée, opt-sample!) : elle est alors
    abaissée par l'IR et liée à la place. Un appel direct d'optimize: abaisse tout de suite"
   Optimizer class >> optimizeFromQueue: aMethod [
@@ -605,7 +605,7 @@ StBytecodes subclass: Optimizer [
   Optimizer class >> intLowered: aMethod [
     | low ssa |
     (State lowersThroughIr and: [State optimizesIr and: [(self ir: #SsaTranslator) notNil and: [aMethod sendProfile notNil
-      and: [(aMethod sendsSelector: aMethod selector) and: [(self new methodRefusalOf: aMethod) isNil]]]]]) ifFalse: [^nil].
+      and: [(self isRecursive: aMethod) and: [(self new methodRefusalOf: aMethod) isNil]]]]]) ifFalse: [^nil].
     low := [
       ssa := (self ir: #SsaTranslator) translate: aMethod.
       ssa setDependencies: #().
@@ -618,6 +618,22 @@ StBytecodes subclass: Optimizer [
     self count: #intLowered.
     State note: ((OptimizerEvent kind: #intLowered method: aMethod detail: #()) version: low; dependencies: ssa dependencies; yourself).
     ^low
+  ]
+"aMethod s'appelle-t-elle elle-même ? Un site de son profil qui envoie son sélecteur a vu une classe
+   où la recherche trouve aMethod (fib : (self - 1) fib, vu SmallInteger). Pas un envoi du même
+   sélecteur à un autre objet (OrderedCollection>>at: envoie at: à son Array) : sa traduction par l'IR
+   coûtait plus que ce qu'elle rapportait (bancs composite, ocollection, gcpause)"
+  Optimizer class >> isRecursive: aMethod [
+    | bc sel prof |
+    sel := aMethod selector.
+    bc := aMethod bytecodes.
+    prof := aMethod sendProfile.
+    prof isNil ifTrue: [^false].
+    ^prof anySatisfy: [:site | | pc |
+      pc := (site at: 1) - 3.
+      (pc >= 0 and: [pc + 2 <= bc size and: [(#(15 26 28 33) includes: (bc at: pc + 1))
+        and: [(aMethod literals at: (bc at: pc + 2) + 1) == sel]]])
+        and: [(site at: 2) anySatisfy: [:c | (c whichClassIncludesSelector: sel) ifNil: [false] ifNotNil: [:d | (d compiledMethodAt: sel) == aMethod]]]]
   ]
   "l'IR (avant abaissement) a-t-elle une opération entière (IADD … IEQ) ?"
   Optimizer class >> hasIntOps: ssa [ ^ssa blocks anySatisfy: [:b | b instrs anySatisfy: [:i | i op between: 13 and: 18]] ]

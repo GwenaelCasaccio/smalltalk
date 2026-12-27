@@ -2838,3 +2838,12 @@ Reste à voir : `fib` n'a pas de version optimisée, et il est 4 % plus lent ave
   - inliner `at:` d'un `Array` connu sous une garde de classe. Les tests de bornes deviendraient visibles des intervalles ;
   - une activation moins chère pour les appels natifs entre versions.
 - **Guide** : section « Passes de l'IR SSA » de `docs/jit.md`.
+
+### Régressions des bancs corrigées avant la fusion (2026-12-27)
+La CI de la PR a signalé trois bancs en régression : `composite` +11 %, `gcpause` +22 %, `ocollection` +6 %. En local (instructions par unité) : 1868 → 2261, 4492 → 5694, 1426 → 1702. Une bisection donne deux causes. Dans les deux cas, c'est le coût de la traduction par l'IR, environ 150 millions d'instructions par méthode, compté dans le banc.
+- **`intLowered:` (#470) prenait pour récursive toute méthode qui envoie son propre sélecteur**, par exemple `OrderedCollection>>at:`, qui envoie `at:` à son `Array`.
+  - `Optimizer class >> isRecursive:` exige maintenant qu'un site du profil qui envoie ce sélecteur ait vu une classe où la recherche trouve la méthode elle-même (fib : `SmallInteger`).
+  - Test : `testIntLoweredRecursiveMethods`, avec une méthode `max:` qui envoie `max:` à un entier.
+- **Reprise par l'IR après `opt-countdown` activations de la version (environ 40 000)** : `Rows>>at:` (banc `composite`) y passait, ce qui est devenu possible depuis l'accesseur envoyé à self sans garde. Sa version de l'IR est plus rapide (1443 contre 1696 instructions par appel), mais le banc ne l'appelle que 100 000 fois, et l'équilibre est vers 600 000 appels.
+  - Le runtime ne met plus une version dans la file qu'à 8 × `opt-countdown` activations (`optSample:j:`). Une version se reconnaît à sa carte de désoptimisation (`optIsVersion:`). Une méthode d'origine entre toujours à `opt-countdown`.
+- **Après** : `composite` 1808, `gcpause` 4509, `ocollection` 1435 (master : 1868, 4492, 1426). Une boucle chaude assez longue est toujours reprise par l'IR (`#relowered`).

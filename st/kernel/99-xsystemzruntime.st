@@ -9083,8 +9083,25 @@ Object subclass: SysRuntime [
     c := (Lisp at: ''opt-hits'') + (((j as: ''Word'') << 2) bitAnd: 524280).
     n := (Memory at: c) + 1.
     Memory at: c put: n.
-    n = (Lisp at: ''opt-countdown'') ifTrue: [^(self optEnqueue: m) as: ''Oop''].
+    "(une version de l''optimiseur, que la file abaisse par l''IR, y entre à 8 opt-countdown : la
+      traduction par l''IR coûte de l''ordre de 150 millions d''instructions, amorties sur des centaines
+      de milliers d''appels)"
+    n = (Lisp at: ''opt-countdown'') ifTrue: [(self optIsVersion: m) = 0 ifTrue: [^(self optEnqueue: m) as: ''Oop'']].
+    n = (8 * (Lisp at: ''opt-countdown'')) ifTrue: [(self optIsVersion: m) = 1 ifTrue: [^(self optEnqueue: m) as: ''Oop'']].
     ^(0) as: ''Oop''
+  ]
+  "m est-elle une version liée (dernier littéral : sa carte de désoptimisation, une table de pointeurs à
+   cinq champs de la classe opt-map-class) ? 1 ou 0"
+  SysRtInterp class >> optIsVersion: m [
+    <lisp: ''opt-version?''>
+    <arg: #m type: ''Oop''>
+    | lits mp |
+    (Lisp at: ''opt-map-class'') = 0 ifTrue: [^0].
+    lits := self methLits: m.
+    (lits = (Lisp at: ''st-nil'') or: [(self oopSize: lits) = 0]) ifTrue: [^0].
+    mp := self oopAt: lits i: (self oopSize: lits) - 1.
+    ((self isPtr: mp) and: [((self oopClass: mp) = (Lisp at: ''opt-map-class'')) and: [(((Memory at: mp + 16) bitAnd: 3) = 0) and: [(self oopSize: mp) = 5]]]) ifTrue: [^1].
+    ^0
   ]
   SysRtInterp class >> optEnqueue: m [
     <lisp: ''opt-enqueue!''>
