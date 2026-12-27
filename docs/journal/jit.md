@@ -2637,3 +2637,22 @@ Tests :
 - suite `optimizerssa` (dont `testIrTranslationsAreVerifiedLir`), `deoptimization`, `stl/85` sous `ST_OPT_THRESHOLD=1 ST_JIT_THRESHOLD=1`.
 
 Reste à voir : `fib` n'a pas de version optimisée, et il est 4 % plus lent avec l'optimiseur qu'avec le JIT seul. Le coût vient d'ailleurs (profil des envois). Le prologue remet encore à 0 chaque registre de valeur.
+
+**Optimisation de l'IR, entiers prouvés (2026-12-27, épique #467, prépare #462 à #464).**
+- **Constat** : le traducteur ne produisait aucune opération entière. Toute l'arithmétique restait des envois avec chemin rapide, si bien que la sortie des invariants, les intervalles et les entiers détagués n'avaient presque rien à travailler.
+- **Traducteur** : un `INT_ARITH` (op 33, entiers attendus par l'optimiseur) sur `+ - * < <= > >= =` devient garde d'entier × 2, opération entière et box, ou comparaison puis boolobj. L'état de désoptimisation refait l'envoi (`reexecAt:selector:slots:stack:` : pc de l'envoi, receveur et argument sur la pile).
+- **Passe `promoteInts`** (`passes` = fold, promoteInts, fold, numberValues, fold) :
+  - un paramètre de bloc dont toutes les valeurs entrantes sont des entiers prouvés devient entier ;
+  - un envoi arithmétique dont un opérande est un entier prouvé, et l'autre aussi ou gardable (argument, valeur du bloc d'entrée), devient garde, opération entière et box ;
+  - le pliage retire la garde d'un box et le tobool d'un boolobj.
+- **Défaut trouvé en chemin** : une entrée de la version abaissée (début de bloc, reprise) relisait une valeur entière depuis sa case sans garde. Après une désoptimisation, l'interpréteur, qui continue la boucle avec un grand entier, y rentrait par la tête de boucle : résultat faux. Désormais aucune entrée n'est offerte quand une valeur entière ou booléenne doit être relue d'une case (`vmCanLoad:`).
+- **Mesures** (banc contrôlé `bench/realtime/irlowering.st`) :
+
+  | Banc | Avant la passe | Après | Sans les passes |
+  |---|---|---|---|
+  | sum:n: | 46,5 M | 44,1 M | 49,5 M |
+  | pts: | 782,7 M | 782,5 M | |
+  | inj: | 264,3 M | 264,3 M | |
+
+  Dans la boucle de `sum:n:`, le compteur est un paramètre entier et la comparaison et l'incrément sont `ile` et `iadd`. Il reste la garde de `n` à chaque tour : c'est l'objet de #462.
+- **Tests** : `testIrPromotesProvenIntegers` (iadd, paramètre entier, débordements successifs identiques en version abaissée et en IR). `argsAfterGc:n:` compare `s < 0` pour garder une comparaison par envoi rapide (fusion 3). Suites optimizerssa et deoptimization, `stl/85` sous `ST_OPT_THRESHOLD=1 ST_JIT_THRESHOLD=1`, 383 méthodes du noyau passées dans l'optimiseur de l'IR sans erreur.

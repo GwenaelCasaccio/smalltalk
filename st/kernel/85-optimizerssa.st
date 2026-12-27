@@ -844,6 +844,38 @@ Object subclass: SsaTranslator [
       r := {m. f pc. self ref: f receiver slots: slots stack: stack inSend: aBoolean. ss asArray. st asArray}.
       f outer isNil ifTrue: [r] ifFalse: [r , (Array with: f outer)]]) asArray
   ]
+  "état qui refait l'envoi arithmétique (receveur et argument au sommet de la pile) dans la méthode
+   d'origine : le point qui suit l'envoi, le cadre de l'envoi ramené au pc du SEND_ARITH (3 octets),
+   receveur et argument sur sa pile ; nil si ce cadre ne se retrouve pas"
+  reexecAt: next selector: sel slots: slots stack: stack [
+    | p k inner frames |
+    p := map pointAt: next.
+    p isNil ifTrue: [^nil].
+    k := stack size - 2.
+    k < 0 ifTrue: [^nil].
+    frames := p frames.
+    inner := frames detect: [:f | | st |
+      st := f stack.
+      st isInteger
+        ifTrue: [st - 1 = k]
+        ifFalse: [st notEmpty and: [st last = (Array with: #stack with: k)]]] ifNone: [nil].
+    inner isNil ifTrue: [^nil].
+    (frames select: [:f | f == inner]) size = 1 ifFalse: [^nil].
+    (inner pc >= 3 and: [| bc | bc := inner method bytecodes.
+      inner pc <= bc size and: [(bc at: inner pc - 2) = 26 and: [(inner method literals at: (bc at: inner pc - 1) + 1) == sel]]]) ifFalse: [^nil].
+    ^builder deoptFrames: (frames collect: [:f | | m r ss st srcs |
+      m := f method.
+      ss := f slots == #identity
+        ifTrue: [(0 to: m numArgs + m numTemps - 1) collect: [:j | self ref: (Array with: #slot with: j) slots: slots stack: stack inSend: false]]
+        ifFalse: [f slots collect: [:x | self ref: x slots: slots stack: stack inSend: false]].
+      srcs := f stack isInteger
+        ifTrue: [(0 to: f stack - 1) collect: [:j | Array with: #stack with: j]]
+        ifFalse: [f stack].
+      f == inner ifTrue: [srcs := srcs asArray , (Array with: (Array with: #stack with: k + 1))].
+      st := srcs collect: [:x | self ref: x slots: slots stack: stack inSend: false].
+      r := {m. f == inner ifTrue: [f pc - 3] ifFalse: [f pc]. self ref: f receiver slots: slots stack: stack inSend: false. ss asArray. st asArray}.
+      f outer isNil ifTrue: [r] ifFalse: [r , (Array with: f outer)]]) asArray
+  ]
   ref: src slots: slots stack: stack inSend: aBoolean [
     | kind k |
     src == #self ifTrue: [^recv].
@@ -945,6 +977,23 @@ Object subclass: SsaTranslator [
           builder at: t. self jumpTo: yes slots: slots stack: stack from: pc.
           builder at: f. ^self jumpTo: no slots: slots stack: stack from: pc].
         op := -1].
+      "INT_ARITH (entiers attendus, épique #467) : gardes d'entier et opération entière ; un débordement
+       ou une garde qui échoue refait l'envoi dans la méthode d'origine (état au pc de l'envoi)"
+      (map notNil and: [op = 33]) ifTrue: [| k d w r ur uw c |
+        k := #(#+ #- #* #< #<= #> #>= #=) indexOf: (method literals at: x + 1).
+        (k > 0 and: [(d := self reexecAt: next selector: (method literals at: x + 1) slots: slots stack: stack) notNil]) ifTrue: [
+          w := stack removeLast. r := stack removeLast.
+          builder guardInt: r deopt: d. builder guardInt: w deopt: d.
+          ur := builder unbox: r. uw := builder unbox: w.
+          k <= 3
+            ifTrue: [stack add: (builder box: (k = 1
+              ifTrue: [builder iadd: ur with: uw deopt: d]
+              ifFalse: [k = 2 ifTrue: [builder isub: ur with: uw deopt: d] ifFalse: [builder imul: ur with: uw deopt: d]]))]
+            ifFalse: [
+              c := k = 4 ifTrue: [builder ilt: ur with: uw] ifFalse: [k = 5 ifTrue: [builder ile: ur with: uw] ifFalse: [
+                k = 6 ifTrue: [builder ilt: uw with: ur] ifFalse: [k = 7 ifTrue: [builder ile: uw with: ur] ifFalse: [builder ieq: ur with: uw]]]].
+              stack add: (builder boolObj: c)].
+          op := -1]].
       ((op = 15 or: [op = 16]) or: [op = 26 or: [op = 28 or: [op = 33]]]) ifTrue: [| n sel args r d |
         sel := method literals at: x + 1.
         n := (op = 26 or: [op = 33]) ifTrue: [1] ifFalse: [y].
@@ -1135,8 +1184,12 @@ Object subclass: SsaPlan [
   slotOf: v [ ^pl slots at: v + 1 ]
   ord: i [ ^ords at: i ]
   isRemat: v [ | i | i := defs at: (self rep: v) + 1. ^(i isKindOf: SsaInstr) and: [i op between: 1 and: 4] ]
-  "relit les valeurs vivantes ; false : une valeur sans case (l'entrée n'est pas offerte)"
-  vmCanLoad: live [ ^live allSatisfy: [:v | (self slotOf: v) >= 0 or: [self isRemat: v]] ]
+  "relit les valeurs vivantes ; false : une valeur sans case, ou une valeur entière ou booléenne relue
+   d'une case (l'entrée n'est pas offerte : l'interpréteur, qui y entre aussi avec un contexte désoptimisé,
+   a pu y ranger un grand entier ou un objet quelconque)"
+  vmCanLoad: live [
+    ^live allSatisfy: [:v | (self isRemat: v) or: [(self slotOf: v) >= 0 and: [(ssa types at: v + 1) = 0]]]
+  ]
   label: k [ ^pl labels at: k ]
   isResume: i [ ^(pl resumes at: (self ord: i)) >= 0 ]
   "décodage commun : blocs, définitions, ordre des instructions"
@@ -2059,7 +2112,7 @@ Object subclass: SsaBuilder [
 Object subclass: SsaOptimizer [
   | builder deps |
   "sélecteurs des passes, dans l'ordre (étapes suivantes de l'épique)"
-  SsaOptimizer class >> passes [ ^#(#fold #numberValues #fold) ]
+  SsaOptimizer class >> passes [ ^#(#fold #promoteInts #fold #numberValues #fold) ]
   SsaOptimizer class >> optimize: aSsaMethod [ ^self optimize: aSsaMethod passes: self passes ]
   SsaOptimizer class >> optimize: aSsaMethod passes: anArray [
     | out |
@@ -2068,6 +2121,174 @@ Object subclass: SsaOptimizer [
     ^out
   ]
   setSsa: aSsaMethod [ builder := SsaBuilder new loadFrom: aSsaMethod. deps := aSsaMethod dependencies ]
+  "--- entiers prouvés (épique #467) : paramètres de blocs entiers, envois arithmétiques convertis"
+  "deux tours : paramètres dont toutes les valeurs d'entrée sont des entiers passés en entiers, puis
+   envois arithmétiques à chemin rapide (+ - * < <= > >= =) dont un opérande est un entier : l'autre
+   est gardé s'il est un argument ou défini dans le bloc d'entrée, l'état refait l'envoi dans la méthode
+   d'origine (débordement, garde qui échoue)"
+  promoteInts [
+    | any |
+    any := false.
+    2 timesRepeat: [
+      (self promoteParams) ifTrue: [any := true].
+      (self convertArith) ifTrue: [any := true].
+      self foldConstants].
+    ^any
+  ]
+  "définitions : valeur -> instruction (paramètre : #(#param bloc indice))"
+  definitions [
+    | defs |
+    defs := Dictionary new.
+    builder blocks doWithIndex: [:b :k |
+      (b at: 1) doWithIndex: [:p :j | defs at: p put: (Array with: #param with: k with: j)].
+      (b at: 3) do: [:i | (i at: 4) notNil ifTrue: [defs at: (i at: 4) put: i]]].
+    ^defs
+  ]
+  "valeur de type entier (paramètre entier, intk, opération entière, unbox)"
+  isIntTyped: v defs: defs [
+    | d |
+    d := defs at: v ifAbsent: [^false].
+    (d at: 1) == #param ifTrue: [^(((builder blocks at: (d at: 2)) at: 2) at: (d at: 3)) = 2].
+    ^#(4 9 13 14 15) includes: (d at: 1)
+  ]
+  "objet entier prouvé : box d'un entier, constante SmallInteger"
+  isIntObject: v defs: defs [
+    | d |
+    d := defs at: v ifAbsent: [^false].
+    (d at: 1) == #param ifTrue: [^false].
+    (d at: 1) = 10 ifTrue: [^true].
+    ^(d at: 1) = 1 and: [(builder literals at: ((d at: 2) at: 1) + 1) class == SmallInteger]
+  ]
+  promoteParams [
+    | defs cands changed incoming any boxes repl |
+    defs := self definitions.
+    cands := Set new.
+    builder blocks doWithIndex: [:b :k | k > 1 ifTrue: [(b at: 1) doWithIndex: [:p :j | ((b at: 2) at: j) = 1 ifTrue: [cands add: p]]]].
+    cands isEmpty ifTrue: [^false].
+    "arguments de saut par paramètre"
+    incoming := Dictionary new.
+    builder blocks do: [:b | | t |
+      t := (b at: 3) last.
+      (t at: 1) = 30 ifTrue: [| ps |
+        ps := (builder blocks at: ((t at: 2) at: 1) + 1) at: 1.
+        1 to: ((t at: 2) at: 2) do: [:j | (incoming at: (ps at: j) ifAbsentPut: [OrderedCollection new]) add: ((t at: 2) at: 2 + j)]]].
+    changed := true.
+    [changed] whileTrue: [
+      changed := false.
+      cands copy do: [:p |
+        ((incoming at: p ifAbsent: [#()]) allSatisfy: [:w | (cands includes: w) or: [self isIntObject: w defs: defs]])
+          ifFalse: [cands remove: p. changed := true]]].
+    cands := cands select: [:p | (incoming at: p ifAbsent: [#()]) notEmpty].
+    cands isEmpty ifTrue: [^false].
+    "usages objets du paramètre : la valeur boxée, posée en tête de son bloc"
+    boxes := Dictionary new.
+    cands do: [:p | boxes at: p put: builder newValue].
+    self replace: boxes.
+    builder blocks do: [:b | | first |
+      first := OrderedCollection new.
+      (b at: 1) doWithIndex: [:p :j | (cands includes: p) ifTrue: [
+        (b at: 2) at: j put: 2.
+        first add: (Array with: 10 with: (Array with: p) with: true with: (boxes at: p))]].
+      first isEmpty ifFalse: [b at: 3 put: (first , (b at: 3)) asOrderedCollection]].
+    "arguments des sauts vers un paramètre entier : l'entier"
+    defs := self definitions.
+    builder blocks do: [:b | | t a ps pre |
+      t := (b at: 3) last.
+      (t at: 1) = 30 ifTrue: [
+        a := (t at: 2) copy.
+        ps := (builder blocks at: (a at: 1) + 1) at: 1.
+        pre := OrderedCollection new.
+        1 to: (a at: 2) do: [:j | (cands includes: (ps at: j)) ifTrue: [| w d |
+          w := a at: 2 + j.
+          d := defs at: w.
+          (d at: 1) = 10
+            ifTrue: [a at: 2 + j put: ((d at: 2) at: 1)]
+            ifFalse: [| v |
+              v := builder newValue.
+              pre add: (Array with: 4 with: (Array with: (d at: 2) first) with: true with: v).
+              a at: 2 + j put: v]]].
+        t at: 2 put: a.
+        pre isEmpty ifFalse: [b at: 3 put: (((b at: 3) copyFrom: 1 to: (b at: 3) size - 1) , pre , (Array with: t)) asOrderedCollection]]].
+    ^true
+  ]
+  "état qui refait l'envoi : celui de l'envoi (résultat attendu, -1), le cadre de l'envoi ramené au pc
+   du SEND_ARITH, receveur et argument à la place du résultat ; nil sinon"
+  reexecOf: d recv: r arg: w selector: sel [
+    | frames inner |
+    frames := builder deopts at: d + 1.
+    inner := frames select: [:f | (f at: 5) notEmpty and: [(f at: 5) last = -1]].
+    inner size = 1 ifFalse: [^nil].
+    inner := inner first.
+    ((inner at: 2) >= 3 and: [| bc m | m := inner at: 1. bc := m bytecodes.
+      (inner at: 2) <= bc size and: [(bc at: (inner at: 2) - 2) = 26 and: [(m literals at: (bc at: (inner at: 2) - 1) + 1) == sel]]]) ifFalse: [^nil].
+    builder deopts add: (frames collect: [:f | | g |
+      g := f copy.
+      f == inner ifTrue: [
+        g at: 2 put: (f at: 2) - 3.
+        g at: 5 put: ((f at: 5) copyFrom: 1 to: (f at: 5) size - 1) , (Array with: r with: w)].
+      g]).
+    ^builder deopts size - 1
+  ]
+  convertArith [
+    | defs any |
+    defs := self definitions.
+    any := false.
+    builder blocks doWithIndex: [:b :bk | | out |
+      out := OrderedCollection new.
+      (b at: 3) do: [:i | | done |
+        done := false.
+        ((i at: 1) = 5 and: [((i at: 2) at: 2) = 1]) ifTrue: [| a sel k r w ir iw d guardable |
+          a := i at: 2.
+          sel := builder literals at: (a at: 1) + 1.
+          k := #(#+ #- #* #< #<= #> #>= #=) indexOf: sel.
+          r := a at: 3. w := a at: 4.
+          guardable := [:v | | dv |
+            dv := defs at: v ifAbsent: [nil].
+            dv isNil
+              ifTrue: [false]
+              ifFalse: [(dv at: 1) == #param
+                ifTrue: [(dv at: 2) = 1]
+                ifFalse: [(dv at: 1) = 3 or: [((builder blocks at: 1) at: 3) includes: dv]]]].
+          ir := (self isIntTyped: r defs: defs) or: [self isIntObject: r defs: defs].
+          iw := (self isIntTyped: w defs: defs) or: [self isIntObject: w defs: defs].
+          (k > 0 and: [(ir or: [iw]) and: [(ir or: [guardable value: r]) and: [(iw or: [guardable value: w])
+              and: [(d := self reexecOf: (a at: 5) recv: r arg: w selector: sel) notNil]]]]) ifTrue: [| ur uw c |
+            ur := self intOf: r defs: defs deopt: d into: out.
+            uw := self intOf: w defs: defs deopt: d into: out.
+            k <= 3
+              ifTrue: [| v |
+                v := builder newValue.
+                out add: (Array with: 12 + k with: (Array with: ur with: uw with: d) with: true with: v).
+                out add: (Array with: 10 with: (Array with: v) with: true with: (i at: 4))]
+              ifFalse: [
+                c := builder newValue.
+                out add: (k = 4 ifTrue: [Array with: 16 with: (Array with: ur with: uw) with: true with: c] ifFalse: [
+                  k = 5 ifTrue: [Array with: 17 with: (Array with: ur with: uw) with: true with: c] ifFalse: [
+                  k = 6 ifTrue: [Array with: 16 with: (Array with: uw with: ur) with: true with: c] ifFalse: [
+                  k = 7 ifTrue: [Array with: 17 with: (Array with: uw with: ur) with: true with: c] ifFalse: [
+                  Array with: 18 with: (Array with: ur with: uw) with: true with: c]]]]).
+                out add: (Array with: 22 with: (Array with: c) with: true with: (i at: 4))].
+            done := true.
+            any := true]].
+        done ifFalse: [out add: i]].
+      b at: 3 put: out].
+    ^any
+  ]
+  "entier de la valeur v : elle-même (type entier), l'entier d'un box, intk d'une constante, sinon
+   garde d'entier et unbox (instructions ajoutées à out)"
+  intOf: v defs: defs deopt: d into: out [
+    | dv n |
+    (self isIntTyped: v defs: defs) ifTrue: [^v].
+    dv := defs at: v.
+    ((dv at: 1) ~~ #param and: [(dv at: 1) = 10]) ifTrue: [^(dv at: 2) at: 1].
+    n := builder newValue.
+    ((dv at: 1) ~~ #param and: [(dv at: 1) = 1]) ifTrue: [
+      out add: (Array with: 4 with: (Array with: ((dv at: 2) at: 1)) with: true with: n).
+      ^n].
+    out add: (Array with: 8 with: (Array with: v with: d) with: false with: nil).
+    out add: (Array with: 9 with: (Array with: v) with: true with: n).
+    ^n
+  ]
   "--- étape 2 (#460) : valeurs communes"
   "opérations pures (et gardes dont la réponse ne change plus : guardint, tobool) numérotées sur
    l'arbre des dominateurs : une seconde occurrence prend la valeur de la première, qui la domine ;
@@ -2220,7 +2441,11 @@ Object subclass: SsaOptimizer [
         op = 4 ifTrue: [ints at: v put: (lits at: (a at: 1) + 1)]]].
     "(GUARDINT sur une constante entière : tous les UNBOX de la valeur sont devenus des INTK)"
     builder blocks do: [:b | | keep |
-      keep := (b at: 3) reject: [:i | (i at: 1) = 8 and: [(objs at: ((i at: 2) at: 1) ifAbsent: [nil]) class == SmallInteger]].
+      "(garde d'entier sur une constante entière ou un box, tobool d'un boolobj : toujours vraies)"
+      keep := (b at: 3) reject: [:i | | d |
+        d := ((i at: 1) = 8 or: [(i at: 1) = 21]) ifTrue: [(defs at: ((i at: 2) at: 1) ifAbsent: [#(0)]) at: 1] ifFalse: [0].
+        ((i at: 1) = 8 and: [(objs at: ((i at: 2) at: 1) ifAbsent: [nil]) class == SmallInteger or: [d = 10]])
+          or: [(i at: 1) = 21 and: [d = 22]]].
       keep size < (b at: 3) size ifTrue: [b at: 3 put: keep. changed := true]].
     repl isEmpty ifFalse: [self replace: repl. changed := true].
     ^changed

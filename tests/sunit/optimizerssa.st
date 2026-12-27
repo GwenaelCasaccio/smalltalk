@@ -69,7 +69,8 @@ Object subclass: SsaOptBench [
   hooked: p n: n [ | s | s := 0. 1 to: n do: [:i | hook value: i. s := s + p x]. ^s ]
   doubling: p n: n [ | i | i := 1. 1 to: n do: [:k | i := i + i. p x]. ^i ]
   "argument lu après des allocations qui collectent (registre relu), comparaison suivie d'un saut"
-  argsAfterGc: p n: n [ | s | s := 0. 1 to: n do: [:i | Array new: 3000. s := s + p x. i < 0 ifTrue: [s := 0]]. ^s ]
+  "(s < 0 : une comparaison par envoi rapide, s n'étant pas un entier prouvé ; i < 0 deviendrait ilt)"
+  argsAfterGc: p n: n [ | s | s := 0. 1 to: n do: [:i | Array new: 3000. s := s + p x. s < 0 ifTrue: [s := 0]]. ^s ]
 ]
 
 TestCase subclass: OptimizerSsaTest [
@@ -658,6 +659,27 @@ TestCase subclass: OptimizerSsaTest [
       expected := (e at: 3) value.
       out := SsaOptimizer optimize: ssa.
       (self expect: (self both: out do: (e at: 3))) to equal: expected]
+  ]
+  "entiers prouvés : i + i dans une boucle devient iadd sur un paramètre entier ; le débordement
+   désoptimise et refait l'envoi ; après une désoptimisation, l'interpréteur continue la boucle avec un
+   grand entier sans rentrer dans la version par l'entrée de la tête de boucle (qui relirait i comme un
+   entier)"
+  testIrPromotesProvenIntegers [
+    <timeout: 120000>
+    | b p ssa out text r1 r2 |
+    b := SsaOptBench new. p := self pt: 3 y: 4.
+    ssa := self irOf: #doubling:n: warm: [b doubling: p n: 3].
+    out := SsaOptimizer optimize: ssa.
+    text := out disassembly.
+    (self expect: (text includesSubstring: 'iadd')) to beTrue.
+    (self expect: (text includesSubstring: ':int')) to beTrue.
+    r1 := OrderedCollection new. r2 := OrderedCollection new.
+    out linkLowered.
+    [#(10 61 62 63 64 70) do: [:n | r1 add: (b doubling: p n: n)]] ensure: [out unlink].
+    out link.
+    [#(10 61 62 63 64 70) do: [:n | r2 add: (b doubling: p n: n)]] ensure: [out unlink].
+    (self expect: r1 asArray) to equal: (#(10 61 62 63 64 70) collect: [:n | 1 bitShift: n]).
+    (self expect: r2 asArray) to equal: r1 asArray
   ]
   "a x + a x : la garde et la lecture du champ en double (épique #467, étape 2)"
   twiceIr [
