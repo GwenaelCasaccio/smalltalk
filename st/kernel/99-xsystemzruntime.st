@@ -10182,8 +10182,9 @@ Object subclass: SysRuntime [
     self lplace: go.
     ^self ljump: (self slLab: t)
   ]
-  "fenêtre d''interruption au début d''un bloc hors des boucles (pile en mémoire, aucune valeur gardée en
-   registre) : ip-pc et ip-sp
+  "fenêtre d''interruption au début d''un bloc hors des boucles (pile en mémoire ; une valeur gardée en
+   registre à une reprise est relue de sa case après l''interruption, qui a pu changer de processus ou
+   déplacer l''objet) : ip-pc et ip-sp
    rangés seulement si une interruption attend ; l''échantillonneur du profileur voit ainsi le corps
    d''une méthode sans boucle, pas seulement les envois"
   SysRtJit class >> slWindow: pc d: d [
@@ -10197,7 +10198,17 @@ Object subclass: SysRuntime [
     self le: 14 d: -1.
     self slRetIf: (self lbin: 28 a: (self lg: (Lisp addressOf: ''ip-ctx'')) b: (self lr: RC0) d: -1).
     self slRefresh.
+    self slReloadKept: pc.
     ^self lplace: go
+  ]
+  "valeurs gardées en registre au point de reprise pc relues de leurs cases"
+  SysRtJit class >> slReloadKept: pc [
+    | w i |
+    w := Memory at: KeepAt + (8 * pc).
+    w = 0 ifTrue: [^0].
+    i := 0.
+    [i < SRN] whileTrue: [(Memory u8At: w + i) = 1 ifTrue: [self lload: (self lr: RC) off: (self slStk: i) d: (self slSr: i)]. i := i + 1].
+    ^0
   ]
   SysRtJit class >> slOuter: n [
     n = 0 ifTrue: [^self lr: RC].
@@ -10837,9 +10848,7 @@ Object subclass: SysRuntime [
       e := Memory at: (Lisp at: ''stjit-be'') + (i * 8).
       self slPlace: s.
       self sjResetStack: (self sjDepthAt: s).
-      "(pas de fenêtre à une reprise qui garde des valeurs en registre : une interruption qui change de
-       processus ou collecte les perdrait)"
-      (i > 0 and: [(Memory u8At: inLoop + s) = 0 and: [(Memory at: KeepAt + (8 * s)) = 0]]) ifTrue: [self slWindow: s d: (self sjDepthAt: s)].
+      (i > 0 and: [(Memory u8At: inLoop + s) = 0]) ifTrue: [self slWindow: s d: (self sjDepthAt: s)].
       ended := 0.
       last := s.
       pc := s.
@@ -10857,10 +10866,7 @@ Object subclass: SysRuntime [
     [pc <= len] whileTrue: [
       (Memory at: ELab + (8 * pc)) >= 0 ifTrue: [
         self lplace: (Memory at: ELab + (8 * pc)).
-        w := Memory at: KeepAt + (8 * pc).
-        w ~= 0 ifTrue: [
-          i := 0.
-          [i < SRN] whileTrue: [(Memory u8At: w + i) = 1 ifTrue: [self lload: (self lr: RC) off: (self slStk: i) d: (self slSr: i)]. i := i + 1]].
+        self slReloadKept: pc.
         self ljump: (self slLab: pc)].
       pc := pc + 1].
     "(un pc visé mais pas traduit : l''interpréteur y reprend)"

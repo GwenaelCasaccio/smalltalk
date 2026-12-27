@@ -2558,4 +2558,5 @@ jitcost : 64,4 millions d'instructions de traduction (58,5 avant), 158 237 instr
 **Correctif (2026-12-27) : fenêtre d'interruption à une reprise.**
 - **Symptôme** : `tui::workspace_defines_a_class_and_a_method` échouait. Le premier do-it du Workspace ne démarrait pas, le bureau devenait inactif, et l'attente sautait jusqu'à la touche programmée à `u64::MAX / 2` (débordement de la VM).
 - **Cause** : la fenêtre d'interruption ouverte en début de bloc hors des boucles supposait la pile en mémoire. Or un début de bloc est aussi la reprise qui suit un envoi, où des valeurs restent gardées en registre (`KeepAt`). Une interruption qui changeait de processus ou collectait les perdait.
-- **Correctif** : pas de fenêtre à une reprise qui garde des valeurs en registre. `95-profile-viewer` passe toujours, avec et sans `ST_JIT_EMIT=3 ST_JIT_THRESHOLD=1`.
+- **Correctif** : après la fenêtre, les valeurs gardées sont relues de leurs cases (`slReloadKept:`, comme à l'entrée depuis l'interpréteur). Une première version supprimait ces fenêtres ; elle a été abandonnée.
+- **Test ajusté** : `stl/88-imageresume` frôlait le maximum du tas de 64 Mo du harnais, avec l'éditeur d'image encore vivant pendant que le vérificateur relisait l'image. Le moindre changement du code produit le faisait tomber en tas plein. L'éditeur est maintenant rendu avant la vérification.
