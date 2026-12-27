@@ -10048,7 +10048,8 @@ Object subclass: SysRuntime [
     <lisp: ''sj-set-depth!''>
     | old |
     old := Memory at: (Lisp at: ''stjit-depth'') + (pc * 8).
-    old < 0 ifTrue: [Memory at: (Lisp at: ''stjit-depth'') + (pc * 8) put: d. ^1].
+    "(2 : profondeur posée maintenant ; 1 : déjà la même)"
+    old < 0 ifTrue: [Memory at: (Lisp at: ''stjit-depth'') + (pc * 8) put: d. ^2].
     old = d ifTrue: [^1].
     ^0
   ]
@@ -10062,14 +10063,15 @@ Object subclass: SysRuntime [
   ]
   SysRtJit class >> sjAnalyze: len [
     <lisp: ''sj-analyze!''>
-    | pc d ok op n y t |
-    pc := 0.
-    d := 0.
+    "(#439 : passes répétées jusqu''à un point fixe, comme le vérificateur : du code atteint seulement par un
+     saut arrière, vu avant ce saut, n''a sa profondeur qu''à la passe suivante)"
+    | pc d ok op n y t again r |
     ok := 1.
     op := 0.
     n := 0.
+    again := 1.
     self sjLead: 0 bit: 1.
-    [ok and: [pc < len]] whileTrue: [op := self sjByte: pc. (op >= self opCount or: [(op = self opIrqReturn) or: [op = self opDiscardReturn]]) ifTrue: [ok := 0] ifFalse: [n := pc + (Lisp call: ''op-length'' with: op). n > len ifTrue: [ok := 0]. (ok and: [d >= 0]) ifTrue: [ok := self sjSetDepth: pc d: d]. d := self sjDepthAt: pc. (ok and: [d >= 0]) ifTrue: [y := (Lisp call: ''op-kind'' with: op) = self kPair ifTrue: [self sjByte: pc + 2] ifFalse: [0]. d := d + (Lisp call: ''op-delta'' with: op with: y). (d < 0 or: [d > 250]) ifTrue: [ok := 0]. (op = self opJump or: [(op = self opJumpFalse) or: [op = self opJumpTrue]]) ifTrue: [t := self sjAddr: pc + 1. t >= len ifTrue: [ok := 0] ifFalse: [(self sjSetDepth: t d: d) not ifTrue: [ok := 0]. self sjLead: t bit: 1. n < len ifTrue: [self sjLead: n bit: 1]. op = self opJump ifTrue: [d := -1]]] ifFalse: [(op = self opReturnTop or: [(op = self opReturnSelf) or: [op = self opBlockReturn]]) ifTrue: [n < len ifTrue: [self sjLead: n bit: 1]. d := -1] ifFalse: [(op = self opSend or: [(op = self opSuperSend) or: [(op = self opSendArith) or: [(op = self opSendSpecial) or: [op = self opReturnHome]]]]) ifTrue: [n < len ifTrue: [self sjLead: n bit: 2]] ifFalse: [op = self opIntArith ifTrue: [(n < len and: [(self sjByte: n) = self opJumpFalse or: [(self sjByte: n) = self opJumpTrue]]) ifTrue: [self sjLead: n bit: 2]]]]]]. pc := n]].
+    [ok and: [again]] whileTrue: [again := 0. pc := 0. d := 0. [ok and: [pc < len]] whileTrue: [op := self sjByte: pc. (op >= self opCount or: [(op = self opIrqReturn) or: [op = self opDiscardReturn]]) ifTrue: [ok := 0] ifFalse: [n := pc + (Lisp call: ''op-length'' with: op). n > len ifTrue: [ok := 0]. (ok and: [d >= 0]) ifTrue: [ok := (self sjSetDepth: pc d: d) ~= 0]. d := self sjDepthAt: pc. (ok and: [d >= 0]) ifTrue: [y := (Lisp call: ''op-kind'' with: op) = self kPair ifTrue: [self sjByte: pc + 2] ifFalse: [0]. d := d + (Lisp call: ''op-delta'' with: op with: y). (d < 0 or: [d > 250]) ifTrue: [ok := 0]. (op = self opJump or: [(op = self opJumpFalse) or: [op = self opJumpTrue]]) ifTrue: [t := self sjAddr: pc + 1. t >= len ifTrue: [ok := 0] ifFalse: [r := self sjSetDepth: t d: d. r = 0 ifTrue: [ok := 0]. (r = 2 and: [t <= pc]) ifTrue: [again := 1]. self sjLead: t bit: 1. n < len ifTrue: [self sjLead: n bit: 1]. op = self opJump ifTrue: [d := -1]]] ifFalse: [(op = self opReturnTop or: [(op = self opReturnSelf) or: [op = self opBlockReturn]]) ifTrue: [n < len ifTrue: [self sjLead: n bit: 1]. d := -1] ifFalse: [(op = self opSend or: [(op = self opSuperSend) or: [(op = self opSendArith) or: [(op = self opSendSpecial) or: [op = self opReturnHome]]]]) ifTrue: [n < len ifTrue: [self sjLead: n bit: 2]] ifFalse: [op = self opIntArith ifTrue: [(n < len and: [(self sjByte: n) = self opJumpFalse or: [(self sjByte: n) = self opJumpTrue]]) ifTrue: [self sjLead: n bit: 2]]]]]]. pc := n]]].
     ^ok
   ]
   SysRtJit class >> stjitMaxStraight [ <constant> ^400 ]

@@ -2177,3 +2177,6 @@ dans le runtime.
 abaissée a une validité vraie et celle qu'elle remplace une validité fausse. Sans la correction, ce
 test échoue sur cette assertion. `optimizerssa` et `85-optimizer*` passent. Les variantes et les
 bancs sont pour la CI.
+
+### Saut arrière qui ne ferme pas une boucle (#439, 2026-12-27)
+Le JIT des méthodes (`SysRtJit sjAnalyze:`) calculait les profondeurs de pile en une seule passe vers l'avant. Le code atteint seulement par un saut arrière, et placé avant ce saut, était vu sans profondeur connue. Il restait à -1, et son `RETURN_TOP` lisait une case hors de la pile : `nil`, ou l'argument dans l'exemple de l'issue. Les régions n'y étaient pour rien, car la répartition par `pc` retrouve un bloc déjà dépassé. L'analyse recommence maintenant ses passes jusqu'à un point fixe, comme le vérificateur des méthodes : une nouvelle passe dès qu'un saut arrière pose une profondeur nouvelle. Le nombre de passes reste borné, car chaque profondeur n'est posée qu'une fois. Test : `tests/stl/43-stjit-backjump.st`, une méthode construite octet par octet et lancée aussi sous `ST_JIT_THRESHOLD=1`. L'abaissement de l'IR garde son ordre postfixe inverse, qui produit du code plus proche de celui du compilateur.
