@@ -2329,3 +2329,80 @@ vérifie les types du module.
   fenêtre d'interruption, destination d'un `addo` sur le chemin du dépassement), octets forgés et
   300 entrées tirées au hasard.
 - Cible de fuzz `lir` : `tests/fuzz.rs`, `lir_smoke`, trois graines.
+
+### Étape 2 : générateur LIR → instructions de la VM (#449, 2026-12-27)
+
+**Ce qui change.** Toutes les traductions du JIT des méthodes passent maintenant par la LIR.
+`SysRtAsm` lit et plie toujours le texte de l'étage 2 et de l'abaissement de l'IR, mais n'en tire
+plus le code : son arbre est abaissé en LIR (`SysRtLir fromTree:fix:`, `lir-from-tree!`), puis le
+générateur de `SysRtLir` (`generateAt:`, `lir-generate!`) en tire les instructions de la VM.
+L'ancien générateur de l'arbre (`genExpr:`, `genEffect:`, `jumpIfFalse:to:`… : 224 lignes) est
+retiré. En voie 3 (`stjit-emit` à 3, job `jit` de la CI), chaque LIR passe aussi par le
+vérificateur, et un refus s'arrête sur le trap 9 avec son texte.
+
+**Abaissement.** Il suit l'ordre des évaluations de l'ancien `genExpr:`. Les locaux des `let` sont les
+registres 0 à `nfix - 1`, toujours en local ; chaque autre valeur est un registre temporaire. Une
+feuille (entier sur 62 bits, local, globale) reste un opérande direct, sauf si une expression
+suivante n'est pas une feuille : elle est alors copiée d'abord dans un temporaire, ce qui garde
+l'ordre des évaluations et celui de la pile. `if`, `and`, `or` en valeur écrivent un même registre
+sur chaque chemin ; `+?` devient `addo r, a, b, Ldép ; jump Lfin ; Ldép: r = repli ; Lfin:`. Une
+valeur laissée de côté est copiée dans un temporaire jamais lu, que le générateur retire.
+`entry:` (renvoi d'une fonction redéfinie) passe de la lecture au générateur.
+
+**Générateur.**
+- Un temporaire lu dans l'ordre de la pile y reste entre son écriture et sa lecture : les
+  opérandes qui sont sur la pile viennent en tête et en sont le sommet, les autres sont poussés
+  après eux (`Push`, `Push` + `Load` pour une globale, `LoadLocal`).
+- Une valeur traverse une étiquette sur la pile quand tous les chemins qui y mènent l'y ont mise :
+  la pile notée au premier chemin est comparée aux suivants.
+- Deux formes de l'arbre sont reconnues. Un saut sur un registre lu deux fois ou plus le garde
+  (`Dup`, saut, `Pop` : `and` et `or` en valeur). Un `addo` suivi d'un saut vers la jonction et de
+  son étiquette de dépassement donne `AddOvf ; JmpIfFalse fin ; Pop`, comme l'arbre. Ailleurs, un
+  `addo` donne `AddOvf ; JmpIfFalse ok ; Pop ; Jump dép ; ok:`.
+- Un registre qui rompt ces règles (lu deux fois, absent de la pile, pile différente à une
+  jonction) est rangé dans un local, et le passage recommence. Au-delà de 8 passages, tous les
+  registres sont des locaux, ce qui réussit toujours. Pour les traductions de l'arbre, aucun
+  passage n'est recommencé (mesuré sur `jitcost`).
+- Le code inatteignable (après un saut ou un retour, jusqu'à une étiquette visée) n'est plus écrit.
+- Lectures par registre et sauts par étiquette sont comptés à la construction (`opnd:`). Le tampon
+  de sortie est réservé au pire cas (moins de 3 CN + 16 instructions), sans test d'agrandissement.
+
+**Correction du vérificateur de l'étape 1.** `dstRule:` testait l'intervalle 4 à 14, qui contient
+`call` (7), avant le cas de `call` : un appel avec une destination était refusé. Le cas de `call`
+passe maintenant en premier, et un test le vérifie.
+
+**Mesures** (`bench/realtime/jitcost.st`, `--st-jit 1 --st-opt 0`, 450 traductions, toutes
+acceptées, comparées au commit de l'étape 1 sur la même base) :
+
+| | étape 1 | étape 2 |
+|---|---|---|
+| instructions | 122,65 M | 178,73 M |
+| code ajouté | 232 176 | 224 246 (−3,4 %, code mort retiré) |
+
+Ventilation mesurée en refaisant chaque partie deux fois : l'abaissement coûte environ 32 M et la
+génération environ 45 M. Ces 45 M comprennent `entry:`, payé avant par la lecture. Les profils
+(`st --profile-callgrind`) ont guidé trois allègements de la génération (195 M → 178,7 M) :
+- aiguillage par `caseOf:` ;
+- `gemit:a:b:`, `word:` et `pushOperand:` inlinés, la place réservée une fois par instruction ;
+- lectures comptées à la construction au lieu d'une passe à part.
+
+Le surcoût est en partie transitoire. La lecture du texte (`frag:`, `token`, `expr`, `form`,
+`fold:`…, environ 45 M sur le profil réduit) et l'abaissement de l'arbre disparaissent quand
+l'étage 2 et l'IR construisent la LIR directement (étapes 3 à 5).
+
+Bancs courts (`bench/run.sh`, instructions), étape 1 → étape 2 :
+- `fib`, `blocks`, `accessors`, `dictionary`, `strings` : identiques à 0,005 % près ;
+- `identity` +0,26 %, `ocollection` +0,47 %, `composite` +0,44 %, `gc` +0,06 %, `gcpause` +0,24 % ;
+- `collection` +1,9 %, `loop` +3,4 % : ses 233 000 instructions de plus sont le coût de deux
+  traductions, pas du code exécuté ;
+- `numbers` −1,3 %, `edge` −1,2 %.
+
+**Tests.**
+- `tests/sunit/lir.st` : nouvelle classe `LirGeneratorTest` (9 tests) : temporaires sur la pile,
+  registre lu deux fois en local, valeur à travers une jonction, `Dup` d'un saut, les deux formes
+  du dépassement, code mort, appels et boucles, LIR refusée non générée. Mode 2 de
+  `LispEnvironment lir:mode:` : les instructions de la VM tirées par le générateur (origine 0).
+- La cible de fuzz `lir` génère aussi chaque LIR acceptée : le générateur ne la refuse jamais.
+  Campagne de 60 s sans constat.
+- Programmes `tests/stl/43-stjit*`, et familles `stl/1` à `stl/5` au seuil 1
+  (`ST_JIT_THRESHOLD=1`) ; voie 3 sur `jitcost` (450 LIR vérifiées).

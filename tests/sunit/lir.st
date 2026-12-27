@@ -1,7 +1,8 @@
-"IR de bas niveau du JIT (épique #455, étape 1 ; SysRtLir dans st/kernel/99-xsystemzruntime.st) : des
- LIR écrites à la main, données au runtime en octets (LispEnvironment lir:mode:), sont acceptées ou
- refusées par son vérificateur avec la raison et le mot fautif ; une LIR acceptée se désassemble ; des
- octets quelconques sont refusés par un message, jamais par une erreur."
+"IR de bas niveau du JIT (épique #455, étapes 1 et 2 ; SysRtLir dans st/kernel/99-xsystemzruntime.st) :
+ des LIR écrites à la main, données au runtime en octets (LispEnvironment lir:mode:), sont acceptées ou
+ refusées par son vérificateur avec la raison et le mot fautif ; une LIR acceptée se désassemble, et le
+ générateur en tire les instructions de la VM (pile, locaux, formes de l'arbre) ; des octets
+ quelconques sont refusés par un message, jamais par une erreur."
 Object subclass: LirBytes [
   | types labels code |
   LirBytes class >> new [ ^super new init ]
@@ -30,6 +31,13 @@ Object subclass: LirBytes [
     ^ByteArray withAll: s contents ]
   check [ ^LispEnvironment runtime lir: self bytes mode: 0 ]
   text [ ^LispEnvironment runtime lir: self bytes mode: 1 ]
+  "instructions de la VM tirées par le générateur (étape 2) : opcodes, ou le refus"
+  generated [ | t |
+    t := LispEnvironment runtime lir: self bytes mode: 2.
+    (t isNil or: [(t at: 1) isDigit not]) ifTrue: [^t].
+    ^((t splitLines reject: [:l | l isEmpty]) collect: [:l | (l readStream upTo: $ ) asNumber]) asArray ]
+  "lignes du générateur (opcode et opérande)"
+  generatedLines [ ^((LispEnvironment runtime lir: self bytes mode: 2) splitLines reject: [:l | l isEmpty]) asArray ]
 ]
 
 TestCase subclass: LirVerifierTest [
@@ -127,7 +135,7 @@ TestCase subclass: LirVerifierTest [
     b := LirBytes new.
     b op: 6 d: -1 args: {b glob: 'ip-pc'. b imm: 3}. b ret: (b imm: 0).
     (self expect: b check) to equal: nil ]
-  testCallsNameAKnownFunctionWithItsArity [ | b |
+  testCallsNameAKnownFunctionWithItsArity [ | b r |
     b := LirBytes new.
     b op: 7 d: -1 args: {b fn: 'gc-check!'}. b ret: (b imm: 0).
     (self expect: b check) to equal: nil.
@@ -137,7 +145,11 @@ TestCase subclass: LirVerifierTest [
     (self expect: b check) to equal: 'appel d''une autre arité (mot 0)'.
     b := LirBytes new.
     b op: 7 d: -1 args: {b fn: 'heap-verify'}. b ret: (b imm: 0).
-    (self expect: b check) to equal: 'fonction inconnue (mot 0)' ]
+    (self expect: b check) to equal: 'fonction inconnue (mot 0)'.
+    b := LirBytes new. r := b word.
+    b op: 7 d: r args: {b fn: 'oop-class'. b imm: 3}. b ret: (b r: r).
+    (self expect: b check) to equal: nil.
+    (self expect: (b text includesSubstring: '= call oop-class')) to equal: true ]
   "un registre objet ne reste pas vivant à travers un appel qui peut collecter"
   testObjectRegistersDoNotLiveAcrossASafepoint [ | b c |
     b := LirBytes new. c := b obj.
@@ -213,7 +225,7 @@ TestCase subclass: LirVerifierTest [
     (self expect: (LispEnvironment runtime lir: #[255 255 255 255 255 255 255 127 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0] mode: 0)) to equal: 'forme des octets'.
     "type de registre inconnu"
     (self expect: (LispEnvironment runtime lir: #[1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 9 0 0 0 0 0 0 0] mode: 0)) to equal: 'forme des octets'.
-    (self expect: [LispEnvironment runtime lir: #[1 2 3] mode: 2]) to raise: Error ]
+    (self expect: [LispEnvironment runtime lir: #[1 2 3] mode: 3]) to raise: Error ]
   "octets pris au hasard : un refus ou une acceptation, rien d'autre"
   testRandomBytesAreRefusedCleanly [ | rnd base |
     rnd := TypeRandom seed: 455.
@@ -223,4 +235,86 @@ TestCase subclass: LirVerifierTest [
       1 to: 3 do: [:j | forged at: (rnd between: 25 and: forged size) put: (rnd between: 0 and: 255)].
       r := LispEnvironment runtime lir: forged mode: 1.
       (self expect: (r isNil or: [r isString])) to equal: true] ]
+]
+
+TestCase subclass: LirGeneratorTest [
+  "opcodes de la VM : 2 Push, 3 Pop, 4 Dup, 22 Add, 24 Mul, 28 AddOvf, 44 Jump, 45 JmpIfTrue,
+   46 JmpIfFalse, 47 Alloc, 49 LoadLocal, 50 StoreLocal, 51 Load, 74 Call, 75 Ret"
+  testTemporariesStayOnTheStack [ | b r0 r1 |
+    b := LirBytes new. r0 := b word. r1 := b word.
+    b op: 18 d: r0 args: {b imm: 2. b imm: 3}.
+    b op: 16 d: r1 args: {b r: r0. b imm: 1}.
+    b ret: (b r: r1).
+    (self expect: b generatedLines) to equal: #('2 2' '2 3' '24' '2 1' '22' '75 1') ]
+  "un registre lu deux fois est rangé dans un local"
+  testARegisterReadTwiceGoesToALocal [ | b r0 r1 |
+    b := LirBytes new. r0 := b word. r1 := b word.
+    b op: 16 d: r0 args: {b imm: 1. b imm: 2}.
+    b op: 16 d: r1 args: {b r: r0. b r: r0}.
+    b ret: (b r: r1).
+    (self expect: b generatedLines) to equal: #('47 1' '2 1' '2 2' '22' '50 0' '49 0' '49 0' '22' '75 1') ]
+  "une valeur écrite sur deux chemins traverse la jonction sur la pile"
+  testAValueCrossesAJoinOnTheStack [ | b r0 r1 l0 l1 |
+    b := LirBytes new. r0 := b word. r1 := b word. l0 := b label. l1 := b label.
+    b op: 1 d: r0 args: {b glob: 'ip-pc'}.
+    b op: 11 d: -1 args: {b r: r0. b lab: l0}.
+    b op: 1 d: r1 args: {b imm: 5}.
+    b op: 9 d: -1 args: {b lab: l1}.
+    b place: l0.
+    b op: 1 d: r1 args: {b imm: 7}.
+    b place: l1.
+    b ret: (b r: r1).
+    (self expect: b generated) to equal: #(2 51 46 2 44 2 75).
+    (self expect: (b generatedLines copyFrom: 3 to: 6)) to equal: #('46 5' '2 5' '44 6' '2 7') ]
+  "un saut sur un registre lu aussi après la jonction le garde : Dup, saut, Pop (and en valeur)"
+  testABranchOnAValueStillNeededDuplicatesIt [ | b r0 l0 |
+    b := LirBytes new. r0 := b word. l0 := b label.
+    b op: 1 d: r0 args: {b glob: 'ip-pc'}.
+    b op: 11 d: -1 args: {b r: r0. b lab: l0}.
+    b op: 1 d: r0 args: {b imm: 3}.
+    b place: l0.
+    b ret: (b r: r0).
+    (self expect: b generated) to equal: #(2 51 4 46 3 2 75) ]
+  "addo, saut vers la jonction et étiquette du dépassement : AddOvf, JmpIfFalse, Pop"
+  testOverflowTakesTheShortForm [ | b r0 l0 l1 |
+    b := LirBytes new. r0 := b word. l0 := b label. l1 := b label.
+    b op: 35 d: r0 args: {b glob: 'ip-pc'. b imm: 1. b lab: l0}.
+    b op: 9 d: -1 args: {b lab: l1}.
+    b place: l0.
+    b op: 1 d: r0 args: {b imm: 0}.
+    b place: l1.
+    b ret: (b r: r0).
+    (self expect: b generated) to equal: #(2 51 2 28 46 3 2 75) ]
+  "sinon : le résultat est pris dans un local, le dépassement saute à son étiquette"
+  testOverflowIntoALocal [ | b r0 r1 l0 |
+    b := LirBytes new. r0 := b word. r1 := b word. l0 := b label.
+    b op: 35 d: r0 args: {b imm: 1. b imm: 2. b lab: l0}.
+    b op: 16 d: r1 args: {b r: r0. b r: r0}.
+    b ret: (b r: r1).
+    b place: l0.
+    b ret: (b imm: 0).
+    (self expect: b generatedLines) to equal: #('47 1' '2 1' '2 2' '28' '46 7' '3' '44 12' '50 0' '49 0' '49 0' '22' '75 1' '2 0' '75 1') ]
+  testDeadCodeIsNotWritten [ | b l0 |
+    b := LirBytes new. l0 := b label.
+    b ret: (b imm: 1).
+    b place: l0.
+    b ret: (b imm: 2).
+    (self expect: b generatedLines) to equal: #('2 1' '75 1') ]
+  testCallsAndLoops [ | b r0 l0 l1 |
+    b := LirBytes new. r0 := b word. l0 := b label. l1 := b label.
+    b place: l0.
+    b op: 7 d: -1 args: {b fn: 'gc-check!'}.
+    b op: 1 d: r0 args: {b glob: 'ip-pc'}.
+    b op: 11 d: -1 args: {b r: r0. b lab: l1}.
+    b op: 9 d: -1 args: {b lab: l0}.
+    b place: l1.
+    b ret: (b imm: 0).
+    (self expect: b generated) to equal: #(74 3 2 51 46 44 2 75).
+    (self expect: (b generatedLines at: 1)) to equal: '74 0'.
+    (self expect: (b generatedLines at: 6)) to equal: '44 0' ]
+  "une LIR refusée par le vérificateur n'est pas générée"
+  testOnlyVerifiedLirIsGenerated [ | b r0 |
+    b := LirBytes new. r0 := b word.
+    b ret: (b r: r0).
+    (self expect: (b generated startsWith: 'registre lu')) to equal: true ]
 ]

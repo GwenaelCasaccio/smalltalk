@@ -697,7 +697,8 @@ const LIR: Target = Target {
     // IR de bas niveau du JIT (SysRtLir, épique #455) : des octets quelconques, à partir de LIR valides
     // (boucle, appel, opération avec dépassement, registres objets), sont acceptés ou refusés par le
     // vérificateur du runtime (LispEnvironment lir:mode:) avec un message ; une LIR acceptée se
-    // désassemble ; jamais une autre erreur, ni un trap
+    // désassemble et le générateur en tire toujours du code (étape 2) ; jamais une autre erreur, ni
+    // un trap
     driver: r#"
 Eval [
   | enc w seeds g f |
@@ -719,6 +720,9 @@ Eval [
     b := ByteArray withAll: ((1 to: in size) collect: [:k | in basicAt: k]).
     r := LispEnvironment runtime lir: b mode: 1.
     (r isNil or: [r isString]) ifFalse: [self error: 'réponse inattendue'].
+    r := LispEnvironment runtime lir: b mode: 2.
+    r isString ifFalse: [self error: 'réponse inattendue du générateur'].
+    r = 'refusée par le générateur' ifTrue: [self error: 'LIR acceptée que le générateur refuse'].
     nil]
 ]
 "#,

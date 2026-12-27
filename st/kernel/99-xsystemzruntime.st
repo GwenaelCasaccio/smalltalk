@@ -13441,10 +13441,10 @@ stjit-fir
       ((self isPtr: x) and: [((self oopClass: x) = (Lisp at: ''cls-array'')) and: [((self oopSize: x) = 2) and: [(self isInt: (self oopAt: x i: 0)) and: [(self isInt: (self oopAt: x i: 1)) and: [((self intVal: (self oopAt: x i: 0)) >= 0) and: [((self intVal: (self oopAt: x i: 1)) >= 0) and: [(self intVal: (self oopAt: x i: 1)) <= 2]]]]]]]) ifTrue: [
         ^self lmCodeWord: (self intVal: (self oopAt: x i: 0)) i: (self intVal: (self oopAt: x i: 1))].
       ^(0) as: ''Oop''].
-    "LIR donnée en octets, {octets. mode} : vérifiée (mode 0 : nil ou le refus) ou désassemblée
-     (mode 1 : son texte ou le refus) ; LispEnvironment lir:mode:, épique #455 (tests, fuzz)"
+    "LIR donnée en octets, {octets. mode} : vérifiée (mode 0 : nil ou le refus), désassemblée (mode
+     1 : son texte ou le refus) ou générée (mode 2 : instructions de la VM ou le refus) ; LispEnvironment lir:mode:, épique #455 (tests, fuzz)"
     k = 32 ifTrue: [
-      ((self isPtr: x) and: [((self oopClass: x) = (Lisp at: ''cls-array'')) and: [((self oopSize: x) = 2) and: [(self isPtr: (self oopAt: x i: 0)) and: [((self oopClass: (self oopAt: x i: 0)) = (Lisp at: ''cls-bytearray'')) and: [(self isInt: (self oopAt: x i: 1)) and: [((self intVal: (self oopAt: x i: 1)) >= 0) and: [(self intVal: (self oopAt: x i: 1)) <= 1]]]]]]]) ifTrue: [
+      ((self isPtr: x) and: [((self oopClass: x) = (Lisp at: ''cls-array'')) and: [((self oopSize: x) = 2) and: [(self isPtr: (self oopAt: x i: 0)) and: [((self oopClass: (self oopAt: x i: 0)) = (Lisp at: ''cls-bytearray'')) and: [(self isInt: (self oopAt: x i: 1)) and: [((self intVal: (self oopAt: x i: 1)) >= 0) and: [(self intVal: (self oopAt: x i: 1)) <= 2]]]]]]]) ifTrue: [
         ^(Lisp call: ''lir-query'' with: x) as: ''Oop''].
       ^(0) as: ''Oop''].
     "instruction écrite dans le code de la VM, {adresse. opcode. a. b} (CODE_PATCH : le code natif est
@@ -14641,10 +14641,9 @@ stjit-fir
   SysRuntime class >> asmSource [ ^'SysModule subclass: SysRtAsm [
   "Émetteur direct du JIT des méthodes (épique #299, étape 10f) : la traduction (st/31-stjit.lisp,
    SysRtJit : une fonction stjit-fN, sous-ensemble fixe de formes), reçue en flot de jetons pendant
-   que le générateur l''écrit, est lue, pliée et assemblée ici, puis ajouté au code de la VM par CODE_APPEND, sans le service de
-   compilation de la VM (op 66). Même code, octet pour octet, que ce service pour une unité de
-   ligne 0 (ni inlining ni globales pliées : seul le pliage des constantes) : mêmes règles que
-   src/lang/lc (20-analyze, 30-opt, 40-codegen). Tout ce qui sert le temps d''une traduction est
+   que le générateur l''écrit, est lue et pliée ici, abaissée en LIR (SysRtLir, épique #455,
+   étape 2), dont le générateur de SysRtLir tire les instructions de la VM, ajoutées au code de la
+   VM par CODE_APPEND. Règles de lecture et de pliage de src/lang/lc (20-analyze, 30-opt). Tout ce qui sert le temps d''une traduction est
    dans l''arène ouverte par unit ; une forme ou un nom inconnus rendent -1 (la méthode reste
    alors à l''interpréteur). Le texte n''est gardé (Txt) que pour la mise au point (stjit-dump) et
    le texte refusé de la voie 3."
@@ -14668,15 +14667,10 @@ stjit-fir
   PoolN := 0.
   SOn := 0.
   SErr := 0.
-  Jmps := 0.
   UBase := 0.
   UList := 0.
   UK := 0.
-  JN := 0.
   Err := 0.
-  Labels := 0.
-  LabN := 0.
-  LabCap := 0.
   Binds := 0.
   BN := 0.
   Stk := 0.
@@ -14686,7 +14680,6 @@ stjit-fir
   NLocals := 0.
   Tab := 0.
   N := 0.
-  Cap := 0.
   Origin := 0.
   Body := 0.
   Code := 0.
@@ -14801,7 +14794,6 @@ stjit-fir
     Tab := SysRtBase xmalloc: 24 * 2048.
     Stk := SysRtBase xmalloc: 8 * 4096.
     Binds := SysRtBase xmalloc: 8 * 4096.
-    Jmps := SysRtBase xmalloc: 8 * 4096.
     Frags := SysRtBase xmalloc: 8 * 4096.
     TCap := 4096.
     Tb := SysRtBase xmalloc: 8 * TCap.
@@ -15102,29 +15094,6 @@ stjit-fir
     (s = 0 or: [(Memory at: s) = 0]) ifTrue: [^-1].
     ^Memory at: s + 16
   ]
-  "entrée d une fonction de la table : une fonction redéfinie à chaud depuis sous le même nom (unité
-   Lisp) a son ancienne entrée changée en saut vers la nouvelle ; le service appelle la nouvelle,
-   l émetteur direct aussi. Un saut vers une fonction d un autre nom (version désoptimisée d un
-   dépendant d invariant, nom@deopt ; mise à jour du runtime ; sonde) est un renvoi que le service
-   ne connaît pas : l émetteur direct appelle l entrée, comme lui"
-  SysRtAsm class >> entry: a [
-    | b t f g |
-    b := SysRtBase rsbNew.
-    SysRtBase sbInt: b n: a.
-    SysRtBase sbPutc: b c: 32.
-    SysRtBase sbInt: b n: 1.
-    (Sys op: 62 p1: (SysRtBase sbStr: b) l1: (SysRtBase sbLen: b) p2: 0 l2: 0) = 1 ifFalse: [^a].
-    b := SysRtBase ralloc: 24.
-    Sys op: 21 p1: b l1: 24 p2: 0 l2: 0.
-    (Memory at: b) = 44 ifFalse: [^a].
-    t := Memory at: b + 8.
-    (Lisp call: ''dbg-load!'') ifFalse: [^a].
-    f := Lisp call: ''dbg-function-at'' with: a.
-    g := Lisp call: ''dbg-function-at'' with: t.
-    (f = 0 or: [g = 0]) ifTrue: [^a].
-    ((Memory at: g + 8) = t and: [(SysRtBase strcmp: (Memory at: f) b: (Memory at: g)) = 0]) ifTrue: [^t].
-    ^a
-  ]
   "code du nom lu s''il est un mot des formes, sinon 0"
   SysRtAsm class >> wordCode [
     | v |
@@ -15216,7 +15185,7 @@ stjit-fir
     self token = 0 ifTrue: [^self fail].
     v := self lookup.
     v < 0 ifTrue: [^self fail].
-    (v bitAnd: 3) = 0 ifTrue: [^self set: (self node: 42 xs: self exprs) a: (self entry: v >> 2)].
+    (v bitAnd: 3) = 0 ifTrue: [^self set: (self node: 42 xs: self exprs) a: v >> 2].
     (v bitAnd: 3) = 2 ifFalse: [^self fail].
     k := v >> 2.
     (k >= 20 and: [k <= 36]) ifTrue: [^self binForm: k - 20].
@@ -15463,230 +15432,6 @@ stjit-fir
   ]
   "--- génération (src/lang/lc/40-codegen.lisp) : code rangé en quatre vecteurs (opcode, a, b,
    à résoudre : 1 = a est une étiquette)"
-  SysRtAsm class >> here [ ^N ]
-  SysRtAsm class >> emit: op a: a b: b [
-    | p q |
-    24 * (N + 1) > Cap ifTrue: [
-      q := self alloc: 2 * Cap.
-      SysRtBase memcpy: q src: Code n: 24 * N.
-      Code := q.
-      Cap := 2 * Cap].
-    p := Code + (24 * N).
-    Memory at: p put: op.
-    Memory at: p + 8 put: a.
-    Memory at: p + 16 put: b.
-    N := N + 1.
-    ^0
-  ]
-  SysRtAsm class >> emit: op [ ^self emit: op a: 0 b: 0 ]
-  "saut (Jump, JmpIfTrue, JmpIfFalse) : son opérande est une étiquette, résolue à la fin"
-  "saut vers une étiquette, noté pour être résolu à la fin"
-  SysRtAsm class >> emit: op to: label [
-    JN >= 4096 ifTrue: [^self fail].
-    Memory at: Jmps + (8 * JN) put: N.
-    JN := JN + 1.
-    ^self emit: op a: label b: 0
-  ]
-  SysRtAsm class >> push: v [ ^self emit: 2 a: v b: 0 ]
-  SysRtAsm class >> fresh [
-    | q |
-    LabN = LabCap ifTrue: [
-      q := self alloc: 16 * LabCap.
-      SysRtBase memcpy: q src: Labels n: 8 * LabN.
-      Labels := q.
-      LabCap := 2 * LabCap].
-    LabN := LabN + 1.
-    ^LabN - 1
-  ]
-  SysRtAsm class >> place: label [ ^Memory at: Labels + (8 * label) put: N ]
-  "opcodes par rang : opération binaire, avec dépassement, lecture et écriture par type"
-  SysRtAsm class >> binOpcode: op [
-    op <= 4 ifTrue: [^22 + op].
-    op <= 7 ifTrue: [^26 + op].
-    ^27 + op
-  ]
-  SysRtAsm class >> loadOpcode: ty [ ty = 1 ifTrue: [^53]. ^51 ]
-  SysRtAsm class >> storeOpcode: ty [ ty = 1 ifTrue: [^59]. ^52 ]
-  SysRtAsm class >> isVoid: e [
-    | k |
-    k := self ek: e.
-    ^k = 22 or: [k = 30 or: [k = 31]]
-  ]
-  SysRtAsm class >> genVoid: e [
-    | k |
-    k := self ek: e.
-    k = 30 ifTrue: [^self emit: 10].
-    k = 31 ifTrue: [^self emit: 11].
-    self genExpr: (self eb: e).
-    self genExpr: (self ec: e).
-    ^self emit: (self storeOpcode: (self ea: e))
-  ]
-  SysRtAsm class >> genEach: xs [
-    | i |
-    i := 0.
-    [i < (self len: xs)] whileTrue: [self genEffect: (self at: xs i: i). i := i + 1].
-    ^0
-  ]
-  SysRtAsm class >> genAll: xs [
-    | i |
-    i := 0.
-    [i < (self len: xs)] whileTrue: [self genExpr: (self at: xs i: i). i := i + 1].
-    ^0
-  ]
-  SysRtAsm class >> genSeq: xs [
-    | i n |
-    n := self len: xs.
-    n = 0 ifTrue: [^self push: 0].
-    i := 0.
-    [i < (n - 1)] whileTrue: [self genEffect: (self at: xs i: i). i := i + 1].
-    ^self genExpr: (self at: xs i: n - 1)
-  ]
-  "pour le seul effet : rien ne reste sur la pile"
-  SysRtAsm class >> genEffect: e [
-    | end els start |
-    (self ek: e) caseOf: {
-      [2] -> [^0].
-      [11] -> [
-        (self ea: e) = 0 ifTrue: [self genExpr: (self ec: e). ^self emit: 50 a: (self eb: e) b: 0].
-        self push: (self eb: e) * 8.
-        self genExpr: (self ec: e).
-        ^self emit: 52].
-      [12] -> [
-        end := self fresh.
-        (self ec: e) ~= 0
-          ifTrue: [
-            els := self fresh.
-            self jumpIfFalse: (self ea: e) to: els.
-            self genEffect: (self eb: e).
-            self emit: 44 to: end.
-            self place: els.
-            self genEffect: (self ec: e)]
-          ifFalse: [
-            self jumpIfFalse: (self ea: e) to: end.
-            self genEffect: (self eb: e)].
-        ^self place: end].
-      [14] -> [^self genEach: (self exs: e)].
-      [13] -> [
-        start := self fresh.
-        end := self fresh.
-        self place: start.
-        self jumpIfFalse: (self ea: e) to: end.
-        self genEach: (self exs: e).
-        self emit: 44 to: start.
-        ^self place: end].
-      [#(22 30 31)] -> [^self genVoid: e]}.
-    self genExpr: e.
-    ^self emit: 3
-  ]
-  SysRtAsm class >> genExpr: e [
-    | els end |
-    (self ek: e) caseOf: {
-      [2] -> [^self push: (self ea: e)].
-      [9] -> [
-        (self ea: e) = 0 ifTrue: [^self emit: 49 a: (self eb: e) b: 0].
-        self push: (self eb: e) * 8.
-        ^self emit: 51].
-      [#(11 13)] -> [self genEffect: e. ^self push: 0].
-      [12] -> [
-        els := self fresh.
-        end := self fresh.
-        self jumpIfFalse: (self ea: e) to: els.
-        self genExpr: (self eb: e).
-        self emit: 44 to: end.
-        self place: els.
-        (self ec: e) ~= 0 ifTrue: [self genExpr: (self ec: e)] ifFalse: [self push: 0].
-        ^self place: end].
-      [14] -> [^self genSeq: (self exs: e)].
-      [15] -> [^self shortCircuit: (self exs: e) and: true].
-      [16] -> [^self shortCircuit: (self exs: e) and: false].
-      [17] -> [self genExpr: (self ea: e). ^self emit: 34].
-      [18] -> [self genExpr: (self ea: e). ^self emit: 27].
-      [20] -> [
-        "a b op_ovf → résultat drapeau ; drapeau faux : le résultat reste, sinon le repli"
-        self genExpr: (self eb: e).
-        self genExpr: (self ec: e).
-        self emit: 28 + (self ea: e).
-        end := self fresh.
-        self emit: 46 to: end.
-        self emit: 3.
-        self genExpr: (self ed: e).
-        ^self place: end].
-      [19] -> [
-        self genExpr: (self eb: e).
-        self genExpr: (self ec: e).
-        ^self emit: (self binOpcode: (self ea: e))].
-      [21] -> [self genExpr: (self eb: e). ^self emit: (self loadOpcode: (self ea: e))].
-      [#(22 30 31)] -> [self genVoid: e. ^self push: 0].
-      [41] -> [self genAll: (self exs: e). ^self emit: 93].
-      [42] -> [self genAll: (self exs: e). ^self emit: 74 a: (self ea: e) b: (self len: (self exs: e))]}.
-    "return"
-    (self ea: e) ~= 0 ifTrue: [self genExpr: (self ea: e)] ifFalse: [self push: 0].
-    ^self emit: 75 a: 1 b: 0
-  ]
-  "saute à target si c est fausse ; and, or, not et littéraux deviennent des sauts"
-  SysRtAsm class >> jumpIfFalse: c to: target [
-    | k xs i ok n |
-    k := self ek: c.
-    (self isInt: c v: 0) ifTrue: [^self emit: 44 to: target].
-    k = 2 ifTrue: [^0].
-    k = 17 ifTrue: [^self jumpIfTrue: (self ea: c) to: target].
-    k = 15 ifTrue: [
-      xs := self exs: c.
-      i := 0.
-      [i < (self len: xs)] whileTrue: [self jumpIfFalse: (self at: xs i: i) to: target. i := i + 1].
-      ^0].
-    k = 16 ifTrue: [
-      xs := self exs: c.
-      n := self len: xs.
-      n = 0 ifTrue: [^self emit: 44 to: target].
-      ok := self fresh.
-      i := 0.
-      [i < (n - 1)] whileTrue: [self jumpIfTrue: (self at: xs i: i) to: ok. i := i + 1].
-      self jumpIfFalse: (self at: xs i: n - 1) to: target.
-      ^self place: ok].
-    self genExpr: c.
-    ^self emit: 46 to: target
-  ]
-  "saute à target si c est vraie"
-  SysRtAsm class >> jumpIfTrue: c to: target [
-    | k xs i fail n |
-    k := self ek: c.
-    (self isInt: c v: 0) ifTrue: [^0].
-    k = 2 ifTrue: [^self emit: 44 to: target].
-    k = 17 ifTrue: [^self jumpIfFalse: (self ea: c) to: target].
-    k = 16 ifTrue: [
-      xs := self exs: c.
-      i := 0.
-      [i < (self len: xs)] whileTrue: [self jumpIfTrue: (self at: xs i: i) to: target. i := i + 1].
-      ^0].
-    k = 15 ifTrue: [
-      xs := self exs: c.
-      n := self len: xs.
-      n = 0 ifTrue: [^self emit: 44 to: target].
-      fail := self fresh.
-      i := 0.
-      [i < (n - 1)] whileTrue: [self jumpIfFalse: (self at: xs i: i) to: fail. i := i + 1].
-      self jumpIfTrue: (self at: xs i: n - 1) to: target.
-      ^self place: fail].
-    self genExpr: c.
-    ^self emit: 45 to: target
-  ]
-  "and : première valeur nulle, sinon la dernière (1 si vide) ; or : première non nulle, sinon 0"
-  SysRtAsm class >> shortCircuit: xs and: isAnd [
-    | n end i |
-    n := self len: xs.
-    n = 0 ifTrue: [^self push: (isAnd ifTrue: [1] ifFalse: [0])].
-    end := self fresh.
-    i := 0.
-    [i < (n - 1)] whileTrue: [
-      self genExpr: (self at: xs i: i).
-      self emit: 4.
-      self emit: (isAnd ifTrue: [46] ifFalse: [45]) to: end.
-      self emit: 3.
-      i := i + 1].
-    self genExpr: (self at: xs i: n - 1).
-    ^self place: end
-  ]
   "--- traduction : flot lu, plié, assemblé à l''origine donnée ; Code = instructions encodées
    (24 octets chacune), rend leur nombre ou -1 (le texte src n''est pas relu : il sert au service)"
   SysRtAsm class >> assembleAt: origin [
@@ -15704,26 +15449,16 @@ stjit-fir
     Sp := 0.
     BN := 0.
     NLocals := 0.
-    LabN := 0.
-    LabCap := 256.
-    Labels := self alloc: 8 * LabCap.
     self read.
     self unbindTo: 0.
     Err ifTrue: [^-1].
     self foldAll: Body.
-    N := 0.
-    JN := 0.
-    Cap := 24 * 256.
-    Code := self alloc: Cap.
-    NLocals > 0 ifTrue: [self emit: 47 a: NLocals b: 0].
-    self genSeq: Body.
-    self emit: 75 a: 1 b: 0.
-    Err ifTrue: [^-1].
-    i := 0.
-    [i < JN] whileTrue: [
-      p := Code + (24 * (Memory at: Jmps + (8 * i))).
-      Memory at: p + 8 put: origin + (Memory at: Labels + (8 * (Memory at: p + 8))).
-      i := i + 1].
+    "(épique #455, étape 2) : arbre abaissé en LIR, vérifiée dans la voie 3, puis code de la VM"
+    Lisp call: ''lir-from-tree!'' with: Body with: NLocals.
+    (Lisp at: ''stjit-emit'') = 3 ifTrue: [Lisp call: ''lir-verify-or-stop!''].
+    N := Lisp call: ''lir-generate!'' with: origin.
+    N < 0 ifTrue: [^-1].
+    Code := Lisp call: ''lir-gen-code''.
     ^N
   ]
   "texte de la traduction en cours (tampon), quand il est gardé (begin: 2)"
@@ -15784,6 +15519,24 @@ stjit-fir
   Work := 0.
   WN := 0.
   InW := 0.
+  GCode := 0.
+  GN := 0.
+  GCap := 0.
+  Cls := 0.
+  Slot := 0.
+  Uses := 0.
+  LRef := 0.
+  LEnt := 0.
+  LPosG := 0.
+  Pend := 0.
+  PD := 0.
+  Jfx := 0.
+  JN := 0.
+  NSlots := 0.
+  NFix := 0.
+  IntN := 0.
+  Tm := 0.
+  LCap := 0.
   "--- opcodes (ordre fixe : il est aussi celui des octets des tests et du fuzz)"
   SysRtLir class >> intVal: o [
     <inline>
@@ -15835,13 +15588,13 @@ stjit-fir
   SysRtLir class >> maxLabels [ <constant> ^8192 ]
   SysRtLir class >> maxWords [ <constant> ^65536 ]
   "--- opérandes"
-  SysRtLir class >> r: k [ ^k << 2 ]
-  SysRtLir class >> imm: v [ ^(v << 2) bitOr: 1 ]
-  SysRtLir class >> isImmOk: v [ ^v >= (-1 << 61) and: [v < (1 << 61)] ]
-  SysRtLir class >> glob: a [ ^(a << 2) bitOr: 2 ]
-  SysRtLir class >> lab: k [ ^(k << 2) bitOr: 3 ]
-  SysRtLir class >> kind: w [ ^w bitAnd: 3 ]
-  SysRtLir class >> val: w [ ^w >> 2 ]
+  SysRtLir class >> r: k [ <inline> ^k << 2 ]
+  SysRtLir class >> imm: v [ <inline> ^(v << 2) bitOr: 1 ]
+  SysRtLir class >> isImmOk: v [ <inline> ^v >= (-1 << 61) and: [v < (1 << 61)] ]
+  SysRtLir class >> glob: a [ <inline> ^(a << 2) bitOr: 2 ]
+  SysRtLir class >> lab: k [ <inline> ^(k << 2) bitOr: 3 ]
+  SysRtLir class >> kind: w [ <inline> ^w bitAnd: 3 ]
+  SysRtLir class >> val: w [ <inline> ^w >> 2 ]
   "--- noms connus : fonctions du runtime (arité, point sûr) et globales (objet ou mot) que la LIR
    peut nommer ; table ouverte de 512 cases [adresse][nom][info] ; info : 1 fonction ou 2 globale,
    + 16 arité, + 4096 point sûr (l''appel peut collecter), + 8192 globale objet"
@@ -15935,56 +15688,85 @@ stjit-fir
     CN := 0.
     TCap := 256.
     Ty := SysRtBase ralloc: TCap.
+    Uses := SysRtBase ralloc: 8 * TCap.
+    Memory fill: Uses words: TCap with: 0.
+    LCap := 256.
+    LRef := SysRtBase ralloc: 8 * LCap.
+    Memory fill: LRef words: LCap with: 0.
     NR := 0.
     NL := 0.
     Err := 0.
     ^0
   ]
+  "(Uses : lectures de chaque registre, LRef : sauts vers chaque étiquette, comptés à la construction
+   pour le générateur ; pas pour une LIR chargée d''octets, qui n''est que vérifiée)"
   SysRtLir class >> newReg: t [
     | q |
     NR = TCap ifTrue: [
       q := SysRtBase ralloc: 2 * TCap.
       SysRtBase memcpy: q src: Ty n: TCap.
       Ty := q.
+      q := SysRtBase ralloc: 16 * TCap.
+      SysRtBase memcpy: q src: Uses n: 8 * TCap.
+      Memory fill: q + (8 * TCap) words: TCap with: 0.
+      Uses := q.
       TCap := 2 * TCap].
     Memory u8At: Ty + NR put: t.
     NR := NR + 1.
     ^NR - 1
   ]
   SysRtLir class >> newLabel [
+    | q |
+    NL = LCap ifTrue: [
+      q := SysRtBase ralloc: 16 * LCap.
+      SysRtBase memcpy: q src: LRef n: 8 * LCap.
+      Memory fill: q + (8 * LCap) words: LCap with: 0.
+      LRef := q.
+      LCap := 2 * LCap].
     NL := NL + 1.
     ^NL - 1
   ]
+  "(la place est réservée par op:d:n:)"
   SysRtLir class >> word: w [
-    | q |
-    CN = CCap ifTrue: [
-      q := SysRtBase ralloc: 16 * CCap.
-      SysRtBase memcpy: q src: Code n: 8 * CN.
-      Code := q.
-      CCap := 2 * CCap].
+    <inline>
+    Memory at: Code + (8 * CN) put: w.
+    CN := CN + 1.
+    ^0
+  ]
+  "opérande : registre lu ou étiquette visée, comptés"
+  SysRtLir class >> opnd: w [
+    (w bitAnd: 3) = 0 ifTrue: [Memory at: Uses + (8 * (w >> 2)) put: (Memory at: Uses + (8 * (w >> 2))) + 1].
+    (w bitAnd: 3) = 3 ifTrue: [Memory at: LRef + (8 * (w >> 2)) put: (Memory at: LRef + (8 * (w >> 2))) + 1].
     Memory at: Code + (8 * CN) put: w.
     CN := CN + 1.
     ^0
   ]
   SysRtLir class >> op: op d: d n: n [
+    | q |
+    (CN + n) + 2 > CCap ifTrue: [
+      q := SysRtBase ralloc: 8 * ((2 * CCap) + n).
+      SysRtBase memcpy: q src: Code n: 8 * CN.
+      Code := q.
+      CCap := (2 * CCap) + n].
     self word: (op bitOr: n << 8).
     ^self word: d
   ]
   SysRtLir class >> emit: op d: d [ ^self op: op d: d n: 0 ]
   SysRtLir class >> emit: op d: d a: a [
     self op: op d: d n: 1.
-    ^self word: a
+    (op = self opKonst or: [op = self opLabel]) ifTrue: [^self word: a].
+    ^self opnd: a
   ]
   SysRtLir class >> emit: op d: d a: a b: b [
     self op: op d: d n: 2.
-    self word: a.
-    ^self word: b
+    self opnd: a.
+    ^self opnd: b
   ]
   SysRtLir class >> emit: op d: d a: a b: b c: c [
     self op: op d: d n: 3.
-    self word: a.
-    self word: b.
-    ^self word: c
+    self opnd: a.
+    self opnd: b.
+    ^self opnd: c
   ]
   SysRtLir class >> place: k [ ^self emit: self opLabel d: -1 a: (self lab: k) ]
   "--- vérification"
@@ -15992,12 +15774,12 @@ stjit-fir
     Err = 0 ifTrue: [Err := msg. ErrAt := i].
     ^0
   ]
-  SysRtLir class >> at: i [ ^Memory at: Code + (8 * i) ]
-  SysRtLir class >> opOf: i [ ^(self at: i) bitAnd: 255 ]
-  SysRtLir class >> nOf: i [ ^(self at: i) >>> 8 ]
-  SysRtLir class >> isBinary: op [ ^op >= 16 and: [op <= 32] ]
-  SysRtLir class >> isCompare: op [ ^op >= 27 and: [op <= 32] ]
-  SysRtLir class >> isOvf: op [ ^op >= 35 and: [op <= 37] ]
+  SysRtLir class >> at: i [ <inline> ^Memory at: Code + (8 * i) ]
+  SysRtLir class >> opOf: i [ <inline> ^(self at: i) bitAnd: 255 ]
+  SysRtLir class >> nOf: i [ <inline> ^(self at: i) >>> 8 ]
+  SysRtLir class >> isBinary: op [ <inline> ^op >= 16 and: [op <= 32] ]
+  SysRtLir class >> isCompare: op [ <inline> ^op >= 27 and: [op <= 32] ]
+  SysRtLir class >> isOvf: op [ <inline> ^op >= 35 and: [op <= 37] ]
   SysRtLir class >> isTerminator: op [ ^op = 8 or: [op = 9 or: [op = 10 or: [op = 11 or: [self isOvf: op]]]] ]
   SysRtLir class >> isSafepoint: i [
     | op |
@@ -16018,8 +15800,8 @@ stjit-fir
   ]
   "la destination : 0 interdite (-1), 1 exigée, 2 facultative"
   SysRtLir class >> dstRule: op [
-    (op >= 4 and: [op <= 14]) ifTrue: [^0].
     op = 7 ifTrue: [^2].
+    (op >= 4 and: [op <= 14]) ifTrue: [^0].
     ^1
   ]
   SysRtLir class >> checkValue: w at: i [
@@ -16442,7 +16224,8 @@ stjit-fir
     ^1
   ]
   "requête 32 de lm-query (LispEnvironment lir:mode:) : x = {octets. mode} ; mode 0 : nil si la LIR
-   est acceptée, sinon le refus ; mode 1 : son texte, ou le refus"
+   est acceptée, sinon le refus ; mode 1 : son texte, ou le refus ; mode 2 : les instructions de la VM
+   qu''en tire le générateur (origine 0), une par ligne : opcode, puis l''opérande s''il en a un"
   SysRtLir class >> query: x [
     <lisp: ''lir-query''>
     <returns: ''Oop''>
@@ -16462,11 +16245,646 @@ stjit-fir
         self verify.
         Err
           ifTrue: [SysRtBase sbPuts: b s: Err. SysRtBase sbPuts: b s: '' (mot ''. SysRtBase sbInt: b n: ErrAt. SysRtBase sbPutc: b c: 41. r := 1]
-          ifFalse: [mode = 1 ifTrue: [self disassembleInto: b. r := 1]]]
+          ifFalse: [
+            mode = 1 ifTrue: [self disassembleInto: b. r := 1].
+            mode = 2 ifTrue: [self generatedInto: b. r := 1]]]
       ifFalse: [SysRtBase sbPuts: b s: ''forme des octets''. r := 1].
     SysRtBase regionLeave: old.
     r ifFalse: [^Lisp at: ''st-nil''].
     ^Lisp call: ''lm-sb-string'' with: b
+  ]
+  "--- abaissement de l''arbre de SysRtAsm (étape 2) : nœud [genre][a][b][c][d][liste], liste =
+   [n][éléments], genres de SysRtAsm form. Les locaux des let (cases 0 à nfix - 1) sont les registres
+   0 à nfix - 1 ; chaque autre valeur est un registre temporaire. L''ordre des instructions est celui
+   des évaluations de SysRtAsm genExpr: : une valeur qui n''est pas un temporaire est copiée dans un
+   temporaire quand une expression suivante n''est pas une feuille (son évaluation pourrait changer la
+   valeur, et le générateur pousse les opérandes dans l''ordre)"
+  SysRtLir class >> nk: e [ <inline> ^Memory at: e ]
+  SysRtLir class >> na: e [ <inline> ^Memory at: e + 8 ]
+  SysRtLir class >> nb: e [ <inline> ^Memory at: e + 16 ]
+  SysRtLir class >> nc: e [ <inline> ^Memory at: e + 24 ]
+  SysRtLir class >> nd: e [ <inline> ^Memory at: e + 32 ]
+  SysRtLir class >> nxs: e [ <inline> ^Memory at: e + 40 ]
+  SysRtLir class >> nlen: v [ <inline> ^Memory at: v ]
+  SysRtLir class >> nat: v i: i [ <inline> ^Memory at: (v + 8) + (8 * i) ]
+  SysRtLir class >> isLeaf: e [
+    (self nk: e) = 9 ifTrue: [^true].
+    ^(self nk: e) = 2 and: [self isImmOk: (self na: e)]
+  ]
+  SysRtLir class >> leaf: e [
+    (self nk: e) = 2 ifTrue: [^self imm: (self na: e)].
+    (self na: e) = 0 ifTrue: [^self r: (self nb: e)].
+    ^self glob: 8 * (self nb: e)
+  ]
+  SysRtLir class >> temp [ ^self newReg: self tyUnknown ]
+  "valeur de e, en temporaire si later (une expression suivante n''est pas une feuille)"
+  SysRtLir class >> arg: e later: later [
+    | v t |
+    v := self value: e.
+    later ifFalse: [^v].
+    ((self kind: v) = 0 and: [(self val: v) >= NFix]) ifTrue: [^v].
+    t := self temp.
+    self emit: self opMov d: t a: v.
+    ^self r: t
+  ]
+  "deux opérandes (a, puis b) : rendus dans Tm et Tm + 8"
+  SysRtLir class >> two: a with: b [
+    | x |
+    x := self arg: a later: (self isLeaf: b) not.
+    Memory at: Tm + 8 put: (self arg: b later: false).
+    ^Memory at: Tm put: x
+  ]
+  SysRtLir class >> call: e d: d [
+    | xs n last i buf |
+    xs := self nxs: e.
+    n := self nlen: xs.
+    last := -1.
+    i := 0.
+    [i < n] whileTrue: [(self isLeaf: (self nat: xs i: i)) ifFalse: [last := i]. i := i + 1].
+    buf := SysRtBase ralloc: 8 * (n + 1).
+    i := 0.
+    [i < n] whileTrue: [Memory at: buf + (8 * i) put: (self arg: (self nat: xs i: i) later: i < last). i := i + 1].
+    self op: self opCall d: d n: n + 1.
+    self word: (self imm: (self na: e)).
+    i := 0.
+    [i < n] whileTrue: [self opnd: (Memory at: buf + (8 * i)). i := i + 1].
+    ^0
+  ]
+  SysRtLir class >> seq: xs [
+    | i n |
+    n := self nlen: xs.
+    n = 0 ifTrue: [^self imm: 0].
+    i := 0.
+    [i < (n - 1)] whileTrue: [self effect: (self nat: xs i: i). i := i + 1].
+    ^self value: (self nat: xs i: n - 1)
+  ]
+  SysRtLir class >> each: xs [
+    | i |
+    i := 0.
+    [i < (self nlen: xs)] whileTrue: [self effect: (self nat: xs i: i). i := i + 1].
+    ^0
+  ]
+  "(set! nom valeur) : un local est un registre ; une globale s''écrit à son adresse, poussée avant
+   la valeur"
+  SysRtLir class >> assign: e [
+    | t v |
+    (self na: e) = 0 ifTrue: [^self emit: self opMov d: (self nb: e) a: (self value: (self nc: e))].
+    (self isLeaf: (self nc: e)) ifTrue: [^self emit: self opSetG d: -1 a: (self glob: 8 * (self nb: e)) b: (self leaf: (self nc: e))].
+    t := self temp.
+    self emit: self opMov d: t a: (self imm: 8 * (self nb: e)).
+    v := self value: (self nc: e).
+    ^self emit: self opStore d: -1 a: (self r: t) b: v
+  ]
+  "pour le seul effet"
+  SysRtLir class >> effect: e [
+    | k els end start t |
+    k := self nk: e.
+    k caseOf: {
+      [2] -> [^0].
+      [11] -> [^self assign: e].
+      [12] -> [
+        end := self newLabel.
+        (self nc: e) ~= 0
+          ifTrue: [
+            els := self newLabel.
+            self condFalse: (self na: e) to: els.
+            self effect: (self nb: e).
+            self emit: self opJump d: -1 a: (self lab: end).
+            self place: els.
+            self effect: (self nc: e)]
+          ifFalse: [
+            self condFalse: (self na: e) to: end.
+            self effect: (self nb: e)].
+        ^self place: end].
+      [14] -> [^self each: (self nxs: e)].
+      [13] -> [
+        start := self newLabel.
+        end := self newLabel.
+        self place: start.
+        self condFalse: (self na: e) to: end.
+        self each: (self nxs: e).
+        self emit: self opJump d: -1 a: (self lab: start).
+        ^self place: end].
+      [22] -> [
+        self two: (self nb: e) with: (self nc: e).
+        ^self emit: ((self na: e) = 1 ifTrue: [self opStoreB] ifFalse: [self opStore]) d: -1 a: (Memory at: Tm) b: (Memory at: Tm + 8)].
+      [30] -> [^self emit: self opSti d: -1].
+      [31] -> [^self emit: self opCli d: -1].
+      [42] -> [^self call: e d: -1].
+      [44] -> [^self emit: self opRet d: -1 a: ((self na: e) ~= 0 ifTrue: [self value: (self na: e)] ifFalse: [self imm: 0])]}.
+    "valeur laissée de côté : copiée dans un temporaire jamais lu (le générateur la retire)"
+    t := self temp.
+    ^self emit: self opMov d: t a: (self value: e)
+  ]
+  "opérande de la valeur de e"
+  SysRtLir class >> value: e [
+    | k r els end ovf |
+    (self isLeaf: e) ifTrue: [^self leaf: e].
+    k := self nk: e.
+    k caseOf: {
+      [2] -> [r := self temp. self emit: self opKonst d: r a: (self na: e). ^self r: r].
+      [#(11 13 22 30 31 44)] -> [self effect: e. ^self imm: 0].
+      [12] -> [
+        r := self temp.
+        els := self newLabel.
+        end := self newLabel.
+        self condFalse: (self na: e) to: els.
+        self emit: self opMov d: r a: (self value: (self nb: e)).
+        self emit: self opJump d: -1 a: (self lab: end).
+        self place: els.
+        self emit: self opMov d: r a: ((self nc: e) ~= 0 ifTrue: [self value: (self nc: e)] ifFalse: [self imm: 0]).
+        self place: end.
+        ^self r: r].
+      [14] -> [^self seq: (self nxs: e)].
+      [15] -> [^self short: (self nxs: e) and: true].
+      [16] -> [^self short: (self nxs: e) and: false].
+      [17] -> [r := self temp. self emit: self opNot d: r a: (self value: (self na: e)). ^self r: r].
+      [18] -> [r := self temp. self emit: self opNeg d: r a: (self value: (self na: e)). ^self r: r].
+      [19] -> [
+        self two: (self nb: e) with: (self nc: e).
+        r := self temp.
+        self emit: self opAdd + (self na: e) d: r a: (Memory at: Tm) b: (Memory at: Tm + 8).
+        ^self r: r].
+      [20] -> [
+        "(+? a b repli) : le résultat sans dépassement, sinon le repli"
+        self two: (self nb: e) with: (self nc: e).
+        r := self temp.
+        ovf := self newLabel.
+        end := self newLabel.
+        self emit: self opAddO + (self na: e) d: r a: (Memory at: Tm) b: (Memory at: Tm + 8) c: (self lab: ovf).
+        self emit: self opJump d: -1 a: (self lab: end).
+        self place: ovf.
+        self emit: self opMov d: r a: (self value: (self nd: e)).
+        self place: end.
+        ^self r: r].
+      [21] -> [r := self temp. self emit: ((self na: e) = 1 ifTrue: [self opLoadB] ifFalse: [self opLoad]) d: r a: (self value: (self nb: e)). ^self r: r].
+      [41] -> [r := self temp. self emit: self opIrq d: r. ^self r: r].
+      [42] -> [r := self temp. self call: e d: r. ^self r: r]}.
+    ^self imm: 0
+  ]
+  "and : première valeur nulle, sinon la dernière (1 si vide) ; or : première non nulle, sinon 0"
+  SysRtLir class >> short: xs and: isAnd [
+    | n r end i |
+    n := self nlen: xs.
+    n = 0 ifTrue: [^self imm: (isAnd ifTrue: [1] ifFalse: [0])].
+    r := self temp.
+    end := self newLabel.
+    i := 0.
+    [i < (n - 1)] whileTrue: [
+      self emit: self opMov d: r a: (self value: (self nat: xs i: i)).
+      self emit: (isAnd ifTrue: [self opBrf] ifFalse: [self opBrt]) d: -1 a: (self r: r) b: (self lab: end).
+      i := i + 1].
+    self emit: self opMov d: r a: (self value: (self nat: xs i: n - 1)).
+    self place: end.
+    ^self r: r
+  ]
+  "saute à l''étiquette k si c est fausse ; and, or, not et littéraux deviennent des sauts"
+  SysRtLir class >> condFalse: c to: k [
+    | xs i n ok |
+    ((self nk: c) = 2 and: [(self na: c) = 0]) ifTrue: [^self emit: self opJump d: -1 a: (self lab: k)].
+    (self nk: c) = 2 ifTrue: [^0].
+    (self nk: c) = 17 ifTrue: [^self condTrue: (self na: c) to: k].
+    (self nk: c) = 15 ifTrue: [
+      xs := self nxs: c.
+      i := 0.
+      [i < (self nlen: xs)] whileTrue: [self condFalse: (self nat: xs i: i) to: k. i := i + 1].
+      ^0].
+    (self nk: c) = 16 ifTrue: [
+      xs := self nxs: c.
+      n := self nlen: xs.
+      n = 0 ifTrue: [^self emit: self opJump d: -1 a: (self lab: k)].
+      ok := self newLabel.
+      i := 0.
+      [i < (n - 1)] whileTrue: [self condTrue: (self nat: xs i: i) to: ok. i := i + 1].
+      self condFalse: (self nat: xs i: n - 1) to: k.
+      ^self place: ok].
+    ^self emit: self opBrf d: -1 a: (self value: c) b: (self lab: k)
+  ]
+  SysRtLir class >> condTrue: c to: k [
+    | xs i n fail |
+    ((self nk: c) = 2 and: [(self na: c) = 0]) ifTrue: [^0].
+    (self nk: c) = 2 ifTrue: [^self emit: self opJump d: -1 a: (self lab: k)].
+    (self nk: c) = 17 ifTrue: [^self condFalse: (self na: c) to: k].
+    (self nk: c) = 16 ifTrue: [
+      xs := self nxs: c.
+      i := 0.
+      [i < (self nlen: xs)] whileTrue: [self condTrue: (self nat: xs i: i) to: k. i := i + 1].
+      ^0].
+    (self nk: c) = 15 ifTrue: [
+      xs := self nxs: c.
+      n := self nlen: xs.
+      n = 0 ifTrue: [^self emit: self opJump d: -1 a: (self lab: k)].
+      fail := self newLabel.
+      i := 0.
+      [i < (n - 1)] whileTrue: [self condFalse: (self nat: xs i: i) to: fail. i := i + 1].
+      self condTrue: (self nat: xs i: n - 1) to: k.
+      ^self place: fail].
+    ^self emit: self opBrt d: -1 a: (self value: c) b: (self lab: k)
+  ]
+  "LIR de la fonction de corps body (liste), dont les let ont nfix cases"
+  SysRtLir class >> fromTree: body fix: nfix [
+    <lisp: ''lir-from-tree!''>
+    | i |
+    self begin.
+    Tm := SysRtBase ralloc: 16.
+    i := 0.
+    [i < nfix] whileTrue: [self temp. i := i + 1].
+    NFix := nfix.
+    ^self emit: self opRet d: -1 a: (self seq: body)
+  ]
+  "--- générateur : instructions de la VM (24 octets : opcode, a, b) dans GCode. Un temporaire lu une
+   fois, dans l''ordre de la pile, y reste entre son écriture et sa lecture ; une valeur peut traverser
+   une étiquette sur la pile si tous les chemins qui y mènent l''y ont mise. Deux formes de l''arbre :
+   un saut sur un registre lu ailleurs le garde (Dup, saut, Pop : and et or en valeur) ; une opération
+   avec dépassement suivie d''un saut vers la jonction et de son étiquette de dépassement donne
+   AddOvf, JmpIfFalse jonction, Pop. Un registre qui ne suit pas ces règles est rangé dans un local
+   et le passage recommence ; le code inatteignable (après un saut ou un retour) n''est pas écrit"
+  "(GCode est réservé pour le pire cas : au plus n poussées et 5 instructions par instruction de n
+   opérandes, donc moins de 3 CN + 16)"
+  SysRtLir class >> gemit: op a: a b: b [
+    <inline>
+    Memory at: GCode + (24 * GN) put: op.
+    Memory at: (GCode + (24 * GN)) + 8 put: a.
+    Memory at: (GCode + (24 * GN)) + 16 put: b.
+    GN := GN + 1.
+    ^0
+  ]
+  SysRtLir class >> gjump: op label: k [
+    Memory at: Jfx + (8 * JN) put: GN.
+    JN := JN + 1.
+    ^self gemit: op a: k b: 0
+  ]
+  "opcode de la VM de l''opération binaire de rang k (+ - * / mod & | ^ << >> >>> = != > >= < <=)"
+  SysRtLir class >> vmBinary: k [
+    k <= 4 ifTrue: [^22 + k].
+    k <= 7 ifTrue: [^26 + k].
+    ^27 + k
+  ]
+  SysRtLir class >> isStackOp: w [ <inline> ^(self kind: w) = 0 and: [(Memory at: Cls + (8 * (self val: w))) = 0] ]
+  SysRtLir class >> pushReg: r [
+    Memory at: Pend + (8 * PD) put: r.
+    PD := PD + 1.
+    ^0
+  ]
+  SysRtLir class >> pushOperand: w [
+    <inline>
+    ^(w bitAnd: 3) = 1
+      ifTrue: [self gemit: 2 a: w >> 2 b: 0]
+      ifFalse: [
+        (w bitAnd: 3) = 2
+          ifTrue: [self gemit: 2 a: w >> 2 b: 0. self gemit: 51 a: 0 b: 0]
+          ifFalse: [self gemit: 49 a: (Memory at: Slot + (2 * w)) b: 0]]
+  ]
+  "registre r rangé dans un local (1 s''il ne l''était pas)"
+  SysRtLir class >> demote: r [
+    (Memory at: Cls + (8 * r)) ifTrue: [^0].
+    Memory at: Cls + (8 * r) put: 1.
+    Memory at: Slot + (8 * r) put: NSlots.
+    NSlots := NSlots + 1.
+    ^1
+  ]
+  SysRtLir class >> demotePending [
+    | j k |
+    k := 0.
+    j := 0.
+    [j < PD] whileTrue: [k := k + (self demote: (Memory at: Pend + (8 * j))). j := j + 1].
+    ^k
+  ]
+  "règle de la pile rompue à l''instruction i : ses registres, sinon ceux de la pile, deviennent des
+   locaux ; -2 (recommencer), ou -1 si rien n''a changé"
+  SysRtLir class >> violate: i [
+    | j k w |
+    k := 0.
+    j := self firstUse: i.
+    [j < (self nOf: i)] whileTrue: [
+      w := self at: (i + 2) + j.
+      (self kind: w) = 0 ifTrue: [k := k + (self demote: (self val: w))].
+      j := j + 1].
+    (k = 0 and: [(self at: i + 1) >= 0]) ifTrue: [k := self demote: (self at: i + 1)].
+    k = 0 ifTrue: [k := self demotePending].
+    k = 0 ifTrue: [^-1].
+    ^-2
+  ]
+  "pile différente de celle notée à une étiquette (s)"
+  SysRtLir class >> violateAt: s [
+    | j k |
+    k := self demotePending.
+    j := 0.
+    [j < (Memory at: s)] whileTrue: [k := k + (self demote: (Memory at: (s + 8) + (8 * j))). j := j + 1].
+    k = 0 ifTrue: [^-1].
+    ^-2
+  ]
+  "opérandes f à e - 1 de l''instruction i : ceux qui sont sur la pile viennent en tête et en sont le
+   sommet, dans l''ordre ; les autres sont poussés après eux"
+  SysRtLir class >> takeUses: i from: f to: e [
+    | p j w nres base |
+    p := Code + (8 * (i + 2)).
+    nres := 0.
+    j := f.
+    [j < e] whileTrue: [
+      w := Memory at: p + (8 * j).
+      ((w bitAnd: 3) = 0 and: [(Memory at: Cls + (2 * w)) = 0]) ifTrue: [
+        nres = (j - f) ifFalse: [^self violate: i].
+        nres := nres + 1].
+      j := j + 1].
+    nres > PD ifTrue: [^self violate: i].
+    base := PD - nres.
+    j := 0.
+    [j < nres] whileTrue: [
+      (Memory at: Pend + (8 * (base + j))) = ((Memory at: p + (8 * (f + j))) >> 2) ifFalse: [^self violate: i].
+      j := j + 1].
+    PD := base.
+    j := f + nres.
+    [j < e] whileTrue: [self pushOperand: (Memory at: p + (8 * j)). j := j + 1].
+    ^0
+  ]
+  "résultat au sommet de la pile de la VM, écrit dans le registre d"
+  SysRtLir class >> def: d [
+    (Memory at: Cls + (8 * d)) ifTrue: [^self gemit: 50 a: (Memory at: Slot + (8 * d)) b: 0].
+    (Memory at: Uses + (8 * d)) = 0 ifTrue: [^self gemit: 3 a: 0 b: 0].
+    ^self pushReg: d
+  ]
+  SysRtLir class >> record: k [
+    | s |
+    s := SysRtBase ralloc: 8 * (PD + 1).
+    Memory at: s put: PD.
+    SysRtBase memcpy: s + 8 src: Pend n: 8 * PD.
+    Memory at: LEnt + (8 * k) put: s.
+    ^0
+  ]
+  "chemin vers l''étiquette k : la pile y est celle des autres chemins"
+  SysRtLir class >> enter: k [
+    | s j |
+    s := Memory at: LEnt + (8 * k).
+    s = 0 ifTrue: [^self record: k].
+    (Memory at: s) = PD ifTrue: [
+      j := 0.
+      [j < PD and: [(Memory at: (s + 8) + (8 * j)) = (Memory at: Pend + (8 * j))]] whileTrue: [j := j + 1].
+      j = PD ifTrue: [^0]].
+    ^self violateAt: s
+  ]
+  "étiquette k ; dead : le code d''avant n''y arrive pas. 1 : toujours inatteignable"
+  SysRtLir class >> genLabel: k dead: dead [
+    | s |
+    Memory at: LPosG + (8 * k) put: GN.
+    dead ifFalse: [^self enter: k].
+    (Memory at: LRef + (8 * k)) = 0 ifTrue: [^1].
+    s := Memory at: LEnt + (8 * k).
+    s = 0 ifTrue: [PD := 0. ^self record: k].
+    PD := Memory at: s.
+    SysRtBase memcpy: Pend src: s + 8 n: 8 * PD.
+    ^0
+  ]
+  SysRtLir class >> genBranch: i op: op [
+    | c dup r k jop |
+    c := self at: i + 2.
+    k := self val: (self at: i + 3).
+    jop := op = self opBrf ifTrue: [46] ifFalse: [45].
+    dup := (self isStackOp: c) and: [(Memory at: Uses + (8 * (self val: c))) >= 2].
+    r := self takeUses: i from: 0 to: 1.
+    r < 0 ifTrue: [^r].
+    dup ifFalse: [
+      r := self enter: k.
+      r < 0 ifTrue: [^r].
+      ^self gjump: jop label: k].
+    self pushReg: (self val: c).
+    r := self enter: k.
+    r < 0 ifTrue: [^r].
+    PD := PD - 1.
+    self gemit: 4 a: 0 b: 0.
+    self gjump: jop label: k.
+    ^self gemit: 3 a: 0 b: 0
+  ]
+  "3 : les deux instructions suivantes (saut vers la jonction, étiquette du dépassement) sont faites"
+  SysRtLir class >> genOvf: i op: op [
+    | d lo j r le k |
+    d := self at: i + 1.
+    lo := self val: (self at: i + 4).
+    r := self takeUses: i from: 0 to: 2.
+    r < 0 ifTrue: [^r].
+    self gemit: 28 + (op - self opAddO) a: 0 b: 0.
+    j := i + 5.
+    ((Memory at: Cls + (8 * d)) = 0 and: [(Memory at: Uses + (8 * d)) > 0 and: [(j + 5) < CN and: [(self opOf: j) = self opJump and: [(self opOf: j + 3) = self opLabel and: [(self val: (self at: j + 5)) = lo and: [(Memory at: LRef + (8 * lo)) = 1]]]]]]) ifTrue: [
+      le := self val: (self at: j + 2).
+      self pushReg: d.
+      r := self enter: le.
+      r < 0 ifTrue: [^r].
+      PD := PD - 1.
+      self gjump: 46 label: le.
+      self gemit: 3 a: 0 b: 0.
+      Memory at: LPosG + (8 * lo) put: GN.
+      r := self enter: lo.
+      r < 0 ifTrue: [^r].
+      ^3].
+    k := IntN.
+    IntN := IntN + 1.
+    self gjump: 46 label: k.
+    self gemit: 3 a: 0 b: 0.
+    r := self enter: lo.
+    r < 0 ifTrue: [^r].
+    self gjump: 44 label: lo.
+    Memory at: LPosG + (8 * k) put: GN.
+    ^self def: d
+  ]
+  "instruction à i : 0, 1 (la suite est inatteignable), 3 (deux instructions de plus faites), -2
+   (recommencer), -1 (erreur)"
+  SysRtLir class >> genInstr: i [
+    | op d r |
+    op := self opOf: i.
+    d := self at: i + 1.
+    op caseOf: {
+      [1] -> [r := self takeUses: i from: 0 to: 1. r < 0 ifTrue: [^r]. ^self def: d].
+      [2] -> [r := self takeUses: i from: 0 to: 1. r < 0 ifTrue: [^r]. self gemit: 51 a: 0 b: 0. ^self def: d].
+      [3] -> [r := self takeUses: i from: 0 to: 1. r < 0 ifTrue: [^r]. self gemit: 53 a: 0 b: 0. ^self def: d].
+      [4] -> [r := self takeUses: i from: 0 to: 2. r < 0 ifTrue: [^r]. ^self gemit: 52 a: 0 b: 0].
+      [5] -> [r := self takeUses: i from: 0 to: 2. r < 0 ifTrue: [^r]. ^self gemit: 59 a: 0 b: 0].
+      [6] -> [
+        (self isStackOp: (self at: i + 3)) ifTrue: [^self violate: i].
+        self gemit: 2 a: (self val: (self at: i + 2)) b: 0.
+        self pushOperand: (self at: i + 3).
+        ^self gemit: 52 a: 0 b: 0].
+      [7] -> [
+        r := self takeUses: i from: 1 to: (self nOf: i).
+        r < 0 ifTrue: [^r].
+        self gemit: 74 a: (self entry: (self val: (self at: i + 2))) b: (self nOf: i) - 1.
+        d < 0 ifTrue: [^self gemit: 3 a: 0 b: 0].
+        ^self def: d].
+      [8] -> [r := self takeUses: i from: 0 to: 1. r < 0 ifTrue: [^r]. self gemit: 75 a: 1 b: 0. ^1].
+      [9] -> [
+        r := self enter: (self val: (self at: i + 2)).
+        r < 0 ifTrue: [^r].
+        self gjump: 44 label: (self val: (self at: i + 2)).
+        ^1].
+      [#(10 11)] -> [^self genBranch: i op: op].
+      [13] -> [^self gemit: 10 a: 0 b: 0].
+      [14] -> [^self gemit: 11 a: 0 b: 0].
+      [15] -> [self gemit: 93 a: 0 b: 0. ^self def: d].
+      [#(16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32)] -> [
+        r := self takeUses: i from: 0 to: 2.
+        r < 0 ifTrue: [^r].
+        self gemit: (self vmBinary: op - self opAdd) a: 0 b: 0.
+        ^self def: d].
+      [33] -> [r := self takeUses: i from: 0 to: 1. r < 0 ifTrue: [^r]. self gemit: 27 a: 0 b: 0. ^self def: d].
+      [34] -> [r := self takeUses: i from: 0 to: 1. r < 0 ifTrue: [^r]. self gemit: 34 a: 0 b: 0. ^self def: d].
+      [#(35 36 37)] -> [^self genOvf: i op: op].
+      [38] -> [self gemit: 2 a: (self at: i + 2) b: 0. ^self def: d]}.
+    ^-1
+  ]
+  "un passage : nombre d''instructions écrites, -2 (un registre de plus en local : recommencer), -1"
+  SysRtLir class >> genPass [
+    | i op dead r skip m |
+    m := (NL + CN) + 1.
+    GN := 0.
+    PD := 0.
+    JN := 0.
+    IntN := NL.
+    Memory fill: LEnt words: m with: 0.
+    Memory fill: LPosG words: m with: -1.
+    NSlots > 0 ifTrue: [self gemit: 47 a: NSlots b: 0].
+    dead := false.
+    i := 0.
+    [i < CN] whileTrue: [
+      op := self opOf: i.
+      skip := 0.
+      op = self opLabel
+        ifTrue: [
+          r := self genLabel: (self val: (self at: i + 2)) dead: dead.
+          r < 0 ifTrue: [^r].
+          dead := r = 1]
+        ifFalse: [
+          dead ifFalse: [
+            r := self genInstr: i.
+            r < 0 ifTrue: [^r].
+            r = 1 ifTrue: [dead := true].
+            r = 3 ifTrue: [skip := 2]]].
+      i := (i + 2) + (self nOf: i).
+      [skip > 0] whileTrue: [i := (i + 2) + (self nOf: i). skip := skip - 1]].
+    ^GN
+  ]
+  SysRtLir class >> genPrepare [
+    | i m |
+    m := (NL + CN) + 1.
+    Cls := SysRtBase ralloc: 8 * (NR + 1).
+    Slot := SysRtBase ralloc: 8 * (NR + 1).
+    LEnt := SysRtBase ralloc: 8 * m.
+    LPosG := SysRtBase ralloc: 8 * m.
+    Pend := SysRtBase ralloc: 8 * (CN + 1).
+    Jfx := SysRtBase ralloc: 8 * (CN + 1).
+    GCap := 24 * ((3 * CN) + 16).
+    GCode := SysRtBase ralloc: GCap.
+    Memory fill: Cls words: NR + 1 with: 0.
+    i := 0.
+    [i < NFix] whileTrue: [Memory at: Cls + (8 * i) put: 1. Memory at: Slot + (8 * i) put: i. i := i + 1].
+    NSlots := NFix.
+    ^0
+  ]
+  "code de la VM de la LIR construite, pour l''origine donnée : nombre d''instructions (GCode), ou -1"
+  SysRtLir class >> generateAt: origin [
+    <lisp: ''lir-generate!''>
+    | r tries j p k |
+    (NR > self maxRegs or: [CN > self maxWords]) ifTrue: [^-1].
+    self genPrepare.
+    "(au-delà de 8 passages, tous les registres sont des locaux : ce passage réussit toujours)"
+    tries := 0.
+    r := -2.
+    [r = -2] whileTrue: [
+      tries := tries + 1.
+      tries > 8 ifTrue: [j := 0. [j < NR] whileTrue: [self demote: j. j := j + 1]].
+      r := self genPass].
+    r < 0 ifTrue: [^-1].
+    j := 0.
+    [j < JN] whileTrue: [
+      p := GCode + (24 * (Memory at: Jfx + (8 * j))).
+      k := Memory at: p + 8.
+      (Memory at: LPosG + (8 * k)) < 0 ifTrue: [^-1].
+      Memory at: p + 8 put: origin + (Memory at: LPosG + (8 * k)).
+      j := j + 1].
+    ^GN
+  ]
+  SysRtLir class >> genCode [
+    <lisp: ''lir-gen-code''>
+    ^GCode
+  ]
+  "LIR vérifiée (voie 3 du JIT des méthodes) : refusée, elle est écrite et tout s''arrête (trap 9) ;
+   une LIR trop grande pour le vérificateur passe"
+  SysRtLir class >> verifyOrStop [
+    <lisp: ''lir-verify-or-stop!''>
+    | b |
+    self verify.
+    Err ifFalse: [^0].
+    (SysRtBase strcmp: Err b: ''trop grande'') = 0 ifTrue: [^0].
+    b := SysRtBase rsbNew.
+    SysRtBase sbPuts: b s: ''LIR refusée : ''.
+    SysRtBase sbPuts: b s: Err.
+    SysRtBase sbPuts: b s: '' (mot ''.
+    SysRtBase sbInt: b n: ErrAt.
+    SysRtBase sbPuts: b s: '')''.
+    SysRtBase sbPutc: b c: 10.
+    self disassembleInto: b.
+    SysRtBase putStr: (SysRtBase sbStr: b).
+    Sys putChar: 10.
+    Sys trap: 9.
+    ^0
+  ]
+  "entrée d une fonction de la table : une fonction redéfinie à chaud depuis sous le même nom (unité
+   Lisp) a son ancienne entrée changée en saut vers la nouvelle ; le service appelle la nouvelle,
+   l émetteur direct aussi. Un saut vers une fonction d un autre nom (version désoptimisée d un
+   dépendant d invariant, nom@deopt ; mise à jour du runtime ; sonde) est un renvoi que le service
+   ne connaît pas : l émetteur direct appelle l entrée, comme lui"
+  SysRtLir class >> entry: a [
+    | b t f g |
+    b := SysRtBase rsbNew.
+    SysRtBase sbInt: b n: a.
+    SysRtBase sbPutc: b c: 32.
+    SysRtBase sbInt: b n: 1.
+    (Sys op: 62 p1: (SysRtBase sbStr: b) l1: (SysRtBase sbLen: b) p2: 0 l2: 0) = 1 ifFalse: [^a].
+    b := SysRtBase ralloc: 24.
+    Sys op: 21 p1: b l1: 24 p2: 0 l2: 0.
+    (Memory at: b) = 44 ifFalse: [^a].
+    t := Memory at: b + 8.
+    (Lisp call: ''dbg-load!'') ifFalse: [^a].
+    f := Lisp call: ''dbg-function-at'' with: a.
+    g := Lisp call: ''dbg-function-at'' with: t.
+    (f = 0 or: [g = 0]) ifTrue: [^a].
+    ((Memory at: g + 8) = t and: [(SysRtBase strcmp: (Memory at: f) b: (Memory at: g)) = 0]) ifTrue: [^t].
+    ^a
+  ]
+  "lectures et sauts comptés après coup (LIR chargée d''octets)"
+  SysRtLir class >> countUses [
+    | i n j w |
+    Uses := SysRtBase ralloc: 8 * (NR + 1).
+    LRef := SysRtBase ralloc: 8 * (NL + 1).
+    Memory fill: Uses words: NR + 1 with: 0.
+    Memory fill: LRef words: NL + 1 with: 0.
+    i := 0.
+    [i < CN] whileTrue: [
+      n := self nOf: i.
+      ((self opOf: i) ~= self opKonst and: [(self opOf: i) ~= self opLabel]) ifTrue: [
+        j := 0.
+        [j < n] whileTrue: [
+          w := self at: (i + 2) + j.
+          (self kind: w) = 0 ifTrue: [Memory at: Uses + (8 * (self val: w)) put: (Memory at: Uses + (8 * (self val: w))) + 1].
+          (self kind: w) = 3 ifTrue: [Memory at: LRef + (8 * (self val: w)) put: (Memory at: LRef + (8 * (self val: w))) + 1].
+          j := j + 1]].
+      i := (i + 2) + n].
+    ^0
+  ]
+  SysRtLir class >> generatedInto: b [
+    | n i op p |
+    self countUses.
+    NFix := 0.
+    n := self generateAt: 0.
+    n < 0 ifTrue: [^SysRtBase sbPuts: b s: ''refusée par le générateur''].
+    i := 0.
+    [i < n] whileTrue: [
+      p := GCode + (24 * i).
+      op := Memory at: p.
+      SysRtBase sbInt: b n: op.
+      (op = 2 or: [(op >= 44 and: [op <= 47]) or: [op = 49 or: [op = 50 or: [op = 75]]]]) ifTrue: [SysRtBase sbPutc: b c: 32. SysRtBase sbInt: b n: (Memory at: p + 8)].
+      op = 74 ifTrue: [SysRtBase sbPutc: b c: 32. SysRtBase sbInt: b n: (Memory at: p + 16)].
+      SysRtBase sbPutc: b c: 10.
+      i := i + 1].
+    ^0
   ]
 ]' ]
   "lecture des métadonnées de débogage du code de la VM (étape 10h-2, src/lang/debug.lisp) : fonctions,
