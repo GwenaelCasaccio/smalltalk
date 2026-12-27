@@ -297,7 +297,9 @@ TestCase subclass: OptimizerTest [
   "la redéfinition vient d'un envoi du corps inliné (poke:with:) : au retour, la version défaite se
    désoptimise en deux cadres (l'originale et poke:with:), et la suite voit la nouvelle méthode"
   "gardes de classe (TEST_CLASS) de la version"
-  guardsIn: opt [ ^((StBytecodeReader on: opt) instructions select: [:i | (i at: 2) = 29]) size ]
+  "gardes de classe d'objets (TEST_CLASS, 29) ; les gardes d'entier (TEST_CLASS SmallInteger : l'IR abaissée
+   garde un opérande d'INT_ARITH qui n'est pas un entier prouvé) n'en sont pas"
+  guardsIn: opt [ ^((StBytecodeReader on: opt) instructions select: [:i | (i at: 2) = 29 and: [(opt literals at: (i at: 3) + 1) ~~ SmallInteger]]) size ]
   "garde d'entrée (épique #413, étape 4) : p, argument jamais réaffecté, receveur de deux sites de la
    boucle qui n'ont vu qu'OptzPoint, est gardé une fois en tête de la version ; dans le corps inliné
    de dot:, son argument (p encore) n'est plus gardé non plus (quatre gardes par tour avant)"
@@ -474,19 +476,24 @@ TestCase subclass: OptimizerTest [
     "aucun site profilé : rien à gagner"
     (self expect: (Optimizer versionOf: OptzBench >> #probe)) to beNil
   ]
-  "file du runtime : la méthode chaude est optimisée par le processus de l'optimiseur"
+  "file du runtime : la méthode chaude est optimisée par le processus de l'optimiseur
+   (seuil 25 et non 1 : au seuil 1, toute méthode exécutée une fois entre dans la file, et l'optimiseur,
+   en priorité 7, affame le test pendant des dizaines de secondes virtuelles, plus encore sous
+   ST_GC_VERIFY ; norms2:n: est appelée jusqu'à ce que sa version arrive, au plus 20 000 fois)"
   testRuntimeQueueTriggersTheOptimizer [
-    | b p wasRunning |
+    | b p wasRunning k |
     wasRunning := Optimizer isRunning.
-    wasRunning ifFalse: [Optimizer startFromRuntime: 1].
+    wasRunning ifFalse: [Optimizer startFromRuntime: 25].
     [b := OptzBench new. p := self pt: 1 y: 1.
      self optimize: #norms:n: warm: [b norms: p n: 2].
      Optimizer mirror linkOptimized: nil for: OptzBench >> #norms:n: dependencies: #().
      "la traduction déjà vue par l'échantillonnage n'y revient pas : une méthode neuve"
      OptzBench compile: 'norms2: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + p norm1]. ^s ]'.
-     [(OptzBench >> #norms2:n:) sendProfile isNil] whileTrue: [b norms2: p n: 2].
-     30 timesRepeat: [b norms2: p n: 2].
-     (Delay forMilliseconds: 10) wait.
+     k := 0.
+     [(OptzBench >> #norms2:n:) optimizedVersion isNil and: [k < 20000]] whileTrue: [
+       b norms2: p n: 2.
+       k := k + 1.
+       k \\ 100 = 0 ifTrue: [(Delay forMilliseconds: 1) wait]].
      (self expect: (OptzBench >> #norms2:n:) optimizedVersion notNil) to beTrue.
      (self expect: (Optimizer stats at: #optimized) > 0) to beTrue]
       ensure: [wasRunning ifFalse: [Optimizer stop]. OptzBench removeSelector: #norms2:n:]

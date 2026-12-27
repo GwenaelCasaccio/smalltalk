@@ -2560,3 +2560,122 @@ jitcost : 64,4 millions d'instructions de traduction (58,5 avant), 158 237 instr
 - **Cause** : la fenêtre d'interruption ouverte en début de bloc hors des boucles supposait la pile en mémoire. Or un début de bloc est aussi la reprise qui suit un envoi, où des valeurs restent gardées en registre (`KeepAt`). Une interruption qui changeait de processus ou collectait les perdait.
 - **Correctif** : après la fenêtre, les valeurs gardées sont relues de leurs cases (`slReloadKept:`, comme à l'entrée depuis l'interpréteur). Une première version supprimait ces fenêtres ; elle a été abandonnée.
 - **Test ajusté** : `stl/88-imageresume` frôlait le maximum du tas de 64 Mo du harnais, avec l'éditeur d'image encore vivant pendant que le vérificateur relisait l'image. Le moindre changement du code produit le faisait tomber en tas plein. L'éditeur est maintenant rendu avant la vérification.
+- **Correctif** : pas de fenêtre à une reprise qui garde des valeurs en registre. `95-profile-viewer` passe toujours, avec et sans `ST_JIT_EMIT=3 ST_JIT_THRESHOLD=1`.
+## Optimisation de l'IR SSA (épique #467)
+
+### Étape 0 : cadre des passes et mesures de départ (#458, 2026-12-27)
+Une IR vérifiée est rechargée dans un `SsaBuilder` (`loadFrom:`). Ses littéraux gardent leur identité, en particulier les associations de validité. Chaque passe de `SsaOptimizer` transforme les blocs. Le constructeur réécrit ensuite l'IR (paramètres triviaux retirés, renumérotation), et le juge la revérifie. Une passe qui échoue, ou une IR refusée par le juge, rend l'IR d'entrée (raison `#irOptRefused`).
+
+Le point d'insertion est `Optimizer class >> lowered:dependencies:`, entre la vérification et l'abaissement. Les passes se coupent par `Optimizer optimizesIr: false`. Test : `optimizerssa testIrOptimizerRoundTripIsIdentity`. Sans passe, l'aller-retour rend les mêmes octets, les mêmes littéraux (identité) et les mêmes états.
+
+Ce que montre l'IR d'une boucle optimisée (`s := s + (p dot: p) + p x`, `dot:` inliné) :
+- l'arithmétique reste un `send` avec chemin rapide (pas de `guardint`/`iadd`) ;
+- `field 1 0` et `field 1 1` sont lus deux fois ;
+- la validité de la version (`loadglobal`, `tobool`) est testée à chaque tour ;
+- beaucoup de blocs ne contiennent qu'un saut.
+
+Mesures de départ, en instructions de la VM. Troisième passage du minibench (/tmp/claude-1000/s/849291599284/scratchpad/m/mbi.st), pour que le travail de l'optimiseur ne soit pas compté :
+
+| | JIT seul | JIT + optimiseur |
+|---|---|---|
+| fib 27 | 484 M | 503 M |
+| boucle 3M | 402 M | 402 M |
+| inject ×300 | 547 M | 286 M |
+| points 300k | 1 596 M | 735 M |
+
+### Étape 1 : pliage, propagation, code mort (#459, 2026-12-27)
+Passe `SsaOptimizer>>fold`, jusqu'à un point fixe (au plus 4 tours) :
+- **pliage** : opérations entières et comparaisons sur des `intk`, `box`/`unbox` d'une constante, `unbox (box x)` → `x`, `box (unbox x)` → `x`, `tobool (boolobj b)` → `b`, `==` sur des immédiats, `boolobj` d'une condition connue ;
+- **envois** de `+ - * < > <= >= = ~= bitAnd: bitOr: bitXor:` sur deux constantes SmallInteger, pliés seulement si le résultat est un SmallInteger ou un booléen. Leurs méthodes sont scellées : le chemin rapide de `SEND_ARITH` ne les cherche pas ;
+- **gardes** : un `guardint` sur une constante entière est retiré, une fois ses `unbox` pliés ;
+- **branches** : un `branch` à condition connue devient un `jump`. Un bloc atteint par un seul saut est ajouté à celui du saut, ses paramètres remplacés par les arguments. Les blocs inatteignables sont retirés ;
+- **code mort** : retrait des valeurs pures sans usage. Les états de désoptimisation nommés par une instruction comptent comme des usages. Une désoptimisation au débordement n'est pas un effet, puisque l'interpréteur ferait le même calcul sans usage ;
+- **états** : la table de désoptimisation est compactée, car le juge refuse un état qui nommerait une valeur retirée.
+
+Sur la boucle de l'étape 0 : 19 blocs → 8, 301 → 221 octets. Le minibench ne bouge pas (à 0,02 % près) : l'abaissement retirait déjà les sauts triviaux et les constantes mortes. Cette étape prépare les suivantes, qui ont besoin de blocs fusionnés.
+
+Tests dans `optimizerssa` :
+- `testIrFoldsConstants` : `2 + 3 < 10` se plie en un seul bloc qui rend 5, y compris le saut avec argument ;
+- `testIrPassesKeepHandWrittenResults` : sommes, factorielle avec débordement, garde qui échoue, autre classe ;
+- `testIrPassesKeepVersionResults` : versions du banc abaissées et liées.
+
+Aucun refus sur le minibench. Le premier refus (`at:put:at:`, une erreur de précédence dans la fusion) avait été absorbé par le repli. Le test appelle maintenant les passes sans repli.
+
+### Étape 2 : valeurs communes (#460, 2026-12-27)
+Passe `SsaOptimizer>>numberValues`, placée entre deux `fold` (`passes` = `#(#fold #numberValues #fold)`). Elle numérote les valeurs sur l'arbre des dominateurs (Cooper, Harvey et Kennedy). Une seconde occurrence d'une opération pure prend la valeur de la première, qui la domine. C'est aussi le cas de `guardint` et de `tobool` sur la même valeur.
+
+Les lectures de la mémoire (champs, variables d'instance, cases, globales, variables englobantes) et les gardes de classe ne sont numérotées que dans un même bloc. Un envoi, une écriture ou un point d'interruption vide cette table, car un autre processus peut écrire. Une écriture y note sa valeur : la lecture qui suit rend la valeur écrite.
+
+Piège rencontré : la table des valeurs était passée aux blocs dominés par `copy`, et `Dictionary>>copy` partage son stockage. Des frères prenaient alors les valeurs l'un de l'autre. Le juge refusait la plupart de ces IR (« valeur utilisée sans être définie avant »). Une IR qu'il acceptait faisait boucler une méthode du noyau : `st --st-opt 1` ne démarrait plus. La table est maintenant recopiée clé par clé. Test : `testIrNumberingKeepsSiblingsApart`.
+
+Résultats :
+- sur 383 méthodes du noyau traduites (OrderedCollection, Dictionary, String, …, Optimizer), aucun refus ;
+- sur la boucle de l'étape 0, `p x` et `p y` ne sont plus lus qu'une fois avant les envois, et l'IR passe de 221 à 210 octets ;
+- les instructions du minibench ne bougent pas. Les lectures retirées coûtaient peu, et après un envoi le champ est relu, ce qui est conservateur : un envoi lent peut tout écrire. Le gain attendu vient de l'abaissement (étape 3).
+
+### Étape 3 : abaissement plus sobre (#461, 2026-12-27)
+Ces changements portent sur la traduction directe de l'IR en LIR (`SysRtJit ssaTranslate:opt:`). C'est elle qui sert aux versions abaissées.
+- **Chemins rapides sans valeur d'échec.** `ssaFast:f:x:y:d:else:` saute au chemin lent quand l'addition, la soustraction ou la multiplication déborde. Avant, elle rendait 0, retesté ensuite. Effet : sur un envoi arithmétique, l'échec d'étiquette et le débordement vont droit à l'envoi ; sur `iadd`/`isub`/`imul`, droit à la sortie.
+- **Comparaisons et tobool fusionnés avec leur branch.** Le placement a un champ de plus, `fuses` (20 champs, vérifiés par `ssa-ok?`). Les valeurs possibles :
+  - 1 : comparaison entière ou `tobool` dont la valeur ne sert qu'au `branch` qui la suit. Une comparaison saute alors directement, sans booléen. Un `tobool` donne `true` → vrai, `false` → faux, sinon la sortie, au lieu de tester deux fois `true` ;
+  - 2 : le `branch` absorbé, qui n'est sauté que si la fusion a eu lieu (`FuseDone`) ;
+  - 3 : envoi de comparaison à chemin rapide dont la valeur ne sert qu'au `tobool` fusionné qui le suit. Sur deux SmallInteger, il saute à la cible du `branch`, ce qui couvre la condition des boucles `to:do:`.
+
+  Les usages sont comptés sur les opérandes et les états de désoptimisation (`SsaPlan>>fuses`). Le runtime revérifie que l'instruction suivante est bien un `branch` sur la valeur.
+- **Arguments en registres.** Un argument n'est jamais écrit. Il est chargé dans un registre au prologue et relu après un point sûr où une collecte a déplacé des objets (`ssaLoadArgs:`). Avant, chaque usage le relisait dans le contexte.
+
+Mesures. Le minibench ne convient plus pour comparer deux binaires : le rythme décide de ce que l'optimiseur fait et quand. Une variation de quelques instructions du noyau changeait inject de 280 M à 114 M. Nouveau banc contrôlé, `bench/realtime/irlowering.st` : l'optimiseur automatique est coupé (`opt-threshold` à 0, le profil des envois reste collecté), la version est construite, passée par `SsaOptimizer` ou non, liée explicitement, puis mesurée en instructions. Résultats, de l'étape 2 à l'étape 3 :
+
+| | étape 2 | étape 3 | sans passes de l'IR (étape 3) |
+|---|---|---|---|
+| `sum:n:` (boucle, `dot:` inliné), 300 000 tours | 68,1 M | 46,5 M (−32 %) | 49,5 M |
+| `pts:` (allocations), 200 000 tours | 789,7 M | 782,7 M (−0,9 %) | 783,0 M |
+| `inj:` (`inject:into:`), ×300 | 274,5 M | 264,3 M (−3,7 %) | 264,3 M |
+
+Tests :
+- `optimizerssa testIrLoweringFusesBranchesAndKeepsArgs` : fusions 1 et 3 présentes, argument relu après des collectes, LIR vérifiée en voie 3 ;
+- suite `optimizerssa` (dont `testIrTranslationsAreVerifiedLir`), `deoptimization`, `stl/85` sous `ST_OPT_THRESHOLD=1 ST_JIT_THRESHOLD=1`.
+
+Reste à voir : `fib` n'a pas de version optimisée, et il est 4 % plus lent avec l'optimiseur qu'avec le JIT seul. Le coût vient d'ailleurs (profil des envois). Le prologue remet encore à 0 chaque registre de valeur.
+
+**Optimisation de l'IR, entiers prouvés (2026-12-27, épique #467, prépare #462 à #464).**
+- **Constat** : le traducteur ne produisait aucune opération entière. Toute l'arithmétique restait des envois avec chemin rapide, si bien que la sortie des invariants, les intervalles et les entiers détagués n'avaient presque rien à travailler.
+- **Traducteur** : un `INT_ARITH` (op 33, entiers attendus par l'optimiseur) sur `+ - * < <= > >= =` devient garde d'entier × 2, opération entière et box, ou comparaison puis boolobj. L'état de désoptimisation refait l'envoi (`reexecAt:selector:slots:stack:` : pc de l'envoi, receveur et argument sur la pile).
+- **Passe `promoteInts`** (`passes` = fold, promoteInts, fold, numberValues, fold) :
+  - un paramètre de bloc dont toutes les valeurs entrantes sont des entiers prouvés devient entier ;
+  - un envoi arithmétique dont un opérande est un entier prouvé, et l'autre aussi ou gardable (argument, valeur du bloc d'entrée), devient garde, opération entière et box ;
+  - le pliage retire la garde d'un box et le tobool d'un boolobj.
+- **Défaut trouvé en chemin** : une entrée de la version abaissée (début de bloc, reprise) relisait une valeur entière depuis sa case sans garde. Après une désoptimisation, l'interpréteur, qui continue la boucle avec un grand entier, y rentrait par la tête de boucle : résultat faux. Désormais aucune entrée n'est offerte quand une valeur entière ou booléenne doit être relue d'une case (`vmCanLoad:`).
+- **Mesures** (banc contrôlé `bench/realtime/irlowering.st`) :
+
+  | Banc | Avant la passe | Après | Sans les passes |
+  |---|---|---|---|
+  | sum:n: | 46,5 M | 44,1 M | 49,5 M |
+  | pts: | 782,7 M | 782,5 M | |
+  | inj: | 264,3 M | 264,3 M | |
+
+  Dans la boucle de `sum:n:`, le compteur est un paramètre entier et la comparaison et l'incrément sont `ile` et `iadd`. Il reste la garde de `n` à chaque tour : c'est l'objet de #462.
+- **Tests** : `testIrPromotesProvenIntegers` (iadd, paramètre entier, débordements successifs identiques en version abaissée et en IR). `argsAfterGc:n:` compare `s < 0` pour garder une comparaison par envoi rapide (fusion 3). Suites optimizerssa et deoptimization, `stl/85` sous `ST_OPT_THRESHOLD=1 ST_JIT_THRESHOLD=1`, 383 méthodes du noyau passées dans l'optimiseur de l'IR sans erreur.
+
+**IR : envois des sélecteurs spéciaux en ligne dans la traduction native (2026-12-27, épique #467).**
+- **Constat** : `Set>>add:` coûtait 11 700 instructions avec l'optimiseur lancé au démarrage, 8 400 sans.
+  - La version liée de `Dictionary>>slotFor:`, abaissée par l'IR, coûtait 3 400 instructions par appel, contre 1 500 en bytecodes.
+  - La traduction native de l'IR (`SysRtJit>>ssaSend:…`) n'avait de chemin rapide que pour `+ - * < <= > >= = ~=`. `size`, `at:`, `at:put:`, `\\`, `//`, `bitAnd:`, `bitOr:`, `bitXor:`, `bitShift:` et `class` passaient par `stjit-send!` : les valeurs vivantes étaient rangées dans le cadre et relues autour de l'appel.
+  - La traduction des bytecodes les sert par leur primitive en ligne (`slSpecial:argc:next:d:`).
+- **Changement** : `ssaSpecial:p:argc:d:done:site:` fait comme `slSpecial:` :
+  - receveur et arguments dans `RR`, `RA`, `RB`, classe dans `RK` ;
+  - contrôle du cache en ligne du site : classe, entrée, primitive, époque ;
+  - primitive par `slSpecialValue:` ;
+  - quand `RV` est nul, l'envoi, cette fois par `stjit-special!` (qui remplit le cache du site) au lieu de `stjit-send!`.
+  - La traduction de l'IR alloue maintenant ses registres fixes `RA`…`RS1`. Elle n'allouait que `RU`, `RK` et `RMul`, et les autres numéros restaient ceux d'une traduction précédente.
+- **Mesures** (instructions de la VM, CLI, `--st-jit 1 --st-opt 1`) :
+  - `slotFor:` isolé : 3 400 → 1 450 (bytecodes : 1 500) ;
+  - `Set>>add:` : 11 700 → 7 900 sur `ir-licm` (sans optimiseur : 8 400) ;
+  - banc `irlowering` : `inj` ≈ 260 M → 55,8 M ; `sum` et `pts` inchangés ;
+  - `Set>>add:` sur `ir-optim` : 11 800 → 8 070.
+- **Échecs de la CI de la PR #469** (`testRuntimeQueueTriggersTheOptimizer`, délai dépassé sous GC vérifié et au seuil 1) :
+  - Ce n'est pas une boucle. Une sentinelle de priorité 8 a relevé la pile de l'optimiseur : il est occupé, en priorité 7, par l'avalanche du seuil 1 (environ 270 méthodes du noyau, chacune passée par `SsaOptimizer`).
+  - Le processus du test reste affamé de 40 à 60 s virtuelles au début. Les collections du noyau ralenties par leurs versions IR y comptaient pour beaucoup, l'optimiseur lui-même s'en servant partout.
+- **Test** : `testIrSpecialSendsMatchOriginal`.
+  - Receveurs qui passent par la primitive en ligne (SmallInteger, Array, String, ByteArray) et d'autres où elle échoue (grand entier, flottant, indice hors bornes, diviseur nul).
+  - Il échoue quand le résultat du chemin rapide est faussé.

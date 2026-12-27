@@ -335,13 +335,17 @@ Context extend [
  L'optimiseur ne s'optimise pas."
 "le processus de l'optimiseur, son sémaphore et ses comptes (un seul par VM)"
 Object subclass: OptimizerState [
-  | proc sem stats counts events warm reasons noIr pending |
+  | proc sem stats counts events warm reasons noIr pending noIrOpt |
   "les versions passent par l'IR SSA (épique #437, étape 3) : traduites, vérifiées, abaissées et
    traduites par le runtime depuis leur SsaMethod ; sinon la version de l'optimiseur telle quelle"
   "abaissement par l'IR SSA (épique #437), en deux temps (#440), ouvert par défaut depuis #441 ;
    Optimizer lowersThroughIr: false le coupe"
   lowersThroughIr [ ^noIr ~~ true ]
   lowersThroughIr: aBoolean [ noIr := aBoolean not ]
+  "passes d'optimisation de l'IR SSA avant l'abaissement (épique #467) ; Optimizer optimizesIr: false
+   les coupe (mesures, tests)"
+  optimizesIr [ ^noIrOpt ~~ true ]
+  optimizesIr: aBoolean [ noIrOpt := aBoolean not ]
   reasons [ ^reasons ifNil: [reasons := Dictionary new] ]
   "versions liées sans passer par l'IR, en attente de leur abaissement (#440) : version -> #(méthode
    dépendances)"
@@ -551,6 +555,7 @@ StBytecodes subclass: Optimizer [
       self renewValidityIn: ssa.
       ssa setDependencies: deps.
       ssa verify.
+      State optimizesIr ifTrue: [ssa := (self ir: #SsaOptimizer) optimize: ssa].
       ssa lowered] on: Error do: [:e | nil].
     low notNil ifTrue: [(Deoptimizer mapOf: low) adoptScopes: (Deoptimizer mapOf: opt) scopes].
     low isNil ifTrue: [self noteReason: #irRefused. ^opt].
@@ -611,6 +616,8 @@ StBytecodes subclass: Optimizer [
   ]
   "la chaîne de l'IR pour les versions suivantes (vrai par défaut), rend l'ancienne valeur"
   Optimizer class >> lowersThroughIr: aBoolean [ | old | old := State lowersThroughIr. State lowersThroughIr: aBoolean. ^old ]
+  "passes de l'IR SSA (épique #467), rend l'ancienne valeur"
+  Optimizer class >> optimizesIr: aBoolean [ | old | old := State optimizesIr. State optimizesIr: aBoolean. ^old ]
   "derniers événements (OptimizerEvent), du plus ancien au plus récent"
   Optimizer class >> events [ ^State events asArray ]
   "--- démarrage à chaud : avant l'écriture d'une image (ImageWriter, image du binaire), les méthodes

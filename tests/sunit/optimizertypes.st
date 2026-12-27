@@ -61,7 +61,9 @@ TestCase subclass: OptimizerTypesTest [
     OtMPoint compile: 'x [ ^x ]'
   ]
   use [ ^OtMaker >> 'use:' asSymbol ]
-  guardsIn: opt [ ^((StBytecodeReader on: opt) instructions select: [:i | (i at: 2) = 29]) size ]
+  "gardes de classe d'objets (TEST_CLASS, 29) ; les gardes d'entier (TEST_CLASS SmallInteger : l'IR abaissée
+   garde un opérande d'INT_ARITH qui n'est pas un entier prouvé) n'en sont pas"
+  guardsIn: opt [ ^((StBytecodeReader on: opt) instructions select: [:i | (i at: 2) = 29 and: [(opt literals at: (i at: 3) + 1) ~~ SmallInteger]]) size ]
   "un type prouvé par les faits remplace la garde ; la version dépend de toute installation d'une
    méthode (#'*facts*') : désoptimisation exacte quand le fait est démenti, et des faits périmés ne
    prouvent plus rien (la garde revient)"
