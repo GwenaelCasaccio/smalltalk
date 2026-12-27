@@ -68,6 +68,8 @@ Object subclass: SsaOptBench [
   bumps: p n: n [ 1 to: n do: [:i | p bump]. ^p x ]
   hooked: p n: n [ | s | s := 0. 1 to: n do: [:i | hook value: i. s := s + p x]. ^s ]
   doubling: p n: n [ | i | i := 1. 1 to: n do: [:k | i := i + i. p x]. ^i ]
+  "deux paramètres de boucle échangés à chaque tour : copie parallèle avec un cycle"
+  swaps: p n: n [ | a b t | a := 1. b := p x. 1 to: n do: [:i | t := a. a := b. b := t]. ^(a * 1000) + b ]
   "argument lu après des allocations qui collectent (registre relu), comparaison suivie d'un saut"
   "(s < 0.0 : une comparaison par envoi rapide ; SmallInteger < Float prend le chemin lent, son site n'est
    pas un entier attendu ; i < 0 deviendrait ilt)"
@@ -710,6 +712,18 @@ TestCase subclass: OptimizerSsaTest [
     [#(10 61 62 63 64 70) do: [:n | r2 add: (b doubling: p n: n)]] ensure: [out unlink].
     (self expect: r1 asArray) to equal: (#(10 61 62 63 64 70) collect: [:n | 1 bitShift: n]).
     (self expect: r2 asArray) to equal: r1 asArray
+  ]
+  "arguments de saut qui s'échangent (a et b) : la copie parallèle rompt le cycle par un temporaire ;
+   version abaissée et IR interprétée donnent le résultat de l'originale"
+  testIrLoweringSwapsJumpArguments [
+    <timeout: 120000>
+    | b p ssa out expected |
+    b := SsaOptBench new. p := self pt: 3 y: 4.
+    ssa := self irOf: #swaps:n: warm: [b swaps: p n: 4].
+    expected := b swaps: p n: 9.
+    out := SsaOptimizer optimize: ssa.
+    (self expect: (self both: out do: [b swaps: p n: 9])) to equal: expected.
+    (self expect: (self both: out do: [b swaps: p n: 0])) to equal: 1003
   ]
   "sortie des invariants (#462) : la garde d'entier de n, testée à chaque tour, posée une fois à
    l'entrée avec l'état d'entrée ; un n qui n'est pas un entier désoptimise dès l'entrée, même résultat"

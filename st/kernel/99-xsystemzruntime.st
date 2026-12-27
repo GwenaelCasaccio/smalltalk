@@ -9740,6 +9740,8 @@ Object subclass: SysRuntime [
   RK := 0.
   RMul := 0.
   Scr := 0.
+  PSrc := 0.
+  PDst := 0.
   LFix := 0.
   BMax := 0.
   BLab := 0.
@@ -11908,6 +11910,48 @@ Object subclass: SysRuntime [
   "instruction en p (instruction o, résultat r s''il y en a un) ; rend le nombre de sites"
   "entrée d''une version : une valeur entière relue doit être un SmallInteger, une booléenne true ou
    false ; sinon saut à nx (entrée suivante, puis l''interpréteur)"
+  "copie parallèle des arguments d''un saut vers les registres des paramètres (PSrc : opérandes, PDst :
+   registres, -1 sans destination) : une copie dont la source est sa destination est omise ; une copie
+   est émise quand aucune copie restante ne lit sa destination ; un cycle est rompu par le registre
+   Scr[0], qui garde l''ancienne valeur d''une destination"
+  SysRtJit class >> ssaParallelMoves: n [
+    | k j left progress blocked d t |
+    left := 0.
+    k := 0.
+    [k < n] whileTrue: [
+      d := Memory at: PDst + (8 * k).
+      (d >= 0 and: [(Memory at: PSrc + (8 * k)) = (self lr: d)]) ifTrue: [Memory at: PDst + (8 * k) put: -1].
+      (Memory at: PDst + (8 * k)) >= 0 ifTrue: [left := left + 1].
+      k := k + 1].
+    [left > 0] whileTrue: [
+      progress := 0.
+      k := 0.
+      [k < n] whileTrue: [
+        d := Memory at: PDst + (8 * k).
+        d >= 0 ifTrue: [
+          blocked := 0.
+          j := 0.
+          [j < n] whileTrue: [
+            (j ~= k and: [(Memory at: PDst + (8 * j)) >= 0 and: [(Memory at: PSrc + (8 * j)) = (self lr: d)]]) ifTrue: [blocked := 1].
+            j := j + 1].
+          blocked ifFalse: [
+            self le: 1 d: d a: (Memory at: PSrc + (8 * k)).
+            Memory at: PDst + (8 * k) put: -1.
+            left := left - 1.
+            progress := 1]].
+        k := k + 1].
+      progress ifFalse: [
+        k := 0.
+        [(Memory at: PDst + (8 * k)) < 0] whileTrue: [k := k + 1].
+        d := Memory at: PDst + (8 * k).
+        t := Memory at: Scr.
+        self le: 1 d: t a: (self lr: d).
+        j := 0.
+        [j < n] whileTrue: [
+          ((Memory at: PDst + (8 * j)) >= 0 and: [(Memory at: PSrc + (8 * j)) = (self lr: d)]) ifTrue: [Memory at: PSrc + (8 * j) put: (self lr: t)].
+          j := j + 1]]].
+    ^0
+  ]
   SysRtJit class >> ssaEntryCheck: kind v: reg else: nx [
     | ok |
     kind = 1 ifTrue: [self le: 11 d: -1 a: (self lbin: 21 a: (self lr: reg) b: (self li: 1) d: -1) b: (self ll: nx). ^0].
@@ -12019,9 +12063,11 @@ Object subclass: SysRuntime [
       ps := self oopAt: (self ssaPl: sm k: 18) i: t.
       n := self oopSize: ps.
       k := 0.
-      [k < n] whileTrue: [self le: 1 d: (Memory at: Scr + (8 * k)) a: (self ssaV: sm v: (self ssaU16: sm p: (p + 4) + (2 * k))). k := k + 1].
-      k := 0.
-      [k < n] whileTrue: [(self ssaInt: ps k: k) >= 0 ifTrue: [self le: 1 d: (self vreg: (self ssaInt: ps k: k)) a: (self lr: (Memory at: Scr + (8 * k)))]. k := k + 1].
+      [k < n] whileTrue: [
+        Memory at: PSrc + (8 * k) put: (self ssaV: sm v: (self ssaU16: sm p: (p + 4) + (2 * k))).
+        Memory at: PDst + (8 * k) put: ((self ssaInt: ps k: k) >= 0 ifTrue: [self vreg: (self ssaInt: ps k: k)] ifFalse: [-1]).
+        k := k + 1].
+      self ssaParallelMoves: n.
       self ljump: (self blab: (self ssaInt: (self ssaPl: sm k: 11) k: t)).
       ^sites].
     op = 31 ifTrue: [
@@ -12085,6 +12131,8 @@ Object subclass: SysRuntime [
     k := 0.
     [k < (self oopSize: (self oopAt: pl i: 18))] whileTrue: [(self oopSize: (self oopAt: (self oopAt: pl i: 18) i: k)) > m ifTrue: [m := self oopSize: (self oopAt: (self oopAt: pl i: 18) i: k)]. k := k + 1].
     Scr := SysRtBase ralloc: 8 * (m + 1).
+    PSrc := SysRtBase ralloc: 8 * (m + 1).
+    PDst := SysRtBase ralloc: 8 * (m + 1).
     k := 0.
     [k < m] whileTrue: [Memory at: Scr + (8 * k) put: self lloc. k := k + 1].
     LFix := Lisp call: ''lir-nregs''.
