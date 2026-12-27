@@ -478,7 +478,7 @@ TestCase subclass: OptimizerTest [
   ]
   "file du runtime : la méthode chaude est optimisée par le processus de l'optimiseur"
   testRuntimeQueueTriggersTheOptimizer [
-    | b p wasRunning |
+    | b p wasRunning k |
     wasRunning := Optimizer isRunning.
     wasRunning ifFalse: [Optimizer startFromRuntime: 1].
     [b := OptzBench new. p := self pt: 1 y: 1.
@@ -488,7 +488,10 @@ TestCase subclass: OptimizerTest [
      OptzBench compile: 'norms2: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + p norm1]. ^s ]'.
      [(OptzBench >> #norms2:n:) sendProfile isNil] whileTrue: [b norms2: p n: 2].
      30 timesRepeat: [b norms2: p n: 2].
-     (Delay forMilliseconds: 10) wait.
+     "(l'optimiseur travaille dans son processus : attendre sa version, au plus 2 s, et non un délai fixe,
+       trop court sous ST_GC_VERIFY)"
+     k := 0.
+     [(OptzBench >> #norms2:n:) optimizedVersion isNil and: [k < 200]] whileTrue: [(Delay forMilliseconds: 10) wait. k := k + 1].
      (self expect: (OptzBench >> #norms2:n:) optimizedVersion notNil) to beTrue.
      (self expect: (Optimizer stats at: #optimized) > 0) to beTrue]
       ensure: [wasRunning ifFalse: [Optimizer stop]. OptzBench removeSelector: #norms2:n:]
