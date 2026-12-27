@@ -2582,3 +2582,21 @@ Mesures de départ, en instructions de la VM. Troisième passage du minibench (/
 | boucle 3M | 402 M | 402 M |
 | inject ×300 | 547 M | 286 M |
 | points 300k | 1 596 M | 735 M |
+
+### Étape 1 : pliage, propagation, code mort (#459, 2026-12-27)
+Passe `SsaOptimizer>>fold`, jusqu'à un point fixe (au plus 4 tours) :
+- **pliage** : opérations entières et comparaisons sur des `intk`, `box`/`unbox` d'une constante, `unbox (box x)` → `x`, `box (unbox x)` → `x`, `tobool (boolobj b)` → `b`, `==` sur des immédiats, `boolobj` d'une condition connue ;
+- **envois** de `+ - * < > <= >= = ~= bitAnd: bitOr: bitXor:` sur deux constantes SmallInteger, pliés seulement si le résultat est un SmallInteger ou un booléen. Leurs méthodes sont scellées : le chemin rapide de `SEND_ARITH` ne les cherche pas ;
+- **gardes** : un `guardint` sur une constante entière est retiré, une fois ses `unbox` pliés ;
+- **branches** : un `branch` à condition connue devient un `jump`. Un bloc atteint par un seul saut est ajouté à celui du saut, ses paramètres remplacés par les arguments. Les blocs inatteignables sont retirés ;
+- **code mort** : retrait des valeurs pures sans usage. Les états de désoptimisation nommés par une instruction comptent comme des usages. Une désoptimisation au débordement n'est pas un effet, puisque l'interpréteur ferait le même calcul sans usage ;
+- **états** : la table de désoptimisation est compactée, car le juge refuse un état qui nommerait une valeur retirée.
+
+Sur la boucle de l'étape 0 : 19 blocs → 8, 301 → 221 octets. Le minibench ne bouge pas (à 0,02 % près) : l'abaissement retirait déjà les sauts triviaux et les constantes mortes. Cette étape prépare les suivantes, qui ont besoin de blocs fusionnés.
+
+Tests dans `optimizerssa` :
+- `testIrFoldsConstants` : `2 + 3 < 10` se plie en un seul bloc qui rend 5, y compris le saut avec argument ;
+- `testIrPassesKeepHandWrittenResults` : sommes, factorielle avec débordement, garde qui échoue, autre classe ;
+- `testIrPassesKeepVersionResults` : versions du banc abaissées et liées.
+
+Aucun refus sur le minibench. Le premier refus (`at:put:at:`, une erreur de précédence dans la fusion) avait été absorbé par le repli. Le test appelle maintenant les passes sans repli.

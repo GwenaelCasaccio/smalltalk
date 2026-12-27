@@ -1919,6 +1919,10 @@ Object subclass: SsaBuilder [
   literals [ ^literals ]
   deopts [ ^deopts ]
   valueCount [ ^next ]
+  "numéro d'une valeur nouvelle (instruction créée par une passe)"
+  newValue [ next := next + 1. ^next - 1 ]
+  deopts: aCollection [ deopts := aCollection asOrderedCollection ]
+  blocks: aCollection [ blocks := aCollection asOrderedCollection ]
   "les valeurs sont numérotées à leur création ; le format les numérote dans l'ordre des blocs
    (paramètres, puis instructions) : renumérotation des blocs et des états"
   renumber [
@@ -2017,7 +2021,7 @@ Object subclass: SsaBuilder [
 Object subclass: SsaOptimizer [
   | builder deps |
   "sélecteurs des passes, dans l'ordre (étapes suivantes de l'épique)"
-  SsaOptimizer class >> passes [ ^#() ]
+  SsaOptimizer class >> passes [ ^#(#fold) ]
   SsaOptimizer class >> optimize: aSsaMethod [ ^self optimize: aSsaMethod passes: self passes ]
   SsaOptimizer class >> optimize: aSsaMethod passes: anArray [
     | out |
@@ -2026,6 +2030,201 @@ Object subclass: SsaOptimizer [
     ^out
   ]
   setSsa: aSsaMethod [ builder := SsaBuilder new loadFrom: aSsaMethod. deps := aSsaMethod dependencies ]
+  "--- étape 1 (#459) : pliage, propagation, code mort"
+  "pliage des constantes, branches à condition connue réduites à un saut, blocs inatteignables et
+   valeurs pures sans usage retirés, jusqu'à un point fixe (au plus 4 tours) ; puis les états de
+   désoptimisation que plus aucune instruction ne nomme"
+  fold [
+    | n more |
+    n := 0.
+    more := true.
+    [more and: [n < 4]] whileTrue: [| a b c |
+      a := self foldConstants.
+      b := self pruneBlocks.
+      b := self mergeBlocks or: [b].
+      c := self pruneValues.
+      more := a or: [b or: [c]].
+      n := n + 1].
+    self pruneDeopts
+  ]
+  "sélecteurs pliés sur deux SmallInteger constants : leurs méthodes sont scellées (chemin rapide de
+   SEND_ARITH, 21-primtable.lisp), le résultat ne dépend que des valeurs"
+  SsaOptimizer class >> foldableSelectors [ ^#(#+ #- #* #< #> #<= #>= #= #~= #bitAnd: #bitOr: #bitXor:) ]
+  isImmediateConstant: x [ ^x class == SmallInteger or: [x isNil or: [x == true or: [x == false]]] ]
+  foldConstants [
+    | lits ints objs bools defs repl changed |
+    lits := builder literals.
+    ints := Dictionary new. objs := Dictionary new. bools := Dictionary new.
+    defs := Dictionary new. repl := Dictionary new.
+    changed := false.
+    builder blocks do: [:b | | instrs |
+      instrs := b at: 3.
+      1 to: instrs size do: [:k | | i op a v r |
+        i := instrs at: k. op := i at: 1. a := i at: 2. v := i at: 4.
+        r := self fold: op args: a value: v ints: ints objs: objs bools: bools defs: defs repl: repl.
+        r notNil ifTrue: [instrs at: k put: r. changed := true. i := r. op := r at: 1. a := r at: 2].
+        v notNil ifTrue: [defs at: v put: i].
+        op = 1 ifTrue: [objs at: v put: (lits at: (a at: 1) + 1)].
+        op = 4 ifTrue: [ints at: v put: (lits at: (a at: 1) + 1)]]].
+    "(GUARDINT sur une constante entière : tous les UNBOX de la valeur sont devenus des INTK)"
+    builder blocks do: [:b | | keep |
+      keep := (b at: 3) reject: [:i | (i at: 1) = 8 and: [(objs at: ((i at: 2) at: 1) ifAbsent: [nil]) class == SmallInteger]].
+      keep size < (b at: 3) size ifTrue: [b at: 3 put: keep. changed := true]].
+    repl isEmpty ifFalse: [self replace: repl. changed := true].
+    ^changed
+  ]
+  "instruction pliée (même valeur), ou nil ; une valeur remplacée par une autre va dans repl"
+  fold: op args: a value: v ints: ints objs: objs bools: bools defs: defs repl: repl [
+    | x y r d sel |
+    (op = 9 or: [op = 10 or: [op = 21]]) ifTrue: [
+      x := a at: 1.
+      d := defs at: x ifAbsent: [nil].
+      op = 9 ifTrue: [
+        ((objs at: x ifAbsent: [nil]) class == SmallInteger) ifTrue: [^Array with: 4 with: (Array with: (builder lit: (objs at: x))) with: true with: v].
+        (d notNil and: [(d at: 1) = 10]) ifTrue: [repl at: v put: ((d at: 2) at: 1)]].
+      op = 10 ifTrue: [
+        (ints includesKey: x) ifTrue: [^Array with: 1 with: (Array with: (builder lit: (ints at: x))) with: true with: v].
+        (d notNil and: [(d at: 1) = 9]) ifTrue: [repl at: v put: ((d at: 2) at: 1)]].
+      op = 21 ifTrue: [
+        ((objs at: x ifAbsent: [nil]) == true or: [(objs at: x ifAbsent: [nil]) == false]) ifTrue: [bools at: v put: (objs at: x)].
+        (d notNil and: [(d at: 1) = 22]) ifTrue: [repl at: v put: ((d at: 2) at: 1)]].
+      ^nil].
+    (op between: 13 and: 18) ifTrue: [
+      x := a at: 1. y := a at: 2.
+      ((ints includesKey: x) and: [ints includesKey: y]) ifFalse: [^nil].
+      x := ints at: x. y := ints at: y.
+      op = 16 ifTrue: [bools at: v put: x < y. ^nil].
+      op = 17 ifTrue: [bools at: v put: x <= y. ^nil].
+      op = 18 ifTrue: [bools at: v put: x = y. ^nil].
+      r := op = 13 ifTrue: [x + y] ifFalse: [op = 14 ifTrue: [x - y] ifFalse: [x * y]].
+      r class == SmallInteger ifFalse: [^nil].
+      ^Array with: 4 with: (Array with: (builder lit: r)) with: true with: v].
+    op = 20 ifTrue: [
+      x := a at: 1. y := a at: 2.
+      x = y ifTrue: [bools at: v put: true. ^nil].
+      ((objs includesKey: x) and: [(objs includesKey: y) and: [(self isImmediateConstant: (objs at: x)) and: [self isImmediateConstant: (objs at: y)]]])
+        ifTrue: [bools at: v put: (objs at: x) == (objs at: y)].
+      ^nil].
+    op = 22 ifTrue: [
+      (bools includesKey: (a at: 1)) ifTrue: [^Array with: 1 with: (Array with: (builder lit: (bools at: (a at: 1)))) with: true with: v].
+      ^nil].
+    op = 31 ifTrue: [
+      (bools includesKey: (a at: 1)) ifTrue: [^Array with: 30 with: (Array with: ((bools at: (a at: 1)) ifTrue: [a at: 2] ifFalse: [a at: 3]) with: 0) with: false with: nil].
+      ^nil].
+    op = 5 ifTrue: [
+      (a at: 2) = 1 ifFalse: [^nil].
+      sel := builder literals at: (a at: 1) + 1.
+      (self class foldableSelectors includes: sel) ifFalse: [^nil].
+      x := objs at: (a at: 3) ifAbsent: [nil]. y := objs at: (a at: 4) ifAbsent: [nil].
+      (x class == SmallInteger and: [y class == SmallInteger]) ifFalse: [^nil].
+      r := x perform: sel with: y.
+      (r class == SmallInteger or: [r == true or: [r == false]]) ifFalse: [^nil].
+      ^Array with: 1 with: (Array with: (builder lit: r)) with: true with: v].
+    ^nil
+  ]
+  "remplace chaque valeur de repl (chaînes suivies) dans les opérandes et les états"
+  replace: repl [
+    | resolve |
+    resolve := [:v | | x | x := v. [repl includesKey: x] whileTrue: [x := repl at: x]. x].
+    builder blocks do: [:b | (b at: 3) do: [:i | | a |
+      a := (i at: 2) copy.
+      (SsaInstr valueOperands: (i at: 1) size: a size) do: [:k | a at: k put: (resolve value: (a at: k))].
+      i at: 2 put: a]].
+    builder deopts: (builder deopts collect: [:fs | SsaRef mapState: fs with: [:v | resolve value: v]])
+  ]
+  "blocs que le bloc 0 n'atteint pas retirés, sauts renumérotés"
+  pruneBlocks [
+    | blocks seen work map n |
+    blocks := builder blocks.
+    seen := Array new: blocks size withAll: false.
+    work := OrderedCollection with: 0.
+    seen at: 1 put: true.
+    [work isEmpty] whileFalse: [| t |
+      t := ((blocks at: work removeFirst + 1) at: 3) last.
+      ((t at: 1) = 30 ifTrue: [Array with: ((t at: 2) at: 1)] ifFalse: [(t at: 1) = 31 ifTrue: [Array with: ((t at: 2) at: 2) with: ((t at: 2) at: 3)] ifFalse: [#()]])
+        do: [:s | (seen at: s + 1) ifFalse: [seen at: s + 1 put: true. work add: s]]].
+    (seen allSatisfy: [:x | x]) ifTrue: [^false].
+    map := Array new: blocks size.
+    n := 0.
+    1 to: blocks size do: [:k | (seen at: k) ifTrue: [map at: k put: n. n := n + 1]].
+    builder blocks: (((1 to: blocks size) select: [:k | seen at: k]) collect: [:k | blocks at: k]).
+    builder blocks do: [:b | | t a |
+      t := (b at: 3) last.
+      a := (t at: 2) copy.
+      (t at: 1) = 30 ifTrue: [a at: 1 put: (map at: (a at: 1) + 1)].
+      (t at: 1) = 31 ifTrue: [a at: 2 put: (map at: (a at: 2) + 1). a at: 3 put: (map at: (a at: 3) + 1)].
+      t at: 2 put: a].
+    ^true
+  ]
+  "un saut vers un bloc (autre que le bloc 0) qui n'a pas d'autre prédécesseur : le bloc est ajouté à
+   celui du saut, ses paramètres remplacés par les arguments ; les blocs vidés sont retirés ensuite
+   (pruneBlocks)"
+  mergeBlocks [
+    | blocks preds changed |
+    blocks := builder blocks.
+    preds := Array new: blocks size withAll: 0.
+    blocks do: [:b | | t |
+      t := (b at: 3) last.
+      (t at: 1) = 30 ifTrue: [preds at: ((t at: 2) at: 1) + 1 put: (preds at: ((t at: 2) at: 1) + 1) + 1].
+      (t at: 1) = 31 ifTrue: [
+        preds at: ((t at: 2) at: 2) + 1 put: (preds at: ((t at: 2) at: 2) + 1) + 1.
+        preds at: ((t at: 2) at: 3) + 1 put: (preds at: ((t at: 2) at: 3) + 1) + 1]].
+    changed := false.
+    blocks doWithIndex: [:b :k | | go |
+      go := true.
+      [go] whileTrue: [| t n target repl |
+        go := false.
+        t := (b at: 3) last.
+        ((t at: 1) = 30 and: [(n := (t at: 2) at: 1) ~= 0 and: [n + 1 ~= k and: [(preds at: n + 1) = 1]]]) ifTrue: [
+          target := blocks at: n + 1.
+          repl := Dictionary new.
+          (target at: 1) doWithIndex: [:q :j | repl at: q put: ((t at: 2) at: 2 + j)].
+          b at: 3 put: (((b at: 3) copyFrom: 1 to: (b at: 3) size - 1) , (target at: 3)) asOrderedCollection.
+          target at: 1 put: #(). target at: 2 put: #().
+          "(le bloc vidé reste un saut sur lui-même, inatteignable : pruneBlocks le retire)"
+          target at: 3 put: (OrderedCollection with: (Array with: 30 with: (Array with: n with: 0) with: false with: nil)).
+          preds at: n + 1 put: 0.
+          repl isEmpty ifFalse: [self replace: repl].
+          changed := true.
+          go := true]]].
+    ^changed
+  ]
+  "opérations sans effet (une désoptimisation au débordement n'est pas un effet : l'interpréteur
+   ferait le même calcul, sans usage)"
+  SsaOptimizer class >> pureOps [ ^#(1 2 3 4 6 9 10 11 13 14 15 16 17 18 20 22 24 26 28 43) ]
+  "valeurs pures sans usage retirées (usages : opérandes et états nommés par une instruction)"
+  pruneValues [
+    | changed any pure |
+    pure := self class pureOps.
+    changed := false.
+    any := true.
+    [any] whileTrue: [| used |
+      used := Set new.
+      builder blocks do: [:b | (b at: 3) do: [:i | | a k |
+        a := i at: 2.
+        (SsaInstr valueOperands: (i at: 1) size: a size) do: [:j | used add: (a at: j)].
+        k := SsaInstr deoptOperand: (i at: 1) size: a size.
+        k > 0 ifTrue: [SsaRef mapState: (builder deopts at: (a at: k) + 1) with: [:v | used add: v. v]]]].
+      any := false.
+      builder blocks do: [:b | | keep |
+        keep := (b at: 3) reject: [:i | (i at: 4) notNil and: [(pure includes: (i at: 1)) and: [(used includes: (i at: 4)) not]]].
+        keep size < (b at: 3) size ifTrue: [b at: 3 put: keep. any := true. changed := true]]].
+    ^changed
+  ]
+  "états de désoptimisation nommés par une instruction seulement, renumérotés"
+  pruneDeopts [
+    | keep map |
+    keep := OrderedCollection new.
+    map := Dictionary new.
+    builder blocks do: [:b | (b at: 3) do: [:i | | a k |
+      a := i at: 2.
+      k := SsaInstr deoptOperand: (i at: 1) size: a size.
+      k > 0 ifTrue: [| d |
+        d := a at: k.
+        (map includesKey: d) ifFalse: [map at: d put: keep size. keep add: (builder deopts at: d + 1)].
+        a := a copy. a at: k put: (map at: d). i at: 2 put: a]]].
+    builder deopts: keep
+  ]
   builder [ ^builder ]
   run: anArray [
     | out |

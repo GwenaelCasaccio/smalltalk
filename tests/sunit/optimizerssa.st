@@ -7,6 +7,7 @@ Object subclass: SsaSample [
   sumTo: n [ | s | s := 0. 1 to: n do: [:i | s := s + i]. ^s ]
   factorial: n [ | r | r := 1. 1 to: n do: [:i | r := r * i]. ^r ]
   xOf: a plus: b [ ^a x + b x ]
+  five [ ^(2 + 3) < 10 ifTrue: [2 + 3] ifFalse: [nil] ]
 ]
 Object subclass: SsaPt [
   | x y |
@@ -575,6 +576,65 @@ TestCase subclass: OptimizerSsaTest [
          (self expect: (e at: 3) value) to equal: expected]
           ensure: [Optimizer mirror linkOptimized: nil for: ssa method dependencies: #()]]]
       ensure: [Lisp swapGlobal: 'stjit-emit' with: old]
+  ]
+  "five à la main : 2 + 3 < 10, branche, saut avec argument vers le retour ; tout se plie (épique
+   #467, étape 1)"
+  fiveIr [
+    | m b recv d0 c2 c3 t c ten yes no dead ret |
+    m := SsaSample >> #five.
+    b := SsaBuilder for: m.
+    recv := b receiver.
+    d0 := b deoptFrames: {{m. 0. recv. #(). #()}}.
+    c2 := b intk: 2. c3 := b intk: 3. ten := b intk: 10. dead := b intk: 99.
+    t := b iadd: c2 with: c3 deopt: d0.
+    c := b ilt: t with: ten.
+    yes := b block: #(). no := b block: #(). ret := b block: #(#int).
+    b branch: c to: yes else: no.
+    b at: yes.
+    b jump: ret with: {t}.
+    b at: ret.
+    b return: (b box: ((b paramsOf: ret) at: 1)).
+    b at: no.
+    b return: (b const: nil).
+    ^b code
+  ]
+  "épique #467, étape 1 : pliage, branche connue, bloc inatteignable et valeur morte retirés"
+  testIrFoldsConstants [
+    | ssa out |
+    ssa := self fiveIr.
+    out := SsaOptimizer new setSsa: ssa; run: #(#fold).
+    (self expect: out blocks size) to equal: 1.
+    (self expect: (out disassembly includesSubstring: 'iadd')) to beFalse.
+    (self expect: (out disassembly includesSubstring: 'branch')) to beFalse.
+    (self expect: out code size < ssa code size) to beTrue.
+    (self expect: (self run: out on: SsaSample new with: #())) to equal: 5
+  ]
+  "les IR écrites à la main gardent leurs résultats et leurs désoptimisations (garde qui échoue,
+   débordement, autre classe) après les passes"
+  testIrPassesKeepHandWrittenResults [
+    | s sum fact pt |
+    s := SsaSample new.
+    sum := SsaOptimizer optimize: self sumIr.
+    fact := SsaOptimizer optimize: self factorialIr.
+    pt := SsaOptimizer optimize: self pointIr.
+    #(0 1 10 1000) do: [:n | (self expect: (self run: sum on: s with: {n})) to equal: (s sumTo: n)].
+    (self expect: (self run: sum on: s with: {3.5})) to equal: (s sumTo: 3.5).
+    (self expect: (self run: fact on: s with: {30})) to equal: (s factorial: 30).
+    (self expect: (self run: pt on: s with: {SsaPt x: 3. SsaPt x: 4})) to equal: 7.
+    (self expect: (self run: pt on: s with: {SsaOther new. SsaPt x: 4})) to equal: 104
+  ]
+  "les versions de l'optimiseur, optimisées puis abaissées et liées : mêmes résultats"
+  testIrPassesKeepVersionResults [
+    <timeout: 120000>
+    | b p |
+    b := SsaOptBench new. p := self pt: 3 y: 4.
+    {{#loop:n:. [b loop: p n: 5]. [b loop: p n: 500]}.
+     {#bumps:n:. [b bumps: (self pt: 0 y: 0) n: 3]. [b bumps: (self pt: 0 y: 0) n: 1000]}.
+     {#doubling:n:. [b doubling: p n: 3]. [b doubling: p n: 70]}} do: [:e | | ssa out expected |
+      ssa := self irOf: (e at: 1) warm: (e at: 2).
+      expected := (e at: 3) value.
+      out := SsaOptimizer optimize: ssa.
+      (self expect: (self both: out do: (e at: 3))) to equal: expected]
   ]
   "épique #467, étape 0 : sans passe, une IR rechargée puis réécrite (SsaOptimizer) a les mêmes octets,
    les mêmes littéraux (identité) et les mêmes états"
