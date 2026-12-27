@@ -476,22 +476,24 @@ TestCase subclass: OptimizerTest [
     "aucun site profilé : rien à gagner"
     (self expect: (Optimizer versionOf: OptzBench >> #probe)) to beNil
   ]
-  "file du runtime : la méthode chaude est optimisée par le processus de l'optimiseur"
+  "file du runtime : la méthode chaude est optimisée par le processus de l'optimiseur
+   (seuil 25 et non 1 : au seuil 1, toute méthode exécutée une fois entre dans la file, et l'optimiseur,
+   en priorité 7, affame le test pendant des dizaines de secondes virtuelles, plus encore sous
+   ST_GC_VERIFY ; norms2:n: est appelée jusqu'à ce que sa version arrive, au plus 20 000 fois)"
   testRuntimeQueueTriggersTheOptimizer [
     | b p wasRunning k |
     wasRunning := Optimizer isRunning.
-    wasRunning ifFalse: [Optimizer startFromRuntime: 1].
+    wasRunning ifFalse: [Optimizer startFromRuntime: 25].
     [b := OptzBench new. p := self pt: 1 y: 1.
      self optimize: #norms:n: warm: [b norms: p n: 2].
      Optimizer mirror linkOptimized: nil for: OptzBench >> #norms:n: dependencies: #().
      "la traduction déjà vue par l'échantillonnage n'y revient pas : une méthode neuve"
      OptzBench compile: 'norms2: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + p norm1]. ^s ]'.
-     [(OptzBench >> #norms2:n:) sendProfile isNil] whileTrue: [b norms2: p n: 2].
-     30 timesRepeat: [b norms2: p n: 2].
-     "(l'optimiseur travaille dans son processus : attendre sa version, au plus 2 s, et non un délai fixe,
-       trop court sous ST_GC_VERIFY)"
      k := 0.
-     [(OptzBench >> #norms2:n:) optimizedVersion isNil and: [k < 200]] whileTrue: [(Delay forMilliseconds: 10) wait. k := k + 1].
+     [(OptzBench >> #norms2:n:) optimizedVersion isNil and: [k < 20000]] whileTrue: [
+       b norms2: p n: 2.
+       k := k + 1.
+       k \\ 100 = 0 ifTrue: [(Delay forMilliseconds: 1) wait]].
      (self expect: (OptzBench >> #norms2:n:) optimizedVersion notNil) to beTrue.
      (self expect: (Optimizer stats at: #optimized) > 0) to beTrue]
       ensure: [wasRunning ifFalse: [Optimizer stop]. OptzBench removeSelector: #norms2:n:]
