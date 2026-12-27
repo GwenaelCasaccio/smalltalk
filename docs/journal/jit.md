@@ -2504,3 +2504,12 @@ Les deux étages du JIT écrivent la LIR directement : le texte n'a plus de lect
 `stjit-dump` écrit le désassemblage de la LIR (`lir-text`). `stjit-asm-refused` garde son nom : il compte les LIR que le générateur refuse. Le contrat de l'image ne change pas, car aucune de ces globales n'est une racine.
 
 Mesure (jitcost, `--st-jit 1 --st-opt 0`) : 450 traductions, 0 refus, 58 541 092 instructions, code ajouté 142 342 (inchangé). Tests en local : stl/43 au seuil 1, suite `lir`.
+
+### Étape 6 : valeurs en registre à travers les points sûrs (#453, 2026-12-27)
+Point de départ. Depuis l'étape 3, les valeurs SSA d'une version abaissée sont dans des registres de la LIR (cases de la pile de la VM). Elles ne sont écrites dans le contexte qu'aux sorties et avant un point sûr. Une interruption n'écrit les registres que si elle est vraiment livrée (`irq` vrai). Les sorties de désoptimisation écrivent les valeurs d'après les cartes (`ssaFlush:live:`), puis l'interpréteur reprend.
+
+Défaut corrigé. Après un envoi ou une interruption livrée, une collecte qui avait déplacé des objets (`gc-moves` changé) faisait quitter la traduction : `ret 1`, puis reprise par l'interpréteur jusqu'à la prochaine entrée. Désormais `ssaReload:live:` relit sur place le contexte, les littéraux, le receveur et `gc-moves`, ainsi que chaque valeur vivante depuis sa case, rangée avant le point sûr. La traduction continue. Tant que rien n'a bougé, rien n'est relu, ni les entiers, ni les pointeurs. Seul un contexte changé (autre processus) rend encore la main.
+
+Test : `optimizerssa` `testIrTranslationSurvivesMovingCollections`. Dans une version liée en voie 3, la boucle alloue ; les collectes déplacent le tableau tenu en registre ; le résultat reste celui de l'interpréteur. Vérifié aussi en local, par un script `st` au seuil 1 de l'optimiseur, sous `ST_GC_YOUNG=65536`, `ST_GC_VERIFY=1` et `ST_GC_STEP=200`. Les variantes complètes sont confiées à la CI.
+
+Pas fait : des entiers *détagués* en registre. Toutes les valeurs restent des oops (SmallInteger tagué). Détaguer demanderait de retaguer à chaque sortie d'après le type de chaque valeur, et les opérations rapides gardent déjà leurs opérandes tagués (`addo` sur `b - 1`).

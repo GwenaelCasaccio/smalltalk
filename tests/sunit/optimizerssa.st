@@ -58,6 +58,7 @@ Object subclass: SsaOptBench [
   | hook |
   hook: aBlock [ hook := aBlock ]
   loop: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + (p dot: p) + p x]. ^s ]
+  moving: p n: n [ | s q | s := 0. q := Array with: p with: 5. 1 to: n do: [:i | Array new: 2000. s := s + (q at: 1) x + (q at: 2)]. ^s ]
   entryGuarded: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + (p dot: p) + p x]. ^s ]
   poly: c [ | s | s := 0. 1 to: c size do: [:i | s := s + (c at: i) x]. ^s ]
   norms: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + p norm1]. ^s ]
@@ -573,6 +574,25 @@ TestCase subclass: OptimizerSsaTest [
         [(self expect: (j isInteger and: [j < -1])) to beTrue.
          (self expect: (e at: 3) value) to equal: expected]
           ensure: [Optimizer mirror linkOptimized: nil for: ssa method dependencies: #()]]]
+      ensure: [Lisp swapGlobal: 'stjit-emit' with: old]
+  ]
+  "épique #455, étape 6 : une collecte qui déplace les objets pendant un envoi (allocation de la
+   boucle) ne fait plus sortir la traduction ; contexte, receveur et valeurs vivantes sont relus de
+   leurs cases, même résultat que l'interpréteur"
+  testIrTranslationSurvivesMovingCollections [
+    <timeout: 120000>
+    | b p old ssa expected low moves |
+    b := SsaOptBench new. p := self pt: 3 y: 4.
+    old := Lisp swapGlobal: 'stjit-emit' with: 3.
+    [ssa := self irOf: #moving:n: warm: [b moving: p n: 5].
+     expected := 3000 * 8.
+     low := ssa lowered.
+     Optimizer mirror linkOptimized: low for: ssa method dependencies: #().
+     [moves := (Lisp globalNamed: 'gc-moves') value.
+      (self expect: ((low instVarAt: 12) isInteger and: [(low instVarAt: 12) < -1])) to beTrue.
+      (self expect: (b moving: p n: 3000)) to equal: expected.
+      (self expect: (Lisp globalNamed: 'gc-moves') value > moves) to beTrue]
+       ensure: [Optimizer mirror linkOptimized: nil for: ssa method dependencies: #()]]
       ensure: [Lisp swapGlobal: 'stjit-emit' with: old]
   ]
   "étape 5 : une version abaissée gardée pour l'image (rememberForImage) est liée telle quelle au

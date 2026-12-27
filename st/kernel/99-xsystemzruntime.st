@@ -11517,6 +11517,25 @@ Object subclass: SysRuntime [
     ^0
   ]
   "rend la main à la version au début du code de l''instruction o"
+  "(épique #455, étape 6) après un point sûr où une collecte a déplacé des objets : contexte,
+   littéraux, receveur relus, et chaque valeur vivante relue de sa case (rangée avant le point sûr) ;
+   la traduction continue au lieu de rendre la main à l''interpréteur"
+  SysRtJit class >> ssaReload: sm live: live [
+    <arg: #sm type: ''Oop''>
+    <arg: #live type: ''Oop''>
+    | k v r |
+    self le: 1 d: RC a: (self lg: (Lisp addressOf: ''ip-ctx'')).
+    self le: 1 d: RL a: (self lg: (Lisp addressOf: ''ip-lits'')).
+    self lload: (self lr: RC) off: 56 d: RS.
+    self le: 1 d: RG a: (self lg: (Lisp addressOf: ''gc-moves'')).
+    k := 0.
+    [k < (self oopSize: live)] whileTrue: [
+      v := self ssaInt: live k: k.
+      r := self ssaInt: (self ssaPl: sm k: 1) k: v.
+      r >= 0 ifTrue: [self lload: (self lr: RC) off: (self ssaOff: r) d: (self vreg: v)].
+      k := k + 1].
+    ^0
+  ]
   SysRtJit class >> ssaExit: sm o: o [
     <arg: #sm type: ''Oop''>
     | top a |
@@ -11598,7 +11617,7 @@ Object subclass: SysRuntime [
       self ssaStore: sm off: fr + k v: (self ssaU16: sm p: (p + 4) + (2 * k)).
       k := k + 1].
     "(stjit-send! fait gc-check! avant de relever gc-moves : il rend 0 même quand une collecte a déplacé
-      le contexte, le receveur ou les littéraux ; l''envoi est fait, la reprise relit les cases. Un envoi
+      le contexte, le receveur ou les littéraux ; l''envoi est fait, ssaReload: relit les cases. Un envoi
       à super n''a pas de cache en ligne ; au plus 256 sites comme la traduction des bytecodes (sjSite:) :
       la zone de la traduction dans stjit-arena tient 256 caches de 32 octets. Arguments : sélecteur,
       nombre d''arguments, super, pc, sp, cache, entrée ; les immédiats en temporaires, le cache calculé
@@ -11625,6 +11644,8 @@ Object subclass: SysRuntime [
     lc := self llab.
     self le: 10 d: -1 a: (self lr: t) b: (self ll: lr1).
     self le: 11 d: -1 a: (self lbin: 28 a: (self lg: (Lisp addressOf: ''gc-moves'')) b: (self lr: RG) d: -1) b: (self ll: lc).
+    self ssaReload: sm live: (self oopAt: (self ssaPl: sm k: 8) i: o).
+    self ljump: lc.
     self lplace: lr1.
     self le: 8 d: -1 a: (self li: 1).
     self lplace: lc.
@@ -11718,6 +11739,8 @@ Object subclass: SysRuntime [
       self le: 14 d: -1.
       self le: 10 d: -1 a: (self lbin: 28 a: (self lg: (Lisp addressOf: ''ip-ctx'')) b: (self lr: RC) d: -1) b: (self ll: lr1).
       self le: 11 d: -1 a: (self lbin: 28 a: (self lg: (Lisp addressOf: ''gc-moves'')) b: (self lr: RG) d: -1) b: (self ll: end).
+      self ssaReload: sm live: (self oopAt: (self ssaPl: sm k: 8) i: o).
+      self ljump: end.
       self lplace: lr1.
       self le: 8 d: -1 a: (self li: 1).
       self lplace: end.
