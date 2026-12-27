@@ -1906,6 +1906,9 @@ Object subclass: SsaBuilder [
   ]
   paramsOf: b [ ^(blocks at: b + 1) at: 1 ]
   layout: aMethod [ layout := aMethod ]
+  "disposition propre (nil : celle de la méthode) et méthode traduite"
+  layout [ ^layout ]
+  method [ ^method ]
   at: b [ current := b ]
   lit: x [
     | k |
@@ -2112,7 +2115,7 @@ Object subclass: SsaBuilder [
 Object subclass: SsaOptimizer [
   | builder deps |
   "sélecteurs des passes, dans l'ordre (étapes suivantes de l'épique)"
-  SsaOptimizer class >> passes [ ^#(#fold #promoteInts #fold #numberValues #fold) ]
+  SsaOptimizer class >> passes [ ^#(#fold #promoteInts #fold #hoistInvariants #numberValues #fold) ]
   SsaOptimizer class >> optimize: aSsaMethod [ ^self optimize: aSsaMethod passes: self passes ]
   SsaOptimizer class >> optimize: aSsaMethod passes: anArray [
     | out |
@@ -2288,6 +2291,81 @@ Object subclass: SsaOptimizer [
     out add: (Array with: 8 with: (Array with: v with: d) with: false with: nil).
     out add: (Array with: 9 with: (Array with: v) with: true with: n).
     ^n
+  ]
+  "--- #462 : sortie des invariants"
+  "gardes d'entier sur une valeur du bloc d'entrée (argument, receveur, valeur calculée à l'entrée)
+   posées une fois à la fin du bloc d'entrée, avec l'état d'entrée (la méthode reprise au pc 0 : le
+   bloc d'entrée n'a pas d'effet) ; puis les opérations pures sans désoptimisation dont tous les
+   opérandes sont définis à l'entrée y sont déplacées (point fixe). Une garde conditionnelle devient
+   inconditionnelle : la version peut se désoptimiser plus tôt, jamais calculer autre chose"
+  SsaOptimizer class >> hoistableOps [ ^#(1 2 3 4 9 10 16 17 18 20 22) ]
+  hoistInvariants [
+    | b0 entry inB0 guards moved any |
+    builder blocks size < 2 ifTrue: [^false].
+    b0 := builder blocks at: 1.
+    (((b0 at: 3) copyFrom: 1 to: (b0 at: 3) size - 1) allSatisfy: [:i | (self class hoistableOps includes: (i at: 1)) or: [#(6 7 8) includes: (i at: 1)]])
+      ifFalse: [^false].
+    inB0 := Set withAll: (b0 at: 1).
+    (b0 at: 3) do: [:i | (i at: 4) notNil ifTrue: [inB0 add: (i at: 4)]].
+    guards := OrderedCollection new.
+    (builder blocks copyFrom: 2 to: builder blocks size) do: [:b |
+      (b at: 3) do: [:i | ((i at: 1) = 8 and: [(inB0 includes: ((i at: 2) at: 1)) and: [(guards includes: ((i at: 2) at: 1)) not]])
+        ifTrue: [guards add: ((i at: 2) at: 1)]]].
+    guards isEmpty ifTrue: [^false].
+    entry := self entryDeopt.
+    entry isNil ifTrue: [^false].
+    any := false.
+    (builder blocks copyFrom: 2 to: builder blocks size) do: [:b | | keep |
+      keep := (b at: 3) reject: [:i | (i at: 1) = 8 and: [guards includes: ((i at: 2) at: 1)]].
+      keep size < (b at: 3) size ifTrue: [any := true. b at: 3 put: keep asOrderedCollection]].
+    "(les gardes de l'entrée sur ces valeurs, déjà là, sont gardées ; une de plus par valeur sinon)"
+    guards := guards reject: [:v | (b0 at: 3) anySatisfy: [:i | (i at: 1) = 8 and: [((i at: 2) at: 1) = v]]].
+    moved := OrderedCollection new.
+    guards do: [:v | moved add: (Array with: 8 with: (Array with: v with: entry) with: false with: nil)].
+    [| more |
+      more := false.
+      (builder blocks copyFrom: 2 to: builder blocks size) do: [:b | | keep |
+        keep := OrderedCollection new.
+        (b at: 3) do: [:i |
+          ((self class hoistableOps includes: (i at: 1)) and: [(i at: 4) notNil and: [self operandsOf: i allIn: inB0]])
+            ifTrue: [moved add: i. inB0 add: (i at: 4). more := true. any := true]
+            ifFalse: [keep add: i]].
+        b at: 3 put: keep].
+      more] whileTrue.
+    moved isEmpty ifFalse: [
+      b0 at: 3 put: (((b0 at: 3) copyFrom: 1 to: (b0 at: 3) size - 1) , moved , (Array with: (b0 at: 3) last)) asOrderedCollection].
+    ^any
+  ]
+  "opérandes (valeurs) d'une opération déplaçable : const et intk n'en ont pas (littéral)"
+  operandsOf: i allIn: aSet [
+    ((i at: 1) = 1 or: [(i at: 1) = 4]) ifTrue: [^true].
+    ((i at: 1) = 2) ifTrue: [^true].
+    ((i at: 1) = 3) ifTrue: [^false].
+    ^(i at: 2) allSatisfy: [:v | aSet includes: v]
+  ]
+  "état d'entrée : un seul cadre, la méthode elle-même au pc 0 ; construit (arguments, nil) s'il manque ;
+   nil sans cadre de référence (la méthode d'origine : celle du cadre extérieur des états)"
+  entryDeopt [
+    | m ref args nilv k b0 |
+    builder deopts isEmpty ifTrue: [^nil].
+    m := (builder deopts first at: 1) at: 1.
+    k := 0.
+    builder deopts doWithIndex: [:d :j |
+      (k = 0 and: [d size = 1 and: [((d at: 1) at: 1) == m and: [((d at: 1) at: 2) = 0 and: [((d at: 1) at: 5) isEmpty]]]])
+        ifTrue: [k := j]].
+    k > 0 ifTrue: [^k - 1].
+    ref := builder deopts detect: [:d | ((d at: 1) at: 1) == m] ifNone: [^nil].
+    ref := ref at: 1.
+    b0 := builder blocks at: 1.
+    args := Array new: m numArgs.
+    (b0 at: 3) do: [:i | (i at: 1) = 3 ifTrue: [args at: ((i at: 2) at: 1) put: (i at: 4)]].
+    (args includes: nil) ifTrue: [^nil].
+    (b0 at: 3) do: [:i | ((i at: 1) = 2 and: [(ref at: 3) ~= (i at: 4)]) ifTrue: [^nil]].
+    nilv := builder newValue.
+    b0 at: 3 put: ((Array with: (Array with: 1 with: (Array with: (builder lit: nil)) with: true with: nilv)) , (b0 at: 3)) asOrderedCollection.
+    ^builder deoptFrames: {{m. 0. ref at: 3.
+      (1 to: (ref at: 4) size) asArray collect: [:j | j <= args size ifTrue: [args at: j] ifFalse: [nilv]].
+      #()}}
   ]
   "--- étape 2 (#460) : valeurs communes"
   "opérations pures (et gardes dont la réponse ne change plus : guardint, tobool) numérotées sur

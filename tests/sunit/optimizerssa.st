@@ -710,6 +710,24 @@ TestCase subclass: OptimizerSsaTest [
     (self expect: r1 asArray) to equal: (#(10 61 62 63 64 70) collect: [:n | 1 bitShift: n]).
     (self expect: r2 asArray) to equal: r1 asArray
   ]
+  "sortie des invariants (#462) : la garde d'entier de n, testée à chaque tour, posée une fois à
+   l'entrée avec l'état d'entrée ; un n qui n'est pas un entier désoptimise dès l'entrée, même résultat"
+  testIrHoistsEntryGuards [
+    <timeout: 120000>
+    | b p ssa out expected r1 r2 |
+    b := SsaOptBench new. p := self pt: 3 y: 4.
+    ssa := self irOf: #doubling:n: warm: [b doubling: p n: 3].
+    expected := {b doubling: p n: 40. b doubling: p n: 70. b doubling: p n: 5.0}.
+    out := SsaOptimizer optimize: ssa.
+    (self expect: ((out blocks copyFrom: 2 to: out blocks size) allSatisfy: [:k | (k instrs anySatisfy: [:i | i op = 8]) not])) to beTrue.
+    (self expect: (out blocks first instrs anySatisfy: [:i | i op = 8])) to beTrue.
+    out linkLowered.
+    r1 := [{b doubling: p n: 40. b doubling: p n: 70. b doubling: p n: 5.0}] ensure: [out unlink].
+    out link.
+    r2 := [{b doubling: p n: 40. b doubling: p n: 70. b doubling: p n: 5.0}] ensure: [out unlink].
+    (self expect: r1) to equal: expected.
+    (self expect: r2) to equal: expected
+  ]
   "a x + a x : la garde et la lecture du champ en double (épique #467, étape 2)"
   twiceIr [
     | m b recv a d0 f1 f2 |
