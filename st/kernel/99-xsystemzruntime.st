@@ -10182,7 +10182,8 @@ Object subclass: SysRuntime [
     self lplace: go.
     ^self ljump: (self slLab: t)
   ]
-  "fenêtre d''interruption au début d''un bloc hors des boucles (pile en mémoire) : ip-pc et ip-sp
+  "fenêtre d''interruption au début d''un bloc hors des boucles (pile en mémoire, aucune valeur gardée en
+   registre) : ip-pc et ip-sp
    rangés seulement si une interruption attend ; l''échantillonneur du profileur voit ainsi le corps
    d''une méthode sans boucle, pas seulement les envois"
   SysRtJit class >> slWindow: pc d: d [
@@ -10836,7 +10837,9 @@ Object subclass: SysRuntime [
       e := Memory at: (Lisp at: ''stjit-be'') + (i * 8).
       self slPlace: s.
       self sjResetStack: (self sjDepthAt: s).
-      (i > 0 and: [(Memory u8At: inLoop + s) = 0]) ifTrue: [self slWindow: s d: (self sjDepthAt: s)].
+      "(pas de fenêtre à une reprise qui garde des valeurs en registre : une interruption qui change de
+       processus ou collecte les perdrait)"
+      (i > 0 and: [(Memory u8At: inLoop + s) = 0 and: [(Memory at: KeepAt + (8 * s)) = 0]]) ifTrue: [self slWindow: s d: (self sjDepthAt: s)].
       ended := 0.
       last := s.
       pc := s.

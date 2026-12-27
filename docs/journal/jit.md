@@ -2554,3 +2554,8 @@ Mesures, en instructions de la VM (premier passage du minibench après chauffe, 
 | points 300k | 1 643 M | 1 595 M | 1 595 M |
 
 jitcost : 64,4 millions d'instructions de traduction (58,5 avant), 158 237 instructions ajoutées (142 342). C'est le coût des bouts d'entrée et des fenêtres.
+
+**Correctif (2026-12-27) : fenêtre d'interruption à une reprise.**
+- **Symptôme** : `tui::workspace_defines_a_class_and_a_method` échouait. Le premier do-it du Workspace ne démarrait pas, le bureau devenait inactif, et l'attente sautait jusqu'à la touche programmée à `u64::MAX / 2` (débordement de la VM).
+- **Cause** : la fenêtre d'interruption ouverte en début de bloc hors des boucles supposait la pile en mémoire. Or un début de bloc est aussi la reprise qui suit un envoi, où des valeurs restent gardées en registre (`KeepAt`). Une interruption qui changeait de processus ou collectait les perdait.
+- **Correctif** : pas de fenêtre à une reprise qui garde des valeurs en registre. `95-profile-viewer` passe toujours, avec et sans `ST_JIT_EMIT=3 ST_JIT_THRESHOLD=1`.
