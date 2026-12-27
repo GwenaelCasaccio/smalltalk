@@ -2472,3 +2472,24 @@ versions.
   en voie 3 (33 tests, toutes les LIR vérifiées).
 - Programmes `stl/85`, `stl/43`, `stl/1`, `stl/3` sous `ST_OPT_THRESHOLD=1 ST_JIT_THRESHOLD=1` ;
   fuzz `ir` 60 s, sans constat.
+
+### Étape 4 : l'étage 2 écrit la LIR (#451, 2026-12-27)
+L'étage 2 (bytecodes → code de la VM) ne produit plus de texte Lisp : `SysRtJit slEmit:len:` appelle directement le constructeur de `SysRtLir`. L'analyse ne change pas : profondeurs, blocs, points de reprise, sites des caches en ligne, et cache de la pile par genres (`sk-*`). Ce qui change :
+- **une étiquette par bloc et par point de reprise**. Un saut avant devient un `jump`, un saut conditionnel un `brt`/`brf` direct. Seul un saut arrière range `ip-sp` et ouvre la fenêtre d'interruption (`irq`, `sti`/`cli`, contexte changé → `ret 1`). La boucle de répartition sur `pc` de l'ancien texte disparaît, avec les régions structurées (`sjSseq`, `sjSloop`, `sjSfuse`…) qui servaient à l'éviter ;
+- **entrée** : `ip-pc` est comparé aux étiquettes ; un autre pc donne `ret 0`, et l'interpréteur fait l'instruction ;
+- **temporaires en registres** : dans une méthode à boucle sans bloc ni `thisContext`, avec au plus 64 temporaires, un temporaire est gardé dans un registre local quand il est lu plus de 4/3 fois le nombre d'envois ordinaires. Chaque écriture va aussi en mémoire, et le registre est relu après chaque envoi. Cela remplace `stjit-tlocal` ;
+- **générateur** : un `jump` vers l'étiquette qui le suit n'émet rien ; `add x, 0` est plié ; un chargement à décalage nul n'additionne pas.
+
+Les 52 émetteurs de texte `sj*` sont retirés. Le texte reste lisible par `stjit-dump`, qui écrit maintenant le désassemblage de la LIR. La voie 3 (`stjit-emit` = 3, job jit) vérifie chaque LIR : en cas de refus, elle l'écrit et s'arrête (trap 9).
+
+Mesures (`bench/realtime/jitcost.st`, `--st-jit 1 --st-opt 0`) :
+
+| | étape 3 | étape 4 |
+|---|---|---|
+| traductions / refus | 450 / 0 | 450 / 0 |
+| instructions du lancement | 179 575 925 | 58 581 775 (−67 %) |
+| code ajouté (instructions) | 224 246 | 142 342 (−37 %) |
+
+L'essentiel du gain vient de la traduction elle-même : il n'y a plus de texte à écrire, découper, lire, plier et assembler. En voie 3 (avec vérification), le lancement coûte 141 400 399 instructions.
+
+Tests en local : stl/1 à 7 au seuil 1 du JIT, stl/43, jitcost en voies 1 et 3. Le reste est confié à la CI.
