@@ -16,13 +16,39 @@ Object subclass: SysRuntime [
   "noms des modules migrés, dans l'ordre de leur activation"
   "objet de l'amorçage : tous les modules compilés, symboliques (SysCompiler>>writeObjectOf:named:on:) ;
    le même texte, octet pour octet, que le runtime qui le produit ait été construit avec ou sans lui"
-  SysRuntime class >> objectText [
-    | w |
+  SysRuntime class >> objectText [ ^self objectTextJobs: 1 ]
+  "le même texte, les modules répartis dans n VM enfants (st/boot/regen.sh, #442) : chaque module
+   est compilé à part (son propre SysCompiler, la base analysée par lui), les sections sont remises
+   dans l'ordre des modules ; partage et copies du système de KernelObject"
+  SysRuntime class >> objectTextJobs: n [
+    | w sections |
+    sections := Dictionary new.
+    n <= 1
+      ifTrue: [self moduleNames do: [:m | sections at: m put: (self moduleObjectOf: m)]]
+      ifFalse: [
+        (KernelObject evaluate: 'SysRuntime moduleObjectsOf: '
+            parts: (KernelObject names: self moduleNames parts: n weights: [:m | (self sourceOf: m) size])) do: [:part |
+          1 to: part size by: 2 do: [:i | sections at: (part at: i) asSymbol put: (part at: i + 1)]]].
     w := WriteStream on: String new.
     w nextPutAll: 'sysobj 2'; nl.
     w nextPutAll: self globalsSource.
-    self moduleNames do: [:m | SysCompiler new writeObjectOf: (self sourceOf: m) named: m on: w].
+    self moduleNames do: [:m | w nextPutAll: (sections at: m)].
     ^w contents
+  ]
+  "section d'un module dans l'objet de l'amorçage"
+  SysRuntime class >> moduleObjectOf: aModuleName [
+    | w |
+    w := WriteStream on: String new.
+    SysCompiler new writeObjectOf: (self sourceOf: aModuleName) named: aModuleName on: w.
+    ^w contents
+  ]
+  "sections des modules nommés (nom, texte, nom, texte…, que Wire copie), pour une part faite dans une
+   VM enfant"
+  SysRuntime class >> moduleObjectsOf: names [
+    | r |
+    r := OrderedCollection new.
+    names do: [:m | r add: m asString; add: (self moduleObjectOf: m)].
+    ^r asArray
   ]
   "le runtime a été construit avec l'objet de l'amorçage (toujours depuis l'étape 10h-7)"
   SysRuntime class >> isBooted [ ^LispEnvironment runtime fileNames anySatisfy: [:n | n startsWith: 'boot/'] ]
@@ -17600,4 +17626,5 @@ init init@59-step
 init init@88-image
 ' ]
 ]
-"requires: Array Dictionary LispEnvironment Object SortedCollection String SysCompileError SysCompiler WriteStream"
+"requires: Array Dictionary KernelObject LispEnvironment Object OrderedCollection SortedCollection String SysCompileError SysCompiler
+  WriteStream"

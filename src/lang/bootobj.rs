@@ -59,13 +59,42 @@ impl BootObject {
 /// toujours sur les objets en place.
 pub fn kernel_object() -> std::sync::Arc<[u8]> {
     static OBJECT: OnceLock<std::sync::Arc<[u8]>> = OnceLock::new();
-    OBJECT.get_or_init(|| std::sync::Arc::from(KERNEL_OBJECT)).clone()
+    OBJECT
+        .get_or_init(|| boot_file("kernel.stobj").map_or_else(|| std::sync::Arc::from(KERNEL_OBJECT), std::sync::Arc::from))
+        .clone()
+}
+
+/// Répertoire des objets de l'amorçage lus sur disque à la place des objets embarqués
+/// (`ST_BOOT_DIR`, `kernel.stobj` et `runtime.sysobj`) : `st/boot/regen.sh` refait les deux objets
+/// sans reconstruire le programme entre ses étapes. `None` : les objets embarqués.
+pub fn boot_dir() -> Option<std::path::PathBuf> {
+    #[cfg(feature = "native")]
+    {
+        std::env::var_os("ST_BOOT_DIR")
+            .filter(|d| !d.is_empty())
+            .map(std::path::PathBuf::from)
+    }
+    #[cfg(not(feature = "native"))]
+    {
+        None
+    }
+}
+
+/// Un objet de `boot_dir()`, s'il est donné (absent ou illisible : arrêt, plutôt qu'un démarrage
+/// silencieux sur l'objet embarqué).
+fn boot_file(name: &str) -> Option<Vec<u8>> {
+    let path = boot_dir()?.join(name);
+    Some(std::fs::read(&path).unwrap_or_else(|e| panic!("ST_BOOT_DIR : {} : {e}", path.display())))
 }
 
 /// L'objet de l'amorçage du runtime, lu une fois.
 pub fn runtime_object() -> &'static BootObject {
     static OBJECT: OnceLock<BootObject> = OnceLock::new();
-    OBJECT.get_or_init(|| BootObject::parse(RUNTIME_OBJECT).unwrap_or_else(|e| panic!("st/boot/runtime.sysobj : {e}")))
+    OBJECT.get_or_init(|| {
+        let read =
+            boot_file("runtime.sysobj").map(|b| String::from_utf8(b).unwrap_or_else(|e| panic!("ST_BOOT_DIR : runtime.sysobj : {e}")));
+        BootObject::parse(read.as_deref().unwrap_or(RUNTIME_OBJECT)).unwrap_or_else(|e| panic!("st/boot/runtime.sysobj : {e}"))
+    })
 }
 
 /// Une instruction symbolique de l'objet.
