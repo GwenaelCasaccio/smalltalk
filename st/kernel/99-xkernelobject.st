@@ -57,11 +57,14 @@ Object subclass: KernelObject [
   ]
   "noms en n parts de taille de source voisine (le plus gros d'abord dans la part la moins chargée) ;
    parts vides omises"
-  KernelObject class >> names: names parts: n [
+  KernelObject class >> names: names parts: n [ ^self names: names parts: n weights: [:f | ((World kernelSource: f) ifNil: ['']) size] ]
+  "la même chose, poids de chaque nom donné par aBlock (SysRuntime class>>objectTextJobs: : taille du
+   source de chaque module)"
+  KernelObject class >> names: names parts: n weights: aBlock [
     | loads parts sized |
     loads := Array new: n withAll: 0.
     parts := (1 to: n) collect: [:i | OrderedCollection new].
-    sized := (names asArray collect: [:f | ((World kernelSource: f) ifNil: ['']) size -> f])
+    sized := (names asArray collect: [:f | (aBlock value: f) -> f])
       sort: [:a :b | a key > b key or: [a key = b key and: [a value <= b value]]]; yourself.
     sized do: [:a | | best |
       best := 1.
@@ -79,14 +82,17 @@ Object subclass: KernelObject [
     ^s contents
   ]
   "chaque part dans sa copie du système ; valeurs dans l'ordre des parts"
-  KernelObject class >> evaluateParts: parts [
+  KernelObject class >> evaluateParts: parts [ ^self evaluate: 'KernelObject sectionsOf: ' parts: parts ]
+  "la même chose pour une autre expression : aPrefix suivi du littéral des noms de la part
+   (SysRuntime class>>objectTextJobs:)"
+  KernelObject class >> evaluate: aPrefix parts: parts [
     | worlds results sem |
     "toutes les copies d'abord, depuis ce processus : une copie reprend là où elle est faite"
     worlds := parts collect: [:p | VmWorld new].
     results := Array new: parts size.
     sem := Semaphore new.
     [(1 to: parts size) do: [:i |
-       [results at: i put: ([(worlds at: i) evaluate: 'KernelObject sectionsOf: ' , (self literalOf: (parts at: i))] on: Error do: [:e | e]).
+       [results at: i put: ([(worlds at: i) evaluate: aPrefix , (self literalOf: (parts at: i))] on: Error do: [:e | e]).
         sem signal] fork].
      parts size timesRepeat: [sem wait]]
       ensure: [worlds do: [:w | w kill]].

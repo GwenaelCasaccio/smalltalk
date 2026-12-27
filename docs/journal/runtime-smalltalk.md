@@ -1634,3 +1634,28 @@ Sans JIT, l'écart du démarrage sans image n'est que de 5 %, et le travail gros
 - Fuzz : campagnes courtes (90 s) sur `dbcodec`, `wire`, `image` et `imageheap`, les formats non fiables lus par les modules migrés (codec, Wire, images) : aucun constat.
 
 **Acceptés** : compile et la part d'edge qui en vient (retrait du compilateur Lisp), les +2 à +4 % de l'inlining plus court (essai fait, gain trop petit pour le code ajouté), le démarrage sans image (rare : l'image sert d'ordinaire). **Suite** : l'écart du démarrage sous JIT (code natif des fonctions du runtime compilées depuis le Smalltalk système) est suivi par #406.
+
+## Régénération des objets plus rapide (#442)
+
+`st/boot/regen.sh` passait pour prendre 10 à 25 minutes. Les mesures donnent autre chose (machine de développement, `target` déjà construit) :
+
+| cas | avant | après |
+|---|---:|---:|
+| rien de changé | 2 min 17 | 1 min 19 |
+| un fichier du noyau changé (commentaire de `85-optimizer.st`) | ≈ 2 min 30 | 1 min 24 |
+| un module du runtime changé (`99-xsystemzruntime.st`) | 4 min 59 | 1 min 52 |
+
+Où allait le temps (avant) :
+- construction de `st` : 7 à 25 s chacune, jusqu'à trois par régénération (le noyau change, puis chaque objet changé) ;
+- objet du noyau : 30 à 36 s (4 VM enfants). Quand un gros fichier a changé, le chargeur le recompile au démarrage : 100 s pour `99-xsystemzruntime.st` ;
+- objet du runtime : 88 à 157 s, d'un seul tenant. C'était la phase la plus longue.
+
+Les durées de #440 venaient de cas particuliers : chemin de transition, optimiseur en défaut pendant la construction de l'objet du runtime. Le cas courant n'a jamais pris 10 minutes.
+
+Changements :
+- **Objet du runtime réparti** : `SysRuntime objectTextJobs: n` compile les modules dans n VM enfants, avec le partage et les copies du système de `KernelObject` (`names:parts:weights:`, `evaluate:parts:`). Chaque module est compilé par son propre `SysCompiler`, qui analyse lui-même la base, donc les sections ne dépendent pas de l'ordre. `objectText` (une VM, utilisé par le point fixe `boot_object_is_a_fixed_point`) donne le même texte, octet pour octet : vérifié par une régénération à 4 VM qui a trouvé l'objet fait par `objectText` « inchangé ». 98 s → 43 s.
+- **Objets lus sur disque** : `ST_BOOT_DIR=dossier` fait démarrer `st` sur `dossier/kernel.stobj` et `dossier/runtime.sysobj` au lieu des objets embarqués (`lang::bootobj::boot_dir`, feature `native`). L'empreinte de l'image et des caches est celle du programme et ne dit rien de ces objets, donc ils sont coupés. `regen.sh` fait toutes ses étapes sur les objets du dossier temporaire (en place, nouveau noyau avec l'ancien runtime, transition). Il construit `st` avant (sources du noyau embarquées) et une fois à la fin, si un objet a changé.
+
+Pistes laissées : recompiler au démarrage un gros fichier changé coûte encore 30 à 60 s. L'objet du noyau pourrait aussi reprendre telles quelles les sections des fichiers inchangés, mais la compilation d'un fichier dépend des formes des classes définies ailleurs (indices des variables d'un `extend`) et des liaisons des variables de classe. Le gain (≈ 30 s) ne vaut pas ce risque.
+
+**Validation** : deux régénérations de suite laissent les deux objets inchangés (point fixe). Les points fixes de la CI (`kernel_object_is_a_fixed_point`, `boot_object_is_a_fixed_point`) restent le garde-fou.

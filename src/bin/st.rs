@@ -135,7 +135,9 @@ peuvent écrire n'est jamais lu ; les deux sont écrits en 0600). ST_IMAGE_VERBO
 (glyphes, icônes, décorations) ; ST_NO_WARMUP=1 : une image sans eux, à part (bancs : leurs
 méthodes ne sont pas déjà traduites par le JIT).
 
-Le runtime et le noyau sont embarqués dans le programme (il fonctionne hors du dépôt). Après le
+Le runtime et le noyau sont embarqués dans le programme (il fonctionne hors du dépôt) ; leurs objets
+compilés viennent de ST_BOOT_DIR (kernel.stobj, runtime.sysobj) s'il est donné, sans image ni cache
+(st/boot/regen.sh). Après le
 noyau, les globales StExecutable (chemin de ce programme) et KernelDirectory (répertoire du noyau
 chargé : --kernel, sinon st/kernel des sources s'il existe, sinon nil) sont définies ; puis les extensions ($HOME/.st/extensions/*.st, triées : code de
 confiance, chargé aussi dans le modèle des conteneurs du bac à sable des plans) et la globale
@@ -554,6 +556,11 @@ fn run() -> Result<ExitCode, String> {
             }
             f => files.push(f.to_string()),
         }
+    }
+    // objets de l'amorçage lus sur disque (ST_BOOT_DIR, st/boot/regen.sh) : ni image ni cache, dont
+    // l'empreinte (le programme) ne dit rien de ces objets
+    if vm::lang::bootobj::boot_dir().is_some() {
+        image = false;
     }
     if warm_all {
         return warm(&warm_extra);
