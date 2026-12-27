@@ -806,17 +806,25 @@ StBytecodes subclass: Optimizer [
   ]
   "classes vues par le site de m à pc (profil de sa traduction : 1 à MaxSiteClasses, pas mégamorphe),
    ou nil ; profil lu une fois par méthode et par optimisation"
-  profiledClassesOf: m at: pc [
-    | t |
+  profiledClassesOf: m at: pc [ ^(self profileTableOf: m) at: pc ifAbsent: [nil] ]
+  "table du profil de m : pc de l'envoi -> classes (1 à MaxSiteClasses, pas mégamorphe) ; sous #quiet,
+   les pc des sites sans aucune classe (un SEND_ARITH qui n'a jamais pris son chemin lent : deux
+   SmallInteger, sans débordement)"
+  profileTableOf: m [
     profileCache isNil ifTrue: [profileCache := IdentityDictionary new].
-    t := profileCache at: m ifAbsent: [ | d prof |
+    ^profileCache at: m ifAbsent: [ | d prof quiet |
       d := Dictionary new.
+      quiet := Set new.
       prof := self profileOf: m.
       prof isNil ifFalse: [prof do: [:site |
-        ((site at: 3) not and: [(site at: 2) size between: 1 and: MaxSiteClasses]) ifTrue: [d at: (site at: 1) - 3 put: (site at: 2)]]].
-      profileCache at: m put: d].
-    ^t at: pc ifAbsent: [nil]
+        ((site at: 3) not and: [(site at: 2) size between: 1 and: MaxSiteClasses]) ifTrue: [d at: (site at: 1) - 3 put: (site at: 2)].
+        ((site at: 3) not and: [(site at: 2) isEmpty]) ifTrue: [quiet add: (site at: 1) - 3]]].
+      d at: #quiet put: quiet.
+      profileCache at: m put: d]
   ]
+  "SEND_ARITH de m à pc dont le profil n'a vu que le chemin rapide : entiers attendus (INT_ARITH ; un
+   site jamais atteint en fait partie, son repli désoptimise s'il l'est un jour)"
+  isQuietArith: m at: pc [ ^((self profileTableOf: m) at: #quiet) includes: pc ]
   "aMethod peut-elle être optimisée ?"
   acceptsMethod: m [ ^(self methodRefusalOf: m) isNil ]
   "raison du refus d'une méthode (nil : acceptée)"
@@ -1211,7 +1219,9 @@ StBytecodes subclass: Optimizer [
     ((op = Send or: [op = SendSpecial]) and: [self emitStatic: i in: s depth: d]) ifTrue: [^self].
     (self passMarkOf: i in: s depth: d) ifTrue: [^self].
     (self isJump: op) ifTrue: [^self emitJumpInstruction: i in: s depth: d].
-    (op = SendArith and: [y <= 7 and: [(marks at: d - 1) == #int and: [(marks at: d) == #int]]]) ifTrue: [
+    "(entiers attendus par les marques : + - et comparaisons ; par le profil, aussi *)"
+    (op = SendArith and: [(y <= 7 and: [(marks at: d - 1) == #int and: [(marks at: d) == #int]])
+        or: [y <= 8 and: [self isQuietArith: s method at: pc]]]) ifTrue: [
       ^self emitIntArith: i in: s depth: d].
     s isRoot
       ifTrue: [

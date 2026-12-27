@@ -69,8 +69,9 @@ Object subclass: SsaOptBench [
   hooked: p n: n [ | s | s := 0. 1 to: n do: [:i | hook value: i. s := s + p x]. ^s ]
   doubling: p n: n [ | i | i := 1. 1 to: n do: [:k | i := i + i. p x]. ^i ]
   "argument lu après des allocations qui collectent (registre relu), comparaison suivie d'un saut"
-  "(s < 0 : une comparaison par envoi rapide, s n'étant pas un entier prouvé ; i < 0 deviendrait ilt)"
-  argsAfterGc: p n: n [ | s | s := 0. 1 to: n do: [:i | Array new: 3000. s := s + p x. s < 0 ifTrue: [s := 0]]. ^s ]
+  "(s < 0.0 : une comparaison par envoi rapide ; SmallInteger < Float prend le chemin lent, son site n'est
+   pas un entier attendu ; i < 0 deviendrait ilt)"
+  argsAfterGc: p n: n [ | s | s := 0. 1 to: n do: [:i | Array new: 3000. s := s + p x. s < 0.0 ifTrue: [s := 0]]. ^s ]
   "sélecteurs spéciaux (size, at:, at:put:, \\, //, bitAnd:, bitOr:, bitXor:, bitShift:, class) dans
    une version abaissée par l'IR : primitive en ligne par le cache du site, envoi quand elle échoue
    (testIrSpecialSendsMatchOriginal)"

@@ -2688,3 +2688,17 @@ Reste à voir : `fib` n'a pas de version optimisée, et il est 4 % plus lent ave
 - **Mesure** (banc contrôlé) : sum:n: 44,1 → 42,9 millions d'instructions, la garde de `n` sortie de la boucle ; pts: et inj: inchangés.
 - **Tests** : `testIrHoistsEntryGuards` (plus aucune garde d'entier hors de l'entrée, `n` flottant désoptimisé dès l'entrée, version abaissée et IR identiques). Suites optimizerssa et deoptimization, `stl/85` sous `ST_OPT_THRESHOLD=1 ST_JIT_THRESHOLD=1`, 385 méthodes du noyau passées dans l'optimiseur de l'IR sans erreur.
 - **Reste pour #462** : les invariants calculés dans la boucle (lectures de champs sans écriture dans la boucle, gardes de classe), qui demandent un état de désoptimisation à l'entrée de la boucle.
+
+**Optimisation de l'IR : profil des sites arithmétiques (#471, 2026-12-27).**
+- **Constat** : le profil existait déjà. Le JIT des méthodes tient une entrée par site `SEND_ARITH` (pc qui suit l'envoi). Le chemin rapide n'y note rien, le chemin lent y note la classe du receveur (flottant, grand entier, débordement). Un site resté vide n'a donc vu que deux SmallInteger sans débordement. L'optimiseur n'attendait un entier que de façon statique (littéral, temporaire entier, `size`).
+- **Changement** :
+  - `Optimizer>>profileTableOf:` garde aussi, sous `#quiet`, les pc des sites vides ;
+  - un `SEND_ARITH` dont le site est vide devient `INT_ARITH`, `*` compris, aussi dans une méthode inlinée (profil de l'appelée).
+  - Aucun relevé nouveau dans le runtime, aucune primitive.
+- **Entrées de la version abaissée** : le refus d'une entrée qui relit une valeur entière faisait finir par l'interpréteur toute boucle contenant un vrai envoi, puisque ces envois reviennent par l'entrée de reprise (`pts:` 781 → 4 800 millions d'instructions). Les entrées portent maintenant le genre de chaque valeur relue (0 objet, 1 entier, 2 booléen ; cinquième élément, validé par `isSsaOk`). `ssaEntryCheck:v:else:` vérifie une valeur entière (SmallInteger) ou booléenne (`true` ou `false`), sinon l'entrée est sautée.
+- **Défaut de `numberValues`** : une garde, qui ne produit pas de valeur, rangeait nil dans la table. Elle se croyait toujours la première : gardes d'entier et `tobool` identiques n'étaient jamais dédoublonnés.
+- **Mesures** (banc contrôlé, `sum:n:`) : 42,9 → 34,8 millions d'instructions. Le corps de boucle n'a plus d'envoi : `x * p x`, `y * p y` et les additions sont `imul` et `iadd`, chaque champ lu et gardé une fois par tour. `pts:` (781 M) et `inj:` (264 M) inchangés. Sans les passes de l'IR (configuration hors défaut), `sum:n:` passe de 49,5 à 55,8 M : `INT_ARITH` traduit sans pliage coûte plus que l'envoi à chemin rapide.
+- **Tests** :
+  - nouveau `testQuietArithmeticSitesBecomeIntArith` (produit entier d'après le profil, site qui a vu un flottant resté un envoi, débordement vers un grand entier) ;
+  - attentes ajustées : `guardsIn:` ne compte plus les gardes d'entier de l'IR abaissée ; `inlinesBlocks:` cherche un point dans un bloc inliné aussi parmi les littéraux (points des gardes) ; `testRedefinitionFromAnInlinedBodyIsSeenAfterItsSend` vérifie un point à deux cadres ; `argsAfterGc:n:` compare `s < 0.0`.
+  - Suites de l'optimiseur (neuf) et deoptimization, `stl/85` sous `ST_OPT_THRESHOLD=1 ST_JIT_THRESHOLD=1`, 387 méthodes du noyau passées dans l'optimiseur de l'IR sans erreur.

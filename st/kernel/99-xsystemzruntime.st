@@ -11396,12 +11396,15 @@ Object subclass: SysRuntime [
       e := self ssaInt: (self oopAt: pl i: 10) k: k.
       (e >= 0 and: [(self isSsaLit: sm l: e) not]) ifTrue: [^0].
       k := k + 1].
-    "entrées : #(pc segment vivants résultat), vivants avec une case"
+    "entrées : #(pc segment vivants résultat genres), vivants avec une case, un genre par vivant (0 objet,
+     1 entier, 2 booléen)"
     k := 0.
     [k < (self oopSize: (self oopAt: pl i: 16))] whileTrue: [
       e := self oopAt: (self oopAt: pl i: 16) i: k.
       (Lisp call: ''ptr-array?'' with: e) ifFalse: [^0].
-      (self oopSize: e) = 4 ifFalse: [^0].
+      (self oopSize: e) = 5 ifFalse: [^0].
+      (Lisp call: ''ptr-array?'' with: (self oopAt: e i: 2)) ifFalse: [^0].
+      (self isSsaInts: (self oopAt: e i: 4) n: (self oopSize: (self oopAt: e i: 2)) lo: 0 hi: 3) ifFalse: [^0].
       ((self isInt: (self oopAt: e i: 0)) and: [(self isInt: (self oopAt: e i: 1)) and: [self isInt: (self oopAt: e i: 3)]]) ifFalse: [^0].
       ((self ssaInt: e k: 1) < 0 or: [(self ssaInt: e k: 1) >= 4096]) ifTrue: [^0].
       ((self ssaInt: e k: 3) < -1 or: [(self ssaInt: e k: 3) >= nv]) ifTrue: [^0].
@@ -11903,6 +11906,18 @@ Object subclass: SysRuntime [
     ^self ssaLit: sm l: (self ssaU16: sm p: p + 1)
   ]
   "instruction en p (instruction o, résultat r s''il y en a un) ; rend le nombre de sites"
+  "entrée d''une version : une valeur entière relue doit être un SmallInteger, une booléenne true ou
+   false ; sinon saut à nx (entrée suivante, puis l''interpréteur)"
+  SysRtJit class >> ssaEntryCheck: kind v: reg else: nx [
+    | ok |
+    kind = 1 ifTrue: [self le: 11 d: -1 a: (self lbin: 21 a: (self lr: reg) b: (self li: 1) d: -1) b: (self ll: nx). ^0].
+    kind = 2 ifTrue: [
+      ok := self llab.
+      self le: 10 d: -1 a: (self lbin: 27 a: (self lr: reg) b: (self lg: (Lisp addressOf: ''st-true'')) d: -1) b: (self ll: ok).
+      self le: 11 d: -1 a: (self lbin: 27 a: (self lr: reg) b: (self lg: (Lisp addressOf: ''st-false'')) d: -1) b: (self ll: nx).
+      self lplace: ok].
+    ^0
+  ]
   SysRtJit class >> ssaInstr: sm p: p o: o r: r sites: sites [
     <arg: #sm type: ''Oop''>
     | op k n ps t fr d c els els2 end ok lr1 |
@@ -12104,6 +12119,7 @@ Object subclass: SysRuntime [
       [o < (self oopSize: (self oopAt: e i: 2))] whileTrue: [
         x := self ssaInt: (self oopAt: e i: 2) k: o.
         self lload: (self lr: RC) off: (self ssaOff: (self ssaInt: (self oopAt: pl i: 1) k: x)) d: (self vreg: x).
+        self ssaEntryCheck: (self ssaInt: (self oopAt: e i: 4) k: o) v: (self vreg: x) else: nx.
         o := o + 1].
       (self ssaInt: e k: 3) >= 0 ifTrue: [self lload: (self lr: RC) off: (self ssaOff: fr) d: (self vreg: (self ssaInt: e k: 3))].
       self ljump: (self blab: (self ssaInt: e k: 1)).

@@ -62,6 +62,9 @@ Object subclass: OptzBench [
   body: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + (p poke: hook with: i) + p x]. ^s ]
   walked: p [ | r | r := p x. r := r + self probe. ^r + p x ]
   doubling: p n: n [ | i | i := 1. 1 to: n do: [:k | i := i + i. p x]. ^i ]
+  "produits de champs : entiers attendus par le profil (site jamais passé par le chemin lent) ou non"
+  areas: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + (p x * p y)]. ^s ]
+  mixedAreas: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + (p x * p y)]. ^s ]
   "seul site du profil : printString, mégamorphe (size et at: passent par leur chemin rapide)"
   mega: c [ | s | 1 to: c size do: [:i | s := (c at: i) printString]. ^s ]
   tick [ count := count + 1. hook value: count ]
@@ -386,7 +389,7 @@ TestCase subclass: OptimizerTest [
     opt := self optimize: #body:n: warm: [b body: p n: 3].
     (self expect: opt notNil) to beTrue.
     "poke:with: inliné : son envoi de value: a un point à deux cadres"
-    (self expect: ((Deoptimizer mapOf: opt) instVarAt: 2) size > 2) to beTrue.
+    (self expect: ((Deoptimizer mapOf: opt) points anySatisfy: [:pt | pt frames size >= 2])) to beTrue.
     b hook: [:i | i = 5 ifTrue: [OptzPoint compile: 'x [ ^x + 100 ]']].
     (self expect: (b body: p n: 10)) to equal: (4 * 3) + (6 * 103).
     (self expect: (OptzBench >> #body:n:) optimizedVersion) to beNil
@@ -405,6 +408,31 @@ TestCase subclass: OptimizerTest [
     (self expect: (b doubling: p n: 70)) to equal: (2 raisedTo: 70).
     (self expect: (b doubling: p n: 62)) to equal: (2 raisedTo: 62).
     (self expect: (b doubling: p n: 0)) to equal: 1
+  ]
+  "profil des sites arithmétiques : un SEND_ARITH dont le site n'a jamais pris son chemin lent (deux
+   SmallInteger, sans débordement) devient INT_ARITH, * compris ; un site qui a vu un flottant reste un
+   envoi ; le repli d'INT_ARITH donne les grands entiers"
+  testQuietArithmeticSitesBecomeIntArith [
+    | b p q opt ssa f |
+    b := OptzBench new. p := self pt: 3 y: 4. f := self pt: 1.5 y: 2.
+    opt := self optimize: #areas:n: warm: [b areas: p n: 5].
+    (self expect: opt notNil) to beTrue.
+    (self expect: (self multipliesIntegers: opt)) to beTrue.
+    (self expect: (b areas: p n: 10)) to equal: 120.
+    q := self pt: SmallInteger maxVal y: 4.
+    (self expect: (b areas: q n: 3)) to equal: SmallInteger maxVal * 12.
+    (self expect: (b areas: f n: 2)) to equal: 6.0.
+    opt := self optimize: #mixedAreas:n: warm: [b mixedAreas: p n: 5. b mixedAreas: f n: 5].
+    (self expect: opt notNil) to beTrue.
+    (self expect: (self multipliesIntegers: opt)) to beFalse.
+    (self expect: (b mixedAreas: f n: 2)) to equal: 6.0
+  ]
+  "un produit entier dans la version : imul dans son IR, sinon INT_ARITH de * (33, opération 8)"
+  multipliesIntegers: opt [
+    | ssa |
+    ssa := (Deoptimizer mapOf: opt) ssaMethod.
+    ssa notNil ifTrue: [^ssa disassembly includesSubstring: 'imul'].
+    ^(StBytecodeReader on: opt) instructions anySatisfy: [:i | (i at: 2) = 33 and: [(i at: 4) = 8]]
   ]
   "une redéfinition par un autre processus pendant une boucle sans envoi restant (sauf l'arithmétique) :
    la boucle passe au nouveau code"
