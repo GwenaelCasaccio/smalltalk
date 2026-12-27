@@ -8,6 +8,8 @@ Object subclass: SsaSample [
   factorial: n [ | r | r := 1. 1 to: n do: [:i | r := r * i]. ^r ]
   xOf: a plus: b [ ^a x + b x ]
   five [ ^(2 + 3) < 10 ifTrue: [2 + 3] ifFalse: [nil] ]
+  twiceX: a [ ^a x + a x ]
+  pick: c [ ^c ifTrue: [7] ifFalse: [7 + 1] ]
 ]
 Object subclass: SsaPt [
   | x y |
@@ -635,6 +637,47 @@ TestCase subclass: OptimizerSsaTest [
       expected := (e at: 3) value.
       out := SsaOptimizer optimize: ssa.
       (self expect: (self both: out do: (e at: 3))) to equal: expected]
+  ]
+  "a x + a x : la garde et la lecture du champ en double (épique #467, étape 2)"
+  twiceIr [
+    | m b recv a d0 f1 f2 |
+    m := SsaSample >> #twiceX:.
+    b := SsaBuilder for: m.
+    recv := b receiver. a := b arg: 1.
+    d0 := b deoptFrames: {{m. 0. recv. {a}. #()}}.
+    b guard: a class: SsaPt deopt: d0.
+    f1 := b field: 0 of: a.
+    b guard: a class: SsaPt deopt: d0.
+    f2 := b field: 0 of: a.
+    b return: (b send: #+ to: f1 with: {f2} deopt: d0).
+    ^b code
+  ]
+  "losange : la même constante dans les deux branches ; aucune ne prend la valeur de l'autre (la table
+   des valeurs d'un bloc n'est pas partagée par ses frères)"
+  testIrNumberingKeepsSiblingsApart [
+    | m b recv c d0 yes no out |
+    m := SsaSample >> #pick:.
+    b := SsaBuilder for: m.
+    recv := b receiver. c := b arg: 1.
+    d0 := b deoptFrames: {{m. 0. recv. {c}. #()}}.
+    yes := b block: #(). no := b block: #().
+    b branch: (b toBool: c deopt: d0) to: yes else: no.
+    b at: yes.
+    b return: (b box: (b intk: 7)).
+    b at: no.
+    b return: (b box: (b iadd: (b intk: 7) with: (b intk: 1) deopt: d0)).
+    out := SsaOptimizer new setSsa: b code; run: #(#numberValues).
+    (self expect: (self run: out on: SsaSample new with: {true})) to equal: 7.
+    (self expect: (self run: out on: SsaSample new with: {false})) to equal: 8
+  ]
+  testIrNumbersCommonValues [
+    | ssa out |
+    ssa := self twiceIr.
+    out := SsaOptimizer new setSsa: ssa; run: #(#numberValues #fold).
+    (self expect: ((out disassembly lines select: [:l | l = 'field']) size)) to equal: 1.
+    (self expect: ((out disassembly lines select: [:l | l = 'guardclass']) size)) to equal: 1.
+    (self expect: (self run: out on: SsaSample new with: {SsaPt x: 21})) to equal: 42.
+    (self expect: (self run: out on: SsaSample new with: {SsaOther new})) to equal: 200
   ]
   "épique #467, étape 0 : sans passe, une IR rechargée puis réécrite (SsaOptimizer) a les mêmes octets,
    les mêmes littéraux (identité) et les mêmes états"

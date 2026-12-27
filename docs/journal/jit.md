@@ -2600,3 +2600,15 @@ Tests dans `optimizerssa` :
 - `testIrPassesKeepVersionResults` : versions du banc abaissées et liées.
 
 Aucun refus sur le minibench. Le premier refus (`at:put:at:`, une erreur de précédence dans la fusion) avait été absorbé par le repli. Le test appelle maintenant les passes sans repli.
+
+### Étape 2 : valeurs communes (#460, 2026-12-27)
+Passe `SsaOptimizer>>numberValues`, placée entre deux `fold` (`passes` = `#(#fold #numberValues #fold)`). Elle numérote les valeurs sur l'arbre des dominateurs (Cooper, Harvey et Kennedy). Une seconde occurrence d'une opération pure prend la valeur de la première, qui la domine. C'est aussi le cas de `guardint` et de `tobool` sur la même valeur.
+
+Les lectures de la mémoire (champs, variables d'instance, cases, globales, variables englobantes) et les gardes de classe ne sont numérotées que dans un même bloc. Un envoi, une écriture ou un point d'interruption vide cette table, car un autre processus peut écrire. Une écriture y note sa valeur : la lecture qui suit rend la valeur écrite.
+
+Piège rencontré : la table des valeurs était passée aux blocs dominés par `copy`, et `Dictionary>>copy` partage son stockage. Des frères prenaient alors les valeurs l'un de l'autre. Le juge refusait la plupart de ces IR (« valeur utilisée sans être définie avant »). Une IR qu'il acceptait faisait boucler une méthode du noyau : `st --st-opt 1` ne démarrait plus. La table est maintenant recopiée clé par clé. Test : `testIrNumberingKeepsSiblingsApart`.
+
+Résultats :
+- sur 383 méthodes du noyau traduites (OrderedCollection, Dictionary, String, …, Optimizer), aucun refus ;
+- sur la boucle de l'étape 0, `p x` et `p y` ne sont plus lus qu'une fois avant les envois, et l'IR passe de 221 à 210 octets ;
+- les instructions du minibench ne bougent pas. Les lectures retirées coûtaient peu, et après un envoi le champ est relu, ce qui est conservateur : un envoi lent peut tout écrire. Le gain attendu vient de l'abaissement (étape 3).

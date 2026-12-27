@@ -2021,7 +2021,7 @@ Object subclass: SsaBuilder [
 Object subclass: SsaOptimizer [
   | builder deps |
   "sélecteurs des passes, dans l'ordre (étapes suivantes de l'épique)"
-  SsaOptimizer class >> passes [ ^#(#fold) ]
+  SsaOptimizer class >> passes [ ^#(#fold #numberValues #fold) ]
   SsaOptimizer class >> optimize: aSsaMethod [ ^self optimize: aSsaMethod passes: self passes ]
   SsaOptimizer class >> optimize: aSsaMethod passes: anArray [
     | out |
@@ -2030,6 +2030,120 @@ Object subclass: SsaOptimizer [
     ^out
   ]
   setSsa: aSsaMethod [ builder := SsaBuilder new loadFrom: aSsaMethod. deps := aSsaMethod dependencies ]
+  "--- étape 2 (#460) : valeurs communes"
+  "opérations pures (et gardes dont la réponse ne change plus : guardint, tobool) numérotées sur
+   l'arbre des dominateurs : une seconde occurrence prend la valeur de la première, qui la domine ;
+   lectures de la mémoire (champs, variables d'instance, cases, globales, variables englobantes) et
+   gardes de classe dans un bloc seulement, la table vidée par un envoi, une écriture, un point
+   d'interruption (un autre processus peut écrire), une écriture y notant sa valeur"
+  SsaOptimizer class >> numberedOps [ ^#(1 2 3 4 9 10 13 14 15 16 17 18 20 22) ]
+  SsaOptimizer class >> memoryReads [ ^#(11 24 26 28 43) ]
+  numberValues [
+    | blocks idom kids repl removed |
+    blocks := builder blocks.
+    idom := self dominators.
+    kids := (1 to: blocks size) collect: [:k | OrderedCollection new].
+    2 to: blocks size do: [:k | (idom at: k) notNil ifTrue: [(kids at: (idom at: k) + 1) add: k]].
+    repl := Dictionary new.
+    removed := false.
+    self number: 1 kids: kids table: Dictionary new repl: repl removedInto: [removed := true].
+    repl isEmpty ifFalse: [self replace: repl].
+    ^removed or: [repl notEmpty]
+  ]
+  "clé d'une instruction (opérandes déjà remplacés) ; l'état de désoptimisation n'en fait pas partie"
+  keyOf: i resolve: resolve [
+    | a k |
+    a := (i at: 2) copy.
+    (SsaInstr valueOperands: (i at: 1) size: a size) do: [:j | a at: j put: (resolve value: (a at: j))].
+    k := SsaInstr deoptOperand: (i at: 1) size: a size.
+    k > 0 ifTrue: [a at: k put: nil].
+    ^(Array with: (i at: 1)) , a
+  ]
+  number: k kids: kids table: table repl: repl removedInto: aBlock [
+    | b memory resolve keep |
+    b := builder blocks at: k.
+    resolve := [:v | | x | x := v. [repl includesKey: x] whileTrue: [x := repl at: x]. x].
+    memory := Dictionary new.
+    keep := OrderedCollection new.
+    (b at: 3) do: [:i | | op key old drop |
+      op := i at: 1.
+      drop := false.
+      ((self class numberedOps includes: op) or: [op = 8 or: [op = 21]]) ifTrue: [
+        key := self keyOf: i resolve: resolve.
+        old := table at: key ifAbsent: [nil].
+        old isNil
+          ifTrue: [table at: key put: (i at: 4)]
+          ifFalse: [(i at: 4) notNil ifTrue: [repl at: (i at: 4) put: old]. drop := true]].
+      ((self class memoryReads includes: op) or: [op = 7]) ifTrue: [
+        key := self keyOf: i resolve: resolve.
+        old := memory at: key ifAbsent: [nil].
+        old isNil
+          ifTrue: [memory at: key put: ((i at: 4) ifNil: [true])]
+          ifFalse: [(i at: 4) notNil ifTrue: [repl at: (i at: 4) put: old]. drop := true]].
+      (#(5 40 23 12 25 27 29 44) includes: op) ifTrue: [memory := Dictionary new].
+      "(une écriture : la lecture qui suit rend la valeur écrite)"
+      op = 12 ifTrue: [memory at: (Array with: 11 with: (resolve value: ((i at: 2) at: 1)) with: ((i at: 2) at: 2)) put: (resolve value: ((i at: 2) at: 3))].
+      op = 25 ifTrue: [memory at: (Array with: 24 with: ((i at: 2) at: 1)) put: (resolve value: ((i at: 2) at: 2))].
+      op = 27 ifTrue: [memory at: (Array with: 26 with: ((i at: 2) at: 1)) put: (resolve value: ((i at: 2) at: 2))].
+      op = 29 ifTrue: [memory at: (Array with: 28 with: ((i at: 2) at: 1)) put: (resolve value: ((i at: 2) at: 2))].
+      drop ifTrue: [aBlock value] ifFalse: [keep add: i]].
+    b at: 3 put: keep.
+    "(vraie copie : Dictionary>>copy partage son stockage, les frères se verraient)"
+    (kids at: k) do: [:c | | t |
+      t := Dictionary new.
+      table keysAndValuesDo: [:key :v | t at: key put: v].
+      self number: c kids: kids table: t repl: repl removedInto: aBlock]
+  ]
+  "dominateur immédiat de chaque bloc (indice depuis 0, nil : inatteignable ou bloc 0) ; Cooper,
+   Harvey et Kennedy sur l'ordre postfixe inverse"
+  dominators [
+    | blocks n succ preds order seen post idom changed rpoIndex intersect |
+    blocks := builder blocks.
+    n := blocks size.
+    succ := blocks collect: [:b | | t |
+      t := (b at: 3) last.
+      (t at: 1) = 30 ifTrue: [Array with: ((t at: 2) at: 1)] ifFalse: [(t at: 1) = 31 ifTrue: [Array with: ((t at: 2) at: 2) with: ((t at: 2) at: 3)] ifFalse: [#()]]].
+    preds := (1 to: n) collect: [:k | OrderedCollection new].
+    succ doWithIndex: [:ss :k | ss do: [:x | (preds at: x + 1) add: k - 1]].
+    seen := Array new: n withAll: false.
+    post := OrderedCollection new.
+    self post: 0 succ: succ seen: seen into: post.
+    order := post reverse.
+    rpoIndex := Array new: n.
+    order doWithIndex: [:b :j | rpoIndex at: b + 1 put: j].
+    idom := Array new: n.
+    idom at: 1 put: 0.
+    intersect := [:a :b | | x y |
+      x := a. y := b.
+      [x = y] whileFalse: [
+        [(rpoIndex at: x + 1) > (rpoIndex at: y + 1)] whileTrue: [x := idom at: x + 1].
+        [(rpoIndex at: y + 1) > (rpoIndex at: x + 1)] whileTrue: [y := idom at: y + 1]].
+      x].
+    changed := true.
+    [changed] whileTrue: [
+      changed := false.
+      (order copyFrom: 2 to: order size) do: [:b | | new |
+        new := nil.
+        (preds at: b + 1) do: [:p | (idom at: p + 1) notNil ifTrue: [new := new isNil ifTrue: [p] ifFalse: [intersect value: p value: new]]].
+        new ~= (idom at: b + 1) ifTrue: [idom at: b + 1 put: new. changed := true]]].
+    idom at: 1 put: nil.
+    ^idom
+  ]
+  post: b succ: succ seen: seen into: post [
+    | stack |
+    "(itératif : une IR peut avoir beaucoup de blocs)"
+    stack := OrderedCollection with: (Array with: b with: 1).
+    seen at: b + 1 put: true.
+    [stack isEmpty] whileFalse: [| top ss |
+      top := stack last.
+      ss := succ at: (top at: 1) + 1.
+      (top at: 2) <= ss size
+        ifTrue: [| x |
+          x := ss at: (top at: 2).
+          top at: 2 put: (top at: 2) + 1.
+          (seen at: x + 1) ifFalse: [seen at: x + 1 put: true. stack add: (Array with: x with: 1)]]
+        ifFalse: [post add: (top at: 1). stack removeLast]]
+  ]
   "--- étape 1 (#459) : pliage, propagation, code mort"
   "pliage des constantes, branches à condition connue réduites à un saut, blocs inatteignables et
    valeurs pures sans usage retirés, jusqu'à un point fixe (au plus 4 tours) ; puis les états de
