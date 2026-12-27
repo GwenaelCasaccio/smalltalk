@@ -77,9 +77,9 @@ fn st_jit() -> u64 {
         .map_or(0, |t| t + 1)
 }
 
-/// ST_JIT_EMIT=n : voie de la traduction des méthodes (st/31-stjit.lisp, `stjit-emit`) : 0 ou 1 (défaut)
-/// émetteur direct (SysRtAsm ; un texte refusé laisse la méthode à l'interpréteur), 3 arrêt au premier
-/// texte refusé (job `jit` de la CI, avec `ST_JIT_THRESHOLD=1` ; la comparaison avec le service de
+/// ST_JIT_EMIT=n : voie de la traduction des méthodes (`stjit-emit`) : 0 ou 1 (défaut) LIR générée
+/// (SysRtLir ; une LIR refusée laisse la méthode à l'interpréteur), 3 LIR vérifiée et arrêt à la
+/// première refusée (job `jit` de la CI, avec `ST_JIT_THRESHOLD=1` ; la comparaison avec le service de
 /// compilation de la VM, voie 2, est retirée avec lui : étape 10i-1).
 fn st_emit() -> u64 {
     std::env::var("ST_JIT_EMIT").ok().and_then(|s| s.parse::<u64>().ok()).unwrap_or(1)

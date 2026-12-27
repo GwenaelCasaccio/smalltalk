@@ -1384,7 +1384,7 @@ Object subclass: SysCompiler [
       (args copyFrom: 2 to: args size) do: [:x | self value: x].
       ^self result: [self emit: #call with: name with: a] value: v].
     "adresse d'une fonction du Lisp : pushFn par son nom, résolu au lien comme un appel ; d'une
-     globale : l'adresse de sa cellule (émetteur direct du JIT, SysRtAsm)"
+     globale : l'adresse de sa cellule (opérandes de la LIR du JIT)"
     sel == #addressOf: ifTrue: [
       (env arityOf: name) notNil ifTrue: [v ifTrue: [self emit: #pushFn with: name]. ^self].
       (env addressOf: name) isNil ifTrue: [^SysCompileError new signal: 'fonction ou globale Lisp inconnue : ' , name].

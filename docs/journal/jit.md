@@ -2493,3 +2493,14 @@ Mesures (`bench/realtime/jitcost.st`, `--st-jit 1 --st-opt 0`) :
 L'essentiel du gain vient de la traduction elle-même : il n'y a plus de texte à écrire, découper, lire, plier et assembler. En voie 3 (avec vérification), le lancement coûte 141 400 399 instructions.
 
 Tests en local : stl/1 à 7 au seuil 1 du JIT, stl/43, jitcost en voies 1 et 3. Le reste est confié à la CI.
+
+### Étape 5 : retrait de l'émetteur par texte (#452, 2026-12-27)
+Les deux étages du JIT écrivent la LIR directement : le texte n'a plus de lecteur. Ce qui est retiré :
+- le module `SysRtAsm` en entier : flot de jetons, lecteur, pliage, arbre de formes, texte gardé, amorces `stjit-asm-*` ;
+- l'abaissement de son arbre dans `SysRtLir` (`lir-from-tree!`, étape 2) ;
+- 22 globales de l'étage 2 que plus rien ne lit : `stjit-text`, `stjit-args`, `stjit-strs`, `stjit-tlocal`, `stjit-nregs`, `stjit-nregions`, `stjit-structured`, `sk-reg`, entre autres ;
+- leurs tampons (`stjit-rb`, `stjit-rs`, `stjit-re`, `stjit-rh`, `stjit-rend`, `stjit-tc`, `stjit-treads`).
+
+`stjit-dump` écrit le désassemblage de la LIR (`lir-text`). `stjit-asm-refused` garde son nom : il compte les LIR que le générateur refuse. Le contrat de l'image ne change pas, car aucune de ces globales n'est une racine.
+
+Mesure (jitcost, `--st-jit 1 --st-opt 0`) : 450 traductions, 0 refus, 58 541 092 instructions, code ajouté 142 342 (inchangé). Tests en local : stl/43 au seuil 1, suite `lir`.
