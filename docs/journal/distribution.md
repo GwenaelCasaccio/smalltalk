@@ -186,3 +186,13 @@ Différence voulue avec Erlang : pas de pid global ni d'accès total au nœud d'
   - l'argument montré `String(10)`, puis sa valeur sur demande ;
   - la suspension, sans plus rien noter ; l'anneau de 8 entrées après 20 ajouts ;
   - la sonde retirée à la fermeture.
+
+### Étape 6 (#144) : inspecteur des références lointaines, Workspace sur un pair (2026-12-28)
+- **Champs d'inspection.** Ceux de `FarRef` disent le pair (`VatConnection>>peerName`, retrouvé parmi les pairs des nœuds de `NetWatch`), l'état vivant ou perdu, et les questions en attente sur le lien. Ceux de `Promise` disent le pair et le nombre d'attentes (`PromiseState>>waitingCount` : rappels et processus). L'inspecteur les lit sur le cœur, sans envoi lointain.
+- **`PeerWorkspace`.** Une ligne est compilée en bloc `[:service | …]` par `ToolEval`, et appliquée à `peer root`. Une promesse est suivie par `then:catch:`, et le résultat passe par `post:`. Avec un pair perdu, rien n'est envoyé. Le Workspace s'ouvre depuis l'outil Nœuds (touche `w`).
+- **Superviseurs d'un pair.** Pas d'outil à distance : un pair n'a que le service qu'on lui offre. Un service qui veut les montrer offre ses `Supervisor` dans son protocole, et l'outil Superviseurs (#141) les lit localement.
+- **Test.** `tests/stl/99-peerworkspace.st` couvre :
+  - une valeur lointaine et du code local ;
+  - une promesse rompue chez le pair, et une erreur de syntaxe gardée ici ;
+  - l'inspecteur d'une `FarRef` (pair, vivant, aucun envoi : compteur du service inchangé), et celui d'une promesse en attente (pair, question, une attente) puis tenue ;
+  - un pair perdu.

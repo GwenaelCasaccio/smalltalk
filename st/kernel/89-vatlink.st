@@ -127,6 +127,12 @@ Object subclass: VatConnection [
   exportCount [ ^exports size ]
   importCount [ ^imports size ]
   pendingQuestions [ ^questions size ]
+  "nom du pair (nœud : son nom ; enfant ou vat : une description) — pour les outils, sans rien
+   envoyer par le lien"
+  peerName [
+    NetWatch nodes do: [:n | n peers do: [:p | (p channel notNil and: [p channel connectionOrNil == self]) ifTrue: [^p remoteName]]].
+    ^'canal ' , channel id printString
+  ]
   "réponses gardées pour les messages en vol (oubliées par {#f n}), messages envoyés à une réponse
    pas encore arrivée"
   answerCount [ ^answers size ]
@@ -581,7 +587,10 @@ ProxyCore subclass: FarRef [
   isBroken [ ^farConnection isGone ]
   "champs pour l'inspecteur (sans rien envoyer à l'objet lointain)"
   inspectorFields [
-    ^{Association key: 'canal' value: farConnection channel id.
+    ^{Association key: 'pair' value: farConnection peerName.
+      Association key: 'état' value: (farConnection isGone ifTrue: ['perdu'] ifFalse: ['vivant']).
+      Association key: 'questions en attente sur le lien' value: farConnection pendingQuestions.
+      Association key: 'canal' value: farConnection channel id.
       Association key: 'numéro' value: farId.
       Association key: 'route directe' value: farRoute.
       Association key: 'messages relayés en attente' value: (farInflight ifNil: [0]).
@@ -629,7 +638,7 @@ Eval [ Vat remoteRefClass: FarRef ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Association BoxedFloat64 ByteArray Character CompileError DataType Dictionary Error Exception
-  False Fraction IdentityDictionary Job LargeNegativeInteger LargePositiveInteger NonBooleanReceiver Object
+  False Fraction IdentityDictionary Job LargeNegativeInteger LargePositiveInteger NetWatch NonBooleanReceiver Object
   OrderedCollection Processor Promise PromiseResolver ProxyCore Semaphore SmallFloat64 SmallInteger Smalltalk StCompiler String
   Symbol Transcript True UndefinedObject Vat VatError VatGone VmChannel VmWorld WeakRef WeakRegistry Wire
   WorldError WriteStream"

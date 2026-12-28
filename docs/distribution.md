@@ -145,6 +145,11 @@ Application « Carte des nœuds » (`st/kernel/99-nodemap.st`) :
   - `f` fermer (RST) ;
   - `n` nouvelle connexion.
 
+Application « Workspace sur un pair » (`st/kernel/99-peerworkspace.st`, touche `w` de l'outil Nœuds) :
+- **Évaluation.** Chaque ligne est évaluée ici comme le corps de `[:service | …]`, appliqué à la `FarRef` du service offert par le pair. Les messages à `service` sont des envois lointains, le reste est du code local. Le pair ne reçoit que des messages à son service.
+- **Promesses.** Une promesse est montrée en attente, puis sa valeur ou sa raison, sans que le bureau attende.
+- **Inspection.** Ctrl-I inspecte le dernier résultat. L'inspecteur d'une `FarRef` montre le pair, son état (vivant ou perdu) et les questions en attente sur le lien. Celui d'une promesse montre son état, sa question lointaine, le pair et le nombre de rappels et de processus qui l'attendent. Ces champs sont lus sur le cœur du mandataire : rien n'est envoyé par le lien.
+
 Application « Traceur CapTP » (`st/kernel/99-captracetool.st`, traceur `CapTracer` dans `89-captrace.st`) :
 - **Le diagramme.** Un diagramme de séquence : une colonne par participant (ici, puis les pairs), une ligne par message.
   - `─▶` envoi lointain, `┄▶` envoi à une promesse avant sa résolution, `◀─` message reçu ;
