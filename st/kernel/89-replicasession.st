@@ -139,7 +139,7 @@ Object subclass: ReplicatedSession [
      buf primReplaceFrom: 1 to: 16 with: 'croquet-session1' startingAt: 1.
      off := 0.
      [off < n] whileTrue: [| bytes |
-       bytes := r snapshotAt: off size: 1048576.
+       bytes := r snapshotAt: off size: 65536.
        buf primReplaceFrom: 17 + off to: 16 + off + bytes size with: bytes startingAt: 1.
        off := off + bytes size]]
       ensure: [r dropSnapshot].

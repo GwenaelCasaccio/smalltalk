@@ -1,6 +1,6 @@
-('self'->a Promise (fulfilled: 3) 'bord'->'eventual (Promise)' 'état'->#fulfilled 'valeur'->3 'question lointaine'->nil )
-('self' 'bord' 'état' 'raison' 'question lointaine' )
-('self' 'bord' 'canal' 'numéro' 'route directe' 'messages relayés en attente' 'libérée' 'rompue' )
+('self'->a Promise (fulfilled: 3) 'bord'->'eventual (Promise)' 'état'->#fulfilled 'valeur'->3 'question lointaine'->nil 'pair'->nil 'en attente dessus'->0 )
+('self' 'bord' 'état' 'raison' 'question lointaine' 'pair' 'en attente dessus' )
+('self' 'bord' 'pair' 'état' 'questions en attente sur le lien' 'canal' 'numéro' 'route directe' 'messages relayés en attente' 'libérée' 'rompue' )
 1
 true
 3
