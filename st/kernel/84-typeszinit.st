@@ -14,7 +14,7 @@
  écrites par une autre méthode sont #optional, et la classe est notée sans constructeur (objets
  décodés, créés par basicNew ailleurs, ou classes jamais instanciées)."
 Object subclass: InitCensus [
-  | classes rows inits facts |
+  | classes rows inits facts memo |
   InitCensus class >> categories [ ^#(#constructed #partly #lazy #optional #neverWritten) ]
   InitCensus class >> creationSelectors [ ^#(#new #basicNew #new: #basicNew:) ]
   "tout le système, ou les classes données"
@@ -57,70 +57,156 @@ Object subclass: InitCensus [
    sélecteurs"
   sendsOf: m to: tag [ ^(self factsOf: m) at: tag ]
   "ce que m et ses blocs font, lu par un parcours linéaire qui suit la pile (le code produit par le
-   compilateur est structuré) et les temporaires qui gardent un objet neuf : #self #super #fresh
-   (sélecteurs envoyés à chacun), #created (créations envoyées à self ou à super : {sélecteur.
-   envoi à super}), #returnsFresh (rend un objet neuf). Gardé par méthode"
+   compilateur est structuré) et les temporaires qui gardent un objet neuf. Clés : #self #super
+   #fresh (sélecteurs envoyés à chacun) ; #created (créations envoyées à self ou à super :
+   {sélecteur. envoi à super}) ; #calls (sélecteur envoyé à self -> sélecteurs envoyés à son
+   résultat) ; #returns (ce que rendent les retours de la méthode : #fresh, #self, #other,
+   {#sent. sélecteur} résultat d'un message à l'objet neuf, {#call. sélecteur} résultat d'un envoi
+   à self). Gardé par méthode (une méthode compilée ne change pas)"
   factsOf: m [
     facts isNil ifTrue: [facts := IdentityDictionary new].
     ^facts at: m ifAbsentPut: [| d |
       d := Dictionary new.
-      #(#self #super #fresh #created) do: [:k | d at: k put: Set new].
-      d at: #returnsFresh put: false.
-      self codesOf: m do: [:c | self scan: c into: d].
+      #(#self #super #fresh #created #returns #argsTo) do: [:k | d at: k put: Set new].
+      d at: #calls put: Dictionary new.
+      d at: #pragma put: (self class hasConstructorPragma: m).
+      self codesOf: m do: [:c | self scan: c main: c == m pragma: (d at: #pragma) into: d].
       d]
   ]
-  scan: c into: d [
-    | code n pc op stack temps lits push pop |
+  "pragma <constructor> dans le source (les pragmas ne sont pas gardés dans la méthode compilée)"
+  InitCensus class >> hasConstructorPragma: m [
+    | src |
+    m methodClass isNil ifTrue: [^false].
+    m methodClass isMeta ifFalse: [^false].
+    src := [m source] on: Error do: [:e | nil].
+    ^src notNil and: [src isString and: [(src indexOfSubstring: '<constructor>') > 0]]
+  ]
+  "étiquette d'un objet de la pile : #self #fresh #other, ou {#sent. sel} / {#call. sel}"
+  isFresh: t [ ^t == #fresh or: [t isArray and: [(t at: 1) == #sent]] ]
+  "{#call. sel} : résultat d'un envoi de sel à self ; {#callSent. sel. sel2} : résultat de sel2
+   envoyé à ce résultat (et ainsi de suite)"
+  isCall: t [ ^t isArray and: [(t at: 1) == #call or: [(t at: 1) == #callSent]] ]
+  "cible (à partir de 1) du saut à pc (JUMP, JUMP_FALSE, JUMP_TRUE : adresse sur 16 bits, petit
+   boutiste, à partir de 0), nil si ce n'en est pas un"
+  InitCensus class >> jumpTargetAt: pc in: code [
+    | op |
+    op := code at: pc.
+    (op between: 20 and: 22) ifFalse: [^nil].
+    pc + 2 > code size ifTrue: [^nil].
+    ^(code at: pc + 1) + ((code at: pc + 2) * 256) + 1
+  ]
+  scan: c main: isMain pragma: anyCreation into: d [
+    | code n pc op stack temps lits push pop top live saved |
     code := c instVarAt: 5. n := code size. pc := 1. lits := c literals.
     stack := OrderedCollection new.
     temps := Dictionary new.
     push := [:t | stack addLast: t].
     pop := [:k | | v | v := nil. k timesRepeat: [stack isEmpty ifFalse: [v := stack removeLast]]. v].
+    top := [stack isEmpty ifTrue: [#other] ifFalse: [stack last]].
+    "atteignabilité : le code après un retour ou un saut n'est atteint que par un saut ; la pile y
+     est celle du premier saut vu vers lui"
+    live := true.
+    saved := Dictionary new.
     [pc <= n] whileTrue: [| x y |
+      (saved includesKey: pc) ifTrue: [
+        live ifFalse: [stack := (saved at: pc) copy].
+        live := true].
       op := code at: pc.
       x := pc < n ifTrue: [code at: pc + 1] ifFalse: [0].
       y := pc + 1 < n ifTrue: [code at: pc + 2] ifFalse: [0].
+      live ifFalse: [op := -1].
       op = 0 ifTrue: [push value: #self].
       ((op between: 1 and: 4) or: [op = 6 or: [op = 7 or: [op = 8 or: [op = 23 or: [(op between: 29 and: 30) or: [op = 32]]]]]]) ifTrue: [push value: #other].
-      op = 5 ifTrue: [push value: (temps at: x ifAbsent: [#other])].
-      op = 9 ifTrue: [temps at: x put: (stack isEmpty ifTrue: [#other] ifFalse: [stack last])].
+      op = 5 ifTrue: [push value: (temps at: x ifAbsent: [(isMain and: [x < c numArgs]) ifTrue: [Array with: #arg with: x + 1] ifFalse: [#other]])].
+      op = 9 ifTrue: [temps at: x put: top value].
       op = 13 ifTrue: [pop value: 1].
-      op = 14 ifTrue: [push value: (stack isEmpty ifTrue: [#other] ifFalse: [stack last])].
-      (op = 15 or: [op = 16 or: [op = 28]]) ifTrue: [| sel rcv creation |
+      op = 14 ifTrue: [push value: top value].
+      (op = 15 or: [op = 16 or: [op = 28]]) ifTrue: [| sel rcv creation tag |
         sel := lits at: x + 1 ifAbsent: [nil].
+        "arguments de la méthode passés tels quels à l'objet neuf : {sélecteur. position. argument}"
+        (sel isSymbol and: [stack size > y and: [self isFresh: (stack at: stack size - y)]]) ifTrue: [
+          1 to: y do: [:i | | a |
+            a := stack at: stack size - y + i.
+            (a isArray and: [(a at: 1) == #arg]) ifTrue: [(d at: #argsTo) add: {sel. i. a at: 2}]]].
         pop value: y.
         rcv := pop value: 1.
         op = 16 ifTrue: [rcv := #super].
-        (sel isSymbol and: [rcv == #self or: [rcv == #super or: [rcv == #fresh]]]) ifTrue: [(d at: rcv) add: sel].
-        creation := (rcv == #self or: [rcv == #super]) and: [self class creationSelectors includes: sel].
+        tag := (rcv isArray and: [(rcv at: 1) == #sent]) ifTrue: [#fresh] ifFalse: [rcv].
+        (sel isSymbol and: [tag == #self or: [tag == #super or: [tag == #fresh]]]) ifTrue: [(d at: tag) add: sel].
+        (sel isSymbol and: [self isCall: rcv]) ifTrue: [
+          ((d at: #calls) at: (rcv at: 2) ifAbsentPut: [Set new]) add: sel].
+        creation := (self class creationSelectors includes: sel) and: [rcv == #self or: [rcv == #super or: [anyCreation]]].
         creation ifTrue: [(d at: #created) add: {sel. rcv == #super}].
-        push value: ((creation or: [rcv == #fresh]) ifTrue: [#fresh] ifFalse: [#other])].
+        push value: (creation
+          ifTrue: [#fresh]
+          ifFalse: [(self isFresh: rcv)
+            ifTrue: [Array with: #sent with: sel]
+            ifFalse: [(self isCall: rcv)
+              ifTrue: [Array with: #callSent with: (rcv at: 2) with: sel]
+              ifFalse: [(rcv == #self and: [sel isSymbol]) ifTrue: [Array with: #call with: sel] ifFalse: [#other]]]])].
       (op = 26 or: [op = 33]) ifTrue: [pop value: 2. push value: #other].
-      ((op = 17 or: [op = 19 or: [op = 27]]) and: [stack notEmpty and: [stack last == #fresh]]) ifTrue: [d at: #returnsFresh put: true].
+      "retours de la méthode : RETURN_TOP et RETURN_SELF dans son code, RETURN_HOME dans ses blocs"
+      ((isMain and: [op = 17]) or: [isMain not and: [op = 27]]) ifTrue: [| t |
+        t := top value.
+        (d at: #returns) add: ((t == #fresh or: [t == #self or: [(self isFresh: t) or: [self isCall: t]]]) ifTrue: [t] ifFalse: [#other])].
+      (isMain and: [op = 18]) ifTrue: [(d at: #returns) add: #self].
       "(RETURN_TOP, BLOCK_RETURN, RETURN_HOME, sauts conditionnels ; RETURN_SELF ne dépile rien)"
       (op = 17 or: [op = 19 or: [op = 21 or: [op = 22 or: [op = 27]]]]) ifTrue: [pop value: 1].
-      pc := pc + (TypeFacts lengthOf: op)]
+      (op between: 20 and: 22) ifTrue: [| t |
+        t := self class jumpTargetAt: pc in: code.
+        (t notNil and: [t > pc]) ifTrue: [saved at: t ifAbsentPut: [stack copy]]].
+      ((op between: 17 and: 20) or: [op = 27]) ifTrue: [live := false].
+      pc := pc + (TypeFacts lengthOf: (code at: pc))]
   ]
 
   "--- constructeurs et initialisation"
-  "méthodes de classe de aClass et de ses superclasses (la plus proche d'abord) qui créent un objet
-   neuf (création envoyée à self ou à super) et lui envoient des messages ou le rendent :
-   {méthode. sélecteurs d'entrée}. Une création qui atteint un autre constructeur (new redéfini,
-   super new d'une superclasse) en reprend les entrées"
+  "méthode de classe de aClass (côté classe) trouvée pour sel, nil sinon"
+  classSide: sel of: aClass [
+    | m |
+    m := self lookup: sel from: aClass class.
+    ^(m notNil and: [m methodClass notNil and: [m methodClass isMeta]]) ifTrue: [m] ifFalse: [nil]
+  ]
+  "m (méthode de classe) est-elle un constructeur pour aClass ? Elle crée un objet neuf (création
+   envoyée à self ou à super, ou à tout receveur sous <constructor>) et lui envoie des messages ou
+   le rend, ou elle appelle un constructeur de la classe et en fait autant de son résultat"
+  isConstructor: m for: aClass [ ^self isConstructor: m for: aClass depth: 4 ]
+  isConstructor: m for: aClass depth: k [
+    | f |
+    f := self factsOf: m.
+    ((f at: #created) notEmpty and: [(f at: #fresh) notEmpty or: [(f at: #returns) anySatisfy: [:r | self isFresh: r]]]) ifTrue: [^true].
+    k = 0 ifTrue: [^false].
+    ^(self constructorCallsOf: m for: aClass depth: k) notEmpty
+  ]
+  "sélecteurs des constructeurs appelés par m (envois à self dont le résultat reçoit des messages ou
+   est rendu)"
+  constructorCallsOf: m for: aClass depth: k [
+    | f r |
+    f := self factsOf: m.
+    r := Set new.
+    (f at: #calls) keysDo: [:sel | r add: sel].
+    (f at: #returns) do: [:x | (self isCall: x) ifTrue: [r add: (x at: 2)]].
+    ^r select: [:sel | | g |
+      g := self classSide: sel of: aClass.
+      g notNil and: [g ~~ m and: [self isConstructor: g for: aClass depth: k - 1]]]
+  ]
+  "méthodes de classe de aClass et de ses superclasses (la plus proche d'abord) qui sont des
+   constructeurs : {méthode. sélecteurs d'entrée}"
   constructorsOf: aClass [
     | r seen k |
     r := OrderedCollection new.
     seen := Set new.
     k := aClass class.
     [k notNil and: [k isMeta]] whileTrue: [
-      k selectorsAndMethodsDo: [:s :m | (seen includes: s) ifFalse: [| f |
+      k selectorsAndMethodsDo: [:s :m | (seen includes: s) ifFalse: [
         seen add: s.
-        f := self factsOf: m.
-        ((f at: #created) notEmpty and: [(f at: #fresh) notEmpty or: [f at: #returnsFresh]]) ifTrue: [
+        (self isConstructor: m for: aClass) ifTrue: [
           r add: {m. self entriesOf: m for: aClass visiting: IdentitySet new}]]].
       k := k superclass].
     ^r
   ]
+  "sélecteurs d'entrée de m : messages à l'objet neuf, et ceux des constructeurs qu'elle atteint
+   (création qui atteint un new redéfini ou le super new d'une superclasse, constructeur appelé et
+   les messages envoyés à son résultat)"
   entriesOf: m for: aClass visiting: seen [
     | f r |
     seen add: m.
@@ -133,7 +219,39 @@ Object subclass: InitCensus [
       target := from isNil ifTrue: [nil] ifFalse: [self lookup: (e at: 1) from: from].
       (target notNil and: [(seen includes: target) not and: [target methodClass notNil and: [target methodClass isMeta]]])
         ifTrue: [r addAll: (self entriesOf: target for: aClass visiting: seen)]].
+    (self constructorCallsOf: m for: aClass depth: 4) do: [:sel | | g |
+      g := self classSide: sel of: aClass.
+      (seen includes: g) ifFalse: [r addAll: (self entriesOf: g for: aClass visiting: seen)].
+      r addAll: ((f at: #calls) at: sel ifAbsent: [#()])].
     ^r
+  ]
+  "le résultat de m (constructeur de aClass) est-il toujours l'objet neuf ? Chaque retour rend
+   l'objet créé, le résultat d'un message à l'objet neuf dont la méthode rend toujours self, ou le
+   résultat d'un constructeur de la classe qui l'est aussi (TypeEnvironment : résultat instance)"
+  returnsInstance: m for: aClass [
+    | d |
+    memo isNil ifTrue: [memo := IdentityDictionary new].
+    d := memo at: m ifAbsentPut: [IdentityDictionary new].
+    ^d at: aClass ifAbsentPut: [self returnsInstance: m for: aClass depth: 4]
+  ]
+  returnsInstance: m for: aClass depth: k [
+    | rs |
+    (self isConstructor: m for: aClass) ifFalse: [^false].
+    rs := (self factsOf: m) at: #returns.
+    rs isEmpty ifTrue: [^false].
+    ^rs allSatisfy: [:x |
+      x == #fresh or: [
+        (x isArray and: [(x at: 1) == #sent and: [| g | g := self lookup: (x at: 2) from: aClass. g notNil and: [self returnsSelf: g]]]) or: [
+          (self isCall: x) and: [k > 0 and: [| g |
+            g := self classSide: (x at: 2) of: aClass.
+            g notNil and: [g ~~ m and: [(self returnsInstance: g for: aClass depth: k - 1) and: [
+              (x at: 1) == #call or: [| h | h := self lookup: (x at: 3) from: aClass. h notNil and: [self returnsSelf: h]]]]]]]]]]
+  ]
+  "méthode d'instance qui rend toujours son receveur (yourself, setX: sans ^, ^self)"
+  returnsSelf: m [
+    | rs |
+    rs := (self factsOf: m) at: #returns.
+    ^rs notEmpty and: [rs allSatisfy: [:x | x == #self]]
   ]
   "méthodes d'instance de l'initialisation à partir des sélecteurs d'entrée, en remontant les
    envois à self (cherchés depuis aClass) et à super (depuis la superclasse de la classe de la
@@ -176,6 +294,49 @@ Object subclass: InitCensus [
     | c |
     c := aClass whichClassIncludesSelector: aSymbol.
     ^c isNil ifTrue: [nil] ifFalse: [c compiledMethodAt: aSymbol ifAbsent: [nil]]
+  ]
+
+  "--- constructeurs typés (#496) : argument d'un constructeur rangé tel quel dans une variable"
+  "{nom de la variable. constructeur. numéro de l'argument} : le constructeur passe son argument tel
+   quel à une méthode d'entrée qui le range dans la variable (PUSH_TEMP puis STORE_IVAR)"
+  argumentFlowOf: aClass [
+    | r names |
+    r := OrderedCollection new.
+    names := aClass allInstVarNames.
+    (self ownConstructorsOf: aClass) do: [:e | | m |
+      m := e at: 1.
+      ((self factsOf: m) at: #argsTo) do: [:t | | g |
+        g := self lookup: (t at: 1) from: aClass.
+        g isNil ifFalse: [(self ivarsStoringArg: (t at: 2) in: g) do: [:x |
+          r add: {(names at: x + 1) asString. m. t at: 3}]]]].
+    ^r
+  ]
+  "indices des variables où m range son argument i (à partir de 1) tel quel"
+  ivarsStoringArg: i in: m [
+    | code n pc op r |
+    r := Set new.
+    code := m instVarAt: 5. n := code size. pc := 1.
+    [pc + 3 <= n] whileTrue: [
+      op := code at: pc.
+      (op = 5 and: [(code at: pc + 1) = (i - 1) and: [(code at: pc + 2) = 10]]) ifTrue: [r add: (code at: pc + 3)].
+      pc := pc + (TypeFacts lengthOf: op)].
+    ^r
+  ]
+  "types proposés pour les variables de aClass d'après les signatures déclarées de ses constructeurs
+   (anEnv) : nom -> union des types des arguments qui y sont rangés ; any et les variables sans
+   constructeur typé sont laissés"
+  constructorTypesOf: aClass env: anEnv [
+    | per r |
+    per := Dictionary new.
+    anEnv loadAnnotationsOf: aClass.
+    (self argumentFlowOf: aClass) do: [:f | | info sig t |
+      info := anEnv classInfo: aClass name asString.
+      sig := info isNil ifTrue: [nil] ifFalse: [info declaredSigFor: (f at: 2) selector meta: true].
+      t := sig isNil ifTrue: [TyType any] ifFalse: [sig args at: (f at: 3)].
+      (per at: (f at: 1) ifAbsentPut: [OrderedCollection new]) add: t].
+    r := Dictionary new.
+    per keysAndValuesDo: [:k :ts | (ts anySatisfy: [:t | t isAny]) ifFalse: [r at: k put: (TyType union: ts)]].
+    ^r
   ]
 
   "--- classement"

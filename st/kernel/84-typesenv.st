@@ -84,7 +84,7 @@ Object subclass: TyContext [
 ]
 
 Object subclass: TypeEnvironment [
-  | classes protocols live assuming annotated annotationSigs inferred inferring inferOff implementors selectorIndex subclassIndex indexStamps indexGeneration subtreeSizes stats checks depFrames changeLog changeSerial loadingAnnotations cacheOff keyMemo declaredOnly typeFacts strictPackages undeclaredSig refreshingFacts |
+  | classes protocols live assuming annotated annotationSigs inferred inferring inferOff implementors selectorIndex subclassIndex indexStamps indexGeneration subtreeSizes stats checks depFrames changeLog changeSerial loadingAnnotations cacheOff keyMemo declaredOnly typeFacts strictPackages undeclaredSig refreshingFacts initCensus |
   Standard := nil.
   TypeEnvironment class >> new [ ^super new init ]
   "environnement sur le système qui tourne (hiérarchie, messages compris) ; sans déclarations"
@@ -311,10 +311,33 @@ Object subclass: TypeEnvironment [
       info isNil ifTrue: [^self anySigFor: aSymbol].
       b := self bindings: info params to: cur args.
       s := info declaredSigFor: aSymbol meta: meta.
-      s isNil ifFalse: [^self substSig: s with: b selfType: selfRef].
+      s isNil ifFalse: [^self substSig: (self constructorSig: s onClass: ref) with: b selfType: selfRef].
       cur := info superRef isNil ifTrue: [nil] ifFalse: [self subst: info superRef with: b]].
     (self understands: aSymbol class: ref subclasses: allowSubclasses) ifFalse: [^nil].
     ^self inferredSigFor: aSymbol onClass: ref subclasses: allowSubclasses selfAs: selfRef
+  ]
+  "le nil, étape 1 (#496) : un constructeur reconnu (InitCensus, 84-typeszinit.st) dont le résultat
+   n'est pas écrit (any) rend une instance du receveur, comme InstanceType en TypeScript : son
+   résultat devient instance (substitué : la classe receveuse, une sous-classe pour self). Classes
+   vivantes seulement ; la méthode est une dépendance de la vérification (cache)"
+  constructorSig: s onClass: ref [
+    | info c m |
+    (ref isMeta and: [s result isAny]) ifFalse: [^s].
+    info := self classInfo: ref instanceType name.
+    (info isNil or: [info liveClass isNil]) ifTrue: [^s].
+    c := info liveClass.
+    m := self initCensus classSide: s selector of: c.
+    m isNil ifTrue: [^s].
+    self noteDep: m.
+    (self initCensus returnsInstance: m for: c) ifFalse: [^s].
+    ^TySig params: s params selector: s selector args: s args result: TyType instanceType
+  ]
+  "recensement gardé tant qu'aucune méthode ne change (changeSerial) : ses conclusions dépendent des
+   méthodes d'initialisation"
+  initCensus [
+    (initCensus isNil or: [(initCensus at: 1) ~= self changeSerial]) ifTrue: [
+      initCensus := Array with: self changeSerial with: (InitCensus classes: #())].
+    ^initCensus at: 2
   ]
   "message compris mais non déclaré : arguments any, résultat inféré du code (84-typesverify :
    union des implémentations possibles), sinon any"
@@ -328,7 +351,10 @@ Object subclass: TypeEnvironment [
     c := info liveClass.
     ref isMeta ifTrue: [c := c class].
     r := self inferredResultOf: aSymbol class: c subclasses: allowSubclasses.
-    (r isNil or: [r isAny]) ifTrue: [^self anySigFor: aSymbol].
+    (r isNil or: [r isAny]) ifTrue: [| any |
+      any := self anySigFor: aSymbol.
+      (ref isMeta and: [any notNil]) ifTrue: [^self substSig: (self constructorSig: any onClass: ref) with: Dictionary new selfType: selfRef].
+      ^any].
     ^self substSig: (TySig selector: aSymbol args: ((1 to: aSymbol numArgs) collect: [:i | TyType any]) result: r)
       with: Dictionary new selfType: selfRef
   ]

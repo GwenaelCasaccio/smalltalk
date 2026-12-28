@@ -1315,3 +1315,24 @@ Le tableau des branches, avec leurs blocs, est reconstruit à chaque appel : env
 - Le classement ne regarde pas les chemins : une variable écrite dans une seule branche de l'initialisation compte comme écrite. C'est l'affectation définie de l'étape 2 (#497).
 - `#partly` mélange deux cas : un constructeur commode qui laisse une variable à nil, et un état vraiment optionnel.
 - Une écriture de nil compte comme une écriture.
+
+## Le nil, étape 1 (#496) : constructeurs reconnus et typés
+
+**Ce qui a été fait.**
+- La reconnaissance des constructeurs (`InitCensus`) suit :
+  - l'atteignabilité : le code après un retour ou un saut n'est atteint que par un saut, et la pile y est reprise à la cible. Sans elle, le `RETURN_SELF` que le compilateur laisse après un `^…` final comptait comme un retour de la classe ;
+  - les appels d'un autre constructeur de la classe : `with: e [ ^self withAll: {e} ]` reprend les entrées de `withAll:` et y ajoute les messages envoyés à son résultat ;
+  - le pragma `<constructor>`, lu dans le source, pour les formes qu'elle ne voit pas : sous lui, une création envoyée à n'importe quel receveur (`IcWith basicNew`) donne l'objet neuf.
+- Ce que rend chaque retour est noté : l'objet neuf, `self`, le résultat d'un message à l'objet neuf, ou celui d'un appel. `returnsInstance:for:` dit si un constructeur rend toujours l'objet construit. C'est le cas quand chaque retour rend :
+  - l'objet créé ;
+  - ou le résultat d'un message dont la méthode rend toujours `self` (`setX:y:` sans `^`, `yourself`) ;
+  - ou celui d'un constructeur de la classe qui l'est aussi.
+- **Type du résultat** : un constructeur reconnu dont le résultat n'est pas écrit (`any`, même quand ses arguments sont déclarés) rend `instance` (`TypeEnvironment>>constructorSig:onClass:`), comme `InstanceType` en TypeScript. `instance` est substitué par la classe receveuse, donc aussi par une classe passée en argument et typée `Foo class` (le `typeof Foo` de TypeScript, qui existait déjà).
+  - Avant, `(FbPoint x: 3) x zork` n'était pas vérifié dès que `x:` avait `<args: #('Integer')>` sans `returns:`.
+  - Seules les classes vivantes sont concernées. Les méthodes lues sont des dépendances de la vérification (cache), et le recensement de l'environnement est refait à chaque changement de code (`changeSerial`).
+- **Arguments des constructeurs vers les variables** : `argumentFlowOf:` relève qu'un constructeur passe son argument tel quel à une méthode d'entrée qui le range dans une variable. `constructorTypesOf:env:` en tire des types proposés, d'après les signatures déclarées des constructeurs.
+
+**Mesure.** Tout le système (`st typecheck --all --jobs 8`, environ 2 min) : 11 problèmes, comme la ligne de base, aucun nouveau.
+- Un premier essai en avait cinq nouveaux, tous sur `LiveObjectMirror class>>isProxy:` (`^(self on: x) isProxy`). Le résultat d'un message au résultat d'un constructeur était pris pour l'objet construit. Il est maintenant étiqueté à part (`#callSent`), et compte comme l'objet seulement si la méthode du message rend `self`.
+
+**Tests** : `tests/sunit/initcensus.st` couvre les formes de constructeurs, le résultat instance, le type vu par le vérificateur et le flot des arguments.
