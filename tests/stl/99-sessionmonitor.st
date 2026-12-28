@@ -44,7 +44,7 @@ Eval [
   (waitFor value: [s2 divergences = 1 and: [s2 isReady]]) printNl.
   (waitFor value: [has value: 'Divergences : 1 · reprises : 1']) printNl.
   (has value: 'divergence au numéro') printNl.
-  t list labels first displayNl.
+  (t list labels at: (t list items indexOf: s2)) displayNl.
   "de nouveau d'accord après la reprise"
   s1 checkNow.
   (waitFor value: [(s2 digests keys select: [:k | k > k0]) size >= 1 and: [((s2 peerDigests at: s1 client id) keys select: [:k | (s2 digests includesKey: k)]) size >= 1]]) printNl.

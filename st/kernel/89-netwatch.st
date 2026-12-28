@@ -10,7 +10,7 @@
    lecteur du flot d'une session), parfois sous un verrou : il doit seulement noter ou poster vers
    le processus de l'outil (desktop defer:), jamais attendre.
  - Inventaire (NetWatch nodes, supervisors, sessions, reflectors, simNetworks) : les objets de cette
-   VM, d'après le tas (allInstances : à la demande d'un outil, pas en boucle).
+   VM, inscrits à leur création et tenus faiblement (pas de parcours du tas).
  - Compteurs, lus par les outils : NodePeer>>stats (messages et octets dans chaque sens, questions
    en attente), Supervisor>>history (relances datées et leur cause), ReflectorRoom>>messageCount,
    byteCount, directCount, ReplicatedSession>>replicaAgeMs.
@@ -33,7 +33,7 @@ Object subclass: NetEvent [
 "les abonnés : un Array de WeakRef remplacé en entier à chaque changement (lu sans verrou), nil
  sans abonné"
 Object subclass: NetWatchHub [
-  | subscribers lock |
+  | subscribers lock objects |
   init [ lock := Semaphore forMutualExclusion ]
   NetWatchHub class >> new [ ^super new init ]
   subscribers [ ^subscribers ]
@@ -44,6 +44,19 @@ Object subclass: NetWatchHub [
   remove: anObject [ lock critical: [self setLive: (self liveRefs reject: [:r | r value == anObject])] ]
   prune [ lock critical: [self setLive: self liveRefs] ]
   liveCount [ ^lock critical: [self liveRefs size] ]
+  "inventaire : références faibles vers les objets inscrits à leur création"
+  register: anObject [ lock critical: [(objects ifNil: [objects := OrderedCollection new]) addLast: (WeakRef on: anObject)] ]
+  objects [
+    ^lock critical: [| live |
+      objects isNil
+        ifTrue: [#()]
+        ifFalse: [
+          "les cellules des morts rendues (WeakRef>>release : réutilisées)"
+          objects do: [:r | r value isNil ifTrue: [r release]].
+          objects := objects select: [:r | r value notNil].
+          live := objects collect: [:r | r value].
+          (live reject: [:o | o isNil]) asArray]]
+  ]
 ]
 
 Object subclass: NetWatch [
@@ -67,14 +80,18 @@ Object subclass: NetWatch [
         ifFalse: [[o netEvent: e] on: Error do: [:err | nil]]].
     dead ifTrue: [Hub prune]
   ]
-  "--- inventaire (d'après le tas)"
-  NetWatch class >> nodes [ ^self sorted: Node allInstances by: [:n | n name] ]
-  NetWatch class >> supervisors [ ^Supervisor allInstances asArray ]
-  NetWatch class >> sessions [ ^ReplicatedSession allInstances asArray ]
-  NetWatch class >> reflectors [ ^Reflector allInstances asArray ]
-  NetWatch class >> simNetworks [ ^SimNetwork allInstances asArray ]
+  "--- inventaire : les objets inscrits à leur création (Node named:, Supervisor strategy:…,
+   ReplicatedSession, Reflector new, SimNetwork new), tenus faiblement ; pas de parcours du tas
+   (un outil relu chaque seconde affamerait les battements de cœur des nœuds)"
+  NetWatch class >> register: anObject [ Hub register: anObject. ^anObject ]
+  NetWatch class >> registered: aClass [ ^Hub objects select: [:o | o isKindOf: aClass] ]
+  NetWatch class >> nodes [ ^self sorted: (self registered: Node) by: [:n | n name] ]
+  NetWatch class >> supervisors [ ^self registered: Supervisor ]
+  NetWatch class >> sessions [ ^self registered: ReplicatedSession ]
+  NetWatch class >> reflectors [ ^self registered: Reflector ]
+  NetWatch class >> simNetworks [ ^self registered: SimNetwork ]
   NetWatch class >> sorted: aCollection by: aBlock [ ^aCollection asArray sort: [:a :b | (aBlock value: a) <= (aBlock value: b)]; yourself ]
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Delay Error Node Object Reflector ReplicatedSession Semaphore SimNetwork Supervisor WeakRef"
+"requires: Array Delay Error Node Object OrderedCollection Reflector ReplicatedSession Semaphore SimNetwork Supervisor WeakRef"

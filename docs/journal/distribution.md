@@ -144,3 +144,23 @@ Différence voulue avec Erlang : pas de pid global ni d'accès total au nœud d'
 - **Tests.**
   - `tests/stl/92-treelive.st` : nœuds recréés à chaque relecture, état suivi par clé, nœud courant disparu, attributs, dépliage en profondeur, identité sans clé.
   - `tests/stl/99-supervisortool.st` : arbre imbriqué ; un enfant tué apparaît relancé par la notification ; touches `r` et `t` ; enfant ajouté, et source invalide refusée par un message ; intensité dépassée ; rendu de l'arbre en cellules ; désabonnement à la fermeture.
+
+### Étape 4 (#142) : carte des nœuds et pannes à la main (2026-12-28)
+- **Application « Carte des nœuds ».** `st/kernel/99-nodemap.st` définit `NodeMapTool`, `NodeMapView` et `NodeMapLink`.
+  - Carte en cellules : nœuds sur une ellipse, trait tracé pas à pas avec le caractère de sa pente.
+  - Un lien rassemble les pairs vus des deux côtés (gardés après leur perte) et la liaison du réseau simulé.
+  - Les actions `c r d f n` appellent `SimNetwork` quand les deux nœuds sont dans la VM.
+  - Journal : pannes (`#fault`), pairs vus et perdus, enfants relancés, superviseurs arrêtés, tous reçus par `NetWatch` et notés dans le processus de l'application.
+  - Les traits sous l'IHM native (décorations) ne sont pas faits : la carte reste en cellules, comme au terminal.
+- **`SimNetwork>>faults`.** Journal daté et borné des pannes injectées, notifié. Le `log` existant garde sa forme : `89-node-sim` compare deux scénarios par lui.
+- **Inventaire sans parcours du tas.** Le premier essai relisait `Node allInstances` à chaque relecture de l'outil, chaque seconde et en priorité d'application. Dans le test, le lien `beta — gamma`, jamais coupé, se perdait sur un délai : les battements (100 ms, perte à 500 ms) n'avaient plus le temps de passer.
+  - `NetWatch register:` est maintenant appelé à la création (`Node named:`, `Supervisor strategy:…`, `SimNetwork new`, `Reflector new`, `ReplicatedSession>>setClient:`). Il tient l'objet par une `WeakRef`, dont la cellule est rendue quand l'objet est mort.
+  - L'inventaire suit donc l'ordre de création : deux tests désignent maintenant leurs objets par identité.
+- **Test.** `tests/stl/99-nodemap.st`, avec trois nœuds sur un réseau simulé :
+  - liens et carte en cellules ;
+  - `c`, puis le pair perdu après `timeoutMs` (`#timeout`), vu par l'outil et noté au journal ;
+  - `r` puis `n` : de nouveau vivant ;
+  - `d` refuse un retard invalide puis pose 40 ms ;
+  - `f` : perdu (`closed`) ;
+  - second lien coupé sur la carte (`┄`, le premier `·`) ;
+  - désabonnement à la fermeture.

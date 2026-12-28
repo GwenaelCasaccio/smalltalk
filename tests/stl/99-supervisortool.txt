@@ -29,11 +29,11 @@ true
 true
 true
 superviseur oneForOne  arrêté  3 enfant(s)
+▸ superviseur oneForAll  arrêté  1 enfant(s)
 ▾ superviseur oneForOne  arrêté  3 enfant(s)
     #w  permanent  mort  relancé 4 fois
     #inner  permanent  mort
     #v  permanent  mort
-▸ superviseur oneForAll  arrêté  1 enfant(s)
 
 0
 fin

@@ -107,6 +107,7 @@ Object subclass: ReplicatedSession [
   seal: aString [ ^key isNil ifTrue: [aString] ifFalse: [Crypto seal: aString key: key] ]
   open: aString [ ^key isNil ifTrue: [aString] ifFalse: [Crypto open: aString key: key] ]
   setClient: aClient [
+    NetWatch register: self.
     client := aClient.
     lock := Semaphore forMutualExclusion.
     buffer := OrderedCollection new.

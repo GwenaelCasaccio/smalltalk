@@ -140,7 +140,7 @@ Error subclass: NodeError [ ]
 
 Object subclass: Node [
   | name secret service servers peers lock heartbeatMs timeoutMs handshakeMs registry |
-  Node class >> named: aString [ ^self basicNew setName: aString ]
+  Node class >> named: aString [ ^NetWatch register: (self basicNew setName: aString) ]
   setName: aString [
     name := aString.
     servers := OrderedCollection new.
@@ -635,7 +635,7 @@ Object subclass: SupervisorChild [
 
 Object subclass: Supervisor [
   | strategy maxRestarts periodMs specs restarts restartCount state deathReason deadBlocks history |
-  Supervisor class >> strategy: aSymbol maxRestarts: n inMs: ms [ ^self basicNew setStrategy: aSymbol maxRestarts: n inMs: ms ]
+  Supervisor class >> strategy: aSymbol maxRestarts: n inMs: ms [ ^NetWatch register: (self basicNew setStrategy: aSymbol maxRestarts: n inMs: ms) ]
   setStrategy: aSymbol maxRestarts: n inMs: ms [
     (#(#oneForOne #oneForAll #restForOne) includes: aSymbol) ifFalse: [^NodeError signal: 'stratégie inconnue : ' , aSymbol printString].
     strategy := aSymbol. maxRestarts := n. periodMs := ms.
@@ -860,10 +860,20 @@ Object subclass: SimTransport [
 ]
 
 Object subclass: SimNetwork [
-  | links log |
-  SimNetwork class >> new [ ^self basicNew init ]
-  init [ links := Dictionary new. log := OrderedCollection new ]
+  | links log faults |
+  SimNetwork class >> new [ ^NetWatch register: self basicNew init ]
+  init [ links := Dictionary new. log := OrderedCollection new. faults := OrderedCollection new ]
   log [ ^log ]
+  "pannes injectées (outils réseau, #142), de la plus ancienne à la plus récente : {horloge en ms.
+   #partition, #heal, #delay ou #reset. nom. nom. retard ou nil} (au plus 64)"
+  faults [ ^faults asArray ]
+  fault: aSymbol between: a and: b detail: x [
+    | f |
+    f := {Delay millisecondClock. aSymbol. a name. b name. x}.
+    faults addLast: f.
+    faults size > 64 ifTrue: [faults removeFirst].
+    NetWatch notify: #fault source: self detail: f
+  ]
   "les liaisons : {nom. nom} -> SimLink (outils réseau)"
   links [ ^links copy ]
   linkBetween: a and: b ifAbsent: aBlock [ ^links at: (self keyOf: a and: b) ifAbsent: aBlock ]
@@ -881,12 +891,13 @@ Object subclass: SimNetwork [
     failure isNil ifFalse: [^NodeError signal: failure].
     ^peer
   ]
-  delay: ms between: a and: b [ (self linkBetween: a and: b) delayMs: ms ]
-  partition: a from: b [ log add: {#partition. a name. b name}. (self linkBetween: a and: b) held: true ]
-  heal: a with: b [ log add: {#heal. a name. b name}. (self linkBetween: a and: b) held: false ]
+  delay: ms between: a and: b [ (self linkBetween: a and: b) delayMs: ms. self fault: #delay between: a and: b detail: ms ]
+  partition: a from: b [ log add: {#partition. a name. b name}. (self linkBetween: a and: b) held: true. self fault: #partition between: a and: b detail: nil ]
+  heal: a with: b [ log add: {#heal. a name. b name}. (self linkBetween: a and: b) held: false. self fault: #heal between: a and: b detail: nil ]
   "réinitialisation (RST) : les deux côtés voient la fin"
   reset: a with: b [
     log add: {#reset. a name. b name}.
+    self fault: #reset between: a and: b detail: nil.
     (a peers select: [:p | p remoteName = b name]) do: [:p | p channel transport reset]
   ]
 ]

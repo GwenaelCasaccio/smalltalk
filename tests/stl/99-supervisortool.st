@@ -30,7 +30,7 @@ Eval [
   {t tree expandedKeys size. t tree rows size} printNl.
   rows value do: [:l | l displayNl].
   "détail d'un superviseur et d'un enfant"
-  t tree selectNode: t tree roots first. t showItem.
+  t tree selectNode: (t tree roots detect: [:x | x supervisor == sup]). t showItem.
   ((t info text indexOfSubstring: 'Intensité : au plus 2 relance(s) en 100000 ms') > 0) printNl.
   t tree selectNode: (t tree rows at: 2) first. t showItem.
   t item label displayNl.
@@ -55,7 +55,7 @@ Eval [
   (d message startsWith: 'Erreur') printNl.
   rows value do: [:l | l displayNl].
   "sans enfant choisi"
-  t tree selectNode: t tree roots first.
+  t tree selectNode: (t tree roots detect: [:x | x supervisor == sup]).
   d handleEvent: $r value.
   d message printNl.
   "intensité dépassée : le superviseur s'arrête, l'arbre le montre"
@@ -63,11 +63,11 @@ Eval [
   w := sup childAt: #w. w kill.
   (waitFor value: [(sup childAt: #w) notNil and: [(sup childAt: #w) ~~ w]]) printNl.
   (sup childAt: #w) kill.
-  (waitFor value: [t tree roots first label includesSubstring: 'arrêté']) printNl.
-  t tree selectNode: t tree roots first. t showItem.
+  (waitFor value: [(t tree roots detect: [:x | x supervisor == sup]) label includesSubstring: 'arrêté']) printNl.
+  t tree selectNode: (t tree roots detect: [:x | x supervisor == sup]). t showItem.
   ((t info text indexOfSubstring: 'cause : shutdown') > 0) printNl.
   ((t info text indexOfSubstring: 'intensité dépassée') > 0) printNl.
-  t tree roots first label displayNl.
+  (t tree roots detect: [:x | x supervisor == sup]) label displayNl.
   treeText value do: [:l | l displayNl].
   "fermer l'application : plus abonnée"
   t closeActiveWindow.

@@ -135,6 +135,16 @@ Application « Superviseurs » (catégorie Conteneurs, `st/kernel/99-supervisort
   - `?` aide.
 - **Ce qu'il ne montre pas encore.** Les superviseurs d'un pair ne se lisent que par des envois lointains : ils relèvent de l'outil des pairs.
 
+Application « Carte des nœuds » (`st/kernel/99-nodemap.st`) :
+- **La carte.** Elle est en cellules : les nœuds de la VM et les pairs qu'ils connaissent, sur une ellipse, avec un trait par lien (`─ │ ╱ ╲` vivant, `┄` coupé, `·` perdu).
+- **Le détail du lien choisi.** Son état (perdu, et pourquoi), le dernier message reçu, les messages et octets dans chaque sens, les questions en attente et le retard. Suit un journal : les pannes injectées, et ce qu'elles provoquent (pairs perdus, enfants relancés).
+- **Les pannes à la main**, sur le réseau simulé, quand les deux nœuds sont dans la VM :
+  - `c` couper (`partition:from:`) ;
+  - `r` rétablir ;
+  - `d` délai ;
+  - `f` fermer (RST) ;
+  - `n` nouvelle connexion.
+
 Composant réutilisable : `Tree` (`st/kernel/92-wxdata.st`) suit des données relues. Avec `keyBlock:`, l'état (dépliage, nœud courant) suit une clé et non l'identité des objets recréés. `roots:` remplace les racines, `attrBlock:` colore un nœud, et `selectNode:`, `expandAll` et `expandToDepth:` complètent l'interface.
 
 ## Ce que lisent les outils
@@ -153,4 +163,5 @@ Pour écrire un outil ou un script d'observation (`st/kernel/89-netwatch.st`) :
   - `ReflectorRoom>>messageCount`, `byteCount`, `directCount`.
   - `ReplicatedSession>>replicaAgeMs`.
 - **Superviseurs pilotés.** `restartChild:` (hors de l'intensité), `terminateChild:`, `addChild:start:restart:` (lancé tout de suite si le superviseur tourne) ; `SupervisorChild>>starts` donne le nombre de lancements.
-- **Inventaire.** `NetWatch nodes`, `supervisors`, `sessions`, `reflectors`, `simNetworks` : les objets de la VM, d'après le tas.
+- **Inventaire.** `NetWatch nodes`, `supervisors`, `sessions`, `reflectors`, `simNetworks` : les objets de la VM, inscrits à leur création et tenus faiblement, sans parcours du tas.
+- **Pannes injectées.** `SimNetwork>>faults` : `{ms. #partition|#heal|#delay|#reset. nom. nom. retard}`, 64 au plus, chacune notifiée (`#fault`).

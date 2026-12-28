@@ -195,7 +195,7 @@ Object subclass: ReflectorRoom [
 
 Object subclass: Reflector [
   | rooms lock tickMs maxMembers maxRooms servers ticker refused |
-  Reflector class >> new [ ^self basicNew init ]
+  Reflector class >> new [ ^NetWatch register: self basicNew init ]
   init [
     rooms := Dictionary new. lock := Semaphore forMutualExclusion. tickMs := 50.
     maxMembers := 64. maxRooms := 1000. servers := OrderedCollection new. refused := 0
@@ -319,5 +319,5 @@ Object subclass: ReflectorClient [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Character Delay Dictionary Error Object OrderedCollection RpcStreamTransport
+"requires: Array Character Delay Dictionary Error NetWatch Object OrderedCollection RpcStreamTransport
   Semaphore ServerSocket String WireError WriteStream"
