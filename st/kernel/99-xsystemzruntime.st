@@ -9815,6 +9815,31 @@ Object subclass: SysRuntime [
     <lisp: ''stjit-zone''>
     ^(4 * (e - (Lisp at: ''stjit-orig''))) bitAnd: (self stjitArenaMask - 31)
   ]
+  "retour de la valeur v et sortie (ret 1) : finish-return! en ligne (#477 : un appel de moins par
+   retour) ; do-return! ne collecte pas, v reste valable dans RU"
+  SysRtJit class >> slFinishReturn: v [
+    | t ok |
+    self le: 1 d: RU a: v.
+    A1 := self lr: RU.
+    t := self lreg.
+    self lcall: (Lisp addressOf: ''do-return!'') n: 1 d: t.
+    ok := self llab.
+    self le: 11 d: -1 a: (self lr: t) b: (self ll: ok).
+    self le: 6 d: -1 a: (self lg: (Lisp addressOf: ''run-result'')) b: (self lr: RU).
+    self le: 6 d: -1 a: (self lg: (Lisp addressOf: ''run-done'')) b: (self li: 1).
+    self le: 6 d: -1 a: (self lg: (Lisp addressOf: ''run-break'')) b: (self li: 1).
+    self lplace: ok.
+    ^self le: 8 d: -1 a: (self li: 1)
+  ]
+  "d := stjit-arena + zone de la traduction en cours (stjit-zone de ip-jit), calculée en ligne à
+   l''entrée au lieu d''un appel (#477)"
+  SysRtJit class >> slZoneInto: d [
+    | t |
+    t := self lbin: 17 a: (self lg: (Lisp addressOf: ''ip-jit'')) b: (self lg: (Lisp addressOf: ''stjit-orig'')) d: -1.
+    t := self lbin: 24 a: t b: (self li: 2) d: -1.
+    t := self lbin: 21 a: t b: (self li: self stjitArenaMask - 31) d: -1.
+    ^self lbin: 16 a: t b: (self lg: (Lisp addressOf: ''stjit-arena'')) d: d
+  ]
   SysRtJit class >> stjitProfNew: e [
     <lisp: ''stjit-prof-new!''>
     | n p i a c |
@@ -10688,15 +10713,11 @@ Object subclass: SysRuntime [
       "(la valeur reste un opérande à travers les setg)"
       v := self slVal: d - 1.
       self slSync: next d: d - 1.
-      A1 := v.
-      self lcall: (Lisp addressOf: ''finish-return!'') n: 1 d: -1.
-      self le: 8 d: -1 a: (self li: 1).
+      self slFinishReturn: v.
       ^1].
     op = self opReturnSelf ifTrue: [
       self slSync: next d: d.
-      A1 := self lr: RS.
-      self lcall: (Lisp addressOf: ''finish-return!'') n: 1 d: -1.
-      self le: 8 d: -1 a: (self li: 1).
+      self slFinishReturn: (self lr: RS).
       ^1].
     op = self opReturnHome ifTrue: [
       self slFlush: d.
@@ -10846,9 +10867,7 @@ Object subclass: SysRuntime [
     self le: 1 d: RC0 a: (self lg: (Lisp addressOf: ''ip-ctx'')).
     self slRefresh.
     self le: 1 d: REj a: (self lg: (Lisp addressOf: ''ip-jit'')).
-    A1 := self lg: (Lisp addressOf: ''ip-jit'').
-    w := self lcall: (Lisp addressOf: ''stjit-zone'') n: 1 d: self lreg.
-    self lbin: 16 a: (self lr: w) b: (self lg: (Lisp addressOf: ''stjit-arena'')) d: RIb.
+    self slZoneInto: RIb.
     "(entrées : débuts des blocs et points de reprise ; un autre pc : ret 0)"
     i := 0.
     [i < nb] whileTrue: [
@@ -12313,9 +12332,7 @@ Object subclass: SysRuntime [
     op = 32 ifTrue: [
       self le: 6 d: -1 a: (self lg: (Lisp addressOf: ''ip-pc'')) b: (self li: (self ssaInt: (self ssaPl: sm k: 5) k: o)).
       self le: 6 d: -1 a: (self lg: (Lisp addressOf: ''ip-sp'')) b: (self li: 6 + fr).
-      A1 := self ssaV: sm v: (self ssaU16: sm p: p + 1).
-      self lcall: (Lisp addressOf: ''finish-return!'') n: 1 d: -1.
-      self le: 8 d: -1 a: (self li: 1).
+      self slFinishReturn: (self ssaV: sm v: (self ssaU16: sm p: p + 1)).
       ^sites].
     "le reste (fermetures, contextes englobants, retour non local, désoptimisation) : la version le fait"
     self ssaExit: sm o: o.
@@ -12388,9 +12405,7 @@ Object subclass: SysRuntime [
     self lload: (self lr: RC) off: 56 d: RS.
     self le: 1 d: REj a: (self lg: (Lisp addressOf: ''ip-jit'')).
     self le: 1 d: RG a: (self lg: (Lisp addressOf: ''gc-moves'')).
-    A1 := self lg: (Lisp addressOf: ''ip-jit'').
-    c := self lcall: (Lisp addressOf: ''stjit-zone'') n: 1 d: self lreg.
-    self lbin: 16 a: (self lr: c) b: (self lg: (Lisp addressOf: ''stjit-arena'')) d: RIb.
+    self slZoneInto: RIb.
     k := 0.
     [k < nv] whileTrue: [((Memory at: VReg + (8 * k)) >= 0 and: [(self ssaInt: (self oopAt: pl i: 10) k: k) = -1]) ifTrue: [self le: 1 d: (Memory at: VReg + (8 * k)) a: (self li: 0)]. k := k + 1].
     self ssaLoadArgs: sm.
@@ -15920,6 +15935,7 @@ Object subclass: SysRuntime [
     self fn: ''stjit-int-slow!'' at: (Lisp addressOf: ''stjit-int-slow!'') args: 2 gc: 1.
     self fn: ''stjit-zone'' at: (Lisp addressOf: ''stjit-zone'') args: 1 gc: 0.
     self fn: ''finish-return!'' at: (Lisp addressOf: ''finish-return!'') args: 1 gc: 1.
+    self fn: ''do-return!'' at: (Lisp addressOf: ''do-return!'') args: 1 gc: 0.
     self fn: ''attempt-to-assign!'' at: (Lisp addressOf: ''attempt-to-assign!'') args: 2 gc: 1.
     self fn: ''gc-check!'' at: (Lisp addressOf: ''gc-check!'') args: 0 gc: 1.
     self fn: ''oop-alloc'' at: (Lisp addressOf: ''oop-alloc'') args: 3 gc: 0.
@@ -15940,6 +15956,10 @@ Object subclass: SysRuntime [
     self global: ''ip-jit'' at: (Lisp addressOf: ''ip-jit'') obj: 0.
     self global: ''gc-moves'' at: (Lisp addressOf: ''gc-moves'') obj: 0.
     self global: ''stjit-arena'' at: (Lisp addressOf: ''stjit-arena'') obj: 0.
+    self global: ''stjit-orig'' at: (Lisp addressOf: ''stjit-orig'') obj: 0.
+    self global: ''run-result'' at: (Lisp addressOf: ''run-result'') obj: 1.
+    self global: ''run-done'' at: (Lisp addressOf: ''run-done'') obj: 0.
+    self global: ''run-break'' at: (Lisp addressOf: ''run-break'') obj: 0.
     self global: ''prof-on'' at: (Lisp addressOf: ''prof-on'') obj: 0.
     self global: ''prof-counting'' at: (Lisp addressOf: ''prof-counting'') obj: 0.
     self global: ''step-proc'' at: (Lisp addressOf: ''step-proc'') obj: 1.

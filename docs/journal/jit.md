@@ -2931,3 +2931,23 @@ La CI de la PR a signalé trois bancs en régression : `composite` +11 %, `gcpau
   - `setfield 0 0` sans `isclass 0`, mêmes résultats en ligne et par les bytecodes.
   - Une sous-classe créée ensuite qui redéfinit `v:` délie la version, et son résultat est exact.
   - Suite au seuil 1.
+
+### Étape 6 : activations entre versions (#477, 2026-12-28)
+- **Mesure** : fib 27 avec sa version liée (`Optimizer intLowered:`, optimiseur automatique coupé) coûte 465,0 M instructions, soit 731 par appel natif vers natif.
+- **Répartition** : par `perf record -e instructions` sur fib 34 (fonctions Lisp nommées par `ST_FUNCTIONS`), en part du fil principal :
+  - `stjit-send!` avec l'activation : 15 % ;
+  - code natif des traductions : 13 % ;
+  - `do-return!` et `finish-return!` : 11 % ;
+  - remplissage et copie des contextes (opérations par blocs) : 3 %.
+- **Faits** :
+  - La zone des caches en ligne est calculée dans le prologue de chaque traduction (`slZoneInto:`, quatre opérations) au lieu d'appeler `stjit-zone` à chaque entrée.
+  - Un retour natif appelle `do-return!` et pose lui-même les globales de fin (`slFinishReturn:`) au lieu de passer par `finish-return!`.
+  - `stjit-orig`, `run-result`, `run-done` et `run-break` sont déclarées au vérificateur de la LIR, et `do-return!` (sans collecte) à sa table des fonctions.
+  - fib 27 passe de 465,0 à 461,2 M (−0,8 %).
+- **Essayé et retiré** :
+  - Inliner `stjit-activate!` dans `stjit-send!` : +4,4 M, le cadre plus grand de `stjit-send!` coûte plus que l'appel évité.
+  - Inliner `ctx-touch!` : aucun effet.
+  - Inliner `stjit-enter!` : aucun effet, le retour vers une version ne passe pas par lui.
+  - Un appel de fonction du runtime ne coûte qu'environ 3 instructions : les gains par appel retiré sont petits.
+- **Reste** : l'activation elle-même (contexte recyclé rempli, cases, globales `ip-*`, compteur du JIT) et le retour (contexte rendu, état de l'appelant relu). Les réduire nettement demande un appel direct de natif à natif : contexte posé par le code natif de l'appelant quand le cache en ligne désigne une traduction, retour sans repasser par `stjit-send!`. C'est un changement du protocole entre le runtime et le code natif, laissé à une épique à part.
+- **Tests** : `stl/43-stjit*`, `stl/85`, `lir`, `optimizer.st`, `deoptimization`, `optimizerssa`.
