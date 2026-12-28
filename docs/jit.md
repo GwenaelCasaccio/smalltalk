@@ -459,17 +459,23 @@ Une méthode récursive que l'optimiseur refuse (rien à inliner, comme `fib`) p
 passes quand elles y mettent des opérations entières (`Optimizer class >> intLowered:`, #470, compté
 `#intLowered`). Un receveur qui n'est pas un SmallInteger désoptimise.
 
-Mesures (`bench/realtime/irlowering.st`, millions d'instructions de la VM ; avant l'épique, puis avec
-les passes, puis sans elles) :
+Mesures (`bench/realtime/irlowering.st`, millions d'instructions de la VM). Colonnes : avant l'épique
+#467 ; avec les passes à la fin de #467 ; avec les passes après l'épique #480 ; sans les passes après
+l'épique #480 :
 
-| | avant #467 | passes | sans passes |
-|---|---|---|---|
-| `sum:n:` (boucle, `dot:` inliné) | 46,5 | 22,8 | 51,6 |
-| `pts:` (allocations) | 782,7 | 775,5 | 783,1 |
-| `inj:` (`inject:into:`) | 264,3 | 50,4 | 55,2 |
-| fib 24 | pas de version | 109,8 | 114,4 (JIT seul) |
+| | avant #467 | passes (#467) | passes (#480) | sans passes |
+|---|---|---|---|---|
+| `sum:n:` (boucle, `dot:` inliné) | 46,5 | 22,8 | 22,8 | 51,6 |
+| `pts:` (allocations) | 782,7 | 775,5 | 669,0 | 778,9 |
+| `inj:` (`inject:into:`) | 264,3 | 50,4 | 47,1 | 55,2 |
+| fib 24 | pas de version | 109,8 | 108,9 | 113,5 (JIT seul) |
 
-Le gain d'`inj:` vient surtout des envois spéciaux en ligne, qui servent aussi sans les passes.
+Le gain d'`inj:` vient surtout des envois spéciaux en ligne, qui servent aussi sans les passes. Celui
+de `pts:` vient de l'allocation en ligne (#476).
+
+Un appel de natif à natif coûte encore environ 725 instructions (#477) : environ 15 % pour l'envoi et
+l'activation, 11 % pour le retour, 13 % pour le code natif (`perf`, fib). Le réduire nettement demande un
+appel direct, sans repasser par `stjit-send!`.
 
 ## LIR : IR de bas niveau du JIT des méthodes (épique #455)
 

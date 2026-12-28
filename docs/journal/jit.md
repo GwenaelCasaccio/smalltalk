@@ -2951,3 +2951,21 @@ La CI de la PR a signalé trois bancs en régression : `composite` +11 %, `gcpau
   - Un appel de fonction du runtime ne coûte qu'environ 3 instructions : les gains par appel retiré sont petits.
 - **Reste** : l'activation elle-même (contexte recyclé rempli, cases, globales `ip-*`, compteur du JIT) et le retour (contexte rendu, état de l'appelant relu). Les réduire nettement demande un appel direct de natif à natif : contexte posé par le code natif de l'appelant quand le cache en ligne désigne une traduction, retour sans repasser par `stjit-send!`. C'est un changement du protocole entre le runtime et le code natif, laissé à une épique à part.
 - **Tests** : `stl/43-stjit*`, `stl/85`, `lir`, `optimizer.st`, `deoptimization`, `optimizerssa`.
+
+### Bilan de l'épique #480 (#479, 2026-12-28)
+
+| Étape | Issue | Fait |
+|---|---|---|
+| 1 | #473 | accès indexés `isize`, `iat`, `iatput` dans l'IR et en natif |
+| 2 | #474 | sorties rares des accès indexés, validité par bloc |
+| 3 | #475 | budget de l'optimiseur (20 ms de travail, 5 ms de pause) |
+| 4 | #476 | allocation en ligne (op `new`) |
+| 5 | #478 | SETFIELD de self sans garde |
+| 6 | #477 | activations : zone et retour en ligne, analyse |
+
+- **Mesures** (`irlowering.st`, M instructions) : `sum:n:` 22,8 (inchangé), `pts:` 775,5 → 669,0, `inj:` 50,4 → 47,1, fib 24 109,8 → 108,9. `ocollection` do: (100 éléments) : 18 290 → 15 284 instructions par appel (#474).
+- **Pas fait** :
+  - Appel direct de natif à natif, qui demande un changement du protocole entre le runtime et le code natif.
+  - Lectures de champs sorties des boucles qui gardent un point d'interruption.
+  - Allocation en ligne d'un objet à partie indexée (`new:`).
+- **Guide** : `docs/jit.md`, section « Passes de l'IR SSA » (`indexArrays`, `inlineAllocations`, budget de l'optimiseur, tableau des mesures).
