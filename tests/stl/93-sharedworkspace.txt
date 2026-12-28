@@ -4,7 +4,7 @@
 ('tout' 8 8 )
 6
 true
-'Workspace partagé : ws'
+'Workspace partagé : ws — présents : 1 (moi)'
 true
 true
 '3 + 4'

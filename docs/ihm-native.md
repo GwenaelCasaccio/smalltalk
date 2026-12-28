@@ -162,3 +162,5 @@ image est écrite) : première image du bureau natif ≈ 0,2 s au lieu de 2,5 s,
   `remoteapp.st` (décorations d'une VM enfant).
 - `ffi/test.sh` : l'assistant réel, `--headless`. Avec `FFI_GTK=1`, aussi GTK ; avec `FFI_WINDOW=1`, la fenêtre de l'assistant, GTK ou Cocoa. `FFI_DISPLAY_ONLY=1` ne construit que `st-display`, ce qui convient à macOS. Le job CI `ffi-macos` construit l'assistant Cocoa et le vérifie, en `--headless` puis avec une vraie fenêtre (`ffi/tests/display-window.st`).
 - `node wasm/display-smoke.mjs web/www/vm_web.wasm web/www/st.img` : l'écran de la page.
+
+Calque `#peercaret` (présence des sessions partagées, `docs/croquet.md`) : un filet vertical de deux pixels à gauche d'une cellule, de la couleur d'un participant. Données : `{couleur}`, l'une de `#red #green #yellow #blue #magenta #cyan`.

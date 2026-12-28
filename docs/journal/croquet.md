@@ -185,3 +185,26 @@ Puis 64 Ko : à 32 Ko, la variante à petits pas du GC (`ST_GC_STEP=200 ST_GC_YO
   - un rapport sans le contenu ;
   - un client déconnecté, vu parti par l'autre ;
   - une salle fermée qui disparaît.
+
+### Outils réseau 8 (#148) : présence (2026-12-28)
+- **Le canal.** `SessionPresence` (`89-replicasession.st`) passe par les envois directs du réflecteur (`'v'` suivi du Wire, chiffré par `seal:`), jamais par le flot : la réplique, les empreintes et le modèle ne la voient pas. Le test vérifie que la version du modèle reste la même et qu'une comparaison d'empreintes ne trouve aucune divergence. L'empreinte elle-même ne peut pas servir de témoin : la calculer change la mémoire de la réplique.
+- **Ce qui est vérifié.** Un message vient d'un participant connu, fait 1 Ko au plus, a la forme `#p` avec 6 éléments ; l'application tient en 32 octets ; les indices sont des entiers de 0 à 1 000 000 ; la sélection a 4 éléments ; le chemin, 32 au plus.
+- **Le cycle.** La présence est publiée seulement quand elle change. Celle des présents est renvoyée à un arrivant (`#arrived`) et celle d'un partant est oubliée (`departed:`).
+- **Les vues.**
+  - `SharedTextView`, sous-classe de `TextView` du Workspace partagé, dessine les curseurs et sélections des autres après le texte.
+  - `OutlineView` reçoit une pastille ● de couleur au bout de la ligne choisie par un autre.
+  - Les deux posent sous l'IHM native le calque `#peercaret` (`PixelLook`, `Screen overlayKinds`).
+  - Le titre liste les présents, relu par le minuteur de la présence.
+- **Piège.** `92-widgets.st` n'a pas été changé : deux classes `View` (`89-views.st` et les widgets) font échouer la régénération des objets d'amorçage dès que ce fichier change. Règle ajoutée dans `AGENTS.md`.
+- **Test.** `tests/stl/99-presence.st` (port 47666) couvre :
+  - les présences forgées refusées ;
+  - les couleurs ;
+  - les présents dans les titres ;
+  - le curseur, puis la sélection, vus chez l'autre ;
+  - le modèle inchangé et aucune divergence ;
+  - la cellule colorée au terminal ;
+  - une présence forgée par un pair (indices négatifs, trop longue, pas du Wire, pair inconnu) ignorée ;
+  - le départ ;
+  - l'élément choisi dans le plan.
+
+  Les titres de `93-sharedworkspace` et `99-sharedoutline` ont été bénis.

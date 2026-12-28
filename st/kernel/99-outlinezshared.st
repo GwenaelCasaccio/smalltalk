@@ -163,8 +163,30 @@ SharedModel subclass: SharedOutlineModel [
 ]
 
 "--- sur chaque hôte"
+"éléments choisis par les autres participants (présence, #148) : {nœud. couleur 1-6} ; une pastille
+ de la couleur au bout de la ligne, et à l'écran natif un filet (calque #peercaret)"
+OutlineView extend [
+  peerMarks [ ^(self propertyAt: #peerMarks) ifNil: [#()] ]
+  peerMarks: anArray [ self propertyAt: #peerMarks put: anArray. self invalidate ]
+  drawOn: c [
+    super drawOn: c.
+    (self propertyAt: #peerMarks) isNil ifFalse: [self drawPeerMarksOn: c]
+  ]
+  drawPeerMarksOn: c [
+    | its |
+    its := self items.
+    self peerMarks do: [:m | | i y |
+      i := its identityIndexOf: (m at: 1).
+      y := i - 1 - self top.
+      (i > 0 and: [y between: 0 and: c height - 1]) ifTrue: [
+        c text: '●' x: c width - 1 y: y attr: (Attr fg: (m at: 2)).
+        c isDecorating ifTrue: [
+          c decorate: #peercaret rect: (Rect x: 0 y: y width: 1 height: 1) data: {#(#red #green #yellow #blue #magenta #cyan) at: (m at: 2)}]]]
+  ]
+]
+
 OutlineTool subclass: SharedOutlineTool [
-  | link room known |
+  | link room known presenceTimer |
   SharedOutlineTool class >> appName [ ^'Plan partagé' ]
   "rejoint (ou crée) la salle aRoom du réflecteur anAddress ; le premier y met anOutline (nil : un
    plan vide)"
@@ -182,6 +204,7 @@ OutlineTool subclass: SharedOutlineTool [
     link := SharedModelView join: aRoom at: anAddress model: #SharedOutlineModel onEvent: [:e |
       e = #(#joined)
         ifTrue: [
+          self post: [self startPresence].
           (first notNil and: [link session client members size = 1]) ifTrue: [
             link do: #load: with: {SharedOutlineOps encodeNode: first}].
           link do: #refresh with: #()]
@@ -215,7 +238,7 @@ OutlineTool subclass: SharedOutlineTool [
       (SharedOutlineOps decode: (e at: 3) root: true) ifNotNil: [:o |
         known := e at: 2.
         self setOutline: o.
-        window title: 'Plan partagé : ' , room].
+        self showPresence].
       ^self].
     known isNil ifTrue: [^self].
     (e first = #refused and: [e size = 3]) ifTrue: [
@@ -225,9 +248,51 @@ OutlineTool subclass: SharedOutlineTool [
       sel := tree selectedItem.
       (SharedOutlineOps apply: (e at: 3) to: outline) ifFalse: [^link do: #refresh with: #()].
       known := e at: 2.
-      ^self afterEdit: ((sel notNil and: [sel root == outline]) ifTrue: [sel] ifFalse: [nil])].
+      self afterEdit: ((sel notNil and: [sel root == outline]) ifTrue: [sel] ifFalse: [nil]).
+      ^self showPresence].
     "une modification manquée : tout redemander"
     (e first = #edit and: [e size = 4 and: [(e at: 2) > (known + 1)]]) ifTrue: [link do: #refresh with: #()]
+  ]
+  "--- présence (#148) : l'élément choisi publié à part (jamais dans le modèle), ceux des autres
+   marqués de leur couleur ; les présents dans le titre"
+  startPresence [
+    | s |
+    s := self sharedSession.
+    s isNil ifTrue: [^self].
+    s onPresence: [:p | self postQuiet: [self showPresence]].
+    presenceTimer isNil ifTrue: [presenceTimer := desktop every: 300 do: [self postQuiet: [self publishPresence. self refreshTitle]]].
+    window onClose: [:w | presenceTimer isNil ifFalse: [presenceTimer cancel]. self class openTools remove: self ifAbsent: [nil]. self leave]
+  ]
+  publishPresence [
+    | s n |
+    s := self sharedSession.
+    (s isNil or: [known isNil]) ifTrue: [^self].
+    n := tree selectedItem.
+    (n isNil or: [n root ~~ outline]) ifTrue: [^self].
+    s publishPresence: (SessionPresence app: 'outline' path: n sharedPath)
+  ]
+  presenceTimer [ ^presenceTimer ]
+  showPresence [
+    | s marks |
+    s := self sharedSession.
+    (s isNil or: [known isNil]) ifTrue: [^self].
+    marks := OrderedCollection new.
+    s presence keysAndValuesDo: [:p :v |
+      (v app = 'outline' and: [v path notNil]) ifTrue: [
+        (outline sharedAt: v path) ifNotNil: [:n | marks add: {n. SessionPresence colorIndexOf: p}]]].
+    tree peerMarks: marks asArray.
+    self refreshTitle.
+    desktop invalidate
+  ]
+  refreshTitle [
+    | s t w |
+    s := self sharedSession.
+    (s isNil or: [known isNil]) ifTrue: [^self].
+    w := WriteStream on: String new.
+    w nextPutAll: 'Plan partagé : '; nextPutAll: room; nextPutAll: ' — présents : '; print: link me; nextPutAll: ' (moi)'.
+    (s participants reject: [:p | p = link me]) do: [:p | w nextPutAll: ', '; print: p; nextPutAll: ' '; nextPutAll: (SessionPresence colorOf: p)].
+    t := w contents.
+    window title = t ifFalse: [window title: t. desktop invalidate]
   ]
   leave [ link isNil ifFalse: [link close. link := nil] ]
   stopProcess [
@@ -237,5 +302,6 @@ OutlineTool subclass: SharedOutlineTool [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Error Integer Object OrderedCollection Outline OutlineGroup OutlineInsert OutlineMove
-  OutlineNode OutlineRemove OutlineSandbox OutlineTool SharedModel SharedModelView"
+"requires: Array Attr Error Integer Object OrderedCollection Outline OutlineGroup OutlineInsert OutlineMove
+  OutlineNode OutlineRemove OutlineSandbox OutlineTool OutlineView Rect SessionPresence SharedModel SharedModelView
+  String WriteStream"

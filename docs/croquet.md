@@ -184,3 +184,10 @@ L'application « Réflecteur » (`st/kernel/99-reflectortool.st`) montre les ré
 - **Ce qu'elle ne montre pas.** Jamais le contenu d'un message. Le réflecteur ne garde ni instantané ni état : la persistance d'une session est chez ses participants.
 - **Les touches.** `f` ferme une salle (tous ses clients sont déconnectés), `d` déconnecte un client.
 - **Le relais de la page.** Le réflecteur de `wasm/relay.mjs` n'y figure pas : il a son journal (`--verbose`).
+
+## Présence
+
+Chacun sait qui est là et ce qu'il fait.
+- **Ce qu'on voit.** Le titre du Workspace partagé et du plan partagé liste les présents, avec la couleur de chacun (`SessionPresence colorOf:`, d'après son numéro : la même chez tous). Le curseur et la sélection des autres sont montrés dans le Workspace, l'élément qu'ils ont choisi dans le plan : au terminal, des cellules colorées ou une pastille ; sous l'IHM native, en plus un filet de la couleur (calque `#peercaret`).
+- **Comment elle circule.** La présence est un état de vue (`SessionPresence` : application, curseur, sélection, chemin d'un élément). Elle est publiée par `ReplicatedSession>>publishPresence:`, seulement quand elle a changé (vérifié toutes les 300 ms), et envoyée directement à chaque participant, chiffrée comme le reste quand la salle a un secret. Elle n'entre jamais dans le flot : ni la réplique ni ses empreintes ne la voient, elle ne peut pas faire diverger. Un arrivant reçoit celle des présents, et celle d'un partant est oubliée.
+- **Ce qu'un pair envoie.** Sa présence est vérifiée (`SessionPresence fromWire:` : forme, textes de 32 octets, indices bornés, 1 Ko au plus) ; une présence mal formée est ignorée. `presence` rend celle des autres, `onPresence:` prévient d'un changement.

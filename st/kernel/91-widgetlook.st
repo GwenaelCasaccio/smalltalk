@@ -6,7 +6,7 @@
 Object subclass: PixelLook [
   | theme form cellW cellH |
   PixelLook class >> theme: t cellWidth: w height: h [ ^self basicNew setTheme: t cellWidth: w height: h ]
-  PixelLook class >> kinds [ ^#(#button #check #switch #radio #progress #scroll #menu #wtitle #wframe #wedge #shadow #menubar #dock #deskicon #chart #slidetext #eventblock #tab #squiggle) ]
+  PixelLook class >> kinds [ ^#(#button #check #switch #radio #progress #scroll #menu #wtitle #wframe #wedge #shadow #menubar #dock #deskicon #chart #slidetext #eventblock #tab #squiggle #peercaret) ]
   setTheme: t cellWidth: w height: h [ theme := t. cellW := w. cellH := h ]
 
   "--- décorations d'une autre VM (fenêtre distante) : rectangles en tableaux pour le Wire, puis
@@ -58,6 +58,7 @@ Object subclass: PixelLook [
       ^d size = 4 and: [(str value: d first) and: [(str value: (d at: 2)) and: [(#(#red #green #yellow #blue #magenta #cyan) includes: (d at: 3)) and: [bool value: (d at: 4)]]]]].
     kind == #tab ifTrue: [^d size = 2 and: [(str value: d first) and: [bool value: (d at: 2)]]].
     kind == #squiggle ifTrue: [^d isEmpty].
+    kind == #peercaret ifTrue: [^d size = 1 and: [#(#red #green #yellow #blue #magenta #cyan) includes: d first]].
     kind == #wtitle ifTrue: [^d size = 3 and: [(str value: d first) and: [(bool value: (d at: 2)) and: [bool value: (d at: 3)]]]].
     kind == #wframe ifTrue: [^d size = 2 and: [(#(#left #right #bottom) includes: d first) and: [bool value: (d at: 2)]]].
     kind == #wedge ifTrue: [^d size = 2 and: [(#(#left #right #top #bottom) includes: d first) and: [bool value: (d at: 2)]]].
@@ -95,6 +96,7 @@ Object subclass: PixelLook [
       d first == #top ifTrue: [^Rect x: r x y: r y width: r width height: t].
       ^Rect x: r x y: r bottom - t width: r width height: t].
     kind == #squiggle ifTrue: [t := theme px: 3. ^Rect x: r x y: r bottom - t - 1 width: r width height: t].
+    kind == #peercaret ifTrue: [t := theme px: 2. ^Rect x: r x y: r y width: t height: r height].
     kind == #shadow ifTrue: [
       drop := theme metric: #drop.
       d first == #right ifTrue: [^Rect x: r x y: r y + drop width: drop height: (r height - drop max: 0)].
@@ -123,6 +125,7 @@ Object subclass: PixelLook [
     kind == #menubar ifTrue: [^self menuBar: c width: w height: h segments: d first right: (d at: 2)].
     kind == #tab ifTrue: [^self tab: c width: w height: h label: d first on: (d at: 2)].
     kind == #squiggle ifTrue: [^self squiggle: c width: w height: h].
+    kind == #peercaret ifTrue: [^c fill: (Rect x: 0 y: 0 width: w height: h) color: ((theme cellColors: (Attr fg: -1 bg: (#(#red #green #yellow #blue #magenta #cyan) indexOf: d first))) at: 2)].
     kind == #dock ifTrue: [^self dockTile: c width: w height: h icon: d first state: (d at: 2) title: (d at: 3) badge: (d at: 4)].
     kind == #button ifTrue: [^self button: c width: w height: h label: d first state: (d at: 2) kind: (d at: 3)].
     kind == #check ifTrue: [^self check: c width: w height: h on: d first state: (d at: 2) paper: paper].
