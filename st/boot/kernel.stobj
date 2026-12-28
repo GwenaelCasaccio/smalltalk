@@ -17926,7 +17926,7 @@ end
 sym do:
 end
 endclass
-file 82-categories.st 16250 254107377
+file 82-categories.st 16282 307623006
 class define CategoryError Error 14 -
 endclass
 class define ClassCategory Object 16 -
@@ -18177,7 +18177,7 @@ array 0
 end
 method c
 cm 0 0 4 0 kernelUnits SystemOrganizer 1 3
-src at 3370 7199
+src at 3370 7231
 lines 0 2 2 25
 temps
 code 070017010f02011112
@@ -18188,7 +18188,7 @@ src -
 lines 0 25
 temps
 code 04000b0113
-array 114
+array 115
 array 2
 str 31302d6f626a656374
 str 4e6f7961752d4f626a657473
@@ -18499,6 +18499,9 @@ array 2
 str 39392d73657373696f6e6d6f6e69746f72
 str 52c3a9706c6971756573
 array 2
+str 39392d74696d6574726176656c
+str 52c3a9706c6971756573
+array 2
 str 39392d776f726c64
 str 436f6e74656e65757273
 array 2
@@ -18537,7 +18540,7 @@ sym ifNil:
 end
 method c
 cm 1 2 6 0 unitStem: SystemOrganizer 1 15
-src at 7270 7564
+src at 7302 7596
 lines 0 3 8 4 16 5 60 6 80 7 149 8
 temps aName s i
 code 05000f000009010d05011c010009020d050204021a0303152900050105021c040104051a0607142a0003153a00050204071a080109020d141000010d0501050204071a090005011c01000f0a0209010d05011c0100040b1a0303157900050105011c0100040c1a080105011c01000f0a02040d1a0e06147a00031593000501040705011c0100040b1a08010f0a020901149400010d05011112
@@ -18559,7 +18562,7 @@ sym =
 end
 method c
 cm 1 1 4 0 isKernelUnit: SystemOrganizer 1 4
-src at 7654 7794
+src at 7686 7826
 lines 0 3 9 4
 temps aName stem
 code 0005000f000109010d000f010017020f03011112
@@ -18579,7 +18582,7 @@ sym anySatisfy:
 end
 method c
 cm 1 2 6 0 categoryForUnit: SystemOrganizer 1 20
-src at 8002 8472
+src at 8034 8504
 lines 0 3 9 4 19 5 24 6 69 7 139 8 155 9
 temps aName stem i
 code 0005000f000109010d000f010017020f03010d040409020d050205011c05001a0604153200050105021c07010f080014330003154300050204041a090009020d141800010d050204041a0a03156f00050205011c05001a0604156b00050105021c0701040b1a0c06146c0003147000031589000501050204041a090005011c05000f0d020901148a00010d05010f0e00159900011101149a00010d070f050104041c07010f10000f11010501041205011c05000f0d020f13011112
@@ -18616,7 +18619,7 @@ sym ,
 end
 method i
 cm 0 0 3 0 init SystemOrganizer 0 3
-src at 8476 8598
+src at 8508 8630
 lines 0 1
 temps
 code 07000f01000a000d07000f01000a010d04020a020d030a040d07000f01000a050d12
@@ -18626,14 +18629,14 @@ int 0
 end
 method i
 cm 0 0 3 0 beLive SystemOrganizer 0 0
-src at 8694 8720
+src at 8726 8752
 lines 0 1
 temps
 code 020a040d12
 end
 method i
 cm 0 0 4 0 isLive SystemOrganizer 0 1
-src at 8723 8750
+src at 8755 8782
 lines 0 1
 temps
 code 0604021a00091112
@@ -18641,21 +18644,21 @@ sym ==
 end
 method i
 cm 0 0 3 -5 environment SystemOrganizer 0 0
-src at 8852 8880
+src at 8884 8912
 lines 0 1
 temps
 code 06031112
 end
 method i
 cm 1 0 3 -1003 environment: SystemOrganizer 0 0
-src at 8883 8942
+src at 8915 8974
 lines 0 1
 temps anEnvironment
 code 05000a030d12
 end
 method i
 cm 0 0 3 0 version SystemOrganizer 0 1
-src at 9013 9052
+src at 9045 9084
 lines 0 1
 temps
 code 000f00000d06021112
@@ -18663,7 +18666,7 @@ sym absorbLoaded
 end
 method i
 cm 0 0 4 0 changed SystemOrganizer 0 2
-src at 9055 9089
+src at 9087 9121
 lines 0 1
 temps
 code 060204001a01000a020d12
@@ -18672,7 +18675,7 @@ sym +
 end
 method i
 cm 1 0 5 0 unitOf: SystemOrganizer 0 4
-src at 9340 9419
+src at 9372 9451
 lines 0 1
 temps aName
 code 000f00000d060505000f010017020f03021112
@@ -18689,7 +18692,7 @@ sym at:ifAbsent:
 end
 method i
 cm 0 7 5 0 absorbLoaded SystemOrganizer 0 28
-src at 9422 10263
+src at 9454 10295
 lines 0 3 17 4 25 5 41 6 54 7 72 8 115 10 154 11 171 12 179 13 190 14 215 15 224 16
 temps a units i - n cat unit
 code 0604021a0009150d00011410000011010d07010f020009000d05000f0300152700001101142800010d07040f050009010d040609020d05001c070009030d050205031a080415fb00050005021c09010f0a0009040d0500050204061a0b001c090109050d05000502040c1a0b001c090109060d05060f0d00158800060505040f0e010f0f00148900031598000605050405061c1002149900010d0711050417120f130207140f150115ec0005050f0d0015be0000050405050f160214e90005060f0d0015d300060105040f0e010f0f0014d4000315e8000501050617170f180217190f1a0114e9000114ed00010d0502041b1a0b0009020d143e00010d12
@@ -18745,7 +18748,7 @@ int 3
 end
 method i
 cm 0 0 5 0 categories SystemOrganizer 0 6
-src at 10319 10432
+src at 10351 10464
 lines 0 2 5 3
 temps
 code 000f00000d06000f01000f02000e17030f04010d0f05001112
@@ -18766,7 +18769,7 @@ sym yourself
 end
 method i
 cm 0 0 4 0 categoryNames SystemOrganizer 0 3
-src at 10435 10492
+src at 10467 10524
 lines 0 1
 temps
 code 000f000017010f02011112
@@ -18783,7 +18786,7 @@ sym collect:
 end
 method i
 cm 0 0 3 0 size SystemOrganizer 0 2
-src at 10495 10539
+src at 10527 10571
 lines 0 1
 temps
 code 000f00000d06001c01001112
@@ -18792,7 +18795,7 @@ sym size
 end
 method i
 cm 1 0 4 0 includesCategory: SystemOrganizer 0 3
-src at 10542 10632
+src at 10574 10664
 lines 0 1
 temps aString
 code 000f00000d060005000f01000f02011112
@@ -18802,7 +18805,7 @@ sym includesKey:
 end
 method i
 cm 1 0 5 0 categoryNamed: SystemOrganizer 0 2
-src at 10635 10706
+src at 10667 10738
 lines 0 1
 temps aString
 code 00050017000f01021112
@@ -18817,7 +18820,7 @@ sym categoryNamed:ifAbsent:
 end
 method i
 cm 2 0 5 0 categoryNamed:ifAbsent: SystemOrganizer 0 5
-src at 10709 10874
+src at 10741 10906
 lines 0 2 5 3 25 4
 temps aString aBlock
 code 000f00000d05000f010015170005010f02001101141800010d060005000f030005010f04021112
@@ -18829,7 +18832,7 @@ sym at:ifAbsent:
 end
 method i
 cm 1 1 5 0 checkName: SystemOrganizer 0 12
-src at 10877 11211
+src at 10909 11243
 lines 0 3 22 4 33 5 55 6 84 7
 temps aString s
 code 05000f0000151400070104020f03011101141500010d05000f04000f050009010d05010f0600153500070104070f03011101143600010d050104080f09011552000701040a05010f0b010f03011101145300010d05011112
@@ -18848,7 +18851,7 @@ sym ,
 end
 method i
 cm 1 2 5 0 addCategory: SystemOrganizer 0 11
-src at 11267 11547
+src at 11299 11579
 lines 0 3 9 4 14 5 26 6 43 7 62 8 72 9 77 10
 temps aString s c
 code 0005000f000109010d000f01000d0600050117020f030209020d05020f040015260001142a00050211010d070505010f06010e000f07010d0f080009020d0600050105021c09020d000f0a000d05021112
@@ -18872,7 +18875,7 @@ sym changed
 end
 method i
 cm 1 1 5 0 removeCategory: SystemOrganizer 0 14
-src at 11642 11991
+src at 11674 12023
 lines 0 3 9 4 39 5 74 6 85 7 92 8 97 9
 temps aString c
 code 0005000f000109010d05010f01001525000702040305000f04000f05010f06011101142600010d05010f07001548000702040805010f09000f0501040a0f05010f06011101144900010d060005010f09000f0b010d0501010f0c010d000f0d000d05011112
@@ -18893,7 +18896,7 @@ sym changed
 end
 method i
 cm 2 2 5 0 renameCategory:to: SystemOrganizer 0 17
-src at 12063 12521
+src at 12095 12553
 lines 0 3 9 4 39 5 48 6 70 7 104 8 115 9 123 10 133 11 138 12
 temps oldName newName c s
 code 0005000f000109020d05020f01001525000702040305000f04000f05010f06011101142600010d0005010f070109030d050305020f08001a090615440005021101144500010d060005030f0a011566000702040b05030f0501040c0f05010f06011101146700010d060005020f08000f0d010d050205030f0e010d0600050305021c0f020d000f10000d05021112
@@ -18917,7 +18920,7 @@ sym changed
 end
 method i
 cm 1 0 4 0 nameOf: SystemOrganizer 0 7
-src at 12596 12854
+src at 12628 12886
 lines 0 2 32 3 60 4
 temps aClassOrName
 code 05000f000016100005000f010014110002151e0005000f02001101141f00010d050004030f0401153a0005000f03000f05000f02001101143b00010d05000f06000f02001112
@@ -18931,7 +18934,7 @@ sym categoryClassName
 end
 method i
 cm 2 0 5 0 classify:under: SystemOrganizer 0 3
-src at 12961 13095
+src at 12993 13127
 lines 0 2 5 3
 temps aClassOrName aString
 code 000f00000d000005000f010105010f02021112
@@ -18941,7 +18944,7 @@ sym basicClassify:under:
 end
 method i
 cm 2 2 5 0 basicClassify:under: SystemOrganizer 0 9
-src at 13098 13389
+src at 13130 13421
 lines 0 3 9 4 21 5 40 6 60 7 68 8 78 9 83 10
 temps aName aString c old
 code 0005010f000109020d0601050017010f020209030d050305021a030915260005021101142700010d05030f040015340001143b00050305000f05010d050205000f06010d0601050005021c07020d000f08000d05021112
@@ -18963,7 +18966,7 @@ sym changed
 end
 method i
 cm 1 0 5 0 categoryOfClassNamed: SystemOrganizer 0 4
-src at 13467 13565
+src at 13499 13597
 lines 0 1
 temps aString
 code 000f00000d060105000f010017020f03021112
@@ -18980,7 +18983,7 @@ sym at:ifAbsent:
 end
 method i
 cm 1 0 5 0 categoryOf: SystemOrganizer 0 2
-src at 13568 13652
+src at 13600 13684
 lines 0 1
 temps aClassOrName
 code 000005000f00010f01011112
@@ -18989,7 +18992,7 @@ sym categoryOfClassNamed:
 end
 method i
 cm 1 1 5 0 forgetClassNamed: SystemOrganizer 0 8
-src at 13742 13992
+src at 13774 14024
 lines 0 3 5 4 20 5 36 6 47 7 58 8 63 9
 temps aString c
 code 000f00000d060105000f010017020f030209010d05010f0400152200011101142300010d050105000f01000f05010d060105000f01000f06010d000f07000d05011112
@@ -19010,7 +19013,7 @@ sym changed
 end
 method i
 cm 1 1 4 0 classNamesIn: SystemOrganizer 0 6
-src at 14048 14269
+src at 14080 14301
 lines 0 3 24 4
 temps aCategoryOrName c
 code 050007000f0101150f0005001415000005000f020109010d05010f03001525000404142a0005010f05001112
@@ -19023,7 +19026,7 @@ sym classNames
 end
 method i
 cm 1 1 4 0 classesIn: SystemOrganizer 0 6
-src at 14272 14628
+src at 14304 14660
 lines 0 3 8 4 14 8 20 9
 temps aCategoryOrName r
 code 07000f010009010d0005000f020117030f04010d05010f05001112
@@ -19056,7 +19059,7 @@ sym asArray
 end
 method i
 cm 1 0 5 0 printOn: SystemOrganizer 0 5
-src at 14631 14743
+src at 14663 14775
 lines 0 1
 temps aStream
 code 05000e04000f01010d0e06001c02000f03010d04040f01010d12
@@ -19070,7 +19073,7 @@ endclass
 class extend Behavior - 265 -
 method i
 cm 0 0 4 0 classCategory Behavior 0 4
-src at 14909 14993
+src at 14941 15025
 lines 0 1
 temps
 code 07000f0100000f02000f03011112
@@ -19081,7 +19084,7 @@ sym categoryOfClassNamed:
 end
 method i
 cm 0 0 3 0 categoryClassName Behavior 0 1
-src at 15139 15181
+src at 15171 15213
 lines 0 1
 temps
 code 000f00001112
@@ -19089,7 +19092,7 @@ sym persistentName
 end
 method i
 cm 0 0 4 0 persistentName Behavior 0 5
-src at 15315 15432
+src at 15347 15464
 lines 0 2 22 3
 temps
 code 07000f0100151400000f02000f03001101141500010d0700000f04011112
@@ -19101,7 +19104,7 @@ sym persistentNameOf:
 end
 method i
 cm 0 0 4 0 category Behavior 0 3
-src at 15491 15547
+src at 15523 15579
 lines 0 1
 temps
 code 000f000017010f02011112
@@ -19118,7 +19121,7 @@ sym ifNotNil:
 end
 method i
 cm 1 0 5 0 basicCategory: Behavior 0 4
-src at 15603 15699
+src at 15635 15731
 lines 0 1
 temps aString
 code 07000f0100000f020005000f03021112
@@ -19131,7 +19134,7 @@ endclass
 class extend Metaclass - 284 -
 method i
 cm 0 0 3 0 categoryClassName Metaclass 0 2
-src at 15722 15777
+src at 15754 15809
 lines 0 1
 temps
 code 000f00000f01001112
@@ -19141,7 +19144,7 @@ end
 endclass
 eval
 cm 0 0 5 0 doit UndefinedObject 0 10
-src at 15787 16015
+src at 15819 16047
 lines 0 287 13 289
 temps
 code 0700040107020f03001c04020d07050f06000f0700152200070504080f09011423000111
@@ -185776,12 +185779,636 @@ global ReplicaWorld
 sym publish:
 end
 endclass
-file 89-replicasession.st 19391 188831673
+file 89-replicarecord.st 9666 764942836
+class define SessionRecording Object 19 -
+ivars snapshot startSeq startTime events max stopped room participant
+method c
+cm 4 0 7 0 snapshot:seq:time:max: SessionRecording 1 2
+src at 1453 1551
+lines 0 1
+temps aString n us m
+code 000f000005000501050205030f01041112
+sym new
+sym setSnapshot:seq:time:max:
+end
+method i
+cm 4 0 3 0 setSnapshot:seq:time:max: SessionRecording 0 2
+src at 1554 1718
+lines 0 2
+temps aString n us m
+code 05000a000d05010a010d05020a020d05030a040d07000f01000a030d010a050d12
+global OrderedCollection
+sym new
+end
+method i
+cm 2 0 3 0 room:participant: SessionRecording 0 0
+src at 1721 1787
+lines 0 1
+temps aString p
+code 05000a060d05010a070d12
+end
+method i
+cm 0 0 3 -8 room SessionRecording 0 0
+src at 1790 1804
+lines 0 1
+temps
+code 06061112
+end
+method i
+cm 0 0 3 -9 participant SessionRecording 0 0
+src at 1807 1835
+lines 0 1
+temps
+code 06071112
+end
+method i
+cm 0 0 3 -2 snapshot SessionRecording 0 0
+src at 1901 1923
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 startSeq SessionRecording 0 0
+src at 1926 1948
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -4 startTime SessionRecording 0 0
+src at 1951 1975
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 0 0 3 -6 max SessionRecording 0 0
+src at 1978 1990
+lines 0 1
+temps
+code 06041112
+end
+method i
+cm 0 0 3 -5 events SessionRecording 0 0
+src at 2095 2113
+lines 0 1
+temps
+code 06031112
+end
+method i
+cm 0 0 3 0 size SessionRecording 0 1
+src at 2116 2137
+lines 0 1
+temps
+code 06031c00001112
+sym size
+end
+method i
+cm 1 0 4 0 at: SessionRecording 0 1
+src at 2140 2163
+lines 0 1
+temps i
+code 060305001c00011112
+sym at:
+end
+method i
+cm 3 0 7 0 note:at:input: SessionRecording 0 12
+src at 2231 2407
+lines 0 2 16 3 42 4
+temps seq us aStringOrNil
+code 06050f0000150c0001140f000011010d06031c010006041a02051528000004030f04011101142900010d0603070504060f07010e040805000f09020d0e040a05010f09020d0e040605020f09020d0f0b010d12
+sym isNil
+sym size
+sym >=
+str 706c65696e
+sym stop:
+global Array
+int 3
+sym basicNew:
+int 1
+sym basicAt:put:
+int 2
+sym addLast:
+end
+method i
+cm 2 1 7 0 withInput:at: SessionRecording 0 8
+src at 2610 2939
+lines 0 3 19 4 29 5 37 6 45 7
+temps aStringOrNil i r
+code 070006000601060206031c01000f020409020d0502060606070f03020d060317040f05010d050204060f07010d05021112
+global SessionRecording
+sym size
+sym snapshot:seq:time:max:
+sym room:participant:
+block
+cm 2 0 8 0 . SessionRecording 0 10
+src -
+lines 0 5
+temps e j
+code 0801020f000005010801011a0106154100070204030f04010e0405050004051c06010f07020d0e0408050004081c06010f07020d0e04030801000f07020d14430005000f090113
+sym events
+sym =
+global Array
+int 3
+sym basicNew:
+int 1
+sym at:
+sym basicAt:put:
+int 2
+sym addLast:
+end
+sym doWithIndex:
+str 6d6f64696669c3a9
+sym stop:
+end
+method i
+cm 1 0 3 0 stop: SessionRecording 0 1
+src at 2942 3002
+lines 0 1
+temps aString
+code 06050f0000150f0005000a05141000010d12
+sym isNil
+end
+method i
+cm 0 0 3 0 isStopped SessionRecording 0 1
+src at 3005 3034
+lines 0 1
+temps
+code 06050f00001112
+sym notNil
+end
+method i
+cm 0 0 3 -7 stopReason SessionRecording 0 0
+src at 3099 3122
+lines 0 1
+temps
+code 06051112
+end
+method i
+cm 1 0 4 0 timeAt: SessionRecording 0 4
+src at 3183 3255
+lines 0 1
+temps i
+code 050004001a0106150f000602141b00060305001c020104031c02011112
+int 0
+sym =
+sym at:
+int 2
+end
+method i
+cm 1 0 4 0 seqAt: SessionRecording 0 4
+src at 3258 3328
+lines 0 1
+temps i
+code 050004001a0106150f000601141b00060305001c020104031c02011112
+int 0
+sym =
+sym at:
+int 1
+end
+method i
+cm 1 1 4 0 indexAtTime: SessionRecording 0 3
+src at 3390 3508
+lines 0 3 5 4 13 5
+temps us k
+code 040009010d060317010f02010d05011112
+int 0
+block
+cm 2 0 4 0 . SessionRecording 0 3
+src -
+lines 0 4
+temps e i
+code 050004001c01010801001a020415180005010c01011419000113
+int 2
+sym at:
+sym <=
+end
+sym doWithIndex:
+end
+method i
+cm 0 0 7 0 bytes SessionRecording 0 14
+src at 3627 3730
+lines 0 1
+temps
+code 0700070104020f03010e040404050f06020d0e040706060f06020d0e040806070f06020d0e040906010f06020d0e040a06020f06020d0e040b06000f06020d0e040206030f0c000f06020d0f0d011112
+global Wire
+global Array
+int 7
+sym basicNew:
+int 1
+sym recording1
+sym basicAt:put:
+int 2
+int 3
+int 4
+int 5
+int 6
+sym asArray
+sym encode:
+end
+method c
+cm 1 3 8 0 fromBytes: SessionRecording 1 31
+src at 3862 5042
+lines 0 3 12 4 70 5 144 6 154 7 164 8 171 12 177 13 215 14 269 15 282 16 290 17
+temps aString v r prev
+code 1700070117020f030209010d050107040f050115340005011c060004071a080615300005010f0900040a1a08061431000314350003153c0001144500070b040c0f0d0111010d0501040e1c0f0107100f0501158800050104111c0f0107100f0501158400050104121c0f010f1300158000050104071c0f0107040f050114810003148500031489000315900001149900070b04140f0d0111010d0501040e1c0f0109030d050104071c0f0117150f16010d00050104121c0f010501040e1c0f01050104111c0f01050104071c0f011c06000f170409020d050104181c0f010f190016f100050104181c0f010f130014f20002150b010502050104181c0f010501041a1c0f010f1b02140c01010d050104071c0f01171c0f16010d0502041d0f1e010d05021112
+block
+cm 0 0 4 0 . SessionRecording 1 2
+src -
+lines 0 3
+temps
+code 07000801000f010113
+global Wire
+sym decode:
+end
+global WireError
+block
+cm 1 0 4 0 . SessionRecording 1 3
+src -
+lines 0 3
+temps e
+code 070004010f02011b130113
+global SessionRecordingError
+str 656e72656769737472656d656e7420696c6c697369626c65
+sym signal:
+end
+sym on:do:
+global Array
+sym isKindOf:
+sym size
+int 7
+sym =
+sym first
+sym recording1
+global SessionRecordingError
+str 70617320756e20656e72656769737472656d656e74
+sym signal:
+int 4
+sym at:
+global Integer
+int 5
+int 6
+sym isString
+str 656e72656769737472656d656e74206d616c20666f726dc3a9
+block
+cm 1 0 4 0 . SessionRecording 1 16
+src -
+lines 0 9 53 10 114 11 145 12
+temps e
+code 050007000f0101155f0005001c020004031a0406155b00050004051c060107070f0101155700050004081c060107070f0101155300050004031c06010f0900164f00050004031c06010f0a00145000021454000314580003145c00031460000315670001147100070b040c0f0d011b13010d050004051c06010801031a0e0315860001149000070b040f0f0d011b13010d050004051c06010c010313
+global Array
+sym isKindOf:
+sym size
+int 3
+sym =
+int 1
+sym at:
+global Integer
+int 2
+sym isNil
+sym isString
+global SessionRecordingError
+str c3a976c3a96e656d656e74206d616c20666f726dc3a9
+sym signal:
+sym >
+str 6e756dc3a9726f7320647520666c6f742064616e73206c652064c3a9736f72647265
+end
+sym do:
+sym snapshot:seq:time:max:
+int 2
+sym isNil
+int 3
+sym room:participant:
+block
+cm 1 0 4 0 . SessionRecording 1 2
+src -
+lines 0 15
+temps e
+code 0801020f000005000f010113
+sym events
+sym addLast:
+end
+str 72656c75
+sym stop:
+end
+method i
+cm 1 0 5 0 printOn: SessionRecording 0 9
+src at 5045 5297
+lines 0 2 32 3 59 4
+temps aStream
+code 05000e04000f01010d0e06031c02000f03010d0e04040f01010d06010f03010d06050f0500152c0001143a0005000e04060f01010d06050f01010d050004070f08010d12
+str 756e20656e72656769737472656d656e742028
+sym nextPutAll:
+sym size
+sym print:
+str 20c3a976c3a96e656d656e7428732920646570756973206c65206ec2b020
+sym isNil
+str 2c20
+char 41
+sym nextPut:
+end
+endclass
+class define SessionRecordingError Error 95 -
+endclass
+class define SessionReplay Object 97 -
+ivars recording world at dirty
+method c
+cm 1 0 4 0 on: SessionReplay 1 2
+src at 5433 5486
+lines 0 1
+temps aRecording
+code 000f000005000f01011112
+sym new
+sym setRecording:
+end
+method i
+cm 1 0 3 0 setRecording: SessionReplay 0 0
+src at 5489 5568
+lines 0 1
+temps aRecording
+code 05000a000d010a020d030a030d12
+end
+method i
+cm 0 0 3 -2 recording SessionReplay 0 0
+src at 5571 5595
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -4 position SessionReplay 0 0
+src at 5699 5715
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 0 0 3 -3 world SessionReplay 0 0
+src at 5718 5734
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 4 7 0 reset SessionReplay 0 14
+src at 5802 6241
+lines 0 3 5 4 13 5 21 6 26 8 39 9 57 10 74 11 89 12 99 13 104 14
+temps k s off e
+code 000f00000d07010f020009000d06000f030009010d040409020d050205011c05001a0604155700050204071a080005011c05000f090109030d070105000501050205030f0a020f0b020d050304041a080009020d141a00010d070105000f0c010a010d040d0a020d030a030d12
+sym close
+global ReplicaWorld
+sym snapshotNew
+sym snapshot
+int 1
+sym size
+sym <=
+int 65535
+sym +
+sym min:
+sym copyFrom:to:
+sym snapshotAppend:data:
+sym fromSnapshot:
+int 0
+end
+method i
+cm 1 1 5 0 stepTo: SessionReplay 0 12
+src at 6388 6612
+lines 0 3 18 4 58 5 68 6 78 7 95 8
+temps i n
+code 050004000f010106001c02000f030109010d06010f0400162d000603162900060205011a0503142a0002142e0002153800000f0600143900010d060205011a0702155d00060204081a09000a020d00060006021c0a010f0b010d143a00010d06021112
+int 0
+sym max:
+sym size
+sym min:
+sym isNil
+sym >
+sym reset
+sym <
+int 1
+sym +
+sym at:
+sym apply:
+end
+method i
+cm 0 0 5 0 step SessionReplay 0 5
+src at 6615 6657
+lines 0 1
+temps
+code 00060217000f010104021a03000f04011112
+block
+cm 0 0 3 0 . SessionReplay 0 1
+src -
+lines 0 1
+temps
+code 040013
+int 0
+end
+sym ifNil:
+int 1
+sym +
+sym stepTo:
+end
+method i
+cm 1 0 5 0 toTime: SessionReplay 0 2
+src at 6717 6773
+lines 0 1
+temps us
+code 00060005000f00010f01011112
+sym indexAtTime:
+sym stepTo:
+end
+method i
+cm 1 1 6 0 apply: SessionReplay 0 16
+src at 6872 7158
+lines 0 3 29 4 73 5 95 6
+temps e m
+code 050004001c01010f020015110001141a001703070417050f060209010d050107070f080115450005011c0900040a1a0b0615410005010f0c00040d1a0b061442000314460003155f0006010501040a1c01010500040a1c01010f0e02146b0006010500040a1c01010f0f010d12
+int 3
+sym at:
+sym isNil
+block
+cm 0 0 5 0 . SessionReplay 0 4
+src -
+lines 0 3
+temps
+code 070008010004011c02010f030113
+global Wire
+int 3
+sym at:
+sym decode:
+end
+global WireError
+block
+cm 1 0 3 0 . SessionReplay 0 0
+src -
+lines 0 3
+temps x
+code 0113
+end
+sym on:do:
+global Array
+sym isKindOf:
+sym size
+int 2
+sym =
+sym first
+sym in
+sym input:at:
+sym tick:
+end
+method i
+cm 0 1 4 0 digest SessionReplay 0 4
+src at 7256 7369
+lines 0 3 19 4 27 5 31 6
+temps d
+code 06010f00001511000004010f0201141200010d06010f030009000d020a030d05001112
+sym isNil
+int 0
+sym stepTo:
+sym digest
+end
+method i
+cm 1 2 6 0 evaluate: SessionReplay 0 25
+src at 7515 8014
+lines 0 3 19 4 25 5 40 6 44 7 57 8 70 9 80 10 119 11 171 12
+temps aString r end
+code 06010f00001511000004010f0201141200010d06010f03000d06010500060006020f04010f05020d020a030d07060f070004081a090009020d07060f070005021a0a0215a9000601040b0f0c0109010d05010f0d0015650005010f0e00040f1a100614660003157500050104111c12011101147600010d05010f0d00158c0005010f0e0004131a1006148d000315a4000414050104151c12010f16000f1701110114a500010d143900010d04181112
+sym isNil
+int 0
+sym stepTo:
+sym outputs
+sym timeAt:
+sym eval:at:
+global Delay
+sym millisecondClock
+int 30000
+sym +
+sym <
+int 1000
+sym nextOutputTimeoutMs:
+sym notNil
+sym first
+sym result
+sym =
+int 2
+sym at:
+sym error
+str 657272657572203a20
+int 3
+sym displayString
+sym ,
+str 287061732064652072c3a9706f6e7365206465206c612072c3a9706c6971756529
+end
+method i
+cm 0 0 4 0 modelText SessionReplay 0 2
+src at 8073 8123
+lines 0 1
+temps
+code 0004000f01011112
+str 5265706c696361576f726c64206d6f64656c
+sym evaluate:
+end
+method i
+cm 0 0 5 0 close SessionReplay 0 5
+src at 8126 8235
+lines 0 2 22 3 26 4
+temps
+code 06010f0000150c00011415001701070217030f04020d010a010d010a020d12
+sym isNil
+block
+cm 0 0 3 0 . SessionReplay 0 1
+src -
+lines 0 2
+temps
+code 06010f000013
+sym kill
+end
+global Error
+block
+cm 1 0 3 0 . SessionReplay 0 0
+src -
+lines 0 2
+temps e
+code 0113
+end
+sym on:do:
+end
+method i
+cm 1 0 5 0 printOn: SessionReplay 0 6
+src at 8238 8371
+lines 0 2
+temps aStream
+code 05000e04000f01010d0e06000f02010d0e04030f01010d0e06020f02010d04040f05010d12
+str 756e2072656a65752028
+sym nextPutAll:
+sym print:
+str 20c3a0206c6120706f736974696f6e20
+char 41
+sym nextPut:
+end
+method c
+cm 2 6 6 0 firstDivergenceOf:and: SessionReplay 1 18
+src at 8749 9472
+lines 0 3 30 4 35 5 105 6 115 7 125 8 130 15
+temps recA recB a b n lo hi same
+code 05000f000005010f00001a010615140001141d00070204030f040111010d040509040d050405001c060005011c06000f07011a08021556000500050404091a0a000f0b010501050404091a0a000f0b011a010614570003156700050404091a0a0009040d142300010d070c05000f0d0109020d070c05010f0d0109030d170e09070d170f17100f11010d12
+sym startSeq
+sym =
+global SessionRecordingError
+str 656e72656769737472656d656e747320636f6d6d656e63c3a97320c3a020646573206e756dc3a9726f732064696666c3a972656e7473
+sym signal:
+int 0
+sym size
+sym min:
+sym <
+int 1
+sym +
+sym seqAt:
+global SessionReplay
+sym on:
+block
+cm 1 0 4 0 . SessionReplay 1 3
+src -
+lines 0 8
+temps i
+code 08010205000f00010d08010305000f00010d0801020f01000801030f01001a020613
+sym stepTo:
+sym digest
+sym =
+end
+block
+cm 0 1 4 0 . SessionReplay 1 8
+src -
+lines 0 9 21 10 42 11 55 12 72 13 89 14 119 15
+temps mid
+code 08010704000f0101150f000114140004001b13010d0801070801040f0101152800011b1301142900010d04000c01050d0801040c01060d0801060801051a020104031a04031575000801050801061a050004060f070109000d08010705000f0101156c0005000c010514710005000c01060d143700010d0801061b130113
+int 0
+sym value:
+sym -
+int 1
+sym >
+sym +
+int 2
+sym quo:
+end
+block
+cm 0 0 3 0 . SessionReplay 1 1
+src -
+lines 0 15
+temps
+code 0801020f00000d0801030f000013
+sym close
+end
+sym ensure:
+end
+endclass
+file 89-replicasession.st 21163 128874959
 class define ReplicatedSession Object 31 -
-ivars client replica lock state lastSeq buffer candidates snapKey snapFrom snapGot chunk lastError others digestEvery digests divergences sending key asks initial readyAt room peerDigests resyncs events lastTime
+ivars client replica lock state lastSeq buffer candidates snapKey snapFrom snapGot chunk lastError others digestEvery digests divergences sending key asks initial readyAt room peerDigests resyncs events lastTime recorder
 method c
 cm 2 0 6 0 join:at: ReplicatedSession 1 1
-src at 2744 2822
+src at 2753 2831
 lines 0 1
 temps aRoom anAddress
 code 0005000501010f00031112
@@ -185789,7 +186416,7 @@ sym join:at:digestEvery:
 end
 method c
 cm 1 0 4 0 on: ReplicatedSession 1 2
-src at 2852 2914
+src at 2861 2923
 lines 0 1
 temps aReflectorClient
 code 000f000005000f01011112
@@ -185798,7 +186425,7 @@ sym setClient:
 end
 method c
 cm 3 3 7 0 join:at:digestEvery: ReplicatedSession 1 19
-src at 3046 3451
+src at 3055 3460
 lines 0 3 10 4 42 5 49 6 69 7 113 8 121 9
 temps aRoom anAddress n i name s
 code 050004000f010109030d050304021a0306151900050014270005000404050304041a05010f060209040d000f070009050d05020f0800153d0001144400050505020f09010d050304021a0306155300011470000505070a0500050304041a0b0005001c0c000f060205040f0d020f0e010d050505040f0f010d05050710050105040f11020f12011112
@@ -185824,7 +186451,7 @@ sym setClient:
 end
 method c
 cm 3 3 7 0 resume:at:data: ReplicatedSession 1 18
-src at 3803 4192
+src at 3812 4201
 lines 0 3 10 4 42 5 49 6 93 7 101 8 109 9
 temps aRoom anAddress aString i name s
 code 050004000f010109030d050304021a0306151900050014270005000404050304041a05010f060209040d000f070009050d050304021a0306153f0001145c00050507080500050304041a090005001c0a000f060205040f0b020f0c010d050505020f0d010d050505040f0e010d0505070f050105040f10020f11011112
@@ -185849,7 +186476,7 @@ sym setClient:
 end
 method i
 cm 1 1 5 0 initial: ReplicatedSession 0 13
-src at 4195 4568
+src at 4204 4577
 lines 0 3 38 4 71 5 81 7
 temps aString d
 code 05000f000015150005001c010004021a0303141600031522000005000f04011423000109010d05010f0500153f000501040604020f070204081a09061440000315470001145000070a040b0f0c0111010d05010a130d12
@@ -185869,7 +186496,7 @@ sym signal:
 end
 method i
 cm 0 3 7 0 initialSnapshot ReplicatedSession 0 11
-src at 4661 4936
+src at 4670 4945
 lines 0 3 8 4 13 5 26 6 44 7 61 8 76 9
 temps k off e
 code 07000f010009000d040209010d050106131c03001a0404154a00050104051a060006131c03000f070109020d070005000613050105020f08020f09020d0502040a1a060009010d140d00010d05001112
@@ -185887,7 +186514,7 @@ int 1
 end
 method i
 cm 0 4 4 0 savedData ReplicatedSession 0 6
-src at 5282 5857
+src at 5291 5866
 lines 0 3 2 6 8 13 10 14 16 15
 temps n buf off r
 code 060217000f01010d170217030f04010d0005010f05011112
@@ -185938,14 +186565,14 @@ sym seal:
 end
 method i
 cm 1 0 3 -1017 key: ReplicatedSession 0 0
-src at 5957 5982
+src at 5966 5991
 lines 0 1
 temps aHex
 code 05000a110d12
 end
 method i
 cm 0 0 3 0 isEncrypted ReplicatedSession 0 1
-src at 5985 6012
+src at 5994 6021
 lines 0 1
 temps
 code 06110f00001112
@@ -185953,7 +186580,7 @@ sym notNil
 end
 method i
 cm 1 0 5 0 seal: ReplicatedSession 0 3
-src at 6186 6273
+src at 6195 6282
 lines 0 1
 temps aString
 code 06110f0000150d0005001416000701050006110f02021112
@@ -185963,7 +186590,7 @@ sym seal:key:
 end
 method i
 cm 1 0 5 0 open: ReplicatedSession 0 3
-src at 6276 6363
+src at 6285 6372
 lines 0 1
 temps aString
 code 06110f0000150d0005001416000701050006110f02021112
@@ -185973,7 +186600,7 @@ sym open:key:
 end
 method i
 cm 1 0 4 0 setClient: ReplicatedSession 0 25
-src at 6366 7903
+src at 6375 7912
 lines 0 2 5 3 13 4 21 11 26 12 43 13 51 14 56 15 82 16 95 18 111 19 127 20 139 22 144 23 152 24 157 27
 temps aClient
 code 05000a000d07000f01000a020d07020f03000a050d04040a0a0d060d0f050015290004060a0d142a00010d07070f03000a0e0d04080a0f0d07070f03000a160d04080a170d04080a180d06000f09000a190d06000f0a00040b1a0c010a040d06000f0d00170e0f0f010f10000a0c0d06000f0d001c1100040b1a1206158b000006000f09000f1301149c0004140a030d060c0f15000a060d000f16000d060017170f18010d12
@@ -186028,14 +186655,14 @@ sym onEvent:
 end
 method i
 cm 0 0 3 -5 state ReplicatedSession 0 0
-src at 7966 7982
+src at 7975 7991
 lines 0 1
 temps
 code 06031112
 end
 method i
 cm 0 0 4 0 isReady ReplicatedSession 0 2
-src at 7985 8012
+src at 7994 8021
 lines 0 1
 temps
 code 060304001a01061112
@@ -186044,56 +186671,56 @@ sym =
 end
 method i
 cm 0 0 3 -2 client ReplicatedSession 0 0
-src at 8015 8033
+src at 8024 8042
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -3 replica ReplicatedSession 0 0
-src at 8036 8056
+src at 8045 8065
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 3 -6 lastSeq ReplicatedSession 0 0
-src at 8128 8148
+src at 8137 8157
 lines 0 1
 temps
 code 06041112
 end
 method i
 cm 1 0 3 -1010 chunkSize: ReplicatedSession 0 0
-src at 8201 8228
+src at 8210 8237
 lines 0 1
 temps n
 code 05000a0a0d12
 end
 method i
 cm 1 0 3 -1013 digestEvery: ReplicatedSession 0 0
-src at 8335 8370
+src at 8344 8379
 lines 0 1
 temps n
 code 05000a0d0d12
 end
 method i
 cm 0 0 3 -15 digestEvery ReplicatedSession 0 0
-src at 8373 8401
+src at 8382 8410
 lines 0 1
 temps
 code 060d1112
 end
 method i
 cm 0 0 3 -17 divergences ReplicatedSession 0 0
-src at 8473 8501
+src at 8482 8510
 lines 0 1
 temps
 code 060f1112
 end
 method i
 cm 0 0 4 0 replicaAgeMs ReplicatedSession 0 4
-src at 8636 8725
+src at 8645 8734
 lines 0 1
 temps
 code 06140f0000150c000114160007010f020006141a03011112
@@ -186104,56 +186731,56 @@ sym -
 end
 method i
 cm 0 0 3 -16 digests ReplicatedSession 0 0
-src at 8799 8819
+src at 8808 8828
 lines 0 1
 temps
 code 060e1112
 end
 method i
 cm 0 0 3 -23 room ReplicatedSession 0 0
-src at 8926 8940
+src at 8935 8949
 lines 0 1
 temps
 code 06151112
 end
 method i
 cm 1 0 3 -1021 room: ReplicatedSession 0 0
-src at 8943 8976
+src at 8952 8985
 lines 0 1
 temps aString
 code 05000a150d12
 end
 method i
 cm 0 0 3 -24 peerDigests ReplicatedSession 0 0
-src at 9108 9136
+src at 9117 9145
 lines 0 1
 temps
 code 06161112
 end
 method i
 cm 0 0 3 -25 resyncs ReplicatedSession 0 0
-src at 9192 9212
+src at 9201 9221
 lines 0 1
 temps
 code 06171112
 end
 method i
 cm 0 0 3 -26 eventCount ReplicatedSession 0 0
-src at 9295 9317
+src at 9304 9326
 lines 0 1
 temps
 code 06181112
 end
 method i
 cm 0 0 3 -27 reflectorTime ReplicatedSession 0 0
-src at 9320 9347
+src at 9329 9356
 lines 0 1
 temps
 code 06191112
 end
 method i
 cm 0 0 5 0 participants ReplicatedSession 0 6
-src at 9432 9519
+src at 9441 9528
 lines 0 1
 temps
 code 060c0f0000070106000f02000f03010f04010f05000f00001112
@@ -186166,7 +186793,7 @@ sym asSortedCollection
 end
 method i
 cm 0 0 5 0 checkNow ReplicatedSession 0 4
-src at 9722 9770
+src at 9731 9779
 lines 0 1
 temps
 code 00070004010f02010f03010d12
@@ -186177,8 +186804,86 @@ sym encode:
 sym post:
 end
 method i
+cm 1 4 4 0 startRecording: ReplicatedSession 0 2
+src at 10068 10729
+lines 0 3 2 15 8 16
+temps maxEvents n buf off rec
+code 060217000f01010d05041112
+block
+cm 0 0 7 0 . ReplicatedSession 0 13
+src -
+lines 0 4 25 5 34 11 36 12 42 13 61 14 75 15
+temps
+code 060304001a0106150e0001141800070204030f04011b13010d06010f05000c01010d170617070f08010d0709080102060406190801000f0a040c01040d080104061506000f0b000f0c020d0801040a1a13
+sym ready
+sym =
+global WorldError
+str 7061732064652072c3a9706c6971756520c3a020656e726567697374726572
+sym signal:
+sym takeSnapshot
+block
+cm 0 1 7 0 . ReplicatedSession 0 10
+src -
+lines 0 6 12 7 18 8 30 9 43 10 73 11
+temps bytes
+code 07000802010f01010c02020d04020c02030d0802030802011a0302155b00060108020304040f050209000d08020204060802031a070008020305001c08001a0700050004060f09040d08020305001c08001a07000c02030d1412000113
+global String
+sym new:
+int 0
+sym <
+int 65536
+sym snapshotAt:size:
+int 1
+sym +
+sym size
+sym primReplaceFrom:to:with:startingAt:
+end
+block
+cm 0 0 3 0 . ReplicatedSession 0 1
+src -
+lines 0 12
+temps
+code 06010f000013
+sym dropSnapshot
+end
+sym ensure:
+global SessionRecording
+sym snapshot:seq:time:max:
+sym id
+sym room:participant:
+end
+sym critical:
+end
+method i
+cm 0 0 3 -28 recording ReplicatedSession 0 0
+src at 10793 10816
+lines 0 1
+temps
+code 061a1112
+end
+method i
+cm 0 0 3 0 isRecording ReplicatedSession 0 3
+src at 10819 10881
+lines 0 1
+temps
+code 061a0f0000151300061a0f01000f0200141400031112
+sym notNil
+sym isStopped
+sym not
+end
+method i
+cm 0 0 4 0 stopRecording ReplicatedSession 0 3
+src at 10964 11054
+lines 0 2 20 3
+temps
+code 061a0f0000150c0001141300061a04010f02010d061a1112
+sym isNil
+str 617272c3aa74c3a9
+sym stop:
+end
+method i
 cm 1 0 9 0 submit: ReplicatedSession 0 10
-src at 9790 9867
+src at 11074 11151
 lines 0 1
 temps anInput
 code 0600000700070104020f03010e040404050f06020d0e040205000f06020d0f07010f08010f09010d12
@@ -186195,7 +186900,7 @@ sym submit:
 end
 method i
 cm 1 0 7 0 load: ReplicatedSession 0 7
-src at 9870 9917
+src at 11154 11201
 lines 0 1
 temps aString
 code 00070004010f02010e040304040f05020d0e040105000f05020d0f06010d12
@@ -186209,7 +186914,7 @@ sym submit:
 end
 method i
 cm 1 0 7 0 model: ReplicatedSession 0 7
-src at 9920 9975
+src at 11204 11259
 lines 0 1
 temps aClassName
 code 00070004010f02010e040304040f05020d0e040105000f05020d0f06010d12
@@ -186223,7 +186928,7 @@ sym submit:
 end
 method i
 cm 1 0 7 0 eval: ReplicatedSession 0 7
-src at 9978 10025
+src at 11262 11309
 lines 0 1
 temps aString
 code 00070004010f02010e040304040f05020d0e040105000f05020d0f06010d12
@@ -186237,7 +186942,7 @@ sym submit:
 end
 method i
 cm 0 0 3 0 outputs ReplicatedSession 0 3
-src at 10060 10127
+src at 11344 11411
 lines 0 1
 temps
 code 06010f0000150d00040114120006010f02001112
@@ -186247,7 +186952,7 @@ sym outputs
 end
 method i
 cm 1 1 4 0 nextOutputTimeoutMs: ReplicatedSession 0 5
-src at 10301 10451
+src at 11585 11735
 lines 0 3 5 4 32 5
 temps ms r
 code 060109010d05010f0000151e00070105000f02010f03000d011101141f00010d050105000f04011112
@@ -186259,7 +186964,7 @@ sym nextOutputTimeoutMs:
 end
 method i
 cm 1 1 4 0 waitReadyMs: ReplicatedSession 0 10
-src at 10522 10682
+src at 11806 11966
 lines 0 3 5 4 55 5
 temps ms k
 code 040009010d060304011a0206151900050105001a0302141a0003153500070404050f06010f07000d050104051a080009010d140500010d060304091a02061112
@@ -186276,7 +186981,7 @@ sym ready
 end
 method i
 cm 0 0 3 0 close ReplicatedSession 0 4
-src at 10685 10778
+src at 11969 12062
 lines 0 2 6 3 24 4
 temps
 code 06000f00000d06010f01001512000114170006010f02000d04030a030d12
@@ -186287,7 +186992,7 @@ sym closed
 end
 method i
 cm 1 0 5 0 event: ReplicatedSession 0 8
-src at 10859 10990
+src at 12143 12274
 lines 0 2 24 3
 temps e
 code 05000f000004011a020615160004030a031101141700010d1704070517060f07020d12
@@ -186316,14 +187021,14 @@ sym on:do:
 end
 method i
 cm 0 0 3 -13 lastError ReplicatedSession 0 0
-src at 11051 11075
+src at 12335 12359
 lines 0 1
 temps
 code 060b1112
 end
 method i
 cm 1 1 5 0 handle: ReplicatedSession 0 21
-src at 11078 11550
+src at 12362 12834
 lines 0 3 8 4 41 5 59 6 108 7 134 8 144 9 154 10 178 11
 temps e k
 code 05000f000009010d050104011a020615270000050004031c04010f050117060f07011101142800010d040805010f090115370001143a000011010d0501040a1a0206156a000500040b1c040106000f0c001a0206155b0001146700060c0500040b1c04010f0d01146b00010d0501040e1a0206158400000500040b1c04010f0f01148500010d061804101a11000a180d050004031c04010a190d060304121a020615b000060505000f1301110114b100010d0005000f14010d12
@@ -186363,18 +187068,20 @@ sym add:
 sym apply:
 end
 method i
-cm 1 1 7 0 apply: ReplicatedSession 0 25
-src at 11642 12472
-lines 0 3 23 4 33 5 70 6 89 7 133 8 155 9 168 11 212 12 238 13 278 14 333 15
-temps e m
-code 050004001c010106041a0204151500001101141600010d050004001c01010a040d05000f030004041a0506153200011445000601050004061c01010f07010d000f080011010d00050004091c01010f0a01170b0f0c0109010d0501070d0f0e0115810005011c0f0004001a0506157d0005010f030004101a0506147e000314820003159b000601050104001c0101050004061c01010f110214a7000601050004061c01010f07010d0501070d0f0e0115d00005011c0f0004061a050615cc0005010f030004121a050614cd000314d1000315140100050104061c0101050104001c0101050004131c01010f14030d00050104061c0101050104001c0101050004131c01010f1503150e0101141101001101141501010d0501070d0f0e01153e0105011c0f0004161a0506153a0105010f030004171a0506143b0103143f0103154b01000f18001101144c01010d000f08000d12
+cm 1 3 7 0 apply: ReplicatedSession 0 27
+src at 12926 14071
+lines 0 3 23 4 33 5 50 6 78 7 98 8 112 9 122 10 166 12 204 13 209 14 231 15 244 17 288 18 314 19 354 20 409 21
+temps e m b in
+code 050004001c010106041a0204151500001101141600010d050004001c01010a040d05000f030004041a050615320001146100061a0f0600153e0001144d00061a0604050004071c0101010f08030d0601050004071c01010f09010d000f0a0011010d000500040b1c01010f0c0109020d0502170d0f0e0109010d0501070f0f100115a20005011c110004001a0506159e0005010f030004121a0506149f000314a3000309030d061a0f060015b2000114cb00061a0604050004071c0101050315c700050214c800010f08030d050315e7000601050104001c0101050004071c01010f130214f3000601050004071c01010f09010d0501070f0f1001151c0105011c110004071a050615180105010f030004141a050614190103141d010315600100050104071c0101050104001c0101050004151c01010f16030d00050104071c0101050104001c0101050004151c01010f1703155a0101145d01001101146101010d0501070f0f1001158a0105011c110004181a050615860105010f030004191a050614870103148b0103159701000f1a001101149801010d000f0a000d12
 int 2
 sym at:
 sym <=
 sym first
 sym message
 sym =
+sym isNil
 int 3
+sym note:at:input:
 sym tick:
 sym checkpoint
 int 5
@@ -186382,13 +187089,13 @@ sym open:
 block
 cm 1 0 5 0 . ReplicatedSession 0 4
 src -
-lines 0 6
-temps b
+lines 0 9
+temps x
 code 1700070117020f030213
 block
 cm 0 0 4 0 . ReplicatedSession 0 2
 src -
-lines 0 6
+lines 0 9
 temps
 code 07000801000f010113
 global Wire
@@ -186398,8 +187105,8 @@ global WireError
 block
 cm 1 0 3 0 . ReplicatedSession 0 0
 src -
-lines 0 6
-temps x
+lines 0 9
+temps err
 code 0113
 end
 sym on:do:
@@ -186420,7 +187127,7 @@ sym digestNow
 end
 method i
 cm 3 1 6 0 note:at:from: ReplicatedSession 0 15
-src at 12550 12836
+src at 14149 14435
 lines 0 3 38 4 50 5 60 6
 temps d k p t
 code 050206000f00001a0106161a00050107020f03010f0400141b0002152400001101142500010d0616050217050f060209030d0503050105001c07020d05031c080004091a0a03155d00050305030f0b000501170c0f0d020f0e01145e00010d12
@@ -186458,7 +187165,7 @@ sym removeKey:
 end
 method i
 cm 0 0 4 0 checkpoint ReplicatedSession 0 5
-src at 12920 13029
+src at 14519 14628
 lines 0 2 37 3
 temps
 code 060d04001a01031519000604060d1c020104001a0306141a0003152100011424000011010d000f04000d12
@@ -186470,7 +187177,7 @@ sym digestNow
 end
 method i
 cm 0 1 8 0 digestNow ReplicatedSession 0 21
-src at 13187 13571
+src at 14786 15170
 lines 0 3 8 4 18 5 28 6 41 7 77 8
 temps d
 code 06010f000009000d060e060405001c01020d060d04021a0303152900060e0f040017050f0601144c00060e1c070004081a0303154b00060e060e0f0400060417090f0a020f0b010d142900010d00070c070d040e0f0f010e041004000f11020d0e041206040f11020d0e040e05000f11020d0f13010f14010d12
@@ -186516,7 +187223,7 @@ sym post:
 end
 method i
 cm 1 0 3 0 post: ReplicatedSession 0 2
-src at 13772 13832
+src at 15371 15431
 lines 0 1
 temps aString
 code 17000f01000d12
@@ -186533,7 +187240,7 @@ sym fork
 end
 method i
 cm 2 0 5 0 send:to: ReplicatedSession 0 2
-src at 13835 13898
+src at 15434 15497
 lines 0 1
 temps aString p
 code 06000005000f000105010f01020d12
@@ -186542,7 +187249,7 @@ sym send:to:
 end
 method i
 cm 3 1 6 0 compare:at:from: ReplicatedSession 0 16
-src at 14173 14556
+src at 15772 16155
 lines 0 3 50 4 62 5 80 6 90 7 103 8 114 9 119 10
 temps d k p mine
 code 060c0f0000152600060c0f010005021a0206152200050206000f03001a04021423000314270003152e00011431000211010d060e050117050f060209030d050305001a0206154e00021101144f00010d060f04071a08000a0f0d040905010f0a000f0b010a0b0d070c040d0005010f0e030d000f0f000d031112
@@ -186570,14 +187277,16 @@ sym notify:source:detail:
 sym resync
 end
 method i
-cm 0 0 4 0 resync ReplicatedSession 0 10
-src at 14633 14871
-lines 0 2 10 3 32 4 40 5 48 6 53 7 61 8
+cm 0 0 4 0 resync ReplicatedSession 0 12
+src at 16232 16626
+lines 0 2 10 4 30 5 52 6 60 7 68 8 73 9 81 10
 temps
-code 061704001a01000a170d06010f020015160001141f0006010f03000d010a010d07040f05000a0e0d07060f05000a050d04070a030d060c0f08000a060d000f09000d12
+code 061704001a01000a170d061a0f020015160001141d00061a04030f04010d06010f0200152a000114330006010f05000d010a010d07060f07000a0e0d07080f07000a050d04090a030d060c0f0a000a060d000f0b000d12
 int 1
 sym +
 sym isNil
+str 72c3a9706c697175652072657072697365
+sym stop:
 sym kill
 global Dictionary
 sym new
@@ -186588,7 +187297,7 @@ sym askNext
 end
 method i
 cm 1 0 5 0 becomeFirst: ReplicatedSession 0 14
-src at 15092 15508
+src at 16847 17263
 lines 0 2 8 3 20 4 32 6 36 7 41 8 49 9 54 10 62 11 70 12
 temps us
 code 06130f00001514000701050005000f0202141d000701000f03000f04010a010d010a130d000f05000d07060f07000a0e0d04080a030d07090f0a000a140d0605170b0f0c010d070d0f07000a050d12
@@ -186616,7 +187325,7 @@ global OrderedCollection
 end
 method i
 cm 1 0 5 0 departed: ReplicatedSession 0 16
-src at 15511 16018
+src at 17266 17773
 lines 0 2 10 3 20 4 42 6 64 7 101 8
 temps p
 code 060c050017000f01020d0616050017020f03020d06060f0400152000011429000606050017050f01020d060304061a0706153c00060c0f0800143d00031563000006050f080015510006000f0900145b0006050f0a00040b1c0c010f0d011101146400010d060304061a0706157900060805001a0706147a0003158900000f0e000d000f0f00148a00010d12
@@ -186657,7 +187366,7 @@ sym askNext
 end
 method i
 cm 0 1 5 0 askNext ReplicatedSession 0 12
-src at 16195 16585
+src at 17950 18340
 lines 0 3 19 4 27 5 35 6 50 7 55 8 64 10
 temps mine
 code 06060f000015110004010a031101141200010d06060f02000a080d060606080f03010d061217040f050104061a07000a120d061209000d00040806080f09020d170a0f0b000d12
@@ -186705,7 +187414,7 @@ sym fork
 end
 method i
 cm 0 0 4 0 abandonSnapshot ReplicatedSession 0 4
-src at 16588 16709
+src at 18343 18464
 lines 0 2 20 3
 temps
 code 06070f0000150c0001141300070106070f02010d010a070d04030a090d12
@@ -186716,7 +187425,7 @@ int 0
 end
 method i
 cm 2 0 5 0 direct:from: ReplicatedSession 0 13
-src at 16712 17430
+src at 18467 19185
 lines 0 2 16 3 42 4 83 5 88 6 100 10
 temps aString p
 code 05000f0000150e00001101140f00010d05000f010004021a03061528000005010f04011101142900010d05000f010004051a0306154f00060304061a0306154b00050106081a0306144c000314500003156200000f07000d17080f09001101146300010d05000f0100040a1a0306159500060304061a0306159100050106081a0306168d0006070f0b00148e0002149200031496000315a60000050005010f0c02110114a700010d12
@@ -186757,7 +187466,7 @@ sym chunk:from:
 end
 method i
 cm 1 3 4 0 sendSnapshotTo: ReplicatedSession 0 7
-src at 17636 18198
+src at 19391 19953
 lines 0 3 35 4 43 5 48 6 53 7 57 14
 temps p n seq r
 code 060304001a01061513000610020f020114140003151b000114220017030f040011010d06010f050009010d060409020d060109030d020a100d17060f04000d12
@@ -186827,7 +187536,7 @@ end
 end
 method i
 cm 2 3 7 0 chunk:from: ReplicatedSession 0 20
-src at 18201 18813
+src at 19956 20568
 lines 0 3 21 4 35 5 49 6 63 7 95 8 127 9 157 10 179 11
 temps aString p seq off total
 code 05001c000004011a0205151100011414000011010d07030500040404050f060309020d07030500040704050f060309030d07030500040804050f060309040d050106081a09071553000503040a1a090714540003155d00001101145e00010d0503040a1a0b06157d00000f0c000d05010a080d070d0f0e000a07147e00010d06070f0f00169100050306091a090714920002159b00001101149c00010d070d06070500041005001c00000f11020f12020a090d060905041a020515c6000005020f130114c700010d12
@@ -186854,7 +187563,7 @@ sym install:
 end
 method i
 cm 1 0 4 0 install: ReplicatedSession 0 10
-src at 18816 19109
+src at 20571 20864
 lines 0 2 4 3 14 4 18 5 23 6 31 7 36 8 44 9 52 10
 temps seq
 code 010a130d070006070f01010a010d010a070d05000a040d07020f03000a0e0d04040a030d07050f06000a140d060517070f08010d07090f03000a050d12
@@ -352675,7 +353384,7 @@ str 7265667573c3a9203a20
 sym nextPutAll:
 end
 endclass
-file 99-sessionmonitor.st 11490 182830201
+file 99-sessionmonitor.st 13214 111412509
 class define SessionMonitor Application 13 -
 ivars window list info status lastCounts snapshots timer
 method c
@@ -352710,11 +353419,11 @@ temps
 code 021112
 end
 method c
-cm 1 2 6 0 defineActions: SessionMonitor 1 19
-src at 1384 2021
-lines 0 3 7 4 12 5 17 6 29 7 41 8 53 9 65 10
+cm 1 2 6 0 defineActions: SessionMonitor 1 25
+src at 1384 2209
+lines 0 3 7 4 12 5 17 6 29 7 41 8 53 9 65 10 77 11 89 12
 temps a act onList
-code 0005001000010d170109020d170209010d05010403040417050f06030d05010407040817090f06030d0501040a040b170c0f06030d0501040d040e170f0f06030d05010410041117120f06030d12
+code 0005001000010d170109020d170209010d05010403040417050f06030d05010407040817090f06030d0501040a040b170c0f06030d0501040d040e170f0f06030d05010410041117120f06030d05010413041417150f06030d05010416041717180f06030d12
 sym defineActions:
 block
 cm 1 0 4 0 . SessionMonitor 1 4
@@ -352770,12 +353479,32 @@ temps t
 code 05000f000013
 sym leave
 end
+sym recordFlow
+str 456e726567697374726572206c6520666c6f7420286f7520617272c3aa74657229
+block
+cm 1 0 3 0 . SessionMonitor 1 1
+src -
+lines 0 9
+temps t
+code 05000f000013
+sym toggleRecording
+end
+sym timeTravel
+str 566f796167652064616e73206c652074656d7073
+block
+cm 1 0 3 0 . SessionMonitor 1 1
+src -
+lines 0 10
+temps t
+code 05000f000013
+sym timeTravel
+end
 sym refresh
 str 4c697265206465206e6f7576656175
 block
 cm 1 0 3 0 . SessionMonitor 1 1
 src -
-lines 0 9
+lines 0 11
 temps t
 code 05000f000013
 sym refresh
@@ -352785,7 +353514,7 @@ str 41696465
 block
 cm 1 0 3 0 . SessionMonitor 1 1
 src -
-lines 0 10
+lines 0 12
 temps t
 code 05000f000013
 sym help
@@ -352793,12 +353522,12 @@ end
 end
 method c
 cm 1 0 4 0 defineKeys: SessionMonitor 1 4
-src at 2048 2240
+src at 2236 2466
 lines 0 2 7 3 9 4
 temps k
 code 0005001000010d040117020f03010d12
 sym defineKeys:
-array 5
+array 7
 array 2
 str 63
 sym checkDigests
@@ -352808,6 +353537,12 @@ sym takeSnapshot
 array 2
 str 71
 sym leaveSession
+array 2
+str 65
+sym recordFlow
+array 2
+str 76
+sym timeTravel
 array 2
 str 6c
 sym refresh
@@ -352829,7 +353564,7 @@ sym do:
 end
 method c
 cm 1 0 4 0 openIn: SessionMonitor 1 1
-src at 2267 2312
+src at 2493 2538
 lines 0 1
 temps aDesktop
 code 0005000f00011112
@@ -352837,7 +353572,7 @@ sym launchIn:
 end
 method c
 cm 2 1 4 0 openOn:in: SessionMonitor 1 3
-src at 2401 2519
+src at 2627 2745
 lines 0 3 9 4 17 5
 temps aSession aDesktop m
 code 0005010f000109020d050217010f02010d05021112
@@ -352854,7 +353589,7 @@ sym sync:
 end
 method c
 cm 1 1 5 0 short: SessionMonitor 1 9
-src at 2589 2790
+src at 2815 3016
 lines 0 3 17 4 38 5
 temps aDigest s
 code 05000f0000150f0004011101141000010d05000f0200151e00050014230005000f030009010d05011c040004051a0603153f000501040704050f080214410005011112
@@ -352869,11 +353604,11 @@ int 1
 sym copyFrom:to:
 end
 method c
-cm 3 4 7 0 reportOf:rate:snapshot: SessionMonitor 1 80
-src at 2991 5349
-lines 0 3 13 4 61 5 108 6 116 7 141 8 151 9 157 10 202 11 238 12 268 13 276 14 314 15 344 16 379 17 412 18 418 19 430 20 463 21 495 22 513 23 522 24 554 25 581 26 593 27 599 28 601 34 607 35
+cm 3 4 7 0 reportOf:rate:snapshot: SessionMonitor 1 89
+src at 3217 5862
+lines 0 3 13 4 61 5 108 6 116 7 141 8 151 9 157 10 202 11 238 12 268 13 276 14 314 15 344 16 379 17 412 18 418 19 433 20 474 21 516 22 528 23 561 24 593 25 611 26 620 27 652 28 679 29 691 30 697 31 699 37 705 38
 temps s rate snap w ps ks age
-code 070007010f02000f030109030d05030e04040f05010d0e05000f060017070f08010f05010d0e05000f0900153300040a143500040b0f05010d0f0c000d05030e040d0f05010d0e0005000f0e000f0f010f05010d0e04100f05010d0e05000f11000f12000f13010d0f0c000d05000f140009040d05030e04150f05010d0e05041c16000f13010d04170f05010d0504171817190f1a020d05030f0c000d05030e041b0f05010d0e05000f1c00041d0f1e010f13010d0e041f0f05010d0e05000f20000f13010d0f0c000d05030e04210f05010d05010f220015e000042314ea0005010f240004250f26010f05010d05030e04270f05010d0e05000f28000f13010d0e04290f05010d0f0c000d05000f2a0009060d05030e042b0f05010d05060f2200152a01042c143601042d072e05060f2f010f26010f05010d05030e04300f05010d0e05000f31000f13010d0e04320f05010d0f0c000d05030e04330f05010d0e05000f34000f13010d0e04350f05010d05000f36000f13010d05000f37000f2200158a0101149b0105030e04380f05010d05000f37000f05010d05030f0c000d05020f220015ae010114ee0105030e04390f05010d072e073a0f3b000502043c1c3d011a3e010f2f010f05010d05030e043f0f05010d0e050204401c3d010f13010d0e04410f05010d0f0c000d05030e0f0c000d0e04420f05010d0f0c000d0005000f430109050d05050f440015280205030e04450f05010d0e0f0c000d0f46001101142902010d05030e00044704480f49020f05010d00044a044b0f49020f05010d0005000f4c01174d0f4e010d05030f0c000d0505174f0f4e010d05030f46001112
+code 070007010f02000f030109030d05030e04040f05010d0e05000f060017070f08010f05010d0e05000f0900153300040a143500040b0f05010d0f0c000d05030e040d0f05010d0e0005000f0e000f0f010f05010d0e04100f05010d0e05000f11000f12000f13010d0f0c000d05000f140009040d05030e04150f05010d0e05041c16000f13010d04170f05010d0504171817190f1a020d05030f0c000d05030e041b0f05010d0e05000f1c00041d0f1e010f13010d0e041f0f05010d0e05000f20000f13010d0f0c000d05030e04210f05010d05010f220015e000042314ea0005010f240004250f26010f05010d05030e04270f05010d0e05000f28000f13010d0e04290f05010d0f0c000d05000f2a0009060d05030e042b0f05010d05060f2200152a01042c143601042d072e05060f2f010f26010f05010d05030e04300f05010d0e05000f31000f13010d0e04320f05010d0f0c000d05030e04330f05010d0e05000f34000f13010d0e04350f05010d05000f36000f13010d05000f37000f2200158a0101149b0105030e04380f05010d05000f37000f05010d05030f0c000d05000f39000f220015b1010114030205030e043a0f05010d0e05000f39001c16000f13010d0e043b0f05010d05000f39000f3c000f13010d05030e05000f3d0015ea01043e14fc01043f05000f39000f40000f260104410f26010f05010d0f0c000d05020f22001510020114500205030e04420f05010d072e07430f4400050204451c46011a47010f2f010f05010d05030e04480f05010d0e050204491c46010f13010d0e044a0f05010d0f0c000d05030e0f0c000d0e044b0f05010d0f0c000d0005000f4c0109050d05050f4d00158a0205030e044e0f05010d0e0f0c000d0f4f001101148b02010d05030e00045004510f52020f05010d00045304540f52020f05010d0005000f550117560f57010d05030f0c000d050517580f57010d05030f4f001112
 global WriteStream
 global String
 sym new
@@ -352953,6 +353688,15 @@ str 20c2b7207265707269736573203a20
 sym resyncs
 sym lastError
 str 20c2b720
+sym recording
+str 456e72656769737472656d656e74203a20
+str 20c3a976c3a96e656d656e7428732920646570756973206c65206ec2b020
+sym startSeq
+sym isRecording
+str 2028656e20636f75727329
+str 2028
+sym stopReason
+str 29
 str 496e7374616e74616ec3a9207072697320696c2079206120
 global Delay
 sym millisecondClock
@@ -352976,7 +353720,7 @@ sym peersOf:
 block
 cm 1 0 6 0 . SessionMonitor 1 6
 src -
-lines 0 26
+lines 0 29
 temps p
 code 08010300040005000f01000f020104030f04020f050113
 str 6ec2b020
@@ -352990,14 +353734,14 @@ sym do:
 block
 cm 1 1 7 0 . SessionMonitor 1 13
 src -
-lines 0 29 16 30 51 31 58 33 64 34
+lines 0 32 16 33 51 34 58 36 64 37
 temps k mine
 code 0801000f0000050017010f020209010d0801030e0005000f030004040f05020f06010d000005010f070104080f05020f06010d000801000f0901170a0f0b010d0801030f0c0013
 sym digests
 block
 cm 0 0 3 0 . SessionMonitor 1 0
 src -
-lines 0 29
+lines 0 32
 temps
 code 0113
 end
@@ -353012,14 +353756,14 @@ sym peersOf:
 block
 cm 1 1 7 0 . SessionMonitor 1 13
 src -
-lines 0 32 24 33
+lines 0 35 24 36
 temps p d
 code 0802000f0000050017010f020208010017030f020209010d0802030005010f0400153c000801010f040015380005010801011a050714390003143d0003154500040614470004070005010f08010f0901040a0f0b020f0c0113
 sym peerDigests
 block
 cm 0 0 3 0 . SessionMonitor 1 2
 src -
-lines 0 32
+lines 0 35
 temps
 code 07000f010013
 global Dictionary
@@ -353029,7 +353773,7 @@ sym at:ifAbsent:
 block
 cm 0 0 3 0 . SessionMonitor 1 0
 src -
-lines 0 32
+lines 0 35
 temps
 code 0113
 end
@@ -353049,7 +353793,7 @@ end
 end
 method c
 cm 1 0 3 0 peersOf: SessionMonitor 1 4
-src at 5376 5437
+src at 5889 5950
 lines 0 1
 temps s
 code 05000f00000f01000f02000f03001112
@@ -353060,7 +353804,7 @@ sym asArray
 end
 method c
 cm 1 1 4 0 digestKeysOf: SessionMonitor 1 10
-src at 5565 5739
+src at 6078 6252
 lines 0 3 16 4 27 5
 temps s ks
 code 070005000f01000f02000f030109010d05000f040017050f06010d050117070f08010f09001112
@@ -353092,7 +353836,7 @@ sym asArray
 end
 method c
 cm 2 1 6 0 pad:to: SessionMonitor 1 9
-src at 5766 5923
+src at 6279 6436
 lines 0 3 10 4
 temps aString n c
 code 070005000f010109020d050205011a0205151e00050004030f040114310005000705050105021a060104070f08020f04011112
@@ -353108,7 +353852,7 @@ sym new:withAll:
 end
 method c
 cm 1 0 4 0 stateName: SessionMonitor 1 6
-src at 5950 6097
+src at 6463 6610
 lines 0 2 19 3 38 4
 temps aSymbol
 code 050004001a010615110004021101141200010d050004031a010615240004041101142500010d04051112
@@ -353121,7 +353865,7 @@ str 6665726dc3a965
 end
 method i
 cm 0 0 4 0 start SessionMonitor 0 1
-src at 6100 6130
+src at 6613 6643
 lines 0 1
 temps
 code 0006000f00010d12
@@ -353129,7 +353873,7 @@ sym openIn:
 end
 method i
 cm 1 0 12 0 openIn: SessionMonitor 0 37
-src at 6133 7104
+src at 6646 7617
 lines 0 2 7 3 15 4 23 5 31 6 39 7 47 8 55 9 62 10 74 11 75 12 153 13 161 14 169 15 177 16 185 17 192 18 204 19 209 20
 temps aDesktop
 code 0005000f00010d07010f02000a120d07010f02000a130d07030f02000a0f0d060f17040f05010d060f17060f07010d07080f02000a100d0610020f09010d070a0f0200000f0b010a110d00070c070d040e0f0f010e0410070c070d040e0f0f010e0410060f0f11020d0e040e06100f11020d0f12010e04130f14010d0f15000f11020d0e040e06110f11020d0f16010e04170f14010d0f150004180f19020a0e0d060e171a0f1b010d060e171c0f1d010d060e060f0f1e010d071f000f20010d0600042117220f23020a140d000f24000d001112
@@ -353243,28 +353987,28 @@ sym refresh
 end
 method i
 cm 0 0 3 -16 window SessionMonitor 0 0
-src at 7107 7125
+src at 7620 7638
 lines 0 1
 temps
 code 060e1112
 end
 method i
 cm 0 0 3 -17 list SessionMonitor 0 0
-src at 7128 7142
+src at 7641 7655
 lines 0 1
 temps
 code 060f1112
 end
 method i
 cm 0 0 3 -18 info SessionMonitor 0 0
-src at 7145 7159
+src at 7658 7672
 lines 0 1
 temps
 code 06101112
 end
 method i
 cm 0 0 3 0 session SessionMonitor 0 1
-src at 7162 7192
+src at 7675 7705
 lines 0 1
 temps
 code 060f0f00001112
@@ -353272,7 +354016,7 @@ sym selectedItem
 end
 method i
 cm 1 0 4 0 select: SessionMonitor 0 3
-src at 7195 7273
+src at 7708 7786
 lines 0 1
 temps aSession
 code 000f00000d060f05000f01010d000f02000d12
@@ -353282,7 +354026,7 @@ sym showSession
 end
 method i
 cm 0 0 3 0 activated SessionMonitor 0 3
-src at 7276 7341
+src at 7789 7854
 lines 0 1
 temps
 code 001000000d060f0f010015110001141500000f02000d12
@@ -353292,7 +354036,7 @@ sym refresh
 end
 method i
 cm 1 0 4 0 netEvent: SessionMonitor 0 5
-src at 7344 7417
+src at 7857 7930
 lines 0 1
 temps e
 code 05000f000004011a02091516000017030f0401141700010d12
@@ -353311,7 +354055,7 @@ sym post:
 end
 method i
 cm 0 1 5 0 refresh SessionMonitor 0 14
-src at 7420 7703
+src at 7933 8216
 lines 0 3 7 4 23 5 48 6 58 7 81 8
 temps s
 code 000f000009000d060f07010f020017030f04010f05010d05000f0600152c00060f0f070005000f0801142d0003153a00060f05000f0901145000060f0f07000f0a0015490001145000060f040b0f0c010d000f0d000d12
@@ -353341,7 +354085,7 @@ sym showSession
 end
 method i
 cm 1 3 6 0 rateOf: SessionMonitor 0 19
-src at 7785 8118
+src at 8298 8631
 lines 0 3 34 4 46 5 56 6 72 7 105 8 150 9
 temps s now prev r
 code 070004010f02010e040307040f05000f06020d0e040105000f07000f06020d09010d0612050017080f090209020d0612050005011c0a020d05020f0b00154600011101144700010d050104031c0c01050204031c0c011a0d01040e1a0f02156700011101146800010d050104011c0c01050204011c0c011a0d0104101a1108050104031c0c01050204031c0c011a0d010f120109030d05031112
@@ -353373,7 +354117,7 @@ sym quo:
 end
 method i
 cm 0 1 9 0 showSession SessionMonitor 0 11
-src at 8121 8490
+src at 8634 9003
 lines 0 3 6 4 13 5 23 6 28 7 54 8
 temps s
 code 060f0f00000d000f010009000d061005000f0200151c000403143200070405000005000f05010613050017060f07020f08030f09010d06000f0a000d12
@@ -353397,19 +354141,19 @@ sym invalidate
 end
 method i
 cm 0 0 4 0 statusText SessionMonitor 0 5
-src at 8493 8624
+src at 9006 9167
 lines 0 2
 temps
 code 060f0f00001c01000f020004030f04011112
 sym items
 sym size
 sym printString
-str 2073657373696f6e28732920c2b7206320636f6d706172657220c2b7207020696e7374616e74616ec3a920c2b72071207175697474657220c2b7206c2072656c69726520c2b7203f2061696465
+str 2073657373696f6e28732920c2b7206320636f6d706172657220c2b7207020696e7374616e74616ec3a920c2b7206520656e72656769737472657220c2b7207620766f796167657220c2b72071207175697474657220c2b7206c2072656c69726520c2b7203f2061696465
 sym ,
 end
 method i
 cm 0 0 4 0 needSession SessionMonitor 0 4
-src at 8627 8735
+src at 9170 9278
 lines 0 2 26 3
 temps
 code 000f00000f0100151800060004020f03010d031101141900010d021112
@@ -353420,7 +354164,7 @@ sym message:
 end
 method i
 cm 0 0 4 0 checkNow SessionMonitor 0 7
-src at 8738 8980
+src at 9281 9523
 lines 0 2 15 3 39 4 47 5
 temps
 code 000f0000150b0001140e000111010d000f01000f0200151d0001142600060004030f040111010d000f01000f05000d060004060f04010d12
@@ -353434,7 +354178,7 @@ str 436f6d7061726169736f6e2064656d616e64c3a965206175206e756dc3a9726f207375697661
 end
 method i
 cm 0 1 6 0 takeSnapshot SessionMonitor 0 9
-src at 9170 9707
+src at 9713 10250
 lines 0 3 15 4 22 5 44 6 50 12
 temps s
 code 000f0000150b0001140e000111010d000f010009000d05000f020015220001142b00060004030f040111010d07051706060017070f08030d12
@@ -353498,8 +354242,97 @@ end
 sym run:in:then:
 end
 method i
+cm 0 1 6 0 toggleRecording SessionMonitor 0 18
+src at 10384 11047
+lines 0 3 15 4 22 5 74 6 96 7 102 11
+temps s
+code 000f0000150b0001140e000111010d000f010009000d05000f020015480005000f03000d000f04000d0600040505000f06001c07000f08000f0901040a0f09010f0b011101144900010d05000f0c0015560001145f000600040d0f0b0111010d070e170f060017100f11030d12
+sym needSession
+sym session
+sym isRecording
+sym stopRecording
+sym showSession
+str 456e72656769737472656d656e7420617272c3aa74c3a9203a20
+sym recording
+sym size
+sym printString
+sym ,
+str 20c3a976c3a96e656d656e74287329
+sym message:
+sym isReady
+str 4c612073657373696f6e20617474656e6420736f6e20696e7374616e74616ec3a9
+global ToolJob
+block
+cm 0 0 5 0 . SessionMonitor 0 4
+src -
+lines 0 7
+temps
+code 1700070117020f030213
+block
+cm 0 0 4 0 . SessionMonitor 0 3
+src -
+lines 0 7
+temps
+code 08020007000f01000f020113
+global SessionMonitor
+sym maxEvents
+sym startRecording:
+end
+global Error
+block
+cm 1 0 3 0 . SessionMonitor 0 0
+src -
+lines 0 7
+temps e
+code 050013
+end
+sym on:do:
+end
+block
+cm 1 0 5 0 . SessionMonitor 0 10
+src -
+lines 0 8 10 9 28 10 47 11
+temps r
+code 050007000f0101151c000600040205000f03000f04010f0501142e000600040605000f07000f08000f04010f05010d000f090013
+global Exception
+sym isKindOf:
+str 457272657572203a20
+sym messageText
+sym ,
+sym message:
+str 456e72656769737472656d656e7420636f6d6d656e63c3a9206175206e756dc3a9726f20
+sym startSeq
+sym printString
+sym showSession
+end
+sym run:in:then:
+end
+method c
+cm 0 0 3 -1000003 maxEvents SessionMonitor 1 1
+src at 11074 11095
+lines 0 1
+temps
+code 04001112
+int 100000
+end
+method i
+cm 0 0 5 0 timeTravel SessionMonitor 0 8
+src at 11098 11328
+lines 0 2 15 3 42 4
+temps
+code 000f0000150b0001140e000111010d000f01000f02000f0300152800060004040f05011101142900010d0706000f01000f020006000f07021112
+sym needSession
+sym session
+sym recording
+sym isNil
+str 5269656e206427656e72656769737472c3a9203a206520706f757220656e726567697374726572206c6520666c6f74
+sym message:
+global TimeTravelTool
+sym openOn:in:
+end
+method i
 cm 1 0 5 0 snapshotOf: SessionMonitor 0 4
-src at 9814 9887
+src at 11435 11508
 lines 0 1
 temps aSession
 code 0613050017000f010204021c03011112
@@ -353516,7 +354349,7 @@ sym at:
 end
 method i
 cm 0 1 6 0 leave SessionMonitor 0 10
-src at 9890 10138
+src at 11511 11759
 lines 0 3 15 4 22 5 44 6
 temps s
 code 000f0000150b0001140e000111010d000f010009000d0600040205000f030017040f05010f060104070f060117080f09020d12
@@ -353550,20 +354383,20 @@ sym confirm:then:
 end
 method i
 cm 0 0 6 0 help SessionMonitor 0 4
-src at 10141 10845
-lines 0 2 4 5
+src at 11762 12554
+lines 0 2 4 6
 temps
 code 07000401040206000f03030d12
 global ResultViewer
-str 4d6f6e69746575722064652073657373696f6e203a206c65732073657373696f6e732072c3a9706c697175c3a9657320646520636574746520564d2e20506f7572206c612073657373696f6e2063686f697369652c2073612073616c6c652c20736573207061727469636970616e74732c206c2768657572652064752072c3a9666c6563746575722c206c652064c3a96269742c206c6520636869666672656d656e742c206c27c3a26765206465206c612072c3a9706c69717565206574206c657320656d707265696e7465732063c3b4746520c3a02063c3b47465203a206c61206ec3b47472652065742063656c6c65732064657320617574726573207061727469636970616e74732c20706172206e756dc3a9726f20647520666c6f742028e289a0203a2064696666c3a972656e7465206465206c61206ec3b4747265292e20556e6520646976657267656e63652061766563206c6520706c757320616e6369656e207072c3a973656e7420666169742072657072656e647265206c612072c3a9706c6971756520646520736f6e20696e7374616e74616ec3a920287265707269736573292e0a63203a20636f6d7061726572206c657320656d707265696e746573206d61696e74656e616e742028746f75746573206c65732072c3a9706c6971756573206175206dc3aa6d6520706f696e7420647520666c6f74290a70203a207072656e64726520756e20696e7374616e74616ec3a9206465206c612072c3a9706c6971756520c2b72071203a2071756974746572206c612073657373696f6e20c2b7206c203a2072656c6972650a4775696465203a20646f63732f63726f717565742e6d642e
+str 4d6f6e69746575722064652073657373696f6e203a206c65732073657373696f6e732072c3a9706c697175c3a9657320646520636574746520564d2e20506f7572206c612073657373696f6e2063686f697369652c2073612073616c6c652c20736573207061727469636970616e74732c206c2768657572652064752072c3a9666c6563746575722c206c652064c3a96269742c206c6520636869666672656d656e742c206c27c3a26765206465206c612072c3a9706c69717565206574206c657320656d707265696e7465732063c3b4746520c3a02063c3b47465203a206c61206ec3b47472652065742063656c6c65732064657320617574726573207061727469636970616e74732c20706172206e756dc3a9726f20647520666c6f742028e289a0203a2064696666c3a972656e7465206465206c61206ec3b4747265292e20556e6520646976657267656e63652061766563206c6520706c757320616e6369656e207072c3a973656e7420666169742072657072656e647265206c612072c3a9706c6971756520646520736f6e20696e7374616e74616ec3a920287265707269736573292e0a63203a20636f6d7061726572206c657320656d707265696e746573206d61696e74656e616e742028746f75746573206c65732072c3a9706c6971756573206175206dc3aa6d6520706f696e7420647520666c6f74290a70203a207072656e64726520756e20696e7374616e74616ec3a9206465206c612072c3a9706c6971756520c2b72071203a2071756974746572206c612073657373696f6e20c2b7206c203a2072656c6972650a65203a20656e726567697374726572206c6520666c6f7420286f7520617272c3aa7465722920c2b72076203a20766f796167652064616e73206c652074656d707320737572206c27656e72656769737472656d656e740a4775696465203a20646f63732f63726f717565742e6d642e
 str 41696465203a204d6f6e69746575722064652073657373696f6e
 sym open:title:in:
 end
 endclass
-class extend Application - 209 -
+class extend Application - 235 -
 method i
 cm 0 0 5 0 openSessionMonitor Application 0 6
-src at 11017 11187
+src at 12726 12896
 lines 0 2 24 3
 temps
 code 000f00000f0100151600060004020f03011101141700010d0704000f000006000f05021112
@@ -364382,6 +365215,768 @@ code 07000401040206000f03030d12
 global ResultViewer
 str 537570657276697365757273203a206c657320617262726573206465207375706572766973696f6e20646520636574746520564d20286427617072c3a873206c6520746173292e20556e20656e66616e74207175692065737420756e20737570657276697365757220706f727465207365732070726f7072657320656e66616e7473203b20656e20726f7567652c2063652071756920657374206d6f7274206f7520617272c3aa74c3a92e204c2761726272652073756974206c65732072656c616e636573206574206c6573206d6f7274732e0a72203a2072656c616e636572206c27656e66616e742028686f7273206465206c27696e74656e736974c3a92920c2b72074203a206c65207465726d696e65722073616e732072656c616e63650a6e203a20616a6f7574657220756e20656e66616e742061752073757065727669736575722063686f69736920286e6f6d2c20707569732065787072657373696f6e20717569206c616e636520736120564d203a2072656c616e63c3a920c3a0206368617175652066696e290a73203a2073746f70706572206c65207375706572766973657572202873657320656e66616e747320617665632920c2b72069203a20696e73706563746572206c6120564d206465206c27656e66616e7420c2b7206c203a2072656c6972650a5374726174c3a9676965732c20696e74656e736974c3a9206574206d6f6465732064652072656c616e6365203a20646f63732f646973747269627574696f6e2e6d642e
 str 41696465203a20537570657276697365757273
+sym open:title:in:
+end
+endclass
+file 99-timetravel.st 9438 190946218
+class define TimeTravelTool Application 11 -
+ivars window list info status recording replay busy
+method c
+cm 0 0 3 -1000003 appName TimeTravelTool 1 1
+src at 941 976
+lines 0 1
+temps
+code 04001112
+str 566f796167652064616e73206c652074656d7073
+end
+method c
+cm 0 0 3 -1000003 appDescription TimeTravelTool 1 1
+src at 1003 1128
+lines 0 1
+temps
+code 04001112
+str 72656a6f75657220756e652072c3a9706c6971756520656e72656769737472c3a9652c20c3a976c3a96e656d656e742070617220c3a976c3a96e656d656e74203b2074726f75766572206c65207072656d69657220c3a976c3a96e656d656e7420666175746966
+end
+method c
+cm 0 0 3 -1000003 appCategory TimeTravelTool 1 1
+src at 1155 1184
+lines 0 1
+temps
+code 04001112
+str 436f6e74656e65757273
+end
+method c
+cm 1 2 6 0 defineActions: TimeTravelTool 1 22
+src at 1211 1935
+lines 0 3 7 4 12 5 17 6 29 7 41 8 53 9 65 10 77 11
+temps a act onList
+code 0005001000010d170109020d170209010d05010403040417050f06030d05010407040817090f06030d0501040a040b170c0f06030d0501040d040e170f0f06030d05010410041117120f06030d05010413041417150f06030d12
+sym defineActions:
+block
+cm 1 0 4 0 . TimeTravelTool 1 4
+src -
+lines 0 4
+temps t
+code 05000f00000f010005000f02001a030913
+sym window
+sym focusView
+sym list
+sym ==
+end
+block
+cm 3 0 6 0 . TimeTravelTool 1 5
+src -
+lines 0 5
+temps n l blk
+code 0801000500050105020f00030e04010f02010d0f03000e0801020f04010d0f030013
+sym name:label:do:
+str 52656a6575
+sym category:
+sym yourself
+sym enabled:
+end
+sym digestReplay
+str 456d707265696e7465206465206c612072c3a9706c697175652072656a6f75c3a965
+block
+cm 1 0 3 0 . TimeTravelTool 1 1
+src -
+lines 0 6
+temps t
+code 05000f000013
+sym showDigest
+end
+sym value:value:value:
+sym gotoTime
+str 4865757265e280a6
+block
+cm 1 0 3 0 . TimeTravelTool 1 1
+src -
+lines 0 7
+temps t
+code 05000f000013
+sym gotoTime
+end
+sym compareRecording
+str 436f6d706172657220c3a020756e206175747265207061727469636970616e74e280a6
+block
+cm 1 0 3 0 . TimeTravelTool 1 1
+src -
+lines 0 8
+temps t
+code 05000f000013
+sym compare
+end
+sym inspectReplay
+str 496e73706563746572206c652072656a6575
+block
+cm 1 0 3 0 . TimeTravelTool 1 1
+src -
+lines 0 9
+temps t
+code 05000f000013
+sym inspectReplay
+end
+sym refresh
+str 4c697265206465206e6f7576656175
+block
+cm 1 0 3 0 . TimeTravelTool 1 1
+src -
+lines 0 10
+temps t
+code 05000f000013
+sym refresh
+end
+sym help
+str 41696465
+block
+cm 1 0 3 0 . TimeTravelTool 1 1
+src -
+lines 0 11
+temps t
+code 05000f000013
+sym help
+end
+end
+method c
+cm 1 0 4 0 defineKeys: TimeTravelTool 1 4
+src at 1962 2176
+lines 0 2 7 3 9 4
+temps k
+code 0005001000010d040117020f03010d12
+sym defineKeys:
+array 6
+array 2
+str 64
+sym digestReplay
+array 2
+str 68
+sym gotoTime
+array 2
+str 63
+sym compareRecording
+array 2
+str 69
+sym inspectReplay
+array 2
+str 6c
+sym refresh
+array 2
+str 3f
+sym help
+block
+cm 1 0 6 0 . TimeTravelTool 1 4
+src -
+lines 0 4
+temps p
+code 080100050004001c0101050004021c01010f030213
+int 1
+sym at:
+int 2
+sym bind:to:
+end
+sym do:
+end
+method c
+cm 2 0 5 0 openOn:in: TimeTravelTool 1 2
+src at 2203 2323
+lines 0 2
+temps aRecording aDesktop
+code 00170005010f01021112
+block
+cm 1 0 5 0 . TimeTravelTool 1 2
+src -
+lines 0 2
+temps app
+code 05000e0801010f00010d0801000f010113
+sym attachTo:
+sym openOn:
+end
+sym runNew:in:
+end
+method c
+cm 2 1 6 0 labelOf:in: TimeTravelTool 1 23
+src at 2451 2850
+lines 0 3 54 4 64 5 115 6
+temps i rec e
+code 050004001a0106153400040205010f03000f04000f050104060f050105010f07001c08000f04000f050104090f05011101143500010d050105001c0a0109020d05000f0400040b0f05010502040c1c0a010f04000f0501040d0f05010502040e1c0a01040f0f10010f04000f050104110f0501050204121c0a010f13001585000414149c000415050204121c0a011c08000f04000f050104160f05010f05011112
+int 0
+sym =
+str 64c3a97061727420206ec2b020
+sym startSeq
+sym printString
+sym ,
+str 202028696e7374616e74616ec3a92c20
+sym snapshot
+sym size
+str 206f637465747329
+sym at:
+str 20206ec2b020
+int 1
+str 2020
+int 2
+int 1000
+sym quo:
+str 206d732020
+int 3
+sym isNil
+str 746f70
+str 656e7472c3a9652028
+str 206f637465747329
+end
+method i
+cm 1 0 12 0 openOn: TimeTravelTool 0 36
+src at 2853 3625
+lines 0 2 5 3 15 4 19 5 27 6 35 7 43 8 51 9 58 10 70 11 71 12 149 13 157 14 165 15 173 16 181 17 186 18 201 19
+temps aRecording
+code 05000a120d070005000f01010a130d030a140d07020f03000a0f0d060f17040f05010d060f17060f07010d07080f03000a100d0610020f09010d070a0f0300000f0b010a110d00070c070d040e0f0f010e0410070c070d040e0f0f010e0410060f0f11020d0e040e06100f11020d0f12010e04130f14010d0f15000f11020d0e040e06110f11020d0f16010e04170f14010d0f150004180f19020a0e0d060e171a0f1b010d060e171c0f1d010d060e060f0f1e010d000f1f000d0610000f200004210f22010f23010d001112
+global SessionReplay
+sym on:
+global ListView
+sym new
+block
+cm 1 0 5 0 . TimeTravelTool 0 2
+src -
+lines 0 6
+temps i
+code 0700050006120f010213
+global TimeTravelTool
+sym labelOf:in:
+end
+sym displayBlock:
+block
+cm 1 0 4 0 . TimeTravelTool 0 1
+src -
+lines 0 7
+temps i
+code 0005000f000113
+sym replayTo:
+end
+sym onOpen:
+global TextView
+sym readOnly:
+global NodeToolStatus
+sym tool:
+global SplitView
+global Array
+int 2
+sym basicNew:
+int 1
+sym basicAt:put:
+sym horizontal:
+array 2
+int 2
+int 3
+sym weights:
+sym yourself
+sym vertical:
+array 2
+int 1
+int -1
+str 566f796167652064616e73206c652074656d7073
+sym open:title:
+block
+cm 0 0 3 0 . TimeTravelTool 0 1
+src -
+lines 0 14
+temps
+code 000f000013
+sym contextMenuEntries
+end
+sym menuBlock:
+block
+cm 1 0 3 0 . TimeTravelTool 0 1
+src -
+lines 0 15
+temps w
+code 06130f000013
+sym close
+end
+sym onClose:
+sym focusView:
+sym refresh
+sym header
+str 456e7472c3a965203a2072656a6f756572206a7573717527c3a0206c27c3a976c3a96e656d656e742063686f6973692e
+sym ,
+sym text:
+end
+method i
+cm 0 0 3 -16 window TimeTravelTool 0 0
+src at 3628 3646
+lines 0 1
+temps
+code 060e1112
+end
+method i
+cm 0 0 3 -17 list TimeTravelTool 0 0
+src at 3649 3663
+lines 0 1
+temps
+code 060f1112
+end
+method i
+cm 0 0 3 -18 info TimeTravelTool 0 0
+src at 3666 3680
+lines 0 1
+temps
+code 06101112
+end
+method i
+cm 0 0 3 -21 replay TimeTravelTool 0 0
+src at 3683 3701
+lines 0 1
+temps
+code 06131112
+end
+method i
+cm 0 0 3 -20 recording TimeTravelTool 0 0
+src at 3704 3728
+lines 0 1
+temps
+code 06121112
+end
+method i
+cm 0 0 3 -22 isBusy TimeTravelTool 0 0
+src at 3731 3747
+lines 0 1
+temps
+code 06141112
+end
+method i
+cm 0 1 5 0 refresh TimeTravelTool 0 12
+src at 3822 3999
+lines 0 3 13 4 32 5 51 6
+temps i
+code 060f0f000004010f020109000d060f040306121c04000f05010f06000f07010d060f0500060f0f08001c04000f09010f0a010d06000f0b000d12
+sym selection
+int 1
+sym max:
+int 0
+sym size
+sym to:
+sym asArray
+sym items:
+sym items
+sym min:
+sym selectSilently:
+sym invalidate
+end
+method i
+cm 0 1 7 0 header TimeTravelTool 0 18
+src at 4002 4444
+lines 0 3 13 4 26 5 81 6 132 7
+temps w
+code 070007010f02000f030109000d05000e06120f04010d0f05000d06120f06000f07001529000114500005000e04080f09010d0e06120f06000f09010d0e040a0f09010d0e06120f0b000f04010d0f05000d05000e040c0f09010d0e06130f0d000f0700156b00040e147700070f06130f0d0006120f10020f09010d0e0f05000d0f05000d05000f11001112
+global WriteStream
+global String
+sym new
+sym on:
+sym print:
+sym nl
+sym room
+sym isNil
+str 53616c6c6520
+sym nextPutAll:
+str 20c2b7207061727469636970616e74206ec2b020
+sym participant
+str 506f736974696f6e203a20
+sym position
+str 617563756e652072c3a9706c697175652072656a6f75c3a965
+global TimeTravelTool
+sym labelOf:in:
+sym contents
+end
+method i
+cm 0 0 4 0 statusText TimeTravelTool 0 7
+src at 4447 4667
+lines 0 2
+temps
+code 0614021a0009150e000401141000040206121c03000f04000f050104060f05011112
+sym ==
+str 72656a6575e280a620c2b720
+str 
+sym size
+sym printString
+sym ,
+str 20c3a976c3a96e656d656e7428732920c2b720456e7472c3a9652072656a6f75657220c2b7206420656d707265696e746520c2b7206820686575726520c2b7206320636f6d706172657220c2b7206920696e7370656374657220c2b7206c2072656c69726520c2b7203f2061696465
+end
+method i
+cm 2 0 6 0 job:then: TimeTravelTool 0 8
+src at 4734 5147
+lines 0 2 23 3 27 4 33 5 39 10
+temps aBlock doneBlock
+code 0614021a0009151500060004010f02011101141600010d020a140d06000f03000d07041705060017060f07030d12
+sym ==
+str 556e2072656a65752065737420656e20636f757273
+sym message:
+sym invalidate
+global ToolJob
+block
+cm 0 0 5 0 . TimeTravelTool 0 4
+src -
+lines 0 5
+temps
+code 1700070117020f030213
+block
+cm 0 0 3 0 . TimeTravelTool 0 1
+src -
+lines 0 5
+temps
+code 0802000f000013
+sym value
+end
+global Error
+block
+cm 1 0 3 0 . TimeTravelTool 0 0
+src -
+lines 0 5
+temps e
+code 050013
+end
+sym on:do:
+end
+block
+cm 1 0 5 0 . TimeTravelTool 0 9
+src -
+lines 0 6 4 7 14 8 39 9 48 10
+temps r
+code 030a140d050007000f01011527000610000f020004030f040105000f05000f04010f0601142f0008010105000f07010d06000f080013
+global Exception
+sym isKindOf:
+sym header
+str 457272657572203a20
+sym ,
+sym messageText
+sym text:
+sym value:
+sym invalidate
+end
+sym run:in:then:
+end
+method i
+cm 1 0 5 0 replayTo: TimeTravelTool 0 3
+src at 5150 5293
+lines 0 2 3 3
+temps i
+code 00170017010f02020d12
+block
+cm 0 0 4 0 . TimeTravelTool 0 2
+src -
+lines 0 2
+temps
+code 06130801000f00010d06130f010013
+sym stepTo:
+sym modelText
+end
+block
+cm 1 0 5 0 . TimeTravelTool 0 5
+src -
+lines 0 3
+temps m
+code 0610000f000004010f020105000f03000f02010f040113
+sym header
+str 4d6f64c3a86c65203a20
+sym ,
+sym displayString
+sym text:
+end
+sym job:then:
+end
+method i
+cm 0 0 5 0 showDigest TimeTravelTool 0 7
+src at 5296 5512
+lines 0 2 25 3
+temps
+code 06130f00000f0100151700060004020f03011101141800010d00170417050f06020d12
+sym position
+sym isNil
+str 52656a6f75657220642761626f7264206a7573717527c3a020756e20c3a976c3a96e656d656e74
+sym message:
+block
+cm 0 0 3 0 . TimeTravelTool 0 1
+src -
+lines 0 3
+temps
+code 06130f000013
+sym digest
+end
+block
+cm 1 0 5 0 . TimeTravelTool 0 5
+src -
+lines 0 3
+temps d
+code 0610000f000004010f020105000f03000f02010f040113
+sym header
+str 456d707265696e7465203a20
+sym ,
+sym displayString
+sym text:
+end
+sym job:then:
+end
+method i
+cm 0 0 6 0 gotoTime TimeTravelTool 0 8
+src at 5515 5781
+lines 0 2 22 3
+temps
+code 06000400061206121c01000f020104030f04010f050017060f07030d12
+str 486575726520286d732064752072c3a9666c65637465757229203a
+sym size
+sym timeAt:
+int 1000
+sym quo:
+sym printString
+block
+cm 1 0 5 0 . TimeTravelTool 0 5
+src -
+lines 0 3
+temps s
+code 05000f00000f0100170217030f040213
+sym trimSeparators
+sym asInteger
+block
+cm 0 0 4 0 . TimeTravelTool 0 2
+src -
+lines 0 3
+temps
+code 060004000f010113
+str 486575726520696e76616c696465
+sym message:
+end
+block
+cm 1 0 5 0 . TimeTravelTool 0 3
+src -
+lines 0 3
+temps ms
+code 00050004001a01080f020113
+int 1000
+sym *
+sym gotoTime:
+end
+sym ifNil:ifNotNil:
+end
+sym prompt:initial:then:
+end
+method i
+cm 1 1 5 0 gotoTime: TimeTravelTool 0 5
+src at 5784 5901
+lines 0 3 10 4 23 5
+temps us i
+code 061205000f000109010d060f050104011a02000f03010d0005010f04010d12
+sym indexAtTime:
+int 1
+sym +
+sym selectSilently:
+sym replayTo:
+end
+method i
+cm 0 0 4 0 candidates TimeTravelTool 0 6
+src at 5984 6144
+lines 0 2 10 3
+temps
+code 07000f010017020f030117040f05011112
+global NetWatch
+sym sessions
+block
+cm 1 0 3 0 . TimeTravelTool 0 1
+src -
+lines 0 2
+temps s
+code 05000f000013
+sym recording
+end
+sym collect:
+block
+cm 1 0 4 0 . TimeTravelTool 0 4
+src -
+lines 0 3
+temps r
+code 05000f0000152600050006120f010115220005000f020006120f02001a0306142300031427000313
+sym notNil
+sym ~~
+sym startSeq
+sym =
+end
+sym select:
+end
+method i
+cm 0 1 7 0 compare TimeTravelTool 0 20
+src at 6147 6733
+lines 0 3 7 4 29 5 58 6 86 8
+temps cs
+code 000f000009000d05000f0100151b00060004020f03011101141c00010d05001c040004051a06061538000005000f07000f08011101143900010d060004090500170a0f0b01040c170d0f0e020f0f0104100f0f01041117120f13030d12
+sym candidates
+sym isEmpty
+str 417563756e20617574726520656e72656769737472656d656e7420636f6d6d656e63c3a9206175206dc3aa6d65206e756dc3a9726f20647520666c6f74
+sym message:
+sym size
+int 1
+sym =
+sym first
+sym compareWith:
+str 5061727469636970616e74206ec2b02028
+block
+cm 1 0 3 0 . TimeTravelTool 0 2
+src -
+lines 0 6
+temps r
+code 05000f00000f010013
+sym participant
+sym printString
+end
+sym collect:
+str 
+block
+cm 2 0 4 0 . TimeTravelTool 0 2
+src -
+lines 0 6
+temps a b
+code 050004000f010105010f010113
+str 20
+sym ,
+end
+sym inject:into:
+sym ,
+str 29203a
+str 
+block
+cm 1 1 5 0 . TimeTravelTool 0 7
+src -
+lines 0 7 13 8
+temps s r
+code 080100170017010f020209010d05010f0300151f00060004040f05011425000005010f060113
+block
+cm 1 0 4 0 . TimeTravelTool 0 4
+src -
+lines 0 7
+temps x
+code 05000f00000f01000801000f02001a030613
+sym participant
+sym printString
+sym trimSeparators
+sym =
+end
+block
+cm 0 0 3 0 . TimeTravelTool 0 0
+src -
+lines 0 7
+temps
+code 0113
+end
+sym detect:ifNone:
+sym isNil
+str 506173206427656e72656769737472656d656e74206465206365207061727469636970616e74
+sym message:
+sym compareWith:
+end
+sym prompt:initial:then:
+end
+method i
+cm 1 0 5 0 compareWith: TimeTravelTool 0 3
+src at 6821 8238
+lines 0 2 1 10 3 24
+temps other
+code 00170017010f02020d12
+block
+cm 0 3 5 0 . TimeTravelTool 0 7
+src -
+lines 0 3 13 4 21 5 25 7 46 10
+temps k a b
+code 070006120801000f010209000d05000f020015190001143500070006120f030109010d07000801000f030109020d170417050f060113
+global SessionReplay
+sym firstDivergenceOf:and:
+sym isNil
+sym on:
+block
+cm 0 0 9 0 . TimeTravelTool 0 15
+src -
+lines 0 10 10 8 20 9 104 10
+temps
+code 070004010f02010e04030801000f04020d0e040508010004061a070615240004081437000801010e08010004031a09010f0a010d0f0b000f04020d0e040c08010004061a0706154e00040d1461000801020e08010004031a09010f0a010d0f0b000f04020d0e040e0801010e0801000f0a010d0f0b000f04020d0e04010801020e0801000f0a010d0f0b000f04020d13
+global Array
+int 5
+sym basicNew:
+int 1
+sym basicAt:put:
+int 2
+int 0
+sym =
+str e28094
+sym -
+sym stepTo:
+sym modelText
+int 3
+str e28094
+int 4
+end
+block
+cm 0 0 3 0 . TimeTravelTool 0 1
+src -
+lines 0 10
+temps
+code 0801010f00000d0801020f000013
+sym close
+end
+sym ensure:
+end
+block
+cm 1 1 7 0 . TimeTravelTool 0 32
+src -
+lines 0 12 13 13 23 14 31 15 59 17 91 18 127 19 155 20 183 21 211 22 239 23 257 24
+temps r w
+code 070007010f02000f030109010d0501000f04000f05010d05000f0600153b0005010e04070f05010d0e0801000f08000f09010d040a0f050114000105010e040b0f05010d0e070c0500040d1c0e0106120f0f020f05010d0f10000d05010e04110f05010d0e0801000f08000f09010d0e04120f05010d0e0f10000d0f10000d05010e04130f05010d0e050004141c0e010f15000f05010d0f10000d05010e04160f05010d0e050004171c0e010f15000f05010d0f10000d05010e04180f05010d0e050004191c0e010f15000f05010d0f10000d05010e041a0f05010d0e0500041b1c0e010f15000f05010d0f10000d060f0500040d1c0e01040d1a1c000f1d010d061005010f1e000f1f0113
+global WriteStream
+global String
+sym new
+sym on:
+sym header
+sym nextPutAll:
+sym isNil
+str 417563756e6520646976657267656e63652061766563206c65207061727469636970616e74206ec2b020
+sym participant
+sym print:
+str 20737572206c657320c3a976c3a96e656d656e747320636f6d6d756e732e
+str 5072656d69657220c3a976c3a96e656d656e7420666175746966203a20
+global TimeTravelTool
+int 1
+sym at:
+sym labelOf:in:
+sym nl
+str 287061727469636970616e74206ec2b020
+str 29
+str 4176616e742020696369203a20
+int 2
+sym displayString
+str 4176616e7420206c7569203a20
+int 3
+str 417072c3a8732020696369203a20
+int 4
+str 417072c3a87320206c7569203a20
+int 5
+sym +
+sym selectSilently:
+sym contents
+sym text:
+end
+sym job:then:
+end
+method i
+cm 0 0 5 0 inspectReplay TimeTravelTool 0 2
+src at 8241 8296
+lines 0 1
+temps
+code 0700061306000f01020d12
+global Inspector
+sym inspect:in:
+end
+method i
+cm 0 0 6 0 help TimeTravelTool 0 4
+src at 8299 9171
+lines 0 2 4 7
+temps
+code 07000401040206000f03030d12
+global ResultViewer
+str 566f796167652064616e73206c652074656d7073203a206c612072c3a9706c69717565206427756e652073657373696f6e2072656a6f75c3a96520c3a020706172742064657075697320756e20656e72656769737472656d656e7420646520736f6e20666c6f742028696e7374616e74616ec3a92064652064c3a97061727420657420c3a976c3a96e656d656e7473292e20456c6c6520657374207363656c6cc3a96520636f6d6d6520746f7574652072c3a9706c69717565206574206e65207061726c6520717527c3a020636574206f7574696c2e0a456e7472c3a965203a2072656a6f756572206a7573717527c3a0206c27c3a976c3a96e656d656e742063686f6973692028656e2061727269c3a87265203a20726570726973206465206c27696e7374616e74616ec3a929206574206d6f6e74726572206c65206d6f64c3a86c650a64203a20656d707265696e7465206465206c612072c3a9706c697175652072656a6f75c3a96520c2b72068203a20616c6c657220c3a020756e652068657572652064752072c3a9666c6563746575720a63203a20636f6d706172657220c3a0206c27656e72656769737472656d656e74206427756e206175747265207061727469636970616e7420636f6d6d656e63c3a9206175206dc3aa6d65206e756dc3a9726f203a207072656d69657220c3a976c3a96e656d656e7420617072c3a873206c657175656c206c65732072c3a9706c69717565732064696666c3a872656e742028646963686f746f6d696520737572206c657320656d707265696e74657329206574206c65732064657578206d6f64c3a86c6573206176616e7420657420617072c3a8730a69203a20696e73706563746572206c652072656a657520c2b7206c203a2072656c69726520286c27656e72656769737472656d656e74206772616e6469742074616e7420717527696c2065737420656e20636f757273290a456e726567697374726572203a20746f756368652065206475206d6f6e69746575722064652073657373696f6e2e204775696465203a20646f63732f63726f717565742e6d642e
+str 41696465203a20566f796167652064616e73206c652074656d7073
 sym open:title:in:
 end
 endclass

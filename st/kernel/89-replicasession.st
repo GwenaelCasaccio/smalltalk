@@ -30,7 +30,7 @@
 
 Object subclass: ReplicatedSession [
   | client replica lock state lastSeq buffer candidates snapKey snapFrom snapGot chunk lastError
-    others digestEvery digests divergences sending key asks initial readyAt room peerDigests resyncs events lastTime |
+    others digestEvery digests divergences sending key asks initial readyAt room peerDigests resyncs events lastTime recorder |
   "aRoom : 'salle', ou 'salle#secret' (étape 9) : tout ce qui passe par le réflecteur est alors
    chiffré par une clé tirée du secret (le réflecteur ne voit que le nom de la salle)"
   ReplicatedSession class >> join: aRoom at: anAddress [ ^self join: aRoom at: anAddress digestEvery: nil ]
@@ -170,6 +170,34 @@ Object subclass: ReplicatedSession [
   "comparaison des empreintes tout de suite : une entrée du flot ({#check}, un top pour la réplique)
    après laquelle chaque participant prend l'empreinte de sa réplique, au même point du flot"
   checkNow [ self post: (Wire encode: #(#check)) ]
+  "--- enregistrement du flot (outils réseau, #147 : voyage dans le temps)"
+  "commence à enregistrer : instantané de la réplique au repos (au numéro du flot où il est pris),
+   puis chaque événement appliqué, jusqu'à maxEvents (au-delà : l'enregistrement s'arrête, plein)"
+  startRecording: maxEvents [
+    | n buf off rec |
+    lock critical: [
+      state = #ready ifFalse: [^WorldError signal: 'pas de réplique à enregistrer'].
+      n := replica takeSnapshot.
+      [buf := String new: n.
+       off := 0.
+       [off < n] whileTrue: [| bytes |
+         bytes := replica snapshotAt: off size: 65536.
+         buf primReplaceFrom: 1 + off to: off + bytes size with: bytes startingAt: 1.
+         off := off + bytes size]]
+        ensure: [replica dropSnapshot].
+      rec := SessionRecording snapshot: buf seq: lastSeq time: lastTime max: maxEvents.
+      rec room: room participant: client id.
+      recorder := rec].
+    ^rec
+  ]
+  "le dernier enregistrement (en cours ou arrêté), ou nil"
+  recording [ ^recorder ]
+  isRecording [ ^recorder notNil and: [recorder isStopped not] ]
+  "arrête d'enregistrer : l'enregistrement (gardé, recording le rend encore)"
+  stopRecording [
+    recorder isNil ifFalse: [recorder stop: 'arrêté'].
+    ^recorder
+  ]
   "--- entrées"
   submit: anInput [ client submit: (self seal: (Wire encode: {#in. anInput})) ]
   load: aString [ self submit: {#load. aString} ]
@@ -219,12 +247,18 @@ Object subclass: ReplicatedSession [
   ]
   "un événement du flot à la réplique (ceux déjà dans l'instantané sont sautés)"
   apply: e [
-    | m |
+    | m b in |
     (e at: 2) <= lastSeq ifTrue: [^self].
     lastSeq := e at: 2.
-    e first = #message ifFalse: [replica tick: (e at: 3). ^self checkpoint].
-    m := (self open: (e at: 5)) ifNotNil: [:b | [Wire decode: b] on: WireError do: [:x | nil]].
-    ((m isKindOf: Array) and: [m size = 2 and: [m first = #in]])
+    e first = #message ifFalse: [
+      recorder isNil ifFalse: [recorder note: lastSeq at: (e at: 3) input: nil].
+      replica tick: (e at: 3). ^self checkpoint].
+    b := self open: (e at: 5).
+    m := b ifNotNil: [:x | [Wire decode: x] on: WireError do: [:err | nil]].
+    in := (m isKindOf: Array) and: [m size = 2 and: [m first = #in]].
+    "enregistrement (voyage dans le temps) : les octets Wire de l'entrée, relus au rejeu"
+    recorder isNil ifFalse: [recorder note: lastSeq at: (e at: 3) input: (in ifTrue: [b] ifFalse: [nil])].
+    in
       ifTrue: [replica input: (m at: 2) at: (e at: 3)]
       ifFalse: [replica tick: (e at: 3)].
     "une divergence reprend la réplique : plus d'empreinte à prendre"
@@ -279,6 +313,8 @@ Object subclass: ReplicatedSession [
   "réplique jetée ; instantané demandé aux autres, comme un arrivant"
   resync [
     resyncs := resyncs + 1.
+    "la réplique est jetée : l'enregistrement s'arrête (son instantané ne vaut plus)"
+    recorder isNil ifFalse: [recorder stop: 'réplique reprise'].
     replica isNil ifFalse: [replica kill. replica := nil].
     digests := Dictionary new.
     buffer := OrderedCollection new.
@@ -384,4 +420,4 @@ Object subclass: ReplicatedSession [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Crypto Delay Dictionary Error Integer NetWatch Object OrderedCollection ReflectorClient ReflectorFrame
-  ReplicaWorld Semaphore String Wire WireError WorldError"
+  ReplicaWorld Semaphore SessionRecording String Wire WireError WorldError"

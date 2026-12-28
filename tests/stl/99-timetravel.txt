@@ -1,0 +1,23 @@
+true
+true
+'Rien d'enregistré : e pour enregistrer le flot'
+true
+true
+true
+true
+'Enregistrement arrêté : 5 événement(s)'
+true
+6
+true
+true
+true
+true
+true
+true
+true
+true
+true
+(true true true true )
+3
+nil
+fin

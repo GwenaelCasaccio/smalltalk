@@ -155,3 +155,23 @@ Puis 64 Ko : à 32 Ko, la variante à petits pas du GC (`ST_GC_STEP=200 ST_GC_YO
   - de nouveau d'accord après la reprise ;
   - l'instantané pris par `p`, et la session quittée par `q` ;
   - l'action présente dans les six applications partagées et absente du Workspace.
+
+## Outils réseau, étape 3 (#147) : voyage dans le temps (2026-12-28)
+- **Enregistrement** (`st/kernel/89-replicarecord.st`, `SessionRecording`).
+  - `ReplicatedSession>>startRecording:` prend l'instantané de la réplique au repos, sous le verrou de la session et donc au numéro du flot `lastSeq`. `apply:` note ensuite chaque événement appliqué : `{numéro. heure. octets Wire de {#in. x}}`, ou `nil` pour un top. Les messages `#digest` et `#check` sont des tops pour la réplique.
+  - Taille bornée (100 000 événements depuis le moniteur) : au-delà, l'enregistrement s'arrête, plein. Il s'arrête aussi quand la réplique est reprise (son instantané ne vaut plus), et `recording` le garde.
+  - `bytes` / `fromBytes:` : chaque champ est vérifié, les numéros doivent être croissants, et les erreurs sont des `SessionRecordingError`.
+- **Rejeu** (`SessionReplay`).
+  - La réplique repart de l'instantané (`snapshotNew`, morceaux de 64 Ko, `fromSnapshot:`), puis les événements sont rejoués par `input:at:` / `tick:`, comme dans la session.
+  - Une empreinte ou une évaluation est une entrée qui change la mémoire : le rejeu est alors marqué sale, et le pas suivant repart de l'instantané. Revenir en arrière fait de même.
+- **Dichotomie** (`firstDivergenceOf:and:`).
+  - Une sonde = deux rejeux neufs jusqu'à i, puis comparaison des empreintes. On teste 0, puis la fin, puis on coupe en deux.
+  - Comparer un rejeu aux empreintes vivantes n'aurait pas de sens : la réplique vivante a reçu des demandes d'empreinte que le rejeu n'a pas.
+  - Elle trouve ce que le flot enregistré explique : une entrée différente, ou un instantané de départ différent. Une réplique faussée hors du flot rejoue comme les autres.
+- **Application** (`st/kernel/99-timetravel.st`, `TimeTravelTool`).
+  - Le moniteur de session gagne `e` (enregistrer ou arrêter) et `v` (voyager) ; son rapport montre l'enregistrement.
+  - Le rejeu et la dichotomie tournent dans un `ToolJob` (`isBusy`) ; la réplique rejouée est arrêtée à la fermeture.
+- **Piège.** Recopier l'instantané par morceaux de 1 Mo échouait dans le tas du harnais (« cannot instantiate with this size ») dès que deux enregistrements de plusieurs Mo y vivaient. Les copies se font maintenant par 64 Ko, y compris dans `startRecording:`, et `withInput:at:` partage l'instantané.
+- **Tests.**
+  - `tests/stl/89-replica-record.st` : deux enregistrements depuis le même numéro ; rejeu en avant, en arrière, par heure et au-delà de la fin ; rejeu qui ne parle pas à la session ; aucune divergence entre deux participants d'accord ; entrée différente au 4e événement trouvée ; top au 1er ; débuts différents refusés ; octets non fiables refusés.
+  - `tests/stl/99-timetravel.st` : depuis le moniteur (`e`, `v`) ; Entrée sur un événement, retour au départ, empreinte, heure ; comparaison avec l'autre participant (aucune divergence), puis avec une entrée changée (premier événement fautif et les quatre modèles).

@@ -24,12 +24,14 @@ Application subclass: SessionMonitor [
     act value: #checkDigests value: 'Comparer les empreintes maintenant' value: [:t | t checkNow].
     act value: #takeSnapshot value: 'Prendre un instantané' value: [:t | t takeSnapshot].
     act value: #leaveSession value: 'Quitter la session…' value: [:t | t leave].
+    act value: #recordFlow value: 'Enregistrer le flot (ou arrêter)' value: [:t | t toggleRecording].
+    act value: #timeTravel value: 'Voyage dans le temps' value: [:t | t timeTravel].
     act value: #refresh value: 'Lire de nouveau' value: [:t | t refresh].
     act value: #help value: 'Aide' value: [:t | t help]
   ]
   SessionMonitor class >> defineKeys: k [
     super defineKeys: k.
-    #(#('c' #checkDigests) #('p' #takeSnapshot) #('q' #leaveSession) #('l' #refresh) #('?' #help))
+    #(#('c' #checkDigests) #('p' #takeSnapshot) #('q' #leaveSession) #('e' #recordFlow) #('v' #timeTravel) #('l' #refresh) #('?' #help))
       do: [:p | k bind: (p at: 1) to: (p at: 2)]
   ]
   SessionMonitor class >> openIn: aDesktop [ ^self launchIn: aDesktop ]
@@ -67,6 +69,9 @@ Application subclass: SessionMonitor [
     w nextPutAll: 'Divergences : '; print: s divergences; nextPutAll: ' · reprises : '; print: s resyncs.
     s lastError isNil ifFalse: [w nextPutAll: ' · '; nextPutAll: s lastError].
     w nl.
+    s recording isNil ifFalse: [
+      w nextPutAll: 'Enregistrement : '; print: s recording size; nextPutAll: ' événement(s) depuis le n° '; print: s recording startSeq.
+      w nextPutAll: (s isRecording ifTrue: [' (en cours)'] ifFalse: [' (' , s recording stopReason , ')']); nl].
     snap isNil ifFalse: [
       w nextPutAll: 'Instantané pris il y a '; nextPutAll: (SupervisorItem ago: Delay millisecondClock - (snap at: 1)).
       w nextPutAll: ' ('; print: (snap at: 2); nextPutAll: ' octets)'; nl].
@@ -162,7 +167,7 @@ Application subclass: SessionMonitor [
     desktop invalidate
   ]
   statusText [
-    ^list items size printString , ' session(s) · c comparer · p instantané · q quitter · l relire · ? aide'
+    ^list items size printString , ' session(s) · c comparer · p instantané · e enregistrer · v voyager · q quitter · l relire · ? aide'
   ]
   needSession [
     self session isNil ifTrue: [desktop message: 'Choisir une session'. ^false].
@@ -189,6 +194,26 @@ Application subclass: SessionMonitor [
           desktop message: 'Instantané pris : ' , r size printString , ' octets'].
       self showSession]
   ]
+  "enregistrement du flot (voyage dans le temps, 89-replicarecord.st) : commencé (au plus
+   MaxEvents événements) ou arrêté"
+  toggleRecording [
+    | s |
+    self needSession ifFalse: [^nil].
+    s := self session.
+    s isRecording ifTrue: [s stopRecording. self showSession. ^desktop message: 'Enregistrement arrêté : ' , s recording size printString , ' événement(s)'].
+    s isReady ifFalse: [^desktop message: 'La session attend son instantané'].
+    ToolJob run: [[s startRecording: SessionMonitor maxEvents] on: Error do: [:e | e]] in: desktop then: [:r |
+      (r isKindOf: Exception)
+        ifTrue: [desktop message: 'Erreur : ' , r messageText]
+        ifFalse: [desktop message: 'Enregistrement commencé au numéro ' , r startSeq printString].
+      self showSession]
+  ]
+  SessionMonitor class >> maxEvents [ ^100000 ]
+  timeTravel [
+    self needSession ifFalse: [^nil].
+    self session recording isNil ifTrue: [^desktop message: 'Rien d''enregistré : e pour enregistrer le flot'].
+    ^TimeTravelTool openOn: self session recording in: desktop
+  ]
   "le dernier instantané pris de aSession (savedData, pour ReplicatedSession resume:at:data:), ou nil"
   snapshotOf: aSession [ ^(snapshots at: aSession ifAbsent: [^nil]) at: 3 ]
   leave [
@@ -202,6 +227,7 @@ Application subclass: SessionMonitor [
     ResultViewer open: 'Moniteur de session : les sessions répliquées de cette VM. Pour la session choisie, sa salle, ses participants, l''heure du réflecteur, le débit, le chiffrement, l''âge de la réplique et les empreintes côte à côte : la nôtre et celles des autres participants, par numéro du flot (≠ : différente de la nôtre). Une divergence avec le plus ancien présent fait reprendre la réplique de son instantané (reprises).
 c : comparer les empreintes maintenant (toutes les répliques au même point du flot)
 p : prendre un instantané de la réplique · q : quitter la session · l : relire
+e : enregistrer le flot (ou arrêter) · v : voyage dans le temps sur l''enregistrement
 Guide : docs/croquet.md.' title: 'Aide : Moniteur de session' in: desktop
   ]
 ]
@@ -217,4 +243,4 @@ Application extend [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Application Array Delay Dictionary Error Exception IdentityDictionary ListView NetWatch NodeToolStatus
-  ResultViewer Set SplitView String SupervisorItem TextView ToolJob Utf8 WriteStream"
+  ResultViewer Set SplitView String SupervisorItem TextView TimeTravelTool ToolJob Utf8 WriteStream"

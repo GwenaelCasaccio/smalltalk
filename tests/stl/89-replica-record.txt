@@ -1,0 +1,28 @@
+true
+true
+true
+true
+(6 6 true )
+(true true true true true true )
+(false true 'arrêté' )
+'compteur nil'
+'compteur 6'
+4
+'compteur 10'
+'compteur 1'
+3
+6
+'compteur 21'
+false
+nil
+4
+('compteur 10' 'compteur 1006' )
+('compteur 6' 'compteur 6' )
+1
+enregistrements commencés à des numéros différents
+enregistrement illisible
+enregistrement illisible
+numéros du flot dans le désordre
+événement mal formé
+OrderedCollection ((6 1 nil ) (9 2 'y' ) )
+fin

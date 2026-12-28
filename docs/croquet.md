@@ -126,6 +126,8 @@ L'application « Moniteur de session » (catégorie Conteneurs, `st/kernel/99-se
 Touches :
 - `c` comparer maintenant ;
 - `p` prendre un instantané de la réplique (`savedData`, gardé par l'outil) ;
+- `e` enregistrer le flot (ou arrêter) ;
+- `v` voyage dans le temps ;
 - `q` quitter la session ;
 - `l` relire ;
 - `?` aide.
@@ -140,3 +142,35 @@ Pour un script, la session donne :
 - `resyncs`, `replicaAgeMs`.
 
 Une application partagée nouvelle dit sa session par `sharedSession` : l'action du moniteur s'ajoute alors à son menu.
+
+## Voyage dans le temps
+
+Une réplique est déterministe à partir de son flot. L'enregistrer suffit donc pour la rejouer jusqu'à n'importe quel événement : l'instantané de départ, puis pour chaque événement son numéro, son heure et les octets Wire de son entrée (ou un top).
+
+```smalltalk
+rec := session startRecording: 10000.      "instantané au repos, puis chaque événement appliqué"
+session stopRecording.                    "aussi arrêté quand la réplique est reprise"
+r := SessionReplay on: rec.
+r stepTo: 42.  r step.  r toTime: us.     "0 : l'instantané ; en arrière : repris de l'instantané"
+r modelText.  r digest.  r evaluate: '…'.  r close.
+SessionReplay firstDivergenceOf: recA and: recB    "premier événement fautif, ou nil"
+rec withInput: (Wire encode: {#in. autre}) at: 7   "copie : et si ce participant avait reçu autre chose ?"
+```
+
+Quelques règles :
+- **Rejeu à part.** La réplique rejouée est une `ReplicaWorld` scellée comme les autres. Elle ne parle qu'à l'outil, jamais à la session.
+- **Empreinte et évaluation.** Ce sont des entrées pour la réplique : sa mémoire change, et le pas suivant repart de l'instantané.
+- **Dichotomie.** Elle compare les empreintes de deux rejeux depuis l'instantané, sur le plus long début où les deux enregistrements ont les mêmes numéros du flot. Pour que deux participants soient comparables, ils doivent commencer à enregistrer au même numéro.
+- **Enregistrement venu d'un pair.** `SessionRecording fromBytes:` vérifie chaque champ et lève `SessionRecordingError`. Les entrées sont relues par Wire au rejeu.
+- **Taille.** Un enregistrement garde l'instantané entier (plusieurs Mo) : `withInput:at:` le partage au lieu de le copier.
+
+L'application « Voyage dans le temps » (`st/kernel/99-timetravel.st`, touche `v` du moniteur) montre la liste des événements, une entrée n'étant montrée que par sa taille.
+
+Touches :
+- `Entrée` rejoue jusqu'à l'événement choisi et montre le modèle ;
+- `d` empreinte ;
+- `h` aller à une heure ;
+- `c` comparer à l'enregistrement d'un autre participant : premier événement fautif, et les deux modèles avant et après ;
+- `i` inspecter le rejeu ;
+- `l` relire ;
+- `?` aide.
