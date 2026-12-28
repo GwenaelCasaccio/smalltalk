@@ -175,3 +175,13 @@ Puis 64 Ko : à 32 Ko, la variante à petits pas du GC (`ST_GC_STEP=200 ST_GC_YO
 - **Tests.**
   - `tests/stl/89-replica-record.st` : deux enregistrements depuis le même numéro ; rejeu en avant, en arrière, par heure et au-delà de la fin ; rejeu qui ne parle pas à la session ; aucune divergence entre deux participants d'accord ; entrée différente au 4e événement trouvée ; top au 1er ; débuts différents refusés ; octets non fiables refusés.
   - `tests/stl/99-timetravel.st` : depuis le moniteur (`e`, `v`) ; Entrée sur un événement, retour au départ, empreinte, heure ; comparaison avec l'autre participant (aucune divergence), puis avec une entrée changée (premier événement fautif et les quatre modèles).
+
+### Outils réseau 7 (#146) : tableau de bord du réflecteur (2026-12-28)
+- **Comptes ajoutés.** `ReflectorMember` note son arrivée et ses entrées (nombre et octets, jamais le contenu) ; `disconnect` ferme son transport, et le réflecteur voit le client partir. `ReflectorRoom` a `createdAt` et `closeAll` ; `Reflector` a `isListening` et `maxRooms`.
+- **`ReflectorTool`** : un arbre `Tree` (réflecteur, salles, clients, avec `ReflectorItem` pour clé l'objet lui-même). Les débits sont la différence des compteurs entre deux lectures, sur l'horloge du réflecteur, et les salles disparues sont oubliées.
+- **Le relais.** Le réflecteur du relais (Node) n'est pas montré. Il faudrait une trame d'administration du protocole : laissée, aucune demande.
+- **Test.** `tests/stl/99-reflectortool.st` (port 47665) couvre :
+  - deux salles, avec les compteurs de la salle et du client, et le débit positif ;
+  - un rapport sans le contenu ;
+  - un client déconnecté, vu parti par l'autre ;
+  - une salle fermée qui disparaît.

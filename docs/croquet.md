@@ -174,3 +174,13 @@ Touches :
 - `i` inspecter le rejeu ;
 - `l` relire ;
 - `?` aide.
+
+## Tableau de bord du réflecteur
+
+L'application « Réflecteur » (`st/kernel/99-reflectortool.st`) montre les réflecteurs de la VM sous forme d'arbre : réflecteur → salles → clients.
+- **Ce qu'elle affiche.**
+  - Pour une salle : ses clients, ses entrées et octets (le total, et le débit par seconde entre deux lectures, relues chaque seconde), ses envois directs (les instantanés envoyés aux arrivants), le numéro et l'heure du flot.
+  - Pour un client : son heure d'arrivée, et les entrées qu'il a soumises avec leurs octets.
+- **Ce qu'elle ne montre pas.** Jamais le contenu d'un message. Le réflecteur ne garde ni instantané ni état : la persistance d'une session est chez ses participants.
+- **Les touches.** `f` ferme une salle (tous ses clients sont déconnectés), `d` déconnecte un client.
+- **Le relais de la page.** Le réflecteur de `wasm/relay.mjs` n'y figure pas : il a son journal (`--verbose`).

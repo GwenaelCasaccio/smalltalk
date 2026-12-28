@@ -17926,7 +17926,7 @@ end
 sym do:
 end
 endclass
-file 82-categories.st 16418 978127484
+file 82-categories.st 16453 24200208
 class define CategoryError Error 14 -
 endclass
 class define ClassCategory Object 16 -
@@ -18177,7 +18177,7 @@ array 0
 end
 method c
 cm 0 0 4 0 kernelUnits SystemOrganizer 1 3
-src at 3370 7367
+src at 3370 7402
 lines 0 2 2 25
 temps
 code 070017010f02011112
@@ -18188,7 +18188,7 @@ src -
 lines 0 25
 temps
 code 04000b0113
-array 119
+array 120
 array 2
 str 31302d6f626a656374
 str 4e6f7961752d4f626a657473
@@ -18505,6 +18505,9 @@ array 2
 str 39392d70656572776f726b7370616365
 str 446973747269627574696f6e
 array 2
+str 39392d7265666c6563746f72746f6f6c
+str 52c3a9706c6971756573
+array 2
 str 39392d73757065727669736f72746f6f6c
 str 446973747269627574696f6e
 array 2
@@ -18552,7 +18555,7 @@ sym ifNil:
 end
 method c
 cm 1 2 6 0 unitStem: SystemOrganizer 1 15
-src at 7438 7732
+src at 7473 7767
 lines 0 3 8 4 16 5 60 6 80 7 149 8
 temps aName s i
 code 05000f000009010d05011c010009020d050204021a0303152900050105021c040104051a0607142a0003153a00050204071a080109020d141000010d0501050204071a090005011c01000f0a0209010d05011c0100040b1a0303157900050105011c0100040c1a080105011c01000f0a02040d1a0e06147a00031593000501040705011c0100040b1a08010f0a020901149400010d05011112
@@ -18574,7 +18577,7 @@ sym =
 end
 method c
 cm 1 1 4 0 isKernelUnit: SystemOrganizer 1 4
-src at 7822 7962
+src at 7857 7997
 lines 0 3 9 4
 temps aName stem
 code 0005000f000109010d000f010017020f03011112
@@ -18594,7 +18597,7 @@ sym anySatisfy:
 end
 method c
 cm 1 2 6 0 categoryForUnit: SystemOrganizer 1 20
-src at 8170 8640
+src at 8205 8675
 lines 0 3 9 4 19 5 24 6 69 7 139 8 155 9
 temps aName stem i
 code 0005000f000109010d000f010017020f03010d040409020d050205011c05001a0604153200050105021c07010f080014330003154300050204041a090009020d141800010d050204041a0a03156f00050205011c05001a0604156b00050105021c0701040b1a0c06146c0003147000031589000501050204041a090005011c05000f0d020901148a00010d05010f0e00159900011101149a00010d070f050104041c07010f10000f11010501041205011c05000f0d020f13011112
@@ -18631,7 +18634,7 @@ sym ,
 end
 method i
 cm 0 0 3 0 init SystemOrganizer 0 3
-src at 8644 8766
+src at 8679 8801
 lines 0 1
 temps
 code 07000f01000a000d07000f01000a010d04020a020d030a040d07000f01000a050d12
@@ -18641,14 +18644,14 @@ int 0
 end
 method i
 cm 0 0 3 0 beLive SystemOrganizer 0 0
-src at 8862 8888
+src at 8897 8923
 lines 0 1
 temps
 code 020a040d12
 end
 method i
 cm 0 0 4 0 isLive SystemOrganizer 0 1
-src at 8891 8918
+src at 8926 8953
 lines 0 1
 temps
 code 0604021a00091112
@@ -18656,21 +18659,21 @@ sym ==
 end
 method i
 cm 0 0 3 -5 environment SystemOrganizer 0 0
-src at 9020 9048
+src at 9055 9083
 lines 0 1
 temps
 code 06031112
 end
 method i
 cm 1 0 3 -1003 environment: SystemOrganizer 0 0
-src at 9051 9110
+src at 9086 9145
 lines 0 1
 temps anEnvironment
 code 05000a030d12
 end
 method i
 cm 0 0 3 0 version SystemOrganizer 0 1
-src at 9181 9220
+src at 9216 9255
 lines 0 1
 temps
 code 000f00000d06021112
@@ -18678,7 +18681,7 @@ sym absorbLoaded
 end
 method i
 cm 0 0 4 0 changed SystemOrganizer 0 2
-src at 9223 9257
+src at 9258 9292
 lines 0 1
 temps
 code 060204001a01000a020d12
@@ -18687,7 +18690,7 @@ sym +
 end
 method i
 cm 1 0 5 0 unitOf: SystemOrganizer 0 4
-src at 9508 9587
+src at 9543 9622
 lines 0 1
 temps aName
 code 000f00000d060505000f010017020f03021112
@@ -18704,7 +18707,7 @@ sym at:ifAbsent:
 end
 method i
 cm 0 7 5 0 absorbLoaded SystemOrganizer 0 28
-src at 9590 10431
+src at 9625 10466
 lines 0 3 17 4 25 5 41 6 54 7 72 8 115 10 154 11 171 12 179 13 190 14 215 15 224 16
 temps a units i - n cat unit
 code 0604021a0009150d00011410000011010d07010f020009000d05000f0300152700001101142800010d07040f050009010d040609020d05001c070009030d050205031a080415fb00050005021c09010f0a0009040d0500050204061a0b001c090109050d05000502040c1a0b001c090109060d05060f0d00158800060505040f0e010f0f00148900031598000605050405061c1002149900010d0711050417120f130207140f150115ec0005050f0d0015be0000050405050f160214e90005060f0d0015d300060105040f0e010f0f0014d4000315e8000501050617170f180217190f1a0114e9000114ed00010d0502041b1a0b0009020d143e00010d12
@@ -18760,7 +18763,7 @@ int 3
 end
 method i
 cm 0 0 5 0 categories SystemOrganizer 0 6
-src at 10487 10600
+src at 10522 10635
 lines 0 2 5 3
 temps
 code 000f00000d06000f01000f02000e17030f04010d0f05001112
@@ -18781,7 +18784,7 @@ sym yourself
 end
 method i
 cm 0 0 4 0 categoryNames SystemOrganizer 0 3
-src at 10603 10660
+src at 10638 10695
 lines 0 1
 temps
 code 000f000017010f02011112
@@ -18798,7 +18801,7 @@ sym collect:
 end
 method i
 cm 0 0 3 0 size SystemOrganizer 0 2
-src at 10663 10707
+src at 10698 10742
 lines 0 1
 temps
 code 000f00000d06001c01001112
@@ -18807,7 +18810,7 @@ sym size
 end
 method i
 cm 1 0 4 0 includesCategory: SystemOrganizer 0 3
-src at 10710 10800
+src at 10745 10835
 lines 0 1
 temps aString
 code 000f00000d060005000f01000f02011112
@@ -18817,7 +18820,7 @@ sym includesKey:
 end
 method i
 cm 1 0 5 0 categoryNamed: SystemOrganizer 0 2
-src at 10803 10874
+src at 10838 10909
 lines 0 1
 temps aString
 code 00050017000f01021112
@@ -18832,7 +18835,7 @@ sym categoryNamed:ifAbsent:
 end
 method i
 cm 2 0 5 0 categoryNamed:ifAbsent: SystemOrganizer 0 5
-src at 10877 11042
+src at 10912 11077
 lines 0 2 5 3 25 4
 temps aString aBlock
 code 000f00000d05000f010015170005010f02001101141800010d060005000f030005010f04021112
@@ -18844,7 +18847,7 @@ sym at:ifAbsent:
 end
 method i
 cm 1 1 5 0 checkName: SystemOrganizer 0 12
-src at 11045 11379
+src at 11080 11414
 lines 0 3 22 4 33 5 55 6 84 7
 temps aString s
 code 05000f0000151400070104020f03011101141500010d05000f04000f050009010d05010f0600153500070104070f03011101143600010d050104080f09011552000701040a05010f0b010f03011101145300010d05011112
@@ -18863,7 +18866,7 @@ sym ,
 end
 method i
 cm 1 2 5 0 addCategory: SystemOrganizer 0 11
-src at 11435 11715
+src at 11470 11750
 lines 0 3 9 4 14 5 26 6 43 7 62 8 72 9 77 10
 temps aString s c
 code 0005000f000109010d000f01000d0600050117020f030209020d05020f040015260001142a00050211010d070505010f06010e000f07010d0f080009020d0600050105021c09020d000f0a000d05021112
@@ -18887,7 +18890,7 @@ sym changed
 end
 method i
 cm 1 1 5 0 removeCategory: SystemOrganizer 0 14
-src at 11810 12159
+src at 11845 12194
 lines 0 3 9 4 39 5 74 6 85 7 92 8 97 9
 temps aString c
 code 0005000f000109010d05010f01001525000702040305000f04000f05010f06011101142600010d05010f07001548000702040805010f09000f0501040a0f05010f06011101144900010d060005010f09000f0b010d0501010f0c010d000f0d000d05011112
@@ -18908,7 +18911,7 @@ sym changed
 end
 method i
 cm 2 2 5 0 renameCategory:to: SystemOrganizer 0 17
-src at 12231 12689
+src at 12266 12724
 lines 0 3 9 4 39 5 48 6 70 7 104 8 115 9 123 10 133 11 138 12
 temps oldName newName c s
 code 0005000f000109020d05020f01001525000702040305000f04000f05010f06011101142600010d0005010f070109030d050305020f08001a090615440005021101144500010d060005030f0a011566000702040b05030f0501040c0f05010f06011101146700010d060005020f08000f0d010d050205030f0e010d0600050305021c0f020d000f10000d05021112
@@ -18932,7 +18935,7 @@ sym changed
 end
 method i
 cm 1 0 4 0 nameOf: SystemOrganizer 0 7
-src at 12764 13022
+src at 12799 13057
 lines 0 2 32 3 60 4
 temps aClassOrName
 code 05000f000016100005000f010014110002151e0005000f02001101141f00010d050004030f0401153a0005000f03000f05000f02001101143b00010d05000f06000f02001112
@@ -18946,7 +18949,7 @@ sym categoryClassName
 end
 method i
 cm 2 0 5 0 classify:under: SystemOrganizer 0 3
-src at 13129 13263
+src at 13164 13298
 lines 0 2 5 3
 temps aClassOrName aString
 code 000f00000d000005000f010105010f02021112
@@ -18956,7 +18959,7 @@ sym basicClassify:under:
 end
 method i
 cm 2 2 5 0 basicClassify:under: SystemOrganizer 0 9
-src at 13266 13557
+src at 13301 13592
 lines 0 3 9 4 21 5 40 6 60 7 68 8 78 9 83 10
 temps aName aString c old
 code 0005010f000109020d0601050017010f020209030d050305021a030915260005021101142700010d05030f040015340001143b00050305000f05010d050205000f06010d0601050005021c07020d000f08000d05021112
@@ -18978,7 +18981,7 @@ sym changed
 end
 method i
 cm 1 0 5 0 categoryOfClassNamed: SystemOrganizer 0 4
-src at 13635 13733
+src at 13670 13768
 lines 0 1
 temps aString
 code 000f00000d060105000f010017020f03021112
@@ -18995,7 +18998,7 @@ sym at:ifAbsent:
 end
 method i
 cm 1 0 5 0 categoryOf: SystemOrganizer 0 2
-src at 13736 13820
+src at 13771 13855
 lines 0 1
 temps aClassOrName
 code 000005000f00010f01011112
@@ -19004,7 +19007,7 @@ sym categoryOfClassNamed:
 end
 method i
 cm 1 1 5 0 forgetClassNamed: SystemOrganizer 0 8
-src at 13910 14160
+src at 13945 14195
 lines 0 3 5 4 20 5 36 6 47 7 58 8 63 9
 temps aString c
 code 000f00000d060105000f010017020f030209010d05010f0400152200011101142300010d050105000f01000f05010d060105000f01000f06010d000f07000d05011112
@@ -19025,7 +19028,7 @@ sym changed
 end
 method i
 cm 1 1 4 0 classNamesIn: SystemOrganizer 0 6
-src at 14216 14437
+src at 14251 14472
 lines 0 3 24 4
 temps aCategoryOrName c
 code 050007000f0101150f0005001415000005000f020109010d05010f03001525000404142a0005010f05001112
@@ -19038,7 +19041,7 @@ sym classNames
 end
 method i
 cm 1 1 4 0 classesIn: SystemOrganizer 0 6
-src at 14440 14796
+src at 14475 14831
 lines 0 3 8 4 14 8 20 9
 temps aCategoryOrName r
 code 07000f010009010d0005000f020117030f04010d05010f05001112
@@ -19071,7 +19074,7 @@ sym asArray
 end
 method i
 cm 1 0 5 0 printOn: SystemOrganizer 0 5
-src at 14799 14911
+src at 14834 14946
 lines 0 1
 temps aStream
 code 05000e04000f01010d0e06001c02000f03010d04040f01010d12
@@ -19085,7 +19088,7 @@ endclass
 class extend Behavior - 265 -
 method i
 cm 0 0 4 0 classCategory Behavior 0 4
-src at 15077 15161
+src at 15112 15196
 lines 0 1
 temps
 code 07000f0100000f02000f03011112
@@ -19096,7 +19099,7 @@ sym categoryOfClassNamed:
 end
 method i
 cm 0 0 3 0 categoryClassName Behavior 0 1
-src at 15307 15349
+src at 15342 15384
 lines 0 1
 temps
 code 000f00001112
@@ -19104,7 +19107,7 @@ sym persistentName
 end
 method i
 cm 0 0 4 0 persistentName Behavior 0 5
-src at 15483 15600
+src at 15518 15635
 lines 0 2 22 3
 temps
 code 07000f0100151400000f02000f03001101141500010d0700000f04011112
@@ -19116,7 +19119,7 @@ sym persistentNameOf:
 end
 method i
 cm 0 0 4 0 category Behavior 0 3
-src at 15659 15715
+src at 15694 15750
 lines 0 1
 temps
 code 000f000017010f02011112
@@ -19133,7 +19136,7 @@ sym ifNotNil:
 end
 method i
 cm 1 0 5 0 basicCategory: Behavior 0 4
-src at 15771 15867
+src at 15806 15902
 lines 0 1
 temps aString
 code 07000f0100000f020005000f03021112
@@ -19146,7 +19149,7 @@ endclass
 class extend Metaclass - 284 -
 method i
 cm 0 0 3 0 categoryClassName Metaclass 0 2
-src at 15890 15945
+src at 15925 15980
 lines 0 1
 temps
 code 000f00000f01001112
@@ -19156,7 +19159,7 @@ end
 endclass
 eval
 cm 0 0 5 0 doit UndefinedObject 0 10
-src at 15955 16183
+src at 15990 16218
 lines 0 287 13 289
 temps
 code 0700040107020f03001c04020d07050f06000f0700152200070504080f09011423000111
@@ -184597,7 +184600,7 @@ sym sort:
 sym yourself
 end
 endclass
-file 89-reflector.st 15622 13382374
+file 89-reflector.st 16475 897649506
 class define ReflectorError WireError 24 -
 endclass
 class define ReflectorFrame Object 26 -
@@ -184885,10 +184888,10 @@ sym signal:
 end
 endclass
 class define ReflectorMember Object 108 -
-ivars id transport
+ivars id transport joined messages bytes
 method c
 cm 2 0 5 0 id:transport: ReflectorMember 1 2
-src at 6257 6311
+src at 6279 6333
 lines 0 1
 temps n t
 code 000f0000050005010f01021112
@@ -184896,29 +184899,75 @@ sym new
 sym setId:transport:
 end
 method i
-cm 2 0 3 0 setId:transport: ReflectorMember 0 0
-src at 6314 6363
+cm 2 0 3 0 setId:transport: ReflectorMember 0 1
+src at 6336 6425
 lines 0 1
 temps n t
-code 05000a000d05010a010d12
+code 05000a000d05010a010d04000a020d04000a030d04000a040d12
+int 0
 end
 method i
 cm 0 0 3 -2 id ReflectorMember 0 0
-src at 6366 6376
+src at 6428 6438
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -3 transport ReflectorMember 0 0
-src at 6379 6403
+src at 6441 6465
 lines 0 1
 temps
 code 06011112
 end
 method i
+cm 0 0 3 -4 joinedAt ReflectorMember 0 0
+src at 6604 6624
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 1 0 3 -1002 joinedAt: ReflectorMember 0 0
+src at 6627 6656
+lines 0 1
+temps us
+code 05000a020d12
+end
+method i
+cm 0 0 3 -5 messageCount ReflectorMember 0 0
+src at 6659 6685
+lines 0 1
+temps
+code 06031112
+end
+method i
+cm 0 0 3 -6 byteCount ReflectorMember 0 0
+src at 6688 6708
+lines 0 1
+temps
+code 06041112
+end
+method i
+cm 1 0 4 0 noteSubmit: ReflectorMember 0 2
+src at 6711 6773
+lines 0 1
+temps n
+code 060304001a01000a030d060405001a01000a040d12
+int 1
+sym +
+end
+method i
+cm 0 0 3 0 disconnect ReflectorMember 0 1
+src at 6861 6891
+lines 0 1
+temps
+code 06010f00000d12
+sym close
+end
+method i
 cm 1 0 5 0 send: ReflectorMember 0 4
-src at 6445 6522
+src at 6933 7010
 lines 0 1
 temps aString
 code 1700070117020f03021112
@@ -184941,11 +184990,11 @@ end
 sym on:do:
 end
 endclass
-class define ReflectorRoom Object 118 -
-ivars name reflector members seq last lastSent nextId lock messages bytes directs
+class define ReflectorRoom Object 127 -
+ivars name reflector members seq last lastSent nextId lock messages bytes directs created
 method c
 cm 2 0 5 0 named:reflector: ReflectorRoom 1 2
-src at 6666 6755
+src at 7162 7251
 lines 0 1
 temps aString aReflector
 code 000f0000050005010f01021112
@@ -184953,27 +185002,52 @@ sym new
 sym setName:reflector:
 end
 method i
-cm 2 0 3 0 setName:reflector: ReflectorRoom 0 5
-src at 6758 7017
+cm 2 0 3 0 setName:reflector: ReflectorRoom 0 6
+src at 7254 7539
 lines 0 2 18 3 46 4
 temps aString aReflector
-code 05000a000d05010a010d07000f01000a020d04020a030d04020a040d04020a050d04020a060d07030f04000a070d04020a080d04020a090d04020a0a0d12
+code 05000a000d05010a010d07000f01000a020d04020a030d04020a040d04020a050d04020a060d07030f04000a070d04020a080d04020a090d04020a0a0d06010f05000a0b0d12
 global OrderedCollection
 sym new
 int 0
 global Semaphore
 sym forMutualExclusion
+sym now
+end
+method i
+cm 0 0 3 -13 createdAt ReflectorRoom 0 0
+src at 7571 7593
+lines 0 1
+temps
+code 060b1112
+end
+method i
+cm 0 0 4 0 closeAll ReflectorRoom 0 3
+src at 7693 7742
+lines 0 1
+temps
+code 000f000017010f02010d12
+sym members
+block
+cm 1 0 3 0 . ReflectorRoom 0 1
+src -
+lines 0 1
+temps m
+code 05000f000013
+sym disconnect
+end
+sym do:
 end
 method i
 cm 0 0 3 -2 name ReflectorRoom 0 0
-src at 7020 7034
+src at 7745 7759
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 4 0 members ReflectorRoom 0 2
-src at 7037 7082
+src at 7762 7807
 lines 0 1
 temps
 code 060717000f01011112
@@ -184989,7 +185063,7 @@ sym critical:
 end
 method i
 cm 0 0 4 0 isEmpty ReflectorRoom 0 2
-src at 7085 7130
+src at 7810 7855
 lines 0 1
 temps
 code 060717000f01011112
@@ -185005,42 +185079,42 @@ sym critical:
 end
 method i
 cm 0 0 3 -5 seq ReflectorRoom 0 0
-src at 7133 7145
+src at 7858 7870
 lines 0 1
 temps
 code 06031112
 end
 method i
 cm 0 0 3 -10 messageCount ReflectorRoom 0 0
-src at 7335 7361
+src at 8060 8086
 lines 0 1
 temps
 code 06081112
 end
 method i
 cm 0 0 3 -11 byteCount ReflectorRoom 0 0
-src at 7364 7384
+src at 8089 8109
 lines 0 1
 temps
 code 06091112
 end
 method i
 cm 0 0 3 -12 directCount ReflectorRoom 0 0
-src at 7387 7411
+src at 8112 8136
 lines 0 1
 temps
 code 060a1112
 end
 method i
 cm 0 0 3 -6 lastTime ReflectorRoom 0 0
-src at 7414 7432
+src at 8139 8157
 lines 0 1
 temps
 code 06041112
 end
 method i
 cm 0 0 4 0 stamp ReflectorRoom 0 2
-src at 7491 7557
+src at 8216 8282
 lines 0 1
 temps
 code 06010f000006040f01010a040d06040a050d06041112
@@ -185049,7 +185123,7 @@ sym max:
 end
 method i
 cm 1 1 4 0 broadcast: ReflectorRoom 0 5
-src at 7632 7838
+src at 8357 8563
 lines 0 3 10 4 18 5
 temps aString gone
 code 060217000f010109010d050117020f03010d050117040f03010d12
@@ -185091,7 +185165,7 @@ end
 end
 method i
 cm 1 0 7 0 departedLocked: ReflectorRoom 0 7
-src at 7841 7973
+src at 8566 8698
 lines 0 2 10 3
 temps aMember
 code 060304001a01000a030d0007020603000f030005000f04000f05030f06010d12
@@ -185105,16 +185179,16 @@ sym broadcast:
 end
 method i
 cm 1 0 4 0 join: ReflectorRoom 0 2
-src at 8102 8676
-lines 0 2 2 14
+src at 8827 9426
+lines 0 2 2 15
 temps aTransport
 code 060717000f01011112
 block
-cm 0 2 10 0 . ReflectorRoom 0 19
+cm 0 2 10 0 . ReflectorRoom 0 20
 src -
-lines 0 3 16 4 20 6 30 7 43 8 50 9 100 11 108 12 118 13 141 14
+lines 0 3 16 4 20 6 30 7 43 8 50 9 58 10 108 12 116 13 126 14 149 15
 temps m t
-code 06021c000006010f01001a020515140001148f00060604031a04000a060d070506060801000f060209000d000f070009010d050007080501060304031a040005000f09000602170a0f0b010e05000f09000f0c010d0f0d000f0e000f0f040f1001158b00060205000f0c010d060304031a04000a030d0007080603050105000f09000f11030f1201148c00010d050013
+code 06021c000006010f01001a020515140001149700060604031a04000a060d070506060801000f060209000d000f070009010d050005010f08010d050007090501060304031a040005000f0a000602170b0f0c010e05000f0a000f0d010d0f0e000f0f000f10040f1101159300060205000f0d010d060304031a04000a030d0007090603050105000f0a000f12030f1301149400010d050013
 sym size
 sym maxMembers
 sym >=
@@ -185123,12 +185197,13 @@ sym +
 global ReflectorMember
 sym id:transport:
 sym stamp
+sym joinedAt:
 global ReflectorFrame
 sym id
 block
 cm 1 0 3 0 . ReflectorRoom 0 1
 src -
-lines 0 9
+lines 0 10
 temps x
 code 05000f000013
 sym id
@@ -185146,20 +185221,21 @@ sym critical:
 end
 method i
 cm 2 0 4 0 submit:from: ReflectorRoom 0 2
-src at 8679 8972
-lines 0 2 2 6
+src at 9429 9764
+lines 0 2 2 7
 temps aString aMember
 code 060717000f01010d12
 block
-cm 0 0 8 0 . ReflectorRoom 0 9
+cm 0 0 8 0 . ReflectorRoom 0 10
 src -
-lines 0 3 11 4 21 5 45 6
+lines 0 3 11 4 21 5 45 6 58 7
 temps
-code 06020801010f0001154800060304011a02000a030d060804011a02000a080d06090801001c03001a02000a090d0007040603000f05000801010f06000801000f07040f08011449000113
+code 06020801010f0001155500060304011a02000a030d060804011a02000a080d06090801001c03001a02000a090d0801010801001c03000f04010d0007050603000f06000801010f07000801000f08040f09011456000113
 sym includes:
 int 1
 sym +
 sym size
+sym noteSubmit:
 global ReflectorFrame
 sym stamp
 sym id
@@ -185170,7 +185246,7 @@ sym critical:
 end
 method i
 cm 3 0 4 0 direct:to:from: ReflectorRoom 0 2
-src at 9046 9336
+src at 9838 10128
 lines 0 2 2 6
 temps aString p aMember
 code 060717000f01010d12
@@ -185210,7 +185286,7 @@ sym critical:
 end
 method i
 cm 1 0 4 0 leave: ReflectorRoom 0 2
-src at 9339 9496
+src at 10131 10288
 lines 0 2 2 5
 temps aMember
 code 060717000f01010d12
@@ -185228,7 +185304,7 @@ sym critical:
 end
 method i
 cm 2 0 4 0 tickAt:every: ReflectorRoom 0 2
-src at 9544 9757
+src at 10336 10549
 lines 0 2 2 5
 temps now tickUs
 code 060717000f01010d12
@@ -185251,11 +185327,11 @@ end
 sym critical:
 end
 endclass
-class define Reflector Object 196 -
+class define Reflector Object 211 -
 ivars rooms lock tickMs maxMembers maxRooms servers ticker refused
 method c
 cm 0 0 4 0 new Reflector 1 4
-src at 9878 9924
+src at 10670 10716
 lines 0 1
 temps
 code 0700000f01000f02000f03011112
@@ -185266,7 +185342,7 @@ sym register:
 end
 method i
 cm 0 0 3 0 init Reflector 0 9
-src at 9927 10105
+src at 10719 10897
 lines 0 2 21 3
 temps
 code 07000f01000a000d07020f03000a010d04040a020d04050a030d04060a040d07070f01000a050d04080a070d12
@@ -185282,49 +185358,64 @@ int 0
 end
 method i
 cm 0 0 3 -4 tickMs Reflector 0 0
-src at 10108 10126
+src at 10900 10918
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 1 0 3 -1002 tickMs: Reflector 0 0
-src at 10129 10154
+src at 10921 10946
 lines 0 1
 temps n
 code 05000a020d12
 end
 method i
 cm 0 0 3 -5 maxMembers Reflector 0 0
-src at 10157 10183
+src at 10949 10975
 lines 0 1
 temps
 code 06031112
 end
 method i
 cm 1 0 3 -1003 maxMembers: Reflector 0 0
-src at 10186 10219
+src at 10978 11011
 lines 0 1
 temps n
 code 05000a030d12
 end
 method i
 cm 1 0 3 -1004 maxRooms: Reflector 0 0
-src at 10222 10251
+src at 11014 11043
 lines 0 1
 temps n
 code 05000a040d12
 end
 method i
 cm 0 0 3 -9 refusedCount Reflector 0 0
-src at 10254 10279
+src at 11046 11071
 lines 0 1
 temps
 code 06071112
 end
 method i
+cm 0 0 3 0 isListening Reflector 0 1
+src at 11074 11107
+lines 0 1
+temps
+code 06050f00001112
+sym notEmpty
+end
+method i
+cm 0 0 3 -6 maxRooms Reflector 0 0
+src at 11110 11132
+lines 0 1
+temps
+code 06041112
+end
+method i
 cm 0 0 3 0 now Reflector 0 2
-src at 10313 10333
+src at 11166 11186
 lines 0 1
 temps
 code 07000f01001112
@@ -185333,7 +185424,7 @@ sym clock
 end
 method i
 cm 0 0 4 0 rooms Reflector 0 2
-src at 10336 10384
+src at 11189 11237
 lines 0 1
 temps
 code 060117000f01011112
@@ -185350,7 +185441,7 @@ sym critical:
 end
 method i
 cm 1 0 4 0 roomNamed: Reflector 0 2
-src at 10387 10461
+src at 11240 11314
 lines 0 1
 temps aString
 code 060117000f01011112
@@ -185373,7 +185464,7 @@ sym critical:
 end
 method i
 cm 1 0 5 0 listenOn: Reflector 0 5
-src at 10524 10605
+src at 11377 11458
 lines 0 1
 temps port
 code 00040005000f01000f020104030f04021112
@@ -185385,7 +185476,7 @@ sym listenAddress:options:
 end
 method i
 cm 2 2 5 0 listenAddress:options: Reflector 0 9
-src at 10608 10943
+src at 11461 11796
 lines 0 3 12 4 20 5 28 6 34 7 42 8 47 9
 temps anAddress opts srv p
 code 0700050005010f010209020d17020f030009030d050304040f05010d05030f06000d060505020f07010d000f08000d05021112
@@ -185412,7 +185503,7 @@ sym startTicker
 end
 method i
 cm 1 0 3 0 attach: Reflector 0 3
-src at 11037 11118
+src at 11890 11971
 lines 0 2 5 3
 temps aTransport
 code 000f00000d17010f02001112
@@ -185429,7 +185520,7 @@ sym fork
 end
 method i
 cm 0 0 4 0 startTicker Reflector 0 6
-src at 11121 11391
+src at 11974 12244
 lines 0 2 16 5 24 6 32 7
 temps
 code 06060f0000150c0001140f000011010d17010f02000a060d060604030f04010d06060f05000d12
@@ -185464,7 +185555,7 @@ sym resume
 end
 method i
 cm 2 0 5 0 refuse:with: Reflector 0 7
-src at 11394 11562
+src at 12247 12415
 lines 0 2 10 3 20 4
 temps aTransport aString
 code 060704001a01000a070d1702070317040f05020d05000f06000d12
@@ -185493,7 +185584,7 @@ sym close
 end
 method i
 cm 1 4 6 0 serve: Reflector 0 30
-src at 11565 12823
+src at 12418 13676
 lines 0 3 8 4 28 5 40 6 80 7 82 9 90 10 113 11 123 12 146 13 159 14 171 15 213 16 226 17 243 18 267 19 295 20 303 21 309 22
 temps aTransport f e room m
 code 05000f000009010d05010f0100151a0005000f02001101141b00010d1703070417050f060209020d05020f0700153d0005020f080004091a0a06143e000315450001144f00000500040b0f0c0211010d0601170d0f0e0109030d05030f0100156f00000500040f0f0c021101147000010d050305000f100109040d05040f010015900000050004110f0c021101149100010d05000f000009010f07001525011712070417130f060209020d05020f070015d10005020f080004141a0a0616cd0005020f080004151a0a0614ce000214d20003150b0105020f080004141a0a0615f3000503050204161c170105040f18021408010503050204191c1701050204161c170105040f1a031421010109010d050305040f1b010d000500041c0f0c0211010d149200010d050305040f1b010d05000f02000d0601171d0f0e010d12
@@ -185599,7 +185690,7 @@ end
 end
 method i
 cm 0 0 4 0 close Reflector 0 8
-src at 12826 13033
+src at 13679 13886
 lines 0 2 8 3 16 4 38 5
 temps
 code 060517000f01010d07020f03000a050d06060f0400151c000114250006060f05000d010a060d000f060017070f01010d12
@@ -185637,11 +185728,11 @@ sym do:
 end
 end
 endclass
-class define ReflectorClient Object 275 -
+class define ReflectorClient Object 292 -
 ivars transport welcome handler reader ended lock
 method c
 cm 2 0 5 0 on:room: ReflectorClient 1 2
-src at 13246 13323
+src at 14099 14176
 lines 0 1
 temps aTransport aRoom
 code 000f0000050005010f01021112
@@ -185650,7 +185741,7 @@ sym setTransport:room:
 end
 method c
 cm 2 0 6 0 connect:room: ReflectorClient 1 2
-src at 13351 13434
+src at 14204 14287
 lines 0 1
 temps anAddress aRoom
 code 000500050104000f01031112
@@ -185659,7 +185750,7 @@ sym connect:room:options:
 end
 method c
 cm 3 0 7 0 connect:room:options: ReflectorClient 1 4
-src at 13462 13616
+src at 14315 14469
 lines 0 2
 temps anAddress aRoom opts
 code 0007000500050204010f020305010f03021112
@@ -185670,7 +185761,7 @@ sym on:room:
 end
 method i
 cm 2 2 6 0 setTransport:room: ReflectorClient 0 26
-src at 13619 14257
+src at 14472 15110
 lines 0 3 17 4 46 5 59 6 67 7 89 8 99 9 142 10 175 11
 temps aTransport aRoom f e
 code 05000a000d030a040d07000f01000a050d05011c0200040304040f050215240001142d00070604070f080111010d0600070905010f0a010f0b010d06000f0c0009020d05020f0d001557000706040e0f08011101145800010d070905020f0f0109030d05030f100004111a1206158c0006000f13000d07060414050304151c16010f17010f08011101148d00010d05030f100004181a1206159f000114ae0006000f13000d070604190f080111010d05030a010d12
@@ -185703,14 +185794,14 @@ str 7265666c6563746f723a2077656c636f6d65206578706563746564
 end
 method i
 cm 0 0 3 -3 welcome ReflectorClient 0 0
-src at 14327 14347
+src at 15180 15200
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 4 0 members ReflectorClient 0 2
-src at 14446 14472
+src at 15299 15325
 lines 0 1
 temps
 code 060104001c01011112
@@ -185719,7 +185810,7 @@ sym at:
 end
 method i
 cm 0 0 4 0 time ReflectorClient 0 2
-src at 14475 14498
+src at 15328 15351
 lines 0 1
 temps
 code 060104001c01011112
@@ -185728,7 +185819,7 @@ sym at:
 end
 method i
 cm 0 0 4 0 nextSeq ReflectorClient 0 2
-src at 14501 14527
+src at 15354 15380
 lines 0 1
 temps
 code 060104001c01011112
@@ -185737,7 +185828,7 @@ sym at:
 end
 method i
 cm 0 0 4 0 id ReflectorClient 0 2
-src at 14530 14551
+src at 15383 15404
 lines 0 1
 temps
 code 060104001c01011112
@@ -185746,7 +185837,7 @@ sym at:
 end
 method i
 cm 1 0 4 0 onEvent: ReflectorClient 0 5
-src at 14646 15042
+src at 15499 15895
 lines 0 2 5 9 13 10 21 11
 temps aBlock
 code 05000a020d17000f01000a030d060304020f03010d06030f04000d12
@@ -185797,14 +185888,14 @@ sym resume
 end
 method i
 cm 0 0 3 -6 isEnded ReflectorClient 0 0
-src at 15045 15063
+src at 15898 15916
 lines 0 1
 temps
 code 06041112
 end
 method i
 cm 1 0 4 0 submit: ReflectorClient 0 2
-src at 15066 15151
+src at 15919 16004
 lines 0 1
 temps aString
 code 060517000f01010d12
@@ -185822,7 +185913,7 @@ sym critical:
 end
 method i
 cm 2 0 4 0 send:to: ReflectorClient 0 2
-src at 15236 15333
+src at 16089 16186
 lines 0 1
 temps aString p
 code 060517000f01010d12
@@ -185840,7 +185931,7 @@ sym critical:
 end
 method i
 cm 0 0 3 0 close ReflectorClient 0 1
-src at 15336 15361
+src at 16189 16214
 lines 0 1
 temps
 code 06000f00000d12
@@ -355655,6 +355746,889 @@ global Application
 global RecipeTool
 sym register:
 end
+file 99-reflectortool.st 10825 1045715805
+class define ReflectorItem Object 11 -
+ivars reflector room member
+method c
+cm 1 0 6 0 reflector: ReflectorItem 1 2
+src at 884 948
+lines 0 1
+temps r
+code 000f0000050001010f01031112
+sym new
+sym setReflector:room:member:
+end
+method c
+cm 2 0 6 0 reflector:room: ReflectorItem 1 2
+src at 974 1052
+lines 0 1
+temps r aRoom
+code 000f000005000501010f01031112
+sym new
+sym setReflector:room:member:
+end
+method c
+cm 3 0 6 0 reflector:room:member: ReflectorItem 1 2
+src at 1078 1164
+lines 0 1
+temps r aRoom m
+code 000f00000500050105020f01031112
+sym new
+sym setReflector:room:member:
+end
+method i
+cm 3 0 3 0 setReflector:room:member: ReflectorItem 0 0
+src at 1167 1251
+lines 0 1
+temps r aRoom m
+code 05000a000d05010a010d05020a020d12
+end
+method i
+cm 0 0 3 -2 reflector ReflectorItem 0 0
+src at 1254 1278
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 room ReflectorItem 0 0
+src at 1281 1295
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -4 member ReflectorItem 0 0
+src at 1298 1316
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 0 0 3 0 isReflector ReflectorItem 0 1
+src at 1319 1346
+lines 0 1
+temps
+code 06010f00001112
+sym isNil
+end
+method i
+cm 0 0 3 0 isRoom ReflectorItem 0 2
+src at 1349 1392
+lines 0 1
+temps
+code 06010f000015100006020f0100141100031112
+sym notNil
+sym isNil
+end
+method i
+cm 0 0 3 0 isMember ReflectorItem 0 1
+src at 1395 1422
+lines 0 1
+temps
+code 06020f00001112
+sym notNil
+end
+method i
+cm 0 0 3 0 key ReflectorItem 0 1
+src at 1425 1523
+lines 0 1
+temps
+code 06020f0000150d000602141c0006010f0000151a000601141c0006001112
+sym notNil
+end
+method i
+cm 0 0 4 0 children ReflectorItem 0 11
+src at 1526 1827
+lines 0 2 32 3 56 4
+temps
+code 000f0000151e0006000f010017020f03010f040017050f06011101141f00010d000f070015360006010f080017090f06011101143700010d040a1112
+sym isReflector
+sym rooms
+block
+cm 2 0 4 0 . ReflectorItem 0 2
+src -
+lines 0 2
+temps a b
+code 05000f000005010f00001a010413
+sym name
+sym <=
+end
+sym asSortedCollection:
+sym asArray
+block
+cm 1 0 5 0 . ReflectorItem 0 2
+src -
+lines 0 2
+temps r
+code 0700060005000f010213
+global ReflectorItem
+sym reflector:room:
+end
+sym collect:
+sym isRoom
+sym members
+block
+cm 1 0 6 0 . ReflectorItem 0 2
+src -
+lines 0 3
+temps m
+code 07000600060105000f010313
+global ReflectorItem
+sym reflector:room:member:
+end
+array 0
+end
+method i
+cm 1 2 7 0 labelWith: ReflectorItem 0 34
+src at 1928 2705
+lines 0 3 13 4 20 5 48 6 68 7 80 8 87 9 99 10 139 11 180 12 192 13 249 14
+temps rates w r
+code 070007010f02000f030109010d000f0400154e0005010e04050f06010d0e06000f07001c08000f09010d040a0f06010d06000f0b00153c00011443000501040c0f06010d05010f0d001101144f00010d000f0e0015be0005000601170f0f100209020d05010e06010f11000f06010d0e04120f06010d0e06010f13001c08000f09010d0e04140f06010d0e050204151c16010f09010d0e04170f06010d0e0718050204191c16010f1a010f06010d041b0f06010d05010f0d00110114bf00010d05010e041c0f06010d0e06020f1d000f09010d0e041e0f06010d0e06020f1f000f09010d0e04200f06010d071806020f21000f1a010f06010d05010f0d001112
+global WriteStream
+global String
+sym new
+sym on:
+sym isReflector
+str 72c3a9666c65637465757220
+sym nextPutAll:
+sym rooms
+sym size
+sym print:
+str 2073616c6c65287329
+sym isListening
+str 2028656e206dc3a96d6f69726529
+sym contents
+sym isRoom
+block
+cm 0 0 6 0 . ReflectorItem 0 6
+src -
+lines 0 9
+temps
+code 070004010f02010e040304040f05020d0e040104040f05020d13
+global Array
+int 2
+sym basicNew:
+int 1
+int 0
+sym basicAt:put:
+end
+sym at:ifAbsent:
+sym name
+str 2020
+sym members
+str 20636c69656e742873292020
+int 1
+sym at:
+str 206d73672f732020
+global ReflectorItem
+int 2
+sym bytes:
+str 2f73
+str 636c69656e7420
+sym id
+str 2020
+sym messageCount
+str 206d73672020
+sym byteCount
+end
+method c
+cm 1 0 4 0 bytes: ReflectorItem 1 11
+src at 2731 2897
+lines 0 2 27 3 59 4
+temps n
+code 050004001a010215190005000f020004030f04011101141a00010d050004051a0102153900050004060f07010f020004080f04011101143a00010d050004090f07010f0200040a0f04011112
+int 10000
+sym <
+sym printString
+str 206f
+sym ,
+int 10000000
+int 1024
+sym quo:
+str 204b6f
+int 1048576
+str 204d6f
+end
+method c
+cm 2 1 5 0 ago:now: ReflectorItem 1 12
+src at 2923 3096
+lines 0 3 15 4 47 5
+temps us now s
+code 050105001a000104010f020109020d050204031a0402152d00040505020f06000f070104080f07011101142e00010d04090502040a0f02010f06000f0701040b0f07011112
+sym -
+int 1000000
+sym quo:
+int 120
+sym <
+str 696c2079206120
+sym printString
+sym ,
+str 2073
+str 696c2079206120
+int 60
+str 206d696e
+end
+method i
+cm 1 3 7 0 reportWith: ReflectorItem 0 78
+src at 3099 5505
+lines 0 3 13 4 21 5 28 6 43 7 75 8 117 9 146 10 175 11 195 12 207 13 214 14 226 15 251 16 280 17 341 18 392 19 447 20 469 21 520 22 532 23 544 24 554 25 566 26 608 27 637 28 686 29
+temps rates w now r
+code 070007010f02000f030109010d06000f040009020d000f050015cd0005010e04060f07010d0e0f08000d0e04090f07010d0e06000f0a00153f00040b144100040c0f07010d0e0f08000d0e040d0f07010d0e06000f0e001c0f000f10010d0e04110f07010d0e06000f12000f10010d0e0f08000d0e04130f07010d0e06000f14000f10010d0e04150f07010d0e0f08000d0e04160f07010d0e06000f17000f10010d0e04180f07010d0e0f08000d0e04190f07010d0e06000f1a000f10010d0f08000d05010f1b00110114ce00010d000f1c0015340205000601171d0f1e0209030d05010e041f0f07010d0e06010f20000f07010d0e0f08000d0e04210f07010d0e072206010f230005020f24020f07010d0e0f08000d0e04250f07010d0e06010f26001c0f000f10010d0e04270f07010d0e06010f260017280f2901042a172b0f2c020f07010d0e042d0f07010d0e0f08000d0e042e0f07010d0e06010f2f000f10010d0e04300f07010d0e072206010f31000f32010f07010d0e04330f07010d0e0f08000d0e04340f07010d0e050304351c36010f10010d0e04370f07010d0e0722050304381c36010f32010f07010d0e04390f07010d0e0f08000d0e043a0f07010d0e06010f3b000f10010d0e0f08000d0e043c0f07010d0e06010f3d000f10010d0e043e0f07010d0e06010f3f0004400f41010f10010d0e04420f07010d0e0f08000d0e04430f07010d0e0f08000d0e04440f07010d0e0f08000d0e04450f07010d0f08000d05010f1b001101143502010d05010e04460f07010d0e06020f47000f10010d0e04480f07010d0e06010f20000f07010d0e0f08000d0e04490f07010d0e072206020f4a0005020f24020f07010d0e0f08000d0e044b0f07010d0e06020f2f000f10010d0e044c0f07010d0e072206020f31000f32010f07010d0e044d0f07010d0f08000d05010f1b001112
+global WriteStream
+global String
+sym new
+sym on:
+sym now
+sym isReflector
+str 52c3a9666c656374657572
+sym nextPutAll:
+sym nl
+str c389636f757465203a20
+sym isListening
+str 6f7569
+str 6e6f6e20287472616e73706f72747320656e206dc3a96d6f69726529
+str 53616c6c6573203a20
+sym rooms
+sym size
+sym print:
+str 202f20
+sym maxRooms
+str 5061727469636970616e7473207061722073616c6c65203a20
+sym maxMembers
+str 20617520706c7573
+str 546f7073203a20746f75746573206c657320
+sym tickMs
+str 206d73
+str 436f6e6e6578696f6e73207265667573c3a96573203a20
+sym refusedCount
+sym contents
+sym isRoom
+block
+cm 0 0 6 0 . ReflectorItem 0 6
+src -
+lines 0 14
+temps
+code 070004010f02010e040304040f05020d0e040104040f05020d13
+global Array
+int 2
+sym basicNew:
+int 1
+int 0
+sym basicAt:put:
+end
+sym at:ifAbsent:
+str 53616c6c6520
+sym name
+str 4372c3a9c3a96520
+global ReflectorItem
+sym createdAt
+sym ago:now:
+str 5061727469636970616e7473203a20
+sym members
+str 2028
+block
+cm 1 0 3 0 . ReflectorItem 0 2
+src -
+lines 0 17
+temps m
+code 05000f00000f010013
+sym id
+sym printString
+end
+sym collect:
+str 
+block
+cm 2 0 4 0 . ReflectorItem 0 3
+src -
+lines 0 17
+temps a b
+code 05000f0000150d000501141900050004010f020105010f020113
+sym isEmpty
+str 20
+sym ,
+end
+sym inject:into:
+str 29
+str 456e7472c3a96573203a20
+sym messageCount
+str 2028
+sym byteCount
+sym bytes:
+str 29
+str 44c3a9626974203a20
+int 1
+sym at:
+str 206d73672f732c20
+int 2
+str 2f73
+str 456e766f697320646972656374732028696e7374616e74616ec3a97320706f7572206c6573206172726976616e747329203a20
+sym directCount
+str 466c6f74203a206e756dc3a9726f20
+sym seq
+str 2c20686575726520
+sym lastTime
+int 1000
+sym quo:
+str 206d73
+str 496e7374616e74616ec3a9732067617264c3a973203a20617563756e20286c652072c3a9666c656374657572206e6520676172646520706173206c27c3a974617429
+str 50657273697374616e6365203a206368657a206c6573207061727469636970616e7473202873657373696f6e2073617576c3a96529
+str 436f6e74656e7520646573206d65737361676573203a206a616d616973206d6f6e7472c3a92028636869666672c3a920646520626f757420656e20626f7574207175616e64206c612073616c6c65206120756e2073656372657429
+str 5061727469636970616e7420
+sym id
+str 206465206c612073616c6c6520
+str 4172726976c3a920
+sym joinedAt
+str 456e7472c3a9657320736f756d69736573203a20
+str 2028
+str 29
+end
+endclass
+class define ReflectorTool Application 88 -
+ivars window tree info status rates last timer
+method c
+cm 0 0 3 -1000003 appName ReflectorTool 1 1
+src at 5619 5645
+lines 0 1
+temps
+code 04001112
+str 52c3a9666c656374657572
+end
+method c
+cm 0 0 3 -1000003 appDescription ReflectorTool 1 1
+src at 5671 5795
+lines 0 1
+temps
+code 04001112
+str 7461626c65617520646520626f7264206465732072c3a9666c65637465757273203a2073616c6c65732c20636c69656e74732c2064c3a962697473203b206665726d657220756e652073616c6c652c2064c3a9636f6e6e656374657220756e20636c69656e74
+end
+method c
+cm 0 0 3 -1000003 appCategory ReflectorTool 1 1
+src at 5821 5850
+lines 0 1
+temps
+code 04001112
+str 436f6e74656e65757273
+end
+method c
+cm 0 0 3 -1000001 isSingleInstance ReflectorTool 1 0
+src at 5876 5902
+lines 0 1
+temps
+code 021112
+end
+method c
+cm 1 2 6 0 defineActions: ReflectorTool 1 16
+src at 5928 6479
+lines 0 3 7 4 12 5 17 6 29 7 41 8 53 9
+temps a act onTree
+code 0005001000010d170109020d170209010d05010403040417050f06030d05010407040817090f06030d0501040a040b170c0f06030d0501040d040e170f0f06030d12
+sym defineActions:
+block
+cm 1 0 4 0 . ReflectorTool 1 4
+src -
+lines 0 4
+temps t
+code 05000f00000f010005000f02001a030913
+sym window
+sym focusView
+sym tree
+sym ==
+end
+block
+cm 3 0 6 0 . ReflectorTool 1 5
+src -
+lines 0 5
+temps n l blk
+code 0801000500050105020f00030e04010f02010d0f03000e0801020f04010d0f030013
+sym name:label:do:
+str 52c3a9666c656374657572
+sym category:
+sym yourself
+sym enabled:
+end
+sym closeRoom
+str 4665726d6572206c612073616c6c65e280a6
+block
+cm 1 0 3 0 . ReflectorTool 1 1
+src -
+lines 0 6
+temps t
+code 05000f000013
+sym closeRoom
+end
+sym value:value:value:
+sym disconnectMember
+str 44c3a9636f6e6e6563746572206c6520636c69656e74e280a6
+block
+cm 1 0 3 0 . ReflectorTool 1 1
+src -
+lines 0 7
+temps t
+code 05000f000013
+sym disconnectMember
+end
+sym refresh
+str 4c697265206465206e6f7576656175
+block
+cm 1 0 3 0 . ReflectorTool 1 1
+src -
+lines 0 8
+temps t
+code 05000f000013
+sym refresh
+end
+sym help
+str 41696465
+block
+cm 1 0 3 0 . ReflectorTool 1 1
+src -
+lines 0 9
+temps t
+code 05000f000013
+sym help
+end
+end
+method c
+cm 1 0 4 0 defineKeys: ReflectorTool 1 4
+src at 6505 6671
+lines 0 2 7 3
+temps k
+code 0005001000010d040117020f03010d12
+sym defineKeys:
+array 4
+array 2
+str 66
+sym closeRoom
+array 2
+str 64
+sym disconnectMember
+array 2
+str 6c
+sym refresh
+array 2
+str 3f
+sym help
+block
+cm 1 0 6 0 . ReflectorTool 1 4
+src -
+lines 0 3
+temps p
+code 080100050004001c0101050004021c01010f030213
+int 1
+sym at:
+int 2
+sym bind:to:
+end
+sym do:
+end
+method c
+cm 1 0 4 0 openIn: ReflectorTool 1 1
+src at 6697 6742
+lines 0 1
+temps aDesktop
+code 0005000f00011112
+sym launchIn:
+end
+method i
+cm 0 0 4 0 start ReflectorTool 0 1
+src at 6745 6775
+lines 0 1
+temps
+code 0006000f00010d12
+sym openIn:
+end
+method i
+cm 1 0 12 0 openIn: ReflectorTool 0 43
+src at 6778 7654
+lines 0 2 7 3 15 4 23 5 35 6 43 7 51 8 61 9 69 10 76 11 88 12 89 13 167 14 175 15 183 16 191 17 199 18 204 19 212 20 217 21 229 22
+temps aDesktop
+code 0005000f00010d07010f02000a120d07010f02000a130d0703040417050f06020a0f0d060f17070f08010d060f17090f0a010d060f040b170c0f0d020d070e0f02000a100d0610020f0f010d07100f0200000f11010a110d000712071304140f15010e04160712071304140f15010e0416060f0f17020d0e041406100f17020d0f18010e04190f1a010d0f1b000f17020d0e041406110f17020d0f1c010e041d0f1a010d0f1b00041e0f1f020a0e0d060e17200f21010d060e17220f23010d060e060f0f24010d000f25000d060f04140f26010d000f27000d0600042817290f2a020a140d001112
+sym attachTo:
+global IdentityDictionary
+sym new
+global Tree
+array 0
+block
+cm 1 0 3 0 . ReflectorTool 0 1
+src -
+lines 0 5
+temps x
+code 05000f000013
+sym children
+end
+sym roots:children:
+block
+cm 1 0 4 0 . ReflectorTool 0 1
+src -
+lines 0 6
+temps x
+code 050006120f000113
+sym labelWith:
+end
+sym labelBlock:
+block
+cm 1 0 3 0 . ReflectorTool 0 1
+src -
+lines 0 7
+temps x
+code 05000f000013
+sym key
+end
+sym keyBlock:
+sym highlighted
+block
+cm 1 0 3 0 . ReflectorTool 0 1
+src -
+lines 0 8
+temps m
+code 000f000013
+sym showItem
+end
+sym on:do:
+global TextView
+sym readOnly:
+global NodeToolStatus
+sym tool:
+global SplitView
+global Array
+int 2
+sym basicNew:
+int 1
+sym basicAt:put:
+sym horizontal:
+array 2
+int 1
+int 1
+sym weights:
+sym yourself
+sym vertical:
+array 2
+int 1
+int -1
+str 52c3a9666c656374657572
+sym open:title:
+block
+cm 0 0 3 0 . ReflectorTool 0 1
+src -
+lines 0 15
+temps
+code 000f000013
+sym contextMenuEntries
+end
+sym menuBlock:
+block
+cm 1 0 3 0 . ReflectorTool 0 2
+src -
+lines 0 16
+temps w
+code 06140f0000150c000114110006140f010013
+sym isNil
+sym cancel
+end
+sym onClose:
+sym focusView:
+sym refresh
+sym expandToDepth:
+sym showItem
+int 1000
+block
+cm 0 0 4 0 . ReflectorTool 0 2
+src -
+lines 0 21
+temps
+code 0017000f010113
+block
+cm 0 0 3 0 . ReflectorTool 0 1
+src -
+lines 0 21
+temps
+code 000f000013
+sym tick
+end
+sym postQuiet:
+end
+sym every:do:
+end
+method i
+cm 0 0 3 -16 window ReflectorTool 0 0
+src at 7657 7675
+lines 0 1
+temps
+code 060e1112
+end
+method i
+cm 0 0 3 -17 tree ReflectorTool 0 0
+src at 7678 7692
+lines 0 1
+temps
+code 060f1112
+end
+method i
+cm 0 0 3 -18 info ReflectorTool 0 0
+src at 7695 7709
+lines 0 1
+temps
+code 06101112
+end
+method i
+cm 0 0 3 0 item ReflectorTool 0 1
+src at 7712 7739
+lines 0 1
+temps
+code 060f0f00001112
+sym selectedNode
+end
+method i
+cm 0 0 3 -20 rates ReflectorTool 0 0
+src at 7742 7758
+lines 0 1
+temps
+code 06121112
+end
+method i
+cm 0 1 4 0 sample ReflectorTool 0 8
+src at 7857 8531
+lines 0 3 5 10 11 12 21 13
+temps now
+code 07000f010017020f03010d06130f040017050f060117070f03010d12
+global NetWatch
+sym reflectors
+block
+cm 1 0 4 0 . ReflectorTool 0 4
+src -
+lines 0 4 9 5 14 10
+temps r
+code 05000f00000c01000d05000f010017020f030113
+sym now
+sym rooms
+block
+cm 1 2 10 0 . ReflectorTool 0 19
+src -
+lines 0 6 12 7 24 8 40 9 133 10
+temps room prev dt
+code 0613050017000f010209010d05010f020015180001148400080200050104031c04011a050109020d050204061a070315830006120500070804090f0a010e040305000f0b00050104091c04011a0501040c1a0d0805020f0e010f0f020d0e040905000f1000050104111c04011a0501040c1a0d0805020f0e010f0f020d1c1202148400010d06130500070804110f0a010e04030802000f0f020d0e040905000f0b000f0f020d0e041105000f10000f0f020d1c120213
+block
+cm 0 0 3 0 . ReflectorTool 0 0
+src -
+lines 0 6
+temps
+code 0113
+end
+sym at:ifAbsent:
+sym isNil
+int 1
+sym at:
+sym -
+int 0
+sym >
+global Array
+int 2
+sym basicNew:
+sym messageCount
+int 1000000
+sym *
+sym quo:
+sym basicAt:put:
+sym byteCount
+int 3
+sym at:put:
+end
+sym do:
+end
+sym do:
+sym keys
+block
+cm 1 0 4 0 . ReflectorTool 0 4
+src -
+lines 0 12
+temps room
+code 07000f010017020f030113
+global NetWatch
+sym reflectors
+block
+cm 1 0 4 0 . ReflectorTool 0 2
+src -
+lines 0 12
+temps r
+code 05000f00000801000f010113
+sym rooms
+sym includes:
+end
+sym anySatisfy:
+end
+sym reject:
+block
+cm 1 0 5 0 . ReflectorTool 0 3
+src -
+lines 0 13
+temps room
+code 061305000f00010d0612050017010f020213
+sym removeKey:
+block
+cm 0 0 3 0 . ReflectorTool 0 0
+src -
+lines 0 13
+temps
+code 0113
+end
+sym removeKey:ifAbsent:
+end
+end
+method i
+cm 0 0 3 0 tick ReflectorTool 0 2
+src at 8534 8568
+lines 0 1
+temps
+code 000f00000d000f01000d12
+sym sample
+sym refresh
+end
+method i
+cm 0 0 5 0 refresh ReflectorTool 0 7
+src at 8571 8692
+lines 0 2 19 3
+temps
+code 060f07000f010017020f03010f04000f05010d000f06000d12
+global NetWatch
+sym reflectors
+block
+cm 1 0 4 0 . ReflectorTool 0 2
+src -
+lines 0 2
+temps r
+code 070005000f010113
+global ReflectorItem
+sym reflector:
+end
+sym collect:
+sym asArray
+sym roots:
+sym showItem
+end
+method i
+cm 0 1 5 0 showItem ReflectorTool 0 6
+src at 8695 8960
+lines 0 3 7 4 17 5 22 6 33 7 39 8
+temps x
+code 000f000009000d061005000f01001516000402141d00050006120f03010f04010d060f0f05000d06000f05000d12
+sym item
+sym isNil
+str 417563756e2072c3a9666c6563746575722064616e7320636574746520564d203a20656e206372c3a9657220756e20285265666c6563746f72206e6577206c697374656e4f6e3a20706f7274292064616e7320756e20576f726b7370616365
+sym reportWith:
+sym text:
+sym invalidate
+end
+method i
+cm 0 0 5 0 statusText ReflectorTool 0 8
+src at 8963 9146
+lines 0 2
+temps
+code 07000f0100040217030f04020f050004060f07011112
+global NetWatch
+sym reflectors
+int 0
+block
+cm 2 0 4 0 . ReflectorTool 0 3
+src -
+lines 0 2
+temps a r
+code 050005010f00001c01001a020013
+sym rooms
+sym size
+sym +
+end
+sym inject:into:
+sym printString
+str 2073616c6c6528732920c2b72066206665726d6572206c612073616c6c6520c2b720642064c3a9636f6e6e6563746572206c6520636c69656e7420c2b7206c2072656c69726520c2b7203f2061696465
+sym ,
+end
+method i
+cm 0 1 5 0 closeRoom ReflectorTool 0 17
+src at 9149 9527
+lines 0 3 7 4 44 5 86 6
+temps x
+code 000f000009000d05000f0100151a0005000f02000f0300141b000315220001142b00060004040f050111010d0600040605000f07000f08000f0901040a0f090105000f07000f0b001c0c000f0d000f0901040e0f0901170f0f10020d12
+sym item
+sym notNil
+sym isReflector
+sym not
+str 43686f6973697220756e652073616c6c65
+sym message:
+str 4665726d6572206c612073616c6c6520
+sym room
+sym name
+sym ,
+str 2028
+sym members
+sym size
+sym printString
+str 20636c69656e742873292064c3a9636f6e6e656374c3a928732929203f
+block
+cm 1 0 5 0 . ReflectorTool 0 7
+src -
+lines 0 6
+temps ok
+code 0500152a000801000f00000f01000d060004020801000f00000f03000f04010f05010d000f0600142b000113
+sym room
+sym closeAll
+str 53616c6c65206665726dc3a965203a20
+sym name
+sym ,
+sym message:
+sym refresh
+end
+sym confirm:then:
+end
+method i
+cm 0 1 5 0 disconnectMember ReflectorTool 0 16
+src at 9530 9913
+lines 0 3 7 4 41 5 80 6
+temps x
+code 000f000009000d05000f010015170005000f020014180003151f0001142800060004030f040111010d0600040505000f06000f07000f08000f0901040a0f090105000f0b000f0c000f0901040d0f0901170e0f0f020d12
+sym item
+sym notNil
+sym isMember
+str 43686f6973697220756e20636c69656e74
+sym message:
+str 44c3a9636f6e6e6563746572206c6520636c69656e7420
+sym member
+sym id
+sym printString
+sym ,
+str 206465206c612073616c6c6520
+sym room
+sym name
+str 203f
+block
+cm 1 0 5 0 . ReflectorTool 0 8
+src -
+lines 0 6
+temps ok
+code 0500152d000801000f00000f01000d060004020801000f00000f03000f04000f05010f06010d000f0700142e000113
+sym member
+sym disconnect
+str 436c69656e742064c3a9636f6e6e656374c3a9203a20
+sym id
+sym printString
+sym ,
+sym message:
+sym refresh
+end
+sym confirm:then:
+end
+method i
+cm 0 0 6 0 help ReflectorTool 0 4
+src at 9916 10584
+lines 0 2 4 6
+temps
+code 07000401040206000f03030d12
+global ResultViewer
+str 52c3a9666c656374657572203a206c65732072c3a9666c6563746575727320646520636574746520564d2c206c657572732073616c6c6573206574206c6575727320636c69656e74732e0a53616c6c65203a20636c69656e74732c20656e7472c3a96573206574206f63746574732028746f74616c2065742064c3a962697420706172207365636f6e6465292c20656e766f697320646972656374732028696e7374616e74616ec3a97320706f7572206c6573206172726976616e7473292c206e756dc3a9726f20657420686575726520647520666c6f742e0a4c652072c3a9666c656374657572206e65206761726465206e6920696e7374616e74616ec3a9206e6920c3a9746174203a206c612070657273697374616e6365206427756e652073657373696f6e20657374206368657a20736573207061727469636970616e74732e204c6520636f6e74656e7520646573206d65737361676573206e27657374206a616d616973206d6f6e7472c3a92e0a66206665726d6572206c612073616c6c652028746f75732073657320636c69656e74732064c3a9636f6e6e656374c3a9732920c2b720642064c3a9636f6e6e656374657220756e20636c69656e7420c2b7206c2072656c6972652028657420636861717565207365636f6e6465290a4c652072c3a9666c6563746575722064752072656c616973206465206c61207061676520286e6f6465207761736d2f72656c61792e6d6a7329206120736f6e206a6f75726e616c20282d2d766572626f7365292e204775696465203a20646f63732f63726f717565742e6d642e
+str 41696465203a2052c3a9666c656374657572
+sym open:title:in:
+end
+endclass
 file 99-runtimeinvariants.st 7787 1007538945
 class define RuntimeInvariant Object 21 -
 ivars name global description
