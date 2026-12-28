@@ -9,6 +9,7 @@ use crate::signal;
 use crate::term::{self, Io};
 
 mod children;
+mod codestats;
 #[cfg(feature = "native")]
 pub mod jit;
 pub mod nativefile;
@@ -285,6 +286,8 @@ pub struct Vm {
     fresh: bool,
     /// Liens directs vers des frères (`fs::VM_LINK`) : numéro du canal → lien et côté.
     peers: std::collections::BTreeMap<u64, (std::sync::Arc<children::Peer>, usize)>,
+    /// `VM_CODE_STATS=1` : changements du code comptés (`codestats`, #393).
+    pub(crate) code_stats: Option<Box<codestats::CodeStats>>,
 }
 
 /// Service du code de la VM (`fs::LISP_COMPILE`, mis en place par `Compiled::vm` : depuis l'étape
@@ -429,6 +432,7 @@ impl Vm {
             shared: shared::new_table(),
             fresh: false,
             peers: std::collections::BTreeMap::new(),
+            code_stats: codestats::new(),
         })
     }
 
@@ -1887,6 +1891,7 @@ impl Vm {
                         self.mem.write_bytes(*a, b).expect("adresse vérifiée");
                     }
                     let start = self.code.len() as u64;
+                    self.code_note(codestats::CodeEvent::Change(ch.appended.len() as u64, ch.patches.len() as u64));
                     self.code.extend(ch.appended);
                     // le code ajouté forme une unité (relogeable) ; un remplacement jette le natif
                     if !ch.patches.is_empty() {
@@ -2002,6 +2007,7 @@ impl Vm {
         if !Self::code_fits(&instrs, base + instrs.len() as u64) {
             return -fs::EINVAL;
         }
+        self.code_note(codestats::CodeEvent::Append(instrs.len() as u64));
         self.code.extend(instrs);
         self.jit_appended(base);
         base as i64
@@ -2018,7 +2024,24 @@ impl Vm {
         }
         self.patch_at(a, instrs[0]);
         self.jit_flush();
+        self.code_note(codestats::CodeEvent::Patch);
         0
+    }
+
+    /// `VM_CODE_STATS=1` : note un changement du code, et écrit la ligne du rapport quand elle est due.
+    pub(crate) fn code_note(&mut self, e: codestats::CodeEvent) {
+        if let Some(s) = &mut self.code_stats
+            && s.note(e)
+        {
+            self.code_report("en cours");
+        }
+    }
+
+    fn code_report(&self, why: &str) {
+        if let Some(s) = &self.code_stats {
+            let jit = self.jit_stats().map(|j| (j.regions, j.compiled_instructions));
+            eprintln!("{}", s.line(why, self.instructions(), jit, self.replica.is_some()));
+        }
     }
 
     /// Remplace l'instruction à `a` ; dans le code de départ, l'adresse est notée et son
@@ -2061,6 +2084,7 @@ impl Vm {
         let start = self.code.len() as u64;
         self.code.extend(appended);
         self.jit_flush();
+        self.code_note(codestats::CodeEvent::Restore);
         self.jit_appended(start);
         for (a, i) in patches {
             self.patch_at(a, i);
@@ -2510,6 +2534,7 @@ impl Vm {
 
 impl Drop for Vm {
     fn drop(&mut self) {
+        self.code_report("à la fin");
         if self.signals {
             for (n, slot) in self.saved_actions.iter_mut().enumerate() {
                 if let Some(saved) = slot.take() {
