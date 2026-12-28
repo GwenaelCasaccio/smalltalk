@@ -88,7 +88,18 @@ VmWorld subclass: ReplicaWorld [
   "la réplique reprise de l'instantané reçu k (scellée, sans enfants) ; WorldError s'il n'est pas
    celui d'une réplique de ce programme"
   ReplicaWorld class >> fromSnapshot: k [
-    ^(self spawn: 'snap=' , k printString , ' nospawn ' , self replicaPlacement) resumeReplica
+    ^(self spawn: 'snap=' , k printString , ' nospawn ' , self replicaPlacement , self baseOption) resumeReplica
+  ]
+  "--- instantanés en delta : seulement ce qui diffère du modèle des conteneurs, dont une
+   réplique est la copie (quelques centaines de pages au lieu de toute la mémoire du système) ; ils
+   ne se reprennent qu'avec un modèle de même empreinte (même programme, modèle fait au même point)"
+  ReplicaWorld class >> baseOption [ ^self template isNil ifTrue: [''] ifFalse: [' base=' , self template id printString] ]
+  "empreinte du modèle comme base (32 octets), ou nil (pas de modèle, ou il ne peut pas servir)"
+  ReplicaWorld class >> baseFingerprint [
+    | r |
+    self template isNil ifTrue: [^nil].
+    r := self primVmOp: 93 args: 'fp ' , self template id printString.
+    ^(r isString and: [r size = 32]) ifTrue: [r] ifFalse: [nil]
   ]
   resumeReplica [ self initReader ]
   "ce que la réplique envoie est lu sous un verrou et trié : réponses aux empreintes d'un côté,
@@ -96,10 +107,15 @@ VmWorld subclass: ReplicaWorld [
   initReader [ outbox := OrderedCollection new. digests := OrderedCollection new. readLock := Semaphore forMutualExclusion ]
   "instantané de cette réplique, au repos (après tous les messages envoyés) : sa taille ; à lire
    par snapshotAt:size:, à rendre par dropSnapshot"
-  takeSnapshot [
+  "(en delta par rapport au modèle s'il y en a un : à reprendre là où est le même modèle ; complet
+    s'il ne peut pas servir de base)"
+  takeSnapshot [ ^self takeSnapshotWith: self class baseOption ]
+  "instantané complet, repris par n'importe quelle VM du même programme (session gardée sur disque)"
+  takeFullSnapshot [ ^self takeSnapshotWith: '' ]
+  takeSnapshotWith: options [
     | r k |
     k := 0.
-    [(r := self class primVmOp: 93 args: 'take ' , self id printString) = -11 and: [k < 100000]]
+    [(r := self class primVmOp: 93 args: 'take ' , self id printString , options) = -11 and: [k < 100000]]
       whileTrue: [k := k + 1. (Delay forMilliseconds: 1) wait].
     r < 0 ifTrue: [^WorldError signal: 'instantané impossible (' , r printString , ')'].
     ^r

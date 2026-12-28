@@ -30,8 +30,12 @@ fn write_fuzz_seeds() {
     put("image", "programme", &img);
     // instantanés à plusieurs points de l'exécution (le programme de la cible snapshot)
     let mut vm = c.vm(1 << 10).unwrap();
+    // (en delta : par rapport à une VM neuve du même programme, la base de la cible)
+    let base = c.vm(1 << 10).unwrap();
+    let fp = base.base_fingerprint().unwrap();
     for k in 0..4 {
         put("snapshot", &format!("point-{k}"), &vm.snapshot().unwrap());
+        put("snapshot", &format!("delta-{k}"), &vm.snapshot_delta(&base, &fp).unwrap().unwrap());
         match vm.run_slice(40) {
             Ok(Status::Yielded) => {}
             _ => break,

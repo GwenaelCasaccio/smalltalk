@@ -208,3 +208,53 @@ Puis 64 Ko : à 32 Ko, la variante à petits pas du GC (`ST_GC_STEP=200 ST_GC_YO
   - l'élément choisi dans le plan.
 
   Les titres de `93-sharedworkspace` et `99-sharedoutline` ont été bénis.
+
+## Instantanés en delta (2026-12-28)
+
+Cause : `99-timetravel` échouait sous la variante GC (`ST_GC_VERIFY=1 ST_GC_YOUNG=65536`) sur
+master. Le recensement du tas (`HeapWalker`) donnait 27,7 Mo vivants au départ, puis 65 Mo dès
+l'enregistrement : deux `String` de 18,3 Mo, les instantanés d'enregistrement de s1 et de s2, dans un
+tas de harnais de 64 Mo. La décomposition d'un instantané : image brute de 55,7 Mo (tout le système
+de l'enfant), 3,3 Mo de code ajouté, service 1,3 Mo, débogage 1,2 Mo ; 18,7 Mo une fois compressé.
+Or une réplique ne diffère de son modèle (`VmWorld makeTemplate`, dont elle est la copie) que de
+215 pages, et son code a la même longueur.
+
+Fait : format `VMSNAPD1` (`src/vm/snapshot.rs`). On y trouve l'empreinte de la base
+(`base_fingerprint` : pages non nulles de la mémoire écrite, code, service, débogage), les mêmes
+registres que l'instantané complet (tête et queue communes), les pages qui diffèrent de la base
+(pages devenues nulles comprises), le code ajouté depuis celui de la base, les instructions
+remplacées, et le service et le débogage s'ils ont changé.
+- `VM_SNAPSHOT take ID base=T` le prend par rapport à l'enfant T (repli sur le complet si ID n'en
+  dérive pas).
+- `fp T` rend l'empreinte, gardée par état de T (instructions, pile, instruction) et facturée au
+  premier calcul.
+- `VM_SPAWN snap=K base=T` vérifie l'empreinte, copie T (`clone_vm`, pages partagées en copie à
+  l'écriture), puis applique le delta.
+
+Côté Smalltalk, `ReplicaWorld>>takeSnapshot` est en delta quand il y a un modèle, et
+`takeFullSnapshot` sert pour `savedData`. La demande `$w` d'un arrivant porte l'empreinte de son
+modèle : le pair n'envoie le delta que si c'est la sienne.
+
+Lecture non fiable : chaque nombre est borné par ce qui reste à lire, chaque segment par la mémoire,
+et rien ne change dans la VM avant que tout soit lu. Les registres repris sont vérifiés pour les deux
+formats : `fp` nul ou entre 3 et `sp`, `sp` dans la mémoire, reste de tranche non nul, compteurs
+sous 2^60. Ces vérifications ont été trouvées par la cible cargo-fuzz `snapshot`, qui ne compilait
+plus depuis le retrait du Lisp (#468) et part maintenant de `tests/vm/seed_image`. Les entrées de
+départ comprennent des deltas.
+
+Reste : l'interpréteur fait confiance aux cellules d'un cadre en mémoire (`Ret`, `Free`, `call`,
+`local_addr`). Un cadre forgé dans la pile (par un programme quelconque ou un instantané) donne des
+débordements, modulo en release, mais une panique dans un build qui vérifie les débordements comme
+celui du fuzz.
+
+Mesures (harnais) :
+- instantané d'enregistrement : 18,3 Mo → 273 Ko ;
+- `99-timetravel` : de 17-21 s à 10 s, et il passe sous la variante GC (46 s) ;
+- programmes `89-replica*` : de 23,6 s à 10,6 s.
+
+Tests :
+- `tests/stl/89-replica-delta.st` : tailles, empreinte stable, delta refusé sans base ou sur une
+  autre base, arrivant par delta à la même mémoire ;
+- `a_delta_snapshot_resumes_on_a_copy_of_its_base` (reprise exacte à trois coupures, refus sans
+  effet).
+

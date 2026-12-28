@@ -215,6 +215,9 @@ pub struct Vm {
     pub(crate) snapshots_out: std::collections::BTreeMap<u64, Vec<u8>>,
     pub(crate) snapshots_in: std::collections::BTreeMap<u64, Vec<u8>>,
     pub(crate) next_snapshot_in: u64,
+    /// Empreintes d'enfants comme bases d'instantanés en delta (`VM_SNAPSHOT fp`) : par n°
+    /// d'enfant, l'état où elle a été calculée (instructions, pile, instruction) et l'empreinte.
+    pub(crate) base_fps: std::collections::BTreeMap<u64, ([u64; 3], [u8; 32])>,
     image: Option<ImageConfig>,
     /// Image en mémoire (`set_image_memory` : la page web, sans fichiers) : octets à charger, puis
     /// ceux de l'image écrite (`take_saved_image`).
@@ -348,6 +351,7 @@ impl Vm {
             snapshots_out: std::collections::BTreeMap::new(),
             snapshots_in: std::collections::BTreeMap::new(),
             next_snapshot_in: 0,
+            base_fps: std::collections::BTreeMap::new(),
             code,
             mem: Memory::new(cells)?,
             sp: 0,

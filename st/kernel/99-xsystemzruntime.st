@@ -6921,7 +6921,8 @@ Object subclass: SysRuntime [
     d := argc = 3 ifTrue: [self arg: argc i: 3] ifFalse: [(Lisp at: ''st-nil'')].
     ((self isVmwStr: t) not or: [((self oopSize: t) = 0) or: [d ~= (Lisp at: ''st-nil'') and: [(self isVmwStr: d) not]]]) ifTrue: [^0].
     r := d ~= (Lisp at: ''st-nil'') ifTrue: [Sys op: 93 p1: t + 24 l1: (self oopSize: t) p2: d + 24 l2: (self oopSize: d)] ifFalse: [Sys op: 93 p1: t + 24 l1: (self oopSize: t) p2: 0 l2: 0].
-    (r < 0 or: [(self oopByteAt: t i: 0) ~= 114]) ifTrue: [^self primReturn: argc v: (self stInt: r)].
+    "(read et fp rendent des octets)"
+    (r < 0 or: [((self oopByteAt: t i: 0) = 114 or: [(self oopByteAt: t i: 0) = 102]) not]) ifTrue: [^self primReturn: argc v: (self stInt: r)].
     Lisp call: ''gc-ensure!'' with: r + 64.
     s := Lisp call: ''oop-alloc'' with: (Lisp at: ''cls-string'') with: self fmtBytes with: r.
     Sys op: (Lisp at: ''vmw-op-fetch'') p1: s + 24 l1: r p2: 0 l2: 0.

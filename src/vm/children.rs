@@ -640,18 +640,79 @@ impl Vm {
             return -fs::EINVAL;
         };
         self.bill(data.len() as u64, super::BULK_BYTES_PER_INSTR);
-        let Ok(mut child) = Vm::with_memory(self.pristine_code(), self.mem.len()) else {
-            return -fs::EINVAL;
+        // en delta : sur une copie de la base `base=T`, d'empreinte celle de l'instantané
+        let mut child = if let Some(announced) = Vm::delta_base(&data) {
+            let Some(t) = words
+                .iter()
+                .find_map(|w| w.strip_prefix("base="))
+                .and_then(|t| t.parse::<u64>().ok())
+            else {
+                return -fs::EINVAL;
+            };
+            match self.child_base_fingerprint(t) {
+                Ok(fp) if fp == announced => {}
+                _ => return -fs::EINVAL,
+            }
+            let copy = match self.children.get(&t) {
+                Some(Child { task: Some(task), .. }) => task.with_vm(|b| {
+                    let top = b.sp * 8;
+                    let stamp = [b.instructions(), b.sp, b.ip];
+                    let mem = usize::try_from(top).ok().and_then(|n| b.mem.cow_copy(n, stamp));
+                    let code = b.code.fork();
+                    clone_vm(b, code, &[(0, top)], false, mem).ok_or(-fs::EINVAL)
+                }),
+                _ => Err(-fs::ESRCH),
+            };
+            let Ok(mut child) = copy else { return -fs::EINVAL };
+            if child.apply_delta(&data, &announced).is_err() || child.replica.is_none() {
+                return -fs::EINVAL;
+            }
+            child
+        } else {
+            let Ok(mut child) = Vm::with_memory(self.pristine_code(), self.mem.len()) else {
+                return -fs::EINVAL;
+            };
+            child.code_base = self.code_base;
+            child.code_service = self.code_service.as_ref().and_then(|s| s.fork());
+            child.coverage = self.coverage.clone();
+            if child.restore_snapshot(&data).is_err() || child.replica.is_none() {
+                return -fs::EINVAL;
+            }
+            Box::new(child)
         };
-        child.code_base = self.code_base;
-        child.code_service = self.code_service.as_ref().and_then(|s| s.fork());
-        child.coverage = self.coverage.clone();
-        if child.restore_snapshot(&data).is_err() || child.replica.is_none() {
-            return -fs::EINVAL;
-        }
         child.deny_spawn = true;
         child.deny_native = true;
-        self.adopt(Box::new(child), words, kind, None, priority)
+        self.adopt(child, words, kind, None, priority)
+    }
+
+    /// Empreinte de l'enfant T comme base d'instantanés en delta, gardée tant que son état
+    /// (instructions, pile, instruction) ne change pas ; il doit attendre (garé ou en pause), sinon
+    /// `-EAGAIN` ; pas un enfant d'ici : `-ESRCH`.
+    fn child_base_fingerprint(&mut self, t: u64) -> Result<[u8; 32], i64> {
+        let cached = self.base_fps.get(&t).copied();
+        let r = match self.children.get(&t) {
+            Some(Child {
+                task: Some(task), link, ..
+            }) if link.lock().state == ChildState::Alive => task.with_vm(|b| {
+                let waiting = b.park.is_some() || link.lock().allow == Some(0);
+                if !waiting {
+                    return Err(-fs::EAGAIN);
+                }
+                let stamp = [b.instructions(), b.sp, b.ip];
+                match cached {
+                    Some((s, fp)) if s == stamp => Ok((stamp, fp, 0)),
+                    _ => b.base_fingerprint().map(|fp| (stamp, fp, b.sp * 8)).map_err(|_| -fs::EIO),
+                }
+            }),
+            _ => Err(-fs::ESRCH),
+        };
+        let (stamp, fp, hashed) = r?;
+        if hashed > 0 {
+            // travail facturé : la mémoire écrite du modèle relue une fois par état
+            self.bill(hashed, super::BULK_BYTES_PER_INSTR);
+        }
+        self.base_fps.insert(t, (stamp, fp));
+        Ok(fp)
     }
 
     /// `VM_SNAPSHOT` (voir `fs::VM_SNAPSHOT`).
@@ -659,9 +720,18 @@ impl Vm {
         let w: Vec<&str> = args.split_whitespace().collect();
         let num = |i: usize| w.get(i).and_then(|x| x.parse::<u64>().ok());
         match (w.first().copied(), w.len()) {
-            (Some("take"), 2) => {
+            (Some("take"), 2 | 3) => {
                 let Some(id) = num(1) else { return -fs::EINVAL };
-                let snap = match self.children.get(&id) {
+                // `base=T` : en delta par rapport à l'enfant T, si son empreinte s'obtient
+                let base = match w.get(2) {
+                    None => None,
+                    Some(x) => match x.strip_prefix("base=").and_then(|t| t.parse::<u64>().ok()) {
+                        Some(t) if t != id => self.child_base_fingerprint(t).ok().map(|fp| (t, fp)),
+                        _ => return -fs::EINVAL,
+                    },
+                };
+                let children = &self.children;
+                let snap = match children.get(&id) {
                     Some(Child {
                         task: Some(task), link, ..
                     }) if link.lock().state == ChildState::Alive => task
@@ -669,10 +739,18 @@ impl Vm {
                             // au repos : garée (rien à faire), tout message reçu déjà lu ; l'instantané
                             // est alors l'état après le dernier message envoyé, sans rien y changer
                             let idle = vm.park.is_some() && !link.has_inbox() && !vm.replica_raised;
-                            if idle {
-                                vm.snapshot().map_err(|_| -fs::EIO)
-                            } else {
-                                Err(-fs::EAGAIN)
+                            if !idle {
+                                return Err(-fs::EAGAIN);
+                            }
+                            let delta = base.and_then(|(t, fp)| match children.get(&t) {
+                                Some(Child { task: Some(bt), .. }) => {
+                                    bt.with_vm(|b| vm.snapshot_delta(b, &fp).map_err(|_| -fs::EIO)).ok().flatten()
+                                }
+                                _ => None,
+                            });
+                            match delta {
+                                Some(d) => Ok(d),
+                                None => vm.snapshot().map_err(|_| -fs::EIO),
                             }
                         })
                         // en pleine tranche dans le groupe de fils : à redemander
@@ -704,6 +782,16 @@ impl Vm {
                 let end = off.saturating_add(n as usize).min(b.len());
                 self.sys_result = b[off..end].to_vec();
                 (end - off) as i64
+            }
+            (Some("fp"), 2) => {
+                let Some(t) = num(1) else { return -fs::EINVAL };
+                match self.child_base_fingerprint(t) {
+                    Ok(fp) => {
+                        self.sys_result = fp.to_vec();
+                        32
+                    }
+                    Err(e) => e,
+                }
             }
             (Some("drop"), 2) => match num(1).and_then(|id| self.snapshots_out.remove(&id)) {
                 Some(_) => 0,

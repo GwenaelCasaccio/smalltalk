@@ -78,7 +78,12 @@ Pour un modèle à soi, avec des vues locales, sous-classer `SharedModel` (décl
 ## Arrivée, divergences, départ
 
 - Le premier participant crée la réplique. Un arrivant reprend l'**instantané** de la réplique du
-  plus ancien présent (compressé, ≈ 9 Mo), puis le flot qui le suit.
+  plus ancien présent, puis le flot qui le suit. L'instantané est **en delta** : seulement ce qui
+  diffère du modèle des conteneurs dont la réplique est la copie (≈ 270 Ko compressés au lieu de
+  18 Mo pour toute la mémoire du système). Il ne se reprend que sur un modèle de même empreinte :
+  l'arrivant envoie la sienne avec sa demande, et un pair d'un autre modèle (page web et binaire,
+  autre version) reçoit l'instantané complet. Une session gardée (`savedData`) est toujours un
+  instantané complet.
 - Toutes les 600 entrées (`join:at:digestEvery:`), chaque participant met l'empreinte de sa
   réplique dans le flot. Celui dont l'empreinte diffère de celle du plus ancien présent reprend un
   instantané (`divergences`, `lastError`).

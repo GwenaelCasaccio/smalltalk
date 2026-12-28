@@ -133,7 +133,8 @@ Object subclass: ReplicatedSession [
     | n buf off r |
     lock critical: [
       state = #ready ifFalse: [^WorldError signal: 'pas de réplique à garder'].
-      n := replica takeSnapshot.
+      "(complet : repris par un autre processus, dont le modèle n'est pas le même)"
+      n := replica takeFullSnapshot.
       r := replica].
     [buf := String new: 16 + n.
      buf primReplaceFrom: 1 to: 16 with: 'croquet-session1' startingAt: 1.
@@ -444,7 +445,8 @@ Object subclass: ReplicatedSession [
     candidates addLast: snapFrom.
     asks := (asks ifNil: [0]) + 1.
     mine := asks.
-    self send: 'w' to: snapFrom.
+    "(avec l'empreinte de notre modèle : un pair de même modèle envoie un instantané en delta)"
+    self send: 'w' , (ReplicaWorld baseFingerprint ifNil: ['']) to: snapFrom.
     [(Delay forMilliseconds: 10000) wait.
      lock critical: [(state = #joining and: [asks = mine and: [snapKey isNil]]) ifTrue: [self askNext]]] fork
   ]
@@ -455,7 +457,7 @@ Object subclass: ReplicatedSession [
   direct: aString from: p [
     aString isEmpty ifTrue: [^self].
     aString first = $v ifTrue: [^self presence: aString from: p].
-    aString first = $w ifTrue: [^self sendSnapshotTo: p].
+    aString first = $w ifTrue: [^self sendSnapshotTo: p want: (aString copyFrom: 2 to: aString size)].
     (aString first = $b and: [state = #joining and: [p = snapFrom]]) ifTrue: [
       self abandonSnapshot.
       ^[(Delay forMilliseconds: 20) wait. lock critical: [state = #joining ifTrue: [self askNext]]] fork].
@@ -466,10 +468,15 @@ Object subclass: ReplicatedSession [
   ]
   "l'instantané est pris ici, entre deux événements (au numéro lastSeq) ; ses morceaux partent d'un
    autre processus (le lecteur n'attend pas un envoi), un seul envoi à la fois (sinon : occupé)"
-  sendSnapshotTo: p [
+  sendSnapshotTo: p [ ^self sendSnapshotTo: p want: '' ]
+  "want : l'empreinte du modèle du demandeur (32 octets, ou vide : pair plus ancien) ; la même que celle
+   du nôtre, l'instantané part en delta (quelques centaines de Ko au lieu de 18 Mo), sinon complet"
+  sendSnapshotTo: p want: aString [
     | n seq r |
     (state = #ready and: [sending ~~ true]) ifFalse: [^[self send: 'b' to: p] fork].
-    n := replica takeSnapshot.
+    n := (aString size = 32 and: [aString = ReplicaWorld baseFingerprint])
+      ifTrue: [replica takeSnapshot]
+      ifFalse: [replica takeFullSnapshot].
     seq := lastSeq.
     r := replica.
     sending := true.
