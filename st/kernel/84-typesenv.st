@@ -577,5 +577,5 @@ Object subclass: TypeEnvironment [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Behavior Dictionary Object OrderedCollection Set Smalltalk Symbol TyBlock TyMeta TyParam TyProtocol
-  TyRef TySig TyTuple TyType TypeParser TypeSyntaxError"
+"requires: Array Behavior Dictionary InitCensus Object OrderedCollection Set Smalltalk Symbol TyBlock TyMeta
+  TyParam TyProtocol TyRef TySig TyTuple TyType TypeParser TypeSyntaxError"

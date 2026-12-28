@@ -1757,6 +1757,6 @@ Object subclass: TypeFacts [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array BlockClosure Character CompiledMethod Delay Dictionary Error HeapWalkError HeapWalker
-  IdentityDictionary IdentitySet Object OrderedCollection ReadStream Set Smalltalk StParser String
+  IdentityDictionary IdentitySet InitCensus Object OrderedCollection ReadStream Set Smalltalk StParser String
   TyBytecodeInferrer TyContext TyRef TySig TyType TypeConformance TypeEnvironment TypeParser TypeStats
   TypecheckCommand UndefinedObject WriteStream"

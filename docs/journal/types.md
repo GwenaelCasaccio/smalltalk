@@ -1377,3 +1377,23 @@ Les deux étapes partagent leur code (`TypeChecker>>ivarReadType:`), d'où un se
 - **Mode strict** : il comprend les vérifications de l'initialisation. `94-typesstrict` réécrit : `SxLoose`, sans constructeur, signale `count` peut-être nil ; `SxTight` gagne un constructeur et reste sans problème. Un constructeur reconnu ne compte plus pour « résultat sans type » en mode strict, puisqu'il rend `instance`.
 
 **Tests** : `tests/sunit/initnil.st` (4 tests, une classe stricte par cas de lecture : prouvée, jamais affectée, rétrécie par une affectation ou un test, `<lateInit:>`, paresseuse par l'accesseur ou directe, optionnelle ; une classe non stricte inchangée ; `possibleIvarNils`). Familles `38-types*`, `69-type*`, `94-types*` passées, tout le système à 7 problèmes.
+
+## Le nil, étape 5 (#500) : objets créés sans constructeur, validés au décodage
+
+**Ce qui a été fait.**
+- `InitRequirement` (`82-datareg.st`) donne, pour une classe qui demande les vérifications de l'initialisation (`<initStrict>` ou `<typeStrict>` dans son `classTypes`), les variables requises. Ce sont celles déclarées sans nil, hors :
+  - `<lateInit:>` ;
+  - les variables paresseuses ;
+  - les champs exclus par l'appelant.
+  
+  Elle est lue dans le texte de `classTypes`, comme `registerTyped:`, sans le vérificateur : elle marche donc aussi dans le noyau réduit des conteneurs. Le nil admis se lit au premier niveau seulement (`String | nil`, `any`, `unknown`), pas dans les arguments de type (`Array<Integer | nil>`). Le résultat est gardé par classe.
+- **Registre de données** (et donc Wire, les conteneurs, les nœuds) : après les validateurs, un objet décodé dont une variable requise est nil est refusé par l'erreur du format, `DataError` « invalid data: field x of IvPoint is nil ». `registerTyped:` refusait déjà nil à l'encodage pour un champ `Integer` ; le contrôle sert aux champs qui l'admettent (`DataType optional:`) et aux registres écrits à la main. La table est gardée par le registre.
+- **Base objet** : un objet chargé d'une telle classe est vérifié, hors champs transitoires (`dbTransientFieldNames`), et refusé par `DbError` « db: field x of IvPoint is nil ».
+  - L'objet demandé est refusé.
+  - Un voisin invalide du lot reste un stub et n'est refusé que quand on l'atteint, comme un voisin illisible. Le premier essai refusait le chargement d'un objet valide à cause d'un voisin.
+  - Un objet à migrer est vérifié après sa migration, et un objet relu (`reload:from:`) aussi.
+  - Une classe qui ne demande rien ne coûte qu'une recherche dans la table, sans allocation.
+- **Non fait** : les images préservées. Leurs objets sont repris tels quels, et leur migration est faite par l'outil hors ligne, pas par un décodeur d'octets non fiables reçus. À reprendre si un import d'objets d'une autre image le demande.
+- Types déclarés d'`InitRequirement` : le paquet Données-Registre restait sous ses planchers de couverture. Les commentaires `requires:` des fichiers touchés par les étapes 1 à 5 sont refaits ; le cliquet `kernelunits` échouait depuis l'étape 1 (`InitCensus` employé par `84-typesenv` et `84-typeszfacts`).
+
+**Tests** : `tests/sunit/initdecode.st` (6 tests : variables requises, `<lateInit:>` et paresseuses exemptées, nil admis au premier niveau seulement, objet manquant, registre qui accepte un objet construit et refuse un objet sans constructeur, base objet qui charge le valide et refuse le voisin invalide). Familles `60-datareg*`, `64-db*`, `65-db*`, `66-db*`, `81-wire*` et la suite `fuzzregressions` passées.

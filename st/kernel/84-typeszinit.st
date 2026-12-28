@@ -582,5 +582,5 @@ Object subclass: InitCensus [
   ]
 ]
 
-"requires: Array CompiledMethod Dictionary IdentityDictionary IdentitySet Object OrderedCollection Set String
-  TypeFacts TypeStats WriteStream"
+"requires: Array CompiledMethod Dictionary Error IdentityDictionary IdentitySet Object OrderedCollection Set
+  String TyType TypeFacts TypeStats UndefinedObject WriteStream"

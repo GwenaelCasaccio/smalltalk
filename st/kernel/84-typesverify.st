@@ -2164,6 +2164,6 @@ SequenceableCollection extend [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Behavior BlockClosure Character CompiledMethod Dictionary Error IdentityDictionary
-  IdentitySet LiveObjectMirror Object OrderedCollection SequenceableCollection Set Smalltalk StClassNode StEvalNode
-  StParseError StParser TyBlock TyClassInfo TyContext TyMeta TyNil TyRef TySig TyTuple TyType TypeDeclarations
-  TypeEnvironment TypeParser TypeSyntaxError UndefinedObject"
+  IdentitySet LiveObjectMirror Object OrderedCollection SequenceableCollection Set Smalltalk StClassNode
+  StEvalNode StParseError StParser TyBlock TyClassInfo TyContext TyMeta TyNil TyRef TySig TyTuple TyType
+  TypeDeclarations TypeEnvironment TypeParser TypeSyntaxError UndefinedObject"
