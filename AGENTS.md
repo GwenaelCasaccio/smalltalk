@@ -130,6 +130,7 @@ Tout ce qui dépend de l'hôte est derrière la feature `native` (par défaut) :
 - Un guillemet double dans un commentaire Smalltalk le ferme. `nil`, `true`, `false` sont réservés (d'où `Is nilValue`). Le parseur ne garde pas `true` comme argument d'un pragma.
 - Cascade : `(self expect: x) to beAtLeast: 1; beAtMost: 5` — `; to …` n'est pas valide. `sortBy:` des pipes prend un bloc. `String>>lines` = mots (utiliser `splitLines`). `Dictionary>>copy` et `Set>>copy` partagent leur stockage (`Set withAll:` pour une vraie copie). `Dictionary =` est l'identité.
 - Menu ≡ et menus du bureau : **une entrée est choisie par la première lettre de son libellé** ; un nouveau libellé ne doit pas reprendre l'initiale d'un autre.
+- Deux classes du noyau s'appellent `View` (`89-views.st`, vues des bords ; `92-widgets.st`, widgets, qui remplace la première) : un changement de `92-widgets.st` fait échouer `st/boot/regen.sh` (« View : undefined variable owner »). Étendre les widgets par une sous-classe ou un `extend` dans un autre fichier.
 - `ShellTool`, `Debugger`… héritent d'`Application` : ne pas réutiliser ses noms de variables (`process`, `desktop`, `state`…).
 - Un test qui lance une suite contenant sa propre classe se relance sans fin. Un objet capturé par un bloc vivant reste vivant (références faibles : créer objets et actions dans des méthodes à part).
 - Une valeur gardée dans une globale Lisp n'est pas propre à un conteneur : un conteneur est une VM à part (mémoire copiée), les échanges passent par des messages copiés (Wire).

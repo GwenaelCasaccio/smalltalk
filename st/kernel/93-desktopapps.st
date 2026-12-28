@@ -163,6 +163,11 @@ Object subclass: Application [
   "à redéfinir : ajoute les actions (super defineActions: a d'abord)"
   Application class >> defineActions: a [
     a name: #quitApplication label: 'Quitter l''application' do: [:app | app requestQuit].
+    "application partagée (elle dit sa session répliquée : sharedSession) : le moniteur de session
+     (99-sessionmonitor.st) depuis le menu de sa fenêtre"
+    (self canUnderstand: #sharedSession) ifTrue: [
+      ((a name: #sessionMonitor label: 'Moniteur de session' do: [:app | app openSessionMonitor])
+        category: 'Session'; yourself) enabled: [:app | app sharedSession notNil]].
     a name: #closeWindow label: 'Fermer la fenêtre' do: [:app | app closeActiveWindow].
     "presse-papiers (celui du système : 88-clipboard.st) : vue qui a le focus dans la fenêtre active ;
      les touches sont traitées par les vues elles-mêmes"

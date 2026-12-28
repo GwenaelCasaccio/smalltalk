@@ -136,3 +136,75 @@ Cause : chaque morceau de 200 Ko est recopié environ cinq fois (lecture, trame,
 Correctif : morceaux de 32 Ko (`chunk`), dont les copies meurent dans la nursery. L'instantané arrive en 5,6 s, sans alerte. Les autres tests de la page et les programmes `89-reflector` et `89-replica-*` passent.
 
 Puis 64 Ko : à 32 Ko, la variante à petits pas du GC (`ST_GC_STEP=200 ST_GC_YOUNG=65536`, jamais lancée sur #297) ne finissait plus. `89-replica-secret` attendait plus de 30 s virtuelles l'arrivée par instantané, et `93-sharedscreen`, `93-sharedworkspace`, `99-sharedchat`, `99-sharedeck` et `99-sharedoutline` bloquaient : le job était coupé à 2 h. À 64 Ko, sous la variante, `89-replica-secret` passe en 23 s et `93-sharedworkspace` en 13 s (22 s et 9 s à 200 Ko). Dans la page, l'instantané arrive en 4,9 s, sans alerte.
+
+## Outils réseau, étape 2 (#145) : moniteur de session (2026-12-28)
+- **Application « Moniteur de session ».** `st/kernel/99-sessionmonitor.st` définit `SessionMonitor` (catégorie Répliques, une seule instance).
+  - Contenu : liste des sessions ouvertes et rapport de la session choisie, avec les empreintes côte à côte.
+  - Actions `c p q l ?`. L'instantané est pris dans un `ToolJob`, car la réplique s'arrête le temps de la copie ; il est gardé par l'outil (`snapshotOf:`) pour le voyage dans le temps (#147).
+  - Relecture : une minuterie du bureau à 1 s et `#divergence` de `NetWatch`, toutes deux par `post:`.
+  - L'outil ne montre jamais le contenu des entrées.
+- **Session.**
+  - Nouveaux accesseurs : `room` (posée par `join:` et `resume:`), `peerDigests` (notées à l'arrivée des `#digest` des autres, 8 par participant, oubliées au départ), `resyncs`, `eventCount` et `reflectorTime` (dans `handle:`), `participants`, `digestEvery`.
+  - `checkNow` / `digestNow` : l'empreinte prise après l'entrée `#check` sert la comparaison forcée. Sans période, les 8 dernières empreintes sont gardées.
+- **Depuis les applications partagées.** `Application class>>defineActions:` ajoute `#sessionMonitor` (catégorie Session) aux classes qui répondent à `sharedSession` :
+  - Workspace, discussion, présentation et plan partagés, ainsi que l'écran partagé ;
+  - l'agenda, avec la session de son premier calendrier partagé.
+- **Test.** `tests/stl/99-sessionmonitor.st` couvre :
+  - deux répliques et la comparaison forcée, avec des empreintes égales au même numéro ;
+  - une réplique faussée hors du flot puis une comparaison : l'outil voit une divergence et une reprise ;
+  - de nouveau d'accord après la reprise ;
+  - l'instantané pris par `p`, et la session quittée par `q` ;
+  - l'action présente dans les six applications partagées et absente du Workspace.
+
+## Outils réseau, étape 3 (#147) : voyage dans le temps (2026-12-28)
+- **Enregistrement** (`st/kernel/89-replicarecord.st`, `SessionRecording`).
+  - `ReplicatedSession>>startRecording:` prend l'instantané de la réplique au repos, sous le verrou de la session et donc au numéro du flot `lastSeq`. `apply:` note ensuite chaque événement appliqué : `{numéro. heure. octets Wire de {#in. x}}`, ou `nil` pour un top. Les messages `#digest` et `#check` sont des tops pour la réplique.
+  - Taille bornée (100 000 événements depuis le moniteur) : au-delà, l'enregistrement s'arrête, plein. Il s'arrête aussi quand la réplique est reprise (son instantané ne vaut plus), et `recording` le garde.
+  - `bytes` / `fromBytes:` : chaque champ est vérifié, les numéros doivent être croissants, et les erreurs sont des `SessionRecordingError`.
+- **Rejeu** (`SessionReplay`).
+  - La réplique repart de l'instantané (`snapshotNew`, morceaux de 64 Ko, `fromSnapshot:`), puis les événements sont rejoués par `input:at:` / `tick:`, comme dans la session.
+  - Une empreinte ou une évaluation est une entrée qui change la mémoire : le rejeu est alors marqué sale, et le pas suivant repart de l'instantané. Revenir en arrière fait de même.
+- **Dichotomie** (`firstDivergenceOf:and:`).
+  - Une sonde = deux rejeux neufs jusqu'à i, puis comparaison des empreintes. On teste 0, puis la fin, puis on coupe en deux.
+  - Comparer un rejeu aux empreintes vivantes n'aurait pas de sens : la réplique vivante a reçu des demandes d'empreinte que le rejeu n'a pas.
+  - Elle trouve ce que le flot enregistré explique : une entrée différente, ou un instantané de départ différent. Une réplique faussée hors du flot rejoue comme les autres.
+- **Application** (`st/kernel/99-timetravel.st`, `TimeTravelTool`).
+  - Le moniteur de session gagne `e` (enregistrer ou arrêter) et `v` (voyager) ; son rapport montre l'enregistrement.
+  - Le rejeu et la dichotomie tournent dans un `ToolJob` (`isBusy`) ; la réplique rejouée est arrêtée à la fermeture.
+- **Piège.** Recopier l'instantané par morceaux de 1 Mo échouait dans le tas du harnais (« cannot instantiate with this size ») dès que deux enregistrements de plusieurs Mo y vivaient. Les copies se font maintenant par 64 Ko, y compris dans `startRecording:`, et `withInput:at:` partage l'instantané.
+- **Tests.**
+  - `tests/stl/89-replica-record.st` : deux enregistrements depuis le même numéro ; rejeu en avant, en arrière, par heure et au-delà de la fin ; rejeu qui ne parle pas à la session ; aucune divergence entre deux participants d'accord ; entrée différente au 4e événement trouvée ; top au 1er ; débuts différents refusés ; octets non fiables refusés.
+  - `tests/stl/99-timetravel.st` : depuis le moniteur (`e`, `v`) ; Entrée sur un événement, retour au départ, empreinte, heure ; comparaison avec l'autre participant (aucune divergence), puis avec une entrée changée (premier événement fautif et les quatre modèles).
+
+### Outils réseau 7 (#146) : tableau de bord du réflecteur (2026-12-28)
+- **Comptes ajoutés.** `ReflectorMember` note son arrivée et ses entrées (nombre et octets, jamais le contenu) ; `disconnect` ferme son transport, et le réflecteur voit le client partir. `ReflectorRoom` a `createdAt` et `closeAll` ; `Reflector` a `isListening` et `maxRooms`.
+- **`ReflectorTool`** : un arbre `Tree` (réflecteur, salles, clients, avec `ReflectorItem` pour clé l'objet lui-même). Les débits sont la différence des compteurs entre deux lectures, sur l'horloge du réflecteur, et les salles disparues sont oubliées.
+- **Le relais.** Le réflecteur du relais (Node) n'est pas montré. Il faudrait une trame d'administration du protocole : laissée, aucune demande.
+- **Test.** `tests/stl/99-reflectortool.st` (port 47665) couvre :
+  - deux salles, avec les compteurs de la salle et du client, et le débit positif ;
+  - un rapport sans le contenu ;
+  - un client déconnecté, vu parti par l'autre ;
+  - une salle fermée qui disparaît.
+
+### Outils réseau 8 (#148) : présence (2026-12-28)
+- **Le canal.** `SessionPresence` (`89-replicasession.st`) passe par les envois directs du réflecteur (`'v'` suivi du Wire, chiffré par `seal:`), jamais par le flot : la réplique, les empreintes et le modèle ne la voient pas. Le test vérifie que la version du modèle reste la même et qu'une comparaison d'empreintes ne trouve aucune divergence. L'empreinte elle-même ne peut pas servir de témoin : la calculer change la mémoire de la réplique.
+- **Ce qui est vérifié.** Un message vient d'un participant connu, fait 1 Ko au plus, a la forme `#p` avec 6 éléments ; l'application tient en 32 octets ; les indices sont des entiers de 0 à 1 000 000 ; la sélection a 4 éléments ; le chemin, 32 au plus.
+- **Le cycle.** La présence est publiée seulement quand elle change. Celle des présents est renvoyée à un arrivant (`#arrived`) et celle d'un partant est oubliée (`departed:`).
+- **Les vues.**
+  - `SharedTextView`, sous-classe de `TextView` du Workspace partagé, dessine les curseurs et sélections des autres après le texte.
+  - `OutlineView` reçoit une pastille ● de couleur au bout de la ligne choisie par un autre.
+  - Les deux posent sous l'IHM native le calque `#peercaret` (`PixelLook`, `Screen overlayKinds`).
+  - Le titre liste les présents, relu par le minuteur de la présence.
+- **Piège.** `92-widgets.st` n'a pas été changé : deux classes `View` (`89-views.st` et les widgets) font échouer la régénération des objets d'amorçage dès que ce fichier change. Règle ajoutée dans `AGENTS.md`.
+- **Test.** `tests/stl/99-presence.st` (port 47666) couvre :
+  - les présences forgées refusées ;
+  - les couleurs ;
+  - les présents dans les titres ;
+  - le curseur, puis la sélection, vus chez l'autre ;
+  - le modèle inchangé et aucune divergence ;
+  - la cellule colorée au terminal ;
+  - une présence forgée par un pair (indices négatifs, trop longue, pas du Wire, pair inconnu) ignorée ;
+  - le départ ;
+  - l'élément choisi dans le plan.
+
+  Les titres de `93-sharedworkspace` et `99-sharedoutline` ont été bénis.

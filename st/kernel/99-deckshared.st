@@ -61,6 +61,8 @@ Application subclass: SharedDeckView [
     ^self
   ]
   link [ ^link ]
+  "la session répliquée (moniteur de session), nil avant l'arrivée"
+  sharedSession [ ^link isNil ifTrue: [nil] ifFalse: [link session] ]
   slides [ ^slides ]
   deck [ ^deck ]
   window [ ^window ]

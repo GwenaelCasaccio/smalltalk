@@ -100,6 +100,8 @@ RemoteApplication subclass: SharedApplication [
   ]
   setRoom: aRoom address: anAddress width: w height: h [ room := aRoom. address := anAddress. width := w. height := h ]
   session [ ^session ]
+  "la session répliquée (moniteur de session)"
+  sharedSession [ ^session ]
   isRemoteAlive [ ^session notNil and: [session state ~= #closed] ]
   "la session : le premier lance l'application, un arrivant demande que tout soit renvoyé ; les
    publications de la réplique sont lues par un processus à part, appliquées dans celui de

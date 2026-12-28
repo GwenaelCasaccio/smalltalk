@@ -1,5 +1,5 @@
 true
-'Plan partagé : plan'
+'Plan partagé : plan — présents : 1 (moi)'
 true
 true
 Outline title: 'Projet' do: [:n1 |

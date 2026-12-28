@@ -58,13 +58,14 @@ Application subclass: NodeTool [
     act value: #rendezvousNode value: 'Rendez-vous dans une salle…' value: [:t | t rendezvous].
     act value: #listenNode value: 'Écouter sur un port…' value: [:t | t listen].
     act value: #closePeer value: 'Fermer un pair…' value: [:t | t closePeer].
+    act value: #peerWorkspace value: 'Workspace sur le service d''un pair…' value: [:t | t peerWorkspace].
     act value: #closeNode value: 'Tout fermer (écoutes et pairs)…' value: [:t | t closeNode].
     act value: #refresh value: 'Lire de nouveau' value: [:t | t refresh].
     act value: #help value: 'Aide' value: [:t | t help]
   ]
   NodeTool class >> defineKeys: k [
     super defineKeys: k.
-    #(#('c' #connectNode) #('r' #rendezvousNode) #('e' #listenNode) #('f' #closePeer) #('x' #closeNode) #('g' #refresh) #('?' #help))
+    #(#('c' #connectNode) #('r' #rendezvousNode) #('e' #listenNode) #('f' #closePeer) #('w' #peerWorkspace) #('x' #closeNode) #('g' #refresh) #('?' #help))
       do: [:p | k bind: (p at: 1) to: (p at: 2)]
   ]
   "les nœuds de cette VM (d'après le tas)"
@@ -156,6 +157,18 @@ Application subclass: NodeTool [
     self refresh.
     desktop message: 'Pair fermé : ' , aName trimSeparators
   ]
+  "Workspace sur le service offert par un pair (99-peerworkspace.st) : envois lointains seulement"
+  peerWorkspace [
+    self needNode ifFalse: [^nil].
+    desktop prompt: 'Pair (nom) :' initial: '' then: [:s | self peerWorkspace: s]
+  ]
+  peerWorkspace: aName [
+    | p |
+    self needNode ifFalse: [^nil].
+    p := self node peerNamed: aName trimSeparators.
+    p isNil ifTrue: [^desktop message: 'Pas de pair ' , aName trimSeparators].
+    ^PeerWorkspace openOn: p in: desktop
+  ]
   closeNode [
     | n |
     self needNode ifFalse: [^nil].
@@ -167,11 +180,11 @@ Application subclass: NodeTool [
     ResultViewer open: 'Nœuds : les nœuds de cette VM (d''après le tas), et pour le nœud choisi ses écoutes, ses pairs et ses noms publiés.
 c : connecter le nœud à une adresse (hôte:port ; la poignée de main se fait dans un calcul)
 r : rendez-vous dans une salle (page web : par le relais)
-e : écouter sur un port · f : fermer un pair (par son nom) · x : fermer écoutes et pairs · g : relire
+e : écouter sur un port · f : fermer un pair (par son nom) · w : Workspace sur le service d''un pair · x : fermer écoutes et pairs · g : relire
 Créer un nœud, choisir ce qu''il offre (service:) et son secret : dans un Workspace (docs/distribution.md).' title: 'Aide : Nœuds' in: desktop
   ]
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Application Array Error ListView Node Object ResultViewer SplitView String TextView ToolJob View
+"requires: Application Array Error ListView Node Object PeerWorkspace ResultViewer SplitView String TextView ToolJob View
   WriteStream"

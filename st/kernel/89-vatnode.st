@@ -17,7 +17,7 @@
  une trame invalide, trop grande ou la fin du transport ferment le canal."
 
 Object subclass: VatTransportChannel [
-  | id transport connection reader closed lock controlHandler endHandler lastHeard |
+  | id transport connection reader closed lock controlHandler endHandler lastHeard sent sentBytes received receivedBytes |
   VatTransportChannel class >> on: aTransport [ ^self basicNew setTransport: aTransport ]
   "une socket connectée : trames de Framing"
   VatTransportChannel class >> onSocket: aSocket [ ^self on: (RpcStreamTransport on: aSocket) ]
@@ -26,6 +26,7 @@ Object subclass: VatTransportChannel [
     closed := false.
     lock := Semaphore forMutualExclusion.
     lastHeard := Delay millisecondClock.
+    sent := 0. sentBytes := 0. received := 0. receivedBytes := 0.
     "négatif : ni le parent (0), ni un enfant de cette VM (VatConnection>>isChildLink)"
     id := 0 - self identityHash - 1
   ]
@@ -55,11 +56,17 @@ Object subclass: VatTransportChannel [
   endHandler: aBlock [ endHandler := aBlock ]
   "horloge (Delay millisecondClock) du dernier message reçu : battements de cœur des nœuds"
   lastHeard [ ^lastHeard ]
+  "compteurs (outils réseau, #140) : messages et octets envoyés et reçus par ce canal (contrôle
+   compris : battements, poignée de main exclue)"
+  sentCount [ ^sent ]
+  sentBytes [ ^sentBytes ]
+  receivedCount [ ^received ]
+  receivedBytes [ ^receivedBytes ]
   "--- envoi (VatConnection>>send: : WorldError = lien mort)"
   send: aString [
     closed ifTrue: [^WorldError signal: 'transport fermé'].
     aString size > (Framing limit - 4) ifTrue: [^VatError signal: 'message trop grand pour le transport'].
-    [lock critical: [transport send: aString]] on: Error do: [:e |
+    [lock critical: [transport send: aString. sent := sent + 1. sentBytes := sentBytes + aString size]] on: Error do: [:e |
       self closeQuietly.
       ^WorldError signal: 'transport fermé'].
     ^aString
@@ -76,6 +83,7 @@ Object subclass: VatTransportChannel [
     | m |
     [[closed not and: [(m := [transport receive] on: Error do: [:e | nil]) notNil]] whileTrue: [
       lastHeard := Delay millisecondClock.
+      received := received + 1. receivedBytes := receivedBytes + m size.
       (m notEmpty and: [(m at: 1) == $V])
         ifTrue: [connection handleRaw: m]
         ifFalse: [self handleControl: m]]]
@@ -132,7 +140,7 @@ Error subclass: NodeError [ ]
 
 Object subclass: Node [
   | name secret service servers peers lock heartbeatMs timeoutMs handshakeMs registry |
-  Node class >> named: aString [ ^self basicNew setName: aString ]
+  Node class >> named: aString [ ^NetWatch register: (self basicNew setName: aString) ]
   setName: aString [
     name := aString.
     servers := OrderedCollection new.
@@ -333,7 +341,8 @@ Object subclass: NodePeer [
     channel offer: (node serviceFor: self).
     heart := [self heartLoop] newProcess.
     heart name: 'node heart ' , remoteName printString.
-    heart resume
+    heart resume.
+    NetWatch notify: #peerUp source: self detail: remoteName
   ]
   handleControl: aString [
     | m |
@@ -379,7 +388,17 @@ Object subclass: NodePeer [
     bs isNil ifTrue: [^self].
     node removePeer: self.
     channel isNil ifFalse: [channel close].
-    bs do: [:b | Vat local enqueue: [b value: aReason]]
+    bs do: [:b | Vat local enqueue: [b value: aReason]].
+    NetWatch notify: #peerDown source: self detail: aReason
+  ]
+  "compteurs du pair (outils réseau, #140) : messages et octets envoyés et reçus, questions CapTP
+   en attente d'une réponse (promesses des envois lointains), horloge du dernier message reçu"
+  stats [
+    | c q |
+    channel isNil ifTrue: [^{0. 0. 0. 0. 0. nil}].
+    c := channel connectionOrNil.
+    q := c isNil ifTrue: [0] ifFalse: [c pendingQuestions].
+    ^{channel sentCount. channel sentBytes. channel receivedCount. channel receivedBytes. q. channel lastHeard}
   ]
   closeWith: aReason [
     downReason isNil ifFalse: [^self].
@@ -595,9 +614,9 @@ Object subclass: VmLink [
  superviseur arrête ses enfants (ordre inverse) et meurt (#shutdown), ce que voit son propre
  superviseur. stop : enfants arrêtés, fin #normal. Tout se passe dans des tours du vat."
 Object subclass: SupervisorChild [
-  | id startBlock restart vm monitor generation lastReason |
+  | id startBlock restart vm monitor generation lastReason starts |
   SupervisorChild class >> id: anId start: aBlock restart: aSymbol [ ^self basicNew setId: anId start: aBlock restart: aSymbol ]
-  setId: anId start: aBlock restart: aSymbol [ id := anId. startBlock := aBlock. restart := aSymbol. generation := 0 ]
+  setId: anId start: aBlock restart: aSymbol [ id := anId. startBlock := aBlock. restart := aSymbol. generation := 0. starts := 0 ]
   id [ ^id ]
   startBlock [ ^startBlock ]
   restart [ ^restart ]
@@ -607,18 +626,21 @@ Object subclass: SupervisorChild [
   monitor: m [ monitor := m ]
   generation [ ^generation ]
   bump [ generation := generation + 1. ^generation ]
+  "lancements (le premier compris : relancé starts - 1 fois ; outils réseau)"
+  starts [ ^starts ]
+  noteStart [ starts := starts + 1 ]
   lastReason [ ^lastReason ]
   lastReason: r [ lastReason := r ]
 ]
 
 Object subclass: Supervisor [
-  | strategy maxRestarts periodMs specs restarts restartCount state deathReason deadBlocks |
-  Supervisor class >> strategy: aSymbol maxRestarts: n inMs: ms [ ^self basicNew setStrategy: aSymbol maxRestarts: n inMs: ms ]
+  | strategy maxRestarts periodMs specs restarts restartCount state deathReason deadBlocks history |
+  Supervisor class >> strategy: aSymbol maxRestarts: n inMs: ms [ ^NetWatch register: (self basicNew setStrategy: aSymbol maxRestarts: n inMs: ms) ]
   setStrategy: aSymbol maxRestarts: n inMs: ms [
     (#(#oneForOne #oneForAll #restForOne) includes: aSymbol) ifFalse: [^NodeError signal: 'stratégie inconnue : ' , aSymbol printString].
     strategy := aSymbol. maxRestarts := n. periodMs := ms.
     specs := OrderedCollection new. restarts := OrderedCollection new. restartCount := 0.
-    state := #new. deadBlocks := OrderedCollection new
+    state := #new. deadBlocks := OrderedCollection new. history := OrderedCollection new
   ]
   child: anId start: aBlock [ ^self child: anId start: aBlock restart: #permanent ]
   child: anId start: aBlock restart: aSymbol [
@@ -636,10 +658,50 @@ Object subclass: Supervisor [
   restartCount [ ^restartCount ]
   children [ ^(specs collect: [:c | c id]) asArray ]
   childAt: anId [ ^(specs detect: [:c | c id = anId] ifNone: [^nil]) vm ]
+  "--- pour les outils (outils réseau, #140, #141)"
+  strategy [ ^strategy ]
+  maxRestarts [ ^maxRestarts ]
+  periodMs [ ^periodMs ]
+  "les enfants (SupervisorChild : id, relance, VM, génération, dernière raison)"
+  childSpecs [ ^specs asArray ]
+  childSpecAt: anId [ ^specs detect: [:c | c id = anId] ifNone: [nil] ]
+  "les derniers événements, du plus ancien au plus récent : {horloge en ms. id. raison. #restarted,
+   #notRestarted, #stopped, #started ou #shutdown} (au plus MaxHistory)"
+  history [ ^history asArray ]
+  note: anId reason: aReason action: aSymbol [
+    history addLast: {Delay millisecondClock. anId. aReason. aSymbol}.
+    history size > Supervisor maxHistory ifTrue: [history removeFirst]
+  ]
+  Supervisor class >> maxHistory [ ^32 ]
+  "relancer un enfant (sa VM arrêtée, puis relancée tout de suite, sans compter dans l'intensité)"
+  restartChild: anId [
+    | c |
+    state == #running ifFalse: [^NodeError signal: 'superviseur arrêté'].
+    c := self childSpecAt: anId.
+    c isNil ifTrue: [^NodeError signal: 'pas d''enfant ' , anId printString].
+    self stopChild: c.
+    self note: anId reason: #manual action: #restarted.
+    self startChild: c
+  ]
+  "arrêter un enfant sans le relancer (restartChild: le relance)"
+  terminateChild: anId [
+    | c |
+    c := self childSpecAt: anId.
+    c isNil ifTrue: [^NodeError signal: 'pas d''enfant ' , anId printString].
+    self stopChild: c.
+    self note: anId reason: #manual action: #stopped
+  ]
+  "ajouter un enfant ; lancé tout de suite si le superviseur tourne"
+  addChild: anId start: aBlock restart: aSymbol [
+    (self childSpecAt: anId) isNil ifFalse: [^NodeError signal: 'enfant déjà là : ' , anId printString].
+    self child: anId start: aBlock restart: aSymbol.
+    state == #running ifTrue: [self note: anId reason: #manual action: #started. self startChild: specs last]
+  ]
   "--- enfants"
   startChild: c [
     | g v |
     g := c bump.
+    c noteStart.
     c vm: nil. c monitor: nil.
     v := [c startBlock value] on: Error do: [:e | ^Vat local enqueue: [self child: c died: e messageText generation: g]].
     (Promise isPromise: v)
@@ -664,8 +726,12 @@ Object subclass: Supervisor [
     | affected |
     (state ~~ #running or: [g ~= c generation]) ifTrue: [^self].
     c vm: nil. c monitor: nil. c lastReason: aReason.
-    (c restart == #temporary or: [c restart == #transient and: [aReason == #normal]]) ifTrue: [^self].
-    self noteRestart ifFalse: [^self die: #shutdown].
+    (c restart == #temporary or: [c restart == #transient and: [aReason == #normal]]) ifTrue: [
+      self note: c id reason: aReason action: #notRestarted.
+      ^NetWatch notify: #childDied source: self detail: {c id. aReason}].
+    self noteRestart ifFalse: [self note: c id reason: aReason action: #shutdown. ^self die: #shutdown].
+    self note: c id reason: aReason action: #restarted.
+    NetWatch notify: #childRestarted source: self detail: {c id. aReason}.
     strategy == #oneForOne ifTrue: [^self startChild: c].
     affected := strategy == #oneForAll
       ifTrue: [specs asArray]
@@ -690,7 +756,8 @@ Object subclass: Supervisor [
     deathReason := aReason.
     specs reverse do: [:c | self stopChild: c].
     bs := deadBlocks. deadBlocks := OrderedCollection new.
-    bs do: [:b | Vat local enqueue: [b value: aReason]]
+    bs do: [:b | Vat local enqueue: [b value: aReason]].
+    NetWatch notify: #supervisorDied source: self detail: aReason
   ]
   stop [ self die: #normal ]
   kill [ self die: 'détruit' ]
@@ -793,10 +860,23 @@ Object subclass: SimTransport [
 ]
 
 Object subclass: SimNetwork [
-  | links log |
-  SimNetwork class >> new [ ^self basicNew init ]
-  init [ links := Dictionary new. log := OrderedCollection new ]
+  | links log faults |
+  SimNetwork class >> new [ ^NetWatch register: self basicNew init ]
+  init [ links := Dictionary new. log := OrderedCollection new. faults := OrderedCollection new ]
   log [ ^log ]
+  "pannes injectées (outils réseau, #142), de la plus ancienne à la plus récente : {horloge en ms.
+   #partition, #heal, #delay ou #reset. nom. nom. retard ou nil} (au plus 64)"
+  faults [ ^faults asArray ]
+  fault: aSymbol between: a and: b detail: x [
+    | f |
+    f := {Delay millisecondClock. aSymbol. a name. b name. x}.
+    faults addLast: f.
+    faults size > 64 ifTrue: [faults removeFirst].
+    NetWatch notify: #fault source: self detail: f
+  ]
+  "les liaisons : {nom. nom} -> SimLink (outils réseau)"
+  links [ ^links copy ]
+  linkBetween: a and: b ifAbsent: aBlock [ ^links at: (self keyOf: a and: b) ifAbsent: aBlock ]
   keyOf: a and: b [ ^a name <= b name ifTrue: [{a name. b name}] ifFalse: [{b name. a name}] ]
   linkBetween: a and: b [ ^links at: (self keyOf: a and: b) ifAbsent: [links at: (self keyOf: a and: b) put: (SimLink log: log)] ]
   "connexion d'alpha à beta (le service de beta est offert à alpha et inversement) : le NodePeer d'alpha"
@@ -811,17 +891,18 @@ Object subclass: SimNetwork [
     failure isNil ifFalse: [^NodeError signal: failure].
     ^peer
   ]
-  delay: ms between: a and: b [ (self linkBetween: a and: b) delayMs: ms ]
-  partition: a from: b [ log add: {#partition. a name. b name}. (self linkBetween: a and: b) held: true ]
-  heal: a with: b [ log add: {#heal. a name. b name}. (self linkBetween: a and: b) held: false ]
+  delay: ms between: a and: b [ (self linkBetween: a and: b) delayMs: ms. self fault: #delay between: a and: b detail: ms ]
+  partition: a from: b [ log add: {#partition. a name. b name}. (self linkBetween: a and: b) held: true. self fault: #partition between: a and: b detail: nil ]
+  heal: a with: b [ log add: {#heal. a name. b name}. (self linkBetween: a and: b) held: false. self fault: #heal between: a and: b detail: nil ]
   "réinitialisation (RST) : les deux côtés voient la fin"
   reset: a with: b [
     log add: {#reset. a name. b name}.
+    self fault: #reset between: a and: b detail: nil.
     (a peers select: [:p | p remoteName = b name]) do: [:p | p channel transport reset]
   ]
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array BlockClosure Crypto Delay Dictionary Error Exception FarRef Framing NetError Object
+"requires: Array BlockClosure Crypto Delay Dictionary Error Exception FarRef Framing NetError NetWatch Object
   OrderedCollection Promise PromiseResolver RpcStreamTransport Semaphore ServerSocket SharedQueue
   Vat VatConnection VatError VmWorld Wire WorldError"

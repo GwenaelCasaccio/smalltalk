@@ -1059,7 +1059,7 @@ TypeDeclarations subclass: BureauComposantsTypes [
       'styles: Dictionary of: Theme -> self'
       'stylesOf: Theme -> any').
     env class: 'Tree' ivars: #('labelBlock' 'BlockClosure'
-      'expanded' 'IdentitySet'
+      'expanded' 'Set'
       'cache' 'IdentityDictionary'
       'leaves' 'IdentityDictionary'
       'rows' 'OrderedCollection'

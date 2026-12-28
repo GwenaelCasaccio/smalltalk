@@ -1,0 +1,39 @@
+'Superviseurs'
+superviseur oneForOne  en marche  2 enfant(s)
+  #w  permanent  vivant
+  #inner  permanent  vivant  · superviseur oneForAll  en marche  1 enfant(s)
+(1 3 )
+(2 4 )
+superviseur oneForOne  en marche  2 enfant(s)
+  #w  permanent  vivant
+  #inner  permanent  vivant  · superviseur oneForAll  en marche  1 enfant(s)
+    #x  permanent  vivant
+true
+#w  permanent  vivant
+true
+true
+true
+'Relancé : #w'
+'Terminé : #w'
+#w  permanent  mort  relancé 2 fois
+'Ajouté : #v'
+true
+superviseur oneForOne  en marche  3 enfant(s)
+  #w  permanent  mort  relancé 2 fois
+  #inner  permanent  vivant  · superviseur oneForAll  en marche  1 enfant(s)
+    #x  permanent  vivant
+  #v  permanent  vivant
+'Choisir un enfant'
+true
+true
+true
+true
+superviseur oneForOne  arrêté  3 enfant(s)
+▸ superviseur oneForAll  arrêté  1 enfant(s)
+▾ superviseur oneForOne  arrêté  3 enfant(s)
+    #w  permanent  mort  relancé 4 fois
+    #inner  permanent  mort
+    #v  permanent  mort
+
+0
+fin

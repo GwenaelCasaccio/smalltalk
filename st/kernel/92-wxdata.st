@@ -182,14 +182,58 @@ Widget subclass: DataTable [
 "arbre aux nœuds paresseux : racines, enfants (childrenBlock: [:n | collection]) demandés au
  dépliement, libellé (labelBlock:) ; → déplie (ou va au premier enfant), ← replie (ou va au
  parent), Espace bascule, Entrée → #selected, curseur déplacé → #highlighted ; molette, clic (▸ / ▾ bascule). Enfants et
- feuilles sont demandés une fois par nœud et gardés jusqu'à `reload`"
+ feuilles sont demandés une fois par nœud et gardés jusqu'à `reload`.
+ Données vivantes (outils réseau, #141) : keyBlock: [:n | clé] (nœuds recréés à chaque relecture :
+ dépliage et curseur suivent la clé, comparée par =, au lieu de l'identité), roots: (nouvelles
+ racines, état gardé), attrBlock: [:n | attribut ou nil] (couleur d'un nœud), selectNode:,
+ expandAll, expandToDepth:, expandedKeys"
 Widget subclass: Tree [
-  | roots childrenBlock labelBlock leafBlock expanded cache leaves rows cursor top |
+  | roots childrenBlock labelBlock leafBlock expanded cache leaves rows cursor top keyBlock attrBlock |
   Tree class >> roots: aCollection children: aBlock [ ^self new setRoots: aCollection children: aBlock ]
   setRoots: aCollection children: aBlock [
     roots := aCollection asArray. childrenBlock := aBlock. labelBlock := [:n | n displayString].
-    expanded := IdentitySet new. cursor := 1. top := 0. self forgetCaches.
+    expanded := Set new. cursor := 1. top := 0. self forgetCaches.
     self refresh
+  ]
+  "clé d'un nœud pour l'état (dépliage, curseur) ; par défaut le nœud lui-même (identité)"
+  keyBlock: aBlock [ keyBlock := aBlock. expanded := Set new. self refresh ]
+  keyOf: n [ ^keyBlock isNil ifTrue: [IdentityKey on: n] ifFalse: [keyBlock value: n] ]
+  "attribut d'affichage d'un nœud (Attr…, nil : normal) ; jamais à la place de la sélection"
+  attrBlock: aBlock [ attrBlock := aBlock. self invalidate ]
+  roots [ ^roots ]
+  "nouvelles racines (données relues) : enfants redemandés, dépliage et nœud courant gardés par clé"
+  roots: aCollection [
+    | k |
+    k := self selectedNode ifNotNil: [:n | self keyOf: n].
+    roots := aCollection asArray.
+    self forgetCaches.
+    self refresh.
+    k isNil ifFalse: [self selectKey: k]
+  ]
+  "clés des nœuds dépliés"
+  expandedKeys [ ^expanded asArray ]
+  "met le curseur sur le nœud (s'il est visible ; sans prévenir, comme une relecture)"
+  selectNode: n [ ^self selectKey: (self keyOf: n) ]
+  selectKey: k [
+    | i |
+    i := rows findFirstIndex: [:r | (self keyOf: (r at: 1)) = k].
+    i = 0 ifTrue: [^false].
+    cursor := i.
+    cursor - 1 < top ifTrue: [top := cursor - 1].
+    cursor - 1 >= (top + self visibleRows) ifTrue: [top := cursor - self visibleRows].
+    self invalidate.
+    ^true
+  ]
+  "déplie tout (enfants demandés jusqu'aux feuilles : pour des arbres finis)"
+  expandAll [ self expandToDepth: SmallInteger maxVal ]
+  expandToDepth: d [
+    roots do: [:r | self expand: r upTo: d].
+    self refresh
+  ]
+  expand: n upTo: d [
+    (d <= 0 or: [self isLeaf: n]) ifTrue: [^self].
+    expanded add: (self keyOf: n).
+    (self childrenOf: n) do: [:c | self expand: c upTo: d - 1]
   ]
   labelBlock: aBlock [ labelBlock := aBlock. self refresh ]
   "nœud sans enfants sans les demander (évite de les calculer pour l'affichage)"
@@ -200,7 +244,7 @@ Widget subclass: Tree [
     ^leaves at: n ifAbsent: [
       leaves at: n put: (leafBlock isNil ifTrue: [(self childrenOf: n) isEmpty] ifFalse: [(leafBlock value: n) == true])]
   ]
-  isExpanded: n [ ^expanded includes: n ]
+  isExpanded: n [ ^expanded includes: (self keyOf: n) ]
   "rangées visibles : #(nœud profondeur parent)"
   refresh [
     rows := OrderedCollection new.
@@ -210,14 +254,14 @@ Widget subclass: Tree [
   ]
   addRow: n depth: d parent: p [
     rows add: (Array with: n with: d with: p).
-    (expanded includes: n) ifTrue: [(self childrenOf: n) do: [:c | self addRow: c depth: d + 1 parent: n]]
+    (self isExpanded: n) ifTrue: [(self childrenOf: n) do: [:c | self addRow: c depth: d + 1 parent: n]]
   ]
   rows [ ^rows ]
   selectedNode [ ^rows isEmpty ifTrue: [nil] ifFalse: [(rows at: cursor) at: 1] ]
   "copie : le libellé du nœud choisi"
   clipboardText [ | n | n := self selectedNode. ^n isNil ifTrue: [nil] ifFalse: [(labelBlock value: n) displayString] ]
-  expand: n [ (self isLeaf: n) ifFalse: [expanded add: n. self refresh. self emit: #expanded with: n] ]
-  collapse: n [ expanded remove: n ifAbsent: [nil]. self refresh ]
+  expand: n [ (self isLeaf: n) ifFalse: [expanded add: (self keyOf: n). self refresh. self emit: #expanded with: n] ]
+  collapse: n [ expanded remove: (self keyOf: n) ifAbsent: [nil]. self refresh ]
   toggle: n [ (self isExpanded: n) ifTrue: [self collapse: n] ifFalse: [self expand: n] ]
   "oublie les enfants calculés (données changées)"
   reload [ self forgetCaches. self refresh ]
@@ -270,9 +314,19 @@ Widget subclass: Tree [
     1 to: (self visibleRows min: rows size - top) do: [:k | | r n mark a |
       r := rows at: top + k. n := r at: 1.
       mark := (self isLeaf: n) ifTrue: ['  '] ifFalse: [(self isExpanded: n) ifTrue: ['▾ '] ifFalse: ['▸ ']].
-      a := top + k = cursor ifTrue: [sel] ifFalse: [t normal].
-      c text: (String new: (r at: 2) * 2 withAll: $ ) , mark , (labelBlock value: n) displayString x: 0 y: k - 1 width: c width attr: a]
+      a := top + k = cursor ifTrue: [sel] ifFalse: [(attrBlock isNil ifTrue: [nil] ifFalse: [attrBlock value: n]) ifNil: [t normal]].
+      c text: (String new: (r at: 2) * 2 withAll: $ ) , mark , (labelBlock value: n) displayString x: 0 y: k - 1 width: c width attr: (c ui: a)]
   ]
+]
+
+"clé d'état d'un nœud comparée par identité (Tree sans keyBlock:)"
+Object subclass: IdentityKey [
+  | object |
+  IdentityKey class >> on: anObject [ ^self new setObject: anObject ]
+  setObject: anObject [ object := anObject ]
+  object [ ^object ]
+  = other [ ^other class == IdentityKey and: [other object == object] ]
+  hash [ ^object identityHash ]
 ]
 
 Collection extend [
@@ -762,5 +816,5 @@ Widget subclass: Calendar [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Attr Character Collection Date Dictionary IdentityDictionary IdentitySet Key Magnitude Object
-  OrderedCollection ProgressBar Rect RichText SequenceableCollection String Theme Utf8 View Widget WriteStream"
+"requires: Array Attr Character Collection Date Dictionary IdentityDictionary Key Magnitude Object
+  OrderedCollection ProgressBar Rect RichText SequenceableCollection Set SmallInteger String Theme Utf8 View Widget WriteStream"

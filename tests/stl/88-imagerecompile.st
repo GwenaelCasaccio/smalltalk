@@ -68,7 +68,11 @@ Eval [
   e recompileClass: 'ImgCalc' translator: nil.
   e compile: 'label ^''calc '' , self total printString' in: 'ImgCalc'.
   e writeTo: '/rec/b.stimage'.
+  "(l'éditeur et l'image qu'il tient rendus avant la vérification et le chargement : même raison)"
+  e := nil.
+  Smalltalk gcAtOnce.
   Transcript showCr: 'verified: ' , (ImageVerifier on: (ImageHeap read: '/rec/b.stimage')) verify size printString.
+  Smalltalk gcAtOnce.
   ImageLoader install: '/rec/b.stimage' thenEvaluate: '
     | r |
     Transcript showCr: ''label: '' , ImgCalc fresh label.

@@ -204,6 +204,8 @@ AgendaTool extend [
   "--- partage par une session répliquée (étape 9, 99-calendarshared.st)"
   shares [ ^shares ifNil: [shares := OrderedCollection new] ]
   shareOf: aCalendar [ ^self shares detect: [:l | l calendar == aCalendar] ifNone: [nil] ]
+  "la session répliquée du premier calendrier partagé (moniteur de session), ou nil"
+  sharedSession [ ^(shares isNil or: [shares isEmpty]) ifTrue: [nil] ifFalse: [shares first link ifNotNil: [:l | l session]] ]
   "aCalendar suit la salle aRoom du réflecteur anAddress (le texte de la salle l'emporte s'il y en a un)"
   share: aCalendar room: aRoom at: anAddress [
     | l |

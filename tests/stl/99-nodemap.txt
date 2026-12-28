@@ -1,0 +1,43 @@
+#pong
+'Carte des nœuds'
+('nm-alpha — nm-beta  vivant  (simulé)' 'nm-beta — nm-gamma  vivant  (simulé)' )
+true
+true
+
+               [nm-alpha]
+                      ╲╲╲
+                         ╲╲╲
+                            ╲╲╲
+                     ───────[nm-beta]
+   [nm-gamma]────────
+
+
+'Lien coupé'
+true
+true
+#timeout
+true
+true
+'perdu (timeout)'
+'Lien rétabli'
+true
+true
+true
+'Retard invalide : abc'
+true
+true
+true
+true
+nm-beta — nm-gamma  vivant  (simulé)
+Lien coupé
+
+               [nm-alpha]
+                      ···
+                         ···
+                            ···
+                     ┄┄┄┄┄┄┄[nm-beta]
+   [nm-gamma]┄┄┄┄┄┄┄┄
+
+
+0
+fin

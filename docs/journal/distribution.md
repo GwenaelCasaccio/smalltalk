@@ -100,3 +100,99 @@ Différence voulue avec Erlang : pas de pid global ni d'accès total au nœud d'
 - Guide **`docs/distribution.md`** ; `AGENTS.md` : la ligne du thème et la règle des nœuds (service offert seulement, promesses dans un service, modèle des conteneurs avant toute donnée) ; `docs/web.md` : le rendez-vous.
 
 **Le plan des nœuds est terminé** (étapes 0 à 9). Suite prévue : les VM répliquées à la Croquet (déterminisme mesuré, mathématiques identiques bit à bit, conteneur répliqué, réflecteur qui ordonne les entrées d'une salle), qui reprendront le transport, les salles du relais, l'envoi d'instantanés et la détection des pannes.
+
+## Outils réseau (épique #149)
+
+### Étape 0 (#140) : notifications, compteurs, inventaire (2026-12-28)
+- **Inventaire de l'existant.** Avant cette étape, les outils pouvaient déjà lire :
+  - `Node` (`peers`, `servers`, `registry`, battements) et `NodePeer` (`isAlive`, `downReason`, `channel lastHeard`) ;
+  - `Supervisor` (`state`, `restartCount`, `children`, `childAt:`) ;
+  - `ReplicatedSession` (`digests`, `divergences`, `lastError`, `state`) ;
+  - `Reflector` (`rooms`, `roomNamed:`, `refusedCount`) ;
+  - `SimNetwork` (`log`).
+- **Notifications.** `NetWatch` (`st/kernel/89-netwatch.st`) garde un tableau de `WeakRef` vers les abonnés, remplacé en entier à chaque changement et lu sans verrou. `notify:source:detail:` rend la main tout de suite quand il n'y a aucun abonné. Les erreurs d'un abonné sont avalées.
+  - Événements : `#peerUp` et `#peerDown` (`NodePeer>>start` et `down:`), `#childRestarted`, `#childDied` et `#supervisorDied` (`Supervisor`), `#divergence` (`ReplicatedSession>>compare:at:from:`).
+- **Compteurs.**
+  - `VatTransportChannel` compte les messages et les octets dans chaque sens, lus par `NodePeer>>stats`, avec les questions CapTP en attente (`pendingQuestions`).
+  - `Supervisor>>history` garde les 32 derniers événements datés avec leur cause : relancé, non relancé, arrêté, lancé, intensité dépassée.
+  - `ReflectorRoom` compte ses entrées, leurs octets et ses envois directs, jamais leur contenu.
+  - `ReplicatedSession>>replicaAgeMs` donne l'âge de la réplique.
+- **Pilotage des superviseurs.** `restartChild:` relance un enfant à la main, hors de l'intensité. `terminateChild:` l'arrête sans relance. `addChild:start:restart:` ajoute un enfant et le lance si le superviseur tourne. `childSpecs`, `strategy`, `maxRestarts` et `periodMs` exposent la configuration.
+- **Réseau simulé.** `SimNetwork>>links` donne les liaisons et leur état.
+- **Coût.** Les bancs ne passent pas par le réseau. Sur les chemins des nœuds, il ne s'ajoute que deux additions par message et un test sur `nil` par changement.
+- **Test.** `tests/stl/89-netwatch.st` couvre :
+  - l'abonnement, oublié une fois l'abonné collecté ;
+  - `#peerUp` et `#peerDown` sur le réseau simulé, et les compteurs d'un envoi lointain ;
+  - l'historique et les actions d'un superviseur jusqu'au dépassement d'intensité ;
+  - les compteurs d'une salle du réflecteur.
+
+### Étape 1 (#141) : arbres de supervision (2026-12-28)
+- **Application « Superviseurs ».** `st/kernel/99-supervisortool.st` définit `SupervisorTool` et `SupervisorItem` (catégorie Distribution, une seule instance).
+  - Racines : les superviseurs du tas qui ne sont l'enfant d'aucun autre. Un enfant superviseur porte les siens.
+  - Volet de détail : stratégie, intensité, état, cause de la fin, relances comptées et 32 derniers événements datés.
+  - Actions `r t n s i l ?`. Un nouvel enfant s'évalue par `ToolEval evaluate:for:live:` : une erreur devient un message, pas le débogueur, et l'outil ne nomme pas `Compiler`, qui est un service compté par le cliquet `#serviceMethods`.
+  - Abonnement à `NetWatch` : `#childRestarted`, `#childDied` et `#supervisorDied` font relire l'arbre par `post:`, dans le processus de l'application. Il est retiré à la fermeture de la fenêtre.
+  - Les superviseurs d'un pair ne sont pas montrés. Ils ne se lisent que par des envois lointains, ce qui relève de l'outil des pairs (#144).
+- **`Tree` pour des données vivantes** (demande de l'utilisateur : « un composant arbre générique »). Le `Tree` des composants avancés existait déjà, mais perdait son état dès que les nœuds étaient recréés. Je l'ai étendu plutôt que d'en écrire un second :
+  - `keyBlock:` : dépliage et nœud courant suivent une clé comparée par `=`. Sans `keyBlock:`, une `IdentityKey` garde le comportement d'avant, par identité.
+  - `roots:` : nouvelles racines, avec l'état gardé et sans émettre `#highlighted`.
+  - `attrBlock:` : attribut d'un nœud ; la sélection reste prioritaire.
+  - `selectNode:` / `selectKey:`, `expandAll`, `expandToDepth:`, `expandedKeys`.
+  - Police de l'interface à l'écran natif (`c ui:`).
+- **`SupervisorChild>>starts`.** La génération ne sert pas à compter les lancements : elle avance aussi à chaque arrêt, pour ignorer les morts périmées. Un compteur à part sert donc à « relancé n fois ».
+- **`NetWatch`.** Les abonnés et leur verrou sont rangés dans un seul objet, `NetWatchHub`, partagé et jamais réaffecté. Le cliquet `#stateClassVariables` passe de 21 à 22 au lieu de relever deux plafonds.
+- **Tests.**
+  - `tests/stl/92-treelive.st` : nœuds recréés à chaque relecture, état suivi par clé, nœud courant disparu, attributs, dépliage en profondeur, identité sans clé.
+  - `tests/stl/99-supervisortool.st` : arbre imbriqué ; un enfant tué apparaît relancé par la notification ; touches `r` et `t` ; enfant ajouté, et source invalide refusée par un message ; intensité dépassée ; rendu de l'arbre en cellules ; désabonnement à la fermeture.
+
+### Étape 4 (#142) : carte des nœuds et pannes à la main (2026-12-28)
+- **Application « Carte des nœuds ».** `st/kernel/99-nodemap.st` définit `NodeMapTool`, `NodeMapView` et `NodeMapLink`.
+  - Carte en cellules : nœuds sur une ellipse, trait tracé pas à pas avec le caractère de sa pente.
+  - Un lien rassemble les pairs vus des deux côtés (gardés après leur perte) et la liaison du réseau simulé.
+  - Les actions `c r d f n` appellent `SimNetwork` quand les deux nœuds sont dans la VM.
+  - Journal : pannes (`#fault`), pairs vus et perdus, enfants relancés, superviseurs arrêtés, tous reçus par `NetWatch` et notés dans le processus de l'application.
+  - Les traits sous l'IHM native (décorations) ne sont pas faits : la carte reste en cellules, comme au terminal.
+- **`SimNetwork>>faults`.** Journal daté et borné des pannes injectées, notifié. Le `log` existant garde sa forme : `89-node-sim` compare deux scénarios par lui.
+- **Inventaire sans parcours du tas.** Le premier essai relisait `Node allInstances` à chaque relecture de l'outil, chaque seconde et en priorité d'application. Dans le test, le lien `beta — gamma`, jamais coupé, se perdait sur un délai : les battements (100 ms, perte à 500 ms) n'avaient plus le temps de passer.
+  - `NetWatch register:` est maintenant appelé à la création (`Node named:`, `Supervisor strategy:…`, `SimNetwork new`, `Reflector new`, `ReplicatedSession>>setClient:`). Il tient l'objet par une `WeakRef`, dont la cellule est rendue quand l'objet est mort.
+  - L'inventaire suit donc l'ordre de création : deux tests désignent maintenant leurs objets par identité.
+- **Test.** `tests/stl/99-nodemap.st`, avec trois nœuds sur un réseau simulé :
+  - liens et carte en cellules ;
+  - `c`, puis le pair perdu après `timeoutMs` (`#timeout`), vu par l'outil et noté au journal ;
+  - `r` puis `n` : de nouveau vivant ;
+  - `d` refuse un retard invalide puis pose 40 ms ;
+  - `f` : perdu (`closed`) ;
+  - second lien coupé sur la carte (`┄`, le premier `·`) ;
+  - désabonnement à la fermeture.
+
+### Étape 5 (#143) : traceur CapTP (2026-12-28)
+- **Sonde.** `VatConnection` a une variable de classe `Tracer`, partagée et lue sans envoi de message (cliquet `#writtenClassVariables` de 209 à 210). Les points de sonde :
+  - `ask:resolver:`, après l'envoi réussi : `#send`, ou `#pipe` quand la cible est une réponse `{#q. n}` ;
+  - `handleDeliver:` : `#recv`. Le traitement du message (`typedPerform:`) se fait sous la cause, dans l'environnement du processus du vat ;
+  - `answer:with:` : `#answer` ;
+  - `handleResolve:` : `#resolve`.
+- **Coût.** Coupée, la sonde coûte un test de `nil` par message ; le seul ajout du chemin chaud est un local `cause` nul. Aucun banc ne passe par CapTP : le job bench de la CI vérifie le reste.
+- **`CapTracer`** (`st/kernel/89-captrace.st`).
+  - Anneau borné ; entrées `{n. ms. genre. connexion. q. sélecteur. résumé. cause}`.
+  - Causes : celle d'un envoi est l'entrée reçue en cours dans le processus (`Process active environment`, pour ne pas nommer `Processor`, un service compté) ; celle d'une réponse est la question correspondante, retrouvée par `(connexion, q)` dans une table bornée.
+  - Arguments résumés depuis leur forme déjà codée pour le lien (`String(10)`, `<ref>`…), donc sans aucun message à un objet lointain. Les valeurs ne sont montrées que sur demande.
+  - `#up` et `#down` viennent de `NetWatch`. Le nom du pair d'une connexion est retrouvé parmi les pairs des nœuds.
+  - Filtres et chaîne de causalité : un message et, de proche en proche, ce dont il est la cause.
+- **Application** (`st/kernel/99-captracetool.st`) : diagramme texte, actions `s e p m q c t v r l ?`, relu chaque seconde si de nouvelles entrées sont arrivées (`postQuiet:`). La sonde est retirée à la suspension et à la fermeture.
+- **Test.** `tests/stl/99-captrace.st` couvre :
+  - un envoi et sa réponse ;
+  - un relais `alpha → beta → gamma`, où l'envoi `ping` de beta a pour cause le `forward` reçu, et la chaîne `recv, send, resolve, answer` ;
+  - les filtres par sélecteur et par pair, puis l'envoi à une promesse (`#pipe`) ;
+  - l'argument montré `String(10)`, puis sa valeur sur demande ;
+  - la suspension, sans plus rien noter ; l'anneau de 8 entrées après 20 ajouts ;
+  - la sonde retirée à la fermeture.
+
+### Étape 6 (#144) : inspecteur des références lointaines, Workspace sur un pair (2026-12-28)
+- **Champs d'inspection.** Ceux de `FarRef` disent le pair (`VatConnection>>peerName`, retrouvé parmi les pairs des nœuds de `NetWatch`), l'état vivant ou perdu, et les questions en attente sur le lien. Ceux de `Promise` disent le pair et le nombre d'attentes (`PromiseState>>waitingCount` : rappels et processus). L'inspecteur les lit sur le cœur, sans envoi lointain.
+- **`PeerWorkspace`.** Une ligne est compilée en bloc `[:service | …]` par `ToolEval`, et appliquée à `peer root`. Une promesse est suivie par `then:catch:`, et le résultat passe par `post:`. Avec un pair perdu, rien n'est envoyé. Le Workspace s'ouvre depuis l'outil Nœuds (touche `w`).
+- **Superviseurs d'un pair.** Pas d'outil à distance : un pair n'a que le service qu'on lui offre. Un service qui veut les montrer offre ses `Supervisor` dans son protocole, et l'outil Superviseurs (#141) les lit localement.
+- **Test.** `tests/stl/99-peerworkspace.st` couvre :
+  - une valeur lointaine et du code local ;
+  - une promesse rompue chez le pair, et une erreur de syntaxe gardée ici ;
+  - l'inspecteur d'une `FarRef` (pair, vivant, aucun envoi : compteur du service inchangé), et celui d'une promesse en attente (pair, question, une attente) puis tenue ;
+  - un pair perdu.

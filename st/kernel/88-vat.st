@@ -614,6 +614,8 @@ Object subclass: PromiseState [
     self primAtomicMask: m.
     pending ifFalse: [v enqueue: [aBlock value: self]]
   ]
+  "rappels et processus qui attendent la résolution (outils réseau, #144)"
+  waitingCount [ ^(waiting == nil ifTrue: [0] ifFalse: [waiting size]) + (waiters == nil ifTrue: [0] ifFalse: [waiters size]) ]
   "réponse d'une question lointaine (89-vatlink.st) : {connexion. numéro} tant qu'elle attend"
   remote [ ^remote ]
   remote: anArray [ remote := anArray ]
@@ -704,7 +706,9 @@ ProxyCore subclass: Promise [
   inspectorFields [
     ^{Association key: 'état' value: promiseState state.
       Association key: (promiseState state == #broken ifTrue: ['raison'] ifFalse: ['valeur']) value: promiseState value.
-      Association key: 'question lointaine' value: (promiseState remote isNil ifTrue: [nil] ifFalse: [promiseState remote at: 2])}
+      Association key: 'question lointaine' value: (promiseState remote isNil ifTrue: [nil] ifFalse: [promiseState remote at: 2]).
+      Association key: 'pair' value: (promiseState remote isNil ifTrue: [nil] ifFalse: [(promiseState remote at: 1) peerName]).
+      Association key: 'en attente dessus' value: promiseState waitingCount}
   ]
   isPending [ ^promiseState isPending ]
   isResolved [ ^promiseState isPending not ]

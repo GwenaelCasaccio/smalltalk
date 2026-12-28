@@ -68,10 +68,10 @@
       '89-dbstone' '89-dbstoneha' '89-dbstonesec' '89-dbtools' '89-dbtree' '89-dbweb'))
   #('Répliques' 'VM répliquées à la Croquet'
     #('Conteneurs' 'Données')
-    #('89-reflector' '89-replica' '89-replicasession'))
+    #('89-reflector' '89-replica' '89-replicarecord' '89-replicasession'))
   #('Distribution' 'nœuds à la Erlang'
     #('Noyau')
-    #('89-vatnode'))
+    #('89-captrace' '89-netwatch' '89-vatnode'))
   #('Texte' 'tampons de texte et tables de morceaux'
     #('Noyau')
     #('91-textbuffer' '96-piecetable'))
@@ -80,7 +80,7 @@
     #('93-modeldiff' '93-modelpush' '93-modeltext' '94-classversions'))
   #('Répliques-outils' 'outils du bureau : VM répliquées à la Croquet'
     #('Bureau')
-    #('93-sharedscreen' '93-sharedworkspace' '99-sharedsession'))
+    #('93-sharedscreen' '93-sharedworkspace' '99-reflectortool' '99-sessionmonitor' '99-sharedsession' '99-timetravel'))
   #('Types-outils' 'outils du bureau : typage structurel graduel'
     #('Code-outils' 'Outils' 'Système' 'Types')
     #('94-typestools' '94-typestoolstats'))
@@ -131,7 +131,7 @@
     #('99-lispbrowser' '99-optimizertool' '99-xsystemztools'))
   #('Distribution-outils' 'outils du bureau : nœuds à la Erlang'
     #('Bureau')
-    #('99-nodetool'))
+    #('99-captracetool' '99-nodemap' '99-nodetool' '99-peerworkspace' '99-supervisortool'))
   #('Vats-outils' 'outils du bureau : vats et vats légers, domaines'
     #('Bureau' 'Code')
     #('99-vattool'))

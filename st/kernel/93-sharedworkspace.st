@@ -156,8 +156,48 @@ Object subclass: SharedModelView [
   ]
 ]
 
+"texte d'une vue partagée : en plus, les curseurs et sélections des autres participants (présence,
+ #148) : {ligne. colonne. sélection ou nil. couleur 1-6} ; au terminal, des cellules colorées ; à
+ l'écran natif, en plus un filet de la couleur (calque #peercaret)"
+TextView subclass: SharedTextView [
+  peerMarks [ ^(self propertyAt: #peerMarks) ifNil: [#()] ]
+  peerMarks: anArray [ self propertyAt: #peerMarks put: anArray. self invalidate ]
+  drawTextOn: c [
+    super drawTextOn: c.
+    (self propertyAt: #peerMarks) isNil ifFalse: [self drawPeerMarksOn: c]
+  ]
+  drawPeerMarksOn: c [
+    self peerMarks do: [:m | | r k line x ch |
+      (m at: 3) isNil ifFalse: [self drawPeerSelection: (m at: 3) on: c attr: (Attr fg: 0 bg: (m at: 4))].
+      r := m at: 1.
+      (r between: top and: (top + c height - 1 min: self lineCount - 1)) ifTrue: [
+        line := self lineAt: r.
+        k := (m at: 2) min: line size.
+        x := (Utf8 widthOf: line upTo: k) - left.
+        ch := k < line size ifTrue: [line copyFrom: k + 1 to: (self rightOf: k in: line)] ifFalse: [' '].
+        (x between: 0 and: c width - 1) ifTrue: [
+          c text: ch x: x y: r - top attr: (Attr fg: 0 bg: (m at: 4)).
+          c isDecorating ifTrue: [
+            c decorate: #peercaret rect: (Rect x: x y: r - top width: 1 height: 1) data: {SessionPresence colors at: (m at: 4)}]]]]
+  ]
+  "sélection {ligne. colonne. ligne. colonne} (octets) dans la couleur donnée"
+  drawPeerSelection: sel on: c attr: anAttr [
+    | r line s1 s2 a b |
+    0 to: c height - 1 do: [:y |
+      r := top + y.
+      (r < self lineCount and: [r >= (sel at: 1) and: [r <= (sel at: 3)]]) ifTrue: [
+        line := self lineAt: r.
+        s1 := r = (sel at: 1) ifTrue: [Utf8 widthOf: line upTo: ((sel at: 2) min: line size)] ifFalse: [0].
+        s2 := r = (sel at: 3) ifTrue: [Utf8 widthOf: line upTo: ((sel at: 4) min: line size)] ifFalse: [(Utf8 columnsOf: line) + 1].
+        a := s1 - left max: 0. b := (s2 - left) min: c width.
+        b > a ifTrue: [
+          c text: (line copyFrom: ((Utf8 byteIndexOf: line column: left + a) min: line size) + 1 to: ((Utf8 byteIndexOf: line column: left + b) min: line size))
+            x: a y: y width: b - a attr: anAttr]]]
+  ]
+]
+
 Application subclass: SharedWorkspace [
-  | link room window editor output confirmed known pending synced |
+  | link room window editor output confirmed known pending synced presenceTimer |
   SharedWorkspace class >> appName [ ^'Workspace partagé' ]
   SharedWorkspace class >> appDescription [ ^'un Workspace à plusieurs : même texte, mêmes évaluations, mêmes variables' ]
   SharedWorkspace class >> appCategory [ ^'Développement' ]
@@ -181,7 +221,7 @@ Application subclass: SharedWorkspace [
     room := SharedModelView labelOf: aRoom.
     pending := OrderedCollection new.
     synced := ''.
-    editor := TextView new.
+    editor := SharedTextView new.
     editor highlight: true.
     editor readOnly: true.
     editor onChange: [:v | self localChange].
@@ -196,6 +236,8 @@ Application subclass: SharedWorkspace [
     ^self
   ]
   link [ ^link ]
+  "la session répliquée (moniteur de session), nil avant l'arrivée"
+  sharedSession [ ^link isNil ifTrue: [nil] ifFalse: [link session] ]
   window [ ^window ]
   editor [ ^editor ]
   output [ ^output ]
@@ -236,7 +278,7 @@ Application subclass: SharedWorkspace [
     (e isKindOf: Array) ifFalse: [^self].
     e = #(#failed) ifTrue: [^window title: 'Workspace partagé : ' , room , ' (échec)'].
     "arrivé : l'état est demandé par le flot (il arrive au même point que les modifications)"
-    e = #(#joined) ifTrue: [^link do: #refresh with: #()].
+    e = #(#joined) ifTrue: [self startPresence. ^link do: #refresh with: #()].
     (e first = #state and: [e size = 5]) ifTrue: [^self state: e].
     known isNil ifTrue: [^self].
     (e first = #edit and: [e size = 6]) ifTrue: [^self edited: e].
@@ -251,8 +293,56 @@ Application subclass: SharedWorkspace [
     (e at: 4) do: [:o | self show: {#output} , o].
     self display: confirmed caret: 0.
     editor readOnly: false.
-    window title: 'Workspace partagé : ' , room
+    self showPresence
   ]
+  "--- présence (#148) : curseur et sélection publiés à part (jamais dans le modèle), ceux des autres
+   montrés en couleur ; les présents dans le titre"
+  startPresence [
+    | s |
+    s := self sharedSession.
+    s isNil ifTrue: [^self].
+    s onPresence: [:p | self postQuiet: [self showPresence]].
+    presenceTimer isNil ifTrue: [presenceTimer := desktop every: 300 do: [self postQuiet: [self publishPresence. self refreshTitle]]].
+    window onClose: [:w | presenceTimer isNil ifFalse: [presenceTimer cancel]. self leave]
+  ]
+  "la présence de ce participant (envoyée seulement si elle a changé)"
+  publishPresence [
+    | s r |
+    s := self sharedSession.
+    (s isNil or: [known isNil]) ifTrue: [^self].
+    r := editor hasSelection ifTrue: [editor selectionRange] ifFalse: [nil].
+    s publishPresence: (SessionPresence app: 'workspace' row: editor row col: editor col selection: r path: nil)
+  ]
+  "les présents : ce participant d'abord"
+  presentText [
+    | s w |
+    s := self sharedSession.
+    s isNil ifTrue: [^''].
+    w := WriteStream on: String new.
+    w nextPutAll: 'présents : '; print: link me; nextPutAll: ' (moi)'.
+    (s participants reject: [:p | p = link me]) do: [:p |
+      w nextPutAll: ', '; print: p; nextPutAll: ' '; nextPutAll: (SessionPresence colorOf: p)].
+    ^w contents
+  ]
+  showPresence [
+    | s marks |
+    s := self sharedSession.
+    s isNil ifTrue: [^self].
+    marks := OrderedCollection new.
+    s presence keysAndValuesDo: [:p :v |
+      v app = 'workspace' ifTrue: [marks add: {v row. v col. v selection. SessionPresence colorIndexOf: p}]].
+    editor peerMarks: marks asArray.
+    self refreshTitle.
+    desktop invalidate
+  ]
+  "titre avec les présents (arrivées et départs : relu avec la présence)"
+  refreshTitle [
+    | t |
+    known isNil ifTrue: [^self].
+    t := 'Workspace partagé : ' , room , ' — ' , self presentText.
+    window title = t ifFalse: [window title: t. desktop invalidate]
+  ]
+  presenceTimer [ ^presenceTimer ]
   edited: e [
     | caret mine |
     (e at: 2) <= known ifTrue: [^self].
@@ -308,5 +398,5 @@ Application subclass: SharedWorkspace [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Application Array Error Integer Object OrderedCollection Processor Replica ReplicatedSession SplitView
-  String TextView ToolEval"
+"requires: Application Array Attr Error Integer Object OrderedCollection Processor Rect Replica ReplicatedSession SplitView
+  SessionPresence String TextView ToolEval Utf8 WriteStream"

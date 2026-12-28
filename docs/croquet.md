@@ -110,3 +110,84 @@ Dans la page, le réflecteur est celui du relais (`node wasm/relay.mjs`, adresse
 et les répliques vont dans la file déterministe de la page. Un `st` natif peut rejoindre le même
 réflecteur que les pages (celui du relais), et retrouver les pages dans la même salle. Voir
 `docs/web.md`.
+
+## Observer une session
+
+L'application « Moniteur de session » (catégorie Conteneurs, `st/kernel/99-sessionmonitor.st`) s'ouvre depuis le lanceur, ou depuis le menu Session de la fenêtre d'une application partagée.
+
+À gauche, les sessions de la VM. À droite, pour la session choisie :
+- la salle (chiffrée ou en clair), l'état et les participants ;
+- l'heure du réflecteur et le numéro du flot ;
+- le débit en événements par seconde ;
+- l'âge de la réplique et la période des empreintes ;
+- les divergences et les reprises ;
+- les **empreintes côte à côte** : la nôtre et celles des autres participants, par numéro du flot. `≠` marque une empreinte différente de la nôtre.
+
+Touches :
+- `c` comparer maintenant ;
+- `p` prendre un instantané de la réplique (`savedData`, gardé par l'outil) ;
+- `e` enregistrer le flot (ou arrêter) ;
+- `v` voyage dans le temps ;
+- `q` quitter la session ;
+- `l` relire ;
+- `?` aide.
+
+L'outil se relit chaque seconde et à chaque divergence.
+
+« Comparer maintenant » est une entrée du flot (`ReplicatedSession>>checkNow`, Wire de `#(#check)`). Chaque participant prend l'empreinte de sa réplique juste après, donc au même point du flot, même avec `digestEvery: 0`. La comparaison suit la règle habituelle : la référence est le plus ancien présent.
+
+Pour un script, la session donne :
+- `room`, `participants`, `eventCount`, `reflectorTime`, `digestEvery` ;
+- `peerDigests` (les 8 dernières empreintes de chaque autre participant) ;
+- `resyncs`, `replicaAgeMs`.
+
+Une application partagée nouvelle dit sa session par `sharedSession` : l'action du moniteur s'ajoute alors à son menu.
+
+## Voyage dans le temps
+
+Une réplique est déterministe à partir de son flot. L'enregistrer suffit donc pour la rejouer jusqu'à n'importe quel événement : l'instantané de départ, puis pour chaque événement son numéro, son heure et les octets Wire de son entrée (ou un top).
+
+```smalltalk
+rec := session startRecording: 10000.      "instantané au repos, puis chaque événement appliqué"
+session stopRecording.                    "aussi arrêté quand la réplique est reprise"
+r := SessionReplay on: rec.
+r stepTo: 42.  r step.  r toTime: us.     "0 : l'instantané ; en arrière : repris de l'instantané"
+r modelText.  r digest.  r evaluate: '…'.  r close.
+SessionReplay firstDivergenceOf: recA and: recB    "premier événement fautif, ou nil"
+rec withInput: (Wire encode: {#in. autre}) at: 7   "copie : et si ce participant avait reçu autre chose ?"
+```
+
+Quelques règles :
+- **Rejeu à part.** La réplique rejouée est une `ReplicaWorld` scellée comme les autres. Elle ne parle qu'à l'outil, jamais à la session.
+- **Empreinte et évaluation.** Ce sont des entrées pour la réplique : sa mémoire change, et le pas suivant repart de l'instantané.
+- **Dichotomie.** Elle compare les empreintes de deux rejeux depuis l'instantané, sur le plus long début où les deux enregistrements ont les mêmes numéros du flot. Pour que deux participants soient comparables, ils doivent commencer à enregistrer au même numéro.
+- **Enregistrement venu d'un pair.** `SessionRecording fromBytes:` vérifie chaque champ et lève `SessionRecordingError`. Les entrées sont relues par Wire au rejeu.
+- **Taille.** Un enregistrement garde l'instantané entier (plusieurs Mo) : `withInput:at:` le partage au lieu de le copier.
+
+L'application « Voyage dans le temps » (`st/kernel/99-timetravel.st`, touche `v` du moniteur) montre la liste des événements, une entrée n'étant montrée que par sa taille.
+
+Touches :
+- `Entrée` rejoue jusqu'à l'événement choisi et montre le modèle ;
+- `d` empreinte ;
+- `h` aller à une heure ;
+- `c` comparer à l'enregistrement d'un autre participant : premier événement fautif, et les deux modèles avant et après ;
+- `i` inspecter le rejeu ;
+- `l` relire ;
+- `?` aide.
+
+## Tableau de bord du réflecteur
+
+L'application « Réflecteur » (`st/kernel/99-reflectortool.st`) montre les réflecteurs de la VM sous forme d'arbre : réflecteur → salles → clients.
+- **Ce qu'elle affiche.**
+  - Pour une salle : ses clients, ses entrées et octets (le total, et le débit par seconde entre deux lectures, relues chaque seconde), ses envois directs (les instantanés envoyés aux arrivants), le numéro et l'heure du flot.
+  - Pour un client : son heure d'arrivée, et les entrées qu'il a soumises avec leurs octets.
+- **Ce qu'elle ne montre pas.** Jamais le contenu d'un message. Le réflecteur ne garde ni instantané ni état : la persistance d'une session est chez ses participants.
+- **Les touches.** `f` ferme une salle (tous ses clients sont déconnectés), `d` déconnecte un client.
+- **Le relais de la page.** Le réflecteur de `wasm/relay.mjs` n'y figure pas : il a son journal (`--verbose`).
+
+## Présence
+
+Chacun sait qui est là et ce qu'il fait.
+- **Ce qu'on voit.** Le titre du Workspace partagé et du plan partagé liste les présents, avec la couleur de chacun (`SessionPresence colorOf:`, d'après son numéro : la même chez tous). Le curseur et la sélection des autres sont montrés dans le Workspace, l'élément qu'ils ont choisi dans le plan : au terminal, des cellules colorées ou une pastille ; sous l'IHM native, en plus un filet de la couleur (calque `#peercaret`).
+- **Comment elle circule.** La présence est un état de vue (`SessionPresence` : application, curseur, sélection, chemin d'un élément). Elle est publiée par `ReplicatedSession>>publishPresence:`, seulement quand elle a changé (vérifié toutes les 300 ms), et envoyée directement à chaque participant, chiffrée comme le reste quand la salle a un secret. Elle n'entre jamais dans le flot : ni la réplique ni ses empreintes ne la voient, elle ne peut pas faire diverger. Un arrivant reçoit celle des présents, et celle d'un partant est oubliée.
+- **Ce qu'un pair envoie.** Sa présence est vérifiée (`SessionPresence fromWire:` : forme, textes de 32 octets, indices bornés, 1 Ko au plus) ; une présence mal formée est ignorée. `presence` rend celle des autres, `onPresence:` prévient d'un changement.

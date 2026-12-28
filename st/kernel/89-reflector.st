@@ -106,26 +106,46 @@ Object subclass: ReflectorFrame [
 
 "un participant d'une salle, vu du réflecteur"
 Object subclass: ReflectorMember [
-  | id transport |
+  | id transport joined messages bytes |
   ReflectorMember class >> id: n transport: t [ ^self new setId: n transport: t ]
-  setId: n transport: t [ id := n. transport := t ]
+  setId: n transport: t [ id := n. transport := t. joined := 0. messages := 0. bytes := 0 ]
   id [ ^id ]
   transport [ ^transport ]
+  "pour le tableau de bord (outils réseau, #146) : heure d'arrivée (µs), entrées soumises et leurs
+   octets (jamais leur contenu)"
+  joinedAt [ ^joined ]
+  joinedAt: us [ joined := us ]
+  messageCount [ ^messages ]
+  byteCount [ ^bytes ]
+  noteSubmit: n [ messages := messages + 1. bytes := bytes + n ]
+  "déconnecte le participant : son transport fermé, le réflecteur le voit partir"
+  disconnect [ transport close ]
   "faux si la trame n'a pas pu partir"
   send: aString [ ^[transport send: aString. true] on: Error do: [:e | false] ]
 ]
 
 Object subclass: ReflectorRoom [
-  | name reflector members seq last lastSent nextId lock |
+  | name reflector members seq last lastSent nextId lock messages bytes directs created |
   ReflectorRoom class >> named: aString reflector: aReflector [ ^self new setName: aString reflector: aReflector ]
   setName: aString reflector: aReflector [
     name := aString. reflector := aReflector. members := OrderedCollection new.
-    seq := 0. last := 0. lastSent := 0. nextId := 0. lock := Semaphore forMutualExclusion
+    seq := 0. last := 0. lastSent := 0. nextId := 0. lock := Semaphore forMutualExclusion.
+    messages := 0. bytes := 0. directs := 0. created := reflector now
   ]
+  "heure de création (µs)"
+  createdAt [ ^created ]
+  "ferme la salle : tous ses participants déconnectés (elle disparaît au départ du dernier)"
+  closeAll [ self members do: [:m | m disconnect] ]
   name [ ^name ]
   members [ ^lock critical: [members asArray] ]
   isEmpty [ ^lock critical: [members isEmpty] ]
   seq [ ^seq ]
+  "compteurs (outils réseau, #140) : entrées reçues et leurs octets, envois directs (jamais leur
+   contenu, chiffré quand la salle a un secret) ; heure du dernier événement (µs)"
+  messageCount [ ^messages ]
+  byteCount [ ^bytes ]
+  directCount [ ^directs ]
+  lastTime [ ^last ]
   "heure de l'événement suivant (jamais en arrière)"
   stamp [ last := reflector now max: last. lastSent := last. ^last ]
   "à tous, dans l'ordre ; ceux qui ne reçoivent plus partent ensuite"
@@ -149,6 +169,7 @@ Object subclass: ReflectorRoom [
           nextId := nextId + 1.
           m := ReflectorMember id: nextId transport: aTransport.
           t := self stamp.
+          m joinedAt: t.
           (m send: (ReflectorFrame welcome: t seq: seq + 1 id: m id members: ((members collect: [:x | x id]) add: m id; yourself) asArray))
             ifTrue: [
               members add: m.
@@ -160,6 +181,8 @@ Object subclass: ReflectorRoom [
     lock critical: [
       (members includes: aMember) ifTrue: [
         seq := seq + 1.
+        messages := messages + 1. bytes := bytes + aString size.
+        aMember noteSubmit: aString size.
         self broadcast: (ReflectorFrame message: seq time: self stamp from: aMember id data: aString)]]
   ]
   "envoi direct au participant p de la salle (rien s'il n'y est plus)"
@@ -167,6 +190,7 @@ Object subclass: ReflectorRoom [
     lock critical: [| d |
       (members includes: aMember) ifTrue: [
         d := members detect: [:x | x id = p] ifNone: [nil].
+        directs := directs + 1.
         d isNil ifFalse: [d send: (ReflectorFrame direct: aMember id data: aString)]]]
   ]
   leave: aMember [
@@ -186,7 +210,7 @@ Object subclass: ReflectorRoom [
 
 Object subclass: Reflector [
   | rooms lock tickMs maxMembers maxRooms servers ticker refused |
-  Reflector class >> new [ ^self basicNew init ]
+  Reflector class >> new [ ^NetWatch register: self basicNew init ]
   init [
     rooms := Dictionary new. lock := Semaphore forMutualExclusion. tickMs := 50.
     maxMembers := 64. maxRooms := 1000. servers := OrderedCollection new. refused := 0
@@ -197,6 +221,8 @@ Object subclass: Reflector [
   maxMembers: n [ maxMembers := n ]
   maxRooms: n [ maxRooms := n ]
   refusedCount [ ^refused ]
+  isListening [ ^servers notEmpty ]
+  maxRooms [ ^maxRooms ]
   "heure du réflecteur (µs)"
   now [ ^Delay clock ]
   rooms [ ^lock critical: [rooms values asArray] ]
@@ -310,5 +336,5 @@ Object subclass: ReflectorClient [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Character Delay Dictionary Error Object OrderedCollection RpcStreamTransport
+"requires: Array Character Delay Dictionary Error NetWatch Object OrderedCollection RpcStreamTransport
   Semaphore ServerSocket String WireError WriteStream"

@@ -121,3 +121,66 @@ Pas de perte ni de désordre de messages : TCP les masque, et CapTP compte sur u
 Application « Nœuds » (catégorie Conteneurs) : nœuds de la VM, et pour chacun ses écoutes, ses
 pairs (vivants ou perdus, et pourquoi) et ses noms ; `c` connecter, `r` rendez-vous, `e` écouter,
 `f` fermer un pair, `x` tout fermer, `g` relire, `?` aide.
+
+Application « Superviseurs » (catégorie Conteneurs, `st/kernel/99-supervisortool.st`) :
+- **L'arbre.** Il montre les superviseurs de la VM et leurs enfants. Un enfant qui est lui-même un superviseur porte ses propres enfants. Ce qui est mort ou arrêté est en rouge. L'arbre suit les relances et les morts, sans relecture.
+- **Le détail.** Pour un superviseur : stratégie, intensité, état, cause de sa fin et derniers événements datés. Pour un enfant : mode de relance, état, nombre de lancements, dernière fin et sa VM.
+- **Les touches.**
+  - `r` relancer l'enfant, hors de l'intensité ;
+  - `t` le terminer sans relance ;
+  - `n` lui ajouter un frère (nom, puis expression qui lance sa VM, évaluée à chaque lancement) ;
+  - `s` stopper le superviseur ;
+  - `i` inspecter la VM de l'enfant ;
+  - `l` relire ;
+  - `?` aide.
+- **Ce qu'il ne montre pas encore.** Les superviseurs d'un pair ne se lisent que par des envois lointains : ils relèvent de l'outil des pairs.
+
+Application « Carte des nœuds » (`st/kernel/99-nodemap.st`) :
+- **La carte.** Elle est en cellules : les nœuds de la VM et les pairs qu'ils connaissent, sur une ellipse, avec un trait par lien (`─ │ ╱ ╲` vivant, `┄` coupé, `·` perdu).
+- **Le détail du lien choisi.** Son état (perdu, et pourquoi), le dernier message reçu, les messages et octets dans chaque sens, les questions en attente et le retard. Suit un journal : les pannes injectées, et ce qu'elles provoquent (pairs perdus, enfants relancés).
+- **Les pannes à la main**, sur le réseau simulé, quand les deux nœuds sont dans la VM :
+  - `c` couper (`partition:from:`) ;
+  - `r` rétablir ;
+  - `d` délai ;
+  - `f` fermer (RST) ;
+  - `n` nouvelle connexion.
+
+Application « Workspace sur un pair » (`st/kernel/99-peerworkspace.st`, touche `w` de l'outil Nœuds) :
+- **Évaluation.** Chaque ligne est évaluée ici comme le corps de `[:service | …]`, appliqué à la `FarRef` du service offert par le pair. Les messages à `service` sont des envois lointains, le reste est du code local. Le pair ne reçoit que des messages à son service.
+- **Promesses.** Une promesse est montrée en attente, puis sa valeur ou sa raison, sans que le bureau attende.
+- **Inspection.** Ctrl-I inspecte le dernier résultat. L'inspecteur d'une `FarRef` montre le pair, son état (vivant ou perdu) et les questions en attente sur le lien. Celui d'une promesse montre son état, sa question lointaine, le pair et le nombre de rappels et de processus qui l'attendent. Ces champs sont lus sur le cœur du mandataire : rien n'est envoyé par le lien.
+
+Application « Traceur CapTP » (`st/kernel/99-captracetool.st`, traceur `CapTracer` dans `89-captrace.st`) :
+- **Le diagramme.** Un diagramme de séquence : une colonne par participant (ici, puis les pairs), une ligne par message.
+  - `─▶` envoi lointain, `┄▶` envoi à une promesse avant sa résolution, `◀─` message reçu ;
+  - réponse résolue ou rompue ;
+  - `●` pair vu, `✕` pair perdu ;
+  - `← #n` : la cause, c'est-à-dire le message reçu dont le traitement a fait cet envoi.
+- **Les touches.**
+  - Filtres : `p` pair, `m` sélecteur, `q` question, `c` chaîne de causalité, `t` tout montrer.
+  - `s` suspendre ou reprendre la trace ;
+  - `v` montrer les valeurs des arguments : par défaut, seulement leur forme et leur taille, car ils peuvent porter des secrets ;
+  - `r` repartir de zéro ;
+  - `e` exporter le texte.
+- **Le coût.** La trace est un anneau de 512 entrées. La sonde de `VatConnection` (variable de classe `Tracer`) n'est posée que tant que l'outil trace : coupée, elle coûte un test par message.
+
+Composant réutilisable : `Tree` (`st/kernel/92-wxdata.st`) suit des données relues. Avec `keyBlock:`, l'état (dépliage, nœud courant) suit une clé et non l'identité des objets recréés. `roots:` remplace les racines, `attrBlock:` colore un nœud, et `selectNode:`, `expandAll` et `expandToDepth:` complètent l'interface.
+
+## Ce que lisent les outils
+
+Pour écrire un outil ou un script d'observation (`st/kernel/89-netwatch.st`) :
+
+- **Notifications.** `NetWatch subscribe: unObjet` : l'objet reçoit `netEvent:` (un `NetEvent` : `kind`, `source`, `detail`, `time`) pour :
+  - `#peerUp`, `#peerDown` (détail : la raison) ;
+  - `#childRestarted`, `#childDied` (enfant non relancé), `#supervisorDied` ;
+  - `#divergence` (session répliquée : numéro du flot).
+
+  L'abonnement est faible : un outil fermé et collecté est oublié. Sans abonné, la notification ne coûte qu'un test. `netEvent:` est appelé dans le processus qui a vu le changement, parfois sous un verrou : il note, ou poste vers son propre processus, et n'attend jamais.
+- **Compteurs.**
+  - `NodePeer>>stats` : messages et octets envoyés et reçus, questions CapTP en attente, dernier message reçu.
+  - `Supervisor>>history` : `{ms. id. raison. action}`, 32 au plus.
+  - `ReflectorRoom>>messageCount`, `byteCount`, `directCount`.
+  - `ReplicatedSession>>replicaAgeMs`.
+- **Superviseurs pilotés.** `restartChild:` (hors de l'intensité), `terminateChild:`, `addChild:start:restart:` (lancé tout de suite si le superviseur tourne) ; `SupervisorChild>>starts` donne le nombre de lancements.
+- **Inventaire.** `NetWatch nodes`, `supervisors`, `sessions`, `reflectors`, `simNetworks` : les objets de la VM, inscrits à leur création et tenus faiblement, sans parcours du tas.
+- **Pannes injectées.** `SimNetwork>>faults` : `{ms. #partition|#heal|#delay|#reset. nom. nom. retard}`, 64 au plus, chacune notifiée (`#fault`).

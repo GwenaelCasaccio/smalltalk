@@ -266,8 +266,8 @@ Object subclass: Screen [
     (Screen isOverlay: kind) ifFalse: [self clearDecorationsIn: k overlays: false].
     decorations add: {kind. r. k. d}
   ]
-  Screen class >> overlayKinds [ ^#(#wedge #shadow #squiggle) ]
-  Screen class >> isOverlay: kind [ ^kind == #wedge or: [kind == #shadow or: [kind == #squiggle]] ]
+  Screen class >> overlayKinds [ ^#(#wedge #shadow #squiggle #peercaret) ]
+  Screen class >> isOverlay: kind [ ^kind == #wedge or: [kind == #shadow or: [kind == #squiggle or: [kind == #peercaret]]] ]
   clearDecorationsIn: r [ self clearDecorationsIn: r overlays: true ]
   "un seul parcours : la liste n'est recopiée qu'à partir de la première décoration touchée (le plus
    souvent aucune : un remplissage du bureau sur des cellules sans décoration)"
