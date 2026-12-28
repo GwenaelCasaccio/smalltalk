@@ -1446,7 +1446,7 @@ Les deux étapes partagent leur code (`TypeChecker>>ivarReadType:`), d'où un se
 **Ce qui a été fait.**
 - **Browser** : la définition d'une classe porte un commentaire d'initialisation, `"initialisation (vérifiée) : owner construite, cache paresseuse, label optionnelle"`, sous celui des vues.
   - Il vient de `InitCensus class >> commentFor:`, par `ClassMirror>>initComment`. Il est vide pour une classe sans variable propre, et pour une classe d'un autre monde.
-  - « (vérifiée) » : la classe est en `<initStrict>`, directement ou par son paquet.
+  - « (vérifiée) » : la classe est en `<initStrict>`, directement ou par son paquet. Le test passe par l'environnement standard seulement s'il est déjà construit (`TypeEnvironment standardIfBuilt`), sinon par les pragmas et le paquet. Le premier essai construisait l'environnement à l'ouverture d'un Browser, et le test de l'assistant (qui en ouvre un) dépassait son délai de 20 s.
   - Les textes attendus de `69-tools` et `89-views` ont gagné cette ligne.
 - **`st typecheck --init`** (`TypecheckCommand class >> initReportOf:detail:`) donne le rapport du recensement par paquet, sans vérifier. Avec `--class` ou `--package`, il ajoute une ligne par variable : classe, variable, catégorie, `*` si la classe est vérifiée. L'aide de `st` est mise à jour.
 - **Guide** : section « Le nil des variables d'instance » de `docs/types.md` (constructeurs, affectation définie, `<initStrict>`, exemptions, paquets du noyau, décodage, recensement et outils).

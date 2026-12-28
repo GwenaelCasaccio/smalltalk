@@ -66,6 +66,8 @@ TypeEnvironment extend [
 TypeEnvironment class extend [
   standard [ ^Standard ifNil: [Standard := self live load: TypeDeclarations all; yourself] ]
   resetStandard [ Standard := nil ]
+  "l'environnement standard s'il est déjà construit, sinon nil (sans le construire : outils)"
+  standardIfBuilt [ ^Standard ]
 ]
 
 TypeDeclarations subclass: KernelTypes [

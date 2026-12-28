@@ -578,11 +578,22 @@ Object subclass: InitCensus [
     rows isEmpty ifTrue: [^''].
     s := WriteStream on: String new.
     s nextPutAll: '"initialisation'.
-    (TypeEnvironment standard isInitStrict: aClass name) ifTrue: [s nextPutAll: ' (vérifiée)'].
+    (self isChecked: aClass) ifTrue: [s nextPutAll: ' (vérifiée)'].
     s nextPutAll: ' :'.
     rows do: [:r | s space; nextPutAll: (r at: 2); space; nextPutAll: (self labelOf: (r at: 3))] separatedBy: [s nextPut: $,].
     s nextPut: $".
     ^s contents
+  ]
+  "la classe est-elle vérifiée (<initStrict>) ? par l'environnement standard s'il est construit ;
+   sinon sans le construire (ouvrir un Browser ne doit pas coûter une vérification) : pragmas de
+   classTypes, paquet du noyau"
+  InitCensus class >> isChecked: aClass [
+    | env src |
+    env := TypeEnvironment standardIfBuilt.
+    env isNil ifFalse: [^env isInitStrict: aClass name].
+    src := DataRegistry classTypesSourceOf: aClass.
+    (src notNil and: [(src includesSubstring: '<initStrict>') or: [src includesSubstring: '<typeStrict>']]) ifTrue: [^true].
+    ^aClass category notNil and: [KernelInitTypes packages includes: aClass category]
   ]
   InitCensus class >> labelOf: aCategory [
     aCategory == #constructed ifTrue: [^'construite'].
@@ -628,6 +639,6 @@ TypeDeclarations subclass: KernelInitTypes [
   declareIn: env [ self class packages do: [:p | env initStrictPackage: p] ]
 ]
 
-"requires: Array BindingInventory CompiledMethod Dictionary Error IdentityDictionary IdentitySet Object
-  OrderedCollection Set String TyType TypeDeclarations TypeEnvironment TypeFacts TypeStats UndefinedObject
-  WriteStream"
+"requires: Array BindingInventory CompiledMethod DataRegistry Dictionary Error IdentityDictionary IdentitySet
+  Object OrderedCollection Set String TyType TypeDeclarations TypeEnvironment TypeFacts TypeStats
+  UndefinedObject WriteStream"
