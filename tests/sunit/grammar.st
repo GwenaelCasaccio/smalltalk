@@ -313,6 +313,23 @@ TestCase subclass: GrammarTest [
      (self expect: (GrMutable includesSelector: #r_b)) to beFalse]
       ensure: [GrMutable class compile: old. GrMutable ensureCompiled]
   ]
+  "une méthode générée déjà en place avec la même source n'est pas recompilée (#406 : celles que l'objet
+   du noyau donne au démarrage) ; une règle changée l'est"
+  testUnchangedGeneratedMethodsAreKept [
+    | old a b |
+    old := (GrMutable class compiledMethodAt: #grammar) source.
+    GrMutable ensureCompiled.
+    a := GrMutable compiledMethodAt: #r_a.
+    b := GrMutable compiledMethodAt: #r_b.
+    GrMutable compileGrammar.
+    (self expect: (GrMutable compiledMethodAt: #r_a)) to beIdenticalTo: a.
+    [GrMutable class compile: 'grammar [ ^''a = "x" -> [1]
+b = "w" -> [2]'' ]'.
+     (self expect: (GrMutable parse: 'w' rule: #b)) to equal: 2.
+     (self expect: (GrMutable compiledMethodAt: #r_a)) to beIdenticalTo: a.
+     (self expect: (GrMutable compiledMethodAt: #r_b) == b) to beFalse]
+      ensure: [GrMutable class compile: old. GrMutable ensureCompiled]
+  ]
   testDefinitionErrors [
     (self expect: (self defineError: 'a = b')) to match: (Is containingText: 'unknown rule b').
     (self expect: (self defineError: 'a = "x"

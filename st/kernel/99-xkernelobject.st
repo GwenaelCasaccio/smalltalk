@@ -138,6 +138,7 @@ Object subclass: KernelObject [
       out nextPutAll: 'doit'; nl.
       ^self doItTemporaries: #() statements: {it expression} source: (it expression sourceIn: source) near: it expression].
     (it isKindOf: StEvalNode) ifTrue: [| t i |
+      self grammarsOf: it.
       t := it sourceIn: source.
       i := t isNil ifTrue: [0] ifFalse: [t indexOf: $[].
       out nextPutAll: 'eval'; nl.
@@ -146,6 +147,27 @@ Object subclass: KernelObject [
         ifFalse: [self doItTemporaries: it temporaries statements: it statements source: (t copyFrom: i + 1 to: t size - 1) near: nil]].
     (it isKindOf: StClassNode) ifTrue: [^self classItem: it].
     self error: 'élément inconnu : ' , it class name
+  ]
+  "méthodes générées des grammaires que le do-it compile (instruction « Grammaire compileGrammar ») :
+   écrites avant lui comme une extension de la classe, avec leur source ; au démarrage,
+   GrammarCompiler>>compile trouve chacune en place avec la même source et ne la recompile pas (#406 :
+   les grammaires du noyau compilées à chaque démarrage sans image faisaient plus de la moitié de ses
+   instructions)"
+  grammarsOf: anEvalNode [
+    anEvalNode statements do: [:st | | binding g |
+      ((st isKindOf: StMessageNode) and: [st selector == #compileGrammar and: [st receiver isKindOf: StVariableNode]]) ifTrue: [
+        binding := StCompiler primGlobalAt: st receiver name asSymbol create: false.
+        g := binding isNil ifTrue: [nil] ifFalse: [binding value].
+        ((g isKindOf: Class) and: [(g inheritsFrom: Grammar) and: [g definesGrammar]]) ifTrue: [
+          out nextPutAll: 'class extend '; nextPutAll: g name; nextPutAll: ' - 0 -'; nl.
+          (GrammarCompiler new setTarget: g def: g grammarTree; sources) do: [:p | | side cm |
+            side := (p at: 1) == #class.
+            cm := StCompiler compile: (p at: 2) in: (side ifTrue: [g class] ifFalse: [g]) install: false.
+            cm isCompileError ifTrue: [^self error: g name , ' : ' , cm messageText].
+            cm instVarAt: 9 put: (p at: 2).
+            out nextPutAll: 'method '; nextPutAll: (side ifTrue: ['c'] ifFalse: ['i']); nl.
+            self method: cm source: nil].
+          out nextPutAll: 'endclass'; nl]]]
   ]
   classItem: n [
     | cls binding |
@@ -337,6 +359,7 @@ StCompiler subclass: KernelObjectCompiler [
   freshBindings [ ^fresh isNil ifTrue: [#()] ifFalse: [fresh] ]
 ]
 
-"requires: Array Association ByteArray Character CompiledMethod Dictionary Error Exception ImageWords Metaclass Object
-  OrderedCollection Semaphore SmallInteger StClassNode StClassVariableNode StCompileError StCompiler StDoItNode
-  StEvalNode StInstanceVariablesNode StLoader StParseError StParser String Symbol UndefinedObject VmWorld World WriteStream"
+"requires: Array Association ByteArray Character Class CompiledMethod Dictionary Error Exception Grammar GrammarCompiler
+  ImageWords Metaclass Object OrderedCollection Semaphore SmallInteger StClassNode StClassVariableNode StCompileError
+  StCompiler StDoItNode StEvalNode StInstanceVariablesNode StLoader StMessageNode StParseError StParser StVariableNode
+  String Symbol UndefinedObject VmWorld World WriteStream"
