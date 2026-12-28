@@ -38,6 +38,9 @@ Eval [
   s1 := ReplicatedSession join: 'coffre#sésame' at: 'localhost:47647'.
   s1 eval: 'tresor := ''or'''.
   (has value: s1 value: '''or''') printNl.
+  "(les déchets des instantanés des arrivées rendus d'abord : la session gardée, environ 19 Mo,
+   en tient deux copies, le texte et le texte scellé, dans le tas des harnais de 64 Mo)"
+  Smalltalk gcAtOnce.
   [Fs write: '/coffre.croquet' with: s1 savedData] value.
   s1 close.
   "la salle vide (le départ vu par le réflecteur) : la reprise y arrivera la première"
