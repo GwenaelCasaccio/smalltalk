@@ -17,6 +17,9 @@ Object subclass: SxTight [
   <category: 'Sx-Strict'>
   | count |
   SxTight class >> classTypes [ <typeStrict> <ivar: #count type: 'Integer'> ]
+  "le mode strict vérifie aussi l'initialisation (le nil, épique #280) : count est affectée par le
+   constructeur, donc lue comme Integer ; dans SxLoose, sans constructeur, elle peut être nil"
+  SxTight class >> new [ ^super new init ]
   init [ count := 0 ]
   bump: n [ <args: #('Integer') returns: 'Integer'> count := count + n. ^count ]
   count [ ^count ]

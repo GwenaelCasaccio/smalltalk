@@ -1356,3 +1356,24 @@ Le tableau des branches, avec leurs blocs, est reconstruit à chaque appel : env
 - Piège rencontré : `Set>>copy` partage son stockage (piège connu). Les états gardés aux sauts se copient par `Set withAll:`.
 
 **Tests** : `tests/sunit/initdefinite.st` (9 tests) couvre les branches, le retour anticipé, l'envoi à `self`, le bloc non en ligne, la chaîne `super new init`, les variables prouvées, les problèmes, l'exemption de `<lateInit:>` et des paresseuses, et une classe non stricte.
+
+## Le nil, étapes 3 et 4 (#498, #499) : optionnel, paresseux, nil initial des variables lues
+
+Les deux étapes partagent leur code (`TypeChecker>>ivarReadType:`), d'où un seul commit.
+
+**Ce qui a été fait.**
+- **Lecture d'une variable d'instance déclarée** dans une classe `<initStrict>`, ou stricte (`<typeStrict>`) :
+  - elle vaut `T` si tous les constructeurs l'affectent (`InitCensus>>provenOf:`, affectation définie de l'étape 2) ou si elle est `<lateInit:>` ;
+  - sinon elle vaut `T | nil` : classe sans constructeur reconnu, variable affectée par certains constructeurs seulement, ou variable paresseuse lue directement plutôt que par son accesseur ;
+  - une affectation ou un test plus haut dans la méthode la rétrécit, comme un temporaire ;
+  - `T | nil` déclaré est l'optionnel explicite, et `any` reste `any`.
+  
+  Avant, une variable déclarée `T` valait `T` partout et son nil initial était ignoré. Les classes qui ne demandent rien ne changent pas.
+- **Initialisation paresseuse** : l'accesseur (même nom, sans argument, qui lit et écrit la variable) est reconnu (`InitCensus>>isLazy:in:`). Par lui, la variable vaut son type déclaré ou inféré ; ailleurs, une lecture directe peut être nil.
+- **Rétrécissement après un `ifTrue:` à une branche** (vaut pour tout le vérificateur) : l'autre branche est vide et part des faits de la condition inverse ; après, c'est l'union des deux fins.
+  - `x isNil ifTrue: [x := #()]. ^x` vaut maintenant `Array`, au lieu de `Array | nil`. C'est la forme paresseuse la plus courante après `ifNil:`, et la cause des rejets « résultat Array | nil » des propositions de types (#279).
+  - Tout le système : aucun problème nouveau ni corrigé.
+- **Base de faits** : `TypeFacts>>possibleIvarNils` (`InitCensus>>possibleNilReceivers`) relève les envois unaires à une variable d'instance qui peut être nil après la construction, quand nil ne comprend pas le message : `{méthode. pc. sélecteur. variable}`. `possibleNils` garde son sens, et écarte toujours les variables d'instance.
+- **Mode strict** : il comprend les vérifications de l'initialisation. `94-typesstrict` réécrit : `SxLoose`, sans constructeur, signale `count` peut-être nil ; `SxTight` gagne un constructeur et reste sans problème. Un constructeur reconnu ne compte plus pour « résultat sans type » en mode strict, puisqu'il rend `instance`.
+
+**Tests** : `tests/sunit/initnil.st` (4 tests, une classe stricte par cas de lecture : prouvée, jamais affectée, rétrécie par une affectation ou un test, `<lateInit:>`, paresseuse par l'accesseur ou directe, optionnelle ; une classe non stricte inchangée ; `possibleIvarNils`). Familles `38-types*`, `69-type*`, `94-types*` passées, tout le système à 7 problèmes.

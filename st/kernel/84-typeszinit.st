@@ -14,7 +14,7 @@
  écrites par une autre méthode sont #optional, et la classe est notée sans constructeur (objets
  décodés, créés par basicNew ailleurs, ou classes jamais instanciées)."
 Object subclass: InitCensus [
-  | classes rows inits facts memo definite depEnv |
+  | classes rows inits facts memo definite depEnv proven |
   InitCensus class >> categories [ ^#(#constructed #partly #lazy #optional #neverWritten) ]
   InitCensus class >> creationSelectors [ ^#(#new #basicNew #new: #basicNew:) ]
   "tout le système, ou les classes données"
@@ -414,6 +414,10 @@ Object subclass: InitCensus [
   "variables affectées sur tous les chemins de tous les constructeurs qui comptent pour aClass
    (noms) ; vide sans constructeur"
   provenOf: aClass [
+    proven isNil ifTrue: [proven := IdentityDictionary new].
+    ^proven at: aClass ifAbsentPut: [self computeProvenOf: aClass]
+  ]
+  computeProvenOf: aClass [
     | cs names r |
     cs := self ownConstructorsOf: aClass.
     cs isEmpty ifTrue: [^Set new].
@@ -423,6 +427,30 @@ Object subclass: InitCensus [
       d := self definiteIn: ((cs at: i) at: 1) for: aClass.
       r := Set withAll: (r select: [:v | d includes: v])].
     ^(r collect: [:i | (names at: i + 1) asString]) asSet
+  ]
+
+  "--- le nil des variables lues (#499)"
+  "envois unaires à une variable d'instance qui peut être nil après la construction (ni affectée par
+   tous les constructeurs, ni <lateInit:> — non vu ici —) et dont nil ne comprend pas le message :
+   {méthode. pc. sélecteur. variable}. Lu dans les bytecodes (PUSH_IVAR suivi de l'envoi), pour
+   les classes du recensement"
+  possibleNilReceivers [
+    | r |
+    r := OrderedCollection new.
+    classes do: [:c | | names ok |
+      names := c allInstVarNames.
+      ok := self provenOf: c.
+      c selectorsAndMethodsDo: [:s :m | | code n pc |
+        code := m instVarAt: 5. n := code size. pc := 1.
+        [pc + 4 <= n] whileTrue: [| op |
+          op := code at: pc.
+          (op = 6 and: [((code at: pc + 2) = 15 or: [(code at: pc + 2) = 28]) and: [(code at: pc + 4) = 0]]) ifTrue: [| x sel |
+            x := code at: pc + 1.
+            sel := m literals at: (code at: pc + 3) + 1 ifAbsent: [nil].
+            (x < names size and: [sel isSymbol and: [(UndefinedObject canUnderstand: sel) not and: [(ok includes: (names at: x + 1) asString) not]]])
+              ifTrue: [r add: {m. pc + 2. sel. (names at: x + 1) asString}]].
+          pc := pc + (TypeFacts lengthOf: op)]]].
+    ^r asArray
   ]
 
   "--- constructeurs typés (#496) : argument d'un constructeur rangé tel quel dans une variable"

@@ -1576,6 +1576,9 @@ Object subclass: TypeFacts [
         (sel notNil and: [(UndefinedObject canUnderstand: sel) not]) ifTrue: [r add: {f method. pc. sel}]]]].
     ^r asArray
   ]
+  "le nil, étape 4 (#499) : envois à une variable d'instance qui peut être nil après la construction
+   (InitCensus>>possibleNilReceivers : {méthode. pc. sélecteur. variable})"
+  possibleIvarNils [ ^(InitCensus classes: classes) possibleNilReceivers ]
   selectorAt: pc in: m [
     | code op |
     code := m instVarAt: 5.

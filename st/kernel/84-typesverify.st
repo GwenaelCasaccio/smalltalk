@@ -808,7 +808,7 @@ TyClassInfo extend [
 ]
 
 Object subclass: TypeChecker [
-  | env ctx selfType className meta returnType problems bindings facts assigned methodName returns received receivedMemo spans decls liveValues liveGlobals strict strictIvars exactNext quiet |
+  | env ctx selfType className meta returnType problems bindings facts assigned methodName returns received receivedMemo spans decls liveValues liveGlobals strict strictIvars exactNext quiet provenIvars |
   "vérification au Ctrl-S du Browser (TypeChecker enabled:, 94-typestools.st)"
   Enabled := true.
   "--- entrées"
@@ -1161,6 +1161,7 @@ Object subclass: TypeChecker [
     env stats isNil ifFalse: [
       (b notNil and: [b kind == #ivar]) ifTrue: [env stats note: #ivar type: b type].
       (b isNil and: [self isUntypedIvar: n]) ifTrue: [env stats note: #ivar type: TyType any]].
+    (b notNil and: [b kind == #ivar]) ifTrue: [^self ivarReadType: b].
     b isNil ifFalse: [^(b kind == #inferred and: [b declared isNil]) ifTrue: [TyType any] ifFalse: [b type]].
     n == #Transcript ifTrue: [^TyType named: 'TextCollector'].
     "do-it du Workspace : variables de la session, type de leur valeur"
@@ -1179,7 +1180,45 @@ Object subclass: TypeChecker [
       m argumentNames do: [:a | self problem: 'strict : argument ' , a asString , ' sans type (any implicite)' at: m].
       c := self liveClass.
       r := c isNil ifTrue: [nil] ifFalse: [env inferredResultOf: m selector in: c].
-      (r isNil or: [r isAny]) ifTrue: [self problem: 'strict : résultat sans type (any implicite)' at: m]]
+      "un constructeur reconnu rend une instance (le nil, #496)"
+      ((r isNil or: [r isAny]) and: [(aBoolean and: [self isInstanceConstructor: m]) not]) ifTrue: [
+        self problem: 'strict : résultat sans type (any implicite)' at: m]]
+  ]
+  isInstanceConstructor: m [
+    | c cm |
+    c := env liveClassNamed: className.
+    c isNil ifTrue: [^false].
+    cm := c class compiledMethodAt: m selector ifAbsent: [nil].
+    cm isNil ifTrue: [^false].
+    ^env initCensus returnsInstance: cm for: c
+  ]
+  "le nil, étapes 3 et 4 (#498, #499) : dans une classe <initStrict>, une variable déclarée sans
+   | nil que les constructeurs n'affectent pas tous (ou une classe sans constructeur reconnu), ou
+   paresseuse (lue ici directement, pas par son accesseur), peut être nil quand on la lit : T | nil
+   (une affectation ou un test plus haut dans la méthode la rétrécit, comme pour un temporaire) ;
+   <lateInit:> la fait lire comme T"
+  ivarReadType: b [
+    | t |
+    t := b type.
+    (meta == true or: [t isAny or: [t includesNil]]) ifTrue: [^t].
+    (env isInitStrict: className) ifFalse: [^t].
+    (self ivarProven: b name) ifTrue: [^t].
+    ^TyType union: {t. TyType nilType}
+  ]
+  ivarProven: n [
+    | c census |
+    provenIvars isNil ifTrue: [provenIvars := Dictionary new].
+    ^provenIvars at: n asString ifAbsentPut: [
+      (env isLateInit: n in: className)
+        ifTrue: [true]
+        ifFalse: [
+          c := env liveClassNamed: className.
+          c isNil
+            ifTrue: [true]
+            ifFalse: [
+              census := env initCensus.
+              census depEnv: env.
+              [(census isLazy: n in: c) not and: [(census provenOf: c) includes: n asString]] ensure: [census depEnv: nil]]]]
   ]
   "le nil, étape 2 (#497) : un constructeur (méthode de classe reconnue, InitCensus) d'une classe
    <initStrict> affecte sur tous ses chemins chaque variable déclarée sans | nil, sauf <lateInit:> et
@@ -1716,6 +1755,27 @@ Object subclass: TypeChecker [
     f := (sel == #ifTrue: or: [sel == #ifTrue:ifFalse:]) ifTrue: [#(1 2)] ifFalse: [#(2 1)].
     node arguments size = 2 ifTrue: [
       ^TyType union: (self branches: node arguments do: [:a :i | self typeOfInlined: a facts: (cond at: (f at: i))])].
+    "une seule branche (le nil, #498) : l'autre est vide et part des faits de la condition inverse ;
+     après, l'union des deux fins, comme pour ifTrue:ifFalse: (x isNil ifTrue: [x := e] : x vaut
+     l'union de e et de x sans nil)"
+    (node arguments size = 1 and: [node arguments first isBlock]) ifTrue: [| start ends |
+      start := self copyOf: facts.
+      ends := OrderedCollection new.
+      exactNext := true.
+      ts add: (self typeOfInlined: node arguments first facts: (cond at: (f at: 1))).
+      exactNext := false.
+      (self alwaysExits: node arguments first) ifFalse: [ends add: facts].
+      facts := self copyOf: start.
+      (cond at: (f at: 2)) keysAndValuesDo: [:k :v | facts at: k put: v].
+      ends add: facts.
+      facts := ends first.
+      (ends copyFrom: 2 to: ends size) do: [:e |
+        facts keys do: [:k |
+          (e includesKey: k)
+            ifTrue: [facts at: k put: (TyType union: {facts at: k. e at: k})]
+            ifFalse: [facts removeKey: k]]].
+      ts add: TyType nilType.
+      ^TyType union: ts].
     node arguments doWithIndex: [:a :i | ts add: (self typeOfInlined: a facts: (cond at: (f at: i)))].
     node arguments size = 1 ifTrue: [ts add: TyType nilType].
     ^TyType union: ts
