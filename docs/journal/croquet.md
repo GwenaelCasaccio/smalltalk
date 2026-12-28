@@ -252,6 +252,21 @@ Mesures (harnais) :
 - `99-timetravel` : de 17-21 s à 10 s, et il passe sous la variante GC (46 s) ;
 - programmes `89-replica*` : de 23,6 s à 10,6 s.
 
+Session gardée chiffrée par morceaux (`croquet-session2`) : `89-replica-persist` faisait un trap 2
+(tas plein) dans les jobs JIT `stl` de la PR. Le test était déjà au bord sur master : il passait, mais
+échouait dès qu'on y ajoutait quelques mesures. En cause, `savedData` d'une salle chiffrée tenait à
+la fois le clair (19 Mo) et le scellé (19 Mo), en plus des 23,7 Mo vivants, dans un tas de 64 Mo.
+- Maintenant, chaque morceau de 32 Ko est scellé à part, avec un en-tête de 32 octets
+  (`croquet-session2`, son numéro, leur nombre sur 8 chiffres) : la sortie est une seule chaîne de
+  la taille exacte, et les morceaux restent dans la jeune génération.
+- À la reprise, `initial:` ouvre chaque morceau pour vérifier la session, et garde le scellé.
+  `initialSnapshot` les rouvre en les versant à la VM.
+- L'ancien format scellé d'un bloc se lit toujours.
+- Le test lit maintenant la session gardée une seule fois (trois lectures en tenaient deux copies).
+- Pic vivant sous JIT, avec des mesures : 44 Mo, au lieu d'un tas plein.
+- `tests/stl/89-replica-sealed.st` : morceau retiré, ajouté, déplacé, tronqué, altéré, d'une autre
+  clé ou d'un autre nombre, tous refusés ; ancien format lu.
+
 Tests :
 - `tests/stl/89-replica-delta.st` : tailles, empreinte stable, delta refusé sans base ou sur une
   autre base, arrivant par delta à la même mémoire ;

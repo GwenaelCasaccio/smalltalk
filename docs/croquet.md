@@ -108,6 +108,11 @@ s := ReplicatedSession resume: 'atelier' at: adr data: (Fs read: '/home/moi/atel
 La session gardée reprend si l'on arrive le premier dans la salle ; sinon on rejoint les présents
 comme d'habitude. Une salle chiffrée est gardée scellée par sa clé, et ne se reprend que sous le
 même nom avec le même secret (`WorldError` sinon, comme pour un fichier altéré ou étranger).
+Depuis le format `croquet-session2`, elle est scellée **par morceaux** de 32 Ko. Chaque morceau
+porte son numéro et leur nombre : un morceau retiré, ajouté ou déplacé rend la session illisible.
+Ni l'écriture ni la reprise ne tiennent alors le clair entier en mémoire à côté du scellé.
+Une session gardée chiffrée dans l'ancien format (`croquet-session1`, scellée d'un bloc) se lit
+toujours.
 
 ## Page web
 
