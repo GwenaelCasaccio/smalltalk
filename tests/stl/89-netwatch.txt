@@ -1,0 +1,36 @@
+--- abonnement
+false
+1
+--- pairs
+true
+#pong
+(true true true true 0 )
+true
+true
+true
+true
+--- superviseur
+(#oneForOne 2 100000 (#permanent ) )
+true
+((#w 'tué' #restarted ) )
+1
+true
+1
+nil
+true
+true
+nil
+enfant déjà là : #v
+true
+true
+(#shutdown 1 )
+((#w 'tué' #restarted ) (#w #manual #restarted ) (#w #manual #stopped ) (#v #manual #started ) (#v 'tué' #notRestarted ) (#w #manual #restarted ) (#w 'tué' #restarted ) (#w 'tué' #shutdown ) )
+superviseur arrêté
+true
+--- réflecteur
+true
+(2 5 0 1 )
+true
+--- faible
+(0 false )
+fin

@@ -116,16 +116,23 @@ Object subclass: ReflectorMember [
 ]
 
 Object subclass: ReflectorRoom [
-  | name reflector members seq last lastSent nextId lock |
+  | name reflector members seq last lastSent nextId lock messages bytes directs |
   ReflectorRoom class >> named: aString reflector: aReflector [ ^self new setName: aString reflector: aReflector ]
   setName: aString reflector: aReflector [
     name := aString. reflector := aReflector. members := OrderedCollection new.
-    seq := 0. last := 0. lastSent := 0. nextId := 0. lock := Semaphore forMutualExclusion
+    seq := 0. last := 0. lastSent := 0. nextId := 0. lock := Semaphore forMutualExclusion.
+    messages := 0. bytes := 0. directs := 0
   ]
   name [ ^name ]
   members [ ^lock critical: [members asArray] ]
   isEmpty [ ^lock critical: [members isEmpty] ]
   seq [ ^seq ]
+  "compteurs (outils réseau, #140) : entrées reçues et leurs octets, envois directs (jamais leur
+   contenu, chiffré quand la salle a un secret) ; heure du dernier événement (µs)"
+  messageCount [ ^messages ]
+  byteCount [ ^bytes ]
+  directCount [ ^directs ]
+  lastTime [ ^last ]
   "heure de l'événement suivant (jamais en arrière)"
   stamp [ last := reflector now max: last. lastSent := last. ^last ]
   "à tous, dans l'ordre ; ceux qui ne reçoivent plus partent ensuite"
@@ -160,6 +167,7 @@ Object subclass: ReflectorRoom [
     lock critical: [
       (members includes: aMember) ifTrue: [
         seq := seq + 1.
+        messages := messages + 1. bytes := bytes + aString size.
         self broadcast: (ReflectorFrame message: seq time: self stamp from: aMember id data: aString)]]
   ]
   "envoi direct au participant p de la salle (rien s'il n'y est plus)"
@@ -167,6 +175,7 @@ Object subclass: ReflectorRoom [
     lock critical: [| d |
       (members includes: aMember) ifTrue: [
         d := members detect: [:x | x id = p] ifNone: [nil].
+        directs := directs + 1.
         d isNil ifFalse: [d send: (ReflectorFrame direct: aMember id data: aString)]]]
   ]
   leave: aMember [

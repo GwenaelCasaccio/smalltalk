@@ -121,3 +121,21 @@ Pas de perte ni de désordre de messages : TCP les masque, et CapTP compte sur u
 Application « Nœuds » (catégorie Conteneurs) : nœuds de la VM, et pour chacun ses écoutes, ses
 pairs (vivants ou perdus, et pourquoi) et ses noms ; `c` connecter, `r` rendez-vous, `e` écouter,
 `f` fermer un pair, `x` tout fermer, `g` relire, `?` aide.
+
+## Ce que lisent les outils
+
+Pour écrire un outil ou un script d'observation (`st/kernel/89-netwatch.st`) :
+
+- **Notifications.** `NetWatch subscribe: unObjet` : l'objet reçoit `netEvent:` (un `NetEvent` : `kind`, `source`, `detail`, `time`) pour :
+  - `#peerUp`, `#peerDown` (détail : la raison) ;
+  - `#childRestarted`, `#childDied` (enfant non relancé), `#supervisorDied` ;
+  - `#divergence` (session répliquée : numéro du flot).
+
+  L'abonnement est faible : un outil fermé et collecté est oublié. Sans abonné, la notification ne coûte qu'un test. `netEvent:` est appelé dans le processus qui a vu le changement, parfois sous un verrou : il note, ou poste vers son propre processus, et n'attend jamais.
+- **Compteurs.**
+  - `NodePeer>>stats` : messages et octets envoyés et reçus, questions CapTP en attente, dernier message reçu.
+  - `Supervisor>>history` : `{ms. id. raison. action}`, 32 au plus.
+  - `ReflectorRoom>>messageCount`, `byteCount`, `directCount`.
+  - `ReplicatedSession>>replicaAgeMs`.
+- **Superviseurs pilotés.** `restartChild:` (hors de l'intensité), `terminateChild:`, `addChild:start:restart:` (lancé tout de suite si le superviseur tourne).
+- **Inventaire.** `NetWatch nodes`, `supervisors`, `sessions`, `reflectors`, `simNetworks` : les objets de la VM, d'après le tas.

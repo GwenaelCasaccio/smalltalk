@@ -30,7 +30,7 @@
 
 Object subclass: ReplicatedSession [
   | client replica lock state lastSeq buffer candidates snapKey snapFrom snapGot chunk lastError
-    others digestEvery digests divergences sending key asks initial |
+    others digestEvery digests divergences sending key asks initial readyAt |
   "aRoom : 'salle', ou 'salle#secret' (étape 9) : tout ce qui passe par le réflecteur est alors
    chiffré par une clé tirée du secret (le réflecteur ne voit que le nom de la salle)"
   ReplicatedSession class >> join: aRoom at: anAddress [ ^self join: aRoom at: anAddress digestEvery: nil ]
@@ -144,6 +144,9 @@ Object subclass: ReplicatedSession [
   digestEvery: n [ digestEvery := n ]
   "nombre de divergences constatées (chacune suivie d'une reprise)"
   divergences [ ^divergences ]
+  "âge de la réplique en ms (depuis sa création ou la reprise de son instantané ; outils réseau,
+   #140), nil sans réplique"
+  replicaAgeMs [ ^readyAt isNil ifTrue: [nil] ifFalse: [Delay millisecondClock - readyAt] ]
   "empreintes de la réplique : numéro -> empreinte (les dernières)"
   digests [ ^digests ]
   "--- entrées"
@@ -229,6 +232,7 @@ Object subclass: ReplicatedSession [
     mine = d ifTrue: [^true].
     divergences := divergences + 1.
     lastError := 'divergence au numéro ' , k printString.
+    NetWatch notify: #divergence source: self detail: k.
     self resync.
     ^false
   ]
@@ -253,6 +257,7 @@ Object subclass: ReplicatedSession [
     self abandonSnapshot.
     digests := Dictionary new.
     state := #ready.
+    readyAt := Delay millisecondClock.
     buffer do: [:e | self apply: e].
     buffer := OrderedCollection new
   ]
@@ -329,11 +334,12 @@ Object subclass: ReplicatedSession [
     lastSeq := seq.
     digests := Dictionary new.
     state := #ready.
+    readyAt := Delay millisecondClock.
     buffer do: [:e | self apply: e].
     buffer := OrderedCollection new
   ]
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Crypto Delay Dictionary Error Object OrderedCollection ReflectorClient ReflectorFrame
+"requires: Array Crypto Delay Dictionary Error NetWatch Object OrderedCollection ReflectorClient ReflectorFrame
   ReplicaWorld Semaphore String Wire WireError WorldError"

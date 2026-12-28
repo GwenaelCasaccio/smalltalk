@@ -1,0 +1,78 @@
+"Outils réseau 0 (épique #149, #140) : ce que lisent les outils graphiques de la distribution (nœuds,
+ superviseurs, réseau simulé : 89-vatnode.st) et des sessions répliquées (89-replicasession.st,
+ 89-reflector.st), sans rien coûter quand aucun outil n'est ouvert.
+
+ - NetWatch subscribe: unOutil : l'outil reçoit netEvent: (un NetEvent) à chaque changement :
+   #peerUp, #peerDown (pair perdu, détail : la raison), #childRestarted, #childDied (enfant non
+   relancé), #supervisorDied, #divergence (session : numéro du flot). L'abonnement est faible (un
+   outil mort est oublié) ; NetWatch unsubscribe: unOutil. Sans abonné, notify: ne fait qu'un test.
+   netEvent: est appelé dans le processus qui a vu le changement (lecteur d'un canal, tour d'un vat,
+   lecteur du flot d'une session), parfois sous un verrou : il doit seulement noter ou poster vers
+   le processus de l'outil (desktop defer:), jamais attendre.
+ - Inventaire (NetWatch nodes, supervisors, sessions, reflectors, simNetworks) : les objets de cette
+   VM, d'après le tas (allInstances : à la demande d'un outil, pas en boucle).
+ - Compteurs, lus par les outils : NodePeer>>stats (messages et octets dans chaque sens, questions
+   en attente), Supervisor>>history (relances datées et leur cause), ReflectorRoom>>messageCount,
+   byteCount, directCount, ReplicatedSession>>replicaAgeMs.
+
+ Un outil ne lit que les objets de sa VM ; ce qui vient d'un pair a déjà passé ses formats vérifiés
+ (Wire, trames du réflecteur)."
+
+Object subclass: NetEvent [
+  | kind source detail time |
+  NetEvent class >> kind: aSymbol source: anObject detail: x [ ^self new setKind: aSymbol source: anObject detail: x ]
+  setKind: aSymbol source: anObject detail: x [ kind := aSymbol. source := anObject. detail := x. time := Delay millisecondClock ]
+  kind [ ^kind ]
+  source [ ^source ]
+  detail [ ^detail ]
+  "horloge (Delay millisecondClock) du changement"
+  time [ ^time ]
+  printOn: aStream [ aStream nextPutAll: 'NetEvent('; print: kind; space; print: detail; nextPut: $) ]
+]
+
+Object subclass: NetWatch [
+  "Array de WeakRef vers les abonnés, remplacé en entier à chaque changement (lu sans verrou) ; nil :
+   aucun abonné"
+  Subscribers := nil.
+  Lock := Semaphore forMutualExclusion.
+  NetWatch class >> sharedVariables [ ^#(#Subscribers) ]
+  NetWatch class >> subscribe: anObject [
+    Lock critical: [| live |
+      live := self liveRefs reject: [:r | r value == anObject].
+      Subscribers := live , (Array with: (WeakRef on: anObject))].
+    ^anObject
+  ]
+  NetWatch class >> unsubscribe: anObject [
+    Lock critical: [| live |
+      live := self liveRefs reject: [:r | r value == anObject].
+      Subscribers := live isEmpty ifTrue: [nil] ifFalse: [live]]
+  ]
+  "(sous Lock) les références dont l'abonné vit encore"
+  NetWatch class >> liveRefs [ ^Subscribers isNil ifTrue: [#()] ifFalse: [Subscribers select: [:r | r value notNil]] ]
+  NetWatch class >> hasSubscribers [ ^Subscribers notNil ]
+  "abonnés vivants"
+  NetWatch class >> subscriberCount [ ^Lock critical: [self liveRefs size] ]
+  NetWatch class >> notify: aSymbol source: anObject detail: x [
+    | subs e dead |
+    subs := Subscribers.
+    subs isNil ifTrue: [^self].
+    e := NetEvent kind: aSymbol source: anObject detail: x.
+    dead := false.
+    subs do: [:r | | o |
+      o := r value.
+      o isNil
+        ifTrue: [dead := true]
+        ifFalse: [[o netEvent: e] on: Error do: [:err | nil]]].
+    dead ifTrue: [Lock critical: [| live | live := self liveRefs. Subscribers := live isEmpty ifTrue: [nil] ifFalse: [live]]]
+  ]
+  "--- inventaire (d'après le tas)"
+  NetWatch class >> nodes [ ^self sorted: Node allInstances by: [:n | n name] ]
+  NetWatch class >> supervisors [ ^Supervisor allInstances asArray ]
+  NetWatch class >> sessions [ ^ReplicatedSession allInstances asArray ]
+  NetWatch class >> reflectors [ ^Reflector allInstances asArray ]
+  NetWatch class >> simNetworks [ ^SimNetwork allInstances asArray ]
+  NetWatch class >> sorted: aCollection by: aBlock [ ^aCollection asArray sort: [:a :b | (aBlock value: a) <= (aBlock value: b)]; yourself ]
+]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Delay Error Node Object Reflector ReplicatedSession Semaphore SimNetwork Supervisor WeakRef"

@@ -100,3 +100,28 @@ Différence voulue avec Erlang : pas de pid global ni d'accès total au nœud d'
 - Guide **`docs/distribution.md`** ; `AGENTS.md` : la ligne du thème et la règle des nœuds (service offert seulement, promesses dans un service, modèle des conteneurs avant toute donnée) ; `docs/web.md` : le rendez-vous.
 
 **Le plan des nœuds est terminé** (étapes 0 à 9). Suite prévue : les VM répliquées à la Croquet (déterminisme mesuré, mathématiques identiques bit à bit, conteneur répliqué, réflecteur qui ordonne les entrées d'une salle), qui reprendront le transport, les salles du relais, l'envoi d'instantanés et la détection des pannes.
+
+## Outils réseau (épique #149)
+
+### Étape 0 (#140) : notifications, compteurs, inventaire (2026-12-28)
+- **Inventaire de l'existant.** Avant cette étape, les outils pouvaient déjà lire :
+  - `Node` (`peers`, `servers`, `registry`, battements) et `NodePeer` (`isAlive`, `downReason`, `channel lastHeard`) ;
+  - `Supervisor` (`state`, `restartCount`, `children`, `childAt:`) ;
+  - `ReplicatedSession` (`digests`, `divergences`, `lastError`, `state`) ;
+  - `Reflector` (`rooms`, `roomNamed:`, `refusedCount`) ;
+  - `SimNetwork` (`log`).
+- **Notifications.** `NetWatch` (`st/kernel/89-netwatch.st`) garde un tableau de `WeakRef` vers les abonnés, remplacé en entier à chaque changement et lu sans verrou. `notify:source:detail:` rend la main tout de suite quand il n'y a aucun abonné. Les erreurs d'un abonné sont avalées.
+  - Événements : `#peerUp` et `#peerDown` (`NodePeer>>start` et `down:`), `#childRestarted`, `#childDied` et `#supervisorDied` (`Supervisor`), `#divergence` (`ReplicatedSession>>compare:at:from:`).
+- **Compteurs.**
+  - `VatTransportChannel` compte les messages et les octets dans chaque sens, lus par `NodePeer>>stats`, avec les questions CapTP en attente (`pendingQuestions`).
+  - `Supervisor>>history` garde les 32 derniers événements datés avec leur cause : relancé, non relancé, arrêté, lancé, intensité dépassée.
+  - `ReflectorRoom` compte ses entrées, leurs octets et ses envois directs, jamais leur contenu.
+  - `ReplicatedSession>>replicaAgeMs` donne l'âge de la réplique.
+- **Pilotage des superviseurs.** `restartChild:` relance un enfant à la main, hors de l'intensité. `terminateChild:` l'arrête sans relance. `addChild:start:restart:` ajoute un enfant et le lance si le superviseur tourne. `childSpecs`, `strategy`, `maxRestarts` et `periodMs` exposent la configuration.
+- **Réseau simulé.** `SimNetwork>>links` donne les liaisons et leur état.
+- **Coût.** Les bancs ne passent pas par le réseau. Sur les chemins des nœuds, il ne s'ajoute que deux additions par message et un test sur `nil` par changement.
+- **Test.** `tests/stl/89-netwatch.st` couvre :
+  - l'abonnement, oublié une fois l'abonné collecté ;
+  - `#peerUp` et `#peerDown` sur le réseau simulé, et les compteurs d'un envoi lointain ;
+  - l'historique et les actions d'un superviseur jusqu'au dépassement d'intensité ;
+  - les compteurs d'une salle du réflecteur.
