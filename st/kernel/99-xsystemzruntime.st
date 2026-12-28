@@ -11209,6 +11209,7 @@ Object subclass: SysRuntime [
   SysRtJit class >> opPushLit [ <constant> ^4 ]
   SysRtJit class >> cSender [ <constant> ^0 ]
   SysRtJit class >> clsFixed [ <constant> ^3 ]
+  SysRtJit class >> clsFormat [ <constant> ^2 ]
   SysRtJit class >> opDiscardReturn [ <constant> ^25 ]
   SysRtJit class >> spCacheSize [ <constant> ^256 ]
   SysRtJit class >> opPushOuter [ <constant> ^8 ]
@@ -11323,12 +11324,13 @@ Object subclass: SysRuntime [
     (op = 5 or: [op = 40]) ifTrue: [^8 + (2 * (self ssaU8: sm p: p + 3))].
     (op = 30) ifTrue: [^4 + (2 * (self ssaU8: sm p: p + 3))].
     (op >= 45 and: [op <= 47]) ifTrue: [^7 + (2 * (op - 45))].
+    op = 48 ifTrue: [^9].
     ^0
   ]
   "l''instruction en p produit-elle une valeur ?"
   SysRtJit class >> isSsaValued: op [
     <lisp: ''ssa-valued?''>
-    ^(op <= 6 and: [op >= 1]) or: [((op >= 9) and: [op <= 11]) or: [((op >= 13) and: [op <= 18]) or: [(op = 20) or: [(op = 21) or: [(op = 22) or: [(op = 24) or: [(op = 26) or: [(op = 28) or: [(op = 40) or: [(op = 41) or: [(op = 43) or: [(op = 45) or: [op = 46]]]]]]]]]]]]]
+    ^(op <= 6 and: [op >= 1]) or: [((op >= 9) and: [op <= 11]) or: [((op >= 13) and: [op <= 18]) or: [(op = 20) or: [(op = 21) or: [(op = 22) or: [(op = 24) or: [(op = 26) or: [(op = 28) or: [(op = 40) or: [(op = 41) or: [(op = 43) or: [(op = 45) or: [(op = 46) or: [op = 48]]]]]]]]]]]]]]
   ]
   "opérandes d''une instruction (en p, de longueur n, la fin du code vérifiée) : valeurs < nv, littéraux
    utilisables, blocs < nb, argument, case < frame, variable d''instance < fixed"
@@ -11374,6 +11376,10 @@ Object subclass: SysRuntime [
       (((self ssaU16: sm p: p + 1) < (self oopSize: (self oopAt: sm i: 2))) and: [(self isSsaImm: sm l: (self ssaU16: sm p: p + 1)) not]) ifFalse: [^0].
       k := 0.
       [k <= (op - 45)] whileTrue: [(self ssaU16: sm p: p + 3 + (2 * k)) >= nv ifTrue: [^0]. k := k + 1]].
+    "(allocation : sélecteur et classe littéraux de l''IR, la classe un objet classe ; receveur < nv)"
+    op = 48 ifTrue: [
+      (((self ssaU16: sm p: p + 1) < (self oopSize: (self oopAt: sm i: 2))) and: [((self ssaU16: sm p: p + 3) < (self oopSize: (self oopAt: sm i: 2))) and: [((self isSsaImm: sm l: (self ssaU16: sm p: p + 3)) not) and: [(self ssaU16: sm p: p + 5) < nv]]]) ifFalse: [^0].
+      (Lisp call: ''class-obj?'' with: (self oopAt: (self oopAt: sm i: 2) i: (self ssaU16: sm p: p + 3))) ifFalse: [^0]].
     ^1
   ]
   "forme de la SsaMethod et de son placement pour la version opt ; 1 si la traduction peut se faire"
@@ -12179,6 +12185,46 @@ Object subclass: SysRuntime [
       self le: 10 d: -1 a: (self lbin: 21 a: (self lr: RR) b: (self li: 3) d: -1) b: (self ll: end).
       self lbool: (self lbin: 27 a: (self lload: (self lr: RR) off: 0 d: -1) b: (self ssaLit: sm l: (self ssaU16: sm p: p + 3)) d: -1) d: d.
       self lplace: end.
+      ^sites].
+    "(allocation, #476 : la classe est le receveur, que la garde de sa métaclasse fixe ; sa forme est relue
+      (instances déjà faites, format pointeurs, nombre de champs de la traduction), puis l''objet est pris
+      dans l''eden (om-free + taille <= om-limit, au-dessus de nur-lo, sans reprise d''allocation en cours)
+      et rempli comme oop-alloc ; sinon sortie : l''envoi repris dans les bytecodes. Une classe que le
+      runtime fait lui-même ou d''une autre forme sort toujours)"
+    op = 48 ifTrue: [
+      cls := self oopAt: (self oopAt: sm i: 2) i: (self ssaU16: sm p: p + 3).
+      n := self intVal: (self oopAt: cls i: self clsFixed).
+      ((Lisp call: ''runtime-made-class?'' with: cls) or: [((self oopAt: cls i: self clsFormat) ~= (self stInt: 0)) or: [n > 16]]) ifTrue: [
+        self le: 1 d: RK a: (self li: 1).
+        self ssaExit: sm o: o br: 11 on: (self lr: RK).
+        ^sites].
+      self le: 1 d: RR a: (self ssaV: sm v: (self ssaU16: sm p: p + 5)).
+      self lload: (self lr: RR) off: 16 d: RK.
+      self ssaExit: sm o: o br: 10 on: (self lbin: 21 a: (self lr: RK) b: (self li: 4) d: -1).
+      self lload: (self lr: RR) off: 24 + (8 * self clsFixed) d: RK.
+      self ssaExit: sm o: o br: 11 on: (self lbin: 28 a: (self lr: RK) b: (self li: (2 * n) + 1) d: -1).
+      self lload: (self lr: RR) off: 24 + (8 * self clsFormat) d: RK.
+      self ssaExit: sm o: o br: 11 on: (self lbin: 28 a: (self lr: RK) b: (self li: 1) d: -1).
+      self le: 1 d: RK a: (self lg: (Lisp addressOf: ''gc-alloc-retries'')).
+      self ssaExit: sm o: o br: 11 on: (self lr: RK).
+      self le: 1 d: RA a: (self lg: (Lisp addressOf: ''om-free'')).
+      self ssaExit: sm o: o br: 11 on: (self lbin: 31 a: (self lr: RA) b: (self lg: (Lisp addressOf: ''nur-lo'')) d: -1).
+      self le: 16 d: RV a: (self lr: RA) b: (self li: 24 + (8 * n)).
+      self ssaExit: sm o: o br: 11 on: (self lbin: 29 a: (self lr: RV) b: (self lg: (Lisp addressOf: ''om-limit'')) d: -1).
+      self le: 6 d: -1 a: (self lg: (Lisp addressOf: ''om-free'')) b: (self lr: RV).
+      self le: 4 d: -1 a: (self lr: RA) b: (self lr: RR).
+      self le: 1 d: RK a: (self lg: (Lisp addressOf: ''next-oid'')).
+      self le: 4 d: -1 a: (self lbin: 16 a: (self lr: RA) b: (self li: 8) d: -1) b: (self lr: RK).
+      self le: 16 d: RK a: (self lr: RK) b: (self li: 1).
+      self le: 6 d: -1 a: (self lg: (Lisp addressOf: ''next-oid'')) b: (self lr: RK).
+      self le: 1 d: RK a: (self li: n << 8).
+      self le: 4 d: -1 a: (self lbin: 16 a: (self lr: RA) b: (self li: 16) d: -1) b: (self lr: RK).
+      self le: 1 d: RU a: (self lg: (Lisp addressOf: ''st-nil'')).
+      k := 0.
+      [k < n] whileTrue: [
+        self le: 4 d: -1 a: (self lbin: 16 a: (self lr: RA) b: (self li: 24 + (8 * k)) d: -1) b: (self lr: RU).
+        k := k + 1].
+      self le: 1 d: (self vreg: (self ssaRep: sm v: r)) a: (self lr: RA).
       ^sites].
     "(accès indexés, #473 : un Array gardé ; pointeur, format pointeurs, gel (écriture) et bornes vérifiés,
       sinon sortie : l''envoi repris dans les bytecodes. Élément n en 16 + 8n)"

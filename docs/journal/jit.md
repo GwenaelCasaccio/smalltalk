@@ -2897,3 +2897,26 @@ La CI de la PR a signalé trois bancs en régression : `composite` +11 %, `gcpau
   - Les pauses sont comptées (`#paused` dans `Optimizer stats`).
 - **Ordre de la file** : il reste celui du runtime. Une traduction y entre une seule fois, à `opt-countdown` activations, donc les plus chaudes atteignent la file d'abord. Le runtime ne garde pas d'autre mesure de chaleur que ce compte par case, et le trier coûterait une primitive.
 - **Tests** : `optimizer testBudgetLetsLowerPrioritiesRun`. Pendant 36 ms de travail à la priorité 7, un processus de priorité 4 avance ; pendant 6 ms, non. `optimizer*` au seuil 1.
+
+### Étape 4 : allocation en ligne (#476, 2026-12-28)
+- **Constat** : dans `pts:` (`bench/realtime/irlowering.st`), chaque tour alloue par `CPt new`. Le code natif envoyait `basicNew` (inliné depuis `new`) : activation, primitive `classBasicNew`, retour, environ 500 instructions par objet.
+- **Op IR `new` (48, `l k v d`)** :
+  - `SsaOptimizer>>inlineAllocations` remplace un envoi sans argument (`new`, `basicNew`) dont le receveur `v` est fixé par une garde de sa métaclasse : un `guardclass`, ou la garde d'arête d'un bloc qui domine. Une métaclasse n'a qu'une instance, donc `v` est cette classe `k`.
+  - Conditions : l'envoi atteint `Class>>basicNew` par la recherche (`indexedPrimitiveOf:in:` = 40), format pointeurs, au plus 16 champs.
+  - La version dépend du sélecteur et de `basicNew`.
+- **Code natif** :
+  - Il relit la forme de la classe : marque « instances faites » de l'en-tête, format, nombre de champs de la traduction. Toute autre forme sort, ce qui couvre un changement de forme après la traduction.
+  - Il vérifie qu'aucune reprise d'allocation n'est en cours (`gc-alloc-retries`), puis prend `om-free` si l'objet tient sous `om-limit` (au-dessus de `nur-lo`).
+  - Il pose classe, oid (`next-oid`), méta, et des nil, comme `oop-alloc` pour un objet jeune.
+  - Sinon il sort vers les bytecodes de la version, qui refont l'envoi : primitive, collecte.
+  - Une classe que le runtime fait lui-même (`runtime-made-class?`) sort toujours ; c'est décidé à la traduction.
+  - Le code natif ne collecte pas : il n'y a pas de point sûr dans l'op.
+- **Sortie rare pour les autres classes** :
+  - L'inlining de `new` par le traducteur laissait, pour une autre classe, un bloc qui refait l'envoi. `trapOtherReceivers:of:into:` en fait une sortie rare (`uncommonStateFor:selector:expect:`, généralisé de #474) si le profil du site n'a vu que cette classe.
+  - La suite n'a alors plus qu'un prédécesseur, `mergeBlocks` la fond, et `fold` plie les tests de classe du résultat de `new`.
+  - Le juge tient le résultat de `new` pour gardé par sa classe, ce qui couvre les `setfield` qui suivent.
+- **Mesures** (`irlowering.st`, millions d'instructions) : `pts` passe de 775,5 à 672,7. Le reste est l'envoi de `+`, que le banc n'optimise pas.
+- **Tests** :
+  - `optimizerssa testIrInlineAllocation` : `new` et sortie rare présents, dépendance, mêmes résultats en ligne et par l'envoi ; 60 000 objets, donc l'eden se remplit et la version sort vers l'envoi ; une autre classe délie la version.
+  - `optimizer*`, `deoptimization`, `lir`, `stl/85` ; `optimizerssa` au seuil 1.
+  - Un programme à part sous `ST_GC_VERIFY=1 ST_GC_YOUNG=65536` (30 000 objets chaînés) : aucune barrière manquante, tas vérifié.

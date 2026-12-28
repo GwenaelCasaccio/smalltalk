@@ -106,6 +106,8 @@ Object subclass: SsaOptBench [
   hook: aBlock [ hook := aBlock ]
   "sortie rare d'un accès indexé et validité hors de portée des envois (#474)"
   arrSum: a [ | s | s := 0. 1 to: a size do: [:k | s := s + (a at: k)]. hook isNil ifFalse: [hook value]. ^s ]
+  "allocation en ligne (#476)"
+  alloc: aClass n: n [ | p | p := aClass new setX: 0 y: 0. 1 to: n do: [:i | p := aClass new setX: p x + 1 y: i]. ^p x + p y ]
   loop: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + (p dot: p) + p x]. ^s ]
   moving: p n: n [ | s q | s := 0. q := Array with: p with: 5. 1 to: n do: [:i | Array new: 2000. s := s + (q at: 1) x + (q at: 2)]. ^s ]
   entryGuarded: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + (p dot: p) + p x]. ^s ]
@@ -480,6 +482,26 @@ TestCase subclass: OptimizerSsaTest [
     out linkLowered.
     r := [b hook: [nil]; arrSum: #(5 6)] ensure: [out unlink. b hook: nil].
     (self expect: r) to equal: 11
+  ]
+  "allocation en ligne (#476) : new d'une classe que la garde de sa métaclasse fixe devient NEW, le
+   bloc de l'envoi pour une autre classe une sortie rare ; mêmes résultats en ligne et par l'envoi, eden
+   rempli plusieurs fois (sortie vers l'envoi, collecte) ; une autre classe délie la version"
+  testIrInlineAllocation [
+    <timeout: 120000>
+    | b m ssa out r |
+    b := SsaOptBench new.
+    m := SsaOptBench >> #alloc:n:.
+    ssa := self irOf: #alloc:n: warm: [b alloc: SsaOptPoint n: 3].
+    out := SsaOptimizer optimize: ssa.
+    (self expect: (self count: ':= new ' in: out disassembly) > 0) to beTrue.
+    (self expect: (self count: 'deoptuncommon' in: out disassembly) > 0) to beTrue.
+    (self expect: (out dependencies includes: #basicNew)) to beTrue.
+    #(0 1 10) do: [:n | (self expect: (self both: out do: [b alloc: SsaOptPoint n: n])) to equal: (b alloc: SsaOptPoint n: n)].
+    (self expect: (self both: out do: [b alloc: SsaOptPoint n: 60000])) to equal: 120000.
+    out linkLowered.
+    r := [b alloc: SsaOptPoint3 n: 2] ensure: [out unlink].
+    (self expect: r) to equal: (b alloc: SsaOptPoint3 n: 2).
+    (self expect: m optimizedVersion) to beNil
   ]
   "méthode récursive à entiers (#470) : refusée par l'optimiseur (rien à inliner), traduite par l'IR
    avec ses opérations entières et liée ; mêmes résultats, débordement vers les grands entiers par

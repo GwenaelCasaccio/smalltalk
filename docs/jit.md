@@ -438,6 +438,14 @@ Passes (`SsaOptimizer class >> passes`) :
   - Pas de pliage d'une division par zéro ni d'un décalage de plus de 64.
 - `promoteInts` : un envoi arithmétique dont le profil n'a vu que des SmallInteger devient une
   opération entière (`iadd`…) gardée. Un paramètre de boucle reste brut d'un tour à l'autre (#464).
+- `indexArrays` : `size`, `at:`, `at:put:` (et `basic…`) envoyés à un Array deviennent des accès
+  directs (`isize`, `iat`, `iatput`) derrière un test de classe (#473). Quand le profil du site n'a vu
+  que des Array, l'autre classe devient une sortie rare au lieu d'un envoi (#474).
+- `inlineAllocations` : `new` ou `basicNew` envoyé à une classe que la garde de sa métaclasse fixe
+  devient `new` dans l'IR (#476). Le code natif prend l'objet dans l'eden et le remplit de nil ; quand
+  la forme a changé ou que l'eden est plein, il reprend l'envoi dans les bytecodes. Le bloc de l'envoi
+  pour une autre classe devient une sortie rare si le profil n'y a vu que celle-ci, et la classe du
+  résultat est alors connue (ses tests de classe se plient).
 - `hoistInvariants` : sortie des boucles des lectures et calculs invariants (#462).
 - `numberValues` : valeurs communes sur l'arbre des dominateurs. Une lecture de la mémoire n'est
   partagée que dans un même bloc, et jusqu'au premier envoi.
