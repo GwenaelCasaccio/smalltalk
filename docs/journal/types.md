@@ -1336,3 +1336,23 @@ Le tableau des branches, avec leurs blocs, est reconstruit à chaque appel : env
 - Un premier essai en avait cinq nouveaux, tous sur `LiveObjectMirror class>>isProxy:` (`^(self on: x) isProxy`). Le résultat d'un message au résultat d'un constructeur était pris pour l'objet construit. Il est maintenant étiqueté à part (`#callSent`), et compte comme l'objet seulement si la méthode du message rend `self`.
 
 **Tests** : `tests/sunit/initcensus.st` couvre les formes de constructeurs, le résultat instance, le type vu par le vérificateur et le flot des arguments.
+
+## Le nil, étape 2 (#497) : affectation définie dans les constructeurs
+
+**Ce qui a été fait.**
+- `InitCensus>>definiteIn:for:` : les variables affectées sur tous les chemins qui finissent normalement une méthode, comme le *definite assignment* de Java. C'est une analyse en avant sur les bytecodes :
+  - à une jonction, l'intersection des chemins ; un saut arrière ne retire rien ;
+  - un envoi à `self` (côté instance), ou à l'objet construit (côté classe), ajoute ce qu'affecte la méthode trouvée ;
+  - une création qui atteint un `new` redéfini, ou un appel d'un autre constructeur, ajoute ce qu'affecte ce constructeur ;
+  - une affectation dans un bloc qui n'est pas en ligne ne compte pas ;
+  - une méthode qui ne finit jamais normalement affecte tout.
+  
+  Le résultat est gardé par méthode et par classe. Les méthodes lues sont des dépendances du cache des vérifications. TypeScript (`strictPropertyInitialization`) ne regarde que le corps du constructeur ; ici, l'initialisation passe presque toujours par des méthodes (`^super new init`, `setX:y:`).
+- **Pragmas de classe**, dans `classTypes` :
+  - `<initStrict>` : vérifications de l'initialisation pour la classe. Le mode strict (`<typeStrict>`, `env strict:`) les comprend aussi.
+  - `<lateInit: #x>` : `x` est affectée ailleurs que par les constructeurs, l'équivalent de `x!: T` en TypeScript ou de `lateinit` en Kotlin.
+- **Problème du genre `#init`** : chaque constructeur de la classe (méthode de classe reconnue) doit affecter chaque variable déclarée sans `| nil`. Sont exemptées les variables `<lateInit:>`, les variables paresseuses (lues et écrites par leur accesseur) et `any`. Le message est « initialisation : b n'est pas affecté par IdBranches class>>on: », sur le constructeur.
+- **Résultat des constructeurs (suite de l'étape 1)** : un constructeur reconnu rend `instance` même quand l'inférence voit la classe qui le définit. Avant, `Window class>>on:title:` envoyé à `RemoteWindow`, et `ImageRewriter class>>on:` envoyé à `ImageEditor`, rendaient la superclasse, et l'inférence rendait selon l'ordre `any` ou la classe qui définit. Quatre faux positifs de la ligne de base disparaissent : elle passe de 11 à 7 problèmes.
+- Piège rencontré : `Set>>copy` partage son stockage (piège connu). Les états gardés aux sauts se copient par `Set withAll:`.
+
+**Tests** : `tests/sunit/initdefinite.st` (9 tests) couvre les branches, le retour anticipé, l'envoi à `self`, le bloc non en ligne, la chaîne `super new init`, les variables prouvées, les problèmes, l'exemption de `<lateInit:>` et des paresseuses, et une classe non stricte.

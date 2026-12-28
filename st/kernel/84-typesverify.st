@@ -43,7 +43,8 @@ Object subclass: TypeProblem [
   "genre du problème, d'après son message : #notUnderstood (message non compris), #maybeNil
    (envoi à une valeur peut-être nil), #argument (argument d'un envoi ou d'un bloc), #assignment,
    #result (résultat d'une méthode ou d'un bloc), #condition (condition, to:do:), #annotation
-   (type écrit invalide ou inconnu, pragma mal placé), #syntax"
+   (type écrit invalide ou inconnu, pragma mal placé), #syntax, #strict, #init (le nil, épique
+   #280 : variable déclarée que les constructeurs n'affectent pas)"
   kind [
     | m |
     m := message ifNil: [''].
@@ -54,6 +55,7 @@ Object subclass: TypeProblem [
     ((m startsWith: 'résultat ') or: [(m startsWith: 'bloc : résultat') or: [m startsWith: 'la méthode rend self']]) ifTrue: [^#result].
     ((m startsWith: 'condition ') or: [m startsWith: 'to:do:']) ifTrue: [^#condition].
     (m startsWith: 'strict : ') ifTrue: [^#strict].
+    (m startsWith: 'initialisation : ') ifTrue: [^#init].
     ((m startsWith: 'type ') or: [(m startsWith: 'pas de temporaire') or: [m startsWith: 'pas d''argument']]) ifTrue: [^#annotation].
     (m includesSubstring: ' := ') ifTrue: [^#assignment].
     ^#other
@@ -797,7 +799,8 @@ TyClassInfo extend [
   copyInfo [
     | c |
     c := TyClassInfo named: name.
-    c superRef: superRef; params: self paramParams; liveClass: liveClass; strict: strict.
+    c superRef: superRef; params: self paramParams; liveClass: liveClass; strict: strict; initStrict: initStrict.
+    self lateInits do: [:x | c lateInits add: x].
     ivars keysAndValuesDo: [:k :v | c ivars at: k put: v].
     #(false true) do: [:m | (self sigs: m) keysAndValuesDo: [:k :v | (c sigs: m) at: k put: v]].
     ^c
@@ -923,6 +926,8 @@ Object subclass: TypeChecker [
       d := self partsOf: p.
       ((d includesKey: 'ivar:') and: [d includesKey: 'type:']) ifTrue: [anEnv declareIvar: (d at: 'ivar:') asString type: (d at: 'type:') in: aName].
       p selector == #typeStrict ifTrue: [(anEnv ensureClass: aName) strict: true. anEnv declarationsChanged].
+      p selector == #initStrict ifTrue: [(anEnv ensureClass: aName) initStrict: true. anEnv declarationsChanged].
+      (d includesKey: 'lateInit:') ifTrue: [(anEnv ensureClass: aName) lateInits add: (d at: 'lateInit:') asString. anEnv declarationsChanged].
       (d includesKey: 'typeParams:') ifTrue: [(anEnv ensureClass: aName) params: (TypeParser parseParams: (d at: 'typeParams:'))].
       (d includesKey: 'superclass:') ifTrue: [(anEnv ensureClass: aName) superRef: (TypeParser parse: (d at: 'superclass:'))]]
   ]
@@ -1009,6 +1014,7 @@ Object subclass: TypeChecker [
      l'inférence d'un résultat)"
     strict := returns isNil and: [env isStrict: aName].
     strict ifTrue: [self checkStrict: m sig: sig meta: aBoolean].
+    (returns isNil and: [aBoolean and: [env isInitStrict: aName]]) ifTrue: [self checkInitOf: m].
     returnType := (sig isNil or: [sig result isAny]) ifTrue: [nil] ifFalse: [sig result].
     "méthode à primitive : le type déclaré est celui de la primitive ; son code de repli (primitive
      refusée : mauvais receveur ou arguments) n'est pas vérifié contre lui"
@@ -1174,6 +1180,25 @@ Object subclass: TypeChecker [
       c := self liveClass.
       r := c isNil ifTrue: [nil] ifFalse: [env inferredResultOf: m selector in: c].
       (r isNil or: [r isAny]) ifTrue: [self problem: 'strict : résultat sans type (any implicite)' at: m]]
+  ]
+  "le nil, étape 2 (#497) : un constructeur (méthode de classe reconnue, InitCensus) d'une classe
+   <initStrict> affecte sur tous ses chemins chaque variable déclarée sans | nil, sauf <lateInit:> et
+   les variables paresseuses (lues par leur accesseur) ; classe vivante, méthode compilée en place"
+  checkInitOf: m [
+    | c k census cm |
+    c := env liveClassNamed: className.
+    c isNil ifTrue: [^self].
+    k := c class.
+    cm := k compiledMethodAt: m selector ifAbsent: [nil].
+    cm isNil ifTrue: [^self].
+    census := env initCensus.
+    census depEnv: env.
+    [(census isConstructor: cm for: c) ifFalse: [^self].
+     (census unassignedBy: cm for: c) do: [:x | | t |
+       t := env declaredIvarType: x in: c.
+       (t notNil and: [t isAny not and: [t includesNil not and: [(env isLateInit: x in: className) not and: [(census isLazy: x in: c) not]]]]) ifTrue: [
+         self problem: 'initialisation : ' , x , ' n''est pas affecté par ' , c name , ' class>>' , m selector at: m]]]
+      ensure: [census depEnv: nil]
   ]
   strictIvar: n at: node [
     strict == true ifFalse: [^self].

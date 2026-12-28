@@ -17,7 +17,7 @@
 
 "une classe connue de l'environnement"
 Object subclass: TyClassInfo [
-  | name superRef params ivars instSigs classSigs liveClass bounds strict |
+  | name superRef params ivars instSigs classSigs liveClass bounds strict initStrict lateInits |
   TyClassInfo class >> named: aString [ ^self new setName: aString ]
   setName: aString [
     name := aString asString. params := #(). ivars := Dictionary new.
@@ -43,6 +43,13 @@ Object subclass: TyClassInfo [
   "mode strict (<typeStrict> dans classTypes, ou env strict:) : pas de any implicite"
   strict [ ^strict == true ]
   strict: aBoolean [ strict := aBoolean ]
+  "le nil (épique #280) : <initStrict> dans classTypes (ou le mode strict) : les variables déclarées
+   sans | nil sont affectées par tous les constructeurs, et une variable qui ne l'est pas peut être
+   nil quand on la lit ; <lateInit: #x> : x est affectée ailleurs que par les constructeurs (comme
+   x!: T en TypeScript, lateinit en Kotlin) et lue comme son type"
+  initStrict [ ^initStrict == true ]
+  initStrict: aBoolean [ initStrict := aBoolean ]
+  lateInits [ ^lateInits ifNil: [lateInits := Set new] ]
   declaredSigFor: aSymbol meta: meta [ ^(self sigs: meta) at: aSymbol asSymbol ifAbsent: [nil] ]
   printOn: aStream [ aStream nextPutAll: 'TyClassInfo('; nextPutAll: name; nextPutAll: ')' ]
 ]
@@ -125,6 +132,27 @@ Object subclass: TypeEnvironment [
   strict: aName [ (self ensureClass: aName asString) strict: true. self declarationsChanged ]
   strictPackage: aString [ self strictPackages add: aString asString. self declarationsChanged ]
   strictPackages [ ^strictPackages ifNil: [strictPackages := Set new] ]
+  "le nil : vérifications de l'initialisation (épique #280) pour la classe ; le mode strict les comprend"
+  isInitStrict: aName [
+    | info |
+    info := self classInfo: aName asString.
+    (info notNil and: [info initStrict]) ifTrue: [^true].
+    ^self isStrict: aName
+  ]
+  initStrict: aName [ (self ensureClass: aName asString) initStrict: true. self declarationsChanged ]
+  "x est-elle déclarée affectée plus tard (<lateInit:>) dans aName ou une superclasse ?"
+  isLateInit: x in: aName [
+    | cur seen |
+    cur := aName asString.
+    seen := Set new.
+    [cur notNil and: [(seen includes: cur) not]] whileTrue: [| info |
+      seen add: cur.
+      info := self classInfo: cur.
+      info isNil ifTrue: [^false].
+      (info lateInits includes: x asString) ifTrue: [^true].
+      cur := info superRef isNil ifTrue: [nil] ifFalse: [info superRef name]].
+    ^false
+  ]
   isStrict: aName [
     | info c |
     info := self classInfo: aName asString.
@@ -349,12 +377,14 @@ Object subclass: TypeEnvironment [
     info := self classInfo: (ref isMeta ifTrue: [ref instanceType name] ifFalse: [ref name]).
     (info isNil or: [info liveClass isNil]) ifTrue: [^self anySigFor: aSymbol].
     c := info liveClass.
-    ref isMeta ifTrue: [c := c class].
+    ref isMeta ifTrue: [| cs |
+      "constructeur reconnu : instance du receveur, même si l'inférence voit la classe qui le
+       définit (Window class>>on:title: envoyé à RemoteWindow)"
+      cs := self constructorSig: (self anySigFor: aSymbol) onClass: ref.
+      cs result isInstanceType ifTrue: [^self substSig: cs with: Dictionary new selfType: selfRef].
+      c := c class].
     r := self inferredResultOf: aSymbol class: c subclasses: allowSubclasses.
-    (r isNil or: [r isAny]) ifTrue: [| any |
-      any := self anySigFor: aSymbol.
-      (ref isMeta and: [any notNil]) ifTrue: [^self substSig: (self constructorSig: any onClass: ref) with: Dictionary new selfType: selfRef].
-      ^any].
+    (r isNil or: [r isAny]) ifTrue: [^self anySigFor: aSymbol].
     ^self substSig: (TySig selector: aSymbol args: ((1 to: aSymbol numArgs) collect: [:i | TyType any]) result: r)
       with: Dictionary new selfType: selfRef
   ]

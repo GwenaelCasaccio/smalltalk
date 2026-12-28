@@ -14,7 +14,7 @@
  écrites par une autre méthode sont #optional, et la classe est notée sans constructeur (objets
  décodés, créés par basicNew ailleurs, ou classes jamais instanciées)."
 Object subclass: InitCensus [
-  | classes rows inits facts memo |
+  | classes rows inits facts memo definite depEnv |
   InitCensus class >> categories [ ^#(#constructed #partly #lazy #optional #neverWritten) ]
   InitCensus class >> creationSelectors [ ^#(#new #basicNew #new: #basicNew:) ]
   "tout le système, ou les classes données"
@@ -294,6 +294,135 @@ Object subclass: InitCensus [
     | c |
     c := aClass whichClassIncludesSelector: aSymbol.
     ^c isNil ifTrue: [nil] ifFalse: [c compiledMethodAt: aSymbol ifAbsent: [nil]]
+  ]
+
+  "--- affectation définie (#497)"
+  "environnement qui relève les méthodes lues (cache des vérifications)"
+  depEnv: anEnv [ depEnv := anEnv ]
+  note: aMethod in: used [ used add: aMethod ]
+  "variables (indices) affectées sur tous les chemins qui finissent normalement m, pour un objet de
+   aClass : côté instance, celles de self ; côté classe (constructeur), celles de l'objet construit.
+   Une analyse en avant sur les bytecodes, comme le definite assignment de Java : à une jonction,
+   l'intersection des chemins ; un saut arrière ne retire rien (une affectation ne fait qu'ajouter).
+   Un envoi à self (à l'objet construit) ajoute celles de la méthode trouvée, une création ou un
+   appel d'un autre constructeur celles de ce constructeur ; une affectation dans un bloc non en
+   ligne ne compte pas (il peut ne pas être exécuté). Une méthode qui ne finit jamais normalement
+   (elle signale toujours) affecte tout. Gardé ; un appel récursif n'affecte rien"
+  definiteIn: m for: aClass [ ^(self definiteEntryOf: m for: aClass) at: 1 ]
+  definiteEntryOf: m for: aClass [
+    | d e |
+    definite isNil ifTrue: [definite := IdentityDictionary new].
+    d := definite at: m ifAbsentPut: [IdentityDictionary new].
+    e := d at: aClass ifAbsent: [nil].
+    e isNil ifFalse: [
+      depEnv isNil ifFalse: [(e at: 2) do: [:g | depEnv noteDep: g]].
+      ^e].
+    d at: aClass put: {Set new. #()}.
+    e := self computeDefinite: m for: aClass.
+    d at: aClass put: e.
+    depEnv isNil ifFalse: [(e at: 2) do: [:g | depEnv noteDep: g]].
+    ^e
+  ]
+  computeDefinite: m for: aClass [
+    | code n pc op stack temps lits state live saved exits classSide used obj all add |
+    code := m instVarAt: 5. n := code size. pc := 1. lits := m literals.
+    classSide := m methodClass notNil and: [m methodClass isMeta].
+    stack := OrderedCollection new.
+    temps := Dictionary new.
+    state := Set new.
+    used := IdentitySet new.
+    used add: m.
+    all := Set withAll: (0 to: aClass allInstVarNames size - 1).
+    obj := #obj.
+    live := true.
+    saved := Dictionary new.
+    exits := nil.
+    add := [:g | g isNil ifFalse: [| e | e := self definiteEntryOf: g for: aClass. state addAll: (e at: 1). used add: g; addAll: (e at: 2)]].
+    [pc <= n] whileTrue: [| x y len |
+      (saved includesKey: pc) ifTrue: [| s |
+        s := saved at: pc.
+        live
+          ifTrue: [state := Set withAll: (state select: [:v | (s at: 1) includes: v])]
+          ifFalse: [state := Set withAll: (s at: 1). stack := (s at: 2) copy].
+        live := true].
+      op := code at: pc.
+      len := TypeFacts lengthOf: op.
+      x := pc < n ifTrue: [code at: pc + 1] ifFalse: [0].
+      y := pc + 1 < n ifTrue: [code at: pc + 2] ifFalse: [0].
+      live ifTrue: [
+        op = 0 ifTrue: [stack addLast: #self].
+        ((op between: 1 and: 4) or: [op = 6 or: [op = 7 or: [op = 8 or: [op = 23 or: [(op between: 29 and: 30) or: [op = 32]]]]]]) ifTrue: [stack addLast: #other].
+        op = 5 ifTrue: [stack addLast: (temps at: x ifAbsent: [#other])].
+        op = 9 ifTrue: [temps at: x put: (stack isEmpty ifTrue: [#other] ifFalse: [stack last])].
+        (op = 10 and: [classSide not]) ifTrue: [state add: x].
+        op = 13 ifTrue: [stack isEmpty ifFalse: [stack removeLast]].
+        op = 14 ifTrue: [stack addLast: (stack isEmpty ifTrue: [#other] ifFalse: [stack last])].
+        (op = 15 or: [op = 16 or: [op = 28]]) ifTrue: [| sel rcv res |
+          sel := lits at: x + 1 ifAbsent: [nil].
+          y timesRepeat: [stack isEmpty ifFalse: [stack removeLast]].
+          rcv := stack isEmpty ifTrue: [#other] ifFalse: [stack removeLast].
+          op = 16 ifTrue: [rcv := #super].
+          res := #other.
+          sel isSymbol ifTrue: [
+            classSide
+              ifFalse: [
+                rcv == #self ifTrue: [add value: (self lookup: sel from: aClass)].
+                rcv == #super ifTrue: [add value: (self lookup: sel from: m methodClass superclass)]]
+              ifTrue: [
+                rcv == obj ifTrue: [add value: (self lookup: sel from: aClass). res := obj].
+                ((rcv == #self or: [rcv == #super]) and: [rcv ~~ obj]) ifTrue: [| g |
+                  g := rcv == #super
+                    ifTrue: [self lookup: sel from: m methodClass superclass]
+                    ifFalse: [self classSide: sel of: aClass].
+                  (self class creationSelectors includes: sel) ifTrue: [res := obj].
+                  (g notNil and: [g methodClass notNil and: [g methodClass isMeta and: [self isConstructor: g for: aClass]]]) ifTrue: [
+                    add value: g. res := obj]]]].
+          stack addLast: res].
+        (op = 26 or: [op = 33]) ifTrue: [
+          2 timesRepeat: [stack isEmpty ifFalse: [stack removeLast]]. stack addLast: #other].
+        (op = 17 or: [op = 18]) ifTrue: [
+          exits := exits isNil ifTrue: [(Set withAll: state)] ifFalse: [Set withAll: (exits select: [:v | state includes: v])]].
+        (op = 17 or: [op = 19 or: [op = 21 or: [op = 22 or: [op = 27]]]]) ifTrue: [stack isEmpty ifFalse: [stack removeLast]].
+        (op between: 20 and: 22) ifTrue: [| t |
+          t := self class jumpTargetAt: pc in: code.
+          (t notNil and: [t > pc]) ifTrue: [
+            (saved includesKey: t)
+              ifTrue: [| s | s := saved at: t. saved at: t put: {Set withAll: ((s at: 1) select: [:v | state includes: v]). s at: 2}]
+              ifFalse: [saved at: t put: {(Set withAll: state). stack copy}]]].
+        ((op between: 17 and: 20) or: [op = 27]) ifTrue: [live := false]].
+      pc := pc + len].
+    live ifTrue: [exits := exits isNil ifTrue: [(Set withAll: state)] ifFalse: [Set withAll: (exits select: [:v | state includes: v])]].
+    ^{exits ifNil: [all]. used asArray}
+  ]
+  "x (nom) est-elle paresseuse dans aClass : son accesseur (même nom, sans argument) la lit et l'écrit"
+  isLazy: x in: aClass [
+    | m i |
+    i := aClass allInstVarNames indexOf: x asSymbol.
+    i = 0 ifTrue: [i := (aClass allInstVarNames collect: [:v | v asString]) indexOf: x asString].
+    i = 0 ifTrue: [^false].
+    m := self lookup: x asSymbol from: aClass.
+    m isNil ifTrue: [^false].
+    ^m numArgs = 0 and: [((self stores: m) includes: i - 1) and: [(self reads: m) includes: i - 1]]
+  ]
+  "variables de aClass que le constructeur m n'affecte pas sur tous ses chemins (noms)"
+  unassignedBy: m for: aClass [
+    | d names |
+    d := self definiteIn: m for: aClass.
+    names := aClass allInstVarNames.
+    ^((0 to: names size - 1) reject: [:i | d includes: i]) collect: [:i | (names at: i + 1) asString]
+  ]
+  "variables affectées sur tous les chemins de tous les constructeurs qui comptent pour aClass
+   (noms) ; vide sans constructeur"
+  provenOf: aClass [
+    | cs names r |
+    cs := self ownConstructorsOf: aClass.
+    cs isEmpty ifTrue: [^Set new].
+    names := aClass allInstVarNames.
+    r := Set withAll: (self definiteIn: (cs first at: 1) for: aClass).
+    2 to: cs size do: [:i | | d |
+      d := self definiteIn: ((cs at: i) at: 1) for: aClass.
+      r := Set withAll: (r select: [:v | d includes: v])].
+    ^(r collect: [:i | (names at: i + 1) asString]) asSet
   ]
 
   "--- constructeurs typés (#496) : argument d'un constructeur rangé tel quel dans une variable"

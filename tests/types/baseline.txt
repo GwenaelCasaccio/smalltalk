@@ -1,11 +1,7 @@
-ImageChangelog>>migrate:to:	notUnderstood	ImageRewriter ne comprend pas #schema
-ImageMigrationChain>>migrate:to:	notUnderstood	ImageRewriter ne comprend pas #rehashCollections:
-ImageMigrationChain>>migrate:to:	notUnderstood	ImageRewriter ne comprend pas #translateCode
 Object>>applyTo:	notUnderstood	self (Object) ne comprend pas #value:
 Object>>ifNil:ifNotNil:	argument	bloc [:self | any] appelé avec 0 argument(s)
 Object>>ifNotNil:	argument	bloc [:self | any] appelé avec 0 argument(s)
 OutlineNode>>detailPaneIn:	notUnderstood	self (OutlineNode) ne comprend pas #detailText
 OutlineNode>>detailPaneIn:	notUnderstood	self (OutlineNode) ne comprend pas #detailText:
 OutlineNode>>rename:	notUnderstood	self (OutlineNode) ne comprend pas #title:
-RemoteWindow class>>id:remote:title:	notUnderstood	Window ne comprend pas #setId:remote:
 TextUndoBatch class>>parts:before:after:versions:and:	notUnderstood	TextUndo ne comprend pas #setParts:
