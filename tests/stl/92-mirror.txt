@@ -67,6 +67,7 @@ MPoint class
 (#z )
 'MPoint subclass: MPoint3 [
   | z |
+  "initialisation : z jamais écrite"
 ]'
 'Navigateur : essai'
 false
