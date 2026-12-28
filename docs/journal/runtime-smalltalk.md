@@ -1684,3 +1684,22 @@ Ce travail, c'était la compilation des grammaires au chargement du noyau : `Eva
 Le critère de l'issue est atteint : le démarrage sans image est plus rapide qu'avant l'épique (−7 % d'instructions, −33 % de cycles du fil principal). Les harnais des tests, qui chargent le noyau depuis l'objet, gagnent autant à chaque binaire de test.
 
 Tests : `grammar.st` (39, dont `testUnchangedGeneratedMethodsAreKept`), `grammarlangs.st`, `stgrammar.st`, `syscompile.st`, `kernelunits.st`, `inventory.st`, programmes `99-kernelobject-*` et `80-shell-*`.
+
+### Vitesse du compilateur (#325), deuxième passe : rien d'analysé deux fois
+
+Mesure en instructions de la VM (op `INSTR_COUNT`, déterministe), CLI démarrée sur l'image. Compiler `SysRtStats` (30 Ko de source) se répartit ainsi : analyse de `SysRtBase` 0,94 G, analyse du module 0,95 G, types 0,72 G, génération 0,94 G. Mais `SysRuntime moduleObjectOf:` coûtait 7,26 G, deux fois ce total :
+- chaque module était compilé par un `SysCompiler` neuf, qui analysait `SysRtBase` (23,6 Ko) pour lui seul. Le runtime en compte 22 qui l'incluent ;
+- les modules qui ont un `<invariant: >` (interp, jit, sched, stats, les plus gros) étaient recompilés en entier pour leurs versions désoptimisées : base, analyse et types refaits, alors que le pli des invariants ne touche que la génération.
+
+Changements :
+- `writeObjectOf:named:on:` resert le programme déjà analysé et vérifié au compilateur des versions désoptimisées (`compileProgram:named:`) ;
+- `SysRuntime moduleObjectsOf:` (une part de `objectTextJobs:`, et `objectText` d'un seul tenant) passe la base analysée par le premier module aux compilateurs des suivants (`SysCompiler>>baseProgram:`). Un même compilateur le faisait déjà pour tous les modules qu'il charge.
+
+Résultats, texte identique octet pour octet :
+- `moduleObjectOf: #SysRtStats` : 7,26 G → 4,70 G (−35 %) ;
+- `moduleObjectsOf: #(#SysRtStats #SysRtFuzz #SysRtScreen)` : 16,12 G → 10,05 G (−38 %) ;
+- `st/boot/regen.sh` refait l'objet du runtime par ce chemin réparti et le trouve inchangé : c'est la vérification que rien n'écrit dans le programme partagé.
+
+Reste pour le critère (runtime en 5 s, redéfinition à chaud en 50 ms) : par module, l'analyse, les types et la génération restent au même prix. Pistes, dans l'ordre du gain attendu : un analyseur du dialecte écrit pour la vitesse, sans `StParser` ni la grammaire `SysDialect` ; une analyse et une vérification par fonction pour la redéfinition à chaud ; des tableaux à la place des dictionnaires dans le vérificateur et le générateur.
+
+Tests : `syscompile.st`, `sysdialect.st`, `runtimeinvariants.st`, `kernelunits.st`, régénération (objet du runtime inchangé, sections de l'objet du noyau des fichiers touchés refaites à l'identique).

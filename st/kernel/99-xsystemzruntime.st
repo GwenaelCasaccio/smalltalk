@@ -24,7 +24,9 @@ Object subclass: SysRuntime [
     | w sections |
     sections := Dictionary new.
     n <= 1
-      ifTrue: [self moduleNames do: [:m | sections at: m put: (self moduleObjectOf: m)]]
+      ifTrue: [| r |
+        r := self moduleObjectsOf: self moduleNames.
+        1 to: r size by: 2 do: [:i | sections at: (r at: i) asSymbol put: (r at: i + 1)]]
       ifFalse: [
         (KernelObject evaluate: 'SysRuntime moduleObjectsOf: '
             parts: (KernelObject names: self moduleNames parts: n weights: [:m | (self sourceOf: m) size])) do: [:part |
@@ -36,18 +38,24 @@ Object subclass: SysRuntime [
     ^w contents
   ]
   "section d'un module dans l'objet de l'amorçage"
-  SysRuntime class >> moduleObjectOf: aModuleName [
+  SysRuntime class >> moduleObjectOf: aModuleName [ ^self moduleObjectOf: aModuleName compiler: SysCompiler new ]
+  SysRuntime class >> moduleObjectOf: aModuleName compiler: aCompiler [
     | w |
     w := WriteStream on: String new.
-    SysCompiler new writeObjectOf: (self sourceOf: aModuleName) named: aModuleName on: w.
+    aCompiler writeObjectOf: (self sourceOf: aModuleName) named: aModuleName on: w.
     ^w contents
   ]
   "sections des modules nommés (nom, texte, nom, texte…, que Wire copie), pour une part faite dans une
-   VM enfant"
+   VM enfant ; chaque module par son propre compilateur, SysRtBase analysé une seule fois pour tous
+   (#325)"
   SysRuntime class >> moduleObjectsOf: names [
-    | r |
+    | r base |
     r := OrderedCollection new.
-    names do: [:m | r add: m asString; add: (self moduleObjectOf: m)].
+    names do: [:m | | c |
+      c := SysCompiler new.
+      base isNil ifFalse: [c baseProgram: base].
+      r add: m asString; add: (self moduleObjectOf: m compiler: c).
+      base isNil ifTrue: [base := c analyzedBase]].
     ^r asArray
   ]
   "le runtime a été construit avec l'objet de l'amorçage (toujours depuis l'étape 10h-7)"
