@@ -18,6 +18,13 @@ Eval [ | seen keep junk unit max base n ring |
    pourcentage entier arrondi vers le bas, on restait juste sous 90 % selon la taille du noyau"
   keep := (1 to: (max * 90 // 100 - base + unit - 1) // unit) collect: [:i | Array new: 50000].
   Smalltalk gc.
+  "complété jusqu'à 90 % de vivants mesurés après la collecte : la base, mesurée avant, pouvait compter
+   des déchets que la collecte rend ensuite (selon la taille du noyau et du runtime, sous ST_GC_VERIFY) ;
+   avec moins de vivants, chaque cycle rendait plus de 10 % (les déchets accumulés entre deux cycles)
+   et l'emballement n'était jamais compté"
+  [(Smalltalk gcStats at: #liveBytes) < (max * 90 // 100)] whileTrue: [
+    keep := keep , (Array with: (Array new: 50000)).
+    Smalltalk gc].
   Processor yield.
   "les niveaux vus (un niveau peut être signalé deux fois : l'occupation est juste au seuil, elle
    repasse dessous puis dessus selon la taille du noyau)"
