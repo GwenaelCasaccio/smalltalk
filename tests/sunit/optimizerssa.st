@@ -762,6 +762,10 @@ TestCase subclass: OptimizerSsaTest [
     r0 := b entryGuarded: p n: 100.
     wasRunning := Optimizer isRunning.
     wasRunning ifFalse: [Optimizer startFromRuntime: 1].
+    "la file du runtime vidée : au seuil 1 (variantes de la CI), elle garde les traductions chaudes des
+     tests d'avant, que l'optimiseur abaisse une à une (jusqu'à quelques secondes chacune) avant d'arriver
+     à celle-ci ; le délai du test était dépassé ou la méthode jamais optimisée, selon le rythme"
+    self dropOptimizerQueue.
     [n := 0.
      [m optimizedVersion isNil and: [n < 100000]] whileTrue: [
        b entryGuarded: p n: 10. n := n + 1. (n \\ 500) = 0 ifTrue: [(Delay forMilliseconds: 1) wait]].
@@ -782,6 +786,7 @@ TestCase subclass: OptimizerSsaTest [
         Optimizer mirror linkOptimized: nil for: m dependencies: #().
         wasRunning ifFalse: [Optimizer stop]]
   ]
+  dropOptimizerQueue [ | k | k := 0. [k < 100000 and: [(Optimizer control: nil) notNil]] whileTrue: [k := k + 1] ]
   validityOf: aVersion for: aMethod [ ^aVersion literals detect: [:x | x class == Association and: [x key == aMethod]] ]
   testIrTranslationSurvivesMinorCollectionsAfterItsExits [
     "une sortie de la traduction rend la main à l'interpréteur sur un envoi ou un bloc (ici la fermeture,

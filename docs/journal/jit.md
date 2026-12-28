@@ -2969,3 +2969,8 @@ La CI de la PR a signalé trois bancs en régression : `composite` +11 %, `gcpau
   - Lectures de champs sorties des boucles qui gardent un point d'interruption.
   - Allocation en ligne d'un objet à partie indexée (`new:`).
 - **Guide** : `docs/jit.md`, section « Passes de l'IR SSA » (`indexArrays`, `inlineAllocations`, budget de l'optimiseur, tableau des mesures).
+
+### `testQueueLowersThroughIrOnlyAVersionThatStaysHot` : file du runtime vidée (2026-12-28, PR #481)
+Ce test (#440) dépassait son délai, ou était ignoré faute de version, au seuil 1 de l'optimiseur et sous GC vérifié, après `testEntryGuardFailureUnlinksAndFinishesInTheOriginal`. Il passait seul.
+- **Cause** : au seuil 1, la file du runtime garde les traductions chaudes des tests précédents. L'optimiseur les abaisse par l'IR une à une, de 1,6 à 6 s virtuelles chacune pour cette méthode, avant d'arriver à la méthode du test. Selon le rythme, la bissection donnait ok ou échec à des commits voisins : #475 échouait et #476, qui le suit, passait ; master passait.
+- **Correction** : le test vide la file (`dropOptimizerQueue`) avant d'attendre sa méthode.
