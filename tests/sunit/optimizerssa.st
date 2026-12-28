@@ -74,6 +74,13 @@ Object subclass: SsaSelfSolo [
   v: x [ v := x ]
   selfSpin: n [ | s | s := 0. 1 to: n do: [:i | s := s + self v]. ^s ]
 ]
+"setter et accesseur envoyés à self, sans sous-classe (testIrInlinesUnguardedSelfSetter, #478)"
+Object subclass: SsaSelfCounter [
+  | v |
+  v [ ^v ]
+  v: x [ v := x ]
+  count: n [ 1 to: n do: [:i | self v: self v + 1]. ^v ]
+]
 SsaSelfBox subclass: SsaSelfBoxWider [
   | z |
 ]
@@ -104,6 +111,10 @@ Object subclass: SsaOptOther [
 Object subclass: SsaOptBench [
   | hook |
   hook: aBlock [ hook := aBlock ]
+  "sortie rare d'un accès indexé et validité hors de portée des envois (#474)"
+  arrSum: a [ | s | s := 0. 1 to: a size do: [:k | s := s + (a at: k)]. hook isNil ifFalse: [hook value]. ^s ]
+  "allocation en ligne (#476)"
+  alloc: aClass n: n [ | p | p := aClass new setX: 0 y: 0. 1 to: n do: [:i | p := aClass new setX: p x + 1 y: i]. ^p x + p y ]
   loop: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + (p dot: p) + p x]. ^s ]
   moving: p n: n [ | s q | s := 0. q := Array with: p with: 5. 1 to: n do: [:i | Array new: 2000. s := s + (q at: 1) x + (q at: 2)]. ^s ]
   entryGuarded: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + (p dot: p) + p x]. ^s ]
@@ -130,6 +141,14 @@ Object subclass: SsaOptBench [
   "(s < 0.0 : une comparaison par envoi rapide ; SmallInteger < Float prend le chemin lent, son site n'est
    pas un entier attendu ; i < 0 deviendrait ilt)"
   argsAfterGc: p n: n [ | s | s := 0. 1 to: n do: [:i | Array new: 3000. s := s + p x. s < 0.0 ifTrue: [s := 0]]. ^s ]
+  "accès indexés (#473)"
+  indexed: a at: i put: v [
+    | s |
+    s := 0.
+    1 to: a size do: [:k | s := s + (a at: k) hash].
+    a at: i put: v.
+    ^{s. a basicAt: i. a basicSize}
+  ]
   "méthodes récursives à entiers (#470, Optimizer intLowered:)"
   fib: n [ n < 2 ifTrue: [^n]. ^(self fib: n - 1) + (self fib: n - 2) ]
   tri: n [ n < 1 ifTrue: [^0]. ^n + (self tri: n - 1) ]
@@ -422,6 +441,75 @@ TestCase subclass: OptimizerSsaTest [
     ^ssa
   ]
   "résultat de l'envoi, IR abaissée puis interprétée liée à la place de l'originale"
+  "accès indexés (#473) : size, at:, at:put:, basicAt:, basicSize servis en ligne pour un Array (isize,
+   iat, iatput), l'envoi sinon ; mêmes résultats et mêmes erreurs que l'originale (indice hors bornes,
+   flottant, grand entier, tableau gelé, autres receveurs)"
+  testIrIndexedAccessesMatchOriginal [
+    <timeout: 120000>
+    | b ssa out text frozen |
+    b := SsaOptBench new.
+    ssa := self irOf: #indexed:at:put: warm: [b indexed: #(1 2 3) copy at: 2 put: 7].
+    out := SsaOptimizer optimize: ssa.
+    text := out disassembly.
+    #('isize' 'iat' 'iatput') do: [:op | (self expect: (self count: op in: text) > 0) to beTrue].
+    "(les littéraux d'une méthode : un Array gelé)"
+    frozen := (SsaOptBench >> #indexed:at:put:) literals.
+    {{#(1 2 3) copy. 2. 7}. {#(1 2 3) copy. 3. nil}. {#(1 2 3) copy. 0. 1}. {#(1 2 3) copy. 4. 1}.
+     {#(1 2 3) copy. 2.0. 1}. {#(1 2 3) copy. SmallInteger maxVal + 1. 1}. {frozen. 1. 9}.
+     {'abc' copy. 2. $z}. {(OrderedCollection with: 4 with: 5) . 1. 8}. {#[1 2 3] copy. 3. 250}. {Array new. 1. 1}}
+      do: [:c | | run expected |
+        run := [[b indexed: (c at: 1) copy at: (c at: 2) put: (c at: 3)] on: Error do: [:e | e class name]].
+        (c at: 1) == frozen ifTrue: [run := [[b indexed: frozen at: 1 put: 9] on: Error do: [:e | e class name]]].
+        expected := run value.
+        (self expect: (self both: out do: run)) to equal: expected]
+  ]
+  "#474 : un site indexé dont le profil n'a vu que des Array a une sortie rare (deoptuncommon) au lieu de
+   l'envoi : la boucle n'a plus d'envoi, et la lecture de la validité, qu'aucun envoi n'atteint (celui
+   d'après la boucle ne revient pas dans la boucle), est laissée aux bytecodes. Un receveur d'une autre
+   classe délie la version et finit dans l'originale ; mêmes résultats sinon"
+  testIrIndexedUncommonTrap [
+    <timeout: 120000>
+    | b ssa out text m r |
+    b := SsaOptBench new.
+    m := SsaOptBench >> #arrSum:.
+    ssa := self irOf: #arrSum: warm: [b arrSum: #(1 2 3 4)].
+    out := SsaOptimizer optimize: ssa.
+    text := out disassembly.
+    (self expect: (self count: 'deoptuncommon' in: text) > 0) to beTrue.
+    (self expect: (self count: 'iat' in: text) > 0) to beTrue.
+    "(avant tout unlink : la validité de la version doit être vraie pour être laissée aux bytecodes)"
+    out linkLowered.
+    [(self expect: (out placement fuses includes: 4)) to beTrue] ensure: [out unlink].
+    {#(1 2 3 4). #(). {1. 2.5. 3}. {1. SmallInteger maxVal}} do: [:a |
+      (self expect: (self both: out do: [b arrSum: a copy])) to equal: (b arrSum: a copy)].
+    out linkLowered.
+    r := [b arrSum: (OrderedCollection withAll: #(1 2 3 4))] ensure: [out unlink].
+    (self expect: r) to equal: 10.
+    (self expect: m optimizedVersion) to beNil.
+    out linkLowered.
+    r := [b hook: [nil]; arrSum: #(5 6)] ensure: [out unlink. b hook: nil].
+    (self expect: r) to equal: 11
+  ]
+  "allocation en ligne (#476) : new d'une classe que la garde de sa métaclasse fixe devient NEW, le
+   bloc de l'envoi pour une autre classe une sortie rare ; mêmes résultats en ligne et par l'envoi, eden
+   rempli plusieurs fois (sortie vers l'envoi, collecte) ; une autre classe délie la version"
+  testIrInlineAllocation [
+    <timeout: 120000>
+    | b m ssa out r |
+    b := SsaOptBench new.
+    m := SsaOptBench >> #alloc:n:.
+    ssa := self irOf: #alloc:n: warm: [b alloc: SsaOptPoint n: 3].
+    out := SsaOptimizer optimize: ssa.
+    (self expect: (self count: ':= new ' in: out disassembly) > 0) to beTrue.
+    (self expect: (self count: 'deoptuncommon' in: out disassembly) > 0) to beTrue.
+    (self expect: (out dependencies includes: #basicNew)) to beTrue.
+    #(0 1 10) do: [:n | (self expect: (self both: out do: [b alloc: SsaOptPoint n: n])) to equal: (b alloc: SsaOptPoint n: n)].
+    (self expect: (self both: out do: [b alloc: SsaOptPoint n: 60000])) to equal: 120000.
+    out linkLowered.
+    r := [b alloc: SsaOptPoint3 n: 2] ensure: [out unlink].
+    (self expect: r) to equal: (b alloc: SsaOptPoint3 n: 2).
+    (self expect: m optimizedVersion) to beNil
+  ]
   "méthode récursive à entiers (#470) : refusée par l'optimiseur (rien à inliner), traduite par l'IR
    avec ses opérations entières et liée ; mêmes résultats, débordement vers les grands entiers par
    l'envoi ; un argument flottant fait échouer la garde d'entier (désoptimisation, version déliée) ; une
@@ -674,6 +762,10 @@ TestCase subclass: OptimizerSsaTest [
     r0 := b entryGuarded: p n: 100.
     wasRunning := Optimizer isRunning.
     wasRunning ifFalse: [Optimizer startFromRuntime: 1].
+    "la file du runtime vidée : au seuil 1 (variantes de la CI), elle garde les traductions chaudes des
+     tests d'avant, que l'optimiseur abaisse une à une (jusqu'à quelques secondes chacune) avant d'arriver
+     à celle-ci ; le délai du test était dépassé ou la méthode jamais optimisée, selon le rythme"
+    self dropOptimizerQueue.
     [n := 0.
      [m optimizedVersion isNil and: [n < 100000]] whileTrue: [
        b entryGuarded: p n: 10. n := n + 1. (n \\ 500) = 0 ifTrue: [(Delay forMilliseconds: 1) wait]].
@@ -694,6 +786,7 @@ TestCase subclass: OptimizerSsaTest [
         Optimizer mirror linkOptimized: nil for: m dependencies: #().
         wasRunning ifFalse: [Optimizer stop]]
   ]
+  dropOptimizerQueue [ | k | k := 0. [k < 100000 and: [(Optimizer control: nil) notNil]] whileTrue: [k := k + 1] ]
   validityOf: aVersion for: aMethod [ ^aVersion literals detect: [:x | x class == Association and: [x key == aMethod]] ]
   testIrTranslationSurvivesMinorCollectionsAfterItsExits [
     "une sortie de la traduction rend la main à l'interpréteur sur un envoi ou un bloc (ici la fermeture,
@@ -966,6 +1059,33 @@ TestCase subclass: OptimizerSsaTest [
     sub compile: 'v [ ^100 ]'.
     (self expect: m optimizedVersion) to beNil.
     (self expect: ((sub new v: 5; yourself) selfSpin: 10)) to equal: 1000
+  ]
+  "setter envoyé à self inliné sans garde (#478) : le juge admet l'écriture du champ du receveur ; mêmes
+   résultats ; une sous-classe qui ajoute un champ ; une redéfinition du setter dans une sous-classe créée
+   ensuite délie la version"
+  testIrInlinesUnguardedSelfSetter [
+    <timeout: 120000>
+    | m box n ssa out sub |
+    m := SsaSelfCounter >> #count:.
+    box := SsaSelfCounter new v: 0; yourself.
+    n := 0.
+    [m sendProfile isNil and: [n < 30000]] whileTrue: [box count: 4. n := n + 1].
+    m sendProfile isNil ifTrue: [^self skip: 'JIT des méthodes coupé'].
+    5 timesRepeat: [box count: 4].
+    Optimizer mirror linkOptimized: nil for: m dependencies: #().
+    ssa := SsaTranslator translateVersionOf: m.
+    (self expect: ssa notNil) to beTrue.
+    ssa verify.
+    (self expect: (ssa disassembly includesSubstring: 'setfield 0 0')) to beTrue.
+    (self expect: (ssa disassembly includesSubstring: 'isclass 0')) to beFalse.
+    out := SsaOptimizer optimize: ssa.
+    box v: 0.
+    (self expect: (self both: out do: [box v: 0. box count: 1000])) to equal: 1000.
+    out linkLowered.
+    sub := SsaSelfCounter subclass: #SsaSelfCounterSub.
+    sub compile: 'v: x [ super v: x * 2 ]'.
+    (self expect: m optimizedVersion) to beNil.
+    (self expect: ((sub new v: 1; yourself) count: 2)) to equal: 14
   ]
   "version sans envoi : son contrôle de validité est laissé aux bytecodes (marque 4 du placement). Un
    changement de forme fait par un autre processus pendant la boucle délie la version ; l'activation

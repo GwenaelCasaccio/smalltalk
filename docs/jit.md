@@ -137,7 +137,7 @@ ligne désigne un accesseur (`^ivar`) lit le champ sur place.
 
 Actif par défaut dans le binaire `st` (`--st-opt 10000` ; aucun banc ne ralentit de plus de 1,4 %), coupé dans les harnais (rythme des tests inchangé ; variante de la CI au seuil 1) et dans la page (sans JIT des méthodes). Le runtime compte les activations de chaque traduction (une table à accès direct, `opt-sample!`) ; une
 méthode traduite entre à sa 4 n-ième activation (à la première au seuil 1) dans une file que lit un processus Smalltalk (`Optimizer`,
-`st/kernel/85-optimizer.st`, priorité 7). Il lit le **profil des envois** de la traduction
+`st/kernel/85-optimizer.st`, priorité 7 ; après 20 ms de travail d'affilée il dort 5 ms, pour que les processus moins prioritaires avancent : `Optimizer class >> budgeted:do:`, #475). Il lit le **profil des envois** de la traduction
 (`CompiledMethod>>sendProfile` : classes vues par chaque site) et produit une **version optimisée**,
 une CompiledMethod ordinaire vérifiée, **liée** à l'originale hors des dictionnaires de méthodes
 (`StructureMirror>>linkOptimized:for:dependencies:`) : les envois qui trouvent l'originale par
@@ -438,6 +438,14 @@ Passes (`SsaOptimizer class >> passes`) :
   - Pas de pliage d'une division par zéro ni d'un décalage de plus de 64.
 - `promoteInts` : un envoi arithmétique dont le profil n'a vu que des SmallInteger devient une
   opération entière (`iadd`…) gardée. Un paramètre de boucle reste brut d'un tour à l'autre (#464).
+- `indexArrays` : `size`, `at:`, `at:put:` (et `basic…`) envoyés à un Array deviennent des accès
+  directs (`isize`, `iat`, `iatput`) derrière un test de classe (#473). Quand le profil du site n'a vu
+  que des Array, l'autre classe devient une sortie rare au lieu d'un envoi (#474).
+- `inlineAllocations` : `new` ou `basicNew` envoyé à une classe que la garde de sa métaclasse fixe
+  devient `new` dans l'IR (#476). Le code natif prend l'objet dans l'eden et le remplit de nil ; quand
+  la forme a changé ou que l'eden est plein, il reprend l'envoi dans les bytecodes. Le bloc de l'envoi
+  pour une autre classe devient une sortie rare si le profil n'y a vu que celle-ci, et la classe du
+  résultat est alors connue (ses tests de classe se plient).
 - `hoistInvariants` : sortie des boucles des lectures et calculs invariants (#462).
 - `numberValues` : valeurs communes sur l'arbre des dominateurs. Une lecture de la mémoire n'est
   partagée que dans un même bloc, et jusqu'au premier envoi.
@@ -451,17 +459,23 @@ Une méthode récursive que l'optimiseur refuse (rien à inliner, comme `fib`) p
 passes quand elles y mettent des opérations entières (`Optimizer class >> intLowered:`, #470, compté
 `#intLowered`). Un receveur qui n'est pas un SmallInteger désoptimise.
 
-Mesures (`bench/realtime/irlowering.st`, millions d'instructions de la VM ; avant l'épique, puis avec
-les passes, puis sans elles) :
+Mesures (`bench/realtime/irlowering.st`, millions d'instructions de la VM). Colonnes : avant l'épique
+#467 ; avec les passes à la fin de #467 ; avec les passes après l'épique #480 ; sans les passes après
+l'épique #480 :
 
-| | avant #467 | passes | sans passes |
-|---|---|---|---|
-| `sum:n:` (boucle, `dot:` inliné) | 46,5 | 22,8 | 51,6 |
-| `pts:` (allocations) | 782,7 | 775,5 | 783,1 |
-| `inj:` (`inject:into:`) | 264,3 | 50,4 | 55,2 |
-| fib 24 | pas de version | 109,8 | 114,4 (JIT seul) |
+| | avant #467 | passes (#467) | passes (#480) | sans passes |
+|---|---|---|---|---|
+| `sum:n:` (boucle, `dot:` inliné) | 46,5 | 22,8 | 22,8 | 51,6 |
+| `pts:` (allocations) | 782,7 | 775,5 | 669,0 | 778,9 |
+| `inj:` (`inject:into:`) | 264,3 | 50,4 | 47,1 | 55,2 |
+| fib 24 | pas de version | 109,8 | 108,9 | 113,5 (JIT seul) |
 
-Le gain d'`inj:` vient surtout des envois spéciaux en ligne, qui servent aussi sans les passes.
+Le gain d'`inj:` vient surtout des envois spéciaux en ligne, qui servent aussi sans les passes. Celui
+de `pts:` vient de l'allocation en ligne (#476).
+
+Un appel de natif à natif coûte encore environ 725 instructions (#477) : environ 15 % pour l'envoi et
+l'activation, 11 % pour le retour, 13 % pour le code natif (`perf`, fib). Le réduire nettement demande un
+appel direct, sans repasser par `stjit-send!`.
 
 ## LIR : IR de bas niveau du JIT des méthodes (épique #455)
 

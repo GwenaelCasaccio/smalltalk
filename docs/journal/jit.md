@@ -2847,3 +2847,130 @@ La CI de la PR a signalé trois bancs en régression : `composite` +11 %, `gcpau
 - **Reprise par l'IR après `opt-countdown` activations de la version (environ 40 000)** : `Rows>>at:` (banc `composite`) y passait, ce qui est devenu possible depuis l'accesseur envoyé à self sans garde. Sa version de l'IR est plus rapide (1443 contre 1696 instructions par appel), mais le banc ne l'appelle que 100 000 fois, et l'équilibre est vers 600 000 appels.
   - Le runtime ne met plus une version dans la file qu'à 8 × `opt-countdown` activations (`optSample:j:`). Une version se reconnaît à sa carte de désoptimisation (`optIsVersion:`). Une méthode d'origine entre toujours à `opt-countdown`.
 - **Après** : `composite` 1808, `gcpause` 4509, `ocollection` 1435 (master : 1868, 4492, 1426). Une boucle chaude assez longue est toujours reprise par l'IR (`#relowered`).
+
+## Suite des optimisations du JIT adaptatif (épique #480)
+
+### Étape 1 : accès indexés en ligne dans l'IR (#473, 2026-12-27)
+- **Constat** : `a at: 5` coûtait environ 105 instructions par tour dans une version abaissée (boucle de 147 instructions, contre 42 sans l'accès), malgré le chemin en ligne des envois spéciaux. La LIR montre environ 45 opérations : classe, cache du site (classe, primitive, époque, entrée), format, bornes.
+- **Changement** : trois opérations de l'IR, 45 ISIZE, 46 IAT, 47 IATPUT (sélecteur, receveur, indice entier, valeur, état de l'envoi d'origine).
+  - **Passe `indexArrays`**, entre `promoteInts` et le premier `fold`. Les sites spéciaux n'ont pas de profil de classe : au lieu de parier, la passe coupe le bloc. `isclass Array` mène à l'accès, sinon à l'envoi d'origine. Un indice qui n'est pas déjà un entier est testé de même (`isclass SmallInteger`, garde d'arête admise par le juge pour un `unbox`). La suite du bloc reçoit le résultat en paramètre.
+  - **Seulement si le sélecteur atteint la primitive pour un `Array`** (22, 23, 24), directement ou par des renvois `^self autre args` (`SsaOptimizer class>>indexedPrimitiveOf:in:`, revérifié par le juge). La version dépend du sélecteur et du sélecteur de base.
+  - **En bytecodes, l'opération est l'envoi lui-même** : pas d'opcode nouveau, pas de changement du contrat. Le code natif lit ou écrit directement : pointeur, format pointeurs, gel et surveillance (écriture), bornes. Sinon il sort, et l'envoi est repris dans les bytecodes, donc avec la même erreur que l'originale. Une écriture passe par la barrière (`wb-at!`).
+  - **`isclass` et `guardclass` en ligne** dans le code natif : étiquette pour `SmallInteger` et `SmallFloat64`, sinon mot de classe d'un pointeur, au lieu d'un appel à `oop-class`.
+  - **`hoistInvariants`** : `isclass` est déplaçable. Les opérations pures montent aussi quand il n'y a pas de garde d'entier à remonter (la passe s'arrêtait). Un `unbox` ne monte que sur une valeur gardée à l'entrée : une garde d'arête ne domine pas le bloc d'entrée.
+- **Mesures** (instructions de la VM) :
+  - boucle `s := s + (a at: 5)` : 147 → 98 par tour ;
+  - `inj:` (banc `irlowering`) : 50,4 → 47,1 M ;
+  - `OrderedCollection>>do:` inliné : 184 → 173 par élément. `items` y est relu à chaque tour, car la boucle contient encore des envois (étape 2) ;
+  - `sum:n:`, `pts:`, fib inchangés.
+  - Il reste environ 16 opérations de LIR pour l'accès (format, deux bornes, adresse, lecture). La VM étant à pile, cela fait environ 50 instructions.
+- **Tests** : `optimizerssa testIrIndexedAccessesMatchOriginal`.
+  - `Array` lu, écrit, hors bornes (0, n + 1), indice flottant ou grand entier, `Array` gelé (les littéraux d'une méthode).
+  - Autres receveurs : `String`, `OrderedCollection`, `ByteArray`, tableau vide.
+  - Il échoue quand la lecture native est décalée d'un élément.
+  - 387 méthodes du noyau passées dans les passes sans erreur ; suites de l'optimiseur, `lir`, `deoptimization` ; `stl/85` et `optimizerssa` au seuil 1.
+
+### Étape 2 : sorties rares des accès indexés, validité par bloc (#474, 2026-12-28)
+- **Constat** : dans `OrderedCollection>>do:` inliné (`oc do: [:e | s := s + e]`), le repli de l'accès indexé, `items at: i` pour un receveur qui n'est pas un `Array`, restait un envoi dans la boucle. Deux effets :
+  - la lecture de la validité restait dans le code natif, car une version qui avait un envoi n'importe où la gardait partout ;
+  - l'indice, gardé entier une ligne plus haut, était retesté par un bloc `isclass SmallInteger`.
+- **Changements** :
+  - **Sortie rare** : quand le profil de la méthode d'origine n'a vu que des `Array` à ce site (ou rien), le receveur d'une autre classe devient un `deoptuncommon` (`SsaOptimizer>>uncommonStateFor:selector:`). La version est déliée, et l'envoi est refait dans l'originale : l'état de l'envoi est ramené au pc de l'envoi, receveur et arguments sur la pile, comme la garde d'un envoi arithmétique.
+  - **Indice déjà gardé** : un indice qu'une garde d'entier domine n'a plus de bloc de test. Une `guardint` avec l'état de la sortie rare, que les valeurs communes fondent dans celle qui domine, puis `unbox`. Un indice non entier garde son test et l'envoi de repli.
+  - **Validité par bloc** : la lecture de la validité est laissée aux bytecodes dans tout bloc qu'aucun envoi (SEND, SUPERSEND, IATPUT) n'atteint (`SsaPlan>>blocksReachedBySends`). ISIZE et IAT sortent vers les bytecodes sans revenir : ils ne comptent pas.
+  - **Runtime** : le sélecteur d'un accès indexé n'a plus à figurer dans les littéraux de la version. `SEND_SPECIAL` désigne le sélecteur par son rang, et sans envoi de repli la traduction native était refusée (`isSsaOperands:`).
+  - **`fold`, défaut antérieur à l'étape** : la table des définitions est remplie avant le parcours. Un bloc ajouté après coup définissait un `box` lu plus haut. Son `unbox` n'était pas plié alors que la garde, plus bas, était retirée : l'IR était refusée, et l'optimisation de l'IR abandonnée en silence (`#irOptRefused`).
+- **Non fait** : sortir de la boucle les lectures de champs (`items`, `lastIndex`). La boucle a toujours un point d'interruption, où un autre processus peut écrire. Les relire une fois changerait ce que voit la boucle, et la règle des valeurs communes les vide à ce point. Les envois sans effet connus (#474 dans sa première forme) ne restent presque jamais dans l'IR : les accesseurs et l'arithmétique scellée y sont déjà inlinés.
+- **Mesures** (instructions de la VM) :
+  - `oc do: [:e | s := s + e]` sur 100 éléments : 18 290 → 15 284 par appel (−16 %) ;
+  - `1 to: a size do: [:k | s := s + (a at: k)]` : les tests de classe du receveur sortent de la boucle (`isclass` monte au bloc d'entrée).
+- **Tests** : `optimizerssa testIrIndexedUncommonTrap`.
+  - Sortie rare présente, lecture de la validité laissée aux bytecodes malgré un envoi après la boucle.
+  - Mêmes résultats pour un tableau vide, un élément flottant (garde qui échoue), `SmallInteger maxVal`.
+  - Une `OrderedCollection` délie la version et finit dans l'originale.
+  - Suites de l'optimiseur, `lir`, `deoptimization` ; `optimizerssa` et `stl/85` au seuil 1.
+
+### Étape 3 : budget de l'optimiseur (#475, 2026-12-28)
+- **Constat** : au seuil 1, chaque traduction entre dans la file à sa première activation. L'optimiseur, de priorité 7, la vidait sans jamais rendre la main : les processus de priorité plus basse (applications 5, calculs 4) n'avançaient plus tant qu'il avait du travail.
+- **Changement** : `Optimizer class >> budgeted:do:` mène la file.
+  - Après `BurstMicros` (20 ms) de travail d'affilée, mesurés à l'horloge des `Delay` (virtuelle dans les harnais), il dort `PauseMicros` (5 ms). Les moins prioritaires ont au moins un cinquième du temps quand l'optimiseur travaille.
+  - Les pauses sont comptées (`#paused` dans `Optimizer stats`).
+- **Ordre de la file** : il reste celui du runtime. Une traduction y entre une seule fois, à `opt-countdown` activations, donc les plus chaudes atteignent la file d'abord. Le runtime ne garde pas d'autre mesure de chaleur que ce compte par case, et le trier coûterait une primitive.
+- **Tests** : `optimizer testBudgetLetsLowerPrioritiesRun`. Pendant 36 ms de travail à la priorité 7, un processus de priorité 4 avance ; pendant 6 ms, non. `optimizer*` au seuil 1.
+
+### Étape 4 : allocation en ligne (#476, 2026-12-28)
+- **Constat** : dans `pts:` (`bench/realtime/irlowering.st`), chaque tour alloue par `CPt new`. Le code natif envoyait `basicNew` (inliné depuis `new`) : activation, primitive `classBasicNew`, retour, environ 500 instructions par objet.
+- **Op IR `new` (48, `l k v d`)** :
+  - `SsaOptimizer>>inlineAllocations` remplace un envoi sans argument (`new`, `basicNew`) dont le receveur `v` est fixé par une garde de sa métaclasse : un `guardclass`, ou la garde d'arête d'un bloc qui domine. Une métaclasse n'a qu'une instance, donc `v` est cette classe `k`.
+  - Conditions : l'envoi atteint `Class>>basicNew` par la recherche (`indexedPrimitiveOf:in:` = 40), format pointeurs, au plus 16 champs.
+  - La version dépend du sélecteur et de `basicNew`.
+- **Code natif** :
+  - Il relit la forme de la classe : marque « instances faites » de l'en-tête, format, nombre de champs de la traduction. Toute autre forme sort, ce qui couvre un changement de forme après la traduction.
+  - Il vérifie qu'aucune reprise d'allocation n'est en cours (`gc-alloc-retries`), puis prend `om-free` si l'objet tient sous `om-limit` (au-dessus de `nur-lo`).
+  - Il pose classe, oid (`next-oid`), méta, et des nil, comme `oop-alloc` pour un objet jeune.
+  - Sinon il sort vers les bytecodes de la version, qui refont l'envoi : primitive, collecte.
+  - Une classe que le runtime fait lui-même (`runtime-made-class?`) sort toujours ; c'est décidé à la traduction.
+  - Le code natif ne collecte pas : il n'y a pas de point sûr dans l'op.
+- **Sortie rare pour les autres classes** :
+  - L'inlining de `new` par le traducteur laissait, pour une autre classe, un bloc qui refait l'envoi. `trapOtherReceivers:of:into:` en fait une sortie rare (`uncommonStateFor:selector:expect:`, généralisé de #474) si le profil du site n'a vu que cette classe.
+  - La suite n'a alors plus qu'un prédécesseur, `mergeBlocks` la fond, et `fold` plie les tests de classe du résultat de `new`.
+  - Le juge tient le résultat de `new` pour gardé par sa classe, ce qui couvre les `setfield` qui suivent.
+- **Mesures** (`irlowering.st`, millions d'instructions) : `pts` passe de 775,5 à 672,7. Le reste est l'envoi de `+`, que le banc n'optimise pas.
+- **Tests** :
+  - `optimizerssa testIrInlineAllocation` : `new` et sortie rare présents, dépendance, mêmes résultats en ligne et par l'envoi ; 60 000 objets, donc l'eden se remplit et la version sort vers l'envoi ; une autre classe délie la version.
+  - `optimizer*`, `deoptimization`, `lir`, `stl/85` ; `optimizerssa` au seuil 1.
+  - Un programme à part sous `ST_GC_VERIFY=1 ST_GC_YOUNG=65536` (30 000 objets chaînés) : aucune barrière manquante, tas vérifié.
+
+### Étape 5 : écriture d'un champ de self sans garde (#478, 2026-12-28)
+- **Constat** : depuis la fin de #467, le juge admet la lecture d'un champ de self sans garde (accesseur envoyé à self, inliné sans garde quand aucune sous-classe ne le redéfinit). Un setter envoyé à self, inliné de la même façon, donnait un `setfield` sans garde. Le juge le refusait, donc toute l'IR de la méthode était refusée et la version restait en bytecodes.
+- **Changement** : `SsaVerifier>>isSelf:field:` sert aussi à SETFIELD.
+  - Le champ est dans ceux de la classe de la méthode, donc au même endroit dans toute sous-classe.
+  - Une redéfinition délie la version, puisqu'elle dépend du sélecteur.
+  - Le code natif (`ssaStoreField:p:o:`) sort vers l'interpréteur pour un objet gelé ou surveillé, comme avec une garde.
+- **Tests** : `optimizerssa testIrInlinesUnguardedSelfSetter`.
+  - `setfield 0 0` sans `isclass 0`, mêmes résultats en ligne et par les bytecodes.
+  - Une sous-classe créée ensuite qui redéfinit `v:` délie la version, et son résultat est exact.
+  - Suite au seuil 1.
+
+### Étape 6 : activations entre versions (#477, 2026-12-28)
+- **Mesure** : fib 27 avec sa version liée (`Optimizer intLowered:`, optimiseur automatique coupé) coûte 465,0 M instructions, soit 731 par appel natif vers natif.
+- **Répartition** : par `perf record -e instructions` sur fib 34 (fonctions Lisp nommées par `ST_FUNCTIONS`), en part du fil principal :
+  - `stjit-send!` avec l'activation : 15 % ;
+  - code natif des traductions : 13 % ;
+  - `do-return!` et `finish-return!` : 11 % ;
+  - remplissage et copie des contextes (opérations par blocs) : 3 %.
+- **Faits** :
+  - La zone des caches en ligne est calculée dans le prologue de chaque traduction (`slZoneInto:`, quatre opérations) au lieu d'appeler `stjit-zone` à chaque entrée.
+  - Un retour natif appelle `do-return!` et pose lui-même les globales de fin (`slFinishReturn:`) au lieu de passer par `finish-return!`.
+  - `stjit-orig`, `run-result`, `run-done` et `run-break` sont déclarées au vérificateur de la LIR, et `do-return!` (sans collecte) à sa table des fonctions.
+  - fib 27 passe de 465,0 à 461,2 M (−0,8 %).
+- **Essayé et retiré** :
+  - Inliner `stjit-activate!` dans `stjit-send!` : +4,4 M, le cadre plus grand de `stjit-send!` coûte plus que l'appel évité.
+  - Inliner `ctx-touch!` : aucun effet.
+  - Inliner `stjit-enter!` : aucun effet, le retour vers une version ne passe pas par lui.
+  - Un appel de fonction du runtime ne coûte qu'environ 3 instructions : les gains par appel retiré sont petits.
+- **Reste** : l'activation elle-même (contexte recyclé rempli, cases, globales `ip-*`, compteur du JIT) et le retour (contexte rendu, état de l'appelant relu). Les réduire nettement demande un appel direct de natif à natif : contexte posé par le code natif de l'appelant quand le cache en ligne désigne une traduction, retour sans repasser par `stjit-send!`. C'est un changement du protocole entre le runtime et le code natif, laissé à une épique à part.
+- **Tests** : `stl/43-stjit*`, `stl/85`, `lir`, `optimizer.st`, `deoptimization`, `optimizerssa`.
+
+### Bilan de l'épique #480 (#479, 2026-12-28)
+
+| Étape | Issue | Fait |
+|---|---|---|
+| 1 | #473 | accès indexés `isize`, `iat`, `iatput` dans l'IR et en natif |
+| 2 | #474 | sorties rares des accès indexés, validité par bloc |
+| 3 | #475 | budget de l'optimiseur (20 ms de travail, 5 ms de pause) |
+| 4 | #476 | allocation en ligne (op `new`) |
+| 5 | #478 | SETFIELD de self sans garde |
+| 6 | #477 | activations : zone et retour en ligne, analyse |
+
+- **Mesures** (`irlowering.st`, M instructions) : `sum:n:` 22,8 (inchangé), `pts:` 775,5 → 669,0, `inj:` 50,4 → 47,1, fib 24 109,8 → 108,9. `ocollection` do: (100 éléments) : 18 290 → 15 284 instructions par appel (#474).
+- **Pas fait** :
+  - Appel direct de natif à natif, qui demande un changement du protocole entre le runtime et le code natif.
+  - Lectures de champs sorties des boucles qui gardent un point d'interruption.
+  - Allocation en ligne d'un objet à partie indexée (`new:`).
+- **Guide** : `docs/jit.md`, section « Passes de l'IR SSA » (`indexArrays`, `inlineAllocations`, budget de l'optimiseur, tableau des mesures).
+
+### `testQueueLowersThroughIrOnlyAVersionThatStaysHot` : file du runtime vidée (2026-12-28, PR #481)
+Ce test (#440) dépassait son délai, ou était ignoré faute de version, au seuil 1 de l'optimiseur et sous GC vérifié, après `testEntryGuardFailureUnlinksAndFinishesInTheOriginal`. Il passait seul.
+- **Cause** : au seuil 1, la file du runtime garde les traductions chaudes des tests précédents. L'optimiseur les abaisse par l'IR une à une, de 1,6 à 6 s virtuelles chacune pour cette méthode, avant d'arriver à la méthode du test. Selon le rythme, la bissection donnait ok ou échec à des commits voisins : #475 échouait et #476, qui le suit, passait ; master passait.
+- **Correction** : le test vide la file (`dropOptimizerQueue`) avant d'attendre sa méthode.

@@ -9815,6 +9815,31 @@ Object subclass: SysRuntime [
     <lisp: ''stjit-zone''>
     ^(4 * (e - (Lisp at: ''stjit-orig''))) bitAnd: (self stjitArenaMask - 31)
   ]
+  "retour de la valeur v et sortie (ret 1) : finish-return! en ligne (#477 : un appel de moins par
+   retour) ; do-return! ne collecte pas, v reste valable dans RU"
+  SysRtJit class >> slFinishReturn: v [
+    | t ok |
+    self le: 1 d: RU a: v.
+    A1 := self lr: RU.
+    t := self lreg.
+    self lcall: (Lisp addressOf: ''do-return!'') n: 1 d: t.
+    ok := self llab.
+    self le: 11 d: -1 a: (self lr: t) b: (self ll: ok).
+    self le: 6 d: -1 a: (self lg: (Lisp addressOf: ''run-result'')) b: (self lr: RU).
+    self le: 6 d: -1 a: (self lg: (Lisp addressOf: ''run-done'')) b: (self li: 1).
+    self le: 6 d: -1 a: (self lg: (Lisp addressOf: ''run-break'')) b: (self li: 1).
+    self lplace: ok.
+    ^self le: 8 d: -1 a: (self li: 1)
+  ]
+  "d := stjit-arena + zone de la traduction en cours (stjit-zone de ip-jit), calculée en ligne à
+   l''entrée au lieu d''un appel (#477)"
+  SysRtJit class >> slZoneInto: d [
+    | t |
+    t := self lbin: 17 a: (self lg: (Lisp addressOf: ''ip-jit'')) b: (self lg: (Lisp addressOf: ''stjit-orig'')) d: -1.
+    t := self lbin: 24 a: t b: (self li: 2) d: -1.
+    t := self lbin: 21 a: t b: (self li: self stjitArenaMask - 31) d: -1.
+    ^self lbin: 16 a: t b: (self lg: (Lisp addressOf: ''stjit-arena'')) d: d
+  ]
   SysRtJit class >> stjitProfNew: e [
     <lisp: ''stjit-prof-new!''>
     | n p i a c |
@@ -10688,15 +10713,11 @@ Object subclass: SysRuntime [
       "(la valeur reste un opérande à travers les setg)"
       v := self slVal: d - 1.
       self slSync: next d: d - 1.
-      A1 := v.
-      self lcall: (Lisp addressOf: ''finish-return!'') n: 1 d: -1.
-      self le: 8 d: -1 a: (self li: 1).
+      self slFinishReturn: v.
       ^1].
     op = self opReturnSelf ifTrue: [
       self slSync: next d: d.
-      A1 := self lr: RS.
-      self lcall: (Lisp addressOf: ''finish-return!'') n: 1 d: -1.
-      self le: 8 d: -1 a: (self li: 1).
+      self slFinishReturn: (self lr: RS).
       ^1].
     op = self opReturnHome ifTrue: [
       self slFlush: d.
@@ -10846,9 +10867,7 @@ Object subclass: SysRuntime [
     self le: 1 d: RC0 a: (self lg: (Lisp addressOf: ''ip-ctx'')).
     self slRefresh.
     self le: 1 d: REj a: (self lg: (Lisp addressOf: ''ip-jit'')).
-    A1 := self lg: (Lisp addressOf: ''ip-jit'').
-    w := self lcall: (Lisp addressOf: ''stjit-zone'') n: 1 d: self lreg.
-    self lbin: 16 a: (self lr: w) b: (self lg: (Lisp addressOf: ''stjit-arena'')) d: RIb.
+    self slZoneInto: RIb.
     "(entrées : débuts des blocs et points de reprise ; un autre pc : ret 0)"
     i := 0.
     [i < nb] whileTrue: [
@@ -11209,6 +11228,7 @@ Object subclass: SysRuntime [
   SysRtJit class >> opPushLit [ <constant> ^4 ]
   SysRtJit class >> cSender [ <constant> ^0 ]
   SysRtJit class >> clsFixed [ <constant> ^3 ]
+  SysRtJit class >> clsFormat [ <constant> ^2 ]
   SysRtJit class >> opDiscardReturn [ <constant> ^25 ]
   SysRtJit class >> spCacheSize [ <constant> ^256 ]
   SysRtJit class >> opPushOuter [ <constant> ^8 ]
@@ -11322,12 +11342,14 @@ Object subclass: SysRuntime [
     (op = 7 or: [(op = 13) or: [(op = 14) or: [(op = 15) or: [op = 31]]]]) ifTrue: [^7].
     (op = 5 or: [op = 40]) ifTrue: [^8 + (2 * (self ssaU8: sm p: p + 3))].
     (op = 30) ifTrue: [^4 + (2 * (self ssaU8: sm p: p + 3))].
+    (op >= 45 and: [op <= 47]) ifTrue: [^7 + (2 * (op - 45))].
+    op = 48 ifTrue: [^9].
     ^0
   ]
   "l''instruction en p produit-elle une valeur ?"
   SysRtJit class >> isSsaValued: op [
     <lisp: ''ssa-valued?''>
-    ^(op <= 6 and: [op >= 1]) or: [((op >= 9) and: [op <= 11]) or: [((op >= 13) and: [op <= 18]) or: [(op = 20) or: [(op = 21) or: [(op = 22) or: [(op = 24) or: [(op = 26) or: [(op = 28) or: [(op = 40) or: [(op = 41) or: [op = 43]]]]]]]]]]]
+    ^(op <= 6 and: [op >= 1]) or: [((op >= 9) and: [op <= 11]) or: [((op >= 13) and: [op <= 18]) or: [(op = 20) or: [(op = 21) or: [(op = 22) or: [(op = 24) or: [(op = 26) or: [(op = 28) or: [(op = 40) or: [(op = 41) or: [(op = 43) or: [(op = 45) or: [(op = 46) or: [op = 48]]]]]]]]]]]]]]
   ]
   "opérandes d''une instruction (en p, de longueur n, la fin du code vérifiée) : valeurs < nv, littéraux
    utilisables, blocs < nb, argument, case < frame, variable d''instance < fixed"
@@ -11366,6 +11388,17 @@ Object subclass: SysRuntime [
     (op = 25 or: [op = 27]) ifTrue: [(self ssaU16: sm p: p + 2) >= nv ifTrue: [^0]].
     op = 29 ifTrue: [(self ssaU16: sm p: p + 3) >= nv ifTrue: [^0]].
     op = 44 ifTrue: [(self ssaU16: sm p: p + 3) >= nv ifTrue: [^0]].
+    "(accès indexés : sélecteur littéral de l''IR, receveur, indice et valeur < nv ; le code natif ne lit pas
+      le sélecteur, et la version peut ne pas l''avoir dans ses littéraux : SEND_SPECIAL le désigne par
+      son rang dans la table des sélecteurs spéciaux)"
+    (op >= 45 and: [op <= 47]) ifTrue: [
+      (((self ssaU16: sm p: p + 1) < (self oopSize: (self oopAt: sm i: 2))) and: [(self isSsaImm: sm l: (self ssaU16: sm p: p + 1)) not]) ifFalse: [^0].
+      k := 0.
+      [k <= (op - 45)] whileTrue: [(self ssaU16: sm p: p + 3 + (2 * k)) >= nv ifTrue: [^0]. k := k + 1]].
+    "(allocation : sélecteur et classe littéraux de l''IR, la classe un objet classe ; receveur < nv)"
+    op = 48 ifTrue: [
+      (((self ssaU16: sm p: p + 1) < (self oopSize: (self oopAt: sm i: 2))) and: [((self ssaU16: sm p: p + 3) < (self oopSize: (self oopAt: sm i: 2))) and: [((self isSsaImm: sm l: (self ssaU16: sm p: p + 3)) not) and: [(self ssaU16: sm p: p + 5) < nv]]]) ifFalse: [^0].
+      (Lisp call: ''class-obj?'' with: (self oopAt: (self oopAt: sm i: 2) i: (self ssaU16: sm p: p + 3))) ifFalse: [^0]].
     ^1
   ]
   "forme de la SsaMethod et de son placement pour la version opt ; 1 si la traduction peut se faire"
@@ -12067,7 +12100,7 @@ Object subclass: SysRuntime [
   ]
   SysRtJit class >> ssaInstr: sm p: p o: o r: r sites: sites [
     <arg: #sm type: ''Oop''>
-    | op k n ps t fr d c els els2 end ok lr1 q w t2 |
+    | op k n ps t fr d c els els2 end ok lr1 q w t2 cls |
     op := self ssaU8: sm p: p.
     fr := self ssaFrame: sm.
     "(branch absorbé par la comparaison ou le tobool qui le précède)"
@@ -12150,11 +12183,94 @@ Object subclass: SysRuntime [
       self lplace: end.
       self ssaExit: sm o: o br: 10 on: (self lr: d).
       ^sites].
+    "(classe en ligne, #473 : SmallInteger et SmallFloat64 par l''étiquette, sinon le mot de classe d''un
+      pointeur ; comme oop-class)"
     (op = 6 or: [op = 7]) ifTrue: [
-      A1 := self ssaV: sm v: (self ssaU16: sm p: p + 1).
-      t := self lcall: (Lisp addressOf: ''oop-class'') n: 1 d: self lreg.
-      c := self lbin: 27 a: (self lr: t) b: (self ssaLit: sm l: (self ssaU16: sm p: p + 3)) d: -1.
-      op = 6 ifTrue: [self lbool: c d: (self vreg: (self ssaRep: sm v: r))] ifFalse: [self ssaExit: sm o: o br: 10 on: c].
+      self le: 1 d: RR a: (self ssaV: sm v: (self ssaU16: sm p: p + 1)).
+      cls := (self oopAt: (self oopAt: sm i: 2) i: (self ssaU16: sm p: p + 3)) as: ''Word''.
+      (cls = (Lisp at: ''cls-smallint'') or: [cls = (Lisp at: ''cls-smallfloat'')]) ifTrue: [
+        c := cls = (Lisp at: ''cls-smallint'')
+          ifTrue: [self lbin: 21 a: (self lr: RR) b: (self li: 1) d: -1]
+          ifFalse: [self lbin: 27 a: (self lbin: 21 a: (self lr: RR) b: (self li: 3) d: -1) b: (self li: 2) d: -1].
+        op = 6 ifTrue: [self lbool: c d: (self vreg: (self ssaRep: sm v: r))] ifFalse: [self ssaExit: sm o: o br: 10 on: c].
+        ^sites].
+      op = 7 ifTrue: [
+        self ssaExit: sm o: o br: 11 on: (self lbin: 21 a: (self lr: RR) b: (self li: 3) d: -1).
+        self ssaExit: sm o: o br: 10 on: (self lbin: 27 a: (self lload: (self lr: RR) off: 0 d: -1) b: (self ssaLit: sm l: (self ssaU16: sm p: p + 3)) d: -1).
+        ^sites].
+      d := self vreg: (self ssaRep: sm v: r).
+      end := self llab.
+      self le: 1 d: d a: (self lg: (Lisp addressOf: ''st-false'')).
+      self le: 10 d: -1 a: (self lbin: 21 a: (self lr: RR) b: (self li: 3) d: -1) b: (self ll: end).
+      self lbool: (self lbin: 27 a: (self lload: (self lr: RR) off: 0 d: -1) b: (self ssaLit: sm l: (self ssaU16: sm p: p + 3)) d: -1) d: d.
+      self lplace: end.
+      ^sites].
+    "(allocation, #476 : la classe est le receveur, que la garde de sa métaclasse fixe ; sa forme est relue
+      (instances déjà faites, format pointeurs, nombre de champs de la traduction), puis l''objet est pris
+      dans l''eden (om-free + taille <= om-limit, au-dessus de nur-lo, sans reprise d''allocation en cours)
+      et rempli comme oop-alloc ; sinon sortie : l''envoi repris dans les bytecodes. Une classe que le
+      runtime fait lui-même ou d''une autre forme sort toujours)"
+    op = 48 ifTrue: [
+      cls := self oopAt: (self oopAt: sm i: 2) i: (self ssaU16: sm p: p + 3).
+      n := self intVal: (self oopAt: cls i: self clsFixed).
+      ((Lisp call: ''runtime-made-class?'' with: cls) or: [((self oopAt: cls i: self clsFormat) ~= (self stInt: 0)) or: [n > 16]]) ifTrue: [
+        self le: 1 d: RK a: (self li: 1).
+        self ssaExit: sm o: o br: 11 on: (self lr: RK).
+        ^sites].
+      self le: 1 d: RR a: (self ssaV: sm v: (self ssaU16: sm p: p + 5)).
+      self lload: (self lr: RR) off: 16 d: RK.
+      self ssaExit: sm o: o br: 10 on: (self lbin: 21 a: (self lr: RK) b: (self li: 4) d: -1).
+      self lload: (self lr: RR) off: 24 + (8 * self clsFixed) d: RK.
+      self ssaExit: sm o: o br: 11 on: (self lbin: 28 a: (self lr: RK) b: (self li: (2 * n) + 1) d: -1).
+      self lload: (self lr: RR) off: 24 + (8 * self clsFormat) d: RK.
+      self ssaExit: sm o: o br: 11 on: (self lbin: 28 a: (self lr: RK) b: (self li: 1) d: -1).
+      self le: 1 d: RK a: (self lg: (Lisp addressOf: ''gc-alloc-retries'')).
+      self ssaExit: sm o: o br: 11 on: (self lr: RK).
+      self le: 1 d: RA a: (self lg: (Lisp addressOf: ''om-free'')).
+      self ssaExit: sm o: o br: 11 on: (self lbin: 31 a: (self lr: RA) b: (self lg: (Lisp addressOf: ''nur-lo'')) d: -1).
+      self le: 16 d: RV a: (self lr: RA) b: (self li: 24 + (8 * n)).
+      self ssaExit: sm o: o br: 11 on: (self lbin: 29 a: (self lr: RV) b: (self lg: (Lisp addressOf: ''om-limit'')) d: -1).
+      self le: 6 d: -1 a: (self lg: (Lisp addressOf: ''om-free'')) b: (self lr: RV).
+      self le: 4 d: -1 a: (self lr: RA) b: (self lr: RR).
+      self le: 1 d: RK a: (self lg: (Lisp addressOf: ''next-oid'')).
+      self le: 4 d: -1 a: (self lbin: 16 a: (self lr: RA) b: (self li: 8) d: -1) b: (self lr: RK).
+      self le: 16 d: RK a: (self lr: RK) b: (self li: 1).
+      self le: 6 d: -1 a: (self lg: (Lisp addressOf: ''next-oid'')) b: (self lr: RK).
+      self le: 1 d: RK a: (self li: n << 8).
+      self le: 4 d: -1 a: (self lbin: 16 a: (self lr: RA) b: (self li: 16) d: -1) b: (self lr: RK).
+      self le: 1 d: RU a: (self lg: (Lisp addressOf: ''st-nil'')).
+      k := 0.
+      [k < n] whileTrue: [
+        self le: 4 d: -1 a: (self lbin: 16 a: (self lr: RA) b: (self li: 24 + (8 * k)) d: -1) b: (self lr: RU).
+        k := k + 1].
+      self le: 1 d: (self vreg: (self ssaRep: sm v: r)) a: (self lr: RA).
+      ^sites].
+    "(accès indexés, #473 : un Array gardé ; pointeur, format pointeurs, gel (écriture) et bornes vérifiés,
+      sinon sortie : l''envoi repris dans les bytecodes. Élément n en 16 + 8n)"
+    (op >= 45 and: [op <= 47]) ifTrue: [
+      self le: 1 d: RR a: (self ssaV: sm v: (self ssaU16: sm p: p + 3)).
+      self ssaExit: sm o: o br: 11 on: (self lbin: 21 a: (self lr: RR) b: (self li: 3) d: -1).
+      self lload: (self lr: RR) off: 16 d: RK.
+      self ssaExit: sm o: o br: 11 on: (self lbin: 21 a: (self lr: RK) b: (self li: (op = 47 ifTrue: [79] ifFalse: [7])) d: -1).
+      op = 45 ifTrue: [
+        self le: 25 d: RV a: (self lr: RK) b: (self li: 7).
+        self le: 22 d: (self vreg: (self ssaRep: sm v: r)) a: (self lr: RV) b: (self li: 1).
+        ^sites].
+      self le: 25 d: RV a: (self lr: RK) b: (self li: 8).
+      self le: 1 d: RA a: (self ssaI: sm v: (self ssaU16: sm p: p + 5)).
+      self le: 25 d: RA a: (self lr: RA) b: (self li: 1).
+      self ssaExit: sm o: o br: 11 on: (self lbin: 31 a: (self lr: RA) b: (self li: 1) d: -1).
+      self ssaExit: sm o: o br: 11 on: (self lbin: 29 a: (self lr: RA) b: (self lr: RV) d: -1).
+      self le: 24 d: RA a: (self lr: RA) b: (self li: 3).
+      self le: 16 d: RA a: (self lr: RA) b: (self lr: RR).
+      op = 46 ifTrue: [self lload: (self lr: RA) off: 16 d: (self vreg: (self ssaRep: sm v: r)). ^sites].
+      self le: 16 d: RA a: (self lr: RA) b: (self li: 16).
+      self le: 1 d: RU a: (self ssaV: sm v: (self ssaU16: sm p: p + 7)).
+      self le: 4 d: -1 a: (self lr: RA) b: (self lr: RU).
+      A1 := self lpre: (self lr: RR).
+      A2 := self lr: RA.
+      A3 := self lr: RU.
+      self lcall: (Lisp addressOf: ''wb-at!'') n: 3 d: -1.
       ^sites].
     op = 8 ifTrue: [self ssaExit: sm o: o br: 10 on: (self lbin: 21 a: (self ssaV: sm v: (self ssaU16: sm p: p + 1)) b: (self li: 1) d: -1). ^sites].
     op = 21 ifTrue: [
@@ -12216,9 +12332,7 @@ Object subclass: SysRuntime [
     op = 32 ifTrue: [
       self le: 6 d: -1 a: (self lg: (Lisp addressOf: ''ip-pc'')) b: (self li: (self ssaInt: (self ssaPl: sm k: 5) k: o)).
       self le: 6 d: -1 a: (self lg: (Lisp addressOf: ''ip-sp'')) b: (self li: 6 + fr).
-      A1 := self ssaV: sm v: (self ssaU16: sm p: p + 1).
-      self lcall: (Lisp addressOf: ''finish-return!'') n: 1 d: -1.
-      self le: 8 d: -1 a: (self li: 1).
+      self slFinishReturn: (self ssaV: sm v: (self ssaU16: sm p: p + 1)).
       ^sites].
     "le reste (fermetures, contextes englobants, retour non local, désoptimisation) : la version le fait"
     self ssaExit: sm o: o.
@@ -12291,9 +12405,7 @@ Object subclass: SysRuntime [
     self lload: (self lr: RC) off: 56 d: RS.
     self le: 1 d: REj a: (self lg: (Lisp addressOf: ''ip-jit'')).
     self le: 1 d: RG a: (self lg: (Lisp addressOf: ''gc-moves'')).
-    A1 := self lg: (Lisp addressOf: ''ip-jit'').
-    c := self lcall: (Lisp addressOf: ''stjit-zone'') n: 1 d: self lreg.
-    self lbin: 16 a: (self lr: c) b: (self lg: (Lisp addressOf: ''stjit-arena'')) d: RIb.
+    self slZoneInto: RIb.
     k := 0.
     [k < nv] whileTrue: [((Memory at: VReg + (8 * k)) >= 0 and: [(self ssaInt: (self oopAt: pl i: 10) k: k) = -1]) ifTrue: [self le: 1 d: (Memory at: VReg + (8 * k)) a: (self li: 0)]. k := k + 1].
     self ssaLoadArgs: sm.
@@ -15823,6 +15935,7 @@ Object subclass: SysRuntime [
     self fn: ''stjit-int-slow!'' at: (Lisp addressOf: ''stjit-int-slow!'') args: 2 gc: 1.
     self fn: ''stjit-zone'' at: (Lisp addressOf: ''stjit-zone'') args: 1 gc: 0.
     self fn: ''finish-return!'' at: (Lisp addressOf: ''finish-return!'') args: 1 gc: 1.
+    self fn: ''do-return!'' at: (Lisp addressOf: ''do-return!'') args: 1 gc: 0.
     self fn: ''attempt-to-assign!'' at: (Lisp addressOf: ''attempt-to-assign!'') args: 2 gc: 1.
     self fn: ''gc-check!'' at: (Lisp addressOf: ''gc-check!'') args: 0 gc: 1.
     self fn: ''oop-alloc'' at: (Lisp addressOf: ''oop-alloc'') args: 3 gc: 0.
@@ -15843,6 +15956,10 @@ Object subclass: SysRuntime [
     self global: ''ip-jit'' at: (Lisp addressOf: ''ip-jit'') obj: 0.
     self global: ''gc-moves'' at: (Lisp addressOf: ''gc-moves'') obj: 0.
     self global: ''stjit-arena'' at: (Lisp addressOf: ''stjit-arena'') obj: 0.
+    self global: ''stjit-orig'' at: (Lisp addressOf: ''stjit-orig'') obj: 0.
+    self global: ''run-result'' at: (Lisp addressOf: ''run-result'') obj: 1.
+    self global: ''run-done'' at: (Lisp addressOf: ''run-done'') obj: 0.
+    self global: ''run-break'' at: (Lisp addressOf: ''run-break'') obj: 0.
     self global: ''prof-on'' at: (Lisp addressOf: ''prof-on'') obj: 0.
     self global: ''prof-counting'' at: (Lisp addressOf: ''prof-counting'') obj: 0.
     self global: ''step-proc'' at: (Lisp addressOf: ''step-proc'') obj: 1.

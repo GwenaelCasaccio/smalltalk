@@ -381,3 +381,9 @@ Tests :
 **Correctif.** `gc-big-room!` commence par `gc-promote-room!`. Celui-ci fait grandir le tas s'il le peut ; s'il n'y a toujours pas la place, `gc-big-room!` rend 0, et l'appelant prend son repli (collecte complète puis compactage, ou échec de la primitive sous `gc-bounded`).
 
 Tests : `88-imagecommand` repasse ; `15-gc*` et `88-imagecommand` sous `ST_GC_VERIFY=1 ST_GC_YOUNG=65536` et `ST_GC_STEP=200 ST_GC_YOUNG=65536`.
+
+### `stl/81-lowspacerunaway` : remplissage complété jusqu'à 90 % de vivants (2026-12-28, PR #481)
+- **Constat** : le test échouait sous `ST_GC_VERIFY=1` avec un eden de 32 à 64 Ko, après un changement sans rapport (#477 : quelques méthodes de plus dans le runtime). L'emballement (niveau 3) n'était jamais signalé, même en 4 000 tours.
+- **Cause** : le nombre de tableaux gardés était calculé une fois, d'après les vivants mesurés avant de les allouer. Si cette base comptait des déchets que la collecte rend ensuite, il y avait moins de vivants que les 90 % voulus. Or chaque cycle rend les déchets accumulés depuis le précédent : avec la réserve de 2 Mo, la marge sous le seuil de 10 % rendus n'est que d'environ 2 Mo. Avec moins de vivants, chaque cycle rendait plus de 10 %, et rien n'était compté.
+- **Correction** : après la collecte, le test complète les tableaux gardés jusqu'à 90 % de vivants mesurés.
+- **Vérification** : sous `ST_GC_VERIFY=1` avec un eden de 32, 48, 64, 96 et 128 Ko, l'ancien test échoue pour les trois premiers et le nouveau passe partout. Il passe aussi en mode normal, avec `ST_GC_STEP=200` et avec `ST_JIT_THRESHOLD=1`.

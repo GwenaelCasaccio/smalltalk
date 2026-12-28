@@ -508,6 +508,30 @@ TestCase subclass: OptimizerTest [
    (seuil 25 et non 1 : au seuil 1, toute méthode exécutée une fois entre dans la file, et l'optimiseur,
    en priorité 7, affame le test pendant des dizaines de secondes virtuelles, plus encore sous
    ST_GC_VERIFY ; norms2:n: est appelée jusqu'à ce que sa version arrive, au plus 20 000 fois)"
+  "budget (#475) : un travail de priorité 7 plus long que BurstMicros s'arrête par moments ; un processus
+   de priorité 4 avance pendant ses pauses, pas pendant un travail plus court"
+  testBudgetLetsLowerPrioritiesRun [
+    <timeout: 60000>
+    Processor timeSlice: 0.
+    (self expect: (self lowPriorityStepsDuring: 12 itemsOf: 3) > 0) to beTrue.
+    (self expect: (self lowPriorityStepsDuring: 3 itemsOf: 2) = 0) to beTrue
+  ]
+  "pas d'un processus de priorité 4 pendant que Optimizer budgeted:do: fait, à la priorité 7, n travaux
+   de ms millisecondes (horloge des Delay)"
+  lowPriorityStepsDuring: n itemsOf: ms [
+    | steps items done counter |
+    steps := 0.
+    items := (1 to: n) asOrderedCollection.
+    done := Semaphore new.
+    counter := [[true] whileTrue: [steps := steps + 1. Processor yield]] newProcess.
+    counter priority: 4; resume.
+    [[Optimizer budgeted: [items isEmpty ifTrue: [nil] ifFalse: [items removeFirst]]
+        do: [:k | | t | t := Delay clock + (ms * 1000). [Delay clock < t] whileTrue]]
+      ensure: [done signal]] forkAt: 7.
+    done wait.
+    counter terminate.
+    ^steps
+  ]
   testRuntimeQueueTriggersTheOptimizer [
     | b p wasRunning k |
     wasRunning := Optimizer isRunning.

@@ -364,7 +364,7 @@ Object subclass: OptimizerState [
   counts [ ^counts ifNil: [counts := Dictionary new] ]
   proc [ ^proc ] proc: p [ proc := p ]
   sem [ ^sem ] sem: s [ sem := s ]
-  stats [ ^stats ifNil: [stats := Dictionary new. #(#optimized #refused #failed #exhausted #typedSites #provenSites #lowered #plain #intLowered #relinked #relowered) do: [:k | stats at: k put: 0]. stats] ]
+  stats [ ^stats ifNil: [stats := Dictionary new. #(#optimized #refused #failed #exhausted #typedSites #provenSites #lowered #plain #intLowered #relinked #relowered #paused) do: [:k | stats at: k put: 0]. stats] ]
 ]
 
 StBytecodes subclass: Optimizer [
@@ -389,6 +389,11 @@ StBytecodes subclass: Optimizer [
    plus optimisée ; chaque version traduite par le JIT des méthodes laisse du code qui n'est jamais
    rendu"
   MaxOptimizations := 4.
+  "budget de l'optimiseur (#475) : après BurstMicros de travail d'affilée (horloge des Delay, virtuelle
+   dans les tests), il dort PauseMicros ; les processus de priorité plus basse tournent pendant ce temps
+   (au seuil 1, la file ne se vidait jamais et le processus de priorité 7 les affamait)"
+  BurstMicros := 20000.
+  PauseMicros := 5000.
   "corps spécialisés par classe de self dans une version (épique #413, étape 3)"
   MaxCustomBodies := 3.
   "appelée spécialisée par valeur d'une variable d'instance (étape 5) : au plus"
@@ -464,9 +469,20 @@ StBytecodes subclass: Optimizer [
     ^(r asSortedCollection: [:a :b | a value > b value or: [a value = b value and: [a key <= b key]]]) asArray
   ]
   Optimizer class >> resetReasons [ State resetReasons ]
-  Optimizer class >> drain [
-    | m |
-    [(m := self control: nil) notNil] whileTrue: [self optimizeQuietly: m]
+  "la file du runtime, dans l'ordre où les traductions ont atteint leur compte (les plus chaudes d'abord :
+   chacune y entre une fois, à opt-countdown activations), travail borné par tranche"
+  Optimizer class >> drain [ ^self budgeted: [self control: nil] do: [:m | self optimizeQuietly: m] ]
+  "workBlock sur chaque élément que rend nextBlock jusqu'à nil ; après BurstMicros de travail d'affilée,
+   une pause de PauseMicros (Delay) laisse tourner les processus moins prioritaires"
+  Optimizer class >> budgeted: nextBlock do: workBlock [
+    | x t0 |
+    t0 := Delay clock.
+    [(x := nextBlock value) notNil] whileTrue: [
+      workBlock value: x.
+      Delay clock - t0 >= BurstMicros ifTrue: [
+        self count: #paused.
+        (Delay forMicroseconds: PauseMicros) wait.
+        t0 := Delay clock]]
   ]
   "une erreur de l'optimiseur ne doit rien arrêter : comptée, la méthode reste telle quelle"
   Optimizer class >> optimizeQuietly: aMethod [
