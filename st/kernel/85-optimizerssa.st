@@ -3267,5 +3267,5 @@ Object subclass: SsaOptimizer [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Association Behavior ByteArray CompiledMethod DeoptClosure DeoptFrame DeoptMap DeoptPoint Deoptimizer Dictionary Error False
-  IdentityDictionary Object Optimizer OrderedCollection Set SmallInteger StAssembler StBytecodeReader String True
+  IdentityDictionary IdentitySet Object Optimizer OrderedCollection Set SmallInteger StAssembler StBytecodeReader String True
   WriteStream"
