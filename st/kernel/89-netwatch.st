@@ -30,31 +30,33 @@ Object subclass: NetEvent [
   printOn: aStream [ aStream nextPutAll: 'NetEvent('; print: kind; space; print: detail; nextPut: $) ]
 ]
 
+"les abonnés : un Array de WeakRef remplacé en entier à chaque changement (lu sans verrou), nil
+ sans abonné"
+Object subclass: NetWatchHub [
+  | subscribers lock |
+  init [ lock := Semaphore forMutualExclusion ]
+  NetWatchHub class >> new [ ^super new init ]
+  subscribers [ ^subscribers ]
+  "(sous le verrou) les références dont l'abonné vit encore"
+  liveRefs [ ^subscribers isNil ifTrue: [#()] ifFalse: [subscribers select: [:r | r value notNil]] ]
+  setLive: refs [ subscribers := refs isEmpty ifTrue: [nil] ifFalse: [refs] ]
+  add: anObject [ lock critical: [self setLive: (self liveRefs reject: [:r | r value == anObject]) , (Array with: (WeakRef on: anObject))] ]
+  remove: anObject [ lock critical: [self setLive: (self liveRefs reject: [:r | r value == anObject])] ]
+  prune [ lock critical: [self setLive: self liveRefs] ]
+  liveCount [ ^lock critical: [self liveRefs size] ]
+]
+
 Object subclass: NetWatch [
-  "Array de WeakRef vers les abonnés, remplacé en entier à chaque changement (lu sans verrou) ; nil :
-   aucun abonné"
-  Subscribers := nil.
-  Lock := Semaphore forMutualExclusion.
-  NetWatch class >> sharedVariables [ ^#(#Subscribers) ]
-  NetWatch class >> subscribe: anObject [
-    Lock critical: [| live |
-      live := self liveRefs reject: [:r | r value == anObject].
-      Subscribers := live , (Array with: (WeakRef on: anObject))].
-    ^anObject
-  ]
-  NetWatch class >> unsubscribe: anObject [
-    Lock critical: [| live |
-      live := self liveRefs reject: [:r | r value == anObject].
-      Subscribers := live isEmpty ifTrue: [nil] ifFalse: [live]]
-  ]
-  "(sous Lock) les références dont l'abonné vit encore"
-  NetWatch class >> liveRefs [ ^Subscribers isNil ifTrue: [#()] ifFalse: [Subscribers select: [:r | r value notNil]] ]
-  NetWatch class >> hasSubscribers [ ^Subscribers notNil ]
+  Hub := NetWatchHub new.
+  NetWatch class >> sharedVariables [ ^#(#Hub) ]
+  NetWatch class >> subscribe: anObject [ Hub add: anObject. ^anObject ]
+  NetWatch class >> unsubscribe: anObject [ Hub remove: anObject ]
+  NetWatch class >> hasSubscribers [ ^Hub subscribers notNil ]
   "abonnés vivants"
-  NetWatch class >> subscriberCount [ ^Lock critical: [self liveRefs size] ]
+  NetWatch class >> subscriberCount [ ^Hub liveCount ]
   NetWatch class >> notify: aSymbol source: anObject detail: x [
     | subs e dead |
-    subs := Subscribers.
+    subs := Hub subscribers.
     subs isNil ifTrue: [^self].
     e := NetEvent kind: aSymbol source: anObject detail: x.
     dead := false.
@@ -63,7 +65,7 @@ Object subclass: NetWatch [
       o isNil
         ifTrue: [dead := true]
         ifFalse: [[o netEvent: e] on: Error do: [:err | nil]]].
-    dead ifTrue: [Lock critical: [| live | live := self liveRefs. Subscribers := live isEmpty ifTrue: [nil] ifFalse: [live]]]
+    dead ifTrue: [Hub prune]
   ]
   "--- inventaire (d'après le tas)"
   NetWatch class >> nodes [ ^self sorted: Node allInstances by: [:n | n name] ]

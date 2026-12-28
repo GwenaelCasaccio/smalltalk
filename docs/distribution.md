@@ -122,6 +122,21 @@ Application « Nœuds » (catégorie Conteneurs) : nœuds de la VM, et pour chac
 pairs (vivants ou perdus, et pourquoi) et ses noms ; `c` connecter, `r` rendez-vous, `e` écouter,
 `f` fermer un pair, `x` tout fermer, `g` relire, `?` aide.
 
+Application « Superviseurs » (catégorie Conteneurs, `st/kernel/99-supervisortool.st`) :
+- **L'arbre.** Il montre les superviseurs de la VM et leurs enfants. Un enfant qui est lui-même un superviseur porte ses propres enfants. Ce qui est mort ou arrêté est en rouge. L'arbre suit les relances et les morts, sans relecture.
+- **Le détail.** Pour un superviseur : stratégie, intensité, état, cause de sa fin et derniers événements datés. Pour un enfant : mode de relance, état, nombre de lancements, dernière fin et sa VM.
+- **Les touches.**
+  - `r` relancer l'enfant, hors de l'intensité ;
+  - `t` le terminer sans relance ;
+  - `n` lui ajouter un frère (nom, puis expression qui lance sa VM, évaluée à chaque lancement) ;
+  - `s` stopper le superviseur ;
+  - `i` inspecter la VM de l'enfant ;
+  - `l` relire ;
+  - `?` aide.
+- **Ce qu'il ne montre pas encore.** Les superviseurs d'un pair ne se lisent que par des envois lointains : ils relèvent de l'outil des pairs.
+
+Composant réutilisable : `Tree` (`st/kernel/92-wxdata.st`) suit des données relues. Avec `keyBlock:`, l'état (dépliage, nœud courant) suit une clé et non l'identité des objets recréés. `roots:` remplace les racines, `attrBlock:` colore un nœud, et `selectNode:`, `expandAll` et `expandToDepth:` complètent l'interface.
+
 ## Ce que lisent les outils
 
 Pour écrire un outil ou un script d'observation (`st/kernel/89-netwatch.st`) :
@@ -137,5 +152,5 @@ Pour écrire un outil ou un script d'observation (`st/kernel/89-netwatch.st`) :
   - `Supervisor>>history` : `{ms. id. raison. action}`, 32 au plus.
   - `ReflectorRoom>>messageCount`, `byteCount`, `directCount`.
   - `ReplicatedSession>>replicaAgeMs`.
-- **Superviseurs pilotés.** `restartChild:` (hors de l'intensité), `terminateChild:`, `addChild:start:restart:` (lancé tout de suite si le superviseur tourne).
+- **Superviseurs pilotés.** `restartChild:` (hors de l'intensité), `terminateChild:`, `addChild:start:restart:` (lancé tout de suite si le superviseur tourne) ; `SupervisorChild>>starts` donne le nombre de lancements.
 - **Inventaire.** `NetWatch nodes`, `supervisors`, `sessions`, `reflectors`, `simNetworks` : les objets de la VM, d'après le tas.

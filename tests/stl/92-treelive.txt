@@ -1,0 +1,20 @@
+('▸ sup' '' '' '' '' )
+'b'
+('▾ sup' '    a' '  ▾ b' '      b1' '' )
+'b'
+('▾ sup' '    a' '  ▾ b' '      b1' '    c' '' )
+OrderedCollection ()
+('b' 'sup' )
+1
+'sup'
+()
+('sup' 'a' 'b' )
+('sup' 'a' 'b' 'b1' )
+true
+'b1'
+false
+'a'
+(false true )
+4
+2
+4

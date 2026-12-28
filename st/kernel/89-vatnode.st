@@ -614,9 +614,9 @@ Object subclass: VmLink [
  superviseur arrête ses enfants (ordre inverse) et meurt (#shutdown), ce que voit son propre
  superviseur. stop : enfants arrêtés, fin #normal. Tout se passe dans des tours du vat."
 Object subclass: SupervisorChild [
-  | id startBlock restart vm monitor generation lastReason |
+  | id startBlock restart vm monitor generation lastReason starts |
   SupervisorChild class >> id: anId start: aBlock restart: aSymbol [ ^self basicNew setId: anId start: aBlock restart: aSymbol ]
-  setId: anId start: aBlock restart: aSymbol [ id := anId. startBlock := aBlock. restart := aSymbol. generation := 0 ]
+  setId: anId start: aBlock restart: aSymbol [ id := anId. startBlock := aBlock. restart := aSymbol. generation := 0. starts := 0 ]
   id [ ^id ]
   startBlock [ ^startBlock ]
   restart [ ^restart ]
@@ -626,6 +626,9 @@ Object subclass: SupervisorChild [
   monitor: m [ monitor := m ]
   generation [ ^generation ]
   bump [ generation := generation + 1. ^generation ]
+  "lancements (le premier compris : relancé starts - 1 fois ; outils réseau)"
+  starts [ ^starts ]
+  noteStart [ starts := starts + 1 ]
   lastReason [ ^lastReason ]
   lastReason: r [ lastReason := r ]
 ]
@@ -698,6 +701,7 @@ Object subclass: Supervisor [
   startChild: c [
     | g v |
     g := c bump.
+    c noteStart.
     c vm: nil. c monitor: nil.
     v := [c startBlock value] on: Error do: [:e | ^Vat local enqueue: [self child: c died: e messageText generation: g]].
     (Promise isPromise: v)

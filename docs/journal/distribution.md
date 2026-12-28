@@ -125,3 +125,22 @@ Différence voulue avec Erlang : pas de pid global ni d'accès total au nœud d'
   - `#peerUp` et `#peerDown` sur le réseau simulé, et les compteurs d'un envoi lointain ;
   - l'historique et les actions d'un superviseur jusqu'au dépassement d'intensité ;
   - les compteurs d'une salle du réflecteur.
+
+### Étape 1 (#141) : arbres de supervision (2026-12-28)
+- **Application « Superviseurs ».** `st/kernel/99-supervisortool.st` définit `SupervisorTool` et `SupervisorItem` (catégorie Distribution, une seule instance).
+  - Racines : les superviseurs du tas qui ne sont l'enfant d'aucun autre. Un enfant superviseur porte les siens.
+  - Volet de détail : stratégie, intensité, état, cause de la fin, relances comptées et 32 derniers événements datés.
+  - Actions `r t n s i l ?`. Un nouvel enfant s'évalue par `ToolEval evaluate:for:live:` : une erreur devient un message, pas le débogueur, et l'outil ne nomme pas `Compiler`, qui est un service compté par le cliquet `#serviceMethods`.
+  - Abonnement à `NetWatch` : `#childRestarted`, `#childDied` et `#supervisorDied` font relire l'arbre par `post:`, dans le processus de l'application. Il est retiré à la fermeture de la fenêtre.
+  - Les superviseurs d'un pair ne sont pas montrés. Ils ne se lisent que par des envois lointains, ce qui relève de l'outil des pairs (#144).
+- **`Tree` pour des données vivantes** (demande de l'utilisateur : « un composant arbre générique »). Le `Tree` des composants avancés existait déjà, mais perdait son état dès que les nœuds étaient recréés. Je l'ai étendu plutôt que d'en écrire un second :
+  - `keyBlock:` : dépliage et nœud courant suivent une clé comparée par `=`. Sans `keyBlock:`, une `IdentityKey` garde le comportement d'avant, par identité.
+  - `roots:` : nouvelles racines, avec l'état gardé et sans émettre `#highlighted`.
+  - `attrBlock:` : attribut d'un nœud ; la sélection reste prioritaire.
+  - `selectNode:` / `selectKey:`, `expandAll`, `expandToDepth:`, `expandedKeys`.
+  - Police de l'interface à l'écran natif (`c ui:`).
+- **`SupervisorChild>>starts`.** La génération ne sert pas à compter les lancements : elle avance aussi à chaque arrêt, pour ignorer les morts périmées. Un compteur à part sert donc à « relancé n fois ».
+- **`NetWatch`.** Les abonnés et leur verrou sont rangés dans un seul objet, `NetWatchHub`, partagé et jamais réaffecté. Le cliquet `#stateClassVariables` passe de 21 à 22 au lieu de relever deux plafonds.
+- **Tests.**
+  - `tests/stl/92-treelive.st` : nœuds recréés à chaque relecture, état suivi par clé, nœud courant disparu, attributs, dépliage en profondeur, identité sans clé.
+  - `tests/stl/99-supervisortool.st` : arbre imbriqué ; un enfant tué apparaît relancé par la notification ; touches `r` et `t` ; enfant ajouté, et source invalide refusée par un message ; intensité dépassée ; rendu de l'arbre en cellules ; désabonnement à la fermeture.
