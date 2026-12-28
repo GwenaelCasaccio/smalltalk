@@ -176,7 +176,7 @@ OutlineView extend [
     | its |
     its := self items.
     self peerMarks do: [:m | | i y |
-      i := its identityIndexOf: (m at: 1).
+      i := (1 to: its size) detect: [:k | (its at: k) == (m at: 1)] ifNone: [0].
       y := i - 1 - self top.
       (i > 0 and: [y between: 0 and: c height - 1]) ifTrue: [
         c text: '●' x: c width - 1 y: y attr: (Attr fg: (m at: 2)).

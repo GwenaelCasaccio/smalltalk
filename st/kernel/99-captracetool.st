@@ -95,7 +95,14 @@ Application subclass: CapTraceTool [
   askPeer [ desktop prompt: 'Pair (nom du nœud) :' initial: (peer ifNil: ['']) then: [:s | self peer: s trimSeparators] ]
   askSelector [ desktop prompt: 'Sélecteur :' initial: (selector ifNil: ['']) then: [:s | self selector: s trimSeparators] ]
   askQuestion [ desktop prompt: 'Numéro de question :' initial: '' then: [:s | self question: s trimSeparators asInteger] ]
-  askChain [ desktop prompt: 'Numéro du message (#…) :' initial: '' then: [:s | self chain: (s trimSeparators copyReplaceAll: '#' with: '') asInteger] ]
+  askChain [ desktop prompt: 'Numéro du message (#…) :' initial: '' then: [:s | self chain: (self numberIn: s)] ]
+  "le numéro d'un message tapé « 12 » ou « #12 »"
+  numberIn: aString [
+    | t |
+    t := aString trimSeparators.
+    (t notEmpty and: [t first = $#]) ifTrue: [t := t copyFrom: 2 to: t size].
+    ^t asInteger
+  ]
   "le texte affiché, dans une fenêtre à part (sélection, copie)"
   exportText [ ^'Traceur CapTP' , self filterText , String lf , (tracer diagramOf: self entries) ]
   export [ ResultViewer open: self exportText title: 'Trace CapTP' in: desktop ]

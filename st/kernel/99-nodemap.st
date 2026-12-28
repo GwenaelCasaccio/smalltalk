@@ -63,16 +63,17 @@ View subclass: NodeMapView [
   canFocus [ ^false ]
   "positions {colonne. ligne} des noms, au milieu de chacun"
   positionsIn: w height: h [
-    | n cx cy rx ry d |
+    | n cx cy rx ry d pi |
     n := nodes size.
     d := Dictionary new.
     n = 0 ifTrue: [^d].
     cx := w quo: 2. cy := h quo: 2.
+    pi := 3.141592653589793.
     n = 1 ifTrue: [d at: nodes first put: {cx. cy}. ^d].
     rx := (w quo: 2) - ((nodes inject: 0 into: [:m :x | m max: (Utf8 columnsOf: x)]) quo: 2) - 2 max: 1.
     ry := (h quo: 2) - 1 max: 0.
     nodes doWithIndex: [:x :i | | ang |
-      ang := Float pi * 2 * (i - 1) / n - (Float pi / 2) + (n = 2 ifTrue: [Float pi / 2] ifFalse: [0]).
+      ang := pi * 2 * (i - 1) / n - (pi / 2) + (n = 2 ifTrue: [pi / 2] ifFalse: [0]).
       d at: x put: {cx + (rx * ang cos) rounded. cy + (ry * ang sin) rounded}].
     ^d
   ]
@@ -287,5 +288,5 @@ Guide : docs/distribution.md (Tester sans réseau).' title: 'Aide : Carte des n�
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Application Array Delay Dictionary Error Float ListView NetWatch NodeToolStatus Object OrderedCollection ResultViewer Set
+"requires: Application Array Delay Dictionary Error ListView NetWatch NodeToolStatus Object OrderedCollection ResultViewer Set
   SplitView String SupervisorItem TextView ToolJob Utf8 View WriteStream"

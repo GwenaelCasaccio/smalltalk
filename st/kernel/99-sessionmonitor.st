@@ -235,9 +235,12 @@ Guide : docs/croquet.md.' title: 'Aide : Moniteur de session' in: desktop
 Application extend [
   "moniteur de session sur la session répliquée de l'application (action #sessionMonitor des
    applications qui répondent à sharedSession)"
+  "(seulement pour les applications qui répondent à sharedSession : Application class>>defineActions:)"
   openSessionMonitor [
-    self sharedSession isNil ifTrue: [^desktop message: 'Pas encore dans la session'].
-    ^SessionMonitor openOn: self sharedSession in: desktop
+    | s |
+    s := self perform: #sharedSession.
+    s isNil ifTrue: [^desktop message: 'Pas encore dans la session'].
+    ^SessionMonitor openOn: s in: desktop
   ]
 ]
 
